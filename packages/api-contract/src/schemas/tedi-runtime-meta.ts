@@ -30,7 +30,7 @@ export const TediRuntimeMetaSchema = z.object({
 });
 export type TediRuntimeMeta = z.infer<typeof TediRuntimeMetaSchema>;
 
-export const ListTediRuntimeMetaBySlugsInputSchema = z.object({
+export const ListTediRuntimeMetaBySlugsInputSchema = z.strictObject({
 	slugs: z.array(z.string().min(1)).min(1).max(200),
 });
 export type ListTediRuntimeMetaBySlugsInput = z.infer<

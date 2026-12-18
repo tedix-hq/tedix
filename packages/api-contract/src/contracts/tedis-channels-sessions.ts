@@ -81,7 +81,7 @@ export function createTedisChannelsSessionsProcedures() {
 				summary: "List session organization state",
 				mcp: { tool: "list_tedi_session_states", scope: "mcp:tedis.read" },
 			})
-			.input(TediIdParamSchema)
+			.input(z.strictObject(TediIdParamSchema.shape))
 			.output(TediSessionStateListSchema),
 
 		updateSessionState: oc

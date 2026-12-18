@@ -50,7 +50,7 @@ export function createTedisRuntimeInspectionProcedures() {
 					scope: "mcp:tedis.read",
 				},
 			})
-			.input(TediIdParamSchema)
+			.input(z.strictObject(TediIdParamSchema.shape))
 			.output(TediScheduleListResponseSchema),
 
 		createEventTrigger: oc

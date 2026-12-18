@@ -333,11 +333,11 @@ export const AssignmentIdParamSchema = z.object({
 
 export type AssignmentIdParam = z.infer<typeof AssignmentIdParamSchema>;
 
-export const ListAssignmentsByAppInputSchema = z.object({
+export const ListAssignmentsByAppInputSchema = z.strictObject({
 	appId: z.uuid("App ID must be a valid UUID"),
 });
 
-export const ListAssignmentsByTediInputSchema = z.object({
+export const ListAssignmentsByTediInputSchema = z.strictObject({
 	tediId: z.uuid("Tedi ID must be a valid UUID"),
 });
 

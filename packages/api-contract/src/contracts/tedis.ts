@@ -241,7 +241,7 @@ export const tedisContract = oc
 			})
 			.input(
 				z
-					.object({
+					.strictObject({
 						tediIds: z.array(z.uuid()).max(50).optional(),
 					})
 					.optional(),
@@ -381,7 +381,7 @@ export const tedisContract = oc
 				summary: "List custom domains",
 				mcp: { scope: "mcp:tedis.read" },
 			})
-			.input(TediIdParamSchema)
+			.input(z.strictObject(TediIdParamSchema.shape))
 			.output(z.object({ data: z.array(CustomDomainSchema) })),
 
 		addCustomDomain: oc

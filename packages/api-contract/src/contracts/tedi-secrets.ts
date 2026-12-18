@@ -31,7 +31,7 @@ export const tediSecretsContract = oc
 				description: "List all secrets for a tedi (without decrypted values)",
 				mcp: { scope: "mcp:tedis.read" },
 			})
-			.input(TediIdParamSchema)
+			.input(z.strictObject(TediIdParamSchema.shape))
 			.output(SecretsListResponseSchema),
 
 		set: oc
