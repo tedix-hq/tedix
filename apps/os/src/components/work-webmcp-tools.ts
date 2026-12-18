@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 // Contract modules are pure zod/oRPC metadata — safe at module scope (the
 // import-inertness rule bans only the app-bootstrap modules).
 import { workItemsContract } from "@tedix/api-contract/contracts/work-items";
+import { ListWorkApprovalInboxInputSchema } from "@tedix/api-contract/schemas/work-approvals";
 import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-item-input";
 import type {
 	WebMcpToolDef,
@@ -124,6 +125,10 @@ type WorkItemsListInput = NonNullable<
 	Parameters<OsApi["workItems"]["list"]>[0]
 >;
 type CreateWorkItemInput = Parameters<OsApi["workItems"]["create"]>[0];
+const pendingApprovalPageSchema = ListWorkApprovalInboxInputSchema.pick({
+	workItemId: true,
+	cursor: true,
+});
 
 export interface WorkWebMcpDeps {
 	queryClient: QueryClient;
@@ -375,25 +380,27 @@ export function buildWorkWebMcpTools(deps: WorkWebMcpDeps): WebMcpToolDef[] {
 		name: "list_pending_approvals",
 		annotations: { readOnlyHint: true, untrustedContentHint: true },
 		description:
-			"List Work approval proposals waiting on the HUMAN to decide on the Approvals page — the agent cannot approve or reject them; deciding is deliberately human-only.",
-		inputSchema: {
-			type: "object",
-			properties: {
-				workItemId: {
-					type: "string",
-					format: "uuid",
-					description: "Optional filter to approvals for one work item.",
+			"List up to 50 pending Work approval proposals the person can decide. Pass nextCursor as cursor with the same work item filter to read the next page. Only the person can approve or reject proposals.",
+		inputSchema: deriveToolSchema(pendingApprovalPageSchema, {
+			pick: ["workItemId", "cursor"],
+			override: {
+				cursor: {
+					description: "Copy nextCursor from the previous result unchanged.",
 				},
 			},
-		},
+		}),
 		execute: async (args, executeOptions): Promise<WebMcpToolResult> => {
 			try {
+				const parsed = pendingApprovalPageSchema.safeParse(args);
+				if (!parsed.success)
+					return webMcpError("Invalid work item id or approval page cursor.");
 				const { api } = await loadRuntime();
-				const workItemId = optionalString(args["workItemId"]);
 				const result = await api.osApi.workApprovals.listInbox(
 					{
 						limit: 50,
-						...(workItemId ? { workItemId } : {}),
+						statuses: ["pending"],
+						role: "approver",
+						...parsed.data,
 					},
 					...clientOptions(executeOptions),
 				);
@@ -410,7 +417,7 @@ export function buildWorkWebMcpTools(deps: WorkWebMcpDeps): WebMcpToolDef[] {
 						expiresAt: row.proposal.expiresAt,
 					}));
 				return webMcpResult(
-					{ approvals },
+					{ approvals, nextCursor: result.nextCursor, hasMore: result.hasMore },
 					"/work?tab=needs-you&type=approvals",
 				);
 			} catch (error) {
