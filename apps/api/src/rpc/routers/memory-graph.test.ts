@@ -33,7 +33,10 @@ import {
 import { link, opine } from "./memory-graph/review-reasoning";
 import { gapsDetect, gapsList, gapsResolve } from "./memory-graph/gaps-health";
 import { search } from "./memory-graph/memory-search";
-import { optimizeBacklog } from "./memory-graph/graph-optimize";
+import {
+	optimizeBacklog,
+	optimizeExecute,
+} from "./memory-graph/graph-optimize";
 import { describe, expect, it } from "vite-plus/test";
 import {
 	resolveMemoryFactOwnership,
@@ -197,6 +200,80 @@ it("validates list limits for memory gaps and the optimization backlog; readers 
 		gaps: [],
 	});
 	expect(await db.select().from(memoryDomains)).toEqual([]);
+});
+
+it("executes active optimization signals without changing finished or foreign signals", async () => {
+	const sqlite = new DatabaseSync(":memory:");
+	onTestFinished(() => sqlite.close());
+	sqlite.exec("PRAGMA foreign_keys = OFF");
+	sqlite.exec(schemaDdl(tediOptimizationSignals));
+	const db = createDbClient(createD1Facade(sqlite));
+	const organizationId = "00000000-0000-4000-8000-000000000501";
+	const resolvedAt = "2026-01-01T00:00:00.000Z";
+	const signal = {
+		organizationId,
+		tediId: "calling-tedi",
+		type: "understanding_gap" as const,
+		source: "self_detected" as const,
+		domain: "guides",
+		evidence: [],
+		suggestedAction: "Review gaps",
+	};
+	await db.insert(tediOptimizationSignals).values([
+		{ ...signal, id: "active" },
+		{ ...signal, id: "completed", status: "completed", resolvedAt },
+		{ ...signal, id: "dismissed", status: "dismissed", resolvedAt },
+		{ ...signal, id: "foreign", organizationId: "other-org" },
+	]);
+	const client = createRouterClient(optimizeExecute, {
+		context: {
+			db,
+			organizationId,
+			authType: "user",
+			userId: "operator",
+			user: { sub: "operator", permissions: ["tedis:update"] },
+			headers: new Headers(),
+			env: { ENVIRONMENT: "test" } as CloudflareEnv,
+			url: new URL("https://api.tedix.test/rpc/memoryGraph"),
+		} as BaseContext,
+	});
+	const before = await db
+		.select()
+		.from(tediOptimizationSignals)
+		.orderBy(tediOptimizationSignals.id);
+
+	for (const id of ["missing", "foreign"]) {
+		await expect(
+			client({ action: "execute_signal", id }),
+		).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+	}
+	for (const id of ["completed", "dismissed"]) {
+		await expect(
+			client({ action: "execute_signal", id }),
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
+	}
+	expect(
+		await db
+			.select()
+			.from(tediOptimizationSignals)
+			.orderBy(tediOptimizationSignals.id),
+	).toEqual(before);
+
+	await expect(
+		client({ action: "execute_signal", id: "active" }),
+	).resolves.toMatchObject({
+		success: true,
+	});
+	expect(
+		await db
+			.select({ status: tediOptimizationSignals.status })
+			.from(tediOptimizationSignals)
+			.where(eq(tediOptimizationSignals.id, "active")),
+	).toEqual([{ status: "executing" }]);
 });
 
 describe("resolveMemoryFactOwnership", () => {

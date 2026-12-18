@@ -10,6 +10,7 @@ import {
 	createOptimizationSignal,
 	getOptimizationBacklog,
 	listOptimizationSignals,
+	optimizationSignalExists,
 	updateSignalStatus,
 } from "@tedix/db/queries/memory-graph/optimization-signals";
 import { getGapStats } from "@tedix/db/queries/memory-graph/gaps";
@@ -287,12 +288,27 @@ export const optimizeExecute = authed.optimize.execute
 						"execute_signal requires id",
 					);
 				}
-				await updateSignalStatus(
+				const tenantScope = { organizationId: orgId };
+				const updated = await updateSignalStatus(
 					context.db,
-					{ organizationId: orgId },
+					tenantScope,
 					input.id,
 					"executing",
 				);
+				if (!updated) {
+					if (
+						!(await optimizationSignalExists(context.db, tenantScope, input.id))
+					) {
+						throw createError(
+							ErrorCodes.NOT_FOUND,
+							"Optimization signal not found",
+						);
+					}
+					throw createError(
+						ErrorCodes.CONFLICT,
+						"Optimization signal is already resolved",
+					);
+				}
 				return {
 					success: true,
 					item: null,

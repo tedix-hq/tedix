@@ -95,16 +95,36 @@ export async function listOptimizationSignals(
 		.limit(options?.limit ?? 50);
 }
 
+export async function optimizationSignalExists(
+	db: DbClient,
+	tenantScope: TenantScope,
+	id: string,
+): Promise<boolean> {
+	const tediOptimizationSignals = coreTable(db, d1TediOptimizationSignals);
+	const { organizationId } = normalizeTenantScope(tenantScope);
+	const [signal] = await db
+		.select({ id: tediOptimizationSignals.id })
+		.from(tediOptimizationSignals)
+		.where(
+			and(
+				eq(tediOptimizationSignals.organizationId, organizationId),
+				eq(tediOptimizationSignals.id, id),
+			),
+		)
+		.limit(1);
+	return signal !== undefined;
+}
+
 export async function updateSignalStatus(
 	db: DbClient,
 	tenantScope: TenantScope,
 	id: string,
 	status: OptimizationSignalStatus,
-): Promise<void> {
+): Promise<boolean> {
 	const tediOptimizationSignals = coreTable(db, d1TediOptimizationSignals);
 	const { organizationId } = normalizeTenantScope(tenantScope);
 	const now = new Date().toISOString();
-	await db
+	const [updated] = await db
 		.update(tediOptimizationSignals)
 		.set({
 			status,
@@ -117,8 +137,13 @@ export async function updateSignalStatus(
 			and(
 				eq(tediOptimizationSignals.organizationId, organizationId),
 				eq(tediOptimizationSignals.id, id),
+				status === "executing"
+					? sql`${tediOptimizationSignals.status} NOT IN ('completed', 'dismissed')`
+					: undefined,
 			),
-		);
+		)
+		.returning({ id: tediOptimizationSignals.id });
+	return updated !== undefined;
 }
 
 /**
