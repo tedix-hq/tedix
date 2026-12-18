@@ -102,34 +102,59 @@ export async function searchFacts(
 
 export interface BoundedFactCount {
 	count: number;
-	/** True when the organization has more active facts than `cap`. */
+	/** True when more facts match than `cap`. */
 	capped: boolean;
 }
 
+interface CurrentFactFilters {
+	tediId?: string;
+	domainId?: string;
+	includeGraphAnchors?: boolean;
+}
+
+function currentFactConditions(
+	memoryFacts: typeof d1MemoryFacts,
+	filters: CurrentFactFilters,
+) {
+	const conditions = [isNull(memoryFacts.validTo)];
+	if (filters.tediId) conditions.push(eq(memoryFacts.tediId, filters.tediId));
+	if (filters.domainId)
+		conditions.push(eq(memoryFacts.domainId, filters.domainId));
+	if (!filters.includeGraphAnchors) {
+		conditions.push(
+			not(eq(memoryFacts.memoryScope, "graph"))!,
+			not(eq(memoryFacts.usePolicy, "do_not_inject_automatically"))!,
+		);
+	}
+	return conditions;
+}
+
 /**
- * Count an organization's active facts, reading at most `cap + 1` entries of
- * `idx_memory_facts_org_live_rank`. An exact count read every active fact of
- * the organization (30k rows per call on 2026-10-22).
+ * Count at most `cap + 1` matching non-archived facts. Search totals include
+ * all non-archived facts; callers passing `currentFacts` use the same filters
+ * as getActiveFacts.
  */
 export async function countActiveFactsUpTo(
 	db: DbClient,
 	tenantScope: TenantScope,
 	cap: number,
+	currentFacts?: CurrentFactFilters,
 ): Promise<BoundedFactCount> {
 	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
+	const conditions = [
+		eq(memoryFacts.organizationId, orgId),
+		isNull(memoryFacts.archivedAt),
+	];
+	if (currentFacts)
+		conditions.push(...currentFactConditions(memoryFacts, currentFacts));
 	const live = db
 		.select({ one: sql<number>`1`.as("one") })
 		.from(memoryFacts)
-		.where(
-			and(
-				eq(memoryFacts.organizationId, orgId),
-				isNull(memoryFacts.archivedAt),
-			),
-		)
+		.where(and(...conditions))
 		.limit(cap + 1)
 		.as("live_facts");
-	const [row] = await db.select({ value: count() }).from(live);
+	const [row] = await db.select({ value: count() }).from(live).limit(1);
 	const value = row?.value ?? 0;
 	return { count: Math.min(value, cap), capped: value > cap };
 }
@@ -334,11 +359,7 @@ export async function listConfirmedOrgFactContents(
 export async function getActiveFacts(
 	db: DbClient,
 	tenantScope: TenantScope,
-	options?: {
-		tediId?: string;
-		domainId?: string;
-		includeGraphAnchors?: boolean;
-	},
+	options?: CurrentFactFilters & { limit?: number },
 ) {
 	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const memoryDomains = coreTable(db, d1MemoryDomains);
@@ -346,21 +367,8 @@ export async function getActiveFacts(
 	const conditions = [
 		eq(memoryFacts.organizationId, orgId),
 		isNull(memoryFacts.archivedAt),
-		isNull(memoryFacts.validTo),
+		...currentFactConditions(memoryFacts, options ?? {}),
 	];
-
-	if (options?.tediId) {
-		conditions.push(eq(memoryFacts.tediId, options.tediId));
-	}
-	if (options?.domainId) {
-		conditions.push(eq(memoryFacts.domainId, options.domainId));
-	}
-	if (!options?.includeGraphAnchors) {
-		conditions.push(
-			not(eq(memoryFacts.memoryScope, "graph"))!,
-			not(eq(memoryFacts.usePolicy, "do_not_inject_automatically"))!,
-		);
-	}
 
 	// D1 collapses duplicate column names. Select only the two domain fields we need.
 	return db
@@ -377,7 +385,8 @@ export async function getActiveFacts(
 				eq(memoryFacts.organizationId, memoryDomains.organizationId),
 			),
 		)
-		.where(and(...conditions));
+		.where(and(...conditions))
+		.limit(boundedLimit(options?.limit));
 }
 
 // ============================================================================

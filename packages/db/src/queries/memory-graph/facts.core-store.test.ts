@@ -45,6 +45,7 @@ import {
 import {
 	searchFactsWithVisibility,
 	countActiveFactsUpTo,
+	getActiveFacts,
 	listPrivateFactsOfTedis,
 } from "./fact-search";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
@@ -828,6 +829,36 @@ for (const store of ["d1", "postgres"] as const)
 			await expect(
 				insertSessionFeedbackLesson(db, { ...fact, ...other }),
 			).rejects.toThrow("not persisted");
+		});
+		it("caps the count of current facts after applying reindex filters", async () => {
+			const { id: domainId } = await getOrCreateDomain(db, org, "reindex");
+			const filters = { domainId, tediId: "tedi" };
+			await addBulk([
+				{ id: "reindex-other-domain", tediId: filters.tediId },
+				{ id: "reindex-no-tedi", domainId },
+				{ id: "reindex-archived", ...filters, archivedAt: old },
+				{ id: "reindex-ended", ...filters, validTo: old },
+				{ id: "reindex-anchor", ...filters, memoryScope: "graph" },
+				{
+					id: "reindex-excluded",
+					...filters,
+					usePolicy: "do_not_inject_automatically",
+				},
+				{ id: "reindex-live-1", ...filters },
+				{ id: "reindex-live-2", ...filters },
+			]);
+
+			expect(await countActiveFactsUpTo(db, org, 2, filters)).toEqual({
+				count: 2,
+				capped: false,
+			});
+			expect(await countActiveFactsUpTo(db, org, 1, filters)).toEqual({
+				count: 1,
+				capped: true,
+			});
+			expect(
+				await getActiveFacts(db, org, { ...filters, limit: 1 }),
+			).toHaveLength(1);
 		});
 		it("holds mined lessons whose evidence disappeared and keeps private search fenced", async () => {
 			await addFact({

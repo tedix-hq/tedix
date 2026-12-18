@@ -19,10 +19,10 @@ import {
 	getFactById,
 } from "@tedix/db/queries/memory-graph/facts";
 import {
-	getActiveFacts,
+	countActiveFactsUpTo,
 	searchFacts,
 } from "@tedix/db/queries/memory-graph/fact-search";
-import { getOrCreateDomain } from "@tedix/db/queries/memory-graph/domains";
+import { getDomainByName } from "@tedix/db/queries/memory-graph/domains";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { withOrg } from "../../org-scope";
 import { resolveMemoryFactReviewUpdates } from "./memory-fact-review";
@@ -377,28 +377,24 @@ const reindex = authed.reindex
 	.use(AUTHZ.tedisWrite)
 	.use(withOrg)
 	.handler(async ({ input, context }) => {
-		const orgId = context.organizationId;
+		const scope = { organizationId: context.organizationId };
 		const startedAt = Date.now();
-		let domainId: string | undefined;
-		if (input.domain)
-			domainId = (
-				await getOrCreateDomain(
-					context.db,
-					{ organizationId: orgId },
-					input.domain,
-				)
-			).id;
-		const facts = await getActiveFacts(
-			context.db,
-			{ organizationId: orgId },
-			{
-				tediId: input.tediId,
-				domainId,
-			},
-		);
+		const domain = input.domain
+			? await getDomainByName(context.db, scope, input.domain)
+			: undefined;
+		// Report at most 1,000 skipped facts without loading the matching rows.
+		const skipped =
+			input.domain && !domain
+				? 0
+				: (
+						await countActiveFactsUpTo(context.db, scope, 1_000, {
+							tediId: input.tediId,
+							domainId: domain?.id,
+						})
+					).count;
 		return {
 			indexed: 0,
-			skipped: facts.length,
+			skipped,
 			errors: 0,
 			durationMs: Date.now() - startedAt,
 		};
