@@ -1,0 +1,1 @@
+CREATE INDEX CONCURRENTLY "idx_billing_charge_org_run" ON "billing_usage_charges" ("organization_id",("metadata" #>> '{runId}'::text[]));

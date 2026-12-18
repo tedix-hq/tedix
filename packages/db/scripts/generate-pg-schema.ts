@@ -66,6 +66,13 @@ const portedIndexes: Record<string, (keys: Map<string, string>) => string> = {
 		const metadata = columnKey(keys, "apps", "metadata");
 		return `index("idx_app_mcp_descope_resource").on(sql\`(\${t[${metadata}]} #>> '{mcpConfig,descopeResourceId}')\`),`;
 	},
+	// Keep the expression identical to jsonRead(metadata, ["runId"]) in
+	// queries/billing/spending.ts.
+	"billing_usage_charges.idx_billing_charge_org_run": (keys) => {
+		const orgId = columnKey(keys, "billing_usage_charges", "organization_id");
+		const metadata = columnKey(keys, "billing_usage_charges", "metadata");
+		return `index("idx_billing_charge_org_run").on(t[${orgId}], sql\`(\${t[${metadata}]} #>> '{runId}'::text[])\`),`;
+	},
 	"machine_devices.uq_machine_devices_active_name": (keys) => {
 		const orgId = columnKey(keys, "machine_devices", "org_id");
 		const nameKey = columnKey(keys, "machine_devices", "name_key");

@@ -20,7 +20,10 @@ import {
 	billingUsageReservations,
 } from "../../schema/billing-usage";
 import { createD1Facade } from "../../test/d1-facade";
-import { createPGliteFacade } from "../../test/pglite-facade";
+import {
+	createMigratedPGlite,
+	createPGliteFacade,
+} from "../../test/pglite-facade";
 import { schemaDdl } from "../../test/schema-ddl";
 import { sumRunCredits, sumRunCreditsByRun } from "./spending";
 
@@ -249,6 +252,50 @@ for (const store of ["d1", "pglite"] as const) {
 		});
 	});
 }
+
+describe("credits per run (postgres plan)", () => {
+	it("seeks reservation and wallet runs instead of scanning organization charges", async () => {
+		const f = await createMigratedPGlite();
+		try {
+			const seen: [string, unknown][] = [];
+			const query = f.engine.query.bind(f.engine);
+			f.engine.query = ((text: string, params?: unknown[]) => {
+				seen.push([text, params]);
+				return query(text, params);
+			}) as typeof f.engine.query;
+			await f.engine.exec(`
+				INSERT INTO organizations(id,name,slug) VALUES ('own','Own','own');
+				INSERT INTO billing_plan_versions(id,plan_key,version,name,max_tedis,max_cron_jobs_per_tedi,max_iterations_per_task,effective_at)
+				 VALUES ('plan','starter',1,'Starter',10,10,10,'${from}');
+				INSERT INTO billing_usage_periods(id,organization_id,plan_version_id,period_start,period_end)
+				 VALUES ('period','own','plan','${from}','${to}');
+				INSERT INTO billing_usage_charges(id,organization_id,usage_period_id,provider,model,source,credits,occurred_at,metadata)
+				 SELECT 'c' || i,'own','period','fictional','fictional-model','kernel',1,'${from}',
+				  jsonb_build_object('runId','run-' || i,'reservation',jsonb_build_object('source','workspace_chat','workspaceId','workspace'))
+				 FROM generate_series(1,20000) AS i;
+				ANALYZE;`);
+			await sumRunCreditsByRun(f.db, {
+				organizationId: "own",
+				runIds: ["run-1", "run-2"],
+				workspaceChat: { workspaceId: "workspace", periodStart: from },
+			});
+			const [text, params] = seen.find(([q]) => q.includes("charge_count"))!;
+			const plan = (
+				await query<{ "QUERY PLAN": string }>(
+					`EXPLAIN ${text}`,
+					params as unknown[],
+				)
+			).rows
+				.map((row) => row["QUERY PLAN"])
+				.join("\n");
+			expect(plan).toContain("idx_billing_charge_org_run");
+			expect(plan).not.toContain("Seq Scan on billing_usage_charges");
+			expect(plan).not.toContain("idx_billing_charge_org_occurred");
+		} finally {
+			await f.close();
+		}
+	});
+});
 
 describe("credits per run (d1 plan)", () => {
 	it("seeks reservation and wallet runs instead of scanning organization charges", async () => {

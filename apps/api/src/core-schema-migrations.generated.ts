@@ -141,4 +141,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261217234121_prefix-grandfathered-session-keys",
 	"20261218021621_work-item-lane-grant-index",
 	"20261218051436_request-filing-retry",
+	"20261218062509_billing-charge-run-index",
 ];

@@ -2496,6 +2496,10 @@ export const billingUsageCharges = pgTable(
 		),
 		index("idx_billing_charge_created").on(t["createdAt"]),
 		index("idx_billing_charge_reservation").on(t["reservationId"]),
+		index("idx_billing_charge_org_run").on(
+			t["organizationId"],
+			sql`(${t["metadata"]} #>> '{runId}'::text[])`,
+		),
 		foreignKey({
 			name: "billing_usage_charges_organization_id_organizations_id_fk",
 			columns: [t["organizationId"]],
