@@ -22,16 +22,20 @@ export function FactLifecycleChart() {
 	});
 
 	const data = lifecycle.data;
-	const stages = data
-		? [
-				{ label: "Probation", count: data.probationCount },
-				{
-					label: "Active",
-					count: data.totalFacts - data.probationCount - data.goldCount,
-				},
-				{ label: "Gold", count: data.goldCount },
-			]
-		: [];
+	const stages =
+		data && data.totalFacts !== 0
+			? [
+					{ label: "Probation", count: data.probationCount },
+					{
+						label: "Active",
+						count: Math.max(
+							0,
+							data.totalFacts - data.probationCount - data.goldCount,
+						),
+					},
+					{ label: "Gold", count: data.goldCount },
+				]
+			: [];
 	const maxCount = Math.max(1, ...stages.map(({ count }) => count));
 
 	return (
@@ -68,7 +72,10 @@ export function FactLifecycleChart() {
 					retrying={lifecycle.isFetching}
 				/>
 			)}
-			{data && (
+			{data?.totalFacts === 0 && (
+				<p className="type-tedix-body text-kumo-subtle">No facts yet</p>
+			)}
+			{stages.length > 0 && (
 				<ul
 					className="m-0 grid list-none gap-2 p-0"
 					aria-label="Facts by stage"
