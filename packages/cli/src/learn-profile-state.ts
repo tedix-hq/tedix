@@ -1,10 +1,6 @@
-import {
-	type SessionFacts,
-	type TranscriptFile,
-	codexFacts,
-	claudeFacts,
-	foldSubagents,
-} from "./learn-facts";
+import { foldSubagents, type SessionFacts } from "./learn-facts";
+import { claudeFacts, codexFacts } from "./learn-transcript-facts";
+import type { TranscriptFile } from "./learn-transcripts";
 import { readFileSync, mkdirSync, writeFileSync, renameSync } from "node:fs";
 import { dirname } from "node:path";
 import { homedir } from "node:os";

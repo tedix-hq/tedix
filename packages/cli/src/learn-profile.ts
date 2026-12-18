@@ -4,7 +4,7 @@
  * up to three inbox proposals they can accept in one click.
  *
  * 1. Facts (local, no model): every transcript, sub-agents folded into their
- *    session, read by learn-facts.ts.
+ *    session.
  * 2. Per session (local model): a short structured summary (goal, outcome,
  *    status, artifacts, open loops, workstream), batched and cached by a
  *    hash of the session's digest, so a re-run only summarises new or
@@ -40,7 +40,8 @@ import {
 } from "./learn-context-candidates";
 import { matchBoard } from "./learn-context-board";
 import { memoryNotes } from "./learn-context-notes";
-import { type TranscriptFile, transcriptFiles, trivial } from "./learn-facts";
+import { trivial } from "./learn-facts";
+import { transcriptFiles, type TranscriptFile } from "./learn-transcripts";
 import type { RunModel } from "./learn-analyze-models";
 import { homedir } from "node:os";
 import { join } from "node:path";
