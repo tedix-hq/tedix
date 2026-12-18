@@ -177,9 +177,12 @@ export function createCanvasDocActions({
 			items?.some((output) => output.id === outputId) ?? false;
 		let found = listed(outputs.data?.items);
 		if (!found) {
+			const request = ++selectionRequestRef.current;
 			const fresh = await queryClient
 				.fetchQuery({ ...canvasOutputsQueryOptions(workspaceId), staleTime: 0 })
 				.catch(() => null);
+			if (!mountedRef.current || selectionRequestRef.current !== request)
+				return;
 			found = listed(fresh?.items);
 		}
 		if (found) {

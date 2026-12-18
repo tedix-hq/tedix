@@ -8,7 +8,7 @@ import type {
 	OsOutputContent,
 } from "@tedix/api-contract/schemas/os-output-content";
 import type { OsWorkspace } from "@tedix/api-contract/schemas/os-workspaces";
-import { act } from "react";
+import { act, useContext } from "react";
 import { createRoot } from "react-dom/client";
 import {
 	afterEach,
@@ -320,12 +320,19 @@ vi.mock("@/components/workspace-chat", () => ({
 		onConversationCreated?: (conversationId: string) => void;
 		onSendMessageReady?: (send: (content: string) => void) => void;
 	}) => {
+		const outputLinks = useContext(ChatOutputLinkContext);
 		chatHarness.onSendMessageReady = onSendMessageReady ?? null;
 		chatHarness.onSelect = onSelectConversation;
 		chatHarness.onConversationCreated = onConversationCreated ?? null;
 		return (
 			<div data-chat-thread={conversationId ?? "new"} data-list-open={listOpen}>
 				Workspace chat
+				<button
+					type="button"
+					onClick={() => outputLinks?.openOutput?.(OUTPUT_ID)}
+				>
+					Open report from chat
+				</button>
 				{listOpen ? (
 					<nav
 						aria-label="Conversations"
@@ -425,6 +432,7 @@ import "@/components/canvas-doc-panel";
 
 import { CanvasPage } from "./canvas-page";
 import { CanvasResourceRail } from "./canvas-resource-rail";
+import { ChatOutputLinkContext } from "./chat-markdown";
 import {
 	OsTopbarActionsTargetContext,
 	OsTopbarBreadcrumbsTargetContext,
@@ -1085,6 +1093,53 @@ it("retries the connected sources read when Retry is clicked", () => {
 	const sources = container.querySelector('[aria-label="Connected sources"]')!;
 	click(findButton(sources, "Retry"));
 	expect(refetch).toHaveBeenCalledOnce();
+});
+
+it("keeps the newer document selected when the chat output refetch resolves", async () => {
+	mockLists();
+	const newerDoc = outputFixture({
+		id: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+		title: "Another document",
+	});
+	osWorkspacesApi.outputs.list.mockResolvedValue({
+		items: [newerDoc],
+		truncated: false,
+	});
+	osWorkspacesApi.gadgets.get.mockResolvedValue({
+		gadget: gadgetFixture(),
+		currentRevision: gadgetRevisionFixture(),
+	});
+	osWorkspacesApi.outputs.get.mockResolvedValue({
+		output: newerDoc,
+		currentRevision: {
+			outputId: newerDoc.id,
+			revision: 2,
+			content: baseContent,
+		},
+	});
+	routing.search = { pane: "resources" };
+	routing.navigate.mockImplementation(({ search }) => {
+		if (search) routing.search = search;
+	});
+	const container = renderPage();
+	await flush();
+
+	const refresh = Promise.withResolvers<{
+		items: OsOutput[];
+		truncated: boolean;
+	}>();
+	osWorkspacesApi.outputs.list.mockClear().mockReturnValue(refresh.promise);
+	click(findButton(container, "Open report from chat"));
+	expect(osWorkspacesApi.outputs.list).toHaveBeenCalledTimes(1);
+	click(findButton(container, newerDoc.title));
+
+	const selectedTab = () =>
+		container.querySelector('[role="tab"][aria-selected="true"]')?.id;
+	const newerTabId = `canvas-workpiece-tab-output%3A${newerDoc.id}`;
+	expect(selectedTab()).toBe(newerTabId);
+	refresh.resolve({ items: [newerDoc, outputFixture()], truncated: false });
+	await flush();
+	expect(selectedTab()).toBe(newerTabId);
 });
 
 it("opens an older output from a shared link after its first detail read fails", async () => {
