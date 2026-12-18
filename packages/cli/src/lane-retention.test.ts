@@ -436,9 +436,8 @@ describe("runRetention expiry", () => {
 				forgetReceipt: () => {},
 			},
 		);
-		await (
-			maintenance as unknown as { trimArchive: () => Promise<void> }
-		).trimArchive();
+		maintenance.afterPickup([], new Map());
+		await Promise.all(maintenance.pending());
 		expect(existsSync(archived)).toBe(true);
 		expect(readdirSync(archive)).toHaveLength(101);
 	});
