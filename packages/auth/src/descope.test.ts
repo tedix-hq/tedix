@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { createDescopeClient } from "./descope";
+import { checkUserTenantMembership, createDescopeClient } from "./descope";
 import { deleteTenantTokens } from "./connection-providers.ts";
 
 const env = {
@@ -82,6 +82,29 @@ describe("Descope SDK transport", () => {
 		expect(result.error?.errorCode).toBe("E151103");
 		expect(errorLog).not.toHaveBeenCalled();
 	});
+});
+
+describe("checkUserTenantMembership", () => {
+	it.each([
+		{ status: "disabled", expected: false },
+		{ status: "enabled", expected: true },
+	])(
+		"returns $expected when a tenant member's status is $status",
+		async ({ status, expected }) => {
+			installTransport(async () =>
+				Response.json({
+					user: {
+						status,
+						userTenants: [{ tenantId: "org_example" }],
+					},
+				}),
+			);
+
+			await expect(
+				checkUserTenantMembership(env, "user-example", "org_example"),
+			).resolves.toBe(expected);
+		},
+	);
 });
 
 describe("Descope mutation results", () => {

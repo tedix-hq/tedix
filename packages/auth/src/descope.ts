@@ -263,8 +263,8 @@ export function createDescopeClient(
  *
  * Tri-state so callers can distinguish a definite answer from an
  * indeterminate one (e.g. for caching decisions):
- * - `true`  — the user definitely belongs to the tenant
- * - `false` — the user definitely does NOT belong to the tenant
+ * - `true`  — the user is enabled and belongs to the tenant
+ * - `false` — the user is not enabled or does not belong to the tenant
  * - `null`  — membership could not be determined (missing management key,
  *   failed API response, or thrown error); callers should fail closed and
  *   must not cache this outcome.
@@ -284,6 +284,7 @@ export async function checkUserTenantMembership(
 		const resp =
 			await getDescopeClient(env).management.user.loadByUserId(userId);
 		if (!resp.ok || !resp.data) return null;
+		if (resp.data.status !== "enabled") return false;
 		return (resp.data.userTenants ?? []).some(
 			(tenant) => tenant.tenantId === tenantId,
 		);
