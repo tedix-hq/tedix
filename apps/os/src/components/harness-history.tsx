@@ -254,7 +254,7 @@ const BUNDLE_OUTCOME: Record<
 	failure: { label: "Failed", variant: "warning" },
 	escalated: { label: "Escalated", variant: "info" },
 	aborted: { label: "Aborted", variant: "secondary" },
-	unknown: { label: "Unknown", variant: "outline" },
+	unknown: { label: "Outcome not recorded", variant: "outline" },
 };
 
 /** Recent runs (trace bundles) recorded under one harness version. */

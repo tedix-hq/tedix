@@ -507,7 +507,7 @@ function TaskLabelReport() {
 									])}
 								>
 									<TableCell className="capitalize">
-										{group.workClass ?? "Unknown class"} · {group.workKind}
+										{group.workClass ?? "No class set"} · {group.workKind}
 									</TableCell>
 									<TableCell className="capitalize">
 										{group.dimension}
@@ -524,8 +524,9 @@ function TaskLabelReport() {
 													key={JSON.stringify([pair.predicted, pair.realized])}
 												>
 													{pair.predicted.replaceAll("-", " ")} →{" "}
-													{pair.realized?.replaceAll("-", " ") ?? "unknown"} (
-													{formatNumber(pair.attempts)})
+													{pair.realized?.replaceAll("-", " ") ??
+														"Not recorded"}{" "}
+													({formatNumber(pair.attempts)})
 												</li>
 											))}
 										</ul>
@@ -595,7 +596,9 @@ function KindOutcomesSection({
 									>
 										<TableCell>{row.workKind}</TableCell>
 										<TableCell>
-											{row.tool ? (AGENTS[row.tool] ?? row.tool) : "Unknown"}
+											{row.tool
+												? (AGENTS[row.tool] ?? row.tool)
+												: "No agent recorded"}
 											{row.model ? ` · ${row.model}` : ""}
 											{row.effort ? ` · ${row.effort}` : ""}
 										</TableCell>
@@ -622,7 +625,7 @@ function KindOutcomesSection({
 										</TableCell>
 										<TableCell>
 											{now.roundsPerSuccess === null
-												? "Unknown"
+												? "No successful runs"
 												: formatNumber(now.roundsPerSuccess, {
 														minimumFractionDigits: 1,
 														maximumFractionDigits: 1,

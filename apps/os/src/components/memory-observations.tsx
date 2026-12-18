@@ -44,8 +44,9 @@ export function ObservationEvidence({ fact }: { fact: Fact }) {
 					<div className="grid gap-2 py-2 wrap-anywhere">
 						<Text>
 							First seen:{" "}
-							{meta.firstSeen ? absoluteTime(meta.firstSeen) : "Unknown"}. Last
-							seen: {meta.lastSeen ? absoluteTime(meta.lastSeen) : "Unknown"}.
+							{meta.firstSeen ? absoluteTime(meta.firstSeen) : "Not recorded"}.
+							Last seen:{" "}
+							{meta.lastSeen ? absoluteTime(meta.lastSeen) : "Not recorded"}.
 						</Text>
 						{meta.evidence.sources.map((source) => (
 							<blockquote
