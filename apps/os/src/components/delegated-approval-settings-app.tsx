@@ -25,8 +25,25 @@ export function DelegatedApprovalSettingsApp({
 	organizationId: string;
 }) {
 	const context = useOsOperationalContext();
+	if (context.isPending) {
+		return (
+			<div aria-busy="true" aria-label="Loading delegated approval access">
+				<Skeleton className="h-6 w-64" />
+			</div>
+		);
+	}
+	if (context.isError) {
+		return (
+			<LoadError
+				title="Delegated approval access could not be loaded"
+				error={context.error}
+				onRetry={() => void context.refetch()}
+				retrying={context.isFetching}
+			/>
+		);
+	}
 	if (
-		context.data?.organization.id !== organizationId ||
+		context.data.organization.id !== organizationId ||
 		context.data.authority.role !== "owner"
 	)
 		return <p>Only the organization owner can manage delegated approvals.</p>;

@@ -10,10 +10,20 @@ import { DelegatedApprovalSettingsApp } from "./delegated-approval-settings-app"
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const state = vi.hoisted(() => ({ role: "owner" }));
+const state = vi.hoisted(() => ({
+	role: "owner" as string | undefined,
+	error: null as Error | null,
+	refetch: vi.fn(),
+}));
 vi.mock("@/lib/use-os-preferences", () => ({
 	useOsOperationalContext: () => ({
-		data: { organization: { id: "org" }, authority: { role: state.role } },
+		data: state.role
+			? { organization: { id: "org" }, authority: { role: state.role } }
+			: undefined,
+		isPending: !state.role && !state.error,
+		isError: !!state.error,
+		error: state.error,
+		refetch: state.refetch,
 	}),
 }));
 vi.mock("@/lib/api", () => ({
@@ -187,7 +197,7 @@ it("restricts controls to owners and saves opt-in, lead changes and opt-out with
 	}
 });
 
-it("shows busy skeletons instead of loading text while settings and people load", async () => {
+it("shows loading and retry for approval access before loading owner settings", async () => {
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
 	});
@@ -209,14 +219,36 @@ it("shows busy skeletons instead of loading text while settings and people load"
 		never,
 	);
 	vi.mocked(osApi.members.listMembers).mockImplementation(never);
-	try {
-		await act(async () =>
-			root.render(
-				<QueryClientProvider client={client}>
-					<DelegatedApprovalSettingsApp organizationId="org" />
-				</QueryClientProvider>,
-			),
+	const render = () =>
+		root.render(
+			<QueryClientProvider client={client}>
+				<DelegatedApprovalSettingsApp organizationId="org" />
+			</QueryClientProvider>,
 		);
+	try {
+		state.role = undefined;
+		await act(async () => render());
+		expect(
+			host.querySelector('[aria-busy="true"] [data-slot="skeleton"]'),
+		).not.toBeNull();
+		expect(host.textContent).not.toContain("Only the organization owner");
+
+		state.error = new Error("Context request failed");
+		await act(async () => render());
+		expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+			"Delegated approval access could not be loaded",
+		);
+		expect(host.textContent).not.toContain("Only the organization owner");
+		const retry = Array.from(host.querySelectorAll("button")).find(
+			(button) => button.textContent === "Retry",
+		);
+		expect(retry).toBeDefined();
+		await act(async () => retry!.click());
+		expect(state.refetch).toHaveBeenCalledOnce();
+
+		state.error = null;
+		state.role = "owner";
+		await act(async () => render());
 		const settings = host.querySelector(
 			'[data-testid="approval-settings-skeleton"]',
 		)!;
@@ -239,6 +271,9 @@ it("shows busy skeletons instead of loading text while settings and people load"
 		).toBeGreaterThan(0);
 		expect(host.textContent).not.toContain("Loading");
 	} finally {
+		state.role = "owner";
+		state.error = null;
+		state.refetch.mockClear();
 		await act(async () => root.unmount());
 		host.remove();
 		client.clear();
