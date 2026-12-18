@@ -352,7 +352,11 @@ async function approveHomePlanAssignmentsCore(
 				disposition: string;
 			} | null = null;
 			try {
-				const blockers = await queryWorkItemBlockers(context.db, workItem.id);
+				const blockers = await queryWorkItemBlockers(
+					context.db,
+					workItem.id,
+					organizationId,
+				);
 				pendingBlocker =
 					blockers.find((b) => !isTerminalBlockerStatus(b.disposition)) ?? null;
 			} catch (error) {

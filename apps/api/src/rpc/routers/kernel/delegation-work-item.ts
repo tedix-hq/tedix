@@ -796,13 +796,18 @@ export async function surfaceUnblockedDependents(
 		const dependents = await findWorkItemsBlockedBy(
 			context.db,
 			input.blockerWorkItemId,
+			input.organizationId,
 		);
 		for (const dependent of dependents) {
 			// Skip dependents that are themselves already terminal — nothing to start.
 			if (isTerminalBlockerStatus(dependent.disposition)) continue;
 			let allBlockersTerminal = true;
 			try {
-				const blockers = await queryWorkItemBlockers(context.db, dependent.id);
+				const blockers = await queryWorkItemBlockers(
+					context.db,
+					dependent.id,
+					input.organizationId,
+				);
 				allBlockersTerminal = blockers.every((b) =>
 					isTerminalBlockerStatus(b.disposition),
 				);

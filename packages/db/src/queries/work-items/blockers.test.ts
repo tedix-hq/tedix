@@ -50,6 +50,43 @@ describe("canonical Work Item dependencies", () => {
 		).toEqual(["dependent"]);
 	});
 
+	it("excludes relation rows and joined endpoints from other organizations", async () => {
+		const { db, sqlite, seed } = fixture();
+		seed("blocker");
+		seed("dependent");
+		seed("foreign-blocker", "accepted", "other");
+		seed("foreign-dependent", "accepted", "other");
+		// Model legacy rows whose relation organization disagrees with an endpoint.
+		sqlite.exec(`INSERT INTO work_item_relations
+			(id, org_id, from_work_item_id, to_work_item_id, relation_type, created_at)
+			VALUES
+				('r1', 'org', 'foreign-blocker', 'dependent', 'blocks', '${NOW}'),
+				('r2', 'org', 'blocker', 'foreign-dependent', 'blocks', '${NOW}'),
+				('r3', 'other', 'blocker', 'dependent', 'blocks', '${NOW}')`);
+
+		expect(await queryWorkItemBlockers(db, "dependent", "org")).toEqual([]);
+		expect(await findWorkItemsBlockedBy(db, "blocker", "org")).toEqual([]);
+	});
+
+	it("still exposes a pending blocker when terminal blockers fill the result limit", async () => {
+		const { db, sqlite, seed } = fixture();
+		seed("dependent");
+		seed("pending");
+		const insert = sqlite.prepare(`INSERT INTO work_item_relations
+			(id, org_id, from_work_item_id, to_work_item_id, relation_type, created_at)
+			VALUES (?, 'org', ?, 'dependent', 'blocks', ?)`);
+		for (let index = 0; index < 200; index++) {
+			const id = `completed-${index}`;
+			seed(id, "completed");
+			insert.run(id, id, NOW);
+		}
+		insert.run("pending", "pending", NOW);
+
+		const blockers = await queryWorkItemBlockers(db, "dependent", "org");
+		expect(blockers).toHaveLength(200);
+		expect(blockers[0]?.id).toBe("pending");
+	});
+
 	it("returns no blockers when no edge exists", async () => {
 		const { db, seed } = fixture();
 		seed("item");

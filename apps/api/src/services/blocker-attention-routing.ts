@@ -54,7 +54,9 @@ export async function blockerAttentionRouting(
 	const gated = !investigation && ownerOnlyAskClass(input) === null;
 	if (!investigation && !gated) return null;
 	if (typeof m.blockerWorkItemId === "string" && work) {
-		const blockers = await queryWorkItemBlockers(context.db, work.id, orgId);
+		const blockers = await queryWorkItemBlockers(context.db, work.id, orgId, {
+			blockerWorkItemId: m.blockerWorkItemId,
+		});
 		if (
 			!blockers.some(
 				(b) =>

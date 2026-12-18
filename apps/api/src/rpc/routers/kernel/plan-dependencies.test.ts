@@ -62,7 +62,7 @@ function buildPlan(
 }
 
 async function gateDefers(db: DbClient, workItemId: string): Promise<boolean> {
-	const blockers = await queryWorkItemBlockers(db, workItemId);
+	const blockers = await queryWorkItemBlockers(db, workItemId, ORG);
 	return blockers.some((b) => !isTerminalBlockerStatus(b.disposition));
 }
 
@@ -113,14 +113,14 @@ describe("Home plan dependencies", () => {
 		expect(plan.dependencies).toHaveLength(1);
 		await persistPlan(db, plan);
 		// Direction: CTO (blocker) blocks CPO (dependent).
-		const blockers = await queryWorkItemBlockers(db, "wi-tedi-cpo");
+		const blockers = await queryWorkItemBlockers(db, "wi-tedi-cpo", ORG);
 		expect(blockers.map((b) => b.id)).toEqual(["wi-tedi-cto"]);
 		expect(blockers[0]!.disposition).toBe("accepted");
 		// Inverse read: CTO's dependents include CPO.
-		const dependents = await findWorkItemsBlockedBy(db, "wi-tedi-cto");
+		const dependents = await findWorkItemsBlockedBy(db, "wi-tedi-cto", ORG);
 		expect(dependents.map((d) => d.id)).toEqual(["wi-tedi-cpo"]);
 		// The blocker itself has no blocker.
-		expect(await queryWorkItemBlockers(db, "wi-tedi-cto")).toEqual([]);
+		expect(await queryWorkItemBlockers(db, "wi-tedi-cto", ORG)).toEqual([]);
 
 		expect(await gateDefers(db, "wi-tedi-cpo")).toBe(true);
 		expect(await gateDefers(db, "wi-tedi-cto")).toBe(false);
@@ -131,7 +131,7 @@ describe("Home plan dependencies", () => {
 			.update(workItems)
 			.set({ disposition: "completed" })
 			.where(eq(workItems.id, "wi-tedi-cto"));
-		const surfaced = await findWorkItemsBlockedBy(db, "wi-tedi-cto");
+		const surfaced = await findWorkItemsBlockedBy(db, "wi-tedi-cto", ORG);
 		expect(surfaced.map((d) => d.id)).toEqual(["wi-tedi-cpo"]);
 		expect(await gateDefers(db, "wi-tedi-cpo")).toBe(false);
 	});
@@ -144,9 +144,9 @@ describe("Home plan dependencies", () => {
 		]);
 		expect(plan.dependencies).toHaveLength(1);
 		await persistPlan(db, plan);
-		expect(await queryWorkItemBlockers(db, "wi-tedi-cto")).toEqual([]);
+		expect(await queryWorkItemBlockers(db, "wi-tedi-cto", ORG)).toEqual([]);
 		expect(
-			(await queryWorkItemBlockers(db, "wi-tedi-cpo")).map((b) => b.id),
+			(await queryWorkItemBlockers(db, "wi-tedi-cpo", ORG)).map((b) => b.id),
 		).toEqual(["wi-tedi-cto"]);
 	});
 

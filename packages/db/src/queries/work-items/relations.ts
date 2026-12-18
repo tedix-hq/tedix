@@ -12,7 +12,7 @@ import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { lifecycleEventInsert } from "@tedix/db/queries/work-items/work-item-lifecycle-statements";
 import { dependencyBlocks } from "./dependency-readiness";
 import { WorkFactoryError, type WorkActor } from "./factory-state";
-import { and, asc, desc, eq, exists, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkItemDisposition,
@@ -50,7 +50,8 @@ export async function addWorkItemRelation(
 		.from(items)
 		.where(
 			and(eq(items.orgId, params.orgId), eq(items.id, params.fromWorkItemId)),
-		);
+		)
+		.limit(1);
 	const target = await db
 		.select({ id: items.id })
 		.from(items)
@@ -97,7 +98,8 @@ export async function addWorkItemRelation(
 					.from(relations)
 					.where(
 						and(eq(relations.orgId, params.orgId), eq(relations.id, params.id)),
-					),
+					)
+					.limit(1),
 			),
 		]);
 	} else inserted = (await insert)[0];
@@ -132,29 +134,49 @@ export interface WorkItemDependencyRow {
 	disposition: WorkItemDisposition;
 }
 
+const WORK_ITEM_DEPENDENCY_LIMIT = 200;
+
 export async function queryWorkItemBlockers(
 	db: DbQueryClient,
 	workItemId: string,
-	orgId?: string,
+	orgId: string,
+	options?: { blockerWorkItemId: string },
 ): Promise<WorkItemDependencyRow[]> {
 	const items = coreTable(db, workItems);
 	const relations = coreTable(db, workItemRelations);
-	return db
-		.select({
-			id: items.id,
-			title: items.title,
-			disposition: items.disposition,
-		})
-		.from(relations)
-		.innerJoin(items, eq(items.id, relations.fromWorkItemId))
-		.where(
-			and(
-				eq(relations.toWorkItemId, workItemId),
-				eq(relations.relationType, "blocks"),
-				orgId ? eq(relations.orgId, orgId) : undefined,
-			),
-		)
-		.orderBy(asc(items.createdAt));
+	return (
+		db
+			.select({
+				id: items.id,
+				title: items.title,
+				disposition: items.disposition,
+			})
+			.from(relations)
+			.innerJoin(
+				items,
+				and(
+					eq(items.id, relations.fromWorkItemId),
+					eq(items.orgId, relations.orgId),
+				),
+			)
+			.where(
+				and(
+					eq(relations.toWorkItemId, workItemId),
+					eq(relations.relationType, "blocks"),
+					eq(relations.orgId, orgId),
+					options
+						? eq(relations.fromWorkItemId, options.blockerWorkItemId)
+						: undefined,
+				),
+			)
+			// A capped read must still expose a pending blocker to the dispatch gate.
+			.orderBy(
+				asc(inArray(items.disposition, ["completed", "cancelled"])),
+				asc(items.createdAt),
+				asc(items.id),
+			)
+			.limit(options ? 1 : WORK_ITEM_DEPENDENCY_LIMIT)
+	);
 }
 
 export function listActiveWorkItemBlockers(
@@ -165,7 +187,7 @@ export function listActiveWorkItemBlockers(
 ) {
 	const items = coreTable(db, workItems);
 	const relations = coreTable(db, workItemRelations);
-	const query = db
+	return db
 		.select({
 			workItemId: relations.toWorkItemId,
 			id: items.id,
@@ -200,14 +222,14 @@ export function listActiveWorkItemBlockers(
 				),
 			),
 		)
-		.orderBy(asc(items.createdAt), asc(items.id));
-	return scope ? query.limit(scope.limit) : query;
+		.orderBy(asc(items.createdAt), asc(items.id))
+		.limit(scope?.limit ?? 1000);
 }
 
 export async function findWorkItemsBlockedBy(
 	db: DbQueryClient,
 	blockerWorkItemId: string,
-	orgId?: string,
+	orgId: string,
 ): Promise<WorkItemDependencyRow[]> {
 	const items = coreTable(db, workItems);
 	const relations = coreTable(db, workItemRelations);
@@ -218,15 +240,27 @@ export async function findWorkItemsBlockedBy(
 			disposition: items.disposition,
 		})
 		.from(relations)
-		.innerJoin(items, eq(items.id, relations.toWorkItemId))
+		.innerJoin(
+			items,
+			and(
+				eq(items.id, relations.toWorkItemId),
+				eq(items.orgId, relations.orgId),
+			),
+		)
 		.where(
 			and(
 				eq(relations.fromWorkItemId, blockerWorkItemId),
 				eq(relations.relationType, "blocks"),
-				orgId ? eq(relations.orgId, orgId) : undefined,
+				// Seek the blocker's edges rather than scanning the tenant's edges.
+				sql`${sqliteIndexHint(db, relations.orgId)} = ${orgId}`,
 			),
 		)
-		.orderBy(asc(items.createdAt));
+		.orderBy(
+			asc(inArray(items.disposition, ["completed", "cancelled"])),
+			asc(items.createdAt),
+			asc(items.id),
+		)
+		.limit(WORK_ITEM_DEPENDENCY_LIMIT);
 }
 
 export interface WorkItemRelationRow {
@@ -268,7 +302,8 @@ export async function listWorkItemRelations(
 										eq(items.orgId, params.orgId),
 										eq(items.projectId, params.projectId),
 									),
-								),
+								)
+								.limit(1),
 						)
 					: undefined,
 			),
@@ -324,13 +359,13 @@ export async function setWorkItemParent(
 		params.parentWorkItemId === null
 			? undefined
 			: sql`
- EXISTS (SELECT 1 FROM ${items} p WHERE p.id = ${params.parentWorkItemId} AND p.org_id = ${params.orgId} AND p.disposition <> 'cancelled')
+ EXISTS (SELECT 1 FROM ${items} p WHERE p.id = ${params.parentWorkItemId} AND p.org_id = ${params.orgId} AND p.disposition <> 'cancelled' LIMIT 1)
  AND NOT EXISTS (
  WITH RECURSIVE ancestors(id, parent_id) AS (
  SELECT p.id, p.parent_work_item_id FROM ${items} p WHERE p.id = ${params.parentWorkItemId} AND p.org_id = ${params.orgId}
  UNION
  SELECT p.id, p.parent_work_item_id FROM ${items} p JOIN ancestors a ON p.id = a.parent_id WHERE p.org_id = ${params.orgId}
- ) SELECT 1 FROM ancestors WHERE id = ${prior.id}
+ ) SELECT 1 FROM ancestors WHERE id = ${prior.id} LIMIT 1
  )`;
 	const [rows] = await db.batch([
 		db
@@ -416,7 +451,8 @@ export async function removeWorkItemRelation(
 					occurredAt: sql<string>`${now}`.as("occurred_at"),
 				})
 				.from(relations)
-				.where(where),
+				.where(where)
+				.limit(1),
 		),
 		db.delete(relations).where(where).returning({ id: relations.id }),
 		db
