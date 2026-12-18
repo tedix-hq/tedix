@@ -36,7 +36,7 @@ describe("chat move proposals", () => {
 		expect(matches.map(({ id }) => id)).toEqual(["ws-eng"]);
 		expect(showMoveProposal).not.toHaveBeenCalled();
 		const result = await api.proposeMove({
-			workspaceId: matches[0]!.id,
+			workspaceId: ` ${matches[0]!.id} `,
 			reason: "This looks like Engineering work.",
 		});
 		expect(showMoveProposal).toHaveBeenCalledWith({
@@ -44,6 +44,12 @@ describe("chat move proposals", () => {
 			reason: "This looks like Engineering work.",
 		});
 		expect(result.message).toContain("Nothing has moved");
+	});
+
+	it("treats a non-string destination name as no filter", async () => {
+		const { api } = chat();
+		const matches = await api.destinations({ name: 5 });
+		expect(matches.map(({ id }) => id)).toEqual(["ws-eng"]);
 	});
 
 	it("refuses a workspace the person cannot move this chat to", async () => {

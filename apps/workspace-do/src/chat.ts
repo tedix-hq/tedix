@@ -56,10 +56,11 @@ export function workspaceChat(deps: {
 				message: `${name} answers next, after this reply. End your reply with one short sentence saying so.`,
 			};
 		},
-		async destinations(input?: { name?: string }) {
+		async destinations(input?: { name?: unknown }) {
 			if (!deps.destinations) throw new Error(MOVE_UNAVAILABLE);
 			const items = await deps.destinations();
-			const name = input?.name?.trim().toLowerCase();
+			const name =
+				typeof input?.name === "string" ? input.name.trim().toLowerCase() : "";
 			const matches = name
 				? items.filter((item) => item.name.trim().toLowerCase() === name)
 				: items;
@@ -77,12 +78,14 @@ export function workspaceChat(deps: {
 		async proposeMove(input: { workspaceId?: unknown; reason?: unknown }) {
 			if (!deps.destinations || !deps.showMoveProposal)
 				throw new Error(MOVE_UNAVAILABLE);
-			if (typeof input?.workspaceId !== "string" || !input.workspaceId.trim())
+			const workspaceId =
+				typeof input?.workspaceId === "string" ? input.workspaceId.trim() : "";
+			if (!workspaceId)
 				throw new Error("Name the workspace by its id from destinations().");
 			if (typeof input.reason !== "string" || !input.reason.trim())
 				throw new Error("Give a short reason the person can read.");
 			const target = (await deps.destinations()).find(
-				({ id }) => id === input.workspaceId,
+				({ id }) => id === workspaceId,
 			);
 			if (!target)
 				throw new Error(
