@@ -60,8 +60,19 @@ function mcpScanOperationalConditions(
 		});
 	} else {
 		const evidenceAt = latest.completedAt ?? latest.startedAt;
-		const hoursStale = (nowMs - new Date(evidenceAt).getTime()) / 3_600_000;
-		if (latest.status === "failed") {
+		const startedMs = Date.parse(latest.startedAt);
+		const evidenceMs =
+			latest.completedAt === null ? startedMs : Date.parse(latest.completedAt);
+		const hoursStale = (nowMs - evidenceMs) / 3_600_000;
+		const failed = latest.status === "failed";
+		if (!Number.isFinite(startedMs) || !Number.isFinite(evidenceMs)) {
+			conditions.push({
+				key: "mcp-scan-dark",
+				severity: "P2",
+				bucketRank: failed ? 2 : 1,
+				detail: `MCP catalog scan ${latest.status} run ${latest.workflowId} has an invalid timestamp`,
+			});
+		} else if (failed) {
 			conditions.push({
 				key: "mcp-scan-dark",
 				severity: "P2",
@@ -169,17 +180,18 @@ export async function collectHealthConditions(
 		const { getCostLedgerFreshness } =
 			await import("@tedix/db/queries/tedi-usage-spend");
 		const freshness = await getCostLedgerFreshness(db, nowMs);
-		if (freshness.count30d > 0 && freshness.maxSnapshotAt) {
-			const hoursStale =
-				(nowMs - new Date(freshness.maxSnapshotAt).getTime()) /
-				(60 * 60 * 1000);
-			if (hoursStale > 6) {
-				const rounded = Math.round(hoursStale * 10) / 10;
+		if (freshness.count30d > 0) {
+			const snapshotMs = Date.parse(freshness.maxSnapshotAt ?? "");
+			const hoursStale = (nowMs - snapshotMs) / 3_600_000;
+			const validTimestamp = Number.isFinite(snapshotMs);
+			if (!validTimestamp || hoursStale > 6) {
 				conditions.push({
 					key: "cost-ledger-dark",
 					severity: "P1",
-					bucketRank: stalenessBucketRank(hoursStale),
-					detail: `cost ledger ingestion dark ${rounded}h (last row ${freshness.maxSnapshotAt}; ${freshness.count24h} rows/24h, ${freshness.count30d}/30d)`,
+					bucketRank: validTimestamp ? stalenessBucketRank(hoursStale) : 1,
+					detail: validTimestamp
+						? `cost ledger ingestion dark ${Math.round(hoursStale * 10) / 10}h (last row ${freshness.maxSnapshotAt}; ${freshness.count24h} rows/24h, ${freshness.count30d}/30d)`
+						: "cost ledger ingestion: invalid timestamp for the latest row; freshness cannot be assessed",
 				});
 			}
 		}
@@ -205,16 +217,16 @@ export async function collectHealthConditions(
 			new Date(nowMs - graceHours * 60 * 60 * 1_000).toISOString(),
 		);
 		if (backlog.stale > 0) {
-			const oldestHours = backlog.oldestUpdatedAt
-				? Math.round(
-						((nowMs - new Date(backlog.oldestUpdatedAt).getTime()) /
-							(60 * 60 * 1_000)) *
-							10,
-					) / 10
-				: 0;
+			const oldestMs = Date.parse(backlog.oldestUpdatedAt ?? "");
+			const validTimestamp = Number.isFinite(oldestMs);
+			const oldestHours =
+				Math.round(((nowMs - oldestMs) / 3_600_000) * 10) / 10;
+			const oldestDetail = validTimestamp
+				? `oldest ${oldestHours}h, last alive ${backlog.oldestUpdatedAt}`
+				: "invalid timestamp for the oldest lease";
 			conditions.push({
-				bucketRank: stalenessBucketRank(oldestHours),
-				detail: `workstation lease reclamation dark: ${backlog.stale} lease(s) idle past ${graceHours}h unreaped (oldest ${oldestHours}h, last alive ${backlog.oldestUpdatedAt ?? "unknown"})`,
+				bucketRank: validTimestamp ? stalenessBucketRank(oldestHours) : 1,
+				detail: `workstation lease reclamation dark: ${backlog.stale} lease(s) idle past ${graceHours}h unreaped (${oldestDetail})`,
 				key: "workstation-lease-reclamation-dark",
 				severity: "P2",
 			});
@@ -343,16 +355,18 @@ export async function collectHealthConditions(
 			await import("@tedix/db/queries/tedi-usage-spend");
 		const rt = await getRuntimeLedgerFreshness(db, nowMs);
 		// count7d floor guards a trivially-seeded/empty deployment from paging.
-		if (rt.count7d > 100 && rt.maxCreatedAt) {
-			const hoursStale =
-				(nowMs - new Date(rt.maxCreatedAt).getTime()) / (60 * 60 * 1000);
-			if (hoursStale > 6) {
-				const rounded = Math.round(hoursStale * 10) / 10;
+		if (rt.count7d > 100) {
+			const createdMs = Date.parse(rt.maxCreatedAt ?? "");
+			const hoursStale = (nowMs - createdMs) / 3_600_000;
+			const validTimestamp = Number.isFinite(createdMs);
+			if (!validTimestamp || hoursStale > 6) {
 				conditions.push({
 					key: "runtime-ledger-dark",
 					severity: "P1",
-					bucketRank: stalenessBucketRank(hoursStale),
-					detail: `runtime/cognition ledger dark ${rounded}h (last event ${rt.maxCreatedAt}; ${rt.count1h}/1h, ${rt.count24h}/24h, ${rt.count7d}/7d)`,
+					bucketRank: validTimestamp ? stalenessBucketRank(hoursStale) : 1,
+					detail: validTimestamp
+						? `runtime/cognition ledger dark ${Math.round(hoursStale * 10) / 10}h (last event ${rt.maxCreatedAt}; ${rt.count1h}/1h, ${rt.count24h}/24h, ${rt.count7d}/7d)`
+						: "runtime/cognition ledger: invalid timestamp for the latest event; freshness cannot be assessed",
 				});
 			}
 		}
