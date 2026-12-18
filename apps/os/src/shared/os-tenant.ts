@@ -1,5 +1,21 @@
 import { resolveSurfaceTenant } from "@tedix/tenant-directory";
-import { assertCanonicalSessionBrokerOrigin } from "@tedix/auth/session-broker";
+import {
+	assertCanonicalSessionBrokerOrigin,
+	SESSION_BROKER_LOGIN_ORIGIN,
+} from "@tedix/auth/session-broker";
+
+export type OsPlatformDomain = "tedix.dev" | "tedix.tech";
+
+const DEVELOPMENT_PLATFORM_DOMAIN = "tedix.tech";
+const DEVELOPMENT_OS_HOST = `os.${DEVELOPMENT_PLATFORM_DOMAIN}`;
+
+export function resolveOsPlatformDomain(hostname: string): OsPlatformDomain {
+	const normalized = hostname.trim().toLowerCase().replace(/\.$/, "");
+	return normalized === DEVELOPMENT_OS_HOST ||
+		normalized.endsWith(`.${DEVELOPMENT_OS_HOST}`)
+		? DEVELOPMENT_PLATFORM_DOMAIN
+		: "tedix.dev";
+}
 
 export type OsTenantRoute =
 	| Readonly<{ kind: "tenant"; slug: string }>
@@ -34,7 +50,10 @@ export function resolveOsTenant(
 		if (slug && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))
 			return { kind: "tenant", slug };
 	}
-	if (installationOsOrigin && installationOsOrigin !== "https://os.tedix.dev") {
+	if (
+		installationOsOrigin &&
+		installationOsOrigin !== SESSION_BROKER_LOGIN_ORIGIN
+	) {
 		// A standalone installation serves only its declared launcher host. It
 		// cannot claim arbitrary workers.dev siblings as tenant subdomains.
 		try {
@@ -47,13 +66,8 @@ export function resolveOsTenant(
 			return { kind: "invalid" };
 		}
 	}
-	const platformDomain =
-		normalizedHostname === "os.tedix.tech" ||
-		normalizedHostname.endsWith(".os.tedix.tech")
-			? "tedix.tech"
-			: "tedix.dev";
 	const resolved = resolveSurfaceTenant(hostname, {
-		platformDomain,
+		platformDomain: resolveOsPlatformDomain(hostname),
 		expectedSurface: "os",
 	});
 	if (resolved.surface !== "os") return { kind: "invalid" };

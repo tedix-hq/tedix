@@ -1,7 +1,7 @@
 import { Plus } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
-import { resolveOsTenant } from "@/shared/os-tenant";
+import { resolveOsPlatformDomain, resolveOsTenant } from "@/shared/os-tenant";
 import { useEffect, useMemo } from "react";
 import {
 	buildLauncherWorkspacesFromDirectory,
@@ -11,7 +11,6 @@ import {
 	getLauncherNextPath,
 	getLauncherReturnTarget,
 	isReturnTargetAuthorized,
-	resolveOsPlatformDomain,
 	withLauncherNextPath,
 } from "@/account/launcher-routing";
 import { OrganizationLauncherContent } from "@/account/organization-launcher-page";

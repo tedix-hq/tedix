@@ -2,21 +2,14 @@ import type {
 	DirectorySurface,
 	DirectoryWorkspaceRecord,
 } from "@tedix/api-contract/contracts/directory";
-import { resolveOsTenant } from "@/shared/os-tenant";
+import { type OsPlatformDomain, resolveOsTenant } from "@/shared/os-tenant";
+import { SESSION_BROKER_LOGIN_ORIGIN } from "@tedix/auth/session-broker";
 import { buildSurfaceUrl } from "@tedix/tenant-directory";
 
 export type { DirectorySurface, DirectoryWorkspaceRecord };
 
 export const OS_LAUNCHER_ORIGIN =
-	typeof __OS_URL__ === "string" ? __OS_URL__ : "https://os.tedix.dev";
-export type OsPlatformDomain = "tedix.dev" | "tedix.tech";
-
-export function resolveOsPlatformDomain(hostname: string): OsPlatformDomain {
-	const normalized = hostname.trim().toLowerCase().replace(/\.$/, "");
-	return normalized === "os.tedix.tech" || normalized.endsWith(".os.tedix.tech")
-		? "tedix.tech"
-		: "tedix.dev";
-}
+	typeof __OS_URL__ === "string" ? __OS_URL__ : SESSION_BROKER_LOGIN_ORIGIN;
 
 /**
  * Session route-out surfaces: a browser handoff to a per-surface canonical
@@ -203,10 +196,7 @@ export function buildTenantOsUrl(
 	slug: string,
 	platformDomain: OsPlatformDomain = "tedix.dev",
 ): string | null {
-	const candidate =
-		platformDomain === "tedix.dev"
-			? buildSurfaceUrl("os", slug)
-			: `https://${slug}.os.tedix.tech/`;
+	const candidate = buildSurfaceUrl("os", slug, { platformDomain });
 	if (!candidate) return null;
 	const target = parseAuthorizedTenantReturnTarget(candidate);
 	return target?.toString() ?? null;

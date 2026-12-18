@@ -5,6 +5,8 @@ import {
 	TEDIX_OPENCODE_OAUTH_CLIENT_ID,
 	TEDIX_OPENCODE_OAUTH_REDIRECT_URI,
 } from "@tedix/auth/oauth-client-registration";
+import { SESSION_BROKER_LOGIN_ORIGIN } from "@tedix/auth/session-broker";
+import { TEDIX_WEBSITE_URL } from "./lib/public-links-config";
 
 export const TEDIX_CLI_REDIRECT_URI = TEDIX_CLI_OAUTH_REDIRECT_URI;
 
@@ -19,8 +21,11 @@ export const TEDIX_CLI_REDIRECT_URI = TEDIX_CLI_OAUTH_REDIRECT_URI;
 export const TEDIX_CLI_CLIENT_METADATA = Object.freeze({
 	client_id: TEDIX_CLI_OAUTH_CLIENT_ID,
 	client_name: "Tedix CLI",
-	client_uri: "https://tedix.dev",
-	logo_uri: "https://os.tedix.dev/images/tedi-astronaut-waving.png",
+	client_uri: TEDIX_WEBSITE_URL,
+	logo_uri: new URL(
+		"/images/tedi-astronaut-waving.png",
+		SESSION_BROKER_LOGIN_ORIGIN,
+	).href,
 	redirect_uris: [TEDIX_CLI_REDIRECT_URI],
 	grant_types: ["authorization_code", "refresh_token"],
 	response_types: ["code"],

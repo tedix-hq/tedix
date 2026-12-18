@@ -22,8 +22,9 @@ import {
 import { PageShell } from "@/components/kumo/page-shell";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
+import { TEDIX_CLI_INSTALL_URL, tedixDocsUrl } from "@/lib/public-links-config";
 
-const CLI_INSTALL = "curl -fsSL https://downloads.tedix.dev/install.sh | sh";
+const CLI_INSTALL = `curl -fsSL ${TEDIX_CLI_INSTALL_URL} | sh`;
 const CODEX_MARKETPLACE = "codex plugin marketplace add tedix-hq/tedix-plugins";
 const CODEX_PLUGIN = "codex plugin add tedix@tedix-plugins";
 const CODEX_LOGIN =
@@ -126,7 +127,7 @@ function TerminalSteps() {
 						apply it. Local marketplaces keep their current source.
 					</Step>
 					<p className="pt-4 text-kumo-subtle type-tedix-label">
-						<GuideLink href="https://docs.tedix.dev/cli">
+						<GuideLink href={tedixDocsUrl("/cli")}>
 							CLI installation guide
 						</GuideLink>
 					</p>
@@ -262,7 +263,7 @@ function TerminalSteps() {
 								Start Devin and ask for one read-only Tedix profile and
 								organization check.
 							</Step>
-							<GuideLink href="https://docs.tedix.dev/cli/#devin-cli">
+							<GuideLink href={tedixDocsUrl("/cli/#devin-cli")}>
 								Devin setup guide
 							</GuideLink>
 						</div>

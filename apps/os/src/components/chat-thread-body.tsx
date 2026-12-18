@@ -16,6 +16,7 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Link } from "@/components/kumo/link";
 import { osApi } from "@/lib/api";
+import { tedixDocsUrl } from "@/lib/public-links-config";
 import {
 	observeScrollResize,
 	isNearBottom,
@@ -536,7 +537,7 @@ export function ChatThreadBody({
 						{desktopDemoChatOff() ?? (
 							<>
 								{LOCAL_AI_UNAVAILABLE}{" "}
-								<Link href="https://docs.tedix.dev/getting-started/">
+								<Link href={tedixDocsUrl("/getting-started/")}>
 									Set up local inference
 								</Link>
 							</>

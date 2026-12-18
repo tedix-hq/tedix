@@ -1,6 +1,7 @@
 import {
 	buildSessionBrokerAuthorizeUrl,
 	buildSessionBrokerLoginUrl,
+	SESSION_BROKER_LOGIN_ORIGIN,
 } from "@tedix/auth/session-broker";
 
 export interface ProductLoginIntent {
@@ -23,7 +24,7 @@ export function resolveProductLoginIntent(
 		const osOrigin = typeof __OS_URL__ === "string" ? __OS_URL__ : undefined;
 		if (
 			osOrigin &&
-			osOrigin !== "https://os.tedix.dev" &&
+			osOrigin !== SESSION_BROKER_LOGIN_ORIGIN &&
 			loginUrl.origin !== osOrigin
 		)
 			return null;

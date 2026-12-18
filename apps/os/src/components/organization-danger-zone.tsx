@@ -29,6 +29,7 @@ import {
 	CardHeader,
 	CardTitle,
 } from "@/components/kumo/card";
+import { OS_LAUNCHER_ORIGIN } from "@/account/launcher-routing";
 import { getAuthenticatedOsApi } from "@/lib/api";
 import { useStepUpAuth } from "@/lib/step-up-auth";
 
@@ -37,8 +38,10 @@ import { useStepUpAuth } from "@/lib/step-up-auth";
  * torn down, so this is a cross-host navigation to the central launcher —
  * `window.location.assign`, never a router navigation.
  */
-export const POST_DELETE_DESTINATION =
-	"https://os.tedix.dev/account/organizations";
+export const POST_DELETE_DESTINATION = new URL(
+	"/account/organizations",
+	OS_LAUNCHER_ORIGIN,
+).href;
 
 interface DangerZoneProps {
 	organizationId: string;

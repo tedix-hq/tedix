@@ -25,8 +25,8 @@ import {
 	type DirectorySurface,
 	type LauncherWorkspace,
 	suggestOsOrganizationSlug,
-	resolveOsPlatformDomain,
 } from "@/account/launcher-routing";
+import { resolveOsPlatformDomain } from "@/shared/os-tenant";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { EntityAvatar } from "@/shared/entity-avatar";
 import { Badge } from "@/components/kumo/badge";
