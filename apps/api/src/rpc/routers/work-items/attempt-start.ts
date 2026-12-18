@@ -1,5 +1,5 @@
 import { logAttemptMetadataShape } from "../../../lib/safe-log-metadata";
-import { estimateObservedWorkCost } from "@tedix/db/queries/work-items/work-cost-queries";
+import { estimateObservedWorkCost } from "@tedix/db/queries/work-items/work-cost-variance";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { recordWorkAttemptRepository } from "@tedix/db/queries/work-items/attempt-repository";
 import { toJsonRecord } from "@tedix/db/utils/json";

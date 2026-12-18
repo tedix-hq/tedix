@@ -10,7 +10,7 @@ import {
 } from "@tedix/db/queries/billing/provider-key-spend";
 import { listProviderConnectionChecks } from "@tedix/db/queries/provider-connection-checks";
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
-import { readRunnerUsage } from "@tedix/db/queries/work-items/work-cost-queries";
+import { readRunnerUsage } from "@tedix/db/queries/work-items/runner-usage";
 import { isStatementTimeout } from "@tedix/db/utils/query-failure";
 import type { z } from "zod";
 import {

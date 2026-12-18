@@ -21,7 +21,7 @@ import {
 	upsertMcpPaymentPolicy,
 } from "@tedix/db/queries/mcp-payments";
 import { listScheduledWorkflowUsageBySkill } from "@tedix/db/queries/skill-runs/reports";
-import { readRunnerUsage } from "@tedix/db/queries/work-items/work-cost-queries";
+import { readRunnerUsage } from "@tedix/db/queries/work-items/runner-usage";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { usageTotals } from "../../lib/agent-usage-summary";
 import { readOrganizationAttemptPricing } from "../../services/lane-telemetry";

@@ -27,7 +27,7 @@ import {
 	outcomeFailureAttribution,
 } from "./attempt-failure-attribution";
 import { personalWorkFeedPredicate } from "./personal-feed";
-import { observedCostMicros } from "./work-cost-queries";
+import { observedCostMicros } from "./observed-cost";
 
 export interface RoutingWindowOutcomeRow {
 	/** Harness actually run; the executor type when none was recorded. */

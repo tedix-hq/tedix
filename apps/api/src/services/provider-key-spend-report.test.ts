@@ -3,7 +3,7 @@ import type { DbClient } from "@tedix/db/client";
 import { readProviderKeyLedger } from "@tedix/db/queries/billing/provider-key-spend";
 import { listProviderConnectionChecks } from "@tedix/db/queries/provider-connection-checks";
 import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
-import { readRunnerUsage } from "@tedix/db/queries/work-items/work-cost-queries";
+import { readRunnerUsage } from "@tedix/db/queries/work-items/runner-usage";
 import { expect, it, vi } from "vite-plus/test";
 import { readProviderKeySpendReport } from "./provider-key-spend-report";
 
@@ -13,7 +13,7 @@ vi.mock("@tedix/db/queries/provider-connection-checks", () => ({
 vi.mock("@tedix/db/queries/runner-policy", () => ({
 	getOrganizationProviders: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/work-items/work-cost-queries", () => ({
+vi.mock("@tedix/db/queries/work-items/runner-usage", () => ({
 	readRunnerUsage: vi.fn(),
 }));
 vi.mock(

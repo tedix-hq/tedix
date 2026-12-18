@@ -14,7 +14,8 @@ import { BillingConflictError } from "@tedix/db/queries/billing/credit-top-ups";
 import * as billingDashboard from "@tedix/db/queries/billing/dashboard";
 import * as callCosts from "@tedix/db/queries/tedi-usage-reports";
 import * as attemptOutcomes from "@tedix/db/queries/work-items/attempt-outcomes";
-import * as runnerUsage from "@tedix/db/queries/work-items/work-cost-queries";
+import * as runnerUsage from "@tedix/db/queries/work-items/runner-usage";
+import * as workCostVariance from "@tedix/db/queries/work-items/work-cost-variance";
 import * as dispatcherHealth from "@tedix/db/queries/work-items/dispatcher-health";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
@@ -960,7 +961,7 @@ describe("Cloudflare account costs require platform authority", () => {
 			.spyOn(runnerUsage, "readRunnerUsage")
 			.mockResolvedValue({ groups: [], unpriced: [], projects: [] });
 		using _estimates = vi
-			.spyOn(runnerUsage, "listWorkOverEstimate")
+			.spyOn(workCostVariance, "listWorkOverEstimate")
 			.mockResolvedValue([]);
 		using _outcomes = vi
 			.spyOn(attemptOutcomes, "summarizeWorkAttemptOutcomes")

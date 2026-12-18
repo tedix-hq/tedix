@@ -1,4 +1,4 @@
-import { sumWorkItemRunCosts } from "@tedix/db/queries/work-items/work-cost-queries";
+import { sumWorkItemRunCosts } from "@tedix/db/queries/work-items/work-run-costs";
 import { AUTHZ, withAuthorization } from "../../orpc-authorization";
 import { listProjectNamesByIds } from "@tedix/db/queries/projects";
 import { listWorkItemEpicMemberships } from "@tedix/db/queries/work-items/cases";

@@ -69,7 +69,7 @@ import {
 	ownerOnlyCompletionProblem,
 	workReviewPolicy,
 } from "./work-review-policy";
-import { buildWorkCostAlertComment } from "./work-cost-queries";
+import { buildWorkCostAlertComment } from "./work-cost-alerts";
 
 /**
  * A run's wait must name a request on the Work it waits for. Only an answer to

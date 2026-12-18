@@ -17,11 +17,9 @@ import {
 	recordRecoveredRunnerUsage,
 } from "./expired-attempt-cost";
 import { summarizeWorkAttemptOutcomes } from "./attempt-outcomes";
-import {
-	readRunnerUsage,
-	summarizeWorkCostVariance,
-	sumWorkItemRunCosts,
-} from "./work-cost-queries";
+import { readRunnerUsage } from "./runner-usage";
+import { summarizeWorkCostVariance } from "./work-cost-variance";
+import { sumWorkItemRunCosts } from "./work-run-costs";
 import { summarizeTaskLabels } from "./task-label-report";
 import {
 	summarizeRoutingOutcomes,

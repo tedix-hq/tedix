@@ -13,7 +13,7 @@ import { readWorkGroupChanges } from "@tedix/db/queries/work-items/events";
 import { listGroupVerificationEvidence } from "@tedix/db/queries/work-items/evidence";
 import { readWorkListReadiness } from "@tedix/db/queries/work-items/list-readiness";
 import { listActiveWorkItemBlockers } from "@tedix/db/queries/work-items/relations";
-import { sumWorkItemRunCosts } from "@tedix/db/queries/work-items/work-cost-queries";
+import { sumWorkItemRunCosts } from "@tedix/db/queries/work-items/work-run-costs";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-reads";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { z } from "zod";
