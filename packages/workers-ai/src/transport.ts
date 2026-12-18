@@ -3,6 +3,7 @@ import {
 	workersAiKeyChatUrl,
 	type ProviderExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
+import { serializeException } from "@tedix/worker-kit/logger";
 /**
  * Workers AI transport.
  *
@@ -663,7 +664,7 @@ export async function callWorkersAi(
 			.catch((error) => {
 				console.error("[workers-ai] own-key usage not recorded", {
 					executionId: ownKey.executionId,
-					message: error instanceof Error ? error.message : String(error),
+					exception: serializeException(error),
 				});
 			});
 	const recovered = recoverInlineToolCallTokens(result);
