@@ -10,6 +10,7 @@ import {
 	OsDerivedAccessEnvelopeSchema,
 } from "@tedix/api-contract/schemas/os-collaboration";
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
+import { OsWorkspaceResourceSchema } from "@tedix/api-contract/schemas/os-workspace-resources";
 import type { WorkItemExecutionPreflight } from "@tedix/api-contract/schemas/work-execution";
 import { createApprovalRequest } from "@tedix/db/queries/approvals";
 import {
@@ -151,6 +152,14 @@ async function parkGadgetApproval(
 	return id;
 }
 
+function parseStoredJson(value: string): unknown {
+	try {
+		return JSON.parse(value);
+	} catch {
+		return null;
+	}
+}
+
 export const gadgetsRun = runOs.gadgets.run.handler(
 	async ({ input, context }) => {
 		const gadget = await requireGadget(
@@ -199,12 +208,15 @@ export const gadgetsRun = runOs.gadgets.run.handler(
 					revisionId: gadget.currentRevisionId,
 				})
 			: undefined;
-		if (!revision) {
+		const parsedManifest = revision
+			? OsGadgetManifestSchema.safeParse(parseStoredJson(revision.manifest))
+			: undefined;
+		const manifest = parsedManifest?.data;
+		if (!parsedManifest) {
 			reasons.push("app has no revision to run");
+		} else if (!parsedManifest.success) {
+			reasons.push("app revision manifest is invalid");
 		}
-		const manifest = revision
-			? OsGadgetManifestSchema.parse(JSON.parse(revision.manifest))
-			: null;
 		const declared = manifest?.capabilities ?? [];
 		const requested = input.capabilities ?? declared;
 		for (const capability of new Set(requested)) {
@@ -238,6 +250,13 @@ export const gadgetsRun = runOs.gadgets.run.handler(
 				const resource = resourcesBySlot.get(grant.slot);
 				if (!resource) {
 					reasons.push(`resource slot ${grant.slot} has no active selection`);
+					continue;
+				}
+				const scopes = OsWorkspaceResourceSchema.shape.requiredScopes.safeParse(
+					parseStoredJson(resource.requiredScopes),
+				);
+				if (!scopes.success) {
+					reasons.push(`resource slot ${grant.slot} has invalid scopes`);
 					continue;
 				}
 				if (resource.connectionScope === "user") {
@@ -296,7 +315,7 @@ export const gadgetsRun = runOs.gadgets.run.handler(
 					context,
 					{
 						...resource,
-						requiredScopes: JSON.parse(resource.requiredScopes) as string[],
+						requiredScopes: scopes.data,
 					},
 				);
 				if (availability.status !== "available") {
@@ -311,7 +330,7 @@ export const gadgetsRun = runOs.gadgets.run.handler(
 					slot: grant.slot,
 					providerId: resource.providerId,
 					connectionScope: "tenant",
-					requiredScopes: JSON.parse(resource.requiredScopes) as string[],
+					requiredScopes: scopes.data,
 					resourceType: resource.resourceType,
 					providerResourceId: resource.providerResourceId,
 					name: resource.name,

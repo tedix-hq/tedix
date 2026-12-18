@@ -879,6 +879,70 @@ describe("governed gadget dispatch", () => {
 		expect(dispatches).toHaveLength(0);
 	});
 
+	it("records a denied receipt for an invalid stored manifest", async () => {
+		const { env, dispatches } = governedEnv();
+		const client = governedClient(env);
+		const seeded = await seedRunnableGadget(client);
+		await env.DB.prepare(
+			"UPDATE os_gadget_revisions SET manifest = ? WHERE gadget_id = ?",
+		)
+			.bind('{"entry":"inbox-triage","capabilities":false}', seeded.gadgetId)
+			.run();
+
+		const { execution } = await client.gadgets.run({
+			...seeded,
+			tediId: TEDI_ID,
+		});
+		expect(execution).toMatchObject({
+			revision: 1,
+			status: "denied",
+			policyDecision: {
+				allowed: false,
+				reasons: ["app revision manifest is invalid"],
+			},
+		});
+		expect(
+			await client.executions.get({ ...seeded, executionId: execution.id }),
+		).toEqual({ execution });
+		expect(dispatches).toHaveLength(0);
+	});
+
+	it.each(["[", "[42]"])(
+		"denies a resource slot with invalid stored scopes (%s)",
+		async (storedScopes) => {
+			const { env, dispatches } = governedEnv();
+			const client = governedClient(env);
+			const seeded = await seedRunnableGadget(client, {
+				entry: "surface.tsx",
+				skillSlug: "inbox-triage",
+				resourceGrants: [{ slot: "reference", operations: ["read"] }],
+			});
+			await env.DB.prepare(
+				`INSERT INTO os_workspace_resources (
+				id, organization_id, workspace_id, slot, provider_id, connection_scope,
+				required_scopes, resource_type, provider_resource_id, name, created_by_kind, created_by_id,
+				created_at, updated_at
+			) VALUES (?, 'org-1', ?, 'reference', 'web', 'tenant', ?, 'link', 'https://example.test',
+				'Reference', 'user', 'user-1', datetime('now'), datetime('now'))`,
+			)
+				.bind(crypto.randomUUID(), seeded.workspaceId, storedScopes)
+				.run();
+
+			const { execution } = await client.gadgets.run({
+				...seeded,
+				tediId: TEDI_ID,
+			});
+			expect(execution).toMatchObject({
+				status: "denied",
+				policyDecision: {
+					allowed: false,
+					reasons: ["resource slot reference has invalid scopes"],
+				},
+			});
+			expect(dispatches).toHaveLength(0);
+		},
+	);
+
 	it("records a denied receipt carrying the billing denial code", async () => {
 		const { env, dispatches } = governedEnv();
 		const client = governedClient(env);
