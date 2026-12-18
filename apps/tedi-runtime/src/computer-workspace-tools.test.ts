@@ -3,7 +3,7 @@ import { asSchema } from "ai";
 import {
 	COMPUTER_ISOLATE_BACKEND_ID,
 	createTediComputerTools,
-} from "./workspace-fs";
+} from "./computer-workspace-vfs";
 
 const execCalls: Array<{
 	command: string;

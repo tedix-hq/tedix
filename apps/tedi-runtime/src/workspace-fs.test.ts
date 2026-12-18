@@ -33,15 +33,16 @@ import {
 	runRepoClone,
 } from "./repo-load";
 import {
+	createTediWorkspaceVfs,
+	type WorkspaceVfsStorage,
+} from "./computer-workspace-vfs";
+import {
 	adaptVfsToWorkspaceFs,
 	writeReversibleWorkspaceFile,
 	restoreWorkspaceFile,
-	createTediWorkspaceVfs,
-	toVfsPath,
 	WORKSPACE_GLOB_DEFAULT_EXCLUDE,
-	WorkspacePathError,
-	type WorkspaceVfsStorage,
 } from "./workspace-fs";
+import { toVfsPath, WorkspacePathError } from "./workspace-paths";
 import { withTimeout } from "./with-timeout";
 import { getTediWorkspaceClient } from "../test/workspace-client";
 

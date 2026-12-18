@@ -10,9 +10,9 @@ import {
 import type { ToolSet } from "ai";
 import {
 	adaptVfsToWorkspaceFs,
-	createTediComputerTools,
 	type ComputerWorkspaceSurface,
 } from "./workspace-fs";
+import { createTediComputerTools } from "./computer-workspace-vfs";
 import type {
 	ComputerWorkspaceIdentity,
 	TediComputerWorkspaceDO,

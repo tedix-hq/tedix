@@ -6,7 +6,7 @@
  *   2. the mount is enforced read-only (writes under `.r2/` reject);
  *   3. a null source mounts empty without breaking workspace ops.
  * The mount is a one-shot snapshot by upstream design — freshness and
- * write-mode conditions are recorded in workspace-fs.ts.
+ * write-mode conditions are recorded in workspace-r2-mount.ts.
  */
 
 import { Database } from "bun:sqlite";
@@ -14,12 +14,12 @@ import assert from "node:assert/strict";
 import { Workspace } from "@cloudflare/computer";
 import { createPrivacySafeComputerObserver } from "./computer-observer";
 import {
-	adaptVfsToWorkspaceFs,
 	createTediComputerTools,
 	createTediWorkspaceVfs,
-	type R2IdentityMountSource,
 	type WorkspaceVfsStorage,
-} from "./workspace-fs";
+} from "./computer-workspace-vfs";
+import { adaptVfsToWorkspaceFs } from "./workspace-fs";
+import type { R2IdentityMountSource } from "./workspace-r2-mount";
 import { getTediWorkspaceClient } from "../test/workspace-client";
 
 function makeStorage(): WorkspaceVfsStorage {

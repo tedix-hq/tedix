@@ -2,12 +2,14 @@ import { DurableObject } from "cloudflare:workers";
 import type { WorkspaceStub, Workspace } from "@cloudflare/computer";
 import {
 	createTediWorkspaceVfs,
+	type TediComputerExecution,
+} from "./computer-workspace-vfs";
+import {
 	adaptVfsToWorkspaceFs,
 	restoreWorkspaceFile,
 	writeReversibleWorkspaceFile,
-	type R2IdentityMountBucket,
-	type TediComputerExecution,
 } from "./workspace-fs";
+import type { R2IdentityMountBucket } from "./workspace-r2-mount";
 
 export interface ComputerWorkspaceIdentity {
 	ownerId: string;

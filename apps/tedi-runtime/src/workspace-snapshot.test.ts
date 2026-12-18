@@ -16,7 +16,7 @@ import { createRequire } from "node:module";
 
 import { commitPrefixSnapshot } from "./artifacts-git";
 
-import type { WorkspaceVfsStorage } from "./workspace-fs";
+import type { WorkspaceVfsStorage } from "./computer-workspace-vfs";
 // Only platform tracing/RPC boundaries are mocked; the VFS and snapshot
 // publication below use their real application implementations.
 const bunTestModule = "bun:test";
@@ -32,11 +32,9 @@ platformMock.module("cloudflare:workers", () => ({
 platformMock.module("cloudflare:email", () => ({ EmailMessage: class {} }));
 const { tediDo } = await import("../test/tedi-do");
 const { ScopedComputerWorkspace } = await import("./computer-workspace-scope");
-const {
-	adaptVfsToWorkspaceFs,
-	collectWorkspaceSnapshotFiles,
-	createTediWorkspaceVfs,
-} = await import("./workspace-fs");
+const { createTediWorkspaceVfs } = await import("./computer-workspace-vfs");
+const { adaptVfsToWorkspaceFs } = await import("./workspace-fs");
+const { collectWorkspaceSnapshotFiles } = await import("./workspace-snapshot");
 
 function makeStorage(): WorkspaceVfsStorage {
 	const db = new Database(":memory:");

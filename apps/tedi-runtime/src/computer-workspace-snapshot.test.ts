@@ -14,7 +14,7 @@ mock.module("cloudflare:workers", () => ({
 const { publishComputerWorkspaceSnapshot } =
 	await import("./computer-workspace-snapshot");
 const { WORKSPACE_SNAPSHOT_MAX_FILE_CHARS, WORKSPACE_SNAPSHOT_MAX_FILES } =
-	await import("./workspace-fs");
+	await import("./workspace-snapshot");
 
 type SnapshotInput = Parameters<typeof publishComputerWorkspaceSnapshot>[0];
 function computer(

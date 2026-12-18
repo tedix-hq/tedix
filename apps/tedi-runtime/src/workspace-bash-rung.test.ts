@@ -41,7 +41,7 @@ const {
 	COMPUTER_ISOLATE_BACKEND_ID,
 	createTediComputerTools,
 	createTediWorkspaceVfs,
-} = await import("./workspace-fs");
+} = await import("./computer-workspace-vfs");
 const { TediComputerWorkspaceDO } = await import("./computer-workspace-do");
 const { ScopedComputerWorkspace } = await import("./computer-workspace-scope");
 

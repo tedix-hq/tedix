@@ -3,7 +3,7 @@ import type {
 	commitPrefixSnapshot,
 } from "./artifacts-git";
 import type { ScopedComputerWorkspace } from "./computer-workspace-scope";
-import { collectWorkspaceSnapshotFiles } from "./workspace-fs";
+import { collectWorkspaceSnapshotFiles } from "./workspace-snapshot";
 
 /** Publication replaces only the originating scope, including a genuinely empty tree. */
 export async function publishComputerWorkspaceSnapshot(input: {
