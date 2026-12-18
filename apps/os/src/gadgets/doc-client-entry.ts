@@ -9,7 +9,8 @@ declare global {
 const root = document.getElementById("app")!;
 void mountDocClient(root, window.tedix)
 	.catch((error) => {
-		root.textContent =
-			error instanceof Error ? error.message : "Doc could not open";
+		root.textContent = "This document could not open. Reload to try again.";
+		// The gadget build strips bare console calls.
+		globalThis.console.error("Document mount failed", error);
 	})
 	.finally(() => window.tedix.call("app.ready", {}).catch(() => undefined));
