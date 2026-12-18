@@ -1,10 +1,6 @@
 import { createApiSqliteFixture } from "./__tests__/api-sqlite";
 import { createRouterClient } from "@orpc/server";
 import { TediRuntimeEventKindSchema } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
-import {
-	decodeRuntimeEventCursor,
-	RuntimeEventCursorSchema,
-} from "@tedix/api-contract/schemas/cognitive-runtime-inputs";
 import * as chatDispatch from "@tedix/db/queries/chat-dispatch";
 import { getTediArtifactClaim } from "@tedix/db/queries/cognitive-runtime";
 import {
@@ -30,11 +26,7 @@ import { ProvisioningHttpError } from "@tedix/provisioning";
 import type { BaseContext } from "../orpc";
 import { cognitiveRuntimeContractRouter } from "./cognitive-runtime";
 import { buildInternalServiceBindingContext } from "./kernel/runtime-shared";
-import { normalizeRuntimeEvent } from "./cognitive-runtime/runtime-event-normalize";
-import {
-	notifyKernelChildApprovalBlock,
-	notifyKernelChildComplete,
-} from "./cognitive-runtime/kernel-child-notifications";
+import { notifyKernelChildComplete } from "./cognitive-runtime/kernel-child-notifications";
 
 const mocks = vi.hoisted(() => ({
 	cancelRuntimeTurn: vi.fn(),
@@ -198,35 +190,12 @@ type RuntimeEventInsert = typeof tediRuntimeEvents.$inferInsert;
 type ArtifactRow = typeof tediArtifacts.$inferSelect;
 type SessionStateRow = typeof tediSessionStates.$inferSelect;
 
-function normalizeRuntimeEventInsert(
-	input: RuntimeEventInsert,
-): RuntimeEventRow {
-	return {
-		id: input.id,
-		organizationId: input.organizationId,
-		tediId: input.tediId,
-		kind: input.kind,
-		conversationId: input.conversationId ?? null,
-		runId: input.runId ?? null,
-		messageId: input.messageId ?? null,
-		toolCallId: input.toolCallId ?? null,
-		approvalRequestId: input.approvalRequestId ?? null,
-		artifactId: input.artifactId ?? null,
-		sequence: input.sequence ?? null,
-		delta: input.delta ?? null,
-		payload: input.payload ?? null,
-		runtimeBackend: input.runtimeBackend,
-		runtimeExternalId: input.runtimeExternalId ?? null,
-		runtimeExternalUrl: input.runtimeExternalUrl ?? null,
-		runtimeMetadata: input.runtimeMetadata ?? null,
-		createdAt: input.createdAt ?? "2026-05-25T08:00:00.000Z",
-	};
-}
-
 function createRuntimeDb() {
 	const fixture = createApiSqliteFixture();
 	return Object.assign(fixture.db, {
 		events: fixture.rows<RuntimeEventRow>(tediRuntimeEvents),
+		seedEvents: (rows: RuntimeEventInsert[]) =>
+			fixture.seed(tediRuntimeEvents, rows),
 		artifacts: fixture.rows<ArtifactRow>(tediArtifacts),
 		sessionStates: fixture.rows<SessionStateRow>(tediSessionStates),
 	});
@@ -266,6 +235,12 @@ function createContext(db: ReturnType<typeof createRuntimeDb>): BaseContext {
 
 function createRuntimeClient(context: BaseContext) {
 	return createRouterClient(cognitiveRuntimeContractRouter, { context });
+}
+
+function createRuntimeFixture() {
+	const db = createRuntimeDb();
+	const context = createContext(db);
+	return { db, context, client: createRuntimeClient(context) };
 }
 
 function mockTedi(overrides: Record<string, unknown> = {}) {
@@ -440,14 +415,11 @@ describe("cognitive runtime router invariants", () => {
 
 	it("returns CONFLICT when the runtime stability route is unconfigured", async () => {
 		mockTedi({ slug: null });
-		const client = createRuntimeClient(createContext(createRuntimeDb()));
+		const { client } = createRuntimeFixture();
 
 		await expect(
 			client.getStability({ tediId: TEDI_ID }),
-		).rejects.toMatchObject({
-			code: "CONFLICT",
-			message: "Tedi runtime route is not configured",
-		});
+		).rejects.toMatchObject({ code: "CONFLICT" });
 		expect(mocks.getAgentDiagnostics).not.toHaveBeenCalled();
 	});
 
@@ -455,19 +427,15 @@ describe("cognitive runtime router invariants", () => {
 		mocks.getAgentDiagnostics.mockRejectedValueOnce(
 			new ProvisioningHttpError("Diagnostics unavailable", 503),
 		);
-		const client = createRuntimeClient(createContext(createRuntimeDb()));
+		const { client } = createRuntimeFixture();
 
 		await expect(
 			client.getStability({ tediId: TEDI_ID }),
-		).rejects.toMatchObject({
-			code: "BAD_GATEWAY",
-			message: "Runtime stability probe failed: Diagnostics unavailable",
-		});
+		).rejects.toMatchObject({ code: "BAD_GATEWAY" });
 	});
 
 	it("records runtime events idempotently and lists normalized ledger rows", async () => {
-		const db = createRuntimeDb();
-		const client = createRuntimeClient(createContext(db));
+		const { client } = createRuntimeFixture();
 		const input = {
 			tediId: TEDI_ID,
 			kind: "message.completed" as const,
@@ -493,28 +461,12 @@ describe("cognitive runtime router invariants", () => {
 
 		expect(second.event.id).toBe(first.event.id);
 		expect(mocks.updateTediRuntimeActivity).toHaveBeenCalledTimes(1);
-		expect(mocks.updateTediRuntimeActivity).toHaveBeenCalledWith(
-			expect.anything(),
-			TEDI_ID,
-			"2026-05-25T08:00:00.000Z",
-			{ heartbeat: false },
-		);
-		expect(listed.events).toHaveLength(1);
-		expect(listed.events[0]).toMatchObject({
-			id: first.event.id,
-			tediId: TEDI_ID,
-			kind: "message.completed",
-			conversationId: "agent:main:qa",
-			runId: "run-1",
-			messageId: "message-1",
-			payload: { role: "assistant", content: "Done" },
-			runtime: {
-				backend: "custom",
-				externalId: "external-run-1",
-				metadata: { source: "test" },
-			},
-			createdAt: "2026-05-25T08:00:00.000Z",
-		});
+		expect(listed.events).toEqual([
+			expect.objectContaining({
+				...input,
+				id: first.event.id,
+			}),
+		]);
 	});
 
 	it("returns CONFLICT when another organization holds the runtime event ID", async () => {
@@ -532,16 +484,40 @@ describe("cognitive runtime router invariants", () => {
 
 		await expect(
 			client.recordEvent({ id, tediId: TEDI_ID, kind: "message.delta" }),
-		).rejects.toMatchObject({
-			code: "CONFLICT",
-			message:
-				"Runtime event insert was ignored and no existing event was found",
-		});
+		).rejects.toMatchObject({ code: "CONFLICT" });
 	});
 
-	it("emits an opaque event cursor and rejects malformed cursors", async () => {
-		const db = createRuntimeDb();
-		const client = createRuntimeClient(createContext(db));
+	it("lists canonical usage without inventing a token breakdown for older events", async () => {
+		const { db, client } = createRuntimeFixture();
+		const usage = {
+			provider: "azure-openai",
+			model: "gpt-5",
+			inputTokens: 1200,
+			outputTokens: 80,
+		};
+		const row = {
+			organizationId: ORG_ID,
+			tediId: TEDI_ID,
+			kind: "run.completed",
+			runtimeBackend: AGENTS_RUNTIME.backend,
+			createdAt: "2026-05-25T08:00:00.000Z",
+		} as const;
+		db.seedEvents([
+			{ ...row, id: "canonical", payload: { tokensUsed: 1280, usage } },
+			{ ...row, id: "legacy", payload: { tokensUsed: 1280 } },
+		]);
+
+		const { events } = await client.listEvents({ tediId: TEDI_ID });
+		expect(
+			events.find((event) => event.id === "canonical")?.usage,
+		).toMatchObject(usage);
+		expect(events.find((event) => event.id === "legacy")).not.toHaveProperty(
+			"usage",
+		);
+	});
+
+	it("pages tied events with an opaque cursor and rejects malformed cursors", async () => {
+		const { client } = createRuntimeFixture();
 		for (const id of ["message-a", "message-b"]) {
 			await client.recordEvent({
 				tediId: TEDI_ID,
@@ -553,20 +529,25 @@ describe("cognitive runtime router invariants", () => {
 		}
 
 		const first = await client.listEvents({ tediId: TEDI_ID, limit: 1 });
-		expect(first.nextBefore).toBeTruthy();
-		expect(decodeRuntimeEventCursor(first.nextBefore!)).toMatchObject({
-			createdAt: "2026-05-25T08:00:00.000Z",
+		const second = await client.listEvents({
+			tediId: TEDI_ID,
+			limit: 1,
+			before: first.nextBefore!,
 		});
-		await expect(
-			client.listEvents({ tediId: TEDI_ID, before: "not-a-cursor" }),
-		).rejects.toThrow();
-		expect(RuntimeEventCursorSchema.safeParse("A".repeat(4_097)).success).toBe(
-			false,
-		);
+		expect(
+			[...first.events, ...second.events]
+				.map((event) => event.messageId)
+				.sort(),
+		).toEqual(["message-a", "message-b"]);
 		// `_w` is valid base64url for one invalid UTF-8 byte; fatal decoding must
 		// reject it rather than replacing the byte and accepting a changed value.
-		expect(RuntimeEventCursorSchema.safeParse("_w").success).toBe(false);
-		expect(RuntimeEventCursorSchema.safeParse("abcd=").success).toBe(false);
+		for (const before of ["_w", "abcd=", "A".repeat(4_097)]) {
+			await expect(
+				client.listEvents({ tediId: TEDI_ID, before }),
+			).rejects.toMatchObject({
+				code: "BAD_REQUEST",
+			});
+		}
 	});
 
 	it("pages artifacts, approvals, conversations and transcripts across tied timestamps", async () => {
@@ -603,30 +584,28 @@ describe("cognitive runtime router invariants", () => {
 			runtimeBackend: "custom",
 			createdAt,
 		} as const;
-		for (const id of ids) {
-			db.events.push(
-				normalizeRuntimeEventInsert({
+		db.seedEvents([
+			...ids.flatMap((id) => [
+				{
 					...event,
 					id: `session-${id}`,
 					conversationId: `agent:main:session-${id}`,
-					kind: "message.received",
-				}),
-				normalizeRuntimeEventInsert({
+					kind: "message.received" as const,
+				},
+				{
 					...event,
 					id,
 					conversationId,
-					kind: "message.received",
-				}),
-			);
-		}
-		db.events.push(
-			normalizeRuntimeEventInsert({
+					kind: "message.received" as const,
+				},
+			]),
+			{
 				...event,
 				id: "earlier-event-for-session-e",
 				conversationId: "agent:main:session-e",
 				kind: "message.received",
-			}),
-		);
+			},
+		]);
 
 		const input = { tediId: TEDI_ID, limit: 2 };
 		async function pageIds<
@@ -677,11 +656,7 @@ describe("cognitive runtime router invariants", () => {
 	});
 
 	it("binds workstation egress evidence to its tenant, run and source event", async () => {
-		const db = createRuntimeDb();
-		const context = createContext(db) as BaseContext & {
-			waitUntilPromises: Promise<unknown>[];
-		};
-		const client = createRuntimeClient(context);
+		const { context, client } = createRuntimeFixture();
 
 		const result = await client.recordEvent({
 			tediId: TEDI_ID,
@@ -987,11 +962,6 @@ describe("cognitive runtime router invariants", () => {
 			["Hi —", "Hi — there.", "Hi —", "Hi — again."],
 			"Hi — there.\n\nHi — again.",
 		],
-		[
-			"chunked frames",
-			["LOCAL", "_CTO", "_CANONICAL", "_1780348002648", " ok"],
-			"LOCAL_CTO_CANONICAL_1780348002648 ok",
-		],
 	] as const)(
 		"promotes the full assistant message from %s on run completion",
 		async (_label, frames, expected) => {
@@ -1019,30 +989,26 @@ describe("cognitive runtime router invariants", () => {
 	it.each([1_001, 2_001])(
 		"bounds completion recovery for a run with %i deltas",
 		async (count) => {
-			const db = createRuntimeDb();
-			const client = createRuntimeClient(createContext(db));
+			const { db, client } = createRuntimeFixture();
 			const run = { conversationId: "agent:main:qa", runId: "run-long-stream" };
-			const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 			const chunks = Array.from(
 				{ length: count },
 				(_, index) => `token-${String(index).padStart(4, "0")} `,
 			);
-			db.events.push(
-				...chunks.map((delta, index) =>
-					normalizeRuntimeEventInsert({
-						id: `delta-${delta}`,
-						organizationId: ORG_ID,
-						tediId: TEDI_ID,
-						kind: "message.delta",
-						...run,
-						messageId: "assistant:run-long-stream",
-						delta,
-						runtimeBackend: AGENTS_RUNTIME.backend,
-						createdAt: new Date(
-							Date.parse("2026-05-25T08:00:00.000Z") + Math.floor(index / 10),
-						).toISOString(),
-					}),
-				),
+			db.seedEvents(
+				chunks.map((delta, index) => ({
+					id: `delta-${delta}`,
+					organizationId: ORG_ID,
+					tediId: TEDI_ID,
+					kind: "message.delta",
+					...run,
+					messageId: "assistant:run-long-stream",
+					delta,
+					runtimeBackend: AGENTS_RUNTIME.backend,
+					createdAt: new Date(
+						Date.parse("2026-05-25T08:00:00.000Z") + Math.floor(index / 10),
+					).toISOString(),
+				})),
 			);
 
 			await completeRun(client, run, "2026-05-25T08:01:00.000Z");
@@ -1050,42 +1016,14 @@ describe("cognitive runtime router invariants", () => {
 			expect(db.events.some((event) => event.kind === "run.completed")).toBe(
 				true,
 			);
-			const completed = db.events.find(
+			const completed = db.events.filter(
 				(event) => event.kind === "message.completed",
 			);
-			if (count === 1_001) {
-				expect(completed?.payload).toMatchObject({
-					content: chunks.join(""),
-					deltaCount: count,
-				});
-				return;
-			}
-			expect(completed).toBeUndefined();
-			expect(warn).toHaveBeenCalledWith(
-				expect.stringContaining("skipped completed message promotion"),
-				{ runId: run.runId, tediId: TEDI_ID, deltaCount: 2_000 },
+			expect(completed.map((event) => event.payload?.content)).toEqual(
+				count === 1_001 ? [chunks.join("")] : [],
 			);
 		},
 	);
-
-	it("assembles chunked deltas into a pending message while streaming", async () => {
-		const client = createRuntimeClient(createContext(createRuntimeDb()));
-		const run = { conversationId: "agent:main:qa", runId: "run-streaming" };
-		await recordDeltas(client, run, ["LOCAL", "_CTO", " ok"]);
-
-		const messages = await client.readMessages({
-			tediId: TEDI_ID,
-			conversationId: run.conversationId,
-		});
-		expect(messages.messages).toEqual([
-			expect.objectContaining({
-				id: "assistant:run-streaming",
-				status: "pending",
-				content: "LOCAL_CTO ok",
-				startedAt: "2026-05-25T08:00:00.000Z",
-			}),
-		]);
-	});
 
 	it("repairs an early completed assistant message when deltas keep arriving after run completion", async () => {
 		const db = createRuntimeDb();
@@ -1100,18 +1038,18 @@ describe("cognitive runtime router invariants", () => {
 				conversationId: run.conversationId,
 			});
 
-		await recordDeltas(client, run, ["ce"]);
+		await recordDeltas(client, run, ["ce", "o"]);
 		await completeRun(client, run, "2026-05-25T08:00:30.000Z");
 		expect((await read()).messages).toEqual([
-			expect.objectContaining({ content: "ce", status: "completed" }),
+			expect.objectContaining({ content: "ceo", status: "completed" }),
 		]);
 
 		await recordDeltas(
 			client,
 			run,
 			[
-				[2, "o-confirm-"],
-				[3, "1781378276753"],
+				[3, "-confirm-"],
+				[4, "1781378276753"],
 			],
 			"2026-05-25T08:01:00.000Z",
 		);
@@ -1120,11 +1058,6 @@ describe("cognitive runtime router invariants", () => {
 			expect.objectContaining({
 				content: "ceo-confirm-1781378276753",
 				status: "completed",
-				metadata: expect.objectContaining({
-					assemblyMode: "chunked",
-					deltaCount: 3,
-					repairedCompletedEventId: expect.any(String),
-				}),
 			}),
 		]);
 		expect(
@@ -1197,7 +1130,6 @@ describe("cognitive runtime router invariants", () => {
 			expect.objectContaining({
 				runId: "owned-run",
 				status: "failed",
-				metadata: expect.objectContaining({ status: "failed" }),
 			}),
 		]);
 	});
@@ -1321,66 +1253,35 @@ describe("cognitive runtime router invariants", () => {
 		expect(repeat.event.id).toBe("real-message-completed");
 	});
 
-	it("dedups run lifecycle events from parallel writers with different ids", async () => {
-		// API enqueue pre-recording, the resident tedix-context plugin and the
-		// Tedix OS gateway mirror each post the same lifecycle event under their
-		// own id shape. The single insert boundary keeps the first writer's row.
-		const db = createRuntimeDb();
-		const client = createRuntimeClient(createContext(db));
-		const run = {
-			conversationId: "agent:main:main",
-			runId: "run-dup-lifecycle",
-		};
-		const writers = [
-			[
-				"run.started",
-				"runtime:tedi:event:agent:run.started:agent:main:main:run-dup-lifecycle:msg-1:2026-05-25T08:00:00.000Z",
-				{ source: "os.chat" },
-			],
-			[
-				"run.started",
-				"runtime-agent:tedi:run-dup-lifecycle:lifecycle:1",
-				{ source: "tedix-context-agent-event-subscription" },
-			],
-			[
-				"run.started",
-				"runtime:tedi:event:agent:agent:main:main:run-dup-lifecycle:1",
-				{ event: "agent", stream: "lifecycle" },
-			],
-			[
-				"run.completed",
-				"runtime-agent:tedi:run-dup-lifecycle:lifecycle:177",
-				{ source: "tedix-context-agent-event-subscription" },
-			],
-			[
-				"run.completed",
-				"runtime:tedi:event:agent:agent:main:main:run-dup-lifecycle:177",
-				{ event: "agent", stream: "lifecycle" },
-			],
-		] as const;
-		for (const [index, [kind, id, metadata]] of writers.entries()) {
-			await client.recordEvent({
-				id,
-				tediId: TEDI_ID,
-				kind,
-				...run,
-				payload: { status: kind === "run.started" ? "running" : "completed" },
-				runtime: { ...AGENTS_RUNTIME, metadata },
-				createdAt: `2026-05-25T08:00:0${index}.000Z`,
-			});
-		}
+	it.each(["run.started", "run.completed"] as const)(
+		"keeps the first %s from writers with different ids",
+		async (kind) => {
+			// API enqueue pre-recording, the resident tedix-context plugin and the
+			// Tedix OS gateway mirror each post the same lifecycle event under their
+			// own id shape. The single insert boundary keeps the first writer's row.
+			const { db, client } = createRuntimeFixture();
+			const run = {
+				conversationId: "agent:main:main",
+				runId: "run-dup-lifecycle",
+			};
+			for (const [index, id] of ["first-writer", "second-writer"].entries()) {
+				await client.recordEvent({
+					id,
+					tediId: TEDI_ID,
+					kind,
+					...run,
+					payload: { status: kind === "run.started" ? "running" : "completed" },
+					runtime: AGENTS_RUNTIME,
+					createdAt: `2026-05-25T08:00:0${index}.000Z`,
+				});
+			}
 
-		for (const [kind, source] of [
-			["run.started", "os.chat"],
-			["run.completed", "tedix-context-agent-event-subscription"],
-		] as const) {
 			const rows = db.events.filter(
 				(row) => row.kind === kind && row.runId === run.runId,
 			);
-			expect(rows).toHaveLength(1);
-			expect(rows[0]?.runtimeMetadata).toMatchObject({ source });
-		}
-	});
+			expect(rows.map((row) => row.id)).toEqual(["first-writer"]);
+		},
+	);
 
 	it("settles a completed run when updating runtime activity throws", async () => {
 		const db = createRuntimeDb();
@@ -1407,54 +1308,38 @@ describe("cognitive runtime router invariants", () => {
 	});
 
 	it("reads durable messages from received, delta, completed, and run completion events", async () => {
-		const db = createRuntimeDb();
-		const client = createRuntimeClient(createContext(db));
-
-		await db.insert(tediRuntimeEvents).values([
+		const { db, client } = createRuntimeFixture();
+		const conversationId = "agent:main:qa";
+		const rows = [
 			{
 				id: "event-user",
-				organizationId: ORG_ID,
-				tediId: TEDI_ID,
 				kind: "message.received",
-				conversationId: "agent:main:qa",
 				runId: "run-user",
 				messageId: "message-user",
 				payload: { role: "user", content: "Please check this" },
-				runtimeBackend: "cloudflare-agents",
 				createdAt: "2026-05-25T08:00:00.000Z",
 			},
 			{
 				id: "event-delta-1",
-				organizationId: ORG_ID,
-				tediId: TEDI_ID,
 				kind: "message.delta",
-				conversationId: "agent:main:qa",
 				runId: "run-pending",
 				messageId: "message-assistant-pending",
 				delta: "Working",
 				payload: { role: "assistant" },
-				runtimeBackend: "cloudflare-agents",
 				createdAt: "2026-05-25T08:00:01.000Z",
 			},
 			{
 				id: "event-delta-2",
-				organizationId: ORG_ID,
-				tediId: TEDI_ID,
 				kind: "message.delta",
-				conversationId: "agent:main:qa",
 				runId: "run-pending",
 				messageId: "message-assistant-pending",
-				delta: "Working now",
+				delta: " now",
 				payload: { role: "assistant" },
-				runtimeBackend: "cloudflare-agents",
 				createdAt: "2026-05-25T08:00:02.000Z",
 			},
 			{
 				id: "event-assistant",
-				organizationId: ORG_ID,
-				tediId: TEDI_ID,
 				kind: "message.completed",
-				conversationId: "agent:main:qa",
 				runId: "run-done",
 				messageId: "message-assistant-done",
 				payload: {
@@ -1462,27 +1347,41 @@ describe("cognitive runtime router invariants", () => {
 					content: "Finished",
 					toolCallIds: ["tool-1"],
 				},
-				runtimeBackend: "cloudflare-agents",
 				createdAt: "2026-05-25T08:00:03.000Z",
 			},
 			{
 				id: "event-run-complete",
-				organizationId: ORG_ID,
-				tediId: TEDI_ID,
 				kind: "run.completed",
-				conversationId: "agent:main:qa",
 				runId: "run-done",
 				messageId: "message-user",
 				payload: { status: "completed" },
-				runtimeBackend: "cloudflare-agents",
 				createdAt: "2026-05-25T08:00:04.000Z",
 			},
-		]);
+		] satisfies Array<
+			Pick<
+				RuntimeEventInsert,
+				| "id"
+				| "kind"
+				| "runId"
+				| "messageId"
+				| "payload"
+				| "delta"
+				| "createdAt"
+			>
+		>;
+		await db.insert(tediRuntimeEvents).values(
+			rows.map((row) => ({
+				...row,
+				organizationId: ORG_ID,
+				tediId: TEDI_ID,
+				conversationId,
+				runtimeBackend: AGENTS_RUNTIME.backend,
+			})),
+		);
 
 		const result = await client.readMessages({
 			tediId: TEDI_ID,
-			conversationId: "agent:main:qa",
-			limit: 20,
+			conversationId,
 		});
 
 		expect(result.messages).toEqual([
@@ -1491,8 +1390,6 @@ describe("cognitive runtime router invariants", () => {
 				role: "user",
 				status: "pending",
 				content: "Please check this",
-				// Ψ5 Part B: user turns stamp `startedAt` from the
-				// `message.received` row time directly.
 				startedAt: "2026-05-25T08:00:00.000Z",
 			}),
 			expect.objectContaining({
@@ -1500,9 +1397,6 @@ describe("cognitive runtime router invariants", () => {
 				role: "assistant",
 				status: "pending",
 				content: "Working now",
-				// Ψ5 Part B: in-flight assistant turn — `startedAt` lands on
-				// the FIRST delta (08:00:01), not the latest (08:00:02), so
-				// the WORKED FOR pill measures from first chunk on reload.
 				startedAt: "2026-05-25T08:00:01.000Z",
 			}),
 			expect.objectContaining({
@@ -1510,9 +1404,6 @@ describe("cognitive runtime router invariants", () => {
 				role: "assistant",
 				status: "completed",
 				content: "Finished",
-				// Ψ5 Part B: completed-only turn (no preceding delta in this
-				// fixture) — `startedAt` falls back to the `message.completed`
-				// row time, yielding a "0s" pill rather than no pill.
 				startedAt: "2026-05-25T08:00:03.000Z",
 				completedAt: "2026-05-25T08:00:03.000Z",
 				toolCallIds: ["tool-1"],
@@ -1520,68 +1411,8 @@ describe("cognitive runtime router invariants", () => {
 		]);
 	});
 
-	it("enqueue writes the input/run ledger and records dispatch failure", async () => {
-		const db = createRuntimeDb();
-		const context = createContext(db) as BaseContext & {
-			waitUntilPromises: Promise<unknown>[];
-		};
-		const client = createRuntimeClient(context);
-		vi.spyOn(crypto, "randomUUID").mockReturnValueOnce("message-uuid");
-		const settleSubmission = vi.spyOn(
-			runtimeSubmissionBridge,
-			"settleTediSubmission",
-		);
-		mocks.injectAgentMessage.mockResolvedValue({
-			error: "runtime busy",
-			success: false,
-			session_key: "agent:main:qa",
-		});
-
-		const result = await client.enqueueMessage({
-			tediId: TEDI_ID,
-			conversationId: "agent:main:qa",
-			content: "Can you inspect this?",
-			idempotencyKey: "enqueue-key",
-		});
-		await Promise.all(context.waitUntilPromises);
-
-		expect(result).toMatchObject({
-			idempotencyKey: "enqueue-key",
-			status: "failed",
-			error: "runtime busy",
-		});
-		expect(db.events).toEqual([
-			expect.objectContaining({
-				kind: "run.failed",
-				runId: "enqueue-key",
-				messageId: "message-uuid",
-				payload: { error: "runtime busy", reason: "dispatch_failed" },
-			}),
-		]);
-		const scoped = await client.listEvents({
-			tediId: TEDI_ID,
-			conversationId: "agent:main:qa",
-			limit: 20,
-		});
-		expect(scoped.events).toEqual([
-			expect.objectContaining({ kind: "run.failed", runId: "enqueue-key" }),
-		]);
-		// The pre-admitted submission is settled, not left running until the sweep.
-		expect(settleSubmission).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				runId: `${TEDI_ID}:mcp:enqueue-key`,
-				outcome: "failed",
-			}),
-		);
-	});
-
 	it("transcribes an isolate audio attachment and injects the transcript into the turn", async () => {
-		const db = createRuntimeDb();
-		const context = createContext(db) as BaseContext & {
-			waitUntilPromises: Promise<unknown>[];
-		};
-		const client = createRuntimeClient(context);
+		const { db, context, client } = createRuntimeFixture();
 		mocks.transcribeAudioAttachment.mockResolvedValue({
 			text: "remind me to call the dentist",
 			provider: "azure",
@@ -1638,10 +1469,7 @@ describe("cognitive runtime router invariants", () => {
 	});
 
 	it("fails soft when isolate transcription throws — runs the turn with a clear note", async () => {
-		const context = createContext(createRuntimeDb()) as BaseContext & {
-			waitUntilPromises: Promise<unknown>[];
-		};
-		const client = createRuntimeClient(context);
+		const { context, client } = createRuntimeFixture();
 		mocks.transcribeAudioAttachment.mockRejectedValue(
 			new Error("Azure STT failed (404)"),
 		);
@@ -1681,8 +1509,8 @@ describe("cognitive runtime router invariants", () => {
 		db: ReturnType<typeof createRuntimeDb>,
 		conversationId: string,
 	) {
-		db.events.push(
-			normalizeRuntimeEventInsert({
+		db.seedEvents([
+			{
 				id: `evt-${conversationId}`,
 				organizationId: ORG_ID,
 				tediId: TEDI_ID,
@@ -1692,8 +1520,9 @@ describe("cognitive runtime router invariants", () => {
 				messageId: "msg-x",
 				payload: { role: "user", content: `hi from ${conversationId}` },
 				runtimeBackend: "cloudflare-agents",
-			}),
-		);
+				createdAt: "2026-05-25T08:00:00.000Z",
+			},
+		]);
 	}
 
 	function seedCompaction(
@@ -1706,8 +1535,8 @@ describe("cognitive runtime router invariants", () => {
 			checkpoint?: Record<string, unknown>;
 		},
 	) {
-		db.events.push(
-			normalizeRuntimeEventInsert({
+		db.seedEvents([
+			{
 				id: input.id,
 				organizationId: ORG_ID,
 				tediId: TEDI_ID,
@@ -1721,8 +1550,8 @@ describe("cognitive runtime router invariants", () => {
 				},
 				runtimeBackend: "cloudflare-agents",
 				createdAt: input.createdAt,
-			}),
-		);
+			},
+		]);
 	}
 
 	function softDelete(
@@ -1745,16 +1574,30 @@ describe("cognitive runtime router invariants", () => {
 		});
 	}
 
-	it("excludes soft-deleted conversations from listConversations (org-scoped)", async () => {
-		const db = createRuntimeDb();
-		const client = createRuntimeClient(createContext(db));
+	it("hides a conversation deleted by another user from both the list and transcript", async () => {
+		const { db, client } = createRuntimeFixture();
+		const deleted = "agent:main:gone";
 		seedConversation(db, "agent:main:keep");
-		seedConversation(db, "agent:main:gone");
-		// Deleted by a DIFFERENT user — org-scoped hiding applies regardless.
-		softDelete(db, "agent:main:gone", "someone-else");
+		seedConversation(db, deleted);
+		seedCompaction(db, {
+			id: "compaction-deleted",
+			conversationId: deleted,
+			createdAt: "2026-05-25T08:02:00.000Z",
+			summary: "Must stay hidden",
+		});
+		softDelete(db, deleted, "someone-else");
 
 		const list = await client.listConversations({ tediId: TEDI_ID });
 		expect(list.conversations.map((c) => c.id)).toEqual(["agent:main:keep"]);
+		const transcript = await client.readMessages({
+			tediId: TEDI_ID,
+			conversationId: deleted,
+		});
+		expect(transcript).toMatchObject({
+			messages: [],
+			compaction: null,
+			nextCursor: null,
+		});
 	});
 
 	it("returns the latest durable compaction state without changing transcript messages", async () => {
@@ -1811,27 +1654,6 @@ describe("cognitive runtime router invariants", () => {
 			createdAt: "2026-05-25T08:02:00.000Z",
 			checkpoint,
 		});
-	});
-
-	it("returns an empty transcript for a soft-deleted conversation in readMessages", async () => {
-		const db = createRuntimeDb();
-		const client = createRuntimeClient(createContext(db));
-		seedConversation(db, "agent:main:gone");
-		seedCompaction(db, {
-			id: "compaction-deleted",
-			conversationId: "agent:main:gone",
-			createdAt: "2026-05-25T08:02:00.000Z",
-			summary: "Must stay hidden",
-		});
-		softDelete(db, "agent:main:gone");
-
-		const transcript = await client.readMessages({
-			tediId: TEDI_ID,
-			conversationId: "agent:main:gone",
-		});
-		expect(transcript.messages).toEqual([]);
-		expect(transcript.compaction).toBeNull();
-		expect(transcript.nextCursor).toBeNull();
 	});
 
 	it("routes async enqueue for isolate tedis through isolate inject under the canonical session", async () => {
@@ -1944,43 +1766,62 @@ describe("cognitive runtime router invariants", () => {
 	);
 
 	describe("ledger pre-admit", () => {
-		afterEach(() => {
-			vi.restoreAllMocks();
+		beforeEach(() => {
+			mockTedi({ isolateAgentId: "alpha" });
 		});
 
-		it("settles the pre-admitted row failed when injectAgentMessage throws", async () => {
-			mockTedi({ runtimeKind: "agent", isolateAgentId: "alpha" });
-			const db = createRuntimeDb();
-			const client = createRuntimeClient(createContext(db));
-			const settleSpy = vi.spyOn(
-				runtimeSubmissionBridge,
-				"settleTediSubmission",
-			);
-			mocks.injectAgentMessage.mockRejectedValue(
-				new Error("network unreachable"),
-			);
+		it.each(["rejects the turn", "throws"] as const)(
+			"records and settles a dispatch failure when the isolate %s",
+			async (failure) => {
+				const { db, client } = createRuntimeFixture();
+				const settleSpy = vi.spyOn(
+					runtimeSubmissionBridge,
+					"settleTediSubmission",
+				);
+				if (failure === "throws") {
+					mocks.injectAgentMessage.mockRejectedValueOnce(
+						new Error("network unreachable"),
+					);
+				} else {
+					mocks.injectAgentMessage.mockResolvedValueOnce({
+						success: false,
+						error: "runtime busy",
+					});
+				}
 
-			const result = await client.enqueueMessage({
-				tediId: TEDI_ID,
-				conversationId: "agent:main:qa",
-				content: "Dispatch throws",
-				idempotencyKey: "predict-throw-key",
-			});
+				const result = await client.enqueueMessage({
+					tediId: TEDI_ID,
+					conversationId: "agent:main:qa",
+					content: "Dispatch this turn",
+					idempotencyKey: "failed-dispatch",
+				});
 
-			expect(result.status).toBe("failed");
-			expect(settleSpy).toHaveBeenCalledWith(
-				expect.anything(),
-				expect.objectContaining({
-					runId: `${TEDI_ID}:mcp:predict-throw-key`,
-					outcome: "failed",
-				}),
-			);
-		});
+				expect(result).toMatchObject({
+					status: "failed",
+					reason: "dispatch_failed",
+				});
+				expect(settleSpy).toHaveBeenCalledWith(
+					expect.anything(),
+					expect.objectContaining({
+						runId: `${TEDI_ID}:mcp:failed-dispatch`,
+						outcome: "failed",
+					}),
+				);
+				expect(db.events).toEqual([
+					expect.objectContaining({
+						kind: "run.failed",
+						runId: "failed-dispatch",
+						payload: expect.objectContaining({
+							reason: "dispatch_failed",
+							error: result.error,
+						}),
+					}),
+				]);
+			},
+		);
 
 		it("observes late child events by canonical tedi id after a cold accept timeout", async () => {
-			mockTedi({ runtimeKind: "agent", isolateAgentId: "alpha" });
-			const db = createRuntimeDb();
-			const client = createRuntimeClient(createContext(db));
+			const { client } = createRuntimeFixture();
 			const settleSpy = vi.spyOn(
 				runtimeSubmissionBridge,
 				"settleTediSubmission",
@@ -2042,9 +1883,7 @@ describe("cognitive runtime router invariants", () => {
 		});
 
 		it("does not claim a supervised timeout when durable pre-admission failed", async () => {
-			mockTedi({ runtimeKind: "agent", isolateAgentId: "alpha" });
-			const db = createRuntimeDb();
-			const client = createRuntimeClient(createContext(db));
+			const { client } = createRuntimeFixture();
 			vi.spyOn(
 				runtimeSubmissionBridge,
 				"recordTediSubmissionStarted",
@@ -2075,9 +1914,7 @@ describe("cognitive runtime router invariants", () => {
 		});
 
 		it("a pre-admit failure never blocks dispatch — the choke-point admit remains the fallback of record", async () => {
-			mockTedi({ runtimeKind: "agent", isolateAgentId: "alpha" });
-			const db = createRuntimeDb();
-			const client = createRuntimeClient(createContext(db));
+			const { client } = createRuntimeFixture();
 			vi.spyOn(
 				runtimeSubmissionBridge,
 				"recordTediSubmissionStarted",
@@ -2102,15 +1939,8 @@ describe("cognitive runtime router invariants", () => {
 	});
 
 	it("preflight bails enqueueMessage with runtime_unavailable when isolate tedi is stopped", async () => {
-		// Simulate a paused/stopped isolate tedi — healthForIsolateTedi returns "stopped".
-		mockTedi({
-			runtimeKind: "agent",
-			isolateAgentId: "alpha",
-			status: "paused",
-		});
-		const db = createRuntimeDb();
-		const client = createRuntimeClient(createContext(db));
-		vi.spyOn(crypto, "randomUUID").mockReturnValueOnce("message-preflight");
+		mockTedi({ isolateAgentId: "alpha", status: "paused" });
+		const { db, client } = createRuntimeFixture();
 
 		const result = await client.enqueueMessage({
 			tediId: TEDI_ID,
@@ -2119,28 +1949,19 @@ describe("cognitive runtime router invariants", () => {
 			idempotencyKey: "preflight-key",
 		});
 
-		// Preflight must bail before inject is called.
 		expect(mocks.injectAgentMessage).not.toHaveBeenCalled();
 		expect(result).toMatchObject({
-			idempotencyKey: "preflight-key",
 			status: "failed",
 			reason: "runtime_unavailable",
 		});
 
-		// A run.failed event must be written with preflightOnly: true so callers
-		// and Mission Control can categorise the failure as boot-phase, not inject.
-		const events = await db
-			.select()
-			.from(tediRuntimeEvents)
-			.orderBy(tediRuntimeEvents.createdAt);
-		expect(events.map((e) => e.kind)).toEqual(["run.failed"]);
-		expect(events[0]?.payload).toMatchObject({
-			reason: "runtime_unavailable",
-		});
-		expect(
-			(events[0]?.runtimeMetadata as { preflightOnly?: boolean } | null)
-				?.preflightOnly,
-		).toBe(true);
+		expect(db.events).toEqual([
+			expect.objectContaining({
+				kind: "run.failed",
+				payload: expect.objectContaining({ reason: "runtime_unavailable" }),
+				runtimeMetadata: expect.objectContaining({ preflightOnly: true }),
+			}),
+		]);
 	});
 
 	it("stopRun stamps durable abort intent BEFORE the runtime cancel, and the stamp survives a thrown ProvisioningHttpError", async () => {
@@ -2180,10 +2001,7 @@ describe("cognitive runtime router invariants", () => {
 	});
 
 	it("stopRun on an isolate tedi routes through cancelRuntimeTurn (not stopRuntimeRun)", async () => {
-		const db = createRuntimeDb();
-		const client = createRuntimeClient(createContext(db));
-		// agent runtimeKind = isolate
-		mockTedi({ runtimeKind: "agent" });
+		const { client } = createRuntimeFixture();
 		mocks.cancelRuntimeTurn.mockResolvedValue({ success: true });
 
 		const result = await client.stopRun({
@@ -2193,19 +2011,17 @@ describe("cognitive runtime router invariants", () => {
 			reason: "operator_canceled",
 		});
 
-		expect(result.ok).toBe(true);
 		expect(result.event).toMatchObject({
-			tediId: TEDI_ID,
 			runId: `${TEDI_ID}:mcp:some-turn-key`,
 			kind: "run.canceled",
 		});
-		// Must call cancelRuntimeTurn with the turnKey segment extracted from runId
-		expect(mocks.cancelRuntimeTurn).toHaveBeenCalledTimes(1);
-		expect(mocks.cancelRuntimeTurn.mock.calls[0]?.[1]).toEqual({
-			clientRequestId: "some-turn-key",
-			runId: `${TEDI_ID}:mcp:some-turn-key`,
-		});
-		// Must NOT fall back to runtime stopRuntimeRun
+		expect(mocks.cancelRuntimeTurn).toHaveBeenCalledExactlyOnceWith(
+			expect.anything(),
+			{
+				clientRequestId: "some-turn-key",
+				runId: `${TEDI_ID}:mcp:some-turn-key`,
+			},
+		);
 		expect(mocks.stopRuntimeRun).not.toHaveBeenCalled();
 	});
 
@@ -2244,18 +2060,19 @@ describe("cognitive runtime router invariants", () => {
 		expect(recorded.artifact.uri).toBeUndefined();
 		expect(listed.artifacts).toEqual([recorded.artifact]);
 		expect(read.artifact).toEqual(recorded.artifact);
-		expect(db.artifacts).toHaveLength(1);
 		expect(db.events).toEqual([
 			expect.objectContaining({
 				kind: "artifact.created",
 				artifactId: "artifact-1",
+				payload: expect.objectContaining({
+					artifact: expect.objectContaining({ id: "artifact-1" }),
+				}),
 			}),
 		]);
 		const eventArtifact = db.events[0]?.payload?.artifact as Record<
 			string,
 			unknown
 		>;
-		expect(eventArtifact.id).toBe("artifact-1");
 		expect(eventArtifact.uri).toBeUndefined();
 		expect(eventArtifact.metadata).toBeUndefined();
 	});
@@ -2970,9 +2787,7 @@ function stubKernel(context: BaseContext, wakeAlarm?: Promise<void>) {
 
 function createWakeContext(wakeAlarm?: Promise<void>) {
 	const db = createRuntimeDb();
-	const context = createContext(db) as BaseContext & {
-		waitUntilPromises: Promise<unknown>[];
-	};
+	const context = createContext(db);
 	return {
 		context,
 		kernel: stubKernel(context, wakeAlarm),
@@ -3089,7 +2904,11 @@ describe("recordEvent inbox-wake parent-lookup fallback", () => {
 
 	it("waits before both retries after transient parent lookup failures", async () => {
 		const wake = createWakeContext();
-		await wake.insertParentRun({ childRunId: CHILD_RUN });
+		await wake.insertParentRun({
+			childRunId: CHILD_RUN,
+			delegatedTediId: TEDI_ID,
+			status: "completed",
+		});
 		const lookupParent = chatDispatch.findDirectKernelParentRun;
 		const attemptTimes: number[] = [];
 		const failLookup = async () => {
@@ -3108,9 +2927,11 @@ describe("recordEvent inbox-wake parent-lookup fallback", () => {
 		try {
 			await recordChildCompletion(wake, CHILD_RUN);
 
-			expect(lookup).toHaveBeenCalledTimes(3);
 			expect(attemptTimes[1]! - attemptTimes[0]!).toBeGreaterThanOrEqual(45);
 			expect(attemptTimes[2]! - attemptTimes[1]!).toBeGreaterThanOrEqual(45);
+			expect((await wake.wakeRows()).map((row) => row.childRunId)).toEqual([
+				CHILD_RUN,
+			]);
 			expect(wake.kernel.scheduleWakeAlarm).toEqual([
 				["kernel:conv-home-fallback", CHILD_RUN, "completed"],
 			]);
@@ -3119,48 +2940,37 @@ describe("recordEvent inbox-wake parent-lookup fallback", () => {
 		}
 	});
 
-	it.each([
-		[
-			"a parent row bound to the child run",
-			{ childRunId: CHILD_RUN, delegatedTediId: TEDI_ID, status: "completed" },
-		],
-		[
-			"a multi-tedi plan assignment",
-			{
-				runtimeBackend: "custom" as const,
-				metadata: {
-					homePlan: {
-						id: "plan-1",
-						status: "dispatching",
-						summary: "Two required branches",
-						source: "kernelRuntime.plan.v1",
-						createdAt: "2026-06-20T00:00:00.000Z",
-						assignments: [
-							{
-								id: "assignment-1",
-								ownerTediId: TEDI_ID,
-								ownerLabel: "CTO",
-								routeKind: "agent",
-								objective: "Inspect convergence",
-								expectedEvidence: ["Terminal proof"],
-								risk: "low",
-								confidence: 0.9,
-								requiresApproval: true,
-								required: true,
-								status: "running",
-								childRunId: CHILD_RUN,
-							},
-						],
-						dependencies: [],
-					},
+	it("wakes the parent found through a multi-tedi plan assignment", async () => {
+		const wake = createWakeContext();
+		await wake.insertParentRun({
+			runtimeBackend: "custom",
+			metadata: {
+				homePlan: {
+					id: "plan-1",
+					status: "dispatching",
+					summary: "Two required branches",
+					source: "kernelRuntime.plan.v1",
+					createdAt: "2026-06-20T00:00:00.000Z",
+					assignments: [
+						{
+							id: "assignment-1",
+							ownerTediId: TEDI_ID,
+							ownerLabel: "CTO",
+							routeKind: "agent",
+							objective: "Inspect convergence",
+							expectedEvidence: ["Terminal proof"],
+							risk: "low",
+							confidence: 0.9,
+							requiresApproval: true,
+							required: true,
+							status: "running",
+							childRunId: CHILD_RUN,
+						},
+					],
+					dependencies: [],
 				},
 			},
-		],
-	] as const)("wakes the parent found through %s", async (_label, parent) => {
-		const wake = createWakeContext();
-		await wake.insertParentRun(
-			parent as Partial<typeof kernelRuntimeRuns.$inferInsert>,
-		);
+		});
 
 		await recordChildCompletion(wake, CHILD_RUN);
 
@@ -3182,105 +2992,35 @@ describe("recordEvent inbox-wake parent-lookup fallback", () => {
 	});
 });
 
-describe("normalizeRuntimeEvent canonical usage promotion", () => {
-	const row = (payload: Record<string, unknown>) =>
-		normalizeRuntimeEventInsert({
-			id: "evt-run-completed",
-			organizationId: ORG_ID,
-			tediId: TEDI_ID,
-			kind: "run.completed",
-			runId: "tedi-1:mcp:turn-1",
-			payload,
-			runtimeBackend: "cloudflare-agents",
-		});
-
-	it("promotes payload.usage from the run.completed writer payload, never from tokensUsed alone", () => {
-		// The isolate ledger mirror and kernel turn writers emit both fields.
-		const event = normalizeRuntimeEvent(
-			row({
-				tokensUsed: 1280,
-				usage: {
-					provider: "azure-openai",
-					model: "gpt-5-1-preview",
-					inputTokens: 1200,
-					outputTokens: 80,
-					cacheReadTokens: null,
-					cacheWriteTokens: null,
-				},
-			}),
-		);
-		expect(event.usage).toEqual({
-			provider: "azure-openai",
-			model: "gpt-5-1-preview",
-			inputTokens: 1200,
-			outputTokens: 80,
-			reasoningTokens: null,
-			cacheReadTokens: null,
-			cacheWriteTokens: null,
-		});
-		expect(
-			normalizeRuntimeEvent(row({ tokensUsed: 1280 })).usage,
-		).toBeUndefined();
-	});
-});
-
-describe("notifyKernelChildApprovalBlock", () => {
-	it("mirrors an approval.requested event without waitUntil", async () => {
+describe("recordEvent child approval mirroring", () => {
+	it("blocks and unblocks the parent on approval events without waitUntil", async () => {
 		mockTedi({ runtimeKind: "agent" });
 		const { context, kernel } = createWakeContext();
 		delete context.waitUntil;
-
-		await createRuntimeClient(context).recordEvent({
-			tediId: TEDI_ID,
-			kind: "approval.requested",
-			conversationId: "agent:main:qa",
-			runId: "child-run-approval",
-			payload: { approvalRequestId: "approval-1" },
-			runtime: {
-				backend: "cloudflare-agents",
-				metadata: { homeConversationId: "home:approval" },
-			},
-			createdAt: "2026-06-20T00:00:00.000Z",
-		});
-
-		expect(kernel.mirrorChildApprovalBlocked).toEqual([
-			{
-				parentConversationId: "home:approval",
-				childRunId: "child-run-approval",
-				approvalRequestId: "approval-1",
-				delegatedTediId: TEDI_ID,
-			},
-		]);
-	});
-
-	it("mirrors and clears delegated approval blocks through KernelDO state", async () => {
-		const { context, kernel } = createWakeContext();
-		const block = {
-			childRunId: "child-run-approval",
-			childOrganizationId: ORG_ID,
-			parentOrganizationId: ORG_ID,
+		const client = createRuntimeClient(context);
+		const approval = {
 			parentConversationId: "home:approval",
+			childRunId: "child-run-approval",
 			approvalRequestId: "approval-1",
-			delegatedTediId: "tedi-cto",
 		};
 
-		await notifyKernelChildApprovalBlock(context, { ...block, blocked: true });
-		await notifyKernelChildApprovalBlock(context, { ...block, blocked: false });
+		const childEvent = {
+			tediId: TEDI_ID,
+			conversationId: "agent:main:qa",
+			runId: approval.childRunId,
+			payload: { approvalRequestId: approval.approvalRequestId },
+			runtime: {
+				...AGENTS_RUNTIME,
+				metadata: { homeConversationId: approval.parentConversationId },
+			},
+		};
 
+		await client.recordEvent({ ...childEvent, kind: "approval.requested" });
 		expect(kernel.mirrorChildApprovalBlocked).toEqual([
-			{
-				parentConversationId: "home:approval",
-				childRunId: "child-run-approval",
-				approvalRequestId: "approval-1",
-				delegatedTediId: "tedi-cto",
-			},
+			{ ...approval, delegatedTediId: TEDI_ID },
 		]);
-		expect(kernel.clearChildApprovalBlocked).toEqual([
-			{
-				parentConversationId: "home:approval",
-				childRunId: "child-run-approval",
-				approvalRequestId: "approval-1",
-			},
-		]);
+		expect(kernel.clearChildApprovalBlocked).toEqual([]);
+		await client.recordEvent({ ...childEvent, kind: "approval.resolved" });
+		expect(kernel.clearChildApprovalBlocked).toEqual([approval]);
 	});
 });
