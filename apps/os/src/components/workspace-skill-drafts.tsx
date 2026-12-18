@@ -26,11 +26,13 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/kumo/select";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { Input } from "@/components/kumo/input";
 import { CodeBlock } from "@/components/kumo/code";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { SectionEyebrow } from "@/components/section-eyebrow";
 import { SkillWorkflowDraftDialog } from "@/components/skill-draft-dialog";
 import { osApi } from "@/lib/api";
@@ -189,15 +191,17 @@ export function WorkspaceSkillDrafts({
 							<Text as="p" role="label">
 								{selectedMember?.email} · {resource.name}
 							</Text>
-							<Text as="p" role="label" tone="secondary">
-								{selectedAccess.isPending
-									? "Checking access…"
-									: selectedAccess.isError
+							{selectedAccess.isPending ? (
+								<Skeleton className="h-5 w-36" aria-hidden />
+							) : (
+								<Text as="p" role="label" tone="secondary">
+									{selectedAccess.isError
 										? "Access could not be checked."
 										: selectedAccess.data?.effective
 											? "Draft access allowed."
 											: "No current draft access."}
-							</Text>
+								</Text>
+							)}
 							{selectedAccess.data?.grant && (
 								<Text as="p" role="label" tone="secondary">
 									Skill: {resource.name} · Expires:{" "}
@@ -545,12 +549,7 @@ function WorkspaceSkillDraftReviewBody(target: {
 				retrying={detail.isFetching}
 			/>
 		);
-	if (!proposal)
-		return (
-			<Text role="label" tone="secondary">
-				Reading saved draft…
-			</Text>
-		);
+	if (!proposal) return <ListSkeleton rows={3} rowClassName="h-6" />;
 	return (
 		<div className="grid max-h-[60vh] gap-3 overflow-y-auto">
 			<Text>

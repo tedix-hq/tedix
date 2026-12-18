@@ -315,15 +315,20 @@ describe("workspace skill draft safety and usability", () => {
 		}
 	});
 
-	it("shows a readable error and retries the saved draft read", async () => {
+	it("shows a skeleton while opening a saved draft and lets the user retry a failed read", async () => {
 		harness.listProposals.mockResolvedValue({
 			proposals: [receipt().proposal],
 		});
-		harness.getProposal.mockRejectedValueOnce(
-			new Error("Malformed Orpc Error Response"),
-		);
+		const pendingDraft = Promise.withResolvers<never>();
+		harness.getProposal.mockReturnValueOnce(pendingDraft.promise);
 		await mount();
 		await click(button("View pending draft"));
+		const dialog = document.querySelector('[role="dialog"]');
+		expect(dialog?.querySelector('[data-slot="skeleton"]')).toBeInstanceOf(
+			HTMLElement,
+		);
+		pendingDraft.reject(new Error("Malformed Orpc Error Response"));
+		await flush();
 		expect(document.body.textContent).toContain(
 			"The saved draft could not be loaded.",
 		);
@@ -332,6 +337,7 @@ describe("workspace skill draft safety and usability", () => {
 		);
 		await click(button("Retry"));
 		expect(document.body.textContent).toContain("Withdraw my draft");
+		expect(dialog?.querySelector('[data-slot="skeleton"]')).toBeNull();
 		expect(harness.getProposal).toHaveBeenCalledTimes(2);
 	});
 
