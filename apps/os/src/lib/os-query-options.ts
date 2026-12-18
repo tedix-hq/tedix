@@ -104,7 +104,7 @@ export const osQueryKeys = {
 	personalAgentEnrollments: () =>
 		osQuery.personalAgentInbound.list.key({ type: "query" }),
 	/** Every project read: detail, list, rollup and the Projects view. */
-	projects: () => osQuery.projects.key({ type: "query" }),
+	projects: () => osQuery.projects.key(),
 	/** Every policy list read on /admin/payments, whatever its filters. */
 	mcpPaymentsPolicies: () =>
 		osQuery.mcpPayments.listPolicies.key({ type: "query" }),

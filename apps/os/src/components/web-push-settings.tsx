@@ -1,10 +1,15 @@
 import { useEffect, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	useInfiniteQuery,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { activeWorkspacesQueryOptions } from "@/lib/query-options/workspaces";
 import { osQuery } from "@/lib/os-query-options";
-import { projectListQueryOptions } from "@/lib/query-options/projects";
+import { projectListPagesQueryOptions } from "@/lib/query-options/projects";
 import { Button } from "@/components/kumo/button";
 import { LoadError } from "@/components/kumo/alert";
 import { Switch } from "@/components/kumo/switch";
@@ -23,7 +28,8 @@ export function WebPushSettings() {
 	const status = useQuery(
 		osQuery.webPush.getStatus.queryOptions({ input: {} }),
 	);
-	const projects = useQuery(projectListQueryOptions(100));
+	const projectPages = useInfiniteQuery(projectListPagesQueryOptions(100));
+	const projects = projectPages.data?.pages.flatMap((page) => page.data) ?? [];
 	const workspaces = useQuery(activeWorkspacesQueryOptions());
 	const [subscribed, setSubscribed] = useState(false);
 	const supported =
@@ -177,15 +183,15 @@ export function WebPushSettings() {
 					</Text>
 				)}
 			</PageSection>
-			{projects.isError && (
+			{projectPages.isError && !projectPages.isFetchNextPageError && (
 				<LoadError
 					title="Projects could not be loaded."
-					error={projects.error}
-					onRetry={() => projects.refetch()}
-					retrying={projects.isFetching}
+					error={projectPages.error}
+					onRetry={() => projectPages.refetch()}
+					retrying={projectPages.isFetching}
 				/>
 			)}
-			{(projects.data?.data.length ?? 0) > 0 && (
+			{projects.length > 0 && (
 				<PageSection>
 					<SectionHeader>
 						<SectionHeading>
@@ -197,7 +203,7 @@ export function WebPushSettings() {
 						</SectionHeading>
 					</SectionHeader>
 					<SettingsRows>
-						{(projects.data?.data ?? []).map((project) => (
+						{projects.map((project) => (
 							<SettingsRow key={project.id} title={project.name}>
 								<Switch
 									aria-label={`Mute ${project.name}`}
@@ -221,6 +227,26 @@ export function WebPushSettings() {
 							</SettingsRow>
 						))}
 					</SettingsRows>
+					{projectPages.isFetchNextPageError ? (
+						<LoadError
+							title="More projects could not be loaded."
+							error={projectPages.error}
+							onRetry={() => projectPages.fetchNextPage()}
+							retrying={projectPages.isFetching}
+						/>
+					) : (
+						projectPages.hasNextPage && (
+							<Button
+								variant="outline"
+								size="sm"
+								disabled={projectPages.isFetching}
+								loading={projectPages.isFetchingNextPage}
+								onClick={() => void projectPages.fetchNextPage()}
+							>
+								Show more projects
+							</Button>
+						)
+					)}
 				</PageSection>
 			)}
 			{workspaces.isError && (

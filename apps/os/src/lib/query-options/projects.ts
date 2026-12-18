@@ -5,6 +5,14 @@ export const projectListQueryOptions = (
 	options: { offset?: number; search?: string } = {},
 ) => osQuery.projects.list.queryOptions({ input: { limit, ...options } });
 
+export const projectListPagesQueryOptions = (limit: number) =>
+	osQuery.projects.list.infiniteOptions({
+		input: (offset: number) => ({ limit, offset }),
+		initialPageParam: 0,
+		getNextPageParam: ({ pagination }) =>
+			pagination.hasMore ? pagination.offset + pagination.limit : undefined,
+	});
+
 export const projectRollupQueryOptions = (id: string) =>
 	osQuery.projects.getRollup.queryOptions({ input: { id } });
 

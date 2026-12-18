@@ -30,6 +30,11 @@ const externalAgentIdentityApi = vi.hoisted(() => ({
 	disablePrincipal: vi.fn(),
 	listSessions: vi.fn(async () => ({ items: [] })),
 }));
+const projectsApi = vi.hoisted(() => ({ list: vi.fn() }));
+const webPushApi = vi.hoisted(() => ({
+	getStatus: vi.fn(),
+	setPreferences: vi.fn(),
+}));
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
@@ -44,13 +49,7 @@ vi.mock("@/lib/api", () => ({
 			})),
 		},
 		personalAgentInbound: { value: vi.fn(async () => []) },
-		webPush: {
-			getStatus: vi.fn(async () => ({
-				enabled: false,
-				publicKey: null,
-				preferences: { mutedProjectIds: [], mutedWorkspaceIds: [] },
-			})),
-		},
+		webPush: webPushApi,
 		osWorkspaces: {
 			workspaces: {
 				list: vi.fn(async () => ({ items: [], truncated: false })),
@@ -58,7 +57,7 @@ vi.mock("@/lib/api", () => ({
 		},
 		externalAgentIdentity: externalAgentIdentityApi,
 		dispatcherHealth: { list: vi.fn(async () => ({ data: [] })) },
-		projects: { list: vi.fn(async () => ({ data: [] })) },
+		projects: projectsApi,
 	},
 }));
 
@@ -150,9 +149,21 @@ describe("SettingsPage", () => {
 			analyticsApi.getExternalAgentValidationSlo,
 			externalAgentIdentityApi.listPrincipalStatusPage,
 			externalAgentIdentityApi.setPrincipalStatus,
+			projectsApi.list,
+			webPushApi.getStatus,
+			webPushApi.setPreferences,
 		]) {
 			fn.mockReset();
 		}
+		projectsApi.list.mockResolvedValue({
+			data: [],
+			pagination: { offset: 0, limit: 100, total: 0, hasMore: false },
+		});
+		webPushApi.getStatus.mockResolvedValue({
+			enabled: false,
+			publicKey: null,
+			preferences: { mutedProjectIds: [], mutedWorkspaceIds: [] },
+		});
 		userSettingsApi.getPreferences.mockResolvedValue({
 			preferences: DEFAULTS,
 			source: "default",
@@ -220,6 +231,66 @@ describe("SettingsPage", () => {
 		expect(deviceRow?.querySelector("button")?.textContent).toBe(
 			"Disable notifications",
 		);
+	});
+
+	it("loads and mutes the 101st project without losing the first page", async () => {
+		const projects = Array.from({ length: 101 }, (_, index) => ({
+			id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+			name: `Project ${index + 1}`,
+		}));
+		const first = projects[0]!;
+		const last = projects[100]!;
+		let mutedProjectIds = [first.id];
+		projectsApi.list.mockImplementation(async ({ limit, offset }) => ({
+			data: projects.slice(offset, offset + limit),
+			pagination: {
+				limit,
+				offset,
+				total: projects.length,
+				hasMore: offset + limit < projects.length,
+			},
+		}));
+		webPushApi.getStatus.mockImplementation(async () => ({
+			enabled: true,
+			publicKey: null,
+			preferences: { mutedProjectIds, mutedWorkspaceIds: [] },
+		}));
+		webPushApi.setPreferences.mockImplementation(async (preferences) => {
+			mutedProjectIds = preferences.mutedProjectIds;
+			return preferences;
+		});
+
+		const container = render("notifications");
+		const muteSwitch = (name: string) =>
+			container.querySelector<HTMLButtonElement>(
+				`[role="switch"][aria-label="Mute ${name}"]`,
+			);
+		const showMore = () =>
+			[...container.querySelectorAll("button")].find(
+				(button) => button.textContent?.trim() === "Show more projects",
+			);
+		await flush();
+		expect(muteSwitch(first.name)?.getAttribute("aria-checked")).toBe("true");
+		expect(muteSwitch(last.name)).toBeNull();
+		expect(showMore()).toBeDefined();
+
+		await act(async () => showMore()!.click());
+		await flush();
+		expect(projectsApi.list).toHaveBeenLastCalledWith(
+			{ limit: 100, offset: 100 },
+			expect.anything(),
+		);
+		expect(showMore()).toBeUndefined();
+		expect(muteSwitch(last.name)?.getAttribute("aria-checked")).toBe("false");
+
+		await act(async () => muteSwitch(last.name)!.click());
+		await flush();
+		expect(webPushApi.setPreferences).toHaveBeenCalledWith({
+			mutedProjectIds: [first.id, last.id],
+			mutedWorkspaceIds: [],
+		});
+		expect(muteSwitch(first.name)?.getAttribute("aria-checked")).toBe("true");
+		expect(muteSwitch(last.name)?.getAttribute("aria-checked")).toBe("true");
 	});
 
 	it.each([
