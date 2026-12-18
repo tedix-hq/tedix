@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
-import { redactLogValue, scrubSensitiveLogText } from "./handler-log-redaction";
+import {
+	redactLogValue,
+	scrubSensitiveLogText,
+	summarizeRpcErrorResponse,
+} from "./handler-log-redaction";
 
 describe("handler log redaction", () => {
 	it("scrubs normalized sensitive keys recursively without dropping safe fields", () => {
@@ -24,5 +28,24 @@ describe("handler log redaction", () => {
 		).toBe(
 			"Bearer <redacted> Basic <redacted> password=<redacted> api_key:<redacted> <redacted.jwt>",
 		);
+	});
+
+	it("redacts credential variants from RPC error summaries", () => {
+		const { summary } = summarizeRpcErrorResponse({
+			"Proxy-Authorization": "x",
+			"X-Authorization": "other-auth",
+			"X-Cookie": "structured-cookie",
+			session: "structured-session",
+			message: "token=abc id_token=def session=ghi\nCookie: a=jkl; b=mno",
+		});
+
+		expect(JSON.parse(summary)).toEqual({
+			"Proxy-Authorization": "<redacted>",
+			"X-Authorization": "<redacted>",
+			"X-Cookie": "<redacted>",
+			session: "<redacted>",
+			message:
+				"token=<redacted> id_token=<redacted> session=<redacted>\nCookie: <redacted>",
+		});
 	});
 });

@@ -13,18 +13,17 @@ export function isPlainRecord(
 function isSensitiveLogKey(key: string): boolean {
 	const normalized = key.toLowerCase().replace(/[-_\s]/g, "");
 	return (
-		normalized === "authorization" ||
-		normalized === "cookie" ||
-		normalized === "setcookie" ||
+		normalized.endsWith("authorization") ||
+		normalized.endsWith("cookie") ||
 		normalized === "apikey" ||
 		normalized === "secret" ||
 		normalized === "password" ||
 		normalized === "passwd" ||
 		normalized === "pwd" ||
-		normalized === "token" ||
 		normalized === "credential" ||
 		normalized === "credentials" ||
 		normalized === "privatekey" ||
+		normalized === "session" ||
 		normalized === "sessionid" ||
 		normalized.endsWith("token") ||
 		normalized.endsWith("secret") ||
@@ -38,7 +37,11 @@ export function scrubSensitiveLogText(value: string): string {
 	return value
 		.replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, "$1 <redacted>")
 		.replace(
-			/\b(api[-_]?key|secret|password|passwd|pwd|access[-_]?token|refresh[-_]?token|client[-_]?secret)(["']?\s*[:=]\s*["']?)[^"',}\s]+/gi,
+			/\b(cookie[ \t]*:[ \t]*)[^\r\n]+|\b(cookie["'][ \t]*:[ \t]*["'])[^"'\r\n]+/gi,
+			`$1$2${REDACTED_LOG_VALUE}`,
+		)
+		.replace(
+			/\b(api[-_]?key|secret|password|passwd|pwd|(?:(?:access|refresh|id)[-_]?)?token|session(?:[-_]?id)?|client[-_]?secret)(["']?\s*[:=]\s*["']?)[^"',}\s]+/gi,
 			`$1$2${REDACTED_LOG_VALUE}`,
 		)
 		.replace(
