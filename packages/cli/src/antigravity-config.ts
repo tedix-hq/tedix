@@ -9,7 +9,15 @@ import {
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { applyEdits, modify, parse, type ParseError } from "jsonc-parser";
+import {
+	applyEdits,
+	createScanner,
+	type Edit,
+	modify,
+	parse,
+	type ParseError,
+	parseTree,
+} from "jsonc-parser";
 import { laneCommand } from "./lane-command";
 import { withFileLockSync } from "./local-file-lock";
 
@@ -187,6 +195,41 @@ export function setupAntigravity(env = process.env): {
 	});
 }
 
+function pruneAntigravityMcp(text: string, path: string): string {
+	const { mcpServers } = parseJson(text, path);
+	if (!isRecord(mcpServers) || !isRecord(mcpServers.tedix)) return text;
+
+	const properties =
+		parseTree(text)
+			?.children?.reverse()
+			.find((property) => property.children?.[0]?.value === "mcpServers")
+			?.children?.[1]?.children ?? [];
+	const scanner = createScanner(text, true);
+	const edits: Edit[] = [];
+	let hasKeptProperty = false;
+	for (const [index, property] of properties.entries()) {
+		if (property.children?.[0]?.value !== "tedix") {
+			hasKeptProperty = true;
+			continue;
+		}
+		// Delete the property and its separator separately to preserve comments
+		// on either side, which a nested modify() deletion can consume.
+		edits.push({
+			offset: property.offset,
+			length: property.length,
+			content: "",
+		});
+		// Remove the following comma for leading entries and the preceding
+		// comma once a server has been kept. This also handles duplicate keys.
+		const commaAfter = hasKeptProperty ? properties[index - 1]! : property;
+		scanner.setPosition(commaAfter.offset + commaAfter.length);
+		scanner.scan();
+		const offset = scanner.getTokenOffset();
+		if (text[offset] === ",") edits.push({ offset, length: 1, content: "" });
+	}
+	return applyEdits(text, edits);
+}
+
 /** Remove the Tedix MCP server and hooks this setup wrote. */
 export function removeAntigravity(env = process.env): string[] {
 	const removed: string[] = [];
@@ -197,20 +240,8 @@ export function removeAntigravity(env = process.env): string[] {
 		if (existsSync(mcpPath)) {
 			const text = readFileSync(mcpPath, "utf8");
 			try {
-				const config = parseJson(text, mcpPath);
-				const servers = config.mcpServers;
-				if (isRecord(servers) && isRecord(servers.tedix)) {
-					const next = { ...servers };
-					delete next.tedix;
-					const merged = applyEdits(
-						text,
-						modify(text, ["mcpServers"], next, {
-							formattingOptions: {
-								insertSpaces: !text.includes("\n\t"),
-								tabSize: 2,
-							},
-						}),
-					);
+				const merged = pruneAntigravityMcp(text, mcpPath);
+				if (merged !== text) {
 					writeMerged(mcpPath, merged, text);
 					removed.push(mcpPath);
 				}
