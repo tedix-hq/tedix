@@ -451,7 +451,7 @@ export function machineTools(input: {
 				call(machine, "read_runner_state", { minutes, event, needle }),
 		}),
 		read_machine_health: tool({
-			description: `Read a machine's load averages, memory (on macOS: free, inactive and speculative separately, plus free + inactive), swap use and free disk space. Read-only; needs no approval.${about}`,
+			description: `Read a machine's load averages, memory available to the scheduler for admitting runs (bytes and GiB), swap use and free disk space. On macOS, admission-available memory is free + inactive + speculative; the tool also reports those amounts separately and the system-wide free percentage from memory_pressure. Read-only; needs no approval.${about}`,
 			inputSchema: z.strictObject({ machine }),
 			execute: ({ machine }) => call(machine, "read_health", {}),
 		}),

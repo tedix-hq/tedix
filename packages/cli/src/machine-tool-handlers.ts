@@ -20,6 +20,7 @@ import {
 	answerChatTurnWithClaude,
 	answerChatTurnWithLocalModel,
 } from "./machine-chat-turn";
+import { parseMacMemory } from "./machine-memory";
 import { readRunnerState } from "./machine-runner-state";
 import {
 	COMMIT_FILES_LOG_ARGS,
@@ -231,39 +232,43 @@ export function machineToolHandlers(options: {
 
 	async function machineHealth(): Promise<string> {
 		const gb = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+		const admission = (bytes?: number) =>
+			`Admission-available memory: ${bytes === undefined ? "unknown" : `${bytes} bytes (${(bytes / 1024 ** 3).toFixed(1)} GiB)`}`;
 		const [one, five, fifteen] = loadavg().map((value) => value.toFixed(2));
 		const lines = [
 			`Load ${one} ${five} ${fifteen} (1, 5, 15 min) on ${cpus().length} cores; up ${Math.floor(uptime() / 3600)} h`,
 		];
 		if (process.platform === "darwin") {
-			const vm = await laneCommand("vm_stat", [], {
-				timeout: 10_000,
-				env: base,
-			}).catch(() => undefined);
-			const text = vm?.stdout ?? "";
-			const pageSize = Number(/page size of (\d+) bytes/.exec(text)?.[1] ?? 0);
-			const pages = (name: string) =>
-				Number(new RegExp(`Pages ${name}:\\s+(\\d+)`).exec(text)?.[1] ?? 0) *
-				pageSize;
+			const commandOptions = { timeout: 10_000, env: base };
+			const [vm, pressure, swap] = await Promise.all([
+				laneCommand("/usr/bin/vm_stat", [], commandOptions),
+				laneCommand("/usr/bin/memory_pressure", ["-Q"], commandOptions),
+				laneCommand("/usr/sbin/sysctl", ["-n", "vm.swapusage"], commandOptions),
+			]);
+			const memory = vm.status === 0 ? parseMacMemory(vm.stdout) : undefined;
+			const freePercent =
+				pressure.status === 0
+					? pressure.stdout.match(
+							/System-wide memory free percentage:\s*(\d+)%/,
+						)?.[1]
+					: undefined;
 			lines.push(
-				pageSize
-					? `Memory ${gb(pages("free"))} free, ${gb(pages("inactive"))} inactive, ${gb(pages("speculative"))} speculative; ${gb(pages("free") + pages("inactive"))} free + inactive, ${gb(pages("free") + pages("inactive") + pages("speculative"))} free + inactive + speculative, of ${gb(totalmem())}`
+				memory
+					? `Memory ${gb(memory.freeBytes)} free, ${gb(memory.inactiveBytes)} inactive, ${gb(memory.speculativeBytes)} speculative; ${gb(memory.freeBytes + memory.inactiveBytes)} free + inactive, of ${gb(totalmem())}`
 					: `Memory ${gb(freemem())} free of ${gb(totalmem())}`,
-			);
-			const swap = await laneCommand("sysctl", ["-n", "vm.swapusage"], {
-				timeout: 10_000,
-				env: base,
-			}).catch(() => undefined);
-			lines.push(
-				`Swap ${swap?.stdout.replace(/\s+/g, " ").trim() || "unknown"}`,
+				admission(memory?.availableBytes),
+				`macOS memory_pressure free percentage: ${freePercent === undefined ? "unknown" : `${freePercent}%`}`,
+				`Swap ${swap.stdout.replace(/\s+/g, " ").trim() || "unknown"}`,
 			);
 		} else {
 			const info = await readFile("/proc/meminfo", "utf8").catch(() => "");
 			const kb = (name: string) =>
 				Number(new RegExp(`^${name}:\\s+(\\d+)`, "m").exec(info)?.[1] ?? 0) *
 				1024;
+			const freeBytes = freemem();
 			lines.push(
-				`Memory ${gb(freemem())} free, ${gb(kb("MemAvailable"))} available, of ${gb(totalmem())}`,
+				`Memory ${gb(freeBytes)} free, ${gb(kb("MemAvailable"))} available, of ${gb(totalmem())}`,
+				admission(freeBytes),
 				`Swap used ${gb(kb("SwapTotal") - kb("SwapFree"))} of ${gb(kb("SwapTotal"))}`,
 			);
 		}

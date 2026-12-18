@@ -22,6 +22,7 @@ import {
 import * as z from "zod";
 import { statfsFreeBytes } from "./lane-retention-disk";
 import { withFileLockSync } from "./local-file-lock";
+import { parseMacMemory } from "./machine-memory";
 
 const Settings = z.object({
 	maxRuns: z.number().int().positive().default(10),
@@ -101,7 +102,6 @@ export interface MachineRunReservation {
 	release: () => void;
 }
 
-/** macOS free pages alone exclude reclaimable inactive and speculative pages. */
 export function readMachineMemory(): MachineMemory {
 	if (process.platform !== "darwin")
 		return { availableBytes: freemem(), pressure: "normal" };
@@ -113,19 +113,11 @@ export function readMachineMemory(): MachineMemory {
 			"kern.memorystatus_vm_pressure_level",
 		]).trim(),
 	);
-	const stats = run("/usr/bin/vm_stat", []);
-	const pageSize = Number(stats.match(/page size of (\d+) bytes/)?.[1]);
-	const pages = ["free", "inactive", "speculative"].map((name) =>
-		Number(stats.match(new RegExp(`Pages ${name}:\\s+(\\d+)`))?.[1]),
-	);
-	if (
-		![1, 2, 4].includes(pressure) ||
-		!pageSize ||
-		pages.some((n) => !Number.isFinite(n))
-	)
+	const memory = parseMacMemory(run("/usr/bin/vm_stat", []));
+	if (![1, 2, 4].includes(pressure) || !memory)
 		throw new Error("Could not read macOS memory pressure and available pages");
 	return {
-		availableBytes: pages.reduce((a, b) => a + b, 0) * pageSize,
+		availableBytes: memory.availableBytes,
 		pressure:
 			pressure === 1 ? "normal" : pressure === 2 ? "warning" : "critical",
 	};
