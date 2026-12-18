@@ -46,7 +46,7 @@ export function McpConfigDisplay({ app }: { app: App }) {
 
 	return (
 		<SettingsSection heading="Connection">
-			<div className="grid gap-3 text-sm">
+			<div className="grid gap-3 type-tedix-body">
 				<McpConfigRow label="Endpoint">
 					<ClipboardText text={endpoint} className="min-w-0 max-w-full" />
 				</McpConfigRow>
@@ -121,7 +121,7 @@ export function McpScopeSyncStatus({
 					{errorMessage(status.error, "The MCP status could not be read.")}
 				</AppTabError>
 			) : (
-				<div className="grid gap-3 text-sm">
+				<div className="grid gap-3 type-tedix-body">
 					<McpConfigRow label="Registered">
 						<Badge
 							variant={data.registered ? "outline" : "secondary"}

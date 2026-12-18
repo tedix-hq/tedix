@@ -114,7 +114,7 @@ export function CatalogToolList({
 						</Text>
 					) : null}
 					{tool.inputSchema ? (
-						<Collapsible className="min-w-0 text-xs">
+						<Collapsible className="min-w-0 type-tedix-caption">
 							<CollapsibleDefaultTrigger className="cursor-pointer text-kumo-subtle hover:text-kumo-default">
 								Input schema
 							</CollapsibleDefaultTrigger>
@@ -307,13 +307,13 @@ function CatalogAppLinks({ app }: { app: CatalogAppDetail }) {
 					>
 						Links
 					</Text>
-					<div className="grid gap-2 text-sm">
+					<div className="grid gap-2">
 						{app.website ? (
 							<KumoLink
 								href={app.website}
 								target="_blank"
 								rel="noopener noreferrer"
-								className="flex items-center gap-2"
+								className="flex items-center gap-2 type-tedix-control"
 							>
 								<Globe className="size-3.5" />
 								Website
@@ -324,7 +324,7 @@ function CatalogAppLinks({ app }: { app: CatalogAppDetail }) {
 								href={app.privacyPolicy}
 								target="_blank"
 								rel="noopener noreferrer"
-								className="flex items-center gap-2"
+								className="flex items-center gap-2 type-tedix-control"
 							>
 								<Shield className="size-3.5" />
 								Privacy policy
@@ -335,7 +335,7 @@ function CatalogAppLinks({ app }: { app: CatalogAppDetail }) {
 								href={app.termsOfService}
 								target="_blank"
 								rel="noopener noreferrer"
-								className="flex items-center gap-2"
+								className="flex items-center gap-2 type-tedix-control"
 							>
 								<Shield className="size-3.5" />
 								Terms of service

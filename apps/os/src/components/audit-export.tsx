@@ -70,7 +70,7 @@ export function AuditExportButton({ search }: { search: AuditSearch }) {
 			</DropdownMenu>
 			{truncatedAt ? (
 				<span
-					className="min-w-0 max-w-full text-sm text-kumo-subtle [overflow-wrap:anywhere]"
+					className="min-w-0 max-w-full text-kumo-subtle type-tedix-body [overflow-wrap:anywhere]"
 					role="status"
 				>
 					Exported the newest {formatCount(Number(truncatedAt))} events; narrow
@@ -79,7 +79,7 @@ export function AuditExportButton({ search }: { search: AuditSearch }) {
 			) : null}
 			{exportEvents.isError ? (
 				<span
-					className="min-w-0 max-w-full text-sm text-kumo-danger [overflow-wrap:anywhere]"
+					className="min-w-0 max-w-full text-kumo-danger type-tedix-body [overflow-wrap:anywhere]"
 					role="alert"
 				>
 					{errorMessage(

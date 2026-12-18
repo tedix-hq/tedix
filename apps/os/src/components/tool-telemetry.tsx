@@ -184,7 +184,7 @@ function ToolEventRow({ event }: { event: TediToolEvent }) {
 			/>
 			<div
 				data-slot="evidence-row-content"
-				className="min-w-0 truncate font-medium text-kumo-strong text-sm"
+				className="min-w-0 truncate font-medium text-kumo-strong type-tedix-body"
 			>
 				{toolLabel(event.toolName)}
 			</div>
@@ -208,14 +208,14 @@ function ToolEventRow({ event }: { event: TediToolEvent }) {
 			{event.error ? (
 				<div
 					data-slot="evidence-row-detail"
-					className="col-span-2 col-start-2 min-w-0 text-kumo-danger text-xs"
+					className="col-span-2 col-start-2 min-w-0 text-kumo-danger type-tedix-caption"
 				>
 					{event.error}
 				</div>
 			) : null}
 			<div
 				data-slot="evidence-row-detail"
-				className="col-span-2 col-start-2 min-w-0 text-kumo-subtle text-xs tabular-nums"
+				className="col-span-2 col-start-2 min-w-0 text-kumo-subtle type-tedix-caption tabular-nums"
 			>
 				<time dateTime={event.createdAt} title={absoluteTime(event.createdAt)}>
 					{relativeTime(event.createdAt)}
