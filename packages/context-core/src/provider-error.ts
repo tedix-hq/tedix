@@ -108,9 +108,9 @@ const NON_RETRYABLE_PATTERNS: ReadonlyArray<
 const RETRYABLE_PATTERNS: ReadonlyArray<readonly [RegExp, ProviderErrorClass]> =
 	[
 		[/\bError code:\s*429\b/i, "rate_limit"],
-		[/\brate[_ ]limit\b/i, "rate_limit"],
+		[/\brate[_ ]limit(?:_error|_exceeded)?\b/i, "rate_limit"],
 		[/\btoo many requests\b/i, "rate_limit"],
-		[/\boverloaded\b/i, "overloaded"],
+		[/\boverloaded(?:_error)?\b/i, "overloaded"],
 		[/\bservice[_ ]unavailable\b/i, "overloaded"],
 		[/\bserver[_ ]error\b/i, "overloaded"],
 		[/\binternal[_ ]error\b/i, "overloaded"],
