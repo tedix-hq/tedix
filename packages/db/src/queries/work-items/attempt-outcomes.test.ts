@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade, type D1FacadeOptions } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { createMigratedPGlite } from "../../test/pglite-facade";
 import { workAttemptOutcomes } from "../../schema/work-items";
 import { listWorkItemAttempts } from "./attempt-reads";
 import { settleWorkItemAttempt } from "./attempt-settlement";
@@ -331,7 +332,7 @@ describe("attempt outcome records", () => {
 		const report = await usage(reportDb);
 		expect(plans).toHaveLength(4);
 		const indexed =
-			/SEARCH tedi_call_costs USING INDEX idx_call_costs_(run|work_item|gateway_log_id)/;
+			/SEARCH tedi_call_costs USING INDEX idx_call_costs_(run|gateway_log_id)/;
 		for (const plan of plans) expect(plan.join("\n")).toMatch(indexed);
 		expect(report.groups).toEqual(
 			expect.arrayContaining([
@@ -1226,3 +1227,58 @@ it("reads only metered tenant spend after the balance and splits out the new bud
 		},
 	]);
 });
+
+it("reads runner receipts on Postgres by each Attempt's exact receipt key", async () => {
+	const statements: { sql: string; params: unknown[] }[] = [];
+	const pg = await createMigratedPGlite({
+		onBatch: (batch) => void statements.push(...batch),
+	});
+	try {
+		await pg.engine.exec(`SET session_replication_role = replica;
+			INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id, executor_session_id, external_session_key, run_id, runtime_state, outcome, attempt_number, started_at, heartbeat_at, finished_at)
+			VALUES ('native', 'item', 'org', 'tedi', 'worker', NULL, NULL, 'run-1', 'finished', 'succeeded', 1, '${NOW}', '${NOW}', '${LATER}'),
+				('relay', 'item', 'org', 'external_agent', 'agent', 'session', 'key', NULL, 'finished', 'succeeded', 2, '${NOW}', '${NOW}', '${LATER}');
+			INSERT INTO tedi_call_costs (id, org_id, tedi_id, run_id, work_item_id, gateway_log_id, gateway_id, snapshot_at, model, estimated_cost_usd, cost_basis)
+			VALUES ('native-call', 'org', 'worker', 'run-1', 'item', 'log-1', 'gw', '${NOW}', 'model', 0.25, 'gateway_reported'),
+				('relay-call', 'org', NULL, NULL, 'item', 'provider-key-attempt:relay:1', 'provider-key-attempt', '${NOW}', 'model', 0.5, 'gateway_reported'),
+				('same-item-call', 'org', 'worker', 'run-2', 'item', 'log-2', 'gw', '${NOW}', 'model', 9, 'gateway_reported');
+			SET session_replication_role = origin;
+			SET enable_seqscan = off;`);
+		const report = await usage(pg.db);
+		expect(
+			report.groups.map(({ harness, basis, runs, costUsd }) => ({
+				harness,
+				basis,
+				runs,
+				costUsd,
+			})),
+		).toEqual(
+			expect.arrayContaining([
+				{ harness: "tedi", basis: "provider_receipt", runs: 1, costUsd: 0.25 },
+				{
+					harness: "external_agent",
+					basis: "provider_receipt",
+					runs: 1,
+					costUsd: 0.5,
+				},
+			]),
+		);
+		expect(statements).toHaveLength(4);
+		for (const { sql, params } of statements) {
+			const plan = await pg.engine.query<{ "QUERY PLAN": string }>(
+				`EXPLAIN (COSTS OFF) ${sql}`,
+				params,
+			);
+			const text = plan.rows.map((row) => row["QUERY PLAN"]).join("\n");
+			const callIndexes = [...text.matchAll(/\b(idx_call_costs_\w+)/g)].map(
+				([, index]) => index,
+			);
+			expect(text).not.toMatch(/Seq Scan on tedi_call_costs/);
+			expect(callIndexes.length).toBeGreaterThan(0);
+			for (const index of callIndexes)
+				expect(index).toMatch(/^idx_call_costs_(run|gateway_log_id)$/);
+		}
+	} finally {
+		await pg.close();
+	}
+}, 60_000);
