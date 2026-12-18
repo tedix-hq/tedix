@@ -1,5 +1,6 @@
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { skillsContract } from "@tedix/api-contract/contracts/cognitive-skills";
+import { ListAgentSessionRequestsInputSchema } from "@tedix/api-contract/schemas/agent-session-requests";
 import { CreateTediEventTriggerSchema } from "@tedix/api-contract/schemas/provider-events";
 import { procedureInputSchema } from "@tedix/api-contract/utils/procedure-schemas";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -53,6 +54,35 @@ function headersFromFetch(
 ): Headers {
 	return input instanceof Request ? input.headers : new Headers(init?.headers);
 }
+
+it("sends only strict API input when listing agent session requests without a tool schema", async () => {
+	const filters = { harness: "codex", limit: 3, order: "newest" };
+	const context = ctx({
+		transport: "rpc",
+		endpoint: "workAgentSessions/listRequests",
+		injectOrganizationId: true,
+		staticParams: { userId: "unused" },
+	});
+	context.toolId = "tedix_unified_tedix__list_agent_session_requests";
+	const fetchRequests = vi.fn(async (_request: Request) =>
+		Response.json({ json: { data: [] } }),
+	);
+	context.env.API_SERVICE = { fetch: fetchRequests } as unknown as Fetcher;
+
+	const result = await new ToolHandler().execute(
+		{ ...filters, workItemId: "unused" },
+		context,
+	);
+	expect(fetchRequests).toHaveBeenCalledOnce();
+	const [request] = fetchRequests.mock.calls[0]!;
+	expect(new URL(request.url).pathname).toBe(
+		"/rpc/workAgentSessions/listRequests",
+	);
+	expect(request.headers.get("X-Tedix-Org-Id")).toBe("org_1");
+	const { json } = await request.json<{ json: unknown }>();
+	expect(ListAgentSessionRequestsInputSchema.parse(json)).toEqual(filters);
+	expect(result).toMatchObject({ status: 200, data: { data: [] } });
+});
 
 it("preserves the API page of paused tedis and its pagination", async () => {
 	const input = { status: "paused", limit: 1, offset: 1 };
