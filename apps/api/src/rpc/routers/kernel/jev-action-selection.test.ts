@@ -89,6 +89,7 @@ describe("bounded action judgment", () => {
 	it.each([null, "provider unavailable", "receipt persistence failed"])(
 		"failure safely declines with no resend",
 		async (failure) => {
+			const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 			if (failure) mocks.execute.mockRejectedValue(new Error(failure));
 			else mocks.execute.mockResolvedValue(failure);
 			expect(
@@ -103,6 +104,14 @@ describe("bounded action judgment", () => {
 				).reason,
 			).toBe("unavailable");
 			expect(mocks.execute).toHaveBeenCalledTimes(1);
+			expect(warn).toHaveBeenCalledTimes(failure ? 1 : 0);
+			if (failure)
+				expect(warn).toHaveBeenCalledWith({
+					component: "kernel.action_selection",
+					event: "judgment_failed",
+					exception: { type: "Error" },
+				});
+			warn.mockRestore();
 		},
 	);
 });

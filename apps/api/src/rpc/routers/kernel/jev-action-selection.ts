@@ -6,6 +6,7 @@ import type {
 	KernelExecutionAttempt,
 } from "./gateway-attribution";
 import { executeJevJudgment } from "../../../services/jev-judgment";
+import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 export type JevActionEnv = KernelWorkersAiEnv & JevEnv;
 import type { JevAnswer, JevQuestion } from "@tedix/workers-ai/jev";
 
@@ -89,7 +90,12 @@ export async function selectJevAction(input: {
 			onExecutionAttempts: input.onExecutionAttempts,
 		});
 		return resolveJevAction(result?.answers.action, input.candidates);
-	} catch {
+	} catch (error) {
+		console.warn({
+			component: "kernel.action_selection",
+			event: "judgment_failed",
+			exception: safeExceptionTopology(error),
+		});
 		return { toolName: null, reason: "unavailable" };
 	}
 }
