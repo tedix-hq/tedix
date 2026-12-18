@@ -340,11 +340,21 @@ export async function buildMcpServer(
 	const serverVersion =
 		cachedData.metadata?.mcpConfig?.serverVersion ?? "1.0.0";
 
-	const skipCodeMode = shouldBypassCodeModeForCaller(
-		callerIdentity,
-		requestedToolName,
-		cachedData.tools,
-	);
+	// This call needs the filtered catalog and one native handler. It has no
+	// use for skill summaries or the outer Code Mode execution tools.
+	const nativeSchemaCall =
+		requestedToolName === "get_native_tool_schema" &&
+		cachedData.tools.some(
+			(tool) =>
+				tool.toolId === requestedToolName && isConfiguredCatalogTool(tool),
+		);
+	const skipCodeMode =
+		nativeSchemaCall ||
+		shouldBypassCodeModeForCaller(
+			callerIdentity,
+			requestedToolName,
+			cachedData.tools,
+		);
 	// A named execution cannot read initialize instructions or skill resources.
 	// Keep its fresh server/context, but leave discovery-only I/O to discovery.
 	const executionOnly = requestedToolName === "code" || skipCodeMode;
@@ -411,11 +421,12 @@ export async function buildMcpServer(
 	// surfaces. They already identify the exact D1 tool they want; Code Mode
 	// outer tools and session discovery stay on the compact Code Mode surface.
 	const directCatalog =
-		skipCodeMode &&
-		cachedData.tools.some(
-			(tool) =>
-				tool.toolId === requestedToolName && isConfiguredCatalogTool(tool),
-		);
+		nativeSchemaCall ||
+		(skipCodeMode &&
+			cachedData.tools.some(
+				(tool) =>
+					tool.toolId === requestedToolName && isConfiguredCatalogTool(tool),
+			));
 	const directToolAllowSet =
 		skipCodeMode && requestedToolName && !directCatalog
 			? new Set([requestedToolName])
@@ -443,7 +454,7 @@ export async function buildMcpServer(
 	// program opens discovery. Keep that lookup off the normal execution path.
 	const shardCodeCall =
 		requestedToolName === "code" && codeModeRequested && !!loadDiscoveryTool;
-	if ((!skipCodeMode || directCatalog) && !shardCodeCall)
+	if ((!skipCodeMode || directCatalog) && !shardCodeCall && !nativeSchemaCall)
 		await enrichToolsWithSkills(serverCtx);
 
 	// Register tools — Code Mode or standard
@@ -521,7 +532,7 @@ export async function buildMcpServer(
 			registerBootstrapTools(serverCtx, cachedData.tools);
 			registerBootstrapResources(serverCtx);
 		}
-		registerResourceTemplates(serverCtx);
+		if (!nativeSchemaCall) registerResourceTemplates(serverCtx);
 		if (directCatalog) {
 			const selected = serverCtx.loadedTools.get(requestedToolName!);
 			if (selected) await registerDynamicTool(serverCtx, selected);

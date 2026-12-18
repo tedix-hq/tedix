@@ -907,6 +907,83 @@ it("defers shard-backed skill enrichment until code calls discovery", async () =
 	await server.close();
 });
 
+it("serves native schemas without loading aggregate skill guidance", async () => {
+	const cached = createCachedData();
+	const describeTool = NATIVE_CATALOG_TOOLS[1]!;
+	const inputSchema = {
+		type: "object" as const,
+		properties: { limit: { type: "number" as const } },
+	};
+	const outputSchema = {
+		type: "object" as const,
+		properties: { count: { type: "number" as const } },
+	};
+	const full = catalogRow({
+		id: "fixture-tool",
+		toolId: "fixture__get_item",
+		inputSchema,
+		outputSchema,
+		config: {
+			transport: "rpc",
+			endpoint: "apps/getBySlugWithTools",
+			_aggregateNamespace: "fixture",
+			_sourceAppId: "fixture-schema-source",
+		},
+	});
+	cached.tools = [
+		describeTool,
+		{
+			...full,
+			inputSchema: { type: "object", properties: {} },
+			outputSchema: null,
+			config: { ...full.config, _discoveryShard: true },
+		},
+	];
+	cached.metadata = {
+		mcpConfig: {
+			codeMode: true,
+			authMode: "authenticated",
+			capabilities: [],
+			enforcePolicies: false,
+			toolScopes: { fixture: ["mcp:apps.read"] },
+		},
+	};
+	listSummariesByApps.mockClear();
+	const loadDefinition = vi.fn(async () => full);
+	const server = await buildMcpServer(
+		cached,
+		{ authType: "oauth", scopes: ["mcp:catalog.read", "mcp:apps.read"] },
+		createEnv(),
+		createExecutionContext(),
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		describeTool.toolId,
+		undefined,
+		undefined,
+		undefined,
+		false,
+		loadDefinition,
+	);
+	try {
+		const { request } = await connectLegacyClient(server);
+		const response = await request("tools/call", {
+			name: describeTool.toolId,
+			arguments: { callable: "fixture.get_item" },
+		});
+		expect(response.result?.structuredContent).toMatchObject({
+			callable: "fixture.get_item",
+			parameters: inputSchema,
+			outputSchema,
+		});
+		expect(loadDefinition).toHaveBeenCalledOnce();
+		expect(listSummariesByApps).not.toHaveBeenCalled();
+	} finally {
+		await server.close();
+	}
+});
+
 it("keeps interleaved factory-built caller catalogs isolated on the shared handler", async () => {
 	const { McpServer } = await import("@modelcontextprotocol/server");
 	let release!: () => void;
