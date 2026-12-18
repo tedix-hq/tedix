@@ -217,6 +217,9 @@ function Dashboard({ settings }: { settings: Settings }) {
 			</header>
 			{busy && <p role="status">{labels.loading}</p>}
 			{error && <p role="alert">{error}</p>}
+			{overview && !busy && !error && rows.length === 0 && (
+				<p role="status">{labels.empty}</p>
+			)}
 			{areaSummary && (
 				<div className="areas">
 					{rows.map(({ projectId, name, summary }) => (
