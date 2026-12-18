@@ -10,6 +10,7 @@ import {
 	retainsInterruptedWork,
 } from "./lane-retry-state";
 import {
+	checkoutSettlementTimedOut,
 	runFolderSettled,
 	runRecordOpen,
 	tryRunFolderLock,
@@ -201,6 +202,37 @@ export class RunCheckoutCleanup {
 			}
 		}
 	}
+	/** Keep the run directory so later settlement can still read its files. */
+	async cleanupUnconfirmedCheckouts(run: string, itemId: string) {
+		const entries = readdirSync(run);
+		const kept = entries.filter((name) => !RUN_CHECKOUT_NAME.test(name)).sort();
+		for (const name of entries) {
+			if (this.hasActiveRun(itemId) || this.runs.stopping()) return;
+			if (!RUN_CHECKOUT_NAME.test(name)) continue;
+			const repo = join(run, name);
+			const retry = `unconfirmed:${repo}`;
+			if (!checkoutSettlementTimedOut(repo) || !this.cleanupDue(retry))
+				continue;
+			if (
+				await this.deps.cleanup(
+					this.repo,
+					repo,
+					"unconfirmed",
+					this.noteRefusal(repo),
+				)
+			) {
+				this.clearRetry(retry);
+				this.refusals.delete(repo);
+				this.sizes.clear();
+				this.log(
+					"checkout-released-unconfirmed",
+					itemId,
+					`${repo} released without confirmed settlement; kept receipt if present and files in ${run}: ${kept.join(", ") || "(none)"}`,
+				);
+			}
+		}
+	}
+
 	/**
 	 * Archives a run folder once no checkout or recovery folder is left in it.
 	 * The checkout a receipt names can be removed while a sibling still stands;
@@ -237,7 +269,16 @@ export class RunCheckoutCleanup {
 			if (this.hasActiveRun(itemId)) return;
 			const recovery = join(run, name);
 			if (!name.startsWith("repo.orphan-") || !staleFolder(recovery)) continue;
-			if (!runFolderSettled(run)) return;
+			// Only this suffix comes from an interrupted removal of a checkout
+			// whose unique work was already saved.
+			if (
+				!runFolderSettled(run) &&
+				!(
+					/^repo\.orphan-removed-\d+$/.test(name) &&
+					checkoutSettlementTimedOut(recovery)
+				)
+			)
+				continue;
 			await rm(recovery, { recursive: true, force: true });
 			this.log("recovery-removed", itemId, recovery);
 		}

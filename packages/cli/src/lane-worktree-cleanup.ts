@@ -11,7 +11,7 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
-import { runFolderSettled } from "./lane-run-guard";
+import { checkoutSettlementTimedOut, runFolderSettled } from "./lane-run-guard";
 import { runDependencySeedJob } from "./lane-dependency-seed-job";
 import { tedixConfigDir } from "./lane-retention-config";
 import { gitOutput, gitSucceeds } from "./lane-git";
@@ -155,6 +155,7 @@ async function saveLostCheckout(
  * delay after an Attempt ends; process and foreign-lock protection still apply.
  * `"pressure"` evicts like `true` but also takes a checkout kept for a retry.
  * `"completed"` skips both waits after Work completion and landing are proven.
+ * `"unconfirmed"` releases an old checkout without assuming its run settled.
  *
  * A checkout whose folder is already gone counts as removed: only its
  * registration is released, so the path is free for the next run.
@@ -165,7 +166,12 @@ export async function cleanupLaneWorktree(
 	inUse: (
 		destination: string,
 	) => boolean | Promise<boolean> = laneWorktreeInUse,
-	evict: boolean | "terminal" | "pressure" | "completed" = false,
+	evict:
+		| boolean
+		| "terminal"
+		| "pressure"
+		| "completed"
+		| "unconfirmed" = false,
 	refused: (reason: string) => void = () => {},
 	preserve?: () => Promise<unknown>,
 	stopped?: (summary: string) => void,
@@ -175,11 +181,13 @@ export async function cleanupLaneWorktree(
 	const terminal = evict === "terminal" || evict === "completed";
 	const canRemove = () => {
 		if (
-			runFolderSettled(
-				dirname(destination),
-				evict === "pressure" || evict === "completed",
-				endedTime,
-			)
+			evict === "unconfirmed"
+				? checkoutSettlementTimedOut(destination)
+				: runFolderSettled(
+						dirname(destination),
+						evict === "pressure" || evict === "completed",
+						endedTime,
+					)
 		)
 			return true;
 		refused("run settlement is not confirmed");
@@ -187,7 +195,7 @@ export async function cleanupLaneWorktree(
 	};
 	if (!canRemove()) return false;
 	// Dev servers and watchers an ended run left behind keep its folder "in use".
-	if (inUse === laneWorktreeInUse) {
+	if (evict !== "unconfirmed" && inUse === laneWorktreeInUse) {
 		const leaked = await stopRunFolderProcesses(dirname(destination));
 		if (leaked.length)
 			stopped?.(

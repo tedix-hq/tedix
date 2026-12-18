@@ -20,6 +20,7 @@ import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import { runRetention } from "./lane-retention";
 import { capServiceLogs } from "./lane-retention-logs";
 import { createRestorePoint } from "./lane-retention-restore";
+import { readLaneReceipts } from "./lane-receipt-io";
 import { RunMaintenance } from "./lane-run-maintenance";
 import { tryRunFolderLock } from "./lane-run-guard";
 import { runStorageCommand } from "./storage";
@@ -441,6 +442,117 @@ describe("runRetention expiry", () => {
 		expect(existsSync(archived)).toBe(true);
 		expect(readdirSync(archive)).toHaveLength(101);
 	});
+
+	test.each([
+		{ name: "no receipt", age: 2 * HOUR, row: undefined, released: true },
+		{
+			name: "no Attempt",
+			age: 2 * HOUR,
+			row: { phase: "deferred", admissionState: "not_sent" },
+			released: true,
+		},
+		{
+			name: "unconfirmed settlement",
+			age: 2 * HOUR,
+			row: { phase: "settling", attemptId: "attempt", outcome: "failed" },
+			released: true,
+		},
+		{
+			name: "recent checkout",
+			age: 0,
+			row: { phase: "deferred" },
+			released: false,
+		},
+		{
+			name: "pending commit proof",
+			age: 2 * HOUR,
+			row: {
+				phase: "settling",
+				outcome: "failed",
+				pendingCommitProof: "proof",
+			},
+			released: false,
+		},
+		{
+			name: "running receipt",
+			age: 2 * HOUR,
+			row: { phase: "running", attemptId: "attempt" },
+			released: false,
+		},
+	])(
+		"dispatcher timeout handles $name below the checkout cap",
+		async ({ age, row, released }) => {
+			const f = fixture();
+			const run = join(f.runsDir, `${ITEM}-1`);
+			const repo = join(run, "repo");
+			const receipt = join(f.dispatcherDir, `${ITEM}-1.json`);
+			const savedReceipt = row
+				? JSON.stringify({ ...row, itemId: ITEM, version: 1, repo })
+				: undefined;
+			if (savedReceipt) writeFileSync(receipt, savedReceipt);
+			else rmSync(receipt);
+			writeFileSync(join(run, "result.log"), "run result");
+			mkdirSync(join(run, "evidence"));
+			writeFileSync(join(run, "evidence", "proof.json"), "{}");
+			writeFileSync(join(repo, "README.md"), "uncommitted work\n");
+			const then = new Date(Date.now() - age);
+			utimesSync(repo, then, then);
+			const interruptedRemoval = join(run, "repo.orphan-removed-1");
+			mkdirSync(interruptedRemoval);
+			utimesSync(interruptedRemoval, then, then);
+			const events: string[] = [];
+			const scanReceipts = () => ({
+				receipts: readLaneReceipts(f.dispatcherDir).receipts,
+				blockers: new Map(),
+			});
+			const maintenance = new RunMaintenance(
+				f.dispatcherDir,
+				{ repo: f.source, checkoutCapBytes: 1024 },
+				{
+					cleanup: (source, destination, evict, refused) =>
+						cleanupLaneWorktree(
+							source,
+							destination,
+							() => false,
+							evict,
+							refused,
+						),
+					directoryBytes: async () => 512,
+					freeDiskBytes: () => 0,
+					t3Threads: {} as never,
+				},
+				(event, _item, detail) => events.push(`${event}: ${detail}`),
+				{
+					running: new Map(),
+					preparing: new Set(),
+					stopping: () => false,
+					scanReceipts,
+					forgetReceipt: () => {},
+				},
+			);
+			maintenance.afterPickup(scanReceipts().receipts, new Map());
+			await Promise.all(maintenance.pending());
+			expect(existsSync(repo)).toBe(!released);
+			expect(existsSync(interruptedRemoval)).toBe(!released);
+			expect(readFileSync(join(run, "result.log"), "utf8")).toBe("run result");
+			expect(readFileSync(join(run, "evidence", "proof.json"), "utf8")).toBe(
+				"{}",
+			);
+			expect(
+				existsSync(receipt) ? readFileSync(receipt, "utf8") : undefined,
+			).toBe(savedReceipt);
+			if (released) {
+				expect(
+					events.find((event) =>
+						event.startsWith("checkout-released-unconfirmed:"),
+					),
+				).toContain("evidence, result.log");
+				expect(
+					git(f.source, ["show", `refs/lane-evicted/${ITEM}-1/repo:README.md`]),
+				).toBe("uncommitted work");
+			}
+		},
+	);
 
 	test("rechecks settlement after the child exits and before deleting a reused checkout", async () => {
 		const f = fixture();

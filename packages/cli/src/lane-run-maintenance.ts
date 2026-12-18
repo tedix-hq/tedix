@@ -271,6 +271,7 @@ export class RunMaintenance {
 			try {
 				await this.trackCleanup(itemId, async () => {
 					await this.checkout.removeStaleRecoveries(run, itemId);
+					await this.checkout.cleanupUnconfirmedCheckouts(run, itemId);
 					if (orphan) {
 						if (this.checkout.cleanupDue(run))
 							await this.checkout.cleanupOrphanRun(run, itemId);

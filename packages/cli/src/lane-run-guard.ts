@@ -1,10 +1,12 @@
-import { readdirSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { beginFileLock } from "./local-file-lock";
 import { readReceipt } from "./lane-receipt-io";
 import { awaitsRetry, isSettlementOutcome } from "./lane-retry-state";
 import { alive, type EndedReceiptTime } from "./lane-retention-runs";
 import { UUID_RE } from "./work-identity";
+
+const UNCONFIRMED_CHECKOUT_MS = 60 * 60_000;
 
 // Retries can reuse a checkout from an earlier revision of the same Work.
 export function tryRunFolderLock(dispatcher: string, itemId: string) {
@@ -37,21 +39,44 @@ export function runFolderSettled(
  * already pruned have no record left to protect them.
  */
 export function runRecordOpen(runDir: string): boolean {
-	return runRecordState(runDir) === "open";
+	const state = runRecordState(runDir);
+	return state === "open" || state === "unconfirmed";
+}
+
+/** Releases only the checkout; the receipt and evidence may still be needed. */
+export function checkoutSettlementTimedOut(checkout: string): boolean {
+	const runDir = dirname(checkout);
+	if (!runItemId(runDir)) return false;
+	const cutoff = Date.now() - UNCONFIRMED_CHECKOUT_MS;
+	try {
+		const stat = lstatSync(checkout);
+		if (!stat.isDirectory() || stat.mtimeMs > cutoff) return false;
+		const state = runRecordState(runDir, true, undefined, cutoff);
+		return state === "unconfirmed" || state === "none";
+	} catch {
+		return false;
+	}
+}
+
+function runItemId(runDir: string) {
+	const name = basename(runDir);
+	const item = name.replace(/-\d+$/, "");
+	if (UUID_RE.test(name)) return name;
+	if (item !== name && UUID_RE.test(item)) return item;
 }
 
 function runRecordState(
 	runDir: string,
 	evictRetry = false,
 	endedTime?: EndedReceiptTime,
-): "settled" | "open" | "none" {
+	unconfirmedBefore?: number,
+): "settled" | "unconfirmed" | "open" | "none" {
 	const name = basename(runDir);
 	const dispatcher = dirname(dirname(runDir));
-	const item = UUID_RE.test(name)
-		? name
-		: /^([a-f\d-]{36})-\d+$/i.exec(name)?.[1];
+	const item = runItemId(runDir);
 	if (!item) return "none";
 	let settled = false;
+	let unconfirmed = false;
 	try {
 		const files = readdirSync(dispatcher).filter(
 			(file) =>
@@ -72,23 +97,35 @@ function runRecordState(
 				row.admissionState === "unknown" ||
 				(!evictRetry && awaitsRetry(row)) ||
 				// A pending observation is telemetry; it never reads the checkout.
-				(row.outcome !== "expired" && row.pendingCommitProof !== undefined) ||
-				!(
-					row.phase === "settled" ||
-					row.phase === "failed" ||
-					(row.phase === "deferred" && isSettlementOutcome(row.outcome)) ||
-					endedTime?.(path, {
-						...row,
-						name: file.slice(0, -5),
-						mtimeMs: statSync(path).mtimeMs,
-					}) !== undefined
-				)
+				(row.outcome !== "expired" && row.pendingCommitProof !== undefined)
 			)
 				return "open";
-			settled = true;
+			if (
+				row.phase === "settled" ||
+				row.phase === "failed" ||
+				(row.phase === "deferred" && isSettlementOutcome(row.outcome)) ||
+				endedTime?.(path, {
+					...row,
+					name: file.slice(0, -5),
+					mtimeMs: statSync(path).mtimeMs,
+				}) !== undefined
+			) {
+				settled = true;
+			} else if (
+				unconfirmedBefore !== undefined &&
+				(row.phase === "deferred" ||
+					(row.phase === "settling" && isSettlementOutcome(row.outcome))) &&
+				row.sessionRecovery !== "pending" &&
+				row.pendingTurnEnd === undefined &&
+				(row.startedAt ?? 0) <= unconfirmedBefore
+			) {
+				unconfirmed = true;
+			} else {
+				return "open";
+			}
 		}
 	} catch {
 		return "open";
 	}
-	return settled ? "settled" : "none";
+	return unconfirmed ? "unconfirmed" : settled ? "settled" : "none";
 }
