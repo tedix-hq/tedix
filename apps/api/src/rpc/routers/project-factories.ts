@@ -284,7 +284,7 @@ function factoryStore(context: BaseContext, orgId: string): FactoryStore {
 				updated,
 				validatedSkillSchedule(updated.content, updated.tediId),
 			);
-			const schedule = await getSkillSchedule(db, skillId);
+			const schedule = await getSkillSchedule(db, skillId, orgId);
 			return {
 				lifecycleState: updated.lifecycleState,
 				nextFireAt: schedule?.nextFireAt ?? null,
@@ -409,7 +409,7 @@ async function controlFactory(
 					revisionReasoning: `${action === "paused" ? "Pause" : "Resume"} factory ${input.factory}.`,
 				},
 	);
-	const schedule = await getSkillSchedule(context.db, skill.id);
+	const schedule = await getSkillSchedule(context.db, skill.id, orgId);
 	return {
 		slug: lane.slug,
 		skillId: skill.id,
