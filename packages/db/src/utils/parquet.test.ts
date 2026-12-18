@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-	decodeParquet,
-	encodeParquet,
-	type ParquetColumnSpec,
-} from "./parquet";
+import { decodeParquet } from "./parquet";
+import { encodeParquet } from "./parquet-encode";
+import type { ParquetColumnSpec } from "./parquet-schema";
 
 describe("parquet codec", () => {
 	it("round-trips flat tables with PAR1 magic, nulls, unicode, numbers, booleans and metadata", () => {

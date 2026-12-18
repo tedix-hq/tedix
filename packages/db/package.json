@@ -679,6 +679,8 @@
 		"./utils/log-store": "./src/utils/log-store.ts",
 		"./utils/log-archive": "./src/utils/log-archive.ts",
 		"./utils/parquet": "./src/utils/parquet.ts",
+		"./utils/parquet-encode": "./src/utils/parquet-encode.ts",
+		"./utils/parquet-schema": "./src/utils/parquet-schema.ts",
 		"./schema/logs-db": "./src/schema/logs-db.ts",
 		"./queries/control-plane/definitions": "./src/queries/control-plane/definitions.ts",
 		"./queries/control-plane/revisions": "./src/queries/control-plane/revisions.ts",

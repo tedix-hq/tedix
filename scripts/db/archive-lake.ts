@@ -7,11 +7,9 @@ import {
 	HISTORY_TABLES,
 	type HistoryRow,
 } from "@tedix/db/queries/history-export";
-import {
-	decodeParquet,
-	encodeParquet,
-	type ParquetColumnSpec,
-} from "@tedix/db/utils/parquet";
+import { decodeParquet } from "@tedix/db/utils/parquet";
+import { encodeParquet } from "@tedix/db/utils/parquet-encode";
+import type { ParquetColumnSpec } from "@tedix/db/utils/parquet-schema";
 import {
 	archiveKeys,
 	createHistoryBucket,

@@ -41,7 +41,8 @@ import {
 	readableLogArchivePartitions,
 } from "@tedix/db/utils/log-archive";
 import { compareLogText } from "@tedix/db/utils/log-store";
-import { decodeParquet, encodeParquet } from "@tedix/db/utils/parquet";
+import { decodeParquet } from "@tedix/db/utils/parquet";
+import { encodeParquet } from "@tedix/db/utils/parquet-encode";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { fencedOrganizationBucket } from "./organization-storage-write";
 

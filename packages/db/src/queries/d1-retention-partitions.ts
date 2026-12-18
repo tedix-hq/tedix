@@ -14,7 +14,7 @@ import {
 	logArchiveRemovalBlocker,
 	type LogArchivePartition,
 } from "../utils/log-archive";
-import type { ParquetColumnSpec } from "../utils/parquet";
+import type { ParquetColumnSpec } from "../utils/parquet-schema";
 import {
 	D1_RETENTION_PAGE_ROWS,
 	D1RetentionPolicyCutoff,

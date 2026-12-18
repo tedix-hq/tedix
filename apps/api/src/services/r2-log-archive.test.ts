@@ -21,7 +21,8 @@ import {
 	LOG_ARCHIVE_FORMAT,
 	type LogArchivePartition,
 } from "@tedix/db/utils/log-archive";
-import { decodeParquet, encodeParquet } from "@tedix/db/utils/parquet";
+import { decodeParquet } from "@tedix/db/utils/parquet";
+import { encodeParquet } from "@tedix/db/utils/parquet-encode";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { runD1Retention } from "./d1-retention-archive";
 import {
