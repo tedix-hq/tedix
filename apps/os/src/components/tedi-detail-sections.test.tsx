@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vite-plus/test";
+import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 const api = vi.hoisted(() => ({
 	getSetup: vi.fn(),
@@ -27,12 +27,13 @@ vi.mock("@/lib/api", () => ({
 		},
 	},
 }));
-vi.mock("@/lib/tedi-permissions", () => ({ useCanManageTedis: () => false }));
+const authority = vi.hoisted(() => ({ permissions: ["platform:admin"] }));
 vi.mock("@/lib/use-os-preferences", () => ({
-	useOsOperationalContext: () => ({
-		data: { authority: { permissions: ["platform:admin"] } },
-	}),
+	useOsOperationalContext: () => ({ data: { authority } }),
 }));
+beforeEach(() => {
+	authority.permissions = ["platform:admin"];
+});
 vi.mock("@/components/kumo/link-provider", () => ({
 	OsRouterLink: ({
 		to,
@@ -240,7 +241,8 @@ it("links an artifact to its run, keeps IDs behind copy buttons and closes metad
 	}
 });
 
-it("shows a session's title and keeps its key behind a copy button", async () => {
+it("shows a read-only session with a copy button and no management actions", async () => {
+	authority.permissions = ["tedis:read"];
 	api.listSessionStates.mockResolvedValue({
 		states: [{ sessionKey: "agent:main:abc123", title: null, pinnedAt: null }],
 	});
@@ -252,6 +254,13 @@ it("shows a session's title and keeps its key behind a copy button", async () =>
 		expect(
 			host.querySelector('button[aria-label="Copy session key"]'),
 		).not.toBeNull();
+		for (const action of ["Rename", "Pin", "Delete"]) {
+			expect(
+				host.querySelector(
+					`button[aria-label="${action} session Untitled session"]`,
+				),
+			).toBeNull();
+		}
 	} finally {
 		cleanup();
 	}
@@ -260,6 +269,7 @@ it("shows a session's title and keeps its key behind a copy button", async () =>
 it.each(["Pin", "Unpin"])(
 	"shows a rejected %s on the affected session row without opening rename",
 	async (action) => {
+		authority.permissions = ["tedis:update"];
 		const sessionKey = "agent:main:planning";
 		const failure = `Could not ${action.toLowerCase()} session`;
 		api.listSessionStates.mockResolvedValue({

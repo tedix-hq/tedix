@@ -168,7 +168,7 @@ export function TediSessions({ tediId }: { tediId: string }) {
 								key={`${tediId}:${state.sessionKey}`}
 								className="flex flex-wrap items-center gap-2"
 							>
-								{editing?.sessionKey === state.sessionKey ? (
+								{canManage && editing?.sessionKey === state.sessionKey ? (
 									<form
 										className="flex flex-wrap items-center gap-2"
 										onSubmit={(event) => {
@@ -222,40 +222,46 @@ export function TediSessions({ tediId }: { tediId: string }) {
 											{label}
 										</Text>
 										<CopyableId value={state.sessionKey} label="session key" />
+										{canManage && (
+											<Button
+												variant="outline"
+												size="sm"
+												aria-label={`Rename session ${label}`}
+												onClick={() => {
+													rename.reset();
+													setEditing({
+														sessionKey: state.sessionKey,
+														draft: label,
+													});
+												}}
+											>
+												Rename
+											</Button>
+										)}
+									</>
+								)}
+								{canManage && (
+									<>
+										<SessionPin
+											tediId={tediId}
+											sessionKey={state.sessionKey}
+											label={label}
+											pinned={!!state.pinnedAt}
+											editing={editing?.sessionKey === state.sessionKey}
+										/>
 										<Button
 											variant="outline"
 											size="sm"
-											aria-label={`Rename session ${label}`}
+											aria-label={`Delete session ${label}`}
 											onClick={() => {
-												rename.reset();
-												setEditing({
-													sessionKey: state.sessionKey,
-													draft: label,
-												});
+												remove.reset();
+												setTarget({ sessionKey: state.sessionKey, label });
 											}}
 										>
-											Rename
+											Delete
 										</Button>
 									</>
 								)}
-								<SessionPin
-									tediId={tediId}
-									sessionKey={state.sessionKey}
-									label={label}
-									pinned={!!state.pinnedAt}
-									editing={editing?.sessionKey === state.sessionKey}
-								/>
-								<Button
-									variant="outline"
-									size="sm"
-									aria-label={`Delete session ${label}`}
-									onClick={() => {
-										remove.reset();
-										setTarget({ sessionKey: state.sessionKey, label });
-									}}
-								>
-									Delete
-								</Button>
 							</li>
 						);
 					})}
@@ -304,7 +310,7 @@ export function TediSessions({ tediId }: { tediId: string }) {
 				</div>
 			)}
 			<ConfirmDialog
-				open={target !== null}
+				open={canManage && target !== null}
 				onOpenChange={(open) => {
 					if (!open) setTarget(null);
 				}}
