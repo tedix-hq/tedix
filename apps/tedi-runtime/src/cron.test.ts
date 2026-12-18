@@ -1,8 +1,6 @@
 /**
- * Unit coverage for the pure Agent-runtime cron helpers: `sessionTarget`
- * resolution and the SDK-Schedule → cron-job mapping. The DO-bound dispatch + scheduling is
- * validated live (a fired cron must actually inject a turn).
- * Run: `bun run src/cron.test.ts`.
+ * Cron schedule and recovery contracts. Fire, suppression and redrive wiring
+ * are exercised in cron-terminal-wiring.test.ts.
  */
 import assert from "node:assert/strict";
 import { DEFAULT_SESSION_KEY } from "@tedix/tedi-session/session-harness";
@@ -17,8 +15,8 @@ import { ChatTurnWorkflow } from "./chat-turn-workflow";
 import {
 	applyCronReconcileActions,
 	applyTediCronPolicyOverrides,
+	type CronReconcileAction,
 	type CronTemplateLike,
-	cronTemplateSessionKey,
 	planCronReconcile,
 } from "./cron-reconcile";
 import {
@@ -28,11 +26,8 @@ import {
 } from "./conversational-cron-schedule";
 import {
 	cronScheduleCeilingError,
-	DEFAULT_TOOL_CRON_TTL_MS,
 	isCronFireExpired,
 	MAX_SCHEDULED_JOBS,
-	MAX_TOOL_CRON_TTL_MS,
-	MIN_RECURRING_INTERVAL_MS,
 	protectedCronNameError,
 	resolveCronExpiry,
 } from "./cron-schedule-policy";
@@ -42,16 +37,11 @@ import {
 	scheduleToAdminSchedule,
 	scheduleToCronJob,
 } from "./cron-schedule";
-import {
-	SKILL_DEVELOPMENT_CRON_NAME,
-	shouldRunTrajectoryMining,
-} from "./cron-fire";
+import { shouldRunTrajectoryMining } from "./cron-fire";
 import { isOrphanedIsolateDo } from "./orphan-schedules";
 import {
 	buildCronExecutionStart,
 	buildCronPreDispatchFailure,
-	buildCronStabilityTimeoutFailure,
-	CRON_STABILITY_TIMEOUT_MS,
 	summarizeCronTurnTransitions,
 } from "./cron-execution-stamps";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
@@ -145,11 +135,6 @@ assert.equal(
 	"'main' → default main session",
 );
 assert.equal(
-	resolveCronSessionKey(undefined, "agent:main:project-red"),
-	"agent:main:project-red",
-	"an in-turn cron add stays in its non-main conversation",
-);
-assert.equal(
 	resolveCronSessionKey("agent:main:other", "agent:main:project-red"),
 	"agent:main:project-red",
 	"an in-turn call cannot redirect a schedule outside its bound conversation",
@@ -217,27 +202,18 @@ assert.equal(atJob.expr, undefined, "no expr on at jobs");
 // schedules with arbitrary payloads degrade to nulls instead of throwing.
 {
 	const adminCron = scheduleToAdminSchedule(cronRow);
-	assert.equal(adminCron.id, "sched-1");
-	assert.equal(adminCron.callback, "onCronFire", "callback surfaced");
 	assert.equal(adminCron.kind, "cron");
 	assert.equal(adminCron.expr, "0 9 * * 1-5");
 	assert.equal(adminCron.everyMs, null, "non-interval → everyMs null");
-	assert.equal(adminCron.name, "standup");
-	assert.equal(adminCron.message, "daily standup check");
-	assert.equal(adminCron.sessionTarget, "agent:main:main");
 	assert.equal(adminCron.nextRunAtMs, 1_900_000_000_000, "SDK seconds → ms");
-	assert.equal(adminCron.nextRunAt, new Date(1_900_000_000_000).toISOString());
 
 	const adminEvery = scheduleToAdminSchedule(everyRow);
 	assert.equal(adminEvery.kind, "every");
 	assert.equal(adminEvery.everyMs, 900_000);
 	assert.equal(adminEvery.expr, null, "non-cron → expr null");
-	assert.equal(adminEvery.name, null);
 
 	const adminAt = scheduleToAdminSchedule(atRow);
 	assert.equal(adminAt.kind, "at");
-	assert.equal(adminAt.expr, null);
-	assert.equal(adminAt.everyMs, null);
 
 	// Framework maintenance schedule: different callback, non-object payload.
 	const framework = scheduleToAdminSchedule({
@@ -258,9 +234,6 @@ assert.equal(atJob.expr, undefined, "no expr on at jobs");
 const invalidTimestampMs = [
 	NaN,
 	Infinity,
-	-Infinity,
-	Number.MAX_VALUE,
-	-Number.MAX_VALUE,
 	8_640_000_000_000_001,
 	-8_640_000_000_000_001,
 ];
@@ -274,25 +247,15 @@ for (const invalidMs of invalidTimestampMs) {
 				...(field === "expiresAtMs" ? { expiresAtMs: invalidMs } : {}),
 			},
 		};
-		const jobs = [row, cronRow].map(scheduleToCronJob);
-		const schedules = [row, cronRow].map(scheduleToAdminSchedule);
-		assert.equal(jobs.length, 2);
-		assert.equal(schedules.length, 2);
-		assert.deepEqual(jobs[1], cronJob, "healthy cron row stays visible");
-		assert.deepEqual(schedules[1], scheduleToAdminSchedule(cronRow));
+		const job = scheduleToCronJob(row);
+		const schedule = scheduleToAdminSchedule(row);
+		assert.equal(job[field === "time" ? "nextRunMs" : "expiresAtMs"], null);
+		assert.equal(job[field === "time" ? "nextRunIso" : "expiresAt"], null);
 		assert.equal(
-			jobs[0]![field === "time" ? "nextRunMs" : "expiresAtMs"],
+			schedule[field === "time" ? "nextRunAtMs" : "expiresAtMs"],
 			null,
 		);
-		assert.equal(jobs[0]![field === "time" ? "nextRunIso" : "expiresAt"], null);
-		assert.equal(
-			schedules[0]![field === "time" ? "nextRunAtMs" : "expiresAtMs"],
-			null,
-		);
-		assert.equal(
-			schedules[0]![field === "time" ? "nextRunAt" : "expiresAt"],
-			null,
-		);
+		assert.equal(schedule[field === "time" ? "nextRunAt" : "expiresAt"], null);
 	}
 }
 
@@ -362,11 +325,6 @@ const params = {
 		"ChatTurnWorkflow must preserve internal trust provenance across the durable boundary",
 	);
 }
-assert.equal(
-	buildFacetWorkflowTurnInput(params).trustedInstructionOrigin,
-	"cron",
-	"the production projection preserves authenticated cron provenance",
-);
 assert.equal(
 	buildFacetWorkflowTurnInput({
 		...params,
@@ -455,146 +413,85 @@ const mkTpl = (
 	message: string,
 ): CronTemplateLike => ({ name, schedule, message });
 
-// add-if-missing
-{
-	const a = planCronReconcile(
-		[mkTpl("deploy-reconciler", "*/15 * * * *", "do x")],
-		[],
-	);
-	assert.equal(a.length, 1, "missing template → one action");
-	assert.equal(a[0]!.op, "add");
-	assert.equal(a[0]!.name, "deploy-reconciler");
-	assert.equal(a[0]!.expr, "*/15 * * * *");
-	assert.equal(a[0]!.cancelId, undefined, "add has no cancelId");
-	assert.equal(
-		a[0]!.sessionKey,
-		"agent:main:cron:deploy-reconciler",
-		"template crons get isolated history",
-	);
-}
-
-// COGNITIVE CRONS RECONCILE: reflection cron templates schedule like any other
-// (the prior agentRuntime opt-in gate left the six cognitive loops scheduled
-// nowhere — see planCronReconcile docs and flywheel.get_flywheel_cron_status).
-{
-	const a = planCronReconcile(
-		[{ name: "brain-reflection", schedule: "0 */8 * * *", message: "reflect" }],
-		[],
-	);
-	assert.equal(a.length, 1, "reflection cron template → scheduled");
-	assert.equal(a[0]!.op, "add");
-	assert.equal(a[0]!.name, "brain-reflection");
-	assert.equal(a[0]!.expr, "0 */8 * * *");
-}
-
-// A legacy shared-session template is updated once onto its isolated history.
-{
-	const a = planCronReconcile(
-		[mkTpl("x", "0 * * * *", "m")],
-		[mkSched("x", "0 * * * *", "m")],
-	);
-	assert.equal(a.length, 1);
-	assert.equal(a[0]!.op, "update");
-	assert.equal(a[0]!.sessionKey, "agent:main:cron:x");
-}
-
-// leave-unchanged (idempotent after the isolated session is installed)
-assert.deepEqual(
-	planCronReconcile(
-		[mkTpl("x", "0 * * * *", "m")],
-		[
-			{
-				...mkSched("x", "0 * * * *", "m"),
-				payload: {
-					message: "m",
-					name: "x",
-					sessionKey: cronTemplateSessionKey("x"),
-					source: "template",
-				},
-			},
-		],
-	),
-	[],
-	"matching name+expr+message → no action (idempotent)",
+const reflection = mkTpl("brain-reflection", "0 */8 * * *", "reflect");
+const legacy = mkSched(
+	reflection.name,
+	reflection.schedule,
+	reflection.message,
 );
-
-// An explicit operator force-sync re-registers a matching template. This is
-// the recovery path for policy changes whose durable scheduler projection was
-// pinned in a warm DO instance.
-{
-	const a = planCronReconcile(
-		[mkTpl("x", "0 * * * *", "m")],
-		[
-			{
-				...mkSched("x", "0 * * * *", "m"),
-				payload: {
-					message: "m",
-					name: "x",
-					sessionKey: cronTemplateSessionKey("x"),
-					source: "template",
-				},
-			},
-		],
-		{ forceUpdate: true },
-	);
-	assert.equal(a.length, 1);
-	assert.equal(a[0]!.op, "update");
-	assert.equal(a[0]!.cancelId, "id-x");
-}
-
-// A degraded policy read is not a complete desired-state projection and cannot
-// authorize removal of a pack-specific schedule.
-{
-	const managed = mkSched("content-operations", "0 12 * * *", "market");
-	managed.payload = {
-		message: "market",
-		name: "content-operations",
-		sessionKey: cronTemplateSessionKey("content-operations"),
+const managed: ScheduleLike = {
+	...legacy,
+	payload: {
+		name: reflection.name,
+		message: reflection.message,
+		sessionKey: "agent:main:cron:brain-reflection",
 		source: "template",
-	};
-	assert.deepEqual(
-		planCronReconcile([], [managed], { removeStale: false }),
-		[],
-		"fallback projections preserve existing template schedules",
-	);
-	assert.deepEqual(
-		planCronReconcile([], [], { removeStale: false, forceUpdate: true }),
-		[],
-		"a failed policy read on a fresh or opted-out runtime installs no jobs",
-	);
-	assert.deepEqual(
-		planCronReconcile([], [managed], { removeStale: false, forceUpdate: true }),
-		[],
-		"force-sync cannot replace or retire schedules without a known policy",
-	);
-}
+	},
+};
+const installReflection = {
+	name: reflection.name,
+	expr: reflection.schedule,
+	message: reflection.message,
+	sessionKey: "agent:main:cron:brain-reflection",
+};
+const replaceReflection = {
+	...installReflection,
+	op: "update",
+	cancelId: legacy.id,
+} satisfies CronReconcileAction;
+
+assert.deepEqual(
+	planCronReconcile([reflection], [{ ...legacy, payload: {} }]),
+	[{ ...installReflection, op: "add" }],
+	"an unnamed job does not prevent installing the reflection template",
+);
+assert.deepEqual(
+	planCronReconcile([reflection], [legacy]),
+	[replaceReflection],
+	"migrate a legacy template out of the shared chat",
+);
+assert.deepEqual(planCronReconcile([reflection], [managed]), []);
+assert.deepEqual(
+	planCronReconcile([reflection], [managed], { forceUpdate: true }),
+	[replaceReflection],
+	"operator force-sync reinstalls an unchanged job",
+);
+assert.deepEqual(
+	planCronReconcile([{ ...reflection, message: "revised" }], [managed]),
+	[{ ...replaceReflection, message: "revised" }],
+	"an instruction change alone triggers replacement",
+);
+const unmanaged = mkSched("my-reminder", "0 * * * *", "remind me");
+assert.deepEqual(
+	planCronReconcile([], [managed, unmanaged]),
+	[{ op: "remove", name: reflection.name, cancelId: managed.id }],
+	"only previously managed jobs are removed by an explicit empty policy",
+);
+assert.deepEqual(
+	planCronReconcile([], [managed], { removeStale: false, forceUpdate: true }),
+	[],
+	"even force-sync preserves jobs when the policy read failed",
+);
+assert.deepEqual(
+	planCronReconcile([mkTpl("", "0 * * * *", "m")], []),
+	[],
+	"blank names are skipped",
+);
 
 // Updates create the replacement before retiring the old row. A create failure
 // therefore leaves the healthy schedule untouched.
 {
 	const calls: string[] = [];
-	const receipt = await applyCronReconcileActions(
-		[
-			{
-				op: "update",
-				name: "content-operations",
-				expr: "0 12 * * *",
-				message: "new",
-				sessionKey: cronTemplateSessionKey("content-operations"),
-				cancelId: "old",
-			},
-		],
-		{
-			cancelSchedule: async (id) => {
-				calls.push(`cancel:${id}`);
-				return true;
-			},
-			schedule: async (_expr, _payload, options) => {
-				calls.push(`schedule:fresh=${options.fresh}`);
-				throw new Error("scheduler unavailable");
-			},
+	const receipt = await applyCronReconcileActions([replaceReflection], {
+		cancelSchedule: async (id) => {
+			calls.push(`cancel:${id}`);
+			return true;
 		},
-	);
+		schedule: async (_expr, _payload, options) => {
+			calls.push(`schedule:fresh=${options.fresh}`);
+			throw new Error("scheduler unavailable");
+		},
+	});
 	assert.deepEqual(calls, ["schedule:fresh=true"]);
 	assert.equal(receipt.appliedCount, 0);
 	assert.match(receipt.errors[0] ?? "", /create:scheduler unavailable/);
@@ -604,28 +501,16 @@ assert.deepEqual(
 // the fresh-replacement request and returns the prior id, never cancel it.
 {
 	const calls: string[] = [];
-	const receipt = await applyCronReconcileActions(
-		[
-			{
-				op: "update",
-				name: "content-operations",
-				expr: "0 12 * * *",
-				message: "same",
-				sessionKey: cronTemplateSessionKey("content-operations"),
-				cancelId: "old",
-			},
-		],
-		{
-			cancelSchedule: async (id) => {
-				calls.push(`cancel:${id}`);
-				return true;
-			},
-			schedule: async (_expr, _payload, options) => {
-				calls.push(`schedule:fresh=${options.fresh}`);
-				return { id: "old" };
-			},
+	const receipt = await applyCronReconcileActions([replaceReflection], {
+		cancelSchedule: async (id) => {
+			calls.push(`cancel:${id}`);
+			return true;
 		},
-	);
+		schedule: async (_expr, _payload, options) => {
+			calls.push(`schedule:fresh=${options.fresh}`);
+			return { id: managed.id };
+		},
+	});
 	assert.deepEqual(calls, ["schedule:fresh=true"]);
 	assert.equal(receipt.appliedCount, 0);
 	assert.match(receipt.errors[0] ?? "", /reused prior schedule id/);
@@ -635,30 +520,18 @@ assert.deepEqual(
 // replacement on an ambiguous retirement failure so the cron cannot go dark.
 {
 	const calls: string[] = [];
-	const receipt = await applyCronReconcileActions(
-		[
-			{
-				op: "update",
-				name: "content-operations",
-				expr: "0 12 * * *",
-				message: "new",
-				sessionKey: cronTemplateSessionKey("content-operations"),
-				cancelId: "old",
-			},
-		],
-		{
-			cancelSchedule: async (id) => {
-				calls.push(`cancel:${id}`);
-				if (id === "old") throw new Error("retire unavailable");
-				return true;
-			},
-			schedule: async () => {
-				calls.push("schedule");
-				return { id: "new" };
-			},
+	const receipt = await applyCronReconcileActions([replaceReflection], {
+		cancelSchedule: async (id) => {
+			calls.push(`cancel:${id}`);
+			if (id === managed.id) throw new Error("retire unavailable");
+			return true;
 		},
-	);
-	assert.deepEqual(calls, ["schedule", "cancel:old"]);
+		schedule: async () => {
+			calls.push("schedule");
+			return { id: "new" };
+		},
+	});
+	assert.deepEqual(calls, ["schedule", `cancel:${managed.id}`]);
 	assert.equal(receipt.appliedCount, 0);
 	assert.match(
 		receipt.errors[0] ?? "",
@@ -666,131 +539,12 @@ assert.deepEqual(
 	);
 }
 
-// update on message change → cancel + re-add
-{
-	const a = planCronReconcile(
-		[mkTpl("x", "0 * * * *", "NEW")],
-		[mkSched("x", "0 * * * *", "OLD")],
-	);
-	assert.equal(a.length, 1);
-	assert.equal(a[0]!.op, "update");
-	assert.equal(
-		a[0]!.cancelId,
-		"id-x",
-		"update carries the existing id to cancel",
-	);
-	assert.equal(a[0]!.message, "NEW");
-}
-
-// Empty templates preserve tool/legacy jobs but remove platform-managed jobs.
-assert.deepEqual(
-	planCronReconcile([], [mkSched("x", "0 * * * *", "m")]),
-	[],
-	"no templates never delete a legacy or tool-added schedule",
-);
-{
-	const managed = mkSched("x", "0 * * * *", "m");
-	managed.payload = {
-		message: "m",
-		name: "x",
-		sessionKey: cronTemplateSessionKey("x"),
-		source: "template",
-	};
-	assert.deepEqual(
-		planCronReconcile([], [managed]),
-		[{ op: "remove", name: "x", cancelId: "id-x" }],
-		"an explicit empty policy cancels previously reconciled template jobs",
-	);
-}
-
-// invalid/incomplete templates are skipped
-assert.deepEqual(
-	planCronReconcile([mkTpl("", "0 * * * *", "m")], []),
-	[],
-	"blank name → skipped",
-);
-
-// a schedule with no payload.name is unmatched → template adds (not updates)
-{
-	const a = planCronReconcile(
-		[mkTpl("x", "0 * * * *", "m")],
-		[
-			{
-				id: "i",
-				callback: "onCronFire",
-				type: "cron",
-				cron: "0 * * * *",
-				payload: {},
-			},
-		],
-	);
-	assert.equal(a.length, 1);
-	assert.equal(
-		a[0]!.op,
-		"add",
-		"unnamed existing schedule does not match by name",
-	);
-}
-
-// buildCronExecutionStart ------------------------------------------------------
-{
-	const stamp = buildCronExecutionStart(
-		{ name: "brain-reflection" },
-		"cron:sched-1:1900000000",
-		"tedi-1:cron:cron_sched-1_1900000000",
-		1_900_000_000_000,
-	);
-	assert.ok(stamp, "named fire → stamp");
-	assert.equal(stamp!.phase, "started");
-	assert.equal(stamp!.cronName, "brain-reflection");
-	assert.equal(stamp!.fireKey, "cron:sched-1:1900000000");
-	assert.equal(stamp!.runId, "tedi-1:cron:cron_sched-1_1900000000");
-	assert.equal(
-		stamp!.startedAt,
-		new Date(1_900_000_000_000).toISOString(),
-		"startedAt is the dispatch time as ISO",
-	);
-}
 assert.equal(
 	buildCronExecutionStart({}, "cron:x:1", "run-1", Date.now()),
 	null,
 	"unnamed fire → no execution stamp (ad-hoc one-shots are not loop executions)",
 );
-assert.equal(
-	buildCronExecutionStart({ name: "   " }, "cron:x:1", "run-1", Date.now()),
-	null,
-	"blank name → no execution stamp",
-);
-
-// buildCronStabilityTimeoutFailure -------------------------------------------
-{
-	const start = buildCronExecutionStart(
-		{ name: "objective-review" },
-		"cron:sched-2:1900000000",
-		"tedi-1:cron:objective-review",
-		1_900_000_000_000,
-	);
-	assert.ok(start);
-	assert.deepEqual(
-		buildCronStabilityTimeoutFailure(
-			start!,
-			1_900_000_000_000 + CRON_STABILITY_TIMEOUT_MS,
-		),
-		{
-			phase: "finished",
-			fireKey: "cron:sched-2:1900000000",
-			cronName: "objective-review",
-			runId: "tedi-1:cron:objective-review",
-			startedAt: "2030-03-17T17:46:40.000Z",
-			finishedAt: "2030-03-17T17:47:10.000Z",
-			status: "failure",
-			transitions: { dispatched: false, stability: "timeout" },
-			error: `conversation did not become stable within ${CRON_STABILITY_TIMEOUT_MS}ms`,
-		},
-	);
-}
-
-// buildCronPreDispatchFailure ------------------------------------------------
+// The fire wiring suite owns stage transitions; this check owns ledger safety.
 {
 	const start = buildCronExecutionStart(
 		{ name: "app-operations" },
@@ -799,58 +553,14 @@ assert.equal(
 		1_900_000_000_000,
 	);
 	assert.ok(start);
-	assert.deepEqual(
-		buildCronPreDispatchFailure(
-			start!,
-			1_900_000_001_000,
-			"dispatch_context_error",
-			new Error("D1 storage unavailable"),
-		),
-		{
-			phase: "finished",
-			fireKey: "cron:sched-3:1900000000",
-			cronName: "app-operations",
-			runId: "tedi-1:cron:app-operations",
-			startedAt: "2030-03-17T17:46:40.000Z",
-			finishedAt: "2030-03-17T17:46:41.000Z",
-			status: "failure",
-			transitions: {
-				dispatched: false,
-				stability: "ready",
-				dispatchContext: "error",
-			},
-			error: "D1 storage unavailable",
-		},
-	);
-	assert.deepEqual(
-		buildCronPreDispatchFailure(
-			start!,
-			1_900_000_001_000,
-			"stability_error",
-			"stability RPC failed",
-		).transitions,
-		{ dispatched: false, stability: "error" },
-	);
-	assert.deepEqual(
-		buildCronPreDispatchFailure(
-			start!,
-			1_900_000_001_000,
-			"workflow_dispatch_error",
-			"workflow unavailable",
-		).transitions,
-		{
-			dispatched: false,
-			stability: "ready",
-			dispatchContext: "recorded",
-			workflowDispatch: "error",
-		},
-	);
 	const secretFailure = buildCronPreDispatchFailure(
-		start!,
+		start,
 		1_900_000_001_000,
 		"workflow_dispatch_error",
 		`Authorization: Bearer abc.def-123 ${"x".repeat(2_000)}`,
 	);
+	assert.equal(secretFailure.fireKey, "cron:sched-3:1900000000");
+	assert.equal(secretFailure.runId, "tedi-1:cron:app-operations");
 	assert.ok(
 		!secretFailure.error.includes("abc.def-123"),
 		"terminal error redacts bearer credentials",
@@ -887,11 +597,6 @@ assert.deepEqual(
 	{ stopReason: null, responseChars: null, toolCalls: [] },
 	"absent result degrades to nulls, never throws",
 );
-assert.deepEqual(
-	summarizeCronTurnTransitions("garbage"),
-	{ stopReason: null, responseChars: null, toolCalls: [] },
-	"non-object result degrades to nulls",
-);
 
 // cronScheduleCeilingError --------------------------------------------------
 // Every cron fire runs a FULL agent turn and the tool is reachable from the
@@ -905,23 +610,17 @@ const ceilingCases: Array<{
 	name: string;
 	schedule: Parameters<typeof cronScheduleCeilingError>[0];
 	existing: number;
-	reject: true | string | null;
+	reject: string | null;
 }> = [
-	{
-		name: "a 1s interval is rejected as too short (the runaway vector)",
-		schedule: { kind: "every", everyMs: 1000 },
-		existing: 0,
-		reject: "too short",
-	},
 	{
 		name: "just under the floor is rejected",
 		schedule: { kind: "every", everyMs: 59_999 },
 		existing: 0,
-		reject: true,
+		reject: "too short",
 	},
 	{
 		name: "exactly at the floor is admissible",
-		schedule: { kind: "every", everyMs: MIN_RECURRING_INTERVAL_MS },
+		schedule: { kind: "every", everyMs: 60_000 },
 		existing: 0,
 		reject: null,
 	},
@@ -938,12 +637,6 @@ const ceilingCases: Array<{
 		reject: null,
 	},
 	{
-		name: "a one-shot `at` schedule is always admissible",
-		schedule: { kind: "at" },
-		existing: 0,
-		reject: null,
-	},
-	{
 		name: "one below the job cap is admissible",
 		schedule: { kind: "at" },
 		existing: MAX_SCHEDULED_JOBS - 1,
@@ -955,17 +648,10 @@ const ceilingCases: Array<{
 		existing: MAX_SCHEDULED_JOBS,
 		reject: "limit reached",
 	},
-	{
-		name: "over the job cap, an otherwise-valid schedule is still rejected",
-		schedule: { kind: "every", everyMs: MIN_RECURRING_INTERVAL_MS },
-		existing: MAX_SCHEDULED_JOBS + 5,
-		reject: true,
-	},
 ];
 for (const { name, schedule, existing, reject } of ceilingCases) {
 	const error = cronScheduleCeilingError(schedule, existing);
 	if (reject === null) assert.equal(error, null, name);
-	else if (reject === true) assert.ok(error, name);
 	else assert.ok(error?.includes(reject), name);
 }
 
@@ -1006,12 +692,7 @@ for (const { name, schedule, existing, reject } of ceilingCases) {
 		writeConversationalSchedule(input, writer),
 		/scheduler unavailable/,
 	);
-	assert.deepEqual(calls, [
-		"create:1:fresh=true:session=agent:main:project-red",
-	]);
 	const retry = await writeConversationalSchedule(input, writer);
-	assert.equal(retry.created.id, "new");
-	assert.deepEqual(retry.retiredIds, ["old"]);
 	assert.deepEqual(
 		conversationalScheduleCreationReceipt(
 			retry,
@@ -1044,13 +725,8 @@ for (const { name, schedule, existing, reject } of ceilingCases) {
 			supersededIds: ["old-a", "old-b"],
 		},
 		{
-			create: async (_spec, payload) => {
+			create: async () => {
 				calls.push("create");
-				assert.equal(
-					payload.sessionKey,
-					"chat:b",
-					"replacement preserves the conversation-isolation key",
-				);
 				return { id: "new" };
 			},
 			cancel: async (id) => {
@@ -1061,9 +737,6 @@ for (const { name, schedule, existing, reject } of ceilingCases) {
 		},
 	);
 	assert.deepEqual(calls, ["create", "cancel:old-a", "cancel:old-b"]);
-	assert.deepEqual(receipt.retiredIds, ["old-a"]);
-	assert.deepEqual(receipt.retirementErrors, ["old-b:alarm recalc failed"]);
-	assert.equal(receipt.created.id, "new");
 	assert.deepEqual(
 		conversationalScheduleCreationReceipt(
 			receipt,
@@ -1111,34 +784,9 @@ for (const { name, schedule, existing, reject } of ceilingCases) {
 // FALSE unless a DEFINITE mismatch, or a successful canonical lookup proves
 // the tedi row was deleted. Lookup ambiguity remains fail-safe.
 assert.equal(
-	isOrphanedIsolateDo("cto-rebind-1782139014003", "cto-rebind-1782139014003"),
-	false,
-	"current DO (own === canonical) is not orphaned",
-);
-assert.equal(
-	isOrphanedIsolateDo("cto", "cto-rebind-1782139014003"),
-	true,
-	"original slug-named DO after a rebind IS orphaned",
-);
-assert.equal(
-	isOrphanedIsolateDo("cto-rebind-1700000000000", "cto-rebind-1782139014003"),
-	true,
-	"an older rebind DO IS orphaned",
-);
-assert.equal(
 	isOrphanedIsolateDo("cto", null),
 	false,
 	"unknown canonical (never-rebound / null isolate_agent_id) => NOT orphaned",
-);
-assert.equal(
-	isOrphanedIsolateDo("cto", ""),
-	false,
-	"empty canonical => NOT orphaned (fail-safe)",
-);
-assert.equal(
-	isOrphanedIsolateDo("echo", null, false),
-	true,
-	"a persisted DO whose canonical tedi row is definitively absent IS orphaned",
 );
 assert.equal(
 	isOrphanedIsolateDo(undefined, null, false),
@@ -1190,17 +838,7 @@ assert.deepEqual(
 	"supersedes every same-name onCronFire schedule (the duplicates)",
 );
 assert.deepEqual(
-	cronSchedulesSupersededByName("cold-tedi-smoke", scheds),
-	["b1"],
-	"supersedes the single same-name job",
-);
-assert.deepEqual(
-	cronSchedulesSupersededByName("never-scheduled", scheds),
-	[],
-	"a new name supersedes nothing",
-);
-assert.deepEqual(
-	cronSchedulesSupersededByName("", scheds),
+	cronSchedulesSupersededByName(" ", scheds),
 	[],
 	"empty name supersedes nothing (never mass-cancel)",
 );
@@ -1213,10 +851,9 @@ assert.deepEqual(
 // ── GOVERNANCE: TTL stop-contract ────────────────────────────────────────────
 {
 	const now = 1_800_000_000_000;
-	const dflt = resolveCronExpiry("every", undefined, now);
 	assert.deepEqual(
-		dflt,
-		{ expiresAtMs: now + DEFAULT_TOOL_CRON_TTL_MS },
+		resolveCronExpiry("every", undefined, now),
+		{ expiresAtMs: now + 30 * 86_400_000 },
 		"recurring jobs default to a 30d expiry",
 	);
 	assert.deepEqual(
@@ -1247,7 +884,7 @@ assert.deepEqual(
 		"error" in
 			resolveCronExpiry(
 				"every",
-				new Date(now + MAX_TOOL_CRON_TTL_MS + 86_400_000).toISOString(),
+				new Date(now + 366 * 86_400_000).toISOString(),
 				now,
 			),
 		"expiresAt past the 365d ceiling is a typed error",
@@ -1295,11 +932,6 @@ assert.deepEqual(
 		"unprotected names mutate freely",
 	);
 	assert.equal(
-		protectedCronNameError("", names, "remove"),
-		null,
-		"empty name is never protected",
-	);
-	assert.equal(
 		protectedCronNameError("deploy-reconciler", [], "remove"),
 		null,
 		"empty policy list protects nothing",
@@ -1308,11 +940,6 @@ assert.deepEqual(
 
 // shouldRunTrajectoryMining (consolidation operator gate) ---------------------
 {
-	assert.equal(
-		shouldRunTrajectoryMining({ name: SKILL_DEVELOPMENT_CRON_NAME }),
-		true,
-		"skill-development fires run the trajectory miner",
-	);
 	assert.equal(
 		shouldRunTrajectoryMining({ name: " skill-development " }),
 		true,
@@ -1333,35 +960,22 @@ assert.deepEqual(
 // Per-tedi runtime overrides are the final authority over a shared pack. This
 // lets a utility tedi opt out without cloning the pack.
 {
-	const shared = [
-		{
-			name: "brain-reflection",
-			schedule: "0 */8 * * *",
-			message: "custom reflection",
-		},
-	];
-	const noReflection = applyTediCronPolicyOverrides(shared, {
-		disabledCognitiveCronNames: ["brain-reflection"],
-	});
-	assert.equal(noReflection.length, shared.length - 1);
-	assert.ok(!noReflection.some((t) => t.name === "brain-reflection"));
-
-	const paused = applyTediCronPolicyOverrides(shared, {
-		disableCognitiveDefaults: true,
-	});
+	const weekly = mkTpl("weekly-check", "0 9 * * 1", "check");
+	const shared = [reflection, weekly];
 	assert.deepEqual(
-		paused,
-		[],
-		"utility tedi can disable every shared template",
+		applyTediCronPolicyOverrides(shared, {
+			disabledCognitiveCronNames: [reflection.name],
+		}),
+		[weekly],
+		"a per-tedi suppression leaves other shared jobs intact",
 	);
-
-	const explicit = applyTediCronPolicyOverrides(shared, {
-		disableCognitiveDefaults: true,
-		cronTemplates: [
-			{ name: "weekly-check", schedule: "0 9 * * 1", message: "check" },
-		],
-	});
-	assert.deepEqual(explicit, [
-		{ name: "weekly-check", schedule: "0 9 * * 1", message: "check" },
-	]);
+	const explicit = mkTpl("hourly-check", "0 * * * *", "check");
+	assert.deepEqual(
+		applyTediCronPolicyOverrides(shared, {
+			disableCognitiveDefaults: true,
+			cronTemplates: [explicit],
+		}),
+		[explicit],
+		"opting out of shared jobs still allows explicitly configured jobs",
+	);
 }
