@@ -6,7 +6,10 @@ import { projectListQueryOptions } from "@/lib/query-options/projects";
 import { workHomeSearch } from "@/lib/work-home-search";
 import { useNeedsYouList, WorkNeedsYou } from "./work-needs-you";
 
-const getProject = vi.hoisted(() => vi.fn());
+const { getProject, useDeckCount } = vi.hoisted(() => ({
+	getProject: vi.fn(),
+	useDeckCount: vi.fn(),
+}));
 const laterProjectId = "00000000-0000-4000-8000-000000000101";
 
 vi.mock("@/lib/api", async (original) => {
@@ -22,8 +25,29 @@ vi.mock("@/lib/api", async (original) => {
 	};
 });
 
-vi.mock("@/lib/use-deck-count", () => ({
-	useDeckCount: () => ({
+vi.mock("@/lib/use-deck-count", () => ({ useDeckCount }));
+
+vi.mock("@/lib/use-os-preferences", () => ({
+	useOsOperationalContext: () => ({ data: { authority: { role: "member" } } }),
+}));
+
+vi.mock("@/lib/use-work-apps", async (original) => ({
+	...(await original<typeof import("@/lib/use-work-apps")>()),
+	useWorkApps: () => ({ apps: [], pending: false }),
+}));
+
+vi.mock("./work-approvals", () => ({
+	WorkApprovalsPage: ({ view }: { view?: string }) => (
+		<div data-testid="approvals-page">{view}</div>
+	),
+}));
+
+(
+	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+it("shows the project name for Needs you rows outside the first 100 projects", async () => {
+	useDeckCount.mockReturnValue({
 		requests: [
 			{
 				request: {
@@ -47,29 +71,7 @@ vi.mock("@/lib/use-deck-count", () => ({
 		],
 		approvals: {},
 		factoryCount: 0,
-	}),
-}));
-
-vi.mock("@/lib/use-os-preferences", () => ({
-	useOsOperationalContext: () => ({ data: { authority: { role: "member" } } }),
-}));
-
-vi.mock("@/lib/use-work-apps", async (original) => ({
-	...(await original<typeof import("@/lib/use-work-apps")>()),
-	useWorkApps: () => ({ apps: [], pending: false }),
-}));
-
-vi.mock("./work-approvals", () => ({
-	WorkApprovalsPage: ({ view }: { view?: string }) => (
-		<div data-testid="approvals-page">{view}</div>
-	),
-}));
-
-(
-	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
-
-it("shows the project name for Needs you rows outside the first 100 projects", async () => {
+	});
 	const project = {
 		id: laterProjectId,
 		name: "Project 101",
@@ -130,7 +132,65 @@ it("shows the project name for Needs you rows outside the first 100 projects", a
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();
+		useDeckCount.mockReset();
 		host.remove();
+	}
+});
+
+it("orders missing and invalid dates by key regardless of queue order", async () => {
+	const approvals = [
+		{ id: "c", description: "Missing C", createdAt: null },
+		{ id: "a", description: "Invalid A", createdAt: "not a date" },
+		{ id: "b", description: "Missing B", createdAt: null },
+		{ id: "d", description: "Older", createdAt: "2026-12-12T12:00:00Z" },
+		{ id: "e", description: "Newer", createdAt: "2026-12-13T12:00:00Z" },
+	];
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+	});
+	client.setQueryData(projectListQueryOptions(100).queryKey, {
+		data: [],
+		pagination: { limit: 100, offset: 0, total: 0, hasMore: false },
+	});
+	function Queue() {
+		const list = useNeedsYouList();
+		return (
+			<WorkNeedsYou
+				search={{ tab: "needs-you" }}
+				navigate={() => {}}
+				list={list}
+			/>
+		);
+	}
+
+	const host = document.createElement("div");
+	const root = createRoot(host);
+	try {
+		for (const data of [approvals, approvals.toReversed()]) {
+			useDeckCount.mockReturnValue({
+				requests: [],
+				work: [],
+				approvals: { data: { data } },
+				factoryCount: 0,
+			});
+			await act(async () => {
+				root.render(
+					<QueryClientProvider client={client}>
+						<Queue />
+					</QueryClientProvider>,
+				);
+			});
+			expect(
+				Array.from(
+					host.querySelectorAll("tbody tr td:first-child a"),
+					(link) => link.textContent,
+				),
+			).toEqual(["Invalid A", "Missing B", "Missing C", "Newer", "Older"]);
+		}
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		useDeckCount.mockReset();
 	}
 });
 

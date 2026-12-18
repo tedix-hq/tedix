@@ -99,6 +99,12 @@ const APPROVALS_VIEW_LABELS: Record<ApprovalsView, string> = {
 
 const SORT_LABELS = { recent: "Most recent", blocked: "Most Work blocked" };
 
+function needsYouSortTime(at: NeedsYouRow["at"]): number {
+	const time = Date.parse(at ?? "");
+	// Keep undated rows ahead of even the latest valid date.
+	return Number.isFinite(time) ? time : Number.MAX_SAFE_INTEGER;
+}
+
 /**
  * Everything that waits for the signed-in person, as one list: the Decisions
  * queue (decisions, approvals and questions, the same cards and count as the
@@ -269,11 +275,13 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 					href: `/work/items/${item.id}`,
 				});
 			}
-		return list.sort(
-			(a, b) =>
-				(b.at ? Date.parse(b.at) : Number.POSITIVE_INFINITY) -
-				(a.at ? Date.parse(a.at) : Number.POSITIVE_INFINITY),
-		);
+		return list.sort((a, b) => {
+			const byTime = needsYouSortTime(b.at) - needsYouSortTime(a.at);
+			if (byTime !== 0) return byTime;
+			if (a.key < b.key) return -1;
+			if (a.key > b.key) return 1;
+			return 0;
+		});
 	}, [
 		queue.requests,
 		queue.work,
