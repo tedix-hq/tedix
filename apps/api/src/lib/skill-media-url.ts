@@ -144,12 +144,15 @@ export function extractMediaBase64(
 	// Artifact shape is { value: <step return>, durationMs } — unwrap value if present.
 	const root = parsed as Record<string, unknown>;
 	const val = (root?.value ?? root) as Record<string, unknown>;
-	const b64 =
-		(val?.imageBase64 as string) ??
-		(val?.bytesBase64Encoded as string) ??
-		(val?.audioBase64 as string) ??
-		(val?.videoBase64 as string);
-	if (typeof b64 !== "string" || b64.length === 0) return null;
+	const b64 = [
+		val?.imageBase64,
+		val?.bytesBase64Encoded,
+		val?.audioBase64,
+		val?.videoBase64,
+	].find(
+		(field): field is string => typeof field === "string" && field.length > 0,
+	);
+	if (b64 === undefined) return null;
 	const mimeType = val?.mimeType ?? "application/octet-stream";
 	if (!isMediaMimeType(mimeType)) return null;
 	return { base64: b64, mimeType };

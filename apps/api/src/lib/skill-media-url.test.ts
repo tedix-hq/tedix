@@ -11,6 +11,17 @@ function artifact(stepReturn: unknown): string {
 	return JSON.stringify({ value: stepReturn, durationMs: 12 });
 }
 
+it.each(["", 123])(
+	"falls back to audio when imageBase64 is %j",
+	(imageBase64) => {
+		expect(
+			extractMediaBase64(
+				artifact({ imageBase64, audioBase64: "AAA=", mimeType: "audio/mpeg" }),
+			),
+		).toEqual({ base64: "AAA=", mimeType: "audio/mpeg" });
+	},
+);
+
 it("rejects a mimeType containing header-breaking characters", () => {
 	for (const mimeType of [
 		"image/png\nSet-Cookie: session=evil",
