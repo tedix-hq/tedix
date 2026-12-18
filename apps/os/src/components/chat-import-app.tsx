@@ -26,6 +26,7 @@ import { KumoSelect } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { tediChatConversationId } from "@/lib/chat-tedi-conversations";
+import { readLocalChat } from "@/lib/local-chat-import";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 
@@ -42,7 +43,9 @@ export function ChatImportApp() {
 	const [failure, setFailure] = useState("");
 	const [readingFile, setReadingFile] = useState(false);
 
-	function showPreview(transcript: ChatImportTranscript) {
+	const [omitted, setOmitted] = useState(false);
+	function showPreview(transcript: ChatImportTranscript, recentOnly = false) {
+		setOmitted(recentOnly);
 		setPreview({ importId: crypto.randomUUID(), transcript });
 		setFailure("");
 	}
@@ -51,7 +54,7 @@ export function ChatImportApp() {
 		gcTime: 0,
 		mutationFn: (url: string) =>
 			osApi.osWorkspaces.conversations.previewImportLink({ url }),
-		onSuccess: showPreview,
+		onSuccess: (transcript) => showPreview(transcript),
 		onError: (error) =>
 			setFailure(errorMessage(error, "The share link could not be read.")),
 	});
@@ -87,10 +90,14 @@ export function ChatImportApp() {
 		setReadingFile(true);
 		try {
 			if (file.size > CHAT_IMPORT_MAX_EXPORT_BYTES)
-				throw new Error(
-					"This export is larger than 32 MB. Choose a JSON file containing only the conversation you want.",
-				);
-			const rows = readChatExport(await file.text());
+				throw new Error("Choose a conversation file up to 32 MB.");
+			const source = await file.text();
+			if (file.name.toLowerCase().endsWith(".jsonl")) {
+				const local = readLocalChat(source);
+				showPreview(local.transcript, local.omitted);
+				return;
+			}
+			const rows = readChatExport(source);
 			if (rows.length === 1 && rows[0])
 				showPreview(readChatImportConversation(rows[0]));
 			else setExportRows(rows);
@@ -137,9 +144,9 @@ export function ChatImportApp() {
 				<DialogHeader>
 					<DialogTitle>Import a conversation</DialogTitle>
 					<DialogDescription>
-						Preview one ChatGPT or Claude conversation. It’s saved to your
-						private Chats workspace only when you confirm. Only message text is
-						imported.
+						Preview a ChatGPT, Claude, Claude Code or Codex conversation. Only
+						the title and messages shown here are saved to your private Chats
+						workspace when you confirm.
 					</DialogDescription>
 				</DialogHeader>
 				{preview ? (
@@ -148,6 +155,12 @@ export function ChatImportApp() {
 						className="my-4 flex flex-col gap-3"
 					>
 						<Text role="section">{preview.transcript.title}</Text>
+						{omitted && (
+							<Text role="body">
+								Earlier messages were left out. Only the recent turns below will
+								be imported.
+							</Text>
+						)}
 						<ol className="flex flex-col gap-4">
 							{preview.transcript.messages.map(({ role, text }, index) => (
 								<li key={index} className="border-l border-kumo-line pl-3">
@@ -188,9 +201,9 @@ export function ChatImportApp() {
 							</Button>
 						</form>
 						<Input
-							label="Or choose a conversations JSON export"
+							label="Or choose a JSON export or JSONL session"
 							type="file"
-							accept=".json,application/json"
+							accept=".json,.jsonl,application/json"
 							disabled={busy}
 							onChange={(event) => {
 								const file = event.currentTarget.files?.[0];
@@ -199,8 +212,9 @@ export function ChatImportApp() {
 							}}
 						/>
 						<Text role="caption" tone="secondary">
-							If the export is a ZIP, unzip it first. The JSON file is read on
-							this device.
+							Files are read on this device. Unzip exports first. On Mac, press{" "}
+							⌘⇧G in the file picker and enter ~/.claude/projects for Claude
+							Code or ~/.codex/sessions for Codex. Choose one .jsonl file.
 						</Text>
 						{readingFile ? <Text role="caption">Reading export…</Text> : null}
 						{exportRows.length ? (

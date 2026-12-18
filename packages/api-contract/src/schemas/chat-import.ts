@@ -5,11 +5,21 @@ export const CHAT_IMPORT_MAX_MESSAGES = 120;
 export const CHAT_IMPORT_MAX_TEXT = 60_000;
 export const CHAT_IMPORT_MAX_EXPORT_BYTES = 32 * 1024 * 1024;
 
-export const ChatImportProviderSchema = z.enum(["chatgpt", "claude"]);
+export const ChatImportProviderSchema = z.enum([
+	"chatgpt",
+	"claude",
+	"claude-code",
+	"codex",
+]);
 export type ChatImportProvider = z.infer<typeof ChatImportProviderSchema>;
 
 export function chatImportProviderName(provider: ChatImportProvider) {
-	return provider === "chatgpt" ? "ChatGPT" : "Claude";
+	return {
+		chatgpt: "ChatGPT",
+		claude: "Claude",
+		"claude-code": "Claude Code",
+		codex: "Codex",
+	}[provider];
 }
 
 export function chatImportSpeaker(
