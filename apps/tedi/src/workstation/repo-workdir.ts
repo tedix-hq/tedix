@@ -37,14 +37,20 @@ function deriveRepoWorkdir(repoUrl: string, reposRoot: string): string {
 }
 
 function validateRepoWorkdir(workdir: string, reposRoot: string): string {
-	const normalized = workdir.replace(/\/+$/g, "");
-	if (!normalized.startsWith(`${reposRoot}/`)) {
+	const rootPrefix = `${reposRoot}/`;
+	if (!workdir.startsWith(rootPrefix)) {
 		throw new Error(`Repository worktree path must live under ${reposRoot}`);
 	}
-	if (normalized.split("/").includes("..")) {
+	if (workdir.split("/").includes("..")) {
 		throw new Error("Repository worktree path must not contain '..'");
 	}
-	return normalized;
+	const segments = workdir.slice(rootPrefix.length).split("/");
+	if (segments.some((segment) => segment === "" || segment === ".")) {
+		throw new Error(
+			"Repository worktree path must not contain empty or '.' segments",
+		);
+	}
+	return workdir;
 }
 
 export function resolveRepoWorkdir(
