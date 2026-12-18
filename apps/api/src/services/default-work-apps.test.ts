@@ -28,7 +28,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { installDefaultWorkApps } from "./default-work-apps";
 
-function fixture() {
+function fixture(definition = blueprint) {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec(
 		"CREATE TABLE organizations (id TEXT PRIMARY KEY NOT NULL); INSERT INTO organizations (id) VALUES ('pine-studio'), ('cedar-studio');",
@@ -51,15 +51,32 @@ function fixture() {
 		.prepare(
 			"INSERT INTO policy_packs(id,name,slug,scope,target,status,version,published_at,published_by,definition) VALUES('example-onboarding','Example','work-onboarding','system','shared','active',1,'2026-01-01T00:00:00Z','example-admin',?)",
 		)
-		.run(
-			JSON.stringify({ workOnboarding: { version: 1, definition: blueprint } }),
-		);
+		.run(JSON.stringify({ workOnboarding: { version: 1, definition } }));
 	workspaceOutputFixture(sqlite, { uninitialized: true });
 	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite)) };
 }
 const owner = { kind: "user" as const, id: "pine-owner" };
 
 describe("default Work blueprint installation", () => {
+	it("names the missing policy for both new and incomplete installations", async () => {
+		const { db, sqlite } = fixture({ ...blueprint, gadgets: [] });
+		try {
+			await installDefaultWorkApps(db, "pine-studio", owner);
+			sqlite.exec("DELETE FROM policy_packs");
+
+			for (const organizationId of ["pine-studio", "cedar-studio"]) {
+				await expect(
+					installDefaultWorkApps(db, organizationId, owner),
+				).rejects.toMatchObject({
+					code: "SERVICE_UNAVAILABLE",
+					message: "Work onboarding is not configured",
+				});
+			}
+		} finally {
+			sqlite.close();
+		}
+	});
+
 	it("keeps tenants isolated and preserves an existing unrelated Work workspace", async () => {
 		const { db, sqlite } = fixture();
 		try {

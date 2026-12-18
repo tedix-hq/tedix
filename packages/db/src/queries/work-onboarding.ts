@@ -7,5 +7,11 @@ export async function getWorkOnboarding(db: DbQueryClient) {
 		db,
 		"work-onboarding",
 	);
-	return WorkOnboardingSchema.parse(definition?.workOnboarding);
+	const result = WorkOnboardingSchema.safeParse(definition?.workOnboarding);
+	if (!result.success) {
+		throw new Error("Work onboarding is not configured", {
+			cause: result.error,
+		});
+	}
+	return result.data;
 }

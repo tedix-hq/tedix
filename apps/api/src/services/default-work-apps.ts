@@ -32,6 +32,17 @@ async function workId(parts: string[]) {
 	return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-5${digest.slice(13, 16)}-a${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
 }
 
+async function requireWorkOnboarding(db: DbQueryClient) {
+	try {
+		return await getWorkOnboarding(db);
+	} catch (cause) {
+		throw new ORPCError("SERVICE_UNAVAILABLE", {
+			message: "Work onboarding is not configured",
+			cause,
+		});
+	}
+}
+
 /** Install a tenant-owned, pinned blueprint using the ordinary atomic install path. */
 export async function installDefaultWorkApps(
 	db: DbQueryClient,
@@ -115,7 +126,7 @@ export async function installDefaultWorkApps(
 				}
 		}
 		if (rolesHere.size < 2) {
-			const config = await getWorkOnboarding(db);
+			const config = await requireWorkOnboarding(db);
 			const definition = OsBlueprintDefinitionSchema.parse(config.definition);
 			for (const app of definition.gadgets) {
 				const role = app.manifest.navigation?.work;
@@ -188,12 +199,7 @@ export async function installDefaultWorkApps(
 		await initializeWorkspaceDocumentOwner(existing);
 		return { workspaceId };
 	}
-	const configured = await getWorkOnboarding(db).catch((cause: unknown) => {
-		throw new ORPCError("SERVICE_UNAVAILABLE", {
-			message: "Work app defaults are not configured for this installation",
-			cause,
-		});
-	});
+	const configured = await requireWorkOnboarding(db);
 	const definition = OsBlueprintDefinitionSchema.parse(configured.definition);
 	definition.gadgets = definition.gadgets.map((app) => ({
 		...app,
