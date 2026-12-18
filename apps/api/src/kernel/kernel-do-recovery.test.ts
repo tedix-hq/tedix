@@ -370,4 +370,29 @@ describe("planner exception recovery scheduling", () => {
 		expect(f.fake.cancelSchedule).not.toHaveBeenCalled();
 		expect(f.fake.turnAbortControllers.size).toBe(0);
 	});
+
+	it("logs only exception structure when after-turn maintenance rejects", async () => {
+		const { KernelDOv4 } = await import("./kernel-do");
+		const failure = new Error("fictional private message", {
+			cause: new TypeError("fictional private cause"),
+		});
+		const kernel = Object.assign(
+			Object.create(KernelDOv4.prototype) as KernelDOv4,
+			{ ensureReconciliationSchedule: vi.fn().mockRejectedValue(failure) },
+		);
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			await expect(
+				kernel["afterTurnMaintenance"]("fictional-org"),
+			).resolves.toBeUndefined();
+			expect(warn).toHaveBeenCalledExactlyOnceWith({
+				component: "kernel",
+				event: "after_turn_maintenance_failed",
+				organizationId: "fictional-org",
+				exception: { type: "Error", cause: { type: "TypeError" } },
+			});
+		} finally {
+			warn.mockRestore();
+		}
+	});
 });

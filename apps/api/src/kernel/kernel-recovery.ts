@@ -1,7 +1,8 @@
 /** Kernel DO recovery methods: route redrive and reconciliation scheduling. */
-import type { KernelDO } from "./kernel-do";
-import { kernelErrorMessage, withStore } from "./kernel-execution";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type { KernelTurnWorkInput } from "../rpc/routers/kernel/turn-work-context";
+import type { KernelDO } from "./kernel-do";
+import { withStore } from "./kernel-execution";
 import {
 	ensureReconciliationSchedule,
 	reconcileRuns,
@@ -101,10 +102,12 @@ export const kernelRecovery = {
 			await this["ensureReconciliationSchedule"](organizationId);
 		} catch (error) {
 			// Preserve the waitUntil contract if scheduling fails.
-			console.warn(
-				"[kernel] after-turn maintenance failed",
-				kernelErrorMessage(error),
-			);
+			console.warn({
+				component: "kernel",
+				event: "after_turn_maintenance_failed",
+				organizationId,
+				exception: safeExceptionTopology(error),
+			});
 		}
 	},
 
