@@ -270,8 +270,8 @@ const notApplicable = async (): Promise<never> => {
 /**
  * Pass needs three recorded facts: the SHA reached main after this Attempt
  * started (and outside its base), and the deployed revision's push is at or
- * after it. Main moving past the SHA still passes. Absent facts stay unknown
- * until the window closes, then fail.
+ * after it. Main moving past the SHA still passes. A missing settlement SHA
+ * fails immediately; missing delivery observations can wait for the window.
  */
 export function workCommitDeliveryReader(
 	context: BaseContext,
@@ -284,17 +284,18 @@ export function workCommitDeliveryReader(
 		readOutputRevision: notApplicable,
 		readRepositoryDelivery: notApplicable,
 		async readWorkCommitDelivery(check) {
+			if (check.commitSha === null)
+				return {
+					status: "fail",
+					observedVersion: null,
+					evidenceRefs: [],
+					limitations: "The settlement recorded no commit",
+				};
 			const resolver = createCommitResolver(context.db);
-			check = {
-				...check,
-				commitSha: check.commitSha
-					? await resolver.canonicalCommit(check.commitSha)
-					: null,
-				baseSha: check.baseSha
-					? await resolver.canonicalCommit(check.baseSha)
-					: null,
-			};
-			const sha = check.commitSha!;
+			const sha = await resolver.canonicalCommit(check.commitSha);
+			const baseSha = check.baseSha
+				? await resolver.canonicalCommit(check.baseSha)
+				: null;
 			const deployed = String(context.env?.GIT_SHA ?? "").toLowerCase();
 			const deployedSha = SHA.test(deployed)
 				? await resolver.canonicalCommit(deployed)
@@ -302,7 +303,7 @@ export function workCommitDeliveryReader(
 			const rows = await findRepositoryPushObservations(context.db, {
 				orgId: scope.organizationId,
 				projectId: delivery.observerProjectId,
-				shas: [sha, check.baseSha, deployedSha].filter((s): s is string => !!s),
+				shas: [sha, baseSha, deployedSha].filter((s): s is string => !!s),
 				since: new Date(
 					Date.parse(attempt.startedAt) - PUSH_LOOKBACK_MS,
 				).toISOString(),
@@ -338,9 +339,9 @@ export function workCommitDeliveryReader(
 			if (!landed) return pending("Commit not observed on main");
 			if (Date.parse(landed.createdAt) < Date.parse(attempt.startedAt))
 				return fail("Commit was already on main before this Attempt started");
-			const base = check.baseSha ? carrying(check.baseSha) : undefined;
+			const base = baseSha ? carrying(baseSha) : undefined;
 			if (
-				check.baseSha === sha ||
+				baseSha === sha ||
 				(base && Date.parse(landed.createdAt) <= Date.parse(base.createdAt))
 			)
 				return fail("Commit is contained in the Attempt's base revision");

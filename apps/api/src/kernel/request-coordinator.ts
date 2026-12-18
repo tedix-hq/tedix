@@ -367,18 +367,6 @@ export async function runKernelAcceptanceChecks(
 						"Confirms durable Home reply delivery only; not factual correctness or external target state",
 				});
 			} else if (check.kind === "work_commit_delivery") {
-				if (!check.commitSha) {
-					observations.push({
-						...base,
-						status: "fail",
-						observedVersion: null,
-						checkedAt: now(),
-						evidenceRefs: [],
-						limitations:
-							"Clean exit named no commit; code Work without a commit is not a delivery",
-					});
-					continue;
-				}
 				if (!reader.readWorkCommitDelivery)
 					throw new Error("Commit delivery reader unavailable");
 				const result = await reader.readWorkCommitDelivery(check);

@@ -355,6 +355,27 @@ describe("dispatcher Work Attempt request source", () => {
 		},
 	);
 
+	it("fails on the first reconcile when a succeeded coding Attempt recorded no commit", async () => {
+		const f = await fixture(sha("a"));
+		await f.attempt("attempt-one", {
+			outcome: "succeeded",
+			startedMinutesAgo: 30,
+			metadata: { settlement: { mode: "commit", commitShas: [] } },
+		});
+		const row = await f.run("attempt-one");
+		expect(row.snapshot).toMatchObject({
+			outcome: "failed",
+			observations: [
+				{
+					status: "fail",
+					observedVersion: null,
+					limitations: "The settlement recorded no commit",
+				},
+			],
+		});
+		expect(await f.repairs()).toHaveLength(1);
+	});
+
 	it("waits for Ship then files one repair on timeout", async () => {
 		const f = await fixture(sha("a"));
 		await f.enable();
