@@ -279,9 +279,11 @@ verdict:
   what the check was waiting for, open findings move to a new Work Item, and
   the production verification pass looks at the live result later. High-risk
   Work that still owes a Fix, or whose check failed after a rethink, stays
-  open for that Fix or the owner's decision. To check completed Work again, an
-  owner or admin runs `tedix work recheck <id>` or uses Request a Check on its
-  page.
+  open for that Fix or the owner's decision. Low and medium risk Work does not
+  wait that long when nothing can check it: it completes within the hour when
+  no check is open for it, its check failed after a rethink, or it waits only
+  on an unfinished Fix. To check completed Work again, an owner or admin runs
+  `tedix work recheck <id>` or uses Request a Check on its page.
 
 An organization owner or admin can always close the Work with a note instead,
 for example

@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, lt, or, sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import type { DbQueryClient } from "../../query-client";
@@ -67,7 +67,8 @@ function isCheckedWork(item: WorkItem) {
  * Complete handed-in Work whose Check has no verdict by its deadline and is
  * not running, for example a Check waiting on an unanswered prerequisite, a
  * release or a runner that keeps failing. Low and medium risk Work also
- * completes when its Check failed after a rethink or a Fix is still open.
+ * completes when its Check failed after a rethink, a Fix is still open, or no
+ * Check is open for it at all; only a Check still in time keeps it waiting.
  * High-risk Work completes only from a lapsed Check: a Fix it still owes, or a
  * failed Check waiting on the owner's decision, keeps it open. Critical and
  * destructive Work needs approval and never lapses. Open findings move to new
@@ -89,20 +90,36 @@ export async function settleLapsedChecks(
 				eq(items.orgId, orgId),
 				eq(items.disposition, "accepted"),
 				isNotNull(items.handedInAt),
-				inArray(items.riskLevel, ["low", "medium", "high"]),
-				eq(items.reviewPolicy, "check"),
+				or(
+					and(
+						eq(items.riskLevel, "high"),
+						inArray(items.reviewPolicy, ["check", "review"]),
+						lt(items.reviewDueAt, at),
+					),
+					and(
+						inArray(items.riskLevel, ["low", "medium"]),
+						inArray(items.reviewPolicy, ["check", "review", "none"]),
+					),
+				),
 			),
 		)
-		.orderBy(asc(items.reviewDueAt), asc(items.id))
+		// Work with no Check deadline first: it waits on nothing that can run.
+		.orderBy(
+			asc(sql`${items.reviewDueAt} IS NOT NULL`),
+			asc(items.reviewDueAt),
+			asc(items.id),
+		)
 		.limit(100);
 	let checks: Awaited<ReturnType<typeof getRunnerChecks>> | undefined;
 	let completed = 0;
 	for (const item of candidates) {
-		if (!isCheckedWork(item) || workReviewPolicy(item) !== "check") continue;
+		if (!isCheckedWork(item)) continue;
+		const policy = workReviewPolicy(item);
 		const high = item.riskLevel === "high";
-		const escalated = awaitsEscalatedReviewDecision(item);
+		if (policy !== "check" && (high || policy !== "none")) continue;
+		const escalated = policy === "check" && awaitsEscalatedReviewDecision(item);
 		const overdue = !!item.reviewDueAt && item.reviewDueAt < at;
-		if (high ? escalated || !overdue : !escalated && !overdue) continue;
+		if (high && (escalated || !overdue)) continue;
 		checks ??= await getRunnerChecks(db, orgId);
 		if (ownerOnlyCompletionProblem(item, checks)) continue;
 		const step = item.reviewWorkItemId
@@ -116,6 +133,15 @@ export async function settleLapsedChecks(
 				: undefined;
 		// A high-risk Fix still owed is not a lapsed Check.
 		if (high && openStep?.metadata?.reviewStep !== "check") continue;
+		// A low or medium risk Check still in time keeps its wait; a Fix or a
+		// missing Check does not.
+		if (
+			!high &&
+			openStep?.metadata?.reviewStep === "check" &&
+			!escalated &&
+			!overdue
+		)
+			continue;
 		if (openStep) {
 			const [active] = await db
 				.select({ id: attempts.id })
@@ -140,7 +166,11 @@ export async function settleLapsedChecks(
 		const after = sql`${items.version} = ${item.version + 1} AND ${items.updatedAt} = ${at}`;
 		const reason = escalated
 			? "The Check after a rethink failed."
-			: `The Check did not finish by ${item.reviewDueAt}.`;
+			: overdue
+				? `The Check did not finish by ${item.reviewDueAt}.`
+				: openStep
+					? "Its Check asked for a Fix that has not finished."
+					: "No Check is open for it.";
 		const followUpId = findings.length ? crypto.randomUUID() : undefined;
 		const body = high
 			? `${reason}${waiting ? ` It was waiting: ${waiting}.` : ""} The Work completes without its Check, so nothing stays open on a Check that cannot run. The production verification pass checks the live result later, and an owner or admin can request a new Check from the Work page (tedix work recheck ${item.id}).`
