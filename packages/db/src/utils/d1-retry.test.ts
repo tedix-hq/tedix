@@ -146,6 +146,43 @@ describe("bounded D1 read recovery", () => {
 		await vi.advanceTimersByTimeAsync(100);
 		await assertion;
 	});
+	it("starts another read beside one over its attempt budget and keeps both racing", async () => {
+		vi.useFakeTimers();
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+		vi.mocked(trackCoreStoreWork).mockClear();
+		const finishers: ((value: string) => void)[] = [];
+		const read = vi.fn(
+			() =>
+				new Promise<string>((resolve) => {
+					finishers.push(resolve);
+				}),
+		);
+		const options = { attempts: 3, timeoutMs: 500, attemptTimeoutMs: 200 };
+		const fresh = withTransientD1ReadRetry("identity", read, options);
+		await vi.advanceTimersByTimeAsync(200);
+		expect(read).toHaveBeenCalledTimes(2);
+		finishers[1]!("fresh");
+		await expect(fresh).resolves.toBe("fresh");
+		// The first read keeps running past the return: the scope waits for it.
+		expect(trackCoreStoreWork).toHaveBeenCalledTimes(1);
+
+		read.mockClear();
+		finishers.length = 0;
+		const late = withTransientD1ReadRetry("identity", read, options);
+		await vi.advanceTimersByTimeAsync(450);
+		expect(read).toHaveBeenCalledTimes(3);
+		finishers[0]!("first");
+		await expect(late).resolves.toBe("first");
+
+		read.mockClear();
+		const stalled = withTransientD1ReadRetry("identity", read, options);
+		const assertion =
+			expect(stalled).rejects.toBeInstanceOf(D1ReadTimeoutError);
+		await vi.advanceTimersByTimeAsync(500);
+		await assertion;
+		expect(read).toHaveBeenCalledTimes(3);
+		expect(vi.getTimerCount()).toBe(0);
+	});
 	it("does not retry nontransient failures and handles cyclic causes", async () => {
 		vi.spyOn(console, "error").mockImplementation(() => {});
 		const error = new Error("constraint failed");

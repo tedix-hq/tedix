@@ -8,10 +8,12 @@ import { projects } from "@tedix/db/schema/projects";
 import { tediObjectives } from "@tedix/db/schema/tedi-objectives";
 import { tedis } from "@tedix/db/schema/tedis";
 import { users } from "@tedix/db/schema/users";
+import { withTransientD1ReadRetry } from "@tedix/db/utils/d1-retry";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { createContext } from "./context";
 import {
 	hedgeIdentityRead,
+	IDENTITY_READ_BUDGET,
 	LAST_IDENTITY_MAX_AGE_MS,
 	PRIMARY_IDENTITY_HEDGE_MS,
 	recallIdentity,
@@ -152,6 +154,28 @@ it("answers from a replica while the primary stalls, but never trusts a replica'
 		answerPrimary(undefined);
 		await expect(waiting).resolves.toBeUndefined();
 	} finally {
+		vi.useRealTimers();
+	}
+});
+
+it("answers the request from a fresh identity read when the first one stalls", async () => {
+	vi.useFakeTimers();
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	try {
+		const read = vi
+			.fn<() => Promise<string>>()
+			.mockImplementationOnce(() => new Promise(() => {}))
+			.mockResolvedValueOnce("identity");
+		const identity = withTransientD1ReadRetry(
+			"auth.user_tenant_context",
+			read,
+			IDENTITY_READ_BUDGET,
+		);
+		await vi.advanceTimersByTimeAsync(IDENTITY_READ_BUDGET.attemptTimeoutMs);
+		await expect(identity).resolves.toBe("identity");
+		expect(read).toHaveBeenCalledTimes(2);
+	} finally {
+		warn.mockRestore();
 		vi.useRealTimers();
 	}
 });

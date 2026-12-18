@@ -76,6 +76,41 @@ export function isTransientD1ReadError(value: unknown): boolean {
 	);
 }
 
+/** An attempt ran past its own budget while the overall deadline remains. */
+const ATTEMPT_OVER_BUDGET = Symbol("attempt over budget");
+
+/**
+ * Settle with the first read that answers, or with the last error once every
+ * read failed, or with `onTimer` after `budgetMs`.
+ */
+function firstAnswer<T>(
+	reads: readonly Promise<T>[],
+	budgetMs: number,
+	onTimer: () => unknown,
+): Promise<T> {
+	return new Promise<T>((resolve, reject) => {
+		let settled = false;
+		let failed = 0;
+		const timer = Number.isFinite(budgetMs)
+			? setTimeout(() => finish(() => reject(onTimer())), budgetMs)
+			: undefined;
+		function finish(settle: () => void) {
+			if (settled) return;
+			settled = true;
+			if (timer !== undefined) clearTimeout(timer);
+			settle();
+		}
+		for (const read of reads)
+			read.then(
+				(value) => finish(() => resolve(value)),
+				(error: unknown) => {
+					failed += 1;
+					if (failed === reads.length) finish(() => reject(error));
+				},
+			);
+	});
+}
+
 export async function withTransientD1ReadRetry<T>(
 	label: string,
 	read: () => Promise<T>,
@@ -83,6 +118,13 @@ export async function withTransientD1ReadRetry<T>(
 		attempts?: number;
 		delayMs?: number;
 		timeoutMs?: number;
+		/**
+		 * How long one read may run before another starts alongside it, while
+		 * attempts and the overall deadline remain. The slow read keeps running
+		 * and still counts: whichever read answers first wins. Without it, one
+		 * stalled read uses the whole deadline.
+		 */
+		attemptTimeoutMs?: number;
 		/**
 		 * A recently read value to serve when the read times out. Returning
 		 * undefined keeps the timeout an error.
@@ -92,51 +134,63 @@ export async function withTransientD1ReadRetry<T>(
 ): Promise<T> {
 	const attempts = Math.max(1, options.attempts ?? 2);
 	const delayMs = Math.max(0, options.delayMs ?? 150);
-	if (
-		options.timeoutMs !== undefined &&
-		(!Number.isFinite(options.timeoutMs) || options.timeoutMs <= 0)
-	)
-		throw new Error("D1 read timeout must be positive and finite");
+	for (const [name, value] of [
+		["timeout", options.timeoutMs],
+		["attempt timeout", options.attemptTimeoutMs],
+	] as const)
+		if (value !== undefined && (!Number.isFinite(value) || value <= 0))
+			throw new Error(`D1 read ${name} must be positive and finite`);
 	const startedAt = Date.now();
 	const deadline =
 		options.timeoutMs === undefined ? Infinity : startedAt + options.timeoutMs;
+	const attemptTimeoutMs = options.attemptTimeoutMs ?? Infinity;
+	// Reads started and not yet settled. A read cut at its attempt budget stays
+	// here, so a later attempt races it instead of replaying it blind.
+	const running = new Set<Promise<T>>();
+	const start = () => {
+		const pending = read();
+		running.add(pending);
+		pending.then(
+			() => running.delete(pending),
+			() => running.delete(pending),
+		);
+	};
+	// D1 I/O cannot be canceled: a read still running when this returns keeps
+	// running (its own connect retry too); the request's Postgres client stays
+	// open until it settles.
+	const release = () => {
+		for (const pending of running) trackCoreStoreWork(pending.then(noop, noop));
+		running.clear();
+	};
 	let lastError: unknown;
 	for (let attempt = 1; attempt <= attempts; attempt += 1) {
 		try {
-			let timer: ReturnType<typeof setTimeout> | undefined;
-			let pending: Promise<T> | undefined;
-			try {
-				const remaining = deadline - Date.now();
-				if (remaining <= 0) throw new D1ReadTimeoutError();
-				return await (Number.isFinite(remaining)
-					? Promise.race([
-							(pending = read()),
-							new Promise<never>((_, reject) => {
-								timer = setTimeout(
-									() => reject(new D1ReadTimeoutError()),
-									remaining,
-								);
-							}),
-						])
-					: read());
-			} catch (error) {
-				// The abandoned read keeps running (its own connect retry too); the
-				// request's Postgres client stays open until it settles.
-				if (error instanceof D1ReadTimeoutError && pending)
-					trackCoreStoreWork(pending.then(noop, noop));
-				throw error;
-			} finally {
-				if (timer !== undefined) clearTimeout(timer);
-			}
+			const remaining = deadline - Date.now();
+			if (remaining <= 0) throw new D1ReadTimeoutError();
+			start();
+			const budget =
+				attempt < attempts ? Math.min(remaining, attemptTimeoutMs) : remaining;
+			const value = await firstAnswer([...running], budget, () =>
+				budget < remaining ? ATTEMPT_OVER_BUDGET : new D1ReadTimeoutError(),
+			);
+			release();
+			return value;
 		} catch (error) {
+			if (error === ATTEMPT_OVER_BUDGET) {
+				console.warn(
+					`[D1] slow read for ${label}; starting another alongside it (${attempt}/${attempts})`,
+					{ operation: label, elapsedMs: Date.now() - startedAt },
+				);
+				continue;
+			}
 			lastError = error;
-			// D1 I/O cannot be canceled: never replay a timed-out, still-running read.
 			if (
 				error instanceof D1ReadTimeoutError ||
 				!isTransientD1ReadError(error) ||
 				attempt >= attempts ||
 				Date.now() + delayMs >= deadline
 			) {
+				release();
 				const fallback =
 					error instanceof D1ReadTimeoutError
 						? options.onTimeout?.()

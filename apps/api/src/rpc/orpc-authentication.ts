@@ -34,6 +34,7 @@ import {
 } from "@tedix/db/queries/organizations";
 import { resolvePrincipalIdentity } from "@tedix/db/queries/principal-identities";
 import {
+	IDENTITY_READ_BUDGET,
 	recallIdentity,
 	rememberIdentity,
 	resolvePrimaryUserIdentity,
@@ -265,13 +266,8 @@ export async function authenticateUserJwt(
 			const identity = await withTransientD1ReadRetry(
 				"auth.user_tenant_context",
 				() => resolvePrimaryUserIdentity(context, identityInput),
-				// D1 answers "overloaded" while a heavy statement runs, for
-				// several seconds at a time. Spread the tries across the
-				// budget instead of giving up after 350 ms.
 				{
-					attempts: 5,
-					delayMs: 1_000,
-					timeoutMs: 5_000,
+					...IDENTITY_READ_BUDGET,
 					onTimeout: () => {
 						const last = recallIdentity(identityInput);
 						servedLastIdentity = last !== undefined;

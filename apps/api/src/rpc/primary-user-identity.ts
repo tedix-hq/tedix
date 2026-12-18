@@ -9,6 +9,20 @@ type Identity = Awaited<ReturnType<typeof resolveUserTenantIdentityContext>>;
 /** A primary read still open after this long gets a replica read alongside it. */
 export const PRIMARY_IDENTITY_HEDGE_MS = 1_500;
 
+/**
+ * Retry budget for the request's identity read. D1 answers "overloaded" while
+ * a heavy statement runs, for several seconds at a time, so the tries spread
+ * across the budget instead of giving up after 350 ms. A read still open after
+ * 2 s gets a fresh one alongside it (18 Dec 2026: one stalled read used the
+ * whole 5 s and failed the request with a 503).
+ */
+export const IDENTITY_READ_BUDGET = {
+	attempts: 5,
+	delayMs: 1_000,
+	timeoutMs: 5_000,
+	attemptTimeoutMs: 2_000,
+} as const;
+
 /** How long a resolved identity may stand in for a timed-out read. */
 export const LAST_IDENTITY_MAX_AGE_MS = 5 * 60_000;
 const LAST_IDENTITY_MAX_ENTRIES = 1_000;
