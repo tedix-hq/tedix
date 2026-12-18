@@ -1,24 +1,28 @@
-import { expect, it, vi } from "vite-plus/test";
+import { afterEach, expect, it, vi } from "vite-plus/test";
+import { FactChangeBudgetExceeded } from "@tedix/db/queries/memory-graph/memory-adapter";
+
 const mocks = vi.hoisted(() => ({
 	get: vi.fn(),
+	put: vi.fn(),
 	record: vi.fn(),
 	list: vi.fn(),
+	createFact: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/user-configs", () => ({
 	getUserConfig: mocks.get,
-	putUserConfig: vi.fn(),
+	putUserConfig: mocks.put,
 }));
 vi.mock("@tedix/db/queries/learning-interactions", () => ({
 	recordLearningInteraction: mocks.record,
 	listLearningInteractions: mocks.list,
 }));
 vi.mock("@tedix/db/queries/memory-graph/facts", () => ({
-	createFact: vi.fn(),
-	findCurrentFactsByTopicKey: vi.fn(),
+	createFact: mocks.createFact,
+	findCurrentFactsByTopicKey: async () => [],
 }));
 vi.mock("@tedix/db/queries/memory-graph/agent-lessons", () => ({
-	decisionLessonEvidence: vi.fn(),
-	listArchivedLearningFeedLessons: vi.fn(),
+	decisionLessonEvidence: async () => ({ state: "live" }),
+	listArchivedLearningFeedLessons: async () => [],
 }));
 vi.mock("@tedix/db/queries/memory-graph/domains", () => ({
 	getOrCreateDomain: async () => ({ id: "fictional-domain" }),
@@ -31,6 +35,11 @@ const context = {
 	userId: "fictional-internal-user",
 	db: {},
 } as BaseContext;
+
+afterEach(() => {
+	vi.useRealTimers();
+	vi.resetAllMocks();
+});
 
 it("rejects feedback without a personal sampled question and refuses another organization", async () => {
 	mocks.get.mockImplementation(async (_db, input) =>
@@ -107,3 +116,60 @@ it.each(["inline", "background"])(
 		}
 	},
 );
+
+it("retries a budget-blocked lesson after the next UTC day begins", async () => {
+	vi.useFakeTimers({ toFake: ["Date"] });
+	vi.setSystemTime(new Date("2026-12-31T12:00:00Z"));
+	const decisionClass = "relationship.followup";
+	const actorId = "fictional-person";
+	const chip = "who";
+	let rule: { revision: number; value: Record<string, unknown> } | null = null;
+	mocks.get.mockImplementation(async (_db, input) =>
+		input.namespace === "card-context-rule.v1"
+			? rule
+			: {
+					revision: 1,
+					value: { sampled: { a: decisionClass }, answered: ["a"] },
+				},
+	);
+	mocks.put.mockImplementation(async (_db, input) => {
+		const revision = rule?.revision ?? 0;
+		if (input.expectedRevision !== revision) return { ok: false };
+		rule = { revision: revision + 1, value: input.value };
+		return { ok: true, row: rule };
+	});
+	mocks.list.mockResolvedValue(
+		["a", "b", "c"].map((targetId) => ({
+			id: `event-${targetId}`,
+			targetId,
+			actorType: "user",
+			actorId,
+			metadata: { decisionClass, chip, enough: false },
+		})),
+	);
+	mocks.createFact
+		.mockRejectedValueOnce(
+			new FactChangeBudgetExceeded(context.organizationId!),
+		)
+		.mockResolvedValueOnce({});
+	const sendFeedback = () =>
+		recordCardContext(context, actorId, {
+			cardId: "a",
+			clientEventId: "event-a",
+			enough: false,
+			chip,
+		});
+
+	await sendFeedback();
+	const retryAt = Date.parse("2027-01-01T00:00:00Z");
+	expect(rule).toEqual({ revision: 2, value: { retryAt } });
+
+	vi.setSystemTime(retryAt - 1);
+	await sendFeedback();
+	expect(mocks.createFact).toHaveBeenCalledTimes(1);
+
+	vi.setSystemTime(retryAt);
+	await sendFeedback();
+	expect(mocks.createFact).toHaveBeenCalledTimes(2);
+	expect(rule).toEqual({ revision: 4, value: { done: true } });
+});

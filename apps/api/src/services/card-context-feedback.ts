@@ -298,37 +298,45 @@ async function learnCardContext(
 		{ organizationId: organizationId },
 		"operations",
 	);
-	await createFact(
-		context.db,
-		{
-			id: crypto.randomUUID(),
-			organizationId,
-			domainId: domain.id,
-			tediId: null,
-			content,
-			summary: content.slice(0, 100),
-			factType: "preference",
-			confidence: quality.confidenceApplied,
-			priority: quality.priorityApplied,
-			status: "active",
-			reviewStatus: "confirmed",
-			usePolicy: "requires_user_confirmation",
-			memoryScope: "org",
-			visibility: "private",
-			topicKey,
-			source,
-			sourceHash,
-			metadata: toJsonRecord(mergeBrainWriteMetadata(metadata, quality)),
-		},
-		backgroundOrganizationMemoryRecorder(
+	try {
+		await createFact(
 			context.db,
-			"card-context-feedback",
-			"create",
-		),
-	).catch((error: unknown) => {
-		if (error instanceof FactChangeBudgetExceeded) return null;
-		throw error;
-	});
+			{
+				id: crypto.randomUUID(),
+				organizationId,
+				domainId: domain.id,
+				tediId: null,
+				content,
+				summary: content.slice(0, 100),
+				factType: "preference",
+				confidence: quality.confidenceApplied,
+				priority: quality.priorityApplied,
+				status: "active",
+				reviewStatus: "confirmed",
+				usePolicy: "requires_user_confirmation",
+				memoryScope: "org",
+				visibility: "private",
+				topicKey,
+				source,
+				sourceHash,
+				metadata: toJsonRecord(mergeBrainWriteMetadata(metadata, quality)),
+			},
+			backgroundOrganizationMemoryRecorder(
+				context.db,
+				"card-context-feedback",
+				"create",
+			),
+		);
+	} catch (error) {
+		if (!(error instanceof FactChangeBudgetExceeded)) throw error;
+		const retryAt = new Date().setUTCHours(24, 0, 0, 0);
+		await putUserConfig(context.db, {
+			...ruleKey,
+			expectedRevision: claim.row.revision,
+			value: { retryAt },
+		});
+		return;
+	}
 	await putUserConfig(context.db, {
 		...ruleKey,
 		expectedRevision: claim.row.revision,
