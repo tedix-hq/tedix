@@ -53,6 +53,9 @@ function measureTruncatedText(
 	maxLines: number,
 	expandLabel: string,
 ): string | null {
+	const parent = element.parentNode;
+	if (!parent) return null;
+
 	const styles = getComputedStyle(element);
 	const maxHeight = parseFloat(styles.lineHeight) * maxLines;
 	const probe = element.cloneNode(false) as HTMLDivElement;
@@ -60,7 +63,7 @@ function measureTruncatedText(
 	probe.style.visibility = "hidden";
 	probe.style.width = styles.width;
 	probe.textContent = text;
-	element.after(probe);
+	parent.insertBefore(probe, element.nextSibling);
 
 	try {
 		const fits = () => parseFloat(getComputedStyle(probe).height) <= maxHeight;
