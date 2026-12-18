@@ -202,7 +202,14 @@ export async function registerMcpOAuthClientForDescope(input: {
 	}
 	let body: Record<string, unknown> = {};
 	try {
-		body = bodyText ? (JSON.parse(bodyText) as Record<string, unknown>) : {};
+		const parsed: unknown = bodyText ? JSON.parse(bodyText) : null;
+		if (
+			parsed !== null &&
+			typeof parsed === "object" &&
+			!Array.isArray(parsed)
+		) {
+			body = parsed as Record<string, unknown>;
+		}
 	} catch {
 		body = {};
 	}

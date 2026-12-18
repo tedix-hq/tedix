@@ -57,6 +57,15 @@ describe("registerMcpOAuthClientForDescope upstream limits", () => {
 		});
 	});
 
+	it("rejects a successful response with a JSON null body as missing client_id", async () => {
+		await expect(
+			register(async () => Response.json(null, { status: 200 })),
+		).rejects.toMatchObject({
+			code: "BAD_GATEWAY",
+			message: "Upstream MCP DCR response missing client_id",
+		});
+	});
+
 	it("still registers a client from a normal response", async () => {
 		const fetchFn = vi.fn(async () =>
 			Response.json({ client_id: "abc" }, { status: 201 }),
