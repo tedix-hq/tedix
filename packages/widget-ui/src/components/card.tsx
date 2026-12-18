@@ -291,18 +291,22 @@ function CardImageContent({
 	aspectRatio = "auto",
 	objectFit = "cover",
 	showLoading = true,
+	onLoad,
+	onError,
 	...props
 }: CardImageProps) {
 	const [isLoading, setIsLoading] = React.useState(true);
 	const [hasError, setHasError] = React.useState(false);
 
-	const handleLoad = () => {
+	const handleLoad: React.ReactEventHandler<HTMLImageElement> = (event) => {
 		setIsLoading(false);
+		onLoad?.(event);
 	};
 
-	const handleError = () => {
+	const handleError: React.ReactEventHandler<HTMLImageElement> = (event) => {
 		setIsLoading(false);
 		setHasError(true);
+		onError?.(event);
 	};
 
 	const imageSrc = hasError ? fallback : src;
