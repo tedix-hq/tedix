@@ -46,16 +46,22 @@ export function runtimeRetentionSteps({
 		},
 		{
 			id: "kernel-tool-results",
-			run: async () => {
+			run: async ({ deadlineMs }) => {
 				const { cleanupKernelToolResults } =
 					await import("../services/kernel-tool-result-retention");
-				const cleanup = await cleanupKernelToolResults({
-					db,
-					bucket: env.TEDI_R2_BUCKET,
-					now: scheduledDate,
-					limit: 50,
-				});
-				return { kernelToolResultsDeleted: cleanup.deleted };
+				const limit = 50;
+				let deleted = 0;
+				while (Date.now() < deadlineMs) {
+					const cleanup = await cleanupKernelToolResults({
+						db,
+						bucket: env.TEDI_R2_BUCKET,
+						now: scheduledDate,
+						limit,
+					});
+					deleted += cleanup.deleted;
+					if (cleanup.attempted < limit) break;
+				}
+				return { kernelToolResultsDeleted: deleted };
 			},
 		},
 	];

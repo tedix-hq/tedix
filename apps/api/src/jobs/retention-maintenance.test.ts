@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { coreDb } from "@tedix/db/core-store/scope";
 import { tediCallCosts } from "@tedix/db/schema/tedis";
 import { appCatalogHealthHistory } from "@tedix/db/schema/catalog";
 import { kernelToolResults } from "@tedix/db/schema/cognitive-runtime";
@@ -15,6 +16,7 @@ import {
 	runRetentionMaintenance,
 	runRetentionSteps,
 } from "./retention-maintenance";
+import { runtimeRetentionSteps } from "./retention-steps-runtime";
 
 // Keep real D1 cost storage and one operational expiry as the behavioral control.
 vi.mock("@tedix/db/queries/catalog/maintenance", async (importOriginal) => {
@@ -104,6 +106,76 @@ afterEach(() => vi.restoreAllMocks());
 const emptyBucket = () => ({
 	list: vi.fn().mockResolvedValue({ objects: [], truncated: false }),
 	delete: vi.fn(),
+});
+
+describe("nightly kernel tool result cleanup", () => {
+	it.each([
+		{ name: "drains all three batches", deadlineReached: false, deleted: 120 },
+		{ name: "stops at the deadline", deadlineReached: true, deleted: 50 },
+	])("$name", async ({ deadlineReached, deleted }) => {
+		const sqlite = new DatabaseSync(":memory:");
+		try {
+			sqlite.exec("PRAGMA foreign_keys = OFF;");
+			sqlite.exec(schemaDdl(organizations, kernelToolResults));
+			const insert = sqlite.prepare(
+				`INSERT INTO kernel_tool_results
+				(id, organization_id, conversation_id, source_kind, source_id, object_key,
+				 sha256, byte_size, created_at, expires_at)
+				VALUES (?, 'org', 'conversation', 'direct_read', ?, ?, 'digest', 1,
+				        '2026-09-19T00:00:00.000Z', ?)`,
+			);
+			for (let index = 0; index < 120; index++) {
+				const id = `expired-${index}`;
+				insert.run(id, id, id, "2026-09-20T00:00:00.000Z");
+			}
+			insert.run("fresh", "fresh", "fresh", "2026-09-22T00:00:00.000Z");
+
+			const scheduledDate = new Date("2026-09-21T03:00:00Z");
+			const deadlineMs = scheduledDate.getTime() + 60_000;
+			const clock = vi
+				.spyOn(Date, "now")
+				.mockReturnValue(scheduledDate.getTime());
+			let objectsDeleted = 0;
+			const deleteObject = vi.fn(async () => {
+				objectsDeleted++;
+				if (deadlineReached && objectsDeleted === 50)
+					clock.mockReturnValue(deadlineMs);
+			});
+			const env = {
+				DB: createD1Facade(sqlite),
+				TEDI_R2_BUCKET: { delete: deleteObject },
+			} as unknown as CloudflareEnv;
+			const { receiptsAndResults } = runtimeRetentionSteps({
+				env,
+				event: {
+					scheduledTime: scheduledDate.getTime(),
+				} as ScheduledController,
+				runId: "retention-test",
+				db: coreDb(env),
+				scheduledDate,
+			});
+			const step = receiptsAndResults.find(
+				({ id }) => id === "kernel-tool-results",
+			)!;
+
+			expect(await step.run({ deadlineMs })).toEqual({
+				kernelToolResultsDeleted: deleted,
+			});
+			expect(deleteObject).toHaveBeenCalledTimes(deleted);
+			expect(
+				sqlite
+					.prepare("SELECT count(*) AS remaining FROM kernel_tool_results")
+					.get(),
+			).toEqual({ remaining: 121 - deleted });
+			expect(
+				sqlite
+					.prepare("SELECT id FROM kernel_tool_results WHERE id = 'fresh'")
+					.get(),
+			).toEqual({ id: "fresh" });
+		} finally {
+			sqlite.close();
+		}
+	});
 });
 
 describe("scheduled usage evidence retention", () => {
