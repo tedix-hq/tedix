@@ -15,22 +15,23 @@ import type {
 	PolicyCronReconcileReceipt,
 } from "./runtime-cron";
 
+const CRON_RECONCILE_RETRY_MS = 60_000;
+
 /**
  * Trigger policy-pack cron reconciliation off the hot path, once successfully
- * per DO instance. A failed pass leaves the next call able to retry.
+ * per DO instance. After a failure, retry on the first eligible wake.
  */
 export function maybeReconcileCrons(host: RuntimeCronHost): void {
-	if (host.cronReconcileDone) return;
+	if (host.cronReconcileDone || Date.now() < host.cronReconcileRetryAt) return;
 	if (!host.identityValue(host.state.tediId)) return;
 	host.cronReconcileDone = true;
-	void host.reconcilePolicyPackCrons().then(
-		(receipt) => {
-			if (!receipt.ok) host.cronReconcileDone = false;
-		},
-		() => {
-			host.cronReconcileDone = false;
-		},
-	);
+	const deferRetry = () => {
+		host.cronReconcileRetryAt = Date.now() + CRON_RECONCILE_RETRY_MS;
+		host.cronReconcileDone = false;
+	};
+	void host.reconcilePolicyPackCrons().then((receipt) => {
+		if (!receipt.ok) deferRetry();
+	}, deferRetry);
 }
 
 /**

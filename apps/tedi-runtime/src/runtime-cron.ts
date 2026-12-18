@@ -50,6 +50,7 @@ export type PolicyCronReconcileReceipt = {
 
 export interface RuntimeCronHost {
 	cronReconcileDone: boolean;
+	cronReconcileRetryAt: number;
 	state: State;
 	reconcilePolicyPackCrons: (options?: {
 		forceUpdate?: boolean;

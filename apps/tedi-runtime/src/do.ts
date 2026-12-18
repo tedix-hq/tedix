@@ -616,6 +616,7 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 	 * a freshly rebound DO re-reconciles from D1.
 	 */
 	private cronReconcileDone = false;
+	private cronReconcileRetryAt = 0;
 	private cronReconcileQueue: Promise<void> = Promise.resolve();
 
 	private guestTurnHost() {

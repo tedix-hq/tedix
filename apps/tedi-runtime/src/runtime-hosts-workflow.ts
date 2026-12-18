@@ -107,6 +107,12 @@ export function cronHost(parent: AgentTediDO): RuntimeCronHost {
 		set cronReconcileDone(value) {
 			parent["cronReconcileDone"] = value;
 		},
+		get cronReconcileRetryAt() {
+			return parent["cronReconcileRetryAt"];
+		},
+		set cronReconcileRetryAt(value) {
+			parent["cronReconcileRetryAt"] = value;
+		},
 		get state() {
 			return parent.state;
 		},

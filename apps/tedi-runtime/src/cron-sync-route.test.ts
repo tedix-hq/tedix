@@ -101,33 +101,48 @@ const cronSync = (search = "") =>
 	);
 }
 
-// --- a failed startup pass retries on the next wake, without parallel passes ---
-{
-	let passes = 0;
-	let finish!: (receipt: { ok: boolean }) => void;
-	const agent = tediDo({
-		state: { tediId: "tedi-1" },
-		cronReconcileDone: false,
-		reconcilePolicyPackCrons() {
-			passes++;
-			return new Promise((resolve) => {
-				finish = resolve;
-			});
-		},
-	});
-	agent.maybeReconcileCrons();
-	agent.maybeReconcileCrons();
-	assert.equal(passes, 1);
-	finish({ ok: false });
-	await Promise.resolve();
-	assert.equal(agent.cronReconcileDone, false);
-	agent.maybeReconcileCrons();
-	assert.equal(passes, 2);
-	finish({ ok: true });
-	await Promise.resolve();
-	agent.maybeReconcileCrons();
-	assert.equal(passes, 2);
-	assert.equal(agent.cronReconcileDone, true);
+// --- startup backs off from both unsuccessful receipts and rejected passes ---
+for (const rejects of [false, true]) {
+	const originalNow = Date.now;
+	let now = 100_000;
+	Date.now = () => now;
+	try {
+		const first = Promise.withResolvers<{ ok: boolean }>();
+		let passes = 0;
+		const agent = tediDo({
+			state: { tediId: "tedi-1" },
+			cronReconcileDone: false,
+			cronReconcileRetryAt: 0,
+			reconcilePolicyPackCrons() {
+				passes++;
+				return passes === 1 ? first.promise : Promise.resolve({ ok: true });
+			},
+		});
+		agent.maybeReconcileCrons();
+		agent.maybeReconcileCrons();
+		assert.equal(passes, 1);
+
+		now += 5_000;
+		if (rejects) first.reject(new Error("reconcile failed"));
+		else first.resolve({ ok: false });
+		await Promise.resolve();
+
+		agent.maybeReconcileCrons();
+		now += 59_999;
+		agent.maybeReconcileCrons();
+		assert.equal(passes, 1);
+
+		now += 1;
+		agent.maybeReconcileCrons();
+		await Promise.resolve();
+		assert.equal(passes, 2);
+
+		now += 60_000;
+		agent.maybeReconcileCrons();
+		assert.equal(passes, 2);
+	} finally {
+		Date.now = originalNow;
+	}
 }
 
 // --- reconcile passes serialize through one per-DO queue ---
