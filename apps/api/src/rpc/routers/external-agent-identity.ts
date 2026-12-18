@@ -43,6 +43,7 @@ import { getOrganizationAggregatorGateways } from "@tedix/db/queries/member-memb
 import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations";
 import { hasTenantToolPolicyFenceInOrganization } from "@tedix/db/queries/tenant-tool-policy";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { warmAgentSessionEntry } from "../../services/organization-interactions";
 import { requireAihEnv } from "./descope-aih-env";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import {
@@ -231,6 +232,11 @@ const authorizeWorkloadSession = authed.authorizeWorkloadSession.handler(
 		if (input.organizationId !== organizationId) {
 			throw createError(ErrorCodes.FORBIDDEN, "Organization is out of scope");
 		}
+		const warm = warmAgentSessionEntry(context.env, {
+			orgId: organizationId,
+			principalId: input.principalId,
+		});
+		if (warm) context.waitUntil?.(warm);
 		const binding = m2mBinding(principal);
 		if (
 			principal.status !== "active" ||

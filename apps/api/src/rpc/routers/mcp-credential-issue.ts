@@ -156,23 +156,30 @@ export async function issueMcpCredentialForOrganization(
 	/** An audience change: the new bearer must expire by this Unix time. */
 	retarget?: { notAfter: number },
 ) {
-	const active = await measureMcpIssuancePhase(
-		"resolveActiveExternalAgentSession",
-		() =>
+	// Both gates are reads; run them together so the organization store's
+	// round trip does not wait behind the core lookup. Neither may be skipped.
+	const [activeResult, entryResult] = await Promise.allSettled([
+		measureMcpIssuancePhase("resolveActiveExternalAgentSession", () =>
 			resolveActiveExternalAgentSession(context.db, {
 				organizationId,
 				principalId: input.principalId,
 				sessionId: input.sessionId,
 			}),
-	);
+		),
+		measureMcpIssuancePhase("assertAgentSessionEntry", () =>
+			assertAgentSessionEntry(context.env, {
+				orgId: organizationId,
+				principalId: input.principalId,
+				sessionId: input.sessionId,
+			}),
+		),
+	]);
+	if (activeResult.status === "rejected") throw activeResult.reason;
+	const active = activeResult.value;
 	if (!active) {
 		throw createError(ErrorCodes.NOT_FOUND, "Active session not found");
 	}
-	await assertAgentSessionEntry(context.env, {
-		orgId: organizationId,
-		principalId: input.principalId,
-		sessionId: input.sessionId,
-	});
+	if (entryResult.status === "rejected") throw entryResult.reason;
 	const allowed = await measureMcpIssuancePhase(
 		"consumeExternalAgentExchangeBudget",
 		() => {

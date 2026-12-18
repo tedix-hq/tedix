@@ -15,6 +15,7 @@ import * as agentTables from "@tedix/db/schema/external-agent-identity";
 import { principalIdentities } from "@tedix/db/schema/principal-identities";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { tableDdl } from "@tedix/db/test/schema-ddl";
+import { issueExternalAgentWorkloadGrant } from "@tedix/auth/workload-identity";
 import type { BaseContext } from "../orpc";
 
 const mocks = vi.hoisted(() => ({
@@ -116,15 +117,20 @@ afterEach(async () => {
 	vi.unstubAllGlobals();
 	vi.restoreAllMocks();
 });
-function client(extraHeaders: Record<string, string> = {}) {
+function client(
+	extraHeaders: Record<string, string> = {},
+	extraEnv: Record<string, unknown> = {},
+) {
 	const ctx = {
 		db,
 		env: {
 			PLATFORM_SERVICE_TOKEN: "fixture-signing",
+			SECRETS_MASTER_KEY: "fixture-grant-secret",
 			ENVIRONMENT: "test",
 			DESCOPE_PROJECT_ID: "Pfixture",
 			DESCOPE_MANAGEMENT_KEY: "fixture-management",
-		} as CloudflareEnv,
+			...extraEnv,
+		} as unknown as CloudflareEnv,
 		headers: new Headers({
 			"X-API-Key": rawKey,
 			"X-Service-Binding": "true",
@@ -158,5 +164,32 @@ describe("session token exchange", () => {
 				.prepare("SELECT count(*) AS n FROM external_agent_mcp_credentials")
 				.get(),
 		).toEqual({ n: 0 });
+	});
+	it("refuses a session the organization store has ended", async () => {
+		const entry = vi.fn().mockResolvedValue({ allowed: false, state: "ended" });
+		const grant = await issueExternalAgentWorkloadGrant({
+			secret: "fixture-grant-secret",
+			organizationId: ORG,
+			principalId: PRINCIPAL,
+			sessionId: SESSION,
+			exchangeId: "fixture-exchange",
+			scopes: INPUT.scopes,
+			expiresAt: Math.floor(Date.now() / 1_000) + 60,
+		});
+		await expect(
+			client(
+				{ "X-Tedix-External-Agent-Workload-Grant": grant },
+				{
+					ORGANIZATION_INTERACTION_PILOT: ORG,
+					WORKSPACE_RUNTIME: { organizationAgentSessionEntry: entry },
+				},
+			).issueMcpCredential(INPUT),
+		).rejects.toThrow("Active session not found");
+		expect(entry).toHaveBeenCalledWith({
+			orgId: ORG,
+			principalId: PRINCIPAL,
+			sessionId: SESSION,
+		});
+		expect(mocks.create).not.toHaveBeenCalled();
 	});
 });

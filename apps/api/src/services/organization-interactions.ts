@@ -116,6 +116,29 @@ export async function assertAgentSessionEntry(
 		throw createError(ErrorCodes.NOT_FOUND, "Active session not found");
 }
 
+/**
+ * Wake the organization store before a session exchange needs its entry
+ * check, so a cold store starts while the exchange verifies its assertion.
+ * The result is ignored; the real check still runs at issuance.
+ */
+export function warmAgentSessionEntry(
+	bindings: object,
+	identity: { orgId: string; principalId: string },
+) {
+	let pilot: OrganizationWorkStateRuntime | undefined;
+	try {
+		pilot = organizationWorkStatePilot(bindings, identity.orgId);
+	} catch {
+		return undefined;
+	}
+	return pilot
+		?.organizationAgentSessionEntry({ ...identity, sessionId: "" })
+		.then(
+			() => undefined,
+			() => undefined,
+		);
+}
+
 /** Return the value, or rebuild the typed error the pilot store refused with. */
 export function unwrapOrganizationAttempt<T>(
 	result: OrganizationAttemptResult<T>,
