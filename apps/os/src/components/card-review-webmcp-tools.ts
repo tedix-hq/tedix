@@ -113,11 +113,13 @@ function currentCard(
 	state: CardReviewController,
 	cardKey: unknown,
 ): ReviewCard | WebMcpToolResult {
+	if (typeof cardKey !== "string")
+		return webMcpError(`Call ${NEXT} and use its cardKey.`);
 	if (state.loading && !state.card)
 		return webMcpError("Cards are still loading; try again in a moment.");
 	const card = state.card;
 	if (!card) return webMcpError("No card is open: every card has a verdict.");
-	if (typeof cardKey === "string" && cardKey !== card.key)
+	if (cardKey !== card.key)
 		return webMcpError(
 			`The open card changed (the person may have acted on it). Call ${NEXT} and use its cardKey.`,
 		);
@@ -311,6 +313,7 @@ export function buildCardReviewWebMcpTools(
 		inputSchema: {
 			type: "object",
 			properties: { cardKey: cardKeyProperty },
+			required: ["cardKey"],
 			additionalProperties: false,
 		},
 		execute: async (args) => {
@@ -333,6 +336,7 @@ export function buildCardReviewWebMcpTools(
 		inputSchema: {
 			type: "object",
 			properties: { cardKey: cardKeyProperty },
+			required: ["cardKey"],
 			additionalProperties: false,
 		},
 		execute: async (args) => {

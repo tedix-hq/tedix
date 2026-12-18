@@ -377,6 +377,26 @@ describe("Card review WebMCP tools", () => {
 		expect(api.outputs.setSheetRange).not.toHaveBeenCalled();
 	});
 
+	it.each(["card_review_snooze", "card_review_skip"])(
+		"%s leaves the queue unchanged without a string card key",
+		async (name) => {
+			await mount();
+			const before = (await call("card_review_next_card")).data;
+			expect(before.card).not.toBeNull();
+			expect(
+				tools.find((tool) => tool.name === name)?.inputSchema.required,
+			).toContain("cardKey");
+
+			for (const args of [{}, { cardKey: 1 }]) {
+				expect(await call(name, args)).toMatchObject({
+					isError: true,
+					message: "Call card_review_next_card and use its cardKey.",
+				});
+				expect((await call("card_review_next_card")).data).toEqual(before);
+			}
+		},
+	);
+
 	it("uses a plain reason in both the toast and the tool error when a verdict save fails", async () => {
 		await mount();
 		const card = await nextCard();
