@@ -203,7 +203,8 @@ export const resourcesContract = oc.router({
 			},
 		})
 		.input(
-			workspaceIdInput.extend({
+			z.strictObject({
+				...workspaceIdInput.shape,
 				status: OsWorkspaceResourceStatusSchema.optional().describe(
 					"Omit for active and removed resources",
 				),

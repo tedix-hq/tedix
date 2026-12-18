@@ -133,7 +133,7 @@ export const blueprintsContract = oc.router({
 			mcp: { tool: "list_os_blueprints", kind: "read", scope: "mcp:apps.read" },
 		})
 		.input(
-			z.object({
+			z.strictObject({
 				status: OsBlueprintStatusSchema.optional().describe(
 					"Filter by lifecycle status; omitted returns all statuses",
 				),

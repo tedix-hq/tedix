@@ -174,7 +174,8 @@ export const gadgetsContract = oc.router({
 			mcp: { tool: "list_os_gadgets", kind: "read", scope: "mcp:apps.read" },
 		})
 		.input(
-			workspaceIdInput.extend({
+			z.strictObject({
+				...workspaceIdInput.shape,
 				status: OsGadgetStatusSchema.optional().describe(
 					"Filter by lifecycle status; omitted returns all statuses",
 				),
@@ -460,7 +461,8 @@ export const executionsContract = oc.router({
 			},
 		})
 		.input(
-			gadgetIdInput.extend({
+			z.strictObject({
+				...gadgetIdInput.shape,
 				status: OsGadgetExecutionStatusSchema.optional().describe(
 					"Filter by receipt status; omitted returns all statuses",
 				),

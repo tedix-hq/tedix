@@ -562,7 +562,8 @@ export const osWorkspacesContract = oc
 					},
 				})
 				.input(
-					workspaceIdInput.extend({
+					z.strictObject({
+						...workspaceIdInput.shape,
 						documentType: OsCollaborationDocumentTypeSchema.optional().describe(
 							"Optional document-kind filter; omitted lists both apps and outputs",
 						),

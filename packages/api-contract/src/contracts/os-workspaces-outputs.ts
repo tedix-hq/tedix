@@ -74,7 +74,7 @@ export const outputsContract = oc.router({
 				"Lists outputs whose current revision you can read. A page may be short or empty after access checks; continue with nextOffset until it is null.",
 		})
 		.input(
-			z.object({
+			z.strictObject({
 				workspaceId: z
 					.string()
 					.uuid()

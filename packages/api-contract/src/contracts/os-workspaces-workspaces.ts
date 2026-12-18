@@ -193,7 +193,7 @@ export const workspacesContract = oc.router({
 			summary: "List workspaces",
 		})
 		.input(
-			z.object({
+			z.strictObject({
 				status: OsWorkspaceStatusSchema.optional().describe(
 					"Omit for all statuses",
 				),
@@ -708,7 +708,7 @@ export const workspacePreferencesContract = oc.router({
 				scope: "mcp:apps.read",
 			},
 		})
-		.input(z.object({}))
+		.input(z.strictObject({}))
 		.output(z.object({ items: z.array(OsWorkspacePreferenceSchema) })),
 	setFavorite: oc
 		.route({

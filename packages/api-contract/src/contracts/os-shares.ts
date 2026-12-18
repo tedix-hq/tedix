@@ -460,7 +460,7 @@ const createShareInput = z
 		}
 	});
 
-const listShareInput = z.object({
+const listShareInput = z.strictObject({
 	resourceType: OsShareResourceTypeSchema.describe("Resource kind"),
 	resourceId: z
 		.string()
