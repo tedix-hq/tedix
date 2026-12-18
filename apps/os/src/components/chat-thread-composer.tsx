@@ -1,33 +1,8 @@
-import {
-	CHAT_CREATE_OPTIONS,
-	CHAT_FORMATS,
-	chatSlashCommands,
-	chatComposerPlaceholder,
-} from "@/components/chat-composer-options";
+import { chatComposerPlaceholder } from "@/components/chat-composer-options";
 import { localWorkersAiRouteLabel } from "@/lib/local-inference";
-import {
-	ArrowUp,
-	File,
-	MagnifyingGlass,
-	Microphone,
-	Plus,
-	Paperclip,
-	Sparkle,
-	X,
-} from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
+import { ArrowUp, Microphone, PaperclipIcon } from "@phosphor-icons/react";
 import type { HomeRunSet } from "@tedix/api-contract/schemas/kernel-runs";
-import {
-	type KeyboardEvent,
-	useCallback,
-	useEffect,
-	useId,
-	useMemo,
-	useState,
-	type Dispatch,
-	type SetStateAction,
-	type RefObject,
-} from "react";
+import type { Dispatch, SetStateAction, RefObject } from "react";
 import { enterAddsLine, isImeComposing } from "@/lib/keyboard";
 import {
 	appendVoiceTranscript,
@@ -37,36 +12,18 @@ import { DictationCapture } from "@/components/composer-dictation";
 import { ComposerStopButton } from "@/components/composer-stop-button";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
-import { Surface } from "@/components/kumo/surface";
 import { Textarea } from "@/components/kumo/textarea";
 import { isStoppableRunStatus } from "@/components/chat-cards";
 import { WorkspaceFileUpload } from "./workspace-file-upload";
 import type { useActiveTedis, usePickableTedis } from "@/lib/use-tedi-names";
-import { osQuery } from "@/lib/os-query-options";
-import {
-	SKILL_CATALOG_LIMIT,
-	skillCatalogQueryOptions,
-} from "@/lib/query-options/skills";
-import { parseSkillReferences } from "@tedix/api-contract/utils/skill-reference";
 import {
 	ChatSkillPicker,
 	ChatSkillPills,
 } from "@/components/chat-skill-picker";
 import {
-	type ComposerSkill,
-	composerReachableSkills,
-	draftPickerTrigger,
-	filterComposerSkills,
-	insertSkillReference,
-	removeSkillReference,
-} from "@/lib/chat-skill-picker";
-import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
-	DropdownMenuGroup,
-	DropdownMenuLabel,
-	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
 import { ChatModelPicker } from "@/components/chat-model-picker";
@@ -74,7 +31,13 @@ import { ConversationUsageRing } from "@/components/chat-usage-line";
 import { parseDirectReadCommand } from "@/components/chat-direct-read";
 import type { FirstSendInFlight } from "@/components/chat-polling";
 import type { ChatContext } from "@/components/chat-transcript";
+import {
+	ChatComposerAttachmentInput,
+	ChatComposerAttachmentPreviews,
+} from "./chat-composer-attachments";
+import { ChatComposerMenu } from "./chat-composer-menu";
 import type { useChatAttachments } from "./use-chat-attachments";
+import { useChatComposerDraft } from "./use-chat-composer-draft";
 import type { useChatModelSelection } from "./use-chat-model-selection";
 import type { useChatRunControls } from "./use-chat-run-controls";
 
@@ -137,12 +100,9 @@ export function ChatThreadComposer({
 		attachments,
 		setAttachments,
 		preparingAttachments,
-		attachmentDragActive,
 		attachmentInputRef,
 		setAttachmentError,
 		blockedByAttachedImage,
-		composerAttachmentError,
-		onPickFiles,
 	} = attachmentDraft;
 	const { pendingRun, steer, cancelRun, retryRun, steeringRunId } = runControls;
 	const {
@@ -159,135 +119,18 @@ export function ChatThreadComposer({
 		composerRef.current?.focus();
 	});
 
-	// --- Composer skill picker -------------------------------------------
-	// Skills are governed on their own admin surface but were not invocable
-	// where the operator types. A bare slash token opens a bounded picker; a
-	// confirmation writes the canonical `/skill <slug>` reference into the
-	// message itself, which the kernel's operator-slash parser understands.
-	const [composerMenuOpen, setComposerMenuOpen] = useState(false);
-	const [skillSearch, setSkillSearch] = useState<string | null>(null);
-	const skillTrigger = skillSearch ?? draftPickerTrigger(draft);
-	const skillListboxId = useId();
-	const [skillPickerDismissed, setSkillPickerDismissed] = useState(false);
-	const [skillActiveIndex, setSkillActiveIndex] = useState(-1);
-	// Archived skills and improvement copies are dropped on the server; a
-	// large catalog otherwise fills the bounded page with skills the picker
-	// never offers, and `/` shows nothing.
-	const skillCatalog = useQuery({
-		...skillCatalogQueryOptions({
-			limit: SKILL_CATALOG_LIMIT,
-			excludeArchived: true,
-			excludeImprovements: true,
-		}),
-		enabled:
-			composerMenuOpen || (skillTrigger !== null && !skillPickerDismissed),
-		// Freshness per open, never per conversation. A catalog cached for the
-		// life of a thread makes a skill recorded a minute ago invisible, and a
-		// cached failure reads as an empty library. staleTime 0 plus
-		// gcTime 0 means every open re-reads rather than replaying a snapshot.
-		staleTime: 0,
-		gcTime: 0,
-		retry: false,
+	const draftControls = useChatComposerDraft({
+		draft,
+		updateDraft,
+		composerRef,
 	});
-	const composerTools = useQuery({
-		...osQuery.apps.listComposerCommands.queryOptions({ input: {} }),
-		enabled: composerMenuOpen,
-		staleTime: 0,
-		gcTime: 0,
-	});
-	const reachableSkills = useMemo(
-		() => composerReachableSkills(skillCatalog.data?.entries ?? []),
-		[skillCatalog.data],
-	);
-	const skillMatches = useMemo(
-		() =>
-			skillTrigger === null
-				? []
-				: filterComposerSkills(reachableSkills, skillTrigger),
-		[reachableSkills, skillTrigger],
-	);
-	const skillPickerOpen =
-		skillTrigger !== null &&
-		!skillPickerDismissed &&
-		(skillSearch !== null ||
-			skillCatalog.isPending ||
-			skillCatalog.isError ||
-			skillMatches.length > 0);
-	const skillListboxOpen =
-		skillSearch === null &&
-		skillPickerOpen &&
-		!skillCatalog.isPending &&
-		!skillCatalog.isError;
-	// Pills are a pure projection of the durable text through the shared parser,
-	// so a hand-edited draft and the pill row can never disagree.
-	const referencedSlugs = useMemo(() => parseSkillReferences(draft), [draft]);
-	const skillTitles = useMemo(() => {
-		const titles = new Map<string, string>();
-		for (const skill of reachableSkills) titles.set(skill.slug, skill.title);
-		return titles;
-	}, [reachableSkills]);
-	const skillPills = useMemo(
-		() =>
-			referencedSlugs.map((slug) => ({
-				slug,
-				title: skillTitles.get(slug) ?? slug,
-			})),
-		[referencedSlugs, skillTitles],
-	);
-	const confirmSkill = useCallback(
-		(skill: ComposerSkill) => {
-			updateDraft(insertSkillReference(draft, skill.slug));
-			setSkillSearch(null);
-			setSkillActiveIndex(-1);
-			composerRef.current?.focus();
-		},
-		[draft, updateDraft],
-	);
-	const handleSkillPickerKey = (event: KeyboardEvent) => {
-		if (isImeComposing(event)) return false;
-		if (skillPickerOpen && skillMatches.length > 0) {
-			if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-				event.preventDefault();
-				setSkillActiveIndex((index) => {
-					const step = event.key === "ArrowDown" ? 1 : -1;
-					const next = index + step;
-					if (next < 0) return skillMatches.length - 1;
-					return next >= skillMatches.length ? 0 : next;
-				});
-				return true;
-			}
-			// Enter confirms only from a row the operator explicitly
-			// highlighted. Typing `/anything` and pressing Enter is
-			// still a plain send — the picker never swallows a message.
-			if (event.key === "Enter" && !event.shiftKey) {
-				const highlighted = skillMatches[skillActiveIndex];
-				if (highlighted) {
-					event.preventDefault();
-					confirmSkill(highlighted);
-					return true;
-				}
-			}
-		}
-		if (skillPickerOpen && event.key === "Escape") {
-			event.preventDefault();
-			setSkillSearch(null);
-			setSkillPickerDismissed(true);
-			composerRef.current?.focus();
-			return true;
-		}
-		if (skillSearch !== null && event.key === "Enter") {
-			event.preventDefault();
-			return true;
-		}
-		return false;
-	};
+	const {
+		skillListboxOpen,
+		skillListboxId,
+		skillActiveIndex,
+		skillPickerProps,
+	} = draftControls;
 
-	// A new trigger is a new list: a stale highlight would confirm a row the
-	// operator can no longer see.
-	useEffect(() => {
-		setSkillActiveIndex(-1);
-		if (skillTrigger === null) setSkillPickerDismissed(false);
-	}, [skillTrigger]);
 	return (
 		<form
 			data-slot="chat-composer"
@@ -301,72 +144,12 @@ export function ChatThreadComposer({
 				submit();
 			}}
 		>
-			{skillPickerOpen ? (
-				<ChatSkillPicker
-					activeIndex={skillActiveIndex}
-					anchorRef={composerRef}
-					error={skillCatalog.isError}
-					listboxId={skillListboxId}
-					loading={skillCatalog.isPending}
-					onDismiss={() => {
-						setSkillPickerDismissed(true);
-						setSkillSearch(null);
-					}}
-					onRetry={() => void skillCatalog.refetch()}
-					onSelect={confirmSkill}
-					search={
-						skillSearch === null
-							? undefined
-							: {
-									value: skillSearch,
-									onValueChange: setSkillSearch,
-									onKeyDown: handleSkillPickerKey,
-								}
-					}
-					skills={skillMatches}
-				/>
-			) : null}
+			{skillPickerProps ? <ChatSkillPicker {...skillPickerProps} /> : null}
 			<ChatSkillPills
-				skills={skillPills}
-				onRemove={(slug) => {
-					updateDraft(removeSkillReference(draft, slug));
-					composerRef.current?.focus();
-				}}
+				skills={draftControls.skillPills}
+				onRemove={draftControls.removeSkill}
 			/>
-			{attachmentDragActive ? (
-				<Surface
-					data-slot="attachment-dropzone"
-					role="status"
-					className="pointer-events-none absolute inset-0 z-20 grid place-items-center rounded-2xl border-2 border-dashed border-kumo-brand p-4"
-				>
-					<Text role="body" className="m-0 flex items-center gap-2">
-						<Paperclip size={20} aria-hidden="true" />
-						{preparingAttachments
-							? "Preparing attachments…"
-							: attachments.length >= 5
-								? "Messages are limited to 5 attachments"
-								: "Drop files to attach"}
-					</Text>
-				</Surface>
-			) : null}
-			<input
-				ref={attachmentInputRef}
-				type="file"
-				className="hidden"
-				aria-label="Attach files"
-				disabled={preparingAttachments}
-				multiple
-				onChange={onPickFiles}
-			/>
-			{composerAttachmentError ? (
-				<p
-					data-slot="attachment-error"
-					role="alert"
-					className="m-0 px-4 pt-3 text-kumo-danger type-tedix-caption"
-				>
-					{composerAttachmentError}
-				</p>
-			) : null}
+			<ChatComposerAttachmentInput attachmentDraft={attachmentDraft} />
 			{dictation.error ? (
 				<div
 					role="alert"
@@ -383,41 +166,10 @@ export function ChatThreadComposer({
 					</Button>
 				</div>
 			) : null}
-			{attachments.length > 0 ? (
-				<div className="flex flex-wrap gap-2 px-3 pt-3">
-					{attachments.map((attachment) => (
-						<div
-							key={`${attachment.fileName}:${attachment.size}`}
-							className="relative flex items-center gap-2 rounded-lg border border-kumo-line bg-kumo-tint px-2 py-1"
-						>
-							{attachment.previewUrl ? (
-								<img
-									src={attachment.previewUrl}
-									alt=""
-									className="size-8 rounded object-cover"
-								/>
-							) : (
-								<File size={14} />
-							)}
-							<Text as="span" role="label" className="max-w-36 truncate">
-								{attachment.fileName}
-							</Text>
-							<Button
-								type="button"
-								size="icon-sm"
-								variant="ghost"
-								aria-label={`Remove ${attachment.fileName}`}
-								onClick={() =>
-									setAttachments((items) =>
-										items.filter((item) => item !== attachment),
-									)
-								}
-								icon={<X size={12} />}
-							/>
-						</div>
-					))}
-				</div>
-			) : null}
+			<ChatComposerAttachmentPreviews
+				attachments={attachments}
+				setAttachments={setAttachments}
+			/>
 			{dictation.phase === "idle" ? (
 				<Textarea
 					ref={composerRef}
@@ -434,22 +186,13 @@ export function ChatThreadComposer({
 					placeholder={chatComposerPlaceholder(hasContent)}
 					value={draft}
 					onValueChange={updateDraft}
-					onBlur={(event) => {
-						if (
-							skillSearch === null &&
-							skillPickerOpen &&
-							event.relatedTarget instanceof Element &&
-							!event.relatedTarget.closest('[data-slot="skill-picker"]')
-						) {
-							setSkillPickerDismissed(true);
-						}
-					}}
+					onBlur={draftControls.handleDraftBlur}
 					onKeyDown={(event) => {
 						// The IME guard comes first for the picker too: a candidate
 						// selection is Enter/Arrow traffic that belongs to the IME,
 						// never to the composer.
 						if (isImeComposing(event)) return;
-						if (handleSkillPickerKey(event)) return;
+						if (draftControls.handleSkillPickerKey(event)) return;
 						if (
 							event.key === "Enter" &&
 							!event.shiftKey &&
@@ -492,106 +235,17 @@ export function ChatThreadComposer({
 								}
 							/>
 						) : null}
-						<DropdownMenu
-							open={composerMenuOpen}
-							onOpenChange={setComposerMenuOpen}
-						>
-							<DropdownMenuTrigger
-								render={
-									<Button
-										type="button"
-										size="icon-sm"
-										variant="ghost"
-										aria-label="Composer options"
-										icon={<Plus size={16} />}
-									/>
-								}
-							/>
-							<DropdownMenuContent
-								align="start"
-								className="w-[360px] max-w-[calc(100vw-16px)]"
-							>
-								<DropdownMenuGroup>
-									<DropdownMenuLabel>Add</DropdownMenuLabel>
-									<DropdownMenuItem
-										onClick={() => attachmentInputRef.current?.click()}
-									>
-										<Paperclip size={18} aria-hidden="true" />
-										<span className="min-w-0 whitespace-normal">
-											Attach files
-										</span>
-									</DropdownMenuItem>
-									<DropdownMenuItem onClick={() => setDirectReadOpen(true)}>
-										<MagnifyingGlass size={18} aria-hidden="true" />
-										<span className="min-w-0 whitespace-normal">
-											Read from connected app
-										</span>
-									</DropdownMenuItem>
-								</DropdownMenuGroup>
-								<DropdownMenuSeparator />
-								<DropdownMenuGroup>
-									<DropdownMenuLabel>Commands</DropdownMenuLabel>
-									{reachableSkills.length > 0 ? (
-										<DropdownMenuItem
-											onClick={() => {
-												setSkillPickerDismissed(false);
-												setSkillActiveIndex(-1);
-												setSkillSearch("");
-											}}
-										>
-											<Sparkle size={18} aria-hidden="true" />
-											<span className="min-w-0 whitespace-normal">
-												Use a skill…
-											</span>
-										</DropdownMenuItem>
-									) : null}
-									{chatSlashCommands(
-										reachableSkills,
-										composerTools.data?.commands ?? [],
-									).map((item) => (
-										<DropdownMenuItem
-											key={item.command}
-											onClick={() =>
-												updateDraft(`${item.instruction}\n\n${draft}`.trim())
-											}
-										>
-											<item.icon size={18} aria-hidden="true" />
-											<span className="min-w-0 text-left">
-												<span className="block">{item.command}</span>
-												<span className="block whitespace-normal break-words type-tedix-caption text-kumo-subtle">
-													{item.description}
-												</span>
-											</span>
-										</DropdownMenuItem>
-									))}
-								</DropdownMenuGroup>
-								<DropdownMenuSeparator />
-								<DropdownMenuGroup>
-									<DropdownMenuLabel>Create</DropdownMenuLabel>
-									{CHAT_FORMATS.map((format) => {
-										const option = CHAT_CREATE_OPTIONS[format];
-										return (
-											<DropdownMenuItem
-												key={format}
-												onClick={() =>
-													updateDraft(
-														`${draft}${draft ? "\n\n" : ""}Create a ${format} output for this request.`,
-													)
-												}
-											>
-												<option.icon size={18} aria-hidden="true" />
-												<span className="min-w-0 text-left">
-													<span className="block">Create {format}</span>
-													<span className="block whitespace-normal break-words type-tedix-caption text-kumo-subtle">
-														{option.description}
-													</span>
-												</span>
-											</DropdownMenuItem>
-										);
-									})}
-								</DropdownMenuGroup>
-							</DropdownMenuContent>
-						</DropdownMenu>
+						<ChatComposerMenu
+							open={draftControls.menuOpen}
+							onOpenChange={draftControls.setMenuOpen}
+							draft={draft}
+							updateDraft={updateDraft}
+							reachableSkills={draftControls.reachableSkills}
+							commands={draftControls.commands}
+							onOpenSkillSearch={draftControls.openSkillSearch}
+							onAttachFiles={() => attachmentInputRef.current?.click()}
+							onOpenDirectRead={() => setDirectReadOpen(true)}
+						/>
 						{context ? (
 							<Button
 								type="button"
@@ -601,7 +255,7 @@ export function ChatThreadComposer({
 								aria-pressed={includeContext}
 								title={context.label}
 								onClick={() => setIncludeContext((value) => !value)}
-								icon={<Paperclip size={14} aria-hidden="true" />}
+								icon={<PaperclipIcon size={14} aria-hidden="true" />}
 							>
 								<span className="chat-composer-label">{context.label}</span>
 							</Button>
