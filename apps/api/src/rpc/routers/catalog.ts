@@ -3,13 +3,14 @@ import { importCatalogSnapshot } from "./catalog/snapshot-import";
  * catalog router composition.
  * Capability handlers and shared policy live in ./catalog/.
  */
+import { getCategoriesRoute, listRoute } from "./catalog/catalog-browse";
+import { getBySlugRoute } from "./catalog/catalog-detail";
 import {
-	getBySlugRoute,
-	getCategoriesRoute,
 	getHealthSummaryRoute,
 	getStatsRoute,
 	getSyncLogsRoute,
-	listRoute,
+} from "./catalog/catalog-fleet-reads";
+import {
 	syncClaudeRegistryCatalog,
 	triggerSyncCatalog,
 } from "./catalog/discovery-sync";

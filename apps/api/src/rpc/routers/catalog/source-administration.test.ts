@@ -30,7 +30,8 @@ import {
 import { connectMcpServer } from "../../../lib/mcp-client-scan";
 import type { BaseContext } from "../../orpc";
 import { ensurePendingToolReviewApprovals } from "../../../services/tool-review-approvals";
-import { getBySlugRoute, listRoute } from "./discovery-sync";
+import { listRoute } from "./catalog-browse";
+import { getBySlugRoute } from "./catalog-detail";
 import { createFromEndpointCatalog } from "./source-import";
 import { createBaseAppFromCatalogProcedure } from "./source-reconciliation";
 

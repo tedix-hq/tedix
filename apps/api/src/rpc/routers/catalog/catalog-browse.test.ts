@@ -2,7 +2,7 @@ import { createRouterClient } from "@orpc/server";
 import { listCatalogBrowsePage } from "@tedix/db/queries/catalog/list-apps";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
-import { listCatalog } from "./discovery-sync";
+import { listCatalog } from "./catalog-browse";
 
 vi.mock("@tedix/db/queries/catalog/list-apps", () => ({
 	listCatalogBrowsePage: vi
