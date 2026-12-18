@@ -166,6 +166,35 @@ describe("broken tool configuration", () => {
 	});
 });
 
+describe("REST path parameters", () => {
+	it.each([
+		["items/{id}", ".."],
+		["items/:id", "."],
+		["items/{id}", ""],
+		["items/{+id}", "folder/../name"],
+		["items/{+id}", "folder/./name"],
+		["items/{+id}", "folder//name"],
+	])(
+		"rejects %s with value %j before calling the API",
+		async (endpoint, id) => {
+			const fetch = vi.fn(async () => Response.json({ ok: true }));
+			const result = await new ToolHandler().execute({ id }, {
+				appId: "app",
+				env: { ENVIRONMENT: "test", API_SERVICE: { fetch } },
+				config: { transport: "rest", endpoint, method: "GET" },
+				toolId: "get_item",
+				requestId: "request",
+			} as unknown as ToolExecutionContext<ToolConfig>);
+
+			expect(result).toEqual({
+				status: 400,
+				data: { error: "Invalid REST path parameter" },
+			});
+			expect(fetch).not.toHaveBeenCalled();
+		},
+	);
+});
+
 describe("internal transport failures", () => {
 	const run = (fetch: () => Promise<Response>) =>
 		new ToolHandler().execute({}, {

@@ -4,12 +4,15 @@ export class RestRouteInputError extends TypeError {
 
 function encodePathValue(value: unknown, catchAll: boolean): string {
 	const raw = String(value);
-	return catchAll
-		? raw
-				.split("/")
-				.map((segment) => encodeURIComponent(segment))
-				.join("/")
-		: encodeURIComponent(raw);
+	const segments = catchAll ? raw.split("/") : [raw];
+	return segments
+		.map((segment) => {
+			if (segment === "" || segment === "." || segment === "..") {
+				throw new RestRouteInputError("Invalid REST path parameter");
+			}
+			return encodeURIComponent(segment);
+		})
+		.join("/");
 }
 
 /**
