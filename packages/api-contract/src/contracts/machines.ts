@@ -53,6 +53,12 @@ export const machinesContract = oc
 				description:
 					"Queue one tool call for a named machine: read a file, search code, list or read commits, read CI runs or a CI job log, read the state of its runners, or wake a runner to check one Work Item. A machine whose owner switched the write tools on also accepts: open or close a workspace (its own checkout of the repository), write or edit a file in it, and run a command in it. Refused when the machine is unknown, offline or does not accept the tool. Read the result with read_machine_tool_call.",
 			})
+			.errors({
+				PRECONDITION_FAILED: {
+					message:
+						"Tedix could not identify the computer's owner, so it cannot request write approval.",
+				},
+			})
 			.input(RequestMachineToolCallInputSchema)
 			.output(RequestMachineToolCallResultSchema),
 		readToolCall: oc

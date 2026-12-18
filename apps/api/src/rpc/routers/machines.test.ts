@@ -536,6 +536,13 @@ describe("machines", () => {
 		expect(await f.claims(runner)).toEqual([
 			expect.objectContaining({ callId: id, input: request.input }),
 		]);
+		await refuses(
+			f.runtime("tedi-1").machines.requestToolCall({
+				...request,
+				input: { command: "printf second" },
+			}),
+			"PRECONDITION_FAILED",
+		);
 
 		// Once there is a known owner again, each different input is held independently.
 		f.sqlite.exec(

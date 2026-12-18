@@ -61,8 +61,8 @@ export async function reviewHomeMachineWrite(
 	const owner = await machineOwner(deps, orgId, call.machine);
 	if (!owner)
 		throw createError(
-			ErrorCodes.FORBIDDEN,
-			"Only the computer's signed-in owner can approve writes. Tedix could not identify its owner.",
+			ErrorCodes.PRECONDITION_FAILED,
+			"Tedix could not identify the computer's owner, so it cannot request write approval.",
 		);
 	const now = new Date();
 	const argsHash = await hashValue(call.input);
