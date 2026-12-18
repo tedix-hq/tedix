@@ -271,7 +271,7 @@ context.
 ### Restore fences and recovery
 
 `cms_restore_fences` and `cms_restore_permits`
-(`packages/db/src/queries/cms-restore-fences.ts`,
+(`packages/db/src/queries/cms-restore-fences/`,
 `apps/cms-runtime/src/tenant-restore-fence.ts`) give exact-site admission to
 every tenant write path: Loader requests, scheduled runs, SQL/R2/KV/AI Search
 RPCs, plugin KV, Builder publish and rollback, media repair,

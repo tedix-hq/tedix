@@ -8,7 +8,7 @@ import { createDbQueryClient } from "@tedix/db/query-client";
 import {
 	claimCmsCaptureCronPause,
 	confirmCmsCaptureCronPause,
-} from "@tedix/db/queries/cms-restore-fences";
+} from "@tedix/db/queries/cms-restore-fences/capture-cron-pauses";
 import {
 	runScheduledTenantWithPermit as runScheduledTenant,
 	withScheduledCmsRestorePermit as withScheduledPermit,

@@ -1,5 +1,5 @@
 import type { DbQueryClient } from "@tedix/db/query-client";
-import { deleteExpiredCmsRestorePermitLeases } from "@tedix/db/queries/cms-restore-fences";
+import { deleteExpiredCmsRestorePermitLeases } from "@tedix/db/queries/cms-restore-fences/leases";
 
 let nextSweepAt = 0;
 

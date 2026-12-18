@@ -9,7 +9,7 @@ import {
 	vi,
 } from "vite-plus/test";
 import { createDbQueryClient } from "@tedix/db/query-client";
-import { closeCmsRestoreFence } from "@tedix/db/queries/cms-restore-fences";
+import { closeCmsRestoreFence } from "@tedix/db/queries/cms-restore-fences/fences";
 import {
 	HookPipeline,
 	type PluginManifest,

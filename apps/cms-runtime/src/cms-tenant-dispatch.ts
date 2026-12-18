@@ -7,7 +7,7 @@ import {
 	type OrgInfo,
 } from "./public-proxy";
 import { getCmsSiteBySlug } from "@tedix/db/queries/cms-sites";
-import { getCmsRestoreEpoch } from "@tedix/db/queries/cms-restore-fences";
+import { getCmsRestoreEpoch } from "@tedix/db/queries/cms-restore-fences/fences";
 import { cmsQueryDb } from "./core-store";
 import {
 	CmsRestoreFenceUnavailableError,

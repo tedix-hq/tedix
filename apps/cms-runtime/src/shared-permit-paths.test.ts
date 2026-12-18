@@ -11,10 +11,8 @@ import {
 	vi,
 } from "vite-plus/test";
 import { createDbQueryClient } from "@tedix/db/query-client";
-import {
-	closeCmsRestoreFence,
-	enterCmsRestorePermit,
-} from "@tedix/db/queries/cms-restore-fences";
+import { closeCmsRestoreFence } from "@tedix/db/queries/cms-restore-fences/fences";
+import { enterCmsRestorePermit } from "@tedix/db/queries/cms-restore-fences/permits";
 import type { EmDashDB } from "./emdash-db";
 
 const mocks = vi.hoisted(() => ({ site: vi.fn(), contact: vi.fn() }));
@@ -26,9 +24,11 @@ vi.mock("./marketing", async (original) => ({
 	...(await original<object>()),
 	marketingResponse: mocks.contact,
 }));
-vi.mock("@tedix/db/queries/cms-restore-fences", async (original) => {
+vi.mock("@tedix/db/queries/cms-restore-fences/permits", async (original) => {
 	const queries =
-		await original<typeof import("@tedix/db/queries/cms-restore-fences")>();
+		await original<
+			typeof import("@tedix/db/queries/cms-restore-fences/permits")
+		>();
 	return {
 		...queries,
 		enterCmsRestorePermit: vi.fn(queries.enterCmsRestorePermit),

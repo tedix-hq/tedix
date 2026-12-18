@@ -10,7 +10,7 @@ import type {
 	CollectionDeletionGuardInput,
 	CollectionDeletionGuardResult,
 } from "emdash";
-import { checkCmsRestoreWriteAdmission } from "@tedix/db/queries/cms-restore-fences";
+import { checkCmsRestoreWriteAdmission } from "@tedix/db/queries/cms-restore-fences/permits";
 import type { EmDashContext } from "./emdash-site-drill";
 import type {
 	EmDashDBStub,

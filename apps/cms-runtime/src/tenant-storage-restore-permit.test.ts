@@ -15,7 +15,7 @@ import {
 	getCmsRestoreFenceState,
 	releaseCmsRestoreFence,
 	reconcileCmsRestoreOuterPermits,
-} from "@tedix/db/queries/cms-restore-fences";
+} from "@tedix/db/queries/cms-restore-fences/fences";
 
 import { EmDashDB, type EmDashDBStub } from "./emdash-db";
 import { publishedFallback } from "./published-fallback";

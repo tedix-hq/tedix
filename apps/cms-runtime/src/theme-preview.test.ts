@@ -24,7 +24,7 @@ import { COMPRESSED_CMS_BUNDLE_KEY } from "@tedix/provisioning/cms-bundle";
 import { serveThemePreview, cleanupThemeCandidates } from "./theme-preview";
 import { themePreviewEntrypoint } from "./theme-preview-entrypoint";
 import { lookupOrg } from "./public-proxy";
-import { getCmsRestoreEpoch } from "@tedix/db/queries/cms-restore-fences";
+import { getCmsRestoreEpoch } from "@tedix/db/queries/cms-restore-fences/fences";
 import type { Env } from "./env";
 import type { OrgInfo } from "./public-proxy";
 import {
@@ -37,8 +37,10 @@ vi.mock("./public-proxy", async (original) => ({
 	getDb: vi.fn(),
 	lookupOrg: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/cms-restore-fences", async (original) => ({
-	...(await original<typeof import("@tedix/db/queries/cms-restore-fences")>()),
+vi.mock("@tedix/db/queries/cms-restore-fences/fences", async (original) => ({
+	...(await original<
+		typeof import("@tedix/db/queries/cms-restore-fences/fences")
+	>()),
 	getCmsRestoreEpoch: vi.fn(),
 }));
 vi.mock("./tenant-restore-fence", async (original) => ({

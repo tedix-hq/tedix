@@ -17,10 +17,12 @@ import {
 } from "./cms-deprovision-operations";
 import {
 	closeCmsRestoreFence,
+	releaseCmsRestoreFence,
+} from "./cms-restore-fences/fences";
+import {
 	enterCmsRestorePermit,
 	leaveCmsRestorePermit,
-	releaseCmsRestoreFence,
-} from "./cms-restore-fences";
+} from "./cms-restore-fences/permits";
 
 function countPermits(sqlite: DatabaseSync, siteId: string): number {
 	const row = sqlite

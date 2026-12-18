@@ -5,10 +5,8 @@ import { sweepCmsRestorePermitLeases } from "./cms-restore-permit-leases";
 import { cmsQueryDb, withCmsCoreStore, trackedCmsContext } from "./core-store";
 import { lookupOrg } from "./public-proxy";
 import { listActiveBundles } from "./tenant-bundles";
-import {
-	deleteExpiredCmsBundleRetentionPermits,
-	getCmsRestoreEpoch,
-} from "@tedix/db/queries/cms-restore-fences";
+import { deleteExpiredCmsBundleRetentionPermits } from "@tedix/db/queries/cms-restore-fences/permits";
+import { getCmsRestoreEpoch } from "@tedix/db/queries/cms-restore-fences/fences";
 import type { TenantBundle } from "@tedix/db/schema/tenant-bundles";
 import {
 	type CmsSiteDrillIdentity,

@@ -18,7 +18,7 @@ import {
 	claimCmsCaptureCronPause,
 	confirmCmsCaptureCronPause,
 	releaseCmsCaptureCronPause,
-} from "@tedix/db/queries/cms-restore-fences";
+} from "@tedix/db/queries/cms-restore-fences/capture-cron-pauses";
 import { listTenantBundles } from "@tedix/db/queries/tenant-bundles";
 import {
 	copyAndVerifyMediaObject,

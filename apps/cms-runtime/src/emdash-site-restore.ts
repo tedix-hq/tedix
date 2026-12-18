@@ -10,7 +10,7 @@ import {
 	closeCmsRestoreFence,
 	countCmsRestoreAdministrativePermitsForSite,
 	getCmsRestoreFenceState,
-} from "@tedix/db/queries/cms-restore-fences";
+} from "@tedix/db/queries/cms-restore-fences/fences";
 import {
 	cmsRecoveryPrefix,
 	isCmsRecoveryControl,

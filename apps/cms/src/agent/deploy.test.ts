@@ -3,7 +3,7 @@ import { createDbQueryClient } from "@tedix/db/query-client";
 import {
 	closeCmsRestoreFence,
 	getCmsRestoreFenceState,
-} from "@tedix/db/queries/cms-restore-fences";
+} from "@tedix/db/queries/cms-restore-fences/fences";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { rollback, listVersions, type DeployContext } from "./deploy";

@@ -2,10 +2,12 @@ import type { DbQueryClient } from "@tedix/db/query-client";
 import {
 	enterCmsRestorePermit,
 	leaveCmsRestorePermit,
+	type CmsRestorePermitParams,
+} from "@tedix/db/queries/cms-restore-fences/permits";
+import {
 	cmsRestoreLeasePermit,
 	renewCmsRestorePermitLease,
-	type CmsRestorePermitParams,
-} from "@tedix/db/queries/cms-restore-fences";
+} from "@tedix/db/queries/cms-restore-fences/leases";
 import { startRestorePermitLease } from "./restore-permit-lease";
 /** Share admission only; authentication and response creation still run per request. */
 export function publicRestorePermitEligible(request: Request): boolean {

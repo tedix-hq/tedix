@@ -15,7 +15,7 @@ import {
 	getCmsRestoreEpoch,
 	getCmsRestoreFenceState,
 	releaseCmsRestoreFence,
-} from "@tedix/db/queries/cms-restore-fences";
+} from "@tedix/db/queries/cms-restore-fences/fences";
 import {
 	type CmsAiSearchAdmissionService,
 	TenantAiSearch,

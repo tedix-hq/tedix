@@ -22,7 +22,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("cloudflare:workers", () => ({ WorkflowEntrypoint: class {} }));
 vi.mock("@tedix/db/client", () => ({ createDbClient: vi.fn(() => ({})) }));
-vi.mock("@tedix/db/queries/cms-restore-fences", () => ({
+vi.mock("@tedix/db/queries/cms-restore-fences/fences", () => ({
 	closeCmsRestoreFence: mocks.closeFence,
 	countCmsRestoreAdministrativePermitsForSite: mocks.countAdministrativePermits,
 	deleteCmsRestoreRuntimePermits: mocks.deleteRuntimePermits,

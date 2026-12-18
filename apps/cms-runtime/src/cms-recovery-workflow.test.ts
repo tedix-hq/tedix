@@ -16,7 +16,7 @@ vi.mock("@tedix/db/client", () => ({ createDbClient: vi.fn(() => ({})) }));
 vi.mock("@tedix/db/query-client", () => ({
 	createDbQueryClient: vi.fn(() => ({})),
 }));
-vi.mock("@tedix/db/queries/cms-restore-fences", () => ({
+vi.mock("@tedix/db/queries/cms-restore-fences/capture-cron-pauses", () => ({
 	abortCmsCaptureCronPause: capturePause.abort,
 	claimCmsCaptureCronPause: capturePause.claim,
 	confirmCmsCaptureCronPause: capturePause.confirm,

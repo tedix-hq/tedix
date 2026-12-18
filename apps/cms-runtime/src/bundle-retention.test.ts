@@ -7,7 +7,7 @@ import {
 import {
 	enterCmsRestorePermit,
 	leaveCompletedCmsScheduledPermit,
-} from "@tedix/db/queries/cms-restore-fences";
+} from "@tedix/db/queries/cms-restore-fences/permits";
 import type { TenantBundle } from "@tedix/db/schema/tenant-bundles";
 import { retainTenantBundles } from "./bundle-retention";
 
@@ -16,14 +16,17 @@ vi.mock("@tedix/db/queries/tenant-bundles", () => ({
 	listPrunableTenantBundles: vi.fn(),
 	listTenantBundles: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/cms-restore-fences", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/cms-restore-fences")
-	>()),
-	enterCmsRestorePermit: vi.fn(),
-	leaveCompletedCmsScheduledPermit: vi.fn(),
-	leaveCmsRestorePermit: vi.fn(),
-}));
+vi.mock(
+	"@tedix/db/queries/cms-restore-fences/permits",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/cms-restore-fences/permits")
+		>()),
+		enterCmsRestorePermit: vi.fn(),
+		leaveCompletedCmsScheduledPermit: vi.fn(),
+		leaveCmsRestorePermit: vi.fn(),
+	}),
+);
 
 beforeEach(() => vi.resetAllMocks());
 

@@ -10,7 +10,7 @@ import {
 	closeCmsRestoreFence,
 	getCmsRestoreFenceState,
 	releaseCmsRestoreFence,
-} from "@tedix/db/queries/cms-restore-fences";
+} from "@tedix/db/queries/cms-restore-fences/fences";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
 import * as coreClient from "@tedix/db/core-store/client";

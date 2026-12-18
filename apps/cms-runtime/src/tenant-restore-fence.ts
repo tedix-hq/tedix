@@ -3,10 +3,12 @@ import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import {
 	enterCmsRestorePermit,
 	leaveCmsRestorePermit,
+	type CmsRestorePermitParams,
+} from "@tedix/db/queries/cms-restore-fences/permits";
+import {
 	cmsRestoreLeasePermit,
 	renewCmsRestorePermitLease,
-	type CmsRestorePermitParams,
-} from "@tedix/db/queries/cms-restore-fences";
+} from "@tedix/db/queries/cms-restore-fences/leases";
 import type { EmDashDBStub } from "./emdash-db";
 import { runtimePermitId } from "./runtime-permit-owner";
 import {

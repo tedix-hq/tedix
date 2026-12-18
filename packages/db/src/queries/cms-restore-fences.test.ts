@@ -10,25 +10,31 @@ import {
 	abortCmsCaptureCronPause,
 	assertCmsCaptureCronPause,
 	claimCmsCaptureCronPause,
+	confirmCmsCaptureCronPause,
+	releaseCmsCaptureCronPause,
+} from "./cms-restore-fences/capture-cron-pauses";
+import {
 	checkCmsRestoreWriteAdmission,
+	deleteExpiredCmsBundleRetentionPermits,
+	enterCmsProvisioningPermit,
+	enterCmsRestorePermit,
+	leaveCompletedCmsScheduledPermit,
+	leaveCmsRestorePermit,
+} from "./cms-restore-fences/permits";
+import {
 	closeCmsRestoreFence,
 	countCmsRestoreAdministrativePermitsForSite,
 	deleteCmsRestoreRuntimePermits,
-	deleteExpiredCmsBundleRetentionPermits,
+	getCmsRestoreFenceState,
+	getCmsRestoreEpoch,
+	reconcileCmsRestoreOuterPermits,
+	releaseCmsRestoreFence,
+} from "./cms-restore-fences/fences";
+import {
 	deleteExpiredCmsRestorePermitLeases,
 	cmsRestoreLeasePermit,
 	renewCmsRestorePermitLease,
-	confirmCmsCaptureCronPause,
-	enterCmsProvisioningPermit,
-	enterCmsRestorePermit,
-	getCmsRestoreFenceState,
-	getCmsRestoreEpoch,
-	leaveCompletedCmsScheduledPermit,
-	leaveCmsRestorePermit,
-	reconcileCmsRestoreOuterPermits,
-	releaseCmsCaptureCronPause,
-	releaseCmsRestoreFence,
-} from "./cms-restore-fences";
+} from "./cms-restore-fences/leases";
 
 function countPermits(sqlite: DatabaseSync, siteId: string): number {
 	const row = sqlite

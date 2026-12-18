@@ -12,7 +12,7 @@ import {
 } from "./public-restore-permits";
 import { withCmsRestoreResponsePermit } from "./tenant-restore-fence";
 import { startRestorePermitLease } from "./restore-permit-lease";
-import { CMS_RESTORE_LEASE_SECONDS } from "@tedix/db/queries/cms-restore-fences";
+import { CMS_RESTORE_LEASE_SECONDS } from "@tedix/db/queries/cms-restore-fences/leases";
 
 const db = {} as never;
 const identity = { siteId: "site-one", slug: "one", restoreEpoch: 7 };

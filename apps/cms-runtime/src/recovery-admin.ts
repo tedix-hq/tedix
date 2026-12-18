@@ -6,11 +6,11 @@ import {
 import { CmsRestoreFenceUnavailableError } from "./tenant-restore-fence";
 import { cmsDb, cmsQueryDb } from "./core-store";
 import { getCmsDeprovisionOperation } from "@tedix/db/queries/cms-deprovision-operations";
+import { abortCmsCaptureCronPause } from "@tedix/db/queries/cms-restore-fences/capture-cron-pauses";
 import {
-	abortCmsCaptureCronPause,
 	enterCmsRecoveryPurgePermit,
 	leaveCmsRestorePermit,
-} from "@tedix/db/queries/cms-restore-fences";
+} from "@tedix/db/queries/cms-restore-fences/permits";
 import { getCmsSiteBySlug } from "@tedix/db/queries/cms-sites";
 import {
 	CMS_RECOVERY_DIGEST_ALGORITHM,
