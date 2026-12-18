@@ -1421,105 +1421,144 @@ describe("dispatcher admission", () => {
 		}
 	});
 
-	it("continues a run whose session was lost in a restart in the same checkout, with its commits", async () => {
-		const f = fixture();
-		f.items.splice(1);
-		f.control.uniqueAttempts = true;
-		f.control.heartbeatExpiry = true;
-		const git = (repo: string, ...args: string[]) =>
-			spawnSync("git", ["-C", repo, ...args], {
-				encoding: "utf8",
-			}).stdout.trim();
-		const checkouts: string[] = [];
-		f.deps.provision = (_source, destination) => {
-			checkouts.push(destination);
-			mkdirSync(destination, { recursive: true });
-			git(destination, "init", "-q");
+	it.each(["missing session", "CLI version change"] as const)(
+		"re-admits a restarted run after a %s in the same checkout, with its commits",
+		async (cause) => {
+			const f = fixture({
+				executor: cause === "missing session" ? "codex" : "opencode",
+			});
+			f.items.splice(1);
+			f.control.uniqueAttempts = true;
+			f.control.heartbeatExpiry = true;
+			const git = (repo: string, ...args: string[]) =>
+				spawnSync("git", ["-C", repo, ...args], {
+					encoding: "utf8",
+				}).stdout.trim();
+			const checkouts: string[] = [];
+			f.deps.provision = (_source, destination) => {
+				checkouts.push(destination);
+				mkdirSync(destination, { recursive: true });
+				git(destination, "init", "-q");
+				git(
+					destination,
+					"-c",
+					"user.name=t",
+					"-c",
+					"user.email=t@example.test",
+					"commit",
+					"-q",
+					"--allow-empty",
+					"-m",
+					"Base",
+				);
+				return destination;
+			};
+			f.deps.baseCommit = (repo) => git(repo, "rev-parse", "HEAD");
+			const recall = f.deps.recall!;
+			let runner!: ReturnType<typeof f.restart>;
+			f.deps.recall = async (...args) => {
+				runner.stop();
+				return recall(...args);
+			};
+			runner = f.restart();
+			await runner.tick();
+			await runner.drain();
+			const path = join(f.dir, `${item(1).id}-2.json`);
+			const saved = JSON.parse(readFileSync(path, "utf8"));
+			expect(saved).toMatchObject({
+				phase: "admitted",
+				firstTurnPending: true,
+			});
+			writeFileSync(join(saved.repo, "change.txt"), "work\n");
+			git(saved.repo, "add", "change.txt");
 			git(
-				destination,
+				saved.repo,
 				"-c",
 				"user.name=t",
 				"-c",
 				"user.email=t@example.test",
 				"commit",
 				"-q",
-				"--allow-empty",
 				"-m",
-				"Base",
+				"Fictional change before the restart",
 			);
-			return destination;
-		};
-		f.deps.baseCommit = (repo) => git(repo, "rev-parse", "HEAD");
-		const recall = f.deps.recall!;
-		let runner!: ReturnType<typeof f.restart>;
-		f.deps.recall = async (...args) => {
-			runner.stop();
-			return recall(...args);
-		};
-		runner = f.restart();
-		await runner.tick();
-		await runner.drain();
-		const path = join(f.dir, `${item(1).id}-2.json`);
-		const saved = JSON.parse(readFileSync(path, "utf8"));
-		expect(saved).toMatchObject({ phase: "admitted", firstTurnPending: true });
-		writeFileSync(join(saved.repo, "change.txt"), "work\n");
-		git(saved.repo, "add", "change.txt");
-		git(
-			saved.repo,
-			"-c",
-			"user.name=t",
-			"-c",
-			"user.email=t@example.test",
-			"commit",
-			"-q",
-			"-m",
-			"Fictional change before the restart",
-		);
 
-		f.deps.recall = recall;
-		f.control.history.data = [
-			{
-				id: saved.attemptId,
-				externalSessionKey: saved.session,
-				outcome: null,
-				expiresAt: new Date(Date.now() + 300_000).toISOString(),
-				metadata: { dispatchVersion: 2 },
-			},
-		];
-		const thread = f.deps.thread!;
-		f.deps.thread = async (...args) => {
-			if (args[3]) throw new Error("Claude session not found");
-			return thread(...args);
-		};
-		const replacement = f.restart();
-		await replacement.tick();
-		await replacement.drain();
-		const settle = f.events.find((e) => e.verb === "settle")!.args;
-		expect(settle[settle.indexOf("--outcome") + 1]).toBe("expired");
-		const note = settle[settle.indexOf("--note") + 1]!;
-		expect(note).toContain("Fictional change before the restart");
-		expect(note).toContain("change.txt");
-		const log = readFileSync(join(f.dir, "dispatcher.log"), "utf8");
-		expect(log).toContain('"event":"restart-session-lost"');
-		expect(log).not.toContain("clean retry");
+			f.deps.recall = recall;
+			f.control.history.data = [
+				{
+					id: saved.attemptId,
+					externalSessionKey: saved.session,
+					outcome: null,
+					expiresAt: new Date(Date.now() + 300_000).toISOString(),
+					metadata: { dispatchVersion: 2 },
+				},
+			];
+			const thread = f.deps.thread!;
+			if (cause === "missing session") {
+				f.deps.thread = async (...args) => {
+					if (args[3]) throw new Error("Provider session not found");
+					return thread(...args);
+				};
+			} else {
+				f.deps.thread = async (...args) => {
+					const prepared = await thread(...args);
+					prepared.thread.cliVersion = "1.2.4";
+					return prepared;
+				};
+				const cli = f.deps.cli!;
+				f.deps.cli = async (args, env) => {
+					if (
+						args[4] === "agent" &&
+						args[5] === "start" &&
+						env.TEDIX_AGENT_SESSION === saved.session &&
+						args[args.indexOf("--agent-harness-version") + 1] === "1.2.4"
+					)
+						throw new CliReadError(
+							"A session key is immutable: harness version changed",
+							"immutable_session_conflict",
+						);
+					return cli(args, env);
+				};
+			}
+			const replacement = f.restart();
+			await replacement.tick();
+			await replacement.drain();
+			const settle = f.events.find((e) => e.verb === "settle")!.args;
+			expect(settle[settle.indexOf("--outcome") + 1]).toBe("expired");
+			const note = settle[settle.indexOf("--note") + 1]!;
+			expect(note).toContain("Fictional change before the restart");
+			expect(note).toContain("change.txt");
+			const log = readFileSync(join(f.dir, "dispatcher.log"), "utf8");
+			expect(log).toContain('"event":"restart-session-lost"');
+			expect(log).not.toContain('"event":"run-failed"');
+			expect(log).not.toContain("clean retry");
 
-		f.control.history.data = [
-			{
-				id: saved.attemptId,
-				externalSessionKey: saved.session,
-				outcome: "expired",
-				summary: note,
-				metadata: { dispatchVersion: 2 },
-			},
-		];
-		await replacement.tick();
-		await until(() => f.releases.length === 1);
-		expect(checkouts).toEqual([saved.repo]);
-		expect(f.briefs[0]).toContain(`Reuse the retained worktree ${saved.repo}`);
-		expect(f.briefs[0]).toContain("Fictional change before the restart");
-		f.releases[0]!();
-		await replacement.drain();
-	});
+			f.control.history.data = [
+				{
+					id: saved.attemptId,
+					externalSessionKey: saved.session,
+					outcome: "expired",
+					summary: note,
+					metadata: { dispatchVersion: 2 },
+				},
+			];
+			await replacement.tick();
+			await until(() => f.releases.length === 1);
+			try {
+				const retried = readReceipt(f.dir);
+				expect(retried.attemptId).not.toBe(saved.attemptId);
+				expect(retried.session).not.toBe(saved.session);
+				expect(checkouts).toEqual([saved.repo]);
+				expect(f.briefs[0]).toContain(
+					`Reuse the retained worktree ${saved.repo}`,
+				);
+				expect(f.briefs[0]).toContain("Fictional change before the restart");
+			} finally {
+				f.releases[0]!();
+				await replacement.drain();
+			}
+		},
+	);
 
 	it("ends a resume whose renewed Attempt lease is already over as a fallback, not a failed run", async () => {
 		const f = fixture();

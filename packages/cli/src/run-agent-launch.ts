@@ -370,7 +370,7 @@ export async function launchRunAgent(
 				)
 					throw error;
 				if (adopted)
-					throw new RestartResumeFallback(
+					throw new RestartSessionLost(
 						`${executor}'s CLI version or model changed for the admitted session`,
 					);
 				if (runner.stopping) throw new RunnerStoppingError();
