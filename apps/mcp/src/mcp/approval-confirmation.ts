@@ -109,6 +109,12 @@ export async function requestDestructiveConfirmation(
 	}
 
 	if (modern) {
+		emitGovernanceAuditEvent(
+			agent,
+			tool,
+			"destructive_denied",
+			"elicitation_unsupported_modern",
+		);
 		return approvalFailure(
 			`Action "${tool.toolId}" requires approval. Use an elicitation-capable client and a separate Code Mode call before any other tool dispatch. No side effect was executed.`,
 		);

@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import * as analytics from "./utils/analytics";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+import {
+	MCP_CLIENT_CAPABILITIES_META_KEY,
+	MCP_MODERN_PROTOCOL_VERSION,
+	MCP_PROTOCOL_VERSION_META_KEY,
+} from "@tedix/mcp-shared/protocol";
 import { callToolResultText } from "./governance";
 import { requireDestructiveToolApproval } from "./destructive-approval";
 import { textToolRequestBinding } from "./destructive-approval-schema";
@@ -47,6 +52,56 @@ describe("destructive tool approval", () => {
 			expect.stringContaining("denied before side effect"),
 		);
 		warn.mockRestore();
+	});
+
+	it("audits a modern client's denial once when form elicitation is unavailable", async () => {
+		const audit = vi
+			.spyOn(analytics, "emitMcpAuditEvent")
+			.mockImplementation(() => {});
+		try {
+			const result = await requireDestructiveToolApproval(
+				{
+					...approvalContext(vi.fn()),
+					env: {} as CloudflareEnv,
+					ctx: { waitUntil: vi.fn() } as unknown as ExecutionContext,
+					appId: "app-1",
+					app: {
+						id: "app-1",
+						name: "Test app",
+						slug: "test-app",
+						domain: "example.test",
+						organizationId: "org-1",
+					},
+				},
+				tool,
+				{ destructiveHint: true },
+				{
+					extra: {
+						_meta: {
+							[MCP_PROTOCOL_VERSION_META_KEY]: MCP_MODERN_PROTOCOL_VERSION,
+							[MCP_CLIENT_CAPABILITIES_META_KEY]: {},
+						},
+					},
+				},
+			);
+
+			expect(result?.isError).toBe(true);
+			expect(audit).toHaveBeenCalledExactlyOnceWith(
+				expect.anything(),
+				expect.objectContaining({
+					toolName: tool.toolId,
+					success: false,
+					errorCode: "DESTRUCTIVE_GATE_DENIED",
+					metadata: expect.objectContaining({
+						governance: "destructive_denied",
+						reason: "elicitation_unsupported_modern",
+					}),
+				}),
+				expect.any(Function),
+			);
+		} finally {
+			audit.mockRestore();
+		}
 	});
 
 	it("does not accept a caller-supplied dryRun as proof that a destructive tool is a preview", async () => {
