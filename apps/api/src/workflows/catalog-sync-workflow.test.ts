@@ -3,6 +3,7 @@ import { NonRetryableError } from "cloudflare:workflows";
 import type { DbClient } from "@tedix/db/client";
 import type { SyncCatalogAppInput } from "@tedix/db/queries/catalog/upsert-sync";
 import { normalizeCatalogAssetsForInput } from "./catalog-assets";
+import { readR2Json } from "./catalog-sync-files";
 import {
 	captureSnapshotArchive,
 	markUnchangedListingsSeen,
@@ -18,14 +19,24 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-function storedSnapshot(body: string): CloudflareEnv {
+function storedR2Json(body: string): CloudflareEnv {
 	return {
 		R2_BUCKET: { get: async () => new Response(body) },
 	} as unknown as CloudflareEnv;
 }
 
+it.each(["not json", "null", "[]", "42"])(
+	"fails an R2 catalog file containing %s with a path-specific non-retryable error",
+	async (body) => {
+		const path = "catalog/registry_servers.json";
+		const result = readR2Json(storedR2Json(body), path);
+		await expect(result).rejects.toBeInstanceOf(NonRetryableError);
+		await expect(result).rejects.toThrow(path);
+	},
+);
+
 it("fails the capture step without retrying when the stored archive is null", async () => {
-	const env = storedSnapshot("null");
+	const env = storedR2Json("null");
 	const capture = captureSnapshotArchive(env, {
 		snapshotKey: "snapshot.json",
 		provenanceKey: "supplier",
@@ -42,13 +53,17 @@ it("fails the capture step without retrying when the stored archive is null", as
 
 it("rejects malformed changed and unchanged parts before the database is used", async () => {
 	const db = {} as DbClient;
-	const env = storedSnapshot("[null]");
-	await expect(
+	const env = storedR2Json("[null]");
+	const results = [
 		syncSnapshotBatch(env, db, "snapshot.json", "supplier", 0),
-	).rejects.toBeInstanceOf(NonRetryableError);
-	await expect(
 		markUnchangedListingsSeen(env, db, "snapshot.json", 0, []),
-	).rejects.toBeInstanceOf(NonRetryableError);
+	];
+	await Promise.all(
+		results.map(async (result) => {
+			await expect(result).rejects.toBeInstanceOf(NonRetryableError);
+			await expect(result).rejects.toThrow("Snapshot archive is malformed");
+		}),
+	);
 });
 
 it("reuses unavailable snapshot logos and favicons across runs and tries a changed logo URL", async () => {

@@ -34,7 +34,7 @@ import {
 	snapshotPartKey,
 } from "./catalog-snapshot-parts";
 import { runCatalogSyncBatch } from "./catalog-sync-batch";
-import { readR2Json } from "./catalog-sync-files";
+import { readR2JsonValue } from "./catalog-sync-files";
 
 const snapshotArchiveSchema = z.object({
 	inputHash: z.string().optional(),
@@ -204,8 +204,9 @@ export async function syncSnapshotBatch(
 	index: number,
 ) {
 	const { part, start, end } = locateSnapshotBatch(index);
-	const partItems = await readSnapshotJson(() =>
-		readR2Json(env, snapshotPartKey(snapshotKey, part)),
+	const partItems = await readR2JsonValue(
+		env,
+		snapshotPartKey(snapshotKey, part),
 	);
 	if (!Array.isArray(partItems))
 		throw new NonRetryableError("Snapshot archive is malformed");
@@ -255,9 +256,7 @@ export async function markUnchangedListingsSeen(
 	removalSources: Source[],
 ) {
 	const parsed = seenPartSchema.safeParse(
-		await readSnapshotJson(() =>
-			readR2Json(env, seenPartKey(snapshotKey, part)),
-		),
+		await readR2JsonValue(env, seenPartKey(snapshotKey, part)),
 	);
 	if (!parsed.success)
 		throw new NonRetryableError("Snapshot archive is malformed");

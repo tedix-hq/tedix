@@ -1,4 +1,5 @@
 import { NonRetryableError } from "cloudflare:workflows";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { DbClient } from "@tedix/db/client";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { syncCatalogMcpTools } from "@tedix/db/queries/catalog/catalog-tool-sync";
@@ -296,12 +297,27 @@ export async function readR2Json(
 	env: CloudflareEnv,
 	filePath: string,
 ): Promise<Record<string, unknown>> {
+	const data = await readR2JsonValue(env, filePath);
+	if (!isRecord(data)) {
+		throw new NonRetryableError(`Expected a JSON object in R2: ${filePath}`);
+	}
+	return data;
+}
+
+export async function readR2JsonValue(
+	env: CloudflareEnv,
+	filePath: string,
+): Promise<unknown> {
 	const obj = await env.R2_BUCKET.get(filePath);
 	if (!obj) {
 		throw new NonRetryableError(`File not found in R2: ${filePath}`);
 	}
 	const text = await obj.text();
-	return JSON.parse(text);
+	try {
+		return JSON.parse(text);
+	} catch {
+		throw new NonRetryableError(`Invalid JSON in R2: ${filePath}`);
+	}
 }
 
 /**
