@@ -26,14 +26,27 @@ export function WorkGroupSelect({
 	if (selectedId && !labels.has(selectedId)) {
 		labels.set(selectedId, "Selected work group");
 	}
-	if (groups.hasNextPage) labels.set("more", "Load more groups");
+	if (groups.isPending || groups.isFetchingNextPage) {
+		labels.set("loading", "Loading work groups…");
+	} else if (groups.isError) {
+		labels.set("retry", "Couldn’t load work groups. Retry");
+	} else if (groups.hasNextPage) {
+		labels.set("more", "Load more groups");
+	}
 	return (
 		<Select
 			value={value ?? "all"}
 			items={Object.fromEntries(labels)}
 			onValueChange={(next) => {
-				if (next === "more") void groups.fetchNextPage();
-				else onChange(next && next !== "all" ? next : undefined);
+				if (next === "retry") {
+					void (groups.isFetchNextPageError
+						? groups.fetchNextPage()
+						: groups.refetch());
+				} else if (next === "more") {
+					void groups.fetchNextPage();
+				} else {
+					onChange(next && next !== "all" ? next : undefined);
+				}
 			}}
 		>
 			<SelectTrigger aria-label="Work group" className="w-full sm:w-48">
@@ -41,7 +54,7 @@ export function WorkGroupSelect({
 			</SelectTrigger>
 			<SelectContent>
 				{Array.from(labels, ([id, label]) => (
-					<SelectItem key={id} value={id}>
+					<SelectItem key={id} value={id} disabled={id === "loading"}>
 						{label}
 					</SelectItem>
 				))}
