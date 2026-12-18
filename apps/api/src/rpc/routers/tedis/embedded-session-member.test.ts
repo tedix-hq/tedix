@@ -46,7 +46,7 @@ const input = {
 	allowedOrigin: "https://acme.os.tedix.dev",
 	conversationId: "11111111-1111-4111-8111-111111111111",
 	hostOrganizationId: ORG,
-	hostUserId: "member",
+	hostUserId: "member@example.test",
 	surface: "os" as const,
 };
 const context = (): BaseContext =>
@@ -85,9 +85,25 @@ describe("member embedded session admission", () => {
 			expectedTediId: TEDI,
 			secret: SECRET,
 		});
-		expect(claims.tediId).toBe(TEDI);
+		expect(claims).toMatchObject({
+			tediId: TEDI,
+			hostOrganizationId: ORG,
+			hostUserId: "member",
+			sub: "host:member",
+		});
 		expect(session.tediSelection?.tedis).toEqual([{ id: TEDI, name: "Acme" }]);
 		expect(mocks.getTedis).toHaveBeenCalledWith(expect.anything(), ORG);
+	});
+
+	it("rejects an OS session for a different host organization", async () => {
+		await expect(
+			call(
+				createEmbeddedSessionProcedure,
+				{ ...input, hostOrganizationId: "foreign-org" },
+				{ context: context() },
+			),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(mocks.getOrganization).not.toHaveBeenCalled();
 	});
 
 	it("rejects a tedi owned by another organization", async () => {

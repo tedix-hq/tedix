@@ -234,6 +234,17 @@ export const createEmbeddedSessionProcedure =
 					);
 				return issueEmbeddedSession(context, tedi, input);
 			}
+			const userSub = context.user?.sub;
+			if (context.authType !== "user" || !userSub)
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"OS embedded sessions require a signed-in user",
+				);
+			if (input.hostOrganizationId !== tedi.organizationId)
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"OS embedded session host organization must match the tedi's organization",
+				);
 			const organization = await getOrganizationById(
 				context.db,
 				tedi.organizationId,
@@ -249,7 +260,7 @@ export const createEmbeddedSessionProcedure =
 						hostOrganizationId: input.hostOrganizationId,
 						contextOrganizationId: context.organizationId,
 						tediOrganizationId: tedi.organizationId,
-						userSub: context.user?.sub,
+						userSub,
 					}) ?? undefined;
 				if (!assertedRoute)
 					throw createError(
@@ -275,12 +286,8 @@ export const createEmbeddedSessionProcedure =
 			return {
 				...(await issueEmbeddedSession(context, tedi, {
 					...input,
-					...(assertedRoute
-						? {
-								hostUserId: context.user!.sub,
-								portableRoute: assertedRoute,
-							}
-						: {}),
+					hostUserId: userSub,
+					portableRoute: assertedRoute,
 					...(modelSelection?.defaultRef
 						? { defaultModelRef: modelSelection.defaultRef }
 						: {}),
