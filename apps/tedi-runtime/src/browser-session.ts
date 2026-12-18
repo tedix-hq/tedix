@@ -35,7 +35,7 @@ import {
 	type PersistentBrowserEgress,
 	persistentBrowserEgress,
 } from "./browser-egress-policy";
-import { readDesktopNightlyRelease } from "./desktop-nightly-release";
+import { readReleaseManifest } from "./release-manifest-read";
 
 /** Prefixed to the SDK notice so the model knows a login may be gone. */
 export const BROWSER_RESTARTED_NOTE =
@@ -513,7 +513,7 @@ export function governBrowserTools(
 			...(name === "browser_markdown" &&
 			typeof definition.description === "string"
 				? {
-						description: `${definition.description} For https://downloads.tedix.dev/desktop/nightly/latest.json, check the release verification status before reporting the current Desktop Nightly version. An unverified result has no current version.`,
+						description: `${definition.description} Reads of https://downloads.tedix.dev/desktop/nightly/latest.json and https://downloads.tedix.dev/latest.json verify the published version and sourceSha without consuming browser allowance, even at zero remaining calls. Report a current version only when status is verified.`,
 					}
 				: {}),
 			...(gates.approvalRequired ? { needsApproval: true } : {}),
@@ -547,6 +547,10 @@ export function governBrowserTools(
 									`Browser egress denied (${egress.reason}${egress.hostname ? `: ${egress.hostname}` : ""})`,
 								);
 							}
+							if (name === "browser_markdown") {
+								const release = await readReleaseManifest(input);
+								if (release) return gates.retain(release);
+							}
 							try {
 								gates.consumeBudget();
 							} catch (error) {
@@ -554,12 +558,7 @@ export function governBrowserTools(
 								await gates.onBudgetExhausted?.(name, error.usage);
 								return browserBudgetExhaustedResult(name, error.usage);
 							}
-							const release =
-								name === "browser_markdown"
-									? await readDesktopNightlyRelease(input)
-									: undefined;
-							const result =
-								release ?? (await execute(input as never, options as never));
+							const result = await execute(input as never, options as never);
 							return interactive ? result : gates.retain(result);
 						},
 					}

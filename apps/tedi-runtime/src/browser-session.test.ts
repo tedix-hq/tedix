@@ -250,10 +250,18 @@ assert.equal(
 	"dynamic",
 );
 
-// The Nightly pointer never falls back to Browser Run's cached Markdown.
+// The two release pointers work at zero allowance and never fall back to Browser Run.
 {
-	const base = "https://downloads.tedix.dev/desktop/nightly";
+	const downloads = "https://downloads.tedix.dev";
+	const base = `${downloads}/desktop/nightly`;
 	const latestUrl = `${base}/latest.json`;
+	const cliUrl = `${downloads}/latest.json`;
+	const cli = {
+		schemaVersion: 1,
+		version: "0.45.527",
+		sourceSha: "a".repeat(40),
+	};
+	const cliManifest = `${downloads}/releases/${cli.version}/manifest.json`;
 	const current = {
 		schemaVersion: 1,
 		version: "0.1.123-nightly.20261217.7",
@@ -278,7 +286,14 @@ assert.equal(
 		hostnamePolicies: [],
 		enforceTakeover: async () => {},
 		onEgressDenied: async () => {},
-		consumeBudget: () => {},
+		consumeBudget: () => {
+			throw new BrowserBudgetExceededError({
+				day: "2026-12-18",
+				limit: 50,
+				remaining: 0,
+				used: 50,
+			});
+		},
 		retain: async (result: unknown) => result,
 	};
 	const read = (url = latestUrl, overrides: Partial<typeof gates> = {}) =>
@@ -296,6 +311,18 @@ assert.equal(
 				requests.push(url);
 				assert.equal(init?.cache, "no-store");
 				assert.equal(init?.redirect, "manual");
+				if (url.pathname === "/latest.json") {
+					assert.ok(url.searchParams.get("_fresh"));
+					return Response.json(
+						{ ...cli, manifestUrl: cliManifest },
+						{
+							headers: {
+								"cache-control": "public, max-age=300, must-revalidate",
+							},
+						},
+					);
+				}
+				if (url.href === cliManifest) return Response.json(cli);
 				if (url.pathname.endsWith("/latest.json")) {
 					assert.ok(url.searchParams.get("_fresh"));
 					return Response.json(
@@ -319,6 +346,12 @@ assert.equal(
 		assert.equal(result.sourceSha, current.sourceSha);
 		assert.equal(result.manifestUrl, manifestUrlFor(current.version));
 
+		const cliResult = (await read(cliUrl)) as Record<string, unknown>;
+		assert.equal(cliResult.status, "verified");
+		assert.equal(cliResult.version, cli.version);
+		assert.equal(cliResult.sourceSha, cli.sourceSha);
+		assert.equal(cliResult.manifestUrl, cliManifest);
+
 		latest = old;
 		const mismatch = (await read()) as Record<string, unknown>;
 		assert.equal(mismatch.status, "unverified");
@@ -330,18 +363,23 @@ assert.equal(
 		assert.equal(stale.status, "unverified");
 		assert.match(String(stale.reason), /cache-bypassing/);
 		assert.equal(stale.version, undefined);
-		assert.equal(requests.length, 5);
-		assert.equal(new Set([0, 2, 4].map((i) => requests[i]?.search)).size, 3);
-		assert.equal(browserCalls, 0);
+		assert.equal(requests.length, 7);
+		assert.equal(new Set([0, 4, 6].map((i) => requests[i]?.search)).size, 3);
 
 		await assert.rejects(
 			governBrowserTools(tools, { ...gates, hostnamePolicies: allowHttpbin })
 				.browser_markdown!.execute!({ url: latestUrl } as never, {} as never),
 			/Browser egress denied/,
 		);
-		await read("https://example.com/latest.json");
-		assert.equal(browserCalls, 1);
-		assert.equal(requests.length, 5);
+		for (const otherUrl of [
+			"https://example.com/latest.json",
+			`${downloads}/desktop/latest.json`,
+		]) {
+			const blocked = (await read(otherUrl)) as Record<string, unknown>;
+			assert.equal(blocked.status, "browser_budget_exhausted");
+		}
+		assert.equal(browserCalls, 0);
+		assert.equal(requests.length, 7);
 	} finally {
 		globalThis.fetch = realFetch;
 	}

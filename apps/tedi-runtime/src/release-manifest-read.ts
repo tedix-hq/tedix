@@ -1,23 +1,16 @@
 import { readBytesCapped } from "@tedix/worker-kit/capped-body";
 import { z } from "zod";
 
-const releaseBase = "https://downloads.tedix.dev/desktop/nightly";
-const latestUrl = `${releaseBase}/latest.json`;
+const downloads = "https://downloads.tedix.dev";
+const nightlyBase = `${downloads}/desktop/nightly`;
 const manifestSchema = z.object({
 	schemaVersion: z.literal(1),
-	version: z.string().regex(/^\d+\.\d+\.\d+-nightly\.\d{8}\.(?:0|[1-9]\d*)$/),
+	version: z.string().max(80),
 	sourceSha: z.string().regex(/^[0-9a-f]{40}$/),
 });
 const latestSchema = manifestSchema.extend({ manifestUrl: z.string() });
-
-function unverified(reason: string) {
-	return {
-		status: "unverified" as const,
-		latestUrl,
-		reason,
-		note: "Do not report a current Desktop Nightly version from this read.",
-	};
-}
+const nightlyVersion = /^\d+\.\d+\.\d+-nightly\.\d{8}\.(?:0|[1-9]\d*)$/;
+const cliVersion = /^\d+\.\d+\.\d+$/;
 
 async function readReleaseJson(response: Response, signal: AbortSignal) {
 	const bytes = await readBytesCapped(response, 32 * 1024, signal);
@@ -25,12 +18,23 @@ async function readReleaseJson(response: Response, signal: AbortSignal) {
 	return JSON.parse(new TextDecoder().decode(bytes)) as unknown;
 }
 
-/** Only the first-party Nightly pointer gets a direct, anonymous read. */
-export async function readDesktopNightlyRelease(input: unknown) {
+/** Direct, anonymous reads for the two first-party release pointers only. */
+export async function readReleaseManifest(input: unknown) {
 	const rawUrl = (input as { url?: unknown } | null)?.url;
 	if (typeof rawUrl !== "string") return;
 	const url = URL.parse(rawUrl);
-	if (!url || `${url.origin}${url.pathname}` !== latestUrl) return;
+	if (url?.origin !== downloads) return;
+	const nightly = url.pathname === "/desktop/nightly/latest.json";
+	if (!nightly && url.pathname !== "/latest.json") return;
+
+	const releaseBase = nightly ? nightlyBase : downloads;
+	const latestUrl = `${releaseBase}/latest.json`;
+	const unverified = (reason: string) => ({
+		status: "unverified" as const,
+		latestUrl,
+		reason,
+		note: `Do not report a current ${nightly ? "Desktop Nightly" : "CLI"} version from this read.`,
+	});
 
 	const signal = AbortSignal.timeout(10_000);
 	const request: RequestInit = {
@@ -54,12 +58,14 @@ export async function readDesktopNightlyRelease(input: unknown) {
 		if (
 			(age !== null && age !== "0") ||
 			(cacheStatus !== null && !/^(DYNAMIC|BYPASS|MISS)$/i.test(cacheStatus)) ||
-			!/(?:^|,)\s*no-store\s*(?:,|$)/i.test(cacheControl)
+			(nightly && !/(?:^|,)\s*no-store\s*(?:,|$)/i.test(cacheControl))
 		) {
 			await pointer.body?.cancel();
 			return unverified("latest.json did not confirm a cache-bypassing read.");
 		}
 		const latest = latestSchema.parse(await readReleaseJson(pointer, signal));
+		if (!(nightly ? nightlyVersion : cliVersion).test(latest.version))
+			return unverified("latest.json did not contain a valid release version.");
 		// Construct the only allowed second URL. Never follow a feed-supplied
 		// destination or redirect to another host.
 		const manifestUrl = `${releaseBase}/releases/${latest.version}/manifest.json`;
