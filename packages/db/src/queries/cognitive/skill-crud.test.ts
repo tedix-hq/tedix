@@ -2,9 +2,11 @@ import { DatabaseSync } from "node:sqlite";
 import { it, expect, vi } from "vite-plus/test";
 import { createDbClient } from "../../client";
 import { createD1Facade } from "../../test/d1-facade";
+import { isUniqueConstraintError } from "../../utils/unique-constraint";
 import type { DbClient } from "../../client";
 import { createSkillEntry, listRankableSkillEntries } from "./skill-crud";
-it("revalidates tenant, readability, and lifecycle for rankable IDs on D1", async () => {
+
+function createSkillFixture() {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec(`CREATE TABLE skill_entries (
 				id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, tedi_id TEXT,
@@ -21,7 +23,14 @@ it("revalidates tenant, readability, and lifecycle for rankable IDs on D1", asyn
 				review_flag_reason TEXT, pace_layer TEXT NOT NULL DEFAULT 'innovation',
 				proposed_by_tedi_id TEXT, created_at TEXT, updated_at TEXT
 			);
+			CREATE UNIQUE INDEX uniq_skill_entries_org_slug
+				ON skill_entries (organization_id, slug);
 			`);
+	return { sqlite, db: createDbClient(createD1Facade(sqlite)) };
+}
+
+it("revalidates tenant, readability, and lifecycle for rankable IDs on D1", async () => {
+	const { sqlite, db } = createSkillFixture();
 	const insert = sqlite.prepare(
 		"INSERT INTO skill_entries(id,organization_id,tedi_id,title,content,visibility,lifecycle_state) VALUES(?,?,?,?,?,?,?)",
 	);
@@ -33,7 +42,6 @@ it("revalidates tenant, readability, and lifecycle for rankable IDs on D1", asyn
 		["e", "org", null, "E", "", "org", "draft"],
 	])
 		insert.run(...row);
-	const db = createDbClient(createD1Facade(sqlite));
 	expect(
 		(
 			await listRankableSkillEntries(db, "org", "tedi", [
@@ -51,6 +59,37 @@ it("revalidates tenant, readability, and lifecycle for rankable IDs on D1", asyn
 		listRankableSkillEntries(db, "org", "tedi", Array(41).fill("a")),
 	).rejects.toThrow();
 	sqlite.close();
+});
+
+it("rejects a conflicting explicit slug but suffixes a conflicting title-derived slug on D1", async () => {
+	const { sqlite, db } = createSkillFixture();
+	const skill = {
+		organizationId: "org",
+		title: "My Skill",
+		content: "",
+		mcpAppBindings: null,
+	};
+	try {
+		await createSkillEntry(db, {
+			...skill,
+			id: crypto.randomUUID(),
+			slug: "my-skill",
+		});
+		await expect(
+			createSkillEntry(db, {
+				...skill,
+				id: crypto.randomUUID(),
+				slug: "my-skill",
+			}),
+		).rejects.toSatisfy(isUniqueConstraintError);
+		const created = await createSkillEntry(db, {
+			...skill,
+			id: "12345678-aaaa-bbbb-cccc-1234567890ab",
+		});
+		expect(created.slug).toBe("my-skill-12345678");
+	} finally {
+		sqlite.close();
+	}
 });
 
 it("retries createSkillEntry once with a suffixed slug when the driver reports Postgres 23505 under a Drizzle wrapper", async () => {

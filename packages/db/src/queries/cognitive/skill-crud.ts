@@ -100,7 +100,7 @@ export async function createSkillEntry(
 	} catch (err) {
 		// If the unique index trips (concurrent insert with the same auto-slug),
 		// fall back to a UUID-suffixed slug and retry once.
-		if (isUniqueConstraintError(err) && entry.title) {
+		if (!entry.slug && entry.title && isUniqueConstraintError(err)) {
 			const fallbackSlug = `${slugify(entry.title)}-${id.slice(0, 8)}`;
 			const [created] = await db
 				.insert(skillEntries)
