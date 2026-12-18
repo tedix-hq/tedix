@@ -250,8 +250,8 @@ repeating a change.
 
 ## What self-hosting needs
 
-Workspaces are part of the tenant product, not an add-on: the same
-installation that serves Tedix OS hosts them. An installation needs:
+Your organization's workspaces run on the same installation as Tedix OS.
+A self-hosted installation needs:
 
 - the Cloudflare products its installation manifest declares — the paid
   Workers plan covers what workspaces use; see

@@ -5,7 +5,7 @@ title: "Telemetry and network contact"
 topic: "Operations"
 resource_type: reference
 description: "What the Tedix CLI, Workers and widget collect, where it goes, and how to turn it off or point it elsewhere."
-summary: "Telemetry disclosure for the tenant product and CLI"
+summary: "Telemetry for Tedix Cloud, self-hosted Tedix, and the CLI"
 read_when:
   - Evaluating what a Tedix installation sends outside your account
   - Disabling widget or OS analytics
@@ -16,9 +16,9 @@ visibility: public
 
 # Telemetry and network contact
 
-The tenant product and CLI send no unsolicited install, usage, or crash reports
-to Tedix. Their operational analytics stay in the installation operator's
-Cloudflare account.
+Tedix installations and the CLI send no unsolicited install, usage, or crash
+reports to Tedix. Operational analytics stay in the installation operator's
+Cloudflare account. For Tedix Cloud, Tedix is the operator.
 
 What self-hosters do need to know is that several **default endpoints point at
 Tedix Cloud**. They carry your own requests, not telemetry, but a
@@ -60,9 +60,9 @@ below means that file.
 
 ## What is never collected
 
-- The tenant product and CLI send no unsolicited usage, install, or crash
+- Tedix installations and the CLI send no unsolicited usage, install, or crash
   reports to Tedix.
-- The tenant product and CLI do not include third-party analytics,
+- Tedix installations and the CLI do not include third-party analytics,
   advertising, or error-reporting services.
 - The CLI contacts the release server when you run `tedix update`,
   `tedix update --check`, `tedix doctor`, or `tedix setup`. The one background
