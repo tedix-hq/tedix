@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
+import { listWorkItemEvents } from "@tedix/db/queries/work-items/events";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
@@ -10,7 +11,7 @@ vi.mock("../services/work-proposal-judgment", () => ({
 	judgeWorkProposal: judge,
 }));
 
-it("accepts only the routine proposal, links its duplicate, holds risky ones and skips disabled organizations", async () => {
+it("accepts routine Work, links duplicates, holds risky or malformed proposals and skips disabled organizations", async () => {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const binding = createD1Facade(sqlite);
 	const env = { DB: binding } as unknown as CloudflareEnv;
@@ -83,13 +84,48 @@ it("accepts only the routine proposal, links its duplicate, holds risky ones and
 		at,
 		at,
 	);
+	insert.run(
+		"f-invalid-cycle",
+		"org",
+		"project",
+		"Publish the billing report",
+		done,
+		"low",
+		at,
+		at,
+	);
+	sqlite.exec(`
+		UPDATE work_items SET metadata = '{"factoryCycle":null}'
+		WHERE id = 'f-invalid-cycle'
+	`);
 	judge
 		.mockResolvedValueOnce({ choice: "accept", score: 0.96, decider: "Clef" })
 		.mockResolvedValueOnce({ choice: "accept", score: 0.5, decider: "Jev" });
-	await expect(runWorkProposalTriage(env, tick)).resolves.toMatchObject({
+	await expect(runWorkProposalTriage(env, tick)).resolves.toEqual({
+		proposals: 5,
 		accept: 1,
 		duplicate: 1,
-		held: 2,
+		held: 3,
+		digests: 0,
+	});
+	expect(
+		await listWorkItemEvents(db, {
+			orgId: "org",
+			workItemId: "f-invalid-cycle",
+		}),
+	).toMatchObject([
+		{
+			eventType: "work.proposal_held",
+			payload: {
+				proposalVerdict: {
+					decision: "hold",
+					reason: "The factory cycle record is invalid.",
+				},
+			},
+		},
+	]);
+	await expect(runWorkProposalTriage(env, tick + 60_000)).resolves.toEqual({
+		proposals: 0,
 		digests: 0,
 	});
 	const accepted = await getWorkItemById(db, "a-routine", "org");

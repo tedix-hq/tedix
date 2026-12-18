@@ -50,7 +50,7 @@ import type {
 	WorkItemAcceptanceContract,
 } from "@tedix/db/schema/work-items";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
-import { readFactoryCycle } from "../services/factory-cycle";
+import { FactoryCycleRecordSchema } from "../services/factory-cycle";
 import {
 	holdReason,
 	judgeWorkProposal,
@@ -169,6 +169,15 @@ async function judgeProposal(
 			: "changed";
 	};
 
+	const factoryCycle = FactoryCycleRecordSchema.optional().safeParse(
+		item.metadata?.factoryCycle,
+	);
+	if (!factoryCycle.success)
+		return hold(
+			"The factory cycle record is invalid.",
+			"Correct the factory cycle record before accepting this proposal.",
+		);
+
 	if (item.riskLevel !== "low" && item.riskLevel !== "medium")
 		return hold(
 			`Declared risk is ${item.riskLevel}.`,
@@ -195,7 +204,7 @@ async function judgeProposal(
 		new Date(tick - policy.recentlyLandedDays * DAY).toISOString(),
 	);
 	const contract: WorkItemAcceptanceContract = item.acceptanceContract ??
-		readFactoryCycle(item.metadata)?.acceptanceContract ?? {
+		factoryCycle.data?.acceptanceContract ?? {
 			version: 1 as const,
 			doneLooksLike: proposalDoneWhen(item.description),
 		};
