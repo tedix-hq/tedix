@@ -154,7 +154,12 @@ export function registerPreviewTools(
 				"Returns a jobId immediately; poll theme_preview_exec_status until complete or failed.",
 			inputSchema: schema(
 				z.object({
-					command: z.string().describe("Shell command to execute"),
+					command: z
+						.string()
+						.trim()
+						.min(1)
+						.max(4000)
+						.describe("Shell command to execute"),
 					waitMs: z
 						.number()
 						.int()

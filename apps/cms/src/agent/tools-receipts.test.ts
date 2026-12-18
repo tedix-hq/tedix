@@ -479,6 +479,27 @@ it("polls only an admitted isolated commit job and preserves its terminal receip
 	expect(f.artifactCommitSandbox).toHaveBeenCalledOnce();
 });
 
+it("rejects blank and oversized preview commands and launches a trimmed command", async () => {
+	setup(null);
+	const input = mocks.inputSchemas.get("theme_preview_exec")!;
+	for (const command of ["", " \t\n", "a".repeat(10 * 1024)]) {
+		expect(input.safeParse({ command }).success).toBe(false);
+	}
+
+	mocks.start.mockResolvedValue({ jobId: observed.jobId });
+	mocks.read.mockResolvedValue(observed);
+	const args = input.parse({ command: "  echo ok \n", waitMs: 0 }) as Record<
+		string,
+		unknown
+	>;
+	const result = await mocks.handlers.get("theme_preview_exec")!(args);
+	expect(mocks.start).toHaveBeenCalledWith(
+		expect.anything(),
+		expect.objectContaining({ command: "echo ok" }),
+	);
+	expect(result.structuredContent.status).toBe("complete");
+});
+
 it("allows a native container cold start beyond the short probe timeout", async () => {
 	vi.useFakeTimers();
 	setup(null);
