@@ -22,7 +22,7 @@ import {
 	buildLazyNamespaceGroups,
 } from "./codemode-namespace-groups";
 import { writeCodeModeLog, codeModeCatalogSize } from "./codemode-telemetry";
-import { TEDI_DURABLE_CODE_GATEWAY_TIMEOUT_MS } from "@tedix/api-contract/schemas/tedi-durable-code";
+import { resolveCodeModeTimeoutMs } from "../tool-response-timeout";
 import { codeModeCollisionOwners } from "./codemode-catalog-entries";
 import { platformCallableOwners } from "./codemode-connect-platform";
 import { resolveCodeModeResultBudget } from "./codemode-results";
@@ -64,9 +64,7 @@ export async function registerCodeModeTools(
 	const mcpConfig = serverCtx.appMetadata?.mcpConfig as
 		| Record<string, unknown>
 		| undefined;
-	const timeout =
-		(mcpConfig?.codeModeTimeout as number | undefined) ??
-		TEDI_DURABLE_CODE_GATEWAY_TIMEOUT_MS;
+	const timeout = resolveCodeModeTimeoutMs(mcpConfig?.codeModeTimeout);
 	// Per-app override for the model-facing result token budget (D1
 	// mcpConfig.codeModeResultMaxTokens). Defaults to the Tedix 3,000-token cap
 	// (DEFAULT_CODEMODE_RESULT_MAX_TOKENS); an oversized result is kept whole behind a
