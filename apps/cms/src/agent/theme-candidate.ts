@@ -34,6 +34,13 @@ export async function readThemeCandidate(
 	return candidate;
 }
 
+function isNonEmptyStringArray(value: unknown): value is string[] {
+	return (
+		Array.isArray(value) &&
+		value.every((entry) => typeof entry === "string" && entry.length > 0)
+	);
+}
+
 /** Copy the immutable inputs to runtime storage without publishing a bundle row or live assets. */
 export async function stageThemeCandidate(
 	env: AppBindings,
@@ -55,9 +62,11 @@ export async function stageThemeCandidate(
 	if (!manifestObject) throw new Error("Staged manifest missing");
 	const manifest = await manifestObject.json<{
 		mainModule: string;
-		files: string[];
+		files?: unknown;
 		sourceRevision: { kind: string; value: string };
-	}>();
+	} | null>();
+	if (!manifest || !isNonEmptyStringArray(manifest.files))
+		throw new Error("Candidate static manifest invalid");
 	if (
 		manifest.sourceRevision.kind !== "artifacts_commit" ||
 		manifest.sourceRevision.value !== params.sourceCommit
@@ -66,6 +75,16 @@ export async function stageThemeCandidate(
 	const modulePaths = [...new Set(manifest.files)];
 	if (!modulePaths.includes(manifest.mainModule))
 		throw new Error("Candidate entry module missing");
+	const staticKey = `${prefix}static-manifest.json`;
+	const staticObject = await env.SITE_BUILDER_STORAGE.get(staticKey);
+	if (!staticObject) throw new Error("Candidate static manifest missing");
+	const staticManifest = await staticObject.json<{
+		filenames?: unknown;
+	} | null>();
+	const filenames = staticManifest?.filenames;
+	if (!isNonEmptyStringArray(filenames))
+		throw new Error("Candidate static manifest invalid");
+
 	const digests = new Map<string, string>();
 	const compressed = await compressCmsBundle(
 		manifest.mainModule,
@@ -99,10 +118,6 @@ export async function stageThemeCandidate(
 	};
 	// The incomplete catalog record lets expiry clean up an interrupted copy too.
 	await env.BUNDLES_BUCKET.put(key, JSON.stringify(candidate));
-	const staticKey = `${prefix}static-manifest.json`;
-	const staticObject = await env.SITE_BUILDER_STORAGE.get(staticKey);
-	if (!staticObject) throw new Error("Candidate static manifest missing");
-	const { filenames } = await staticObject.json<{ filenames: string[] }>();
 	const keys = [
 		stagingManifestKey(params.orgSlug, stagingAttemptId),
 		staticKey,

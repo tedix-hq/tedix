@@ -39,6 +39,57 @@ function bucket() {
 }
 
 describe("CMS theme candidate staging", () => {
+	it.each([
+		{ field: "filenames", value: undefined },
+		{ field: "filenames", value: "app.css" },
+		{ field: "filenames", value: [""] },
+		{ field: "files", value: undefined },
+		{ field: "files", value: "entry.mjs" },
+		{ field: "files", value: ["entry.mjs", 42] },
+	])(
+		"rejects invalid $field ($value) before writing a candidate",
+		async ({ field, value }) => {
+			const staging = bucket();
+			const bundles = bucket();
+			const sourceCommit = "a".repeat(40);
+			const prefix = "themes/acme/staging/attempt/";
+			await staging.put(
+				`${prefix}manifest.json`,
+				JSON.stringify({
+					mainModule: "entry.mjs",
+					files: field === "files" ? value : ["entry.mjs"],
+					sourceRevision: { kind: "artifacts_commit", value: sourceCommit },
+				}),
+			);
+			await staging.put(`${prefix}files/entry.mjs`, "export default {};");
+			await staging.put(
+				`${prefix}static-manifest.json`,
+				JSON.stringify({ filenames: field === "filenames" ? value : [] }),
+			);
+			const env = {
+				SITE_BUILDER_STORAGE: staging,
+				BUNDLES_BUCKET: bundles,
+			} as unknown as AppBindings;
+
+			await expect(
+				stageThemeCandidate(
+					env,
+					{
+						siteId: "site-1",
+						orgSlug: "acme",
+						restoreEpoch: 0,
+						sourceCommit,
+						nextBundleVersion: 7,
+						expectedActiveVersion: 6,
+					},
+					"cms-candidate",
+					"attempt",
+				),
+			).rejects.toThrow(/^Candidate static manifest invalid$/);
+			expect(bundles.put).not.toHaveBeenCalled();
+		},
+	);
+
 	it("replaces an unreadable record while retaining exact modules and assets without touching active state", async () => {
 		const staging = bucket();
 		const bundles = bucket();
