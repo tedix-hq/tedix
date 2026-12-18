@@ -93,10 +93,10 @@ export function outboundMime(draft: OutboundDraft): string {
 			ErrorCodes.UNPROCESSABLE_CONTENT,
 			"Confirm one recipient email and a single-line subject before sending",
 		);
-	const encodedSubject = btoa(
-		String.fromCharCode(...new TextEncoder().encode(draft.subject)),
-	);
-	const message = `To: ${draft.recipient}\r\nSubject: =?UTF-8?B?${encodedSubject}?=\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${btoa(String.fromCharCode(...new TextEncoder().encode(draft.body)))}`;
+	const encoder = new TextEncoder();
+	const encodedSubject = encoder.encode(draft.subject).toBase64();
+	const encodedBody = encoder.encode(draft.body).toBase64();
+	const message = `To: ${draft.recipient}\r\nSubject: =?UTF-8?B?${encodedSubject}?=\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${encodedBody}`;
 	return btoa(message)
 		.replace(/\+/g, "-")
 		.replace(/\//g, "_")

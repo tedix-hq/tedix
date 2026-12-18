@@ -79,6 +79,16 @@ describe("outbound Gmail adapter", () => {
 			outboundMime({ ...draft, subject: "Hi\r\nBcc: hidden@example.test" }),
 		).toThrow();
 	});
+	it("preserves a 40,000-character CJK body in the Gmail message", () => {
+		const body = "你好世界".repeat(10_000);
+		const raw = outboundMime({ ...draft, body });
+		const message = Buffer.from(raw, "base64url").toString("ascii");
+		const [headers, encodedBody] = message.split("\r\n\r\n");
+		expect(headers).toContain("Subject: =?UTF-8?B?R3LDvMOfZQ==?=");
+		expect(Buffer.from(encodedBody ?? "", "base64").toString("utf8")).toBe(
+			body,
+		);
+	});
 });
 
 const connections = vi.hoisted(() => ({ resolve: vi.fn() }));
