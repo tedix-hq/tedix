@@ -279,16 +279,15 @@ export const getAgentScorecardProcedure =
 			viewerUserId: context.authType === "user" ? context.user?.sub : undefined,
 			now: new Date(now).toISOString(),
 		};
-		const [activity, facts] = await Promise.all([
-			readAgentScorecardActivity(context.db, {
-				...scope,
-				since: new Date(now - 24 * 60 * 60 * 1000).toISOString(),
-			}),
-			readAgentScorecardHistory(context.db, {
-				...scope,
-				since: new Date(now - 30 * 86_400_000).toISOString(),
-			}),
-		]);
+		// Each projection can use the request's full connection pool.
+		const activity = await readAgentScorecardActivity(context.db, {
+			...scope,
+			since: new Date(now - 24 * 60 * 60 * 1000).toISOString(),
+		});
+		const facts = await readAgentScorecardHistory(context.db, {
+			...scope,
+			since: new Date(now - 30 * 86_400_000).toISOString(),
+		});
 		const tedis = summarizeTediScorecard(activity, now);
 		const daily = [
 			...summarizeDailyRunnerScorecard(facts, now),

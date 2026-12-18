@@ -105,18 +105,19 @@ async function readSessionsForWork(
 	workItemIds: string[],
 ) {
 	const ids = [...new Set(workItemIds)];
-	const chunks: string[][] = [];
-	for (let at = 0; at < ids.length; at += SESSION_WORK_ID_CHUNK)
-		chunks.push(ids.slice(at, at + SESSION_WORK_ID_CHUNK));
-	const pages = await Promise.all(
-		chunks.map((chunk) => buildScorecardSessionsQuery(db, orgId, chunk)),
-	);
-	const byWork = new Map<string, (typeof pages)[number]>();
-	for (const session of pages.flat()) {
-		if (!session.workItemId) continue;
-		const list = byWork.get(session.workItemId) ?? [];
-		list.push(session);
-		byWork.set(session.workItemId, list);
+	const byWork = new Map<
+		string,
+		Awaited<ReturnType<typeof buildScorecardSessionsQuery>>
+	>();
+	for (let at = 0; at < ids.length; at += SESSION_WORK_ID_CHUNK) {
+		const chunk = ids.slice(at, at + SESSION_WORK_ID_CHUNK);
+		const sessions = await buildScorecardSessionsQuery(db, orgId, chunk);
+		for (const session of sessions) {
+			if (!session.workItemId) continue;
+			const list = byWork.get(session.workItemId) ?? [];
+			list.push(session);
+			byWork.set(session.workItemId, list);
+		}
 	}
 	return byWork;
 }
@@ -398,15 +399,8 @@ export async function readAgentScorecardActivity(
 			gte(unixTime(db, at), Math.ceil(Date.parse(input.since) / 1000)),
 			lte(unixTime(db, at), Math.floor(Date.parse(input.now) / 1000)),
 		);
-	const [
-		agents,
-		homeRuns,
-		codeRuns,
-		machineCalls,
-		usage,
-		ledger,
-		localMetrics,
-	] = await Promise.all([
+	// The request-scoped Postgres pool has three connections.
+	const [agents, homeRuns, codeRuns] = await Promise.all([
 		db
 			.select({
 				id: tedis.id,
@@ -463,6 +457,8 @@ export async function readAgentScorecardActivity(
 					scope(skills.workItemId),
 				),
 			),
+	]);
+	const [machineCalls, usage, ledger] = await Promise.all([
 		input.projectId || input.projectIds
 			? Promise.resolve([])
 			: db
@@ -528,25 +524,22 @@ export async function readAgentScorecardActivity(
 					scope(jsonRead(db, charges.metadata, ["workItemId"])),
 				),
 			),
-		buildScorecardActivityAttemptsQuery(db, input).then(
-			async (localAttempts) => {
-				const byWork = await readSessionsForWork(
-					db,
-					input.orgId,
-					localAttempts.map((attempt) => attempt.workItemId),
-				);
-				return localAttempts.flatMap((attempt) =>
-					sessionsForAttempt(byWork, attempt).map((session) => ({
-						attemptId: attempt.attemptId,
-						telemetryStartedAt: session.telemetryStartedAt,
-						inputTokens: session.inputTokens,
-						outputTokens: session.outputTokens,
-						costUsd: session.costUsd,
-					})),
-				);
-			},
-		),
 	]);
+	const localAttempts = await buildScorecardActivityAttemptsQuery(db, input);
+	const byWork = await readSessionsForWork(
+		db,
+		input.orgId,
+		localAttempts.map((attempt) => attempt.workItemId),
+	);
+	const localMetrics = localAttempts.flatMap((attempt) =>
+		sessionsForAttempt(byWork, attempt).map((session) => ({
+			attemptId: attempt.attemptId,
+			telemetryStartedAt: session.telemetryStartedAt,
+			inputTokens: session.inputTokens,
+			outputTokens: session.outputTokens,
+			costUsd: session.costUsd,
+		})),
+	);
 	return {
 		agents,
 		homeRuns,
