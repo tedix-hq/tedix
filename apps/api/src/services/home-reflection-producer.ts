@@ -279,12 +279,12 @@ async function writeFact(
 	db: DbClient,
 	orgId: string,
 	fact: DecisionFact,
-): Promise<boolean> {
+): Promise<"written" | "skipped" | "budget-exceeded"> {
 	const sourceUri = `home:reflection:${orgId}:${fact.eventId}`;
 
 	// Per-event source dedup: skip if we already wrote this event
 	const alreadyWritten = await hasFact(db, orgId, sourceUri);
-	if (alreadyWritten) return false;
+	if (alreadyWritten) return "skipped";
 
 	const hash = await contentHash(fact.content);
 
@@ -301,7 +301,7 @@ async function writeFact(
 			existingByHash.id,
 			1.01,
 		);
-		return false;
+		return "skipped";
 	}
 
 	const domain = await getOrCreateDomain(
@@ -372,9 +372,7 @@ async function writeFact(
 		if (error instanceof FactChangeBudgetExceeded) return null;
 		throw error;
 	});
-	if (created === null) return false;
-
-	return true;
+	return created === null ? "budget-exceeded" : "written";
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -449,6 +447,8 @@ async function minePlanDecisions(
 	{ orgId, since }: { orgId: string; since: Date },
 	budget: { factsWritten: number; factsSkipped: number; budgetHit: boolean },
 ): Promise<{ eventsScanned: number }> {
+	if (budget.budgetHit) return { eventsScanned: 0 };
+
 	const planEvents = await listHomePlanDecisionEvents(db, {
 		organizationId: orgId,
 		since: since.toISOString(),
@@ -484,11 +484,15 @@ async function minePlanDecisions(
 		};
 
 		try {
-			const written = await writeFact(db, orgId, fact);
-			if (written) {
+			const result = await writeFact(db, orgId, fact);
+			if (result === "written") {
 				budget.factsWritten++;
 			} else {
 				budget.factsSkipped++;
+				if (result === "budget-exceeded") {
+					budget.budgetHit = true;
+					break;
+				}
 			}
 		} catch (err) {
 			console.error(
@@ -567,11 +571,15 @@ export async function mineHomeOperatorDecisions(
 		};
 
 		try {
-			const written = await writeFact(db, orgId, fact);
-			if (written) {
+			const result = await writeFact(db, orgId, fact);
+			if (result === "written") {
 				budget.factsWritten++;
 			} else {
 				budget.factsSkipped++;
+				if (result === "budget-exceeded") {
+					budget.budgetHit = true;
+					break;
+				}
 			}
 		} catch (err) {
 			console.error(
