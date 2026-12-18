@@ -105,6 +105,28 @@ async function fixture(algorithm = "ES256") {
 }
 
 describe("personal agent Session verification", () => {
+	it.each([5, 60])(
+		"accepts a delegation issued %i seconds ahead",
+		async (offset) => {
+			const f = await fixture();
+			const jwt = await f.token({ grant: { iat: now + offset } });
+			await expect(
+				f.verify({ request: f.request(jwt), audience }),
+			).resolves.toMatchObject({ clientId });
+		},
+	);
+
+	it.each([61, 120])(
+		"rejects a delegation issued %i seconds ahead",
+		async (offset) => {
+			const f = await fixture();
+			const jwt = await f.token({ grant: { iat: now + offset } });
+			await expect(
+				f.verify({ request: f.request(jwt), audience }),
+			).rejects.toMatchObject({ code: "invalid_session" });
+		},
+	);
+
 	it("accepts either company audience and rejects a different issuer", async () => {
 		const f = await fixture();
 		const issuer = "https://api.example/poppy/issuer/org-company";

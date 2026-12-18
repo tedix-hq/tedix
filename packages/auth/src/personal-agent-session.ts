@@ -34,6 +34,7 @@ export interface VerifiedPersonalAgentSession {
 }
 
 const MAX_TOKEN_BYTES = 16 * 1024;
+const ISSUED_AT_CLOCK_SKEW_SECONDS = 60;
 
 function requireValue(condition: unknown): asserts condition {
 	if (!condition) throw new PersonalAgentSessionFailure();
@@ -94,7 +95,7 @@ export function createPersonalAgentSessionVerifier(
 			});
 			requireValue(Number.isInteger(grant.iat) && Number.isInteger(grant.exp));
 			requireValue(
-				grant.iat! <= now() / 1000 &&
+				grant.iat! <= now() / 1000 + ISSUED_AT_CLOCK_SKEW_SECONDS &&
 					grant.exp! > grant.iat! &&
 					grant.exp! - grant.iat! <= 86400,
 			);
@@ -138,7 +139,7 @@ export function createPersonalAgentSessionVerifier(
 			);
 			requireValue(
 				Number.isInteger(payload.iat) &&
-					Math.abs(now() / 1000 - payload.iat!) <= 60,
+					Math.abs(now() / 1000 - payload.iat!) <= ISSUED_AT_CLOCK_SKEW_SECONDS,
 			);
 			requireValue(payload.iat! <= grant.exp!);
 			const target = new URL(input.request.url);
