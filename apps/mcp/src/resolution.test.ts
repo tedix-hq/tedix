@@ -1,6 +1,11 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { resolveAppFromHostname } from "./resolution";
 import { purgeAppResolutionCacheKeys } from "./resolution-cache";
+import {
+	PRE_TOOL_DEADLINE_MS,
+	PRE_TOOL_LIVE_GRANT_DEADLINE_MS,
+	requestPhaseTimings,
+} from "./mcp/phase-timings";
 
 const { getByDomain, getBySlugWithTools } = vi.hoisted(() => ({
 	getByDomain: vi.fn(),
@@ -140,10 +145,17 @@ it("serves a stale snapshot to a cold isolate and stops using it once a purge ro
 	const resolve = () => resolveAppFromHostname(host, env, ctx);
 	getBySlugWithTools.mockResolvedValue({ app: { id: "live" } });
 
+	const timings = requestPhaseTimings(ctx);
+	timings.armPreToolDeadline(PRE_TOOL_DEADLINE_MS);
 	const cold = resolve();
 	await vi.advanceTimersByTimeAsync(0);
 	await expect(cold).resolves.toMatchObject({ app: { id: "snapshot" } });
-	await vi.advanceTimersByTimeAsync(4_000);
+	await vi.advanceTimersByTimeAsync(1_718);
+	timings.extendDeadline(PRE_TOOL_LIVE_GRANT_DEADLINE_MS);
+	expect(timings.preToolBudgetMs(250)).toBeGreaterThan(7_642);
+	await vi.advanceTimersByTimeAsync(7_642);
+	expect(getBySlugWithTools).not.toHaveBeenCalled();
+	await vi.advanceTimersToNextTimerAsync();
 	await ctx.drain();
 	expect(getBySlugWithTools).toHaveBeenCalledOnce();
 	await expect(resolve()).resolves.toMatchObject({ app: { id: "live" } });

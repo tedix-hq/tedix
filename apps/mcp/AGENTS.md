@@ -225,8 +225,8 @@ still finishes and fills the cache, so the agent's retry succeeds; on 17 Dec
 the API took 2 to 4 s for this check from a cold isolate. Most of that wait
 was a stale app snapshot's background `apps.getBySlugWithTools` refresh, started
 by the same request, holding the cold API isolate's CPU for 1.5 to 2.8 s; that
-refresh now starts 4 s after the request (`APP_RESOLUTION_REFRESH_DELAY_MS` in
-`src/resolution-cache.ts`), once the request's pre-tool checks are done.
+refresh waits four seconds, then waits out any remaining pre-tool budget if
+the request still needs the API (`src/resolution-cache.ts`).
 
 The native policy candidate (`src/mcp/tenant-native-candidate.ts`) reuses the
 resolved mount for ten seconds (100 entries, concurrent reads coalesced, nothing
@@ -293,7 +293,7 @@ retry never repeats it. Any new path that runs a `tools/call` without going
 through that mount or wrapper must call `reachTool()` first. The
 external-agent session check also has its own 3 s budget; one with no cached
 answer, which must wait for apps/api, gets up to 7.5 s and extends the deadline
-to `PRE_TOOL_LIVE_GRANT_DEADLINE_MS`, capped to the time left before it less
+to `PRE_TOOL_LIVE_SESSION_DEADLINE_MS` (8 s), capped to the time left before it less
 250 ms (a new API isolate answered it in 4 to 5 s on 18 Dec). The human grant check
 (15 s otherwise) is capped to the time left before that deadline, less 250 ms
 (`preToolBudgetMs`), so a slow grant answers a retryable 503
@@ -301,8 +301,8 @@ to `PRE_TOOL_LIVE_GRANT_DEADLINE_MS`, capped to the time left before it less
 16 Dec 2026: grant reads of 4 to 6 s). A grant check that must wait for
 apps/api, with no cached selection to answer (a cold isolate or a platform
 admin token), first extends the deadline to `PRE_TOOL_LIVE_GRANT_DEADLINE_MS`
-(8 s): a new API isolate answered in 3.4 to 4 s on 18 Dec while it loaded,
-behind its own startup or another request's. Size any new auth-stage wait the
+(12 s from request start): a cold API took 7.64 s to allow a grant after
+gateway setup had already spent 1.72 s. Size any new auth-stage wait the
 same way.
 
 ## Sensitive-data latch

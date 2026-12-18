@@ -1,5 +1,10 @@
 import { setBoundedCacheEntry } from "./lib/bounded-cache";
 import {
+	PRE_TOOL_DEADLINE_MS,
+	PRE_TOOL_LIVE_GRANT_DEADLINE_MS,
+	requestPhaseTimings,
+} from "./mcp/phase-timings";
+import {
 	CACHE_TIER_BUDGET_MS,
 	joinInFlightLoad,
 	trackInFlightLoad,
@@ -56,16 +61,6 @@ const APP_RESOLUTION_EPOCH_WAIT_MS = 6_000;
  * only started a second cold lookup and logged both as timeouts.
  */
 const APP_RESOLUTION_REFRESH_TIMEOUT_MS = 25_000;
-/**
- * Start a background refresh only after the request that found the stale
- * snapshot has passed its pre-tool checks. Started at once, the refresh's
- * `apps.getBySlugWithTools` (1.5–2.8 s of CPU on a cold apps/api isolate) ran
- * beside that request's external-agent session check on the same isolate, and
- * the check overran its 3 s budget (18 Dec 2026). The delay plus
- * {@link APP_RESOLUTION_REFRESH_TIMEOUT_MS} stays under
- * {@link APP_RESOLUTION_WEDGE_EVICT_MS}.
- */
-const APP_RESOLUTION_REFRESH_DELAY_MS = 4_000;
 const APP_RESOLUTION_NEGATIVE_TTL_MS = 5_000;
 const MAX_APP_RESOLUTION_CACHE_ENTRIES = 500;
 const appResolutionCache = new Map<string, CachedResolvedApp>();
@@ -364,12 +359,19 @@ export async function resolveCachedApp(
 	// epoch is served while one shared live lookup replaces it, so no request
 	// waits on apps/api for an app it already has. A purge rolls the epoch, which
 	// ends the snapshot's use at once. The lookup waits until the request's own
-	// checks are done; see APP_RESOLUTION_REFRESH_DELAY_MS.
+	// checks have had first use of apps/api.
 	const refreshInBackground = () => {
 		if (!ctx || appResolutionInFlight.has(refreshKey)) return;
 		const refresh = new Promise((resolve) =>
-			setTimeout(resolve, APP_RESOLUTION_REFRESH_DELAY_MS),
+			setTimeout(resolve, PRE_TOOL_DEADLINE_MS),
 		)
+			.then(() => {
+				// A live grant can extend the deadline after we served the stale
+				// app. Its check and this refresh can share one cold API isolate.
+				const remaining = requestPhaseTimings(ctx).preToolBudgetMs();
+				if (remaining !== undefined && remaining > 1)
+					return new Promise<void>((resolve) => setTimeout(resolve, remaining));
+			})
 			.then(() =>
 				runLive({
 					timeoutMs: APP_RESOLUTION_REFRESH_TIMEOUT_MS,
@@ -392,7 +394,8 @@ export async function resolveCachedApp(
 			);
 		trackInFlightLoad(appResolutionInFlight, refreshKey, refresh, {
 			step: "app_resolution_refresh",
-			wedgeEvictMs: APP_RESOLUTION_WEDGE_EVICT_MS,
+			wedgeEvictMs:
+				PRE_TOOL_LIVE_GRANT_DEADLINE_MS + APP_RESOLUTION_WEDGE_EVICT_MS,
 			resource: cacheKey,
 		});
 		ctx.waitUntil(refresh);
