@@ -717,6 +717,15 @@ export function SitePage({ siteId }: { siteId: string }) {
 										</div>
 									</PageSection>
 								</>
+							) : authority.isPending ? (
+								<ListSkeleton />
+							) : authority.isError && !authority.data ? (
+								<LoadError
+									title="Permissions are unavailable"
+									error={authority.error}
+									retrying={authority.isFetching}
+									onRetry={() => void authority.refetch()}
+								/>
 							) : (
 								<Text role="body" tone="secondary">
 									You need permission to manage this site's settings.
