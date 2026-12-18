@@ -297,6 +297,11 @@ export async function resolveCalendarAdapter(
 		throw new Error(
 			"Named calendar credential identity changed or is unavailable",
 		);
+	if (token.reconnectNeeded || !token.accessToken)
+		throw createError(
+			ErrorCodes.CONFLICT,
+			"This calendar account needs to be reconnected before its calendars can be read. Open Connections to reconnect this account.",
+		);
 	const scopes = token.scopes ?? [];
 	const canWrite =
 		scopesGrantingConsent(calendarWriteConsent(selection.adapter), scopes)

@@ -345,6 +345,16 @@ describe("exact calendar accounts and installed monitoring", () => {
 					externalIdentifier: `tedix_${id}`,
 				}),
 			);
+			mocks.personal.mockResolvedValue({
+				id: "token",
+				accessToken: "",
+				tokenSub: "verified-subject",
+				reconnectNeeded: true,
+			});
+			await expect(client.listCalendars(selection)).rejects.toMatchObject({
+				code: "CONFLICT",
+				message: expect.stringContaining("needs to be reconnected"),
+			});
 			expect(mocks.tenant).not.toHaveBeenCalled();
 			expect(providerRead).not.toHaveBeenCalled();
 		} finally {
