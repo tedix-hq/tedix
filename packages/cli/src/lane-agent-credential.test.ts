@@ -138,7 +138,7 @@ describe("lane credential handoff", () => {
 		});
 	});
 
-	test("a caller whose exchange slot is past its deadline fails without pushing later callers out", async () => {
+	test("an exchange that times out or is cancelled leaves its send time for the next caller", async () => {
 		process.env.TEDIX_CONFIG_DIR = temp();
 		const signal = new AbortController().signal;
 		const send = async () => ({ result: "sent" });
@@ -148,7 +148,17 @@ describe("lane credential handoff", () => {
 		await expect(
 			pacedExternalAgentExchange(profile, signal, send, Date.now() + 1_000),
 		).rejects.toBeInstanceOf(ExchangeSlotUnavailableError);
-		// Had the refused caller kept its slot, this one would wait 4.4 s.
+		const cancelled = new AbortController();
+		const cancelledSend = pacedExternalAgentExchange(
+			profile,
+			cancelled.signal,
+			async () => {
+				throw new Error("cancelled caller sent a request");
+			},
+		);
+		cancelled.abort();
+		await expect(cancelledSend).rejects.toHaveProperty("name", "AbortError");
+		// A reservation left by the cancelled caller would push this one out by 2.2 s.
 		expect(
 			await pacedExternalAgentExchange(
 				profile,
@@ -205,14 +215,16 @@ describe("lane credential handoff", () => {
 		const signal = new AbortController().signal;
 		const sentAt: number[] = [];
 		const send = async () => ({ result: sentAt.push(Date.now()) });
-		const callers = [1, 2, 3].map(() =>
-			pacedExternalAgentExchange(profile, signal, send),
+		const callers = [1, 2, 3].map((caller) =>
+			pacedExternalAgentExchange(profile, signal, async () => {
+				expect(sentAt).toHaveLength(caller - 1);
+				return send();
+			}),
 		);
 		await new Promise((resolve) => setTimeout(resolve, 50));
 		// Block the event loop past both remaining slots, as a busy runner does.
 		Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5_000);
 		await Promise.all(callers);
-		sentAt.sort((a, b) => a - b);
 		expect(sentAt[1]! - sentAt[0]!).toBeGreaterThanOrEqual(2_200);
 		expect(sentAt[2]! - sentAt[1]!).toBeGreaterThanOrEqual(2_200);
 	}, 15_000);

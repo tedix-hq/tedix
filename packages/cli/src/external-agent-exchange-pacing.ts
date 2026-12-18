@@ -31,7 +31,6 @@ export async function pacedExternalAgentExchange<T>(
 		.update(JSON.stringify([profile.organizationId, profile.principalId]))
 		.digest("hex");
 	const directory = join(credentialDirectory(), "locks", `exchange-${key}`);
-	const nextPath = join(directory, "next-at");
 	const cooldownPath = join(directory, "cooldown-until");
 	const sentPath = join(directory, "sent-at");
 	const read = (path: string, latest: number) => {
@@ -52,73 +51,59 @@ export async function pacedExternalAgentExchange<T>(
 			rmSync(temp, { force: true });
 		}
 	};
-	// Serialize slot reservations, never the request. Each caller takes the
-	// next slot in arrival order and sleeps until it, so its wait is bounded by
-	// the queue ahead of it. Polling for "the next free slot" let every waiter
-	// race on each slot and starved some for minutes while the principal was
-	// busy. A slot past the caller's deadline is never taken: an abandoned slot
-	// would push every later caller further out.
-	const reserve = async (retryAt?: number) => {
+	const updatePacing = async <R>(update: () => R): Promise<R> => {
 		const lock = beginFileLock(directory);
 		try {
 			while (!lock.ready()) await sleep(100, undefined, { signal });
 			signal.throwIfAborted();
-			const now = Date.now();
-			const latest = now + maxExchangeWaitMs;
-			const nextAt = read(nextPath, latest);
-			const cooldownUntil = read(cooldownPath, latest);
-			if (retryAt !== undefined) {
-				// A 429 holds back queued callers as well as later ones.
-				const boundedRetryAt = Math.min(retryAt, latest);
-				write(cooldownPath, Math.max(cooldownUntil, boundedRetryAt));
-				write(nextPath, Math.max(nextAt, boundedRetryAt));
-				return boundedRetryAt;
+			return update();
+		} finally {
+			lock.release();
+		}
+	};
+	// Keep the caller's place until it sends or leaves. Reserving future
+	// timestamps let abandoned reservations delay the next caller, and after
+	// a stall the old reservations competed again for each actual send.
+	const dispatch = async () => {
+		const turn = beginFileLock(join(directory, "queue"));
+		try {
+			while (!turn.ready()) {
+				const remaining = deadline - Date.now();
+				if (remaining <= 0) throw new ExchangeSlotUnavailableError(0);
+				await sleep(Math.min(250, remaining), undefined, { signal });
 			}
-			const slot = Math.max(now, nextAt, cooldownUntil);
-			if (slot > deadline) throw new ExchangeSlotUnavailableError(slot - now);
-			write(nextPath, slot + exchangeSpacingMs);
-			return slot;
+			for (;;) {
+				const next = await updatePacing(() => {
+					const now = Date.now();
+					const latest = now + maxExchangeWaitMs;
+					const readyAt = Math.max(
+						now,
+						read(cooldownPath, latest),
+						read(sentPath, latest) + exchangeSpacingMs,
+					);
+					if (readyAt > deadline)
+						throw new ExchangeSlotUnavailableError(readyAt - now);
+					if (readyAt > now) return readyAt;
+					write(sentPath, now);
+					return { response: send() };
+				});
+				if (typeof next !== "number") return next;
+				await sleep(Math.max(0, next - Date.now()), undefined, { signal });
+			}
 		} finally {
-			lock.release();
+			turn.release();
 		}
 	};
-	// Slots alone do not space sends: when the event loop stalls or the machine
-	// sleeps, every overdue waiter wakes together. On 16 Dec 2026 twenty
-	// renewals reached the API within one second and the rest of that minute
-	// was refused. The last send time is the actual guard.
-	const claimSend = async (): Promise<number | true> => {
-		const lock = beginFileLock(directory);
-		try {
-			while (!lock.ready()) await sleep(100, undefined, { signal });
-			signal.throwIfAborted();
-			const now = Date.now();
-			const latest = now + maxExchangeWaitMs;
-			const readyAt = Math.max(
-				read(cooldownPath, latest),
-				read(sentPath, latest) + exchangeSpacingMs,
+	const { response } = await dispatch();
+	const { result, retryAt } = await response;
+	if (retryAt !== undefined)
+		await updatePacing(() => {
+			// A refusal holds back the head of the queue and later callers.
+			const latest = Date.now() + maxExchangeWaitMs;
+			write(
+				cooldownPath,
+				Math.max(read(cooldownPath, latest), Math.min(retryAt, latest)),
 			);
-			if (readyAt > now) return readyAt;
-			write(sentPath, now);
-			return true;
-		} finally {
-			lock.release();
-		}
-	};
-	let slot = await reserve();
-	for (;;) {
-		// Timers may fire a little early; never send before the slot.
-		while (Date.now() < slot)
-			await sleep(slot - Date.now(), undefined, { signal });
-		signal.throwIfAborted();
-		const claimed = await claimSend();
-		if (claimed === true) break;
-		// A cooldown recorded after this caller queued, or a send another
-		// waiter just made, holds this caller back without losing its place.
-		if (claimed > deadline)
-			throw new ExchangeSlotUnavailableError(claimed - Date.now());
-		slot = claimed + Math.random() * 250;
-	}
-	const { result, retryAt } = await send();
-	if (retryAt !== undefined) await reserve(retryAt);
+		});
 	return result;
 }
