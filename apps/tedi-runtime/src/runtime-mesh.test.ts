@@ -15,12 +15,15 @@ const peer = {
 	status: "active",
 };
 
-function sender(fetch: (request: Request) => Promise<Response>) {
+function sender(
+	fetch: (request: Request) => Promise<Response>,
+	targetRow: typeof peer | null = peer,
+) {
 	const db = {
 		prepare: () => ({
 			bind: () => ({
-				first: async () => peer,
-				all: async () => ({ results: [peer] }),
+				first: async () => targetRow,
+				all: async () => ({ results: targetRow ? [targetRow] : [] }),
 			}),
 		}),
 	};
@@ -32,6 +35,22 @@ function sender(fetch: (request: Request) => Promise<Response>) {
 		state: { tediId: "sender-id", orgId: peer.orgId },
 		sendWindow: new MeshSendWindow(),
 	};
+}
+
+{
+	const rejectDelivery = async () => assert.fail("Unexpected mesh delivery");
+	const message = { ...input, text: "hello" };
+	const missing = await meshInject(sender(rejectDelivery, null), message);
+	const outsideOrg = await meshInject(
+		sender(rejectDelivery, { ...peer, orgId: "other-org" }),
+		message,
+	);
+	assert.deepEqual(missing, {
+		ok: false,
+		status: 404,
+		error: `target tedi not found: ${target}`,
+	});
+	assert.deepEqual(outsideOrg, missing);
 }
 
 {

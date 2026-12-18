@@ -137,19 +137,12 @@ export async function meshInject(
 	}
 
 	const target = await resolveMeshTarget(sender.env, input.target);
-	if (!target) {
+	// Do not disclose whether a target exists outside the caller's organization.
+	if (!target || !fromOrgId || target.orgId !== fromOrgId) {
 		return {
 			ok: false,
 			error: `target tedi not found: ${input.target}`,
 			status: 404,
-		};
-	}
-	// Same-org guard: a tedi may only mesh peers inside its own organization.
-	if (!fromOrgId || target.orgId !== fromOrgId) {
-		return {
-			ok: false,
-			error: "cross-organization mesh inject is not permitted",
-			status: 403,
 		};
 	}
 
