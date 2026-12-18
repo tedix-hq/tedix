@@ -447,9 +447,7 @@ export async function settleOsGadgetApproval(
 		if (!resource) {
 			execution = await terminalizeAwaiting(context, execution, {
 				status: "denied",
-				reason: !resource
-					? `resource slot ${grant.slot} has no active selection`
-					: `resource slot ${grant.slot} uses a personal connection; background tedis never inherit personal grants`,
+				reason: `resource slot ${grant.slot} has no active selection`,
 			});
 			return { handled: true, execution, dispatched: false };
 		}
