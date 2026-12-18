@@ -315,7 +315,13 @@ export function WorkRepositoryReview({
 									</Button>
 								) : null}
 							</div>
-							{tree.isPending ? (
+							{verificationPaused ? (
+								<div role="status">
+									<Text role="label" tone="secondary">
+										Workspace verification is paused.
+									</Text>
+								</div>
+							) : tree.isPending ? (
 								<LoadingArea
 									className="h-20"
 									label="Loading repository result"
@@ -415,7 +421,7 @@ export function WorkRepositoryReview({
 									)}
 								</>
 							) : null}
-							{file && !history && !tree.isError ? (
+							{!verificationPaused && file && !history && !tree.isError ? (
 								<section
 									aria-label={`Compare ${file}`}
 									className="grid min-w-0 gap-2"

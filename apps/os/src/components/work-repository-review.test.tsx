@@ -3,6 +3,7 @@ import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { absoluteTime } from "@/lib/time";
+import { WorkspaceVerificationPausedContext } from "@/lib/workspace-verification";
 
 const mocks = vi.hoisted(() => ({
 	read: vi.fn(),
@@ -93,7 +94,18 @@ function attempt(): {
 		},
 	};
 }
-async function mount(value = attempt(), initialOpen = false) {
+async function mount(
+	value = attempt(),
+	{
+		initialOpen = false,
+		initialFilePath,
+		verificationPaused = false,
+	}: {
+		initialOpen?: boolean;
+		initialFilePath?: string;
+		verificationPaused?: boolean;
+	} = {},
+) {
 	host = document.createElement("div");
 	document.body.append(host);
 	root = createRoot(host);
@@ -101,11 +113,14 @@ async function mount(value = attempt(), initialOpen = false) {
 	await act(async () =>
 		root!.render(
 			<QueryClientProvider client={client}>
-				<WorkRepositoryReview
-					workItemId={work}
-					attempt={value}
-					initialOpen={initialOpen}
-				/>
+				<WorkspaceVerificationPausedContext.Provider value={verificationPaused}>
+					<WorkRepositoryReview
+						workItemId={work}
+						attempt={value}
+						initialOpen={initialOpen}
+						initialFilePath={initialFilePath}
+					/>
+				</WorkspaceVerificationPausedContext.Provider>
 			</QueryClientProvider>,
 		),
 	);
@@ -136,7 +151,7 @@ describe("retained repository result", () => {
 				base: null,
 				head: { status: "text", text: "Updated README" },
 			});
-		await mount(attempt(), true);
+		await mount(attempt(), { initialOpen: true });
 
 		await vi.waitFor(() => {
 			expect(host.textContent).toContain("Repository result unavailable");
@@ -164,9 +179,20 @@ describe("retained repository result", () => {
 		]);
 	});
 
+	it("shows a paused message without loading indicators when opening a file during verification pause", async () => {
+		await mount(attempt(), {
+			initialFilePath: "README.md",
+			verificationPaused: true,
+		});
+		const review = host.querySelector('[aria-label="Repository result"]');
+		expect(review?.textContent).toContain("Workspace verification is paused.");
+		expect(review?.querySelector('[aria-busy="true"]')).toBeNull();
+		expect(mocks.read).not.toHaveBeenCalled();
+	});
+
 	it("shows Not reviewed for a result without review evidence", async () => {
 		mocks.read.mockResolvedValue({ entries: [] });
-		await mount(attempt(), true);
+		await mount(attempt(), { initialOpen: true });
 		const records = host.querySelector('[aria-label="Run records"]');
 		expect(records?.textContent).toContain("Review: Not reviewed");
 		expect(records?.querySelector("time")).toBeNull();
@@ -197,7 +223,7 @@ describe("retained repository result", () => {
 			},
 		};
 		mocks.read.mockResolvedValue({ entries: [] });
-		await mount(value, true);
+		await mount(value, { initialOpen: true });
 		const records = host.querySelector('[aria-label="Run records"]');
 		expect(records?.textContent).toContain("Review: Approved");
 		expect(records?.textContent).not.toMatch(/_|T\d\d:/);
@@ -218,7 +244,9 @@ describe("retained repository result", () => {
 		await act(async () =>
 			root!.render(
 				<QueryClientProvider client={client}>
-					<WorkRepositoryReview workItemId={work} attempt={value} />
+					<WorkspaceVerificationPausedContext.Provider value={false}>
+						<WorkRepositoryReview workItemId={work} attempt={value} />
+					</WorkspaceVerificationPausedContext.Provider>
 				</QueryClientProvider>,
 			),
 		);
