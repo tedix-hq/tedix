@@ -5,7 +5,7 @@ import {
 	approvalHeldDelegationIntent,
 	classifyWorkstationDispatch,
 } from "../kernel/dispatch-policy";
-import { readOrgDispatchPolicyLayer } from "../kernel/tedi-capabilities";
+import { readOrgDispatchPolicyLayer } from "../kernel/tedi-delegation-policy";
 import {
 	isTerminalHomeRunStatus,
 	nonNullRecord,

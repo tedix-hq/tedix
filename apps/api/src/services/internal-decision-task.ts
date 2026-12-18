@@ -14,7 +14,7 @@ import {
 } from "@tedix/db/queries/work-items/work-item-reads";
 import { requireOrgId } from "../rpc/org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
-import { readOrgDispatchPolicyLayer } from "../rpc/routers/kernel/tedi-capabilities";
+import { readOrgDispatchPolicyLayer } from "../rpc/routers/kernel/tedi-delegation-policy";
 import { verifiedActiveWorkActor } from "../rpc/routers/work-items-principal";
 
 type TaskEffect = Extract<

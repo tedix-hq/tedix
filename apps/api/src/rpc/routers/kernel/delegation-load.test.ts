@@ -2,10 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { decideDelegationDispatch } from "./delegation-dispatch";
 import { delegationCapacity } from "./delegation-load";
 import type { KernelRouteDecision } from "./route-schema";
-import {
-	parseDelegationConcurrency,
-	type TediCapabilityCard,
-} from "./tedi-capabilities";
+import type { TediCapabilityCard } from "./tedi-capabilities";
+import { parseDelegationConcurrency } from "./tedi-delegation-policy";
 
 const REPO = "https://git.example.test/globex/storefront";
 

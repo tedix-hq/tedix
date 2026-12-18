@@ -4,8 +4,11 @@ import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 
 const mocks = vi.hoisted(() => ({ policy: vi.fn() }));
 vi.mock("../kernel/tedi-capabilities", () => ({
-	readOrgDispatchPolicyLayer: mocks.policy,
 	getTediCapabilityCards: async () => [],
+}));
+vi.mock("../kernel/tedi-delegation-policy", async (original) => ({
+	...(await original<typeof import("../kernel/tedi-delegation-policy")>()),
+	readOrgDispatchPolicyLayer: mocks.policy,
 }));
 vi.mock("../kernel/delegation-work-order", () => ({
 	buildDelegationWorkOrder: () => ({

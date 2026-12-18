@@ -43,9 +43,9 @@ import {
 } from "./referenced-work-items";
 import {
 	getTediCapabilityCards,
-	isKernelVisibleTedi,
 	type TediCapabilityCard,
 } from "./tedi-capabilities";
+import { isKernelVisibleTedi } from "./tedi-availability";
 
 const WORK_ITEMS_LIMIT = 40;
 // Terminal states are excluded so Home only sees live work.

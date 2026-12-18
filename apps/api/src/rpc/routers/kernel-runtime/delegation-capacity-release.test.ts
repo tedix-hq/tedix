@@ -10,7 +10,6 @@ vi.mock("@tedix/db/queries/kernel-run-reads", () => ({
 	countActiveDelegatedRunsByTedi: mocks.load,
 }));
 vi.mock("../kernel/tedi-capabilities", () => ({
-	DEFAULT_DELEGATION_CONCURRENCY: 2,
 	getTediCapabilityCards: async () => [
 		{ tediId: "tedi-builder", name: "Builder", delegationConcurrency: 2 },
 	],

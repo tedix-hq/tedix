@@ -31,7 +31,7 @@ import {
 	type HomeDelegationEvidence,
 } from "./route-response";
 import { readConversationSessionPolicyLayer } from "./session-policy";
-import { readOrgDispatchPolicyLayer } from "./tedi-capabilities";
+import { readOrgDispatchPolicyLayer } from "./tedi-delegation-policy";
 import { workWriteGateway } from "./work-write-gateway";
 
 /** Prepare the route's plan or dispatch verdict and deliver its reply. */

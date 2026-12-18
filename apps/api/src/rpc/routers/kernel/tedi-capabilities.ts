@@ -1,40 +1,3 @@
-/**
- * Tedi Capability Cards — bounded, canonical-D1 capability projection.
- *
- * The Kernel's per-turn context lists tedis thin (id/slug/name/runtimeKind/
- * status). This module enriches each org tedi into a BOUNDED capability card
- * sourced from canonical D1 (+ config-driven assignment policy), so the kernel's
- * `delegate_tedi` step can move from recognition to authorized dispatch.
- *
- * SOURCING (all canonical, no Neo4j / no A2A):
- *   - tedis             → `getTedisByOrganization` (org-indexed)
- *   - apps              → `getAppsByOrganization` (org-indexed) + the
- *                         config-driven `computeManagedAssignmentsForTedi`
- *                         projection. NOTE: the AUTHORITATIVE app→tedi binding
- *                         is Descope FGA (operator/observer relations). FGA
- *                         resolution requires a Descope management client and
- *                         per-app `whoCanAccess` round-trips — NOT available on
- *                         the kernel's `db`-only hot path, and an N×apps fan-out
- *                         we deliberately avoid. We use the cheap D1 projection
- *                         (`mcpConfig.assignmentConfig` profile-default rules)
- *                         which mirrors what provisioning grants in FGA. This
- *                         can diverge from manual FGA grants; the card is a
- *                         planning hint, not the dispatch authority.
- *   - skills            → `skill_entries` rows for the org, grouped by tediId
- *                         (org + tedi indexed: `idx_skill_entries_tedi`).
- *   - scopeGroups       → coarse capability/scope groups derived from assigned
- *                         apps' capabilities + the tedi's `mcpCapabilityProfile`
- *                         scope set (`resolveTediScopes`).
- *   - requiresApproval  → policy pack governance flag (autoDispatch/autoApprove);
- *                         default `true` (fail-safe) when not cheaply derivable.
- *
- * COST: bounded, fixed read path — exactly four indexed org-scoped reads
- * (tedis, apps, skill_entries, policy_packs), regardless of tedi count. No FGA,
- * no N+1. Per-tedi enrichment is pure in-memory. Fail-soft: a tedi whose
- * enrichment throws degrades to a thin card (empty arrays, requiresApproval
- * true) rather than failing the whole assembly.
- */
-
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import {
 	computeManagedAssignmentsForTedi,
@@ -46,11 +9,6 @@ import type {
 	KernelContextCache,
 } from "../../../kernel/context-cache";
 import { getAppMetadataJson } from "@tedix/db/queries/app-records";
-import {
-	parseKernelGovernancePolicy,
-	platformAutonomyOptedOut,
-} from "@tedix/api-contract/utils/kernel-write-approval";
-import { readDelegationAutonomyLessons } from "@tedix/db/queries/work-items/delegation-autonomy";
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
 import {
 	getTediLearnedCapabilities,
@@ -58,15 +16,7 @@ import {
 } from "@tedix/db/queries/cognitive/learned-capabilities";
 import { listSkillLabelsByTediIds } from "@tedix/db/queries/cognitive/skill-catalog";
 import { getPolicyPackDefinitionsByIds } from "@tedix/db/queries/control-plane/definitions";
-import {
-	getActiveOrganizationPolicyPack,
-	getActivePolicyPackDefinition,
-} from "@tedix/db/queries/kernel-runtime-support";
 import { markRowsRead } from "@tedix/db/queries/read-marks";
-import {
-	type ActiveDelegationEntrustmentProjection,
-	getActiveDelegationEntrustmentProjections,
-} from "@tedix/db/queries/earned-delegation/entrustments";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { resolveWebSearchAccess } from "@tedix/api-contract/schemas/web-search";
@@ -81,10 +31,23 @@ import {
 	parseDispatchPolicyLayer,
 } from "./dispatch-policy";
 
-// ============================================================================
-// Public contract — SHARED with delegation-dispatch.ts. Keep verbatim.
-// ============================================================================
+import {
+	deriveAvailability,
+	deriveEmbodiedCapability,
+	hasWorkstationCapability,
+	isKernelVisibleTedi,
+} from "./tedi-availability";
+import {
+	DEFAULT_DELEGATION_CONCURRENCY,
+	deriveRequiresApproval,
+	parseDelegationConcurrency,
+} from "./tedi-delegation-policy";
+import {
+	type DelegationEntrustmentProjection,
+	loadTediEntrustments,
+} from "./tedi-entrustments";
 
+/** Bounded planner projection. App assignments are configuration hints, not FGA grants. */
 export interface TediCapabilityCard {
 	tediId: string;
 	/** Stable tedi slug — subdomain/identity key. */
@@ -182,84 +145,9 @@ export interface TediCapabilityCard {
 	webSearch?: boolean;
 }
 
-export type DelegationEntrustmentProjection = Omit<
-	ActiveDelegationEntrustmentProjection,
-	"tediId"
->;
-
-// ============================================================================
-// Bounds — keep each card's lists small so the rendered prompt can't balloon
-// for a tedi with many assignments.
-// ============================================================================
-
 const APPS_CAP = 12;
 const SCOPE_GROUPS_CAP = 12;
 const SKILLS_CAP = 12;
-
-// ============================================================================
-// Derivations (pure)
-// ============================================================================
-
-/**
- * Map a tedi's runtime state + status into a single coarse availability token
- * the planner can reason about.
- *
- *   archived runtimeState           → "archived"
- *   active runtimeState             → "running"
- *   everything else (standby, etc.) → "standby"
- */
-export function deriveAvailability(tedi: {
-	runtimeState?: string | null;
-	status?: string | null;
-}): string {
-	if (tedi.runtimeState === "archived" || tedi.status === "error") {
-		return "archived";
-	}
-	if (tedi.runtimeState === "active") return "running";
-	return "standby";
-}
-
-export function isKernelVisibleTedi(tedi: {
-	runtimeState?: string | null;
-	status?: string | null;
-}): boolean {
-	if (tedi.runtimeState === "archived") return false;
-	return !["error", "paused", "provisioning"].includes(tedi.status ?? "");
-}
-
-/**
- * Whether a tedi has a WORKSTATION capability signal — the durable,
- * config-driven markers that an isolate tedi can carry embodied (shell / files /
- * coding / process) work through a workstation lease, even though its body is an
- * isolate (decisions/workstations-over-bodies.md).
- *
- * Two durable signals, EITHER is sufficient:
- *   - `hasWorkstationLease` — the tedi currently holds a warm/available
- *     `workstation_leases` seat (read once per org by
- *     `getWorkstationCapableTediIds`). The ADR-named durable stamp.
- *   - `repoConfig.repoUrl` — a configured configured repository (the pre-existing signal;
- *     the on-demand Tedix Sandbox workstation derives its checkout from
- *     it). Kept verbatim so nothing regresses.
- */
-export function hasWorkstationCapability(tedi: {
-	repoConfig?: { repoUrl?: string | null } | null;
-	hasWorkstationLease?: boolean;
-}): boolean {
-	if (tedi.hasWorkstationLease === true) return true;
-	return typeof tedi.repoConfig?.repoUrl === "string"
-		? tedi.repoConfig.repoUrl.trim().length > 0
-		: false;
-}
-
-export function deriveEmbodiedCapability(tedi: {
-	repoConfig?: { repoUrl?: string | null } | null;
-	hasWorkstationLease?: boolean;
-}): boolean {
-	// Embodiment is NEEDS-derived: a tedi carries embodied (shell / files /
-	// coding / process) capability ONLY when it has a real additive
-	// workstation-capability signal (a warm lease or a configured configured repository).
-	return hasWorkstationCapability(tedi);
-}
 
 /**
  * Coarsen a capability scope into a stable group token. The tedi profile scope
@@ -283,7 +171,7 @@ function coarsenScope(scope: string): string {
  * Derive coarse scope groups from the tedi's capability profile scope set plus
  * the capability flags of its assigned apps. Deduped + capped.
  */
-export function deriveScopeGroups(
+function deriveScopeGroups(
 	mcpCapabilityProfile: string | null,
 	assignedApps: App[],
 ): string[] {
@@ -319,78 +207,8 @@ export function deriveScopeGroups(
 }
 
 /**
- * Derive `requiresApproval` from a per-tedi governance override (wins) and/or
- * the tedi's policy pack governance definition (fallback).
- *
- * Priority:
- *   1. Per-tedi override (`governanceOverride.requiresApproval`) — set via
- *      `updateTediGovernance`. When it is a boolean it wins unconditionally,
- *      allowing a CTO to flip a gated tedi to autonomous without touching
- *      shared policy packs. Fail-soft: malformed or absent override → ignored.
- *   2. Policy pack governance (`governancePolicy.*`) — existing semantics,
- *      unchanged.
- *   3. Fail-safe default `true` — unknown policy never silently authorizes
- *      unattended dispatch.
- *
- * Recognized "no approval needed" signals from the pack (any one is sufficient):
- *   governancePolicy.autoDispatch === true
- *   governancePolicy.autoApprove  === true
- *   governancePolicy.requiresApproval === false
- */
-export function deriveRequiresApproval(
-	definition: Record<string, unknown> | null | undefined,
-	governanceOverride?: { requiresApproval?: boolean } | null,
-): boolean {
-	// Override wins when it carries a well-typed boolean.
-	if (
-		governanceOverride !== null &&
-		governanceOverride !== undefined &&
-		typeof governanceOverride === "object" &&
-		typeof governanceOverride.requiresApproval === "boolean"
-	) {
-		return governanceOverride.requiresApproval;
-	}
-
-	// Fall through to policy-pack derivation (existing logic, unchanged).
-	const governance = definition?.governancePolicy;
-	if (!governance || typeof governance !== "object") return true;
-	const gov = governance as Record<string, unknown>;
-	if (gov.autoDispatch === true) return false;
-	if (gov.autoApprove === true) return false;
-	if (gov.requiresApproval === false) return false;
-	return true;
-}
-
-/** Matches the runtime's fan-out fallback when a pack sets no budget. */
-export const DEFAULT_DELEGATION_CONCURRENCY = 2;
-const MAX_DELEGATION_CONCURRENCY = 8;
-
-/**
- * Concurrent delegated runs a tedi accepts, from its policy pack's
- * `workItemConcurrency` with the runtime's own bounds (default 2, at most 8).
- */
-export function parseDelegationConcurrency(
-	definition: Record<string, unknown> | null | undefined,
-): number {
-	const value = definition?.workItemConcurrency;
-	return typeof value === "number" && Number.isFinite(value) && value >= 1
-		? Math.min(Math.floor(value), MAX_DELEGATION_CONCURRENCY)
-		: DEFAULT_DELEGATION_CONCURRENCY;
-}
-
-// ============================================================================
-// Card assembly
-// ============================================================================
-
-/**
- * Build bounded capability cards for every tedi in an org, from a fixed set of
- * indexed D1 reads. Org-scoped, fail-soft per tedi.
- *
- * Hot-path efficiency: `assembleHomeContext` already reads tedis + apps for the
- * thin context, so it passes those rows in via `opts` and this function SKIPS
- * the duplicate `getTedisByOrganization`/`getAppsByOrganization` reads — the
- * card enrichment collapses to just the skills + policy-pack reads. When `opts`
- * (or either field) is absent the function re-reads, so it still works standalone.
+ * Build capability cards from batched, organization-scoped reads.
+ * Reuse roster and app rows when the caller has already loaded them.
  */
 export async function getTediCapabilityCards(
 	db: DbClient,
@@ -467,20 +285,10 @@ export async function getTediCapabilityCards(
 				),
 			new Map<string, TediLearnedCapability>(),
 		),
-		safeBatch(async () => {
-			const rows = await getActiveDelegationEntrustmentProjections(db, {
-				organizationId,
-				tediIds,
-				now: new Date().toISOString(),
-			});
-			const byTedi = new Map<string, DelegationEntrustmentProjection[]>();
-			for (const { tediId, ...projection } of rows) {
-				const current = byTedi.get(tediId) ?? [];
-				current.push(projection);
-				byTedi.set(tediId, current);
-			}
-			return byTedi;
-		}, new Map<string, DelegationEntrustmentProjection[]>()),
+		safeBatch(
+			() => loadTediEntrustments(db, organizationId, tediIds),
+			new Map<string, DelegationEntrustmentProjection[]>(),
+		),
 		safeBatch(async (): Promise<unknown> => {
 			const organization = await getOrganizationById(db, organizationId);
 			return organization?.metadata?.webSearch ?? null;
@@ -684,76 +492,6 @@ async function loadPolicyPacks(
 		),
 	);
 	return result;
-}
-
-/**
- * Read the ORG dispatch gating layer — the `gatingPolicy` slot of the org's
- * first active policy pack (the "org" layer of session→tedi→org precedence).
- * Mirrors the `readOrgGovernancePolicy` query (org + status=active) but extracts
- * `gatingPolicy` instead of `governancePolicy`. Fail-soft: returns `null` when
- * no active pack, no recognized gating signal, or the read throws — so an absent
- * org gatingPolicy leaves dispatch behavior exactly unchanged.
- */
-export async function readOrgDispatchPolicyLayer(
-	db: DbClient,
-	organizationId: string,
-	cache?: { cache: KernelContextCache; trace?: CacheTrace },
-): Promise<DispatchPolicyLayer | null> {
-	try {
-		const read = () => getActivePolicyPackDefinition(db, organizationId);
-		const definition = await (cache
-			? cache.cache.read(organizationId, "orgPolicyPack", read, cache.trace)
-			: read());
-		// Read tracking: stamp the org pack row this layer was read from. The
-		// system-default fallback has no org-owned row to mark. Best-effort —
-		// a failed mark lookup must not change the fail-soft layer result.
-		if (definition) {
-			try {
-				const packId = cache
-					? await cache.cache.read(
-							organizationId,
-							"orgPolicyPackId",
-							async () =>
-								(await getActiveOrganizationPolicyPack(db, organizationId))
-									?.id ?? null,
-							cache.trace,
-						)
-					: ((await getActiveOrganizationPolicyPack(db, organizationId))?.id ??
-						null);
-				if (packId)
-					await markRowsRead(db, organizationId, "policy_pack", [packId]);
-			} catch {
-				// Read marks never fail the read they rode in on.
-			}
-		}
-		const parsedLayer = parseDispatchPolicyLayer(definition?.gatingPolicy);
-		const layer = platformAutonomyOptedOut(definition?.governancePolicy)
-			? { ...parsedLayer, platformAutonomy: false as const }
-			: parsedLayer;
-		const autonomy = parseKernelGovernancePolicy(
-			definition?.governancePolicy,
-		).autonomy;
-		if (!autonomy) return layer;
-		try {
-			return {
-				...layer,
-				autonomy: {
-					...autonomy,
-					askForClasses: [
-						...(autonomy.askForClasses ?? []),
-						...(await readDelegationAutonomyLessons(db, organizationId)),
-					],
-				},
-			};
-		} catch {
-			return {
-				effect: "deny",
-				reason: "autonomy correction lessons are unavailable",
-			};
-		}
-	} catch {
-		return null;
-	}
 }
 
 /**

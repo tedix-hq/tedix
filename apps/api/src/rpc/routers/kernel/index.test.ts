@@ -147,8 +147,8 @@ vi.mock("./route-planner", async (importOriginal) => ({
 	...(await importOriginal<typeof import("./route-planner")>()),
 	planKernelRoute: vi.fn(),
 }));
-vi.mock("./tedi-capabilities", async (importOriginal) => ({
-	...(await importOriginal<typeof import("./tedi-capabilities")>()),
+vi.mock("./tedi-delegation-policy", async (importOriginal) => ({
+	...(await importOriginal<typeof import("./tedi-delegation-policy")>()),
 	readOrgDispatchPolicyLayer: vi.fn(),
 }));
 
@@ -223,7 +223,8 @@ it.each([["List active workers.", "", "CTO"]] as const)(
 	async (content, attachment, expected) => {
 		const { assembleHomeContext } = await import("./context-assembly");
 		const { planKernelRoute } = await import("./route-planner");
-		const { readOrgDispatchPolicyLayer } = await import("./tedi-capabilities");
+		const { readOrgDispatchPolicyLayer } =
+			await import("./tedi-delegation-policy");
 		vi.mocked(readOrgDispatchPolicyLayer).mockClear();
 		vi.mocked(planKernelRoute).mockClear();
 		vi.mocked(assembleHomeContext).mockResolvedValue({
@@ -277,7 +278,8 @@ it.each([["List active workers.", "", "CTO"]] as const)(
 it("carries the previous article URL into a tldr delegation", async () => {
 	const { assembleHomeContext } = await import("./context-assembly");
 	const { planKernelRoute } = await import("./route-planner");
-	const { readOrgDispatchPolicyLayer } = await import("./tedi-capabilities");
+	const { readOrgDispatchPolicyLayer } =
+		await import("./tedi-delegation-policy");
 	const url = "https://news.globex.example/article/predictions";
 	vi.mocked(readOrgDispatchPolicyLayer).mockResolvedValue(null);
 	vi.mocked(assembleHomeContext).mockResolvedValue({

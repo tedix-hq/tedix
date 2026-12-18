@@ -1,7 +1,5 @@
-import {
-	DEFAULT_DELEGATION_CONCURRENCY,
-	type TediCapabilityCard,
-} from "./tedi-capabilities";
+import type { TediCapabilityCard } from "./tedi-capabilities";
+import { DEFAULT_DELEGATION_CONCURRENCY } from "./tedi-delegation-policy";
 
 /** Active delegated runs per target tedi id. */
 export type DelegationLoad = ReadonlyMap<string, number>;

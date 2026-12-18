@@ -42,7 +42,7 @@ import {
  * - `mcpCapabilityProfile`, `toolPolicy`: the MCP scope tier and the
  *   approve-vs-allow policy for bash/browser/github/deploy.
  * - `repoConfig`: a non-empty `repoUrl` makes a tedi `embodied`
- *   (`kernel/tedi-capabilities.ts`), which changes delegation dispatch and
+ *   (`kernel/tedi-availability.ts`), which changes delegation dispatch and
  *   names the repository a coding tedi writes to.
  * - `budgets`, `runtimeProfileId`, `runtimeOverrides`: model and spend tier.
  */

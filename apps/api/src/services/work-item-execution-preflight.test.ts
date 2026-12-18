@@ -34,13 +34,18 @@ vi.mock("@tedix/db/queries/tedi-reads", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/tedi-reads")>()),
 	getTediById: mocks.getTediById,
 }));
-vi.mock("../rpc/routers/kernel/tedi-capabilities", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("../rpc/routers/kernel/tedi-capabilities")
-	>()),
+vi.mock("../rpc/routers/kernel/tedi-capabilities", () => ({
 	getTediCapabilityCards: mocks.getTediCapabilityCards,
-	deriveRequiresApproval: mocks.deriveRequiresApproval,
 }));
+vi.mock(
+	"../rpc/routers/kernel/tedi-delegation-policy",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("../rpc/routers/kernel/tedi-delegation-policy")
+		>()),
+		deriveRequiresApproval: mocks.deriveRequiresApproval,
+	}),
+);
 
 const { resolveWorkItemExecutionPreflight } =
 	await import("./work-item-execution-preflight");

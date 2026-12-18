@@ -13,10 +13,8 @@ import {
 import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { getToolByAppAndToolIdForOrganization } from "@tedix/db/queries/tools";
 import type { WorkItem } from "@tedix/db/schema/work-items";
-import {
-	deriveRequiresApproval,
-	getTediCapabilityCards,
-} from "../rpc/routers/kernel/tedi-capabilities";
+import { getTediCapabilityCards } from "../rpc/routers/kernel/tedi-capabilities";
+import { deriveRequiresApproval } from "../rpc/routers/kernel/tedi-delegation-policy";
 import { resolveConnectionAvailability } from "./connection-availability";
 
 type Decision = WorkItemExecutionPreflight["decisions"][number];

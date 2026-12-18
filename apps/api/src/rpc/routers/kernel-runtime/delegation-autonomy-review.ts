@@ -8,10 +8,8 @@ import {
 	homeDelegationWordingIsHighRisk,
 } from "../kernel/delegation-dispatch";
 import { resolveEarnedDelegationEnforcement } from "../kernel/dispatch-policy";
-import {
-	getTediCapabilityCards,
-	readOrgDispatchPolicyLayer,
-} from "../kernel/tedi-capabilities";
+import { getTediCapabilityCards } from "../kernel/tedi-capabilities";
+import { readOrgDispatchPolicyLayer } from "../kernel/tedi-delegation-policy";
 import { nonNullRecord } from "../kernel/runtime-shared";
 import { countActiveDelegatedRunsByTedi } from "@tedix/db/queries/kernel-run-reads";
 import {

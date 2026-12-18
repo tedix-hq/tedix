@@ -7,7 +7,7 @@ import {
 	getWorkItemBySourceIntentId,
 } from "@tedix/db/queries/work-items/work-item-reads";
 import type { BaseContext } from "../rpc/orpc";
-import { readOrgDispatchPolicyLayer } from "../rpc/routers/kernel/tedi-capabilities";
+import { readOrgDispatchPolicyLayer } from "../rpc/routers/kernel/tedi-delegation-policy";
 import { verifiedActiveWorkActor } from "../rpc/routers/work-items-principal";
 import { executeInternalDecisionTask } from "./internal-decision-task";
 
@@ -22,7 +22,7 @@ vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({
 	getWorkItemById: vi.fn(),
 	getWorkItemBySourceIntentId: vi.fn(),
 }));
-vi.mock("../rpc/routers/kernel/tedi-capabilities", () => ({
+vi.mock("../rpc/routers/kernel/tedi-delegation-policy", () => ({
 	readOrgDispatchPolicyLayer: vi.fn(),
 }));
 vi.mock("../rpc/routers/work-items-principal", () => ({

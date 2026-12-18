@@ -14,7 +14,7 @@
  */
 
 import { describe, expect, it } from "vite-plus/test";
-import { deriveRequiresApproval } from "../kernel/tedi-capabilities";
+import { deriveRequiresApproval } from "../kernel/tedi-delegation-policy";
 
 // ============================================================================
 // updateTediGovernance — effective governance derivation

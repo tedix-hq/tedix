@@ -4,7 +4,7 @@ import type { VerifiedActiveWorkActor } from "../rpc/routers/work-items-principa
 import { internalDecisionRouting } from "./internal-decision-routing";
 
 const mocks = vi.hoisted(() => ({ readPolicy: vi.fn() }));
-vi.mock("../rpc/routers/kernel/tedi-capabilities", () => ({
+vi.mock("../rpc/routers/kernel/tedi-delegation-policy", () => ({
 	readOrgDispatchPolicyLayer: mocks.readPolicy,
 }));
 

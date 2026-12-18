@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({ workItem: vi.fn() }));
 vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({
 	getWorkItemById: mocks.workItem,
 }));
-vi.mock("../kernel/tedi-capabilities", () => ({
+vi.mock("../kernel/tedi-delegation-policy", () => ({
 	readOrgDispatchPolicyLayer: vi.fn(async () => ({
 		autonomy: { version: 1, maxRisk: "medium" },
 	})),

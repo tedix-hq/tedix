@@ -1,7 +1,7 @@
 import { CLOUDFLARE_AUTO_MODEL_REF } from "@tedix/api-contract/schemas/model-catalog";
 import { ErrorCodes, createError } from "../../orpc";
 import { resolveKernelConversationOrigin } from "../kernel/conversation-origin";
-import { deriveEmbodiedCapability } from "../kernel/tedi-capabilities";
+import { deriveEmbodiedCapability } from "../kernel/tedi-availability";
 import { errorMessage, predictAgentRunId } from "../kernel/runtime-shared";
 import { getWorkstationCapableTediIds } from "@tedix/db/queries/workstation-readiness";
 import { explicitDelegationNeedsEmbodiedSurface } from "./policy-normalization";

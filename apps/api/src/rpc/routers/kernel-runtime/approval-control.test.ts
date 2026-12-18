@@ -92,8 +92,8 @@ vi.mock("../kernel/write-approval-settlement", async (original) => ({
 	...(await original<typeof import("../kernel/write-approval-settlement")>()),
 	settleHomeToolWriteApproval: effects.settle,
 }));
-vi.mock("../kernel/tedi-capabilities", async (original) => ({
-	...(await original<typeof import("../kernel/tedi-capabilities")>()),
+vi.mock("../kernel/tedi-delegation-policy", async (original) => ({
+	...(await original<typeof import("../kernel/tedi-delegation-policy")>()),
 	readOrgDispatchPolicyLayer: vi.fn(async () => ({
 		autonomy: { version: 1, maxRisk: "medium" },
 	})),

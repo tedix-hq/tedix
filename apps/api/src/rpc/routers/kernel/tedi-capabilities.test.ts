@@ -24,12 +24,14 @@ import type { KernelRouteDecision } from "./route-schema";
 import {
 	deriveAvailability,
 	deriveEmbodiedCapability,
-	deriveRequiresApproval,
-	getTediCapabilityCards,
 	hasWorkstationCapability,
 	isKernelVisibleTedi,
+} from "./tedi-availability";
+import { getTediCapabilityCards } from "./tedi-capabilities";
+import {
+	deriveRequiresApproval,
 	readOrgDispatchPolicyLayer,
-} from "./tedi-capabilities";
+} from "./tedi-delegation-policy";
 
 // ---------------------------------------------------------------------------
 // Pure derivations
