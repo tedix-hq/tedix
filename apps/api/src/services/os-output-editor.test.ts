@@ -6,9 +6,16 @@ const reads = vi.hoisted(() => ({
 	output: vi.fn(),
 	revision: vi.fn(),
 	resource: vi.fn(),
+	resources: vi.fn(),
 	install: vi.fn(),
 }));
 
+vi.mock("@tedix/db/queries/os-workspaces/resources", async (original) => ({
+	...(await original<
+		typeof import("@tedix/db/queries/os-workspaces/resources")
+	>()),
+	listOsWorkspaceResources: reads.resources,
+}));
 vi.mock("../rpc/routers/workspace-request-context", async (original) => ({
 	...(await original<
 		typeof import("../rpc/routers/workspace-request-context")
@@ -29,7 +36,11 @@ vi.mock("./workspace-resource-storage", async (original) => ({
 	installWorkspaceApp: reads.install,
 }));
 
-import { installOutputEditor } from "./os-output-editor";
+import {
+	attachOutputEditor,
+	installOutputEditor,
+	upgradeStaleOutputEditor,
+} from "./os-output-editor";
 
 describe("editor for an output this request created", () => {
 	const workspace = { id: "workspace-1", organizationId: "org-1" };
@@ -91,5 +102,72 @@ describe("editor for an output this request created", () => {
 				),
 			).toMatchObject({ message: "Active workspace output not found" });
 		expect(reads.install).not.toHaveBeenCalled();
+	});
+});
+
+describe("Output editor failure logs", () => {
+	const context = { db: {}, organizationId: "org-1" } as BaseContext;
+	const failure = new Error("private SQL parameters", {
+		cause: new TypeError("private provider payload"),
+	});
+	const exception = { type: "Error", cause: { type: "TypeError" } };
+
+	it("omits thrown text from the attach log and result", async () => {
+		reads.resource.mockRejectedValueOnce(failure);
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			await expect(
+				attachOutputEditor(context, {
+					id: "output-1",
+					organizationId: "org-1",
+					workspaceId: "workspace-1",
+					kind: "document",
+				}),
+			).resolves.toEqual({ status: "failed", reason: "install_failed" });
+			expect(warn).toHaveBeenCalledWith(
+				JSON.stringify({
+					event: "output_editor_attach_failed",
+					organizationId: "org-1",
+					outputId: "output-1",
+					exception,
+				}),
+			);
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	it("omits thrown text from the upgrade log and keeps the current revision", async () => {
+		reads.resources.mockRejectedValueOnce(failure);
+		const gadget = {
+			id: "gadget-1",
+			organizationId: "org-1",
+			workspaceId: "workspace-1",
+			status: "active",
+		} as Parameters<typeof upgradeStaleOutputEditor>[1];
+		const revision = {
+			manifest: JSON.stringify({
+				entry: "doc",
+				config: {
+					settings: { editor: "document-v2", slot: "doc", blueprintVersion: 1 },
+				},
+			}),
+		} as Parameters<typeof upgradeStaleOutputEditor>[2];
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			await expect(
+				upgradeStaleOutputEditor(context, gadget, revision),
+			).resolves.toBeUndefined();
+			expect(warn).toHaveBeenCalledWith(
+				JSON.stringify({
+					event: "output_editor_upgrade_failed",
+					organizationId: "org-1",
+					gadgetId: "gadget-1",
+					exception,
+				}),
+			);
+		} finally {
+			warn.mockRestore();
+		}
 	});
 });

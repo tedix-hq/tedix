@@ -40,6 +40,7 @@ import type {
 	OsOutputRow,
 } from "@tedix/db/tenant-store/outputs-schema";
 import { canonicalDigest } from "../lib/blueprint-digest";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { getOsOutputRevision } from "./workspace-output-storage";
 import {
 	authorizeDerivedOutputSources,
@@ -467,7 +468,7 @@ export type AttachOutputEditorResult =
 	| { status: "attached"; gadgetId: string }
 	| { status: "linked"; gadgetId: string }
 	| { status: "skipped"; reason: "no_workspace" | "kind" | "inactive" }
-	| { status: "failed"; reason: string };
+	| { status: "failed"; reason: "install_failed" };
 
 /**
  * Give a new or existing workspace output its editor gadget, unless its
@@ -520,16 +521,15 @@ export async function attachOutputEditor(
 		);
 		return { status: "attached", gadgetId: gadget.id };
 	} catch (error) {
-		const reason = error instanceof Error ? error.message : String(error);
 		console.warn(
 			JSON.stringify({
 				event: "output_editor_attach_failed",
 				organizationId: output.organizationId,
 				outputId: output.id,
-				reason,
+				exception: safeExceptionTopology(error),
 			}),
 		);
-		return { status: "failed", reason };
+		return { status: "failed", reason: "install_failed" };
 	}
 }
 
@@ -680,7 +680,7 @@ export async function upgradeStaleOutputEditor(
 				event: "output_editor_upgrade_failed",
 				organizationId: gadget.organizationId,
 				gadgetId: gadget.id,
-				reason: error instanceof Error ? error.message : String(error),
+				exception: safeExceptionTopology(error),
 			}),
 		);
 		return undefined;
