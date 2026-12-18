@@ -67,6 +67,66 @@ describe("handleAutomationEventMessage", () => {
 		expect(dispatched).toBe(false);
 	});
 
+	it("warns once and acknowledges a malformed workspace summary", async () => {
+		using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const outcome = await handleAutomationEventMessage(
+			env,
+			{ kind: "workspace_summary", usage: { privateValue: "example" } },
+			{},
+		);
+
+		expect(outcome).toBe("ack");
+		expect(warn).toHaveBeenCalledExactlyOnceWith({
+			event: "workspace_summary.message_rejected",
+			issueCount: 7,
+			issuePaths: [
+				"organizationId",
+				"workspaceId",
+				"revision",
+				"usage",
+				"runStatus",
+			],
+		});
+	});
+
+	it("warns once and retries when applying a workspace summary fails", async () => {
+		using sqlite = new DatabaseSync(":memory:");
+		const queueEnv = { DB: createD1Facade(sqlite) } as unknown as CloudflareEnv;
+		const summaries = await import("@tedix/db/queries/os-workspaces/summaries");
+		using apply = vi
+			.spyOn(summaries, "applyOsWorkspaceSummary")
+			.mockRejectedValueOnce(
+				new Error("private query details", {
+					cause: new TypeError("private input"),
+				}),
+			);
+		using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const workspaceId = "0f0f0f0f-0000-4000-8000-000000000002";
+		const outcome = await handleAutomationEventMessage(
+			queueEnv,
+			{
+				kind: "workspace_summary",
+				organizationId: ORG,
+				workspaceId,
+				revision: 1,
+				usage: "{}",
+				runStatus: "{}",
+				workLinks: "[]",
+				publishedAt: "2026-12-11T10:00:00.000Z",
+			},
+			{},
+		);
+
+		expect(apply).toHaveBeenCalledOnce();
+		expect(outcome).toBe("retry");
+		expect(warn).toHaveBeenCalledExactlyOnceWith({
+			event: "workspace_summary.apply_failed",
+			organizationId: ORG,
+			workspaceId,
+			exception: { type: "Error", cause: { type: "TypeError" } },
+		});
+	});
+
 	it("retries a failed tedi_turn dispatch", async () => {
 		const outcome = await handleAutomationEventMessage(
 			env,

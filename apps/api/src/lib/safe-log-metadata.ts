@@ -53,6 +53,24 @@ export function safeExceptionTopology(error: unknown): ExceptionTopology {
 	return project(serializeException(error));
 }
 
+const SAFE_ISSUE_SEGMENT = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
+
+export function safeIssuePaths(
+	issues: readonly { path: readonly PropertyKey[] }[],
+): string[] {
+	return issues.slice(0, 5).map((issue) => {
+		if (issue.path.length === 0) return "(root)";
+		return issue.path
+			.map((segment) => {
+				if (typeof segment === "number") return "[]";
+				const text = String(segment);
+				return SAFE_ISSUE_SEGMENT.test(text) ? text : "*";
+			})
+			.join(".")
+			.replace(".[]", "[]");
+	});
+}
+
 /**
  * Counts only, never keys or values. Nodes, keys and depth are counted the
  * way BoundedJsonObjectSchema counts them, so logged maxima size its limits.

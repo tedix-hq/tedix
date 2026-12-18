@@ -23,6 +23,7 @@ import {
 	resolveWorkerRevision,
 	safeErrorClassification,
 	safeExceptionTopology,
+	safeIssuePaths,
 } from "../lib/safe-log-metadata";
 import { createRouterClient } from "@orpc/server";
 import {
@@ -63,7 +64,6 @@ const KNOWN_QUEUE_KIND_SET: ReadonlySet<string> = new Set(
 );
 
 const MIXED_VERSION_KIND_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
-const SAFE_ISSUE_SEGMENT = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
 
 /** Normalize `body.kind` to a bounded allowlist (`unknown` / `missing` otherwise). */
 function normalizeReceivedQueueKind(
@@ -88,22 +88,6 @@ function isMixedVersionUnsupportedKind(body: unknown): boolean {
 		MIXED_VERSION_KIND_PATTERN.test(raw) &&
 		!KNOWN_QUEUE_KIND_SET.has(raw)
 	);
-}
-
-function safeIssuePaths(
-	issues: readonly { path: readonly PropertyKey[] }[],
-): string[] {
-	return issues.slice(0, 5).map((issue) => {
-		if (issue.path.length === 0) return "(root)";
-		return issue.path
-			.map((segment) => {
-				if (typeof segment === "number") return "[]";
-				const text = String(segment);
-				return SAFE_ISSUE_SEGMENT.test(text) ? text : "*";
-			})
-			.join(".")
-			.replace(".[]", "[]");
-	});
 }
 
 export interface AutomationQueueMessageMeta {

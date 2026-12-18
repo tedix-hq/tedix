@@ -26,6 +26,10 @@ import {
 } from "@tedix/db/queries/os-workspaces/summaries";
 
 import * as z from "zod";
+import {
+	safeExceptionTopology,
+	safeIssuePaths,
+} from "../lib/safe-log-metadata";
 
 export const WORKSPACE_SUMMARY_MESSAGE_KIND = "workspace_summary" as const;
 
@@ -164,7 +168,14 @@ export async function handleWorkspaceSummaryMessage(
 	body: unknown,
 ): Promise<"ack" | "retry"> {
 	const parsed = WorkspaceSummaryQueueMessageSchema.safeParse(body);
-	if (!parsed.success) return "ack";
+	if (!parsed.success) {
+		console.warn({
+			event: "workspace_summary.message_rejected",
+			issueCount: parsed.error.issues.length,
+			issuePaths: safeIssuePaths(parsed.error.issues),
+		});
+		return "ack";
+	}
 	const message = parsed.data;
 	try {
 		await applyOsWorkspaceSummary(coreQueryDb(env), {
@@ -178,7 +189,13 @@ export async function handleWorkspaceSummaryMessage(
 			appliedAt: new Date().toISOString(),
 		});
 		return "ack";
-	} catch {
+	} catch (error) {
+		console.warn({
+			event: "workspace_summary.apply_failed",
+			organizationId: message.organizationId,
+			workspaceId: message.workspaceId,
+			exception: safeExceptionTopology(error),
+		});
 		return "retry";
 	}
 }
