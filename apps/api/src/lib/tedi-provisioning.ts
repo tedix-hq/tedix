@@ -71,6 +71,8 @@ export async function autoProvisionFirstTedi(
 			getSystemDefaultPolicyPack(db),
 			getSystemDefaultWorkspaceTemplateSet(db),
 		]);
+	if (!defaultProfile)
+		throw new Error("No default runtime profile is published");
 
 	const tedi = await createTedi(db, {
 		id: crypto.randomUUID(),
@@ -87,7 +89,7 @@ export async function autoProvisionFirstTedi(
 		scope: "organization",
 		ownerUserId: ownerUserId ?? null,
 		personality: "explorer",
-		runtimeProfileId: defaultProfile?.id ?? null,
+		runtimeProfileId: defaultProfile.id,
 		policyPackId: defaultPolicyPack?.id ?? null,
 		workspaceTemplateSetId: defaultWorkspaceTemplateSet?.id ?? null,
 		runtimeKind: "agent",

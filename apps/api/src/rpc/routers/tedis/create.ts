@@ -278,10 +278,13 @@ async function createTediResources(
 			getSystemDefaultRuntimeProfile(context.db),
 			getSystemDefaultWorkspaceTemplateSet(context.db),
 		]);
-	if (
-		portableImport &&
-		(!defaultRuntimeProfile || !defaultWorkspaceTemplateSet)
-	) {
+	if (!defaultRuntimeProfile) {
+		throw createError(
+			ErrorCodes.SERVICE_UNAVAILABLE,
+			"No default runtime profile is published",
+		);
+	}
+	if (portableImport && !defaultWorkspaceTemplateSet) {
 		throw createError(
 			ErrorCodes.SERVICE_UNAVAILABLE,
 			"Destination control defaults are unavailable for portable import",
@@ -330,7 +333,7 @@ async function createTediResources(
 			input.runtimeOverrides == null
 				? null
 				: toJsonRecord(input.runtimeOverrides),
-		runtimeProfileId: defaultRuntimeProfile?.id ?? null,
+		runtimeProfileId: defaultRuntimeProfile.id,
 		policyPackId: defaultPolicyPack.id,
 		workspaceTemplateSetId: defaultWorkspaceTemplateSet?.id ?? null,
 		runtimeKind: input.runtimeKind ?? "agent",

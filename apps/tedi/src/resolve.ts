@@ -11,10 +11,7 @@
 import { type DbClient } from "@tedix/db/client";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { coreDb } from "@tedix/db/core-store/scope";
-import {
-	getRuntimeProfileById,
-	getSystemDefaultRuntimeProfile,
-} from "@tedix/db/queries/control-plane/definitions";
+import { getRuntimeProfileById } from "@tedix/db/queries/control-plane/definitions";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { getAllTediSecrets } from "@tedix/db/queries/tedi-secrets";
 import { type RuntimeProfileConfig } from "@tedix/db/schema/control-plane";
@@ -455,15 +452,10 @@ export async function resolveTedi(
 		: {};
 	const secrets = mergeWithPlatformDefaults(platformEnv ?? {}, tediSecrets);
 
-	// Control-plane FKs should be set in D1; resolve still falls back to the
-	// published system defaults so cron/workspace generation cannot silently
-	// no-op on older rows. The fallback reads the head revision of the
-	// `system-default` slug rather than a compiled-in id, so publishing a new
-	// revision moves it.
 	const [runtimeProfile, organization] = await Promise.all([
 		(tedi.runtimeProfileId
 			? getRuntimeProfileById(db, tedi.runtimeProfileId)
-			: getSystemDefaultRuntimeProfile(db)
+			: Promise.resolve(null)
 		).catch((err) => {
 			warnOptionalResolutionFailure("resolve.runtime_profile_load_failed", err);
 			return null;

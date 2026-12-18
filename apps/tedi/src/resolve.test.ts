@@ -7,7 +7,6 @@ const mocks = vi.hoisted(() => ({
 	getAllTediSecrets: vi.fn(),
 	getOrganizationById: vi.fn(),
 	getRuntimeProfileById: vi.fn(),
-	getSystemDefaultRuntimeProfile: vi.fn(),
 	lookupTediByHostname: vi.fn(),
 }));
 
@@ -17,7 +16,6 @@ vi.mock("@tedix/db/client", () => ({
 
 vi.mock("@tedix/db/queries/control-plane/definitions", () => ({
 	getRuntimeProfileById: mocks.getRuntimeProfileById,
-	getSystemDefaultRuntimeProfile: mocks.getSystemDefaultRuntimeProfile,
 }));
 
 vi.mock("@tedix/db/queries/organizations", () => ({
@@ -61,9 +59,6 @@ describe("resolveTedi", () => {
 		mocks.createDbClient.mockReturnValue({});
 		mocks.getAllTediSecrets.mockResolvedValue([]);
 		mocks.getRuntimeProfileById.mockResolvedValue(null);
-		// A tedi with null control-plane FKs resolves the published system
-		// defaults instead of a compiled-in id.
-		mocks.getSystemDefaultRuntimeProfile.mockResolvedValue(null);
 		mocks.getOrganizationById.mockResolvedValue(null);
 	});
 
@@ -105,7 +100,10 @@ describe("resolveTedi", () => {
 	] as const)(
 		"rebuilds cached config when fresh D1 %s changes",
 		async (field) => {
-			const first = buildTedi({ status: "active" });
+			const first = buildTedi({
+				status: "active",
+				runtimeProfileId: "runtime_profile_coding",
+			});
 			const second = { ...first, [field]: "changed-revision" };
 			mocks.lookupTediByHostname
 				.mockResolvedValueOnce(first)
@@ -125,10 +123,7 @@ describe("resolveTedi", () => {
 			const initial = await resolve();
 			expect(await resolve()).toBe(initial);
 			expect(await resolve()).not.toBe(initial);
-			expect(
-				mocks.getRuntimeProfileById.mock.calls.length +
-					mocks.getSystemDefaultRuntimeProfile.mock.calls.length,
-			).toBe(2);
+			expect(mocks.getRuntimeProfileById).toHaveBeenCalledTimes(2);
 		},
 	);
 
@@ -209,11 +204,13 @@ describe("resolveTedi", () => {
 	});
 
 	it("keeps optional lookup fallbacks while logging content-free causes", async () => {
-		mocks.lookupTediByHostname.mockResolvedValueOnce(buildTedi());
+		mocks.lookupTediByHostname.mockResolvedValueOnce(
+			buildTedi({ runtimeProfileId: "runtime_profile_coding" }),
+		);
 		const privateError = new Error("tedi-1 private access token", {
 			cause: new Error("org-1 private query detail"),
 		});
-		mocks.getSystemDefaultRuntimeProfile.mockRejectedValueOnce(privateError);
+		mocks.getRuntimeProfileById.mockRejectedValueOnce(privateError);
 		mocks.getOrganizationById.mockRejectedValueOnce(privateError);
 		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 		try {
