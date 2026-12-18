@@ -50,7 +50,7 @@ function approval(status: string) {
 	};
 }
 
-function harness(onWait?: () => void) {
+function harness(onWait?: () => void, env?: Partial<CloudflareEnv>) {
 	const calls: string[] = [];
 	const step = {
 		do: vi.fn(
@@ -72,10 +72,15 @@ function harness(onWait?: () => void) {
 	(workflow as unknown as { env: CloudflareEnv }).env = {
 		DB: {},
 		ENVIRONMENT: "test",
+		...env,
 	} as CloudflareEnv;
 	return {
 		calls,
 		step,
+		stepResult: (name: string) => {
+			const index = step.do.mock.calls.findIndex(([label]) => label === name);
+			return step.do.mock.results[index]?.value;
+		},
 		run: () =>
 			workflow.run(
 				{
@@ -136,6 +141,62 @@ describe("ApprovalWorkflow", () => {
 			expect.anything(),
 			expect.objectContaining({ status: "rejected" }),
 		);
+	});
+
+	it("labels cancellation and warns once with only the HTTP status on a 500 in production", async () => {
+		mocks.getApproval.mockResolvedValue(approval("cancelled"));
+		mocks.getTedi.mockResolvedValue({ slug: "test-tedi" });
+		const fetch = vi.fn(async (_request: Request) => {
+			return new Response("private response body", { status: 500 });
+		});
+		const { run, stepResult } = harness(undefined, {
+			ENVIRONMENT: "production",
+			TEDI_SERVICE: { fetch },
+		});
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+		try {
+			await expect(run()).resolves.toMatchObject({ finalStatus: "cancelled" });
+			await expect(stepResult("notify-tedi")).resolves.toEqual({
+				notified: false,
+				status: 500,
+			});
+			expect(fetch).toHaveBeenCalledOnce();
+			const request = fetch.mock.calls[0]![0];
+			expect(request.url).toBe("https://tedi/api/admin/notify");
+			await expect(request.json()).resolves.toMatchObject({
+				message:
+					'Approval request CANCELLED: "Dispatch Gadget" (action: os_gadget_execution)',
+			});
+			expect(warn).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
+				status: 500,
+			});
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	it("logs only safe exception topology when notification transport fails in production", async () => {
+		mocks.getApproval.mockResolvedValue(approval("rejected"));
+		mocks.getTedi.mockResolvedValue({ slug: "test-tedi" });
+		const fetch = vi.fn().mockRejectedValue(new TypeError("private details"));
+		const { run, stepResult } = harness(undefined, {
+			ENVIRONMENT: "production",
+			TEDI_SERVICE: { fetch },
+		});
+		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+		try {
+			await expect(run()).resolves.toMatchObject({ finalStatus: "rejected" });
+			await expect(stepResult("notify-tedi")).resolves.toMatchObject({
+				notified: false,
+			});
+			expect(error).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
+				exception: { type: "TypeError" },
+			});
+		} finally {
+			error.mockRestore();
+		}
 	});
 
 	it("terminalizes a claimed receipt when dispatch retries exhaust", async () => {

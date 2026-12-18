@@ -191,42 +191,44 @@ export class ApprovalWorkflow extends WorkflowEntrypoint<
 
 				// Build notification message
 				const statusLabel =
-					finalStatus === "approved"
-						? "APPROVED"
-						: finalStatus === "rejected" || finalStatus === "cancelled"
-							? "REJECTED"
-							: "EXPIRED";
+					finalStatus === "approved" ||
+					finalStatus === "rejected" ||
+					finalStatus === "cancelled"
+						? finalStatus.toUpperCase()
+						: "EXPIRED";
 				const message = `Approval request ${statusLabel}: "${request.description}" (action: ${request.actionType})${request.resolution ? `. Note: ${request.resolution}` : ""}`;
 
-				// Notify via TEDI_SERVICE binding
-				if (this.env.TEDI_SERVICE) {
-					try {
-						const host = tediHost(this.env, tedi.slug);
+				if (!this.env.TEDI_SERVICE)
+					return { notified: false, reason: "tedi_service_unavailable" };
 
-						await this.env.TEDI_SERVICE.fetch(
-							new Request("https://tedi/api/admin/notify", {
-								method: "POST",
-								headers: {
-									"Content-Type": "application/json",
-									"X-Tedix-Host": host,
-									"X-Service-Binding": "true",
-								},
-								body: JSON.stringify({
-									message,
-									session: "main",
-									wait: false,
-									provenance: { type: "system" },
-								}),
+				try {
+					const response = await this.env.TEDI_SERVICE.fetch(
+						new Request("https://tedi/api/admin/notify", {
+							method: "POST",
+							headers: {
+								"Content-Type": "application/json",
+								"X-Tedix-Host": tediHost(this.env, tedi.slug),
+								"X-Service-Binding": "true",
+							},
+							body: JSON.stringify({
+								message,
+								session: "main",
+								wait: false,
+								provenance: { type: "system" },
 							}),
-						);
-					} catch (err) {
-						// Notification is best-effort
-						if (this.env.ENVIRONMENT === "development") {
-							console.error("Failed to notify tedi", {
-								exception: safeExceptionTopology(err),
-							});
-						}
+						}),
+					);
+					if (!response.ok) {
+						console.warn("Tedi approval notification returned an HTTP error", {
+							status: response.status,
+						});
+						return { notified: false, status: response.status };
 					}
+				} catch (error) {
+					console.error("Failed to notify tedi", {
+						exception: safeExceptionTopology(error),
+					});
+					return { notified: false, reason: "notify_failed" };
 				}
 
 				return { notified: true, status: finalStatus };
