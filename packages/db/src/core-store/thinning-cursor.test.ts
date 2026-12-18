@@ -3,7 +3,6 @@ import { fileURLToPath } from "node:url";
 import { and, asc, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
-import { generatePgSchemaSource } from "../../scripts/generate-pg-schema";
 import { createDbQueryClient, type DbQueryClient } from "../query-client";
 import { workspaceOutputIndex as d1WorkspaceOutputIndex } from "../schema/workspace-feed";
 import { createD1Facade } from "../test/d1-facade";
@@ -92,20 +91,6 @@ async function scanBoundedAutosaveCandidates(
 }
 
 describe("workspace_output_index thinning cursor contract", () => {
-	it("is preserved by generate-pg-schema.ts", async () => {
-		const { source } = await generatePgSchemaSource();
-		const start = source.indexOf("export const workspaceOutputIndex =");
-		expect(start).toBeGreaterThan(-1);
-		const end = source.indexOf("]);", start);
-		const tableDef = source.slice(start, end + 3);
-		expect(tableDef).toContain(
-			'"sequence": bigint("sequence", { mode: "number" }).generatedByDefaultAsIdentity()',
-		);
-		expect(tableDef).toContain(
-			'uniqueIndex("workspace_output_index_sequence_unique").on(t["sequence"])',
-		);
-	});
-
 	it("backfills pre-existing rows, indexes sequence uniquely, and rejects sequence updates on Postgres", async () => {
 		const fixture = await createPGliteFacade();
 		try {

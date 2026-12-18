@@ -113,6 +113,11 @@ in `apps/api/src/core-schema.ts`) and exits 3 when the API would answer
 `503 schema_behind`. `--seed` adds one fictional organization
 (`org_selfhost_demo`). Run `install` before starting a newer API.
 
+The migrations come from the core schema in `packages/db/src/schema-pg`.
+If you change that schema, run
+`bun run --cwd packages/db db:migrate:generate -- --name <change>` to write
+the next migration, then `install` again to apply it.
+
 Production holds ten "deferred" migrations (index builds, drops) back from
 populated databases. A first install into an empty database applies them. An
 upgrade applies them only when named: `--allow-deferred name1,name2`. The

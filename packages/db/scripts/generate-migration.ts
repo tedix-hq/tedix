@@ -284,32 +284,48 @@ function runStep(label: string, args: string[], cwd: string): void {
 		);
 }
 
+function namedArg(argv: string[], flag: string): string[] {
+	const index = argv.findIndex(
+		(arg) => arg === flag || arg.startsWith(`${flag}=`),
+	);
+	if (index === -1) return [];
+	const arg = argv[index]!;
+	return arg.startsWith(`${flag}=`)
+		? [`${flag}=${arg.slice(flag.length + 1)}`]
+		: [flag, argv[index + 1] ?? ""];
+}
+
 /**
- * Core Postgres reads the same tables, so every D1 schema change needs the
- * regenerated Postgres schema, its drizzle-pg migration and the core-copy
- * bundle the Ship gate applies. Producing them here keeps the two stores in
- * step without a separate command to remember (1 Dec outage, Work 30cd7514).
+ * The shared D1 schema still has consumers (D1 fixtures, the shared D1 apply)
+ * until Work 6e276c7e retires them. A change to `src/schema` keeps its D1
+ * migration; `--d1-hints` answers D1 rename questions. Custom migrations are
+ * Postgres data changes and have no D1 counterpart.
  */
-function generatePostgresCounterpart(drizzleArgs: string[]): void {
-	runStep(
-		"Postgres schema generation",
-		["scripts/generate-pg-schema.ts"],
-		dbRoot,
-	);
-	const nameIndex = drizzleArgs.findIndex(
-		(arg) => arg === "--name" || arg.startsWith("--name="),
-	);
-	const nameArgs =
-		nameIndex === -1
-			? []
-			: drizzleArgs[nameIndex]!.startsWith("--name=")
-				? [drizzleArgs[nameIndex]!]
-				: ["--name", drizzleArgs[nameIndex + 1] ?? ""];
+function sharedD1Args(argv: string[]): string[] {
+	const d1Hints = namedArg(argv, "--d1-hints");
+	return [
+		...namedArg(argv, "--name"),
+		...(d1Hints.length
+			? ["--hints", d1Hints.at(-1)!.replace(/^--d1-hints=/, "")]
+			: []),
+	];
+}
+
+/**
+ * Writes the drizzle-pg migration from the authored `src/schema-pg` tables,
+ * then the core-copy bundle and the API's required-migration manifest that
+ * Ship applies before the Workers go live (1 Dec outage, Work 30cd7514).
+ * `--custom` writes an empty migration for a reviewed data change.
+ */
+export function generatePostgresMigration(argv: string[]): void {
+	const custom = argv.includes("--custom");
 	const response = runDrizzleKit([
 		"generate",
 		"--config",
 		"drizzle-pg.config.ts",
-		...nameArgs,
+		...namedArg(argv, "--name"),
+		...namedArg(argv, "--hints"),
+		...(custom ? ["--custom"] : []),
 	]);
 	if (response.status === "missing_hints" || response.status === "error")
 		throw new DrizzleKitCommandError(
@@ -325,7 +341,6 @@ function generatePostgresCounterpart(drizzleArgs: string[]): void {
 	runStep("core-copy plan", ["run", "generate:plan"], coreCopy);
 	const changed = [
 		"apps/api/src/core-schema-migrations.generated.ts",
-		"packages/db/src/schema-pg/core.ts",
 		"apps/core-copy/src/migrations.generated.ts",
 		"apps/core-copy/src/plan.generated.ts",
 		...(response.status === "ok" && response.migration_path
@@ -344,9 +359,22 @@ function generatePostgresCounterpart(drizzleArgs: string[]): void {
 	runStep("format", ["run", "format", ...changed], repoRoot);
 	console.log(
 		response.status === "ok"
-			? `Postgres: regenerated schema-pg/core.ts and generated ${response.migration_path}; core-copy bundle updated. Review the SQL; Ship applies it before the Workers go live.`
-			: "Postgres: schema-pg/core.ts and the core-copy bundle are current; no Postgres migration needed.",
+			? `Postgres: generated ${response.migration_path}${custom ? " (custom: write the data change)" : ""}; core-copy bundle and API manifest updated. Review the SQL; Ship applies it before the Workers go live.`
+			: "Postgres: schema-pg matches drizzle-pg; no Postgres migration needed.",
 	);
+}
+
+function checkPostgresSnapshot(): void {
+	requireNoChanges(
+		runDrizzleKit([
+			"generate",
+			"--config",
+			"drizzle-pg.config.ts",
+			"--explain",
+		]),
+		"Postgres schema snapshot check",
+	);
+	console.log("Postgres schema matches the drizzle-pg snapshot");
 }
 
 if (
@@ -358,9 +386,13 @@ if (
 		const argv = process.argv.slice(2);
 		if (argv.includes("--check-order")) checkMigrationPushOrder(argv);
 		else if (argv[0] === "--restamp") restampMigration(argv[1] ?? "");
-		else {
-			const generatedArgs = generateSqliteMigration(argv);
-			if (generatedArgs !== null) generatePostgresCounterpart(generatedArgs);
+		else if (argv.includes("--check")) {
+			checkPostgresSnapshot();
+			generateSqliteMigration(["--check"]);
+		} else {
+			generatePostgresMigration(argv);
+			if (!argv.includes("--custom"))
+				generateSqliteMigration(sharedD1Args(argv));
 		}
 	} catch (error) {
 		exitForDrizzleKitError(error);

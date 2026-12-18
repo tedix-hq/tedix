@@ -150,7 +150,15 @@ D1 is the source; Neo4j is rebuildable.
 
 ## Migrations
 
-Each migration is `packages/db/drizzle/<timestamp>_<slug>/` with
+The core Postgres schema is authored in `packages/db/src/schema-pg/core.ts`.
+`db:migrate:generate` diffs it against the latest `packages/db/drizzle-pg/`
+snapshot and writes the next Postgres migration, plus the core-copy bundle
+and the API's required-migration list; `--custom` writes an empty migration
+for a data change. While shared D1 consumers remain, a change to a table in
+`packages/db/src/schema` also gets its D1 migration from the same command.
+See `packages/db/README.md` for the full flow.
+
+Each D1 migration is `packages/db/drizzle/<timestamp>_<slug>/` with
 `migration.sql` and `snapshot.json`; keep every snapshot, because the
 `id`/`prevIds` graph is how `drizzle-kit check` detects concurrent branches.
 

@@ -46,7 +46,8 @@ Key principles:
   govern statement and raw-D1 ownership.
 - Wrangler consumes Drizzle's timestamped migration directories directly; the
   append-only integrity manifest pins every applied path and SQL digest.
-- Table definitions live in `src/schema/`.
+- Core Postgres tables are authored in `src/schema-pg/`; the shared D1
+  tables in `src/schema/` keep their D1 consumers until they are retired.
 - Canonical Tedix principals map to external identity providers through exact
   issuer/subject tuples in `principal_identities`; provider subjects are never
   used as authority without that binding.
@@ -106,7 +107,7 @@ try {
 
 A ported query selects each physical table with `coreTable(db, d1Table)`.
 The shared row and insert types stay at the query boundary; native Pg builders
-use the generated pg-core table at runtime. Await builders and use explicit
+use the authored pg-core table at runtime. Await builders and use explicit
 `.returning()` projections. Raw `db.all`, `get`, `values`, and `run` have
 compatible result wrappers. D1-specific builder methods and raw `$client` SQL
 belong to the owning lane's port. Both Postgres drivers use the complete
@@ -140,28 +141,51 @@ and `values` preserves SQL column order as arrays. `all` and `get` also accept
 `"arrays"` mode. `run` returns `success`, raw `RETURNING` rows in `results`, and
 `meta.changes`. SQLite SQL still needs the owning lane's dialect rewrite.
 
-Run `bun packages/db/scripts/generate-pg-schema.ts` from the repository root
-to regenerate `src/schema-pg/core.ts` from every canonical Drizzle schema input,
-including tables omitted from the runtime index. The generator parses the input
-list without executing config or loading local env files.
-Tables from `src/schema/catalog.ts` live in the Postgres `catalog` schema;
-other core tables stay in `public`. `coreTable` and Relations v2 use those
-same qualified table definitions. D1 table names remain unchanged.
-JSON text becomes `jsonb`, booleans become
-native booleans, Date-valued integer timestamps become `timestamptz`, and other
-integers remain number-valued `bigint`. Text timestamps retain their stored
-format. The generated schema is a scaffold, not a live migration:
-Foreign keys and ordinary indexes are preserved.
-`src/schema-pg/review.json` lists checks, generated expressions,
-and expression/partial indexes that each lane must port and review before its
-domain can run on Postgres. No generator or fixture opens a production database.
+### Changing the core Postgres schema
 
-Generate the offline Postgres core migration with
-`bun run --cwd packages/db db:pg:generate --name <change>`. The dedicated
-`drizzle-pg.config.ts` reads only `schema-pg/core.ts` and writes `drizzle-pg/`;
-it loads no environment files and has no connection credentials. Keep this
-history separate from the D1 migrations. Its first migration represents the
-scaffold, including the outstanding lane reviews above, not a production cutover.
+`src/schema-pg/core.ts` (with `src/schema-pg/runner-policy.ts`) is the
+authored core Postgres schema. Edit its `pgTable` definitions directly: they
+declare every column, check, unique and foreign key constraint, partial and
+expression index, the `billing_cost_rollups_id_seq` sequence and the
+`catalog`, `archive_lake` and `kernel_archive_pilot` schemas that the
+`drizzle-pg/` migrations create. Tables from `src/schema/catalog.ts` live in
+the Postgres `catalog` schema; other core tables stay in `public`. Triggers,
+trigger functions and the few other objects Drizzle cannot declare stay owned
+by their migrations; the comment at the top of `core.ts` lists them.
+
+Then run, from the repository root:
+
+```sh
+bun run --cwd packages/db db:migrate:generate -- --name <change>
+# A data change (backfill, row fix) with no schema change:
+bun run --cwd packages/db db:migrate:generate -- --name <change> --custom
+```
+
+This writes the next `drizzle-pg/<timestamp>_<change>/` migration and its
+snapshot, then refreshes the core-copy bundle
+(`apps/core-copy/src/migrations.generated.ts`) and the API's list of required
+migrations (`apps/api/src/core-schema-migrations.generated.ts`). `--custom`
+writes an empty migration for you to fill in. `--hints '<json>'` answers
+Drizzle's rename questions. Review the SQL, and give each
+`CREATE INDEX CONCURRENTLY` its own `--> statement-breakpoint` chunk (see
+below). Commit the schema, migration and both generated files together; Ship
+applies the migration before it deploys the API that needs it.
+`drizzle-pg.config.ts` reads only `src/schema-pg` and writes `drizzle-pg/`; it
+loads no environment files and has no connection credentials, so generation
+never opens a database.
+
+`bun run db:schema:check` fails when `core.ts` and the latest drizzle-pg
+snapshot differ, so a schema edit cannot land without its migration.
+`src/schema-pg/core.test.ts` fails when a table that also exists in the shared
+D1 schema has a different name, column key or physical column on either side:
+`coreTable` swaps one for the other at runtime.
+
+Until Work 6e276c7e retires the shared D1 schema, a change to a table both
+stores share also goes into `src/schema`. The same `db:migrate:generate`
+then writes the matching D1 migration in `drizzle/` (`--d1-hints` answers
+D1 rename questions); record it with
+`bun scripts/migration-integrity.ts --write`. A Postgres-only change leaves
+`drizzle/` untouched. D1 migration history stays append-only.
 
 The Postgres ledger is `core_copy_migrations`: the migration runner in
 `scripts/db/pg-migrations` (Ship calls it through the core-copy Worker's POST
