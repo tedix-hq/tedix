@@ -3,21 +3,30 @@ import type { OsPresentationElement } from "@tedix/api-contract/schemas/os-outpu
 export function presentationImageDimensions(
 	source: string,
 ): { width: number; height: number } | undefined {
-	const encoded = source.split(",")[1];
-	if (!encoded) return undefined;
-	const bytes = Uint8Array.from(atob(encoded), (character) =>
-		character.charCodeAt(0),
-	);
-	const view = new DataView(bytes.buffer);
-	if (source.startsWith("data:image/png;") && bytes.length >= 24)
-		return { width: view.getUint32(16), height: view.getUint32(20) };
-	if (source.startsWith("data:image/gif;") && bytes.length >= 10)
-		return { width: view.getUint16(6, true), height: view.getUint16(8, true) };
-	if (source.startsWith("data:image/svg+xml;")) {
+	const separator = source.indexOf(",");
+	if (separator === -1) return undefined;
+	const header = source.slice(0, separator).toLowerCase();
+	const [mediaType] = header.split(";");
+	const isSvg = mediaType === "data:image/svg+xml";
+	const payload = source.slice(separator + 1);
+	let bytes: Uint8Array | undefined;
+	let svg: string | undefined;
+	try {
+		if (header.endsWith(";base64")) {
+			bytes = Uint8Array.from(atob(payload), (character) =>
+				character.charCodeAt(0),
+			);
+			if (isSvg) svg = new TextDecoder().decode(bytes);
+		} else if (isSvg) {
+			svg = decodeURIComponent(payload);
+		}
+	} catch {
+		return undefined;
+	}
+	if (svg !== undefined) {
 		// Only the root element sizes the image; child shapes and attributes
 		// such as stroke-width also carry width/height.
-		const xml =
-			/<svg\b([^>]*)>/i.exec(new TextDecoder().decode(bytes))?.[1] ?? "";
+		const xml = /<svg\b([^>]*)>/i.exec(svg)?.[1] ?? "";
 		let width = Number(
 			/(?:^|\s)width\s*=\s*(["'])\s*([\d.]+)\s*\1/.exec(xml)?.[2],
 		);
@@ -45,7 +54,13 @@ export function presentationImageDimensions(
 		)
 			return { width, height };
 	}
-	if (source.startsWith("data:image/jpeg;")) {
+	if (!bytes) return undefined;
+	const view = new DataView(bytes.buffer);
+	if (mediaType === "data:image/png" && bytes.length >= 24)
+		return { width: view.getUint32(16), height: view.getUint32(20) };
+	if (mediaType === "data:image/gif" && bytes.length >= 10)
+		return { width: view.getUint16(6, true), height: view.getUint16(8, true) };
+	if (mediaType === "data:image/jpeg") {
 		for (let offset = 2; offset + 9 < bytes.length;) {
 			if (bytes[offset] !== 0xff) break;
 			const marker = bytes[offset + 1]!;

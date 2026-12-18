@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vite-plus/test";
 import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";
+import { presentationImageDimensions } from "./ooxml/presentation-image";
 import { prepareOsPptxImages } from "./os-pptx-images";
 const webp = "data:image/webp;base64,UklGRgAAAABXRUJQ";
 const content = OsOutputContentSchema.parse({
@@ -37,6 +38,34 @@ const content = OsOutputContentSchema.parse({
 			},
 		],
 	},
+});
+
+describe("PPTX image sizing", () => {
+	it("reads dimensions from non-base64 SVG data URLs", () => {
+		const svg = '<svg width="10" height="20"/>';
+		expect(
+			presentationImageDimensions(`data:image/svg+xml;utf8,${svg}`),
+		).toEqual({ width: 10, height: 20 });
+		expect(
+			presentationImageDimensions(
+				`data:image/svg+xml,${encodeURIComponent(svg)}`,
+			),
+		).toEqual({ width: 10, height: 20 });
+		expect(
+			presentationImageDimensions(
+				'data:image/svg+xml,<svg viewBox="0,0,10,20"/>',
+			),
+		).toEqual({ width: 10, height: 20 });
+	});
+
+	it("falls back to unknown dimensions for undecodable data URLs", () => {
+		expect(
+			presentationImageDimensions("data:image/png;base64,%%%"),
+		).toBeUndefined();
+		expect(
+			presentationImageDimensions("data:image/svg+xml,%FF"),
+		).toBeUndefined();
+	});
 });
 
 describe("PPTX WebP conversion", () => {
