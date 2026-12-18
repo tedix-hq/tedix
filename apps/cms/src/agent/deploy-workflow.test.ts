@@ -593,6 +593,48 @@ describe("cleanupStagedBundle", () => {
 			"themes/tedix/staging/job-1/static-manifest.json",
 		]);
 	});
+
+	it("still removes both manifests when they are malformed", async () => {
+		const prefix = "themes/acme/staging/job-1/";
+		const deleteObjects = vi.fn(async () => {});
+		const storage = {
+			get: async (key: string) =>
+				key.endsWith("/manifest.json")
+					? jsonObject({ files: "x" })
+					: ({
+							json: async () => {
+								throw new SyntaxError("Unexpected token");
+							},
+						} as unknown as R2ObjectBody),
+			delete: deleteObjects,
+		} as unknown as R2Bucket;
+
+		expect(await cleanupStagedBundle(storage, "acme", "job-1")).toBe(2);
+		expect(deleteObjects).toHaveBeenCalledWith([
+			`${prefix}manifest.json`,
+			`${prefix}static-manifest.json`,
+		]);
+	});
+
+	it("keeps only string entries from manifest arrays", async () => {
+		const prefix = "themes/acme/staging/job-1/";
+		const deleteObjects = vi.fn(async () => {});
+		const storage = {
+			get: async (key: string) =>
+				jsonObject(
+					key.endsWith("/manifest.json")
+						? { files: ["a.mjs", 7, null] }
+						: { filenames: [{}, "b.css"] },
+				),
+			delete: deleteObjects,
+		} as unknown as R2Bucket;
+
+		expect(await cleanupStagedBundle(storage, "acme", "job-1")).toBe(4);
+		expect(deleteObjects).toHaveBeenNthCalledWith(1, [
+			`${prefix}files/a.mjs`,
+			`${prefix}static/b.css`,
+		]);
+	});
 });
 
 describe("rewriteTenantLocaleConfig", () => {
