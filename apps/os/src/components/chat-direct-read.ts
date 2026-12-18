@@ -135,9 +135,16 @@ function coerceReadArgument(raw: string, schema: JsonSchemaField): unknown {
 	if (type === "number" || type === "integer") {
 		const parsed = Number(raw);
 		if (!Number.isFinite(parsed)) throw new Error("Enter a valid number");
+		if (type === "integer" && !Number.isInteger(parsed))
+			throw new Error("Enter a whole number");
 		return parsed;
 	}
-	if (type === "boolean") return raw === "true";
+	if (type === "boolean") {
+		const value = raw.toLowerCase();
+		if (value !== "true" && value !== "false")
+			throw new Error("Enter true or false");
+		return value === "true";
+	}
 	if (type === "object" || type === "array") return JSON.parse(raw);
 	return raw;
 }
