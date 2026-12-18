@@ -95,8 +95,9 @@ export function resolveModelRoute(
 ): ResolvedModelRoute {
 	const parsed = parseModelRef(modelRef);
 	if (!parsed) throw new Error("Invalid model route");
+	const environment = Object.freeze({ ...env });
 	if (parsed.provider === "aws-bedrock") {
-		const bedrock = bedrockAdmissionRoute(env, parsed.modelId);
+		const bedrock = bedrockAdmissionRoute(environment, parsed.modelId);
 		return {
 			apiType: "aws-bedrock",
 			bedrock,
@@ -105,10 +106,9 @@ export function resolveModelRoute(
 			credentialRef: "admission:aws-bedrock",
 			modelRef,
 			modelId: parsed.modelId,
-			environment: env,
+			environment,
 		};
 	}
-	const environment = Object.freeze({ ...env });
 	if (parsed.provider === "gateway") {
 		const baseUrl = findCatalogEntry(modelRef, catalog)?.gatewayBaseUrl;
 		if (!baseUrl)

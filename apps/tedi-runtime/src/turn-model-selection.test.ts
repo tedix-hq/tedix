@@ -78,6 +78,14 @@ assert.deepEqual(
 );
 
 const bedrockRef = "aws-bedrock/anthropic.claude-opus-5-5";
+{
+	const env = { ...azureEnv, TEDI_AI_REQUEST_TIMEOUT_MS: "1000" };
+	const route = resolveModelRoute(env, bedrockRef);
+	assert.equal(Object.isFrozen(route.environment), true);
+	env.TEDI_AI_REQUEST_TIMEOUT_MS = "2000";
+	assert.equal(route.environment.TEDI_AI_REQUEST_TIMEOUT_MS, "1000");
+}
+
 // An organization's own key brings its AWS account and region, so the
 // platform's own Bedrock settings are not needed to route the turn.
 const bedrockChat = selectChatModelForTurn(azureEnv, { modelRef: bedrockRef });
