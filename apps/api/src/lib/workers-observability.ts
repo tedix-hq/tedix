@@ -8,12 +8,6 @@ type ObservabilityEnv = Pick<
 	"CF_ACCOUNT_ID" | "CF_OBSERVABILITY_TOKEN"
 >;
 
-interface TelemetryEnvelope {
-	success?: unknown;
-	errors?: unknown;
-	result?: unknown;
-}
-
 interface TelemetryEvent {
 	$metadata?: { traceId?: unknown };
 	[key: string]: unknown;
@@ -106,12 +100,29 @@ async function runTelemetryQuery(
 			signal: AbortSignal.timeout(TELEMETRY_QUERY_TIMEOUT_MS),
 		},
 	);
-	if (!response.ok) {
-		throw new Error(`Workers Observability query failed (${response.status})`);
+	const failureMessage = `Workers Observability query failed (${response.status})`;
+	let envelope: unknown;
+	try {
+		envelope = JSON.parse(await response.text());
+	} catch {
+		throw new Error(failureMessage);
 	}
-	const envelope = (await response.json()) as TelemetryEnvelope;
-	if (envelope.success !== true || !isObject(envelope.result)) {
-		throw new Error(`Workers Observability query failed (${response.status})`);
+	if (!isObject(envelope)) {
+		throw new Error(failureMessage);
+	}
+	if (envelope.success !== true) {
+		const firstError: unknown = Array.isArray(envelope.errors)
+			? envelope.errors[0]
+			: undefined;
+		const code = isObject(firstError) ? numberValue(firstError.code) : null;
+		throw new Error(
+			code === null
+				? failureMessage
+				: `${failureMessage}: Cloudflare error ${code}`,
+		);
+	}
+	if (!response.ok || !isObject(envelope.result)) {
+		throw new Error(failureMessage);
 	}
 	return envelope.result;
 }

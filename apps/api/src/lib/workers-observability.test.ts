@@ -37,16 +37,43 @@ describe("queryWorkersTraceEvidence telemetry query", () => {
 		expect(timeoutSpy).toHaveBeenCalledWith(TELEMETRY_QUERY_TIMEOUT_MS);
 	});
 
-	it("raises the named error for a non-2xx response without parsing JSON", async () => {
-		const json = vi.fn().mockRejectedValue(new SyntaxError("Unexpected token"));
-		vi.stubGlobal(
-			"fetch",
-			vi.fn().mockResolvedValue({ ok: false, status: 502, json }),
-		);
+	it.each([200, 502])(
+		"reports an HTML response with HTTP %i as a query failure",
+		async (status) => {
+			vi.stubGlobal(
+				"fetch",
+				vi.fn().mockResolvedValue(
+					new Response("<html>Upstream error</html>", {
+						status,
+						headers: { "Content-Type": "text/html" },
+					}),
+				),
+			);
 
-		await expect(queryWorkersTraceEvidence(env, input)).rejects.toThrow(
-			"Workers Observability query failed (502)",
-		);
-		expect(json).not.toHaveBeenCalled();
-	});
+			await expect(queryWorkersTraceEvidence(env, input)).rejects.toThrow(
+				`Workers Observability query failed (${status})`,
+			);
+		},
+	);
+
+	it.each([200, 400])(
+		"includes the first Cloudflare error code for HTTP %i",
+		async (status) => {
+			vi.stubGlobal(
+				"fetch",
+				vi
+					.fn()
+					.mockResolvedValue(
+						Response.json(
+							{ success: false, errors: [{ code: 1001 }, { code: 1002 }] },
+							{ status },
+						),
+					),
+			);
+
+			await expect(queryWorkersTraceEvidence(env, input)).rejects.toThrow(
+				`Workers Observability query failed (${status}): Cloudflare error 1001`,
+			);
+		},
+	);
 });
