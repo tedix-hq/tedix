@@ -186,7 +186,7 @@ import {
 	wrapUntrustedProviderEvent,
 	UNTRUSTED_PROVIDER_EVENT_NOTICE,
 } from "./mcp-events";
-import { dispatchProviderEventDeliveries } from "./subscriptions";
+import { dispatchProviderEventDeliveries } from "./deliveries";
 import { callbackTokenHash } from "./types";
 
 const APP = "22222222-2222-4222-8222-222222222222";

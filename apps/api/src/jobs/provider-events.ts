@@ -13,14 +13,16 @@ import {
 	mcpEventSettings,
 } from "../services/provider-events/types";
 import { resolveProviderEventCredential } from "../services/provider-events/credentials";
+import { dispatchProviderEventDeliveries } from "../services/provider-events/deliveries";
+import { queueReconciliation } from "../services/provider-events/reconciliation";
 import {
-	disableSubscription,
-	renewSubscription,
-	queueReconciliation,
-	dispatchProviderEventDeliveries,
 	recordSubscriptionFailure,
 	consecutiveTimeouts,
 	RECONCILE_INTERVAL_MS,
+} from "../services/provider-events/subscription-failures";
+import {
+	disableSubscription,
+	renewSubscription,
 	RENEW_BEFORE_MS,
 } from "../services/provider-events/subscriptions";
 export async function maintainProviderEvents(

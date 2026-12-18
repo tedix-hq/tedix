@@ -18,7 +18,7 @@ vi.mock("@tedix/db/queries/provider-events", () => ({
 	addProviderEventDelivery: mocks.addDelivery,
 }));
 vi.mock("../rpc/orpc", () => ({ createContext: mocks.context }));
-vi.mock("../services/provider-events/subscriptions", () => ({
+vi.mock("../services/provider-events/reconciliation", () => ({
 	queueReconciliation: mocks.queue,
 }));
 import { handleProviderEventWebhook } from "./provider-events";

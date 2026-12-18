@@ -143,6 +143,8 @@ vi.mock("@tedix/db/queries/organizations", () => ({
 vi.mock("../../services/provider-events/subscriptions", () => ({
 	registerSubscription: mocks.register,
 	disableSubscription: mocks.disable,
+}));
+vi.mock("../../services/provider-events/subscription-status", () => ({
 	loadSubscription: mocks.subscription,
 	statusProjection: (row: unknown) => row,
 }));

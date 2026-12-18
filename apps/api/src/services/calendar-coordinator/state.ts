@@ -390,8 +390,10 @@ export async function queueCalendarInitialReconcile(
 	context: BaseContext,
 	config: Configuration,
 ) {
-	const { loadSubscription, queueReconciliation } =
-		await import("../provider-events/subscriptions");
+	const { loadSubscription } =
+		await import("../provider-events/subscription-status");
+	const { queueReconciliation } =
+		await import("../provider-events/reconciliation");
 	for (const id of config.subscriptionIds ?? [])
 		await queueReconciliation(
 			context,
@@ -404,7 +406,7 @@ export async function calendarMonitoringStatus(
 	config: Configuration,
 ) {
 	const { loadSubscription, statusProjection } =
-		await import("../provider-events/subscriptions");
+		await import("../provider-events/subscription-status");
 	const subscriptions = await Promise.all(
 		(config.subscriptionIds ?? []).map(async (id) =>
 			statusProjection(
@@ -461,7 +463,8 @@ export async function reconcileCalendarSubscription(
 		throw new Error(
 			"Notification skill revision differs from the activation pin",
 		);
-	const { loadSubscription } = await import("../provider-events/subscriptions");
+	const { loadSubscription } =
+		await import("../provider-events/subscription-status");
 	const subscription = await loadSubscription(
 		context,
 		organizationId,

@@ -38,12 +38,23 @@ vi.mock("../services/provider-events/credentials", () => ({
 }));
 vi.mock("../services/provider-events/subscriptions", () => ({
 	renewSubscription: mocks.renew,
-	queueReconciliation: mocks.queue,
-	dispatchProviderEventDeliveries: mocks.dispatch,
-	recordSubscriptionFailure: mocks.failure,
-	RECONCILE_INTERVAL_MS: 300_000,
 	RENEW_BEFORE_MS: 3_600_000,
 }));
+vi.mock("../services/provider-events/reconciliation", () => ({
+	queueReconciliation: mocks.queue,
+}));
+vi.mock("../services/provider-events/deliveries", () => ({
+	dispatchProviderEventDeliveries: mocks.dispatch,
+}));
+vi.mock(
+	"../services/provider-events/subscription-failures",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("../services/provider-events/subscription-failures")
+		>()),
+		recordSubscriptionFailure: mocks.failure,
+	}),
+);
 import { maintainProviderEvents } from "./provider-events";
 const row = {
 	id: "sub",

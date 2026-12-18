@@ -18,7 +18,6 @@ vi.mock("@tedix/db/queries/provider-events", () => ({
 	getProviderEventSubscription: mocks.row,
 	updateProviderEventSubscription: mocks.update,
 }));
-vi.mock("./subscriptions", () => ({ queueReconciliation: vi.fn() }));
 vi.mock("../../rpc/orpc", () => ({
 	createContext: () => ({ db: {}, env: { SECRETS_MASTER_KEY: "master" } }),
 }));
