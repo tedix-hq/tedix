@@ -61,17 +61,16 @@ export const getOrgGraphHealthProcedure = authOs.getOrgGraphHealth.handler(
 export const listRelationsProcedure = authOs.listRelations.handler(
 	async ({ input, context }) => {
 		const orgId = requireOrgId(context);
-		const limit = input.limit ?? 200;
-		const relations = await listWorkItemRelations(context.db, {
+		const page = await listWorkItemRelations(context.db, {
 			orgId,
 			projectId: input.projectId,
 			workItemId: input.workItemId?.toLowerCase(),
-			limit: limit + 1,
+			limit: input.limit,
 			offset: input.offset,
 		});
 		return {
-			relations: relations.slice(0, limit).map(workRelationEdge),
-			truncated: relations.length > limit,
+			relations: page.relations.map(workRelationEdge),
+			truncated: page.truncated,
 		};
 	},
 );

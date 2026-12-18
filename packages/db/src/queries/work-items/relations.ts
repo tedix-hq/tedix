@@ -12,7 +12,7 @@ import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { lifecycleEventInsert } from "@tedix/db/queries/work-items/work-item-lifecycle-statements";
 import { dependencyBlocks } from "./dependency-readiness";
 import { WorkFactoryError, type WorkActor } from "./factory-state";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkItemDisposition,
@@ -244,9 +244,11 @@ export async function listWorkItemRelations(
 		limit?: number;
 		offset?: number;
 	},
-): Promise<WorkItemRelation[]> {
+): Promise<{ relations: WorkItemRelation[]; truncated: boolean }> {
+	const items = coreTable(db, workItems);
 	const relations = coreTable(db, workItemRelations);
-	return db
+	const limit = Math.min(500, Math.max(1, params.limit ?? 200));
+	const rows = await db
 		.select()
 		.from(relations)
 		.where(
@@ -255,14 +257,29 @@ export async function listWorkItemRelations(
 				params.workItemId
 					? eq(relations.fromWorkItemId, params.workItemId)
 					: undefined,
+				params.projectId
+					? exists(
+							db
+								.select({ id: items.id })
+								.from(items)
+								.where(
+									and(
+										eq(items.id, relations.fromWorkItemId),
+										eq(items.orgId, params.orgId),
+										eq(items.projectId, params.projectId),
+									),
+								),
+						)
+					: undefined,
 			),
 		)
 		.orderBy(
 			params.workItemId ? desc(relations.createdAt) : asc(relations.createdAt),
 			relations.id,
 		)
-		.limit(params.limit ?? 200)
+		.limit(limit + 1)
 		.offset(params.offset ?? 0);
+	return { relations: rows.slice(0, limit), truncated: rows.length > limit };
 }
 
 /** The recursive predicate repeats validation at write time, including concurrent edits. */

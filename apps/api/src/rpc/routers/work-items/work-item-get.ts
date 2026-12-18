@@ -71,7 +71,6 @@ export const getByIdProcedure = authOs.getById.handler(
 				evidenceNextCursor: null,
 			};
 		}
-		const relationLimit = 50;
 		const checklistKeys =
 			workItem.description
 				?.split(/\r?\n/)
@@ -84,7 +83,7 @@ export const getByIdProcedure = authOs.getById.handler(
 			evidencePage,
 			project,
 			epics,
-			relations,
+			relationPage,
 		] = await Promise.all([
 			listWorkItemCommentPage(context.db, commentPageInput),
 			checklistKeys.length
@@ -112,14 +111,14 @@ export const getByIdProcedure = authOs.getById.handler(
 			listWorkItemRelations(context.db, {
 				orgId: workItem.orgId,
 				workItemId: id,
-				limit: relationLimit + 1,
+				limit: 50,
 			}),
 		]);
 		return {
 			workItem: workItemReadOutput(workItem),
 			relationPage: {
-				relations: relations.slice(0, relationLimit).map(workRelationEdge),
-				truncated: relations.length > relationLimit,
+				relations: relationPage.relations.map(workRelationEdge),
+				truncated: relationPage.truncated,
 			},
 			canComplete: await canShowWorkItemCompletion(
 				context,

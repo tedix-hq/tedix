@@ -1143,6 +1143,56 @@ describe("Work Item router collaboration ledgers", () => {
 		).toEqual(exact.relations.map(({ id }) => id).sort());
 		expect((await c.listRelations({})).relations).toHaveLength(4);
 	});
+	it("filters relation pages by the source Work Item's project", async () => {
+		const otherProject = "55555555-5555-4555-8555-555555555555";
+		const unassigned = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+		seedProject();
+		seedProject({ id: otherProject, key: "OTHER" });
+		seed({ id: ITEM, projectId: PROJECT_ID });
+		seed({ id: PARENT, projectId: otherProject });
+		seed({ id: unassigned });
+		const c = client("owner");
+		await c.addRelation({
+			id: PARENT,
+			toWorkItemId: ITEM,
+			relationType: "references",
+		});
+		await c.addRelation({
+			id: unassigned,
+			toWorkItemId: ITEM,
+			relationType: "references",
+		});
+		const outgoing = await c.addRelation({
+			id: ITEM,
+			toWorkItemId: PARENT,
+			relationType: "references",
+		});
+
+		const page = await c.listRelations({ projectId: PROJECT_ID, limit: 1 });
+		expect(page.relations.map(({ id }) => id)).toEqual([outgoing.id]);
+		expect(page.truncated).toBe(false);
+		expect(
+			await c.listRelations({ projectId: PROJECT_ID, workItemId: PARENT }),
+		).toEqual({ relations: [], truncated: false });
+	});
+	it("caps relation pages at 500 and still reports truncation", async () => {
+		seed({ id: ITEM });
+		const insertRelation = sql(
+			"INSERT INTO work_item_relations (id, org_id, from_work_item_id, to_work_item_id, relation_type, created_at) VALUES (?, ?, ?, ?, 'references', ?)",
+		);
+		for (let index = 0; index < 501; index++) {
+			const target = crypto.randomUUID();
+			seed({ id: target });
+			insertRelation.run(crypto.randomUUID(), ORG_ID, ITEM, target, AT);
+		}
+		const c = client("owner");
+		const page = await c.listRelations({ limit: 501 });
+		expect(page.relations).toHaveLength(500);
+		expect(page.truncated).toBe(true);
+		const lastPage = await c.listRelations({ limit: 500, offset: 1 });
+		expect(lastPage.relations).toHaveLength(500);
+		expect(lastPage.truncated).toBe(false);
+	});
 	it("deduplicates organization corroboration across API key rotations", async () => {
 		seed({ id: ITEM });
 		const post = (evidenceRef: string, c = client()) =>
