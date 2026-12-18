@@ -105,7 +105,11 @@ export const REQUIRED_PROJECTION_ENDPOINTS = [
 export const READER_RAW_BYTE_LIMIT = 33_554_432;
 /** Schema JSON bytes after which a SELECT page stops taking further rows. */
 export const TOOL_SCHEMA_PAGE_BYTES = 8_388_608;
-export const READER_DEADLINE_MS = 30_000;
+/**
+ * Whole-run deadline. Paged Wrangler reads plus transient retries can pass 30 s
+ * on a loaded deploy runner; the ops deploy step also bounds the process itself.
+ */
+export const READER_DEADLINE_MS = 120_000;
 /** Per-stream tail kept for refusal diagnostics; bounded and redacted before printing. */
 export const READER_DIAGNOSTIC_TAIL_CHARS = 2_000;
 
