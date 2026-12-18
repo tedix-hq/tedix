@@ -212,13 +212,27 @@ async function seedPostgres() {
 	]) {
 		for (const ddl of pgTableDdl(table)) await engine.exec(ddl);
 	}
-	await engine.exec(`
-		CREATE INDEX idx_learning_event_filing_owner_occurred
-		ON learning_interaction_events (organization_id, (metadata #>> '{ledgerOwnerId}'), surface, occurred_at, id);
-		CREATE INDEX idx_learning_event_pending_filing
-		ON learning_interaction_events (organization_id, issue_key, occurred_at)
-		WHERE metadata #> '{pending}' = 'true'::jsonb;
-	`);
+	const filingIndexes = await engine.query<{
+		indexname: string;
+		indexdef: string;
+	}>(
+		`SELECT indexname, indexdef FROM pg_indexes
+		WHERE tablename = 'learning_interaction_events'
+		AND indexname IN ('idx_learning_event_filing_owner_occurred', 'idx_learning_event_pending_filing')
+		ORDER BY indexname`,
+	);
+	expect(filingIndexes.rows).toEqual([
+		{
+			indexname: "idx_learning_event_filing_owner_occurred",
+			indexdef:
+				"CREATE INDEX idx_learning_event_filing_owner_occurred ON public.learning_interaction_events USING btree (organization_id, ((metadata #>> '{ledgerOwnerId}'::text[])), surface, occurred_at, id)",
+		},
+		{
+			indexname: "idx_learning_event_pending_filing",
+			indexdef:
+				"CREATE INDEX idx_learning_event_pending_filing ON public.learning_interaction_events USING btree (organization_id, issue_key, occurred_at) WHERE ((metadata #> '{pending}'::text[]) = 'true'::jsonb)",
+		},
+	]);
 	for (const [id, name, slug] of [
 		[ORG, "Example", "example"],
 		["org-other", "Other", "other"],
