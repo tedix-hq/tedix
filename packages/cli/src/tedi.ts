@@ -446,8 +446,11 @@ export async function runTediCommand(
 			throw new Error("Usage: tedix tedi <slug|id> export <output.bundle>");
 		}
 		const tediId = await resolveDelegationTediId(target, ctx.client);
-		const { exportPortableTedi, gatewayPortableTediSource } =
-			await import("./portable-tedi");
+		const [{ exportPortableTedi }, { gatewayPortableTediSource }] =
+			await Promise.all([
+				import("./portable-tedi"),
+				import("./portable-tedi-gateway"),
+			]);
 		const result = await exportPortableTedi({
 			tediId,
 			outputPath: tail.trim(),
@@ -463,8 +466,11 @@ export async function runTediCommand(
 		if (!tail.trim()) {
 			throw new Error("Usage: tedix tedi <new-slug> import <input.bundle>");
 		}
-		const { importPortableTedi, gatewayPortableTediDestination } =
-			await import("./portable-tedi");
+		const [{ importPortableTedi }, { gatewayPortableTediDestination }] =
+			await Promise.all([
+				import("./portable-tedi"),
+				import("./portable-tedi-gateway"),
+			]);
 		const result = await importPortableTedi({
 			bundlePath: tail.trim(),
 			destinationSlug: target,

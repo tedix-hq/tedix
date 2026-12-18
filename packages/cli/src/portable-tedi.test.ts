@@ -1,14 +1,15 @@
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { exportPortableTedi, importPortableTedi } from "./portable-tedi";
 import {
-	exportPortableTedi,
 	gatewayPortableTediDestination,
 	gatewayPortableTediSource,
 	type PortableTediSource,
-	runGit,
-} from "./portable-tedi";
+} from "./portable-tedi-gateway";
+import { runGit } from "./portable-tedi-git";
 
 const tediId = "a4d6765f-786b-446b-b9d1-3573b4330b9a";
 
@@ -112,6 +113,66 @@ function mockSource(remote: string | null, factContent = "A remembered fact") {
 }
 
 describe("portable tedi Git bundle", () => {
+	test("round-trips snapshot rows and restores the original artifacts head", async () => {
+		const base = await mkdtemp(join(tmpdir(), "tedix-portable-test-"));
+		try {
+			const source = await sourceRepo(base);
+			const sourceHead = git("-C", source, "rev-parse", "HEAD");
+			const remote = join(base, "destination.git");
+			git("init", "--bare", "-b", "main", remote);
+			const { bundlePath } = await exportPortableTedi({
+				tediId,
+				outputPath: join(base, "export", "tedi.bundle"),
+				source: mockSource(source),
+			});
+			const received: unknown[] = [];
+			const result = await importPortableTedi({
+				bundlePath,
+				destinationSlug: "restored-tedi",
+				destination: {
+					async begin(manifest) {
+						const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+						return {
+							tediId,
+							manifestSha256: createHash("sha256")
+								.update(JSON.stringify(manifest))
+								.digest("hex"),
+							snapshot: {
+								url: `https://api.tedix.dev/portable/tedis/${tediId}/import`,
+								token: "test-import-token",
+								expiresAt,
+							},
+							git: { remote, token: "test-git-token", expiresAt },
+						};
+					},
+					async upload({ section, rows }) {
+						received.push({ section, rows });
+					},
+					async verify() {
+						expect(git("-C", remote, "rev-parse", "refs/heads/main")).toBe(
+							sourceHead,
+						);
+					},
+				},
+			});
+			expect(received).toEqual([
+				{
+					section: "memoryFacts",
+					rows: [expect.objectContaining({ content: "A remembered fact" })],
+				},
+			]);
+			expect(result).toEqual({
+				tediId,
+				sourceHead,
+				importedRows: 1,
+				gitRestored: true,
+				status: "paused",
+			});
+		} finally {
+			await rm(base, { recursive: true, force: true });
+		}
+	});
+
 	test("runGit kills a stalled Git command and reports its deadline without the token", async () => {
 		const base = await mkdtemp(join(tmpdir(), "tedix-portable-test-"));
 		try {
