@@ -474,11 +474,13 @@ export function applyWorkspaceChatEvent(
 							...turn,
 							images: [
 								...(turn.images ?? []),
-								{
-									imageId: event.imageId,
-									mimeType: event.mimeType,
-									data: event.data,
-								},
+								event.file
+									? { imageId: event.imageId, file: event.file }
+									: {
+											imageId: event.imageId,
+											mimeType: event.mimeType ?? "",
+											data: event.data ?? "",
+										},
 							],
 						},
 			);

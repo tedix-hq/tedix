@@ -267,6 +267,13 @@ export type WireEventBody =
 			data: string;
 	  }
 	| {
+			/** A saved workspace picture file, shown under the turn's answer. */
+			type: "image.shown";
+			turnId: string;
+			imageId: string;
+			file: { outputId: string; title: string };
+	  }
+	| {
 			/** A live view for the turn's answer, rendered in the widget frame. */
 			type: "view.shown";
 			turnId: string;

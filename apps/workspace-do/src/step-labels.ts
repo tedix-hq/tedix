@@ -115,6 +115,9 @@ export function stepLabel(
 			list: "Listing documents and sheets",
 			get: "Reading a document or sheet",
 			viewImage: "Viewing an image",
+			showImage: "Showing a picture",
+			saveImage: "Saving a picture",
+			generateImage: "Generating a picture",
 			readFileText: "Reading part of an uploaded file",
 			searchFileText: "Searching an uploaded file",
 			create: "Creating a new output",
@@ -229,6 +232,8 @@ export function stepLabel(
 	const write =
 		(binding === "chat" && method === "cancelSchedule") ||
 		isWorkspaceFileAction(binding, method) ||
+		(binding === "outputs" &&
+			(method === "saveImage" || method === "generateImage")) ||
 		(binding === "apps" &&
 			[
 				"editFile",

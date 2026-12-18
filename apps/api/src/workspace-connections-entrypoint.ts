@@ -311,6 +311,27 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 		});
 	}
 
+	/** Save the sender's picture bytes as a workspace image file. */
+	async saveWorkspaceImage(
+		input: import("@tedix/api-contract/schemas/workspace-image").WorkspaceSaveImage,
+	) {
+		return this.withStore(async () => {
+			const { saveWorkspaceImage } = await import("./services/workspace-image");
+			return saveWorkspaceImage(this.env, input);
+		});
+	}
+
+	/** Generate a picture on the organization's gateway and save it. */
+	async generateWorkspaceImage(
+		input: import("@tedix/api-contract/schemas/workspace-image").WorkspaceGenerateImage,
+	) {
+		return this.withStore(async () => {
+			const { generateWorkspaceImage } =
+				await import("./services/workspace-image");
+			return generateWorkspaceImage(this.env, input);
+		});
+	}
+
 	/** Run the same file actions available to workspace authors in OS. */
 	async workspaceFileAction(
 		input: import("@tedix/api-contract/schemas/workspace-file-action").WorkspaceFileRequest,

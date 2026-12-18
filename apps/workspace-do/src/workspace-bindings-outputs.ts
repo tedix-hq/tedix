@@ -6,7 +6,11 @@ import {
 	isPublishedChatUpload,
 	workspaceImageAttachment,
 	workspaceChatUpload,
+	workspaceUploadManifest,
 } from "./attachments";
+import { WORKSPACE_IMAGE_MIME_TYPES } from "@tedix/api-contract/schemas/workspace-image";
+import { imageRoom } from "./workspace-bindings-apps";
+import { MAX_TOOL_IMAGES_PER_TURN } from "./tool-images";
 import type { BindingDeps } from "./bindings";
 import type {
 	WorkspaceBindingContext,
@@ -19,10 +23,61 @@ export function workspaceOutputBindingDeps(
 	fileActionExpected?: WorkspaceFileState,
 ): Pick<
 	BindingDeps,
-	"fileAction" | "chatFile" | "viewOutputImage" | "screenshotLink"
+	| "fileAction"
+	| "chatFile"
+	| "viewOutputImage"
+	| "screenshotLink"
+	| "showOutputImage"
+	| "saveImage"
+	| "generateImage"
 > {
 	const { scope, turn, policy, data, accountActor, codeRun } = context;
+	// Saving and generating run as the person who sent this message, never
+	// for a scheduled or handed-on turn without one.
+	const sender =
+		accountActor && policy.personSent
+			? {
+					organizationId: scope.organizationId,
+					workspaceId: scope.workspaceId,
+					conversationId: turn.conversationId,
+					turnId: turn.turnId,
+					userId: accountActor.id,
+				}
+			: undefined;
 	return {
+		showOutputImage: async (output, file) => {
+			const manifest = await workspaceUploadManifest(
+				host.env.SKILL_ARTIFACTS,
+				scope,
+				file,
+			);
+			if (
+				!manifest?.mimeValidated ||
+				manifest.chatOnly ||
+				!(WORKSPACE_IMAGE_MIME_TYPES as readonly string[]).includes(
+					manifest.mimeType,
+				)
+			)
+				throw new Error(
+					"This file is not a saved workspace PNG, JPEG, WebP or GIF picture",
+				);
+			if (!imageRoom(host, turn.turnId, 1))
+				throw new Error(
+					`At most ${MAX_TOOL_IMAGES_PER_TURN} pictures per answer`,
+				);
+			host.events.append(turn.conversationId, {
+				type: "image.shown",
+				turnId: turn.turnId,
+				imageId: crypto.randomUUID(),
+				file: { outputId: output.outputId, title: output.title },
+			});
+		},
+		saveImage: sender
+			? (input) => host.saveWorkspaceImage({ ...sender, ...input })
+			: undefined,
+		generateImage: sender
+			? (input) => host.generateWorkspaceImage({ ...sender, ...input })
+			: undefined,
 		fileAction:
 			accountActor && policy.personSent
 				? (action) =>

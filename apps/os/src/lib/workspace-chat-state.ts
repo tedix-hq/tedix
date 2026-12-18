@@ -80,7 +80,9 @@ export type ChatApproval = {
 };
 
 /** A picture an app step returned during the turn. */
-export type ChatToolImage = { imageId: string; mimeType: string; data: string };
+export type ChatToolImage =
+	| { imageId: string; mimeType: string; data: string }
+	| { imageId: string; file: { outputId: string; title: string } };
 
 export type ChatView = {
 	viewId: string;

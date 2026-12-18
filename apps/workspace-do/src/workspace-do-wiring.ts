@@ -1,3 +1,8 @@
+import type {
+	WorkspaceGenerateImage,
+	WorkspaceSaveImage,
+	WorkspaceSavedImage,
+} from "@tedix/api-contract/schemas/workspace-image";
 import { createWorkspaceTurnReads } from "./workspace-turn-reads";
 import { createWorkspaceAlarm } from "./workspace-alarm";
 import { createWorkspaceDataPorts } from "./workspace-data-ports";
@@ -179,6 +184,10 @@ export type WorkspaceDoHost = Pick<
 	): Promise<WorkspaceFileActionResult>;
 	publishAppDraft(input: WorkspacePublishAppDraft): Promise<CreatedApp>;
 	discardAppDraft(input: WorkspaceDiscardAppDraft): Promise<void>;
+	saveWorkspaceImage(input: WorkspaceSaveImage): Promise<WorkspaceSavedImage>;
+	generateWorkspaceImage(
+		input: WorkspaceGenerateImage,
+	): Promise<WorkspaceSavedImage>;
 	listAppOperations(input: WorkspaceListAppOperations): Promise<AppOperations>;
 	runAppOperation(
 		input: WorkspaceRunAppOperation,
@@ -672,6 +681,8 @@ export function wireWorkspaceDo(
 		subscribeCommand: runReports.subscribeCommand,
 		memory,
 		workspaceFileAction: (input) => host.workspaceFileAction(input),
+		saveWorkspaceImage: (input) => host.saveWorkspaceImage(input),
+		generateWorkspaceImage: (input) => host.generateWorkspaceImage(input),
 		linkConversationWork: conversationWork.linkConversationWork,
 		turnConnections: dataPorts.turnConnections,
 		accountService: () => host.accountService(),

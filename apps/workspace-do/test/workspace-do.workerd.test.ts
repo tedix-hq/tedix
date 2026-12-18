@@ -1093,6 +1093,62 @@ test.each([
 	},
 );
 
+test.each([
+	{ mode: "auto", actorKind: "user", generated: true },
+	{ mode: "ask_for_changes", actorKind: "user", generated: false },
+	{ mode: "read_only", actorKind: "user", generated: false },
+	{ mode: "auto", actorKind: "tedi", generated: false },
+] as const)(
+	"picture generation runs as the sender and follows the approval mode: %j",
+	async (scenario) => {
+		const own = { ...scope, workspaceId: crypto.randomUUID() };
+		const ws = workspace(own);
+		await seedOutputs(ws, own);
+		await privateTo(own, "u1");
+		await seedWorkspaceApprovalPreference(ws, scenario.mode);
+		await ws.scriptModel(own, [
+			{
+				code: `export default env => env.outputs.generateImage({prompt:"A red bicycle by a canal",title:"Bicycle"})`,
+			},
+		]);
+		const started = await ws.sendTurn(own, {
+			actorId: scenario.actorKind === "tedi" ? "tedi1" : "u1",
+			actorKind: scenario.actorKind,
+			text: "Make a picture of a red bicycle",
+		});
+		await ws.awaitTurn(own, started.turnId, 20000);
+		const events = await conversationEvents(ws, own, started.conversationId);
+		const generations = await runInDurableObject(
+			ws,
+			async (_instance, state) =>
+				(await state.storage.get<unknown[]>("test:imageGenerations")) ?? [],
+		);
+		expect(generations).toEqual(
+			scenario.generated
+				? [
+						{
+							organizationId: own.organizationId,
+							workspaceId: own.workspaceId,
+							conversationId: started.conversationId,
+							turnId: started.turnId,
+							userId: "u1",
+							title: "Bicycle",
+							prompt: "A red bicycle by a canal",
+						},
+					]
+				: [],
+		);
+		// The asking mode, and a turn no person sent, wait for a person first.
+		expect(ofType(events, "approval.requested")).toHaveLength(
+			scenario.mode === "ask_for_changes" || scenario.actorKind === "tedi"
+				? 1
+				: 0,
+		);
+		if (scenario.mode === "read_only")
+			expect(JSON.stringify(events)).toContain("Read only");
+	},
+);
+
 test("chat file edits share one pinned draft, reject without publishing, merge once and preserve revision history", async () => {
 	const { db, files } = await seedEditableApp();
 	const data = appReadPort(db);

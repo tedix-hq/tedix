@@ -1,3 +1,4 @@
+import type { WorkspaceGenerateImage } from "@tedix/api-contract/schemas/workspace-image";
 import type {
 	WorkspaceFileActionResult,
 	WorkspaceFileRequest,
@@ -336,6 +337,22 @@ export class WorkspaceDO extends ProductionWorkspaceDO {
 				action: { kind: "output", method: "restore", id },
 				expected: item,
 			},
+		};
+	}
+
+	protected override async generateWorkspaceImage(
+		input: WorkspaceGenerateImage,
+	) {
+		const calls =
+			(await this.ctx.storage.get<unknown[]>("test:imageGenerations")) ?? [];
+		calls.push(input);
+		await this.ctx.storage.put("test:imageGenerations", calls);
+		return {
+			outputId: crypto.randomUUID(),
+			title: `${input.title}.png`,
+			mimeType: "image/png",
+			size: 1,
+			model: "fixture-image-model",
 		};
 	}
 

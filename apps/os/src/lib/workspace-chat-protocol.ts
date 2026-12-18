@@ -471,9 +471,11 @@ export type WorkspaceChatLedgerEvent =
 			type: "image.shown";
 			turnId: string;
 			imageId: string;
-			mimeType: string;
+			mimeType?: string;
 			/** Base64 bytes. */
-			data: string;
+			data?: string;
+			/** A saved workspace picture file, shown instead of inline bytes. */
+			file?: { outputId: string; title: string };
 	  })
 	| (Stamped & {
 			/** A live view for the answer, rendered in the sandboxed widget frame. */

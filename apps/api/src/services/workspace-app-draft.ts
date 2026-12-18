@@ -1,5 +1,4 @@
 import { call } from "@orpc/server";
-import { isTenantGrantablePermission } from "@tedix/auth/rbac";
 import {
 	APP_DRAFT_WAITS_FOR_CARD,
 	type WorkspaceDiscardAppDraft,
@@ -7,11 +6,9 @@ import {
 	WorkspacePublishAppDraftSchema,
 } from "@tedix/api-contract/schemas/workspace-app-draft";
 import { workspaceHighestApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
-import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getOsCollaborationProposal } from "@tedix/db/queries/os-workspaces/collaboration";
 import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
-import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
-import { createContext } from "../rpc/context";
+import { workspaceSenderContext } from "./workspace-sender";
 
 /** A trusted, live-checked sender assertion, not a token or browser click. */
 async function senderContext(
@@ -19,27 +16,18 @@ async function senderContext(
 	request: WorkspaceDiscardAppDraft,
 	options: { needsAuto: boolean },
 ) {
-	const context = createContext(
-		new Request("https://api.internal/workspace-app-draft"),
+	const { context, workspace } = await workspaceSenderContext(
 		env,
+		request,
+		"workspace-app-draft",
 	);
-	const [member, workspace, proposal, app] = await Promise.all([
-		getMemberByUserId(context.db, request.organizationId, request.userId),
-		getOsWorkspace(context.db, request),
+	const [proposal, app] = await Promise.all([
 		getOsCollaborationProposal(context.db, request),
 		getOsGadget(context.db, {
 			organizationId: request.organizationId,
 			gadgetId: request.appId,
 		}),
 	]);
-	if (
-		member?.status !== "active" ||
-		member.kind === "external_agent" ||
-		member.kind === "browser_agent"
-	)
-		throw new Error("An active person must send the turn for this");
-	if (!workspace || workspace.status !== "active")
-		throw new Error("Workspace not found");
 	if (options.needsAuto && workspaceHighestApprovalMode(workspace) !== "auto")
 		throw new Error(
 			`This workspace's agent access does not allow publishing app changes without asking. ${APP_DRAFT_WAITS_FOR_CARD}`,
@@ -56,20 +44,6 @@ async function senderContext(
 		throw new Error("Draft changed or was not staged by this conversation");
 	if (!app) throw new Error("App not found in this workspace");
 	// The existing author procedures still derive and enforce build access.
-	context.organizationId = request.organizationId;
-	context.authType = "user";
-	context.user = {
-		sub: request.userId,
-		iss: "workspace-store",
-		aud: "api.internal",
-		iat: 0,
-		exp: 0,
-	};
-	context.userRole = member.role;
-	context.userPermissionOverrides = (member.customPermissions ?? []).filter(
-		isTenantGrantablePermission,
-	);
-	context.workspaceAgentTurnId = request.turnId;
 	return { context, app };
 }
 

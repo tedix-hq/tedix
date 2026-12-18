@@ -1,3 +1,8 @@
+import {
+	WORKSPACE_IMAGE_MIME_TYPES,
+	type WorkspaceSaveImage,
+	type WorkspaceSavedImage,
+} from "@tedix/api-contract/schemas/workspace-image";
 import type { RevisionRef, UndoPlan } from "@tedix/agent-governance/types";
 import { wrapBinding } from "@tedix/agent-governance/wrap-binding";
 import {
@@ -18,6 +23,48 @@ import {
 	searchTextLines,
 } from "../file-text";
 import { bindingCommon, fileActionFor } from "./common";
+
+const DATA_URL = /^data:(image\/[a-z.+-]+);base64,([A-Za-z0-9+/]+={0,2})$/i;
+
+function requiredTitle(title: unknown) {
+	if (typeof title !== "string" || !title.trim())
+		throw new Error("Give the picture a short title");
+	return title.trim().slice(0, 200);
+}
+
+/** Picture bytes as an app step returns them: MCP image content or a data URL. */
+function savedImageInput(image: unknown): {
+	mimeType: WorkspaceSaveImage["mimeType"];
+	dataBase64: string;
+} {
+	const [type, data] =
+		typeof image === "string"
+			? (DATA_URL.exec(image)?.slice(1) ?? [])
+			: image && typeof image === "object"
+				? [
+						(image as { mimeType?: unknown }).mimeType,
+						(image as { data?: unknown }).data,
+					]
+				: [];
+	const mimeType =
+		typeof type === "string"
+			? type.toLowerCase() === "image/jpg"
+				? "image/jpeg"
+				: type.toLowerCase()
+			: "";
+	if (
+		!(WORKSPACE_IMAGE_MIME_TYPES as readonly string[]).includes(mimeType) ||
+		typeof data !== "string" ||
+		!data
+	)
+		throw new Error(
+			"Pass image as { data, mimeType } with base64 PNG, JPEG, WebP or GIF bytes, or as a data:image URL",
+		);
+	return {
+		mimeType: mimeType as WorkspaceSaveImage["mimeType"],
+		dataBase64: data,
+	};
+}
 
 function revisionRef(output: OutputSummary | OutputDetail | null | undefined) {
 	return output?.revisionId ? { revisionId: output.revisionId } : undefined;
@@ -60,6 +107,19 @@ export function buildOutputsBindings(deps: BindingDeps) {
 			? { named, lines: fileTextLines(content.text) }
 			: { named, reason: fileTextUnavailable(content) };
 	};
+	// A saved or generated picture goes under the answer too. The file is
+	// already saved, so running out of picture room does not undo that.
+	const showSaved = async (saved: WorkspaceSavedImage) => {
+		const output = await data.getOutput(saved.outputId);
+		const file = output?.content?.kind === "document" && output.content.file;
+		if (!file || !deps.showOutputImage) return false;
+		return deps
+			.showOutputImage({ outputId: saved.outputId, title: saved.title }, file)
+			.then(
+				() => true,
+				() => false,
+			);
+	};
 	const outputs = {
 		rename: fileAction("outputs", "rename"),
 		archive: fileAction("outputs", "archive"),
@@ -85,6 +145,54 @@ export function buildOutputsBindings(deps: BindingDeps) {
 			if (!file) throw new Error("This Output is not an uploaded image");
 			await deps.viewOutputImage(output.id, file);
 			return { outputId: output.id, title: output.title };
+		},
+		showImage: async (input: { outputId: string }) => {
+			if (typeof input?.outputId !== "string" || !input.outputId)
+				throw new Error("Name the picture by its outputId");
+			if (!deps.showOutputImage)
+				throw new Error("Pictures can only be shown in a chat answer");
+			const output = await data.getOutput(input.outputId);
+			if (output?.status !== "active")
+				throw new Error("Output not found or unavailable");
+			const file = output.content?.kind === "document" && output.content.file;
+			if (!file) throw new Error("This Output is not a saved picture file");
+			await deps.showOutputImage(
+				{ outputId: output.id, title: output.title },
+				file,
+			);
+			return { outputId: output.id, title: output.title, shown: true };
+		},
+		saveImage: async (input: { title: string; image: unknown }) => {
+			if (!deps.saveImage)
+				throw new Error(
+					"Pictures can be saved only on a message a signed-in person sent",
+				);
+			const image = savedImageInput(input?.image);
+			const saved = await deps.saveImage({
+				title: requiredTitle(input?.title),
+				...image,
+			});
+			return { ...saved, shown: await showSaved(saved) };
+		},
+		generateImage: async (input: {
+			prompt: string;
+			title: string;
+			aspectRatio?: string;
+			model?: string;
+		}) => {
+			if (!deps.generateImage)
+				throw new Error(
+					"Pictures can be generated only on a message a signed-in person sent",
+				);
+			if (typeof input?.prompt !== "string" || !input.prompt.trim())
+				throw new Error("Describe the picture in prompt");
+			const saved = await deps.generateImage({
+				title: requiredTitle(input.title),
+				prompt: input.prompt,
+				...(input.aspectRatio ? { aspectRatio: input.aspectRatio } : {}),
+				...(input.model ? { model: input.model } : {}),
+			});
+			return { ...saved, shown: await showSaved(saved) };
 		},
 		readFileText: async (input: {
 			outputId: string;
@@ -203,6 +311,15 @@ export function buildOutputsBindings(deps: BindingDeps) {
 				list: { riskTier: "read", blastRadius: "none" },
 				get: { riskTier: "read", blastRadius: "none" },
 				viewImage: { riskTier: "read", blastRadius: "none" },
+				showImage: { riskTier: "read", blastRadius: "none" },
+				saveImage: {
+					riskTier: "bounded_write",
+					blastRadius: "single_resource",
+				},
+				generateImage: {
+					riskTier: "bounded_write",
+					blastRadius: "single_resource",
+				},
 				readFileText: { riskTier: "read", blastRadius: "none" },
 				searchFileText: { riskTier: "read", blastRadius: "none" },
 				create: {

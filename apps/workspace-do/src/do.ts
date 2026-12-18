@@ -1,3 +1,8 @@
+import type {
+	WorkspaceGenerateImage,
+	WorkspaceSaveImage,
+	WorkspaceSavedImage,
+} from "@tedix/api-contract/schemas/workspace-image";
 import type { ActivityPageInput, ApprovalResult } from "./workspace-rpc";
 import { readWorkspaceSchemaVersion } from "./workspace-schema";
 import { exportMemoryBundle } from "@tedix/agent-governance/memory-transfer";
@@ -102,6 +107,8 @@ export class WorkspaceDO extends WorkspaceDoPersonRpc {
 			workspaceFileAction: this.workspaceFileAction.bind(this),
 			publishAppDraft: this.publishAppDraft.bind(this),
 			discardAppDraft: this.discardAppDraft.bind(this),
+			saveWorkspaceImage: this.saveWorkspaceImage.bind(this),
+			generateWorkspaceImage: this.generateWorkspaceImage.bind(this),
 			listAppOperations: this.listAppOperations.bind(this),
 			runAppOperation: this.runAppOperation.bind(this),
 			modelFor: this.modelFor.bind(this),
@@ -592,6 +599,28 @@ export class WorkspaceDO extends WorkspaceDoPersonRpc {
 			discardWorkspaceAppDraft(input: WorkspaceDiscardAppDraft): Promise<void>;
 		};
 		await api.discardWorkspaceAppDraft(input);
+	}
+
+	protected saveWorkspaceImage(
+		input: WorkspaceSaveImage,
+	): Promise<WorkspaceSavedImage> {
+		const api = this.env.API_SERVICE as unknown as {
+			saveWorkspaceImage(
+				input: WorkspaceSaveImage,
+			): Promise<WorkspaceSavedImage>;
+		};
+		return api.saveWorkspaceImage(input);
+	}
+
+	protected generateWorkspaceImage(
+		input: WorkspaceGenerateImage,
+	): Promise<WorkspaceSavedImage> {
+		const api = this.env.API_SERVICE as unknown as {
+			generateWorkspaceImage(
+				input: WorkspaceGenerateImage,
+			): Promise<WorkspaceSavedImage>;
+		};
+		return api.generateWorkspaceImage(input);
 	}
 
 	protected listAppOperations(

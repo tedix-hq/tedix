@@ -1,3 +1,8 @@
+import type {
+	WorkspaceGenerateImage,
+	WorkspaceSaveImage,
+	WorkspaceSavedImage,
+} from "@tedix/api-contract/schemas/workspace-image";
 import type { createWorkspaceStagedCalls } from "./workspace-staged-calls";
 import type { createWorkspaceApprovals } from "./workspace-approvals";
 import type {
@@ -86,6 +91,10 @@ export interface WorkspaceBindingHost {
 	workspaceFileAction(
 		input: WorkspaceFileRequest,
 	): Promise<WorkspaceFileActionResult>;
+	saveWorkspaceImage(input: WorkspaceSaveImage): Promise<WorkspaceSavedImage>;
+	generateWorkspaceImage(
+		input: WorkspaceGenerateImage,
+	): Promise<WorkspaceSavedImage>;
 	linkConversationWork(
 		scope: WorkspaceScope,
 		turn: { conversationId: string; turnId: string },

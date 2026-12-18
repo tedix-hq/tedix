@@ -6,6 +6,18 @@ import type {
 	WorkspaceBindingHost,
 } from "./workspace-bindings-types";
 
+/** Takes up to `wanted` of the turn's picture slots and says how many it got. */
+export function imageRoom(
+	host: Pick<WorkspaceBindingHost, "toolImagesShown">,
+	turnId: string,
+	wanted: number,
+) {
+	const shown = host.toolImagesShown.get(turnId) ?? 0;
+	const room = Math.min(wanted, Math.max(0, MAX_TOOL_IMAGES_PER_TURN - shown));
+	host.toolImagesShown.set(turnId, shown + room);
+	return room;
+}
+
 export function workspaceAppBindingDeps(
 	host: WorkspaceBindingHost,
 	context: WorkspaceBindingContext,
@@ -24,12 +36,7 @@ export function workspaceAppBindingDeps(
 			});
 		},
 		showToolImages: (images) => {
-			const shown = host.toolImagesShown.get(turn.turnId) ?? 0;
-			const room = Math.max(0, MAX_TOOL_IMAGES_PER_TURN - shown);
-			host.toolImagesShown.set(
-				turn.turnId,
-				shown + Math.min(room, images.length),
-			);
+			const room = imageRoom(host, turn.turnId, images.length);
 			for (const image of images.slice(0, room))
 				host.events.append(turn.conversationId, {
 					type: "image.shown",

@@ -39,6 +39,8 @@ import { ConnectionRequestCard } from "@/components/workspace-chat-connect-card"
 import { WorkspaceChatAppDraft } from "@/components/workspace-chat-app-draft";
 import { TediApprovalCard } from "@/components/workspace-chat-tedi-approval-card";
 import { WorkspaceChatMessageFiles } from "@/components/workspace-chat-message-files";
+import { ChatImagePreview } from "@/components/chat-image-preview";
+import { Link as RouterLink } from "@tanstack/react-router";
 import { BROWSER_VIEW_ENTRY } from "@/components/browser-view-app";
 import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
 import type { GuestBrowserView } from "@tedix/api-contract/schemas/tedi-guest-turn";
@@ -564,7 +566,11 @@ export function TurnView({
 					</div>
 				))}
 				{turn.images?.map((image) => (
-					<ToolImage image={image} key={image.imageId} />
+					<ToolImage
+						image={image}
+						key={image.imageId}
+						workspaceId={workspaceId}
+					/>
 				))}
 				{stopped ? (
 					<TurnStopped
@@ -791,8 +797,33 @@ const TOOL_IMAGE_TYPES = new Set([
 	"image/gif",
 ]);
 
-/** A picture an app step returned. Only checked base64 pictures reach the chat. */
-function ToolImage({ image }: { image: ChatToolImage }) {
+/**
+ * A picture under the answer: a saved workspace file, or one an app step
+ * returned. Only checked base64 pictures reach the chat.
+ */
+function ToolImage({
+	image,
+	workspaceId,
+}: {
+	image: ChatToolImage;
+	workspaceId: string;
+}) {
+	if ("file" in image)
+		return (
+			<RouterLink
+				className="block w-fit"
+				data-testid="workspace-chat-saved-image"
+				to="/outputs/$outputId"
+				params={{ outputId: image.file.outputId }}
+				aria-label={`Open ${image.file.title}`}
+			>
+				<ChatImagePreview
+					workspaceId={workspaceId}
+					outputId={image.file.outputId}
+					title={image.file.title}
+				/>
+			</RouterLink>
+		);
 	if (
 		!TOOL_IMAGE_TYPES.has(image.mimeType) ||
 		!/^[A-Za-z0-9+/]+={0,2}$/.test(image.data)

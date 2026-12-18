@@ -189,6 +189,20 @@ interface Outputs {
    * JavaScript receives only the ID and title. Images share the chat's 5-image, 8 MiB budget. Read-only.
    */
   viewImage(input: { outputId: string }): Promise<{ outputId: string; title: string }>;
+  /** Show a saved workspace PNG, JPEG, WebP or GIF file under your answer, at most four pictures per answer. The answer keeps showing this exact file. */
+  showImage(input: { outputId: string }): Promise<{ outputId: string; title: string; shown: true }>;
+  /**
+   * Only when the person asks: save picture bytes you have, such as a picture an app step returned, as a new workspace file, and show it under your answer.
+   * image is { data, mimeType } with base64 PNG, JPEG, WebP or GIF bytes (5 MiB at most) or a data:image base64 URL. Runs in Auto, asks in the asking modes, refused in Read only.
+   * shown:false means the file was saved but the answer already shows four pictures.
+   */
+  saveImage(input: { title: string; image: { data: string; mimeType: string } | string }): Promise<{ outputId: string; title: string; mimeType: string; size: number; shown: boolean }>;
+  /**
+   * Make a new picture from a text description with an image model on one of the organization's gateways, save it as a workspace file and show it under your answer.
+   * prompt describes the whole picture in detail; aspectRatio such as "16:9" (default "1:1"); model only when the person names one.
+   * Runs in Auto, asks in the asking modes, refused in Read only. Each call is a paid model call: make one picture per request unless asked for more.
+   */
+  generateImage(input: { prompt: string; title: string; aspectRatio?: string; model?: string }): Promise<{ outputId: string; title: string; mimeType: string; size: number; model?: string; shown: boolean }>;
   /**
    * Read an uploaded file's text in parts by its output ID. Use this for text, Markdown, JSON, code, CSV, spreadsheets, Word, PowerPoint and PDFs. Read-only.
    * Returns whole lines from startLine (default 1): at most lineCount lines and about 28,000 characters a call.

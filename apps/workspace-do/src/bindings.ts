@@ -1,4 +1,8 @@
 import type {
+	WorkspaceSaveImage,
+	WorkspaceSavedImage,
+} from "@tedix/api-contract/schemas/workspace-image";
+import type {
 	WorkspaceFileAction,
 	WorkspaceFileActionResult,
 } from "@tedix/api-contract/schemas/workspace-file-action";
@@ -60,6 +64,24 @@ export interface BindingDeps {
 		filename: string;
 	} | null>;
 	viewOutputImage?: (outputId: string, file: FileReference) => Promise<void>;
+	/** Shows a workspace picture file in the running turn's answer; throws past the turn's limit. */
+	showOutputImage?: (
+		output: { outputId: string; title: string },
+		file: FileReference,
+	) => Promise<void>;
+	/** Saves picture bytes as a workspace file as the person who sent the turn. */
+	saveImage?: (input: {
+		title: string;
+		mimeType: WorkspaceSaveImage["mimeType"];
+		dataBase64: string;
+	}) => Promise<WorkspaceSavedImage>;
+	/** Generates a picture on the organization's gateway and saves it as a workspace file. */
+	generateImage?: (input: {
+		title: string;
+		prompt: string;
+		aspectRatio?: string;
+		model?: string;
+	}) => Promise<WorkspaceSavedImage>;
 	screenshotLink?: (attachmentId: string) => Promise<string>;
 	runs?: WorkspaceRunPort;
 	linkWork?: (workItemId: string) => Promise<{ workItemId: string }>;
