@@ -723,14 +723,18 @@ export async function runCodexEventChannel(input: {
 		minPollMs: input.minPollMs,
 		log: input.log,
 	})) {
-		const via = await deliverToCodex({
-			driver: input.driver,
-			thread: input.thread,
-			message: codexEventMessage(events),
-			cwd: input.cwd,
-		});
-		input.log(
-			`tedix channel: ${events.length} event(s) to ${input.thread}: ${via}`,
-		);
+		const delivery = `tedix channel: ${events.length} event(s) to ${input.thread}`;
+		let via: string;
+		try {
+			via = await deliverToCodex({
+				driver: input.driver,
+				thread: input.thread,
+				message: codexEventMessage(events),
+				cwd: input.cwd,
+			});
+		} catch (error) {
+			via = `failed (${error instanceof Error ? error.message : String(error)})`;
+		}
+		input.log(`${delivery}: ${via}`);
 	}
 }

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { eventBatches } from "./event-channel";
+import { eventBatches, runCodexEventChannel } from "./event-channel";
 
 test("delivers earlier poll events in the same tick when a later subscription fails", async () => {
 	const controller = new AbortController();
@@ -46,4 +46,63 @@ test("delivers earlier poll events in the same tick when a later subscription fa
 		controller.abort();
 		await batches.return(undefined);
 	}
+});
+
+test("logs a Codex queue error and delivers the next batch", async () => {
+	const stop = new AbortController();
+	const subscription = { name: "work.item.commented", arguments: {} };
+	const logs: string[] = [];
+	const queued: string[] = [];
+
+	await runCodexEventChannel({
+		client: {
+			async rawRequest() {
+				throw new Error("Unexpected poll");
+			},
+			async openEventStream() {
+				return (async function* () {
+					for (const id of ["first", "second"]) {
+						yield {
+							subscription,
+							cursor: id,
+							hasMore: false,
+							events: [
+								{
+									name: subscription.name,
+									eventId: id,
+									timestamp: "2026-12-18T00:00:00Z",
+									data: { comment_id: id },
+								},
+							],
+						};
+					}
+					stop.abort();
+				})();
+			},
+		},
+		resolveSubscriptions: async () => [{ ...subscription, cursor: null }],
+		driver: {
+			async queue(_thread, message) {
+				queued.push(message);
+				if (queued.length === 1) throw new Error("queue unavailable");
+				return { id: "queued", offset: 0 };
+			},
+			received: () => true,
+			withdraw: () => false,
+			resume: async () => false,
+		},
+		thread: "codex-thread",
+		cwd: process.cwd(),
+		signal: stop.signal,
+		log: (line) => logs.push(line),
+	});
+
+	expect(queued).toEqual([
+		expect.stringContaining("comment first"),
+		expect.stringContaining("comment second"),
+	]);
+	expect(logs.slice(1)).toEqual([
+		"tedix channel: 1 event(s) to codex-thread: failed (queue unavailable)",
+		"tedix channel: 1 event(s) to codex-thread: codex_queue",
+	]);
 });
