@@ -9,6 +9,7 @@ vi.mock("@/lib/api", () => ({
 	osApi: {
 		workItems: {
 			list: vi.fn(),
+			listEvents: vi.fn(),
 			getById: vi.fn(),
 			addComment: vi.fn(),
 			// Not called by the tools; present so the generated query-key
@@ -61,6 +62,64 @@ it("list_work_items sends the default limit when given NaN", async () => {
 });
 
 describe("buildWorkItemWebMcpTools", () => {
+	it("lists the next page of events using the first page's nextSequence", async () => {
+		const listEvents = vi.mocked(osApi.workItems.listEvents);
+		const events = Array.from({ length: 101 }, (_, index) => ({
+			sequence: index + 1,
+			id: `event-${index + 1}`,
+			orgId: "f71fa307-2799-4be0-8470-55a11ceb4675",
+			workItemId: ITEM_ID,
+			attemptId: null,
+			eventType: "comment_added",
+			actorType: "user" as const,
+			actorId: "author",
+			actorSessionId: null,
+			payload: {},
+			occurredAt: "2026-12-18T00:00:00.000Z",
+		}));
+		listEvents.mockImplementation(async ({ afterSequence = 0, limit }) => {
+			const page = events
+				.filter((event) => event.sequence > afterSequence)
+				.slice(0, limit);
+			return {
+				events: page,
+				nextSequence: page.length === limit ? page.at(-1)!.sequence : null,
+			};
+		});
+		const tool = tools().byName.get("list_current_work_item_events")!;
+		expect(tool.inputSchema).toMatchObject({
+			properties: { afterSequence: { type: "integer", minimum: 0 } },
+		});
+
+		const first = await tool.execute({});
+		expect(listEvents).toHaveBeenNthCalledWith(1, { id: ITEM_ID, limit: 100 });
+		expect(first.structuredContent?.events).toHaveLength(100);
+		expect(first.structuredContent?.nextSequence).toBe(100);
+
+		const second = await tool.execute({
+			afterSequence: first.structuredContent?.nextSequence,
+		});
+		expect(listEvents).toHaveBeenNthCalledWith(2, {
+			id: ITEM_ID,
+			limit: 100,
+			afterSequence: 100,
+		});
+		expect(second.structuredContent).toMatchObject({
+			events: [{ sequence: 101 }],
+			nextSequence: null,
+		});
+	});
+
+	it.each([-1, 1.5, "100", null])(
+		"rejects invalid event cursor %j",
+		async (afterSequence) => {
+			const tool = tools().byName.get("list_current_work_item_events")!;
+			const result = await tool.execute({ afterSequence });
+			expect(result.isError).toBe(true);
+			expect(osApi.workItems.listEvents).not.toHaveBeenCalled();
+		},
+	);
+
 	it("comment_current_work_item posts to the bound item and invalidates its detail", async () => {
 		workItemsApi.addComment.mockResolvedValue({ id: "c9" });
 		const { byName, invalidateQueries } = tools();

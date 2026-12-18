@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
+import { workItemsContract } from "@tedix/api-contract/contracts/work-items";
 import { WorkFactoryProjectionCursorSchema } from "@tedix/api-contract/schemas/work-factory-projections";
 import * as z from "zod";
 import type {
@@ -13,7 +14,10 @@ import {
 	webMcpFailureMessage,
 } from "@/components/webmcp-execute";
 import { useWebMcpTools } from "@/lib/webmcp/use-webmcp-tools";
-import { deriveToolSchema } from "@/lib/webmcp/derive-schema";
+import {
+	contractInputSchema,
+	deriveToolSchema,
+} from "@/lib/webmcp/derive-schema";
 
 /**
  * Context-bound WebMCP tools for the work-item detail page: the tools close
@@ -47,6 +51,9 @@ const loadRuntime = (): Promise<WorkItemWebMcpRuntime> =>
 	]).then(([api, options]) => ({ api, options })));
 
 const EVENT_PAYLOAD_SUMMARY_LENGTH = 200;
+const eventPageSchema = contractInputSchema(workItemsContract.listEvents).pick({
+	afterSequence: true,
+});
 const attemptPageSchema = z
 	.object({ cursor: WorkFactoryProjectionCursorSchema.optional() })
 	.strict();
@@ -228,13 +235,16 @@ export function buildWorkItemWebMcpTools(
 		name: "list_current_work_item_events",
 		annotations: { readOnlyHint: true, untrustedContentHint: true },
 		description:
-			"List the immutable event ledger of the work item currently open on this page, so an agent can explain what happened — who did what, and when.",
-		inputSchema: { type: "object", properties: {} },
-		execute: async (_args, executeOptions): Promise<WebMcpToolResult> => {
+			"List up to 100 events from the immutable event ledger of the work item currently open on this page. Omit afterSequence for the first page. Pass the returned nextSequence as afterSequence for the next page; stop when nextSequence is null.",
+		inputSchema: deriveToolSchema(eventPageSchema, { pick: ["afterSequence"] }),
+		execute: async (args, executeOptions): Promise<WebMcpToolResult> => {
 			try {
+				const parsed = eventPageSchema.safeParse(args);
+				if (!parsed.success)
+					return webMcpError("afterSequence must be a non-negative integer.");
 				const { api } = await loadRuntime();
 				const result = await api.osApi.workItems.listEvents(
-					{ id: itemId, limit: 100 },
+					{ id: itemId, limit: 100, ...parsed.data },
 					...clientOptions(executeOptions),
 				);
 				return webMcpResult(
