@@ -34,14 +34,16 @@ test("keeps the method, path, and status on API warnings without response metada
 	);
 });
 
-test("keeps the MCP failure status, route and tool on console events", () => {
+test("keeps the MCP failure route and grant path on console events", () => {
 	const source = {
 		event: "tedix.mcp.error",
 		message: "[MCP] request failed",
-		httpStatus: 403,
+		httpStatus: 503,
 		method: "POST",
 		route: "/mcp",
 		mcpMethod: "tools/call",
+		grantReason: "grant_check_timeout",
+		grantPath: "cache_expired",
 		toolName: "work_get",
 	};
 	const { toolName, ...fields } = source;

@@ -133,6 +133,7 @@ describe("multi-organization MCP consent", () => {
 				ok: false,
 				unavailable: true,
 				reason: "grant_check_timeout",
+				grantPath: "no_background_context",
 			});
 		} finally {
 			vi.useRealTimers();
@@ -191,6 +192,7 @@ describe("multi-organization MCP consent", () => {
 				ok: false,
 				unavailable: true,
 				reason: "grant_check_timeout",
+				grantPath: "cache_cold",
 			});
 		} finally {
 			vi.useRealTimers();

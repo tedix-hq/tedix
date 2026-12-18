@@ -62,6 +62,7 @@ export type McpLogFields = {
 	/** JSON-RPC method of a rejected MCP call, and the grant check's reason. */
 	mcpMethod: string;
 	grantReason: string;
+	grantPath: string;
 	/** Hostname of a CIMD client-metadata document being resolved. */
 	cimdHost: string;
 	/** Tool or prompt identifier. */

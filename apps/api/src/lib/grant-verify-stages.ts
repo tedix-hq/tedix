@@ -25,6 +25,10 @@ import {
 	type HumanMcpGrantDecision,
 } from "./mcp-grant";
 
+// Leave room in the gateway's pre-tool budget for the provider and final
+// grant checks when this API isolate already has an exact verified snapshot.
+const WARM_GRANT_SNAPSHOT_BUDGET_MS = 750;
+
 // Content-free stage timing: fixed names, durations and counts only.
 export function startGrantVerificationTiming() {
 	const started = Date.now();
@@ -38,6 +42,7 @@ export function startGrantVerificationTiming() {
 	const route = {
 		replica: false,
 		lastKnown: false,
+		snapshotCache: "cold",
 		snapshotReads: 0,
 		membershipsLoaded: 0,
 		broadFallback: false,
@@ -62,6 +67,7 @@ export function startGrantVerificationTiming() {
 				organizations,
 				explicit_target: explicitTarget,
 				snapshot_reads: route.snapshotReads,
+				snapshot_cache: route.snapshotCache,
 				memberships_loaded: route.membershipsLoaded,
 				broad_fallback: route.broadFallback,
 				outcome: decision?.allowed ? "allowed" : (decision?.reason ?? "error"),
@@ -97,7 +103,7 @@ export async function verifyHumanMcpGrantStages(
 			ceiling: readonly string[] | null,
 			mark: (stage: string) => void,
 			defer: ((promise: Promise<unknown>) => void) | undefined,
-			fromReplica: boolean,
+			usingFallbackSnapshot: boolean,
 			narrowed: boolean,
 		) => Promise<HumanMcpGrantDecision>;
 	},
@@ -116,15 +122,18 @@ export async function verifyHumanMcpGrantStages(
 			stage: string,
 		) => {
 			route.snapshotReads++;
-			const state = await readGrantState(label, () =>
-				getMcpConsentVerificationState(from, {
-					descopeUserId: input.descopeUserId,
-					mcpServerId: input.mcpServerId,
-					clientId: input.clientId,
-					revision: input.consentRevision,
-					selectedTenantIds: input.selectedTenantIds,
-					...(targetOrganization === undefined ? {} : { targetOrganization }),
-				}),
+			const state = await readGrantState(
+				label,
+				() =>
+					getMcpConsentVerificationState(from, {
+						descopeUserId: input.descopeUserId,
+						mcpServerId: input.mcpServerId,
+						clientId: input.clientId,
+						revision: input.consentRevision,
+						selectedTenantIds: input.selectedTenantIds,
+						...(targetOrganization === undefined ? {} : { targetOrganization }),
+					}),
+				snapshotBudgetMs,
 			).catch((error: unknown) => {
 				if (
 					!(error instanceof D1ReadTimeoutError) &&
@@ -151,6 +160,17 @@ export async function verifyHumanMcpGrantStages(
 	// call. Only an allow can come from it, and it never writes: see
 	// `verifyHumanMcpGrant` and `judgeLedger`.
 	const snapshotKey = grantSnapshotKey(input);
+	const hadSnapshot = lastGrantSnapshots.has(snapshotKey);
+	const warmSnapshot = recallGrantSnapshot(snapshotKey);
+	route.snapshotCache = warmSnapshot
+		? "recent"
+		: hadSnapshot
+			? "expired"
+			: "cold";
+	// D1 retains its replica fallback. Postgres can run the final check on
+	// another connection if the snapshot statement is still in flight.
+	const snapshotBudgetMs =
+		warmSnapshot && !replicaDb ? WARM_GRANT_SNAPSHOT_BUDGET_MS : undefined;
 	let ledger = await readLedger(db, "snapshot");
 	const fresh = ledger !== undefined;
 	if (fresh) lastGrantSnapshots.delete(snapshotKey);
@@ -308,7 +328,7 @@ export async function verifyHumanMcpGrantStages(
 		ceiling,
 		mark,
 		defer,
-		route.replica,
+		route.replica || route.lastKnown,
 		narrowed,
 	);
 	if (fresh && decision.allowed)

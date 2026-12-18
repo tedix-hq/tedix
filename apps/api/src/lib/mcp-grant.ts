@@ -124,10 +124,11 @@ export async function registeredResourceScopes(
 export function readGrantState<T>(
 	label: string,
 	read: () => Promise<T>,
+	timeoutMs = 5_000,
 ): Promise<T> {
 	return withTransientD1ReadRetry(`mcp_grant.${label}`, read, {
 		delayMs: 150 + Math.floor(Math.random() * 150),
-		timeoutMs: 5000,
+		timeoutMs,
 	});
 }
 

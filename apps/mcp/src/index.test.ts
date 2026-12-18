@@ -658,10 +658,14 @@ it("keeps a cold grant check alive and refreshes the verified selection off the 
 	];
 	const cold = Promise.withResolvers<Response>();
 	const refresh = Promise.withResolvers<Response>();
+	const refreshStarted = Promise.withResolvers<void>();
 	const fetch = vi
 		.fn()
 		.mockReturnValueOnce(cold.promise)
-		.mockReturnValueOnce(refresh.promise)
+		.mockImplementationOnce(() => {
+			refreshStarted.resolve();
+			return refresh.promise;
+		})
 		.mockImplementation(async () =>
 			Response.json({
 				json: { allowed: false, reason: "provider_timeout", organizations: [] },
@@ -705,12 +709,15 @@ it("keeps a cold grant check alive and refreshes the verified selection off the 
 		await expect(resolve(true)).resolves.toMatchObject(cached);
 		await expect(resolve(true)).resolves.toMatchObject(cached);
 		expect(deferred).toHaveLength(1);
+		// The service binding hashes the request asynchronously before fetching.
+		await refreshStarted.promise;
 
 		const write = resolve(false);
 		await vi.advanceTimersByTimeAsync(3_300);
 		await expect(write).resolves.toMatchObject({
 			ok: false,
 			reason: "grant_check_timeout",
+			grantPath: "live_required",
 		});
 		expect(fetch).toHaveBeenCalledTimes(2);
 

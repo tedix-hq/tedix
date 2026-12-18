@@ -23,7 +23,20 @@ export interface MultiOrgMcpSelection {
  */
 export type HumanMcpSelectionResult =
 	| { ok: true; selection: MultiOrgMcpSelection }
-	| { ok: false; unavailable: boolean; invalidToken?: true; reason: string };
+	| {
+			ok: false;
+			unavailable: boolean;
+			invalidToken?: true;
+			reason: string;
+			grantPath?: LiveGrantPath;
+	  };
+
+type LiveGrantPath =
+	| "no_background_context"
+	| "platform_admin"
+	| "cache_cold"
+	| "cache_expired"
+	| "live_required";
 
 type HumanMcpSelectionConfig = {
 	audience: string;
@@ -116,6 +129,7 @@ export function humanMcpGrantFailureResponse(
 			headers: {
 				// Read by the edge's `tedix.mcp.error` log event.
 				"X-Tedix-Grant-Reason": result.reason,
+				...(result.grantPath ? { "X-Tedix-Grant-Path": result.grantPath } : {}),
 				...(result.unavailable ? { "Retry-After": retryAfter } : {}),
 			},
 		},
@@ -268,8 +282,8 @@ export async function resolveHumanMcpSelection(
 		cache = new Map();
 		grantCache.set(env.API_SERVICE, cache);
 	}
-	const cacheable =
-		waitUntil && !scopes.includes("platform:admin") ? cache : undefined;
+	const platformAdmin = scopes.includes("platform:admin");
+	const cacheable = waitUntil && !platformAdmin ? cache : undefined;
 	let entry = cacheable?.get(grantKey);
 	if (cacheable && !entry) {
 		entry = { verifiedAt: 0, refreshAfter: 0, lastDecision: 0 };
@@ -348,6 +362,15 @@ export async function resolveHumanMcpSelection(
 		return { ok: true, selection };
 	}
 
+	let grantPath: LiveGrantPath;
+	if (!waitUntil) grantPath = "no_background_context";
+	else if (platformAdmin) grantPath = "platform_admin";
+	else if (!entry?.selection || cacheable?.get(grantKey) !== entry)
+		grantPath = "cache_cold";
+	else if (Date.now() - entry.verifiedAt >= GRANT_MAX_AGE_MS)
+		grantPath = "cache_expired";
+	else grantPath = "live_required";
+
 	function report(
 		result: HumanMcpSelectionResult | null,
 		attempts: number,
@@ -403,6 +426,7 @@ export async function resolveHumanMcpSelection(
 		unavailable: true,
 		reason:
 			failureKind === "timeout" ? "grant_check_timeout" : "grant_check_failed",
+		...(failureKind === "timeout" ? { grantPath } : {}),
 	};
 }
 

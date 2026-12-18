@@ -225,7 +225,7 @@ async function judgeLedger(
 	ceiling: readonly string[] | null,
 	mark: (stage: string) => void,
 	defer: ((promise: Promise<unknown>) => void) | undefined,
-	fromReplica: boolean,
+	usingFallbackSnapshot: boolean,
 	narrowed: boolean,
 ): Promise<HumanMcpGrantDecision> {
 	const { resource } = ledger;
@@ -316,8 +316,8 @@ async function judgeLedger(
 	if (!hasProviderConsent) return deny("provider_consent_missing");
 	if (!active && (!pending || pending.expiresAt <= new Date().toISOString()))
 		return deny("consent_obsolete");
-	// Activating a new approval writes, and so needs the primary.
-	if (pending && fromReplica) return deny("provider_unavailable");
+	// Activating an approval requires a fresh primary snapshot.
+	if (pending && usingFallbackSnapshot) return deny("provider_unavailable");
 	let finalized: Awaited<ReturnType<typeof getMcpConsentGrant>>;
 	try {
 		if (pending) {
@@ -332,7 +332,7 @@ async function judgeLedger(
 		}
 		// A concurrent request may already have activated this revision, or a
 		// revoke may have won. Only an exact active grant can allow.
-		const touchDue = ledger.touchDue && !pending && !fromReplica;
+		const touchDue = ledger.touchDue && !pending && !usingFallbackSnapshot;
 		const finalizeOnce = (label: string, touch: boolean, attempts: number) =>
 			withTransientD1ReadRetry(
 				label,
@@ -345,7 +345,7 @@ async function judgeLedger(
 					// This request already read the exact active grant from the
 					// primary; a stalled re-check serves that answer, not a busy deny.
 					onTimeout: () =>
-						active && !pending && !fromReplica
+						active && !pending && !usingFallbackSnapshot
 							? (ledger.current ?? undefined)
 							: undefined,
 				},

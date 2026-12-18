@@ -375,6 +375,7 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 					organizations: source.organizations,
 					explicit_target: source.explicit_target,
 					snapshot_reads: source.snapshot_reads,
+					snapshot_cache: source.snapshot_cache,
 					memberships_loaded: source.memberships_loaded,
 					broad_fallback: source.broad_fallback,
 				}
@@ -535,6 +536,8 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 						source.event === "tedix.mcp.error" ? source.mcpMethod : undefined,
 					grantReason:
 						source.event === "tedix.mcp.error" ? source.grantReason : undefined,
+					grantPath:
+						source.event === "tedix.mcp.error" ? source.grantPath : undefined,
 					reason:
 						source.event === "tedix.mcp.error" ? source.reason : undefined,
 					serverHost:

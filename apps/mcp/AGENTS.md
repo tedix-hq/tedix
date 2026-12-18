@@ -246,8 +246,12 @@ five seconds. Refresh failures keep the last verified selection for up to five
 minutes. A definitive grant denial or a 4xx from the API removes it. Writes and
 tokens with platform administration scope wait for a live check. A cold check
 can finish after the gateway's deadline so a verified result can serve the
-client's next read. The API's `mcp_grant_timing` event measures the ledger
-snapshot, any broader multi-org fallback, and provider facts separately.
+client's next read. The API can use a recent verified Postgres ledger snapshot
+after a short wait, then still check the provider facts and finalize the exact
+active grant. The API's `mcp_grant_timing` event measures the ledger snapshot,
+any broader multi-org fallback, and provider facts separately. On a timeout,
+`tedix.mcp.error` includes `grantPath` with the reason the edge waited for a live
+check.
 
 ## Slow tool calls
 

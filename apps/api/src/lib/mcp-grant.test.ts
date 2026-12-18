@@ -709,33 +709,37 @@ describe("verifyHumanMcpGrant", () => {
 
 	it("serves the last allowed snapshot only while the ledger read times out", async () => {
 		const stall = () =>
-			mocks.getMcpConsentGrant.mockImplementation(() => new Promise(() => {}));
+			mocks.getMcpConsentGrant.mockImplementationOnce(
+				() => new Promise(() => {}),
+			);
 		vi.useFakeTimers();
 		try {
-			const timedOut = async () => {
+			const timedOut = async (ms: number) => {
+				stall();
 				const decision = verifyGrant();
-				await vi.advanceTimersByTimeAsync(5_000 + 1_250);
+				await vi.advanceTimersByTimeAsync(ms);
 				return decision;
 			};
 			expect((await verifyGrant()).allowed).toBe(true);
-			const real = mocks.getMcpConsentGrant.getMockImplementation();
-			stall();
-			expect(await timedOut()).toMatchObject({ allowed: true });
+			expect(await timedOut(750)).toMatchObject({ allowed: true });
+			mocks.finalizeMcpConsentGrant.mockResolvedValueOnce(null);
+			expect(await timedOut(750)).toMatchObject({
+				allowed: false,
+				reason: "provider_unavailable",
+			});
 			// Past the bounded age, the timeout is a refusal again.
 			vi.advanceTimersByTime(LAST_GRANT_SNAPSHOT_MAX_AGE_MS + 1);
-			expect(await timedOut()).toMatchObject({
+			expect(await timedOut(5_000)).toMatchObject({
 				allowed: false,
 				reason: "provider_unavailable",
 			});
 			// A fresh read that ends access drops the kept snapshot.
-			mocks.getMcpConsentGrant.mockImplementation(real!);
 			expect((await verifyGrant()).allowed).toBe(true);
 			mocks.getMcpConsentSelection.mockResolvedValue(
 				selection({ status: "revoked" }),
 			);
 			expect((await verifyGrant()).allowed).toBe(false);
-			stall();
-			expect(await timedOut()).toMatchObject({
+			expect(await timedOut(5_000)).toMatchObject({
 				allowed: false,
 				reason: "provider_unavailable",
 			});

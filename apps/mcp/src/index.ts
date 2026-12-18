@@ -406,6 +406,7 @@ async function fetchWithCorrelation(
 			method,
 			route: routeLabel,
 			grantReason: logOperationId(response.headers.get("X-Tedix-Grant-Reason")),
+			grantPath: logOperationId(response.headers.get("X-Tedix-Grant-Path")),
 			serverHost: serverError ? new URL(request.url).hostname : undefined,
 		};
 		const headerReason = logOperationId(
