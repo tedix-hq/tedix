@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { GraphFact, GraphSyncEdge } from "./types";
 import { createNeo4jGraphClient } from "./neo4j";
-import { runCypherWithParams } from "./neo4j-http";
+import { createHttpClient, runCypherWithParams } from "./neo4j-http";
 
 function response(fields: string[] = [], values: unknown[][] = []): Response {
 	return new Response(JSON.stringify({ data: { fields, values } }), {
@@ -60,6 +60,16 @@ function requestBodies(fetchMock: ReturnType<typeof vi.fn>) {
 afterEach(() => {
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
+});
+
+it("uses HTTPS for bolt+ssc Query API endpoints", () => {
+	const { endpoint } = createHttpClient({
+		uri: "bolt+ssc://h",
+		user: "neo4j",
+		password: "secret",
+	});
+
+	expect(endpoint).toBe("https://h/db/neo4j/query/v2");
 });
 
 describe("Neo4j projection writer", () => {

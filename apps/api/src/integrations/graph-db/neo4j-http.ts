@@ -68,6 +68,7 @@ export function createHttpClient(config: GraphDbConfig): HttpClient {
 	let baseUrl = config.uri;
 	baseUrl = baseUrl.replace(/^neo4j\+s:\/\//, "https://");
 	baseUrl = baseUrl.replace(/^neo4j\+ssc:\/\//, "https://");
+	baseUrl = baseUrl.replace(/^bolt\+ssc:\/\//, "https://");
 	baseUrl = baseUrl.replace(/^neo4j:\/\//, "http://");
 	baseUrl = baseUrl.replace(/^bolt\+s:\/\//, "https://");
 	baseUrl = baseUrl.replace(/^bolt:\/\//, "http://");
