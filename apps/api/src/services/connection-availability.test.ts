@@ -116,3 +116,17 @@ describe("connection availability provider registry gate", () => {
 		expect(fetchTenantConnectionToken).not.toHaveBeenCalled();
 	});
 });
+
+it("returns a fixed availability reason when Descope verification rejects", async () => {
+	vi.mocked(fetchTenantConnectionToken).mockRejectedValue(
+		new Error("upstream diagnostic details"),
+	);
+
+	expect(
+		await resolveConnectionAvailability({ ...input, tokenScope: "tenant" }),
+	).toEqual({
+		connected: false,
+		cause: "verification_failed",
+		reason: "connection verification failed; try again",
+	});
+});

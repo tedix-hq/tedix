@@ -156,10 +156,16 @@ export async function resolveConnectionAvailability(input: {
 					: `no active ${input.tokenScope} connection satisfies the requested scopes`,
 		};
 	} catch (error) {
+		console.warn("connection_verification_failed", {
+			organizationId: input.organizationId,
+			providerId: input.providerId,
+			tokenScope: input.tokenScope,
+			error,
+		});
 		return {
 			connected: false,
 			cause: "verification_failed",
-			reason: `connection verification failed: ${error instanceof Error ? error.message : String(error)}`,
+			reason: "connection verification failed; try again",
 		};
 	}
 }
