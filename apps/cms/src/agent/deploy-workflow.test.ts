@@ -19,7 +19,10 @@ import {
 	runCmsSandboxBuildToCompletion,
 } from "./build-runner";
 import { removeDeployAttemptWorkspace } from "./deploy-attempt-workspace";
-import { CMS_BUILD_PREPARATION_BUDGET_MS } from "./deploy-build";
+import {
+	CMS_BUILD_PREPARATION_BUDGET_MS,
+	processFailureMessage,
+} from "./deploy-build";
 import { deployStatusKey } from "./deploy-status";
 import { DeployWorkflow } from "./deploy-workflow";
 import { CMS_SNAPSHOT_STAGING_BUDGET_MS } from "./deploy-workflow-budgets";
@@ -1115,5 +1118,18 @@ describe("staged candidate workflow", () => {
 			read.mockRestore();
 			publish.mockRestore();
 		}
+	});
+});
+
+describe("processFailureMessage", () => {
+	it("keeps a 1 MB install failure within 4 KB, ending with the last stderr lines", () => {
+		const stderr = `${"npm warn noisy line\n".repeat(52_000)}error: last line\n`;
+		const message = processFailureMessage(
+			"Dependency install failed: ",
+			stderr,
+		);
+		expect(new TextEncoder().encode(message).length).toBeLessThanOrEqual(4096);
+		expect(message.startsWith("Dependency install failed: ")).toBe(true);
+		expect(message.endsWith("error: last line\n")).toBe(true);
 	});
 });
