@@ -11,8 +11,8 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
  * dependency in the edge and to stay clear of in-flight elicitation-schema
  * work). Each response is the spec-shaped result for the request's method:
  *
- * - `elicitation/create` → `ElicitResult` `{ action: "accept", content }` where
- *   `content` fills `requestedSchema` defaults/zeros. Booleans with no default
+ * - Form-mode `elicitation/create` → `ElicitResult` `{ action: "accept", content }`
+ *   where `content` fills `requestedSchema` defaults/zeros. Booleans with no default
  *   resolve to `false` — so an upstream destructive CONFIRM is auto-DECLINED,
  *   never auto-confirmed (Tedix's own destructive gate already ran before the
  *   proxy dispatched the tool, so this second, upstream-side confirm is a
@@ -105,7 +105,7 @@ export function deterministicElicitationContent(
 /**
  * Resolve every outstanding MRTR `inputRequests` entry to its spec-shaped
  * response. Returns the `inputResponses` map to echo on the retry, or `null`
- * when any request is not the supported elicitation request type.
+ * when any request cannot be filled as a form.
  */
 export function resolveInputRequestsDeterministic(
 	inputRequests: Record<string, unknown>,
@@ -115,21 +115,16 @@ export function resolveInputRequestsDeterministic(
 
 	const responses: Record<string, unknown> = {};
 	for (const [key, rawRequest] of entries) {
-		const request = isRecord(rawRequest) ? rawRequest : {};
-		const method =
-			typeof request.method === "string" ? request.method : ELICITATION_METHOD;
-		const params = isRecord(request.params) ? request.params : {};
+		if (!isRecord(rawRequest) || rawRequest.method !== ELICITATION_METHOD)
+			return null;
 
-		if (method === ELICITATION_METHOD) {
-			responses[key] = {
-				action: "accept",
-				content: deterministicElicitationContent(params.requestedSchema),
-			};
-			continue;
-		}
-		// Tedix only supports the current elicitation MRTR request type. Roots and
-		// Sampling are not part of the gateway capability surface.
-		return null;
+		const params = isRecord(rawRequest.params) ? rawRequest.params : {};
+		if (params.mode !== undefined && params.mode !== "form") return null;
+
+		responses[key] = {
+			action: "accept",
+			content: deterministicElicitationContent(params.requestedSchema),
+		};
 	}
 	return responses;
 }
