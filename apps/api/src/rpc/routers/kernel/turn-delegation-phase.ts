@@ -16,7 +16,7 @@ import {
 	shouldAutoDispatch,
 } from "./auto-dispatch";
 import { type HomeDelegationAgentReview } from "./delegation-approver";
-import type { KernelResult } from "./index";
+import type { KernelResult } from "./kernel-types";
 import type { KernelTurnStageTimings } from "../../../kernel/turn-stage-timings";
 
 export async function runTurnDelegationPhase(

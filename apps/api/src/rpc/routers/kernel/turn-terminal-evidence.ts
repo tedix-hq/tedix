@@ -1,6 +1,6 @@
 import type { HarnessSubjectVersion } from "@tedix/api-contract/schemas/harness-version";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
-import type { KernelResult } from "./index";
+import type { KernelResult } from "./kernel-types";
 import type {
 	KernelTurnWorkDeps,
 	KernelTurnWorkInput,

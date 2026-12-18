@@ -16,8 +16,8 @@ import type { KernelTurnWorkResult } from "../rpc/routers/kernel/turn-work";
 import type {
 	KernelTurnPhase,
 	KernelTurnProgress,
-	KernelTurnWorkInput,
-} from "../rpc/routers/kernel/turn-work-context";
+} from "../rpc/routers/kernel/kernel-types";
+import type { KernelTurnWorkInput } from "../rpc/routers/kernel/turn-work-context";
 import { createAnswerDeltaBatcher } from "./answer-delta-batcher";
 import {
 	createKernelTurnStageTimings,

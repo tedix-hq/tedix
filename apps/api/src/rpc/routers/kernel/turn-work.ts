@@ -49,7 +49,7 @@ import {
 	billingPolicyDenialCode,
 } from "./billing-reservation";
 import { renderHeldDelegationLine } from "./delegation-approver";
-import type { runKernel } from "./index";
+import type { KernelEnv } from "./llm";
 import type { KernelWriteProposalDeclined } from "./write-proposal";
 import { renderWriteDeclined } from "./write-proposal-declines";
 import { correctWriteRoute } from "./write-tool-intent";
@@ -259,7 +259,7 @@ export async function runKernelTurnWork(
 				: {}),
 			...(deps.contextCache ? { contextCache: deps.contextCache } : {}),
 			db: deps.db,
-			env: deps.env as unknown as Parameters<typeof runKernel>[0]["env"],
+			env: deps.env as unknown as KernelEnv,
 			organizationId,
 			// Advisory mid-turn progress is re-wrapped through emitProgress so
 			// planner emissions inherit the same fail-soft guarantee as milestones.

@@ -27,7 +27,11 @@ import type { KernelRuntimeRunUpdate } from "@tedix/db/queries/kernel-runtime-ru
 import type { KernelTurnStageTimings } from "../../../kernel/turn-stage-timings";
 import type { AutoDelegationDispatcher } from "./auto-dispatch";
 import type { HomeDelegationAgentReview } from "./delegation-approver";
-import type { runKernel } from "./index";
+import type {
+	KernelRunner,
+	KernelTurnPhase,
+	KernelTurnProgress,
+} from "./kernel-types";
 import type { WorkflowConfirmDispatcher } from "./workflow-confirm";
 import type {
 	KernelWriteProposal,
@@ -35,59 +39,6 @@ import type {
 } from "./write-proposal";
 
 export const KERNEL_RUNTIME_BACKEND = "custom";
-
-/**
- * Advisory mid-turn progress milestone. Emitted via the optional
- * {@link KernelTurnWorkDeps.onProgress} seam so a DO-processed turn can push
- * live "what is the kernel doing" state to connected clients while the run
- * row sits at its persist-first `running` snapshot. Stages are operator-grade
- * labels ("Planning route", "Reading globex", …), not a machine contract —
- * consumers must treat them as display text.
- */
-/**
- * Machine-readable turn phase vocabulary. Mirrors `CHAT_RUNTIME_PHASES` in
- * `packages/chat-transport/src/runtime-frames.ts` (the cross-surface contract
- * the OS renders from); apps/api does not depend on that package, so the
- * values are restated here and pinned by `turn-work.test.ts`. Labels stay
- * display text; the phase is the stable contract.
- */
-export const KERNEL_TURN_PHASES = [
-	"preparing_context",
-	"planning",
-	"generating",
-	"using_tool",
-	"delegating",
-	"finalizing",
-] as const;
-export type KernelTurnPhase = (typeof KERNEL_TURN_PHASES)[number];
-
-export interface KernelTurnProgress {
-	stage: string;
-	detail?: string;
-	/**
-	 * Optional machine-readable phase for the milestone. Coarse milestones that
-	 * map onto the shared vocabulary carry it; KernelDO persists a
-	 * `message.phase` live event per phase transition. Absent ⇒ display-only
-	 * stage text (legacy milestones).
-	 */
-	phase?: KernelTurnPhase;
-	/**
-	 * Optional answer token delta — the streaming-answer variant. Emitted by the
-	 * planner's single streaming route pass (answer_in_home) and the deterministic
-	 * delivery chunker, so the Tedix OS can render the answer progressively
-	 * instead of as one block. Delivery only: the durable run row keeps the final
-	 * answer. Coarse milestones omit it.
-	 */
-	answerDelta?: string;
-	/**
-	 * Optional provisional rationale delta — the planner's `rationale` field as
-	 * it streams, forwarded on every route (including the ones whose `answer`
-	 * is null for the whole pass). Display only: it is never the durable answer
-	 * and never feeds the ledger, accounting, approvals or cost attribution.
-	 * The settled route supersedes it; an abort discards it.
-	 */
-	rationaleDelta?: string;
-}
 
 /** Runtime-event insert shape the turn body needs (subset of the full insert
  * helper input in `./run-store`, injected via `buildKernelTurnWorkDeps` in
@@ -121,7 +72,7 @@ export interface KernelTurnWorkDeps {
 	scheduleRouteRedrive?: (input: KernelTurnWorkInput) => Promise<void>;
 	db: DbClient;
 	env: CloudflareEnv;
-	kernel: typeof runKernel;
+	kernel: KernelRunner;
 	/** The conversation's persisted compaction checkpoint (KernelDO storage). */
 	previousHistoryCheckpoint?: KernelHistoryCheckpoint | null;
 	/** Receives a NEW compaction checkpoint so the DO can persist it. */

@@ -6,7 +6,7 @@ import type {
 import { buildHarnessSubjectTraceBundle } from "@tedix/api-contract/utils/trace-bundle";
 import { traceReferenceEventIds } from "@tedix/context-core/harness-version";
 import { trackCoreStoreWork } from "@tedix/db/core-store/scope";
-import type { KernelResult } from "./index";
+import type { KernelResult } from "./kernel-types";
 import type { KernelTraceBundleEvidence } from "./kernel-trace-bundle-writer";
 
 interface RecordKernelTraceEvidenceInput {

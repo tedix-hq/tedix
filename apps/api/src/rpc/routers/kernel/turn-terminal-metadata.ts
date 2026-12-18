@@ -9,7 +9,7 @@ import {
 import type { KernelTurnStageTimings } from "../../../kernel/turn-stage-timings";
 import type { BillingPolicyDenialCode } from "./billing-reservation";
 import type { KernelExecutionAttempt } from "./gateway-attribution";
-import type { KernelResult } from "./index";
+import type { KernelResult } from "./kernel-types";
 import { recordKernelTraceEvidence } from "./kernel-trace-recording";
 import { runPreMaterializeCancelGate } from "./pre-materialize-cancel-gate";
 import type { KernelRouteAttempt } from "./route-planner";

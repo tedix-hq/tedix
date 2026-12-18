@@ -16,7 +16,7 @@ import { createApprovalRequestWithAudit } from "@tedix/db/queries/approvals";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { pilotTediApprovalProposals } from "../../../services/organization-interactions";
-import type { KernelResult } from "./index";
+import type { KernelResult } from "./kernel-types";
 import { configuredKernelPlanningModel, type KernelEnv } from "./llm";
 import type { HomeToolWritePayload } from "./write-executor-owner-tool";
 import {
