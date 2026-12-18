@@ -22,10 +22,14 @@ export async function readBenchmarkTurnStream(
 			const frame = JSON.parse(line.slice(5).trim());
 			if (frame.kind === "done") {
 				assistant = typeof frame.text === "string" ? frame.text : assistant;
-				runId = frame.runId ?? frame.sessionKey ?? runId;
+				if (typeof frame.runId === "string") {
+					runId = frame.runId;
+				} else if (typeof frame.sessionKey === "string") {
+					runId = frame.sessionKey;
+				}
 				finished = true;
 			} else if (frame.kind === "error") {
-				errMsg = frame.message ?? "error";
+				errMsg = typeof frame.message === "string" ? frame.message : "error";
 				finished = true;
 			}
 		} catch {

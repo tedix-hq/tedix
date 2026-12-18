@@ -108,6 +108,21 @@ describe("benchmark turn stream", () => {
 			'data: {"kind":"done","text":"reply","runId":"run-1"}',
 			{ assistant: "reply", runId: "run-1", errMsg: null },
 		],
+		[
+			"uses the default for a non-string error message",
+			'data: {"kind":"error","message":{"code":1}}\n',
+			{ assistant: "", runId: null, errMsg: "error" },
+		],
+		[
+			"uses a string session key when the run ID is not a string",
+			'data: {"kind":"done","runId":123,"sessionKey":"session-1"}\n',
+			{ assistant: "", runId: "session-1", errMsg: null },
+		],
+		[
+			"ignores a non-string session key",
+			'data: {"kind":"done","sessionKey":123}\n',
+			{ assistant: "", runId: null, errMsg: null },
+		],
 	] as const) {
 		it(label, async () => {
 			const stream = new ReadableStream<Uint8Array>({
