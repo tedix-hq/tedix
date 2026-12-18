@@ -20,8 +20,7 @@ function isoDay(time: number) {
 }
 
 /** URL-prefix property for META, domain property for DNS TXT. */
-function propertyUrl(siteUrl: string, method: Method) {
-	const url = new URL(siteUrl);
+function propertyUrl(url: URL, method: Method) {
 	return method === "DNS_TXT" ? `sc-domain:${url.hostname}` : `${url.origin}/`;
 }
 
@@ -51,6 +50,27 @@ export function SiteSearchConsole({
 	siteUrl: string;
 	canManage: boolean;
 }) {
+	const url = URL.parse(siteUrl);
+	if (!url || (url.protocol !== "http:" && url.protocol !== "https:")) {
+		return (
+			<Text as="p" role="body" tone="secondary">
+				Search Console needs a site URL that starts with http:// or https://.
+			</Text>
+		);
+	}
+
+	return <SearchConsolePanel appId={appId} url={url} canManage={canManage} />;
+}
+
+function SearchConsolePanel({
+	appId,
+	url,
+	canManage,
+}: {
+	appId: string;
+	url: URL;
+	canManage: boolean;
+}) {
 	const queryClient = useQueryClient();
 	const [method, setMethod] = useState<Method>("META");
 	const range = useMemo(() => {
@@ -62,7 +82,7 @@ export function SiteSearchConsole({
 	// prefix first, then the domain property a DNS TXT record verifies.
 	const analytics = useQuery({
 		...osQuery.seo.querySearchAnalytics.queryOptions({
-			input: { appId, siteUrl: propertyUrl(siteUrl, "META"), ...range },
+			input: { appId, siteUrl: propertyUrl(url, "META"), ...range },
 		}),
 		queryFn: async () => {
 			let first: unknown;
@@ -70,7 +90,7 @@ export function SiteSearchConsole({
 				try {
 					return await osApi.seo.querySearchAnalytics({
 						appId,
-						siteUrl: propertyUrl(siteUrl, candidate),
+						siteUrl: propertyUrl(url, candidate),
 						...range,
 					});
 				} catch (error) {
@@ -208,7 +228,7 @@ export function SiteSearchConsole({
 							onClick={() =>
 								register.mutate({
 									appId,
-									siteUrl: propertyUrl(siteUrl, method),
+									siteUrl: propertyUrl(url, method),
 									verificationMethod: method,
 								})
 							}
