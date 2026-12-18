@@ -553,29 +553,27 @@ export async function lexicalRecall(
 		// The sample includes every live row up to its limit, even misses.
 		// An empty sample means there are no facts to rank via either arm.
 		if (!matches.length) return [];
-		const searchSampled = (terms: string[], densePool?: number) => {
+		const searchSampled = (terms: string[]) => {
 			const termMask = terms.reduce(
 				(mask, term) => mask | (1 << parsed.indexOf(term)),
 				0,
 			);
 			const hits = matches.filter((mask) => (mask & termMask) !== 0).length;
-			return search(
-				terms,
-				left(),
-				hits > 0 && hits * 2 >= matches.length,
-				densePool,
-			);
+			return search(terms, left(), hits > 0 && hits * 2 >= matches.length);
 		};
 		const rare = selectPostgresLexicalTerms(parsed, matches);
 		if (rare.length === parsed.length) return searchSampled(parsed);
-		// If the rarer terms match no eligible fact, retry with all terms. Common
-		// words then make the retry dense; rank only the facts the sample just
-		// read. With the full dense pool, rationale evidence searches that found
-		// nothing spent their whole budget (14 Dec 2026).
+		// If the rarer terms match no eligible fact, retry with all terms, but
+		// rank only the facts the sample just read: the retry runs on what is
+		// left of the budget. Some term hit at least two sampled facts, or every
+		// term would have counted as rare. The density test cannot choose this
+		// plan: ineligible sampled facts count as misses, and with most live
+		// facts stale the full sparse search ran instead. Most search timeouts
+		// on 18 Dec 2026 were that retry, in searches that then returned nothing.
 		const rows = await searchSampled(rare);
 		return rows.length
 			? rows
-			: searchSampled(parsed, LEXICAL_RECALL_DENSITY_SAMPLE);
+			: search(parsed, left(), true, LEXICAL_RECALL_DENSITY_SAMPLE);
 	}
 	// Explicit historical clocks need the full index: recall projection expiry
 	// follows wall time. Graph-anchor searches also keep their complete corpus.
