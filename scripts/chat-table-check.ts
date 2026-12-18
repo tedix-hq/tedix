@@ -224,7 +224,7 @@ async function main() {
 			tableRows: rows,
 			unavailableShown: firstUnavailable > 0,
 			widgetLoadStatuses: widgetLoads,
-			sentFrames: first.sent,
+			sentFrames: [...first.sent],
 			screenshot: await screenshot(page, "1-first-render"),
 		};
 		if (!conversationId) stop("the chat address carries no conversation");
@@ -254,7 +254,7 @@ async function main() {
 			unavailableShown: reopenUnavailable > 0,
 			caughtUp: reopen.caughtUp,
 			generationFramesAfterCatchUp: generation,
-			sentFrames: reopen.sent,
+			sentFrames: [...reopen.sent],
 			screenshot: await screenshot(page, "2-reopen"),
 		};
 		if (
@@ -292,7 +292,7 @@ async function main() {
 			unavailableShown: true,
 			retryShownTable: retriedRows,
 			unavailableAfterRetry: afterRetryUnavailable > 0,
-			sentFrames: failure.sent,
+			sentFrames: [...failure.sent],
 			generationFramesAfterCatchUp: failure.received.filter((t) =>
 				GENERATION.has(t),
 			),
