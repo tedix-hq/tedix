@@ -87,6 +87,25 @@ function createContext(input?: {
 	} as BaseContext;
 }
 
+describe("MCP governance router — tool approval grants", () => {
+	it("rejects a mismatched gateway organization before touching the grant store", async () => {
+		const context = createContext();
+		const select = vi.spyOn(context.db, "select");
+		const client = createRouterClient(mcpGovernanceContractRouter, { context });
+
+		await expect(
+			client.resolveToolApprovalGrant({
+				organizationId: "00000000-0000-4000-8000-000000000003",
+				subjectId: "test-subject",
+				appSlug: "test-app",
+				toolId: "test-tool",
+				grantKind: "once",
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(select).not.toHaveBeenCalled();
+	});
+});
+
 describe("MCP governance router — agent transport policy", () => {
 	it("resolves organization autonomy for a task-capable caller without inventing a tedi", async () => {
 		const context = createContext({ organizationAutonomy: true });

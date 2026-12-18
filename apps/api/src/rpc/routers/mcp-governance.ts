@@ -365,6 +365,7 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 	),
 	resolveToolApprovalGrant: serviceOs.resolveToolApprovalGrant.handler(
 		async ({ input, context }) => {
+			await assertGatewayOrganization(context, input.organizationId);
 			const result = await resolveToolApprovalGrant(context.db, {
 				organizationId: input.organizationId,
 				subjectId: input.subjectId,
