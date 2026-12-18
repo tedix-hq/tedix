@@ -34,4 +34,55 @@ describe("handing text to the workspace chat", () => {
 		stop();
 		stopHost();
 	});
+
+	it("drops unsent asks when the last host leaves, even if the chat reopens", async () => {
+		const workspaceId = "ws-reopened";
+		const stopFirstHost = hostWorkspaceChatDrafts(workspaceId, vi.fn());
+		const stopLastHost = hostWorkspaceChatDrafts(workspaceId, vi.fn());
+		const asked = askWorkspaceChat(workspaceId, {
+			text: "Summarise these rows",
+			conversation: "current",
+			fromAppId: "app-1",
+		});
+
+		stopFirstHost();
+		expect(await Promise.race([asked, Promise.resolve("pending")])).toBe(
+			"pending",
+		);
+		stopLastHost();
+		expect(await Promise.race([asked, Promise.resolve("pending")])).toBeNull();
+
+		const stopNewHost = hostWorkspaceChatDrafts(workspaceId, vi.fn());
+		const take = vi.fn(() => "new-turn");
+		const stopTaking = receiveWorkspaceChatAsks(workspaceId, take);
+		expect(take).not.toHaveBeenCalled();
+		stopTaking();
+		stopNewHost();
+	});
+
+	it("retains only the 200 most recent asked turns", async () => {
+		const workspaceId = "ws-ask-history";
+		const stopHost = hostWorkspaceChatDrafts(workspaceId, vi.fn());
+		let turnNumber = 0;
+		const stopTaking = receiveWorkspaceChatAsks(
+			workspaceId,
+			() => `history-${++turnNumber}`,
+		);
+
+		for (let index = 0; index < 201; index++) {
+			await askWorkspaceChat(workspaceId, {
+				text: "Summarise these rows",
+				conversation: "current",
+				fromAppId: "app-history",
+			});
+		}
+
+		expect(askedTurnStatus("app-history", "history-1")).toBeNull();
+		expect(askedTurnStatus("app-history", "history-2")?.status).toBe("running");
+		expect(askedTurnStatus("app-history", "history-201")?.status).toBe(
+			"running",
+		);
+		stopTaking();
+		stopHost();
+	});
 });

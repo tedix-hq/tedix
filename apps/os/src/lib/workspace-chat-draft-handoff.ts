@@ -36,8 +36,12 @@ export function hostWorkspaceChatDrafts(
 	for (const listener of hostListeners) listener();
 	return () => {
 		remove();
-		// Nobody is left to show it: text still waiting would surprise later.
-		if (!hosts.has(workspaceId)) waiting.delete(workspaceId);
+		if (!hosts.has(workspaceId)) {
+			waiting.delete(workspaceId);
+			const asks = waitingAsks.get(workspaceId);
+			waitingAsks.delete(workspaceId);
+			for (const { resolve } of asks ?? []) resolve(null);
+		}
 		for (const listener of hostListeners) listener();
 	};
 }
@@ -114,7 +118,8 @@ export type AskedTurnStatus = {
 	/** The agent's answer so far; final once the turn is done. */
 	text: string;
 };
-/** Turns apps asked for in this page, by turn id, with the asking app. */
+const MAX_ASKED_TURNS = 200;
+/** Recent turns apps asked for in this page, by turn id, with the asking app. */
 const askedTurns = new Map<string, AskedTurnStatus & { appId: string }>();
 
 /** The chat that can send this workspace's asks; gets waiting asks at once. */
@@ -133,7 +138,10 @@ export function receiveWorkspaceChatAsks(
 
 function sendAsk(take: TakeAsk, ask: WorkspaceChatAsk): string {
 	const turnId = take(ask);
+	askedTurns.delete(turnId);
 	askedTurns.set(turnId, { appId: ask.fromAppId, status: "running", text: "" });
+	if (askedTurns.size > MAX_ASKED_TURNS)
+		askedTurns.delete(askedTurns.keys().next().value!);
 	return turnId;
 }
 
@@ -149,20 +157,27 @@ export function askWorkspaceChat(
 	const reveal = hosts.get(workspaceId);
 	if (!reveal || !ask.text.trim()) return Promise.resolve(null);
 	for (const show of reveal) show();
+	if (hosts.get(workspaceId) !== reveal) return Promise.resolve(null);
 	const take = askTakers.get(workspaceId)?.values().next().value;
 	if (take) return Promise.resolve(sendAsk(take, ask));
 	return new Promise((resolve) => {
-		const entry = { ask, resolve };
-		waitingAsks.set(workspaceId, [
-			...(waitingAsks.get(workspaceId) ?? []),
-			entry,
-		]);
-		setTimeout(() => {
+		const timer = setTimeout(() => {
 			const left = waitingAsks.get(workspaceId)?.filter((e) => e !== entry);
 			if (left?.length) waitingAsks.set(workspaceId, left);
 			else waitingAsks.delete(workspaceId);
 			resolve(null);
 		}, ASK_WAIT_MS);
+		const entry = {
+			ask,
+			resolve(turnId: string | null) {
+				clearTimeout(timer);
+				resolve(turnId);
+			},
+		};
+		waitingAsks.set(workspaceId, [
+			...(waitingAsks.get(workspaceId) ?? []),
+			entry,
+		]);
 	});
 }
 
