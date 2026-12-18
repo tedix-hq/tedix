@@ -7,8 +7,10 @@ import type { BaseContext } from "../../orpc";
 import { withAuth } from "../../orpc-forwarded-identity";
 import {
 	embeddedActorCacheKey,
+	issueEmbeddedSession,
 	portableSessionCallables,
 	resolveOsPortableRoute,
+	sendMessageProcedure,
 	toSendMessageResponse,
 	verifyOsPortableCallCapability,
 	verifyOsPortableUserSession,
@@ -408,6 +410,49 @@ describe("sendMessage input limits", () => {
 		await expect(
 			call(procedure, { ...valid, ...patch }, { context: {} }),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+	});
+});
+
+describe("gateway availability errors", () => {
+	const tedi = {
+		id: "00000000-0000-4000-8000-000000000001",
+		organizationId: "org-one",
+		slug: null,
+	};
+
+	it("returns SERVICE_UNAVAILABLE when sendMessage has no runtime route", async () => {
+		const context = {
+			authType: "apikey",
+			apiKey: { scopes: ["apps:write"] },
+			organizationId: tedi.organizationId,
+			headers: new Headers(),
+			env: {},
+			db: { query: { tedis: { findFirst: async () => tedi } } },
+		} as unknown as BaseContext;
+		await expect(
+			call(
+				sendMessageProcedure,
+				{ tediId: tedi.id, message: "hello" },
+				{
+					context,
+				},
+			),
+		).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+	});
+
+	it("returns NOT_FOUND when the tedi's organization no longer exists", async () => {
+		const context = {
+			env: { SECRETS_MASTER_KEY: "test-secret" },
+			db: { query: { organizations: { findFirst: async () => undefined } } },
+		} as unknown as BaseContext;
+		await expect(
+			issueEmbeddedSession(context, tedi as never, {
+				allowedOrigin: "https://app.example",
+				conversationId: "conversation-one",
+				hostOrganizationId: "host-org",
+				hostUserId: "host-user",
+			}),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 	});
 });
 

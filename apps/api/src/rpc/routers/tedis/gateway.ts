@@ -75,7 +75,7 @@ export const sendMessageProcedure = authedTedisOs.sendMessage
 		const provConfig = getProvisioningConfig(tedi, context.env);
 		if (!provConfig) {
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.SERVICE_UNAVAILABLE,
 				"Tedi runtime route is not configured",
 			);
 		}
@@ -499,7 +499,7 @@ export async function issueEmbeddedSession(
 		tedi.organizationId,
 	);
 	if (!organization) {
-		throw createError(ErrorCodes.BAD_REQUEST, "Tedi organization is missing");
+		throw createError(ErrorCodes.NOT_FOUND, "Tedi organization is missing");
 	}
 	// OS workspace context is the one first-party reference this API can verify
 	// itself. Other host kinds stay opaque, signed context: platform authority
