@@ -9,6 +9,7 @@ import { isWorkspaceAccessDenied } from "@/lib/workspace-verification";
 const WAIT_MS = 12_000;
 const RETRY_MIN_MS = 1_000;
 const RETRY_MAX_MS = 15_000;
+const HELD_POLL_TIMEOUT_LIMIT = 3;
 
 /**
  * How often workspace reads recheck while the event stream is open. Events
@@ -97,6 +98,7 @@ async function followWorkspaceEvents(params: {
 	const { queryClient, workspaceId, signal } = params;
 	let cursor: number | undefined;
 	let retryMs = RETRY_MIN_MS;
+	let consecutiveTimeouts = 0;
 	let gap = false;
 	while (!signal.aborted) {
 		try {
@@ -116,24 +118,26 @@ async function followWorkspaceEvents(params: {
 			);
 			if (signal.aborted) return;
 			cursor = next.cursor;
+			consecutiveTimeouts = 0;
 			if (next.kinds.length > 0) {
 				reconcileLiveWorkspace(queryClient, { workspaceId });
 			}
 		} catch (error) {
 			if (signal.aborted) return;
+			const accessDenied = isWorkspaceAccessDenied(error);
 			// Replay from the same cursor: an interrupted hold does not lose events.
-			if (
-				cursor !== undefined &&
-				!isWorkspaceAccessDenied(error) &&
-				isHeldPollTimeout(error)
-			) {
-				await sleep(RETRY_MIN_MS, signal);
-				continue;
+			if (cursor !== undefined && !accessDenied && isHeldPollTimeout(error)) {
+				consecutiveTimeouts += 1;
+				if (consecutiveTimeouts < HELD_POLL_TIMEOUT_LIMIT) {
+					await sleep(RETRY_MIN_MS, signal);
+					continue;
+				}
 			}
 			params.setOpen(false);
 			gap = true;
 			cursor = undefined;
-			if (isWorkspaceAccessDenied(error)) {
+			consecutiveTimeouts = 0;
+			if (accessDenied) {
 				void queryClient.invalidateQueries({
 					queryKey: osQuery.osCollaborators.access.key({
 						type: "query",
