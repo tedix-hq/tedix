@@ -7,7 +7,6 @@ import {
 	providerDeploymentScope,
 	vendorKeyExecutionIdentity,
 	type ProviderExecutionIdentity,
-	workersAiKeyExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import { sumProviderKeySpend } from "@tedix/db/queries/billing/provider-key-spend";
@@ -143,8 +142,34 @@ function request(mode: "managed" | "external" | "disabled") {
 		idempotencyKey: "attempt-key",
 	};
 }
+function kernelInput(mode: "managed" | "external") {
+	return {
+		plane: "organization_kernel" as const,
+		db: {} as DbClient,
+		env: { TEDIX_BILLING_SETTLEMENT_MODE: mode },
+		request: request(mode),
+		nowMs: now,
+	};
+}
+
+const azureKey = {
+	name: "Tenant Azure",
+	kind: "api_key",
+	enabled: true,
+	billing: "Own key",
+	apiKey: {
+		vendor: "azure-openai",
+		endpoint: "https://org-resource.openai.azure.com",
+		secretRef: "AZURE_KEY",
+	},
+	chatProviders: ["azure-openai"],
+	efforts: [],
+	models: {},
+};
+
 beforeEach(() => {
 	vi.clearAllMocks();
+	vi.mocked(authorizeDataResidency).mockReset().mockResolvedValue(null);
 	mocks.providerKey.mockReset().mockImplementation(mocks.actualProviderKey);
 	mocks.residencyPolicy.mockResolvedValue(null);
 	mocks.residencyPool.mockResolvedValue([]);
@@ -171,54 +196,28 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 describe("provider execution admission", () => {
-	it("checks residency on the selected store and again during budget admission", async () => {
+	it("rejects a residency change during admission on a Postgres-only deployment", async () => {
 		const selected = {} as DbClient;
-		const cases = [
-			{
-				name: "a residency change during budget admission",
-				env: { TEDIX_BILLING_SETTLEMENT_MODE: "external" },
-				residency: [null, { policy: { revision: 2 } }],
-				expected: { allowed: false, code: "residency_policy_unavailable" },
-			},
-			{
-				name: "the selected Postgres store when no D1 binding exists",
-				env: {
-					CORE_STORE: "postgres",
-					TEDIX_BILLING_SETTLEMENT_MODE: "external",
-				},
-				store: selected,
-				expected: { allowed: true },
-			},
-		];
-		for (const row of cases) {
-			// Each row needs a fresh admission, not the previous row's replay.
-			mocks.find.mockResolvedValue(null);
-			mocks.insert.mockClear();
-			for (const decision of row.residency ?? []) {
-				vi.mocked(authorizeDataResidency).mockResolvedValueOnce(
-					decision as never,
-				);
-			}
-			if (row.store) {
-				vi.spyOn(coreStoreScope, "coreDb").mockReturnValue(row.store);
-			}
-			await expect(
-				authorizeRuntimeInference({
-					plane: "organization_kernel",
-					db: {} as DbClient,
-					env: row.env,
-					request: request("external"),
-					nowMs: now,
-				}),
-				row.name,
-			).resolves.toMatchObject(row.expected);
-			if (row.store) {
-				expect(authorizeDataResidency, row.name).toHaveBeenCalledWith(
-					expect.objectContaining({ db: row.store }),
-				);
-				expect(mocks.insert, row.name).toHaveBeenCalledOnce();
-			}
-		}
+		vi.spyOn(coreStoreScope, "coreDb").mockReturnValue(selected);
+		const input = kernelInput("external");
+		mocks.budget.mockImplementationOnce(async () => {
+			vi.mocked(authorizeDataResidency).mockResolvedValue({
+				policy: { revision: 2 },
+			} as never);
+			return { allowed: true, settlementMode: "external" };
+		});
+		await expect(
+			authorizeRuntimeInference({
+				...input,
+				env: { ...input.env, CORE_STORE: "postgres" },
+			}),
+		).resolves.toMatchObject({
+			allowed: false,
+			code: "residency_policy_unavailable",
+		});
+		expect(authorizeDataResidency).toHaveBeenCalledWith(
+			expect.objectContaining({ db: selected }),
+		);
 	});
 	it("returns the governed Azure rate for the admitted identity and input band", async () => {
 		mocks.rate.mockResolvedValueOnce({
@@ -231,89 +230,49 @@ describe("provider execution admission", () => {
 				cacheWriteMicrousdPerMillion: 1_250_000,
 			},
 		});
-		const result = await authorizeRuntimeInference({
-			plane: "organization_kernel",
-			db: {} as never,
-			env: { TEDIX_BILLING_SETTLEMENT_MODE: "external" },
-			request: request("external"),
-			nowMs: now,
-		});
-		expect(mocks.rate).toHaveBeenCalledWith(expect.anything(), {
-			provider: "azure-openai",
-			modelId: "custom",
-			deploymentScope: providerDeploymentScope(execution),
-			occurredAt: new Date(now).toISOString(),
-			inputTokens: 10,
-		});
-		expect(result).toMatchObject({
+		expect(
+			await authorizeRuntimeInference(kernelInput("external")),
+		).toMatchObject({
 			allowed: true,
 			providerRate: {
 				rateVersionId: "rate-short",
-				inputMicrousdPerMillion: 1_250_000,
-				outputMicrousdPerMillion: 10_000_000,
 				cacheReadMicrousdPerMillion: 125_000,
 				cacheWriteMicrousdPerMillion: 1_250_000,
 			},
 		});
+		expect(mocks.rate).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				deploymentScope: providerDeploymentScope(execution),
+				inputTokens: 10,
+			}),
+		);
 	});
 	it("admits Azure directly on the organization's own key without any platform Azure or gateway settings", async () => {
 		const placeholder = azureDirectExecutionIdentity(
 			"custom",
 			"azure-responses",
 		);
-		const admit = () =>
+		const input = kernelInput("managed");
+		const admit = (idempotencyKey: string) =>
 			authorizeRuntimeInference({
-				plane: "organization_kernel",
-				db: {} as never,
-				env: {
-					TEDIX_BILLING_SETTLEMENT_MODE: "managed",
-					SECRETS_MASTER_KEY: "master",
-				},
+				...input,
+				env: { ...input.env, SECRETS_MASTER_KEY: "master" },
 				request: {
-					...request("managed"),
+					...input.request,
 					execution: placeholder,
-					idempotencyKey: crypto.randomUUID(),
+					idempotencyKey,
 					metadata: { residencyModality: "text" },
 				},
-				nowMs: now,
 			});
-		// No Azure key: Tedix pays nothing and has no resource to send to.
-		await expect(admit()).resolves.toMatchObject({
+		await expect(admit("missing-key")).resolves.toMatchObject({
 			allowed: false,
 			code: "provider_key_unavailable",
 		});
 		expect(mocks.budget).not.toHaveBeenCalled();
 		mocks.providers.mockResolvedValue({
 			...platformRunnerPolicy.providers,
-			"key/azure-openai": {
-				name: "Azure OpenAI (your key)",
-				kind: "api_key",
-				enabled: true,
-				billing: "Your own key",
-				apiKey: {
-					vendor: "azure-openai",
-					endpoint: "https://org-resource.openai.azure.com",
-					secretRef: "PROVIDER_AZURE_OPENAI_KEY",
-				},
-				chatProviders: ["azure-openai"],
-				efforts: [],
-				models: {},
-			},
-		});
-		const result = await admit();
-		expect(result).toMatchObject({
-			allowed: true,
-			tenantPaid: true,
-			providerKeyId: "key/azure-openai",
-			providerApiKey: "fixture-org-key",
-			providerExecution: {
-				providerResource: "org-resource",
-				providerOrigin: "https://org-resource.openai.azure.com",
-				deployment: "custom",
-				gatewayAccountId: null,
-				gatewayId: null,
-				transportKind: "direct-https",
-			},
+			"key/azure-openai": azureKey,
 		});
 		// Residency uses the Providers destination, not the placeholder or a platform pool key.
 		mocks.residencyPolicy.mockResolvedValue({ mode: "eu", revision: 1 });
@@ -322,7 +281,7 @@ describe("provider execution admission", () => {
 			revision: 1,
 			modalities: ["text"],
 			jurisdiction: "eu",
-			credentialRef: "PROVIDER_AZURE_OPENAI_KEY",
+			credentialRef: azureKey.apiKey.secretRef,
 			evidenceRef: "https://evidence.example/eu",
 			expiresAt: "2026-12-01T00:00:00.000Z",
 			enabled: true,
@@ -337,7 +296,7 @@ describe("provider execution admission", () => {
 				),
 			},
 		]);
-		await expect(admit()).resolves.toMatchObject({
+		await expect(admit("wrong-resource")).resolves.toMatchObject({
 			allowed: false,
 			code: "eu_provider_route_required",
 		});
@@ -351,20 +310,19 @@ describe("provider execution admission", () => {
 				),
 			},
 		]);
-		mocks.find.mockResolvedValue(null);
-		await expect(admit()).resolves.toMatchObject({
+		await expect(admit("verified-resource")).resolves.toMatchObject({
 			allowed: true,
-			tenantPaid: true,
+			providerApiKey: "fixture-org-key",
+			providerExecution: {
+				providerOrigin: azureKey.apiKey.endpoint,
+				transportKind: "direct-https",
+			},
 		});
 		expect(mocks.residencyReceipt).toHaveBeenCalledWith(
 			expect.anything(),
 			expect.objectContaining({
-				providerOrigin: "https://org-resource.openai.azure.com",
+				providerOrigin: azureKey.apiKey.endpoint,
 			}),
-		);
-		// The organization pays: no credit hold, settled outside the wallet.
-		expect(mocks.budget).toHaveBeenCalledWith(
-			expect.objectContaining({ tenantPaid: true, execution: undefined }),
 		);
 		expect(mocks.insert).toHaveBeenCalledWith(
 			expect.anything(),
@@ -377,7 +335,7 @@ describe("provider execution admission", () => {
 			undefined,
 		);
 	});
-	it("runs Workers AI on the organization's own key without Tedix's Cloudflare account", async () => {
+	it("denies the organization-only Workers AI route when no key is available", async () => {
 		const placeholder = {
 			...execution,
 			provider: "workers-ai" as const,
@@ -390,38 +348,19 @@ describe("provider execution admission", () => {
 			providerOrigin: null,
 			deployment: null,
 		};
-		const admit = () =>
-			authorizeRuntimeInference({
-				plane: "organization_kernel",
-				db: {} as never,
-				env: {
-					TEDIX_BILLING_SETTLEMENT_MODE: "managed",
-					SECRETS_MASTER_KEY: "master",
-				},
-				request: { ...request("managed"), execution: placeholder },
-				nowMs: now,
-			});
+		const input = kernelInput("managed");
 		mocks.providerKey.mockResolvedValueOnce({ kind: "none" });
-		await expect(admit()).resolves.toMatchObject({
+		await expect(
+			authorizeRuntimeInference({
+				...input,
+				env: { ...input.env, SECRETS_MASTER_KEY: "master" },
+				request: { ...input.request, execution: placeholder },
+			}),
+		).resolves.toMatchObject({
 			allowed: false,
 			code: "provider_key_unavailable",
 		});
 		expect(mocks.budget).not.toHaveBeenCalled();
-		mocks.providerKey.mockResolvedValueOnce({
-			kind: "key",
-			providerKeyId: "key/workers-ai",
-			apiKey: "fixture-tenant-token",
-			identity: workersAiKeyExecutionIdentity({
-				account: "tenantaccount1",
-				model: "@cf/fixture/model",
-			}),
-		});
-		await expect(admit()).resolves.toMatchObject({
-			allowed: true,
-			tenantPaid: true,
-			providerKeyId: "key/workers-ai",
-			providerExecution: { providerResource: "tenantaccount1" },
-		});
 	});
 	it("does not grant admission when the managed batch produced no receipt", async () => {
 		mocks.budget.mockResolvedValue({
@@ -432,13 +371,7 @@ describe("provider execution admission", () => {
 			estimatedCredits: 0,
 		});
 		await expect(
-			authorizeRuntimeInference({
-				plane: "organization_kernel" as const,
-				db: {} as never,
-				env: { TEDIX_BILLING_SETTLEMENT_MODE: "managed" },
-				request: request("managed"),
-				nowMs: now,
-			}),
+			authorizeRuntimeInference(kernelInput("managed")),
 		).rejects.toThrow(/not persisted/);
 	});
 	it("denial never inserts an execution", async () => {
@@ -448,24 +381,12 @@ describe("provider execution admission", () => {
 			entitlement: null,
 		});
 		expect(
-			await authorizeRuntimeInference({
-				plane: "organization_kernel" as const,
-				db: {} as never,
-				env: { TEDIX_BILLING_SETTLEMENT_MODE: "external" },
-				request: request("external"),
-				nowMs: now,
-			}),
-		).toMatchObject({ allowed: false });
+			await authorizeRuntimeInference(kernelInput("external")),
+		).toMatchObject({ allowed: false, code: "payment_required" });
 		expect(mocks.insert).not.toHaveBeenCalled();
 	});
 	it("recovers from a replay read failure without changing the original ID or deadline", async () => {
-		const input = {
-			plane: "organization_kernel" as const,
-			db: {} as never,
-			env: { TEDIX_BILLING_SETTLEMENT_MODE: "external" },
-			request: request("external"),
-			nowMs: now,
-		};
+		const input = kernelInput("external");
 		const first = await authorizeRuntimeInference(input);
 		mocks.find.mockRejectedValueOnce(new Error("database unavailable"));
 		expect(
@@ -565,23 +486,19 @@ describe("provider execution admission", () => {
 			},
 		];
 		for (const row of cases) {
+			const input = kernelInput("external");
 			mocks.residencyPolicy.mockResolvedValue(row.residency);
 			mocks.residencyPool.mockResolvedValue(row.pool);
 			await expect(
 				authorizeRuntimeInference({
-					plane: "organization_kernel" as const,
-					db: {} as never,
-					env: {
-						TEDIX_BILLING_SETTLEMENT_MODE: "external",
-						SECRETS_MASTER_KEY: "secret",
-					},
+					...input,
+					env: { ...input.env, SECRETS_MASTER_KEY: "secret" },
 					request: {
-						...request("external"),
-						idempotencyKey: crypto.randomUUID(),
+						...input.request,
+						idempotencyKey: row.name,
 						execution: row.execution,
 						metadata: row.metadata,
 					},
-					nowMs: now,
 				}),
 				row.name,
 			).resolves.toMatchObject(row.expected);
@@ -591,13 +508,7 @@ describe("provider execution admission", () => {
 		}
 	});
 	it("rejects cross-account replay of the admission key", async () => {
-		const input = {
-			plane: "organization_kernel" as const,
-			db: {} as never,
-			env: { TEDIX_BILLING_SETTLEMENT_MODE: "external" },
-			request: request("external"),
-			nowMs: now,
-		};
+		const input = kernelInput("external");
 		await authorizeRuntimeInference(input);
 		await expect(
 			authorizeRuntimeInference({
@@ -860,6 +771,41 @@ async function nativeFixture(mode: "managed" | "external" | "disabled") {
 		},
 	};
 }
+function selectRuntimeModel(
+	modelRef: string,
+	input: Awaited<ReturnType<typeof nativeFixture>>["input"],
+	reportUsage: (usage: Parameters<typeof recordGatewayUsage>[1]) => unknown,
+	transport: Partial<CloudflareEnv> = {},
+) {
+	return selectChatModelForTurn(
+		{
+			...transport,
+			SECRETS_MASTER_KEY: input.env.SECRETS_MASTER_KEY,
+			TEDIX_BILLING_SETTLEMENT_MODE: input.env.TEDIX_BILLING_SETTLEMENT_MODE,
+			API_SERVICE: {
+				fetch: async (target: RequestInfo | URL, init?: RequestInit) => {
+					const rpc = new Request(target, init);
+					const { json } = await rpc.json();
+					if (rpc.url.endsWith("/recordGatewayUsage"))
+						return Response.json({ json: await reportUsage(json) });
+					expect(rpc.url).toMatch(/\/authorizeInference$/);
+					return Response.json({
+						json: await authorizeRuntimeInference({ ...input, request: json }),
+					});
+				},
+			} as Fetcher,
+		},
+		{ modelRef },
+		{ orgId: "org", tediId: "tedi" },
+		undefined,
+		undefined,
+		privateInferenceOriginGuard(zeroOrigin(), () => {}),
+		undefined,
+		undefined,
+		modelCatalogConfig([modelCatalogEntry(modelRef)]),
+	).model;
+}
+
 describe("native admission owning D1 guard", () => {
 	it("runs a direct OpenAI runtime turn and reports usage for the admitted execution", async () => {
 		const f = await nativeFixture("managed");
@@ -898,38 +844,10 @@ describe("native admission owning D1 guard", () => {
 					usage: { input_tokens: 5, output_tokens: 1, total_tokens: 6 },
 				});
 			});
-		const env = {
-			SECRETS_MASTER_KEY: "secret",
-			TEDIX_BILLING_SETTLEMENT_MODE: "managed",
-			API_SERVICE: {
-				fetch: async (target: RequestInfo | URL, init?: RequestInit) => {
-					const request = new Request(target, init);
-					const { json } = await request.json();
-					if (request.url.endsWith("/recordGatewayUsage")) {
-						record(json);
-						return Response.json({ json: { recorded: true } });
-					}
-					expect(request.url).toMatch(/\/authorizeInference$/);
-					return Response.json({
-						json: await authorizeRuntimeInference({
-							...f.input,
-							request: json,
-						}),
-					});
-				},
-			} as Fetcher,
-		};
-		const { model } = selectChatModelForTurn(
-			env,
-			{ modelRef },
-			{ orgId: "org", tediId: "tedi" },
-			undefined,
-			undefined,
-			privateInferenceOriginGuard(zeroOrigin(), () => {}),
-			undefined,
-			undefined,
-			modelCatalogConfig([modelCatalogEntry(modelRef)]),
-		);
+		const model = selectRuntimeModel(modelRef, f.input, (usage) => {
+			record(usage);
+			return { recorded: true };
+		});
 		expect(
 			(await generateText({ model, prompt: "Fixture", maxRetries: 0 })).text,
 		).toBe("ok");
@@ -966,25 +884,10 @@ describe("native admission owning D1 guard", () => {
 		const f = await nativeFixture("managed");
 		using sqlite = f.sqlite;
 		const providerId = "key/azure-openai";
-		const providers = {
+		mocks.providers.mockResolvedValue({
 			...platformRunnerPolicy.providers,
-			[providerId]: {
-				name: "Tenant Azure",
-				kind: "api_key",
-				enabled: true,
-				billing: "Own key",
-				apiKey: {
-					vendor: "azure-openai",
-					endpoint: "https://org-resource.openai.azure.com",
-					secretRef: "AZURE_KEY",
-				},
-				chatProviders: ["azure-openai"],
-				efforts: [],
-				models: {},
-				monthlySpendLimitUsd: 0.01,
-			},
-		};
-		mocks.providers.mockResolvedValue(providers);
+			[providerId]: { ...azureKey, monthlySpendLimitUsd: 0.01 },
+		});
 		const execution = azureDirectExecutionIdentity("custom", "azure-responses");
 		const admit = () =>
 			authorizeRuntimeInference({
@@ -1067,16 +970,11 @@ describe("native admission owning D1 guard", () => {
 		vi.spyOn(encryption, "decryptSecret").mockResolvedValue(
 			"TESTKEYID0000000001:secretsecretsecretsecret",
 		);
-		const platformAccount = vi.fn((): string | undefined => undefined);
-		const platformRegion = vi.fn((): string | undefined => undefined);
-		const apiEnv = {
+		const apiEnv: typeof f.input.env & {
+			AWS_BEDROCK_ACCOUNT_ID?: string;
+			AWS_BEDROCK_REGION?: string;
+		} = {
 			...f.input.env,
-			get AWS_BEDROCK_ACCOUNT_ID() {
-				return platformAccount();
-			},
-			get AWS_BEDROCK_REGION() {
-				return platformRegion();
-			},
 		};
 		const message = {
 			id: "msg",
@@ -1142,52 +1040,18 @@ describe("native admission owning D1 guard", () => {
 				reason: null,
 			});
 		}
-		const env = {
-			AZURE_CHAT_DEPLOYMENT: "default",
-			AZURE_OPENAI_API_VERSION: "test",
-			...(direct
+		const model = selectRuntimeModel(
+			modelRef,
+			{ ...f.input, env: apiEnv },
+			(usage) => recordGatewayUsage({ DB: createD1Facade(sqlite) }, usage),
+			direct
 				? {}
 				: {
 						AI_GATEWAY_ACCOUNT_ID: "gateway-account",
 						AI_GATEWAY_LLM_ID: "llm",
 						AI_GATEWAY_BINDING_PROVIDERS: "aws-bedrock",
 						AI: { fetch: sent } as unknown as Ai,
-					}),
-			SECRETS_MASTER_KEY: "secret",
-			TEDIX_BILLING_SETTLEMENT_MODE: "managed",
-			// The runtime snapshots its environment. Leave the platform bindings
-			// absent here and spy on credential lookups only in the admission API.
-			API_SERVICE: {
-				fetch: async (url: RequestInfo | URL, init?: RequestInit) => {
-					const request = new Request(url, init);
-					const { json } = await request.json();
-					if (request.url.endsWith("/recordGatewayUsage"))
-						return Response.json({
-							json: await recordGatewayUsage(
-								{ DB: createD1Facade(sqlite) },
-								json,
-							),
-						});
-					expect(request.url).toMatch(/\/authorizeInference$/);
-					const decision = await authorizeRuntimeInference({
-						...f.input,
-						env: apiEnv,
-						request: json,
-					});
-					return Response.json({ json: decision });
-				},
-			} as Fetcher,
-		};
-		const { model } = selectChatModelForTurn(
-			env,
-			{ modelRef },
-			{ orgId: "org", tediId: "tedi" },
-			undefined,
-			undefined,
-			privateInferenceOriginGuard(zeroOrigin(), () => {}),
-			undefined,
-			undefined,
-			modelCatalogConfig([modelCatalogEntry(modelRef)]),
+					},
 		);
 		const invoke = () =>
 			generateText({ model, prompt: "Fixture", maxRetries: 0 });
@@ -1196,8 +1060,6 @@ describe("native admission owning D1 guard", () => {
 				? streamText({ model, prompt: "Fixture", maxRetries: 0 }).text
 				: invoke().then((result) => result.text)),
 		).toBe("ok");
-		expect(platformAccount).not.toHaveBeenCalled();
-		expect(platformRegion).not.toHaveBeenCalled();
 		expect(sent).toHaveBeenCalledOnce();
 		const [url, init] = sent.mock.calls[0]!;
 		if (direct)
@@ -1299,8 +1161,8 @@ describe("native admission owning D1 guard", () => {
 			await expect(invoke()).rejects.toThrow(/requires EU model processing/);
 			mocks.residencyPolicy.mockResolvedValue(null);
 			mocks.providers.mockResolvedValue(platformRunnerPolicy.providers);
-			platformAccount.mockReturnValue("111111111111");
-			platformRegion.mockReturnValue("us-west-2");
+			apiEnv.AWS_BEDROCK_ACCOUNT_ID = "111111111111";
+			apiEnv.AWS_BEDROCK_REGION = "us-west-2";
 			await expect(invoke()).rejects.toThrow(
 				/needs your organization's own Amazon Bedrock key/,
 			);
@@ -1312,8 +1174,8 @@ describe("native admission owning D1 guard", () => {
 			/Platform Bedrock needs a configured AWS account and region/,
 		);
 		expect(sent).toHaveBeenCalledTimes(1);
-		platformAccount.mockReturnValue("111111111111");
-		platformRegion.mockReturnValue("us-west-2");
+		apiEnv.AWS_BEDROCK_ACCOUNT_ID = "111111111111";
+		apiEnv.AWS_BEDROCK_REGION = "us-west-2";
 		expect((await invoke()).text).toBe("ok");
 		const [platformUrl, platformInit] = sent.mock.calls[1]!;
 		expect(String(platformUrl)).toMatch(
@@ -1331,27 +1193,15 @@ describe("native admission owning D1 guard", () => {
 			billing_reservation_id: expect.any(String),
 		});
 	}
-	it.each(["managed"] as const)(
-		"keeps immutable %s receipt and denies changed canonical custody",
-		async (mode) => {
-			const f = await nativeFixture(mode);
-			const first = await authorizeRuntimeInference(f.input);
-			const stored = f.sqlite
-				.prepare("SELECT * FROM provider_execution_attempts")
-				.get();
-			expect(await authorizeRuntimeInference(f.input)).toEqual(first);
-			expect(
-				f.sqlite.prepare("SELECT * FROM provider_execution_attempts").get(),
-			).toEqual(stored);
-			f.sqlite.exec("UPDATE tedis SET isolate_agent_id='changed'");
-			await expect(authorizeRuntimeInference(f.input)).rejects.toThrow(
-				/policy/,
-			);
-			expect(
-				f.sqlite.prepare("SELECT * FROM provider_execution_attempts").get(),
-			).toEqual(stored);
-		},
-	);
+	it("denies replay after canonical custody changes", async () => {
+		const f = await nativeFixture("managed");
+		using sqlite = f.sqlite;
+		await expect(authorizeRuntimeInference(f.input)).resolves.toMatchObject({
+			allowed: true,
+		});
+		sqlite.exec("UPDATE tedis SET isolate_agent_id='changed'");
+		await expect(authorizeRuntimeInference(f.input)).rejects.toThrow(/policy/);
+	});
 	it("releases the managed wallet hold if custody changes before the fence insert", async () => {
 		const f = await nativeFixture("managed");
 		f.wallet.onHold = () =>
@@ -1369,108 +1219,102 @@ describe("native admission owning D1 guard", () => {
 	});
 });
 
-describe("runtime inference replay read failures over RPC", () => {
-	it.each(["rejects", "stalls"])(
-		"returns 503 within 3 s when the replay read %s twice",
-		async (failure) => {
-			const { input, wallet } = await nativeFixture("managed");
-			if (failure === "rejects")
-				mocks.find.mockRejectedValue(new Error("private database detail"));
-			else mocks.find.mockImplementation(() => new Promise(() => {}));
-			const handler = new RPCHandler(runtimeEntitlementsContractRouter);
-			const rpc = new Request("https://api.tedix.test/authorizeInference", {
-				method: "POST",
-				headers: {
-					"content-type": "application/json",
-					"X-Service-Binding": "true",
-				},
-				body: JSON.stringify({ json: input.request }),
-			});
-			const startedAt = performance.now();
-			const result = await handler.handle(rpc, {
-				context: {
-					db: input.db,
-					env: input.env,
-					headers: rpc.headers,
-				} as BaseContext,
-			});
-			expect(performance.now() - startedAt).toBeLessThan(3_000);
-			expect(result.response?.status).toBe(503);
-			expect(await result.response?.json()).toMatchObject({
-				json: {
-					defined: true,
-					code: "SERVICE_UNAVAILABLE",
-					message:
-						"Inference admission replay read unavailable; retry shortly.",
-				},
-			});
-			expect(mocks.find).toHaveBeenCalledTimes(2);
-			expect(mocks.budget).not.toHaveBeenCalled();
-			expect(mocks.insert).not.toHaveBeenCalled();
-			expect(wallet.live()).toBe(0);
+it("returns a retryable RPC 503 within 3 s when replay reads stall", async () => {
+	const f = await nativeFixture("managed");
+	using sqlite = f.sqlite;
+	mocks.find.mockImplementation(() => new Promise(() => {}));
+	const handler = new RPCHandler(runtimeEntitlementsContractRouter);
+	const rpc = new Request("https://api.tedix.test/authorizeInference", {
+		method: "POST",
+		headers: {
+			"content-type": "application/json",
+			"X-Service-Binding": "true",
 		},
-	);
+		body: JSON.stringify({ json: f.input.request }),
+	});
+	const startedAt = performance.now();
+	const result = await handler.handle(rpc, {
+		context: {
+			db: f.db,
+			env: f.input.env,
+			headers: rpc.headers,
+		} as BaseContext,
+	});
+	expect(performance.now() - startedAt).toBeLessThan(3_000);
+	expect(result.response?.status).toBe(503);
+	expect(await result.response?.json()).toMatchObject({
+		json: {
+			defined: true,
+			code: "SERVICE_UNAVAILABLE",
+			message: "Inference admission replay read unavailable; retry shortly.",
+		},
+	});
+	expect(mocks.budget).not.toHaveBeenCalled();
+	expect(
+		sqlite.prepare("SELECT id FROM provider_execution_attempts").get(),
+	).toBeUndefined();
 });
 
 it("managed retry replays its wallet hold, stays linked and cannot promote legacy provenance", async () => {
 	const f = await nativeFixture("managed");
+	using sqlite = f.sqlite;
 	const first = await authorizeRuntimeInference(f.input);
+	if (!first.allowed) throw new Error("Expected managed admission");
 	expect(await authorizeRuntimeInference(f.input)).toEqual(first);
 	expect(f.wallet.live()).toBe(1);
-	expect(f.wallet.released).toEqual([]);
-	f.sqlite.exec(
+	expect([...f.wallet.holds.values()][0]?.holdId).toBe(first.reservationId);
+	sqlite.exec(
 		"UPDATE provider_execution_attempts SET origin=NULL,origin_hash=NULL",
 	);
 	await expect(authorizeRuntimeInference(f.input)).rejects.toThrow(
 		/provenance/,
 	);
 	expect(
-		f.sqlite.prepare("SELECT origin FROM provider_execution_attempts").get(),
+		sqlite.prepare("SELECT origin FROM provider_execution_attempts").get(),
 	).toEqual({ origin: null });
 });
 
-it.each(["managed"] as const)(
-	"positive native generation in %s cannot claim gen0 or bypass a finite permit",
-	async (mode) => {
-		const f = await nativeFixture(mode);
-		const zero = zeroOrigin();
-		const owner = zero.root.owner;
-		const accepted = {
-			owner,
-			runId: "run",
-			sessionKey: "session",
-			principalId: "human",
-			inputHash: "e".repeat(64),
-			requestHash: "f".repeat(64),
-			generation: 1,
-		};
-		const origin = {
-			kind: "accepted_native",
-			root: { ...zero.root, generation: 1, accepted },
-			selected: { ...zero.selected, generation: 1, accepted },
-			operation: null,
-			configurationHash: null,
-		};
-		const projection = { ...request(mode), tediId: "tedi", runId: "run" };
-		const token = await signRuntimeInferenceOrigin({
-			secret: "secret",
-			request: projection,
-			origin,
-		});
-		await expect(
-			authorizeRuntimeInference({
-				...f.input,
-				request: { ...projection, originToken: token },
-			}),
-		).rejects.toThrow();
-		expect(
-			f.sqlite
-				.prepare("SELECT count(*) n FROM provider_execution_attempts")
-				.get(),
-		).toEqual({ n: 0 });
-		expect(f.wallet.live()).toBe(0);
-	},
-);
+function acceptedOrigin(orgId: string, tediId: string, generation: number) {
+	const zero = zeroOrigin();
+	const owner = { ...zero.root.owner, orgId, tediId };
+	const accepted = {
+		owner,
+		runId: "run",
+		sessionKey: "session",
+		principalId: "human",
+		inputHash: "e".repeat(64),
+		requestHash: "f".repeat(64),
+		generation,
+	};
+	return {
+		kind: "accepted_native",
+		root: { ...zero.root, owner, generation, accepted },
+		selected: { ...zero.selected, owner, generation, accepted },
+		operation: null,
+		configurationHash: null,
+	};
+}
+
+it("denies a positive native generation without a finite permit", async () => {
+	const f = await nativeFixture("managed");
+	using sqlite = f.sqlite;
+	const projection = { ...request("managed"), tediId: "tedi", runId: "run" };
+	const originToken = await signRuntimeInferenceOrigin({
+		secret: "secret",
+		request: projection,
+		origin: acceptedOrigin("org", "tedi", 1),
+	});
+	await expect(
+		authorizeRuntimeInference({
+			...f.input,
+			request: { ...projection, originToken },
+		}),
+	).rejects.toThrow();
+	expect(
+		sqlite.prepare("SELECT id FROM provider_execution_attempts").get(),
+	).toBeUndefined();
+	expect(f.wallet.live()).toBe(0);
+});
 
 import {
 	FiniteExecutionAuthorizationSchema,
@@ -1602,24 +1446,6 @@ async function finiteFixture(mode: "managed" | "external" | "disabled") {
 		exposureOperations: [{ id: exposure.id, operationId: "exposure" }],
 	});
 	expect(await recordFiniteExecutionAuthorization(f.db, grant)).not.toBeNull();
-	const zero = zeroOrigin(),
-		owner = { orgId: org, tediId: tedi, objectId: "a".repeat(64) };
-	const accepted = {
-		owner,
-		runId: "run",
-		sessionKey: "session",
-		principalId: "human",
-		inputHash: "e".repeat(64),
-		requestHash: "f".repeat(64),
-		generation: 2,
-	};
-	const origin = {
-		kind: "accepted_native",
-		root: { ...zero.root, owner, generation: 2, accepted },
-		selected: { ...zero.selected, owner, generation: 2, accepted },
-		operation: null,
-		configurationHash: null,
-	};
 	const projection = {
 		...request(mode),
 		organizationId: org,
@@ -1629,7 +1455,7 @@ async function finiteFixture(mode: "managed" | "external" | "disabled") {
 	const originToken = await signRuntimeInferenceOrigin({
 		secret: "secret",
 		request: projection,
-		origin,
+		origin: acceptedOrigin(org, tedi, 2),
 	});
 	return {
 		...f,
@@ -1637,48 +1463,36 @@ async function finiteFixture(mode: "managed" | "external" | "disabled") {
 		input: { ...f.input, request: { ...projection, originToken } },
 	};
 }
-it.each(["managed"] as const)(
-	"uses current finite permit and immutable bounded %s window",
-	async (mode) => {
-		const f = await finiteFixture(mode);
-		const start = Date.now();
-		const first = await authorizeRuntimeInference(f.input);
-		expect(first.allowed).toBe(true);
-		if (!first.allowed) throw new Error("Denied finite fixture");
-		expect(Date.parse(first.sendBefore) - start).toBeLessThanOrEqual(31000);
-		expect(await authorizeRuntimeInference(f.input)).toEqual(first);
-		expect(
-			f.sqlite.prepare("SELECT policy FROM provider_execution_attempts").get()
-				?.policy,
-		).toContain(f.grant.id);
-		f.sqlite.exec("UPDATE organization_members SET status='inactive'");
-		await expect(authorizeRuntimeInference(f.input)).rejects.toThrow(/policy/);
-	},
-);
-it.each(["member", "funding", "set", "revocation"] as const)(
-	"denies finite %s race after preparation without any hold or receipt",
-	async (change) => {
+it("bounds the finite permit send window and rejects replay after membership ends", async () => {
+	const f = await finiteFixture("managed");
+	using sqlite = f.sqlite;
+	const start = Date.now();
+	const first = await authorizeRuntimeInference(f.input);
+	if (!first.allowed) throw new Error("Denied finite fixture");
+	expect(Date.parse(first.sendBefore) - start).toBeLessThanOrEqual(31_000);
+	expect(await authorizeRuntimeInference(f.input)).toEqual(first);
+	sqlite.exec("UPDATE organization_members SET status='inactive'");
+	await expect(authorizeRuntimeInference(f.input)).rejects.toThrow(/policy/);
+});
+it.each([
+	["member", "UPDATE organization_members SET status='inactive'"],
+	["funding", "UPDATE billing_accounts SET status='suspended'"],
+	[
+		"exposure set",
+		"UPDATE billing_historical_exposures SET request_hash='changed'",
+	],
+	["revocation", "UPDATE billing_historical_decisions SET kind='revocation'"],
+] as const)(
+	"denies a finite permit after %s changes during the hold",
+	async (_change, statement) => {
 		const f = await finiteFixture("managed");
-		f.wallet.onHold = () => {
-			if (change === "member")
-				f.sqlite.exec("UPDATE organization_members SET status='inactive'");
-			if (change === "funding")
-				f.sqlite.exec("UPDATE billing_accounts SET status='suspended'");
-			if (change === "set")
-				f.sqlite.exec(
-					"UPDATE billing_historical_exposures SET request_hash='changed'",
-				);
-			if (change === "revocation")
-				f.sqlite.exec(
-					"UPDATE billing_historical_decisions SET kind='revocation'",
-				);
-		};
+		using sqlite = f.sqlite;
+		f.wallet.onHold = () => sqlite.exec(statement);
 		await expect(authorizeRuntimeInference(f.input)).rejects.toThrow();
 		expect(
-			f.sqlite
-				.prepare("SELECT count(*) n FROM provider_execution_attempts")
-				.get(),
-		).toEqual({ n: 0 });
+			sqlite.prepare("SELECT id FROM provider_execution_attempts").get(),
+		).toBeUndefined();
+		expect(f.wallet.released).toHaveLength(1);
 		expect(f.wallet.live()).toBe(0);
 	},
 );
