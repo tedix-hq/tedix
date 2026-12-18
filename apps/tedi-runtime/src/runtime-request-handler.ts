@@ -27,11 +27,9 @@ import {
 	resumeCodeExecution,
 } from "./request-code-sessions";
 import { serveMcp } from "./request-mcp";
+import { readDailyLog, flushDailyLog } from "./request-daily-log";
+import { inspectPiRecovery, restartAgent } from "./request-admin-recovery";
 import {
-	readDailyLog,
-	flushDailyLog,
-	inspectPiRecovery,
-	restartAgent,
 	readBrainDigest,
 	readDirectives,
 	resolveDurableCode,
