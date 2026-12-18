@@ -1,3 +1,4 @@
+import { MANAGED_PLATFORM_ORIGINS } from "@tedix/worker-kit/platform-hosts";
 import {
 	CLOUDFLARE_API_BASE_URL,
 	type PreflightReport,
@@ -406,8 +407,8 @@ function installationIdentityTarget(
 	const brokerUrl = origin("SESSION_BROKER_URL");
 	const descopeBaseUrl = origin("DESCOPE_BASE_URL");
 	if (
-		(osUrl === "https://os.tedix.dev") !==
-		(brokerUrl === "https://auth.tedix.dev")
+		(osUrl === MANAGED_PLATFORM_ORIGINS.os) !==
+		(brokerUrl === MANAGED_PLATFORM_ORIGINS.auth)
 	) {
 		throw new Error(
 			"Refusing to provision: an installation cannot mix managed Tedix origins",

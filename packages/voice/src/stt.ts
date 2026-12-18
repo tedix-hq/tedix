@@ -29,6 +29,10 @@ import {
 	type VoiceRouteCandidate,
 	workersAiVoiceDeploymentScope,
 } from "./billing";
+import {
+	DEFAULT_AZURE_STT_DEPLOYMENT,
+	WORKERS_AI_STT_MODEL,
+} from "./provider-models";
 
 /** Hard cap on attachment payload — keeps a runaway upload from blowing the
  * Worker memory/CPU budget. Tedix OS sends the browser's native recording container
@@ -258,7 +262,6 @@ interface ProviderTranscript {
 	seconds: number | null;
 }
 
-const DEFAULT_AZURE_STT_DEPLOYMENT = "gpt-transcribe";
 const DEFAULT_AZURE_STT_API_VERSION = "2025-01-01-preview";
 
 /** Abort the Azure STT request after this long so a slow/unreachable endpoint
@@ -557,7 +560,6 @@ async function transcribeWorkersAi(
 	return { text: out.text, seconds: reportedSeconds(lastWordEnd) };
 }
 
-const WORKERS_AI_STT_MODEL = "@cf/openai/whisper";
 const WORKERS_AI_KEY_ORIGIN = "https://api.cloudflare.com";
 
 export interface TranscribeOptions {

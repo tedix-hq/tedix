@@ -1,3 +1,4 @@
+import { AI_SEARCH_EMBEDDING_MODEL } from "@tedix/api-contract/schemas/retrieval-models";
 import type { DocsBuild, DocsSite } from "./types";
 
 const METADATA_FIELDS = [
@@ -11,7 +12,6 @@ const METADATA_FIELDS = [
 const OCR_INDEXING_OPTIONS = { use_ocr: true } as NonNullable<
 	AiSearchConfig["indexing_options"]
 > & { use_ocr: true };
-const MULTIMODAL_EMBEDDING_MODEL = "@cf/qwen/qwen3-vl-embedding-2b";
 
 const BINARY_CONTENT_TYPES = {
 	".pdf": "application/pdf",
@@ -57,7 +57,7 @@ async function instance(namespace: AiSearchNamespace, siteId: string) {
 				| undefined
 		)?.use_ocr;
 		const needsMultimodalModel =
-			info.embedding_model !== MULTIMODAL_EMBEDDING_MODEL;
+			info.embedding_model !== AI_SEARCH_EMBEDDING_MODEL;
 		if (missingMetadata || ocrEnabled !== true || needsMultimodalModel) {
 			await current.update({
 				...(missingMetadata ? { custom_metadata: METADATA_FIELDS } : {}),
@@ -65,7 +65,7 @@ async function instance(namespace: AiSearchNamespace, siteId: string) {
 					? {}
 					: { indexing_options: OCR_INDEXING_OPTIONS }),
 				...(needsMultimodalModel
-					? { embedding_model: MULTIMODAL_EMBEDDING_MODEL }
+					? { embedding_model: AI_SEARCH_EMBEDDING_MODEL }
 					: {}),
 			});
 		}
@@ -76,7 +76,7 @@ async function instance(namespace: AiSearchNamespace, siteId: string) {
 	return namespace.create({
 		id,
 		index_method: { vector: true, keyword: true },
-		embedding_model: MULTIMODAL_EMBEDDING_MODEL,
+		embedding_model: AI_SEARCH_EMBEDDING_MODEL,
 		indexing_options: OCR_INDEXING_OPTIONS,
 		custom_metadata: METADATA_FIELDS,
 	});

@@ -1,3 +1,4 @@
+import { PRODUCT_KEYFRAME_JUDGE_MODEL } from "@tedix/api-contract/constants/model-ids";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import {
 	extractGeminiKeyframe,
@@ -207,7 +208,7 @@ export async function generateAndJudgeProductKeyframes(
 		host,
 		route,
 		{
-			model: "gemini-2.5-pro",
+			model: PRODUCT_KEYFRAME_JUDGE_MODEL,
 			method: "generateContent",
 			body: {
 				contents: [{ role: "user", parts }],
@@ -217,11 +218,11 @@ export async function generateAndJudgeProductKeyframes(
 					responseSchema: keyframeJudgeResponseSchema,
 				},
 			},
-			vertexUrl: `${endpoint}/gemini-2.5-pro:generateContent`,
+			vertexUrl: `${endpoint}/${PRODUCT_KEYFRAME_JUDGE_MODEL}:generateContent`,
 		},
 		{
 			source: "skill-media-bridge",
-			model: "gemini-2.5-pro",
+			model: PRODUCT_KEYFRAME_JUDGE_MODEL,
 			extractUsageTokens: true,
 		},
 	);
@@ -259,7 +260,7 @@ export async function generateAndJudgeProductKeyframes(
 					sha256Hex(base64ToBytes(image.data)),
 				),
 			),
-			judgeModel: "gemini-2.5-pro",
+			judgeModel: PRODUCT_KEYFRAME_JUDGE_MODEL,
 			approvalThreshold: PRODUCT_KEYFRAME_FIDELITY_THRESHOLD,
 			approvedCandidateIndexes: judgment.approvedCandidateIndexes,
 			candidates: preparedKeyframes.map(
@@ -296,7 +297,7 @@ export async function generateAndJudgeProductKeyframes(
 					candidateIndex: String(index),
 					fidelityStatus: approved ? "approved" : "rejected",
 					productFidelityScore: String(candidate?.productFidelityScore ?? 0),
-					judgeModel: "gemini-2.5-pro",
+					judgeModel: PRODUCT_KEYFRAME_JUDGE_MODEL,
 					receiptSha256,
 				},
 			});
@@ -315,7 +316,7 @@ export async function generateAndJudgeProductKeyframes(
 		}
 		return Response.json({
 			model: "gemini-2.5-flash-image",
-			judgeModel: "gemini-2.5-pro",
+			judgeModel: PRODUCT_KEYFRAME_JUDGE_MODEL,
 			payer: route.payer,
 			keyframes: keyframeReceipts,
 			gateId,

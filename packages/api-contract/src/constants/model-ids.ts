@@ -10,3 +10,6 @@ export const DEFAULT_PREFERENCE_MODEL = LLAMA_3_1_8B_INSTRUCT_FAST_MODEL;
 export const GPT_6_1_TERRA_MODEL = "gpt-6.1-terra";
 export const GPT_6_1_SOL_MODEL = "gpt-6.1-sol";
 export const WORKERS_AI_QWEN3_MODEL_PREFIX = "@cf/qwen/qwen3-";
+
+/** The judge pinned by product keyframe gate receipts v1 and v2. */
+export const PRODUCT_KEYFRAME_JUDGE_MODEL = "gemini-2.5-pro";

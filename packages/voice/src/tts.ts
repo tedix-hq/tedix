@@ -28,7 +28,10 @@ import {
 	type VoiceRouteCandidate,
 	workersAiVoiceDeploymentScope,
 } from "./billing";
-import { WORKERS_AI_TTS_MODEL } from "./provider-models";
+import {
+	DEFAULT_AZURE_TTS_DEPLOYMENT,
+	WORKERS_AI_TTS_MODEL,
+} from "./provider-models";
 
 /** Max characters synthesized per call — TTS providers cap input; keep spoken
  * replies short and bounded. Longer assistant text is truncated at a sentence-ish
@@ -39,7 +42,6 @@ export const MAX_TTS_CHARS = 4000;
  * falls back to Workers AI Aura instead of hanging the request. */
 const AZURE_TTS_TIMEOUT_MS = 20_000;
 
-const DEFAULT_AZURE_TTS_DEPLOYMENT = "gpt-4o-mini-tts";
 const DEFAULT_AZURE_TTS_VOICE = "nova";
 const DEFAULT_AZURE_TTS_API_VERSION = "2025-01-01-preview";
 const DEFAULT_AURA_SPEAKER = "asteria";

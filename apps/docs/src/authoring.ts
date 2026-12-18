@@ -1,3 +1,4 @@
+import { managedPlatformEmail } from "@tedix/worker-kit/platform-hosts";
 import { assertDocsFilePath } from "./authoring-policy";
 import { getDocsSandbox } from "./sandbox";
 import {
@@ -230,7 +231,7 @@ git add -- ${shellQuote(repoPath)}
 git diff --cached --check
 git diff --cached --quiet && { echo "Proposed content does not change the repository" >&2; exit 4; }
 git config user.name "Tedix Docs"
-git config user.email "docs@tedix.dev"
+git config user.email ${shellQuote(managedPlatformEmail("docs"))}
 git commit -m ${shellQuote(input.message.trim())}
 export GIT_CONFIG_COUNT=1
 export GIT_CONFIG_KEY_0=http.extraHeader

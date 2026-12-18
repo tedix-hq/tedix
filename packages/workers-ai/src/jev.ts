@@ -1,3 +1,8 @@
+import {
+	CLEF_FLASH_MODEL,
+	CLEF_MODEL,
+	JEV_MODEL,
+} from "@tedix/api-contract/constants/model-ids";
 import { decodeAiGatewayAttribution } from "@tedix/api-contract/schemas/ai-gateway-attribution";
 import { ProviderExecutionIdentitySchema } from "@tedix/api-contract/schemas/provider-execution";
 import {
@@ -12,10 +17,8 @@ import {
 	type WorkersAiTransportEnv,
 } from "./transport";
 
-export const JEV_MODEL = "typesafe/jev";
+export { CLEF_FLASH_MODEL, CLEF_MODEL, JEV_MODEL };
 export const JEV_DIRECT_MODEL = "jev-1.13.0";
-export const CLEF_MODEL = "@cf/cloudflare/clef";
-export const CLEF_FLASH_MODEL = "@cf/cloudflare/clef-flash";
 export interface JevEnv extends WorkersAiTransportEnv {
 	JEV_TRANSPORT?: string;
 	TYPESAFE_API_KEY?: string;

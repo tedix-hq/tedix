@@ -1,6 +1,7 @@
 import { RPCSerializer } from "@orpc/client";
 import { CmsEditorProposalInputSchema } from "@tedix/api-contract/schemas/cms-editor-proposals";
 import { validateUrl } from "@tedix/ssrf-guard";
+import { MANAGED_PLATFORM_ORIGINS } from "@tedix/worker-kit/platform-hosts";
 
 export interface TenantEgressDecision {
 	decision: "allow" | "deny";
@@ -21,8 +22,7 @@ export function isConfiguredDescopeJwksRequest(
 		const base = new URL(config.baseUrl);
 		if (
 			base.protocol !== "https:" ||
-			base.hostname !== "auth.tedix.dev" ||
-			base.port ||
+			base.origin !== MANAGED_PLATFORM_ORIGINS.auth ||
 			base.username ||
 			base.password ||
 			base.search ||
@@ -47,8 +47,7 @@ export function descopeJwksFetchRequest(request: Request): Request {
 	});
 }
 
-const CMS_EDITOR_PROPOSAL_URL =
-	"https://api.tedix.dev/rpc/sites/proposeCmsEditorDraft";
+const CMS_EDITOR_PROPOSAL_URL = `${MANAGED_PLATFORM_ORIGINS.api}/rpc/sites/proposeCmsEditorDraft`;
 // The shared schema caps the draft at 48 KiB; leave room for native RPC metadata.
 const CMS_EDITOR_PROPOSAL_MAX_BYTES = 64 * 1024;
 

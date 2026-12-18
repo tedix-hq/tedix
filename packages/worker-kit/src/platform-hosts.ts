@@ -4,11 +4,26 @@
  * uses today, so leaving a var unset keeps the current behaviour.
  */
 
+const MANAGED_PLATFORM_DOMAIN = "tedix.dev";
+const LOCAL_TUNNEL_DOMAIN = "tedix.tech";
+
+/** Canonical Tedix Cloud origins, independent of installation overrides. */
+export const MANAGED_PLATFORM_ORIGINS = {
+	api: `https://api.${MANAGED_PLATFORM_DOMAIN}`,
+	auth: `https://auth.${MANAGED_PLATFORM_DOMAIN}`,
+	docs: `https://docs.${MANAGED_PLATFORM_DOMAIN}`,
+	os: `https://os.${MANAGED_PLATFORM_DOMAIN}`,
+} as const;
+
 /** Production and local-tunnel domains Tedix Cloud serves today. */
 export const DEFAULT_PLATFORM_DOMAINS: readonly string[] = [
-	"tedix.dev",
-	"tedix.tech",
+	MANAGED_PLATFORM_DOMAIN,
+	LOCAL_TUNNEL_DOMAIN,
 ];
+
+export function managedPlatformEmail(localPart: string): string {
+	return `${localPart}@${MANAGED_PLATFORM_DOMAIN}`;
+}
 
 function normalizeHost(value: string): string {
 	return value.trim().toLowerCase().replace(/^\.+/, "");
@@ -27,7 +42,9 @@ export interface PlatformDomainEnv {
 export function platformDomain(env: PlatformDomainEnv): string {
 	return hostSetting(
 		env.PLATFORM_DOMAIN,
-		env.ENVIRONMENT === "production" ? "tedix.dev" : "tedix.tech",
+		env.ENVIRONMENT === "production"
+			? MANAGED_PLATFORM_DOMAIN
+			: LOCAL_TUNNEL_DOMAIN,
 	);
 }
 

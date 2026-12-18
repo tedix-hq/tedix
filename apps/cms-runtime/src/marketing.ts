@@ -11,6 +11,10 @@ import {
 	serializeException,
 	type SerializedException,
 } from "@tedix/worker-kit/logger";
+import {
+	MANAGED_PLATFORM_ORIGINS,
+	managedPlatformEmail,
+} from "@tedix/worker-kit/platform-hosts";
 
 import { getOrganizationServiceClient } from "./marketing-api";
 import {
@@ -223,8 +227,7 @@ async function contact(request: Request, env: MarketingEnv): Promise<Response> {
 		return json(
 			{
 				success: false,
-				error:
-					"We could not save your process right now. Email hello@tedix.dev instead.",
+				error: `We could not save your process right now. Email ${managedPlatformEmail("hello")} instead.`,
 			},
 			502,
 		);
@@ -468,7 +471,7 @@ export async function marketingResponse(
 			deployedSha: String(env.GIT_SHA || "unknown"),
 			runtimePermitOwnerId: runtimePermitOwnerId(),
 		});
-	if (path === "/waitlist") return redirect("https://os.tedix.dev/", 308);
+	if (path === "/waitlist") return redirect(MANAGED_PLATFORM_ORIGINS.os, 308);
 	if (path === "/tedixpay-demo") return redirect("/tedixpay/");
 	if (path === "/eurolabs") return redirect("/EuroLabs/");
 	if (path === "/install")
@@ -484,7 +487,7 @@ export async function marketingResponse(
 	if (/^\/blog\/[^/]+\/$/.test(url.pathname))
 		return redirect(`https://tedix.dev${path}`);
 	if (path === "/docs" || path.startsWith("/docs/"))
-		return redirect("https://docs.tedix.dev" + (path.slice(5) || "/"));
+		return redirect(MANAGED_PLATFORM_ORIGINS.docs + (path.slice(5) || "/"));
 	if (!path.startsWith("/api/catalog/")) return null;
 	const visitor = request.headers.get("cf-connecting-ip");
 	if (request.method !== "GET")

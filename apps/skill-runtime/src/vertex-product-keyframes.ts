@@ -1,3 +1,4 @@
+import { PRODUCT_KEYFRAME_JUDGE_MODEL } from "@tedix/api-contract/constants/model-ids";
 import {
 	MAX_REFERENCE_IMAGES,
 	validateReferenceImages,
@@ -308,7 +309,7 @@ export function assertApprovedKeyframe(
 		!/^\d+$/.test(metadata.candidateIndex ?? "") ||
 		!Number.isFinite(Number(metadata.productFidelityScore)) ||
 		Number(metadata.productFidelityScore) < receipt.approvalThreshold ||
-		metadata.judgeModel !== "gemini-2.5-pro" ||
+		metadata.judgeModel !== PRODUCT_KEYFRAME_JUDGE_MODEL ||
 		metadata.receiptSha256 !== receiptSha256
 	)
 		throw new Error("keyframe endpoint lacks a valid fidelity approval");
@@ -320,7 +321,7 @@ export function assertApprovedKeyframe(
 		receipt.gateId !== metadata.gateId ||
 		receipt.organizationId !== organizationId ||
 		receipt.productContextSha256 !== expectedProductContextSha256 ||
-		receipt.judgeModel !== "gemini-2.5-pro" ||
+		receipt.judgeModel !== PRODUCT_KEYFRAME_JUDGE_MODEL ||
 		receipt.approvalThreshold !==
 			(receipt.schemaVersion === "tedix.product-keyframe-gate.v1"
 				? 90
@@ -350,7 +351,7 @@ export interface KeyframeGateReceipt {
 	organizationId: string;
 	productContextSha256: string;
 	referenceSha256s: string[];
-	judgeModel: "gemini-2.5-pro";
+	judgeModel: typeof PRODUCT_KEYFRAME_JUDGE_MODEL;
 	approvalThreshold: number;
 	approvedCandidateIndexes: number[];
 	candidates: Array<{

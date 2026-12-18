@@ -1,3 +1,5 @@
+import { platformDomain } from "@tedix/worker-kit/platform-hosts";
+
 export interface TenantRuntimeEnvHashOrg {
 	brandingJson: string | null;
 	defaultLocale: string | null;
@@ -57,11 +59,7 @@ export function resolveTenantPlatformApiUrl(
 	>,
 ): string {
 	return (
-		env.PLATFORM_API_URL ??
-		env.API_URL ??
-		(env.ENVIRONMENT === "production"
-			? "https://api.tedix.dev"
-			: "https://api.tedix.tech")
+		env.PLATFORM_API_URL ?? env.API_URL ?? `https://api.${platformDomain(env)}`
 	);
 }
 

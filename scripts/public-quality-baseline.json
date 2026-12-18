@@ -5,19 +5,7 @@
 		"apps/api/src/lib/ops-alert-egress.ts\tconfig-hardcoded-email",
 		"apps/api/src/openapi-document.ts\tconfig-hardcoded-product-host",
 		"apps/api/src/rpc/routers/tedi-email-send.ts\tconfig-hardcoded-email",
-		"apps/cms-runtime/src/marketing.ts\tconfig-hardcoded-email",
-		"apps/cms-runtime/src/marketing.ts\tconfig-hardcoded-product-host",
-		"apps/cms-runtime/src/tenant-cache-key.ts\tconfig-hardcoded-product-host",
-		"apps/cms-runtime/src/tenant-egress-policy.ts\tconfig-hardcoded-product-host",
-		"apps/docs/src/ai-search.ts\tconfig-hardcoded-model-id",
-		"apps/docs/src/authoring.ts\tconfig-hardcoded-email",
 		"apps/mcp/src/mcp/aggregate-tedis-email.ts\tconfig-hardcoded-email",
-		"apps/mcp/src/mcp/tool-execution.ts\tconfig-hardcoded-product-host",
-		"apps/skill-runtime/src/vertex-product-keyframes.ts\tconfig-hardcoded-model-id",
-		"apps/tedi/src/workstation/repo-preflight.ts\tconfig-hardcoded-email",
-		"packages/installation-manifest/src/provision.ts\tconfig-hardcoded-product-host",
-		"packages/voice/src/stt.ts\tconfig-hardcoded-model-id",
-		"packages/voice/src/tts.ts\tconfig-hardcoded-model-id",
-		"packages/workers-ai/src/jev.ts\tconfig-hardcoded-model-id"
+		"apps/mcp/src/mcp/tool-execution.ts\tconfig-hardcoded-product-host"
 	]
 }

@@ -1,3 +1,4 @@
+import { managedPlatformEmail } from "@tedix/worker-kit/platform-hosts";
 import type { TediConfig } from "../types";
 import { startCheckoutOperation } from "./checkout-lock";
 import {
@@ -223,7 +224,7 @@ function preflight(perTurn) {
 				"-c",
 				"user.name=Tedix Workstation",
 				"-c",
-				"user.email=workstation@tedix.dev",
+				${JSON.stringify(`user.email=${managedPlatformEmail("workstation")}`)},
 				"commit",
 				"--no-verify",
 				"-m",
