@@ -157,6 +157,37 @@ function ownerClient(
 	});
 }
 
+function machineClient(
+	scopes: string,
+	fetch: (request: Request) => Promise<Response> = async () =>
+		Response.json({ receiptId }),
+) {
+	// Identity arrives only as the gateway's headers, as in production.
+	return createRouterClient(procedures, {
+		context: () =>
+			({
+				organizationId: "org-1",
+				db: {},
+				env: { ENVIRONMENT: "test", MCP_SERVICE: { fetch } },
+				headers: new Headers({
+					"X-Service-Binding": "true",
+					"X-Tedix-Caller-Type": "mcp-edge-external-agent",
+					"X-Tedix-External-Agent-Principal-Id":
+						"11111111-1111-4111-8111-111111111111",
+					"X-Tedix-External-Agent-Session-Id":
+						"22222222-2222-4222-8222-222222222222",
+					"X-Tedix-External-Agent-Client-Record-Id": "record",
+					"X-Tedix-Mcp-Tool-Id": "tool",
+					"X-Tedix-Tedi-Scopes": scopes,
+					"X-Tedix-External-Agent-OAuth-Client-Id": "client",
+					"X-Tedix-External-Agent-Mcp-Server-Id": "server",
+				}),
+				url: new URL("https://api.test/rpc"),
+				rateLimiter: { limit: async () => ({ success: true }) },
+			}) as unknown as BaseContext,
+	});
+}
+
 describe("provider identity probe receipts", () => {
 	it("redeems machine authorization only while session and profile remain current", async () => {
 		const row = await mocks.profile();
@@ -204,38 +235,10 @@ describe("provider identity probe receipts", () => {
 		);
 	});
 	it("requires a machine scope and active matching credential before initiating a probe", async () => {
-		// Identity arrives only as the gateway's headers, as in production.
-		const machine = (scopes: string) =>
-			createRouterClient(procedures, {
-				context: () =>
-					({
-						organizationId: "org-1",
-						db: {},
-						env: {
-							ENVIRONMENT: "test",
-							MCP_SERVICE: { fetch: async () => Response.json({ receiptId }) },
-						},
-						headers: new Headers({
-							"X-Service-Binding": "true",
-							"X-Tedix-Caller-Type": "mcp-edge-external-agent",
-							"X-Tedix-External-Agent-Principal-Id":
-								"11111111-1111-4111-8111-111111111111",
-							"X-Tedix-External-Agent-Session-Id":
-								"22222222-2222-4222-8222-222222222222",
-							"X-Tedix-External-Agent-Client-Record-Id": "record",
-							"X-Tedix-Mcp-Tool-Id": "tool",
-							"X-Tedix-Tedi-Scopes": scopes,
-							"X-Tedix-External-Agent-OAuth-Client-Id": "client",
-							"X-Tedix-External-Agent-Mcp-Server-Id": "server",
-						}),
-						url: new URL("https://api.test/rpc"),
-						rateLimiter: { limit: async () => ({ success: true }) },
-					}) as unknown as BaseContext,
-			});
 		mocks.activeMachine.mockResolvedValue({
 			credential: { mcpServerId: "server" },
 		});
-		const client = machine("connections.execute");
+		const client = machineClient("connections.execute");
 		await expect(
 			client.prepareMachineIdentityProbe({
 				profileId: "profile",
@@ -243,7 +246,7 @@ describe("provider identity probe receipts", () => {
 			}),
 		).resolves.toEqual({ receiptId });
 		expect(mocks.machineAuthIssue).toHaveBeenCalledTimes(1);
-		const denied = machine("connections.read");
+		const denied = machineClient("connections.read");
 		await expect(
 			denied.prepareMachineIdentityProbe({
 				profileId: "profile",
@@ -260,6 +263,44 @@ describe("provider identity probe receipts", () => {
 			}),
 		).rejects.toThrow(/unavailable/);
 	});
+	it.each([
+		["fetch", () => new Promise<Response>(() => {})],
+		["response body", async () => new Response(new ReadableStream())],
+	])(
+		"returns SERVICE_UNAVAILABLE when MCP stalls on %s",
+		async (_stage, stall) => {
+			mocks.activeMachine.mockResolvedValue({
+				credential: { mcpServerId: "server" },
+			});
+			const started = Promise.withResolvers<AbortSignal>();
+			const client = machineClient("connections.execute", (request) => {
+				started.resolve(request.signal);
+				return stall();
+			});
+			vi.useFakeTimers();
+			try {
+				const probe = client.prepareMachineIdentityProbe({
+					profileId: "profile",
+					exampleArgs: args,
+				});
+				const signal = await Promise.race([
+					started.promise,
+					probe.then(() => {
+						throw new Error("The probe finished before calling MCP");
+					}),
+				]);
+				const unavailable = expect(probe).rejects.toMatchObject({
+					code: "SERVICE_UNAVAILABLE",
+				});
+
+				await vi.advanceTimersByTimeAsync(2_000);
+				await unavailable;
+				expect(signal.aborted).toBe(true);
+			} finally {
+				vi.useRealTimers();
+			}
+		},
+	);
 	it("lists machine proof metadata only for an active owner", async () => {
 		mocks.machineList.mockResolvedValue([
 			{

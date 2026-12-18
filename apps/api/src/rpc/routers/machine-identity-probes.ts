@@ -5,6 +5,10 @@ import {
 } from "@tedix/db/queries/provider-probe-receipts";
 import { resolveAuthorizedExternalAgentMcpSession } from "@tedix/db/queries/external-agent-identity/mcp-credentials";
 import { canonicalDigest } from "../../lib/blueprint-digest";
+import {
+	McpServiceTimeoutError,
+	withMcpServiceDeadline,
+} from "../../lib/mcp-service-deadline";
 import { createError, ErrorCodes } from "../orpc";
 import { requireOrgId } from "../org-scope";
 import { isActiveOwnerOrAdmin } from "../org-membership";
@@ -136,31 +140,34 @@ export const prepareMachineIdentityProbe =
 			argsDigest: await canonicalDigest(input.exampleArgs),
 			expiresAt: new Date(Date.now() + 30_000).toISOString(),
 		});
-		const response = await context.env.MCP_SERVICE.fetch(
-			new Request(
-				"https://mcp.internal/_internal/tenant-tool-policy/probe-machine",
-				{
-					method: "POST",
-					headers: {
-						"Content-Type": "application/json",
-						"X-Service-Binding": "true",
+		const result = await withMcpServiceDeadline(async (signal) => {
+			const response = await context.env.MCP_SERVICE.fetch(
+				new Request(
+					"https://mcp.internal/_internal/tenant-tool-policy/probe-machine",
+					{
+						method: "POST",
+						headers: {
+							"Content-Type": "application/json",
+							"X-Service-Binding": "true",
+						},
+						body: JSON.stringify({
+							organizationId,
+							receiptId,
+							exampleArgs: input.exampleArgs,
+						}),
+						signal,
 					},
-					body: JSON.stringify({
-						organizationId,
-						receiptId,
-						exampleArgs: input.exampleArgs,
-					}),
-				},
-			),
-		);
-		if (!response.ok)
-			throw createError(
-				ErrorCodes.SERVICE_UNAVAILABLE,
-				"The machine identity could not be verified",
+				),
 			);
-		const result = (await response.json()) as { receiptId?: unknown };
+			return response.ok
+				? ((await response.json()) as { receiptId?: unknown })
+				: null;
+		}).catch((error: unknown) => {
+			if (error instanceof McpServiceTimeoutError) return null;
+			throw error;
+		});
 		if (
-			typeof result.receiptId !== "string" ||
+			typeof result?.receiptId !== "string" ||
 			!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
 				result.receiptId,
 			)

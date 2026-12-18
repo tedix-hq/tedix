@@ -2,6 +2,10 @@ import {
 	appResolutionCacheKeys,
 	type AppResolutionIdentity,
 } from "./app-resolution-cache-keys";
+import {
+	McpServiceTimeoutError,
+	withMcpServiceDeadline,
+} from "./mcp-service-deadline";
 import { safeExceptionTopology } from "./safe-log-metadata";
 import type { DbClient } from "@tedix/db/client";
 import { listMcpSubscriptionTargetsForCatalogApp } from "@tedix/db/queries/mcp-subscription-targets";
@@ -72,36 +76,7 @@ export async function publishMcpInteractionResponse(
 	return "unavailable";
 }
 
-/** Deadline for best-effort MCP service notifications and cache purges. */
-const MCP_SERVICE_TIMEOUT_MS = 2_000;
 const MCP_SUBSCRIPTION_PUBLISH_ATTEMPTS = 2;
-
-class McpServiceTimeoutError extends Error {}
-
-/**
- * Run one MCP service call, including response parsing, within a deadline.
- * Aborts the request on timeout and rejects even if the binding ignores abort,
- * so a stalled MCP Worker never holds a mutation or its waitUntil open.
- */
-async function withMcpServiceDeadline<T>(
-	call: (signal: AbortSignal) => Promise<T>,
-): Promise<T> {
-	const controller = new AbortController();
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	try {
-		return await Promise.race([
-			call(controller.signal),
-			new Promise<never>((_, reject) => {
-				timer = setTimeout(() => {
-					controller.abort();
-					reject(new McpServiceTimeoutError("MCP service call timed out"));
-				}, MCP_SERVICE_TIMEOUT_MS);
-			}),
-		]);
-	} finally {
-		if (timer !== undefined) clearTimeout(timer);
-	}
-}
 
 type McpSubscriptionPublishInput = {
 	appId?: string;
