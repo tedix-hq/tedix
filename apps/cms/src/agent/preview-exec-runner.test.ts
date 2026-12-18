@@ -123,6 +123,24 @@ describe("CMS native preview command", () => {
 			);
 		},
 	);
+	it("keeps at most 16 KiB per tail for 2 MiB lines", async () => {
+		const stdout = `${"x".repeat(2 * 1024 * 1024 - 3)}out`;
+		const stderr = `y${"🌱".repeat((2 * 1024 * 1024) / 4 - 1)}err`;
+		const f = fixture({ state: "exited", stdout, stderr });
+		const snapshot = await readCmsPreviewExecStatus(f.sandbox, "one");
+		const expectedStderr = `${"🌱".repeat(4095)}err`;
+		expect(snapshot.stdoutTail).toBe(stdout.slice(-(16 * 1024)));
+		expect(snapshot.stderrTail).toBe(expectedStderr);
+		expect(snapshot.logTail).toBe(expectedStderr);
+	});
+	it("still keeps only the last 120 lines below the byte limit", async () => {
+		const f = fixture({
+			stdout: `first\n${"next\n".repeat(119)}`,
+			stderr: "last",
+		});
+		const snapshot = await readCmsPreviewExecStatus(f.sandbox, "one");
+		expect(snapshot.logTail).toBe(`${"next\n".repeat(118)}\nlast`);
+	});
 	it("cancels through the handle", async () => {
 		const f = fixture();
 		expect((await cancelCmsPreviewExec(f.sandbox, "one")).status).toBe(

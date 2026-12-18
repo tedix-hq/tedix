@@ -6,6 +6,8 @@ import type {
 } from "@tedix/container-runtime/sandbox";
 import type { CmsJobClient } from "../sandbox";
 const PREVIEW_EXEC_TIMEOUT_MS = 2 * 60 * 1000;
+const PREVIEW_EXEC_TAIL_BYTES = 16 * 1024;
+const PREVIEW_EXEC_TAIL_LINES = 120;
 export type CmsPreviewExecStatus =
 	| "running"
 	| "complete"
@@ -82,6 +84,20 @@ export async function startCmsPreviewExec(
 		startedAt: cmsProcessStartedAt(await process.status()) ?? Date.now(),
 	};
 }
+function previewExecLogTail(value: string): string {
+	let suffix = value.slice(-PREVIEW_EXEC_TAIL_BYTES);
+	const bytes = new TextEncoder().encode(suffix);
+	if (bytes.length > PREVIEW_EXEC_TAIL_BYTES) {
+		let start = bytes.length - PREVIEW_EXEC_TAIL_BYTES;
+		// Skip continuation bytes so the tail starts with a whole character.
+		while (((bytes[start] ?? 0) & 0xc0) === 0x80) start++;
+		suffix = new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+			bytes.subarray(start),
+		);
+	}
+	return suffix.split("\n").slice(-PREVIEW_EXEC_TAIL_LINES).join("\n");
+}
+
 export async function readCmsPreviewExecStatus(
 	sandbox: CmsJobClient,
 	jobId: string,
@@ -107,7 +123,6 @@ export async function readCmsPreviewExecStatus(
 	const state = await process.status();
 	const status = cmsProcessOutcome(state);
 	const startedAt = cmsProcessStartedAt(state);
-	const tail = (value: string) => value.split("\n").slice(-120).join("\n");
 	return {
 		jobId,
 		status,
@@ -116,9 +131,11 @@ export async function readCmsPreviewExecStatus(
 		command: options.command ?? state.command.join(" "),
 		startedAt,
 		durationMs: cmsProcessDurationMs(state),
-		stdoutTail: tail(logs.stdout),
-		stderrTail: tail(logs.stderr),
-		logTail: tail([logs.stdout, logs.stderr].filter(Boolean).join("\n")),
+		stdoutTail: previewExecLogTail(logs.stdout),
+		stderrTail: previewExecLogTail(logs.stderr),
+		logTail: previewExecLogTail(
+			[logs.stdout, logs.stderr].filter(Boolean).join("\n"),
+		),
 		message: `CMS preview exec ${status}`,
 	};
 }
