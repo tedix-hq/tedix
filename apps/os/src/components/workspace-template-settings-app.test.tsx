@@ -187,3 +187,47 @@ it("publishes a revision with a summary and shows a version conflict", async () 
 		cleanup();
 	}
 });
+
+it("resends a failed restore from the confirmation dialog", async () => {
+	vi.clearAllMocks();
+	const [v1, v2, v3] = [revision(1), revision(2), revision(3)];
+	controlPlane.listWorkspaceTemplateSets.mockResolvedValue({ data: [v2] });
+	controlPlane.listWorkspaceTemplateSetRevisions.mockResolvedValue({
+		data: [v2, v1],
+	});
+	tedis.list.mockResolvedValue({
+		data: [{ id: "tedi", name: "Project tedi", workspaceTemplateSetId: v2.id }],
+	});
+	const restore = controlPlane.rollbackWorkspaceTemplateSetRevision;
+	restore
+		.mockRejectedValueOnce(new Error("Restore unavailable"))
+		.mockResolvedValueOnce(v3);
+	const { container, cleanup } = render();
+	try {
+		await flush();
+		await act(async () => button(container, "Revisions").click());
+		await flush();
+		await act(async () => button(container, "Restore version 1").click());
+		await act(async () => button(document.body, "Restore").click());
+		await flush();
+		expect(restore).toHaveBeenCalledTimes(1);
+		const retry = button(document.body, "Try again");
+		expect(retry.disabled).toBe(false);
+		await act(async () => retry.click());
+		await flush();
+		expect(restore).toHaveBeenCalledTimes(2);
+		expect(restore).toHaveBeenNthCalledWith(
+			2,
+			{
+				id: v2.id,
+				targetRevisionId: v1.id,
+				tediId: "tedi",
+				expectedVersion: 2,
+			},
+			expect.anything(),
+		);
+		expect(container.textContent).toContain("Restored as version 3.");
+	} finally {
+		cleanup();
+	}
+});

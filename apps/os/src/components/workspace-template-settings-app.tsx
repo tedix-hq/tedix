@@ -724,10 +724,10 @@ function TemplateSetRevisions({
 				}
 				confirmLabel="Restore"
 				pendingLabel="Restoring…"
+				retryLabel="Try again"
 				isPending={restore.isPending}
 				error={restore.error}
 				confirmDisabled={
-					restore.isError ||
 					roster.isFetching ||
 					confirmation?.current.id !== selected?.current.id ||
 					confirmation?.tediId !== selected?.id
