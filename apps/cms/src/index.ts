@@ -84,17 +84,9 @@ app.get("/api/image-generation/:jobId", async (c) => {
 	}
 
 	const jobId = c.req.param("jobId");
-	const status = await mapImageGenerationStatus(c.env, jobId);
-	const snapshotOrg =
-		"orgSlug" in status && typeof status.orgSlug === "string"
-			? status.orgSlug
-			: auth.orgSlug;
-	if (
-		snapshotOrg &&
-		!(await isAuthAuthorizedForOrg(auth, snapshotOrg, c.env))
-	) {
-		return c.json({ error: "Organization access denied for image job" }, 403);
-	}
+	const status = await mapImageGenerationStatus(c.env, jobId, (snapshotOrg) =>
+		isAuthAuthorizedForOrg(auth, snapshotOrg, c.env),
+	);
 	if (status.status === "unknown") {
 		return c.json(status, 404);
 	}

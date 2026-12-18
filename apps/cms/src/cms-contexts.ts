@@ -191,7 +191,12 @@ export async function buildSiteBuilderContext(
 			});
 			return { jobId: instance.id };
 		},
-		getImageGenerationStatus: (jobId) => mapImageGenerationStatus(env, jobId),
+		getImageGenerationStatus: (jobId) =>
+			mapImageGenerationStatus(
+				env,
+				jobId,
+				(snapshotOrg) => snapshotOrg === orgSlug,
+			),
 		rollback: (slug, version) => {
 			assertOrgOperationAllowed(slug, "rollback");
 			return rollback(deployCtx, slug, version);

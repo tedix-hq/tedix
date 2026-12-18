@@ -24,7 +24,11 @@ vi.mock("@tedix/provisioning/cms", () => ({
 	deprovisionCms: vi.fn(),
 	listTenantBundleVersions: bundles,
 }));
-import { mapWorkflowStatus } from "../cms-deploy-status";
+import {
+	mapImageGenerationStatus,
+	mapWorkflowStatus,
+} from "../cms-deploy-status";
+import type { AppBindings } from "../types";
 function fixture(active: number, etag = "published", history: unknown[] = []) {
 	bundles.mockResolvedValue([{ version: active, etag, isActive: true }]);
 	return {
@@ -105,4 +109,43 @@ it("reports a staged candidate complete without claiming it is active", async ()
 	expect(status.status).toBe("complete");
 	expect(status.output).toBeUndefined();
 	expect(bundles).not.toHaveBeenCalled();
+});
+
+it("keeps image job status private until the snapshot establishes ownership", async () => {
+	const jobId = "image-job";
+	const snapshot = {
+		jobId,
+		orgSlug: "acme",
+		status: "running",
+		history: [{ message: "Owner-only workflow history" }],
+	};
+	const getSnapshot = vi.fn().mockResolvedValue({ json: async () => snapshot });
+	const getWorkflow = vi.fn().mockResolvedValue({
+		status: async () => ({
+			status: "errored",
+			error: "Owner-only workflow error",
+		}),
+	});
+	const env = {
+		IMAGE_GENERATION_WORKFLOW: { get: getWorkflow },
+		SITE_BUILDER_STORAGE: { get: getSnapshot },
+	} as unknown as AppBindings;
+	const notFound = { status: "unknown", jobId };
+
+	expect(
+		await mapImageGenerationStatus(env, jobId, (org) => org === "other"),
+	).toStrictEqual(notFound);
+	getSnapshot.mockResolvedValueOnce(null);
+	expect(
+		await mapImageGenerationStatus(env, jobId, (org) => org === "acme"),
+	).toStrictEqual(notFound);
+	expect(getWorkflow).not.toHaveBeenCalled();
+
+	expect(
+		await mapImageGenerationStatus(env, jobId, (org) => org === "acme"),
+	).toStrictEqual({
+		...snapshot,
+		status: "failed",
+		error: "Owner-only workflow error",
+	});
 });

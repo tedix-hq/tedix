@@ -151,52 +151,46 @@ export async function mapWorkflowStatus(
 export async function mapImageGenerationStatus(
 	env: AppBindings,
 	jobId: string,
+	canReadOrg: (orgSlug: string) => boolean | Promise<boolean>,
 ): Promise<
 	| ImageGenerationStatusSnapshot
 	| { status: string; jobId: string; error?: string }
 > {
+	const notFound = { status: "unknown", jobId };
 	try {
-		const instance = await env.IMAGE_GENERATION_WORKFLOW.get(jobId);
-		const raw = await instance.status();
-		const status = raw.status as string;
 		const snapshotObj = await env.SITE_BUILDER_STORAGE.get(
 			imageGenerationStatusKey(jobId),
 		);
-		if (snapshotObj) {
-			const snapshot =
-				(await snapshotObj.json()) as ImageGenerationStatusSnapshot;
-			if (status === "errored" && raw.error) {
-				return {
-					...snapshot,
-					status: "failed",
-					error:
-						typeof raw.error === "string"
-							? raw.error
-							: JSON.stringify(raw.error),
-				};
-			}
-			return snapshot;
+		if (!snapshotObj) return notFound;
+
+		const snapshot =
+			(await snapshotObj.json()) as ImageGenerationStatusSnapshot;
+		if (
+			typeof snapshot?.orgSlug !== "string" ||
+			!snapshot.orgSlug ||
+			!(await canReadOrg(snapshot.orgSlug))
+		) {
+			return notFound;
 		}
-		return {
-			status:
-				status === "queued" || status === "running" || status === "complete"
-					? status
-					: status === "errored" || status === "terminated"
-						? "failed"
-						: "unknown",
-			jobId,
-			error:
-				status === "errored" && raw.error
-					? typeof raw.error === "string"
-						? raw.error
-						: JSON.stringify(raw.error)
-					: undefined,
-		};
+
+		const instance = await env.IMAGE_GENERATION_WORKFLOW.get(jobId);
+		const raw = await instance.status();
+		if (raw.status === "errored" && raw.error) {
+			return {
+				...snapshot,
+				status: "failed",
+				error:
+					typeof raw.error === "string" ? raw.error : JSON.stringify(raw.error),
+			};
+		}
+		return snapshot;
 	} catch (err) {
 		const msg = err instanceof Error ? err.message : String(err);
-		if (msg.toLowerCase().includes("not found")) {
-			return { status: "unknown", jobId, error: "Job not found" };
-		}
-		return { status: "failed", jobId, error: msg };
+		if (msg.toLowerCase().includes("not found")) return notFound;
+		return {
+			status: "failed",
+			jobId,
+			error: "Image generation status unavailable",
+		};
 	}
 }
