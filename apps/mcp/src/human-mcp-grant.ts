@@ -53,6 +53,12 @@ type HumanMcpSelectionConfig = {
 	 * deadline gets its answer, a retryable `grant_check_timeout`, before it.
 	 */
 	maxBudgetMs?: number;
+	/**
+	 * Called once when no cached selection can answer, before the check waits
+	 * for the API. Its result replaces `maxBudgetMs`, so the caller can give a
+	 * live check on a cold API isolate more time than a cached answer needs.
+	 */
+	liveCheckBudgetMs?: () => number | undefined;
 };
 
 const GRANT_REVALIDATE_MS = 5_000;
@@ -265,9 +271,6 @@ export async function resolveHumanMcpSelection(
 			: {}),
 	};
 	const started = Date.now();
-	const deadline =
-		started +
-		Math.min(HUMAN_MCP_GRANT_BUDGET_MS, config.maxBudgetMs ?? Infinity);
 	const waitUntil = config.waitUntil;
 	const grantKey = JSON.stringify([
 		config.audience,
@@ -370,6 +373,13 @@ export async function resolveHumanMcpSelection(
 	else if (Date.now() - entry.verifiedAt >= GRANT_MAX_AGE_MS)
 		grantPath = "cache_expired";
 	else grantPath = "live_required";
+	const liveBudgetMs = config.liveCheckBudgetMs?.();
+	const deadline = Math.min(
+		started + HUMAN_MCP_GRANT_BUDGET_MS,
+		liveBudgetMs !== undefined
+			? Date.now() + liveBudgetMs
+			: started + (config.maxBudgetMs ?? Infinity),
+	);
 
 	function report(
 		result: HumanMcpSelectionResult | null,

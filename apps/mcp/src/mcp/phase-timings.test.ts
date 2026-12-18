@@ -159,6 +159,8 @@ describe("pre-tool deadline", () => {
 		);
 		await vi.advanceTimersByTimeAsync(300);
 		expect(timings.preToolBudgetMs(250)).toBe(450);
+		timings.extendDeadline(2000);
+		expect(timings.preToolBudgetMs(250)).toBe(1450);
 		timings.reachTool();
 		expect(timings.preToolBudgetMs(250)).toBeUndefined();
 	});

@@ -119,16 +119,20 @@ describe("multi-organization MCP consent", () => {
 		expect(fetch).toHaveBeenCalledTimes(2);
 	});
 
-	it("answers a retryable timeout once the caller's budget is spent", async () => {
+	it("gives a live check the caller's longer budget, then answers a retryable timeout", async () => {
 		vi.useFakeTimers();
 		try {
 			const fetch = vi.fn(() => new Promise<Response>(() => {}));
 			const env = { API_SERVICE: { fetch } } as unknown as CloudflareEnv;
+			let settled = false;
 			const outcome = resolveHumanMcpSelection(payload, env, {
 				...config,
 				maxBudgetMs: 500,
-			});
+				liveCheckBudgetMs: () => 2000,
+			}).finally(() => (settled = true));
 			await vi.advanceTimersByTimeAsync(500);
+			expect(settled).toBe(false);
+			await vi.advanceTimersByTimeAsync(1500);
 			await expect(outcome).resolves.toEqual({
 				ok: false,
 				unavailable: true,

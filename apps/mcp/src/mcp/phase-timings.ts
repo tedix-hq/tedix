@@ -23,6 +23,13 @@ export const PRE_TOOL_DEADLINE_MS = 4000;
  * 12 s upstream attempt budget; the other stages keep their own budgets.
  */
 export const PRE_TOOL_COLD_CATALOG_DEADLINE_MS = 12_000;
+/**
+ * Deadline for a call whose human grant check must wait for apps/api because
+ * no verified selection is cached (a new isolate, or a platform admin token).
+ * A new API isolate answered that check in 3.4 to 4 s on 18 Dec while it
+ * loaded, so the 4 s deadline refused routine calls that would have passed.
+ */
+export const PRE_TOOL_LIVE_GRANT_DEADLINE_MS = 8000;
 const MAX_STEPS = 24;
 const REPORTED_STEPS = 8;
 
@@ -89,7 +96,9 @@ class PhaseTimings {
 		if (this.preToolDeadlineMs === undefined || this.toolReached) return;
 		return Math.max(
 			1,
-			this.preToolDeadlineMs - (performance.now() - this.startedAt) - reserveMs,
+			this.deadlineFor(this.preToolDeadlineMs) -
+				(performance.now() - this.startedAt) -
+				reserveMs,
 		);
 	}
 	/**

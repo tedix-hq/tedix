@@ -49,7 +49,10 @@ import {
 	resolveAppFromHostname,
 } from "./resolution";
 import type { HostnameInfo } from "./hostname";
-import type { requestPhaseTimings } from "./mcp/phase-timings";
+import {
+	PRE_TOOL_LIVE_GRANT_DEADLINE_MS,
+	type requestPhaseTimings,
+} from "./mcp/phase-timings";
 import { withStepBudget } from "./lib/step-budget";
 import { createMcpLogger } from "./log";
 
@@ -624,6 +627,13 @@ export async function authenticateRequest(
 							maxBudgetMs: phaseTimings.preToolBudgetMs(
 								PRE_TOOL_REFUSAL_RESERVE_MS,
 							),
+							liveCheckBudgetMs: () => {
+								if (phaseTimings.preToolBudgetMs() === undefined) return;
+								phaseTimings.extendDeadline(PRE_TOOL_LIVE_GRANT_DEADLINE_MS);
+								return phaseTimings.preToolBudgetMs(
+									PRE_TOOL_REFUSAL_RESERVE_MS,
+								);
+							},
 						},
 					);
 					markAuth("grant");
