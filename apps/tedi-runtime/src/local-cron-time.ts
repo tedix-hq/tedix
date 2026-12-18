@@ -10,9 +10,14 @@ export function nextLocalCronTime(
 	}
 	// Reject numeric offsets as well as unknown names. DST rules require a
 	// named zone; UTC is also accepted.
-	if (/^[+-]/.test(tz))
-		throw new Error("schedule.tz must be an IANA time zone");
-	new Intl.DateTimeFormat("en", { timeZone: tz });
+	const invalidTimeZone = "schedule.tz must be an IANA time zone";
+	if (/^[+-]/.test(tz)) throw new Error(invalidTimeZone);
+	try {
+		new Intl.DateTimeFormat("en", { timeZone: tz });
+	} catch (error) {
+		if (!(error instanceof RangeError)) throw error;
+		throw new Error(invalidTimeZone);
+	}
 	const next = new Cron(expr, { timezone: tz }).nextRun(new Date(after));
 	if (!next) throw new Error("schedule.expr has no future occurrence");
 	return next.getTime();

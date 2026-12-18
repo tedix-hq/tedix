@@ -1116,6 +1116,23 @@ for (const terminal of ["success", "failure", "cancelled"] as const) {
 	const clock = Date.now;
 	Date.now = () => Date.parse("2026-03-26T07:00:00Z");
 	try {
+		const invalidZone = await agent.cronTool(
+			cronToolInput.parse({
+				action: "add",
+				job: {
+					name: "morning",
+					message: "Review the queue",
+					schedule: { kind: "cron", expr: "0 9 * * *", tz: "Mars/Base" },
+				},
+			}),
+		);
+		assert.deepEqual(invalidZone, {
+			ok: false,
+			error:
+				"failed to schedule cron job: schedule.tz must be an IANA time zone",
+		});
+		assert.equal(wakes.size, 0);
+
 		const added = await agent.cronTool(
 			cronToolInput.parse({
 				action: "add",
