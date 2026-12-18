@@ -44,8 +44,11 @@ For a feature or another result due by a date, choose **Deliverable**
 close the group, record the result there, for example with a link to what shipped.
 See [Work groups](./work-groups.md) for the steps in Tedix OS.
 
-An Attempt is the Work-side record of a try. A run is the saved record of one
-tedi turn or skill run. One Attempt can point at several runs.
+An Attempt is the Work-side record of a try. On a Work Item's details page,
+Tedix OS labels Attempts **Run 1**, **Run 2**, and so on. **Latest run** selects
+the most recent Attempt in the run history. The API and CLI call the Work
+record an Attempt. One Attempt can point to several separate records of tedi
+turns or skill runs.
 
 ## Work run glossary
 
@@ -67,7 +70,8 @@ parentheses still appear in older commands, logs and activity records.
   regularly tells Tedix it is still running.
 - **Session** (lane run) is the time one agent spends on one try.
 - **Attempt** is the saved record of that try. If the browser stops and
-  you start a new Attempt, you can still look up what happened the first time.
+  you start a new Attempt, you can still open **Run 1** on the Work Item to
+  see what happened the first time.
 
 ## Triage: sort new work before accepting it
 

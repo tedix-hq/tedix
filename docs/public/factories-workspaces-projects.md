@@ -39,7 +39,11 @@ their results are. A project name typed into a document is not a link.
 
 ## Work control plane
 
-The Work Item lifecycle (proposed, accepted, completed or cancelled) is one layer; Attempts record each try separately. See [How work is organized](./how-work-is-organized.md).
+The Work Item lifecycle (proposed, accepted, completed or cancelled) is one
+layer; Attempts record each try separately. On the Work Item's details page
+in Tedix OS, these records appear as **Run 1**, **Run 2**, and so on.
+**Latest run** selects the most recent Attempt in the run history. The API
+and CLI call the record an Attempt. See [How work is organized](./how-work-is-organized.md).
 The factory records sit around it and are deliberately separate:
 
 | Record                               | Answers                                                                                                                                                                                                                                                                                         |
