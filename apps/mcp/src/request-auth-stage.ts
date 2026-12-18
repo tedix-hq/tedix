@@ -38,7 +38,10 @@ import {
 	externalAgentValidationFailureResponse,
 	recordExternalAgentValidation,
 } from "./external-agent-validation";
-import { recordMcpAccessDenial } from "./mcp/security-decision";
+import {
+	recordMcpAccessDenial,
+	type McpAccessDenialReason,
+} from "./mcp/security-decision";
 import { isReadOnlyToolCall } from "./read-only-tool-call";
 import type { ResolvedApp } from "./resolution";
 import {
@@ -216,6 +219,23 @@ export async function authenticateRequest(
 	let earlyAuthMode: string | undefined;
 	let oauthJwtPayload: Record<string, unknown> | undefined;
 	let multiOrgSelection: MultiOrgMcpSelection | null = null;
+	const recordAuthRefusal = (
+		reason: McpAccessDenialReason,
+		response: Response,
+	): Response => {
+		if (earlyResolvedApp)
+			ctx.waitUntil(
+				recordMcpAccessDenial({
+					request,
+					resolvedApp: earlyResolvedApp,
+					env,
+					ctx,
+					reason,
+					httpStatus: response.status,
+				}),
+			);
+		return response;
+	};
 	// Content-free auth stage timing, logged once for a human principal:
 	// fixed stage names and durations only.
 	const authStages: Record<string, number> = {};
@@ -330,15 +350,18 @@ export async function authenticateRequest(
 					authResult.claims.tediId,
 				);
 				if (liveTedi.status !== "active") {
-					return tediProfileFailureResponse(liveTedi, "delegated-mcp");
+					return recordAuthRefusal(
+						"tedi_profile_validation_failed",
+						tediProfileFailureResponse(liveTedi, "delegated-mcp"),
+					);
 				}
 				if (liveTedi.orgId !== authResult.claims.organizationId) {
-					return new Response(
-						JSON.stringify({ error: "delegated_tenant_mismatch" }),
-						{
-							status: 403,
-							headers: { "Content-Type": "application/json" },
-						},
+					return recordAuthRefusal(
+						"delegated_tenant_mismatch",
+						Response.json(
+							{ error: "delegated_tenant_mismatch" },
+							{ status: 403 },
+						),
 					);
 				}
 				headers.set("x-tedix-auth-type", "tedi");
@@ -579,12 +602,12 @@ export async function authenticateRequest(
 				) {
 					const config = earlyResolvedApp?.metadata?.mcpConfig;
 					if (!mcpServerId || !expectedAudience)
-						return new Response(
-							JSON.stringify({ error: "human_mcp_resource_not_configured" }),
-							{
-								status: 503,
-								headers: { "Content-Type": "application/json" },
-							},
+						return recordAuthRefusal(
+							"human_mcp_resource_not_configured",
+							Response.json(
+								{ error: "human_mcp_resource_not_configured" },
+								{ status: 503 },
+							),
 						);
 					const resolved = await resolveHumanMcpSelection(
 						authResult.payload,
@@ -628,12 +651,12 @@ export async function authenticateRequest(
 						selection.organizations[0]?.organizationId !==
 							earlyResolvedApp?.app.organizationId
 					)
-						return new Response(
-							JSON.stringify({ error: "human_mcp_tenant_mismatch" }),
-							{
-								status: 403,
-								headers: { "Content-Type": "application/json" },
-							},
+						return recordAuthRefusal(
+							"human_mcp_tenant_mismatch",
+							Response.json(
+								{ error: "human_mcp_tenant_mismatch" },
+								{ status: 403 },
+							),
 						);
 				}
 				if (tediClaims) {
@@ -649,9 +672,9 @@ export async function authenticateRequest(
 						tediClaims.tediId,
 					);
 					if (directTediAuth.status !== "active") {
-						return tediProfileFailureResponse(
-							directTediAuth,
-							"direct-tedi-jwt",
+						return recordAuthRefusal(
+							"tedi_profile_validation_failed",
+							tediProfileFailureResponse(directTediAuth, "direct-tedi-jwt"),
 						);
 					}
 					// Override Descope tenant ID (e.g. "org_tedix") with real D1 org
@@ -703,10 +726,13 @@ export async function authenticateRequest(
 												resolveExternalAgentSessionAuth(
 													{
 														...env,
-														API_SERVICE:
-															aihM2mClient.clientRecordId.startsWith("session:")
-																? env.API_SERVICE
-																: (gatewayReadBinding(env.API_SERVICE) as Fetcher),
+														API_SERVICE: aihM2mClient.clientRecordId.startsWith(
+															"session:",
+														)
+															? env.API_SERVICE
+															: (gatewayReadBinding(
+																	env.API_SERVICE,
+																) as Fetcher),
 													},
 													externalAgentIdentity,
 													aihM2mClient.clientRecordId,
@@ -816,7 +842,10 @@ export async function authenticateRequest(
 							aihM2mTediProfileAuth ??
 							(await resolveTediProfileAuth(env, m2mTediId));
 						if (liveM2mTediAuth.status !== "active") {
-							return tediProfileFailureResponse(liveM2mTediAuth, "aih-m2m");
+							return recordAuthRefusal(
+								"tedi_profile_validation_failed",
+								tediProfileFailureResponse(liveM2mTediAuth, "aih-m2m"),
+							);
 						}
 						const organizationId = resolveAihM2mTediOrganizationId({
 							liveOrganizationId: liveM2mTediAuth.orgId,

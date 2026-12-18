@@ -1079,6 +1079,82 @@ describe("Connect compact protocol organization routing", () => {
 	});
 });
 
+it("records exactly one 403 audit denial for a delegated tenant mismatch", async () => {
+	resolveGateway.mockResolvedValueOnce({
+		app: {
+			id: "delegated-app",
+			slug: "delegated",
+			organizationId: "app-org",
+		},
+		metadata: { mcpConfig: { authMode: "authenticated" } },
+		tools: [],
+	});
+	const url = "https://delegated.mcp.tedix.dev/mcp";
+	vi.mocked(validateAuth).mockResolvedValueOnce({
+		type: "delegated-mcp",
+		claims: {
+			runId: "run-fixture",
+			homeRunId: "home-run-fixture",
+			workItemId: "work-fixture",
+			tediId: "tedi-fixture",
+			organizationId: "claimed-org",
+			scopes: [],
+			audience: url,
+		},
+	});
+	const auditEvents: unknown[] = [];
+	const waitUntil = vi.fn<(promise: Promise<unknown>) => void>();
+	const response = await worker.fetch(
+		new Request(url, {
+			method: "POST",
+			headers: {
+				Authorization: "Bearer fixture",
+				"Content-Type": "application/json",
+			},
+			body: JSON.stringify({
+				jsonrpc: "2.0",
+				id: 1,
+				method: "tools/call",
+				params: { name: "work_get" },
+			}),
+		}),
+		createEnv({
+			ENVIRONMENT: "production",
+			MCP_URL: "https://mcp.tedix.dev",
+			API_SERVICE: {
+				fetch: async (request: Request) => {
+					const path = new URL(request.url).pathname;
+					if (path.endsWith("/tedis/get"))
+						return Response.json({ json: { organizationId: "profile-org" } });
+					if (path.endsWith("/audit/createEvent")) {
+						const body = (await request.json()) as { json: unknown };
+						auditEvents.push(body.json);
+						return Response.json({ json: {} });
+					}
+					throw new Error(`Unexpected API request: ${path}`);
+				},
+			},
+		}),
+		{ waitUntil } as unknown as ExecutionContext,
+	);
+	expect(response.status).toBe(403);
+	expect(await response.json()).toMatchObject({
+		error: "delegated_tenant_mismatch",
+	});
+	for (const [promise] of waitUntil.mock.calls) await promise;
+	expect(auditEvents).toEqual([
+		expect.objectContaining({
+			organizationId: "app-org",
+			action: "mcp.access.denied",
+			resourceId: "work_get",
+			metadata: expect.objectContaining({
+				denialReason: "delegated_tenant_mismatch",
+				httpStatus: 403,
+			}),
+		}),
+	]);
+});
+
 describe("credential-free local MCP resource boundary", () => {
 	it("still requires a provider resource for ordinary OAuth despite a forged local header", async () => {
 		resolveGateway.mockResolvedValue({
