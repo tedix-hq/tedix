@@ -1,3 +1,4 @@
+import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import {
 	workstationDispatchIdentity,
 	inspectWorkstationDispatchAdmission,
@@ -9,7 +10,6 @@ import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { updateKernelRuntimeRunForOrg } from "@tedix/db/queries/kernel-run-updates";
 import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import {
-	errorMessage,
 	isTerminalHomeRunStatus,
 	nonNullRecord,
 	nowIso,
@@ -212,10 +212,12 @@ export async function resolveKernelWorkstationAttachWorkOrder(
 			cancelledAt: resolvedAt,
 			reason: "workstation_attach_rejected",
 		}).catch((error: unknown) => {
-			console.warn(
-				"[kernelRuntime.resolveDelegationWorkOrder] workstation work item release failed",
-				errorMessage(error),
-			);
+			console.warn({
+				component: "kernelRuntime.resolveDelegationWorkOrder",
+				event: "workstation_work_item_cancel_failed",
+				workItemId: existingWorkItemId,
+				exception: safeExceptionTopology(error),
+			});
 			return null;
 		});
 	}
@@ -243,10 +245,12 @@ export async function resolveKernelWorkstationAttachWorkOrder(
 			workItemId: existingWorkItemId,
 			workOrder: nextWorkOrder,
 		}).catch((error) => {
-			console.warn(
-				"[kernelRuntime.resolveDelegationWorkOrder] workstation work order dispatch failed",
-				errorMessage(error),
-			);
+			console.warn({
+				component: "kernelRuntime.resolveDelegationWorkOrder",
+				event: "workstation_work_order_dispatch_failed",
+				runId: payload.homeRunId,
+				exception: safeExceptionTopology(error),
+			});
 			return null;
 		});
 	}
