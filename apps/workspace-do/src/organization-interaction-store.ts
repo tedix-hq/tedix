@@ -22,7 +22,7 @@ import type {
 import { WorkControlError } from "@tedix/db/queries/work-items/factory-validation";
 import { ATTEMPT_LEASE_SCHEMA } from "./organization-attempt-lease";
 import { WORK_STATE_SCHEMA } from "./organization-work-state";
-import { MACHINE_STATE_SCHEMA } from "./organization-machine-state";
+import { MACHINE_STATE_SCHEMA } from "./organization-machine-schema";
 import { WORK_RECORD_SCHEMA } from "./organization-work-record-schema";
 import * as attempts from "./interaction-store-attempts";
 import * as machines from "./interaction-store-machines";
