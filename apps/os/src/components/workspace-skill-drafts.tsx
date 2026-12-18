@@ -151,30 +151,39 @@ export function WorkspaceSkillDrafts({
 			)}
 			{canManage && (
 				<div className="grid gap-2">
-					<Select
-						value={memberId}
-						onValueChange={(value) => {
-							if (value) {
-								setMemberId(value);
-								grant.reset();
-							}
-						}}
-					>
-						<SelectTrigger aria-label={`Draft access for ${resource.name}`}>
-							<SelectValue placeholder="Choose a member for draft access" />
-						</SelectTrigger>
-						<SelectContent>
-							{(members.data?.data ?? [])
-								.filter((member) => member.status === "active")
-								.map((member) => (
-									<SelectItem key={member.id} value={member.id}>
-										{member.name
-											? `${member.name} · ${member.email}`
-											: member.email}
-									</SelectItem>
-								))}
-						</SelectContent>
-					</Select>
+					{members.isError ? (
+						<LoadError
+							title="Members could not be loaded"
+							error={members.error}
+							onRetry={members.refetch}
+							retrying={members.isFetching}
+						/>
+					) : (
+						<Select
+							value={memberId}
+							onValueChange={(value) => {
+								if (value) {
+									setMemberId(value);
+									grant.reset();
+								}
+							}}
+						>
+							<SelectTrigger aria-label={`Draft access for ${resource.name}`}>
+								<SelectValue placeholder="Choose a member for draft access" />
+							</SelectTrigger>
+							<SelectContent>
+								{(members.data?.data ?? [])
+									.filter((member) => member.status === "active")
+									.map((member) => (
+										<SelectItem key={member.id} value={member.id}>
+											{member.name
+												? `${member.name} · ${member.email}`
+												: member.email}
+										</SelectItem>
+									))}
+							</SelectContent>
+						</Select>
+					)}
 					{memberId && (
 						<div aria-label="Selected member draft access">
 							<Text as="p" role="label">

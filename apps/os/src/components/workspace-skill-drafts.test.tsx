@@ -243,6 +243,27 @@ afterEach(() => {
 });
 
 describe("workspace skill draft safety and usability", () => {
+	it("replaces a failed member picker with an error and reloads it on Retry", async () => {
+		harness.permissions = ["team:manage"];
+		harness.members.mockRejectedValueOnce(new Error("Member list unavailable"));
+		const pickerLabel = '[aria-label="Draft access for Research skill"]';
+
+		await mount();
+
+		expect(container.textContent).toContain("Members could not be loaded");
+		expect(container.querySelector(pickerLabel)).toBeNull();
+
+		await click(button("Retry"));
+
+		expect(harness.members).toHaveBeenCalledTimes(2);
+		expect(container.textContent).not.toContain("Members could not be loaded");
+		const picker = container.querySelector<HTMLElement>(pickerLabel);
+		if (!picker)
+			throw new Error("Missing draft-access member picker after retry");
+		await click(picker);
+		expect(document.body.textContent).toContain("agent@example.test");
+	});
+
 	it("shows a readable error and retries the saved draft read", async () => {
 		harness.listProposals.mockResolvedValue({
 			proposals: [receipt().proposal],
