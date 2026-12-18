@@ -246,7 +246,7 @@ export async function listToolsPage(
 		.select()
 		.from(appTools)
 		.where(filteredWhere)
-		.orderBy(asc(appTools.sortOrder), asc(appTools.createdAt))
+		.orderBy(asc(appTools.sortOrder), asc(appTools.createdAt), asc(appTools.id))
 		.limit(options.limit)
 		.offset(options.offset);
 

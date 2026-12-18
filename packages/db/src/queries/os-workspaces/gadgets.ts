@@ -78,7 +78,7 @@ export async function listOsGadgets(
 		.select()
 		.from(osGadgets)
 		.where(and(...conditions))
-		.orderBy(asc(osGadgets.name))
+		.orderBy(asc(osGadgets.name), asc(osGadgets.id))
 		.limit(Math.min(Math.max(options.limit ?? 100, 1), 500))
 		.offset(options.offset ?? 0);
 }

@@ -156,7 +156,7 @@ export async function listCapabilities(
 		.select()
 		.from(orgCapabilities)
 		.where(whereClause)
-		.orderBy(asc(orgCapabilities.name))
+		.orderBy(asc(orgCapabilities.name), asc(orgCapabilities.id))
 		.limit(limit)
 		.offset(offset);
 	const total = await db.$count(orgCapabilities, whereClause);
