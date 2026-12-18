@@ -126,7 +126,7 @@ which gate owns it.
 deny-by-default layer), but the **enforced** boundary is
 `scripts/db-access-exceptions.json` + `bun run lint:db-access`: the only
 approved owners here are `src/mcp/generic-task-store.ts` (the `mcp_tasks` edge
-ledger) and `src/workflows/generic-tasks-workflow.ts`. A new direct-D1 or Drizzle
+ledger) and `src/workflows/generic-task-workflow-store.ts`. A new direct-D1 or Drizzle
 storage owner needs a reviewed manifest entry; operations within an existing
 owner must stay within its documented responsibility, without call-count updates;
 passing oxlint is not approval. Everything else reads through `apps/api`

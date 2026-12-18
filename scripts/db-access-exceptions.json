@@ -14,11 +14,11 @@
 			"binding": "createDbClient(input.db)",
 			"reason": "The stateless MCP edge must persist and serve the documented mcp_tasks protocol ledger within the request that enforces task lifecycle semantics, including org-scoped routing snapshots for os-gadget task handles."
 		},
-		"apps/mcp/src/workflows/generic-tasks-workflow.ts": {
+		"apps/mcp/src/workflows/generic-task-workflow-store.ts": {
 			"storagePlane": "edge-enforcement-d1",
 			"disposition": "approved",
 			"owner": "apps/mcp:mcp-tasks-workflow-ledger",
-			"binding": "createDbClient(this.env.DB)",
+			"binding": "coreDb(env)",
 			"reason": "The generic task Workflow owns retry-safe terminal transitions in the documented mcp_tasks edge-enforcement ledger around its durable dispatch steps."
 		},
 		"packages/tedi-session/src/session-repo.ts": {
