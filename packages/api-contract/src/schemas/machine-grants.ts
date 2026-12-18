@@ -6,6 +6,8 @@
  * `run_command`, one command: `git status` exactly, or `git status:*` for that
  * command followed by any arguments. One request may grant several commands
  * at once; each becomes its own grant that is listed and revoked apart.
+ * A combined check such as `cd <folder> && pwd && git status --short` is
+ * covered only when a grant covers each of its commands.
  */
 
 import * as z from "zod";
@@ -71,6 +73,29 @@ export function machineGrantRule(grant: MachineGrantScope): string {
 		.filter(Boolean)
 		.join(", ");
 	return inside ? `${grant.tool}(${inside})` : grant.tool;
+}
+
+/** `&&`, `;` or a line break between the commands of a combined check. */
+const COMBINED_SEPARATOR = /&&|;|\r?\n/;
+
+/**
+ * The commands of a combined check such as `pwd && git status --short`, or
+ * undefined for a single command or one whose parts chain, pipe, redirect,
+ * substitute or quote in any other way. A quote could hide a separator from
+ * this split, so a part with one is never covered.
+ */
+export function machineGrantCommandParts(
+	command: string,
+): string[] | undefined {
+	const parts = command.trim().split(COMBINED_SEPARATOR);
+	if (parts.length < 2) return undefined;
+	const clean = parts.map((part) => part.trim());
+	return clean.every(
+		(part) =>
+			part.length > 0 && !SHELL_CONTROL.test(part) && !/['"]/.test(part),
+	)
+		? clean
+		: undefined;
 }
 
 function commandCovered(pattern: string, command: string): boolean {

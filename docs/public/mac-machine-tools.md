@@ -220,9 +220,18 @@ For the organization-wide record of who did what, see
   commands, name the command: `git status`
   allows only that command, and `git status:*` also allows arguments, such as
   `git status --short`. A command that chains or redirects, such as
-  `git status; rm -rf ~`, is never covered. Any other call still needs a chat
-  with you or your approval. The grant ends on its own, or when you select
-  **Revoke**. Organization owners and admins can see and revoke every grant.
+  `git status; rm -rf ~`, is never covered by one grant. Any other call still
+  needs a chat with you or your approval. The grant ends on its own, or when
+  you select **Revoke**. Organization owners and admins can see and revoke
+  every grant.
+- **Granted checks can run together.** A tedi may join granted commands with
+  `&&`, `;` or a line break, such as
+  `cd ~/.tedix/dispatchers/<lane>/repo && pwd && git status --short`. The
+  whole command runs without a card only when a grant covers each part. If one
+  part is not granted, or any part pipes, redirects, substitutes, quotes or
+  starts with a setting such as `TEDIX_AGENT_SESSION=…`, the whole command
+  waits for your approval as before. Revoking any one of the grants stops the
+  combined command too. The machine's change record names every grant used.
 - **Refused actions stay refused.** The list above applies even when write
   tools are on. Those actions need you to do them yourself.
 - **Tedi approval rules still apply.** A tedi's changes to Work, workspaces and
@@ -230,6 +239,39 @@ For the organization-wide record of who did what, see
   [What an agent may do and who approves](./workers-and-governance.md).
 - **Signing in is always yours.** A tedi cannot complete a sign-in, consent or
   verification step for you.
+
+### Let a tedi run routine checks without asking
+
+Use this when a tedi, such as your CTO tedi, checks the folders of temporary
+runs on your Mac and you do not want an approval card for each check.
+
+1. Open **Machine grants** in the Desktop app's This Mac settings (Advanced) or
+   on the tedi's page in Tedix OS.
+2. Choose the machine and the tedi, set **Tool** to **Run a command**, and
+   choose how long the grant lasts, up to 30 days.
+3. Enter the exact commands, one per line, as the tedi runs them, for example:
+
+   ```text
+   cd:*
+   pwd
+   git status --short
+   git rev-parse HEAD
+   tedix -w connect work --help
+   ```
+
+   `cd:*` lets the tedi move to each new run folder; on its own it runs
+   nothing. Leave out environment settings such as `TEDIX_AGENT_SESSION=…`:
+   a grant never covers a command that starts with one, and `--help` does not
+   need them.
+
+4. Select **Grant**. Each line becomes its own grant that you can revoke apart.
+
+To test it, ask the tedi to run
+`cd <run folder> && pwd && git status --short && git rev-parse HEAD` on the
+Mac. It should run without a card. Then ask for
+`pwd && git status --short | head`: that should wait for your approval, because
+`| head` is not granted. Revoke `pwd` and repeat the first check: it should
+wait for approval as well.
 
 ## Related
 

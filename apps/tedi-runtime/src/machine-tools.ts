@@ -342,7 +342,8 @@ export function machineTools(input: {
 				"For a delayed task using an installed coding CLI, launch the CLI immediately in the background and put the requested delay in the task you pass to it. Do not put a shell sleep before the launch. Check the CLI's --help for its noninteractive option that waits for the final result.",
 				"For a delayed background task, set timeoutSeconds to cover the delay plus time for startup and execution (for example, 300 for a two-minute delay and a short task). Preserve any explicit timeout the person specified.",
 				"When a background command ends you are woken in this chat to report it, so end your turn instead of polling; then read its result with read_machine_tool_result.",
-				`A foreground command waits up to 30 seconds for the exit code and output. All commands stop at timeoutSeconds (default 120, maximum 1800).${about}`,
+				"A foreground command waits up to 30 seconds for the exit code and output. All commands stop at timeoutSeconds (default 120, maximum 1800).",
+				`A command the machine's owner granted you runs without an approval card; to combine granted checks, join them only with && or ;, such as cd <folder> && pwd && git status --short, and leave out quotes and environment settings such as TEDIX_AGENT_SESSION=…, which a grant never covers.${about}`,
 			].join(" "),
 			inputSchema: z.strictObject({
 				machine,

@@ -710,6 +710,50 @@ describe("machines", () => {
 		await refuses(run("git status"));
 		expect(await run("gh pr list")).toMatchObject({ status: "pending" });
 
+		// A combined check runs in any run folder when a grant covers each of
+		// its commands; any other part leaves the whole command to review.
+		const routine = await owner.machines.createGrant({
+			...week,
+			commands: [
+				"cd:*",
+				"pwd",
+				"git status --short",
+				"git rev-parse HEAD",
+				"tedix -w connect work --help",
+			],
+		});
+		const check = (lane: string) =>
+			`cd ~/.tedix/dispatchers/${lane}/repo && pwd; git status --short && git rev-parse HEAD\ntedix -w connect work --help`;
+		for (const lane of ["lane-a", "lane-b"]) {
+			const combined = await run(check(lane));
+			expect(combined).toMatchObject({ status: "pending" });
+			expect(combined.approvalRequestId).toBeUndefined();
+			expect(
+				f.records().find((row) => row.source.traceId === combined.callId)
+					?.approval?.policy,
+			).toEqual({
+				ruleId: `machine_grant:${routine.grants.map((g) => g.grantId).join(",")}`,
+			});
+		}
+		for (const command of [
+			"pwd && git push",
+			"pwd && TEDIX_AGENT_SESSION=t3:other tedix -w connect work --help",
+			"pwd && git status --short | sh",
+			"pwd && git status --short > notes",
+			"pwd && git rev-parse $(id)",
+			// The quotes make this one cd, not the three commands a split sees.
+			'cd " && pwd && cd "',
+			"pwd & pwd",
+			"pwd || git push",
+			"pwd;; pwd",
+		])
+			await refuses(run(command));
+		expect(
+			(await chat("pwd && git status --short | head")).approvalRequestId,
+		).toBeDefined();
+		await owner.machines.revokeGrant({ grantId: routine.grants[1]!.grantId });
+		await refuses(run(check("lane-c")));
+
 		// Approving a card for its grant lets later commands in that chat skip
 		// the card, but not another chat's or another tedi's.
 		const card = await chat("printf first");

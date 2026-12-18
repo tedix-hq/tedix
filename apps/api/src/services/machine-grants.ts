@@ -6,6 +6,7 @@
 
 import {
 	type MachineToolGrant,
+	machineGrantCommandParts,
 	machineGrantCovers,
 	machineGrantRule,
 } from "@tedix/api-contract/schemas/machine-grants";
@@ -38,8 +39,11 @@ export function toMachineToolGrant(
 }
 
 /**
- * The approval an active grant gives this tedi's checked call, or undefined.
- * A grant counts only while the one who made it still owns the machine.
+ * The approval active grants give this tedi's checked call, or undefined.
+ * A grant counts only while the one who made it still owns the machine. A
+ * combined check such as `cd <folder> && pwd && git status --short` needs
+ * such a grant for each of its commands; any other command leaves the whole
+ * call to the usual review.
  */
 export async function machineGrantApproval(
 	deps: Deps,
@@ -58,18 +62,37 @@ export async function machineGrantApproval(
 		grantee: { type: "tedi", id: params.tediId },
 		at,
 	});
-	const covering = grants.filter((grant) =>
-		machineGrantCovers(grant, params.tool, params.input),
-	);
-	if (covering.length === 0) return undefined;
+	if (grants.length === 0) return undefined;
 	const owner = await machineOwner(deps, params.orgId, params.machineName);
-	const grant = covering.find((candidate) => candidate.grantedBy === owner?.id);
-	if (!owner || !grant) return undefined;
+	if (!owner) return undefined;
+	const owned = grants.filter((grant) => grant.grantedBy === owner.id);
+	const cover = (input: MachineToolInput) =>
+		owned.find((grant) => machineGrantCovers(grant, params.tool, input));
+	const single = cover(params.input);
+	const parts =
+		single ||
+		params.tool !== "run_command" ||
+		typeof params.input.command !== "string"
+			? undefined
+			: machineGrantCommandParts(params.input.command);
+	const used = single
+		? [single]
+		: parts?.map((command) => cover({ ...params.input, command }));
+	if (
+		!used?.every((grant): grant is MachineToolGrantRow => grant !== undefined)
+	)
+		return undefined;
+	const distinct = [...new Set(used)];
 	return {
 		approverId: owner.id,
-		approvedAt: grant.createdAt,
+		approvedAt: distinct
+			.map((grant) => grant.createdAt)
+			.sort()
+			.at(-1)!,
 		kind: "durable_grant" as const,
 		singleUse: false,
-		policy: { ruleId: `machine_grant:${grant.id}` },
+		policy: {
+			ruleId: `machine_grant:${distinct.map((grant) => grant.id).join(",")}`,
+		},
 	};
 }
