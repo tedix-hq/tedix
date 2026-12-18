@@ -8,7 +8,7 @@ import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { Label } from "@/components/kumo/label";
 import { Link } from "@/components/kumo/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
@@ -713,14 +713,19 @@ export function WorkspaceSkillDraftPanel({
 	const canManage =
 		context.data?.authority.permissions.includes("team:manage") === true;
 	const [search, setSearch] = useState("");
+	const [debouncedSearch, setDebouncedSearch] = useState("");
 	const [skillId, setSkillId] = useState("");
+	useEffect(() => {
+		const timeout = window.setTimeout(() => setDebouncedSearch(search), 250);
+		return () => window.clearTimeout(timeout);
+	}, [search]);
 	const skills = useQuery({
 		...osQuery.skills.listByOrg.queryOptions({
 			input: {
 				summary: true,
 				limit: 100,
 				offset: 0,
-				query: search || undefined,
+				query: debouncedSearch || undefined,
 			},
 		}),
 		enabled: canManage,
@@ -789,6 +794,7 @@ export function WorkspaceSkillDraftPanel({
 								/>
 							)}
 							<Select
+								disabled={search !== debouncedSearch}
 								value={skillId}
 								onValueChange={(value) => value && setSkillId(value)}
 							>

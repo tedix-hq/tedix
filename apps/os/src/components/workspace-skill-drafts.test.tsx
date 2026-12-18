@@ -13,6 +13,7 @@ import {
 
 const harness = vi.hoisted(() => ({
 	permissions: [] as string[],
+	listSkills: vi.fn(),
 	getGrant: vi.fn(),
 	getSource: vi.fn(),
 	listProposals: vi.fn(),
@@ -55,6 +56,7 @@ vi.mock("@/lib/os-query-options", () => {
 	return {
 		osQuery: {
 			skills: {
+				listByOrg: endpoint("listSkills", harness.listSkills),
 				getWorkspaceDraftGrant: endpoint("grant", harness.getGrant),
 				listWorkspaceDraftProposals: endpoint(
 					"proposals",
@@ -96,7 +98,10 @@ vi.mock("@tanstack/react-router", () => ({
 	Link: (props: { children?: unknown }) => <a>{String(props.children)}</a>,
 }));
 
-import { WorkspaceSkillDrafts } from "./workspace-skill-drafts";
+import {
+	WorkspaceSkillDraftPanel,
+	WorkspaceSkillDrafts,
+} from "./workspace-skill-drafts";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -262,6 +267,52 @@ describe("workspace skill draft safety and usability", () => {
 			throw new Error("Missing draft-access member picker after retry");
 		await click(picker);
 		expect(document.body.textContent).toContain("agent@example.test");
+	});
+
+	it("sends only the initial list and the final query for a ten-character search", async () => {
+		harness.permissions = ["team:manage"];
+		harness.listSkills.mockResolvedValue({ entries: [] });
+		act(() =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<WorkspaceSkillDraftPanel workspaceId={WORKSPACE_ID} resources={[]} />
+				</QueryClientProvider>,
+			),
+		);
+		await flush();
+		await click(button("Link an existing skill"));
+		const input = document.querySelector<HTMLInputElement>(
+			'[aria-label="Find existing skill"]',
+		);
+		if (!input) throw new Error("Missing skill search input");
+		const valueSetter = Object.getOwnPropertyDescriptor(
+			HTMLInputElement.prototype,
+			"value",
+		)?.set;
+		if (!valueSetter) throw new Error("Missing input value setter");
+
+		vi.useFakeTimers();
+		try {
+			let query = "";
+			for (const character of "skill-name") {
+				query += character;
+				act(() => {
+					valueSetter.call(input, query);
+					input.dispatchEvent(new Event("input", { bubbles: true }));
+				});
+				await act(() => vi.advanceTimersByTimeAsync(50));
+			}
+			expect(input.value).toBe("skill-name");
+			expect(harness.listSkills).toHaveBeenCalledTimes(1);
+
+			await act(() => vi.advanceTimersByTimeAsync(200));
+			expect(harness.listSkills).toHaveBeenCalledTimes(2);
+			expect(harness.listSkills).toHaveBeenLastCalledWith(
+				expect.objectContaining({ query: "skill-name" }),
+			);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("shows a readable error and retries the saved draft read", async () => {
