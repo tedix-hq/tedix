@@ -68,7 +68,7 @@ import {
 	CATALOG_SURFACE_ENTRY,
 	CatalogSurfaceConfigSchema,
 } from "@tedix/api-contract/schemas/os-catalog-surface";
-import type { ActivityFeedNavigation } from "@/components/activity-feed-app";
+import type { ActivityFeedNavigation } from "@/components/focus-feed-filters";
 import type { ComputersNavigation } from "@/components/computers-app";
 import { PLANNED_WORK_ENTRY } from "@/lib/work-home-search";
 import type { PlannedWorkNavigation } from "./work-items-view";
