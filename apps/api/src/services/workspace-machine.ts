@@ -20,16 +20,38 @@ import {
 } from "@tedix/db/queries/os-workspace-access";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
+import { readStoredMachineToolInput } from "./machine-claim-round";
 import {
 	listOrganizationMachines,
 	queueMachineToolCall,
 	readMachineToolCallFor,
+	toMachineToolCall,
 } from "./machine-tool-calls";
+import { readQueuedMachineCall } from "./organization-machine";
 
 const refused = (message: string): WorkspaceMachineResult => ({
 	status: "refused",
 	message,
 });
+
+function commandOrigin(request: {
+	organizationId: string;
+	workspaceId: string;
+	userId: string;
+	conversationId: string;
+	sourceTurnId: string;
+}) {
+	return sha256Hex(
+		JSON.stringify([
+			request.organizationId,
+			request.workspaceId,
+			request.userId,
+			request.conversationId,
+			request.sourceTurnId,
+		]),
+	);
+}
 
 /**
  * The workspace agent using a machine for the person who sent a chat turn.
@@ -150,12 +172,56 @@ export async function useWorkspaceMachine(
 								request.conversationId,
 							])
 						: undefined,
-					input: { ...request.call, commandChat: undefined },
+					workspaceCommandOrigin:
+						request.call.tool === "run_command" &&
+						request.call.input.background === true &&
+						request.conversationId &&
+						request.sourceTurnId
+							? await commandOrigin({
+									...request,
+									conversationId: request.conversationId,
+									sourceTurnId: request.sourceTurnId,
+								})
+							: undefined,
+					input: {
+						...request.call,
+						commandChat: undefined,
+						replyConversationId: undefined,
+					},
 				});
 				return {
 					status: "queued",
 					callId: queued.callId,
 					callStatus: queued.status,
+				};
+			}
+			case "pollCommandEnded": {
+				const row = await readQueuedMachineCall(deps, {
+					orgId,
+					id: request.callId,
+				});
+				if (
+					row?.tool !== "run_command" ||
+					readStoredMachineToolInput(row.input).workspaceCommandOrigin !==
+						(await commandOrigin(request)) ||
+					(shared && !yours(row.machineName))
+				)
+					return refused("Machine command not found for this conversation.");
+				const { status, finishedAt } = row;
+				return {
+					status: "commandEvent",
+					terminal:
+						finishedAt &&
+						(status === "done" || status === "failed" || status === "expired")
+							? {
+									event: {
+										eventId: `evt_machine_command_${row.id}`,
+										timestamp: finishedAt,
+										data: { organization_id: orgId, call_id: row.id, status },
+									},
+									call: toMachineToolCall(row),
+								}
+							: null,
 				};
 			}
 			case "read":

@@ -18,10 +18,12 @@ export function workspaceMachineBinding(
 				scope,
 				userId: accountActor.id,
 				conversationId: turn.conversationId,
+				sourceTurnId: turn.turnId,
 				tediId: started?.tedi_id,
 				api: host.machineService(),
 				signal: host.running.get(turn.turnId)?.signal,
 				onCommandPreflight,
+				subscribeCommand: (callId) => host.subscribeCommand(turn, callId),
 				waitUntil: (promise) => host.ctx.waitUntil(promise),
 				followFile: codeRun
 					? (machine, read) => {

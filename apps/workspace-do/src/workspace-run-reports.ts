@@ -1,8 +1,14 @@
 import type { WorkspaceImageAttachment } from "./attachments";
+import {
+	MACHINE_COMMAND_ANSWER_WINDOW_MS,
+	MACHINE_TOOL_CALL_CLAIM_WINDOW_MS,
+} from "@tedix/api-contract/schemas/machines";
+import { MACHINE_REQUEST_BUSY } from "@tedix/api-contract/schemas/workspace-machine";
 import { workLinkKey } from "./conversation-work";
 import type { TurnRequest, WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
+import type { MachineService } from "./machine";
 import {
 	defaultWorkspaceModelId,
 	type WorkspaceModelChoice,
@@ -22,6 +28,21 @@ import type { WorkspaceDO } from "./do";
 // D1 can refuse requests for the remainder of its ten-second resource window.
 const RUN_REPORT_RETRY_MS = 11_000;
 const RUN_REPORT_RETRIES_KEY = "run-report-retries";
+const COMMAND_SUBSCRIPTION_PREFIX = "command-subscription:";
+const COMMAND_POLL_MS = 10_000;
+const COMMAND_RETRY_MS = 30_000;
+const COMMAND_SUBSCRIPTION_MS =
+	MACHINE_TOOL_CALL_CLAIM_WINDOW_MS +
+	MACHINE_COMMAND_ANSWER_WINDOW_MS +
+	10 * 60_000;
+
+type CommandSubscription = {
+	conversationId: string;
+	sourceTurnId: string;
+	callId: string;
+	due: number;
+	expires: number;
+};
 
 interface Host {
 	readonly ctx: DurableObjectState;
@@ -38,6 +59,9 @@ interface Host {
 		now: string,
 	): string;
 	scheduleAlarm(due: number): Promise<void>;
+	machineService(): MachineService;
+	hasConversation(scope: WorkspaceScope, conversationId: string): boolean;
+	assertConversationWritable(conversationId: string): void;
 	sendTurn: WorkspaceDO["sendTurn"];
 	execute(
 		scope: WorkspaceScope,
@@ -53,6 +77,146 @@ interface Host {
 /** Replies in a conversation about a run it started, and their retries after an overload. */
 export function createWorkspaceRunReports(host: Host) {
 	const startingReports = new Set<string>();
+
+	async function subscribeCommand(
+		turn: { turnId: string; conversationId: string },
+		callId: string,
+	) {
+		const key = `${COMMAND_SUBSCRIPTION_PREFIX}${callId}`;
+		const due = Date.now() + COMMAND_POLL_MS;
+		if (!host.store.get(key))
+			host.store.put<CommandSubscription>(key, {
+				conversationId: turn.conversationId,
+				sourceTurnId: turn.turnId,
+				callId,
+				due,
+				expires: Date.now() + COMMAND_SUBSCRIPTION_MS,
+			});
+		await host.scheduleAlarm(due);
+	}
+
+	async function flushCommandReports(scope: WorkspaceScope): Promise<number> {
+		const storage = host.ctx.storage.kv;
+		let next = Infinity;
+		for (const [key, subscription] of storage.list<CommandSubscription>({
+			prefix: COMMAND_SUBSCRIPTION_PREFIX,
+		})) {
+			const { callId, conversationId, sourceTurnId, due, expires } =
+				subscription;
+			const now = Date.now();
+			const source = host.turn(sourceTurnId);
+			if (
+				now >= expires ||
+				source?.actor_kind !== "user" ||
+				source.conversation_id !== conversationId ||
+				!host.hasConversation(scope, conversationId)
+			) {
+				storage.delete(key);
+				continue;
+			}
+			const reschedule = (at: number) => {
+				storage.put(key, { ...subscription, due: at });
+				next = Math.min(next, at);
+			};
+			if (due > now) {
+				next = Math.min(next, due);
+				continue;
+			}
+			if (source.status === "running") {
+				reschedule(now + COMMAND_POLL_MS);
+				continue;
+			}
+			try {
+				const result = await host.machineService().useMachine({
+					...scope,
+					op: "pollCommandEnded",
+					callId,
+					conversationId,
+					sourceTurnId,
+					userId: source.actor_id,
+					tediId: source.tedi_id ?? undefined,
+				});
+				if (
+					result.status === "refused" &&
+					result.message === MACHINE_REQUEST_BUSY
+				) {
+					reschedule(now + COMMAND_RETRY_MS);
+					continue;
+				}
+				if (result.status !== "commandEvent") {
+					storage.delete(key);
+					continue;
+				}
+				if (!result.terminal) {
+					reschedule(now + COMMAND_POLL_MS);
+					continue;
+				}
+				const { event, call } = result.terminal;
+				if (
+					event.data.organization_id !== scope.organizationId ||
+					event.data.call_id !== callId ||
+					call.callId !== callId
+				)
+					throw new Error("Machine completion did not match the subscription");
+				// A move may have started while the authority check was in flight.
+				if (!host.hasConversation(scope, conversationId)) {
+					storage.delete(key);
+					continue;
+				}
+				host.assertConversationWritable(conversationId);
+				const turnId = `agent-run-ended:${event.eventId}`;
+				const status =
+					event.data.status === "expired"
+						? "expired before the machine picked it up"
+						: event.data.status === "failed"
+							? "failed"
+							: "ended";
+				const output = (call.error ?? call.result ?? "")
+					.trim()
+					.slice(0, 2_000)
+					.toWellFormed();
+				postNotice(
+					scope,
+					conversationId,
+					{
+						type: "agent_run.ended",
+						turnId,
+						text: `The background command on ${call.machine} ${status}.${output ? `\n\n${output}` : ""}`,
+					},
+					key,
+				);
+			} catch (error) {
+				workspaceLog.warn("Workspace command report is still queued", {
+					event: "workspace.command_report_pending",
+					error,
+					...host.diagnostics(),
+				});
+				reschedule(now + COMMAND_RETRY_MS);
+			}
+		}
+		return next;
+	}
+
+	function postNotice(
+		scope: WorkspaceScope,
+		conversationId: string,
+		event: Extract<
+			WireEventBody,
+			{ type: "agent_run.ended" | "agent_run.question" }
+		>,
+		subscriptionKey?: string,
+	) {
+		host.ctx.storage.transactionSync(() => {
+			if (!host.store.get(event.turnId)) {
+				if (!subscriptionKey)
+					host.ensureConversation(conversationId, "", new Date().toISOString());
+				host.store.put("activity-scope", scope);
+				host.events.append(conversationId, event);
+				host.store.put(event.turnId, true);
+			}
+			if (subscriptionKey) host.store.delete(subscriptionKey);
+		});
+	}
 
 	/**
 	 * The API reports on a run started from a conversation here. When the run
@@ -81,16 +245,8 @@ export function createWorkspaceRunReports(host: Host) {
 				: `agent-run-ended:${report.attemptId}`;
 		if (startingReports.has(noticeId) || host.store.get(noticeId)) return null;
 		host.store.put("activity-scope", scope);
-		const notice = (event: WireEventBody) =>
-			host.ctx.storage.transactionSync(() => {
-				host.ensureConversation(
-					report.conversationId,
-					"",
-					new Date().toISOString(),
-				);
-				host.events.append(report.conversationId, event);
-				host.store.put(noticeId, true);
-			});
+		const notice = (event: Parameters<typeof postNotice>[2]) =>
+			postNotice(scope, report.conversationId, event);
 		if (report.kind === "question") {
 			notice({
 				type: "agent_run.question",
@@ -237,6 +393,8 @@ export function createWorkspaceRunReports(host: Host) {
 
 	return {
 		reportAgentRun,
+		subscribeCommand,
+		flushCommandReports,
 		reportsRun,
 		runReportRetries,
 		queueRunReportRetry,

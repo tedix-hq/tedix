@@ -7,6 +7,10 @@
 
 import * as z from "zod";
 import {
+	type MachineCommandEndedEventSchema,
+	WorkspaceCommandOriginSchema,
+} from "./mcp-events";
+import {
 	type Machine,
 	type MachineToolCall,
 	type MachineToolCallStatus,
@@ -32,7 +36,14 @@ export const WorkspaceMachineInputSchema = z.discriminatedUnion("op", [
 		...WorkspaceMachineRequestBase,
 		op: z.literal("call"),
 		conversationId: z.string().min(1).optional(),
+		sourceTurnId: WorkspaceCommandOriginSchema.shape.sourceTurnId.optional(),
 		call: RequestMachineToolCallInputSchema,
+	}),
+	z.strictObject({
+		...WorkspaceMachineRequestBase,
+		...WorkspaceCommandOriginSchema.shape,
+		op: z.literal("pollCommandEnded"),
+		callId: z.uuid(),
 	}),
 	z.strictObject({
 		...WorkspaceMachineRequestBase,
@@ -57,4 +68,13 @@ export type WorkspaceMachineResult =
 	  }
 	| { status: "queued"; callId: string; callStatus: MachineToolCallStatus }
 	| { status: "call"; call: MachineToolCall }
+	| {
+			status: "commandEvent";
+			// The Workspace host starts its subscription at submission. A terminal
+			// event and its authorized canonical result come from the same row.
+			terminal: {
+				event: z.infer<typeof MachineCommandEndedEventSchema>;
+				call: MachineToolCall;
+			} | null;
+	  }
 	| { status: "refused"; message: string };

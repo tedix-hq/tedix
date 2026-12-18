@@ -16,6 +16,39 @@ export const McpEventKeysetCursorSchema = z.object({
 
 const OptionalIdSchema = z.string().min(1).max(128).optional();
 
+export const MACHINE_COMMAND_ENDED_EVENT = "machine.command.ended";
+
+export const WorkspaceCommandOriginSchema = z.strictObject({
+	workspaceId: z.string().min(1).max(128),
+	conversationId: z.string().min(1).max(128),
+	sourceTurnId: z.string().min(1).max(128),
+});
+
+export const PollMachineCommandEndedInputSchema =
+	WorkspaceCommandOriginSchema.extend({
+		callId: z.uuid(),
+		after: McpEventKeysetCursorSchema.nullable(),
+	});
+
+export const MachineCommandEndedEventSchema = z.object({
+	eventId: z.string(),
+	timestamp: z.string(),
+	data: z.object({
+		organization_id: z.string(),
+		call_id: z.uuid(),
+		status: z.enum(["done", "failed", "expired"]),
+	}),
+});
+
+export const PollMachineCommandEndedResultSchema = z.object({
+	events: z.array(MachineCommandEndedEventSchema).max(1),
+	after: McpEventKeysetCursorSchema,
+	hasMore: z.literal(false),
+});
+
+/** Begin at submission, including a command that finished before subscription. */
+export const MACHINE_COMMAND_START = { at: "", id: "" };
+
 export const PollHomeRunFinishedInputSchema = z.object({
 	after: McpEventKeysetCursorSchema.nullable().optional(),
 	agentSessionKey: OptionalIdSchema,

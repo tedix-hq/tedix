@@ -37,6 +37,7 @@ export function workspaceMachine(deps: {
 	/** The signed-in person who sent the turn. */
 	userId: string;
 	conversationId?: string;
+	sourceTurnId?: string;
 	/** The tedi the person addressed; its calls are queued under the tedi. */
 	tediId?: string | null;
 	api: MachineService;
@@ -44,6 +45,7 @@ export function workspaceMachine(deps: {
 	signal?: AbortSignal;
 	waitUntil?: (promise: Promise<unknown>) => void;
 	onCommandPreflight?: (ownedBySender: boolean) => void;
+	subscribeCommand?: (callId: string) => Promise<void>;
 	/** Keep a slow read attached to the turn after its sandbox code finishes. */
 	followFile?: (
 		machine: string,
@@ -168,6 +170,10 @@ export function workspaceMachine(deps: {
 			if (typeof input?.machine !== "string" || typeof input.tool !== "string")
 				throw new Error("Supply a machine name, a tool name and its input.");
 			const { machine, tool } = input;
+			const background =
+				tool === "run_command" &&
+				(input.input as { background?: unknown } | undefined)?.background ===
+					true;
 			const signal = tool === "run_command" ? deps.signal : undefined;
 			signal?.throwIfAborted();
 			const submit = () =>
@@ -176,6 +182,9 @@ export function workspaceMachine(deps: {
 					op: "call",
 					...(tool === "run_command" && deps.conversationId
 						? { conversationId: deps.conversationId }
+						: {}),
+					...(background && deps.sourceTurnId
+						? { sourceTurnId: deps.sourceTurnId }
 						: {}),
 					call: {
 						machine,
@@ -221,18 +230,18 @@ export function workspaceMachine(deps: {
 			if (signal?.aborted) stop();
 			else signal?.addEventListener("abort", stop, { once: true });
 			signal?.throwIfAborted();
-			if (
-				tool === "run_command" &&
-				(input.input as { background?: unknown } | undefined)?.background ===
-					true
-			)
+			if (background) {
+				await deps.subscribeCommand?.(queued.callId);
 				return {
 					callId: queued.callId,
 					machine,
 					tool,
 					status: queued.callStatus,
-					next: "Use read_command_output while it runs or stop_command to stop it.",
+					next: deps.subscribeCommand
+						? "This conversation will receive the final result. End the turn now; do not poll or start another command."
+						: "Use read_command_output while it runs or stop_command to stop it.",
 				};
+			}
 			const readFile = input.tool === "read_file" && deps.followFile;
 			if (readFile) {
 				const pending = async () => {

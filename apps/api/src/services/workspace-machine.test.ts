@@ -18,6 +18,8 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { expect, it, onTestFinished } from "vite-plus/test";
 import { COMPUTER_ACCESS_OFF } from "@tedix/api-contract/schemas/workspace-agent-access";
+import { installOrganizationLogFixture } from "../../test/organization-log-fixture";
+import { readStoredMachineToolInput } from "./machine-claim-round";
 import { useWorkspaceMachine } from "./workspace-machine";
 
 function setup() {
@@ -139,4 +141,81 @@ it("uses only the sender's own computer where other people can open the workspac
 		message: expect.stringContaining("does not know whose computer"),
 	});
 	expect(await call("Studio")).toMatchObject({ status: "queued" });
+});
+
+it("projects a background command event only for its exact Workspace chat origin", async () => {
+	const { sqlite, env } = setup();
+	installOrganizationLogFixture();
+	sqlite.exec(`
+		UPDATE dispatcher_health_reports SET machine_tools = '["run_command","read_command_output","stop_command"]' WHERE reporter_id = 'reporter-1';
+		UPDATE os_workspaces SET machine_access = 1;
+		INSERT INTO organization_members (id, organization_id, descope_user_id, user_id, email, role, status)
+		VALUES ('m-kai','org-1','member-kai','kai','kai@example.test','owner','active');
+	`);
+	const origin = {
+		organizationId: "org-1",
+		workspaceId: "ws-team",
+		userId: "member-robin",
+		tediId: "tedi-research",
+		conversationId: "chat-a",
+		sourceTurnId: "turn-a",
+	};
+	const queued = await useWorkspaceMachine(env, {
+		...origin,
+		op: "call",
+		call: {
+			machine: "Studio",
+			tool: "run_command",
+			input: { command: "example-cli --help", background: true },
+			replyConversationId: "home:must-not-wake",
+		},
+	});
+	if (queued.status !== "queued") throw new Error(JSON.stringify(queued));
+	const { callId } = queued;
+	const row = sqlite
+		.prepare("SELECT input FROM machine_tool_calls WHERE id = ?")
+		.get(callId) as { input: string };
+	expect(readStoredMachineToolInput(row.input)).toMatchObject({
+		input: { command: "example-cli --help", background: true },
+		workspaceCommandOrigin: expect.any(String),
+	});
+	expect(readStoredMachineToolInput(row.input)).not.toHaveProperty(
+		"replyConversationId",
+	);
+	expect(readStoredMachineToolInput(row.input).input).not.toHaveProperty(
+		"workspaceCommandOrigin",
+	);
+	const poll = (overrides: Partial<typeof origin> = {}) =>
+		useWorkspaceMachine(env, {
+			...origin,
+			...overrides,
+			callId,
+			op: "pollCommandEnded",
+		});
+	expect(await poll()).toEqual({ status: "commandEvent", terminal: null });
+	sqlite
+		.prepare(
+			"UPDATE machine_tool_calls SET status = 'done', result = ?, finished_at = ? WHERE id = ?",
+		)
+		.run("Exit code 0\nexample output", new Date().toISOString(), callId);
+	const ended = await poll();
+	expect(ended).toMatchObject({
+		status: "commandEvent",
+		terminal: {
+			event: {
+				eventId: `evt_machine_command_${callId}`,
+				data: { organization_id: "org-1", call_id: callId, status: "done" },
+			},
+			call: { result: "Exit code 0\nexample output" },
+		},
+	});
+	expect(await poll()).toEqual(ended);
+	for (const override of [
+		{ conversationId: "chat-b" },
+		{ sourceTurnId: "turn-b" },
+		{ workspaceId: "ws-private" },
+		{ userId: "member-kai" },
+		{ organizationId: "org-other" },
+	])
+		expect(await poll(override)).toMatchObject({ status: "refused" });
 });

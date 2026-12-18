@@ -1,4 +1,7 @@
-import { WORK_STATE_CHANGED_EVENT } from "@tedix/api-contract/schemas/mcp-events";
+import {
+	MACHINE_COMMAND_ENDED_EVENT,
+	WORK_STATE_CHANGED_EVENT,
+} from "@tedix/api-contract/schemas/mcp-events";
 import {
 	authorizeEventCaller,
 	eventAuthorizationError,
@@ -104,6 +107,25 @@ export async function readEventFeed(
 		}>,
 	) => events.map((event) => ({ ...event, name }));
 	try {
+		if (name === MACHINE_COMMAND_ENDED_EVENT) {
+			const { workspace_id, conversation_id, source_turn_id, call_id } = args;
+			if (!workspace_id || !conversation_id || !source_turn_id || !call_id)
+				throw InteractionEventError.invalidParams(
+					"Machine command origin is required",
+				);
+			const result = await client.mcpEvents.pollMachineCommandEnded({
+				after: cursor === null ? null : decodeKeyset("mce1", cursor),
+				workspaceId: workspace_id,
+				conversationId: conversation_id,
+				sourceTurnId: source_turn_id,
+				callId: call_id,
+			});
+			return {
+				events: named(result.events),
+				cursor: encodeKeyset("mce1", result.after),
+				hasMore: result.hasMore,
+			};
+		}
 		if (name === HOME_RUN_FINISHED_EVENT) {
 			const result = await client.mcpEvents.pollHomeRunFinished({
 				after: cursor === null ? null : decodeKeyset("hrf1", cursor),

@@ -546,7 +546,8 @@ interface Machine {
    * clean_storage {} runs Tedix retention with approval; edit_file {workspace?, folder?, path, oldText, newText, replaceAll?}; run_command {command, workspace?, folder?, timeoutSeconds?, background?};
    * push_branch {workspace?, folder?, commit, branch, remote};
    * read_command_output {callId}; stop_command {callId}.
-   * Waits a short while. status "pending" or "claimed" means the machine has not answered: read it later.
+   * A background run_command returns immediately and posts its final result in this conversation.
+   * For other calls, status "pending" or "claimed" means the machine has not answered: read it later.
    */
   call(input: { machine: string; tool: string; input?: Record<string, string | number | boolean> }): Promise<MachineCall>;
   read(input: { callId: string }): Promise<MachineCall>;

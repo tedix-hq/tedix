@@ -11,9 +11,11 @@ import { pollHomeRunFinished } from "../../services/home-run-finished";
 import { excludedAgentReviewProjectId } from "../../services/agent-review-access";
 import { mcpEventsContract } from "@tedix/api-contract/contracts/mcp-events";
 import {
+	MACHINE_COMMAND_START,
 	McpWebhookEventNameSchema,
 	UpstreamProviderEventDataSchema,
 } from "@tedix/api-contract/schemas/mcp-events";
+import { MACHINE_REQUEST_BUSY } from "@tedix/api-contract/schemas/workspace-machine";
 import {
 	claimDueMcpEventSubscriptions,
 	deleteMcpEventSubscription,
@@ -666,6 +668,60 @@ const recordWebhookDeliveryProcedure = eventsOs.recordWebhookDelivery
 	});
 
 export const mcpEventsContractRouter = eventsOs.router({
+	pollMachineCommandEnded: interactionReadOs.pollMachineCommandEnded.handler(
+		async ({ context, input }) => {
+			const organizationId = requireOrgId(context, "Machine command events");
+			const userId = context.user?.sub;
+			if (
+				!userId ||
+				context.authType !== "user" ||
+				context.tediId ||
+				context.browserAgentSeat
+			)
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Workspace chat access is required",
+				);
+			const { after, ...origin } = input;
+			const { useWorkspaceMachine } =
+				await import("../../services/workspace-machine");
+			const result = await useWorkspaceMachine(context.env, {
+				...origin,
+				organizationId,
+				userId,
+				op: "pollCommandEnded",
+			});
+			if (result.status !== "commandEvent") {
+				if (
+					result.status === "refused" &&
+					result.message === MACHINE_REQUEST_BUSY
+				)
+					throw new ORPCError("SERVICE_UNAVAILABLE");
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Machine command not found for this conversation",
+				);
+			}
+			const event = result.terminal?.event;
+			const position = event
+				? { at: event.timestamp, id: event.eventId }
+				: MACHINE_COMMAND_START;
+			if (
+				after &&
+				(after.at || after.id) &&
+				(after.id !== position.id || after.at !== position.at)
+			)
+				throw createError(
+					ErrorCodes.BAD_REQUEST,
+					"Invalid machine command cursor",
+				);
+			return {
+				events: event && after !== null && !after.id ? [event] : [],
+				after: position,
+				hasMore: false as const,
+			};
+		},
+	),
 	pollHomeRunFinished: authenticatedOs.pollHomeRunFinished
 		.use(
 			withAuthorization(

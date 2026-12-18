@@ -144,6 +144,7 @@ export async function queueMachineToolCall(
 		/** A tedi may use the write tools only in a chat with a signed-in person. */
 		tediMayWrite: boolean;
 		workspaceCommandChat?: string;
+		workspaceCommandOrigin?: string;
 		/** Set only by the workspace chat approval path. */
 		workspaceChat?: boolean;
 		input: MachineCallRequest;
@@ -388,6 +389,7 @@ export async function queueMachineToolCall(
 			...checked.input,
 			commandSession,
 			replyConversationId,
+			workspaceCommandOrigin: params.workspaceCommandOrigin,
 			approvedMachineOwner: approval?.approverId,
 		}),
 		requestedBy: { type: requester.type, id: requester.id },

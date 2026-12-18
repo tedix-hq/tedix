@@ -1,4 +1,7 @@
-import { WORK_STATE_CHANGED_EVENT } from "@tedix/api-contract/schemas/mcp-events";
+import {
+	MACHINE_COMMAND_ENDED_EVENT,
+	WORK_STATE_CHANGED_EVENT,
+} from "@tedix/api-contract/schemas/mcp-events";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { authorizeEventCaller } from "./interaction-event-auth";
 import { INTERACTION_REPLY_EVENT } from "./interaction-events";
@@ -46,6 +49,13 @@ export const UPSTREAM_READ_SCOPES = [
 ] as const;
 
 const ARGUMENT_KEYS = {
+	[MACHINE_COMMAND_ENDED_EVENT]: [
+		"organization_id",
+		"workspace_id",
+		"conversation_id",
+		"source_turn_id",
+		"call_id",
+	],
 	[LANE_REQUESTED_EVENT]: ["organization_id", "work_item_id"],
 	[HOME_RUN_FINISHED_EVENT]: [
 		"organization_id",
@@ -119,6 +129,7 @@ const ARGUMENT_VALIDATORS: Record<string, ArgumentValidator> = {
 	target_id: freeText("an id of 1 to 128 characters"),
 	agent_session_key: freeText("a key of 1 to 128 characters"),
 	conversation_id: freeText("an id of 1 to 128 characters"),
+	source_turn_id: freeText("an id of 1 to 128 characters"),
 };
 
 export function eventArguments(
@@ -138,6 +149,13 @@ export function eventArguments(
 	if (value.organization_id === undefined)
 		throw InteractionEventError.invalidParams(
 			"Missing organization_id: expected a UUID",
+		);
+	if (
+		name === MACHINE_COMMAND_ENDED_EVENT &&
+		allowed.some((key) => value[key] === undefined)
+	)
+		throw InteractionEventError.invalidParams(
+			"Supply workspace_id, conversation_id, source_turn_id and call_id",
 		);
 	const result: Record<string, string> = {};
 	for (const key of allowed) {
@@ -229,7 +247,9 @@ export function pollPage(params: Record<string, unknown>): {
 
 /** The read scopes that already gate the tools behind one event. */
 export function eventReadScopes(name: PollableEventName): readonly string[] {
-	return name === INTERACTION_REPLY_EVENT || name === HOME_RUN_FINISHED_EVENT
+	return name === INTERACTION_REPLY_EVENT ||
+		name === HOME_RUN_FINISHED_EVENT ||
+		name === MACHINE_COMMAND_ENDED_EVENT
 		? ["mcp:messaging.read", "mcp:messaging.write", "mcp:messaging.admin"]
 		: name === SKILL_RUN_FAILED_EVENT
 			? SKILL_READ_SCOPES
@@ -239,6 +259,7 @@ export function eventReadScopes(name: PollableEventName): readonly string[] {
 /** Reject a cursor this event's feed did not issue, without reading it. */
 export function assertEventCursor(name: PollableEventName, cursor: string) {
 	if (name === WORK_STATE_CHANGED_EVENT) decodeSequence(cursor);
+	else if (name === MACHINE_COMMAND_ENDED_EVENT) decodeKeyset("mce1", cursor);
 	else if (isWorkLifecycleEvent(name))
 		decodeSequence(cursor, WORK_LIFECYCLE_EVENTS[name].prefix);
 	else

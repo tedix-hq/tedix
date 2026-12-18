@@ -58,7 +58,10 @@ import { connectionInstances } from "@tedix/db/schema/connection-instances";
 import { connectionProviders } from "@tedix/db/schema/connection-providers";
 import { apps } from "@tedix/db/schema/apps";
 import { appTools } from "@tedix/db/schema/tools";
-import type { WorkspaceMachineResult } from "@tedix/api-contract/schemas/workspace-machine";
+import {
+	MACHINE_REQUEST_BUSY,
+	type WorkspaceMachineResult,
+} from "@tedix/api-contract/schemas/workspace-machine";
 import {
 	type ApprovalMode,
 	COMPUTER_ACCESS_OFF,
@@ -7982,6 +7985,110 @@ describe("approval modes and computer access", () => {
 
 		await ws.scriptMachine(own, [studio]);
 		expect((await run(ws, own, code({ command }))).held).toHaveLength(1);
+	});
+
+	test("a background command ends its turn and reports once in its own conversation after a retry", async () => {
+		const { own, ws } = await setup("private");
+		await seedWorkspaceApprovalPreference(ws, "auto");
+		const callId = crypto.randomUUID();
+		const at = new Date().toISOString();
+		const sibling = await runScriptedTurn(ws, own, "Another conversation", [
+			{ text: "Ready." },
+		]);
+		const studio = studioMachine("run_command", at);
+		const terminal: WorkspaceMachineResult = {
+			status: "commandEvent",
+			terminal: {
+				event: {
+					eventId: `evt_machine_command_${callId}`,
+					timestamp: at,
+					data: {
+						organization_id: own.organizationId,
+						call_id: callId,
+						status: "done",
+					},
+				},
+				call: {
+					callId,
+					machine: "Studio",
+					tool: "run_command",
+					status: "done",
+					createdAt: at,
+					result: "Exit code 0\nworkspace CLI proof",
+				},
+			},
+		};
+		await ws.scriptMachine(own, [
+			studio,
+			{ status: "queued", callId, callStatus: "pending" },
+			{ status: "refused", message: MACHINE_REQUEST_BUSY },
+			terminal,
+		]);
+		await scriptTool(
+			ws,
+			own,
+			`export default async env => env.machine.call({
+			machine: "Studio", tool: "run_command",
+			input: { command: "example-cli --help", background: true }
+		})`,
+			"Queued the CLI.",
+		);
+		const origin = await sendUserTurn(
+			ws,
+			own,
+			"Run the coding CLI and let me know when it ends.",
+		);
+		await ws.awaitTurn(own, origin.turnId, 20_000);
+		const calls = () => ws.readMachineCalls(own);
+		expectMatch(await calls(), {
+			op: "call",
+			conversationId: origin.conversationId,
+			sourceTurnId: origin.turnId,
+			call: expect.objectContaining({ tool: "run_command" }),
+		});
+		expect(
+			(await calls()).filter(
+				(call) => call.op === "read" || call.op === "pollCommandEnded",
+			),
+		).toEqual([]);
+		const notices = async (conversationId: string) =>
+			ofType(await ws.readEvents(own, { conversationId }), "agent_run.ended");
+		const key = `command-subscription:${callId}`;
+		const alarm = async (replay?: Record<string, unknown>) => {
+			const saved = await runInDurableObject(ws, async (_instance, state) => {
+				const current =
+					replay ?? state.storage.kv.get<Record<string, unknown>>(key);
+				if (current) state.storage.kv.put(key, { ...current, due: 0 });
+				await state.storage.setAlarm(Date.now() + 1_000);
+				return current;
+			});
+			expect(await runDurableObjectAlarm(ws)).toBe(true);
+			return saved;
+		};
+		expect((await calls()).map((call) => call.op)).toEqual(["list", "call"]);
+		const saved = await alarm();
+		expect(await notices(origin.conversationId)).toEqual([]);
+		await alarm();
+		await ws.scriptMachine(own, [terminal]);
+		await alarm(saved);
+		expect(await notices(origin.conversationId)).toEqual([
+			expect.objectContaining({
+				text: expect.stringContaining("workspace CLI proof"),
+			}),
+		]);
+		expect(await notices(sibling.conversationId)).toEqual([]);
+		expect(
+			(await calls()).filter((call) => call.op === "pollCommandEnded"),
+		).toEqual(
+			Array.from({ length: 3 }, () =>
+				expect.objectContaining({
+					callId,
+					sourceTurnId: origin.turnId,
+					conversationId: origin.conversationId,
+					userId: "u1",
+				}),
+			),
+		);
 	});
 
 	test("chat Stop requests cancellation of the command running for that turn", async () => {

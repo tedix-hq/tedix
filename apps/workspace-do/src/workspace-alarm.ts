@@ -51,7 +51,7 @@ interface Host {
 	>;
 	readonly runReports: Pick<
 		ReturnType<typeof createWorkspaceRunReports>,
-		"retryRunReports" | "runReportRetries"
+		"retryRunReports" | "runReportRetries" | "flushCommandReports"
 	>;
 	readonly transfers: Pick<
 		ReturnType<typeof createWorkspaceOutputTransfers>,
@@ -121,6 +121,9 @@ export function createWorkspaceAlarm(host: Host) {
 				await host.queue.startQueuedMessage(scope, row.conversation_id);
 		if (scope) await host.chatSchedules.deliverChatSchedules(scope);
 		if (scope) host.runReports.retryRunReports(scope);
+		const nextCommandReport = scope
+			? await host.runReports.flushCommandReports(scope)
+			: Infinity;
 		const pendingWorkReports =
 			scope &&
 			(await host.conversationWork
@@ -152,6 +155,7 @@ export function createWorkspaceAlarm(host: Host) {
 		);
 		if (
 			pendingWorkReports ||
+			Number.isFinite(nextCommandReport) ||
 			Number.isFinite(nextReportRetry) ||
 			host.store.get<string>("pending-activity-push") ||
 			host.running.size > 0 ||
@@ -170,7 +174,11 @@ export function createWorkspaceAlarm(host: Host) {
 			host.activity.usageUnpublished()
 		) {
 			await host.scheduleAlarm(
-				Math.min(nextReportRetry, Date.now() + host.keepaliveMs),
+				Math.min(
+					nextCommandReport,
+					nextReportRetry,
+					Date.now() + host.keepaliveMs,
+				),
 			);
 			return;
 		}

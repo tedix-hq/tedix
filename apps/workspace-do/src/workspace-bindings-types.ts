@@ -73,6 +73,10 @@ export interface WorkspaceBindingHost {
 		staging?: StagedCapture,
 	): TenantDataPort;
 	machineService(): MachineService;
+	subscribeCommand(
+		turn: { turnId: string; conversationId: string },
+		callId: string,
+	): Promise<void>;
 	followFile(
 		turnId: string,
 		conversationId: string,

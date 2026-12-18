@@ -60,6 +60,11 @@ function fakeApi(selectedOrg: string) {
 	}));
 	return {
 		mcpEvents: {
+			pollMachineCommandEnded: vi.fn(async () => ({
+				events: [],
+				after: { at: "", id: "" },
+				hasMore: false,
+			})),
 			pollHomeRunFinished: vi.fn(async () => ({
 				events: [],
 				after: { at: "", id: "" },
@@ -175,6 +180,36 @@ function poll(params: Record<string, unknown>) {
 		authorize: authorize as never,
 	});
 }
+
+it("polls a machine event only with the exact chat and call filters", async () => {
+	const args = {
+		organization_id: ORG_A,
+		workspace_id: ORG_B,
+		conversation_id: "chat-a",
+		source_turn_id: "turn-a",
+		call_id: ITEM,
+	};
+	await expect(
+		poll({
+			name: "machine.command.ended",
+			arguments: { ...args, source_turn_id: undefined },
+		}),
+	).rejects.toMatchObject({ code: -32602 });
+	expect(authorize).not.toHaveBeenCalled();
+	const result = await poll({ name: "machine.command.ended", arguments: args });
+	await poll({
+		name: "machine.command.ended",
+		arguments: args,
+		cursor: result.cursor,
+	});
+	expect(api.mcpEvents.pollMachineCommandEnded).toHaveBeenCalledWith({
+		workspaceId: ORG_B,
+		conversationId: "chat-a",
+		sourceTurnId: "turn-a",
+		callId: ITEM,
+		after: { at: "", id: "" },
+	});
+});
 
 describe("events/poll over the Work ledger", () => {
 	it("binds every poll to the organization named in the arguments", async () => {

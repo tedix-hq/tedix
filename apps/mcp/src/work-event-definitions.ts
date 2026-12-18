@@ -1,4 +1,5 @@
 import {
+	MACHINE_COMMAND_ENDED_EVENT,
 	WORK_STATE_CHANGED_EVENT,
 	WorkStateChangeSchema,
 } from "@tedix/api-contract/schemas/mcp-events";
@@ -301,6 +302,35 @@ export const workInteractionRequestedEventDefinition = {
 
 export const pollableEventDefinitions = [
 	{
+		name: MACHINE_COMMAND_ENDED_EVENT,
+		description: `A background command started in the authenticated person's Workspace chat ended. Requires the exact call, workspace, conversation and source turn. ${NOTICE}`,
+		delivery: ["poll"],
+		inputSchema: objectSchema(
+			{
+				organization_id: organizationProperty,
+				workspace_id: idProperty,
+				conversation_id: { type: "string", minLength: 1, maxLength: 128 },
+				source_turn_id: { type: "string", minLength: 1, maxLength: 128 },
+				call_id: idProperty,
+			},
+			[
+				"organization_id",
+				"workspace_id",
+				"conversation_id",
+				"source_turn_id",
+				"call_id",
+			],
+		),
+		payloadSchema: objectSchema(
+			{
+				organization_id: organizationProperty,
+				call_id: idProperty,
+				status: { type: "string", enum: ["done", "failed", "expired"] },
+			},
+			["organization_id", "call_id", "status"],
+		),
+	},
+	{
 		...workInteractionRequestedEventDefinition,
 		name: LANE_REQUESTED_EVENT,
 		inputSchema: objectSchema(
@@ -354,6 +384,7 @@ export const pollableEventDefinitions = [
 
 export type PollableEventName =
 	| typeof HOME_RUN_FINISHED_EVENT
+	| typeof MACHINE_COMMAND_ENDED_EVENT
 	| typeof INTERACTION_REPLY_EVENT
 	| typeof WORK_STATE_CHANGED_EVENT
 	| WorkLifecycleEventName

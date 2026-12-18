@@ -3,6 +3,8 @@ import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import { baseErrors } from "../errors";
 import {
+	PollMachineCommandEndedInputSchema,
+	PollMachineCommandEndedResultSchema,
 	PollHomeRunFinishedInputSchema,
 	PollHomeRunFinishedResultSchema,
 	ClaimDueMcpEventWebhooksInputSchema,
@@ -38,6 +40,16 @@ export const mcpEventsContract = oc
 	.route({ tags: ["mcp-events"], prefix: "/mcp-events" })
 	.errors(baseErrors)
 	.router({
+		pollMachineCommandEnded: oc
+			.route({
+				method: "POST",
+				path: "/machine-command/poll",
+				summary:
+					"Poll completion of one background command from Workspace chat",
+				mcp: { scope: "mcp:messaging.read" },
+			})
+			.input(PollMachineCommandEndedInputSchema)
+			.output(PollMachineCommandEndedResultSchema),
 		pollHomeRunFinished: oc
 			.route({
 				method: "POST",

@@ -1,4 +1,5 @@
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
+import { MACHINE_COMMAND_ENDED_EVENT } from "@tedix/api-contract/schemas/mcp-events";
 import { MCP_MODERN_PROTOCOL_VERSION } from "@tedix/mcp-shared/protocol";
 import { isServiceBinding } from "@tedix/worker-kit/request-auth";
 import {
@@ -181,6 +182,7 @@ export async function maybeHandleInteractionEvents(
 							...(webhooksEnabled &&
 							event.name !== interactionReplyEventDefinition.name &&
 							event.name !== "lane.requested" &&
+							event.name !== MACHINE_COMMAND_ENDED_EVENT &&
 							!event.delivery.includes("webhook")
 								? ["webhook"]
 								: []),

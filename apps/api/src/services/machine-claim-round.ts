@@ -141,10 +141,12 @@ export function readStoredMachineToolInput(stored: string): {
 	input: MachineToolInput;
 	commandSession?: string;
 	replyConversationId?: string;
+	workspaceCommandOrigin?: string;
 } {
 	const {
 		commandSession,
 		replyConversationId,
+		workspaceCommandOrigin,
 		approvedMachineOwner: _approvedMachineOwner,
 		...input
 	} = JSON.parse(stored) as MachineToolInput;
@@ -152,5 +154,8 @@ export function readStoredMachineToolInput(stored: string): {
 		input,
 		...(typeof commandSession === "string" ? { commandSession } : {}),
 		...(typeof replyConversationId === "string" ? { replyConversationId } : {}),
+		...(typeof workspaceCommandOrigin === "string"
+			? { workspaceCommandOrigin }
+			: {}),
 	};
 }

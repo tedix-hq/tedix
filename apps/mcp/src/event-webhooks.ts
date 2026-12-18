@@ -1,4 +1,5 @@
 import { getInternalApiClient } from "@tedix/api-client/internal";
+import { MACHINE_COMMAND_ENDED_EVENT } from "@tedix/api-contract/schemas/mcp-events";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	authorizeEventCaller,
@@ -191,13 +192,18 @@ function sortedArguments(args: Record<string, string>): [string, string][] {
 
 type LedgerWebhookEventName = Exclude<
 	PollableEventName,
-	typeof INTERACTION_REPLY_EVENT | "lane.requested"
+	| typeof INTERACTION_REPLY_EVENT
+	| "lane.requested"
+	| typeof MACHINE_COMMAND_ENDED_EVENT
 >;
 
 function eventName(params: Record<string, unknown>): LedgerWebhookEventName {
 	if (!isPollableEvent(params.name) || params.name === INTERACTION_REPLY_EVENT)
 		throw InteractionEventError.unknownEvent();
-	if (params.name === "lane.requested")
+	if (
+		params.name === "lane.requested" ||
+		params.name === MACHINE_COMMAND_ENDED_EVENT
+	)
 		throw InteractionEventError.webhookUnsupported();
 	return params.name;
 }

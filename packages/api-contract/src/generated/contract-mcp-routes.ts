@@ -867,6 +867,7 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	"mcpCredentials/listServers": { hidden: true },
 	"mcpCredentials/resolve": { hidden: true },
 	"mcpEval/run": { audience: "platform" },
+	"mcpEvents/pollMachineCommandEnded": { scope: "mcp:messaging.read" },
 	"mcpEvents/pollHomeRunFinished": { scope: "mcp:messaging.read" },
 	"mcpEvents/pollWorkStateChanges": { scope: "mcp:work.read" },
 	"mcpEvents/pollWorkLifecycleEvents": { scope: "mcp:work.read" },
