@@ -303,50 +303,54 @@ export async function readAttentionSources(
 			recent: activity?.recent ?? 0,
 		};
 	});
+	const waitingLimit = 100;
+	const waiting = userId
+		? await db
+				.select({
+					id: workInteractions.id,
+					subject:
+						sql<string>`coalesce((SELECT 'Outbound · ' || coalesce(${jsonRead(db, sql`w.metadata`, ["outbound", "draft", "subject"])}, w.title) FROM work_items w WHERE w.org_id=${workInteractions.orgId} AND w.id=${workInteractions.workItemId} AND ${jsonRead(db, sql`w.metadata`, ["outbound", "interactionId"])}=${workInteractions.id}), ${workInteractions.subject})`.as(
+							"outbound_subject",
+						),
+					prompt:
+						sql<string>`coalesce((SELECT coalesce(${jsonRead(db, sql`w.metadata`, ["outbound", "review", "notes"])}, ${jsonRead(db, sql`w.metadata`, ["outbound", "draft", "reasoning"])}) FROM work_items w WHERE w.org_id=${workInteractions.orgId} AND w.id=${workInteractions.workItemId} AND ${jsonRead(db, sql`w.metadata`, ["outbound", "interactionId"])}=${workInteractions.id}), ${workInteractions.prompt})`.as(
+							"outbound_note",
+						),
+					createdAt: workInteractions.createdAt,
+					workItemId: workInteractions.workItemId,
+					creatorSession: workInteractions.creatorExternalSessionKey,
+					projectId: sql<
+						string | null
+					>`(SELECT w.project_id FROM work_items w WHERE w.org_id=${workInteractions.orgId} AND w.id=${workInteractions.workItemId})`.as(
+						"handoff_project_id",
+					),
+				})
+				.from(workInteractions)
+				.where(
+					and(
+						eq(workInteractions.orgId, orgId),
+						eq(workInteractions.targetType, "user"),
+						eq(workInteractions.targetId, userId),
+						eq(workInteractions.status, "open"),
+						sql`(${coreStore(db) === "postgres" ? sql`jsonb_typeof(${jsonRead(db, workInteractions.metadata, ["laneHandoff"], "json")})` : sql`json_type(${workInteractions.metadata},'$.laneHandoff')`}='object' OR ${coreStore(db) === "postgres" ? sql`jsonb_typeof(${jsonRead(db, workInteractions.metadata, ["followThrough", "laneHandoff"], "json")})` : sql`json_type(${workInteractions.metadata},'$.followThrough.laneHandoff')`}='object' OR EXISTS (SELECT 1 FROM work_items w WHERE w.org_id=${workInteractions.orgId} AND w.id=${workInteractions.workItemId} AND w.work_kind='outbound' AND ${jsonRead(db, sql`w.metadata`, ["outbound", "interactionId"])}=${workInteractions.id} AND ${jsonRead(db, sql`w.metadata`, ["outbound", "status"])} IN ('waiting_on_you','send_unknown')))`,
+						sql`coalesce(${jsonRead(db, workInteractions.metadata, ["followThrough", "snoozedUntil"])},'')<=${new Date().toISOString()}`,
+						sql`(${workInteractions.expiresAt} IS NULL OR ${workInteractions.expiresAt}>${new Date().toISOString()})`,
+						sql`NOT EXISTS (SELECT 1 FROM work_items w WHERE w.org_id=${workInteractions.orgId} AND w.id=${workInteractions.workItemId} AND w.disposition IN ('completed','cancelled'))`,
+					),
+				)
+				.orderBy(desc(workInteractions.createdAt), workInteractions.id)
+				.limit(waitingLimit + 1)
+		: [];
 	return {
 		projects: projectRows.slice(0, 200),
-		waiting: userId
-			? await db
-					.select({
-						id: workInteractions.id,
-						subject:
-							sql<string>`coalesce((SELECT 'Outbound · ' || coalesce(${jsonRead(db, sql`w.metadata`, ["outbound", "draft", "subject"])}, w.title) FROM work_items w WHERE w.org_id=${workInteractions.orgId} AND w.id=${workInteractions.workItemId} AND ${jsonRead(db, sql`w.metadata`, ["outbound", "interactionId"])}=${workInteractions.id}), ${workInteractions.subject})`.as(
-								"outbound_subject",
-							),
-						prompt:
-							sql<string>`coalesce((SELECT coalesce(${jsonRead(db, sql`w.metadata`, ["outbound", "review", "notes"])}, ${jsonRead(db, sql`w.metadata`, ["outbound", "draft", "reasoning"])}) FROM work_items w WHERE w.org_id=${workInteractions.orgId} AND w.id=${workInteractions.workItemId} AND ${jsonRead(db, sql`w.metadata`, ["outbound", "interactionId"])}=${workInteractions.id}), ${workInteractions.prompt})`.as(
-								"outbound_note",
-							),
-						createdAt: workInteractions.createdAt,
-						workItemId: workInteractions.workItemId,
-						creatorSession: workInteractions.creatorExternalSessionKey,
-						projectId: sql<
-							string | null
-						>`(SELECT w.project_id FROM work_items w WHERE w.org_id=${workInteractions.orgId} AND w.id=${workInteractions.workItemId})`.as(
-							"handoff_project_id",
-						),
-					})
-					.from(workInteractions)
-					.where(
-						and(
-							eq(workInteractions.orgId, orgId),
-							eq(workInteractions.targetType, "user"),
-							eq(workInteractions.targetId, userId),
-							eq(workInteractions.status, "open"),
-							sql`(${coreStore(db) === "postgres" ? sql`jsonb_typeof(${jsonRead(db, workInteractions.metadata, ["laneHandoff"], "json")})` : sql`json_type(${workInteractions.metadata},'$.laneHandoff')`}='object' OR ${coreStore(db) === "postgres" ? sql`jsonb_typeof(${jsonRead(db, workInteractions.metadata, ["followThrough", "laneHandoff"], "json")})` : sql`json_type(${workInteractions.metadata},'$.followThrough.laneHandoff')`}='object' OR EXISTS (SELECT 1 FROM work_items w WHERE w.org_id=${workInteractions.orgId} AND w.id=${workInteractions.workItemId} AND w.work_kind='outbound' AND ${jsonRead(db, sql`w.metadata`, ["outbound", "interactionId"])}=${workInteractions.id} AND ${jsonRead(db, sql`w.metadata`, ["outbound", "status"])} IN ('waiting_on_you','send_unknown')))`,
-							sql`coalesce(${jsonRead(db, workInteractions.metadata, ["followThrough", "snoozedUntil"])},'')<=${new Date().toISOString()}`,
-							sql`(${workInteractions.expiresAt} IS NULL OR ${workInteractions.expiresAt}>${new Date().toISOString()})`,
-							sql`NOT EXISTS (SELECT 1 FROM work_items w WHERE w.org_id=${workInteractions.orgId} AND w.id=${workInteractions.workItemId} AND w.disposition IN ('completed','cancelled'))`,
-						),
-					)
-					.limit(100)
-			: [],
+		waiting: waiting.slice(0, waitingLimit),
 		attempts: attempts.slice(0, 200),
 		backlog: backlog.slice(0, 100),
 		skills: skills.slice(0, 100),
 		runs: runs.slice(0, 100),
 		truncated:
 			projectRows.length > 200 ||
+			waiting.length > waitingLimit ||
 			attempts.length > 200 ||
 			backlog.length > 100 ||
 			skills.length > 100 ||

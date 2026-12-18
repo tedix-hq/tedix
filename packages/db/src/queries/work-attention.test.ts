@@ -145,6 +145,52 @@ it("scopes Attention reads and project matches to the organization through the D
 	).toBe("old-red");
 });
 
+it("returns the newest 100 waiting interactions and reports overflow", async () => {
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	sqlite.exec(
+		"INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,status) VALUES ('member','org-example','person','provider-person','person@example.test','active')",
+	);
+	const db = createDbQueryClient(createD1Facade(sqlite));
+	const addWaiting = (id: string, createdAt: string) =>
+		db.insert(workInteractions).values({
+			id,
+			createdAt,
+			orgId: "org-example",
+			projectId: "project-example",
+			kind: "coordination",
+			subject: "Decision",
+			prompt: "Choose next step",
+			creatorType: "system",
+			creatorId: "tedix",
+			targetType: "user",
+			targetId: "person",
+			metadata: { laneHandoff: {} },
+		});
+	const oldest = "2026-11-20T00:00:00.000Z";
+	const readWaiting = () =>
+		readAttentionSources(db, "org-example", oldest, undefined, "person");
+	const tiedIds = Array.from(
+		{ length: 99 },
+		(_, index) => `ask-${String(index).padStart(2, "0")}`,
+	);
+	await addWaiting("oldest", oldest);
+	for (const id of tiedIds.toReversed()) {
+		await addWaiting(id, "2026-11-21T00:00:00.000Z");
+	}
+
+	const atLimit = await readWaiting();
+	expect(atLimit.waiting.map((row) => row.id)).toEqual([...tiedIds, "oldest"]);
+	expect(atLimit.truncated).toBe(false);
+
+	await addWaiting("newest", "2026-11-22T00:00:00.000Z");
+	const overLimit = await readWaiting();
+	expect(overLimit.waiting.map((row) => row.id)).toEqual([
+		"newest",
+		...tiedIds,
+	]);
+	expect(overLimit.truncated).toBe(true);
+});
+
 it("seeks latest heartbeats per Work Item without scanning Attempt history", async () => {
 	const sqlite = seededAttemptSqlite();
 	let query = "";
