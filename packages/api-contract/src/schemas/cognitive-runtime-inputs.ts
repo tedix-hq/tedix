@@ -106,7 +106,7 @@ export const StreamEventsInputSchema = z.object({
 });
 export type StreamEventsInput = z.infer<typeof StreamEventsInputSchema>;
 
-export const ListApprovalsInputSchema = z.object({
+export const ListApprovalsInputSchema = z.strictObject({
 	tediId: z.string(),
 	status: TediApprovalStatusSchema.optional(),
 	limit: z.number().int().positive().max(500).optional(),
@@ -188,7 +188,7 @@ export const RuntimeEventCursorSchema = z
 		message: "Invalid runtime event cursor",
 	});
 
-export const ListConversationsInputSchema = z.object({
+export const ListConversationsInputSchema = z.strictObject({
 	tediId: z.string(),
 	limit: z.number().int().positive().max(500).optional(),
 	cursor: RuntimeEventCursorSchema.optional(),
@@ -214,7 +214,7 @@ export const GetRuntimeStatusInputSchema = z.object({
 });
 export type GetRuntimeStatusInput = z.infer<typeof GetRuntimeStatusInputSchema>;
 
-export const ListRuntimeEventsInputSchema = z.object({
+export const ListRuntimeEventsInputSchema = z.strictObject({
 	tediId: z.string(),
 	conversationId: z.string().optional(),
 	runId: z.string().optional(),
@@ -256,7 +256,7 @@ export type RecordRuntimeEventInput = z.infer<
 	typeof RecordRuntimeEventInputSchema
 >;
 
-export const ListArtifactsInputSchema = z.object({
+export const ListArtifactsInputSchema = z.strictObject({
 	tediId: z.string(),
 	conversationId: z.string().optional(),
 	runId: z.string().optional(),

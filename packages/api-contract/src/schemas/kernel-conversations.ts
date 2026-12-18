@@ -165,7 +165,7 @@ export const HomeMessageSchema = z.object({
 });
 export type HomeMessage = z.infer<typeof HomeMessageSchema>;
 
-export const ListHomeConversationsInputSchema = z.object({
+export const ListHomeConversationsInputSchema = z.strictObject({
 	organizationId: z.string().optional(),
 	conversationId: z
 		.string()

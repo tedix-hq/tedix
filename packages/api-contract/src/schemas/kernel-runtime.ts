@@ -356,7 +356,7 @@ export const HomeReadOnlyAppSchema = z.object({
 	tools: z.array(HomeReadOnlyToolSchema),
 });
 
-export const ListHomeReadOnlyToolsInputSchema = z.object({
+export const ListHomeReadOnlyToolsInputSchema = z.strictObject({
 	organizationId: z
 		.string()
 		.optional()
