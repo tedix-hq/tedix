@@ -609,6 +609,44 @@ export interface ResolvedWorkspaceFiles {
 	platformFiles: Record<string, string>;
 }
 
+function readCronTemplates(
+	cronPolicy: unknown,
+): PolicyPackCronTemplate[] | undefined {
+	let policy = cronPolicy;
+	if (typeof cronPolicy === "string") {
+		try {
+			policy = JSON.parse(cronPolicy);
+		} catch {
+			return undefined;
+		}
+	}
+
+	if (!policy || typeof policy !== "object" || !("cronTemplates" in policy)) {
+		return undefined;
+	}
+
+	const { cronTemplates } = policy;
+	if (!Array.isArray(cronTemplates)) return undefined;
+
+	for (const template of cronTemplates) {
+		if (!template || typeof template !== "object") return undefined;
+
+		const { name, schedule, event, message } = template as Record<
+			string,
+			unknown
+		>;
+		if (
+			typeof name !== "string" ||
+			typeof schedule !== "string" ||
+			typeof event !== "string" ||
+			typeof message !== "string"
+		) {
+			return undefined;
+		}
+	}
+	return cronTemplates;
+}
+
 /**
  * Resolve the complete set of workspace files for a tedi.
  *
@@ -703,21 +741,13 @@ Focus exclusively on fixing broken patterns and recovering from failures. Do NOT
 
 	// --- Platform files (always overwrite on cold boot) ---
 
-	const rawCronPolicy = policyPackDef?.cronPolicy;
-	const parsedCronPolicy =
-		typeof rawCronPolicy === "string"
-			? (JSON.parse(rawCronPolicy) as {
-					cronTemplates?: PolicyPackCronTemplate[];
-				})
-			: (rawCronPolicy as
-					| { cronTemplates?: PolicyPackCronTemplate[] }
-					| undefined);
-	const cronTemplates = parsedCronPolicy?.cronTemplates;
-
 	const heartbeatOverride = getOverride(pFiles, "heartbeat");
 	const heartbeatContent = heartbeatOverride
 		? render(heartbeatOverride)
-		: generateHeartbeatMd(cronTemplates, expertise);
+		: generateHeartbeatMd(
+				readCronTemplates(policyPackDef?.cronPolicy),
+				expertise,
+			);
 
 	return {
 		workspaceFiles: {
