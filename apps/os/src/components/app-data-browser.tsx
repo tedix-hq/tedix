@@ -60,7 +60,7 @@ function saveFile(file: File) {
 	anchor.href = url;
 	anchor.download = file.name;
 	anchor.click();
-	URL.revokeObjectURL(url);
+	setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function exportFileName(title: string, source: Source) {
