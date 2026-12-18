@@ -58,6 +58,7 @@ export function ComparisonHeader({
 						type="text"
 						defaultValue={query ?? ""}
 						placeholder="Refine search…"
+						aria-label="Refine search"
 						className="min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 py-1 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
 						disabled={isRefining}
 					/>
@@ -65,6 +66,7 @@ export function ComparisonHeader({
 						type="submit"
 						size="sm"
 						disabled={isRefining}
+						aria-label={isRefining ? "Searching" : "Search"}
 						className="shrink-0 gap-1"
 					>
 						{isRefining ? (
