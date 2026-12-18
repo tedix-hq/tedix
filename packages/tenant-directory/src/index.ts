@@ -72,7 +72,15 @@ export interface BuildSurfaceUrlOptions {
 
 /** Canonical platform domain for a deployed Worker environment. */
 export function platformDomainForEnvironment(environment: string): string {
-	return environment === "production" ? "tedix.dev" : "tedix.tech";
+	return environment === "production" ? DEFAULT_PLATFORM_DOMAIN : "tedix.tech";
+}
+
+/** Build the HTTPS origin for a service on the platform or for its apex. */
+export function buildPlatformOrigin(
+	service?: string,
+	platformDomain = DEFAULT_PLATFORM_DOMAIN,
+): string {
+	return `https://${service ? `${service}.` : ""}${platformDomain}`;
 }
 
 /**

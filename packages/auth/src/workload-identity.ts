@@ -1,3 +1,4 @@
+import { buildPlatformOrigin } from "@tedix/tenant-directory";
 import { decodeTokenUnsafe } from "./jwt.ts";
 import { descopeFetch } from "./descope-fetch.ts";
 import { hasResourceAudience } from "./resource-audience.ts";
@@ -7,8 +8,7 @@ export const GITHUB_ACTIONS_OIDC_ISSUER =
 	"https://token.actions.githubusercontent.com";
 export const GITHUB_ACTIONS_OIDC_JWKS_URL =
 	"https://token.actions.githubusercontent.com/.well-known/jwks";
-export const TEDIX_EXTERNAL_AGENT_WORKLOAD_AUDIENCE =
-	"https://api.tedix.dev/external-agent/session-exchange";
+export const TEDIX_EXTERNAL_AGENT_WORKLOAD_AUDIENCE = `${buildPlatformOrigin("api")}/external-agent/session-exchange`;
 const GRANT_ISSUER = "tedix:api";
 const GRANT_AUDIENCE = "tedix:mcp-edge-workload-exchange";
 const GRANT_TYPE = "tedix.external-agent.workload-grant";

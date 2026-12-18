@@ -13,8 +13,9 @@ import {
 	weigh,
 } from "./learn-profile-workstreams";
 import type { Meter } from "./learn-profile-model";
+import { DEFAULT_OS_ORIGIN } from "./os-config";
 
-export const OS_URL = "https://os.tedix.dev";
+export const OS_URL = DEFAULT_OS_ORIGIN;
 const osUrl = () => process.env.TEDIX_OS_URL?.trim() || OS_URL;
 
 const DOC_TITLE = "What Tedix knows about you";

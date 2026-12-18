@@ -1,4 +1,5 @@
 import { isClientIdMetadataDocumentUrl } from "@tedix/api-contract/schemas/mcp-grant";
+import { buildPlatformOrigin } from "@tedix/tenant-directory";
 
 /**
  * Registration-method classification for callers of Tedix MCP resources.
@@ -11,6 +12,9 @@ import { isClientIdMetadataDocumentUrl } from "@tedix/api-contract/schemas/mcp-g
  * - any other interactive OAuth client id is the DCR compatibility cohort.
  */
 
+const OS_ORIGIN = buildPlatformOrigin("os");
+const API_ORIGIN = buildPlatformOrigin("api");
+
 /**
  * OAuth Client ID Metadata Document (CIMD) identity for the Tedix CLI. CIMD is
  * an IETF Internet-Draft and is distinct from RFC 9728 protected-resource
@@ -18,26 +22,20 @@ import { isClientIdMetadataDocumentUrl } from "@tedix/api-contract/schemas/mcp-g
  * One HTTPS identity works across every tenant resource without creating a
  * fresh DCR client for each login.
  */
-export const TEDIX_CLI_OAUTH_CLIENT_ID =
-	"https://os.tedix.dev/.well-known/oauth-client/tedix-cli.json";
+export const TEDIX_CLI_OAUTH_CLIENT_ID = `${OS_ORIGIN}/.well-known/oauth-client/tedix-cli.json`;
 
-export const TEDIX_DEVIN_OAUTH_CLIENT_ID =
-	"https://os.tedix.dev/.well-known/oauth-client/devin.json";
+export const TEDIX_DEVIN_OAUTH_CLIENT_ID = `${OS_ORIGIN}/.well-known/oauth-client/devin.json`;
 
 /** OpenCode cannot fall back to dynamic registration here; its MCP config names this CIMD id. */
-export const TEDIX_OPENCODE_OAUTH_CLIENT_ID =
-	"https://os.tedix.dev/.well-known/oauth-client/opencode.json";
+export const TEDIX_OPENCODE_OAUTH_CLIENT_ID = `${OS_ORIGIN}/.well-known/oauth-client/opencode.json`;
 /** OpenCode's default MCP OAuth loopback callback. */
 export const TEDIX_OPENCODE_OAUTH_REDIRECT_URI =
 	"http://127.0.0.1:19876/mcp/oauth/callback";
 
 /** Stable CIMD identity used for catalog-bound outbound MCP connections. */
-export const TEDIX_OUTBOUND_MCP_OAUTH_CLIENT_ID =
-	"https://api.tedix.dev/.well-known/oauth-client/tedix-mcp.json";
-export const TEDIX_OUTBOUND_MCP_OAUTH_REDIRECT_URI =
-	"https://api.tedix.dev/oauth/mcp/callback";
-export const TEDIX_CLI_OAUTH_REDIRECT_URI =
-	"https://os.tedix.dev/cli/oauth/callback";
+export const TEDIX_OUTBOUND_MCP_OAUTH_CLIENT_ID = `${API_ORIGIN}/.well-known/oauth-client/tedix-mcp.json`;
+export const TEDIX_OUTBOUND_MCP_OAUTH_REDIRECT_URI = `${API_ORIGIN}/oauth/mcp/callback`;
+export const TEDIX_CLI_OAUTH_REDIRECT_URI = `${OS_ORIGIN}/cli/oauth/callback`;
 
 const TEDIX_CLI_RELAY_STATE_RE = /^[A-Za-z0-9_-]{1,180}$/;
 

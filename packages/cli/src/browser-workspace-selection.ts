@@ -1,7 +1,8 @@
 import * as http from "node:http";
 import { renderLoopbackPage } from "./loopback-page";
+import { DEFAULT_OS_ORIGIN } from "./os-config";
 
-const DEFAULT_SELECTION_URL = "https://os.tedix.dev/cli/login";
+const DEFAULT_SELECTION_URL = `${DEFAULT_OS_ORIGIN}/cli/login`;
 // The browser now includes permission review and multiple organization choices.
 const DEFAULT_TIMEOUT_MS = 600_000;
 const ORGANIZATION_SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,98}[a-z0-9])?$/;

@@ -1,6 +1,17 @@
-export const SESSION_BROKER_ORIGIN = "https://auth.tedix.dev";
+import {
+	buildPlatformOrigin,
+	platformDomainForEnvironment,
+} from "@tedix/tenant-directory";
+
+const PRODUCTION_PLATFORM_DOMAIN = platformDomainForEnvironment("production");
+const MANAGED_PLATFORM_DOMAINS = [
+	PRODUCTION_PLATFORM_DOMAIN,
+	platformDomainForEnvironment("development"),
+];
+
+export const SESSION_BROKER_ORIGIN = buildPlatformOrigin("auth");
 export const SESSION_BROKER_AUTHORIZE_PATH = "/tedix/session/authorize";
-export const SESSION_BROKER_LOGIN_ORIGIN = "https://os.tedix.dev";
+export const SESSION_BROKER_LOGIN_ORIGIN = buildPlatformOrigin("os");
 export const SESSION_BROKER_LOGIN_PATH = "/login";
 // The intent may pause once for an interactive sign-in. Authorization codes
 // remain short-lived; the longer opaque intent contains no credential.
@@ -316,9 +327,11 @@ function isOriginAllowedForSurface(
 	const hostname = new URL(origin).hostname;
 	switch (surface) {
 		case "cli":
-			return hostname === "os.tedix.dev" || hostname === "os.tedix.tech";
+			return MANAGED_PLATFORM_DOMAINS.some(
+				(platformDomain) => hostname === `os.${platformDomain}`,
+			);
 		case "docs": {
-			for (const platformDomain of ["tedix.dev", "tedix.tech"] as const) {
+			for (const platformDomain of MANAGED_PLATFORM_DOMAINS) {
 				if (
 					hostname === `docs.${platformDomain}` ||
 					hostname === `docs-internal.${platformDomain}`
@@ -336,7 +349,7 @@ function isOriginAllowedForSurface(
 			return false;
 		}
 		case "os": {
-			for (const platformDomain of ["tedix.dev", "tedix.tech"] as const) {
+			for (const platformDomain of MANAGED_PLATFORM_DOMAINS) {
 				if (hostname === `os.${platformDomain}`) return true;
 				const suffix = `.os.${platformDomain}`;
 				if (
@@ -349,7 +362,7 @@ function isOriginAllowedForSurface(
 			return false;
 		}
 		case "cms": {
-			const suffix = ".cms.tedix.dev";
+			const suffix = `.cms.${PRODUCTION_PLATFORM_DOMAIN}`;
 			return (
 				hostname.endsWith(suffix) &&
 				isSingleDnsLabel(hostname.slice(0, -suffix.length))

@@ -9,6 +9,7 @@
  * URL selection and request retry policy directly.
  */
 
+import { buildPlatformOrigin } from "@tedix/tenant-directory";
 import { descopeFetch, descopeManagementFetch } from "./descope-fetch.ts";
 import {
 	createDescopeResource,
@@ -61,7 +62,8 @@ export interface AihEnv {
 	DESCOPE_BASE_URL?: string;
 }
 
-export const MCP_CONSENT_PAGE_URL = "https://os.tedix.dev/oauth/consent";
+const OS_ORIGIN = buildPlatformOrigin("os");
+export const MCP_CONSENT_PAGE_URL = `${OS_ORIGIN}/oauth/consent`;
 
 // ---------------------------------------------------------------------------
 // MCP Server Management — CRUD via Descope Management API
@@ -248,7 +250,7 @@ export const MAINSTREAM_ASSISTANT_CIMD_DOMAINS = [
 	"chatgpt.com",
 	"codex.openai.com",
 	"mcpjam.com",
-	"os.tedix.dev",
+	new URL(OS_ORIGIN).hostname,
 ] as const;
 
 export const DEFAULT_CIMD_DOMAIN_POLICIES: CimdDomainPolicy[] =

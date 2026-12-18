@@ -1,7 +1,8 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { buildPlatformOrigin } from "@tedix/tenant-directory";
 import { sleep as sleepDefault } from "@tedix/worker-kit/sleep";
 
-const DEFAULT_TEDIX_API_URL = "https://api.tedix.dev";
+const DEFAULT_TEDIX_API_URL = buildPlatformOrigin("api");
 
 export function resolveCliApiUrl(apiUrl?: string): string {
 	return (apiUrl ?? process.env.TEDIX_API_URL ?? DEFAULT_TEDIX_API_URL).replace(

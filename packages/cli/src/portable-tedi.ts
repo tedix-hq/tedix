@@ -15,10 +15,12 @@ import {
 	parsePortableTediImportSnapshot,
 	verifyPortableTediSnapshotFiles,
 } from "@tedix/api-contract/utils/portable-tedi";
+import { platformDomainForEnvironment } from "@tedix/tenant-directory";
 import { normalizeCodeResult, truncationErrorMessage } from "./code-result";
 import type { TedixHomeClient } from "./home-client";
 
 const PORTABLE_DIR = ".tedix-portable";
+const PORTABLE_EXPORT_EMAIL = `portable-export@${platformDomainForEnvironment("production")}`;
 const CREDENTIAL_PATTERN =
 	/-----BEGIN (?:OPENSSH |RSA |EC )?PRIVATE KEY-----|\b(?:sk_|ghp_|gho_|ghu_|ghs_|ghr_)[A-Za-z0-9_-]{24,}\b|\bBearer\s+[A-Za-z0-9._~+/-]{24,}\b|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\b(?:password|client_secret|api_key|access_token)\s*[:=]\s*[^\s]{8,}/i;
 
@@ -605,7 +607,7 @@ export async function exportPortableTedi(options: {
 		// `git commit` hash a working-tree file three times and bundling once more.
 		const message = "Portable tedi snapshot\n";
 		const stream: Array<string | Uint8Array> = [
-			`commit refs/heads/portable-export\ncommitter Tedix Portable Export <portable-export@tedix.dev> ${Math.floor(Date.now() / 1000)} +0000\ndata ${message.length}\n${message}${sourceHead ? `from ${sourceHead}\n` : ""}`,
+			`commit refs/heads/portable-export\ncommitter Tedix Portable Export <${PORTABLE_EXPORT_EMAIL}> ${Math.floor(Date.now() / 1000)} +0000\ndata ${message.length}\n${message}${sourceHead ? `from ${sourceHead}\n` : ""}`,
 		];
 		for (const [path, bytes] of [
 			...Object.entries(snapshot.files),

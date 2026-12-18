@@ -15,6 +15,7 @@ import {
 	TEDIX_CLI_OAUTH_REDIRECT_URI,
 	encodeTedixCliOAuthRelayState,
 } from "@tedix/auth/oauth-client-registration";
+import { buildPlatformOrigin } from "@tedix/tenant-directory";
 import { scopesBeyondGrant, validatedLoginTenant } from "./oauth-tenant";
 import {
 	readWorkspaceCredentials,
@@ -23,6 +24,7 @@ import {
 } from "./credential-store";
 import { runLoopbackCapture } from "./oauth-loopback";
 import { openWithSystem } from "./open";
+import { DEFAULT_OS_ORIGIN } from "./os-config";
 import {
 	isMultiOrganizationMcpUrl,
 	isTedixHostedMcpUrl,
@@ -46,10 +48,10 @@ import {
 const DEFAULT_PORT = 8976;
 export const TEDIX_OAUTH_CLIENT_ID = TEDIX_CLI_OAUTH_CLIENT_ID;
 export const TEDIX_OAUTH_CLIENT_URI =
-	process.env.TEDIX_OAUTH_CLIENT_URI?.trim() || "https://tedix.dev";
+	process.env.TEDIX_OAUTH_CLIENT_URI?.trim() || buildPlatformOrigin();
 export const TEDIX_OAUTH_LOGO_URI =
 	process.env.TEDIX_OAUTH_LOGO_URI?.trim() ||
-	"https://os.tedix.dev/images/tedi-astronaut-waving.png";
+	`${DEFAULT_OS_ORIGIN}/images/tedi-astronaut-waving.png`;
 
 export function openBrowser(
 	url: string,

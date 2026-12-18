@@ -30,6 +30,7 @@
 		"@tedix/context-core": "workspace:*",
 		"@tedix/design-tokens": "workspace:*",
 		"@tedix/mcp-shared": "workspace:*",
+		"@tedix/tenant-directory": "workspace:*",
 		"@tedix/worker-kit": "workspace:*",
 		"chalk": "^6.0.1",
 		"ink": "^8.0.0",
