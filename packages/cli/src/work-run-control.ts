@@ -52,7 +52,11 @@ function workMetadataInput(ctx: WorkContext): Record<string, unknown> {
 export async function workStart(
 	ctx: WorkContext,
 	id: string,
-	onStarted?: (attempt: Record<string, unknown>) => void,
+	onStarted?: (attempt: {
+		id: string;
+		expiresAt: unknown;
+		externalSessionKey?: string;
+	}) => void,
 ): Promise<number> {
 	if (!id) throw new Error("work start requires a work item id");
 	const { as } = ctx.work;
@@ -166,7 +170,12 @@ export async function workStart(
 			);
 		}
 	}
-	if (isRecord(attempt)) onStarted?.(attempt);
+	if (isRecord(attempt))
+		onStarted?.({
+			id: attemptId,
+			expiresAt: attempt.expiresAt,
+			externalSessionKey: serverAgentSession,
+		});
 	const output =
 		worktree && isRecord(call.value)
 			? { ...call.value, localWorktree: worktree }

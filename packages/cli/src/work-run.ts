@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { errorText } from "./format-trace-inspect";
 import { createLeaseRenewer, isAttemptConflict } from "./lease-renewer";
-import { cachedAttemptId, withSession, workAttemptKey } from "./work-identity";
+import { withSession, workAttemptKey } from "./work-identity";
 import { workStart } from "./work-run-control";
 import { workComplete, workSettle } from "./work-settlement";
 import { boardCall, nativeCommands } from "./work-native";
@@ -20,15 +20,21 @@ export async function workRun(ctx: WorkContext, id: string): Promise<number> {
 		? { ...ctx, onJsonSuccess: (value: unknown) => results.push(value) }
 		: ctx;
 	nativeCommands.set(startContext, nativeCommands.get(ctx)!);
+	let startedAttemptId: string | undefined;
+	let serverSession: string | undefined;
 	let expiresAt = NaN;
 	const started = await workStart(startContext, id, (attempt) => {
+		startedAttemptId = attempt.id;
+		serverSession = attempt.externalSessionKey;
 		expiresAt =
 			typeof attempt.expiresAt === "string"
 				? Date.parse(attempt.expiresAt)
 				: NaN;
 	});
 	if (started) return started;
-	const attemptId = cachedAttemptId(ctx, id)!;
+	const attemptId = startedAttemptId;
+	if (!attemptId) throw new Error("Start returned no attempt fence");
+	const attemptKey = workAttemptKey(ctx, id, serverSession);
 	let interrupted = ctx.signal?.aborted ?? false;
 	let failure: string | undefined;
 	let child: ReturnType<typeof spawn> | undefined;
@@ -78,8 +84,7 @@ export async function workRun(ctx: WorkContext, id: string): Promise<number> {
 					return { kind: "stop" };
 				if (result.error) {
 					loseLease(`Attempt renewal refused: ${result.error.message}`);
-					if (conflict)
-						ctx.attemptStore.remove(workAttemptKey(ctx, id), attemptId);
+					if (conflict) ctx.attemptStore.remove(attemptKey, attemptId);
 					return { kind: "stop" };
 				}
 				const renewedExpiry =
@@ -173,7 +178,12 @@ export async function workRun(ctx: WorkContext, id: string): Promise<number> {
 		},
 	};
 	nativeCommands.set(settlementContext, nativeCommands.get(ctx)!);
-	const settled = await workSettle(settlementContext, id, attemptId);
+	const settled = await workSettle(
+		settlementContext,
+		id,
+		attemptId,
+		attemptKey,
+	);
 	if (settled) return settled;
 	if (!interrupted && exitCode === 0) {
 		resetDeadline();

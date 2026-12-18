@@ -2397,6 +2397,7 @@ describe("work run command lifecycle", () => {
 	function commandFixture(
 		script: string,
 		response?: (source: string) => unknown,
+		externalSessionKey?: string,
 	) {
 		return makeContext(
 			{ command: [process.execPath, "-e", script], note: "Command result" },
@@ -2407,6 +2408,7 @@ describe("work run command lifecycle", () => {
 						attempt: {
 							id: ATTEMPT,
 							expiresAt: new Date(Date.now() + 600).toISOString(),
+							externalSessionKey,
 						},
 					};
 				if (response) return response(source);
@@ -2435,28 +2437,37 @@ describe("work run command lifecycle", () => {
 		},
 	);
 
+	test("work run renews and settles the started Attempt under a different server session key", async () => {
+		const serverSession = "cli:server-session";
+		const fixture = commandFixture(
+			"await Bun.sleep(300)",
+			undefined,
+			serverSession,
+		);
+		expect((await capture(`run ${ITEM}`, fixture.ctx)).code).toBe(0);
+		for (const tool of ["heartbeat_work_attempt", "settle_work_attempt"]) {
+			const call = fixture.sources.find((source) => source.includes(tool));
+			expect(call).toContain(`"attemptId":"${ATTEMPT}"`);
+		}
+		expect(
+			fixture.attemptStore.get({ ...ATTEMPT_KEY, agentSession: serverSession }),
+		).toBeNull();
+	});
+
 	test("work run cannot settle or remove a replacement Attempt after the local cache changes", async () => {
-		const fixture = commandFixture("await Bun.sleep(50)");
-		const store = fixture.attemptStore;
-		const get = store.get;
-		let replaced = false;
-		fixture.ctx.attemptStore = {
-			...store,
-			get: (key) => {
-				const attemptId = get(key);
-				if (!replaced && attemptId === ATTEMPT) {
-					replaced = true;
-					store.set(key, "replacement");
-				}
-				return attemptId;
-			},
-		};
+		const fixture = commandFixture("await Bun.sleep(300)", (source) => {
+			if (source.includes("heartbeat_work_attempt")) {
+				fixture.attemptStore.set(ATTEMPT_KEY, "replacement");
+				return { expiresAt: new Date(Date.now() + 600).toISOString() };
+			}
+			return { id: ITEM };
+		});
 		expect((await capture(`run ${ITEM}`, fixture.ctx)).code).toBe(0);
 		const settlement = fixture.sources.find((source) =>
 			source.includes("settle_work_attempt"),
 		);
 		expect(settlement).toContain(`"attemptId":"${ATTEMPT}"`);
-		expect(store.get(ATTEMPT_KEY)).toBe("replacement");
+		expect(fixture.attemptStore.get(ATTEMPT_KEY)).toBe("replacement");
 	});
 
 	test("a late heartbeat conflict prevents settlement and preserves a replacement Attempt", async () => {

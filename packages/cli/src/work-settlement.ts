@@ -29,6 +29,7 @@ import { fail, ok } from "./work-render";
 import { workOwnerArgs } from "./work-queries";
 import { resolveWorkItemId } from "./work-list-queries";
 import { parseObjectArgument } from "./option-values";
+import type { WorkAttemptKey } from "./work-attempt-store";
 import { workTaskContract } from "./work-checkpoint";
 import type { WorkContext } from "./work";
 
@@ -132,6 +133,7 @@ export async function workSettle(
 	ctx: WorkContext,
 	id: string,
 	attemptId?: string,
+	attemptKey?: WorkAttemptKey,
 ): Promise<number> {
 	if (!id) throw new Error("work settle requires a work item id");
 	const outcome = ctx.work.outcome?.trim();
@@ -217,7 +219,7 @@ export async function workSettle(
 			`Could not settle ${id}: ${call.error.message}`,
 		);
 	}
-	ctx.attemptStore.remove(workAttemptKey(ctx, id), attemptId);
+	ctx.attemptStore.remove(attemptKey ?? workAttemptKey(ctx, id), attemptId);
 	ctx.recordScope?.({ workItemId: id, heldUntil: 0 });
 	return terminalWorkResult(
 		ctx,
