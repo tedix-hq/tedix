@@ -51,9 +51,6 @@ vi.mock("@/components/app-image-upload", () => ({
 vi.mock("@/components/app-adapter-secret-usage", () => ({
 	SecretAdapterUsage: () => null,
 }));
-vi.mock("@/components/app-mcp-oauth-settings", () => ({
-	McpOAuthSettings: () => null,
-}));
 vi.mock("@/components/app-tedi-assignments", () => ({
 	AppTediAssignments: () => null,
 }));
@@ -106,19 +103,13 @@ async function mount() {
 	return { host, client };
 }
 async function settles(assertion: () => void) {
-	let failure: unknown;
-	for (let turn = 0; turn < 100; turn++) {
-		await act(async () => {
-			await new Promise((resolve) => setTimeout(resolve, 0));
-		});
-		try {
+	await vi.waitFor(
+		async () => {
+			await act(async () => {});
 			assertion();
-			return;
-		} catch (error) {
-			failure = error;
-		}
-	}
-	throw failure;
+		},
+		{ timeout: 2_000 },
+	);
 }
 function input(host: HTMLElement, name: string) {
 	const label = [...host.querySelectorAll("label")].find((label) =>
@@ -131,12 +122,15 @@ function input(host: HTMLElement, name: string) {
 }
 async function changeName(host: HTMLElement) {
 	await settles(() => expect(input(host, "Name").value).toBe("Sample app"));
+	await changeInput(input(host, "Name"), "Updated app");
+}
+async function changeInput(field: HTMLInputElement, value: string) {
 	await act(async () => {
 		Object.getOwnPropertyDescriptor(
 			HTMLInputElement.prototype,
 			"value",
-		)!.set!.call(input(host, "Name"), "Updated app");
-		input(host, "Name").dispatchEvent(new Event("input", { bubbles: true }));
+		)!.set!.call(field, value);
+		field.dispatchEvent(new Event("input", { bubbles: true }));
 	});
 }
 function save(host: HTMLElement) {
@@ -179,6 +173,62 @@ it("shows a readable message when saving app settings fails", async () => {
 		),
 	);
 	expect(input(host, "Name").value).toBe("Updated app");
+});
+
+it("saves edits from both MCP scope sections in one app update", async () => {
+	const mcpConfig = {
+		authMode: "hybrid",
+		scopeDescriptions: { "read:records": "Read records" },
+		descopeResourceId: "res-1",
+		capabilities: [],
+		enforcePolicies: true,
+	};
+	api.get.mockResolvedValue({
+		app: { ...detail.app, metadata: { ...detail.app.metadata, mcpConfig } },
+		tools: [
+			{
+				id: "tool-1",
+				toolId: "list_records",
+				title: "List records",
+				enabled: true,
+			},
+		],
+	});
+
+	const { host } = await mount();
+	const newScope = () =>
+		host.querySelector<HTMLInputElement>(
+			'input[aria-label="New scope for List records"]',
+		);
+	await settles(() => expect(newScope()).not.toBeNull());
+	await changeInput(newScope()!, "read:records");
+	await act(async () =>
+		host
+			.querySelector<HTMLButtonElement>(
+				'button[aria-label="Add scope to List records"]',
+			)!
+			.click(),
+	);
+	await changeInput(input(host, "read:records"), "Read your records");
+	const saveMcp = [...host.querySelectorAll("button")].find(
+		(button) => button.textContent === "Save MCP Settings",
+	);
+	expect(saveMcp).toBeDefined();
+	await act(async () => saveMcp!.click());
+
+	await settles(() =>
+		expect(api.update).toHaveBeenCalledExactlyOnceWith({
+			appId: APP_ID,
+			metadata: {
+				...detail.app.metadata,
+				mcpConfig: expect.objectContaining({
+					...mcpConfig,
+					toolScopes: { list_records: ["read:records"] },
+					scopeDescriptions: { "read:records": "Read your records" },
+				}),
+			},
+		}),
+	);
 });
 
 it("shows the server's reason when deleting an app secret is refused", async () => {
