@@ -19,8 +19,14 @@ const graphBenchmarkOs = implement(
 	graphRetrievalBenchmarksContract,
 ).$context<BaseContext>();
 const authed = graphBenchmarkOs.use(withAuth);
-const loadGraphBenchmarkServices = () =>
-	import("../../services/graph-retrieval-benchmarks");
+const loadGraphBenchmarkSuites = () =>
+	import("../../services/graph-retrieval-benchmark-suites");
+const loadGraphBenchmarkExecution = () =>
+	import("../../services/graph-retrieval-benchmark-execution");
+const loadGraphBenchmarkScoring = () =>
+	import("../../services/graph-retrieval-benchmark-scoring");
+const loadGraphBenchmarkProjection = () =>
+	import("../../services/graph-retrieval-benchmark-projection");
 const loadGraphBenchmarkHarness = () =>
 	import("../../services/graph-retrieval-benchmark-harness");
 const loadGraphEvidenceArchive = () =>
@@ -189,7 +195,7 @@ const createSuite = authed.createSuite
 		);
 		const actor = resolveGraphBenchmarkActor(context);
 		try {
-			const { createDraftGraphBenchmark } = await loadGraphBenchmarkServices();
+			const { createDraftGraphBenchmark } = await loadGraphBenchmarkSuites();
 			const suite = await createDraftGraphBenchmark(context.db, {
 				id: input.clientSuiteId,
 				organizationId,
@@ -225,7 +231,7 @@ const addCase = authed.addCase
 		const actor = resolveGraphBenchmarkActor(context);
 		try {
 			const { addServerChecksummedGraphBenchmarkCase } =
-				await loadGraphBenchmarkServices();
+				await loadGraphBenchmarkSuites();
 			const benchmarkCase = await addServerChecksummedGraphBenchmarkCase(
 				context.db,
 				{
@@ -280,7 +286,7 @@ const lockSuite = authed.lockSuite
 		);
 		try {
 			const { lockServerChecksummedGraphBenchmarkSuite } =
-				await loadGraphBenchmarkServices();
+				await loadGraphBenchmarkSuites();
 			const suite = await lockServerChecksummedGraphBenchmarkSuite(context.db, {
 				organizationId,
 				suiteId: input.suiteId,
@@ -337,7 +343,7 @@ const startPair = authed.startPair
 		);
 		const actor = resolveGraphBenchmarkActor(context);
 		try {
-			const { startGraphBenchmarkPair } = await loadGraphBenchmarkServices();
+			const { startGraphBenchmarkPair } = await loadGraphBenchmarkExecution();
 			const {
 				GRAPH_RETRIEVAL_GRADUATION_MODE,
 				GRAPH_RETRIEVAL_HARNESS_MODE,
@@ -386,7 +392,7 @@ const recordObservation = authed.recordObservation
 		const actor = resolveGraphBenchmarkActor(context);
 		try {
 			const { scoreAndRecordRetrievalOnlyObservation } =
-				await loadGraphBenchmarkServices();
+				await loadGraphBenchmarkScoring();
 			const scored = await scoreAndRecordRetrievalOnlyObservation(
 				context.db,
 				context.env,
@@ -466,7 +472,7 @@ const executePair = authed.executePair
 		const actor = resolveGraphBenchmarkActor(context);
 		try {
 			const { executeRetrievalOnlyGraphBenchmarkPair } =
-				await loadGraphBenchmarkServices();
+				await loadGraphBenchmarkExecution();
 			const {
 				GRAPH_RETRIEVAL_GRADUATION_MODE,
 				GRAPH_RETRIEVAL_HARNESS_MODE,
@@ -522,7 +528,7 @@ const evaluatePair = authed.evaluatePair
 		);
 		try {
 			const { evaluateAndRecordGraphBenchmarkGraduation } =
-				await loadGraphBenchmarkServices();
+				await loadGraphBenchmarkScoring();
 			const row = await evaluateAndRecordGraphBenchmarkGraduation(
 				context.db,
 				context.env,
@@ -644,7 +650,7 @@ const getGate = authed.getGate
 			input.organizationId,
 		);
 		const { readGraphBenchmarkProjectionSnapshot } =
-			await loadGraphBenchmarkServices();
+			await loadGraphBenchmarkProjection();
 		const [currentProjection, row] = await Promise.all([
 			readGraphBenchmarkProjectionSnapshot(
 				context.db,
