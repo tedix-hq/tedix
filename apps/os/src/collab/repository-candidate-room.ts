@@ -65,18 +65,16 @@ export class RepositoryCandidateRoom {
 		);
 		if (error) throw new Error(error);
 	}
-	validateSubmission(submission: CodeChangeSubmission): void {
+	submissionError(submission: CodeChangeSubmission): string | undefined {
 		if (!this.#value || this.#value.sealed)
-			throw new Error("Repository candidate is unavailable or sealed");
+			return "Repository candidate is unavailable or sealed";
 		const paths = this.#value.descriptor.files.map((file) => file.path);
 		if (
 			submission.change.some(
 				([path, change]) => !paths.includes(path) || !("edit" in change),
 			)
 		)
-			throw new Error(
-				"Only text edits to the frozen selected files are permitted",
-			);
+			return "Only text edits to the frozen selected files are permitted";
 	}
 	async access(userIds: string[]): Promise<Record<string, "build" | null>> {
 		await this.load();
@@ -234,7 +232,8 @@ export class RepositoryCandidateRoom {
 						);
 						if (frame?.t !== "submit")
 							throw new Error("Malformed repository edit");
-						this.validateSubmission(frame.submission);
+						const message = this.submissionError(frame.submission);
+						if (message) throw new Error(message);
 						const result = await this.authority.submit(
 							frame.submission,
 							input.actor,

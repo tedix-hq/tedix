@@ -236,6 +236,39 @@ describe("CollabRoom internal POST body limits", () => {
 });
 
 describe("CollabRoom change stream", () => {
+	it("logs a snapshot storage failure and sends only the file-open message", async () => {
+		const sockets: FakeSocket[] = [];
+		const roomState = state(sockets);
+		const room = new CollabRoom(roomState);
+		const socket = await connect(room, sockets);
+		await room.webSocketMessage(socket, encodeFrame({ t: "base", id: 1 }));
+
+		const storageError = new Error("Internal storage read failed");
+		vi.spyOn(roomState.storage, "list").mockRejectedValueOnce(storageError);
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		const send = vi.spyOn(socket, "send");
+		try {
+			await room.webSocketMessage(socket, encodeFrame({ t: "base", id: 2 }));
+			expect(send.mock.calls).toEqual([
+				[
+					encodeFrame({
+						t: "error",
+						id: 2,
+						message: "This file could not be opened. Try again.",
+					}),
+				],
+			]);
+			expect(log).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({
+					event: "collab_base_failed",
+					exception: expect.objectContaining({ message: storageError.message }),
+				}),
+			);
+		} finally {
+			log.mockRestore();
+		}
+	});
+
 	it("attributes a row to the socket's verified identity, never to the client's claim", async () => {
 		const sockets: FakeSocket[] = [];
 		const room = new CollabRoom(state(sockets));
@@ -289,6 +322,50 @@ describe("CollabRoom presence boundary", () => {
 });
 
 describe("live workspace access", () => {
+	it("logs a live join storage failure without exposing it on the socket", async () => {
+		const socket = new FakeSocket();
+		socket.serializeAttachment({
+			peerId: 1,
+			identity,
+			access: { workspaceId: "workspace-1", userId: "guest" },
+		});
+		const roomState = state([socket]);
+		const room = new CollabRoom(roomState, {
+			API_SERVICE: {
+				fetch: async () => Response.json({ roles: { guest: "use" } }),
+			},
+		});
+		const storageError = new Error("Internal live storage read failed");
+		vi.spyOn(roomState.storage, "list").mockRejectedValueOnce(storageError);
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			await room.webSocketMessage(
+				socket,
+				encodeFrame({
+					t: "live.join",
+					id: 1,
+					outputId: "00000000-0000-0000-0000-000000000001",
+					offer: { revision: 0, revisionId: null, nodes: [] },
+				}),
+			);
+			expect(socket.frames).toEqual([
+				{
+					t: "error",
+					id: 1,
+					message: "This file could not be opened. Try again.",
+				},
+			]);
+			expect(log).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({
+					event: "collab_live_join_failed",
+					exception: expect.objectContaining({ message: storageError.message }),
+				}),
+			);
+		} finally {
+			log.mockRestore();
+		}
+	});
+
 	it("arms a durable check on open and keeps a reconnected use presence session until removal", async () => {
 		const socket = new FakeSocket();
 		const roomState = state([]);

@@ -34,10 +34,11 @@ type Meta = Pick<
 >;
 
 export class LiveDocumentTooLargeError extends Error {
+	static readonly publicMessage =
+		"This document is too large to share live; changes still save normally.";
+
 	constructor() {
-		super(
-			"This document is too large to share live; changes still save normally.",
-		);
+		super(LiveDocumentTooLargeError.publicMessage);
 	}
 }
 

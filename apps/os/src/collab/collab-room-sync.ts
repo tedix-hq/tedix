@@ -3,6 +3,7 @@
  * submissions, app-draft writes, output revision notices, and the live copies
  * of a workspace's open files.
  */
+import { createLogger } from "@tedix/worker-kit/logger";
 import {
 	type CollabClientFrame,
 	type CollabLiveClientFrame,
@@ -28,6 +29,10 @@ import {
 	type CollabRoomContext,
 	send,
 } from "./collab-room-presence";
+import { LiveDocumentTooLargeError } from "./live-documents";
+
+const logger = createLogger({ component: "os.collab.room-sync" });
+const FILE_OPEN_FAILED = "This file could not be opened. Try again.";
 
 /** How long a confirmed edit permission is reused while someone keeps typing. */
 export const LIVE_EDIT_ACCESS_REUSE_MS = 5_000;
@@ -169,10 +174,14 @@ export async function documentFrame(
 				canonical: snapshot.canonical,
 			});
 		} catch (error) {
+			logger.error("Could not open collaboration base", {
+				event: "collab_base_failed",
+				error,
+			});
 			send(ws, {
 				t: "error",
 				id: frame.id,
-				message: (error as Error).message,
+				message: FILE_OPEN_FAILED,
 			});
 		}
 		return;
@@ -236,14 +245,9 @@ export async function documentFrame(
 	// broadcast; the room only supplies the transport-verified author, which
 	// is never anything the client asserted.
 	if (repositoryAccess) {
-		try {
-			room.repositoryCandidate.validateSubmission(frame.submission);
-		} catch (error) {
-			send(ws, {
-				t: "error",
-				id: frame.id,
-				message: (error as Error).message,
-			});
+		const message = room.repositoryCandidate.submissionError(frame.submission);
+		if (message) {
+			send(ws, { t: "error", id: frame.id, message });
 			return;
 		}
 	}
@@ -313,10 +317,22 @@ export async function liveFrame(
 				view,
 			});
 		} catch (error) {
+			if (error instanceof LiveDocumentTooLargeError) {
+				send(ws, {
+					t: "error",
+					id: frame.id,
+					message: LiveDocumentTooLargeError.publicMessage,
+				});
+				return;
+			}
+			logger.error("Could not join live collaboration", {
+				event: "collab_live_join_failed",
+				error,
+			});
 			send(ws, {
 				t: "error",
 				id: frame.id,
-				message: (error as Error).message,
+				message: FILE_OPEN_FAILED,
 			});
 		}
 		return;
