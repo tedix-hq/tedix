@@ -313,14 +313,22 @@ export async function decideLinkedWorkspaceAccountApproval(
 				status: "refused",
 				message: "This connection read is no longer pending or is blocked.",
 			};
-		await insertAuditEvent(db, {
-			organizationId,
-			actorId: resolvedBy,
-			actorType: "user",
-			action: runtimeApprovalAuditAction({ status }),
-			resourceType: "approval_request",
-			resourceId: approval.id,
-		});
+		try {
+			await insertAuditEvent(db, {
+				organizationId,
+				actorId: resolvedBy,
+				actorType: "user",
+				action: runtimeApprovalAuditAction({ status }),
+				resourceType: "approval_request",
+				resourceId: approval.id,
+			});
+		} catch {
+			console.error("workspace_connection_decision_audit_failed", {
+				organizationId,
+				approvalRequestId: approval.id,
+				status,
+			});
+		}
 		return { status: decision === "approve" ? "approved" : "denied" };
 	} catch {
 		return {

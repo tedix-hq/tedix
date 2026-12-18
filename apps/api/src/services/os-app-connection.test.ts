@@ -929,6 +929,29 @@ describe("workspace agent linked account reads", () => {
 		expect(mocks.gateway).not.toHaveBeenCalled();
 	});
 
+	it.each([
+		{ decision: "approve", storedStatus: "approved", status: "approved" },
+		{ decision: "deny", storedStatus: "rejected", status: "denied" },
+	])(
+		"returns the stored $decision decision when the audit insert fails",
+		async ({ decision, storedStatus, status }) => {
+			const { decide, replay } = await pendingRead();
+			using log = vi.spyOn(console, "error").mockImplementation(() => {});
+			mocks.audit.mockRejectedValueOnce(new Error("audit insert failed"));
+
+			expect(await decide({ decision })).toEqual({ status });
+			expect(await mocks.get()).toMatchObject({ status: storedStatus });
+			expect(log).toHaveBeenCalledWith(
+				"workspace_connection_decision_audit_failed",
+				{
+					organizationId: request.organizationId,
+					approvalRequestId: replay.approvalRequestId,
+					status: storedStatus,
+				},
+			);
+		},
+	);
+
 	it("refuses a tray decision without current authority or the original conversation", async () => {
 		const { decide } = await pendingRead();
 		mocks.membership.mockResolvedValue({ status: "suspended" });
