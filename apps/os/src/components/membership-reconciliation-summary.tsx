@@ -103,8 +103,8 @@ function Body({
 			<dl className="grid grid-cols-3 gap-4">
 				{stats.map(([label, value]) => (
 					<div key={label}>
-						<dt className="text-sm text-kumo-subtle">{label}</dt>
-						<dd className="text-lg font-semibold">{value ?? "—"}</dd>
+						<dt className="text-kumo-subtle type-tedix-label">{label}</dt>
+						<dd className="font-semibold type-tedix-metric">{value ?? "—"}</dd>
 					</div>
 				))}
 			</dl>

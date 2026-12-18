@@ -83,7 +83,7 @@ function AuthorityDescription({ authority }: { authority: OsCallerAuthority }) {
 							{details.map(([label, value]) => (
 								<div className="grid gap-0.5" key={label}>
 									<dt className="text-kumo-subtle">{label}</dt>
-									<dd className="m-0 break-words font-mono text-xs text-kumo-default">
+									<dd className="m-0 break-words font-mono text-kumo-default type-tedix-caption">
 										{value}
 									</dd>
 								</div>

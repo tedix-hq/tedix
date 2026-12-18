@@ -161,7 +161,7 @@ export function WorkAttemptRepositoryPanel({
 											key={commit.hash}
 											className="flex min-w-0 flex-wrap items-baseline gap-x-2"
 										>
-											<code className="shrink-0 text-xs">
+											<code className="shrink-0 type-tedix-caption">
 												{commit.hash.slice(0, 10)}
 											</code>
 											<Text as="span" role="label" className="min-w-0 truncate">
@@ -284,7 +284,7 @@ export function WorkAttemptRepositoryPanel({
 								) : fileData.exists && fileText === null ? (
 									<Text role="label">Content is not valid UTF-8.</Text>
 								) : fileText === null ? null : (
-									<pre className="max-h-96 overflow-auto whitespace-pre-wrap text-xs">
+									<pre className="max-h-96 overflow-auto whitespace-pre-wrap type-tedix-caption">
 										{fileText}
 									</pre>
 								)}

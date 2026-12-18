@@ -42,7 +42,7 @@ function SourceBlock({ label, text }: { label: string; text: string | null }) {
 					tier="well"
 					// Scrollable text must be reachable by keyboard.
 					render={<pre tabIndex={0} />}
-					className="m-0 max-h-72 overflow-auto p-3 font-mono text-xs leading-5 whitespace-pre-wrap [overflow-wrap:anywhere]"
+					className="m-0 max-h-72 overflow-auto p-3 font-mono whitespace-pre-wrap type-tedix-caption [overflow-wrap:anywhere]"
 				>
 					{text}
 				</Surface>
@@ -178,7 +178,7 @@ function ChangedFile({
 						render={
 							<div role="group" aria-label={`${label} changes`} tabIndex={0} />
 						}
-						className="max-h-72 overflow-auto font-mono text-xs leading-5"
+						className="max-h-72 overflow-auto font-mono type-tedix-caption"
 					>
 						{collapsed.hunks.map((hunk) => (
 							<div key={hunk.key}>
