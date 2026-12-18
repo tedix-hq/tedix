@@ -543,6 +543,11 @@ export async function issueLeasedProviderMcpCredential(
 			forgetMcpServerClients(mcpServerId, reusedClientRecordId);
 		if (client) {
 			const failedClient = client;
+			const logCleanupFailure = (phase: string) => (cleanupError: unknown) =>
+				console.error("[ExternalAgentIdentity] failed client cleanup", {
+					phase,
+					exception: safeExceptionTopology(cleanupError),
+				});
 			await measureMcpIssuancePhase("revokePrincipalIdentity", () =>
 				revokePrincipalIdentity(context.db, {
 					provider: "descope",
@@ -552,13 +557,13 @@ export async function issueLeasedProviderMcpCredential(
 					),
 					subject: failedClient.clientId,
 				}),
-			).catch(() => undefined);
+			).catch(logCleanupFailure("revokePrincipalIdentity"));
 			await measureMcpIssuancePhase("deleteDescopeMcpServerClient", () =>
 				deleteDescopeMcpServerClient(aihEnv, {
 					id: failedClient.id,
 					mcpServerId,
 				}),
-			).catch(() => {});
+			).catch(logCleanupFailure("deleteDescopeMcpServerClient"));
 		}
 		if (error instanceof ORPCError) {
 			throw error;

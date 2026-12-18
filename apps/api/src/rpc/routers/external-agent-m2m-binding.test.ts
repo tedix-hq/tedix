@@ -881,6 +881,42 @@ describe("session token exchange canary", () => {
 		});
 	});
 
+	it("logs a rejected cleanup delete of a half-issued client and still throws the issuance error", async () => {
+		const created = await bootstrapM2m();
+		const env = {
+			...ENV,
+			EXTERNAL_AGENT_TOKEN_EXCHANGE: "00000000-0000-4000-8000-0000000000ff",
+		} as CloudflareEnv;
+		vi.mocked(createDescopeMcpServerClient).mockResolvedValueOnce({
+			id: "half-issued-record",
+			clientId: "half-issued-client",
+			clientSecret: "half-issued-secret",
+		});
+		vi.mocked(exchangeAihClientCredentials).mockRejectedValueOnce(
+			new Error("token endpoint down"),
+		);
+		vi.mocked(deleteDescopeMcpServerClient).mockRejectedValueOnce(
+			new Error("delete refused"),
+		);
+		const session = await openSession(created.id, "codex:half-issued", env);
+		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+		await expect(session.issue()).rejects.toMatchObject({
+			code: "BAD_GATEWAY",
+			message: "External-agent MCP credential issuance failed",
+		});
+		expect(
+			logged.mock.calls.filter(
+				([message]) =>
+					message === "[ExternalAgentIdentity] failed client cleanup",
+			),
+		).toEqual([
+			[
+				"[ExternalAgentIdentity] failed client cleanup",
+				expect.objectContaining({ phase: "deleteDescopeMcpServerClient" }),
+			],
+		]);
+	});
+
 	it("exchanges for the cohort without a provider client, attributes each session, and refuses a revoked bearer while another session's survives", async () => {
 		const created = await bootstrapM2m();
 		const env = {
