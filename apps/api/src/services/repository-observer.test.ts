@@ -96,7 +96,11 @@ vi.mock("../kernel/request-home-source", () => ({
 	readKernelRequestPolicy: recoveryDeps.policy,
 }));
 vi.mock("../kernel/request-target-readers", () => ({
-	repositoryTargetGithubToken: async () => "token-example",
+	repositoryTargetGithubToken: async (
+		_context: unknown,
+		_orgId: string,
+		target: { connectionInstanceId?: string },
+	) => target.connectionInstanceId ?? null,
 }));
 it("releases every deploy blocker the green deploy contains, past any page or comparison cap", async () => {
 	const deployed = "a".repeat(40);
@@ -247,7 +251,9 @@ async function shipGreenWithRefusedCompare(
 	},
 ) {
 	recoveryDeps.policy.mockResolvedValueOnce({
-		repositoryTargets: [{ repository: "example/repo" }],
+		repositoryTargets: [
+			{ repository: "example/repo", connectionInstanceId: "token-example" },
+		],
 	});
 	recoveryDeps.get.mockResolvedValue(null);
 	recoveryDeps.settleShip.mockClear();
@@ -400,20 +406,44 @@ it.each([
 		const opsAncestor = "1".repeat(40);
 		const opsRevision = "2".repeat(40);
 		const productOnly = "3".repeat(40);
+		const newerOps = "4".repeat(40);
+		recoveryDeps.policy.mockResolvedValue({
+			repositoryTargets: [
+				{
+					repository: "other/repo",
+					shipRepository: "example/ops",
+					connectionInstanceId: "unrelated-token",
+				},
+				{
+					repository: "example/repo",
+					shipRepository: "example/ops",
+					connectionInstanceId: "ship-token",
+				},
+			],
+		});
 		recoveryDeps.releaseBlocks.mockClear();
 		recoveryDeps.deployBlocks.mockImplementation(async (...args) =>
 			args[2] === "ship-workflow"
-				? [opsAncestor, opsRevision, productOnly]
+				? [opsAncestor, opsRevision, productOnly, newerOps]
 				: [],
 		);
-		const fetch = vi.fn(async (url: string) =>
-			url.includes(`/example/ops/compare/${opsAncestor}...${opsRevision}?`)
-				? Response.json({
-						status: "ahead",
-						merge_base_commit: { sha: opsAncestor },
-					})
-				: new Response(null, { status: 404 }),
-		);
+		const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+			if (
+				new Headers(init?.headers).get("Authorization") !== "Bearer ship-token"
+			)
+				return new Response(null, { status: 404 });
+			if (url.includes(`/example/ops/compare/${opsAncestor}...${opsRevision}?`))
+				return Response.json({
+					status: "ahead",
+					merge_base_commit: { sha: opsAncestor },
+				});
+			if (url.includes(`/example/ops/compare/${newerOps}...${opsRevision}?`))
+				return Response.json({
+					status: "behind",
+					merge_base_commit: { sha: opsRevision },
+				});
+			return new Response(null, { status: 404 });
+		});
 		vi.stubGlobal("fetch", fetch);
 		try {
 			const observation = observeRepositoryEvent(
@@ -448,6 +478,7 @@ it.each([
 		} finally {
 			vi.unstubAllGlobals();
 			recoveryDeps.deployBlocks.mockReset().mockResolvedValue([]);
+			recoveryDeps.policy.mockReset().mockResolvedValue(null);
 		}
 	},
 );

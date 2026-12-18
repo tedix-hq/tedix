@@ -102,14 +102,14 @@ export async function ownedObservation(
 	return { row, config };
 }
 /**
- * The org's registered GitHub credential for this repository, taken from the
- * kernel request policy's repository targets. Without one the compare runs
- * unauthenticated, which GitHub rate-limits per shared Worker IP.
+ * Use a registered GitHub credential. A verified Ship receipt can also use
+ * the credential for its configured product and Ship repository pair.
  */
 async function githubCompareHeaders(
 	context: BaseContext,
 	orgId: string,
 	repository: string,
+	productRepository?: string,
 ) {
 	const headers: Record<string, string> = {
 		Accept: "application/vnd.github+json",
@@ -117,9 +117,15 @@ async function githubCompareHeaders(
 	};
 	try {
 		const policy = await readKernelRequestPolicy(context, orgId);
-		const target = policy?.repositoryTargets.find(
-			(t) => t.repository === repository,
+		const targets = policy?.repositoryTargets.filter(
+			(t) => t.connectionInstanceId || t.defaultTenantCredential,
 		);
+		const target =
+			targets?.find((t) => t.repository === repository) ??
+			targets?.find(
+				(t) =>
+					t.repository === productRepository && t.shipRepository === repository,
+			);
 		const token =
 			target && (await repositoryTargetGithubToken(context, orgId, target));
 		if (token) headers.Authorization = `Bearer ${token}`;
@@ -353,7 +359,7 @@ async function releaseShipWorkflowWaits(
 	const liveCommits = await containedBlockerCommits(
 		context,
 		orgId,
-		{ repository },
+		{ repository, productRepository: event.repository },
 		summary.shipRevision.sha,
 		waiting,
 	);
@@ -458,14 +464,19 @@ async function releasePublishedAppWaits(
 async function containedBlockerCommits(
 	context: BaseContext,
 	orgId: string,
-	event: { repository: string; projectId?: string },
+	event: { repository: string; projectId?: string; productRepository?: string },
 	deployed: string,
 	blockerCommits: readonly string[],
 ) {
 	const pending = new Set(blockerCommits);
 	const contained = pending.delete(deployed) ? [deployed] : [];
 	if (!pending.size) return contained;
-	const headers = await githubCompareHeaders(context, orgId, event.repository);
+	const headers = await githubCompareHeaders(
+		context,
+		orgId,
+		event.repository,
+		event.productRepository,
+	);
 	const unanswered = new Set<string>();
 	while (pending.size) {
 		const round = [...pending].slice(0, 10);
