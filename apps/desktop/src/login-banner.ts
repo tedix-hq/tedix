@@ -3,8 +3,10 @@ import type { PanelApi, PanelState } from "./api";
 declare const tedixShell: PanelApi;
 const message = document.querySelector<HTMLElement>("#message")!;
 const button = document.querySelector<HTMLButtonElement>("button")!;
+let hasState = false;
 
 function render({ setup, status }: PanelState): void {
+	hasState = true;
 	const { loginRecovery, loginRecovered } = setup;
 	const step = setup.steps["sign-in"];
 	button.hidden = !loginRecovery;
@@ -36,6 +38,8 @@ function render({ setup, status }: PanelState): void {
 			)
 				? "Tasks are running again."
 				: "This Mac is signed in again.";
+	} else {
+		message.textContent = "";
 	}
 }
 
@@ -46,4 +50,12 @@ button.addEventListener("click", () => {
 	});
 });
 tedixShell.onState(render);
-void tedixShell.state().then(render);
+void tedixShell
+	.state()
+	.then((initial) => {
+		if (!hasState) render(initial);
+	})
+	.catch(() => {
+		if (!hasState)
+			message.textContent = "Couldn’t load your Tedix sign-in status.";
+	});
