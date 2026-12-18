@@ -46,12 +46,13 @@ export function dim(text: string, mode: ColorMode): string {
  */
 export function formatDuration(ms: number): string {
 	if (!Number.isFinite(ms) || ms < 0) return "0ms";
-	if (ms < 1000) return `${Math.round(ms)}ms`;
-	const seconds = ms / 1000;
-	if (seconds < 60) return `${seconds.toFixed(1)}s`;
-	const minutes = Math.floor(seconds / 60);
-	const rem = seconds - minutes * 60;
-	return `${minutes}m ${rem.toFixed(1)}s`;
+	const roundedMs = Math.round(ms);
+	if (roundedMs < 1000) return `${roundedMs}ms`;
+	const tenths = Math.round(ms / 100);
+	if (tenths < 600) return `${(tenths / 10).toFixed(1)}s`;
+	const minutes = Math.floor(tenths / 600);
+	const seconds = (tenths % 600) / 10;
+	return `${minutes}m ${seconds.toFixed(1)}s`;
 }
 
 export function statusColor(
