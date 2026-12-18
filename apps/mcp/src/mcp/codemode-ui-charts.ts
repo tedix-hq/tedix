@@ -91,16 +91,8 @@ function findCategoricalChartCandidate(
 	const categoryKey = findStatusKey(table.rows) ?? findCategoryKey(table.rows);
 	if (!categoryKey) return null;
 	const countKey = findCountMetricKey(table.rows, categoryKey);
-	const data = countKey
-		? table.rows
-				.flatMap((row) => {
-					const label = stringifyChartLabel(row[categoryKey]);
-					const value = numericChartValue(row[countKey]);
-					return label && value !== null ? [{ label, value }] : [];
-				})
-				.sort((left, right) => Number(right.value) - Number(left.value))
-		: deriveCategoryCounts(table.rows, categoryKey);
-	if (data.length < 2) return null;
+	const data = deriveCategoryCounts(table.rows, categoryKey, countKey);
+	if (data.length < (countKey ? 1 : 2)) return null;
 	return {
 		table,
 		data: data.slice(0, 20),
@@ -263,16 +255,19 @@ function findCountMetricKey(
 function deriveCategoryCounts(
 	rows: Record<string, unknown>[],
 	categoryKey: string,
-): Array<Record<string, unknown>> {
+	countKey: string | null,
+): { label: string; value: number }[] {
 	const counts = new Map<string, number>();
 	for (const row of rows) {
 		const label = stringifyChartLabel(row[categoryKey]);
 		if (!label) continue;
-		counts.set(label, (counts.get(label) ?? 0) + 1);
+		const value = countKey ? numericChartValue(row[countKey]) : 1;
+		if (value === null) continue;
+		counts.set(label, (counts.get(label) ?? 0) + value);
 	}
 	return Array.from(counts.entries())
 		.map(([label, value]) => ({ label, value }))
-		.sort((left, right) => Number(right.value) - Number(left.value));
+		.sort((left, right) => right.value - left.value);
 }
 
 function numericChartValue(value: unknown): number | null {
