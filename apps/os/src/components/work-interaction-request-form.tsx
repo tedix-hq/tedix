@@ -111,7 +111,7 @@ export function InteractionRequestForm({
 			: contextType === "case"
 				? epicOptions
 				: projectOptions;
-	const targetOptions = usePrincipalOptions(targetType);
+	const targetPicker = usePrincipalOptions(targetType);
 	if (!open) return null;
 	return (
 		<PageSection id="ask-for-input-form" aria-labelledby="ask-for-input-title">
@@ -206,7 +206,9 @@ export function InteractionRequestForm({
 								key={targetType}
 								field={field}
 								label={`Choose ${targetType === "user" ? "a person" : targetType === "tedi" ? "a tedi" : "an agent"}`}
-								options={targetOptions}
+								options={targetPicker.options}
+								status={targetPicker.status}
+								onRetry={targetPicker.retry}
 							/>
 						)}
 					</FormField>

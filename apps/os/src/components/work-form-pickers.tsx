@@ -10,7 +10,7 @@ import {
 import {
 	OperationPicker,
 	type PickerStatus,
-	useWorkPrincipalNames,
+	useWorkPrincipalDirectory,
 } from "./work-operations-shared";
 
 type Option = { value: string; label: string };
@@ -130,13 +130,14 @@ export function useEpicOptions(): PickerSource {
 export function usePrincipalOptions(
 	type: string,
 	excludedUserId?: string,
-): Option[] {
+): PickerSource {
 	const context = useOsOperationalContext();
-	const names = useWorkPrincipalNames(
-		context.data?.organization?.id,
+	const organizationId = context.data?.organization?.id;
+	const { names, members, tedis, external } = useWorkPrincipalDirectory(
+		organizationId,
 		excludedUserId,
 	);
-	return useMemo(() => {
+	const options = useMemo(() => {
 		const seen = new Set<string>();
 		const out: Option[] = [];
 		for (const [key, label] of names) {
@@ -149,4 +150,23 @@ export function usePrincipalOptions(
 		}
 		return out.sort((a, b) => a.label.localeCompare(b.label));
 	}, [names, type]);
+	const reads: UseQueryResult<unknown>[] = !organizationId
+		? [context]
+		: type === "user"
+			? [members]
+			: type === "tedi"
+				? [tedis]
+				: [members, external];
+	const failed = reads.filter((read) => pickerStatus(read) === "error");
+	return {
+		options,
+		status: failed.length
+			? "error"
+			: reads.some((read) => pickerStatus(read) === "loading")
+				? "loading"
+				: "ready",
+		retry: () => {
+			for (const read of failed) void read.refetch();
+		},
+	};
 }

@@ -122,7 +122,7 @@ export function WorkStartApprovalRequestForm({
 		...userProfileQueryOptions(),
 		enabled: choosingPerson,
 	});
-	const approverOptions = usePrincipalOptions(
+	const { options: approverOptions } = usePrincipalOptions(
 		approverType,
 		choosingPerson ? requester.data?.id : undefined,
 	);

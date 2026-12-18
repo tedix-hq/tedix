@@ -33,7 +33,7 @@ export function namedWorkPrincipal(
 	return workPrincipalTooltip(type ?? "recipient", id, names);
 }
 
-export function useWorkPrincipalNames(
+export function useWorkPrincipalDirectory(
 	organizationId?: string,
 	excludedUserId?: string,
 ) {
@@ -56,7 +56,7 @@ export function useWorkPrincipalNames(
 		enabled: Boolean(organizationId),
 		retry: false,
 	});
-	return useMemo(() => {
+	const names = useMemo(() => {
 		const names = new Map<string, string>();
 		for (const tedi of tedis.data?.data ?? [])
 			names.set(`tedi:${tedi.id}`, tedi.displayName || tedi.name);
@@ -80,6 +80,11 @@ export function useWorkPrincipalNames(
 			names.set(`external_agent:${principal.id}`, principal.displayName);
 		return names;
 	}, [tedis.data, members.data, external.data, excludedUserId]);
+	return { names, tedis, members, external };
+}
+
+export function useWorkPrincipalNames(organizationId?: string) {
+	return useWorkPrincipalDirectory(organizationId).names;
 }
 
 /** A person, tedi or agent by name and avatar; a raw id is never shown. */

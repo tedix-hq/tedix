@@ -23,8 +23,8 @@ import { usePrincipalOptions } from "./work-form-pickers";
 
 export function WorkItemOwnerEditor({ item }: { item: WorkItem }) {
 	const role = useOsOperationalContext().data?.authority?.role;
-	const people = usePrincipalOptions("user");
-	const tedis = usePrincipalOptions("tedi");
+	const { options: people } = usePrincipalOptions("user");
+	const { options: tedis } = usePrincipalOptions("tedi");
 	const options = [
 		...people.map(({ value, label }) => ({ value: `user:${value}`, label })),
 		...tedis.map(({ value, label }) => ({
