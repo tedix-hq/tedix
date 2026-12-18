@@ -219,15 +219,18 @@ export const TEDI_MCP_SCOPES = [
 
 export type TediMcpScope = (typeof TEDI_MCP_SCOPES)[number];
 
+const TEDI_MCP_READ_SCOPE_BY_NAME = new Map<string, TediMcpScope>([
+	["conversation_get", "tedi:channel.read"],
+	["conversations_list", "tedi:channel.read"],
+	["mcp_read_resource", "tedi:skills.read"],
+	["mcp_directory_read", "tedi:skills.read"],
+]);
+
 const TEDI_MCP_READ_SCOPE_BY_PREFIX: ReadonlyArray<
 	readonly [string, TediMcpScope]
 > = [
-	["conversation", "tedi:channel.read"],
-	["conversations_", "tedi:channel.read"],
 	["messages_read", "tedi:channel.read"],
 	["audit_memory", "tedi:brain.read"],
-	["mcp_read_resource", "tedi:skills.read"],
-	["mcp_directory_read", "tedi:skills.read"],
 	["read_execution", "tedi:permissions.read"],
 ];
 
@@ -235,13 +238,10 @@ const TEDI_MCP_READ_ONLY_PREFIXES = [
 	"audit_",
 	"artifact_list",
 	"artifact_read",
-	"conversation",
-	"conversations_",
 	"describe_",
 	"diff_",
 	"get_",
 	"list_",
-	"mcp_",
 	"messages_read",
 	"read_",
 	"repo_commit_status",
@@ -252,6 +252,7 @@ const TEDI_MCP_READ_ONLY_PREFIXES = [
 export function isTediMcpToolReadOnly(toolName: string): boolean {
 	return (
 		["read", "ls", "find", "grep"].includes(toolName) ||
+		TEDI_MCP_READ_SCOPE_BY_NAME.has(toolName) ||
 		TEDI_MCP_READ_ONLY_PREFIXES.some((prefix) => toolName.startsWith(prefix))
 	);
 }
@@ -260,6 +261,8 @@ export function requiredTediMcpToolScope(
 	toolName: string,
 	readOnly = isTediMcpToolReadOnly(toolName),
 ): TediMcpScope {
+	const exactReadScope = TEDI_MCP_READ_SCOPE_BY_NAME.get(toolName);
+	if (exactReadScope) return exactReadScope;
 	for (const [prefix, scope] of TEDI_MCP_READ_SCOPE_BY_PREFIX)
 		if (toolName.startsWith(prefix)) return scope;
 	if (toolName === "run_tedi_turn" || toolName === "send_tedi_message")

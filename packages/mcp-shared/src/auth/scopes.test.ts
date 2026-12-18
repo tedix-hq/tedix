@@ -1,5 +1,33 @@
 import { describe, expect, it } from "vite-plus/test";
-import { delegatedMachineScopes, hasScope, resolveTediScopes } from "./scopes";
+import {
+	delegatedMachineScopes,
+	hasScope,
+	isTediMcpToolReadOnly,
+	requiredTediMcpToolScope,
+	resolveTediScopes,
+} from "./scopes";
+
+describe("tedi MCP read scopes", () => {
+	it.each([
+		["conversation_get", "tedi:channel.read"],
+		["conversations_list", "tedi:channel.read"],
+		["mcp_read_resource", "tedi:skills.read"],
+		["mcp_directory_read", "tedi:skills.read"],
+	])("preserves read access for %s", (toolName, scope) => {
+		expect(isTediMcpToolReadOnly(toolName)).toBe(true);
+		expect(requiredTediMcpToolScope(toolName)).toBe(scope);
+	});
+
+	it.each([
+		"conversation_delete",
+		"conversations_delete",
+		"mcp_call_tool",
+		"mcp_read_resource_override",
+	])("requires write access for %s", (toolName) => {
+		expect(isTediMcpToolReadOnly(toolName)).toBe(false);
+		expect(requiredTediMcpToolScope(toolName)).toBe("tedi:config.write");
+	});
+});
 
 describe("org_admin capability profile", () => {
 	it("is NOT a platform principal — cannot satisfy a bare platform:admin gate", () => {
