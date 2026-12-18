@@ -3,11 +3,10 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import {
 	delegatedMcpScopes,
-	getMcpBaseDomain,
-	listServers,
 	matchesPersistedHomeDelegation,
-	resolve,
-} from "./mcp-credentials";
+} from "./mcp-credential-delegation";
+import { getMcpBaseDomain } from "./mcp-credential-server-target";
+import { listServers, resolve } from "./mcp-credentials";
 import { appHasAihMcpResource } from "../../services/tedi-mcp-access";
 
 vi.mock("@tedix/db/queries/tedi-reads", () => ({

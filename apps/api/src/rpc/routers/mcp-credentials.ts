@@ -19,10 +19,6 @@
 
 import { implement } from "@orpc/server";
 import { mcpCredentialsContract } from "@tedix/api-contract/contracts/mcp-credentials";
-import {
-	aihClientSecretNames,
-	exchangeAihClientCredentials,
-} from "@tedix/auth/aih-client";
 import { getManagementClient } from "@tedix/auth/client";
 import {
 	AppAssignmentCheckUnavailableError,
@@ -30,82 +26,32 @@ import {
 	getAssignedAppRolesOrThrow,
 } from "@tedix/auth/fga";
 import { issueDelegatedMcpToken } from "@tedix/auth/delegated-mcp-token";
-import { resolveTediScopes } from "@tedix/mcp-shared/auth/scopes";
-import { getAppByDomain } from "@tedix/db/queries/app-records";
-import { getAppBySlug, getAppsByOrganization } from "@tedix/db/queries/apps";
+import { getAppsByOrganization } from "@tedix/db/queries/apps";
 import { getCatalogAppByMcpEndpointHash } from "@tedix/db/queries/catalog/endpoint-normalization";
 import { getAllTediSecrets } from "@tedix/db/queries/tedi-secrets";
-import { getTediByGlobalSlug } from "@tedix/db/queries/tedi-slug-lookups";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
-import { decryptTediSecret } from "@tedix/db/utils/secrets-encryption";
-import {
-	getCachedAihToken,
-	setCachedAihToken,
-} from "../../lib/aih-token-cache";
 import { appHasAihMcpResource } from "../../services/tedi-mcp-access";
 import { requireTediRequestIdentity } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withTediAuth } from "../orpc-forwarded-identity";
+import {
+	getOrExchangeAihToken,
+	resolveAihClientCredentials,
+} from "./mcp-credential-aih";
 import { evaluateExternalMcpCatalogGate } from "./mcp-credential-catalog-gate";
+import {
+	delegatedMcpScopes,
+	matchesPersistedHomeDelegation,
+} from "./mcp-credential-delegation";
 import { authorizeTediCredentialExchange } from "./mcp-credential-policy";
-import { platformDomain } from "@tedix/worker-kit/platform-hosts";
+import {
+	getMcpBaseDomain,
+	resolveAppForServerUrl,
+	resolveTediForServerUrl,
+} from "./mcp-credential-server-target";
 
-const JWT_CACHE_MARGIN = 0.8;
 const SLOW_MCP_CREDENTIALS_CALL_MS = 5_000;
-
-/**
- * Preserve the live tedi profile's authority. Delegated Work stays read-only
- * unless the tedi's tool policy, which only a person can set, allows writes.
- */
-export function delegatedMcpScopes(
-	profile: string | null | undefined,
-	toolPolicy?: { delegatedWork?: "read" | "write" } | null,
-): string[] {
-	const workWrite = toolPolicy?.delegatedWork === "write";
-	return resolveTediScopes(profile).filter(
-		(scope) =>
-			workWrite || !scope.startsWith("mcp:work.") || scope === "mcp:work.read",
-	);
-}
-
-/** The caller's tuple is a lookup key, never the authority to mint a token. */
-export function matchesPersistedHomeDelegation(
-	row: {
-		status: string;
-		delegatedTediId: string | null;
-		childRunId: string | null;
-		metadata: Record<string, unknown> | null;
-	},
-	input: { tediId: string; runId: string; workItemId: string },
-): boolean {
-	if (!["queued", "running", "waiting"].includes(row.status)) return false;
-	if (
-		row.delegatedTediId === input.tediId &&
-		row.childRunId === input.runId &&
-		row.metadata?.workItemId === input.workItemId
-	)
-		return true;
-	const plan = row.metadata?.homePlan;
-	if (!plan || typeof plan !== "object" || Array.isArray(plan)) return false;
-	const assignments = (plan as Record<string, unknown>).assignments;
-	return (
-		Array.isArray(assignments) &&
-		assignments.some((value) => {
-			if (!value || typeof value !== "object" || Array.isArray(value))
-				return false;
-			const assignment = value as Record<string, unknown>;
-			return (
-				assignment.ownerTediId === input.tediId &&
-				assignment.childRunId === input.runId &&
-				assignment.workItemId === input.workItemId &&
-				(assignment.status === "queued" || assignment.status === "running") &&
-				typeof assignment.dispatchedAt === "string" &&
-				assignment.dispatchedAt.length > 0
-			);
-		})
-	);
-}
 
 const os = implement(mcpCredentialsContract).$context<BaseContext>();
 
@@ -147,180 +93,6 @@ function logSlowMcpCredentialsCall(
 			environment: context.env.ENVIRONMENT,
 		})}`,
 	);
-}
-
-async function resolveAppForServerUrl(
-	context: BaseContext,
-	serverUrl: string,
-): Promise<{
-	slug: string;
-	id: string;
-	organizationId: string;
-	mcpConfig: Record<string, unknown> | null;
-} | null> {
-	let host: string;
-	try {
-		host = new URL(serverUrl).hostname;
-	} catch {
-		return null;
-	}
-	const subdomainMatch = host.match(/^([^.]+)\.mcp\.(tedix\.dev|tedix\.tech)$/);
-	const localMatch = host.match(/^([^.]+)\.mcp\.localhost$/);
-	const slug = subdomainMatch?.[1] ?? localMatch?.[1] ?? null;
-	const app = slug
-		? await getAppBySlug(context.db, slug)
-		: await getAppByDomain(context.db, host);
-	if (!app) return null;
-	return {
-		slug: app.slug,
-		id: app.id,
-		organizationId: app.organizationId,
-		mcpConfig:
-			(app.metadata?.mcpConfig as Record<string, unknown> | null | undefined) ??
-			null,
-	};
-}
-
-/**
- * Resolve a tedi from a *.tedi.{domain} server URL.
- * Returns the tedi record if the URL matches a tedi subdomain pattern.
- */
-async function resolveTediForServerUrl(
-	context: BaseContext,
-	serverUrl: string,
-): Promise<{
-	slug: string;
-	id: string;
-	organizationId: string;
-	descopeMcpResourceId: string | null;
-} | null> {
-	let host: string;
-	try {
-		host = new URL(serverUrl).hostname;
-	} catch {
-		return null;
-	}
-	// Match {slug}.tedi.{tedix.dev|tedix.tech} or {slug}.tedi.localhost
-	const subdomainMatch = host.match(
-		/^([^.]+)\.tedi\.(tedix\.dev|tedix\.tech)$/,
-	);
-	const localMatch = host.match(/^([^.]+)\.tedi\.localhost$/);
-	const slug = subdomainMatch?.[1] ?? localMatch?.[1] ?? null;
-	if (!slug) return null;
-
-	const tedi = await getTediByGlobalSlug(context.db, slug);
-	if (!tedi) return null;
-
-	return {
-		slug: tedi.slug,
-		id: tedi.id,
-		organizationId: tedi.organizationId,
-		descopeMcpResourceId: tedi.descopeMcpResourceId ?? null,
-	};
-}
-
-export function getMcpBaseDomain(
-	env: Pick<CloudflareEnv, "ENVIRONMENT" | "MCP_URL" | "PLATFORM_DOMAIN">,
-): string {
-	// The installation's own edge decides tenant MCP hostnames: MCP_URL arrives
-	// through the installation manifest's worker vars, so `{app}.mcp.{domain}`
-	// follows it. First-party defaults remain for lanes with no MCP_URL set.
-	try {
-		const host = env.MCP_URL ? new URL(env.MCP_URL).hostname : "";
-		const dot = host.indexOf(".");
-		if (dot > 0) return host.slice(dot + 1);
-	} catch {
-		/* fall through to the environment default */
-	}
-	return platformDomain(env);
-}
-
-async function getOrExchangeAihToken(params: {
-	context: BaseContext;
-	tediId: string;
-	mcpServerId: string;
-	serverUrl: string;
-	clientId: string;
-	clientSecret: string;
-	credentialVersion?: string | null;
-	now: number;
-}): Promise<{ token: string; expiresAt: number }> {
-	const cached = getCachedAihToken(params);
-	if (cached) {
-		return cached;
-	}
-
-	const { accessToken, expiresIn } = await exchangeAihClientCredentials(
-		params.context.env,
-		params.serverUrl,
-		params.clientId,
-		params.clientSecret,
-	);
-
-	const expiresAt = params.now + expiresIn * 1000 * JWT_CACHE_MARGIN;
-	const entry = { token: accessToken, expiresAt };
-	setCachedAihToken(params, entry);
-
-	return entry;
-}
-
-async function resolveSecretRecord(params: {
-	masterKey: string;
-	tediId: string;
-	secrets: Awaited<ReturnType<typeof getAllTediSecrets>>;
-	name: string;
-}): Promise<{ value: string; updatedAt: string } | null> {
-	const row = params.secrets.find((secret) => secret.name === params.name);
-	if (!row) return null;
-	return {
-		value: await decryptTediSecret(
-			params.masterKey,
-			params.tediId,
-			row.encryptedValue,
-		),
-		updatedAt: row.updatedAt,
-	};
-}
-
-async function resolveAihClientCredentials(params: {
-	masterKey: string;
-	tediId: string;
-	secrets: Awaited<ReturnType<typeof getAllTediSecrets>>;
-	appSlug: string | null;
-	mcpServerId: string;
-}): Promise<{
-	clientId: string;
-	clientSecret: string;
-	credentialVersion: string;
-} | null> {
-	const candidates = [params.appSlug, params.mcpServerId].filter(
-		(candidate): candidate is string => !!candidate,
-	);
-
-	for (const candidate of candidates) {
-		const names = aihClientSecretNames(candidate);
-		const clientId = await resolveSecretRecord({
-			masterKey: params.masterKey,
-			tediId: params.tediId,
-			secrets: params.secrets,
-			name: names.clientIdName,
-		});
-		const clientSecret = await resolveSecretRecord({
-			masterKey: params.masterKey,
-			tediId: params.tediId,
-			secrets: params.secrets,
-			name: names.clientSecretName,
-		});
-		if (clientId && clientSecret) {
-			return {
-				clientId: clientId.value,
-				clientSecret: clientSecret.value,
-				credentialVersion: `${clientId.updatedAt}:${clientSecret.updatedAt}`,
-			};
-		}
-	}
-
-	return null;
 }
 
 export const listServers = os.listServers
