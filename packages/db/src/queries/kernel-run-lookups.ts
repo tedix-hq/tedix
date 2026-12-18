@@ -42,7 +42,10 @@ export async function readPendingWorkflowHint(
 			hint.trim()
 			? hint.trim()
 			: null;
-	} catch {
+	} catch (error) {
+		console.warn("pending_workflow_hint_read_failed", {
+			errorClass: error instanceof Error ? error.constructor.name : "unknown",
+		});
 		return null;
 	}
 }

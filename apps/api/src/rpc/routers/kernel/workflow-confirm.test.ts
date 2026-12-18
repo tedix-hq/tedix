@@ -8,7 +8,7 @@
  */
 
 import type { DbClient } from "@tedix/db/client";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { readPendingWorkflowHint } from "@tedix/db/queries/kernel-run-lookups";
 
 /**
@@ -143,21 +143,25 @@ describe("readPendingWorkflowHint", () => {
 		await expect(readPendingWorkflowHint(db, READ_ARGS)).resolves.toBeNull();
 	});
 
-	it("fail-soft: returns null when the read throws", async () => {
-		const throwingDb: unknown = new Proxy(function noop() {}, {
-			get(_t, prop) {
-				if (prop === "then") {
-					return (_r: unknown, reject: (e: unknown) => void) =>
-						reject(new Error("db down"));
-				}
-				throw new Error("db down");
-			},
-			apply() {
-				throw new Error("db down");
-			},
-		});
-		await expect(
-			readPendingWorkflowHint(throwingDb as DbClient, READ_ARGS),
-		).resolves.toBeNull();
+	it("warns once with only the error class and returns null when the query rejects", async () => {
+		const throwingDb = {
+			select: vi.fn().mockReturnThis(),
+			from: vi.fn().mockReturnThis(),
+			where: vi.fn().mockReturnThis(),
+			orderBy: vi.fn().mockReturnThis(),
+			limit: vi.fn().mockRejectedValue(new TypeError("db down")),
+		} as unknown as DbClient;
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+		try {
+			await expect(
+				readPendingWorkflowHint(throwingDb, READ_ARGS),
+			).resolves.toBeNull();
+			expect(warn.mock.calls).toEqual([
+				["pending_workflow_hint_read_failed", { errorClass: "TypeError" }],
+			]);
+		} finally {
+			warn.mockRestore();
+		}
 	});
 });
