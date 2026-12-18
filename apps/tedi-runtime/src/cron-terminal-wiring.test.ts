@@ -106,7 +106,12 @@ const finished = (stamps: Stamp[]) =>
 			return false;
 		},
 	});
-	const outcome = await probe.agent.onCronFire(payload, row);
+	const recurring = {
+		...payload,
+		source: "tool" as const,
+		pacing: { everyMs: 300_000 },
+	};
+	const outcome = await probe.agent.onCronFire(recurring, row);
 	assert.deepEqual(outcome, {
 		status: "skipped",
 		reason: "conversation_unstable",
@@ -115,6 +120,10 @@ const finished = (stamps: Stamp[]) =>
 		dispatched: false,
 		stability: "timeout",
 	});
+	assert.equal(
+		(await probe.agent.onCronFire(recurring, row)).reason,
+		"fire_already_finished",
+	);
 	assert.equal(probe.dispatched.length, 0);
 }
 
@@ -981,6 +990,49 @@ function orphanProbe(options: {
 	]);
 }
 
+// Each pre-dispatch throw leaves the same fire eligible for an SDK retry.
+for (const failure of [
+	"acceptRuntimeTurn",
+	"waitUntilStable",
+	"recordWorkflowDispatch",
+] as const) {
+	const probe = cronFireProbe();
+	const recurring = {
+		...payload,
+		source: "tool" as const,
+		pacing: { everyMs: 300_000 },
+	};
+	const key = cronPacingKey(payload.name);
+	const eligibleAt = row.time * 1000;
+	const previous: CronPacingState = {
+		lastFireKey: "cron:previous-fire",
+		finishedWorkflowId: "previous-workflow",
+		finishedAt: eligibleAt - recurring.pacing.everyMs,
+		eligibleAt,
+	};
+	await probe.storage.put(key, { ...previous });
+	const original = probe.agent[failure];
+	probe.agent[failure] = async () => {
+		if (failure === "recordWorkflowDispatch") return false;
+		throw new Error(failure);
+	};
+	await assert.rejects(
+		probe.agent.onCronFire(recurring, row),
+		failure === "recordWorkflowDispatch"
+			? /dispatch context could not be recorded/
+			: new RegExp(failure),
+	);
+	assert.deepEqual(await probe.storage.get(key), previous, failure);
+	assert.equal(probe.dispatched.length, 0);
+	probe.agent[failure] = original;
+	assert.equal(
+		(await probe.agent.onCronFire(recurring, row)).status,
+		"dispatched",
+		failure,
+	);
+	assert.equal(probe.dispatched.length, 1);
+}
+
 // Exercise the real fire and terminal-clear paths, not just the pacing helper.
 for (const terminal of ["success", "failure", "cancelled"] as const) {
 	const probe = cronFireProbe();
@@ -1031,6 +1083,10 @@ for (const terminal of ["success", "failure", "cancelled"] as const) {
 	assert.equal(state?.open, undefined);
 	assert.ok(state?.finishedAt);
 	assert.equal(state.eligibleAt, state.finishedAt + 300_000);
+	assert.equal(
+		(await probe.agent.onCronFire(recurring, row)).reason,
+		"fire_already_finished",
+	);
 	const cooldown = await probe.agent.onCronFire(recurring, {
 		id: "replacement",
 		time: Date.now(),

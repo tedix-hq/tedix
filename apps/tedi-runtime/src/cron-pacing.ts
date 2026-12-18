@@ -11,6 +11,7 @@ export interface CronPacingState {
 		workflowId: string;
 		admittedAt: number;
 		schedule: CronPacingSchedule;
+		fireKey?: string;
 	};
 	eligibleAt?: number;
 	finishedAt?: number;
@@ -90,8 +91,8 @@ export async function reserveCronTask(
 				workflowId: input.workflowId,
 				admittedAt: input.now,
 				schedule: input.schedule,
+				fireKey: input.fireKey,
 			};
-			state.lastFireKey = input.fireKey;
 			delete state.deferred;
 		}
 		await tx.put(key, state);
@@ -99,7 +100,22 @@ export async function reserveCronTask(
 	});
 }
 
-/** Terminal callbacks seal once; redrives never call this or release the slot. */
+/** Release a fire that threw before dispatch without changing completion history. */
+export async function releaseCronTask(
+	storage: Storage,
+	name: string,
+	workflowId: string,
+): Promise<void> {
+	await storage.transaction(async (tx) => {
+		const key = cronPacingKey(name);
+		const state = await tx.get<CronPacingState>(key);
+		if (state?.open?.workflowId !== workflowId) return;
+		delete state.open;
+		await tx.put(key, state);
+	});
+}
+
+/** Seal the fire once; redrives never call this or release the slot. */
 export async function finishCronTask(
 	storage: Storage,
 	name: string,
@@ -113,6 +129,8 @@ export async function finishCronTask(
 		await tx.put(key, {
 			...state,
 			open: undefined,
+			// Older reservations stored the key directly on the pacing state.
+			lastFireKey: state.open.fireKey ?? state.lastFireKey,
 			finishedAt: now,
 			finishedWorkflowId: workflowId,
 			eligibleAt: nextEligibleAt(state.open.schedule, now),

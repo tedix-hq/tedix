@@ -30,6 +30,7 @@ import { workflowDispatchDiagnostics } from "./durable-messages-send";
 import {
 	cronPacingKey,
 	finishCronTask,
+	releaseCronTask,
 	reserveCronTask,
 	type CronPacingState,
 } from "./cron-pacing";
@@ -186,6 +187,9 @@ export async function onCronFire(
 	}
 	const sessionKey = payload?.sessionKey || DEFAULT_SESSION_KEY;
 	const fireKey = `cron:${row?.id ?? payload?.name ?? "job"}:${row?.time ?? Date.now()}`;
+	// Workflow instance IDs reject colons. Use the same deterministic ID as
+	// the inject and cancel paths so a retry refers to the same workflow.
+	const workflowInstanceId = buildWorkflowInstanceId(fireKey);
 	// Platform templates retain their schedule-ID guard. Tool-created tasks
 	// use durable named-task pacing below.
 	if (row?.id && (payload.source !== "tool" || row.editable)) {
@@ -193,7 +197,7 @@ export async function onCronFire(
 			const open = await openCronRun(
 				host.ctx.storage,
 				row.id,
-				buildWorkflowInstanceId(fireKey),
+				workflowInstanceId,
 				Date.now(),
 			);
 			if (open) {
@@ -276,7 +280,7 @@ export async function onCronFire(
 				name: pacedName,
 				schedule: pacing,
 				fireKey,
-				workflowId: buildWorkflowInstanceId(fireKey),
+				workflowId: workflowInstanceId,
 				now: Date.now(),
 				// Manual fires use milliseconds; SDK alarm rows use seconds.
 				scheduledFor:
@@ -348,16 +352,20 @@ export async function onCronFire(
 			console.warn(
 				`[isolate.cron] conversation not stable; skipping scheduled turn fire=${fireKey}`,
 			);
+			if (pacedName) {
+				await finishCronTask(
+					host.ctx.storage,
+					pacedName,
+					workflowInstanceId,
+					Date.now(),
+				);
+			}
 			return { status: "skipped", reason: "conversation_unstable" };
 		}
 		const conversationId = buildTediConversationId({
 			tediRef: slug || tediId,
 			sessionKey,
 		});
-		// Cloudflare Workflow instance ids reject colons — fireKey is colon-delimited
-		// (e.g. "cron:job-id:1234567890"), so sanitize to a valid, deterministic id.
-		// Same derivation as the inject and cancel paths — same fireKey → same id.
-		const workflowInstanceId = buildWorkflowInstanceId(fireKey);
 		// CANONICAL SCHEDULED-TURN ENVELOPE (scheduled-task-prompt.ts). The stored
 		// authored prompt stays verbatim on the schedule row; the identity,
 		// recurrence, intended-vs-actual occurrence, and the autonomous notice are
@@ -518,15 +526,11 @@ export async function onCronFire(
 			runId,
 			workflowId: workflowInstanceId,
 		};
-	} finally {
+	} catch (error) {
 		if (pacedName && !dispatchAttempted) {
-			await finishCronTask(
-				host.ctx.storage,
-				pacedName,
-				buildWorkflowInstanceId(fireKey),
-				Date.now(),
-			);
+			await releaseCronTask(host.ctx.storage, pacedName, workflowInstanceId);
 		}
+		throw error;
 	}
 }
 
