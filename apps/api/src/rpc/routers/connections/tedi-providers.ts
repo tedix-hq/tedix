@@ -119,8 +119,8 @@ export const storeTediApiKey = tediOs.storeTediApiKey
 /**
  * Disconnect a tedi from a connection provider.
  *
- * Uses tedi JWT authentication. Deletes stored tokens for the given provider
- * within the tedi's organization tenant scope.
+ * Uses tedi JWT authentication. Deletes the provider's default tenant token
+ * within the tedi's organization, leaving named accounts alone.
  */
 export const disconnectTediProvider = tediOs.disconnectTediProvider
 	.use(createScopeMiddleware("apps:write"))
@@ -140,7 +140,17 @@ export const disconnectTediProvider = tediOs.disconnectTediProvider
 				input.tediId,
 			);
 			const client = getDescopeManagement(context.env, true);
-			await deleteTenantTokens(client, input.appId, descopeTenantId);
+			const deleted = await deleteTenantTokens(
+				client,
+				input.appId,
+				descopeTenantId,
+			);
+			if (!deleted) {
+				return {
+					success: true as const,
+					message: "No default token to disconnect",
+				};
+			}
 			console.log(
 				`[Connections] Disconnected tedi provider: appId=${input.appId} tediId=${input.tediId}`,
 			);

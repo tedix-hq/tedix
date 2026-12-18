@@ -106,7 +106,7 @@ describe("Descope mutation results", () => {
 					"provider-example",
 					"tenant-example",
 				),
-			).resolves.toBeUndefined();
+			).resolves.toBe(false);
 			expect(remove).not.toHaveBeenCalled();
 		},
 	);
@@ -136,5 +136,29 @@ describe("Descope mutation results", () => {
 			deleteTenantTokens(client as never, "provider-example", "tenant-example"),
 		).rejects.toThrow("E_TEST");
 		expect(remove).toHaveBeenCalledWith("token-example");
+	});
+
+	it("does not delete the latest tenant token when it belongs to a named account", async () => {
+		const remove = vi.fn().mockResolvedValue({ ok: true });
+		const client = {
+			management: {
+				outboundApplication: {
+					fetchTenantToken: vi.fn().mockResolvedValue({
+						ok: true,
+						data: {
+							id: "named-token",
+							externalIdentifier: "tedix_12345678-1234-4234-9234-123456789abc",
+						},
+					}),
+					deleteTokenById: remove,
+				},
+			},
+		};
+
+		await expect(
+			deleteTenantTokens(client as never, "provider-example", "tenant-example"),
+		).resolves.toBe(false);
+
+		expect(remove).not.toHaveBeenCalled();
 	});
 });

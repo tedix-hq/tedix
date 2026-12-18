@@ -1,7 +1,10 @@
 import type { DescopeClient } from "./descope.ts";
 import { normalizeConnectionScopes } from "@tedix/api-contract/utils/mcp-scope-catalog";
 import { guardedFetch } from "@tedix/ssrf-guard";
-import { isMissingToken } from "./connection-token-errors.ts";
+import {
+	isMissingToken,
+	isNamedConnectionExternalIdentifier,
+} from "./connection-token-errors.ts";
 import { descopeFetch, descopeManagementFetch } from "./descope-fetch.ts";
 import { DESCOPE_DEFAULT_BASE_URL } from "./types.ts";
 import { trimTrailingSlashes } from "./utils.ts";
@@ -750,11 +753,12 @@ export async function deleteConnectionProvider(
 }
 
 /**
- * Delete stored tokens for a tenant/app combination.
+ * Delete the default token for a tenant/app combination.
  *
  * The Descope SDK has no direct tenant token deletion method.
  * Strategy: fetch the tenant token to get its ID, then delete by ID.
- * Succeeds if no token is stored. Fails if a stored token has no ID.
+ * Returns false if no token is stored or the latest token belongs to a named
+ * account. Fails if a default token has no ID.
  *
  * @param client - Descope management client
  * @param appId - The outbound app ID whose tokens should be deleted
@@ -764,7 +768,7 @@ export async function deleteTenantTokens(
 	client: DescopeClient,
 	appId: string,
 	tenantId: string,
-): Promise<void> {
+): Promise<boolean> {
 	try {
 		// Fetch the tenant token to get its ID
 		const response =
@@ -774,16 +778,22 @@ export async function deleteTenantTokens(
 				{ withRefreshToken: false },
 			);
 
-		if (isMissingToken(response.code, response.error?.errorCode)) return;
+		if (isMissingToken(response.code, response.error?.errorCode)) return false;
 		assertDescopeOk(response, "outboundApplication.fetchTenantToken");
-		if (!response.data?.id)
+		const token = response.data;
+		if (
+			token &&
+			"externalIdentifier" in token &&
+			isNamedConnectionExternalIdentifier(token.externalIdentifier)
+		)
+			return false;
+		if (!token?.id)
 			throw new Error("Tenant token has no ID; deletion cannot be confirmed");
 		assertDescopeOk(
-			await client.management.outboundApplication.deleteTokenById(
-				response.data.id,
-			),
+			await client.management.outboundApplication.deleteTokenById(token.id),
 			"outboundApplication.deleteTokenById",
 		);
+		return true;
 	} catch (error) {
 		console.error("[Auth] deleteTenantTokens failed:", error);
 		throw error;
