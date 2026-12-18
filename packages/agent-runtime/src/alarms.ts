@@ -89,22 +89,37 @@ export class SqliteAgentAlarms implements AgentAlarms {
 	}
 
 	async dispatchDue(now = Date.now()): Promise<AgentAlarm[]> {
-		const rows = await this.storage.query<AlarmRow>(
-			`SELECT alarm_id, alarm_at, alarm_payload FROM ${ALARMS_TABLE} ` +
-				"WHERE alarm_at <= ? ORDER BY alarm_at ASC, alarm_id ASC",
-			[now],
-		);
-		const due = rows.map(rowToAlarm);
-		for (const alarm of due) {
-			// Delete first: a handler that throws must not fire again forever.
-			await this.storage.exec(
-				`DELETE FROM ${ALARMS_TABLE} WHERE alarm_id = ?`,
-				[alarm.id],
+		try {
+			const rows = await this.storage.query<AlarmRow>(
+				`SELECT alarm_id, alarm_at, alarm_payload FROM ${ALARMS_TABLE} ` +
+					"WHERE alarm_at <= ? ORDER BY alarm_at ASC, alarm_id ASC",
+				[now],
 			);
-			await this.handler(alarm);
+			const due: AgentAlarm[] = [];
+			for (const row of rows) {
+				// Delete first so malformed payloads and failing handlers cannot be retried.
+				await this.storage.exec(
+					`DELETE FROM ${ALARMS_TABLE} WHERE alarm_id = ?`,
+					[row.alarm_id],
+				);
+				let alarm: AgentAlarm;
+				try {
+					alarm = rowToAlarm(row);
+				} catch {
+					console.warn("Dropped alarm with malformed payload", row.alarm_id);
+					continue;
+				}
+				due.push(alarm);
+				try {
+					await this.handler(alarm);
+				} catch (error) {
+					console.error("Alarm handler failed", alarm.id, error);
+				}
+			}
+			return due;
+		} finally {
+			await this.arm();
 		}
-		await this.arm();
-		return due;
 	}
 
 	/** Points the host's one timer at the soonest pending alarm. */
