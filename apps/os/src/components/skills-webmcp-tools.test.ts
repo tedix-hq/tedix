@@ -145,3 +145,25 @@ describe("run_skill_workflow", () => {
 		expect(runWorkflow).not.toHaveBeenCalled();
 	});
 });
+
+describe("default dependency loading", () => {
+	it("retries the imports after a failed load instead of caching the failure", async () => {
+		vi.resetModules();
+		const listByOrg = vi.fn().mockResolvedValue({ entries: [], total: 0 });
+		let attempts = 0;
+		vi.doMock("@/lib/api", () => {
+			attempts += 1;
+			if (attempts === 1) throw new Error("chunk 404");
+			return { osApi: { skills: { listByOrg } } };
+		});
+		const { buildSkillsWebMcpTools: build } =
+			await import("@/components/skills-webmcp-tools");
+		const listSkills = build().find((t) => t.name === "list_skills")!;
+
+		expect((await listSkills.execute({})).isError).toBe(true);
+		const second = await listSkills.execute({});
+		expect(second.isError).toBeFalsy();
+		expect(listByOrg).toHaveBeenCalledTimes(1);
+		vi.doUnmock("@/lib/api");
+	});
+});

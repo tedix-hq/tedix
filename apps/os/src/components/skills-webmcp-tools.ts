@@ -100,22 +100,28 @@ function loadDefaultDeps(): Promise<SkillsWebMcpDeps> {
 		import("@/lib/api"),
 		import("@/router"),
 		import("@/lib/os-query-options"),
-	]).then(([api, router, queryOptions]) => ({
-		listSkills: (input, options) =>
-			api.osApi.skills.listByOrg(input, ...executeArgs(options)),
-		getSkill: (input, options) =>
-			api.osApi.skills.get(input, ...executeArgs(options)),
-		runWorkflow: (input, options) =>
-			api.osApi.skills.runWorkflow(input, ...executeArgs(options)),
-		runWorkflowStatus: (input, options) =>
-			api.osApi.skills.runWorkflowStatus(input, ...executeArgs(options)),
-		listTedis: (options) => api.osApi.tedis.list({}, ...executeArgs(options)),
-		invalidateSkillRuns: () =>
-			router.osQueryClient.invalidateQueries({
-				queryKey: queryOptions.osQueryKeys.skillRuns(),
-			}),
-		randomUuid: () => crypto.randomUUID(),
-	}));
+	])
+		.then(([api, router, queryOptions]): SkillsWebMcpDeps => ({
+			listSkills: (input, options) =>
+				api.osApi.skills.listByOrg(input, ...executeArgs(options)),
+			getSkill: (input, options) =>
+				api.osApi.skills.get(input, ...executeArgs(options)),
+			runWorkflow: (input, options) =>
+				api.osApi.skills.runWorkflow(input, ...executeArgs(options)),
+			runWorkflowStatus: (input, options) =>
+				api.osApi.skills.runWorkflowStatus(input, ...executeArgs(options)),
+			listTedis: (options) => api.osApi.tedis.list({}, ...executeArgs(options)),
+			invalidateSkillRuns: () =>
+				router.osQueryClient.invalidateQueries({
+					queryKey: queryOptions.osQueryKeys.skillRuns(),
+				}),
+			randomUuid: () => crypto.randomUUID(),
+		}))
+		.catch((error: unknown) => {
+			// A failed chunk load (e.g. a 404 after a deploy) must not stay cached.
+			defaultDepsPromise = null;
+			throw error;
+		});
 	return defaultDepsPromise;
 }
 
