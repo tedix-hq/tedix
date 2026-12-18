@@ -44,7 +44,7 @@ const record = (key: string, revision = 1, extra: object = {}) => ({
 
 afterEach(() => {
 	document.body.replaceChildren();
-	vi.clearAllMocks();
+	vi.resetAllMocks();
 });
 
 const settle = () =>
@@ -120,6 +120,48 @@ describe("AppDataBrowser", () => {
 		const keyElements = [...savedRecords()!.querySelectorAll("code")];
 		expect(keyElements.map((element) => element.textContent)).toEqual(keys);
 		expect(keyElements.map((element) => element.title)).toEqual(keys);
+	});
+
+	it("keeps loaded records visible and retries only the failed next page", async () => {
+		api.list
+			.mockResolvedValueOnce({
+				items: [record("sync:first")],
+				nextAfter: "sync:first",
+			})
+			.mockRejectedValueOnce(new Error("Next page unavailable"))
+			.mockResolvedValueOnce({
+				items: [record("sync:second")],
+				nextAfter: null,
+			});
+		const action = (label: string) =>
+			[...document.querySelectorAll("button")].find(
+				(element) => element.textContent === label,
+			);
+		const savedKeys = () =>
+			[...document.querySelectorAll('ol[aria-label="Saved records"] code')].map(
+				(element) => element.textContent,
+			);
+
+		await setup();
+		await until(() => !!action("Show more"));
+		await act(async () => action("Show more")!.click());
+		await until(() => !!action("Retry"));
+		expect(savedKeys()).toEqual(["sync:first"]);
+		expect(action("Show more")).toBeDefined();
+		expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+			"Could not load more records",
+		);
+
+		await act(async () => action("Retry")!.click());
+		await until(() => savedKeys().length === 2);
+		expect(savedKeys()).toEqual(["sync:first", "sync:second"]);
+		expect(action("Retry")).toBeUndefined();
+		expect(action("Show more")).toBeUndefined();
+		expect(api.list.mock.calls.map(([input]) => input.after)).toEqual([
+			undefined,
+			"sync:first",
+			"sync:first",
+		]);
 	});
 
 	it("deletes with the revision it saw and reports a conflict without retrying it", async () => {

@@ -314,7 +314,7 @@ export function AppDataBrowser({
 				</Text>
 			) : records.isPending ? (
 				<ListSkeleton rows={3} rowClassName="h-12" />
-			) : records.isError ? (
+			) : records.isError && !records.data ? (
 				<LoadError
 					help={fileActionRefusal(records.error, "show this app's data")}
 					onRetry={() => void records.refetch()}
@@ -392,16 +392,32 @@ export function AppDataBrowser({
 					))}
 				</ol>
 			)}
-			{records.hasNextPage && (
-				<Button
-					variant="outline"
-					size="sm"
-					className="justify-self-start"
-					disabled={records.isFetchingNextPage}
-					onClick={() => void records.fetchNextPage()}
-				>
-					{records.isFetchingNextPage ? "Loading…" : "Show more"}
-				</Button>
+			{prefixValid && records.hasNextPage && (
+				<div className="flex flex-wrap items-center gap-2">
+					<Button
+						variant="outline"
+						size="sm"
+						disabled={records.isFetchingNextPage}
+						onClick={() => void records.fetchNextPage()}
+					>
+						{records.isFetchingNextPage ? "Loading…" : "Show more"}
+					</Button>
+					{records.isFetchNextPageError && (
+						<>
+							<p role="alert" className="type-tedix-caption text-kumo-danger">
+								Could not load more records.
+							</p>
+							<Button
+								variant="ghost"
+								size="sm"
+								disabled={records.isFetchingNextPage}
+								onClick={() => void records.fetchNextPage()}
+							>
+								Retry
+							</Button>
+						</>
+					)}
+				</div>
 			)}
 			<ConfirmDialog
 				open={asked !== null}
