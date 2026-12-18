@@ -19,7 +19,7 @@ import {
 	nonNullRecord,
 	stringFromPayload,
 } from "../kernel/runtime-shared";
-import { registerCanceledParentChildStopper } from "../kernel/run-store-reconciliation";
+import { registerCanceledParentChildStopper } from "../kernel/run-store-child-stop";
 import { cognitiveRuntimeContractRouter } from "../cognitive-runtime";
 import { requireOrgId } from "../../org-scope";
 import type { BaseContext } from "../../orpc";
@@ -499,7 +499,7 @@ const defaultKernelDoTurnCanceler: KernelDoTurnCanceler = async (input) => {
 
 export let kernelDoTurnCanceler = defaultKernelDoTurnCanceler;
 
-// Post-cancel child reconcile seam (run-store must not import this module):
+// Post-cancel child reconcile seam (the child-stop helper must not import this module):
 // the run-set reconcile stops a delegated child that slipped through the
 // cancel race using the SAME canonical child-stop RPC as cancelKernelRunCore.
 // Reads the CURRENT `kernelChildStopper` at call time so the

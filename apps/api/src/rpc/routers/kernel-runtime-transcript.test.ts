@@ -563,6 +563,17 @@ describe("kernel runtime router: transcript", () => {
 			"message-older",
 			"message-newer",
 		]);
-		expect(page.nextCursor).toBe("2026-06-06T08:02:00.000Z");
+		expect(page.nextCursor).toBeTruthy();
+
+		const nextPage = await client.readMessages({
+			conversationId: "home:test",
+			cursor: page.nextCursor ?? undefined,
+			limit: 2,
+		});
+
+		expect(nextPage.messages.map((message) => message.id)).toEqual([
+			"message-oldest",
+		]);
+		expect(nextPage.nextCursor).toBeNull();
 	});
 });
