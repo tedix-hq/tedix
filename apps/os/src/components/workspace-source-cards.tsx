@@ -217,12 +217,12 @@ export function WorkspaceSourceCards({
 						</li>
 					);
 				})}
-				{error && !removeOpen ? (
-					<Text as="p" role="label" tone="error" className="m-0">
-						{error}
-					</Text>
-				) : null}
 			</ul>
+			{error && !removeOpen ? (
+				<p role="alert" className="m-0 type-tedix-label text-kumo-danger">
+					{error}
+				</p>
+			) : null}
 			<ConfirmDialog
 				open={removeOpen}
 				onOpenChange={(open) => {
