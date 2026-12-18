@@ -27,13 +27,13 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it, vi, onTestFinished } from "vite-plus/test";
 import { userContext, apiKeyContext } from "../rpc/test-context";
 import { createOsAppRuntimeRouter } from "../rpc/routers/os-app-runtime";
+import { dispatchDueAppTriggers } from "./os-app-trigger-dispatch";
 import {
 	appTriggerWebhookPath,
 	appTriggerWebhookSecret,
-	dispatchDueAppTriggers,
 	handleAppTriggerWebhook,
-	runInteractiveAppCall,
-} from "./os-app-triggers";
+} from "./os-app-trigger-webhook";
+import { runInteractiveAppCall } from "./os-app-triggers";
 import { loadAppRuntimeRevision } from "./os-app-runtime-code";
 import {
 	AppRuntimeTriggerSchema,

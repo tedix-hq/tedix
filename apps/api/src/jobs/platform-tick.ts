@@ -171,7 +171,7 @@ export async function dispatchDueAppTriggersTick(
 	event: ScheduledController,
 ): Promise<Record<string, number>> {
 	const { dispatchDueAppTriggers } =
-		await import("../services/os-app-triggers");
+		await import("../services/os-app-trigger-dispatch");
 	const { dispatchConnectionEvents } =
 		await import("../services/os-connection-events");
 	const [scan] = await Promise.all([

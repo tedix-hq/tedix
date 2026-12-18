@@ -87,7 +87,7 @@ export const triggerWebhook = author.triggerWebhook.handler(
 		)
 			throw createError(ErrorCodes.NOT_FOUND, "Webhook trigger not found");
 		const { appTriggerWebhookPath, appTriggerWebhookSecret } =
-			await import("../../services/os-app-triggers");
+			await import("../../services/os-app-trigger-webhook");
 		const target = {
 			organizationId: scope.organizationId,
 			gadgetId: scope.gadgetId,
