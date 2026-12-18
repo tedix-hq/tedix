@@ -23,6 +23,10 @@ export const WorkAttemptOutcomeSchema = z.enum([
 	"expired",
 ]);
 
+export const WorkAttemptCompletionSchema = z.strictObject({
+	expectedWorkItemVersion: z.number().int().positive(),
+});
+
 const ArtifactsRepositoryNameSchema = z
 	.string()
 	.trim()

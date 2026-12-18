@@ -52,6 +52,7 @@ import { WorkAdmissionRejectionSchema } from "@tedix/api-contract/schemas/work-r
 import {
 	PauseWorkAttemptInputSchema,
 	ResumeWorkAttemptInputSchema,
+	WorkAttemptCompletionSchema,
 	WorkAttemptPauseResultSchema,
 	WorkAttemptRepositoryLifecycleSchema,
 	WorkAttemptRepositoryReadRequestSchema,
@@ -333,14 +334,9 @@ export const workItemAttemptsProcedures = {
 				reviewPolicy: WorkItemReviewPolicySchema.optional().describe(
 					"Raise the review policy at hand-in.",
 				),
-				complete: z
-					.strictObject({
-						expectedWorkItemVersion: z.number().int().positive(),
-					})
-					.optional()
-					.describe(
-						"Hand in this exact Work revision. The review policy determines whether it completes immediately.",
-					),
+				complete: WorkAttemptCompletionSchema.optional().describe(
+					"Hand in this exact Work revision. The review policy determines whether it completes immediately.",
+				),
 				settlement: WorkAttemptSettlementSchema.optional().describe(
 					"Result delivered by the Attempt.",
 				),

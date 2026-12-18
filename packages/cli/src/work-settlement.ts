@@ -1,4 +1,7 @@
-import { WorkAttemptSettlementSchema } from "@tedix/api-contract/schemas/work-attempts";
+import {
+	WorkAttemptCompletionSchema,
+	WorkAttemptSettlementSchema,
+} from "@tedix/api-contract/schemas/work-attempts";
 import { WorkItemPrioritySchema } from "@tedix/api-contract/schemas/work-item-record";
 import { WorkItemReviewPolicySchema } from "@tedix/api-contract/schemas/work-item-verification";
 import { resolveCommitFlag } from "./local-context";
@@ -157,7 +160,7 @@ export async function workSettle(
 		ctx.work.input === undefined
 			? {}
 			: parseObjectArgument(ctx.work.input, "--input");
-	const { complete, metadata } = input;
+	const { metadata } = input;
 	if (
 		Object.keys(input).some(
 			(key) => !["metadata", "settlement", "complete"].includes(key),
@@ -165,8 +168,13 @@ export async function workSettle(
 		(metadata !== undefined && !isRecord(metadata))
 	)
 		throw new Error("settle --input accepts metadata, settlement and complete");
-	if (complete !== undefined && typeof complete !== "boolean")
-		throw new Error("settle --input complete must be a boolean");
+	const completion = WorkAttemptCompletionSchema.optional().safeParse(
+		input.complete,
+	);
+	if (!completion.success)
+		throw new Error(
+			"settle --input complete must contain a positive integer expectedWorkItemVersion",
+		);
 	const commits = resolveSettlementCommits(ctx.work.commit);
 	if (commits && input.settlement !== undefined)
 		throw new Error("Use --commit or an input settlement, not both");
@@ -203,7 +211,7 @@ export async function workSettle(
 			...(reviewPolicy === undefined ? {} : { reviewPolicy }),
 			...(ctx.work.note?.trim() ? { summary: ctx.work.note.trim() } : {}),
 			...(settlement ? { settlement } : {}),
-			...(complete === undefined ? {} : { complete }),
+			...(completion.data === undefined ? {} : { complete: completion.data }),
 			...(metadata ? { metadata } : {}),
 		}),
 		undefined,

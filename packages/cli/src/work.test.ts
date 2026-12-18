@@ -1482,7 +1482,11 @@ describe("canonical work lifecycle", () => {
 
 	test.each([
 		["bogus", undefined, "work settle requires --outcome succeeded|"],
-		["succeeded", '{"complete":"yes"}', "--input complete must be a boolean"],
+		[
+			"succeeded",
+			'{"complete":true}',
+			"--input complete must contain a positive integer expectedWorkItemVersion",
+		],
 	])(
 		"settle rejects invalid flags before looking up a short ID (%s, %s)",
 		async (outcome, input, message) => {
@@ -1510,12 +1514,16 @@ describe("canonical work lifecycle", () => {
 		expect(attemptStore.get(ATTEMPT_KEY)).toBe(ATTEMPT);
 		expect((await capture(`heartbeat ${ITEM}`, ctx)).code).toBe(0);
 		expect((await capture(`submit-evidence ${ITEM}`, ctx)).code).toBe(0);
-		ctx.work.input = '{"complete":false}';
+		ctx.work.input = JSON.stringify({
+			complete: { expectedWorkItemVersion: 2 },
+			metadata: { dispatchVersion: 2 },
+		});
 		expect((await capture(`settle ${ITEM}`, ctx)).code).toBe(0);
 		expect(sources[0]).toContain("work.heartbeat_work_attempt");
 		expect(sources[1]).toContain("work.submit_work_evidence");
 		expect(sources[2]).toContain("work.settle_work_attempt");
-		expect(sources[2]).toContain('"complete":false');
+		expect(sources[2]).toContain('"complete":{"expectedWorkItemVersion":2}');
+		expect(sources[2]).toContain('"dispatchVersion":2');
 		for (const source of sources)
 			expect(source).toContain(`"attemptId":"${ATTEMPT}"`);
 	});
