@@ -99,13 +99,14 @@ async function readFreshUsage(
 			failed: false,
 		};
 	} catch (error) {
-		// Class and status only: error messages carry the account id.
+		// No message: error messages carry the account id.
+		const usageError =
+			error instanceof CloudflareBillableUsageError ? error : undefined;
 		console.warn("Cloudflare usage refresh failed", {
 			errorClass: error instanceof Error ? error.name : typeof error,
-			status:
-				error instanceof CloudflareBillableUsageError
-					? error.status
-					: undefined,
+			status: usageError?.status,
+			reason: usageError?.reason,
+			apiCodes: usageError?.apiCodes,
 		});
 		return { rows: [], failed: true };
 	}

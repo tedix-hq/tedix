@@ -64,9 +64,28 @@ afterEach(() => {
 });
 
 describe("fetchBillableUsage", () => {
-	it.each(["null", "<html>", "[]"])(
-		"reports a non-object body for HTTP 200 with %s",
-		async (body) => {
+	it.each([
+		["null", "non_object", "returned a non-object body (HTTP 200)", []],
+		["[]", "non_object", "returned a non-object body (HTTP 200)", []],
+		[
+			"<html>",
+			"invalid_json",
+			"returned a body that is not JSON (HTTP 200)",
+			[],
+		],
+		[
+			JSON.stringify({
+				success: false,
+				errors: [{ code: 10000, message: "Authentication error" }],
+				result: null,
+			}),
+			"api_failure",
+			'reported failure: [{"code":10000,"message":"Authentication error"}]',
+			[10000],
+		],
+	])(
+		"names why an HTTP 200 body %s failed",
+		async (body, reason, message, apiCodes) => {
 			vi.stubGlobal(
 				"fetch",
 				vi.fn(async () => new Response(body, { status: 200 })),
@@ -77,9 +96,10 @@ describe("fetchBillableUsage", () => {
 
 			await expect(result).rejects.toBeInstanceOf(CloudflareBillableUsageError);
 			await expect(result).rejects.toMatchObject({
-				message:
-					"Cloudflare billable-usage returned a non-object body (HTTP 200)",
+				message: `Cloudflare billable-usage ${message}`,
 				status: 200,
+				reason,
+				apiCodes,
 			});
 		},
 	);

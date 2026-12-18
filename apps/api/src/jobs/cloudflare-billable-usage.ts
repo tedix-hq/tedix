@@ -169,14 +169,36 @@ function bump(counter: Record<string, number>, key: string): void {
  * billing period, but this job always passes a window so a re-run is
  * reproducible rather than dependent on when the cron fired.
  */
+export type CloudflareBillableUsageFailure =
+	| "http_status"
+	| "invalid_json"
+	| "non_object"
+	| "api_failure";
+
 export class CloudflareBillableUsageError extends Error {
 	override name = "CloudflareBillableUsageError";
 	constructor(
 		message: string,
-		readonly status?: number,
+		readonly status: number,
+		readonly reason: CloudflareBillableUsageFailure,
+		// Cloudflare error codes only, so callers can log them without the
+		// account id that the message carries.
+		readonly apiCodes: number[] = [],
 	) {
 		super(message);
 	}
+}
+
+function cloudflareErrorCodes(errors: unknown): number[] {
+	if (!Array.isArray(errors)) return [];
+	return errors.flatMap((error: unknown) =>
+		error !== null &&
+		typeof error === "object" &&
+		"code" in error &&
+		typeof error.code === "number"
+			? [error.code]
+			: [],
+	);
 }
 
 export async function fetchBillableUsage(
@@ -197,24 +219,33 @@ export async function fetchBillableUsage(
 		throw new CloudflareBillableUsageError(
 			`Cloudflare billable-usage returned HTTP ${res.status} for account ${env.CF_ACCOUNT_ID}`,
 			res.status,
+			"http_status",
 		);
 	}
 	let body: unknown;
 	try {
 		body = await res.json();
 	} catch {
-		body = null;
+		throw new CloudflareBillableUsageError(
+			`Cloudflare billable-usage returned a body that is not JSON (HTTP ${res.status})`,
+			res.status,
+			"invalid_json",
+		);
 	}
 	if (body === null || typeof body !== "object" || Array.isArray(body)) {
 		throw new CloudflareBillableUsageError(
 			`Cloudflare billable-usage returned a non-object body (HTTP ${res.status})`,
 			res.status,
+			"non_object",
 		);
 	}
 	if ("success" in body && body.success === false) {
 		const errors = "errors" in body ? body.errors : undefined;
 		throw new CloudflareBillableUsageError(
 			`Cloudflare billable-usage reported failure: ${JSON.stringify(errors ?? [])}`,
+			res.status,
+			"api_failure",
+			cloudflareErrorCodes(errors),
 		);
 	}
 	return "result" in body && Array.isArray(body.result) ? body.result : [];
