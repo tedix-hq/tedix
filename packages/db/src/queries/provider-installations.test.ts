@@ -80,11 +80,26 @@ describe("provider installations", () => {
 			}),
 		]);
 
+		const listPlans: string[][] = [];
+		const listDb = createDbClient(
+			createD1Facade(sqlite, {
+				onPrepare(query) {
+					const plan = sqlite
+						.prepare(`EXPLAIN QUERY PLAN ${query}`)
+						.all("acme-org", 200);
+					listPlans.push(plan.map((row) => String(row.detail)));
+				},
+			}),
+		);
 		const portable = await listProviderPortableWebMcpConfigurations(
-			db,
+			listDb,
 			"acme-org",
 		);
-		const widgets = await listProviderWidgetInstallations(db, "acme-org");
+		const widgets = await listProviderWidgetInstallations(listDb, "acme-org");
+		const indexSeek = expect.stringContaining(
+			"SEARCH provider_installations USING INDEX idx_provider_installation_org_updated_id (provider_organization_id=?)",
+		);
+		expect(listPlans).toEqual([[indexSeek], [indexSeek]]);
 		expect(portable.map((row) => row.installationId)).toEqual(
 			ids.slice(0, 200),
 		);

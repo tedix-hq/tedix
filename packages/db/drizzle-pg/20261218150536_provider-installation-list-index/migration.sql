@@ -1,0 +1,1 @@
+CREATE INDEX "idx_provider_installation_org_updated_id" ON "provider_installations" ("provider_organization_id","updated_at","id");

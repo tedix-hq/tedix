@@ -2560,6 +2560,10 @@
 		{
 			"name": "20261218051420_request-filing-retry/migration.sql",
 			"sha256": "92384e3d9720ee6a704e59b75c637ab319737a53029b9a37b98a5a78995fe330"
+		},
+		{
+			"name": "20261218144332_provider-installation-list-index/migration.sql",
+			"sha256": "77efd2c9fcd86b59136bce247becd706f99412b84d77aaacd813321d84a01b69"
 		}
 	]
 }

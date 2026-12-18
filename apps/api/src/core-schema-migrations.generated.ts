@@ -146,4 +146,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261218122656_reconcile-ported-checks-indexes",
 	"20261218144131_bedrock_claude_5_5_chat_catalog",
 	"20261218150210_authored-core-schema",
+	"20261218150536_provider-installation-list-index",
 ];

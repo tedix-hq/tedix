@@ -1,0 +1,70 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "a7b1dc0e-62cf-42d9-aa89-0c15804ad45f",
+	"prevIds": ["8a05b464-f3c4-4747-b7f2-a873fb2c23b4"],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"provider_installations",
+				"idx_provider_installation_org_updated_id"
+			],
+			"writes": [
+				"s|idx|public.idx_provider_installation_org_updated_id",
+				"n|idx|public.idx_provider_installation_org_updated_id",
+				"e|idx|public.idx_provider_installation_org_updated_id",
+				"n|rel|public.idx_provider_installation_org_updated_id"
+			],
+			"reads": [
+				"n|tbl|public.provider_installations",
+				"n|sch|public",
+				"n|col|public.provider_installations.provider_organization_id",
+				"n|col|public.provider_installations.updated_at",
+				"n|col|public.provider_installations.id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "provider_installations",
+				"name": "idx_provider_installation_org_updated_id",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "provider_organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "updated_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		}
+	]
+}

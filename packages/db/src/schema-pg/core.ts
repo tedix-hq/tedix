@@ -8763,6 +8763,11 @@ export const providerInstallations = pgTable(
 		),
 		index("idx_provider_installation_customer").on(t.customerOrganizationId),
 		index("idx_provider_installation_tedi").on(t.primaryTediId),
+		index("idx_provider_installation_org_updated_id").on(
+			t.providerOrganizationId,
+			t.updatedAt,
+			t.id,
+		),
 		foreignKey({
 			name: "provider_installations_provider_organization_id_organizations_i",
 			columns: [t.providerOrganizationId],

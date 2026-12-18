@@ -85,6 +85,12 @@ export const providerInstallations = sqliteTable(
 			table.customerOrganizationId,
 		),
 		index("idx_provider_installation_tedi").on(table.primaryTediId),
+		// Seek to the provider, then read updatedAt and id in reverse order.
+		index("idx_provider_installation_org_updated_id").on(
+			table.providerOrganizationId,
+			table.updatedAt,
+			table.id,
+		),
 		check(
 			"provider_installation_status_check",
 			sql`${table.status} IN ('active', 'paused')`,
