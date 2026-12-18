@@ -92,6 +92,14 @@ export function activityHeadline(
 	const normalized = (value: string) =>
 		value.toLowerCase().replace(/\s+/g, " ").trim();
 	const sentence = normalized(plainSentence);
+	// Matches the headline at the start of a body however its spaces differ.
+	const repeated = new RegExp(
+		`^\\s*${sentence
+			.split(" ")
+			.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+			.join("\\s+")}`,
+		"i",
+	);
 	// A person's own words stay as written; machine fields stay behind More.
 	const person =
 		PEOPLE.has(item.actorIdentity?.type ?? "") && !item.actorIdentity?.harness;
@@ -101,9 +109,8 @@ export function activityHeadline(
 		.map((part) => {
 			const text = plain(part);
 			// A body that repeats the headline keeps only what it adds.
-			return normalized(text).startsWith(sentence)
-				? text.slice(plainSentence.length).trim()
-				: text;
+			const match = sentence ? repeated.exec(text) : null;
+			return match ? text.slice(match[0].length).trim() : text;
 		})
 		.find(
 			(part) =>
