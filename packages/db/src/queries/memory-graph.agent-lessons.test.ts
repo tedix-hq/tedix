@@ -13,7 +13,9 @@ import { schemaDdl } from "../test/schema-ddl";
 import {
 	listApprovedAgentLessons,
 	listApprovedLessonsForComparison,
+	listArchivedLearningFeedLessons,
 	listArchivedLearningFeedLessonsForOwner,
+	listCurrentLearningFeedLessons,
 	listCurrentLessonsForComparison,
 	listStaleLearningFeedLessons,
 } from "./memory-graph/agent-lessons";
@@ -32,6 +34,7 @@ type Seed = {
 	visibility?: string | null;
 	ownerUserId?: string;
 	lastEventAt?: string;
+	updatedAt?: string;
 	evidence?: Record<string, unknown>;
 };
 
@@ -43,8 +46,8 @@ function seed(seeds: Seed[]) {
 		INSERT INTO memory_facts
 			(id, organization_id, topic_key, tedi_id, content, fact_type, confidence,
 			 status, review_status, use_policy, archived_at, valid_to, metadata,
-			 visibility)
-		VALUES (?, ?, ?, ?, ?, 'preference', ?, ?, ?, ?, ?, ?, ?, ?)
+			 visibility, updated_at)
+		VALUES (?, ?, ?, ?, ?, 'preference', ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`);
 	for (const fact of seeds) {
 		insert.run(
@@ -70,6 +73,7 @@ function seed(seeds: Seed[]) {
 				},
 			}),
 			fact.visibility === undefined ? "org" : fact.visibility,
+			fact.updatedAt ?? "2026-10-01T00:00:00.000Z",
 		);
 	}
 	return createDbClient(createD1Facade(sqlite));
@@ -104,6 +108,52 @@ it("bounds the caller limit for both approved lesson reads", async () => {
 		expect(rows).toHaveLength(expected);
 		expect(comparison).toHaveLength(expected);
 	}
+});
+
+it("limits lesson reads to the latest updates, breaking ties by descending ID", async () => {
+	const scope = { organizationId: "org-1" };
+	const prefix = "learning-feed:";
+	const topicKey = `${prefix}decision`;
+	const ownerUserId = "user-a";
+	const limit = 2;
+	const older = "2026-09-01T00:00:00.000Z";
+	const newer = "2026-10-01T00:00:00.000Z";
+	const lessons = [
+		{ id: "zzz", updatedAt: older },
+		{ id: "a", updatedAt: newer },
+		{ id: "z", updatedAt: newer },
+		{ id: "b", updatedAt: newer },
+	].map((lesson) => ({ ...lesson, topicKey, ownerUserId, lastEventAt: older }));
+	const db = seed([
+		...lessons,
+		...lessons.map((lesson) => ({
+			...lesson,
+			id: `archived-${lesson.id}`,
+			archivedAt: newer,
+		})),
+	]);
+	const ids = (rows: { id: string }[]) => rows.map((row) => row.id);
+
+	expect(
+		ids(await listCurrentLearningFeedLessons(db, scope, prefix, limit)),
+	).toEqual(["z", "b"]);
+	expect(
+		ids(
+			await listCurrentLessonsForComparison(
+				db,
+				scope,
+				prefix,
+				ownerUserId,
+				limit,
+			),
+		),
+	).toEqual(["z", "b"]);
+	expect(
+		ids(await listStaleLearningFeedLessons(db, scope, prefix, newer, limit)),
+	).toEqual(["z", "b"]);
+	expect(
+		ids(await listArchivedLearningFeedLessons(db, scope, topicKey, limit)),
+	).toEqual(["archived-z", "archived-b"]);
 });
 
 describe("lessons for session feedback comparison", () => {

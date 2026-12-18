@@ -230,6 +230,7 @@ export async function listCurrentLearningFeedLessons(
 				isNull(memoryFacts.validTo),
 			),
 		)
+		.orderBy(desc(memoryFacts.updatedAt), desc(memoryFacts.id))
 		.limit(limit);
 }
 
@@ -312,6 +313,7 @@ export async function listCurrentLessonsForComparison(
 				isNull(memoryFacts.validTo),
 			),
 		)
+		.orderBy(desc(memoryFacts.updatedAt), desc(memoryFacts.id))
 		.limit(limit);
 	return rows.map(lessonComparisonRow);
 }
@@ -370,6 +372,7 @@ export async function listStaleLearningFeedLessons(
 				sql`${jsonRead(db, memoryFacts.metadata, ["learningFeed", "lastEventAt"])} < ${before}`,
 			),
 		)
+		.orderBy(desc(memoryFacts.updatedAt), desc(memoryFacts.id))
 		.limit(limit);
 }
 
@@ -399,6 +402,7 @@ export async function listArchivedLearningFeedLessons(
 				isNotNull(memoryFacts.archivedAt),
 			),
 		)
+		.orderBy(desc(memoryFacts.updatedAt), desc(memoryFacts.id))
 		.limit(limit);
 }
 
