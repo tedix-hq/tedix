@@ -7,7 +7,7 @@ import { recordLocalSession } from "./hooks/decision-capture-state";
 import { UUID_RE } from "./work-identity";
 import { resolveWorkItemId } from "./work-list-queries";
 import { boardCall } from "./work-native";
-import { getWorkItem } from "./work-queries";
+import { getWorkItem } from "./work-item-read";
 import { truncate } from "./work-format";
 import { fail, ok } from "./work-output";
 import type { WorkContext } from "./work";

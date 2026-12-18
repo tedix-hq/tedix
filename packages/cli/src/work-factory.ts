@@ -11,7 +11,7 @@ import { quoteArgument } from "./work-ledger-queries";
 import { resolveWorkItemId } from "./work-list-queries";
 import { boardCall } from "./work-native";
 import { fail, ok } from "./work-output";
-import { renderWorkItemReadError } from "./work-queries";
+import { renderWorkItemReadError } from "./work-item-read";
 
 function structuredFactoryInput(
 	ctx: WorkContext,

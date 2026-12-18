@@ -35,10 +35,10 @@ import { workRun } from "./work-run";
 import { workUsage } from "./work-usage";
 import { workRules } from "./work-rules";
 import { nativeCommands } from "./work-native-catalog";
+import { workCreate } from "./work-create";
 import {
 	workActivity,
 	workVerification,
-	workCreate,
 	workReadiness,
 	workContext,
 } from "./work-queries";

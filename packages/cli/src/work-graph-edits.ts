@@ -18,7 +18,7 @@ import {
 } from "./work-identity";
 import { boardCall } from "./work-native";
 import { fail, ok } from "./work-output";
-import { expiresToIso } from "./work-queries";
+import { expiresToIso } from "./work-date";
 import { resolveWorkItemId } from "./work-list-queries";
 import type { WorkContext } from "./work";
 

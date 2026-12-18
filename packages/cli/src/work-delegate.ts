@@ -19,12 +19,9 @@ import {
 } from "./work-settlement";
 import { listWorkItems, resolveWorkItemId } from "./work-list-queries";
 import { boardCall } from "./work-native";
-import {
-	getWorkItem,
-	workParentArgs,
-	assertCreateSelectors,
-	expiresToIso,
-} from "./work-queries";
+import { assertCreateSelectors, workParentArgs } from "./work-create-args";
+import { expiresToIso } from "./work-date";
+import { getWorkItem } from "./work-item-read";
 import { truncate } from "./work-format";
 import { itemsFromList } from "./work-list-rows";
 import { fail, ok } from "./work-output";

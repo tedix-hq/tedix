@@ -4,7 +4,7 @@ import { stripControlChars } from "./terminal";
 import type { WorkContext } from "./work";
 import { projectArg } from "./work-list-queries";
 import { boardCall } from "./work-native";
-import { relativeTimeToIso } from "./work-queries";
+import { relativeTimeToIso } from "./work-date";
 import { fail, ok } from "./work-output";
 
 const OUTCOMES_MAX_LIMIT = 1000;

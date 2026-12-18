@@ -29,7 +29,7 @@ import {
 } from "./work-identity";
 import { boardCall } from "./work-native";
 import { fail, ok } from "./work-output";
-import { workOwnerArgs } from "./work-queries";
+import { workOwnerArgs } from "./work-create-args";
 import { resolveWorkItemId } from "./work-list-queries";
 import { parseObjectArgument } from "./option-values";
 import type { WorkAttemptKey } from "./work-attempt-store";

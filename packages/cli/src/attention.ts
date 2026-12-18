@@ -18,7 +18,7 @@ import { normalizeCodeResult, truncationErrorMessage } from "./code-result";
 import { errorText } from "./format-trace-inspect";
 import { parseServerResponse } from "./server-response";
 import { callConfiguredNativeTool } from "./work-native";
-import { expiresToIso } from "./work-queries";
+import { expiresToIso } from "./work-date";
 import type { NativeToolContext } from "./work";
 
 export function attentionUsage(): string {
