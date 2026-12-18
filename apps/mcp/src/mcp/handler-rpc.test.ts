@@ -2,6 +2,7 @@ import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config
 import { skillsContract } from "@tedix/api-contract/contracts/cognitive-skills";
 import { ListAgentSessionRequestsInputSchema } from "@tedix/api-contract/schemas/agent-session-requests";
 import { CreateTediEventTriggerSchema } from "@tedix/api-contract/schemas/provider-events";
+import { ListWorkItemsInputSchema } from "@tedix/api-contract/schemas/work-item-list-input";
 import { procedureInputSchema } from "@tedix/api-contract/utils/procedure-schemas";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { buildAggregateTediTools } from "./aggregate-tedis";
@@ -54,6 +55,50 @@ function headersFromFetch(
 ): Headers {
 	return input instanceof Request ? input.headers : new Headers(init?.headers);
 }
+
+it.each([
+	{ schemaName: "missing", schema: undefined },
+	{
+		schemaName: "stale",
+		schema: { type: "object", additionalProperties: true },
+	},
+])(
+	"sends only strict Work list filters with a $schemaName tool schema",
+	async ({ schema }) => {
+		const filters = {
+			projectId: "e6b2feb1-18fa-4014-88a9-d031859e5b2c",
+			disposition: "accepted",
+			includeReadiness: false,
+			limit: 5,
+			offset: 0,
+		};
+		const context = ctx({
+			transport: "rpc",
+			endpoint: "workItems/list",
+			injectOrganizationId: true,
+			staticParams: { userId: "unused" },
+		});
+		context.toolId = "tedix__list_work_items";
+		context.toolInputSchema = schema;
+		const fetchWork = vi.fn(async (request: Request) => {
+			expect(new URL(request.url).pathname).toBe("/rpc/workItems/list");
+			expect(request.headers.get("X-Tedix-Org-Id")).toBe("org_1");
+			const { json } = await request.json<{ json: unknown }>();
+			expect(json).toEqual(filters);
+			expect(ListWorkItemsInputSchema.safeParse(json).success).toBe(true);
+			return Response.json({ json: { data: [] } });
+		});
+		context.env.API_SERVICE = { fetch: fetchWork } as unknown as Fetcher;
+
+		const result = await new ToolHandler().execute(
+			{ ...filters, status: "pending" },
+			context,
+		);
+
+		expect(fetchWork).toHaveBeenCalledOnce();
+		expect(result).toMatchObject({ status: 200, data: { data: [] } });
+	},
+);
 
 it("sends only strict API input when listing agent session requests without a tool schema", async () => {
 	const filters = { harness: "codex", limit: 3, order: "newest" };

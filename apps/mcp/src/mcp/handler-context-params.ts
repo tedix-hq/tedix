@@ -1,4 +1,6 @@
+import { ListAgentSessionRequestsInputSchema } from "@tedix/api-contract/schemas/agent-session-requests";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
+import { ListWorkItemsInputSchema } from "@tedix/api-contract/schemas/work-item-list-input";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { getApiClient } from "../lib/api-client";
 import { contentFreeMcpException, createMcpLogger } from "../log";
@@ -9,6 +11,27 @@ import { endpointConsumesPathParam } from "./handler-egress";
 import { readToolConfigExtension } from "./tool-config-extensions";
 
 const log = createMcpLogger("mcp.tool_handler");
+
+// These strict contracts take caller context from headers. Filter the body
+// against the API schema even if the gateway's tool schema is missing or stale.
+const strictRpcBodyShapes: ReadonlyMap<string, object> = new Map<
+	string,
+	object
+>([
+	["workAgentSessions/listRequests", ListAgentSessionRequestsInputSchema.shape],
+	["workItems/list", ListWorkItemsInputSchema.shape],
+]);
+
+export function retainDeclaredRpcParams(
+	endpoint: string,
+	params: Record<string, unknown>,
+): void {
+	const shape = strictRpcBodyShapes.get(endpoint);
+	if (!shape) return;
+	for (const key of Object.keys(params)) {
+		if (!Object.hasOwn(shape, key)) delete params[key];
+	}
+}
 
 /**
  * Does this tool's input schema actually accept `field`?

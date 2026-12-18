@@ -1,6 +1,5 @@
 import { outboundTraceMeta } from "@tedix/mcp-shared/trace-context";
 import { OWNER_HOST_SESSION_HEADER } from "@tedix/api-contract/contracts/external-agent-identity";
-import { ListAgentSessionRequestsInputSchema } from "@tedix/api-contract/schemas/agent-session-requests";
 import { OrgIdParamSchema } from "@tedix/api-contract/schemas/common";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { delegatedMachineScopes } from "@tedix/mcp-shared/auth/scopes";
@@ -11,6 +10,7 @@ import { resolveRpcOrganizationId } from "./handler-caller-scope";
 import {
 	enforceContextParams,
 	resolveTediSlug,
+	retainDeclaredRpcParams,
 	schemaAccepts,
 } from "./handler-context-params";
 import {
@@ -596,15 +596,7 @@ export async function buildRpcToolRequest(
 			].join(" ");
 	}
 
-	if (transport === "rpc" && endpoint === "workAgentSessions/listRequests") {
-		// The API reads caller context from headers and rejects undeclared body
-		// fields. Use its contract even when the tool schema is missing or stale.
-		for (const key of Object.keys(params)) {
-			if (!Object.hasOwn(ListAgentSessionRequestsInputSchema.shape, key)) {
-				delete params[key];
-			}
-		}
-	}
+	if (transport === "rpc") retainDeclaredRpcParams(endpoint, params);
 
 	return { params, headers, orgId };
 }
