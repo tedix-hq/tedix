@@ -102,7 +102,7 @@ function DrivePdfPreview({
 			{current?.text.trim() ? (
 				<Surface
 					render={<pre tabIndex={0} />}
-					className="m-0 max-h-[50vh] overflow-auto whitespace-pre-wrap wrap-anywhere p-3 text-sm"
+					className="m-0 max-h-[50vh] overflow-auto whitespace-pre-wrap wrap-anywhere p-3 type-tedix-body"
 				>
 					{current.text}
 				</Surface>
@@ -179,7 +179,7 @@ function DriveFilePreview({
 			{text.trim() ? (
 				<Surface
 					render={<pre tabIndex={0} />}
-					className="m-0 max-h-[50vh] overflow-auto whitespace-pre-wrap wrap-anywhere p-3 text-sm"
+					className="m-0 max-h-[50vh] overflow-auto whitespace-pre-wrap wrap-anywhere p-3 type-tedix-body"
 				>
 					{text}
 				</Surface>

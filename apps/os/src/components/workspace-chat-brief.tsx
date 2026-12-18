@@ -126,7 +126,7 @@ export function WorkspaceChatBrief({
 					<DialogHeader>
 						<DialogTitle>Workspace brief</DialogTitle>
 					</DialogHeader>
-					<div className="grid max-h-[65vh] gap-4 overflow-y-auto text-sm">
+					<div className="grid max-h-[65vh] gap-4 overflow-y-auto type-tedix-body">
 						<p>
 							Fresh chats keep this workspace and leave the old transcript
 							behind. Supported agents can recall approved workspace notes.

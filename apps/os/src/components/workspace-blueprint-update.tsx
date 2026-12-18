@@ -221,7 +221,7 @@ export function BlueprintUpdateDialog({
 								What changes
 							</Text>
 							{changes.length > 0 ? (
-								<ul className="m-0 grid gap-1 pl-5 text-kumo-default text-sm">
+								<ul className="m-0 grid gap-1 pl-5 text-kumo-default type-tedix-body">
 									{changes.map((line) => (
 										<li key={line}>{line}</li>
 									))}

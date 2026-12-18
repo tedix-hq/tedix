@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef } from "react";
 import { Button } from "@/components/kumo/button";
 import { PopoverContent, PopoverRoot } from "@/components/kumo/popover";
 import { Skeleton } from "@/components/kumo/skeleton";
+import { Text } from "@/components/kumo/text";
 import { skillPickerTrigger } from "@/lib/chat-skill-picker";
 
 type CommandTrigger = {
@@ -265,13 +266,13 @@ export function WorkspaceChatCommandMenu({
 									<div className="flex flex-wrap items-baseline gap-x-2">
 										<span className="font-medium">{item.title}</span>
 										{item.detail ? (
-											<span className="text-sm text-kumo-subtle">
+											<Text as="span" role="caption" tone="secondary">
 												{item.detail}
-											</span>
+											</Text>
 										) : null}
 									</div>
 									{item.summary ? (
-										<div className="truncate text-sm text-kumo-subtle">
+										<div className="truncate text-kumo-subtle type-tedix-caption">
 											{item.summary}
 										</div>
 									) : null}
