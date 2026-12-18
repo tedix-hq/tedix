@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import type { GuestTurnLearnInput } from "@tedix/api-contract/schemas/tedi-guest-turn";
+import { PERSONAL_ACCOUNT_HOME_CHAT_ONLY } from "@tedix/api-contract/schemas/personal-resource-delegations";
 import type { PersonalAgentClient } from "@tedix/auth/personal-agent-client";
 import { tool } from "ai";
 import * as z from "zod";
@@ -106,6 +107,26 @@ assert.deepEqual(
 		args: { period: "7d" },
 	}),
 	{ status: "ok", result: usage },
+);
+
+// A personal account refused outside Home chat points the person to Home chat.
+const personalRefusal = await guestToolRun.call(
+	{
+		...host,
+		getMcpRuntime: async () => ({
+			executeTool: async () => {
+				throw new Error(
+					`Connection credential lookup failed (status 403): ${PERSONAL_ACCOUNT_HOME_CHAT_ONLY}, or through a resource the owner shared with this run.`,
+				);
+			},
+		}),
+	},
+	{ ...turn, tool: "google_gmail_tedix.search_threads", args: {} },
+);
+assert.equal(personalRefusal.status, "refused");
+assert.match(
+	personalRefusal.status === "refused" ? personalRefusal.reason : "",
+	/ask the same question in Home chat/,
 );
 
 // Without the tedi's Poppy identity the same names stay unavailable.

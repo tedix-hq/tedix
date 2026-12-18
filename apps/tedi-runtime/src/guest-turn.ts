@@ -30,6 +30,7 @@ import {
 	type GuestTurnLearnResult,
 	type GuestTurnScope,
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
+import { PERSONAL_ACCOUNT_HOME_CHAT_ONLY } from "@tedix/api-contract/schemas/personal-resource-delegations";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { scrubText } from "@tedix/context-core/trace-safety";
@@ -82,6 +83,8 @@ const NOT_THE_OWNER =
 	"A personal tedi's own skills and tools are only used by its owner.";
 const SHARED_WORKSPACE =
 	"This tedi's connected accounts are only used in a chat private to you.";
+const PERSONAL_ACCOUNT_IN_WORKSPACE =
+	"Personal accounts such as Gmail are not used in workspace chats, even private ones; they are only read for their owner in Home chat. Tell the person to ask the same question in Home chat. Nothing from this chat is passed on.";
 const CALLABLE = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 const POPPY_NAMESPACE = "poppy";
 const MAX_SKILLS = 50;
@@ -563,13 +566,15 @@ export async function guestToolRun(
 			// Workspace Code Mode consumes the result before presenting it to the model.
 			{ binding: null, resultAudience: "machine" },
 		);
-		const approval = approvalNeeded(
-			typeof result === "string" ? result : (JSON.stringify(result) ?? ""),
-			input.tool,
-		);
-		return done(approval ?? { status: "ok", result });
+		const text =
+			typeof result === "string" ? result : (JSON.stringify(result) ?? "");
+		if (text.includes(PERSONAL_ACCOUNT_HOME_CHAT_ONLY))
+			return done({ status: "refused", reason: PERSONAL_ACCOUNT_IN_WORKSPACE });
+		return done(approvalNeeded(text, input.tool) ?? { status: "ok", result });
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
+		if (message.includes(PERSONAL_ACCOUNT_HOME_CHAT_ONLY))
+			return done({ status: "refused", reason: PERSONAL_ACCOUNT_IN_WORKSPACE });
 		return done(
 			approvalNeeded(message, input.tool) ?? {
 				status: "error",

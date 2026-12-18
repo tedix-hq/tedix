@@ -6,6 +6,7 @@ import {
 } from "@tedix/db/queries/connection-providers";
 import { requireDcrException } from "./provider-registration";
 import type { ConnectionProviderDcrException } from "@tedix/api-contract/schemas/connections";
+import { PERSONAL_ACCOUNT_HOME_CHAT_ONLY } from "@tedix/api-contract/schemas/personal-resource-delegations";
 import { getDescopeManagement } from "../../../lib/descope-management";
 import { ORPCError } from "@orpc/server";
 import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-collaboration";
@@ -257,7 +258,7 @@ export const fetchTediToken = mcpOrAuthOs.fetchTediToken
 			if (context.tediId && input.scope === "user")
 				throw createError(
 					ErrorCodes.FORBIDDEN,
-					"Background personal credentials require an explicit admitted resource consent",
+					`${PERSONAL_ACCOUNT_HOME_CHAT_ONLY}, or through a resource the owner shared with this run.`,
 				);
 			// A hybrid app may serve a tedi only through the organization's own
 			// connection: without an admitted personal-resource envelope (handled

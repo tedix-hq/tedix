@@ -346,7 +346,7 @@ describe("hybrid credentials in a tedi run without personal consent", () => {
 			hybridClient().fetchTediToken({ ...hybridInput, scope: "user" }),
 		).rejects.toMatchObject({
 			code: "FORBIDDEN",
-			message: expect.stringMatching(/explicit admitted resource consent/),
+			message: expect.stringMatching(/only read .* in Home chat/),
 		});
 		expect(connectionAuth.fetchConnectionToken).not.toHaveBeenCalled();
 		expect(connectionAuth.fetchTenantConnectionToken).not.toHaveBeenCalled();
