@@ -11,7 +11,20 @@ import {
 type SkillPage = Awaited<ReturnType<ApiClient["skills"]["listByOrg"]>>;
 const log = createMcpLogger("mcp.skill_discovery_cache");
 const TTL_MS = 60_000;
+/** How long one request waits for the org's page. */
 const LOAD_BUDGET_MS = 2_500;
+/**
+ * After the request budget, how long the caller keeps waiting so a response
+ * that arrived while other code held the isolate can still be delivered.
+ */
+const LOAD_GRACE_MS = 50;
+/**
+ * How long the shared load may run. A request budget that trips does not stop
+ * it: a busy isolate (a 3.9 s CPU tool ranking on 18 Dec 2026) can hold up the
+ * reply of a 0.7 s API call past 2.5 s, and the page should still be cached
+ * for the next request.
+ */
+const LOAD_WEDGE_MS = 15_000;
 const GENERATION_TTL_MS = 5_000;
 const GENERATION_STALE_MS = 60_000;
 const MAX_ORGS = 300;
@@ -158,7 +171,7 @@ export async function getCachedOrgSkillDiscovery(input: {
 	const load = () =>
 		withStepBudget(
 			"skill_discovery_load",
-			LOAD_BUDGET_MS,
+			LOAD_WEDGE_MS,
 			input.apiClient.skills.listByOrg({
 				visibility: "org",
 				summary: true,
@@ -166,9 +179,11 @@ export async function getCachedOrgSkillDiscovery(input: {
 				limit: 200,
 			}),
 			input.orgId,
+			"warn",
+			{ phase: "shared_load" },
 		);
 	// An unresolved identity must never populate a shared organization bucket.
-	if (!input.orgId) return load();
+	if (!input.orgId) return waitForPage(load(), undefined);
 	let generation: string;
 	try {
 		generation = await generationFor(input.env, input.orgId, input.ctx);
@@ -182,7 +197,7 @@ export async function getCachedOrgSkillDiscovery(input: {
 				error instanceof Error ? error.constructor.name : typeof error,
 			outcome: "unavailable",
 		});
-		return load();
+		return waitForPage(load(), input.orgId);
 	}
 	const orgId = input.orgId;
 	const now = Date.now();
@@ -192,15 +207,17 @@ export async function getCachedOrgSkillDiscovery(input: {
 	const cached = entries.get(orgId);
 	let entry: PageEntry;
 	if (cached && cached.generation === generation && cached.expiresAt > now) {
-		if (cached.settled || !stale || !input.ctx) return cached.value;
+		if (cached.settled) return cached.value;
 		entry = cached;
 	} else {
 		entry = startLoad(orgId, generation, load);
-		if (stale && input.ctx) input.ctx.waitUntil(entry.value.catch(() => {}));
+		// Let the load finish after this response, so the next request in this
+		// isolate gets the page even when this one stops waiting for it.
+		input.ctx?.waitUntil(entry.value.catch(() => {}));
 	}
 	if (stale && input.ctx) return stale;
 	try {
-		return await entry.value;
+		return await waitForPage(entry.value, orgId);
 	} catch (error) {
 		if (!stale) throw error;
 		log.warn("Skill discovery served the last loaded page", {
@@ -212,6 +229,48 @@ export async function getCachedOrgSkillDiscovery(input: {
 		});
 		return stale;
 	}
+}
+
+const TIMED_OUT = Symbol("timed out");
+
+function delay(ms: number): Promise<typeof TIMED_OUT> {
+	return new Promise((resolve) => setTimeout(() => resolve(TIMED_OUT), ms));
+}
+
+/**
+ * Wait up to the request budget for a page; the load itself keeps running.
+ * Workers stop the clock while code runs, so a budget timer that fires after
+ * a long synchronous stretch cannot tell a slow API from a busy isolate. The
+ * caller gets a short grace for a reply that is already queued, and a miss is
+ * a warning: the caller falls back, and the shared load still fills the cache.
+ */
+async function waitForPage(
+	page: Promise<SkillPage>,
+	orgId: string | undefined,
+): Promise<SkillPage> {
+	page.catch(() => {});
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const budget = new Promise<typeof TIMED_OUT>((resolve) => {
+		timer = setTimeout(() => resolve(TIMED_OUT), LOAD_BUDGET_MS);
+	});
+	const waitStartedAt = Date.now();
+	try {
+		const result = await Promise.race([page, budget]);
+		if (result !== TIMED_OUT) return result;
+	} finally {
+		clearTimeout(timer);
+	}
+	const graced = await Promise.race([page, delay(LOAD_GRACE_MS)]);
+	if (graced !== TIMED_OUT) return graced;
+	log.warn("Skill discovery page not ready within the request budget", {
+		event: "skill_discovery.load_deferred",
+		organizationId: orgId,
+		step: "skill_discovery_load",
+		budgetMs: LOAD_BUDGET_MS,
+		durationMs: Date.now() - waitStartedAt,
+		outcome: "unavailable",
+	});
+	throw new StepBudgetExceededError("skill_discovery_load", LOAD_BUDGET_MS);
 }
 
 function startLoad(

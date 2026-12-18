@@ -115,17 +115,48 @@ it("evicts discovery before a generation write and again if it times out after a
 	expect(listByOrg).toHaveBeenCalledTimes(3);
 });
 
-it("times out a discovery load that never settles and evicts it so the next call retries", async () => {
+it("stops waiting after the request budget and retries once a load that never settles is dropped", async () => {
 	vi.useFakeTimers();
 	const { input, listByOrg } = fixture();
+	vi.spyOn(console, "warn").mockImplementation(() => {});
 	listByOrg.mockImplementationOnce(() => new Promise(() => {}));
 	const hung = expect(getCachedOrgSkillDiscovery(input)).rejects.toBeInstanceOf(
 		StepBudgetExceededError,
 	);
-	await vi.advanceTimersByTimeAsync(2_500);
+	await vi.advanceTimersByTimeAsync(2_550);
 	await hung;
+	await vi.advanceTimersByTimeAsync(15_000);
 	await expect(getCachedOrgSkillDiscovery(input)).resolves.toEqual(emptyPage);
 	expect(listByOrg).toHaveBeenCalledTimes(2);
+});
+
+it("caches a cold load that outlasts the request budget without logging an error", async () => {
+	vi.useFakeTimers();
+	const { input, listByOrg } = fixture();
+	const error = vi.spyOn(console, "error").mockImplementation(() => {});
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	const waitUntil = vi.fn();
+	const ctx = { waitUntil };
+	const page = { entries: [], total: 3 };
+	listByOrg.mockImplementationOnce(
+		() => new Promise((resolve) => setTimeout(() => resolve(page), 3_000)),
+	);
+	const cold = expect(
+		getCachedOrgSkillDiscovery({ ...input, ctx }),
+	).rejects.toBeInstanceOf(StepBudgetExceededError);
+	await vi.advanceTimersByTimeAsync(2_550);
+	await cold;
+	expect(waitUntil).toHaveBeenCalledTimes(1);
+	await vi.advanceTimersByTimeAsync(500);
+	await waitUntil.mock.calls[0]?.[0];
+	await expect(getCachedOrgSkillDiscovery({ ...input, ctx })).resolves.toEqual(
+		page,
+	);
+	expect(listByOrg).toHaveBeenCalledTimes(1);
+	expect(error).not.toHaveBeenCalled();
+	expect(JSON.stringify(warn.mock.calls)).toContain(
+		"skill_discovery.load_deferred",
+	);
 });
 
 it("logs one warning with the error class when the generation read fails", async () => {
@@ -181,9 +212,9 @@ it("answers from the last page while a changed generation reloads in the backgro
 		emptyPage,
 	);
 	expect(listByOrg).toHaveBeenCalledTimes(2);
-	expect(waitUntil).toHaveBeenCalledTimes(1);
+	expect(waitUntil).toHaveBeenCalledTimes(2);
 	finish(fresh);
-	await waitUntil.mock.calls[0]?.[0];
+	await waitUntil.mock.calls[1]?.[0];
 	await expect(getCachedOrgSkillDiscovery({ ...input, ctx })).resolves.toEqual(
 		fresh,
 	);
@@ -207,7 +238,7 @@ it("falls back to the last page when a reload exceeds its budget", async () => {
 	advance(60_001);
 	listByOrg.mockImplementationOnce(() => new Promise(() => {}));
 	const stale = getCachedOrgSkillDiscovery(input);
-	await vi.advanceTimersByTimeAsync(2_500);
+	await vi.advanceTimersByTimeAsync(2_550);
 	await expect(stale).resolves.toEqual(emptyPage);
 	expect(listByOrg).toHaveBeenCalledTimes(2);
 	expect(JSON.stringify(warn.mock.calls)).toContain(
