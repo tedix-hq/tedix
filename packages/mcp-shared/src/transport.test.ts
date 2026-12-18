@@ -229,6 +229,20 @@ describe("transport — MCP 2026-07-28 modern mode", () => {
 });
 
 describe("transport — MCP protocol", () => {
+	it("distinguishes an invalid JSON-RPC message from malformed JSON", async () => {
+		const invalidMessage = await call(postRpc({ foo: 1 }));
+		expect(invalidMessage.status).toBe(400);
+		expect(await invalidMessage.json()).toMatchObject({
+			error: { code: -32_600, message: "Invalid Request" },
+		});
+
+		const malformedJson = await call(postRpc('{"foo":'));
+		expect(malformedJson.status).toBe(400);
+		expect(await malformedJson.json()).toMatchObject({
+			error: { code: -32_700 },
+		});
+	});
+
 	it("keeps an x402 v2 payment challenge as a CallToolResult", async () => {
 		const res = await call(
 			postRpc({

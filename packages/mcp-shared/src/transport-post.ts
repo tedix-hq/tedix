@@ -238,12 +238,7 @@ export async function handlePost(
 	try {
 		messages = [JSONRPCMessageSchema.parse(raw)];
 	} catch {
-		return rpcError(
-			400,
-			-32_700,
-			"Parse error: Invalid JSON-RPC message",
-			transport.cors,
-		);
+		return rpcError(400, -32_600, "Invalid Request", transport.cors);
 	}
 
 	// Initialize request rules
