@@ -182,9 +182,6 @@ export async function listFactoryHealth(
 				nextFireAt: skillSchedules.nextFireAt,
 				lastFireAt: skillSchedules.lastFireAt,
 				lastError: skillSchedules.lastError,
-				scheduleCreatedAt: sql<string | null>`${skillSchedules.createdAt}`.as(
-					"schedule_created_at",
-				),
 			})
 			.from(skillEntries)
 			.leftJoin(
@@ -425,7 +422,6 @@ export async function listFactoryHealth(
 							cron: lane.cron,
 							nextFireAt: lane.nextFireAt,
 							lastError: lane.lastError,
-							createdAt: lane.scheduleCreatedAt,
 						}
 					: null;
 			// Proof runs are visible history, but do not prove the schedule is firing.

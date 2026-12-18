@@ -106,6 +106,28 @@ it("repairs the bound health item's missing purpose once across scheduled runs",
 });
 
 describe("listFactoryHealth", () => {
+	it("keeps a two-day-old weekly factory pending until its first run is due", async () => {
+		const db = seed();
+		const nextFireAt = "2026-10-20T12:00:00.000Z";
+		await db.run(
+			sql`UPDATE skill_entries SET lifecycle_state = 'active' WHERE id = 'sk-new'`,
+		);
+		await db.run(sql`
+			INSERT INTO skill_schedules (id, organization_id, skill_id, tedi_id, cron, enabled, next_fire_at, created_at, params)
+			VALUES ('s-new', ${ORG}, 'sk-new', 'tedi-nova', '0 12 * * 2', 1, ${nextFireAt}, '2026-10-13T12:00:00.000Z', '{}')
+		`);
+		const factories = await listFactoryHealth(db, {
+			orgId: ORG,
+			now: NOW,
+			runLimit: 2,
+		});
+		expect(factories.find((entry) => entry.slug === "new")).toMatchObject({
+			runs: [],
+			verdict: "pending",
+			reason: `No run yet; the first is due at ${nextFireAt}.`,
+		});
+	});
+
 	it.each(["off_slot", "skipped"])(
 		"reports %s results as skipped rather than completed",
 		async (status) => {
@@ -313,6 +335,9 @@ it("includes recent failed manual proof runs without crediting schedule health",
 
 it("shows historical manual failures even when no runs fall in the health window", async () => {
 	const db = seed();
+	await db.run(
+		sql`UPDATE skill_schedules SET next_fire_at = '2026-10-15T04:11:00.000Z', last_fire_at = NULL WHERE id = 's-qa'`,
+	);
 	await db.run(sql`DELETE FROM skill_runs WHERE skill_id = 'sk-qa'`);
 	await db.run(
 		sql`INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, status, params, error, started_at, completed_at, created_by, workflow_instance_id, runtime_environment) VALUES ('old-manual', ${ORG}, 'sk-qa', 'tedi-nova', 'failed', '{}', 'manual failure', '2026-07-17 10:00:00', '2026-07-17 10:01:00', 'user-1', 'old-manual', 'production')`,
@@ -338,7 +363,6 @@ describe("factoryVerdict", () => {
 		cron: "17 6 * * *",
 		nextFireAt: "2026-10-16T06:17:00.000Z",
 		lastError: null,
-		createdAt: "2026-10-01T00:00:00.000Z",
 	};
 	const run = (status: string, delivered: number, firedAt: string) => ({
 		runId: `r-${status}`,
@@ -409,16 +433,23 @@ describe("factoryVerdict", () => {
 		).toBe("paused");
 	});
 
-	it("waits for a new factory's first run", () => {
-		expect(
-			factoryVerdict({
-				now: NOW,
-				lifecycleState: "active",
-				schedule: { ...schedule, createdAt: "2026-10-15T10:00:00.000Z" },
-				runs: [],
-			}).verdict,
-		).toBe("pending");
-	});
+	it.each([
+		["2026-10-15T11:30:00.000Z", "pending"],
+		["2026-10-15T10:30:00.000Z", "not_firing"],
+		["invalid timestamp", "not_firing"],
+	])(
+		"judges a factory without runs with next fire time %s as %s",
+		(nextFireAt, verdict) => {
+			expect(
+				factoryVerdict({
+					now: NOW,
+					lifecycleState: "active",
+					schedule: { ...schedule, nextFireAt },
+					runs: [],
+				}).verdict,
+			).toBe(verdict);
+		},
+	);
 
 	it("judges the newest finished run", () => {
 		const today = "2026-10-15T06:17:00.000Z";

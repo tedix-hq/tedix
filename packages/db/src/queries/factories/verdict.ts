@@ -92,7 +92,6 @@ export interface FactoryVerdictInput {
 		cron: string;
 		nextFireAt: string;
 		lastError: string | null;
-		createdAt: string | null;
 	} | null;
 	/** Non-probe runs, newest first. */
 	runs: Array<
@@ -144,15 +143,15 @@ export function factoryVerdict(input: FactoryVerdictInput): {
 	}
 	const latest = input.runs[0];
 	if (!latest) {
-		const created = factoryTimestampMs(schedule.createdAt);
-		return Number.isFinite(created) && now - created < FACTORY_MAX_SILENCE_MS
+		return Number.isFinite(due)
 			? {
 					verdict: "pending",
 					reason: `No run yet; the first is due at ${schedule.nextFireAt}.`,
 				}
 			: {
 					verdict: "not_firing",
-					reason: "No run in the last 14 days.",
+					reason:
+						"No recent runs, and the next scheduled time could not be read.",
 				};
 	}
 	const lastFired = factoryTimestampMs(latest.firedAt);
