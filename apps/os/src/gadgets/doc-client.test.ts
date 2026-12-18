@@ -303,6 +303,44 @@ describe("portable rich Doc client", () => {
 		expect(menu.hidden).toBe(true);
 	});
 
+	it("clears table controls when deleting the last row without adding a row elsewhere", async () => {
+		const { root, editor } = await fixture().mount();
+		editor.commands.setContent(
+			"<table><tr><td>Remove me</td></tr></table>" +
+				"<p>Between tables</p>" +
+				"<table><tr><td>Keep me</td></tr></table>",
+		);
+		const rowPill = root.querySelector<HTMLButtonElement>(
+			".doc-table-pill.row",
+		)!;
+		const addRow = root.querySelector<HTMLButtonElement>(".doc-table-add.row")!;
+		const menu = root.querySelector<HTMLElement>(".doc-table-menu")!;
+		const hover = (cell: HTMLElement) =>
+			cell.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+
+		hover(root.querySelector("td")!);
+		expect(addRow.hidden).toBe(false);
+		rowPill.click();
+		const deleteRow = [...menu.querySelectorAll("button")].find(
+			(button) => button.textContent === "Delete row",
+		)!;
+		deleteRow.click();
+		expect(root.querySelectorAll("tr")).toHaveLength(1);
+		expect(root.querySelector("td")?.textContent).toBe("Keep me");
+		expect(menu.hidden).toBe(true);
+		expect(
+			root.querySelectorAll(".doc-table-pill[hidden], .doc-table-add[hidden]"),
+		).toHaveLength(4);
+
+		const remaining = editor.state.doc;
+		expect(() => addRow.onclick!(new PointerEvent("click"))).not.toThrow();
+		expect(editor.state.doc).toBe(remaining);
+
+		hover(root.querySelector("td")!);
+		addRow.click();
+		expect(root.querySelectorAll("tr")).toHaveLength(2);
+	});
+
 	it("keeps a dismissed slash menu closed on transactions at the same slash", async () => {
 		const { root, editor } = await fixture().mount();
 		const slash = root.querySelector<HTMLElement>(".doc-slash")!;

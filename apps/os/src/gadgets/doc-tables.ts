@@ -88,6 +88,10 @@ export function createDocTables(context: {
 		grid.focus();
 	}
 	let tableCell: HTMLElement | undefined;
+	function hideTableControls() {
+		tableCell = undefined;
+		for (const node of tablePills) node.hidden = true;
+	}
 	/** The cell's position in the document, to put the caret in it. */
 	const cellPos = (cell: HTMLElement) => context.editor!.view.posAtDOM(cell, 0);
 	page.addEventListener("mousemove", (event) => {
@@ -97,8 +101,7 @@ export function createDocTables(context: {
 		const cell = target.closest?.<HTMLElement>(".tiptap td, .tiptap th");
 		const table = cell?.closest("table") as HTMLTableElement | null;
 		if (!cell || !table) {
-			if (!target.closest?.(".tiptap table"))
-				for (const node of tablePills) node.hidden = true;
+			if (!target.closest?.(".tiptap table")) hideTableControls();
 			return;
 		}
 		tableCell = cell;
@@ -127,7 +130,10 @@ export function createDocTables(context: {
 	});
 	/** A pill's menu: insert or delete the column or row under the pointer. */
 	function openTableMenu(kind: "column" | "row", anchor: HTMLElement) {
-		if (!context.editor || !tableCell) return;
+		if (!context.editor?.isEditable || !tableCell?.isConnected) {
+			hideTableControls();
+			return;
+		}
 		const cell = tableCell,
 			row = cell.parentElement as HTMLTableRowElement,
 			header = row.rowIndex === 0 && cell.tagName === "TH";
@@ -140,8 +146,9 @@ export function createDocTables(context: {
 			if (danger) node.className = "doc-danger";
 			node.onmousedown = (event) => event.preventDefault();
 			node.onclick = () => {
-				run();
+				if (context.editor?.isEditable && cell.isConnected) run();
 				closePop(tableMenu);
+				hideTableControls();
 			};
 			return node;
 		};
@@ -170,7 +177,10 @@ export function createDocTables(context: {
 						document.createElement("hr"),
 						item(
 							header ? "Delete header row" : "Delete row",
-							() => chain().deleteRow().run(),
+							() =>
+								row.closest("table")?.rows.length === 1
+									? chain().deleteTable().run()
+									: chain().deleteRow().run(),
 							true,
 						),
 					];
@@ -188,11 +198,16 @@ export function createDocTables(context: {
 	rowPill!.onclick = () => openTableMenu("row", rowPill!);
 	/** Put the caret in the table's last cell, so a row or column is added at the end. */
 	const toLastCell = () => {
-		const table = tableCell?.closest("table");
+		const editor = context.editor;
+		if (!editor?.isEditable || !tableCell?.isConnected) {
+			hideTableControls();
+			return;
+		}
+		const table = tableCell.closest("table");
 		const cells = table?.querySelectorAll<HTMLElement>("td, th");
 		const last = cells?.[cells.length - 1];
 		return last
-			? context.editor!.chain().focus().setTextSelection(cellPos(last))
+			? editor.chain().focus().setTextSelection(cellPos(last))
 			: undefined;
 	};
 	addRowBar!.onclick = () => toLastCell()?.addRowAfter().run();
