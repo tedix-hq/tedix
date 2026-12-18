@@ -1,14 +1,6 @@
 import { join } from "node:path";
-import {
-	app,
-	BrowserWindow,
-	ipcMain,
-	nativeTheme,
-	screen,
-	type WebContentsView,
-	type WebPreferences,
-} from "electron";
-import type { QuestionView, UpdateView } from "./api";
+import { app, nativeTheme, type WebPreferences } from "electron";
+import type { UpdateView } from "./api";
 import { desktopChannel, desktopName } from "./channel";
 import {
 	cliProgress,
@@ -19,7 +11,9 @@ import {
 	type UpdateClick,
 	updateCli,
 } from "./cli";
-import { tell, windowColour, windowState } from "./desktop-window-state";
+import { createDesktopQuestion } from "./desktop-question";
+import { createUpdateEntry } from "./desktop-update-entry";
+import { tell, windowState } from "./desktop-window-state";
 import { log } from "./log";
 import { isOsPage } from "./navigation";
 import { saveSettings, settings } from "./setup-runtime";
@@ -28,11 +22,10 @@ import {
 	discardOutdatedUpdate,
 	downloadPercent,
 	downloadUpdate,
-	type FoundUpdate,
-	findUpdate,
 	readyVersion,
 	restartToUpdate,
 } from "./update";
+import { type FoundUpdate, findUpdate } from "./update-feed";
 import { isNewer, isNewerNightly } from "./version";
 
 export function createDesktopUpdates({
@@ -60,41 +53,18 @@ export function createDesktopUpdates({
 	hideRestarting: () => void;
 	waitForPage: () => Promise<void>;
 }) {
-	const overlay: {
-		/** Where the Tedix OS page’s sidebar footer is, in the view’s pixels. */
-		sidebarSpot: {
-			x: number;
-			y: number;
-			width: number;
-			rail: boolean;
-		} | null;
-		sidebarMoving: boolean;
-		/** How much room the entry’s page asked for. */
-		width: number;
-		height: number;
-	} = {
-		sidebarSpot: null,
-		sidebarMoving: false,
-		width: 0,
-		height: 0,
-	};
-
-	/** What Settings last heard about updates, so it hears only of changes. */
-	let panelUpdate = "";
+	const entry = createUpdateEntry({
+		updateView,
+		applyUpdate,
+		refreshMenu,
+		publish,
+	});
+	const { overlay, publishUpdate } = entry;
+	const prompt = createDesktopQuestion(root, localPage);
 
 	/** How the last look for updates ended: "Up to date" or why it failed. */
 	let lastCheck: string | undefined;
 	let lastCheckAt: number | undefined;
-
-	/**
-	 * The update entry: a small view of the app's own at the bottom left of the
-	 * main window, across the Tedix OS sidebar just above the account row. It
-	 * is there only while something can be applied: a newer app that is
-	 * downloaded and checked, or a newer command-line tool than the app's copy
-	 * in use. A click on it, or Check for Updates…, is the only thing that
-	 * applies either.
-	 */
-	let updateButton: WebContentsView | undefined;
 
 	let applying: string | undefined;
 	/** Why applying an update did not finish. */
@@ -198,156 +168,6 @@ export function createDesktopUpdates({
 		};
 	}
 
-	/**
-	 * The Tedix OS page keeps the space above its account row free while the
-	 * entry is there: the app adds the room and finds where it ended up.
-	 */
-	const ROOM = 48;
-
-	let roomRule: { key: Promise<string>; zoom: number } | undefined;
-	function makeRoom(on: boolean, again = false): void {
-		const contents = windowState.os?.webContents;
-		if (!contents || contents.isDestroyed()) return;
-		const zoom = contents.getZoomFactor();
-		if (!again && (on ? roomRule?.zoom === zoom : !roomRule)) return;
-		const old = again ? undefined : roomRule;
-		roomRule = on
-			? {
-					zoom,
-					key: contents.insertCSS(
-						`[data-sidebar="footer"] { padding-top: ${ROOM / zoom}px !important; }`,
-					),
-				}
-			: undefined;
-		void old?.key
-			.then((rule) => contents.removeInsertedCSS(rule))
-			.catch(() => {});
-	}
-
-	async function findSidebar(): Promise<void> {
-		const contents = windowState.os?.webContents;
-		if (!contents || contents.isDestroyed()) return;
-		const shown = updateView().kind !== "hidden";
-		makeRoom(shown);
-		if (!shown) {
-			overlay.sidebarSpot = null;
-			return;
-		}
-		// The page reports CSS pixels, while the native overlay uses window coordinates.
-		const zoom = contents.getZoomFactor();
-		const footer = (await contents
-			.executeJavaScript(
-				`(() => {
-				const footer = document.querySelector('[data-sidebar="sidebar"]:not([data-mobile]) [data-sidebar="footer"]');
-				const box = footer?.getBoundingClientRect();
-				if (!box?.width) return null;
-				const style = getComputedStyle(footer);
-				const left = parseFloat(style.paddingLeft) || 0;
-				const right = parseFloat(style.paddingRight) || 0;
-				return {
-					x: box.left + left,
-					y: box.top,
-					width: box.width - left - right,
-					rail: footer.closest('[data-sidebar="sidebar"]').getAttribute("data-state") === "collapsed",
-				};
-			})()`,
-			)
-			.catch(() => null)) as typeof overlay.sidebarSpot;
-		if (contents.isDestroyed() || contents.getZoomFactor() !== zoom) return;
-		const spot = footer && {
-			x: Math.round(footer.x * zoom),
-			y: Math.round(footer.y * zoom),
-			width: Math.round(footer.width * zoom),
-			rail: footer.rail,
-		};
-		if (JSON.stringify(spot) === JSON.stringify(overlay.sidebarSpot)) return;
-		overlay.sidebarSpot = spot;
-		publishUpdate();
-	}
-
-	/**
-	 * The entry hides from the moment the sidebar opens or closes until it has
-	 * settled, so it never sits over the page at its old place.
-	 */
-	let watchingSidebar = false;
-	/** The page's sidebar takes 200 ms to open or close. */
-	const SIDEBAR_MOVE_MS = 300;
-	const SIDEBAR_CHANGE = `new Promise((resolve) => {
-	const sidebar = document.querySelector('[data-sidebar="sidebar"]:not([data-mobile])');
-	if (!sidebar) return resolve(false);
-	// A re-render that writes the same state is not a move.
-	const observer = new MutationObserver((changes) => {
-		if (changes.every((change) => change.oldValue === sidebar.getAttribute("data-state"))) return;
-		observer.disconnect();
-		resolve(true);
-	});
-	observer.observe(sidebar, { attributes: true, attributeOldValue: true, attributeFilter: ["data-state"] });
-	// A new page replaces the sidebar; the next watch finds the new one.
-	setTimeout(() => {
-		observer.disconnect();
-		resolve(false);
-	}, 10000);
-})`;
-	async function watchSidebar(): Promise<void> {
-		const contents = windowState.os?.webContents;
-		if (watchingSidebar || !contents || contents.isDestroyed()) return;
-		if (updateView().kind === "hidden") return;
-		watchingSidebar = true;
-		try {
-			if (
-				!(await contents.executeJavaScript(SIDEBAR_CHANGE).catch(() => false))
-			)
-				return;
-			overlay.sidebarMoving = true;
-			windowState.layoutMain();
-			await new Promise((resolve) => setTimeout(resolve, SIDEBAR_MOVE_MS));
-			overlay.sidebarMoving = false;
-			await findSidebar();
-			windowState.layoutMain();
-		} finally {
-			watchingSidebar = false;
-		}
-	}
-
-	let findingSidebar = false;
-	function publishUpdate(): void {
-		refreshMenu();
-		const view = updateView();
-		if (view.kind !== "hidden" && !overlay.sidebarSpot && !findingSidebar) {
-			findingSidebar = true;
-			void findSidebar().finally(() => {
-				findingSidebar = false;
-			});
-		}
-		if (`${view.kind}|${view.text}` !== panelUpdate) {
-			panelUpdate = `${view.kind}|${view.text}`;
-			void publish();
-		}
-		const contents = updateButton?.webContents;
-		if (contents && !contents.isDestroyed())
-			contents.send("update", updateView());
-		windowState.layoutMain();
-	}
-
-	/** Logs once when the entry shows, and once when something holds it back. */
-	let entryNote = "";
-	function noteEntry(
-		kind: UpdateView["kind"],
-		text: string,
-		place: UpdateView["place"],
-		held: string,
-	): void {
-		const note =
-			kind === "hidden"
-				? ""
-				: held
-					? `held back while ${held}`
-					: `shown (${kind === "working" ? text.replace(/\s*\d+%$/, "") : text}, ${place})`;
-		if (note === entryNote) return;
-		entryNote = note;
-		if (note) log(`update: entry ${note}`);
-	}
-
 	function reportUpdateResult(line: string, failed = false): void {
 		log(`update: ${line}`);
 		if (
@@ -442,106 +262,6 @@ export function createDesktopUpdates({
 				}
 			}
 			await applyCommandLineTool(false);
-		});
-	}
-
-	/** The question window that is open now, and how it answers. */
-	let question:
-		| {
-				window: BrowserWindow;
-				view: QuestionView;
-				settle: (answer: Electron.MessageBoxReturnValue) => void;
-		  }
-		| undefined;
-
-	/**
-	 * Asks in the app's own small window (question.html) rather than a native
-	 * dialog: macOS stacks a native dialog's buttons when it has little text and
-	 * opens it on any screen. This one keeps the buttons in a row and opens
-	 * centred on the screen the Tedix window is on. Every button is a real,
-	 * reachable button, and closing the window answers `cancelId`.
-	 */
-	/** Settles once the last answered question's window is gone. */
-	let questionClosing: Promise<void> = Promise.resolve();
-
-	async function ask(
-		options: Electron.MessageBoxOptions,
-	): Promise<Electron.MessageBoxReturnValue> {
-		await app.whenReady();
-		question?.window.close();
-		const view: QuestionView = {
-			message: options.message,
-			detail: options.detail ?? "",
-			buttons: options.buttons?.length ? options.buttons : ["OK"],
-			defaultId: options.defaultId ?? 0,
-			cancelId:
-				options.cancelId ?? Math.max((options.buttons?.length ?? 1) - 1, 0),
-			checkboxLabel: options.checkboxLabel,
-			checkboxChecked: options.checkboxChecked,
-		};
-		const width = 420;
-		const anchor =
-			windowState.mainWindow &&
-			!windowState.mainWindow.isDestroyed() &&
-			windowState.mainWindow.isVisible()
-				? windowState.mainWindow.getBounds()
-				: undefined;
-		const area = (
-			anchor
-				? screen.getDisplayMatching(anchor)
-				: screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
-		).workArea;
-		const window = new BrowserWindow({
-			width,
-			height: 200,
-			useContentSize: true,
-			x: Math.round(area.x + (area.width - width) / 2),
-			y: Math.round(area.y + area.height * 0.25),
-			show: false,
-			frame: false,
-			title: options.message,
-			resizable: false,
-			minimizable: false,
-			maximizable: false,
-			fullscreenable: false,
-			alwaysOnTop: true,
-			backgroundColor: windowColour(),
-			webPreferences: localPage,
-		});
-		window.setMenuBarVisibility(false);
-		window.webContents.on("will-navigate", (event) => event.preventDefault());
-		window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-		return new Promise((resolve) => {
-			let answered = false;
-			const settle = (answer: Electron.MessageBoxReturnValue) => {
-				if (answered) return;
-				answered = true;
-				if (question?.window === window) question = undefined;
-				resolve(answer);
-				if (!window.isDestroyed()) {
-					questionClosing = new Promise((closed) =>
-						window.once("closed", () => closed()),
-					);
-					window.close();
-				}
-			};
-			question = { window, view, settle };
-			window.on("closed", () =>
-				settle({
-					response: view.cancelId,
-					checkboxChecked: view.checkboxChecked === true,
-				}),
-			);
-			void window.loadFile(join(root, "question.html"));
-			// The page sizes and shows the window; if it never does, show it
-			// anyway, so a question can never wait unseen.
-			setTimeout(() => {
-				if (answered || window.isDestroyed() || window.isVisible()) return;
-				log("question: shown before its page reported a size");
-				app.focus({ steal: true });
-				window.show();
-				window.focus();
-			}, 3000);
 		});
 	}
 
@@ -732,10 +452,6 @@ export function createDesktopUpdates({
 		}, UPDATED_MS);
 	}
 
-	function restoreSidebarRoom(): void {
-		if (roomRule) makeRoom(true, true);
-	}
-
 	function checkOnFocus(): void {
 		if (Date.now() - (lastCheckAt ?? 0) > FOCUS_CHECK_MS)
 			void checkForUpdates(false);
@@ -766,55 +482,8 @@ export function createDesktopUpdates({
 	}
 
 	function registerUpdateHandlers(): void {
-		// Only the update entry's own page may ask for an update.
-		const fromUpdateButton = (event: { sender: Electron.WebContents }) =>
-			event.sender === updateButton?.webContents;
-		ipcMain.handle("update-apply", (event) => {
-			if (!fromUpdateButton(event)) throw new Error("Not allowed");
-			void applyUpdate();
-		});
-		ipcMain.handle("update-size", (event, width: unknown, height: unknown) => {
-			if (!fromUpdateButton(event)) throw new Error("Not allowed");
-			overlay.width = Math.max(0, Math.min(Number(width) || 0, 440));
-			overlay.height = Math.max(0, Math.min(Number(height) || 0, 320));
-			windowState.layoutMain();
-		});
-		ipcMain.on("update-ready", (event) => {
-			if (fromUpdateButton(event)) publishUpdate();
-		});
-		// Only the question window may answer the question.
-		const fromQuestion = (event: { sender: Electron.WebContents }) =>
-			event.sender === question?.window.webContents;
-		ipcMain.on("question-ready", (event) => {
-			if (fromQuestion(event)) event.sender.send("question", question?.view);
-		});
-		ipcMain.handle("question-size", (event, height: number) => {
-			if (!fromQuestion(event) || !question) throw new Error("Not allowed");
-			const { window } = question;
-			window.setContentSize(
-				420,
-				Math.max(72, Math.min(Number(height) || 0, 640)),
-			);
-			app.focus({ steal: true });
-			window.show();
-			window.focus();
-		});
-		ipcMain.handle(
-			"question-answer",
-			(event, response: number, checked: boolean) => {
-				if (!fromQuestion(event) || !question) throw new Error("Not allowed");
-				const { view, settle } = question;
-				settle({
-					response:
-						Number.isInteger(response) &&
-						response >= 0 &&
-						response < view.buttons.length
-							? response
-							: view.cancelId,
-					checkboxChecked: checked === true,
-				});
-			},
-		);
+		entry.registerHandlers();
+		prompt.registerHandlers();
 	}
 
 	/**
@@ -829,21 +498,21 @@ export function createDesktopUpdates({
 
 	return {
 		applyUpdate,
-		ask,
+		ask: prompt.ask,
 		checkForUpdates,
 		checkOnFocus,
 		cliOffer,
-		findSidebar,
+		findSidebar: entry.findSidebar,
 		finishClickedUpdate,
-		noteEntry,
+		noteEntry: entry.noteEntry,
 		overlay,
 		publishUpdate,
 		registerUpdateHandlers,
-		restoreSidebarRoom,
+		restoreSidebarRoom: entry.restoreSidebarRoom,
 		scheduleUpdateChecks,
 		updateView,
 		updateWaitingFile,
-		watchSidebar,
+		watchSidebar: entry.watchSidebar,
 		get lastCheck() {
 			return lastCheck;
 		},
@@ -869,19 +538,15 @@ export function createDesktopUpdates({
 			return checkFailure;
 		},
 		get question() {
-			return question;
+			return prompt.current;
 		},
 		get questionClosing() {
-			return questionClosing;
+			return prompt.closing;
 		},
-		setUpdateButton(button: WebContentsView) {
-			updateButton = button;
-		},
+		setUpdateButton: entry.setUpdateButton,
 		setPageDark(dark: boolean) {
 			pageDark = dark;
 		},
-		recordPanelUpdate(update: UpdateView) {
-			panelUpdate = `${update.kind}|${update.text}`;
-		},
+		recordPanelUpdate: entry.recordPanelUpdate,
 	};
 }

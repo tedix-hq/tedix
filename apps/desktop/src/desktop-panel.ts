@@ -34,7 +34,8 @@ import {
 	TaskNotifier,
 	taskNoticeText,
 } from "./task-notifications";
-import { installAdvice, readyVersion } from "./update";
+import { readyVersion } from "./update";
+import { installAdvice } from "./update-install-location";
 
 export type DesktopPanel = ReturnType<typeof createDesktopPanel>;
 

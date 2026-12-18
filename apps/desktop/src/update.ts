@@ -1,8 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-	accessSync,
-	constants,
 	createReadStream,
 	createWriteStream,
 	existsSync,
@@ -10,37 +8,14 @@ import {
 	renameSync,
 	rmSync,
 } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { app, net } from "electron";
+import { app } from "electron";
+import { desktopName } from "./channel";
 import { log } from "./log";
-import { isNewer, isNewerNightly, nightlyVersionPattern } from "./version";
-import { desktopChannel, desktopName } from "./channel";
-
-/**
- * The app's own updater, used instead of the one built into Electron.
- * Everything comes from this one https address, laid out like the CLI's
- * releases; see the README for the files a release must publish.
- */
-const nightly = desktopChannel === "nightly";
-const RELEASES = nightly
-	? "https://downloads.tedix.dev/desktop/nightly"
-	: "https://downloads.tedix.dev/desktop";
-
-/** A newer published app for this Mac, found but not downloaded yet. */
-export interface FoundUpdate {
-	version: string;
-	name: string;
-	sha256: string;
-	/** Expected download size from the manifest, or zero when absent. */
-	size: number;
-}
-
-export type UpdateResult =
-	| { kind: "found"; update: FoundUpdate }
-	| { kind: "current" }
-	| { kind: "unavailable"; reason: string };
+import { fetchReleaseAsset, type FoundUpdate } from "./update-feed";
+import { installedBundle } from "./update-install-location";
 
 /** How far the download is, for the downloading window. */
 export interface DownloadProgress {
@@ -58,100 +33,6 @@ let downloading:
 			done: Promise<void>;
 	  }
 	| undefined;
-
-/** The folder `Tedix.app` that this program runs from. */
-function installedBundle(): string {
-	return resolve(app.getPath("exe"), "../../..");
-}
-
-/** A Mac can open the download before the person has copied the app. */
-export function installAdvice(): string | undefined {
-	if (process.platform !== "darwin" || !app.isPackaged) return;
-	const bundle = installedBundle();
-	if (/^\/Volumes\/Tedix[^/]* Installer(?: \d+)?\//.test(bundle))
-		return "Quit Tedix, drag it from the installer to Applications, then open it from Applications so updates can work.";
-	if (bundle.includes("/AppTranslocation/"))
-		return "To get updates, quit Tedix, move the app to Applications in Finder, then open it there.";
-}
-
-/** Why this copy cannot replace itself, or nothing when it can. */
-function cannotUpdate(): string | undefined {
-	if (process.platform !== "darwin")
-		return "Updates are only available on macOS for now.";
-	if (desktopChannel === "local")
-		return "Rebuild this copy from source to update it.";
-	if (!app.isPackaged)
-		return "This copy runs from source. Update it with git instead.";
-	const advice = installAdvice();
-	if (advice) return advice;
-	const bundle = installedBundle();
-	try {
-		if (!bundle.endsWith(".app")) throw new Error("Not an app folder");
-		accessSync(bundle, constants.W_OK);
-		accessSync(dirname(bundle), constants.W_OK);
-	} catch {
-		return `Tedix cannot replace itself in ${dirname(bundle)}. Move Tedix to your Applications folder and open it from there.`;
-	}
-	return undefined;
-}
-
-async function get(
-	url: string,
-	timeoutMs: number,
-	stop?: AbortSignal,
-): Promise<Response> {
-	const timeout = AbortSignal.timeout(timeoutMs);
-	// The app's pages load through this same network code, so a check works
-	// whenever they do: after sleep, on a VPN or behind a proxy.
-	const response = await net.fetch(url, {
-		redirect: "error",
-		cache: "no-store",
-		signal: stop ? AbortSignal.any([timeout, stop]) : timeout,
-	});
-	if (!response.ok || !response.body)
-		throw new Error(`${url} answered ${response.status}`);
-	return response;
-}
-
-/** Reads which app is published. Downloads nothing. */
-export async function findUpdate(): Promise<UpdateResult> {
-	const reason = cannotUpdate();
-	if (reason) return { kind: "unavailable", reason };
-
-	const latest = (await (
-		await get(`${RELEASES}/latest.json`, 30_000)
-	).json()) as {
-		version?: unknown;
-	};
-	const version = latest.version;
-	if (
-		typeof version !== "string" ||
-		!(nightly ? nightlyVersionPattern : /^\d+\.\d+\.\d+$/).test(version)
-	)
-		throw new Error("The release list is not valid");
-	if (!(nightly ? isNewerNightly : isNewer)(version, app.getVersion()))
-		return { kind: "current" };
-
-	const name = `${nightly ? "Tedix-Nightly" : "Tedix"}-${version}-darwin-${process.arch}.zip`;
-	const manifest = (await (
-		await get(`${RELEASES}/releases/${version}/manifest.json`, 30_000)
-	).json()) as {
-		version?: unknown;
-		assets?: { name?: unknown; sha256?: unknown; size?: unknown }[];
-	};
-	const asset = Array.isArray(manifest.assets)
-		? manifest.assets.find((candidate) => candidate.name === name)
-		: undefined;
-	const sha256 = asset?.sha256;
-	if (
-		manifest.version !== version ||
-		typeof sha256 !== "string" ||
-		!/^[0-9a-f]{64}$/.test(sha256)
-	)
-		throw new Error(`Release ${version} has no valid ${name}`);
-	const size = typeof asset?.size === "number" ? asset.size : 0;
-	return { kind: "found", update: { version, name, sha256, size } };
-}
 
 /** A hung ditto must not hold the update at 99% or the restart forever. */
 const DITTO_TIMEOUT_MS = 5 * 60_000;
@@ -180,11 +61,7 @@ async function fetchApp(
 	const folder = mkdtempSync(join(app.getPath("temp"), "tedix-update-"));
 	try {
 		const zip = join(folder, name);
-		const download = await get(
-			`${RELEASES}/releases/${version}/${name}`,
-			30 * 60_000,
-			stop,
-		);
+		const download = await fetchReleaseAsset(update, stop);
 		const length = Number(download.headers.get("content-length"));
 		if (size <= 0 && length > 0) progress.total = length;
 		let shown = 0;
