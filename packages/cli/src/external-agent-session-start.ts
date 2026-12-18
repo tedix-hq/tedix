@@ -29,6 +29,11 @@ import {
 	storedSession,
 } from "./external-agent-session-exchange";
 import {
+	lacksWorkCatalogScope,
+	WORK_CATALOG_SCOPE,
+	workCatalogScopeMessage,
+} from "./external-agent-work-scopes";
+import {
 	localExternalAgentMachineKey,
 	type StoredAihClient,
 	type StoredExternalAgentProfile,
@@ -138,6 +143,11 @@ function resolveExternalAgentBootstrapScopes(
 	if (unsupported.length > 0) {
 		throw new Error(
 			`Unsupported external-agent scope${unsupported.length === 1 ? "" : "s"}: ${unsupported.join(", ")}`,
+		);
+	}
+	if (lacksWorkCatalogScope(requested)) {
+		throw new Error(
+			`--agent-scopes grants Work access without ${WORK_CATALOG_SCOPE}, which \`tedix work\` needs to find Work tools. Add ${WORK_CATALOG_SCOPE} to --agent-scopes, or omit --agent-scopes for the default set. Nothing was enrolled.`,
 		);
 	}
 	return requested.filter((scope) => EXTERNAL_AGENT_AIH_SCOPES.has(scope));
@@ -645,6 +655,10 @@ async function startExternalAgentSessionLocked(
 			await ownerClient.close();
 		}
 	}
+	if (existingProfile && lacksWorkCatalogScope(profile.scopes))
+		(options.notice ?? ((message) => console.error(message)))(
+			`Notice: ${workCatalogScopeMessage(options.workspace, profile.scopes)}`,
+		);
 	if (enrollOnly) return { slot, profile, existingProfile };
 	if (!tuple)
 		throw new Error(

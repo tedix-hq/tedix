@@ -192,6 +192,7 @@ export async function resolveExternalAgentAuth(options: {
 			profile,
 			readWorkspaceCredentials(options.workspace),
 		),
+		scopes: profile.scopes,
 		source: `external-agent:${profile.key}:${session.id}`,
 	};
 }

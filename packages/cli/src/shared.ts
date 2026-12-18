@@ -76,6 +76,8 @@ export interface AuthResolution {
 	/** Organization pinned by a verified external-agent profile. */
 	organization?: string;
 	oauthProvider?: OAuthClientProvider;
+	/** Capability scopes an external-agent principal was enrolled with. */
+	scopes?: string[];
 	source: string;
 }
 

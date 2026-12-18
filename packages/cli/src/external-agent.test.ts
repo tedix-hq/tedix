@@ -22,7 +22,9 @@ import {
 	readExternalAgentProfile,
 	writeExternalAgentProfile,
 } from "./external-agent-profile-slots";
+import { runWorkCommand } from "./cli-work-command";
 import { setProcessTableReader } from "./host-ancestry";
+import type { CliOptions } from "./shared";
 import type { WorkAttemptStore } from "./work-attempt-store";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
@@ -392,6 +394,56 @@ describe("external-agent CLI session", () => {
 			).rejects.toThrow(`Unsupported external-agent scope: ${scope}`);
 		},
 	);
+
+	test("refuses to enroll Work access without the catalog read", async () => {
+		const configDir = mkdtempSync(join(tmpdir(), "tedix-external-agent-"));
+		dirs.push(configDir);
+		process.env.TEDIX_CONFIG_DIR = configDir;
+		process.env.TEDIX_AGENT_SESSION = "session-1";
+		const code: string[] = [];
+
+		await expect(
+			startExternalAgentSession({
+				...bootstrapBase,
+				agentKey: "codex-work-only",
+				scopes: ["mcp:work.read", "mcp:work.write"],
+				fetch: m2mFetch(),
+				createClient: scopesBootstrapClient(code),
+			}),
+		).rejects.toThrow("Add mcp:catalog.read to --agent-scopes");
+		expect(
+			code.some((source) => source.includes("create_external_agent_principal")),
+		).toBe(false);
+		expect(readExternalAgentProfile("tedix")).toBeNull();
+	});
+
+	test("a Work-only principal is told what is missing before any Work call", async () => {
+		const calls: string[] = [];
+		const run = runWorkCommand(
+			{
+				callTool: async (name: string) => {
+					calls.push(name);
+					return {};
+				},
+			} as never,
+			{ prompt: `start ${SESSION}`, conversationId: "c" } as CliOptions,
+			{ enabled: false },
+			"connect",
+			"connect",
+			{
+				headers: {},
+				scopes: ["mcp:work.read", "mcp:work.write"],
+				source: `external-agent:opencode-local:${SESSION}`,
+			},
+			false,
+			new AbortController().signal,
+		);
+
+		await expect(run).rejects.toThrow(
+			"tedix -w <new-name> agent enroll --agent-scopes mcp:work.read,mcp:work.write,mcp:catalog.read",
+		);
+		expect(calls).toEqual([]);
+	});
 });
 
 describe("one profile shared by parallel harness sessions", () => {

@@ -230,7 +230,10 @@ older CLI started under such a principal for another harness acts under the
 stable successor key (the same harness and a UUID derived from the old key)
 with its own principal instead. On the first bootstrap, pass `--agent-scopes` with only the MCP
 capabilities the task needs; omitting it requests the default broad capability
-set. Set `TEDIX_EXTERNAL_AGENT` to the principal key for subsequent CLI calls
+set. `tedix work` also needs `mcp:catalog.read` to find Work tools, so include it
+with `mcp:work.read` and `mcp:work.write`. Scopes are fixed at enrollment: a
+principal without it cannot run `tedix work`, and the CLI says so before claiming
+anything. Set `TEDIX_EXTERNAL_AGENT` to the principal key for subsequent CLI calls
 and check `tedix agent status` before acting. `tedix work start` requires this
 bootstrap: run without it, the refusal names the missing piece (no Agent-Session,
 no identity on the workspace, a session not started, or a started session the

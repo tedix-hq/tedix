@@ -1,3 +1,7 @@
+import {
+	lacksWorkCatalogScope,
+	workCatalogScopeMessage,
+} from "./external-agent-work-scopes";
 import { recordSessionScope } from "./session-scope";
 import { fileNativeBootstrapCache } from "./native-bootstrap-cache";
 import type { TedixHomeClient } from "./home-client";
@@ -17,6 +21,8 @@ export async function runWorkCommand(
 	canRecordScope: boolean,
 	signal: AbortSignal,
 ) {
+	if (auth.scopes && lacksWorkCatalogScope(auth.scopes))
+		throw new Error(workCatalogScopeMessage(workspaceName, auth.scopes));
 	// Typed Work calls use the authenticated gateway's configured native
 	// catalog. The selected organization headers are already attached.
 	process.exitCode = await runWork(options.prompt?.trim() ?? "", {
