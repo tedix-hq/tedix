@@ -160,3 +160,57 @@ it("serves the last confirmed generation while its refresh is slow", async () =>
 		"skill_discovery.generation_stale_served",
 	);
 });
+
+it("answers from the last page while a changed generation reloads in the background", async () => {
+	const { input, listByOrg, markers, advance } = fixture();
+	const waitUntil = vi.fn();
+	const ctx = { waitUntil };
+	await getCachedOrgSkillDiscovery({ ...input, ctx });
+
+	const fresh = { entries: [], total: 1 };
+	let finish!: (page: typeof fresh) => void;
+	listByOrg.mockImplementationOnce(
+		() => new Promise((resolve) => (finish = resolve)),
+	);
+	markers.set(`skill-discovery/v1/${input.orgId}`, "remote-write");
+	advance(5_001);
+	await expect(getCachedOrgSkillDiscovery({ ...input, ctx })).resolves.toEqual(
+		emptyPage,
+	);
+	await expect(getCachedOrgSkillDiscovery({ ...input, ctx })).resolves.toEqual(
+		emptyPage,
+	);
+	expect(listByOrg).toHaveBeenCalledTimes(2);
+	expect(waitUntil).toHaveBeenCalledTimes(1);
+	finish(fresh);
+	await waitUntil.mock.calls[0]?.[0];
+	await expect(getCachedOrgSkillDiscovery({ ...input, ctx })).resolves.toEqual(
+		fresh,
+	);
+
+	// The writing isolate never answers from its pre-write page.
+	await invalidateOrgSkillDiscovery(input.env, input.orgId);
+	await expect(getCachedOrgSkillDiscovery({ ...input, ctx })).resolves.toEqual(
+		emptyPage,
+	);
+	expect(listByOrg).toHaveBeenCalledTimes(3);
+});
+
+it("falls back to the last page when a reload exceeds its budget", async () => {
+	vi.useFakeTimers();
+	const { input, listByOrg, advance } = fixture();
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	vi.spyOn(console, "error").mockImplementation(() => {});
+	const first = getCachedOrgSkillDiscovery(input);
+	await vi.advanceTimersByTimeAsync(0);
+	await first;
+	advance(60_001);
+	listByOrg.mockImplementationOnce(() => new Promise(() => {}));
+	const stale = getCachedOrgSkillDiscovery(input);
+	await vi.advanceTimersByTimeAsync(2_500);
+	await expect(stale).resolves.toEqual(emptyPage);
+	expect(listByOrg).toHaveBeenCalledTimes(2);
+	expect(JSON.stringify(warn.mock.calls)).toContain(
+		"skill_discovery.page_stale_served",
+	);
+});

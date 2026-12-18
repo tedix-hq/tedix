@@ -15,14 +15,22 @@ const LOAD_BUDGET_MS = 2_500;
 const GENERATION_TTL_MS = 5_000;
 const GENERATION_STALE_MS = 60_000;
 const MAX_ORGS = 300;
-const entries = new Map<
-	string,
-	{
-		generation: string;
-		expiresAt: number;
-		value: Promise<SkillPage>;
-	}
->();
+/** Longest a superseded page may stand in while its replacement loads. */
+const STALE_PAGE_MS = 10 * 60_000;
+interface PageEntry {
+	generation: string;
+	expiresAt: number;
+	settled: boolean;
+	value: Promise<SkillPage>;
+}
+const entries = new Map<string, PageEntry>();
+/**
+ * The last page this isolate loaded per org. When the generation changes or
+ * the page expires, requests that can defer work return it at once and the
+ * replacement loads in the background, so a slow API call no longer turns
+ * into missing skill rows. A local write clears it.
+ */
+const lastPages = new Map<string, { value: SkillPage; expiresAt: number }>();
 
 /**
  * Each isolate reuses an org's confirmed generation for five seconds and
@@ -177,30 +185,78 @@ export async function getCachedOrgSkillDiscovery(input: {
 		return load();
 	}
 	const orgId = input.orgId;
+	const now = Date.now();
+	const lastPage = lastPages.get(orgId);
+	const stale =
+		lastPage && lastPage.expiresAt > now ? lastPage.value : undefined;
 	const cached = entries.get(orgId);
-	if (
-		cached &&
-		cached.generation === generation &&
-		cached.expiresAt > Date.now()
-	)
-		return cached.value;
-	const entry = { generation, expiresAt: Date.now() + TTL_MS, value: load() };
-	setBoundedExpiringCacheEntry(entries, orgId, entry, MAX_ORGS);
+	let entry: PageEntry;
+	if (cached && cached.generation === generation && cached.expiresAt > now) {
+		if (cached.settled || !stale || !input.ctx) return cached.value;
+		entry = cached;
+	} else {
+		entry = startLoad(orgId, generation, load);
+		if (stale && input.ctx) input.ctx.waitUntil(entry.value.catch(() => {}));
+	}
+	if (stale && input.ctx) return stale;
 	try {
 		return await entry.value;
 	} catch (error) {
-		if (entries.get(orgId) === entry) entries.delete(orgId);
-		throw error;
+		if (!stale) throw error;
+		log.warn("Skill discovery served the last loaded page", {
+			event: "skill_discovery.page_stale_served",
+			organizationId: orgId,
+			step: "skill_discovery_load",
+			reason: error instanceof StepBudgetExceededError ? "slow" : "failed",
+			outcome: "ok",
+		});
+		return stale;
 	}
 }
 
+function startLoad(
+	orgId: string,
+	generation: string,
+	load: () => Promise<SkillPage>,
+): PageEntry {
+	const value = load().then(
+		(page) => {
+			entry.settled = true;
+			// A write in this isolate during the load drops the entry; its
+			// pre-write rows must not become the stand-in page either.
+			if (entries.get(orgId) === entry)
+				setBoundedExpiringCacheEntry(
+					lastPages,
+					orgId,
+					{ value: page, expiresAt: Date.now() + STALE_PAGE_MS },
+					MAX_ORGS,
+				);
+			return page;
+		},
+		(error: unknown) => {
+			if (entries.get(orgId) === entry) entries.delete(orgId);
+			throw error;
+		},
+	);
+	const entry: PageEntry = {
+		generation,
+		expiresAt: Date.now() + TTL_MS,
+		settled: false,
+		value,
+	};
+	setBoundedExpiringCacheEntry(entries, orgId, entry, MAX_ORGS);
+	return entry;
+}
+
 /** R2 reaches every isolate; readers observe skill writes within five seconds,
- * or within a minute while the marker read is slow. */
+ * or within a minute while the marker read is slow. Other isolates may answer
+ * one more request from their last page while the new one loads. */
 export async function invalidateOrgSkillDiscovery(
 	env: CloudflareEnv,
 	orgId: string,
 ): Promise<void> {
 	entries.delete(orgId);
+	lastPages.delete(orgId);
 	let generation = "local";
 	try {
 		if (env.AGGREGATE_CACHE) {

@@ -171,7 +171,7 @@ export const skillsListByOrg = authedSkills.listByOrg
 			tediId: input.tediId,
 		});
 		// Only a deliberate read or use should keep a draft alive.
-		await markRowsRead(
+		const marked = markRowsRead(
 			context.db,
 			orgId,
 			"skill",
@@ -179,6 +179,10 @@ export const skillsListByOrg = authedSkills.listByOrg
 				.filter((entry) => entry.lifecycleState !== "draft")
 				.map((entry) => entry.id),
 		);
+		// A 200-row page needs 14 sequential upserts; marks never fail the read,
+		// so they need not hold the response (MCP discovery budgets this call).
+		if (context.waitUntil) context.waitUntil(marked);
+		else await marked;
 		return {
 			...page,
 			entries: input.summary

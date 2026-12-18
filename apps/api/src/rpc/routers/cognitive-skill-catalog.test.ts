@@ -42,7 +42,7 @@ const ORG_ID = "org-fixture";
 const CTO_TEDI_ID = "tedi-cto";
 const OTHER_TEDI_ID = "tedi-other";
 
-function fixture() {
+function fixture(waitUntil?: (promise: Promise<unknown>) => void) {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec("PRAGMA foreign_keys = OFF");
 	sqlite.exec(
@@ -91,6 +91,7 @@ function fixture() {
 					db: createDbClient(facade) as BaseContext["db"],
 					env: { ENVIRONMENT: "test", DB: facade } as unknown as CloudflareEnv,
 					organizationId: ORG_ID,
+					waitUntil,
 					url: new URL("https://api.tedix.test/rpc/skills/getForMcp"),
 					headers: new Headers({
 						"X-Service-Binding": "true",
@@ -232,6 +233,27 @@ it("lists drafts without renewing their TTL and marks a directly loaded draft", 
 	expect(await inspect()).toEqual({
 		lastReadOn: new Date().toISOString().slice(0, 10),
 	});
+});
+
+it("writes summary listing read marks after the response when the request can defer", async () => {
+	const deferred: Promise<unknown>[] = [];
+	const { tedi, sqlite } = fixture((promise) => deferred.push(promise));
+	sqlite.exec(`
+		INSERT INTO skill_entries (id, organization_id, slug, title, content, visibility, lifecycle_state)
+		VALUES ('org-deferred', 'org-fixture', 'deferred-intake', 'Deferred intake', '# Deferred intake', 'org', 'active')
+	`);
+	const library = await tedi(CTO_TEDI_ID).listByOrg({
+		visibility: "org",
+		summary: true,
+	});
+	expect(library.entries.map((entry) => entry.id)).toEqual(["org-deferred"]);
+	expect(deferred).toHaveLength(1);
+	await Promise.all(deferred);
+	expect(
+		sqlite
+			.prepare("SELECT row_id FROM read_marks WHERE row_id = 'org-deferred'")
+			.get(),
+	).toEqual({ row_id: "org-deferred" });
 });
 
 it("limits read-mark inspection to org-shared drafts and the sweep permission", async () => {
