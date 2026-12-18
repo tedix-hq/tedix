@@ -310,7 +310,12 @@ export function WorkAttemptRepositoryPanel({
 													: "Compare to base"}
 										</Button>
 										{compare && baseFile.isError ? (
-											<Text role="label">Base revision read unavailable.</Text>
+											<WorkReadFailure
+												title="Base revision read unavailable."
+												error={baseFile.error}
+												onRetry={() => baseFile.mutate(selected)}
+												retrying={baseFile.isPending}
+											/>
 										) : null}
 										{compare && baseData ? (
 											baseText !== null ? (

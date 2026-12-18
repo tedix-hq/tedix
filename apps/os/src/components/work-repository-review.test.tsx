@@ -7,13 +7,33 @@ import { WorkspaceVerificationPausedContext } from "@/lib/workspace-verification
 
 const mocks = vi.hoisted(() => ({
 	read: vi.fn(),
+	readAttemptRepository: vi.fn(),
 	candidateMounts: 0,
 	authority: { role: "owner", permissions: ["secrets:manage"] },
+}));
+vi.mock("@/lib/api", () => ({
+	osApi: { workItems: { readAttemptRepository: mocks.readAttemptRepository } },
 }));
 vi.mock("@/lib/use-os-preferences", () => ({
 	useOsOperationalContext: () => ({ data: { authority: mocks.authority } }),
 }));
 vi.mock("@/lib/query-options/work", () => ({
+	attemptRepositoryLogQueryOptions: (
+		_id: string,
+		_attemptId: string,
+		ref?: string,
+	) => ({
+		queryKey: ["attempt-log-test", ref],
+		queryFn: () => ({ operation: "log", resolvedRevision: head, commits: [] }),
+	}),
+	attemptRepositoryTreeQueryOptions: () => ({
+		queryKey: ["attempt-tree-test"],
+		queryFn: () => ({
+			operation: "tree",
+			exists: true,
+			entries: [{ name: "README.md", path: "README.md", type: "blob" }],
+		}),
+	}),
 	workRepositoryReviewQueryOptions: (input: unknown) => ({
 		queryKey: ["repository-review-test", input],
 		queryFn: () => mocks.read(input),
@@ -24,11 +44,6 @@ vi.mock("@/components/repository-shared-candidate-editor", () => ({
 		const [id] = useState(() => ++mocks.candidateMounts);
 		return <span data-candidate-instance={id} />;
 	},
-}));
-vi.mock("@/components/work-attempt-repository-panel", () => ({
-	WorkAttemptRepositoryPanel: ({ attemptId }: { attemptId: string }) => (
-		<div data-active-snapshot={attemptId}>Pinned active snapshot</div>
-	),
 }));
 import { WorkRepositoryReview } from "./work-repository-review";
 
@@ -125,6 +140,14 @@ async function mount(
 		),
 	);
 }
+async function clickButton(label: string) {
+	const button = [...host.querySelectorAll("button")].find(
+		(button) => button.textContent?.trim() === label,
+	);
+	expect(button).toBeDefined();
+	await act(async () => button!.click());
+}
+
 afterEach(async () => {
 	if (root) await act(async () => root!.unmount());
 	root = undefined;
@@ -134,13 +157,6 @@ afterEach(async () => {
 });
 describe("retained repository result", () => {
 	it("retries the failed repository and file comparison requests independently", async () => {
-		const clickButton = async (label: string) => {
-			const button = [...host.querySelectorAll("button")].find(
-				(button) => button.textContent?.trim() === label,
-			);
-			expect(button).toBeDefined();
-			await act(async () => button!.click());
-		};
 		mocks.read
 			.mockRejectedValueOnce(new Error("Repository read failed"))
 			.mockResolvedValueOnce({
@@ -177,6 +193,47 @@ describe("retained repository result", () => {
 			["compare", "README.md"],
 			["compare", "README.md"],
 		]);
+	});
+
+	it("shows the active Attempt's base read error and retries the same file and revision", async () => {
+		const value = attempt();
+		value.finishedAt = "";
+		const file = {
+			operation: "file",
+			path: "README.md",
+			exists: true,
+			dataBase64: btoa("Updated README"),
+		};
+		mocks.readAttemptRepository
+			.mockResolvedValueOnce(file)
+			.mockRejectedValueOnce(new Error("Base snapshot temporarily unavailable"))
+			.mockResolvedValueOnce({ ...file, dataBase64: btoa("Original README") });
+		await mount(value);
+
+		await clickButton("Repository");
+		await vi.waitFor(() => expect(host.textContent).toContain("README.md"));
+		await clickButton("README.md");
+		await vi.waitFor(() =>
+			expect(host.textContent).toContain("Compare to base"),
+		);
+		await clickButton("Compare to base");
+		await vi.waitFor(() =>
+			expect(host.textContent).toContain("Base revision read unavailable."),
+		);
+		await clickButton("Details");
+		expect(host.textContent).toContain("Base snapshot temporarily unavailable");
+		await clickButton("Retry");
+		await vi.waitFor(() =>
+			expect(host.textContent).toContain("Original README"),
+		);
+		expect(mocks.readAttemptRepository).toHaveBeenCalledTimes(3);
+		expect(mocks.readAttemptRepository).toHaveBeenNthCalledWith(3, {
+			id: work,
+			attemptId,
+			operation: "file",
+			ref: base,
+			path: "README.md",
+		});
 	});
 
 	it("shows a paused message without loading indicators when opening a file during verification pause", async () => {
