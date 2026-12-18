@@ -9,10 +9,9 @@ import {
 } from "@tedix/db/schema";
 import { describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
-import {
-	buildHomeChildRunTree,
-	delegatedWidgetProjectionFromEvents,
-} from "./child-run-delegated-result";
+import { childRunFinalAssistantResultFromEvents } from "./child-run-assistant-result";
+import { buildHomeChildRunTree } from "./child-run-tree";
+import { delegatedWidgetProjectionFromEvents } from "./child-run-widget-projection";
 import {
 	latestActivityLabelFromEvents,
 	summarizeChildRuntimeEvents,
@@ -129,6 +128,21 @@ describe("artifact labels", () => {
 	])("$name", ({ read, expected }) => {
 		expect(read()).toEqual(expected);
 	});
+});
+
+it("promotes the newest non-empty completed assistant message", () => {
+	const result = childRunFinalAssistantResultFromEvents([
+		makeEvent("message.completed", {
+			payload: { role: "assistant", content: " " },
+		}),
+		makeEvent("message.completed", {
+			payload: { role: "user", content: "Follow-up" },
+		}),
+		makeEvent("message.completed", {
+			payload: { content: " An older answer " },
+		}),
+	]);
+	expect(result.content).toBe("An older answer");
 });
 
 describe("delegatedWidgetProjectionFromEvents", () => {

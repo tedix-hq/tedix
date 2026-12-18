@@ -3,7 +3,7 @@ import * as eventQueries from "@tedix/db/queries/kernel-runtime-events";
 import {
 	augmentTreeWithFanoutChildren,
 	buildFanoutChildNodes,
-} from "./kernel/child-run-delegated-result";
+} from "./kernel/child-run-tree";
 import {
 	readSingleChildRunSummary,
 	readSingleChildRunObservation,

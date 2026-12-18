@@ -39,9 +39,9 @@ import {
 } from "./child-run-liveness";
 import {
 	type ChildRunFinalAssistantResult,
-	delegatedWidgetProjectionFromEvents,
+	childRunFinalAssistantResultFromEvents,
 	FINAL_ASSISTANT_MESSAGE_CHAR_CAP,
-} from "./child-run-delegated-result";
+} from "./child-run-assistant-result";
 
 export type ChildRunEvidenceRows = {
 	artifactRows: TediArtifactRow[];
@@ -582,24 +582,7 @@ export async function readChildRunFinalAssistantResult(
 			artifactLimit: 0,
 			includeMappedWorkstationRun: input.runId.includes(":workstation:"),
 		});
-		const widgets = delegatedWidgetProjectionFromEvents(eventRows);
-		// eventRows are DESC-ordered: the first assistant message.completed is final.
-		for (const row of eventRows) {
-			if (row.kind !== "message.completed") continue;
-			const payload = nonNullRecord(row.payload);
-			if (payload?.role !== undefined && payload.role !== "assistant") continue;
-			const content =
-				typeof payload?.content === "string" ? payload.content.trim() : "";
-			if (!content) continue;
-			return {
-				content:
-					content.length > FINAL_ASSISTANT_MESSAGE_CHAR_CAP
-						? content.slice(0, FINAL_ASSISTANT_MESSAGE_CHAR_CAP)
-						: content,
-				widgets,
-			};
-		}
-		return { content: null, widgets };
+		return childRunFinalAssistantResultFromEvents(eventRows);
 	} catch (error) {
 		console.warn("[kernelRuntime] readChildRunFinalAssistantResult failed", {
 			error: errorMessage(error),
