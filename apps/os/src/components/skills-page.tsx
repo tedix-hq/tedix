@@ -7,6 +7,11 @@ import { useMemo, useState } from "react";
 import { ArchiveUnusedSkillDrafts } from "@/components/archive-unused-skill-drafts";
 import { ArchiveSkillsDialog } from "@/components/archive-selected-skills";
 import { Button } from "@/components/kumo/button";
+import {
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
 import { KumoSelect } from "@/components/kumo/select";
 import { KumoTabs } from "@/components/kumo/tabs";
 import { ListEmpty, ListState } from "@/components/list-state";
@@ -205,18 +210,6 @@ export function SkillsPage({
 			width="xl"
 			title={surface.label}
 			description="Reusable instructions and scheduled automations your tedis can run."
-			actions={
-				canManage && section === "skills" ? (
-					<>
-						<Button variant="outline" onClick={() => setShowImport(true)}>
-							<UploadSimple size={14} /> Import bundle
-						</Button>
-						<ArchiveUnusedSkillDrafts
-							onArchived={() => onSearchChange({ page: 1 })}
-						/>
-					</>
-				) : null
-			}
 			tabs={
 				<KumoTabs
 					aria-label="Skills sections"
@@ -231,39 +224,87 @@ export function SkillsPage({
 				/>
 			}
 		>
-			{section === "skills" && !lowQuality ? <SkillPortfolioBalance /> : null}
 			<ListLayout
 				toolbarProps={{
-					className:
-						"flex-row flex-wrap items-center justify-between lg:flex-wrap",
+					className: "block lg:block",
 				}}
 				toolbar={
 					section === "coverage" ? undefined : (
-						<>
-							{lowQuality ? null : (
-								<SearchInput
-									aria-label={searchLabel}
-									placeholder={`Search ${section} by name or purpose…`}
-									containerClassName="w-full sm:w-md"
-									value={search.q}
-									onChange={(event) =>
-										onSearchChange({ q: event.target.value, page: 1 })
-									}
-									trailing={
-										resultCount == null ? undefined : (
-											<span
-												aria-label={`${resultCount} results`}
-												className="whitespace-nowrap text-kumo-subtle type-tedix-label"
+						<Collapsible
+							defaultOpen={
+								search.groupBy !== "none" || search.catalogView !== "reusable"
+							}
+						>
+							<div className="flex flex-wrap items-center gap-2">
+								{lowQuality ? null : (
+									<SearchInput
+										aria-label={searchLabel}
+										placeholder={`Search ${section} by name or purpose…`}
+										containerClassName="w-full sm:min-w-64 sm:flex-1"
+										value={search.q}
+										onChange={(event) =>
+											onSearchChange({ q: event.target.value, page: 1 })
+										}
+										trailing={
+											resultCount == null ? undefined : (
+												<span
+													aria-label={`${resultCount} results`}
+													className="whitespace-nowrap text-kumo-subtle type-tedix-label"
+												>
+													{formatCount(resultCount)} results
+												</span>
+											)
+										}
+									/>
+								)}
+								{section === "skills" ? (
+									<>
+										<KumoSelect
+											aria-label="Show"
+											className="max-w-56"
+											value={listFilter}
+											renderValue={(filter) =>
+												filter === "archived" && archived.data
+													? `${SKILL_LIST_FILTER_LABELS.archived} (${formatCount(archived.data.total)})`
+													: SKILL_LIST_FILTER_LABELS[filter]
+											}
+											onValueChange={(filter) => {
+												if (!filter) return;
+												onSearchChange({
+													filter:
+														filter === "low-quality" ? "low-quality" : "all",
+													showArchived: filter === "archived",
+													page: 1,
+												});
+											}}
+										>
+											{SKILL_LIST_FILTER_OPTIONS.filter(
+												(filter) => filter !== "low-quality" || canManage,
+											).map((filter) => (
+												<KumoSelect.Option key={filter} value={filter}>
+													{SKILL_LIST_FILTER_LABELS[filter]}
+												</KumoSelect.Option>
+											))}
+										</KumoSelect>
+										{!lowQuality ? (
+											<CollapsibleDefaultTrigger>
+												List options
+											</CollapsibleDefaultTrigger>
+										) : null}
+										{canManage ? (
+											<Button
+												variant="outline"
+												onClick={() => setShowImport(true)}
 											>
-												{formatCount(resultCount)} results
-											</span>
-										)
-									}
-								/>
-							)}
-							{section === "skills" ? (
-								<span className="flex flex-wrap items-center gap-2">
-									{lowQuality ? null : (
+												<UploadSimple size={14} /> Import bundle
+											</Button>
+										) : null}
+									</>
+								) : null}
+							</div>
+							{section === "skills" && !lowQuality ? (
+								<CollapsibleDefaultContent>
+									<div className="flex flex-wrap gap-2 pt-2">
 										<KumoSelect
 											aria-label="Skill type"
 											className="max-w-52"
@@ -280,35 +321,6 @@ export function SkillsPage({
 												</KumoSelect.Option>
 											))}
 										</KumoSelect>
-									)}
-									<KumoSelect
-										aria-label="Show"
-										className="max-w-56"
-										value={listFilter}
-										renderValue={(filter) =>
-											filter === "archived" && archived.data
-												? `${SKILL_LIST_FILTER_LABELS.archived} (${formatCount(archived.data.total)})`
-												: SKILL_LIST_FILTER_LABELS[filter]
-										}
-										onValueChange={(filter) => {
-											if (!filter) return;
-											onSearchChange({
-												filter:
-													filter === "low-quality" ? "low-quality" : "all",
-												showArchived: filter === "archived",
-												page: 1,
-											});
-										}}
-									>
-										{SKILL_LIST_FILTER_OPTIONS.filter(
-											(filter) => filter !== "low-quality" || canManage,
-										).map((filter) => (
-											<KumoSelect.Option key={filter} value={filter}>
-												{SKILL_LIST_FILTER_LABELS[filter]}
-											</KumoSelect.Option>
-										))}
-									</KumoSelect>
-									{lowQuality ? null : (
 										<KumoSelect
 											aria-label="Group by"
 											className="max-w-48"
@@ -324,16 +336,15 @@ export function SkillsPage({
 												</KumoSelect.Option>
 											))}
 										</KumoSelect>
-									)}
-								</span>
+									</div>
+								</CollapsibleDefaultContent>
 							) : null}
-						</>
+						</Collapsible>
 					)
 				}
 			>
 				{section === "skills" ? (
 					<PageSection>
-						<SkillPromotionRequests />
 						{restore.isError ? (
 							<Text as="p" role="body" tone="error" aria-live="polite">
 								{errorMessage(
@@ -354,7 +365,6 @@ export function SkillsPage({
 							) : null
 						) : (
 							<>
-								<SkillPromotionCandidates />
 								<ListState
 									query={skills}
 									label="skills"
@@ -406,6 +416,27 @@ export function SkillsPage({
 									)}
 							</>
 						)}
+						<SkillPromotionRequests />
+						{!lowQuality ? (
+							<Collapsible>
+								<CollapsibleDefaultTrigger>
+									Skill reviews
+								</CollapsibleDefaultTrigger>
+								<CollapsibleDefaultContent>
+									<div className="grid gap-3 py-2">
+										{canManage && canRestore ? (
+											<div>
+												<ArchiveUnusedSkillDrafts
+													onArchived={() => onSearchChange({ page: 1 })}
+												/>
+											</div>
+										) : null}
+										<SkillPortfolioBalance />
+										<SkillPromotionCandidates />
+									</div>
+								</CollapsibleDefaultContent>
+							</Collapsible>
+						) : null}
 					</PageSection>
 				) : null}
 

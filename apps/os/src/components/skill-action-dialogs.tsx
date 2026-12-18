@@ -1,5 +1,5 @@
-import { FolderOpen } from "@phosphor-icons/react";
 import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
+import { useEffect, useState } from "react";
 import { FormSelect } from "@/components/forms/form-select";
 import { FormTextarea } from "@/components/forms/form-textarea";
 import {
@@ -14,6 +14,11 @@ import {
 } from "@/components/kumo/alert-dialog";
 import { Button } from "@/components/kumo/button";
 import {
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
+import {
 	Dialog,
 	DialogContent,
 	DialogDescription,
@@ -24,8 +29,7 @@ import {
 import { FormField } from "@/components/kumo/forms/form-field";
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
-import { SegmentedControl } from "@/components/kumo/segmented-control";
-import { SelectItem } from "@/components/kumo/select";
+import { KumoSelect, SelectItem } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { SkillDuplicateDialog } from "@/components/skill-duplicate-dialog";
 import { SkillRunFields } from "@/components/skill-run-fields";
@@ -67,6 +71,11 @@ export function SkillActionDialogs({
 		turnOff,
 		archive,
 	} = actions;
+	const [parametersOpen, setParametersOpen] = useState(false);
+	useEffect(() => {
+		if (dialogOpen)
+			setParametersOpen(runForm.getFieldValue("paramsText") !== "{}");
+	}, [dialogOpen, runForm]);
 	return (
 		<>
 			{duplicateOpen ? (
@@ -163,8 +172,8 @@ export function SkillActionDialogs({
 					<DialogHeader>
 						<DialogTitle>Move {skill.title}</DialogTitle>
 						<DialogDescription>
-							Folders organize skills without changing their identity. Leave
-							empty to move this skill to the root.
+							Only the folder changes. Leave it blank to move the skill out of
+							its folder.
 						</DialogDescription>
 					</DialogHeader>
 					<form
@@ -174,33 +183,8 @@ export function SkillActionDialogs({
 							moveSkill.mutate(folderDraft.trim() || null);
 						}}
 					>
-						{folders.length ? (
-							<fieldset className="grid gap-1.5">
-								<legend className="mb-1.5 text-sm font-medium">
-									Your folders
-								</legend>
-								<SegmentedControl
-									ariaLabel="Your folders"
-									value={folderDraft.trim() || ""}
-									onValueChange={setFolderDraft}
-									options={[
-										{ value: "", label: "No folder" },
-										...folders.map((folder) => ({
-											value: folder,
-											label: (
-												<>
-													<FolderOpen size={14} /> {folder}
-												</>
-											),
-										})),
-									]}
-								/>
-							</fieldset>
-						) : null}
 						<div className="grid gap-1.5">
-							<Label htmlFor="skill-folder-path">
-								{folders.length ? "Or type a new folder" : "Folder path"}
-							</Label>
+							<Label htmlFor="skill-folder-path">Destination folder</Label>
 							<Input
 								id="skill-folder-path"
 								value={folderDraft}
@@ -210,6 +194,22 @@ export function SkillActionDialogs({
 								maxLength={255}
 							/>
 						</div>
+						{folders.length ? (
+							<KumoSelect<string>
+								aria-label="Choose an existing folder"
+								placeholder="Choose an existing folder"
+								value={null}
+								onValueChange={(folder) => {
+									if (folder) setFolderDraft(folder);
+								}}
+							>
+								{folders.map((folder) => (
+									<KumoSelect.Option key={folder} value={folder}>
+										{folder}
+									</KumoSelect.Option>
+								))}
+							</KumoSelect>
+						) : null}
 						{moveSkill.error ? (
 							<div role="alert">
 								<Text role="label" tone="error">
@@ -244,7 +244,7 @@ export function SkillActionDialogs({
 						</DialogTitle>
 						<DialogDescription>
 							{testRun
-								? `Runs revision ${skill.revision} once as a test, with the selected tedi’s permissions. It does what a normal run does. The test counts only when the run finishes and reports that it passed; some skills pass only with particular parameters, which their instructions name. After a passed test you can turn the skill back on.`
+								? `Tests revision ${skill.revision} with the selected tedi’s permissions. A test can make the same changes as a normal run. To turn the skill back on, the run must finish and report that it passed. Check the skill’s instructions for any required test parameters.`
 								: "Runs this skill with the selected tedi’s permissions."}
 						</DialogDescription>
 					</DialogHeader>
@@ -252,7 +252,10 @@ export function SkillActionDialogs({
 						className="grid gap-4"
 						onSubmit={(event) => {
 							event.preventDefault();
-							void runForm.handleSubmit();
+							void runForm.handleSubmit().then(() => {
+								if (runForm.getFieldMeta("paramsText")?.errors.length)
+									setParametersOpen(true);
+							});
 						}}
 					>
 						<FormField form={runForm} name="tediId" label="Run as">
@@ -284,15 +287,25 @@ export function SkillActionDialogs({
 								}
 							/>
 						) : (
-							<FormField
-								form={runForm}
-								name="paramsText"
-								label="Parameters (JSON object)"
+							<Collapsible
+								open={parametersOpen}
+								onOpenChange={setParametersOpen}
 							>
-								{(field, meta) => (
-									<FormTextarea field={field} {...meta} rows={7} />
-								)}
-							</FormField>
+								<CollapsibleDefaultTrigger>
+									Optional parameters
+								</CollapsibleDefaultTrigger>
+								<CollapsibleDefaultContent keepMounted>
+									<FormField
+										form={runForm}
+										name="paramsText"
+										label="Parameters (JSON object)"
+									>
+										{(field, meta) => (
+											<FormTextarea field={field} {...meta} rows={4} />
+										)}
+									</FormField>
+								</CollapsibleDefaultContent>
+							</Collapsible>
 						)}
 						{runNow.error ? (
 							<div role="alert">

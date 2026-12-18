@@ -97,6 +97,7 @@ export function useSkillActions({
 		setDialogOpen(true);
 	};
 	const openRun = () => {
+		runForm.setFieldValue("paramsText", "{}");
 		setFieldValues(initialSkillRunFieldValues(runFields));
 		setFieldErrors({});
 		setTestRun(false);
@@ -117,6 +118,7 @@ export function useSkillActions({
 		// openRun reads the latest run fields; the request is handled once.
 	}, [requestedRun, skill, executable, canRun]);
 	const openTest = () => {
+		runForm.setFieldValue("paramsText", "{}");
 		setFieldValues(initialSkillRunFieldValues(runFields));
 		setFieldErrors({});
 		setTestRun(true);

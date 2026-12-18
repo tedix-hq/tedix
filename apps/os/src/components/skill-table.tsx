@@ -23,22 +23,18 @@ import {
 } from "@/components/kumo/empty";
 import { Link } from "@/components/kumo/link";
 import { OsRouterLink } from "@/components/kumo/link-provider";
-import { Meter } from "@/components/kumo/meter";
 import { Text } from "@/components/kumo/text";
 import { SkillChip } from "@/components/skill-chip";
 import {
-	evidenceLabel,
 	folderLabel,
 	groupSkillsByFolder,
 	lifecycleTone,
 	skillCatalogTitle,
 	skillDetailLabel,
 	skillOwnerLabel,
-	skillSuccessRate,
 } from "@/components/skills-page-labels";
 import {
 	formatCount,
-	formatPercent,
 	sentenceCase,
 	useOsFormattingPreferences,
 } from "@/lib/format";
@@ -74,32 +70,6 @@ function skillKindLabel(executable: boolean | undefined): string | null {
 	return executable ? "Script" : "Instructions";
 }
 
-function SkillSuccessRate({ skill }: { skill: SkillEntry }) {
-	const rate = skillSuccessRate(skill);
-	if (rate === null)
-		return (
-			<Text as="span" role="label" tone="secondary">
-				No runs yet
-			</Text>
-		);
-	return (
-		<span
-			className="flex min-w-0 items-center gap-2"
-			title={evidenceLabel(skill)}
-		>
-			<Meter
-				label={`Success rate of ${skill.title}`}
-				hideLabel
-				value={Math.round(rate * 100)}
-				className="w-16 shrink-0"
-			/>
-			<Text as="span" role="label" tone="secondary" className="tabular-nums">
-				{formatPercent(rate)}
-			</Text>
-		</span>
-	);
-}
-
 function SkillLastUsed({ skill }: { skill: SkillEntry }) {
 	if (!skill.lastUsedAt) return <>Never</>;
 	return (
@@ -110,7 +80,8 @@ function SkillLastUsed({ skill }: { skill: SkillEntry }) {
 }
 
 function SkillStatusChip({ skill }: { skill: SkillEntry }) {
-	if (!skill.lifecycleState) return null;
+	if (!skill.lifecycleState)
+		return <SkillChip tone="neutral">Unclassified</SkillChip>;
 	return (
 		<SkillChip tone={lifecycleTone(skill.lifecycleState)}>
 			{sentenceCase(skill.lifecycleState)}
@@ -207,22 +178,17 @@ function skillColumns(handlers: SkillListHandlers): TableColumn<SkillEntry>[] {
 			},
 		},
 		{
-			header: "Kind",
+			header: "Status",
 			width: "8rem",
-			cellClassName: "text-kumo-subtle",
-			accessor: (skill) =>
-				skillKindLabel(skillExecutable(skill, handlers)) ?? "",
+			accessor: (skill) => <SkillStatusChip skill={skill} />,
 		},
 		{
-			header: "Owner",
-			width: "10rem",
-			cellClassName: "text-kumo-subtle",
-			accessor: (skill) => skillOwnerLabel(skill, handlers.tediNames),
-		},
-		{
-			header: "Success rate",
-			width: "9.5rem",
-			accessor: (skill) => <SkillSuccessRate skill={skill} />,
+			header: "Details",
+			width: "12rem",
+			cellClassName: "whitespace-normal text-kumo-subtle",
+			accessor: (skill) => (
+				<SkillListDetails skill={skill} handlers={handlers} />
+			),
 		},
 		{
 			header: "Last used",
@@ -230,12 +196,23 @@ function skillColumns(handlers: SkillListHandlers): TableColumn<SkillEntry>[] {
 			cellClassName: "text-kumo-subtle",
 			accessor: (skill) => <SkillLastUsed skill={skill} />,
 		},
-		{
-			header: "Status",
-			width: "8rem",
-			accessor: (skill) => <SkillStatusChip skill={skill} />,
-		},
 	];
+}
+
+function SkillListDetails({
+	skill,
+	handlers,
+}: {
+	skill: SkillEntry;
+	handlers: SkillListHandlers;
+}) {
+	const kind = skillKindLabel(skillExecutable(skill, handlers));
+	return (
+		<>
+			{kind ? `${kind} · ` : null}
+			{skillOwnerLabel(skill, handlers.tediNames)}
+		</>
+	);
 }
 
 /** One skill on phones: the same name, facts, status and '⋯' menu as the table. */
@@ -249,8 +226,6 @@ function SkillCollectionRow({
 	handlers: SkillListHandlers;
 }) {
 	useOsFormattingPreferences();
-	const kind = skillKindLabel(skillExecutable(skill, handlers));
-	const rate = skillSuccessRate(skill);
 	return (
 		<li className="flex min-w-0 items-center">
 			{selectRow ? (
@@ -281,11 +256,7 @@ function SkillCollectionRow({
 						className="wrap-anywhere"
 						data-row-summary
 					>
-						{kind ? `${kind} · ` : null}
-						{skillOwnerLabel(skill, handlers.tediNames)} ·{" "}
-						{rate === null ? "no runs yet" : `${formatPercent(rate)} succeeded`}
-						{" · last used "}
-						<SkillLastUsed skill={skill} />
+						<SkillListDetails skill={skill} handlers={handlers} />
 					</Text>
 				</span>
 			</Link>

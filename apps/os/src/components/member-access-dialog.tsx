@@ -43,6 +43,11 @@ import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
 import {
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
+import {
 	Dialog,
 	DialogBody,
 	DialogContent,
@@ -52,8 +57,10 @@ import {
 	DialogTitle,
 } from "@/components/kumo/dialog";
 import { Skeleton } from "@/components/kumo/skeleton";
+import { KumoSelect } from "@/components/kumo/select";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
+import { MANAGEABLE_ROLES, roleLabel } from "@/components/team-member-cells";
 import { errorMessage } from "@/lib/orpc-error";
 import {
 	capabilityScopesQueryOptions,
@@ -87,6 +94,7 @@ interface MemberAccessDialogProps {
 	/** Whether the viewer may edit overrides (`team:manage`). */
 	canManage: boolean;
 	onSave: (memberId: string, permissions: Permission[]) => void;
+	onRoleChange?: (memberId: string, role: MemberRole) => void;
 	isSaving: boolean;
 	error: unknown;
 }
@@ -131,9 +139,7 @@ function MemberAccessDialogContent({
 	return (
 		<Dialog
 			open={open}
-			onOpenChange={(next) => {
-				if (!next && !props.isSaving) props.onClose();
-			}}
+			onOpenChange={(next) => !next && !props.isSaving && props.onClose()}
 			onOpenChangeComplete={(next) => {
 				if (!next) onCloseComplete?.();
 			}}
@@ -141,12 +147,9 @@ function MemberAccessDialogContent({
 			<DialogContent size="xl" finalFocus={opener}>
 				<DialogHeader>
 					<DialogTitle>Access for {subject.name || subject.email}</DialogTitle>
-					{member && (
-						<DialogDescription>
-							See what this member can do and which permissions come from their
-							role.
-						</DialogDescription>
-					)}
+					<DialogDescription>
+						{subject.name?.trim() ? subject.email : "Organization access"}
+					</DialogDescription>
 				</DialogHeader>
 
 				{memberQuery.isError ? (
@@ -185,21 +188,24 @@ function MemberAccessDialogContent({
 function MemberAccessDialogBody({
 	member,
 	organizationId,
+	onClose,
 	canManage,
 	onSave,
+	onRoleChange,
 	isSaving,
 	error,
 }: MemberAccessDialogProps) {
 	const role = ROLE_METADATA[member.role];
+	const [nextRole, setNextRole] = useState(member.role);
+	const roleChanged = nextRole !== member.role;
 	const permissions = describeRolePermissions(member.role);
 	const roleGrants = new Set<Permission>(
 		permissions.map((entry) => entry.permission),
 	);
-	const [overrides, setOverrides] = useState<Permission[]>(() =>
-		[...(member.customPermissions ?? [])].filter(
-			(permission) => !roleGrants.has(permission),
-		),
+	const savedOverrides = (member.customPermissions ?? []).filter(
+		(permission) => !roleGrants.has(permission),
 	);
+	const [overrides, setOverrides] = useState<Permission[]>(savedOverrides);
 	// Only what the role does NOT already grant is worth offering: an override
 	// is additive, so granting something the role holds changes nothing.
 	const grantable = TENANT_GRANTABLE_PERMISSIONS.filter(
@@ -207,150 +213,194 @@ function MemberAccessDialogBody({
 	);
 	const dirty =
 		JSON.stringify([...overrides].sort()) !==
-		JSON.stringify(
-			[...(member.customPermissions ?? [])]
-				.filter((p) => !roleGrants.has(p))
-				.sort(),
-		);
+		JSON.stringify([...savedOverrides].sort());
 
 	return (
 		<>
-			<DialogBody className="space-y-4">
-				<div className="flex items-center gap-2">
+			<DialogBody className="space-y-4 [&_code]:wrap-anywhere">
+				<div className="flex flex-wrap items-baseline gap-2">
 					<Badge variant="secondary">{role.label}</Badge>
 					<Text as="span" role="label" tone="secondary">
-						{role.responsibility} · {permissions.length} from role
-						{overrides.length > 0 ? ` · ${overrides.length} additional` : ""}
+						{permissions.length} from role · {savedOverrides.length} additional
 					</Text>
 				</div>
-
-				<Surface className="grid grid-cols-1 gap-3 p-3 sm:grid-cols-2 [&_code]:wrap-anywhere">
-					{permissions.length === 0 ? (
-						<Text role="body" tone="secondary">
-							This role grants no permissions.
-						</Text>
-					) : (
-						PERMISSION_GROUPS.map((group) => {
-							const inGroup = permissions.filter(
-								(entry) => entry.group === group,
-							);
-							if (inGroup.length === 0) return null;
-							return (
-								<section key={group}>
-									<Text
-										as="h3"
-										className="mb-1"
-										role="caption"
-										tone="secondary"
-										weight="medium"
-									>
-										{GROUP_LABELS[group]}
-									</Text>
-									<ul className="space-y-1.5">
-										{inGroup.map((entry) => (
-											<li key={entry.permission}>
-												<div className="flex flex-wrap items-baseline gap-2">
-													<Text as="span" weight="medium">
-														{entry.label}
-													</Text>
-													<Text as="code" role="label" tone="secondary">
-														{entry.permission}
-													</Text>
-													<Badge variant="outline">From role</Badge>
-												</div>
-												<Text role="label" tone="secondary">
-													{entry.description}
-												</Text>
-											</li>
-										))}
-									</ul>
-								</section>
-							);
-						})
-					)}
-				</Surface>
-
-				<section>
-					<Text as="h3" className="mb-1" weight="medium">
-						Additional permissions
-					</Text>
-					<Text className="mb-2" role="label" tone="secondary">
-						Granted on top of the role. Cannot exceed what Owner holds, so
-						platform authority can never be granted here.
-					</Text>
-					{overrides.length === 0 && !canManage ? (
-						<Text role="body" tone="secondary">
-							No additional permissions.
-						</Text>
-					) : (
-						<Surface className="grid grid-cols-1 gap-1.5 p-3 sm:grid-cols-2 [&_code]:wrap-anywhere">
-							{grantable.map((permission) => {
-								const meta = PERMISSION_METADATA[permission];
-								const checked = overrides.includes(permission);
-								if (!canManage && !checked) return null;
-								return (
-									<Checkbox
-										checked={checked}
-										disabled={!canManage || isSaving}
-										key={permission}
-										label={
-											<span className="flex flex-col">
-												<Text as="span">
-													{meta.label}{" "}
-													<Text as="code" role="label" tone="secondary">
-														{permission}
-													</Text>
-												</Text>
-												<Text as="span" role="label" tone="secondary">
-													{meta.description}
-												</Text>
-											</span>
-										}
-										onCheckedChange={(next) =>
-											setOverrides((current) =>
-												next === true
-													? [...current, permission]
-													: current.filter((entry) => entry !== permission),
-											)
-										}
-									/>
-								);
-							})}
-						</Surface>
-					)}
-				</section>
-
-				<CapabilityScopesSection
-					organizationId={organizationId}
-					permissions={[...roleGrants, ...(member.customPermissions ?? [])]}
-				/>
-
-				<Text className="leading-relaxed" role="label" tone="secondary">
-					Change the baseline by changing the role. Permissions granted directly
-					in the identity provider are honored by the API but are not listed
-					here.
+				<Text role="body">{role.description}</Text>
+				<Text role="label" tone="secondary">
+					Permissions granted directly by the identity provider also apply but
+					are not listed here.
 				</Text>
+
+				{onRoleChange && member.role !== "owner" ? (
+					<div className="grid gap-2">
+						<KumoSelect<MemberRole>
+							label="Role"
+							value={nextRole}
+							renderValue={roleLabel}
+							disabled={isSaving || dirty}
+							onValueChange={(value) => {
+								if (value) setNextRole(value);
+							}}
+						>
+							{MANAGEABLE_ROLES.map((option) => (
+								<KumoSelect.Option key={option} value={option}>
+									{roleLabel(option)}
+								</KumoSelect.Option>
+							))}
+						</KumoSelect>
+						{roleChanged ? (
+							<Text role="body">
+								The {roleLabel(nextRole)} role replaces {role.label}.{" "}
+								{ROLE_METADATA[nextRole].description} Any additional permissions
+								stay in place.
+							</Text>
+						) : null}
+					</div>
+				) : null}
+
+				<Collapsible>
+					<CollapsibleDefaultTrigger>
+						Role permissions
+					</CollapsibleDefaultTrigger>
+					<CollapsibleDefaultContent>
+						<Surface className="grid grid-cols-1 gap-3 p-3 sm:grid-cols-2">
+							{permissions.length === 0 ? (
+								<Text role="body" tone="secondary">
+									This role grants no permissions.
+								</Text>
+							) : (
+								PERMISSION_GROUPS.map((group) => {
+									const inGroup = permissions.filter(
+										(entry) => entry.group === group,
+									);
+									if (inGroup.length === 0) return null;
+									return (
+										<section key={group}>
+											<Text
+												as="h3"
+												className="mb-1"
+												role="caption"
+												tone="secondary"
+												weight="medium"
+											>
+												{GROUP_LABELS[group]}
+											</Text>
+											<ul className="space-y-1.5">
+												{inGroup.map((entry) => (
+													<li key={entry.permission}>
+														<div className="flex flex-wrap items-baseline gap-2">
+															<Text as="span" weight="medium">
+																{entry.label}
+															</Text>
+															<Text as="code" role="label" tone="secondary">
+																{entry.permission}
+															</Text>
+														</div>
+														<Text role="label" tone="secondary">
+															{entry.description}
+														</Text>
+													</li>
+												))}
+											</ul>
+										</section>
+									);
+								})
+							)}
+						</Surface>
+					</CollapsibleDefaultContent>
+				</Collapsible>
+
+				<Collapsible>
+					<CollapsibleDefaultTrigger>
+						Additional permissions
+					</CollapsibleDefaultTrigger>
+					<CollapsibleDefaultContent keepMounted>
+						<Text className="mb-2" role="label" tone="secondary">
+							Granted on top of the role. Cannot exceed what Owner holds, so
+							platform authority can never be granted here.
+						</Text>
+						{overrides.length === 0 && !canManage ? (
+							<Text role="body" tone="secondary">
+								No additional permissions.
+							</Text>
+						) : (
+							<Surface className="grid grid-cols-1 gap-1.5 p-3 sm:grid-cols-2">
+								{grantable.map((permission) => {
+									const meta = PERMISSION_METADATA[permission];
+									const checked = overrides.includes(permission);
+									if (!canManage && !checked) return null;
+									return (
+										<Checkbox
+											checked={checked}
+											disabled={!canManage || isSaving || roleChanged}
+											key={permission}
+											label={
+												<span className="flex flex-col">
+													<Text as="span">
+														{meta.label}{" "}
+														<Text as="code" role="label" tone="secondary">
+															{permission}
+														</Text>
+													</Text>
+													<Text as="span" role="label" tone="secondary">
+														{meta.description}
+													</Text>
+												</span>
+											}
+											onCheckedChange={(next) =>
+												setOverrides((current) =>
+													next === true
+														? [...current, permission]
+														: current.filter((entry) => entry !== permission),
+												)
+											}
+										/>
+									);
+								})}
+							</Surface>
+						)}
+					</CollapsibleDefaultContent>
+				</Collapsible>
+
+				<Collapsible>
+					<CollapsibleDefaultTrigger>
+						Capability scopes
+					</CollapsibleDefaultTrigger>
+					<CollapsibleDefaultContent keepMounted>
+						<CapabilityScopesSection
+							organizationId={organizationId}
+							permissions={[...roleGrants, ...overrides]}
+						/>
+					</CollapsibleDefaultContent>
+				</Collapsible>
 			</DialogBody>
-			{canManage && (
+			{canManage ? (
 				<DialogFooter>
 					{error != null && (
 						<Alert
 							className="w-full"
 							variant="destructive"
-							description={errorMessage(
-								error,
-								"Permissions could not be saved.",
-							)}
+							description={errorMessage(error, "Access could not be saved.")}
 						/>
 					)}
+					<Button onClick={onClose} disabled={isSaving} variant="outline">
+						Cancel
+					</Button>
 					<Button
-						disabled={!dirty || isSaving}
-						onClick={() => onSave(member.id, overrides)}
+						disabled={(!dirty && !roleChanged) || isSaving}
+						onClick={() =>
+							roleChanged
+								? onRoleChange?.(member.id, nextRole)
+								: onSave(member.id, overrides)
+						}
 					>
-						{isSaving ? "Saving…" : "Save permissions"}
+						{isSaving
+							? "Saving…"
+							: roleChanged
+								? "Change role"
+								: "Save permissions"}
 					</Button>
 				</DialogFooter>
-			)}
+			) : null}
 		</>
 	);
 }
@@ -374,9 +424,6 @@ function CapabilityScopesSection({
 
 	return (
 		<section aria-label="Capability scopes">
-			<Text as="h3" className="mb-1" weight="medium">
-				Capability scopes
-			</Text>
 			<Text className="mb-2" role="label" tone="secondary">
 				The MCP scopes these permissions grant in Tedix OS. An app or agent this
 				member connects gets only the scopes they approve for it.
@@ -399,7 +446,7 @@ function CapabilityScopesSection({
 					These permissions grant no capability scopes.
 				</Text>
 			) : (
-				<Surface className="p-3 [&_code]:wrap-anywhere">
+				<Surface className="p-3">
 					<ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
 						{scopes.map((entry) => (
 							<li key={entry.scope}>

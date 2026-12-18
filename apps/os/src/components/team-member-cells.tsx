@@ -17,13 +17,6 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 
 /**
@@ -139,46 +132,6 @@ export function MemberActionsMenu({
 				) : null}
 			</DropdownMenuContent>
 		</DropdownMenu>
-	);
-}
-
-export function MemberRoleControl({
-	member,
-	canEditMember,
-	pending,
-	onRoleChange,
-}: {
-	member: Member;
-	canEditMember: boolean;
-	pending: boolean;
-	onRoleChange: (memberId: string, role: MemberRole) => void;
-}) {
-	return canEditMember ? (
-		<Select
-			disabled={pending}
-			onValueChange={(value) => {
-				if (!value || value === member.role) return;
-				onRoleChange(member.id, value as MemberRole);
-			}}
-			value={member.role}
-		>
-			<SelectTrigger
-				aria-label={`Role for ${member.email}`}
-				className="w-32"
-				size="sm"
-			>
-				<SelectValue>{roleLabel(member.role)}</SelectValue>
-			</SelectTrigger>
-			<SelectContent>
-				{MANAGEABLE_ROLES.map((role) => (
-					<SelectItem key={role} value={role}>
-						{roleLabel(role)}
-					</SelectItem>
-				))}
-			</SelectContent>
-		</Select>
-	) : (
-		<Badge variant="secondary">{roleLabel(member.role)}</Badge>
 	);
 }
 

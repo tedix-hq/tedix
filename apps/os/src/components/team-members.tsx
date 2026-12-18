@@ -19,7 +19,7 @@ import type {
 	MemberRole,
 } from "@tedix/api-contract/schemas/organization";
 import type { Permission } from "@tedix/auth/rbac";
-import { ArrowsClockwise, UserPlus, Users } from "@phosphor-icons/react";
+import { ArrowsClockwise, UserPlus } from "@phosphor-icons/react";
 import { useContext, useRef, useState } from "react";
 import { InviteMemberDialog } from "@/components/invite-member-dialog";
 import { roleLabel } from "@/components/team-member-cells";
@@ -36,14 +36,14 @@ import {
 	AlertTitle,
 } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { Card, CardContent } from "@/components/kumo/card";
 import {
-	Card,
-	CardAction,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from "@/components/kumo/card";
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
+import { ListLayout } from "@/components/kumo/page-shell";
+import { ListEmpty } from "@/components/list-state";
 import { Loader } from "@/components/kumo/loader";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { errorMessage } from "@/lib/orpc-error";
@@ -209,6 +209,7 @@ function TeamMembersPanelBody({
 			osApi.members.updateMemberRole({ organizationId, memberId, role }),
 		onSuccess: async ({ data: updated }) => {
 			await invalidateMembers();
+			setAccessOpen(false);
 			setNotice(`${updated.email} is now ${roleLabel(updated.role)}`);
 		},
 	});
@@ -243,62 +244,65 @@ function TeamMembersPanelBody({
 	const data = membersQuery.data;
 	const members = data.data;
 	const filtered = Boolean(filters.role || filters.status);
-	const noMatches = filtered && members.length === 0;
-	const actionError = roleMutation.error ?? removeMutation.error;
+	const canEditAccess =
+		canManage &&
+		memberToAudit !== null &&
+		memberToAudit.role !== "owner" &&
+		memberToAudit.email.toLowerCase() !== identityEmail.trim().toLowerCase();
 
 	return (
 		<>
-			{canManage ? (
-				<MembershipReconciliationSummary organizationId={organizationId} />
-			) : null}
-			<Card>
-				<CardHeader>
-					<CardTitle className="flex items-center gap-2">
-						<Users className="size-5 text-kumo-subtle" />
-						Members ({data.pagination.total})
-					</CardTitle>
-					<CardDescription>
-						Roles control what each member can see and manage in this workspace.
-					</CardDescription>
-					<CardAction className="items-center gap-2">
-						<Tooltip>
-							<TooltipTrigger
-								render={
-									<Button
-										aria-label="Refresh team members"
-										disabled={membersQuery.isFetching}
-										onClick={() => void membersQuery.refetch()}
-										size="icon-sm"
-										variant="ghost"
-									/>
-								}
-							>
-								{membersQuery.isFetching ? (
-									<Loader size="sm" />
-								) : (
-									<ArrowsClockwise className="size-4" />
-								)}
-							</TooltipTrigger>
-							<TooltipContent>Refresh members</TooltipContent>
-						</Tooltip>
-						{canManage ? (
-							<Button
-								disabled={isPersonalOrg}
-								onClick={() => setShowInvite(true)}
-								size="sm"
-								title={
-									isPersonalOrg
-										? "Personal organizations do not support team invitations"
-										: undefined
-								}
-							>
-								<UserPlus className="size-4" />
-								Invite member
-							</Button>
-						) : null}
-					</CardAction>
-				</CardHeader>
-				<CardContent className="@container">
+			<ListLayout
+				toolbarProps={{
+					className: "flex-row flex-wrap items-center justify-between",
+				}}
+				toolbar={
+					<>
+						<TeamMemberFilters
+							filters={filters}
+							onFiltersChange={onFiltersChange}
+						/>
+						<div className="flex items-center gap-2">
+							<Tooltip>
+								<TooltipTrigger
+									render={
+										<Button
+											aria-label="Refresh team members"
+											disabled={membersQuery.isFetching}
+											onClick={() => void membersQuery.refetch()}
+											size="icon-sm"
+											variant="ghost"
+										/>
+									}
+								>
+									{membersQuery.isFetching ? (
+										<Loader size="sm" />
+									) : (
+										<ArrowsClockwise className="size-4" />
+									)}
+								</TooltipTrigger>
+								<TooltipContent>Refresh members</TooltipContent>
+							</Tooltip>
+							{canManage ? (
+								<Button
+									disabled={isPersonalOrg}
+									onClick={() => setShowInvite(true)}
+									size="sm"
+									title={
+										isPersonalOrg
+											? "Personal organizations do not support team invitations"
+											: undefined
+									}
+								>
+									<UserPlus className="size-4" />
+									Invite member
+								</Button>
+							) : null}
+						</div>
+					</>
+				}
+			>
+				<div className="@container">
 					{notice ? (
 						<Text
 							aria-live="polite"
@@ -309,43 +313,63 @@ function TeamMembersPanelBody({
 							{notice}
 						</Text>
 					) : null}
-					{actionError ? (
+					{removeMutation.error ? (
 						<Alert className="mb-3" variant="destructive">
 							<AlertTitle>The last member action failed</AlertTitle>
 							<AlertDescription>
-								{errorMessage(actionError, "The request failed.")}
+								{errorMessage(removeMutation.error, "The request failed.")}
 							</AlertDescription>
 						</Alert>
 					) : null}
 
-					<TeamMemberFilters
-						filters={filters}
-						noMatches={noMatches}
-						onFiltersChange={onFiltersChange}
-					/>
-					<TeamMemberList
-						members={members}
-						noMatches={noMatches}
-						canManage={canManage}
-						showActivity={showActivity}
-						identityEmail={identityEmail}
-						rolePending={roleMutation.isPending}
-						onRoleChange={(memberId, role) =>
-							roleMutation.mutate({ memberId, role })
-						}
-						onAudit={(member, trigger) => {
-							accessOpener.current = trigger;
-							setMemberToAudit(member);
-							setAccessOpen(true);
-						}}
-						onIdentify={setMemberToIdentify}
-						onRemove={setMemberToRemove}
-						page={page}
-						onPageChange={onPageChange}
-						total={data.pagination.total}
-					/>
-				</CardContent>
-			</Card>
+					{members.length === 0 ? (
+						<ListEmpty
+							title={
+								filtered ? "No members match these filters" : "No members yet"
+							}
+							description={
+								filtered
+									? "Try another role or status."
+									: "New members will appear here."
+							}
+							action={
+								filtered ? (
+									<Button variant="outline" onClick={() => onFiltersChange({})}>
+										Clear filters
+									</Button>
+								) : undefined
+							}
+						/>
+					) : (
+						<TeamMemberList
+							members={members}
+							canManage={canManage}
+							showActivity={showActivity}
+							identityEmail={identityEmail}
+							onAudit={(member, trigger) => {
+								accessOpener.current = trigger;
+								setMemberToAudit(member);
+								setAccessOpen(true);
+							}}
+							onIdentify={setMemberToIdentify}
+							onRemove={setMemberToRemove}
+							page={page}
+							onPageChange={onPageChange}
+							total={data.pagination.total}
+						/>
+					)}
+				</div>
+			</ListLayout>
+			{canManage ? (
+				<Collapsible>
+					<CollapsibleDefaultTrigger>
+						Membership check
+					</CollapsibleDefaultTrigger>
+					<CollapsibleDefaultContent>
+						<MembershipReconciliationSummary organizationId={organizationId} />
+					</CollapsibleDefaultContent>
+				</Collapsible>
+			) : null}
 
 			{canManage ? (
 				<InviteMemberDialog
@@ -367,8 +391,8 @@ function TeamMembersPanelBody({
 
 			<MemberAccessDialog
 				canManage={canManage}
-				error={permissionsMutation.error}
-				isSaving={permissionsMutation.isPending}
+				error={permissionsMutation.error ?? roleMutation.error}
+				isSaving={permissionsMutation.isPending || roleMutation.isPending}
 				member={memberToAudit}
 				open={accessOpen}
 				opener={accessOpener}
@@ -376,10 +400,16 @@ function TeamMembersPanelBody({
 				onClose={() => setAccessOpen(false)}
 				onCloseComplete={() => {
 					permissionsMutation.reset();
+					roleMutation.reset();
 					setMemberToAudit(null);
 				}}
 				onSave={(memberId, permissions) =>
 					permissionsMutation.mutate({ memberId, permissions })
+				}
+				onRoleChange={
+					canEditAccess
+						? (memberId, role) => roleMutation.mutate({ memberId, role })
+						: undefined
 				}
 			/>
 			{memberToIdentify ? (

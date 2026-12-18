@@ -3,6 +3,7 @@ import type {
 	MemberRole,
 } from "@tedix/api-contract/schemas/organization";
 import { useMutation } from "@tanstack/react-query";
+import { ROLE_METADATA } from "@tedix/auth/rbac";
 import {
 	useId,
 	useState,
@@ -178,6 +179,8 @@ export function InviteMemberDialog({
 		stage(`${draft.slice(0, start)}${pasted}${draft.slice(end)}`);
 	};
 	const pending = inviteMutation.isPending;
+	const recipientCount = parseInviteRecipients(draft, recipients).recipients
+		.length;
 	// Kumo forwards native input props here, but its public type lists only
 	// the accessibility props for the label and description.
 	const recipientInputProps = {
@@ -211,7 +214,7 @@ export function InviteMemberDialog({
 				<DialogHeader>
 					<DialogTitle>Invite members</DialogTitle>
 					<DialogDescription>
-						Invite up to {MAX_INVITE_RECIPIENTS} people with the same role.
+						Choose who to invite and what they can do when they join.
 					</DialogDescription>
 				</DialogHeader>
 				<DialogBody>
@@ -269,7 +272,8 @@ export function InviteMemberDialog({
 								tone="secondary"
 								className="m-0"
 							>
-								Separate addresses with Enter, commas, spaces, or new lines.
+								Up to {MAX_INVITE_RECIPIENTS} addresses, separated by commas or
+								new lines.
 							</Text>
 						</div>
 						<div className="grid gap-2">
@@ -281,7 +285,10 @@ export function InviteMemberDialog({
 								}
 								disabled={pending}
 							>
-								<SelectTrigger id="invite-role">
+								<SelectTrigger
+									id="invite-role"
+									aria-describedby="invite-role-impact"
+								>
 									<SelectValue>{roleLabel(role)}</SelectValue>
 								</SelectTrigger>
 								<SelectContent>
@@ -292,9 +299,14 @@ export function InviteMemberDialog({
 									))}
 								</SelectContent>
 							</Select>
-							<Text as="p" role="label" tone="secondary" className="m-0">
-								Admins can manage workspace settings. Members can create and
-								configure resources. Viewers have read-only access.
+							<Text
+								as="p"
+								id="invite-role-impact"
+								role="label"
+								tone="secondary"
+								className="m-0"
+							>
+								{ROLE_METADATA[role].description}
 							</Text>
 						</div>
 						{composerError ? (
@@ -334,7 +346,9 @@ export function InviteMemberDialog({
 					<Button disabled={pending} form={formId} type="submit">
 						{pending
 							? "Creating…"
-							: `Create ${recipients.length > 1 ? `${recipients.length} invitations` : "invitation"}`}
+							: recipientCount > 1
+								? `Create ${recipientCount} invitations`
+								: "Create invitation"}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

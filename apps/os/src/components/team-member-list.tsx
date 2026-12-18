@@ -1,19 +1,16 @@
-import type {
-	Member,
-	MemberRole,
-} from "@tedix/api-contract/schemas/organization";
+import type { Member } from "@tedix/api-contract/schemas/organization";
 import {
 	MemberActionsMenu,
 	MemberActivityCell,
 	MemberAvatar,
 	MemberIdentityCell,
-	MemberRoleControl,
 	MemberStatusBadge,
+	roleLabel,
 } from "@/components/team-member-cells";
+import { Badge } from "@/components/kumo/badge";
 import { MEMBERS_PAGE_SIZE } from "@/lib/query-options/admin";
 import { Pagination } from "@/components/kumo/pagination";
 import { Collection } from "@/components/kumo/page";
-import { cn } from "@/lib/utils";
 import {
 	Table,
 	TableBody,
@@ -25,12 +22,9 @@ import {
 
 export function TeamMemberList({
 	members,
-	noMatches,
 	canManage,
 	showActivity,
 	identityEmail,
-	rolePending,
-	onRoleChange,
 	onAudit,
 	onIdentify,
 	onRemove,
@@ -39,12 +33,9 @@ export function TeamMemberList({
 	total,
 }: {
 	members: Member[];
-	noMatches: boolean;
 	canManage: boolean;
 	showActivity: boolean;
 	identityEmail: string;
-	rolePending: boolean;
-	onRoleChange: (memberId: string, role: MemberRole) => void;
 	onAudit: (member: Member, trigger: HTMLElement | null) => void;
 	onIdentify: (member: Member) => void;
 	onRemove: (member: Member) => void;
@@ -59,13 +50,13 @@ export function TeamMemberList({
 
 	return (
 		<>
-			<div className={cn("hidden @min-[42rem]:block", noMatches && "!hidden")}>
+			<div className="hidden @min-[42rem]:block">
 				<Table aria-label="Team members" className="w-full table-fixed">
 					<TableHeader>
 						<TableRow>
 							<TableHead>Member</TableHead>
 							<TableHead className="w-28">Status</TableHead>
-							<TableHead className="w-40">Role</TableHead>
+							<TableHead className="w-28">Role</TableHead>
 							{showActivity && <TableHead className="w-36">Activity</TableHead>}
 							<TableHead className="w-14">
 								<span className="sr-only">Actions</span>
@@ -94,12 +85,7 @@ export function TeamMemberList({
 										<MemberStatusBadge status={member.status} />
 									</TableCell>
 									<TableCell>
-										<MemberRoleControl
-											member={member}
-											canEditMember={canEditMember}
-											pending={rolePending}
-											onRoleChange={onRoleChange}
-										/>
+										<Badge variant="secondary">{roleLabel(member.role)}</Badge>
 									</TableCell>
 									{showActivity && (
 										<TableCell className="whitespace-normal text-kumo-subtle">
@@ -125,7 +111,7 @@ export function TeamMemberList({
 			<Collection
 				appearance="inline"
 				aria-label="Organization members"
-				className={cn("@min-[42rem]:hidden", noMatches && "hidden")}
+				className="@min-[42rem]:hidden"
 			>
 				{members.map((member) => {
 					const self = isCurrentUser(member);
@@ -146,21 +132,10 @@ export function TeamMemberList({
 								onRemove={onRemove}
 							/>
 
-							<div className="col-span-2 col-start-2 flex min-w-0 items-center justify-between gap-3">
-								<div className="flex min-w-0 flex-wrap items-center gap-2">
-									<MemberStatusBadge status={member.status} />
-									{showActivity && (
-										<MemberActivityCell member={member} compact />
-									)}
-								</div>
-								<div className="shrink-0">
-									<MemberRoleControl
-										member={member}
-										canEditMember={canEditMember}
-										pending={rolePending}
-										onRoleChange={onRoleChange}
-									/>
-								</div>
+							<div className="col-span-2 col-start-2 flex min-w-0 flex-wrap items-center gap-2">
+								<MemberStatusBadge status={member.status} />
+								<Badge variant="secondary">{roleLabel(member.role)}</Badge>
+								{showActivity && <MemberActivityCell member={member} compact />}
 							</div>
 						</li>
 					);

@@ -85,7 +85,11 @@ export async function checkTeam(
 		: members.find((entry) => entry.status === "active");
 	if (!member)
 		throw new Error("No member to open View access for on the first page.");
-	await page.getByRole("heading", { name: /^Members \(/ }).waitFor({ timeout });
+	await page
+		.getByRole("button", { name: `Actions for ${member.email}` })
+		.filter({ visible: true })
+		.first()
+		.waitFor({ timeout });
 	if ((await page.getByRole("button", { name: "Invite member" }).count()) > 0)
 		throw new Error("Team showed Invite member to an agent.");
 	const listScreenshot = join(screenshotDir, "team-members.png");
@@ -115,6 +119,11 @@ export async function checkTeam(
 		);
 	memberAccess.parse(await accessResponse.json());
 	const scopes = scopeList.parse(await scopesResponse.json()).json.data;
+	const disclosure = dialog.getByRole("button", {
+		name: "Capability scopes",
+		exact: true,
+	});
+	if (await disclosure.count()) await disclosure.click();
 	const section = dialog.locator('section[aria-label="Capability scopes"]');
 	await section.waitFor({ timeout });
 	await section

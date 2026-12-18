@@ -84,7 +84,9 @@ it("opens the certification dialog from an executable draft's primary action", a
 		await act(async () => testRun?.click());
 		const dialog = document.body.querySelector('[role="dialog"]');
 		expect(dialog?.textContent).toContain("Test run of Draft workflow");
-		expect(dialog?.textContent).toContain("Runs revision 2 once as a test");
+		expect(dialog?.textContent).toContain(
+			"A test can make the same changes as a normal run",
+		);
 	} finally {
 		await act(async () => root.unmount());
 		container.remove();

@@ -150,7 +150,6 @@ function TediRow({
 }) {
 	useOsFormattingPreferences();
 	const name = tedi.displayName ?? tedi.name;
-	const model = tedi.primaryModel?.label;
 	return (
 		<li className="flex min-w-0 items-center">
 			<span className="flex shrink-0 ps-3">{selectRow}</span>
@@ -185,7 +184,6 @@ function TediRow({
 					</Text>
 					<Text as="span" role="label" tone="secondary">
 						<TediLastActive tedi={tedi} />
-						{model ? ` · ${model}` : ""}
 					</Text>
 				</span>
 			</Link>
@@ -230,6 +228,7 @@ const ROSTER_COLUMNS: TableColumn<TediType>[] = [
 						className="line-clamp-1 max-w-md break-words"
 					>
 						{tediRoleLabel(tedi)}
+						{tedi.scope === "personal" ? " · Personal" : ""}
 					</Text>
 				</span>
 			</span>
@@ -240,18 +239,6 @@ const ROSTER_COLUMNS: TableColumn<TediType>[] = [
 		sortKey: "status",
 		width: "10rem",
 		accessor: (tedi) => <TediStatusBadge status={tedi.status} />,
-	},
-	{
-		header: "Owner",
-		width: "10rem",
-		cellClassName: "text-kumo-subtle",
-		accessor: (tedi) => tediOwnerLabel(tedi),
-	},
-	{
-		header: "Model",
-		width: "11rem",
-		cellClassName: "text-kumo-subtle",
-		accessor: (tedi) => tedi.primaryModel?.label ?? "Default model",
 	},
 	{
 		header: "Last activity",
@@ -355,20 +342,6 @@ export function TeamPage({
 				width="full"
 				title={surface.label}
 				description={surface.description}
-				actions={
-					tab === "tedis" ? (
-						<Button
-							render={
-								<OsRouterLink
-									to="/team/new"
-									search={{ channel: "telegram", mode: "basic" }}
-								/>
-							}
-						>
-							Add a tedi
-						</Button>
-					) : null
-				}
 				tabs={
 					<TabsList aria-label="Team sections" variant="line">
 						{tabs.map((entry) => (
@@ -430,7 +403,6 @@ function TediRosterPanel({
 	const tedis = useQuery(
 		tediRosterQueryOptions(TEDI_ROSTER_LIMIT, {
 			offset: (page - 1) * TEDI_ROSTER_LIMIT,
-			includePrimaryModel: true,
 			...tediRosterSortInput({ sort: sort?.key, order: sort?.direction }),
 			...(debouncedSearch ? { search: debouncedSearch } : {}),
 			...(status !== "all" ? { status } : {}),
@@ -494,6 +466,17 @@ function TediRosterPanel({
 								))}
 							</SelectContent>
 						</Select>
+						<Button
+							className="col-span-2 justify-self-start lg:ms-auto"
+							render={
+								<OsRouterLink
+									to="/team/new"
+									search={{ channel: "telegram", mode: "basic" }}
+								/>
+							}
+						>
+							Add a tedi
+						</Button>
 					</>
 				}
 			>
