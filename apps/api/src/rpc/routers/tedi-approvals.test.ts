@@ -229,6 +229,46 @@ describe("approval workflow signaling", () => {
 			payload: { approvalRequestId: "approval-1", status: "approved" },
 		});
 	});
+
+	it("leaves a finished workflow alone when the signal cannot be delivered", async () => {
+		const create = vi.fn();
+		const consoleError = vi
+			.spyOn(console, "error")
+			.mockImplementation(() => {});
+		const context = {
+			env: {
+				APPROVAL_WORKFLOW: {
+					create,
+					get: async () => ({
+						sendEvent: async () => {
+							throw new Error("instance.not_running");
+						},
+						status: async () => ({ status: "complete" }),
+					}),
+				},
+			},
+		} as unknown as BaseContext;
+
+		await signalApprovalWorkflow(context, {
+			id: "approval-1",
+			tediId: "tedi-1",
+			orgId: "org-1",
+			actionType: "machine.home_write",
+			description: "Run machine write",
+			payload: {},
+			status: "approved",
+			createdAt: "2026-08-17T00:00:00.000Z",
+			expiresAt: "2026-08-20T00:00:00.000Z",
+			resolvedAt: "2026-08-17T00:01:00.000Z",
+			resolvedBy: "user:owner",
+			resolution: null,
+			workflowId: "approval-workflow-1",
+		});
+
+		expect(create).not.toHaveBeenCalled();
+		expect(consoleError).not.toHaveBeenCalled();
+		consoleError.mockRestore();
+	});
 });
 
 it("requires the mailbox owner in OS to decide a one-time Gmail read", () => {

@@ -31,16 +31,21 @@ import {
 	principalMayStillAct,
 } from "./write-initiator-access";
 
+const TERMINAL_WORKFLOW_STATUSES = new Set<InstanceStatus["status"]>([
+	"complete",
+	"errored",
+	"terminated",
+]);
+
 /** Wake the durable continuation after D1 records the resolution latch. */
 export async function signalApprovalWorkflow(
 	context: BaseContext,
 	approval: TediApprovalRequest,
 ): Promise<void> {
 	if (!approval.workflowId) return;
+	let instance: WorkflowInstance | undefined;
 	try {
-		const instance = await context.env.APPROVAL_WORKFLOW.get(
-			approval.workflowId,
-		);
+		instance = await context.env.APPROVAL_WORKFLOW.get(approval.workflowId);
 		await instance.sendEvent({
 			type: "approval-resolution",
 			payload: {
@@ -49,8 +54,17 @@ export async function signalApprovalWorkflow(
 			},
 		});
 	} catch (error) {
+		const status = instance
+			? await instance.status().then(
+					(details) => details.status,
+					() => undefined,
+				)
+			: undefined;
+		// A finished workflow has nothing left to wake.
+		if (status && TERMINAL_WORKFLOW_STATUSES.has(status)) return;
 		// A running workflow polls D1 even if the signal cannot be delivered.
 		if (
+			!status &&
 			approval.actionType === HOME_MACHINE_WRITE_ACTION &&
 			approval.status === "approved"
 		) {
