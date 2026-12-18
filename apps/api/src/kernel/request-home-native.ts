@@ -2,7 +2,7 @@ import type { KernelRequestPolicy } from "@tedix/api-contract/schemas/kernel-req
 import type { KernelRequestRow } from "@tedix/db/schema/kernel-requests";
 import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
-import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events";
+import { findKernelRunAssistantReply } from "@tedix/db/queries/kernel-runtime-events";
 import {
 	listSubmissionsByRun,
 	listAttemptsBySubmission,
@@ -90,22 +90,13 @@ export async function reconcileNativeHomeRequest(
 			!run.outputMessageId
 		)
 			throw new Error("Native Home response is not settled");
-		const events = await listKernelRuntimeEvents(context.db, {
+		const response = await findKernelRunAssistantReply(context.db, {
 			organizationId: initial.organizationId,
+			conversationId: initial.conversationId,
 			runId: initial.sourceId,
-			order: "desc",
-			limit: 100,
+			messageId: run.outputMessageId,
+			notBefore: execution.startedAt,
 		});
-		const response = events.find(
-			(e) =>
-				e.kind === "message.completed" &&
-				e.conversationId === initial.conversationId &&
-				e.messageId === run.outputMessageId &&
-				e.payload?.role === "assistant" &&
-				typeof e.payload.content === "string" &&
-				e.payload.content.trim().length > 0 &&
-				Date.parse(e.createdAt) >= Date.parse(execution.startedAt),
-		);
 		if (!response) throw new Error("Durable Home reply unavailable");
 		return { attemptId: execution.attemptId, receiptRef: response.id };
 	}

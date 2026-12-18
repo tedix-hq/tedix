@@ -7,7 +7,7 @@ import { getConnectionProviderById } from "@tedix/db/queries/connection-provider
 import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
-import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events";
+import { findKernelRunAssistantReply } from "@tedix/db/queries/kernel-runtime-events";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { getOsOutput } from "../services/workspace-output-storage";
@@ -124,22 +124,13 @@ export function kernelAcceptanceReader(
 				attempt?.outcome !== "succeeded"
 			)
 				throw new Error("Canonical Work is not settled");
-			const events = await listKernelRuntimeEvents(context.db, {
+			const response = await findKernelRunAssistantReply(context.db, {
 				organizationId: source.organizationId,
+				conversationId: source.conversationId,
 				runId: source.sourceId,
-				order: "desc",
-				limit: 100,
+				messageId: run.outputMessageId,
+				notBefore: attempt.startedAt,
 			});
-			const response = events.find(
-				(e) =>
-					e.kind === "message.completed" &&
-					e.conversationId === source.conversationId &&
-					e.messageId === run.outputMessageId &&
-					e.payload?.role === "assistant" &&
-					typeof e.payload.content === "string" &&
-					e.payload.content.trim().length > 0 &&
-					Date.parse(e.createdAt) >= Date.parse(attempt.startedAt),
-			);
 			if (!response) throw new Error("Durable Home reply unavailable");
 			return { attemptId: attempt.id, receiptRef: response.id };
 		},

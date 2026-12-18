@@ -20,6 +20,7 @@ import { tableDdl } from "../test/schema-ddl";
 import {
 	buildInsertKernelRuntimeEventStatement,
 	countKernelConversationTitleGuardEvents,
+	findKernelRunAssistantReply,
 	getKernelRuntimeEventById,
 	insertKernelRuntimeEventIfAbsent,
 	KernelRuntimeEventConflictError,
@@ -204,6 +205,52 @@ for (const store of ["d1", "postgres"] as const)
 			expect(await getKernelRuntimeEventById(db, scope, "child")).toMatchObject(
 				{ traceId: "updated" },
 			);
+		});
+
+		it("finds only a non-blank assistant reply of the run after the attempt start", async () => {
+			// Another tenant keeps these rows out of the org-wide reads below.
+			const reply = (
+				id: string,
+				minutes: number,
+				payload: { role: string; content: string | number },
+				messageId = "answer",
+			) => ({
+				id,
+				organizationId: "other",
+				kind: "message.completed" as const,
+				conversationId: "reply-conversation",
+				runId: "reply-run",
+				messageId,
+				payload,
+				createdAt: plus(minutes),
+			});
+			for (const event of [
+				reply("reply-early", 1, { role: "assistant", content: "Old" }),
+				reply("reply-blank", 3, { role: "assistant", content: " \n\t " }),
+				reply("reply-number", 4, { role: "assistant", content: 7 }),
+				reply("reply-user", 5, { role: "user", content: "Question" }),
+				reply(
+					"reply-other",
+					6,
+					{ role: "assistant", content: "Other" },
+					"other",
+				),
+			])
+				await insertKernelRuntimeEventIfAbsent(db, event);
+			const find = () =>
+				findKernelRunAssistantReply(db, {
+					organizationId: "other",
+					conversationId: "reply-conversation",
+					runId: "reply-run",
+					messageId: "answer",
+					notBefore: plus(2),
+				});
+			expect(await find()).toBeUndefined();
+			await insertKernelRuntimeEventIfAbsent(
+				db,
+				reply("reply-final", 7, { role: "assistant", content: " Done " }),
+			);
+			expect(await find()).toEqual({ id: "reply-final", createdAt: plus(7) });
 		});
 
 		it("searches nested message JSON, keeps ASCII folding and offset-only pagination", async () => {

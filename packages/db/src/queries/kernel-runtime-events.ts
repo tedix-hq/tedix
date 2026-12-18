@@ -24,6 +24,7 @@ import {
 	coreStore,
 	jsonParameter,
 	jsonRead,
+	jsonType,
 	likeText,
 } from "../core-store/dialect";
 import type { DbClient } from "../client";
@@ -798,6 +799,75 @@ export async function getKernelRuntimeEventById(
 		)
 		.limit(1);
 	return row;
+}
+
+/**
+ * Find the durable assistant reply of a settled run without reading payloads.
+ * Reconciliation once read 100 full events per run here; multi-megabyte tool
+ * payloads made that D1 read take 7.2 s (2026-12-18). The run index bounds the
+ * scan and only the ID and timestamp leave the database.
+ */
+export async function findKernelRunAssistantReply(
+	db: DbClient,
+	input: {
+		organizationId: string;
+		conversationId: string;
+		runId: string;
+		messageId: string;
+		/** Ignore replies created before this time, such as a prior attempt's. */
+		notBefore: string;
+	},
+): Promise<{ id: string; createdAt: string } | undefined> {
+	const kernelRuntimeEvents = coreTable(db, d1KernelRuntimeEvents);
+	const pages = await readLogStores(
+		db,
+		async (store) => {
+			const row = await findKernelRunAssistantReply(store, input);
+			return row ? [row] : [];
+		},
+		{ from: input.notBefore },
+	);
+	if (pages)
+		return mergeLogStoreRows(pages, {
+			compare: compareCreatedAtId("desc", compareLogText),
+			limit: 1,
+		})[0];
+	const content = jsonRead(db, kernelRuntimeEvents.payload, ["content"]);
+	// Match String.prototype.trim for the whitespace a model emits.
+	const trimmed =
+		coreStore(db) === "postgres"
+			? sql`btrim(${content}, chr(32) || chr(9) || chr(10) || chr(13))`
+			: sql`trim(${content}, char(32, 9, 10, 13))`;
+	const rows = await db
+		.select({
+			id: kernelRuntimeEvents.id,
+			createdAt: kernelRuntimeEvents.createdAt,
+		})
+		.from(kernelRuntimeEvents)
+		.where(
+			and(
+				eq(kernelRuntimeEvents.organizationId, input.organizationId),
+				eq(kernelRuntimeEvents.runId, input.runId),
+				eq(kernelRuntimeEvents.kind, "message.completed"),
+				eq(kernelRuntimeEvents.conversationId, input.conversationId),
+				eq(kernelRuntimeEvents.messageId, input.messageId),
+				sql`${jsonRead(db, kernelRuntimeEvents.payload, ["role"])} = 'assistant'`,
+				sql`${jsonType(db, kernelRuntimeEvents.payload, ["content"])} = 'string'`,
+				sql`${trimmed} <> ''`,
+			),
+		)
+		.orderBy(
+			desc(kernelRuntimeEvents.createdAt),
+			desc(
+				coreStore(db) === "postgres"
+					? sql`${kernelRuntimeEvents.id} collate "C"`
+					: kernelRuntimeEvents.id,
+			),
+		)
+		.limit(10);
+	// Timestamps may differ in precision, so compare instants rather than text.
+	const notBefore = Date.parse(input.notBefore);
+	return rows.find((row) => Date.parse(row.createdAt) >= notBefore);
 }
 
 /** Count first-settlement events and title-bearing conversation updates only. */
