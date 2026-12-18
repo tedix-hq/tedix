@@ -158,19 +158,30 @@ assert.equal(published[2]!.id, "run-1:native-tool.call-2.started");
 assert.equal(published[2]!.payload!.name, "read_execution");
 assert.equal(published[3]!.kind, "tool.completed");
 
-// --- A thrown tool becomes tool.failed and still throws ---------------------
+// --- An empty call id gets one anonymous key across both rows --------------
 
+const anonymousCall = { name: "write", callId: "", args: {} };
+await ledger.observe(context, anonymousCall, async () => ({ ok: true }));
+const anonymousStart = published.at(-2)!;
+const anonymousKey = anonymousStart.id.slice(0, -".started".length);
+assert.equal(anonymousStart.kind, "tool.started");
+assert.match(anonymousStart.id, /^run-1:native-tool\.anon-[\w-]+\.started$/);
+assert.equal(published.at(-1)!.kind, "tool.completed");
+assert.equal(published.at(-1)!.id, `${anonymousKey}.completed`);
+
+// --- A thrown tool becomes tool.failed and still throws ---------------------
 await assert.rejects(
-	ledger.observe(
-		context,
-		{ name: "write", callId: "call-3", args: { path: "/workspace/a.txt" } },
-		async () => {
-			throw new Error("disk full");
-		},
-	),
+	ledger.observe(context, anonymousCall, async () => {
+		throw new Error("disk full");
+	}),
 	/disk full/,
 );
+const failedStart = published.at(-2)!;
+const failedKey = failedStart.id.slice(0, -".started".length);
+assert.equal(failedStart.kind, "tool.started");
+assert.notEqual(failedKey, anonymousKey);
 assert.equal(published.at(-1)!.kind, "tool.failed");
+assert.equal(published.at(-1)!.id, `${failedKey}.failed`);
 assert.equal(published.at(-1)!.payload!.error, "disk full");
 
 // --- Structured failures are `ok: false`, not thrown -----------------------

@@ -367,9 +367,10 @@ export class NativeToolLedger {
 	async started(
 		context: NativeToolLedgerContext | null,
 		call: NativeToolCall,
+		callKey = nativeToolCallKey(call.callId),
 	): Promise<boolean> {
 		if (!context || isMcpRuntimeLedgeredTool(call.name)) return false;
-		await this.emit(context, "tool.started", nativeToolCallKey(call.callId), {
+		await this.emit(context, "tool.started", callKey, {
 			name: call.name,
 			arguments: boundedRedactedValue(call.args, MAX_ARGUMENT_CHARS),
 		});
@@ -381,12 +382,13 @@ export class NativeToolLedger {
 		call: NativeToolIdentity,
 		result: unknown,
 		latencyMs: number,
+		callKey = nativeToolCallKey(call.callId),
 	): Promise<void> {
 		const artifactIds = producedArtifactIds(call.name, result);
 		const execution = ["exec", "read_execution", "cancel_execution"].includes(
 			call.name,
 		);
-		await this.emit(context, "tool.completed", nativeToolCallKey(call.callId), {
+		await this.emit(context, "tool.completed", callKey, {
 			name: call.name,
 			...(execution ? executionOutcome(result) : nativeToolOutcome(result)),
 			latencyMs,
@@ -402,8 +404,9 @@ export class NativeToolLedger {
 		call: NativeToolIdentity,
 		error: unknown,
 		latencyMs: number,
+		callKey = nativeToolCallKey(call.callId),
 	): Promise<void> {
-		await this.emit(context, "tool.failed", nativeToolCallKey(call.callId), {
+		await this.emit(context, "tool.failed", callKey, {
 			name: call.name,
 			error: scrubText(
 				error instanceof Error ? error.message : String(error),
@@ -429,14 +432,21 @@ export class NativeToolLedger {
 		run: () => Promise<T>,
 	): Promise<T> {
 		if (!context || isMcpRuntimeLedgeredTool(call.name)) return run();
-		await this.started(context, call);
+		const callKey = nativeToolCallKey(call.callId);
+		await this.started(context, call, callKey);
 		const startedAt = Date.now();
 		try {
 			const result = await run();
-			await this.completed(context, call, result, Date.now() - startedAt);
+			await this.completed(
+				context,
+				call,
+				result,
+				Date.now() - startedAt,
+				callKey,
+			);
 			return result;
 		} catch (error) {
-			await this.failed(context, call, error, Date.now() - startedAt);
+			await this.failed(context, call, error, Date.now() - startedAt, callKey);
 			throw error;
 		}
 	}
