@@ -55,7 +55,6 @@ import {
 	readNativeTurnTelemetry,
 } from "./lane-run-native-transcript";
 import {
-	createLaneHeartbeat,
 	createLaneObservation,
 	createUsageSampler,
 	finishLaneUsage,
@@ -64,25 +63,10 @@ import {
 	reportLaneObservation,
 	reportSavedLaneObservation,
 } from "./lane-run-observations";
+import { createLaneRunHeartbeat } from "./session-run-heartbeat";
 import { readSessionOptions, type SessionRunDeps } from "./session-run-options";
+import { sessionRunUsage } from "./session-run-usage";
 
-export const sessionRunUsage = `Run one session or import a saved transcript.
-tedix session run --executor codex|claude-code|cursor|antigravity|opencode|devin|t3|tedi|skill --brief <file> --project <id>
-  [--model <id>] [--reasoning <effort>] [--permission <json>] [--rate-scope <scope>] [--work-item <id>]
-  [--transcript <file>] [--telemetry <file>] [-- <command> [args...]]
-tedix session import --executor codex|claude-code|antigravity --transcript <file> --project <id> [--apply]
-The T3 executor uses --model <provider-instance/model> and optional --model-options <json>. Omit the command after --.
-Devin needs no command after --; its runner supplies prompt-file, resume and permission arguments.
-
-Registers observations using the owner's selected organization. A report grants no
-Work execution authority: the child still obtains its own Attempt with session start.
-Omit the command for built-in Codex and Claude Code sessions.
-Claude JSON output selects its native transcript. Configured executors receive a loopback OTLP HTTP/JSON
-endpoint in OTEL_EXPORTER_OTLP_ENDPOINT or write the common telemetry JSON to TEDIX_LANE_TELEMETRY_PATH.
-Missing facts remain unknown. Import previews by default. Retry a saved observation with
-tedix session report --input-file <receipt> [--session-transcript <file>]`;
-
-export const LANE_HEARTBEAT_MS = 120_000;
 /** Lane credentials live at least two minutes, so a missed renewal still overlaps. */
 const LANE_CREDENTIAL_RENEW_MS = 60_000;
 async function runSessionProcessWithReporter(
@@ -125,7 +109,6 @@ async function runSessionProcessWithReporter(
 			deps,
 			sendReport,
 			scope,
-			sessionRunUsage,
 		);
 	const settings = configured
 		? {
@@ -284,7 +267,7 @@ async function runSessionProcessWithReporter(
 	const observeNativeActivity = createNativeActivityObserver(deps);
 	const claudeJson = !!nativeAgent && traits.claudeStream;
 	const renewLaneAgent = createLaneCredentialRenewer(deps, laneAgent);
-	const heartbeat = createLaneHeartbeat(deps, report, sessionKey);
+	const heartbeat = createLaneRunHeartbeat(deps, report, sessionKey);
 	const findTranscript = createLaneTranscriptLocator(
 		options,
 		transcriptReader,
@@ -420,10 +403,7 @@ async function runSessionProcessWithReporter(
 			}),
 			() => !turnClosed && !stream.identityMismatch,
 		);
-		const timer = heartbeat.start(
-			() => telemetry,
-			deps.heartbeatMs ?? LANE_HEARTBEAT_MS,
-		);
+		const timer = heartbeat.start(() => telemetry);
 		const forward = (signal: NodeJS.Signals) => {
 			if (nativeAgent) {
 				if (signal !== "SIGKILL") void nativeAgent.interrupt().catch(() => {});

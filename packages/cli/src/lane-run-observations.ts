@@ -282,37 +282,6 @@ export async function finishLaneUsage(
 		telemetry.usageSamples = codexStreamSamples;
 }
 
-export function createLaneHeartbeat(
-	deps: SessionRunDeps,
-	report: ReturnType<typeof createLaneObservation>["report"],
-	sessionKey: string,
-) {
-	let heartbeat: Promise<unknown> | undefined;
-	return {
-		pending: () => heartbeat,
-		start: (getTelemetry: () => LaneObservation, heartbeatMs: number) => {
-			// An admitted Attempt's lease is the lane's liveness signal, renewed by
-			// the shared lease renewer; this owner-side status report grants no
-			// authority, so admitted runs skip the notice entirely.
-			return deps.admitted
-				? undefined
-				: setInterval(() => {
-						if (heartbeat) return;
-						heartbeat = report(sessionKey, {
-							...getTelemetry(),
-							heartbeatAt: new Date().toISOString(),
-						})
-							.catch((error) =>
-								process.stderr.write(`Lane heartbeat: ${String(error)}\n`),
-							)
-							.finally(() => {
-								heartbeat = undefined;
-							});
-					}, heartbeatMs);
-		},
-	};
-}
-
 export function createUsageSampler(
 	deps: SessionRunDeps,
 	otlpServer: LoopbackOtlpServer | undefined,

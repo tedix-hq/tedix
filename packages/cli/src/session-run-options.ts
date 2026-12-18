@@ -9,11 +9,11 @@ import type { LaneLimitState } from "./lane-limits";
 import type { LaneObservation } from "./lane-telemetry";
 import type { LaneSessionDelivery, ManagedLaneSession } from "./lane-session";
 import type { LaneStep } from "./lane-step-text";
-import type { reportLaneObservation } from "./lane-run-observations";
+import type { createLaneReporter } from "./lane-reporter";
 import { resolveCliSelectors } from "./organization-target";
 
 export interface SessionRunDeps {
-	report?: typeof reportLaneObservation;
+	report?: ReturnType<typeof createLaneReporter>["report"];
 	heartbeatMs?: number;
 	limits?: LaneLimits;
 	limitState?: LaneLimitState;

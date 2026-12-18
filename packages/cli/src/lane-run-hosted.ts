@@ -5,6 +5,7 @@ import { AgentRuntime } from "./agent-runtime";
 import { runSessionTurn } from "./lane-session";
 import type { hostedAgentAdapters } from "./t3";
 import type { SessionRunDeps } from "./session-run-options";
+import { sessionRunUsage } from "./session-run-usage";
 import type { LaneObservation, laneTranscriptReader } from "./lane-telemetry";
 import type { reportLaneObservation } from "./lane-run-observations";
 
@@ -17,7 +18,6 @@ export async function runHostedLane(
 	deps: SessionRunDeps,
 	sendReport: typeof reportLaneObservation,
 	scope: string[],
-	sessionRunUsage: string,
 ) {
 	const projectId = options.get("--project");
 	const briefPath = options.get("--brief");
