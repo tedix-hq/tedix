@@ -1488,13 +1488,13 @@ describe("bounded CLI projections", () => {
 		allowDirectAttemptSeeds();
 		// Only the latest Attempt may still be active.
 		const failed = "00000000-0000-4000-8000-000000000011";
-		const running = "00000000-0000-4000-8000-000000000012";
+		const paused = "00000000-0000-4000-8000-000000000012";
 		sqlite.exec(`INSERT INTO work_attempts (id,work_item_id,org_id,executor_type,executor_id,runtime_state,outcome,finished_at,attempt_number,started_at,heartbeat_at,metadata) VALUES
 			('${failed}','${id}','${ORG_ID}','tedi','actor','failed','failed','${at}',1,'${at}','${at}','{"detail":"internal"}'),
-			('${running}','${id}','${ORG_ID}','tedi','actor','running',NULL,NULL,2,'${at}','${at}','${JSON.stringify(metadata)}');
+			('${paused}','${id}','${ORG_ID}','tedi','actor','waiting',NULL,NULL,2,'${at}','${at}','${JSON.stringify(metadata)}');
 			INSERT INTO work_evidence(id,work_item_id,org_id,claim_key,kind,uri,submitted_by_type,submitted_by_id,submitted_at,metadata) VALUES
 			('${failed}','${id}','${ORG_ID}','claim','citation','https://evidence.test/receipt-1','user','owner','${at}','{}'),
-			('${running}','${id}','${ORG_ID}','claim','citation','https://evidence.test/receipt-2','user','owner','${at}','{}')`);
+			('${paused}','${id}','${ORG_ID}','claim','citation','https://evidence.test/receipt-2','user','owner','${at}','{}')`);
 		const c = projectionClient();
 		const a = await c.listAttemptCliProjection({ id, limit: 1 });
 		expect(a.data).toHaveLength(1);
@@ -1511,7 +1511,7 @@ describe("bounded CLI projections", () => {
 		expect(batch.pages).toMatchObject([
 			{
 				workItemId: id,
-				data: [{ id: a.data[0]!.id, workItemId: id }],
+				data: [{ id: paused, workItemId: id, runtimeState: "paused" }],
 				nextCursor: a.nextCursor,
 			},
 			{ workItemId: other, data: [], nextCursor: null },

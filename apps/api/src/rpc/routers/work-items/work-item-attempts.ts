@@ -189,6 +189,7 @@ export const listAttemptCliProjectionProcedure =
 						data: await Promise.all(
 							page.data.map(async (row) => ({
 								...row,
+								runtimeState: presentedAttemptRuntimeState(row.runtimeState),
 								metadata: await canonicalSettlementMetadata(
 									resolver,
 									row.metadata,
