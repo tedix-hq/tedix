@@ -17,6 +17,7 @@ import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Pagination } from "@/components/kumo/pagination";
 import { Text } from "@/components/kumo/text";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { normalizeD1Timestamp, formatDateTime } from "@/lib/time";
 import {
 	membersListQueryOptions,
@@ -176,9 +177,12 @@ export function OperationPicker({
 					placeholder="Search by name…"
 				/>
 				{status === "loading" ? (
-					<Text as="p" role="caption" tone="secondary" className="px-3 py-2">
-						Loading…
-					</Text>
+					<div className="px-3 py-2">
+						<span role="status" className="sr-only">
+							Loading options…
+						</span>
+						<ListSkeleton rowClassName="h-11" />
+					</div>
 				) : status === "error" ? (
 					<Button
 						variant="ghost"

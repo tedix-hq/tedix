@@ -36,9 +36,14 @@ async function openPicker(status: PickerStatus, onRetry = vi.fn()) {
 	return onRetry;
 }
 
-it("says the list is loading instead of showing an empty list", async () => {
+it("shows skeleton rows and announces loading instead of showing an empty list", async () => {
 	await openPicker("loading");
-	expect(document.body.textContent).toContain("Loading…");
+	expect(
+		document.querySelectorAll('[aria-hidden="true"] [data-slot="skeleton"]'),
+	).toHaveLength(3);
+	expect(document.querySelector('[role="status"]')?.textContent).toBe(
+		"Loading options…",
+	);
 	expect(document.body.textContent).not.toContain("No matches");
 });
 
