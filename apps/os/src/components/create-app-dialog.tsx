@@ -7,30 +7,10 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
-import type {
-	OsBlueprintGalleryStarter,
-	OsBlueprintWithVisibility,
-} from "@tedix/api-contract/schemas/os-blueprint-gallery";
-import {
-	RUNNER_SUPERVISOR_ENTRY,
-	RunnerSupervisorConfigSchema,
-} from "@tedix/api-contract/schemas/dispatcher-health";
-import { CATALOG_SURFACE_ENTRY } from "@tedix/api-contract/schemas/os-catalog-surface";
-import type {
-	OsAppStarterSlot,
-	OsWorkspaceResource,
-} from "@tedix/api-contract/schemas/os-workspace-resources";
-import type { OsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprint-definition";
-import type {
-	OsGadget,
-	OsGadgetManifest,
-} from "@tedix/api-contract/schemas/os-gadgets";
+import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
+import type { OsGadget } from "@tedix/api-contract/schemas/os-gadgets";
 import { projectWorkbookSheetRows } from "@tedix/api-contract/utils/catalog-sheet-rows";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
-import {
-	type OsAppStarterApp,
-	singleAppStarter,
-} from "@tedix/api-contract/utils/os-app-starter";
 import {
 	Alert,
 	AlertDescription,
@@ -60,11 +40,7 @@ import { KumoSelect } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
-import {
-	sheetColumnMatch,
-	starterSlotColumns,
-	type StarterColumn,
-} from "@/lib/app-starter-columns";
+import { starterSlotColumns } from "@/lib/app-starter-columns";
 import {
 	blueprintDetailQueryOptions,
 	blueprintGalleryQueryOptions,
@@ -74,6 +50,21 @@ import {
 	workspaceResourcesQueryOptions,
 } from "@/lib/query-options/workspaces";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+import {
+	freeSlot,
+	isLinkedArea,
+	isSheetResource,
+	remapManifestSlots,
+	suggestedSheets,
+} from "./create-app-slots";
+import {
+	appStarterFrom,
+	galleryAppStarter,
+	hostAgentStarter,
+	ownTemplateIds,
+	starterOrder,
+	type AppStarter,
+} from "./create-app-starters";
 
 /** Templates read for their app definition when the dialog opens, per source. */
 const STARTER_SCAN_LIMIT = 25;
@@ -81,187 +72,6 @@ const STARTER_SCAN_LIMIT = 25;
 const CONNECT_LATER = "later";
 /** Workspace sheets whose column headers are read to suggest a sheet per slot. */
 const SHEET_MATCH_LIMIT = 12;
-
-export type AppStarter = {
-	/** The template's blueprint id, in this organization or in the shared gallery. */
-	id: string;
-	name: string;
-	description: string | null;
-	app: OsAppStarterApp;
-	slots: OsAppStarterSlot[];
-};
-
-const hostAgentStarter: AppStarter = {
-	id: RUNNER_SUPERVISOR_ENTRY,
-	name: "Host agent",
-	description:
-		"See when runners pick up Work, where it goes, and how providers are doing.",
-	app: {
-		name: "Host agent",
-		manifest: {
-			entry: RUNNER_SUPERVISOR_ENTRY,
-			capabilities: [],
-			config: RunnerSupervisorConfigSchema.parse(undefined),
-		},
-	},
-	slots: [],
-};
-
-const isSheetResource = (resource: {
-	providerId: string;
-	resourceType: string;
-}) => resource.providerId === "tedix" && resource.resourceType === "output";
-
-const isLinkedArea = (resource: OsWorkspaceResource) =>
-	resource.status === "active" &&
-	resource.providerId === "tedix" &&
-	resource.resourceType === "project" &&
-	resource.connectionScope === "tenant" &&
-	!resource.connectionInstanceId;
-
-function starterWithSlots(
-	template: { id: string; name: string; description: string | null },
-	app: OsAppStarterApp,
-	declared: OsAppStarterSlot[],
-): AppStarter {
-	const slots = declared.map(({ slot, label, resourceType = "output" }) => ({
-		slot,
-		label,
-		resourceType,
-	}));
-	for (const grant of app.manifest.resourceGrants ?? [])
-		if (!slots.some(({ slot }) => slot === grant.slot))
-			slots.push({
-				slot: grant.slot,
-				label: sentence(grant.slot),
-				resourceType: "output",
-			});
-	return {
-		id: template.id,
-		name: template.name,
-		description: template.description,
-		app,
-		slots,
-	};
-}
-
-function appStarterFrom(
-	blueprint: OsBlueprintWithVisibility,
-	definition: OsBlueprintDefinition | undefined,
-): AppStarter | null {
-	const starter = definition ? singleAppStarter(definition) : null;
-	return starter
-		? starterWithSlots(blueprint, starter.app, starter.resources)
-		: null;
-}
-
-/** A shared gallery template, already checked by the server as a starter. */
-function galleryAppStarter(starter: OsBlueprintGalleryStarter): AppStarter {
-	return starterWithSlots(starter, starter.app, starter.resources);
-}
-
-/**
- * Gallery templates this organization already has: its own published ones
- * and the ones they were copied from. Those show once, as the local copy.
- */
-function ownTemplateIds(blueprints: OsBlueprintWithVisibility[]) {
-	const ids = new Set<string>();
-	for (const blueprint of blueprints) {
-		ids.add(blueprint.id);
-		for (const ancestor of blueprint.lineage?.chain ?? [])
-			ids.add(ancestor.blueprintId);
-	}
-	return ids;
-}
-
-function sentence(slot: string) {
-	const words = slot.replaceAll("_", " ");
-	return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
-/** Built-in apps open instantly; runtime apps build their code first. */
-function starterOrder(left: AppStarter, right: AppStarter) {
-	const rank = (starter: AppStarter) =>
-		starter.app.manifest.entry === CATALOG_SURFACE_ENTRY ? 0 : 1;
-	return rank(left) - rank(right) || left.name.localeCompare(right.name);
-}
-
-/**
- * Points an app's grants and settings at the workspace slots chosen for it.
- * Settings name a slot under the key `slot` or a key ending in `Slot`, the
- * convention every sheet-reading app config uses; other values stay as they
- * are, so a column that happens to share a slot's name is never rewritten.
- */
-export function remapManifestSlots(
-	manifest: OsGadgetManifest,
-	slots: ReadonlyMap<string, string>,
-): OsGadgetManifest {
-	const rename = (value: unknown): unknown => {
-		if (Array.isArray(value)) return value.map(rename);
-		if (!value || typeof value !== "object") return value;
-		return Object.fromEntries(
-			Object.entries(value).map(([key, entry]) => [
-				key,
-				(key === "slot" || key.endsWith("Slot")) &&
-				typeof entry === "string" &&
-				slots.has(entry)
-					? slots.get(entry)
-					: rename(entry),
-			]),
-		);
-	};
-	return {
-		...manifest,
-		...(manifest.resourceGrants
-			? {
-					resourceGrants: manifest.resourceGrants.map((grant) => ({
-						...grant,
-						slot: slots.get(grant.slot) ?? grant.slot,
-					})),
-				}
-			: {}),
-		...(manifest.config === undefined
-			? {}
-			: { config: rename(manifest.config) as OsGadgetManifest["config"] }),
-	};
-}
-
-/**
- * The sheet each slot of a starter reads unless the person picks another: the
- * workspace sheet that has the most of the columns the starter reads, each
- * sheet for one slot only. A slot no sheet fits stays unconnected.
- */
-function suggestedSheets(
-	slots: readonly Pick<OsAppStarterSlot, "slot" | "label">[],
-	columns: ReadonlyMap<string, readonly StarterColumn[]>,
-	sheetHeaders: ReadonlyMap<string, ReadonlySet<string>>,
-) {
-	const suggested = new Map<string, string>();
-	const used = new Set<string>();
-	for (const { slot } of slots) {
-		const wanted = columns.get(slot);
-		let best = 0;
-		for (const [sheetId, headers] of wanted ? sheetHeaders : []) {
-			const match = used.has(sheetId) ? 0 : sheetColumnMatch(wanted!, headers);
-			if (match <= best) continue;
-			best = match;
-			suggested.set(slot, sheetId);
-		}
-		const sheetId = suggested.get(slot);
-		if (sheetId) used.add(sheetId);
-	}
-	return suggested;
-}
-
-/** The template's own slot name when it is free, otherwise the next numbered one. */
-export function freeSlot(preferred: string, taken: ReadonlySet<string>) {
-	if (!taken.has(preferred)) return preferred;
-	for (let suffix = 2; ; suffix += 1) {
-		const ending = `_${suffix}`;
-		const candidate = preferred.slice(0, 120 - ending.length) + ending;
-		if (!taken.has(candidate)) return candidate;
-	}
-}
 
 export function CreateAppDialog({
 	workspaceId,
