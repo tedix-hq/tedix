@@ -1,15 +1,14 @@
 /**
  * descopeFetch — a thin, base-url-agnostic wrapper around `fetch` for Descope
- * management / token / AIH calls that do NOT go through the Descope SDK.
+ * management / token / AIH calls.
  *
  * Goals (additive, behavior-preserving for callers):
  * - Per-attempt timeout via AbortController (modeled on access-key-exchange.ts).
  * - Bounded retries on transient failures, with a retry-safety policy that
  *   guarantees zero double-execution on mutations.
  * - Never throws on HTTP status. Returns the final Response (ok OR non-ok) with
- *   its body intact, so every caller's existing `if (!response.ok) throw …` plus
- *   `response.text()/json()` parsing keeps working byte-identically. Only
- *   intermediate (retried) responses have their bodies drained/discarded.
+ *   its body intact by default. Callers may supply a reader to bound error
+ *   bodies before parsing. Intermediate (retried) responses are discarded.
  * - Throws only when all attempts fail with a thrown (network/abort) error —
  *   the same failure mode as a bare `fetch` that rejects on a network error.
  *
@@ -39,6 +38,8 @@ export interface DescopeFetchOptions {
 	idempotent?: boolean;
 	/** Injectable fetch for tests. */
 	fetch?: typeof fetch;
+	/** Prepare a failed response before any deadline buffering or caller reads. */
+	readErrorResponse?: (response: Response) => Promise<Response>;
 	/**
 	 * Absolute time (epoch ms) by which the caller needs an answer. Attempts are
 	 * cut to the time left, and a retry whose wait would not leave
@@ -99,6 +100,18 @@ async function discardBody(response: Response): Promise<void> {
 	}
 }
 
+async function prepareResponse(
+	response: Response,
+	bufferBody: boolean,
+	readErrorResponse: DescopeFetchOptions["readErrorResponse"],
+): Promise<Response> {
+	if (!response.ok && readErrorResponse) return readErrorResponse(response);
+	// Keep the deadline active until the body has been read.
+	if (bufferBody && response.body)
+		return new Response(await response.arrayBuffer(), response);
+	return response;
+}
+
 /**
  * Fetch with per-attempt timeout + bounded, retry-safe retries.
  *
@@ -116,6 +129,7 @@ export async function descopeFetch(
 	const idempotent = opts?.idempotent ?? false;
 	const maxAttempts = retries + 1;
 	const deadline = opts?.deadline;
+	const readErrorResponse = opts?.readErrorResponse;
 	/** Whether waiting `ms` still leaves time for another useful attempt. */
 	const minAttemptMs = opts?.minAttemptMs ?? MIN_ATTEMPT_MS;
 	const canWait = (ms: number) =>
@@ -128,6 +142,7 @@ export async function descopeFetch(
 			timeoutMs,
 			maxAttempts,
 			minAttemptMs,
+			readErrorResponse,
 		});
 
 	let lastThrown: unknown;
@@ -148,9 +163,11 @@ export async function descopeFetch(
 		let response: Response;
 		try {
 			response = await fetchImpl(url, { ...init, signal: controller.signal });
-			// Keep the deadline active while a bounded caller reads the body.
-			if (deadline !== undefined && response.body)
-				response = new Response(await response.arrayBuffer(), response);
+			response = await prepareResponse(
+				response,
+				deadline !== undefined,
+				readErrorResponse,
+			);
 		} catch (error) {
 			// Network error or abort (timeout). Retry only for idempotent calls.
 			lastThrown = error;
@@ -189,7 +206,6 @@ export async function descopeFetch(
 			continue;
 		}
 
-		// Final response (ok OR non-ok) — return with body intact.
 		return response;
 	}
 
@@ -217,9 +233,17 @@ async function hedgedRead(
 		timeoutMs: number;
 		maxAttempts: number;
 		minAttemptMs: number;
+		readErrorResponse: DescopeFetchOptions["readErrorResponse"];
 	},
 ): Promise<Response> {
-	const { fetchImpl, deadline, timeoutMs, maxAttempts, minAttemptMs } = opts;
+	const {
+		fetchImpl,
+		deadline,
+		timeoutMs,
+		maxAttempts,
+		minAttemptMs,
+		readErrorResponse,
+	} = opts;
 	if (deadline - Date.now() <= 0)
 		throw new Error("descopeFetch: deadline passed before the request");
 	type Settled = {
@@ -252,9 +276,7 @@ async function hedgedRead(
 					});
 					return {
 						id,
-						response: response.body
-							? new Response(await response.arrayBuffer(), response)
-							: response,
+						response: await prepareResponse(response, true, readErrorResponse),
 					};
 				} catch (error) {
 					return { id, error };

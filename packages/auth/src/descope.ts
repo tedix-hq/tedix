@@ -43,6 +43,7 @@ let cachedClient: DescopeClient | null = null;
 let cachedKey: string | null = null;
 
 const DESCOPE_PROVIDER_ERROR_CODE = /^E[0-9]{6}$/;
+const DESCOPE_ERROR_BODY_MAX_BYTES = 16 * 1024;
 
 /**
  * Token Vault reads answer 404, or 401 E151103, when no token is stored for
@@ -106,13 +107,55 @@ function descopeStatusClass(status: number): string {
 	return "unexpected_status";
 }
 
+// The SDK consumes and caches response.text() before running afterRequest.
+async function boundDescopeErrorResponse(
+	response: Response,
+	oversizedResponses: WeakSet<Response>,
+): Promise<Response> {
+	if (!response.body) return response;
+
+	const reader = response.body.getReader();
+	try {
+		const declaredLength = Number(response.headers.get("content-length"));
+		if (
+			Number.isNaN(declaredLength) ||
+			declaredLength <= DESCOPE_ERROR_BODY_MAX_BYTES
+		) {
+			const buffer = new Uint8Array(DESCOPE_ERROR_BODY_MAX_BYTES);
+			let bytes = 0;
+			for (;;) {
+				const { done, value } = await reader.read();
+				if (done) return new Response(buffer.subarray(0, bytes), response);
+				if (value.byteLength > buffer.length - bytes) break;
+				buffer.set(value, bytes);
+				bytes += value.byteLength;
+			}
+		}
+		const headers = new Headers(response.headers);
+		headers.delete("content-length");
+		headers.delete("content-encoding");
+		// The SDK parses error responses as JSON even when the body is discarded.
+		const oversized = Response.json(
+			{},
+			{
+				status: response.status,
+				statusText: response.statusText,
+				headers,
+			},
+		);
+		oversizedResponses.add(oversized);
+		return oversized;
+	} finally {
+		void reader.cancel().catch(() => undefined);
+		reader.releaseLock();
+	}
+}
+
 async function readDescopeProviderErrorCode(
 	response: Response,
 ): Promise<string | undefined> {
 	try {
-		const body = await response.text();
-		if (body.length > 16_384) return undefined;
-		const parsed: unknown = JSON.parse(body);
+		const parsed: unknown = JSON.parse(await response.text());
 		const code =
 			typeof parsed === "object" && parsed !== null
 				? (parsed as { errorCode?: unknown }).errorCode
@@ -213,6 +256,7 @@ export function createDescopeClient(
 		throw new Error("Missing DESCOPE_PROJECT_ID environment variable");
 	}
 
+	const oversizedResponses = new WeakSet<Response>();
 	return DescopeSdk({
 		projectId: env.DESCOPE_PROJECT_ID,
 		managementKey: env.DESCOPE_MANAGEMENT_KEY,
@@ -224,7 +268,8 @@ export function createDescopeClient(
 			afterRequest: async (request, response) => {
 				if (!response || response.ok) return;
 				const fields = await descopeHttpErrorFields(request, response);
-				if (isExpectedDescopeMiss(fields)) return;
+				if (!oversizedResponses.has(response) && isExpectedDescopeMiss(fields))
+					return;
 				console.error("[Descope] SDK error", fields);
 			},
 		},
@@ -234,6 +279,8 @@ export function createDescopeClient(
 				timeoutMs: options?.timeoutMs,
 				minAttemptMs: options?.minAttemptMs,
 				idempotent: options?.idempotent,
+				readErrorResponse: (response) =>
+					boundDescopeErrorResponse(response, oversizedResponses),
 			})) as typeof fetch,
 		logger: {
 			debug: () => {},
