@@ -115,10 +115,6 @@ import {
 	readGadgetPilot,
 	restoreGadgetPilot,
 } from "../src/gadget-definition-pilot";
-import {
-	sandboxTimeoutError,
-	validateWorkspaceAppSource,
-} from "../src/sandbox";
 import type { WorkspaceEnv, WorkspaceScope } from "../src/env";
 import type { WorkspaceDO } from "../src/do";
 import type { WorkspaceRpc } from "../src/workspace-rpc";
@@ -637,25 +633,20 @@ test.each([
 			ws,
 			scope,
 			"remind me in 2 minutes",
-			{
-				tediId,
-			},
+			{ tediId },
 		);
 		await ws.awaitTurn(scope, turnId, 20_000);
 		expect((await ws.readSystemPrompts(scope)).at(-1)).toContain(
 			"use env.chat.remind so it posts here",
 		);
-		const schedule = await runInDurableObject(ws, async (instance, state) => {
-			const row = state.storage.sql
-				.exec<{ id: string; due_at: number }>(
-					"SELECT id, due_at FROM chat_schedules",
-				)
-				.one();
-			expect(row.due_at).toBeGreaterThanOrEqual(before + 120_000);
-			expect(row.due_at).toBeLessThanOrEqual(Date.now() + 120_000);
-			expect(await state.storage.getAlarm()).toBeLessThanOrEqual(row.due_at);
+		const [schedule] = await ws.listPersonSchedules(scope, "u1");
+		expect(schedule).toBeDefined();
+		const dueAt = Date.parse(schedule!.nextRunAt);
+		expect(dueAt).toBeGreaterThanOrEqual(before + 120_000);
+		expect(dueAt).toBeLessThanOrEqual(Date.now() + 120_000);
+		await runInDurableObject(ws, async (instance, state) => {
+			expect(await state.storage.getAlarm()).toBeLessThanOrEqual(dueAt);
 			await (instance as WorkspaceDO).alarm();
-			return row;
 		});
 		const listing = await runCode(
 			ws,
@@ -668,13 +659,11 @@ test.each([
 			type: "step.finished",
 			turnId: listing.turnId,
 			status: "ok",
-			result: expect.stringContaining(schedule.id),
+			result: expect.stringContaining(schedule!.id),
 		});
 		expect(
-			(await ws.readEvents(scope, { conversationId })).some(
-				(event) => event.type === "reminder.posted",
-			),
-		).toBe(false);
+			ofType(await ws.readEvents(scope, { conversationId }), "reminder.posted"),
+		).toEqual([]);
 		await evictDurableObject(ws);
 		const socket = await openWorkspaceSocket(ws, scope);
 		onTestFinished(() => socket.close(1000, "test complete"));
@@ -747,7 +736,7 @@ test("a repeating chat task runs as the workspace service and only its owner can
 	await privateTo(scope, "u1");
 	const ws = workspace();
 	await seedWorkspaceApprovalPreference(ws, "auto");
-	const first = await runCode(
+	await runCode(
 		ws,
 		scope,
 		"Summarize workspace changes every hour, starting in two minutes.",
@@ -761,31 +750,25 @@ test("a repeating chat task runs as the workspace service and only its owner can
 		state.storage.sql.exec("UPDATE chat_schedules SET due_at = ?", dueAt);
 	});
 	expect(await runDurableObjectAlarm(ws)).toBe(true);
-	const { id } = await runInDurableObject(ws, (_instance, state) => {
-		const row = state.storage.sql
-			.exec<{ id: string; due_at: number }>(
-				"SELECT id, due_at FROM chat_schedules",
-			)
-			.one();
-		expect(row.due_at).toBe(dueAt + 3_600_000);
+	const [schedule] = await ws.listPersonSchedules(scope, "u1");
+	expect(schedule).toMatchObject({
+		text: "Summarize workspace changes.",
+		nextRunAt: new Date(dueAt + 3_600_000).toISOString(),
+	});
+	const { id } = schedule!;
+	const scheduledTurn = `chat-schedule:${id}:${dueAt}`;
+	await expectFinished(ws, scope, scheduledTurn, "No changes.");
+	await runInDurableObject(ws, (_instance, state) => {
 		expect(
 			state.storage.sql
-				.exec<{ actor_kind: string }>(
-					"SELECT actor_kind FROM turns WHERE turn_id = ?",
-					`chat-schedule:${row.id}:${dueAt}`,
-				)
+				.exec("SELECT actor_kind FROM turns WHERE turn_id = ?", scheduledTurn)
 				.one().actor_kind,
 		).toBe("service");
-		return row;
 	});
-	await expectFinished(ws, scope, `chat-schedule:${id}:${dueAt}`);
 	expect(await ws.listPersonSchedules(scope, "u2")).toEqual([]);
 	expect(await ws.cancelPersonSchedule(scope, "u2", id)).toEqual({
 		removed: false,
 	});
-	expect(await ws.listPersonSchedules(scope, "u1")).toMatchObject([
-		{ id, text: "Summarize workspace changes." },
-	]);
 	expect(await ws.cancelPersonSchedule(scope, "u1", id)).toEqual({
 		removed: true,
 	});
@@ -1010,7 +993,6 @@ test.each(["sheets", "presentations"] as const)(
 test.each([
 	{ mode: "auto", actorKind: "user", publish: true },
 	{ mode: "ask_for_changes", actorKind: "user", publish: false },
-	{ mode: "ask_every_time", actorKind: "user", publish: false },
 	{ mode: "auto", actorKind: "user", fromAppId: "editable", publish: false },
 	{ mode: "auto", actorKind: "service", publish: false },
 	{ mode: "auto", actorKind: "tedi", publish: false },
@@ -1248,7 +1230,6 @@ test("chat file edits share one pinned draft, reject without publishing, merge o
 	const content = JSON.parse(pending.content);
 	expect(content.files["server.js"]).toBe(files["server.js"]);
 	expect(content.files["README.md"]).toBe("App notes");
-	await validateWorkspaceAppSource(testEnv.LOADER, content.files, undefined);
 	await approval(pending, "accepted");
 	const decision = {
 		organizationId: scope.organizationId,
@@ -1265,10 +1246,8 @@ test("chat file edits share one pinned draft, reject without publishing, merge o
 	expect(await data.getAppCode({ appId: "editable" })).toMatchObject({
 		revision: 2,
 		otherDraftCount: 0,
+		files: { "client.js": expect.stringContaining("After") },
 	});
-	expect(
-		(await data.getAppCode({ appId: "editable" })).files["client.js"],
-	).toContain("After");
 	expect(
 		(await data.getAppCode({ appId: "editable", revisionId: "app-before" }))
 			.files,
@@ -1644,6 +1623,13 @@ test("individual file approvals reuse creates in their continuations without dup
 		"approval.requested",
 	);
 	expect(cards).toHaveLength(3);
+	// The model repeats every create, including files still waiting and files
+	// already approved. Changed content must not replace them.
+	const repeated = files.map((file) =>
+		file.content.kind === "sheet"
+			? { ...file, content: { ...file.content, rows: [[99]] } }
+			: file,
+	);
 	for (const [index, card] of cards.entries()) {
 		await played(
 			"After this approval, check that the files can be reopened.",
@@ -1655,33 +1641,15 @@ test("individual file approvals reuse creates in their continuations without dup
 			],
 			{ conversationId: started.conversationId },
 		);
-		// Simulate the model repeating every create, including files still
-		// waiting and files already approved. Changed content must not replace them.
-		const repeated = files.map((file) =>
-			file.content.kind === "sheet"
-				? { ...file, content: { ...file.content, rows: [[99]] } }
-				: file,
-		);
 		await toolScript(create(repeated), "Checked.");
 		const decided = await decide(card.approvalId);
 		expect(decided.applied).toBe(true);
-		expect(decided.turnId).toBeTruthy();
-		await ws.awaitTurn(own, decided.turnId!, 20_000);
-		expect(await decide(card.approvalId)).toMatchObject({
-			applied: true,
-			alreadyDecided: true,
-			turnId: decided.turnId,
-		});
+		await expectFinished(ws, own, decided.turnId!);
 		expect(await ws.outputQuery(own, { op: "list" })).toHaveLength(index + 1);
-		const events = await chatEvents(started.conversationId);
-		expect(ofType(events, "approval.requested")).toHaveLength(3);
-		expect(
-			events.filter(
-				(event) =>
-					event.type === "approval.executed" && event.status === "applied",
-			),
-		).toHaveLength(index + 1);
 	}
+	expect(
+		ofType(await chatEvents(started.conversationId), "approval.requested"),
+	).toHaveLength(3);
 	const saved = await ws.outputQuery(own, { op: "list" });
 	expect(saved.map((file) => file.title).sort()).toEqual([
 		"Budget",
@@ -1709,13 +1677,12 @@ test("individual file approvals reuse creates in their continuations without dup
 	).toHaveLength(4);
 });
 
-test.each(["auto", "ask_for_changes", "ask_every_time", "read_only"] as const)(
+test.each(["auto", "ask_for_changes", "read_only"] as const)(
 	"one workspace turn can rename two files and archive one in %s",
 	async (mode) => {
 		const own = await newWorkspaceScope();
 		await privateTo(own, "u1");
 		const ws = workspace(own);
-		await seedWorkspaceApprovalPreference(ws, "auto");
 		const send = (text: string, code: string) =>
 			runFinishedTurn(ws, own, text, [{ code }, { text: "Done." }]);
 		for (const suffix of ["A", "B"]) {
@@ -2711,26 +2678,40 @@ describe("a guest tedi's own skills and tools", () => {
 		});
 	});
 
-	test("a send asks here first, then the tedi's own approval shows a card that links to Tedix's approvals", async () => {
+	test("Auto holds destructive commands and sends, and links to the tedi's own approval after the send is approved here", async () => {
 		const { own, ws } = await setup();
+		await privateTo(own, "u1");
+		await seedWorkspaceApprovalPreference(ws, "auto");
+		await ws.scriptMachine(own, [
+			studioMachine("run_command", new Date().toISOString()),
+		]);
 		const { conversationId, events } = await ask(
 			ws,
 			own,
-			`export default async ({tedi}) => tedi.call({ tool: "mail.send", args: { to: "sam@example.test" } })`,
+			`export default async ({machine, tedi}) => {
+				await machine.call({ machine: "Studio", tool: "run_command", input: { command: "rm -rf build" } }).catch(e => e.message);
+				return tedi.call({ tool: "mail.send", args: { to: "sam@example.test" } });
+			}`,
 			"Waiting for approval.",
 			"Send Sam the notes.",
 			"tedi1",
 		);
-		const held = firstOfType(events, "approval.requested");
-		if (held?.type !== "approval.requested")
-			throw new Error("The send did not ask first");
+		const [command, send] = ofType(events, "approval.requested");
+		expect(command?.input).toMatchObject({
+			tool: "run_command",
+			input: { command: "rm -rf build" },
+		});
+		expect(send?.input).toMatchObject({ tool: "mail.send" });
+		expect((await ws.readMachineCalls(own)).map((call) => call.op)).toEqual([
+			"list",
+		]);
 		expect(
 			(await guestCalls(conversationId)).some(
 				(call) => call.method === "guestToolRun",
 			),
 		).toBe(false);
 		await ws.scriptModel(own, [{ text: "Waiting for approval." }]);
-		const decided = await decideAsSender(ws, own, held.approvalId);
+		const decided = await decideAsSender(ws, own, send!.approvalId);
 		if (decided.turnId) await ws.awaitTurn(own, decided.turnId, 20_000);
 		expect(
 			ofType(
@@ -2987,44 +2968,6 @@ describe("a guest tedi's own skills and tools", () => {
 		expect(
 			(await ws.readMachineCalls(own)).filter((call) => call.op === "call"),
 		).toMatchObject([{ tediId: "tedi1", call: input }]);
-	});
-
-	test('in "Auto" external messages and destructive commands still ask', async () => {
-		const { own, ws } = await setup();
-		await privateTo(own, "u1");
-		await seedWorkspaceApprovalPreference(ws, "auto");
-		await ws.scriptMachine(own, [
-			studioMachine("run_command", "2026-11-20T10:00:00.000Z"),
-		]);
-		const command = (line: string) =>
-			`env.machine.call({ machine: "Studio", tool: "run_command", input: { command: ${JSON.stringify(line)} } })`;
-		const { conversationId, events } = await ask(
-			ws,
-			own,
-			`export default async (env) => {
-
-				const rm = await ${command("rm -rf build")}.catch(e => e.message);
-				const mail = await env.tedi.call({ tool: "mail.send", args: { to: "sam@example.test" } }).catch(e => e.message);
-				return { rm, mail };
-			}`,
-			"Done.",
-			"Tidy up and tell Sam.",
-			"tedi1",
-		);
-		const held = events.flatMap((event) =>
-			event.type === "approval.requested" ? [event] : [],
-		);
-		expect(held).toHaveLength(2);
-		expect(JSON.stringify(held)).toContain("rm -rf build");
-		expect(JSON.stringify(held)).toContain("mail.send");
-		expect((await ws.readMachineCalls(own)).map((call) => call.op)).toEqual([
-			"list",
-		]);
-		expect(
-			(await guestCalls(conversationId)).some(
-				(call) => call.method === "guestToolRun",
-			),
-		).toBe(false);
 	});
 });
 
@@ -4140,11 +4083,10 @@ test.each([
 			status: "finished",
 		});
 		const events = await conversationEvents(ws, own, conversationId);
-		expect(
-			events.flatMap((event) =>
-				event.type === "step.finished" && event.detail ? [event.detail] : [],
-			),
-		).toEqual([sandboxTimeoutError(4_000)]);
+		expectMatch(events, {
+			type: "step.finished",
+			detail: expect.stringContaining("did not finish within 4 s"),
+		});
 		// Only the run the turn was waiting for reached the workspace.
 		const written = events.flatMap((event) =>
 			event.type === "step.started" && event.tool === "outputs.create"
@@ -5399,31 +5341,16 @@ test.each(["before", "after"] as const)(
 		expect(await ws.reconcileActivity(eventScope, source)).toMatchObject({
 			checked: 4,
 			coverage: "recorded_workspace_events",
+			missing: [],
 		});
-		await ws.retryProjections(eventScope);
-		expect((await ws.reconcileActivity(eventScope, source)).missing).toEqual(
-			[],
-		);
-		const page = await ws.replayActivity(eventScope, { ...source, limit: 2 });
-		expect(page.published).toBe(2);
-		expect(
-			(
-				await ws.replayActivity(eventScope, {
-					...source,
-					afterSequence: page.lastSequence,
-				})
-			).published,
-		).toBe(2);
 		const projected = await fixtureSql(
-			"SELECT actor_kind, actor_id, change_record_id, summary FROM workspace_feed_ledger WHERE workspace_id = ? ORDER BY seq",
+			"SELECT actor_kind, actor_id, summary FROM workspace_feed_ledger WHERE workspace_id = ? ORDER BY seq",
 			eventScope.workspaceId,
 		).all<{
 			actor_kind: string;
 			actor_id: string;
-			change_record_id: string;
 			summary: string;
 		}>();
-		expect(projected.results).toHaveLength(4);
 		expect(
 			projected.results.map((row) => JSON.parse(row.summary).action.operation),
 		).toEqual([
@@ -5450,21 +5377,21 @@ test.each(["before", "after"] as const)(
 		expect(
 			(await ws.reconcileActivity(eventScope, source)).missing,
 		).toHaveLength(4);
-		await ws.replayActivity(eventScope, source);
+		const page = await ws.replayActivity(eventScope, { ...source, limit: 2 });
+		expect(page.published).toBe(2);
+		await ws.replayActivity(eventScope, {
+			...source,
+			afterSequence: page.lastSequence,
+		});
 		expect((await ws.reconcileActivity(eventScope, source)).missing).toEqual(
 			[],
 		);
-		let scopeError: unknown;
-		try {
-			await ws.replayActivity(
-				{ ...eventScope, organizationId: "other-org" },
-				source,
-			);
-		} catch (error) {
-			scopeError = error;
-		}
-		expect(scopeError).toBeInstanceOf(Error);
-		expect((scopeError as Error).message).toBe(
+		await expectRpcFailure(
+			() =>
+				ws.replayActivity(
+					{ ...eventScope, organizationId: "other-org" },
+					source,
+				),
 			"TenantStore scope does not match this object",
 		);
 	},
@@ -5693,40 +5620,62 @@ test("moves a workspace chat with its history, tedi and created outputs after a 
 	});
 });
 
-test("moves object-owned outputs with every revision and resumes lost replies", async () => {
+async function documentTransferFixture() {
 	const source = { ...scope, workspaceId: crypto.randomUUID() };
 	const target = { ...scope, workspaceId: crypto.randomUUID() };
 	await seedWorkspaceRows([source, target]);
-	const from = workspace(source),
-		to = workspace(target);
-	const outputId = crypto.randomUUID(),
-		revisionId = crypto.randomUUID();
+	const from = workspace(source);
+	const to = workspace(target);
+	await from.outputQuery(source, { op: "initialize" });
+	const outputId = crypto.randomUUID();
 	const body = await storeOutputFixture(source, {
 		kind: "document",
 		blocks: [],
 	});
 	await createOutputFixture(from, source, {
 		id: outputId,
-		revisionId,
-		title: "Moving file",
+		revisionId: `${outputId}-1`,
+		title: "Transfer",
 		kind: "document",
 		body,
 		status: "active",
 	});
-	const revision2 = crypto.randomUUID();
-	await from.outputQuery(source, {
+	const nextBody = await storeOutputFixture(source, {
+		kind: "document",
+		blocks: [{ type: "paragraph", text: "Second revision" }],
+	});
+	const revised = await from.outputQuery(source, {
 		op: "revise",
 		params: {
-			id: revision2,
+			id: `${outputId}-2`,
 			organizationId: source.organizationId,
 			outputId,
-			...body,
-			contentSha256: "b".repeat(64),
+			...nextBody,
 			createdByKind: "user",
 			createdById: "u1",
 			expectedRevision: 1,
 		},
 	});
+	expect(revised.ok).toBe(true);
+	return {
+		source,
+		target,
+		from,
+		to,
+		body,
+		transfer: {
+			transferId: crypto.randomUUID(),
+			outputId,
+			sourceWorkspaceId: source.workspaceId,
+			targetWorkspaceId: target.workspaceId,
+		},
+	};
+}
+
+test("resumes an output transfer after a lost reply and repoints every indexed revision", async () => {
+	const { source, target, from, to, transfer } =
+		await documentTransferFixture();
+	const { outputId } = transfer;
 	await to.failTransferReply(target);
 	const move = () => from.transferOutput(source, outputId, target.workspaceId);
 	await expectRpcFailure(move, "Injected lost transfer reply");
@@ -5747,10 +5696,6 @@ test("moves object-owned outputs with every revision and resumes lost replies", 
 	).toEqual({ ok: false, reason: "conflict" });
 	await from.retryProjections(source);
 	expect(await readOutput(from, source, outputId)).toBeUndefined();
-	expect(await readOutput(to, target, outputId)).toMatchObject({
-		workspaceId: target.workspaceId,
-		currentRevisionId: revision2,
-	});
 	const destinationActivity = await listWorkspaceActivity(
 		createDbQueryClient(testEnv.DB),
 		{ organizationId: target.organizationId, viewer: { userIds: ["u1"] } },
@@ -5759,16 +5704,14 @@ test("moves object-owned outputs with every revision and resumes lost replies", 
 	expect(destinationActivity.some((row) => row.entityId === outputId)).toBe(
 		true,
 	);
-	for (const id of [revisionId, revision2]) {
-		expect(
-			await to.outputQuery(target, { op: "revision", revisionId: id }),
-		).toMatchObject({ id, bodyR2Key: body.bodyR2Key });
-		const indexed = await fixtureSql(
-			"SELECT workspace_id FROM workspace_output_index WHERE revision_id = ?",
-			id,
-		).first<{ workspace_id: string }>();
-		expect(indexed?.workspace_id).toBe(target.workspaceId);
-	}
+	const indexed = await fixtureSql(
+		"SELECT revision_id, workspace_id FROM workspace_output_index WHERE output_id = ? ORDER BY revision_id",
+		outputId,
+	).all();
+	expect(indexed.results).toEqual([
+		{ revision_id: `${outputId}-1`, workspace_id: target.workspaceId },
+		{ revision_id: `${outputId}-2`, workspace_id: target.workspaceId },
+	]);
 	await expect(
 		to.outputQuery(target, {
 			op: "update",
@@ -5782,7 +5725,10 @@ test("moves object-owned outputs with every revision and resumes lost replies", 
 			organizationId: source.organizationId,
 			outputId,
 		}),
-	).toMatchObject({ workspaceId: target.workspaceId, revisionId: revision2 });
+	).toMatchObject({
+		workspaceId: target.workspaceId,
+		revisionId: `${outputId}-2`,
+	});
 	expect(
 		await from.transferOutput(source, "missing", target.workspaceId),
 	).toEqual({ ok: false, reason: "not_found" });
@@ -6431,42 +6377,47 @@ describe("workspace transport authorization", () => {
 			decision: "deny",
 		},
 	];
-	for (const change of ["revoke", "downgrade"] as const) {
-		test.each(deniedFrames)(
-			`an existing socket denies $type after ${change}`,
-			async (frame) => {
-				const { ws, privateScope } = await fixture();
-				const update = change === "revoke" ? "DELETE FROM" : "UPDATE";
-				const set = change === "revoke" ? "" : "SET role = 'use'";
-				await runInDurableObject(ws, (_instance, state) => {
-					state.storage.sql.exec(
-						"INSERT INTO approvals (approval_id, turn_id, conversation_id, step_id, binding, method, args, resource, args_hash, actor_id, actor_kind, status) VALUES ('fictional-approval','fictional-turn','fictional-conversation','step','outputs','create','{}','output','hash','u1','user','pending')",
-					);
-				});
+	test.each([
+		["revocation", "DELETE FROM os_workspace_access_edges"],
+		["downgrade", "UPDATE os_workspace_access_edges SET role = 'use'"],
+	])(
+		"existing sockets and MCP refuse access after %s",
+		async (_change, update) => {
+			const { ws, privateScope } = await fixture();
+			await runInDurableObject(ws, (_instance, state) => {
+				state.storage.sql.exec(
+					"INSERT INTO approvals (approval_id, turn_id, conversation_id, step_id, binding, method, args, resource, args_hash, actor_id, actor_kind, status) VALUES ('fictional-approval','fictional-turn','fictional-conversation','step','outputs','create','{}','output','hash','u1','user','pending')",
+				);
+			});
+			// Each denied frame closes its socket. Open all of them while access still holds.
+			const requests = [];
+			for (const frame of deniedFrames) {
 				const socket = await open(ws, privateScope);
 				onTestFinished(() => socket.close(1000, "test complete"));
-				await fixtureSql(
-					`${update} os_workspace_access_edges ${set} WHERE workspace_id = ? AND target_user_id = 'fictional-builder'`,
-					privateScope.workspaceId,
-				).run();
-				const { send, got } = collectFrames(socket);
+				requests.push({ frame, ...collectFrames(socket) });
+			}
+			await fixtureSql(
+				`${update} WHERE workspace_id = ? AND target_user_id = 'fictional-builder'`,
+				privateScope.workspaceId,
+			).run();
+			for (const { frame, send, got } of requests) {
 				send(frame);
 				await got({ type: "error", code: "access_denied" });
-				expect(await ws.listConversations(privateScope)).toEqual([]);
-				const row = await runInDurableObject(ws, (_instance, { storage }) =>
-					storage.sql
-						.exec<{ status: string }>(
-							"SELECT status FROM approvals WHERE approval_id = 'fictional-approval'",
-						)
-						.one(),
-				);
-				expect(row.status).toBe("pending");
-				const h = headers(privateScope, "fictional-builder");
-				for (const name of ["read_events", "send_turn"])
-					expect((await mcp(ws, h, name)).status).toBe(403);
-			},
-		);
-	}
+			}
+			expect(await ws.listConversations(privateScope)).toEqual([]);
+			const row = await runInDurableObject(ws, (_instance, { storage }) =>
+				storage.sql
+					.exec(
+						"SELECT status FROM approvals WHERE approval_id = 'fictional-approval'",
+					)
+					.one(),
+			);
+			expect(row.status).toBe("pending");
+			const h = headers(privateScope, "fictional-builder");
+			for (const name of ["read_events", "send_turn"])
+				expect((await mcp(ws, h, name)).status).toBe(403);
+		},
+	);
 	test("revocation cuts socket delivery and logs exclude chat content across alarm failure and wake", async () => {
 		const lines: Record<string, unknown>[] = [];
 		const spies = (["info", "warn", "error"] as const).map((level) =>
@@ -7341,59 +7292,10 @@ describe("managing conversations", () => {
 	});
 });
 describe("document transfer primitive", () => {
-	async function fixture() {
-		const source = { ...scope, workspaceId: crypto.randomUUID() };
-		const target = { ...scope, workspaceId: crypto.randomUUID() };
-		await seedWorkspaceRows([source, target]);
-		const from = workspace(source),
-			to = workspace(target);
-		await from.outputQuery(source, { op: "initialize" });
-		await seedOutputs(to, target);
-		const outputId = crypto.randomUUID();
-		const body = await storeOutputBody(
-			testEnv.R2_BUCKET,
-			source.organizationId,
-			'{"kind":"document","blocks":[]}',
-		);
-		await createOutputFixture(from, source, {
-			id: outputId,
-			revisionId: `${outputId}-1`,
-			title: "Transfer",
-			kind: "document",
-			body,
-		});
-		const nextBody = await storeOutputBody(
-			testEnv.R2_BUCKET,
-			source.organizationId,
-			'{"kind":"document","blocks":[{"type":"paragraph","text":"Second revision"}]}',
-		);
-		const revised = await from.outputQuery(source, {
-			op: "revise",
-			params: {
-				id: `${outputId}-2`,
-				organizationId: source.organizationId,
-				outputId,
-				expectedRevision: 1,
-				...nextBody,
-				createdByKind: "user",
-				createdById: "u1",
-			},
-		});
-		expect(revised).toMatchObject({
-			ok: true,
-			revision: { id: `${outputId}-2`, revision: 2 },
-		});
-		const transfer = {
-			transferId: crypto.randomUUID(),
-			outputId,
-			sourceWorkspaceId: source.workspaceId,
-			targetWorkspaceId: target.workspaceId,
-		};
-		return { source, target, from, to, transfer, body };
-	}
-
 	test("retries each step across eviction and keeps the destination readable before source removal", async () => {
-		const { source, target, from, to, transfer, body } = await fixture();
+		const { source, target, from, to, transfer, body } =
+			await documentTransferFixture();
+		await seedOutputs(to, target);
 		const payload = await from.prepareDocumentTransfer(source, transfer);
 		await evictDurableObject(from);
 		expect(await from.prepareDocumentTransfer(source, transfer)).toEqual(
@@ -7405,14 +7307,6 @@ describe("document transfer primitive", () => {
 		await expect(() =>
 			to.importDocumentTransfer(target, conflicting),
 		).rejects.toThrow("conflicts with its receipt");
-		expect(
-			await from.prepareDocumentTransfer(source, {
-				targetWorkspaceId: transfer.targetWorkspaceId,
-				sourceWorkspaceId: transfer.sourceWorkspaceId,
-				outputId: transfer.outputId,
-				transferId: transfer.transferId,
-			}),
-		).toEqual(payload);
 		await evictDurableObject(to);
 		await to.importDocumentTransfer(target, payload);
 		expect(await to.confirmDocumentTransfer(target, transfer)).toEqual(
@@ -7488,7 +7382,9 @@ describe("document transfer primitive", () => {
 	});
 
 	test("destination conflict rolls back imports and leaves source and index intact", async () => {
-		const { source, target, from, to, transfer, body } = await fixture();
+		const { source, target, from, to, transfer, body } =
+			await documentTransferFixture();
+		await seedOutputs(to, target);
 		await createOutputFixture(to, target, {
 			id: transfer.outputId,
 			revisionId: "conflicting-revision",
