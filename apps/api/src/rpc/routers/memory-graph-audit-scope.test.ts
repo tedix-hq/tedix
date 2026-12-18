@@ -100,6 +100,13 @@ describe("memory audit target ownership", () => {
 		});
 		expect(mocks.auditMemoryGraph).not.toHaveBeenCalled();
 	});
+	it("refuses a tedi caller that names another tedi", async () => {
+		await expect(
+			audit("self", false, { tediId: "tedi-caller" }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(mocks.getTediById).not.toHaveBeenCalled();
+		expect(mocks.auditMemoryGraph).not.toHaveBeenCalled();
+	});
 	it.each([false, true])(
 		"preserves same-organization audit filters (inherited=%s)",
 		async (inherited) => {

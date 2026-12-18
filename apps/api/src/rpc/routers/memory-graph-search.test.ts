@@ -108,6 +108,16 @@ describe("governed memory search", () => {
 		expect(mocks.recall).not.toHaveBeenCalled();
 		expect(mocks.access).not.toHaveBeenCalled();
 	});
+	it("refuses a tedi caller that names another tedi's private scope", async () => {
+		const { memoryGraphContractRouter } = await import("./memory-graph");
+		await expect(
+			createRouterClient(memoryGraphContractRouter, {
+				context: { ...context, tediId: "tedi-caller" },
+			}).search({ query: "cobalt", tediId: "tedi-other" }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(mocks.recall).not.toHaveBeenCalled();
+		expect(mocks.topic).not.toHaveBeenCalled();
+	});
 	it("does not let a hung informational count hold the recall response", async () => {
 		vi.useFakeTimers();
 		vi.setSystemTime(new Date("2090-01-01T00:00:00.000Z"));

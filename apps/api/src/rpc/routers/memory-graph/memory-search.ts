@@ -66,6 +66,22 @@ async function recentFactCount(
 	return value;
 }
 
+// A private fact is readable only by its owning tedi, so a tedi principal
+// reads as itself and cannot name another tedi to borrow its scope.
+function callerTediScope(
+	inputTediId: string | undefined,
+	context: { tediId?: string },
+): string | undefined {
+	if (!context.tediId) return inputTediId;
+	if (inputTediId && inputTediId !== context.tediId) {
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"A tedi may only read its own private memory",
+		);
+	}
+	return context.tediId;
+}
+
 const searchProcedure = authed.search
 	.use(AUTHZ.tedisRead)
 	.use(withOrg)
@@ -82,11 +98,10 @@ const searchProcedure = authed.search
 			includeRelated,
 			includeGraphAnchors,
 		} = input;
-		// An authenticated tedi principal is its own visibility scope: when the
-		// caller omits tediId, derive it from the tedi JWT so the tedi still
-		// sees its own private facts. Everyone else gets the least-privileged
-		// org + shared read (see isMemorySearchFactEligible).
-		const tediId = inputTediId ?? context.tediId;
+		// An authenticated tedi principal is its own visibility scope. Everyone
+		// else gets the least-privileged org + shared read unless they name a
+		// tedi (see isMemorySearchFactEligible).
+		const tediId = callerTediScope(inputTediId, context);
 		const topicKey = rawTopicKey?.trim() || undefined;
 		const query = rawQuery?.trim() || topicKey || "";
 		const requestedTopK = topK ?? 10;
@@ -364,7 +379,7 @@ const auditProcedure = authed.audit
 	.use(withOrg)
 	.handler(async ({ input, context }) => {
 		const orgId = context.organizationId;
-		const tediId = input.tediId ?? context.tediId;
+		const tediId = callerTediScope(input.tediId, context);
 		if (!tediId) {
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
