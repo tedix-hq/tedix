@@ -23,7 +23,7 @@ vi.mock("@tedix/api-client/internal", () => ({
 		mcpGovernance: { resolveNativeRpcPolicyCandidate: candidateRead },
 	}),
 }));
-vi.mock("../aih-m2m-scope-context", () => ({
+vi.mock("../external-agent-aih-authority", () => ({
 	resolveFreshExternalAgentAihAuthority: authority,
 }));
 vi.mock("./codemode-auth", () => ({

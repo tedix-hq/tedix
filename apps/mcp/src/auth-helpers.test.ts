@@ -19,8 +19,8 @@ import {
 	intersectScopes,
 	resolveAihM2mClientScopeContext,
 	resolveAihM2mTediOrganizationId,
-	resolveFreshExternalAgentAihAuthority,
 } from "./aih-m2m-scope-context";
+import { resolveFreshExternalAgentAihAuthority } from "./external-agent-aih-authority";
 import { validateAuth } from "./auth-helpers";
 import {
 	resolveHumanMcpSelection,

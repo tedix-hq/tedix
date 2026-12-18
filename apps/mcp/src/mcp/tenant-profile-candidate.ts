@@ -6,7 +6,7 @@ import {
 import { ToolActionTypeSchema } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { getApiClient } from "../lib/api-client";
 import { getInternalApiClient } from "@tedix/api-client/internal";
-import { resolveFreshExternalAgentAihAuthority } from "../aih-m2m-scope-context";
+import { resolveFreshExternalAgentAihAuthority } from "../external-agent-aih-authority";
 import { resolveMultiOrgToolTarget } from "./multi-org-tool-target";
 import { resolveToolRiskPolicy } from "./tool-risk-policy";
 import {

@@ -1,6 +1,6 @@
 import { getInternalApiClient } from "@tedix/api-client/internal";
 import { hasScope } from "@tedix/mcp-shared/auth/scopes";
-import { resolveFreshExternalAgentAihAuthority } from "../aih-m2m-scope-context";
+import { resolveFreshExternalAgentAihAuthority } from "../external-agent-aih-authority";
 import { prepareMachineProviderProof } from "./tenant-machine-probe";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import {

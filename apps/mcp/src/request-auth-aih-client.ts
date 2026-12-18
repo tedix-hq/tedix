@@ -3,8 +3,8 @@ import { buildWwwAuthenticate } from "@tedix/mcp-shared/auth";
 import {
 	resolveAihM2mClientScopeContext,
 	resolveAihM2mTediOrganizationId,
-	type AihM2mClientScopeContext,
 } from "./aih-m2m-scope-context";
+import type { AihM2mClientScopeContext } from "./aih-m2m-client-registration";
 import type { OAuthUserContext } from "./auth-descope";
 import { externalAgentValidationFailureResponse } from "./external-agent-validation";
 import type { MultiOrgMcpSelection } from "./human-mcp-grant";

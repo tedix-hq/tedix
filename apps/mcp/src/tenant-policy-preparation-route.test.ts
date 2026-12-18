@@ -17,7 +17,7 @@ vi.mock(import("./aggregate-internal-tools"), async (importOriginal) => ({
 	...(await importOriginal()),
 	invalidateToolDefinitionsByScope: invalidateDefinitions,
 }));
-vi.mock(import("./aih-m2m-scope-context"), async (importOriginal) => ({
+vi.mock(import("./aih-m2m-client-cache"), async (importOriginal) => ({
 	...(await importOriginal()),
 	invalidateAihM2mClientScopeCache: invalidateScopes,
 }));

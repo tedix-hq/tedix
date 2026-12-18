@@ -1,7 +1,5 @@
-import {
-	resolveExternalAgentSessionAuth,
-	type AihM2mClientScopeContext,
-} from "./aih-m2m-scope-context";
+import type { AihM2mClientScopeContext } from "./aih-m2m-client-registration";
+import { resolveExternalAgentSessionAuth } from "./external-agent-aih-authority";
 import { readExternalAgentSessionAuth } from "./external-agent-session-cache";
 import {
 	externalAgentValidationFailureResponse,
