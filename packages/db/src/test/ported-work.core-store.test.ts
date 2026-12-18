@@ -39,7 +39,7 @@ import { projects } from "../schema/projects";
 import { tedis } from "../schema/tedis";
 import { tediApprovalRequests } from "../schema/approvals";
 import { workAttempts, workEvents, workItems } from "../schema/work-items";
-import { workAdmissions } from "../schema/work-factory";
+import { workAdmissions, workInteractions } from "../schema/work-factory";
 import type { DbClient } from "../client";
 import { createMigratedStore } from "./migrated-stores";
 import { organizationMembers } from "../schema/organization-members";
@@ -302,6 +302,26 @@ for (const store of ["d1", "postgres"] as const)
 				["att-none", null, null, null],
 				["att-prefixed", "s-cc", 10, "model-x"],
 			]);
+			// Asks are read through the cohort's Work ids.
+			const ask = (id: string, createdAt: string) => ({
+				id,
+				orgId: org,
+				workItemId: "wi-a",
+				kind: "question" as const,
+				subject: id,
+				prompt: id,
+				creatorType: "system" as const,
+				creatorId: "tedix",
+				createdAt,
+			});
+			await db
+				.insert(coreTable(db, workInteractions))
+				.values([
+					ask("ask-cohort", at("10:15")),
+					ask("ask-early", "2026-11-20T00:00:00.000Z"),
+				]);
+			const quality = await readAgentScorecardHistory(db, window);
+			expect(quality.interactions.map((ask) => ask.id)).toEqual(["ask-cohort"]);
 			const activity = await readAgentScorecardActivity(db, window);
 			expect(
 				activity.localMetrics

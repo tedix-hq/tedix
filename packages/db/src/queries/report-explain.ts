@@ -8,7 +8,10 @@ import type { DbQueryClient } from "../query-client";
 import { coreStore } from "../core-store/dialect";
 import {
 	buildScorecardActivityAttemptsQuery,
+	buildScorecardAsksQuery,
+	buildScorecardCodeRunsQuery,
 	buildScorecardHistoryAttemptsQuery,
+	buildScorecardHomeRunsQuery,
 	buildScorecardSessionsQuery,
 } from "./work-items/agent-scorecard";
 import type { D1_RETENTION_TABLES } from "./d1-retention";
@@ -36,9 +39,10 @@ export async function explainReportQuery(
 }
 
 /**
- * Plans of the scorecard reads (Work 4a2f7397) for one organization. The
- * session read is planned for a full chunk of placeholder Work ids, the
- * largest list one statement binds.
+ * Plans of the scorecard reads (Work 4a2f7397, 7def2138) for one
+ * organization. The session and ask reads are planned for a full chunk of
+ * placeholder Work ids, the largest list one statement binds; the skill-run
+ * read for placeholder tedi ids.
  */
 export async function explainAgentScorecardReads(
 	db: DbQueryClient,
@@ -67,6 +71,30 @@ export async function explainAgentScorecardReads(
 				since: day(1),
 				now,
 			}),
+		},
+		{
+			name: "scorecard_home_runs_24h",
+			query: buildScorecardHomeRunsQuery(db, {
+				orgId: input.orgId,
+				since: day(1),
+				now,
+			}),
+		},
+		{
+			name: "scorecard_skill_runs_24h",
+			query: buildScorecardCodeRunsQuery(
+				db,
+				{ orgId: input.orgId, since: day(1), now },
+				workIds.slice(0, 50),
+			),
+		},
+		{
+			name: "scorecard_asks_for_work_chunk",
+			query: buildScorecardAsksQuery(
+				db,
+				{ orgId: input.orgId, since: day(30), now },
+				workIds,
+			),
 		},
 		{
 			name: "scorecard_sessions_for_work_chunk",

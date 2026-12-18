@@ -305,7 +305,14 @@ async function runScorecardQueryPlan(
 		now: input.now,
 	});
 	return {
-		rows: plans.map((plan) => ({ statement: plan.name, plan: plan.plan })),
+		// A report cell holds at most 200 lines of 500 characters; an id list
+		// in an index condition is longer.
+		rows: plans.map((plan) => ({
+			statement: plan.name,
+			plan: plan.plan
+				.slice(0, 200)
+				.map((line) => (line.length > 500 ? `${line.slice(0, 499)}…` : line)),
+		})),
 		complete: true,
 		nextCursor: null,
 		store: coreStore(db),

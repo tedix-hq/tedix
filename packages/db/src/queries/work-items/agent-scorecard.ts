@@ -249,6 +249,37 @@ export function buildScorecardHistoryAttemptsQuery(
 		);
 }
 
+/** Asks on one chunk of the cohort's Work, through the (org, Work, created) index. */
+export function buildScorecardAsksQuery(
+	db: DbQueryClient,
+	input: ScorecardScope,
+	workItemIds: string[],
+) {
+	const interactions = coreTable(db, d1Interactions);
+	return db
+		.select({
+			id: interactions.id,
+			workItemId: interactions.workItemId,
+			createdAt: interactions.createdAt,
+		})
+		.from(interactions)
+		.where(
+			and(
+				eq(interactions.orgId, input.orgId),
+				anyIds(db, interactions.workItemId, workItemIds),
+				gte(interactions.createdAt, input.since.slice(0, 10)),
+				gte(
+					unixTime(db, interactions.createdAt),
+					Math.floor(Date.parse(input.since) / 1000),
+				),
+				lte(
+					unixTime(db, interactions.createdAt),
+					Math.floor(Date.parse(input.now) / 1000),
+				),
+			),
+		);
+}
+
 /** Start-time cohorts, scoped before aggregation; session reports can be overwritten. */
 export async function readAgentScorecardHistory(
 	db: DbQueryClient,
@@ -268,7 +299,6 @@ export async function readAgentScorecardHistory(
 			gte(unixTime(db, at), Math.floor(Date.parse(input.since) / 1000)),
 			lte(unixTime(db, at), Math.floor(Date.parse(input.now) / 1000)),
 		);
-	const interactions = coreTable(db, d1Interactions);
 	const eventKind = jsonRead(db, work.metadata, ["event", "kind"]);
 	// Observers may belong to a different project than the commit's Work.
 	const observationQuery = db
@@ -297,20 +327,21 @@ export async function readAgentScorecardHistory(
 			),
 		);
 	// Human interventions: asks a person had to answer, counted per Work
-	// item by the scorecard service against its Attempt windows.
-	const askQuery = db
-		.select({
-			id: interactions.id,
-			workItemId: interactions.workItemId,
-			createdAt: interactions.createdAt,
-		})
-		.from(interactions)
-		.where(
-			and(
-				eq(interactions.orgId, input.orgId),
-				inWindow(interactions.createdAt),
-			),
-		);
+	// item by the scorecard service against its Attempt windows. Only the
+	// cohort's Work items count.
+	const readAsks = async (workItemIds: string[]) => {
+		const asks: { id: string; workItemId: string | null; createdAt: string }[] =
+			[];
+		for (let at = 0; at < workItemIds.length; at += SESSION_KEY_CHUNK)
+			asks.push(
+				...(await buildScorecardAsksQuery(
+					db,
+					input,
+					workItemIds.slice(at, at + SESSION_KEY_CHUNK),
+				)),
+			);
+		return asks;
+	};
 	const noSession = {
 		sessionId: null,
 		telemetryStartedAt: null,
@@ -319,12 +350,17 @@ export async function readAgentScorecardHistory(
 		outputTokens: null,
 		costUsd: null,
 	};
-	const [rows, observations, asks] = await Promise.all([
+	const [{ rows, asks }, observations] = await Promise.all([
 		buildScorecardHistoryAttemptsQuery(db, input)
-			// Read the sessions while the quality evidence reads are still running.
+			// Read sessions and asks while the observation read is still running.
 			.then(async (attemptRows) => {
-				const byWork = await readSessionsForWork(db, input.orgId, attemptRows);
-				return attemptRows.flatMap((attempt) => {
+				const [byWork, asks] = await Promise.all([
+					readSessionsForWork(db, input.orgId, attemptRows),
+					qualityEvidence
+						? readAsks([...new Set(attemptRows.map((row) => row.workItemId))])
+						: [],
+				]);
+				const rows = attemptRows.flatMap((attempt) => {
 					const matches = sessionsForAttempt(byWork, attempt, {
 						startedAt: attempt.startedAt,
 						finishedAt: attempt.finishedAt ?? input.now,
@@ -340,9 +376,9 @@ export async function readAgentScorecardHistory(
 						costUsd: session.costUsd,
 					}));
 				});
+				return { rows, asks };
 			}),
 		qualityEvidence ? observationQuery : [],
-		qualityEvidence ? askQuery : [],
 	]);
 	return { rows, observations, interactions: asks };
 }
@@ -404,6 +440,93 @@ export function buildScorecardActivityAttemptsQuery(
 		);
 }
 
+/** The 24 h window; the raw date range stays available to indexes for mixed ISO/SQLite timestamps. */
+function activityWindow(
+	db: DbQueryClient,
+	input: ScorecardScope,
+	at: SQLWrapper,
+) {
+	return and(
+		gte(at, input.since.slice(0, 10)),
+		gte(unixTime(db, at), Math.ceil(Date.parse(input.since) / 1000)),
+		lte(unixTime(db, at), Math.floor(Date.parse(input.now) / 1000)),
+	);
+}
+
+/** Work-less rows count organization-wide unless a project narrows the read. */
+function activityScope(
+	db: DbQueryClient,
+	input: ScorecardScope,
+	workId: SQLWrapper,
+) {
+	return input.projectId || input.projectIds
+		? scorecardVisibleWork(db, input, workId)
+		: or(sql`${workId} IS NULL`, scorecardVisibleWork(db, input, workId));
+}
+
+/** The 24 h Home runs of the scorecard. */
+export function buildScorecardHomeRunsQuery(
+	db: DbQueryClient,
+	input: ScorecardScope,
+) {
+	const home = coreTable(db, d1Home);
+	const window = (at: SQLWrapper) => activityWindow(db, input, at);
+	const scope = (workId: SQLWrapper) => activityScope(db, input, workId);
+	return db
+		.select({
+			id: home.id,
+			tediId: sql<
+				string | null
+			>`coalesce(${home.delegatedTediId}, ${home.targetTediId})`.as(
+				"scorecard_tedi_id",
+			),
+			childRunId: home.childRunId,
+			status: home.status,
+			startedAt: home.startedAt,
+			createdAt: home.createdAt,
+			finishedAt: home.completedAt,
+		})
+		.from(home)
+		.where(
+			and(
+				eq(home.organizationId, input.orgId),
+				// A run is updated no earlier than it was created: this bound
+				// reaches the (organization, updated) index.
+				gte(home.updatedAt, input.since.slice(0, 10)),
+				window(home.createdAt),
+				scope(home.workItemId),
+			),
+		);
+}
+
+/** The 24 h skill runs of the scorecard's tedis, through the (tedi, started) index. */
+export function buildScorecardCodeRunsQuery(
+	db: DbQueryClient,
+	input: ScorecardScope,
+	agentIds: string[],
+) {
+	const skills = coreTable(db, d1Skills);
+	const window = (at: SQLWrapper) => activityWindow(db, input, at);
+	const scope = (workId: SQLWrapper) => activityScope(db, input, workId);
+	return db
+		.select({
+			id: skills.id,
+			tediId: skills.tediId,
+			status: skills.status,
+			startedAt: skills.startedAt,
+			finishedAt: skills.completedAt,
+		})
+		.from(skills)
+		.where(
+			and(
+				eq(skills.organizationId, input.orgId),
+				anyIds(db, skills.tediId, agentIds),
+				window(skills.startedAt),
+				scope(skills.workItemId),
+			),
+		);
+}
+
 /** Lean execution and usage facts; each source retains its own identity. */
 export async function readAgentScorecardActivity(
 	db: DbQueryClient,
@@ -416,87 +539,39 @@ export async function readAgentScorecardActivity(
 		now: string;
 	},
 ) {
-	const home = coreTable(db, d1Home);
-	const skills = coreTable(db, d1Skills);
 	const machines = coreTable(db, d1Machines);
 	const tedis = coreTable(db, d1Tedis);
 	const costs = coreTable(db, d1Costs);
 	const charges = coreTable(db, d1Charges);
-	const visibleWork = (workId: SQLWrapper) =>
-		scorecardVisibleWork(db, input, workId);
-	const scope = (workId: SQLWrapper) =>
-		input.projectId || input.projectIds
-			? visibleWork(workId)
-			: or(sql`${workId} IS NULL`, visibleWork(workId));
-	const window = (at: SQLWrapper) =>
-		and(
-			// Keep the raw date range available to indexes for mixed ISO/SQLite timestamps.
-			gte(at, input.since.slice(0, 10)),
-			gte(unixTime(db, at), Math.ceil(Date.parse(input.since) / 1000)),
-			lte(unixTime(db, at), Math.floor(Date.parse(input.now) / 1000)),
+	const scope = (workId: SQLWrapper) => activityScope(db, input, workId);
+	const window = (at: SQLWrapper) => activityWindow(db, input, at);
+	// Only runs of these tedis reach a scorecard row; reading them first lets
+	// the run reads use their tedi indexes instead of scanning the organization.
+	const agents = await db
+		.select({
+			id: tedis.id,
+			name: tedis.displayName,
+			fallbackName: tedis.name,
+		})
+		.from(tedis)
+		.where(
+			and(
+				eq(tedis.organizationId, input.orgId),
+				input.viewerUserId
+					? or(
+							eq(tedis.scope, "organization"),
+							eq(tedis.ownerUserId, input.viewerUserId),
+						)
+					: undefined,
+			),
 		);
+	const agentIds = agents.map((agent) => agent.id);
 	// The request-scoped Postgres pool has three connections.
-	const [agents, homeRuns, codeRuns] = await Promise.all([
-		db
-			.select({
-				id: tedis.id,
-				name: tedis.displayName,
-				fallbackName: tedis.name,
-			})
-			.from(tedis)
-			.where(
-				and(
-					eq(tedis.organizationId, input.orgId),
-					input.viewerUserId
-						? or(
-								eq(tedis.scope, "organization"),
-								eq(tedis.ownerUserId, input.viewerUserId),
-							)
-						: undefined,
-				),
-			),
-		db
-			.select({
-				id: home.id,
-				tediId: sql<
-					string | null
-				>`coalesce(${home.delegatedTediId}, ${home.targetTediId})`.as(
-					"scorecard_tedi_id",
-				),
-				childRunId: home.childRunId,
-				status: home.status,
-				startedAt: home.startedAt,
-				createdAt: home.createdAt,
-				finishedAt: home.completedAt,
-			})
-			.from(home)
-			.where(
-				and(
-					eq(home.organizationId, input.orgId),
-					window(home.createdAt),
-					scope(home.workItemId),
-				),
-			),
-		db
-			.select({
-				id: skills.id,
-				tediId: skills.tediId,
-				status: skills.status,
-				startedAt: skills.startedAt,
-				finishedAt: skills.completedAt,
-			})
-			.from(skills)
-			.where(
-				and(
-					eq(skills.organizationId, input.orgId),
-					window(skills.startedAt),
-					scope(skills.workItemId),
-				),
-			),
-	]);
-	const [machineCalls, usage, ledger] = await Promise.all([
-		input.projectId || input.projectIds
-			? Promise.resolve([])
+	const [homeRuns, codeRuns, machineCalls] = await Promise.all([
+		buildScorecardHomeRunsQuery(db, input),
+		agentIds.length ? buildScorecardCodeRunsQuery(db, input, agentIds) : [],
+		input.projectId || input.projectIds || !agentIds.length
+			? []
 			: db
 					.select({
 						id: machines.id,
@@ -510,9 +585,12 @@ export async function readAgentScorecardActivity(
 						and(
 							eq(machines.orgId, input.orgId),
 							eq(machines.requestedByType, "tedi"),
+							anyIds(db, machines.requestedById, agentIds),
 							window(machines.createdAt),
 						),
 					),
+	]);
+	const [usage, ledger] = await Promise.all([
 		db
 			.select({
 				id: costs.gatewayLogId,

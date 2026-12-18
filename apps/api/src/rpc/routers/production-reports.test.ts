@@ -109,6 +109,9 @@ describe("production reports", () => {
 		expect(result.rows.map((row) => row.statement)).toEqual([
 			"scorecard_history_attempts_30d",
 			"scorecard_activity_attempts_24h",
+			"scorecard_home_runs_24h",
+			"scorecard_skill_runs_24h",
+			"scorecard_asks_for_work_chunk",
 			"scorecard_sessions_for_work_chunk",
 		]);
 		expect(
