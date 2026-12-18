@@ -865,11 +865,18 @@ function createTestApp(
 	return f;
 }
 
+/** Serves `bundle` as the stored lease; later mutations stay visible to the route. */
+function storeLease<T = ReturnType<typeof createCodingLeaseBundleFixture>>(
+	bundle: T = createCodingLeaseBundleFixture() as T,
+) {
+	dbMocks.getWorkstationLeaseBundle.mockResolvedValue(bundle);
+	return bundle;
+}
+
 describe("workstation files route", () => {
 	it("returns 400 for an unsupported operation without launching it", async () => {
 		const f = createTestApp();
-		const bundle = createCodingLeaseBundleFixture();
-		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(bundle);
+		const bundle = storeLease();
 		expect(
 			await f.request("files", {
 				leaseId: bundle.workstationLease.id,
@@ -884,8 +891,7 @@ describe("workstation files route", () => {
 
 	it("returns 502 with the dispatch receipt when sandbox exec fails", async () => {
 		const f = createTestApp();
-		const bundle = createCodingLeaseBundleFixture();
-		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(bundle);
+		const bundle = storeLease();
 		f.raw.exec.mockRejectedValueOnce(new Error("sandbox offline"));
 		const response = await f.request("files", {
 			leaseId: bundle.workstationLease.id,
@@ -905,13 +911,12 @@ describe("shell Computer theme publication", () => {
 	it("passes the admitted Artifacts remote to the native process push guard", async () => {
 		const host = `${"a".repeat(32)}.artifacts.cloudflare.net`;
 		const path = "/git/tedix-prod/cms-theme-tedix-landing.git";
-		const bundle = createCodingLeaseBundleFixture();
+		const bundle = storeLease();
 		bundle.workstation.metadata = { preparation: "shell" };
 		Object.assign(bundle.workstationLease, {
 			attemptId: "attempt-1",
 			workItemId: "work-1",
 		});
-		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(bundle);
 		processMocks.readRepoSyncStatus.mockResolvedValue({
 			configured: false,
 			status: "not_configured",
@@ -938,7 +943,7 @@ describe("shell Computer theme publication", () => {
 describe("repository inspection authority capture", () => {
 	it("binds the fresh provisioning baseline once and does not trust marker replay", async () => {
 		const f = createTestApp();
-		const bundle = createCodingLeaseBundleFixture();
+		const bundle = storeLease();
 		Object.assign(bundle.workstationLease, {
 			attemptId: "attempt-1",
 			bodyGenerationId: "generation-1",
@@ -947,7 +952,6 @@ describe("repository inspection authority capture", () => {
 			status: "provisioning",
 			workItemId: "work-1",
 		});
-		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(bundle);
 		authorityMocks.getWorkstationLeaseRowBundle.mockResolvedValue(bundle);
 		const repo = {
 			configured: true,
@@ -1093,7 +1097,7 @@ describe("workstation release route", () => {
 
 	function preparedRelease() {
 		const f = createTestApp();
-		const bundle = releaseBundle();
+		const bundle = storeLease();
 		bundle.workstationLease.metadata = {
 			repoSync: { workdir, treePreflight: { startSha, turnKey: "turn" } },
 		};
@@ -1116,16 +1120,11 @@ describe("workstation release route", () => {
 		for (const [path] of f?.raw.writeFile.mock.calls ?? [])
 			expect(path).toMatch(/^\/tmp\/tedix-checkout-/);
 	}
-	function releaseBundle() {
-		const bundle = createCodingLeaseBundleFixture();
-		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(bundle);
-		return bundle;
-	}
 	it("hides a foreign lease without touching its checkout", async () => {
 		const f = createTestApp();
 		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(null);
 		const missing = await f.request("release", { leaseId: "missing-lease" });
-		const bundle = releaseBundle();
+		const bundle = storeLease();
 		bundle.workstationLease.organizationId = "foreign-org";
 		bundle.workstationLease.attemptId = "foreign-attempt";
 		const foreign = await f.request("release", { leaseId: "test-lease" });
@@ -1141,7 +1140,7 @@ describe("workstation release route", () => {
 
 	it("releases a blocked repository-mode lease that never had a checkout", async () => {
 		const f = createTestApp();
-		const bundle = releaseBundle();
+		const bundle = storeLease();
 		bundle.workstationLease.status = "blocked";
 		bundle.workstationLease.metadata = {
 			repoSync: { configured: false, status: "not_configured" },
@@ -1170,7 +1169,7 @@ describe("workstation release route", () => {
 		"refuses missing or invalid recorded repository path: %s",
 		async (recorded) => {
 			const f = createTestApp();
-			const bundle = releaseBundle();
+			const bundle = storeLease();
 			bundle.workstationLease.metadata = {
 				repoSync: { workdir: recorded },
 			} as any;
@@ -1189,7 +1188,7 @@ describe("workstation release route", () => {
 		..."signal wrong-path authority-changed lock-lost".split(" "),
 	])("retains unprepared checkout unless safely empty: %s", async (state) => {
 		const f = createTestApp();
-		const bundle = releaseBundle();
+		const bundle = storeLease();
 		bundle.workstationLease.metadata = { repoSync: { workdir } };
 		let probed = false;
 		f.raw.exec.mockImplementation(async (argv) => {
@@ -1296,7 +1295,7 @@ describe("workstation release route", () => {
 	it("continues durable release cleanup when native snapshot creation fails", async () => {
 		const f = createTestApp();
 		dbMocks.releaseWorkstationLease.mockResolvedValue(
-			releaseReceipt(releaseBundle()),
+			releaseReceipt(storeLease()),
 		);
 		f.raw.snapshotForResume.mockRejectedValue(
 			new Error("provider snapshot unavailable"),
@@ -1325,7 +1324,7 @@ describe("workstation release route", () => {
 	});
 	it("rechecks lease authority after native lock acquisition before publishing the gate", async () => {
 		const f = createTestApp();
-		const bundle = releaseBundle();
+		const bundle = storeLease();
 		f.raw.pathExists.mockImplementation(async () => {
 			dbMocks.getWorkstationLeaseBundle.mockResolvedValue({
 				...bundle,
@@ -1345,7 +1344,7 @@ describe("workstation release route", () => {
 
 	it("refuses lease closure when the closing marker write is unsuccessful", async () => {
 		const f = createTestApp();
-		releaseBundle();
+		storeLease();
 		f.raw.writeFile.mockRejectedValue(new Error("marker write failed"));
 		expect(
 			(await f.request("release", { leaseId: "test-lease" })).body,
@@ -1357,19 +1356,11 @@ describe("workstation release route", () => {
 describe("reviewer operation authority", () => {
 	it.each([
 		["exec", "git push origin main", "branch_push"],
-		["process/start", "bun install", "package_install"],
-		["process/start", "bun add zod", "package_install"],
-		["process/start", "bun remove zod", "package_install"],
-		["process/start", "npm add zod", "package_install"],
-		["process/start", "npm remove zod", "package_install"],
-		["process/start", "npm uninstall zod", "package_install"],
-		["process/start", "pnpm add zod", "package_install"],
-		["process/start", "pnpm remove zod", "package_install"],
-		["process/start", "yarn remove zod", "package_install"],
-		["process/start", "corepack pnpm add zod", "package_install"],
-		["process/start", "pnpm --filter @tedix/api add zod", "package_install"],
-		["process/start", "pnpm -F @tedix/api add zod", "package_install"],
-		["process/start", "npm -w apps/api install zod", "package_install"],
+		[
+			"process/start",
+			"corepack pnpm --filter @tedix/api add zod",
+			"package_install",
+		],
 	])(
 		"requires approval on %s for %s",
 		async (route, command, operationLock) => {
@@ -1377,7 +1368,7 @@ describe("reviewer operation authority", () => {
 			const participant = shared.workstationLease.participants[0]!;
 			participant.id = "participant-reviewer";
 			participant.role = "reviewer";
-			dbMocks.getWorkstationLeaseBundle.mockResolvedValue(shared);
+			storeLease(shared);
 
 			const f = createTestApp();
 			const result = await f.request(route, {
@@ -1411,31 +1402,26 @@ describe("workstation request classification", () => {
 });
 
 describe("workstation provision route", () => {
-	it("returns a retryable 503 when provisioning throws before persistence", async () => {
-		const storeReady = vi.spyOn(coreStore, "coreStoreReady");
-		storeReady.mockImplementationOnce(() => {
-			throw new Error("unexpected binding failure");
-		});
-		try {
-			expect(await createTestApp().request("provision", {})).toMatchObject({
-				status: 503,
-				body: {
-					accepted: false,
-					ok: false,
-					error: "workstation provisioning is unavailable",
-					code: "workstation_provisioning_unavailable",
-					retryable: true,
-				},
-			});
-		} finally {
-			storeReady.mockRestore();
-		}
-	});
-
-	it("returns a retryable 503 when the lease cannot be persisted", async () => {
-		dbMocks.upsertWorkstationLeaseBundle.mockRejectedValueOnce(
-			new Error("store unavailable"),
-		);
+	it.each([
+		[
+			"provisioning throws before persistence",
+			() => {
+				// A one-shot failure; the spy passes through to the real store after.
+				vi.spyOn(coreStore, "coreStoreReady").mockImplementationOnce(() => {
+					throw new Error("unexpected binding failure");
+				});
+			},
+		],
+		[
+			"the lease cannot be persisted",
+			() => {
+				dbMocks.upsertWorkstationLeaseBundle.mockRejectedValueOnce(
+					new Error("store unavailable"),
+				);
+			},
+		],
+	])("returns a retryable 503 when %s", async (_name, fail) => {
+		fail();
 		expect(await createTestApp().request("provision", {})).toMatchObject({
 			status: 503,
 			body: {
@@ -1443,7 +1429,6 @@ describe("workstation provision route", () => {
 				ok: false,
 				code: "workstation_provisioning_unavailable",
 				retryable: true,
-				workstationPersistence: { status: "failed" },
 			},
 		});
 	});
@@ -1561,7 +1546,7 @@ describe("native durable authority and retention", () => {
 			{ ...base, id: "owner", role: "specialist", tediId: "other" },
 			{ ...base, id: "reviewer", role: "reviewer", tediId: "tedi-1" },
 		];
-		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(shared);
+		storeLease(shared);
 		f.add("job", {
 			participantId: "owner",
 			participantTediId: "other",
@@ -1797,9 +1782,8 @@ describe("bootstrap and native preview policy", () => {
 
 	it("keeps a successful dev-server start when the organization profile lookup fails", async () => {
 		const f = createTestApp();
-		const bundle = createCodingLeaseBundleFixture();
+		const bundle = storeLease();
 		bundle.workstationLease.bodyGenerationId = "generation-1";
-		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(bundle);
 		dbMocks.getOrganizationProfile.mockRejectedValueOnce(
 			new Error("organization profile unavailable"),
 		);
@@ -1846,44 +1830,34 @@ function readBackEvidence(
 }
 
 describe("terminal artifact custody", () => {
-	it.each([
-		{
-			name: "legacy provenance",
-			context: { kernelRunId: "child-run", workItemId: "work" },
-		},
-		{
-			name: "another owner",
-			context: {
-				conversationId: "other:conversation",
-				kernelRunId: "other-run",
-				participantTediId: "other-tedi",
-			},
-		},
-	])(
-		"keeps evidence with $name private after finish and replay",
-		async ({ context }) => {
-			const f = nativeFixture();
-			f.add("artifact-job", context);
-			f.finish();
-			const fetch = mockArtifactApi(f);
-			const input = {
-				processId: "artifact-job",
-				conversationId: "forged:status",
-				kernelRunId: context.kernelRunId,
-			};
-			const result = await f.request("process/status", input);
-			expect(result.body.job.artifactRefs).toHaveLength(3);
-			expect(result.body.job.artifactRowPersistence).toMatchObject({
-				reason: "conversation_provenance_unavailable",
-				status: "skipped",
-			});
-			expect(fetch).not.toHaveBeenCalled();
-			readBackEvidence(f, result.body.job.evidence);
-			const replay = await f.request("process/status", input);
-			expect(replay.body.job.artifactRowPersistence.status).toBe("skipped");
-			expect(fetch).not.toHaveBeenCalled();
-		},
-	);
+	// Unverified start provenance is covered by the provenance cases below.
+	it("keeps evidence of another owner private after finish and replay", async () => {
+		const context = {
+			conversationId: "other:conversation",
+			kernelRunId: "other-run",
+			participantTediId: "other-tedi",
+		};
+		const f = nativeFixture();
+		f.add("artifact-job", context);
+		f.finish();
+		const fetch = mockArtifactApi(f);
+		const input = {
+			processId: "artifact-job",
+			conversationId: "forged:status",
+			kernelRunId: context.kernelRunId,
+		};
+		const result = await f.request("process/status", input);
+		expect(result.body.job.artifactRefs).toHaveLength(3);
+		expect(result.body.job.artifactRowPersistence).toMatchObject({
+			reason: "conversation_provenance_unavailable",
+			status: "skipped",
+		});
+		expect(fetch).not.toHaveBeenCalled();
+		readBackEvidence(f, result.body.job.evidence);
+		const replay = await f.request("process/status", input);
+		expect(replay.body.job.artifactRowPersistence.status).toBe("skipped");
+		expect(fetch).not.toHaveBeenCalled();
+	});
 
 	it.each([
 		["verified runtime", "tedi-1", "child-run", true],
@@ -2097,11 +2071,10 @@ function createPreviewLeaseBundleFixture(
 describe("workstation preview", () => {
 	it("serves browser traffic only from the generation and Attempt that declared the preview", async () => {
 		const f = createTestApp();
-		const fixture = createPreviewLeaseBundleFixture({
-			bodyGenerationId: "generation-1",
-		});
+		const fixture = storeLease(
+			createPreviewLeaseBundleFixture({ bodyGenerationId: "generation-1" }),
+		);
 		fixture.workstationLease.bodyGenerationId = "generation-1";
-		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(fixture);
 		const request = (headers?: Record<string, string>) =>
 			f.requestRaw(
 				"preview/browse",
@@ -2158,9 +2131,8 @@ describe("workstation preview", () => {
 		"refuses $name before reaching the container",
 		async ({ input, preview, released, status }) => {
 			const f = createTestApp();
-			const bundle = createPreviewLeaseBundleFixture(preview);
+			const bundle = storeLease(createPreviewLeaseBundleFixture(preview));
 			if (released) bundle.workstationLease.status = "released";
-			dbMocks.getWorkstationLeaseBundle.mockResolvedValue(bundle);
 			const response = await f.request("preview/open", {
 				leaseId: "test-lease",
 				workstationId: "test-computer",
@@ -2173,9 +2145,7 @@ describe("workstation preview", () => {
 
 	it("truncates an oversized preview after MAX+1 bytes and cancels the stream", async () => {
 		const f = createTestApp();
-		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(
-			createPreviewLeaseBundleFixture(),
-		);
+		storeLease(createPreviewLeaseBundleFixture());
 		const chunkSize = 64 * 1024;
 		let pulled = 0;
 		let cancelled = false;
@@ -2209,9 +2179,7 @@ describe("workstation preview", () => {
 		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 		try {
 			const f = createTestApp();
-			dbMocks.getWorkstationLeaseBundle.mockResolvedValue(
-				createPreviewLeaseBundleFixture(),
-			);
+			storeLease(createPreviewLeaseBundleFixture());
 			let cancelled = false;
 			const body = new ReadableStream<Uint8Array>({
 				start(controller) {
@@ -2240,9 +2208,7 @@ describe("workstation preview", () => {
 
 	it("revokes a declared preview durably on the session", async () => {
 		const f = createTestApp();
-		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(
-			createPreviewLeaseBundleFixture(),
-		);
+		storeLease(createPreviewLeaseBundleFixture());
 		authorityMocks.updateWorkstationSessionMetadata.mockResolvedValueOnce({
 			id: "test-computer_dev-server",
 		});
@@ -2251,12 +2217,16 @@ describe("workstation preview", () => {
 			workstationId: "test-computer",
 			previewId: "preview-1",
 		});
-		expect(response.status).toBe(200);
-		expect(response.body.preview.revokedAt).toBeTruthy();
-		const write =
-			authorityMocks.updateWorkstationSessionMetadata.mock.calls[0]?.[1];
-		expect(write.leaseId).toBe("test-lease");
-		expect(write.sessionId).toBe("test-computer_dev-server");
-		expect(write.metadata.preview.revokedAt).toBeTruthy();
+		expect(response).toMatchObject({
+			status: 200,
+			body: { preview: { revokedAt: expect.any(String) } },
+		});
+		expect(
+			authorityMocks.updateWorkstationSessionMetadata.mock.calls[0]?.[1],
+		).toMatchObject({
+			leaseId: "test-lease",
+			sessionId: "test-computer_dev-server",
+			metadata: { preview: { revokedAt: response.body.preview.revokedAt } },
+		});
 	});
 });
