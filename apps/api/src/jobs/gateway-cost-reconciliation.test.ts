@@ -92,6 +92,27 @@ describe("call coverage", () => {
 			},
 		});
 	});
+	it("labels a model with ledger charges and no Gateway logs ledger_only", () => {
+		const rows = buildReconciliationRows({
+			...params,
+			computedAt: params.now,
+			ledger: [
+				{
+					provider: "azure-openai",
+					model: "gpt-6.1-sol",
+					costMicros: 5_000_000,
+					rowCount: 1,
+				},
+			],
+			gateway: [],
+			charges: [],
+		});
+		expect(rows.find((r) => r.model !== "")).toMatchObject({
+			status: "ledger_only",
+			ledgerRowCount: 1,
+			gatewayRequestCount: 0,
+		});
+	});
 });
 
 describe("reconcileGatewayCostDay", () => {

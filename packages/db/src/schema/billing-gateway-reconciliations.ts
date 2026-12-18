@@ -12,7 +12,7 @@ import {
  * - `matched`: missing charges fall within the reconciliation thresholds.
  * - `drift`: missing charges exceed a threshold and some calls have charges.
  * - `gateway_only`: missing charges exceed a threshold and no calls have charges.
- * - `ledger_only`: retained for historical cost comparisons.
+ * - `ledger_only`: ledger charges exist but the Gateway logged no requests.
  */
 export const BILLING_GATEWAY_RECONCILIATION_STATUSES = [
 	"matched",

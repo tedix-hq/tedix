@@ -263,13 +263,16 @@ export function buildReconciliationRows(input: {
 			ledgerRowCount: totals.ledgerRowCount,
 			gatewayRequestCount: totals.gatewayRequestCount,
 			coverage: totals.coverage,
-			status: !hasMaterialGatewayDrift(totals)
-				? "matched"
-				: totals.coverage.tokenCheckedCallCount +
-							totals.coverage.tokenUnknownCallCount ===
-					  0
-					? "gateway_only"
-					: "drift",
+			status:
+				totals.gatewayRequestCount === 0 && totals.ledgerRowCount > 0
+					? "ledger_only"
+					: !hasMaterialGatewayDrift(totals)
+						? "matched"
+						: totals.coverage.tokenCheckedCallCount +
+									totals.coverage.tokenUnknownCallCount ===
+							  0
+							? "gateway_only"
+							: "drift",
 			computedAt: input.computedAt,
 		});
 	for (const totals of byModel.values()) {
