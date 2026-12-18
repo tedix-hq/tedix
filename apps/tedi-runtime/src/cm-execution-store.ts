@@ -263,7 +263,8 @@ export class CmExecutionStore {
 	}
 
 	/**
-	 * Parked rows that have an approval card linked — the drain set. Newest first.
+	 * Parked rows with a linked approval card, oldest first so new rows
+	 * can't push older approvals out of the drain batch.
 	 */
 	listParked(limit = 10): CmExecution[] {
 		this.ensureSchema();
@@ -272,7 +273,7 @@ export class CmExecutionStore {
 			       resolved_at, result, error, resolved_by, approval_request_id
 			FROM cm_executions
 			WHERE status = ${"parked"} AND approval_request_id IS NOT NULL
-			ORDER BY created_at DESC
+			ORDER BY created_at ASC
 			LIMIT ${limit}
 		`;
 	}

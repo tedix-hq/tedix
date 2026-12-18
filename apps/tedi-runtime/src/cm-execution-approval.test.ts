@@ -527,6 +527,30 @@ function makeKvStore(): {
 	);
 }
 
+// The oldest linked card stays in the drain's first batch under a backlog.
+{
+	const runner = makeSqlRunner();
+	const store = new CmExecutionStore(runner);
+	const oldest = Date.now() - 12_000;
+	const executionIds = Array.from(
+		{ length: 12 },
+		(_, index) => `exec-${index}`,
+	);
+	for (const [index, id] of executionIds.entries()) {
+		store.park({ id, sessionId: "backlogged-session", codeHash: id });
+		store.updateApprovalId(id, `card-${index}`);
+		runner.sql`
+			UPDATE cm_executions SET created_at = ${oldest + index * 1000}
+			WHERE id = ${id}
+		`;
+	}
+
+	assert.deepEqual(
+		store.listParked(10).map((row) => row.id),
+		executionIds.slice(0, 10),
+	);
+}
+
 // ── 15. Multiple sessions: independent authorization ─────────────────────────
 {
 	const kv = makeKvStore();
