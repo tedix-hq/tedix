@@ -1,6 +1,13 @@
 import type { Hono } from "hono";
 import { readMediaSession, resolveMediaRouteOrgId } from "./shared";
 
+function renderRangeNotSatisfiable(size: number) {
+	return new Response(null, {
+		status: 416,
+		headers: { "Content-Range": `bytes */${size}` },
+	});
+}
+
 export function registerExportsAndRenders(
 	app: Hono<{ Bindings: CloudflareEnv }>,
 ) {
@@ -29,10 +36,21 @@ export function registerExportsAndRenders(
 
 		// Historical renders from the retired video-renderer Worker. The MP4 was
 		// written once, on completion, under the organization's own prefix.
-		const object = await c.env.TEDI_R2_BUCKET.get(
-			`video-renders/${orgId}/${renderId}/output.mp4`,
-			{ range: c.req.raw.headers },
-		);
+		const bucket = c.env.TEDI_R2_BUCKET;
+		const key = `video-renders/${orgId}/${renderId}/output.mp4`;
+		let object: R2ObjectBody | null;
+		try {
+			object = await bucket.get(key, { range: c.req.raw.headers });
+		} catch (error) {
+			// R2 rejects unsatisfiable ranges before returning the object metadata.
+			if (!(error instanceof Error) || !error.message.endsWith("(10039)")) {
+				throw error;
+			}
+			const metadata = await bucket.head(key);
+			return metadata
+				? renderRangeNotSatisfiable(metadata.size)
+				: c.text("Not found", 404);
+		}
 		if (!object) return c.text("Not found", 404);
 		const headers = new Headers({
 			"Accept-Ranges": "bytes",
@@ -46,9 +64,12 @@ export function registerExportsAndRenders(
 			return new Response(object.body, { headers });
 		}
 		const offset =
-			"suffix" in range ? object.size - range.suffix : (range.offset ?? 0);
+			"suffix" in range
+				? object.size - Math.min(range.suffix, object.size)
+				: (range.offset ?? 0);
+		if (offset >= object.size) return renderRangeNotSatisfiable(object.size);
 		const length =
-			"suffix" in range ? range.suffix : (range.length ?? object.size - offset);
+			("length" in range ? range.length : undefined) ?? object.size - offset;
 		headers.set("Content-Length", String(length));
 		headers.set(
 			"Content-Range",

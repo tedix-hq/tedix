@@ -115,39 +115,79 @@ const invalid = {
 };
 
 describe("unset — the switch is genuinely off", () => {
-	it("serves an org-scoped historical render from R2 with range context", async () => {
-		let key: string | undefined;
-		let range: Headers | undefined;
+	it.each([
+		{
+			requestRange: "bytes=0-4",
+			objectRange: { offset: 0, length: 5 },
+			body: "video",
+			contentRange: "bytes 0-4/10",
+		},
+		{
+			requestRange: "bytes=-20",
+			objectRange: { suffix: 20 },
+			body: "video-data",
+			contentRange: "bytes 0-9/10",
+		},
+	])(
+		"serves an org-scoped historical render for $requestRange",
+		async ({ requestRange, objectRange, body, contentRange }) => {
+			let key: string | undefined;
+			let range: Headers | undefined;
+			const res = await call(
+				"https://api.tedix.dev/video-renders/5860e069-c32c-4659-94b3-6169da778d2c/media",
+				{
+					...unset,
+					TEDI_R2_BUCKET: {
+						get: async (k: string, options: { range: Headers }) => {
+							key = k;
+							range = options.range;
+							return {
+								body,
+								size: 10,
+								range: objectRange,
+							};
+						},
+					},
+				},
+				{
+					headers: {
+						Authorization: "Bearer session-jwt",
+						Range: requestRange,
+					},
+				},
+			);
+			expect(res.status).toBe(206);
+			expect(res.headers.get("Content-Type")).toBe("video/mp4");
+			expect(res.headers.get("Content-Range")).toBe(contentRange);
+			expect(res.headers.get("Content-Length")).toBe(String(body.length));
+			expect(await res.text()).toBe(body);
+			expect(key).toBe(
+				"video-renders/org-1/5860e069-c32c-4659-94b3-6169da778d2c/output.mp4",
+			);
+			expect(range?.get("Range")).toBe(requestRange);
+		},
+	);
+
+	it("returns 416 when R2 rejects a range starting at the render size", async () => {
 		const res = await call(
 			"https://api.tedix.dev/video-renders/5860e069-c32c-4659-94b3-6169da778d2c/media",
 			{
 				...unset,
 				TEDI_R2_BUCKET: {
-					get: async (k: string, options: { range: Headers }) => {
-						key = k;
-						range = options.range;
-						return {
-							body: "video",
-							size: 10,
-							range: { offset: 0, length: 5 },
-						};
+					get: async () => {
+						throw new Error(
+							"get: The requested range is not satisfiable (10039)",
+						);
 					},
+					head: async () => ({ size: 10 }),
 				},
 			},
 			{
-				headers: {
-					Authorization: "Bearer session-jwt",
-					Range: "bytes=0-4",
-				},
+				headers: { Authorization: "Bearer session-jwt", Range: "bytes=10-" },
 			},
 		);
-		expect(res.status).toBe(206);
-		expect(res.headers.get("Content-Type")).toBe("video/mp4");
-		expect(res.headers.get("Content-Range")).toBe("bytes 0-4/10");
-		expect(key).toBe(
-			"video-renders/org-1/5860e069-c32c-4659-94b3-6169da778d2c/output.mp4",
-		);
-		expect(range?.get("Range")).toBe("bytes=0-4");
+		expect(res.status).toBe(416);
+		expect(res.headers.get("Content-Range")).toBe("bytes */10");
 	});
 
 	it("rejects private video without a session", async () => {
