@@ -135,6 +135,30 @@ const portedIndexes: Record<string, (keys: Map<string, string>) => string> = {
 		const status = columnKey(keys, "agent_session_requests", "status");
 		return `index("idx_agent_session_requests_open_unfiled").on(t[${orgId}], t[${userId}], t[${sourceAt}]).where(sql\`\${t[${projectId}]} IS NULL AND \${t[${status}]} NOT IN ('done', 'cancelled')\`),`;
 	},
+	// Body retention and backfill sweeps (queries/agent-session-turn-reads.ts).
+	"agent_session_events.idx_agent_session_events_body_retention": (keys) => {
+		const processedAt = columnKey(keys, "agent_session_events", "processed_at");
+		const id = columnKey(keys, "agent_session_events", "id");
+		const status = columnKey(keys, "agent_session_events", "status");
+		const archivedAt = columnKey(
+			keys,
+			"agent_session_events",
+			"body_archived_at",
+		);
+		return `index("idx_agent_session_events_body_retention").on(t[${processedAt}], t[${id}]).where(sql\`\${t[${status}]} = 'processed' AND \${t[${archivedAt}]} IS NULL\`),`;
+	},
+	"agent_session_events.idx_agent_session_events_body_backfill": (keys) => {
+		const processedAt = columnKey(keys, "agent_session_events", "processed_at");
+		const id = columnKey(keys, "agent_session_events", "id");
+		const status = columnKey(keys, "agent_session_events", "status");
+		const archivedAt = columnKey(
+			keys,
+			"agent_session_events",
+			"body_archived_at",
+		);
+		const r2Key = columnKey(keys, "agent_session_events", "body_r2_key");
+		return `index("idx_agent_session_events_body_backfill").on(t[${processedAt}], t[${id}]).where(sql\`\${t[${status}]} = 'processed' AND \${t[${archivedAt}]} IS NULL AND \${t[${r2Key}]} IS NULL\`),`;
+	},
 	"memory_facts.idx_memory_facts_org_source_hash": (keys) => {
 		const orgId = columnKey(keys, "memory_facts", "organization_id");
 		const sourceHash = columnKey(keys, "memory_facts", "source_hash");
@@ -343,6 +367,28 @@ const portedChecks: Record<string, (keys: Map<string, string>) => string> = {
 		const keyHash = columnKey(keys, "machine_devices", "key_hash");
 		const linkedByName = columnKey(keys, "machine_devices", "linked_by_name");
 		return `check("chk_machine_devices_strings", sql\`length(\${t[${name}]}) BETWEEN 1 AND 100 AND length(\${t[${keyHash}]}) = 64 AND (\${t[${linkedByName}]} IS NULL OR length(\${t[${linkedByName}]}) <= 200)\`),`;
+	},
+	"machine_tool_grants.chk_machine_tool_grants_bounds": (keys) => {
+		const command = columnKey(keys, "machine_tool_grants", "command");
+		const folder = columnKey(keys, "machine_tool_grants", "folder");
+		return `check("chk_machine_tool_grants_bounds", sql\`(\${t[${command}]} IS NULL OR length(\${t[${command}]}) <= 500) AND (\${t[${folder}]} IS NULL OR length(\${t[${folder}]}) <= 40)\`),`;
+	},
+	"tedi_owner_permissions.chk_tedi_owner_permission_setting": (keys) => {
+		const setting = columnKey(keys, "tedi_owner_permissions", "setting");
+		return `check("chk_tedi_owner_permission_setting", sql\`\${t[${setting}]} IN ('granted', 'removed')\`),`;
+	},
+	"tedi_owner_permissions.chk_tedi_owner_permission_revision": (keys) => {
+		const revision = columnKey(keys, "tedi_owner_permissions", "revision");
+		return `check("chk_tedi_owner_permission_revision", sql\`\${t[${revision}]} > 0\`),`;
+	},
+	"graph_retrieval_evidence_archives.chk_graph_retrieval_evidence_archive": (
+		keys,
+	) => {
+		const table = "graph_retrieval_evidence_archives";
+		const policy = columnKey(keys, table, "policy");
+		const sha256 = columnKey(keys, table, "sha256");
+		const bytes = columnKey(keys, table, "bytes");
+		return `check("chk_graph_retrieval_evidence_archive", sql\`\${t[${policy}]} IN ('benchmark', 'graduation') AND length(\${t[${sha256}]}) = 64 AND \${t[${bytes}]} > 0\`),`;
 	},
 };
 

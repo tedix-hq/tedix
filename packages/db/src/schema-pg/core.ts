@@ -92,6 +92,16 @@ export const agentSessionEvents = pgTable(
 			t["sourceAt"],
 			t["sourceKey"],
 		),
+		index("idx_agent_session_events_body_retention")
+			.on(t["processedAt"], t["id"])
+			.where(
+				sql`${t["status"]} = 'processed' AND ${t["bodyArchivedAt"]} IS NULL`,
+			),
+		index("idx_agent_session_events_body_backfill")
+			.on(t["processedAt"], t["id"])
+			.where(
+				sql`${t["status"]} = 'processed' AND ${t["bodyArchivedAt"]} IS NULL AND ${t["bodyR2Key"]} IS NULL`,
+			),
 		index("idx_agent_session_events_pending_heads").on(
 			t["organizationId"],
 			t["userId"],
@@ -6054,6 +6064,10 @@ export const machineToolGrants = pgTable(
 		})
 			.onDelete("cascade")
 			.onUpdate("no action"),
+		check(
+			"chk_machine_tool_grants_bounds",
+			sql`(${t["command"]} IS NULL OR length(${t["command"]}) <= 500) AND (${t["folder"]} IS NULL OR length(${t["folder"]}) <= 40)`,
+		),
 	],
 );
 export const machineToolPolls = pgTable(
@@ -11038,6 +11052,11 @@ export const tediOwnerPermissions = pgTable(
 		})
 			.onDelete("restrict")
 			.onUpdate("no action"),
+		check(
+			"chk_tedi_owner_permission_setting",
+			sql`${t["setting"]} IN ('granted', 'removed')`,
+		),
+		check("chk_tedi_owner_permission_revision", sql`${t["revision"]} > 0`),
 	],
 );
 export const tediPluginEvents = pgTable(
@@ -15231,6 +15250,10 @@ export const graphRetrievalEvidenceArchives = pgTable(
 		})
 			.onDelete("cascade")
 			.onUpdate("no action"),
+		check(
+			"chk_graph_retrieval_evidence_archive",
+			sql`${t["policy"]} IN ('benchmark', 'graduation') AND length(${t["sha256"]}) = 64 AND ${t["bytes"]} > 0`,
+		),
 	],
 );
 export const graphRetrievalGraduationEvaluations = pgTable(

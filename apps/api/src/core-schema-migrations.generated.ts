@@ -143,4 +143,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261218051436_request-filing-retry",
 	"20261218062509_billing-charge-run-index",
 	"20261218065943_heavy-work-read-seeks",
+	"20261218122656_reconcile-ported-checks-indexes",
 ];
