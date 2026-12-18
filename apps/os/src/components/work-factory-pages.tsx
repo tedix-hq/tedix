@@ -46,6 +46,7 @@ import {
 } from "@/lib/work-detail";
 import { Link } from "@/components/kumo/link";
 import { Badge } from "@/components/kumo/badge";
+import { LoadError } from "@/components/kumo/alert";
 import { DetailUnavailable } from "@/components/detail-unavailable";
 import {
 	Collection,
@@ -702,11 +703,22 @@ export function WorkItemPage({
 							}}
 						/>
 					</PageSection>
-					<WorkHistory
-						events={events.data?.events ?? []}
-						filingUndoItem={canUndoFiling ? { ...item } : undefined}
-						principalNames={principalNames}
-					/>
+					{events.isError ? (
+						<LoadError
+							title="History couldn't load"
+							error={events.error}
+							onRetry={() => events.refetch({ cancelRefetch: false })}
+							retrying={events.isFetching}
+						/>
+					) : events.isPending ? (
+						<Skeleton className="h-16" />
+					) : (
+						<WorkHistory
+							events={events.data.events}
+							filingUndoItem={canUndoFiling ? { ...item } : undefined}
+							principalNames={principalNames}
+						/>
+					)}
 				</>
 			) : tab === "evidence" ? (
 				<WorkEvidenceLedger
