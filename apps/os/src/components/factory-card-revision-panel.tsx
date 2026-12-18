@@ -24,6 +24,7 @@ import {
 } from "@tedix/api-contract/utils/card-secrets";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
@@ -312,17 +313,22 @@ export function FactoryCardRevisionPanel({
 					{history.hasNextPage && !history.isFetchNextPageError && (
 						<Button
 							variant="ghost"
+							disabled={history.isFetchingNextPage}
 							onClick={() => void history.fetchNextPage()}
 						>
-							Load older versions
+							{history.isFetchingNextPage
+								? "Loading older versions…"
+								: "Load older versions"}
 						</Button>
 					)}
 				</CollapsibleDefaultContent>
 			</Collapsible>
 			{mutate.isError && (
-				<p role="alert">
-					{errorMessage(mutate.error, "Could not update the draft.")}
-				</p>
+				<div role="alert">
+					<Text tone="error">
+						{errorMessage(mutate.error, "Could not update the draft.")}
+					</Text>
+				</div>
 			)}
 			{history.isError && (
 				<LoadError

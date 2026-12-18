@@ -286,6 +286,32 @@ it("shows review feedback loading until the query resolves without a batch", asy
 	expect(host.querySelector(status)).toBeNull();
 });
 
+it("prevents another version history request while an older page loads", async () => {
+	const olderPage =
+		Promise.withResolvers<
+			Awaited<ReturnType<typeof osApi.osWorkspaces.outputs.history>>
+		>();
+	const history = vi.mocked(osApi.osWorkspaces.outputs.history);
+	history.mockImplementation(({ beforeRevision }) =>
+		beforeRevision === 2
+			? olderPage.promise
+			: Promise.resolve({ revisions: [], pending: [], nextBeforeRevision: 2 }),
+	);
+	await mount();
+	await click("Version history");
+	await click("Load older versions");
+
+	expect(button("Loading older versions…").disabled).toBe(true);
+	await click("Loading older versions…");
+	expect(
+		history.mock.calls.filter(([input]) => input.beforeRevision === 2),
+	).toHaveLength(1);
+
+	olderPage.resolve({ revisions: [], pending: [], nextBeforeRevision: 1 });
+	await flush();
+	expect(button("Load older versions").disabled).toBe(false);
+});
+
 it("shows an empty state in the card browser when there are no cards", async () => {
 	const onBack = vi.fn();
 	const browserRoot = (root = createRoot(host));
