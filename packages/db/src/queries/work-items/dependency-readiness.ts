@@ -1,4 +1,21 @@
-import { sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import {
+	and,
+	desc,
+	eq,
+	exists,
+	gt,
+	gte,
+	inArray,
+	isNotNull,
+	isNull,
+	notExists,
+	notInArray,
+	or,
+	sql,
+	type SQL,
+	type SQLWrapper,
+} from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import { coreTable } from "../../core-store/client";
 import {
 	booleanValue,
@@ -23,7 +40,7 @@ export function workWaitsForChildren(
 		"id" | "orgId" | "acceptanceContract" | "metadata" | "description"
 	>,
 ) {
-	const items = coreTable(db, workItems);
+	const child = alias(coreTable(db, workItems), "child");
 	const postgres = coreStore(db) === "postgres";
 	const outcome = sql`lower(coalesce(${jsonRead(db, parent.acceptanceContract, ["doneLooksLike"])}, ''))`;
 	const quote = postgres ? sql`chr(34)` : sql`char(34)`;
@@ -33,19 +50,23 @@ export function workWaitsForChildren(
 			sql`replace(${text}, ${quote}, ' ')`,
 		);
 	const words = sql`' ' || ${wordsIn(outcome)} || ' '`;
-	const childTitle = sql`trim(${wordsIn(sql`lower(child.title)`)})`;
+	const childTitle = sql`trim(${wordsIn(sql`lower(${child.title})`)})`;
 	const contains = (text: SQL, term: SQL) =>
 		postgres
 			? sql`strpos(${text}, ${term}) > 0`
 			: sql`instr(${text}, ${term}) > 0`;
 	const description = sql`lower(ltrim(coalesce(${parent.description}, '')))`;
-	return sql<boolean>`${sql`EXISTS (
-		SELECT 1 FROM ${items} child
-		WHERE child.parent_work_item_id = ${parent.id}
-			AND child.org_id = ${parent.orgId}
-			AND child.disposition NOT IN ('completed', 'cancelled')
-			AND child.review_of_work_item_id IS NULL
-			AND (
+	return sql<boolean>`${exists(
+		db
+			.select({ one: sql`1` })
+			.from(child)
+			.where(
+				and(
+					eq(child.parentWorkItemId, parent.id),
+					eq(child.orgId, parent.orgId),
+					notInArray(child.disposition, ["completed", "cancelled"]),
+					isNull(child.reviewOfWorkItemId),
+					sql`(
 				(${jsonType(db, parent.metadata, ["umbrella"])} = 'boolean'
 					AND ${jsonRead(db, parent.metadata, ["umbrella"], "boolean")} = TRUE)
 				OR ${description} LIKE 'epic.%'
@@ -57,11 +78,13 @@ export function workWaitsForChildren(
 				OR ${words} LIKE '% every child %'
 				OR ${words} LIKE '% all child %'
 				OR ${words} LIKE '% subtasks %'
-				OR ${contains(outcome, sql`lower(child.id)`)}
-				OR (length(child.id) = 36 AND ${contains(outcome, sql`lower(substr(child.id, 1, 8))`)})
+				OR ${contains(outcome, sql`lower(${child.id})`)}
+				OR (length(${child.id}) = 36 AND ${contains(outcome, sql`lower(substr(${child.id}, 1, 8))`)})
 				OR (${childTitle} <> '' AND ${contains(words, sql`' ' || ${childTitle} || ' '`)})
-			)
-	)`}`
+		)`,
+				),
+			),
+	)}`
 		.inlineParams()
 		.mapWith(Boolean);
 }
@@ -72,7 +95,7 @@ export function landedAndUnverified(
 	orgId: SQLWrapper,
 	workItemId: SQLWrapper,
 ) {
-	return sql`COALESCE(${latestMainLanding(db, orgId, workItemId, (unverified) => unverified)}, ${booleanValue(db, false)})`;
+	return sql`COALESCE(${latestMainLanding(db, orgId, workItemId, (_landing, unverified) => unverified)}, ${booleanValue(db, false)})`;
 }
 
 /**
@@ -90,8 +113,8 @@ export function landedResultHolds(
 		db,
 		orgId,
 		workItemId,
-		(unverified) =>
-			sql`(${unverified} AND NOT ${runRequestedAfterLanding(db)})`,
+		(landing, unverified) =>
+			sql`(${unverified} AND NOT ${runRequestedAfterLanding(db, landing)})`,
 	)}, ${booleanValue(db, false)})`;
 }
 
@@ -105,10 +128,12 @@ export function heldLandingAttemptId(
 		db,
 		orgId,
 		workItemId,
-		(unverified) =>
-			sql`CASE WHEN ${unverified} AND NOT ${runRequestedAfterLanding(db)} THEN landing.id END`,
+		(landing, unverified) =>
+			sql`CASE WHEN ${unverified} AND NOT ${runRequestedAfterLanding(db, landing)} THEN ${landing.id} END`,
 	)}`;
 }
+
+type LandingAttempt = ReturnType<typeof alias<typeof workAttempts, "landing">>;
 
 /**
  * A person asked for another run after the landing: they revised the Work to
@@ -116,28 +141,52 @@ export function heldLandingAttemptId(
  * request counts only after the latest `work.completion_required`, so Work
  * that a passed Check left for its owner to complete stays held.
  */
-function runRequestedAfterLanding(db: DbQueryClient) {
+function runRequestedAfterLanding(db: DbQueryClient, landing: LandingAttempt) {
 	const events = coreTable(db, workEvents);
-	const payload = sql`request.payload`;
-	return sql`EXISTS (
-		SELECT 1 FROM ${events} request
-		WHERE request.org_id = landing.org_id
-			AND request.work_item_id = landing.work_item_id
-			AND request.occurred_at > landing.finished_at
-			AND (request.event_type = 'lane.attempt_granted' OR (
-				request.event_type = 'work.specification_updated'
-				AND request.actor_type = 'user'
-				AND (COALESCE(${jsonRead(db, payload, ["ownerStarted"], "boolean")} = true, false)
-					OR ${jsonType(db, payload, ["planningApproval"])} IS NULL)
-			))
-			AND NOT EXISTS (
-				SELECT 1 FROM ${events} closeout
-				WHERE closeout.org_id = request.org_id
-					AND closeout.work_item_id = request.work_item_id
-					AND closeout.event_type = 'work.completion_required'
-					AND closeout.occurred_at >= request.occurred_at
-			)
-	)`;
+	const request = alias(events, "request");
+	const closeout = alias(events, "closeout");
+	return exists(
+		db
+			.select({ one: sql`1` })
+			.from(request)
+			.where(
+				and(
+					eq(request.orgId, landing.orgId),
+					eq(request.workItemId, landing.workItemId),
+					gt(request.occurredAt, landing.finishedAt),
+					or(
+						eq(request.eventType, "lane.attempt_granted").inlineParams(),
+						and(
+							eq(
+								request.eventType,
+								"work.specification_updated",
+							).inlineParams(),
+							eq(request.actorType, "user").inlineParams(),
+							or(
+								sql`COALESCE(${jsonRead(db, request.payload, ["ownerStarted"], "boolean")} = true, false)`,
+								isNull(jsonType(db, request.payload, ["planningApproval"])),
+							),
+						),
+					),
+					notExists(
+						db
+							.select({ one: sql`1` })
+							.from(closeout)
+							.where(
+								and(
+									eq(closeout.orgId, request.orgId),
+									eq(closeout.workItemId, request.workItemId),
+									eq(
+										closeout.eventType,
+										"work.completion_required",
+									).inlineParams(),
+									gte(closeout.occurredAt, request.occurredAt),
+								),
+							),
+					),
+				),
+			),
+	);
 }
 
 /** When the Attempt behind `landedResultHolds` finished, or NULL. */
@@ -150,8 +199,8 @@ export function heldLandingFinishedAt(
 		db,
 		orgId,
 		workItemId,
-		(unverified) =>
-			sql`CASE WHEN ${unverified} AND NOT ${runRequestedAfterLanding(db)} THEN landing.finished_at END`,
+		(landing, unverified) =>
+			sql`CASE WHEN ${unverified} AND NOT ${runRequestedAfterLanding(db, landing)} THEN ${landing.finishedAt} END`,
 	)}`;
 }
 
@@ -161,11 +210,8 @@ export function latestLandingRefuted(
 	orgId: SQLWrapper,
 	workItemId: SQLWrapper,
 ) {
-	return sql`COALESCE(${latestMainLanding(
-		db,
-		orgId,
-		workItemId,
-		() => sql`landing.outcome = 'rejected'`,
+	return sql`COALESCE(${latestMainLanding(db, orgId, workItemId, (landing) =>
+		eq(landing.outcome, "rejected").inlineParams(),
 	)}, ${booleanValue(db, false)})`;
 }
 
@@ -173,28 +219,42 @@ function latestMainLanding(
 	db: DbQueryClient,
 	orgId: SQLWrapper,
 	workItemId: SQLWrapper,
-	project: (unverified: SQL) => SQL,
+	project: (landing: LandingAttempt, unverified: SQL) => SQL,
 ) {
-	const attempts = coreTable(db, workAttempts);
-	const events = coreTable(db, workEvents);
-	const metadata = sql`landing.metadata`;
-	const unverified = sql`landing.outcome = 'landed_unverified' AND NOT EXISTS (
-			SELECT 1 FROM ${events} decision
-			WHERE decision.attempt_id = landing.id
-				AND decision.event_type = 'work.hand_in_sent_back'
-		)`;
-	return sql`(
-		SELECT ${project(unverified)}
-		FROM ${attempts} landing
-		WHERE landing.org_id = ${orgId} AND landing.work_item_id = ${workItemId}
-			AND landing.finished_at IS NOT NULL
-			AND ${mainSettlement(db, metadata)}
-			AND (landing.outcome = 'landed_unverified' OR (
-				landing.outcome = 'rejected'
-				AND ${jsonRead(db, metadata, ["failureCategory"])} = 'acceptance_failed'
-			))
-		ORDER BY landing.attempt_number DESC LIMIT 1
-	)`;
+	const landing = alias(coreTable(db, workAttempts), "landing");
+	const decision = alias(coreTable(db, workEvents), "decision");
+	const landed = eq(landing.outcome, "landed_unverified").inlineParams();
+	const unverified = sql`${landed} AND ${notExists(
+		db
+			.select({ one: sql`1` })
+			.from(decision)
+			.where(
+				and(
+					eq(decision.attemptId, landing.id),
+					eq(decision.eventType, "work.hand_in_sent_back").inlineParams(),
+				),
+			),
+	)}`;
+	return db
+		.select({ result: project(landing, unverified) })
+		.from(landing)
+		.where(
+			and(
+				eq(landing.orgId, orgId),
+				eq(landing.workItemId, workItemId),
+				isNotNull(landing.finishedAt),
+				mainSettlement(db, landing.metadata),
+				or(
+					landed,
+					and(
+						eq(landing.outcome, "rejected").inlineParams(),
+						sql`${jsonRead(db, landing.metadata, ["failureCategory"])} = 'acceptance_failed'`,
+					),
+				),
+			),
+		)
+		.orderBy(desc(landing.attemptNumber))
+		.limit(1);
 }
 
 function mainSettlement(db: DbQueryClient, metadata: SQLWrapper) {
@@ -223,7 +283,7 @@ export function dependencyBlocks(
 		reviewPolicy: SQLWrapper;
 	},
 ) {
-	const items = coreTable(db, workItems);
+	const dependent = alias(coreTable(db, workItems), "dependent");
 	const requiresVerification =
 		coreStore(db) === "postgres"
 			? sql`${edge.metadata} @> '{"requiresVerification":true}'::jsonb`
@@ -237,11 +297,18 @@ export function dependencyBlocks(
 				${landed}
 				AND ${blocker.disposition} = 'accepted'
 				AND (${blocker.handedInAt} IS NULL OR ${blocker.reviewPolicy} <> 'approval')
-				AND EXISTS (
-					SELECT 1 FROM ${items} dependent
-					WHERE dependent.org_id = ${edge.orgId} AND dependent.id = ${edge.toId}
-						AND dependent.risk_level IN ('low', 'medium')
-				)
+				AND ${exists(
+					db
+						.select({ one: sql`1` })
+						.from(dependent)
+						.where(
+							and(
+								eq(dependent.orgId, edge.orgId),
+								eq(dependent.id, edge.toId),
+								inArray(dependent.riskLevel, ["low", "medium"]).inlineParams(),
+							),
+						),
+				)}
 			)
 		)
 	)`;

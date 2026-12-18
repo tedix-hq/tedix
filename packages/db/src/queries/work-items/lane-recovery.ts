@@ -1,4 +1,19 @@
-import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import {
+	and,
+	asc,
+	eq,
+	exists,
+	gt,
+	inArray,
+	isNotNull,
+	isNull,
+	max,
+	ne,
+	notExists,
+	or,
+	sql,
+} from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import {
@@ -10,6 +25,7 @@ import {
 import { noteWorkItemChange } from "../../core-store/work-change";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { externalAgentSessions as d1ExternalAgentSessions } from "../../schema/external-agent-identity";
+import { organizationMembers as d1OrganizationMembers } from "../../schema/organization-members";
 import { organizations as d1Organizations } from "../../schema/organizations";
 import { workAgentSessions as d1WorkAgentSessions } from "../../schema/work-agent-sessions";
 import {
@@ -115,6 +131,7 @@ async function releasePreviouslyGrantedChecks(
 
 function exhaustedLaneWork(db: DbQueryClient, now: string) {
 	const items = coreTable(db, d1WorkItems);
+	const live = alias(coreTable(db, d1WorkAttempts), "live");
 	return and(
 		eq(items.disposition, "accepted"),
 		eq(items.executorType, "external_agent"),
@@ -122,9 +139,19 @@ function exhaustedLaneWork(db: DbQueryClient, now: string) {
 		sql`${items.riskLevel} IN ('low', 'medium')`,
 		sql`${jsonType(db, items.metadata, ["factoryCycle"])} IS NULL`,
 		sql`NOT ${workAttemptLimitAvailable(db)}`,
-		sql`NOT EXISTS (SELECT 1 FROM work_attempts AS live
-			WHERE live.org_id = ${items.orgId} AND live.work_item_id = ${items.id}
-			AND live.outcome IS NULL AND live.expires_at > ${now})`,
+		notExists(
+			db
+				.select({ one: sql`1` })
+				.from(live)
+				.where(
+					and(
+						eq(live.orgId, items.orgId),
+						eq(live.workItemId, items.id),
+						isNull(live.outcome),
+						gt(live.expiresAt, now),
+					),
+				),
+		),
 	);
 }
 
@@ -136,6 +163,7 @@ async function rerouteAfterFailureLimit(
 	const items = coreTable(db, d1WorkItems);
 	const attempts = coreTable(db, d1WorkAttempts);
 	const events = coreTable(db, d1WorkEvents);
+	const existingEvent = alias(events, "e");
 	const comments = coreTable(db, d1WorkItemComments);
 	const rows = await db
 		.select({
@@ -187,7 +215,18 @@ async function rerouteAfterFailureLimit(
 								eq(attempts.orgId, row.orgId),
 								eq(attempts.id, row.failureId),
 								eq(items.version, row.version),
-								sql`NOT EXISTS (SELECT 1 FROM work_events e WHERE e.org_id = ${row.orgId} AND e.attempt_id = ${row.failureId} AND e.event_type = ${LANE_ATTEMPT_GRANTED})`,
+								notExists(
+									db
+										.select({ one: sql`1` })
+										.from(existingEvent)
+										.where(
+											and(
+												eq(existingEvent.orgId, row.orgId),
+												eq(existingEvent.attemptId, row.failureId),
+												eq(existingEvent.eventType, LANE_ATTEMPT_GRANTED),
+											),
+										),
+								),
 								sql`${laneRetryGrants(db)} = 0`,
 							),
 						),
@@ -210,7 +249,17 @@ async function rerouteAfterFailureLimit(
 						and(
 							eq(items.orgId, row.orgId),
 							eq(items.id, row.id),
-							sql`EXISTS (SELECT 1 FROM work_events e WHERE e.org_id = ${row.orgId} AND e.id = ${eventId})`,
+							exists(
+								db
+									.select({ one: sql`1` })
+									.from(existingEvent)
+									.where(
+										and(
+											eq(existingEvent.orgId, row.orgId),
+											eq(existingEvent.id, eventId),
+										),
+									),
+							),
 						),
 					),
 			),
@@ -271,6 +320,8 @@ async function askLaneFailureDecision(
 	const items = coreTable(db, d1WorkItems);
 	const attempts = coreTable(db, d1WorkAttempts);
 	const interactions = coreTable(db, d1WorkInteractions);
+	const existing = alias(interactions, "existing");
+	const owner = alias(coreTable(db, d1OrganizationMembers), "owner");
 	const failedAttempt = and(
 		eq(items.orgId, attempts.orgId),
 		eq(items.id, attempts.workItemId),
@@ -278,15 +329,27 @@ async function askLaneFailureDecision(
 	const eligible = and(
 		laneFailureRetry(db, now),
 		eq(items.accountableOwnerType, "user"),
-		sql`EXISTS (SELECT 1 FROM organization_members AS owner
-			WHERE owner.organization_id = ${items.orgId} AND owner.user_id = ${items.accountableOwnerId}
-			AND owner.status = 'active' AND owner.kind = 'human')`,
+		exists(
+			db
+				.select({ one: sql`1` })
+				.from(owner)
+				.where(
+					and(
+						eq(owner.organizationId, items.orgId),
+						eq(owner.userId, items.accountableOwnerId),
+						eq(owner.status, "active").inlineParams(),
+						eq(owner.kind, "human").inlineParams(),
+					),
+				),
+		),
 	);
 	const decisionId = sql`'lane-failure-decision:' || ${items.id} || ':' || ${items.version}`;
-	const needsDecision = sql`NOT EXISTS (
-		SELECT 1 FROM work_interactions existing
-		WHERE existing.id = ${decisionId}
-	)`;
+	const needsDecision = notExists(
+		db
+			.select({ one: sql`1` })
+			.from(existing)
+			.where(eq(existing.id, decisionId)),
+	);
 	const rows = await db
 		.select({
 			orgId: items.orgId,
@@ -381,16 +444,64 @@ async function releaseReasonlessPlanHolds(
 	limit: number,
 ) {
 	const items = coreTable(db, d1WorkItems);
+	const events = alias(coreTable(db, d1WorkEvents), "e");
+	const comments = alias(coreTable(db, d1WorkItemComments), "c");
+	const attempts = alias(coreTable(db, d1WorkAttempts), "a");
+	const interactions = alias(coreTable(db, d1WorkInteractions), "i");
 	const cutoff = new Date(
 		Date.parse(now) - REASONLESS_PLAN_HOLD_MS,
 	).toISOString();
 	const held = and(
 		planHoldCandidates(db),
 		sql`coalesce(${items.updatedAt}, ${items.createdAt}) <= ${cutoff}`,
-		sql`NOT EXISTS (SELECT 1 FROM work_events e WHERE e.org_id = ${items.orgId} AND e.work_item_id = ${items.id} AND e.occurred_at > ${cutoff})`,
-		sql`NOT EXISTS (SELECT 1 FROM work_item_comments c WHERE c.org_id = ${items.orgId} AND c.work_item_id = ${items.id} AND c.created_at > ${cutoff})`,
-		sql`NOT EXISTS (SELECT 1 FROM work_attempts a WHERE a.org_id = ${items.orgId} AND a.work_item_id = ${items.id} AND (a.outcome IS NULL OR a.finished_at > ${cutoff}))`,
-		sql`NOT EXISTS (SELECT 1 FROM work_interactions i WHERE i.org_id = ${items.orgId} AND i.work_item_id = ${items.id} AND i.status = 'open')`,
+		notExists(
+			db
+				.select({ one: sql`1` })
+				.from(events)
+				.where(
+					and(
+						eq(events.orgId, items.orgId),
+						eq(events.workItemId, items.id),
+						gt(events.occurredAt, cutoff),
+					),
+				),
+		),
+		notExists(
+			db
+				.select({ one: sql`1` })
+				.from(comments)
+				.where(
+					and(
+						eq(comments.orgId, items.orgId),
+						eq(comments.workItemId, items.id),
+						gt(comments.createdAt, cutoff),
+					),
+				),
+		),
+		notExists(
+			db
+				.select({ one: sql`1` })
+				.from(attempts)
+				.where(
+					and(
+						eq(attempts.orgId, items.orgId),
+						eq(attempts.workItemId, items.id),
+						or(isNull(attempts.outcome), gt(attempts.finishedAt, cutoff)),
+					),
+				),
+		),
+		notExists(
+			db
+				.select({ one: sql`1` })
+				.from(interactions)
+				.where(
+					and(
+						eq(interactions.orgId, items.orgId),
+						eq(interactions.workItemId, items.id),
+						eq(interactions.status, "open").inlineParams(),
+					),
+				),
+		),
 		// A live coordinator's hold is its own to release.
 		sql`NOT ${coordinatorSessionLive(db, cutoff)}`,
 	);
@@ -410,17 +521,41 @@ function coordinatorSessionLive(db: DbQueryClient, cutoff: string) {
 	const items = coreTable(db, d1WorkItems);
 	const session = jsonRead(db, items.metadata, ["agentSession"]);
 	const harness = jsonRead(db, items.metadata, ["agentHarness"]);
-	const agentSessions = coreTable(db, d1ExternalAgentSessions);
-	const boardSessions = coreTable(db, d1WorkAgentSessions);
-	return sql`(
-		EXISTS (SELECT 1 FROM ${agentSessions} x WHERE x.organization_id = ${items.orgId}
-			AND x.harness = ${harness} AND x.external_session_key = ${session}
-			AND x.status = 'active' AND x.last_seen_at > ${cutoff})
-		OR EXISTS (SELECT 1 FROM ${boardSessions} b WHERE b.organization_id = ${items.orgId}
-			AND b.harness = ${harness}
-			AND (b.session_key = ${session} OR b.session_key = substr(${session}, length(${harness}) + 2))
-			AND b.state <> 'ended' AND b.last_event_at > ${cutoff})
-	)`;
+	const agent = alias(coreTable(db, d1ExternalAgentSessions), "x");
+	const board = alias(coreTable(db, d1WorkAgentSessions), "b");
+	return sql`(${exists(
+		db
+			.select({ one: sql`1` })
+			.from(agent)
+			.where(
+				and(
+					eq(agent.organizationId, items.orgId),
+					eq(agent.harness, harness),
+					eq(agent.externalSessionKey, session),
+					eq(agent.status, "active").inlineParams(),
+					gt(agent.lastSeenAt, cutoff),
+				),
+			),
+	)} OR ${exists(
+		db
+			.select({ one: sql`1` })
+			.from(board)
+			.where(
+				and(
+					eq(board.organizationId, items.orgId),
+					eq(board.harness, harness),
+					or(
+						eq(board.sessionKey, session),
+						eq(
+							board.sessionKey,
+							sql`substr(${session}, length(${harness}) + 2)`,
+						),
+					),
+					ne(board.state, "ended").inlineParams(),
+					gt(board.lastEventAt, cutoff),
+				),
+			),
+	)})`;
 }
 
 async function releaseOrphanedPlanHolds(
@@ -429,6 +564,7 @@ async function releaseOrphanedPlanHolds(
 	limit: number,
 ) {
 	const items = coreTable(db, d1WorkItems);
+	const attempts = alias(coreTable(db, d1WorkAttempts), "a");
 	const cutoff = new Date(
 		Date.parse(now) - COORDINATOR_HEARTBEAT_MS,
 	).toISOString();
@@ -437,7 +573,18 @@ async function releaseOrphanedPlanHolds(
 		planHoldCandidates(db),
 		sql`${session} IS NOT NULL AND ${jsonRead(db, items.metadata, ["agentHarness"])} IS NOT NULL`,
 		sql`coalesce(${items.updatedAt}, ${items.createdAt}) <= ${cutoff}`,
-		sql`NOT EXISTS (SELECT 1 FROM work_attempts a WHERE a.org_id = ${items.orgId} AND a.work_item_id = ${items.id} AND a.outcome IS NULL)`,
+		notExists(
+			db
+				.select({ one: sql`1` })
+				.from(attempts)
+				.where(
+					and(
+						eq(attempts.orgId, items.orgId),
+						eq(attempts.workItemId, items.id),
+						isNull(attempts.outcome),
+					),
+				),
+		),
 		sql`NOT ${coordinatorSessionLive(db, cutoff)}`,
 	);
 	return releasePlanHolds(db, now, limit, held, (row) => ({
@@ -452,6 +599,13 @@ async function releaseFailedResultHolds(
 	limit: number,
 ) {
 	const items = coreTable(db, d1WorkItems);
+	const attempts = coreTable(db, d1WorkAttempts);
+	const prior = alias(attempts, "prior");
+	const latest = alias(attempts, "latest");
+	const latestAttemptNumber = db
+		.select({ number: max(latest.attemptNumber) })
+		.from(latest)
+		.where(and(eq(latest.orgId, items.orgId), eq(latest.workItemId, items.id)));
 	const held = and(
 		eq(items.disposition, "accepted"),
 		eq(items.dispatchState, "held"),
@@ -460,19 +614,23 @@ async function releaseFailedResultHolds(
 		sql`${jsonRead(db, items.metadata, ["laneDispatch", "reason"])} =
 			'An earlier run already recorded a result for this version of the task, so no agent starts it again.'`,
 		// Match the exact legacy note to the latest canonical Attempt.
-		sql`EXISTS (
-			SELECT 1 FROM work_attempts AS prior
-			WHERE prior.org_id = ${items.orgId} AND prior.work_item_id = ${items.id}
-				AND prior.outcome IN ('failed', 'rejected')
-				AND prior.attempt_number = (
-					SELECT max(latest.attempt_number) FROM work_attempts AS latest
-					WHERE latest.org_id = ${items.orgId} AND latest.work_item_id = ${items.id}
-				)
-				AND ${jsonRead(db, sql`prior.metadata`, ["dispatchVersion"], "number")} = ${items.version} - 1
-				AND ${jsonRead(db, items.metadata, ["laneDispatch", "note"])} =
-					('Admission held: Attempt ' || prior.id || ' already recorded a ' || prior.outcome ||
-					 ' result for Work revision ' || (${items.version} - 1) || '. A new Work revision is dispatched again.')
-		)`,
+		exists(
+			db
+				.select({ one: sql`1` })
+				.from(prior)
+				.where(
+					and(
+						eq(prior.orgId, items.orgId),
+						eq(prior.workItemId, items.id),
+						inArray(prior.outcome, ["failed", "rejected"]).inlineParams(),
+						eq(prior.attemptNumber, latestAttemptNumber),
+						sql`${jsonRead(db, prior.metadata, ["dispatchVersion"], "number")} = ${items.version} - 1`,
+						sql`${jsonRead(db, items.metadata, ["laneDispatch", "note"])} =
+				('Admission held: Attempt ' || ${prior.id} || ' already recorded a ' || ${prior.outcome} ||
+				 ' result for Work revision ' || (${items.version} - 1) || '. A new Work revision is dispatched again.')`,
+					),
+				),
+		),
 	);
 	return releasePlanHolds(
 		db,
