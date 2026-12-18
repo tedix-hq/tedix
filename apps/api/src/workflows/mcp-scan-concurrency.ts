@@ -9,7 +9,15 @@ export async function runMcpScanBatchConcurrently<T>(
 	items: readonly T[],
 	process: (item: T) => Promise<void>,
 ): Promise<void> {
-	await Promise.all(items.map((item) => process(item)));
+	const results = await Promise.allSettled(
+		items.map(async (item) => process(item)),
+	);
+	const errors = results.flatMap((result) =>
+		result.status === "rejected" ? [result.reason] : [],
+	);
+	if (errors.length > 0) {
+		throw new AggregateError(errors, "MCP scan batch failed");
+	}
 }
 
 export function summarizeMcpScanThroughput(input: {

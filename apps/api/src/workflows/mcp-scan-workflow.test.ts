@@ -5,6 +5,32 @@ import {
 	describeUnhealthyApp,
 	summarizeMcpScanCompletion,
 } from "./mcp-scan-batches";
+import { runMcpScanBatchConcurrently } from "./mcp-scan-concurrency";
+
+describe("runMcpScanBatchConcurrently", () => {
+	it("waits for the remaining scan before reporting all failures", async () => {
+		const earlyFailure = new Error("early failure");
+		const lateFailure = new Error("late failure");
+		const remainingScan = Promise.withResolvers<void>();
+		let reported = false;
+		const batch = runMcpScanBatchConcurrently([0, 1], (item) =>
+			item === 0 ? Promise.reject(earlyFailure) : remainingScan.promise,
+		).catch((error: unknown) => {
+			reported = true;
+			return error;
+		});
+
+		// Give an early rejection time to propagate while the second scan is pending.
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		const reportedBeforeLastScan = reported;
+		remainingScan.reject(lateFailure);
+
+		const failure = await batch;
+		expect(reportedBeforeLastScan).toBe(false);
+		expect(failure).toBeInstanceOf(AggregateError);
+		expect(failure).toMatchObject({ errors: [earlyFailure, lateFailure] });
+	});
+});
 
 describe("catalogBaseAppAutoSyncEnabled", () => {
 	it("preserves explicit manual sync in object and serialized settings", () => {
