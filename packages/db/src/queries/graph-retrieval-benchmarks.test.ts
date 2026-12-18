@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "../client";
 import type {
 	GraphBenchmarkAggregateMetrics,
@@ -428,6 +428,15 @@ describe("locked D1 graph benchmark ledger", () => {
 				)
 				.run(),
 		).toThrow(/definition is immutable/);
+	});
+
+	it("rethrows the batch error when no runs exist for the pair", async () => {
+		const { db } = fixture();
+		await seedLockedSuite(db);
+		const batchError = new Error("Batch timed out");
+		vi.spyOn(db, "batch").mockRejectedValueOnce(batchError);
+
+		await expect(startPair(db, "pair-timeout")).rejects.toBe(batchError);
 	});
 
 	it("rolls back pair creation when either variant conflicts", async () => {

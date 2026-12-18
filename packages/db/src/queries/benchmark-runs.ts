@@ -145,7 +145,7 @@ export async function startGraphRetrievalBenchmarkRunPair(
 			throw new Error("Atomic run-pair insert returned an incomplete pair");
 		}
 		return { baselineRun, graphRun };
-	} catch {
+	} catch (error) {
 		const existing = await db
 			.select()
 			.from(graphRetrievalBenchmarkRuns)
@@ -159,6 +159,9 @@ export async function startGraphRetrievalBenchmarkRunPair(
 				),
 			)
 			.limit(2);
+		if (existing.length === 0) {
+			throw error;
+		}
 		const baselineRun = existing.find((run) => run.variant === "baseline");
 		const graphRun = existing.find((run) => run.variant === "graph");
 		if (
