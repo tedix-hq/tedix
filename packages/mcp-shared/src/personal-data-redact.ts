@@ -146,12 +146,19 @@ function redactValue(
 	}
 	const out: Record<string, unknown> = {};
 	for (const [key, child] of Object.entries(value)) {
-		out[uniqueKey(out, redactPersonalDataText(key))] = redactValue(
+		const redactedKey = uniqueKey(out, redactPersonalDataText(key));
+		const redactedChild = redactValue(
 			child,
 			seen,
 			depth + 1,
 			personalField || isPersonalDataField(key),
 		);
+		Object.defineProperty(out, redactedKey, {
+			value: redactedChild,
+			enumerable: true,
+			configurable: true,
+			writable: true,
+		});
 	}
 	seen.delete(value);
 	return out;

@@ -28,4 +28,16 @@ describe("structured payloads", () => {
 			tags: ["vip", "callback [REDACTED]"],
 		});
 	});
+
+	it("preserves __proto__ as an own JSON field and redacts its contents", () => {
+		const data = JSON.parse(
+			'{"__proto__":{"a":"x","email":"jane@example.com"}}',
+		);
+		const redacted = redactPersonalDataValue(data);
+
+		expect(Object.getPrototypeOf(redacted)).toBe(Object.prototype);
+		expect(JSON.stringify(redacted)).toBe(
+			'{"__proto__":{"a":"x","email":"[REDACTED]"}}',
+		);
+	});
 });
