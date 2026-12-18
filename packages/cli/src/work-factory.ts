@@ -10,8 +10,8 @@ import { mutationCallable } from "./work-identity";
 import { quoteArgument } from "./work-ledger-queries";
 import { resolveWorkItemId } from "./work-list-queries";
 import { boardCall } from "./work-native";
+import { fail, ok } from "./work-output";
 import { renderWorkItemReadError } from "./work-queries";
-import { fail, ok } from "./work-render";
 
 function structuredFactoryInput(
 	ctx: WorkContext,

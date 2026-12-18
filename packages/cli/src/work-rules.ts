@@ -17,7 +17,7 @@ import { cyan, dim, green } from "./format-colors";
 import type { WorkContext } from "./work";
 import { boardCall } from "./work-native";
 import { resolveWorkItemId } from "./work-list-queries";
-import { fail, ok } from "./work-render";
+import { fail, ok } from "./work-output";
 
 const MAX_CHANGES = 500;
 const MAX_ADDED = 4000;

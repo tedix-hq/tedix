@@ -20,7 +20,7 @@ import {
 	isAttemptRefusal,
 } from "./lease-renewer";
 import { boardCall } from "./work-native";
-import { fail, ok } from "./work-render";
+import { fail, ok } from "./work-output";
 import { resolveWorkItemId } from "./work-list-queries";
 import { parseObjectArgument } from "./option-values";
 import type { WorkContext } from "./work";

@@ -8,7 +8,7 @@ import type { WorkContext } from "./work";
 import { type BoardError, mutationCallable } from "./work-identity";
 import { resolveWorkItemId } from "./work-list-queries";
 import { boardCall } from "./work-native";
-import { fail, ok } from "./work-render";
+import { fail, ok } from "./work-output";
 
 type Call = (
 	tool: string,

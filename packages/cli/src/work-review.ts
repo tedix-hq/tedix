@@ -1,7 +1,7 @@
 import { green } from "./format-colors";
 import { mutationCallable, ownerActionHint } from "./work-identity";
 import { boardCall } from "./work-native";
-import { fail, ok } from "./work-render";
+import { fail, ok } from "./work-output";
 import { resolveWorkItemId } from "./work-list-queries";
 import type { WorkContext } from "./work";
 

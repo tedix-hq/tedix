@@ -3,7 +3,7 @@ import { postComment } from "./work-collaboration";
 import { oauthHarnessGuard, resolveAgentSession } from "./work-identity";
 import { resolveWorkItemId } from "./work-list-queries";
 import { boardCall } from "./work-native";
-import { fail, ok } from "./work-render";
+import { fail, ok } from "./work-output";
 import type { WorkContext } from "./work";
 
 export async function workAuthorizeBlog(

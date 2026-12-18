@@ -8,7 +8,8 @@ import { UUID_RE } from "./work-identity";
 import { resolveWorkItemId } from "./work-list-queries";
 import { boardCall } from "./work-native";
 import { getWorkItem } from "./work-queries";
-import { fail, ok, truncate } from "./work-render";
+import { truncate } from "./work-format";
+import { fail, ok } from "./work-output";
 import type { WorkContext } from "./work";
 
 const HANDOFF_ENV_TO_CLEAR = [

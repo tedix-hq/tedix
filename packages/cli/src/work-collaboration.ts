@@ -11,7 +11,8 @@ import {
 } from "./work-identity";
 import { resolveWorkItemId } from "./work-list-queries";
 import { boardCall } from "./work-native";
-import { fail, ok, itemsFromList } from "./work-render";
+import { itemsFromList } from "./work-list-rows";
+import { fail, ok } from "./work-output";
 import type { WorkContext } from "./work";
 
 /**

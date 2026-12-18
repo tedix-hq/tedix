@@ -18,10 +18,9 @@ import type { WorkContext } from "./work";
 import { isUuid, type BoardResult } from "./work-identity";
 import { resolveWorkItemId, workLimit } from "./work-list-queries";
 import { boardCall } from "./work-native";
+import { itemsFromList } from "./work-list-rows";
+import { fail, ok } from "./work-output";
 import {
-	fail,
-	itemsFromList,
-	ok,
 	renderWorkAttemptsTable,
 	renderWorkComments,
 	renderWorkEventsTable,

@@ -7,7 +7,7 @@ import type { WorkContext } from "./work";
 import { isUuid } from "./work-identity";
 import { boardCall } from "./work-native";
 import { nativeBootstrap } from "./work-native-catalog";
-import { fail, ok } from "./work-render";
+import { fail, ok } from "./work-output";
 
 /** Explicit safe-point read; retrieval never acknowledges a guardian request. */
 export async function workCheckpoint(

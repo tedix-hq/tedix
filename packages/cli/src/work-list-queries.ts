@@ -17,15 +17,13 @@ import {
 	workExecutorArg,
 } from "./work-identity";
 import { boardCall } from "./work-native";
+import { dispositionPaint, truncate } from "./work-format";
+import { itemsFromList } from "./work-list-rows";
+import { fail, ok } from "./work-output";
 import {
-	dispositionPaint,
-	fail,
-	itemsFromList,
-	ok,
 	renderReadinessCounts,
 	renderWorkItemsTable,
 	terminalWidth,
-	truncate,
 } from "./work-render";
 import { waitingFor } from "./work-waiting";
 

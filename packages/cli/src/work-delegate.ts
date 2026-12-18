@@ -25,7 +25,9 @@ import {
 	assertCreateSelectors,
 	expiresToIso,
 } from "./work-queries";
-import { fail, ok, truncate, itemsFromList } from "./work-render";
+import { truncate } from "./work-format";
+import { itemsFromList } from "./work-list-rows";
+import { fail, ok } from "./work-output";
 import type { WorkContext } from "./work";
 
 const DELEGATION_EXPIRES = "14d";

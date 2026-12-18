@@ -6,7 +6,7 @@ import { stripControlChars } from "./terminal";
 import type { WorkContext } from "./work";
 import { LIST_PAGE_SIZE, listBoardPage, projectArg } from "./work-list-queries";
 import { boardCall } from "./work-native";
-import { fail, ok } from "./work-render";
+import { fail, ok } from "./work-output";
 
 export async function workHealth(
 	ctx: WorkContext,

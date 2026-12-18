@@ -32,16 +32,11 @@ import {
 	resolveWorkItemId,
 } from "./work-list-queries";
 import { boardCall } from "./work-native";
-import {
-	fail,
-	ok,
-	truncate,
-	itemsFromList,
-	dispositionPaint,
-	renderContextBrief,
-	contextBriefJson,
-	renderWorkActivity,
-} from "./work-render";
+import { contextBriefJson, renderContextBrief } from "./work-context-render";
+import { dispositionPaint, truncate } from "./work-format";
+import { itemsFromList } from "./work-list-rows";
+import { fail, ok } from "./work-output";
+import { renderWorkActivity } from "./work-render";
 
 /** Read the comments, ownership, and metadata used by CLI Work commands. */
 export async function getWorkItem(

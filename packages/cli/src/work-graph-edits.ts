@@ -17,7 +17,7 @@ import {
 	WORK_EXIT_FAIL,
 } from "./work-identity";
 import { boardCall } from "./work-native";
-import { fail, ok } from "./work-render";
+import { fail, ok } from "./work-output";
 import { expiresToIso } from "./work-queries";
 import { resolveWorkItemId } from "./work-list-queries";
 import type { WorkContext } from "./work";

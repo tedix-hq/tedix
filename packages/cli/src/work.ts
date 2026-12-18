@@ -44,7 +44,7 @@ import {
 } from "./work-queries";
 import { workHealth, workPortfolio } from "./work-portfolio";
 import { workFind, workList, WorkPrefixLookupError } from "./work-list-queries";
-import { fail } from "./work-render";
+import { fail, type WorkOutputContext } from "./work-output";
 import {
 	workEvidence,
 	workAttempts,
@@ -223,8 +223,7 @@ export interface WorkOptions {
 	cursor?: string;
 }
 
-export interface WorkContext {
-	errorWorkItemId?: string;
+export interface WorkContext extends WorkOutputContext {
 	recordScope?: (scope: {
 		projectId?: string;
 		workItemId: string;
@@ -248,8 +247,6 @@ export interface WorkContext {
 	/** Optional cancellation from the invoking host. */
 	signal?: AbortSignal;
 	color: ColorMode;
-	json: boolean;
-	onJsonSuccess?: (value: unknown) => void;
 	workspace: string;
 	/** Resolved credential source (`stored-login:*`, `external-agent:*`, ...). */
 	authSource?: string;

@@ -4,7 +4,8 @@ import type { WorkContext } from "./work";
 import { mutationCallable } from "./work-identity";
 import { projectArg } from "./work-list-queries";
 import { boardCall } from "./work-native";
-import { fail, itemsFromList, ok } from "./work-render";
+import { itemsFromList } from "./work-list-rows";
+import { fail, ok } from "./work-output";
 
 export async function workEpicChange(
 	ctx: WorkContext,
