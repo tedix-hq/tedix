@@ -83,6 +83,6 @@ const load = (h: never) =>
 			"tedi-1",
 			"org-1",
 		),
-		{ enabled: true, botToken: "plain" },
+		{ enabled: true, botToken: "123:SECRET" },
 	);
 }

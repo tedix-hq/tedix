@@ -131,7 +131,7 @@ function admission(selected = true) {
 	};
 }
 const author = {
-	userId: "alice",
+	userId: "1001",
 	userName: "alice",
 	fullName: "Alice",
 	isMe: false,
@@ -247,7 +247,7 @@ function telegram(
 	assert.equal(bot.models, 0);
 	const listed = telegram(true, () => ({
 		dmPolicy: "allowlist",
-		allowFrom: ["@alice"],
+		allowFrom: ["1001"],
 	}));
 	await listed.accept();
 	assert.deepEqual(listed.trusts, ["trusted"]);

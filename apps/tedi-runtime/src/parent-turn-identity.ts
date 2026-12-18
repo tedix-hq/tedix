@@ -71,12 +71,14 @@ export const parentTurnIdentity = {
 				typeof channels === "string" ? JSON.parse(channels) : channels;
 			const stored = (parsed as { telegram?: TelegramChannelLike } | null)
 				?.telegram;
+			// A token never comes from the channels column, even a stale copy.
+			const { botToken: _stale, ...config } = stored ?? {};
 			if (pilot) {
-				return { ...stored, tokenAuthority: "owner_local" };
+				return { ...config, tokenAuthority: "owner_local" };
 			}
 			if (!stored) return null;
 			// Only the runtime sets the owner-local marker.
-			const { tokenAuthority: _marker, ...telegram } = stored;
+			const { tokenAuthority: _marker, ...telegram } = config;
 			// The token lives encrypted in `tedi_secrets`; the channels column
 			// never holds it. A missing secret leaves Telegram off.
 			const encrypted = await getTediRuntimeEncryptedSecret(

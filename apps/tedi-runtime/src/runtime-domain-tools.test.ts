@@ -35,7 +35,9 @@ const options = { toolCallId: "domain-test", messages: [] };
 					return key.endsWith("missing")
 						? null
 						: {
-								text: async () => "abcdef",
+								arrayBuffer: async () =>
+									new TextEncoder().encode("abcdef").buffer,
+								size: 6,
 								customMetadata: { source: "example" },
 							};
 				},
