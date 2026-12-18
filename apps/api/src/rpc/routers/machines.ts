@@ -486,7 +486,7 @@ const exportStateProcedure = os.exportState
 		const pilot = organizationMachinePilot(context.env, orgId);
 		if (!pilot)
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.PRECONDITION_FAILED,
 				"This organization does not keep machine state in its own store",
 			);
 		return pilot.organizationMachineStateExport({ orgId });

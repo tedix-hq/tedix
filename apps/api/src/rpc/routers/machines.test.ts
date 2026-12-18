@@ -1106,6 +1106,10 @@ describe("listing machine tool calls", () => {
 		}
 		// An owner is let in, but this organization has no store of its own here.
 		await refuses(
+			f.person("owner-subject").machines.exportState({}),
+			"PRECONDITION_FAILED",
+		);
+		await refuses(
 			f.person("owner-subject").machines.restoreState(restore),
 			"BAD_REQUEST",
 		);
