@@ -593,8 +593,12 @@ describe("workspace app supervisor in workerd", () => {
 		await vi.waitFor(async () =>
 			expect(
 				await runInDurableObject(stub, async (_instance, state) => {
-					const pending = await state.storage.get(`app-tail:${tailId}`);
-					return Boolean(pending) && (await state.storage.getAlarm()) !== null;
+					const pending = await state.storage.get<{ failures?: number }>(
+						`app-tail:${tailId}`,
+					);
+					return (
+						pending?.failures === 1 && (await state.storage.getAlarm()) !== null
+					);
 				}),
 			).toBe(true),
 		);
@@ -611,6 +615,46 @@ describe("workspace app supervisor in workerd", () => {
 				),
 			).toBeUndefined(),
 		);
+	});
+	it("drops refused or exhausted traces and still delivers later ones", async () => {
+		const stub = createHost();
+		await call(stub);
+		const trace = {
+			organizationId: "fictional-org",
+			workspaceId: hostWorkspaces.get(stub)!,
+			gadgetId,
+			revisionId,
+		};
+		const rows = {
+			"app-tail:0-refused": {
+				...trace,
+				tailId: "0-refused",
+				events: [{ outcome: "fixture_rejected" }],
+			},
+			"app-tail:1-exhausted": {
+				...trace,
+				tailId: "1-exhausted",
+				failures: 4,
+				events: [{ outcome: "fixture_unavailable" }],
+			},
+			"app-tail:2-ok": {
+				...trace,
+				tailId: "2-ok",
+				events: [{ outcome: "ok" }],
+			},
+		};
+		await runInDurableObject(stub, async (_instance, state) => {
+			await state.storage.delete([
+				...(await state.storage.list({ prefix: "app-tail:" })).keys(),
+			]);
+			await state.storage.put(rows);
+		});
+		await runDurableObjectAlarm(stub);
+		expect(
+			await runInDurableObject(stub, async (_instance, state) => [
+				...(await state.storage.list({ prefix: "app-tail:" })).keys(),
+			]),
+		).toEqual([]);
 	});
 });
 

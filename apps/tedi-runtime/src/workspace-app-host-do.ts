@@ -17,7 +17,11 @@ import {
 	loadAppRuntimeWorker,
 	appRuntimePermission,
 } from "@tedix/api-contract/utils/app-runtime";
-import { callRpc, serviceBindingFetch } from "@tedix/api-client/internal";
+import {
+	callRpc,
+	RpcCallError,
+	serviceBindingFetch,
+} from "@tedix/api-client/internal";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { withDynamicWorkerLoaderDiagnostics } from "@tedix/tedi-codemode-core/model-authored-code-loader";
 import type { WorkspaceOutputRead } from "./workspace-app-output-read";
@@ -48,6 +52,9 @@ interface PendingAppTrace {
 	revisionId: string;
 	events: JsonValue[];
 }
+/** Transient delivery failures a queued trace may have before it is dropped. */
+const MAX_TAIL_DELIVERY_FAILURES = 5;
+type StoredAppTrace = PendingAppTrace & { failures?: number };
 
 export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 	#calls = new Map<string, Promise<unknown>>();
@@ -151,11 +158,11 @@ export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 		}));
 	}
 	async #drainTails() {
-		const pending = await this.ctx.storage.list<PendingAppTrace>({
+		const pending = await this.ctx.storage.list<StoredAppTrace>({
 			prefix: "app-tail:",
 			limit: 50,
 		});
-		for (const [key, trace] of pending) {
+		for (const [key, { failures = 0, ...trace }] of pending) {
 			try {
 				await callRpc(["osAppRuntime", "recordTail"], trace, {
 					apiUrl: "https://api",
@@ -166,7 +173,24 @@ export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 					},
 				});
 				await this.ctx.storage.delete(key);
-			} catch {
+			} catch (error) {
+				// A trace the API refuses, or one that keeps failing, must not hold back later traces.
+				const status = error instanceof RpcCallError ? error.status : 0;
+				const refused =
+					status >= 400 && status < 500 && status !== 408 && status !== 429;
+				if (refused || failures + 1 >= MAX_TAIL_DELIVERY_FAILURES) {
+					console.warn("workspace_app_trace_dropped", {
+						tailId: trace.tailId,
+						gadgetId: trace.gadgetId,
+						revisionId: trace.revisionId,
+						status,
+						failures: failures + 1,
+						error: error instanceof Error ? error.message : String(error),
+					});
+					await this.ctx.storage.delete(key);
+					continue;
+				}
+				await this.ctx.storage.put(key, { ...trace, failures: failures + 1 });
 				await this.ctx.storage.setAlarm(Date.now() + 60000);
 				return false;
 			}

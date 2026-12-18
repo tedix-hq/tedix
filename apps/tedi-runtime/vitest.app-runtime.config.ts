@@ -43,6 +43,12 @@ export default defineConfig({
 						}
 						if (
 							body.json?.events?.some(
+								(event) => event.outcome === "fixture_rejected",
+							)
+						)
+							return new Response("Rejected", { status: 400 });
+						if (
+							body.json?.events?.some(
 								(event) =>
 									event.outcome === "fixture_unavailable" ||
 									event.logs?.some((log) =>
