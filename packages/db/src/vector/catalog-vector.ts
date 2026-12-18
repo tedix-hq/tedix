@@ -381,6 +381,9 @@ export async function bulkUpsertCatalogApps(
 // Search Operations
 // ============================================================================
 
+// The Workers binding rejects max_num_results above 50.
+export const CATALOG_SEARCH_MAX_RESULTS = 50;
+
 /**
  * Semantic search across catalog apps.
  * Uses AI Search hybrid retrieval (vector + keyword) with reranking.
@@ -390,8 +393,7 @@ export async function searchCatalogApps(
 	query: string,
 	options: CatalogSearchOptions = {},
 ): Promise<CatalogSearchResult[]> {
-	// The Workers binding rejects max_num_results above 50.
-	const topK = Math.min(options.topK ?? 20, 50);
+	const topK = Math.min(options.topK ?? 20, CATALOG_SEARCH_MAX_RESULTS);
 	const filters = buildCatalogFilter(options);
 
 	console.log(

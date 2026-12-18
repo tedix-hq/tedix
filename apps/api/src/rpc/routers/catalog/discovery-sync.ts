@@ -21,7 +21,10 @@ import {
 	getRecentAppCatalogSyncLogs,
 	updateAppCatalogSyncLog,
 } from "@tedix/db/queries/catalog/sync-logs";
-import { createCatalogVectorClient } from "@tedix/db/vector/catalog";
+import {
+	CATALOG_SEARCH_MAX_RESULTS,
+	createCatalogVectorClient,
+} from "@tedix/db/vector/catalog";
 import { releaseOnExit } from "@tedix/worker-kit/rpc-lifetime";
 import { getCatalogAppBySlugWithRelations } from "@tedix/db/queries/catalog/list-with-relations";
 import {
@@ -154,7 +157,7 @@ export const listCatalog = browseCatalogOs.list
 		const normalizedSearch = input.search?.trim() ?? "";
 		let semanticMatches: Array<{ id: string; score: number }> | undefined;
 		let semanticSearchMs: number | undefined;
-		if (normalizedSearch) {
+		if (normalizedSearch && offset < CATALOG_SEARCH_MAX_RESULTS) {
 			const startedAt = Date.now();
 			let vectorClient: ReturnType<typeof createCatalogVectorClient> = null;
 			try {
@@ -166,7 +169,10 @@ export const listCatalog = browseCatalogOs.list
 						{
 							source: input.source,
 							connectorType: input.connectorType,
-							topK: Math.max(40, offset + limit * 2),
+							topK: Math.min(
+								CATALOG_SEARCH_MAX_RESULTS,
+								Math.max(40, offset + limit * 2),
+							),
 						},
 					);
 				} else {
