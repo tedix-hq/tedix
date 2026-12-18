@@ -41,6 +41,7 @@ import { SpendLimitDialog } from "./coding-models-usage-tab";
 import { CodingWorkDialog } from "./coding-models-coding-work-dialog";
 import { RemoveProviderDialog } from "./coding-models-remove-dialog";
 import { CodingModelRouting } from "./coding-model-routing";
+import { ProvidersStatusSummary } from "./coding-models-status-summary";
 import type { CodingModels } from "./use-coding-models";
 
 export function CodingModelsList({
@@ -242,12 +243,13 @@ export function CodingModelsList({
 							<AlertDescription>{message}</AlertDescription>
 						</Alert>
 					)}
-					<CodingModelRouting
-						policy={policy}
-						canEdit={canEdit}
-						busy={save.isPending}
-						chatCatalog={chatCatalog}
-						commit={commit}
+					<ProvidersStatusSummary
+						rows={rows.map(({ id, provider, status }) => ({
+							id,
+							name: provider.name,
+							status,
+						}))}
+						onReview={(id) => openDetails(id)}
 					/>
 					<ListState
 						query={policyQuery}
@@ -278,6 +280,13 @@ export function CodingModelsList({
 							</ul>
 						</Surface>
 					</ListState>
+					<CodingModelRouting
+						policy={policy}
+						canEdit={canEdit}
+						busy={save.isPending}
+						chatCatalog={chatCatalog}
+						commit={commit}
+					/>
 				</ListLayout>
 			</TabsContent>
 			<Sheet

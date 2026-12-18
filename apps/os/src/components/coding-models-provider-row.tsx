@@ -1,14 +1,8 @@
-import { Info } from "@phosphor-icons/react";
 import { type RunnerProvider } from "@tedix/api-contract/schemas/runner-providers";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
-import {
-	Popover,
-	PopoverContent,
-	PopoverTrigger,
-} from "@/components/kumo/popover";
-import { Surface } from "@/components/kumo/surface";
 import { Switch } from "@/components/kumo/switch";
+import { SettingsRow } from "@/components/kumo/settings-row";
 import { Text } from "@/components/kumo/text";
 import { formatUsd } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
@@ -39,42 +33,21 @@ export function TedixCreditsRow({
 	onChange: (on: boolean) => void;
 }) {
 	return (
-		<Surface className="flex items-center justify-between gap-3 px-4 py-3">
-			<span className="flex min-w-0 items-center gap-2">
-				<Text as="span" weight="medium">
-					Tedix credits
-				</Text>
-				<Popover>
-					<PopoverTrigger
-						render={
-							<Button
-								size="icon-xs"
-								variant="ghost"
-								aria-label="What Tedix credits pay for"
-							/>
-						}
-					>
-						<Info aria-hidden size={14} />
-					</PopoverTrigger>
-					<PopoverContent className="max-w-80 p-3" align="start">
-						<Text role="caption">
-							{off
-								? "Tedix runs no AI billed to your credits. Chat answers through Claude Code signed in on each person's own computer, and waits while that computer is offline. Other AI features need your own key or gateway."
-								: "Tedix may run AI for this organization and bill it to your credits. Turn this off to use only your own subscriptions, keys and gateways."}
-						</Text>
-					</PopoverContent>
-				</Popover>
-				<Text as="span" role="caption" tone="secondary">
-					{off ? "Off" : "On"}
-				</Text>
-			</span>
+		<SettingsRow
+			title="Tedix credits"
+			description={
+				off
+					? "Off. Nothing is billed to your credits. Chat uses Claude Code on each person's own computer and waits while it is offline; other AI features need your own key or gateway."
+					: "On. Tedix may run AI for this organization and bill it to your credits. Turn off to use only your own subscriptions, keys and gateways."
+			}
+		>
 			<Switch
 				aria-label="Tedix credits"
 				checked={!off}
 				disabled={!canEdit || busy}
 				onCheckedChange={(checked) => onChange(checked === true)}
 			/>
-		</Surface>
+		</SettingsRow>
 	);
 }
 
@@ -97,45 +70,23 @@ export function ProviderFallbackRow({
 	onChange: (tedixIncluded: boolean) => void;
 }) {
 	return (
-		<Surface className="flex items-center justify-between gap-3 px-4 py-3">
-			<span className="flex min-w-0 items-center gap-2">
-				<Text as="span" weight="medium">
-					Fall back to Tedix included
-				</Text>
-				<Popover>
-					<PopoverTrigger
-						render={
-							<Button
-								size="icon-xs"
-								variant="ghost"
-								aria-label="What falling back to Tedix included does"
-							/>
-						}
-					>
-						<Info aria-hidden size={14} />
-					</PopoverTrigger>
-					<PopoverContent className="max-w-80 p-3" align="start">
-						<Text role="caption">
-							{creditsOff
-								? "Tedix credits are off, so a failing own key or gateway always stops the call."
-								: tedixIncluded
-									? "When your own key or gateway fails, the call moves to a model Tedix runs and bills to your credits. Each switch is recorded with who paid before and after."
-									: "When your own key or gateway fails, the call stops with the reason and nothing is billed to your Tedix credits. Turn this on to let it move to a model Tedix runs."}{" "}
-							A call that Tedix pays for never moves to your own key or gateway.
-						</Text>
-					</PopoverContent>
-				</Popover>
-				<Text as="span" role="caption" tone="secondary">
-					{tedixIncluded && !creditsOff ? "On" : "Own providers only"}
-				</Text>
-			</span>
+		<SettingsRow
+			title="Fall back to Tedix included"
+			description={
+				creditsOff
+					? "Unavailable while Tedix credits are off. A failing own key or gateway stops the call."
+					: tedixIncluded
+						? "On. When your own key or gateway fails, the call moves to a model Tedix runs and is billed to your credits."
+						: "Off. When your own key or gateway fails, the call stops and nothing is billed to your credits."
+			}
+		>
 			<Switch
 				aria-label="Fall back to Tedix included"
 				checked={tedixIncluded && !creditsOff}
 				disabled={!canEdit || busy || creditsOff}
 				onCheckedChange={(checked) => onChange(checked === true)}
 			/>
-		</Surface>
+		</SettingsRow>
 	);
 }
 

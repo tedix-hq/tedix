@@ -65,6 +65,13 @@ import { connectionsOverviewQueryOptions } from "@/lib/query-options/connections
 import { osQueryKeys } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
 import { NetworkBoundarySection } from "@/components/network-boundary-section";
+import { ConnectionsStatusSummary } from "@/components/connections-status-summary";
+import {
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
+import { PageSection } from "@/components/kumo/page";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { useConnectionsWebMcp } from "@/components/use-connections-webmcp";
 import { AddMcpServerDialog } from "@/components/connections-add-mcp-dialog";
@@ -387,15 +394,6 @@ export function AdminConnectionsPage({
 				</Alert>
 			)}
 
-			{scope === "organization" &&
-			!showAccess &&
-			operationalContext.data?.organization.id ? (
-				<NetworkBoundarySection
-					organizationId={operationalContext.data.organization.id}
-					canManage={canManageConnections}
-				/>
-			) : null}
-
 			{actionError && (
 				<Alert variant="destructive">
 					<AlertTitle>The last action failed</AlertTitle>
@@ -424,9 +422,19 @@ export function AdminConnectionsPage({
 					</AlertDescription>
 				</Alert>
 			)}
-			{scope === "organization" && !showAccess && canManageConnections ? (
-				<ProviderAuditPanel />
-			) : null}
+			{!showAccess && (
+				<ConnectionsStatusSummary
+					rows={inventory}
+					canManage={canManageRow}
+					onFix={(row, action) => {
+						if (!canManageRow(row)) return;
+						setReviewedProvider(row.provider);
+						setPendingConnect(
+							action === "reconnect" ? { ...row, reconnect: true } : row,
+						);
+					}}
+				/>
+			)}
 			{showAccess ? (
 				<ConnectionAccountAccess />
 			) : (
@@ -580,6 +588,28 @@ export function AdminConnectionsPage({
 					</ListLayout>
 				</ListState>
 			)}
+
+			{scope === "organization" &&
+			!showAccess &&
+			operationalContext.data?.organization.id ? (
+				<PageSection aria-label="Advanced">
+					<Collapsible>
+						<CollapsibleDefaultTrigger>
+							Advanced: network boundary
+							{canManageConnections ? " and setup audit" : ""}
+						</CollapsibleDefaultTrigger>
+						<CollapsibleDefaultContent>
+							<div className="mt-2 flex flex-col gap-6">
+								<NetworkBoundarySection
+									organizationId={operationalContext.data.organization.id}
+									canManage={canManageConnections}
+								/>
+								{canManageConnections ? <ProviderAuditPanel /> : null}
+							</div>
+						</CollapsibleDefaultContent>
+					</Collapsible>
+				</PageSection>
+			) : null}
 
 			<PendingConnectDialog
 				pendingConnect={pendingConnect}

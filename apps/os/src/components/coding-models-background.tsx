@@ -7,8 +7,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/kumo/select";
-import { Surface } from "@/components/kumo/surface";
-import { Text } from "@/components/kumo/text";
+import { SettingsRow } from "@/components/kumo/settings-row";
 import { type ModelCatalogModel } from "@tedix/api-contract/schemas/model-catalog-projection";
 
 export function BackgroundModelField({
@@ -29,13 +28,10 @@ export function BackgroundModelField({
 			servesBackgroundModel(policy, model.provider),
 	);
 	return (
-		<Surface className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-			<div>
-				<Text weight="medium">Background model</Text>
-				<Text role="caption" tone="secondary">
-					Used for chat titles, default routing, and conversation summaries.
-				</Text>
-			</div>
+		<SettingsRow
+			title="Background model"
+			description="Used for chat titles, default routing, and conversation summaries."
+		>
 			<Select
 				value={policy.backgroundModelRef ?? ""}
 				disabled={disabled}
@@ -66,6 +62,6 @@ export function BackgroundModelField({
 					))}
 				</SelectContent>
 			</Select>
-		</Surface>
+		</SettingsRow>
 	);
 }
