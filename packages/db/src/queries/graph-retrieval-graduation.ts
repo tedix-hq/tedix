@@ -11,13 +11,13 @@ import {
 	graphRetrievalGraduationEvaluations as schemaGraphRetrievalGraduationEvaluations,
 } from "../schema/graph-retrieval-benchmarks";
 import {
-	comparePairedGraphRetrievalCases,
 	evaluateGraphRetrievalGraduation,
 	type GraphRetrievalGraduationMode,
 	type GraphRetrievalGraduationPolicy,
 	type GraphRetrievalGraduationResult,
-	matchesCertifiedGraphBenchmarkProjectionSnapshot,
-} from "./graph-retrieval-benchmark-scorer";
+} from "./graph-retrieval-benchmark-scorer/graduation";
+import { comparePairedGraphRetrievalCases } from "./graph-retrieval-benchmark-scorer/metrics";
+import { matchesCertifiedGraphBenchmarkProjectionSnapshot } from "./graph-retrieval-benchmark-scorer/projection";
 import { listGraphRetrievalBenchmarkResults } from "./benchmark-results";
 import { GraphRetrievalBenchmarkError } from "./benchmark-suites";
 

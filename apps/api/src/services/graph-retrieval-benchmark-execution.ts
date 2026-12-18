@@ -7,7 +7,7 @@ import {
 	isEligiblePathGraphRetrievalBenchmarkCase,
 	listGraphRetrievalBenchmarkCases,
 } from "@tedix/db/queries/benchmark-suites";
-import { matchesCertifiedGraphBenchmarkProjectionSnapshot } from "@tedix/db/queries/graph-retrieval-benchmark-scorer";
+import { matchesCertifiedGraphBenchmarkProjectionSnapshot } from "@tedix/db/queries/graph-retrieval-benchmark-scorer/projection";
 import {
 	completeEligibleGraphRetrievalBenchmarkRunPair,
 	getGraphRetrievalBenchmarkRun,

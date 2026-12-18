@@ -17,10 +17,8 @@ import {
 	listGraphRetrievalBenchmarkCases,
 } from "./benchmark-suites";
 import { listGraphRetrievalBenchmarkResults } from "./benchmark-results";
-import {
-	aggregateGraphRetrievalCases,
-	matchesCertifiedGraphBenchmarkProjectionSnapshot,
-} from "./graph-retrieval-benchmark-scorer";
+import { aggregateGraphRetrievalCases } from "./graph-retrieval-benchmark-scorer/metrics";
+import { matchesCertifiedGraphBenchmarkProjectionSnapshot } from "./graph-retrieval-benchmark-scorer/projection";
 
 export async function completeGraphRetrievalBenchmarkRun(
 	db: DbClient,

@@ -8,12 +8,14 @@ import type {
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
-	EXACT_RETRIEVAL_ONLY_CASE_THRESHOLDS,
 	type CanonicalBenchmarkFact,
-	evaluateGraphRetrievalGraduation,
-	scoreGraphRetrievalCase,
 	validateCanonicalGraphPath,
-} from "./graph-retrieval-benchmark-scorer";
+} from "./graph-retrieval-benchmark-scorer/canonical-graph";
+import {
+	EXACT_RETRIEVAL_ONLY_CASE_THRESHOLDS,
+	scoreGraphRetrievalCase,
+} from "./graph-retrieval-benchmark-scorer/case-scoring";
+import { evaluateGraphRetrievalGraduation } from "./graph-retrieval-benchmark-scorer/graduation";
 import { recordGraphRetrievalBenchmarkResult } from "./benchmark-results";
 import { startGraphRetrievalBenchmarkRunPair } from "./benchmark-runs";
 import {

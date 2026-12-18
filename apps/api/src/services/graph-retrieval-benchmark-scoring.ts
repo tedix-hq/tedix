@@ -5,7 +5,7 @@ import { recordGraphRetrievalBenchmarkResult } from "@tedix/db/queries/benchmark
 import {
 	EXACT_RETRIEVAL_ONLY_CASE_THRESHOLDS,
 	scoreGraphRetrievalCase,
-} from "@tedix/db/queries/graph-retrieval-benchmark-scorer";
+} from "@tedix/db/queries/graph-retrieval-benchmark-scorer/case-scoring";
 import { getGraphRetrievalBenchmarkRun } from "@tedix/db/queries/graph-retrieval-benchmarks";
 import {
 	evaluateStoredGraphRetrievalGraduation,
