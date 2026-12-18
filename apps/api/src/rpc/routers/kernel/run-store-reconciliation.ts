@@ -32,10 +32,8 @@ import {
 	repairTerminalHomeRunCompletion,
 	settleTerminalHomeRunSubmission,
 } from "./run-store-terminal-repair";
-import {
-	recordHomeDelegationCompletionMessage,
-	recordHomeDelegationProgressMessage,
-} from "./run-store-completion";
+import { recordHomeDelegationCompletionMessage } from "./run-store-completion";
+import { recordHomeDelegationProgressMessage } from "./run-store-delegation-events";
 
 export async function reconcileHomeRunRowsFromChildStatus(
 	context: BaseContext,

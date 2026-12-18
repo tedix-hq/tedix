@@ -16,10 +16,8 @@ import {
 import type { BaseContext } from "../../orpc";
 import { disposeTerminalDirectDelegationWorkItem } from "./delegation-terminal";
 import { asyncCompletionAssistantMessageId } from "./kernel-event-rows";
-import {
-	homeDelegationCompletionEventId,
-	recordHomeDelegationCompletionMessage,
-} from "./run-store-completion";
+import { recordHomeDelegationCompletionMessage } from "./run-store-completion";
+import { homeDelegationCompletionEventId } from "./run-store-delegation-events";
 import { normalizeHomeRunRecord } from "./run-store-normalization";
 import { kernelUnblockEnqueue } from "./run-store-plan";
 import { errorMessage, nonNullRecord } from "./runtime-shared";

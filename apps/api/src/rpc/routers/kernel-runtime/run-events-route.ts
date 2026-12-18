@@ -1,4 +1,4 @@
-import { homeDelegationCompletionEventId } from "../kernel/run-store-completion";
+import { homeDelegationCompletionEventId } from "../kernel/run-store-delegation-events";
 import { AUTHZ } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
 import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
