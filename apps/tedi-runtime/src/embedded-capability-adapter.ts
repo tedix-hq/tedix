@@ -7,15 +7,15 @@ import type {
 	EmbeddedConversationCapabilitySnapshot,
 } from "@tedix/chat-transport/embedded-contract";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
-import { assertSignedPortableRouteCall } from "@tedix/auth/gateway-browser-token";
 import { callRpc } from "@tedix/api-client/internal";
+import { createEmbeddedToolOperations } from "./embedded-capability-tools";
+import { createEmbeddedConversationAttachments } from "./embedded-conversation-attachments";
+import { resolveEmbeddedModelChoice } from "./embedded-model-choice";
 import { normalizeEmbeddedPageContext } from "./embedded-page-context";
 import {
 	EMBEDDED_TRANSCRIPT_LIMIT,
 	projectEmbeddedTranscript,
 } from "./embedded-transcript";
-import { rankSignedPortableTools } from "./embedded-webmcp-discovery";
-import { executeEmbeddedPortableTool } from "./embedded-portable-tool";
 import { buildRunId } from "./ledger-mirror";
 import { fetchIsolateDo, type ResolvedTedi } from "./isolate-health";
 import {
@@ -25,21 +25,6 @@ import {
 	embeddedTenantConstraint,
 } from "./embedded-api";
 import { authenticateEmbeddedCapability } from "./worker-auth";
-
-/**
- * Per-isolate cache of the model roster an embedded session may route at.
- *
- * The roster is a projection of entitlement and tier policy, which move on
- * operator action rather than per turn, so a short TTL keeps the added read off
- * the turn path without letting a revoked model stay selectable for long. It is
- * a cache of an ALLOW-LIST: a stale entry can only keep a model selectable a
- * few seconds past its revocation, never admit one that was never allowed.
- */
-const embeddedModelRosterCache = new Map<
-	string,
-	{ expiresAt: number; models: Map<string, { reasoning: boolean }> }
->();
-const EMBEDDED_MODEL_ROSTER_TTL_MS = 60_000;
 
 export function createEmbeddedCapabilityAdapter(
 	request: Request,
@@ -74,92 +59,11 @@ export function createEmbeddedCapabilityAdapter(
 		headers.set("X-Tedi-Auth-Subject", claims.sub);
 		return fetchIsolateDo(env, tedi, new Request(target, { ...init, headers }));
 	};
-	const readConversationCapabilities = (
-		claims: EmbeddedClaims,
-	): Promise<EmbeddedConversationCapabilitySnapshot> => {
-		if (!claims.sessionKey || !claims.hostUserId || !tedi.orgId) {
-			throw new Error(
-				"Embedded conversation capability authority is incomplete",
-			);
-		}
-		return callRpc(
-			"tedis/listEmbeddedConversationCapabilities",
-			{ tediId: tedi.id, conversationId: claims.sessionKey },
-			embeddedApi(env, tedi, claims, "apps:read"),
-		);
-	};
-	const readConversationArtifactPins = (
-		claims: EmbeddedClaims,
-	): Promise<{ pins: EmbeddedArtifactPin[] }> => {
-		if (!claims.sessionKey || !claims.hostUserId || !tedi.orgId) {
-			throw new Error("Embedded artifact pin authority is incomplete");
-		}
-		return callRpc(
-			"tedis/listEmbeddedConversationArtifactPins",
-			{ tediId: tedi.id, conversationId: claims.sessionKey },
-			embeddedApi(env, tedi, claims, "apps:read"),
-		);
-	};
-
-	/**
-	 * Resolve what a browser-supplied model choice is actually allowed to be.
-	 *
-	 * The picker's roster is advisory UI state; THIS is the gate. The ref is
-	 * matched against the same `modelCatalog.list` projection that built the
-	 * roster, scoped to this tedi, so a forged or stale ref resolves to the
-	 * surface default rather than routing a turn at a model the organization's
-	 * entitlement or tier policy denies. An effort is kept only for a model the
-	 * catalog says can take one — `resolveFacetGeneration` rejects the pairing
-	 * outright, and a rejected turn is a worse answer than a dropped knob.
-	 *
-	 * Fail-soft: if the projection cannot be read the choice is dropped and the
-	 * turn runs on the surface default, because failing a turn over an optional
-	 * preference is never the better trade.
-	 */
-	const resolveModelChoice = async (
-		claims: EmbeddedClaims,
-		requested: { modelRef?: string; reasoningEffort?: string },
-	): Promise<{ modelRef?: string; reasoningEffort?: string }> => {
-		if (!requested.modelRef) return {};
-		if (!claims.hostUserId || !tedi.orgId) return {};
-		try {
-			const cached = embeddedModelRosterCache.get(tedi.id);
-			let roster =
-				cached && cached.expiresAt > Date.now() ? cached.models : null;
-			if (!roster) {
-				const projection = await callRpc<{
-					models: Array<{ ref: string; reasoning: boolean; allowed: boolean }>;
-				}>(
-					"modelCatalog/list",
-					{ tediId: tedi.id, includeDenied: false },
-					embeddedApi(env, tedi, claims, "apps:read"),
-				);
-				roster = new Map(
-					projection.models
-						.filter((model) => model.allowed)
-						.map((model) => [model.ref, { reasoning: model.reasoning }]),
-				);
-				embeddedModelRosterCache.set(tedi.id, {
-					expiresAt: Date.now() + EMBEDDED_MODEL_ROSTER_TTL_MS,
-					models: roster,
-				});
-			}
-			const entry = roster.get(requested.modelRef);
-			if (!entry) return {};
-			return {
-				modelRef: requested.modelRef,
-				...(requested.reasoningEffort && entry.reasoning
-					? { reasoningEffort: requested.reasoningEffort }
-					: {}),
-			};
-		} catch (error) {
-			console.warn(
-				"[embedded-model-choice] roster unavailable; using surface default",
-				{ exception: exceptionTopology(error) },
-			);
-			return {};
-		}
-	};
+	const {
+		operations: conversationAttachmentOperations,
+		readConversationCapabilities,
+		readConversationArtifactPins,
+	} = createEmbeddedConversationAttachments(env, tedi, authenticate);
 
 	return {
 		observeStream: (timing) => {
@@ -281,7 +185,7 @@ export function createEmbeddedCapabilityAdapter(
 			}
 			headers.set("Content-Type", "application/json");
 			const tenantConstraint = embeddedTenantConstraint(claims, token);
-			const modelChoice = await resolveModelChoice(claims, {
+			const modelChoice = await resolveEmbeddedModelChoice(env, tedi, claims, {
 				...(input.modelRef ? { modelRef: input.modelRef } : {}),
 				...(input.reasoningEffort
 					? { reasoningEffort: input.reasoningEffort }
@@ -517,89 +421,7 @@ export function createEmbeddedCapabilityAdapter(
 			);
 			return { workspace, output: created.output };
 		},
-		listConversationCapabilities: async (token) => {
-			const { claims } = await authenticate(token);
-			if (!claims.sessionKey || !claims.hostUserId || !tedi.orgId) {
-				throw new Error(
-					"Embedded conversation capability authority is incomplete",
-				);
-			}
-			return readConversationCapabilities(claims);
-		},
-		attachConversationCapability: async (token, input) => {
-			const { claims } = await authenticate(token);
-			if (!claims.sessionKey || !claims.hostUserId || !tedi.orgId) {
-				throw new Error(
-					"Embedded conversation capability authority is incomplete",
-				);
-			}
-			return callRpc(
-				"tedis/attachEmbeddedConversationCapability",
-				{
-					tediId: tedi.id,
-					conversationId: claims.sessionKey,
-					capabilityId: input.capabilityId,
-					replayName: input.replayName,
-					hostUserId: claims.hostUserId,
-				},
-				embeddedApi(env, tedi, claims, "apps:write"),
-			);
-		},
-		detachConversationCapability: async (token, referenceId) => {
-			const { claims } = await authenticate(token);
-			if (!claims.sessionKey || !claims.hostUserId || !tedi.orgId) {
-				throw new Error(
-					"Embedded conversation capability authority is incomplete",
-				);
-			}
-			return callRpc(
-				"tedis/detachEmbeddedConversationCapability",
-				{
-					tediId: tedi.id,
-					conversationId: claims.sessionKey,
-					referenceId,
-					hostUserId: claims.hostUserId,
-				},
-				embeddedApi(env, tedi, claims, "apps:write"),
-			);
-		},
-		listConversationArtifactPins: async (token) => {
-			const { claims } = await authenticate(token);
-			return readConversationArtifactPins(claims);
-		},
-		attachConversationArtifactPin: async (token, input) => {
-			const { claims } = await authenticate(token);
-			if (!claims.sessionKey || !claims.hostUserId || !tedi.orgId) {
-				throw new Error("Embedded artifact pin authority is incomplete");
-			}
-			return callRpc(
-				"tedis/attachEmbeddedConversationArtifactPin",
-				{
-					tediId: tedi.id,
-					conversationId: claims.sessionKey,
-					artifactId: input.artifactId,
-					replayName: input.replayName,
-					hostUserId: claims.hostUserId,
-				},
-				embeddedApi(env, tedi, claims, "apps:write"),
-			);
-		},
-		detachConversationArtifactPin: async (token, pinId) => {
-			const { claims } = await authenticate(token);
-			if (!claims.sessionKey || !claims.hostUserId || !tedi.orgId) {
-				throw new Error("Embedded artifact pin authority is incomplete");
-			}
-			return callRpc(
-				"tedis/detachEmbeddedConversationArtifactPin",
-				{
-					tediId: tedi.id,
-					conversationId: claims.sessionKey,
-					pinId,
-					hostUserId: claims.hostUserId,
-				},
-				embeddedApi(env, tedi, claims, "apps:write"),
-			);
-		},
+		...conversationAttachmentOperations,
 		metrics: async (token, input) => {
 			const { claims } = await authenticate(token);
 			if (
@@ -625,77 +447,7 @@ export function createEmbeddedCapabilityAdapter(
 				embeddedApi(env, tedi, claims, "analytics:write"),
 			);
 		},
-		callPortableTool: async (token, input, signal) => {
-			const { claims } = await authenticate(token);
-			if (
-				!claims.hostOrganizationId ||
-				!claims.hostUserId ||
-				!claims.hostTenantArgument ||
-				!claims.hostTenantNamespace ||
-				!claims.sessionKey ||
-				!claims.portableWebMcpCallables?.includes(input.callable) ||
-				!tedi.orgId
-			) {
-				throw new Error("Portable WebMCP authority is incomplete");
-			}
-			if (claims.portableRoute) {
-				assertSignedPortableRouteCall(
-					claims.portableRoute,
-					input.callable,
-					input.args,
-				);
-			}
-			return executeEmbeddedPortableTool({
-				embeddedSessionToken: claims.hostDelegation ? token : undefined,
-				env,
-				tediId: tedi.id,
-				orgId: tedi.orgId,
-				authority: {
-					hostOrganizationId: claims.hostOrganizationId,
-					hostUserId: claims.hostUserId,
-					...(claims.hostUserLabel
-						? { hostUserLabel: claims.hostUserLabel }
-						: {}),
-					...(claims.hostRole ? { hostRole: claims.hostRole } : {}),
-					hostTenantArgument: claims.hostTenantArgument,
-					hostTenantNamespace: claims.hostTenantNamespace,
-					sessionKey: claims.sessionKey,
-					allowedCallables: claims.portableWebMcpCallables,
-				},
-				callable: input.callable,
-				args: input.args,
-				signal,
-			});
-		},
-		rankPortableTools: async (token, input, signal) => {
-			const { claims } = await authenticate(token);
-			if (
-				!claims.providerInstallationId ||
-				!claims.hostOrganizationId ||
-				!claims.hostUserId ||
-				!claims.sessionKey ||
-				!claims.portableWebMcpCallables ||
-				!tedi.orgId
-			)
-				throw new Error("Portable WebMCP authority is incomplete");
-			if (signal.aborted) return { rankedIds: null, receipt: null };
-			const signedCallables = claims.portableRoute
-				? claims.portableWebMcpCallables.filter((name) =>
-						Object.hasOwn(claims.portableRoute!.bindings, name),
-					)
-				: claims.portableWebMcpCallables;
-			return rankSignedPortableTools({
-				query: input.query,
-				callables: input.callables,
-				signedCallables,
-				rank: (request) =>
-					callRpc(
-						"cognitiveRuntime/rankDiscovery",
-						request,
-						embeddedApi(env, tedi, claims, "apps:read"),
-					),
-			});
-		},
+		...createEmbeddedToolOperations(env, tedi, authenticate),
 		runId: (turnKey) => buildRunId(tedi.id, turnKey, "chat"),
 	};
 }
