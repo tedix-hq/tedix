@@ -42,6 +42,7 @@ export interface CallerIdentity {
 	externalAgentPrincipalId?: string;
 	externalAgentSessionId?: string;
 	externalAgentClientRecordId?: string;
+	externalAgentRequestStartedAt?: string;
 	/** Verified AIH resource from the authenticated ingress, absent for federation. */
 	externalAgentMcpServerId?: string;
 	/** Organization-wide fence presence returned by trusted session auth. */
@@ -386,6 +387,10 @@ export function buildCallerAuditMetadata(
 		metadata.externalAgentClientRecordId =
 			normalized.externalAgentClientRecordId;
 	}
+	if (caller.externalAgentRequestStartedAt) {
+		metadata.externalAgentRequestStartedAt =
+			caller.externalAgentRequestStartedAt;
+	}
 	if (normalized.externalAgentHarness) {
 		metadata.externalAgentHarness = normalized.externalAgentHarness;
 	}
@@ -530,6 +535,9 @@ export function extractCallerIdentity(
 			request.headers.get("x-tedix-auth-external-session-id") ?? undefined,
 		externalAgentClientRecordId:
 			request.headers.get("x-tedix-auth-external-client-record-id") ??
+			undefined,
+		externalAgentRequestStartedAt:
+			request.headers.get("x-tedix-auth-external-request-started-at") ??
 			undefined,
 		externalAgentMcpServerId:
 			request.headers.get("x-tedix-auth-external-mcp-server-id") ?? undefined,

@@ -855,23 +855,27 @@ describe("external-agent identity", () => {
 			endedAt: "2026-07-20T00:03:00.000Z",
 		});
 
-		const execute = (id: string, targetId: string, occurredAt: string) =>
+		const execute = (
+			id: string,
+			targetId: string,
+			occurredAt: string,
+			requestStartedAt?: string,
+		) =>
 			recordVerifiedExternalAgentMcpExecution(db, {
 				...IDS,
 				id,
 				clientRecordId,
 				targetId,
 				occurredAt,
+				requestStartedAt,
 			});
-		expect(
-			(
-				await execute(
-					"00000000-0000-4000-8000-000000000041",
-					"execution-before-revocation",
-					"2026-07-20T00:01:30.000Z",
-				)
-			).targetId,
-		).toBe("execution-before-revocation");
+		const started = "2026-07-20T00:01:30.000Z";
+		const finished = "2026-07-20T00:03:30.000Z";
+		const receipt = await execute("original", "in-flight", finished, started);
+		expect(receipt.occurredAt).toBe(finished);
+		expect(await execute("retry", "in-flight", finished, started)).toEqual(
+			receipt,
+		);
 		await expect(
 			execute(
 				"00000000-0000-4000-8000-000000000042",

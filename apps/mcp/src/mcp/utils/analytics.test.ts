@@ -115,6 +115,7 @@ describe("MCP caller telemetry helpers", () => {
 						externalAgentPrincipalId: "principal",
 						externalAgentSessionId: "session",
 						externalAgentClientRecordId: "client",
+						externalAgentRequestStartedAt: "2026-12-12T09:34:00.000Z",
 					},
 				},
 				(promise) => pending.push(promise),
@@ -122,6 +123,12 @@ describe("MCP caller telemetry helpers", () => {
 		}
 		await vi.runAllTimersAsync();
 		await Promise.all(pending);
+		expect(recordVerifiedMcpExecution).toHaveBeenCalledWith(
+			expect.objectContaining({
+				requestStartedAt: "2026-12-12T09:34:00.000Z",
+				occurredAt: "2026-12-12T09:34:08.000Z",
+			}),
+		);
 		const targets = recordVerifiedMcpExecution.mock.calls.map(
 			([input]) => input.targetId,
 		);

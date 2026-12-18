@@ -591,6 +591,7 @@ const recordVerifiedMcpExecution = authed.recordVerifiedMcpExecution.handler(
 							? undefined
 							: toJsonRecord(input.metadata),
 					occurredAt: input.occurredAt,
+					requestStartedAt: input.requestStartedAt,
 				},
 				routeMcpAttributionToLogs(context.env, input.organizationId),
 			);

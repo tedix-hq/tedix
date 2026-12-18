@@ -48,6 +48,7 @@ export async function authenticateExternalAgentSession({
 	markAuth: (stage: string) => void;
 }): Promise<MultiOrgMcpSelection | Response | null> {
 	const validationStartedAt = performance.now();
+	const requestStartedAt = new Date().toISOString();
 	const connectGateway =
 		earlyResolvedApp?.metadata?.mcpConfig?.multiOrgConsent === true;
 	let externalAgent: Awaited<
@@ -115,6 +116,7 @@ export async function authenticateExternalAgentSession({
 	headers.set("x-tedix-auth-external-principal-id", externalAgent.principal.id);
 	headers.set("x-tedix-auth-external-session-id", externalAgent.session.id);
 	headers.set("x-tedix-auth-external-client-record-id", clientRecordId);
+	headers.set("x-tedix-auth-external-request-started-at", requestStartedAt);
 	if (!isFederatedWorkload && mcpServerId) {
 		headers.set("x-tedix-auth-external-mcp-server-id", mcpServerId);
 	}

@@ -31,9 +31,12 @@ export async function recordVerifiedExternalAgentMcpExecution(
 		targetId: string;
 		metadata?: Record<string, JsonValue>;
 		occurredAt: string;
+		requestStartedAt?: string;
 	},
 	routeMcpToLogs = false,
 ): Promise<ExternalAgentAttribution> {
+	// A credential can expire or rotate while an authenticated request runs.
+	const authorizationTime = input.requestStartedAt ?? input.occurredAt;
 	const externalAgentAttributions = coreTable(db, d1ExternalAgentAttributions);
 	const externalAgentMcpCredentials = coreTable(
 		db,
@@ -99,16 +102,16 @@ export async function recordVerifiedExternalAgentMcpExecution(
 				eq(authorizedCredential.principalId, input.principalId),
 				eq(authorizedCredential.sessionId, input.sessionId),
 				eq(authorizedCredential.clientRecordId, input.clientRecordId),
-				lte(authorizedCredential.issuedAt, input.occurredAt),
-				gte(authorizedCredential.expiresAt, input.occurredAt),
+				lte(authorizedCredential.issuedAt, authorizationTime),
+				gte(authorizedCredential.expiresAt, authorizationTime),
 				or(
 					isNull(authorizedCredential.revokedAt),
-					gte(authorizedCredential.revokedAt, input.occurredAt),
+					gte(authorizedCredential.revokedAt, authorizationTime),
 				),
-				lte(authorizedSession.startedAt, input.occurredAt),
+				lte(authorizedSession.startedAt, authorizationTime),
 				or(
 					isNull(authorizedSession.endedAt),
-					gte(authorizedSession.endedAt, input.occurredAt),
+					gte(authorizedSession.endedAt, authorizationTime),
 				),
 			),
 		);

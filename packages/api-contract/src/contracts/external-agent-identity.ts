@@ -544,15 +544,27 @@ export const externalAgentIdentityContract = oc
 				successStatus: 201,
 			})
 			.input(
-				z.object({
-					organizationId: z.uuid(),
-					principalId: z.uuid(),
-					sessionId: z.uuid(),
-					clientRecordId: z.string().min(1).max(300),
-					targetId: z.string().min(1).max(500),
-					occurredAt: z.iso.datetime(),
-					metadata: JsonRecordSchema.optional(),
-				}),
+				z
+					.object({
+						organizationId: z.uuid(),
+						principalId: z.uuid(),
+						sessionId: z.uuid(),
+						clientRecordId: z.string().min(1).max(300),
+						targetId: z.string().min(1).max(500),
+						occurredAt: z.iso.datetime(),
+						requestStartedAt: z.iso.datetime().optional(),
+						metadata: JsonRecordSchema.optional(),
+					})
+					.refine(
+						(input) =>
+							!input.requestStartedAt ||
+							Date.parse(input.requestStartedAt) <=
+								Date.parse(input.occurredAt),
+						{
+							message: "Request start must not follow the execution event",
+							path: ["requestStartedAt"],
+						},
+					),
 			)
 			.output(ExternalAgentAttributionSchema),
 

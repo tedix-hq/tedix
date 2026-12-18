@@ -389,6 +389,10 @@ async function writeAuditEventViaApi(
 			clientRecordId: externalAgentClientRecordId,
 			targetId,
 			occurredAt: event.timestamp,
+			requestStartedAt:
+				typeof event.metadata?.externalAgentRequestStartedAt === "string"
+					? event.metadata.externalAgentRequestStartedAt
+					: undefined,
 			metadata: {
 				appId: event.appId,
 				eventType: event.eventType,
