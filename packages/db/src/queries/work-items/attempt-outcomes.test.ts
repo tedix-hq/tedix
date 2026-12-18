@@ -320,7 +320,7 @@ describe("attempt outcome records", () => {
 		const reportDb = createDbQueryClient(
 			createD1Facade(sqlite, {
 				onPrepare(query) {
-					if (!query.includes("native_runner_receipts")) return;
+					if (!query.includes("tedi_call_costs")) return;
 					const rows = sqlite
 						.prepare(`EXPLAIN QUERY PLAN ${query}`)
 						.all(...Array(query.match(/\?/g)?.length ?? 0).fill(null));
@@ -331,7 +331,7 @@ describe("attempt outcome records", () => {
 		const report = await usage(reportDb);
 		expect(plans).toHaveLength(4);
 		const indexed =
-			/SEARCH tedi_call_costs USING INDEX idx_call_costs_(run|work_item)/;
+			/SEARCH tedi_call_costs USING INDEX idx_call_costs_(run|work_item|gateway_log_id)/;
 		for (const plan of plans) expect(plan.join("\n")).toMatch(indexed);
 		expect(report.groups).toEqual(
 			expect.arrayContaining([

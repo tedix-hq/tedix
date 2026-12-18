@@ -10,8 +10,10 @@ import {
 	like,
 	lt,
 	lte,
+	notExists,
 	or,
 	sql,
+	type SQL,
 } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { coreStore, jsonRead, jsonType } from "../../core-store/dialect";
@@ -264,7 +266,11 @@ export async function readRunnerUsage(
 	const runnerRelay = sql`${attempts.executorType} = 'external_agent'
 		AND ${calls.gatewayLogId} >= (${relayBase} || ':')
 		AND ${calls.gatewayLogId} < (${relayBase} || ';')`;
-	const receipts = db.$with("native_runner_receipts").as(
+	const callScope = and(
+		eq(calls.orgId, attempts.orgId),
+		eq(calls.workItemId, attempts.workItemId),
+	);
+	const receiptTotals = (match: SQL) =>
 		db
 			.select({
 				attemptId: sql<string>`${attempts.id}`.as("receipt_attempt_id"),
@@ -283,23 +289,24 @@ export async function readRunnerUsage(
 					THEN MIN(${calls.model}) END`.as("receipt_model"),
 			})
 			.from(attempts)
-			.innerJoin(
-				calls,
-				and(
-					eq(calls.orgId, attempts.orgId),
-					eq(calls.workItemId, attempts.workItemId),
-					or(
-						and(
-							nativeRun,
-							eq(calls.runId, attempts.runId),
-							eq(calls.tediId, attempts.executorId),
-						),
-						runnerRelay,
-					),
-				),
-			)
+			.innerJoin(calls, and(callScope, match))
 			.where(startedInReport)
-			.groupBy(attempts.id),
+			.groupBy(attempts.id);
+	// The executor types are disjoint. Separate joins let each use its receipt key.
+	const receipts = db.$with("native_runner_receipts").as(
+		receiptTotals(sql`${nativeRun}
+			AND ${calls.runId} = ${attempts.runId}
+			AND ${calls.tediId} = ${attempts.executorId}`).unionAll(
+			receiptTotals(runnerRelay),
+		),
+	);
+	// Previous-window attempts still supply quota history. Only relay receipts
+	// for attempts in the report window take precedence over subscription usage.
+	const noReportRelay = notExists(
+		db
+			.select({ present: sql`1` })
+			.from(calls)
+			.where(and(callScope, startedInReport, runnerRelay)),
 	);
 	const receiptOf = eq(receipts.attemptId, attempts.id);
 	const useRelay = sql`${attempts.executorType} = 'external_agent' AND ${receipts.attemptId} IS NOT NULL`;
@@ -424,7 +431,6 @@ export async function readRunnerUsage(
 			.orderBy(desc(attempts.startedAt), desc(attempts.id))
 			.limit(unpricedPageSize + 1),
 		db
-			.with(receipts)
 			.select({
 				attemptId: attempts.id,
 				workItemId: attempts.workItemId,
@@ -475,12 +481,11 @@ export async function readRunnerUsage(
 			.leftJoin(items, workOf)
 			.leftJoin(projects, projectOf)
 			.leftJoin(outcomes, outcomeOf)
-			.leftJoin(receipts, receiptOf)
 			.where(
 				and(
 					settledScope,
 					subscription,
-					sql`NOT (${useRelay})`,
+					noReportRelay,
 					sql`NOT coalesce(${noTurn} AND ${runnerInput} IS NULL AND ${runnerOutput} IS NULL, false)`,
 					gte(attempts.finishedAt, quotaHistoryStart),
 				),
