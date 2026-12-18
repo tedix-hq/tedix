@@ -9,6 +9,9 @@ const mocks = vi.hoisted(() => ({
 	installedApps: vi.fn(),
 	catalogToolSync: vi.fn(),
 	catalogSyncLog: vi.fn(),
+	catalogPolicy: vi.fn(),
+	r2Files: vi.fn(),
+	r2Batch: vi.fn(),
 	baseApps: vi.fn(),
 	backlog: vi.fn(),
 	complete: vi.fn(),
@@ -43,6 +46,9 @@ vi.mock("@tedix/db/queries/catalog/scheduled-maintenance", () => ({
 vi.mock("@tedix/db/queries/catalog/sync-logs", () => ({
 	disableOrphanedCatalogApps: async () => 0,
 	updateAppCatalogSyncLog: mocks.catalogSyncLog,
+}));
+vi.mock("@tedix/db/queries/control-plane/system-policy", () => ({
+	getActiveSystemPolicyDefinition: mocks.catalogPolicy,
 }));
 vi.mock("@tedix/db/queries/catalog/health-history", () => ({
 	insertCatalogHealthHistory: vi.fn(),
@@ -86,7 +92,10 @@ vi.mock("../services/tool-review-approvals", () => ({
 	ensurePendingToolReviewApprovals: mocks.review,
 }));
 vi.mock("./mcp-scan-app", () => ({ scanApp: mocks.scanApp }));
-vi.mock("./catalog-sync-files", () => ({
+vi.mock("./catalog-sync-files", async (importOriginal) => ({
+	...(await importOriginal<typeof import("./catalog-sync-files")>()),
+	listR2Files: mocks.r2Files,
+	processAndCheckpointR2FileBatch: mocks.r2Batch,
 	processAndSyncUploadData: async () => ({
 		source: "claude",
 		appsCount: 2,
@@ -222,6 +231,71 @@ it("records live catalog and installed schema changes, leaving manifest-only too
 			}),
 		}),
 	);
+});
+
+it("replays the catalog policy and progress checkpoints and syncs both punctuation-variant R2 paths", async () => {
+	const files = [
+		"registry/a/b/registry_servers.json",
+		"registry/a_b/registry_servers.json",
+	];
+	mocks.catalogPolicy.mockResolvedValueOnce({
+		catalogPolicy: {
+			version: 1,
+			frequentProviderSlugs: [],
+			sources: [
+				{
+					source: "claude",
+					adapter: "claude-registry",
+					endpoint: "https://registry.example",
+					r2Prefix: "registry",
+				},
+			],
+		},
+	});
+	mocks.catalogPolicy.mockRejectedValue(
+		new Error("Policy unavailable on replay"),
+	);
+	mocks.r2Files.mockResolvedValue(files);
+	mocks.r2Batch.mockImplementation(async (_env, _db, _logId, filePath) => ({
+		filename: filePath,
+		source: "claude",
+		appsCount: 26,
+		workItemsCount: 26,
+		inserted: 1,
+		updated: 0,
+		failed: 0,
+		errors: [],
+		sourceAppIds: [],
+	}));
+	mocks.installedApps.mockResolvedValue([]);
+
+	const completedSteps = new Map<string, unknown>();
+	const step = {
+		do: async (name: string, ...args: unknown[]) => {
+			if (!completedSteps.has(name)) {
+				const callback = args.at(-1) as () => Promise<unknown>;
+				completedSteps.set(name, await callback());
+			}
+			return completedSteps.get(name);
+		},
+	} as never;
+	const workflow = new CatalogSyncWorkflow(
+		{} as ExecutionContext,
+		{} as CloudflareEnv,
+	);
+	const event = {
+		payload: { syncType: "r2", r2Path: "registry", syncLogId: "sync" },
+	} as never;
+	const result = await workflow.run(event, step);
+	expect(result).toMatchObject({
+		success: true,
+		appsDiscovered: 52,
+		appsInserted: 4,
+		filesProcessed: files,
+	});
+	expect(await workflow.run(event, step)).toEqual(result);
+	expect(mocks.catalogPolicy).toHaveBeenCalledTimes(1);
+	expect(mocks.catalogSyncLog).toHaveBeenCalledTimes(3);
 });
 
 describe("MCP scan sync failures", () => {

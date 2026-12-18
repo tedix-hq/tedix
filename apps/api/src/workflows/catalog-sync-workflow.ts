@@ -49,6 +49,7 @@ import {
 } from "@tedix/db/queries/catalog/sync-logs";
 import { refreshCatalogShadowedVariantChunk } from "@tedix/db/queries/catalog/vendor-variants";
 import type { Source } from "@tedix/db/schema/catalog";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import {
 	catalogSourceForR2Path,
 	loadCatalogMaintenancePolicy,
@@ -201,8 +202,6 @@ export class CatalogSyncWorkflow extends WorkflowEntrypoint<
 
 		const db = coreDb(this.env);
 
-		let detectedSource: Source | null = null;
-
 		// Track results across files (store minimal data, not full apps array)
 		let totalAppsDiscovered = 0;
 		let totalInserted = 0;
@@ -218,16 +217,21 @@ export class CatalogSyncWorkflow extends WorkflowEntrypoint<
 		try {
 			const registrySource =
 				!searchOnly && r2Path
-					? catalogSourceForR2Path(
-							r2Path,
-							await loadCatalogMaintenancePolicy(db),
+					? await step.do(
+							"resolve-registry-source",
+							{
+								retries: { limit: 2, delay: "1 second" },
+								timeout: "30 seconds",
+							},
+							async () => {
+								const policy = await loadCatalogMaintenancePolicy(db);
+								const source = catalogSourceForR2Path(r2Path, policy)?.source;
+								if (source)
+									await updateAppCatalogSyncLog(db, syncLogId, { source });
+								return source ?? null;
+							},
 						)
-					: undefined;
-			detectedSource = registrySource?.source ?? null;
-			if (detectedSource)
-				await updateAppCatalogSyncLog(db, syncLogId, {
-					source: detectedSource,
-				});
+					: null;
 			// Step 0: Capture catalog state before sync for changelog diff
 			const beforeStats = (await step.do(
 				"capture-before-stats",
@@ -308,9 +312,13 @@ export class CatalogSyncWorkflow extends WorkflowEntrypoint<
 						continue;
 					}
 
-					const stableFileName = filePath.replace(/[^a-zA-Z0-9]/g, "_");
+					const readablePath = filePath
+						.slice(0, 64)
+						.replace(/[^a-zA-Z0-9]/g, "_");
+					const pathHash = (await sha256Hex(filePath)).slice(0, 16);
+					const fileStepName = `sync-file-${readablePath}-${pathHash}`;
 					const firstResult = (await step.do(
-						`sync-file-${stableFileName}-batch-0`,
+						`${fileStepName}-batch-0`,
 						{
 							retries: { limit: 2, delay: "5 seconds", backoff: "exponential" },
 							timeout: "5 minutes",
@@ -347,7 +355,7 @@ export class CatalogSyncWorkflow extends WorkflowEntrypoint<
 						const priorFileUpdated = fileUpdated;
 						const priorFileFailed = fileFailed;
 						const batchResult = (await step.do(
-							`sync-file-${stableFileName}-batch-${offset}`,
+							`${fileStepName}-batch-${offset}`,
 							{
 								retries: {
 									limit: 2,
@@ -574,13 +582,17 @@ export class CatalogSyncWorkflow extends WorkflowEntrypoint<
 
 			// Update sync log with discovered count and sources
 			const sourceSummary =
-				sourcesProcessed.length === 1
-					? sourcesProcessed[0]
-					: (detectedSource ?? null);
-			await updateAppCatalogSyncLog(db, syncLogId, {
-				appsDiscovered: totalAppsDiscovered,
-				source: sourceSummary as Source | null,
-			});
+				sourcesProcessed.length === 1 ? sourcesProcessed[0] : registrySource;
+			await step.do(
+				"update-sync-log-progress",
+				{ retries: { limit: 2, delay: "1 second" }, timeout: "30 seconds" },
+				async () => {
+					await updateAppCatalogSyncLog(db, syncLogId, {
+						appsDiscovered: totalAppsDiscovered,
+						source: sourceSummary,
+					});
+				},
+			);
 
 			// Step 3: Detect removed apps per source
 			let totalListingsRemoved = 0;
