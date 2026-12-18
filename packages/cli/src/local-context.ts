@@ -25,32 +25,17 @@ function runGit(args: string[], cwd: string): string | undefined {
 	return text || undefined;
 }
 
-/**
- * Resolve a `--commit` value to the full 40-character sha it names, or fail.
- *
- * Two failures this closes:
- *
- * 1. `git push` prints a short sha. An agent that types it into
- *    `work done --commit` and pads it out to 40 characters with invented hex
- *    produces a value that is not a git object at all. Nothing downstream
- *    catches it: the provenance validator walks commits reachable on
- *    main, so a fabricated sha is simply ABSENT rather than failing loudly, and
- *    `done` is proof-gated precisely so a closed item can be traced back.
- * 2. Retyping a full sha by hand invites a transposition that lands on no
- *    object either.
- *
- * Resolving rather than merely validating also removes the motive for the first
- * failure: the short sha the push printed is now a legal input.
- *
- * Degrades rather than blocks when it cannot know: outside a git worktree (a
- * CI shell, a container, a non-repo cwd) there is nothing to resolve against,
- * so the value passes through untouched. The check is a cheap local guard, not
- * the authority — it must never stop a legitimate close just because the
- * operator is standing somewhere unusual.
- */
+export function requireCommitCheckout(cwd = process.cwd()): void {
+	if (!runGit(["rev-parse", "--show-toplevel"], cwd))
+		throw new Error(
+			"--commit requires a Git checkout. Run the command from a checkout that contains the commit.",
+		);
+}
+
+/** Resolve a `--commit` value to a full commit SHA in the current checkout. */
 export function resolveCommitFlag(value: string, cwd = process.cwd()): string {
 	const trimmed = value.trim();
-	if (!runGit(["rev-parse", "--show-toplevel"], cwd)) return trimmed;
+	requireCommitCheckout(cwd);
 
 	// `^{commit}` rejects a tag or tree that happens to share the prefix, and
 	// `--verify` makes an ambiguous short sha an error rather than a guess.

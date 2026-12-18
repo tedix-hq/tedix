@@ -39,6 +39,7 @@ import { runAgentCommand } from "./cli-agent-command";
 import { runLoginCommand } from "./cli-login-command";
 import { prepareCliThread } from "./cli-threads-command";
 import { dispatchGatewayCommand } from "./cli-gateway-commands";
+import { requireCommitCheckout } from "./local-context";
 
 export async function runGatewayCommand() {
 	const { command, options } = parseOptions(process.argv.slice(2));
@@ -115,6 +116,12 @@ export async function runGatewayCommand() {
 		);
 	}
 	// Validate before any login work so a usage error never touches credentials.
+	if (
+		command === "work" &&
+		options.positionals?.[0] === "settle" &&
+		options.workCommits?.some((value) => value.trim())
+	)
+		requireCommitCheckout();
 	if (supervisorActivity && options.positionals?.length !== 1)
 		throw new Error("Usage: tedix host-agent activity [--json]");
 	if (command === "members") {

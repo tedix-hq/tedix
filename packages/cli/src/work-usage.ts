@@ -193,9 +193,9 @@ remainingDepth, errorAllowance, returnFormat and deadline. A child of your runni
 Attempt requires these terms. Accept a parent with terms to allocate model usage;
 the default admitted parent contract allocates zero additional tokens or cost.
 
-Settle is the completion for coding work. --commit repeats, and every value is
-resolved against this checkout first: a short sha expands, a fabricated one is
-refused here rather than recorded as a pointer to nothing.
+ To settle coding work with --commit, run the command from a Git checkout that
+ contains the commits. Repeat --commit for each commit. The CLI expands short
+ SHAs and rejects values that do not name a commit in that checkout.
 
 The evidence verb reads the ledger, which is optional execution telemetry that
 nothing reviews. Its --claim-key and --disposition filters are applied by the

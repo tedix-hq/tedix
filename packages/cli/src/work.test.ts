@@ -648,8 +648,12 @@ test.each([
 		["activity", "--since", "2026-12-01T09:00:00"],
 		"--since must be a duration",
 	],
+	[
+		["settle", "11111111", "--outcome", "succeeded", "--commit", "abc"],
+		"--commit requires a Git checkout",
+	],
 ])(
-	"rejects invalid Work date in %j before any board call",
+	"rejects invalid Work input in %j before any gateway call",
 	async (args, message) => {
 		let calls = 0;
 		const server = Bun.serve({
@@ -671,7 +675,9 @@ test.each([
 					server.url.href,
 				],
 				{
+					cwd: testConfigDir,
 					env: {
+						PATH: process.env.PATH,
 						TEDIX_CONFIG_DIR: testConfigDir,
 						TEDIX_MCP_BEARER_TOKEN: "fixture-token",
 					},
