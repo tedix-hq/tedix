@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { createDbClient } from "@tedix/db/client";
 import { memoryFacts } from "@tedix/db/schema/memory-graph";
+import { tedis } from "@tedix/db/schema/tedis";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
@@ -21,23 +22,19 @@ const ORG = "0b90b0e2-14da-4a34-bd35-a416ab604f25";
 const OTHER_ORG = "7c1d5f30-2b44-4e51-9a12-8d3f6b7c9e01";
 const TEDI = "3d1a6a2e-8a4f-4b6e-9c1d-0f2e3a4b5c6d";
 const mocks = vi.hoisted(() => ({
-	getTediById: vi.fn(),
+	getTediByIdForOrganization: vi.fn(),
 	auditMemoryGraph: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/tedi-reads", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/tedi-reads")>()),
-	getTediById: mocks.getTediById,
+	getTediByIdForOrganization: mocks.getTediByIdForOrganization,
 }));
 vi.mock("@tedix/db/queries/memory-audit", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/memory-audit")>()),
 	auditMemoryGraph: mocks.auditMemoryGraph,
 }));
 
-async function audit(
-	scope: "self" | "all",
-	inherited = false,
-	overrides: Partial<BaseContext> = {},
-) {
+async function memoryClient(overrides: Partial<BaseContext>) {
 	const { memoryGraphContractRouter } = await import("./memory-graph");
 	const context = {
 		authType: "user",
@@ -45,7 +42,6 @@ async function audit(
 		env: { ENVIRONMENT: "test", DB: {} },
 		headers: new Headers(),
 		organizationId: ORG,
-		...(inherited ? { tediId: TEDI } : {}),
 		url: new URL("https://api.tedix.test/rpc/memoryGraph"),
 		user: {
 			aud: "test",
@@ -59,7 +55,19 @@ async function audit(
 		},
 		...overrides,
 	} as unknown as BaseContext;
-	return createRouterClient(memoryGraphContractRouter, { context }).audit({
+	return createRouterClient(memoryGraphContractRouter, { context });
+}
+
+async function audit(
+	scope: "self" | "all",
+	inherited = false,
+	overrides: Partial<BaseContext> = {},
+) {
+	const client = await memoryClient({
+		...(inherited ? { tediId: TEDI } : {}),
+		...overrides,
+	});
+	return client.audit({
 		...(inherited ? {} : { tediId: TEDI }),
 		scope,
 		sourceSessionId: "exact-chat-run",
@@ -67,38 +75,52 @@ async function audit(
 	});
 }
 
-describe("memory audit target ownership", () => {
+describe("memory search and audit target ownership", () => {
 	beforeAll(async () => {
 		await import("./memory-graph");
 	}, 120_000);
 	beforeEach(() => {
 		vi.clearAllMocks();
 	});
-	it.each(["self", "all"] as const)(
-		"rejects a foreign target before a misleading empty %s audit",
-		async (scope) => {
-			mocks.getTediById.mockResolvedValue({
+	it("returns the same not-found response for foreign and unknown targets", async () => {
+		const sqlite = new DatabaseSync(":memory:");
+		try {
+			sqlite.exec("PRAGMA foreign_keys = OFF");
+			sqlite.exec(schemaDdl(tedis));
+			const db = createDbClient(createD1Facade(sqlite));
+			await db.insert(tedis).values({
 				id: TEDI,
 				organizationId: OTHER_ORG,
+				name: "Foreign tedi",
+				slug: "foreign-tedi",
 			});
-			await expect(audit(scope)).rejects.toMatchObject({ code: "FORBIDDEN" });
+			const real = await vi.importActual<
+				typeof import("@tedix/db/queries/tedi-reads")
+			>("@tedix/db/queries/tedi-reads");
+			mocks.getTediByIdForOrganization.mockImplementation(
+				real.getTediByIdForOrganization,
+			);
+			const client = await memoryClient({ db });
+			const notFound = { code: "NOT_FOUND", message: "Tedi not found" };
+
+			for (const tediId of [TEDI, "00000000-0000-4000-8000-000000000000"]) {
+				await expect(
+					client.search({ query: "memory", tediId }),
+				).rejects.toMatchObject(notFound);
+				await expect(
+					client.audit({ scope: "self", tediId }),
+				).rejects.toMatchObject(notFound);
+				await expect(
+					client.audit({ scope: "all", tediId }),
+				).rejects.toMatchObject(notFound);
+				await expect(audit("self", true, { db, tediId })).rejects.toMatchObject(
+					notFound,
+				);
+			}
 			expect(mocks.auditMemoryGraph).not.toHaveBeenCalled();
-		},
-	);
-	it("rejects an unknown target", async () => {
-		mocks.getTediById.mockResolvedValue(null);
-		await expect(audit("self")).rejects.toMatchObject({ code: "NOT_FOUND" });
-		expect(mocks.auditMemoryGraph).not.toHaveBeenCalled();
-	});
-	it("validates an inherited target too", async () => {
-		mocks.getTediById.mockResolvedValue({
-			id: TEDI,
-			organizationId: OTHER_ORG,
-		});
-		await expect(audit("self", true)).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
-		expect(mocks.auditMemoryGraph).not.toHaveBeenCalled();
+		} finally {
+			sqlite.close();
+		}
 	});
 	it("refuses a tedi caller that names another tedi", async () => {
 		await expect(
@@ -110,7 +132,10 @@ describe("memory audit target ownership", () => {
 	it.each([false, true])(
 		"preserves same-organization audit filters (inherited=%s)",
 		async (inherited) => {
-			mocks.getTediById.mockResolvedValue({ id: TEDI, organizationId: ORG });
+			mocks.getTediByIdForOrganization.mockResolvedValue({
+				id: TEDI,
+				organizationId: ORG,
+			});
 			const result = { facts: [{ id: "saved-fact" }], counts: { total: 1 } };
 			mocks.auditMemoryGraph.mockResolvedValue(result);
 			await expect(audit("self", inherited)).resolves.toEqual(result);
@@ -164,7 +189,10 @@ describe("memory audit target ownership", () => {
 					typeof import("@tedix/db/queries/memory-audit")
 				>("@tedix/db/queries/memory-audit");
 				mocks.auditMemoryGraph.mockImplementation(real.auditMemoryGraph);
-				mocks.getTediById.mockResolvedValue({ id: TEDI, organizationId: ORG });
+				mocks.getTediByIdForOrganization.mockResolvedValue({
+					id: TEDI,
+					organizationId: ORG,
+				});
 				const legacyRead = vi.fn(() => {
 					throw new Error("Unexpected legacy D1 audit read");
 				});

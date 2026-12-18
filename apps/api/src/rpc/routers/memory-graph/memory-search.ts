@@ -25,7 +25,7 @@ import {
 } from "@tedix/db/queries/memory-graph/fact-search";
 import { episodeTraceId } from "../../episode-trace";
 import { getOrCreateDomain } from "@tedix/db/queries/memory-graph/domains";
-import { getTediById } from "@tedix/db/queries/tedi-reads";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { insertRuntimeEvent } from "../cognitive-runtime/events-policy";
 import { resolveTediRuntimeBackend } from "../cognitive-runtime/runtime-event-normalize";
 import { isMemorySearchFactEligible } from "../../../services/memory-search-filter";
@@ -130,13 +130,13 @@ const searchProcedure = authed.search
 			factType,
 		});
 
-		// Resolve domain name to ID if provided
 		if (input.tediId) {
-			const tedi = await getTediById(context.db, input.tediId);
+			const tedi = await getTediByIdForOrganization(
+				context.db,
+				input.tediId,
+				orgId,
+			);
 			if (!tedi) throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
-			if (tedi.organizationId !== orgId) {
-				throw createError(ErrorCodes.FORBIDDEN, "Access denied to this tedi");
-			}
 		}
 		let domainId: string | undefined;
 		if (domain) {
@@ -386,11 +386,8 @@ const auditProcedure = authed.audit
 				"memory audit requires a tediId or authenticated tedi context",
 			);
 		}
-		const tedi = await getTediById(context.db, tediId);
+		const tedi = await getTediByIdForOrganization(context.db, tediId, orgId);
 		if (!tedi) throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
-		if (tedi.organizationId !== orgId) {
-			throw createError(ErrorCodes.FORBIDDEN, "Access denied to this tedi");
-		}
 		return auditMemoryGraph(
 			{
 				db: context.db,
