@@ -688,6 +688,31 @@ for (const store of ["d1", "postgres"] as const satisfies StoreName[])
 			const rows = await listEffectiveProviderModelRates(db, lookup);
 			expect(rows.map((r) => r.id)).toEqual([correction.id]);
 		});
+
+		it("lists the same ordered rows for equivalent occurredAt spellings", async () => {
+			for (const id of ["c", "a", "b"])
+				await publishProviderModelRate(db, rate({ id, modelId: id }));
+			await publishProviderModelRate(
+				db,
+				rate({ id: "later", effectiveFrom: "2026-10-01T00:00:00.500Z" }),
+			);
+			for (const occurredAt of [
+				"2026-10-01T00:00:00Z",
+				"2026-10-01T00:00:00.000Z",
+			]) {
+				const rows = await listEffectiveProviderModelRates(db, {
+					...lookup,
+					occurredAt,
+				});
+				expect(rows.map((r) => r.id)).toEqual(["a", "b", "c"]);
+			}
+			expect(
+				await listEffectiveProviderModelRates(db, {
+					...lookup,
+					occurredAt: "not a date",
+				}),
+			).toEqual([]);
+		});
 	});
 
 // D1 alone carries the pre-cutover migration history; Postgres starts at the final shape.

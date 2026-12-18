@@ -409,6 +409,9 @@ export async function listEffectiveProviderModelRates(
 		!scope
 	)
 		return [];
+	const occurredAtTime = new Date(input.occurredAt);
+	if (Number.isNaN(occurredAtTime.getTime())) return [];
+	const occurredAt = occurredAtTime.toISOString();
 	const providerModelRateVersions = coreTable(
 		db,
 		schemaProviderModelRateVersions,
@@ -422,9 +425,10 @@ export async function listEffectiveProviderModelRates(
 				scope
 					? eq(providerModelRateVersions.deploymentScope, scope)
 					: undefined,
-				lte(providerModelRateVersions.effectiveFrom, input.occurredAt),
-				sql`NOT EXISTS (SELECT 1 FROM provider_model_rate_versions AS correction WHERE correction.supersedes_rate_version_id = ${providerModelRateVersions.id} AND correction.effective_from <= ${input.occurredAt})`,
+				lte(providerModelRateVersions.effectiveFrom, occurredAt),
+				sql`NOT EXISTS (SELECT 1 FROM provider_model_rate_versions AS correction WHERE correction.supersedes_rate_version_id = ${providerModelRateVersions.id} AND correction.effective_from <= ${occurredAt})`,
 			),
 		)
+		.orderBy(asc(providerModelRateVersions.id))
 		.limit(1000);
 }
