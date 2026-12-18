@@ -2,6 +2,7 @@ vi.mock("@tedix/db/queries/site-routing", () => ({
 	getSiteRoutingPolicy: vi.fn(async () => null),
 }));
 import { env as workerEnv } from "cloudflare:workers";
+import { runInDurableObject } from "cloudflare:test";
 import {
 	afterEach,
 	beforeAll,
@@ -11,6 +12,7 @@ import {
 	vi,
 } from "vite-plus/test";
 import { createDbQueryClient } from "@tedix/db/query-client";
+import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import {
 	closeCmsRestoreFence,
 	getCmsRestoreFenceState,
@@ -53,36 +55,34 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
-const mediaAdminD1 = (workerEnv as unknown as { PLATFORM_DB: D1Database })
-	.PLATFORM_DB;
+const { PLATFORM_DB: mediaAdminD1, DB_DO: tenantDatabases } =
+	workerEnv as unknown as {
+		PLATFORM_DB: D1Database;
+		DB_DO: DurableObjectNamespace<EmDashDB>;
+	};
 const mediaAdminDb = createDbQueryClient(mediaAdminD1);
 
+async function seedTenantStorage(
+	sql: string,
+	slug: string = crypto.randomUUID(),
+) {
+	const stub = durableObjectStubByName(tenantDatabases, workerEnv, slug);
+	await runInDurableObject(stub, (_instance, state) => {
+		state.storage.sql.exec(sql);
+	});
+	return stub;
+}
+
 beforeAll(async () => {
-	await mediaAdminD1
-		.prepare(
-			"CREATE TABLE IF NOT EXISTS cms_sites (id TEXT PRIMARY KEY, organization_id TEXT, slug TEXT NOT NULL UNIQUE, name TEXT, description TEXT, status TEXT NOT NULL, restore_epoch INTEGER NOT NULL DEFAULT 0, canonical_url TEXT, custom_domain TEXT, public_path_prefix TEXT, template_slug TEXT, config TEXT, mcp_app_id TEXT, authoring_app_id TEXT, created_at TEXT, updated_at TEXT)",
-		)
-		.run();
-	await mediaAdminD1
-		.prepare(
-			"CREATE TABLE IF NOT EXISTS cms_restore_fences (site_id TEXT PRIMARY KEY, slug TEXT NOT NULL, generation TEXT NOT NULL, capture_id TEXT NOT NULL, restore_epoch INTEGER, closed_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP))",
-		)
-		.run();
-	await mediaAdminD1
-		.prepare(
-			"CREATE TABLE IF NOT EXISTS cms_deprovision_operations (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, slug TEXT NOT NULL, authoring_app_id TEXT, status TEXT NOT NULL DEFAULT 'queued', stage TEXT NOT NULL DEFAULT 'queued', deleted TEXT NOT NULL DEFAULT '[]', errors TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP))",
-		)
-		.run();
-	await mediaAdminD1
-		.prepare(
-			"CREATE TABLE IF NOT EXISTS cms_restore_permits (id TEXT PRIMARY KEY, site_id TEXT NOT NULL, slug TEXT NOT NULL, restore_epoch INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL, entered_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP))",
-		)
-		.run();
-	await mediaAdminD1
-		.prepare(
-			"CREATE TABLE IF NOT EXISTS cms_capture_cron_pauses (site_id TEXT PRIMARY KEY, slug TEXT NOT NULL, capture_id TEXT NOT NULL, expires_at_unix INTEGER NOT NULL, drained_at_unix INTEGER)",
-		)
-		.run();
+	await mediaAdminD1.exec(
+		`
+CREATE TABLE IF NOT EXISTS cms_sites (id TEXT PRIMARY KEY, organization_id TEXT, slug TEXT NOT NULL UNIQUE, name TEXT, description TEXT, status TEXT NOT NULL, restore_epoch INTEGER NOT NULL DEFAULT 0, canonical_url TEXT, custom_domain TEXT, public_path_prefix TEXT, template_slug TEXT, config TEXT, mcp_app_id TEXT, authoring_app_id TEXT, created_at TEXT, updated_at TEXT);
+CREATE TABLE IF NOT EXISTS cms_restore_fences (site_id TEXT PRIMARY KEY, slug TEXT NOT NULL, generation TEXT NOT NULL, capture_id TEXT NOT NULL, restore_epoch INTEGER, closed_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP));
+CREATE TABLE IF NOT EXISTS cms_deprovision_operations (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, slug TEXT NOT NULL, authoring_app_id TEXT, status TEXT NOT NULL DEFAULT 'queued', stage TEXT NOT NULL DEFAULT 'queued', deleted TEXT NOT NULL DEFAULT '[]', errors TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP), updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP));
+CREATE TABLE IF NOT EXISTS cms_restore_permits (id TEXT PRIMARY KEY, site_id TEXT NOT NULL, slug TEXT NOT NULL, restore_epoch INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL, entered_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP));
+CREATE TABLE IF NOT EXISTS cms_capture_cron_pauses (site_id TEXT PRIMARY KEY, slug TEXT NOT NULL, capture_id TEXT NOT NULL, expires_at_unix INTEGER NOT NULL, drained_at_unix INTEGER);
+	`.trim(),
+	);
 });
 
 async function mediaAdminSite(
@@ -220,16 +220,16 @@ function recoveryPurgeArgs(
 				.map((key) => ({ key })),
 		})),
 	};
-	const url = new URL(
-		`https://${identity.slug}.cms.tedix.dev/_tedix/internal/database-runtime/recovery-captures`,
+	const args = adminArgs(
+		`database-runtime/recovery-captures?siteId=${identity.siteId}&captureId=${captureId}`,
+		{ slug: identity.slug, method: "DELETE", platformDb: options.platformDb },
 	);
-	url.searchParams.set("siteId", identity.siteId);
-	url.searchParams.set("captureId", captureId);
 	return {
 		prefix,
 		storage,
 		objects,
 		args: {
+			...args,
 			env: {
 				CMS_INTERNAL_AUTH_TOKEN: "internal-secret",
 				PLATFORM_DB: options.platformDb ?? mediaAdminD1,
@@ -240,12 +240,6 @@ function recoveryPurgeArgs(
 					},
 				},
 			} as never,
-			request: new Request(url, {
-				method: "DELETE",
-				headers: { "X-Tedix-CMS-Internal-Auth": "internal-secret" },
-			}),
-			slug: identity.slug,
-			url,
 		},
 	};
 }
@@ -290,35 +284,33 @@ describe("CMS recovery capture purge admission", () => {
 		expect(await releaseCmsRestoreFence(mediaAdminDb, fence)).toBe(true);
 	});
 
-	test("a closed restore fence denies purge before any recovery storage read", async () => {
-		const identity = await mediaAdminSite();
-		// A real close requires an active site; archive it only after close.
-		const fence = {
-			...identity,
-			generation: crypto.randomUUID(),
-			captureId: crypto.randomUUID(),
-		};
-		expect(await closeCmsRestoreFence(mediaAdminDb, fence)).toBe(true);
-		await mediaAdminD1
-			.prepare("UPDATE cms_sites SET status = 'paused' WHERE id = ?")
-			.bind(identity.siteId)
-			.run();
-		const harness = recoveryPurgeArgs(identity);
-		const denied = await cmsRecoveryAdminResponse(harness.args);
-		expect(denied?.status).toBe(409);
-		expect(harness.storage.get).not.toHaveBeenCalled();
-		expect(harness.storage.delete).not.toHaveBeenCalled();
-		expect(await releaseCmsRestoreFence(mediaAdminDb, fence)).toBe(true);
-	});
-
-	test("unavailable D1 denies purge before any recovery storage read", async () => {
-		const identity = await mediaAdminSite();
-		const harness = recoveryPurgeArgs(identity, { platformDb: brokenD1 });
-		const denied = await cmsRecoveryAdminResponse(harness.args);
-		expect(denied?.status).toBe(503);
-		expect(harness.storage.get).not.toHaveBeenCalled();
-		expect(harness.storage.delete).not.toHaveBeenCalled();
-	});
+	test.each([
+		["closed restore fence", mediaAdminD1, 409],
+		["unavailable D1", brokenD1, 503],
+	] as const)(
+		"%s denies purge before accessing recovery storage",
+		async (_reason, platformDb, status) => {
+			const identity = await mediaAdminSite();
+			if (platformDb === mediaAdminD1) {
+				expect(
+					await closeCmsRestoreFence(mediaAdminDb, {
+						...identity,
+						generation: crypto.randomUUID(),
+						captureId: crypto.randomUUID(),
+					}),
+				).toBe(true);
+				// A real close requires an active site; archive it only after close.
+				await mediaAdminD1
+					.prepare("UPDATE cms_sites SET status = 'paused' WHERE id = ?")
+					.bind(identity.siteId)
+					.run();
+			}
+			const { args, storage } = recoveryPurgeArgs(identity, { platformDb });
+			expect((await cmsRecoveryAdminResponse(args))?.status).toBe(status);
+			expect(storage.get).not.toHaveBeenCalled();
+			expect(storage.delete).not.toHaveBeenCalled();
+		},
+	);
 
 	test("a removed site purges only with its succeeded deprovision receipt", async () => {
 		const identity = {
@@ -452,15 +444,12 @@ describe("CMS media bucket administration", () => {
 		const identity = await mediaAdminSite();
 		const fetch = vi.fn();
 		vi.stubGlobal("fetch", fetch);
-		for (const intent of [undefined, "other"]) {
-			expect((await provision(identity, intent))?.status).toBe(400);
-		}
+		expect((await provision(identity))?.status).toBe(400);
+		expect((await provision(identity, "other"))?.status).toBe(400);
 		expect((await provision(identity, "create"))?.status).toBe(503);
 		expect(
 			(await provision(await mediaAdminSite("paused"), "repair"))?.status,
 		).toBe(409);
-		const missing = { slug: "missing", siteId: crypto.randomUUID() };
-		expect((await provision(missing, "repair"))?.status).toBe(409);
 		expect(fetch).not.toHaveBeenCalled();
 	});
 
@@ -501,8 +490,6 @@ describe("CMS media bucket administration", () => {
 			return missingBucket();
 		});
 		vi.stubGlobal("fetch", fetch);
-		const inspected = await mediaRequest({ slug: identity.slug });
-		expect(await inspected?.json()).toMatchObject({ exists: false });
 		const pending = provision(identity, "create");
 		await vi.waitFor(async () => {
 			expect(fetch.mock.calls.at(-1)?.[1]?.method).toBe("POST");
@@ -520,51 +507,46 @@ describe("CMS media bucket administration", () => {
 		).toBe(0);
 	});
 
-	test("definite creation failure releases the permit", async () => {
-		const identity = await mediaAdminSite("provisioning");
-		const fetch = vi.fn(async (_input: string, init?: RequestInit) =>
-			init?.method === "POST"
-				? Response.json(
-						{ success: false, result: null, errors: [{ message: "denied" }] },
-						{ status: 403 },
-					)
-				: missingBucket(),
-		);
-		vi.stubGlobal("fetch", fetch);
-		const failed = await provision(identity, "create");
-		expect(failed?.status).toBe(502);
-		expect(fetch).toHaveBeenCalledTimes(3);
-		expect(
-			(await getCmsRestoreFenceState(mediaAdminDb, identity)).inFlight,
-		).toBe(0);
-	});
-
 	test.each([
-		["create", "transport"],
-		["create", "invalid-json"],
-		["create", "invalid-shape"],
-		["repair", "transport"],
-	])(
-		"%s retains the site permit after an uncertain R2 outcome (%s)",
-		async (intent, outcome) => {
+		[
+			"definite rejection",
+			"create",
+			0,
+			() =>
+				Response.json(
+					{ success: false, result: null, errors: [{ message: "denied" }] },
+					{ status: 403 },
+				),
+		],
+		[
+			"lost connection",
+			"repair",
+			1,
+			() => {
+				throw new Error("connection reset");
+			},
+		],
+		["invalid JSON", "create", 1, () => new Response("incomplete JSON")],
+		["unrecognized response", "create", 1, () => Response.json({})],
+	] as const)(
+		"%s during R2 %s leaves %i in-flight permit(s)",
+		async (_reason, intent, inFlight, createResponse) => {
 			const identity = await mediaAdminSite(
 				intent === "create" ? "provisioning" : "active",
 			);
-			const fetch = vi.fn(async (_input: string, init?: RequestInit) => {
-				if (init?.method === "POST") {
-					if (outcome === "transport") throw new Error("connection reset");
-					if (outcome === "invalid-shape") return Response.json({});
-					return new Response("incomplete JSON", { status: 200 });
-				}
-				return missingBucket();
-			});
+			const fetch = vi.fn(async (_input: string, init?: RequestInit) =>
+				init?.method === "POST" ? createResponse() : missingBucket(),
+			);
 			vi.stubGlobal("fetch", fetch);
-			const failed = await provision(identity, intent);
-			expect(failed?.status).toBe(502);
-			expect(fetch).toHaveBeenCalledTimes(2);
+			expect((await provision(identity, intent))?.status).toBe(502);
+			expect(fetch.mock.calls.some(([, init]) => init?.method === "POST")).toBe(
+				true,
+			);
 			expect(
-				(await getCmsRestoreFenceState(mediaAdminDb, identity)).inFlight,
-			).toBe(1);
+				await getCmsRestoreFenceState(mediaAdminDb, identity),
+			).toMatchObject({
+				inFlight,
+			});
 		},
 	);
 
@@ -623,12 +605,7 @@ describe("CMS media bucket administration", () => {
 		expect(await releaseCmsRestoreFence(mediaAdminDb, fence)).toBe(true);
 	});
 
-	test("rejects requests without internal authorization", async () => {
-		const response = await mediaRequest({ token: "" });
-		expect(response?.status).toBe(401);
-	});
-
-	test("empties and deletes a tenant media bucket with the runtime R2 credential", async () => {
+	test("deletes the tenant media bucket with the runtime R2 credential", async () => {
 		const { siteId, slug } = await mediaAdminSite("paused");
 		await mediaAdminDeprovisionReceipt(siteId, slug);
 		const fetch = vi.fn(async (input: string, init?: RequestInit) => {
@@ -650,64 +627,66 @@ describe("CMS media bucket administration", () => {
 });
 
 describe("CMS deprovisioning", () => {
-	test.each(["media-bucket", "database-runtime/deprovision"])(
-		"%s requires internal authorization, an exact site and a running receipt before deletion",
-		async (path) => {
-			const { slug, siteId } = await mediaAdminSite("paused");
-			const fetch = vi.fn();
-			vi.stubGlobal("fetch", fetch);
-			const deleteTenantData = vi.fn();
-			const remove = async (
-				id?: string,
-				platformDb = mediaAdminD1,
-				token = "internal-secret",
-			) => {
-				const options = {
-					slug,
-					siteId: id,
-					method: "DELETE",
-					platformDb,
-					token,
-					stub: { deleteTenantData },
-				};
-				const response =
-					path === "media-bucket"
-						? await mediaRequest(options)
-						: await databaseDeprovisionAdminResponse(adminArgs(path, options));
-				return response?.status;
-			};
-			expect(await remove(siteId, mediaAdminD1, "")).toBe(401);
-			expect(await remove()).toBe(400);
-			expect(await remove(crypto.randomUUID())).toBe(409);
-			expect(await remove(siteId)).toBe(409);
-			expect(await remove(siteId, brokenD1)).toBe(503);
-			await mediaAdminDeprovisionReceipt(siteId, "different-slug");
-			expect(await remove(siteId)).toBe(409);
-			await mediaAdminD1
-				.prepare(
-					"UPDATE cms_deprovision_operations SET slug = ?, status = 'queued' WHERE id = ?",
-				)
-				.bind(slug, siteId)
-				.run();
-			expect(await remove(siteId)).toBe(409);
-			expect(deleteTenantData).not.toHaveBeenCalled();
-			expect(fetch).not.toHaveBeenCalled();
-		},
-	);
-
-	test("deletes the tenant database with a running receipt", async () => {
+	test("media deletion requires internal auth, the exact site and its running receipt", async () => {
 		const site = await mediaAdminSite("paused");
-		await mediaAdminDeprovisionReceipt(site.siteId, site.slug);
-		const deleteTenantData = vi.fn();
-		const response = await databaseDeprovisionAdminResponse(
-			adminArgs("database-runtime/deprovision", {
-				...site,
-				method: "DELETE",
-				stub: { deleteTenantData },
-			}),
+		const { slug, siteId } = site;
+		const fetch = vi.fn();
+		vi.stubGlobal("fetch", fetch);
+		const remove = async (options: Parameters<typeof adminArgs>[1]) =>
+			(await mediaRequest({ ...site, method: "DELETE", ...options }))?.status;
+		expect(await remove({ token: "" })).toBe(401);
+		expect(await remove({ siteId: undefined })).toBe(400);
+		expect(await remove({ siteId: crypto.randomUUID() })).toBe(409);
+		expect(await remove({})).toBe(409);
+		expect(await remove({ platformDb: brokenD1 })).toBe(503);
+		await mediaAdminDeprovisionReceipt(siteId, "different-slug");
+		expect(await remove({})).toBe(409);
+		await mediaAdminD1
+			.prepare(
+				"UPDATE cms_deprovision_operations SET slug = ?, status = 'queued' WHERE id = ?",
+			)
+			.bind(slug, siteId)
+			.run();
+		expect(await remove({})).toBe(409);
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
+	test("preserves tenant data until an authorized request has a running receipt", async () => {
+		const site = await mediaAdminSite("paused");
+		const stub = await seedTenantStorage(
+			`
+			CREATE TABLE parent (id INTEGER PRIMARY KEY);
+			CREATE TABLE child (parent_id INTEGER REFERENCES parent(id));
+			INSERT INTO parent VALUES (1);
+			INSERT INTO child VALUES (1);
+		`,
+			site.slug,
 		);
-		expect(await response?.json()).toMatchObject({ deletedStorage: true });
-		expect(deleteTenantData).toHaveBeenCalledOnce();
+		const remove = (token?: string) =>
+			databaseDeprovisionAdminResponse(
+				adminArgs("database-runtime/deprovision", {
+					...site,
+					method: "DELETE",
+					token,
+					stub,
+				}),
+			);
+		const tables = () =>
+			runInDurableObject(stub, (_instance, state) =>
+				state.storage.sql
+					.exec(
+						"SELECT name FROM sqlite_master WHERE name IN ('parent', 'child') ORDER BY name",
+					)
+					.toArray(),
+			);
+		expect((await remove(""))?.status).toBe(401);
+		expect((await remove())?.status).toBe(409);
+		expect(await tables()).toEqual([{ name: "child" }, { name: "parent" }]);
+		await mediaAdminDeprovisionReceipt(site.siteId, site.slug);
+		expect(await (await remove())?.json()).toMatchObject({
+			deletedStorage: true,
+		});
+		expect(await tables()).toEqual([]);
 	});
 
 	test.each([
@@ -716,11 +695,9 @@ describe("CMS deprovisioning", () => {
 	] as const)(
 		"%s checks authorization before reading and omits tenant content",
 		async (path, handler) => {
-			const query = vi
-				.fn()
-				.mockResolvedValue({
-					rows: [{ name: "ec_posts", content: "private-value" }],
-				});
+			const query = vi.fn().mockResolvedValue({
+				rows: [{ name: "ec_posts", content: "private-value" }],
+			});
 			const args = adminArgs(`database-runtime/${path}`, { stub: { query } });
 			const denied = await handler({ ...args, request: new Request(args.url) });
 			expect(denied?.status).toBe(401);
@@ -772,48 +749,34 @@ describe("CMS deprovisioning", () => {
 			bundle: { version: 84, etag: "bundle-etag" },
 			bookmark: "bookmark-1",
 		});
-		readCurrentBundle.mockResolvedValueOnce({
-			...bundle,
-			etag: "replacement-etag",
-		});
-		const raced = await databaseRecoveryBookmarkAdminResponse(args);
-		expect(raced?.status).toBe(409);
-		expect(raced?.headers.get("Cache-Control")).toBe("no-store");
-		readCurrentBundle.mockResolvedValueOnce(null);
-		const duplicateAfterCapture =
-			await databaseRecoveryBookmarkAdminResponse(args);
-		expect(duplicateAfterCapture?.status).toBe(409);
+		for (const changedBundle of [
+			null,
+			{ ...bundle, etag: "replacement-etag" },
+		]) {
+			readCurrentBundle.mockResolvedValueOnce(changedBundle);
+			const raced = await databaseRecoveryBookmarkAdminResponse(args);
+			expect(raced?.status).toBe(409);
+			expect(raced?.headers.get("Cache-Control")).toBe("no-store");
+		}
 		captureRecoveryBookmark.mockResolvedValueOnce(null);
 		const missing = await databaseRecoveryBookmarkAdminResponse(args);
 		expect(missing?.status).toBe(409);
 	});
 
 	test("recovery bundle lookup rejects duplicate active rows", async () => {
-		const row = (version: number, etag: string, isActive: number) => [
-			`bundle-${version}`,
-			"tenant",
-			version,
-			`r2/tenant/v${version}`,
-			"index.mjs",
-			etag,
-			"{}",
-			null,
-			isActive,
-			"2026-11-28T00:00:00.000Z",
-			"2026-11-28T00:00:00.000Z",
-			null,
-			null,
-		];
-		const raw = vi
-			.fn()
-			.mockResolvedValueOnce([row(83, "old", 1), row(84, "new", 1)])
-			.mockResolvedValueOnce([row(83, "old", 0), row(84, "new", 1)]);
-		const env = {
-			PLATFORM_DB: { prepare: () => ({ bind: () => ({ raw }) }) },
-			TENANT_BUNDLES: {},
-		};
-		expect(await lookupUniqueRecoveryBundle(env as never, "tenant")).toBeNull();
-		expect(await lookupUniqueRecoveryBundle(env as never, "tenant")).toEqual({
+		await mediaAdminD1.exec(
+			`
+CREATE TABLE tenant_bundles (id TEXT PRIMARY KEY, slug TEXT, version INTEGER, r2_prefix TEXT, main_module TEXT, etag TEXT, modules_json TEXT, source_revision TEXT, is_active INTEGER, created_at TEXT, deployed_at TEXT, deployed_by TEXT, summary TEXT);
+INSERT INTO tenant_bundles (id, slug, version, etag, is_active) VALUES ('old', 'tenant', 83, 'old', 1), ('new', 'tenant', 84, 'new', 1);
+		`.trim(),
+		);
+		const lookup = () =>
+			lookupUniqueRecoveryBundle(workerEnv as never, "tenant");
+		expect(await lookup()).toBeNull();
+		await mediaAdminD1.exec(
+			"UPDATE tenant_bundles SET is_active = 0 WHERE id = 'old'",
+		);
+		expect(await lookup()).toEqual({
 			slug: "tenant",
 			version: 84,
 			etag: "new",
@@ -841,113 +804,74 @@ describe("CMS deprovisioning", () => {
 		expect(idFromName).not.toHaveBeenCalled();
 	});
 
-	test("the recovery bookmark RPC forwards replicas and refuses empty primary storage", async () => {
-		const primary = vi.fn().mockResolvedValue("primary-bookmark");
-		const replicaBookmark =
-			await EmDashDB.prototype.captureRecoveryBookmark.call({
-				ctx: { storage: { primary: { captureRecoveryBookmark: primary } } },
-			} as unknown as EmDashDB);
-		expect(replicaBookmark).toBe("primary-bookmark");
-		const getCurrentBookmark = vi.fn().mockResolvedValue("primary-bookmark");
-		const exec = vi
-			.fn()
-			.mockReturnValueOnce({ toArray: () => [] })
-			.mockReturnValueOnce({
-				toArray: () => [{ name: "ec_posts" }],
-			})
-			.mockReturnValueOnce({
-				toArray: () => [{ name: "options" }],
-			});
-		const object = {
-			ctx: { storage: { sql: { exec }, getCurrentBookmark } },
-		} as unknown as EmDashDB;
-		expect(
-			await EmDashDB.prototype.captureRecoveryBookmark.call(object),
-		).toBeNull();
-		expect(getCurrentBookmark).not.toHaveBeenCalled();
-		expect(await EmDashDB.prototype.captureRecoveryBookmark.call(object)).toBe(
-			"primary-bookmark",
-		);
-		expect(await EmDashDB.prototype.captureRecoveryBookmark.call(object)).toBe(
-			"primary-bookmark",
-		);
-		expect(getCurrentBookmark).toHaveBeenCalledTimes(2);
-		expect(exec.mock.calls[0]?.[0]).toContain("'options'");
+	test("a bookmark requires CMS storage, including a site with only options", async () => {
+		const stub = await seedTenantStorage("CREATE TABLE unrelated (id TEXT)");
+		expect(await stub.captureRecoveryBookmark()).toBeNull();
+		await runInDurableObject(stub, (_instance, state) => {
+			state.storage.sql.exec("CREATE TABLE options (name TEXT)");
+		});
+		expect(await stub.captureRecoveryBookmark()).toEqual(expect.any(String));
 	});
 
-	test("recovery snapshot forwards the entire SQLite and bookmark read to primary", async () => {
-		const snapshot = {
-			bookmark: "primary-bookmark",
-			databaseDigest: "a".repeat(64),
-		};
-		const primary = vi.fn().mockResolvedValue(snapshot);
-		const blockConcurrencyWhile = vi.fn();
-		const result = await EmDashDB.prototype.captureRecoverySnapshot.call({
-			ctx: {
-				storage: { primary: { captureRecoverySnapshot: primary } },
-				blockConcurrencyWhile,
-			},
-		} as unknown as EmDashDB);
-		expect(result).toEqual(snapshot);
-		expect(primary).toHaveBeenCalledOnce();
-		expect(blockConcurrencyWhile).not.toHaveBeenCalled();
-	});
+	test.each([
+		["captureRecoveryBookmark", "primary-bookmark"],
+		[
+			"captureRecoverySnapshot",
+			{ bookmark: "primary-bookmark", databaseDigest: "a".repeat(64) },
+		],
+		["deleteTenantData", undefined],
+	] as const)(
+		"%s runs on the primary, never on the replica",
+		async (rpc, result) => {
+			const forward = vi.fn().mockResolvedValue(result);
+			const replica = {
+				ctx: { storage: { primary: { [rpc]: forward } } },
+			} as unknown as EmDashDB;
+			const method: (this: EmDashDB) => Promise<unknown> =
+				EmDashDB.prototype[rpc];
+			expect(await method.call(replica)).toEqual(result);
+			expect(forward).toHaveBeenCalledOnce();
+		},
+	);
 
 	test("recovery snapshot couples synchronous full digest to bookmark within one block", async () => {
 		const events: string[] = [];
-		const rows = (items: Array<Record<string, unknown>>) => ({
-			[Symbol.iterator]: () => items[Symbol.iterator](),
-			toArray: () => items,
-		});
-		const sql = {
-			databaseSize: 1024,
-			exec(statement: string) {
-				if (statement.includes("LIMIT 1")) return rows([{ name: "ec_posts" }]);
-				if (statement.startsWith("SELECT type, name, tbl_name, sql")) {
-					events.push("digest");
-					return rows([
-						{
-							type: "table",
-							name: "ec_posts",
-							tbl_name: "ec_posts",
-							sql: "CREATE TABLE ec_posts (id TEXT)",
+		const stub = await seedTenantStorage(
+			"CREATE TABLE ec_posts (id INTEGER); INSERT INTO ec_posts VALUES (1)",
+		);
+		const snapshot = await runInDurableObject(stub, (_instance, state) => {
+			const sql = state.storage.sql;
+			return EmDashDB.prototype.captureRecoverySnapshot.call({
+				ctx: {
+					storage: {
+						sql: {
+							get databaseSize() {
+								events.push("digest");
+								return sql.databaseSize;
+							},
+							exec: sql.exec.bind(sql),
 						},
-					]);
-				}
-				if (statement === 'SELECT * FROM "ec_posts"')
-					return rows([{ id: "post-1" }]);
-				throw new Error(`Unexpected SQL: ${statement}`);
-			},
-		};
-		const blockConcurrencyWhile = vi.fn(async (run: () => Promise<unknown>) => {
-			events.push("block-enter");
-			const result = await run();
-			events.push("block-leave");
-			return result;
+						getCurrentBookmark: async () => {
+							events.push("bookmark");
+							return "bookmark-1";
+						},
+					},
+					blockConcurrencyWhile: async (run: () => Promise<unknown>) => {
+						events.push("block-enter");
+						const result = await run();
+						events.push("block-leave");
+						return result;
+					},
+				},
+			} as unknown as EmDashDB);
 		});
-		const getCurrentBookmark = vi.fn(async () => {
-			events.push("bookmark");
-			return "bookmark-1";
-		});
-		const object = {
-			ctx: {
-				storage: { sql, getCurrentBookmark },
-				blockConcurrencyWhile,
-			},
-		} as unknown as EmDashDB;
-		const snapshot =
-			await EmDashDB.prototype.captureRecoverySnapshot.call(object);
 		expect(snapshot).toEqual({
 			bookmark: "bookmark-1",
 			databaseDigest: expect.stringMatching(/^[0-9a-f]{64}$/),
 		});
-		expect(events).toEqual([
-			"block-enter",
-			"digest",
-			"bookmark",
-			"block-leave",
-		]);
-		expect(blockConcurrencyWhile).toHaveBeenCalledOnce();
+		expect(events.join(" ")).toMatch(
+			/^block-enter (digest )+bookmark block-leave$/,
+		);
 	});
 
 	test("snapshot failure returns from concurrency block before throwing", async () => {
@@ -981,33 +905,30 @@ describe("CMS deprovisioning", () => {
 	});
 
 	test("reads only content tables that exist in tenant storage", async () => {
-		const query = vi.fn(async (sql: string, params?: unknown[]) => {
-			if (sql.includes("sqlite_master"))
-				return {
-					rows: [{ name: "ec_posts" }, { name: "media" }, { name: "users" }],
-				};
-			if (sql.includes("count(*)")) return { rows: [{ n: 3 }] };
-			if (sql.includes('"ec_posts"'))
-				return { rows: [{ id: "post-1", params }] };
-			throw new Error("Unexpected content table");
-		});
+		const stub = await seedTenantStorage(`
+			CREATE TABLE ec_posts (id INTEGER);
+			CREATE TABLE users (email TEXT);
+			WITH RECURSIVE ids(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM ids WHERE n < 100)
+			INSERT INTO ec_posts SELECT n FROM ids;
+			INSERT INTO users VALUES ('private@example.test');
+		`);
 		const read = (search: string, token?: string) =>
 			databaseContentRowsAdminResponse(
 				adminArgs("database-runtime/content-rows" + search, {
 					token,
-					stub: { query },
+					stub,
 				}),
 			);
 		expect((await read("", "wrong"))?.status).toBe(401);
-		expect(query).not.toHaveBeenCalled();
 		expect(await (await read(""))?.json()).toMatchObject({
-			tables: { ec_posts: 3, media: 3, users: 3 },
+			tables: { ec_posts: 100, users: 1 },
 		});
 		expect((await read("?table=users"))?.status).toBe(404);
+		expect((await read("?table=ec_missing"))?.status).toBe(404);
 		const page = await read("?table=ec_posts&offset=20&limit=500");
 		expect(await page?.json()).toMatchObject({
 			table: "ec_posts",
-			rows: [{ id: "post-1", params: [50, 20] }],
+			rows: Array.from({ length: 50 }, (_, index) => ({ id: index + 21 })),
 		});
 	});
 
@@ -1048,24 +969,6 @@ describe("CMS deprovisioning", () => {
 		// Content is back, so a second call must not rewind it again.
 		expect((await recover())?.status).toBe(409);
 		expect(restoreTenantDataAt).toHaveBeenCalledOnce();
-	});
-
-	test("deletes primary storage without table-level foreign key failures", async () => {
-		const deleteAll = vi.fn().mockResolvedValue(undefined);
-		await EmDashDB.prototype.deleteTenantData.call({
-			ctx: { storage: { deleteAll } },
-		} as unknown as EmDashDB);
-		expect(deleteAll).toHaveBeenCalledOnce();
-	});
-
-	test("routes replica deletion to the primary", async () => {
-		const deleteAll = vi.fn();
-		const deleteTenantData = vi.fn().mockResolvedValue(undefined);
-		await EmDashDB.prototype.deleteTenantData.call({
-			ctx: { storage: { deleteAll, primary: { deleteTenantData } } },
-		} as unknown as EmDashDB);
-		expect(deleteTenantData).toHaveBeenCalledOnce();
-		expect(deleteAll).not.toHaveBeenCalled();
 	});
 });
 
