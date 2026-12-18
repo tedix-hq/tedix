@@ -83,14 +83,11 @@ import { workAuthorizeBlog, workRevokeBlog } from "./work-blog-grants";
 import { workComment, workMessage, workStop } from "./work-collaboration";
 import { workDelegate } from "./work-delegate";
 import { workHandoff } from "./work-handoff";
-import {
-	STRUCTURED_FACTORY_VERBS,
-	workStructuredFactory,
-	workClaimFiles,
-	workEpics,
-	workEpicChange,
-	workOutcomes,
-} from "./work-factory";
+import { workClaimFiles } from "./work-claim-files";
+import { workEpicChange, workEpics } from "./work-epics";
+import { workStructuredFactory } from "./work-factory";
+import { STRUCTURED_FACTORY_VERBS } from "./work-factory-verbs";
+import { workOutcomes } from "./work-outcomes";
 
 export interface WorkOptions {
 	command?: string[];

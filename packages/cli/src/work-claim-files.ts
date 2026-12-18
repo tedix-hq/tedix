@@ -4,12 +4,41 @@ import {
 	WorkResourcePoolProjectionSchema,
 	WorkResourcePoolSchema,
 } from "@tedix/api-contract/schemas/work-readiness";
-import type { BoardError } from "./work-identity";
+import type { WorkContext } from "./work";
+import { type BoardError, mutationCallable } from "./work-identity";
+import { resolveWorkItemId } from "./work-list-queries";
+import { boardCall } from "./work-native";
+import { fail, ok } from "./work-render";
 
 type Call = (
 	tool: string,
 	input: Record<string, unknown>,
 ) => Promise<{ value: unknown; error?: BoardError }>;
+
+export async function workClaimFiles(
+	ctx: WorkContext,
+	id: string,
+	text: string,
+): Promise<number> {
+	if (!id || text)
+		throw new Error(
+			"work claim-files requires exactly one Work Item id; pass files with --path",
+		);
+	mutationCallable(ctx.work.as, "work.replace_work_admission_specification");
+	if (ctx.work.input)
+		throw new Error("work claim-files uses --repo-key and --path, not --input");
+	const keys = fileResourceKeys(ctx.work.repoKey, ctx.work.paths);
+	id = await resolveWorkItemId(ctx, id);
+	const result = await claimFiles(id, keys, (tool, input) =>
+		boardCall(ctx, tool, input),
+	);
+	if (result.error) return fail(ctx, result.error, result.error.message);
+	return ok(ctx, result.value, () =>
+		console.log(
+			`${result.value.changed ? "Declared" : "Already declared"} ${keys.length} file requirement(s) for ${id}. Resources are reserved only at work start.`,
+		),
+	);
+}
 
 /** Explicit namespace and literal paths: no cwd, glob expansion, or path aliases. */
 export function fileResourceKeys(
