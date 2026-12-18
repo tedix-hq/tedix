@@ -7,17 +7,19 @@ import {
 } from "@tedix/db/queries/tools";
 import { resolveTedixAdminAppId } from "./tool-projection-sync";
 import {
+	compareEndpointPath,
+	endpointPathOf,
+	projectionCandidates,
+} from "./tool-schema-endpoints";
+import {
+	generatedToolIdForEndpoint,
+	generateToolIdMap,
+} from "./tool-schema-names";
+import {
 	contractProjectionOverrides,
 	WORKFLOW_CATALOG_WIDGET_OVERRIDES,
 } from "./tool-schema-overrides";
-import {
-	compareEndpointPath,
-	endpointPathOf,
-	generatedToolIdForEndpoint,
-	generateToolIdMap,
-	projectionCandidates,
-	projectionContractHash,
-} from "./tool-schema-projection";
+import { projectionContractHash } from "./tool-schema-projection";
 
 /** Sync input plus the admin-app settings that only code can declare. */
 export type EffectiveToolSchemaSyncOptions = ToolSchemaSyncInput & {

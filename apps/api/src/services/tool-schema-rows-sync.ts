@@ -19,10 +19,10 @@ import {
 import type { AppTool } from "@tedix/db/schema";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { failedWriteMessage } from "./tool-projection-sync";
+import { hasObjectProperty } from "./tool-schema-building";
 import { ORG_INJECT_ROUTERS } from "./tool-schema-overrides";
 import {
 	asRpcEndpoint,
-	hasObjectProperty,
 	type JsonObject,
 	sha256,
 	type SyncColumn,

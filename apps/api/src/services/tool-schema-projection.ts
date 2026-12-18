@@ -1,8 +1,6 @@
 /**
- * Pure projection of one oRPC contract endpoint into an MCP tool row: tool id
- * generation, titles, annotations, config/meta merging, JSON Schema
- * generation, and the content hashes the planner and sync runner compare.
- * Nothing here touches D1; `tool-schema-sync.ts` owns the reads and writes.
+ * Build and compare an MCP tool row projected from one oRPC contract endpoint.
+ * This module owns the row's field defaults, merge rules, and content hashes.
  */
 import { createHash } from "node:crypto";
 import attentionAppViews from "@tedix/api-contract/assets/attention-app-views.v2.json";
@@ -15,24 +13,25 @@ import {
 	withDerivedToolOperationalRiskPolicy,
 	operatorKindToAnnotations,
 } from "@tedix/api-contract/schemas/tool-policy-metadata";
-import { CONTRACT_MCP_ROUTES } from "@tedix/api-contract/generated/contract-mcp-routes";
-import {
-	listContractEndpoints,
-	type ResolvedContractEndpoint,
-} from "@tedix/api-contract/utils/contract-routers";
-import {
-	zodToStructuredOutputJsonSchema,
-	zodToToolInputJsonSchema,
-} from "@tedix/api-contract/utils/tool-json-schema";
+import type { ResolvedContractEndpoint } from "@tedix/api-contract/utils/contract-routers";
 import type { AppTool } from "@tedix/db/schema";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import {
-	EXTERNAL_AGENT_MCP_ENDPOINTS,
 	LIVENESS_REPORT_ENDPOINTS,
 	OPEN_WORLD_ENDPOINTS,
 	ORG_INJECT_ROUTERS,
 } from "./tool-schema-overrides";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
+import {
+	hasObjectProperty,
+	type ProjectedSchemas,
+	projectSchemas,
+} from "./tool-schema-building";
+import {
+	generatedToolIdForEndpoint,
+	snakeCase,
+	titleFromToolId,
+} from "./tool-schema-names";
 
 type SchemaColumn = "inputSchema" | "outputSchema";
 export type SyncColumn =
@@ -67,191 +66,6 @@ export function asRpcEndpoint(tool: AppTool): string | null {
 	const config = tool.config as Record<string, unknown> | null;
 	if (config?.transport !== "rpc") return null;
 	return typeof config.endpoint === "string" ? config.endpoint : null;
-}
-
-export function hasObjectProperty(schema: unknown, property: string): boolean {
-	if (!schema || typeof schema !== "object") return false;
-	const properties = (schema as JsonObject).properties;
-	return (
-		!!properties &&
-		typeof properties === "object" &&
-		!Array.isArray(properties) &&
-		Object.hasOwn(properties, property)
-	);
-}
-
-function snakeCase(value: string): string {
-	return value
-		.replace(/([a-z0-9])([A-Z])/g, "$1_$2")
-		.replace(/[^a-zA-Z0-9]+/g, "_")
-		.replace(/^_+|_+$/g, "")
-		.toLowerCase();
-}
-
-function titleFromToolId(toolId: string): string {
-	return toolId
-		.split("_")
-		.filter(Boolean)
-		.map((part) => {
-			const label =
-				part === "gadget" ? "app" : part === "gadgets" ? "apps" : part;
-			return label.charAt(0).toUpperCase() + label.slice(1);
-		})
-		.join(" ");
-}
-
-/**
- * Prepositions that signal the procedure name carries a qualifier rather than a
- * concrete object (e.g. `list_by_app`, `get_for_mcp`). When proc is verb +
- * preposition phrase, the router becomes the object slotted after the verb:
- * `list_by_app` (skills) → `list_skills_by_app`.
- */
-const PROC_PREPOSITIONS = new Set([
-	"by",
-	"for",
-	"to",
-	"from",
-	"with",
-	"of",
-	"in",
-	"as",
-]);
-
-/**
- * Decorate a proc with the router as its object, inserting it after the verb:
- * `{verb}_{router}_{rest}` (rest may be empty → `{verb}_{router}`). Used both
- * for the preposition case and for deterministic collision disambiguation.
- */
-function decorateWithRouter(proc: string, router: string): string {
-	const words = proc.split("_").filter(Boolean);
-	const [verb, ...rest] = words;
-	if (!verb) return router;
-	return [verb, router, ...rest].filter(Boolean).join("_");
-}
-
-/**
- * Verb-first MCP tool id from an oRPC endpoint, following the
- * "MCP Tool Naming Convention" in CLAUDE.md (`verb_object` /
- * `verb_object_qualifier`). Router-name suffixes are NOT appended — the router
- * is the Code Mode namespace, so `skills.list_by_app_skills` becomes
- * `skills.list_skills_by_app`.
- */
-export function generatedToolIdForEndpoint(
-	endpoint: ResolvedContractEndpoint,
-): string {
-	if (endpoint.route?.operationId) return snakeCase(endpoint.route.operationId);
-
-	const proc = snakeCase(endpoint.procPath.replace(/\//g, "_"));
-	const router = snakeCase(endpoint.router);
-	if (!proc) return router;
-
-	// Proc already contains the router token sequence anywhere (e.g. proc
-	// `search_memory_graph` for router `memory_graph`, or proc ending in
-	// `_skills` for router `skills`) → leave it untouched.
-	const procWords = proc.split("_").filter(Boolean);
-	const routerWords = router.split("_").filter(Boolean);
-	if (containsTokenSequence(procWords, routerWords)) return proc;
-
-	const [verb, ...rest] = procWords;
-	if (!verb) return router;
-
-	// Bare verb (`get`, `list`, `search`, `create`) → `{verb}_{router}`.
-	if (rest.length === 0) return `${verb}_${router}`;
-
-	// Preposition phrase (`list_by_app`) → insert router after the verb.
-	if (PROC_PREPOSITIONS.has(rest[0]!)) return decorateWithRouter(proc, router);
-
-	// Proc already names a real object (`rotate_access_key`, `run_workflow`)
-	// → return it without router decoration.
-	return proc;
-}
-
-/** True when `needle` appears as a contiguous subsequence of `haystack`. */
-function containsTokenSequence(haystack: string[], needle: string[]): boolean {
-	if (needle.length === 0) return false;
-	for (let i = 0; i + needle.length <= haystack.length; i++) {
-		let match = true;
-		for (let j = 0; j < needle.length; j++) {
-			if (haystack[i + j] !== needle[j]) {
-				match = false;
-				break;
-			}
-		}
-		if (match) return true;
-	}
-	return false;
-}
-
-/**
- * Generate tool ids for a set of endpoints with deterministic collision
- * resolution: when two endpoints would produce the same tool id, ALL colliding
- * entries are disambiguated by slotting the router after the verb
- * (`{verb}_{router}_{rest}`). Per-endpoint overrides win and are never
- * collision-adjusted.
- */
-export function generateToolIdMap(
-	endpoints: ResolvedContractEndpoint[],
-	overrides?: Record<string, string>,
-): Map<string, string> {
-	const byEndpoint = new Map<string, string>();
-	const counts = new Map<string, ResolvedContractEndpoint[]>();
-
-	for (const endpoint of endpoints) {
-		const endpointPath = `${endpoint.router}/${endpoint.procPath}`;
-		const override = overrides?.[endpointPath];
-		const generated = override ?? generatedToolIdForEndpoint(endpoint);
-		byEndpoint.set(endpointPath, generated);
-		if (override) continue;
-		const bucket = counts.get(generated) ?? [];
-		bucket.push(endpoint);
-		counts.set(generated, bucket);
-	}
-
-	for (const [toolId, colliding] of counts) {
-		if (colliding.length < 2) continue;
-		console.warn(
-			`[tool-schema-sync] tool id collision on "${toolId}" across ${colliding
-				.map((endpoint) => `${endpoint.router}/${endpoint.procPath}`)
-				.join(", ")} — disambiguating with router prefix.`,
-		);
-		for (const endpoint of colliding) {
-			const endpointPath = `${endpoint.router}/${endpoint.procPath}`;
-			const proc = snakeCase(endpoint.procPath.replace(/\//g, "_"));
-			const router = snakeCase(endpoint.router);
-			byEndpoint.set(endpointPath, decorateWithRouter(proc, router));
-		}
-	}
-
-	// Write-time config lint: any tool id still claimed by 2+ endpoints after
-	// overrides + router disambiguation violates the (app_id, tool_id) unique
-	// index — and worse, `upsertTool` matches by (appId, toolId), so the second
-	// projection would silently clobber the first row instead of failing.
-	// Reject the whole sync before any write, naming the colliders. Overrides
-	// are never collision-adjusted, so this fires for override↔override and
-	// override↔generated collisions plus unresolvable generated residue.
-	const endpointsByFinalToolId = new Map<string, string[]>();
-	for (const [endpointPath, toolId] of byEndpoint) {
-		const bucket = endpointsByFinalToolId.get(toolId) ?? [];
-		bucket.push(endpointPath);
-		endpointsByFinalToolId.set(toolId, bucket);
-	}
-	const residualCollisions = [...endpointsByFinalToolId].filter(
-		([, endpointPaths]) => endpointPaths.length > 1,
-	);
-	if (residualCollisions.length > 0) {
-		throw new Error(
-			`TOOL_ID_COLLISION: ${residualCollisions
-				.map(
-					([toolId, endpointPaths]) =>
-						`"${toolId}" is claimed by ${endpointPaths.join(", ")}`,
-				)
-				.join(
-					"; ",
-				)}. Each endpoint in one app must map to a unique tool_id (idx_app_tool_unique) — set distinct toolIdOverrides for the colliding endpoints.`,
-		);
-	}
-
-	return byEndpoint;
 }
 
 function descriptionForEndpoint(endpoint: ResolvedContractEndpoint): string {
@@ -458,26 +272,6 @@ function mergeGeneratedConfig(
 	if (attentionAppViews.textSummaryEndpoints.includes(endpointPath))
 		nextConfig.modelSummaryTemplate = "{markdown}";
 	return nextConfig;
-}
-
-interface ProjectedSchemas {
-	inputSchema: AppTool["inputSchema"];
-	outputSchema: AppTool["outputSchema"];
-}
-
-export function projectSchemas(
-	endpoint: ResolvedContractEndpoint,
-): ProjectedSchemas {
-	return {
-		inputSchema: zodToToolInputJsonSchema(
-			endpoint.inputSchema,
-		) as AppTool["inputSchema"],
-		outputSchema: endpoint.outputSchema
-			? (zodToStructuredOutputJsonSchema(
-					endpoint.outputSchema,
-				) as AppTool["outputSchema"])
-			: null,
-	};
 }
 
 /**
@@ -757,75 +551,4 @@ export function targetColumns(
 		case "both":
 			return ["inputSchema", "outputSchema"];
 	}
-}
-
-export const RETIRED_PROJECTION_ENDPOINTS = [...CONTRACT_MCP_ROUTES]
-	.filter(([, mcp]) => mcp.retired)
-	.map(([endpoint]) => endpoint);
-
-/**
- * A route marked `mcp.hidden` in its contract never materializes as an MCP
- * tool; it stays registered for contract/router parity.
- */
-function isProjectableEndpoint(endpoint: ResolvedContractEndpoint): boolean {
-	return !endpoint.route?.mcp?.hidden && !endpoint.route?.mcp?.retired;
-}
-
-export function endpointPathOf(endpoint: ResolvedContractEndpoint): string {
-	return `${endpoint.router}/${endpoint.procPath}`;
-}
-
-/**
- * Codepoint ordering, deliberately not `localeCompare`. Batch boundaries are
- * derived from this order, so it has to produce the same slices on every
- * runtime and every ICU data set — a locale-sensitive comparator would let two
- * invocations disagree about which endpoints belong to batch N.
- */
-export function compareEndpointPath(
-	left: ResolvedContractEndpoint,
-	right: ResolvedContractEndpoint,
-): number {
-	const a = endpointPathOf(left);
-	const b = endpointPathOf(right);
-	return a < b ? -1 : a > b ? 1 : 0;
-}
-
-export function projectionCandidates(
-	options: ToolSchemaSyncInput,
-): ResolvedContractEndpoint[] {
-	if (options.router || options.endpoints?.length) {
-		const candidates = listContractEndpoints({
-			router: options.router,
-			endpoints: options.endpoints,
-			includeInternal: options.includeInternal !== false,
-		});
-		if (candidates.length === 0) {
-			throw new Error(
-				`Explicit tool projection resolved no contract endpoints${
-					options.router ? ` for router "${options.router}"` : ""
-				}`,
-			);
-		}
-		return candidates.filter(
-			(endpoint) =>
-				isProjectableEndpoint(endpoint) &&
-				(endpoint.router !== "externalAgentIdentity" ||
-					EXTERNAL_AGENT_MCP_ENDPOINTS.has(
-						`${endpoint.router}/${endpoint.procPath}`,
-					)),
-		);
-	}
-
-	// Tedix admin projection is default-include: every oRPC procedure is MCP
-	// eligible unless a caller explicitly scopes the projection.
-	return listContractEndpoints({
-		includeInternal: options.includeInternal !== false,
-	}).filter(
-		(endpoint) =>
-			isProjectableEndpoint(endpoint) &&
-			(endpoint.router !== "externalAgentIdentity" ||
-				EXTERNAL_AGENT_MCP_ENDPOINTS.has(
-					`${endpoint.router}/${endpoint.procPath}`,
-				)),
-	);
 }

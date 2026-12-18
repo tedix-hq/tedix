@@ -15,13 +15,10 @@ import {
 	runToolProjectionSync,
 	TEDIX_ADMIN_APP_SLUG,
 } from "./tool-projection-sync";
+import { endpointPathOf, projectionCandidates } from "./tool-schema-endpoints";
+import { generateToolIdMap } from "./tool-schema-names";
 import { resolveEffectiveToolSchemaSyncOptions } from "./tool-schema-sync-plan";
 import { runToolSchemaRowSync } from "./tool-schema-rows-sync";
-import {
-	endpointPathOf,
-	generateToolIdMap,
-	projectionCandidates,
-} from "./tool-schema-projection";
 
 /**
  * After an applied (non-dry-run) sync that changed rows, nudge live MCP

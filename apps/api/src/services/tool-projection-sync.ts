@@ -12,16 +12,16 @@ import {
 } from "@tedix/db/queries/tools";
 import type { AppTool } from "@tedix/db/schema";
 import { isTransientD1ReadError } from "@tedix/db/utils/d1-retry";
+import { projectSchemas } from "./tool-schema-building";
+import { RETIRED_PROJECTION_ENDPOINTS } from "./tool-schema-endpoints";
+import { generatedToolIdForEndpoint } from "./tool-schema-names";
 import {
 	asRpcEndpoint,
 	buildProjectedTool,
 	changedProjectionColumns,
-	generatedToolIdForEndpoint,
 	type ProjectionOptions,
 	projectionContractHash,
 	projectionContractHashForSourceHash,
-	projectSchemas,
-	RETIRED_PROJECTION_ENDPOINTS,
 	type SyncColumn,
 } from "./tool-schema-projection";
 

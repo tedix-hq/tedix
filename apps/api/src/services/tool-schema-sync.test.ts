@@ -7,11 +7,11 @@ import type { SQL } from "drizzle-orm";
 import { createApiSqliteFixture } from "../rpc/routers/__tests__/api-sqlite";
 import { apps, appTools, type AppTool } from "@tedix/db/schema";
 import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { projectSchemas } from "./tool-schema-building";
 import {
 	projectionCandidates,
-	projectSchemas,
 	RETIRED_PROJECTION_ENDPOINTS,
-} from "./tool-schema-projection";
+} from "./tool-schema-endpoints";
 import { pruneRetiredToolProjections } from "./tool-projection-sync";
 import { planToolSchemaSyncProjection } from "./tool-schema-sync-plan";
 import { runToolSchemaSync } from "./tool-schema-sync";
