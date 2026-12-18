@@ -46,7 +46,14 @@ export function WorkItemFilingUndo({
 	});
 	return (
 		<>
-			<Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+			<Button
+				size="sm"
+				variant="outline"
+				onClick={() => {
+					undo.reset();
+					setOpen(true);
+				}}
+			>
 				Undo
 			</Button>
 			<ConfirmDialog

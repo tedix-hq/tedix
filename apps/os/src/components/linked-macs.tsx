@@ -84,7 +84,14 @@ function LinkedMacRow({ device, now }: { device: MachineDevice; now: number }) {
 				</span>
 			</div>
 			{device.canRevoke ? (
-				<Button onClick={() => setConfirming(true)} size="sm" variant="outline">
+				<Button
+					onClick={() => {
+						revoke.reset();
+						setConfirming(true);
+					}}
+					size="sm"
+					variant="outline"
+				>
 					Revoke
 				</Button>
 			) : null}

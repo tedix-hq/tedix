@@ -52,7 +52,14 @@ export function WorkProjectTriage({
 						: "Another agent still holds this project’s triage permission."
 					: "The project lead needs permission to triage routine proposals."}
 			</Text>
-			<Button type="button" variant="outline" onClick={() => setOpen(true)}>
+			<Button
+				type="button"
+				variant="outline"
+				onClick={() => {
+					save.reset();
+					setOpen(true);
+				}}
+			>
 				{label}
 			</Button>
 			<ConfirmDialog
