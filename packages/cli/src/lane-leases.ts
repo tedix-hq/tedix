@@ -2,7 +2,7 @@ import { writeFile } from "node:fs/promises";
 import type { WorkAttemptSchema } from "@tedix/api-contract/schemas/work-attempts";
 import type { infer as Infer } from "zod";
 import type { createLaneHeartbeat } from "./lane-heartbeat";
-import { inDarkWake } from "./stored-session-renewal";
+import { inDarkWake } from "./dark-wake";
 import {
 	createLeaseRenewer,
 	isAttemptRefusal,

@@ -14,7 +14,7 @@ import {
 	WorkspaceOAuthProvider,
 } from "./oauth-provider";
 import { TedixHomeClient } from "./home-client";
-import { refreshStoredSession } from "./stored-session-renewal";
+import { refreshStoredSession } from "./stored-session-refresh";
 
 isolateRenewalTests();
 

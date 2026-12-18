@@ -27,13 +27,13 @@ import {
 	TEDIX_OAUTH_CLIENT_ID,
 	WorkspaceOAuthProvider,
 } from "./oauth-provider";
+import { refreshStoredSession } from "./stored-session-refresh";
+import { renewStoredSession } from "./stored-session-renewal";
 import {
-	refreshStoredSession,
-	renewStoredSession,
 	type SessionRefreshOutcome,
 	sessionNeedsRefresh,
 	sessionRefreshDeferralMessage,
-} from "./stored-session-renewal";
+} from "./stored-session-state";
 import type { AuthResolution, CliOptions } from "./shared";
 import { externalAgentSessionWorkspaces } from "./external-agent-profile-slots";
 import { resolveAgentSession } from "./work-identity";

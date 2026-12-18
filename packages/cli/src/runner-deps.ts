@@ -42,7 +42,7 @@ import { unpushedLaneCommits } from "./lane-unpushed";
 import { diskUsageYielding, StorageBlocks } from "./storage-blocks";
 import { machineAdmission } from "./scheduler-admission";
 import { readRunnerDuties } from "./supervise-runner-records";
-import { inDarkWake } from "./stored-session-renewal";
+import { inDarkWake } from "./dark-wake";
 import { runSessionProcess } from "./session-run";
 import { reportLaneObservation } from "./lane-run-observations";
 import {

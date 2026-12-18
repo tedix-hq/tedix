@@ -7,7 +7,7 @@ import {
 	readWorkspaceCredentials,
 	writeWorkspaceCredentials,
 } from "./credential-store";
-import { refreshStoredSession } from "./stored-session-renewal";
+import { refreshStoredSession } from "./stored-session-refresh";
 import { WorkspaceOAuthProvider } from "./oauth-provider";
 
 isolateRenewalTests();

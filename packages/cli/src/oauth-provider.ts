@@ -36,14 +36,14 @@ import {
 	selectRequestedOAuthScope,
 	type InteractiveOAuthScopeProfile,
 } from "./oauth-scope-selection";
+import { renewStoredSession } from "./stored-session-renewal";
 import {
 	accessTokenHash,
-	renewStoredSession,
 	sessionAccessTokenExpiry,
 	sessionNeedsRefresh,
 	sessionRefreshDeferralMessage,
 	type SessionRefreshOutcome,
-} from "./stored-session-renewal";
+} from "./stored-session-state";
 
 const DEFAULT_PORT = 8976;
 export const TEDIX_OAUTH_CLIENT_ID = TEDIX_CLI_OAUTH_CLIENT_ID;

@@ -40,7 +40,7 @@ import { retryRateLimitedPosts } from "./gateway-retry";
 import {
 	type SessionRefreshOutcome,
 	sessionRefreshDeferralMessage,
-} from "./stored-session-renewal";
+} from "./stored-session-state";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	gatewayTrafficFetch,
