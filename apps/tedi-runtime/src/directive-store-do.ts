@@ -77,7 +77,7 @@ export class DoDirectiveStore implements DirectiveStore {
 		const capped = directives.slice(0, this.maxDirectives);
 		capped.forEach((d, i) => {
 			this.runner.sql`
-				INSERT INTO compiled_directives (id, directive_json, created_at)
+				INSERT OR REPLACE INTO compiled_directives (id, directive_json, created_at)
 				VALUES (${this.directiveId(d, i)}, ${JSON.stringify(d)}, ${now})
 			`;
 		});
@@ -97,29 +97,19 @@ export class DoDirectiveStore implements DirectiveStore {
 	async updateLastMatched(
 		updates: Array<{ directive: CompiledDirective; index: number }>,
 	): Promise<void> {
-		if (updates.length === 0) return;
-		this.ensureSchema();
-		for (const { directive, index } of updates) {
-			this.runner.sql`
-				UPDATE compiled_directives
-				SET directive_json = ${JSON.stringify(directive)}
-				WHERE id = ${this.directiveId(directive, index)}
-			`;
-		}
+		this.updateDirectives(updates);
 	}
 
-	/**
-	 * Persist a post-turn INFLUENCE update (recalibrated `successRate`) for a
-	 * subset of directives, keyed by the stable `directiveId`. Identical
-	 * mechanism to {@link updateLastMatched} (in-place blob UPDATE, no full-table
-	 * churn) — the caller has already applied `recordDirectiveInfluence` to the
-	 * in-memory blob, so this just re-serializes it. Rows whose id is not already
-	 * present are skipped; the canonical set is owned by `save`. `created_at` is
-	 * preserved, so influence updates never disturb stale-prune ordering.
-	 */
+	/** Persist the caller's recalibrated `successRate` using the same in-place update. */
 	async recordInfluence(
 		updates: Array<{ directive: CompiledDirective; index: number }>,
 	): Promise<void> {
+		this.updateDirectives(updates);
+	}
+
+	private updateDirectives(
+		updates: Array<{ directive: CompiledDirective; index: number }>,
+	): void {
 		if (updates.length === 0) return;
 		this.ensureSchema();
 		for (const { directive, index } of updates) {

@@ -1,4 +1,7 @@
+import { Database } from "bun:sqlite";
 import assert from "node:assert/strict";
+import type { DoSqlRunner } from "./brain-bridge-do";
+import { DoDirectiveStore } from "./directive-store-do";
 import {
 	compileDailyLogDirectives,
 	onCompileDirectives,
@@ -80,3 +83,30 @@ assert.equal(
 	1,
 	"an empty cycle preserves prior learned directives",
 );
+
+const db = new Database(":memory:");
+try {
+	const runner: DoSqlRunner = {
+		sql: <T>(
+			strings: TemplateStringsArray,
+			...values: (string | number | boolean | null)[]
+		) => db.query(strings.join("?")).all(...values) as T[],
+	};
+	const store = new DoDirectiveStore(runner);
+	const original = directives[0]!;
+	const duplicate = { ...original, directive: "Check the original source." };
+	const later = { ...original, provenanceHash: "different-hash" };
+	await store.save([original, duplicate, later]);
+	const loaded = await store.load();
+	assert.equal(loaded.length, 2);
+	assert.deepEqual(
+		loaded.find((d) => d.provenanceHash === original.provenanceHash),
+		duplicate,
+	);
+	assert.deepEqual(
+		loaded.find((d) => d.provenanceHash === later.provenanceHash),
+		later,
+	);
+} finally {
+	db.close();
+}
