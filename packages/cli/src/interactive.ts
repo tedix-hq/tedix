@@ -35,7 +35,7 @@ import { classifyInterrupt } from "./interrupt";
 import { LiveActivityPanel } from "./live-panel";
 import { type CliOptions, firstWord, withTimeout } from "./shared";
 import { faint, muted, warn } from "./theme";
-import { waitForSettlement } from "./turn";
+import { waitForSettlement } from "./turn-settlement";
 
 // ─── CLEAR_LINE mirror so printAbovePrompt can erase the prompt line ─────────
 const CLEAR_LINE = "\r[K";

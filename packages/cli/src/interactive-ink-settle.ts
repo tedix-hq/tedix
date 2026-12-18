@@ -14,7 +14,7 @@ import { isActivityNoise, LiveActivityPanel } from "./live-panel";
 import type { CliOptions } from "./shared";
 import { muted } from "./theme";
 import type { ColorMode } from "./terminal";
-import { waitForSettlement } from "./turn";
+import { waitForSettlement } from "./turn-settlement";
 
 export function askHumanQuestion(summary: HomeRunSummary): string | null {
 	if (summary.kernelRoute?.routeKind !== "ask_human") return null;

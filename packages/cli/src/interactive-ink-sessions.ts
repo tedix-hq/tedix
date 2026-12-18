@@ -11,7 +11,7 @@ import {
 	threadAliasFor,
 } from "./interactive-ink-state";
 import { resolveThread } from "./thread-store";
-import { waitForSettlement } from "./turn";
+import { waitForSettlement } from "./turn-settlement";
 
 /** Handle /sessions, /resume, /new, /rename and /compact. Returns false for any other line. */
 export async function handleInkSessionCommand(

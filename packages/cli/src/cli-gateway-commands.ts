@@ -27,7 +27,7 @@ import { runSkillCommand } from "./skill";
 import { type parseOutputShow, showOutput } from "./output-show";
 import { callConfiguredNativeTool } from "./work-native";
 import { runTediCommand, runTedisCommand } from "./tedi";
-import { buildContext, buildOps } from "./turn";
+import { buildContext, buildOps } from "./turn-context";
 import { runWorkflowCommand } from "./workflow";
 import { runFactoryCommand } from "./factory";
 import { runAuditCommand } from "./audit";
