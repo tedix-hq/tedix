@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
 	actor: vi.fn(),
 	update: vi.fn(),
 	project: vi.fn(),
+	purpose: vi.fn(),
 }));
 vi.mock("./policy-helpers", async (original) => ({
 	...(await original<typeof import("./policy-helpers")>()),
@@ -23,8 +24,12 @@ vi.mock(
 vi.mock("@tedix/db/queries/work-items/purpose", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/work-items/purpose")>()),
 	assertValidWorkItemProject: mocks.project,
+	resolveWorkItemPurpose: mocks.purpose,
 }));
-import { WorkItemProjectError } from "@tedix/db/queries/work-items/purpose";
+import {
+	WorkItemProjectError,
+	WorkItemPurposeError,
+} from "@tedix/db/queries/work-items/purpose";
 import { updateSpecificationProcedure } from "./work-item-update-specification";
 
 const TARGET = "22222222-2222-4222-8222-222222222222";
@@ -108,6 +113,24 @@ it.each([
 	await expect(move()).rejects.toThrow(message);
 	expect(mocks.update).not.toHaveBeenCalled();
 });
+
+it.each([
+	["objective_not_found", "NOT_FOUND", "Objective not found"],
+	["objective_wrong_org", "NOT_FOUND", "Objective not found"],
+	["objective_inactive", "BAD_REQUEST", "Objective validation detail"],
+] as const)(
+	"maps a purpose repair error with code %s",
+	async (purposeCode, code, message) => {
+		mocks.access.mockResolvedValue({ ...item, objectiveId: null });
+		mocks.purpose.mockRejectedValue(
+			new WorkItemPurposeError(purposeCode, "Objective validation detail"),
+		);
+		await expect(
+			move({ projectId: undefined, workClass: "objective" }),
+		).rejects.toMatchObject({ code, message });
+		expect(mocks.update).not.toHaveBeenCalled();
+	},
+);
 
 it("refuses a move combined with purpose repair", async () => {
 	mocks.access.mockResolvedValue({

@@ -2,7 +2,6 @@ import {
 	assertValidWorkItemProject,
 	purposeBoundingParent,
 	resolveWorkItemPurpose,
-	WorkItemPurposeError,
 } from "@tedix/db/queries/work-items/purpose";
 import { updateWorkItemSpecification } from "@tedix/db/queries/work-items/work-item-specification";
 import { deriveWorkItemReadiness } from "@tedix/db/queries/work-items/readiness";
@@ -14,6 +13,7 @@ import {
 	assertWorkItemAccess,
 	assertOwnerSetLaneExecution,
 	requireOwnerAdminWorkItemAuthor,
+	rethrowWorkItemPurposeError,
 	rethrowWorkItemWriteError,
 	factoryOs,
 } from "./policy-helpers";
@@ -537,8 +537,7 @@ export const updateSpecificationProcedure =
 				updatedAt: new Date().toISOString(),
 			});
 		} catch (error) {
-			if (error instanceof WorkItemPurposeError)
-				throw createError(ErrorCodes.BAD_REQUEST, error.message);
+			rethrowWorkItemPurposeError(error);
 			await throwWorkItemVersionConflictIfChanged(
 				context,
 				workItem,

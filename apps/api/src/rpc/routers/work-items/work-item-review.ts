@@ -2,7 +2,6 @@ import {
 	assertValidWorkItemProject,
 	requireOrgObjective,
 	WorkItemProjectError,
-	WorkItemPurposeError,
 } from "@tedix/db/queries/work-items/purpose";
 import { cancelWorkItem } from "@tedix/db/queries/work-items/work-item-cancel";
 import { restoreWorkItemFiling } from "@tedix/db/queries/work-items/work-item-specification";
@@ -19,6 +18,7 @@ import {
 	authOs,
 	requireOwnerAdminWorkItemAuthor,
 	workItemStewardActor,
+	rethrowWorkItemPurposeError,
 	rethrowWorkItemWriteError,
 	factoryOs,
 } from "./policy-helpers";
@@ -128,8 +128,7 @@ export const restoreFilingProcedure = factoryOs.restoreFiling.handler(
 		} catch (error) {
 			if (error instanceof WorkItemProjectError)
 				throw createError(ErrorCodes.NOT_FOUND, "Project not found");
-			if (error instanceof WorkItemPurposeError)
-				throw createError(ErrorCodes.BAD_REQUEST, error.message);
+			rethrowWorkItemPurposeError(error);
 			rethrowWorkItemWriteError(error);
 		}
 	},

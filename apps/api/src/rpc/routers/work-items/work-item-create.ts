@@ -22,7 +22,6 @@ import {
 	assertValidWorkItemProject,
 	resolveWorkItemPurpose,
 	WorkItemProjectError,
-	WorkItemPurposeError,
 } from "@tedix/db/queries/work-items/purpose";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import {
@@ -38,6 +37,7 @@ import {
 	authOs,
 	ownerHeldRiskLevel,
 	rethrowWorkControlError,
+	rethrowWorkItemPurposeError,
 	rethrowWorkItemWriteError,
 } from "./policy-helpers";
 
@@ -45,15 +45,7 @@ function rethrowWorkItemContextError(error: unknown): never {
 	if (error instanceof WorkItemProjectError) {
 		throw createError(ErrorCodes.NOT_FOUND, "Project not found");
 	}
-	if (error instanceof WorkItemPurposeError) {
-		if (
-			error.code === "objective_not_found" ||
-			error.code === "objective_wrong_org"
-		) {
-			throw createError(ErrorCodes.NOT_FOUND, "Objective not found");
-		}
-		throw createError(ErrorCodes.BAD_REQUEST, error.message);
-	}
+	rethrowWorkItemPurposeError(error);
 	rethrowWorkControlError(error);
 }
 

@@ -1,4 +1,5 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
+import { WorkItemPurposeError } from "@tedix/db/queries/work-items/purpose";
 import {
 	WorkAdmissionError,
 	WorkAdmissionSpecificationError,
@@ -669,6 +670,17 @@ export async function assertActiveWorkItemOwner(
 	} catch (error) {
 		rethrowWorkControlError(error);
 	}
+}
+
+export function rethrowWorkItemPurposeError(error: unknown): void {
+	if (!(error instanceof WorkItemPurposeError)) return;
+	if (
+		error.code === "objective_not_found" ||
+		error.code === "objective_wrong_org"
+	) {
+		throw createError(ErrorCodes.NOT_FOUND, "Objective not found");
+	}
+	throw createError(ErrorCodes.BAD_REQUEST, error.message);
 }
 
 /**

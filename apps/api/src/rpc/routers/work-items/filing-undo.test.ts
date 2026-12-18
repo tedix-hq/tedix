@@ -1,3 +1,4 @@
+import { WorkItemPurposeError } from "@tedix/db/queries/work-items/purpose";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
 const mocks = vi.hoisted(() => ({
@@ -93,6 +94,26 @@ it("checks a restored project and objective against the Work's organization", as
 		{ orgId: "org-acme", objectiveId },
 	);
 });
+
+it.each(["objective_not_found", "objective_wrong_org"] as const)(
+	"returns a generic not-found response when objective lookup fails with %s",
+	async (code) => {
+		mocks.objective.mockRejectedValue(
+			new WorkItemPurposeError(code, "Internal objective lookup detail"),
+		);
+		await expect(
+			restore({
+				objectiveId: "44444444-4444-4444-8444-444444444444",
+				workClass: "objective",
+				purposeExceptionExpiresAt: null,
+			}),
+		).rejects.toMatchObject({
+			code: "NOT_FOUND",
+			message: "Objective not found",
+		});
+		expect(mocks.restore).not.toHaveBeenCalled();
+	},
+);
 
 it("rejects non-owner/admin callers and a stale version before writing", async () => {
 	mocks.owner.mockRejectedValue(new Error("owner/admin required"));
