@@ -268,7 +268,12 @@ export function buildSkillsWebMcpTools(
 			},
 			execute: async (args, executeOptions) => {
 				try {
-					const limit = typeof args["limit"] === "number" ? args["limit"] : 25;
+					const requestedLimit = args["limit"];
+					const limit =
+						typeof requestedLimit === "number" &&
+						Number.isFinite(requestedLimit)
+							? Math.min(50, Math.max(1, Math.trunc(requestedLimit)))
+							: 25;
 					const deps = await resolveDeps();
 					const { entries, total } = await deps.listSkills(
 						{

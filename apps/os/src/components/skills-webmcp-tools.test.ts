@@ -16,10 +16,12 @@ import {
 
 const runWorkflow = vi.fn();
 const listTedis = vi.fn();
+const listSkills = vi.fn();
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		skills: {
+			listByOrg: (...args: unknown[]) => listSkills(...args),
 			runWorkflow: (...args: unknown[]) => runWorkflow(...args),
 		},
 		tedis: { list: (...args: unknown[]) => listTedis(...args) },
@@ -82,6 +84,7 @@ function tool(name: string, currentSkillId?: string) {
 beforeEach(() => {
 	runWorkflow.mockReset();
 	listTedis.mockReset();
+	listSkills.mockReset();
 });
 
 afterEach(() => {
@@ -111,6 +114,27 @@ describe("buildSkillsWebMcpTools", () => {
 			"get_skill_run_status",
 		]);
 		dispose();
+	});
+});
+
+describe("list_skills", () => {
+	it.each([
+		[1000, 50],
+		[0, 1],
+		[-1, 1],
+		[2.5, 2],
+		[NaN, 25],
+		[Infinity, 25],
+		[undefined, 25],
+	])("passes limit %s to listSkills as %s", async (limit, expected) => {
+		listSkills.mockResolvedValue({ entries: [], total: 0 });
+
+		const result = await tool("list_skills").execute({ limit });
+
+		expect(result.isError).not.toBe(true);
+		expect(listSkills).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ limit: expected }),
+		);
 	});
 });
 
