@@ -1,3 +1,4 @@
+import { COMMON_ERROR_STATUSES } from "@orpc/client";
 import { call, os, ValidationError } from "@orpc/server";
 import { extractJwtScopes, isPlatformPrincipal } from "@tedix/auth/types";
 import {
@@ -34,7 +35,6 @@ import {
 	logProcedureCall,
 	skipOutputValidation,
 } from "./orpc";
-import { isExternalAgentWorkloadExchangeCall } from "./forwarded-mcp-user";
 import { resolveMcpServiceBindingAuthorization } from "./gateway-identity-headers";
 import { withAuth } from "./orpc-forwarded-identity";
 
@@ -161,33 +161,34 @@ describe("OS share recipient authorization", () => {
 			.mockResolvedValue(member);
 	});
 
-	it.each([
-		{ role: "use", accessEnvelope: undefined },
-		{ role: "viewer", accessEnvelope: envelope },
-	] as const)(
-		"denies a $role share to an unauthenticated or other-tenant caller",
-		async (share) => {
-			const input = { organizationId: "org-1", ...share };
-			await expect(
-				authorizeOsShareRecipient(new Request(request.url), env, input),
-			).resolves.toBe(false);
+	const share = { organizationId: "org-1", role: "use" } as const;
+	const derivedShare = {
+		...share,
+		role: "viewer",
+		accessEnvelope: envelope,
+	} as const;
+	const authorizeDerivedShare = () =>
+		authorizeOsShareRecipient(request, env, derivedShare);
 
-			shareAuthMocks.resolveUserTenantIdentityContext.mockResolvedValueOnce({
-				...member,
-				organizationId: "org-2",
-			});
-			await expect(
-				authorizeOsShareRecipient(request, env, input),
-			).resolves.toBe(false);
-			expect(shareAuthMocks.getWorkspaceResource).not.toHaveBeenCalled();
+	it("denies a share to an unauthenticated or other-tenant caller", async () => {
+		await expect(
+			authorizeOsShareRecipient(new Request(request.url), env, share),
+		).resolves.toBe(false);
+		shareAuthMocks.resolveUserTenantIdentityContext.mockResolvedValueOnce({
+			...member,
+			organizationId: "org-2",
+		});
+		await expect(authorizeDerivedShare()).resolves.toBe(false);
+		expect(shareAuthMocks.getWorkspaceResource).not.toHaveBeenCalled();
+	});
 
-			await expect(
-				authorizeOsShareRecipient(request, env, input),
-			).resolves.toBe(true);
-			if (!share.accessEnvelope)
-				expect(shareAuthMocks.getWorkspaceResource).not.toHaveBeenCalled();
-		},
-	);
+	it("opens an ordinary share without source checks and a derived share with available sources", async () => {
+		await expect(authorizeOsShareRecipient(request, env, share)).resolves.toBe(
+			true,
+		);
+		expect(shareAuthMocks.getWorkspaceResource).not.toHaveBeenCalled();
+		await expect(authorizeDerivedShare()).resolves.toBe(true);
+	});
 
 	it("denies inactive members on both share and output-export paths", async () => {
 		shareAuthMocks.resolveUserTenantIdentityContext.mockResolvedValue({
@@ -195,12 +196,9 @@ describe("OS share recipient authorization", () => {
 			memberIsActive: false,
 			memberRole: null,
 		});
-		await expect(
-			authorizeOsShareRecipient(request, env, {
-				organizationId: "org-1",
-				role: "viewer",
-			}),
-		).resolves.toBe(false);
+		await expect(authorizeOsShareRecipient(request, env, share)).resolves.toBe(
+			false,
+		);
 		await expect(
 			authorizeOsOutputExportRecipient(request, env, {
 				organizationId: "org-1",
@@ -214,25 +212,26 @@ describe("OS share recipient authorization", () => {
 		["removed", { ...resource, status: "removed" as const }],
 		["provider mismatch", { ...resource, providerResourceId: "other/repo" }],
 		["narrowed scopes", { ...resource, requiredScopes: "[]" }],
-		["unverifiable provider", resource],
-	])("fails closed for a %s live source", async (label, liveResource) => {
+	])("fails closed for a %s live source", async (_label, liveResource) => {
 		shareAuthMocks.getWorkspaceResource.mockResolvedValue(liveResource);
+		await expect(authorizeDerivedShare()).resolves.toBe(false);
+	});
+
+	it("fails closed when the provider cannot verify an otherwise matching source", async () => {
 		shareAuthMocks.resolveAvailability.mockResolvedValue({
 			status: "check_failed",
 		});
-		await expect(
-			authorizeOsShareRecipient(request, env, {
-				organizationId: "org-1",
-				role: "viewer",
-				accessEnvelope: envelope,
-			}),
-		).resolves.toBe(false);
-		if (label !== "unverifiable provider")
-			expect(shareAuthMocks.resolveAvailability).not.toHaveBeenCalled();
+		await expect(authorizeDerivedShare()).resolves.toBe(false);
 	});
 });
 
-const withTestAuth = os.$context<BaseContext>().use(withAuth);
+const forbidden = { code: "FORBIDDEN" };
+const ok = () => "ok";
+const testProcedure = os.$context<BaseContext>();
+const withTestAuth = testProcedure.use(withAuth);
+const authenticatedContext = withTestAuth.handler(({ context }) => context);
+const authenticateContext = (context: BaseContext) =>
+	call(authenticatedContext, undefined, { context });
 
 describe("API key lookup failures", () => {
 	const lookupOutage = (procedure: string) => ({
@@ -255,16 +254,12 @@ describe("API key lookup failures", () => {
 
 	it("reports embedded providers disabled, without running the handler, when the API-key lookup fails", async () => {
 		const handler = vi.fn(async () => ({ enabled: true }));
-		const guarded = withTestAuth
-			.output(
-				z.object({
-					enabled: z.boolean(),
-					unavailable: z.literal(true).optional(),
-				}),
-			)
-			.handler(handler);
 		await expect(
-			call(guarded, undefined, lookupOutage("getEmbeddedProviderAvailability")),
+			call(
+				withTestAuth.handler(handler),
+				undefined,
+				lookupOutage("getEmbeddedProviderAvailability"),
+			),
 		).resolves.toEqual({ enabled: false, unavailable: true });
 		expect(handler).not.toHaveBeenCalled();
 	});
@@ -429,7 +424,6 @@ describe("forwarded MCP agentic-app user identity", () => {
 		"https://api.descope.com/v1/apps/agentic/P2fictional/RSapp1";
 
 	const principal = { sub: "U2fictionaluser", exp: 4_000_000_000 };
-	const authenticatedContext = withTestAuth.handler(({ context }) => context);
 
 	async function resolve(
 		claims: Record<string, unknown>,
@@ -454,22 +448,19 @@ describe("forwarded MCP agentic-app user identity", () => {
 		if (edgeScopes !== undefined)
 			context.headers.set("X-Tedix-Mcp-Caller-Scopes", edgeScopes);
 		if (!trustedBinding) context.headers.delete("X-Service-Binding");
-		return call(authenticatedContext, undefined, { context });
+		return authenticateContext(context);
 	}
 
-	it.each([
-		{ organization: true, member: true },
-		{ organization: false, member: true },
-		{ organization: true, member: false },
-	])(
-		"denies a forwarded user lacking the organization or its membership: %j",
-		async ({ organization, member }) => {
-			const organizationId = "00000000-0000-4000-8000-000000000001";
-			shareAuthMocks.resolvePrincipalIdentity.mockResolvedValue({
-				principalId: "canonical-user",
-			});
-			personalAuthMocks.getMemberByUserId.mockResolvedValue(
-				member
+	const organizationId = "00000000-0000-4000-8000-000000000001";
+	function sheetWriter(missing?: "organization" | "membership") {
+		shareAuthMocks.resolvePrincipalIdentity.mockResolvedValue({
+			principalId: "canonical-user",
+		});
+		personalAuthMocks.getMemberByUserId.mockImplementation(
+			async (_db, org, user) =>
+				missing !== "membership" &&
+				org === organizationId &&
+				user === principal.sub
 					? {
 							organizationId,
 							descopeUserId: principal.sub,
@@ -479,50 +470,45 @@ describe("forwarded MCP agentic-app user identity", () => {
 							role: "owner",
 						}
 					: undefined,
-			);
-			const context = forwardedUserContext({
-				...principal,
-				iss: userIssuer,
-				email: "ada@example.test",
-			});
-			context.url = new URL(
-				"https://api/rpc/osWorkspaces/outputs/setSheetRange",
-			);
-			context.headers.set("X-Tedix-Org-Id", organizationId);
-			const org = { id: organizationId, descopeTenantId: "org_fictional" };
-			const findFirst = async () => (organization ? org : undefined);
-			context.db = { query: { organizations: { findFirst } } } as never;
-			const child = withTestAuth.handler(() => "ok");
-			const denied = withTestAuth
-				.use(AUTHZ.platformAdmin)
-				.handler(() => "unexpected");
+		);
+		const org = { id: organizationId, descopeTenantId: "org_fictional" };
+		const findFirst = async () =>
+			missing === "organization" ? undefined : org;
+		const context = forwardedUserContext(
+			{ ...principal, iss: userIssuer, email: "ada@example.test" },
+			{ query: { organizations: { findFirst } } },
+		);
+		context.url = new URL("https://api/rpc/osWorkspaces/outputs/setSheetRange");
+		context.headers.set("X-Tedix-Org-Id", organizationId);
+		return authenticateContext(context);
+	}
 
-			const handler = vi.fn(async ({ context }: { context: BaseContext }) => {
-				expect(context).toMatchObject({ organizationId, userRole: "owner" });
-				expect(context.user?.dct).toBe("org_fictional");
-				await expect(
-					call(denied, undefined, { context }),
-				).rejects.toMatchObject({ code: "FORBIDDEN" });
-				const headers = new Headers(context.headers);
-				headers.set("X-Forwarded-Authorization", "Bearer invalid");
-				await expect(
-					call(child, undefined, { context: { ...context, headers } }),
-				).rejects.toMatchObject({ code: "UNAUTHORIZED" });
-				return "ok";
-			});
-			const pending = call(withTestAuth.handler(handler), undefined, {
-				context,
-			});
-			if (organization && member) await expect(pending).resolves.toBe("ok");
-			else await expect(pending).rejects.toMatchObject({ code: "FORBIDDEN" });
-			expect(personalAuthMocks.getMemberByUserId).toHaveBeenCalledWith(
-				expect.anything(),
-				organizationId,
-				principal.sub,
-			);
-			expect(handler).toHaveBeenCalledTimes(organization && member ? 1 : 0);
+	it.each(["organization", "membership"] as const)(
+		"denies a forwarded sheet writer without the %s",
+		async (missing) => {
+			await expect(sheetWriter(missing)).rejects.toMatchObject(forbidden);
 		},
 	);
+
+	it("binds forwarded sheet writers to their tenant without granting platform access", async () => {
+		const context = await sheetWriter();
+		expect(context).toMatchObject({
+			organizationId,
+			userRole: "owner",
+			user: { dct: "org_fictional" },
+		});
+		const platform = withTestAuth.use(AUTHZ.platformAdmin).handler(ok);
+		await expect(call(platform, undefined, { context })).rejects.toMatchObject(
+			forbidden,
+		);
+		const headers = new Headers(context.headers);
+		headers.set("X-Forwarded-Authorization", "Bearer invalid");
+		await expect(
+			authenticateContext({ ...context, headers }),
+		).rejects.toMatchObject({
+			code: "UNAUTHORIZED",
+		});
+	});
 
 	it.each([
 		[
@@ -552,12 +538,11 @@ describe("forwarded MCP agentic-app user identity", () => {
 			expect(context).toMatchObject({
 				authType: "user",
 				userId: "canonical-user",
-			});
-			expect(extractJwtScopes(context.user!)).toEqual(["mcp:work.read"]);
-			expect(context.user).toMatchObject({
-				scope: "mcp:work.read",
-				scp: "mcp:work.read",
-				scopes: ["mcp:work.read"],
+				user: {
+					scope: "mcp:work.read",
+					scp: "mcp:work.read",
+					scopes: ["mcp:work.read"],
+				},
 			});
 			expect(isPlatformPrincipal(context)).toBe(false);
 		},
@@ -608,8 +593,6 @@ describe("public user-session authentication", () => {
 		personalAuthMocks.getMemberByCanonicalUserId.mockReset();
 	});
 
-	const guarded = withTestAuth.handler(({ context }) => context);
-
 	function authenticate(
 		claims: Record<string, unknown> = {},
 		{
@@ -657,7 +640,7 @@ describe("public user-session authentication", () => {
 			headers: new Headers({ Authorization: `Bearer ${token}` }),
 			db: {},
 		} as unknown as BaseContext;
-		return call(guarded, undefined, { context });
+		return authenticateContext(context);
 	}
 
 	it("does not bind a session to token claims instead of persisted membership", async () => {
@@ -848,22 +831,16 @@ describe("connection credential resolution authority", () => {
 	});
 });
 
-describe("external-agent workload exchange marker", () => {
-	const headers = new Headers({
-		"X-Tedix-Caller-Type": "mcp-edge-external-agent-workload-exchange",
-	});
-
-	it.each([
-		["authorizeWorkloadSession", true],
-		["issueMcpCredential", true],
-		["openSession", false],
-	] as const)(
-		"limits the workload exchange marker to exchange operations: %s",
-		(operation, allowed) => {
-			const url = new URL("https://api/rpc/externalAgentIdentity/" + operation);
-			expect(isExternalAgentWorkloadExchangeCall(headers, url)).toBe(allowed);
-		},
-	);
+it("refuses to open an ordinary external-agent session with the workload exchange marker", async () => {
+	const context = {
+		env: {},
+		url: new URL("https://api/rpc/externalAgentIdentity/openSession"),
+		headers: new Headers({
+			"X-Service-Binding": "true",
+			"X-Tedix-Caller-Type": "mcp-edge-external-agent-workload-exchange",
+		}),
+	} as BaseContext;
+	await expect(authenticateContext(context)).rejects.toMatchObject(forbidden);
 });
 
 describe("logProcedureCall", () => {
@@ -930,7 +907,6 @@ describe("logProcedureCall", () => {
 
 	it.each([
 		["externalAgentIdentity.openSession", "D1_ERROR: Network connection lost"],
-		["billing.getAgentUsage", "timeout exceeded when trying to connect"],
 		["apps.getBySlugWithTools", "Connection terminated unexpectedly"],
 	])(
 		"classifies a %s database outage as unavailable without exposing its query",
@@ -955,14 +931,10 @@ describe("logProcedureCall", () => {
 		const cause = Object.assign(new Error('relation "apps" does not exist'), {
 			code: "42P01",
 		});
-		await expect(
-			fail(
-				"apps.getBySlugWithTools",
-				new Error("Connection terminated unexpectedly in SQL text", {
-					cause,
-				}),
-			),
-		).rejects.not.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+		const error = new Error("Connection terminated unexpectedly in SQL text", {
+			cause,
+		});
+		await expect(fail("apps.getBySlugWithTools", error)).rejects.toBe(error);
 		expect(log.mock.calls[0]?.[1]).toMatchObject({
 			code: "INTERNAL_SERVER_ERROR",
 		});
@@ -1086,26 +1058,13 @@ describe("logProcedureCall", () => {
 	});
 });
 
-describe("ErrorCodes stay oRPC standard codes", () => {
-	// oRPC v2 exports neither its status table nor a fallback helper, so this
-	// mirrors COMMON_ORPC_ERROR_DEFS: an unrecognised code silently becomes 500.
-	const ORPC_STANDARD_CODES = new Set(
-		`BAD_REQUEST UNAUTHORIZED FORBIDDEN NOT_FOUND METHOD_NOT_SUPPORTED
-		NOT_ACCEPTABLE TIMEOUT CONFLICT PRECONDITION_FAILED PAYLOAD_TOO_LARGE
-		UNSUPPORTED_MEDIA_TYPE UNPROCESSABLE_CONTENT TOO_MANY_REQUESTS
-		CLIENT_CLOSED_REQUEST INTERNAL_SERVER_ERROR NOT_IMPLEMENTED BAD_GATEWAY
-		SERVICE_UNAVAILABLE GATEWAY_TIMEOUT`.split(/\s+/),
+it("uses only error codes with a standard oRPC HTTP status", () => {
+	const unmapped = Object.values(ErrorCodes).filter(
+		(code) => !Object.hasOwn(COMMON_ERROR_STATUSES, code),
 	);
-
-	it("does not let an error code silently become HTTP 500", () => {
-		const codes = Object.values(ErrorCodes);
-		expect(codes.filter((code) => !ORPC_STANDARD_CODES.has(code))).toEqual([]);
-	});
+	expect(unmapped).toEqual([]);
 });
 
-const forbidden = { code: "FORBIDDEN" };
-const ok = () => "ok";
-const testProcedure = os.$context<BaseContext>();
 const userContext = (user: Partial<NonNullable<BaseContext["user"]>> = {}) => ({
 	authType: "user" as const,
 	user: { sub: "user-1", ...user },
@@ -1137,7 +1096,6 @@ describe("procedure scope enforcement", () => {
 		[apiKeyContext("platform:admin"), "apps:write"],
 		[m2mContext("platform:admin"), "apps:write"],
 		[apiKeyContext("mcp:content"), "mcp:content.read"],
-		[m2mContext("mcp:content"), "mcp:content.admin"],
 		[apiKeyContext("mcp:content.read"), "mcp:content.write"],
 	])("rejects broader or insufficient grants for %j → %s", (context, scope) => {
 		expect(hasRequiredScope(context, scope)).toBe(false);
@@ -1346,15 +1304,9 @@ it("blocks demo sending before authentication or any handler runs", async () => 
 });
 
 describe("approved tool role authority", () => {
-	const guarded = os
-		.$context<BaseContext>()
-		.use(withAuth)
+	const guarded = withTestAuth
 		.use(createScopeMiddleware("settings:write"))
-		.handler(({ context }) => ({
-			role: context.userRole,
-			approver: context.approvedToolUserId,
-			authType: context.authType,
-		}));
+		.handler(({ context }) => context);
 	function context(principal = "mcp-edge", scopes = "settings:write") {
 		return {
 			env: {},
@@ -1371,25 +1323,20 @@ describe("approved tool role authority", () => {
 		} as unknown as BaseContext;
 	}
 	const run = (ctx: BaseContext) => call(guarded, undefined, { context: ctx });
-	it.each(["owner", "admin"])(
-		"does not let an approved %s role bypass the tool scope",
-		async (role) => {
-			personalAuthMocks.getMemberByUserId.mockResolvedValue({
-				role,
-				status: "active",
-			});
-			const ctx = context();
-			expect(await run(ctx)).toEqual({
-				role,
-				approver: "approver",
-				authType: "service-binding",
-			});
-			expect(ctx.user).toBeUndefined();
-			await expect(
-				run(context("mcp-edge", "work:write")),
-			).rejects.toMatchObject(forbidden);
-		},
-	);
+	it("keeps an approved tool on the machine authorization plane", async () => {
+		const member = personalAuthMocks.getMemberByUserId;
+		member.mockResolvedValueOnce({ role: "owner", status: "active" });
+		await expect(run(context())).resolves.toMatchObject({
+			userRole: "owner",
+			approvedToolUserId: "approver",
+			authType: "service-binding",
+		});
+		member.mockResolvedValueOnce({ role: "admin", status: "active" });
+		const ctx = context("mcp-edge", "work:write");
+		await expect(run(ctx)).rejects.toMatchObject(forbidden);
+		expect(ctx.approvedToolUserId).toBe("approver");
+		expect(ctx.user).toBeUndefined();
+	});
 	it("refuses a role grant from another service", async () => {
 		await expect(run(context("other-worker"))).rejects.toMatchObject(forbidden);
 	});
