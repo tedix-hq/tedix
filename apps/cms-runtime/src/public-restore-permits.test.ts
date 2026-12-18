@@ -256,6 +256,7 @@ describe("public restore reservations", () => {
 				},
 				queries,
 				forRequest(),
+				forRequest,
 			);
 			if (!result.admitted) throw new Error("expected site admission");
 			expect(result.value.status).toBe(expected.status);
@@ -367,7 +368,9 @@ describe("public restore reservations", () => {
 				db,
 				identity,
 				async () =>
-					new Response("page", { headers: { "Content-Type": "text/html" } }),
+					new Response("page", {
+						headers: { "Content-Type": "text/html", "Content-Length": "4" },
+					}),
 				queries,
 				forRequest(),
 			);

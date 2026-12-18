@@ -173,7 +173,10 @@ describe("CMS public response restore permit", () => {
 			async () =>
 				new Response(source, {
 					status: 200,
-					headers: { "content-type": "text/html; charset=utf-8" },
+					headers: {
+						"content-type": "text/html; charset=utf-8",
+						"content-length": String(chunks.join("").length),
+					},
 				}),
 			ledger,
 		);
@@ -215,31 +218,41 @@ describe("CMS public response restore permit", () => {
 		expect(ledger.leave).toHaveBeenCalledOnce();
 	});
 
-	test("keeps per-pull admission for oversized or unsized bodies", async () => {
-		const ledger = queries();
-		const source = new ReadableStream<Uint8Array>({
-			start(controller) {
-				controller.enqueue(new Uint8Array(4));
-				controller.close();
-			},
-		});
-		const result = await withCmsRestoreResponsePermit(
-			db,
-			identity,
-			async () =>
-				new Response(source, {
-					headers: {
-						"content-type": "application/zip",
-						"content-length": String(9 * 1024 * 1024),
-					},
-				}),
-			ledger,
-		);
-		if (!result.admitted) throw new Error("expected public read admission");
-		const reader = result.value.body!.getReader();
-		await reader.read();
-		expect(ledger.enter.mock.calls.length).toBeGreaterThan(1);
-	});
+	test.each([
+		{ type: "application/zip", length: 8 * 1024 * 1024 + 1 },
+		{ type: "text/html; charset=utf-8", length: 8 * 1024 * 1024 + 1 },
+		{ type: "text/html; charset=utf-8", length: undefined },
+	])(
+		"streams $type with declared length $length under per-pull permits",
+		async ({ type, length }) => {
+			const ledger = queries();
+			const source = new ReadableStream<Uint8Array>({
+				start(controller) {
+					controller.enqueue(new Uint8Array(4));
+					controller.close();
+				},
+			});
+			const headers = new Headers({ "content-type": type });
+			if (length !== undefined) headers.set("content-length", String(length));
+			const response = new Response(source, { headers });
+			const arrayBuffer = vi.spyOn(response, "arrayBuffer");
+			const result = await withCmsRestoreResponsePermit(
+				db,
+				identity,
+				async () => response,
+				ledger,
+			);
+			if (!result.admitted) throw new Error("expected public read admission");
+			expect(arrayBuffer).not.toHaveBeenCalled();
+			expect(ledger.enter).toHaveBeenCalledOnce();
+			expect(ledger.leave).toHaveBeenCalledOnce();
+			const reader = result.value.body!.getReader();
+			expect((await reader.read()).value).toEqual(new Uint8Array(4));
+			expect(ledger.enter).toHaveBeenCalledTimes(2);
+			expect(ledger.leave).toHaveBeenCalledTimes(2);
+			expect((await reader.read()).done).toBe(true);
+		},
+	);
 
 	test("keeps per-pull admission for non-HTML streams", async () => {
 		const ledger = queries();

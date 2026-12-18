@@ -261,12 +261,10 @@ export async function withCmsRestoreResponsePermit(
 /** Largest known-length body read under the initial permit. */
 const BUFFERED_RESPONSE_LIMIT_BYTES = 8 * 1024 * 1024;
 
-/** Rendered HTML, and any other body with a known length under the limit
- * (stylesheets, scripts, images). Event streams and unbounded or very large
- * bodies keep per-pull admission. */
+/** Buffer bodies only when their declared length is within the limit.
+ * Event streams always keep per-pull admission. */
 function isBufferableResponse(response: Response): boolean {
 	const type = response.headers.get("content-type")?.toLowerCase() ?? "";
-	if (type.startsWith("text/html")) return true;
 	if (type.startsWith("text/event-stream")) return false;
 	const length = Number(response.headers.get("content-length"));
 	return (
