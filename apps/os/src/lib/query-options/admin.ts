@@ -155,6 +155,14 @@ export const myWorkspacesDirectoryQueryOptions = (
 	},
 ) => osQuery.directory.listMyWorkspaces.queryOptions({ input });
 
+export const myWorkspacesDirectoryPagesQueryOptions = () =>
+	osQuery.directory.listMyWorkspaces.infiniteOptions({
+		input: (offset: number) => ({ limit: 100, offset }),
+		initialPageParam: 0,
+		getNextPageParam: ({ pagination }) =>
+			pagination.hasMore ? pagination.offset + pagination.limit : undefined,
+	});
+
 /** Optional bounded name lookup; authorization failures retain canonical ID labels. */
 export const workExternalPrincipalsQueryOptions = (organizationId: string) =>
 	osQuery.externalAgentIdentity.listPrincipals.queryOptions({

@@ -1,10 +1,8 @@
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { useEffect, useMemo } from "react";
 import { EntityAvatar } from "@/shared/entity-avatar";
-import { osApi } from "@/lib/api";
-import { myWorkspacesDirectoryQueryOptions } from "@/lib/query-options/admin";
-import { useWorkspaceDirectory } from "@/lib/workspace-switcher";
+import { myWorkspacesDirectoryPagesQueryOptions } from "@/lib/query-options/admin";
 import { resolveOsTenant } from "@/shared/os-tenant";
-
-const DIRECTORY_PAGE = { limit: 100, offset: 0 } as const;
 
 /**
  * The caller's workspace directory, resolved against the tenant this OS host
@@ -12,19 +10,27 @@ const DIRECTORY_PAGE = { limit: 100, offset: 0 } as const;
  */
 export function useOsWorkspaceDirectory() {
 	const tenant = resolveOsTenant(window.location.hostname);
-	const directory = useWorkspaceDirectory({
-		current: { slug: tenant.kind === "tenant" ? tenant.slug : undefined },
-		enabled: tenant.kind === "tenant",
-		load: () => osApi.directory.listMyWorkspaces(DIRECTORY_PAGE),
-		queryKey: myWorkspacesDirectoryQueryOptions(DIRECTORY_PAGE).queryKey,
+	const slug = tenant.kind === "tenant" ? tenant.slug : undefined;
+	const query = useInfiniteQuery({
+		...myWorkspacesDirectoryPagesQueryOptions(),
+		enabled: Boolean(slug),
 	});
+	const { data, fetchNextPage, hasNextPage, isError, isFetching } = query;
+	const workspaces = useMemo(
+		() => data?.pages.flatMap((page) => page.data) ?? [],
+		[data],
+	);
 	const current =
-		tenant.kind === "tenant"
-			? (directory.workspaces.find(
-					(workspace) => workspace.org.slug === tenant.slug,
-				) ?? null)
-			: null;
-	return { ...directory, current, tenant };
+		workspaces.find((workspace) => workspace.org.slug === slug) ?? null;
+
+	useEffect(() => {
+		if (slug && !current && hasNextPage && !isFetching && !isError) {
+			// The header and menu both observe this query; share the in-flight page.
+			void fetchNextPage({ cancelRefetch: false });
+		}
+	}, [slug, current, hasNextPage, isFetching, isError, fetchNextPage]);
+
+	return { current, query, tenant, workspaces };
 }
 
 /**
