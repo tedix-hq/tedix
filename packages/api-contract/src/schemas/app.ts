@@ -299,7 +299,6 @@ export const CreateAppConfigVersionInputSchema = z.object({
 	appId: z.uuid(),
 	config: JsonValueSchema,
 	changeSummary: z.string().max(1000).nullable().optional(),
-	createdBy: z.string().nullable().optional(),
 });
 export type CreateAppConfigVersionInput = z.infer<
 	typeof CreateAppConfigVersionInputSchema
@@ -311,20 +310,4 @@ export const AppConfigVersionIdParamSchema = z.object({
 });
 export type AppConfigVersionIdParam = z.infer<
 	typeof AppConfigVersionIdParamSchema
->;
-
-export const PublishAppConfigVersionInputSchema =
-	AppConfigVersionIdParamSchema.extend({
-		publishedBy: z.string().nullable().optional(),
-	});
-export type PublishAppConfigVersionInput = z.infer<
-	typeof PublishAppConfigVersionInputSchema
->;
-
-export const ActivateAppConfigVersionInputSchema =
-	AppConfigVersionIdParamSchema.extend({
-		activatedBy: z.string().nullable().optional(),
-	});
-export type ActivateAppConfigVersionInput = z.infer<
-	typeof ActivateAppConfigVersionInputSchema
 >;

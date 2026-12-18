@@ -10,13 +10,12 @@ import { ComposerCommandSchema } from "../schemas/composer-command";
 import * as z from "zod";
 import { baseErrors } from "../errors";
 import {
-	ActivateAppConfigVersionInputSchema,
+	AppConfigVersionIdParamSchema,
 	AppConfigVersionSchema,
 	AppListItemSchema,
 	AppSchema,
 	CreateAppConfigVersionInputSchema,
 	CreateAppInputSchema,
-	PublishAppConfigVersionInputSchema,
 	UpdateAppInputSchema,
 } from "@tedix/api-contract/schemas/app";
 import { AppBrandingSchema } from "@tedix/api-contract/schemas/app-content-config";
@@ -318,7 +317,7 @@ export const appsContract = oc
 				description: "Mark a draft configuration version as published",
 				mcp: { scope: "mcp:apps.write" },
 			})
-			.input(PublishAppConfigVersionInputSchema)
+			.input(AppConfigVersionIdParamSchema)
 			.output(AppConfigVersionSchema),
 
 		/**
@@ -333,7 +332,7 @@ export const appsContract = oc
 				description: "Activate a published config version for runtime use",
 				mcp: { scope: "mcp:apps.write" },
 			})
-			.input(ActivateAppConfigVersionInputSchema)
+			.input(AppConfigVersionIdParamSchema)
 			.output(AppConfigVersionSchema),
 
 		/**

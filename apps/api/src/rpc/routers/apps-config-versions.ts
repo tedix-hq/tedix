@@ -7,6 +7,7 @@ import {
 	publishAppConfigVersion,
 } from "@tedix/db/queries/app-config-versions";
 import { requireAppForOrg } from "../app-scope";
+import { auditActor } from "../audit-helpers";
 import { requireOrgId } from "../org-scope";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext } from "../orpc";
@@ -32,7 +33,10 @@ export const createConfigVersionProcedure = authedAppsOs.createConfigVersion
 		const { db } = context;
 		const orgId = requireOrgId(context);
 		await requireAppForOrg(db, orgId, input.appId);
-		return createAppConfigVersion(db, input);
+		return createAppConfigVersion(db, {
+			...input,
+			createdBy: auditActor(context).actorId,
+		});
 	});
 
 export const publishConfigVersionProcedure = authedAppsOs.publishConfigVersion
@@ -41,7 +45,10 @@ export const publishConfigVersionProcedure = authedAppsOs.publishConfigVersion
 		const { db } = context;
 		const orgId = requireOrgId(context);
 		await requireAppForOrg(db, orgId, input.appId);
-		return publishAppConfigVersion(db, input);
+		return publishAppConfigVersion(db, {
+			...input,
+			publishedBy: auditActor(context).actorId,
+		});
 	});
 
 export const activateConfigVersionProcedure = authedAppsOs.activateConfigVersion
@@ -50,5 +57,8 @@ export const activateConfigVersionProcedure = authedAppsOs.activateConfigVersion
 		const { db } = context;
 		const orgId = requireOrgId(context);
 		await requireAppForOrg(db, orgId, input.appId);
-		return activateAppConfigVersion(db, input);
+		return activateAppConfigVersion(db, {
+			...input,
+			activatedBy: auditActor(context).actorId,
+		});
 	});

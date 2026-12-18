@@ -164,6 +164,63 @@ describe("apps authorization-plane composition", () => {
 			},
 		);
 	});
+
+	it("stores the authenticated caller for every config-version write", async () => {
+		using sqlite = createMigratedSqlite({ foreignKeys: false });
+		sqlite
+			.prepare(
+				"INSERT INTO apps (id, organization_id, name, slug) VALUES (?, ?, ?, ?)",
+			)
+			.run(APP_ID, "org-1", "Config app", "config-app");
+		const db = createDbClient(createD1Facade(sqlite));
+		gatewayMocks.appById
+			.mockResolvedValueOnce({ organizationId: "org-1" })
+			.mockResolvedValueOnce({ organizationId: "org-1" })
+			.mockResolvedValueOnce({ organizationId: "org-1" })
+			.mockResolvedValueOnce({ organizationId: "org-1" });
+
+		const author = createRouterClient(appsContractRouter, {
+			context: userContext({
+				db,
+				userId: "author-id",
+				permissions: ["apps:read", "apps:update"],
+			}),
+		});
+		const publisher = createRouterClient(appsContractRouter, {
+			context: apiKeyContext({ db, scopes: ["apps:write"] }),
+		});
+		const activator = createRouterClient(appsContractRouter, {
+			context: {
+				...userContext({
+					db,
+					headers: {
+						"X-Service-Binding": "true",
+						"X-Tedix-Tedi-Id": "tedi-1",
+						"X-Tedix-Tedi-Scopes": "apps:write",
+					},
+				}),
+				user: undefined,
+				serviceBindingPrincipal: "mcp-edge",
+			},
+		});
+
+		const draft = { appId: APP_ID, config: {}, createdBy: "another-id" };
+		const version = await author.createConfigVersion(draft);
+		const target = { appId: APP_ID, versionId: version.id };
+		const publish = { ...target, publishedBy: "another-id" };
+		const activate = { ...target, activatedBy: "another-id" };
+		await publisher.publishConfigVersion(publish);
+		await activator.activateConfigVersion(activate);
+
+		expect(await author.listConfigVersions({ appId: APP_ID })).toEqual([
+			expect.objectContaining({
+				id: version.id,
+				createdBy: "author-id",
+				publishedBy: "key-1",
+				activatedBy: "tedi-1",
+			}),
+		]);
+	});
 });
 
 describe("gateway membership authorization", () => {
