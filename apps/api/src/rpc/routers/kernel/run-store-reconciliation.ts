@@ -28,7 +28,7 @@ import {
 	staleDispatchObservedAt,
 } from "./delegation-dispatch-staleness";
 import { recordDelegationWorkItemHeartbeat } from "./delegation-heartbeat";
-import { resolveDelegationWorkItemId } from "./delegation-work-item";
+import { resolveDelegationWorkItemId } from "./delegation-work-item-link";
 import { readOptionalHomePlanFromRun } from "./home-plan";
 import {
 	buildDelegationFailureEnvelope,

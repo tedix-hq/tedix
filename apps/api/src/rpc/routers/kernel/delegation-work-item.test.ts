@@ -4,10 +4,10 @@ import type { BaseContext } from "../../orpc";
 import type { ChildRunLiveness } from "./child-run-liveness";
 import {
 	autoDispatchDeferredAssignment,
-	createDelegationWorkItem,
 	KERNEL_DELEGATE_ENQUEUE_BUDGET_MS,
-	resolveDelegationWorkItemId,
-} from "./delegation-work-item";
+} from "./delegation-enqueue";
+import { createDelegationWorkItem } from "./delegation-work-item";
+import { resolveDelegationWorkItemId } from "./delegation-work-item-link";
 import { delegationTerminalCommentId } from "./delegation-disposal";
 import { classifyDelegationFailureRecovery } from "./delegation-disposition";
 import {

@@ -1,7 +1,7 @@
 import { requireDelegatedChildTerminalReceipt } from "../kernel/delegation-recovery";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
-import { KERNEL_DELEGATE_ENQUEUE_BUDGET_MS } from "../kernel/delegation-work-item";
+import { KERNEL_DELEGATE_ENQUEUE_BUDGET_MS } from "../kernel/delegation-enqueue";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { updateKernelRuntimeRunForOrg } from "@tedix/db/queries/kernel-run-updates";
 import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";

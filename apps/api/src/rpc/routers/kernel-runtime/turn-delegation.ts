@@ -26,10 +26,8 @@ import {
 	offsetIso,
 	predictAgentRunId,
 } from "../kernel/runtime-shared";
-import {
-	createDelegationWorkItem,
-	homeRequestingPerson,
-} from "../kernel/delegation-work-item";
+import { homeRequestingPerson } from "../kernel/delegation-request-context";
+import { createDelegationWorkItem } from "../kernel/delegation-work-item";
 import { deriveApprovalAuthority } from "../kernel/context-app-capabilities";
 import { ensureActiveKernelHarnessVersion } from "../../../services/harness-persistence";
 import { generateAndPersistHomeConversationTitle } from "../kernel/conversation-title";

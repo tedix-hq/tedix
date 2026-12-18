@@ -15,10 +15,10 @@ import {
 	readDelegatedChildSteeringProof,
 } from "./delegation-proof";
 import {
-	resolveDelegationWorkItemId,
 	surfaceUnblockedDependents,
 	type KernelChildEnqueue,
-} from "./delegation-work-item";
+} from "./delegation-enqueue";
+import { resolveDelegationWorkItemId } from "./delegation-work-item-link";
 import {
 	errorMessage,
 	isTerminalHomeRunStatus,

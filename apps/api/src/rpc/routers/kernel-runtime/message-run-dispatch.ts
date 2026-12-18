@@ -1,6 +1,6 @@
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { recordDelegationFyi } from "@tedix/db/queries/work-items/delegation-autonomy";
-import { KERNEL_DELEGATE_ENQUEUE_BUDGET_MS } from "../kernel/delegation-work-item";
+import { KERNEL_DELEGATE_ENQUEUE_BUDGET_MS } from "../kernel/delegation-enqueue";
 import { directDelegationDispatchContent } from "../kernel/delegation-dispatch-staleness";
 import { recordHomeDelegationDispatchFailure } from "../kernel/run-store-dispatch-failure";
 import {

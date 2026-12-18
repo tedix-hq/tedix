@@ -17,7 +17,7 @@ import { cognitiveRuntimeContractRouter } from "../cognitive-runtime";
 import {
 	type KernelChildEnqueue,
 	surfaceUnblockedDependents,
-} from "./delegation-work-item";
+} from "./delegation-enqueue";
 import {
 	approvedHomePlanStatus,
 	homeRunStatusFromPlanStatus,
@@ -41,7 +41,7 @@ import { insertKernelRuntimeEvent } from "./kernel-event-writes";
  * The unblock watcher's injected child-enqueue: the same cognitive-runtime
  * `enqueueMessage` seam the kernel's delegate runner uses (async dispatch,
  * idempotency-keyed, per-delegation session scoping) — built here because
- * delegation-work-item.ts must stay import-cycle-free of cognitive-runtime.ts.
+ * delegation-enqueue.ts must stay import-cycle-free of cognitive-runtime.ts.
  */
 export function kernelUnblockEnqueue(context: BaseContext): KernelChildEnqueue {
 	return async (input) => {

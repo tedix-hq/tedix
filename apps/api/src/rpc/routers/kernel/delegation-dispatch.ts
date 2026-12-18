@@ -12,7 +12,7 @@ import {
 } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import { PLATFORM_DEFAULT_AUTONOMY } from "@tedix/api-contract/utils/kernel-write-approval";
 import { acceptedWorkRiskLevel } from "@tedix/db/queries/work-items/acceptance-labels";
-import { delegationWorkItemTitle } from "./delegation-work-item";
+import { delegationWorkItemTitle } from "./delegation-work-item-title";
 import {
 	type EarnedDelegationEnforcementMode,
 	hasMatchingDelegationEntrustment,

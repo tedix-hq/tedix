@@ -1,7 +1,7 @@
 import { type BaseContext } from "../../orpc";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import type { HomePlanAssignmentApprovalResult } from "@tedix/api-contract/schemas/kernel-runtime";
-import { homeRequestingPerson } from "../kernel/delegation-work-item";
+import { homeRequestingPerson } from "../kernel/delegation-request-context";
 import type { DelegationApprovalInput } from "./delegation-approval-load";
 import { loadAndAuthorizeDelegationApproval } from "./delegation-approval-load";
 import {

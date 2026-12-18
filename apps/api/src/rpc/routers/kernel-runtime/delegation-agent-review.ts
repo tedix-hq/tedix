@@ -30,12 +30,12 @@ import {
 	type HomeDelegationAgentReview,
 } from "../kernel/delegation-approver";
 import {
-	delegationWorkItemTitle,
 	homeRequestProjectId,
 	NEEDS_PROJECT_METADATA,
 	NEEDS_PROJECT_NOTE,
-	requiredProofKindForExecution,
-} from "../kernel/delegation-work-item";
+} from "../kernel/delegation-request-context";
+import { requiredProofKindForExecution } from "../kernel/delegation-work-item";
+import { delegationWorkItemTitle } from "../kernel/delegation-work-item-title";
 import type { HomeDelegationAgentReviewRequest } from "../kernel/turn-work-context";
 
 /** Requester of every Home delegation review: the platform, never the approver. */

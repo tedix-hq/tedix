@@ -27,7 +27,7 @@ import {
 	recoverBlockedDelegation,
 } from "./delegation-blocker-recovery";
 import type { DelegationAttemptResult } from "./delegation-disposition";
-import { resolveDelegationWorkItemId } from "./delegation-work-item";
+import { resolveDelegationWorkItemId } from "./delegation-work-item-link";
 import { homeNarrationMetadata } from "./home-narration";
 import { type KernelEnv, configuredKernelRouteModel } from "./llm";
 import {

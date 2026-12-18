@@ -1,8 +1,6 @@
 import { ErrorCodes, createError } from "../../orpc";
-import {
-	createDelegationWorkItem,
-	homeRequestingPerson,
-} from "../kernel/delegation-work-item";
+import { homeRequestingPerson } from "../kernel/delegation-request-context";
+import { createDelegationWorkItem } from "../kernel/delegation-work-item";
 import { buildDelegationWorkOrder } from "../kernel/delegation-work-order";
 import { workstationAttachWorkOrder } from "../kernel/workstation-attach";
 import { stringFromPayload } from "../kernel/runtime-shared";
