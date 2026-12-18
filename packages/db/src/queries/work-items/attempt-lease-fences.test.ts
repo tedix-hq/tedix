@@ -616,6 +616,35 @@ describe("Work review on hand-in", () => {
 		return { db, sqlite, checkId, startCheck, settleCheck, original, children };
 	}
 
+	it("preserves recorded evidence when prior findings exceed the Check description limit", async () => {
+		const { db } = await fixture();
+		const reviewFindings = Array.from({ length: 30 }, (_, index) => ({
+			id: `F${index + 1}`,
+			round: 1,
+			text: `Finding ${index + 1}: ${"x".repeat(450)}`,
+		}));
+		const evidenceRefs = ["a", "b", "c"].map(
+			(label) => `https://example.test/evidence/${label.repeat(1_000)}`,
+		);
+		await db
+			.update(workItems)
+			.set({ metadata: { reviewFindings } })
+			.where(eq(workItems.id, caller.workItemId));
+
+		const { workItem } = await settleWorkItemAttempt(db, {
+			...caller,
+			outcome: "succeeded",
+			settledAt: at,
+			metadata: laneResult("completed", { evidenceRefs }),
+		});
+		const { description } = await readWork(db, workItem.reviewWorkItemId!);
+		expect(description).toContain(`Evidence refs: ${evidenceRefs.join(", ")}`);
+		expect(description).toContain("How to verify");
+		expect(description).toContain("Findings already posted");
+		expect(description).toContain("See the original Work for the full record.");
+		expect(description!.length).toBeLessThanOrEqual(10_000);
+	});
+
 	it("lets only the accountable owner close after the check following a rethink fails", async () => {
 		const { db, settleCheck, original, children } = await handedInCheck();
 		await db

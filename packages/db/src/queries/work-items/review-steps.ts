@@ -202,8 +202,10 @@ const CHECK_DEPLOY_SURFACES = `Name the surface that must carry the commit: "des
 const CHECK_FINDING_RULES = `How to report:
 - Name a class of problem once ("every place that does X"), not each instance.
 - A problem that already existed before this Work started is pre-existing: begin that finding with "[pre-existing]". It is posted as a comment on the Work and is not a reason to fail it; pass when everything else is met.
-- Never repeat a finding already posted (listed above, if any). If one is still open, give only its id, for example "F2".
+- Never repeat a finding already posted on the original Work. If one is still open, give only its id, for example "F2".
 - Judge by the organization's rules as currently published on its main line (for code, the main branch's guides and skills; otherwise its published guides and policies), never by rules that this Work added or changed.`;
+
+const REVIEW_DESCRIPTION_LIMIT = 10_000;
 
 function checkBrief(
 	parent: WorkItem,
@@ -230,9 +232,12 @@ function checkBrief(
 		lines.push(
 			`The last verdict (fail) covered version: ${params.priorVersion}. Check only what changed since then: whether the open findings are resolved and whether the change itself broke something. Do not re-check parts that did not change.`,
 		);
+	lines.push(CHECK_FINDING_RULES, CHECK_PLAYBOOK);
+	// Recorded evidence takes priority over findings already available on the Work.
 	const posted = params.posted ?? [];
+	const sections = [`${lines.join("\n\n")}${params.evidence ?? ""}`];
 	if (posted.length)
-		lines.push(
+		sections.push(
 			`Findings already posted on Work ${parent.id}:\n${posted
 				.slice(-30)
 				.map(
@@ -241,8 +246,11 @@ function checkBrief(
 				)
 				.join("\n")}`,
 		);
-	lines.push(CHECK_FINDING_RULES, CHECK_PLAYBOOK);
-	return `${lines.join("\n\n")}${params.evidence ?? ""}`;
+	const brief = sections.join("\n\n");
+	if (brief.length <= REVIEW_DESCRIPTION_LIMIT) return brief;
+	const omitted =
+		"\n\n[Brief shortened. See the original Work for the full record.]";
+	return brief.slice(0, REVIEW_DESCRIPTION_LIMIT - omitted.length) + omitted;
 }
 
 /** Add the next review or fix to the same transaction as its source settlement. */
@@ -345,9 +353,10 @@ export function createReviewStep(
 					id: sql<string>`${params.id}`.as("id"),
 					orgId: items.orgId,
 					title: sql<string>`${title}`.as("title"),
-					description: sql<string>`${description.slice(0, 10_000)}`.as(
-						"description",
-					),
+					description:
+						sql<string>`${description.slice(0, REVIEW_DESCRIPTION_LIMIT)}`.as(
+							"description",
+						),
 					disposition: sql<"accepted">`'accepted'`.as("disposition"),
 					workKind: sql<
 						WorkItem["workKind"]
