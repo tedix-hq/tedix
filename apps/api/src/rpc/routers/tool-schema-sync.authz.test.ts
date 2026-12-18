@@ -72,4 +72,18 @@ describe("toolSchemaSync authorization", () => {
 		).resolves.toMatchObject({ workflowId: "workflow-1", status: "queued" });
 		expect(queued).toHaveLength(1);
 	});
+
+	it("reports tool schema sync as unavailable without the workflow binding", async () => {
+		const operator = createRouterClient(toolSchemaSyncContractRouter, {
+			context: apiKeyContext({
+				scopes: ["platform:admin"],
+				env: { ...env, TOOL_SCHEMA_SYNC_WORKFLOW: undefined },
+			}),
+		});
+
+		await expect(operator.run({})).rejects.toMatchObject({
+			code: "SERVICE_UNAVAILABLE",
+			message: "Tool schema sync is not available in this environment",
+		});
+	});
 });

@@ -71,8 +71,8 @@ export const toolSchemaSyncContractRouter = toolSchemaSyncOs.router({
 
 		if (!workflow) {
 			throw createError(
-				ErrorCodes.INTERNAL_SERVER_ERROR,
-				"TOOL_SCHEMA_SYNC_WORKFLOW not configured",
+				ErrorCodes.SERVICE_UNAVAILABLE,
+				"Tool schema sync is not available in this environment",
 			);
 		}
 
