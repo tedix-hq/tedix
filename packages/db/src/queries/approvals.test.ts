@@ -454,7 +454,7 @@ describe("approval with approver edits", () => {
 	});
 });
 
-it("refuses a pending approval from a person other than the named approver", async () => {
+it("requires the named approver and records all matching votes atomically", async () => {
 	const { db, sqlite } = setup();
 	for (const id of ["reviewer", "other"]) {
 		sqlite
@@ -466,18 +466,20 @@ it("refuses a pending approval from a person other than the named approver", asy
 			)
 			.run(id, id, id, `${id}@example.test`);
 	}
-	await createOsApprovalRule(db, {
-		id: "named-review",
-		organizationId: "org-1",
-		subject: "runtime",
-		actionKind: "deploy",
-		decision: "require_approval",
-		authorityKey: "review",
-		approverType: "user",
-		approverId: "reviewer",
-		createdByKind: "user",
-		createdById: "reviewer",
-	});
+	for (const authorityKey of ["review", "release"]) {
+		await createOsApprovalRule(db, {
+			id: `named-${authorityKey}`,
+			organizationId: "org-1",
+			subject: "runtime",
+			actionKind: "deploy",
+			decision: "require_approval",
+			authorityKey,
+			approverType: "user",
+			approverId: "reviewer",
+			createdByKind: "user",
+			createdById: "reviewer",
+		});
+	}
 	await seedApproval(db, { id: "named", orgId: "org-1", tediId: "tedi-1" });
 	const approve = (id: string) =>
 		resolveApprovalRequest(db, "named", {
@@ -486,6 +488,18 @@ it("refuses a pending approval from a person other than the named approver", asy
 			policyDecider: { type: "user", id },
 		});
 	expect(await approve("other")).toBeUndefined();
+	sqlite.exec(`
+		CREATE TRIGGER fail_second_vote BEFORE INSERT ON runtime_approval_policy_decisions
+		WHEN EXISTS (SELECT 1 FROM runtime_approval_policy_decisions)
+		BEGIN
+			SELECT RAISE(ABORT, 'second vote failed');
+		END;
+	`);
+	await expect(approve("reviewer")).rejects.toThrow();
+	expect(
+		sqlite.prepare("SELECT id FROM runtime_approval_policy_decisions").all(),
+	).toEqual([]);
+	sqlite.exec("DROP TRIGGER fail_second_vote");
 	expect(await approve("reviewer")).toMatchObject({ status: "approved" });
 });
 it("keeps one flow-draft promotion request per skill when the evidence grows", async () => {

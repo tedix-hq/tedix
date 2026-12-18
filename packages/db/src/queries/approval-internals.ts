@@ -159,9 +159,8 @@ export async function runtimePolicyResolutionGate(
 						requirement.approverType === decider.type &&
 						requirement.approverId === decider.id,
 				);
-				if (!matching.length) return { allowed: false, conditions };
-				for (const requirement of matching)
-					await db
+				const [firstVote, ...otherVotes] = matching.map((requirement) =>
+					db
 						.insert(votes)
 						.values({
 							id: voteId(requirement.ruleId!),
@@ -173,7 +172,10 @@ export async function runtimePolicyResolutionGate(
 							deciderId: decider.id,
 							decidedAt: resolvedAt,
 						})
-						.onConflictDoNothing();
+						.onConflictDoNothing(),
+				);
+				if (!firstVote) return { allowed: false, conditions };
+				await db.batch([firstVote, ...otherVotes]);
 			}
 			const recorded = await db
 				.select()
