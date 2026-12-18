@@ -32,9 +32,10 @@ vi.mock("@tedix/db/queries/user-configs", () => ({
 vi.mock("@tedix/db/queries/work-items/card-presentation", () => ({
 	saveDecisionCardPresentation: mocks.save,
 }));
-vi.mock("./decision-card-generator", async (importOriginal) => ({
-	...(await importOriginal()),
+vi.mock("./decision-card-generator", () => ({
 	generateDecisionCard: mocks.generate,
+}));
+vi.mock("./decision-card-reader-preferences", () => ({
 	cardReaderPreferences: mocks.readerPreferences,
 }));
 vi.mock("./decision-learning", () => ({

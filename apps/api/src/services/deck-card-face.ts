@@ -16,11 +16,9 @@ import { workApprovalDecision } from "@tedix/api-contract/utils/work-approval-de
 import { getCardRevision } from "@tedix/db/queries/work-items/card-revisions";
 import type { BaseContext } from "../rpc/orpc";
 import { requireOrgId } from "../rpc/org-scope";
-import {
-	cardReaderPreferences,
-	decisionCardProducerContext,
-	generateDecisionCard,
-} from "./decision-card-generator";
+import { generateDecisionCard } from "./decision-card-generator";
+import { decisionCardProducerContext } from "./decision-card-prompt";
+import { cardReaderPreferences } from "./decision-card-reader-preferences";
 import {
 	decisionCardSubject,
 	NEXT_STEP_BODY,
