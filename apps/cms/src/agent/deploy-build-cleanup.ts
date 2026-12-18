@@ -1,3 +1,4 @@
+import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import type { CmsSandbox } from "../sandbox";
 import { CmsUnknownProcessOutcomeError } from "./cms-restore-permit";
 import { removeDeployAttemptWorkspace } from "./deploy-attempt-workspace";
@@ -35,8 +36,8 @@ export async function cleanupDeployBuildWorkspaces(input: {
 	} catch (error) {
 		if (error instanceof CmsUnknownProcessOutcomeError) throw error;
 		console.warn(
-			`[deploy-workflow] attempt workspace cleanup deferred for ${orgSlug}/${jobId}:`,
-			error,
+			`[deploy-workflow] attempt workspace cleanup deferred for ${orgSlug}/${jobId}`,
+			{ exception: exceptionTopology(error) },
 		);
 		return { cleaned: false };
 	}
