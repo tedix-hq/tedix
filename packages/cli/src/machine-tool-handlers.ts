@@ -247,7 +247,7 @@ export function machineToolHandlers(options: {
 				pageSize;
 			lines.push(
 				pageSize
-					? `Memory ${gb(pages("free"))} free, ${gb(pages("free") + pages("inactive") + pages("speculative"))} free + inactive + speculative, of ${gb(totalmem())}`
+					? `Memory ${gb(pages("free"))} free, ${gb(pages("inactive"))} inactive, ${gb(pages("speculative"))} speculative; ${gb(pages("free") + pages("inactive"))} free + inactive, ${gb(pages("free") + pages("inactive") + pages("speculative"))} free + inactive + speculative, of ${gb(totalmem())}`
 					: `Memory ${gb(freemem())} free of ${gb(totalmem())}`,
 			);
 			const swap = await laneCommand("sysctl", ["-n", "vm.swapusage"], {
