@@ -2,7 +2,6 @@ import { formatDateTime } from "@/lib/time";
 import {
 	BracketsCurly,
 	ChatCircle,
-	CircleNotch,
 	Code,
 	Cursor,
 	Cube,
@@ -452,7 +451,7 @@ function agentRows(
 				<div key="sub">
 					{cowork.checking ? (
 						<span className="inline-flex items-center gap-1.5">
-							<CircleNotch className="animate-spin" size={13} />
+							<Loader size="sm" />
 							{cowork.sub}
 						</span>
 					) : (
