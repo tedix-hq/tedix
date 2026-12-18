@@ -1,18 +1,10 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import type { DbClient } from "@tedix/db/client";
 import { coreDb } from "@tedix/db/core-store/scope";
 import type { McpScanResult } from "@tedix/db/queries/catalog/health-metrics";
-import { projectCatalogToolsFromBaseApp } from "@tedix/db/queries/catalog/catalog-surface-sync";
-import type {
-	CatalogToolSource,
-	ErrorClass,
-	HealthStatus,
-	TransportType,
-} from "@tedix/db/schema/catalog";
+import type { ErrorClass, TransportType } from "@tedix/db/schema/catalog";
 import { boundedText } from "../lib/bounded-text";
 import { externalCatalogScanHeaders } from "../lib/catalog-internal-scan";
 import type { FetchFn } from "../lib/mcp-client-connect";
-import type { McpSkillManifest } from "../lib/mcp-client-listing";
 import { connectMcpServer } from "../lib/mcp-client-scan";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { exchangeScanClientCredentials } from "./mcp-scan-auth";
@@ -20,50 +12,19 @@ import {
 	classifySuccessfulMcpScan,
 	getMcpScanWorkflowListTruncation,
 	MCP_SCAN_WORKFLOW_LIST_LIMITS,
-	type McpScanListTruncation,
 } from "./mcp-scan-diagnostics";
 import {
 	classifyError,
 	classifyErrorCode,
 	getStatusFromErrorClass,
 } from "./mcp-scan-errors";
-
-/** Minimal app info needed for scanning - keeps step output small */
-export interface AppScanInfo {
-	id: string;
-	name: string;
-	baseUrl: string | null;
-	mcpEndpointNormalized: string;
-	toolSource: CatalogToolSource;
-	healthStatus?: HealthStatus | null;
-	scanAuthHeaders?: string | null; // Encrypted auth headers (snapshot, may expire)
-	scanConnectionId?: string | null; // Vault connection ID for fresh token resolution
-	scanConnectionHeader?: string | null;
-	scanConnectionTemplate?: string | null;
-	scanOrganizationId?: string | null;
-	// When set, exchange the vault-resolved `client_id:client_secret` for a fresh
-	// Bearer at this OAuth2 token endpoint (client_credentials) before templating.
-	scanClientCredentialsTokenUrl?: string | null;
-	// Existing protocol feature values (for preserving across failed scans)
-	protocolVersion?: string | null;
-	supportsResources?: boolean | null;
-	supportsPrompts?: boolean | null;
-	supportsSampling?: boolean | null;
-	supportsRoots?: boolean | null;
-}
+import type { AppScanInfo, ScanResultWithCompleteness } from "./mcp-scan-types";
 
 type ScanTool = NonNullable<McpScanResult["tools"]>[number];
 type ScanResource = NonNullable<McpScanResult["resources"]>[number];
 type ScanResourceTemplate = NonNullable<
 	McpScanResult["resourceTemplates"]
 >[number];
-
-export type ScanResultWithCompleteness = McpScanResult & {
-	skills?: McpSkillManifest[];
-	listsTruncated?: McpScanListTruncation;
-	/** The scan could not run because the app is not configured to be scanned. */
-	skipped?: { reason: string };
-};
 
 interface PublicMcpManifest {
 	url: string;
@@ -616,39 +577,6 @@ export async function scanApp(
 			checkedAt,
 		};
 	}
-}
-
-/**
- * Project a Tedix-owned catalog entry directly from the linked base app.
- */
-export async function projectApp(
-	app: AppScanInfo,
-	db: DbClient,
-): Promise<McpScanResult> {
-	const startedAt = Date.now();
-	const checkedAt = new Date().toISOString();
-	console.log(
-		`[MCP Scan] Projecting Tedix catalog app: ${app.name} (${app.toolSource})`,
-	);
-
-	const projection = await projectCatalogToolsFromBaseApp(db, app.id);
-	const status =
-		app.healthStatus === "healthy" || app.healthStatus === "degraded"
-			? app.healthStatus
-			: "requires_auth";
-
-	return {
-		status,
-		totalTimeMs: Date.now() - startedAt,
-		authState: status === "requires_auth" ? "required" : "none",
-		serverName: projection.sourceAppSlug,
-		toolCount: projection.activeTools,
-		resourceCount: 0,
-		promptCount: 0,
-		resourceTemplateCount: 0,
-		capabilities: { tools: { listChanged: true } },
-		checkedAt,
-	};
 }
 
 /**

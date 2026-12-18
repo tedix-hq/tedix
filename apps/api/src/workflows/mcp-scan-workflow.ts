@@ -35,7 +35,6 @@ import {
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { safeErrorMetadata } from "../lib/safe-log-metadata";
 import { withCoreStoreSteps } from "./core-store-step";
-import type { AppScanInfo } from "./mcp-scan-app";
 import {
 	type BatchResult,
 	processBatch,
@@ -43,6 +42,7 @@ import {
 	summarizeMcpScanCompletion,
 } from "./mcp-scan-batches";
 import { summarizeMcpScanThroughput } from "./mcp-scan-concurrency";
+import type { AppScanInfo } from "./mcp-scan-types";
 
 export interface McpScanWorkflowParams {
 	/** Max backlog apps (default: 25); the published provider cohort is additional. */

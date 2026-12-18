@@ -39,17 +39,14 @@ import {
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { verifyFirstPartyToolRelease } from "../services/first-party-tool-release";
 import { ensurePendingToolReviewApprovals } from "../services/tool-review-approvals";
-import {
-	type AppScanInfo,
-	type ScanResultWithCompleteness,
-	projectApp,
-	scanApp,
-} from "./mcp-scan-app";
+import { scanApp } from "./mcp-scan-app";
 import { runMcpScanBatchConcurrently } from "./mcp-scan-concurrency";
 import {
 	isScanListAuthoritative,
 	type McpScanInventoryList,
 } from "./mcp-scan-diagnostics";
+import { projectApp } from "./mcp-scan-project-app";
+import type { AppScanInfo, ScanResultWithCompleteness } from "./mcp-scan-types";
 
 export interface BatchResult {
 	batchIndex: number;

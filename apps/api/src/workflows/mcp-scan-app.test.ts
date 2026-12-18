@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { type AppScanInfo, scanApp } from "./mcp-scan-app";
+import { scanApp } from "./mcp-scan-app";
 import { MCP_SCAN_WORKFLOW_LIST_LIMITS } from "./mcp-scan-diagnostics";
+import type { AppScanInfo } from "./mcp-scan-types";
 
 vi.mock("../lib/mcp-client-scan", () => ({
 	connectMcpServer: async () => ({ wafProvider: "test WAF" }),
