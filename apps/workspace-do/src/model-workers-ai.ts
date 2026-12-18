@@ -62,7 +62,10 @@ export function workersAiModels(env: WorkspaceModelEnv): string[] {
 		(!directWorkersAiConfigured(env) && !workersAiTransport(env))
 	)
 		return [];
-	const ids = raw.split(",").map((id) => id.trim());
+	const ids = raw
+		.split(",")
+		.map((id) => id.trim())
+		.filter((id) => id.length > 0);
 	if (
 		/[\r\n]/.test(raw) ||
 		ids.some(

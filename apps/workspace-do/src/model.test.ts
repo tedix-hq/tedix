@@ -485,7 +485,7 @@ test("Workers AI selection requires both explicit exact models and an executable
 	expect(
 		configuredWorkspaceModels({
 			...workersEnv,
-			AI_GATEWAY_AUTO_ALLOWED_MODELS: ` ${fixtureModelId},@cf/fixture/model-two,${fixtureModelId} `,
+			AI_GATEWAY_AUTO_ALLOWED_MODELS: ` ${fixtureModelId}, ,@cf/fixture/model-two,${fixtureModelId},`,
 		}),
 	).toEqual([
 		{ id: fixtureModelId, label: `Workers AI: ${fixtureModelId}` },
@@ -585,8 +585,7 @@ test("workspace Azure sends to the admitted tenant deployment and records direct
 });
 
 test.each([
-	"@cf/fixture/model-one,",
-	"@cf/fixture/model-one,,@cf/fixture/model-two",
+	"@cf/a/b,bad",
 	"@cf/fixture/*",
 	"@cf/fixture/model-one\n",
 	"@cf/fixture/model-one?token=fixture",
