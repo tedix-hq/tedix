@@ -181,6 +181,9 @@ describe("/capn client↔Worker roundtrip over a real WebSocket", () => {
 				offset: -1,
 			}),
 		).rejects.toThrow(/Invalid cursor.offset/);
+		await expect(root.readAttention(1e9)).rejects.toThrow(
+			/^Invalid attention input/,
+		);
 
 		// An upstream failure does NOT: onSendError collapses it.
 		await expect(conversation.enqueue({ content: "hi" }, "k")).rejects.toThrow(

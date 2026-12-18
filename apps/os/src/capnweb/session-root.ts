@@ -118,7 +118,11 @@ export class CapnChatSession extends RpcTarget implements CapnSessionApi {
 			await import("@tedix/api-contract/schemas/work-attention");
 		return this.#core.call(
 			"workAgentSessions/attention",
-			AttentionInputSchema.parse({ utcOffsetMinutes, workspaceId }),
+			parseOrThrow(
+				AttentionInputSchema,
+				{ utcOffsetMinutes, workspaceId },
+				"attention input",
+			),
 		);
 	}
 

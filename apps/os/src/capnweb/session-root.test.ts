@@ -7,6 +7,7 @@ import {
 	isSameOriginUpgrade,
 	mountCapnChat,
 } from "./mount";
+import { CapnRequestError } from "./request-error";
 import { CapnChatSession, type CapnChatSessionInit } from "./session-root";
 
 type RecordedCall = { path: string; input: unknown; headers: Headers };
@@ -62,6 +63,14 @@ function subscriberStub() {
 }
 
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+it("rejects invalid attention input with a request error before forwarding", async () => {
+	const { service, calls } = mockApiService(() => ({}));
+	await expect(makeSession(service).readAttention(1e9)).rejects.toBeInstanceOf(
+		CapnRequestError,
+	);
+	expect(calls).toHaveLength(0);
+});
 
 describe("forwarded call headers", () => {
 	it("discards a caller-supplied tenant override in favor of the host assertion", async () => {
