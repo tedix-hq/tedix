@@ -1,9 +1,12 @@
+import { DelegatedApprovalReceiptSchema } from "@tedix/api-contract/schemas/delegated-approvals";
 import { TenantToolPolicyBoundDescriptorSchema } from "@tedix/api-contract/schemas/tenant-tool-policy";
+import { ownerToolCallDelegationRule } from "@tedix/api-contract/utils/delegated-approvals";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { consumeOwnerToolApproval } from "@tedix/db/queries/owner-tool-approval-execution";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getScopedWorkItem } from "@tedix/db/queries/work-items/factory-state";
 import { canonicalDigest, canonicalJson } from "../../lib/blueprint-digest";
+import { runtimeApprovalDelegate } from "../../services/delegated-runtime-approval";
 import { mayDecideWorkspaceConnection } from "../../services/os-app-connection";
 import { createError, ErrorCodes } from "../orpc";
 import { decidePendingEnrollmentOnRetry } from "./owner-approval-enrollment";
@@ -277,7 +280,26 @@ async function consumeApprovedOwnerCall(
 ): Promise<OwnerApprovalResponse> {
 	const { context, input, caller, enrollment, now, approvalUrl } = call;
 	const { workspaceConnection } = caller;
-	const approverId = approval.resolvedBy?.replace(/^user:/, "");
+	const delegatedReceipt = DelegatedApprovalReceiptSchema.safeParse(
+		stored.delegatedApproval,
+	).data;
+	const delegated =
+		delegatedReceipt &&
+		(await liveCallStillDelegatable(call, stored)) &&
+		(await runtimeApprovalDelegate(context, approval, delegatedReceipt));
+	if (delegatedReceipt && !delegated)
+		return {
+			approved: false,
+			approvalRequestId: approval.id,
+			status: "approver_revoked",
+			url: approvalUrl(approval.id),
+		};
+	// A delegate decides for the stored owner, who must still hold the role.
+	const approverId = delegated
+		? typeof stored.approverUserId === "string"
+			? stored.approverUserId
+			: undefined
+		: approval.resolvedBy?.replace(/^user:/, "");
 	const approver = approverId
 		? await getMemberByUserId(context.db, input.organizationId, approverId)
 		: undefined;
@@ -318,7 +340,7 @@ async function consumeApprovedOwnerCall(
 		approved: Boolean(approved),
 		...(approved
 			? {
-					approvedUserId: approval.resolvedBy!.replace(/^user:/, ""),
+					approvedUserId: approverId!,
 					evidence: await consumedApprovalEvidence(
 						approval,
 						{
@@ -344,4 +366,26 @@ async function consumeApprovedOwnerCall(
 					: approval.status,
 		url: approvalUrl(approval.id),
 	};
+}
+
+/** A delegated call runs only while the live tool keeps the class it was decided on. */
+async function liveCallStillDelegatable(
+	call: OwnerApprovalCall,
+	stored: Record<string, unknown>,
+): Promise<boolean> {
+	const { input } = call;
+	return (
+		input.declaredClass !== undefined &&
+		(await canonicalDigest(input.declaredClass)) ===
+			(await canonicalDigest(stored.declaredClass ?? null)) &&
+		ownerToolCallDelegationRule(
+			{
+				...stored,
+				target: input.target,
+				args: input.args,
+				declaredClass: input.declaredClass,
+			},
+			input.organizationId,
+		).eligible
+	);
 }

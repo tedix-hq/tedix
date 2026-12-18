@@ -1,5 +1,6 @@
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { ownerToolCallDelegationRule } from "@tedix/api-contract/utils/delegated-approvals";
 import { runtimeApprovalDelegate } from "../../services/delegated-runtime-approval";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
@@ -598,11 +599,18 @@ export const resolveProcedure = authedOs.resolve
 		const delegated = delegationEnabled
 			? await runtimeApprovalDelegate(context, existing)
 			: null;
-		if (delegationEnabled && !delegated)
+		if (delegationEnabled && !delegated) {
+			const rule =
+				existing.actionType === "mcp.tool_call"
+					? ownerToolCallDelegationRule(existing.payload, existing.orgId)
+					: undefined;
 			throw createError(
 				ErrorCodes.FORBIDDEN,
-				"This approval requires its owner; no reversible internal tool class and standing delegation apply",
+				rule && !rule.eligible
+					? `This approval requires its owner: ${rule.reason} (rule ${rule.rule}, from ${rule.source})`
+					: "This approval requires its owner; no reversible internal tool class and standing delegation apply",
 			);
+		}
 		if (delegated && !input.resolution?.trim())
 			throw createError(
 				ErrorCodes.BAD_REQUEST,

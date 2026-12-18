@@ -249,12 +249,20 @@ export function approvalDecision(input: {
 		const enrollment =
 			target?.transport === "rpc" &&
 			target.endpoint === "externalAgentIdentity/createPrincipal";
+		// The deciding rule recorded when an agent's call was parked.
+		const rule = asRecord(input.payload?.delegationRule);
+		const ruleNote =
+			typeof rule?.reason === "string" &&
+			typeof rule.rule === "string" &&
+			typeof rule.source === "string"
+				? ` ${rule.reason} (rule ${rule.rule}, from ${rule.source})`
+				: "";
 		return {
 			what: title ? `${title}.` : "Run a tool call Tedix can't describe.",
 			details: [...details, ...(tool ? [`Tool: ${tool}`] : [])],
 			whyNow: enrollment
 				? "A runner on the requester's machine is waiting for its identity before it can start."
-				: "The call was stopped before it ran.",
+				: `The call was stopped before it ran.${ruleNote}`,
 			ifApproved: enrollment
 				? "The runner identity is created once for the person who asked, with exactly the scopes shown; its credential goes only to that machine's enrollment call."
 				: "Tedix runs this exact call once for the person who asked and records the result here. Nothing else is allowed.",

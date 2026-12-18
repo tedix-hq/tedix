@@ -16,6 +16,7 @@ import * as z from "zod";
 import { OrganizationApprovalRuleSchema } from "./organization-approval-policy";
 import { JsonValueSchema } from "./common";
 import { ToolActionTypeSchema } from "@tedix/api-contract/schemas/tool-policy-metadata";
+import { DeclaredToolClassSchema } from "@tedix/api-contract/utils/tool-declared-class";
 
 /**
  * Who approved a consumed request and a SHA-256 of what they were shown,
@@ -421,6 +422,8 @@ export const RequestOwnerToolApprovalInputSchema = z.object({
 	target: z.record(z.string(), JsonValueSchema),
 	args: z.record(z.string(), JsonValueSchema),
 	approvalRequestId: z.uuid().optional(),
+	/** The live tool's declared class; standing delegation rechecks it on replay. */
+	declaredClass: DeclaredToolClassSchema.optional(),
 });
 export const RequestOwnerToolApprovalResponseSchema = z.object({
 	approved: z.boolean(),

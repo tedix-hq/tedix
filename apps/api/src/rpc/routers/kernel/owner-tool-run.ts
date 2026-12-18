@@ -1,4 +1,5 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
+import { DelegatedApprovalReceiptSchema } from "@tedix/api-contract/schemas/delegated-approvals";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { isRetryableOwnerToolExecution } from "@tedix/api-contract/utils/owner-tool-execution";
 import { isOAuthClientToken } from "@tedix/auth/jwt";
@@ -20,6 +21,7 @@ import {
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { canonicalDigest } from "../../../lib/blueprint-digest";
+import { runtimeApprovalDelegate } from "../../../services/delegated-runtime-approval";
 import type { BaseContext } from "../../orpc";
 import { userHoldsPermission } from "../../orpc-authorization";
 import {
@@ -424,7 +426,24 @@ export async function runOwnerToolCall(
 			))
 		)
 			return fail("The requester is no longer an active owner or admin");
-		const approvedBy = approvingUserId(approval.resolvedBy);
+		// A standing delegate decides for the Work owner; recheck that authority
+		// now, and run with the owner's approval only while it still holds.
+		const delegatedReceipt = DelegatedApprovalReceiptSchema.safeParse(
+			approval.payload.delegatedApproval,
+		).data;
+		const delegated = delegatedReceipt
+			? await runtimeApprovalDelegate(context, approval, delegatedReceipt)
+			: null;
+		if (delegatedReceipt && !delegated)
+			return fail(
+				"The standing delegation changed; ask the owner to review this call",
+			);
+		const delegatingOwner = approval.payload.approverUserId;
+		const approvedBy = delegated
+			? typeof delegatingOwner === "string"
+				? delegatingOwner
+				: undefined
+			: approvingUserId(approval.resolvedBy);
 		if (
 			!approvedBy ||
 			!(await activeOwnerOrAdmin(context, organizationId, approvedBy))

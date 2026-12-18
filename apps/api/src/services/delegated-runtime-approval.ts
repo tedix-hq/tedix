@@ -1,7 +1,11 @@
 import type { z } from "zod";
 import type { DelegatedApprovalReceiptSchema } from "@tedix/api-contract/schemas/delegated-approvals";
 import { namesOtherOrganization } from "@tedix/api-contract/utils/approval-holds";
-import { delegatedClassAllowed } from "@tedix/api-contract/utils/delegated-approvals";
+import {
+	delegatedClassAllowed,
+	ownerToolCallDelegationRule,
+} from "@tedix/api-contract/utils/delegated-approvals";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	delegatedApprover,
 	independentApprovalActor,
@@ -18,6 +22,8 @@ export async function runtimeApprovalDelegate(
 	approval: TediApprovalRequest,
 	receipt?: z.infer<typeof DelegatedApprovalReceiptSchema>,
 ) {
+	if (approval.actionType === "mcp.tool_call")
+		return ownerToolCallDelegate(context, approval, receipt);
 	const payload = parseHomeToolWritePayload(approval.payload);
 	if (
 		approval.payload.delegatedApprovalUndoneAt ||
@@ -66,6 +72,63 @@ export async function runtimeApprovalDelegate(
 		))
 	)
 		return null;
+	return delegatedApprover(context.db, {
+		orgId: approval.orgId,
+		ownerId: owner.userId,
+		actor,
+	});
+}
+
+/**
+ * An agent's exact gateway call: the decider must be the Work owner's verified
+ * delegate, independent of both the requesting agent and the owner.
+ */
+async function ownerToolCallDelegate(
+	context: BaseContext,
+	approval: TediApprovalRequest,
+	receipt?: z.infer<typeof DelegatedApprovalReceiptSchema>,
+) {
+	const payload = approval.payload;
+	const requester = isRecord(payload.requestingAgent)
+		? payload.requestingAgent.principalId
+		: undefined;
+	// The stored approver is the owner's sign-in subject, as on human decisions.
+	const ownerSubject = payload.approverUserId;
+	if (
+		payload.delegatedApprovalUndoneAt ||
+		typeof requester !== "string" ||
+		typeof ownerSubject !== "string" ||
+		!ownerToolCallDelegationRule(payload, approval.orgId).eligible
+	)
+		return null;
+	const owner = await getMemberByUserId(
+		context.db,
+		approval.orgId,
+		ownerSubject,
+	);
+	if (owner?.status !== "active" || !owner.userId) return null;
+	if (
+		receipt &&
+		(receipt.ownerId !== owner.userId ||
+			approval.resolvedBy !== `${receipt.actorType}:${receipt.actorId}`)
+	)
+		return null;
+	const actor = receipt
+		? { type: receipt.actorType, id: receipt.actorId }
+		: await verifiedActiveWorkActor(context, approval.orgId);
+	for (const party of [
+		{ type: "external_agent" as const, id: requester },
+		{ type: "user" as const, id: owner.userId },
+	])
+		if (
+			!(await independentApprovalActor(
+				context.db,
+				approval.orgId,
+				party,
+				actor,
+			))
+		)
+			return null;
 	return delegatedApprover(context.db, {
 		orgId: approval.orgId,
 		ownerId: owner.userId,

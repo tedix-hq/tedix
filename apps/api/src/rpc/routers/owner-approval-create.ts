@@ -1,4 +1,10 @@
+import { ownerToolCallDelegationRule } from "@tedix/api-contract/utils/delegated-approvals";
 import { createApprovalRequestWithAudit } from "@tedix/db/queries/approvals";
+import {
+	independentApprovalActor,
+	preferredApprovalDelegate,
+} from "@tedix/db/queries/work-items/delegated-approvals";
+import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getApprovalAnchor } from "@tedix/db/queries/owner-tool-approval-execution";
 import {
 	getSkillEntry,
@@ -80,6 +86,19 @@ export async function createOwnerApprovalRequest(
 			ErrorCodes.NOT_FOUND,
 			"Organization has no approval anchor",
 		);
+	const agentCall = input.requestingAgent
+		? {
+				requestingAgent: input.requestingAgent,
+				requestingAttemptId,
+				requestingWorkVersion,
+				requestingWorkScopeDigest,
+				approverUserId,
+				...(input.declaredClass ? { declaredClass: input.declaredClass } : {}),
+			}
+		: undefined;
+	const delegationRule = agentCall
+		? await recordDelegationRule(context, input, agentCall)
+		: undefined;
 	const id = crypto.randomUUID();
 	await createApprovalRequestWithAudit(
 		context.db,
@@ -103,15 +122,8 @@ export async function createOwnerApprovalRequest(
 				target: input.target,
 				args: input.args,
 				fingerprint,
-				...(input.requestingAgent
-					? {
-							requestingAgent: input.requestingAgent,
-							requestingAttemptId,
-							requestingWorkVersion,
-							requestingWorkScopeDigest,
-							approverUserId,
-						}
-					: {}),
+				...agentCall,
+				...(delegationRule ? { delegationRule } : {}),
 				...(workItemId ? { workItemId } : {}),
 			},
 			createdAt: now,
@@ -139,6 +151,7 @@ export async function createOwnerApprovalRequest(
 				appSlug: input.appSlug,
 				toolId: input.toolId,
 				...(egress ? { sensitiveDataEgress: egress } : {}),
+				...(delegationRule ? { delegationRule } : {}),
 			},
 		},
 	);
@@ -148,4 +161,67 @@ export async function createOwnerApprovalRequest(
 		status: "pending",
 		url: call.approvalUrl(id),
 	};
+}
+
+/**
+ * Why this agent call goes to its owner or may go to their standing delegate.
+ * Shown in the inbox; the decision re-reads policy and the call itself.
+ */
+async function recordDelegationRule(
+	context: BaseContext,
+	input: OwnerApprovalCall["input"],
+	agentCall: Record<string, unknown>,
+) {
+	const rule = ownerToolCallDelegationRule(
+		{
+			kind: "mcp_tool_call",
+			toolId: input.toolId,
+			target: input.target,
+			args: input.args,
+			...agentCall,
+		},
+		input.organizationId,
+	);
+	const ownerSubject = agentCall.approverUserId;
+	const requester = input.requestingAgent;
+	if (!rule.eligible || typeof ownerSubject !== "string" || !requester)
+		return rule;
+	const ownerId = (
+		await getMemberByUserId(context.db, input.organizationId, ownerSubject)
+	)?.userId;
+	const delegate =
+		ownerId &&
+		(await preferredApprovalDelegate(
+			context.db,
+			input.organizationId,
+			ownerId,
+			{ type: "external_agent", id: requester.principalId },
+		));
+	const independent =
+		ownerId &&
+		delegate &&
+		(await independentApprovalActor(
+			context.db,
+			input.organizationId,
+			{ type: "user", id: ownerId },
+			{ type: delegate.actorType, id: delegate.actorId },
+		));
+	return independent && delegate
+		? {
+				...rule,
+				source: `${rule.source} and organization delegated approvals`,
+				reason: `${delegate.actorName} may decide this for the owner: the tool is declared a bounded write inside this organization.`,
+				delegate: {
+					actorType: delegate.actorType,
+					actorId: delegate.actorId,
+					actorName: delegate.actorName,
+				},
+			}
+		: {
+				eligible: false,
+				rule: "no_standing_delegation",
+				source: "organization delegated approvals",
+				reason:
+					"The owner has no verified independent delegate for reversible internal calls, so the owner decides.",
+			};
 }

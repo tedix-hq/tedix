@@ -16,6 +16,7 @@ import {
 import { connectedProviderId } from "@tedix/mcp-shared/auth/tool-scopes";
 import { hashValue } from "@tedix/agent-governance/hash";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { declaredToolClass } from "@tedix/api-contract/utils/tool-declared-class";
 import {
 	type ApprovalContext,
 	type ApprovalTool,
@@ -219,6 +220,10 @@ export async function ownerToolApproval(
 			return approvalFailure(
 				"The reviewed workspace connection changed. No side effect was executed.",
 			);
+		const declaredClass = declaredToolClass({
+			writeCapability: tool.writeCapability,
+			meta: tool.meta as Record<string, unknown> | null | undefined,
+		});
 		const approval =
 			await agent.apiClient.mcpGovernance.requestOwnerToolApproval({
 				organizationId: agent.app.organizationId,
@@ -266,6 +271,7 @@ export async function ownerToolApproval(
 				},
 				args: JSON.parse(JSON.stringify(options?.args ?? {})),
 				...(typeof approvalRequestId === "string" ? { approvalRequestId } : {}),
+				...(declaredClass ? { declaredClass } : {}),
 			});
 		if (approval.approved) {
 			if (replay && approval.approvedUserId)

@@ -18,11 +18,17 @@ import {
 import {
 	delegatedCardAllowed,
 	delegatedClassAllowed,
+	ownerToolCallDelegationRule,
 } from "@tedix/api-contract/utils/delegated-approvals";
+import { approvalDecision } from "@tedix/api-contract/utils/approval-decision";
+import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
+import { runtimeApprovalDelegate } from "../../services/delegated-runtime-approval";
+import { setOwnerToolExecutorForTest } from "./kernel/owner-tool-run";
+import { settleOwnerToolCallApproval } from "./kernel/owner-tool-settle";
 import { verifyAction } from "@tedix/api-contract/utils/action-receipt";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import type { OrganizationApprovalRuntime } from "@tedix/db/queries/durable-sqlite/organization-approval-rpc";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { workInteractionsContractRouter } from "./work-interactions";
 
@@ -939,3 +945,226 @@ it.each(["lead", "own-tedi", "owner"] as const)(
 		);
 	},
 );
+
+const runner = "00000000-0000-4000-8000-000000000006";
+
+describe("standing delegation of an agent's exact gateway call", () => {
+	afterEach(() => setOwnerToolExecutorForTest(null));
+
+	async function agentCallFixture(enabled = true) {
+		const f = await fixture(enabled);
+		f.sql(
+			"INSERT INTO external_agent_principals (id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id) VALUES (?,?,'runner','Runner','owner_user','requester','user','owner')",
+		).run(runner, org);
+		const executor = vi.fn(async () => ({
+			ok: true as const,
+			data: { id: "comment-1" },
+		}));
+		setOwnerToolExecutorForTest(executor);
+		const call = (
+			fields: Record<string, unknown> = {},
+			target: Record<string, unknown> = {},
+		) =>
+			f.approval(requesterTedi, "mcp.tool_call", {
+				kind: "mcp_tool_call",
+				initiatedByUserId: "owner-sub",
+				appSlug: "connect",
+				toolId: "work__add_comment",
+				target: {
+					transport: "rpc",
+					endpoint: "workItems/addComment",
+					configHash: "config",
+					dispatchHash: "dispatch",
+					...target,
+				},
+				args: { workItemId: work, body: "Progress" },
+				fingerprint: "fingerprint",
+				requestingAgent: {
+					principalId: runner,
+					sessionId: crypto.randomUUID(),
+					clientRecordId: "client",
+				},
+				requestingAttemptId: crypto.randomUUID(),
+				requestingWorkVersion: 1,
+				approverUserId: "owner-sub",
+				workItemId: work,
+				declaredClass: bounded,
+				...fields,
+			});
+		const stored = (id: string, path: string) =>
+			f
+				.sql(
+					`SELECT json_extract(payload,'$.${path}') AS value FROM tedi_approval_requests WHERE id=?`,
+				)
+				.get(id)?.value;
+		return { ...f, executor, call, stored };
+	}
+
+	it("lets the owner's own tedi decide a reversible internal call and runs it as the owner", async () => {
+		const { runtime, call, executor, approvalStatus, stored } =
+			await agentCallFixture();
+		const id = await call();
+		await runtime.resolve(
+			approve(id, "A progress comment on the owner's Work"),
+		);
+		expect(approvalStatus(id)).toBe("approved");
+		expect(stored(id, "delegatedApproval.actorId")).toBe(tedi);
+		expect(stored(id, "delegatedApproval.ownerId")).toBe("owner");
+		expect(stored(id, "execution.status")).toBe("executed");
+		expect(executor).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				approvalRequestId: id,
+				payload: expect.objectContaining({
+					toolId: "work__add_comment",
+					initiatedByUserId: "owner-sub",
+				}),
+			}),
+		);
+	});
+
+	it("keeps missing delegation and protected calls with the owner and names the deciding rule", async () => {
+		const off = await agentCallFixture(false);
+		const unset = await off.call();
+		await expect(off.runtime.resolve(approve(unset))).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		expect(off.approvalStatus(unset)).toBe("pending");
+
+		const { runtime, call, executor, approvalStatus } =
+			await agentCallFixture();
+		const protectedCalls: Array<[string, string]> = [
+			[
+				"destructive",
+				await call({
+					declaredClass: { ...bounded, writeCapability: "destructive" },
+				}),
+			],
+			[
+				"declared_external_side_effect_external_system",
+				await call({
+					declaredClass: {
+						writeCapability: "write",
+						riskTier: "external_side_effect",
+						blastRadius: "external_system",
+					},
+				}),
+			],
+			[
+				"declared_high_impact_write_tenant",
+				await call({
+					declaredClass: { ...bounded, riskTier: "high_impact_write" },
+				}),
+			],
+			["undeclared_class", await call({ declaredClass: undefined })],
+			["external_connection", await call({}, { transport: "mcp" })],
+			["privileged_role", await call({}, { requiredRole: "owner" })],
+			[
+				"identity",
+				await call({}, { endpoint: "externalAgentIdentity/createPrincipal" }),
+			],
+			[
+				"human_reserved_money",
+				await call({ toolId: "billing__create_payment" }),
+			],
+			[
+				"other_organization",
+				await call({ args: { nested: { organizationId: "elsewhere" } } }),
+			],
+		];
+		for (const [rule, id] of protectedCalls) {
+			await expect(runtime.resolve(approve(id))).rejects.toMatchObject({
+				code: "FORBIDDEN",
+				message: expect.stringContaining(`(rule ${rule},`),
+			});
+			expect(approvalStatus(id)).toBe("pending");
+		}
+		expect(executor).not.toHaveBeenCalled();
+		const payload = (await getApprovalRequestById(off.db, unset))!.payload;
+		const card = approvalDecision({
+			actionType: "mcp.tool_call",
+			review: { intent: "tool_write" },
+			description: "Add a comment",
+			payload: {
+				...payload,
+				delegationRule: ownerToolCallDelegationRule(
+					{
+						...payload,
+						declaredClass: { ...bounded, writeCapability: "destructive" },
+					},
+					org,
+				),
+			},
+		});
+		expect(card.whyNow).toBe(
+			"The call was stopped before it ran. The tool is declared destructive. (rule destructive, from tool declaration)",
+		);
+	});
+
+	it("refuses self-review and rechecks changed authority before running", async () => {
+		const { sql, db, base, call, executor, stored } = await agentCallFixture();
+		const receipt = (
+			actorType: "tedi" | "external_agent",
+			actorId: string,
+		) => ({
+			ownerId: "owner",
+			actorType,
+			actorId,
+			actorName: "Delegate",
+			reason: "Routine internal update",
+		});
+		const decided = async (id: string, r: ReturnType<typeof receipt>) => {
+			sql(
+				"UPDATE tedi_approval_requests SET status='approved', resolved_by=?, payload=json_set(payload,'$.delegatedApproval',json(?)) WHERE id=?",
+			).run(`${r.actorType}:${r.actorId}`, JSON.stringify(r), id);
+			return (await getApprovalRequestById(db, id))!;
+		};
+		// The requesting agent named as the owner's lead still cannot decide its own call.
+		sql("UPDATE organizations SET metadata=? WHERE id=?").run(
+			JSON.stringify({
+				delegatedApprovals: { enabled: true, leadAgents: { owner: runner } },
+			}),
+			org,
+		);
+		const own = await decided(await call(), receipt("external_agent", runner));
+		expect(
+			await runtimeApprovalDelegate(
+				base,
+				own,
+				receipt("external_agent", runner),
+			),
+		).toBeNull();
+		const byTedi = receipt("tedi", tedi);
+		const valid = await decided(await call(), byTedi);
+		expect(await runtimeApprovalDelegate(base, valid, byTedi)).toMatchObject({
+			actorId: tedi,
+			ownerId: "owner",
+		});
+
+		sql(
+			"UPDATE tedi_approval_requests SET payload=json_set(payload,'$.declaredClass.riskTier','high_impact_write') WHERE id=?",
+		).run(valid.id);
+		expect(
+			await runtimeApprovalDelegate(
+				base,
+				(await getApprovalRequestById(db, valid.id))!,
+				byTedi,
+			),
+		).toBeNull();
+
+		const revoked = await decided(await call(), byTedi);
+		sql("UPDATE organizations SET metadata=? WHERE id=?").run(
+			JSON.stringify({ delegatedApprovals: { enabled: false } }),
+			org,
+		);
+		expect(
+			await settleOwnerToolCallApproval(base, {
+				approval: revoked,
+				status: "approved",
+			}),
+		).toBe("failed");
+		expect(stored(revoked.id, "execution.error")).toBe(
+			"The standing delegation changed; ask the owner to review this call",
+		);
+		expect(executor).not.toHaveBeenCalled();
+	});
+});
