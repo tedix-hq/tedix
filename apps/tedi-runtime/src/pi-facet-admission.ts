@@ -1,39 +1,28 @@
 import { withCoreStore } from "@tedix/db/core-store/scope";
-import { findRuntimeAdmissionIdentity } from "@tedix/db/queries/durable-sqlite/runtime-admission";
-import { openRuntimeAdmissionStore } from "@tedix/db/runtime-admission-store/store";
 import {
-	privateInferenceOriginGuard,
-	inferenceOriginHash,
-	type NativeRootProof,
-} from "./runtime-inference-origin";
+	captureFacetWireFence,
+	type FacetAdmissionRun,
+} from "./pi-facet-wire-fence";
+import { admissionIdentity, admissionJson } from "./pi-admission-identity";
+import type { NativeRootProof } from "./runtime-inference-origin";
 import {
 	RuntimeAdmissionDO,
 	readStoredRuntimeAdmission,
 } from "./runtime-admission-do";
 import type { FacetAdmissionCustody } from "./runtime-admission-types";
+import type { AdmissionOwner } from "./runtime-admission";
 import { Agent } from "agents";
-import type { FacetAdmissionResponse } from "./pi-agent";
 
-/** The accepted run identity row from runtime admission storage, if recorded. */
-export function admissionIdentity(
-	storage: Pick<DurableObjectStorage, "sql" | "transactionSync">,
-	runId: string,
-): { record: string; input: string } | undefined {
-	return findRuntimeAdmissionIdentity(
-		openRuntimeAdmissionStore(storage),
-		runId,
-	);
-}
-
-export function admissionJson(value: unknown): string | undefined {
-	return JSON.stringify(value, (_key, item: unknown) =>
-		item && typeof item === "object" && !Array.isArray(item)
-			? Object.fromEntries(
-					Object.entries(item).sort(([a], [b]) => a.localeCompare(b)),
-				)
-			: item,
-	);
-}
+export type FacetAdmissionResponse =
+	| { enabled: false; root?: NativeRootProof; custody?: FacetAdmissionCustody }
+	| {
+			enabled: true;
+			root?: NativeRootProof;
+			owner: AdmissionOwner;
+			parentGeneration: number;
+			principalId: string;
+			custody: FacetAdmissionCustody;
+	  };
 
 export abstract class PiFacetAdmission<
 	Env extends Cloudflare.Env,
@@ -156,19 +145,39 @@ export abstract class PiFacetAdmission<
 	}
 	protected admissionAdapter?: RuntimeAdmissionDO;
 	private admissionCustody?: FacetAdmissionCustody;
-	private admissionRun?: {
-		runId: string;
-		operationId: string;
-		sessionKey: string;
-		parentGeneration: number;
-		principalId: string;
-	};
+	private admissionRun?: FacetAdmissionRun;
+	private inferenceRoot?: NativeRootProof;
 	/** Local wire authority only. Parent custody remains an awaited pre-dispatch check. */
 	protected facetBeforeDispatch(): () => void {
 		// Catalog selection also constructs adapters before a turn has been admitted.
 		// Such an adapter may describe a model, but its wire must still refuse.
 		try {
-			return this.captureFacetBeforeDispatch();
+			const facet = this;
+			return captureFacetWireFence({
+				storage: this.ctx.storage,
+				objectId: this.ctx.id.toString(),
+				get identityName() {
+					return facet.lifecycle.name;
+				},
+				get custody() {
+					return facet.admissionCustody;
+				},
+				get name() {
+					return facet.name;
+				},
+				get state() {
+					return facet.state;
+				},
+				get admissionRun() {
+					return facet.admissionRun;
+				},
+				get inferenceRoot() {
+					return facet.inferenceRoot;
+				},
+				className: () => facet.facetAdmissionClassName(),
+				normalizeConfiguration: (configuration) =>
+					facet.normalizedFacetWireConfiguration(configuration),
+			});
 		} catch (error) {
 			return () => {
 				throw error;
@@ -179,247 +188,6 @@ export abstract class PiFacetAdmission<
 		configuration: Record<string, unknown>,
 	): Record<string, unknown> {
 		return configuration;
-	}
-	private inferenceRoot: NativeRootProof | undefined;
-	private captureFacetBeforeDispatch(): () => void {
-		const storage = this.ctx.storage,
-			objectId = this.ctx.id.toString();
-		const selected = readStoredRuntimeAdmission(storage, objectId);
-		const journal = storage.kv.get<{
-			runId: string;
-			operationId: string;
-			sessionKey: string;
-		}>("pi-admitted-operation:v1");
-		const journalPin = admissionJson(journal);
-		const markers = () =>
-			admissionJson([
-				storage.kv.get("cf_agents_is_facet"),
-				storage.kv.get("cf_agents_facet_name"),
-				storage.kv.get("cf_agents_parent_path"),
-				this.name,
-			]);
-		const markerPin = markers();
-		if (selected || this.inferenceRoot) {
-			const custody = this.admissionCustody;
-			if (
-				!custody ||
-				custody.objectId !== objectId ||
-				storage.kv.get("cf_agents_is_facet") !== true ||
-				storage.kv.get("cf_agents_facet_name") !== custody.facetName ||
-				admissionJson(storage.kv.get("cf_agents_parent_path")) !==
-					admissionJson(custody.parentPath) ||
-				this.name !== custody.facetName ||
-				this.lifecycle.name !== custody.identityName
-			)
-				throw new Error("Facet wire lacks verified local facet custody");
-		}
-		const adapter = selected
-			? new RuntimeAdmissionDO(storage, selected.owner)
-			: null;
-		if (
-			adapter &&
-			(!journal ||
-				!journal.runId ||
-				!journal.operationId ||
-				!journal.sessionKey)
-		)
-			throw new Error("Facet wire has no original operation journal");
-		const bindingPin = admissionJson(this.admissionRun);
-		const accepted = adapter?.assertAcceptedTurnSync({
-			runId: journal!.operationId,
-		});
-		const sourceRow = accepted
-			? admissionIdentity(storage, accepted.runId)
-			: null;
-		const source = sourceRow
-			? (JSON.parse(sourceRow.input) as {
-					parentRunId: string;
-					parentGeneration: number;
-					durableSubmissionId: string;
-					configuration: Record<string, unknown>;
-				})
-			: null;
-		if (
-			accepted &&
-			(!this.admissionRun ||
-				this.admissionRun.operationId !== accepted.runId ||
-				this.admissionRun.principalId !== accepted.principalId ||
-				this.admissionRun.sessionKey !== accepted.sessionKey ||
-				!source ||
-				source.parentGeneration !== this.admissionRun.parentGeneration ||
-				source.parentRunId !== this.admissionRun.runId ||
-				source.parentRunId !== journal!.runId ||
-				source.durableSubmissionId !== journal!.operationId ||
-				accepted.sessionKey !== journal!.sessionKey ||
-				!Number.isSafeInteger(source.parentGeneration) ||
-				source.parentGeneration < 1 ||
-				!source.configuration ||
-				source.configuration.runId !== journal!.runId ||
-				source.configuration.sessionKey !== journal!.sessionKey)
-		)
-			throw new Error("Facet wire original input and journal disagree");
-		// Configuration defaults are normalized by the owning facet. Pin their actual
-		// configured representation, while the accepted full input retains its original hash.
-		if (
-			source &&
-			this.facetAdmissionClassName() === "SynthesisSessionFacet" &&
-			!Object.hasOwn(source.configuration, "modelRef")
-		)
-			throw new Error("Synthesis wire original input has no model pin");
-		const normalized = source
-			? this.normalizedFacetWireConfiguration(source.configuration)
-			: null;
-		const keys = new Set([
-			...Object.keys(normalized ?? {}),
-			"runId",
-			"sessionKey",
-			"aigMetadata",
-			"system",
-			"modelRef",
-			"observerModelRef",
-			"observerDeployment",
-			"adaptiveRouting",
-			"generation",
-			"maxOutputTokens",
-			"reasoning",
-			"maxSteps",
-			"stableSystemPrefix",
-			"promptCacheKey",
-			"toolDescriptors",
-			"turnMetadata",
-		]);
-		const configuration = (state: unknown) => {
-			if (!state || typeof state !== "object" || Array.isArray(state))
-				throw new Error("Facet wire configuration missing");
-			const value = state as Record<string, unknown>;
-			return admissionJson(
-				Object.fromEntries([...keys].map((key) => [key, value[key]])),
-			);
-		};
-		const configPin = configuration(this.state);
-		if (
-			normalized &&
-			Object.entries(normalized).some(
-				([key, value]) =>
-					admissionJson((this.state as Record<string, unknown>)[key]) !==
-					admissionJson(value),
-			)
-		)
-			throw new Error("Facet wire state differs from accepted configuration");
-		const rootPin = admissionJson(this.inferenceRoot);
-		const recheck = () => {
-			if (admissionJson(this.inferenceRoot) !== rootPin)
-				throw new Error("Facet wire original root assertion changed");
-			const current = readStoredRuntimeAdmission(storage, objectId);
-			if (Boolean(current) !== Boolean(selected))
-				throw new Error("Facet wire admission selection changed");
-			if (
-				markers() !== markerPin ||
-				admissionJson(this.admissionRun) !== bindingPin ||
-				admissionJson(storage.kv.get("pi-admitted-operation:v1")) !== journalPin
-			)
-				throw new Error("Facet wire original custody changed");
-			const persisted = storage.sql
-				.exec<{ state: string }>(
-					"SELECT state FROM cf_agents_state WHERE id='cf_state_row_id'",
-				)
-				.toArray()[0];
-			if (
-				configuration(this.state) !== configPin ||
-				!persisted ||
-				configuration(JSON.parse(persisted.state)) !== configPin
-			)
-				throw new Error("Facet wire configuration changed");
-			if (accepted && current) {
-				if (
-					admissionJson(current.owner) !== admissionJson(accepted.owner) ||
-					storage.kv.get("cf_agents_is_facet") !== true
-				)
-					throw new Error("Facet wire owner changed");
-				const state = this.state as {
-					aigMetadata?: { orgId?: string; tediId?: string };
-					runId?: string;
-					sessionKey?: string;
-				};
-				if (
-					state.aigMetadata?.orgId !== accepted.owner.orgId ||
-					state.aigMetadata?.tediId !== accepted.owner.tediId ||
-					state.runId !== source!.parentRunId ||
-					state.sessionKey !== accepted.sessionKey
-				)
-					throw new Error("Facet wire tenant or run changed");
-				adapter!.assertAcceptedTurnSync({
-					runId: accepted.runId,
-					expected: accepted,
-				});
-			}
-		};
-		const root = this.inferenceRoot;
-		// Test/non-parent hosts without original root evidence remain uncaptured, not fabricated.
-		if (!root) return recheck;
-		const metadata = (
-			this.state as {
-				aigMetadata?: { orgId?: unknown; tediId?: unknown } | null;
-			}
-		).aigMetadata;
-		if (
-			metadata &&
-			(metadata.orgId !== root.owner.orgId ||
-				metadata.tediId !== root.owner.tediId)
-		)
-			throw new Error("Facet configured tenant differs from original root");
-		const facetName = storage.kv.get<string>("cf_agents_facet_name");
-		const parentPath = storage.kv.get<
-			Array<{ className: string; name: string }>
-		>("cf_agents_parent_path");
-		if (
-			!facetName ||
-			!Array.isArray(parentPath) ||
-			!this.facetAdmissionClassName()
-		)
-			throw new Error("Facet origin lacks native path");
-		const selectedOrigin = {
-			generation: accepted?.generation ?? 0,
-			owner: { orgId: root.owner.orgId, tediId: root.owner.tediId, objectId },
-			className: this.facetAdmissionClassName()!,
-			identityName: this.lifecycle.name,
-			facetName,
-			path: [
-				...parentPath,
-				{ className: this.facetAdmissionClassName()!, name: facetName },
-			],
-		};
-		if (accepted) {
-			if (!root.accepted || !source)
-				throw new Error("Facet accepted origin lacks original root claim");
-			return privateInferenceOriginGuard(
-				{
-					kind: "accepted_native",
-					root: { ...root, accepted: root.accepted },
-					selected: { ...selectedOrigin, accepted },
-					operation: {
-						parentRunId: source.parentRunId,
-						operationId: accepted.runId,
-						sessionKey: accepted.sessionKey,
-						parentGeneration: source.parentGeneration,
-					},
-					configurationHash: inferenceOriginHash(normalized),
-				},
-				recheck,
-				sourceRow!.input,
-			);
-		}
-		if (root.accepted)
-			throw new Error("Unselected facet cannot assert accepted root");
-		return privateInferenceOriginGuard(
-			{
-				kind: "unselected_native",
-				root,
-				selected: selectedOrigin,
-				configurationHash: inferenceOriginHash(configuration(this.state)),
-			},
-			recheck,
-		);
 	}
 	protected async prepareFacetRuntimeAdmission(input: {
 		runId: string;

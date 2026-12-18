@@ -32,7 +32,7 @@ export class PiStorageFixture extends ActualPiStorageFixture {
 	protected override async facetAdmissionCustody(
 		_runId: string,
 		_sessionKey: string,
-	): Promise<import("../../src/pi-agent").FacetAdmissionResponse> {
+	): Promise<import("../../src/pi-facet-admission").FacetAdmissionResponse> {
 		return { enabled: false as const };
 	}
 }
@@ -41,7 +41,7 @@ export class PiFacetMediaFixture extends ActualPiFacetMediaFixture {
 	protected override async facetAdmissionCustody(
 		_runId: string,
 		_sessionKey: string,
-	): Promise<import("../../src/pi-agent").FacetAdmissionResponse> {
+	): Promise<import("../../src/pi-facet-admission").FacetAdmissionResponse> {
 		return { enabled: false as const };
 	}
 }

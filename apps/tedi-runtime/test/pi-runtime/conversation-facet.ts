@@ -12,7 +12,7 @@ import {
 	type LifecycleJobContext,
 } from "agents/lifecycle";
 import { RuntimeAdmissionDO } from "../../src/runtime-admission-do";
-import type { FacetAdmissionResponse } from "../../src/pi-agent";
+import type { FacetAdmissionResponse } from "../../src/pi-facet-admission";
 class FacetWakeProbe extends LifecycleCapability {
 	constructor(private readonly facet: ConversationFacet) {
 		super("test-facet-wake");

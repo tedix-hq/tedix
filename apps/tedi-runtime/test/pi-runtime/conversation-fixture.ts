@@ -239,7 +239,7 @@ export class PiConversationFixture extends ProductionConversationFacet {
 	protected override async facetAdmissionCustody(
 		_runId: string,
 		_sessionKey: string,
-	): Promise<import("../../src/pi-agent").FacetAdmissionResponse> {
+	): Promise<import("../../src/pi-facet-admission").FacetAdmissionResponse> {
 		return { enabled: false as const };
 	}
 	private readonly dispatch = new FacetDispatchJournal(this.ctx.storage);

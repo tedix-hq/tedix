@@ -6,7 +6,7 @@ import {
 	recordEvaluationEvidence,
 	recordEvaluationOutcome,
 } from "../../src/evaluation-evidence";
-import type { FacetAdmissionResponse } from "../../src/pi-agent";
+import type { FacetAdmissionResponse } from "../../src/pi-facet-admission";
 export interface ToolFreeStats {
 	requests: number;
 	reservations: string[];

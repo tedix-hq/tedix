@@ -1,7 +1,7 @@
 import { ConversationFacet } from "./conversation-facet";
 import { Agent } from "agents";
 import { RuntimeAdmissionDO } from "../../src/runtime-admission-do";
-import type { FacetAdmissionResponse } from "../../src/pi-agent";
+import type { FacetAdmissionResponse } from "../../src/pi-facet-admission";
 export class PiAdmissionParentFixture extends Agent {
 	protected override async onBeforeFacetLifecycleAlarm() {
 		if (this.ctx.storage.kv.get("fixture:unselected")) return;

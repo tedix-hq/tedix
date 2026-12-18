@@ -23,7 +23,7 @@ export class PiJudgeFixture extends JudgeSessionFacet {
 	protected override async facetAdmissionCustody(
 		_runId: string,
 		_sessionKey: string,
-	): Promise<import("../../src/pi-agent").FacetAdmissionResponse> {
+	): Promise<import("../../src/pi-facet-admission").FacetAdmissionResponse> {
 		return toolFreeFixtureCustody(this.ctx);
 	}
 	protected async parent(): Promise<JudgeParentPort> {
@@ -113,7 +113,7 @@ export class PiSynthesisFixture extends SynthesisSessionFacet {
 	protected override async facetAdmissionCustody(
 		_runId: string,
 		_sessionKey: string,
-	): Promise<import("../../src/pi-agent").FacetAdmissionResponse> {
+	): Promise<import("../../src/pi-facet-admission").FacetAdmissionResponse> {
 		return toolFreeFixtureCustody(this.ctx);
 	}
 	protected async parent(): Promise<SynthesisParentPort> {

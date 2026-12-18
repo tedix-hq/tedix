@@ -4,25 +4,12 @@ import {
 } from "./pi-session-messages";
 import { withCoreStore } from "@tedix/db/core-store/scope";
 import { BACKGROUND_CONTEXT as BACKGROUND } from "@earendil-works/chord/context";
-import { type NativeRootProof } from "./runtime-inference-origin";
 import { logTediPiReport } from "./runtime-failure-log";
 import { createPiTelemetry } from "./pi-telemetry";
 import type { ConfiguredConversationTurn } from "./conversation-facet";
 import { workflowImageUri } from "./workflow-image-handoff";
 import { type FinalReportStop, finalReportPrompt } from "./facet-turn-stop";
-import { type FacetAdmissionCustody } from "./runtime-admission-types";
 import { InertRuntimeDO, requiresInertReceiver } from "./inert-runtime-do";
-import type { AdmissionOwner } from "./runtime-admission";
-export type FacetAdmissionResponse =
-	| { enabled: false; root?: NativeRootProof; custody?: FacetAdmissionCustody }
-	| {
-			enabled: true;
-			root?: NativeRootProof;
-			owner: AdmissionOwner;
-			parentGeneration: number;
-			principalId: string;
-			custody: FacetAdmissionCustody;
-	  };
 class AdmittedPiHarness extends PiHarness {
 	constructor(
 		options: ConstructorParameters<typeof PiHarness>[0],
@@ -52,11 +39,8 @@ import type { ToolResultMessage } from "@earendil-works/pi-ai";
  * Application subclasses register native extensions and a governed Models bridge.
  * Deliberately does not pretend Think's beforeStep/TurnConfig hooks are Pi hooks.
  */
-import {
-	PiFacetAdmission,
-	admissionIdentity,
-	admissionJson,
-} from "./pi-facet-admission";
+import { PiFacetAdmission } from "./pi-facet-admission";
+import { admissionIdentity, admissionJson } from "./pi-admission-identity";
 import { piNativeSession } from "./pi-native-session";
 import { type SessionMessage, type SessionMessagePart } from "agents/sessions";
 import { PiHarness } from "agents/harness/pi";
