@@ -34,3 +34,41 @@ describe("StructuredReadResult sanitizes tool-authored strings", () => {
 		expect(html).not.toContain(LRI);
 	});
 });
+
+describe("StructuredReadResult reports omitted content", () => {
+	it("shows the first 20 of 25 items and names the five omitted", () => {
+		const items = Array.from({ length: 25 }, (_, index) => `Item ${index + 1}`);
+		const html = renderToStaticMarkup(<StructuredReadResult value={items} />);
+
+		expect(html.match(/>Item \d+</g)).toEqual(
+			items.slice(0, 20).map((item) => `>${item}<`),
+		);
+		expect(html).toContain("5 items omitted");
+	});
+
+	it("reports fields omitted from a nested object", () => {
+		const fields = Object.fromEntries(
+			Array.from({ length: 41 }, (_, index) => [`Field ${index + 1}`, "value"]),
+		);
+		const html = renderToStaticMarkup(
+			<StructuredReadResult value={{ nested: fields }} />,
+		);
+
+		expect(html.match(/>Field \d+</g)).toHaveLength(40);
+		expect(html).toContain(">Field 40<");
+		expect(html).not.toContain(">Field 41<");
+		expect(html).toContain("1 field omitted");
+	});
+
+	it("does not report omissions when both collections fit", () => {
+		const items = Array.from({ length: 20 }, (_, index) => index);
+		const fields = Object.fromEntries(
+			Array.from({ length: 39 }, (_, index) => [`Field ${index + 1}`, index]),
+		);
+		const html = renderToStaticMarkup(
+			<StructuredReadResult value={{ ...fields, items }} />,
+		);
+
+		expect(html).not.toContain("omitted");
+	});
+});

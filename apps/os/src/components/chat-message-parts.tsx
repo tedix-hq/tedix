@@ -59,26 +59,35 @@ import {
  * invisible characters — a U+202E dropped into a key or value reorders the
  * operator's own reading flow without changing the string.
  *
- * Exported for the hostile-string test.
+ * Exported for the rendering tests.
  */
 export function StructuredReadResult({ value }: { value: unknown }) {
 	if (Array.isArray(value)) {
+		const items = value.slice(0, 20);
+		const omitted = value.length - items.length;
 		return (
 			<div className="grid gap-2">
-				{value.slice(0, 20).map((item, index) => (
+				{items.map((item, index) => (
 					<Surface key={index} className="p-2">
 						<StructuredReadResult value={item} />
 					</Surface>
 				))}
+				{omitted > 0 && (
+					<Text role="caption" tone="secondary">
+						{`${omitted} ${omitted === 1 ? "item" : "items"} omitted`}
+					</Text>
+				)}
 			</div>
 		);
 	}
 	if (value && typeof value === "object") {
+		const entries = Object.entries(value);
+		const fields = entries.slice(0, 40);
+		const omitted = entries.length - fields.length;
 		return (
-			<dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[minmax(8rem,auto)_1fr]">
-				{Object.entries(value as Record<string, unknown>)
-					.slice(0, 40)
-					.map(([key, item]) => (
+			<>
+				<dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[minmax(8rem,auto)_1fr]">
+					{fields.map(([key, item]) => (
 						<Fragment key={key}>
 							<Text as="dt" role="label" tone="secondary" weight="medium">
 								{sanitizeUntrustedText(key)}
@@ -92,7 +101,13 @@ export function StructuredReadResult({ value }: { value: unknown }) {
 							</Text>
 						</Fragment>
 					))}
-			</dl>
+				</dl>
+				{omitted > 0 && (
+					<Text role="caption" tone="secondary">
+						{`${omitted} ${omitted === 1 ? "field" : "fields"} omitted`}
+					</Text>
+				)}
+			</>
 		);
 	}
 	return <span>{sanitizeUntrustedText(String(value ?? "—"))}</span>;
