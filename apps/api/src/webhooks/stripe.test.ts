@@ -11,12 +11,10 @@
 
 import type Stripe from "stripe";
 import { describe, expect, it } from "vite-plus/test";
-import {
-	assertTopUpCheckoutPayment,
-	handleStripeWebhook,
-	stripeEventEntityKey,
-	stripeSubscriptionHasActiveEntitlement,
-} from "./stripe";
+import { handleStripeWebhook } from "./stripe";
+import { stripeSubscriptionHasActiveEntitlement } from "./stripe-entitlements";
+import { stripeEventEntityKey } from "./stripe-event";
+import { assertTopUpCheckoutPayment } from "./stripe-top-ups";
 
 function paidCapacityCheckout(
 	overrides: Partial<Stripe.Checkout.Session> = {},
