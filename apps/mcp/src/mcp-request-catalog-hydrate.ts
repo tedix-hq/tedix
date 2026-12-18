@@ -135,7 +135,7 @@ export async function hydrateMcpRequestCatalog({
 		// Operators don't annotate runtime_kind in metadata — it's
 		// authoritative in the `tedis` table.
 		const hydratedTedis = [
-			...(await hydrateAggregateRuntimeKinds(aggregateTedis ?? [], env)),
+			...(await hydrateAggregateRuntimeKinds(aggregateTedis ?? [], env, ctx)),
 			...defaultCallableTedis,
 		];
 		hydratedAggregateTedis = hydratedTedis;

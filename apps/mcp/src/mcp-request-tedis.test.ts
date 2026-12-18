@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	hydrateAggregateRuntimeKinds,
+	RUNTIME_META_FRESH_MS,
+	RUNTIME_META_MAX_STALE_MS,
 	resolvePrimaryTedi,
 } from "./mcp-request-tedis";
 import { UPSTREAM_ATTEMPT_TIMEOUT_MS } from "./upstream";
@@ -191,5 +193,43 @@ describe("hydrateAggregateRuntimeKinds", () => {
 		}
 		expect(await hydrateAggregateRuntimeKinds(entries, env)).toEqual([]);
 		expect(listRuntimeMetaBySlugs).toHaveBeenCalledTimes(2);
+	});
+
+	it("serves stale rows without waiting for a slow refresh, then drops them", async () => {
+		listRuntimeMetaBySlugs.mockReset();
+		listRuntimeMetaBySlugs.mockResolvedValueOnce({ data: [row("stale-a")] });
+		const entries = [{ slug: "stale-a", namespace: "a" }];
+		const hydrated = {
+			slug: "stale-a",
+			namespace: "a",
+			tediId: "stale-a-id",
+			organizationId: "org-1",
+			runtimeKind: "agent",
+		};
+		vi.useFakeTimers();
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			expect(await hydrateAggregateRuntimeKinds(entries, env)).toEqual([
+				hydrated,
+			]);
+			vi.advanceTimersByTime(RUNTIME_META_FRESH_MS);
+			listRuntimeMetaBySlugs.mockReturnValueOnce(new Promise(() => {}));
+			expect(await hydrateAggregateRuntimeKinds(entries, env)).toEqual([
+				hydrated,
+			]);
+			expect(listRuntimeMetaBySlugs).toHaveBeenCalledTimes(2);
+
+			// Past the stale bound a request waits for current rows again.
+			await vi.advanceTimersByTimeAsync(RUNTIME_META_MAX_STALE_MS);
+			listRuntimeMetaBySlugs.mockResolvedValueOnce({
+				data: [row("stale-a", "paused")],
+			});
+			expect(await hydrateAggregateRuntimeKinds(entries, env)).toEqual([]);
+		} finally {
+			warn.mockRestore();
+			error.mockRestore();
+			vi.useRealTimers();
+		}
 	});
 });
