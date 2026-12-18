@@ -36,6 +36,11 @@ export function elapsedLabel(ms: number): string {
 	const seconds = Math.max(0, Math.floor(ms / 1000));
 	if (seconds < 60) return `${seconds}s`;
 	const minutes = Math.floor(seconds / 60);
+	if (minutes >= 60) {
+		const hours = Math.floor(minutes / 60);
+		const restMinutes = minutes % 60;
+		return `${hours}h ${restMinutes.toString().padStart(2, "0")}m`;
+	}
 	const rest = seconds % 60;
 	return `${minutes}m ${rest.toString().padStart(2, "0")}s`;
 }
