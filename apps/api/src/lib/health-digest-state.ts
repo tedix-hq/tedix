@@ -82,7 +82,7 @@ export function reconcileHealthConditions(
 			});
 			continue;
 		}
-		const prevRank = Number(prev.metricBucket ?? "0");
+		const prevRank = storedBucketRank(prev.metricBucket);
 		if (c.bucketRank > prevRank) {
 			escalated.push({ condition: c, fromDetail: prev.detail });
 			writes.push({
@@ -101,7 +101,7 @@ export function reconcileHealthConditions(
 			writes.push({
 				conditionKey: c.key,
 				severity: prev.severity,
-				metricBucket: prev.metricBucket,
+				metricBucket: String(prevRank),
 				detail: c.detail,
 				status: "open",
 				firstSeenAt: prev.firstSeenAt,
@@ -123,6 +123,13 @@ export function reconcileHealthConditions(
 	};
 }
 
+function storedBucketRank(
+	metricBucket: OpsAlertStateRow["metricBucket"],
+): number {
+	const rank = Number(metricBucket);
+	return Number.isFinite(rank) ? rank : 0;
+}
+
 /** Keep an open condition visible when its detector could not read evidence. */
 export function unverifiedOngoing(
 	state: OpsAlertStateRow,
@@ -133,7 +140,7 @@ export function unverifiedOngoing(
 		condition: {
 			key: state.conditionKey,
 			severity: state.severity as HealthSeverity,
-			bucketRank: Number(state.metricBucket ?? "0"),
+			bucketRank: storedBucketRank(state.metricBucket),
 			detail: `${source}; still unresolved (current status unknown): ${state.detail}`,
 		},
 	};
