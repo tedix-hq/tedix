@@ -5,7 +5,7 @@ import { MEMORY_POLICY_DEFAULTS } from "@tedix/api-contract/schemas/memory-polic
 import { tenantStoreName } from "@tedix/db/tenant-store/router";
 import type { WorkspaceImageAttachment } from "./attachments";
 import { trackWorkspaceWaitUntil, withWorkspaceCoreStore } from "./core-store";
-import type { WorkspaceDO } from "./do";
+import type { WorkspaceDoHost } from "./workspace-do-host";
 import type { TurnRequest, WorkspaceEnv, WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
@@ -85,10 +85,10 @@ interface WorkspaceTurnExecutionHost {
 		input: TurnRequest & { imageAttachments?: WorkspaceImageAttachment[] },
 	) => Promise<TurnPlan>;
 	readonly sandbox: WorkspaceSandbox;
-	readonly startCodeRun: WorkspaceDO["startCodeRun"];
-	readonly endCodeRun: WorkspaceDO["endCodeRun"];
+	readonly startCodeRun: WorkspaceDoHost["startCodeRun"];
+	readonly endCodeRun: WorkspaceDoHost["endCodeRun"];
 	readonly codeTimeoutMs: () => number;
-	readonly takeQueuedMessages: WorkspaceDO["takeQueuedMessages"];
+	readonly takeQueuedMessages: WorkspaceDoHost["takeQueuedMessages"];
 	readonly approvals: Pick<
 		ReturnType<typeof createWorkspaceApprovals>,
 		"waitForStagedApproval"

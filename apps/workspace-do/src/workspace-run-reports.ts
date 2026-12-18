@@ -24,7 +24,7 @@ import {
 import type { WorkspaceStorage } from "./runtime";
 import type { WireEventBody } from "./wire";
 import type { TurnRow } from "./workspace-chat-rows";
-import type { WorkspaceDO } from "./do";
+import type { WorkspaceDoHost } from "./workspace-do-host";
 import {
 	approvalSummaryLabel,
 	COMMAND_SUMMARY_PREFIX,
@@ -77,7 +77,7 @@ interface Host {
 	): Promise<boolean>;
 	hasConversation(scope: WorkspaceScope, conversationId: string): boolean;
 	assertConversationWritable(conversationId: string): void;
-	sendTurn: WorkspaceDO["sendTurn"];
+	sendTurn: WorkspaceDoHost["sendTurn"];
 	execute(
 		scope: WorkspaceScope,
 		turnId: string,

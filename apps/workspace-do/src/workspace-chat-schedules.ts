@@ -5,7 +5,7 @@ import { workspaceLog, type WorkspaceLogFields } from "./log";
 import type { WorkspaceStorage } from "./runtime";
 import { workspaceSessionAccess } from "./session-access";
 import type { TurnRow } from "./workspace-chat-rows";
-import type { WorkspaceDO } from "./do";
+import type { WorkspaceDoHost } from "./workspace-do-host";
 
 interface Host {
 	readonly env: WorkspaceEnv;
@@ -18,7 +18,7 @@ interface Host {
 	runningTurnIn(conversationId: string): TurnRow | undefined;
 	conversationRow(conversationId: string): unknown;
 	scheduleAlarm(due: number): Promise<void>;
-	sendTurn: WorkspaceDO["sendTurn"];
+	sendTurn: WorkspaceDoHost["sendTurn"];
 }
 
 /** Reminders and recurring tasks set in a chat: listing, cancelling and delivering them when due. */

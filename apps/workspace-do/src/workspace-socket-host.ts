@@ -17,7 +17,7 @@ import type {
 	UsageTotals,
 	WireEvent,
 } from "./wire";
-import type { WorkspaceDO } from "./do";
+import type { WorkspaceDoHost } from "./workspace-do-host";
 import type { WorkspaceModelChoice } from "./model-catalog";
 
 /** The verified principal kept on a socket, and the chat it follows. */
@@ -29,7 +29,7 @@ export interface WorkspaceSocketHost {
 	readonly diagnostics: (
 		more?: () => Partial<WorkspaceLogFields>,
 	) => Partial<WorkspaceLogFields>;
-	readonly renameConversation: WorkspaceDO["renameConversation"];
+	readonly renameConversation: WorkspaceDoHost["renameConversation"];
 	readonly pinConversation: (
 		scope: WorkspaceScope,
 		{
@@ -40,8 +40,8 @@ export interface WorkspaceSocketHost {
 			pinned: boolean;
 		},
 	) => void;
-	readonly archiveConversation: WorkspaceDO["archiveConversation"];
-	readonly deleteConversation: WorkspaceDO["deleteConversation"];
+	readonly archiveConversation: WorkspaceDoHost["archiveConversation"];
+	readonly deleteConversation: WorkspaceDoHost["deleteConversation"];
 	readonly activity: Pick<
 		ReturnType<typeof createWorkspaceActivity>,
 		"serializeActivity"
@@ -54,10 +54,10 @@ export interface WorkspaceSocketHost {
 	readonly ctx: DurableObjectState;
 	readonly bindScope: (scope: WorkspaceScope) => void;
 	readonly store: WorkspaceStorage;
-	readonly sendTurn: WorkspaceDO["sendTurn"];
-	readonly awaitTurn: WorkspaceDO["awaitTurn"];
-	readonly readChangeRecords: WorkspaceDO["readChangeRecords"];
-	readonly readEvents: WorkspaceDO["readEvents"];
+	readonly sendTurn: WorkspaceDoHost["sendTurn"];
+	readonly awaitTurn: WorkspaceDoHost["awaitTurn"];
+	readonly readChangeRecords: WorkspaceDoHost["readChangeRecords"];
+	readonly readEvents: WorkspaceDoHost["readEvents"];
 	readonly conversationRecipientTurn: (
 		conversationId: string,
 	) => TurnRow | undefined;
@@ -65,7 +65,7 @@ export interface WorkspaceSocketHost {
 		ReturnType<typeof createWorkspaceApprovals>,
 		"approveAllLike"
 	>;
-	readonly decideApprovals: WorkspaceDO["decideApprovals"];
+	readonly decideApprovals: WorkspaceDoHost["decideApprovals"];
 	readonly sendCommandRules: (ws: WebSocket, userId: string) => void;
 	readonly trackWork: (
 		scope: WorkspaceScope,
@@ -76,7 +76,7 @@ export interface WorkspaceSocketHost {
 		scope: WorkspaceScope,
 		conversationId: string,
 	) => Promise<void>;
-	readonly cancelTurn: WorkspaceDO["cancelTurn"];
+	readonly cancelTurn: WorkspaceDoHost["cancelTurn"];
 	readonly queue: Pick<
 		ReturnType<typeof createWorkspaceMessageQueue>,
 		"changeQueuedMessage"
@@ -92,7 +92,7 @@ export interface WorkspaceSocketHost {
 		"historyPage" | "latestSeq" | "usageByConversation" | "replayPage"
 	>;
 	readonly withTurnAuthors: (event: WireEvent) => WireEvent;
-	readonly setApprovalMode: WorkspaceDO["setApprovalMode"];
+	readonly setApprovalMode: WorkspaceDoHost["setApprovalMode"];
 	readonly approvalDefaults: (
 		scope: WorkspaceScope,
 		userId: string,

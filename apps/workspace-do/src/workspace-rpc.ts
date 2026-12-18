@@ -46,10 +46,13 @@ import type {
 } from "./person-chats";
 import type { ChangeRecord } from "@tedix/agent-governance/types";
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
-import type { TurnRequest, WorkspaceScope } from "./env";
+import type { ActorKind, TurnRequest, WorkspaceScope } from "./env";
+import type {
+	WorkspaceBrief,
+	WorkspaceMemoryMode,
+} from "@tedix/api-contract/schemas/memory-revision";
 import type { AgentRunReport } from "./run-report";
 import type { ConversationSummary, WireEvent } from "./wire";
-import type { WorkspaceDO } from "./do";
 
 /** Position in both activity streams; each half only moves forward. */
 export interface MergedActivityCursor {
@@ -302,7 +305,18 @@ export interface WorkspaceRpc
 	readTurn(
 		scope: WorkspaceScope,
 		turnId: string,
-	): Promise<ReturnType<WorkspaceDO["readTurn"]>>;
+	): Promise<{
+		turnId: string;
+		conversationId: string;
+		status: TurnStatus;
+		text: string | null;
+		error: string | null;
+		startedAt: string;
+		finishedAt: string | null;
+		firstSeq: number | null;
+		actorKind: ActorKind;
+		model: string | null;
+	} | null>;
 	awaitTurn(
 		scope: WorkspaceScope,
 		turnId: string,
@@ -320,15 +334,18 @@ export interface WorkspaceRpc
 	exportMemory(
 		scope: WorkspaceScope,
 	): Promise<{ bundle: string; keys: number; revisions: number }>;
-	readBrief(
-		...args: Parameters<WorkspaceDO["readBrief"]>
-	): ReturnType<WorkspaceDO["readBrief"]>;
+	readBrief(scope: WorkspaceScope, userId?: string): Promise<WorkspaceBrief>;
 	setMemoryMode(
-		...args: Parameters<WorkspaceDO["setMemoryMode"]>
-	): ReturnType<WorkspaceDO["setMemoryMode"]>;
+		scope: WorkspaceScope,
+		userId: string,
+		mode: WorkspaceMemoryMode,
+	): Promise<{ mode: WorkspaceMemoryMode } | null>;
 	reviewBriefMemory(
-		...args: Parameters<WorkspaceDO["reviewBriefMemory"]>
-	): ReturnType<WorkspaceDO["reviewBriefMemory"]>;
+		scope: WorkspaceScope,
+		revisionId: string,
+		decision: "approve" | "reject",
+		userId: string,
+	): Promise<{ reviewed: boolean }>;
 	importMemoryRevisions(
 		scope: WorkspaceScope,
 		revisions: MemoryRevision[],

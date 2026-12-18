@@ -34,7 +34,6 @@ import type {
 } from "./env";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
 import type { WorkspaceStorage } from "./runtime";
-import type { WorkspaceDO } from "./do";
 import type { WireControlFrame } from "./wire";
 
 /** How long an object reuses the workspace's chat settings before rereading them. */
@@ -113,7 +112,11 @@ interface WorkspaceTurnPolicyHost {
 		more?: () => Partial<WorkspaceLogFields>,
 	) => Partial<WorkspaceLogFields>;
 	readonly guestProfiles: Pick<Map<string, GuestProfile>, "get" | "delete">;
-	readonly sendTurn: WorkspaceDO["sendTurn"];
+	sendTurn(
+		scope: WorkspaceScope,
+		input: TurnRequest,
+		displayText: string,
+	): Promise<unknown>;
 }
 
 export function createWorkspaceTurnPolicy(host: WorkspaceTurnPolicyHost) {

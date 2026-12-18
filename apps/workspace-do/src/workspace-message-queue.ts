@@ -11,7 +11,7 @@ import { workspaceLog, type WorkspaceLogFields } from "./log";
 import type { WorkspaceStorage } from "./runtime";
 import type { AddedMessage } from "./turn-loop";
 import type { ClientFrame, WireEventBody } from "./wire";
-import type { WorkspaceDO } from "./do";
+import type { WorkspaceDoHost } from "./workspace-do-host";
 
 /** What a queued message needs to start a turn of its own. */
 export interface QueuedRequest {
@@ -60,7 +60,7 @@ interface Host {
 	turn(turnId: string): TurnRow | undefined;
 	diagnostics(): Partial<WorkspaceLogFields>;
 	runningTurnIn(conversationId: string): TurnRow | undefined;
-	sendTurn: WorkspaceDO["sendTurn"];
+	sendTurn: WorkspaceDoHost["sendTurn"];
 }
 
 export function createWorkspaceMessageQueue(host: Host) {

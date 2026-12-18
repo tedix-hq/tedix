@@ -27,7 +27,7 @@ import { workspaceSessionAccess } from "./session-access";
 import type { ClientFrame } from "./wire";
 import type { TurnPolicy } from "./workspace-binding-call";
 import type { TurnRow } from "./workspace-chat-rows";
-import type { WorkspaceDO } from "./do";
+import type { WorkspaceDoHost } from "./workspace-do-host";
 
 type StoredWorkLink = ConversationWorkLink & {
 	turnId: string;
@@ -70,7 +70,7 @@ interface Host {
 	): TenantDataPort;
 	scheduleAlarm(due: number): Promise<void>;
 	subscribeConversationToWork(link: ConversationWorkLink): Promise<void>;
-	sendTurn: WorkspaceDO["sendTurn"];
+	sendTurn: WorkspaceDoHost["sendTurn"];
 }
 
 /** Work Items linked to a conversation, and the updates their changes post there. */

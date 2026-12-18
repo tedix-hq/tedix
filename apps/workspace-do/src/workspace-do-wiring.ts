@@ -1,15 +1,10 @@
 import { createWorkspaceMemoryCuration } from "./workspace-memory-curation";
-import type {
-	WorkspaceGenerateImage,
-	WorkspaceSaveImage,
-	WorkspaceSavedImage,
-} from "@tedix/api-contract/schemas/workspace-image";
+import type { WorkspaceDoHost } from "./workspace-do-host";
+import { initializeWorkspaceStorage } from "./workspace-do-storage";
 import { createWorkspaceTurnReads } from "./workspace-turn-reads";
 import { createWorkspaceAlarm } from "./workspace-alarm";
 import { createWorkspaceDataPorts } from "./workspace-data-ports";
-import { createWorkspaceBindings } from "./workspace-bindings";
-import { createWorkspaceStagedCalls } from "./workspace-staged-calls";
-import { createWorkspaceApprovals } from "./workspace-approvals";
+import { createWorkspaceToolServices } from "./workspace-do-tools";
 import type {
 	HandOff,
 	TurnPolicy,
@@ -24,70 +19,26 @@ import {
 	workspaceSessionAccess,
 } from "./session-access";
 import { createWorkspaceChatSchedules } from "./workspace-chat-schedules";
-import { createWorkspaceOwnerStorePilots } from "./workspace-owner-store-pilots";
-import { createWorkspaceOutputQuery } from "./workspace-output-query";
+import { createWorkspaceOutputServices } from "./workspace-do-outputs";
 import { createWorkspaceMessageQueue } from "./workspace-message-queue";
 import { createWorkspaceTurnIntake } from "./workspace-turn-intake";
 import { createWorkspaceExplicitTask } from "./workspace-explicit-task";
-import { createWorkspaceOutputProjection } from "./workspace-output-projection";
-import {
-	createWorkspaceActivity,
-	type WorkspaceUsage,
-} from "./workspace-activity";
+import { createWorkspaceActivity } from "./workspace-activity";
 import type { TurnRow } from "./workspace-chat-rows";
 import { createWorkspacePersonChats } from "./workspace-person-chats";
-import { createWorkspaceOutputTransfers } from "./workspace-output-transfers";
-import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
-import type {
-	WorkspaceFileActionResult,
-	WorkspaceFileRequest,
-} from "@tedix/api-contract/schemas/workspace-file-action";
-import type {
-	WorkspaceDiscardAppDraft,
-	WorkspacePublishAppDraft,
-} from "@tedix/api-contract/schemas/workspace-app-draft";
-import type {
-	AppOperations,
-	WorkspaceListAppOperations,
-	WorkspaceRunAppOperation,
-} from "@tedix/api-contract/schemas/workspace-app-operation";
-import { migrateWorkspaceSchema } from "./workspace-schema";
-import type { WorkspaceChangeInput } from "@tedix/api-contract/schemas/workspace-feed";
-import { trackWorkspaceWaitUntil } from "./core-store";
-import type { TenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
-import {
-	type TenantStoreImportBatch,
-	type TenantStoreImportResult,
-} from "@tedix/db/tenant-store/store";
-import { conversationParticipants } from "./person-chats";
-import type { ChangeRecord } from "@tedix/agent-governance/types";
+import { createWorkspaceEvents } from "./workspace-do-events";
 import { SqlAccountabilityAdapter, SqlComplianceAdapter } from "./adapters";
 import { StagedChanges } from "./staged-changes";
-import { type AccountService } from "./accounts";
-import type { MachineService } from "./machine";
-import type { PersonService } from "./person";
-import type { ChatDestinationService } from "./chat";
 import { type TediGuestService } from "./tedi";
 import {
 	type GuestBrowserViewer,
 	type GuestTurnScope,
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { SqlMemoryAdapter } from "./memory-adapter";
-import type { CreatedApp } from "./data-port";
-import { type FetchFn } from "./web";
 import { type WorkspaceImageAttachment } from "./attachments";
-import { SqlEventLedger } from "./event-ledger";
 import { SqlActivityRecords } from "./activity-records";
-import type {
-	ActorKind,
-	TurnRequest,
-	WorkspaceEnv,
-	WorkspaceScope,
-} from "./env";
+import type { TurnRequest, WorkspaceEnv, WorkspaceScope } from "./env";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
-import type { ModelPort } from "./model";
-import type { BackgroundModelRoute } from "./model-catalog";
-import type { WorkspaceStorage } from "./runtime";
 import { COMPATIBILITY_DATE, createLoaderSandbox } from "./sandbox";
 import type { WaitingApproval, WireControlFrame } from "./wire";
 import { createWorkspaceSocket } from "./workspace-socket";
@@ -95,134 +46,23 @@ import {
 	type GuestProfile,
 	createWorkspaceTurnPolicy,
 } from "./workspace-turn-policy";
-import { type TurnPlan, createWorkspacePlan } from "./workspace-plan";
-import { createWorkspaceTurnExecution } from "./workspace-turn-execute";
-import { createWorkspaceTurnModels } from "./workspace-turn-models";
-import { createWorkspaceTurnRecords } from "./workspace-turn-records";
-import { WorkspaceOutputAdmin } from "./workspace-output-admin";
+import { createWorkspaceTurnServices } from "./workspace-do-turns";
 import { createFollowFile } from "./workspace-follow-file";
 import { createViewAppSlug } from "./workspace-view-app";
-import type { WorkspaceDO } from "./do";
-
-export const KEEPALIVE_MS = 60_000;
-
-/** Thin `WorkspaceStorage` over the object's synchronous SQLite and KV. */
-export function sqlStorage(storage: DurableObjectStorage): WorkspaceStorage {
-	return {
-		exec<T>(sql: string, ...params: unknown[]) {
-			return storage.sql
-				.exec(sql, ...(params as SqlStorageValue[]))
-				.toArray() as T[];
-		},
-		run(sql: string, ...params: unknown[]) {
-			storage.sql.exec(sql, ...(params as SqlStorageValue[]));
-		},
-		get<T>(key: string) {
-			return storage.kv.get<T>(key);
-		},
-		put<T>(key: string, value: T) {
-			storage.kv.put(key, value);
-		},
-		delete(key: string) {
-			storage.kv.delete(key);
-		},
-		deleteKeysWithPrefix(prefix: string) {
-			for (const [key] of storage.kv.list({ prefix })) storage.kv.delete(key);
-		},
-	};
-}
-
-/**
- * The class members the wiring calls. Public methods come from the class;
- * protected ones are passed bound so a subclass override still takes effect.
- */
-export type WorkspaceDoHost = Pick<
-	WorkspaceDO,
-	| "sendTurn"
-	| "awaitTurn"
-	| "cancelTurn"
-	| "readChangeRecords"
-	| "readEvents"
-	| "renameConversation"
-	| "archiveConversation"
-	| "deleteConversation"
-	| "decideApprovals"
-	| "setApprovalMode"
-	| "listConversationTurnIds"
-	| "transferOutput"
-	| "startCodeRun"
-	| "endCodeRun"
-	| "takeQueuedMessages"
-> & {
-	db: TenantStoreDb;
-	bindScope(scope: WorkspaceScope): unknown;
-	importRowsSync(
-		scope: WorkspaceScope,
-		batch: TenantStoreImportBatch,
-	): TenantStoreImportResult;
-	turn(turnId: string): TurnRow | undefined;
-	subscribeConversationToWork(link: ConversationWorkLink): Promise<void>;
-	pushActivity(scope: WorkspaceScope): Promise<{
-		workspaces: number;
-		notified: number;
-		retryAt?: number;
-	}>;
-	projectUsage(scope: WorkspaceScope, counts: WorkspaceUsage): Promise<void>;
-	projectEvent(event: WorkspaceChangeInput): Promise<void>;
-	projectAction(scope: WorkspaceScope, record: ChangeRecord): Promise<void>;
-	projectOutput(
-		scope: WorkspaceScope,
-		outputId: string,
-	): Promise<boolean | undefined>;
-	refreshModelCatalog(organizationId: string): Promise<void>;
-	configuredModels: ReturnType<
-		typeof createWorkspaceTurnModels
-	>["configuredModels"];
-	personChatModelRef(): string | undefined;
-	webFetch(): FetchFn | undefined;
-	accountService(): AccountService;
-	machineService(): MachineService;
-	personService(): PersonService;
-	chatDestinationService(): ChatDestinationService;
-	workspaceFileAction(
-		input: WorkspaceFileRequest,
-	): Promise<WorkspaceFileActionResult>;
-	publishAppDraft(input: WorkspacePublishAppDraft): Promise<CreatedApp>;
-	discardAppDraft(input: WorkspaceDiscardAppDraft): Promise<void>;
-	saveWorkspaceImage(input: WorkspaceSaveImage): Promise<WorkspaceSavedImage>;
-	generateWorkspaceImage(
-		input: WorkspaceGenerateImage,
-	): Promise<WorkspaceSavedImage>;
-	listAppOperations(input: WorkspaceListAppOperations): Promise<AppOperations>;
-	runAppOperation(
-		input: WorkspaceRunAppOperation,
-	): Promise<{ result: unknown }>;
-	modelFor: ReturnType<typeof createWorkspaceTurnModels>["modelFor"];
-	titleModelFor: ReturnType<typeof createWorkspaceTurnModels>["titleModelFor"];
-	backgroundModelRoute: ReturnType<
-		typeof createWorkspaceTurnModels
-	>["backgroundModelRoute"];
-	backgroundModel(plan: TurnPlan, route: BackgroundModelRoute): ModelPort;
-	runnerTurnPort: ReturnType<
-		typeof createWorkspaceTurnModels
-	>["runnerTurnPort"];
-	codeTimeoutMs(): number;
-};
+const KEEPALIVE_MS = 60_000;
 
 export type WorkspaceServices = ReturnType<typeof wireWorkspaceDo>;
 
 /**
- * Builds the object's services in the order the class always used: modules
- * that point at a later one reach it through a function, so it runs at call
- * time. Waking the object is a separate step, after the class holds these.
+ * Connects the object's services. Callbacks to later services are deferred
+ * until use. The object wakes after the class holds all its services.
  */
 export function wireWorkspaceDo(
 	ctx: DurableObjectState,
 	env: WorkspaceEnv,
 	host: WorkspaceDoHost,
 ) {
-	const store = sqlStorage(ctx.storage);
-	ctx.storage.transactionSync(() => migrateWorkspaceSchema(store));
+	const store = initializeWorkspaceStorage(ctx.storage);
 	const memory = new SqlMemoryAdapter(store);
 	const memoryCuration = createWorkspaceMemoryCuration(
 		memory,
@@ -241,7 +81,6 @@ export function wireWorkspaceDo(
 	const toolImagesShown = new Map<string, number>();
 	const waiters = new Map<string, Array<() => void>>();
 	const viewAppSlug = createViewAppSlug(env);
-	let pushSerial: Promise<void> = Promise.resolve();
 
 	function scheduleAlarm(due: number): Promise<void> {
 		return ctx.storage.transaction(async (storage) => {
@@ -278,50 +117,17 @@ export function wireWorkspaceDo(
 		)[0];
 	}
 
-	const events: SqlEventLedger = new SqlEventLedger(store, (event) => {
-		activity.recordConversationActivity(event);
-		if (
-			event.type === "turn.started" ||
-			(event.type === "approval.requested" && !event.automatic)
-		) {
-			const pushDueAt = Date.now() + 1_000;
-			if (!store.get<string>("pending-activity-push")) {
-				store.put("activity-push-queued-at", Date.now());
-				store.put("activity-push-due-at", pushDueAt);
-			}
-			store.put("pending-activity-push", crypto.randomUUID());
-			store.put("activity-push-through-seq", event.seq);
-			workspaceLog.info("Workspace activity push scheduled", {
-				event: "workspace.activity_push_scheduled",
-				latestSeq: event.seq,
-				...diagnostics(),
-			});
-			trackWorkspaceWaitUntil(ctx, scheduleAlarm(pushDueAt));
-		}
-		// Home lists each participant's chats; they change with these.
-		const listed =
-			event.type === "turn.started" ||
-			event.type === "turn.finished" ||
-			event.type === "conversation.updated";
-		if (listed)
-			personChats.markPersonChats(
-				conversationParticipants(store, event.conversationId),
-			);
-		pushSerial = pushSerial.then(() => socket.push(event));
-		trackWorkspaceWaitUntil(ctx, pushSerial);
-		// Unread badges and chat notifications read the activity feed. A
-		// post, a finished turn and a question go there now instead of
-		// waiting for the next keepalive alarm.
-		if (
-			event.type === "turn.started" ||
-			event.type === "turn.finished" ||
-			event.type === "approval.requested" ||
-			event.type === "agent_run.ended" ||
-			event.type === "agent_run.question" ||
-			event.type === "reminder.posted"
-		)
-			trackWorkspaceWaitUntil(ctx, activity.flushActivity());
-		else if (listed) personChats.flushPersonChatsSoon();
+	const { events, afterPushes } = createWorkspaceEvents({
+		ctx,
+		store,
+		diagnostics,
+		scheduleAlarm,
+		recordConversationActivity: (event) =>
+			activity.recordConversationActivity(event),
+		push: (event) => socket.push(event),
+		markPersonChats: (userIds) => personChats.markPersonChats(userIds),
+		flushPersonChatsSoon: () => personChats.flushPersonChatsSoon(),
+		flushActivity: () => activity.flushActivity(),
 	});
 	const productSha = env.GIT_SHA;
 	const ledger = new SqlAccountabilityAdapter(
@@ -385,21 +191,6 @@ export function wireWorkspaceDo(
 			approvalRequestId,
 		);
 	}
-	function plan(
-		scope: WorkspaceScope,
-		turnId: string,
-		conversationId: string,
-		input: TurnRequest & { imageAttachments?: WorkspaceImageAttachment[] },
-	): Promise<TurnPlan> {
-		return turnPlanning.plan(scope, turnId, conversationId, input);
-	}
-	function learnFromTurn(
-		scope: WorkspaceScope,
-		turnId: string,
-		reply: { text: string; model?: string },
-	) {
-		return turnPlanning.learnFromTurn(scope, turnId, reply);
-	}
 	function waitingApprovals(): WaitingApproval[] {
 		return turnPlanning.waitingApprovals();
 	}
@@ -408,18 +199,6 @@ export function wireWorkspaceDo(
 	}
 	function turnPolicy(scope: WorkspaceScope, turnId: string) {
 		return policy.turnPolicy(scope, turnId);
-	}
-	function takeGuestProfile(turnId: string): GuestProfile | undefined {
-		return policy.takeGuestProfile(turnId);
-	}
-	function guestProfile(
-		scope: WorkspaceScope,
-		tediId: string,
-		userText: string,
-		actorKind: ActorKind,
-		personaOnly: boolean,
-	): Promise<GuestProfile> {
-		return policy.guestProfile(scope, tediId, userText, actorKind, personaOnly);
 	}
 	function mayHandOff(turnId: string): boolean {
 		return policy.mayHandOff(turnId);
@@ -432,23 +211,11 @@ export function wireWorkspaceDo(
 	): Promise<Omit<HandOff, "note">> {
 		return policy.handOffTarget(scope, senderId, fromTediId, tedi);
 	}
-	function startHandOff(
-		scope: WorkspaceScope,
-		conversationId: string,
-		turnId: string,
-		input: TurnRequest,
-		handOff: HandOff,
-	) {
-		return policy.startHandOff(scope, conversationId, turnId, input, handOff);
-	}
 	function guestTurn(
 		scope: WorkspaceScope,
 		turnId: string,
 	): Promise<{ scope: GuestTurnScope; service: TediGuestService } | null> {
 		return policy.guestTurn(scope, turnId);
-	}
-	function guestCatalog(scope: WorkspaceScope, turnId: string) {
-		return policy.guestCatalog(scope, turnId);
 	}
 	function onlyOpenableBy(scope: WorkspaceScope, userId: string) {
 		return policy.onlyOpenableBy(scope, userId);
@@ -461,9 +228,6 @@ export function wireWorkspaceDo(
 	}
 	function sendCommandRules(ws: WebSocket, userId: string) {
 		return policy.sendCommandRules(ws, userId);
-	}
-	function resumeInterruptedTurn(scope: WorkspaceScope, row: TurnRow): boolean {
-		return turnExecution.resumeInterruptedTurn(scope, row);
 	}
 
 	const dataPorts = createWorkspaceDataPorts({
@@ -495,10 +259,7 @@ export function wireWorkspaceDo(
 		onlyOpenableBy,
 		markPersonChats: (userIds) => personChats.markPersonChats(userIds),
 		flushPersonChatsSoon: () => personChats.flushPersonChatsSoon(),
-		afterPushes: (work) => {
-			pushSerial = pushSerial.then(work);
-			trackWorkspaceWaitUntil(ctx, pushSerial);
-		},
+		afterPushes,
 	});
 	const workspace = {
 		env,
@@ -565,22 +326,24 @@ export function wireWorkspaceDo(
 			host.subscribeConversationToWork(link),
 		sendTurn: host.sendTurn,
 	});
-	const projection = createWorkspaceOutputProjection({
-		...workspace,
-		scheduleAlarm,
-		projectOutput: host.projectOutput.bind(host),
-		initializeOutputs: (scope) => outputAdmin.initializeOutputs(scope),
-		db: host.db,
-		staged,
-		browserSocketSession,
-		turn: host.turn,
-		tenantDataPort: dataPorts.tenantDataPort,
-		diagnostics,
-		control,
-		keepaliveMs: KEEPALIVE_MS,
-		outputTransfers: () => transfers.outputTransfers(),
-		flushActivity: () => activity.flushActivity(),
-	});
+	const { projection, outputQuery, outputAdmin, ownerStorePilots, transfers } =
+		createWorkspaceOutputServices({
+			...workspace,
+			scheduleAlarm,
+			projectOutput: host.projectOutput.bind(host),
+			db: host.db,
+			staged,
+			browserSocketSession,
+			turn: host.turn,
+			tenantDataPort: dataPorts.tenantDataPort,
+			diagnostics,
+			control,
+			keepaliveMs: KEEPALIVE_MS,
+			flushActivity: () => activity.flushActivity(),
+			events,
+			activityRecords,
+			importRowsSync: host.importRowsSync.bind(host),
+		});
 	const activity = createWorkspaceActivity({
 		...workspace,
 		activityRecords,
@@ -600,42 +363,6 @@ export function wireWorkspaceDo(
 		serializeActivity: activity.serializeActivity,
 		conversationTediId: conversations.conversationTediId,
 	});
-	const outputQuery = createWorkspaceOutputQuery({
-		...workspace,
-		db: host.db,
-		activityRecords,
-		projection,
-		initializeOutputs: (scope) => outputAdmin.initializeOutputs(scope),
-		outputTransfers: () => transfers.outputTransfers(),
-	});
-	const outputAdmin = new WorkspaceOutputAdmin({
-		env,
-		ctx,
-		store,
-		events,
-		db: host.db,
-		bindScope: host.bindScope.bind(host),
-		importRowsSync: host.importRowsSync.bind(host),
-		projection,
-		outputQuery,
-	});
-	const ownerStorePilots = createWorkspaceOwnerStorePilots({
-		...workspace,
-		writeOutputs: projection.writeOutputs,
-	});
-	const transfers = createWorkspaceOutputTransfers({
-		...workspace,
-		initializeOutputs: (scope) => outputAdmin.initializeOutputs(scope),
-		writeOutputs: projection.writeOutputs,
-		db: host.db,
-		importRowsSync: host.importRowsSync.bind(host),
-		serializeOutput: projection.serializeOutput,
-		pendingOutputProjections: projection.pendingOutputProjections,
-		scheduleAlarm,
-		keepaliveMs: KEEPALIVE_MS,
-		published: projection.published,
-	});
-
 	const queue = createWorkspaceMessageQueue({
 		store,
 		events,
@@ -661,40 +388,14 @@ export function wireWorkspaceDo(
 		conversationTediId: conversations.conversationTediId,
 	});
 
-	const approvals = createWorkspaceApprovals({
+	const { approvals, stagedCalls, bindingCalls } = createWorkspaceToolServices({
 		...workspace,
-		turn: host.turn,
-		expireStaged: (...args) => stagedCalls.expireStaged(...args),
 		deciding,
 		staged,
 		queue,
 		runningTurnIn,
 		stagedReceipts,
-		accountService: () => host.accountService(),
-		stagedReady: (...args) => stagedCalls.stagedReady(...args),
-		turnPolicy,
-		machineService: () => host.machineService(),
-		compliance,
-		events,
-		invokeBinding: (...args) => bindingCalls.invokeBinding(...args),
-	});
-
-	const stagedCalls = createWorkspaceStagedCalls({
-		...workspace,
-		turn: host.turn,
-		codeRuns,
-		invokeBinding: (...args) => bindingCalls.invokeBinding(...args),
-		workspaceFileAction: (input) => host.workspaceFileAction(input),
-		staged,
-		events,
-		bindings: (...args) => bindingCalls.bindings(...args),
-		queue,
-		deciding,
 		tenantDataPort: dataPorts.tenantDataPort,
-	});
-
-	const bindingCalls = createWorkspaceBindings({
-		...workspace,
 		dataPort: dataPorts.dataPort,
 		turn: host.turn,
 		codeRuns,
@@ -728,10 +429,8 @@ export function wireWorkspaceDo(
 		toolImagesShown,
 		viewAppSlug,
 		turnPolicy,
-		stagedCalls,
 		diagnostics,
 		knownAppDraft: dataPorts.knownAppDraft,
-		approvals,
 		keepaliveMs: KEEPALIVE_MS,
 	});
 	const turnReads = createWorkspaceTurnReads({
@@ -801,78 +500,48 @@ export function wireWorkspaceDo(
 		guestProfiles,
 		sendTurn: host.sendTurn,
 	});
-	const turnModels = createWorkspaceTurnModels({
-		events,
-		ctx,
-		turn: host.turn,
-		env,
-		configuredModels: () => host.configuredModels(),
-		backgroundModelRoute: (organizationId) =>
-			host.backgroundModelRoute(organizationId),
-		backgroundModel: (plan, route) => host.backgroundModel(plan, route),
-		runnerTurnPort: (plan) => host.runnerTurnPort(plan),
-	});
-	const turnRecords = createWorkspaceTurnRecords({
-		store,
-		events,
-		ctx,
-		turn: host.turn,
-	});
-	const turnExecution = createWorkspaceTurnExecution({
-		store,
-		events,
-		running,
-		diagnostics,
-		ctx,
-		turn: host.turn,
-		env,
-		models: turnModels,
-		records: turnRecords,
-		memoryCuration,
-		modelFor: (plan) => host.modelFor(plan),
-		plan,
-		sandbox,
-		startCodeRun: host.startCodeRun.bind(host),
-		endCodeRun: host.endCodeRun.bind(host),
-		codeTimeoutMs: () => host.codeTimeoutMs(),
-		takeQueuedMessages: host.takeQueuedMessages.bind(host),
-		approvals,
-		showOpenAppDrafts: dataPorts.showOpenAppDrafts,
-		nameConversation: conversations.nameConversation,
-		learnFromTurn,
-		queueRunReportRetry: runReports.queueRunReportRetry,
-		forgetBrowserView,
-		stagedReceipts,
-		codeRuns,
-		forgetTurnConnections: dataPorts.forgetTurnConnections,
-		viewsShown,
-		toolImagesShown,
-		turnPolicies,
-		waiters,
-		startHandOff,
-		queue,
-		runningTurnIn,
-		hasPendingWorkReports: conversationWork.hasPendingWorkReports,
-		scheduleAlarm,
-	});
-	const turnPlanning = createWorkspacePlan({
-		env,
-		ctx,
-		guestTurn,
-		events,
-		diagnostics,
-		store,
-		turn: host.turn,
-		dataPort: dataPorts.dataPort,
-		staged,
-		modelCatalogEntries: turnModels.modelCatalogEntries,
-		takeGuestProfile,
-		guestProfile,
-		guestCatalog,
-		memory,
-		onlyOpenableBy,
-		turnPolicy,
-	});
+	const { turnModels, turnRecords, turnPlanning, turnExecution } =
+		createWorkspaceTurnServices({
+			store,
+			events,
+			running,
+			diagnostics,
+			ctx,
+			turn: host.turn,
+			env,
+			memoryCuration,
+			modelFor: (plan) => host.modelFor(plan),
+			sandbox,
+			policy,
+			configuredModels: () => host.configuredModels(),
+			backgroundModelRoute: (organizationId) =>
+				host.backgroundModelRoute(organizationId),
+			backgroundModel: (plan, route) => host.backgroundModel(plan, route),
+			runnerTurnPort: (plan) => host.runnerTurnPort(plan),
+			startCodeRun: host.startCodeRun.bind(host),
+			endCodeRun: host.endCodeRun.bind(host),
+			codeTimeoutMs: () => host.codeTimeoutMs(),
+			takeQueuedMessages: host.takeQueuedMessages.bind(host),
+			approvals,
+			showOpenAppDrafts: dataPorts.showOpenAppDrafts,
+			nameConversation: conversations.nameConversation,
+			queueRunReportRetry: runReports.queueRunReportRetry,
+			forgetBrowserView,
+			stagedReceipts,
+			codeRuns,
+			forgetTurnConnections: dataPorts.forgetTurnConnections,
+			viewsShown,
+			toolImagesShown,
+			turnPolicies,
+			waiters,
+			queue,
+			runningTurnIn,
+			hasPendingWorkReports: conversationWork.hasPendingWorkReports,
+			scheduleAlarm,
+			dataPort: dataPorts.dataPort,
+			staged,
+			memory,
+		});
 	const turnIntake = createWorkspaceTurnIntake({
 		...workspace,
 		events,
@@ -903,11 +572,11 @@ export function wireWorkspaceDo(
 			host.refreshModelCatalog(organizationId),
 		configuredModels: () => host.configuredModels(),
 		personChatModelRef: () => host.personChatModelRef(),
-		localChatModels,
+		localChatModels: turnModels.localChatModels,
 		dataPort: dataPorts.dataPort,
 		continuationPrompt: turnPlanning.continuationPrompt,
 		scheduleAlarm,
-		execute,
+		execute: turnExecution.execute,
 	});
 	const alarm = createWorkspaceAlarm({
 		...workspace,
@@ -942,7 +611,7 @@ export function wireWorkspaceDo(
 			"SELECT * FROM turns WHERE status = 'running'",
 		)) {
 			interrupted += 1;
-			if (!scope || !resumeInterruptedTurn(scope, row))
+			if (!scope || !turnExecution.resumeInterruptedTurn(scope, row))
 				alarm.stopTurn(row, "interrupted", "failed");
 		}
 		// Repeated wakes with sockets attached and no line after them mean the
