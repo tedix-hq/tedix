@@ -29,7 +29,7 @@ import {
 	laneProcessIdentity,
 	setLaneProcessReaders,
 } from "./lane-process-recovery";
-import { listRunners } from "./supervise-runners-command";
+import { changeRunner, listRunners } from "./supervise-runners-command";
 import { readDutyStatuses } from "./supervise-duty-status";
 import { MachineToolsDuty } from "./supervise-machine-tools";
 import {
@@ -39,6 +39,7 @@ import {
 	RUNNERS_FILE,
 	type RunnerDuty,
 	runnerKey,
+	writeRunnerChildRecord,
 	writeRunnerDuty,
 } from "./supervise-runner-records";
 import {
@@ -525,6 +526,44 @@ describe("running the dispatchers", () => {
 		exit!(0, null);
 		expect(f.duties.status()).toEqual([]);
 		expect(existsSync(f.childFile(duty))).toBe(false);
+	});
+
+	test("strict restart only signals a process whose identity matches the record", () => {
+		const duty = runner();
+		const env = { TEDIX_CONFIG_DIR: config };
+		writeRunnerDuty(env, duty);
+		setLaneProcessReaders(
+			(pid) => ({ pgid: pid, start: ["current"], argv: [duty.organization] }),
+			() => homedir(),
+		);
+		const kill = spyOn(process, "kill").mockReturnValue(true);
+		const error = spyOn(console, "error").mockImplementation(() => {});
+		const output = spyOn(console, "log").mockImplementation(() => {});
+		try {
+			const restart = () =>
+				changeRunner(env, "restart", runnerKey(duty), { requireRunning: true });
+			for (const identity of [undefined, "stale-process"]) {
+				writeRunnerChildRecord(env, duty, { pid: process.pid, identity });
+				kill.mockClear();
+				expect(restart()).toBe(1);
+				expect(error).toHaveBeenLastCalledWith(
+					"Could not verify the saved runner process.",
+				);
+				// Signal 0 only checks whether the PID exists.
+				expect(kill.mock.calls).toEqual([[process.pid, 0]]);
+			}
+			writeRunnerChildRecord(env, duty, {
+				pid: process.pid,
+				identity: laneProcessIdentityFor(process.pid, duty),
+			});
+			expect(restart()).toBe(0);
+			expect(kill).toHaveBeenLastCalledWith(process.pid, "SIGTERM");
+		} finally {
+			kill.mockRestore();
+			error.mockRestore();
+			output.mockRestore();
+			setLaneProcessReaders();
+		}
 	});
 
 	test("`supervise runners` checks the process itself, so a stopping runner is not shown as stopped", () => {

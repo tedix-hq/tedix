@@ -64,14 +64,6 @@ function runnerProcessState(
 	return { state: "stopped", pid: null };
 }
 
-function runnerChildPid(
-	env: NodeJS.ProcessEnv,
-	runner: ReturnType<typeof readRunnerDuties>[number],
-): number | null {
-	const { state, pid } = runnerProcessState(env, runner);
-	return state === "running" ? pid : null;
-}
-
 function renderTable(rows: string[][]): string {
 	const widths = rows[0]!.map((_, column) =>
 		Math.max(...rows.map((row) => row[column]!.length)),
@@ -172,6 +164,7 @@ export function changeRunner(
 	env: NodeJS.ProcessEnv,
 	verb: RunnerVerb,
 	key: string,
+	options: { requireRunning?: boolean } = {},
 ): number {
 	try {
 		const target = findRunnerDuty(readRunnerDuties(env), key);
@@ -189,8 +182,16 @@ export function changeRunner(
 				);
 				return 1;
 			}
-			const pid = runnerChildPid(env, target);
-			if (pid === null) {
+			const { state, pid } = runnerProcessState(env, target);
+			if (state !== "running" || pid === null) {
+				if (options.requireRunning) {
+					console.error(
+						state === "unverified"
+							? "Could not verify the saved runner process."
+							: "The runner is not running.",
+					);
+					return 1;
+				}
 				console.log(
 					`Runner ${full} is not running; the supervisor starts it at its next check.`,
 				);

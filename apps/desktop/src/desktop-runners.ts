@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { app } from "electron";
 import { isolatedDesktop } from "./channel";
 import { restartSupervisor } from "./cli";
@@ -17,7 +15,7 @@ import {
 import { readRunners } from "./runners-file";
 import { refreshSetup } from "./setup-state";
 import { resumeTaskEnrollments } from "./setup-tasks";
-import { configDir, lastLine } from "./shell";
+import { configDir, findTedix, lastLine, run } from "./shell";
 
 export type DesktopRunners = ReturnType<typeof createDesktopRunners>;
 
@@ -100,20 +98,18 @@ export function createDesktopRunners({
 		).length;
 		if (!(await agreeToStop("Restart", runs ?? 0))) return;
 		try {
-			const record = JSON.parse(
-				readFileSync(
-					join(configDir(), "supervisor", "runners", `${runner.key}.json`),
-					"utf8",
-				),
-			) as { pid?: unknown };
-			const pid = Number(record.pid);
-			if (!Number.isSafeInteger(pid) || pid <= 1) throw new Error("no process");
-			try {
-				process.kill(-pid, "SIGTERM");
-			} catch {
-				process.kill(pid, "SIGTERM");
-			}
-			log(`runners: restarting the ${runner.executor} runner (pid ${pid})`);
+			const tedix = findTedix();
+			if (!tedix) throw new Error("Tedix command-line tool not found");
+			const result = await run(
+				tedix,
+				["supervise", "runners", "restart", runner.key, "--require-running"],
+				{ timeoutMs: 15_000 },
+			);
+			if (!result.ok)
+				throw new Error(
+					lastLine(result.output) || "The runner did not restart",
+				);
+			log(`runners: ${lastLine(result.output)}`);
 			notes.lastOutput = "";
 		} catch (error) {
 			notes.lastOutput = `Could not restart ${runner.executor}: ${error instanceof Error ? error.message : String(error)}`;

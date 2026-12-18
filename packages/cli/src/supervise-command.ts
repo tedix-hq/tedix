@@ -55,8 +55,10 @@ On a Mac with the Tedix app, the app runs tedix host-agent itself while it is
 open and removes the LaunchAgent; install is for Macs without the app.
   tedix host-agent runners [--json]
                               List the runners it keeps running (table in a terminal)
-  tedix host-agent runners disable|enable|remove|restart <key>
-                              Change one runner; the host agent applies it at its next check
+  tedix host-agent runners disable|enable|remove <key>
+                               Change one runner; the host agent applies it at its next check
+  tedix host-agent runners restart <key> [--require-running]
+                               Ask one runner to restart; with the flag, fail if it cannot be verified as running
   tedix host-agent activity [--json]
                               Show today's live deployments and recent routing decisions
 
@@ -121,14 +123,18 @@ export async function runHostAgentCommand(args: string[]): Promise<number> {
 		const operands = rest.filter((arg) => arg !== "--json");
 		if (!operands.length) return listRunners(env, { json });
 		const [verb, key, ...extra] = operands;
+		const requireRunning =
+			verb === "restart" &&
+			extra.length === 1 &&
+			extra[0] === "--require-running";
 		if (
 			["disable", "enable", "remove", "restart"].includes(verb!) &&
 			key &&
-			!extra.length
+			(!extra.length || requireRunning)
 		)
-			return changeRunner(env, verb as RunnerVerb, key);
+			return changeRunner(env, verb as RunnerVerb, key, { requireRunning });
 		console.error(
-			"Usage: tedix host-agent runners [--json] | disable|enable|remove|restart <key>",
+			"Usage: tedix host-agent runners [--json] | disable|enable|remove <key> | restart <key> [--require-running]",
 		);
 		return 1;
 	}
