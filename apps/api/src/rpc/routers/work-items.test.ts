@@ -473,6 +473,21 @@ describe("tedi Work stewardship", () => {
 			[`${role}Id`]: "tedi-nova",
 		});
 	}
+	it.each(["accountableOwner", "steward"] as const)(
+		"lets the tedi %s cancel its own proposal",
+		async (role) => {
+			const item = await ownedItem(role);
+			expect(item.disposition).toBe("proposed");
+			await expect(
+				client("tedi").cancel({ id: item.id }),
+			).resolves.toMatchObject({ disposition: "cancelled" });
+			expect(
+				sql(
+					"SELECT actor_type, actor_id FROM work_events WHERE work_item_id=? AND event_type='work.cancelled'",
+				).get(item.id),
+			).toMatchObject({ actor_type: "tedi", actor_id: "tedi-nova" });
+		},
+	);
 	it("lets a verified steward accept routine stewardship Work without a separate acceptance scope", async () => {
 		const item = await ownedItem("steward");
 		await client("owner").updateSpecification({

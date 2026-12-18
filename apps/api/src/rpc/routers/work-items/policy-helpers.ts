@@ -422,6 +422,7 @@ export async function workItemStewardActor(
 	item: WorkItem,
 	action: "specification" | "completion" | "cancellation",
 	reason?: string,
+	{ allowOwnedProposal = false } = {},
 ) {
 	if (item.orgId !== requireOrgId(context))
 		throw createError(ErrorCodes.FORBIDDEN, "Access denied to this Work Item");
@@ -502,6 +503,14 @@ export async function workItemStewardActor(
 		}
 	}
 	if (actor.type === "tedi") {
+		if (
+			(action !== "cancellation" ||
+				(allowOwnedProposal && item.disposition === "proposed")) &&
+			((item.accountableOwnerType === "tedi" &&
+				item.accountableOwnerId === actor.id) ||
+				(item.stewardType === "tedi" && item.stewardId === actor.id))
+		)
+			return actor;
 		if (action === "cancellation") {
 			const project = item.projectId
 				? await getProjectByIdForOrganization(
@@ -518,12 +527,6 @@ export async function workItemStewardActor(
 			)
 				return actor;
 		} else if (
-			(item.accountableOwnerType === "tedi" &&
-				item.accountableOwnerId === actor.id) ||
-			(item.stewardType === "tedi" && item.stewardId === actor.id)
-		)
-			return actor;
-		else if (
 			action === "specification" &&
 			item.projectId &&
 			(

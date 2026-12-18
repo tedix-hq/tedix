@@ -181,15 +181,23 @@ export const cancelFactoryWorkItemProcedure = factoryOs.cancel.handler(
 			workItem,
 			"cancellation",
 			input.reason,
+			{ allowOwnedProposal: true },
 		);
+		if (
+			input.hygiene &&
+			input.hygiene.expectedWorkItemVersion !== workItem.version
+		)
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"Work changed before cancellation",
+			);
 		try {
 			return await cancelWorkItem(context.db, {
 				orgId: workItem.orgId,
 				workItemId: workItem.id,
 				actor,
 				reason: input.reason,
-				expectedWorkItemVersion:
-					input.hygiene?.expectedWorkItemVersion ?? workItem.version,
+				expectedWorkItemVersion: workItem.version,
 				hygiene: input.hygiene,
 				cancelledAt: new Date().toISOString(),
 			});
