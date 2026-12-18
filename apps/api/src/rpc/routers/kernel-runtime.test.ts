@@ -471,6 +471,43 @@ describe("kernel runtime router: core", () => {
 		expect(db.runs).toHaveLength(1);
 	});
 
+	it("returns a server error when steering a Home run without a kernel binding", async () => {
+		const db = createKernelRuntimeDb();
+		const runId = "steering-no-kernel";
+		db.runs.push(
+			normalizeKernelRuntimeRunInsert({
+				id: runId,
+				organizationId: ORG_ID,
+				conversationId: "home:steering-no-kernel",
+				status: "running",
+			}),
+		);
+		const client = createKernelRuntimeClient(createContext(db));
+		await expect(
+			client.steerRun({ runId, instruction: "Change direction" }),
+		).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
+	});
+
+	it("returns CONFLICT when the delegated conversation is not ready for steering", async () => {
+		const db = createKernelRuntimeDb();
+		const runId = "steering-child-not-ready";
+		db.runs.push(
+			normalizeKernelRuntimeRunInsert({
+				id: runId,
+				organizationId: ORG_ID,
+				conversationId: "home:steering-child-not-ready",
+				status: "running",
+				delegatedTediId: "tedi-cto",
+				childRunId: "steering-child",
+				childConversationId: null,
+			}),
+		);
+		const client = createKernelRuntimeClient(createContext(db));
+		await expect(
+			client.controlRunSteering({ runId, action: "inspect" }),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+	});
+
 	it("returns CONFLICT when cancelling or steering a terminal Home run", async () => {
 		const runId = "home-terminal";
 		const db = createKernelRuntimeDb();

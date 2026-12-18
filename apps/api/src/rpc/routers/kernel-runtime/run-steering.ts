@@ -89,7 +89,7 @@ export async function controlHomeRunSteering(
 		.KERNEL;
 	if (!kernel)
 		throw createError(
-			ErrorCodes.CONFLICT,
+			ErrorCodes.INTERNAL_SERVER_ERROR,
 			"Home runtime is unavailable for steering",
 		);
 	const input: RuntimeRunSteeringInput = {
