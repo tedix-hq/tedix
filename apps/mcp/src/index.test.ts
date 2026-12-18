@@ -633,7 +633,7 @@ it.each([
 	},
 );
 
-it("answers a timed-out grant check for a read from a recent allow, never for a write", async () => {
+it("keeps a cold grant check alive and refreshes the verified selection off the read path", async () => {
 	const grant =
 		await vi.importActual<typeof import("./human-mcp-grant")>(
 			"./human-mcp-grant",
@@ -656,87 +656,18 @@ it("answers a timed-out grant check for a read from a recent allow, never for a 
 			gatewaySlug: "fixture",
 		},
 	];
-	let answer: object = {
-		allowed: true,
-		consentRevision: "fixture-revision",
-		organizations,
-		effectiveScopes: ["mcp:apps.read"],
-	};
-	const fetch = vi.fn(async () => Response.json({ json: answer }));
-	const env = createEnv({ API_SERVICE: { fetch } });
-	const resolve = (isReadOnlyCall: () => Promise<boolean>) =>
-		grant.resolveHumanMcpSelection(payload, env, {
-			audience,
-			mcpServerId: "fixture-resource",
-			multiOrganization: true,
-			isReadOnlyCall,
-		});
-	expect((await resolve(async () => true)).ok).toBe(true);
-
-	answer = { allowed: false, reason: "provider_timeout", organizations: [] };
-	const read = await resolve(async () => true);
-	expect(read).toMatchObject({
-		ok: true,
-		selection: { consentRevision: "fixture-revision", organizations },
-	});
-
-	const write = await resolve(async () => false);
-	if (write.ok) throw new Error("A write used a cached grant");
-	const response = grant.humanMcpGrantFailureResponse(
-		write,
-		new URL(audience).hostname,
-	);
-	expect(response.status).toBe(503);
-	expect(response.headers.get("Retry-After")).toBe("5");
-
-	const now = Date.now();
-	const clock = vi.spyOn(Date, "now").mockReturnValue(now + 6 * 60_000);
-	try {
-		const stale = await resolve(async () => true);
-		expect(stale).toMatchObject({ ok: false, reason: "provider_timeout" });
-	} finally {
-		clock.mockRestore();
-	}
-});
-
-it("answers a read from a recent allow when the API is slow, and still waits for a write", async () => {
-	const grant =
-		await vi.importActual<typeof import("./human-mcp-grant")>(
-			"./human-mcp-grant",
+	const cold = Promise.withResolvers<Response>();
+	const refresh = Promise.withResolvers<Response>();
+	const fetch = vi
+		.fn()
+		.mockReturnValueOnce(cold.promise)
+		.mockReturnValueOnce(refresh.promise)
+		.mockImplementation(async () =>
+			Response.json({
+				json: { allowed: false, reason: "provider_timeout", organizations: [] },
+			}),
 		);
-	const audience = "https://connect.mcp.tedix.dev/mcp";
-	const payload = {
-		sub: "fixture-slow-user",
-		iss: "https://auth.example.test",
-		exp: 2000000000,
-		aud: audience,
-		token_type: "access_token",
-		azp: "fixture-client",
-		dci: "fixture-consent",
-		scope: "mcp:apps.read",
-	};
-	const organizations = [
-		{
-			organizationId: "fixture-org",
-			descopeTenantId: "fixture-tenant",
-			gatewaySlug: "fixture",
-		},
-	];
-	let slow = false;
-	const fetch = vi.fn(() =>
-		slow
-			? new Promise<Response>(() => {})
-			: Promise.resolve(
-					Response.json({
-						json: {
-							allowed: true,
-							consentRevision: "fixture-revision",
-							organizations,
-							effectiveScopes: ["mcp:apps.read"],
-						},
-					}),
-				),
-	);
+	const deferred: Promise<unknown>[] = [];
 	const env = createEnv({ API_SERVICE: { fetch } });
 	const resolve = (readOnly: boolean) =>
 		grant.resolveHumanMcpSelection(payload, env, {
@@ -744,32 +675,57 @@ it("answers a read from a recent allow when the API is slow, and still waits for
 			mcpServerId: "fixture-resource",
 			multiOrganization: true,
 			isReadOnlyCall: async () => readOnly,
+			waitUntil: (promise) => deferred.push(promise),
 			maxBudgetMs: 3_300,
 		});
-	expect((await resolve(true)).ok).toBe(true);
+	const allowed = {
+		allowed: true,
+		consentRevision: "fixture-revision",
+		organizations,
+		effectiveScopes: ["mcp:apps.read"],
+	};
 
 	vi.useFakeTimers();
 	try {
-		slow = true;
-		const read = resolve(true);
-		await vi.advanceTimersByTimeAsync(1_500);
-		await expect(read).resolves.toMatchObject({
-			ok: true,
-			selection: { consentRevision: "fixture-revision", organizations },
+		const first = resolve(true);
+		await vi.advanceTimersByTimeAsync(3_300);
+		await expect(first).resolves.toMatchObject({
+			ok: false,
+			reason: "grant_check_timeout",
 		});
+		expect(deferred).toHaveLength(1);
+		cold.resolve(Response.json({ json: allowed }));
+		await Promise.all(deferred.splice(0));
+		await vi.advanceTimersByTimeAsync(5_000);
+
+		const cached = {
+			ok: true,
+			selection: { organizations, allowedTools: null },
+		};
+		await expect(resolve(true)).resolves.toMatchObject(cached);
+		await expect(resolve(true)).resolves.toMatchObject(cached);
+		expect(deferred).toHaveLength(1);
 
 		const write = resolve(false);
-		await vi.advanceTimersByTimeAsync(1_500);
-		let settled = false;
-		void write.then(() => {
-			settled = true;
-		});
-		await vi.advanceTimersByTimeAsync(0);
-		expect(settled).toBe(false);
-		await vi.advanceTimersByTimeAsync(1_800);
+		await vi.advanceTimersByTimeAsync(3_300);
 		await expect(write).resolves.toMatchObject({
 			ok: false,
 			reason: "grant_check_timeout",
+		});
+		expect(fetch).toHaveBeenCalledTimes(2);
+
+		refresh.resolve(
+			Response.json({ json: { ...allowed, allowedTools: ["fixture-read"] } }),
+		);
+		await Promise.all(deferred.splice(0));
+		await expect(resolve(true)).resolves.toMatchObject({
+			ok: true,
+			selection: { allowedTools: ["fixture-read"] },
+		});
+		await vi.advanceTimersByTimeAsync(5 * 60_000);
+		await expect(resolve(true)).resolves.toMatchObject({
+			ok: false,
+			reason: "provider_timeout",
 		});
 	} finally {
 		vi.useRealTimers();

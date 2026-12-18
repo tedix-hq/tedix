@@ -32,13 +32,9 @@ type HumanMcpSelectionConfig = {
 	multiOrganization?: boolean;
 	/** Explicit organization routing target; loads that membership only. */
 	targetOrganization?: string;
-	/**
-	 * Resolves true only for a call to a tool known to be read-only. It lets a
-	 * check that gets no decision in time (provider timeout, slow or failed API
-	 * call) fall back to a recent allow for the same grant; a write keeps
-	 * failing closed.
-	 */
+	/** Only a call to a tool known to be read-only may use a cached grant. */
 	isReadOnlyCall?: () => Promise<boolean>;
+	waitUntil?: (promise: Promise<unknown>) => void;
 	/**
 	 * Longest the whole check may take. A call that must reach its tool by a
 	 * deadline gets its answer, a retryable `grant_check_timeout`, before it.
@@ -46,36 +42,21 @@ type HumanMcpSelectionConfig = {
 	maxBudgetMs?: number;
 };
 
-/** How long an earlier allow may stand in for an unanswered check of a read. */
-const GRANT_FALLBACK_MAX_AGE_MS = 5 * 60_000;
-/**
- * A read with a recent allow waits this long for the API, not the whole budget.
- * A warm API answers in well under a second (p99 1 s); a cold API isolate needs
- * two to three seconds to load, which left the read no time for the rest of
- * its pre-tool stages.
- */
-const GRANT_READ_FALLBACK_AFTER_MS = 1_500;
-const GRANT_FALLBACK_MAX_ENTRIES = 200;
-const lastAllowedSelections = new Map<
-	string,
-	{ at: number; selection: MultiOrgMcpSelection }
->();
+const GRANT_REVALIDATE_MS = 5_000;
+const GRANT_MAX_AGE_MS = 5 * 60_000;
+const GRANT_MAX_ENTRIES = 200;
 
-function rememberAllowedSelection(
-	key: string,
-	selection: MultiOrgMcpSelection,
-): void {
-	lastAllowedSelections.delete(key);
-	lastAllowedSelections.set(key, { at: Date.now(), selection });
-	while (lastAllowedSelections.size > GRANT_FALLBACK_MAX_ENTRIES)
-		lastAllowedSelections.delete(lastAllowedSelections.keys().next().value!);
-}
+type GrantCacheEntry = {
+	selection?: MultiOrgMcpSelection;
+	verifiedAt: number;
+	refreshAfter: number;
+	refreshing?: true;
+	lastDecision: number;
+};
+const grantCache = new WeakMap<Fetcher, Map<string, GrantCacheEntry>>();
+let checkSequence = 0;
 
-/**
- * Accept only a human token for this one resource, then resolve its signed
- * selected tenant IDs through the API's live consent and membership check.
- * The gateway discards the decision as soon as the check succeeds.
- */
+/** Validate a human token's signed selection against the grant ledger. */
 export async function validateHumanMcpSelection(
 	payload: JWTPayload,
 	env: CloudflareEnv,
@@ -244,7 +225,9 @@ export async function resolveHumanMcpSelection(
 		!config.multiOrganization &&
 		(tenantIds.length !== 1 ||
 			payload.dct !== tenantIds[0] ||
-			(config.tenantId && tenantIds[0] !== config.tenantId));
+			(config.tenantId !== undefined &&
+				config.tenantId !== "" &&
+				tenantIds[0] !== config.tenantId));
 	if (!inherit && singleOrganizationMismatch(selected as unknown[]))
 		return invalid("token_claims_invalid");
 	const input = {
@@ -267,69 +250,145 @@ export async function resolveHumanMcpSelection(
 			? { targetOrganization: config.targetOrganization }
 			: {}),
 	};
-	const grantKey = JSON.stringify([config.audience, input]);
 	const started = Date.now();
 	const deadline =
 		started +
 		Math.min(HUMAN_MCP_GRANT_BUDGET_MS, config.maxBudgetMs ?? Infinity);
-	const recent = lastAllowedSelections.get(grantKey);
-	const standIn =
-		recent &&
-		Date.now() - recent.at <= GRANT_FALLBACK_MAX_AGE_MS &&
+	const waitUntil = config.waitUntil;
+	const grantKey = JSON.stringify([
+		config.audience,
+		config.multiOrganization === true,
+		config.tenantId,
+		payload.iss,
+		payload.dct,
+		input,
+	]);
+	let cache = grantCache.get(env.API_SERVICE);
+	if (waitUntil && !cache) {
+		cache = new Map();
+		grantCache.set(env.API_SERVICE, cache);
+	}
+	const cacheable =
+		waitUntil && !scopes.includes("platform:admin") ? cache : undefined;
+	let entry = cacheable?.get(grantKey);
+	if (cacheable && !entry) {
+		entry = { verifiedAt: 0, refreshAfter: 0, lastDecision: 0 };
+		cacheable.set(grantKey, entry);
+		if (cacheable.size > GRANT_MAX_ENTRIES)
+			cacheable.delete(cacheable.keys().next().value!);
+	}
+
+	const verify = async (): Promise<HumanMcpSelectionResult> => {
+		const checkedAt = Date.now();
+		const check = ++checkSequence;
+		const isCurrent = () =>
+			entry && cacheable?.get(grantKey) === entry && check > entry.lastDecision;
+		let decision: HumanMcpGrantDecision;
+		try {
+			decision = await getApiClient({
+				serviceFetch: env.API_SERVICE,
+			}).organizations.verifyMultiOrgMcpGrant(input);
+		} catch (error) {
+			if (grantFailureKind(error).startsWith("http_4") && isCurrent())
+				cacheable?.delete(grantKey);
+			throw error;
+		}
+		const result = validateGrantDecision(decision, {
+			inherit,
+			revision,
+			selected,
+			scopes,
+			singleOrganizationMismatch,
+		});
+		if (entry && isCurrent()) {
+			if (result.ok) {
+				entry.selection = result.selection;
+				entry.verifiedAt = checkedAt;
+				entry.refreshAfter = Date.now() + GRANT_REVALIDATE_MS;
+				entry.lastDecision = check;
+			} else if (!result.unavailable) {
+				cacheable?.delete(grantKey);
+			}
+		}
+		return result;
+	};
+
+	if (
+		waitUntil &&
+		entry?.selection &&
+		Date.now() - entry.verifiedAt < GRANT_MAX_AGE_MS &&
 		config.isReadOnlyCall &&
-		(await config.isReadOnlyCall().catch(() => false))
-			? recent.selection
-			: undefined;
-	const standInResult = (
+		(await config.isReadOnlyCall().catch(() => false)) &&
+		cacheable?.get(grantKey) === entry &&
+		Date.now() - entry.verifiedAt < GRANT_MAX_AGE_MS
+	) {
+		const selection = entry.selection;
+		if (!entry.refreshing && Date.now() >= entry.refreshAfter) {
+			const refreshing = entry;
+			refreshing.refreshing = true;
+			const refreshStarted = Date.now();
+			waitUntil(
+				withStepBudget(
+					"human_mcp_grant_refresh",
+					HUMAN_MCP_GRANT_BUDGET_MS,
+					verify(),
+				)
+					.then(
+						(result) => report(result, 1, refreshStarted, "background_refresh"),
+						(error: unknown) =>
+							report(null, 1, refreshStarted, grantFailureKind(error)),
+					)
+					.finally(() => {
+						delete refreshing.refreshing;
+						refreshing.refreshAfter = Date.now() + GRANT_REVALIDATE_MS;
+					}),
+			);
+		}
+		report({ ok: true, selection }, 0, started, "cached_allow");
+		return { ok: true, selection };
+	}
+
+	function report(
+		result: HumanMcpSelectionResult | null,
 		attempts: number,
-		failureKind: string,
-	): HumanMcpSelectionResult | undefined => {
-		// A concurrent check may have invalidated this cached allow.
-		if (!standIn || lastAllowedSelections.get(grantKey) !== recent)
-			return undefined;
+		from: number,
+		failureKind?: string,
+	): void {
 		recordHumanMcpGrantCheck(env, {
 			clientId: input.clientId,
-			durationMs: Date.now() - started,
+			durationMs: Date.now() - from,
 			attempts,
-			outcome: "allowed",
+			outcome: result
+				? result.ok
+					? "allowed"
+					: result.reason
+				: "grant_check_failed",
 			failureKind,
 		});
-		return { ok: true, selection: standIn };
-	};
+	}
+
 	let attempts = 0;
-	let failureKind: string | undefined;
-	let decision: HumanMcpGrantDecision | null = null;
-	// Only a dropped binding fetch is retried, once, inside the same budget.
-	// A 5xx or an unavailable decision means D1 or the provider is busy:
-	// retrying adds load, and the gateway read cache holds that answer for
-	// five seconds anyway. Timeouts and 4xx answers are not retried either.
+	let failureKind: string;
+	// Retry a dropped binding fetch once, within the original request budget.
 	while (true) {
 		attempts += 1;
-		({ decision, failureKind } = await withStepBudget(
-			"human_mcp_grant",
-			Math.max(
-				1,
-				Math.min(
-					deadline - Date.now(),
-					standIn ? GRANT_READ_FALLBACK_AFTER_MS : Infinity,
-				),
-			),
-			Promise.resolve().then(() =>
-				getApiClient({
-					serviceFetch: env.API_SERVICE,
-				}).organizations.verifyMultiOrgMcpGrant(input),
-			),
-		).then(
-			(answer) => ({ decision: answer, failureKind: undefined }),
-			(error: unknown) => ({
-				decision: null,
-				failureKind: grantFailureKind(error),
-			}),
-		));
-		const transient = !decision && failureKind === "fetch_error";
+		const pending = verify();
+		// A cold check can finish after the gateway answers. Keep its I/O in
+		// the originating request so the retry can use the verified result.
+		waitUntil?.(pending.catch(() => {}));
+		try {
+			const result = await withStepBudget(
+				"human_mcp_grant",
+				Math.max(1, deadline - Date.now()),
+				pending,
+			);
+			report(result, attempts, started);
+			return result;
+		} catch (error) {
+			failureKind = grantFailureKind(error);
+		}
 		if (
-			!transient ||
-			standIn ||
+			failureKind !== "fetch_error" ||
 			attempts >= HUMAN_MCP_GRANT_ATTEMPTS ||
 			deadline - Date.now() < GRANT_RETRY_MIN_REMAINING_MS
 		)
@@ -338,52 +397,44 @@ export async function resolveHumanMcpSelection(
 			setTimeout(resolve, 200 + Math.floor(Math.random() * 300)),
 		);
 	}
-	recordHumanMcpGrantCheck(env, {
-		clientId: input.clientId,
-		durationMs: Date.now() - started,
-		attempts,
-		outcome: decision
-			? decision.allowed
-				? "allowed"
-				: decision.reason
-			: "grant_check_failed",
-		failureKind,
+	report(null, attempts, started, failureKind);
+	return {
+		ok: false,
+		unavailable: true,
+		reason:
+			failureKind === "timeout" ? "grant_check_timeout" : "grant_check_failed",
+	};
+}
+
+function validateGrantDecision(
+	decision: HumanMcpGrantDecision,
+	{
+		inherit,
+		revision,
+		selected,
+		scopes,
+		singleOrganizationMismatch,
+	}: {
+		inherit: boolean;
+		revision: unknown;
+		selected: unknown;
+		scopes: readonly string[];
+		singleOrganizationMismatch: (ids: readonly unknown[]) => boolean;
+	},
+): HumanMcpSelectionResult {
+	const invalid = (reason: string): HumanMcpSelectionResult => ({
+		ok: false,
+		unavailable: false,
+		reason,
 	});
-	// The API was unreachable, failed or outlived this request's budget: the
-	// grant was not judged.
-	if (!decision) {
-		// A 4xx answer means the call itself was refused, not that the API was
-		// slow or down.
-		const apiUnanswered =
-			failureKind === "timeout" ||
-			failureKind === "fetch_error" ||
-			failureKind?.startsWith("http_5");
-		const stoodIn = apiUnanswered
-			? standInResult(attempts, `${failureKind}_cached_allow`)
-			: undefined;
-		if (stoodIn) return stoodIn;
-		return {
-			ok: false,
-			unavailable: true,
-			reason:
-				failureKind === "timeout"
-					? "grant_check_timeout"
-					: "grant_check_failed",
-		};
-	}
 	if (!decision.allowed) {
 		const { reason } = decision;
-		if (reason === "provider_timeout") {
-			const stoodIn = standInResult(attempts, "provider_timeout_cached_allow");
-			if (stoodIn) return stoodIn;
-		}
 		if (
 			reason === "provider_unavailable" ||
 			reason === "provider_timeout" ||
 			reason === "grant_store_busy"
 		)
 			return { ok: false, unavailable: true, reason };
-		lastAllowedSelections.delete(grantKey);
 		if (reason === "consent_obsolete" || reason === "provider_consent_missing")
 			return { ok: false, unavailable: false, invalidToken: true, reason };
 		return invalid(reason);
@@ -401,26 +452,21 @@ export async function resolveHumanMcpSelection(
 			: organizationTenants.some(
 					(tenantId) => !(selected as unknown[]).includes(tenantId),
 				))
-	) {
-		lastAllowedSelections.delete(grantKey);
+	)
 		return invalid("selection_mismatch");
-	}
 	const effectiveScopes = decision.effectiveScopes;
 	if (effectiveScopes === undefined)
 		return { ok: false, unavailable: true, reason: "grant_check_failed" };
 	if (
 		effectiveScopes.length === 0 ||
 		effectiveScopes.some((scope) => !scopes.includes(scope))
-	) {
-		lastAllowedSelections.delete(grantKey);
+	)
 		return invalid("scope_missing");
-	}
 	const selection: MultiOrgMcpSelection = {
 		consentRevision,
 		organizations: decision.organizations,
 		effectiveScopes,
 		allowedTools: decision.allowedTools ?? null,
 	};
-	rememberAllowedSelection(grantKey, selection);
 	return { ok: true, selection };
 }

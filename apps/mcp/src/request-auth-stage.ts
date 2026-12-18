@@ -620,6 +620,7 @@ export async function authenticateRequest(
 								request.headers.get("X-Tedix-Organization") ?? undefined,
 							isReadOnlyCall: () =>
 								isReadOnlyToolCall(request, earlyResolvedApp),
+							waitUntil: (promise) => ctx.waitUntil(promise),
 							maxBudgetMs: phaseTimings.preToolBudgetMs(
 								PRE_TOOL_REFUSAL_RESERVE_MS,
 							),

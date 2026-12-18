@@ -111,7 +111,10 @@ export async function verifyHumanMcpGrantStages(
 	// replaced by the last known snapshot; any other failure stays a refusal.
 	let unanswerableOnly = true;
 	const readLedger = async (from: DbClient, label: string) => {
-		const read = async (targetOrganization: string | undefined) => {
+		const read = async (
+			targetOrganization: string | undefined,
+			stage: string,
+		) => {
 			route.snapshotReads++;
 			const state = await readGrantState(label, () =>
 				getMcpConsentVerificationState(from, {
@@ -130,14 +133,15 @@ export async function verifyHumanMcpGrantStages(
 					unanswerableOnly = false;
 				return undefined;
 			});
+			mark(stage);
 			route.membershipsLoaded += state?.memberships.length ?? 0;
 			return state;
 		};
-		const state = await read(input.targetOrganization);
+		const state = await read(input.targetOrganization, label);
 		if (state && narrowed && state.memberships.length !== 1) {
 			narrowed = false;
 			route.broadFallback = true;
-			return read(undefined);
+			return read(undefined, `${label}_multi_org_fallback`);
 		}
 		return state;
 	};

@@ -235,15 +235,15 @@ organization's policy fence presence from the primary. The candidate and
 fallback checks reuse that result for the same organization, avoiding a
 separate API invocation. A missing result still requires the standalone check.
 
-The human grant check (`src/human-mcp-grant.ts`) keeps the last allowed decision
-per grant, 200 entries. Only a `tools/call` of a tool known to be read-only
-(`src/read-only-tool-call.ts`) may use it, only for five minutes, and only when
-the check got no decision: a `provider_timeout`, or an API call that timed out,
-failed to connect or returned 5xx. Such a read waits 1.5 s for the API, not the
-whole budget (a cold API isolate took 2 to 3 s of CPU to load on 17 Dec, and the
-read then had no time left for its other pre-tool stages). Writes and 4xx answers
-cannot use the fallback. A definitive grant denial removes the cached allow for
-that grant.
+The human grant check (`src/human-mcp-grant.ts`) keeps up to 200 verified
+selections per API binding. A call to a known read-only tool can use the
+selection immediately while the gateway refreshes it with `waitUntil` after
+five seconds. Refresh failures keep the last verified selection for up to five
+minutes. A definitive grant denial or a 4xx from the API removes it. Writes and
+tokens with platform administration scope wait for a live check. A cold check
+can finish after the gateway's deadline so a verified result can serve the
+client's next read. The API's `mcp_grant_timing` event measures the ledger
+snapshot, any broader multi-org fallback, and provider facts separately.
 
 ## Slow tool calls
 

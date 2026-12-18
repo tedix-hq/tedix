@@ -165,21 +165,26 @@ describe("multi-organization MCP consent", () => {
 				Response.json({ json: { ...allowed, ...deniedFields } }),
 			);
 		const env = { API_SERVICE: { fetch } } as unknown as CloudflareEnv;
+		const deferred: Promise<unknown>[] = [];
 		const resolve = () =>
 			resolveHumanMcpSelection({ ...payload, dci: `fixture-${reason}` }, env, {
 				...config,
 				isReadOnlyCall: async () => true,
+				waitUntil: (promise) => deferred.push(promise),
 				maxBudgetMs: 500,
 			});
-		await expect(resolve()).resolves.toMatchObject({ ok: true });
-		await expect(resolve()).resolves.toMatchObject({
-			ok: false,
-			unavailable: false,
-			reason,
-		});
 
 		vi.useFakeTimers();
 		try {
+			await expect(resolve()).resolves.toMatchObject({ ok: true });
+			await Promise.all(deferred.splice(0));
+			await vi.advanceTimersByTimeAsync(5_000);
+
+			await expect(resolve()).resolves.toMatchObject({ ok: true });
+			expect(deferred).toHaveLength(1);
+			await Promise.all(deferred.splice(0));
+
+			// A definitive background refusal removes the remembered allow.
 			const read = resolve();
 			await vi.advanceTimersByTimeAsync(500);
 			await expect(read).resolves.toEqual({
