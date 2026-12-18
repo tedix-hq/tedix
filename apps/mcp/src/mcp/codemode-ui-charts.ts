@@ -124,7 +124,7 @@ function findRankedMetricChartCandidate(
 ): ChartCandidate | null {
 	const labelKey = findLabelKey(table.rows);
 	const metricKey = findRankingMetricKey(table.rows);
-	if (!labelKey || !metricKey) return null;
+	if (!labelKey || !metricKey || labelKey === metricKey) return null;
 	const data = table.rows
 		.flatMap((row) => {
 			const label = stringifyChartLabel(row[labelKey]);
