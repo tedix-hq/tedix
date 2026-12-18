@@ -11,6 +11,7 @@ import { createDbQueryClient } from "@tedix/db/query-client";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import { env as workerEnv } from "cloudflare:workers";
 import { retainGadgetExecutionBodies } from "../../services/os-gadget-execution-body-store";
+import { listApprovalRequests } from "@tedix/db/queries/approval-reads";
 import { recordRunArtifact } from "@tedix/db/queries/artifact-writes";
 import * as personalDelegations from "@tedix/db/queries/personal-resource-delegations";
 import * as osWorkspaceResources from "@tedix/db/queries/os-workspaces/resources";
@@ -163,7 +164,8 @@ describe("governed gadget dispatch", () => {
 
 	/** createEnv + a SKILL_RUNTIME binding that records every /run dispatch body. */
 	function governedEnv() {
-		const env = createEnv();
+		const env = createEnv([tediApprovalRequests]);
+		Object.assign(env, { APPROVAL_WORKFLOW: { create: vi.fn() } });
 		const dispatches: Array<Record<string, unknown>> = [];
 		(env as Record<string, unknown>).SKILL_RUNTIME = {
 			fetch: async (_url: unknown, init?: { body?: BodyInit }) => {
@@ -1359,6 +1361,67 @@ describe("governed gadget dispatch", () => {
 		expect(get.mock.calls).toEqual([[cancelled?.workflow_id]]);
 		expect(terminate).toHaveBeenCalledOnce();
 	});
+
+	it.each(["throws", "unbound"] as const)(
+		"denies an app run without leaving a pending approval when workflow creation is %s",
+		async (failure) => {
+			const { env, dispatches } = governedEnv();
+			const { createApprovalRequest } = await vi.importActual<
+				typeof import("@tedix/db/queries/approvals")
+			>("@tedix/db/queries/approvals");
+			const create = vi
+				.fn()
+				.mockRejectedValue(new Error("workflow unavailable"));
+			if (failure === "throws") {
+				mocks.createApprovalRequest.mockImplementationOnce(
+					createApprovalRequest,
+				);
+				Object.assign(env, { APPROVAL_WORKFLOW: { create } });
+			} else {
+				Object.assign(env, { APPROVAL_WORKFLOW: undefined });
+			}
+			const client = governedClient(env);
+			const seeded = await seedRunnableGadget(client);
+			const request = {
+				...seeded,
+				tediId: TEDI_ID,
+				approvalMode: "required" as const,
+				idempotencyKey: "approval-workflow-unavailable",
+			};
+
+			const { execution } = await client.gadgets.run(request);
+			expect(execution).toMatchObject({
+				status: "denied",
+				policyDecision: {
+					reasons: [
+						"The app run could not start because the approval workflow is unavailable.",
+					],
+				},
+				lineage: { approvalRequestId: null, runId: null },
+			});
+			const retry = await client.gadgets.run(request);
+			expect(retry.execution).toEqual(execution);
+			expect(dispatches).toHaveLength(0);
+
+			const { data } = await listApprovalRequests(createDbClient(env.DB), {
+				orgId: "org-1",
+				actionType: "os_gadget_execution",
+			});
+			if (failure === "throws") {
+				expect(create).toHaveBeenCalledOnce();
+				expect(data).toMatchObject([
+					{
+						status: "cancelled",
+						payload: { executionId: execution.id },
+						resolution: execution.policyDecision.reasons[0],
+					},
+				]);
+			} else {
+				expect(mocks.createApprovalRequest).not.toHaveBeenCalled();
+				expect(data).toEqual([]);
+			}
+		},
+	);
 
 	it("parks a policy-ready run when the caller explicitly requires approval", async () => {
 		const { env, dispatches } = governedEnv();

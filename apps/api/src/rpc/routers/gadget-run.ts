@@ -96,6 +96,9 @@ async function requireOwnedTedi(
 	}
 }
 
+const APPROVAL_WORKFLOW_UNAVAILABLE =
+	"The app run could not start because the approval workflow is unavailable.";
+
 /**
  * Park a governed run for human approval as a REAL approval card.
  *
@@ -114,7 +117,10 @@ async function parkGadgetApproval(
 		gadgetName: string;
 		skillSlug: string;
 	},
-): Promise<{ approvalRequestId: string; workflowId: string }> {
+): Promise<{ approvalRequestId: string; workflowId: string } | null> {
+	const workflow = context.env.APPROVAL_WORKFLOW;
+	if (!workflow) return null;
+
 	const id = crypto.randomUUID();
 	const now = new Date();
 	const ttlHours = 72;
@@ -137,7 +143,7 @@ async function parkGadgetApproval(
 		workflowId,
 	});
 	try {
-		await context.env.APPROVAL_WORKFLOW?.create({
+		await workflow.create({
 			id: workflowId,
 			params: {
 				approvalRequestId: id,
@@ -150,6 +156,12 @@ async function parkGadgetApproval(
 		console.error("Failed to start gadget approval workflow", {
 			exception: safeExceptionTopology(error),
 		});
+		await cancelPendingApprovalRequest(context.db, {
+			id,
+			organizationId: params.orgId,
+			resolution: APPROVAL_WORKFLOW_UNAVAILABLE,
+		});
+		return null;
 	}
 	return { approvalRequestId: id, workflowId };
 }
@@ -531,17 +543,21 @@ export const gadgetsRun = runOs.gadgets.run.handler(
 			preflight.status === "needs_approval" ||
 			input.approvalMode === "required"
 		) {
-			const { approvalRequestId, workflowId } = await parkGadgetApproval(
-				context,
-				{
-					executionId,
-					orgId,
-					tediId: input.tediId,
-					gadgetId: gadget.id,
-					gadgetName: gadget.name,
-					skillSlug: executable.slug,
-				},
-			);
+			const parked = await parkGadgetApproval(context, {
+				executionId,
+				orgId,
+				tediId: input.tediId,
+				gadgetId: gadget.id,
+				gadgetName: gadget.name,
+				skillSlug: executable.slug,
+			});
+			if (!parked) {
+				return denyReceipt(
+					[APPROVAL_WORKFLOW_UNAVAILABLE],
+					preflight.decisions,
+				);
+			}
+			const { approvalRequestId, workflowId } = parked;
 			const row = await persistReceipt({
 				...baseReceipt,
 				status: "awaiting_approval",
