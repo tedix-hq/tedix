@@ -47,7 +47,7 @@ export async function createMigratedPGlite(options: PGliteFacadeOptions = {}) {
 	const fixture = await createPGliteFacade(options);
 	for (const migration of readMigrationFiles({
 		migrationsFolder: fileURLToPath(
-			new URL("../../drizzle-pg", import.meta.url),
+			new URL("../../drizzle-pg", import.meta.url).href,
 		),
 	}))
 		for (const ddl of migration.sql) await fixture.engine.exec(ddl);
