@@ -7,6 +7,7 @@ import { schemaDdl } from "../test/schema-ddl";
 import {
 	listToolContractHashesForSchemaSync,
 	listToolIdsForSchemaSync,
+	listToolTypesByAppAndIds,
 	listToolsForScopePreviewByAppIds,
 	listToolsForSchemaSync,
 	listToolsForSchemaSyncScoped,
@@ -141,6 +142,24 @@ describe("listToolIdsForSchemaSync", () => {
 			"list_alpha",
 			"list_bravo",
 		]);
+	});
+});
+
+describe("listToolTypesByAppAndIds", () => {
+	it("excludes both unknown IDs and IDs belonging to another app", async () => {
+		const { db } = await setup([
+			{ id: "owned", toolId: "list_owned" },
+			{ id: "unrequested", toolId: "list_unrequested" },
+			{ id: "outside", toolId: "list_outside", appId: OTHER_APP_ID },
+		]);
+
+		expect(
+			await listToolTypesByAppAndIds(db, APP_ID, [
+				"owned",
+				"outside",
+				"unknown",
+			]),
+		).toEqual([{ id: "owned", toolTypeId: "rpc" }]);
 	});
 });
 

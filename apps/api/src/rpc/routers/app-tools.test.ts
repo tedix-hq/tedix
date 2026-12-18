@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
 	getToolByAppAndToolId: vi.fn(),
 	getToolById: vi.fn(),
 	getToolByIdForOrganization: vi.fn(),
+	listToolTypesByAppAndIds: vi.fn(),
 	listToolsPage: vi.fn(),
 	upsertTool: vi.fn(),
 	deleteTool: vi.fn(),
@@ -43,6 +44,7 @@ vi.mock("@tedix/db/queries/tools", () => ({
 	getToolByAppAndToolId: mocks.getToolByAppAndToolId,
 	getToolById: mocks.getToolById,
 	getToolByIdForOrganization: mocks.getToolByIdForOrganization,
+	listToolTypesByAppAndIds: mocks.listToolTypesByAppAndIds,
 	listToolsPage: mocks.listToolsPage,
 	upsertTool: mocks.upsertTool,
 	deleteTool: mocks.deleteTool,
@@ -380,6 +382,51 @@ describe("app-tools lookup", () => {
 });
 
 describe("app-tools mutation subscription publishes", () => {
+	it("rejects reorder when an ID is absent from the app without updating or publishing", async () => {
+		const { client, context, flush, published, invalidations } = makeHarness();
+		const missingId = "7b0ffb61-ec4f-4fe0-ae6c-aaf82e6dc6eb";
+		const toolIds = [TOOL_UUID, missingId];
+		mocks.listToolTypesByAppAndIds.mockResolvedValue([
+			{ id: TOOL_UUID, toolTypeId: "rpc" },
+		]);
+
+		await expect(
+			client.reorder({ appId: APP_ID, toolIds }),
+		).rejects.toMatchObject({ code: "NOT_FOUND", message: "Tool not found" });
+		await flush();
+
+		expect(mocks.listToolTypesByAppAndIds).toHaveBeenCalledExactlyOnceWith(
+			context.db,
+			APP_ID,
+			toolIds,
+		);
+		expect(mocks.bulkUpdateToolSortOrders).not.toHaveBeenCalled();
+		expect(published).toEqual([]);
+		expect(invalidations).toEqual([]);
+	});
+
+	it("reorders app tools in request order and publishes prompt changes", async () => {
+		const { client, context, flush, published } = makeHarness();
+		const promptId = "7b0ffb61-ec4f-4fe0-ae6c-aaf82e6dc6eb";
+		mocks.listToolTypesByAppAndIds.mockResolvedValue([
+			{ id: TOOL_UUID, toolTypeId: "rpc" },
+			{ id: promptId, toolTypeId: "prompt" },
+		]);
+
+		await expect(
+			client.reorder({ appId: APP_ID, toolIds: [promptId, TOOL_UUID] }),
+		).resolves.toEqual({ success: true, updated: 2 });
+		await flush();
+
+		expect(mocks.bulkUpdateToolSortOrders).toHaveBeenCalledWith(context.db, [
+			{ toolId: promptId, sortOrder: 0 },
+			{ toolId: TOOL_UUID, sortOrder: 1 },
+		]);
+		expect(published.map((event) => event.method)).toContain(
+			"notifications/prompts/list_changed",
+		);
+	});
+
 	it("delete publishes tools + resources list_changed for a non-prompt tool", async () => {
 		const { client, flush, published, invalidations } = makeHarness();
 		mocks.getToolByIdForOrganization.mockResolvedValue(makeToolRow());

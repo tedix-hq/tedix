@@ -148,6 +148,19 @@ export async function getToolsByAppId(
 		.orderBy(asc(appTools.sortOrder), asc(appTools.createdAt));
 }
 
+export async function listToolTypesByAppAndIds(
+	db: DbClient,
+	appId: string,
+	toolIds: readonly string[],
+) {
+	if (toolIds.length === 0) return [];
+	const appTools = coreTable(db, schemaAppTools);
+	return db
+		.select({ id: appTools.id, toolTypeId: appTools.toolTypeId })
+		.from(appTools)
+		.where(and(eq(appTools.appId, appId), anyIds(db, appTools.id, toolIds)));
+}
+
 /**
  * Held upstream changes for one app, ordered by tool name. `limit` bounds a
  * display read; the approval writer omits it because its card covers them all.

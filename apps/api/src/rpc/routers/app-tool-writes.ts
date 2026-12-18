@@ -6,6 +6,7 @@ import {
 	deleteTool,
 	getToolByAppAndToolId,
 	getToolById,
+	listToolTypesByAppAndIds,
 	toggleToolEnabled,
 	upsertTool,
 } from "@tedix/db/queries/tools";
@@ -554,20 +555,10 @@ export const reorderAppTools = authedAppToolsOs.reorder
 
 		const { orgId, app } = await requireAppContext(db, context, appId);
 
-		// Verify all tools exist and belong to the app
-		let promptListChanged = false;
-		for (const toolId of toolIds) {
-			const tool = await getToolById(db, toolId);
-			if (!tool) {
-				throw createError(ErrorCodes.NOT_FOUND, `Tool ${toolId} not found`);
-			}
-			if (tool.appId !== appId) {
-				throw createError(
-					ErrorCodes.FORBIDDEN,
-					`Tool ${toolId} does not belong to this app`,
-				);
-			}
-			if (tool.toolTypeId === "prompt") promptListChanged = true;
+		const uniqueToolIds = [...new Set(toolIds)];
+		const tools = await listToolTypesByAppAndIds(db, app.id, uniqueToolIds);
+		if (tools.length !== uniqueToolIds.length) {
+			throw createError(ErrorCodes.NOT_FOUND, "Tool not found");
 		}
 
 		// Build updates array with new sort orders
@@ -577,7 +568,12 @@ export const reorderAppTools = authedAppToolsOs.reorder
 		}));
 
 		await bulkUpdateToolSortOrders(db, updates);
-		publishToolInventoryEventsSoon(context, app, orgId, promptListChanged);
+		publishToolInventoryEventsSoon(
+			context,
+			app,
+			orgId,
+			tools.some((tool) => tool.toolTypeId === "prompt"),
+		);
 
 		return {
 			success: true as const,
