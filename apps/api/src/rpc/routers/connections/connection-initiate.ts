@@ -366,12 +366,6 @@ export const initiateConnection = authedOs.initiateConnection
 				);
 			}
 			const state = crypto.randomUUID();
-			// `getAdaptiveConnectUrl` throws a plain Error when Descope rejects the
-			// connect call. Letting that escape produces an unshaped 500 that the
-			// oRPC client cannot decode ("Malformed Orpc Error Response"), so the
-			// operator sees no reason at all — only that Connect failed. Convert it
-			// the way `requestAdaptiveConnect` already does, so the actual Descope
-			// status and message reach the caller.
 			let url: string;
 			try {
 				({ url } = await getAdaptiveConnectUrl(
@@ -413,7 +407,7 @@ export const initiateConnection = authedOs.initiateConnection
 				});
 				throw createError(
 					ErrorCodes.BAD_GATEWAY,
-					`Adaptive Connect failed for ${input.appId}: ${message} [token ${JSON.stringify(tokenShape)}]`,
+					`Could not start connecting ${input.appId}. Try again.`,
 				);
 			}
 			console.log(`[Connections] Initiated connection: appId=${input.appId}`);

@@ -2,8 +2,10 @@ import { createRouterClient } from "@orpc/server";
 import * as providers from "@tedix/auth/connection-providers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { userContext } from "../test-context";
+import { initiateConnection } from "./connections/connection-initiate";
 import { resolveAdaptiveConnectUserToken } from "./connections/connection-tenant-resolution";
 import { adaptiveConnect } from "./connections/provider-management";
+import * as registration from "./connections/provider-registration";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -36,6 +38,57 @@ it("keeps Adaptive Connect upstream error details out of the response", async ()
 	expect(log).toHaveBeenCalledWith(
 		"[Connections] Adaptive Connect failed",
 		expect.objectContaining({ message: upstreamMessage }),
+	);
+});
+
+it("keeps connection initiation diagnostics in the server log", async () => {
+	const upstreamMessage = "Descope internal error";
+	const claims = { iss: "https://issuer.example", aud: ["test"], exp: 1 };
+	const token = `eyJhbGciOiJIUzI1NiJ9.${btoa(JSON.stringify(claims)).replace(/=+$/, "")}.test`;
+	vi.spyOn(registration, "collectReferencedProviders").mockResolvedValue({
+		references: new Map(),
+		complete: true,
+		personalAccountReferences: new Map(),
+		ids: new Set(["example"]),
+		credentialProfiles: new Map(),
+		connectionScopes: new Map(),
+		toolCapabilities: new Map(),
+		toolCapabilitiesComplete: new Map(),
+	});
+	vi.spyOn(registration, "loadExistingStaticOAuthProvider").mockResolvedValue(
+		null,
+	);
+	vi.spyOn(providers, "getAdaptiveConnectUrl").mockRejectedValue(
+		new Error(upstreamMessage),
+	);
+	const log = vi.spyOn(console, "error").mockImplementation(() => {});
+	const client = createRouterClient(
+		{ initiateConnection },
+		{
+			context: userContext({
+				permissions: ["apps:read"],
+				headers: { Cookie: `DS=${token}` },
+			}),
+		},
+	);
+
+	await expect(
+		client.initiateConnection({ appId: "example", scopes: ["read"] }),
+	).rejects.toMatchObject({
+		code: "BAD_GATEWAY",
+		message: "Could not start connecting example. Try again.",
+	});
+	expect(log).toHaveBeenCalledWith(
+		"[Connections] Adaptive Connect failed",
+		expect.objectContaining({
+			message: upstreamMessage,
+			tokenShape: {
+				iss: claims.iss,
+				aud: claims.aud,
+				expired: true,
+				expiresInSeconds: expect.any(Number),
+			},
+		}),
 	);
 });
 
