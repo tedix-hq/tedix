@@ -66,6 +66,8 @@ vi.mock("../rpc/routers/learning-feedback", () => ({
 		model: "model",
 		listInteractions: "history",
 	},
+}));
+vi.mock("../rpc/routers/learning-feedback-scope", () => ({
 	resolveLearningActor: () => ({ actorType: "user", actorId: "river" }),
 }));
 vi.mock("../rpc/routers/user-settings", () => ({

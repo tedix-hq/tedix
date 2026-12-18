@@ -9,14 +9,14 @@ import { LOCAL_DEMO_PROJECT_ID } from "@tedix/auth/local-demo";
 import { createRouterClient } from "@orpc/server";
 import { userContext, apiKeyContext } from "../test-context";
 import { describe, expect, it } from "vite-plus/test";
+import { learningFeedbackContractRouter } from "./learning-feedback";
 import {
 	canAccessLearningEvent,
 	isHumanLearningReviewer,
 	learningScopeCanNominateSubject,
 	resolveLearningActor,
 	resolveLearningScope,
-	learningFeedbackContractRouter,
-} from "./learning-feedback";
+} from "./learning-feedback-scope";
 
 describe("learning feedback identity and scope", () => {
 	it("acknowledges local exposure without storing it and still requires a person", async () => {

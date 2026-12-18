@@ -31,10 +31,8 @@ import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import { workInteractionsContractRouter } from "../rpc/routers/work-interactions";
 import { workApprovalsContractRouter } from "../rpc/routers/work-approvals";
 import { tediApprovalsContractRouter } from "../rpc/routers/tedi-approvals";
-import {
-	learningFeedbackContractRouter,
-	resolveLearningActor,
-} from "../rpc/routers/learning-feedback";
+import { learningFeedbackContractRouter } from "../rpc/routers/learning-feedback";
+import { resolveLearningActor } from "../rpc/routers/learning-feedback-scope";
 import { stableAuditSample } from "@tedix/api-contract/utils/factory-class-autonomy";
 import { factoryCardDelivery } from "@tedix/api-contract/utils/decision-class-policy";
 import { osWorkspacesContractRouter } from "../rpc/routers/os-workspaces";

@@ -29,10 +29,8 @@ import {
 } from "@tedix/api-contract/utils/focus-feed";
 import { type BaseContext } from "../rpc/orpc";
 import { workInteractionsContractRouter } from "../rpc/routers/work-interactions";
-import {
-	learningFeedbackContractRouter,
-	resolveLearningActor,
-} from "../rpc/routers/learning-feedback";
+import { learningFeedbackContractRouter } from "../rpc/routers/learning-feedback";
+import { resolveLearningActor } from "../rpc/routers/learning-feedback-scope";
 import {
 	factoryClassStanding,
 	factoryStandingSentence,
