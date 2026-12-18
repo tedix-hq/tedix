@@ -44,6 +44,14 @@ function entry(
 
 // No raw input/output metadata: these handlers carry credentials, consent,
 // subscription endpoints and key material. Only stable resource identifiers leave them.
+export const ORGANIZATION_PURPOSE_AUDIT: OsAuditRegistry = {
+	createRevision: entry(
+		actions.purposeCharterRevised,
+		"purpose_charter",
+		outputId,
+	),
+};
+
 export const ORGANIZATION_SECRETS_AUDIT: OsAuditRegistry = {
 	set: entry(actions.secretSet, "organization_secret", outputId),
 	delete: entry(

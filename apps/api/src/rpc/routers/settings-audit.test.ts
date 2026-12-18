@@ -4,8 +4,10 @@ import { createDbClient } from "@tedix/db/client";
 import { apps } from "@tedix/db/schema/apps";
 import { auditEvents } from "@tedix/db/schema/audit-events";
 import { apiKeys } from "@tedix/db/schema/api-keys";
+import { organizationPurposeCharters } from "@tedix/db/schema/organization-purpose";
 import { organizationSecrets } from "@tedix/db/schema/organization-secrets";
 import { organizations } from "@tedix/db/schema/organizations";
+import { tediObjectives } from "@tedix/db/schema/tedi-objectives";
 import {
 	appSecrets,
 	mcpToolApprovalGrants,
@@ -21,6 +23,7 @@ import {
 	setActionTypeOptIn,
 	setOrganizationAutoApproval,
 } from "./mcp-governance-opt-ins";
+import { organizationPurposeContractRouter } from "./organization-purpose";
 import { organizationSecretsContractRouter } from "./organization-secrets";
 import {
 	createApiKeyContract,
@@ -73,6 +76,43 @@ vi.mock("../../lib/human-mcp-consent", () => ({
 const org = "00000000-0000-4000-8000-000000000001";
 
 describe("settings routers persist actor audit rows", () => {
+	it("writes one audit row for the actor and new Purpose Charter revision", async () => {
+		const sqlite = new DatabaseSync(":memory:");
+		try {
+			sqlite.exec("PRAGMA foreign_keys = OFF");
+			sqlite.exec(
+				schemaDdl(auditEvents, organizationPurposeCharters, tediObjectives),
+			);
+			const db = createDbClient(createD1Facade(sqlite));
+			const context = userContext({
+				db,
+				organizationId: org,
+				userId: "person-a",
+				permissions: ["settings:manage"],
+			});
+			const client = createRouterClient(organizationPurposeContractRouter, {
+				context,
+			});
+			const charter = await client.createRevision({
+				purpose: "Help teams coordinate their work.",
+				revisionReason: "Initial charter",
+			});
+
+			expect(await db.select().from(auditEvents)).toMatchObject([
+				{
+					action: "organization.purpose_charter.revised",
+					organizationId: org,
+					actorId: "person-a",
+					actorType: "user",
+					resourceType: "purpose_charter",
+					resourceId: charter.id,
+				},
+			]);
+		} finally {
+			sqlite.close();
+		}
+	});
+
 	it("audits app secret changes and plaintext reveals using only resource IDs", async () => {
 		const sqlite = new DatabaseSync(":memory:");
 		try {

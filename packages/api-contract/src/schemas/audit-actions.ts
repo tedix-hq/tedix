@@ -2,6 +2,7 @@
 export const SETTINGS_AUDIT_ACTIONS = {
 	secretSet: "organization.secret.set",
 	secretDeleted: "organization.secret.deleted",
+	purposeCharterRevised: "organization.purpose_charter.revised",
 	appSecretSet: "os.app_secret.set",
 	appSecretDeleted: "os.app_secret.deleted",
 	appSecretRevealed: "os.app_secret.revealed",

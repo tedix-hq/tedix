@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { organizationPurposeContract } from "@tedix/api-contract/contracts/organization-purpose";
 import { organizationsContract } from "@tedix/api-contract/contracts/organizations";
 import {
 	appSecretsContract,
@@ -8,6 +9,7 @@ import { roleTemplatesContract } from "@tedix/api-contract/contracts/role-templa
 import { webPushContract } from "@tedix/api-contract/contracts/web-push";
 import {
 	APP_SECRETS_AUDIT,
+	ORGANIZATION_PURPOSE_AUDIT,
 	ORGANIZATION_SECRETS_AUDIT,
 	ORGANIZATION_SETTINGS_AUDIT,
 	ROLE_TEMPLATES_AUDIT,
@@ -108,6 +110,11 @@ const DOMAINS: {
 		registry: ORGANIZATION_SETTINGS_AUDIT,
 	},
 	{
+		name: "organizationPurpose",
+		contract: organizationPurposeContract,
+		registry: ORGANIZATION_PURPOSE_AUDIT,
+	},
+	{
 		name: "organizationSecrets",
 		contract: organizationSecretsContract,
 		registry: ORGANIZATION_SECRETS_AUDIT,
@@ -162,6 +169,7 @@ describe("Tedix OS audit coverage", () => {
 				file,
 				"ORGANIZATION_SETTINGS_AUDIT",
 			]),
+			["organization-purpose", "ORGANIZATION_PURPOSE_AUDIT"],
 			["organization-secrets", "ORGANIZATION_SECRETS_AUDIT"],
 			["app-secrets", "APP_SECRETS_AUDIT"],
 			["role-templates", "ROLE_TEMPLATES_AUDIT"],
