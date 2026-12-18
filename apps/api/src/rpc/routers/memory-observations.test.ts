@@ -4,6 +4,8 @@ import type { BaseContext } from "../orpc";
 const mocks = vi.hoisted(() => ({ list: vi.fn(), consolidate: vi.fn() }));
 vi.mock("@tedix/db/queries/memory-graph/observations", () => ({
 	listMemoryObservations: mocks.list,
+}));
+vi.mock("@tedix/db/queries/memory-graph/consolidation", () => ({
 	consolidateMemory: mocks.consolidate,
 }));
 import {

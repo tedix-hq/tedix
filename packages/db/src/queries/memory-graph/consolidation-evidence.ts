@@ -1,0 +1,187 @@
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import {
+	anyIds,
+	booleanValue,
+	coreStore,
+	jsonRead,
+} from "../../core-store/dialect";
+import type { DbQueryClient } from "../../query-client";
+import type { MemoryFact } from "../../schema/memory-graph";
+import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
+import { prefixedColumns } from "../../utils/select";
+import {
+	consolidationDigest,
+	consolidationStatement,
+	normalizeEvidenceText,
+	readConsolidation,
+} from "./consolidation-format";
+import { observationSql, rawSources } from "./consolidation-sources";
+import { findCitationDependents } from "./fact-citations";
+
+/** Shared recall boundary: held evidence is never injected, even before the next reflection. */
+export async function filterConsolidatedEvidence<
+	T extends { id: string; metadata: MemoryFact["metadata"] },
+>(
+	db: DbQueryClient,
+	tenantScope: TenantScope,
+	rows: T[],
+	prefer = true,
+): Promise<T[]> {
+	const { memoryFacts, factsById } = observationSql(db);
+	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
+	const derived = rows.filter(
+		(row) => row.metadata?.consolidation !== undefined,
+	);
+	if (!derived.length) return rows;
+	const sourceIds = [
+		...new Set(
+			derived.flatMap(
+				(row) =>
+					readConsolidation(row)?.evidence.sources.map((s) => s.id) ?? [],
+			),
+		),
+	];
+	const sources = await db
+		.select(prefixedColumns(memoryFacts, "fact"))
+		.from(factsById)
+		.where(and(rawSources(db, orgId), anyIds(db, memoryFacts.id, sourceIds)));
+	const live = new Map(sources.map((source) => [source.id, source]));
+	const hashes = new Map(
+		await Promise.all(
+			sources.map(
+				async (source) =>
+					[source.id, await consolidationDigest(source.content)] as const,
+			),
+		),
+	);
+	const observationIds = [
+		...new Set(
+			derived.flatMap((row) => readConsolidation(row)?.observationIds ?? []),
+		),
+	];
+	const liveObservations = new Set<string>();
+	{
+		const heads = await db
+			.select(prefixedColumns(memoryFacts, "fact"))
+			.from(factsById)
+			.where(
+				and(
+					eq(memoryFacts.organizationId, orgId),
+					anyIds(db, memoryFacts.id, observationIds),
+					isNull(memoryFacts.validTo),
+					isNull(memoryFacts.archivedAt),
+					sql`${jsonRead(db, memoryFacts.metadata, ["consolidation", "state"])} = 'live'`,
+					sql`${jsonRead(db, memoryFacts.metadata, ["consolidation", "isHistory"], "boolean")} = ${booleanValue(db, false)}`,
+				),
+			);
+		for (const head of heads) liveObservations.add(head.id);
+	}
+	// A newly written conflict must hold cached claims even before its refresh finishes.
+	const conflicted = new Set<string>();
+	{
+		const ids = sourceIds;
+		const conflicts = await db
+			.select({ id: sql<string>`f.id` })
+			.from(
+				coreStore(db) === "postgres"
+					? sql`memory_facts f`
+					: sql`memory_facts f INDEXED BY sqlite_autoindex_memory_facts_1`,
+			)
+			.where(sql`f.organization_id = ${orgId} AND ${anyIds(db, sql`f.id`, ids)} AND EXISTS (
+			SELECT 1 FROM memory_edges edge JOIN memory_facts other ON other.id = CASE WHEN edge.source_fact_id = f.id THEN edge.target_fact_id ELSE edge.source_fact_id END
+			WHERE edge.relation_type = 'contradicts' AND (edge.source_fact_id = f.id OR edge.target_fact_id = f.id)
+			AND other.organization_id = ${orgId} AND other.valid_to IS NULL AND other.archived_at IS NULL)`);
+		for (const conflict of conflicts) conflicted.add(conflict.id);
+	}
+	const eligible = rows.filter((row) => {
+		if (row.metadata?.consolidation === undefined) return true;
+		const meta = readConsolidation(row);
+		return (
+			!!meta &&
+			!("validTo" in row && row.validTo) &&
+			!("archivedAt" in row && row.archivedAt) &&
+			!meta.isHistory &&
+			meta.state === "live" &&
+			"content" in row &&
+			row.content ===
+				consolidationStatement(
+					meta.evidence.sources.flatMap(
+						(citation) => live.get(citation.id) ?? [],
+					),
+					false,
+				) &&
+			(meta.kind === "observation"
+				? meta.observationIds.length === 0
+				: meta.observationIds.length > 0) &&
+			meta.evidence.state === "live" &&
+			meta.evidence.sources.length > 0 &&
+			meta.evidence.supportCount ===
+				new Set(meta.evidence.sources.map((s) => s.id)).size &&
+			meta.observationIds.every((id) => liveObservations.has(id)) &&
+			meta.evidence.sources.every((citation) => {
+				const source = live.get(citation.id);
+				return (
+					source &&
+					source.reviewStatus !== "disputed" &&
+					!conflicted.has(source.id) &&
+					source.tediId === meta.scope.tediId &&
+					source.visibility === meta.scope.visibility &&
+					source.memoryScope === meta.scope.memoryScope &&
+					hashes.get(source.id) === meta.sourceHashes[source.id] &&
+					normalizeEvidenceText(source.content).includes(citation.quote)
+				);
+			})
+		);
+	});
+	if (!prefer) return eligible;
+	const covered = new Set(
+		eligible.flatMap((row) => {
+			const meta = readConsolidation(row);
+			return meta
+				? [...meta.evidence.sources.map((s) => s.id), ...meta.observationIds]
+				: [];
+		}),
+	);
+	return eligible.filter((row) => !covered.has(row.id));
+}
+
+/** Bring a cached summary into the static Home recall set even when only its raw sources ranked. */
+export async function preferConsolidatedFacts(
+	db: DbQueryClient,
+	tenantScope: TenantScope,
+	facts: MemoryFact[],
+	tediId?: string,
+) {
+	const { memoryFacts, factsById } = observationSql(db);
+	const { organizationId: orgId } = normalizeTenantScope(tenantScope);
+	if (!facts.length) return facts;
+	const ids = await findCitationDependents(
+		db,
+		tenantScope,
+		facts.map((fact) => fact.id),
+	);
+	const candidates = await db
+		.select(prefixedColumns(memoryFacts, "fact"))
+		.from(factsById)
+		.where(
+			and(
+				eq(memoryFacts.organizationId, orgId),
+				anyIds(db, memoryFacts.id, ids),
+				inArray(memoryFacts.source, [
+					"consolidation://observation",
+					"consolidation://standing_summary",
+				]),
+				isNull(memoryFacts.validTo),
+				isNull(memoryFacts.archivedAt),
+				sql`(${memoryFacts.visibility} IN ('org', 'shared') OR (${memoryFacts.visibility} = 'private' AND ${memoryFacts.tediId} = ${tediId ?? ""}))`,
+			),
+		)
+		.orderBy(desc(memoryFacts.updatedAt), asc(memoryFacts.id))
+		.limit(50);
+	const merged = new Map(
+		[...candidates.filter((fact) => readConsolidation(fact)), ...facts].map(
+			(fact) => [fact.id, fact],
+		),
+	);
+	return filterConsolidatedEvidence(db, tenantScope, [...merged.values()]);
+}

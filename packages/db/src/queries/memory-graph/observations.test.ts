@@ -10,12 +10,10 @@ import {
 } from "../../schema/memory-entities";
 import { createD1Facade, type SyncSqliteDatabase } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
-import {
-	consolidateMemory,
-	listMemoryObservations,
-	preferConsolidatedFacts,
-	readConsolidation,
-} from "./observations";
+import { consolidateMemory } from "./consolidation";
+import { preferConsolidatedFacts } from "./consolidation-evidence";
+import { readConsolidation } from "./consolidation-format";
+import { listMemoryObservations } from "./observations";
 import { invalidateFact } from "./fact-lifecycle";
 const ORG = "fictional-grove";
 function fixture(

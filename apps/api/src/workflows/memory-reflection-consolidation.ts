@@ -6,7 +6,7 @@ import {
 	expireProbation,
 	promoteFromProbation,
 } from "@tedix/db/queries/memory-graph/fact-lifecycle";
-import { consolidateMemory } from "@tedix/db/queries/memory-graph/observations";
+import { consolidateMemory } from "@tedix/db/queries/memory-graph/consolidation";
 import { backgroundOrganizationMemoryRecorder } from "../services/organization-memory-binding";
 
 export async function consolidateReflectedFacts(

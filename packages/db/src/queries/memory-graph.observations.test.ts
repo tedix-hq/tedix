@@ -13,12 +13,14 @@ import { createD1Facade, type SyncSqliteDatabase } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import {
 	consolidateMemory,
-	filterConsolidatedEvidence,
-	listMemoryObservations,
-	readConsolidation,
-	preferConsolidatedFacts,
 	refreshConsolidatedForFact,
-} from "./memory-graph/observations";
+} from "./memory-graph/consolidation";
+import {
+	filterConsolidatedEvidence,
+	preferConsolidatedFacts,
+} from "./memory-graph/consolidation-evidence";
+import { readConsolidation } from "./memory-graph/consolidation-format";
+import { listMemoryObservations } from "./memory-graph/observations";
 import { invalidateFact } from "./memory-graph/fact-lifecycle";
 import { createEdge } from "./memory-graph/edges";
 import { updateFact } from "./memory-graph/facts";

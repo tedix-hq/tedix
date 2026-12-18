@@ -1,7 +1,7 @@
 import { coreTable } from "../../core-store/client";
 import { anyIds } from "../../core-store/dialect";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
-import { refreshConsolidatedForFact } from "./observations";
+import { refreshConsolidatedForFact } from "./consolidation";
 import { and, eq, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {

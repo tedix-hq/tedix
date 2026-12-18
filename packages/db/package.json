@@ -74,6 +74,7 @@
 		"./queries/personal-agent-outbound/value": "./src/queries/personal-agent-outbound/value.ts",
 		"./queries/work-items/delegation-autonomy": "./src/queries/work-items/delegation-autonomy.ts",
 		"./queries/memory-graph/session-feedback": "./src/queries/memory-graph/session-feedback.ts",
+		"./queries/memory-graph/consolidation": "./src/queries/memory-graph/consolidation.ts",
 		"./queries/memory-graph/observations": "./src/queries/memory-graph/observations.ts",
 		"./queries/memory-graph/memory-adapter": "./src/queries/memory-graph/memory-adapter.ts",
 		"./queries/memory-graph/browse": "./src/queries/memory-graph/browse.ts",

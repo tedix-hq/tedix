@@ -17,11 +17,9 @@ import {
 	getRelatedFactsForFacts,
 	countEdgesForFact,
 } from "./edges";
-import {
-	consolidateMemory,
-	listMemoryObservations,
-	readConsolidation,
-} from "./observations";
+import { consolidateMemory } from "./consolidation";
+import { readConsolidation } from "./consolidation-format";
+import { listMemoryObservations } from "./observations";
 import {
 	lexicalRecall,
 	graphRecall,

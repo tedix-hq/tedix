@@ -6,7 +6,7 @@ import {
 	jsonWrite,
 } from "../../core-store/dialect";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
-import { refreshConsolidatedForFact } from "./observations";
+import { refreshConsolidatedForFact } from "./consolidation";
 import { and, asc, eq, isNull, sql, type SQL } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { memoryFacts as d1MemoryFacts } from "../../schema/memory-graph";

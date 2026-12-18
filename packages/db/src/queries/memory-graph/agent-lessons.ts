@@ -29,7 +29,7 @@ import {
 } from "../../core-store/dialect";
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 
-import { filterConsolidatedEvidence } from "./observations";
+import { filterConsolidatedEvidence } from "./consolidation-evidence";
 
 import {
 	and,

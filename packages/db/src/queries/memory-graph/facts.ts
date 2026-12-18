@@ -5,10 +5,8 @@
 
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 
-import {
-	refreshConsolidatedForFact,
-	filterConsolidatedEvidence,
-} from "./observations";
+import { refreshConsolidatedForFact } from "./consolidation";
+import { filterConsolidatedEvidence } from "./consolidation-evidence";
 
 import type {
 	MemoryFactType,

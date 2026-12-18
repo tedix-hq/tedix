@@ -7,7 +7,7 @@ import { prefixedColumns } from "../../utils/select";
 
 import { type TenantScope, normalizeTenantScope } from "../../tenant-scope";
 
-import { preferConsolidatedFacts } from "./observations";
+import { preferConsolidatedFacts } from "./consolidation-evidence";
 
 import { and, desc, eq, isNull, or } from "drizzle-orm";
 import type { DbClient } from "../../client";

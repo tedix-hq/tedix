@@ -6,7 +6,7 @@ import {
 	jsonType,
 } from "../../core-store/dialect";
 import { recordOwnerInstructionEdges } from "../decision-graph-writers";
-import { refreshConsolidatedForFact } from "./observations";
+import { refreshConsolidatedForFact } from "./consolidation";
 import { hashValue } from "@tedix/agent-governance/hash";
 import type {
 	Actor,

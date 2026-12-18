@@ -1,7 +1,5 @@
-import {
-	consolidateMemory,
-	listMemoryObservations,
-} from "@tedix/db/queries/memory-graph/observations";
+import { consolidateMemory } from "@tedix/db/queries/memory-graph/consolidation";
+import { listMemoryObservations } from "@tedix/db/queries/memory-graph/observations";
 import { FactSchema } from "@tedix/api-contract/schemas/memory-graph";
 import { AUTHZ } from "../../orpc-authorization";
 import { ErrorCodes, createError, type BaseContext } from "../../orpc";
