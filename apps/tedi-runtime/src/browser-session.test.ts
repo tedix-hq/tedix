@@ -250,6 +250,103 @@ assert.equal(
 	"dynamic",
 );
 
+// The Nightly pointer never falls back to Browser Run's cached Markdown.
+{
+	const base = "https://downloads.tedix.dev/desktop/nightly";
+	const latestUrl = `${base}/latest.json`;
+	const current = {
+		schemaVersion: 1,
+		version: "0.1.123-nightly.20261217.7",
+		sourceSha: "4795e4febd59fcbc783f8ff216d7b3e24ad56f8c",
+	};
+	const old = {
+		...current,
+		version: "0.1.123-nightly.20261217.6",
+		sourceSha: "6".repeat(40),
+	};
+	const manifestUrlFor = (version: string) =>
+		`${base}/releases/${version}/manifest.json`;
+	const run = fakeBrowserRun();
+	let browserCalls = 0;
+	run.binding.quickAction = async () => {
+		browserCalls++;
+		return Response.json({ success: true, result: JSON.stringify(old) });
+	};
+	const tools = turn(memoryStore(), run).tools;
+	const gates = {
+		approvalRequired: false,
+		hostnamePolicies: [],
+		enforceTakeover: async () => {},
+		onEgressDenied: async () => {},
+		consumeBudget: () => {},
+		retain: async (result: unknown) => result,
+	};
+	const read = (url = latestUrl, overrides: Partial<typeof gates> = {}) =>
+		governBrowserTools(tools, { ...gates, ...overrides }).browser_markdown!
+			.execute!({ url } as never, {} as never);
+
+	const realFetch = globalThis.fetch;
+	const requests: URL[] = [];
+	let latest = current;
+	let cached = false;
+	try {
+		globalThis.fetch = Object.assign(
+			async (input: RequestInfo | URL, init?: RequestInit) => {
+				const url = new URL(String(input));
+				requests.push(url);
+				assert.equal(init?.cache, "no-store");
+				assert.equal(init?.redirect, "manual");
+				if (url.pathname.endsWith("/latest.json")) {
+					assert.ok(url.searchParams.get("_fresh"));
+					return Response.json(
+						{ ...latest, manifestUrl: manifestUrlFor(latest.version) },
+						{
+							headers: {
+								"cache-control": "no-store",
+								...(cached ? { age: "180", "cf-cache-status": "HIT" } : {}),
+							},
+						},
+					);
+				}
+				assert.equal(url.href, manifestUrlFor(latest.version));
+				return Response.json(current);
+			},
+			realFetch,
+		);
+		const result = (await read()) as Record<string, unknown>;
+		assert.equal(result.status, "verified");
+		assert.equal(result.version, current.version);
+		assert.equal(result.sourceSha, current.sourceSha);
+		assert.equal(result.manifestUrl, manifestUrlFor(current.version));
+
+		latest = old;
+		const mismatch = (await read()) as Record<string, unknown>;
+		assert.equal(mismatch.status, "unverified");
+		assert.match(String(mismatch.reason), /manifest disagree/);
+		assert.equal(mismatch.version, undefined);
+
+		cached = true;
+		const stale = (await read()) as Record<string, unknown>;
+		assert.equal(stale.status, "unverified");
+		assert.match(String(stale.reason), /cache-bypassing/);
+		assert.equal(stale.version, undefined);
+		assert.equal(requests.length, 5);
+		assert.equal(new Set([0, 2, 4].map((i) => requests[i]?.search)).size, 3);
+		assert.equal(browserCalls, 0);
+
+		await assert.rejects(
+			governBrowserTools(tools, { ...gates, hostnamePolicies: allowHttpbin })
+				.browser_markdown!.execute!({ url: latestUrl } as never, {} as never),
+			/Browser egress denied/,
+		);
+		await read("https://example.com/latest.json");
+		assert.equal(browserCalls, 1);
+		assert.equal(requests.length, 5);
+	} finally {
+		globalThis.fetch = realFetch;
+	}
+}
+
 // Every gate still applies to the persistent browser_execute tool.
 {
 	scopes.clear();

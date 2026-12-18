@@ -35,6 +35,7 @@ import {
 	type PersistentBrowserEgress,
 	persistentBrowserEgress,
 } from "./browser-egress-policy";
+import { readDesktopNightlyRelease } from "./desktop-nightly-release";
 
 /** Prefixed to the SDK notice so the model knows a login may be gone. */
 export const BROWSER_RESTARTED_NOTE =
@@ -509,6 +510,12 @@ export function governBrowserTools(
 		const execute = definition.execute;
 		governed[name] = {
 			...definition,
+			...(name === "browser_markdown" &&
+			typeof definition.description === "string"
+				? {
+						description: `${definition.description} For https://downloads.tedix.dev/desktop/nightly/latest.json, check the release verification status before reporting the current Desktop Nightly version. An unverified result has no current version.`,
+					}
+				: {}),
 			...(gates.approvalRequired ? { needsApproval: true } : {}),
 			...(execute
 				? {
@@ -547,7 +554,12 @@ export function governBrowserTools(
 								await gates.onBudgetExhausted?.(name, error.usage);
 								return browserBudgetExhaustedResult(name, error.usage);
 							}
-							const result = await execute(input as never, options as never);
+							const release =
+								name === "browser_markdown"
+									? await readDesktopNightlyRelease(input)
+									: undefined;
+							const result =
+								release ?? (await execute(input as never, options as never));
 							return interactive ? result : gates.retain(result);
 						},
 					}
