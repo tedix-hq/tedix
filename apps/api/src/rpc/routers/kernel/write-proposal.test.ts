@@ -801,6 +801,25 @@ describe("canonical Work creation purpose", () => {
 		).toEqual({ title: "Repair a failed job", workClass: "incident" });
 	});
 
+	it("requires purpose context for prefixed Work creation tools", () => {
+		const prefixedTool = { ...tool, name: "tedix__create_work_items" };
+		const invalid = vi.fn();
+		expect(
+			validateProposedCall(
+				{ toolName: prefixedTool.name, args: { title: "Follow up" } },
+				[prefixedTool],
+				null,
+				invalid,
+			),
+		).toBeNull();
+		expect(invalid).toHaveBeenCalledWith([
+			"objectiveId",
+			"projectId",
+			"parentWorkItemId",
+			"workClass",
+		]);
+	});
+
 	it("stores the schema defaults the gateway fills in before its receipt check", () => {
 		const withDefaults: McpTool = {
 			name: "work.create_work_items",

@@ -544,7 +544,7 @@ export function validateProposedCall(
 		return null;
 	}
 	if (
-		tool.name === "work.create_work_items" &&
+		isWorkCreateTool(tool.name) &&
 		!["objectiveId", "projectId", "parentWorkItemId"].some(
 			(key) => typeof args[key] === "string" && args[key] !== "",
 		) &&
