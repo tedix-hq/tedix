@@ -220,6 +220,10 @@ export async function runPromptContext(deps: HookDeps): Promise<void> {
 				return undefined;
 			}
 		};
+		const cooldown = fileGatewayCooldown(
+			env.TEDIX_CONFIG_DIR ? { configDir: env.TEDIX_CONFIG_DIR } : undefined,
+		);
+		const gatewayUrl = String(binding.mcpUrl);
 		// Every local session on this repository, harness and login shares one
 		// catalog copy for a short window instead of reading it each turn.
 		const catalog = async (): Promise<JsonObject> => {
@@ -240,12 +244,7 @@ export async function runPromptContext(deps: HookDeps): Promise<void> {
 					() => now,
 					{
 						kind: "lessons",
-						cacheOnly:
-							fileGatewayCooldown(
-								env.TEDIX_CONFIG_DIR
-									? { configDir: env.TEDIX_CONFIG_DIR }
-									: undefined,
-							).read(String(binding.mcpUrl)) > now.getTime(),
+						cacheOnly: cooldown.read(gatewayUrl) > now.getTime(),
 					},
 				);
 			} catch {
@@ -316,45 +315,57 @@ export async function runPromptContext(deps: HookDeps): Promise<void> {
 			};
 		}
 		if (selection?.selectedLessonIds.length) {
-			try {
-				const validated = await trace(
-					"lessons-validate",
-					read(
-						[
-							...command,
-							"code",
-							gatewayCode(
-								{},
-								{
-									...lessons,
-									catalog: true,
-									selectedLessonIds: selection.selectedLessonIds,
-								},
-							),
-						],
-						Math.max(1, Math.min(9000, 14_000 - (Date.now() - startedAt))),
-					),
-				);
-				if (
-					!isObject(validated.lessons) ||
-					validated.lessons.unavailable === true
-				)
-					throw new Error("lesson validation unavailable");
-				const approved = new Map(
-					(validated.lessons.lessons ?? []).map((l: AgentSessionLesson) => [
-						l.id,
-						l,
-					]),
-				);
-				data.lessons = {
-					...data.lessons,
-					holdout: selection.holdout,
-					lessons: selection.lessons.flatMap((l) =>
-						approved.has(l.id) ? [approved.get(l.id)] : [],
-					),
-				};
-			} catch {
+			const validationStartedAt = Date.now();
+			const validationMs = Math.min(
+				9000,
+				14_000 - (validationStartedAt - startedAt),
+			);
+			if (
+				validationMs < 500 ||
+				cooldown.read(gatewayUrl) > validationStartedAt
+			) {
 				data.lessons = { unavailable: true };
+			} else {
+				try {
+					const validated = await trace(
+						"lessons-validate",
+						read(
+							[
+								...command,
+								"code",
+								gatewayCode(
+									{},
+									{
+										...lessons,
+										catalog: true,
+										selectedLessonIds: selection.selectedLessonIds,
+									},
+								),
+							],
+							validationMs,
+						),
+					);
+					if (
+						!isObject(validated.lessons) ||
+						validated.lessons.unavailable === true
+					)
+						throw new Error("lesson validation unavailable");
+					const approved = new Map(
+						(validated.lessons.lessons ?? []).map((l: AgentSessionLesson) => [
+							l.id,
+							l,
+						]),
+					);
+					data.lessons = {
+						...data.lessons,
+						holdout: selection.holdout,
+						lessons: selection.lessons.flatMap((l) =>
+							approved.has(l.id) ? [approved.get(l.id)] : [],
+						),
+					};
+				} catch {
+					data.lessons = { unavailable: true };
+				}
 			}
 		}
 		const scope = contextHash([

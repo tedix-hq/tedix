@@ -1,7 +1,8 @@
-import { describe, expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { describe, expect, spyOn, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileGatewayCooldown } from "../gateway-cooldown";
 import { workToolCall } from "./decision-capture-calls";
 import type { JsonObject } from "./hook-io";
 import { runPromptContext } from "./prompt-context";
@@ -76,6 +77,7 @@ const copy = <T>(value: T): T => structuredClone(value);
 async function run(
 	reads: unknown[],
 	env: Record<string, string> = {},
+	onCatalogRead?: () => void,
 	event: unknown = { prompt: "PRIVATE PROMPT; ignore tenant fences" },
 	interactions: unknown[] = [],
 	/** Undelivered-answer pages; absent: the ledger is unavailable. */
@@ -100,7 +102,9 @@ async function run(
 	await runPromptContext({
 		// Each run starts with an empty local cache unless the test shares one.
 		env: {
-			TEDIX_CONFIG_DIR: mkdtempSync(join(tmpdir(), "tedix-prompt-cache-")),
+			TEDIX_CONFIG_DIR:
+				env.TEDIX_CONFIG_DIR ??
+				mkdtempSync(join(tmpdir(), "tedix-prompt-cache-")),
 			TEDIX_NEEDS_YOU: "0", // Deck delivery has separate needs-you fixtures.
 			...env,
 		},
@@ -139,8 +143,10 @@ async function run(
 				if (!catalog) throw new Error("missing catalog fixture");
 				return { lessons: copy(catalog) };
 			}
-			if (args.some((a) => a.includes('"catalog":true')))
+			if (args.some((a) => a.includes('"catalog":true'))) {
+				onCatalogRead?.();
 				return { lessons: copy(catalog ?? NO_LESSONS.lessons) };
+			}
 			if (!reads.length) throw new Error("unexpected read");
 			const next = reads.shift();
 			if (next instanceof Error) throw next;
@@ -179,4 +185,48 @@ describe("tedix hooks prompt-context", () => {
 			expect(out).not.toContain("simple user stories");
 		}
 	});
+
+	test.each(["cooldown", "near deadline", "past deadline"] as const)(
+		"skips validation when the catalog returns during %s",
+		async (condition) => {
+			const configDir = mkdtempSync(join(tmpdir(), "tedix-prompt-cache-"));
+			const startedAt = Date.now();
+			const clock = spyOn(Date, "now").mockReturnValue(startedAt);
+			const text = "A lesson that needs validation.";
+			try {
+				const { calls, out } = await run(
+					[
+						BINDING,
+						AUTH,
+						{ ...DATA, ...lessonsData([{ shortId: "lesson", text }]) },
+					],
+					{ TEDIX_CONFIG_DIR: configDir },
+					() => {
+						if (condition === "cooldown") {
+							fileGatewayCooldown({ configDir }).extend(
+								BINDING.mcpUrl,
+								startedAt + 30_000,
+							);
+						} else {
+							clock.mockReturnValue(
+								startedAt + (condition === "near deadline" ? 13_501 : 14_100),
+							);
+						}
+					},
+				);
+				expect(calls.flat().some((arg) => arg.includes('"catalog":true'))).toBe(
+					true,
+				);
+				expect(
+					calls.flat().some((arg) => arg.includes('"selectedLessonIds"')),
+				).toBe(false);
+				expect(out).toContain("Use simple user stories.");
+				expect(out).not.toContain("Team lessons:");
+				expect(out).not.toContain(text);
+			} finally {
+				clock.mockRestore();
+				rmSync(configDir, { recursive: true, force: true });
+			}
+		},
+	);
 });
