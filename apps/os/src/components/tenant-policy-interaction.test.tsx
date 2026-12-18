@@ -320,6 +320,26 @@ async function reviewProfile(node: HTMLElement) {
 }
 
 describe("policy owner interaction", () => {
+	it("shows loading states in the rules section until the lists load", async () => {
+		const node = mount(<TenantToolPolicies canChange />);
+		const section = node.querySelector(
+			'[aria-label="Rules for connected apps"]',
+		)!;
+		const rulesLoading = '[role="status"][aria-label="Loading tool rules"]';
+		const deletedLoading =
+			'[role="status"][aria-label="Loading deleted rules"]';
+
+		expect(section.querySelector(rulesLoading)).not.toBeNull();
+		expect(section.querySelector(deletedLoading)).not.toBeNull();
+
+		await flush();
+
+		expect(section.querySelector(rulesLoading)).toBeNull();
+		expect(section.querySelector(deletedLoading)).toBeNull();
+		expect(section.textContent).toContain("Saved record");
+		expect(section.textContent).toContain("Deleted rule");
+	});
+
 	it("asks before revoking a rule and keeps it when cancelled", async () => {
 		h.revokeRule.mockResolvedValue({});
 		const node = mount(<TenantToolPolicies canChange />);

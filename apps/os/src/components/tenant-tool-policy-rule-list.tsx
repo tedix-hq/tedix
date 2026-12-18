@@ -10,6 +10,7 @@ import {
 	CollapsibleDefaultTrigger,
 } from "@/components/kumo/collapsible";
 import { Text } from "@/components/kumo/text";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
 import { descriptorMount } from "@/components/tenant-tool-policy-descriptor";
@@ -61,7 +62,11 @@ export function TenantToolPolicyRuleList({
 					replaced; its current status is not shown here.
 				</Text>
 			) : null}
-			{policies.isError ? (
+			{policies.isPending ? (
+				<div role="status" aria-label="Loading tool rules" aria-busy="true">
+					<ListSkeleton />
+				</div>
+			) : policies.isError ? (
 				<LoadError
 					title="Could not load tool rules"
 					error={policies.error}
@@ -186,7 +191,11 @@ export function TenantToolPolicyRuleList({
 					);
 				})}
 			</ul>
-			{deletedPolicies.isError ? (
+			{deletedPolicies.isPending ? (
+				<div role="status" aria-label="Loading deleted rules" aria-busy="true">
+					<ListSkeleton rows={1} />
+				</div>
+			) : deletedPolicies.isError ? (
 				<LoadError
 					title="Could not load deleted rules"
 					error={deletedPolicies.error}
