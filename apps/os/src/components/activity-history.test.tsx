@@ -76,6 +76,66 @@ it("shows skeleton rows while loading, then a retryable error, then the empty hi
 	}
 });
 
+it("keeps workspace decisions visible after a failed refresh and clears the notice on Retry", async () => {
+	const workspaceId = "00000000-0000-4000-8000-000000000001";
+	const notice = "History could not be refreshed. Showing earlier results.";
+	list
+		.mockReset()
+		.mockResolvedValueOnce({
+			data: [
+				{
+					id: "earlier-approval",
+					status: "approved",
+					payload: {},
+					review: { summary: "Create a draft" },
+					createdAt: "2026-09-22T10:00:00Z",
+					expiresAt: "2026-09-22T11:00:00Z",
+				},
+			],
+			pagination: { hasMore: false },
+		})
+		.mockRejectedValueOnce(new Error("History unavailable"))
+		.mockResolvedValueOnce({ data: [], pagination: { hasMore: false } });
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const historyText = () => host.querySelector("ol")?.textContent;
+	vi.useFakeTimers();
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<ActivityHistory tediNames={{}} workspaceId={workspaceId} />
+				</QueryClientProvider>,
+			),
+		);
+		await act(async () => vi.advanceTimersByTimeAsync(1));
+		expect(historyText()).toContain("Create a draft");
+
+		await act(async () => vi.advanceTimersByTimeAsync(15_000));
+		expect(host.textContent).toContain(notice);
+		expect(historyText()).toContain("Create a draft");
+
+		const retry = [...host.querySelectorAll("button")].find(
+			(button) => button.textContent === "Retry",
+		);
+		expect(retry).toBeDefined();
+		await act(async () => retry?.click());
+		await act(async () => vi.advanceTimersByTimeAsync(1));
+		expect(host.textContent).not.toContain(notice);
+		expect(host.textContent).toContain("No decisions in this workspace yet");
+		expect(list).toHaveBeenCalledTimes(3);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		vi.useRealTimers();
+		host.remove();
+	}
+});
+
 it("retries only the failed read when one of two fails", async () => {
 	list
 		.mockReset()

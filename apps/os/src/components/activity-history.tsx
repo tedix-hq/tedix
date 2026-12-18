@@ -349,6 +349,11 @@ export function ActivityHistory({
 	const actionsHidden = readActions && actions.isError;
 	const failed =
 		(!readApprovals || approvals.isError) && (!readActions || actions.isError);
+	const retryFailedReads = () => {
+		if (approvalsHidden) void approvals.refetch();
+		if (actionsHidden) void actions.refetch();
+	};
+	const retrying = approvals.isFetching || actions.isFetching;
 	if (
 		attentionOnly &&
 		!approvals.isPending &&
@@ -399,15 +404,19 @@ export function ActivityHistory({
 						: ""}
 				</Text>
 			</div>
+			{failed && entries.length > 0 ? (
+				<PartialFailure
+					message="History could not be refreshed. Showing earlier results."
+					onRetry={retryFailedReads}
+					retrying={retrying}
+				/>
+			) : null}
 			{failed && entries.length === 0 ? (
 				<div className="px-4 py-3">
 					<LoadError
 						error={approvals.error ?? actions.error}
-						onRetry={() => {
-							if (readApprovals && approvals.isError) void approvals.refetch();
-							if (readActions && actions.isError) void actions.refetch();
-						}}
-						retrying={approvals.isFetching || actions.isFetching}
+						onRetry={retryFailedReads}
+						retrying={retrying}
 						title="History could not be loaded"
 					/>
 				</div>
