@@ -23,7 +23,7 @@ import {
 	mcpInventoryListChangedKinds,
 	publishMcpInventoryListChanged,
 } from "../subscription-publisher";
-import type { RpcToolResult, ToolExecutionContext } from "./handler";
+import type { RpcToolResult, ToolExecutionContext } from "./handler-types";
 import type { resolveToolTrustLabel } from "@tedix/mcp-shared/content-sanitize";
 import { homeQueuedAckText } from "./home-surface";
 import { UPSTREAM_TASK_PREFIX } from "./upstream-task-ids";

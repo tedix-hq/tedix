@@ -6,7 +6,7 @@ import {
 } from "@tedix/mcp-shared/content-sanitize";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import type { RpcToolResult, ToolExecutionContext } from "./handler";
+import type { RpcToolResult, ToolExecutionContext } from "./handler-types";
 import { recordSensitiveRead } from "./sensitive-data-latch";
 import type { AppTool, ServerContext } from "./server-context";
 import type { connectedCollectionRead } from "./tool-execution-preflight";

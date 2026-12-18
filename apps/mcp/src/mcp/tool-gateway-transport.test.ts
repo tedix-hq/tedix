@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
-import type { ToolExecutionContext } from "./handler";
-import {
-	TOOL_GATEWAY_READ_TIMEOUT_MS,
-	type ToolGatewayRouteState,
-} from "./tool-gateway";
+import type {
+	ToolExecutionContext,
+	ToolGatewayRouteState,
+} from "./handler-types";
+import { TOOL_GATEWAY_READ_TIMEOUT_MS } from "./tool-gateway";
 type UpstreamReply =
 	| {
 			ok: true;

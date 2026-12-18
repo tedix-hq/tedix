@@ -7,7 +7,7 @@ import {
 	verifyOwnerHostSession,
 } from "./owner-host-session";
 import { credentialDelegationHeaders } from "./credential-identity";
-import type { ToolExecutionContext } from "./handler";
+import type { ToolExecutionContext } from "./handler-types";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 
 const SESSION = "00000000-0000-4000-8000-000000000020";

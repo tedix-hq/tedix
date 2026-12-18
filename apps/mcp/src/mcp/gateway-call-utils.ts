@@ -7,7 +7,7 @@ import type {
 	GatewayCallGates,
 	LedgerContext,
 } from "./gateway-adapters";
-import type { ToolGatewayRouteState } from "./tool-gateway";
+import type { ToolGatewayRouteState } from "./handler-types";
 import { resolveToolRiskPolicy } from "./tool-risk-policy";
 
 export function readRetryAfter(result: CallToolResult): number | undefined {

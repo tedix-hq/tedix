@@ -20,7 +20,7 @@ import {
 	fetchOrgConnectionToken,
 	fetchTediConnectionToken,
 } from "./credential-token-lookup";
-import type { ToolExecutionContext } from "./handler";
+import type { ToolExecutionContext } from "./handler-types";
 import { summarizeRpcErrorResponse } from "./handler-log-redaction";
 
 /**

@@ -9,7 +9,7 @@ import {
 } from "@tedix/mcp-shared/read-observation-receipt";
 import { readToolConfigExtension } from "./tool-config-extensions";
 import { getByPath, redactByPaths } from "./handlers/path-utils";
-import type { ToolExecutionContext, RpcToolResult } from "./handler";
+import type { ToolExecutionContext, RpcToolResult } from "./handler-types";
 import type { McpTransportConnection } from "./mcp-transport-connect";
 import type { UpstreamCallToolResult } from "./mcp-transport-call";
 import { namespaceAggregateTediTaskLinkage } from "./mcp-transport-tedi-tasks";

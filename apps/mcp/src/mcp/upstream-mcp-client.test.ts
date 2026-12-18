@@ -10,7 +10,8 @@ import {
 	vi,
 } from "vite-plus/test";
 import * as z from "zod";
-import { type ToolExecutionContext, ToolHandler } from "./handler";
+import { ToolHandler } from "./handler";
+import type { ToolExecutionContext } from "./handler-types";
 import { serveLegacyMcp } from "./legacy-mcp-server.test-helper";
 import { resetUpstreamEraCache } from "./upstream-era-cache";
 import {

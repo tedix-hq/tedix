@@ -32,7 +32,8 @@ import type {
 import type { PersonalAgentVisitor } from "@tedix/api-contract/schemas/personal-agent-session";
 import type { ApiClient } from "../lib/api-client";
 import type { AggregateTediEntry } from "./aggregate-tedis-shared";
-import type { ToolExecutionContext, ToolHandler } from "./handler";
+import type { ToolHandler } from "./handler";
+import type { ToolExecutionContext } from "./handler-types";
 import type { McpApp, OpenAiWidgetCSP } from "./types";
 import type { FetchWidgetOptions } from "./utils/widget";
 

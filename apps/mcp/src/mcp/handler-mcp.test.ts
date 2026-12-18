@@ -1,6 +1,7 @@
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { type ToolExecutionContext, ToolHandler } from "./handler";
+import { ToolHandler } from "./handler";
+import type { ToolExecutionContext } from "./handler-types";
 import { resetUpstreamEraCache } from "./upstream-era-cache";
 import { preflightSecretEgress } from "./tool-execution-preflight";
 

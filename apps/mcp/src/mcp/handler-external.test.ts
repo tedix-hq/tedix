@@ -1,8 +1,12 @@
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { MAX_MCP_RESPONSE_BYTES } from "@tedix/mcp-shared/bounded-mcp-response";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { type ToolExecutionContext, ToolHandler } from "./handler";
-import { fetchTediConnectionToken } from "./credential-token-lookup";
+import { ToolHandler } from "./handler";
+import type { ToolExecutionContext } from "./handler-types";
+import {
+	fetchOrgConnectionToken,
+	fetchTediConnectionToken,
+} from "./credential-token-lookup";
 import { executeExternalTransport } from "./handler-external-transport";
 import { exactEgressFetchUrl } from "./exact-egress-fetch";
 
@@ -575,15 +579,7 @@ describe("external embedded delegation dispatch", () => {
 	it("omits credential exception content from the diagnostic log", async () => {
 		const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 		try {
-			const handler = new ToolHandler() as unknown as {
-				fetchOrgConnectionToken: (
-					context: ToolExecutionContext<ToolConfig>,
-					connectionId: string,
-					organizationId: string,
-					scope: "tenant",
-				) => Promise<{ token: string | null }>;
-			};
-			const result = await handler.fetchOrgConnectionToken(
+			const result = await fetchOrgConnectionToken(
 				{
 					...ctx({}),
 					env: {

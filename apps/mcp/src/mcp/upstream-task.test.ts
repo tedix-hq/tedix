@@ -23,7 +23,7 @@ import { createMcpServer } from "@tedix/mcp-shared/server";
 import type { McpTaskState } from "@tedix/mcp-shared/tasks";
 import { mountMcp } from "@tedix/mcp-shared/transport";
 import { buildAggregateTaskHandlers } from "./aggregate-task-handlers";
-import { type ToolExecutionContext } from "./handler";
+import type { ToolExecutionContext } from "./handler-types";
 import { resetUpstreamEraCache } from "./upstream-era-cache";
 import { upstreamTaskResultToState } from "./upstream-task";
 import { UPSTREAM_TASK_POLL_INTERVAL_MS } from "./upstream-task-links";

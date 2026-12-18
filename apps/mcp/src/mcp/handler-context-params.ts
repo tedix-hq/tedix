@@ -4,7 +4,7 @@ import { ListWorkItemsInputSchema } from "@tedix/api-contract/schemas/work-item-
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { getApiClient } from "../lib/api-client";
 import { contentFreeMcpException, createMcpLogger } from "../log";
-import type { ToolExecutionContext } from "./handler";
+import type { ToolExecutionContext } from "./handler-types";
 import { hasPlatformMcpScope } from "./handler-caller-scope";
 import { isOperationalTediRecord } from "./handler-connection-credentials";
 import { endpointConsumesPathParam } from "./handler-egress";

@@ -30,11 +30,12 @@ compact tools. It denies outbound traffic and releases the Worker on exit.
 The gateway runs bounded stateless programs; the persistent turn loop belongs
 in `apps/tedi-runtime`. Browser and memory operations are configured provider
 tools dispatched through `src/mcp/tool-execution.ts` and `src/mcp/handler.ts`.
-The handler owns dispatch and internal RPC/REST calls. External REST, upstream
-MCP and stored JavaScript execute in `handler-external-transport.ts`,
-`handler-mcp-transport.ts` and `handler-code-transport.ts` beside it; credential
-resolution stays in `handler-connection-credentials.ts` and the
-`credential-*.ts` modules beside it.
+The handler owns shared checks and dispatch. Internal RPC and REST calls share
+`handler-internal-transport.ts`; catalog and projection calls use
+`handler-native-transport.ts`. External REST, upstream MCP and stored JavaScript
+execute in `handler-external-transport.ts`, `handler-mcp-transport.ts` and
+`handler-code-transport.ts`. Credential resolution stays in
+`handler-connection-credentials.ts` and the `credential-*.ts` modules.
 Destructive approval starts in `src/mcp/destructive-approval.ts`. Payment
 policy lives in `src/mcp/payments.ts`.
 

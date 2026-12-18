@@ -1,5 +1,5 @@
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
-import type { ToolExecutionContext } from "./handler";
+import type { ToolExecutionContext } from "./handler-types";
 
 const ORIGIN_UNREACHABLE_STATUSES = [521, 522, 523];
 const REPLAYABLE_UPSTREAM_STATUSES = [

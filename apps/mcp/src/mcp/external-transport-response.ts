@@ -7,7 +7,7 @@ import { redactDelegationResponse } from "./embedded-host-delegation";
 import { parseExternalResponse } from "./handler-external-request";
 import type { ExternalTransportTarget } from "./external-transport-target";
 import { attachExternalSourceProvenance } from "./external-transport-validation";
-import type { ToolExecutionContext, RpcToolResult } from "./handler";
+import type { ToolExecutionContext, RpcToolResult } from "./handler-types";
 import type { ConnectionCredentialReceipt } from "./types";
 
 export async function mapExternalTransportResponse(

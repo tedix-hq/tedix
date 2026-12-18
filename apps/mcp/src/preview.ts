@@ -20,7 +20,8 @@ import {
 	type ToolConfig,
 } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { resolveToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
-import { createToolHandler, type ToolExecutionContext } from "./mcp/handler";
+import { createToolHandler } from "./mcp/handler";
+import type { ToolExecutionContext } from "./mcp/handler-types";
 import type { CachedAppData } from "./mcp/app-context-cache";
 import { getAppContext } from "./mcp/server-factory";
 import { fetchWidgetHtmlForApp } from "./mcp/server-widget-csp";

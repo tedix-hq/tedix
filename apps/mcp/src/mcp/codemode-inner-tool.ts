@@ -52,7 +52,7 @@ import { checkToolPayment, attachPaymentResponseMeta } from "./payments";
 import { settleToolPayment } from "./payments-settlement";
 import { executeTool } from "./tool-execution";
 import { preflightSecretEgress } from "./tool-execution-preflight";
-import type { ToolGatewayRouteState } from "./tool-gateway";
+import type { ToolGatewayRouteState } from "./handler-types";
 import { collectReturnedOpaqueValues } from "./utils/secret-egress-scan";
 import {
 	CONNECTED_CREDENTIAL_META_KEY,

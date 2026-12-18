@@ -1,7 +1,7 @@
 import { OrgIdParamSchema } from "@tedix/api-contract/schemas/common";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { z } from "zod";
-import type { RpcToolResult, ToolExecutionContext } from "./handler";
+import type { RpcToolResult, ToolExecutionContext } from "./handler-types";
 import { enforceContextParams } from "./handler-context-params";
 
 const workItemIdSchema = z.uuid();

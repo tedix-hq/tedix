@@ -8,7 +8,7 @@ import {
 import { getApiClient } from "../lib/api-client";
 import { contentFreeMcpException, createMcpLogger } from "../log";
 import { normalizeCallerIdentity } from "./caller-identity";
-import type { ToolExecutionContext } from "./handler";
+import type { ToolExecutionContext } from "./handler-types";
 
 const log = createMcpLogger("mcp.connection_account");
 

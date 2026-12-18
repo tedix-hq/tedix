@@ -1,9 +1,9 @@
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
-import type { RpcToolResult, ToolExecutionContext } from "./handler";
 import { retainDeclaredRpcParams } from "./handler-context-params";
 import { buildRpcToolHeaders } from "./handler-rpc-headers";
 import { mapRpcToolParams } from "./handler-rpc-params";
 import { resolveRpcToolTedi } from "./handler-rpc-tedi";
+import type { RpcToolResult, ToolExecutionContext } from "./handler-types";
 
 interface RpcToolRequest {
 	params: Record<string, unknown>;

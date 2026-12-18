@@ -1,6 +1,6 @@
 import { type ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { delegatedMachineScopes } from "@tedix/mcp-shared/auth/scopes";
-import type { ToolExecutionContext } from "./handler";
+import type { ToolExecutionContext } from "./handler-types";
 import { readToolConfigExtension } from "./tool-config-extensions";
 import { applyWorkflowExecutionHeaders } from "./workflow-execution-headers";
 

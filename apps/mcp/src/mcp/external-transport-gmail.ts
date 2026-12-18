@@ -3,7 +3,7 @@ import {
 	boundMcpResponse,
 	ResponseTooLargeError,
 } from "@tedix/mcp-shared/bounded-mcp-response";
-import type { ToolExecutionContext, RpcToolResult } from "./handler";
+import type { ToolExecutionContext, RpcToolResult } from "./handler-types";
 import type { ConnectionCredentialReceipt } from "./types";
 
 import { ExternalRequestInputError } from "./handler-external-request";

@@ -16,7 +16,7 @@ import { connectionCredentialReceipt } from "./credential-errors";
 import type { ExternalTransportTarget } from "./external-transport-target";
 import { buildQueryString } from "./utils/query-params";
 import { applyWorkflowExecutionHeaders } from "./workflow-execution-headers";
-import type { ToolExecutionContext, RpcToolResult } from "./handler";
+import type { ToolExecutionContext, RpcToolResult } from "./handler-types";
 import type { ConnectionCredentialReceipt } from "./types";
 
 interface ExternalTransportRequestParams {

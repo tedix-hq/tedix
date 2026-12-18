@@ -1,6 +1,6 @@
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { callApiRpc } from "../lib/rpc";
-import type { ToolExecutionContext } from "./handler";
+import type { ToolExecutionContext } from "./handler-types";
 
 export const EMBEDDED_SESSION_REQUIRED_MESSAGE =
 	"This tool only runs inside the provider's embedded assistant, where the signed-in host user's delegation authorizes the tenant connection. A delegated tedi, Home run or CLI session cannot borrow that credential. Ask the question in the embedded assistant instead.";

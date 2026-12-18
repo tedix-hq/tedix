@@ -1,7 +1,7 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import type { SelectedConnectionCredential } from "@tedix/api-contract/schemas/connections";
-import { McpTaskError, type McpTaskStatus } from "@tedix/mcp-shared/tasks";
+import { McpTaskError } from "@tedix/mcp-shared/tasks";
 import { contentFreeMcpException, createMcpLogger } from "../log";
 import type { CallerIdentity } from "./caller-identity";
 import {
@@ -9,7 +9,7 @@ import {
 	createGenericTask,
 	readGenericTaskInputSnapshot,
 } from "./generic-task-store";
-import type { ToolExecutionContext } from "./handler";
+import type { ToolExecutionContext, UpstreamTaskMarker } from "./handler-types";
 import {
 	actingUserId,
 	newUpstreamTaskId,
@@ -27,20 +27,6 @@ export const UPSTREAM_TASK_POLL_INTERVAL_MS = 2_500;
  * the client — `tasks/get` resolves the upstream state live.
  */
 const UPSTREAM_TASK_TTL_MS = 24 * 60 * 60 * 1000;
-
-/**
- * Internal transport marker consumed by `tool-execution.ts` and rewritten by
- * the outer MCP transport into the protocol-native `resultType: "task"`
- * response. Never placed inside structuredContent.
- */
-export interface UpstreamTaskMarker {
-	taskId: string;
-	status: McpTaskStatus;
-	createdAt?: string;
-	lastUpdatedAt?: string;
-	ttlMs: number | null;
-	pollIntervalMs: number;
-}
 
 /** How the original call authenticated to the upstream. */
 export type UpstreamTaskAuthKind =

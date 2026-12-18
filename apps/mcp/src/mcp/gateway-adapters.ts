@@ -38,7 +38,7 @@ import type { CallOutcome, ChangeRecord } from "@tedix/agent-governance/types";
 import type { DestructiveApprovalOptions } from "./governance";
 import type { requireDestructiveToolApproval } from "./destructive-approval";
 import type { AppTool, ServerContext } from "./server-context";
-import type { ToolGatewayRouteState } from "./tool-gateway";
+import type { ToolGatewayRouteState } from "./handler-types";
 
 /** What the ledger needs from a request: who called, for which app, and the API. */
 export type LedgerContext = Partial<

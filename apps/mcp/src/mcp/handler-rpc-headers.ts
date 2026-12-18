@@ -2,7 +2,7 @@ import { outboundTraceMeta } from "@tedix/mcp-shared/trace-context";
 import { OWNER_HOST_SESSION_HEADER } from "@tedix/api-contract/contracts/external-agent-identity";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { delegatedMachineScopes } from "@tedix/mcp-shared/auth/scopes";
-import type { ToolExecutionContext } from "./handler";
+import type { ToolExecutionContext } from "./handler-types";
 import { resolveRpcOrganizationId } from "./handler-caller-scope";
 import {
 	homeApprovedToolScopes,

@@ -4,7 +4,7 @@ import {
 	EmbeddedHostDelegationUnavailableError,
 	resolveEmbeddedHostDelegation,
 } from "./embedded-host-delegation";
-import type { ToolExecutionContext } from "./handler";
+import type { ToolExecutionContext } from "./handler-types";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 vi.mock("../lib/rpc", () => ({ callApiRpc: vi.fn() }));
 const config = {

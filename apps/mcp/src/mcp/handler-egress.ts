@@ -7,7 +7,7 @@ import {
 import { isUntrustedTransport } from "@tedix/mcp-shared/content-sanitize";
 import { createMcpLogger } from "../log";
 import { gateDecisionMetadata } from "./gate-decision";
-import type { RpcToolResult, ToolExecutionContext } from "./handler";
+import type { RpcToolResult, ToolExecutionContext } from "./handler-types";
 import { readToolConfigExtension } from "./tool-config-extensions";
 import { findSecretValuePattern } from "./utils/secret-egress-scan";
 import { readWorkflowReturnedReferences } from "./workflow-returned-references";

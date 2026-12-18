@@ -1073,7 +1073,7 @@ it("keeps interleaved factory-built caller catalogs isolated on the shared handl
 			config: { transport: "catalog", endpoint: "catalog/search" },
 			env: context.env,
 			catalogTransport: context.catalogTransport,
-		} as import("./handler").ToolExecutionContext<
+		} as import("./handler-types").ToolExecutionContext<
 			import("@tedix/api-contract/schemas/tool-adapter-config").ToolConfig
 		>);
 	const [a, b, again] = await Promise.all([
@@ -1093,7 +1093,7 @@ it("keeps interleaved factory-built caller catalogs isolated on the shared handl
 			config: { transport: "catalog", endpoint: "catalog/search" },
 			env: context.env,
 			catalogTransport: context.catalogTransport,
-		} as import("./handler").ToolExecutionContext<
+		} as import("./handler-types").ToolExecutionContext<
 			import("@tedix/api-contract/schemas/tool-adapter-config").ToolConfig
 		>);
 	const alphaPending = rankedCall(alpha);

@@ -22,7 +22,7 @@ import {
 	type readResponseFields,
 	selectResponseFields,
 } from "./field-selection";
-import type { RpcToolResult, ToolExecutionContext } from "./handler";
+import type { RpcToolResult, ToolExecutionContext } from "./handler-types";
 import {
 	OS_GADGET_RUN_ENDPOINT,
 	OS_GADGET_TASK_PREFIX,

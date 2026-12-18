@@ -15,7 +15,7 @@ import type { SelectedConnectionCredential } from "@tedix/api-contract/schemas/c
 import { hasNoFundsRestriction } from "./no-funds-policy";
 import { sanitizeToolName } from "@cloudflare/codemode";
 import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-scopes";
-import type { ToolGatewayRouteState } from "./tool-gateway";
+import type { ToolGatewayRouteState } from "./handler-types";
 import {
 	contentFreeMcpException,
 	createMcpLogger,
@@ -28,7 +28,7 @@ import {
 } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { resolveToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { assertCodeModeInnerToolAuthorized } from "./codemode-auth";
-import { type ToolExecutionContext } from "./handler";
+import type { ToolExecutionContext } from "./handler-types";
 import {
 	isUntrustedTransport,
 	resolveToolTrustLabel,

@@ -1,5 +1,5 @@
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
-import type { ToolExecutionContext } from "./handler";
+import type { ToolExecutionContext } from "./handler-types";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 const originalFetch = globalThis.fetch;

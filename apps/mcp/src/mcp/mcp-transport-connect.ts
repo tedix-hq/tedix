@@ -1,6 +1,6 @@
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
-import type { RpcToolResult, ToolExecutionContext } from "./handler";
 import type { fetchConnectionToken } from "./handler-connection-credentials";
+import type { RpcToolResult, ToolExecutionContext } from "./handler-types";
 import {
 	type McpTransportAuth,
 	resolveMcpTransportAuth,

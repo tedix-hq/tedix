@@ -1,6 +1,6 @@
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { validateUrl } from "@tedix/ssrf-guard";
-import type { ToolExecutionContext } from "./handler";
+import type { ToolExecutionContext } from "./handler-types";
 
 /** Validate external URL — prevents SSRF against internal services */
 export function validateExternalUrl(

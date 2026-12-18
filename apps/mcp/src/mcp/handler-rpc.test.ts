@@ -7,7 +7,8 @@ import { procedureInputSchema } from "@tedix/api-contract/utils/procedure-schema
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { buildAggregateTediTools } from "./aggregate-tedis";
 import { buildHomeSurfaceTools } from "./home-surface-tools";
-import { type ToolExecutionContext, ToolHandler } from "./handler";
+import { ToolHandler } from "./handler";
+import type { ToolExecutionContext } from "./handler-types";
 import { resolveInternalTransportTimeout } from "./handler-transport-timeouts";
 
 const originalFetch = globalThis.fetch;

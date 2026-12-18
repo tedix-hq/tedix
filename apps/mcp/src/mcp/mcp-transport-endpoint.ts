@@ -2,7 +2,7 @@ import { TenantMcpBindingSchema } from "@tedix/api-contract/schemas/app-mcp-conf
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { GMAIL_PRIVATE_READ_ENDPOINT } from "@tedix/api-contract/utils/personal-resource-tool-binding";
 import { validateUrl } from "@tedix/ssrf-guard";
-import type { RpcToolResult, ToolExecutionContext } from "./handler";
+import type { RpcToolResult, ToolExecutionContext } from "./handler-types";
 import { isTedixManagedMcpUrl } from "./managed-mcp-auth";
 import { resolveServiceBinding } from "./service-binding";
 import { readToolConfigExtension } from "./tool-config-extensions";

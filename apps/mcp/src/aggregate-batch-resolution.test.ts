@@ -71,7 +71,7 @@ import { prefetchAggregateEntries } from "./aggregate-prefetch";
 import { resolveUpstreamToolsInternally } from "./aggregate-internal-tools";
 import { UPSTREAM_ATTEMPT_TIMEOUT_MS } from "./upstream";
 import { executeMcpTransport } from "./mcp/handler-mcp-transport";
-import type { ToolExecutionContext } from "./mcp/handler";
+import type { ToolExecutionContext } from "./mcp/handler-types";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import {
 	aggregateSurfaceCache,

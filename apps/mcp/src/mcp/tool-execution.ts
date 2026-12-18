@@ -7,14 +7,14 @@ import type { SelectedConnectionCredential } from "@tedix/api-contract/schemas/c
 import { isToolDeniedForConnection } from "./no-funds-policy";
 import { CONNECT_PAYMENT_DENIED } from "./connect-payment-policy";
 import { resolveMultiOrgToolTarget } from "./multi-org-tool-target";
-import type { ToolGatewayRouteState } from "./tool-gateway";
+import type { ToolGatewayRouteState } from "./handler-types";
 import { getApiClient } from "../lib/api-client";
 import {
 	type AdapterScope,
 	type ResultStrategy,
 	type ToolConfig,
 } from "@tedix/api-contract/schemas/tool-adapter-config";
-import { type ToolExecutionContext } from "./handler";
+import type { ToolExecutionContext } from "./handler-types";
 import { redactPersonalDataValue } from "@tedix/mcp-shared/personal-data-redact";
 import { personalDataRedactionEnabled } from "./personal-data-redaction";
 import type { AppTool, ServerContext } from "./server-context";

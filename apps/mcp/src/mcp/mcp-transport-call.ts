@@ -13,7 +13,7 @@ import { auditConnectionAccountUse } from "./connection-account-audit";
 import type { fetchConnectionToken } from "./handler-connection-credentials";
 import { readUpstreamCreateTaskResult } from "./upstream-task-ids";
 import { linkUpstreamTask } from "./upstream-task-links";
-import type { ToolExecutionContext, RpcToolResult } from "./handler";
+import type { ToolExecutionContext, RpcToolResult } from "./handler-types";
 import {
 	TEDIX_KERNEL_RUN_META_KEY,
 	TEDIX_WORK_ITEM_META_KEY,

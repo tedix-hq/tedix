@@ -5,7 +5,7 @@ import { resolveFreshExternalAgentAihAuthority } from "../aih-m2m-scope-context"
 import { getApiClient } from "../lib/api-client";
 import { fetchConnectionToken } from "./handler-connection-credentials";
 import { executeMcpTransport } from "./handler-mcp-transport";
-import type { ToolExecutionContext } from "./handler";
+import type { ToolExecutionContext } from "./handler-types";
 import {
 	tenantPolicyDescriptorDigest,
 	tenantPolicyEffectiveToolDigest,

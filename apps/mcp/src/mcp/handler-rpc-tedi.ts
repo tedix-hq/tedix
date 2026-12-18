@@ -1,6 +1,6 @@
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { createMcpLogger } from "../log";
-import type { RpcToolResult, ToolExecutionContext } from "./handler";
+import type { RpcToolResult, ToolExecutionContext } from "./handler-types";
 import { resolveTediSlug, schemaAccepts } from "./handler-context-params";
 import { enforceRpcToolContextParams } from "./handler-rpc-params";
 import { readToolConfigExtension } from "./tool-config-extensions";

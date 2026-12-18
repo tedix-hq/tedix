@@ -9,7 +9,7 @@ import {
 	readConnectionRecovery,
 } from "@tedix/mcp-shared/tool-result";
 import { callApiRpc } from "../lib/rpc";
-import type { ToolExecutionContext } from "./handler";
+import type { ToolExecutionContext } from "./handler-types";
 import type { ConnectionCredentialReceipt } from "./types";
 
 /**

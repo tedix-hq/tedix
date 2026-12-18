@@ -23,7 +23,8 @@ import {
 	type MockInstance,
 	vi,
 } from "vite-plus/test";
-import { ToolHandler, type ToolExecutionContext } from "./handler";
+import { ToolHandler } from "./handler";
+import type { ToolExecutionContext } from "./handler-types";
 import type { AppTool, ServerContext } from "./server-context";
 import { enteredSpans } from "../../test/stubs/cloudflare-workers";
 
@@ -62,7 +63,7 @@ interface FakeRpcResult {
 	data: Record<string, unknown>;
 	tokensUsed?: number;
 	providerConfirmation?: string;
-	credentialReceipt?: import("./handler").RpcToolResult["credentialReceipt"];
+	credentialReceipt?: import("./handler-types").RpcToolResult["credentialReceipt"];
 	connectionRecovery?: import("@tedix/mcp-shared/tool-result").ConnectionRecovery;
 	credentialMissing?: true;
 	osGadgetTask?: {

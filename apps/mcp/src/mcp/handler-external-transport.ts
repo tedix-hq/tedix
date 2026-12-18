@@ -1,5 +1,5 @@
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
-import type { ToolExecutionContext, RpcToolResult } from "./handler";
+import type { ToolExecutionContext, RpcToolResult } from "./handler-types";
 
 import { ExternalRequestInputError } from "./handler-external-request";
 import { redactDelegationResponse } from "./embedded-host-delegation";

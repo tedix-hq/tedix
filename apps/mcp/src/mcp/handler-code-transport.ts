@@ -3,7 +3,7 @@ import { isCodeModeAvailable } from "@tedix/mcp-shared/codemode";
 import { withModelAuthoredCodeIsolation } from "@tedix/tedi-codemode-core/model-authored-code-loader";
 import { admitCodeModeRun } from "./code-run-admission";
 import { getByPath } from "./handlers/path-utils";
-import type { ToolExecutionContext, RpcToolResult } from "./handler";
+import type { ToolExecutionContext, RpcToolResult } from "./handler-types";
 
 export async function executeCodeTransport(
 	input: Record<string, unknown>,

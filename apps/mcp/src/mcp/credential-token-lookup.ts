@@ -15,7 +15,7 @@ import {
 	credentialDelegationHeaders,
 	selectedConnectionInstanceId,
 } from "./credential-identity";
-import type { ToolExecutionContext } from "./handler";
+import type { ToolExecutionContext } from "./handler-types";
 import { summarizeRpcErrorResponse } from "./handler-log-redaction";
 
 const log = createMcpLogger("mcp.tool_handler");

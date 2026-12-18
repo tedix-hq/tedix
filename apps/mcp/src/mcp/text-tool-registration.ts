@@ -33,7 +33,7 @@ import { settleToolPayment } from "./payments-settlement";
 import type { AppTool, ServerContext } from "./server-context";
 import { executeTool } from "./tool-execution";
 import { preflightSecretEgress } from "./tool-execution-preflight";
-import type { ToolGatewayRouteState } from "./tool-gateway";
+import type { ToolGatewayRouteState } from "./handler-types";
 import { guardGatewayCall, recordGatewayRefusal } from "./gateway-guard";
 import {
 	setWireToolClassDeclaration,

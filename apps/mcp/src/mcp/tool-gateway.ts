@@ -28,29 +28,12 @@ import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config
 import { contentFreeMcpException, createMcpLogger } from "../log";
 import { callApiRpc } from "../lib/rpc";
 import { credentialDelegationHeaders } from "./credential-identity";
-import type { ToolExecutionContext } from "./handler";
+import type { ToolExecutionContext } from "./handler-types";
 
 const log = createMcpLogger("mcp.tool_gateway");
 
 /** Each control-plane read gets this long before the call stops as unavailable. */
 export const TOOL_GATEWAY_READ_TIMEOUT_MS = 5_000;
-
-/** The pinned org gateway a single call routed through. */
-export interface ToolGatewayAppliedRoute {
-	/** The `policy_packs` revision that answered — the change record pins it. */
-	revisionId: string;
-	version: number;
-	/** The endpoint the call was routed to. Never a credential. */
-	endpoint: string;
-}
-
-/**
- * Per-call holder handed to the transport and read by the change ledger at
- * append time, so a record names the gateway revision its call pinned.
- */
-export interface ToolGatewayRouteState {
-	applied?: ToolGatewayAppliedRoute;
-}
 
 export interface ResolvedOrgToolGateway {
 	endpoint: string;

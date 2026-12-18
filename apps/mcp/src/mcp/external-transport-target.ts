@@ -22,7 +22,7 @@ import {
 import { selectedConnectionInstanceId } from "./credential-identity";
 import type { fetchOrgConnectionToken } from "./credential-token-lookup";
 import type { fetchConnectionToken } from "./handler-connection-credentials";
-import type { ToolExecutionContext, RpcToolResult } from "./handler";
+import type { ToolExecutionContext, RpcToolResult } from "./handler-types";
 
 import { stringParamsFromConfig } from "./handler-external-request";
 import { validateExternalUrl } from "./external-transport-validation";

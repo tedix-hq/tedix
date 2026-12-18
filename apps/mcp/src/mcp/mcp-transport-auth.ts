@@ -22,7 +22,7 @@ import {
 	type ForwardedConnectionCredential,
 } from "./credential-errors";
 import { selectedConnectionInstanceId } from "./credential-identity";
-import type { RpcToolResult, ToolExecutionContext } from "./handler";
+import type { RpcToolResult, ToolExecutionContext } from "./handler-types";
 import type { fetchConnectionToken } from "./handler-connection-credentials";
 import { applyMcpCustomHeaders } from "./handler-external-request";
 import {
