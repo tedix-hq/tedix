@@ -10,6 +10,7 @@ import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
  */
 
 import { createRouterClient, implement } from "@orpc/server";
+import { osApprovalRulesContract } from "@tedix/api-contract/contracts/os-approval-rules";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import { createDbClient } from "@tedix/db/client";
 import { coreDb } from "@tedix/db/core-store/scope";
@@ -22,6 +23,7 @@ import { type BaseContext } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { bindTestContexts } from "../test-context";
 import { osAudit } from "../os-audit";
+import { OS_APPROVAL_RULES_AUDIT } from "../os-audit-approval-rules";
 import { osApprovalRulesContractRouter } from "./os-approval-rules";
 import { osSharesContractRouter } from "./os-shares";
 import { osWorkspacesContractRouter } from "./os-workspaces";
@@ -491,6 +493,57 @@ describe("Tedix OS audit emission", () => {
 		expect(
 			rows.find((row) => row.action === "os.approval_rule.created")?.metadata,
 		).toMatchObject({ actionKind: "os_gadget_execution", decision: "approve" });
+	});
+
+	it("stores bounded, rule-specific audit metadata for a 500-resolution sweep result", async () => {
+		const busyRuleId = crypto.randomUUID();
+		const otherRuleId = crypto.randomUUID();
+		const busyMatches = Array.from({ length: 480 }, () => ({
+			approvalId: crypto.randomUUID(),
+			ruleId: busyRuleId,
+		}));
+		const otherMatches = Array.from({ length: 20 }, () => ({
+			approvalId: crypto.randomUUID(),
+			ruleId: otherRuleId,
+		}));
+		const result = {
+			resolved: 500,
+			skipped: 0,
+			ruleMatches: [...busyMatches, ...otherMatches],
+		};
+		// Stub only the sweep result so the audit writer is exercised above the
+		// current sweep limit without changing that limit.
+		const impl = implement(osApprovalRulesContract).$context<BaseContext>();
+		const rules = createRouterClient(
+			impl.router({
+				...osApprovalRulesContractRouter,
+				apply: impl.apply
+					.use(osAudit(OS_APPROVAL_RULES_AUDIT))
+					.handler(() => result),
+			}),
+			{ context: userContext({ env, organizationId: "org-1" }) },
+		);
+
+		await expect(rules.apply()).resolves.toEqual(result);
+
+		expect(await readAudit(env, "os_approval_rule", busyRuleId)).toMatchObject([
+			{
+				action: "os.approval_rule.applied",
+				metadata: {
+					resolved: 500,
+					matchCount: 480,
+					matches: busyMatches.slice(0, 50),
+				},
+			},
+		]);
+		expect(await readAudit(env, "os_approval_rule", otherRuleId)).toMatchObject(
+			[
+				{
+					action: "os.approval_rule.applied",
+					metadata: { resolved: 500, matchCount: 20, matches: otherMatches },
+				},
+			],
+		);
 	});
 
 	it("refuses to emit for a GET even when one is wired into a registry", async () => {

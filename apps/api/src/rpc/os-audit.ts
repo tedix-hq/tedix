@@ -68,8 +68,8 @@ export interface OsAuditSpec {
 	readonly resourceId: (
 		frame: OsAuditFrame,
 	) => string | readonly string[] | undefined;
-	/** Extra context. Declared per verb — never the raw output (secrets). */
-	readonly metadata?: (frame: OsAuditFrame) => Fields;
+	/** Extra context for the row's resource. Declared per verb — never the raw output. */
+	readonly metadata?: (frame: OsAuditFrame, resourceId?: string) => Fields;
 }
 
 /**
@@ -184,7 +184,7 @@ async function recordOsAuditRows(
 							// like `email` or `sessionId`. The WebMCP attribution sits
 							// between the two: it may not be shadowed by domain data
 							// either, but actor identity still outranks everything.
-							...(spec.metadata?.(frame) ?? {}),
+							...(spec.metadata?.(frame, resourceId) ?? {}),
 							...webmcpAttribution,
 							...actor.actorMetadata,
 						},

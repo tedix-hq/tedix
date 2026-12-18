@@ -1,6 +1,8 @@
 import { fields, nestedId, text, type Fields } from "./os-audit-extract";
 import type { OsAuditFrame, OsAuditRegistry } from "./os-audit";
 
+const AUDIT_MATCH_LIMIT = 50;
+
 /** `[{approvalId, ruleId}]` from an approval-rule sweep result. */
 function sweepMatches(frame: OsAuditFrame): Fields[] {
 	const value = frame.output.ruleMatches;
@@ -46,9 +48,15 @@ export const OS_APPROVAL_RULES_AUDIT: OsAuditRegistry = {
 				}),
 			),
 		],
-		metadata: (frame) => ({
-			resolved: frame.output.resolved,
-			matches: sweepMatches(frame),
-		}),
+		metadata: (frame, ruleId) => {
+			const matches = sweepMatches(frame).filter(
+				(match) => match.ruleId === ruleId,
+			);
+			return {
+				resolved: frame.output.resolved,
+				matchCount: matches.length,
+				matches: matches.slice(0, AUDIT_MATCH_LIMIT),
+			};
+		},
 	},
 };
