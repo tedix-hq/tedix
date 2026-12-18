@@ -305,7 +305,9 @@ export const reconcileCatalogAppProcedure = fleetCatalogOs.reconcileApp
 						context.env,
 						"catalog.reconcile_app schema sync",
 					);
-					await resolveDriftReport(db, catalogApp.id);
+					if (sync.errors.length === 0) {
+						await resolveDriftReport(db, catalogApp.id);
+					}
 					publishMcpListChangedEventsSoon(
 						context.waitUntil,
 						context.env,

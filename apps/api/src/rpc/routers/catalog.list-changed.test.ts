@@ -385,9 +385,13 @@ describe("catalog reconcile aggregate cache activation", () => {
 			customForkAppIds: [],
 		});
 		expect(purges).toContain("catalog.reconcile_app schema sync");
+		expect(mocks.resolveDriftReport).toHaveBeenCalledExactlyOnceWith(
+			{},
+			CATALOG_APP_ID,
+		);
 		await flush();
 	});
-	it("returns per-tool rejections after syncing the remaining catalog tools", async () => {
+	it("keeps drift open and returns per-tool rejections after syncing the remaining tools", async () => {
 		const reason =
 			'Tool delete_notes has no risk tier: set riskTier and blastRadius under _meta["com.tedix/policy"].';
 		mocks.syncCatalogToolsToApp.mockResolvedValueOnce({
@@ -411,6 +415,7 @@ describe("catalog reconcile aggregate cache activation", () => {
 		expect(JSON.parse(stage?.data?.rejectedTools ?? "null")).toEqual([
 			{ toolName: "delete_notes", action: "skipped", reason },
 		]);
+		expect(mocks.resolveDriftReport).not.toHaveBeenCalled();
 		expect(purges).toContain("catalog.reconcile_app schema sync");
 		await flush();
 	});
