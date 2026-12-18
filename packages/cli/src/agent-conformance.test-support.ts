@@ -14,7 +14,7 @@ export interface AdapterFixture {
 	model: string;
 	timeoutSetup(): void;
 	releaseSetup?(): void;
-	loseSendReply(): void;
+	loseSendReply(disconnect: () => void): void;
 	complete(): void;
 	request(pending: boolean): void;
 	sends(): number;
@@ -209,7 +209,7 @@ export function adapterConformance(
 			});
 			let saved = session.snapshot();
 			const before = host.sends();
-			host.loseSendReply();
+			host.loseSendReply(() => void session.close());
 			const turn = { text: "hold", marker: "marker:restart" };
 			// Crash window: only the pre-send intent made it to durable storage.
 			await runtime.startTurn(session, turn, async (snapshot) => {

@@ -65,7 +65,8 @@ process.stdin.on("end", () => {
 	state.loseReply = false;
 	write(state);
 	const out = (message) => process.stdout.write(JSON.stringify(message) + "\n");
-	setTimeout(() => out({ type: "system", subtype: "init", session_id: id }), lose ? 4500 : 0);
+	if (lose) process.stderr.write("Turn received without confirmation\n");
+	else out({ type: "system", subtype: "init", session_id: id });
 	if (state.crash) {
 		setTimeout(() => {
 			process.stderr.write("starting\nError: native module crashed\n");
@@ -87,6 +88,7 @@ process.stdin.on("end", () => {
 
 function claudeFixture(): AdapterFixture & {
 	crash(): void;
+	loseSendReply(disconnect?: () => void): void;
 	stderr: Buffer[];
 } {
 	const directory = mkdtempSync(join(tmpdir(), "claude-adapter-"));
@@ -126,11 +128,16 @@ function claudeFixture(): AdapterFixture & {
 		}),
 	);
 	const stderr: Buffer[] = [];
+	let disconnectAfterSend: (() => void) | undefined;
 	return {
 		stderr,
 		crash: () => update((state) => void (state.crash = true)),
 		adapter: claudeAdapter({
-			onStderr: (chunk) => stderr.push(chunk),
+			onStderr: (chunk) => {
+				stderr.push(chunk);
+				disconnectAfterSend?.();
+				disconnectAfterSend = undefined;
+			},
 			executable,
 			env: { FAKE_CLAUDE_STATE: statePath, CLAUDE_CONFIG_DIR: config },
 			stateDirectory: join(directory, "turns"),
@@ -140,7 +147,10 @@ function claudeFixture(): AdapterFixture & {
 		cwd: directory,
 		model: "test",
 		timeoutSetup: () => update((state) => void (state.slowSetup = true)),
-		loseSendReply: () => update((state) => void (state.loseReply = true)),
+		loseSendReply: (disconnect?: () => void) => {
+			disconnectAfterSend = disconnect;
+			update((state) => void (state.loseReply = true));
+		},
 		complete: () => update((state) => void (state.complete = true)),
 		request: () => {},
 		sends: () => read().sends,
@@ -151,10 +161,59 @@ function claudeFixture(): AdapterFixture & {
 adapterConformance("claude-code", claudeFixture);
 
 async function terminal(session: AgentSession) {
-	for await (const event of session.events)
-		if (event.type === "turn_terminal") return event;
-	throw new Error("Stream ended without a terminal");
+	const events = session.events[Symbol.asyncIterator]();
+	for (;;) {
+		const { done, value } = await events.next();
+		if (done) throw new Error("Stream ended without a terminal");
+		if (value.type === "turn_terminal") return value;
+	}
 }
+
+it("ends an unconfirmed Claude turn, signals the child and permits another turn", async () => {
+	const host = claudeFixture();
+	const runtime = new AgentRuntime(host.adapter);
+	const session = await runtime.openSession({
+		cwd: host.cwd,
+		model: host.model,
+		settings: {},
+	});
+	try {
+		const marker = "marker:confirmation-timeout";
+		host.loseSendReply();
+		await runtime.startTurn(session, { text: "hold", marker }, async () => {});
+		const { sessionId } = session.snapshot();
+		const turns = join(host.cwd, "turns", sessionId);
+		let record: string | undefined;
+		for (let waited = 0; waited < 1000 && !record; waited += 20) {
+			record = readdirSync(turns).find((name) => name.endsWith(".exit"));
+			if (!record) await Bun.sleep(20);
+		}
+		expect(record).toBeDefined();
+		expect(
+			JSON.parse(readFileSync(join(turns, record!), "utf8")),
+		).toMatchObject({
+			signal: "SIGTERM",
+		});
+		expect(await terminal(session)).toMatchObject({
+			status: "failed",
+			failure: {
+				kind: "unavailable",
+				message: "Claude Code did not confirm the turn",
+			},
+		});
+		expect(await session.recover(marker)).toBe("delivered");
+		await runtime.startTurn(
+			session,
+			{ text: "answer again", marker: "marker:after-timeout" },
+			async () => {},
+		);
+		host.complete();
+		expect(await terminal(session)).toMatchObject({ status: "completed" });
+	} finally {
+		await session.interrupt?.();
+		await session.close();
+	}
+}, 10_000);
 
 it("names the exit status and last stderr line when Claude exits without a result", async () => {
 	const host = claudeFixture();

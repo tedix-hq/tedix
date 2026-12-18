@@ -590,8 +590,19 @@ function claudeSession(
 			// The poller may end the turn while this waits.
 			const current = () => active;
 			while (current() === turn && !turn.initialized) {
-				if (Date.now() >= deadline)
-					throw new AgentUnavailable("Claude Code did not confirm the turn");
+				if (Date.now() >= deadline) {
+					const error = new AgentUnavailable(
+						"Claude Code did not confirm the turn",
+					);
+					signal(turn, "SIGTERM");
+					end(turn, {
+						type: "turn_terminal",
+						turnId: turn.turnId,
+						status: "failed",
+						failure: agentFailure(error, "turn"),
+					});
+					throw error;
+				}
 				await new Promise((done) => setTimeout(done, context.pollMs));
 			}
 		},
@@ -608,6 +619,8 @@ function claudeSession(
 		async recover(marker) {
 			if (closed) throw new Error("Agent session is closed");
 			const base = turnFile(marker);
+			// A terminal is already queued even if Claude exited without output.
+			if (finished.has(`${sessionId}:${base.slice(-32)}`)) return "delivered";
 			let output: string;
 			let pid: number;
 			try {
@@ -622,8 +635,7 @@ function claudeSession(
 			}
 			if (!Number.isSafeInteger(pid) || pid <= 1 || (!output && !alive(pid)))
 				return "unknown";
-			if (!finished.has(`${sessionId}:${base.slice(-32)}`))
-				watch(marker, pid, true);
+			watch(marker, pid, true);
 			return "delivered";
 		},
 		snapshot: () => structuredClone(snapshot),
