@@ -62,6 +62,7 @@ export const PLATFORM_CRON_IDS = [
 	"cloudflare-billable-usage",
 	"gateway-cost-reconciliation",
 	"output-asset-gc",
+	"output-revision-thinning",
 	"mcp-scan",
 	"tool-test-and-quality",
 	"content-sync",
@@ -118,6 +119,7 @@ const everyTwoMinuteIds = [
 	"orphan-workflow-cleanup",
 	"kernel-request-reconcile",
 	"interaction-review-dispatch",
+	"output-revision-thinning",
 ] as const;
 const everyTwoMinutes = everyTwoMinuteIds.map((id) => ({
 	id,

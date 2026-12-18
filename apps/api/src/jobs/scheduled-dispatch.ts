@@ -41,8 +41,7 @@ async function trackPlatformCronPath(
  * Private tenant skills own supplier feeds; the Claude registry is a supplemental
  * official source.
  *
- * This module stays a thin dispatcher with only the fleet-authority seam as a
- * static import: every fleet-commercial schedule is gated behind
+ * This module loads job modules lazily: every fleet-commercial schedule is gated behind
  * `fleetEnabled &&` BEFORE its job module is imported, which is what
  * scheduled-dispatch.test.ts proves against the authority classification.
  */
@@ -62,9 +61,8 @@ const dispatchScheduled = async (
 		`[Scheduled] Cron triggered: cron=${cron}, hour=${hour} UTC, scheduledTime=${new Date(event.scheduledTime).toISOString()}`,
 	);
 
-	// Thin dispatcher: each scheduled domain lives in a jobs/<domain>.ts module.
-	// Job modules stay behind `await import()`
-	// so they never join the first-request eval floor.
+	// Load job modules inside their receipt callbacks so a failed import is
+	// recorded against its own path and later paths still run.
 	try {
 		if (cron === "*/2 * * * *") {
 			await trackPlatformCronPath(
@@ -79,10 +77,15 @@ const dispatchScheduled = async (
 			);
 		}
 		if (maintenanceIsDue("decision-outcome-labeller", event)) {
-			const { runDecisionOutcomeLabeller } =
-				await import("./decision-outcome-labeller");
-			await trackPlatformCronPath(env, event, "decision-outcome-labeller", () =>
-				runDecisionOutcomeLabeller(env, event.scheduledTime),
+			await trackPlatformCronPath(
+				env,
+				event,
+				"decision-outcome-labeller",
+				async () => {
+					const { runDecisionOutcomeLabeller } =
+						await import("./decision-outcome-labeller");
+					return runDecisionOutcomeLabeller(env, event.scheduledTime);
+				},
 			);
 		}
 
@@ -99,36 +102,57 @@ const dispatchScheduled = async (
 		}
 
 		if (cron === "*/2 * * * *") {
-			const {
-				dispatchGraphProjectionDrains,
-				dispatchDueSkillSchedulesTick,
-				dispatchDueAppTriggersTick,
-			} = await import("./platform-tick");
-			await trackPlatformCronPath(env, event, "graph-projection-drain", () =>
-				dispatchGraphProjectionDrains(env, event),
+			await trackPlatformCronPath(
+				env,
+				event,
+				"graph-projection-drain",
+				async () => {
+					const { dispatchGraphProjectionDrains } =
+						await import("./platform-tick");
+					return dispatchGraphProjectionDrains(env, event);
+				},
 			);
-			await trackPlatformCronPath(env, event, "skill-schedule-dispatch", () =>
-				dispatchDueSkillSchedulesTick(env, event),
+			await trackPlatformCronPath(
+				env,
+				event,
+				"skill-schedule-dispatch",
+				async () => {
+					const { dispatchDueSkillSchedulesTick } =
+						await import("./platform-tick");
+					return dispatchDueSkillSchedulesTick(env, event);
+				},
 			);
-			await trackPlatformCronPath(env, event, "app-trigger-dispatch", () =>
-				dispatchDueAppTriggersTick(env, event),
+			await trackPlatformCronPath(
+				env,
+				event,
+				"app-trigger-dispatch",
+				async () => {
+					const { dispatchDueAppTriggersTick } =
+						await import("./platform-tick");
+					return dispatchDueAppTriggersTick(env, event);
+				},
 			);
 		}
 
 		if (cron === "*/2 * * * *" && env.TEDI_SERVICE) {
-			const { runAlwaysOnKeepalive } = await import("./platform-tick");
-			await trackPlatformCronPath(env, event, "always-on-keepalive", () =>
-				runAlwaysOnKeepalive(env, ctx),
+			await trackPlatformCronPath(
+				env,
+				event,
+				"always-on-keepalive",
+				async () => {
+					const { runAlwaysOnKeepalive } = await import("./platform-tick");
+					return runAlwaysOnKeepalive(env, ctx);
+				},
 			);
 		}
 
 		if (cron === "*/2 * * * *") {
-			const { dispatchWorkDue } = await import("./work-due");
-			await trackPlatformCronPath(env, event, "work-due", () =>
-				dispatchWorkDue(env, event.scheduledTime, (kind, run) =>
+			await trackPlatformCronPath(env, event, "work-due", async () => {
+				const { dispatchWorkDue } = await import("./work-due");
+				return dispatchWorkDue(env, event.scheduledTime, (kind, run) =>
 					trackPlatformCronPath(env, event, kind, run),
-				),
-			);
+				);
+			});
 			await trackPlatformCronPath(
 				env,
 				event,
@@ -146,9 +170,15 @@ const dispatchScheduled = async (
 			cron === MAINTENANCE_TRIGGER &&
 			dispatchShadowOrganizations(env).length > 0
 		) {
-			const { runWorkDispatchShadow } = await import("./work-dispatch-shadow");
-			await trackPlatformCronPath(env, event, "work-dispatch-shadow", () =>
-				runWorkDispatchShadow(env, event.scheduledTime),
+			await trackPlatformCronPath(
+				env,
+				event,
+				"work-dispatch-shadow",
+				async () => {
+					const { runWorkDispatchShadow } =
+						await import("./work-dispatch-shadow");
+					return runWorkDispatchShadow(env, event.scheduledTime);
+				},
 			);
 		}
 
@@ -200,20 +230,30 @@ const dispatchScheduled = async (
 			);
 			// Remote follow-through keeps its own receipts: a wedged tedi or
 			// Durable Object must fail these paths, not the pure-D1 lease reaper.
-			const { reconcileDueKernelRequests } =
-				await import("./kernel-request-reconcile");
-			await trackPlatformCronPath(env, event, "kernel-request-reconcile", () =>
-				reconcileDueKernelRequests(env, event.scheduledTime),
+			await trackPlatformCronPath(
+				env,
+				event,
+				"kernel-request-reconcile",
+				async () => {
+					const { reconcileDueKernelRequests } =
+						await import("./kernel-request-reconcile");
+					return reconcileDueKernelRequests(env, event.scheduledTime);
+				},
 			);
 		}
 
 		if (cron === "*/15 * * * *") {
 			// No AI: raises one attention item per organization while Work waits and
 			// neither an Attempt admission nor a request-tracker action is recent.
-			const { runDispatcherHealthAlarm } =
-				await import("./dispatcher-health-alarm");
-			await trackPlatformCronPath(env, event, "dispatcher-health-alarm", () =>
-				runDispatcherHealthAlarm(env, event.scheduledTime),
+			await trackPlatformCronPath(
+				env,
+				event,
+				"dispatcher-health-alarm",
+				async () => {
+					const { runDispatcherHealthAlarm } =
+						await import("./dispatcher-health-alarm");
+					return runDispatcherHealthAlarm(env, event.scheduledTime);
+				},
 			);
 		}
 
@@ -221,41 +261,48 @@ const dispatchScheduled = async (
 			// Each tick reads one bounded slice; the checkpoint carries unfinished
 			// scope counts to later ticks instead of draining the whole inventory.
 			if (minute % 6 < 2) {
-				const { coreDb } = await import("@tedix/db/core-store/scope");
-				const { dispatchStallRecovery } = await import("./stall-recovery");
 				// Recovery has its own receipt and lifetime; it must not hold replay or later paths.
 				const recovery = trackPlatformCronPath(
 					env,
 					event,
 					"stall-recovery",
-					async () => ({
-						resumeRequested: await dispatchStallRecovery(
-							coreDb(env),
-							env,
-							event.scheduledTime,
-						),
-					}),
+					async () => {
+						const { coreDb } = await import("@tedix/db/core-store/scope");
+						const { dispatchStallRecovery } = await import("./stall-recovery");
+						return {
+							resumeRequested: await dispatchStallRecovery(
+								coreDb(env),
+								env,
+								event.scheduledTime,
+							),
+						};
+					},
 				);
 				backgroundPaths.push(recovery);
 				ctx.waitUntil(recovery);
 			}
 			if (minute % 10 < 2) {
 				// Accepted non-coding Work with no executor goes to its steward tedi.
-				const { dispatchWorkRouting } = await import("./work-routing");
-				await trackPlatformCronPath(env, event, "work-routing", () =>
-					dispatchWorkRouting(env, event.scheduledTime),
-				);
+				await trackPlatformCronPath(env, event, "work-routing", async () => {
+					const { dispatchWorkRouting } = await import("./work-routing");
+					return dispatchWorkRouting(env, event.scheduledTime);
+				});
 			}
-			const { dispatchCommitmentWakes } = await import("./commitment-wakes");
-			await trackPlatformCronPath(env, event, "commitment-wakes", () =>
-				dispatchCommitmentWakes(env, event.scheduledTime),
-			);
+			await trackPlatformCronPath(env, event, "commitment-wakes", async () => {
+				const { dispatchCommitmentWakes } = await import("./commitment-wakes");
+				return dispatchCommitmentWakes(env, event.scheduledTime);
+			});
 		}
 
 		if (cron === "*/15 * * * *" && env.TEDI_SERVICE) {
-			const { maintainSupport } = await import("./support-maintenance");
-			await trackPlatformCronPath(env, event, "support-maintenance", () =>
-				maintainSupport(env),
+			await trackPlatformCronPath(
+				env,
+				event,
+				"support-maintenance",
+				async () => {
+					const { maintainSupport } = await import("./support-maintenance");
+					return maintainSupport(env);
+				},
 			);
 		}
 
@@ -264,108 +311,136 @@ const dispatchScheduled = async (
 			minute % 10 < 2 &&
 			(env.TEDI_SERVICE || fleetEnabled)
 		) {
-			const { dispatchTediMemoryReflection } =
-				await import("./tedi-memory-reflection");
-			await trackPlatformCronPath(env, event, "tedi-memory-reflection", () =>
-				dispatchTediMemoryReflection(env, event.scheduledTime, runId),
+			await trackPlatformCronPath(
+				env,
+				event,
+				"tedi-memory-reflection",
+				async () => {
+					const { dispatchTediMemoryReflection } =
+						await import("./tedi-memory-reflection");
+					return dispatchTediMemoryReflection(env, event.scheduledTime, runId);
+				},
 			);
 		}
 
 		if (cron === "*/2 * * * *" && env.MCP_SERVICE) {
-			const { runMcpEventWebhookDelivery } =
-				await import("./mcp-event-webhooks");
 			await trackPlatformCronPath(
 				env,
 				event,
 				"mcp-event-webhook-delivery",
-				() => runMcpEventWebhookDelivery(env),
+				async () => {
+					const { runMcpEventWebhookDelivery } =
+						await import("./mcp-event-webhooks");
+					return runMcpEventWebhookDelivery(env);
+				},
 			);
 		}
 
 		// Thins editor auto-save revisions out of file history. An operator
 		// arms it; unarmed it costs one bucket read and no D1.
 		if (cron === "*/2 * * * *") {
-			try {
-				const { coreQueryDb } = await import("@tedix/db/core-store/scope");
-				const { runOutputRevisionThinningTick } =
-					await import("../services/os-output-revision-thinning");
-				const result = await runOutputRevisionThinningTick({
-					db: coreQueryDb(env),
-					runtime: (
-						env as unknown as {
-							WORKSPACE_RUNTIME?: Parameters<
-								typeof runOutputRevisionThinningTick
-							>[0]["runtime"];
-						}
-					).WORKSPACE_RUNTIME,
-					bucket: env.R2_BUCKET,
-					now: new Date(event.scheduledTime),
-					apiUrl: env.API_URL,
-				});
-				if (result.status !== "off" && result.status !== "waiting")
-					console.log(
-						JSON.stringify({
-							event: "os.output_revision_thinning.tick",
-							...result,
-						}),
-					);
-			} catch (error) {
-				console.error(
-					JSON.stringify({
-						event: "os.output_revision_thinning.failed",
-						exception: safeExceptionTopology(error),
-						...safeErrorClassification(error),
-					}),
-				);
-			}
+			await trackPlatformCronPath(
+				env,
+				event,
+				"output-revision-thinning",
+				async () => {
+					const { coreQueryDb } = await import("@tedix/db/core-store/scope");
+					const { runOutputRevisionThinningTick } =
+						await import("../services/os-output-revision-thinning");
+					const result = await runOutputRevisionThinningTick({
+						db: coreQueryDb(env),
+						runtime: (
+							env as unknown as {
+								WORKSPACE_RUNTIME?: Parameters<
+									typeof runOutputRevisionThinningTick
+								>[0]["runtime"];
+							}
+						).WORKSPACE_RUNTIME,
+						bucket: env.R2_BUCKET,
+						now: new Date(event.scheduledTime),
+						apiUrl: env.API_URL,
+					});
+					if (result.status !== "off" && result.status !== "waiting")
+						console.log(
+							JSON.stringify({
+								event: "os.output_revision_thinning.tick",
+								...result,
+							}),
+						);
+				},
+			);
 		}
 
 		// Deck sweep: every 15 minutes on the installation tick (not fleet-commercial).
 		if (cron === "*/2 * * * *" && minute % 15 < 2) {
-			const { sweepDeckPipeline } = await import("./deck-pipeline-sweep");
-			await trackPlatformCronPath(env, event, "deck-pipeline-sweep", () =>
-				sweepDeckPipeline(env, event.scheduledTime),
+			await trackPlatformCronPath(
+				env,
+				event,
+				"deck-pipeline-sweep",
+				async () => {
+					const { sweepDeckPipeline } = await import("./deck-pipeline-sweep");
+					return sweepDeckPipeline(env, event.scheduledTime);
+				},
 			);
 		}
 
 		if (fleetEnabled && cron === "*/15 * * * *" && env.TEDI_SERVICE) {
-			const { sweepAgentReviewTriage } = await import("./agent-review-triage");
-			await trackPlatformCronPath(env, event, "agent-review-triage", () =>
-				sweepAgentReviewTriage(env, event.scheduledTime),
+			await trackPlatformCronPath(
+				env,
+				event,
+				"agent-review-triage",
+				async () => {
+					const { sweepAgentReviewTriage } =
+						await import("./agent-review-triage");
+					return sweepAgentReviewTriage(env, event.scheduledTime);
+				},
 			);
 		}
 
 		if (fleetEnabled && cron === "*/15 * * * *") {
-			const { runBillingAndGatewayCostTick } = await import("./billing-cron");
-			await trackPlatformCronPath(env, event, "billing-and-gateway-cost", () =>
-				runBillingAndGatewayCostTick(env),
+			await trackPlatformCronPath(
+				env,
+				event,
+				"billing-and-gateway-cost",
+				async () => {
+					const { runBillingAndGatewayCostTick } =
+						await import("./billing-cron");
+					return runBillingAndGatewayCostTick(env);
+				},
 			);
 			// Reap BEFORE metering, so a lease expired on this tick is billed on
 			// the same pass instead of waiting for the next one.
-			const { runWorkstationLeaseReaperTick } =
-				await import("./workstation-lease-reaper");
-			await trackPlatformCronPath(env, event, "workstation-lease-reaper", () =>
-				runWorkstationLeaseReaperTick(env),
+			await trackPlatformCronPath(
+				env,
+				event,
+				"workstation-lease-reaper",
+				async () => {
+					const { runWorkstationLeaseReaperTick } =
+						await import("./workstation-lease-reaper");
+					return runWorkstationLeaseReaperTick(env);
+				},
 			);
 			// Rides the billing tick: container time is provider-cost evidence in
 			// the same ledger, and a finished lease should not wait a day to be
 			// attributable when a runaway workstation is what we want to catch.
-			const { runWorkstationComputeMeteringTick } =
-				await import("./workstation-compute-metering");
 			await trackPlatformCronPath(
 				env,
 				event,
 				"workstation-compute-metering",
-				() => runWorkstationComputeMeteringTick(env),
+				async () => {
+					const { runWorkstationComputeMeteringTick } =
+						await import("./workstation-compute-metering");
+					return runWorkstationComputeMeteringTick(env);
+				},
 			);
 		}
 
 		// Bounded log moves run between the quarter-hour billing ticks.
 		if (fleetEnabled && maintenanceIsDue("d1-retention", event)) {
-			const { runD1RetentionTick } = await import("./d1-retention");
-			await trackPlatformCronPath(env, event, "d1-retention", () =>
-				runD1RetentionTick(env, event),
-			);
+			await trackPlatformCronPath(env, event, "d1-retention", async () => {
+				const { runD1RetentionTick } = await import("./d1-retention");
+				return runD1RetentionTick(env, event);
+			});
 		}
 
 		if (
@@ -398,30 +473,35 @@ const dispatchScheduled = async (
 			maintenanceIsDue("tedi-mcp-access-health", event) &&
 			env.TEDI_MCP_ACCESS_HEALTH_WORKFLOW
 		) {
-			const { queueTediMcpAccessHealthWorkflow } =
-				await import("./tedi-mcp-access-health");
 			await trackPlatformCronPath(
 				env,
 				event,
 				"tedi-mcp-access-health",
 				async () => {
-					queueTediMcpAccessHealthWorkflow(env, ctx);
+					const { queueTediMcpAccessHealthWorkflow } =
+						await import("./tedi-mcp-access-health");
+					await queueTediMcpAccessHealthWorkflow(env);
 				},
 			);
 		}
 
 		if (fleetEnabled && maintenanceIsDue("site-versions", event)) {
-			const { runSiteVersionCheckTick } = await import("./site-versions");
-			await trackPlatformCronPath(env, event, "site-versions", () =>
-				runSiteVersionCheckTick(env),
-			);
+			await trackPlatformCronPath(env, event, "site-versions", async () => {
+				const { runSiteVersionCheckTick } = await import("./site-versions");
+				return runSiteVersionCheckTick(env);
+			});
 		}
 
 		if (fleetEnabled && maintenanceIsDue("cms-template-upstream", event)) {
-			const { runCmsTemplateUpstreamCheckTick } =
-				await import("./cms-template-upstream");
-			await trackPlatformCronPath(env, event, "cms-template-upstream", () =>
-				runCmsTemplateUpstreamCheckTick(env),
+			await trackPlatformCronPath(
+				env,
+				event,
+				"cms-template-upstream",
+				async () => {
+					const { runCmsTemplateUpstreamCheckTick } =
+						await import("./cms-template-upstream");
+					return runCmsTemplateUpstreamCheckTick(env);
+				},
 			);
 		}
 
@@ -429,21 +509,28 @@ const dispatchScheduled = async (
 			fleetEnabled &&
 			maintenanceIsDue("daily-billing-and-catalog-maintenance", event)
 		) {
-			const { runDailyBillingAndCatalogMaintenance } =
-				await import("./daily-billing-and-catalog-maintenance");
 			await trackPlatformCronPath(
 				env,
 				event,
 				"daily-billing-and-catalog-maintenance",
-				() => runDailyBillingAndCatalogMaintenance(env, runId),
+				async () => {
+					const { runDailyBillingAndCatalogMaintenance } =
+						await import("./daily-billing-and-catalog-maintenance");
+					return runDailyBillingAndCatalogMaintenance(env, runId);
+				},
 			);
 		}
 
 		if (fleetEnabled && maintenanceIsDue("cloudflare-billable-usage", event)) {
-			const { runCloudflareBillableUsageTick } =
-				await import("./cloudflare-billable-usage");
-			await trackPlatformCronPath(env, event, "cloudflare-billable-usage", () =>
-				runCloudflareBillableUsageTick(env),
+			await trackPlatformCronPath(
+				env,
+				event,
+				"cloudflare-billable-usage",
+				async () => {
+					const { runCloudflareBillableUsageTick } =
+						await import("./cloudflare-billable-usage");
+					return runCloudflareBillableUsageTick(env);
+				},
 			);
 		}
 
@@ -451,13 +538,15 @@ const dispatchScheduled = async (
 			fleetEnabled &&
 			maintenanceIsDue("gateway-cost-reconciliation", event)
 		) {
-			const { runGatewayCostReconciliationTick } =
-				await import("./gateway-cost-reconciliation");
 			await trackPlatformCronPath(
 				env,
 				event,
 				"gateway-cost-reconciliation",
-				() => runGatewayCostReconciliationTick(env, event.scheduledTime),
+				async () => {
+					const { runGatewayCostReconciliationTick } =
+						await import("./gateway-cost-reconciliation");
+					return runGatewayCostReconciliationTick(env, event.scheduledTime);
+				},
 			);
 		}
 
@@ -476,33 +565,48 @@ const dispatchScheduled = async (
 		}
 
 		if (fleetEnabled && maintenanceIsDue("tedi-access-key-rotation", event)) {
-			const { runTediAccessKeyRotationTick } =
-				await import("./tedi-access-key-rotation");
-			await trackPlatformCronPath(env, event, "tedi-access-key-rotation", () =>
-				runTediAccessKeyRotationTick(env, runId),
+			await trackPlatformCronPath(
+				env,
+				event,
+				"tedi-access-key-rotation",
+				async () => {
+					const { runTediAccessKeyRotationTick } =
+						await import("./tedi-access-key-rotation");
+					return runTediAccessKeyRotationTick(env, runId);
+				},
 			);
 		}
 
 		if (fleetEnabled && maintenanceIsDue("mcp-scan", event)) {
-			const { runMcpScan } = await import("./catalog-scan-cron");
-			await trackPlatformCronPath(env, event, "mcp-scan", () =>
-				runMcpScan(env, runId),
-			);
+			await trackPlatformCronPath(env, event, "mcp-scan", async () => {
+				const { runMcpScan } = await import("./catalog-scan-cron");
+				return runMcpScan(env, runId);
+			});
 		}
 
 		if (fleetEnabled && maintenanceIsDue("site-reconciliation", event)) {
-			const { runSiteReconciliationTick } =
-				await import("./site-reconciliation");
-			await trackPlatformCronPath(env, event, "site-reconciliation", () =>
-				runSiteReconciliationTick(env),
+			await trackPlatformCronPath(
+				env,
+				event,
+				"site-reconciliation",
+				async () => {
+					const { runSiteReconciliationTick } =
+						await import("./site-reconciliation");
+					return runSiteReconciliationTick(env);
+				},
 			);
 		}
 
 		if (fleetEnabled && maintenanceIsDue("tool-test-and-quality", event)) {
-			const { runToolTestAndQualityScores } =
-				await import("./catalog-scan-cron");
-			await trackPlatformCronPath(env, event, "tool-test-and-quality", () =>
-				runToolTestAndQualityScores(env, runId),
+			await trackPlatformCronPath(
+				env,
+				event,
+				"tool-test-and-quality",
+				async () => {
+					const { runToolTestAndQualityScores } =
+						await import("./catalog-scan-cron");
+					return runToolTestAndQualityScores(env, runId);
+				},
 			);
 		}
 
@@ -511,92 +615,134 @@ const dispatchScheduled = async (
 		// self-fetches its export from the tedi's Artifacts repo.
 
 		if (fleetEnabled && maintenanceIsDue("platform-health-digest", event)) {
-			const { runPlatformHealthDigestTick } =
-				await import("./platform-health-digest");
-			await trackPlatformCronPath(env, event, "platform-health-digest", () =>
-				runPlatformHealthDigestTick(env, event, runId),
+			await trackPlatformCronPath(
+				env,
+				event,
+				"platform-health-digest",
+				async () => {
+					const { runPlatformHealthDigestTick } =
+						await import("./platform-health-digest");
+					return runPlatformHealthDigestTick(env, event, runId);
+				},
 			);
 		}
 
 		if (fleetEnabled && maintenanceIsDue("cost-anomaly-check", event)) {
-			const { runCostAnomalyCheck } = await import("./cost-anomaly");
-			await trackPlatformCronPath(env, event, "cost-anomaly-check", () =>
-				runCostAnomalyCheck(env, runId),
+			await trackPlatformCronPath(
+				env,
+				event,
+				"cost-anomaly-check",
+				async () => {
+					const { runCostAnomalyCheck } = await import("./cost-anomaly");
+					return runCostAnomalyCheck(env, runId);
+				},
 			);
 		}
 
 		if (maintenanceIsDue("provider-connection-checks", event)) {
-			const { runProviderConnectionChecks } =
-				await import("./provider-connection-checks");
 			await trackPlatformCronPath(
 				env,
 				event,
 				"provider-connection-checks",
-				() => runProviderConnectionChecks(env, event.scheduledTime),
+				async () => {
+					const { runProviderConnectionChecks } =
+						await import("./provider-connection-checks");
+					return runProviderConnectionChecks(env, event.scheduledTime);
+				},
 			);
 		}
 
 		if (maintenanceIsDue("models-dev-sync", event)) {
-			const { runModelsDevSync } = await import("./models-dev-sync");
-			await trackPlatformCronPath(env, event, "models-dev-sync", () =>
-				runModelsDevSync(env),
-			);
+			await trackPlatformCronPath(env, event, "models-dev-sync", async () => {
+				const { runModelsDevSync } = await import("./models-dev-sync");
+				return runModelsDevSync(env);
+			});
 		}
 
 		if (maintenanceIsDue("content-sync", event)) {
-			const { runContentSync } = await import("./catalog-scan-cron");
-			await trackPlatformCronPath(env, event, "content-sync", () =>
-				runContentSync(env, runId),
-			);
+			await trackPlatformCronPath(env, event, "content-sync", async () => {
+				const { runContentSync } = await import("./catalog-scan-cron");
+				return runContentSync(env, runId);
+			});
 		}
 
 		if (maintenanceIsDue("routing-retune", event)) {
-			const { coreQueryDb } = await import("@tedix/db/core-store/scope");
-			const { retuneOrgRouting } = await import("./routing-retune");
-			await trackPlatformCronPath(env, event, "routing-retune", () =>
-				retuneOrgRouting(coreQueryDb(env), env, new Date(event.scheduledTime)),
-			);
+			await trackPlatformCronPath(env, event, "routing-retune", async () => {
+				const { coreQueryDb } = await import("@tedix/db/core-store/scope");
+				const { retuneOrgRouting } = await import("./routing-retune");
+				return retuneOrgRouting(
+					coreQueryDb(env),
+					env,
+					new Date(event.scheduledTime),
+				);
+			});
 		}
 
 		if (fleetEnabled && maintenanceIsDue("provider-credit-refresh", event)) {
-			const { coreDb } = await import("@tedix/db/core-store/scope");
-			const { refreshProviderCreditBalances } =
-				await import("./provider-credit-refresh");
-			await trackPlatformCronPath(env, event, "provider-credit-refresh", () =>
-				refreshProviderCreditBalances(
-					coreDb(env),
-					env,
-					new Date(event.scheduledTime),
-				),
+			await trackPlatformCronPath(
+				env,
+				event,
+				"provider-credit-refresh",
+				async () => {
+					const { coreDb } = await import("@tedix/db/core-store/scope");
+					const { refreshProviderCreditBalances } =
+						await import("./provider-credit-refresh");
+					return refreshProviderCreditBalances(
+						coreDb(env),
+						env,
+						new Date(event.scheduledTime),
+					);
+				},
 			);
 		}
 
 		if (fleetEnabled && maintenanceIsDue("routing-calibration", event)) {
-			const { coreQueryDb } = await import("@tedix/db/core-store/scope");
-			const { runRoutingCalibration } = await import("./routing-calibration");
-			await trackPlatformCronPath(env, event, "routing-calibration", () =>
-				runRoutingCalibration(
-					coreQueryDb(env),
-					env,
-					new Date(event.scheduledTime),
-				),
+			await trackPlatformCronPath(
+				env,
+				event,
+				"routing-calibration",
+				async () => {
+					const { coreQueryDb } = await import("@tedix/db/core-store/scope");
+					const { runRoutingCalibration } =
+						await import("./routing-calibration");
+					return runRoutingCalibration(
+						coreQueryDb(env),
+						env,
+						new Date(event.scheduledTime),
+					);
+				},
 			);
 		}
 
 		if (maintenanceIsDue("factory-weight-update", event)) {
-			const { coreDb } = await import("@tedix/db/core-store/scope");
-			const { updateFactoryWeights } = await import("./factory-weight-update");
-			await trackPlatformCronPath(env, event, "factory-weight-update", () =>
-				updateFactoryWeights(coreDb(env), new Date(event.scheduledTime)),
+			await trackPlatformCronPath(
+				env,
+				event,
+				"factory-weight-update",
+				async () => {
+					const { coreDb } = await import("@tedix/db/core-store/scope");
+					const { updateFactoryWeights } =
+						await import("./factory-weight-update");
+					return updateFactoryWeights(
+						coreDb(env),
+						new Date(event.scheduledTime),
+					);
+				},
 			);
 		}
 
 		// Daily decision-capture heartbeat. Fleet-gated only for the platform
 		// killswitch (disabled mode does no scheduled DB work).
 		if (fleetEnabled && maintenanceIsDue("capture-health-heartbeat", event)) {
-			const { runCaptureHealthHeartbeat } = await import("./capture-health");
-			await trackPlatformCronPath(env, event, "capture-health-heartbeat", () =>
-				runCaptureHealthHeartbeat(env, event.scheduledTime),
+			await trackPlatformCronPath(
+				env,
+				event,
+				"capture-health-heartbeat",
+				async () => {
+					const { runCaptureHealthHeartbeat } =
+						await import("./capture-health");
+					return runCaptureHealthHeartbeat(env, event.scheduledTime);
+				},
 			);
 		}
 
@@ -609,23 +755,25 @@ const dispatchScheduled = async (
 			fleetEnabled &&
 			maintenanceIsDue("external-agent-mcp-client-reaper", event)
 		) {
-			const { runExternalAgentMcpClientReaperTick } =
-				await import("./external-agent-mcp-client-reaper");
 			await trackPlatformCronPath(
 				env,
 				event,
 				"external-agent-mcp-client-reaper",
-				() => runExternalAgentMcpClientReaperTick(env, runId),
+				async () => {
+					const { runExternalAgentMcpClientReaperTick } =
+						await import("./external-agent-mcp-client-reaper");
+					return runExternalAgentMcpClientReaperTick(env, runId);
+				},
 			);
 		}
 
 		// Project recurring Work: one item per template and month, idempotent.
 		if (fleetEnabled && maintenanceIsDue("recurring-work", event)) {
-			const { fileRecurringWork } = await import("./recurring-work");
-			const { coreDb } = await import("@tedix/db/core-store/scope");
-			await trackPlatformCronPath(env, event, "recurring-work", () =>
-				fileRecurringWork(coreDb(env), new Date(event.scheduledTime)),
-			);
+			await trackPlatformCronPath(env, event, "recurring-work", async () => {
+				const { fileRecurringWork } = await import("./recurring-work");
+				const { coreDb } = await import("@tedix/db/core-store/scope");
+				return fileRecurringWork(coreDb(env), new Date(event.scheduledTime));
+			});
 		}
 	} catch (error) {
 		console.error(

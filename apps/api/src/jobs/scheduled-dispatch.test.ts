@@ -290,3 +290,59 @@ it("logs a content-free exception when a cron path throws and continues siblings
 		errorLog.mockRestore();
 	}
 });
+
+it("records a failed module load and still runs later paths", async () => {
+	catchup.outcomes.length = 0;
+	vi.doMock("./support-maintenance", () => {
+		throw new Error("support maintenance module failed to load");
+	});
+	try {
+		await scheduled(
+			{
+				cron: "*/15 * * * *",
+				scheduledTime: Date.UTC(2026, 11, 18, 0, 15),
+				noRetry: () => {},
+			},
+			{
+				TEDIX_FLEET_AUTHORITY_MODE: "co-located",
+				DB: {},
+				TEDI_SERVICE: {},
+			} as CloudflareEnv,
+			{} as ExecutionContext,
+		);
+		expect(catchup.outcomes).toContainEqual({
+			id: "support-maintenance",
+			status: "failure",
+		});
+		expect(catchup.outcomes).toContainEqual({
+			id: "billing-and-gateway-cost",
+			status: "success",
+		});
+	} finally {
+		vi.doUnmock("./support-maintenance");
+	}
+});
+
+it("records a failed health receipt when workflow creation rejects", async () => {
+	catchup.outcomes.length = 0;
+	const create = vi
+		.fn()
+		.mockRejectedValueOnce(new Error("workflow unavailable"));
+	await scheduled(
+		{
+			cron: MAINTENANCE_TRIGGER,
+			scheduledTime: Date.UTC(2026, 11, 18, 0, 25),
+			noRetry: () => {},
+		},
+		{
+			TEDIX_FLEET_AUTHORITY_MODE: "co-located",
+			DB: {},
+			TEDI_MCP_ACCESS_HEALTH_WORKFLOW: { create },
+		} as CloudflareEnv,
+		{ waitUntil: () => {} } as ExecutionContext,
+	);
+	expect(create).toHaveBeenCalledOnce();
+	expect(catchup.outcomes).toEqual([
+		{ id: "tedi-mcp-access-health", status: "failure" },
+	]);
+});
