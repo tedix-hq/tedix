@@ -8,7 +8,7 @@ import {
 } from "@tedix/mcp-shared/task-polling";
 import type { McpTaskState } from "@tedix/mcp-shared/tasks";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import type { McpCallOptions } from "./home-client";
+import type { McpCallOptions } from "./home-client-options";
 import type { NativeCallScope } from "./home-client-native-scope";
 import type { HomeClientTransport } from "./home-client-transport";
 import { resolveCliTaskInputResponses } from "./home-elicitation";

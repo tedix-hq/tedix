@@ -4,6 +4,51 @@ import { resolveCliDestructiveElicitation } from "./home-elicitation";
 import { parseMcpResponsePayload } from "./home-payload";
 
 describe("@tedix/cli home client helpers", () => {
+	test("event streams discover the protocol and send the trace in headers and metadata", async () => {
+		const event = {
+			eventId: "event-1",
+			name: "work.item.commented",
+			timestamp: "2026-12-18T00:00:00Z",
+			data: {},
+		};
+		const subscription = { name: event.name, arguments: {}, cursor: "start" };
+		const frame = { subscription, cursor: "next", events: [event] };
+		const methods: string[] = [];
+		const client = new TedixHomeClient({
+			fetch: async (_url, init) => {
+				const request = JSON.parse(String(init?.body));
+				methods.push(request.method);
+				const traceparent = new Headers(init?.headers).get("traceparent");
+				expect(traceparent).toBeTruthy();
+				expect(request.params._meta.traceparent).toBe(traceparent);
+				if (request.method === "server/discover")
+					return Response.json({
+						result: { supportedVersions: ["2026-07-28"] },
+					});
+				expect(request.params.subscriptions).toEqual([subscription]);
+				return new Response(
+					`data: ${JSON.stringify({ method: "notifications/events", params: frame })}\n\n`,
+					{ headers: { "Content-Type": "text/event-stream" } },
+				);
+			},
+			headers: {},
+			url: "https://example.com/mcp",
+		});
+
+		const stream = await client.openEventStream([subscription]);
+		if (!stream) throw new Error("Expected an MCP event stream");
+		const frames = [];
+		for await (const received of stream) frames.push(received);
+		expect(frames).toEqual([
+			{
+				...frame,
+				subscription: { name: event.name, arguments: {} },
+				hasMore: false,
+			},
+		]);
+		expect(methods).toEqual(["server/discover", "events/stream"]);
+	});
+
 	test.each([
 		{ format: "JSON", wrap: (payload: string) => payload },
 		{ format: "SSE", wrap: (payload: string) => `data: ${payload}\n\n` },

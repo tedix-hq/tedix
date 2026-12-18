@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readDelegations, recordDelegation } from "./delegation-ledger";
 import { TedixHomeClient } from "./home-client";
-import type { TedixHomeClientOptions } from "./home-client-transport";
+import type { TedixHomeClientOptions } from "./home-client-options";
 import { createLaneHeartbeat, createLaneStepSender } from "./lane-heartbeat";
 import { latestLeaseAttempt } from "./lane-dispatch-calls";
 import { createLeaseWatch } from "./lane-leases";

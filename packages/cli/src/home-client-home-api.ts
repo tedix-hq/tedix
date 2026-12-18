@@ -1,5 +1,5 @@
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
-import type { TedixHomeClient, McpCallOptions } from "./home-client";
+import type { McpCallOptions } from "./home-client-options";
 import type { HomeClientTransport } from "./home-client-transport";
 import { McpCreateTaskResultSchema } from "@tedix/api-contract/schemas/mcp-tasks";
 import { McpTaskResponseError } from "@tedix/mcp-shared/task-polling";
@@ -77,7 +77,13 @@ export interface ReadHomeRunEventsInput {
 	limit?: number;
 }
 
-type HomeToolClient = Pick<TedixHomeClient, "callTool">;
+type HomeToolClient = {
+	callTool(
+		toolName: string,
+		args: Record<string, unknown>,
+		options?: McpCallOptions,
+	): Promise<unknown>;
+};
 type WithDestructiveApproval = (
 	reason: string,
 	call: () => Promise<unknown>,

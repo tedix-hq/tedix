@@ -5,7 +5,7 @@ import { resolveExternalAgentAuth } from "./external-agent-credentials";
 import { RUNNER_CREDENTIAL_EXCHANGE_MS } from "./external-agent-session-exchange";
 import { CliReadError } from "./hooks/hook-io";
 import { TedixHomeClient } from "./home-client";
-import type { TedixHomeClientOptions } from "./home-client-transport";
+import type { TedixHomeClientOptions } from "./home-client-options";
 import { connectionNativeBootstrapCache } from "./native-bootstrap-cache";
 import { recordSessionScopeAsync } from "./session-scope";
 import { withTimeout } from "./shared";

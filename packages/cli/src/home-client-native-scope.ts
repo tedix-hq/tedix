@@ -20,12 +20,16 @@ import {
 	mcpRequestTargetName,
 } from "@tedix/mcp-shared/protocol";
 import type {
-	createCliRequestTrace,
+	McpCallOptions,
 	TedixHomeClientOptions,
-} from "./home-client-transport";
-import type { McpCallOptions } from "./home-client";
+} from "./home-client-options";
+import {
+	CLI_CLIENT_CAPABILITIES,
+	CLI_CLIENT_INFO,
+	createCliRequestTrace,
+	traceCliRequestError,
+} from "./home-client-request";
 import { parseMcpResponsePayload } from "./home-payload";
-import { CLI_VERSION } from "./shared";
 
 // MCP sends a saved revision as structured data and as escaped JSON text.
 export const OUTPUT_READ_RESPONSE_BYTES = 4 * OS_OUTPUT_CONTENT_MAX_BYTES;
@@ -246,7 +250,6 @@ export class NativeCallScope {
 
 export async function rawModernRequest(
 	context: {
-		createCliRequestTrace: typeof createCliRequestTrace;
 		options: Pick<TedixHomeClientOptions, "headers" | "url">;
 		fetch: NonNullable<TedixHomeClientOptions["fetch"]>;
 		transport: StreamableHTTPClientTransport | undefined;
@@ -271,10 +274,7 @@ export async function rawModernRequest(
 	if (MCP_NAME_REQUIRED_METHODS.has(method) && !target) {
 		throw new Error(`${method} requires a request target`);
 	}
-	const trace = context.createCliRequestTrace(
-		context.options.headers,
-		params._meta,
-	);
+	const trace = createCliRequestTrace(context.options.headers, params._meta);
 	const request = {
 		jsonrpc: "2.0" as const,
 		id: crypto.randomUUID(),
@@ -366,29 +366,7 @@ export async function rawModernRequest(
 	} catch (error) {
 		// Preserve auth/retry classification. Add only the validated trace identifier,
 		// never request headers, URLs, credentials, or tool arguments.
-		if (error instanceof Error) {
-			const message = `${error.message} [traceId: ${trace.traceId}]`;
-			// Clone rather than mutate shared or immutable provider errors. Preserve
-			// their prototype and fields for existing retry, auth and abort classification.
-			const receipt =
-				error instanceof DOMException
-					? new DOMException(message, error.name)
-					: new Error(message);
-			if (!(error instanceof DOMException))
-				Object.setPrototypeOf(receipt, Object.getPrototypeOf(error));
-			for (const key of Reflect.ownKeys(error)) {
-				if (key === "message" || key === "stack") continue;
-				const descriptor = Object.getOwnPropertyDescriptor(error, key);
-				if (descriptor) Object.defineProperty(receipt, key, descriptor);
-			}
-			if (!("cause" in receipt))
-				Object.defineProperty(receipt, "cause", { value: error });
-			throw receipt;
-		}
-		throw new Error(
-			`MCP ${method} request failed [traceId: ${trace.traceId}]`,
-			{ cause: error },
-		);
+		throw traceCliRequestError(error, method, trace.traceId);
 	}
 }
 
@@ -485,11 +463,6 @@ export async function sendTransportRequest(
 }
 
 const MAX_SYNC_INPUT_ROUNDS = 8;
-export const CLI_CLIENT_INFO = { name: "tedix-cli", version: CLI_VERSION };
-export const CLI_CLIENT_CAPABILITIES = {
-	elicitation: { form: {} },
-	extensions: { [MCP_TASKS_EXTENSION]: {} },
-};
 
 export async function modernToolCallRounds(
 	rawModernRequest: (

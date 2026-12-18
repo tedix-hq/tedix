@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
-import type { McpCallOptions } from "./home-client";
+import type { McpCallOptions } from "./home-client-options";
 import type { AskHomeInput } from "./home-client-home-api";
 import { askHomeOnce } from "./home-submission";
 

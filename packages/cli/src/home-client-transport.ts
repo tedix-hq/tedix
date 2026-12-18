@@ -1,39 +1,23 @@
 import { CLI_VERSION } from "./shared";
 import {
-	CLI_CLIENT_CAPABILITIES,
-	CLI_CLIENT_INFO,
-	NativeCallScope,
+	type NativeCallScope,
 	rawModernRequest,
 	sendTransportRequest,
 	modernToolCallRounds,
 	registerNativeResumption,
 } from "./home-client-native-scope";
-import {
-	eventStreamFrame,
-	type ChannelSubscription,
-	type EventStreamFrame,
-} from "./event-channel";
+import type { ChannelSubscription, EventStreamFrame } from "./event-channel";
+import { openMcpEventStream } from "./home-client-event-stream";
 import { isRateLimitError, rateLimitRetryAfterMs } from "./home-rate-limit";
 import {
 	extractWWWAuthenticateParams,
 	type JSONRPCMessage,
-	type OAuthClientProvider,
 	StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import {
-	MCP_CLIENT_CAPABILITIES_META_KEY,
-	MCP_CLIENT_INFO_META_KEY,
-	MCP_METHOD_HEADER,
 	MCP_MODERN_PROTOCOL_VERSION,
-	MCP_PROTOCOL_VERSION_HEADER,
-	MCP_PROTOCOL_VERSION_META_KEY,
 	MCP_TASKS_EXTENSION,
 } from "@tedix/mcp-shared/protocol";
-import {
-	formatTraceparent,
-	parseTraceparentTraceId,
-	resolveInboundTracestate,
-} from "@tedix/mcp-shared/trace-context";
 import { type DiscoveryCache, isStaleDiscoveryError } from "./discovery-cache";
 import { isConnectionError } from "./operator/runtime-errors";
 import { retryRateLimitedPosts } from "./gateway-retry";
@@ -42,96 +26,13 @@ import {
 	sessionRefreshDeferralMessage,
 } from "./stored-session-state";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import {
-	gatewayTrafficFetch,
-	cliTrafficComponent,
-	type CliTrafficComponent,
-} from "./gateway-traffic";
-import type { McpCallOptions } from "./home-client";
-
-type FetchLike = (
-	...args: Parameters<typeof fetch>
-) => ReturnType<typeof fetch>;
-
-/** One request-local receipt shared by HTTP and MCP SEP-414 metadata. */
-export function createCliRequestTrace(
-	inputHeaders: Record<string, string>,
-	inputMeta?: unknown,
-): {
-	traceId: string;
-	headers: Record<string, string>;
-	meta: Record<string, unknown>;
-} {
-	const headers = new Headers(inputHeaders);
-	const meta = isRecord(inputMeta) ? inputMeta : {};
-	const validParent = (value: unknown): string | undefined => {
-		if (typeof value !== "string") return undefined;
-		const parent = value.trim().toLowerCase();
-		return parseTraceparentTraceId(parent) ? parent : undefined;
-	};
-	const parent =
-		validParent(headers.get("traceparent")) ?? validParent(meta.traceparent);
-	const traceId = parseTraceparentTraceId(parent) ?? crypto.randomUUID();
-	const traceparent = parent ?? formatTraceparent(traceId)!;
-	const tracestate = resolveInboundTracestate(headers, meta);
-	headers.set("traceparent", traceparent);
-	if (tracestate) headers.set("tracestate", tracestate);
-	return {
-		traceId,
-		headers: Object.fromEntries(headers.entries()),
-		meta: { ...meta, traceparent, ...(tracestate ? { tracestate } : {}) },
-	};
-}
-
-/** Minimal MCP client surface the home client depends on (test seam). */
-export interface McpClientLike {
-	callTool(
-		params: {
-			name: string;
-			arguments: Record<string, unknown>;
-		},
-		options: {
-			resetTimeoutOnProgress: boolean;
-			signal?: AbortSignal;
-			timeout: number;
-		},
-	): Promise<unknown>;
-	close(): Promise<void>;
-}
-
-export interface TedixHomeClientOptions {
-	/** Override how the MCP connection is established (tests inject a fake). */
-	connect?: () => Promise<McpClientLike>;
-	/** Override raw modern Task requests (tests inject a fake). */
-	fetch?: FetchLike;
-	trafficComponent?: CliTrafficComponent;
-	/** Resolve current credentials before each request, including long-command polls. */
-	credentialProvider?: () => Promise<Record<string, string>>;
-	headers: Record<string, string>;
-	oauthProvider?: OAuthClientProvider & {
-		requestAccessToken?: () => Promise<string | undefined>;
-		authorizeInteractive?: (
-			options: Parameters<
-				typeof import("@modelcontextprotocol/client").auth
-			>[1],
-		) => Promise<void>;
-		/**
-		 * Renew the session from its refresh token. Duck-typed rather than importing
-		 * WorkspaceOAuthProvider so the transport keeps no dependency on the
-		 * concrete credential store.
-		 */
-		refreshSession?: (
-			rejectedAccessToken?: string,
-		) => Promise<SessionRefreshOutcome>;
-		authorizeScopeChallenge?: (requiredScope: string) => Promise<void>;
-	};
-	timeoutMs?: number;
-	url: string;
-	/** Reuse a recent `server/discover` answer across CLI processes. */
-	discoveryCache?: DiscoveryCache;
-	/** Lease renewal can skip the cross-process cooldown and honor its own Retry-After. */
-	skipSharedGatewayCooldown?: boolean;
-}
+import { gatewayTrafficFetch, cliTrafficComponent } from "./gateway-traffic";
+import type {
+	FetchLike,
+	McpCallOptions,
+	McpClientLike,
+	TedixHomeClientOptions,
+} from "./home-client-options";
 
 export class HomeClientTransport {
 	readonly #options: Required<
@@ -413,7 +314,6 @@ export class HomeClientTransport {
 	): Promise<unknown> {
 		return rawModernRequest(
 			{
-				createCliRequestTrace,
 				options: this.#options,
 				fetch: this.#fetch,
 				transport: this.#transport,
@@ -683,111 +583,15 @@ export class HomeClientTransport {
 		options: { signal?: AbortSignal } = {},
 	): Promise<AsyncIterable<EventStreamFrame> | null> {
 		await this.ensureModernProtocol(options.signal);
-		const trace = createCliRequestTrace(this.#options.headers, undefined);
-		const headers = new Headers({
-			...trace.headers,
-			[MCP_METHOD_HEADER]: "events/stream",
-			[MCP_PROTOCOL_VERSION_HEADER]: MCP_MODERN_PROTOCOL_VERSION,
-			"Accept-Encoding": "identity",
-			"Content-Type": "application/json",
-			Accept: "text/event-stream",
-		});
-		options.signal?.throwIfAborted();
-		const token = await this.#requestAccessToken();
-		options.signal?.throwIfAborted();
-		if (token) headers.set("Authorization", `Bearer ${token}`);
-		const response = await this.#fetch(this.#options.url, {
-			method: "POST",
-			headers,
-			body: JSON.stringify({
-				jsonrpc: "2.0",
-				id: crypto.randomUUID(),
-				method: "events/stream",
-				params: {
-					subscriptions,
-					_meta: {
-						...trace.meta,
-						[MCP_PROTOCOL_VERSION_META_KEY]: MCP_MODERN_PROTOCOL_VERSION,
-						[MCP_CLIENT_INFO_META_KEY]: CLI_CLIENT_INFO,
-						[MCP_CLIENT_CAPABILITIES_META_KEY]: CLI_CLIENT_CAPABILITIES,
-					},
-				},
-			}),
-			signal: options.signal,
-		});
-		if (
-			(response.headers.get("Content-Type") ?? "").includes(
-				"text/event-stream",
-			) &&
-			response.body
-		)
-			return readEventStreamFrames(response.body);
-		const text = await response.text().catch(() => "");
-		let payload: unknown;
-		try {
-			payload = JSON.parse(text);
-		} catch {
-			payload = undefined;
-		}
-		const rpcError =
-			isRecord(payload) && isRecord(payload.error) ? payload.error : undefined;
-		if (response.status === 404 || rpcError?.code === -32601) return null;
-		if (rpcError) {
-			throw new Error(`MCP events/stream error: ${JSON.stringify(rpcError)}`);
-		}
-		if (!response.ok)
-			throw new Error(
-				`MCP events/stream failed (${response.status}): ${text.slice(0, 500)}`,
-			);
-		return null;
-	}
-}
-
-/**
- * Read `notifications/events` frames off an open `events/stream` SSE body.
- * Keepalive comments, the subscription acknowledgement and the closing result
- * frame are not events and are skipped.
- */
-async function* readEventStreamFrames(
-	body: ReadableStream<Uint8Array>,
-): AsyncGenerator<EventStreamFrame> {
-	const reader = body.getReader();
-	const decoder = new TextDecoder();
-	let buffer = "";
-	try {
-		for (;;) {
-			const { done, value } = await reader.read();
-			if (done) break;
-			buffer += decoder.decode(value, { stream: true });
-			let end = buffer.indexOf("\n\n");
-			while (end >= 0) {
-				const chunk = buffer.slice(0, end);
-				buffer = buffer.slice(end + 2);
-				const data = chunk
-					.split("\n")
-					.filter((line) => line.startsWith("data:"))
-					.map((line) => line.slice(5).trimStart())
-					.join("\n");
-				if (data) {
-					try {
-						const message = JSON.parse(data) as unknown;
-						if (
-							isRecord(message) &&
-							message.method === "notifications/events" &&
-							isRecord(message.params)
-						) {
-							const frame = eventStreamFrame(message.params);
-							if (frame) yield frame;
-						}
-					} catch {
-						// A malformed frame is skipped; the stream position is unaffected.
-					}
-				}
-				end = buffer.indexOf("\n\n");
-			}
-		}
-	} finally {
-		await reader.cancel().catch(() => {});
-		reader.releaseLock();
+		return openMcpEventStream(
+			{
+				headers: this.#options.headers,
+				url: this.#options.url,
+				fetch: this.#fetch,
+				requestAccessToken: () => this.#requestAccessToken(),
+			},
+			subscriptions,
+			options.signal,
+		);
 	}
 }

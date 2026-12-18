@@ -32,10 +32,11 @@ import {
 	type ReadHomeRunEventsInput,
 	type ReadHomeRunSetInput,
 } from "./home-client-home-api";
-import {
-	HomeClientTransport,
-	type TedixHomeClientOptions,
-} from "./home-client-transport";
+import type {
+	McpCallOptions,
+	TedixHomeClientOptions,
+} from "./home-client-options";
+import { HomeClientTransport } from "./home-client-transport";
 import {
 	cancelTask,
 	getTask,
@@ -51,28 +52,6 @@ import type { McpTaskState } from "@tedix/mcp-shared/tasks";
 import { resendPreDispatchToolRefusals } from "./gateway-retry";
 
 export const DEFAULT_TEDIX_MCP_URL = "https://tedix-unified.mcp.tedix.dev/mcp";
-
-export interface McpCallOptions {
-	/** Explicit approval for this call's MRTR and Task input rounds only. */
-	destructiveApprovalReason?: string;
-	/** Fresh command-local identity; completed protocol capability only. */
-	protocolSequence?: object;
-	/** Raw bytes across every input/task response in this logical call. */
-	maxResponseBytes?: number;
-	/** Full saved revision reads use the Output wire size bound. */
-	responseProfile?: "output-read";
-	/** Absolute caller deadline; task/input/progress cannot renew it. */
-	deadlineAt?: number;
-	/** Additional bound starting at the first tools/call POST, after setup. */
-	sendDeadline?: () => number;
-	timeoutMs?: number;
-	/** Set internally so one expired-session renewal never retries twice. */
-	retriedAfterSessionRefresh?: boolean;
-	/** Abort a task-backed call and request upstream tasks/cancel. */
-	signal?: AbortSignal;
-	/** Retry this idempotent read once when the shared MCP connection drops. */
-	retryable?: boolean;
-}
 
 export class TedixHomeClient {
 	readonly #transport: HomeClientTransport;
