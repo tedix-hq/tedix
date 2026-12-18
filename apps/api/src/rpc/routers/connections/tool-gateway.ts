@@ -84,11 +84,18 @@ export const resolveToolGatewaySecret = mcpOrAuthOs.resolveToolGatewaySecret
 					TOOL_GATEWAY_DEFINITION_KEY
 				],
 			);
-			if (!policy)
+			if (!policy) {
+				console.error(
+					"[Connections] Pinned tool gateway policy does not parse",
+					{
+						revisionId: input.revisionId,
+					},
+				);
 				throw createError(
-					ErrorCodes.BAD_REQUEST,
+					ErrorCodes.CONFLICT,
 					"Pinned tool gateway policy does not parse",
 				);
+			}
 
 			const masterKey = context.env.SECRETS_MASTER_KEY;
 			if (!masterKey)

@@ -2,6 +2,7 @@ import { LOCAL_DEMO_PROJECT_ID } from "@tedix/auth/local-demo";
 import * as providerEvents from "@tedix/db/queries/provider-events";
 import * as appRecords from "@tedix/db/queries/app-records";
 import * as audit from "@tedix/db/queries/audit";
+import * as definitions from "@tedix/db/queries/control-plane/definitions";
 import * as organizations from "@tedix/db/queries/organizations";
 import * as tedis from "@tedix/db/queries/tedi-reads";
 import * as connectionProviders from "@tedix/db/queries/connection-providers";
@@ -736,6 +737,41 @@ describe("connections authorization-plane composition", () => {
 				providerId: "provider-1",
 			}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
+	});
+
+	it("reports a conflict and logs the revision when the stored tool gateway policy is invalid", async () => {
+		const organizationId = "org-1";
+		const revisionId = "gateway-revision-1";
+		const org = vi
+			.spyOn(organizations, "getOrganizationById")
+			.mockResolvedValue({
+				id: organizationId,
+			} as NonNullable<
+				Awaited<ReturnType<typeof organizations.getOrganizationById>>
+			>);
+		const pack = vi.spyOn(definitions, "getPolicyPackById").mockResolvedValue({
+			id: revisionId,
+			organizationId,
+			slug: "tool-gateway",
+			scope: "organization",
+			definition: { toolGateway: { version: 1 } },
+		} as NonNullable<
+			Awaited<ReturnType<typeof definitions.getPolicyPackById>>
+		>);
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			const client = createRouterClient(connectionsContractRouter, {
+				context: apiKeyContext({ scopes: ["*"] }),
+			});
+			await expect(
+				client.resolveToolGatewaySecret({ organizationId, revisionId }),
+			).rejects.toMatchObject({ code: "CONFLICT" });
+			expect(log).toHaveBeenCalledWith(expect.any(String), { revisionId });
+		} finally {
+			org.mockRestore();
+			pack.mockRestore();
+			log.mockRestore();
+		}
 	});
 
 	it("reserves the project-wide provider audit for platform authority", async () => {
