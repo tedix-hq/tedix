@@ -112,7 +112,7 @@ export async function readWorkspaceAppSkill(
 		);
 	}
 	const { skillsGetWorkflowRunTimeline } =
-		await import("../rpc/routers/cognitive-skill-runs/run-reads");
+		await import("../rpc/routers/cognitive-skill-runs/run-timeline");
 	return JsonValueSchema.parse(
 		await call(skillsGetWorkflowRunTimeline, { runId: run.id }, { context }),
 	);

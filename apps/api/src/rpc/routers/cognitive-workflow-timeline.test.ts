@@ -13,7 +13,7 @@ vi.mock("@tedix/db/queries/artifact-reads", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/artifact-reads")>()),
 	listRunTimelineArtifacts: mocks.listRunTimelineArtifacts,
 }));
-import { skillsGetWorkflowRunTimeline } from "./cognitive-skill-runs/run-reads";
+import { skillsGetWorkflowRunTimeline } from "./cognitive-skill-runs/run-timeline";
 
 function context(scopes = ["*"]): BaseContext {
 	return {

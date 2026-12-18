@@ -95,16 +95,20 @@ import {
 	skillsGetRunUsefulness,
 } from "./cognitive-skill-runs/artifacts";
 import {
-	skillsInspectWorkflowRun,
-	skillsGetWorkflowRunTimeline,
+	skillsRunWorkflowCancel,
+	skillsRunWorkflowSendEvent,
+} from "./cognitive-skill-runs/run-controls";
+import {
 	skillsListWorkflowRetryCandidates,
+	skillsRunWorkflowHistory,
+} from "./cognitive-skill-runs/run-history";
+import {
+	skillsInspectWorkflowRun,
 	skillsListWorkflowSteps,
 	skillsListWorkflowToolCalls,
-	skillsRunWorkflowCancel,
-	skillsRunWorkflowHistory,
-	skillsRunWorkflowSendEvent,
 	skillsRunWorkflowStatus,
 } from "./cognitive-skill-runs/run-reads";
+import { skillsGetWorkflowRunTimeline } from "./cognitive-skill-runs/run-timeline";
 import { skillsGetWorkflowStepTediActivity } from "./cognitive-skill-runs/tedi-activity";
 import {
 	skillsCheckWorkItemWatch,
