@@ -27,6 +27,7 @@ import { type FacetTurnUsage } from "./step-telemetry";
 import { facetJudgeSynthesis } from "./facet-judge-synthesis";
 import { facetTools } from "./facet-tools";
 import { facetMcpPrepare } from "./facet-mcp-prepare";
+import { facetConversationSession } from "./facet-conversation-session";
 import { facetConversationTurns } from "./facet-conversation-turns";
 import { facetWorkflowTurns } from "./facet-workflow-turns";
 
@@ -267,6 +268,7 @@ export const runtimeFacetTurns = {
 	...facetTools,
 	...facetMcpPrepare,
 	...facetConversationTurns,
+	...facetConversationSession,
 	...facetWorkflowTurns,
 	/**
 	 * Persist the assistant turn produced by the workflow + schedule all
