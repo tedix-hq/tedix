@@ -1,3 +1,4 @@
+import * as approvalRuleQueries from "@tedix/db/queries/os-approval-rules";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { DESTRUCTIVE_VERBS } from "./kernel/write-tool-policy";
@@ -207,4 +208,50 @@ it("rejects a reused approval from another organization before reading standing 
 	const db = { select } as unknown as DbQueryClient;
 	expect(await findApprovalRule(db, approval, "org-2")).toBeUndefined();
 	expect(select).not.toHaveBeenCalled();
+});
+
+it("logs safe exception metadata and returns no match when matching throws", async () => {
+	const db = {} as DbQueryClient;
+	const { orgId: organizationId } = approval;
+	using readPolicy = vi
+		.spyOn(approvalRuleQueries, "getOrganizationApprovalPolicy")
+		.mockResolvedValue({ organizationId, revision: 1, rules: [rule] });
+	using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	const unreadableApproval = {
+		...approval,
+		get payload(): typeof approval.payload {
+			throw new TypeError("private approval payload");
+		},
+	};
+
+	await expect(
+		findApprovalRule(db, unreadableApproval, organizationId),
+	).resolves.toBeUndefined();
+	expect(readPolicy).toHaveBeenCalledWith(db, organizationId);
+	expect(warn).toHaveBeenCalledExactlyOnceWith(
+		"[approval.rules] standing rule lookup unavailable",
+		{ organizationId, exception: { type: "TypeError" } },
+	);
+});
+
+it("logs a usage write failure without losing the matched rule", async () => {
+	const db = {} as DbQueryClient;
+	const { orgId: organizationId } = approval;
+	using readPolicy = vi
+		.spyOn(approvalRuleQueries, "getOrganizationApprovalPolicy")
+		.mockResolvedValue({ organizationId, revision: 1, rules: [rule] });
+	using recordUse = vi
+		.spyOn(approvalRuleQueries, "recordOsApprovalRuleUse")
+		.mockRejectedValue(new Error("private database details"));
+	using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+	await expect(
+		findApprovalRule(db, approval, organizationId),
+	).resolves.toMatchObject({
+		id: rule.id,
+	});
+	expect(warn).toHaveBeenCalledExactlyOnceWith(
+		"[approval.rules] last use not recorded",
+		{ organizationId, exception: { type: "Error" } },
+	);
 });

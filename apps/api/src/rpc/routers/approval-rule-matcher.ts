@@ -7,6 +7,7 @@ import {
 } from "@tedix/db/queries/os-approval-rules";
 import type { OsApprovalRuleRow } from "@tedix/db/schema/os-approval-rules";
 import { parseDeclaredToolClass } from "@tedix/api-contract/utils/tool-declared-class";
+import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { toolNameWords } from "../../services/tool-class-backlog";
 import { DESTRUCTIVE_VERBS } from "./kernel/write-tool-policy";
 
@@ -79,9 +80,12 @@ export async function findApprovalRule(
 		const match = matchingApprovalRule(approval, policy.rules);
 		if (match) await recordRuleUse(db, organizationId, match.id);
 		return match;
-	} catch {
-		// An unavailable rule store never releases an approval or discards its card.
-		console.warn("[approval.rules] standing rule lookup unavailable");
+	} catch (error) {
+		// A failed lookup never releases an approval or discards its card.
+		console.warn("[approval.rules] standing rule lookup unavailable", {
+			organizationId,
+			exception: safeExceptionTopology(error),
+		});
 		return undefined;
 	}
 }
@@ -98,7 +102,10 @@ export async function recordRuleUse(
 			ruleId,
 			usedAt: new Date().toISOString(),
 		});
-	} catch {
-		console.warn("[approval.rules] last use not recorded");
+	} catch (error) {
+		console.warn("[approval.rules] last use not recorded", {
+			organizationId,
+			exception: safeExceptionTopology(error),
+		});
 	}
 }
