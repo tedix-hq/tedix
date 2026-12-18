@@ -257,7 +257,7 @@ export function SkillSchedulePage() {
 				</Collection>
 			</ListState>
 			{update.isError ? (
-				<p className="m-0 px-4 text-kumo-danger text-sm" role="alert">
+				<p className="m-0 px-4 text-kumo-danger type-tedix-body" role="alert">
 					{errorMessage(update.error, "The schedule could not be saved.")}
 				</p>
 			) : null}

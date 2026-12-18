@@ -111,7 +111,7 @@ function Lines({ lines, label }: { lines: readonly Line[]; label: string }) {
 					// biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must be reachable by keyboard
 					<pre aria-label={label} tabIndex={0} />
 				}
-				className="m-0 max-h-96 overflow-auto px-2.5 py-2 font-mono text-kumo-default text-xs leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumo-focus"
+				className="m-0 max-h-96 overflow-auto px-2.5 py-2 font-mono text-kumo-default type-tedix-caption focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kumo-focus"
 			>
 				{shown.map((line, index) => (
 					<span

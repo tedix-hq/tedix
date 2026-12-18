@@ -413,7 +413,7 @@ function NeedsYouTable({
 												{row.blockedWorkItems.length === 1 ? "Item" : "Items"}
 											</Text>
 											{row.blockedWorkItems.length > 0 ? (
-												<ul className="list-disc ps-4 text-sm">
+												<ul className="list-disc ps-4 type-tedix-body">
 													{row.blockedWorkItems.map((item) => (
 														<li key={item.id}>
 															<Link href={`/work/items/${item.id}`}>

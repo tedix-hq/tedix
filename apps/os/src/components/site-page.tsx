@@ -544,7 +544,7 @@ export function SitePage({ siteId }: { siteId: string }) {
 														</Text>
 														{build.status === "failed" &&
 														build.error?.trim() ? (
-															<details className="mt-1 text-sm">
+															<details className="mt-1 type-tedix-body">
 																<summary className="cursor-pointer break-words">
 																	{docsBuildFailureReason(build.error)}
 																</summary>
