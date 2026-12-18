@@ -39,6 +39,21 @@ export function calendarOwnerUser(context: BaseContext): string {
 		);
 	return context.user.sub;
 }
+async function requireTenantId(
+	context: BaseContext,
+	organizationId: string,
+): Promise<string> {
+	const tenantId = await getOrganizationDescopeTenantId(
+		context.db,
+		organizationId,
+	);
+	if (!tenantId)
+		throw createError(
+			ErrorCodes.PRECONDITION_FAILED,
+			"Organization has no connected sign-in tenant",
+		);
+	return tenantId;
+}
 /** Classification belongs to the canonical provider registry, never an editable account label. */
 export async function supportedCalendarAccounts(
 	context: BaseContext,
@@ -281,11 +296,7 @@ export async function resolveCalendarAdapter(
 				})
 			: await fetchNamedTenantConnectionToken(context.env, {
 					appId: selection.providerId,
-					tenantId:
-						(await getOrganizationDescopeTenantId(
-							context.db,
-							organizationId,
-						)) ?? "",
+					tenantId: await requireTenantId(context, organizationId),
 					externalIdentifier,
 				});
 	if (
