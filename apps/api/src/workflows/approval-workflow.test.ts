@@ -163,10 +163,17 @@ describe("ApprovalWorkflow", () => {
 			});
 			expect(fetch).toHaveBeenCalledOnce();
 			const request = fetch.mock.calls[0]![0];
-			expect(request.url).toBe("https://tedi/api/admin/notify");
+			expect(request.url).toBe("https://tedi/hooks/inject");
+			expect(request.method).toBe("POST");
+			expect(request.headers.get("X-Tedix-Host")).toBe(
+				"test-tedi.tedi.tedix.dev",
+			);
+			expect(request.headers.get("X-Service-Binding")).toBe("true");
 			await expect(request.json()).resolves.toMatchObject({
-				message:
-					'Approval request CANCELLED: "Dispatch Gadget" (action: os_gadget_execution)',
+				async: true,
+				session_key: "main",
+				client_request_id: "approval-notification:approval-1",
+				text: 'Approval request CANCELLED: "Dispatch Gadget" (action: os_gadget_execution)',
 			});
 			expect(warn).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
 				status: 500,

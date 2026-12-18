@@ -26,12 +26,12 @@ import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
 import { browserTakeoverWakeRequest } from "../services/browser-takeover";
 import { assertWorkApprovalWakeAccepted } from "../jobs/work-approval-redrive";
+import { buildTediContextWakeRequest } from "../jobs/tedi-context-wake";
 import {
 	failOsGadgetApprovalDispatch,
 	settleOsGadgetApproval,
 } from "../services/os-gadget-approval-settlement";
 import { platformDomain } from "@tedix/worker-kit/platform-hosts";
-import { tediHost } from "../lib/platform-hosts";
 
 interface ApprovalWorkflowParams {
 	approvalRequestId: string;
@@ -203,19 +203,11 @@ export class ApprovalWorkflow extends WorkflowEntrypoint<
 
 				try {
 					const response = await this.env.TEDI_SERVICE.fetch(
-						new Request("https://tedi/api/admin/notify", {
-							method: "POST",
-							headers: {
-								"Content-Type": "application/json",
-								"X-Tedix-Host": tediHost(this.env, tedi.slug),
-								"X-Service-Binding": "true",
-							},
-							body: JSON.stringify({
-								message,
-								session: "main",
-								wait: false,
-								provenance: { type: "system" },
-							}),
+						buildTediContextWakeRequest(tedi.slug, this.env, {
+							text: message,
+							session_key: "main",
+							client_request_id: `approval-notification:${approvalRequestId}`,
+							metadata: { source: "approval_workflow", approvalRequestId },
 						}),
 					);
 					if (!response.ok) {
