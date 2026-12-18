@@ -459,9 +459,9 @@ export function evaluateSheet(
 ): AppRuntimeHostResult {
 	const { context } = deps;
 	if (context.role === "viewer") return { ok: false, error: "not_permitted" };
-	const parsed = OsOutputContentInputSchema.safeParse(
-		isRecord(args) ? args.content : null,
-	);
+	if (!isRecord(args)) return { ok: false, error: "bad_arguments" };
+	if (tooLarge(args.content)) return { ok: false, error: "too_large" };
+	const parsed = OsOutputContentInputSchema.safeParse(args.content);
 	if (!parsed.success) return { ok: false, error: "bad_arguments" };
 	const content = canonicalizeOutputContent(parsed.data);
 	if (content.kind !== "sheet") return { ok: false, error: "bad_arguments" };

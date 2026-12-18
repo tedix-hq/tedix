@@ -1,6 +1,10 @@
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import {
+	OS_OUTPUT_CONTENT_MAX_BYTES,
+	OS_SHEET_CELL_MAX_LENGTH,
+} from "@tedix/api-contract/utils/os-output-limits";
+import {
 	afterEach,
 	beforeEach,
 	describe,
@@ -75,6 +79,21 @@ function deps(role: AppRuntimeContext["role"], reads: string[] = []) {
 }
 
 describe("app runtime host", () => {
+	it("rejects sheets over the UTF-8 output size limit before evaluation", async () => {
+		const cell = "界".repeat(OS_SHEET_CELL_MAX_LENGTH);
+		const cellBytes = new TextEncoder().encode(cell).length;
+		const rows = Array.from(
+			{ length: Math.ceil(OS_OUTPUT_CONTENT_MAX_BYTES / cellBytes) },
+			() => [cell],
+		);
+		const content = { kind: "sheet", columns: ["Value"], rows };
+
+		const result = await handleAppRuntimeCall(deps("owner"), "sheet.evaluate", {
+			content,
+		});
+		expect(result.ok ? "evaluated" : result.error).toBe("too_large");
+	});
+
 	it("explains a typed newer-revision conflict without exposing server details or retrying the draft", async () => {
 		const failure = Object.assign(
 			new Error("internal compare-and-swap details"),
