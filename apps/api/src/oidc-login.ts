@@ -18,6 +18,7 @@ import {
 	insertOidcRecord,
 	resolveOidcMember,
 } from "@tedix/db/queries/oidc-sessions";
+import { safeExceptionTopology } from "./lib/safe-log-metadata";
 import type { BaseContext } from "./rpc/context";
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -215,7 +216,14 @@ export async function handleOidcLogin(
 			return Response.json({ loggedOut: true, logoutUrl }, { headers });
 		}
 		return new Response(null, { status: 404, headers });
-	} catch {
+	} catch (error) {
+		console.warn({
+			component: "oidc-login",
+			verb: ["start", "callback", "session", "logout"].includes(verb ?? "")
+				? verb
+				: "other",
+			exception: safeExceptionTopology(error),
+		});
 		return Response.json(
 			{ error: "OIDC authentication failed" },
 			{ status: 401, headers },

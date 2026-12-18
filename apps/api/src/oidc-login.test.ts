@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { describe, it, expect } from "vite-plus/test";
+import { describe, it, expect, vi } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
@@ -266,5 +266,31 @@ describe("OIDC Tedix sessions", () => {
 		expect(response.status).toBe(200);
 		expect(response.headers.get("Set-Cookie")).toContain("Max-Age=0");
 		await expect(resolveOidcUser(context, "secret")).rejects.toThrow();
+	});
+	it("logs one safe warning when IdP discovery fails on start and keeps the 401", async () => {
+		const { context } = await setup();
+		const fetchSpy = vi
+			.spyOn(globalThis, "fetch")
+			.mockResolvedValue(new Response("down", { status: 503 }));
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			const response = await handleOidcLogin(
+				new Request(`https://api/auth/oidc/start?organization=${ORG}`),
+				context,
+			);
+			expect(response.status).toBe(401);
+			expect(await response.json()).toEqual({
+				error: "OIDC authentication failed",
+			});
+			expect(warn).toHaveBeenCalledTimes(1);
+			expect(warn).toHaveBeenCalledWith({
+				component: "oidc-login",
+				verb: "start",
+				exception: { type: "Error" },
+			});
+		} finally {
+			fetchSpy.mockRestore();
+			warn.mockRestore();
+		}
 	});
 });
