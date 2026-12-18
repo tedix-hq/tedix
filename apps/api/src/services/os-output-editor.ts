@@ -1,20 +1,8 @@
 import {
 	findWorkspaceOutputResource,
 	installWorkspaceApp,
-	linkWorkspaceOutputEditor,
 } from "./workspace-resource-storage";
-import { ORPCError } from "@orpc/server";
 import { AppRuntimeConfigSchema } from "@tedix/api-contract/schemas/os-app-runtime";
-import { buildDocBlueprint } from "@tedix/api-contract/assets/doc-blueprint";
-import { buildSheetBlueprint } from "@tedix/api-contract/assets/sheet-blueprint";
-import { buildSlidesBlueprint } from "@tedix/api-contract/assets/slides-blueprint";
-import {
-	DOC_BLUEPRINT_VERSION,
-	SHEET_BLUEPRINT_VERSION,
-	SLIDES_BLUEPRINT_VERSION,
-} from "@tedix/api-contract/assets/office-editor-versions";
-import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-gadgets";
 import { appRuntimeCodeLength } from "@tedix/api-contract/utils/app-runtime";
 import {
 	createOsGadgetRevision,
@@ -30,9 +18,7 @@ import {
 	publishWorkspaceAppTemplate,
 } from "@tedix/db/queries/os-workspaces/install-app";
 import { findOsBlueprintIdByName } from "@tedix/db/queries/os-workspaces/blueprints";
-import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
 import type {
-	OsGadgetRevisionRow,
 	OsGadgetRow,
 	OsWorkspaceRow,
 } from "@tedix/db/schema/os-workspaces";
@@ -40,7 +26,6 @@ import type {
 	OsOutputRevisionRow,
 	OsOutputRow,
 } from "@tedix/db/tenant-store/outputs-schema";
-import { canonicalDigest } from "../lib/blueprint-digest";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { getOsOutputRevision } from "./workspace-output-storage";
 import {
@@ -57,89 +42,24 @@ import {
 	requireOutput,
 	requireWorkspace,
 } from "../rpc/routers/workspace-guards";
-
-const EDITORS = {
-	document: {
-		build: buildDocBlueprint,
-		version: DOC_BLUEPRINT_VERSION,
-		seed: "doc-blueprint-v1",
-		slot: "doc",
-		label: "Doc",
-	},
-	sheet: {
-		build: buildSheetBlueprint,
-		version: SHEET_BLUEPRINT_VERSION,
-		seed: "sheet-blueprint-v1",
-		slot: "sheet",
-		label: "Sheet",
-	},
-	presentation: {
-		build: buildSlidesBlueprint,
-		version: SLIDES_BLUEPRINT_VERSION,
-		seed: "slides-blueprint-v1",
-		slot: "slides",
-		label: "Slides",
-	},
-};
-
-export type OutputEditorKind = keyof typeof EDITORS;
-
-export function isOutputEditorKind(kind: string): kind is OutputEditorKind {
-	return Object.hasOwn(EDITORS, kind);
-}
-
-async function editorIdentity(
-	organizationId: string,
-	kind: OutputEditorKind,
-	key: string,
-) {
-	const hash = await canonicalDigest([organizationId, EDITORS[kind].seed, key]);
-	return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-5${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
-}
-
-/** The id of the editor gadget installed for one output in one workspace. */
-export function outputEditorGadgetId(scope: {
-	organizationId: string;
-	workspaceId: string;
-	outputId: string;
-	kind: OutputEditorKind;
-}) {
-	return editorIdentity(
-		scope.organizationId,
-		scope.kind,
-		`app:${scope.workspaceId}:${scope.outputId}`,
-	);
-}
-
-/**
- * The editor gadget an output resource opens in, and the output's kind, when
- * that gadget is the per-output editor this module installs (not an app bound
- * to the output).
- */
-export async function boundOutputEditor(resource: {
-	organizationId: string;
-	workspaceId: string;
-	resourceType: string;
-	providerResourceId: string;
-	metadata: string;
-}): Promise<{ gadgetId: string; kind: OutputEditorKind } | null> {
-	if (resource.resourceType !== "output") return null;
-	const gadgetId = linkedGadgetId(resource.metadata);
-	const kind = resourceKind(resource.metadata);
-	if (!gadgetId || !kind) return null;
-	const expected = await outputEditorGadgetId({
-		organizationId: resource.organizationId,
-		workspaceId: resource.workspaceId,
-		outputId: resource.providerResourceId,
-		kind,
-	});
-	return expected === gadgetId ? { gadgetId, kind } : null;
-}
+import {
+	bindInstalledOutputEditor,
+	linkedGadgetId,
+	outputEditorGadgetId,
+} from "./os-output-editor-binding";
+import {
+	buildVersionedEditorBlueprint,
+	editorIdentity,
+	editorManifestVersion,
+	EDITORS,
+	isOutputEditorKind,
+	type OutputEditorKind,
+} from "./os-output-editor-manifest";
 
 export type EditorInput = {
 	workspaceId: string;
 	outputId: string;
-	kind: keyof typeof EDITORS;
+	kind: OutputEditorKind;
 	upgradeFromRevisionId?: string;
 };
 
@@ -225,36 +145,23 @@ export async function installOutputEditor(
 			ErrorCodes.CONFLICT,
 			"The output resource needs an active slot before attaching an editor",
 		);
-	const finish = async (
-		gadget: NonNullable<Awaited<ReturnType<typeof getOsGadget>>>,
-	) => {
-		if (!gadget.currentRevisionId)
-			throw createError(
-				ErrorCodes.CONFLICT,
-				"The editor revision is unavailable",
-			);
-		if (
-			resource &&
-			!(await linkWorkspaceOutputEditor(db, {
+	const slot =
+		resource?.slot ?? `${editor.slot}_${output.id.replaceAll("-", "")}`;
+	const finish = async (gadget: OsGadgetRow) => {
+		await bindInstalledOutputEditor(
+			db,
+			gadget,
+			resource && {
 				organizationId: workspace.organizationId,
 				workspaceId: workspace.id,
 				resourceId: resource.id,
 				outputId: output.id,
 				expectedSlot: slot,
-				gadgetId: gadget.id,
-				expectedGadgetRevisionId: gadget.currentRevisionId,
 				kind: input.kind,
-				now: new Date().toISOString(),
-			}))
-		)
-			throw createError(
-				ErrorCodes.CONFLICT,
-				"The output binding changed. Reload before opening its editor.",
-			);
+			},
+		);
 		return { gadget: mapGadget(gadget) };
 	};
-	const slot =
-		resource?.slot ?? `${editor.slot}_${output.id.replaceAll("-", "")}`;
 	const stableGadgetId = await outputEditorGadgetId({
 		organizationId: workspace.organizationId,
 		workspaceId: workspace.id,
@@ -335,19 +242,8 @@ export async function installOutputEditor(
 		createdById: creator.id,
 		createdAt: now,
 	};
-	const definition = editor.build(slot);
-	const template = editor.build();
-	for (const versioned of [definition, template]) {
-		const manifest = versioned.gadgets[0]!.manifest;
-		const config = AppRuntimeConfigSchema.parse(manifest.config);
-		manifest.config = {
-			...config,
-			settings: {
-				...config.settings,
-				blueprintVersion: editor.version,
-			},
-		};
-	}
+	const definition = buildVersionedEditorBlueprint(input.kind, slot);
+	const template = buildVersionedEditorBlueprint(input.kind);
 	const declared = definition.gadgets[0]!;
 	const files = declared.files!;
 	// A plain name unless someone in the organization already uses it.
@@ -566,177 +462,4 @@ export async function setOutputEditorArchived(
 		await updateOsGadget(db, scope, { status: "archived" });
 	else if (!archived && gadget.status === "archived")
 		await restoreOsGadget(db, scope);
-}
-
-/**
- * The output kind a manifest edits as one of the reusable office editors:
- * its slot-granted read and replace operations, or the removed built-in
- * document editor's `settings.editor` marker.
- */
-function outputEditorKindOfManifest(
-	manifest: OsGadgetManifest,
-): OutputEditorKind | null {
-	const settings = manifest.config?.settings;
-	if (
-		settings &&
-		typeof settings === "object" &&
-		!Array.isArray(settings) &&
-		(settings as Record<string, unknown>).editor === "document-v2"
-	)
-		return "document";
-	const operations = new Set(manifest.operations?.map((op) => op.name));
-	return operations.has("readDocument") && operations.has("replaceDocument")
-		? "document"
-		: operations.has("readSheet") && operations.has("replaceSheet")
-			? "sheet"
-			: operations.has("readPresentation") &&
-				  operations.has("replacePresentation")
-				? "presentation"
-				: null;
-}
-
-/**
- * The blueprint version an editor manifest records in its settings;
- * revisions installed before the field existed read as version 1.
- */
-function editorManifestVersion(settings: unknown): number {
-	return settings &&
-		typeof settings === "object" &&
-		!Array.isArray(settings) &&
-		typeof (settings as Record<string, unknown>).blueprintVersion === "number"
-		? ((settings as Record<string, unknown>).blueprintVersion as number)
-		: 1;
-}
-
-/**
- * Typed refusals of an upgrade: a concurrent read already moved the editor
- * (CONFLICT), the caller lacks the output's source access (FORBIDDEN), or the
- * output is gone (NOT_FOUND). The read still answers; none is a failure.
- */
-const REFUSALS = new Set<string>([
-	ErrorCodes.CONFLICT,
-	ErrorCodes.FORBIDDEN,
-	ErrorCodes.NOT_FOUND,
-]);
-
-/**
- * Serve-time upgrade of a reusable office editor gadget. When the revision a
- * gadget read is about to serve runs a Doc, Sheet or Slides manifest behind
- * the current blueprint version, the current version is installed before the
- * read answers — the server-side counterpart of the page-mounted upgrade the
- * old client ran. Nothing here blocks a read: a caller without the output's
- * source access, or a gadget whose file binding moved, is served the
- * revision it already had, exactly as before. Concurrent reads of one
- * stale editor race on the revision compare-and-swap; the read that loses
- * serves the revision the winner installed.
- */
-export async function upgradeStaleOutputEditor(
-	context: BaseContext,
-	gadget: OsGadgetRow,
-	revision: OsGadgetRevisionRow,
-): Promise<{ gadget: OsGadgetRow; revision: OsGadgetRevisionRow } | undefined> {
-	try {
-		if (gadget.status !== "active") return undefined;
-		const manifest = mapGadgetRevision(revision).manifest;
-		const kind = outputEditorKindOfManifest(manifest);
-		const settings = manifest.config?.settings;
-		if (!kind || editorManifestVersion(settings) >= EDITORS[kind].version)
-			return undefined;
-		const slot =
-			settings && typeof settings === "object" && !Array.isArray(settings)
-				? (settings as Record<string, JsonValue>).slot
-				: undefined;
-		if (typeof slot !== "string" || !slot) return undefined;
-		const db = queryDb(context);
-		const resources = await listOsWorkspaceResources(db, {
-			organizationId: gadget.organizationId,
-			workspaceId: gadget.workspaceId,
-			status: "active",
-			limit: 500,
-		});
-		const bound = resources.find(
-			(resource) =>
-				resource.providerId === "tedix" &&
-				resource.resourceType === "output" &&
-				(resource.slot === slot ||
-					linkedGadgetId(resource.metadata) === gadget.id),
-		);
-		if (!bound) return undefined;
-		// The install path holds the binding CAS and the stale-manifest
-		// upgrade; re-reading shows whether this gadget moved to it, by this
-		// read or by a concurrent one that won the CAS.
-		let refusal: string | undefined;
-		try {
-			await installOutputEditor(
-				{
-					workspaceId: gadget.workspaceId,
-					outputId: bound.providerResourceId,
-					kind,
-				},
-				context,
-			);
-		} catch (error) {
-			if (!(error instanceof ORPCError) || !REFUSALS.has(error.code))
-				throw error;
-			refusal = error.code;
-		}
-		const upgraded = await getOsGadget(db, {
-			organizationId: gadget.organizationId,
-			gadgetId: gadget.id,
-		});
-		if (
-			!upgraded?.currentRevisionId ||
-			upgraded.currentRevisionId === revision.id
-		) {
-			if (refusal)
-				console.info(
-					JSON.stringify({
-						event: "output_editor_upgrade_refused",
-						organizationId: gadget.organizationId,
-						gadgetId: gadget.id,
-						code: refusal,
-					}),
-				);
-			return undefined;
-		}
-		const upgradedRevision = await getOsGadgetRevision(db, {
-			organizationId: gadget.organizationId,
-			revisionId: upgraded.currentRevisionId,
-		});
-		return upgradedRevision
-			? { gadget: upgraded, revision: upgradedRevision }
-			: undefined;
-	} catch (error) {
-		console.warn(
-			JSON.stringify({
-				event: "output_editor_upgrade_failed",
-				organizationId: gadget.organizationId,
-				gadgetId: gadget.id,
-				exception: safeExceptionTopology(error),
-			}),
-		);
-		return undefined;
-	}
-}
-
-function metadataField(metadata: string, field: string): string | null {
-	try {
-		const parsed: unknown = JSON.parse(metadata);
-		if (parsed && typeof parsed === "object" && field in parsed) {
-			const value: unknown = (parsed as Record<string, unknown>)[field];
-			return typeof value === "string" && value ? value : null;
-		}
-	} catch {
-		// Unreadable metadata links nothing.
-	}
-	return null;
-}
-
-function linkedGadgetId(metadata: string): string | null {
-	return metadataField(metadata, "gadgetId");
-}
-
-function resourceKind(metadata: string): OutputEditorKind | null {
-	const kind = metadataField(metadata, "kind");
-	return kind && isOutputEditorKind(kind) ? kind : null;
 }

@@ -1,4 +1,4 @@
-import { upgradeStaleOutputEditor } from "../../services/os-output-editor";
+import { upgradeStaleOutputEditor } from "../../services/os-output-editor-upgrade";
 import { AppRuntimeFilesSchema } from "@tedix/api-contract/schemas/os-app-runtime";
 import {
 	getOsGadgetCodeHash,

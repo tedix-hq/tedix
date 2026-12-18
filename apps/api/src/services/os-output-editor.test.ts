@@ -74,11 +74,8 @@ vi.mock("./workspace-resource-storage", async (original) => ({
 	linkWorkspaceOutputEditor: reads.link,
 }));
 
-import {
-	attachOutputEditor,
-	installOutputEditor,
-	upgradeStaleOutputEditor,
-} from "./os-output-editor";
+import { attachOutputEditor, installOutputEditor } from "./os-output-editor";
+import { upgradeStaleOutputEditor } from "./os-output-editor-upgrade";
 
 describe("editor for an output this request created", () => {
 	const workspace = { id: "workspace-1", organizationId: "org-1" };

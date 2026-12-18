@@ -26,10 +26,8 @@ import { listOsGadgets } from "@tedix/db/queries/os-workspaces/gadgets";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
 import { captureWorkspacePortableAssets } from "../../services/os-blueprint-portable-assets";
 import { parseDerivedAccessEnvelope } from "../../services/os-derived-resource-access";
-import {
-	boundOutputEditor,
-	type OutputEditorKind,
-} from "../../services/os-output-editor";
+import { boundOutputEditor } from "../../services/os-output-editor-binding";
+import type { OutputEditorKind } from "../../services/os-output-editor-manifest";
 import { getOsOutputWithCurrentRevision } from "../../services/os-workspace-outputs";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
