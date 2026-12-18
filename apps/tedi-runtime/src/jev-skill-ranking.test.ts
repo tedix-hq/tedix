@@ -215,6 +215,40 @@ assert.deepEqual(
 	["skill-0", "skill-1"],
 );
 
+const realNow = Date.now;
+let now = realNow() + 10 * 60_000;
+Date.now = () => now;
+const refuse = (refusalKey: string) =>
+	selectSkillsWithJev({ ...refused, refusalKey });
+const reachesRanker = async (refusalKey: string) => {
+	const before = refusedCalls;
+	await refuse(refusalKey);
+	return refusedCalls > before;
+};
+try {
+	await refuse("expired-1");
+	await refuse("expired-2");
+	now += 60_000;
+	await refuse("still-active");
+	now += 9 * 60_000;
+	await refuse("prune-trigger");
+
+	// Move the clock back so an expired entry left in the map would skip ranking.
+	now -= 1;
+	assert.equal(await reachesRanker("expired-1"), true);
+	assert.equal(await reachesRanker("expired-2"), true);
+	assert.equal(await reachesRanker("still-active"), false);
+	assert.equal(await reachesRanker("prune-trigger"), false);
+
+	now += 10 * 60_000 + 1;
+	for (let i = 0; i <= 1000; i++) await refuse(`cap-${i}`);
+	assert.equal(await reachesRanker("cap-1"), false);
+	assert.equal(await reachesRanker("cap-1000"), false);
+	assert.equal(await reachesRanker("cap-0"), true);
+} finally {
+	Date.now = realNow;
+}
+
 let unrankableCalls = 0;
 const unrankable = async () => {
 	unrankableCalls++;

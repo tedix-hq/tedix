@@ -23,6 +23,7 @@ export const JEV_SKILL_RANKING_DEADLINE_MS = 5000;
 const STALL_MARGIN_MS = 500;
 /** A refused organization skips ranking for this long, so a billing reset resumes it soon. */
 const BILLING_REFUSAL_SKIP_MS = 10 * 60_000;
+const BILLING_REFUSAL_MAX_ENTRIES = 1000;
 const billingRefusedUntil = new Map<string, number>();
 
 /** Optional service seam. Never broadens eligibility or the existing prompt top-K. */
@@ -92,8 +93,19 @@ export async function selectSkillsWithJev(input: {
 				}, deadlineMs);
 			}),
 		]);
-		if (response.unavailable === "billing_refused" && refusalKey)
-			billingRefusedUntil.set(refusalKey, Date.now() + BILLING_REFUSAL_SKIP_MS);
+		if (response.unavailable === "billing_refused" && refusalKey) {
+			const now = Date.now();
+			for (const [key, until] of billingRefusedUntil) {
+				if (until <= now) billingRefusedUntil.delete(key);
+			}
+			// A concurrent refusal for the same key refreshes its insertion order.
+			billingRefusedUntil.delete(refusalKey);
+			billingRefusedUntil.set(refusalKey, now + BILLING_REFUSAL_SKIP_MS);
+			if (billingRefusedUntil.size > BILLING_REFUSAL_MAX_ENTRIES) {
+				const oldest = billingRefusedUntil.keys().next().value;
+				if (oldest !== undefined) billingRefusedUntil.delete(oldest);
+			}
+		}
 		await input.onExecutionAttempts?.({
 			executionAttempts: response.executionAttempts,
 			usagePersistence: response.usagePersistence,
