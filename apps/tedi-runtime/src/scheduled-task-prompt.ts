@@ -78,8 +78,9 @@ export function formatScheduledTaskPrompt(
 ): string {
 	const scheduledFor = formatIso(input.scheduledForMs);
 	const currentTime = formatIso(input.currentTimeMs);
+	const name = (input.name ?? "unnamed").replace(/[\s\p{Cc}]+/gu, " ");
 	const lines = [
-		`${TITLE_PREFIX} "${input.name ?? "unnamed"}" is firing.`,
+		`${TITLE_PREFIX} ${JSON.stringify(name)} is firing.`,
 		...(scheduledFor ? [`Scheduled for: ${scheduledFor}`] : []),
 		...(currentTime ? [`Current time: ${currentTime}`] : []),
 		formatRecurrence(input.recurrence),
