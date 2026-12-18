@@ -17,10 +17,10 @@ import { runtimeWorkflowDispatch } from "./runtime-workflow-dispatch";
 import { runtimeWorkflowFanout } from "./runtime-workflow-fanout";
 import { runtimeWorkflowImages } from "./runtime-workflow-images";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
-import {
-	type PiStepReceipt,
-	type PiStepReservation,
-} from "./pi-turn-accounting";
+import type {
+	PiStepReceipt,
+	PiStepReservation,
+} from "./pi-provider-accounting";
 import {
 	type FacetWorkflowTurnInput,
 	type FacetWorkflowTurnResult,

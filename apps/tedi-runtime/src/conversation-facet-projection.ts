@@ -16,7 +16,7 @@ import type { PiApplicationProjection, PiContext } from "./pi-types";
 import { createTedixPiProvider, type TedixSdkModel } from "./pi-model";
 import { piToSdkPrompt } from "./pi-prompt-conversion";
 import { estimateSdkPromptTokens } from "./pi-usage";
-import { type PiProviderAttempt } from "./pi-turn-accounting";
+import type { PiProviderAttempt } from "./pi-provider-accounting";
 import {
 	resolveFacetGeneration,
 	supportsReasoningNone,

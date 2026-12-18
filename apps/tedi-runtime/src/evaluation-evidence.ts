@@ -3,7 +3,7 @@ import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import type { PlatformClient } from "./brain/platform-client";
-import type { PiProviderAttempt } from "./pi-turn-accounting";
+import type { PiProviderAttempt } from "./pi-provider-accounting";
 import {
 	EVALUATION_SYSTEM,
 	evaluationNativeSystem,

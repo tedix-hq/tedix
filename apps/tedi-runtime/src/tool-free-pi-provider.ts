@@ -1,7 +1,8 @@
 import { createModels, type Api, type Model } from "@earendil-works/pi-ai";
 import type { TediSessionModelIdentity } from "@tedix/tedi-session/session-harness";
 import { createTedixPiProvider, type TedixSdkModel } from "./pi-model";
-import type { PiTurnAccounting, PiProviderAttempt } from "./pi-turn-accounting";
+import type { PiProviderAttempt } from "./pi-provider-accounting";
+import type { PiTurnAccounting } from "./pi-turn-accounting";
 import { TEDI_CONTEXT_WINDOW_TOKENS } from "./model-input-budget";
 import { evaluationOutputShape } from "./evaluation-evidence";
 

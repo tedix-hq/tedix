@@ -6,10 +6,12 @@ import {
 import { ActionReceiptJournal } from "../../src/action-receipts";
 import { responsesFixtureModel } from "./responses-recovery-fixture";
 import { assertTediChatNotCanceled } from "../../src/pi-recovery";
+import type {
+	PiStepReservation,
+	PiStepReceipt,
+} from "../../src/pi-provider-accounting";
 import {
 	PiTurnAccounting,
-	type PiStepReservation,
-	type PiStepReceipt,
 	type PiAccountingCheckpoint,
 } from "../../src/pi-turn-accounting";
 

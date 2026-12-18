@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import {
-	PiTurnAccounting,
 	PiAccountingError,
-	isReplaySafeRecoveryTool,
-	type PiAccountingAuthority,
 	type PiProviderAttempt,
+} from "./pi-provider-accounting";
+import {
+	isReplaySafeRecoveryTool,
 	type ReconciledEffect,
+} from "./pi-effect-reconciliation";
+import {
+	PiTurnAccounting,
+	type PiAccountingAuthority,
 } from "./pi-turn-accounting";
 import { REPOSITORY_STARTING_INSTRUCTION } from "./computer-acquisition";
 

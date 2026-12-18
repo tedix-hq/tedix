@@ -1,119 +1,45 @@
-import type {
-	RejectedFacetDispatch,
-	ReturnedFacetDispatch,
-} from "./facet-dispatch-journal";
-import type { ReconciledComputerAcquisition } from "./computer-acquisition";
 import type { UIMessage } from "ai";
-
-import { estimateInferenceTokens } from "./inference-guardrails";
+import {
+	INTERRUPTED_EFFECTS,
+	isReplaySafeRecoveryTool,
+	reconcileToolEffects,
+	terminalToolCallIds,
+	type ReconcileEffect,
+	type ReconciledToolEffect,
+} from "./pi-effect-reconciliation";
+import {
+	applyPiProviderReceipt,
+	PiAccountingError,
+	preparePiReservation,
+	RECEIPT_CONFLICT,
+	validatePiReservation,
+	type PiAccountingAttempt,
+	type PiAccountingPolicy,
+	type PiInferenceEstimate,
+	type PiPreparedProviderAttempt,
+	type PiProviderAttempt,
+	type PiStepReceipt,
+	type PiStepReservation,
+} from "./pi-provider-accounting";
 import { emptyFacetTurnUsage, type FacetTurnUsage } from "./step-telemetry";
 
-export interface PiProviderAttempt {
-	readonly runId: string;
-	readonly attemptId: string;
-}
-
-interface PiPreparedProviderAttempt {
-	readonly ordinal: number;
-	readonly providerAttempt: Readonly<PiProviderAttempt>;
-}
-
-export interface PiStepReservation {
-	runId: string;
-	stepId: string;
-	estimatedTokens: number;
-}
-
-export interface PiStepReceipt {
-	runId: string;
-	stepId: string;
-	actualTokens: number | null;
-}
-
-export interface ReconciledComputerEffect {
-	executionId: string;
-	terminal: boolean;
-	running?: boolean;
-	exitCode: number | null;
-	canceled?: boolean;
-	timedOut?: boolean;
-}
-export type ReconciledEffect =
-	| ReconciledComputerEffect
-	| ReconciledComputerAcquisition
-	| RejectedFacetDispatch
-	| ReturnedFacetDispatch;
 export interface PiAccountingAuthority {
-	reconcileEffect?(
-		runId: string,
-		toolCallId: string,
-	): Promise<ReconciledEffect | null>;
+	reconcileEffect?: ReconcileEffect;
 	assertActive(runId: string): Promise<void>;
 	reserveStep(input: PiStepReservation): Promise<unknown>;
 	recordStep(input: PiStepReceipt): Promise<unknown>;
 }
 
-interface Attempt {
-	id: string;
-	estimatedTokens: number;
-	phase: "prepared" | "started" | "completed" | "unknown";
-	usage: FacetTurnUsage | null;
-	acknowledged: boolean;
-	effectsStarted: boolean;
-	effectIds?: string[];
-	effectTools?: Record<string, string>;
-	effectsSealed?: boolean;
-	/** An owned conversation answer survived a reset that interrupted this attempt. */
-	interruptedReceiptSealed?: true;
-	/** Provider-generated call identities retained before Pi enters its tool phase. */
-	generatedToolCallIds?: string[];
-}
-
 export interface PiAccountingCheckpoint {
 	version: 1;
 	runId: string;
-	attempts: Attempt[];
+	attempts: PiAccountingAttempt[];
 	fault: string | null;
 	receiptFault?: boolean;
-	recoveredEffects?: Array<ReconciledEffect & { toolCallId: string }>;
-}
-
-export interface PiAccountingPolicy {
-	/** Durable provider-call ceiling; absent means no step-count stop. */
-	maxSteps?: number;
+	recoveredEffects?: ReconciledToolEffect[];
 }
 
 type JournalStorage = Pick<DurableObjectStorage, "get" | "put">;
-
-// These tools observe state without changing it; repeating a read after a reset
-// needs no mutation receipt. Keep unknown tools and repository replacement fenced.
-const REPLAY_SAFE_TOOL_NAMES = new Set([
-	"artifact_list_files",
-	"artifact_read_file",
-	"ls",
-	"find",
-	"grep",
-	"code_search",
-	"deliverable_read_artifact",
-	"read",
-	"read_execution",
-	"read_skill",
-	"repo_load",
-]);
-
-export function isReplaySafeRecoveryTool(toolName: string): boolean {
-	return REPLAY_SAFE_TOOL_NAMES.has(toolName);
-}
-
-const RECEIPT_CONFLICT = "Conflicting inference receipt";
-
-/** Accounting/policy errors must not trip the model provider circuit breaker. */
-export class PiAccountingError extends Error {
-	constructor(cause: unknown) {
-		super(cause instanceof Error ? cause.message : String(cause), { cause });
-		this.name = "PiAccountingError";
-	}
-}
 
 /** Run-scoped accounting outbox. Persist reservations before native provider
  * dispatch and usage before parent acknowledgement. Faults survive instance resets.
@@ -227,10 +153,7 @@ export class PiTurnAccounting {
 		if (this.runId === runId) this.fault = error;
 		try {
 			const checkpoint = await this.inspect(runId);
-			if (
-				error.message ===
-				"Interrupted tool effects require reconciliation before recovery"
-			)
+			if (error.message === INTERRUPTED_EFFECTS)
 				console.error("[pi-accounting] interrupted effects fenced", {
 					runId,
 					attempts: checkpoint.attempts
@@ -328,7 +251,7 @@ export class PiTurnAccounting {
 
 	/** Reserve the next provider dispatch before native Pi enters inference. */
 	async prepareStep(
-		ctx: { messages: readonly unknown[]; estimatedTokens?: number },
+		ctx: PiInferenceEstimate,
 		policy: PiAccountingPolicy,
 	): Promise<number> {
 		return this.serialize(
@@ -339,7 +262,7 @@ export class PiTurnAccounting {
 	/** Reservation and immutable ownership travel together, never through a later mutable capture. */
 	async prepareProviderAttempt(
 		runId: string,
-		ctx: { messages: readonly unknown[]; estimatedTokens?: number },
+		ctx: PiInferenceEstimate,
 		policy: PiAccountingPolicy,
 	): Promise<PiPreparedProviderAttempt> {
 		return this.serialize(async () => {
@@ -349,22 +272,13 @@ export class PiTurnAccounting {
 	}
 
 	private async prepareReservedStep(
-		ctx: { messages: readonly unknown[]; estimatedTokens?: number },
+		ctx: PiInferenceEstimate,
 		policy: PiAccountingPolicy,
 	): Promise<PiPreparedProviderAttempt> {
 		const runId = this.runId;
 		if (!runId) throw new Error("Pi accounting invocation was not initialized");
 		try {
-			if (
-				policy.maxSteps !== undefined &&
-				(!Number.isSafeInteger(policy.maxSteps) || policy.maxSteps < 1)
-			)
-				throw new Error("Invalid durable inference policy");
-			if (
-				ctx.estimatedTokens !== undefined &&
-				(!Number.isSafeInteger(ctx.estimatedTokens) || ctx.estimatedTokens < 1)
-			)
-				throw new Error("Invalid inference token estimate");
+			validatePiReservation(ctx, policy);
 			const checkpoint = await this.inspect(runId);
 			this.assertHealthy(checkpoint);
 			await this.authority.assertActive(runId);
@@ -372,33 +286,18 @@ export class PiTurnAccounting {
 			for (const attempt of checkpoint.attempts) {
 				if (attempt.phase !== "started") continue;
 				if (attempt.effectsStarted && !attempt.effectsSealed)
-					throw new Error(
-						"Interrupted tool effects require reconciliation before recovery",
-					);
+					throw new Error(INTERRUPTED_EFFECTS);
 				// A reset lost the provider receipt. Keep its reservation, distinct
 				// from measured usage, before admitting a separately charged retry.
 				attempt.phase = "unknown";
 			}
 			await this.save(checkpoint);
 			await this.flush(checkpoint);
-			const prepared = checkpoint.attempts.find(
-				(attempt) => attempt.phase === "prepared",
+			const { attempt, ordinal } = preparePiReservation(
+				checkpoint.attempts,
+				ctx,
+				policy,
 			);
-			const started = checkpoint.attempts.filter(
-				(attempt) => attempt.phase !== "prepared",
-			).length;
-			if (policy.maxSteps !== undefined && started >= policy.maxSteps)
-				throw new Error("Durable provider-call ceiling reached");
-			const attempt: Attempt = prepared ?? {
-				id: crypto.randomUUID(),
-				estimatedTokens:
-					ctx.estimatedTokens ?? estimateInferenceTokens(ctx.messages),
-				phase: "prepared",
-				usage: null,
-				acknowledged: false,
-				effectsStarted: false,
-			};
-			if (!prepared) checkpoint.attempts.push(attempt);
 			await this.save(checkpoint);
 			await this.authority.reserveStep({
 				runId,
@@ -412,7 +311,7 @@ export class PiTurnAccounting {
 			this.liveProviderAttempts.add(attempt.id);
 			this.activeAttempt = attempt.id;
 			return {
-				ordinal: started,
+				ordinal,
 				providerAttempt: Object.freeze({ runId, attemptId: attempt.id }),
 			};
 		} catch (error) {
@@ -556,54 +455,18 @@ export class PiTurnAccounting {
 				(this.runId === runId ? this.fault : null) ??
 				(checkpoint.fault ? new PiAccountingError(checkpoint.fault) : null);
 			const attempt = checkpoint.attempts.find((item) => item.id === attemptId);
-			if (!attempt || attempt.phase === "prepared")
-				throw new Error(
-					"Step receipt has no started reserved inference attempt",
-				);
-			if (generatedToolCallIds.some((id) => typeof id !== "string" || !id))
-				throw new Error("Invalid provider tool call receipt");
-			const calls = [...new Set(generatedToolCallIds)].sort();
-			for (const value of Object.values(usage))
-				if (value !== null && (!Number.isSafeInteger(value) || value < 0))
-					throw new Error("Invalid provider usage receipt");
-			if (attempt.phase === "completed") {
-				const toolCallsChanged =
-					JSON.stringify([...(attempt.generatedToolCallIds ?? [])].sort()) !==
-					JSON.stringify(calls);
-				if (toolCallsChanged) {
-					console.error({
-						event: "pi.inference_receipt_conflict",
-						runId,
-						attemptId,
-						boundRunId: this.runId,
-						toolCallsChanged,
-					});
-					// Reject only this receipt: its response becomes a model error and
-					// never runs tools, so the run keeps its first receipt and continues.
-					throw new PiAccountingError(RECEIPT_CONFLICT);
-				}
-				// A replay of this reservation keeps the first recorded usage.
-				// Still flush below in case the parent acknowledgement was lost.
-				const storedUsage = attempt.usage;
-				if (
-					storedUsage?.inputTokens !== usage.inputTokens ||
-					storedUsage?.outputTokens !== usage.outputTokens ||
-					storedUsage?.totalTokens !== usage.totalTokens
+			if (
+				applyPiProviderReceipt(
+					attempt,
+					usage,
+					generatedToolCallIds,
+					original,
+					this.runId,
 				)
-					console.warn({
-						event: "pi.inference_receipt_usage_replayed",
-						runId,
-						attemptId,
-					});
-			} else {
-				if (attempt.phase === "unknown") attempt.acknowledged = false;
-				delete attempt.interruptedReceiptSealed;
-				attempt.generatedToolCallIds = calls;
-				attempt.phase = "completed";
-				attempt.usage = { ...usage };
+			)
 				await this.save(checkpoint);
-			}
 			receiptPersisted = true;
+			// A replay may still need to retry a lost parent acknowledgement.
 			await this.flush(checkpoint);
 		} catch (error) {
 			if (
@@ -651,9 +514,7 @@ export class PiTurnAccounting {
 				)
 					continue;
 				if (attempt.effectsStarted && !attempt.effectsSealed)
-					throw new Error(
-						"Interrupted tool effects require reconciliation before recovery",
-					);
+					throw new Error(INTERRUPTED_EFFECTS);
 				// Pi retained the owned answer. Preserve any interrupted call's
 				// reservation and acknowledge it with unknown usage before sealing.
 				attempt.phase = "unknown";
@@ -697,7 +558,7 @@ export class PiTurnAccounting {
 	async reconcileEffects(
 		runId: string,
 		partialParts: UIMessage["parts"] = [],
-	): Promise<Array<ReconciledEffect & { toolCallId: string }>> {
+	): Promise<ReconciledToolEffect[]> {
 		return this.serialize(() =>
 			this.reconcileStoredEffects(runId, partialParts),
 		);
@@ -706,11 +567,9 @@ export class PiTurnAccounting {
 	private async reconcileStoredEffects(
 		runId: string,
 		partialParts: UIMessage["parts"],
-	): Promise<Array<ReconciledEffect & { toolCallId: string }>> {
+	): Promise<ReconciledToolEffect[]> {
 		const checkpoint = await this.inspect(runId);
-		const interruptedFault =
-			"Interrupted tool effects require reconciliation before recovery";
-		if (checkpoint.fault && checkpoint.fault !== interruptedFault) return [];
+		if (checkpoint.fault && checkpoint.fault !== INTERRUPTED_EFFECTS) return [];
 		if (
 			!checkpoint.attempts.some(
 				(attempt) => attempt.effectsStarted && !attempt.effectsSealed,
@@ -718,42 +577,23 @@ export class PiTurnAccounting {
 		)
 			return checkpoint.recoveredEffects ?? [];
 		await this.authority.assertActive(runId);
-		const terminalIds = new Set(
-			partialParts.flatMap((part) =>
-				"toolCallId" in part &&
-				"state" in part &&
-				["output-available", "output-error", "output-denied"].includes(
-					String(part.state),
-				)
-					? [part.toolCallId]
-					: [],
-			),
-		);
+		const terminalIds = terminalToolCallIds(partialParts);
 		for (const attempt of checkpoint.attempts) {
 			if (!attempt.effectsStarted || attempt.effectsSealed) continue;
 			if (!attempt.effectIds?.length) return [];
-			const resolved = [];
-			for (const toolCallId of attempt.effectIds) {
-				if (terminalIds.has(toolCallId)) continue;
-				const result = await this.authority.reconcileEffect?.(
-					runId,
-					toolCallId,
-				);
-				if (
-					!result ||
-					(result.terminal !== true &&
-						(!("running" in result) || result.running !== true))
-				)
-					return [];
-				resolved.push({ ...result, toolCallId });
-			}
+			const resolved = await reconcileToolEffects(
+				attempt.effectIds,
+				terminalIds,
+				(toolCallId) => this.authority.reconcileEffect?.(runId, toolCallId),
+			);
+			if (!resolved) return [];
 			checkpoint.recoveredEffects = [
 				...(checkpoint.recoveredEffects ?? []),
 				...resolved,
 			];
 			attempt.effectsSealed = true;
 		}
-		if (checkpoint.fault === interruptedFault) {
+		if (checkpoint.fault === INTERRUPTED_EFFECTS) {
 			checkpoint.fault = null;
 			if (this.runId === runId) this.fault = null;
 		}

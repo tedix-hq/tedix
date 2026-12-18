@@ -14,10 +14,10 @@ import {
 import type { ParentServiceOperation } from "./pi-parent-service-admission";
 import { consumeTelegramTurnStream, PiTelegram } from "./pi-telegram";
 import { assertTediChatNotCanceled } from "./pi-recovery";
-import {
-	type PiStepReceipt,
-	type PiStepReservation,
-} from "./pi-turn-accounting";
+import type {
+	PiStepReceipt,
+	PiStepReservation,
+} from "./pi-provider-accounting";
 import { identityValue } from "./facet-turn-context";
 import { logTediRuntimeFailure } from "./runtime-failure-log";
 import {
