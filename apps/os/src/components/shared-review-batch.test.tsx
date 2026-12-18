@@ -190,6 +190,36 @@ describe("focused review app", () => {
 		expect(container.textContent).not.toContain("Generic gadget");
 	});
 
+	it("shows a skeleton while loading and retries a failed batch in place", async () => {
+		const firstLoad = Promise.withResolvers<never>();
+		const retry = Promise.withResolvers<{
+			batch: typeof batch;
+			feedback: [];
+		}>();
+		api.get
+			.mockReturnValueOnce(firstLoad.promise)
+			.mockReturnValueOnce(retry.promise);
+		const { container, button, click } = await render();
+		const skeleton = '[aria-label="Opening review"] [data-slot="skeleton"]';
+		expect(container.querySelector(skeleton)).not.toBeNull();
+
+		await act(async () => firstLoad.reject(new Error("Network unavailable")));
+		expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+			"Review unavailable",
+		);
+		await click(button("Retry"));
+		expect(api.get).toHaveBeenCalledTimes(2);
+		expect(api.get).toHaveBeenLastCalledWith({
+			shareId: "share",
+			sessionToken: "session",
+		});
+		expect(container.querySelector(skeleton)).not.toBeNull();
+
+		await act(async () => retry.resolve({ batch, feedback: [] }));
+		expect(container.querySelector("h2")?.textContent).toBe(batch.title);
+		expect(container.querySelector(skeleton)).toBeNull();
+	});
+
 	it("loads a new batch with the same card id without carrying over the old decision", async () => {
 		api.get
 			.mockResolvedValueOnce({

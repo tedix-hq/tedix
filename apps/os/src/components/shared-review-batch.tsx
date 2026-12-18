@@ -4,9 +4,10 @@ import type {
 	OsReviewBatch,
 	OsReviewFeedback,
 } from "@tedix/api-contract/contracts/os-shares";
-import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import { LoadError } from "@/components/kumo/alert";
 import { Progress } from "@/components/kumo/progress";
 import { Surface } from "@/components/kumo/surface";
+import { ListSkeleton } from "./list-skeleton";
 import { CardDetail } from "./shared-review-card";
 import { ReviewList } from "./shared-review-list";
 import {
@@ -32,17 +33,21 @@ export function SharedReviewBatch({
 		() => shareReviewSource(shareId, sessionToken),
 		[shareId, sessionToken],
 	);
-	const { data, failed } = useReviewData(source);
+	const { data, failed, refetch } = useReviewData(source);
 	if (failed)
 		return (
-			<Alert variant="warning">
-				<AlertTitle>Review unavailable</AlertTitle>
-				<AlertDescription>
-					This review cannot be opened. Check your access or ask for a new link.
-				</AlertDescription>
-			</Alert>
+			<LoadError
+				title="Review unavailable"
+				help="Try again. If the review still won't open, check your access or ask for a new link."
+				onRetry={refetch}
+			/>
 		);
-	if (!data) return <p role="status">Opening review…</p>;
+	if (!data)
+		return (
+			<div role="status" aria-busy="true" aria-label="Opening review">
+				<ListSkeleton />
+			</div>
+		);
 	if (!data.batch) return fallback;
 	return (
 		<ReviewApp

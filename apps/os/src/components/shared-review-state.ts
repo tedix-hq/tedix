@@ -156,6 +156,7 @@ export function shareReviewSource(
 export function useReviewData(source: ReviewSource) {
 	const [data, setData] = useState<ReviewData | null>(null);
 	const [failed, setFailed] = useState(false);
+	const [loadAttempt, setLoadAttempt] = useState(0);
 	const { key, load } = source;
 	useEffect(() => {
 		setData(null);
@@ -172,6 +173,10 @@ export function useReviewData(source: ReviewSource) {
 		return () => {
 			alive = false;
 		};
-	}, [key, load]);
-	return { data, failed };
+	}, [key, load, loadAttempt]);
+	return {
+		data,
+		failed,
+		refetch: () => setLoadAttempt((attempt) => attempt + 1),
+	};
 }
