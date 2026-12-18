@@ -7,7 +7,10 @@ import {
 
 const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
 
-function customAdapter(baseUrl: string, detail?: string) {
+function customAdapter(
+	baseUrl: string,
+	{ detail, totalPath }: { detail?: string; totalPath?: string } = {},
+) {
 	return new CustomAdapter({
 		id: "adapter-1",
 		appId: "app-1",
@@ -18,6 +21,7 @@ function customAdapter(baseUrl: string, detail?: string) {
 			baseUrl,
 			endpoints: { search: "/search", detail },
 			itemsPath: "items",
+			totalPath,
 		},
 		fieldMappings: null,
 		verticals: null,
@@ -33,6 +37,37 @@ afterEach(() => {
 });
 
 describe("CustomAdapter", () => {
+	it.each([
+		{ upstreamTotal: "120", totalResults: 1, hasMore: false },
+		{ upstreamTotal: { count: 120 }, totalResults: 1, hasMore: false },
+		{ upstreamTotal: 120, totalResults: 120, hasMore: true },
+	])(
+		"uses $totalResults results for upstream total $upstreamTotal",
+		async ({ upstreamTotal, totalResults, hasMore }) => {
+			vi.stubGlobal(
+				"fetch",
+				vi.fn().mockResolvedValue(
+					Response.json({
+						items: [{ id: "item-1", title: "Example item" }],
+						meta: { total: upstreamTotal },
+					}),
+				),
+			);
+			const adapter = customAdapter("https://example.com", {
+				totalPath: "meta.total",
+			});
+
+			await expect(
+				adapter.search("example", {}, { env: {} }),
+			).resolves.toMatchObject({
+				success: true,
+				items: [{ id: "item-1" }],
+				totalResults,
+				hasMore,
+			});
+		},
+	);
+
 	it.each([
 		"http://localhost:8787",
 		"https://api.tedix.dev",
@@ -87,7 +122,7 @@ describe("CustomAdapter", () => {
 				Response.json({ items: { id: "item-1", title: "Example item" } }),
 			);
 		vi.stubGlobal("fetch", fetcher);
-		const adapter = customAdapter("https://example.com", detail);
+		const adapter = customAdapter("https://example.com", { detail });
 
 		await expect(adapter.getById(id, { env: {} })).resolves.toMatchObject({
 			id: "item-1",
@@ -101,10 +136,9 @@ describe("CustomAdapter", () => {
 	it("rejects detail endpoints outside the configured origin", async () => {
 		const fetcher = vi.fn();
 		vi.stubGlobal("fetch", fetcher);
-		const adapter = customAdapter(
-			"https://example.com",
-			"https://other.example/{id}",
-		);
+		const adapter = customAdapter("https://example.com", {
+			detail: "https://other.example/{id}",
+		});
 
 		await expect(adapter.getById("item-1", { env: {} })).resolves.toBeNull();
 		expect(fetcher).not.toHaveBeenCalled();

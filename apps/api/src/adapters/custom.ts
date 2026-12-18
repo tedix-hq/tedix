@@ -196,9 +196,11 @@ export class CustomAdapter extends BaseAdapter {
 
 			// Extract total count if configured
 			const totalPath = this.customConfig.totalPath;
-			const totalResults = totalPath
-				? ((getByPath(data, totalPath) as number) ?? items.length)
-				: items.length;
+			const totalFromPath = totalPath ? getByPath(data, totalPath) : undefined;
+			const totalResults =
+				typeof totalFromPath === "number" && Number.isFinite(totalFromPath)
+					? totalFromPath
+					: items.length;
 
 			return this.createSuccessResult(items, {
 				totalResults,
