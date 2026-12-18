@@ -9,7 +9,7 @@ const polls = new WeakMap<
 		users: number;
 		lastRun: number;
 		pending: boolean;
-		timer?: ReturnType<typeof setInterval>;
+		stop?: () => void;
 	}
 >();
 
@@ -48,13 +48,19 @@ export function subscribeDecisionSourceRefresh(client: QueryClient) {
 		}
 	};
 	if (state.users++ === 0) {
-		void refresh();
-		state.timer = setInterval(() => void refresh(), INTERVAL);
+		const tick = () => void refresh();
+		tick();
+		const timer = setInterval(tick, INTERVAL);
+		document.addEventListener("visibilitychange", tick);
+		state.stop = () => {
+			clearInterval(timer);
+			document.removeEventListener("visibilitychange", tick);
+		};
 	}
 	return () => {
 		if (--state.users === 0) {
-			clearInterval(state.timer);
-			state.timer = undefined;
+			state.stop?.();
+			state.stop = undefined;
 		}
 	};
 }
