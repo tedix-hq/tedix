@@ -100,6 +100,9 @@ export function useCanvasWorkpieceEditor({
 	 */
 	const opensInEditor =
 		selectedDoc?.type === "output" &&
+		outputs.data?.items.some(
+			(item) => item.id === selectedDoc.id && item.status === "active",
+		) === true &&
 		!readOnlyOutputs.has(selectedDoc.id) &&
 		!mediaFiles.has(selectedDoc.id) &&
 		(operationalContext.isPending || canAttachEditor);

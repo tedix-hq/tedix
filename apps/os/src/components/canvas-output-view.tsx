@@ -70,6 +70,12 @@ export function CanvasOutputView({
 			/>
 		);
 	const { output, currentRevision } = detail.data;
+	if (output.workspaceId !== workspaceId || output.status === "archived")
+		return (
+			<Alert variant="warning">
+				<AlertTitle>This output is unavailable in this workspace</AlertTitle>
+			</Alert>
+		);
 	const content = currentRevision.content;
 	if (mediaKind && content.kind === "document" && content.file) {
 		return (

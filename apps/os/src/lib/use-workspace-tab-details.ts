@@ -33,6 +33,9 @@ function withTabDetails<T extends WorkspaceItem>(
 			page && items.length
 				? { ...page, items: [...page.items, ...items] }
 				: page,
+		outsideWorkspaceIds: details.flatMap(({ data }) =>
+			data && data.workspaceId !== workspaceId ? [data.id] : [],
+		),
 		pending: details.some(({ isPending }) => isPending),
 	};
 }
@@ -104,6 +107,7 @@ export function useWorkspaceTabDetails({
 	return {
 		gadgets: gadgets.data,
 		outputs: outputs.data,
+		outsideWorkspaceOutputIds: outputs.outsideWorkspaceIds,
 		pending: gadgets.pending || outputs.pending,
 	};
 }

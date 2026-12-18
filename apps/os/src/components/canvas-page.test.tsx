@@ -988,6 +988,76 @@ it("retries the connected sources read when Retry is clicked", () => {
 	expect(refetch).toHaveBeenCalledOnce();
 });
 
+it("opens an older output from a shared link after its first detail read fails", async () => {
+	mockLists();
+	const archivedGadgetId = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+	osWorkspacesApi.outputs.list.mockResolvedValue({
+		items: [],
+		truncated: true,
+	});
+	osWorkspacesApi.gadgets.list.mockResolvedValue({
+		items: [gadgetFixture({ id: archivedGadgetId, status: "archived" })],
+		truncated: true,
+	});
+	osWorkspacesApi.gadgets.get.mockRejectedValue(
+		new Error("Gadget read failed"),
+	);
+	osWorkspacesApi.outputs.get
+		.mockRejectedValueOnce(new Error("Output read failed"))
+		.mockResolvedValue({
+			output: outputFixture(),
+			currentRevision: {
+				outputId: OUTPUT_ID,
+				revision: 2,
+				content: baseContent,
+			},
+		});
+	routing.search = {
+		workpiece: `output:${OUTPUT_ID}`,
+		workpieces: `output:${OUTPUT_ID},gadget:${GADGET_ID},gadget:${archivedGadgetId}`,
+	};
+
+	const container = renderPage();
+	await vi.waitFor(() => {
+		expect(
+			container.querySelector('[aria-label="Saved version (read-only)"]')
+				?.textContent,
+		).toContain("hello");
+	});
+	const tabs = [...container.querySelectorAll('[role="tab"]')].map(
+		(tab) => tab.id,
+	);
+	expect(tabs).toContain(`canvas-workpiece-tab-gadget%3A${GADGET_ID}`);
+	expect(tabs).not.toContain(
+		`canvas-workpiece-tab-gadget%3A${archivedGadgetId}`,
+	);
+});
+
+it.each([
+	{ status: "archived" },
+	{ workspaceId: "ffffffff-ffff-4fff-8fff-ffffffffffff" },
+] satisfies Partial<OsOutput>[])(
+	"refuses a deep-linked output outside the truncated list when detail returns %j",
+	async (output) => {
+		mockLists();
+		osWorkspacesApi.outputs.list.mockResolvedValue({
+			items: [],
+			truncated: true,
+		});
+		osWorkspacesApi.outputs.get.mockResolvedValue({
+			output: outputFixture(output),
+		});
+		routing.search = { workpiece: `output:${OUTPUT_ID}` };
+
+		const container = renderPage();
+		await flush();
+		expect(container.textContent).toContain(
+			"This output is not in this workspace",
+		);
+		expect(container.querySelector("[data-canvas-output-view]")).toBeNull();
+	},
+);
+
 it("shows one document loader, then only the load error with Retry", async () => {
 	mockLists();
 	const room = collab.useCollabDoc.getMockImplementation()!;

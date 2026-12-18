@@ -70,6 +70,7 @@ export function useCanvasDocReconciliation({
 	gadgets,
 	outputs,
 	tabDetailsPending,
+	outsideWorkspaceOutputIds,
 	linkedOutputEditors,
 	outputEditors,
 	outputEditorsReady,
@@ -118,6 +119,7 @@ export function useCanvasDocReconciliation({
 	gadgets: ReturnType<typeof useCanvasWorkspaceData>["gadgets"];
 	outputs: ReturnType<typeof useCanvasWorkspaceData>["outputs"];
 	tabDetailsPending: boolean;
+	outsideWorkspaceOutputIds: readonly string[];
 	linkedOutputEditors: Map<string, string>;
 	outputEditors: Map<string, string>;
 	outputEditorsReady: boolean;
@@ -286,8 +288,7 @@ export function useCanvasDocReconciliation({
 
 	// URL search is the durable selection contract. Local state mirrors it so a
 	// click feels immediate, while this effect replays refresh and history
-	// changes and removes stale/deleted resource ids once their bounded list has
-	// resolved.
+	// changes and removes resource ids once they are known to be unavailable.
 	useEffect(() => {
 		if (
 			knownWorkspace.current === workspaceId &&
@@ -316,54 +317,19 @@ export function useCanvasDocReconciliation({
 		}
 
 		if (tabDetailsPending) return;
-		const toEditor = (
-			doc: CanvasWorkpieceSelection,
-		): CanvasWorkpieceSelection => {
-			const gadgetId =
-				doc.type === "output" ? outputEditors.get(doc.id) : undefined;
-			return gadgetId ? { type: "gadget", id: gadgetId } : doc;
+		const isUnavailable = (doc: CanvasWorkpieceSelection) => {
+			if (doc.type === "repository") return false;
+			if (doc.type === "output" && outsideWorkspaceOutputIds.includes(doc.id))
+				return true;
+			const list = doc.type === "gadget" ? gadgets.data : outputs.data;
+			const item = list?.items.find((candidate) => candidate.id === doc.id);
+			return item ? item.status === "archived" : list?.truncated === false;
 		};
-		if (
-			requestedDoc.type === "output" ||
-			requestedDocs.some((doc) => doc.type === "output")
-		) {
-			// An output link names the file; its gadget is where it opens.
-			if (!outputEditorsReady) return;
-			const selected = toEditor(requestedDoc);
-			if (
-				canvasDocKey(selected) !== canvasDocKey(requestedDoc) ||
-				requestedDocs.some(
-					(doc) => canvasDocKey(toEditor(doc)) !== canvasDocKey(doc),
-				)
-			) {
-				writeCanvasSearch(
-					{
-						...canvasSearch,
-						workpiece: canvasDocKey(selected),
-						workpieces: canvasDocsSearchValue(requestedDocs.map(toEditor)),
-					},
-					true,
-				);
-				return;
-			}
-		}
-
 		const candidates =
-			requestedDoc.type === "gadget"
-				? gadgets.data?.items
-				: outputs.data?.items;
+			requestedDoc.type === "gadget" ? gadgets.data : outputs.data;
 		if (requestedDoc.type !== "repository" && !candidates) return;
-		if (
-			requestedDoc.type !== "repository" &&
-			!candidates?.some(
-				(candidate) =>
-					candidate.id === requestedDoc.id && candidate.status !== "archived",
-			)
-		) {
-			// Drop the unresolvable param so the URL stays canonical and no
-			// downstream query is issued for it, but land on the workbench and
-			// keep the request itself so the stage can explain what was missing
-			// instead of impersonating an untouched workspace.
+		if (isUnavailable(requestedDoc)) {
+			// Keep the request so the stage can explain why the link did not open.
 			const pane = requestedPane === "resources" ? "resources" : "workpiece";
 			if (workspaceId) setMissingWorkpiece({ workspaceId, doc: requestedDoc });
 			setSelectedDoc(null);
@@ -374,6 +340,42 @@ export function useCanvasDocReconciliation({
 			setResourceRailOpen(pane === "resources");
 			writeCanvasSearch({ pane }, true);
 			return;
+		}
+
+		const toEditor = (
+			doc: CanvasWorkpieceSelection,
+		): CanvasWorkpieceSelection => {
+			const gadgetId =
+				doc.type === "output" &&
+				outputs.data?.items.some(
+					(item) => item.id === doc.id && item.status === "active",
+				)
+					? outputEditors.get(doc.id)
+					: undefined;
+			return gadgetId ? { type: "gadget", id: gadgetId } : doc;
+		};
+		const urlDocs = requestedDocs.filter((doc) => !isUnavailable(doc));
+		if (
+			requestedDoc.type === "output" ||
+			urlDocs.some((doc) => doc.type === "output")
+		) {
+			// An output link names the file; its gadget is where it opens.
+			if (!outputEditorsReady) return;
+			const selected = toEditor(requestedDoc);
+			if (
+				canvasDocKey(selected) !== canvasDocKey(requestedDoc) ||
+				urlDocs.some((doc) => canvasDocKey(toEditor(doc)) !== canvasDocKey(doc))
+			) {
+				writeCanvasSearch(
+					{
+						...canvasSearch,
+						workpiece: canvasDocKey(selected),
+						workpieces: canvasDocsSearchValue(urlDocs.map(toEditor)),
+					},
+					true,
+				);
+				return;
+			}
 		}
 
 		const resolvedDoc =
@@ -392,24 +394,10 @@ export function useCanvasDocReconciliation({
 		}
 		setMissingWorkpiece(null);
 		setSelectedDoc(resolvedDoc);
-		/*
-		 * Replay the URL's whole tab set, not only the selection. Per-element
-		 * validation lets one stale id drop out without discarding the other
-		 * tabs in a shared link. User-opened tabs that are
-		 * not in the URL survive after it.
-		 */
-		const urlDocs = requestedDocs.filter((doc) => {
-			if (doc.type === "repository") return true;
-			const list =
-				doc.type === "gadget" ? gadgets.data?.items : outputs.data?.items;
-			return (
-				!list ||
-				list.some(
-					(candidate) =>
-						candidate.id === doc.id && candidate.status !== "archived",
-				)
-			);
-		});
+		// Drop unavailable shared tabs without discarding locally opened tabs.
+		const unavailableUrlKeys = new Set(
+			requestedDocs.filter(isUnavailable).map(canvasDocKey),
+		);
 		updateOpenedDocs((current) => {
 			const next: CanvasWorkpieceSelection[] = [];
 			const push = (doc: CanvasWorkpieceSelection) => {
@@ -429,7 +417,9 @@ export function useCanvasDocReconciliation({
 				);
 			}
 			push(resolvedDoc);
-			for (const doc of current) push(toEditor(doc));
+			for (const doc of current) {
+				if (!unavailableUrlKeys.has(canvasDocKey(doc))) push(toEditor(doc));
+			}
 			return next.length === current.length &&
 				next.every(
 					(doc, at) => canvasDocKey(doc) === canvasDocKey(current[at]!),
@@ -459,6 +449,7 @@ export function useCanvasDocReconciliation({
 		openStagePane,
 		outputEditors,
 		outputEditorsReady,
+		outsideWorkspaceOutputIds,
 		outputs.data,
 		requestedDoc,
 		requestedDocs,

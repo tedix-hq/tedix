@@ -438,6 +438,7 @@ export function useCanvasWorkspaceData({
 		gadgets,
 		outputs,
 		tabDetailsPending,
+		outsideWorkspaceOutputIds: tabDetails.outsideWorkspaceOutputIds,
 		documentsLoaded,
 		uploadedFiles,
 		mediaFiles,
