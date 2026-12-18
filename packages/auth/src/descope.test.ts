@@ -85,8 +85,35 @@ describe("Descope SDK transport", () => {
 });
 
 describe("Descope mutation results", () => {
+	it.each([{ code: 404 }, { code: 401, error: { errorCode: "E151103" } }])(
+		"skips deletion when a $code lookup reports no stored tenant token",
+		async (response) => {
+			const remove = vi.fn();
+			const client = {
+				management: {
+					outboundApplication: {
+						fetchTenantToken: vi
+							.fn()
+							.mockResolvedValue({ ok: false, ...response }),
+						deleteTokenById: remove,
+					},
+				},
+			};
+
+			await expect(
+				deleteTenantTokens(
+					client as never,
+					"provider-example",
+					"tenant-example",
+				),
+			).resolves.toBeUndefined();
+			expect(remove).not.toHaveBeenCalled();
+		},
+	);
+
 	const failure = {
 		ok: false,
+		code: 401,
 		error: { errorCode: "E_TEST", errorDescription: "provider unavailable" },
 	};
 	it("does not delete tokens after a failed lookup and surfaces a failed delete", async () => {

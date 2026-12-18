@@ -1,6 +1,7 @@
 import type { DescopeClient } from "./descope.ts";
 import { normalizeConnectionScopes } from "@tedix/api-contract/utils/mcp-scope-catalog";
 import { guardedFetch } from "@tedix/ssrf-guard";
+import { isMissingToken } from "./connection-token-errors.ts";
 import { descopeFetch, descopeManagementFetch } from "./descope-fetch.ts";
 import { DESCOPE_DEFAULT_BASE_URL } from "./types.ts";
 import { trimTrailingSlashes } from "./utils.ts";
@@ -753,7 +754,7 @@ export async function deleteConnectionProvider(
  *
  * The Descope SDK has no direct tenant token deletion method.
  * Strategy: fetch the tenant token to get its ID, then delete by ID.
- * Fails without deleting anything if the token has no ID.
+ * Succeeds if no token is stored. Fails if a stored token has no ID.
  *
  * @param client - Descope management client
  * @param appId - The outbound app ID whose tokens should be deleted
@@ -773,6 +774,7 @@ export async function deleteTenantTokens(
 				{ withRefreshToken: false },
 			);
 
+		if (isMissingToken(response.code, response.error?.errorCode)) return;
 		assertDescopeOk(response, "outboundApplication.fetchTenantToken");
 		if (!response.data?.id)
 			throw new Error("Tenant token has no ID; deletion cannot be confirmed");
