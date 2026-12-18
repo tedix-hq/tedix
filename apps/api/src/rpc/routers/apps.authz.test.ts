@@ -1,5 +1,6 @@
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
+import { createAppWithId } from "@tedix/db/queries/app-records";
 import { getAuditEventsByResource } from "@tedix/db/queries/audit";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
@@ -220,6 +221,42 @@ describe("apps authorization-plane composition", () => {
 				activatedBy: "tedi-1",
 			}),
 		]);
+	});
+});
+
+describe("app config version writes", () => {
+	it("reports unknown versions and refuses to activate a draft", async () => {
+		const sqlite = createMigratedSqlite({ foreignKeys: false });
+		const db = createDbClient(createD1Facade(sqlite));
+		const app = await createAppWithId(db, {
+			id: APP_ID,
+			organizationId: "org-1",
+			name: "Versioned app",
+			slug: "versioned-app",
+		});
+		gatewayMocks.appById
+			.mockResolvedValueOnce(app)
+			.mockResolvedValueOnce(app)
+			.mockResolvedValueOnce(app)
+			.mockResolvedValueOnce(app);
+		const client = createRouterClient(appsContractRouter, {
+			context: userContext({ db, permissions: ["apps:update"] }),
+		});
+		const missing = { appId: APP_ID, versionId: crypto.randomUUID() };
+		const notFound = { code: "NOT_FOUND", message: "Config version not found" };
+		await expect(client.publishConfigVersion(missing)).rejects.toMatchObject(
+			notFound,
+		);
+		await expect(client.activateConfigVersion(missing)).rejects.toMatchObject(
+			notFound,
+		);
+		const draft = await client.createConfigVersion({
+			appId: APP_ID,
+			config: {},
+		});
+		await expect(
+			client.activateConfigVersion({ appId: APP_ID, versionId: draft.id }),
+		).rejects.toMatchObject({ code: "CONFLICT" });
 	});
 });
 

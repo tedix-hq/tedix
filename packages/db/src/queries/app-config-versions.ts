@@ -85,7 +85,7 @@ export async function publishAppConfigVersion(
 		versionId: string;
 		publishedBy?: string | null;
 	},
-): Promise<AppConfigVersion> {
+): Promise<AppConfigVersion | null> {
 	const appConfigVersions = coreTable(db, schemaAppConfigVersions);
 	const now = new Date().toISOString();
 	const [updated] = await db
@@ -103,11 +103,7 @@ export async function publishAppConfigVersion(
 			),
 		)
 		.returning();
-	if (!updated)
-		throw new Error(
-			`Config version not found for app publish: appId=${input.appId} versionId=${input.versionId}`,
-		);
-	return updated;
+	return updated ?? null;
 }
 
 export async function activateAppConfigVersion(
@@ -117,15 +113,15 @@ export async function activateAppConfigVersion(
 		versionId: string;
 		activatedBy?: string | null;
 	},
-): Promise<AppConfigVersion> {
+): Promise<AppConfigVersion | "not_published" | null> {
 	const apps = coreTable(db, schemaApps);
 	const appConfigVersions = coreTable(db, schemaAppConfigVersions);
 	const now = new Date().toISOString();
-	const published = and(
+	const target = and(
 		eq(appConfigVersions.id, input.versionId),
 		eq(appConfigVersions.appId, input.appId),
-		eq(appConfigVersions.status, "published"),
 	);
+	const published = and(target, eq(appConfigVersions.status, "published"));
 	const [versions] = await db.batch([
 		db
 			.update(appConfigVersions)
@@ -152,9 +148,12 @@ export async function activateAppConfigVersion(
 			),
 	]);
 	const updated = versions[0];
-	if (!updated)
-		throw new Error(
-			`Config version must exist and be published before activation: appId=${input.appId} versionId=${input.versionId}`,
-		);
-	return updated;
+	if (updated) return updated;
+
+	const [existing] = await db
+		.select({ id: appConfigVersions.id })
+		.from(appConfigVersions)
+		.where(target)
+		.limit(1);
+	return existing ? "not_published" : null;
 }

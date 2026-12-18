@@ -210,8 +210,8 @@ for (const store of stores) {
 				config: { nested: [true, null] },
 			});
 			const target = { appId: "version-app", versionId: first.id };
-			await expect(activateAppConfigVersion(db, target)).rejects.toThrow(
-				"must exist and be published",
+			await expect(activateAppConfigVersion(db, target)).resolves.toBe(
+				"not_published",
 			);
 			await publishAppConfigVersion(db, target);
 			if (store === "d1") {
@@ -245,7 +245,7 @@ for (const store of stores) {
 			await activateAppConfigVersion(db, target);
 			await expect(
 				activateAppConfigVersion(db, { ...target, appId: "other-version-app" }),
-			).rejects.toThrow();
+			).resolves.toBeNull();
 			const concurrent = await Promise.all([
 				createAppConfigVersion(db, { appId: "version-app", config: "first" }),
 				createAppConfigVersion(db, { appId: "version-app", config: "second" }),

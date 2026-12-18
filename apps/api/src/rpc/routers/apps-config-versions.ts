@@ -10,7 +10,7 @@ import { requireAppForOrg } from "../app-scope";
 import { auditActor } from "../audit-helpers";
 import { requireOrgId } from "../org-scope";
 import { AUTHZ } from "../orpc-authorization";
-import { type BaseContext } from "../orpc";
+import { createError, ErrorCodes, type BaseContext } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 
 const authedAppsOs = implement(appsContract)
@@ -45,10 +45,14 @@ export const publishConfigVersionProcedure = authedAppsOs.publishConfigVersion
 		const { db } = context;
 		const orgId = requireOrgId(context);
 		await requireAppForOrg(db, orgId, input.appId);
-		return publishAppConfigVersion(db, {
+		const version = await publishAppConfigVersion(db, {
 			...input,
 			publishedBy: auditActor(context).actorId,
 		});
+		if (!version) {
+			throw createError(ErrorCodes.NOT_FOUND, "Config version not found");
+		}
+		return version;
 	});
 
 export const activateConfigVersionProcedure = authedAppsOs.activateConfigVersion
@@ -57,8 +61,18 @@ export const activateConfigVersionProcedure = authedAppsOs.activateConfigVersion
 		const { db } = context;
 		const orgId = requireOrgId(context);
 		await requireAppForOrg(db, orgId, input.appId);
-		return activateAppConfigVersion(db, {
+		const version = await activateAppConfigVersion(db, {
 			...input,
 			activatedBy: auditActor(context).actorId,
 		});
+		if (!version) {
+			throw createError(ErrorCodes.NOT_FOUND, "Config version not found");
+		}
+		if (version === "not_published") {
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"Config version must be published before activation",
+			);
+		}
+		return version;
 	});
