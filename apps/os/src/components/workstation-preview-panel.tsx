@@ -97,7 +97,7 @@ export function WorkstationPreviewPanel({
 							src={`data:${contentType.split(";")[0]};base64,${bodyBase64}`}
 						/>
 					) : (
-						<pre className="mt-1 max-h-96 overflow-auto whitespace-pre-wrap text-xs">
+						<pre className="mt-1 max-h-96 overflow-auto whitespace-pre-wrap type-tedix-caption">
 							{decodeWorkstationInspectionText(bodyBase64) ??
 								"Capture is not text or an image."}
 						</pre>

@@ -13,6 +13,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/kumo/dialog";
+import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import { OperationPicker } from "./work-operations-shared";
@@ -68,11 +69,11 @@ export function BackgroundTask({
 					<DialogHeader>
 						<DialogTitle>Background task</DialogTitle>
 					</DialogHeader>
-					<p className="text-sm text-kumo-subtle">
+					<Text role="body" tone="secondary">
 						Start a separate run with this brief and completion criteria.
 						Questions and results come back to this chat.
-					</p>
-					<div className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-kumo-tint p-3 text-sm">
+					</Text>
+					<div className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-kumo-tint p-3 type-tedix-body">
 						{draft}
 					</div>
 					<label className="grid gap-1">

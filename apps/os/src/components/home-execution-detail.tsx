@@ -408,7 +408,7 @@ export function HomeExecutionDetailView({
 									{branch.workItemId ? (
 										<Link
 											href={`/work/items/${branch.workItemId}`}
-											className="text-sm"
+											className="type-tedix-control"
 										>
 											Work Item
 										</Link>
@@ -428,7 +428,7 @@ export function HomeExecutionDetailView({
 										<Link
 											href={`/work/executions/${run.id}?branch=${branch.childRunId}`}
 											aria-current={selected ? "true" : undefined}
-											className="inline-flex items-center gap-1 text-sm"
+											className="inline-flex items-center gap-1 type-tedix-control"
 										>
 											{label} <CaretRight size={12} aria-hidden />
 										</Link>

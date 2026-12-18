@@ -111,7 +111,7 @@ function ArtifactDetail({
 			)}
 			{artifact && (
 				<>
-					<dl className="grid gap-1 text-sm">
+					<dl className="grid gap-1 type-tedix-caption">
 						<div>Kind: {KIND_LABELS[artifact.kind]}</div>
 						{artifact.mimeType && <div>Type: {artifact.mimeType}</div>}
 						{artifact.sizeBytes != null && (
@@ -142,7 +142,7 @@ function ArtifactDetail({
 						<Collapsible>
 							<CollapsibleDefaultTrigger>Metadata</CollapsibleDefaultTrigger>
 							<CollapsibleDefaultContent>
-								<pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words text-xs">
+								<pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words type-tedix-caption">
 									{JSON.stringify(artifact.metadata, null, 2)}
 								</pre>
 							</CollapsibleDefaultContent>
