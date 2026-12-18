@@ -8,7 +8,7 @@ import {
 	type WebPreferences,
 } from "electron";
 import type { NewChatOutcome } from "./api";
-import { osOrigin, windowState } from "./desktop-windows";
+import { osOrigin, windowState } from "./desktop-window-state";
 import { readHotkeyPrefs, registerHotkey } from "./hotkey";
 import { log } from "./log";
 import { isOsHost } from "./navigation";

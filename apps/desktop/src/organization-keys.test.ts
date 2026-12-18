@@ -4,7 +4,7 @@ import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy"
 import type { Session } from "electron";
 
 mock.module("electron", () => ({ app: {}, dialog: {} }));
-mock.module("./desktop-windows", () => ({ windowState: {} }));
+mock.module("./desktop-window-state", () => ({ windowState: {} }));
 mock.module("./setup-runtime", () => ({
 	saveSettings: () => {},
 	settings: () => ({}),

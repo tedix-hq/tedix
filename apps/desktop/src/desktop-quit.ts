@@ -1,6 +1,6 @@
 import { app, globalShortcut, powerMonitor } from "electron";
 import type { createDesktopUpdates } from "./desktop-updates";
-import { windowState } from "./desktop-windows";
+import { windowState } from "./desktop-window-state";
 import { log } from "./log";
 import { startExitGuard } from "./quit-guard";
 import { runnersRunning, stopRunners } from "./runners";

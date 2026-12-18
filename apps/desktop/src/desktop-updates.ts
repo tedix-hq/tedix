@@ -19,7 +19,7 @@ import {
 	type UpdateClick,
 	updateCli,
 } from "./cli";
-import { tell, windowColour, windowState } from "./desktop-windows";
+import { tell, windowColour, windowState } from "./desktop-window-state";
 import { log } from "./log";
 import { isOsPage } from "./navigation";
 import { saveSettings, settings } from "./setup-runtime";

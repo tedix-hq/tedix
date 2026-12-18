@@ -93,7 +93,7 @@ mock.module("./cli", () => ({
 	takeUpdateClick: () => undefined,
 	updateCli,
 }));
-mock.module("./desktop-windows", () => ({
+mock.module("./desktop-window-state", () => ({
 	tell: async () => 1,
 	windowColour: () => "#fff",
 	windowState: { mainWindow: { isVisible: () => true }, layoutMain: () => {} },

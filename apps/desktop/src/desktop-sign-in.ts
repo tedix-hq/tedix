@@ -9,7 +9,7 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import { app, BrowserWindow, shell } from "electron";
 import { desktopChannel, desktopProtocol, isolatedDesktop } from "./channel";
-import { osOrigin, tell, windowState } from "./desktop-windows";
+import { osOrigin, tell, windowState } from "./desktop-window-state";
 import { log } from "./log";
 import { offerKeysToOrganization } from "./organization-keys";
 import { isOsHost, workLinkPage } from "./navigation";

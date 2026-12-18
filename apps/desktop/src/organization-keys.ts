@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { dialog, type MessageBoxOptions, type Session } from "electron";
-import { windowState } from "./desktop-windows";
+import { windowState } from "./desktop-window-state";
 import type {
 	OrganizationRunnerPolicy,
 	RunnerPolicyRevision,

@@ -2,20 +2,24 @@ import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
 	app,
-	type BaseWindow,
 	BrowserWindow,
 	clipboard,
 	dialog,
 	type IpcMainInvokeEvent,
-	type MenuItemConstructorOptions,
-	nativeTheme,
 	shell,
 	type WebPreferences,
 	WebContentsView,
 } from "electron";
 import { desktopName } from "./channel";
-import type { UpdateClick } from "./cli";
+import { createRestartOverlay } from "./desktop-restart-overlay";
 import type { createDesktopUpdates } from "./desktop-updates";
+import {
+	osOrigin,
+	tell,
+	windowColour,
+	windowState,
+} from "./desktop-window-state";
+import { windowZoomItems } from "./desktop-window-zoom";
 import { log } from "./log";
 import {
 	isDesktopOauthHandoff,
@@ -29,57 +33,6 @@ import { saveSettings, settings } from "./setup-runtime";
 import { type AppSignIn, refreshSetup, setupState } from "./setup-state";
 import { readyVersion } from "./update";
 import { defaultBounds, savedBounds, windowFile } from "./window-bounds";
-
-export const windowState: {
-	mainWindow?: BrowserWindow;
-	os?: WebContentsView;
-	loginBanner?: WebContentsView;
-	settingsView?: WebContentsView;
-	setupWindow?: BrowserWindow;
-	/** The person chose Try it on this Mac in the first-run setup. */
-	localChosen: boolean;
-	/** The Tedix OS page the main window loads once it is first shown. */
-	osPageOnShow?: string;
-	/** Quit was chosen: windows really close now instead of hiding. */
-	quitting: boolean;
-	/** This start follows a click to update: what it reopens and how it looks. */
-	restoring?: UpdateClick;
-	layoutMain: () => void;
-} = { localChosen: false, quitting: false, layoutMain: () => {} };
-
-/**
- * Tedix OS lives at `os.tedix.dev`, where the sign-in picks the organization,
- * and at `<organization>.os.tedix.dev`. The app opens the one used last.
- */
-export function osOrigin(): string {
-	const host = settings().host ?? "";
-	return `https://${isOsHost(host) ? host : "os.tedix.dev"}`;
-}
-
-/** Tells the person what happened; `detail` says what to do next. */
-export async function tell(message: string, detail: string, buttons = ["OK"]) {
-	await app.whenReady();
-	const options = {
-		type: "info" as const,
-		message,
-		detail,
-		buttons,
-		defaultId: 0,
-		cancelId: buttons.length - 1,
-	};
-	const window =
-		windowState.mainWindow?.isDestroyed() ||
-		!windowState.mainWindow?.isVisible()
-			? undefined
-			: windowState.mainWindow;
-	const { response } = window
-		? await dialog.showMessageBox(window, options)
-		: await dialog.showMessageBox(options);
-	return response;
-}
-
-export const windowColour = () =>
-	nativeTheme.shouldUseDarkColors ? "#1a1a1c" : "#fafafa";
 
 type WindowUpdates = Pick<
 	ReturnType<typeof createDesktopUpdates>,
@@ -164,48 +117,8 @@ export function createDesktopWindows({
 	 */
 	const firstRun = () => !existsSync(setUpFile()) && !existsSync(windowFile());
 
-	/**
-	 * "Restarting Tedix…" over the whole main window while an update restarts
-	 * the app, instead of an empty window: shown by the app that quits, and by
-	 * the start that follows until its page has loaded.
-	 */
-	let restartingView: WebContentsView | undefined;
-	let restarted = () => {};
-	/** Settles once the start after an update shows its page again. */
-	const pageBack = new Promise<void>((settle) => {
-		restarted = settle;
-	});
-	/** Settles once the screen has painted, or after a second at most. */
-	function showRestarting(dark: boolean): Promise<void> {
-		const window = windowState.mainWindow;
-		if (!window || window.isDestroyed() || restartingView)
-			return Promise.resolve();
-		const view = new WebContentsView({ webPreferences: localPage });
-		restartingView = view;
-		view.setBackgroundColor(dark ? "#0b0b0c" : "#fafafa");
-		view.webContents.on("will-navigate", (event) => event.preventDefault());
-		const { width, height } = window.getContentBounds();
-		view.setBounds({ x: 0, y: 0, width, height });
-		window.contentView.addChildView(view);
-		const painted = new Promise<void>((done) => {
-			view.webContents.once("did-finish-load", () => setTimeout(done, 100));
-			setTimeout(done, 1000);
-		});
-		void view.webContents.loadFile(
-			join(root, "restarting.html"),
-			dark ? { hash: "dark" } : {},
-		);
-		return painted;
-	}
-	function hideRestarting(): void {
-		restarted();
-		const view = restartingView;
-		restartingView = undefined;
-		if (!view) return;
-		if (windowState.mainWindow && !windowState.mainWindow.isDestroyed())
-			windowState.mainWindow.contentView.removeChildView(view);
-		view.webContents.close();
-	}
+	const restartOverlay = createRestartOverlay(root, localPage);
+	const { showRestarting, hideRestarting, pageBack } = restartOverlay;
 
 	/** Shows the main window and puts Tedix back in the Dock. */
 	function showMain(): void {
@@ -369,7 +282,7 @@ export function createDesktopWindows({
 				(loginRecovered && Date.now() - loginRecovered.at < 120_000)
 					? 48
 					: 0;
-			banner.setVisible(bannerHeight > 0 && !restartingView?.getVisible());
+			banner.setVisible(bannerHeight > 0 && !restartOverlay.view?.getVisible());
 			banner.setBounds({ x: 0, y: 0, width, height: bannerHeight });
 			const page = {
 				x: 0,
@@ -379,7 +292,7 @@ export function createDesktopWindows({
 			};
 			view.setBounds(page);
 			windowState.settingsView?.setBounds(page);
-			restartingView?.setBounds({ x: 0, y: 0, width, height });
+			restartOverlay.view?.setBounds({ x: 0, y: 0, width, height });
 			const { kind, place, text } = updateView();
 			// The entry's place comes from the sidebar, or its own width in the
 			// corner; until its page reports that width the corner uses a fair
@@ -766,59 +679,6 @@ export function createDesktopWindows({
 		return window;
 	}
 
-	function zoomWindow(window: BaseWindow | undefined, step: number): void {
-		if (!(window instanceof BrowserWindow) || window.isDestroyed()) return;
-		if (window === getInputBar() || window === getQuestionWindow()) return;
-		const main = window === windowState.mainWindow;
-		// The main window has a native update overlay. The local window can host a workspace view.
-		const view = main
-			? windowState.os
-			: window.contentView.children.findLast(
-					(child): child is WebContentsView =>
-						child instanceof WebContentsView && child.getVisible(),
-				);
-		const contents = view?.webContents ?? window.webContents;
-		if (contents.isDestroyed()) return;
-		// Local file pages otherwise share zoom with the update overlay and dialogs.
-		if (!main) contents.setZoomMode("isolated");
-		const level = step === 0 ? 0 : contents.getZoomLevel() + step;
-		contents.setZoomLevel(level);
-		if (!main) return;
-		if (
-			windowState.settingsView &&
-			!windowState.settingsView.webContents.isDestroyed()
-		)
-			windowState.settingsView.webContents.setZoomLevel(level);
-		void findSidebar();
-	}
-
-	function zoomItems(): MenuItemConstructorOptions[] {
-		const item = (
-			label: string,
-			accelerator: string,
-			step: number,
-			visible = true,
-		): MenuItemConstructorOptions => ({
-			label,
-			accelerator: `CmdOrCtrl+${accelerator}`,
-			visible,
-			acceleratorWorksWhenHidden: true,
-			click: (_item, focused) => zoomWindow(focused, step),
-		});
-		return [
-			item("Actual Size", "0", 0),
-			item("Zoom In", "=", 0.5),
-			item("Zoom Out", "-", -0.5),
-			item("Zoom In", "Plus", 0.5, false),
-			...(process.platform === "darwin"
-				? [item("Zoom In", "Shift+=", 0.5, false)]
-				: []),
-			item("Actual Size", "num0", 0, false),
-			item("Zoom In", "numadd", 0.5, false),
-			item("Zoom Out", "numsub", -0.5, false),
-		];
-	}
-
 	/** The address of a Tedix OS page in the organization open now. */
 	function osPageUrl(path: string): string {
 		const current = windowState.os
@@ -891,6 +751,7 @@ export function createDesktopWindows({
 		openSetup,
 		osPageUrl,
 		openOsPage,
-		zoomItems,
+		zoomItems: () =>
+			windowZoomItems({ getInputBar, getQuestionWindow, findSidebar }),
 	};
 }

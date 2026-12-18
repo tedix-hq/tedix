@@ -9,7 +9,7 @@ import type { Appearance, PanelState } from "./api";
 import { desktopProtocol } from "./channel";
 import type { createDesktopMenu } from "./desktop-menu";
 import type { createDesktopUpdates } from "./desktop-updates";
-import { tell, windowState } from "./desktop-windows";
+import { tell, windowState } from "./desktop-window-state";
 import { localClaudeConnection } from "./local-agent";
 import { scanLocalModels } from "./local-model-scan";
 import { bundledLocalAvailable } from "./local-service";

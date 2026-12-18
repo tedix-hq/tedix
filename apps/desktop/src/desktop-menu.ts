@@ -12,7 +12,7 @@ import {
 import { desktopChannel, isolatedDesktop } from "./channel";
 import type { DesktopRunners } from "./desktop-runners";
 import type { createDesktopUpdates } from "./desktop-updates";
-import { windowState } from "./desktop-windows";
+import { windowState } from "./desktop-window-state";
 import { DOCK_WAITING_ID, dockMenuItems } from "./dock-menu";
 import { helpMenu } from "./help-menu";
 import { reloadLocalTedix } from "./local-mode";

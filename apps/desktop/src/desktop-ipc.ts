@@ -15,11 +15,8 @@ import type { DesktopInputBar } from "./desktop-input-bar";
 import { applyAppearance, type DesktopPanel } from "./desktop-panel";
 import type { DesktopRunners } from "./desktop-runners";
 import type { createDesktopUpdates } from "./desktop-updates";
-import {
-	type createDesktopWindows,
-	tell,
-	windowState,
-} from "./desktop-windows";
+import { tell, windowState } from "./desktop-window-state";
+import type { createDesktopWindows } from "./desktop-windows";
 import { desktopAppPath } from "./harness-target";
 import { configureLocalClaude, prepareLocalAgentGateway } from "./local-agent";
 import { openLocalTedix } from "./local-mode";

@@ -1,6 +1,6 @@
 import { clipboard } from "electron";
 import type { DesktopPanel } from "./desktop-panel";
-import { windowState } from "./desktop-windows";
+import { windowState } from "./desktop-window-state";
 import { log } from "./log";
 import { type AppSignIn, setupState } from "./setup-state";
 
