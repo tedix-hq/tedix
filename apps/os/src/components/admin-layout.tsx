@@ -1,3 +1,4 @@
+import { LoadError } from "@/components/kumo/alert";
 import { RestrictedNotice } from "@/components/restricted-notice";
 import type { Permission } from "@tedix/auth/rbac";
 import { resolveOsTenant } from "@/shared/os-tenant";
@@ -66,6 +67,23 @@ export function AdminSectionLayout() {
 	)
 		return <Outlet />;
 	if (context.isPending) return <OsRoutePending />;
+	// A failed read says nothing about authority; offer Retry, not "restricted".
+	// A failed background refetch keeps the authority it already read.
+	if (context.isError && !context.data)
+		return (
+			<PageShell
+				width="md"
+				title="Settings"
+				description="Manage your organization and its settings."
+			>
+				<LoadError
+					title="Your access to these settings couldn't be checked"
+					error={context.error}
+					onRetry={() => void context.refetch()}
+					retrying={context.isFetching}
+				/>
+			</PageShell>
+		);
 
 	const authority = context.data?.authority;
 	if (!authority || !canAccessAdminSection(authority)) {
