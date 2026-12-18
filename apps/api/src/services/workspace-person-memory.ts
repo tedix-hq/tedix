@@ -10,6 +10,7 @@ import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborator
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { listPersonalTediIdsOwnedBy } from "@tedix/db/queries/tedi-reads";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { rankByQueryRelevance } from "../rpc/routers/kernel/context-relevance";
 import { isMemorySearchFactEligible } from "./memory-search-filter";
 
@@ -117,7 +118,11 @@ export async function readWorkspacePersonMemory(
 				updatedAt: fact.updatedAt ?? null,
 			}));
 		return { status: "memory", records };
-	} catch {
+	} catch (error) {
+		console.warn({
+			component: "workspace_person_memory",
+			exception: safeExceptionTopology(error),
+		});
 		return refused("Personal memory could not be read. Try again.");
 	}
 }

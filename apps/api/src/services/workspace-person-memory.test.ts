@@ -15,7 +15,7 @@ import {
 } from "@tedix/db/schema/os-collaborators";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { expect, it, onTestFinished } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { installOrganizationLogFixture } from "../../test/organization-log-fixture";
 import type { BaseContext } from "../rpc/orpc";
 import { recordChatPlacementLesson } from "./chat-placement-memory";
@@ -79,6 +79,36 @@ it("reads a person's own memory only in a workspace nobody else can open", async
 	for (const workspaceId of ["ws-shared", "ws-sam", "ws-added"])
 		expect(await read(workspaceId)).toMatchObject({ status: "refused" });
 	sqlite.close();
+});
+
+it("warns once with sanitized exception metadata when the memory read fails", async () => {
+	const sqlite = memoryDb();
+	onTestFinished(() => sqlite.close());
+	const db = createD1Facade(sqlite);
+	vi.spyOn(db, "prepare").mockImplementation(() => {
+		throw new TypeError("private query details");
+	});
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	onTestFinished(() => warn.mockRestore());
+
+	expect(
+		await readWorkspacePersonMemory({ DB: db } as CloudflareEnv, {
+			organizationId: "org-1",
+			workspaceId: "ws-own",
+			userId: "robin",
+		}),
+	).toEqual({
+		status: "refused",
+		message: "Personal memory could not be read. Try again.",
+	});
+	expect(warn.mock.calls).toEqual([
+		[
+			{
+				component: "workspace_person_memory",
+				exception: { type: "DrizzleQueryError", cause: { type: "TypeError" } },
+			},
+		],
+	]);
 });
 
 it("recalls identical placement corrections separately for each person", async () => {
