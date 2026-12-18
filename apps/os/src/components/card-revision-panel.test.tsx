@@ -57,10 +57,13 @@ function render(version = 1, disabled = false) {
 	return act(async () => {
 		root.render(
 			<QueryClientProvider client={queryClient}>
-				<CardRevisionPanel
-					target={{ requestId, version }}
-					disabled={disabled}
-				/>
+				<section>
+					<p data-card-feedback-content>Draft text to review</p>
+					<CardRevisionPanel
+						target={{ requestId, version }}
+						disabled={disabled}
+					/>
+				</section>
 			</QueryClientProvider>,
 		);
 	});
@@ -108,4 +111,61 @@ it("retries the submitted card action with its original version check", async ()
 		[{ requestId, expectedRequestVersion: 1 }],
 		[{ requestId, expectedRequestVersion: 1 }],
 	]);
+});
+
+it("explains the comment limit and blocks chips and Enter once 20 comments are queued", async () => {
+	await render();
+
+	const draft = host.querySelector("[data-card-feedback-content]")!;
+	const selectDraft = () =>
+		act(async () => {
+			const range = document.createRange();
+			range.selectNodeContents(draft);
+			window.getSelection()!.addRange(range);
+			draft.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+		});
+	const popover = () =>
+		document.querySelector('[aria-label="Comment on selected text"]')!;
+	const chip = () => popover().querySelector("button")!;
+
+	const submitWithEnter = async () => {
+		const input = popover().querySelector("input")!;
+		const enter = new KeyboardEvent("keydown", {
+			key: "Enter",
+			bubbles: true,
+			cancelable: true,
+		});
+		await act(async () => {
+			Object.getOwnPropertyDescriptor(
+				HTMLInputElement.prototype,
+				"value",
+			)!.set!.call(input, "One more comment");
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		await act(async () => input.dispatchEvent(enter));
+		return enter.defaultPrevented;
+	};
+
+	for (let count = 0; count < 19; count++) {
+		await selectDraft();
+		expect(chip().disabled).toBe(false);
+		await act(async () => chip().click());
+	}
+
+	await selectDraft();
+	expect(popover().textContent).not.toContain("You can add up to 20 comments");
+	expect(await submitWithEnter()).toBe(true);
+
+	await selectDraft();
+	expect(popover().textContent).toContain("You can add up to 20 comments");
+	expect(await submitWithEnter()).toBe(false);
+	const buttons = [...popover().querySelectorAll("button")];
+	expect(
+		buttons
+			.filter((button) => !button.disabled)
+			.map((button) => button.textContent?.trim()),
+	).toEqual(["Close"]);
+	expect(
+		host.querySelectorAll('[aria-label="Comments to send"] li'),
+	).toHaveLength(20);
 });

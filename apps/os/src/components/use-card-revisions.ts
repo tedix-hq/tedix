@@ -109,9 +109,9 @@ export function useCardRevisions({
 		});
 		return () => cancelAnimationFrame(frame);
 	}, [selectionOpen]);
+	const commentLimitReached = anchors.length >= 20;
 	const addComment = (chip?: string) => {
-		if (!selection || (!chip && !comment.trim()) || anchors.length >= 20)
-			return;
+		if (!selection || (!chip && !comment.trim()) || commentLimitReached) return;
 		setAnchors([
 			...anchors,
 			{ ...selection.anchor, ...(chip ? { chip } : { note: comment.trim() }) },
@@ -393,6 +393,7 @@ export function useCardRevisions({
 		selectionDialog,
 		comment,
 		setComment,
+		commentLimitReached,
 		options,
 		addComment,
 		history,

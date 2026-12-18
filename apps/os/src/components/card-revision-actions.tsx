@@ -24,8 +24,9 @@ export function CardRevisionSelectionPopover({
 		addComment,
 		comment,
 		setComment,
-		anchors,
+		commentLimitReached,
 	} = state;
+	const canAddComment = !commentLimitReached && Boolean(comment.trim());
 	return (
 		<Popover
 			open={selectionOpen}
@@ -67,6 +68,7 @@ export function CardRevisionSelectionPopover({
 									key={chip}
 									variant="outline"
 									size="sm"
+									disabled={commentLimitReached}
 									onClick={() => addComment(chip)}
 								>
 									{chip}
@@ -79,7 +81,7 @@ export function CardRevisionSelectionPopover({
 							value={comment}
 							onChange={(event) => setComment(event.target.value)}
 							onKeyDown={(event) => {
-								if (event.key === "Enter" && comment.trim()) {
+								if (event.key === "Enter" && canAddComment) {
 									event.preventDefault();
 									addComment();
 								}
@@ -88,7 +90,7 @@ export function CardRevisionSelectionPopover({
 						<div className="flex gap-2">
 							<Button
 								size="sm"
-								disabled={!comment.trim() || anchors.length >= 20}
+								disabled={!canAddComment}
 								onClick={() => addComment()}
 							>
 								Add comment
@@ -101,6 +103,11 @@ export function CardRevisionSelectionPopover({
 								Close
 							</Button>
 						</div>
+						{commentLimitReached && (
+							<p className="type-tedix-caption text-kumo-subtle">
+								You can add up to 20 comments
+							</p>
+						)}
 					</div>
 				</PopoverContent>
 			)}
