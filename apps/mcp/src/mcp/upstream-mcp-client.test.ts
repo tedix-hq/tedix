@@ -276,6 +276,21 @@ describe("MCP transport against real upstream servers", () => {
 	beforeEach(() => resetUpstreamEraCache());
 	afterEach(() => vi.unstubAllGlobals());
 
+	it("includes the SDK message for an empty upstream HTTP error", async () => {
+		serveUpstream(async (request) => {
+			const { method } = (await request.clone().json()) as { method: string };
+			if (method !== "tools/call") return serveLegacyV1(request);
+			return new Response(null, { status: 500 });
+		});
+
+		expect(await callEcho("empty response")).toMatchObject({
+			status: 500,
+			data: {
+				error: expect.stringMatching(/^Upstream MCP server returned 500: \S/),
+			},
+		});
+	});
+
 	it.each([
 		{ contentType: "text/event-stream", status: 200 },
 		{ contentType: "application/json", status: 200 },

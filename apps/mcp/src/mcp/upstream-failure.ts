@@ -42,7 +42,7 @@ export function upstreamFailure(
 			error:
 				stage === "connect"
 					? `Upstream MCP handshake returned ${error.status}: ${detail || error.message}`
-					: `Upstream MCP server returned ${error.status}: ${detail}`,
+					: `Upstream MCP server returned ${error.status}: ${detail || error.message}`,
 		};
 	}
 	if (error instanceof ProtocolError) {
