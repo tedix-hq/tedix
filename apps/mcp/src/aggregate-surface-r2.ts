@@ -7,6 +7,7 @@ import {
 	toTierRead,
 	writeAggregateL2,
 	type AggregateL2Read,
+	type AggregateSnapshotEncoding,
 	type AggregateTierReadOptions,
 	type SerializedAggregateSnapshot,
 } from "./aggregate-surface-cache";
@@ -43,6 +44,7 @@ export async function readAggregateR2(
 ): Promise<AggregateL2Read | null> {
 	let abandoned = false;
 	let promotionBody: ReadableStream<Uint8Array> | undefined;
+	let promotionEncoding: AggregateSnapshotEncoding;
 	try {
 		const promoteToL2 =
 			options.promoteToL2 &&
@@ -66,15 +68,15 @@ export async function readAggregateR2(
 					obj.body &&
 					obj.customMetadata?.generation &&
 					Number.isFinite(Number(obj.customMetadata?.cachedAt));
-				const decodedBody = () =>
-					isGzip && obj.body
-						? obj.body.pipeThrough(new DecompressionStream("gzip"))
-						: obj.body;
+				// L2 stores the same gzip bytes, so promotion copies them as read.
+				if (isGzip) promotionEncoding = "gzip";
+				const decode = (body: ReadableStream<Uint8Array>) =>
+					isGzip ? body.pipeThrough(new DecompressionStream("gzip")) : body;
 				if (
 					canPromote &&
 					options.reuse?.generation === obj.customMetadata?.generation
 				)
-					promotionBody = decodedBody();
+					promotionBody = obj.body;
 				return readSnapshotBody(
 					{
 						cachedAt: obj.customMetadata?.cachedAt,
@@ -82,13 +84,13 @@ export async function readAggregateR2(
 						json: () => {
 							if (!canPromote) {
 								if (isGzip && obj.body) {
-									return new Response(decodedBody()).json();
+									return new Response(decode(obj.body)).json();
 								}
 								return obj.json();
 							}
-							const [parseBody, cacheBody] = decodedBody().tee();
+							const [parseBody, cacheBody] = obj.body.tee();
 							promotionBody = cacheBody;
-							return new Response(parseBody).json();
+							return new Response(decode(parseBody)).json();
 						},
 						cancel: () =>
 							promotionBody && !abandoned ? undefined : obj.body?.cancel(),
@@ -121,6 +123,7 @@ export async function readAggregateR2(
 				promotionBody && result.generation
 					? {
 							body: promotionBody,
+							encoding: promotionEncoding,
 							generation: result.generation,
 							cachedAt: Date.now(),
 						}

@@ -301,6 +301,27 @@ export type AggregateTierReadOptions = {
 };
 const AGGREGATE_CACHED_AT_HEADER = "X-Tedix-Aggregate-Cached-At";
 const AGGREGATE_GENERATION_HEADER = "X-Tedix-Aggregate-Generation";
+// L2 bodies are gzip, as in R2. A root snapshot is ~25 MB of JSON; streaming it
+// uncompressed out of the Cache API took over the 2.5 s read budget while the
+// gzip R2 copy of the same snapshot read and parsed in 0.6 s (18 Dec 2026).
+// A custom header keeps the runtime from decoding or re-encoding the bytes.
+const AGGREGATE_ENCODING_HEADER = "X-Tedix-Aggregate-Encoding";
+export type AggregateSnapshotEncoding = "gzip" | undefined;
+
+/** Stop a body read once its caller has given up on it. */
+function abandonableBody(
+	body: ReadableStream<Uint8Array>,
+	isAbandoned: () => boolean,
+): ReadableStream<Uint8Array> {
+	return body.pipeThrough(
+		new TransformStream<Uint8Array, Uint8Array>({
+			transform(chunk, controller) {
+				if (isAbandoned()) throw new Error("aggregate snapshot read abandoned");
+				controller.enqueue(chunk);
+			},
+		}),
+	);
+}
 
 function aggregateL2Request(cacheKey: string): Request {
 	return aggregateL2RequestFromHash(hashAggregateCacheKey(cacheKey));
@@ -451,7 +472,13 @@ export async function readAggregateL2(
 							const length = hit.headers.get("Content-Length");
 							if (length && /^\d+$/.test(length))
 								snapshotBytes = Number(length);
-							return hit.json();
+							if (!hit.body) return hit.json();
+							const body = abandonableBody(hit.body, () => abandoned);
+							return new Response(
+								hit.headers.get(AGGREGATE_ENCODING_HEADER) === "gzip"
+									? body.pipeThrough(new DecompressionStream("gzip"))
+									: body,
+							).json();
 						},
 						cancel: () => hit.body?.cancel(),
 					},
@@ -495,6 +522,8 @@ export async function writeAggregateL2(
 	snapshot: Pick<SerializedAggregateSnapshot, "generation" | "cachedAt"> & {
 		/** A ready stream may be a teed branch, which buffers until read. */
 		body: ReadableStream<Uint8Array> | SerializedAggregateSnapshot["body"];
+		/** How `body` is already encoded; plain JSON is compressed here. */
+		encoding?: AggregateSnapshotEncoding;
 	},
 	ctx?: object,
 ): Promise<void> {
@@ -502,23 +531,32 @@ export async function writeAggregateL2(
 		if (typeof caches === "undefined" || !caches.default) return;
 		await runCacheWrite(
 			"aggregate_l2_write",
-			() =>
-				caches.default.put(
+			() => {
+				const body =
+					typeof snapshot.body === "function" ? snapshot.body() : snapshot.body;
+				const gzip =
+					snapshot.encoding === "gzip" ||
+					typeof CompressionStream !== "undefined";
+				return caches.default.put(
 					aggregateL2Request(cacheKey),
 					new Response(
-						typeof snapshot.body === "function"
-							? snapshot.body()
-							: snapshot.body,
+						gzip && snapshot.encoding !== "gzip"
+							? body.pipeThrough(new CompressionStream("gzip"))
+							: body,
 						{
 							headers: {
-								"Content-Type": "application/json",
+								"Content-Type": gzip
+									? "application/octet-stream"
+									: "application/json",
 								"Cache-Control": `max-age=${AGGREGATE_L2_HARD_TTL_SECONDS}`,
 								[AGGREGATE_CACHED_AT_HEADER]: String(snapshot.cachedAt),
 								[AGGREGATE_GENERATION_HEADER]: snapshot.generation,
+								...(gzip ? { [AGGREGATE_ENCODING_HEADER]: "gzip" } : {}),
 							},
 						},
 					),
-				),
+				);
+			},
 			{
 				ctx,
 				resource: cacheKey,

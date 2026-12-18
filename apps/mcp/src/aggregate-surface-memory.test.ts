@@ -56,33 +56,26 @@ import { DiscoveryShardRebuildEntrypoint } from "./discovery-shard-rebuild";
 import { hashAggregateCacheKey } from "./lib/cache-key-hash";
 import { CACHE_TIER_BUDGET_MS } from "./lib/step-budget";
 
-type StoredResponse = { body: string; headers: [string, string][] };
+type StoredResponse = { body: ArrayBuffer; headers: [string, string][] };
 
-/** Workers Cache API stand-in that counts snapshot body reads. */
+/** Workers Cache API stand-in that keeps the stored bytes. */
 function createColoCache() {
 	const store = new Map<string, StoredResponse>();
-	const bodyReads = { count: 0 };
 	const cache = {
 		match: vi.fn(async (request: Request) => {
 			const stored = store.get(request.url);
 			if (!stored) return undefined;
-			const response = new Response(stored.body, { headers: stored.headers });
-			const json = response.json.bind(response);
-			response.json = async () => {
-				bodyReads.count++;
-				return json();
-			};
-			return response;
+			return new Response(stored.body, { headers: stored.headers });
 		}),
 		put: vi.fn(async (request: Request, response: Response) => {
 			store.set(request.url, {
-				body: await response.text(),
+				body: await response.arrayBuffer(),
 				headers: [...response.headers.entries()],
 			});
 		}),
 		delete: vi.fn(async (request: Request) => store.delete(request.url)),
 	};
-	return { cache, store, bodyReads };
+	return { cache, store };
 }
 
 function createR2() {
@@ -383,6 +376,43 @@ describe("aggregate snapshot memory", () => {
 		await loadRoot();
 		expect(colo.cache.match).toHaveBeenCalled();
 		await settleBackground();
+	});
+
+	it("promotes the gzip R2 snapshot into L2 so the next cold isolate reads it there", async () => {
+		resolveUpstreamToolsInternally.mockImplementation(async () =>
+			sourceApp(Array.from({ length: 20 }, (_, index) => `tool_${index}`)),
+		);
+		const loadRoot = () =>
+			aggregateAndPrefixTools(
+				[{ slug: "source", prefix: "source" }],
+				env,
+				new Set(),
+				ctx,
+				"root",
+				activation,
+			);
+		const built = await loadRoot();
+		await settleBackground();
+		expect([...r2.objects.values()][0]?.customMetadata?.encoding).toBe("gzip");
+
+		colo.store.clear();
+		aggregateSurfaceCache.clear();
+		await loadRoot();
+		await settleBackground();
+		const [, stored] =
+			[...colo.store].find(([url]) => !url.includes("/revalidation-lease/")) ??
+			[];
+		expect(new Headers(stored?.headers).get("x-tedix-aggregate-encoding")).toBe(
+			"gzip",
+		);
+
+		aggregateSurfaceCache.clear();
+		r2.bucket.get.mockClear();
+		const fromL2 = await loadRoot();
+		expect(r2.bucket.get).not.toHaveBeenCalled();
+		expect(fromL2.tools.map((tool) => tool.toolId)).toEqual(
+			built.tools.map((tool) => tool.toolId),
+		);
 	});
 
 	it("loads only the requested definition after a cold gateway reads its contract snapshot", async () => {
