@@ -21,6 +21,16 @@ export interface ApplyStore {
 	record(mutation: Mutation): Promise<void>;
 	mirror(action: Action, event: CalendarEvent | null): Promise<void>;
 }
+
+function requireAdapter(
+	adapters: Map<string, CalendarAdapter>,
+	key: string,
+): CalendarAdapter {
+	const adapter = adapters.get(key);
+	if (!adapter) throw new Error(`Calendar ${key} has no connected adapter`);
+	return adapter;
+}
+
 /** Every action has a durable intent before the provider call, then independent readback. */
 export async function applyPlan(
 	config: Configuration,
@@ -45,9 +55,8 @@ export async function applyPlan(
 	);
 	await store.guard();
 	for (const route of config.calendars) {
-		const snapshot = await adapters
-			.get(route.key)!
-			.snapshot(route, plan.window);
+		const adapter = requireAdapter(adapters, route.key);
+		const snapshot = await adapter.snapshot(route, plan.window);
 		if (
 			!snapshot.complete ||
 			(await snapshotFingerprint(snapshot, plan.window)) !==
@@ -59,14 +68,9 @@ export async function applyPlan(
 	for (const action of plan.actions) {
 		const route = routes.get(action.destinationKey);
 		const sourceRoute = routes.get(action.sourceRouteKey);
-		const adapter = adapters.get(action.destinationKey);
-		if (
-			!route ||
-			!sourceRoute ||
-			!adapter ||
-			!config.actions.includes(action.kind)
-		)
+		if (!route || !sourceRoute || !config.actions.includes(action.kind))
 			throw new Error("Action is outside the activated calendar policy");
+		const adapter = requireAdapter(adapters, route.key);
 		if (action.kind !== "create" && !adapter.conditionalWrites)
 			throw new Error("Conditional destination writes are not verified");
 		const prior = previous.get(action.id);
@@ -144,11 +148,10 @@ export async function applyPlan(
 			mutations.push(mutation);
 			continue;
 		}
+		const sourceAdapter = requireAdapter(adapters, sourceRoute.key);
 		try {
 			await store.guard();
-			const source = await adapters
-				.get(sourceRoute.key)!
-				.get(sourceRoute, action.sourceEventId);
+			const source = await sourceAdapter.get(sourceRoute, action.sourceEventId);
 			if (
 				(action.sourceRevision === null
 					? source !== null
@@ -293,10 +296,10 @@ export async function collectSnapshots(
 	mirrors: Mirror[],
 ): Promise<Snapshot[]> {
 	const snapshots: Snapshot[] = [];
-	for (const route of config.calendars)
-		snapshots.push(
-			await adapters.get(route.key)!.snapshot(route, config.window),
-		);
+	for (const route of config.calendars) {
+		const adapter = requireAdapter(adapters, route.key);
+		snapshots.push(await adapter.snapshot(route, config.window));
+	}
 	const covered = mirrors.filter(
 		(m) =>
 			(Date.parse(m.interval.start) < Date.parse(config.window.end) &&
@@ -309,7 +312,7 @@ export async function collectSnapshots(
 	);
 	for (const snapshot of snapshots) {
 		const route = snapshot.route;
-		const adapter = adapters.get(route.key)!;
+		const adapter = requireAdapter(adapters, route.key);
 		for (const mirror of covered.filter(
 			(m) => m.sourceRouteKey === route.key,
 		)) {

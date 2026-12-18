@@ -1,5 +1,10 @@
 import { describe, it, expect, vi } from "vite-plus/test";
-import { applyPlan, compensateBlocker, type ApplyStore } from "./apply";
+import {
+	applyPlan,
+	collectSnapshots,
+	compensateBlocker,
+	type ApplyStore,
+} from "./apply";
 import { buildPlan } from "./plan";
 import type {
 	CalendarAdapter,
@@ -158,6 +163,33 @@ describe("calendar apply journal and provider fences", () => {
 		);
 		expect(f.adapter.create).not.toHaveBeenCalled();
 	});
+	it("names the missing calendar adapter before applying a plan", async () => {
+		const f = fixture();
+		const plan = await buildPlan(f.config, f.snapshots, [], "seed");
+		f.adapters.delete("b");
+
+		await expect(
+			applyPlan(f.config, plan, f.adapters, f.store),
+		).rejects.toThrow("Calendar b has no connected adapter");
+		expect(f.store.record).not.toHaveBeenCalled();
+		expect(f.adapter.create).not.toHaveBeenCalled();
+	});
+	it("rejects instead of journaling a conflict if the source adapter disappears after its snapshot", async () => {
+		const f = fixture();
+		const plan = await buildPlan(f.config, f.snapshots, [], "seed");
+		const snapshot = f.adapter.snapshot;
+		f.adapter.snapshot = async (route, window) => {
+			const result = await snapshot(route, window);
+			if (route.key === "b") f.adapters.delete("a");
+			return result;
+		};
+
+		await expect(
+			applyPlan(f.config, plan, f.adapters, f.store),
+		).rejects.toThrow("Calendar a has no connected adapter");
+		expect(f.store.record).not.toHaveBeenCalled();
+		expect(f.adapter.create).not.toHaveBeenCalled();
+	});
 	it("refuses inactive or stale config and revoked authority", async () => {
 		const f = fixture();
 		const p = await buildPlan(f.config, f.snapshots, [], "seed");
@@ -188,6 +220,17 @@ describe("calendar apply journal and provider fences", () => {
 			),
 		).rejects.toThrow("changed");
 		expect(f.adapter.remove).not.toHaveBeenCalled();
+	});
+});
+
+describe("calendar snapshot collection", () => {
+	it("names the missing calendar adapter", async () => {
+		const f = fixture();
+		f.adapters.delete("a");
+
+		await expect(collectSnapshots(f.config, f.adapters, [])).rejects.toThrow(
+			"Calendar a has no connected adapter",
+		);
 	});
 });
 
