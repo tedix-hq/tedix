@@ -1,6 +1,7 @@
 import * as approvalRuleQueries from "@tedix/db/queries/os-approval-rules";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { toolNameWords } from "../../services/tool-class-backlog";
 import { DESTRUCTIVE_VERBS } from "./kernel/write-tool-policy";
 import {
 	findApprovalRule,
@@ -151,6 +152,21 @@ describe("standing approval matching", () => {
 				matchingApprovalRule(
 					{ ...approval, payload: { ...approval.payload, toolName } },
 					[{ ...rule, toolSlug: `notes.${toolName}`, verb }],
+				),
+			).toBeUndefined();
+		},
+	);
+	it.each(["s3DeleteObject", "HTTPDelete"])(
+		"recognizes delete in %s and refuses an exact rule without a declared class",
+		(toolName) => {
+			expect(toolNameWords(toolName)).toContain("delete");
+			expect(
+				matchingApprovalRule(
+					{
+						...approval,
+						payload: { ...approval.payload, toolName, verb: "update" },
+					},
+					[{ ...rule, toolSlug: `notes.${toolName}` }],
 				),
 			).toBeUndefined();
 		},

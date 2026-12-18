@@ -7,10 +7,11 @@ import {
 const destructive = new Set<string>(DESTRUCTIVE_VERBS);
 const write = new Set<string>(WRITE_ONLY_VERBS);
 
-/** Split a tool name into lowercase words, camelCase included. */
+/** Split a tool name into lowercase words, including after digits and acronyms. */
 export function toolNameWords(value: string): string[] {
 	return value
-		.replace(/([a-z])([A-Z])/g, "$1_$2")
+		.replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+		.replace(/([A-Z])([A-Z][a-z])/g, "$1_$2")
 		.toLowerCase()
 		.split(/[^a-z0-9]+/);
 }
