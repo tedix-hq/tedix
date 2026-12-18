@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { ClipboardText } from "@/components/kumo/clipboard-text";
 import { Text } from "@/components/kumo/text";
@@ -7,7 +8,7 @@ import { toast } from "@/components/kumo/toast";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
 import { formatCount, formatNumber, formatPercent } from "@/lib/format";
-import { errorMessage } from "@/lib/orpc-error";
+import { errorMessage, orpcErrorCode } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import { shortDeadline } from "@/lib/time";
 
@@ -22,6 +23,15 @@ function isoDay(time: number) {
 /** URL-prefix property for META, domain property for DNS TXT. */
 function propertyUrl(url: URL, method: Method) {
 	return method === "DNS_TXT" ? `sc-domain:${url.hostname}` : `${url.origin}/`;
+}
+
+function isUnverifiedProperty(error: unknown) {
+	const message = errorMessage(error);
+	return (
+		orpcErrorCode(error) === "FORBIDDEN" &&
+		/^GSC API POST \S+\/searchAnalytics\/query failed: 403 /.test(message) &&
+		message.includes("User does not have sufficient permission for site ")
+	);
 }
 
 function Metric({ label, value }: { label: string; value: string }) {
@@ -85,7 +95,7 @@ function SearchConsolePanel({
 			input: { appId, siteUrl: propertyUrl(url, "META"), ...range },
 		}),
 		queryFn: async () => {
-			let first: unknown;
+			let failure: unknown;
 			for (const candidate of ["META", "DNS_TXT"] as const) {
 				try {
 					return await osApi.seo.querySearchAnalytics({
@@ -94,10 +104,12 @@ function SearchConsolePanel({
 						...range,
 					});
 				} catch (error) {
-					first ??= error;
+					if (failure === undefined || isUnverifiedProperty(failure)) {
+						failure = error;
+					}
 				}
 			}
-			throw first;
+			throw failure;
 		},
 		retry: false,
 	});
@@ -130,6 +142,17 @@ function SearchConsolePanel({
 	});
 
 	if (analytics.isPending) return <ListSkeleton rows={1} />;
+
+	if (analytics.isError && !isUnverifiedProperty(analytics.error)) {
+		return (
+			<LoadError
+				title="Couldn't load Search Console analytics"
+				error={analytics.error}
+				retrying={analytics.isFetching}
+				onRetry={() => void analytics.refetch()}
+			/>
+		);
+	}
 
 	if (analytics.data) {
 		const row = analytics.data.rows[0];
@@ -238,11 +261,6 @@ function SearchConsolePanel({
 					)}
 				</>
 			)}
-			{analytics.isError && canManage ? (
-				<Text as="p" role="caption" tone="secondary">
-					Search Console said: {errorMessage(analytics.error)}
-				</Text>
-			) : null}
 		</div>
 	);
 }
