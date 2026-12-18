@@ -298,19 +298,17 @@ export async function normalizeCatalogAssetsForInput(
 		if (logoDark.url) next.logoUrlDark = logoDark.url;
 	}
 
-	const screenshotUrls = input.screenshots ?? [];
+	const screenshotUrls = input.screenshots?.slice(0, 4) ?? [];
 	if (screenshotUrls.length > 0) {
 		const screenshotAssets = await Promise.all(
-			screenshotUrls
-				.slice(0, 4)
-				.map((screenshot, index) =>
-					copyCatalogAssetToR2(
-						env,
-						screenshot,
-						`${keyRoot}/screenshots/${index + 1}`,
-						stored,
-					),
+			screenshotUrls.map((screenshot, index) =>
+				copyCatalogAssetToR2(
+					env,
+					screenshot,
+					`${keyRoot}/screenshots/${index + 1}`,
+					stored,
 				),
+			),
 		);
 		const r2Screenshots = screenshotAssets.flatMap((asset) =>
 			asset.url ? [asset.url] : [],

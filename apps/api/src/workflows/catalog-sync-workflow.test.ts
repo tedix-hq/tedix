@@ -105,3 +105,34 @@ it("reuses unavailable snapshot logos and favicons across runs and tries a chang
 	]);
 	expect(warn).not.toHaveBeenCalled();
 });
+
+it("reports normalized when all four selected screenshots are copied from six URLs", async () => {
+	const fetchAsset = vi.fn(async () => new Response(new Uint8Array(64)));
+	vi.stubGlobal("fetch", fetchAsset);
+	const env = {
+		ASSETS_URL: "https://assets.example",
+		R2_BUCKET: {
+			list: async () => ({ objects: [] }),
+			put: vi.fn(),
+		},
+	} as unknown as CloudflareEnv;
+	const screenshots = Array.from(
+		{ length: 6 },
+		(_, index) => `https://source.example/${index + 1}.png`,
+	);
+
+	const result = await normalizeCatalogAssetsForInput(env, {
+		source: "claude",
+		sourceAppId: "example",
+		name: "Example",
+		connectorType: "mcp",
+		screenshots,
+	});
+
+	expect(fetchAsset).toHaveBeenCalledTimes(4);
+	expect(result.screenshots).toHaveLength(4);
+	expect(result.rawData?.quality).toMatchObject({
+		screenshotStatus: "normalized",
+		screenshotCount: 4,
+	});
+});
