@@ -1,5 +1,5 @@
 import type { AgentSessionRequestSchema } from "@tedix/api-contract/schemas/agent-session-requests";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type * as z from "zod";
 import { Button } from "@/components/kumo/button";
@@ -9,7 +9,7 @@ import { LedgerRow } from "@/components/work-ledger-row";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
-import { projectListQueryOptions } from "@/lib/query-options/projects";
+import { projectDetailQueryOptions } from "@/lib/query-options/projects";
 
 type SessionRequest = z.infer<typeof AgentSessionRequestSchema>;
 
@@ -23,7 +23,6 @@ export function SessionRequestsSort({
 	rows: readonly SessionRequest[];
 }) {
 	const client = useQueryClient();
-	const projects = useQuery(projectListQueryOptions(100));
 	const [waiting, setWaiting] = useState<ReadonlySet<string>>(new Set());
 	const [outcome, setOutcome] = useState<string | null>(null);
 	const unfiled = rows.filter(
@@ -55,10 +54,18 @@ export function SessionRequestsSort({
 			});
 		},
 	});
-	const names = new Map(
-		(projects.data?.data ?? []).map((project) => [project.id, project.name]),
+	const filed = rows.flatMap((row) =>
+		waiting.has(row.id) && row.projectId
+			? [{ ...row, projectId: row.projectId }]
+			: [],
 	);
-	const filed = rows.filter((row) => waiting.has(row.id) && row.projectId);
+	const projectIds = new Set(filed.map((row) => row.projectId));
+	const projects = useQueries({
+		queries: Array.from(projectIds, projectDetailQueryOptions),
+	});
+	const names = new Map(
+		projects.flatMap(({ data }) => (data ? [[data.id, data.name]] : [])),
+	);
 	return (
 		<div className="grid gap-3" data-session-requests-sort>
 			<div className="flex flex-wrap items-center gap-3">
@@ -93,7 +100,7 @@ export function SessionRequestsSort({
 							key={row.id}
 							data-filed-request={row.id}
 							title={<span className="min-w-0 break-words">{row.text}</span>}
-							meta={`Filed to ${names.get(row.projectId ?? "") ?? "a project"}`}
+							meta={`Filed to ${names.get(row.projectId) ?? "a project"}`}
 						/>
 					))}
 				</Collection>

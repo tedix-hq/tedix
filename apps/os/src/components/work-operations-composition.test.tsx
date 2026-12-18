@@ -404,6 +404,55 @@ it("shows the same truncated request count in the Office summary and Today tile"
 	}
 });
 
+it("names the 101st project in the filed request receipt", async () => {
+	viewport(false);
+	api.reads["userSettings.getContext"] = {
+		authority: { permissions: ["tedis:read"] },
+		panelAccess: { agentSessions: true },
+	};
+	const projects = Array.from({ length: 101 }, (_, index) => ({
+		id: `44444444-4444-4444-8444-${String(index + 1).padStart(12, "0")}`,
+		name: `Project ${index + 1}`,
+	}));
+	const destination = projects[100]!;
+	api.reads["projects.list"] = ({ limit }: { limit: number }) => ({
+		data: projects.slice(0, limit),
+		pagination: { total: projects.length },
+	});
+	api.reads["projects.get"] = ({ id }: { id: string }) =>
+		projects.find((project) => project.id === id);
+	const request = {
+		id: "55555555-5555-4555-8555-555555555555",
+		harness: "codex",
+		sessionKey: "test-session",
+		repository: null,
+		kind: "request",
+		text: "File this request",
+		status: "open",
+		evidence: null,
+		sourceAt: "2026-12-01T00:00:00Z",
+		statusChangedAt: "2026-12-01T00:00:00Z",
+	};
+	api.reads["workAgentSessions.listOperations"] = { rows: [] };
+	api.reads["workAgentSessions.listRequests"] = { data: [request] };
+	api.reads["workAgentSessions.classifyRequests"] = () => {
+		api.reads["workAgentSessions.listRequests"] = {
+			data: [{ ...request, projectId: destination.id }],
+		};
+		return { pass: { state: "processed", pending: 0 } };
+	};
+
+	const { host, submit, unmount } = await mount(<OfficeApp />);
+	try {
+		await submit("Sort these for me");
+		expect(
+			host.querySelector(`[data-filed-request="${request.id}"]`)?.textContent,
+		).toContain("Filed to Project 101");
+	} finally {
+		await unmount();
+	}
+});
+
 it("retries each failed Office read from its own error", async () => {
 	viewport(false);
 	api.reads["userSettings.getContext"] = {
