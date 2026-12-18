@@ -19,11 +19,12 @@ import {
 } from "@tedix/workers-ai/vendor-key";
 import { workersAiGatewayTransport } from "@tedix/workers-ai/transport";
 import { cloudflareAutoRouterModel } from "@tedix/workers-ai/model-select";
-import { aiGatewayRequestSignal, azureModel } from "./ai-sdk-adapter";
 import {
+	aiGatewayRequestSignal,
 	assertAiRequestSize,
 	resolveAiRequestTimeoutMs,
 } from "./ai-request-guard";
+import { azureModel } from "./ai-sdk-adapter";
 import {
 	authorizeInferenceEntitlement,
 	recordGatewayUsage,

@@ -5,7 +5,7 @@ import type { ToolSet } from "ai";
 import { type NativeAcpTurnInput } from "./acp-channel";
 import { billingPolicyDeniedWorkflowResult } from "./billing-reservation-client";
 import { adaptiveLearningModeForTurn } from "./adaptive-learning";
-import { preparedTedixMcpAITools } from "./ai-sdk-adapter";
+import { preparedTedixMcpAITools } from "./mcp-ai-tools";
 import type { RecentTurn } from "./bridge-turn-input";
 import { createRuntimePhaseTracker } from "./chat-runtime-phase";
 import { finalizeSuccessfulChatStream } from "./chat-stream-finalization";

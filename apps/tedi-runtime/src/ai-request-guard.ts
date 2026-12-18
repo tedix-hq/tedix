@@ -16,6 +16,26 @@ export function resolveAiRequestTimeoutMs(value: string | undefined): number {
 		: DEFAULT_AI_REQUEST_TIMEOUT_MS;
 }
 
+/** Stream timers share the existing absolute request ceiling across providers. */
+export function resolveAiStreamDeadlines(value: string | undefined) {
+	const totalMs = resolveAiRequestTimeoutMs(value);
+	// First output and idle share the request ceiling: a model that reasons for
+	// a long time before its first counted chunk, or a provider that buffers the
+	// whole answer, must not be cut off earlier than it was before stream timers.
+	return { totalMs, firstOutputMs: totalMs, idleMs: totalMs };
+}
+
+/** Preserve caller cancellation and add an independent upstream deadline. */
+export function aiGatewayRequestSignal(
+	signals: ReadonlyArray<AbortSignal | null | undefined>,
+	timeoutMs: number,
+): AbortSignal {
+	return AbortSignal.any([
+		...signals.filter((signal): signal is AbortSignal => signal != null),
+		AbortSignal.timeout(timeoutMs),
+	]);
+}
+
 export class AiRequestTooLargeError extends Error {
 	constructor(
 		readonly bytes: number,

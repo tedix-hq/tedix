@@ -24,7 +24,7 @@ const selectAzureDeployment = (
 /** Standalone assertions for canonical per-surface model policy resolution. */
 import assert from "node:assert/strict";
 import { CLOUDFLARE_AUTO_MODEL_REF } from "@tedix/api-contract/schemas/model-catalog";
-import { selectAzureDeployment as configured_selectAzureDeployment } from "./ai-sdk-adapter";
+import { selectAzureDeployment as configured_selectAzureDeployment } from "./azure-deployment-selection";
 import {
 	DEFAULT_TEDI_MODEL_POLICY,
 	modelOverrideForSurface,

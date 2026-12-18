@@ -77,7 +77,7 @@ export function markStepCompleted(input: {
 
 /**
  * Mandatory spend authorization, awaited inside the fetch wrapper before EVERY
- * provider request (`ai-sdk-adapter.ts`, `llm.ts`, `@tedix/workers-ai`,
+ * provider request (`azure-gateway-request.ts`, `llm.ts`, `@tedix/workers-ai`,
  * `do.ts`).
  *
  * This leg was invisible to every other measurement: AI Gateway starts its

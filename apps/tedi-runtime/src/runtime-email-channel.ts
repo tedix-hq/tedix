@@ -4,7 +4,7 @@ import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { deriveIdempotencyKey } from "@tedix/tedi-session/session-repo";
 import type { AgentEmail } from "agents/email";
 import { jsonSchema, tool } from "ai";
-import { tedixMcpAITools } from "./ai-sdk-adapter";
+import { tedixMcpAITools } from "./mcp-ai-tools";
 import type { RecentTurn } from "./bridge-turn-input";
 import { computerWorkspaceScope } from "./computer-workspace-scope";
 import { parseInboundEmailMime } from "./email-mime-parser";

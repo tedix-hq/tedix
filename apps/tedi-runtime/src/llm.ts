@@ -241,7 +241,7 @@ export function azureGatewayFetch(
 /**
  * The gateway's `azure-openai/` provider prefix (binding host or public HTTPS,
  * per `AI_GATEWAY_BINDING_PROVIDERS`) —
- * shared with `ai-sdk-adapter.ts`'s `gatewayFetch`, which rewrites the AI-SDK's
+ * shared with `azure-gateway-request.ts`'s `gatewayFetch`, which rewrites the AI-SDK's
  * own Azure URL onto this same prefix rather than rebuilding the full
  * URL (it never sees `deployment` directly, only the SDK's finished request).
  */

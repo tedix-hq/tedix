@@ -1,7 +1,7 @@
 import { hasOperatorRecordPlan } from "@tedix/api-contract/schemas/operator-records";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import type { ToolSet } from "ai";
-import { tedixMcpAITools } from "./ai-sdk-adapter";
+import { tedixMcpAITools } from "./mcp-ai-tools";
 import type { ComputerWorkspaceScope } from "./computer-workspace-scope";
 import {
 	computerToolsForDelegatedTurn,

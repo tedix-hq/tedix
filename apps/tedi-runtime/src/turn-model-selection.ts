@@ -42,10 +42,8 @@ import {
 	cloudflareAutoRouterEligible,
 	selectWorkersAiModel,
 } from "@tedix/workers-ai/model-select";
-import {
-	selectAzureDeployment,
-	resolveAiStreamDeadlines,
-} from "./ai-sdk-adapter";
+import { resolveAiStreamDeadlines } from "./ai-request-guard";
+import { selectAzureDeployment } from "./azure-deployment-selection";
 import { type AigMetadata, type AzureChatEnv } from "./llm";
 
 /**

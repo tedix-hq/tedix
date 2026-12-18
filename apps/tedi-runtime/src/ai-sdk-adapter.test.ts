@@ -9,16 +9,18 @@ import {
 	modelCatalogEntry,
 } from "@tedix/api-contract/test/model-catalog";
 import { asSchema, generateText } from "ai";
+import { aiGatewayRequestSignal } from "./ai-request-guard";
+import { azureModel } from "./ai-sdk-adapter";
+import { selectAzureDeployment as configured_selectAzureDeployment } from "./azure-deployment-selection";
 import {
-	aiGatewayRequestSignal,
 	azureGatewayByokHeaders,
 	azureGatewayRequest,
-	azureModel,
+} from "./azure-gateway-request";
+import {
 	embeddedSchemaCacheKey,
 	preparedTedixMcpAITools,
-	selectAzureDeployment as configured_selectAzureDeployment,
 	tedixMcpAITools,
-} from "./ai-sdk-adapter";
+} from "./mcp-ai-tools";
 import { privateInferenceOriginGuard } from "./runtime-inference-origin";
 import { modelForRoute, resolveModelRoute } from "./model-route";
 

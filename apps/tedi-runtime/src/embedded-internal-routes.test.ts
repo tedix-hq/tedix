@@ -26,7 +26,7 @@ import { embedded, embeddedToken } from "../test/embedded-edge";
 import {
 	embeddedSchemaCacheKey,
 	preparedTedixMcpAITools,
-} from "./ai-sdk-adapter";
+} from "./mcp-ai-tools";
 
 const bound = {
 	hostTenantArgument: "company_id",

@@ -59,8 +59,8 @@ export function fetchKernelDirectAzure(
 /**
  * Custom fetch that routes the kernel's AI-SDK Azure calls through the
  * Cloudflare AI Gateway and tags them `surface:kernel`. Mirrors
- * `apps/tedi-runtime/src/ai-sdk-adapter.ts` `gatewayFetch`: the SDK builds the
- * SDK-produced Azure URL and we deterministically rewrite it to the proven
+ * `apps/tedi-runtime/src/azure-gateway-request.ts` `gatewayFetch`: the SDK builds
+ * the Azure URL and we deterministically rewrite it to the proven
  * gateway provider path rather than guessing the SDK's URL builder. Fail-safe:
  * platform calls require the gateway and tenant calls use their admitted endpoint.
  */
