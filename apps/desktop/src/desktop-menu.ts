@@ -10,6 +10,7 @@ import {
 	Tray,
 } from "electron";
 import { desktopChannel, isolatedDesktop } from "./channel";
+import type { DesktopRunners } from "./desktop-runners";
 import type { createDesktopUpdates } from "./desktop-updates";
 import { windowState } from "./desktop-windows";
 import { DOCK_WAITING_ID, dockMenuItems } from "./dock-menu";
@@ -44,6 +45,7 @@ export function createDesktopMenu({
 	pauseAsked,
 	pauseMachineTools,
 	restartRunners,
+	restartState,
 	registerNewChatHotkey,
 	quitFrom,
 	zoomItems,
@@ -61,6 +63,7 @@ export function createDesktopMenu({
 	pauseAsked: () => Promise<void>;
 	pauseMachineTools: (paused: boolean) => Promise<void>;
 	restartRunners: () => Promise<void>;
+	restartState: DesktopRunners["restartState"];
 	registerNewChatHotkey: () => void;
 	quitFrom: (source: string) => void;
 	zoomItems: () => MenuItemConstructorOptions[];
@@ -304,15 +307,21 @@ export function createDesktopMenu({
 	}
 
 	/**
-	 * Pause or Resume, in the menu bar icon's menu and in the app menu. The app
-	 * menu copy is the one that accessibility and scripts can reach: the icon's
-	 * menu opens only on a real right click.
+	 * Pause or Resume in the menu bar icon's menu.
 	 */
 	function runnersItem(): MenuItemConstructorOptions {
 		if (isolatedDesktop)
 			return { label: "Tasks are managed by Tedix", enabled: false };
+		if (restartState.pending)
+			return { label: "Starting Tasks…", enabled: false };
 		return runnersPaused() || !runnersRunning()
-			? { label: "Resume Tasks", click: () => void restartRunners() }
+			? {
+					label: "Resume Tasks",
+					click: () => {
+						// A menu item built before a successful Resume may still fire.
+						if (runnersPaused() || !runnersRunning()) void restartRunners();
+					},
+				}
 			: {
 					// Pausing stops the tasks running on this Mac, so it says how many.
 					label: "Pause Tasks",
@@ -429,6 +438,10 @@ export function createDesktopMenu({
 	function trayMenu(): Menu {
 		const status = getStatus();
 		const { menuLabel } = trayStatus(loginBadge, waitingCount);
+		const runnerMessage = restartState.pending
+			? ""
+			: restartState.error ||
+				(runnersPaused() || !runnersRunning() ? runnersLine() : "");
 		return Menu.buildFromTemplate([
 			{ label: "Open Tedix", click: reopenTedix },
 			...(menuLabel
@@ -442,10 +455,8 @@ export function createDesktopMenu({
 				: []),
 			newChatItem(),
 			{ type: "separator" },
-			// One line only when tasks are paused or stopped.
-			...(runnersPaused() || !runnersRunning()
-				? [{ label: runnersLine(), enabled: false }]
-				: []),
+			// Keep the outcome visible even if Settings cannot load.
+			...(runnerMessage ? [{ label: runnerMessage, enabled: false }] : []),
 			runnersItem(),
 			...(status?.servingIndex === undefined
 				? []

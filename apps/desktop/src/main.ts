@@ -195,6 +195,7 @@ const desktopMenu = createDesktopMenu({
 	pauseAsked: runners.pauseAsked,
 	pauseMachineTools: runners.pauseMachineTools,
 	restartRunners: runners.restartRunners,
+	restartState: runners.restartState,
 	registerNewChatHotkey: inputBar.registerNewChatHotkey,
 	quitFrom,
 	zoomItems,
@@ -333,9 +334,13 @@ else if (process.argv.includes("--local-model")) {
 			activeRuns: () => panel.status?.activeRuns ?? 0,
 			updates: desktopUpdates,
 		});
-		onRunnersChange(() => void panel.refresh());
+		const refreshPanel = () =>
+			void panel.refresh().catch((error: unknown) => {
+				log(`could not refresh desktop state: ${String(error)}`);
+			});
+		onRunnersChange(refreshPanel);
 		setInterval(() => {
-			void panel.refresh();
+			refreshPanel();
 			void refreshTrayCount();
 			// While a browser sign-in is waiting, notice when it ends.
 			if (desktopSignIn.appSignIn.waiting) void readAppSignIn();

@@ -32,6 +32,11 @@ export function createDesktopRunners({
 	ask: ReturnType<typeof createDesktopUpdates>["ask"];
 }) {
 	const { notes, publish, refresh } = panel;
+	const restartState = { pending: false, error: "" };
+
+	function reportPanelError(error: unknown): void {
+		log(`runners: could not update desktop state: ${String(error)}`);
+	}
 
 	/** True when nothing runs, or the person agreed to stop what runs. */
 	async function agreeToStop(what: string, runs: number): Promise<boolean> {
@@ -47,34 +52,52 @@ export function createDesktopRunners({
 
 	/** Stops the runners this app runs and starts them again. */
 	async function restartRunners(asked = false): Promise<void> {
-		if (asked && !(await agreeToStop("Restart", panel.status?.activeRuns ?? 0)))
-			return;
-		if (process.platform === "darwin") {
-			notes.busy = true;
-			notes.lastOutput = "Running…";
-			try {
-				await publish();
-				const result = await restartSupervisor();
-				notes.lastOutput = result.ok
-					? "Runners restarted"
-					: lastLine(result.output) || "The runners did not start";
-			} catch (error) {
-				notes.lastOutput = `Could not restart runners: ${error instanceof Error ? error.message : String(error)}`;
-			} finally {
-				notes.busy = false;
-				await refresh();
-			}
+		if (restartState.pending) return;
+		if (process.platform !== "darwin") {
+			notes.lastOutput = "Restart `tedix supervise` yourself on this system";
+			void publish().catch(reportPanelError);
 			return;
 		}
-		notes.lastOutput = "Restart `tedix supervise` yourself on this system";
-		await publish();
+		restartState.pending = true;
+		try {
+			if (
+				asked &&
+				!(await agreeToStop("Restart", panel.status?.activeRuns ?? 0))
+			)
+				return;
+			restartState.error = "";
+			notes.busy = true;
+			notes.lastOutput = "Running…";
+			// Panel publication can wait on status or model reads. A click starts
+			// the supervisor operation without waiting on those reads.
+			const restart = restartSupervisor();
+			void publish().catch(reportPanelError);
+			const result = await restart;
+			if (!result.ok)
+				throw new Error(lastLine(result.output) || "The runners did not start");
+			notes.lastOutput = "Runners restarted";
+		} catch (error) {
+			restartState.error = `Could not restart runners: ${error instanceof Error ? error.message : String(error)}`;
+			notes.lastOutput = restartState.error;
+			log(`runners: ${restartState.error}`);
+		} finally {
+			restartState.pending = false;
+			notes.busy = false;
+			void refresh().catch(reportPanelError);
+		}
 	}
 
 	/** Pauses the runners; asks first when that stops running tasks. */
 	async function pauseAsked(): Promise<void> {
-		if (!(await agreeToStop("Pause", panel.status?.activeRuns ?? 0))) return;
+		if (
+			restartState.pending ||
+			!(await agreeToStop("Pause", panel.status?.activeRuns ?? 0)) ||
+			restartState.pending
+		)
+			return;
 		try {
 			await pauseRunners();
+			restartState.error = "";
 			notes.lastOutput = "";
 		} catch (error) {
 			notes.lastOutput = `Could not pause runners: ${error instanceof Error ? error.message : String(error)}`;
@@ -193,6 +216,7 @@ export function createDesktopRunners({
 		refreshSetupAndResume,
 		restartRunner,
 		restartRunners,
+		restartState: restartState as Readonly<typeof restartState>,
 		startRunnersIfStopped,
 		startTaskRunners,
 		takeOverRunners,

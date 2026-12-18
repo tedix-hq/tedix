@@ -98,7 +98,15 @@ export function createDesktopPanel({
 	}
 
 	async function state(): Promise<PanelState> {
-		const current = await loadedStatus();
+		const localWorkspace = bundledLocalAvailable();
+		const [loaded, connection, localModels] = await Promise.all([
+			loadedStatus(),
+			localWorkspace ? localClaudeConnection() : undefined,
+			localWorkspace ? scanLocalModels() : [],
+		]);
+		// Sample the live runner state after the slow reads, so a publication
+		// started before Resume cannot send the old pause/busy state afterwards.
+		const current = status ?? loaded;
 		const paused = runnersPaused();
 		const running = runnersRunning();
 		const readiness = runnerReadiness({
@@ -113,7 +121,6 @@ export function createDesktopPanel({
 		});
 		const update = updates.updateView();
 		updates.recordPanelUpdate(update);
-		const localWorkspace = bundledLocalAvailable();
 		const taskPreference = settings().taskNotifications;
 		return {
 			status: current,
@@ -150,14 +157,14 @@ export function createDesktopPanel({
 				update: { kind: update.kind, text: update.text },
 				appearance: settings().appearance ?? "system",
 				localWorkspace,
-				localClaude: localWorkspace
+				localClaude: connection
 					? {
-							connection: await localClaudeConnection(),
+							connection,
 							working: notes.localClaudeWorking,
 							error: notes.localClaudeError,
 						}
 					: undefined,
-				localModels: localWorkspace ? await scanLocalModels() : [],
+				localModels,
 			},
 		};
 	}

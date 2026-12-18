@@ -156,6 +156,7 @@ test("update entry and menu retain valid offers and keep failed steps actionable
 		pauseAsked: asyncNoop,
 		pauseMachineTools: asyncNoop,
 		restartRunners: asyncNoop,
+		restartState: { pending: false, error: "" },
 		registerNewChatHotkey: noop,
 		quitFrom: noop,
 		zoomItems: () => [],
