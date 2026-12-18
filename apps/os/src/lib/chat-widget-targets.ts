@@ -29,7 +29,11 @@ export function chatWidgetTargetsFromMetadata(
 	const seenObjects = new WeakSet<object>();
 	const seenUris = new Set<string>();
 
-	const visit = (value: unknown, depth: number): void => {
+	const visit = (
+		value: unknown,
+		depth: number,
+		inheritedProducer?: string,
+	): void => {
 		if (
 			depth > MAX_METADATA_DEPTH ||
 			targets.length >= MAX_CHAT_WIDGETS_PER_MESSAGE
@@ -37,30 +41,22 @@ export function chatWidgetTargetsFromMetadata(
 			return;
 		}
 		if (Array.isArray(value)) {
-			for (const item of value) visit(item, depth + 1);
+			for (const item of value) visit(item, depth + 1, inheritedProducer);
 			return;
 		}
 		if (!isRecord(value)) return;
 		if (seenObjects.has(value)) return;
 		seenObjects.add(value);
 
-		const target = widgetTargetFromResourceUri(value.resourceUri);
-		// PROVENANCE. `widgetTargetFromResourceUri` validates the URI's SHAPE and
-		// places no constraint on WHICH app slug appears, so a tool result could
-		// declare `ui://widgets/mcp-app/<any-app>/…` and summon that app's UI into
-		// a turn where only some other tool ran. The kernel stamps the app whose
-		// tool actually produced the result (`producedByAppSlug`, derived from the
-		// tool NAME, not the payload), so a disagreement is refused here.
-		//
-		// Absent stamp means provenance is UNKNOWN, not "mismatched": the walk
-		// deliberately finds three metadata shapes, only one of which the kernel
-		// produces, and rejecting the unstamped ones would break legitimate
-		// rendering that predates this field.
-		const declaredProducer =
-			typeof value.producedByAppSlug === "string"
+		// The kernel's producer stamp constrains the whole subtree, including
+		// tool input and result data. Older metadata may have no stamp.
+		const producer =
+			inheritedProducer ??
+			(typeof value.producedByAppSlug === "string" && value.producedByAppSlug
 				? value.producedByAppSlug
-				: null;
-		if (target && declaredProducer && declaredProducer !== target.appSlug) {
+				: undefined);
+		const target = widgetTargetFromResourceUri(value.resourceUri);
+		if (target && producer && producer !== target.appSlug) {
 			// Do not rediscover the rejected target inside its own toolResult.
 			return;
 		}
@@ -73,7 +69,8 @@ export function chatWidgetTargetsFromMetadata(
 			});
 		}
 
-		for (const nested of Object.values(value)) visit(nested, depth + 1);
+		for (const nested of Object.values(value))
+			visit(nested, depth + 1, producer);
 	};
 
 	visit(metadata, 0);

@@ -38,4 +38,32 @@ describe("widget provenance", () => {
 			}),
 		).toEqual([]);
 	});
+
+	it("keeps nested widget references scoped to the producing app", () => {
+		const ownResource = "ui://widgets/mcp-app/acme/chart.html";
+		const toolInput = { widgets: [{ resourceUri: target }] };
+		const toolResult = { _meta: { ui: { resourceUri: target } } };
+
+		expect(
+			chatWidgetTargetsFromMetadata({
+				delegatedResult: {
+					widgets: [
+						{
+							resourceUri: ownResource,
+							producedByAppSlug: "acme",
+							toolInput,
+							toolResult,
+						},
+					],
+				},
+			}),
+		).toEqual([
+			{
+				appSlug: "acme",
+				resourceUri: ownResource,
+				toolInput,
+				toolResult,
+			},
+		]);
+	});
 });
