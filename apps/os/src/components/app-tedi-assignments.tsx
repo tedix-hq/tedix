@@ -252,7 +252,7 @@ export function AppTediAssignments({ appId }: { appId: string }) {
 										<Skeleton className="h-4 w-32" />
 									</div>
 								) : availableTedis.length === 0 ? (
-									<div className="p-2 text-kumo-subtle text-sm">
+									<div className="p-2 text-kumo-subtle type-tedix-caption">
 										No available tedis
 									</div>
 								) : (

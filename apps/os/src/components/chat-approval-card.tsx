@@ -567,7 +567,7 @@ export function ApprovalCard({
 									Details
 								</CollapsibleDefaultTrigger>
 								<CollapsibleDefaultContent keepMounted>
-									<pre className="whitespace-pre-wrap break-words text-sm">
+									<pre className="whitespace-pre-wrap break-words type-tedix-body">
 										{sanitizeUntrustedText(approval.detail)}
 									</pre>
 								</CollapsibleDefaultContent>
@@ -624,7 +624,7 @@ export function ApprovalCard({
 					) : null}
 					{resolving ? (
 						<span
-							className="text-kumo-subtle text-xs"
+							className="text-kumo-subtle type-tedix-caption"
 							role="status"
 							data-slot="approval-pending"
 						>

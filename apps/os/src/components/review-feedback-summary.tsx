@@ -7,6 +7,7 @@ import { LoadError } from "@/components/kumo/alert";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { OsReviewFeedback } from "@tedix/api-contract/contracts/os-shares";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
+import { Text } from "@/components/kumo/text";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { orpcErrorCode } from "@/lib/orpc-error";
 import { absoluteTime, relativeTime } from "@/lib/time";
@@ -96,7 +97,9 @@ function ReviewFeedbackForShare({ shareId }: { shareId: string }) {
 	return (
 		<div className="grid gap-2" data-review-feedback>
 			<div className="flex flex-wrap items-center justify-between gap-2">
-				<span className="font-medium text-sm">Answers so far</span>
+				<Text as="span" role="section" weight="medium">
+					Answers so far
+				</Text>
 				{rounds.length > 1 && (
 					<fieldset disabled={busy} className="m-0 min-w-0 border-0 p-0">
 						<SegmentedControl
@@ -119,14 +122,14 @@ function ReviewFeedbackForShare({ shareId }: { shareId: string }) {
 				)}
 			</div>
 			{rows.length === 0 ? (
-				<p role="status" className="m-0 text-kumo-subtle text-xs">
+				<p role="status" className="m-0 text-kumo-subtle type-tedix-caption">
 					No answers yet.
 				</p>
 			) : (
 				rows.map((row) => (
 					<Collapsible
 						key={`${row.cardId}:${row.reviewerId}`}
-						className="text-sm"
+						className="type-tedix-body"
 					>
 						<CollapsibleDefaultTrigger>
 							{titles[row.cardId]} · {DECISION_LABEL[row.decision]} ·{" "}
