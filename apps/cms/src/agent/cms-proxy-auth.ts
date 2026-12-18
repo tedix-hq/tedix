@@ -2,6 +2,7 @@ import {
 	describeCmsHumanAuthDenial,
 	encodeCmsHumanIdentity,
 } from "./cms-human-auth";
+import type { AuthHeaderCandidate } from "./cms-proxy-rest-types";
 import type { CmsProxyContext, ToolResult } from "./cms-proxy-runtime";
 
 /** True when the token looks like a JWT (3 base64url segments). */
@@ -9,11 +10,6 @@ export function isJwt(token: string): boolean {
 	const parts = token.split(".");
 	return parts.length === 3 && parts.every((p) => /^[A-Za-z0-9_-]+$/.test(p));
 }
-
-export type AuthHeaderCandidate = {
-	source: "jwt" | "pat" | "internal";
-	headers: Record<string, string>;
-};
 
 /**
  * Build the ordered auth header candidates for an Emdash REST call.

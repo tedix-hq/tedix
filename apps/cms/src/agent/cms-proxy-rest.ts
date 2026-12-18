@@ -5,7 +5,6 @@ import {
 	buildCmsAuthHeaderCandidates,
 	cmsAuthUnavailableToolResult,
 	isJwt,
-	type AuthHeaderCandidate,
 } from "./cms-proxy-auth";
 import {
 	authorFallbackItems,
@@ -13,11 +12,13 @@ import {
 	requestedBylineIds,
 	shouldFallbackContentAuthors,
 } from "./cms-proxy-bylines";
-import {
-	REST_ROUTES,
-	type RestRoute,
-	contentListQueryParams,
-} from "./cms-proxy-rest-routes";
+import { contentListQueryParams } from "./cms-proxy-rest-query";
+import { REST_ROUTES } from "./cms-proxy-rest-routes";
+import type {
+	AuthHeaderCandidate,
+	RestCallResult,
+	RestRoute,
+} from "./cms-proxy-rest-types";
 import {
 	callCmsRestViaTenantMcp,
 	callTenantMcpTool,
@@ -88,21 +89,6 @@ export const SANDBOX_FREE_CMS_PROXY_TOOLS = new Set([
 	"list_calendar_entries",
 	"list_content_authors",
 ]);
-
-export type RestCallResult =
-	| {
-			ok: true;
-			status: number;
-			text: string;
-			json: unknown;
-			authSource: AuthHeaderCandidate["source"];
-	  }
-	| {
-			ok: false;
-			status: number;
-			text: string;
-			authSource: AuthHeaderCandidate["source"];
-	  };
 
 const CMS_REST_REQUEST_TIMEOUT_MS = 15_000;
 // Native transfer steps checkpoint under a five-minute lease and can exceed

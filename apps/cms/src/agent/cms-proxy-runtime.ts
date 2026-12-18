@@ -5,8 +5,7 @@ import {
 	platformDomainForEnvironment,
 } from "@tedix/tenant-directory";
 import type { CmsHumanAuthDenial, CmsHumanIdentity } from "./cms-human-auth";
-import type { RestRoute } from "./cms-proxy-rest-routes";
-import type { RestCallResult } from "./cms-proxy-rest";
+import type { RestCallResult, RestRoute } from "./cms-proxy-rest-types";
 
 export interface CmsProxyContext {
 	orgSlug: string;
