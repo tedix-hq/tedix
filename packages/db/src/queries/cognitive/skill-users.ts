@@ -180,9 +180,9 @@ export async function listSkillUsers(
 			machine.lastSeenAt = row.reportedAt;
 		machines.set(row.reporterId, machine);
 	}
-	for (const machine of machines.values())
+	for (const [reporterId, machine] of machines)
 		users.push({
-			key: `runner:${machine.name}`,
+			key: `runner:${reporterId}`,
 			kind: "local_runner",
 			label: `Read by ${machine.count} local runner${machine.count === 1 ? "" : "s"} on ${machine.name} on every pass (${seen(machine.lastSeenAt, now)})`,
 			lastSeenAt: machine.lastSeenAt,

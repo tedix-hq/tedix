@@ -506,6 +506,41 @@ const ARCHIVE_ACTIONS = {
 };
 
 describe("archive persistence through skill actions", () => {
+	it("requires separate acknowledgements for reporters with the same machine name", async () => {
+		const { h, client, entry } = await useStoredSkill(false);
+		const now = new Date().toISOString();
+		await h.context.db.insert(dispatcherHealthReports).values(
+			["reporter-a", "reporter-b"].map((reporterId) => ({
+				orgId: ORG_ID,
+				reporterId,
+				machineName: "shared-machine",
+				executor: "test",
+				lane: "test",
+				running: true,
+				observedAt: now,
+				reportedAt: now,
+				rulesSkillId: "skill-1",
+			})),
+		);
+
+		await expect(client.archive({ id: "skill-1" })).rejects.toMatchObject({
+			code: "CONFLICT",
+			message: expect.stringMatching(
+				/(?=.*"runner:reporter-a")(?=.*"runner:reporter-b")/,
+			),
+		});
+		await expect(
+			client.archive({
+				id: "skill-1",
+				acknowledgeUsedBy: ["runner:reporter-a"],
+			}),
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			message: expect.stringContaining('["runner:reporter-b"]'),
+		});
+		expect((await entry())?.lifecycleState).toBe("active");
+	});
+
 	it.each([
 		{ action: "improve", legacy: false },
 		{ action: "rejectWorkshop", legacy: false },
