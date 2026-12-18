@@ -22,6 +22,10 @@ import { auditMetadataRefs } from "../schema/audit-metadata-refs";
 import { chunkForBoundParams } from "../utils/batch";
 import { toJsonValue } from "../utils/json";
 import { MCP_TELEMETRY_ACTIONS } from "../utils/audit-telemetry";
+import type {
+	LogArchiveReadRequest,
+	LogArchiveSource,
+} from "../utils/log-archive";
 import { compareTimestampId, mergeLogStoreRows } from "../utils/log-store";
 
 // ============================================================================
@@ -389,6 +393,35 @@ export async function readAuditDailyExportPage(
 	return (await queryAuditEvents(db, options, true)).data;
 }
 
+async function readMatchingAuditArchiveRows(
+	source: LogArchiveSource,
+	request: Omit<LogArchiveReadRequest, "table" | "order">,
+	matches: (row: typeof auditEvents.$inferSelect) => boolean,
+): Promise<(typeof auditEvents.$inferSelect)[]> {
+	const rows: (typeof auditEvents.$inferSelect)[] = [];
+	let cursor = request.cursor;
+	while (rows.length < request.limit) {
+		const page = await source.readPage<typeof auditEvents.$inferSelect>({
+			...request,
+			table: "audit_events",
+			order: "desc",
+			cursor,
+			// Small result pages can still contain long runs of non-matching rows.
+			limit: Math.max(request.limit, 100),
+		});
+		for (const row of page.rows) {
+			if (!matches(row)) continue;
+			rows.push(row);
+			if (rows.length === request.limit) return rows;
+		}
+		if (!page.hasMore) break;
+		if (page.nextCursor === undefined || page.nextCursor === cursor)
+			throw new Error("Audit archive page did not advance its cursor");
+		cursor = page.nextCursor;
+	}
+	return rows;
+}
+
 async function queryAuditEvents(
 	db: DbClient,
 	options: SearchAuditEventsOptions,
@@ -412,19 +445,18 @@ async function queryAuditEvents(
 	const archives = dailyExport ? [] : (getLogStores(db)?.archives ?? []);
 	if (pages) {
 		const archivePages = await Promise.all(
-			archives.map(async (source) => {
-				const page = await source.readPage<typeof auditEvents.$inferSelect>({
-					table: "audit_events",
-					ownerId: organizationId,
-					from: options.startDate,
-					to: options.endDate,
-					cursor: options.cursor
-						? `${options.cursor.timestamp}\u0000${options.cursor.id}`
-						: undefined,
-					limit: limit + offset,
-					order: "desc",
-				});
-				return page.rows.filter(
+			archives.map((source) =>
+				readMatchingAuditArchiveRows(
+					source,
+					{
+						ownerId: organizationId,
+						from: options.startDate,
+						to: options.endDate,
+						cursor: options.cursor
+							? `${options.cursor.timestamp}\u0000${options.cursor.id}`
+							: undefined,
+						limit: limit + offset,
+					},
 					(row) =>
 						(!options.actorId || row.actorId === options.actorId) &&
 						(!options.actorType || row.actorType === options.actorType) &&
@@ -432,8 +464,8 @@ async function queryAuditEvents(
 						(!options.resourceType ||
 							row.resourceType === options.resourceType) &&
 						(!options.resourceId || row.resourceId === options.resourceId),
-				);
-			}),
+				),
+			),
 		);
 		const archiveTotal = archivePages.reduce(
 			(sum, rows) => sum + rows.length,
@@ -546,20 +578,16 @@ export async function getAuditEventsByResource(
 	const archives = getLogStores(db)?.archives ?? [];
 	if (pages) {
 		const archivePages = await Promise.all(
-			archives.map(async (source) => {
-				const page = await source.readPage<typeof auditEvents.$inferSelect>({
-					table: "audit_events",
-					ownerId: organizationId,
-					limit,
-					order: "desc",
-				});
-				return page.rows.filter(
+			archives.map((source) =>
+				readMatchingAuditArchiveRows(
+					source,
+					{ ownerId: organizationId, limit },
 					(row) =>
 						row.resourceType === resourceType &&
 						row.resourceId === resourceId &&
 						(!actions || actions.includes(row.action)),
-				);
-			}),
+				),
+			),
 		);
 		return mergeLogStoreRows([...pages, ...archivePages], {
 			compare: compareTimestampId("desc"),

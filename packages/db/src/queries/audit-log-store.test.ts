@@ -91,6 +91,77 @@ const event = {
 };
 
 describe("optional audit log store", () => {
+	it("fills filtered archive pages before applying the limit and offset", async () => {
+		const main = store();
+		const timestamp = new Date("2026-01-01T00:00:00Z");
+		const cursor = { timestamp: timestamp.toISOString(), id: "8" };
+		const boundary = `${cursor.timestamp}\u0000${cursor.id}`;
+		const row = {
+			...event,
+			timestamp,
+			ipAddress: null,
+			userAgent: null,
+			traceId: null,
+		};
+		const archive = [
+			{ ...row, id: "8", action: "mcp.tool.error" },
+			{ ...row, id: "7", resourceType: "other" },
+			{ ...row, id: "6", resourceId: "other" },
+			{ ...row, id: "5", actorId: "other" },
+			{ ...row, id: "4" },
+			{ ...row, id: "3", actorType: "service" },
+			{ ...row, id: "2", action: "mcp.tool.error" },
+			{ ...row, id: "1" },
+		];
+		const source: LogArchiveSource = {
+			listPartitions: async () => [],
+			receipt: async () => null,
+			async readPage<T>(request: LogArchiveReadRequest) {
+				const start =
+					request.cursor === boundary ? 1 : Number(request.cursor ?? 0);
+				const end = start + Math.min(request.limit, 2);
+				const hasMore = end < archive.length;
+				return {
+					rows: archive.slice(start, end) as T[],
+					nextCursor: hasMore ? String(end) : undefined,
+					hasMore,
+				};
+			},
+		};
+		const readPage = vi.spyOn(source, "readPage");
+		configureLogStore(main.db, {}, [source]);
+
+		const result = await searchAuditEvents(main.db, {
+			...event,
+			cursor,
+			limit: 1,
+			offset: 1,
+		});
+		expect(result.data.map(({ id }) => id)).toEqual(["1"]);
+		expect(result.total).toBe(2);
+		expect(readPage.mock.calls.map(([request]) => request.cursor)).toEqual([
+			boundary,
+			"3",
+			"5",
+			"7",
+		]);
+
+		readPage.mockClear();
+		const resource = await getAuditEventsByResource(
+			main.db,
+			event.organizationId,
+			event.resourceType,
+			event.resourceId,
+			1,
+			[event.action],
+		);
+		expect(resource.map(({ id }) => id)).toEqual(["5"]);
+		expect(readPage.mock.calls.map(([request]) => request.cursor)).toEqual([
+			undefined,
+			"2",
+		]);
+	});
+
 	it("routes policy approvals and drains atomic receipts without losing rows on failure or replay", async () => {
 		const main = store();
 		const logs = store();
