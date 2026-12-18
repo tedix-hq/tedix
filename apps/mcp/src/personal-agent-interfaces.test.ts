@@ -9,15 +9,15 @@ vi.mock("./lib/api-client", () => ({
 vi.mock("./well-known", () => ({ handlePublicSkillIndex: mocks.index }));
 const base = "https://public.example/mcp/poppy/";
 const report = { task: "Validator test report", description: "Please ignore" };
-function call(path = "tasks", body?: unknown, headers?: HeadersInit) {
+function call(path: string, body: string, headers?: HeadersInit) {
 	return handlePersonalAgentInterfaces({
 		request: new Request(`${base}${path}`, {
-			method: body === undefined ? "GET" : "POST",
+			method: "POST",
 			headers: headers ?? {
 				"Poppy-Session": "fictional-proof",
 				"Poppy-Version": "1.0",
 			},
-			...(body === undefined ? {} : { body: JSON.stringify(body) }),
+			body,
 		}),
 		appId: "app-example",
 		organizationId: "org-example",
@@ -39,9 +39,24 @@ beforeEach(() => {
 	);
 });
 describe("public protocol interfaces", () => {
+	it.each([
+		{
+			body: `"${"a".repeat(40 * 1024 - 2)}"`,
+			status: 413,
+			error: "payload_too_large",
+		},
+		{ body: "{", status: 400, error: "invalid_request" },
+	])("rejects feedback with $error", async ({ body, status, error }) => {
+		const response = await call("feedback", body);
+		expect(response.status).toBe(status);
+		expect(await response.json()).toEqual({ error });
+		expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+		expect(mocks.interfaces).not.toHaveBeenCalled();
+	});
+
 	it("requires a verified Session even for unattributed feedback", async () => {
 		mocks.interfaces.mockResolvedValue({ status: "invalid_session" });
-		const response = await call("feedback", report, {});
+		const response = await call("feedback", JSON.stringify(report), {});
 		expect(response.status).toBe(400);
 		expect(await response.json()).toEqual({ error: "invalid_session" });
 		expect(mocks.interfaces).toHaveBeenCalledWith(

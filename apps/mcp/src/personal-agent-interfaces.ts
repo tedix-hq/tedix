@@ -6,6 +6,8 @@ import { getApiClient } from "./lib/api-client";
 import { poppyAccessError, poppyAccessToken } from "./personal-agent-session";
 import { handlePublicSkillIndex } from "./well-known";
 
+class FeedbackBodyTooLargeError extends Error {}
+
 export async function handlePersonalAgentInterfaces(input: {
 	request: Request;
 	appId: string;
@@ -35,11 +37,11 @@ export async function handlePersonalAgentInterfaces(input: {
 					const { done, value } = await reader.read();
 					if (done) break;
 					size += value.byteLength;
-					if (size > 32 * 1024) throw new Error("Body too large");
+					if (size > 32 * 1024) throw new FeedbackBodyTooLargeError();
 					chunks.push(value);
 				}
 			} finally {
-				await reader.cancel();
+				await reader.cancel().catch(() => {});
 				reader.releaseLock();
 			}
 			const bytes = new Uint8Array(size);
@@ -51,7 +53,12 @@ export async function handlePersonalAgentInterfaces(input: {
 			report = PersonalAgentFeedbackSchema.parse(
 				JSON.parse(new TextDecoder().decode(bytes)),
 			);
-		} catch {
+		} catch (error) {
+			if (error instanceof FeedbackBodyTooLargeError)
+				return Response.json(
+					{ error: "payload_too_large" },
+					{ status: 413, headers },
+				);
 			return Response.json(
 				{ error: "invalid_request" },
 				{ status: 400, headers },
