@@ -132,3 +132,65 @@ it("closes a stale confirmation and reloads the operations without invoking it",
 		container.remove();
 	}
 });
+
+it("shows required field errors in red and associates them with the controls", async () => {
+	listOperations.mockResolvedValueOnce({
+		revisionId: "revision",
+		operations: [
+			{
+				name: "lookup",
+				effect: "read",
+				description: "Look up a record.",
+				input: {
+					properties: {
+						name: { type: "string" },
+						format: { enum: ["short", "long"] },
+						includeDetails: { type: "boolean" },
+					},
+					required: ["name", "format"],
+				},
+			},
+		],
+	});
+	const container = document.createElement("div");
+	document.body.append(container);
+	const root = createRoot(container);
+	const client = new QueryClient();
+
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<AppOperationsList workspaceId="workspace" gadgetId="app" />
+				</QueryClientProvider>,
+			);
+		});
+		const run = await vi.waitFor(() => {
+			const button = container.querySelector("button");
+			if (!button) throw new Error("Run button is missing");
+			return button;
+		});
+		await act(async () => run.click());
+		const submit = container.querySelector<HTMLButtonElement>(
+			"button[type=submit]",
+		);
+		if (!submit) throw new Error("Run operation button is missing");
+		await act(async () => submit.click());
+
+		for (const name of ["name", "format"]) {
+			const control = container.querySelector(`[aria-label="${name}"]`);
+			expect(control?.getAttribute("aria-invalid")).toBe("true");
+			const errorId = control?.getAttribute("aria-describedby");
+			const message = document.getElementById(errorId ?? "");
+			expect(message?.textContent).toBe("Required");
+			expect(message?.classList.contains("text-kumo-danger")).toBe(true);
+		}
+		const checkbox = container.querySelector('[role="checkbox"]');
+		expect(checkbox?.getAttribute("aria-invalid")).toBe("false");
+		expect(checkbox?.hasAttribute("aria-describedby")).toBe(false);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		container.remove();
+	}
+});

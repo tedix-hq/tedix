@@ -63,6 +63,8 @@ function FieldControl({
 		return (
 			<Checkbox
 				label={field.name}
+				aria-invalid={invalid}
+				aria-describedby={describedBy}
 				checked={value === true}
 				onCheckedChange={(checked) => onChange(checked)}
 			/>
@@ -76,6 +78,7 @@ function FieldControl({
 				<SelectTrigger
 					id={id}
 					aria-label={field.name}
+					aria-invalid={invalid}
 					aria-describedby={describedBy}
 				>
 					<SelectValue placeholder="Choose one">
@@ -244,7 +247,7 @@ export function AppOperationRunPanel({
 							</Text>
 						) : null}
 						{errors[field.name] ? (
-							<Text as="p" role="caption" id={`${id}-error`}>
+							<Text as="p" role="caption" tone="error" id={`${id}-error`}>
 								{errors[field.name]}
 							</Text>
 						) : null}
