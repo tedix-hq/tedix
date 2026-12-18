@@ -1,4 +1,5 @@
 import { createRouterClient } from "@orpc/server";
+import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 
@@ -124,19 +125,32 @@ describe("tediApprovals.list org scoping", () => {
 			}),
 		);
 	});
-	it("does not put admin-only runtime approvals in a non-admin member's decision inbox", async () => {
+	it("limits a non-admin member's decision inbox to their own machine writes", async () => {
 		const context = {
 			...createContext("org-1"),
 			authType: "user",
 			user: { sub: "fictional-luz" },
 			userRole: "member",
 		} as BaseContext;
-		const result = await createClient(context).list({
+		await createClient(context).list({
 			status: "pending",
 			decidableOnly: true,
 		});
+		expect(mocks.listApprovalRequests).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				actionType: HOME_MACHINE_WRITE_ACTION,
+				viewerUserId: "fictional-luz",
+			}),
+		);
+
+		mocks.listApprovalRequests.mockClear();
+		const result = await createClient(context).list({
+			status: "pending",
+			decidableOnly: true,
+			actionType: "send_email",
+		});
 		expect(result.data).toEqual([]);
-		expect(result.pagination.total).toBe(0);
 		expect(mocks.listApprovalRequests).not.toHaveBeenCalled();
 	});
 	it("scopes an unfiltered (org-wide) list by the caller's org_id", async () => {

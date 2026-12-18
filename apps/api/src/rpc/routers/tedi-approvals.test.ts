@@ -2,10 +2,8 @@ import { createRouterClient } from "@orpc/server";
 import { approverEditedPayload } from "../../services/approval-edits";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
-import {
-	canCancelOwnApproval,
-	tediApprovalsContractRouter,
-} from "./tedi-approvals";
+import { canCancelOwnApproval } from "./tedi-approval-cancel";
+import { tediApprovalsContractRouter } from "./tedi-approvals";
 import { normalizeProvisionalOutcome } from "./tedi-provisional-outcomes";
 import { resolveApprovalPrincipal } from "./tedi-approval-decision";
 import { signalApprovalWorkflow } from "./kernel/write-approval-settlement";
