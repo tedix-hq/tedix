@@ -135,15 +135,18 @@ export GIT_CONFIG_COUNT=$((TEDIX_PUSH_CONFIG_INDEX + 1))
 dry_run=false; options=true; skip_value=false
 for arg in "$@"; do
   if [ "$skip_value" = true ]; then skip_value=false; continue; fi
+  # Refspecs can appear after the option separator.
+  case "$arg" in
+    +*|:*) printf '${PUSH_GUARD_MARKER}forbidden_refspec=%s\\n' "$arg"; exit 64 ;;
+  esac
   if [ "$options" = false ]; then continue; fi
   case "$arg" in
     --) options=false ;;
-    --f|--fo|--for|--forc|--force|--m|--mi|--mir|--mirr|--mirro|--mirror|--d|--de|--del|--dele|--delet|--delete|--p|--pr|--pru|--prun|--prune|--n|--no|--no-|--no-v|--no-ve|--no-ver|--no-veri|--no-verif|--no-verify) printf '${PUSH_GUARD_MARKER}forbidden_option=%s\\n' "$arg"; exit 64 ;;
+    --f|--fo|--for|--forc|--force|--force-*|--m|--mi|--mir|--mirr|--mirro|--mirror|--d|--de|--del|--dele|--delet|--delete|--p|--pr|--pru|--prun|--prune|--n|--no|--no-|--no-v|--no-ve|--no-ver|--no-veri|--no-verif|--no-verify) printf '${PUSH_GUARD_MARKER}forbidden_option=%s\\n' "$arg"; exit 64 ;;
     --repo|--receive-pack|--exec|--push-option|-o) skip_value=true ;;
     --dry-run|--dry-ru|--dry-r|--dry|--dr) dry_run=true ;;
     --no-dry-run) dry_run=false ;;
     --*) ;;
-    +*|:*) printf '${PUSH_GUARD_MARKER}forbidden_refspec=%s\\n' "$arg"; exit 64 ;;
     -*)
       short="\${arg#-}"; short="\${short%%o*}"
       case "$short" in *f*|*d*) printf '${PUSH_GUARD_MARKER}forbidden_option=%s\\n' "$arg"; exit 64 ;; esac

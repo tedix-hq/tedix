@@ -477,17 +477,28 @@ describe("receipt parsing", () => {
 	});
 	it.each([
 		"git push --force origin main",
+		"git push --force-with-lease origin main",
+		"git push --force-with-lease=refs/heads/main origin main",
+		"git push --force-with-l=refs/heads/main origin main",
+		"git push --force-if-includes origin main",
+		"git push --force-if-i origin main",
 		"git push --delete origin main",
 		"git push --no-verify origin main",
 		"git push origin +HEAD:refs/heads/feature",
+		"git push -- origin +HEAD:refs/heads/feature",
 		"git push origin :refs/heads/main",
 	])(
 		"rejects dangerous push arguments at execution time: %s",
 		async (command) => {
 			const f = fixture();
+			const originalMain = f.git("ls-remote", "origin", "refs/heads/main");
+			f.commit();
 			const result = await f.run(command);
 			expect(result.status).toBe(64);
 			expect(result.stdout).toContain("TEDIX_PUSH_GUARD=forbidden_");
+			expect(f.git("ls-remote", "origin", "refs/heads/main")).toBe(
+				originalMain,
+			);
 			expect(f.git("ls-remote", "origin", "refs/heads/feature")).toBe("");
 		},
 	);
