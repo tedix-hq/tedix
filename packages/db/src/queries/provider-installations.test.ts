@@ -12,6 +12,7 @@ import { schemaDdl } from "../test/schema-ddl";
 import {
 	getProviderInstallation,
 	createProviderInstallationIfAbsent,
+	iterateProviderAppPortableWebMcpConfigurations,
 	listProviderWidgetInstallations,
 	updateProviderWidgetAccess,
 	listProviderPortableWebMcpConfigurations,
@@ -49,6 +50,57 @@ function installation(overrides: Record<string, unknown> = {}) {
 }
 
 describe("provider installations", () => {
+	it("lists only the 200 most recently updated installations and still iterates all installations for an app", async () => {
+		using sqlite = new DatabaseSync(":memory:");
+		const db = fixture(sqlite);
+		const ids = Array.from({ length: 201 }, (_, index) => {
+			return `installation-${String(index).padStart(3, "0")}`;
+		});
+		for (const [index, id] of ids.entries()) {
+			await db.insert(providerInstallations).values(
+				installation({
+					id,
+					externalTenantId: id,
+					updatedAt: new Date(Date.UTC(2026, 0, 1, 0, 0, -index)).toISOString(),
+				}),
+			);
+		}
+		await db.insert(providerInstallations).values([
+			installation({
+				id: "foreign",
+				providerOrganizationId: "foreign-org",
+				providerApiKeyId: "foreign-key",
+				updatedAt: "2026-02-01T00:00:00.000Z",
+			}),
+			installation({
+				id: "other-app",
+				providerAppId: "acme-api-other",
+				providerApiKeyId: "other-key",
+				updatedAt: "2025-01-01T00:00:00.000Z",
+			}),
+		]);
+
+		const portable = await listProviderPortableWebMcpConfigurations(
+			db,
+			"acme-org",
+		);
+		const widgets = await listProviderWidgetInstallations(db, "acme-org");
+		expect(portable.map((row) => row.installationId)).toEqual(
+			ids.slice(0, 200),
+		);
+		expect(widgets.map((row) => row.id)).toEqual(ids.slice(0, 200));
+
+		const reconciledIds = [];
+		for await (const row of iterateProviderAppPortableWebMcpConfigurations(
+			db,
+			"acme-org",
+			"acme-api-staging",
+		)) {
+			reconciledIds.push(row.installationId);
+		}
+		expect(reconciledIds).toEqual(ids);
+	});
+
 	it("lists an installation as a dependency in the primary tedi's customer organization", async () => {
 		const sqlite = new DatabaseSync(":memory:");
 		try {

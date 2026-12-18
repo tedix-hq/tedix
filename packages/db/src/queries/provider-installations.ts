@@ -6,7 +6,7 @@ import {
 	type EmbeddedWidgetAccessPolicy,
 } from "@tedix/api-contract/schemas/embedded-widget-access";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull } from "drizzle-orm";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
 import {
@@ -14,6 +14,8 @@ import {
 	type NewProviderInstallation,
 	type ProviderInstallation,
 } from "../schema/provider-installations";
+
+const PROVIDER_INSTALLATION_LIST_LIMIT = 200;
 
 export async function hasProviderInstallationForWorkspace(
 	db: DbQueryClient,
@@ -89,17 +91,67 @@ function readPortableWebMcpConfiguration(
 }
 
 export async function listProviderPortableWebMcpConfigurations(
-	db: DbClient,
+	db: DbQueryClient,
 	providerOrganizationId: string,
 ): Promise<ProviderPortableWebMcpConfiguration[]> {
-	const rows = await db
+	const rows = await listRecentProviderInstallations(
+		db,
+		providerOrganizationId,
+	);
+	return rows.map(readPortableWebMcpConfiguration);
+}
+
+export async function* iterateProviderAppPortableWebMcpConfigurations(
+	db: DbQueryClient,
+	providerOrganizationId: string,
+	providerAppId: string,
+): AsyncGenerator<ProviderPortableWebMcpConfiguration> {
+	// Profile updates change updatedAt. Page by the stable tenant key instead.
+	const { externalTenantId } = providerInstallations;
+	let afterTenantId: string | undefined;
+	while (true) {
+		const rows = await db
+			.select()
+			.from(providerInstallations)
+			.where(
+				and(
+					eq(
+						providerInstallations.providerOrganizationId,
+						providerOrganizationId,
+					),
+					eq(providerInstallations.providerAppId, providerAppId),
+					afterTenantId === undefined
+						? undefined
+						: gt(externalTenantId, afterTenantId),
+				),
+			)
+			.orderBy(asc(externalTenantId))
+			.limit(PROVIDER_INSTALLATION_LIST_LIMIT);
+
+		for (const row of rows) {
+			yield readPortableWebMcpConfiguration(row);
+		}
+		const last = rows.at(-1);
+		if (!last || rows.length < PROVIDER_INSTALLATION_LIST_LIMIT) return;
+		afterTenantId = last.externalTenantId;
+	}
+}
+
+function listRecentProviderInstallations(
+	db: DbQueryClient,
+	providerOrganizationId: string,
+) {
+	return db
 		.select()
 		.from(providerInstallations)
 		.where(
 			eq(providerInstallations.providerOrganizationId, providerOrganizationId),
 		)
-		.orderBy(desc(providerInstallations.updatedAt));
-	return rows.map(readPortableWebMcpConfiguration);
+		.orderBy(
+			desc(providerInstallations.updatedAt),
+			desc(providerInstallations.id),
+		)
+		.limit(PROVIDER_INSTALLATION_LIST_LIMIT);
 }
 
 export async function publishProviderPortableWebMcpProfile(
@@ -316,14 +368,10 @@ export async function setProviderInstallationPaused(
 }
 
 export async function listProviderWidgetInstallations(
-	db: DbClient,
+	db: DbQueryClient,
 	organizationId: string,
 ) {
-	return db
-		.select()
-		.from(providerInstallations)
-		.where(eq(providerInstallations.providerOrganizationId, organizationId))
-		.orderBy(desc(providerInstallations.updatedAt));
+	return listRecentProviderInstallations(db, organizationId);
 }
 
 export async function updateProviderWidgetAccess(

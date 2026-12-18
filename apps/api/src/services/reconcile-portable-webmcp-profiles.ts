@@ -2,7 +2,7 @@ import type { PortableWebMcpProfile } from "@tedix/api-contract/schemas/portable
 import type { DbClient } from "@tedix/db/client";
 import { getPortableWebMcpToolAdmissions } from "@tedix/db/queries/app-gating";
 import {
-	listProviderPortableWebMcpConfigurations,
+	iterateProviderAppPortableWebMcpConfigurations,
 	publishProviderPortableWebMcpProfile,
 } from "@tedix/db/queries/provider-installations";
 
@@ -45,15 +45,18 @@ export async function reconcilePublishedWebMcpProfiles(
 		publishedBy: string;
 	},
 ): Promise<PortableWebMcpReconciliation[]> {
-	const [configurations, catalogTools] = await Promise.all([
-		listProviderPortableWebMcpConfigurations(db, input.providerOrganizationId),
-		getPortableWebMcpToolAdmissions(db, input.providerAppId),
-	]);
+	const catalogTools = await getPortableWebMcpToolAdmissions(
+		db,
+		input.providerAppId,
+	);
 	const liveToolIds = new Set(catalogTools.map((tool) => tool.toolId));
 
 	const reconciliations: PortableWebMcpReconciliation[] = [];
-	for (const configuration of configurations) {
-		if (configuration.providerAppId !== input.providerAppId) continue;
+	for await (const configuration of iterateProviderAppPortableWebMcpConfigurations(
+		db,
+		input.providerOrganizationId,
+		input.providerAppId,
+	)) {
 		const profile = configuration.profile;
 		if (!profile) continue;
 

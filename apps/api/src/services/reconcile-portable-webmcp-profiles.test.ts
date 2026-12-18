@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { reconcilePublishedWebMcpProfiles } from "./reconcile-portable-webmcp-profiles";
 
 const state: {
-	configurations: unknown[];
+	configurations: Array<{ providerAppId: string }>;
 	catalogTools: { toolId: string }[];
 	published: Array<{
 		installationId: string;
@@ -28,7 +28,9 @@ beforeEach(() => {
 	mocks.list.mockReset();
 	mocks.publish.mockReset();
 	mocks.catalog.mockImplementation(async () => state.catalogTools);
-	mocks.list.mockImplementation(async () => state.configurations);
+	mocks.list.mockImplementation(async function* (_db, _org, appId) {
+		yield* state.configurations.filter((row) => row.providerAppId === appId);
+	});
 	mocks.publish.mockImplementation(
 		async (_db: unknown, input: (typeof state.published)[number]) => {
 			if (state.publishResult === "conflict") return "conflict";
@@ -47,7 +49,7 @@ vi.mock("@tedix/db/queries/app-gating", () => ({
 	getPortableWebMcpToolAdmissions: mocks.catalog,
 }));
 vi.mock("@tedix/db/queries/provider-installations", () => ({
-	listProviderPortableWebMcpConfigurations: mocks.list,
+	iterateProviderAppPortableWebMcpConfigurations: mocks.list,
 	publishProviderPortableWebMcpProfile: mocks.publish,
 }));
 
