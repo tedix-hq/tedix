@@ -90,7 +90,12 @@ export async function listTediDependents(
 				organizations,
 				eq(organizations.id, providerInstallations.customerOrganizationId),
 			)
-			.where(eq(providerInstallations.primaryTediId, tediId)),
+			.where(
+				and(
+					eq(providerInstallations.customerOrganizationId, orgId),
+					eq(providerInstallations.primaryTediId, tediId),
+				),
+			),
 		db
 			.select({ metadata: organizations.metadata })
 			.from(organizations)

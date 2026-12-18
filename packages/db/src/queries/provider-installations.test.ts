@@ -1,7 +1,12 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
+import { skillEntries, skillSchedules } from "../schema/cognitive";
+import { organizations } from "../schema/organizations";
+import { osGadgetExecutions, osWorkspaces } from "../schema/os-workspaces";
+import { projects } from "../schema/projects";
 import { providerInstallations } from "../schema/provider-installations";
+import { workAttempts, workItems } from "../schema/work-items";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import {
@@ -16,9 +21,9 @@ import {
 	resolveActiveProviderInstallationForOutcome,
 	setProviderInstallationPaused,
 } from "./provider-installations";
+import { listTediDependents } from "./tedi-dependents";
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
+function fixture(sqlite = new DatabaseSync(":memory:")) {
 	sqlite.exec("PRAGMA foreign_keys = OFF;");
 	sqlite.exec(schemaDdl(providerInstallations));
 	return createDbClient(createD1Facade(sqlite));
@@ -44,6 +49,42 @@ function installation(overrides: Record<string, unknown> = {}) {
 }
 
 describe("provider installations", () => {
+	it("lists an installation as a dependency in the primary tedi's customer organization", async () => {
+		const sqlite = new DatabaseSync(":memory:");
+		try {
+			const db = fixture(sqlite);
+			sqlite.exec(
+				schemaDdl(
+					organizations,
+					osWorkspaces,
+					projects,
+					workItems,
+					workAttempts,
+					osGadgetExecutions,
+					skillEntries,
+					skillSchedules,
+				),
+			);
+			const customer = { id: "globex-org", name: "Globex", slug: "globex" };
+			await db.insert(organizations).values(customer);
+			const row = await provisionProviderInstallation(db, installation());
+
+			await expect(
+				listTediDependents(db, customer.id, row.primaryTediId),
+			).resolves.toMatchObject([
+				{
+					key: `installation:${row.id}`,
+					kind: "installation",
+					label:
+						"Primary tedi of an embedded app installation in Globex (active)",
+					blocksArchive: true,
+				},
+			]);
+		} finally {
+			sqlite.close();
+		}
+	});
+
 	it("idempotently provisions one target per provider app and external tenant", async () => {
 		const db = fixture();
 		const first = await provisionProviderInstallation(db, installation());
