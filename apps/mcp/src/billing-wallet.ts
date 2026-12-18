@@ -13,31 +13,15 @@
  * spenders for at most one flush window; that bounded overdraft is accepted.
  */
 
-import { isolateColo } from "@tedix/worker-kit/colo";
 import {
 	DYNAMIC_WORKER_COST_USD_MICROS,
 	aiCreditsForProviderCost,
 } from "@tedix/api-contract/utils/credit-pricing";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { coreDb } from "@tedix/db/core-store/scope";
-import { coreStoreReady } from "./lib/core-store";
-import {
-	type CreditPoolSnapshot,
-	creditRefusalReason,
-	getCreditPoolSnapshot,
-} from "@tedix/db/queries/billing/credit-pool";
-import {
-	postWalletFlush,
-	type WalletFlushGroup,
-} from "@tedix/db/queries/billing/wallet-flush";
-import {
-	type CreditBudget,
-	findSessionWorkItem,
-	getCreditBudgetsForWorkItem,
-} from "@tedix/db/queries/work-items/budgets";
+import { postWalletFlush } from "@tedix/db/queries/billing/wallet-flush";
 import { deliverCreditBudgetAlert } from "@tedix/db/queries/work-items/credit-budget-alerts";
 import {
-	type WalletEvent,
 	claimWalletFlush,
 	countWalletEventAgainst,
 	deleteUnflushedCodeRun,
@@ -50,9 +34,7 @@ import {
 	listUndeliveredWalletBudgetAlerts,
 	markWalletBudgetAlertDelivered,
 	moveWalletHold,
-	pendingWalletCredits,
 	pruneWalletStore,
-	queueWalletBudgetAlert,
 	recordWalletFlush,
 	settleWalletCodeRun,
 	settleWalletHold,
@@ -60,6 +42,7 @@ import {
 	walletAlarmMarks,
 	walletBudgetSpent,
 } from "@tedix/db/queries/durable-sqlite/billing-wallet";
+import type { CreditBudget } from "@tedix/db/queries/work-items/budgets";
 import {
 	type WalletStoreDb,
 	openWalletStore,
@@ -74,9 +57,17 @@ import type {
 } from "@tedix/api-contract/schemas/billing-wallet";
 import { walletObjectName } from "@tedix/api-contract/utils/wallet-object";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
+import {
+	type WalletRefusal,
+	noteBudgetCrossings,
+	queueBudgetAlert,
+	walletRefusal,
+} from "./billing-wallet-budget";
+import { flushGroups } from "./billing-wallet-flush";
+import { WalletReads } from "./billing-wallet-reads";
+import { walletAdmissionTiming } from "./billing-wallet-timing";
 
 const ORG_KEY = "wallet:organization";
-const SNAPSHOT_TTL_MS = 60_000;
 const FLUSH_DELAY_MS = 5 * 60_000;
 const RETRY_DELAY_MS = 60_000;
 /** A charge never settled (lost caller) is flushed as one anonymous load after this. */
@@ -99,17 +90,8 @@ export interface WalletChargeInput {
 	agentSessionId?: string | null;
 }
 
-const BUDGET_TTL_MS = 60_000;
-const MICROS_PER_CREDIT = 1_000_000;
 /** An 80% or 100% crossing is told within seconds, not at the next flush. */
 const ALERT_DELAY_MS = 5_000;
-
-type WalletBudget = CreditBudget;
-type Refusal = {
-	code: WalletRefusalCode;
-	budget?: WalletBudget;
-	spentMicros?: number;
-};
 
 export interface WalletSettleInput {
 	eventId: string;
@@ -133,27 +115,13 @@ export class BillingWallet {
 	readonly #storage: DurableObjectStorage;
 	readonly #env: CoreStoreEnv;
 	readonly #db: WalletStoreDb;
-	readonly #sessionWork = new Map<
-		string,
-		{ workItemId: string | null; fetchedAt: number }
-	>();
-	readonly #budgetCache = new Map<
-		string,
-		{ budgets: WalletBudget[]; fetchedAt: number }
-	>();
-	readonly #snapshots = new Map<
-		string,
-		{ snapshot: CreditPoolSnapshot | null; fetchedAt: number }
-	>();
-	/** D1 reads in flight; concurrent cache misses share one. */
-	readonly #loads = new Map<string, Promise<unknown>>();
-	/** Bumped by each flush: a snapshot read before it must not be cached after it. */
-	#flushes = 0;
+	readonly #reads: WalletReads;
 
 	constructor(storage: DurableObjectStorage, env: CoreStoreEnv) {
 		this.#storage = storage;
 		this.#env = env;
 		this.#db = openWalletStore(storage);
+		this.#reads = new WalletReads(env);
 	}
 
 	static isWallet(storage: DurableObjectStorage): boolean {
@@ -184,21 +152,28 @@ export class BillingWallet {
 		if (known !== undefined)
 			return { allowed: true, replayed: true, credits: known };
 		const nowMs = Date.now();
-		const timing = this.#timing("charge", nowMs);
-		const snapshot = await this.#snapshot(input, nowMs);
+		const timing = walletAdmissionTiming("charge", nowMs);
+		const snapshot = await this.#reads.snapshot(input, nowMs);
 		timing.snapshot();
 		if (!snapshot?.creditFx)
 			return timing.done({
 				allowed: false,
 				code: "billing_not_configured" as const,
 			});
-		const { workItemId, budgets } = await this.#budgets(input, nowMs);
+		const { workItemId, budgets } = await this.#reads.budgets(input, nowMs);
 		timing.budgets();
 		const credits = aiCreditsForProviderCost(
 			DYNAMIC_WORKER_COST_USD_MICROS,
 			snapshot.creditFx.microUsdPerEur,
 		);
-		const refusal = this.#refusal(snapshot, input, credits, nowMs, budgets);
+		const refusal = walletRefusal(
+			this.#db,
+			snapshot,
+			input,
+			credits,
+			nowMs,
+			budgets,
+		);
 		if (refusal)
 			return timing.done(await this.#refuse(input, refusal, workItemId, nowMs));
 		this.#storage.kv.put(ORG_KEY, input.organizationId);
@@ -214,7 +189,7 @@ export class BillingWallet {
 			at: nowMs,
 		});
 		await this.#scheduleFlush(
-			this.#noteCrossings(budgets, workItemId, nowMs)
+			noteBudgetCrossings(this.#db, budgets, workItemId, nowMs)
 				? nowMs + ALERT_DELAY_MS
 				: nowMs + FLUSH_DELAY_MS,
 		);
@@ -227,20 +202,21 @@ export class BillingWallet {
 		if (known) return known;
 		const nowMs = Date.now();
 		const expiresAtMs = Date.parse(input.expiresAt);
-		const timing = this.#timing("hold", nowMs);
-		const snapshot = await this.#snapshot(input, nowMs);
+		const timing = walletAdmissionTiming("hold", nowMs);
+		const snapshot = await this.#reads.snapshot(input, nowMs);
 		timing.snapshot();
 		if (!snapshot?.creditFx)
 			return timing.done({
 				allowed: false,
 				code: "billing_not_configured" as const,
 			});
-		const { workItemId, budgets } = await this.#budgets(input, nowMs);
+		const { workItemId, budgets } = await this.#reads.budgets(input, nowMs);
 		timing.budgets();
 		// A concurrent retry may have held while the reads ran.
 		const raced = this.#heldFor(input);
 		if (raced) return raced;
-		const refusal = this.#refusal(
+		const refusal = walletRefusal(
+			this.#db,
 			snapshot,
 			input,
 			input.credits,
@@ -269,7 +245,7 @@ export class BillingWallet {
 			},
 		});
 		await this.#scheduleFlush(
-			this.#noteCrossings(budgets, workItemId, nowMs)
+			noteBudgetCrossings(this.#db, budgets, workItemId, nowMs)
 				? nowMs + ALERT_DELAY_MS
 				: nowMs + FLUSH_DELAY_MS,
 		);
@@ -282,54 +258,9 @@ export class BillingWallet {
 		});
 	}
 
-	/** Logs where a charge or hold spent its time: D1 reads on a cache miss, or the rest. */
-	#timing(route: "charge" | "hold", startMs: number) {
-		let snapshotMs = 0;
-		let budgetsMs = 0;
-		let mark = startMs;
-		const lap = () => {
-			const now = Date.now();
-			const ms = now - mark;
-			mark = now;
-			return ms;
-		};
-		return {
-			snapshot: () => {
-				snapshotMs = lap();
-			},
-			budgets: () => {
-				budgetsMs = lap();
-			},
-			done: <T extends { allowed: boolean; code?: string }>(result: T): T => {
-				console.log(
-					JSON.stringify({
-						_tr: "wallet_admission",
-						route,
-						outcome: result.allowed ? "allowed" : result.code,
-						snapshotMs,
-						budgetsMs,
-						totalMs: Date.now() - startMs,
-						colo: isolateColo() ?? "pending",
-					}),
-				);
-				return result;
-			},
-		};
-	}
-
-	/** One D1 read per key at a time; later callers wait for the same result. */
-	#once<T>(key: string, load: () => Promise<T>): Promise<T> {
-		const running = this.#loads.get(key);
-		if (running) return running as Promise<T>;
-		const started = load().finally(() => this.#loads.delete(key));
-		this.#loads.set(key, started);
-		return started;
-	}
-
 	/** Drop cached pool snapshots after a D1 change such as a usage reset. */
 	refresh(): { refreshed: true } {
-		this.#snapshots.clear();
-		this.#flushes += 1;
+		this.#reads.dropSnapshots();
 		return { refreshed: true };
 	}
 
@@ -398,49 +329,10 @@ export class BillingWallet {
 		return { found: true, credits, ...period };
 	}
 
-	/**
-	 * Refusal for `credits` more against the pool minus unflushed charges and
-	 * live holds. Synchronous, so after the snapshot await no other request can
-	 * interleave before the caller's insert: two admissions cannot both spend
-	 * the same last credit.
-	 */
-	#refusal(
-		snapshot: CreditPoolSnapshot,
-		subject: { tediId: string | null; userId: string | null },
-		credits: number,
-		nowMs: number,
-		budgets: WalletBudget[],
-	): Refusal | null {
-		const pending = (filter: { tediId?: string; userId?: string } = {}) =>
-			pendingWalletCredits(this.#db, { nowMs, ...filter });
-		const pool = creditRefusalReason(
-			{
-				...snapshot,
-				availableCredits: snapshot.availableCredits - pending(),
-				tediUsedCredits:
-					snapshot.tediUsedCredits +
-					(subject.tediId ? pending({ tediId: subject.tediId }) : 0),
-				memberUsedCredits:
-					snapshot.memberUsedCredits +
-					(subject.userId ? pending({ userId: subject.userId }) : 0),
-			},
-			{ now: new Date(nowMs).toISOString(), credits },
-		);
-		if (pool) return { code: pool };
-		for (const budget of budgets) {
-			// An alert-only budget never refuses; it is only told about.
-			if (budget.mode !== "stop") continue;
-			const spentMicros = this.#spent(budget.id, nowMs);
-			if (spentMicros + credits * MICROS_PER_CREDIT > budget.limitMicros)
-				return { code: "work_budget_exhausted", budget, spentMicros };
-		}
-		return null;
-	}
-
 	/** A budget refusal is also its 100% crossing: its owners are asked to raise the limit. */
 	async #refuse(
 		input: { organizationId: string },
-		refusal: Refusal,
+		refusal: WalletRefusal,
 		workItemId: string | null,
 		nowMs: number,
 	): Promise<{
@@ -453,7 +345,14 @@ export class BillingWallet {
 		if (
 			budget.limitMicros > 0 &&
 			budget.alertedPercent < 100 &&
-			this.#queueAlert(budget, 100, spentMicros ?? 0, workItemId, nowMs)
+			queueBudgetAlert(
+				this.#db,
+				budget,
+				100,
+				spentMicros ?? 0,
+				workItemId,
+				nowMs,
+			)
 		) {
 			this.#storage.kv.put(ORG_KEY, input.organizationId);
 			await this.#scheduleFlush(nowMs + ALERT_DELAY_MS);
@@ -465,114 +364,24 @@ export class BillingWallet {
 		};
 	}
 
-	/** Queue the highest new 80% or 100% crossing of each budget; true if any. */
-	#noteCrossings(
-		budgets: WalletBudget[],
-		workItemId: string | null,
-		nowMs: number,
-	): boolean {
-		let queued = false;
-		for (const budget of budgets) {
-			if (budget.limitMicros <= 0 || budget.alertedPercent >= 100) continue;
-			const spentMicros = this.#spent(budget.id, nowMs);
-			const percent =
-				spentMicros >= budget.limitMicros
-					? 100
-					: spentMicros >= budget.limitMicros * 0.8
-						? 80
-						: 0;
-			if (percent !== 0 && percent > budget.alertedPercent)
-				queued =
-					this.#queueAlert(budget, percent, spentMicros, workItemId, nowMs) ||
-					queued;
-		}
-		return queued;
-	}
-
-	#queueAlert(
-		budget: WalletBudget,
-		percent: 80 | 100,
-		spentMicros: number,
-		workItemId: string | null,
-		nowMs: number,
-	): boolean {
-		return queueWalletBudgetAlert(this.#db, {
-			budgetId: budget.id,
-			limitMicros: budget.limitMicros,
-			percent,
-			spentMicros: Math.round(spentMicros),
-			workItemId,
-			at: nowMs,
-		});
-	}
-
-	/** Millionths of a credit a budget has spent: flushed plus unflushed live charges. */
-	#spent(budgetId: string, nowMs: number): number {
-		return walletBudgetSpent(this.#db, { budgetId, nowMs });
-	}
-
 	/** Millionths of a credit each budget has spent: flushed plus unflushed live charges. */
 	budgetSpend(input: { budgetIds: string[] }): Record<string, number> {
 		const nowMs = Date.now();
 		return Object.fromEntries(
-			input.budgetIds.slice(0, 100).map((id) => [id, this.#spent(id, nowMs)]),
+			input.budgetIds
+				.slice(0, 100)
+				.map((id) => [
+					id,
+					walletBudgetSpent(this.#db, { budgetId: id, nowMs }),
+				]),
 		);
 	}
 
-	#countAgainst(eventId: string, budgets: WalletBudget[]) {
+	#countAgainst(eventId: string, budgets: CreditBudget[]) {
 		countWalletEventAgainst(this.#db, {
 			eventId,
 			budgetIds: budgets.map((budget) => budget.id),
 		});
-	}
-
-	#storeReady(): boolean {
-		return coreStoreReady(this.#env);
-	}
-
-	/** The Work Item's credit budgets, cached briefly; none without a Work Item. */
-	async #budgets(
-		input: {
-			organizationId: string;
-			workItemId?: string | null;
-			agentSessionId?: string | null;
-		},
-		nowMs: number,
-	): Promise<{ workItemId: string | null; budgets: WalletBudget[] }> {
-		if (!this.#storeReady()) return { workItemId: null, budgets: [] };
-		const db = coreDb(this.#env);
-		let workItemId = input.workItemId ?? null;
-		if (!workItemId && input.agentSessionId) {
-			const known = this.#sessionWork.get(input.agentSessionId);
-			if (known && nowMs - known.fetchedAt < BUDGET_TTL_MS)
-				workItemId = known.workItemId;
-			else {
-				const sessionId = input.agentSessionId;
-				workItemId = await this.#once(`session:${sessionId}`, () =>
-					findSessionWorkItem(db, {
-						orgId: input.organizationId,
-						sessionId,
-					}),
-				);
-				this.#sessionWork.set(input.agentSessionId, {
-					workItemId,
-					fetchedAt: nowMs,
-				});
-			}
-		}
-		if (!workItemId) return { workItemId: null, budgets: [] };
-		const cached = this.#budgetCache.get(workItemId);
-		if (cached && nowMs - cached.fetchedAt < BUDGET_TTL_MS)
-			return { workItemId, budgets: cached.budgets };
-		const id = workItemId;
-		const budgets = await this.#once(`budgets:${id}`, () =>
-			getCreditBudgetsForWorkItem(db, {
-				orgId: input.organizationId,
-				workItemId: id,
-			}),
-		);
-		this.#budgetCache.set(workItemId, { budgets, fetchedAt: nowMs });
-		return { workItemId, budgets };
 	}
 
 	/** Zero loads refunds the charge; otherwise price the actual loads, rounded per run. */
@@ -599,7 +408,7 @@ export class BillingWallet {
 
 	async alarm(): Promise<void> {
 		const organizationId = this.#storage.kv.get<string>(ORG_KEY);
-		if (!organizationId || !this.#storeReady()) return;
+		if (!organizationId || !this.#reads.storeReady()) return;
 		const nowMs = Date.now();
 		const alertsLeft = await this.#deliverAlerts(organizationId, nowMs);
 		// Claim a batch once; a failed flush retries the same flush id, so the
@@ -627,8 +436,7 @@ export class BillingWallet {
 			recordWalletFlush(this.#db, { flushId: rows[0]!.flushId!, nowMs });
 			// The D1 pool now includes these credits; a cached snapshot would
 			// count them twice.
-			this.#snapshots.clear();
-			this.#flushes += 1;
+			this.#reads.dropSnapshots();
 		}
 		// A model call never settled within the retention window is not charged,
 		// and an alert that fails for two days is dropped.
@@ -678,75 +486,12 @@ export class BillingWallet {
 			}
 		}
 		// The envelope now records the alert; reread it on the next charge.
-		this.#budgetCache.clear();
+		this.#reads.dropBudgets();
 		return left;
-	}
-
-	async #snapshot(
-		input: {
-			organizationId: string;
-			tediId: string | null;
-			userId: string | null;
-		},
-		nowMs: number,
-	) {
-		const key = `${input.tediId ?? ""}|${input.userId ?? ""}`;
-		const cached = this.#snapshots.get(key);
-		if (cached && nowMs - cached.fetchedAt < SNAPSHOT_TTL_MS)
-			return cached.snapshot;
-		if (!this.#storeReady()) return null;
-		const flushes = this.#flushes;
-		const snapshot = await this.#once(`snapshot:${flushes}:${key}`, () =>
-			getCreditPoolSnapshot(coreDb(this.#env), {
-				organizationId: input.organizationId,
-				now: new Date(nowMs).toISOString(),
-				subject: { tediId: input.tediId, userId: input.userId },
-			}),
-		);
-		// A flush while this read ran: D1 now counts credits the read missed.
-		if (flushes === this.#flushes)
-			this.#snapshots.set(key, { snapshot, fetchedAt: nowMs });
-		return snapshot;
 	}
 
 	async #scheduleFlush(at: number) {
 		const current = await this.#storage.getAlarm();
 		if (current === null || current > at) await this.#storage.setAlarm(at);
 	}
-}
-
-/** Aggregate claimed events per kind, subject and period; never-settled runs count as one anonymous load. */
-function flushGroups(rows: WalletEvent[]): WalletFlushGroup[] {
-	const groups = new Map<string, WalletFlushGroup>();
-	for (const row of rows) {
-		const key = [
-			row.kind,
-			row.periodStart,
-			row.periodEnd,
-			row.tediId ?? "",
-			row.userId ?? "",
-		].join("|");
-		const at = new Date(row.at).toISOString();
-		const group = groups.get(key) ?? {
-			key,
-			kind: row.kind,
-			tediId: row.tediId,
-			userId: row.userId,
-			periodStart: row.periodStart,
-			periodEnd: row.periodEnd,
-			credits: 0,
-			anonymousLoads: 0,
-			namedLoads: 0,
-			runs: 0,
-			firstAt: at,
-		};
-		group.credits += row.credits;
-		if (row.kind === "code_run")
-			group.anonymousLoads += row.settled ? row.anonymousLoads : 1;
-		group.namedLoads += row.namedLoads;
-		group.runs += 1;
-		if (at < group.firstAt) group.firstAt = at;
-		groups.set(key, group);
-	}
-	return [...groups.values()];
 }
