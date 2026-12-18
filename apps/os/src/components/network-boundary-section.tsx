@@ -222,12 +222,13 @@ export function NetworkBoundarySection({
 						aria-label="Gateway detections (JSON, optional)"
 						placeholder="Gateway detections as a JSON list (optional)"
 						value={detectionsText}
+						disabled={!canManage}
 						onChange={(event) => setDetectionsText(event.target.value)}
 					/>
 					<div>
 						<Button
 							variant="secondary"
-							disabled={!saved || reconcile.isPending}
+							disabled={!canManage || !saved || reconcile.isPending}
 							loading={reconcile.isPending}
 							onClick={runReconcile}
 						>

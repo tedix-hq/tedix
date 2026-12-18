@@ -56,14 +56,23 @@ it("loads the settings, retries a failed read, and describes the resulting findi
 		[...host.querySelectorAll("button")].find(
 			(element) => element.textContent === label,
 		);
-	try {
-		await act(async () =>
+	const render = (canManage: boolean) =>
+		act(async () =>
 			root.render(
 				<QueryClientProvider client={client}>
-					<NetworkBoundarySection organizationId="test-org" canManage />
+					<NetworkBoundarySection
+						organizationId="test-org"
+						canManage={canManage}
+					/>
 				</QueryClientProvider>,
 			),
 		);
+	const detections = () =>
+		host.querySelector<HTMLTextAreaElement>(
+			'textarea[aria-label="Gateway detections (JSON, optional)"]',
+		);
+	try {
+		await render(false);
 		expect(
 			host.querySelector('[role="status"] [data-slot="skeleton"]'),
 		).not.toBeNull();
@@ -72,6 +81,11 @@ it("loads the settings, retries a failed read, and describes the resulting findi
 		await act(async () => firstRead.reject(new Error("Unavailable")));
 		await vi.waitFor(() => expect(button("Retry")).toBeDefined());
 		await act(async () => button("Retry")?.click());
+		await vi.waitFor(() => expect(detections()?.disabled).toBe(true));
+		expect(button("Reconcile")?.disabled).toBe(true);
+
+		await render(true);
+		expect(detections()?.disabled).toBe(false);
 		await vi.waitFor(() => expect(button("Reconcile")?.disabled).toBe(false));
 		expect(mocks.getConfig).toHaveBeenCalledTimes(2);
 		expect(mocks.configure).not.toHaveBeenCalled();
