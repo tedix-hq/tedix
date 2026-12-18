@@ -1,8 +1,5 @@
-import {
-	IN_TOTO_STATEMENT_TYPE,
-	type InTotoStatement,
-	recordDigest,
-} from "./seal.js";
+import { IN_TOTO_STATEMENT_TYPE, type InTotoStatement } from "./seal-dsse.js";
+import { recordDigest } from "./seal-hash.js";
 import type { ChangeRecord } from "./types.js";
 
 export const CHANGE_PREDICATE_TYPE =

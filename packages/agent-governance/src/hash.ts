@@ -29,13 +29,19 @@ export function serializeGovernanceValue(value: unknown): string {
 	});
 }
 
-/** SHA-256 hex of the stable serialization. Uses Web Crypto, which every target runtime has. */
-export async function hashValue(value: unknown): Promise<string> {
-	const bytes = new TextEncoder().encode(serializeGovernanceValue(value));
+/** SHA-256 hex of the supplied bytes. */
+export async function sha256Hex(
+	bytes: Uint8Array<ArrayBuffer>,
+): Promise<string> {
 	const digest = await crypto.subtle.digest("SHA-256", bytes);
 	return Array.from(new Uint8Array(digest), (b) =>
 		b.toString(16).padStart(2, "0"),
 	).join("");
+}
+
+/** SHA-256 hex of the stable serialization. Uses Web Crypto, which every target runtime has. */
+export async function hashValue(value: unknown): Promise<string> {
+	return sha256Hex(new TextEncoder().encode(serializeGovernanceValue(value)));
 }
 
 /** Preserve JSON hashes, with a tagged structural fallback for non-JSON arguments. */
