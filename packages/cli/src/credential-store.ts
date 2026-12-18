@@ -258,7 +258,24 @@ function loadStore(opts?: CredentialStoreOpts): CredentialStore {
 }
 
 // Single write path. Preserves the perms hardening of the original store.
-function saveStore(store: CredentialStore, opts?: CredentialStoreOpts): void {
+// Persists only canonical credential fields: an invalid `savedWorkspace`
+// credential throws before anything is written; other invalid entries are dropped.
+function saveStore(
+	store: CredentialStore,
+	opts?: CredentialStoreOpts,
+	savedWorkspace?: string,
+): void {
+	const workspaces: Record<string, WorkspaceCredential> = {};
+	for (const [name, credential] of Object.entries(store.workspaces)) {
+		const coerced = coerceWorkspace(credential);
+		if (coerced) {
+			workspaces[name] = coerced;
+		} else if (name === savedWorkspace) {
+			throw new Error(
+				`[tedix] refusing to save workspace "${name}": the credential is missing required fields or has invalid OAuth tokens.`,
+			);
+		}
+	}
 	const dir = resolveCredDir(opts);
 	mkdirSync(dir, { recursive: true, mode: 0o700 });
 	chmodSync(dir, 0o700);
@@ -272,13 +289,6 @@ function saveStore(store: CredentialStore, opts?: CredentialStoreOpts): void {
 			`[tedix] Moved the unreadable credentials.json to ${backup} before saving; its saved logins are kept there.`,
 		);
 	}
-	// Persist only the canonical credential fields.
-	const workspaces = Object.fromEntries(
-		Object.entries(store.workspaces).map(([name, credential]) => [
-			name,
-			coerceWorkspace(credential),
-		]),
-	);
 	const temporary = join(
 		dir,
 		`.credentials-${process.pid}-${randomUUID()}.tmp`,
@@ -356,7 +366,7 @@ export function writeWorkspaceCredentials(
 				? { ...cred, oauthRefreshPending: true }
 				: cred;
 		// Upsert only — the current pointer is left as-is.
-		saveStore(store, opts);
+		saveStore(store, opts, workspace);
 	});
 }
 

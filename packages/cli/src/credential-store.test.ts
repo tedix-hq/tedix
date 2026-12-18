@@ -49,6 +49,20 @@ describe("credential store", () => {
 		expect(statSync(dir).mode & 0o777).toBe(0o700);
 	});
 
+	test("refuses an invalid credential and leaves the file unchanged", () => {
+		const dir = configDir();
+		writeWorkspaceCredentials("a", credential("a"), { configDir: dir });
+		const before = readFileSync(join(dir, "credentials.json"), "utf8");
+		const invalid = {
+			...credential("a"),
+			oauthTokens: { token_type: "Bearer" },
+		} as unknown as WorkspaceCredential;
+		expect(() =>
+			writeWorkspaceCredentials("a", invalid, { configDir: dir }),
+		).toThrow('refusing to save workspace "a"');
+		expect(readFileSync(join(dir, "credentials.json"), "utf8")).toBe(before);
+	});
+
 	test("parallel processes retain all updates while readers see complete JSON", async () => {
 		const dir = configDir();
 		writeWorkspaceCredentials("selected", credential("selected"), {
