@@ -1,6 +1,10 @@
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { ToolHandler, type ToolExecutionContext } from "./handler";
+import {
+	readWorkflowReturnedReferences,
+	recordWorkflowReturnedReferences,
+} from "./workflow-returned-references";
 
 describe("public-egress secret scanning", () => {
 	const context = (mode: "block" | "warn") => {
@@ -73,6 +77,49 @@ describe("public-egress secret scanning", () => {
 		expect((result.data as { error: string }).error).toContain(
 			'"mcp" transport',
 		);
+	});
+});
+
+describe("workflow returned-reference storage budget", () => {
+	it("caps writes and parallel head checks, and ignores failed lookups", async () => {
+		const values = Array.from(
+			{ length: 40 },
+			(_, index) => `a8f3k29dj4h5l6m7n8b9v0c1x2z3q4w5e6r7t8y9${index}`,
+		);
+		const stored = new Set<string>();
+		const put = vi.fn(async (key: string) => {
+			stored.add(key);
+		});
+		const { promise: releaseHeads, resolve } = Promise.withResolvers<void>();
+		const head = vi.fn(async (key: string) => {
+			await releaseHeads;
+			return stored.has(key) ? {} : null;
+		});
+		head.mockRejectedValueOnce(new Error("storage unavailable"));
+		const ctx = {
+			app: { id: "app", organizationId: "org" },
+			config: { transport: "catalog" },
+			callerIdentity: {
+				tediId: "tedi",
+				skillRunId: "run",
+				workflowCallId: "call",
+				workflowExecutionEpoch: 0,
+			},
+			env: { AGGREGATE_CACHE: { head, put } },
+		} as unknown as ToolExecutionContext<ToolConfig>;
+
+		await recordWorkflowReturnedReferences(values, ctx);
+		expect(put).toHaveBeenCalledTimes(32);
+
+		const lookup = readWorkflowReturnedReferences(values, ctx);
+		try {
+			await vi.waitFor(() => expect(head).toHaveBeenCalledTimes(32));
+		} finally {
+			resolve();
+		}
+		const returned = await lookup;
+		expect(returned?.size).toBe(31);
+		expect(returned?.has(values[32]!)).toBe(false);
 	});
 });
 

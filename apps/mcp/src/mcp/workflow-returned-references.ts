@@ -4,6 +4,8 @@ import type { ToolExecutionContext } from "./handler";
 import { readToolConfigExtension } from "./tool-config-extensions";
 import { collectReturnedOpaqueValues } from "./utils/secret-egress-scan";
 
+const MAX_REFERENCE_OPERATIONS = 32;
+
 type ReferenceContext = Pick<
 	ToolExecutionContext<ToolConfig>,
 	"app" | "config"
@@ -39,24 +41,32 @@ async function referenceKey(scope: string, value: string): Promise<string> {
 	return `workflow-returned-references/v1/${scope}/${await sha256Hex(value)}`;
 }
 
+function referenceCandidates(value: unknown): string[] {
+	const candidates = new Set<string>();
+	collectReturnedOpaqueValues(value, candidates);
+	// Values outside the storage budget do not get an exemption from scanning.
+	return [...candidates].slice(0, MAX_REFERENCE_OPERATIONS);
+}
+
 export async function readWorkflowReturnedReferences(
 	input: unknown,
 	ctx: ReferenceContext,
 ): Promise<ReadonlySet<string> | undefined> {
 	const scope = await referenceScope(ctx);
 	if (!scope) return undefined;
-	const candidates = new Set<string>();
-	collectReturnedOpaqueValues(input, candidates);
-	if (!candidates.size) return undefined;
+	const candidates = referenceCandidates(input);
+	if (!candidates.length) return undefined;
 	const returned = new Set<string>();
-	for (const value of candidates) {
-		try {
-			if (await ctx.env!.AGGREGATE_CACHE.head(await referenceKey(scope, value)))
-				returned.add(value);
-		} catch {
-			// An unavailable provenance record must never weaken the scan.
-		}
-	}
+	await Promise.all(
+		candidates.map(async (value) => {
+			try {
+				const key = await referenceKey(scope, value);
+				if (await ctx.env!.AGGREGATE_CACHE.head(key)) returned.add(value);
+			} catch {
+				// An unavailable provenance record must never weaken the scan.
+			}
+		}),
+	);
 	return returned;
 }
 
@@ -66,8 +76,7 @@ export async function recordWorkflowReturnedReferences(
 ): Promise<void> {
 	const scope = await referenceScope(ctx);
 	if (!scope) return;
-	const returned = new Set<string>();
-	collectReturnedOpaqueValues(result, returned);
+	const returned = referenceCandidates(result);
 	// Independent immutable markers preserve concurrent tool results. Only
 	// hashes are stored; provider-shaped secrets are excluded by the collector.
 	let failed = 0;
@@ -83,7 +92,7 @@ export async function recordWorkflowReturnedReferences(
 	if (failed > 0) {
 		console.warn("workflow_returned_reference_writes_failed", {
 			failed,
-			candidates: returned.size,
+			candidates: returned.length,
 		});
 	}
 }
