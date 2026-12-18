@@ -24,12 +24,33 @@ import {
 } from "../utils/row-dependent-helpers";
 import type { RowDependent } from "./row-dependents";
 
+const DEPENDENT_LIST_LIMIT = 10;
+const dependentTotal = sql<number>`count(*) over ()`
+	.mapWith(Number)
+	.as("dependent_total");
+
 const LIVE_ATTEMPT_STATES = [
 	"queued",
 	"running",
 	"waiting",
 	"retrying",
 ] as const;
+
+function appendOverflow(
+	dependents: RowDependent[],
+	kind: "workspace" | "project" | "installation" | "schedule",
+	rows: readonly { totalCount: number }[],
+) {
+	const omitted = (rows[0]?.totalCount ?? 0) - rows.length;
+	if (omitted > 0)
+		dependents.push({
+			key: `overflow:${kind}:${omitted}`,
+			kind,
+			label: `And ${countLabel(omitted, `more ${kind}`)}`,
+			lastSeenAt: null,
+			blocksArchive: true,
+		});
+}
 
 export async function listTediDependents(
 	db: DbQueryClient,
@@ -59,7 +80,11 @@ export async function listTediDependents(
 		ownedSkills,
 	] = await db.batch([
 		db
-			.select({ id: osWorkspaces.id, name: osWorkspaces.name })
+			.select({
+				id: osWorkspaces.id,
+				name: osWorkspaces.name,
+				totalCount: dependentTotal,
+			})
 			.from(osWorkspaces)
 			.where(
 				and(
@@ -67,9 +92,15 @@ export async function listTediDependents(
 					eq(osWorkspaces.defaultTediId, tediId),
 					eq(osWorkspaces.status, "active"),
 				),
-			),
+			)
+			.orderBy(osWorkspaces.id)
+			.limit(DEPENDENT_LIST_LIMIT),
 		db
-			.select({ id: projects.id, name: projects.name })
+			.select({
+				id: projects.id,
+				name: projects.name,
+				totalCount: dependentTotal,
+			})
 			.from(projects)
 			.where(
 				and(
@@ -77,13 +108,16 @@ export async function listTediDependents(
 					eq(projects.leadTediId, tediId),
 					ne(projects.status, "archived"),
 				),
-			),
+			)
+			.orderBy(projects.id)
+			.limit(DEPENDENT_LIST_LIMIT),
 		db
 			.select({
 				id: providerInstallations.id,
 				status: providerInstallations.status,
 				externalTenantId: providerInstallations.externalTenantId,
 				customerName: organizations.name,
+				totalCount: dependentTotal,
 			})
 			.from(providerInstallations)
 			.innerJoin(
@@ -95,7 +129,9 @@ export async function listTediDependents(
 					eq(providerInstallations.customerOrganizationId, orgId),
 					eq(providerInstallations.primaryTediId, tediId),
 				),
-			),
+			)
+			.orderBy(providerInstallations.id)
+			.limit(DEPENDENT_LIST_LIMIT),
 		db
 			.select({ metadata: organizations.metadata })
 			.from(organizations)
@@ -161,6 +197,7 @@ export async function listTediDependents(
 				cron: skillSchedules.cron,
 				lastFireAt: skillSchedules.lastFireAt,
 				skillTitle: skillEntries.title,
+				totalCount: dependentTotal,
 			})
 			.from(skillSchedules)
 			.innerJoin(
@@ -176,7 +213,9 @@ export async function listTediDependents(
 					eq(skillSchedules.tediId, tediId),
 					eq(skillSchedules.enabled, true),
 				),
-			),
+			)
+			.orderBy(skillSchedules.id)
+			.limit(DEPENDENT_LIST_LIMIT),
 		db
 			.select({ count: sql<number>`count(*)`.mapWith(Number) })
 			.from(skillEntries)
@@ -198,6 +237,7 @@ export async function listTediDependents(
 			lastSeenAt: null,
 			blocksArchive: true,
 		});
+	appendOverflow(dependents, "workspace", defaultWorkspaces);
 	for (const row of ledProjects)
 		dependents.push({
 			key: `project:${row.id}`,
@@ -206,6 +246,7 @@ export async function listTediDependents(
 			lastSeenAt: null,
 			blocksArchive: true,
 		});
+	appendOverflow(dependents, "project", ledProjects);
 	for (const row of installations)
 		dependents.push({
 			key: `installation:${row.id}`,
@@ -214,6 +255,7 @@ export async function listTediDependents(
 			lastSeenAt: null,
 			blocksArchive: true,
 		});
+	appendOverflow(dependents, "installation", installations);
 
 	const metadata = organization[0]?.metadata;
 	const stewardship = metadata?.workStewardship;
@@ -332,6 +374,7 @@ export async function listTediDependents(
 			lastSeenAt: row.lastFireAt,
 			blocksArchive: true,
 		});
+	appendOverflow(dependents, "schedule", schedules);
 	const skills = ownedSkills[0]?.count ?? 0;
 	if (skills > 0)
 		dependents.push({
