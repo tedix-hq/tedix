@@ -243,7 +243,7 @@ export function ShareLinkPage({
 		const url = new URL(window.location.href);
 		const backFromSignIn = !preview && url.searchParams.has(SIGN_IN_PARAM);
 		if (!preview && (backFromSignIn || url.hash))
-			window.history.replaceState(null, "", shareLinkPath(id));
+			window.history.replaceState(window.history.state, "", url.pathname);
 		let alive = true;
 		let stopRefreshing: (() => void) | undefined;
 		const fail = () => {
@@ -276,12 +276,12 @@ export function ShareLinkPage({
 				lastReady.current = opened;
 				// The readable suffix makes the permanent address tell people what
 				// it opens; only the id resolves it.
-				if (!preview && opened.payload.share?.slug)
-					window.history.replaceState(
-						null,
-						"",
-						shareLinkPath(id, opened.payload.share.slug),
-					);
+				const slug = opened.payload.share?.slug;
+				if (!preview && slug) {
+					const path = shareLinkPath(id, slug);
+					if (window.location.href !== new URL(path, url.origin).href)
+						window.history.replaceState(window.history.state, "", path);
+				}
 				// Every read is rechecked, so turning the link off or narrowing
 				// it reaches an open page within seconds.
 				stopRefreshing = pollShareSession(

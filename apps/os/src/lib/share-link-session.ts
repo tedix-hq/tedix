@@ -48,5 +48,9 @@ export function adoptShareLinkAddress(
 	slug?: string,
 ): void {
 	storeShareLinkSession(id, sessionToken);
-	window.history.replaceState(null, "", shareLinkPath(id, slug));
+	window.history.replaceState(
+		window.history.state,
+		"",
+		shareLinkPath(id, slug),
+	);
 }

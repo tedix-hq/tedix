@@ -184,7 +184,7 @@ export function SharedResourcePage() {
 				"token",
 			);
 			window.history.replaceState(
-				null,
+				window.history.state,
 				"",
 				window.location.pathname + window.location.search,
 			);
