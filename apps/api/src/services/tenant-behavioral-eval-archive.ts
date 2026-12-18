@@ -7,7 +7,7 @@ import type { DbClient } from "@tedix/db/client";
 import {
 	getTenantBehavioralEvalRunFamilyForArchive,
 	publishTenantBehavioralEvalRunArchive,
-} from "@tedix/db/queries/tenant-behavioral-evals";
+} from "@tedix/db/queries/tenant-behavioral-evals/archive";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { createError, ErrorCodes } from "../rpc/orpc";
 import { organizationStorageWrite } from "./organization-storage-write";

@@ -3,7 +3,7 @@ import {
 	TenantBehavioralEvalRunDetailSchema,
 	TenantBehavioralEvalRunSchema,
 } from "@tedix/api-contract/schemas/tenant-behavioral-evals";
-import { TenantBehavioralEvalRunConflictError } from "@tedix/db/queries/tenant-behavioral-evals";
+import { TenantBehavioralEvalRunConflictError } from "@tedix/db/queries/tenant-behavioral-evals/runs";
 import {
 	mapTenantBehavioralEvalRunConflict,
 	tenantBehavioralEvalPublicDetail,

@@ -14,19 +14,23 @@ import {
 	tenantBehavioralEvalRuns,
 } from "../schema/tenant-behavioral-evals";
 import {
-	acquireTenantBehavioralEvalRunLease,
 	appendTenantBehavioralEvalCaseAttempt,
-	createTenantBehavioralEval,
-	getTenantBehavioralEval,
-	getTenantBehavioralEvalRunDetail,
 	markTenantBehavioralEvalCaseAdvanceError,
-	reviseTenantBehavioralEval,
 	reserveTenantBehavioralEvalRetry,
-	startTenantBehavioralEvalRun,
-	TenantBehavioralEvalRunConflictError,
 	updateTenantBehavioralEvalCaseRun,
 	writeTenantBehavioralEvalAssertionResults,
-} from "./tenant-behavioral-evals";
+} from "./tenant-behavioral-evals/case-results";
+import {
+	createTenantBehavioralEval,
+	getTenantBehavioralEval,
+} from "./tenant-behavioral-evals/definitions";
+import { reviseTenantBehavioralEval } from "./tenant-behavioral-evals/revisions";
+import { acquireTenantBehavioralEvalRunLease } from "./tenant-behavioral-evals/run-lease";
+import {
+	getTenantBehavioralEvalRunDetail,
+	startTenantBehavioralEvalRun,
+	TenantBehavioralEvalRunConflictError,
+} from "./tenant-behavioral-evals/runs";
 function fixture() {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec(`

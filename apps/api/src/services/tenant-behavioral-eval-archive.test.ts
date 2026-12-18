@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { createDbClient } from "@tedix/db/client";
-import { getTenantBehavioralEvalRunDetail } from "@tedix/db/queries/tenant-behavioral-evals";
+import { getTenantBehavioralEvalRunDetail } from "@tedix/db/queries/tenant-behavioral-evals/runs";
 import {
 	tenantBehavioralEvalAssertionResults,
 	tenantBehavioralEvalCaseAttempts,

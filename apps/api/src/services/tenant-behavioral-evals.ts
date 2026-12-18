@@ -10,18 +10,20 @@ import { homeRuntimeEventId } from "@tedix/api-contract/utils/runtime-events";
 import type { DbClient } from "@tedix/db/client";
 import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events";
 import {
-	acquireTenantBehavioralEvalRunLease,
 	appendTenantBehavioralEvalCaseAttempt,
-	finishTenantBehavioralEvalRun,
-	getTenantBehavioralEvalRevision,
-	getTenantBehavioralEvalRunDetail,
 	markTenantBehavioralEvalCaseAdvanceError,
-	releaseTenantBehavioralEvalRunLease,
-	recordTenantBehavioralEvalAdvanceError,
 	reserveTenantBehavioralEvalRetry,
 	updateTenantBehavioralEvalCaseRun,
 	writeTenantBehavioralEvalAssertionResults,
-} from "@tedix/db/queries/tenant-behavioral-evals";
+} from "@tedix/db/queries/tenant-behavioral-evals/case-results";
+import { getTenantBehavioralEvalRevision } from "@tedix/db/queries/tenant-behavioral-evals/revisions";
+import {
+	acquireTenantBehavioralEvalRunLease,
+	finishTenantBehavioralEvalRun,
+	recordTenantBehavioralEvalAdvanceError,
+	releaseTenantBehavioralEvalRunLease,
+} from "@tedix/db/queries/tenant-behavioral-evals/run-lease";
+import { getTenantBehavioralEvalRunDetail } from "@tedix/db/queries/tenant-behavioral-evals/runs";
 import { assertKernelExecutionPolicyClaim } from "../kernel/runtime-submission-bridge";
 
 const PAGE = 100;

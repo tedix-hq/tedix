@@ -3,16 +3,20 @@ import { tenantBehavioralEvalsContract } from "@tedix/api-contract/contracts/ten
 import type { TenantBehavioralEvalRunManifest } from "@tedix/api-contract/schemas/tenant-behavioral-evals";
 import {
 	createTenantBehavioralEval,
-	getRunByIdempotency,
 	getTenantBehavioralEval,
-	getTenantBehavioralEvalRevision,
-	getTenantBehavioralEvalRunDetail,
 	listTenantBehavioralEvals,
-	listTenantBehavioralEvalRuns,
+} from "@tedix/db/queries/tenant-behavioral-evals/definitions";
+import {
+	getTenantBehavioralEvalRevision,
 	reviseTenantBehavioralEval,
+} from "@tedix/db/queries/tenant-behavioral-evals/revisions";
+import {
+	getRunByIdempotency,
+	getTenantBehavioralEvalRunDetail,
+	listTenantBehavioralEvalRuns,
 	startTenantBehavioralEvalRun,
 	TenantBehavioralEvalRunConflictError,
-} from "@tedix/db/queries/tenant-behavioral-evals";
+} from "@tedix/db/queries/tenant-behavioral-evals/runs";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
