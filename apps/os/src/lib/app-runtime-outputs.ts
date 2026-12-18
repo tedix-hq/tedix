@@ -140,23 +140,27 @@ export async function liveOutput(
 			}),
 		)
 		.sort((a, b) => Number(b.allowed) - Number(a.allowed))[0]!;
-	if (!permission.allowed)
-		return { ok: false, error: "not_permitted", detail: permission.reason };
+	if (!permission.allowed) return { ok: false, error: "not_permitted" };
 	if (deps.serverResolvesSlots || !deps.liveOutput)
 		return { ok: false, error: "host_unavailable" };
-	const outputId = await boundOutputId(deps, slot);
-	if (outputId === null) return { ok: false, error: "slot_unbound" };
 	try {
+		const outputId = await boundOutputId(deps, slot);
+		if (outputId === null) return { ok: false, error: "slot_unbound" };
 		return {
 			ok: true,
 			value: await deps.liveOutput({ outputId, action, args }),
 		};
 	} catch (error) {
-		return {
-			ok: false,
-			error: "host_unavailable",
-			detail: error instanceof Error ? error.message : undefined,
-		};
+		// The room currently sends failures as text. Recognize only its fixed
+		// messages and never forward exception text to the sandbox.
+		switch (error instanceof Error ? error.message : undefined) {
+			case "This document is too large to share live; changes still save normally.":
+				return { ok: false, error: "too_large" };
+			case "You can no longer edit this file.":
+				return { ok: false, error: "not_permitted" };
+			default:
+				return { ok: false, error: "host_unavailable" };
+		}
 	}
 }
 

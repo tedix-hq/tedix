@@ -94,6 +94,47 @@ describe("app runtime host", () => {
 		expect(result.ok ? "evaluated" : result.error).toBe("too_large");
 	});
 
+	it("returns only fixed live output error codes to the app", async () => {
+		const host = {
+			...deps("owner"),
+			liveOutput: vi.fn(),
+		};
+		host.context.grants = [
+			{ slot: "opportunities", operations: ["outputs.read", "outputs.write"] },
+		];
+		const args = { slot: "opportunities", action: "join" };
+		for (const [action, failure, code] of [
+			[
+				"join",
+				new Error(
+					"This document is too large to share live; changes still save normally.",
+				),
+				"too_large",
+			],
+			["ops", new Error("You can no longer edit this file."), "not_permitted"],
+			["join", new Error("Internal room failure"), "host_unavailable"],
+			["join", { message: "Internal room failure" }, "host_unavailable"],
+		] as const) {
+			host.liveOutput.mockRejectedValueOnce(failure);
+			expect(
+				await handleAppRuntimeCall(host, "outputs.live", { ...args, action }),
+			).toStrictEqual({ ok: false, error: code });
+		}
+		expect(
+			await handleAppRuntimeCall(
+				{
+					...host,
+					resources: [],
+					refreshResources: async () => {
+						throw new Error("Internal resource lookup failure");
+					},
+				},
+				"outputs.live",
+				args,
+			),
+		).toStrictEqual({ ok: false, error: "host_unavailable" });
+	});
+
 	it("explains a typed newer-revision conflict without exposing server details or retrying the draft", async () => {
 		const failure = Object.assign(
 			new Error("internal compare-and-swap details"),
