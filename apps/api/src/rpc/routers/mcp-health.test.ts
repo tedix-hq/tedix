@@ -1,14 +1,14 @@
 import { createRouterClient } from "@orpc/server";
 import { describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
+import { mcpHealthContractRouter } from "./mcp-health";
 import {
-	credentialLookupUnavailableResult,
-	mcpHealthContractRouter,
 	resolveAuthToken,
 	resolveHealthProbeApp,
 	resolveProbeAuth,
-	runHealthChecks,
-} from "./mcp-health";
+} from "./mcp-health-auth";
+import { credentialLookupUnavailableResult } from "./mcp-health-diagnostics";
+import { runHealthChecks } from "./mcp-health-probe";
 
 describe("mcpHealth.run", () => {
 	it("returns SERVICE_UNAVAILABLE when MCP_URL is unset", async () => {
