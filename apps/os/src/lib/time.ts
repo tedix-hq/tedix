@@ -279,6 +279,14 @@ export function dayKey(iso: string, timeZone = osTimeZone()): string {
 	return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
+/** Step back from a calendar key in UTC so daylight saving cannot shift the date. */
+export function previousDayKey(key: string): string {
+	const [year, month, date] = key.split("-").map(Number);
+	const day = new Date(0);
+	day.setUTCFullYear(year!, month! - 1, date! - 1);
+	return dayKey(day.toISOString(), "UTC");
+}
+
 /**
  * Heading for a day of a list grouped by day: "Today", "Yesterday", then
  * "Mon, Aug 6" and "Aug 6, 2025" for another year.
@@ -287,11 +295,11 @@ export function dayHeading(iso: string, now: Date = new Date()): string {
 	const date = new Date(iso);
 	if (Number.isNaN(date.getTime())) return "";
 	const key = dayKey(iso);
-	if (key === dayKey(now.toISOString())) return "Today";
-	if (key === dayKey(new Date(now.getTime() - DAY_MS).toISOString()))
-		return "Yesterday";
+	const today = dayKey(now.toISOString());
+	if (key === today) return "Today";
+	if (key === previousDayKey(today)) return "Yesterday";
 	const timeZone = osTimeZone();
-	const sameYear = key.slice(0, 4) === dayKey(now.toISOString()).slice(0, 4);
+	const sameYear = key.slice(0, 4) === today.slice(0, 4);
 	return formatDateTime(date, {
 		month: "short",
 		day: "numeric",

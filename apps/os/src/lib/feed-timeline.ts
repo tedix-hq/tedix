@@ -1,4 +1,4 @@
-import { formatDateTime } from "@/lib/time";
+import { formatDateTime, previousDayKey } from "@/lib/time";
 import type { ActivityFeedItem } from "@tedix/api-contract/schemas/os-activity-feed";
 import { focusDay } from "@tedix/api-contract/utils/focus-feed";
 import {
@@ -208,10 +208,7 @@ export function activityDays<T extends ActivityFeedItem>(
 	locale?: string,
 ) {
 	const today = focusDay(now.toISOString(), timeZone);
-	const yesterday = focusDay(
-		new Date(now.getTime() - 86_400_000).toISOString(),
-		timeZone,
-	);
+	const yesterday = previousDayKey(today);
 	const days = new Map<string, T[]>();
 	for (const item of [...items].sort(
 		(a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id),
