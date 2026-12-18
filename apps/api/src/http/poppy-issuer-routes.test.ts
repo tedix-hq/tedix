@@ -40,6 +40,46 @@ function base64Url(input: Uint8Array): string {
 		.replace(/=+$/, "");
 }
 
+it.each(["token", "device_authorization", "revoke"])(
+	"returns a non-cacheable OAuth server_error when the issuer database fails on /%s",
+	async (endpoint) => {
+		const sqlite = createMigratedSqlite();
+		try {
+			const DB = createD1Facade(sqlite);
+			const prepare = vi.spyOn(DB, "prepare").mockImplementation(() => {
+				throw new Error("Database unavailable");
+			});
+			const env = {
+				API_URL: origin,
+				API_RATE_LIMITER: { limit: async () => ({ success: true }) },
+				DB,
+			} as CloudflareEnv;
+			const app = new Hono<{ Bindings: CloudflareEnv }>();
+			registerPoppyIssuerRoutes(app);
+
+			const response = await app.request(
+				`${issuer}/${endpoint}`,
+				{
+					method: "POST",
+					body: new URLSearchParams({
+						client_assertion: "test-assertion",
+						client_assertion_type:
+							"urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+					}),
+				},
+				env,
+			);
+
+			expect(prepare).toHaveBeenCalled();
+			expect(response.status).toBe(500);
+			expect(response.headers.get("cache-control")).toBe("no-store");
+			expect(await response.json()).toEqual({ error: "server_error" });
+		} finally {
+			sqlite.close();
+		}
+	},
+);
+
 it("returns a typed 503 when enabling a Poppy identity without an encryption key", async () => {
 	const tediId = "00000000-0000-4000-8000-000000000001";
 	const sqlite = createMigratedSqlite();

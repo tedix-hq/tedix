@@ -1,5 +1,6 @@
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { byIp, rateLimit } from "../middleware/rate-limit";
 import {
 	POPPY_CODE_GRANT,
@@ -105,6 +106,7 @@ export function registerPoppyIssuerRoutes(
 				const {
 					loadPoppyIssuer,
 					exchangePoppyCode,
+					poppyIssuerLog,
 					refreshPoppyTokens,
 					revokePoppyToken,
 				} = await import("../services/poppy-issuer");
@@ -112,14 +114,18 @@ export function registerPoppyIssuerRoutes(
 					await import("@tedix/auth/personal-agent-assertion");
 				const { PersonalAgentGrantError } =
 					await import("@tedix/auth/personal-agent-issuer");
-				const context = await loadPoppyIssuer(
-					c.env,
-					c.req.param("organizationId"),
-				);
-				if (!context) return c.notFound();
-				if (endpoint === "device_authorization" && !context.policy.directSignIn)
-					return c.notFound();
 				try {
+					const context = await loadPoppyIssuer(
+						c.env,
+						c.req.param("organizationId"),
+					);
+					if (!context) return c.notFound();
+					if (
+						endpoint === "device_authorization" &&
+						!context.policy.directSignIn
+					)
+						return c.notFound();
+
 					const client = {
 						assertion,
 						assertionType,
@@ -196,7 +202,6 @@ export function registerPoppyIssuerRoutes(
 						error instanceof PersonalAgentAssertionFailure ||
 						error instanceof PersonalAgentGrantError
 					) {
-						const { poppyIssuerLog } = await import("../services/poppy-issuer");
 						poppyIssuerLog.warn("Poppy issuer refused a request", {
 							event: "poppy_issuer.request_refused",
 							organizationId: c.req.param("organizationId"),
@@ -205,7 +210,12 @@ export function registerPoppyIssuerRoutes(
 						});
 						return oauthError(error.code);
 					}
-					throw error;
+					console.error({
+						event: "poppy_issuer.request_failed",
+						endpoint,
+						exception: safeExceptionTopology(error),
+					});
+					return oauthError("server_error", 500);
 				}
 			},
 		);
