@@ -22,6 +22,7 @@ import {
 	resolveWorkItemPurpose,
 	WORK_ITEM_PURPOSE_EXCEPTION_MAX_MS,
 } from "@tedix/db/queries/work-items/purpose";
+import { z } from "zod";
 
 const UPSTREAM_REPOSITORY = "emdash-cms/emdash";
 const UPSTREAM_REF = "main";
@@ -45,13 +46,12 @@ export function parseTemplateUpstreamMarkdown(
 	return { slug, folder: match[2]!, commit: match[1]! };
 }
 
-interface UpstreamTemplateEntry {
-	name: string;
-	type: string;
-	sha: string;
-}
+const UpstreamCommitSchema = z.object({ sha: z.string().min(1) });
+const UpstreamTemplatesSchema = z.array(
+	UpstreamCommitSchema.extend({ name: z.string(), type: z.string() }),
+);
 
-async function githubFetch(path: string): Promise<unknown> {
+async function githubFetch<T>(path: string, schema: z.ZodType<T>): Promise<T> {
 	const response = await fetch(
 		`https://api.github.com/repos/${UPSTREAM_REPOSITORY}${path}`,
 		{
@@ -64,7 +64,9 @@ async function githubFetch(path: string): Promise<unknown> {
 	);
 	if (!response.ok)
 		throw new Error(`Upstream template read failed (${response.status})`);
-	return response.json();
+	const parsed = schema.safeParse(await response.json());
+	if (!parsed.success) throw new Error("Unexpected upstream response");
+	return parsed.data;
 }
 
 /** Deployable upstream starters: the Cloudflare variants plus `blank`. */
@@ -73,9 +75,10 @@ function isDeployableTemplate(name: string) {
 }
 
 async function listUpstreamTemplates(ref: string) {
-	const entries = (await githubFetch(
+	const entries = await githubFetch(
 		`/contents/templates?ref=${encodeURIComponent(ref)}`,
-	)) as UpstreamTemplateEntry[];
+		UpstreamTemplatesSchema,
+	);
 	return new Map(
 		entries
 			.filter((entry) => entry.type === "dir")
@@ -112,9 +115,10 @@ export async function checkCmsTemplateUpstreamState(input: {
 	const headRevision =
 		input.headRevision ??
 		(async () => {
-			const head = (await githubFetch(`/commits/${UPSTREAM_REF}`)) as {
-				sha: string;
-			};
+			const head = await githubFetch(
+				`/commits/${UPSTREAM_REF}`,
+				UpstreamCommitSchema,
+			);
 			return head.sha;
 		});
 	const sources: CmsTemplateSource[] = [];
