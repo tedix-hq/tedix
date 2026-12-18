@@ -100,11 +100,11 @@ export function serializedFanOutChainEdges(input: {
 	/** Existing blocker→dependent edges among those items (from = blocker). */
 	existingEdges: readonly FanOutBlockerEdge[];
 }): FanOutBlockerEdge[] {
-	const nodes = input.orderedWorkItemIds;
+	const nodes = [...new Set(input.orderedWorkItemIds)];
 	if (nodes.length < 2) return [];
 	const index = new Map<string, number>();
 	nodes.forEach((id, i) => {
-		if (!index.has(id)) index.set(id, i);
+		index.set(id, i);
 	});
 	// Adjacency + indegree over the member set only (ignore dangling endpoints).
 	const dependents = new Map<string, Set<string>>();
@@ -145,7 +145,7 @@ export function serializedFanOutChainEdges(input: {
 	for (let i = 1; i < ordered.length; i++) {
 		const from = ordered[i - 1];
 		const to = ordered[i];
-		if (from === undefined || to === undefined) continue;
+		if (from === undefined || to === undefined || from === to) continue;
 		if (directEdge.has(`${from} ${to}`)) continue;
 		synthetic.push({ fromWorkItemId: from, toWorkItemId: to });
 	}

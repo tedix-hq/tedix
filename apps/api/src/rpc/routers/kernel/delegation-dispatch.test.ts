@@ -673,6 +673,24 @@ describe("shouldSerializeFanOut", () => {
 });
 
 describe("serializedFanOutChainEdges (real serialization)", () => {
+	it.each([
+		{ members: ["A", "A", "B"], expected: [] },
+		{
+			members: ["B", "A", "A", "C"],
+			expected: [{ fromWorkItemId: "B", toWorkItemId: "C" }],
+		},
+	])(
+		"serializes duplicate members only once ($members)",
+		({ members, expected }) => {
+			expect(
+				serializedFanOutChainEdges({
+					orderedWorkItemIds: members,
+					existingEdges: [{ fromWorkItemId: "A", toWorkItemId: "B" }],
+				}),
+			).toEqual(expected);
+		},
+	);
+
 	it("prevents deadlock when a dependent is listed before its blocker", () => {
 		expect(
 			serializedFanOutChainEdges({
