@@ -1,10 +1,21 @@
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it, vi } from "vite-plus/test";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vite-plus/test";
 import { createDbSession } from "../../client";
-import { createDbQueryClient } from "../../query-client";
+import { createDbQueryClient, type DbQueryClient } from "../../query-client";
 import { type NewProviderModelRateVersionRow } from "../../schema/provider-model-rates";
+import { registerD1BindingKey } from "../../slow-query";
 import { createD1Facade } from "../../test/d1-facade";
+import { createMigratedPGlite } from "../../test/pglite-facade";
 import {
 	findProviderModelRates,
 	createProviderModelRateLookup,
@@ -24,7 +35,7 @@ const removalMigration = new URL(
 	import.meta.url,
 );
 
-function fixture(migrate = true) {
+function d1Fixture(migrate = true, onPrepare?: () => void) {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec("PRAGMA foreign_keys = ON");
 	sqlite.exec(
@@ -49,8 +60,72 @@ function fixture(migrate = true) {
 		sqlite.exec(readFileSync(optionalExpiryMigration, "utf8"));
 		sqlite.exec(readFileSync(removalMigration, "utf8"));
 	}
-	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite)) };
+	return {
+		sqlite,
+		db: createDbQueryClient(createD1Facade(sqlite, { onPrepare })),
+	};
 }
+
+type StoreName = "d1" | "postgres";
+interface Store {
+	db: DbQueryClient;
+	/** Database calls so far: prepared statements on D1, round trips on Postgres. */
+	calls: () => number;
+	failNextRead: () => void;
+	/** A raw write with positional `$n` parameters. */
+	write: (query: string, ...params: (string | null)[]) => Promise<unknown>;
+	/** Another client over the same database, as a concurrent request holds. */
+	sibling: () => DbQueryClient;
+	close: () => void | Promise<void>;
+}
+
+function openD1(): Store {
+	let calls = 0;
+	const { sqlite, db } = d1Fixture(true, () => calls++);
+	return {
+		db,
+		calls: () => calls,
+		failNextRead: () => {
+			vi.spyOn(sqlite, "prepare").mockImplementationOnce(() => {
+				throw new Error("temporary read failure");
+			});
+		},
+		write: async (query, ...params) =>
+			sqlite.prepare(query.replace(/\$(\d+)/g, "?$1")).run(...params),
+		sibling: () => createDbSession(db.$client).db,
+		close: () => sqlite.close(),
+	};
+}
+
+async function openPostgres() {
+	let calls = 0;
+	const fixture = await createMigratedPGlite({ onBatch: () => calls++ });
+	const { engine } = fixture;
+	const query = engine.query.bind(engine);
+	vi.spyOn(engine, "query").mockImplementation((...args) => {
+		calls++;
+		return query(...args);
+	});
+	return {
+		db: fixture.db,
+		calls: () => calls,
+		failNextRead: () => {
+			vi.mocked(engine.query).mockRejectedValueOnce(
+				new Error("temporary read failure"),
+			);
+		},
+		write: (sql: string, ...params: (string | null)[]) => query(sql, params),
+		sibling: () => fixture.db,
+		close: fixture.close,
+		reset: async () => {
+			await engine.exec("TRUNCATE provider_model_rate_versions");
+			// An emptied table stands in for a new database, so give it its own
+			// 60-second rate snapshot as a new D1 database would have.
+			registerD1BindingKey(fixture.db.$client, {});
+		},
+	} satisfies Store & { reset: () => Promise<void> };
+}
+
 function rate(
 	overrides: Partial<NewProviderModelRateVersionRow> = {},
 ): NewProviderModelRateVersionRow {
@@ -85,10 +160,30 @@ const lookup = {
 	occurredAt: "2026-10-01T00:00:00.000Z",
 };
 
-describe("immutable provider rates", () => {
-	it("projects the exact published version even after a same-start correction", async () => {
-		const { db, sqlite } = fixture();
-		try {
+for (const store of ["d1", "postgres"] as const satisfies StoreName[])
+	describe(`immutable provider rates on ${store}`, () => {
+		let postgres: Awaited<ReturnType<typeof openPostgres>> | undefined;
+		let current: Store;
+		let db: DbQueryClient;
+		const open = () => (store === "d1" ? openD1() : openPostgres());
+		beforeAll(async () => {
+			if (store === "postgres") postgres = await openPostgres();
+		}, 30_000);
+		afterAll(async () => {
+			vi.restoreAllMocks();
+			await postgres?.close();
+		});
+		beforeEach(async () => {
+			if (postgres) await postgres.reset();
+			current = postgres ?? openD1();
+			db = current.db;
+		});
+		afterEach(async () => {
+			if (vi.isMockFunction(db.select)) vi.mocked(db.select).mockRestore();
+			if (!postgres) await current.close();
+		});
+
+		it("projects the exact published version even after a same-start correction", async () => {
 			const original = rate({ inputTokenMin: 100 });
 			const correction = rate({
 				inputTokenMin: 100,
@@ -121,200 +216,122 @@ describe("immutable provider rates", () => {
 			expect(
 				await getProviderModelRateReceipt(db, crypto.randomUUID()),
 			).toBeNull();
-		} finally {
-			sqlite.close();
-		}
-	});
+		});
 
-	it("does not retain a failed table read or share a snapshot with another database", async () => {
-		const { db, sqlite } = fixture();
-		const other = fixture();
-		try {
-			await publishProviderModelRate(db, rate({ id: "first-database" }));
-			await publishProviderModelRate(other.db, rate({ id: "second-database" }));
-			vi.spyOn(sqlite, "prepare").mockImplementationOnce(() => {
-				throw new Error("temporary read failure");
-			});
+		it("does not retain a failed table read or share a snapshot with another database", async () => {
+			const other = await open();
+			try {
+				await publishProviderModelRate(db, rate({ id: "first-database" }));
+				await publishProviderModelRate(
+					other.db,
+					rate({ id: "second-database" }),
+				);
+				current.failNextRead();
+				const cached = createProviderModelRateLookup(db);
+				await expect(cached(lookup)).rejects.toMatchObject({
+					cause: { message: "temporary read failure" },
+				});
+				expect((await cached(lookup))[0]?.id).toBe("first-database");
+				expect(
+					(await createProviderModelRateLookup(other.db)(lookup))[0]?.id,
+				).toBe("second-database");
+			} finally {
+				await other.close();
+			}
+		}, 30_000);
+
+		it("keeps the complete correction history in one snapshot", async () => {
+			let previous: string | null = null;
+			for (let i = 0; i < 101; i++) {
+				const id = `version-${String(i).padStart(3, "0")}`;
+				await publishProviderModelRate(
+					db,
+					rate({
+						id,
+						supersedesRateVersionId: previous,
+						effectiveFrom: new Date(
+							Date.parse(lookup.occurredAt) + i * 86_400_000,
+						).toISOString(),
+					}),
+				);
+				previous = id;
+			}
 			const cached = createProviderModelRateLookup(db);
-			await expect(cached(lookup)).rejects.toMatchObject({
-				cause: { message: "temporary read failure" },
-			});
-			expect((await cached(lookup))[0]?.id).toBe("first-database");
+			const select = vi.spyOn(db, "select");
+			expect((await cached(lookup))[0]?.id).toBe("version-000");
+			expect(select).toHaveBeenCalledTimes(1);
 			expect(
-				(await createProviderModelRateLookup(other.db)(lookup))[0]?.id,
-			).toBe("second-database");
-		} finally {
-			sqlite.close();
-			other.sqlite.close();
-		}
-	});
+				(await cached({ ...lookup, occurredAt: "2027-10-01T00:00:00.000Z" }))[0]
+					?.id,
+			).toBe("version-100");
+			expect(select).toHaveBeenCalledTimes(1);
+		});
 
-	it("keeps the complete correction history in one snapshot", async () => {
-		const { db, sqlite } = fixture();
-		let previous: string | null = null;
-		for (let i = 0; i < 101; i++) {
-			const id = `version-${String(i).padStart(3, "0")}`;
+		it("reuses a snapshot across event times and token tiers, then sees corrections after 60 seconds", async () => {
+			const original = await publishProviderModelRate(
+				db,
+				rate({ id: "original" }),
+			);
+			const corrected = rate({
+				id: "corrected",
+				supersedesRateVersionId: "original",
+				effectiveFrom: "2026-11-01T00:00:00.000Z",
+			});
+			await publishProviderModelRate(db, corrected);
+			const tier = rate({ id: "tier", modelId: "tiered", inputTokenMin: 100 });
+			await publishProviderModelRate(db, tier);
+			const cached = createProviderModelRateLookup(db);
+			const select = vi.spyOn(db, "select");
+			const inputs = [
+				lookup,
+				{ ...lookup, occurredAt: "2026-11-02T00:00:00.000Z" },
+				{ ...lookup, modelId: "tiered", inputTokens: 99 },
+				{ ...lookup, modelId: "tiered", inputTokens: 100 },
+				{ ...lookup, provider: "other" },
+			];
+			const cachedRows = await Promise.all(
+				inputs.map((input) => cached(input)),
+			);
+			const calls = current.calls();
+			await Promise.all(
+				Array.from({ length: 18 }, () =>
+					createProviderModelRateLookup(current.sibling())(lookup),
+				),
+			);
+			expect(current.calls()).toBe(calls);
+			expect(select).toHaveBeenCalledTimes(1);
+			for (const [i, input] of inputs.entries())
+				expect(cachedRows[i]).toEqual(await findProviderModelRates(db, input));
+			expect(cachedRows[0]).toEqual([original]);
 			await publishProviderModelRate(
 				db,
 				rate({
-					id,
-					supersedesRateVersionId: previous,
-					effectiveFrom: new Date(
-						Date.parse(lookup.occurredAt) + i * 86_400_000,
-					).toISOString(),
+					id: "new-correction",
+					supersedesRateVersionId: "corrected",
+					effectiveFrom: corrected.effectiveFrom,
 				}),
 			);
-			previous = id;
-		}
-		const cached = createProviderModelRateLookup(db);
-		const select = vi.spyOn(db, "select");
-		expect((await cached(lookup))[0]?.id).toBe("version-000");
-		expect(select).toHaveBeenCalledTimes(1);
-		expect(
-			(await cached({ ...lookup, occurredAt: "2027-10-01T00:00:00.000Z" }))[0]
-				?.id,
-		).toBe("version-100");
-		expect(select).toHaveBeenCalledTimes(1);
-		sqlite.close();
-	});
-	it("reuses a snapshot across event times and token tiers, then sees corrections after 60 seconds", async () => {
-		const { sqlite, db } = fixture();
-		const original = await publishProviderModelRate(
-			db,
-			rate({ id: "original" }),
-		);
-		const corrected = rate({
-			id: "corrected",
-			supersedesRateVersionId: "original",
-			effectiveFrom: "2026-11-01T00:00:00.000Z",
+			expect((await cached(inputs[1]!))[0]?.id).toBe("corrected");
+			const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+			try {
+				expect(
+					(
+						await createProviderModelRateLookup(current.sibling())(inputs[1]!)
+					)[0]?.id,
+				).toBe("new-correction");
+			} finally {
+				clock.mockRestore();
+			}
 		});
-		await publishProviderModelRate(db, corrected);
-		const tier = rate({ id: "tier", modelId: "tiered", inputTokenMin: 100 });
-		await publishProviderModelRate(db, tier);
-		const cached = createProviderModelRateLookup(db);
-		const select = vi.spyOn(db, "select");
-		const inputs = [
-			lookup,
-			{ ...lookup, occurredAt: "2026-11-02T00:00:00.000Z" },
-			{ ...lookup, modelId: "tiered", inputTokens: 99 },
-			{ ...lookup, modelId: "tiered", inputTokens: 100 },
-			{ ...lookup, provider: "other" },
-		];
-		const cachedRows = await Promise.all(inputs.map((input) => cached(input)));
-		const native = vi.spyOn(sqlite, "prepare");
-		await Promise.all(
-			Array.from({ length: 18 }, () =>
-				createProviderModelRateLookup(createDbSession(db.$client).db)(lookup),
-			),
-		);
-		expect(native).not.toHaveBeenCalled();
-		expect(select).toHaveBeenCalledTimes(1);
-		for (const [i, input] of inputs.entries())
-			expect(cachedRows[i]).toEqual(await findProviderModelRates(db, input));
-		expect(cachedRows[0]).toEqual([original]);
-		await publishProviderModelRate(
-			db,
-			rate({
-				id: "new-correction",
-				supersedesRateVersionId: "corrected",
-				effectiveFrom: corrected.effectiveFrom,
-			}),
-		);
-		expect((await cached(inputs[1]!))[0]?.id).toBe("corrected");
-		const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
-		try {
-			expect(
-				(
-					await createProviderModelRateLookup(createDbQueryClient(db.$client))(
-						inputs[1]!,
-					)
-				)[0]?.id,
-			).toBe("new-correction");
-		} finally {
-			clock.mockRestore();
-		}
-		sqlite.close();
-	});
-	it("migrates a populated correction chain without losing fields or references", async () => {
-		const { sqlite, db } = fixture(false);
-		try {
-			const original = rate();
-			const correction = rate({
-				supersedesRateVersionId: original.id,
-				inputMicrousdPerMillion: 7,
-			});
-			const insertLegacy = (row: NewProviderModelRateVersionRow) => {
-				sqlite
-					.prepare(`INSERT INTO provider_model_rate_versions (
-     id, provider, model_id, deployment_scope, input_token_min, input_token_max, effective_from, effective_until,
-     input_microusd_per_million, output_microusd_per_million, cache_read_microusd_per_million, cache_write_microusd_per_million,
-     currency, evidence_uri, evidence_digest, verified_at, published_at, published_by, change_reason, supersedes_rate_version_id
-    ) VALUES (${Array(20).fill("?").join(",")})`)
-					.run(
-						row.id,
-						row.provider,
-						row.modelId,
-						row.deploymentScope,
-						row.inputTokenMin!,
-						row.inputTokenMax!,
-						row.effectiveFrom,
-						"2026-11-01T00:00:00.000Z",
-						row.inputMicrousdPerMillion,
-						row.outputMicrousdPerMillion,
-						row.cacheReadMicrousdPerMillion,
-						row.cacheWriteMicrousdPerMillion,
-						row.currency,
-						row.evidenceUri,
-						row.evidenceDigest,
-						row.verifiedAt,
-						row.publishedAt,
-						row.publishedBy,
-						row.changeReason,
-						row.supersedesRateVersionId!,
-					);
-			};
-			insertLegacy(original);
-			insertLegacy(correction);
-			const history = [original, correction].sort((a, b) =>
-				a.id.localeCompare(b.id),
-			);
-			sqlite.exec("BEGIN");
-			sqlite.exec(readFileSync(optionalExpiryMigration, "utf8"));
-			sqlite.exec(readFileSync(removalMigration, "utf8"));
-			sqlite.exec("COMMIT");
-			expect(sqlite.prepare("PRAGMA foreign_keys").get()).toEqual({
-				foreign_keys: 1,
-			});
-			expect(sqlite.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
-			expect(await listProviderModelRates(db)).toEqual(history);
-			expect(await findProviderModelRates(db, lookup)).toEqual([correction]);
-			expect(
-				await findProviderModelRates(db, {
-					...lookup,
-					occurredAt: "2040-01-01T00:00:00.000Z",
-				}),
-			).toEqual([correction]);
-			expect(
-				sqlite
-					.prepare("PRAGMA table_info(provider_model_rate_versions)")
-					.all()
-					.some((row) => row.name === "effective_until"),
-			).toBe(false);
 
-			expect(() =>
-				sqlite
-					.prepare("DELETE FROM provider_model_rate_versions WHERE id = ?")
-					.run(original.id),
-			).toThrow();
-			const open = rate({ modelId: "new/model" });
-			expect(await publishProviderModelRate(db, open)).toEqual(open);
-		} finally {
-			sqlite.close();
-		}
-	});
-	it("keeps an open-ended rate active without renewal", async () => {
-		const { sqlite, db } = fixture();
-		try {
+		it.runIf(store === "postgres")("publishes in one round trip", async () => {
+			const calls = current.calls();
+			const published = rate();
+			expect(await publishProviderModelRate(db, published)).toEqual(published);
+			expect(current.calls() - calls).toBe(1);
+		});
+
+		it("keeps an open-ended rate active without renewal", async () => {
 			const original = rate();
 			expect(await publishProviderModelRate(db, original)).toEqual(original);
 			expect(
@@ -324,13 +341,9 @@ describe("immutable provider rates", () => {
 				}),
 			).toEqual([original]);
 			expect(await publishProviderModelRate(db, rate())).toBeNull();
-		} finally {
-			sqlite.close();
-		}
-	});
-	it("replaces future prices atomically while retaining earlier event-time prices", async () => {
-		const { sqlite, db } = fixture();
-		try {
+		});
+
+		it("replaces future prices atomically while retaining earlier event-time prices", async () => {
 			const original = rate();
 			expect(await publishProviderModelRate(db, original)).toEqual(original);
 			const replacement = rate({
@@ -388,13 +401,9 @@ describe("immutable provider rates", () => {
 					(row) => row.id === original.id,
 				),
 			).toEqual(original);
-		} finally {
-			sqlite.close();
-		}
-	});
-	it("selects adjacent context classes from total prompt tokens", async () => {
-		const { sqlite, db } = fixture();
-		try {
+		});
+
+		it("selects adjacent context classes from total prompt tokens", async () => {
 			const short = rate({ inputTokenMin: 0, inputTokenMax: 272001 });
 			const long = rate({ inputTokenMin: 272001, inputTokenMax: null });
 			expect(await publishProviderModelRate(db, short)).toEqual(short);
@@ -419,13 +428,9 @@ describe("immutable provider rates", () => {
 					rate({ supersedesRateVersionId: short.id, inputTokenMin: 272001 }),
 				),
 			).toBeNull();
-		} finally {
-			sqlite.close();
-		}
-	});
-	it("retains reviewed fields, explicit zero and start-based event-time resolution", async () => {
-		const { sqlite, db } = fixture();
-		try {
+		});
+
+		it("retains reviewed fields, explicit zero and start-based event-time resolution", async () => {
 			expect(await findProviderModelRates(db, lookup)).toEqual([]);
 			const input = rate();
 			expect(await publishProviderModelRate(db, input)).toEqual(input);
@@ -450,13 +455,9 @@ describe("immutable provider rates", () => {
 					deploymentScope: "other",
 				}),
 			).toEqual([]);
-		} finally {
-			sqlite.close();
-		}
-	});
-	it("fences duplicate publications, allows explicit replacements and paginates history", async () => {
-		const { sqlite, db } = fixture();
-		try {
+		});
+
+		it("fences duplicate publications, allows explicit replacements and paginates history", async () => {
 			const outcomes = await Promise.all([
 				publishProviderModelRate(db, rate()),
 				publishProviderModelRate(db, rate()),
@@ -483,13 +484,9 @@ describe("immutable provider rates", () => {
 			});
 			expect(second).toHaveLength(1);
 			expect(second[0]!.id).not.toBe(first[0]!.id);
-		} finally {
-			sqlite.close();
-		}
-	});
-	it("corrects only an exact current leaf without changing historical versions", async () => {
-		const { sqlite, db } = fixture();
-		try {
+		});
+
+		it("corrects only an exact current leaf without changing historical versions", async () => {
 			const original = rate();
 			await publishProviderModelRate(db, original);
 			expect(
@@ -534,13 +531,15 @@ describe("immutable provider rates", () => {
 					rate({ supersedesRateVersionId: original.id }),
 				),
 			).toBeNull();
-		} finally {
-			sqlite.close();
-		}
-	});
-	it("rejects past ordinary publication and future verification; enforces rate bounds in D1", async () => {
-		const { sqlite, db } = fixture();
-		try {
+			await expect(
+				current.write(
+					"DELETE FROM provider_model_rate_versions WHERE id = $1",
+					original.id,
+				),
+			).rejects.toThrow();
+		});
+
+		it("rejects past ordinary publication, future verification and out-of-range rates", async () => {
 			expect(
 				await publishProviderModelRate(
 					db,
@@ -562,30 +561,32 @@ describe("immutable provider rates", () => {
 				).rejects.toThrow();
 			}
 			expect(await listProviderModelRates(db)).toEqual([]);
-		} finally {
-			sqlite.close();
-		}
-	});
-	it("rejects malformed start timestamps in the generated D1 schema", async () => {
-		const { sqlite, db } = fixture();
-		try {
-			const original = rate();
-			await publishProviderModelRate(db, original);
-			expect(() =>
-				sqlite
-					.prepare(
-						"UPDATE provider_model_rate_versions SET effective_from = ? WHERE id = ?",
-					)
-					.run("invalid", original.id),
-			).toThrow();
-			expect((await listProviderModelRates(db))[0]).toEqual(original);
-		} finally {
-			sqlite.close();
-		}
-	});
-	it("separates exact deployment scopes and rejects empty-scope publication/storage", async () => {
-		const { sqlite, db } = fixture();
-		try {
+		});
+
+		// The Postgres table has no scope or start-timestamp CHECK yet.
+		it.runIf(store === "d1")(
+			"rejects malformed starts and empty scopes in stored rows",
+			async () => {
+				const original = rate();
+				await publishProviderModelRate(db, original);
+				for (const [column, value] of [
+					["effective_from", "invalid"],
+					["deployment_scope", ""],
+					["deployment_scope", "   "],
+					["deployment_scope", "\t\n"],
+				])
+					await expect(
+						current.write(
+							`UPDATE provider_model_rate_versions SET ${column} = $1 WHERE id = $2`,
+							value!,
+							original.id,
+						),
+					).rejects.toThrow();
+				expect(await listProviderModelRates(db)).toEqual([original]);
+			},
+		);
+
+		it("separates exact deployment scopes and rejects empty-scope publication", async () => {
 			const exact = rate();
 			const other = rate({
 				deploymentScope: "another-account/region/deployment",
@@ -608,22 +609,11 @@ describe("immutable provider rates", () => {
 				expect(
 					await findProviderModelRates(db, { ...lookup, deploymentScope }),
 				).toEqual([]);
-				expect(() =>
-					sqlite
-						.prepare(
-							"UPDATE provider_model_rate_versions SET deployment_scope = ? WHERE id = ?",
-						)
-						.run(deploymentScope, exact.id),
-				).toThrow();
 			}
 			expect(await listProviderModelRates(db)).toHaveLength(2);
-		} finally {
-			sqlite.close();
-		}
-	});
-	it("resolves the latest correction leaf while retaining the whole exact-key chain", async () => {
-		const { sqlite, db } = fixture();
-		try {
+		});
+
+		it("resolves the latest correction leaf while retaining the whole exact-key chain", async () => {
 			const original = rate();
 			await publishProviderModelRate(db, original);
 			const correctionA = rate({
@@ -660,26 +650,101 @@ describe("immutable provider rates", () => {
 			expect(history).toHaveLength(3);
 			for (const expected of [original, correctionA, correctionB])
 				expect(history.find((row) => row.id === expected.id)).toEqual(expected);
-		} finally {
-			sqlite.close();
-		}
-	});
-});
+		});
 
-it("lists only effective leaves for the exact estimate scenario", async () => {
-	const { db } = fixture();
-	const original = rate();
-	await publishProviderModelRate(db, original);
-	const correction = rate({ supersedesRateVersionId: original.id });
-	await publishProviderModelRate(db, correction);
-	await publishProviderModelRate(
-		db,
-		rate({ deploymentScope: "other-account" }),
-	);
-	await publishProviderModelRate(
-		db,
-		rate({ modelId: "future", effectiveFrom: "2027-01-01T00:00:00.000Z" }),
-	);
-	const rows = await listEffectiveProviderModelRates(db, lookup);
-	expect(rows.map((r) => r.id)).toEqual([correction.id]);
+		it("lists only effective leaves for the exact estimate scenario", async () => {
+			const original = rate();
+			await publishProviderModelRate(db, original);
+			const correction = rate({ supersedesRateVersionId: original.id });
+			await publishProviderModelRate(db, correction);
+			await publishProviderModelRate(
+				db,
+				rate({ deploymentScope: "other-account" }),
+			);
+			await publishProviderModelRate(
+				db,
+				rate({ modelId: "future", effectiveFrom: "2027-01-01T00:00:00.000Z" }),
+			);
+			const rows = await listEffectiveProviderModelRates(db, lookup);
+			expect(rows.map((r) => r.id)).toEqual([correction.id]);
+		});
+	});
+
+// D1 alone carries the pre-cutover migration history; Postgres starts at the final shape.
+it("migrates a populated D1 correction chain without losing fields or references", async () => {
+	const { sqlite, db } = d1Fixture(false);
+	try {
+		const original = rate();
+		const correction = rate({
+			supersedesRateVersionId: original.id,
+			inputMicrousdPerMillion: 7,
+		});
+		const insertLegacy = (row: NewProviderModelRateVersionRow) => {
+			sqlite
+				.prepare(`INSERT INTO provider_model_rate_versions (
+     id, provider, model_id, deployment_scope, input_token_min, input_token_max, effective_from, effective_until,
+     input_microusd_per_million, output_microusd_per_million, cache_read_microusd_per_million, cache_write_microusd_per_million,
+     currency, evidence_uri, evidence_digest, verified_at, published_at, published_by, change_reason, supersedes_rate_version_id
+    ) VALUES (${Array(20).fill("?").join(",")})`)
+				.run(
+					row.id,
+					row.provider,
+					row.modelId,
+					row.deploymentScope,
+					row.inputTokenMin!,
+					row.inputTokenMax!,
+					row.effectiveFrom,
+					"2026-11-01T00:00:00.000Z",
+					row.inputMicrousdPerMillion,
+					row.outputMicrousdPerMillion,
+					row.cacheReadMicrousdPerMillion,
+					row.cacheWriteMicrousdPerMillion,
+					row.currency,
+					row.evidenceUri,
+					row.evidenceDigest,
+					row.verifiedAt,
+					row.publishedAt,
+					row.publishedBy,
+					row.changeReason,
+					row.supersedesRateVersionId!,
+				);
+		};
+		insertLegacy(original);
+		insertLegacy(correction);
+		const history = [original, correction].sort((a, b) =>
+			a.id.localeCompare(b.id),
+		);
+		sqlite.exec("BEGIN");
+		sqlite.exec(readFileSync(optionalExpiryMigration, "utf8"));
+		sqlite.exec(readFileSync(removalMigration, "utf8"));
+		sqlite.exec("COMMIT");
+		expect(sqlite.prepare("PRAGMA foreign_keys").get()).toEqual({
+			foreign_keys: 1,
+		});
+		expect(sqlite.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+		expect(await listProviderModelRates(db)).toEqual(history);
+		expect(await findProviderModelRates(db, lookup)).toEqual([correction]);
+		expect(
+			await findProviderModelRates(db, {
+				...lookup,
+				occurredAt: "2040-01-01T00:00:00.000Z",
+			}),
+		).toEqual([correction]);
+		expect(
+			sqlite
+				.prepare("PRAGMA table_info(provider_model_rate_versions)")
+				.all()
+				.some((row) => row.name === "effective_until"),
+		).toBe(false);
+
+		expect(() =>
+			sqlite
+				.prepare("DELETE FROM provider_model_rate_versions WHERE id = ?")
+				.run(original.id),
+		).toThrow();
+		const open = rate({ modelId: "new/model" });
+		expect(await publishProviderModelRate(db, open)).toEqual(open);
+	} finally {
+		sqlite.close();
+	}
 });

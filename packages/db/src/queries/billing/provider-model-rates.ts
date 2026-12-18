@@ -9,7 +9,6 @@ import {
 	providerModelRateVersions as schemaProviderModelRateVersions,
 	type NewProviderModelRateVersionRow,
 } from "../../schema/provider-model-rates";
-import { getAffectedRows } from "../../utils/d1-result";
 import {
 	computeCostMicros,
 	type ProviderTokenUsage,
@@ -17,7 +16,7 @@ import {
 
 export interface PublishProviderModelRateParams extends NewProviderModelRateVersionRow {}
 
-/** One conditional insert is the publication fence; no read-then-write race. */
+/** One conditional insert is the publication fence; insert and read back share one round trip. */
 export async function publishProviderModelRate(
 	db: DbQueryClient,
 	input: PublishProviderModelRateParams,
@@ -36,18 +35,29 @@ export async function publishProviderModelRate(
 			(!Number.isSafeInteger(tokenMax) || tokenMax <= tokenMin))
 	)
 		return null;
+	// The Postgres table lacks D1's amount CHECK, so both stores rely on this.
+	for (const amount of [
+		input.inputMicrousdPerMillion,
+		input.outputMicrousdPerMillion,
+		input.cacheReadMicrousdPerMillion,
+		input.cacheWriteMicrousdPerMillion,
+	])
+		if (!Number.isSafeInteger(amount) || amount < 0)
+			throw new RangeError(
+				"Provider rates must be whole micro-USD amounts within the safe integer range",
+			);
+	const postgres = coreStore(db) === "postgres";
 	const providerModelRateVersions = coreTable(
 		db,
 		schemaProviderModelRateVersions,
 	);
-	const isNot =
-		coreStore(db) === "postgres" ? sql`IS DISTINCT FROM` : sql`IS NOT`;
-	const is = coreStore(db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`;
+	const isNot = postgres ? sql`IS DISTINCT FROM` : sql`IS NOT`;
+	const is = postgres ? sql`IS NOT DISTINCT FROM` : sql`IS`;
 	// Raw: a FROM-less conditional INSERT ... SELECT ... WHERE NOT EXISTS; Drizzle cannot build it.
 	// Postgres cannot infer a type for a bare NULL parameter; cast both.
 	const tokenMaxParam = sql`CAST(${tokenMax} AS bigint)`;
 	const priorParam = sql`CAST(${prior} AS text)`;
-	const result = await db.run(sql`INSERT INTO provider_model_rate_versions (
+	const insert = db.all(sql`INSERT INTO provider_model_rate_versions (
   id, provider, model_id, deployment_scope, input_token_min, input_token_max, effective_from,
   input_microusd_per_million, output_microusd_per_million, cache_read_microusd_per_million, cache_write_microusd_per_million,
   currency, evidence_uri, evidence_digest, verified_at, published_at, published_by, change_reason, supersedes_rate_version_id
@@ -72,14 +82,37 @@ export async function publishProviderModelRate(
       OR (${from} > ${published} AND ${from} > original.effective_from))
     AND NOT EXISTS (SELECT 1 FROM provider_model_rate_versions AS correction WHERE correction.supersedes_rate_version_id = original.id)
   ))
- )`);
-	if (getAffectedRows(result) === 0) return null;
-	const [row] = await db
+ )
+ RETURNING id`);
+	const readBack = db
 		.select()
 		.from(providerModelRateVersions)
 		.where(eq(providerModelRateVersions.id, input.id))
 		.limit(1);
-	return row ?? null;
+	// D1 serializes batches. Under READ COMMITTED two concurrent NOT EXISTS
+	// fences can both pass, so Postgres takes a per-rate-key lock first.
+	if (postgres) {
+		const key = JSON.stringify([
+			"provider-model-rate",
+			input.provider,
+			input.modelId,
+			input.deploymentScope,
+		]);
+		const [, inserted, [row]] = await db.batch([
+			db
+				.select({
+					lock: sql`pg_advisory_xact_lock(hashtextextended(${key}, 0))`.as(
+						"rate_lock",
+					),
+				})
+				.from(sql`(select 1) as rate_lock_scope`),
+			insert,
+			readBack,
+		]);
+		return inserted.length ? (row ?? null) : null;
+	}
+	const [inserted, [row]] = await db.batch([insert, readBack]);
+	return inserted.length ? (row ?? null) : null;
 }
 
 export async function listProviderModelRates(

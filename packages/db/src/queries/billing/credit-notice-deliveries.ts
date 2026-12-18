@@ -443,8 +443,8 @@ export async function claimCreditNoticeDeliveries(
 		schemaBillingCreditNoticeDeliveries,
 	);
 	const billingAccounts = coreTable(db, schemaBillingAccounts);
-	// The candidate read runs after the expiry in the same batch.
-	const [expired, candidates] = await db.batch([
+	// One write batch: the expiry, then the lease of the oldest due rows.
+	const [expired, leased] = await db.batch([
 		db
 			.update(billingCreditNoticeDeliveries)
 			.set({ status: "expired", leaseExpiresAt: null, updatedAt: input.now })
@@ -470,31 +470,30 @@ export async function claimCreditNoticeDeliveries(
 			)
 			.returning({ id: billingCreditNoticeDeliveries.id }),
 		db
-			.select({ id: billingCreditNoticeDeliveries.id })
-			.from(billingCreditNoticeDeliveries)
-			.where(claimable(billingCreditNoticeDeliveries, input.now))
-			.orderBy(asc(billingCreditNoticeDeliveries.createdAt))
-			.limit(input.limit),
-	]);
-	if (candidates.length === 0) return { claimed: [], expired: expired.length };
-	const leased = await db
-		.update(billingCreditNoticeDeliveries)
-		.set({
-			status: "sending",
-			leaseExpiresAt: input.leaseExpiresAt,
-			updatedAt: input.now,
-		})
-		.where(
-			and(
-				anyIds(
-					db,
-					billingCreditNoticeDeliveries.id,
-					candidates.map((row) => row.id),
+			.update(billingCreditNoticeDeliveries)
+			.set({
+				status: "sending",
+				leaseExpiresAt: input.leaseExpiresAt,
+				updatedAt: input.now,
+			})
+			.where(
+				and(
+					// bound-params: a subquery, not a caller list; it binds no ids.
+					inArray(
+						billingCreditNoticeDeliveries.id,
+						db
+							.select({ id: billingCreditNoticeDeliveries.id })
+							.from(billingCreditNoticeDeliveries)
+							.where(claimable(billingCreditNoticeDeliveries, input.now))
+							.orderBy(asc(billingCreditNoticeDeliveries.createdAt))
+							.limit(input.limit),
+					),
+					// Rechecked on the row itself, so a parallel claim leases it once.
+					claimable(billingCreditNoticeDeliveries, input.now),
 				),
-				claimable(billingCreditNoticeDeliveries, input.now),
-			),
-		)
-		.returning();
+			)
+			.returning(),
+	]);
 	if (leased.length === 0) return { claimed: [], expired: expired.length };
 
 	// Display context: the organization's period, and for member-cap notices

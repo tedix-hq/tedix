@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
-import { createDbClient } from "@tedix/db/client";
+import { createDbClient, type DbClient } from "@tedix/db/client";
+import { coreTable } from "@tedix/db/core-store/client";
 import {
 	billingAccounts,
 	billingInferencePolicies,
@@ -8,63 +9,112 @@ import {
 	tedis,
 } from "@tedix/db/schema";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { createMigratedPGlite } from "@tedix/db/test/pglite-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { describe, expect, it } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { getInferenceAdmissionReads } from "./inference-admission";
+
+const AT = "2026-01-01T00:00:00.000Z";
 
 /**
  * The D1 facade rejects explicit transactions and duplicate batch column names.
+ * `rounds` counts Postgres round trips; the D1 facade counts statements instead.
  */
-function setup() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			tedis,
-			billingPlanVersions,
-			billingAccounts,
-			billingInferencePolicies,
-		),
-	);
-	sqlite.exec(`
-		INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'Org', 'org');
-		INSERT INTO billing_plan_versions (
-			id, plan_key, version, status, name, included_monthly_credits,
-			max_tedis, max_cron_jobs_per_tedi, max_iterations_per_task,
-			effective_at, created_at
-		) VALUES (
-			'plan-1', 'growth', 1, 'active', 'Growth', 15000, 5, 5, 50,
-			'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'
+async function setup(store: "d1" | "postgres") {
+	const rounds = { count: 0 };
+	let db: DbClient;
+	let close: () => void | Promise<void>;
+	if (store === "postgres") {
+		const fixture = await createMigratedPGlite({
+			onBatch: () => rounds.count++,
+		});
+		db = fixture.db;
+		close = fixture.close;
+	} else {
+		const sqlite = new DatabaseSync(":memory:");
+		sqlite.exec("PRAGMA foreign_keys = OFF;");
+		sqlite.exec(
+			schemaDdl(
+				organizations,
+				tedis,
+				billingPlanVersions,
+				billingAccounts,
+				billingInferencePolicies,
+			),
 		);
-		INSERT INTO billing_accounts (
-			organization_id, plan_version_id, status, billing_mode, period_start,
-			period_end, created_at, updated_at
-		) VALUES (
-			'org-1', 'plan-1', 'active', 'stripe', '2026-01-01T00:00:00.000Z',
-			'2027-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z',
-			'2026-01-01T00:00:00.000Z'
-		);
-		INSERT INTO tedis (id, organization_id, name, slug)
-		VALUES ('tedi-1', 'org-1', 'Tedi', 'tedi');
-	`);
-	return { db: createDbClient(createD1Facade(sqlite)), sqlite };
+		db = createDbClient(createD1Facade(sqlite));
+		close = () => sqlite.close();
+	}
+	await db
+		.insert(coreTable(db, organizations))
+		.values({ id: "org-1", name: "Org", slug: "org" });
+	await db.insert(coreTable(db, billingPlanVersions)).values({
+		id: "plan-1",
+		planKey: "growth",
+		version: 1,
+		status: "active",
+		name: "Growth",
+		includedMonthlyCredits: 15000,
+		maxTedis: 5,
+		maxCronJobsPerTedi: 5,
+		maxIterationsPerTask: 50,
+		effectiveAt: AT,
+		createdAt: AT,
+	});
+	await db.insert(coreTable(db, billingAccounts)).values({
+		organizationId: "org-1",
+		planVersionId: "plan-1",
+		status: "active",
+		billingMode: "stripe",
+		periodStart: AT,
+		periodEnd: "2027-01-01T00:00:00.000Z",
+		createdAt: AT,
+		updatedAt: AT,
+	});
+	await db.insert(coreTable(db, tedis)).values({
+		id: "tedi-1",
+		organizationId: "org-1",
+		name: "Tedi",
+		slug: "tedi",
+	});
+	await db.insert(coreTable(db, billingInferencePolicies)).values({
+		id: "policy-1",
+		organizationId: "org-1",
+		scope: "tedi",
+		subjectKey: "tedi-1",
+		tediId: "tedi-1",
+		allowedModelTiers: ["economy"],
+	});
+	return { db, rounds, close };
 }
 
-describe("batched inference admission reads", () => {
-	it("includes scoped tedi policy and plan reads in one batch", async () => {
-		const { db } = setup();
-		const reads = await getInferenceAdmissionReads(db, "org-1", "tedi-1", {
-			billingPlan: true,
-		});
-		expect(reads.policies).toMatchObject({ tediFound: true });
-		expect(reads.billingPlan?.id).toBe("plan-1");
-	});
+for (const store of ["d1", "postgres"] as const)
+	describe(`batched inference admission reads on ${store}`, () => {
+		let fixture: Awaited<ReturnType<typeof setup>>;
+		beforeAll(async () => {
+			fixture = await setup(store);
+		}, 60_000);
+		afterAll(() => fixture?.close());
 
-	it("reports an organization with no billing account as unentitled", async () => {
-		const { db } = setup();
-		await expect(
-			getInferenceAdmissionReads(db, "org-missing", "tedi-1"),
-		).resolves.toEqual({ entitlement: null, policies: null });
+		it("includes scoped tedi policy and plan reads in one batch", async () => {
+			fixture.rounds.count = 0;
+			const reads = await getInferenceAdmissionReads(
+				fixture.db,
+				"org-1",
+				"tedi-1",
+				{ billingPlan: true },
+			);
+			expect(reads.policies).toMatchObject({
+				tediFound: true,
+				tedi: { allowedModelTiers: ["economy"] },
+			});
+			expect(reads.billingPlan?.id).toBe("plan-1");
+			if (store === "postgres") expect(fixture.rounds.count).toBe(1);
+		});
+
+		it("reports an organization with no billing account as unentitled", async () => {
+			await expect(
+				getInferenceAdmissionReads(fixture.db, "org-missing", "tedi-1"),
+			).resolves.toEqual({ entitlement: null, policies: null });
+		});
 	});
-});

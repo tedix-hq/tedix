@@ -1,7 +1,13 @@
-import { describe, expect, it } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../../client";
+import { coreTable } from "../../core-store/client";
+import { billingPlanVersions } from "../../schema/billing";
+import { billingUsageReservations } from "../../schema/billing-usage";
+import { organizations } from "../../schema/organizations";
+import { tedis } from "../../schema/tedis";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { createMigratedPGlite } from "../../test/pglite-facade";
 import { getBillingReservationFreshness } from "./reservations";
 
 const NEWEST = "idx_billing_reservation_newest";
@@ -18,34 +24,54 @@ type Statistics =
 	| "analysed before the index"
 	| "analysed";
 
+const STATUSES = [
+	"reserved",
+	"settled",
+	"released",
+	"rejected",
+	"expired",
+] as const;
+
+/**
+ * Three months of admissions in four organizations, oldest 100 days ago and
+ * newest two hours ago, in every status; a row written by the column default,
+ * which has no "T" and no zone; and one exactly 30 days before NOW.
+ */
+function reservations() {
+	const row = (id: string, createdAt: string, index = 0) => ({
+		id,
+		organizationId: `org-${index % 4}`,
+		planVersionId: "plan-example",
+		tediId: index % 3 ? `tedi-${index % 9}` : null,
+		status: STATUSES[index % STATUSES.length]!,
+		source: "kernel" as const,
+		provider: "example",
+		model: "example",
+		periodStart: "2026-10-20T00:00:00.000Z",
+		periodEnd: "2026-11-20T00:00:00.000Z",
+		idempotencyKey: id,
+		expiresAt: createdAt,
+		createdAt,
+	});
+	return [
+		...Array.from({ length: 3000 }, (_, i) =>
+			row(
+				`reservation-${i}`,
+				new Date(NOW - 2 * 60 * 60_000 - i * 48 * 60_000).toISOString(),
+				i,
+			),
+		),
+		row("default-clock", "2026-11-10 08:00:00", 1),
+		row("on-the-boundary", new Date(NOW - 30 * DAY).toISOString(), 2),
+	];
+}
+
 function fixture(statistics: Statistics, withIndex = true) {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const insert = sqlite.prepare(
-		"INSERT INTO billing_usage_reservations (id, organization_id, plan_version_id, tedi_id, status, source, provider, model, period_start, period_end, idempotency_key, expires_at, created_at) VALUES (?, ?, 'plan-example', ?, ?, 'tedi', 'example', 'example', '2026-10-20T00:00:00.000Z', '2026-11-20T00:00:00.000Z', ?, ?, ?)",
+		"INSERT INTO billing_usage_reservations (id, organization_id, plan_version_id, tedi_id, status, source, provider, model, period_start, period_end, idempotency_key, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 	);
-	const statuses = ["reserved", "settled", "released", "rejected", "expired"];
-	const add = (id: string, createdAt: string, index = 0) =>
-		insert.run(
-			id,
-			`org-${index % 4}`,
-			index % 3 ? `tedi-${index % 9}` : null,
-			statuses[index % statuses.length]!,
-			id,
-			createdAt,
-			createdAt,
-		);
-	// Three months of admissions in four organizations, oldest 100 days ago
-	// and newest two hours ago, in every status.
-	for (let i = 0; i < 3000; i++)
-		add(
-			`reservation-${i}`,
-			new Date(NOW - 2 * 60 * 60_000 - i * 48 * 60_000).toISOString(),
-			i,
-		);
-	// A row written by the column default, which has no "T" and no zone.
-	add("default-clock", "2026-11-10 08:00:00", 1);
-	// Exactly 30 days before NOW.
-	add("on-the-boundary", new Date(NOW - 30 * DAY).toISOString(), 2);
+	for (const row of reservations()) insert.run(...Object.values(row));
 
 	if (!withIndex) sqlite.exec(`DROP INDEX ${NEWEST}`);
 	// The table held about 172,000 rows on 17 Nov 2026 (what the old read
@@ -188,4 +214,74 @@ it("answers the same on a database that does not have the index yet", async () =
 		expect(await getBillingReservationFreshness(db, nowMs)).toEqual({
 			maxCreatedAt: legacy(nowMs).newest,
 		});
+});
+
+describe("reservation freshness on Postgres", () => {
+	let pg: Awaited<ReturnType<typeof createMigratedPGlite>>;
+	const legacy = async (nowMs: number) =>
+		(
+			await pg.engine.query<{ newest: string | null; total: number }>(
+				LEGACY.replace("?", "$1"),
+				[new Date(nowMs - 30 * DAY).toISOString()],
+			)
+		).rows[0]!;
+	beforeAll(async () => {
+		pg = await createMigratedPGlite();
+		const { db } = pg;
+		await db.insert(coreTable(db, organizations)).values(
+			Array.from({ length: 4 }, (_, i) => ({
+				id: `org-${i}`,
+				name: `Org ${i}`,
+				slug: `org-${i}`,
+			})),
+		);
+		await db.insert(coreTable(db, tedis)).values(
+			Array.from({ length: 9 }, (_, i) => ({
+				id: `tedi-${i}`,
+				organizationId: "org-0",
+				name: `Tedi ${i}`,
+				slug: `tedi-${i}`,
+			})),
+		);
+		await db.insert(coreTable(db, billingPlanVersions)).values({
+			id: "plan-example",
+			planKey: "growth",
+			version: 1,
+			name: "Example",
+			maxTedis: 1,
+			maxCronJobsPerTedi: 1,
+			maxIterationsPerTask: 1,
+			effectiveAt: "2026-01-01T00:00:00.000Z",
+		});
+		await db
+			.insert(coreTable(db, billingUsageReservations))
+			.values(reservations());
+	}, 60_000);
+	afterAll(() => pg?.close());
+
+	it("returns what the table walk returned", async () => {
+		const seen = new Set<string | null>();
+		for (const nowMs of CLOCKS) {
+			const before = await legacy(nowMs);
+			const freshness = await getBillingReservationFreshness(pg.db, nowMs);
+			expect(freshness).toEqual({ maxCreatedAt: before.newest });
+			seen.add(freshness.maxCreatedAt);
+		}
+		expect(seen.has(null)).toBe(true);
+		expect(seen.has(new Date(NOW - 2 * 60 * 60_000).toISOString())).toBe(true);
+	});
+
+	it("includes a reservation created exactly 30 days ago", async () => {
+		const boundary = new Date(NOW - 30 * DAY).toISOString();
+		await pg.engine.query(
+			"DELETE FROM billing_usage_reservations WHERE created_at > $1",
+			[boundary],
+		);
+		expect(await getBillingReservationFreshness(pg.db, NOW)).toEqual({
+			maxCreatedAt: boundary,
+		});
+		expect(await getBillingReservationFreshness(pg.db, NOW + 1)).toEqual({
+			maxCreatedAt: null,
+		});
+	});
 });
