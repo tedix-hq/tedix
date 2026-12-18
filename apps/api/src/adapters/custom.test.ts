@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { CustomAdapter } from "./custom";
+import { transformToLayoutItem } from "./custom-adapter-response";
 
 afterEach(() => {
 	vi.unstubAllGlobals();
@@ -32,5 +33,29 @@ describe("CustomAdapter", () => {
 
 		expect(result.success).toBe(false);
 		expect(fetcher).not.toHaveBeenCalled();
+	});
+});
+
+it("keeps the configured adapter identity alongside mapped metadata", () => {
+	const item = transformToLayoutItem(
+		{
+			id: "item-1",
+			title: "Example item",
+			metadata: {
+				source: "upstream",
+				adapterId: "upstream-adapter",
+				appId: "upstream-app",
+				category: "books",
+			},
+		},
+		{ metadata: "metadata" },
+		{ name: "example", id: "adapter-1", appId: "app-1" },
+	);
+
+	expect(item?.metadata).toEqual({
+		source: "example",
+		adapterId: "adapter-1",
+		appId: "app-1",
+		category: "books",
 	});
 });

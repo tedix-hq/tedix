@@ -325,17 +325,13 @@ export function transformToLayoutItem(
 		}
 	}
 
-	// Store any unmapped metadata
+	const metadata = result.metadata;
 	item.metadata = {
+		...(metadata && typeof metadata === "object" ? metadata : {}),
 		source: source.name,
 		adapterId: source.id,
 		appId: source.appId,
 	};
-
-	// Add any extra fields from result.metadata
-	if (result.metadata && typeof result.metadata === "object") {
-		Object.assign(item.metadata, result.metadata);
-	}
 
 	return item;
 }
