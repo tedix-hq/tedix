@@ -19,6 +19,7 @@ import {
 	RepoNotFoundError,
 	RepoRateLimitError,
 	RepoSecondaryRateLimitError,
+	RepoStaleRevisionError,
 	RepoTimeoutError,
 	RepoUnsafeRefError,
 } from "./repo-errors";
@@ -412,21 +413,48 @@ const SECRET_PAT = ["ghp", "SECRETPAT_MUST_NOT_LEAK_abcdefgh"].join("_");
 	assert.equal(result.code, "invalid_path");
 }
 
-// 3h. Unknown error → repo_commit_failed
+// 3h. A stale revision failure keeps its code without returning the thrown text
 {
+	const failure = new RepoStaleRevisionError();
+	failure.message = "Unexpected GitHub response for refs/heads/private";
 	const deps: RepoCommitDeps = {
 		decryptPat: async () => SECRET_PAT,
 		commitRepoChanges: async () => {
-			throw new Error("some unexpected error");
+			throw failure;
 		},
 		openPullRequest: async () => {
 			throw new Error("unreachable");
 		},
 	};
 	const result = await executeRepoCommitFromLedger({ deps, row: VALID_ROW });
-	assert.ok(!result.ok);
-	if (result.ok) throw new Error("unreachable");
-	assert.equal(result.code, "repo_commit_failed");
+	assert.deepEqual(result, {
+		ok: false,
+		error:
+			"Update the checkout, resolve conflicts, and propose the commit again",
+		code: "repo_revision_stale",
+	});
+}
+
+// An unknown PR failure also returns a safe result
+{
+	const result = await executeRepoCommitFromLedger({
+		deps: {
+			decryptPat: async () => SECRET_PAT,
+			commitRepoChanges: async () => ({
+				commitSha: "sha123",
+				branchRef: "refs/heads/feat/work",
+			}),
+			openPullRequest: async () => {
+				throw new Error("Unexpected GitHub response for refs/heads/private");
+			},
+		},
+		row: { ...VALID_ROW, openPr: true, prBase: "main" },
+	});
+	assert.deepEqual(result, {
+		ok: false,
+		error: "Commit operation failed",
+		code: "repo_commit_failed",
+	});
 }
 
 // 3i. decryptPat returns null → no_github_pat

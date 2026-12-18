@@ -307,16 +307,7 @@ export async function executeRepoCommitFromLedger(args: {
 		console.warn("[repo_commit_execute] error", {
 			exception: exceptionTopology(err),
 		});
-		const _m = mapRepoError(err);
-		return _m.ok
-			? _m
-			: {
-					..._m,
-					detail: {
-						..._m.detail,
-						raw: err instanceof Error ? err.message : String(err),
-					},
-				};
+		return mapRepoError(err);
 	}
 
 	// Open PR if requested
@@ -342,16 +333,7 @@ export async function executeRepoCommitFromLedger(args: {
 			console.warn("[repo_commit_execute] error", {
 				exception: exceptionTopology(err),
 			});
-			const _m = mapRepoError(err);
-			return _m.ok
-				? _m
-				: {
-						..._m,
-						detail: {
-							..._m.detail,
-							raw: err instanceof Error ? err.message : String(err),
-						},
-					};
+			return mapRepoError(err);
 		}
 	}
 
@@ -362,10 +344,16 @@ export async function executeRepoCommitFromLedger(args: {
 	};
 }
 
-/** Map a repo-api error to a safe structured code. Never exposes err.message verbatim. */
+/** Map a repo-api error without using the thrown message. */
 function mapRepoError(err: unknown): RepoCommitExecuteResult {
-	if (err instanceof RepoStaleRevisionError)
-		return { ok: false, error: err.message, code: "repo_revision_stale" };
+	if (err instanceof RepoStaleRevisionError) {
+		return {
+			ok: false,
+			error:
+				"Update the checkout, resolve conflicts, and propose the commit again",
+			code: "repo_revision_stale",
+		};
+	}
 	if (err instanceof RepoNotFoundError) {
 		return {
 			ok: false,
