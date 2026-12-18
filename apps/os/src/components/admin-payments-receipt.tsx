@@ -57,7 +57,7 @@ function JsonBlock({
 	return (
 		<div className="space-y-2">
 			<Text weight="medium">{title}</Text>
-			<pre className="max-h-56 overflow-auto rounded-lg bg-kumo-fill p-3 text-xs">
+			<pre className="max-h-56 overflow-auto rounded-lg bg-kumo-fill p-3 type-tedix-caption">
 				{value ? JSON.stringify(value, null, 2) : "null"}
 			</pre>
 		</div>

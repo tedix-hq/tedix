@@ -69,18 +69,24 @@ export function DataResidencyApp() {
 				/>
 			) : policy.data ? (
 				<>
-					<dl className="grid gap-3 text-sm">
+					<dl className="grid gap-3">
 						<div>
-							<dt className="font-medium">Model data residency</dt>
-							<dd>{policy.data.mode === "eu" ? "EU only" : "Unrestricted"}</dd>
+							<dt className="type-tedix-label font-medium">
+								Model data residency
+							</dt>
+							<dd className="type-tedix-body">
+								{policy.data.mode === "eu" ? "EU only" : "Unrestricted"}
+							</dd>
 						</div>
 						<div>
-							<dt className="font-medium">
+							<dt className="type-tedix-label font-medium">
 								{policy.data.mode === "eu"
 									? "Allowed providers"
 									: "Allowed providers in the residency catalog"}
 							</dt>
-							<dd>{allowedProvidersText(policy.data)}</dd>
+							<dd className="type-tedix-body">
+								{allowedProvidersText(policy.data)}
+							</dd>
 						</div>
 					</dl>
 					<SectionDescription>

@@ -16,6 +16,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/kumo/table";
+import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osQuery } from "@/lib/os-query-options";
 import { absoluteTime, relativeTime } from "@/lib/time";
@@ -88,7 +89,9 @@ export function AdminScheduleHealth() {
 							<TableRow key={job.id}>
 								<TableCell>
 									{job.id}
-									<div className="text-xs text-kumo-subtle">{job.cron}</div>
+									<Text role="caption" tone="secondary">
+										{job.cron}
+									</Text>
 								</TableCell>
 								<TableCell>
 									<Badge variant={STATE_VARIANT[job.state] ?? "secondary"}>
