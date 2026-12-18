@@ -230,6 +230,7 @@ export async function syncSnapshotBatch(
 			bulkSyncCatalogAppsFromStore(db, items, {
 				allowCreate: true,
 				feedKey: env.CATALOG_FEED_NAME,
+				assetBaseUrl: env.ASSETS_URL,
 			}),
 	});
 	if (outcome.failed)

@@ -203,6 +203,7 @@ export async function processAndSyncFileBatch(
 		try {
 			const result = await bulkSyncCatalogAppsFromStore(db, batch, {
 				allowCreate,
+				assetBaseUrl: env.ASSETS_URL,
 			});
 			totalInserted += result.inserted;
 			totalUpdated += result.updated;
@@ -396,7 +397,9 @@ export async function processAndSyncUploadData(
 
 	for (const batch of batches) {
 		try {
-			const result = await bulkSyncCatalogAppsFromStore(db, batch);
+			const result = await bulkSyncCatalogAppsFromStore(db, batch, {
+				assetBaseUrl: env.ASSETS_URL,
+			});
 			totalInserted += result.inserted;
 			totalUpdated += result.updated;
 			syncErrors.push(...result.errors);

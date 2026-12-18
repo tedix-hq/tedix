@@ -182,6 +182,8 @@ export interface SyncCatalogAppOptions {
 	/** The catalog feed's `rawData` key and `snapshotFeed` value
 	 * (`CATALOG_FEED_NAME`); without it, feed-specific merging is skipped. */
 	feedKey?: string;
+	/** The installation's trusted public asset base (`ASSETS_URL`). */
+	assetBaseUrl?: string;
 }
 
 /**
@@ -332,6 +334,8 @@ export async function syncCatalogAppFromStore(
 			.set({ lastSyncedAt: now, updatedAt: catalogNow(db) })
 			.where(eq(appCatalog.id, existingApp.id));
 	} else if (existingApp) {
+		const isHostedAsset = (url: unknown) =>
+			isTedixCatalogAssetUrl(url, options.assetBaseUrl);
 		const isUsableLogo = (url: unknown) =>
 			typeof url === "string" &&
 			(url.startsWith("data:") ||
@@ -340,14 +344,13 @@ export async function syncCatalogAppFromStore(
 
 		const shouldClearExistingLogo =
 			incomingLogoRepairFailed(input.rawData) &&
-			isExternalCatalogLogoUrl(existingApp.logoUrl);
+			isExternalCatalogLogoUrl(existingApp.logoUrl, options.assetBaseUrl);
 
 		const nextLogoUrl =
 			input.logoUrl &&
 			(!isUsableLogo(existingApp.logoUrl) ||
 				existingApp.logoUrl == null ||
-				(isTedixCatalogAssetUrl(input.logoUrl) &&
-					!isTedixCatalogAssetUrl(existingApp.logoUrl)))
+				(isHostedAsset(input.logoUrl) && !isHostedAsset(existingApp.logoUrl)))
 				? input.logoUrl
 				: shouldClearExistingLogo
 					? null
@@ -357,8 +360,8 @@ export async function syncCatalogAppFromStore(
 			input.logoUrlDark &&
 			(!isUsableLogo(existingApp.logoUrlDark) ||
 				existingApp.logoUrlDark == null ||
-				(isTedixCatalogAssetUrl(input.logoUrlDark) &&
-					!isTedixCatalogAssetUrl(existingApp.logoUrlDark)))
+				(isHostedAsset(input.logoUrlDark) &&
+					!isHostedAsset(existingApp.logoUrlDark)))
 				? input.logoUrlDark
 				: existingApp.logoUrlDark;
 
@@ -367,8 +370,8 @@ export async function syncCatalogAppFromStore(
 				? existingApp.screenshots &&
 					existingApp.screenshots.length > 0 &&
 					!(
-						input.screenshots.some(isTedixCatalogAssetUrl) &&
-						!existingApp.screenshots.some(isTedixCatalogAssetUrl)
+						input.screenshots.some(isHostedAsset) &&
+						!existingApp.screenshots.some(isHostedAsset)
 					)
 					? existingApp.screenshots
 					: input.screenshots
@@ -582,6 +585,7 @@ export async function syncCatalogAppFromStore(
 				richContent: mergeRichContent(
 					existingApp.richContent,
 					input.richContent,
+					options.assetBaseUrl,
 				),
 				rawData: mergeCatalogRawData(existingApp.rawData, input.rawData),
 				lastSyncedAt: now,

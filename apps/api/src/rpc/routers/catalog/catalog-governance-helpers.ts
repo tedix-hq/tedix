@@ -109,36 +109,40 @@ export const createTenantOpenApiMcpAppProcedure =
 			let catalogApp = existingCatalog;
 			let catalogCreated = false;
 			if (!catalogApp && !dryRun) {
-				const syncResult = await syncCatalogAppFromStore(db, {
-					source: "tedi",
-					sourceAppId: `tenant-openapi:${orgId}:${appSlug}`,
-					name: input.name,
-					description: input.description ?? null,
-					modelDescription: input.description ?? null,
-					baseUrl: null,
-					connectorType: "MCP",
-					distributionChannel: "INDIVIDUAL",
-					developerType: "TRUSTED_PARTNER",
-					status: "ENABLED",
-					category: input.category ?? null,
-					developer: input.developer ?? organization?.name ?? null,
-					website: input.website ?? null,
-					logoUrl: input.logoUrl ?? null,
-					isDiscoverable: input.catalogDiscoverable ?? false,
-					reviewStatus: "RELEASED",
-					hasWrites: true,
-					hasSync: true,
-					authTypes: effectiveConnectionProviderId ? ["API_KEY"] : ["NONE"],
-					rawData: toJsonRecord({
-						tenantOpenApi: {
-							organizationId: orgId,
-							appSlug,
-							targetAggregatorSlug: targetAggregator.slug,
-							connectionProviderId: effectiveConnectionProviderId,
-							createdBy: context.user?.sub ?? context.authType,
-						},
-					}),
-				});
+				const syncResult = await syncCatalogAppFromStore(
+					db,
+					{
+						source: "tedi",
+						sourceAppId: `tenant-openapi:${orgId}:${appSlug}`,
+						name: input.name,
+						description: input.description ?? null,
+						modelDescription: input.description ?? null,
+						baseUrl: null,
+						connectorType: "MCP",
+						distributionChannel: "INDIVIDUAL",
+						developerType: "TRUSTED_PARTNER",
+						status: "ENABLED",
+						category: input.category ?? null,
+						developer: input.developer ?? organization?.name ?? null,
+						website: input.website ?? null,
+						logoUrl: input.logoUrl ?? null,
+						isDiscoverable: input.catalogDiscoverable ?? false,
+						reviewStatus: "RELEASED",
+						hasWrites: true,
+						hasSync: true,
+						authTypes: effectiveConnectionProviderId ? ["API_KEY"] : ["NONE"],
+						rawData: toJsonRecord({
+							tenantOpenApi: {
+								organizationId: orgId,
+								appSlug,
+								targetAggregatorSlug: targetAggregator.slug,
+								connectionProviderId: effectiveConnectionProviderId,
+								createdBy: context.user?.sub ?? context.authType,
+							},
+						}),
+					},
+					{ assetBaseUrl: context.env.ASSETS_URL },
+				);
 				if (!syncResult) {
 					throw createError(
 						ErrorCodes.INTERNAL_SERVER_ERROR,

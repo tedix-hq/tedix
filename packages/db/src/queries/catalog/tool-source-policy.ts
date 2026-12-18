@@ -500,19 +500,34 @@ export type RichContent = {
 	}> | null;
 };
 
-export function isTedixCatalogAssetUrl(url: unknown): boolean {
-	return (
-		typeof url === "string" &&
-		url.includes("/app_catalog/") &&
-		(url.includes("r2.dev/") || url.includes("tedix"))
-	);
+export function isTedixCatalogAssetUrl(
+	url: unknown,
+	assetBaseUrl?: string,
+): boolean {
+	if (typeof url !== "string" || !assetBaseUrl) return false;
+	try {
+		const asset = new URL(url);
+		const base = new URL(assetBaseUrl);
+		return (
+			(asset.protocol === "https:" || asset.protocol === "http:") &&
+			asset.origin === base.origin &&
+			asset.pathname.startsWith(
+				`${base.pathname.replace(/\/$/, "")}/app_catalog/`,
+			)
+		);
+	} catch {
+		return false;
+	}
 }
 
-export function isExternalCatalogLogoUrl(url: unknown): boolean {
+export function isExternalCatalogLogoUrl(
+	url: unknown,
+	assetBaseUrl?: string,
+): boolean {
 	return (
 		typeof url === "string" &&
 		/^https?:\/\//i.test(url.trim()) &&
-		!isTedixCatalogAssetUrl(url)
+		!isTedixCatalogAssetUrl(url, assetBaseUrl)
 	);
 }
 
@@ -553,6 +568,7 @@ export function normalizeRichContent(
 export function mergeRichContent(
 	existing: RichContent | null | undefined,
 	incoming: RichContent | null | undefined,
+	assetBaseUrl?: string,
 ): RichContent | null {
 	if (!incoming && !existing) return null;
 	if (!incoming) return existing ?? null;
@@ -572,8 +588,8 @@ export function mergeRichContent(
 				? incoming.enrichmentError
 				: existing.enrichmentError,
 		screenshotUrl:
-			isTedixCatalogAssetUrl(incoming.screenshotUrl) &&
-			!isTedixCatalogAssetUrl(existing.screenshotUrl)
+			isTedixCatalogAssetUrl(incoming.screenshotUrl, assetBaseUrl) &&
+			!isTedixCatalogAssetUrl(existing.screenshotUrl, assetBaseUrl)
 				? incoming.screenshotUrl
 				: (existing.screenshotUrl ?? incoming.screenshotUrl),
 		enrichedDescription:

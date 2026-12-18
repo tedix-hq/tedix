@@ -1,4 +1,5 @@
 import { sha256Hex } from "@tedix/worker-kit/crypto";
+import { isTedixCatalogAssetUrl } from "@tedix/db/queries/catalog/tool-source-policy";
 import type { SyncCatalogAppInput } from "@tedix/db/queries/catalog/upsert-sync";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
@@ -24,14 +25,6 @@ type NormalizedCatalogAsset = {
 
 function assetsBaseUrl(env: CloudflareEnv): string {
 	return resolveAssetsBaseUrl(env);
-}
-
-function isTedixCatalogAsset(
-	env: CloudflareEnv,
-	url: string | null | undefined,
-): boolean {
-	if (!url) return false;
-	return url.startsWith(`${assetsBaseUrl(env)}/app_catalog/`);
 }
 
 function safeAssetSegment(value: string): string {
@@ -121,7 +114,7 @@ async function copyCatalogAssetToR2(
 	if (!sourceUrl) return { url: null, normalized: false, status: "missing" };
 	const trimmed = sourceUrl.trim();
 	if (!trimmed) return { url: null, normalized: false, status: "missing" };
-	if (isTedixCatalogAsset(env, trimmed)) {
+	if (isTedixCatalogAssetUrl(trimmed, assetsBaseUrl(env))) {
 		return { url: trimmed, normalized: true, status: "already_normalized" };
 	}
 	const existing = stored.copies.get(keyBase);

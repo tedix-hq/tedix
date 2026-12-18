@@ -4,8 +4,11 @@ import {
 	inferCatalogConnectionScope,
 	inferExternalToolAnnotations,
 	inferExternalToolOutputSchema,
+	isExternalCatalogLogoUrl,
+	isTedixCatalogAssetUrl,
 	isTedixHostedMcpEndpoint,
 	mcpToolOutputSchema,
+	mergeRichContent,
 	normalizeMcpInputSchema,
 	normalizeMcpOutputSchema,
 	normalizeToolIcons,
@@ -25,6 +28,50 @@ const appToolRow = (row: {
 
 const catalogApp = (authTypes: string[] | null) =>
 	({ authTypes }) as Pick<CatalogApp, "authTypes">;
+
+describe("catalog asset URLs", () => {
+	const assetBaseUrl = "https://assets.example/catalog-assets";
+	const hostedAsset = `${assetBaseUrl}/app_catalog/logo.png`;
+	const externalAsset = "https://evil.example/app_catalog/tedix.png";
+
+	it("requires the configured origin and catalog path", () => {
+		expect(isTedixCatalogAssetUrl(hostedAsset, assetBaseUrl)).toBe(true);
+		const bucketBase = "https://pub-example.r2.dev";
+		expect(
+			isTedixCatalogAssetUrl(`${bucketBase}/app_catalog/logo.png`, bucketBase),
+		).toBe(true);
+		expect(isTedixCatalogAssetUrl(externalAsset, assetBaseUrl)).toBe(false);
+		expect(
+			isTedixCatalogAssetUrl(
+				`${bucketBase}/app_catalog/logo.png`,
+				assetBaseUrl,
+			),
+		).toBe(false);
+		expect(
+			isTedixCatalogAssetUrl(
+				`${assetBaseUrl}/?path=/app_catalog/logo.png`,
+				assetBaseUrl,
+			),
+		).toBe(false);
+		expect(isTedixCatalogAssetUrl("/app_catalog/logo.png", assetBaseUrl)).toBe(
+			false,
+		);
+	});
+
+	it("keeps the stored screenshot unless the incoming screenshot is hosted", () => {
+		const existing = { screenshotUrl: "https://source.example/logo.png" };
+		expect(
+			mergeRichContent(existing, { screenshotUrl: externalAsset }, assetBaseUrl)
+				?.screenshotUrl,
+		).toBe(existing.screenshotUrl);
+		expect(
+			mergeRichContent(existing, { screenshotUrl: hostedAsset }, assetBaseUrl)
+				?.screenshotUrl,
+		).toBe(hostedAsset);
+		expect(isExternalCatalogLogoUrl(externalAsset, assetBaseUrl)).toBe(true);
+		expect(isExternalCatalogLogoUrl(hostedAsset, assetBaseUrl)).toBe(false);
+	});
+});
 
 describe("inferCatalogConnectionScope", () => {
 	it("prefers the explicit scope, then the fallback", () => {

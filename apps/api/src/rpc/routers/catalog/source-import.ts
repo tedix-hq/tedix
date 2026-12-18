@@ -70,7 +70,7 @@ export const createFromEndpointCatalog = fleetCatalogOs.createFromEndpoint
 						},
 					},
 				},
-				{ definitionImport: true },
+				{ definitionImport: true, assetBaseUrl: context.env.ASSETS_URL },
 			);
 			if (!result) {
 				throw baseErrorConstructors.CONFLICT({
@@ -260,36 +260,40 @@ export const createFromEndpointCatalog = fleetCatalogOs.createFromEndpoint
 		const now = new Date().toISOString();
 
 		// 2. Upsert via syncCatalogAppFromStore (handles dedup by endpoint hash)
-		const syncResult = await syncCatalogAppFromStore(db, {
-			source: "official",
-			sourceAppId: mcpEndpointUrl,
-			name: serverName,
-			description: description || serverInfo?.instructions || undefined,
-			modelDescription: serverInfo?.instructions || undefined,
-			baseUrl: mcpEndpointUrl,
-			connectorType: "MCP",
-			distributionChannel: "INDIVIDUAL",
-			developerType: "THIRD_PARTY",
-			status: "ENABLED",
-			category: category || undefined,
-			developer: developer || undefined,
-			website: website || undefined,
-			logoUrl: logoUrl || undefined,
-			isDiscoverable: true,
-			reviewStatus: "RELEASED",
-			authTypes: authType ? [authType] : ["NONE"],
-			version: serverInfo?.version || undefined,
-			rawData: toJsonRecord({
-				serverInfo: {
-					name: serverInfo?.name,
-					version: serverInfo?.version,
-					protocolVersion: serverInfo?.protocolVersion,
-					capabilities: serverInfo?.capabilities,
-				},
-				submittedAt: now,
-				submittedBy: context.user?.sub || "system",
-			}),
-		});
+		const syncResult = await syncCatalogAppFromStore(
+			db,
+			{
+				source: "official",
+				sourceAppId: mcpEndpointUrl,
+				name: serverName,
+				description: description || serverInfo?.instructions || undefined,
+				modelDescription: serverInfo?.instructions || undefined,
+				baseUrl: mcpEndpointUrl,
+				connectorType: "MCP",
+				distributionChannel: "INDIVIDUAL",
+				developerType: "THIRD_PARTY",
+				status: "ENABLED",
+				category: category || undefined,
+				developer: developer || undefined,
+				website: website || undefined,
+				logoUrl: logoUrl || undefined,
+				isDiscoverable: true,
+				reviewStatus: "RELEASED",
+				authTypes: authType ? [authType] : ["NONE"],
+				version: serverInfo?.version || undefined,
+				rawData: toJsonRecord({
+					serverInfo: {
+						name: serverInfo?.name,
+						version: serverInfo?.version,
+						protocolVersion: serverInfo?.protocolVersion,
+						capabilities: serverInfo?.capabilities,
+					},
+					submittedAt: now,
+					submittedBy: context.user?.sub || "system",
+				}),
+			},
+			{ assetBaseUrl: context.env.ASSETS_URL },
+		);
 		if (!syncResult) {
 			throw baseErrorConstructors.INTERNAL_SERVER_ERROR({
 				message: "Failed to create catalog entry",
