@@ -66,6 +66,9 @@ export interface ChangeRecordQuery extends LedgerQuery {
 	until?: string;
 }
 
+const LEDGER_PAGE_LIMIT = 1_000;
+const LEDGER_EXPORT_LIMIT = 10_000;
+
 interface LedgerRow {
 	sequence: number;
 	id: string;
@@ -204,7 +207,7 @@ export class SqlAccountabilityAdapter implements AccountabilityAdapter {
 			params.push(query.afterSequence);
 		}
 		const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
-		const limit = Math.min(Math.max(query.limit ?? 100, 1), 1_000);
+		const limit = Math.min(Math.max(query.limit ?? 100, 1), LEDGER_PAGE_LIMIT);
 		return this.storage
 			.exec<LedgerRow>(
 				`SELECT sequence, id, recorded_at, record, record_digest, chain_hash FROM change_records ${where} ORDER BY sequence ASC LIMIT ?`,
@@ -231,9 +234,25 @@ export class SqlAccountabilityAdapter implements AccountabilityAdapter {
 	}
 
 	async export() {
+		const exportedAt = new Date().toISOString();
+		const records: SealedChangeRecord[] = [];
+		let afterSequence: number | undefined;
+		while (records.length < LEDGER_EXPORT_LIMIT) {
+			const limit = Math.min(
+				LEDGER_PAGE_LIMIT,
+				LEDGER_EXPORT_LIMIT - records.length,
+			);
+			const page = await this.list({ afterSequence, limit });
+			records.push(...page);
+			if (page.length < limit) return { exportedAt, records, truncated: false };
+			afterSequence = page.at(-1)!.sequence;
+		}
+
 		return {
-			exportedAt: new Date().toISOString(),
-			records: await this.list({ limit: 1_000 }),
+			exportedAt,
+			records,
+			truncated: true,
+			lastSequence: afterSequence,
 		};
 	}
 }

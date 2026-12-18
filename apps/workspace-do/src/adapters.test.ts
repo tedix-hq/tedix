@@ -67,7 +67,8 @@ test("a workspace ledger export verifies with the gateway's verifyChain, rows fr
 	});
 	await Promise.all([ledger.append(input), ledger.append(input)]);
 
-	const records = await ledger.list();
+	const { records, truncated } = await ledger.export();
+	expect(truncated).toBe(false);
 	expect(records.map((r) => r.sequence)).toEqual([1, 2, 3]);
 	expect(records[2]).toMatchObject({
 		schemaVersion: 2,
@@ -84,6 +85,45 @@ test("a workspace ledger export verifies with the gateway's verifyChain, rows fr
 		await verifyChain({ records: tampered, checkpoints: [], publicKey: null }),
 	).toMatchObject({ ok: false, reason: "digest", sequence: 2 });
 });
+
+test.each([
+	{ count: 1_500, exportedCount: 1_500, truncated: false },
+	{ count: 10_001, exportedCount: 10_000, truncated: true },
+])(
+	"workspace ledger export of $count records reports when it reaches the cap",
+	async ({ count, exportedCount, truncated }) => {
+		const storage = memoryStorage();
+		const ledger = new SqlAccountabilityAdapter(storage);
+		const recordedAt = "2026-11-01T00:00:00.000Z";
+		for (let index = 1; index <= count; index++) {
+			const sequence = index * 2;
+			const id = `record-${sequence}`;
+			const record = { ...input, id, sequence, recordedAt };
+			storage.run(
+				"INSERT INTO change_records (sequence, id, recorded_at, resource, operation, actor_id, outcome, record) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+				sequence,
+				id,
+				recordedAt,
+				record.resource,
+				record.operation,
+				record.actor.id,
+				record.outcome,
+				JSON.stringify(record),
+			);
+		}
+
+		const result = await ledger.export();
+		expect(result.truncated).toBe(truncated);
+		expect(result.records.map(({ sequence }) => sequence)).toEqual(
+			Array.from({ length: exportedCount }, (_, index) => (index + 1) * 2),
+		);
+		expect(result.lastSequence).toBe(truncated ? exportedCount * 2 : undefined);
+		if (truncated) {
+			const rest = await ledger.list({ afterSequence: result.lastSequence });
+			expect(rest.map(({ sequence }) => sequence)).toEqual([count * 2]);
+		}
+	},
+);
 
 describe("the gate stages a person's file and Work writes in the asking modes", () => {
 	const gate = (

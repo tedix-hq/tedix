@@ -340,8 +340,15 @@ export interface AccountabilityAdapter {
 	append(record: ChangeRecordInput): Promise<ChangeRecord>;
 	list(query?: LedgerQuery): Promise<ChangeRecord[]>;
 	get(id: string): Promise<ChangeRecord | null>;
-	/** Every row, oldest first, as a portable JSON document. */
-	export(): Promise<{ exportedAt: string; records: ChangeRecord[] }>;
+	/** Rows oldest first as a portable JSON document. */
+	export(): Promise<{
+		exportedAt: string;
+		records: ChangeRecord[];
+		/** True when the export reached its cap and more rows may remain. */
+		truncated?: boolean;
+		/** When truncated, pass this as `afterSequence` to `list` to continue. */
+		lastSequence?: number;
+	}>;
 }
 
 export type MemoryReviewState = "pending" | "approved" | "rejected";
