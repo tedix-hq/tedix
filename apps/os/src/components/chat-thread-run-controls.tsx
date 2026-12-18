@@ -331,6 +331,7 @@ export function useChatThreadSend({
 		mutationFn: (input: DirectReadRequest) =>
 			osDirectReadApi.kernelRuntime.executeReadOnlyTool(input),
 		onSuccess: (output, variables) => {
+			if (!isCurrentSend(variables.conversationId)) return;
 			setMessages(
 				mergeHomeMessages(cacheRef.current, [
 					output.requestMessage,
@@ -358,11 +359,15 @@ export function useChatThreadSend({
 				onConversationCreated?.(variables.conversationId, workspaceId);
 			}
 		},
-		onError: (error) => {
+		onError: (error, variables) => {
+			if (!isCurrentSend(variables.conversationId)) return;
 			setSendError(error);
 			setSendErrorUnknown(isUnknownSendOutcome(error));
 		},
-		onSettled: () => composerRef.current?.focus(),
+		onSettled: (_output, _error, variables) => {
+			if (!isCurrentSend(variables.conversationId)) return;
+			composerRef.current?.focus();
+		},
 	});
 
 	const startDirectRead = useCallback(
