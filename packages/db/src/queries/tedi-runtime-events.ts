@@ -20,6 +20,7 @@ import { findLogArchiveRow } from "../utils/log-archive";
 import {
 	compareCreatedAtId,
 	mergeLogStoreRows,
+	readFilteredArchiveRows,
 	readLogStores,
 	readLogStoresAndArchives,
 } from "../utils/log-store";
@@ -151,19 +152,20 @@ export async function listTediRuntimeEventsForRouter(
 			to: input.before?.createdAt,
 			from: input.since,
 			signal: input.signal,
-			readArchive: async (source) => {
-				const page = await source.readPage<TediRuntimeEventRow>({
-					table: "tedi_runtime_events",
-					ownerId: input.organizationId,
-					from: input.since,
-					to: input.before?.createdAt,
-					cursor: input.before
-						? `${input.before.createdAt}\u0000${input.before.id}`
-						: undefined,
-					limit,
-					order: input.order ?? "desc",
-				});
-				return page.rows.filter(
+			readArchive: (source) =>
+				readFilteredArchiveRows<TediRuntimeEventRow>(
+					source,
+					{
+						table: "tedi_runtime_events",
+						ownerId: input.organizationId,
+						from: input.since,
+						to: input.before?.createdAt,
+						cursor: input.before
+							? `${input.before.createdAt}\u0000${input.before.id}`
+							: undefined,
+						limit,
+						order: input.order ?? "desc",
+					},
 					(row) =>
 						row.tediId === input.tediId &&
 						(!input.conversationId ||
@@ -173,8 +175,8 @@ export async function listTediRuntimeEventsForRouter(
 							(row.runId !== null && input.runIds.includes(row.runId))) &&
 						(!input.kind || row.kind === input.kind) &&
 						(!input.kinds || input.kinds.includes(row.kind)),
-				);
-			},
+					input.signal,
+				),
 		},
 	);
 	if (pages)

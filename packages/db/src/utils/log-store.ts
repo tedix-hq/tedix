@@ -14,7 +14,7 @@
 
 import { getLogStores, type LogStores } from "../client";
 import { readLogPartition } from "../queries/log-partitions";
-import type { LogArchiveSource } from "./log-archive";
+import type { LogArchiveReadRequest, LogArchiveSource } from "./log-archive";
 
 export interface ReadLogStoresOptions {
 	from?: string;
@@ -96,6 +96,42 @@ export async function readLogStoresAndArchives<T>(
 		archives.map((source) => options.readArchive(source)),
 	);
 	return [...(pages ?? []), ...archivePages];
+}
+
+/** Fill one source's contribution before the merged reader applies its offset. */
+export async function readFilteredArchiveRows<T extends { id: string }>(
+	source: LogArchiveSource,
+	request: LogArchiveReadRequest,
+	matches: (row: T) => boolean,
+	signal?: AbortSignal,
+): Promise<T[]> {
+	const rows: T[] = [];
+	const seen = new Set<string>();
+	let cursor = request.cursor;
+	// Try a small read first, then batch sparse matches to avoid one archive
+	// read per row for queries with a small limit.
+	let pageSize = Math.min(request.limit, 1000);
+	while (rows.length < request.limit) {
+		signal?.throwIfAborted();
+		const page = await source.readPage<T>({
+			...request,
+			cursor,
+			limit: pageSize,
+		});
+		signal?.throwIfAborted();
+		for (const row of page.rows) {
+			if (!matches(row) || seen.has(row.id)) continue;
+			seen.add(row.id);
+			rows.push(row);
+			if (rows.length >= request.limit) return rows;
+		}
+		if (!page.hasMore) break;
+		if (!page.nextCursor || page.nextCursor === cursor)
+			throw new Error("Archive page did not advance its cursor");
+		cursor = page.nextCursor;
+		pageSize = 1000;
+	}
+	return rows;
 }
 
 export interface MergeLogStoreRowsOptions<T> {

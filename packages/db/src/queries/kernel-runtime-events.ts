@@ -38,6 +38,7 @@ import {
 import {
 	compareCreatedAtId,
 	mergeLogStoreRows,
+	readFilteredArchiveRows,
 	readLogStores,
 	readLogStoresAndArchives,
 } from "../utils/log-store";
@@ -230,55 +231,59 @@ export async function listKernelRuntimeEvents(
 			to: input.createdBefore,
 			readArchive: async (source) => {
 				if (!input.organizationId) return [];
-				const page = await source.readPage<KernelRuntimeEvent>({
-					table: "kernel_runtime_events",
-					ownerId: input.organizationId,
-					to: input.createdBefore,
-					limit:
-						input.limit === undefined
-							? 1000
-							: input.limit + (input.offset ?? 0),
-					order: input.order ?? "desc",
-				});
 				const needle = input.messageSearch?.query.toLowerCase();
-				return page.rows.filter((row) => {
-					if (
-						input.conversationId &&
-						row.conversationId !== input.conversationId
-					)
-						return false;
-					if (input.runId && row.runId !== input.runId) return false;
-					if (input.runIdNull && row.runId !== null) return false;
-					if (input.id && row.id !== input.id) return false;
-					if (input.kind && row.kind !== input.kind) return false;
-					if (input.kinds && !input.kinds.includes(row.kind)) return false;
-					if (input.createdBefore && row.createdAt >= input.createdBefore)
-						return false;
-					if (input.messageSearch) {
+				const archiveLimit = (input.limit ?? 1000) + (input.offset ?? 0);
+				return readFilteredArchiveRows<KernelRuntimeEvent>(
+					source,
+					{
+						table: "kernel_runtime_events",
+						ownerId: input.organizationId,
+						to: input.createdBefore,
+						limit: input.id ? Math.min(archiveLimit, 1) : archiveLimit,
+						order: input.order ?? "desc",
+					},
+					(row) => {
 						if (
-							!row.conversationId ||
-							!input.messageSearch.conversationIds.includes(row.conversationId)
+							input.conversationId &&
+							row.conversationId !== input.conversationId
 						)
 							return false;
-						const payload =
-							row.payload && typeof row.payload === "object"
-								? (row.payload as Record<string, unknown>)
-								: null;
-						const message =
-							payload?.message && typeof payload.message === "object"
-								? (payload.message as Record<string, unknown>)
-								: null;
-						const text = String(
-							row.delta ??
-								payload?.content ??
-								payload?.text ??
-								message?.content ??
-								"",
-						).toLowerCase();
-						if (needle && !text.includes(needle)) return false;
-					}
-					return true;
-				});
+						if (input.runId && row.runId !== input.runId) return false;
+						if (!input.runId && input.runIdNull && row.runId !== null)
+							return false;
+						if (input.id && row.id !== input.id) return false;
+						if (input.kind && row.kind !== input.kind) return false;
+						if (input.kinds && !input.kinds.includes(row.kind)) return false;
+						if (input.createdBefore && row.createdAt >= input.createdBefore)
+							return false;
+						if (input.messageSearch) {
+							if (
+								!row.conversationId ||
+								!input.messageSearch.conversationIds.includes(
+									row.conversationId,
+								)
+							)
+								return false;
+							const payload =
+								row.payload && typeof row.payload === "object"
+									? (row.payload as Record<string, unknown>)
+									: null;
+							const message =
+								payload?.message && typeof payload.message === "object"
+									? (payload.message as Record<string, unknown>)
+									: null;
+							const text = String(
+								row.delta ??
+									payload?.content ??
+									payload?.text ??
+									message?.content ??
+									"",
+							).toLowerCase();
+							if (needle && !text.includes(needle)) return false;
+						}
+						return true;
+					},
+				);
 			},
 		},
 	);

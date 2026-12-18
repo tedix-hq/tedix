@@ -188,6 +188,99 @@ describe("merged runtime event reads", () => {
 		expect(kernel.map((row) => row.id)).toEqual(["k2", "k3"]);
 	});
 
+	it("fills a tedi archive page with matching events before the requested cursor", async () => {
+		const main = store();
+		const createdAt = "2026-09-01T00:00:00.000Z";
+		const match = {
+			createdAt,
+			tediId: TEDI,
+			conversationId: "conv-1",
+			runId: "run-1",
+			kind: "message.completed",
+		};
+		const archive = {
+			listPartitions: async () => [],
+			receipt: async () => null,
+			readPage: async <T>({ cursor }: LogArchiveReadRequest) =>
+				cursor === `${createdAt}\u0000z`
+					? {
+							rows: [
+								{ ...match, id: "e", tediId: "other-tedi" },
+								{ ...match, id: "d", runId: "other-run" },
+							] as T[],
+							nextCursor: "next-archive-page",
+							hasMore: true,
+						}
+					: {
+							rows: [
+								{ ...match, id: "c" },
+								{ ...match, id: "b", kind: "run.started" },
+								{ ...match, id: "a" },
+							] as T[],
+							hasMore: false,
+						},
+		};
+		const readPage = vi.spyOn(archive, "readPage");
+		configureLogStore(main.db, {}, [archive]);
+		const rows = await listTediRuntimeEventsForRouter(main.db, {
+			organizationId: ORG,
+			tediId: TEDI,
+			conversationId: "conv-1",
+			runIds: ["run-1"],
+			kinds: ["message.completed"],
+			before: { createdAt, id: "z" },
+			since: createdAt,
+			order: "desc",
+			limit: 2,
+		});
+		expect(rows.map((row) => row.id)).toEqual(["c", "a"]);
+		expect(readPage).toHaveBeenNthCalledWith(
+			2,
+			expect.objectContaining({
+				cursor: "next-archive-page",
+				ownerId: ORG,
+				from: createdAt,
+				to: createdAt,
+				order: "desc",
+			}),
+		);
+	});
+
+	it("applies the kernel offset after filtering and finds an archived event by id", async () => {
+		const main = store();
+		const match = { createdAt: "2026-09-01T00:00:00.000Z", runId: "run-1" };
+		const archived = [
+			{ ...match, id: "a", runId: "other-run" },
+			{ ...match, id: "b" },
+			{ ...match, id: "c", runId: "other-run" },
+			{ ...match, id: "d" },
+		];
+		configureLogStore(main.db, {}, [
+			{
+				listPartitions: async () => [],
+				receipt: async () => null,
+				async readPage<T>({ cursor, limit }: LogArchiveReadRequest) {
+					const start = cursor ? Number(cursor) : 0;
+					const end = start + limit;
+					return {
+						rows: archived.slice(start, end) as T[],
+						nextCursor: String(end),
+						hasMore: end < archived.length,
+					};
+				},
+			},
+		]);
+		const scope = { organizationId: ORG, order: "asc" as const, limit: 1 };
+		const page = await listKernelRuntimeEvents(main.db, {
+			...scope,
+			runId: "run-1",
+			offset: 1,
+		});
+		expect(page.map((row) => row.id)).toEqual(["d"]);
+		const byId = await listKernelRuntimeEvents(main.db, { ...scope, id: "d" });
+		expect(byId.map((row) => row.id)).toEqual(["d"]);
+	});
+
 	it.each([
 		[undefined, 500],
 		[1_001, 1_000],
