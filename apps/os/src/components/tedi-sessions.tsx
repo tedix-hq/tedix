@@ -1,3 +1,4 @@
+import { PushPin } from "@phosphor-icons/react";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -217,9 +218,23 @@ export function TediSessions({ tediId }: { tediId: string }) {
 									</form>
 								) : (
 									<>
-										<Text role="label" className="break-words">
-											{state.pinnedAt ? "📌 " : ""}
-											{label}
+										<Text
+											role="label"
+											className="flex min-w-0 items-start gap-1.5 break-words"
+										>
+											{state.pinnedAt && (
+												<>
+													<span className="flex h-lh shrink-0 items-center">
+														<PushPin
+															aria-hidden="true"
+															size={12}
+															weight="fill"
+														/>
+													</span>
+													<span className="sr-only">Pinned</span>
+												</>
+											)}
+											<span className="min-w-0">{label}</span>
 										</Text>
 										<CopyableId value={state.sessionKey} label="session key" />
 										{canManage && (

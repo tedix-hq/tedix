@@ -241,10 +241,17 @@ it("links an artifact to its run, keeps IDs behind copy buttons and closes metad
 	}
 });
 
-it("shows a read-only session with a copy button and no management actions", async () => {
+it("shows accessible pin status and copy buttons in read-only sessions", async () => {
 	authority.permissions = ["tedis:read"];
 	api.listSessionStates.mockResolvedValue({
-		states: [{ sessionKey: "agent:main:abc123", title: null, pinnedAt: null }],
+		states: [
+			{ sessionKey: "agent:main:abc123", title: null, pinnedAt: null },
+			{
+				sessionKey: "agent:main:planning",
+				title: "Planning",
+				pinnedAt: "2026-12-10T12:00:00.000Z",
+			},
+		],
 	});
 	const { host, cleanup } = await render(<TediSessions tediId={TEDI_ID} />);
 	try {
@@ -261,6 +268,19 @@ it("shows a read-only session with a copy button and no management actions", asy
 				),
 			).toBeNull();
 		}
+		expect(
+			host.querySelector('button[aria-label="Unpin session Planning"]'),
+		).toBeNull();
+		const labels = [...host.querySelectorAll('li > [data-slot="text"]')];
+		const pinnedLabel = labels.find((label) =>
+			label.textContent?.includes("Planning"),
+		);
+		expect(pinnedLabel?.querySelector("svg[aria-hidden=true]")).not.toBeNull();
+		expect(pinnedLabel?.querySelector(".sr-only")?.textContent).toBe("Pinned");
+		expect(pinnedLabel?.textContent).not.toContain("📌");
+		expect(labels.map((label) => label.textContent)).toContain(
+			"Untitled session",
+		);
 	} finally {
 		cleanup();
 	}
