@@ -136,7 +136,7 @@ export function CanvasCodeWorkbench({
 						/>
 					) : (
 						<pre
-							className="m-0 overflow-auto px-4 py-3 text-xs leading-relaxed"
+							className="m-0 overflow-auto px-4 py-3 type-tedix-caption"
 							data-canvas-app-manifest-readonly
 						>
 							{gadgetDetail.data?.currentRevision

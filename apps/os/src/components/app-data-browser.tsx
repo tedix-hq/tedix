@@ -384,7 +384,7 @@ export function AppDataBrowser({
 								</div>
 							</div>
 							{openKey === record.key && "value" in record && (
-								<pre className="max-h-64 overflow-auto rounded-md bg-kumo-recessed p-2 font-mono text-xs whitespace-pre-wrap break-all">
+								<pre className="max-h-64 overflow-auto rounded-md bg-kumo-recessed p-2 font-mono type-tedix-caption whitespace-pre-wrap break-all">
 									{JSON.stringify(record.value, null, 2)}
 								</pre>
 							)}

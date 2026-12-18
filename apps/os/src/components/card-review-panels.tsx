@@ -452,7 +452,7 @@ export function CaughtUp({
 							<Link
 								key={outputId}
 								href={`/outputs/${outputId}`}
-								className="inline-flex items-center gap-1 text-sm"
+								className="inline-flex items-center gap-1 type-tedix-control"
 							>
 								{`Open ${title}`}
 								<ArrowSquareOut aria-hidden className="size-3.5" />

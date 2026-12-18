@@ -47,7 +47,10 @@ export function DecisionAgentDetails({ view }: { view: DecisionCardView }) {
 							</div>
 						)}
 						{(body || agentDetails) && (
-							<Text className="whitespace-pre-wrap break-all font-mono text-xs">
+							<Text
+								role="caption"
+								className="whitespace-pre-wrap break-all font-mono"
+							>
 								{[title, body, agentDetails]
 									.filter(
 										(part, index, parts): part is string =>
