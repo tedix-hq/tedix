@@ -1,4 +1,4 @@
-import { summarizeCredential } from "./connections/inventory";
+import { summarizeCredential } from "./connections/credential-summary";
 import type { DbClient } from "@tedix/db/client";
 import type { ConnectionProviderRow } from "@tedix/db/schema/connection-providers";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";

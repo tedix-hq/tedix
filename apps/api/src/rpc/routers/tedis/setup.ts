@@ -12,7 +12,7 @@ import {
 	deriveTediSetup,
 	type SetupConfig,
 } from "../../../services/tedi-setup";
-import { readConnectionsOverview } from "../connections/inventory";
+import { readConnectionsOverview } from "../connections/read-connections-overview";
 import {
 	AUTHZ,
 	authedTedisOs,

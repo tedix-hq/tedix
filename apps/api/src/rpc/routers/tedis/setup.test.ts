@@ -30,7 +30,7 @@ vi.mock("@tedix/db/queries/tools", () => ({
 vi.mock("@tedix/db/queries/cognitive/skill-inventory", () => ({
 	listAllSkillsForOrg: mocks.skills,
 }));
-vi.mock("../connections/inventory", () => ({
+vi.mock("../connections/read-connections-overview", () => ({
 	readConnectionsOverview: mocks.inventory,
 }));
 vi.mock("@tedix/auth/client", async (original) => ({

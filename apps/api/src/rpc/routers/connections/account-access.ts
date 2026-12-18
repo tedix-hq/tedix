@@ -19,7 +19,7 @@ import { getDescopeManagement } from "../../../lib/descope-management";
 import { requireOrgId } from "../../org-scope";
 import { withAuthorization } from "../../orpc-authorization";
 import { readConnectionProviders } from "./connection-providers-read";
-import { summarizeCredential } from "./inventory";
+import { summarizeCredential } from "./credential-summary";
 import { authedOs } from "./policy-resolution";
 import { collectReferencedProviders } from "./provider-references";
 

@@ -4,12 +4,10 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { LOCAL_DEMO_PROJECT_ID } from "@tedix/auth/local-demo";
 import { apiKeyContext, userContext } from "../../test-context";
 import { readConnectionProviders } from "./connection-providers-read";
-import {
-	foldDefaultAccounts,
-	getConnectionsOverview,
-	readConnectionsOverview,
-} from "./inventory";
+import { getConnectionsOverview } from "./inventory";
+import { foldDefaultAccounts } from "./inventory-accounts";
 import { readGoogleAccountEmail } from "./personal-account-usage";
+import { readConnectionsOverview } from "./read-connections-overview";
 
 const mocks = vi.hoisted(() => ({
 	fetchToken: vi.fn(),
