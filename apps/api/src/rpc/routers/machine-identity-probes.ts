@@ -159,15 +159,22 @@ export const prepareMachineIdentityProbe =
 					},
 				),
 			);
-			return response.ok
-				? ((await response.json()) as { receiptId?: unknown })
-				: null;
+			if (!response.ok) return null;
+			try {
+				const body: unknown = await response.json();
+				return body;
+			} catch {
+				return null;
+			}
 		}).catch((error: unknown) => {
 			if (error instanceof McpServiceTimeoutError) return null;
 			throw error;
 		});
 		if (
-			typeof result?.receiptId !== "string" ||
+			result === null ||
+			typeof result !== "object" ||
+			!("receiptId" in result) ||
+			typeof result.receiptId !== "string" ||
 			!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
 				result.receiptId,
 			)

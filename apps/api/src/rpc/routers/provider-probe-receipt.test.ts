@@ -301,6 +301,24 @@ describe("provider identity probe receipts", () => {
 			}
 		},
 	);
+	it.each(["null", "not JSON"])(
+		"returns SERVICE_UNAVAILABLE for a 200 machine probe reply with body %s",
+		async (body) => {
+			mocks.activeMachine.mockResolvedValue({
+				credential: { mcpServerId: "server" },
+			});
+			const client = machineClient(
+				"connections.execute",
+				async () => new Response(body, { status: 200 }),
+			);
+			await expect(
+				client.prepareMachineIdentityProbe({
+					profileId: "profile",
+					exampleArgs: args,
+				}),
+			).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+		},
+	);
 	it("lists machine proof metadata only for an active owner", async () => {
 		mocks.machineList.mockResolvedValue([
 			{
