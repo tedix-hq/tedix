@@ -16,6 +16,7 @@ import { gitCommonDir } from "./lane-git";
 import { cleanupLaneWorktree } from "./lane-worktree-cleanup";
 import { landedDeployments } from "./lane-deployments";
 import { canPushRetainedLane, checkoutRepository } from "./lane-landing";
+import { fetchLaneMain } from "./lane-source-refresh";
 import {
 	provisionLaneWorktree,
 	refreshRetainedLaneWorktree,
@@ -309,9 +310,19 @@ it("prepares from the fetched origin/main when the source checkout cannot move",
 
 	const logs: string[] = [];
 	const checkout = join(root, "checkout");
-	expect(
-		await provisionLaneWorktree(repo, checkout, (line) => logs.push(line)),
-	).toBe(checkout);
+	const [refresh, joined, prepared] = await Promise.all([
+		fetchLaneMain(repo),
+		fetchLaneMain(repo),
+		provisionLaneWorktree(repo, checkout, (line) => logs.push(line)),
+	]);
+	expect(refresh.fetched).toBe(true);
+	expect(refresh.fetchMs).toBeNumber();
+	expect(refresh.sourceUpdateError).toContain("merge --ff-only");
+	expect(joined.sourceUpdateError).toBe(refresh.sourceUpdateError);
+	expect(joined.fetchMs).toBe(refresh.fetchMs);
+	expect(joined.fetched).toBe(false);
+	expect(joined.joined).toBe(true);
+	expect(prepared).toBe(checkout);
 	expect(git(["rev-parse", "HEAD"], checkout)).toBe(landed);
 	expect(git(["rev-parse", "HEAD"])).toBe(before);
 	expect(logs.join("\n")).toContain("source checkout not moved forward");

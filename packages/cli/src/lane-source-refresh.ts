@@ -147,6 +147,8 @@ const sourceRefreshes = new Map<string, Promise<LaneMainRefresh>>();
 export interface LaneMainRefresh {
 	head: string;
 	fetched: boolean;
+	/** This caller waited for a refresh that was already in progress. */
+	joined?: true;
 	sourceWaitMs: number;
 	/** The longest holder of the source lock while this refresh waited. */
 	sourceHolder?: string;
@@ -172,11 +174,10 @@ export async function fetchLaneMain(source: string): Promise<LaneMainRefresh> {
 	const result = await refresh;
 	return joined
 		? {
-				head: result.head,
+				...result,
 				fetched: false,
+				joined: true,
 				sourceWaitMs: Date.now() - started,
-				sourceHolder: result.sourceHolder,
-				fallback: result.fallback,
 			}
 		: result;
 }
