@@ -13,6 +13,15 @@ it("rejects non-widget and malformed resources", () => {
 describe("widget provenance", () => {
 	const target = "ui://widgets/mcp-app/metabase/dashboard.html";
 
+	it("returns the normalized resource URI used to identify the app", () => {
+		expect(
+			chatWidgetTargetsFromMetadata({
+				resourceUri: "ui://widgets/mcp-app/metabase/views/../dashboard.html",
+				producedByAppSlug: "metabase",
+			}),
+		).toEqual([{ appSlug: "metabase", resourceUri: target }]);
+	});
+
 	it("refuses a widget whose declared app disagrees with its producer", () => {
 		expect(
 			chatWidgetTargetsFromMetadata({

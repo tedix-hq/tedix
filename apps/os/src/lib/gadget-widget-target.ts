@@ -12,10 +12,9 @@ export function widgetTargetFromResourceUri(
 	resourceUri: unknown,
 ): GadgetWidgetTarget | null {
 	if (typeof resourceUri !== "string" || resourceUri.trim() === "") return null;
-	const normalizedResourceUri = resourceUri.trim();
 	let parsed: URL;
 	try {
-		parsed = new URL(normalizedResourceUri);
+		parsed = new URL(resourceUri.trim());
 	} catch {
 		return null;
 	}
@@ -38,7 +37,7 @@ export function widgetTargetFromResourceUri(
 	) {
 		return null;
 	}
-	return { appSlug, resourceUri: normalizedResourceUri };
+	return { appSlug, resourceUri: parsed.href };
 }
 
 /** Validate a gadget manifest entry for the governed MCP Apps host. */
