@@ -347,7 +347,7 @@ export function registerThemeTools(
 				content: [
 					{
 						type: "text" as const,
-						text: `Written ${args.path} (${args.content.length} bytes)`,
+						text: `Written ${args.path} (${new TextEncoder().encode(args.content).length} bytes)`,
 					},
 				],
 			};
@@ -409,6 +409,8 @@ export function registerThemeTools(
 								content: z.string().describe("Complete file contents"),
 							}),
 						)
+						.min(1)
+						.max(50)
 						.describe("Array of files to write"),
 					reasoning: z
 						.string()
@@ -433,7 +435,9 @@ export function registerThemeTools(
 					`theme_write_files ${file.path}`,
 					ctx.sandbox.writeFile(`${WORKSPACE}/${file.path}`, file.content),
 				);
-				results.push(`Written ${file.path} (${file.content.length} bytes)`);
+				results.push(
+					`Written ${file.path} (${new TextEncoder().encode(file.content).length} bytes)`,
+				);
 			}
 
 			const output = [...results, ...errors].join("\n");
