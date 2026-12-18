@@ -75,6 +75,37 @@ function seed(seeds: Seed[]) {
 	return createDbClient(createD1Facade(sqlite));
 }
 
+it("bounds the caller limit for both approved lesson reads", async () => {
+	const db = seed(
+		Array.from({ length: 501 }, (_, id) => ({ id: `lesson-${id}` })),
+	);
+	const scope = { organizationId: "org-1" };
+	for (const [limit, expected] of [
+		[undefined, 200],
+		[Number.NaN, 200],
+		[0, 1],
+		[-10, 1],
+		[2.9, 2],
+		[10_000, 500],
+	] as const) {
+		const options = { limit };
+		const rows = await listApprovedAgentLessons(
+			db,
+			scope,
+			"learning-feed:",
+			options,
+		);
+		const comparison = await listApprovedLessonsForComparison(
+			db,
+			scope,
+			"learning-feed:",
+			options,
+		);
+		expect(rows).toHaveLength(expected);
+		expect(comparison).toHaveLength(expected);
+	}
+});
+
 describe("lessons for session feedback comparison", () => {
 	it("reads only the text, repository scope and evidence of the right lessons", async () => {
 		const evidence = {

@@ -80,6 +80,13 @@ type ApprovedLessonOptions = {
 	personalOnly?: boolean;
 };
 
+function approvedLessonLimit(limit?: number): number {
+	const requested = limit ?? 200;
+	return Number.isNaN(requested)
+		? 200
+		: Math.max(1, Math.min(500, Math.trunc(requested)));
+}
+
 function approvedLessonFilter(
 	db: DbQueryClient,
 	orgId: string,
@@ -146,7 +153,7 @@ export function buildApprovedAgentLessonsStatement(
 		.from(memoryFacts)
 		.where(approvedLessonFilter(db, orgId, topicPrefix, options))
 		.orderBy(desc(memoryFacts.confidence), desc(memoryFacts.updatedAt))
-		.limit(options.limit ?? 200);
+		.limit(approvedLessonLimit(options.limit));
 }
 
 export async function filterApprovedAgentLessons(
@@ -329,7 +336,7 @@ export async function listApprovedLessonsForComparison(
 		.from(memoryFacts)
 		.where(approvedLessonFilter(db, orgId, topicPrefix, options))
 		.orderBy(desc(memoryFacts.confidence), desc(memoryFacts.updatedAt))
-		.limit(options.limit ?? 200);
+		.limit(approvedLessonLimit(options.limit));
 	return rows.map(lessonComparisonRow);
 }
 
