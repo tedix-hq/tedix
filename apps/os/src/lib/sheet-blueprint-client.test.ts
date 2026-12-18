@@ -552,6 +552,39 @@ describe("Portable Sheet grid", () => {
 		expect(cell("B1").classList.contains("active")).toBe(false);
 	});
 
+	it.each([
+		{ direction: "down", address: "A1:A8", shortcut: "d" },
+		{ direction: "right", address: "A1:H1", shortcut: "r" },
+	])(
+		"saves the same fill-$direction patch from the toolbar and shortcut",
+		async ({ direction, address, shortcut }) => {
+			// Give newly added columns the same IDs in both runs.
+			let nextId = 0;
+			vi.spyOn(crypto, "randomUUID").mockImplementation(
+				() => `00000000-0000-4000-8000-${String(++nextId).padStart(12, "0")}`,
+			);
+			const toolbar = await editor();
+			range(address);
+			click(`#fill-${direction}`);
+			await saved();
+			const toolbarPatches = toolbar.call.mock.calls.filter(
+				([method]) => method === "outputs.patch",
+			);
+			expect(toolbarPatches).toHaveLength(1);
+
+			nextId = 0;
+			const keyboard = await editor();
+			range(address);
+			key(shortcut, { ctrlKey: true });
+			await saved();
+			expect(
+				keyboard.call.mock.calls.filter(
+					([method]) => method === "outputs.patch",
+				),
+			).toEqual(toolbarPatches);
+		},
+	);
+
 	it("fills a newly addressed range, keeps working when a save fails and saves once it can", async () => {
 		const app = await editor();
 		range("C1:C8");

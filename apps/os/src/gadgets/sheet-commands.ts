@@ -225,7 +225,7 @@ export function createSheetCommands(ctx: CommandsContext) {
 						]?.format?.[name],
 				});
 			} else
-				workbook((w) =>
+				rangeWorkbook((w) =>
 					fillRange(w, sheet().id, bounds(), key === "d" ? "down" : "right"),
 				);
 			return;
