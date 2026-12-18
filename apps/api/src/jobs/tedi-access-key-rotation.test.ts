@@ -172,45 +172,66 @@ describe("tedi access-key rotation cron", () => {
 		expect(mocks.invalidate).not.toHaveBeenCalled();
 		expect(result).toMatchObject({ rotated: 0, failed: 1 });
 	});
-	it("defers old-key deactivation when runtime refresh is not confirmed", async () => {
-		mocks.listDue.mockResolvedValue([
-			{
-				tediId: "tedi-1",
-				organizationId: "org-1",
-				slug: "cto",
-				descopeUserId: "user-1",
-				accessKeySecretId: "secret-key",
-				accessKeyUpdatedAt: oldUpdatedAt,
-			},
-		]);
-		mocks.acquireLease.mockResolvedValue(true);
-		mocks.getSecretById.mockResolvedValue({
-			id: "secret-key",
-			updatedAt: oldUpdatedAt,
-		});
-		mocks.getSecret.mockResolvedValue({
-			id: "secret-key-id",
-			encryptedValue: "encrypted-old-id",
-		});
-		mocks.decrypt.mockResolvedValue("old-key-id");
-		mocks.rotate.mockResolvedValue({
-			descopeKeyId: "new-key-id",
-			cleartext: "new-cleartext",
-			oldKeyDeactivated: false,
-		});
-		mocks.encrypt.mockResolvedValue("encrypted");
-		mocks.replaceSecrets.mockResolvedValue(undefined);
-		mocks.invalidate.mockResolvedValue(false);
-		mocks.emitAudit.mockResolvedValue(undefined);
-		mocks.releaseLease.mockResolvedValue(undefined);
+	it.each([
+		["returns false", () => mocks.invalidate.mockResolvedValue(false)],
+		[
+			"throws",
+			() => mocks.invalidate.mockRejectedValue(new Error("runtime down")),
+		],
+	])(
+		"defers old-key deactivation and still audits when runtime refresh %s",
+		async (_label, stubRefresh) => {
+			mocks.listDue.mockResolvedValue([
+				{
+					tediId: "tedi-1",
+					organizationId: "org-1",
+					slug: "cto",
+					descopeUserId: "user-1",
+					accessKeySecretId: "secret-key",
+					accessKeyUpdatedAt: oldUpdatedAt,
+				},
+			]);
+			mocks.acquireLease.mockResolvedValue(true);
+			mocks.getSecretById.mockResolvedValue({
+				id: "secret-key",
+				updatedAt: oldUpdatedAt,
+			});
+			mocks.getSecret.mockResolvedValue({
+				id: "secret-key-id",
+				encryptedValue: "encrypted-old-id",
+			});
+			mocks.decrypt.mockResolvedValue("old-key-id");
+			mocks.rotate.mockResolvedValue({
+				descopeKeyId: "new-key-id",
+				cleartext: "new-cleartext",
+				oldKeyDeactivated: false,
+			});
+			mocks.encrypt.mockResolvedValue("encrypted");
+			mocks.replaceSecrets.mockResolvedValue(undefined);
+			stubRefresh();
+			mocks.emitAudit.mockResolvedValue(undefined);
+			mocks.releaseLease.mockResolvedValue(undefined);
 
-		const result = await runTediAccessKeyRotationTick(env, "run-1", now);
+			const result = await runTediAccessKeyRotationTick(env, "run-1", now);
 
-		expect(mocks.deactivate).not.toHaveBeenCalled();
-		expect(result).toMatchObject({
-			rotated: 1,
-			runtimeRefreshFailed: 1,
-			oldKeyDeactivationDeferred: 1,
-		});
-	});
+			expect(mocks.replaceSecrets).toHaveBeenCalledOnce();
+			expect(mocks.deactivate).not.toHaveBeenCalled();
+			expect(result).toMatchObject({
+				rotated: 1,
+				failed: 0,
+				runtimeRefreshFailed: 1,
+				oldKeyDeactivationDeferred: 1,
+			});
+			expect(mocks.emitAudit).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({
+					action: "tedi.auth.rotate_access_key",
+					metadata: expect.objectContaining({
+						runtimeRefreshed: false,
+						oldKeyDeactivated: false,
+					}),
+				}),
+			);
+		},
+	);
 });

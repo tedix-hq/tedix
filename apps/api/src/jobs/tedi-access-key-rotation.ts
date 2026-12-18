@@ -133,8 +133,10 @@ export async function runTediAccessKeyRotationTick(
 			}
 
 			const provisioningConfig = getProvisioningConfig(candidate, env);
+			// The new key is already saved, so a refresh error must not skip the
+			// audit record; treat it as an unconfirmed refresh.
 			const runtimeRefreshed = provisioningConfig
-				? await invalidateConfig(provisioningConfig)
+				? await invalidateConfig(provisioningConfig).catch(() => false)
 				: false;
 			if (!runtimeRefreshed) counts.runtimeRefreshFailed += 1;
 
