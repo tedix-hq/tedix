@@ -126,6 +126,44 @@ it("shows a rejected action, skips persistence, then clears the error after a su
 	}
 });
 
+it.each([
+	["dollars", "12 dollars"],
+	["", "12"],
+	["$", "12 $"],
+	["USD", "$12.00"],
+])("renders a MetricTrend with currency %j", async (currency, expected) => {
+	(
+		globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+	).IS_REACT_ACT_ENVIRONMENT = true;
+	const node = document.createElement("div");
+	const root = createRoot(node);
+	try {
+		await act(async () =>
+			root.render(
+				<TedixRenderer
+					spec={{
+						root: "metric",
+						elements: {
+							metric: {
+								type: "MetricTrend",
+								props: {
+									label: "Revenue",
+									value: 12,
+									format: "currency",
+									currency,
+								},
+							},
+						},
+					}}
+				/>,
+			),
+		);
+		expect(node.textContent).toBe(`Revenue${expected}`);
+	} finally {
+		await act(async () => root.unmount());
+	}
+});
+
 for (const action of ["open_external", "open_url"]) {
 	it(`${action} waits for host acknowledgement and shows rejection without persisting success`, async () => {
 		vi.clearAllMocks();

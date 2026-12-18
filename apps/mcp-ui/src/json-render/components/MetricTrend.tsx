@@ -133,11 +133,18 @@ function formatValue(
 ): string {
 	if (typeof value !== "number" || format === "text") return String(value);
 	if (format === "currency") {
-		return new Intl.NumberFormat("en-US", {
-			currency: currency ?? "USD",
-			style: "currency",
-			maximumFractionDigits: Math.abs(value) >= 1000 ? 0 : 2,
-		}).format(value);
+		const currencyCode = currency ?? "USD";
+		try {
+			return new Intl.NumberFormat("en-US", {
+				currency: currencyCode,
+				style: "currency",
+				maximumFractionDigits: Math.abs(value) >= 1000 ? 0 : 2,
+			}).format(value);
+		} catch (error) {
+			if (!(error instanceof RangeError)) throw error;
+			const number = new Intl.NumberFormat("en-US").format(value);
+			return currencyCode ? `${number} ${currencyCode}` : number;
+		}
 	}
 	if (format === "percent") {
 		return `${value.toLocaleString("en-US", { maximumFractionDigits: 1 })}%`;
