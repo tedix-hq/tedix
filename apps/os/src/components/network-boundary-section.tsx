@@ -84,7 +84,7 @@ export function NetworkBoundarySection({
 		onSuccess: () => {
 			setError(null);
 			setConfirming(false);
-			void queryClient.invalidateQueries({
+			return queryClient.invalidateQueries({
 				queryKey: mcpNetworkConfigQueryOptions(organizationId).queryKey,
 			});
 		},
@@ -101,11 +101,9 @@ export function NetworkBoundarySection({
 		onError: (cause) => setError(errorMessage(cause)),
 	});
 
-	const draft = (
-		mode: McpNetworkControlConfig["mode"],
-	): McpNetworkControlConfig => ({
+	const observeOnlyDraft = (): McpNetworkControlConfig => ({
 		provider: "cloudflare_one",
-		mode,
+		mode: "observe_only",
 		cloudflareAccountId: accountId.trim(),
 		cloudflareConnectionId: connectionId.trim() || "cloudflare",
 		portalHostnames: parseHostnames(hostnames),
@@ -204,14 +202,14 @@ export function NetworkBoundarySection({
 						<Button
 							disabled={!canSave}
 							loading={configure.isPending && !confirming}
-							onClick={() => configure.mutate(draft("observe_only"))}
+							onClick={() => configure.mutate(observeOnlyDraft())}
 						>
 							Save (observe-only)
 						</Button>
 						{saved?.mode === "observe_only" && (
 							<Button
 								variant="secondary"
-								disabled={!canManage}
+								disabled={!canManage || configure.isPending}
 								onClick={() => setConfirming(true)}
 							>
 								Switch to portal-only…
@@ -271,9 +269,9 @@ export function NetworkBoundarySection({
 					<DialogHeader>
 						<DialogTitle>Switch to portal-only?</DialogTitle>
 						<DialogDescription>
-							This records portal-only mode for the organization and is audited.
-							It does not change Cloudflare by itself; applying the block rule
-							is a separate step.
+							This records portal-only mode using the saved settings and is
+							audited. Unsaved edits won’t be applied. It does not change
+							Cloudflare by itself; applying the block rule is a separate step.
 						</DialogDescription>
 					</DialogHeader>
 					<DialogFooter>
@@ -281,8 +279,13 @@ export function NetworkBoundarySection({
 							Cancel
 						</Button>
 						<Button
+							disabled={!canManage || saved?.mode !== "observe_only"}
 							loading={configure.isPending}
-							onClick={() => configure.mutate(draft("portal_only"))}
+							onClick={() => {
+								if (saved?.mode === "observe_only") {
+									configure.mutate({ ...saved, mode: "portal_only" });
+								}
+							}}
 						>
 							Confirm portal-only
 						</Button>

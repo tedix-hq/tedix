@@ -1,7 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vite-plus/test";
+import type { McpNetworkControlConfig } from "@tedix/api-contract/schemas/mcp-network-security";
+import { afterEach, expect, it, vi } from "vite-plus/test";
+import { mcpNetworkConfigQueryOptions } from "@/lib/query-options/connections";
 import { NetworkBoundarySection } from "./network-boundary-section";
 
 const mocks = vi.hoisted(() => ({
@@ -16,6 +18,8 @@ vi.mock("@/lib/api", () => ({
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
+
+afterEach(() => vi.resetAllMocks());
 
 it("loads the settings, retries a failed read, and describes the resulting findings", async () => {
 	const firstRead = Promise.withResolvers<never>();
@@ -100,6 +104,68 @@ it("loads the settings, retries a failed read, and describes the resulting findi
 				"https://portal.example.test — approved portal route (Allowed)",
 				"https://observed.example.test — unknown server (Reported only)",
 			]);
+		});
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+	}
+});
+
+it("confirms portal-only using saved settings even when the form has unsaved edits", async () => {
+	const saved: McpNetworkControlConfig = {
+		provider: "cloudflare_one",
+		mode: "observe_only",
+		cloudflareAccountId: "test-account",
+		cloudflareConnectionId: "test-connection",
+		portalHostnames: ["portal.example.test", "backup.example.test"],
+		directAccessExceptions: [
+			{ hostname: "exception.example.test", reason: "Test exception" },
+		],
+	};
+	mocks.getConfig.mockResolvedValue({ config: saved });
+	mocks.configure.mockResolvedValue(undefined);
+
+	const client = new QueryClient({
+		defaultOptions: { queries: { staleTime: Infinity } },
+	});
+	client.setQueryData(mcpNetworkConfigQueryOptions("test-org").queryKey, {
+		config: saved,
+	});
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const button = (label: string) =>
+		[...document.querySelectorAll("button")].find(
+			(element) => element.textContent === label,
+		);
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<NetworkBoundarySection organizationId="test-org" canManage />
+				</QueryClientProvider>,
+			),
+		);
+		const hostnames = host.querySelector<HTMLTextAreaElement>(
+			'[aria-label="Portal hostnames"]',
+		)!;
+		expect(hostnames.value).toBe(saved.portalHostnames.join("\n"));
+
+		await act(async () => {
+			Object.getOwnPropertyDescriptor(
+				HTMLTextAreaElement.prototype,
+				"value",
+			)!.set!.call(hostnames, "");
+			hostnames.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		expect(button("Save (observe-only)")?.disabled).toBe(true);
+
+		await act(async () => button("Switch to portal-only…")!.click());
+		await act(async () => button("Confirm portal-only")!.click());
+		expect(mocks.configure).toHaveBeenCalledExactlyOnceWith({
+			organizationId: "test-org",
+			config: { ...saved, mode: "portal_only" },
 		});
 	} finally {
 		await act(async () => root.unmount());
