@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { providerDeploymentScope } from "@tedix/api-contract/schemas/provider-execution";
 import { priceTurn, turnPricingIdentity } from "./pricing";
 
@@ -52,4 +52,37 @@ test("states why a turn has no price instead of showing zero", async () => {
 			"2026-11-09",
 		),
 	).toEqual({ costUnavailable: "usage incomplete" });
+});
+
+test("logs which model's price lookup threw, without the thrown text", async () => {
+	const failing = {
+		prepare() {
+			throw new Error("tenant-secret rate query text");
+		},
+		batch() {
+			throw new Error("tenant-secret rate query text");
+		},
+	} as unknown as D1Database;
+	const warn = spyOn(console, "warn").mockImplementation(() => {});
+	try {
+		expect(
+			await priceTurn(
+				failing,
+				env,
+				"@cf/example/model",
+				{ input: 10, output: 5, cacheRead: 0, cacheWrite: 0, partial: false },
+				"2026-11-09",
+			),
+		).toEqual({ costUnavailable: "price lookup failed" });
+		expect(warn).toHaveBeenCalledTimes(1);
+		const [, fields] = warn.mock.calls[0]!;
+		expect(fields).toMatchObject({
+			provider: "workers-ai",
+			modelId: "@cf/example/model",
+			exception: { type: "DrizzleQueryError", cause: { type: "Error" } },
+		});
+		expect(JSON.stringify(warn.mock.calls)).not.toContain("tenant-secret");
+	} finally {
+		warn.mockRestore();
+	}
 });

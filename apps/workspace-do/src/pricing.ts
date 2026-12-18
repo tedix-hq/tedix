@@ -4,6 +4,7 @@
  */
 import { resolveDirectProviderUsagePrice } from "@tedix/db/queries/billing/provider-model-rates";
 import type { DbQueryClient } from "@tedix/db/query-client";
+import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { azureDeploymentOf } from "./model-azure";
 import { type AzureGatewayEnv, configured } from "./model-support";
 import type { TurnResult } from "./turn-loop";
@@ -76,7 +77,12 @@ export async function priceTurn(
 						REASONS[priced.reason ?? "missing_rate"] ?? REASONS.missing_rate,
 				}
 			: { costUsd: priced.costUsd };
-	} catch {
+	} catch (error) {
+		console.warn("[workspace-chat] turn price lookup failed", {
+			provider: identity.provider,
+			modelId: identity.modelId,
+			exception: exceptionTopology(error),
+		});
 		return { costUnavailable: REASONS.lookup_failed };
 	}
 }

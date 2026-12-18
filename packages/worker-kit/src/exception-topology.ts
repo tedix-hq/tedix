@@ -17,6 +17,7 @@ const SAFE_EXCEPTION_TYPES = new Set([
 	"EvalError",
 	"AggregateError",
 	"DOMException",
+	"DrizzleQueryError",
 	"NullThrown",
 	"FunctionThrown",
 	"ObjectThrown",
