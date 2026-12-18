@@ -359,6 +359,8 @@ export async function parseExternalResponse(
 	response: Response,
 	config: ToolConfig,
 ): Promise<unknown> {
+	if (response.status === 204 || response.status === 205) return null;
+
 	response = await boundMcpResponse(response);
 	const contentType = response.headers.get("content-type") ?? "";
 	const normalizedType = normalizedContentType(contentType);
@@ -371,7 +373,16 @@ export async function parseExternalResponse(
 		responseMode === "json" ||
 		(responseMode === "auto" && isJsonResponse)
 	) {
-		return attachPdfPageCount(await response.json());
+		const text = await response.text();
+		if (text === "") return null;
+
+		let data: unknown;
+		try {
+			data = JSON.parse(text);
+		} catch {
+			return text;
+		}
+		return attachPdfPageCount(data);
 	}
 	if (
 		responseMode === "text" ||

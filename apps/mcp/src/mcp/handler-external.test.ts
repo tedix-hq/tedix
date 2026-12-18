@@ -163,8 +163,53 @@ describe("external static headers", () => {
 	});
 });
 
-describe("external response size limit", () => {
+describe("external provider responses", () => {
 	afterEach(() => vi.unstubAllGlobals());
+
+	it.each([
+		{ status: 204, body: null, responseMode: "json", data: null },
+		{ status: 205, body: null, responseMode: "auto", data: null },
+		{ status: 200, body: "", responseMode: "auto", data: null },
+		{
+			status: 422,
+			body: "Invalid input",
+			responseMode: "json",
+			contentType: "text/plain",
+			data: "Invalid input",
+		},
+	])(
+		"preserves provider status $status in $responseMode mode",
+		async ({
+			status,
+			body,
+			responseMode,
+			contentType = "application/json",
+			data,
+		}) => {
+			const providerFetch = vi.fn(
+				async () =>
+					new Response(body, {
+						status,
+						headers: { "Content-Type": contentType },
+					}),
+			);
+			vi.stubGlobal("fetch", providerFetch);
+
+			const result = await new ToolHandler().execute(
+				{},
+				ctx({
+					transport: "external",
+					method: "POST",
+					baseUrl: "https://provider.example",
+					endpoint: "messages",
+					responseMode,
+				}),
+			);
+
+			expect(result).toMatchObject({ status, data });
+			expect(providerFetch).toHaveBeenCalledOnce();
+		},
+	);
 
 	it("cancels a streamed binary provider response before base64 encoding", async () => {
 		const cancel = vi.fn();
