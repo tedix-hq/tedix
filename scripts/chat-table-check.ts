@@ -152,10 +152,11 @@ async function openChat(page: Page, conversationId?: string) {
 	const url = new URL(`/workspace/${workspaceId}`, organizationUrl);
 	url.searchParams.set("pane", "chat");
 	if (conversationId) url.searchParams.set("conversation", conversationId);
-	await page.goto(url.href);
+	// The session hand-off can stall on "Opening Tedix…", sometimes before the
+	// load event; wait for the composer instead, and reload once.
+	await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 60_000 });
 	if (new URL(page.url()).pathname.includes("login"))
 		throw new Error(`Tedix OS asked for sign-in at ${page.url()}`);
-	// The session hand-off can stall on "Opening Tedix…"; reload once.
 	const composer = page.getByPlaceholder("Ask this workspace…");
 	if (
 		!(await composer
@@ -163,7 +164,7 @@ async function openChat(page: Page, conversationId?: string) {
 			.then(() => true)
 			.catch(() => false))
 	) {
-		await page.reload();
+		await page.reload({ waitUntil: "domcontentloaded", timeout: 60_000 });
 		await composer.waitFor({ timeout: 90_000 });
 	}
 }
@@ -310,22 +311,28 @@ async function main() {
 			);
 		process.exitCode = 1;
 	} finally {
-		if (page && conversationId && !page.isClosed()) {
-			await page
-				.getByRole("button", { name: "Delete conversation", exact: true })
-				.first()
-				.click()
+		if (conversationId) {
+			// A failed step can leave its page stuck; delete from a fresh one.
+			if (page && !page.isClosed()) await page.close();
+			const cleanup = await context.newPage();
+			await openChat(cleanup, conversationId)
 				.then(() =>
-					page
-						?.getByRole("button", { name: "Delete", exact: true })
+					cleanup
+						.getByRole("button", { name: "Delete conversation", exact: true })
+						.first()
+						.click(),
+				)
+				.then(() =>
+					cleanup
+						.getByRole("button", { name: "Delete", exact: true })
 						.last()
 						.click(),
 				)
-				.then(() => page?.waitForTimeout(3000))
+				.then(() => cleanup.waitForTimeout(3000))
 				.then(() => (result.chatDeleted = true))
 				.catch((error) => {
 					result.chatDeleted = false;
-					console.error(`test chat not deleted: ${error}`);
+					console.error(`test chat ${conversationId} not deleted: ${error}`);
 				});
 		}
 		writeFileSync(
