@@ -25,7 +25,7 @@ import {
 } from "@earendil-works/pi-ai/providers/faux";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
-import type { Message } from "@earendil-works/pi-ai";
+import type { Message, StopReason } from "@earendil-works/pi-ai";
 import { WorkspaceDO as ProductionWorkspaceDO } from "../src/do";
 import { TurnFacet as ProductionTurnFacet } from "../src/workspace-turn-facet";
 import type { TurnPlan } from "../src/workspace-plan";
@@ -58,6 +58,7 @@ export type ScriptStep =
 	| { waitForApprovalId: string; reply: string; tokensPerSecond?: number }
 	| {
 			text: string;
+			stopReason?: StopReason;
 			tokensPerSecond?: number;
 			expectedImage?: string;
 			expectedImageRole?: "user" | "toolResult";
@@ -518,7 +519,9 @@ function scriptedModel(script: ScriptStep[], modelId?: string): ModelPort {
 								}),
 								{ stopReason: "toolUse" },
 							)
-						: fauxAssistantMessage(fauxText(step.text)),
+						: fauxAssistantMessage(fauxText(step.text), {
+								stopReason: step.stopReason,
+							}),
 			),
 		);
 		const model = core.getModel();

@@ -155,6 +155,13 @@ export async function executeTurn(
 					{ signal: host.signal, maxTokens: host.model.maxOutputTokens },
 				);
 				const summary = await stream.result();
+				if (
+					summary.stopReason === "error" ||
+					summary.stopReason === "aborted" ||
+					summary.stopReason === "length"
+				) {
+					return { summary: "", usage: summary.usage };
+				}
 				return {
 					usage: summary.usage,
 					summary: summary.content

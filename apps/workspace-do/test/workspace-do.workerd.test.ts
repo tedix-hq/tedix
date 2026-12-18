@@ -4446,6 +4446,59 @@ test("compaction keeps the retained history for the next reply", async () => {
 	expect(ofType(events, "conversation.summarized")).toHaveLength(1);
 });
 
+test.each(["error", "aborted", "length"] as const)(
+	"compaction keeps history when a partial summary stops with %s",
+	async (stopReason) => {
+		const ws = workspace();
+		const first = await runFinishedTurn(ws, scope, "Start", [
+			{ text: "Ready" },
+		]);
+		const { conversationId } = first;
+		await insertRows(ws, {
+			table: "messages",
+			rows: Array.from({ length: 80 }, (_, index) => ({
+				conversation_id: conversationId,
+				turn_id: first.turnId,
+				at: new Date().toISOString(),
+				message: JSON.stringify({
+					role: "user",
+					content: `History ${index}: ${"project details ".repeat(400)}`,
+					timestamp: index,
+				}),
+			})),
+		});
+		const before = await ws.readMessages(scope, conversationId);
+
+		const turn = await runFinishedTurn(
+			ws,
+			scope,
+			"Check status",
+			[
+				{ text: "Partial project summary", stopReason },
+				{ text: "Status checked" },
+			],
+			{ conversationId },
+		);
+		const after = await ws.readMessages(scope, conversationId);
+		expect(after).toHaveLength(before.length + 2);
+		expect(after.slice(0, -2)).toEqual(before);
+		expect(after.at(-1)).toMatchObject({
+			role: "assistant",
+			content: [{ type: "text", text: "Status checked" }],
+		});
+		expect(
+			await runInDurableObject(ws, (_instance, state) =>
+				state.storage.kv.get(`compaction:${conversationId}`),
+			),
+		).toBeUndefined();
+		const events = await ws.readEvents(scope, { conversationId });
+		expect(ofType(events, "step.started")).toContainEqual(
+			expect.objectContaining({ stepId: `${turn.turnId}:compaction` }),
+		);
+		expect(ofType(events, "conversation.summarized")).toEqual([]);
+	},
+);
+
 test("an unsupported socket model is rejected before a conversation or turn is written", async () => {
 	const ws = workspace();
 	const before = await ws.readEvents(scope, { limit: 5000 });
