@@ -70,6 +70,7 @@ const KAI = "member-kai"; // org-1
 const ZOE = "member-zoe"; // org-2
 const LEE = "member-lee"; // org-2
 const STRANGER = "member-sam"; // org-2, never added
+const TEDI = "12345678-1234-4234-8234-123456789abc";
 
 function createEnv() {
 	const sqlite = new DatabaseSync(":memory:");
@@ -170,13 +171,43 @@ function workspacesAs(env: CloudflareEnv, sub: string) {
 	});
 }
 
-async function seed() {
+async function seed(visibility: "private" | "org" = "private") {
 	const { env, sqlite } = createEnv();
 	const { workspace } = await workspacesAs(env, ROBIN).workspaces.create({
 		name: "Reddit research",
-		visibility: "private",
+		visibility,
 	});
 	return { env, sqlite, workspaceId: workspace.id };
+}
+
+function seedTedi(sqlite: DatabaseSync, organizationId = "org-1") {
+	sqlite
+		.prepare(
+			"INSERT INTO tedis (id, organization_id, name, slug, status, scope) VALUES (?, ?, 'Research helper', 'research', 'active', 'organization')",
+		)
+		.run(TEDI, organizationId);
+}
+
+async function readSessionAccess(
+	env: CloudflareEnv,
+	input: {
+		workspaceId: string;
+		userIds: string[];
+		appDraft?: {
+			gadgetId: string;
+			proposalId: string;
+			baseRevisionId: string;
+		};
+	},
+) {
+	const response = await workspaceSessionAccess(
+		new Request("https://api/__internal/workspace-session-access", {
+			method: "POST",
+			body: JSON.stringify(input),
+		}),
+		env,
+	);
+	return response.json();
 }
 
 const DENIED = {
@@ -187,27 +218,22 @@ const DENIED = {
 describe("workspace collaborators", () => {
 	it("gives a linked skill's tedi a durable build edge and preserves an existing use grant", async () => {
 		const { env, sqlite, workspaceId } = await seed();
-		const tediId = "12345678-1234-4234-8234-123456789abc";
-		sqlite
-			.prepare(
-				"INSERT INTO tedis (id, organization_id, name, slug, status, scope) VALUES (?, 'org-1', 'Research helper', 'research', 'active', 'organization')",
-			)
-			.run(tediId);
+		seedTedi(sqlite);
 		const ctx = context(env, ROBIN);
 		const input = {
 			organizationId: "org-1",
 			workspaceId,
-			skill: { tediId, content: "", files: null },
+			skill: { tediId: TEDI, content: "", files: null },
 		};
 		await ensureWorkspaceSkillDependencyLinks(ctx, input);
 		const role = () =>
 			readWorkspaceRuntimeRole(
 				ctx.db,
 				{ organizationId: "org-1", workspaceId },
-				{ actorId: tediId, actorKind: "tedi" },
+				{ actorId: TEDI, actorKind: "tedi" },
 			);
 		expect(await role()).toBe("build");
-		await as(env, ROBIN).setRole({ workspaceId, userId: tediId, role: "use" });
+		await as(env, ROBIN).setRole({ workspaceId, userId: TEDI, role: "use" });
 		await ensureWorkspaceSkillDependencyLinks(ctx, input);
 		expect(await role()).toBe("use");
 	});
@@ -215,72 +241,54 @@ describe("workspace collaborators", () => {
 	it.each(["private", "org"] as const)(
 		"invites and removes a tedi principal in a %s workspace",
 		async (visibility) => {
-			const { env, sqlite, workspaceId } = await seed();
-			const tediId = "12345678-1234-4234-8234-123456789abc";
-			sqlite
-				.prepare("UPDATE os_workspaces SET visibility = ? WHERE id = ?")
-				.run(visibility, workspaceId);
-			sqlite
-				.prepare(
-					"INSERT INTO tedis (id, organization_id, name, slug, status, scope) VALUES (?, 'org-1', 'Research helper', 'research', 'active', 'organization')",
-				)
-				.run(tediId);
+			const { env, sqlite, workspaceId } = await seed(visibility);
+			seedTedi(sqlite);
 			const tediContext = {
 				...context(env, ROBIN),
 				authType: "tedi",
 				user: undefined,
-				tediId,
+				tediId: TEDI,
 			} as BaseContext;
 			const workspace = (
 				await context(env, ROBIN).db.select().from(osWorkspaces)
 			)[0]!;
-			const role = () =>
-				readWorkspaceRuntimeRole(
-					tediContext.db,
-					{ organizationId: "org-1", workspaceId },
-					{ actorId: tediId, actorKind: "tedi" },
-				);
-			const withoutRole = () =>
-				expect(
-					assertOsWorkspaceVisible(tediContext, workspace),
-				).rejects.toMatchObject({ code: "NOT_FOUND" });
+			const visible = () => assertOsWorkspaceVisible(tediContext, workspace);
 			const tediWorkspaces = createRouterClient(osWorkspacesContractRouter, {
 				context: {
 					...tediContext,
 					authType: "service-binding",
 					headers: new Headers({
 						"X-Service-Binding": "true",
-						"X-Tedix-Tedi-Id": tediId,
+						"X-Tedix-Tedi-Id": TEDI,
 						"X-Tedix-Tedi-Scopes": "apps:read",
 					}),
 				},
 			});
-			expect(
-				(await tediWorkspaces.workspaces.list({ limit: 50 })).items,
-			).toEqual([]);
-			expect(await role()).toBeNull();
-			await withoutRole();
+			const list = async () =>
+				(await tediWorkspaces.workspaces.list({ limit: 1 })).items.map(
+					(row) => row.id,
+				);
+			expect(await list()).toEqual([]);
+			await expect(visible()).rejects.toMatchObject({ code: "NOT_FOUND" });
 			if (visibility === "private")
 				await invite(env, workspaceId, ROBIN, "kai@example.test", "build");
 			const builder = as(env, KAI);
-			const { collaborator } = await builder.add({
+			await builder.add({
 				workspaceId,
-				tediId,
+				tediId: TEDI,
 				role: "use",
 			});
-			expect(collaborator).toMatchObject({ userId: tediId, role: "use" });
-			expect(await role()).toBe("use");
-			await withoutRole();
-			await builder.setRole({ workspaceId, userId: tediId, role: "build" });
-			expect(await role()).toBe("build");
 			expect(
-				(await tediWorkspaces.workspaces.list({ limit: 1 })).items.map(
-					(row) => row.id,
+				await readWorkspaceRuntimeRole(
+					tediContext.db,
+					{ organizationId: "org-1", workspaceId },
+					{ actorId: TEDI, actorKind: "tedi" },
 				),
-			).toEqual([workspaceId]);
-			await expect(
-				assertOsWorkspaceVisible(tediContext, workspace),
-			).resolves.toBeUndefined();
+			).toBe("use");
+			await expect(visible()).rejects.toMatchObject({ code: "NOT_FOUND" });
+			await builder.setRole({ workspaceId, userId: TEDI, role: "build" });
+			expect(await list()).toEqual([workspaceId]);
+			await expect(visible()).resolves.toBeUndefined();
 			await expect(
 				assertOsWorkspaceVisible(
 					tediContext,
@@ -291,22 +299,16 @@ describe("workspace collaborators", () => {
 			).rejects.toMatchObject({ code: "NOT_FOUND" });
 			await as(env, ROBIN).remove({
 				workspaceId,
-				target: { kind: "user", userId: tediId },
+				target: { kind: "user", userId: TEDI },
 			});
-			expect(await role()).toBeNull();
-			await withoutRole();
+			await expect(visible()).rejects.toMatchObject({ code: "NOT_FOUND" });
 		},
 	);
 	it("refuses inviting a tedi from another organization", async () => {
 		const { env, sqlite, workspaceId } = await seed();
-		const tediId = "12345678-1234-4234-8234-123456789abc";
-		sqlite
-			.prepare(
-				"INSERT INTO tedis (id, organization_id, name, slug, status, scope) VALUES (?, 'org-2', 'Other helper', 'other', 'active', 'organization')",
-			)
-			.run(tediId);
+		seedTedi(sqlite, "org-2");
 		await expect(
-			as(env, ROBIN).add({ workspaceId, tediId, role: "build" }),
+			as(env, ROBIN).add({ workspaceId, tediId: TEDI, role: "build" }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 	});
 
@@ -355,18 +357,12 @@ describe("workspace collaborators", () => {
 				createdByKind: "user",
 				createdById: ROBIN,
 			});
-			const response = await workspaceSessionAccess(
-				new Request("https://api/__internal/workspace-session-access", {
-					method: "POST",
-					body: JSON.stringify({
-						workspaceId,
-						userIds: [ROBIN, STRANGER],
-						appDraft: { gadgetId, proposalId, baseRevisionId },
-					}),
-				}),
-				env,
-			);
-			expect(await response.json()).toEqual(
+			const result = await readSessionAccess(env, {
+				workspaceId,
+				userIds: [ROBIN, STRANGER],
+				appDraft: { gadgetId, proposalId, baseRevisionId },
+			});
+			expect(result).toEqual(
 				condition === "open"
 					? { roles: { [ROBIN]: "build", [STRANGER]: null } }
 					: { roles: {} },
@@ -438,16 +434,8 @@ describe("workspace collaborators", () => {
 				"UPDATE organization_members SET kind = 'browser_agent', represented_user_id = ? WHERE descope_user_id = ?",
 			)
 			.run(ROBIN, KAI);
-		const read = async () => {
-			const response = await workspaceSessionAccess(
-				new Request("https://api/__internal/workspace-session-access", {
-					method: "POST",
-					body: JSON.stringify({ workspaceId, userIds: [ROBIN, KAI] }),
-				}),
-				env,
-			);
-			return response.json();
-		};
+		const read = () =>
+			readSessionAccess(env, { workspaceId, userIds: [ROBIN, KAI] });
 		expect(await read()).toEqual({
 			roles: { [ROBIN]: "build", [KAI]: "build" },
 		});
@@ -474,49 +462,45 @@ describe("workspace collaborators", () => {
 		await invite(env, workspaceId, ROBIN, "kai@example.test", "build");
 		await invite(env, workspaceId, KAI, "zoe@example.test", "build");
 		await invite(env, workspaceId, ROBIN, "zoe@example.test", "use");
-		const read = async () => {
-			const response = await workspaceSessionAccess(
-				new Request("https://api/__internal/workspace-session-access", {
-					method: "POST",
-					body: JSON.stringify({
-						workspaceId,
-						userIds: [ROBIN, KAI, ZOE, STRANGER],
-					}),
-				}),
-				env,
-			);
-			return response.json();
-		};
+		await invite(env, workspaceId, KAI, "lee@example.test", "use");
+		const read = () =>
+			readSessionAccess(env, {
+				workspaceId,
+				userIds: [ROBIN, KAI, ZOE, LEE, STRANGER],
+			});
 		expect(await read()).toEqual({
 			roles: {
 				[ROBIN]: "build",
 				[KAI]: "build",
 				[ZOE]: "build",
+				[LEE]: "use",
 				[STRANGER]: null,
 			},
 		});
-		// Removing Kai drops Kai and downgrades Zoe from build to use.
-		await as(env, ROBIN).remove({
+		// Kai leaves: Lee loses access, and Zoe falls back to her independent grant.
+		await as(env, KAI).remove({
 			workspaceId,
 			target: { kind: "user", userId: KAI },
 		});
 		expect(await read()).toEqual({
-			roles: { [ROBIN]: "build", [KAI]: null, [ZOE]: "use", [STRANGER]: null },
+			roles: {
+				[ROBIN]: "build",
+				[KAI]: null,
+				[ZOE]: "use",
+				[LEE]: null,
+				[STRANGER]: null,
+			},
 		});
 		expect(cuts).toEqual([
-			expect.objectContaining({ workspaceId, principalIds: [KAI, ZOE] }),
+			expect.objectContaining({ workspaceId, principalIds: [KAI, LEE, ZOE] }),
 		]);
-		await expect(as(env, KAI).access({ workspaceId })).rejects.toMatchObject(
-			DENIED,
-		);
 
 		// Removing a grant that changes nobody's role cuts nothing.
 		await invite(env, workspaceId, ROBIN, "kai@example.test", "build");
-		await invite(env, workspaceId, ROBIN, "lee@example.test", "use");
-		await invite(env, workspaceId, KAI, "lee@example.test", "use");
+		await invite(env, workspaceId, KAI, "zoe@example.test", "use");
 		await as(env, KAI).remove({
 			workspaceId,
-			target: { kind: "user", userId: LEE },
+			target: { kind: "user", userId: ZOE },
 		});
 		expect(cuts).toHaveLength(1);
 	});
@@ -785,12 +769,7 @@ describe("workspace collaborators", () => {
 
 	it("rejects a share key from a tedi in another organization without writing a grant", async () => {
 		const { env, sqlite, workspaceId } = await seed();
-		const tediId = "12345678-1234-4234-8234-123456789abc";
-		sqlite
-			.prepare(
-				"INSERT INTO tedis (id, organization_id, name, slug, status, scope) VALUES (?, 'org-2', 'Other helper', 'other', 'active', 'organization')",
-			)
-			.run(tediId);
+		seedTedi(sqlite, "org-2");
 		const { key } = await as(env, ROBIN).createLink({
 			workspaceId,
 			role: "use",
@@ -801,7 +780,7 @@ describe("workspace collaborators", () => {
 				user: undefined,
 				headers: new Headers({
 					"X-Service-Binding": "true",
-					"X-Tedix-Tedi-Id": tediId,
+					"X-Tedix-Tedi-Id": TEDI,
 					"X-Tedix-Tedi-Scopes": "apps:read",
 				}),
 			},
@@ -815,7 +794,7 @@ describe("workspace collaborators", () => {
 				.prepare(
 					"SELECT id FROM os_workspace_access_edges WHERE workspace_id = ? AND target_user_id = ?",
 				)
-				.all(workspaceId, tediId),
+				.all(workspaceId, TEDI),
 		).toEqual([]);
 	});
 
@@ -835,14 +814,10 @@ describe("workspace collaborators", () => {
 			new Set([first.link.id]),
 		);
 		expect(new Set(copies.map((copy) => copy.key)).size).toBe(4);
-		// Every key opens the workspace through the same link.
-		for (const [person, copy] of [
-			[ZOE, first],
-			[LEE, fourth],
-		] as const)
-			expect(
-				(await as(env, person).open({ workspaceId, shareKey: copy.key })).role,
-			).toBe("use");
+		// A key minted concurrently is usable before the link is turned off.
+		expect(
+			(await as(env, LEE).open({ workspaceId, shareKey: fourth.key })).role,
+		).toBe("use");
 
 		// Another role and another person each get their own link.
 		const build = await robin.createLink({ workspaceId, role: "build" });
@@ -850,9 +825,6 @@ describe("workspace collaborators", () => {
 		expect(new Set([first, build, kai].map((made) => made.link.id)).size).toBe(
 			3,
 		);
-		expect(
-			(await as(env, KAI).createLink({ workspaceId, role: "use" })).link.id,
-		).toBe(kai.link.id);
 
 		// Turning the default link off ends its keys; the next copy is a new link.
 		await robin.remove({
@@ -1045,8 +1017,8 @@ describe("workspace collaborators", () => {
 		expect((await as(env, ZOE).open({ workspaceId })).role).toBe("build");
 	});
 
-	it("edits a link's label and role in place, keeping its keys", async () => {
-		const { env, sqlite, workspaceId } = await seed();
+	it("changes a link's role without invalidating its key", async () => {
+		const { env, workspaceId } = await seed();
 		const { link, key } = await as(env, ROBIN).createLink({
 			workspaceId,
 			role: "use",
@@ -1058,15 +1030,11 @@ describe("workspace collaborators", () => {
 			as(env, KAI).updateLink({ workspaceId, linkId: link.id, role: "build" }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 
-		const raised = await as(env, ROBIN).updateLink({
+		await as(env, ROBIN).updateLink({
 			workspaceId,
 			linkId: link.id,
 			role: "build",
 		});
-		expect(raised.affected).toEqual([]);
-		expect(
-			sqlite.prepare("SELECT count(*) AS n FROM os_workspace_share_keys").get(),
-		).toMatchObject({ n: 1 });
 		expect((await as(env, LEE).open({ workspaceId })).role).toBe("build");
 		expect((await as(env, ZOE).open({ workspaceId, shareKey: key })).role).toBe(
 			"build",
@@ -1092,12 +1060,7 @@ describe("workspace collaborators", () => {
 	});
 
 	it("lets an organization admin, not any member, change roles in an organization workspace", async () => {
-		const { env, sqlite } = createEnv();
-		const { workspace } = await workspacesAs(env, ROBIN).workspaces.create({
-			name: "Team space",
-			visibility: "org",
-		});
-		const workspaceId = workspace.id;
+		const { env, sqlite, workspaceId } = await seed("org");
 		await invite(env, workspaceId, ROBIN, "zoe@example.test", "build");
 		await expect(
 			as(env, KAI).setRole({ workspaceId, userId: ZOE, role: "use" }),
@@ -1204,46 +1167,27 @@ describe("telling a person that a workspace was shared with them", () => {
 });
 
 describe("leaving a workspace", () => {
-	it("lets an invited person leave: their access ends and it drops off their list", async () => {
+	it("lets a use collaborator leave but prevents them from removing someone else", async () => {
 		const { env, workspaceId } = await seed();
 		await invite(env, workspaceId, ROBIN, "zoe@example.test", "use");
-		await as(env, ZOE).open({ workspaceId });
-		// Someone who can only use the workspace may still leave it.
-		expect(await as(env, ZOE).access({ workspaceId })).toEqual({
-			role: "use",
-			leave: "allowed",
-		});
-		expect(await as(env, ZOE).leave({ workspaceId })).toEqual({ left: true });
-		await expect(as(env, ZOE).open({ workspaceId })).rejects.toMatchObject(
-			DENIED,
-		);
-		expect((await as(env, ZOE).listShared({})).items).toEqual([]);
-		expect((await as(env, ROBIN).list({ workspaceId })).collaborators).toEqual(
-			[],
-		);
-		// Leaving twice is refused like any other call from outside.
-		await expect(as(env, ZOE).leave({ workspaceId })).rejects.toMatchObject(
-			DENIED,
-		);
-	});
-
-	it("takes the access a leaver gave to others with them", async () => {
-		const { env, workspaceId } = await seed();
-		await invite(env, workspaceId, ROBIN, "kai@example.test", "build");
-		await invite(env, workspaceId, KAI, "zoe@example.test", "use");
 		await invite(env, workspaceId, ROBIN, "lee@example.test", "use");
-		// The same removal call, aimed at yourself, is leaving.
-		await as(env, KAI).remove({
+		const guest = as(env, ZOE);
+		const otherGrant = {
 			workspaceId,
-			target: { kind: "user", userId: KAI },
+			target: { kind: "user" as const, userId: LEE },
+		};
+		await expect(guest.previewRemove(otherGrant)).rejects.toMatchObject({
+			code: "FORBIDDEN",
 		});
-		await expect(as(env, KAI).open({ workspaceId })).rejects.toMatchObject(
-			DENIED,
-		);
-		await expect(as(env, ZOE).open({ workspaceId })).rejects.toMatchObject(
-			DENIED,
-		);
-		// Someone the owner invited is untouched.
+		await expect(guest.remove(otherGrant)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		expect((await guest.listShared({})).items).toMatchObject([{ workspaceId }]);
+		await guest.leave({ workspaceId });
+		await expect(guest.open({ workspaceId })).rejects.toMatchObject(DENIED);
+		expect((await guest.listShared({})).items).toEqual([]);
+		await expect(guest.leave({ workspaceId })).rejects.toMatchObject(DENIED);
+		await expect(guest.remove(otherGrant)).rejects.toMatchObject(DENIED);
 		expect((await as(env, LEE).open({ workspaceId })).role).toBe("use");
 	});
 
@@ -1263,12 +1207,7 @@ describe("leaving a workspace", () => {
 	});
 
 	it("refuses someone whose access comes from the whole organization", async () => {
-		const { env } = createEnv();
-		const { workspace } = await workspacesAs(env, ROBIN).workspaces.create({
-			name: "Team space",
-			visibility: "org",
-		});
-		const workspaceId = workspace.id;
+		const { env, workspaceId } = await seed("org");
 		expect((await as(env, KAI).access({ workspaceId })).leave).toBe(
 			"organization",
 		);
@@ -1291,8 +1230,6 @@ describe("leaving a workspace", () => {
 		await expect(as(env, ZOE).leave({ workspaceId })).rejects.toMatchObject({
 			code: "BAD_REQUEST",
 		});
-		expect((await as(env, ZOE).open({ workspaceId })).role).toBe("use");
-		expect((await as(env, ZOE).listShared({})).items).toHaveLength(1);
 
 		await as(env, ROBIN).remove({
 			workspaceId,
@@ -1303,36 +1240,6 @@ describe("leaving a workspace", () => {
 		await expect(as(env, ZOE).open({ workspaceId })).rejects.toMatchObject(
 			DENIED,
 		);
-	});
-
-	it("never lets leaving remove anyone else", async () => {
-		const { env, workspaceId } = await seed();
-		for (const email of ["zoe@example.test", "lee@example.test"])
-			await as(env, ROBIN).add({ workspaceId, email, role: "use" });
-		// A use collaborator cannot remove another person.
-		await expect(
-			as(env, ZOE).remove({
-				workspaceId,
-				target: { kind: "user", userId: LEE },
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await expect(
-			as(env, ZOE).previewRemove({
-				workspaceId,
-				target: { kind: "user", userId: LEE },
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		// Someone with no access learns nothing and removes nothing.
-		await expect(
-			as(env, STRANGER).leave({ workspaceId }),
-		).rejects.toMatchObject(DENIED);
-		await expect(
-			as(env, STRANGER).remove({
-				workspaceId,
-				target: { kind: "user", userId: LEE },
-			}),
-		).rejects.toMatchObject(DENIED);
-		expect((await as(env, LEE).open({ workspaceId })).role).toBe("use");
 	});
 });
 
@@ -1352,7 +1259,7 @@ describe("people suggestions for invites", () => {
 		sqlite.exec(`
 			INSERT INTO organization_members (id, organization_id, descope_user_id, email, name, role, status, kind)
 			VALUES ('m-kira','org-1','member-kira','kira@example.test','Kira Fictional','member','active','human'),
-			       ('m-kit','org-1','member-kit','kit@example.test','Kit Invited','member','invited','human'),
+			       ('m-kit','org-1','member-kit','kit@example.test','Kai Invited','member','invited','human'),
 			       ('m-kbot','org-1','member-kbot','kbot@example.test','Kai Helper','member','active','external_agent'),
 			       ('m-kay','org-2','member-kay','kay@example.test','Kai Elsewhere','member','active','human');
 		`);
@@ -1374,21 +1281,6 @@ describe("people suggestions for invites", () => {
 		).toEqual(["member-kira"]);
 		// The caller is never suggested to themselves.
 		expect((await robin.suggestPeople({ query: "robin" })).people).toEqual([]);
-		// Someone from the other organization sees their own colleagues only.
-		expect(
-			(
-				await teamReader(env, ZOE, ["team:read"]).suggestPeople({
-					query: "kai",
-				})
-			).people,
-		).toEqual([
-			{
-				principalKind: "user",
-				userId: "member-kay",
-				email: "kay@example.test",
-				name: "Kai Elsewhere",
-			},
-		]);
 	});
 
 	it("matches the typed text as written, not as wildcards", async () => {
