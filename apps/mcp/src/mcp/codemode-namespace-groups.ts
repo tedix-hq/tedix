@@ -1,5 +1,5 @@
 import type { NamespaceGroup } from "@tedix/mcp-shared/compact-types";
-import { isDiscoveryShardTool } from "../aggregate-discovery-shards";
+import { isDiscoveryShardTool } from "../aggregate-discovery-shard-build";
 import {
 	codeModeCollisionOwners,
 	projectedToolIdentity,

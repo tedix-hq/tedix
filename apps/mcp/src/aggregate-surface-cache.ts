@@ -581,7 +581,7 @@ export async function claimAggregateRevalidationLease(
 	}
 }
 
-/** Compact discovery shards (`aggregate-discovery-shards.ts`), fenced by epoch. */
+/** Compact discovery shards, fenced by epoch. */
 export const DISCOVERY_SHARD_PREFIX = "aggregate-discovery/v1/";
 /**
  * Each mount's last written shard, independent of the epoch. A purge keeps

@@ -11,10 +11,8 @@ import {
 	type McpDirectoryReadHandler,
 } from "@tedix/mcp-shared/transport";
 import { MCP_SUPPORTED_PROTOCOL_VERSIONS } from "@tedix/mcp-shared/transport-protocol";
-import {
-	isDiscoveryShardTool,
-	loadDiscoveryToolDefinition,
-} from "./aggregate-discovery-shards";
+import { isDiscoveryShardTool } from "./aggregate-discovery-shard-build";
+import { loadDiscoveryToolDefinition } from "./aggregate-discovery-shard-lookup";
 import {
 	AGGREGATE_SURFACE_CACHE_TTL_MS,
 	releaseAggregateSchemaCaches,

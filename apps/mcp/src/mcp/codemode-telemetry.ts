@@ -1,6 +1,6 @@
 import { personalAgentAuditMetadata } from "@tedix/api-contract/utils/personal-agent-attribution";
 import { catalogProjectionSource } from "./catalog-projection";
-import { isDiscoveryShardTool } from "../aggregate-discovery-shards";
+import { isDiscoveryShardTool } from "../aggregate-discovery-shard-build";
 import { gateDecisionMetadata } from "./gate-decision";
 import { projectedToolIdentity } from "./codemode-catalog-entries";
 import {

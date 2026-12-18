@@ -8,7 +8,7 @@ import {
 	connectorAccountSelectionAvailable,
 	readRequestedConnectorAccount,
 } from "./connector-account";
-import { isDiscoveryShardTool } from "../aggregate-discovery-shards";
+import { isDiscoveryShardTool } from "../aggregate-discovery-shard-build";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { buildStructuredContent, buildTextContent } from "./handler-content";
 import { checkSecretEgress } from "./handler-egress";

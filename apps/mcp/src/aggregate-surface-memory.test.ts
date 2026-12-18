@@ -42,14 +42,16 @@ import {
 } from "./aggregate-surface-cache";
 import { writeAggregateR2 } from "./aggregate-surface-r2";
 import {
+	loadDiscoveryShards,
+	loadDiscoveryToolDefinition,
+} from "./aggregate-discovery-shard-lookup";
+import { refreshDiscoveryShards } from "./aggregate-discovery-shard-refresh";
+import {
 	discoveryShardCache,
 	discoveryShardLastR2Key,
 	discoveryShardR2Key,
-	loadDiscoveryShards,
-	loadDiscoveryToolDefinition,
 	MAX_DISCOVERY_SHARD_L1_ROWS,
-	refreshDiscoveryShards,
-} from "./aggregate-discovery-shards";
+} from "./aggregate-discovery-shard-storage";
 import { DiscoveryShardRebuildEntrypoint } from "./discovery-shard-rebuild";
 import { hashAggregateCacheKey } from "./lib/cache-key-hash";
 import { CACHE_TIER_BUDGET_MS } from "./lib/step-budget";

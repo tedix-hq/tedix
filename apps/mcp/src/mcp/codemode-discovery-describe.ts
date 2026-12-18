@@ -1,4 +1,4 @@
-import { isDiscoveryShardTool } from "../aggregate-discovery-shards";
+import { isDiscoveryShardTool } from "../aggregate-discovery-shard-build";
 import { withFieldSelectionSchema } from "@tedix/api-contract/utils/tool-field-selection-schema";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { projectCatalogMeta } from "@tedix/mcp-shared/catalog-projection";

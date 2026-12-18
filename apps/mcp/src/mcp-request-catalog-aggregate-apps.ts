@@ -1,9 +1,7 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { readAggregateActivationEpoch } from "./aggregate-activation-epoch";
-import {
-	loadDiscoveryShards,
-	refreshDiscoveryShards,
-} from "./aggregate-discovery-shards";
+import { loadDiscoveryShards } from "./aggregate-discovery-shard-lookup";
+import { refreshDiscoveryShards } from "./aggregate-discovery-shard-refresh";
 import { loadGatewayToolDefinition } from "./aggregate-gateway-index";
 import {
 	applyHostConnectionDefaultsToAggregateEntries,

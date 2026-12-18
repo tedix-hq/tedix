@@ -2,7 +2,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import {
 	type DiscoveryShardRebuild,
 	rebuildDiscoveryShards,
-} from "./aggregate-discovery-shards";
+} from "./aggregate-discovery-shard-refresh";
 import { aggregateAndPrefixTools } from "./aggregate-surface";
 
 /**

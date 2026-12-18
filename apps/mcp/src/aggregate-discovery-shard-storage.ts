@@ -1,0 +1,250 @@
+import { compactDiscoveryShardTool } from "./aggregate-discovery-shard-build";
+import {
+	DISCOVERY_SHARD_LAST_PREFIX,
+	DISCOVERY_SHARD_PREFIX,
+	aggregateSurfaceCacheKey,
+} from "./aggregate-surface-cache";
+import type { AggregateAppEntry, InternalAppTool } from "./aggregate-types";
+import { pruneExpiredCacheEntries } from "./lib/bounded-cache";
+import { compressCacheJson } from "./lib/cache-compression";
+import { hashAggregateCacheKey } from "./lib/cache-key-hash";
+import {
+	StepBudgetExceededError,
+	withCacheReadBudget,
+} from "./lib/step-budget";
+import { contentFreeMcpException, createMcpLogger } from "./log";
+
+const log = createMcpLogger("mcp.router");
+
+const DISCOVERY_SHARD_FORMAT = "discovery-shard-v5";
+const DISCOVERY_SHARD_L1_TTL_MS = 120_000;
+/** An unchanged graph seen by another isolate does not rewrite its shard. */
+const DISCOVERY_SHARD_REFRESH_MS = 600_000;
+const MAX_DISCOVERY_SHARD_L1_ENTRIES = 64;
+/**
+ * Rows the shard L1 retains across requests. A shard row serializes to about
+ * 1.8 KB, so one ~21k-row Connect selection parses to tens of megabytes. An
+ * entry-count bound alone let two selections (or one selection's current and
+ * previous shards) stay resident together, and a 41 s Code Mode request in
+ * that isolate ended `exceededMemory` on 14 Dec 2026. This keeps about one
+ * selection warm; rows a running request still holds stay reusable through
+ * `releasedDiscoveryShards` instead of being parsed a second time.
+ */
+export const MAX_DISCOVERY_SHARD_L1_ROWS = 24_000;
+
+export type DiscoveryShard = {
+	tools: InternalAppTool[];
+	toolScopes: Record<string, string[]>;
+};
+type CachedDiscoveryShard = DiscoveryShard & {
+	builtAt: number;
+	expiresAt: number;
+};
+
+/** Parsed shards per R2 key; rows are shared so catalog projections are reused. */
+export const discoveryShardCache = new Map<string, CachedDiscoveryShard>();
+/** Shards evicted from the L1 that an in-flight request may still hold. */
+const releasedDiscoveryShards = new Map<
+	string,
+	WeakRef<CachedDiscoveryShard>
+>();
+
+function retainDiscoveryShard(key: string, shard: CachedDiscoveryShard): void {
+	releasedDiscoveryShards.delete(key);
+	discoveryShardCache.delete(key);
+	discoveryShardCache.set(key, shard);
+	let rows = 0;
+	for (const cached of discoveryShardCache.values())
+		rows += cached.tools.length;
+	for (const [oldKey, oldest] of discoveryShardCache) {
+		if (
+			oldKey === key ||
+			(rows <= MAX_DISCOVERY_SHARD_L1_ROWS &&
+				discoveryShardCache.size <= MAX_DISCOVERY_SHARD_L1_ENTRIES)
+		)
+			break;
+		discoveryShardCache.delete(oldKey);
+		releasedDiscoveryShards.set(oldKey, new WeakRef(oldest));
+		rows -= oldest.tools.length;
+	}
+	for (const [oldKey, ref] of releasedDiscoveryShards)
+		if (!ref.deref()) releasedDiscoveryShards.delete(oldKey);
+}
+
+export function discoveryShardR2Key(
+	entry: AggregateAppEntry,
+	activationEpoch: string,
+): string {
+	const { projection: _projection, ...mount } = entry;
+	return `${DISCOVERY_SHARD_PREFIX}${hashAggregateCacheKey(
+		aggregateSurfaceCacheKey([mount], DISCOVERY_SHARD_FORMAT, activationEpoch),
+	)}`;
+}
+
+/** The mount's most recently written shard, kept across epochs and purges. */
+export function discoveryShardLastR2Key(entry: AggregateAppEntry): string {
+	const { projection: _projection, ...mount } = entry;
+	return `${DISCOVERY_SHARD_LAST_PREFIX}${hashAggregateCacheKey(
+		aggregateSurfaceCacheKey([mount], DISCOVERY_SHARD_FORMAT, "last"),
+	)}`;
+}
+
+/** Organization graphs this isolate already compiled, per shard key. */
+const compiledShardSources = new WeakMap<object, string>();
+/** One shard serialization at a time per isolate, after the response. */
+let shardWrites: Promise<void> = Promise.resolve();
+
+export function pendingDiscoveryShardWrites(): Promise<void> {
+	return shardWrites;
+}
+
+/**
+ * Queues one organization mount's shard unless this isolate already queued it
+ * from the same graph object (L1 keeps that object while it is unchanged).
+ * The write runs after the response, one mount at a time, and is skipped when
+ * another isolate wrote this shard recently: a cold isolate already holds
+ * every organization graph, and serializing all of them at once beside those
+ * graphs crossed the memory limit on the first deploy (5 Nov 2026).
+ */
+export function compileDiscoveryShard(
+	env: CloudflareEnv,
+	entry: AggregateAppEntry,
+	activationEpoch: string,
+	source: object,
+	shard: DiscoveryShard,
+	ctx?: Pick<ExecutionContext, "waitUntil">,
+): void {
+	if (!("AGGREGATE_CACHE" in env) || !env.AGGREGATE_CACHE) return;
+	const bucket = env.AGGREGATE_CACHE;
+	const key = discoveryShardR2Key(entry, activationEpoch);
+	if (compiledShardSources.get(source) === key) return;
+	compiledShardSources.set(source, key);
+	const write = async () => {
+		const existing = await bucket.head(key);
+		const writtenAt = Number(existing?.customMetadata?.builtAt);
+		if (Date.now() - writtenAt < DISCOVERY_SHARD_REFRESH_MS) return;
+		const builtAt = Date.now();
+		const body = JSON.stringify({
+			tools: shard.tools.map((tool) =>
+				compactDiscoveryShardTool(tool, entry.projection === "contract"),
+			),
+			toolScopes: shard.toolScopes,
+		});
+		const compressed = await compressCacheJson(body);
+		const options = {
+			httpMetadata: {
+				contentType: "application/json",
+				...(compressed ? { contentEncoding: "gzip" } : {}),
+			},
+			customMetadata: { builtAt: String(builtAt) },
+		};
+		await bucket.put(key, compressed ?? body, options);
+		await bucket.put(
+			discoveryShardLastR2Key(entry),
+			compressed ?? body,
+			options,
+		);
+		console.log(
+			JSON.stringify({
+				_cm: "aggregate",
+				event: "discovery_shard_compiled",
+				toolCount: shard.tools.length,
+				bytes: body.length,
+				storedBytes: compressed?.byteLength ?? new Blob([body]).size,
+			}),
+		);
+	};
+	const run = shardWrites.then(write).catch((error: unknown) => {
+		compiledShardSources.delete(source);
+		log.warn("Discovery shard write failed", {
+			event: "aggregate.discovery_shard_write_failed",
+			outcome: "unavailable",
+			error: contentFreeMcpException(error),
+		});
+	});
+	shardWrites = run;
+	ctx?.waitUntil(run);
+}
+
+async function readDiscoveryShard(
+	bucket: R2Bucket,
+	key: string,
+	isAbandoned: () => boolean,
+) {
+	const now = Date.now();
+	const cached = discoveryShardCache.get(key);
+	if (cached && cached.expiresAt > now) return cached;
+	const object = await bucket.get(key);
+	if (!object) return null;
+	if (isAbandoned()) {
+		void object.body?.cancel().catch(() => {});
+		return null;
+	}
+	const builtAt = Number(object.customMetadata?.builtAt);
+	const reusable = cached ?? releasedDiscoveryShards.get(key)?.deref();
+	if (reusable?.builtAt === builtAt) {
+		await object.body?.cancel();
+		reusable.expiresAt = now + DISCOVERY_SHARD_L1_TTL_MS;
+		retainDiscoveryShard(key, reusable);
+		return reusable;
+	}
+	const shard =
+		object.httpMetadata?.contentEncoding === "gzip"
+			? ((await new Response(
+					object.body.pipeThrough(new DecompressionStream("gzip")),
+				).json()) as DiscoveryShard)
+			: await object.json<DiscoveryShard>();
+	if (isAbandoned()) return null;
+	if (!Array.isArray(shard?.tools)) return null;
+	// Expired entries stay reusable for one more L1 window (same builtAt skips
+	// the parse above); beyond that they only hold heap.
+	pruneExpiredCacheEntries(
+		discoveryShardCache,
+		now - DISCOVERY_SHARD_L1_TTL_MS,
+	);
+	const parsed = {
+		tools: shard.tools,
+		toolScopes: shard.toolScopes ?? {},
+		builtAt,
+		expiresAt: now + DISCOVERY_SHARD_L1_TTL_MS,
+	};
+	retainDiscoveryShard(key, parsed);
+	return parsed;
+}
+
+export async function readShardWithinBudget(
+	env: CloudflareEnv,
+	key: string,
+	previous = false,
+) {
+	const bucket = env.AGGREGATE_CACHE;
+	if (!bucket) return null;
+	const cached = discoveryShardCache.get(key);
+	if (cached && cached.expiresAt > Date.now()) return cached;
+	const step = previous
+		? "aggregate_discovery_shard_last_read"
+		: "aggregate_discovery_shard_read";
+	let abandoned = false;
+	try {
+		return await withCacheReadBudget(step, () =>
+			readDiscoveryShard(bucket, key, () => abandoned),
+		);
+	} catch (error) {
+		abandoned = true;
+		if (!(error instanceof StepBudgetExceededError)) {
+			log.warn(
+				previous
+					? "Previous discovery shard read failed"
+					: "Discovery shard read failed",
+				{
+					event: previous
+						? "aggregate.discovery_shard_last_read_failed"
+						: "aggregate.discovery_shard_read_failed",
+					outcome: "unavailable",
+					error: contentFreeMcpException(error),
+				},
+			);
+		}
+		return null;
+	}
+}
