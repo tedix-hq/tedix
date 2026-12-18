@@ -598,44 +598,54 @@ export const retriageQuestions = retriageOs.retriageQuestions.handler(
 		}> = [];
 		for (let start = 0; start < rows.length; start += RETRIAGE_CONCURRENCY) {
 			const batch = rows.slice(start, start + RETRIAGE_CONCURRENCY);
-			items.push(
-				...(await Promise.all(
-					batch.map(async (request) => {
-						const attention =
-							protectedQuestionAttention(request) ??
-							(await decideAgentTurnAttention(
-								organizationModelEnv(context.env, context.db, orgId, {
-									billWorkersAiSurface: "agent-turn-need",
-								}),
-								request,
-								defaults,
-								{ rejudge: true },
-							));
-						let expired = false;
-						if (attention && input.apply) {
-							await setWorkInteractionAttention(context.db, {
-								orgId,
-								interactionId: request.id,
-								...attention,
-							});
-							if (attention.kind === "fyi")
-								expired =
-									(await expireWorkInteraction(context.db, {
-										orgId,
-										interactionId: request.id,
-										expectedVersion: request.version,
-										now: new Date().toISOString(),
-									})) !== null;
-						}
-						return {
-							requestId: request.id,
-							kind: attention?.kind ?? null,
-							need: attention?.need ?? null,
-							expired,
-						};
-					}),
-				)),
+			const results = await Promise.allSettled(
+				batch.map(async (request) => {
+					const attention =
+						protectedQuestionAttention(request) ??
+						(await decideAgentTurnAttention(
+							organizationModelEnv(context.env, context.db, orgId, {
+								billWorkersAiSurface: "agent-turn-need",
+							}),
+							request,
+							defaults,
+							{ rejudge: true },
+						));
+					let expired = false;
+					if (attention && input.apply) {
+						await setWorkInteractionAttention(context.db, {
+							orgId,
+							interactionId: request.id,
+							...attention,
+						});
+						if (attention.kind === "fyi")
+							expired =
+								(await expireWorkInteraction(context.db, {
+									orgId,
+									interactionId: request.id,
+									expectedVersion: request.version,
+									now: new Date().toISOString(),
+								})) !== null;
+					}
+					return {
+						requestId: request.id,
+						kind: attention?.kind ?? null,
+						need: attention?.need ?? null,
+						expired,
+					};
+				}),
 			);
+			for (const [index, result] of results.entries()) {
+				items.push(
+					result.status === "fulfilled"
+						? result.value
+						: {
+								requestId: batch[index]!.id,
+								kind: null,
+								need: null,
+								expired: false,
+							},
+				);
+			}
 		}
 		return {
 			scanned: items.length,

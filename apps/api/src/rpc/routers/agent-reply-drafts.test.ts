@@ -1207,6 +1207,52 @@ describe("turn attention", () => {
 			].sort((a, b) => a.id.localeCompare(b.id)),
 		);
 	});
+
+	it("counts a failed expiration as unavailable and continues retriage", async () => {
+		const f = fixture();
+		const ask = f.question(withAsk(0.9), { prompt: "Can you sign the NDA?" });
+		const prompt =
+			"Pushed to main; the deploy is running. Nothing else to do until the check finishes.";
+		const updates = Array.from({ length: 4 }, () =>
+			f.question(withAsk(0.9), { prompt }),
+		);
+		const failed = f.question(withAsk(0.9), {
+			prompt,
+			createdAt: "2026-08-22T00:00:00.000Z",
+		});
+		f.sqlite.exec(`
+			CREATE TRIGGER fail_one_expiration
+			BEFORE UPDATE OF status ON work_interactions
+			WHEN NEW.status = 'expired' AND OLD.id = '${failed}'
+			BEGIN
+				SELECT RAISE(ABORT, 'forced expiration failure');
+			END;
+		`);
+
+		const result = await f.target.retriageQuestions({ apply: true });
+		expect(result).toEqual({
+			scanned: 6,
+			needsYou: 1,
+			updates: 4,
+			unavailable: 1,
+			expired: 4,
+			items: [
+				{ requestId: failed, kind: null, need: null, expired: false },
+				...updates.toReversed().map((requestId) => ({
+					requestId,
+					kind: "fyi",
+					need: null,
+					expired: true,
+				})),
+				{ requestId: ask, kind: "needs_you", need: null, expired: false },
+			],
+		});
+		expect(
+			f.sqlite
+				.prepare("SELECT status FROM work_interactions WHERE id = ?")
+				.get(failed),
+		).toEqual({ status: "open" });
+	});
 });
 
 describe("wrong-turn steering", () => {
