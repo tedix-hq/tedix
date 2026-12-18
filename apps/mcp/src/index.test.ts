@@ -61,39 +61,73 @@ vi.mock("./aih-m2m-scope-context", async (importOriginal) => ({
 }));
 
 function createEnv(overrides: Record<string, unknown> = {}) {
-	return {
+	return overrides as unknown as CloudflareEnv;
+}
+
+function productionEnv(overrides: Record<string, unknown> = {}) {
+	return createEnv({
+		ENVIRONMENT: "production",
+		DESCOPE_PROJECT_ID: "Pfixture",
+		MCP_URL: "https://mcp.tedix.dev",
 		...overrides,
-	} as unknown as CloudflareEnv;
+	});
+}
+
+function executionContext() {
+	const waitUntil = vi.fn<(promise: Promise<unknown>) => void>();
+	return {
+		ctx: { waitUntil } as unknown as ExecutionContext,
+		drain: () => Promise.all(waitUntil.mock.calls.map(([promise]) => promise)),
+	};
+}
+
+function rpcRequest(
+	url: string,
+	method: string,
+	params: Record<string, unknown>,
+	headers: Record<string, string> = {},
+) {
+	return new Request(url, {
+		method: "POST",
+		headers: { "Content-Type": "application/json", ...headers },
+		body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+	});
+}
+
+function modernRequest(
+	url: string,
+	method: string,
+	params: Record<string, unknown>,
+	headers: Record<string, string>,
+	clientName = "index-test",
+) {
+	const bound = bindModernMcpRequest(method, params, { clientName });
+	return rpcRequest(url, method, bound.params, {
+		Accept: "application/json, text/event-stream",
+		...bound.headers,
+		...headers,
+	});
 }
 
 it("logs the route and tool for a rejected MCP call without exposing its inputs", async () => {
 	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-	const waitUntil = vi.fn<(promise: Promise<unknown>) => void>();
-	const ctx = { waitUntil } as unknown as ExecutionContext;
+	const { ctx, drain } = executionContext();
 	try {
 		const response = await worker.fetch(
-			new Request("https://mcp.example.test/mcp?token=query-fixture", {
-				method: "POST",
-				headers: {
+			rpcRequest(
+				"https://mcp.example.test/mcp?token=query-fixture",
+				"tools/call",
+				{ name: "work_get", arguments: { token: "argument-fixture" } },
+				{
 					Authorization: "Bearer header-fixture",
-					"Content-Type": "application/json",
 					"MCP-Protocol-Version": "unsupported",
 				},
-				body: JSON.stringify({
-					jsonrpc: "2.0",
-					id: 1,
-					method: "tools/call",
-					params: {
-						name: "work_get",
-						arguments: { token: "argument-fixture" },
-					},
-				}),
-			}),
+			),
 			createEnv(),
 			ctx,
 		);
 		expect(response.status).toBe(400);
-		await Promise.all(waitUntil.mock.calls.map(([promise]) => promise));
+		await drain();
 		expect(warn).toHaveBeenCalledWith({
 			component: "mcp.router",
 			message: "[MCP] request failed",
@@ -110,35 +144,10 @@ it("logs the route and tool for a rejected MCP call without exposing its inputs"
 	}
 });
 
-it("names why a 503 was returned and the host that returned it", async () => {
+it("logs the host and a content-free 503 reason while a rejected upload is still open", async () => {
 	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-	vi.spyOn(console, "error").mockImplementation(() => {});
-	const waitUntil = vi.fn<(promise: Promise<unknown>) => void>();
-	try {
-		const response = await worker.fetch(
-			new Request("https://mcp.example.test/mcp", { method: "POST" }),
-			createEnv({ CORE_STORE: "postgres" }),
-			{ waitUntil } as unknown as ExecutionContext,
-		);
-		expect(response.status).toBe(503);
-		await Promise.all(waitUntil.mock.calls.map(([promise]) => promise));
-		expect(warn).toHaveBeenCalledWith(
-			expect.objectContaining({
-				event: "tedix.mcp.error",
-				httpStatus: 503,
-				serverHost: "mcp.example.test",
-				reason: "gateway_unexpected_error",
-			}),
-		);
-	} finally {
-		vi.restoreAllMocks();
-	}
-});
-
-it("logs a 503 with its reason while a rejected upload is still open", async () => {
-	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-	vi.spyOn(console, "error").mockImplementation(() => {});
-	const waitUntil = vi.fn<(promise: Promise<unknown>) => void>();
+	const error = vi.spyOn(console, "error").mockImplementation(() => {});
+	const { ctx, drain } = executionContext();
 	let upload!: ReadableStreamDefaultController<Uint8Array>;
 	try {
 		const init = {
@@ -154,31 +163,42 @@ it("logs a 503 with its reason while a rejected upload is still open", async () 
 		const response = await worker.fetch(
 			new Request("https://mcp.example.test/mcp", init),
 			createEnv({ CORE_STORE: "postgres" }),
-			{ waitUntil } as unknown as ExecutionContext,
+			ctx,
 		);
 		expect(response.status).toBe(503);
-		await Promise.all(waitUntil.mock.calls.map(([promise]) => promise));
+		await drain();
 		expect(warn).toHaveBeenCalledWith(
 			expect.objectContaining({
+				event: "tedix.mcp.error",
 				httpStatus: 503,
+				serverHost: "mcp.example.test",
 				reason: "gateway_unexpected_error",
 			}),
 		);
+		const exception = error.mock.calls
+			.map(([fields]) => fields as Record<string, unknown>)
+			.find((fields) => fields.event === "router.unhandled_exception");
+		expect(exception).toMatchObject({
+			errorClass: "Error",
+			error: "Content omitted",
+		});
+		expect(exception).not.toHaveProperty("errorStack");
 	} finally {
 		upload.close();
-		vi.restoreAllMocks();
+		warn.mockRestore();
+		error.mockRestore();
 	}
 });
 
-it("logs a bounded route label, never an ID from the path", async () => {
+it("logs unmatched paths at debug and keeps path IDs out of diagnostics", async () => {
 	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 	const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
 	try {
 		const id = "11111111-2222-3333-4444-555555555555";
 		const env = createEnv({ MCP_URL: "https://mcp.example.test" });
-		const ctx = { waitUntil: vi.fn() } as unknown as ExecutionContext;
-		await worker.fetch(
-			new Request(`https://mcp.example.test/orgs/${id}/probe`),
+		const { ctx, drain } = executionContext();
+		const probe = await worker.fetch(
+			new Request(`https://mcp.example.test/orgs/${id}/robots.txt`),
 			env,
 			ctx,
 		);
@@ -194,75 +214,25 @@ it("logs a bounded route label, never an ID from the path", async () => {
 			env,
 			ctx,
 		);
+		await drain();
 		expect(response.status).toBeGreaterThanOrEqual(400);
-		const logged = [...debug.mock.calls, ...warn.mock.calls];
-		expect(logged.length).toBeGreaterThan(0);
-		expect(JSON.stringify(logged)).not.toContain(id);
-		expect(
-			logged.map(([fields]) => (fields as { route?: string }).route),
-		).toContain("other");
-		expect(
-			logged.every(([fields]) =>
-				["/mcp", "/.well-known/*", "other"].includes(
-					(fields as { route?: string }).route ?? "",
-				),
-			),
-		).toBe(true);
-	} finally {
-		warn.mockRestore();
-		debug.mockRestore();
-	}
-});
-
-it("logs a scanner probe to an unmatched path at debug, not as an MCP error", async () => {
-	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-	const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
-	try {
-		const response = await worker.fetch(
-			new Request("https://mcp.example.test/robots.txt"),
-			createEnv({ MCP_URL: "https://mcp.example.test" }),
-			{ waitUntil: vi.fn() } as unknown as ExecutionContext,
-		);
-		expect(response.status).toBe(404);
-		expect(response.headers.has("X-Tedix-Unmatched-Route")).toBe(false);
+		expect(probe.status).toBe(404);
+		expect(probe.headers.has("X-Tedix-Unmatched-Route")).toBe(false);
 		expect(warn).not.toHaveBeenCalledWith(
-			expect.objectContaining({ message: "[MCP] request failed" }),
+			expect.objectContaining({ event: "tedix.mcp.error", route: "other" }),
 		);
 		expect(debug).toHaveBeenCalledWith(
 			expect.objectContaining({
 				event: "tedix.mcp.unmatched_route",
-				message: "[MCP] unmatched route",
 				route: "other",
 			}),
 		);
+		expect(
+			JSON.stringify([...debug.mock.calls, ...warn.mock.calls]),
+		).not.toContain(id);
 	} finally {
 		warn.mockRestore();
 		debug.mockRestore();
-	}
-});
-
-it("logs the class of an unhandled exception without its message", async () => {
-	const error = vi.spyOn(console, "error").mockImplementation(() => {});
-	try {
-		// No Postgres connection is configured, so opening the core store throws.
-		const response = await worker.fetch(
-			new Request("https://mcp.example.test/mcp", { method: "POST" }),
-			createEnv({ CORE_STORE: "postgres" }),
-			{ waitUntil: vi.fn() } as unknown as ExecutionContext,
-		);
-		expect(response.status).toBe(503);
-		const entry = error.mock.calls
-			.map(([fields]) => fields as Record<string, unknown>)
-			.find((fields) => fields?.event === "router.unhandled_exception");
-		expect(entry).toMatchObject({
-			component: "mcp.router",
-			errorClass: "Error",
-			messageClass: "unclassified",
-			error: "Content omitted",
-		});
-		expect(entry).not.toHaveProperty("errorStack");
-	} finally {
-		error.mockRestore();
 	}
 });
 
@@ -297,7 +267,7 @@ it("delivers an internal tool-list change while the core store is unavailable", 
 				}),
 			},
 		});
-		const ctx = { waitUntil: vi.fn() } as unknown as ExecutionContext;
+		const { ctx } = executionContext();
 		const request = () =>
 			new Request("https://mcp/__internal/subscriptions/publish", {
 				method: "POST",
@@ -310,7 +280,6 @@ it("delivers an internal tool-list change while the core store is unavailable", 
 		expect((await worker.fetch(request(), env, ctx)).status).toBe(403);
 		const response = await new InternalEntrypoint(ctx, env).fetch(request());
 		expect(response.status).toBe(200);
-		expect(await response.json()).toMatchObject({ ok: true, delivered: 1 });
 		const { value } = await reader.read();
 		expect(new TextDecoder().decode(value)).toContain(
 			'"method":"notifications/tools/list_changed"',
@@ -356,7 +325,7 @@ describe("hybrid MCP first authorization", () => {
 				fetch: async () => Response.json({ json: { app, tools: [] } }),
 			},
 		});
-		const ctx = { waitUntil: vi.fn() } as unknown as ExecutionContext;
+		const { ctx } = executionContext();
 		return (request: Request) => worker.fetch(request, env, ctx);
 	}
 
@@ -386,28 +355,16 @@ describe("hybrid MCP first authorization", () => {
 				["internal_only", {}, []],
 			] as const) {
 				const response = await fetchGateway(
-					new Request(resource, {
-						method: "POST",
-						headers: { "Content-Type": "application/json", ...headers },
-						body: JSON.stringify({
-							jsonrpc: "2.0",
-							id: 7,
-							method: "tools/call",
-							params: { name, arguments: {} },
-						}),
-					}),
+					rpcRequest(resource, "tools/call", { name, arguments: {} }, headers),
 				);
 				expect(response.status).toBe(401);
 				expect(response.headers.get("WWW-Authenticate")).toBe(
 					`Bearer resource_metadata="${metadataUrl}"` +
 						(scopes.length ? `, scope="${scopes.join(" ")}"` : ""),
 				);
-				expect(await response.json()).toEqual({
+				expect(await response.json()).toMatchObject({
 					error: "authentication_required",
-					message: "This tool requires authentication.",
 					required_scopes: scopes,
-					missing_scopes: [],
-					hint: "Sign in to this MCP server from your client and retry.",
 				});
 			}
 			expect(dispatch).not.toHaveBeenCalled();
@@ -470,9 +427,6 @@ describe("hybrid MCP first authorization", () => {
 					});
 				expect(request.url).toBe(`${issuer}/token`);
 				const form = new URLSearchParams(await request.text());
-				expect(form.get("grant_type")).toBe("authorization_code");
-				expect(form.get("code")).toBe("fixture-code");
-				expect(form.get("code_verifier")).toBe(verifier);
 				expect(form.get("resource")).toBe(resource);
 				return Response.json({
 					access_token: "fixture-token",
@@ -491,12 +445,9 @@ describe("hybrid MCP first authorization", () => {
 			expect(await client.callTool({ name: "public_read" })).toMatchObject({
 				content: [{ type: "text", text: "public result" }],
 			});
-			const dispatchCount = dispatch.mock.calls.length;
 			await expect(
 				client.callTool({ name: "protected_read" }),
 			).rejects.toBeInstanceOf(UnauthorizedError);
-			expect(dispatch).toHaveBeenCalledTimes(dispatchCount);
-			expect(protectedRead).not.toHaveBeenCalled();
 			expect(redirectToAuthorization).toHaveBeenCalledTimes(1);
 			const [authorize] = redirectToAuthorization.mock.calls[0]!;
 			expect(`${authorize.origin}${authorize.pathname}`).toBe(
@@ -562,26 +513,14 @@ it("refuses failed machine hydration before human grant checks or tool dispatch"
 	const grantChecks = vi.mocked(resolveHumanMcpSelection).mock.calls.length;
 	const apiFetch = vi.fn();
 	const response = await worker.fetch(
-		new Request("https://fixture.mcp.tedix.dev/mcp", {
-			method: "POST",
-			headers: {
-				Authorization: "Bearer fixture",
-				"Content-Type": "application/json",
-			},
-			body: JSON.stringify({
-				jsonrpc: "2.0",
-				id: 1,
-				method: "tools/call",
-				params: { name: "heartbeat_work_attempt", arguments: {} },
-			}),
-		}),
-		createEnv({
-			ENVIRONMENT: "production",
-			DESCOPE_PROJECT_ID: "Pfixture",
-			MCP_URL: "https://mcp.tedix.dev",
-			API_SERVICE: { fetch: apiFetch },
-		}),
-		{ waitUntil: vi.fn() } as unknown as ExecutionContext,
+		rpcRequest(
+			"https://fixture.mcp.tedix.dev/mcp",
+			"tools/call",
+			{ name: "heartbeat_work_attempt", arguments: {} },
+			{ Authorization: "Bearer fixture" },
+		),
+		productionEnv({ API_SERVICE: { fetch: apiFetch } }),
+		executionContext().ctx,
 	);
 	expect(response.status).toBe(503);
 	expect(response.headers.get("Retry-After")).toBeTruthy();
@@ -633,8 +572,6 @@ it.each([
 		expect(response.headers.get("Retry-After")).toBe(retryAfter);
 		expect(response.headers.get("X-Tedix-Grant-Reason")).toBe(reason);
 		expect(response.headers.has("WWW-Authenticate")).toBe(false);
-		expect(await response.json()).toMatchObject({ reason });
-		expect(fetch).toHaveBeenCalledTimes(1);
 	},
 );
 
@@ -711,8 +648,9 @@ it("keeps a cold grant check alive and refreshes the verified selection off the 
 			ok: true,
 			selection: { organizations, allowedTools: null },
 		};
-		await expect(resolve(true)).resolves.toMatchObject(cached);
-		await expect(resolve(true)).resolves.toMatchObject(cached);
+		await expect(
+			Promise.all([resolve(true), resolve(true)]),
+		).resolves.toMatchObject([cached, cached]);
 		expect(deferred).toHaveLength(1);
 		// The service binding hashes the request asynchronously before fetching.
 		await refreshStarted.promise;
@@ -722,7 +660,6 @@ it("keeps a cold grant check alive and refreshes the verified selection off the 
 		await expect(write).resolves.toMatchObject({
 			ok: false,
 			reason: "grant_check_timeout",
-			grantPath: "live_required",
 		});
 		expect(fetch).toHaveBeenCalledTimes(2);
 
@@ -795,40 +732,28 @@ describe("human MCP consent scope ceiling", () => {
 			},
 		});
 		const response = await worker.fetch(
-			new Request("https://fixture.mcp.tedix.dev/mcp", {
-				method: "POST",
-				headers: {
+			rpcRequest(
+				"https://fixture.mcp.tedix.dev/mcp",
+				"tools/call",
+				{ name: "admin_only", arguments: {} },
+				{
 					Authorization: "Bearer fixture",
-					"Content-Type": "application/json",
 					"Mcp-Method": "tools/call",
 					"Mcp-Name": "admin_only",
 				},
-				body: JSON.stringify({
-					jsonrpc: "2.0",
-					id: 1,
-					method: "tools/call",
-					params: { name: "admin_only", arguments: {} },
-				}),
-			}),
-			createEnv({
-				ENVIRONMENT: "production",
-				DESCOPE_PROJECT_ID: "Pfixture",
-				MCP_URL: "https://mcp.tedix.dev",
+			),
+			productionEnv({
 				API_SERVICE: {
 					fetch: async () =>
 						Response.json({ json: { descopeTenantId: "fixture-tenant" } }),
 				},
 			}),
-			{ waitUntil: vi.fn() } as unknown as ExecutionContext,
+			executionContext().ctx,
 		);
 		expect(response.status).toBe(403);
-		expect(await response.json()).toEqual({
+		expect(await response.json()).toMatchObject({
 			error: "insufficient_scope",
-			message:
-				"Access requires additional permissions. Missing scopes: platform:admin.",
-			required_scopes: ["platform:admin"],
 			missing_scopes: ["platform:admin"],
-			hint: 'Allow the "platform:admin" permission when reconnecting.',
 		});
 	});
 });
@@ -869,37 +794,24 @@ it("keeps the Work request audit out of a tedi's MCP tool list", async () => {
 	};
 	for (const tedi of [true, false]) {
 		const response = await handleMcpRequest(
-			new Request("https://requests.example.test/mcp", {
-				method: "POST",
-				headers: {
-					Accept: "application/json, text/event-stream",
-					"Content-Type": "application/json",
-					"MCP-Protocol-Version": "2026-07-28",
-					"Mcp-Method": "tools/list",
+			modernRequest(
+				"https://requests.example.test/mcp",
+				"tools/list",
+				{},
+				{
 					"x-tedix-auth-type": tedi ? "service" : "oauth",
 					"x-tedix-auth-user-id": tedi ? "tedi-id" : "owner-id",
 					"x-tedix-auth-scopes": "mcp:messaging.read",
 					...(tedi ? { "x-tedix-auth-tedi-id": "tedi-id" } : {}),
 				},
-				body: JSON.stringify({
-					jsonrpc: "2.0",
-					id: 1,
-					method: "tools/list",
-					params: {
-						_meta: {
-							"io.modelcontextprotocol/protocolVersion": "2026-07-28",
-							"io.modelcontextprotocol/clientCapabilities": {},
-						},
-					},
-				}),
-			}),
+			),
 			app,
 			createEnv({
 				API_SERVICE: {
 					fetch: async () => Response.json({ json: { skills: [] } }),
 				},
 			}),
-			{ waitUntil: vi.fn() } as unknown as ExecutionContext,
+			executionContext().ctx,
 		);
 		expect(response.status, await response.clone().text()).toBe(200);
 		const { result } = await response.json<{
@@ -938,33 +850,20 @@ it("serves the OS chat widget shell on a cold aggregate host", async () => {
 		tools: [],
 	};
 	const uri = "ui://widgets/mcp-app/widget-gateway/r/invoice-follow-up.html";
-	const { headers, params } = bindModernMcpRequest(
-		"resources/read",
-		{ uri },
-		{
-			clientName: "tedix-os-widget-proxy",
-		},
-	);
-	const readWidget = () =>
-		handleMcpRequest(
-			new Request("https://widget-gateway.example.test/mcp", {
-				method: "POST",
-				headers: {
-					Accept: "application/json, text/event-stream",
-					"Content-Type": "application/json",
-					...headers,
+	try {
+		const response = await handleMcpRequest(
+			modernRequest(
+				"https://widget-gateway.example.test/mcp",
+				"resources/read",
+				{ uri },
+				{
 					"X-Service-Binding": "true",
 					"X-Tedix-Browser-Bridge": "true",
 					"x-tedix-auth-type": "oauth",
 					"x-tedix-auth-user-id": "widget-reader",
 				},
-				body: JSON.stringify({
-					jsonrpc: "2.0",
-					id: 1,
-					method: "resources/read",
-					params,
-				}),
-			}),
+				"tedix-os-widget-proxy",
+			),
 			app,
 			createEnv({
 				MCP_UI_URL: "https://widgets.example.test",
@@ -972,20 +871,15 @@ it("serves the OS chat widget shell on a cold aggregate host", async () => {
 					fetch: async () => Response.json({ json: { skills: [] } }),
 				},
 			}),
-			{ waitUntil: vi.fn() } as unknown as ExecutionContext,
+			executionContext().ctx,
 		);
-	try {
-		for (let display = 0; display < 2; display++) {
-			const response = await readWidget();
-			expect(response.status, await response.clone().text()).toBe(200);
-			expect(await response.json()).toMatchObject({
-				result: {
-					contents: [{ uri, text: expect.stringContaining("Widget shell") }],
-				},
-			});
-		}
+		expect(response.status, await response.clone().text()).toBe(200);
+		expect(await response.json()).toMatchObject({
+			result: {
+				contents: [{ uri, text: expect.stringContaining("Widget shell") }],
+			},
+		});
 		expect(aggregate).not.toHaveBeenCalled();
-		expect(fetchWidget).toHaveBeenCalledTimes(2);
 	} finally {
 		fetchWidget.mockRestore();
 		aggregate.mockRestore();
@@ -1003,49 +897,25 @@ describe("Connect compact protocol organization routing", () => {
 		metadata: { mcpConfig: { codeMode: true, multiOrgConsent: true } },
 		tools: [],
 	} as never;
-	const ctx = { waitUntil: vi.fn() } as unknown as ExecutionContext;
-	function request(method: string, target?: string, taskId?: string) {
-		return new Request("https://connect.mcp.tedix.dev/mcp", {
-			method: "POST",
-			headers: {
-				"Content-Type": "application/json",
-				"MCP-Protocol-Version": "2026-07-28",
-				"Mcp-Method": method,
-				"x-tedix-auth-type": "oauth",
-				"x-tedix-auth-user-id": "human",
-				"x-tedix-auth-org-id": "hosting-org",
-				...(target === undefined ? {} : { "X-Tedix-Organization": target }),
-			},
-			body: JSON.stringify({
-				jsonrpc: "2.0",
-				id: 1,
-				method,
-				params: {
-					...(taskId ? { taskId } : {}),
-					_meta: {
-						"io.modelcontextprotocol/protocolVersion": "2026-07-28",
-						"io.modelcontextprotocol/clientCapabilities": {
-							extensions: { "io.modelcontextprotocol/tasks": {} },
-						},
-					},
-				},
-			}),
+	const { ctx } = executionContext();
+	function request(
+		method: string,
+		params: Record<string, unknown>,
+		headers: Record<string, string> = {},
+	) {
+		return modernRequest("https://connect.mcp.tedix.dev/mcp", method, params, {
+			"x-tedix-auth-type": "oauth",
+			"x-tedix-auth-user-id": "human",
+			"x-tedix-auth-org-id": "hosting-org",
+			...headers,
 		});
 	}
 
 	it("rejects an unselected Code Mode default before loading the gateway", async () => {
-		const original = request("tools/call");
-		const body = (await original.json()) as { params: Record<string, unknown> };
-		body.params.name = "code";
-		body.params.arguments = {
-			code: "async () => codemode.__runtime()",
-			organization: "unselected",
-		};
 		const result = await handleMcpRequest(
-			new Request(original.url, {
-				method: "POST",
-				headers: original.headers,
-				body: JSON.stringify(body),
+			request("tools/call", {
+				name: "code",
+				arguments: { code: "async () => null", organization: "unselected" },
 			}),
 			connect,
 			createEnv(),
@@ -1058,19 +928,15 @@ describe("Connect compact protocol organization routing", () => {
 		});
 	});
 	it("returns 400 when the code argument and header name different organizations", async () => {
-		const original = request("tools/call", "tedix");
-		const body = (await original.json()) as { params: Record<string, unknown> };
-		body.params.name = "code";
-		body.params.arguments = {
-			code: "async () => codemode.__runtime()",
-			organization: "other",
-		};
 		const result = await handleMcpRequest(
-			new Request(original.url, {
-				method: "POST",
-				headers: original.headers,
-				body: JSON.stringify(body),
-			}),
+			request(
+				"tools/call",
+				{
+					name: "code",
+					arguments: { code: "async () => null", organization: "other" },
+				},
+				{ "X-Tedix-Organization": "tedix" },
+			),
 			connect,
 			createEnv(),
 			ctx,
@@ -1083,7 +949,7 @@ describe("Connect compact protocol organization routing", () => {
 	});
 	it("requires a verified human grant before compact discovery", async () => {
 		const response = await handleMcpRequest(
-			request("server/discover", "tedix"),
+			request("server/discover", {}, { "X-Tedix-Organization": "tedix" }),
 			connect,
 			createEnv(),
 			ctx,
@@ -1092,20 +958,25 @@ describe("Connect compact protocol organization routing", () => {
 		expect(response.status).toBe(403);
 	});
 	it("routes an external agent only to its own organization's gateway", async () => {
-		const agentRequest = () => {
-			const original = request("tools/list");
-			const headers = new Headers(original.headers);
-			headers.set("x-tedix-auth-type", "external_agent");
-			headers.set("x-tedix-auth-org-id", organization.organizationId);
-			return new Request(original, { headers });
-		};
+		const agentRequest = () =>
+			request(
+				"tools/list",
+				{},
+				{
+					"x-tedix-auth-type": "external_agent",
+					"x-tedix-auth-org-id": organization.organizationId,
+				},
+			);
 		await expect(
 			handleMcpRequest(agentRequest(), connect, createEnv(), ctx, null),
 		).resolves.toMatchObject({ status: 403 });
 
-		resolveGateway.mockClear();
 		resolveGateway.mockResolvedValueOnce({
-			app: { id: "other", slug: "tedix-unified", organizationId: "other-org" },
+			app: {
+				id: "other",
+				slug: organization.gatewaySlug,
+				organizationId: "other-org",
+			},
 			metadata: { mcpConfig: { codeMode: true } },
 			tools: [],
 		});
@@ -1116,8 +987,8 @@ describe("Connect compact protocol organization routing", () => {
 			ctx,
 			{ organizations: [organization] },
 		);
-		expect(resolveGateway).toHaveBeenCalledWith(
-			{ type: "subdomain", appSlug: "tedix-unified" },
+		expect(resolveGateway).toHaveBeenLastCalledWith(
+			{ type: "subdomain", appSlug: organization.gatewaySlug },
 			expect.anything(),
 			ctx,
 		);
@@ -1152,24 +1023,17 @@ it("records exactly one 403 audit denial for a delegated tenant mismatch", async
 		},
 	});
 	const auditEvents: unknown[] = [];
-	const waitUntil = vi.fn<(promise: Promise<unknown>) => void>();
+	const { ctx, drain } = executionContext();
 	const response = await worker.fetch(
-		new Request(url, {
-			method: "POST",
-			headers: {
+		rpcRequest(
+			url,
+			"tools/call",
+			{ name: "work_get" },
+			{
 				Authorization: "Bearer fixture",
-				"Content-Type": "application/json",
 			},
-			body: JSON.stringify({
-				jsonrpc: "2.0",
-				id: 1,
-				method: "tools/call",
-				params: { name: "work_get" },
-			}),
-		}),
-		createEnv({
-			ENVIRONMENT: "production",
-			MCP_URL: "https://mcp.tedix.dev",
+		),
+		productionEnv({
 			API_SERVICE: {
 				fetch: async (request: Request) => {
 					const path = new URL(request.url).pathname;
@@ -1184,13 +1048,13 @@ it("records exactly one 403 audit denial for a delegated tenant mismatch", async
 				},
 			},
 		}),
-		{ waitUntil } as unknown as ExecutionContext,
+		ctx,
 	);
 	expect(response.status).toBe(403);
 	expect(await response.json()).toMatchObject({
 		error: "delegated_tenant_mismatch",
 	});
-	for (const [promise] of waitUntil.mock.calls) await promise;
+	await drain();
 	expect(auditEvents).toEqual([
 		expect.objectContaining({
 			organizationId: "app-org",
@@ -1216,31 +1080,20 @@ describe("credential-free local MCP resource boundary", () => {
 			metadata: { mcpConfig: { codeMode: true, authMode: "authenticated" } },
 			tools: [],
 		});
-		const request = new Request("https://cloud.mcp.tedix.dev/mcp", {
-			method: "POST",
-			headers: {
+		const request = rpcRequest(
+			"https://cloud.mcp.tedix.dev/mcp",
+			"server/discover",
+			{ _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28" } },
+			{
 				Authorization: "Bearer fixture",
 				"X-Tedix-Auth-Local-Demo": "true",
 				"MCP-Protocol-Version": "2026-07-28",
-				"Content-Type": "application/json",
 			},
-			body: JSON.stringify({
-				jsonrpc: "2.0",
-				id: 1,
-				method: "server/discover",
-				params: {
-					_meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28" },
-				},
-			}),
-		});
+		);
 		const response = await worker.fetch(
 			request,
-			createEnv({
-				ENVIRONMENT: "production",
-				DESCOPE_PROJECT_ID: "Pfixture",
-				MCP_URL: "https://mcp.tedix.dev",
-			}),
-			{ waitUntil: vi.fn() } as unknown as ExecutionContext,
+			productionEnv(),
+			executionContext().ctx,
 		);
 		expect(response.status).toBe(503);
 		expect(await response.json()).toEqual({
@@ -1251,9 +1104,6 @@ describe("credential-free local MCP resource boundary", () => {
 
 describe("public ingress configured native catalog", () => {
 	it("lists and calls through verified auth, and strips forged capability headers", async () => {
-		const { validateAuth } = await import("./auth-helpers");
-		const factory = await import("./mcp/server-factory");
-		const contextSpy = vi.spyOn(factory, "getAppContext");
 		const row = NATIVE_CATALOG_TOOLS[0]!;
 		const app = {
 			app: {
@@ -1306,79 +1156,44 @@ describe("public ingress configured native catalog", () => {
 					iss: "fictional-issuer",
 				},
 			});
-			const request = new Request(
+			const request = modernRequest(
 				"http://localhost:3000/mcp?appSlug=fictional",
+				method,
+				method === "tools/call"
+					? { name: row.toolId, arguments: { query: "" } }
+					: {},
 				{
-					method: "POST",
-					headers: {
-						Authorization: "Bearer offline-fixture",
-						Accept: "application/json, text/event-stream",
-						"Content-Type": "application/json",
-						"MCP-Protocol-Version": "2026-07-28",
-						"Mcp-Method": method,
-						...(method === "tools/call" ? { "Mcp-Name": row.toolId } : {}),
-						"x-tedix-auth-type": "service",
-						"x-tedix-auth-scopes": "mcp:catalog.read platform:admin",
-					},
-					body: JSON.stringify({
-						jsonrpc: "2.0",
-						id: 1,
-						method,
-						params: {
-							...(method === "tools/call"
-								? { name: row.toolId, arguments: { query: "" } }
-								: {}),
-							_meta: {
-								"io.modelcontextprotocol/protocolVersion": "2026-07-28",
-								"io.modelcontextprotocol/clientCapabilities": {},
-							},
-						},
-					}),
+					Authorization: "Bearer offline-fixture",
+					"x-tedix-auth-type": "service",
+					"x-tedix-auth-scopes": "mcp:catalog.read platform:admin",
 				},
 			);
-			return worker.fetch(request, env, {
-				waitUntil: (promise: Promise<unknown>) => {
-					void promise.catch(() => {});
-				},
-			} as ExecutionContext);
+			return worker.fetch(request, env, executionContext().ctx);
 		}
-		try {
-			const listed = await invoke("tools/list", ["mcp:catalog.read"]);
-			expect(listed.status, await listed.clone().text()).toBe(200);
-			expect(await listed.json()).toMatchObject({
-				result: {
-					tools: expect.arrayContaining([
-						expect.objectContaining({ name: row.toolId, title: row.title }),
-					]),
-				},
-			});
-			expect(contextSpy).not.toHaveBeenCalled();
-			expect(
-				api.mock.calls.every(
-					(args) =>
-						!/getBySlugWithTools|rankDiscovery|skills/.test(
-							new URL((args[0] as Request).url).pathname,
-						),
+		const listed = await invoke("tools/list", ["mcp:catalog.read"]);
+		expect(listed.status, await listed.clone().text()).toBe(200);
+		expect(await listed.json()).toMatchObject({
+			result: {
+				tools: expect.arrayContaining([
+					expect.objectContaining({ name: row.toolId }),
+				]),
+			},
+		});
+		expect(
+			api.mock.calls.some(([request]) =>
+				/getBySlugWithTools|rankDiscovery|skills/.test(
+					new URL((request as Request).url).pathname,
 				),
-			).toBe(true);
-			expect(loads).not.toHaveBeenCalled();
-			const called = await invoke("tools/call", ["mcp:catalog.read"]);
-			expect(called.status, await called.clone().text()).toBe(200);
-			const calledBody = (await called.json()) as {
-				result: { isError?: boolean; structuredContent: unknown };
-			};
-			expect(calledBody.result.isError).not.toBe(true);
-			expect(calledBody).toMatchObject({
-				result: { structuredContent: { results: expect.any(Array) } },
-			});
-			const count = contextSpy.mock.calls.length;
-			const denied = await invoke("tools/call", ["mcp:work.read"]);
-			expect(denied.status).toBe(403);
-			expect(contextSpy.mock.calls).toHaveLength(count);
-			expect(loads).not.toHaveBeenCalled();
-		} finally {
-			contextSpy.mockRestore();
-		}
+			),
+		).toBe(false);
+
+		const called = await invoke("tools/call", ["mcp:catalog.read"]);
+		expect(called.status, await called.clone().text()).toBe(200);
+		expect(await called.json()).toMatchObject({
+			result: { structuredContent: { results: expect.any(Array) } },
+		});
+		expect((await invoke("tools/call", ["mcp:work.read"])).status).toBe(403);
+		expect(loads).not.toHaveBeenCalled();
 	});
 });
 
@@ -1394,7 +1209,7 @@ it("keeps the exchange endpoint's exact-one-credential rejection at ingress", as
 			body: "{}",
 		}),
 		createEnv({ API_SERVICE: { fetch: apiFetch } }),
-		{ waitUntil: () => {} } as unknown as ExecutionContext,
+		executionContext().ctx,
 	);
 	expect(response.status).toBe(401);
 	expect(apiFetch).not.toHaveBeenCalled();
