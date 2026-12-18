@@ -8,8 +8,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	deriveWorkflowDefinitionHealth,
 	probeSkillRuntimeSurface,
-	STATIC_WORKFLOW_DEFINITIONS,
-} from "./workflows";
+} from "./workflow-definition-health";
+import { STATIC_WORKFLOW_DEFINITIONS } from "./workflow-definitions";
 
 it("reports an unavailable skill runtime when the binding hangs", async () => {
 	const fetch = vi.fn<Fetcher["fetch"]>(() => new Promise<Response>(() => {}));
