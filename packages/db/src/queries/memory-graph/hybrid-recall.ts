@@ -312,14 +312,6 @@ export async function lexicalRecall(
 			// The outer query checks full eligibility and ranks the combined hits.
 			const entity = coreTable(db, d1MemoryEntities);
 			const organizationId = scope.organizationId;
-			// Use the stored-vector GIN index for populated rows. A separate
-			// indexable predicate keeps historical rows searchable during backfill.
-			const contentMatch = and(
-				eq(memoryFacts.organizationId, organizationId),
-				isNull(memoryFacts.archivedAt),
-				sql`(${storedVector} @@ ${match}
-					OR (${storedVector} IS NULL AND ${fallbackVector} @@ ${match}))`,
-			);
 			const nameVector = sql`to_tsvector('simple', ${entity.displayName})`;
 			// Keep the indexed predicate on the base table. Materializing the
 			// match separately lets Postgres plan it without a LIMIT, and the
@@ -328,6 +320,7 @@ export async function lexicalRecall(
 				.select({
 					entityId: sql<string>`${entity.id}`.as("matching_entity_id"),
 					vector: nameVector.as("matching_entity_vector"),
+					name: sql<string>`${entity.displayName}`.as("matching_entity_name"),
 				})
 				.from(entity)
 				.where(
@@ -343,12 +336,13 @@ export async function lexicalRecall(
 					.select({
 						entityId: sql<string>`entity_pool.id`.as("ranked_entity_id"),
 						rank: entityRank.as("ranked_entity_rank"),
+						name: sql<string>`entity_pool.name`.as("ranked_entity_name"),
 					})
 					.from(
 						sql`(WITH matching_entities AS MATERIALIZED (${matchingEntities})
-							SELECT matching_entity_id, matching_entity_vector FROM matching_entities
+							SELECT matching_entity_id, matching_entity_vector, matching_entity_name FROM matching_entities
 							LIMIT ${POSTGRES_RECALL_CANDIDATES}
-						) AS entity_pool(id, name_vector)`,
+						) AS entity_pool(id, name_vector, name)`,
 					),
 			);
 			const rankedMentions = db
@@ -414,18 +408,37 @@ export async function lexicalRecall(
 			// read for all rows (the GIN bitmap) while the LIMIT stops it early.
 			// The pool limit counts ineligible live matches too, so a term held
 			// mostly by private or stale facts stops after POSTGRES_RECALL_POOL rows.
-			const sparseMatches = db
-				.select({
-					factId: sql<string>`${memoryFacts.id}`.as("sparse_fact_id"),
-					eligible: sql<boolean>`(${eligibleColumns(db, scope)})`.as(
-						"sparse_eligible",
-					),
-					rank: sql<number>`ts_rank(${contentVector}, ${match})`.as(
-						"sparse_rank",
-					),
-				})
-				.from(memoryFacts)
-				.where(and(dense && sql`NOT ${dense}`, contentMatch));
+			// Long texts store their vector out of line, and every read of it
+			// fetches and decompresses it again. Only eligible rows are ranked,
+			// and each branch's match is its index condition alone: a single OR
+			// with the backfill branch was rechecked on every row (18 Dec 2026).
+			const sparseMatch = (vectorMatch: SQL) =>
+				db
+					.select({
+						factId: sql<string>`${memoryFacts.id}`.as("sparse_fact_id"),
+						eligible: sql<boolean>`(${eligibleColumns(db, scope)})`.as(
+							"sparse_eligible",
+						),
+						rank: sql<number>`CASE WHEN ${eligibleColumns(db, scope)}
+							THEN ts_rank(${contentVector}, ${match}) END`.as("sparse_rank"),
+					})
+					.from(memoryFacts)
+					.where(
+						and(
+							dense && sql`NOT ${dense}`,
+							eq(memoryFacts.organizationId, organizationId),
+							isNull(memoryFacts.archivedAt),
+							vectorMatch,
+						),
+					);
+			// Use the stored-vector GIN index for populated rows. A separate
+			// indexable branch keeps historical rows searchable during backfill.
+			const sparseMatches = union(
+				sparseMatch(sql`${storedVector} @@ ${match}`),
+				sparseMatch(
+					sql`${storedVector} IS NULL AND ${fallbackVector} @@ ${match}`,
+				),
+			);
 			const sparseArm = db
 				.select({ factId: sql<string>`sparse_matches.fact_id`.as("fact_id") })
 				.from(
@@ -467,19 +480,32 @@ export async function lexicalRecall(
 						: union(sparseArm, entityIds);
 			// Qualify outer references in the name lookup. Drizzle can leave
 			// selected columns unqualified when the query includes a CTE.
-			const combinedScore = sql<number>`ts_rank(${contentVector} || setweight(to_tsvector('simple', coalesce((
-			SELECT string_agg(ent.display_name, ' ') FROM memory_entity_mentions m
+			const nameScore = (names: SQL, entities?: SQL) =>
+				sql<number>`ts_rank(${contentVector} || setweight(to_tsvector('simple', coalesce((
+			SELECT string_agg(${names}, ' ') FROM memory_entity_mentions m
 			JOIN memory_entity_resolutions r ON r.mention_id = m.id AND r.organization_id = memory_facts.organization_id AND r.status = 'active' AND r.valid_to IS NULL
-			JOIN memory_entities ent ON ent.id = r.entity_id AND ent.organization_id = memory_facts.organization_id AND ent.status = 'active'
+			${entities ?? sql``}
 			WHERE m.source_fact_id = memory_facts.id AND m.organization_id = memory_facts.organization_id
 		), '')), 'A'), ${match})`;
+			const combinedScore = nameScore(
+				sql`ent.display_name`,
+				sql`JOIN memory_entities ent ON ent.id = r.entity_id AND ent.organization_id = memory_facts.organization_id AND ent.status = 'active'`,
+			);
 			// Either cap can omit matching names for content candidates. Only
 			// skip their entity scoring if both reads had room for all matches.
+			// An OR of words ranks only the names that hold one of them, so when
+			// ranked_entities holds every matching name, score from it instead
+			// of fetching each linked entity row. A lookup per resolution keeps
+			// the walk fact-first: as a join, Postgres read every resolution of
+			// the ranked entities for each fact.
 			const score = entityHits
 				? sql<number>`CASE WHEN (SELECT count(*) FROM ${rankedEntities}) >= ${POSTGRES_RECALL_CANDIDATES}
-					OR (SELECT count(*) FROM ${entityHits}) >= ${LEXICAL_RECALL_ARM_CANDIDATES}
+					THEN ${combinedScore}
+					WHEN (SELECT count(*) FROM ${entityHits}) >= ${LEXICAL_RECALL_ARM_CANDIDATES}
 					OR ${memoryFacts.id} IN (SELECT fact_id FROM ${entityHits})
-					THEN ${combinedScore} ELSE ts_rank(${contentVector}, ${match}) END`
+					THEN ${nameScore(
+						sql`(SELECT ${rankedEntities.name} FROM ${rankedEntities} WHERE ${rankedEntities.entityId} = r.entity_id)`,
+					)} ELSE ts_rank(${contentVector}, ${match}) END`
 				: combinedScore;
 			// Keep the bounded arms on the driver side of the join. With
 			// id = ANY(ARRAY(...)), Postgres chose the organization's live-rank
