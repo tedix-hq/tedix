@@ -410,7 +410,17 @@ export function createWorkspaceMessageQueue(host: Host) {
 	) {
 		if (host.runningTurnIn(conversationId)) return;
 		const notes = takeDecisionNotes(conversationId);
-		if (notes.length) await sendDecisionNotes(scope, conversationId, notes);
+		if (!notes.length) return;
+		try {
+			await sendDecisionNotes(scope, conversationId, notes);
+		} catch (error) {
+			const key = `decision-notes:${conversationId}`;
+			host.store.put(key, [
+				...notes,
+				...(host.store.get<DecisionNote[]>(key) ?? []),
+			]);
+			throw error;
+		}
 	}
 
 	function createOrigins(turnId: string): string[] {

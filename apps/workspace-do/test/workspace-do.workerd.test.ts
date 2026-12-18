@@ -6065,6 +6065,62 @@ describe("chat goes on while changes wait for approval", () => {
 		expect(continuation.text).toContain("documents.edit applied:");
 		await ws.awaitTurn(waitingScope, continuation.turnId!, 20_000);
 	});
+
+	test("a failed decision follow-up preserves notes for a later attempt", async () => {
+		const ws = await waitingWorkspace();
+		const { conversationId, turnId } = await runScriptedTurn(
+			ws,
+			waitingScope,
+			"Review the plan",
+			[{ text: "Plan reviewed." }],
+		);
+		const approved = {
+			by: "u1",
+			tediId: null,
+			originTurnIds: [turnId],
+			text: "The first edit was applied.",
+			displayText: "Approved the first edit.",
+		};
+		const denied = {
+			...approved,
+			text: "The second edit was denied.",
+			displayText: "Denied the second edit.",
+		};
+		await ws.scriptModel(waitingScope, [{ text: "Decisions noted." }]);
+		await runInDurableObject(ws, async (instance, { storage }) => {
+			const { queue, turnIntake } = (instance as WorkspaceDO)["svc"];
+			const key = `decision-notes:${conversationId}`;
+			queue.queueDecisionNote(conversationId, approved);
+			const send = vi
+				.spyOn(turnIntake, "sendTurn")
+				.mockImplementationOnce(async () => {
+					queue.queueDecisionNote(conversationId, denied);
+					throw new Error("Follow-up send failed");
+				});
+			try {
+				await expect(
+					queue.continueAfterDecisions(waitingScope, conversationId),
+				).rejects.toThrow("Follow-up send failed");
+				expect(storage.kv.get(key)).toEqual([approved, denied]);
+				await queue.continueAfterDecisions(waitingScope, conversationId);
+				expect(storage.kv.get(key)).toBeUndefined();
+			} finally {
+				send.mockRestore();
+			}
+		});
+		const events = await conversationEvents(ws, waitingScope, conversationId);
+		const continuation = ofType(events, "turn.started").at(-1)!;
+		expect(continuation).toMatchObject({
+			text: `${approved.text}\n${denied.text}`,
+			displayText: `${approved.displayText} ${denied.displayText}`,
+		});
+		await expectFinished(
+			ws,
+			waitingScope,
+			continuation.turnId,
+			"Decisions noted.",
+		);
+	});
 });
 
 describe("a message sent while the agent works", () => {
