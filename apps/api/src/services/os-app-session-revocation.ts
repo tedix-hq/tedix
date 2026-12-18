@@ -23,6 +23,7 @@ export async function cutWorkspaceAppSessions(
 			"https://tedi-runtime/__internal/workspace-app/revoke",
 			{
 				method: "POST",
+				signal: AbortSignal.timeout(5_000),
 				headers: {
 					"Content-Type": "application/json",
 					"X-Service-Binding": "true",
@@ -35,7 +36,9 @@ export async function cutWorkspaceAppSessions(
 				}),
 			},
 		);
-		if (!response.ok) throw new Error(`host answered ${response.status}`);
+		const { ok, status } = response;
+		void response.body?.cancel().catch(() => undefined);
+		if (!ok) throw new Error(`host answered ${status}`);
 		return { cut: true };
 	} catch (error) {
 		// The access change is already written and every later call re-checks
