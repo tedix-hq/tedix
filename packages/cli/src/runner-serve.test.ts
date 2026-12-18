@@ -8,6 +8,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	readdirSync,
+	rmdirSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
@@ -36,6 +37,7 @@ import { dispatchRequestsDirectory } from "./lane-dispatch-wake";
 import { dispatcherRestartSignal } from "./dispatcher-health-source";
 import { CliReadError } from "./hooks/hook-io";
 import { beginFileLock } from "./local-file-lock";
+import { tryRunFolderLock } from "./lane-run-guard";
 import { refusalSentence } from "../../../scripts/dev/push-gate-failure";
 import {
 	completedResult,
@@ -1023,6 +1025,31 @@ describe("dispatcher admission", () => {
 		await dispatcher.drain();
 		expect(starts()).toHaveLength(1);
 		expect(starts()[0]!.input?.metadata).toMatchObject({ dispatchVersion: 3 });
+	});
+	it("protects the run folder during preparation and restores it before writing the first brief", async () => {
+		const f = fixture();
+		f.control.releaseTurnsImmediately = true;
+		const { id, version } = f.items[0]!;
+		const directory = join(f.dir, "runs", `${id}-${version}`);
+		const recall = f.deps.recall!;
+		let retentionWasBlocked = false;
+		let firstBrief = "";
+		f.deps.recall = async (...args) => {
+			const lock = tryRunFolderLock(f.dir, id);
+			retentionWasBlocked = !lock;
+			lock?.release();
+			// The fixture has no checkout on disk. Simulate the empty run
+			// folder disappearing while the first brief is being prepared.
+			rmdirSync(directory);
+			const result = await recall(...args);
+			firstBrief = result.brief;
+			return result;
+		};
+		const dispatcher = f.restart();
+		await dispatcher.tick();
+		await dispatcher.drain();
+		expect(retentionWasBlocked).toBe(true);
+		expect(f.briefs).toEqual([firstBrief]);
 	});
 	it("hands an admitted Attempt and its checkout to the replacement for its first turn", async () => {
 		const f = fixture();

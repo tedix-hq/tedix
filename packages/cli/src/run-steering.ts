@@ -538,7 +538,12 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 						repo,
 					)
 				).brief;
-	if (!resumedTediTurn) writeFileSync(brief, firstBrief, { mode: 0o600 });
+	if (!resumedTediTurn) {
+		// The dispatcher holds the run folder lock through settlement. Ensure
+		// the brief's directory exists after recall, which runs asynchronously.
+		mkdirSync(dir, { recursive: true, mode: 0o700 });
+		writeFileSync(brief, firstBrief, { mode: 0o600 });
+	}
 	const outputDirectory = join(dirname(repo), receipt.attemptId!);
 	mkdirSync(outputDirectory, { recursive: true, mode: 0o700 });
 	runner.log(
