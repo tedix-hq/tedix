@@ -549,8 +549,8 @@ function ConnectionRecoveryNotice({
 				<div className="flex flex-wrap gap-2">
 					<Button
 						render={
-							<a
-								href={
+							<Link
+								to={
 									gate.recovery.scope === "user"
 										? "/account/connections"
 										: "/admin/connections"
