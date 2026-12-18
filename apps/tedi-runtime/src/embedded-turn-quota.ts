@@ -29,6 +29,7 @@ export const EMBEDDED_TURN_QUOTA_DEFAULTS = {
 
 export const EMBEDDED_TURN_QUOTA_BUCKET_MS = 3_600_000;
 const STORAGE_PREFIX = "embedded-quota:";
+const SWEPT_BUCKET_KEY = "embedded-quota-swept-bucket";
 const MAX_SCOPE_KEY_LENGTH = 200;
 
 /** What the runtime edge forwards for an embedded turn, snake_case on the wire. */
@@ -126,8 +127,8 @@ function bucketOf(key: string): number {
 
 /**
  * Count one turn against both scopes, or refuse without counting. Buckets
- * older than the previous one are deleted the first time a scope opens a new
- * bucket, so storage never grows past two hours per active scope.
+ * older than the previous one are deleted on the first admitted turn in each
+ * hour, regardless of how many scopes use that bucket.
  */
 export async function admitEmbeddedTurn(
 	storage: EmbeddedQuotaStorage,
@@ -162,10 +163,8 @@ export async function admitEmbeddedTurn(
 				]
 			: []),
 	];
-	let opensBucket = false;
 	for (const counter of counters) {
 		const stored = await storage.get<number>(counter.key);
-		if (stored === undefined) opensBucket = true;
 		counter.count = typeof stored === "number" ? stored : 0;
 	}
 	for (const counter of counters) {
@@ -178,13 +177,15 @@ export async function admitEmbeddedTurn(
 				retryAfterSeconds,
 			};
 	}
-	for (const counter of counters)
-		await storage.put(counter.key, counter.count + 1);
-	if (opensBucket) {
+	const sweptBucket = await storage.get<number>(SWEPT_BUCKET_KEY);
+	if (sweptBucket === undefined || sweptBucket < bucket) {
 		const stale = await storage.list<number>({ prefix: STORAGE_PREFIX });
 		for (const key of stale.keys())
 			if (bucketOf(key) < bucket - 1) await storage.delete(key);
+		await storage.put(SWEPT_BUCKET_KEY, bucket);
 	}
+	for (const counter of counters)
+		await storage.put(counter.key, counter.count + 1);
 	return { ok: true };
 }
 

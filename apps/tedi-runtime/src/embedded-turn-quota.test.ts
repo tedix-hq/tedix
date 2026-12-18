@@ -64,17 +64,31 @@ const scope = (
 	assert.equal((await admitEmbeddedTurn(storage, other, T0)).ok, true);
 }
 
-// --- bucket rollover: the next hour starts fresh and stale buckets are dropped ---
+// --- rollover: sweep once per hour across visitors and drop stale buckets ---
 {
 	const storage = memoryStorage();
+	const list = storage.list;
+	let sweeps = 0;
+	storage.list = <T>(options?: { prefix?: string }) => {
+		sweeps++;
+		return list<T>(options);
+	};
+	const bob = scope({ visitorKey: "1:bob" });
+	const carol = scope({ origin: "https://b.example", visitorKey: "2:carol" });
 	for (let i = 0; i < 3; i++) await admitEmbeddedTurn(storage, scope(), T0);
 	assert.equal((await admitEmbeddedTurn(storage, scope(), T0)).ok, false);
+	assert.equal((await admitEmbeddedTurn(storage, bob, T0)).ok, true);
+	assert.equal((await admitEmbeddedTurn(storage, carol, T0)).ok, true);
+	assert.equal(sweeps, 1);
 	assert.equal((await admitEmbeddedTurn(storage, scope(), T0 + HOUR)).ok, true);
+	assert.equal((await admitEmbeddedTurn(storage, bob, T0 + HOUR)).ok, true);
+	assert.equal(sweeps, 2);
 	// Two hours on, the first bucket is older than the previous one: deleted.
 	assert.equal(
 		(await admitEmbeddedTurn(storage, scope(), T0 + 2 * HOUR)).ok,
 		true,
 	);
+	assert.equal(sweeps, 3);
 	const keys = [...storage.data.keys()];
 	assert.ok(!keys.some((key) => key.endsWith(`:${T0 / HOUR}`)), keys.join());
 	assert.ok(keys.some((key) => key.endsWith(`:${T0 / HOUR + 1}`)));
