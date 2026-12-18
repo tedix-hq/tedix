@@ -1,6 +1,9 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { ApiClient } from "../lib/api-client";
-import { StepBudgetExceededError } from "../lib/step-budget";
+import {
+	CACHE_TIER_BUDGET_MS,
+	StepBudgetExceededError,
+} from "../lib/step-budget";
 import {
 	getCachedOrgSkillDiscovery,
 	invalidateOrgSkillDiscovery,
@@ -30,6 +33,7 @@ function fixture() {
 		listByOrg,
 		head,
 		markers,
+		put,
 		advance: (ms: number) => {
 			now += ms;
 		},
@@ -75,6 +79,39 @@ it("reuses the written generation and refreshes discovery after a remote marker 
 	markers.set(`skill-discovery/v1/${input.orgId}`, "remote-write");
 	advance(5_001);
 	await getCachedOrgSkillDiscovery(input);
+	expect(listByOrg).toHaveBeenCalledTimes(3);
+});
+
+it("evicts discovery when the generation write fails", async () => {
+	const { input, listByOrg, put } = fixture();
+	await getCachedOrgSkillDiscovery(input);
+	put.mockRejectedValueOnce(new Error("bucket unavailable"));
+
+	await expect(
+		invalidateOrgSkillDiscovery(input.env, input.orgId),
+	).rejects.toThrow("bucket unavailable");
+	await getCachedOrgSkillDiscovery(input);
+	expect(listByOrg).toHaveBeenCalledTimes(2);
+});
+
+it("evicts discovery before a generation write and again if it times out after a concurrent load", async () => {
+	vi.useFakeTimers();
+	const { input, listByOrg, put } = fixture();
+	const first = getCachedOrgSkillDiscovery(input);
+	await vi.advanceTimersByTimeAsync(0);
+	await first;
+	put.mockImplementationOnce(() => new Promise(() => {}));
+
+	const hung = expect(
+		invalidateOrgSkillDiscovery(input.env, input.orgId),
+	).rejects.toBeInstanceOf(StepBudgetExceededError);
+	await getCachedOrgSkillDiscovery(input);
+	const loadsWhileWriting = listByOrg.mock.calls.length;
+
+	await vi.advanceTimersByTimeAsync(CACHE_TIER_BUDGET_MS);
+	await hung;
+	await getCachedOrgSkillDiscovery(input);
+	expect(loadsWhileWriting).toBe(2);
 	expect(listByOrg).toHaveBeenCalledTimes(3);
 });
 

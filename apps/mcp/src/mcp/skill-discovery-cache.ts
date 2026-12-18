@@ -200,18 +200,24 @@ export async function invalidateOrgSkillDiscovery(
 	env: CloudflareEnv,
 	orgId: string,
 ): Promise<void> {
-	let generation = "local";
-	if (env.AGGREGATE_CACHE) {
-		// Keep unique marker bodies for older workers still reading the body.
-		const marker = await withStepBudget(
-			"skill_discovery_generation_write",
-			CACHE_TIER_BUDGET_MS,
-			env.AGGREGATE_CACHE.put(markerKey(orgId), crypto.randomUUID()),
-		);
-		if (!marker) throw new Error("Skill discovery generation was not written");
-		generation = marker.etag;
-	}
 	entries.delete(orgId);
+	let generation = "local";
+	try {
+		if (env.AGGREGATE_CACHE) {
+			// Keep unique marker bodies for older workers still reading the body.
+			const marker = await withStepBudget(
+				"skill_discovery_generation_write",
+				CACHE_TIER_BUDGET_MS,
+				env.AGGREGATE_CACHE.put(markerKey(orgId), crypto.randomUUID()),
+			);
+			if (!marker)
+				throw new Error("Skill discovery generation was not written");
+			generation = marker.etag;
+		}
+	} finally {
+		// A discovery request can refill the cache while the marker write is pending.
+		entries.delete(orgId);
+	}
 	// A fresh state drops any older read still in flight in this isolate.
 	confirmGeneration(orgId, generation, Date.now());
 }
