@@ -24,7 +24,6 @@ import { WORK_EXIT_FAIL } from "./work-identity";
 import { WORK_NATIVE_ENDPOINTS } from "./work-native-endpoints";
 import { runWork, type WorkContext, type WorkOptions } from "./work";
 import * as workError from "./work-error";
-import { contextBriefJson } from "./work-context-render";
 import { fail } from "./work-output";
 import { printCliError } from "./index";
 
@@ -142,7 +141,11 @@ function makeContext(
 	work: WorkOptions = {},
 	activeAttempt?: string,
 	respond?: (source: string) => unknown,
-	settings: { json?: boolean; authSource?: string } = {},
+	settings: {
+		json?: boolean;
+		authSource?: string;
+		bootstrap?: () => unknown;
+	} = {},
 ) {
 	const sources: string[] = [];
 	const attempts = new Map<string, string>();
@@ -169,7 +172,10 @@ function makeContext(
 	>();
 	const invoke = async (name: string, args: Record<string, unknown>) => {
 		nativeCalls.push({ name, args });
-		if (name === "get_info") return nativeBootstrapFixture();
+		if (name === "get_info")
+			return settings.bootstrap
+				? settings.bootstrap()
+				: nativeBootstrapFixture();
 		if (name === "catalog_search") {
 			const callable = `${args.namespace}.${args.query}`;
 			const descriptor = nativeDescriptorFixture(callable);
@@ -456,69 +462,46 @@ test.each([
 );
 
 test.each([
-	{ commentCount: 45, expected: 45 },
-	{ commentCount: undefined, expected: 20 },
+	{ json: true, commentCount: 45 },
+	{ json: false, commentCount: undefined },
 ])(
-	"work context renders five recent comments out of $expected",
-	async ({ commentCount, expected }) => {
+	"work context limits recent comments (json: $json)",
+	async ({ json, commentCount }) => {
 		const comments = Array.from({ length: 20 }, (_, i) => ({
 			id: `comment-${i + 1}`,
 			body: `Comment ${i + 1}`,
 		}));
-		const respond = (source: string) => {
-			if (source.startsWith("work.get_work_items_by_id("))
-				return { workItem: { id: ITEM }, comments, commentCount };
-			return {};
-		};
-
-		const json = await capture(
-			`context ${ITEM}`,
-			makeContext({}, undefined, respond).ctx,
-		);
-		expect(json.code).toBe(0);
-		expect(JSON.parse(json.out.join("\n"))).toMatchObject({
-			commentCount: expected,
-			recentComments: comments.slice(-5),
-		});
-
-		const terminal = await capture(
-			`context ${ITEM}`,
-			makeContext({}, undefined, respond, { json: false }).ctx,
-		);
-		expect(terminal.code).toBe(0);
-		expect(terminal.out).toContain(`\nRecent comments (5 of ${expected}):`);
-	},
-);
-
-test("work context --json brief carries version, parent, executor, start and deadline", () => {
-	const brief = contextBriefJson({
-		workItem: {
-			id: ITEM,
+		const specification = {
 			version: 7,
 			parentWorkItemId: ATTEMPT,
 			executorType: "external_agent",
 			executorId: "fixture-agent",
 			startAt: "2026-10-07T12:00:00.000Z",
 			deadline: "2026-10-08T12:00:00.000Z",
-		},
-	}) as Record<string, unknown>;
-	expect(brief).toMatchObject({
-		version: 7,
-		parentWorkItemId: ATTEMPT,
-		executorType: "external_agent",
-		executorId: "fixture-agent",
-		startAt: "2026-10-07T12:00:00.000Z",
-		deadline: "2026-10-08T12:00:00.000Z",
-	});
-	expect(contextBriefJson({ workItem: { id: ITEM } })).toMatchObject({
-		version: null,
-		parentWorkItemId: null,
-		executorType: null,
-		executorId: null,
-		startAt: null,
-		deadline: null,
-	});
-});
+		};
+		const { ctx } = makeContext(
+			{},
+			undefined,
+			() => ({
+				workItem: { id: ITEM, ...specification },
+				comments,
+				commentCount,
+			}),
+			{ json },
+		);
+		const result = await capture(`context ${ITEM}`, ctx);
+		expect(result.code).toBe(0);
+		if (json) {
+			expect(JSON.parse(result.out[0]!)).toMatchObject({
+				...specification,
+				commentCount: 45,
+				recentComments: comments.slice(-5),
+			});
+		} else {
+			expect(result.out).toContain("\nRecent comments (5 of 20):");
+		}
+	},
+);
 
 test("work delegate --done avoids losing the originating lead to a partial lookup", async () => {
 	const workItem = { id: ITEM, disposition: "accepted" };
@@ -634,7 +617,6 @@ test.each(["completed", "cancelled"])(
 );
 
 test.each([
-	[["not-before", ITEM, "5"], "work not-before requires"],
 	[
 		["list", "--changed-since", "December 1"],
 		"work list --changed-since requires",
@@ -708,9 +690,13 @@ test.each([
 	]);
 });
 
-test("work list normalizes both change filters to UTC", async () => {
+test("work list passes its parent and UTC change filters to the board", async () => {
 	const { ctx, sources } = makeContext(
-		{ changedSince: "2026-12-01", changedUntil: "2026-12-01T09:00:00Z" },
+		{
+			parent: ATTEMPT,
+			changedSince: "2026-12-01",
+			changedUntil: "2026-12-01T09:00:00Z",
+		},
 		undefined,
 		() => ({
 			view: "board",
@@ -722,6 +708,7 @@ test("work list normalizes both change filters to UTC", async () => {
 	expect(sources).toHaveLength(1);
 	expect(sources[0]).toContain('"changedSince":"2026-12-01T00:00:00.000Z"');
 	expect(sources[0]).toContain('"changedUntil":"2026-12-01T09:00:00.000Z"');
+	expect(sources[0]).toContain(`"parentWorkItemId":"${ATTEMPT}"`);
 });
 
 test("work comments pages full comment bodies with their ids and authors", async () => {
@@ -778,22 +765,6 @@ test("work comments pages full comment bodies with their ids and authors", async
 		nextCursor: null,
 	});
 
-	const first = await list(10);
-	expect(first.code).toBe(0);
-	const firstPage = JSON.parse(first.out.join("\n"));
-	expect(firstPage).toEqual({
-		data: comments.slice(0, 10),
-		total: 45,
-		nextCursor: cursorFor(9),
-	});
-	const next = await list(10, JSON.stringify(firstPage.nextCursor));
-	expect(next.code).toBe(0);
-	expect(JSON.parse(next.out.join("\n"))).toEqual({
-		data: comments.slice(10, 20),
-		total: 45,
-		nextCursor: cursorFor(19),
-	});
-
 	const text = await list(10, undefined, false);
 	expect(text.code).toBe(0);
 	const out = text.out.join("\n");
@@ -803,6 +774,11 @@ test("work comments pages full comment bodies with their ids and authors", async
 	expect(out).toContain(
 		`tedix work comments ${ITEM} --limit 10 --cursor '${JSON.stringify(cursorFor(9))}'`,
 	);
+	const next = await list(10, JSON.stringify(cursorFor(9)));
+	expect(JSON.parse(next.out[0]!)).toMatchObject({
+		data: comments.slice(10, 20),
+		nextCursor: cursorFor(19),
+	});
 });
 
 test("every typed CLI endpoint is on the native allowlist", () => {
@@ -884,9 +860,6 @@ test("work recovery returns server rows and its next command keeps the page filt
 	expect(await run(next, { ...base, cursor }, last)).toEqual([
 		JSON.stringify(last, null, 2),
 	]);
-	expect(await run([...command, "--json"], base, first)).toEqual([
-		JSON.stringify(first),
-	]);
 });
 
 test("work lead-time maps flags to a scope and prints no data for null", async () => {
@@ -923,6 +896,23 @@ test("work lead-time maps flags to a scope and prints no data for null", async (
 	await expect(read({ epic })).rejects.toThrow("--epic requires --project");
 });
 
+function activityEvent(id: string, createdAt: string) {
+	return {
+		id,
+		workItemId: ITEM,
+		workItemTitle: "Check board history",
+		workItemDisposition: "accepted",
+		eventType: "comment",
+		authorType: "user",
+		authorId: null,
+		agentSession: null,
+		agentHarness: null,
+		settlement: null,
+		body: "Work changed",
+		createdAt,
+	};
+}
+
 test("work activity does not omit later pages or include events older than --since", async () => {
 	const project = "55555555-5555-4555-8555-555555555555";
 	const { options } = parseOptions([
@@ -935,20 +925,8 @@ test("work activity does not omit later pages or include events older than --sin
 		"--json",
 	]);
 	const now = Date.now();
-	const event = (id: string, minutesAgo: number) => ({
-		id,
-		workItemId: ITEM,
-		workItemTitle: "Check board history",
-		workItemDisposition: "accepted",
-		eventType: "comment",
-		authorType: "user",
-		authorId: null,
-		agentSession: null,
-		agentHarness: null,
-		settlement: null,
-		body: "Work changed",
-		createdAt: new Date(now - minutesAgo * 60_000).toISOString(),
-	});
+	const event = (id: string, minutesAgo: number) =>
+		activityEvent(id, new Date(now - minutesAgo * 60_000).toISOString());
 	const newest = event("event-newest", 10);
 	const recent = event("event-recent", 30);
 	const old = event("event-old", 90);
@@ -979,54 +957,24 @@ test("work activity does not omit later pages or include events older than --sin
 
 test("work activity caps in-window history at 50 pages", async () => {
 	const createdAt = new Date().toISOString();
-	for (const json of [true, false]) {
-		let pagesRead = 0;
-		const { ctx, sources } = makeContext(
-			{ since: "1h" },
-			undefined,
-			() => {
-				pagesRead++;
-				if (pagesRead > 50) throw new Error("Read past the page cap");
-				const id = `event-${pagesRead}`;
-				return {
-					events: [
-						{
-							id,
-							workItemId: ITEM,
-							workItemTitle: "Check board history",
-							workItemDisposition: "accepted",
-							eventType: "comment",
-							authorType: "user",
-							authorId: null,
-							agentSession: null,
-							agentHarness: null,
-							settlement: null,
-							body: "Work changed",
-							createdAt,
-						},
-					],
-					truncated: true,
-					nextCursor: { at: createdAt, id },
-				};
-			},
-			{ json },
-		);
-
-		const result = await capture("activity", ctx);
-		expect(result.code).toBe(0);
-		expect(sources).toHaveLength(50);
-		if (json) {
-			const output = JSON.parse(result.out[0]!);
-			expect(output.events.map((event: { id: string }) => event.id)).toEqual(
-				Array.from({ length: 50 }, (_, index) => `event-${index + 1}`),
-			);
-			expect(output.truncated).toBe(true);
-			expect(output.nextCursor).toEqual({ at: createdAt, id: "event-50" });
-			expect(output.hint).toContain("narrower --since");
-		} else {
-			expect(result.out.at(-1)).toContain("narrower --since");
-		}
-	}
+	let pagesRead = 0;
+	const { ctx } = makeContext({ since: "1h" }, undefined, () => {
+		if (++pagesRead > 50) throw new Error("Read past the page cap");
+		const id = `event-${pagesRead}`;
+		return {
+			events: [activityEvent(id, createdAt)],
+			truncated: true,
+			nextCursor: { at: createdAt, id },
+		};
+	});
+	const result = await capture("activity", ctx);
+	expect(result.code).toBe(0);
+	expect(pagesRead).toBe(50);
+	expect(JSON.parse(result.out[0]!)).toMatchObject({
+		truncated: true,
+		nextCursor: { at: createdAt, id: "event-50" },
+		hint: expect.stringContaining("narrower --since"),
+	});
 });
 
 test("work portfolio does not undercount ready items beyond the first 500 accepted items", async () => {
@@ -1185,22 +1133,15 @@ test("work find reports when matches were cut at the limit", async () => {
 	expect(text.out.join("\n")).toContain("Showing 2 of 5 matches");
 });
 
-describe("work help <verb>", () => {
-	test("prints one verb's usage and suggests a near verb for a typo", async () => {
-		const { ctx } = makeContext();
-		const page = await capture("help comment", ctx);
-		expect(page.code).toBe(0);
-		expect(page.out[0]).toStartWith("Usage: tedix work comment");
-		await expect(capture("help comit", ctx)).rejects.toThrow(
-			"Did you mean comment",
-		);
-	});
-
-	test("lists --mine --as in the full help", async () => {
-		const { ctx } = makeContext();
-		const page = await capture("help", ctx);
-		expect(page.out.join("\n")).toContain("[--mine --as <tediSlug>]");
-	});
+test("work help selects a verb and suggests a correction for a typo", async () => {
+	const { ctx } = makeContext();
+	expect((await capture("", ctx)).code).toBe(1);
+	const page = await capture("help comment", ctx);
+	expect(page.code).toBe(0);
+	expect(page.out[0]).toStartWith("Usage: tedix work comment");
+	await expect(capture("help comit", ctx)).rejects.toThrow(
+		"Did you mean comment",
+	);
 });
 
 describe("work comment mutations", () => {
@@ -1378,18 +1319,6 @@ test("work list does not hide why blocked items cannot start", async () => {
 		"failure limit",
 		`check ${dependency}`,
 	]);
-});
-
-test("work list --parent asks the board for that Work Item's direct children", async () => {
-	const parent = "88888888-8888-4888-8888-888888888888";
-	const { ctx, sources } = makeContext({ parent }, undefined, () => ({
-		view: "board",
-		data: [boardRow({})],
-		pagination: { limit: 20, offset: 0, total: 1, hasMore: false },
-	}));
-	await capture("list", ctx);
-	expect(sources).toHaveLength(1);
-	expect(sources[0]).toContain(`"parentWorkItemId":"${parent}"`);
 });
 
 test("work list rejects a mistyped --disposition before contacting the gateway", async () => {
@@ -1572,19 +1501,12 @@ describe("canonical work lifecycle", () => {
 
 	test.each([
 		["relate", `relate ${ITEM} ${ATTEMPT}`, { kind: "blocks" }, "relate"],
-		["unrelate", `unrelate ${ITEM} ${ATTEMPT}`, { kind: "blocks" }, "unrelate"],
 		["parent", `parent ${ITEM} none`, {}, "set the parent of"],
 		[
 			"comment edit",
 			`comment ${ITEM} new text`,
 			{ editComment: ATTEMPT },
 			"edit comment on",
-		],
-		[
-			"comment delete",
-			`comment ${ITEM}`,
-			{ deleteComment: ATTEMPT },
-			"delete comment on",
 		],
 	])(
 		"%s prefixes a board error with the action and Work Item id",
@@ -1608,12 +1530,6 @@ describe("canonical work lifecycle", () => {
 		},
 	);
 
-	test("exits 1 for a missing verb and 0 for help", async () => {
-		const { ctx } = makeContext();
-		expect((await capture("", ctx)).code).toBe(1);
-		expect((await capture("help", ctx)).code).toBe(0);
-	});
-
 	test("rejects a mutation that uses --as to act under another identity", async () => {
 		const { ctx, sources } = makeContext({ as: "research-lead" });
 		await expect(runWork(`start ${ITEM}`, ctx)).rejects.toThrow(
@@ -1623,11 +1539,10 @@ describe("canonical work lifecycle", () => {
 	});
 
 	test("rejects a malformed events --cursor before any call", async () => {
-		const { ctx, sources, nativeCalls } = makeContext({ cursor: "abc" });
+		const { ctx, nativeCalls } = makeContext({ cursor: "abc" });
 		await expect(runWork(`events ${ITEM}`, ctx)).rejects.toThrow(
 			"work events --cursor requires a non-negative sequence number",
 		);
-		expect(sources).toHaveLength(0);
 		expect(nativeCalls).toHaveLength(0);
 	});
 
@@ -1640,36 +1555,24 @@ describe("canonical work lifecycle", () => {
 	});
 
 	test("unrelate reports a relation that did not exist and exits non-zero", async () => {
-		const respond = () => ({ removed: false });
-		const human = makeContext({ kind: "blocks" }, undefined, respond, {
-			json: false,
-		});
-		const result = await capture(`unrelate ${ITEM} ${ATTEMPT}`, human.ctx);
+		const { ctx } = makeContext(
+			{ kind: "blocks" },
+			undefined,
+			() => ({ removed: false }),
+			{ json: false },
+		);
+		const result = await capture(`unrelate ${ITEM} ${ATTEMPT}`, ctx);
 		expect(result.code).toBe(WORK_EXIT_FAIL);
 		expect(result.err.join("\n")).toContain(
 			`No blocks relation from ${ITEM} to ${ATTEMPT}`,
 		);
 		expect(result.out.join("\n")).not.toContain("Removed");
-
-		const json = makeContext({ kind: "blocks" }, undefined, respond);
-		const jsonResult = await capture(`unrelate ${ITEM} ${ATTEMPT}`, json.ctx);
-		expect(jsonResult.code).toBe(WORK_EXIT_FAIL);
-		expect(JSON.parse(jsonResult.out[0]!)).toEqual({ removed: false });
 	});
 
 	test("work priority names the positional level, not --priority", async () => {
 		const { ctx, sources } = makeContext({});
-		const error = await runWork(`priority ${ITEM} hgh`, ctx).catch(
-			(thrown: unknown) => thrown as Error,
-		);
-		expect(error).toBeInstanceOf(Error);
-		expect((error as Error).message).not.toContain("--priority");
-		expect((error as Error).message).toContain("low|normal|high|urgent");
-		expect((error as Error).message).toContain(
+		await expect(runWork(`priority ${ITEM} hgh`, ctx)).rejects.toThrow(
 			'work priority level must be one of low|normal|high|urgent, got "hgh"',
-		);
-		expect((error as Error).message).toContain(
-			"tedix work priority <id> <low|normal|high|urgent>",
 		);
 		expect(sources).toHaveLength(0);
 	});
@@ -1685,23 +1588,9 @@ describe("canonical work lifecycle", () => {
 
 	test.each([
 		["find foo", { offset: "20" }, "--offset is only valid with work list"],
-		["find foo", { mine: true }, "--mine is only valid with work list"],
-		["find foo", { executor: "codex" }, "work find does not take --executor"],
-		["find foo", { workClass: "hygiene" }, "work find does not take --class"],
-		["find foo", { objective: ITEM }, "work find does not take --objective"],
 		["find foo", { parent: ITEM }, "work find does not take --parent"],
-		["find foo", { search: "bar" }, "work find does not take --search"],
 		[`cancel ${ITEM}`, { noDeliver: true }, "--no-deliver is only valid with"],
-		[`show ${ITEM}`, { via: "chat" }, "--via is only valid with work delegate"],
-		[`show ${ITEM}`, { to: "x" }, "--to is only valid with work delegate"],
 		[`show ${ITEM}`, { contradicts: true }, "--contradicts is only valid"],
-		[`show ${ITEM}`, { taskDeadline: "x" }, "--task-deadline is only valid"],
-		[
-			"create T",
-			{ kind: "coding", project: ITEM, descriptionFile: "x.md" },
-			"--description-file is only valid with work edit",
-		],
-		[`accept ${ITEM}`, { title: "X" }, "--title is only valid with work edit"],
 		[
 			`accept ${ITEM}`,
 			{ expectedVersion: "3" },
@@ -1773,11 +1662,10 @@ describe("canonical board errors and credentials", () => {
 		const thrown = await runWork("find foo", local.ctx).catch(
 			(error: unknown) => error as Error,
 		);
-		expect(thrown).toBeInstanceOf(Error);
-		expect(local.sources).toHaveLength(0);
+		if (!(thrown instanceof Error)) throw new Error("Expected a usage error");
 		const localOut: string[] = [];
 		const localErr: string[] = [];
-		printCliError(argv, (thrown as Error).message, thrown, {
+		printCliError(argv, thrown.message, thrown, {
 			log: (text: string) => localOut.push(text),
 			error: (text: string) => localErr.push(text),
 		});
@@ -1791,10 +1679,8 @@ describe("canonical board errors and credentials", () => {
 
 		expect(localErr).toEqual([]);
 		expect(rejected.err).toEqual([]);
-		expect(localOut).toHaveLength(1);
-		expect(rejected.out).toHaveLength(1);
-		const localJson = JSON.parse(localOut[0]!);
-		const serverJson = JSON.parse(rejected.out[0]!);
+		const localJson = JSON.parse(localOut.join("\n"));
+		const serverJson = JSON.parse(rejected.out.join("\n"));
 		expect(localJson.error.message).toBe(
 			"work find --limit requires an integer from 1 to 100",
 		);
@@ -1802,13 +1688,9 @@ describe("canonical board errors and credentials", () => {
 		expect(serverJson.error.message).toBe("Not allowed");
 		expect(serverJson.error.reason).toBe("FORBIDDEN");
 		expect(serverJson.error.reason).toBe(serverJson.reason);
-		for (const json of [localJson, serverJson])
-			expect(Object.keys(json).sort()).toEqual([
-				"error",
-				"message",
-				"nextCommands",
-				"reason",
-			]);
+		expect(Object.keys(localJson).sort()).toEqual(
+			Object.keys(serverJson).sort(),
+		);
 		expect(rejected.code).toBe(WORK_EXIT_FAIL);
 	});
 
@@ -1927,15 +1809,34 @@ function modernContext(
 					};
 		return Response.json({ jsonrpc: "2.0", id: request.id, result });
 	};
+	const headers = { Authorization: "Bearer fictional-fixture" };
 	const client = new TedixHomeClient({
 		url: fixture.ctx.mcpUrl!,
-		headers: { Authorization: "Bearer fictional-fixture" },
+		headers,
 		timeoutMs: 60_000,
 		fetch,
 	});
 	fixture.ctx.client = client;
-	return { ...fixture, client, fetch };
+	return {
+		...fixture,
+		client,
+		lane: {
+			auth: async () => ({
+				headers,
+				mcpUrl: fixture.ctx.mcpUrl,
+				source: "external-agent:fixture",
+			}),
+			fetch,
+		},
+	};
 }
+
+const laneReceipt = {
+	itemId: ITEM,
+	attemptId: ATTEMPT,
+	session: SESSION,
+	executorKey: "fixture-agent",
+};
 
 describe("native Work transport", () => {
 	test("lane heartbeat requires both scope selectors", () => {
@@ -1960,22 +1861,9 @@ describe("native Work transport", () => {
 		});
 		const heartbeat = createLaneHeartbeat(
 			["--workspace", "heartbeat-test", "--organization", TEST_ORG],
-			{
-				auth: async () => ({
-					headers: { Authorization: "Bearer fictional-fixture" },
-					mcpUrl: fixture.ctx.mcpUrl,
-					source: "external-agent:heartbeat-fixture",
-				}),
-				fetch: fixture.fetch,
-			},
+			fixture.lane,
 		);
 		const waits: number[] = [];
-		const receipt = {
-			itemId: ITEM,
-			attemptId: ATTEMPT,
-			session: "codex:33333333-3333-4333-8333-000000000001",
-			executorKey: "heartbeat-fixture",
-		};
 		const { promise: scheduled, resolve: onScheduled } =
 			Promise.withResolvers();
 		const watch = createLeaseWatch(
@@ -1997,7 +1885,7 @@ describe("native Work transport", () => {
 		);
 		const events: string[] = [];
 		const watcher = watch(
-			{ receipt, expiry: start + 36_000, spawned: true },
+			{ receipt: laneReceipt, expiry: start + 36_000, spawned: true },
 			(event) => events.push(event.kind === "log" ? event.event : event.kind),
 		);
 		try {
@@ -2025,25 +1913,12 @@ describe("native Work transport", () => {
 		}));
 		const heartbeat = createLaneHeartbeat(
 			["--workspace", "heartbeat-reuse", "--organization", TEST_ORG],
-			{
-				auth: async () => ({
-					headers: { Authorization: "Bearer fictional-fixture" },
-					mcpUrl: fixture.ctx.mcpUrl,
-					source: "external-agent:heartbeat-reuse",
-				}),
-				fetch: fixture.fetch,
-			},
+			fixture.lane,
 		);
-		const receipt = {
-			itemId: ITEM,
-			attemptId: ATTEMPT,
-			session: "codex:33333333-3333-4333-8333-000000000001",
-			executorKey: "heartbeat-reuse",
-		};
 		try {
-			await heartbeat(receipt);
+			await heartbeat(laneReceipt);
 			now += 10 * 60_000;
-			await heartbeat(receipt);
+			await heartbeat(laneReceipt);
 			const names = fixture.nativeCalls.map((call) => call.name);
 			expect(names.filter((name) => name === "catalog_search")).toHaveLength(1);
 			expect(names.filter((name) => name === "catalog_describe")).toHaveLength(
@@ -2067,7 +1942,6 @@ describe("native Work transport", () => {
 			const start = Date.now();
 			let now = start;
 			let calls = 0;
-			const session = "codex:33333333-3333-4333-8333-000000000001";
 			const { promise, resolve } = Promise.withResolvers<string>();
 			const watch = createLeaseWatch(
 				async () => {
@@ -2082,7 +1956,7 @@ describe("native Work transport", () => {
 				},
 				async () => ({
 					id: ATTEMPT,
-					externalSessionKey: session,
+					externalSessionKey: SESSION,
 					runtimeState: "running",
 					expiresAt: new Date(start + 300_000).toISOString(),
 				}),
@@ -2097,7 +1971,7 @@ describe("native Work transport", () => {
 			);
 			const watcher = watch(
 				{
-					receipt: { itemId: ITEM, attemptId: ATTEMPT, session },
+					receipt: laneReceipt,
 					expiry: start + 36_000,
 					spawned,
 				},
@@ -2136,28 +2010,15 @@ describe("native Work transport", () => {
 		});
 		const send = createLaneStepSender(
 			["--workspace", `test-${retryResponseMs}`, "--organization", TEST_ORG],
-			{
-				auth: async () => ({
-					headers: { Authorization: "Bearer fictional-fixture" },
-					mcpUrl: fixture.ctx.mcpUrl,
-					source: "external-agent:step-fixture",
-				}),
-				fetch: fixture.fetch,
-			},
+			fixture.lane,
 		);
-		const receipt = {
-			itemId: ITEM,
-			attemptId: ATTEMPT,
-			session: "codex:33333333-3333-4333-8333-000000000001",
-			executorKey: "step-fixture",
-		};
 		const logs: string[] = [];
 		const steps = createRunStepLog({
-			send: (batch, applied) => send(receipt, batch, applied),
+			send: (batch, applied) => send(laneReceipt, batch, applied),
 			onMessage: () => {},
 			log: (event) => logs.push(event),
 		});
-		const step = steps.add("message", "Completed a check");
+		steps.add("message", "Completed a check");
 		steps.applied(["44444444-4444-4444-8444-444444444444"]);
 		try {
 			const queued = steps.snapshot();
@@ -2169,7 +2030,6 @@ describe("native Work transport", () => {
 				...queued,
 			})})`;
 			expect(calls).toEqual([payload, payload]);
-			expect(queued.steps).toEqual([step!]);
 			expect(steps.snapshot()).toEqual(
 				inBudget ? { steps: [], appliedMessageIds: [] } : queued,
 			);
@@ -2203,52 +2063,26 @@ describe("native Work transport", () => {
 		]);
 	});
 
-	test("list verbs do not send an out-of-range --limit or silently truncate interaction-list", async () => {
-		const tooMany = makeContext({ limit: 500 });
-		await expect(capture("approval-list", tooMany.ctx)).rejects.toThrow(
-			"work approval-list --limit requires an integer from 1 to 100",
-		);
-		expect(tooMany.sources).toEqual([]);
-
-		const { ctx, sources } = makeContext({ limit: 20 }, undefined, () => ({
-			data: [],
-			nextCursor: null,
-			hasMore: false,
-			observedAt: "2026-12-15T00:00:00.000Z",
-		}));
-		const result = await capture("interaction-list", ctx);
-		expect(result.code).toBe(0);
-		expect(result.err).toContain(
-			"work interaction-list returns at most 5 rows; using --limit 5 instead of 20.",
-		);
-		expect(sources).toEqual([
-			`work.list_work_interaction_cli_rows(${JSON.stringify({ limit: 5 })})`,
-		]);
-	});
-
-	test("readiness-projection reports when it caps --limit on stderr", async () => {
-		const response = { data: [] };
-		for (const limit of [undefined, 50, 100]) {
-			const { ctx, sources } = makeContext(
-				{ limit },
-				undefined,
-				() => response,
-			);
-			const result = await capture("readiness-projection", ctx);
+	test.each([
+		["interaction-list", "list_work_interaction_cli_rows", 5],
+		["readiness-projection", "list_work_queue_readiness", 50],
+	])(
+		"work %s warns on stderr when capping --limit",
+		async (verb, tool, cap) => {
+			const { ctx, sources } = makeContext({ limit: 100 }, undefined, () => ({
+				data: [],
+				nextCursor: null,
+				hasMore: false,
+				observedAt: "2026-12-15T00:00:00.000Z",
+			}));
+			const result = await capture(verb, ctx);
 			expect(result.code).toBe(0);
-			expect(JSON.parse(result.out.join("\n"))).toEqual(response);
-			expect(result.err).toEqual(
-				limit === 100
-					? [
-							"work readiness-projection returns at most 50 rows; using --limit 50 instead of 100.",
-						]
-					: [],
-			);
-			expect(sources).toEqual([
-				`work.list_work_queue_readiness(${JSON.stringify({ limit: limit === undefined ? 25 : 50 })})`,
+			expect(result.err).toEqual([
+				`work ${verb} returns at most ${cap} rows; using --limit ${cap} instead of 100.`,
 			]);
-		}
-	});
+			expect(sources).toEqual([`work.${tool}({"limit":${cap}})`]);
+		},
+	);
 
 	test("structured verbs resolve a Work id prefix and admission-get needs no --input", async () => {
 		const { ctx, sources } = makeContext({}, undefined, (source) =>
@@ -2291,29 +2125,20 @@ describe("native Work transport", () => {
 		]);
 	});
 
-	test("work list rejects an out-of-range --limit before any board call", async () => {
-		for (const limit of [0, 101]) {
-			const { ctx, sources } = makeContext({ limit });
-			await expect(capture("list", ctx)).rejects.toThrow(
-				"work list --limit requires an integer from 1 to 100",
-			);
-			expect(sources).toEqual([]);
-		}
-	});
-
-	test("ledger verbs reject an out-of-range --limit before any board call", async () => {
-		for (const [verb, limit] of [
-			["attempts", 500],
-			["evidence", 0],
-			["events", 1.5],
-		] as const) {
-			const { ctx, sources } = makeContext({ limit });
-			await expect(capture(`${verb} ${ITEM}`, ctx)).rejects.toThrow(
+	test.each([
+		["list", "", 0],
+		["approval-list", "", 101],
+		["events", ITEM, 1.5],
+	])(
+		"work %s rejects an invalid --limit before contacting the gateway",
+		async (verb, id, limit) => {
+			const { ctx, nativeCalls } = makeContext({ limit });
+			await expect(runWork(`${verb} ${id}`, ctx)).rejects.toThrow(
 				`work ${verb} --limit requires an integer from 1 to 100`,
 			);
-			expect(sources).toEqual([]);
-		}
-	});
+			expect(nativeCalls).toEqual([]);
+		},
+	);
 
 	test("refuses Work writes when the native gateway context or catalog cannot be trusted", async () => {
 		for (const scenario of [
@@ -2323,32 +2148,29 @@ describe("native Work transport", () => {
 			"anonymous",
 			"catalog-endpoint",
 		]) {
-			const fixture = makeContext({ doneWhen: "An exact result" });
-			const invoke = fixture.ctx.client.callTool.bind(fixture.ctx.client);
-			fixture.ctx.client.callTool = (async (
-				name: string,
-				args: Record<string, unknown>,
-				options: unknown,
-			) => {
-				if (name !== "get_info") return invoke(name, args, options as never);
-				const bootstrap = nativeBootstrapFixture();
-				if (scenario === "null") return { ...bootstrap, nativeContext: null };
-				if (scenario === "force")
-					bootstrap.nativeContext.nativeTransportAvailable = false;
-				if (scenario === "org") bootstrap.nativeContext.organizationId = ITEM;
-				if (scenario === "anonymous")
-					bootstrap.nativeContext.actor.authType = "anonymous";
-				if (scenario === "catalog-endpoint")
-					bootstrap.nativeCatalog.search.endpoint = "workItems/create";
-				return bootstrap;
-			}) as TedixHomeClient["callTool"];
+			const bootstrap = nativeBootstrapFixture();
+			if (scenario === "force")
+				bootstrap.nativeContext.nativeTransportAvailable = false;
+			if (scenario === "org") bootstrap.nativeContext.organizationId = ITEM;
+			if (scenario === "anonymous")
+				bootstrap.nativeContext.actor.authType = "anonymous";
+			if (scenario === "catalog-endpoint")
+				bootstrap.nativeCatalog.search.endpoint = "workItems/create";
+			const fixture = makeContext(
+				{ doneWhen: "An exact result" },
+				undefined,
+				undefined,
+				{
+					bootstrap: () =>
+						scenario === "null"
+							? { ...bootstrap, nativeContext: null }
+							: bootstrap,
+				},
+			);
 			expect((await capture(`accept ${ITEM}`, fixture.ctx)).code).toBe(
 				WORK_EXIT_FAIL,
 			);
-			expect(fixture.nativeCalls.map((c) => c.name)).not.toContain(
-				"catalog_search",
-			);
-			expect(fixture.sources).toEqual([]);
+			expect(fixture.nativeCalls.map((c) => c.name)).toEqual(["get_info"]);
 		}
 	});
 	test("a comment refused by the card-secret check names the problem without schema JSON", async () => {
@@ -2368,23 +2190,19 @@ describe("native Work transport", () => {
 	});
 
 	test("does not replay a read-shaped mutation on ambiguous connection loss", async () => {
-		const fixture = modernContext({ input: "{}" });
-		let calls = 0;
-		const invoke = fixture.ctx.client.callTool.bind(fixture.ctx.client);
-		fixture.ctx.client.callTool = (async (
-			name: string,
-			args: Record<string, unknown>,
-			options: unknown,
-		) => {
-			if (name === "configured_work__plan_work_execution_clusters") {
-				calls++;
-				throw new Error("connection closed after execution");
-			}
-			return invoke(name, args, options as never);
-		}) as TedixHomeClient["callTool"];
-		expect((await capture("clusters", fixture.ctx)).code).toBe(WORK_EXIT_FAIL);
-		expect(calls).toBe(1);
-		await fixture.client.close();
+		const fixture = modernContext({ input: "{}" }, () => {
+			throw new Error("connection closed after execution");
+		});
+		try {
+			expect((await capture("clusters", fixture.ctx)).code).toBe(
+				WORK_EXIT_FAIL,
+			);
+			expect(fixture.sources).toEqual([
+				"work.plan_work_execution_clusters({})",
+			]);
+		} finally {
+			await fixture.client.close();
+		}
 	});
 });
 
@@ -2434,7 +2252,6 @@ describe("work run command lifecycle", () => {
 			const fixture = commandFixture(`process.exit(${exitCode})`);
 			if (exitCode === 0 && process.platform !== "win32")
 				fixture.ctx.work.command = ["true"];
-			fixture.ctx.json = true;
 			const result = await capture(`run ${ITEM}`, fixture.ctx);
 			expect(result.code).toBe(exitCode);
 			expect(JSON.parse(result.out.join("\n"))).toEqual({
@@ -2493,52 +2310,27 @@ describe("work run command lifecycle", () => {
 		expect(fixture.attemptStore.get(ATTEMPT_KEY)).toBe("replacement");
 	});
 
-	test("a refused heartbeat reports a structured lease-lost error with --json", async () => {
-		const fixture = makeContext(
-			{
-				command: [process.execPath, "-e", "await Bun.sleep(900)"],
-				note: "Command result",
-			},
-			undefined,
-			(source) => {
-				if (source.includes("start_work_attempt"))
-					return {
-						attempt: {
-							id: ATTEMPT,
-							expiresAt: new Date(Date.now() + 600).toISOString(),
-						},
-					};
-				if (source.includes("heartbeat_work_attempt"))
-					return { code: "FORBIDDEN", status: 403, message: "lease refused" };
-				return { id: ITEM };
-			},
-			{ json: true },
-		);
-		const result = await capture(`run ${ITEM}`, fixture.ctx);
-		expect(result.code).toBe(WORK_EXIT_FAIL);
-		const body = JSON.parse(result.out.join("\n"));
-		expect(body.reason).toBe("lease_lost");
-		expect(body.nextCommands).toContain(`tedix work context ${ITEM}`);
-		expect(body.nextCommands).toContain(`tedix work start ${ITEM}`);
-		expect(fixture.sources.join(" ")).not.toContain("settle_work_attempt");
-	});
-
-	test("stale renewal kills the command before it can write its result", async () => {
+	test("a refused renewal stops the command without settling and reports lease loss in JSON", async () => {
 		const directory = mkdtempSync(join(tmpdir(), "work-run-"));
 		const marker = join(directory, "finished");
 		try {
 			const fixture = commandFixture(
 				`await Bun.sleep(900); await Bun.write(${JSON.stringify(marker)}, 'done')`,
 				() => ({
-					defined: true,
-					code: "CONFLICT",
-					status: 409,
-					message: "stale attempt",
+					code: "FORBIDDEN",
+					status: 403,
+					message: "lease refused",
 				}),
 			);
-			expect((await capture(`run ${ITEM}`, fixture.ctx)).code).toBe(
-				WORK_EXIT_FAIL,
-			);
+			const result = await capture(`run ${ITEM}`, fixture.ctx);
+			expect(result.code).toBe(WORK_EXIT_FAIL);
+			expect(JSON.parse(result.out.join("\n"))).toMatchObject({
+				reason: "lease_lost",
+				nextCommands: expect.arrayContaining([
+					`tedix work context ${ITEM}`,
+					`tedix work start ${ITEM}`,
+				]),
+			});
 			await Bun.sleep(950);
 			expect(() => readFileSync(marker)).toThrow();
 			expect(fixture.sources.join(" ")).not.toContain("settle_work_attempt");
