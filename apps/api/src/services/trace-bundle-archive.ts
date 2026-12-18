@@ -58,13 +58,22 @@ function archiveBody(
 	tediId: string,
 	snapshot: Pick<ArchiveSnapshot, "summary" | "metadata">,
 ) {
+	let metadata: unknown;
+	try {
+		metadata =
+			snapshot.metadata === null ? null : JSON.parse(snapshot.metadata);
+	} catch {
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"Trace bundle metadata is not valid JSON",
+		);
+	}
 	return new TextEncoder().encode(
 		stableStringify({
 			bundleId,
 			tediId,
 			summary: snapshot.summary,
-			metadata:
-				snapshot.metadata === null ? null : JSON.parse(snapshot.metadata),
+			metadata,
 		}),
 	);
 }
@@ -294,7 +303,21 @@ export async function moveTraceBundleBodies(
 	const sharedLines: string[] = [];
 	const r2Lines: string[] = [];
 	for (const row of rows) {
-		const sharedSha = await sha256Hex(archiveBody(row.id, row.tediId, row));
+		let body: Uint8Array<ArrayBuffer>;
+		try {
+			body = archiveBody(row.id, row.tediId, row);
+		} catch (error) {
+			if (!(
+				error instanceof ORPCError && error.code === ErrorCodes.BAD_REQUEST
+			)) {
+				throw error;
+			}
+			result.mismatched.push(row.id);
+			sharedLines.push(`${row.id} -\n`);
+			r2Lines.push(`${row.id} -\n`);
+			continue;
+		}
+		const sharedSha = await sha256Hex(body);
 		sharedLines.push(`${row.id} ${sharedSha}\n`);
 		if (!row.archiveBodySha256 || !row.archiveBodyBytes) {
 			result.unindexed++;

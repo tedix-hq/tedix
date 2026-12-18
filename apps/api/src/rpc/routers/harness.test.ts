@@ -818,6 +818,17 @@ describe("harness RPC ownership effects", () => {
 			"Summary b4",
 		]);
 		expect(get).not.toHaveBeenCalled();
+
+		sqlite
+			.prepare("UPDATE trace_bundles SET metadata = ? WHERE id = ?")
+			.run("{", "b2");
+		pilotEnv.TRACE_BUNDLE_R2_PILOT = "org-target";
+		await expect(
+			operator.moveTraceBundleBodies({ ...org, action: "archive" }),
+		).resolves.toMatchObject({ rows: 4, changed: 3, conflicts: ["b2"] });
+		await expect(
+			operator.moveTraceBundleBodies({ ...org, action: "parity" }),
+		).resolves.toMatchObject({ rows: 4, matched: 3, mismatched: ["b2"] });
 	});
 
 	test("moves a pilot organization's subject trace bundle bodies to R2 with parity and restore", async () => {
