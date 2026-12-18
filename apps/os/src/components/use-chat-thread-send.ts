@@ -1,15 +1,18 @@
-import { useMutation } from "@tanstack/react-query";
+import { type QueryClient, useMutation } from "@tanstack/react-query";
 import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
-import { useCallback, useEffect, useRef } from "react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
-import { Button } from "@/components/kumo/button";
+import {
+	type Dispatch,
+	type RefObject,
+	type SetStateAction,
+	useCallback,
+	useEffect,
+	useRef,
+} from "react";
 import { osDirectReadApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import {
-	hasProvisionalSend,
 	isUnknownSendOutcome,
 	type ProvisionalSendAction,
-	type ProvisionalSendMap,
 	provisionalSendMessageId,
 } from "@/lib/provisional-send";
 import type { ChatTransportActions } from "@/lib/use-capn-chat";
@@ -19,8 +22,7 @@ import {
 	type DirectReadRequest,
 	parseDirectReadCommand,
 } from "@/components/chat-direct-read";
-import { SendFailureBanner } from "@/components/chat-message-parts";
-import { type FirstSendInFlight } from "@/components/chat-polling";
+import type { FirstSendInFlight } from "@/components/chat-polling";
 import {
 	type ChatContext,
 	chatDraftKey,
@@ -40,8 +42,6 @@ import {
 	RECOVERED_SEND_NOTICE,
 	type RecoverableChatSend,
 } from "./chat-send-recovery";
-import type { QueryClient } from "@tanstack/react-query";
-import type { Dispatch, RefObject, SetStateAction } from "react";
 
 export function useChatThreadSend({
 	conversationId,
@@ -664,82 +664,4 @@ export function useChatThreadSend({
 		retrySend,
 		retryDirectRead,
 	};
-}
-
-export function ChatThreadRunNotices({
-	runControls,
-	notice,
-	sendError,
-	sendErrorUnknown,
-	provisional,
-	idempotencyKeyRef,
-	sendControls,
-	firstSendInFlight,
-	transcript,
-}: {
-	runControls: ReturnType<typeof useChatRunControls>;
-	notice: string | null;
-	sendError: unknown;
-	sendErrorUnknown: boolean;
-	provisional: ProvisionalSendMap;
-	idempotencyKeyRef: RefObject<string | null>;
-	sendControls: ReturnType<typeof useChatThreadSend>;
-	firstSendInFlight: FirstSendInFlight | null;
-	transcript: { isFetching: boolean; refetch: () => unknown };
-}) {
-	const { steeringError } = runControls;
-	const { send, directRead, directReadRetryRef, retryDirectRead, retrySend } =
-		sendControls;
-	// An overlay for this key is still on screen, so the composer must not also
-	// hold the text — Retry re-sends the bubble, not a second draft.
-	const sendHeldProvisionally = hasProvisionalSend(
-		provisional,
-		idempotencyKeyRef.current,
-	);
-	// The overlay is the usual evidence that an outcome is unknown, but it is
-	// retired the moment the durable row lands — and the enqueue promise can
-	// reject after that (the common flake shape). Without this the banner
-	// claimed "Message not sent" while the message sat durably on screen, and
-	// promised a held draft next to an empty composer. Classify from the error
-	// itself, which stays true whichever order those two events arrive in.
-	const sendOutcomeUnknown = sendHeldProvisionally || sendErrorUnknown;
-	return (
-		<>
-			{steeringError ? (
-				<Alert variant="destructive">
-					<AlertTitle>Message kept</AlertTitle>
-					<AlertDescription>{steeringError}</AlertDescription>
-				</Alert>
-			) : null}
-			{notice ? (
-				<Alert variant="info">
-					<AlertTitle>Delegation choice needed</AlertTitle>
-					<AlertDescription>{notice}</AlertDescription>
-				</Alert>
-			) : null}
-			{sendError ? (
-				<SendFailureBanner
-					error={sendError}
-					// The banner's claim is read off the same overlay the transcript
-					// renders, so the two can never disagree about whether the outcome
-					// is unknown.
-					outcomeUnknown={sendOutcomeUnknown}
-					draftHeld={sendHeldProvisionally}
-					retrying={send.isPending || directRead.isPending}
-					onRetry={directReadRetryRef.current ? retryDirectRead : retrySend}
-				/>
-			) : null}
-			{firstSendInFlight && sendErrorUnknown ? (
-				<Button
-					size="sm"
-					variant="outline"
-					className="min-h-11 self-start"
-					disabled={transcript.isFetching}
-					onClick={() => void transcript.refetch()}
-				>
-					{transcript.isFetching ? "Checking status…" : "Check status"}
-				</Button>
-			) : null}
-		</>
-	);
 }
