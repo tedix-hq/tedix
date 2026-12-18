@@ -40,6 +40,8 @@ const osWorkspacesApi = vi.hoisted(() => ({
 		create: vi.fn(),
 		update: vi.fn(),
 		archive: vi.fn(),
+		previewBlueprintUpgrade: vi.fn(),
+		decideBlueprintUpgrade: vi.fn(),
 	},
 	blueprints: { get: vi.fn() },
 	workspacePreferences: {
@@ -939,6 +941,67 @@ it("renders the workspace trail and working pane controls in the shell", async (
 	).toBe(true);
 	leave();
 	expect(topbar.textContent).toBe("");
+});
+
+it("keeps a pending blueprint update open on Escape so a failure stays visible", async () => {
+	mockLists();
+	const { workspaces, blueprints, gadgets } = osWorkspacesApi;
+	gadgets.list.mockResolvedValue({ items: [], truncated: false });
+	workspaces.list.mockResolvedValue({
+		items: [
+			workspaceFixture({
+				sourceBlueprintId: "reporting-blueprint",
+				sourceBlueprintRevisionNumber: 1,
+			}),
+		],
+		truncated: false,
+	});
+	blueprints.get.mockResolvedValue({
+		blueprint: { name: "Reporting" },
+		currentRevision: {
+			id: "reporting-v2",
+			revision: 2,
+			publishedAt: "2026-08-17T12:00:00.000Z",
+		},
+	});
+	workspaces.previewBlueprintUpgrade.mockResolvedValue({
+		report: {
+			applyAllowed: true,
+			gadgetChanges: [],
+			requirementChanges: [],
+			blockingReasons: [],
+			consentReasons: [],
+		},
+	});
+	const applyRequest = Promise.withResolvers<never>();
+	workspaces.decideBlueprintUpgrade.mockReturnValueOnce(applyRequest.promise);
+
+	const { topbar } = createPageHarness();
+	await flush();
+	click(findButton(topbar, "Update available"));
+	await flush();
+	click(findButton(document.body, "Apply update"));
+	await flush();
+
+	const pressEscape = () => {
+		act(() => {
+			document.dispatchEvent(
+				new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+			);
+		});
+	};
+	pressEscape();
+	expect(
+		document.querySelector("[data-blueprint-update-preview]"),
+	).not.toBeNull();
+
+	applyRequest.reject(new Error("Update request failed"));
+	await flush();
+	expect(
+		document.querySelector("[data-blueprint-update-preview]")?.textContent,
+	).toContain("Update not applied");
+	pressEscape();
+	expect(document.querySelector("[data-blueprint-update-preview]")).toBeNull();
 });
 
 it("retries the connected sources read when Retry is clicked", () => {

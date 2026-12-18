@@ -190,7 +190,10 @@ export function BlueprintUpdateDialog({
 	const changes = report ? blueprintUpdateChanges(report) : [];
 	const pinned = workspace.sourceBlueprintRevisionNumber;
 	return (
-		<Dialog open onOpenChange={onOpenChange}>
+		<Dialog
+			open
+			onOpenChange={(open) => !open && !decide.isPending && onOpenChange(false)}
+		>
 			<DialogContent>
 				<DialogHeader>
 					<DialogTitle>Update to version {candidate.revision}?</DialogTitle>
