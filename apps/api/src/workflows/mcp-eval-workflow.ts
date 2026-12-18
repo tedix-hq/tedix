@@ -91,6 +91,7 @@ async function callLlmWithTools(
 	const result = await generateText({
 		model: selected.model,
 		prompt,
+		abortSignal: AbortSignal.timeout(60_000),
 		maxOutputTokens: 1024,
 		stopWhen: stepCountIs(5),
 		tools: Object.fromEntries(
