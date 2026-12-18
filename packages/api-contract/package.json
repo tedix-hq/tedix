@@ -161,6 +161,7 @@
 		"./utils/routing-allowance": "./src/utils/routing-allowance.ts",
 		"./utils/routing-score": "./src/utils/routing-score.ts",
 		"./utils/route-picks": "./src/utils/route-picks.ts",
+		"./utils/routing-diagnostic": "./src/utils/routing-diagnostic.ts",
 		"./utils/runner-task-difficulty": "./src/utils/runner-task-difficulty.ts",
 		"./utils/task-features": "./src/utils/task-features.ts",
 		"./utils/decision-class-policy": "./src/utils/decision-class-policy.ts",

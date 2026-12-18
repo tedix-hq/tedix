@@ -309,6 +309,8 @@ export const RoutingHistoryInputSchema = z.strictObject({
 	since: z.iso.datetime().optional(),
 	until: z.iso.datetime().optional(),
 	collapse: z.boolean().optional(),
+	/** Add each decision's diagnostic: the runner policy revision in effect, menu order and evidence freshness. */
+	explain: z.boolean().optional(),
 	cursor: RoutingHistoryCursorSchema.optional(),
 	limit: z.number().int().min(1).max(50).default(20),
 });
@@ -373,12 +375,97 @@ export const RoutingDecisionDetailSchema = z.object({
 });
 export type RoutingDecisionDetail = z.infer<typeof RoutingDecisionDetailSchema>;
 
+/**
+ * Freshness of the evidence a route was weighed on. `unknown` means the
+ * picker could not trust a balance or allowance reading: stale, missing, from
+ * the future, or never reported.
+ */
+export const RoutingEvidenceFreshnessSchema = z.enum(["fresh", "unknown"]);
+
+/** One offered route in a decision diagnostic. */
+export const RoutingDiagnosticRouteSchema = z.object({
+	key: z.string(),
+	route: z.string(),
+	/** Position in the order the runner offered the routes (1 = first). Never derived from scores. */
+	menuPosition: z.number().int().positive(),
+	/** Position in the runner policy rule in effect; null when no rule lists every offered route. */
+	policyPosition: z.number().int().positive().nullable(),
+	/** Rank by expected success, highest first (1 = best). */
+	scoreRank: z.number().int().positive(),
+	eligible: z.boolean().nullable(),
+	/** Eligible and within the success margin of the best eligible route, so the picker compares it on allowance and cost. */
+	comparable: z.boolean(),
+	expectedSuccess: z.number().min(0).max(1).nullable(),
+	/** The routing calibration's offset added to the estimate; null when none applied. */
+	calibrationOffset: z.number().min(-1).max(1).nullable(),
+	/** Rank by the estimate before calibration (1 = best). */
+	uncalibratedRank: z.number().int().positive(),
+	expectedCostPerLandedUsd: z.number().nonnegative().nullable(),
+	costBasis: z.enum(["metered_rate", "subscription_share"]).nullable(),
+	/** Subscription allowance state as saved on the decision; null for metered routes. */
+	allowance: z
+		.object({
+			state: z.string().max(40),
+			freshness: RoutingEvidenceFreshnessSchema,
+		})
+		.nullable(),
+	/** Credit balance evidence for metered routes; null for subscription routes. */
+	balance: z
+		.object({
+			freshness: RoutingEvidenceFreshnessSchema,
+			/** The pool's constraint, or "not reported" without a pool reading. */
+			note: z.string().max(80),
+			asOf: z.iso.datetime().nullable(),
+			/** Minutes between the balance reading and the decision. */
+			ageMinutes: z.number().nullable(),
+			remainingUsd: z.number().nullable(),
+		})
+		.nullable(),
+});
+
+export const RoutingDecisionDiagnosticSchema = z.object({
+	/** The runner policy revision saved most recently at or before the decision. */
+	policyRevision: z
+		.object({
+			revision: z.number().int().positive(),
+			savedAt: z.iso.datetime(),
+		})
+		.nullable(),
+	/** The first policy rule that lists every offered route; null when none does. */
+	rule: z.string().nullable(),
+	basis: z.enum(["allowance_pacing", "configured_order", "scored", "none"]),
+	routes: z.array(RoutingDiagnosticRouteSchema).max(64),
+	eligibleKeys: z.array(z.string()).max(64),
+	chosen: z
+		.object({
+			key: z.string(),
+			menuPosition: z.number().int().positive(),
+			policyPosition: z.number().int().positive().nullable(),
+			scoreRank: z.number().int().positive(),
+			/** Whether the chosen route was the first eligible route in menu order. */
+			firstEligibleInMenu: z.boolean(),
+			/** Whether the chosen route was the first eligible route in the policy rule; null without one. */
+			firstEligibleInPolicy: z.boolean().nullable(),
+			/** Whether the chosen route had the highest expected success. */
+			bestScore: z.boolean(),
+			/** Whether it also had the highest expected success before calibration. */
+			bestBeforeCalibration: z.boolean(),
+			reason: z.string().nullable(),
+		})
+		.nullable(),
+});
+export type RoutingDecisionDiagnostic = z.infer<
+	typeof RoutingDecisionDiagnosticSchema
+>;
+
 export const RoutingHistoryResultSchema = z.object({
 	data: z.array(
 		RoutingPickSchema.extend({
 			decider: z.enum(["Clef", "Jev"]).nullable(),
 			workVersion: z.number().int().positive().nullable(),
 			detail: RoutingDecisionDetailSchema.nullable(),
+			/** Present when the request set `explain`. */
+			diagnostic: RoutingDecisionDiagnosticSchema.nullable().optional(),
 			repeatCount: z.number().int().positive(),
 			attempts: z.array(
 				z.object({

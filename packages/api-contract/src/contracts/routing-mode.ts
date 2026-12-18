@@ -43,7 +43,7 @@ export const routingModeContract = oc
 				path: "/history",
 				summary: "List routing decisions for the organization or a Work Item",
 				description:
-					"Returns newest decisions first. Use nextCursor to page. Organization history groups identical decisions within one Work revision by default. Work Item history returns every decision by default. Filters apply before grouping; until is exclusive.",
+					"Returns newest decisions first. Use nextCursor to page. Organization history groups identical decisions within one Work revision by default. Work Item history returns every decision by default. Filters apply before grouping; until is exclusive. Set explain to add each decision's diagnostic: the runner policy revision in effect, each offered route's menu position, policy position and score rank, whether calibration changed the ranking, and whether its balance or allowance reading was fresh or unknown.",
 				mcp: {
 					tool: "list_routing_history",
 					renameFrom: "history_routing_mode",

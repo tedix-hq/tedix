@@ -1,4 +1,4 @@
-import { and, desc, eq, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gt, lt, lte, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import {
 	defaultRunnerChecks,
@@ -67,6 +67,41 @@ export function listRunnerPolicyRevisions(
 		)
 		.orderBy(desc(revisions.revision))
 		.limit(limit);
+}
+
+/**
+ * The revisions in effect between two times: those saved after `since` up to
+ * `until`, and the newest one saved at or before `since`. At most `limit`
+ * revisions saved in the range, newest first.
+ */
+export async function listRunnerPolicyRevisionsInEffect(
+	db: DbQueryClient,
+	organizationId: string,
+	params: { since: string; until: string; limit: number },
+) {
+	const pg = db as unknown as PostgresJsDatabase;
+	const org = eq(revisions.organizationId, organizationId);
+	const [inRange, before] = await Promise.all([
+		pg
+			.select(revisionFields)
+			.from(revisions)
+			.where(
+				and(
+					org,
+					gt(revisions.updatedAt, params.since),
+					lte(revisions.updatedAt, params.until),
+				),
+			)
+			.orderBy(desc(revisions.revision))
+			.limit(params.limit),
+		pg
+			.select(revisionFields)
+			.from(revisions)
+			.where(and(org, lte(revisions.updatedAt, params.since)))
+			.orderBy(desc(revisions.revision))
+			.limit(1),
+	]);
+	return [...inRange, ...before];
 }
 
 type RunnerPolicyRevision = Awaited<

@@ -26,12 +26,18 @@ import {
 	readStoredRoutingProfilePatch,
 } from "@tedix/api-contract/utils/routing-profile";
 import { resolveRoutingMode } from "@tedix/api-contract/utils/routing-mode";
+import {
+	explainRoutingDecision,
+	policyRevisionAt,
+	type PolicyRevisionRow,
+} from "@tedix/api-contract/utils/routing-diagnostic";
 import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 import {
 	getMemberByCanonicalUserId,
 	getMemberByUserId,
 } from "@tedix/db/queries/member-reads";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
+import { listRunnerPolicyRevisionsInEffect } from "@tedix/db/queries/runner-policy";
 import {
 	deleteRoutingModeSetting,
 	listRecentRoutingDecisions,
@@ -374,6 +380,26 @@ function routingPick(row: RoutingDecisionRow) {
 	};
 }
 
+/** The runner policy revisions in effect while these decisions were made. */
+async function policyRevisionsFor(
+	context: BaseContext,
+	organizationId: string,
+	rows: readonly { createdAt: string }[],
+): Promise<PolicyRevisionRow[]> {
+	if (!rows.length || isD1CoreStore(context.env)) return [];
+	const times = rows.map((row) => row.createdAt).toSorted();
+	const revisions = await listRunnerPolicyRevisionsInEffect(
+		context.db,
+		organizationId,
+		{ since: times[0]!, until: times.at(-1)!, limit: 50 },
+	);
+	return revisions.map(({ revision, updatedAt, policy }) => ({
+		revision,
+		updatedAt,
+		rules: policy.routing?.rules ?? [],
+	}));
+}
+
 const history = authed.history
 	.use(AUTHZ.osRead)
 	.handler(async ({ input, context }) => {
@@ -383,8 +409,9 @@ const history = authed.history
 			!(await getWorkItemById(context.db, input.workItemId, organizationId))
 		)
 			throw baseErrorConstructors.NOT_FOUND({ message: "Work Item not found" });
+		const { explain, ...filters } = input;
 		const page = await listRoutingHistory(context.db, {
-			...input,
+			...filters,
 			organizationId,
 			collapse: input.collapse ?? !input.workItemId,
 			since: input.since && new Date(input.since).toISOString(),
@@ -400,6 +427,9 @@ const history = authed.history
 					: [],
 			),
 		);
+		const revisions = explain
+			? await policyRevisionsFor(context, organizationId, page.data)
+			: [];
 		return {
 			nextCursor: page.nextCursor,
 			data: page.data.map(({ decisionIds, ...row }) => ({
@@ -407,6 +437,14 @@ const history = authed.history
 				decider: row.decider,
 				workVersion: row.workVersion,
 				detail: row.detail,
+				...(explain && {
+					diagnostic: explainRoutingDecision({
+						at: row.createdAt,
+						reason: row.reason,
+						detail: row.detail,
+						revision: policyRevisionAt(revisions, row.createdAt),
+					}),
+				}),
 				repeatCount: row.repeatCount,
 				attempts: attempts.flatMap(({ decisionId, workItemId, ...attempt }) =>
 					decisionIds.includes(decisionId) && workItemId === row.workItemId
