@@ -107,11 +107,31 @@ function DocsChangeItem({
 		onError,
 	});
 	const openPreview = useMutation({
-		mutationFn: (buildId: string) => osApi.docs.getPreviewLink({ buildId }),
-		onSuccess: ({ previewUrl }) =>
-			window.open(previewUrl, "_blank", "noopener,noreferrer"),
+		mutationFn: async ({ buildId, tab }: { buildId: string; tab: Window }) => {
+			try {
+				const { previewUrl } = await osApi.docs.getPreviewLink({ buildId });
+				if (!tab.closed) tab.location.replace(previewUrl);
+			} catch (error) {
+				tab.close();
+				throw error;
+			}
+		},
 		onError,
 	});
+	const openPreviewTab = (buildId: string) => {
+		// Open during the click and keep a handle to navigate after the lookup.
+		const tab = window.open("about:blank", "_blank");
+		if (!tab) {
+			toast.error("Allow pop-ups to open the preview.");
+			return;
+		}
+		tab.opener = null;
+		const referrer = tab.document.createElement("meta");
+		referrer.name = "referrer";
+		referrer.content = "no-referrer";
+		tab.document.head.append(referrer);
+		openPreview.mutate({ buildId, tab });
+	};
 	const commit = useMutation({
 		mutationFn: () => osApi.docs.commitChange({ changeId: change.id }),
 		onSuccess: () => {
@@ -150,7 +170,7 @@ function DocsChangeItem({
 							size="sm"
 							variant="outline"
 							disabled={openPreview.isPending}
-							onClick={() => openPreview.mutate(change.previewBuildId!)}
+							onClick={() => openPreviewTab(change.previewBuildId!)}
 						>
 							Open preview
 						</Button>
