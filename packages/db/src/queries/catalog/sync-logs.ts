@@ -13,6 +13,7 @@ import {
 	type Source,
 } from "../../schema/catalog";
 import { coreTable } from "../../core-store/client";
+import { jsonRead, jsonWrite } from "../../core-store/dialect";
 import { archivedCatalogSyncLogs } from "../../schema/logs-db";
 import { mergeLogStoreRows } from "../../utils/log-store";
 import { catalogHistoryPartitions } from "./history-archive";
@@ -360,6 +361,47 @@ export async function ensureCatalogSnapshotSyncLog(
 		.limit(1);
 	if (!rows[0]) throw new Error("Snapshot sync log was not persisted");
 	return rows[0];
+}
+
+const snapshotWorkflowStarted = ["snapshotWorkflowStarted"] as const;
+
+/** A late dispatch error must not overwrite a run another request started. */
+export async function failCatalogSnapshotDispatch(
+	db: Database,
+	id: string,
+	error: string,
+	completedAt: string,
+) {
+	const logs = coreTable(db, schemaAppCatalogSyncLogs);
+	await db
+		.update(logs)
+		.set({ status: "failed", error, completedAt })
+		.where(
+			and(
+				eq(logs.id, id),
+				eq(logs.status, "running"),
+				isNull(jsonRead(db, logs.details, snapshotWorkflowStarted)),
+			),
+		);
+}
+
+export async function startCatalogSnapshotSyncLog(db: Database, id: string) {
+	const logs = coreTable(db, schemaAppCatalogSyncLogs);
+	await db
+		.update(logs)
+		.set({
+			status: "running",
+			error: null,
+			completedAt: null,
+			details: jsonWrite(db, logs.details, snapshotWorkflowStarted, true),
+		})
+		.where(
+			and(
+				eq(logs.id, id),
+				inArray(logs.status, ["running", "failed"]),
+				isNull(jsonRead(db, logs.details, snapshotWorkflowStarted)),
+			),
+		);
 }
 
 /** Reconcile only rows carrying this feed's object provenance. */

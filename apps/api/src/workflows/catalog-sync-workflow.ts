@@ -45,6 +45,7 @@ import {
 	disableOrphanedCatalogApps,
 	markStaleFeedStoreListingsAsRemoved,
 	markStoreListingsAsRemoved,
+	startCatalogSnapshotSyncLog,
 	updateAppCatalogSyncLog,
 } from "@tedix/db/queries/catalog/sync-logs";
 import { refreshCatalogShadowedVariantChunk } from "@tedix/db/queries/catalog/vendor-variants";
@@ -237,6 +238,9 @@ export class CatalogSyncWorkflow extends WorkflowEntrypoint<
 				"capture-before-stats",
 				{ retries: { limit: 2, delay: "1 second" }, timeout: "30 seconds" },
 				async () => {
+					// A same-id retry can start after the first dispatch failed.
+					if (liveSource === "snapshot")
+						await startCatalogSnapshotSyncLog(db, syncLogId);
 					return getCatalogSnapshotStats(db);
 				},
 			)) as { total: number; mcpCount: number; enabledCount: number };

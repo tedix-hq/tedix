@@ -1,10 +1,14 @@
-import { ensureCatalogSnapshotSyncLog } from "@tedix/db/queries/catalog/sync-logs";
+import {
+	ensureCatalogSnapshotSyncLog,
+	failCatalogSnapshotDispatch,
+} from "@tedix/db/queries/catalog/sync-logs";
+import { assertSnapshotCaptureUrl } from "../../../lib/catalog-snapshot-capture";
+import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { AUTHZ } from "../../orpc-authorization";
 import { createError, ErrorCodes } from "../../orpc";
 import { requireOrgId } from "../../org-scope";
 import { requireCatalogOperatorAccess } from "../catalog-operator-access";
 import { fleetCatalogOs } from "./policy-quality";
-import { assertSnapshotCaptureUrl } from "../../../lib/catalog-snapshot-capture";
 
 export const importCatalogSnapshot = fleetCatalogOs.importSnapshot
 	.use(AUTHZ.catalogWrite)
@@ -75,6 +79,22 @@ export const importCatalogSnapshot = fleetCatalogOs.importSnapshot
 					await env.CATALOG_SYNC_WORKFLOW.get(workflowInstanceId)
 				).status();
 			} catch {
+				try {
+					await failCatalogSnapshotDispatch(
+						db,
+						log.id,
+						error instanceof Error ? error.message : String(error),
+						new Date().toISOString(),
+					);
+				} catch (logError) {
+					console.error(
+						"[Catalog] Could not record snapshot dispatch failure",
+						{
+							syncLogId: log.id,
+							exception: safeExceptionTopology(logError),
+						},
+					);
+				}
 				throw error;
 			}
 		}
