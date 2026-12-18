@@ -31,6 +31,7 @@ export function ContentCardComponent({
 }: ContentCardProps) {
 	const utmParams = useStateValue<UtmParams>("/_utmParams");
 	const openExternal = useWidgetOpenExternal(utmParams);
+	const parsedDate = date ? new Date(date) : null;
 	// A URL the allowlist rejects degrades the card to a plain <div>: not a
 	// link at all, rather than an <a> with a dropped href that still looks
 	// clickable.
@@ -82,7 +83,9 @@ export function ContentCardComponent({
 						<span className="rounded bg-muted px-2 py-0.5">{category}</span>
 					)}
 					{author && <span>by {author}</span>}
-					{date && <span>{new Date(date).toLocaleDateString()}</span>}
+					{parsedDate && !Number.isNaN(parsedDate.getTime()) && (
+						<span>{parsedDate.toLocaleDateString()}</span>
+					)}
 					{score != null && (
 						<span className="font-medium text-emerald-600 dark:text-emerald-400">
 							{Math.round(score * 100)}% match

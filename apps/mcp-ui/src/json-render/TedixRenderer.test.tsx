@@ -43,6 +43,32 @@ vi.mock("../lib/widget-host-hooks", () => ({
 }));
 import { TedixRenderer } from "./TedixRenderer";
 
+it("omits an invalid ContentCard date and formats a valid one", () => {
+	const renderCard = (date: string) => {
+		const node = document.createElement("div");
+		node.innerHTML = renderToStaticMarkup(
+			<TedixRenderer
+				spec={{
+					root: "card",
+					elements: {
+						card: {
+							type: "ContentCard",
+							props: { title: "Article", date },
+						},
+					},
+				}}
+			/>,
+		);
+		return node.textContent;
+	};
+
+	const validDate = "2026-12-18";
+	expect(renderCard("not-a-date")).toBe("Article");
+	expect(renderCard(validDate)).toBe(
+		`Article${new Date(validDate).toLocaleDateString()}`,
+	);
+});
+
 it.each([
 	["-5%", "down", "-5%"],
 	["+3", "up", "+3"],
