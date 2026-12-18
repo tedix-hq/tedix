@@ -7,6 +7,7 @@ import * as gadgetRevisionQueries from "@tedix/db/queries/os-workspaces/gadget-r
 import * as gadgetQueries from "@tedix/db/queries/os-workspaces/gadgets";
 import { createWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import { createRouterClient } from "@orpc/server";
+import { RPCHandler } from "@orpc/server/fetch";
 import { appRuntimeCodeDigest } from "@tedix/api-contract/utils/app-runtime";
 import { validateAppSourceFixture } from "../../../test/app-source-validation-fixture";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
@@ -113,6 +114,7 @@ function outputDb(db: object) {
 async function fixture(
 	manifestOverrides: Record<string, unknown> = {},
 	organizationId = "org-1",
+	files: { "server.js": string; [path: string]: string } = appFiles,
 ) {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const facade = createD1Facade(sqlite);
@@ -175,8 +177,8 @@ async function fixture(
 		revisionId,
 		organizationId,
 		gadgetId,
-		files: JSON.stringify(appFiles),
-		codeLength: appFiles["server.js"].length,
+		files: JSON.stringify(files),
+		codeLength: files["server.js"].length,
 	});
 	const router = createOsAppRuntimeRouter();
 	const context = userContext({
@@ -259,6 +261,25 @@ it("returns NOT_FOUND when the app disappears while listing triggers", async () 
 	} finally {
 		lookup.mockRestore();
 	}
+});
+
+it("returns 404 when a workspace app revision has no client.js", async () => {
+	const { router, context } = await fixture({}, "org-1", {
+		"server.js": appFiles["server.js"],
+		"client.tsx": "",
+	});
+	const result = await new RPCHandler(router).handle(
+		new Request("https://api.example.test/rpc/client", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ json: scope }),
+		}),
+		{ prefix: "/rpc", context },
+	);
+	expect(result.response?.status).toBe(404);
+	await expect(result.response?.json()).resolves.toMatchObject({
+		json: { code: "NOT_FOUND", message: "This app has no client code" },
+	});
 });
 
 describe("workspace app operation discovery and invocation", () => {

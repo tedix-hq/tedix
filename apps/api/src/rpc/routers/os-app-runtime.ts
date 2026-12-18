@@ -1,6 +1,7 @@
 import { call as callProcedure } from "@orpc/server";
 import { mintWorkspaceAppSession } from "@tedix/auth/workspace-app-session";
 import { openWorkspaceAsCollaborator } from "../../services/workspace-collaborator-open";
+import { createError, ErrorCodes } from "../orpc";
 import {
 	reportClientErrors,
 	clientErrorStatus,
@@ -77,9 +78,12 @@ const client = read.client.handler(async ({ context, input }) => {
 		...input,
 		session: opened.session,
 	});
+	const clientSource = code.files["client.js"];
+	if (clientSource === undefined)
+		throw createError(ErrorCodes.NOT_FOUND, "This app has no client code");
 	return {
 		...opened,
-		client: code.files["client.js"]!,
+		client: clientSource,
 		revision: code.revision,
 		settings: code.config.settings ?? {},
 		grants: code.grants,
