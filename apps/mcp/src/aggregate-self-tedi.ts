@@ -24,11 +24,19 @@ export async function withSelfTediSkills(input: {
 		serviceFetch: env.API_SERVICE,
 		orgId: organizationId,
 	});
-	const tedi = await withStepBudget(
-		"aggregate_self_tedi",
-		UPSTREAM_ATTEMPT_TIMEOUT_MS,
-		client.tedis.get({ tediId: caller.tediId }),
-	);
+	let tedi: Awaited<ReturnType<typeof client.tedis.get>>;
+	try {
+		tedi = await withStepBudget(
+			"aggregate_self_tedi",
+			UPSTREAM_ATTEMPT_TIMEOUT_MS,
+			client.tedis.get({ tediId: caller.tediId }),
+		);
+	} catch {
+		console.warn(
+			"[MCP] Self-skill lookup failed; using configured tedi entries",
+		);
+		return entries;
+	}
 	const slug = tedi.slug;
 	if (
 		tedi.id !== caller.tediId ||

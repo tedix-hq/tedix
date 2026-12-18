@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { resolveDefaultCallableTedis } from "./aggregate-default-tedis";
 import { withSelfTediSkills } from "./aggregate-self-tedi";
 import { directlyCalledCodeModeNamespaces } from "./mcp/code-mode-namespaces";
+import { UPSTREAM_ATTEMPT_TIMEOUT_MS } from "./upstream";
 
 const { get, listCallableBySlugs, getApiClient } = vi.hoisted(() => {
 	const get = vi.fn();
@@ -48,6 +49,28 @@ describe("self skill namespace", () => {
 		])
 			expect(await withSelfTediSkills(args)).toBe(args.entries);
 		expect(get).not.toHaveBeenCalled();
+	});
+
+	it("keeps the configured entries when the self lookup rejects", async () => {
+		const args = input();
+		get.mockRejectedValueOnce(new Error("Tedi not found"));
+
+		await expect(withSelfTediSkills(args)).resolves.toBe(args.entries);
+	});
+
+	it("keeps the configured entries when the self lookup exceeds its budget", async () => {
+		vi.useFakeTimers();
+		try {
+			const args = input();
+			get.mockReturnValueOnce(new Promise(() => {}));
+
+			await Promise.all([
+				expect(withSelfTediSkills(args)).resolves.toBe(args.entries),
+				vi.advanceTimersByTimeAsync(UPSTREAM_ATTEMPT_TIMEOUT_MS),
+			]);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });
 
