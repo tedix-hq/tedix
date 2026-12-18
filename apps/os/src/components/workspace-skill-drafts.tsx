@@ -3,12 +3,17 @@ import {
 	CollapsibleDefaultTrigger,
 	CollapsibleDefaultContent,
 } from "@/components/kumo/collapsible";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	useInfiniteQuery,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
 import type { OsWorkspaceResource } from "@tedix/api-contract/schemas/os-workspace-resources";
 import { Label } from "@/components/kumo/label";
 import { Link } from "@/components/kumo/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
@@ -38,7 +43,7 @@ import { SkillWorkflowDraftDialog } from "@/components/skill-draft-dialog";
 import { osApi } from "@/lib/api";
 import { errorDetails, errorMessage } from "@/lib/orpc-error";
 import { useCanManageTedis } from "@/lib/tedi-permissions";
-import { membersListQueryOptions } from "@/lib/query-options/admin";
+import { memberDirectoryQueryOptions } from "@/lib/query-options/admin";
 import { osQuery } from "@/lib/os-query-options";
 import { skillDetailQueryOptions } from "@/lib/query-options/skills";
 import { workspaceResourcesQueryOptions } from "@/lib/query-options/workspaces";
@@ -67,18 +72,17 @@ export function WorkspaceSkillDrafts({
 	});
 	const canManage =
 		context.data?.authority.permissions.includes("team:manage") === true;
-	const members = useQuery({
-		...membersListQueryOptions({
-			organizationId: context.data?.organization.id ?? "",
-			limit: 100,
-			offset: 0,
-		}),
-		enabled: canManage,
+	const organizationId = context.data?.organization.id;
+	const members = useInfiniteQuery({
+		...memberDirectoryQueryOptions(organizationId ?? "", "active"),
+		enabled: canManage && Boolean(organizationId),
 	});
 	const [memberId, setMemberId] = useState("");
-	const selectedMember = members.data?.data.find(
-		(member) => member.id === memberId,
+	const memberOptions = useMemo(
+		() => members.data?.pages.flatMap((page) => page.data) ?? [],
+		[members.data],
 	);
+	const selectedMember = memberOptions.find((member) => member.id === memberId);
 	const selectedAccess = useQuery({
 		...osQuery.skills.getWorkspaceDraftGrant.queryOptions({
 			input: { ...target, memberId },
@@ -153,14 +157,7 @@ export function WorkspaceSkillDrafts({
 			)}
 			{canManage && (
 				<div className="grid gap-2">
-					{members.isError ? (
-						<LoadError
-							title="Members could not be loaded"
-							error={members.error}
-							onRetry={members.refetch}
-							retrying={members.isFetching}
-						/>
-					) : (
+					{(!members.isError || members.data) && (
 						<Select
 							value={memberId}
 							onValueChange={(value) => {
@@ -174,17 +171,40 @@ export function WorkspaceSkillDrafts({
 								<SelectValue placeholder="Choose a member for draft access" />
 							</SelectTrigger>
 							<SelectContent>
-								{(members.data?.data ?? [])
-									.filter((member) => member.status === "active")
-									.map((member) => (
-										<SelectItem key={member.id} value={member.id}>
-											{member.name
-												? `${member.name} · ${member.email}`
-												: member.email}
-										</SelectItem>
-									))}
+								{memberOptions.map((member) => (
+									<SelectItem key={member.id} value={member.id}>
+										{member.name
+											? `${member.name} · ${member.email}`
+											: member.email}
+									</SelectItem>
+								))}
 							</SelectContent>
 						</Select>
+					)}
+					{members.isError ? (
+						<LoadError
+							title="Members could not be loaded"
+							error={members.error}
+							onRetry={() => {
+								if (members.isFetchNextPageError) void members.fetchNextPage();
+								else void members.refetch();
+							}}
+							retrying={members.isFetching}
+						/>
+					) : (
+						members.hasNextPage && (
+							<Button
+								variant="ghost"
+								size="sm"
+								className="w-fit"
+								disabled={members.isFetching}
+								onClick={() => void members.fetchNextPage()}
+							>
+								{members.isFetchingNextPage
+									? "Loading members…"
+									: "Load more members"}
+							</Button>
+						)
 					)}
 					{memberId && (
 						<div aria-label="Selected member draft access">

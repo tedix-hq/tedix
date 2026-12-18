@@ -33,6 +33,17 @@ export const membersListQueryOptions = (
 	input: ClientInput<typeof osApi.members.listMembers>,
 ) => osQuery.members.listMembers.queryOptions({ input });
 
+export const memberDirectoryQueryOptions = (
+	organizationId: string,
+	status?: ClientInput<typeof osApi.members.listMembers>["status"],
+) =>
+	osQuery.members.listMembers.infiniteOptions({
+		input: (offset: number) => ({ organizationId, limit: 100, offset, status }),
+		initialPageParam: 0,
+		getNextPageParam: ({ pagination }) =>
+			pagination.hasMore ? pagination.offset + pagination.limit : undefined,
+	});
+
 /** One member's live role and saved permission overrides. */
 export const memberQueryOptions = (
 	input: ClientInput<typeof osApi.members.getMember>,

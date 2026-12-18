@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	useInfiniteQuery,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import {
 	TEDI_MEMORY_NOTE_DESCRIPTION_LIMIT,
 	TEDI_MEMORY_NOTE_LIMIT,
@@ -29,7 +34,8 @@ import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
 import { formatCount } from "@/lib/format";
 import { errorMessage, isAuthorizationError } from "@/lib/orpc-error";
-import { membersListQueryOptions } from "@/lib/query-options/admin";
+import { useLoadRemainingPages } from "@/hooks/use-load-remaining-pages";
+import { memberDirectoryQueryOptions } from "@/lib/query-options/admin";
 import { osQuery } from "@/lib/os-query-options";
 import {
 	tediCoreMemoryQueryOptions,
@@ -79,21 +85,23 @@ export function sectionChanges(
 export function usePersonNames(enabled: boolean): ReadonlyMap<string, string> {
 	const context = useOsOperationalContext();
 	const organizationId = context.data?.organization?.id;
-	const members = useQuery({
-		...membersListQueryOptions({
-			organizationId: organizationId ?? "",
-			limit: 100,
-			offset: 0,
-		}),
+	const members = useInfiniteQuery({
+		...memberDirectoryQueryOptions(organizationId ?? ""),
 		enabled: enabled && Boolean(organizationId),
 		retry: false,
 	});
+	useLoadRemainingPages({
+		...members,
+		hasNextPage: enabled && Boolean(organizationId) && members.hasNextPage,
+	});
 	return useMemo(() => {
 		const names = new Map<string, string>();
-		for (const member of members.data?.data ?? []) {
-			const name = member.name || member.email;
-			names.set(member.descopeUserId, name);
-			if (member.userId) names.set(member.userId, name);
+		for (const page of members.data?.pages ?? []) {
+			for (const member of page.data) {
+				const name = member.name || member.email;
+				names.set(member.descopeUserId, name);
+				if (member.userId) names.set(member.userId, name);
+			}
 		}
 		return names;
 	}, [members.data]);

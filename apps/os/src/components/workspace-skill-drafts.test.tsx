@@ -26,6 +26,7 @@ const harness = vi.hoisted(() => ({
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
+		members: { listMembers: harness.members },
 		skills: {
 			setWorkspaceDraftGrant: harness.setGrant,
 			proposeWorkspaceRevision: harness.propose,
@@ -42,7 +43,9 @@ vi.mock("@/lib/use-os-preferences", () => ({
 		},
 	}),
 }));
-vi.mock("@/lib/os-query-options", () => {
+vi.mock("@/lib/os-query-options", async (importOriginal) => {
+	const actual =
+		await importOriginal<typeof import("@/lib/os-query-options")>();
 	const endpoint = (
 		name: string,
 		fetch: (input: unknown) => Promise<unknown>,
@@ -55,6 +58,7 @@ vi.mock("@/lib/os-query-options", () => {
 	});
 	return {
 		osQuery: {
+			members: actual.osQuery.members,
 			skills: {
 				listByOrg: endpoint("listSkills", harness.listSkills),
 				getWorkspaceDraftGrant: endpoint("grant", harness.getGrant),
@@ -68,12 +72,6 @@ vi.mock("@/lib/os-query-options", () => {
 		osQueryKeys: { skills: () => ["skill"], skillRuns: () => ["runs"] },
 	};
 });
-vi.mock("@/lib/query-options/admin", () => ({
-	membersListQueryOptions: (input: unknown) => ({
-		queryKey: ["members", input],
-		queryFn: () => harness.members(input),
-	}),
-}));
 vi.mock("@/lib/query-options/skills", () => ({
 	skillDetailQueryOptions: (id: string) => ({
 		queryKey: ["skill", id],
@@ -218,13 +216,8 @@ beforeEach(() => {
 				email: "agent@example.test",
 				status: "active",
 			},
-			{
-				id: "other-agent",
-				name: "Assistant",
-				email: "other@example.test",
-				status: "active",
-			},
 		],
+		pagination: { offset: 0, limit: 100, total: 1, hasMore: false },
 	});
 	harness.setGrant.mockResolvedValue({
 		grant: {
@@ -368,8 +361,30 @@ describe("workspace skill draft safety and usability", () => {
 		expect(document.body.textContent).toContain("Pending owner review");
 	});
 
-	it("distinguishes matching display names by exact email before granting only this resource", async () => {
+	it("can grant draft access to member 101, distinguishing matching names by email", async () => {
 		harness.permissions = ["team:manage"];
+		harness.members
+			.mockResolvedValueOnce({
+				data: Array.from({ length: 100 }, (_, index) => ({
+					id: index === 0 ? "other-agent" : `member-${index}`,
+					name: index === 0 ? "Assistant" : `Member ${index}`,
+					email:
+						index === 0 ? "other@example.test" : `member-${index}@example.test`,
+					status: "active",
+				})),
+				pagination: { offset: 0, limit: 100, total: 101, hasMore: true },
+			})
+			.mockResolvedValueOnce({
+				data: [
+					{
+						id: "member-agent",
+						name: "Assistant",
+						email: "agent@example.test",
+						status: "active",
+					},
+				],
+				pagination: { offset: 100, limit: 100, total: 101, hasMore: false },
+			});
 		const expiresAt = "2026-12-01T12:34:56.000Z";
 		harness.getGrant.mockImplementation(async (input) => ({
 			effective: input.memberId === "member-agent",
@@ -386,6 +401,16 @@ describe("workspace skill draft safety and usability", () => {
 					: null,
 		}));
 		await mount();
+		await click(button("Load more members"));
+		expect(harness.members).toHaveBeenLastCalledWith(
+			{
+				organizationId: "org-fixture",
+				limit: 100,
+				offset: 100,
+				status: "active",
+			},
+			expect.anything(),
+		);
 		const picker = document.querySelector<HTMLElement>(
 			'[aria-label="Draft access for Research skill"]',
 		);
@@ -399,6 +424,7 @@ describe("workspace skill draft safety and usability", () => {
 				!item.textContent?.includes("other@example.test"),
 		);
 		if (!option) throw new Error("Exact member email is not shown");
+		expect(option.textContent).toContain("Assistant · agent@example.test");
 		expect(document.body.textContent).toContain("other@example.test");
 		await click(option);
 		expect(harness.getGrant).toHaveBeenCalledWith({

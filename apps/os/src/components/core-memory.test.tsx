@@ -77,7 +77,8 @@ beforeEach(() => {
 	api.listRevisions.mockResolvedValue({ revisions: [] });
 	vi.mocked(osApi.members.listMembers).mockResolvedValue({
 		data: [],
-	} as never);
+		pagination: { offset: 0, limit: 100, total: 0, hasMore: false },
+	});
 	client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	host = document.createElement("div");
 	document.body.append(host);
@@ -136,6 +137,64 @@ async function type(textarea: HTMLTextAreaElement, text: string) {
 		textarea.dispatchEvent(new Event("input", { bubbles: true }));
 	});
 }
+
+it("names a history author beyond the first 100 members", async () => {
+	const person = {
+		id: "33333333-3333-4333-8333-333333333333",
+		organizationId: "org-1",
+		userId: "user-101",
+		descopeUserId: "descope-101",
+		name: "Ada Later",
+		email: "ada@example.test",
+		avatarUrl: null,
+		role: "member" as const,
+		customPermissions: null,
+		status: "active" as const,
+		invitedAt: null,
+		invitedBy: null,
+		inviteAcceptedAt: null,
+		lastActiveAt: null,
+		createdAt: null,
+		updatedAt: null,
+	};
+	vi.mocked(osApi.members.listMembers)
+		.mockResolvedValueOnce({
+			data: Array.from({ length: 100 }, (_, index) => ({
+				...person,
+				id: `first-page-${index}`,
+				userId: `user-${index}`,
+				descopeUserId: `descope-${index}`,
+				name: `Member ${index}`,
+			})),
+			pagination: { offset: 0, limit: 100, total: 101, hasMore: true },
+		})
+		.mockResolvedValueOnce({
+			data: [person],
+			pagination: { offset: 100, limit: 100, total: 101, hasMore: false },
+		});
+	api.listCoreVersions.mockResolvedValue({
+		versions: [
+			{
+				version: 1,
+				sections: sections("Keep updates short.", ""),
+				usedChars: 19,
+				changedBy: { type: "user", id: person.userId },
+				change: "Edited how the team works",
+				createdAt: "2026-12-09T10:00:00.000Z",
+			},
+		],
+	});
+	await mount();
+
+	expect(osApi.members.listMembers).toHaveBeenCalledTimes(2);
+	expect(osApi.members.listMembers).toHaveBeenLastCalledWith(
+		expect.objectContaining({ organizationId: "org-1", offset: 100 }),
+		expect.anything(),
+	);
+	expect(host.querySelector('[aria-label="Version 1"]')?.textContent).toContain(
+		"Ada Later",
+	);
+});
 
 it("keeps the draft and shows the plain reason when an edit is refused", async () => {
 	const reason =
