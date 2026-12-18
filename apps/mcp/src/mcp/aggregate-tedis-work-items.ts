@@ -288,8 +288,7 @@ export const WORK_ITEM_TOOLS: TediToolSpec[] = [
 		inputSchema: WORK_ITEM_COMMENT_SCHEMA,
 		annotations: MUTATING,
 		rpcEndpoint: "workItems/addComment",
-		staticParams: { authorType: "tedi" },
-		tediIdDefaultParams: ["authorId"],
+		// The comment input is strict; the API derives the author from the caller.
 	},
 	{
 		name: "get_work_item_readiness",

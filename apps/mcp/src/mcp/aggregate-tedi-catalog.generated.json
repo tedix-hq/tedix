@@ -11452,11 +11452,7 @@
 			"annotations": {
 				"readOnlyHint": false
 			},
-			"rpcEndpoint": "workItems/addComment",
-			"staticParams": {
-				"authorType": "tedi"
-			},
-			"tediIdDefaultParams": ["authorId"]
+			"rpcEndpoint": "workItems/addComment"
 		},
 		{
 			"name": "get_work_item_readiness",
