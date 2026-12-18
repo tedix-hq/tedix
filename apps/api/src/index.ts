@@ -524,9 +524,41 @@ async function runQueue(
 /**
  * Runs cron events and queue batches near D1 for `placed-relay.ts`: one of
  * PLACED_JOB_RUNNERS named objects created with a Western Europe location
- * hint. It stores nothing and only this Worker can reach it.
+ * hint. Separately named objects also coordinate identity cache directory writes.
+ * Only this Worker can reach these objects.
  */
 export class PlacedJobRunner extends DurableObject<CloudflareEnv> {
+	#registerIdentityRoutingCacheKeys?: ReturnType<
+		typeof import("@tedix/db/queries/deletion-inventory").createIdentityRoutingCacheKeyRegistrar
+	>;
+
+	async ensureIdentityRoutingCacheKeys(
+		owners: readonly string[],
+		key: string,
+		minimumExpiry: number,
+		leaseExpiry: number,
+	) {
+		if (!this.#registerIdentityRoutingCacheKeys) {
+			const [
+				{ createDbQueryClient },
+				{ createIdentityRoutingCacheKeyRegistrar },
+			] = await Promise.all([
+				import("@tedix/db/query-client"),
+				import("@tedix/db/queries/deletion-inventory"),
+			]);
+			this.#registerIdentityRoutingCacheKeys ??=
+				createIdentityRoutingCacheKeyRegistrar(
+					createDbQueryClient(this.env.DB),
+				);
+		}
+		return this.#registerIdentityRoutingCacheKeys(
+			owners,
+			key,
+			minimumExpiry,
+			leaseExpiry,
+		);
+	}
+
 	override async fetch(request: Request): Promise<Response> {
 		const kind = jobKind(request);
 		if (!kind) return new Response("Unknown job", { status: 404 });

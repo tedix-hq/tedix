@@ -39,6 +39,8 @@ storageLedger.exec(
 );
 afterAll(() => storageLedger.close());
 
+export const exports = {};
+
 export function waitUntil(work: Promise<unknown>) {
 	onTestFinished(async () => {
 		await work;

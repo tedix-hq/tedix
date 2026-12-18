@@ -15,6 +15,8 @@ import {
 	durableObjectNamespace,
 } from "@tedix/worker-kit/durable-objects";
 
+import type { PlacedJobRunner } from "./index";
+
 export type RelayKind = "scheduled" | "queue";
 
 /** Where the job runner objects are created: Western Europe, near D1. */
@@ -67,6 +69,35 @@ function runner(ctx: ExecutionContext, env: CloudflareEnv) {
 		durableObjectIdFromName(namespace, env, `placed-job-runner:${slot}`),
 		{ locationHint: PLACED_JOB_LOCATION },
 	);
+}
+
+/** Same hashed key always reaches the same directory writer across API isolates. */
+export function identityRoutingDirectoryWriter(
+	namespace: DurableObjectNamespace<PlacedJobRunner>,
+	env: CloudflareEnv,
+) {
+	return (
+		owners: readonly string[],
+		key: string,
+		minimumExpiry: number,
+		leaseExpiry: number,
+	) => {
+		const slot = Number.parseInt(key.slice(-1), 16) % PLACED_JOB_RUNNERS;
+		const target = durableObjectNamespace(namespace, env).get(
+			durableObjectIdFromName(
+				namespace,
+				env,
+				`identity-routing-directory:${slot}`,
+			),
+			{ locationHint: PLACED_JOB_LOCATION },
+		);
+		return target.ensureIdentityRoutingCacheKeys(
+			owners,
+			key,
+			minimumExpiry,
+			leaseExpiry,
+		);
+	};
 }
 
 /** The job a runner request asks for, from its path. */

@@ -23,7 +23,11 @@
  * `orpc.ts` re-exports both symbols, so existing call sites are unaffected.
  */
 
-import { waitUntil as workerWaitUntil } from "cloudflare:workers";
+import {
+	exports as workerExports,
+	waitUntil as workerWaitUntil,
+} from "cloudflare:workers";
+import { identityRoutingDirectoryWriter } from "../placed-relay";
 import {
 	configureIdentityRoutingCache,
 	identityRoutingCacheConfigured,
@@ -305,12 +309,14 @@ export function createContext(
 			if (isD1CoreStore(env)) return getSession().db;
 			const db = coreDb(env);
 			if (env.IDENTITY_ROUTING_KV && !identityRoutingCacheConfigured(db)) {
+				const directory = workerExports.PlacedJobRunner;
 				configureIdentityRoutingCache(
 					db,
 					env.IDENTITY_ROUTING_KV,
 					// Every fence refresh needs the primary, including after the first read.
 					createDbQueryClient(env.DB),
 					waitUntil ?? workerWaitUntil,
+					directory && identityRoutingDirectoryWriter(directory, env),
 				);
 			}
 			if (!getLogStores(db)) {

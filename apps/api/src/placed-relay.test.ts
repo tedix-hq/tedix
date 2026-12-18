@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
 	PLACED_JOB_LOCATION,
+	identityRoutingDirectoryWriter,
 	jobKind,
 	runQueuePlaced,
 	runScheduledPlaced,
@@ -39,6 +40,41 @@ function loopbackCtx(
 }
 
 describe("placed relay", () => {
+	it("routes directory registrations from different requests to the same coordinator", async () => {
+		const targets: string[] = [];
+		const namespace = {
+			idFromName: (name: string) => name,
+			get: (name: string, options: { locationHint: string }) => {
+				targets.push(name);
+				expect(options.locationHint).toBe(PLACED_JOB_LOCATION);
+				return {
+					ensureIdentityRoutingCacheKeys: async (
+						owners: string[],
+						key: string,
+						minimum: number,
+						lease: number,
+					) => {
+						expect([owners, key, minimum, lease]).toEqual([
+							["org-one"],
+							"key-b",
+							100,
+							200,
+						]);
+						return 200;
+					},
+				};
+			},
+		} as unknown as Parameters<typeof identityRoutingDirectoryWriter>[0];
+		for (let request = 0; request < 2; request++) {
+			const register = identityRoutingDirectoryWriter(namespace, env);
+			expect(await register(["org-one"], "key-b", 100, 200)).toBe(200);
+		}
+		expect(targets).toEqual([
+			"identity-routing-directory:3",
+			"identity-routing-directory:3",
+		]);
+	});
+
 	it("settles each real queue message with the relayed consumer's outcome", async () => {
 		const settled: string[] = [];
 		const message = (id: string, body: unknown) => ({

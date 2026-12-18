@@ -390,6 +390,74 @@ export async function registerIdentityRoutingCacheKeys(
 	}
 }
 
+/** Reuse durable registrations after the Worker or coordinator restarts. */
+export function createIdentityRoutingCacheKeyRegistrar(db: DbQueryClient) {
+	// Each coordinator shard admits one optional fill at a time. Never queue
+	// more D1 operations on behalf of callers that already have a source result.
+	let active = false;
+	return async (
+		organizationIds: readonly string[],
+		key: string,
+		minimumExpiry: number,
+		leaseExpiry: number,
+	): Promise<number> => {
+		if (active) return 0;
+		active = true;
+		try {
+			let confirmedExpiry = leaseExpiry;
+			const batchSize = 32;
+			for (
+				let offset = 0;
+				offset < organizationIds.length;
+				offset += batchSize
+			) {
+				const owners = organizationIds.slice(offset, offset + batchSize);
+				const existing = new Map(
+					(
+						await db
+							.select({
+								owner: cacheKeys.organizationId,
+								expiry: cacheKeys.expiresAt,
+							})
+							// Drive the join from the bounded input list. D1 can choose
+							// a directory scan for an IN list at the full batch size.
+							.from(
+								sql`json_each(${JSON.stringify(owners)}) as requested_owners`,
+							)
+							.crossJoin(cacheKeys)
+							.where(
+								and(
+									eq(cacheKeys.key, key),
+									eq(cacheKeys.organizationId, sql`requested_owners.value`),
+								),
+							)
+					).map(({ owner, expiry }) => [owner, Date.parse(expiry)]),
+				);
+				const renew = owners.filter((owner) => {
+					const expiry = existing.get(owner);
+					if (
+						expiry === undefined ||
+						!Number.isFinite(expiry) ||
+						expiry < minimumExpiry
+					)
+						return true;
+					confirmedExpiry = Math.min(confirmedExpiry, expiry);
+					return false;
+				});
+				await registerIdentityRoutingCacheKeys(
+					db,
+					renew,
+					key,
+					new Date(leaseExpiry).toISOString(),
+				);
+			}
+			return confirmedExpiry;
+		} finally {
+			active = false;
+		}
+	};
+}
+
 /** The cache key directory lives on D1, even when core data is on Postgres. */
 export async function pruneExpiredIdentityRoutingCacheKeys(
 	db: DbQueryClient,

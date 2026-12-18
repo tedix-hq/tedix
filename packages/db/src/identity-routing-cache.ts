@@ -18,10 +18,17 @@ export interface IdentityRoutingKv {
 	): Promise<unknown>;
 }
 
+type RegisterCacheKeys = (
+	owners: readonly string[],
+	key: string,
+	minimumExpiry: number,
+	leaseExpiry: number,
+) => Promise<number>;
+
 type FillState = {
 	active: Set<string>;
 	cooldowns: Map<string, number>;
-	// Directory rows this isolate wrote, by owner and key. Rows only ever extend.
+	// Confirmed directory rows, by owner and key. Rows only ever extend.
 	directory: Map<string, number>;
 };
 
@@ -31,6 +38,7 @@ const bindings = new WeakMap<
 		kv: IdentityRoutingKv;
 		ledger: DbQueryClient;
 		waitUntil?: (promise: Promise<void>) => void;
+		registerKeys?: RegisterCacheKeys;
 		requestStorageReads: Map<string, Promise<number>>;
 		filling: FillState;
 	}
@@ -71,6 +79,7 @@ export function configureIdentityRoutingCache(
 	kv: IdentityRoutingKv | undefined,
 	ledger: DbQueryClient = db,
 	waitUntil?: (promise: Promise<void>) => void,
+	registerKeys?: RegisterCacheKeys,
 ) {
 	if (!kv) return;
 	shareOrganizationStorageFenceChecks(ledger, kv);
@@ -83,6 +92,7 @@ export function configureIdentityRoutingCache(
 		kv,
 		ledger,
 		waitUntil,
+		registerKeys,
 		requestStorageReads: new Map(),
 		filling,
 	});
@@ -100,7 +110,8 @@ export async function readIdentityRoutingValue<T>(
 ): Promise<T> {
 	const binding = bindings.get(db);
 	if (!binding) return load();
-	const { kv, ledger, waitUntil, requestStorageReads, filling } = binding;
+	const { kv, ledger, waitUntil, registerKeys, requestStorageReads, filling } =
+		binding;
 	const snapshot = snapshots.getStore();
 	const version =
 		snapshot?.db === db
@@ -179,11 +190,10 @@ export async function readIdentityRoutingValue<T>(
 		// KV entry by a minute; renew with a long lease once it gets close.
 		const directoryExpiresAtMs =
 			Math.ceil((Date.now() + DIRECTORY_LEASE_MS) / 60_000) * 60_000;
-		const directoryExpiresAt = new Date(directoryExpiresAtMs).toISOString();
+		const minimumExpiry = expiration * 1000 + 60_000;
 		const owners = cacheOwners(scope, value);
 		const unregistered = owners.filter(
-			(owner) =>
-				(directory.get(`${owner}\n${key}`) ?? 0) < expiration * 1000 + 60_000,
+			(owner) => (directory.get(`${owner}\n${key}`) ?? 0) < minimumExpiry,
 		);
 		const body = JSON.stringify({
 			version,
@@ -197,35 +207,47 @@ export async function readIdentityRoutingValue<T>(
 			owners.length &&
 			owners.every((owner) => readOrganizationStorageFence(ledger, owner) !== 0)
 		) {
-			const put = async (index: number): Promise<void> => {
+			const put = async (index: number): Promise<boolean> => {
 				const owner = owners[index];
-				if (!owner) {
-					if (unregistered.length) {
+				if (owner) {
+					return withOrganizationStorageWrite(ledger, owner, "kv", () =>
+						put(index + 1),
+					);
+				}
+				if (unregistered.length) {
+					let confirmedExpiry = directoryExpiresAtMs;
+					if (registerKeys) {
+						confirmedExpiry = await registerKeys(
+							unregistered,
+							key,
+							minimumExpiry,
+							directoryExpiresAtMs,
+						);
+						if (confirmedExpiry < minimumExpiry) return false;
+					} else {
 						await registerIdentityRoutingCacheKeys(
 							ledger,
 							unregistered,
 							key,
-							directoryExpiresAt,
+							new Date(directoryExpiresAtMs).toISOString(),
 						);
-						for (const registered of unregistered) {
-							const entry = `${registered}\n${key}`;
-							directory.delete(entry);
-							directory.set(entry, directoryExpiresAtMs);
-							if (directory.size > MAX_DIRECTORY_ENTRIES)
-								directory.delete(directory.keys().next().value!);
-						}
 					}
-					await kv.put(key, body, { expiration });
-					return;
+					for (const registered of unregistered) {
+						const entry = `${registered}\n${key}`;
+						directory.delete(entry);
+						directory.set(entry, confirmedExpiry);
+						if (directory.size > MAX_DIRECTORY_ENTRIES)
+							directory.delete(directory.keys().next().value!);
+					}
 				}
-				await withOrganizationStorageWrite(ledger, owner, "kv", () =>
-					put(index + 1),
-				);
+				await kv.put(key, body, { expiration });
+				return true;
 			};
 			active.add(key);
 			const fill = put(0)
 				.then(
-					() => {
+					(published) => {
+						if (!published) return;
 						cooldowns.delete(key);
 						cooldowns.set(key, Date.now() + FILL_COOLDOWN_MS);
 						if (cooldowns.size > MAX_FILL_ENTRIES)

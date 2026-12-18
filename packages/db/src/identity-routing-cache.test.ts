@@ -39,6 +39,7 @@ import { resolvePrincipalIdentity } from "./queries/principal-identities";
 import { readIdentityRoutingCacheVersion } from "./queries/auth-context-cache";
 import {
 	beginOrganizationStorageDeletion,
+	createIdentityRoutingCacheKeyRegistrar,
 	listIdentityRoutingCacheKeys,
 	pruneExpiredIdentityRoutingCacheKeys,
 	organizationStorageFenceDeadline,
@@ -228,6 +229,50 @@ it("keeps live directory entries and prunes the oldest expired keys in bounded b
 		{ key: "grace" },
 		{ key: "refresh" },
 	]);
+});
+
+it("coalesces concurrent directory registrations and uses stored expiry after a restart", async () => {
+	const { ledger, ledgerPrepare, newIsolateLedger } = await fixture("d1");
+	const register = createIdentityRoutingCacheKeyRegistrar(ledger);
+	const key = "shared-key";
+	const now = Date.now();
+	const minimum = now + 360_000;
+	const lease = now + 3_600_000;
+	const owners = ["org-one", "org-two"];
+	const first = register(owners, key, minimum, lease);
+	const duplicates = Array.from({ length: 28 }, () =>
+		register(owners, key, minimum, lease),
+	);
+	expect(await Promise.all([first, ...duplicates])).toEqual([
+		lease,
+		...Array(28).fill(0),
+	]);
+	const inserts = () =>
+		ledgerPrepare.mock.calls.filter(([sql]) =>
+			sql.startsWith('insert into "identity_routing_cache_keys"'),
+		);
+	expect(inserts()).toHaveLength(1);
+
+	const restarted = createIdentityRoutingCacheKeyRegistrar(newIsolateLedger());
+	expect(await restarted(owners, key, minimum + 60_000, lease + 60_000)).toBe(
+		lease,
+	);
+	expect(inserts()).toHaveLength(1);
+
+	// Only the owner whose row no longer covers the fill should be renewed.
+	const laterLease = lease + 3_600_000;
+	await registerIdentityRoutingCacheKeys(
+		ledger,
+		["org-two"],
+		key,
+		new Date(laterLease).toISOString(),
+	);
+	ledgerPrepare.mockClear();
+	expect(await restarted(owners, key, lease + 60_000, laterLease)).toBe(
+		laterLease,
+	);
+	expect(inserts()).toHaveLength(1);
+	expect(inserts()[0]?.[0]).toContain("values (?, ?, ?) on conflict");
 });
 
 it("refreshes primary storage reads off the request path and rejects KV hits once the purge fence is visible", async () => {
