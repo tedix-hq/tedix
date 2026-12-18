@@ -1,5 +1,9 @@
 import { stripVTControlCharacters } from "node:util";
-import type { OsOutput } from "@tedix/api-contract/schemas/os-output-content";
+import {
+	OsOutputRevisionSchema,
+	OsOutputSchema,
+} from "@tedix/api-contract/schemas/os-output-content";
+import { z } from "zod";
 import {
 	callGatewayTool,
 	type GatewayProjectionClient,
@@ -17,20 +21,27 @@ interface OutputListRequest {
 	json: boolean;
 }
 
-interface LibraryPage {
-	items: Array<{
-		output: Pick<OsOutput, "id" | "title" | "kind" | "updatedAt">;
-		currentRevision: { revision: number };
-	}>;
-	truncated: boolean;
-}
+const LibraryPageSchema = z.object({
+	items: z.array(
+		z.object({
+			output: OsOutputSchema.pick({
+				id: true,
+				title: true,
+				kind: true,
+				updatedAt: true,
+			}),
+			currentRevision: OsOutputRevisionSchema.pick({ revision: true }),
+		}),
+	),
+	truncated: z.boolean(),
+});
 
 export function outputUsage(): string {
 	return [
 		"tedix output — read the Tedix OS workspace library",
 		"",
 		`  ${LIST_USAGE}`,
-		"        Show each Output's title, kind, current revision, and last change.",
+		"        Show each Output's ID, title, kind, current revision, and last change.",
 		"        Use -w <profile> before the command to select a login profile.",
 		"",
 		`  ${OUTPUT_SHOW_USAGE}`,
@@ -74,7 +85,7 @@ export async function listWorkspaceOutputs(
 	client: GatewayProjectionClient,
 	{ workspaceId, kind, json }: OutputListRequest,
 ): Promise<string> {
-	const page = (await callGatewayTool(client, "os.list_os_output_library", {
+	const response = await callGatewayTool(client, "os.list_os_output_library", {
 		workspaceId,
 		kind,
 		limit: LIBRARY_LIMIT,
@@ -86,10 +97,12 @@ export async function listWorkspaceOutputs(
 			"items.currentRevision.revision",
 			"truncated",
 		],
-	})) as LibraryPage | null;
-	if (!Array.isArray(page?.items) || typeof page.truncated !== "boolean") {
+	});
+	const parsed = LibraryPageSchema.safeParse(response);
+	if (!parsed.success) {
 		throw new Error("The gateway returned an unexpected workspace library");
 	}
+	const page = parsed.data;
 	const outputs = page.items.map(
 		({ output: { id, title, kind, updatedAt }, currentRevision }) => ({
 			id,
@@ -104,8 +117,9 @@ export async function listWorkspaceOutputs(
 	if (!outputs.length) return "No Outputs found in this workspace.";
 
 	const rows = [
-		["Title", "Kind", "Revision", "Last change"],
-		...outputs.map(({ title, kind, revision, updatedAt }) => [
+		["Id", "Title", "Kind", "Revision", "Last change"],
+		...outputs.map(({ id, title, kind, revision, updatedAt }) => [
+			id,
 			stripVTControlCharacters(title).replace(/\s+/g, " ").trim(),
 			kind,
 			String(revision),
