@@ -54,13 +54,17 @@ export function ReviewList({
 	onChoose: (cardId: string) => void;
 	onMove: (cardId: string) => void;
 }) {
+	const tabStopIndex = Math.max(
+		0,
+		visible.findIndex((card) => card.id === selectedId),
+	);
+
 	function onListKey(event: KeyboardEvent<HTMLUListElement>) {
-		const index = visible.findIndex((card) => card.id === selectedId);
 		const target =
 			event.key === "ArrowDown"
-				? visible[Math.min(visible.length - 1, index + 1)]
+				? visible[Math.min(visible.length - 1, tabStopIndex + 1)]
 				: event.key === "ArrowUp"
-					? visible[Math.max(0, index - 1)]
+					? visible[Math.max(0, tabStopIndex - 1)]
 					: event.key === "Home"
 						? visible[0]
 						: event.key === "End"
@@ -113,7 +117,7 @@ export function ReviewList({
 				className="m-0 grid list-none content-start gap-1 p-0 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain"
 				onKeyDown={onListKey}
 			>
-				{visible.map((card) => {
+				{visible.map((card, index) => {
 					const rec = recommendations[card.id]!;
 					const draft = drafts[card.id]!;
 					const cardSaved = saved[card.id]!;
@@ -126,7 +130,7 @@ export function ReviewList({
 								multiline
 								data-card-id={card.id}
 								aria-current={active ? "true" : undefined}
-								tabIndex={active ? 0 : -1}
+								tabIndex={index === tabStopIndex ? 0 : -1}
 								onClick={() => onChoose(card.id)}
 								className={cn(
 									"grid w-full justify-stretch gap-1.5 border px-3 py-2.5 text-left font-normal",

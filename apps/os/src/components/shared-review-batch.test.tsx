@@ -129,6 +129,24 @@ describe("focused review app", () => {
 		);
 	});
 
+	it("keeps the first visible suggestion in the tab order when filtering hides the selected card", async () => {
+		api.get.mockResolvedValue({ batch, feedback: [] });
+		const { button, queueItem, click } = await render();
+		expect(queueItem("Price question").tabIndex).toBe(0);
+		expect(queueItem("Hostile thread").tabIndex).toBe(-1);
+
+		await click(button("Skip", "nav"));
+		expect(queueItem("Price question")).toBeNull();
+		expect(queueItem("Hostile thread").tabIndex).toBe(0);
+		expect(queueItem("Hostile thread").hasAttribute("aria-current")).toBe(
+			false,
+		);
+
+		await click(button("Any", "nav"));
+		expect(queueItem("Price question").tabIndex).toBe(0);
+		expect(queueItem("Hostile thread").tabIndex).toBe(-1);
+	});
+
 	it("keeps the reviewer's text on a conflict and saves against the latest revision", async () => {
 		api.get
 			.mockResolvedValueOnce({ batch, feedback: [] })
