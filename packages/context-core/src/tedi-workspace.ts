@@ -651,7 +651,7 @@ function readCronTemplates(
  * Resolve the complete set of workspace files for a tedi.
  *
  * For each file type, a D1 template override takes precedence over the
- * seed-default template constant. All templates use Mustache syntax.
+ * built-in default if it renders successfully. All templates use Mustache syntax.
  *
  * @param tedi            — The tedi DB record
  * @param templateOverrides — Optional WorkspaceTemplateSetDefinition from D1
@@ -679,7 +679,15 @@ export function resolveWorkspaceFiles(
 		return typeof val === "string" ? val : undefined;
 	};
 
-	const render = (template: string) => Mustache.render(template, view);
+	const renderOverride = (key: string, template: string | undefined) => {
+		if (template === undefined) return undefined;
+		try {
+			return Mustache.render(template, view);
+		} catch {
+			console.warn("workspace_template_override_render_failed", { key });
+			return undefined;
+		}
+	};
 
 	const files =
 		templateOverrides?.files && typeof templateOverrides.files === "object"
@@ -693,18 +701,17 @@ export function resolveWorkspaceFiles(
 
 	// --- Workspace files (user-editable, write-if-absent) ---
 
-	const soulContent = render(
-		getOverride(files, "soul") ?? DEFAULT_SOUL_TEMPLATE,
+	const renderWorkspaceFile = (key: string, defaultTemplate: string) =>
+		renderOverride(key, getOverride(files, key)) ??
+		Mustache.render(defaultTemplate, view);
+
+	const soulContent = renderWorkspaceFile("soul", DEFAULT_SOUL_TEMPLATE);
+	const identityContent = renderWorkspaceFile(
+		"identity",
+		DEFAULT_IDENTITY_TEMPLATE,
 	);
-	const identityContent = render(
-		getOverride(files, "identity") ?? DEFAULT_IDENTITY_TEMPLATE,
-	);
-	const userContent = render(
-		getOverride(files, "user") ?? DEFAULT_USER_TEMPLATE,
-	);
-	let agentsContent = render(
-		getOverride(files, "agents") ?? DEFAULT_AGENTS_TEMPLATE,
-	);
+	const userContent = renderWorkspaceFile("user", DEFAULT_USER_TEMPLATE);
+	let agentsContent = renderWorkspaceFile("agents", DEFAULT_AGENTS_TEMPLATE);
 
 	// Compiled memory: inject learned patterns from rationale record analysis
 	if (compiledPatterns && compiledPatterns.length > 0) {
@@ -731,23 +738,18 @@ Focus exclusively on fixing broken patterns and recovering from failures. Do NOT
 		? evolutionSections[strategy]
 		: evolutionSections.balanced;
 
-	const toolsContent = render(
-		getOverride(files, "tools") ?? DEFAULT_TOOLS_TEMPLATE,
-	);
-
-	const memoryContent = render(
-		getOverride(files, "memory") ?? DEFAULT_MEMORY_TEMPLATE,
-	);
+	const toolsContent = renderWorkspaceFile("tools", DEFAULT_TOOLS_TEMPLATE);
+	const memoryContent = renderWorkspaceFile("memory", DEFAULT_MEMORY_TEMPLATE);
 
 	// --- Platform files (always overwrite on cold boot) ---
 
 	const heartbeatOverride = getOverride(pFiles, "heartbeat");
-	const heartbeatContent = heartbeatOverride
-		? render(heartbeatOverride)
-		: generateHeartbeatMd(
-				readCronTemplates(policyPackDef?.cronPolicy),
-				expertise,
-			);
+	const heartbeatContent =
+		renderOverride("heartbeat", heartbeatOverride || undefined) ??
+		generateHeartbeatMd(
+			readCronTemplates(policyPackDef?.cronPolicy),
+			expertise,
+		);
 
 	return {
 		workspaceFiles: {

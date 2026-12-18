@@ -36,3 +36,23 @@ it("renders valid cron templates from an object or stored JSON", () => {
 		);
 	}
 });
+
+it("falls back for malformed overrides without discarding valid overrides", () => {
+	const policy = { cronPolicy: { cronTemplates: [template] } };
+	const defaults = resolveWorkspaceFiles(tedi, null, policy);
+	const resolved = resolveWorkspaceFiles(
+		tedi,
+		{
+			files: { soul: "{{#x}}", identity: "Custom identity", user: "" },
+			platformFiles: { heartbeat: "{{#x}}" },
+		},
+		policy,
+	);
+
+	expect(resolved.workspaceFiles).toEqual({
+		...defaults.workspaceFiles,
+		"IDENTITY.md": "Custom identity",
+		"USER.md": "",
+	});
+	expect(resolved.platformFiles).toEqual(defaults.platformFiles);
+});
