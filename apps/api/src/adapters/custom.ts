@@ -15,6 +15,7 @@
  * @module @tedix/api/adapters/custom
  */
 
+import { ORPCError } from "@orpc/server";
 import type {
 	AppAdapter,
 	CustomAdapterConfig,
@@ -38,6 +39,7 @@ import {
 import {
 	extractRawItems,
 	parseResponse,
+	readCustomAdapterResponseText,
 	transformToLayoutItem,
 } from "./custom-adapter-response";
 
@@ -159,7 +161,12 @@ export class CustomAdapter extends BaseAdapter {
 			});
 
 			if (!response.ok) {
-				const errorText = await response.text().catch(() => "Unknown error");
+				const errorText = await readCustomAdapterResponseText(response).catch(
+					(error: unknown) => {
+						if (error instanceof ORPCError) throw error;
+						return "Unknown error";
+					},
+				);
 				return this.createErrorResult(
 					`API error: ${response.status} - ${errorText}`,
 					`http_${response.status}`,
@@ -202,7 +209,9 @@ export class CustomAdapter extends BaseAdapter {
 		} catch (error) {
 			return this.createErrorResult(
 				error instanceof Error ? error.message : "Unknown error",
-				"request_failed",
+				error instanceof ORPCError && error.code === "BAD_GATEWAY"
+					? error.code
+					: "request_failed",
 				Date.now() - startTime,
 			);
 		}

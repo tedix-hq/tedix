@@ -1,3 +1,4 @@
+import { ORPCError } from "@orpc/server";
 import { XMLParser } from "fast-xml-parser";
 import type { CustomAdapterConfig } from "@tedix/db/schema/adapters";
 import type {
@@ -8,6 +9,44 @@ import type { LayoutItemSchemaType as LayoutItem } from "@tedix/api-contract/sch
 import { getByPath, setByPath } from "./custom-adapter-paths";
 import type { FieldMappings } from "./custom";
 
+const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
+
+function responseTooLarge() {
+	return new ORPCError("BAD_GATEWAY", {
+		message: "Custom adapter response exceeds the 5 MiB limit",
+	});
+}
+
+export async function readCustomAdapterResponseText(
+	response: Response,
+): Promise<string> {
+	const reader = response.body?.getReader();
+
+	try {
+		if (Number(response.headers.get("content-length")) > MAX_RESPONSE_BYTES) {
+			throw responseTooLarge();
+		}
+		if (!reader) return "";
+
+		const decoder = new TextDecoder();
+		let text = "";
+		let size = 0;
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) return text + decoder.decode();
+			size += value.byteLength;
+			if (size > MAX_RESPONSE_BYTES) throw responseTooLarge();
+			text += decoder.decode(value, { stream: true });
+		}
+	} finally {
+		// An upstream cancellation must not delay or replace the size error.
+		if (reader) {
+			void reader.cancel().catch(() => {});
+			reader.releaseLock();
+		}
+	}
+}
+
 /**
  * Parse response based on configured format
  */
@@ -15,10 +54,9 @@ export async function parseResponse(
 	response: Response,
 	config: CustomAdapterConfig,
 ): Promise<unknown> {
-	const responseFormat = config.responseFormat ?? "json";
+	const text = await readCustomAdapterResponseText(response);
 
-	if (responseFormat === "xml") {
-		const text = await response.text();
+	if (config.responseFormat === "xml") {
 		return new XMLParser({
 			ignoreAttributes: false,
 			attributeNamePrefix: "@_",
@@ -26,7 +64,7 @@ export async function parseResponse(
 		}).parse(text);
 	}
 
-	return response.json();
+	return JSON.parse(text);
 }
 
 /**
