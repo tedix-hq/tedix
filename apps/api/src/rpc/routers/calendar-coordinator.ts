@@ -452,29 +452,15 @@ export const calendarCoordinatorContractRouter = {
 			);
 		await disableCalendarMonitoring(context, configuration);
 		const lease = await createCalendarApplyStore(context, configuration, plan);
+		let receipt: Awaited<ReturnType<typeof applyCompensation>>;
 		try {
-			const receipt = await applyCompensation(
+			receipt = await applyCompensation(
 				configuration,
 				plan,
 				adapters,
 				lease.store,
 			);
 			await lease.release(receipt);
-			await ledger.disableCalendarCoordinator(
-				db,
-				{
-					organizationId: configuration.organizationId,
-					configurationId: configuration.id,
-				},
-				configuration.revision,
-				JSON.stringify({
-					...configuration,
-					mode: "preview",
-					actions: [],
-					revision: configuration.revision + 1,
-				}),
-			);
-			return receipt;
 		} catch (error) {
 			await lease.release({
 				planId: plan.id,
@@ -483,6 +469,26 @@ export const calendarCoordinatorContractRouter = {
 			});
 			throw error;
 		}
+		const reset = await ledger.disableCalendarCoordinator(
+			db,
+			{
+				organizationId: configuration.organizationId,
+				configurationId: configuration.id,
+			},
+			configuration.revision,
+			JSON.stringify({
+				...configuration,
+				mode: "preview",
+				actions: [],
+				revision: configuration.revision + 1,
+			}),
+		);
+		if (!reset)
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"Calendar configuration revision changed before it could be reset",
+			);
+		return receipt;
 	}),
 	recover: run.recover.handler(async ({ context, input }) => {
 		const {
