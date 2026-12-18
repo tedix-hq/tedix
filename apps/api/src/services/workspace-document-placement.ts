@@ -1,3 +1,4 @@
+import { ORPCError } from "@orpc/server";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import {
@@ -66,6 +67,9 @@ export async function placeWorkspaceDocuments(
 			await transferWorkspaceDocument(db, organizationId, document);
 			moved.push(document.outputId);
 		} catch (cause) {
+			if (cause instanceof ORPCError && cause.code === "FORBIDDEN") {
+				throw cause;
+			}
 			throw new WorkspacePlacementError(
 				workspaceId,
 				moved,
@@ -105,7 +109,9 @@ export async function saveConversationWorkspace(
 				(source.visibility === "private" &&
 					source.ownerUserId !== workspace.ownerUserId)
 			)
-				throw new Error("Document source is outside the owner boundary");
+				throw new ORPCError("FORBIDDEN", {
+					message: "Document source is outside the owner boundary",
+				});
 		},
 	);
 	return { workspace, movedOutputIds };

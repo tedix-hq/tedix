@@ -10,10 +10,7 @@ import {
 	kernelConversations,
 	kernelRuntimeRuns,
 } from "@tedix/db/schema/cognitive-runtime";
-import {
-	saveConversationWorkspace,
-	WorkspacePlacementError,
-} from "./workspace-document-placement";
+import { saveConversationWorkspace } from "./workspace-document-placement";
 import type { DocumentTransfer } from "@tedix/db/queries/durable-sqlite/output-rpc";
 const mocks = vi.hoisted(() => ({
 	env: { WORKSPACE_RUNTIME: { outputQuery: vi.fn() } },
@@ -173,9 +170,9 @@ it("refuses to transfer from a private workspace owned by another member", async
 		.update(osWorkspaces)
 		.set({ ownerUserId: "other" })
 		.where(eq(osWorkspaces.id, "source"));
-	await expect(
-		saveConversationWorkspace(f.db, f.params),
-	).rejects.toBeInstanceOf(WorkspacePlacementError);
+	await expect(saveConversationWorkspace(f.db, f.params)).rejects.toMatchObject(
+		{ code: "FORBIDDEN" },
+	);
 	expect(mocks.transfer).not.toHaveBeenCalled();
 	f.sqlite.close();
 });
