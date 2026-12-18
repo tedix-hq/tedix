@@ -330,6 +330,44 @@ describe("thinning auto-save revisions", () => {
 });
 
 describe("workspace owner fences", () => {
+	it.each([
+		{ reply: ["a1", "young1", 42], malformed: false },
+		{ reply: { revisionIds: ["a1"] }, malformed: true },
+	])(
+		"checks the thinning reply before deleting index rows: $reply",
+		async ({ reply, malformed }) => {
+			const f = createFixture();
+			morning(f);
+			const before = f.indexed();
+			const runtime: Pick<WorkspaceOutputRuntime, "outputQuery"> = {
+				outputQuery: (async (scope, query) =>
+					query.op === "thin"
+						? reply
+						: f.runtime.outputQuery(
+								scope,
+								query,
+							)) as WorkspaceOutputRuntime["outputQuery"],
+			};
+			await f.arm("apply");
+			const tick = runOutputRevisionThinningTick({
+				db: f.db,
+				bucket: f.bucket,
+				apiUrl,
+				now,
+				runtime,
+			});
+			if (malformed) {
+				await expect(tick).rejects.toThrow(
+					"Workspace thinning reply unavailable",
+				);
+				expect(f.indexed()).toEqual(before);
+			} else {
+				expect((await tick).tick.revisions).toBe(1);
+				expect(f.indexed()).toEqual(before.filter((id) => id !== "a1"));
+			}
+		},
+	);
+
 	it("rechecks pins and current pointers added after candidate discovery", async () => {
 		const f = createFixture();
 		morning(f);

@@ -277,18 +277,24 @@ export async function runOutputRevisionThinningTick(input: {
 					for (const row of group) pending.delete(row.rowid);
 					continue;
 				}
-				const ids = await input.runtime.outputQuery(scope, {
+				const revisionIds = group.map((row) => row.revisionId);
+				const reply = await input.runtime.outputQuery(scope, {
 					op: "thin",
 					outputId: candidate.outputId,
-					revisionIds: group.map((row) => row.revisionId),
+					revisionIds,
 					olderThan,
 					autosaveNote: OS_OUTPUT_AUTOSAVE_NOTE,
 					exportOrigin,
 					dryRun: mode === "dry_run",
 				});
-				for (const id of ids) removed.add(id);
+				if (!Array.isArray(reply))
+					throw new Error("Workspace thinning reply unavailable");
+				const requestedIds = new Set(revisionIds);
+				const removedHere = new Set(
+					reply.filter((id) => typeof id === "string" && requestedIds.has(id)),
+				);
+				for (const id of removedHere) removed.add(id);
 				if (mode === "apply") {
-					const removedHere = new Set(ids);
 					for (const row of group) {
 						if (!removedHere.has(row.revisionId) || !row.bodyR2Key) continue;
 						const keys = bodyKeys.get(row.organizationId) ?? new Set<string>();
