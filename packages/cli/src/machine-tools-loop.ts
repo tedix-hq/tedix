@@ -203,6 +203,7 @@ export function createMachineToolsLoop(options: {
 	onCommandStarted?: () => void;
 }) {
 	const running = new Set<Promise<void>>();
+	const runningCallIds = new Set<string>();
 	const commands = new Map<string, Promise<void>>();
 	const shutdown = new AbortController();
 	let finished: MachineToolOutcome[] = [];
@@ -223,7 +224,7 @@ export function createMachineToolsLoop(options: {
 	let nextDialAt = Number.NEGATIVE_INFINITY;
 
 	function answer(call: Record<string, unknown>, callId: string) {
-		if (commands.has(callId) || shutdown.signal.aborted) return;
+		if (runningCallIds.has(callId) || shutdown.signal.aborted) return;
 		const localChat = call.tool === MACHINE_LOCAL_CHAT_TURN_TOOL;
 		let lastUpdate = 0;
 		const onChatText = (text: string) => {
@@ -247,6 +248,7 @@ export function createMachineToolsLoop(options: {
 		const unavailable = options.paused?.()
 			? MACHINE_TOOLS_PAUSED_MESSAGE
 			: isMachineWriteTool(tool) && options.writeUnavailable?.();
+		runningCallIds.add(callId);
 		const work = (
 			unavailable
 				? Promise.resolve({ ok: false as const, error: unavailable })
@@ -259,35 +261,39 @@ export function createMachineToolsLoop(options: {
 								? call.commandSession
 								: undefined,
 					})
-		).then((outcome) => {
-			pendingChatText.delete(callId);
-			const result = { callId, ...outcome };
-			if (connected && socket) {
-				unconfirmed.set(callId, result);
-				try {
-					socket.send(JSON.stringify(result));
-				} catch {
-					// The close that follows moves it to the next claim.
-				}
-			} else finished.push(result);
-			options.log(
-				"machine-tool-answered",
-				`${String(call.tool).slice(0, 40)} ${outcome.ok ? "ok" : "failed"}`,
-			);
-			options.audit?.({
-				callId,
-				tool: tool.slice(0, 40),
-				inputSha256: machineToolInputHash(call.input),
-				write: isMachineWriteTool(tool),
-				...requester(call.requestedBy),
-				ok: outcome.ok,
-				startedAt: new Date(startedAt).toISOString(),
-				durationMs: Date.now() - startedAt,
-				...(outcome.ok ? {} : { error: outcome.error.slice(0, 300) }),
+		)
+			.then((outcome) => {
+				pendingChatText.delete(callId);
+				const result = { callId, ...outcome };
+				if (connected && socket) {
+					unconfirmed.set(callId, result);
+					try {
+						socket.send(JSON.stringify(result));
+					} catch {
+						// The close that follows moves it to the next claim.
+					}
+				} else finished.push(result);
+				options.log(
+					"machine-tool-answered",
+					`${String(call.tool).slice(0, 40)} ${outcome.ok ? "ok" : "failed"}`,
+				);
+				options.audit?.({
+					callId,
+					tool: tool.slice(0, 40),
+					inputSha256: machineToolInputHash(call.input),
+					write: isMachineWriteTool(tool),
+					...requester(call.requestedBy),
+					ok: outcome.ok,
+					startedAt: new Date(startedAt).toISOString(),
+					durationMs: Date.now() - startedAt,
+					...(outcome.ok ? {} : { error: outcome.error.slice(0, 300) }),
+				});
+			})
+			.finally(() => {
+				runningCallIds.delete(callId);
+				running.delete(work);
+				commands.delete(callId);
 			});
-			running.delete(work);
-			commands.delete(callId);
-		});
 		running.add(work);
 		if (call.tool === "run_command" || localChat) {
 			commands.set(callId, work);

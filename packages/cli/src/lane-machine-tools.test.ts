@@ -153,6 +153,44 @@ test("the organization policy withholds machine writes even when the local runne
 	expect(result).toEqual([{ callId: "queued", ok: false, error: reason }]);
 });
 
+test("a write redelivered while it is running calls the handler once", async () => {
+	const write = Promise.withResolvers<string>();
+	const call = {
+		callId: "write-1",
+		tool: "write_file",
+		input: { workspace: "test", path: "notes.txt", content: "hello" },
+	};
+	let claims = 0;
+	let writes = 0;
+	let results: MachineToolClaimInput["results"];
+	const runner = createMachineToolsLoop({
+		reporterId: "test",
+		machineName: "Studio",
+		claim: async (input) => {
+			results = input.results;
+			return { calls: claims++ < 2 ? [call] : [] };
+		},
+		handlers: {
+			write_file: () => {
+				writes += 1;
+				return write.promise;
+			},
+		},
+		log: () => {},
+	});
+
+	await runner.cycle();
+	await runner.cycle();
+	write.resolve("written");
+	await runner.inFlight();
+	await runner.cycle();
+
+	expect(writes).toBe(1);
+	expect(results).toEqual([
+		{ callId: call.callId, ok: true, result: "written" },
+	]);
+});
+
 test("the machine lists path changes after the base by ancestry, even when commit dates disagree", async () => {
 	const root = mkdtempSync(join(tmpdir(), "tedix-machine-commits-"));
 	roots.push(root);
