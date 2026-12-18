@@ -13,9 +13,13 @@ import {
 	SlidersHorizontal,
 	TextAa,
 } from "@phosphor-icons/react";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+	useInfiniteQuery,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import type { WorkspaceActivityItem } from "@tedix/api-contract/schemas/workspace-feed";
-import { type ComponentType, useEffect } from "react";
+import { type ComponentType, useEffect, useRef } from "react";
 import { WorkspaceAppTriggers } from "./workspace-app-connections";
 import { WorkspaceInspectionHistory } from "./workspace-inspection-history";
 import { ListSkeleton } from "@/components/list-skeleton";
@@ -38,6 +42,7 @@ import { useTediNames } from "@/lib/use-tedi-names";
 const ACTIVITY_FIRST_VIEW = 8;
 /** The most pages read without the person asking for more. */
 const ACTIVITY_AUTO_PAGES = 8;
+const ACTIVITY_POLL_MS = 15_000;
 
 /** Only file changes and agent actions are shown; chat steps stay in their conversation. */
 const WORKSPACE_ACTIVITY_KINDS = ["output", "run"] as const;
@@ -439,19 +444,63 @@ function groupActivityByDay(
 
 /** The API filters each record and linked revision for the current viewer. */
 export function WorkspaceActivity({ workspaceId }: { workspaceId: string }) {
-	const activity = useInfiniteQuery({
-		...osQuery.osWorkspaces.workspaces.activity.infiniteOptions({
-			input: (before: string | undefined) => ({
-				workspaceId,
-				kinds: [...WORKSPACE_ACTIVITY_KINDS],
-				limit: 50,
-				...(before ? { before } : {}),
-			}),
-			initialPageParam: undefined as string | undefined,
-			getNextPageParam: (page) => page.next ?? undefined,
-		}),
-		refetchInterval: 15_000,
+	const queryClient = useQueryClient();
+	const input = {
+		workspaceId,
+		kinds: [...WORKSPACE_ACTIVITY_KINDS],
+		limit: 50,
+	};
+	const endpoint = osQuery.osWorkspaces.workspaces.activity;
+	const historyOptions = endpoint.infiniteOptions({
+		input: (before: string | undefined) =>
+			before ? { ...input, before } : input,
+		initialPageParam: undefined as string | undefined,
+		getNextPageParam: (page) => page.next ?? undefined,
 	});
+	const activity = useInfiniteQuery(historyOptions);
+	const firstPage = activity.data?.pages[0];
+	const latest = useQuery({
+		...endpoint.queryOptions({ input }),
+		enabled: firstPage !== undefined,
+		initialData: firstPage,
+		staleTime: ACTIVITY_POLL_MS,
+		refetchInterval: ACTIVITY_POLL_MS,
+		refetchOnWindowFocus: false,
+		refetchOnReconnect: false,
+		retry: false,
+	});
+	const appliedPage = useRef(latest.data);
+	useEffect(() => {
+		const page = latest.data;
+		if (!page || !latest.isFetchedAfterMount || page === appliedPage.current)
+			return;
+		// A cursor fetch commits its own snapshot of the pages. Wait for it before
+		// adding new rows so the two results cannot overwrite each other.
+		if (
+			queryClient.getQueryState(historyOptions.queryKey)?.fetchStatus !== "idle"
+		)
+			return;
+		appliedPage.current = page;
+		queryClient.setQueryData(historyOptions.queryKey, (history) => {
+			if (!history?.pages[0]) return undefined;
+			const [head, ...older] = history.pages;
+			const seen = new Set(
+				history.pages.flatMap((entry) => entry.items.map((item) => item.id)),
+			);
+			const unseen = page.items.filter((item) => !seen.has(item.id));
+			if (unseen.length === 0) return undefined;
+			return {
+				...history,
+				pages: [{ ...head, items: [...unseen, ...head.items] }, ...older],
+			};
+		});
+	}, [
+		activity.fetchStatus,
+		historyOptions.queryKey,
+		latest.data,
+		latest.isFetchedAfterMount,
+		queryClient,
+	]);
 	const items = (activity.data?.pages ?? []).flatMap((page) => page.items);
 	const tedis = useTediNames();
 	// The workspace page already holds its file list and who is signed in.
