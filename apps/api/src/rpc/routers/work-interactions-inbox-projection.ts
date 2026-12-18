@@ -10,10 +10,8 @@ import { deckInteractionKind } from "@tedix/api-contract/utils/deck-projection";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { laneRunnerAsker } from "@tedix/api-contract/utils/lane-runner-asker";
 import { CAPTURE_HEALTH_SCHEMA } from "@tedix/db/queries/work-items/capture-health";
-import {
-	decisionSourcesReview,
-	prefetchDecisionSources,
-} from "@tedix/db/queries/work-items/decision-sources";
+import { prefetchDecisionSources } from "@tedix/db/queries/work-items/decision-source-prefetch";
+import { decisionSourcesReview } from "@tedix/db/queries/work-items/decision-sources";
 import {
 	listDeckSourceObjectives,
 	listDeckSourceObjectivesAndWorkFacts,

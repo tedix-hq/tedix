@@ -72,10 +72,8 @@ import {
 	recordWorkDecisionContinuation,
 } from "./comments";
 import { nudgeLaneHandoffs, withdrawStaleLaneNudges } from "./lane-handoffs";
-import {
-	decisionSourcesReview,
-	prefetchDecisionSources,
-} from "./decision-sources";
+import { prefetchDecisionSources } from "./decision-source-prefetch";
+import { decisionSourcesReview } from "./decision-sources";
 import { decisionActionChangeDetail } from "./decision-action-recheck";
 import { getDeckDecisionContexts } from "../deck-decision-contexts";
 import {

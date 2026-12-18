@@ -2,10 +2,10 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
+import { prefetchDecisionSources } from "./decision-source-prefetch";
 import {
 	decisionSourcesCurrent,
 	decisionSourcesReview,
-	prefetchDecisionSources,
 } from "./decision-sources";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 

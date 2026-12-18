@@ -53,6 +53,8 @@
 		"./queries/work-items/commitment-reminders": "./src/queries/work-items/commitment-reminders.ts",
 		"./queries/work-items/decision-action-recheck": "./src/queries/work-items/decision-action-recheck.ts",
 		"./queries/work-items/decision-review-retirement": "./src/queries/work-items/decision-review-retirement.ts",
+		"./queries/work-items/decision-source-prefetch": "./src/queries/work-items/decision-source-prefetch.ts",
+		"./queries/work-items/decision-source-retirement": "./src/queries/work-items/decision-source-retirement.ts",
 		"./queries/work-items/decision-sources": "./src/queries/work-items/decision-sources.ts",
 		"./test/migrated-sqlite": "./src/test/migrated-sqlite.ts",
 		"./test/migrated-sqlite-template": "./src/test/migrated-sqlite-template.ts",
