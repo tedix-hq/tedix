@@ -1,4 +1,5 @@
 import { withCmsCoreStore, withCmsCoreStoreSteps } from "./core-store";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { readTextPrefix } from "@tedix/worker-kit/capped-body";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import {
@@ -40,7 +41,7 @@ export interface CmsSiteDrillIdentity {
 export function isCmsSiteDrillIdentity(
 	value: unknown,
 ): value is CmsSiteDrillIdentity {
-	if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+	if (!isRecord(value)) return false;
 	const candidate = value as Partial<CmsSiteDrillIdentity>;
 	return (
 		candidate.version === 1 &&
@@ -55,6 +56,18 @@ export function isCmsSiteDrillIdentity(
 	);
 }
 
+async function readDrillJson(
+	object: R2ObjectBody,
+	invalidMessage: string,
+): Promise<unknown> {
+	try {
+		return await object.json();
+	} catch (error) {
+		if (error instanceof SyntaxError) throw new Error(invalidMessage);
+		throw error;
+	}
+}
+
 /** The configured drill site, or null when no drill is designated. A stored
  * object that does not parse is a corrupt configuration, not an absent one. */
 export async function readSiteDrillIdentity(
@@ -62,9 +75,9 @@ export async function readSiteDrillIdentity(
 ): Promise<CmsSiteDrillIdentity | null> {
 	const object = await storage.get(CMS_SITE_DRILL_CONFIG_KEY);
 	if (!object) return null;
-	const value = (await object.json()) as unknown;
-	if (!isCmsSiteDrillIdentity(value))
-		throw new Error("CMS site restore drill configuration invalid");
+	const invalidMessage = "CMS site restore drill configuration invalid";
+	const value = await readDrillJson(object, invalidMessage);
+	if (!isCmsSiteDrillIdentity(value)) throw new Error(invalidMessage);
 	return value;
 }
 
@@ -161,7 +174,10 @@ export async function readSiteDrillReceipt(
 ): Promise<CmsSiteDrillReceipt | null> {
 	const object = await storage.get(cmsSiteDrillReceiptKey(drill));
 	if (!object) return null;
-	const value = (await object.json()) as Partial<CmsSiteDrillReceipt>;
+	const invalidMessage = "CMS site restore drill receipt invalid";
+	const parsed = await readDrillJson(object, invalidMessage);
+	if (!isRecord(parsed)) throw new Error(invalidMessage);
+	const value: Partial<CmsSiteDrillReceipt> = parsed;
 	if (
 		value.version !== 1 ||
 		value.siteId !== drill.siteId ||
@@ -203,7 +219,7 @@ export async function readSiteDrillReceipt(
 		(["final-scheduled", "verified"].includes(value.phase ?? "") &&
 			!value.finalUndoBookmark)
 	)
-		throw new Error("CMS site restore drill receipt invalid");
+		throw new Error(invalidMessage);
 	return value as CmsSiteDrillReceipt;
 }
 

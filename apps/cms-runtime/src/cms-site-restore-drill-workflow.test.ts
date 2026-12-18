@@ -27,6 +27,8 @@ import {
 	cmsSiteDrillReceiptKey,
 	insertSiteDrillSentinel,
 	readSiteDrillCapture,
+	readSiteDrillIdentity,
+	readSiteDrillReceipt,
 	runCmsSiteRestoreDrill,
 	type CmsSiteDrillIdentity,
 	type CmsSiteDrillReceipt,
@@ -296,6 +298,21 @@ describe("fixed disposable CMS restore drill", () => {
 			records: [record],
 		});
 	});
+
+	it.each(["not json", "null"])(
+		"reports a stored drill config or receipt containing %s as invalid",
+		async (body) => {
+			const storage = {
+				get: async () => new Response(body),
+			} as unknown as R2Bucket;
+			await expect(readSiteDrillIdentity(storage)).rejects.toThrow(
+				/^CMS site restore drill configuration invalid$/,
+			);
+			await expect(readSiteDrillReceipt(storage, drill)).rejects.toThrow(
+				/^CMS site restore drill receipt invalid$/,
+			);
+		},
+	);
 
 	it("creates and populates the sentinel in one DO SQL transaction", () => {
 		let inside = false;
