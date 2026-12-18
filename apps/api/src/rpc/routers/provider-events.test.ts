@@ -3,8 +3,7 @@ import { beforeEach, describe, it, expect, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 const mocks = vi.hoisted(() => ({
 	list: vi.fn(),
-	load: vi.fn(),
-	register: vi.fn(),
+	get: vi.fn(),
 	tedi: vi.fn(),
 	skill: vi.fn(),
 	tenant: vi.fn(),
@@ -15,13 +14,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@tedix/db/queries/provider-events", () => ({
 	listProviderEventSubscriptions: mocks.list,
-}));
-vi.mock("../../services/provider-events/subscriptions", () => ({
-	registerSubscription: mocks.register,
-	disableSubscription: vi.fn(),
-	loadSubscription: mocks.load,
-	statusProjection: (x: unknown) => x,
-	queueReconciliation: vi.fn(),
+	getProviderEventSubscription: mocks.get,
 }));
 vi.mock("@tedix/auth/client", () => ({ getManagementClient: () => ({}) }));
 vi.mock("@tedix/auth/named-connection-tokens", () => ({
@@ -119,6 +112,16 @@ describe("provider event management auth planes", () => {
 		});
 		expect(await client.list({})).toEqual([]);
 		expect(mocks.list).toHaveBeenCalledWith({}, "org-a", {});
+	});
+	it("returns NOT_FOUND for an unknown subscription ID", async () => {
+		const client = createRouterClient(providerEventsContractRouter, {
+			context: context(),
+		});
+		const missingId = crypto.randomUUID();
+		await expect(client.get({ id: missingId })).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+		expect(mocks.get).toHaveBeenCalledWith({}, "org-a", missingId);
 	});
 });
 describe("standing provider credential authority", () => {

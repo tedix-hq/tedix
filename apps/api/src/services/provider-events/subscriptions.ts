@@ -21,7 +21,7 @@ import {
 	settleProviderEventDelivery,
 } from "@tedix/db/queries/provider-events";
 import type { z } from "zod";
-import type { BaseContext } from "../../rpc/orpc";
+import { createError, ErrorCodes, type BaseContext } from "../../rpc/orpc";
 import { buildInternalServiceBindingContext } from "../../rpc/routers/kernel/runtime-shared";
 import { resolveProviderEventCredential } from "./credentials";
 import { googleCalendarAdapter } from "./google-calendar";
@@ -82,7 +82,8 @@ export async function loadSubscription(
 		organizationId,
 		id,
 	);
-	if (!row) throw new Error("Provider subscription not found");
+	if (!row)
+		throw createError(ErrorCodes.NOT_FOUND, "Provider subscription not found");
 	if (row.connectionScope === "user") {
 		const owner =
 			context.authType === "user" &&
@@ -103,7 +104,10 @@ export async function loadSubscription(
 				!row.executionToolId ||
 				!row.connectionInstanceId
 			)
-				throw new Error("Provider subscription not found");
+				throw createError(
+					ErrorCodes.NOT_FOUND,
+					"Provider subscription not found",
+				);
 			const { authorizePersonalResourceDelegation } =
 				await import("../personal-resource-delegation-authority");
 			const grant = await authorizePersonalResourceDelegation(context, {
@@ -121,7 +125,10 @@ export async function loadSubscription(
 				requiredScopes: [],
 			});
 			if (grant.ownerUserId !== row.personalOwnerUserId)
-				throw new Error("Provider subscription not found");
+				throw createError(
+					ErrorCodes.NOT_FOUND,
+					"Provider subscription not found",
+				);
 		}
 	}
 	return row;
@@ -142,14 +149,16 @@ export async function registerSubscription(
 			!context.user?.sub ||
 			context.tediId)
 	)
-		throw new Error(
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
 			"Personal subscription installation requires its authenticated account owner and exact consent",
 		);
 	if (
 		!personal &&
 		(input.personalDelegation || input.resourceDelegationIds?.length)
 	)
-		throw new Error(
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
 			"Personal consent cannot be attached to an organization subscription",
 		);
 	const {
@@ -162,7 +171,8 @@ export async function registerSubscription(
 		...registration
 	} = input;
 	const resourceKey = mcpEvents?.eventName ?? inputResourceKey;
-	if (!resourceKey) throw new Error("Provider resource required");
+	if (!resourceKey)
+		throw createError(ErrorCodes.BAD_REQUEST, "Provider resource required");
 	const row: Subscription = {
 		...registration,
 		skillId: registration.skillId ?? "",

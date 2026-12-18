@@ -57,7 +57,8 @@ vi.mock("../agent-run-ended-notice", () => ({
 vi.mock("../../rpc/routers/kernel/runtime-shared", () => ({
 	buildInternalServiceBindingContext: (base: unknown) => base,
 }));
-vi.mock("@orpc/server", () => ({
+vi.mock("@orpc/server", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@orpc/server")>()),
 	createRouterClient: () => ({
 		runWorkflow: mocks.run,
 	}),
