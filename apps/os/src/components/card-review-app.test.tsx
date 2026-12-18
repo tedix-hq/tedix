@@ -17,6 +17,7 @@ import { cardsContent } from "../../dev/local-output-content";
 import { CardFaceContext } from "./deck-presentation-context";
 import { CardReviewApp } from "./card-review-app";
 import { CardReviewBrowser } from "./card-review-browser";
+import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 
 vi.mock("@/lib/api", () => ({
@@ -187,6 +188,7 @@ afterEach(() => {
 	root = undefined;
 	client.clear();
 	host.remove();
+	vi.useRealTimers();
 	vi.restoreAllMocks();
 	localStorage.clear();
 });
@@ -195,14 +197,17 @@ async function flush() {
 		await new Promise((resolve) => setTimeout(resolve, 20));
 	});
 }
-async function mount(reviewGadget?: { workspaceId: string; gadgetId: string }) {
+async function mount(
+	reviewGadget?: { workspaceId: string; gadgetId: string },
+	reviewConfig = config,
+) {
 	root ??= createRoot(host);
 	await act(async () =>
 		root!.render(
 			<QueryClientProvider client={client}>
 				<CardFaceContext value={{ presentation: null, confidence: null }}>
 					<CardReviewApp
-						config={config}
+						config={reviewConfig}
 						inDeck={!reviewGadget}
 						reviewGadget={reviewGadget}
 					/>
@@ -267,6 +272,61 @@ async function type(selector: string, value: string) {
 		input.dispatchEvent(new Event("input", { bubbles: true }));
 	});
 }
+
+async function startCardRun() {
+	vi.mocked(osApi.osWorkspaces.schedules.list).mockResolvedValue({ items: [] });
+	await mount(undefined, {
+		...config,
+		sources: [{ ...config.sources[0]!, doIt: "run_skill" }],
+	});
+	vi.mocked(osApi.osWorkspaces.schedules.runNow).mockResolvedValue({
+		status: "started",
+		runId: "practice-run",
+	});
+	vi.useFakeTimers();
+	await act(async () => button(examples[0]!.proposal).click());
+}
+
+it("shows the Do it outcome after a failed sheet poll", async () => {
+	await startCardRun();
+	const read = vi.mocked(osApi.osWorkspaces.outputs.get);
+	read.mockRejectedValueOnce(new Error("Sheet temporarily unavailable"));
+	const before = read.mock.calls.length;
+	await act(() => vi.advanceTimersByTimeAsync(400));
+	expect(read).toHaveBeenCalledTimes(before + 1);
+	expect(toast.error).not.toHaveBeenCalled();
+
+	const outcome = "Draft is ready for review";
+	sheet.rows[0]![sheet.columns.length] = outcome;
+	sheet.columns.push("Result");
+	revision += 1;
+	await act(() => vi.advanceTimersByTimeAsync(2_500));
+	expect(read).toHaveBeenCalledTimes(before + 2);
+	expect(toast.success).toHaveBeenCalledWith(
+		`${examples[0]!.proposal}: ${outcome}`,
+	);
+});
+
+it("stops polling when Card Review closes during a sheet read", async () => {
+	await startCardRun();
+	const read = vi.mocked(osApi.osWorkspaces.outputs.get);
+	const pending =
+		Promise.withResolvers<
+			Awaited<ReturnType<typeof osApi.osWorkspaces.outputs.get>>
+		>();
+	read.mockReturnValueOnce(pending.promise);
+	const before = read.mock.calls.length;
+	await act(() => vi.advanceTimersByTimeAsync(400));
+	expect(read).toHaveBeenCalledTimes(before + 1);
+
+	act(() => root!.unmount());
+	root = undefined;
+	pending.resolve(detail() as never);
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	expect(read).toHaveBeenCalledTimes(before + 1);
+	expect(toast.success).not.toHaveBeenCalled();
+	expect(toast.error).not.toHaveBeenCalled();
+});
 
 it("shows review feedback loading until the query resolves without a batch", async () => {
 	const request = Promise.withResolvers<{ batch: null; feedback: [] }>();

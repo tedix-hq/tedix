@@ -4,6 +4,7 @@ import {
 	columnIndex,
 	rowWrite,
 } from "@tedix/api-contract/utils/card-review";
+import { sleep } from "@tedix/worker-kit/sleep";
 import { osApi } from "@/lib/api";
 import { isConflictError } from "@/lib/orpc-error";
 import { outputDetailQueryOptions } from "@/lib/query-options/workspaces";
@@ -82,19 +83,23 @@ export async function waitForCardOutcome(
 	outputId: string,
 	rowIndex: number,
 	column: string,
+	signal: AbortSignal,
 ): Promise<string | null> {
 	const options = outputDetailQueryOptions(outputId);
 	const before =
 		queryClient.getQueryData(options.queryKey)?.currentRevision.revision ?? 0;
 	const until = Date.now() + RUN_WAIT_MS;
-	for (let attempt = 0; Date.now() < until; attempt += 1) {
-		await new Promise((resolve) =>
-			setTimeout(resolve, attempt === 0 ? RUN_FIRST_POLL_MS : RUN_POLL_MS),
-		);
-		const detail = await queryClient.fetchQuery({
-			...options,
-			staleTime: 0,
-		});
+	let delay = RUN_FIRST_POLL_MS;
+	while (!signal.aborted && Date.now() < until) {
+		await sleep(Math.min(delay, until - Date.now()), signal).catch(() => {});
+		if (signal.aborted || Date.now() >= until) break;
+		delay = RUN_POLL_MS;
+		// A failed read can recover on the next poll. The query is shared with
+		// other views, so closing this view must not cancel their in-flight read.
+		const detail = await queryClient
+			.fetchQuery({ ...options, staleTime: 0, retry: false })
+			.catch(() => null);
+		if (signal.aborted) break;
 		const state = sheetState(
 			detail?.currentRevision.content,
 			detail?.currentRevision.revision,

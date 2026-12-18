@@ -1,5 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, type Dispatch, type SetStateAction } from "react";
+import {
+	useCallback,
+	useEffect,
+	useRef,
+	type Dispatch,
+	type SetStateAction,
+} from "react";
 import type {
 	CardActionKind,
 	CardReviewSource,
@@ -21,6 +27,8 @@ import type { Tally, UndoEntry } from "./card-review-state";
 
 export type RunResult = { number: string; label: string; result: string };
 
+const closedView = { ok: false, error: "Card review was closed" } as const;
+
 /**
  * run_skill Do it: start the source's skill on this card at once, then show
  * what it did. The run writes the outcome and, when it worked, the done
@@ -35,6 +43,12 @@ export function useCardReviewRunAction(setters: {
 	setTally: Dispatch<SetStateAction<Tally>>;
 }) {
 	const queryClient = useQueryClient();
+	const view = useRef<AbortController | null>(null);
+	useEffect(() => {
+		const controller = new AbortController();
+		view.current = controller;
+		return () => controller.abort();
+	}, []);
 	const { setBusy, setRunning, setNeedsAccess, setLastResult, setUndo } =
 		setters;
 	const { setTally } = setters;
@@ -46,6 +60,8 @@ export function useCardReviewRunAction(setters: {
 			label: string,
 			reason: string,
 		): Promise<CardReviewActionResult> => {
+			const signal = view.current?.signal;
+			if (!signal || signal.aborted) return closedView;
 			const run = from.run;
 			if (!run) return { ok: false, error: "This source has no run settings" };
 			setBusy(true);
@@ -59,6 +75,7 @@ export function useCardReviewRunAction(setters: {
 					...(needsOrganise(kind) ? { needs: "organise" as const } : {}),
 					idempotencyKey: crypto.randomUUID(),
 				});
+				if (signal.aborted) return closedView;
 				if (started.status === "needs_access") {
 					const providerName = started.providerName ?? "account";
 					setNeedsAccess({
@@ -83,7 +100,9 @@ export function useCardReviewRunAction(setters: {
 						current.outputId,
 						current.rowIndex,
 						from.columns.result ?? DEFAULT_RESULT_COLUMN,
+						signal,
 					)) ?? "Still working; the outcome will show on the card";
+				if (signal.aborted) return closedView;
 				const parts = resultParts(result);
 				setLastResult({ number: current.number, label, result });
 				setUndo(null);
@@ -95,12 +114,15 @@ export function useCardReviewRunAction(setters: {
 				toast.success(`${label}: ${parts.text}`);
 				return { ok: true, result };
 			} catch (error) {
+				if (signal.aborted) return closedView;
 				const message = errorMessage(error, "Try again in a moment.");
 				toast.error(`${label} did not start`, { description: message });
 				return { ok: false, error: `${label} did not start: ${message}` };
 			} finally {
-				setBusy(false);
-				setRunning(null);
+				if (!signal.aborted) {
+					setBusy(false);
+					setRunning(null);
+				}
 			}
 		},
 		[
