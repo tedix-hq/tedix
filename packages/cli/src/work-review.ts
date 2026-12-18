@@ -25,7 +25,7 @@ export async function workDecideReview(
 		return fail(
 			ctx,
 			call.error,
-			`Could not decide review for ${id}: ${call.error.message}`,
+			`Could not decide review for ${id}: ${call.error.message}${ownerActionHint(ctx, call.error)}`,
 		);
 	return ok(ctx, call.value, () =>
 		console.log(
