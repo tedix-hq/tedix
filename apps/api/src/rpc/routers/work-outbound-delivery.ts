@@ -1,0 +1,189 @@
+import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning-config";
+import { listConnectionInstances } from "@tedix/db/queries/connection-instances";
+import { getOutboundPolicy } from "@tedix/db/queries/work-items/outbound";
+import type {
+	OutboundDraft,
+	OutboundRecord,
+	OutboundState,
+} from "@tedix/api-contract/schemas/outbound";
+import { requireOrgId } from "../org-scope";
+import { createError, ErrorCodes, type BaseContext } from "../orpc";
+import { recordObservedLearningInteraction } from "../../services/learning-interaction-recorder";
+import {
+	outboundGmailCredential,
+	outboundMime,
+	sendOutboundGmail,
+	OutboundGmailNotSentError,
+	readOutboundReply,
+	checkSentMailReadAccess,
+} from "../../services/outbound-gmail";
+import { human, record, save } from "./work-outbound-records";
+
+export async function listOutboundAccounts(context: BaseContext) {
+	await human(context);
+	const policy = await getOutboundPolicy(context.db, requireOrgId(context));
+	const accounts = await listConnectionInstances(context.db, {
+		userId: context.user!.sub!,
+	});
+	return Promise.all(
+		accounts
+			.filter((account) => account.providerId === policy.gmailProviderId)
+			.map(async (account) => {
+				let label = "Gmail account (address unverified)";
+				let readAccess: "verified" | "denied" | "unknown" = "unknown";
+				try {
+					const token = await outboundGmailCredential(
+						context,
+						account.providerId,
+						account.id,
+						"read",
+					);
+					const response = await fetch(
+						"https://gmail.googleapis.com/gmail/v1/users/me/profile?fields=emailAddress",
+						{
+							headers: { Authorization: `Bearer ${token}` },
+							signal: AbortSignal.timeout(5000),
+						},
+					);
+					if (response.ok) {
+						const profile = (await response.json()) as {
+							emailAddress?: string;
+						};
+						if (profile.emailAddress) label = profile.emailAddress;
+					}
+					readAccess = await checkSentMailReadAccess(token);
+				} catch {
+					// Keep the account selectable so import can show its actual failure.
+				}
+				return { id: account.id, label, readAccess };
+			}),
+	);
+}
+
+export async function checkOutboundOutcome(
+	context: BaseContext,
+	workItemId: string,
+) {
+	const actor = await human(context);
+	const current = await record(context, workItemId);
+	const state = current.outbound;
+	const unknown = { status: "unknown" as const, receipt: null };
+	if (actor.id !== state.ownerUserId)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Only the owner can check an outbound reply",
+		);
+	if (
+		state.status !== "sent" ||
+		!state.providerReceipt ||
+		!state.connectionInstanceId ||
+		!(await getDecisionLearningConfig(context.db, requireOrgId(context)))
+			.enabled
+	)
+		return unknown;
+	try {
+		const policy = await getOutboundPolicy(context.db, requireOrgId(context));
+		if (!policy.gmailProviderId) return unknown;
+		const token = await outboundGmailCredential(
+			context,
+			policy.gmailProviderId,
+			state.connectionInstanceId,
+			"read",
+		);
+		const reply = await readOutboundReply(token, state.providerReceipt);
+		if (!reply) return { status: "waiting" as const, receipt: null };
+		await recordObservedLearningInteraction(context, {
+			organizationId: requireOrgId(context),
+			clientEventId: `outbound-reply:${current.workItemId}:${reply}`,
+			eventKind: "accepted",
+			surface: "outbound_outcome",
+			targetType: "work_item",
+			targetId: current.workItemId,
+			tediId: state.reviewerTediId,
+			metadata: {
+				decisionClass: state.draft.topic,
+				projectId: current.projectId,
+				channel: state.draft.channel,
+				personId: state.draft.recipient,
+				outcome: "replied",
+				providerReceipt: reply,
+			},
+		});
+		return { status: "replied" as const, receipt: reply };
+	} catch {
+		return unknown;
+	}
+}
+
+export async function prepareOutboundDelivery(
+	context: BaseContext,
+	draft: OutboundDraft,
+	connectionInstanceId: string | undefined,
+) {
+	const policy = await getOutboundPolicy(context.db, requireOrgId(context));
+	if (
+		draft.channel !== "email" ||
+		!policy.gmailProviderId ||
+		!connectionInstanceId
+	)
+		throw createError(
+			ErrorCodes.CONFLICT,
+			"Select your Gmail account with compose consent, or choose I'll send",
+		);
+	const raw = outboundMime(draft);
+	const token = await outboundGmailCredential(
+		context,
+		policy.gmailProviderId,
+		connectionInstanceId,
+	);
+	return { token, raw, connectionInstanceId };
+}
+
+export async function deliverOutbound(
+	context: BaseContext,
+	current: OutboundRecord,
+	previous: OutboundState,
+	{
+		token,
+		raw,
+		connectionInstanceId,
+	}: Awaited<ReturnType<typeof prepareOutboundDelivery>>,
+) {
+	try {
+		const receipt = await sendOutboundGmail(token, raw);
+		return await save(
+			context,
+			current,
+			{
+				...current.outbound,
+				status: "sent",
+				providerReceipt: receipt,
+				connectionInstanceId,
+			},
+			"sent",
+			{
+				body: previous.draft.body,
+				before: previous.draft.body,
+				resolves: true,
+			},
+		);
+	} catch (error) {
+		if (error instanceof OutboundGmailNotSentError) {
+			// Nothing reached Gmail's send call: reopen the same decision.
+			await save(
+				context,
+				current,
+				{ ...current.outbound, status: previous.status },
+				"send_not_started",
+			);
+			throw createError(ErrorCodes.CONFLICT, error.message);
+		}
+		// A provider may have sent despite a timeout. Never retry automatically.
+		return save(
+			context,
+			current,
+			{ ...current.outbound, status: "send_unknown" },
+			"send_unknown",
+		);
+	}
+}

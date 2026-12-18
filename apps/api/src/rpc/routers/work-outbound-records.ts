@@ -16,6 +16,10 @@ import {
 } from "@tedix/db/queries/work-items/outbound";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { getUserConfig } from "@tedix/db/queries/user-configs";
+import {
+	rethrowCardRevisionError,
+	saveCardRevision,
+} from "../../services/card-revision-write";
 import { requireOrgId } from "../org-scope";
 import { createError, ErrorCodes, type BaseContext } from "../orpc";
 import { verifiedActiveWorkActor } from "./work-items-principal";
@@ -68,8 +72,6 @@ export async function save(
 			reviewRequestedAt: new Date().toISOString(),
 			reviewTimedOutAt: undefined,
 		};
-	const { saveCardRevision, rethrowCardRevisionError } =
-		await import("../../services/card-revisions");
 	if (!createInteraction) {
 		const { listCardRevisions } =
 			await import("@tedix/db/queries/work-items/card-revisions");

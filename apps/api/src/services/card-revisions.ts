@@ -9,9 +9,7 @@ import { DeckCurationStateSchema } from "@tedix/api-contract/schemas/deck-curati
 import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning-config";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import {
-	appendCardRevision,
 	cardChangeHasRevision,
-	CardRevisionSecretError,
 	getCardRevision,
 	latestCardChangeRequest,
 	listCardRevisions,
@@ -27,18 +25,7 @@ import { requireOrgId } from "../rpc/org-scope";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
-
-export function rethrowCardRevisionError(error: unknown): never {
-	if (error instanceof CardRevisionSecretError)
-		throw createError(ErrorCodes.BAD_REQUEST, error.message);
-	throw error;
-}
-
-export function saveCardRevision(
-	...args: Parameters<typeof appendCardRevision>
-) {
-	return appendCardRevision(...args).catch(rethrowCardRevisionError);
-}
+import { saveCardRevision } from "./card-revision-write";
 
 export async function cardOwningTedi(
 	context: Pick<BaseContext, "db">,

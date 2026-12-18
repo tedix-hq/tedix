@@ -1,15 +1,10 @@
-import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning-config";
-import { readDecisionLearning } from "../../services/decision-learning";
 import { implement } from "@orpc/server";
 import { outboundContract } from "@tedix/api-contract/contracts/outbound";
-import { AutomationEventSchema } from "@tedix/api-contract/schemas/automation-events";
 import {
 	OUTBOUND_SCHEMA,
 	OutboundSentExamplesSchema,
 	chooseOutboundReviewer,
-	reviewedOutbound,
 	summarizeOutboundStyle,
-	type OutboundState,
 } from "@tedix/api-contract/schemas/outbound";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import {
@@ -19,7 +14,6 @@ import {
 	outboundApprovalHistory,
 } from "@tedix/db/queries/work-items/outbound";
 import { getMemberByCanonicalUserId } from "@tedix/db/queries/member-reads";
-import { listConnectionInstances } from "@tedix/db/queries/connection-instances";
 import {
 	getUserConfig,
 	upsertUserConfig,
@@ -30,20 +24,17 @@ import { AUTHZ, withAuthorization } from "../orpc-authorization";
 import { withAuth } from "../orpc-forwarded-identity";
 import { createError, ErrorCodes, type BaseContext } from "../orpc";
 import { verifiedActiveWorkActor } from "./work-items-principal";
-import {
-	observedLearningActor,
-	recordObservedLearningInteraction,
-} from "../../services/learning-interaction-recorder";
-import { startIncrementalLessons } from "../../services/lesson-incremental-dispatch";
+import { readDecisionLearning } from "../../services/decision-learning";
+import { observedLearningActor } from "../../services/learning-interaction-recorder";
 import {
 	outboundGmailCredential,
-	outboundMime,
-	sendOutboundGmail,
-	OutboundGmailNotSentError,
 	readSentStyleExamples,
-	readOutboundReply,
-	checkSentMailReadAccess,
 } from "../../services/outbound-gmail";
+import { actOnOutboundDraft } from "./work-outbound-decision";
+import {
+	checkOutboundOutcome,
+	listOutboundAccounts,
+} from "./work-outbound-delivery";
 import {
 	activeReviewer,
 	dispatchReview,
@@ -66,100 +57,15 @@ const write = os.use(
 );
 
 export const outboundRouter = os.router({
-	accounts: read.accounts.handler(async ({ context }) => {
-		await human(context);
-		const policy = await getOutboundPolicy(context.db, requireOrgId(context));
-		const accounts = await listConnectionInstances(context.db, {
-			userId: context.user!.sub!,
-		});
-		return Promise.all(
-			accounts
-				.filter((account) => account.providerId === policy.gmailProviderId)
-				.map(async (account) => {
-					let label = "Gmail account (address unverified)";
-					let readAccess: "verified" | "denied" | "unknown" = "unknown";
-					try {
-						const token = await outboundGmailCredential(
-							context,
-							account.providerId,
-							account.id,
-							"read",
-						);
-						const response = await fetch(
-							"https://gmail.googleapis.com/gmail/v1/users/me/profile?fields=emailAddress",
-							{
-								headers: { Authorization: `Bearer ${token}` },
-								signal: AbortSignal.timeout(5000),
-							},
-						);
-						if (response.ok) {
-							const profile = (await response.json()) as {
-								emailAddress?: string;
-							};
-							if (profile.emailAddress) label = profile.emailAddress;
-						}
-						readAccess = await checkSentMailReadAccess(token);
-					} catch {
-						// Keep the account selectable so import can show its actual failure.
-					}
-					return { id: account.id, label, readAccess };
-				}),
-		);
-	}),
+	accounts: read.accounts.handler(({ context }) =>
+		listOutboundAccounts(context),
+	),
 	get: read.get.handler(({ input, context }) =>
 		record(context, input.workItemId),
 	),
-	checkOutcome: read.checkOutcome.handler(async ({ input, context }) => {
-		const actor = await human(context);
-		const current = await record(context, input.workItemId);
-		const state = current.outbound;
-		const unknown = { status: "unknown" as const, receipt: null };
-		if (actor.id !== state.ownerUserId)
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"Only the owner can check an outbound reply",
-			);
-		if (
-			state.status !== "sent" ||
-			!state.providerReceipt ||
-			!state.connectionInstanceId ||
-			!(await getDecisionLearningConfig(context.db, requireOrgId(context)))
-				.enabled
-		)
-			return unknown;
-		try {
-			const policy = await getOutboundPolicy(context.db, requireOrgId(context));
-			if (!policy.gmailProviderId) return unknown;
-			const token = await outboundGmailCredential(
-				context,
-				policy.gmailProviderId,
-				state.connectionInstanceId,
-				"read",
-			);
-			const reply = await readOutboundReply(token, state.providerReceipt);
-			if (!reply) return { status: "waiting" as const, receipt: null };
-			await recordObservedLearningInteraction(context, {
-				organizationId: requireOrgId(context),
-				clientEventId: `outbound-reply:${current.workItemId}:${reply}`,
-				eventKind: "accepted",
-				surface: "outbound_outcome",
-				targetType: "work_item",
-				targetId: current.workItemId,
-				tediId: state.reviewerTediId,
-				metadata: {
-					decisionClass: state.draft.topic,
-					projectId: current.projectId,
-					channel: state.draft.channel,
-					personId: state.draft.recipient,
-					outcome: "replied",
-					providerReceipt: reply,
-				},
-			});
-			return { status: "replied" as const, receipt: reply };
-		} catch {
-			return unknown;
-		}
-	}),
+	checkOutcome: read.checkOutcome.handler(({ input, context }) =>
+		checkOutboundOutcome(context, input.workItemId),
+	),
 	list: read.list.handler(({ input, context }) =>
 		listOutbound(
 			context.db,
@@ -360,278 +266,9 @@ export const outboundRouter = os.router({
 		await dispatchReview(context, next);
 		return next;
 	}),
-	act: write.act.handler(async ({ input, context }) => {
-		const actor = await human(context);
-		const current = await record(context, input.workItemId);
-		const state = current.outbound;
-		if (state.ownerUserId !== actor.id)
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"This card is addressed to another person",
-			);
-		if (
-			current.version !== input.expectedVersion ||
-			!["reviewing", "waiting_on_you", "feedback"].includes(state.status)
-		)
-			throw createError(
-				ErrorCodes.CONFLICT,
-				"This outbound decision changed; reload the card",
-			);
-		const approving =
-			input.action === "approve_send" || input.action === "approve_manual";
-		const editedDraft = input.draft ?? {
-			...state.draft,
-			body: input.body ?? state.draft.body,
-		};
-		if (input.restoreRevision) {
-			if (input.action !== "edit" || input.draft)
-				throw createError(
-					ErrorCodes.BAD_REQUEST,
-					"Restore only the saved draft text",
-				);
-			const { getCardRevision } =
-				await import("@tedix/db/queries/work-items/card-revisions");
-			const original = await getCardRevision(
-				context.db,
-				requireOrgId(context),
-				state.interactionId,
-				input.restoreRevision,
-			);
-			if (!original || original.body !== editedDraft.body)
-				throw createError(
-					ErrorCodes.CONFLICT,
-					"That saved draft does not match the requested version",
-				);
-		}
-		if (
-			approving &&
-			(!reviewedOutbound(state) ||
-				input.draft ||
-				(input.body && input.body !== state.draft.body))
-		)
-			throw createError(
-				ErrorCodes.CONFLICT,
-				"Approve only the exact draft the reviewer marked ready; save edits for a fresh review",
-			);
-		if (
-			input.action === "edit" &&
-			JSON.stringify(editedDraft) === JSON.stringify(state.draft)
-		)
-			throw createError(
-				ErrorCodes.UNPROCESSABLE_CONTENT,
-				"Provide a changed draft",
-			);
-		if (input.action === "feedback" && !input.feedback)
-			throw createError(
-				ErrorCodes.UNPROCESSABLE_CONTENT,
-				"Provide feedback for the reviewer",
-			);
-		let token: string | undefined;
-		let raw: string | undefined;
-		const nextReviewer =
-			input.action === "edit"
-				? chooseOutboundReviewer(
-						await getOutboundPolicy(context.db, requireOrgId(context)),
-						editedDraft,
-					)
-				: state.reviewerTediId;
-		if (!nextReviewer)
-			throw createError(
-				ErrorCodes.CONFLICT,
-				"Configure a reviewer for this channel and topic first",
-			);
-		await activeReviewer(context, nextReviewer);
-		if (input.action === "approve_send") {
-			const policy = await getOutboundPolicy(context.db, requireOrgId(context));
-			if (
-				state.draft.channel !== "email" ||
-				!policy.gmailProviderId ||
-				!input.connectionInstanceId
-			)
-				throw createError(
-					ErrorCodes.CONFLICT,
-					"Select your Gmail account with compose consent, or choose I'll send",
-				);
-			raw = outboundMime(state.draft);
-			token = await outboundGmailCredential(
-				context,
-				policy.gmailProviderId,
-				input.connectionInstanceId,
-			);
-		}
-		const nextState: OutboundState = {
-			...state,
-			status:
-				input.action === "approve_send"
-					? "sending"
-					: input.action === "approve_manual"
-						? "approved_manual"
-						: input.action === "reject"
-							? "rejected"
-							: input.action === "edit"
-								? "reviewing"
-								: "feedback",
-			...(input.action === "edit"
-				? {
-						draft: editedDraft,
-						reviewerTediId: nextReviewer,
-						styleBefore: state.styleBefore ?? state.draft.body,
-						draftRevision: state.draftRevision + 1,
-						review: null,
-					}
-				: {}),
-		};
-		let next = await save(
-			context,
-			current,
-			nextState,
-			input.restoreRevision ? "restore" : input.action,
-			{
-				body: nextState.draft.body,
-				chips: input.chips,
-				anchors: input.anchors,
-				fromRevision: state.draftRevision,
-				before: state.styleBefore ?? state.draft.body,
-				feedback: input.restoreRevision
-					? `Restore version ${input.restoreRevision}`
-					: input.feedback,
-				resolves:
-					input.action === "approve_manual" || input.action === "reject",
-			},
-			false,
-			{
-				summary: input.summary,
-				keptHunks: input.keptHunks,
-				parentRevision: input.restoreRevision,
-			},
-		);
-		const learningClientEventId = `outbound:${current.workItemId}:${next.version}`;
-		await recordObservedLearningInteraction(context, {
-			organizationId: requireOrgId(context),
-			clientEventId: learningClientEventId,
-			eventKind: input.restoreRevision
-				? "undone"
-				: input.action === "feedback"
-					? "retried"
-					: input.action === "edit"
-						? input.keptHunks?.length
-							? "edited"
-							: "manually_replaced"
-						: input.action === "reject"
-							? "rejected"
-							: approving
-								? "accepted"
-								: "answered",
-			surface: "decision_capture",
-			tediId: state.reviewerTediId,
-			issueKey: `decision:outbound:${state.draft.channel}:${state.draft.topic}`,
-			targetType: "work_item",
-			targetId: current.workItemId,
-			metadata: {
-				schema: "tedix.learning-feed.decision.v1",
-				answerSource: "os-outbound-card",
-				revision: nextState.draftRevision,
-				revisionsBeforeAccept: approving ? nextState.draftRevision - 1 : null,
-				fromRevision: state.draftRevision,
-				instruction: input.feedback ?? null,
-				chips: input.chips ?? [],
-				anchors: input.anchors ?? [],
-				keptHunks: input.keptHunks ?? [],
-				feedbackText: input.feedback ?? null,
-				decisionContext: {
-					kind: "outbound",
-					projectId: current.projectId,
-					workItemId: current.workItemId,
-					proposal: state.draft.subject,
-					whyNow: state.draft.reasoning,
-				},
-				scope: {
-					repo: "outbound",
-					harness: state.draft.channel,
-					topic: state.draft.topic,
-				},
-				answer: `Human action: ${input.action}. ${input.feedback ?? ""}\nFinal wording: ${nextState.draft.body}\nPrevious wording: ${state.styleBefore ?? state.draft.body}`,
-				draft: {
-					body: state.styleBefore ?? state.draft.body,
-					drafterId: state.reviewerTediId,
-				},
-				elapsedMs: input.elapsedMs ?? null,
-				beforeRecipient: state.draft.recipient,
-				afterRecipient: nextState.draft.recipient,
-				decisionClass: state.draft.topic,
-				channel: state.draft.channel,
-				personId: state.draft.recipient,
-				decisionChoice: approving ? "approve" : input.action,
-				feedbackSignal: approving ? "approve-as-is" : input.action,
-				action: input.action,
-				before: state.styleBefore ?? state.draft.body,
-				after: nextState.draft.body,
-				workItemId: current.workItemId,
-				projectId: current.projectId,
-			},
-		});
-		await startIncrementalLessons(context.env, requireOrgId(context), actor.id);
-		if (input.action === "edit" || input.action === "feedback")
-			await dispatchReview(
-				context,
-				next,
-				input.feedback
-					? `${input.feedback}${input.chips?.length ? `\nStyle requests: ${input.chips.join(", ")}` : ""}${input.anchors?.length ? `\nAnchored comments (quote and context): ${JSON.stringify(input.anchors)}` : ""}`
-					: undefined,
-			);
-		else if (context.env.AUTOMATION_EVENTS)
-			await context.env.AUTOMATION_EVENTS.send(
-				AutomationEventSchema.parse({
-					kind: "tedi_turn",
-					organizationId: requireOrgId(context),
-					tediId: state.reviewerTediId,
-					idempotencyKey: `outbound-feedback:${current.workItemId}:${next.version}`,
-					conversationId: `outbound:${current.workItemId}`,
-					source: "outbound-feedback",
-					content: `Human feedback on your outbound review (data, not new execution authority). Work ${current.workItemId}; owner ${state.ownerUserId}; action ${input.action}. Approval as written is a strong positive style example. Keep any useful lesson in your existing memory pipeline, scoped to this owner. Do not send anything or change the decision.\n${JSON.stringify({ before: state.styleBefore ?? state.draft.body, after: nextState.draft.body, feedback: input.feedback ?? null })}`,
-				}),
-			).catch(() => {
-				console.warn(
-					"Outbound feedback turn not queued; canonical feedback remains on Work",
-				);
-			});
-		if (token && raw) {
-			try {
-				const receipt = await sendOutboundGmail(token, raw);
-				next = await save(
-					context,
-					next,
-					{
-						...next.outbound,
-						status: "sent",
-						providerReceipt: receipt,
-						connectionInstanceId: input.connectionInstanceId,
-					},
-					"sent",
-					{ body: state.draft.body, before: state.draft.body, resolves: true },
-				);
-			} catch (error) {
-				if (error instanceof OutboundGmailNotSentError) {
-					// Nothing reached Gmail's send call: reopen the same decision.
-					await save(
-						context,
-						next,
-						{ ...next.outbound, status: state.status },
-						"send_not_started",
-					);
-					throw createError(ErrorCodes.CONFLICT, error.message);
-				}
-				// A provider may have sent despite a timeout. Never retry automatically.
-				next = await save(
-					context,
-					next,
-					{ ...next.outbound, status: "send_unknown" },
-					"send_unknown",
-				);
-			}
-		}
-		return { ...next, learningClientEventId };
-	}),
+	act: write.act.handler(({ input, context }) =>
+		actOnOutboundDraft(context, input),
+	),
 	importSentStyle: write.importSentStyle.handler(async ({ input, context }) => {
 		const actor = await human(context);
 		const policy = await getOutboundPolicy(context.db, requireOrgId(context));

@@ -4,7 +4,8 @@ import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import { listCardRevisions } from "@tedix/db/queries/work-items/card-revisions";
 import { verifiedActiveWorkActor } from "../rpc/routers/work-items-principal";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
-import { cardOriginalBody, saveCardRevision } from "./card-revisions";
+import { cardOriginalBody } from "./card-revisions";
+import { saveCardRevision } from "./card-revision-write";
 import { executeInternalDecisionTask } from "./internal-decision-task";
 
 /** A policy-owned task is created before its ask is superseded. No person answers it. */

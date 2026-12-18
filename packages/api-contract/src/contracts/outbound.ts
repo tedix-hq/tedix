@@ -22,6 +22,27 @@ const revision = identity.extend({
 	expectedVersion: z.number().int().positive(),
 });
 
+const outboundActInput = revision
+	.extend({
+		action: OutboundActionSchema,
+		elapsedMs: z.number().int().min(0).max(86400000).optional(),
+		draft: OutboundDraftSchema.optional(),
+		body: z.string().trim().min(1).max(40_000).optional(),
+		summary: CardTextSchema.max(1000).optional(),
+		chips: z.array(CardTextSchema.max(80)).max(3).optional(),
+		anchors: z.array(CardFeedbackAnchorSchema).max(20).optional(),
+		keptHunks: z.array(KeptCardHunkSchema).max(100).optional(),
+		restoreRevision: z.number().int().positive().optional(),
+		feedback: z.string().trim().min(1).max(8_000).optional(),
+		connectionInstanceId: z.uuid().optional(),
+	})
+	.refine(
+		(value) => !containsCardSecret([value.body, value.feedback, value.draft]),
+		CARD_SECRET_MESSAGE,
+	);
+
+export type OutboundActInput = z.output<typeof outboundActInput>;
+
 export const outboundContract = oc.errors(baseErrors).router({
 	accounts: oc
 		.route({ mcp: { hidden: true } })
@@ -136,27 +157,7 @@ export const outboundContract = oc.errors(baseErrors).router({
 		.output(OutboundRecordSchema),
 	act: oc
 		.route({ mcp: { hidden: true } })
-		.input(
-			revision
-				.extend({
-					action: OutboundActionSchema,
-					elapsedMs: z.number().int().min(0).max(86400000).optional(),
-					draft: OutboundDraftSchema.optional(),
-					body: z.string().trim().min(1).max(40_000).optional(),
-					summary: CardTextSchema.max(1000).optional(),
-					chips: z.array(CardTextSchema.max(80)).max(3).optional(),
-					anchors: z.array(CardFeedbackAnchorSchema).max(20).optional(),
-					keptHunks: z.array(KeptCardHunkSchema).max(100).optional(),
-					restoreRevision: z.number().int().positive().optional(),
-					feedback: z.string().trim().min(1).max(8_000).optional(),
-					connectionInstanceId: z.uuid().optional(),
-				})
-				.refine(
-					(value) =>
-						!containsCardSecret([value.body, value.feedback, value.draft]),
-					CARD_SECRET_MESSAGE,
-				),
-		)
+		.input(outboundActInput)
 		.output(OutboundRecordSchema),
 	importSentStyle: oc
 		.route({ mcp: { hidden: true } })

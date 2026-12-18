@@ -34,7 +34,8 @@ import type { DecisionCardPresentation } from "@tedix/api-contract/schemas/decis
 import { checkDecisionCardCopy } from "@tedix/api-contract/utils/decision-card-copy";
 import { listDecisionCardPresentations } from "@tedix/db/queries/work-items/card-presentation";
 import { bindCardPresentationSource } from "./card-presentation-source";
-import { cardOriginalBody, saveCardRevision } from "./card-revisions";
+import { cardOriginalBody } from "./card-revisions";
+import { saveCardRevision } from "./card-revision-write";
 import { runDecisionCardCopyModel } from "./decision-card-copy-model";
 
 type Scope = z.infer<typeof DeckCurationScopeSchema>;
