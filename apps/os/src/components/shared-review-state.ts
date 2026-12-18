@@ -20,7 +20,7 @@ export type SaveState =
 	| "conflict"
 	| "newRound"
 	| "error";
-export type Draft = Saved & { save: SaveState };
+export type Draft = Saved & { save: SaveState; pending?: Saved };
 
 // Plain-language reviewer choices. The stored values stay the contract enum;
 // "ready" is a review opinion and never means anything was posted.
@@ -81,7 +81,7 @@ export function savedFrom(
 	};
 }
 
-export function isDirty(draft: Draft, saved: Saved) {
+export function isDirty(draft: Saved, saved: Saved) {
 	return (
 		draft.decision !== saved.decision ||
 		draft.reply !== saved.reply ||

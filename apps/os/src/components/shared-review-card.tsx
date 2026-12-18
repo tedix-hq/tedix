@@ -87,6 +87,7 @@ export function CardDetail({
 	const busy = draft.save === "saving";
 	const dirty = isDirty(draft, saved);
 	const upToDate = !dirty && saved.revision > 0;
+	const canSave = draft.pending ? isDirty(draft, draft.pending) : !upToDate;
 	const justSaved = draft.save === "saved" && !dirty;
 	const savedAt = saved.updatedAt ? new Date(saved.updatedAt) : null;
 	const savedTime = savedAt
@@ -103,7 +104,7 @@ export function CardDetail({
 					onKeyDown={(event) => {
 						if ((event.metaKey || event.ctrlKey) && event.key === "s") {
 							event.preventDefault();
-							if (!busy && !upToDate) onSave();
+							if (canSave) onSave();
 						}
 					}}
 				/>
@@ -254,7 +255,6 @@ export function CardDetail({
 							<Button
 								variant="ghost"
 								size="xs"
-								disabled={busy}
 								onClick={() => onChange({ reply: card.draft })}
 							>
 								Restore original draft
@@ -267,16 +267,12 @@ export function CardDetail({
 						rows={6}
 						value={draft.reply}
 						maxLength={8000}
-						disabled={busy}
 						placeholder="No draft yet. Write a reply here if one would help."
 						onChange={(e) => onChange({ reply: e.target.value })}
 					/>
 				</section>
 
-				<fieldset
-					disabled={busy}
-					className="m-0 grid min-w-0 gap-2 border-0 p-0"
-				>
+				<fieldset className="m-0 grid min-w-0 gap-2 border-0 p-0">
 					<legend className="mb-1 p-0 type-tedix-label font-semibold text-kumo-default">
 						Your decision
 					</legend>
@@ -286,9 +282,7 @@ export function CardDetail({
 						fill
 						value={draft.decision}
 						options={DECISIONS}
-						onValueChange={(decision) => {
-							if (!busy) onChange({ decision });
-						}}
+						onValueChange={(decision) => onChange({ decision })}
 					/>
 					<p className="m-0 type-tedix-caption text-kumo-subtle">
 						“Looks good” records your opinion only. It does not post anything or
@@ -309,7 +303,6 @@ export function CardDetail({
 						aria-label={`Feedback for ${card.title}`}
 						value={draft.reason}
 						maxLength={4000}
-						disabled={busy}
 						placeholder="One sentence: why, or what to change"
 						onChange={(e) => onChange({ reason: e.target.value })}
 					/>
@@ -377,10 +370,10 @@ export function CardDetail({
 					</span>
 					{/* With nothing new to save, the button says so instead of
 					    silently saving the same feedback again. */}
-					<Button disabled={busy || upToDate} onClick={onSave}>
-						{busy ? (
+					<Button disabled={!canSave} onClick={onSave}>
+						{busy && !canSave ? (
 							"Saving…"
-						) : upToDate ? (
+						) : !canSave ? (
 							<>
 								<CheckCircle aria-hidden size={14} weight="fill" /> Saved
 							</>

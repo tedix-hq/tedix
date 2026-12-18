@@ -82,15 +82,14 @@ async function render(shareId = "share") {
 	return { container, show, button, queueItem, click };
 }
 describe("focused review app", () => {
-	it("keeps unsaved edits per card when switching and blocks edits during a save", async () => {
+	it("keeps edits per card and saves the queued changes with the new revision", async () => {
 		api.get.mockResolvedValue({ batch, feedback: [] });
-		let resolveSave: (value: unknown) => void = () => {};
-		api.saveFeedback.mockImplementation(
-			() =>
-				new Promise((resolve) => {
-					resolveSave = resolve;
-				}),
-		);
+		const firstSave = Promise.withResolvers<{
+			feedback: { revision: number };
+		}>();
+		api.saveFeedback
+			.mockReturnValueOnce(firstSave.promise)
+			.mockResolvedValueOnce({ feedback: { revision: 2 } });
 		const { container, button, queueItem, click } = await render();
 		await click(button("Use with changes"));
 		expect(queueItem("Price question").textContent).toContain(
@@ -101,21 +100,33 @@ describe("focused review app", () => {
 		expect(button("Use with changes")?.getAttribute("aria-pressed")).toBe(
 			"true",
 		);
-		await act(async () => {
-			button("Save feedback")!.click();
-		});
-		expect(
-			(container.querySelector("textarea") as HTMLTextAreaElement).disabled,
-		).toBe(true);
-		expect(button("Skip", "article")?.closest("fieldset")?.disabled).toBe(true);
-		await click(button("Skip", "article"));
-		expect(button("Use with changes")?.getAttribute("aria-pressed")).toBe(
-			"true",
+		await click(button("Save feedback"));
+		expect(api.saveFeedback).toHaveBeenNthCalledWith(
+			1,
+			expect.objectContaining({ decision: "edit", expectedRevision: 0 }),
 		);
+		await click(button("Skip", "article"));
+		await click(button("Save feedback"));
+		expect(button("Saving…")?.disabled).toBe(true);
+
+		// Editing again without clicking Save must leave that edit local.
+		await click(button("Looks good", "article"));
+		expect(api.saveFeedback).toHaveBeenCalledTimes(1);
 		await act(async () => {
-			resolveSave({ feedback: { revision: 1 } });
+			firstSave.resolve({ feedback: { revision: 1 } });
 			await tick();
 		});
+		expect(api.saveFeedback).toHaveBeenCalledTimes(2);
+		expect(api.saveFeedback).toHaveBeenNthCalledWith(
+			2,
+			expect.objectContaining({ decision: "skip", expectedRevision: 1 }),
+		);
+		expect(button("Looks good", "article")?.getAttribute("aria-pressed")).toBe(
+			"true",
+		);
+		expect(container.querySelector("footer [role='status']")?.textContent).toBe(
+			"Unsaved changes",
+		);
 	});
 
 	it("keeps the reviewer's text on a conflict and saves against the latest revision", async () => {
@@ -135,10 +146,9 @@ describe("focused review app", () => {
 					},
 				],
 			});
+		const firstSave = Promise.withResolvers<never>();
 		api.saveFeedback
-			.mockRejectedValueOnce(
-				Object.assign(new Error("changed"), { code: "CONFLICT" }),
-			)
+			.mockReturnValueOnce(firstSave.promise)
 			.mockResolvedValueOnce({ feedback: { revision: 4 } });
 		const { container, button, click } = await render();
 		const reply = container.querySelector("textarea") as HTMLTextAreaElement;
@@ -151,6 +161,15 @@ describe("focused review app", () => {
 			reply.dispatchEvent(new Event("input", { bubbles: true }));
 		});
 		await click(button("Save feedback"));
+		await click(button("Looks good", "article"));
+		await click(button("Save feedback"));
+		await act(async () => {
+			firstSave.reject(
+				Object.assign(new Error("changed"), { code: "CONFLICT" }),
+			);
+			await tick();
+		});
+		expect(api.saveFeedback).toHaveBeenCalledTimes(1);
 		await click(button("Load latest version"));
 		expect(
 			(container.querySelector("textarea") as HTMLTextAreaElement).value,
@@ -160,6 +179,7 @@ describe("focused review app", () => {
 			expect.objectContaining({
 				expectedRevision: 3,
 				editedReply: "My edited reply",
+				decision: "ready",
 			}),
 		);
 	});
