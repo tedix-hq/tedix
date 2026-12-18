@@ -290,6 +290,7 @@ function AdminBillingBody({
 					title="Billing could not be loaded"
 					error={overview.error}
 					onRetry={() => void overview.refetch()}
+					retrying={overview.isFetching}
 				/>
 			</BillingShell>
 		);
