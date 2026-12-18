@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { McpSubscriptionDurableObject } from "./subscriptions";
+import { McpSubscriptionDurableObject } from "./subscription-durable-object";
 
 async function readSseMessage(
 	reader: ReadableStreamDefaultReader<Uint8Array>,
@@ -109,6 +109,68 @@ describe("McpSubscriptionDurableObject — cross-tenant fan-out", () => {
 			await reader.cancel().catch(() => undefined);
 		}
 	});
+});
+
+it("streams an event page and passes its cursor to the next poll", async () => {
+	const env = {} as CloudflareEnv;
+	const feed = {
+		name: "work.item.created",
+		arguments: { organization_id: "org-1" },
+		cursor: "previous-page",
+	};
+	const event = {
+		eventId: "event-1",
+		name: feed.name,
+		timestamp: "2026-01-01T00:00:00.000Z",
+		data: {},
+	};
+	const pollEvent = vi
+		.fn()
+		.mockResolvedValueOnce({
+			events: [event],
+			cursor: "event-page",
+			hasMore: true,
+		})
+		.mockResolvedValue({
+			events: [],
+			cursor: "event-page",
+			hasMore: false,
+		});
+	const durableObject = new McpSubscriptionDurableObject(
+		{} as DurableObjectState,
+		env,
+		{ pollEvent },
+	);
+	const mcpUrl = "https://mcp.example/mcp";
+	const authorization = "Bearer test";
+	const response = await durableObject.fetch(
+		new Request("https://mcp-subscriptions.internal/events/stream", {
+			method: "POST",
+			body: JSON.stringify({
+				requestId: "event-stream",
+				subscriptions: [feed],
+				mcpUrl,
+				authHeaders: { Authorization: authorization },
+				corsOrigin: "https://client.example",
+			}),
+		}),
+	);
+	const reader = response.body?.getReader();
+	if (!reader) throw new Error("missing body");
+	const buffer = { buffer: "" };
+	try {
+		await readSseMessage(reader, buffer); // ack
+		expect(await readSseMessage(reader, buffer)).toMatchObject({
+			method: "notifications/events",
+			params: { events: [event], cursor: "event-page" },
+		});
+		expect(pollEvent.mock.calls).toEqual([
+			[env, { authorization, mcpUrl }, feed],
+			[env, { authorization, mcpUrl }, { ...feed, cursor: "event-page" }],
+		]);
+	} finally {
+		await reader.cancel();
+	}
 });
 
 describe("McpSubscriptionDurableObject — task publish isolation", () => {

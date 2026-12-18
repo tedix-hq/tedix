@@ -90,7 +90,7 @@ import {
 
 const log = createMcpLogger("mcp.router");
 
-export { McpSubscriptionDurableObject } from "./subscriptions";
+export { McpSubscriptionDurableObject } from "./subscription-durable-object";
 export { DiscoveryShardRebuildEntrypoint } from "./discovery-shard-rebuild";
 // =============================================================================
 // WORKFLOW exports

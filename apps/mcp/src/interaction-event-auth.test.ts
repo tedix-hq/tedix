@@ -37,7 +37,7 @@ import {
 import { INTERACTION_REPLY_EVENT } from "./interaction-event-definition";
 import { maybeHandleInteractionEvents } from "./mcp-events-routes";
 import type { ResolvedApp } from "./resolution-types";
-import { McpSubscriptionDurableObject } from "./subscriptions";
+import { McpSubscriptionDurableObject } from "./subscription-durable-object";
 
 const ORGANIZATION_ID = "00000000-0000-4000-8000-000000000001";
 const REQUEST_ID = "00000000-0000-4000-8000-000000000002";

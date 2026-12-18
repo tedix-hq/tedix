@@ -12,7 +12,7 @@ import { NATIVE_CATALOG_TOOLS } from "./mcp/native-catalog-tools";
 import { describe, expect, it, vi } from "vite-plus/test";
 import worker, { InternalEntrypoint } from "./index";
 import { handleMcpRequest } from "./mcp-request";
-import { McpSubscriptionDurableObject } from "./subscriptions";
+import { McpSubscriptionDurableObject } from "./subscription-durable-object";
 import { resolveAihM2mClientScopeContext } from "./aih-m2m-scope-context";
 import { validateAuth } from "./auth-helpers";
 import { resolveHumanMcpSelection } from "./human-mcp-grant";
