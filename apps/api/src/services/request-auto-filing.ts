@@ -22,7 +22,10 @@ import {
 } from "@tedix/db/queries/work-items/work-item-reads";
 import type { LedgerModel } from "./agent-session-request-ledger";
 import { REQUEST_FILING_POLICY } from "@tedix/api-contract/schemas/request-filing-policy";
-import { safeExceptionTopology } from "../lib/safe-log-metadata";
+import {
+	safeErrorClassification,
+	safeExceptionTopology,
+} from "../lib/safe-log-metadata";
 import {
 	isRunnerLedgerPrompt,
 	isRunnerResumeRequest,
@@ -40,6 +43,29 @@ const PickSchema = z.object({
 	actionable: z.boolean(),
 	reason: z.string().trim().min(1).max(300),
 });
+
+/**
+ * A row this pass can never file as chosen. Its message is fixed text written
+ * here, never model or request text, so it is safe to log and to store.
+ */
+export class RequestFilingRefusal extends Error {
+	override name = "RequestFilingRefusal";
+}
+
+/** Fixed messages of transient failures; any other thrown text stays out of logs. */
+const TRANSIENT_FILING_MESSAGES = new Set([
+	"Request filing chooser unavailable",
+	"Request filing choice unavailable",
+	"Request filing brief unavailable",
+]);
+
+function failureMessage(error: unknown) {
+	if (error instanceof Error && TRANSIENT_FILING_MESSAGES.has(error.message))
+		return error.message;
+	return (
+		safeErrorClassification(error).messageClass?.join(", ") ?? "unclassified"
+	);
+}
 
 function needsExistingWork(kind: string, text: string) {
 	return kind === "open_loop" || isWorkReminder(text);
@@ -239,7 +265,10 @@ export async function autoFileRequests(
 			if (new TextEncoder().encode(prompt).byteLength <= 18_000) break;
 			if (textLimit > 24) textLimit = Math.max(24, Math.floor(textLimit / 2));
 			else if (relatedLimit > 0) relatedLimit = Math.floor(relatedLimit / 2);
-			else throw new Error("Request filing portfolio exceeds choice window");
+			else
+				throw new RequestFilingRefusal(
+					"Request filing portfolio exceeds choice window",
+				);
 		}
 		if (!model.chooseProject)
 			throw new Error("Request filing chooser unavailable");
@@ -253,7 +282,7 @@ export async function autoFileRequests(
 			choice.confidence < 0 ||
 			choice.confidence > 1
 		)
-			throw new Error("Request filing choice unavailable");
+			throw new RequestFilingRefusal("Request filing confidence out of range");
 		const novel =
 			choice.projectId === "NONE" &&
 			!choice.workItemId &&
@@ -279,16 +308,25 @@ export async function autoFileRequests(
 							? "Project match is ambiguous"
 							: "Live project choice",
 				});
+		if (!raw) throw new Error("Request filing brief unavailable");
 		const json = raw
-			?.trim()
+			.trim()
 			.replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/i, "$1");
-		const pick = PickSchema.parse(JSON.parse(json ?? ""));
+		let pick: z.infer<typeof PickSchema>;
+		try {
+			pick = PickSchema.parse(JSON.parse(json));
+		} catch {
+			throw new RequestFilingRefusal("Novel container brief was invalid");
+		}
 		if (novel && (pick.projectId || pick.workItemId))
-			throw new Error("Novel brief cannot choose existing resources");
+			throw new RequestFilingRefusal(
+				"Novel brief cannot choose existing resources",
+			);
 		const candidate = projects.find((p) => p.id === pick.projectId);
-		if (pick.projectId && !candidate) throw new Error("Unknown filing project");
+		if (pick.projectId && !candidate)
+			throw new RequestFilingRefusal("Unknown filing project");
 		if (pick.objectiveId && !objectives.some((o) => o.id === pick.objectiveId))
-			throw new Error("Unknown filing objective");
+			throw new RequestFilingRefusal("Unknown filing objective");
 		const requestedWork = pick.workItemId
 			? (recentWork.find((w) => w.id === pick.workItemId) ??
 				(await getWorkItemById(db, pick.workItemId, owner.organizationId)))
@@ -306,7 +344,11 @@ export async function autoFileRequests(
 				(requestedWork.projectId !== null &&
 					requestedWork.projectId !== projectId))
 		)
-			throw new Error(`Unknown filing Work item for request ${row.id}`);
+			throw new RequestFilingRefusal(
+				requestedWork
+					? "Suggested Work item belongs to another project"
+					: "Unknown filing Work item",
+			);
 		const confidence = candidate ? choice.confidence : null;
 		const pending = confidence === null || confidence < AUTO_FILING_THRESHOLD;
 		const factoryProposal = novel && !requestedWork;
@@ -331,15 +373,38 @@ export async function autoFileRequests(
 			workItemId: requestedWork?.id,
 		});
 	}
+	let failed = 0;
 	for (const row of filingRows) {
 		try {
-			await fileRequest(row);
+			try {
+				await fileRequest(row);
+			} catch (error) {
+				if (!(error instanceof RequestFilingRefusal)) throw error;
+				// Leave it for review instead of choosing again on every pass.
+				await recordRequestFiling(db, {
+					...owner,
+					row,
+					projectId: null,
+					pending: true,
+					by: "auto",
+					confidence: null,
+					reason: `Left unfiled: ${error.message}.`,
+				});
+				console.info({
+					event: "request_auto_filing_row_pending",
+					organizationId: owner.organizationId,
+					requestId: row.id,
+					reason: error.message,
+				});
+			}
 		} catch (error) {
+			failed++;
 			console.warn({
 				event: "request_auto_filing_row_failed",
 				organizationId: owner.organizationId,
 				requestId: row.id,
 				exception: safeExceptionTopology(error),
+				message: failureMessage(error),
 			});
 		}
 	}
@@ -392,5 +457,5 @@ export async function autoFileRequests(
 				throw error;
 		}
 	}
-	return { inventoryTruncated };
+	return { inventoryTruncated, failed };
 }

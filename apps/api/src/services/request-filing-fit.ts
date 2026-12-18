@@ -2,6 +2,7 @@ import type { DbClient } from "@tedix/db/client";
 import { REQUEST_FILING_POLICY } from "@tedix/api-contract/schemas/request-filing-policy";
 import type { LedgerModel } from "./agent-session-request-ledger";
 import { executeJevJudgment } from "./jev-judgment";
+import { RequestFilingRefusal } from "./request-auto-filing";
 
 export function requestFilingFitModel(
 	db: DbClient,
@@ -13,9 +14,13 @@ export function requestFilingFitModel(
 		const projectOptions = [...projectIds, "NONE", "UNCLEAR"];
 		const workOptions = [...workItemIds, "NONE", "UNCLEAR"];
 		if (projectOptions.length > 255)
-			throw new Error("Request filing portfolio exceeds choice options");
+			throw new RequestFilingRefusal(
+				"Request filing portfolio exceeds choice options",
+			);
 		if (workOptions.length > 255)
-			throw new Error("Request filing work items exceed choice options");
+			throw new RequestFilingRefusal(
+				"Request filing work items exceed choice options",
+			);
 		const result = await executeJevJudgment({
 			db,
 			env,
@@ -41,9 +46,10 @@ export function requestFilingFitModel(
 			billingSource: "system",
 			sessionType: "kernel",
 		});
-		const project = result?.answers.project;
-		const work = result?.answers.work;
-		const actionable = result?.answers.actionable;
+		if (!result) throw new Error("Request filing choice unavailable");
+		const project = result.answers.project;
+		const work = result.answers.work;
+		const actionable = result.answers.actionable;
 		const validChoice = (
 			answer: typeof project | undefined,
 			options: string[],
@@ -67,7 +73,7 @@ export function requestFilingFitModel(
 			actionable.noul < 0 ||
 			actionable.noul > 1
 		)
-			throw new Error("Request filing choice unavailable");
+			throw new RequestFilingRefusal("Request filing model answer was invalid");
 		const tied = projectOptions.some(
 			(id) =>
 				id !== project.choice &&

@@ -186,6 +186,15 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 					reason: source.reason,
 				}
 			: {}),
+		...(source.event === "request_auto_filing_row_failed" ||
+		source.event === "request_auto_filing_row_pending"
+			? {
+					organizationId: source.organizationId,
+					requestId: source.requestId,
+					exception: source.exception,
+					reason: source.reason,
+				}
+			: {}),
 		...(source.event === "tool_execution.handler_failed"
 			? { reason: source.reason }
 			: {}),

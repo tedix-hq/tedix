@@ -89,7 +89,7 @@ describe("automatic filing", () => {
 			accountableOwnerId: owner.userId,
 		});
 	});
-	it("files later requests and sweeps pending Work after an invalid model reply", async () => {
+	it("leaves an invalid model reply pending once, files later requests and sweeps pending Work", async () => {
 		const { db, row, model } = await fixture();
 		const malformedRequest = "Propose a new container";
 		const [malformed] = await recordAgentSessionRequests(db, {
@@ -133,18 +133,35 @@ describe("automatic filing", () => {
 		model.chooseProject = chooseProject;
 		vi.mocked(model).mockResolvedValue("invalid JSON");
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const info = vi.spyOn(console, "info").mockImplementation(() => {});
 		try {
+			expect(await autoFileRequests(db, model, { ...owner, now })).toEqual({
+				inventoryTruncated: false,
+				failed: 0,
+			});
 			await autoFileRequests(db, model, { ...owner, now });
-			expect(warn).toHaveBeenCalledExactlyOnceWith({
-				event: "request_auto_filing_row_failed",
+			expect(warn).not.toHaveBeenCalled();
+			expect(info).toHaveBeenCalledExactlyOnceWith({
+				event: "request_auto_filing_row_pending",
 				organizationId: owner.organizationId,
 				requestId: malformed!.id,
-				exception: { type: "SyntaxError" },
+				reason: "Novel container brief was invalid",
 			});
 		} finally {
 			warn.mockRestore();
+			info.mockRestore();
 		}
+		// The refused row is not chosen again on the second pass.
 		expect(chooseProject).toHaveBeenCalledTimes(2);
+		expect(
+			(await listRequestFilings(db, owner)).find(
+				({ targetId }) => targetId === malformed!.id,
+			)?.metadata,
+		).toMatchObject({
+			pending: true,
+			projectId: null,
+			reason: "Left unfiled: Novel container brief was invalid.",
+		});
 		expect(
 			JSON.parse(chooseProject.mock.calls[0]![0].context).request.text,
 		).toBe(malformedRequest);
@@ -218,7 +235,15 @@ describe("automatic filing", () => {
 			actionable: true,
 		});
 		await autoFileRequests(db, model, { ...owner, now });
-		expect(await listRequestFilings(db, owner)).toEqual([]);
+		expect(await listRequestFilings(db, owner)).toMatchObject([
+			{
+				metadata: {
+					pending: true,
+					projectId: null,
+					reason: "Left unfiled: Unknown filing project.",
+				},
+			},
+		]);
 		expect((await listAgentSessionRequests(db, owner))[0]).toMatchObject({
 			id: row.id,
 			projectId: null,
@@ -298,7 +323,9 @@ describe("automatic filing", () => {
 			});
 			await autoFileRequests(db, model, { ...owner, now });
 			if (["foreign", "conflicting"].includes(scenario)) {
-				expect(await listRequestFilings(db, owner)).toEqual([]);
+				expect(await listRequestFilings(db, owner)).toMatchObject([
+					{ metadata: { pending: true, projectId: null, workItemId: null } },
+				]);
 				expect((await listAgentSessionRequests(db, owner))[0]).toMatchObject({
 					id: row.id,
 					projectId: null,

@@ -81,7 +81,7 @@ export async function processRequestFilingQueue(
 		}),
 		owner.organizationId,
 	);
-	const { inventoryTruncated } = await autoFileRequests(
+	const { inventoryTruncated, failed } = await autoFileRequests(
 		db,
 		model,
 		{
@@ -95,8 +95,10 @@ export async function processRequestFilingQueue(
 	const { materializeFilingReviews } =
 		await import("./decision-filing-reviews");
 	await materializeFilingReviews(db, owner);
+	// A failed row stays unfiled; the next captured request retries it rather
+	// than this pass re-enqueueing itself in a tight loop.
 	if (
-		(!inventoryTruncated && (await hasUnfiledRequests(db, owner))) ||
+		(!inventoryTruncated && !failed && (await hasUnfiledRequests(db, owner))) ||
 		(await pendingFilingLessons(db, owner)).length
 	)
 		await enqueueRequestFiling(env, owner);
