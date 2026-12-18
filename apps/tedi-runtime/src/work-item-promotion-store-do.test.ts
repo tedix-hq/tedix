@@ -63,11 +63,25 @@ try {
 	for (let i = 0; i < 17; i++) await promote(`run-${i + 2}`, `new-${i}`, i);
 	assert.equal(creates, 20);
 	assert.equal((await promote("overflow", "another-session", 50)).deferred, 1);
-	now += 24 * 60 * 60 * 1000 + 1;
+	now += 24 * 60 * 60 * 1000;
 	assert.equal((await promote("next-day", "next-session", 51)).promoted, 1);
+	assert.deepEqual(
+		db
+			.query(
+				`SELECT ts, COUNT(*) AS count FROM work_item_promotion_reservations
+				GROUP BY ts ORDER BY ts`,
+			)
+			.all(),
+		[
+			{ ts: now - 24 * 60 * 60 * 1000, count: 17 },
+			{ ts: now, count: 1 },
+		],
+	);
+	store = new DoWorkItemPromotionStore(runner);
 	assert.equal((await promote("run-1", "old-run", 52)).deferred, 1);
 
 	// Uncertain writes consume reservations even when no dedup ref was saved.
+	now += 1;
 	failCreate = true;
 	for (let i = 0; i < 6; i++)
 		await promote("failing-run", "failure-session", i);

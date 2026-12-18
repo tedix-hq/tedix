@@ -28,6 +28,7 @@ export class DoWorkItemPromotionStore implements WorkItemPromotionStore {
 	/** Rolling window for the per-session promotion cap (default 1 hour). */
 	private readonly sessionWindowMs: number;
 	private schemaReady = false;
+	private reservationSchemaReady = false;
 
 	constructor(
 		runner: DoSqlRunner,
@@ -120,14 +121,8 @@ export class DoWorkItemPromotionStore implements WorkItemPromotionStore {
 		return rows[0]?.c ?? 0;
 	}
 
-	/** Three attempts per run and twenty per rolling day, shared by all sessions.
-	 * Keep reservations separate from evictable dedup rows and retain uncertain
-	 * RPC attempts: a timeout does not prove that Work creation failed.
-	 */
-	async reservePromotion(
-		runId: string,
-		idempotencyKey: string,
-	): Promise<boolean> {
+	private ensureReservationSchema(): void {
+		if (this.reservationSchemaReady) return;
 		this.runner.sql`
 			CREATE TABLE IF NOT EXISTS work_item_promotion_reservations (
 				idempotency_key TEXT PRIMARY KEY,
@@ -135,14 +130,48 @@ export class DoWorkItemPromotionStore implements WorkItemPromotionStore {
 				ts INTEGER NOT NULL
 			)
 		`;
+		this.runner.sql`
+			CREATE TABLE IF NOT EXISTS work_item_promotion_expired_run_counts (
+				run_id TEXT PRIMARY KEY,
+				reservation_count INTEGER NOT NULL
+			)
+		`;
+		// Roll each expired reservation into its lifetime run total atomically
+		// with deletion, so pruning never gives an old run extra slots.
+		this.runner.sql`
+			CREATE TRIGGER IF NOT EXISTS tally_expired_work_item_promotion
+			AFTER DELETE ON work_item_promotion_reservations
+			BEGIN
+				INSERT INTO work_item_promotion_expired_run_counts (run_id, reservation_count)
+				VALUES (OLD.run_id, 1)
+				ON CONFLICT (run_id) DO UPDATE SET reservation_count = reservation_count + 1;
+			END
+		`;
+		this.reservationSchemaReady = true;
+	}
+
+	/** Three attempts per run and twenty per rolling day, shared by all sessions.
+	 * Keep reservations separate from evictable dedup rows and count uncertain
+	 * RPC attempts: a timeout does not prove that Work creation failed.
+	 */
+	async reservePromotion(
+		runId: string,
+		idempotencyKey: string,
+	): Promise<boolean> {
+		this.ensureReservationSchema();
 		const now = Date.now();
 		const since = now - 24 * 60 * 60 * 1000;
+		this.runner.sql`
+			DELETE FROM work_item_promotion_reservations WHERE ts < ${since}
+		`;
 		const rows = this.runner.sql<{ idempotency_key: string }>`
 			INSERT OR IGNORE INTO work_item_promotion_reservations
 				(idempotency_key, run_id, ts)
 			SELECT ${idempotencyKey}, ${runId}, ${now}
 			WHERE (SELECT COUNT(*) FROM work_item_promotion_reservations
-				WHERE run_id = ${runId}) < 3
+				WHERE run_id = ${runId})
+				+ COALESCE((SELECT reservation_count FROM work_item_promotion_expired_run_counts
+					WHERE run_id = ${runId}), 0) < 3
 			AND (SELECT COUNT(*) FROM work_item_promotion_reservations
 				WHERE ts >= ${since}) < 20
 			RETURNING idempotency_key
