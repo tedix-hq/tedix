@@ -5,7 +5,8 @@ import {
 	BUDGET_PAUSE_MS,
 	buildCronBudgetSuppression,
 	cronSuppressionReason,
-	recordMonthlyLimitPause,
+	INACTIVE_ENTITLEMENT_PAUSE_MS,
+	recordBudgetPause,
 	shouldSuppressCronForBudget,
 } from "./cron-budget-control";
 import { tediLogRef } from "./turn-trigger";
@@ -53,10 +54,10 @@ assert.equal(
 	"a transient runtime fault never suppresses scheduled work",
 );
 
-// Only a monthly limit pauses the tedi; a member's own cap does not.
+// A monthly limit pauses the tedi; a member's own cap does not.
 {
 	const { kv } = memoryStorage();
-	recordMonthlyLimitPause(
+	recordBudgetPause(
 		kv,
 		new BillingAdmissionError(
 			"member_monthly_credit_cap_reached",
@@ -65,8 +66,8 @@ assert.equal(
 		now,
 	);
 	assert.equal(activeBudgetPause(kv, now), null);
-	recordMonthlyLimitPause(kv, new Error(reason), now);
-	recordMonthlyLimitPause(kv, new Error(reason), now + 60_000);
+	recordBudgetPause(kv, new Error(reason), now);
+	recordBudgetPause(kv, new Error(reason), now + 60_000);
 	assert.equal(
 		activeBudgetPause(kv, now + 60_000)?.resetAtMs,
 		now + BUDGET_PAUSE_MS,
@@ -213,4 +214,73 @@ assert.equal(
 			tediRef: tediLogRef(tediId),
 		})),
 	);
+}
+
+// An inactive subscription pauses this tedi's wakes at once and past the next
+// hourly fire, so they stop failing on the hour; a person's completed turn
+// lifts the pause.
+{
+	const impl: string[] = [];
+	const logs: unknown[] = [];
+	let inactive = true;
+	const inactiveReason =
+		"Inference blocked by billing policy: entitlement_inactive";
+	const agent = tediDo({
+		env: {},
+		ctx: { storage: memoryStorage() },
+		state: { tediId: "tedi-1", orgId: "org-1" },
+		facetWorkflowTurns: { run: (_id: string, run: () => unknown) => run() },
+		keepAliveWhile: (run: () => unknown) => run(),
+		async ensureIdentity() {},
+		async acceptRuntimeTurn() {},
+		sessionRepo: { findTurnByIdempotencyKey: () => null },
+		async runFacetWorkflowTurnImpl(input: { runId: string }) {
+			impl.push(input.runId);
+			if (!inactive)
+				return { text: "Done.", stopReason: "stop", toolCalls: [] };
+			throw new BillingAdmissionError("entitlement_inactive", inactiveReason);
+		},
+	});
+	const turn = (runId: string, person = false) => ({
+		runId,
+		sessionKey: person ? "agent:main:main" : "commitments:tedi-1",
+		userText: "An existing commitment changed.",
+		userTs: 1,
+		conversationId: "tedi-1:commitments",
+		clientRequestId: runId,
+		...(person ? { actingUserId: "user-1" } : {}),
+	});
+	const kv = agent.ctx.storage.kv;
+	const originalNow = Date.now;
+	const originalWarn = console.warn;
+	const originalError = console.error;
+	let clock = now;
+	Date.now = () => clock;
+	console.warn = (entry: unknown) => logs.push(entry);
+	console.error = (entry: unknown) => logs.push(entry);
+	try {
+		await assert.rejects(
+			agent.runFacetWorkflowTurn(turn("wake-1")),
+			/entitlement_inactive/,
+		);
+		assert.equal(
+			activeBudgetPause(kv, clock)?.resetAtMs,
+			now + INACTIVE_ENTITLEMENT_PAUSE_MS,
+		);
+		clock = now + BUDGET_PAUSE_MS;
+		await assert.rejects(
+			agent.runFacetWorkflowTurn(turn("wake-2")),
+			/Paused until .* entitlement_inactive/,
+		);
+		inactive = false;
+		await agent.runFacetWorkflowTurn(turn("person-1", true));
+		assert.equal(activeBudgetPause(kv, clock), null);
+		await agent.runFacetWorkflowTurn(turn("wake-3"));
+	} finally {
+		Date.now = originalNow;
+		console.warn = originalWarn;
+		console.error = originalError;
+	}
+	assert.deepEqual(impl, ["wake-1", "person-1", "wake-3"]);
+	assert.deepEqual(logs, [], "a refused wake raises no failure alarm");
 }

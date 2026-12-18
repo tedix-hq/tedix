@@ -13,7 +13,7 @@ import { type FrameSink } from "./chat-stream-hub";
 import { resolveChatContext } from "./chat-stream-input";
 import { createToolInputProgress } from "./chat-tool-input-progress";
 import { computerWorkspaceScope } from "./computer-workspace-scope";
-import { recordMonthlyLimitPause } from "./cron-budget-control";
+import { recordBudgetPause } from "./cron-budget-control";
 import { type FacetBudgetStopReason } from "./conversation-facet";
 import type { AgentTediDO } from "./do";
 import type { ActiveTurnBinding } from "./runtime-state";
@@ -475,7 +475,7 @@ export const runtimeChannels = {
 						trigger: "person",
 						tediRef: tediLogRef(this.state.tediId),
 					});
-					recordMonthlyLimitPause(this.ctx.storage.kv, err, Date.now());
+					recordBudgetPause(this.ctx.storage.kv, err, Date.now());
 				}
 				// Keep the failure observable without logging session or provider text.
 				logTediRuntimeFailure("tedi.runtime.stream_turn_failed", err, "error");

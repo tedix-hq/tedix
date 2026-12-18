@@ -39,7 +39,8 @@ const MODEL_POLICY_TTL_MS = 10 * 60_000;
 export const parentTurnModels = {
 	/**
 	 * Whether scheduled turns are paused after a billing-policy denial. The
-	 * marker is durable across hibernation and lapses after `BUDGET_PAUSE_MS`,
+	 * marker is durable across hibernation and lapses after `BUDGET_PAUSE_MS`
+	 * (`INACTIVE_ENTITLEMENT_PAUSE_MS` for an inactive subscription),
 	 * or as soon as the credit check finds a monthly limit's credits restored.
 	 */
 	async cronBudgetSuppression(

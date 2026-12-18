@@ -25,7 +25,8 @@ import {
 	claimBudgetStopLog,
 	CRON_BUDGET_SUPPRESSION_STORAGE_KEY,
 	isMonthlyLimitPause,
-	recordMonthlyLimitPause,
+	liftInactiveEntitlementPause,
+	recordBudgetPause,
 } from "./cron-budget-control";
 import {
 	billingPolicyDeniedWorkflowResult,
@@ -237,7 +238,7 @@ export const facetWorkflowTurns = {
 									)
 								: null;
 					if (refusal) {
-						recordMonthlyLimitPause(kv, refusal, Date.now());
+						recordBudgetPause(kv, refusal, Date.now());
 						logBudgetRefusal(kv, refusal, origin);
 						throw refusal;
 					}
@@ -247,7 +248,7 @@ export const facetWorkflowTurns = {
 						? new ComputerWorkflowContinuation(this.ctx.storage)
 						: null;
 				try {
-					return await withDelegatedWorkLease<FacetWorkflowTurnResult>(
+					const result = await withDelegatedWorkLease<FacetWorkflowTurnResult>(
 						input,
 						{
 							storage: this.ctx.storage,
@@ -304,8 +305,11 @@ export const facetWorkflowTurns = {
 								},
 							),
 					);
+					if (origin.trigger === "person")
+						liftInactiveEntitlementPause(this.ctx.storage.kv, Date.now());
+					return result;
 				} catch (error) {
-					recordMonthlyLimitPause(this.ctx.storage.kv, error, Date.now());
+					recordBudgetPause(this.ctx.storage.kv, error, Date.now());
 					logBudgetRefusal(this.ctx.storage.kv, error, origin);
 					throw error;
 				}

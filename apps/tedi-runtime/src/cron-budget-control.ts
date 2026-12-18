@@ -15,6 +15,15 @@ export const CRON_BUDGET_SUPPRESSION_STORAGE_KEY =
 export const BUDGET_PAUSE_MS = 60 * 60 * 1000;
 
 /**
+ * How long an inactive subscription pauses them. It outlasts an hourly
+ * schedule, so an inactive organization's tedis refuse one turn a day
+ * instead of one each hour. A person's completed Workflow turn lifts it.
+ */
+export const INACTIVE_ENTITLEMENT_PAUSE_MS = 24 * 60 * 60 * 1000;
+
+const INACTIVE_ENTITLEMENT = "entitlement_inactive";
+
+/**
  * A durable pause on turns no person started, after a billing-policy denial
  * (credits used up, inactive subscription, ...). Provider admission against
  * the monthly credit pool stays the real gate.
@@ -33,7 +42,11 @@ export function buildCronBudgetSuppression(
 	reason: string,
 	nowMs: number,
 ): CronBudgetSuppression {
-	return { resetAtMs: nowMs + BUDGET_PAUSE_MS, reason };
+	const pauseMs =
+		pauseCode(reason) === INACTIVE_ENTITLEMENT
+			? INACTIVE_ENTITLEMENT_PAUSE_MS
+			: BUDGET_PAUSE_MS;
+	return { resetAtMs: nowMs + pauseMs, reason };
 }
 
 export function shouldSuppressCronForBudget(
@@ -51,6 +64,7 @@ export function shouldSuppressCronForBudget(
 interface PauseKv {
 	get<T>(key: string): T | undefined;
 	put(key: string, value: unknown): void;
+	delete(key: string): boolean;
 }
 
 /** Denials that refuse every turn of this tedi until the month renews. */
@@ -59,19 +73,31 @@ const MONTHLY_LIMIT_CODES: ReadonlySet<string> = new Set([
 	"tedi_monthly_credit_cap_reached",
 ]);
 
+function pauseCode(reason: string): string | undefined {
+	return /billing policy: ([a-z_]+)/.exec(reason)?.[1];
+}
+
 /**
  * Pause this tedi's turns no person started after any turn, a person's
- * included, met the organization's or the tedi's monthly credit limit. A
- * member's own cap or a Work budget does not pause other turns. Synchronous,
- * so a wake that overlaps this one already sees the pause.
+ * included, met the organization's or the tedi's monthly credit limit, or
+ * found the organization's subscription inactive. A member's own cap or a
+ * Work budget does not pause other turns. Synchronous, so a wake that
+ * overlaps this one already sees the pause.
  */
-export function recordMonthlyLimitPause(
+export function recordBudgetPause(
 	kv: PauseKv,
 	error: unknown,
 	nowMs: number,
 ): void {
 	const denied = billingPolicyDeniedWorkflowResult(error);
-	if (!denied || !MONTHLY_LIMIT_CODES.has(denied.billingCode)) return;
+	if (
+		!denied ||
+		!(
+			MONTHLY_LIMIT_CODES.has(denied.billingCode) ||
+			denied.billingCode === INACTIVE_ENTITLEMENT
+		)
+	)
+		return;
 	// An active pause keeps its expiry so the next turn re-checks on time.
 	if (activeBudgetPause(kv, nowMs)) return;
 	try {
@@ -105,8 +131,22 @@ export function activeBudgetPause(
  * their pause until it lapses.
  */
 export function isMonthlyLimitPause(pause: CronBudgetSuppression): boolean {
-	const code = /billing policy: ([a-z_]+)/.exec(pause.reason)?.[1];
+	const code = pauseCode(pause.reason);
 	return code !== undefined && MONTHLY_LIMIT_CODES.has(code);
+}
+
+/**
+ * Lift an inactive-subscription pause after a person's Workflow turn
+ * completed, which the subscription had to admit. The turn credit check cannot confirm it.
+ */
+export function liftInactiveEntitlementPause(kv: PauseKv, nowMs: number): void {
+	const pause = activeBudgetPause(kv, nowMs);
+	if (!pause || pauseCode(pause.reason) !== INACTIVE_ENTITLEMENT) return;
+	try {
+		kv.delete(CRON_BUDGET_SUPPRESSION_STORAGE_KEY);
+	} catch {
+		// The pause still lapses on its own.
+	}
 }
 
 const BUDGET_STOP_LOGGED_STORAGE_KEY = "governance:budget-stop-logged-at";
