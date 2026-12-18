@@ -5,6 +5,26 @@ import {
 } from "@tedix/api-contract/schemas/chat-attachments";
 import type { TediMessageAttachment } from "@tedix/api-contract/schemas/cognitive-runtime";
 
+const BYTES_PER_MIB = 1024 ** 2;
+const CHAT_ATTACHMENT_LIMIT = `${CHAT_ATTACHMENT_MAX_BYTES / BYTES_PER_MIB} MiB`;
+const IMAGE_MAX_BYTES_BEFORE_RESIZING = 25 * CHAT_ATTACHMENT_MAX_BYTES;
+
+function attachmentByteLength(attachment: TediMessageAttachment): number {
+	if (attachment.size !== undefined) return attachment.size;
+	if (
+		attachment.type !== "file" ||
+		attachment.content.startsWith(CHAT_ATTACHMENT_REF_PREFIX)
+	)
+		return 0;
+
+	// The composer sends data URLs; count the decoded bytes, excluding padding.
+	const base64 = /^data:[^;,]+;base64,([A-Za-z0-9+/]*)={0,2}$/.exec(
+		attachment.content,
+	)?.[1];
+	if (base64 !== undefined) return Math.floor((base64.length * 3) / 4);
+	return new TextEncoder().encode(attachment.content).byteLength;
+}
+
 /** Upload bytes over HTTP before enqueue; content-addressed handles make retries idempotent. */
 export async function uploadChatAttachments(
 	attachments: TediMessageAttachment[] | undefined,
@@ -12,13 +32,15 @@ export async function uploadChatAttachments(
 ) {
 	if (!attachments?.length) return attachments;
 	if (attachments.length > CHAT_ATTACHMENT_MAX_COUNT)
-		throw new Error("Attach at most five files.");
+		throw new Error(`Attach at most ${CHAT_ATTACHMENT_MAX_COUNT} files.`);
 	const total = attachments.reduce(
-		(sum, attachment) => sum + (attachment.size ?? 0),
+		(sum, attachment) => sum + attachmentByteLength(attachment),
 		0,
 	);
 	if (total > CHAT_ATTACHMENT_MAX_BYTES)
-		throw new Error("Attachments must total at most 1 MiB per message.");
+		throw new Error(
+			`Attachments must total at most ${CHAT_ATTACHMENT_LIMIT} per message.`,
+		);
 	return Promise.all(
 		attachments.map((attachment) =>
 			attachment.type === "audio" ||
@@ -54,12 +76,14 @@ export async function prepareChatAttachment(
 			throw new Error("Attach a PNG, JPEG, WebP, PDF, or UTF-8 text file.");
 		if (file.size > CHAT_ATTACHMENT_MAX_BYTES)
 			throw new Error(
-				`${file.name} exceeds the 1 MiB chat limit. Choose a smaller file or split it into separate messages.`,
+				`${file.name} exceeds the ${CHAT_ATTACHMENT_LIMIT} chat limit. Choose a smaller file or split it into separate messages.`,
 			);
 		return { blob: file, mimeType };
 	}
-	if (file.size > 25 * CHAT_ATTACHMENT_MAX_BYTES)
-		throw new Error("Images must be at most 25 MiB before resizing.");
+	if (file.size > IMAGE_MAX_BYTES_BEFORE_RESIZING)
+		throw new Error(
+			`Images must be at most ${IMAGE_MAX_BYTES_BEFORE_RESIZING / BYTES_PER_MIB} MiB before resizing.`,
+		);
 	if (
 		["image/png", "image/jpeg", "image/webp"].includes(mimeType) &&
 		file.size <= CHAT_ATTACHMENT_MAX_BYTES
@@ -84,7 +108,7 @@ export async function prepareChatAttachment(
 		);
 		if (blob.size > CHAT_ATTACHMENT_MAX_BYTES)
 			throw new Error(
-				"Image is still larger than 1 MiB after resizing. Choose a smaller image.",
+				`Image is still larger than ${CHAT_ATTACHMENT_LIMIT} after resizing. Choose a smaller image.`,
 			);
 		return { blob, mimeType: blob.type };
 	} finally {
