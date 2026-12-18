@@ -1,3 +1,4 @@
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { z } from "zod";
 import type { ProviderAdapter, ProviderFetch } from "./types";
 import { requireProviderResponse } from "./types";
@@ -26,8 +27,8 @@ export function microsoftCalendarAdapter(
 					},
 				),
 			);
-			const calendar = (await result.json()) as { id?: string };
-			if (calendar.id !== subscription.resourceKey)
+			const calendar: unknown = await result.json().catch(() => null);
+			if (!isRecord(calendar) || calendar.id !== subscription.resourceKey)
 				throw new Error("Selected calendar unavailable");
 		},
 		async register(token, _subscription, _channelId, secret, callback) {
@@ -51,7 +52,9 @@ export function microsoftCalendarAdapter(
 					}),
 				}),
 			);
-			const parsed = subscriptionResponse.safeParse(await response.json());
+			const parsed = subscriptionResponse.safeParse(
+				await response.json().catch(() => null),
+			);
 			if (
 				!parsed.success ||
 				Date.parse(parsed.data.expirationDateTime) <= Date.now()

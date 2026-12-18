@@ -17,3 +17,30 @@ it("validates selected calendar before standing monitoring", async () => {
 		} as Subscription),
 	).rejects.toThrow("Selected calendar unavailable");
 });
+
+it.each([
+	{ body: "null", contentType: "application/json" },
+	{ body: "<html>Service unavailable</html>", contentType: "text/html" },
+])(
+	"reports adapter errors for a 200 $contentType response",
+	async ({ body, contentType }) => {
+		const request = vi.fn(async () => {
+			return new Response(body, { headers: { "Content-Type": contentType } });
+		});
+		const adapter = microsoftCalendarAdapter(request);
+		const subscription = { resourceKey: "calendar-id" } as Subscription;
+
+		await expect(
+			adapter.validateResource("vault", subscription),
+		).rejects.toThrow("Selected calendar unavailable");
+		await expect(
+			adapter.register(
+				"vault",
+				subscription,
+				"channel",
+				"secret",
+				"https://example.com/webhook",
+			),
+		).rejects.toThrow("Invalid Graph subscription response");
+	},
+);
