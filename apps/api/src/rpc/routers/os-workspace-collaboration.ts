@@ -1,28 +1,12 @@
-import { loadAppRuntimeRevision } from "../../services/os-app-runtime-code";
-import { mergeBlueprintApp } from "../../services/os-blueprint-upgrade";
 import { requireSavableText } from "../../lib/savable-text";
-import { validateAppSource } from "../../services/os-app-validation";
 import {
 	appDraftCatchUpHooks,
 	closeAppDraft,
 } from "../../services/os-app-draft-lifecycle";
-import { requireWorkspaceCollaboratorAccess } from "../../services/workspace-collaborator-access";
-import { resolveOsWorkspacePrincipal } from "../../services/os-workspace-visibility";
-import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access";
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
-import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { parseStoredOsBlueprintDefinition } from "@tedix/api-contract/schemas/os-blueprint-definition";
 import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
-import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
-import { OsOutputContentInputSchema } from "@tedix/api-contract/schemas/os-output-content";
-import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
-import {
-	getOsBlueprint,
-	getOsBlueprintRevision,
-} from "@tedix/db/queries/os-workspaces/blueprints";
 import { hasAppConflictMarkers } from "@tedix/api-contract/utils/app-draft-merge";
-import { isAppRuntimeManifest } from "@tedix/api-contract/utils/app-runtime";
 import { listAnalyticsOrganizationMembers } from "@tedix/db/queries/analytics-hydration";
 import { listExternalAgentPrincipalsByIds } from "@tedix/db/queries/external-agent-identity/principals";
 import { listTediDisplayNamesByIds } from "@tedix/db/queries/tedi-roster";
@@ -32,7 +16,6 @@ import {
 } from "@tedix/db/queries/os-workspaces/collaboration-catch-up";
 import {
 	createOsCollaborationProposal,
-	getOsCollaborationProposal,
 	listOsCollaborationProposals,
 	updateOsCollaborationProposalPreview,
 } from "@tedix/db/queries/os-workspaces/collaboration";
@@ -56,7 +39,7 @@ import {
 	mapOsOutputRow,
 } from "../../services/os-output-library";
 import { requireOrgId } from "../org-scope";
-import { AUTHZ, hasRequiredScope } from "../orpc-authorization";
+import { AUTHZ } from "../orpc-authorization";
 import {
 	type BaseContext,
 	createError,
@@ -81,90 +64,17 @@ import {
 	requireWorkspace,
 } from "./workspace-guards";
 import { revisionConflict } from "./workspace-errors";
+import { resolveBlueprintAppUpdate } from "./workspace-blueprint-app-update";
+import { validateProposalContent } from "./workspace-collaboration-content";
+import {
+	requireAppDraftBuilder,
+	requireCollaborationProposal,
+} from "./workspace-collaboration-guards";
 
 const os = implement(osWorkspacesContract).$context<BaseContext>();
 const authed = os.use(withAuth).use(osAudit(OS_WORKSPACES_AUDIT));
 const readOs = authed.use(AUTHZ.osRead);
 const authorOs = authed.use(AUTHZ.osAuthor);
-
-async function requireCollaborationProposal(
-	context: BaseContext,
-	proposalId: string,
-): Promise<OsCollaborationProposalRow> {
-	const organizationId = requireOrgId(context);
-	const proposal = await getOsCollaborationProposal(queryDb(context), {
-		organizationId,
-		proposalId,
-	});
-	if (!proposal) {
-		throw createError(
-			ErrorCodes.NOT_FOUND,
-			"OS collaboration proposal not found",
-		);
-	}
-	// A proposal in a private workspace is as private as the workspace.
-	await requireWorkspace(context, proposal.workspaceId);
-	return proposal;
-}
-
-async function validateProposalContent(
-	context: BaseContext,
-	proposal: Pick<
-		OsCollaborationProposalRow,
-		"documentType" | "documentId" | "workspaceId"
-	>,
-	content: JsonValue,
-): Promise<unknown> {
-	requireSavableText({ content });
-	if (proposal.documentType === "gadget") {
-		await requireGadget(context, proposal.workspaceId, proposal.documentId);
-		// A runtime app's draft carries its files beside the manifest; every
-		// other app proposes a bare manifest. The two shapes never mix.
-		const isDraft =
-			typeof content === "object" &&
-			content !== null &&
-			!Array.isArray(content) &&
-			"manifest" in content &&
-			"files" in content;
-		const draft = isDraft
-			? OsAppDraftContentSchema.parse(content)
-			: { manifest: OsGadgetManifestSchema.parse(content), files: undefined };
-		// The blueprint release pin is set only by createBlueprintAppUpdate,
-		// never taken from client content.
-		if ("sourceBlueprintRevisionId" in draft)
-			delete draft.sourceBlueprintRevisionId;
-		if ("conflictingPaths" in draft) delete draft.conflictingPaths;
-		if (isAppRuntimeManifest(draft.manifest) !== Boolean(draft.files)) {
-			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				draft.files
-					? "Only a runtime app (entry tedix:runtime/v1) proposes files"
-					: "A runtime app proposal carries its files beside the manifest",
-			);
-		}
-		if (draft.files)
-			await validateAppSource(
-				context.env,
-				draft.files,
-				draft.manifest.config?.compatibilityDate,
-			);
-		return draft.files ? draft : draft.manifest;
-	}
-	const output = await requireOutput(context, proposal.documentId);
-	if (output.workspaceId !== proposal.workspaceId) {
-		throw createError(ErrorCodes.NOT_FOUND, "OS output not found in workspace");
-	}
-	// Proposal bodies are drafts; they take the stored shape when a proposal
-	// is accepted into a revision.
-	const parsed = OsOutputContentInputSchema.parse(content);
-	if (parsed.kind !== output.kind) {
-		throw createError(
-			ErrorCodes.BAD_REQUEST,
-			`Proposal body is ${parsed.kind} but the output is ${output.kind}`,
-		);
-	}
-	return canonicalizeOutputContent(parsed);
-}
 
 const collaborationList = readOs.collaboration.list.handler(
 	async ({ input, context }) => {
@@ -366,41 +276,6 @@ const collaborationUpdatePreview = authorOs.collaboration.updatePreview.handler(
 	},
 );
 
-async function appDraftRole(context: BaseContext, workspaceId: string) {
-	if (context.authType === "user") {
-		const access = await requireWorkspaceCollaboratorAccess(
-			context,
-			workspaceId,
-			"app.connect",
-		);
-		return access.role;
-	}
-	const principal = await resolveOsWorkspacePrincipal(context);
-	return principal
-		? readWorkspaceRuntimeRole(
-				queryDb(context),
-				{ organizationId: requireOrgId(context), workspaceId },
-				principal,
-			)
-		: null;
-}
-
-async function requireAppDraftBuilder(
-	context: BaseContext,
-	proposal: OsCollaborationProposalRow,
-) {
-	if (
-		proposal.documentType !== "gadget" ||
-		!OsAppDraftContentSchema.safeParse(JSON.parse(proposal.content)).success
-	)
-		return;
-	if ((await appDraftRole(context, proposal.workspaceId)) !== "build")
-		throw createError(
-			ErrorCodes.FORBIDDEN,
-			"App draft decisions require build access",
-		);
-}
-
 type CollaborationDecisionInput = Parameters<
 	Parameters<typeof authorOs.collaboration.accept.handler>[0]
 >[0]["input"];
@@ -578,80 +453,6 @@ const collaborationMerge = authorOs.collaboration.merge.handler(
 		};
 	},
 );
-
-async function resolveBlueprintAppUpdate(
-	context: BaseContext,
-	input: { workspaceId: string; gadgetId: string },
-) {
-	if (!hasRequiredScope(context, "apps:write")) return null;
-	const [workspace, gadget] = await Promise.all([
-		requireWorkspace(context, input.workspaceId),
-		requireGadget(context, input.workspaceId, input.gadgetId),
-	]);
-	if (
-		!workspace.sourceBlueprintId ||
-		!gadget.sourceBlueprintRevisionId ||
-		!gadget.currentRevisionId ||
-		gadget.status !== "active"
-	)
-		return null;
-	if ((await appDraftRole(context, workspace.id)) !== "build") return null;
-
-	const organizationId = workspace.organizationId;
-	const db = queryDb(context);
-	const blueprint = await getOsBlueprint(db, {
-		organizationId,
-		blueprintId: workspace.sourceBlueprintId,
-	});
-	if (!blueprint?.currentRevisionId || blueprint.status !== "published")
-		return null;
-	const [installed, release] = await Promise.all([
-		getOsBlueprintRevision(db, {
-			organizationId,
-			revisionId: gadget.sourceBlueprintRevisionId,
-		}),
-		getOsBlueprintRevision(db, {
-			organizationId,
-			revisionId: blueprint.currentRevisionId,
-		}),
-	]);
-	if (
-		!release?.publishedAt ||
-		release.blueprintId !== blueprint.id ||
-		release.id === gadget.sourceBlueprintRevisionId ||
-		(installed && installed.blueprintId !== blueprint.id) ||
-		release.revision <=
-			(installed?.revision ?? workspace.sourceBlueprintRevisionNumber ?? 0)
-	)
-		return null;
-
-	const next = parseStoredOsBlueprintDefinition(
-		release.definition,
-	).gadgets.find((app) => app.name === gadget.name);
-	if (!next?.files) return null;
-	const current = await loadAppRuntimeRevision(
-		db,
-		{ organizationId, gadgetId: gadget.id },
-		gadget.currentRevisionId,
-	);
-	const base =
-		installed &&
-		parseStoredOsBlueprintDefinition(installed.definition).gadgets.find(
-			(app) => app.name === gadget.name,
-		);
-	const target = {
-		releaseId: release.id,
-		appRevisionId: gadget.currentRevisionId,
-	};
-	const replacement = { manifest: next.manifest, files: next.files };
-	if (!base?.files) return { target, replacement, merge: null, organizationId };
-	const merge = mergeBlueprintApp(
-		{ manifest: base.manifest, files: base.files },
-		current,
-		replacement,
-	);
-	return merge.changed ? { target, replacement, merge, organizationId } : null;
-}
 
 const previewBlueprintAppUpdate =
 	authorOs.collaboration.previewBlueprintAppUpdate.handler(
