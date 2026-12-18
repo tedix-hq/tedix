@@ -365,35 +365,42 @@ async function collectNewEvents(
 /**
  * Poll every subscription once (draining `hasMore` up to a bound) and return
  * new events in order plus the shortest next interval the server asked for.
+ * A failed subscription leaves the events from successful pages deliverable.
  */
 export async function pollOnce(
 	client: EventPollClient,
 	subscriptions: ChannelSubscription[],
 	seen: Set<string>,
 	signal?: AbortSignal,
-): Promise<{ events: ChannelEvent[]; nextPollMs: number }> {
+): Promise<{ events: ChannelEvent[]; nextPollMs: number; failure?: string }> {
 	const events: ChannelEvent[] = [];
 	let nextPollMs = Number.POSITIVE_INFINITY;
+	let failure: string | undefined;
 	for (const subscription of subscriptions) {
-		for (let page = 0; page < MAX_PAGES_PER_TICK; page++) {
-			const result = pollPage(
-				await client.rawRequest(
-					"events/poll",
-					{
-						name: subscription.name,
-						arguments: subscription.arguments,
-						cursor: subscription.cursor,
-					},
-					signal ? { signal } : {},
-				),
-			);
-			const bootstrapping = subscription.cursor === null;
-			subscription.cursor = result.cursor;
-			nextPollMs = Math.min(nextPollMs, result.nextPollMs);
-			if (!bootstrapping) {
-				events.push(...(await collectNewEvents(client, seen, result.events)));
+		try {
+			for (let page = 0; page < MAX_PAGES_PER_TICK; page++) {
+				const result = pollPage(
+					await client.rawRequest(
+						"events/poll",
+						{
+							name: subscription.name,
+							arguments: subscription.arguments,
+							cursor: subscription.cursor,
+						},
+						signal ? { signal } : {},
+					),
+				);
+				const bootstrapping = subscription.cursor === null;
+				subscription.cursor = result.cursor;
+				nextPollMs = Math.min(nextPollMs, result.nextPollMs);
+				if (!bootstrapping) {
+					events.push(...(await collectNewEvents(client, seen, result.events)));
+				}
+				if (!result.hasMore) break;
 			}
-			if (!result.hasMore) break;
+		} catch (error) {
+			if (signal?.aborted) break;
+			failure ??= `${subscription.name}: ${error instanceof Error ? error.message : String(error)}`;
 		}
 	}
 	if (seen.size > 5_000) {
@@ -404,6 +411,7 @@ export async function pollOnce(
 	return {
 		events: events.sort((a, b) => a.timestamp.localeCompare(b.timestamp)),
 		nextPollMs: Number.isFinite(nextPollMs) ? nextPollMs : DEFAULT_POLL_MS,
+		failure,
 	};
 }
 
@@ -494,24 +502,25 @@ export async function* eventBatches(input: {
 	}
 	let failures = 0;
 	while (!input.signal.aborted) {
+		const { events, nextPollMs, failure } = await pollOnce(
+			input.client,
+			input.subscriptions,
+			input.seen,
+			input.signal,
+		);
+		if (input.signal.aborted) return;
+		if (events.length) yield events;
+
 		let waitMs: number;
-		try {
-			const { events, nextPollMs } = await pollOnce(
-				input.client,
-				input.subscriptions,
-				input.seen,
-				input.signal,
-			);
-			failures = 0;
-			if (events.length) yield events;
-			waitMs = Math.max(input.minPollMs ?? MIN_POLL_MS, nextPollMs);
-		} catch (error) {
-			if (input.signal.aborted) return;
+		if (failure !== undefined) {
 			failures++;
 			waitMs = Math.min(MAX_BACKOFF_MS, MIN_POLL_MS * 2 ** failures);
 			log(
-				`tedix channel: poll failed (${error instanceof Error ? error.message : String(error)}); retrying in ${Math.round(waitMs / 1000)}s`,
+				`tedix channel: poll failed (${failure}); retrying in ${Math.round(waitMs / 1000)}s`,
 			);
+		} else {
+			failures = 0;
+			waitMs = Math.max(input.minPollMs ?? MIN_POLL_MS, nextPollMs);
 		}
 		await sleep(waitMs, input.signal).catch(() => {});
 	}
