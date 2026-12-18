@@ -137,19 +137,11 @@ export async function reconcileCloudflareCredentialFinding(
 
 	const finding = probe.finding;
 	const isNew = previous?.status !== "open";
-	await recordAlertState(db, {
-		conditionKey: finding.conditionKey,
-		severity: "P1",
-		metricBucket: "1",
-		detail: finding.detail,
-		status: "open",
-		firstSeenAt: isNew ? nowIso : previous.firstSeenAt,
-		lastSeenAt: nowIso,
-		lastNotifiedAt: isNew ? nowIso : previous.lastNotifiedAt,
-		notifyCount: isNew ? 1 : previous.notifyCount,
-	});
-	if (isNew) {
-		await sendOpsAlert(env, {
+	// An open finding with no delivered alert is retried until a channel accepts it.
+	const needsAlert = isNew || !previous.lastNotifiedAt;
+	let delivered = false;
+	if (needsAlert) {
+		const sent = await sendOpsAlert(env, {
 			subject: "[Tedix Health] P1 · Cloudflare credential drift",
 			text: `NEW: ${finding.detail}\n\nNo secret values or provider response bodies are included in this finding.`,
 			emailRecipients: env.HEALTH_ALERT_EMAIL,
@@ -163,7 +155,20 @@ export async function reconcileCloudflareCredentialFinding(
 				lifecycle: "new",
 			},
 		});
+		delivered = sent.emailed || sent.webhookPosted;
 	}
+	const priorNotifyCount = isNew ? 0 : previous.notifyCount;
+	await recordAlertState(db, {
+		conditionKey: finding.conditionKey,
+		severity: "P1",
+		metricBucket: "1",
+		detail: finding.detail,
+		status: "open",
+		firstSeenAt: isNew ? nowIso : previous.firstSeenAt,
+		lastSeenAt: nowIso,
+		lastNotifiedAt: delivered ? nowIso : isNew ? null : previous.lastNotifiedAt,
+		notifyCount: delivered ? priorNotifyCount + 1 : priorNotifyCount,
+	});
 	const logFinding = isNew ? console.warn : console.log;
 	logFinding(
 		JSON.stringify({

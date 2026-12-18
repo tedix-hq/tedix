@@ -1,9 +1,26 @@
-import { describe, expect, it } from "vite-plus/test";
+import type { DbClient } from "@tedix/db/client";
+import {
+	getAlertState,
+	recordAlertState,
+} from "@tedix/db/queries/ops-alert-state";
+import type { OpsAlertStateRow } from "@tedix/db/schema/ops-alert-state";
+import { describe, expect, it, vi } from "vite-plus/test";
 import type { GatewayIngestionResult } from "../jobs/gateway-cost-ingestion";
 import {
 	classifyCloudflareCredentialProbe,
 	CLOUDFLARE_CREDENTIAL_REMEDIATION_URL,
+	reconcileCloudflareCredentialFinding,
 } from "./cloudflare-credential-health";
+import { sendOpsAlert } from "./ops-alert-egress";
+
+vi.mock("@tedix/db/queries/ops-alert-state", () => ({
+	getAlertState: vi.fn(),
+	markAlertsResolved: vi.fn(),
+	recordAlertState: vi.fn(),
+}));
+vi.mock("./ops-alert-egress", () => ({
+	sendOpsAlert: vi.fn(),
+}));
 
 function result(
 	gatewayId: GatewayIngestionResult["gatewayId"],
@@ -33,5 +50,33 @@ describe("Cloudflare credential health", () => {
 		if (probe.status !== "firing") throw new Error("expected finding");
 		expect(probe.finding.detail).not.toContain("secret-value");
 		expect(probe.finding.detail).not.toContain("also-secret");
+	});
+
+	it("retries an undelivered alert on the next run", async () => {
+		let stored: OpsAlertStateRow | null = null;
+		vi.mocked(getAlertState).mockImplementation(async () => stored);
+		vi.mocked(recordAlertState).mockImplementation(async (_db, row) => {
+			stored = row as OpsAlertStateRow;
+		});
+		vi.mocked(sendOpsAlert)
+			.mockResolvedValueOnce({ emailed: false, webhookPosted: false })
+			.mockResolvedValueOnce({ emailed: false, webhookPosted: true });
+		const db = {} as DbClient;
+		const env = {} as CloudflareEnv;
+		const failing = [result("default", "9106: Authentication failed")];
+
+		await reconcileCloudflareCredentialFinding(db, env, failing, "T1");
+		expect(stored).toMatchObject({ lastNotifiedAt: null, notifyCount: 0 });
+
+		await reconcileCloudflareCredentialFinding(db, env, failing, "T2");
+		expect(sendOpsAlert).toHaveBeenCalledTimes(2);
+		expect(stored).toMatchObject({
+			firstSeenAt: "T1",
+			lastNotifiedAt: "T2",
+			notifyCount: 1,
+		});
+
+		await reconcileCloudflareCredentialFinding(db, env, failing, "T3");
+		expect(sendOpsAlert).toHaveBeenCalledTimes(2);
 	});
 });
