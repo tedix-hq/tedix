@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { test } from "bun:test";
 import {
 	McpInputRequiredError,
 	unwrapJsonRpcToolResult as unwrapToolResult,
 	stripCodeModeExecutionEnvelope,
 } from "@tedix/mcp-shared/tool-result";
+import { isToolNotFoundError } from "../src/mcp-bridge-errors";
 import {
 	buildCodeModeCallSource,
 	buildModernMcpBridgeRequest,
@@ -26,6 +28,29 @@ import {
 } from "../src/mcp-response-reader";
 import { buildTenantRunContext } from "../src/runner-context";
 import { DISPATCH_SHIM } from "../src/runner";
+
+test("missing-tool recovery requires an exact MCP error for the requested tool", () => {
+	const missingTool = "MCP tool error -32602: Tool notion_search not found";
+	assert.equal(
+		isToolNotFoundError(new Error(missingTool), "notion_search"),
+		true,
+	);
+	assert.equal(
+		isToolNotFoundError(
+			new Error(`${missingTool} in provider logs after dispatch`),
+			"notion_search",
+		),
+		false,
+	);
+	assert.equal(
+		isToolNotFoundError(
+			new Error(`Provider reported: ${missingTool}`),
+			"notion_search",
+		),
+		false,
+	);
+	assert.equal(isToolNotFoundError(new Error(missingTool), "search"), false);
+});
 
 const pinnedContext = buildTenantRunContext({
 	skillId: "skill-1",

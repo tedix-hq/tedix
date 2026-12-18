@@ -139,12 +139,9 @@ export function explainCodeModeNamespaceMiss(
 }
 
 export function isToolNotFoundError(error: unknown, toolName: string): boolean {
-	if (!(error instanceof Error)) return false;
-	const message = error.message.toLowerCase();
 	return (
-		message.includes("tool") &&
-		message.includes(toolName.toLowerCase()) &&
-		message.includes("not found")
+		error instanceof Error &&
+		error.message === `MCP tool error -32602: Tool ${toolName} not found`
 	);
 }
 
