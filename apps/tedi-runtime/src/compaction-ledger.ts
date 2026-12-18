@@ -32,9 +32,8 @@ export function ledgerReadToDurableState(
 				id: `${sessionKey}:${message.id}`,
 				role: message.role === "assistant" ? "assistant" : "user",
 				content: message.content,
-				// The ledger timestamp derives from the original turn timestamp. Invalid
-				// legacy values sort as oldest so they back-fill instead of disappearing.
-				ts: Date.parse(message.createdAt) || 0,
+				// The ledger timestamp derives from the original turn timestamp.
+				ts: Date.parse(message.createdAt),
 			})),
 		compaction: read.compaction
 			? {
