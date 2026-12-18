@@ -52,7 +52,7 @@ import { withRetiredToolAliases } from "./mcp/retired-tool-aliases";
 import type { CachedAppData } from "./mcp/app-context-cache";
 import { getAppContext } from "./mcp/server-factory";
 import { withWorkReadDetail } from "./mcp/work-read-detail";
-import type { ResolvedApp } from "./resolution";
+import type { ResolvedApp } from "./resolution-types";
 
 // A targeted Code Mode request hydrates only the namespace its program names.
 // If that one read hits a fast transient, returning the degraded surface makes

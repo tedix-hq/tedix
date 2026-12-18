@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import type { ResolvedApp } from "../resolution";
+import type { ResolvedApp } from "../resolution-types";
 const mocks = vi.hoisted(() => ({
 	identity: vi.fn(),
 	candidate: vi.fn(),

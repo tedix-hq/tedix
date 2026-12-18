@@ -1,8 +1,6 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
-import {
-	purgeAppResolutionCacheKeys,
-	resolveAppFromHostname,
-} from "./resolution";
+import { resolveAppFromHostname } from "./resolution";
+import { purgeAppResolutionCacheKeys } from "./resolution-cache";
 
 const { getByDomain, getBySlugWithTools } = vi.hoisted(() => ({
 	getByDomain: vi.fn(),

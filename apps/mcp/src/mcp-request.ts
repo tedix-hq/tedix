@@ -29,7 +29,7 @@ import { shouldExposeHomeSurface } from "./mcp/home-surface";
 import { requestPhaseTimings } from "./mcp/phase-timings";
 import { ensurePlatformOperatorAggregateApps } from "./mcp/platform-operator-aggregation";
 import { WORKFLOW_TEDI_TASK_ID_HEADER } from "./mcp/workflow-tedi-task-id";
-import type { ResolvedApp } from "./resolution";
+import type { ResolvedApp } from "./resolution-types";
 
 /**
  * Handle MCP request statelessly — new McpServer per request.

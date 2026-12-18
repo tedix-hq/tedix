@@ -7,7 +7,8 @@ import {
 } from "./mcp/security-decision";
 import type { HostnameRouteInput } from "./hostname-route-input";
 import { enforceHostnameRateLimit } from "./hostname-rate-limit";
-import { resolveAppBySlug, type ResolvedApp } from "./resolution";
+import { resolveAppBySlug } from "./resolution";
+import type { ResolvedApp } from "./resolution-types";
 import {
 	isRetryableUpstreamError,
 	unexpectedGatewayErrorResponse,

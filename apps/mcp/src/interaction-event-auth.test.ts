@@ -18,8 +18,8 @@ vi.mock("./human-mcp-grant", () => ({
 vi.mock("./m2m-token-audience", () => ({
 	resolveMcpExpectedAudience: mocks.resolveMcpExpectedAudience,
 }));
+vi.mock("./cors-origins", () => ({ buildCorsOrigins: () => [] }));
 vi.mock("./resolution", () => ({
-	buildCorsOrigins: () => [],
 	resolveAppFromHostname: mocks.resolveAppFromHostname,
 }));
 vi.mock("./hostname", () => ({
@@ -36,7 +36,7 @@ import {
 } from "./interaction-event-auth";
 import { INTERACTION_REPLY_EVENT } from "./interaction-event-definition";
 import { maybeHandleInteractionEvents } from "./mcp-events-routes";
-import type { ResolvedApp } from "./resolution";
+import type { ResolvedApp } from "./resolution-types";
 import { McpSubscriptionDurableObject } from "./subscriptions";
 
 const ORGANIZATION_ID = "00000000-0000-4000-8000-000000000001";

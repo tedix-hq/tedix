@@ -3,7 +3,8 @@ import type { AppTool } from "@tedix/api-contract/schemas/app-tools";
 import { extractAppFromHostname, type HostnameInfo } from "./hostname";
 import { getApiClient } from "./lib/api-client";
 import { createMcpLogger } from "./log";
-import { resolveAppBySlug, type AppData, type ResolvedApp } from "./resolution";
+import { resolveAppBySlug } from "./resolution";
+import type { AppData, ResolvedApp } from "./resolution-types";
 import { isRetryableUpstreamError } from "./upstream";
 
 const log = createMcpLogger("mcp.well_known");

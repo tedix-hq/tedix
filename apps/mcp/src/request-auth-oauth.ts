@@ -14,7 +14,7 @@ import {
 	applyRequestAihClient,
 	resolveRequestAihClient,
 } from "./request-auth-aih-client";
-import type { ResolvedApp } from "./resolution";
+import type { ResolvedApp } from "./resolution-types";
 import {
 	resolveTediProfileAuth,
 	tediProfileFailureResponse,

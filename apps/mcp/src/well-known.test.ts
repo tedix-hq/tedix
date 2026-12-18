@@ -16,7 +16,7 @@ const { getApiClient, getBySlugWithTools, listByApp } = vi.hoisted(() => {
 });
 
 vi.mock("./lib/api-client", () => ({ getApiClient }));
-import { purgeAppResolutionCacheKeys } from "./resolution";
+import { purgeAppResolutionCacheKeys } from "./resolution-cache";
 import { handleWellKnown } from "./well-known";
 
 function createEnv() {

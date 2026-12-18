@@ -6,7 +6,7 @@ import { isServiceBinding } from "@tedix/worker-kit/request-auth";
 import { invalidateAihM2mClientScopeCache } from "./aih-m2m-scope-context";
 import { deliverDueEventWebhooks } from "./event-webhooks";
 import { settleFlowWatchTask } from "./mcp/flow-watch-task";
-import { purgeAppResolutionCacheKeys } from "./resolution";
+import { purgeAppResolutionCacheKeys } from "./resolution-cache";
 import { contentFreeMcpException, createMcpLogger } from "./log";
 
 const log = createMcpLogger("mcp.internal");

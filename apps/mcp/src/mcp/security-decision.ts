@@ -13,7 +13,7 @@ import {
 	mergeMcpMetadata,
 	trackMcpEvent,
 } from "./utils/analytics";
-import type { ResolvedApp } from "../resolution";
+import type { ResolvedApp } from "../resolution-types";
 
 export const MCP_ACCESS_DENIAL_REASONS = [
 	"authentication_required",

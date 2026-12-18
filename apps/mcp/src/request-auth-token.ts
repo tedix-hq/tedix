@@ -1,7 +1,7 @@
 import { isTrustedBrowserBridge, validateAuth } from "./auth-helpers";
 import { resolveMcpExpectedAudience } from "./m2m-token-audience";
 import { recordMcpAccessDenial } from "./mcp/security-decision";
-import type { ResolvedApp } from "./resolution";
+import type { ResolvedApp } from "./resolution-types";
 
 export async function verifyRequestToken({
 	request,

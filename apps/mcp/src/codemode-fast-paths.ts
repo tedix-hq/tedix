@@ -50,7 +50,7 @@ import { buildMcpCodeModeAnalyticsDataPoint } from "@tedix/api-contract/schemas/
 import { createTelemetryWriter } from "@tedix/worker-kit/telemetry";
 import { sortToolsDeterministically } from "./mcp/tools-list-order";
 import { paginateSortedToolsList } from "./mcp/tools-list-pagination";
-import type { ResolvedApp } from "./resolution";
+import type { ResolvedApp } from "./resolution-types";
 import {
 	decorateModernFastPathResult,
 	jsonRpcEnvelopeErrorResponse,

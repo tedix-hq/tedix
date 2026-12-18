@@ -17,10 +17,10 @@ import {
 import { poppyAccessError, poppyAccessToken } from "./personal-agent-session";
 import { authenticateRequestOAuth } from "./request-auth-oauth";
 import { verifyRequestToken } from "./request-auth-token";
+import type { ResolvedApp } from "./resolution-types";
 import {
 	peekResolvedAppForAttribution,
 	resolveAppFromHostname,
-	type ResolvedApp,
 } from "./resolution";
 import {
 	resolveTediProfileAuth,

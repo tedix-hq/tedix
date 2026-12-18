@@ -29,7 +29,7 @@ import {
 	resolveToolWidgetRoute,
 } from "./mcp/utils/render-widget";
 import { contentFreeMcpException, createMcpLogger } from "./log";
-import type { AppData } from "./resolution";
+import type { AppData } from "./resolution-types";
 
 const log = createMcpLogger("mcp.preview");
 

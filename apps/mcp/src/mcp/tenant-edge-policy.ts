@@ -3,7 +3,7 @@ import { sanitizeToolName } from "@cloudflare/codemode";
 import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-scopes";
 import { readBoundedJson } from "@tedix/mcp-shared/transport-protocol";
 import type { MultiOrgMcpSelection } from "../human-mcp-grant";
-import type { ResolvedApp } from "../resolution";
+import type { ResolvedApp } from "../resolution-types";
 import type { ServerContext } from "./server-context";
 import { extractCallerIdentity } from "./caller-identity";
 import {

@@ -31,7 +31,7 @@ import {
 import { pollEvent } from "./work-events";
 import type { EventStreamSubscription } from "./subscription-matching";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import type { ResolvedApp } from "./resolution";
+import type { ResolvedApp } from "./resolution-types";
 import {
 	jsonRpcEnvelopeErrorResponse,
 	jsonRpcEnvelopeResponse,

@@ -3,7 +3,7 @@ import {
 	mcpRateLimitResponse,
 } from "./middleware/rate-limit";
 import { recordMcpAccessDenial } from "./mcp/security-decision";
-import type { ResolvedApp } from "./resolution";
+import type { ResolvedApp } from "./resolution-types";
 
 export async function enforceHostnameRateLimit({
 	request,

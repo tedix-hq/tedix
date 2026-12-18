@@ -15,7 +15,7 @@ import { jwtTenantMatchesApp } from "./lib/tenant-match";
 import { contentFreeMcpException, createMcpLogger } from "./log";
 import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-scopes";
 import { type McpAccessDenialReason } from "./mcp/security-decision";
-import type { ResolvedApp } from "./resolution";
+import type { ResolvedApp } from "./resolution-types";
 import { readBoundedJson } from "@tedix/mcp-shared/transport-protocol";
 import { readJsonRpcBody } from "./json-rpc-envelope";
 import { withNativeCatalogTools } from "./mcp/native-catalog-tools";

@@ -1,7 +1,7 @@
 import { MCP_REQUEST_BODY_MAX_BYTES } from "@tedix/api-contract/utils/os-output-limits";
 import { expect, it } from "vite-plus/test";
 import { isReadOnlyToolCall } from "./read-only-tool-call";
-import type { ResolvedApp } from "./resolution";
+import type { ResolvedApp } from "./resolution-types";
 
 const readCall = JSON.stringify({
 	jsonrpc: "2.0",

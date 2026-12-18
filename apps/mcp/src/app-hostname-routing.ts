@@ -13,7 +13,8 @@ import {
 	recordProtocolDenialIfPresent,
 } from "./mcp/security-decision";
 import { handlePreviewRequest } from "./preview";
-import { resolveAppFromHostname, type ResolvedApp } from "./resolution";
+import { resolveAppFromHostname } from "./resolution";
+import type { ResolvedApp } from "./resolution-types";
 import {
 	isRetryableUpstreamError,
 	upstreamUnavailableResponse,

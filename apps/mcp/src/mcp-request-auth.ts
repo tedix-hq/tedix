@@ -10,7 +10,8 @@ import { enforceMcpAccess, extractMcpToolCallName } from "./mcp-access";
 import type { McpRequestEnvelope } from "./mcp-request-trace";
 import type { CallerIdentity } from "./mcp/caller-identity";
 import { extractCallerIdentity } from "./mcp/caller-identity";
-import { resolveAppFromHostname, type ResolvedApp } from "./resolution";
+import { resolveAppFromHostname } from "./resolution";
+import type { ResolvedApp } from "./resolution-types";
 
 export async function resolveMcpRequestCaller(
 	request: Request,

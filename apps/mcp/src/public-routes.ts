@@ -5,7 +5,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { extractAppFromHostname, resolveRequestHostname } from "./hostname";
 import { fetchWidgetHtml } from "./mcp/utils/widget";
-import { getCorsOrigins } from "./resolution";
+import { getCorsOrigins } from "./cors-origins";
 import { handleWellKnown } from "./well-known";
 import { handleFavicon, handleServerCard } from "./well-known-server-card";
 import { unsupportedProtocolVersionResponse } from "./json-rpc-envelope";

@@ -15,7 +15,7 @@ const { purgeAggregateSurfaceCaches, purgeAppResolutionCacheKeys } = vi.hoisted(
 );
 
 vi.mock("./aggregate-surface-cache", () => ({ purgeAggregateSurfaceCaches }));
-vi.mock("./resolution", () => ({ purgeAppResolutionCacheKeys }));
+vi.mock("./resolution-cache", () => ({ purgeAppResolutionCacheKeys }));
 
 import { handleInternalRoutes } from "./internal-routes";
 

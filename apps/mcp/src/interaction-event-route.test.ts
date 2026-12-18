@@ -7,7 +7,7 @@ import {
 	handleInternalSubscriptionPublish,
 	maybeHandleInteractionEvents,
 } from "./mcp-events-routes";
-import type { ResolvedApp } from "./resolution";
+import type { ResolvedApp } from "./resolution-types";
 
 const mocks = vi.hoisted(() => ({
 	listUpstreamProviderEvents: vi.fn(async () => ({

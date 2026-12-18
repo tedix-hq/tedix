@@ -11,7 +11,7 @@ import type { MultiOrgMcpSelection } from "./human-mcp-grant";
 import { gatewayReadBinding } from "./lib/gateway-read-cache";
 import { withStepBudget } from "./lib/step-budget";
 import type { requestPhaseTimings } from "./mcp/phase-timings";
-import type { ResolvedApp } from "./resolution";
+import type { ResolvedApp } from "./resolution-types";
 
 /**
  * Longest one external-agent session check may hold a call. Past it the call

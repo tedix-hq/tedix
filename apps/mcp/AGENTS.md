@@ -143,7 +143,7 @@ D1 tools or `mcpConfig.connectionLabel` instead.
 ## Module-cache discipline
 
 Caches are isolate-lifetime `Map`s with TTLs and in-flight dedupe maps
-(`src/resolution.ts`, `src/mcp/skill-cache.ts`, `src/aggregate-surface.ts`
+(`src/resolution-cache.ts`, `src/mcp/skill-cache.ts`, `src/aggregate-surface.ts`
 `internalToolCache`/`aggregateSurfaceCache`, `src/aggregate-discovery-shards.ts`
 `discoveryShardCache`). Two rules:
 
@@ -226,7 +226,7 @@ the API took 2 to 4 s for this check from a cold isolate. Most of that wait
 was a stale app snapshot's background `apps.getBySlugWithTools` refresh, started
 by the same request, holding the cold API isolate's CPU for 1.5 to 2.8 s; that
 refresh now starts 4 s after the request (`APP_RESOLUTION_REFRESH_DELAY_MS` in
-`src/resolution.ts`), once the request's pre-tool checks are done.
+`src/resolution-cache.ts`), once the request's pre-tool checks are done.
 
 The native policy candidate (`src/mcp/tenant-native-candidate.ts`) reuses the
 resolved mount for ten seconds (100 entries, concurrent reads coalesced, nothing

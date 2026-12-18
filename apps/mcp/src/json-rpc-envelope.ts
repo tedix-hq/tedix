@@ -10,7 +10,7 @@ import {
 } from "@tedix/mcp-shared/transport-protocol";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { MCP_REQUEST_BODY_MAX_BYTES } from "@tedix/api-contract/utils/os-output-limits";
-import type { ResolvedApp } from "./resolution";
+import type { ResolvedApp } from "./resolution-types";
 
 /**
  * JSON-RPC envelope reading and response shaping for the Worker's modern

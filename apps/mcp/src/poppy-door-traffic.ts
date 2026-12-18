@@ -4,7 +4,7 @@ import {
 } from "@tedix/api-contract/schemas/audit";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { getApiClient } from "./lib/api-client";
-import type { ResolvedApp } from "./resolution";
+import type { ResolvedApp } from "./resolution-types";
 
 /** Inspect only bounded envelopes; never retain their content in the traffic row. */
 export async function envelope(

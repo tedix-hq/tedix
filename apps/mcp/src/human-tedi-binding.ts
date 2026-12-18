@@ -2,7 +2,7 @@ import { shouldBindHumanToTedi } from "./connect-organization";
 import { resolvePrimaryTedi } from "./mcp-request-tedis";
 import { createMcpLogger } from "./log";
 import type { RequestAuthState } from "./request-auth-stage";
-import type { ResolvedApp } from "./resolution";
+import type { ResolvedApp } from "./resolution-types";
 
 const log = createMcpLogger("mcp.router");
 

@@ -4,7 +4,7 @@ import {
 	NATIVE_CATALOG_TOOLS,
 	servesNativeCatalog,
 } from "./mcp/native-catalog-tools";
-import type { ResolvedApp } from "./resolution";
+import type { ResolvedApp } from "./resolution-types";
 
 /**
  * True only for a single JSON-RPC `tools/call` naming a tool known to be a

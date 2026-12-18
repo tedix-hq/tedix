@@ -19,7 +19,7 @@ import {
 	type McpAccessDenialReason,
 } from "./mcp/security-decision";
 import { authenticateExternalAgentSession } from "./request-auth-session";
-import type { ResolvedApp } from "./resolution";
+import type { ResolvedApp } from "./resolution-types";
 import {
 	resolveTediProfileAuth,
 	tediProfileFailureResponse,

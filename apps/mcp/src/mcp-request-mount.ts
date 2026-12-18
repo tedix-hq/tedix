@@ -63,7 +63,7 @@ import {
 	buildServerContext,
 } from "./mcp/server-factory";
 import { sidebarAppToolMeta } from "./mcp/sidebar-app";
-import type { ResolvedApp } from "./resolution";
+import type { ResolvedApp } from "./resolution-types";
 import { countToolCall } from "./tool-call-counts";
 
 export function resolveMcpResponseOrigin(

@@ -1,6 +1,6 @@
 import { type McpAccessDenialReason } from "./mcp/security-decision";
-import type { ResolvedApp } from "./resolution";
-import { buildCorsOrigins } from "./resolution";
+import type { ResolvedApp } from "./resolution-types";
+import { buildCorsOrigins } from "./cors-origins";
 
 /** Origin checks for browser-originated MCP requests. */
 
