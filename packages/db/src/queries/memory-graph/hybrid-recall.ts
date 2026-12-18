@@ -168,6 +168,21 @@ function eligible(db: DbQueryClient, scope: RecallScope): SQL {
 // Keep expensive ranking and expansion on bounded inputs. The result limit
 // stays at 40 per arm so the fusion and hydration callers see the same shape.
 const POSTGRES_RECALL_CANDIDATES = 128;
+/**
+ * Index rows an arm reads before checking eligibility columns. A LIMIT after
+ * those filters bounds only the rows kept, so a date window or term held
+ * mostly by private, stale or graph facts was read to its end. Both arms
+ * kept stopping at their budget on 18 Dec 2026.
+ */
+const POSTGRES_RECALL_POOL = 4 * POSTGRES_RECALL_CANDIDATES;
+/**
+ * Lexical candidates each arm passes to the full eligibility check and
+ * combined scoring, which read several index pages per fact. Arms keep their
+ * best matches by content or name rank; the final limit of 40 is unchanged.
+ */
+const LEXICAL_RECALL_ARM_CANDIDATES = 64;
+/** Rows sampled from each day adjacent to a date window, for UTC offsets. */
+const POSTGRES_RECALL_EDGE_POOL = 32;
 const LEXICAL_RECALL_DENSITY_SAMPLE = 32;
 
 /**
@@ -183,7 +198,7 @@ async function withinBudget<T>(
 ): Promise<T[]> {
 	if (budgetMs !== undefined && budgetMs <= 0 && coreStore(db) === "postgres")
 		return [];
-	return withinStatementBudget(db, query, budgetMs);
+	return withinStatementBudget(db, query, budgetMs, { serial: true });
 }
 
 function tsTerms(terms: string[]): SQL {
@@ -300,7 +315,8 @@ export async function lexicalRecall(
 			// Use the stored-vector GIN index for populated rows. A separate
 			// indexable predicate keeps historical rows searchable during backfill.
 			const contentMatch = and(
-				eligibleColumns(db, scope),
+				eq(memoryFacts.organizationId, organizationId),
+				isNull(memoryFacts.archivedAt),
 				sql`(${storedVector} @@ ${match}
 					OR (${storedVector} IS NULL AND ${fallbackVector} @@ ${match}))`,
 			);
@@ -346,14 +362,14 @@ export async function lexicalRecall(
 					SELECT r.mention_id FROM memory_entity_resolutions r
 					WHERE r.organization_id = ${organizationId} AND r.entity_id = ${rankedEntities.entityId}
 					AND r.status = 'active' AND r.valid_to IS NULL
-					ORDER BY r.mention_id LIMIT ${POSTGRES_RECALL_CANDIDATES}
+					ORDER BY r.mention_id LIMIT ${LEXICAL_RECALL_ARM_CANDIDATES}
 				) AS entity_resolutions`)
 				.orderBy(
 					desc(rankedEntities.rank),
 					rankedEntities.entityId,
 					sql`entity_resolutions.mention_id`,
 				)
-				.limit(POSTGRES_RECALL_CANDIDATES)
+				.limit(LEXICAL_RECALL_ARM_CANDIDATES)
 				.as("ranked_mentions");
 			// Limit the resolution stream before fetching mention rows.
 			const entityArm = db
@@ -396,9 +412,17 @@ export async function lexicalRecall(
 			// that parsed every fact's text until enough matched. Stays raw:
 			// Drizzle's $with cannot emit AS MATERIALIZED, which plans the match
 			// read for all rows (the GIN bitmap) while the LIMIT stops it early.
+			// The pool limit counts ineligible live matches too, so a term held
+			// mostly by private or stale facts stops after POSTGRES_RECALL_POOL rows.
 			const sparseMatches = db
 				.select({
 					factId: sql<string>`${memoryFacts.id}`.as("sparse_fact_id"),
+					eligible: sql<boolean>`(${eligibleColumns(db, scope)})`.as(
+						"sparse_eligible",
+					),
+					rank: sql<number>`ts_rank(${contentVector}, ${match})`.as(
+						"sparse_rank",
+					),
 				})
 				.from(memoryFacts)
 				.where(and(dense && sql`NOT ${dense}`, contentMatch));
@@ -406,11 +430,12 @@ export async function lexicalRecall(
 				.select({ factId: sql<string>`sparse_matches.fact_id`.as("fact_id") })
 				.from(
 					sql`(WITH sparse_hits AS MATERIALIZED (${sparseMatches})
-					SELECT sparse_fact_id FROM sparse_hits LIMIT ${POSTGRES_RECALL_CANDIDATES}
-					) AS sparse_matches(fact_id)`,
-				);
-			// Final scoring ranks all shortlisted facts. No earlier sort is
-			// needed when its input already fits the shared candidate limit.
+					SELECT sparse_fact_id, sparse_eligible, sparse_rank FROM sparse_hits LIMIT ${POSTGRES_RECALL_POOL}
+					) AS sparse_matches(fact_id, eligible, rank)`,
+				)
+				.where(sql`sparse_matches.eligible`)
+				.orderBy(desc(sql`sparse_matches.rank`), sql`sparse_matches.fact_id`)
+				.limit(LEXICAL_RECALL_ARM_CANDIDATES);
 			const parsedFacts = postgresLexicalPool(
 				db,
 				scope,
@@ -420,7 +445,12 @@ export async function lexicalRecall(
 			const denseArm = db
 				.select({ factId: sql<string>`${parsedFacts.factId}`.as("fact_id") })
 				.from(parsedFacts)
-				.where(and(dense, sql`${parsedFacts.contentVector} @@ ${match}`));
+				.where(and(dense, sql`${parsedFacts.contentVector} @@ ${match}`))
+				.orderBy(
+					desc(sql`ts_rank(${parsedFacts.contentVector}, ${match})`),
+					parsedFacts.factId,
+				)
+				.limit(LEXICAL_RECALL_ARM_CANDIDATES);
 			// For an OR of simple words, a name can affect ts_rank only if
 			// it matched this arm. Compound terms can split into phrases
 			// whose individual lexemes still contribute to the score.
@@ -447,7 +477,7 @@ export async function lexicalRecall(
 			// skip their entity scoring if both reads had room for all matches.
 			const score = entityHits
 				? sql<number>`CASE WHEN (SELECT count(*) FROM ${rankedEntities}) >= ${POSTGRES_RECALL_CANDIDATES}
-					OR (SELECT count(*) FROM ${entityHits}) >= ${POSTGRES_RECALL_CANDIDATES}
+					OR (SELECT count(*) FROM ${entityHits}) >= ${LEXICAL_RECALL_ARM_CANDIDATES}
 					OR ${memoryFacts.id} IN (SELECT fact_id FROM ${entityHits})
 					THEN ${combinedScore} ELSE ts_rank(${contentVector}, ${match}) END`
 				: combinedScore;
@@ -748,43 +778,57 @@ export async function temporalRecall(
 	const exactWindow = (instant: SQL) =>
 		sql`${instant} >= ${recallInstant(db, window.from)} AND ${instant} < ${recallInstant(db, window.to)}`;
 	if (coreStore(db) === "postgres") {
-		// Cap the date index reads before parsing timestamps. Seek the
-		// requested UTC dates first, then sample each adjacent day separately
-		// for offsets crossing midnight. A busy adjacent day must not hide
-		// candidates inside the requested dates.
+		// Cap the date index rows read (POSTGRES_RECALL_POOL), not just the
+		// rows kept. Seek the requested UTC dates first, then sample each
+		// adjacent day separately for offsets crossing midnight. A busy
+		// adjacent day must not hide candidates inside the requested dates.
 		const dayText = (value: string, days: number) =>
 			new Date(Date.parse(value) + days * DAY_MS).toISOString().slice(0, 10);
 		const fromDay = dayText(window.from, 0);
 		const toDay = dayText(window.to, 0);
 		const dates = (boundary: SQL) => {
 			const indexedTime = sql`(${boundary}) COLLATE "C"`;
-			const seek = (from: string, to: string, ascending = false) =>
+			const seek = (
+				from: string,
+				to: string,
+				pool: number,
+				ascending = false,
+			) =>
 				db
 					.select({
 						factId: sql<string>`${memoryFacts.id}`.as("fact_id"),
 						startTime: time.as("start_time"),
 						boundary: boundary.as("boundary"),
+						eligible: sql<boolean>`(${eligibleColumns(db, scope)})`.as(
+							"eligible",
+						),
 					})
 					.from(memoryFacts)
 					.where(
 						and(
-							eligibleColumns(db, scope),
+							eq(memoryFacts.organizationId, scope.organizationId),
+							isNull(memoryFacts.archivedAt),
 							sql`${indexedTime} >= ${from} AND ${indexedTime} < ${to}`,
 						),
 					)
 					.orderBy(ascending ? indexedTime : desc(indexedTime))
-					.limit(POSTGRES_RECALL_CANDIDATES);
+					.limit(pool);
 			return db
 				.select({
 					factId: sql<string>`date_pool.fact_id`.as("fact_id"),
 					startTime: sql<string>`date_pool.start_time`.as("start_time"),
 				})
 				.from(sql`(
-					(${seek(fromDay, toDay)})
-					UNION ALL (${seek(dayText(window.from, -1), fromDay)})
-					UNION ALL (${seek(toDay, dayText(window.to, 1), true)})
+					(${seek(fromDay, toDay, POSTGRES_RECALL_POOL)})
+					UNION ALL (${seek(dayText(window.from, -1), fromDay, POSTGRES_RECALL_EDGE_POOL)})
+					UNION ALL (${seek(toDay, dayText(window.to, 1), POSTGRES_RECALL_EDGE_POOL, true)})
 				) AS date_pool`)
-				.where(exactWindow(recallTime(db, sql`date_pool.boundary`)))
+				.where(
+					and(
+						sql`date_pool.eligible`,
+						exactWindow(recallTime(db, sql`date_pool.boundary`)),
+					),
+				)
 				.limit(POSTGRES_RECALL_CANDIDATES);
 		};
 		const starts = dates(time);
@@ -797,22 +841,31 @@ export async function temporalRecall(
 			sql<number>`1.0 / (1.0 + greatest(0, extract(epoch FROM (${recallInstant(db, now)} - ${started})) / 86400.0))`.mapWith(
 				Number,
 			);
+		// The score needs only the candidate's date. Rank first so the full
+		// eligibility check stops after the 40 best eligible candidates.
+		const rankedDates = db
+			.select({
+				factId: sql<string>`recall_dates.fact_id`.as("ranked_fact_id"),
+				score: decay.as("ranked_score"),
+			})
+			.from(sql`(${candidates}) AS recall_dates`)
+			.orderBy(desc(sql.identifier("ranked_score")), sql`recall_dates.fact_id`)
+			.as("ranked_dates");
 		return withinBudget(
 			db,
 			db
 				.select({
-					factId: sql<string>`recall_dates.fact_id`.as("temporal_fact_id"),
-					score: decay.as("temporal_score"),
+					factId: sql<string>`${rankedDates.factId}`.as("temporal_fact_id"),
+					score: sql<number>`${rankedDates.score}`
+						.mapWith(Number)
+						.as("temporal_score"),
 				})
-				.from(sql`(${candidates}) AS recall_dates`)
+				.from(rankedDates)
 				.crossJoin(sql`LATERAL (
-					SELECT 1 FROM memory_facts WHERE ${memoryFacts.id} = recall_dates.fact_id
+					SELECT 1 FROM memory_facts WHERE ${memoryFacts.id} = ${rankedDates.factId}
 					AND ${eligible(db, scope)} OFFSET 0
 				) AS eligible_date`)
-				.orderBy(
-					desc(sql.identifier("temporal_score")),
-					sql`recall_dates.fact_id`,
-				)
+				.orderBy(desc(rankedDates.score), rankedDates.factId)
 				.limit(40),
 			budgetMs,
 		);
