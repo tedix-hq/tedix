@@ -6,21 +6,20 @@ const mocks = vi.hoisted(() => ({
 	save: vi.fn(),
 	test: vi.fn(),
 	catalog: vi.fn(),
+	secret: vi.fn(),
+	decrypt: vi.fn(),
+	providers: vi.fn(),
+	probe: vi.fn(),
 }));
 vi.mock("@tedix/db/core-store/scope", () => ({ coreDb: () => ({}) }));
 vi.mock("@tedix/db/queries/model-catalog", () => ({
 	getPublishedModelCatalog: mocks.catalog,
 }));
 vi.mock("@tedix/db/queries/organization-secrets", () => ({
-	getOrgSecret: async () => ({
-		id: "s1",
-		updatedAt: "t",
-		keyVersion: 1,
-		encryptedValue: "x",
-	}),
+	getOrgSecret: mocks.secret,
 }));
 vi.mock("@tedix/db/queries/runner-policy", () => ({
-	getOrganizationProviders: async () => ({}),
+	getOrganizationProviders: mocks.providers,
 }));
 vi.mock("@tedix/db/queries/provider-connection-checks", () => ({
 	deferProviderConnectionCheck: mocks.defer,
@@ -28,7 +27,10 @@ vi.mock("@tedix/db/queries/provider-connection-checks", () => ({
 	saveProviderConnectionCheck: mocks.save,
 }));
 vi.mock("@tedix/db/utils/secrets-encryption", () => ({
-	decryptSecret: async () => "secret",
+	decryptSecret: mocks.decrypt,
+}));
+vi.mock("../services/gateway-probe", () => ({
+	probeGatewayConnection: mocks.probe,
 }));
 vi.mock("../services/provider-test-guard", () => ({
 	providerTestGuard: () => ({}),
@@ -38,6 +40,7 @@ vi.mock("../services/provider-key-test", async (importOriginal) => ({
 	testProviderKey: mocks.test,
 }));
 import { runProviderConnectionChecks } from "./provider-connection-checks";
+import { PlatformCronPathError } from "./platform-cron-receipts";
 
 const candidate = (providerId: string, models: Record<string, unknown>) => ({
 	organizationId: "org-1",
@@ -51,14 +54,37 @@ const candidate = (providerId: string, models: Record<string, unknown>) => ({
 	secretVersion: "1",
 });
 
-describe("scheduled Bedrock key check", () => {
-	beforeEach(() => {
-		mocks.test.mockReset().mockResolvedValue({ ok: true });
-		mocks.catalog.mockReset().mockResolvedValue({
-			entries: [{ provider: "aws-bedrock", modelId: "catalog-model" }],
-		});
-	});
+const gatewayCandidate = {
+	...candidate("gateway", {}),
+	provider: {
+		models: {},
+		gateway: {
+			baseUrl: "https://gateway.example.com",
+			keySecretRef: "K",
+			headerSecretRefs: { "x-team": "TEAM" },
+		},
+	},
+};
 
+const storedSecret = {
+	id: "s1",
+	updatedAt: "t",
+	keyVersion: 1,
+	encryptedValue: "x",
+};
+
+beforeEach(() => {
+	vi.resetAllMocks();
+	mocks.test.mockResolvedValue({ ok: true });
+	mocks.catalog.mockResolvedValue({
+		entries: [{ provider: "aws-bedrock", modelId: "catalog-model" }],
+	});
+	mocks.secret.mockResolvedValue(storedSecret);
+	mocks.providers.mockResolvedValue({});
+	mocks.decrypt.mockResolvedValue("secret");
+});
+
+describe("scheduled Bedrock key check", () => {
 	it("tests a key on its first turned-on model, and on the catalog model when it lists none", async () => {
 		mocks.due.mockResolvedValue([
 			candidate("with-models", { "hidden-model": { hidden: true }, nova: {} }),
@@ -104,13 +130,9 @@ it("defers a due provider without a secret reference", async () => {
 });
 
 it("checks the next provider in the same tick after 48 refusals", async () => {
-	mocks.defer.mockClear();
-	mocks.save.mockClear();
-	mocks.test
-		.mockReset()
-		.mockImplementation(async ({ model }) =>
-			model === "allowed" ? { ok: true } : { ok: false, refused: true },
-		);
+	mocks.test.mockImplementation(async ({ model }) =>
+		model === "allowed" ? { ok: true } : { ok: false, refused: true },
+	);
 	const refused = Array.from({ length: 48 }, (_, index) =>
 		candidate(`refused-${index}`, { blocked: {} }),
 	);
@@ -137,4 +159,63 @@ it("checks the next provider in the same tick after 48 refusals", async () => {
 	expect(mocks.save.mock.calls).toEqual([
 		[expect.anything(), other, { checkedAt, ok: true }],
 	]);
+});
+
+it.each([
+	["provider key", candidate("unreadable-key", { nova: {} })],
+	["gateway header", gatewayCandidate],
+] as const)(
+	"saves an unreadable %s as a failed check",
+	async (kind, provider) => {
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			if (kind === "gateway header") mocks.decrypt.mockResolvedValueOnce("key");
+			mocks.decrypt.mockRejectedValueOnce(new Error("sensitive detail"));
+			mocks.due.mockResolvedValue([provider]);
+			const checkedAt = "2026-12-13T00:33:00.000Z";
+
+			expect(
+				await runProviderConnectionChecks(
+					{ SECRETS_MASTER_KEY: "m" } as CloudflareEnv,
+					Date.parse(checkedAt),
+				),
+			).toEqual({ working: 0, error: 1, changed: 0, refused: 0 });
+			expect(mocks.save).toHaveBeenCalledExactlyOnceWith(
+				expect.anything(),
+				provider,
+				{
+					checkedAt,
+					ok: false,
+				},
+			);
+			expect(mocks.defer).not.toHaveBeenCalled();
+			expect(mocks.test).not.toHaveBeenCalled();
+			expect(mocks.probe).not.toHaveBeenCalled();
+			expect(JSON.parse(log.mock.calls[0]![0])).toMatchObject({
+				exception: { type: "Error" },
+			});
+			expect(log.mock.calls[0]![0]).not.toContain("sensitive detail");
+		} finally {
+			log.mockRestore();
+		}
+	},
+);
+
+it("rejects a gateway header database read error without saving a result", async () => {
+	const readError = new Error("database unavailable");
+	mocks.due.mockResolvedValue([gatewayCandidate]);
+	mocks.secret
+		.mockResolvedValueOnce(storedSecret)
+		.mockRejectedValueOnce(readError);
+	await expect(
+		runProviderConnectionChecks(
+			{ SECRETS_MASTER_KEY: "m" } as CloudflareEnv,
+			0,
+		),
+	).rejects.toMatchObject({
+		constructor: PlatformCronPathError,
+		cause: readError,
+	});
+	expect(mocks.save).not.toHaveBeenCalled();
+	expect(mocks.defer).not.toHaveBeenCalled();
 });

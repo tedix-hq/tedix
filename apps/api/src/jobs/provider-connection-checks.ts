@@ -9,6 +9,7 @@ import {
 	saveProviderConnectionCheck,
 } from "@tedix/db/queries/provider-connection-checks";
 import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { probeGatewayConnection } from "../services/gateway-probe";
 import { resolveGatewayHeaders } from "../services/provider-key-admission";
 import {
@@ -67,9 +68,26 @@ export async function runProviderConnectionChecks(
 			await deferProviderConnectionCheck(db, candidate, checkedAt);
 			return;
 		}
-		const value = secret
-			? await decryptSecret(masterKey, organizationId, secret.encryptedValue)
-			: null;
+		let value: string | null;
+		try {
+			value = secret
+				? await decryptSecret(masterKey, organizationId, secret.encryptedValue)
+				: null;
+		} catch (error) {
+			console.error(
+				JSON.stringify({
+					event: "provider_connection_check.decrypt_failed",
+					organizationId,
+					providerId,
+					exception: safeExceptionTopology(error),
+				}),
+			);
+			await saveProviderConnectionCheck(db, candidate, {
+				checkedAt,
+				ok: false,
+			});
+			return false;
+		}
 		const guard = providerTestGuard({
 			db,
 			env,

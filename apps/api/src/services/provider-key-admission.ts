@@ -35,6 +35,7 @@ import {
 	getOrganizationRunnerPolicy,
 } from "@tedix/db/queries/runner-policy";
 import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 
 type Denied = Extract<AuthorizeRuntimeInferenceResponse, { allowed: false }>;
 
@@ -395,7 +396,7 @@ export async function recordProviderTransitions(
 
 /**
  * Read the values of a gateway's extra headers from organization secrets.
- * Null when one is missing or unreadable (the name of it comes back in
+ * Returns `ok: false` when one is missing or unreadable (its name comes back in
  * `missing`), so a call never leaves without a header the admin asked for.
  */
 export async function resolveGatewayHeaders(
@@ -409,11 +410,25 @@ export async function resolveGatewayHeaders(
 	const headers: Record<string, string> = {};
 	for (const [name, ref] of Object.entries(refs)) {
 		const secret = await getOrgSecret(db, organizationId, ref);
-		const value = secret
-			? (await decryptSecret(masterKey, organizationId, secret.encryptedValue))
-					.replace(/[\r\n]/g, "")
-					.trim()
-			: "";
+		if (!secret) return { ok: false, missing: name };
+		let decrypted: string;
+		try {
+			decrypted = await decryptSecret(
+				masterKey,
+				organizationId,
+				secret.encryptedValue,
+			);
+		} catch (error) {
+			console.error(
+				JSON.stringify({
+					event: "gateway_header_secret.decrypt_failed",
+					organizationId,
+					exception: safeExceptionTopology(error),
+				}),
+			);
+			return { ok: false, missing: name };
+		}
+		const value = decrypted.replace(/[\r\n]/g, "").trim();
 		if (!value) return { ok: false, missing: name };
 		headers[name] = value;
 	}
