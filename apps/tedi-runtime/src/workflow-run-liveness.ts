@@ -2,8 +2,10 @@ import type { PlatformClient } from "./brain/platform-client";
 import type { FacetWorkflowTurnInput } from "./delegated-work-lease";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { isEphemeralSessionKey } from "@tedix/api-contract/utils/runtime-identity";
+import { withTimeout } from "./with-timeout";
 
 export const WORKFLOW_TURN_HEARTBEAT_MS = 60_000;
+const HEARTBEAT_DRAIN_TIMEOUT_MS = 1_000;
 
 /** Clock skew allowance below the run's arrival time; partitions span days. */
 const TERMINAL_READ_SKEW_MS = 24 * 60 * 60_000;
@@ -69,6 +71,7 @@ export async function withWorkflowTurnLiveness<T>(
 					},
 				)
 				.finally(() => {
+					pending = undefined;
 					if (!stopped) arm();
 				});
 		}, WORKFLOW_TURN_HEARTBEAT_MS);
@@ -79,6 +82,14 @@ export async function withWorkflowTurnLiveness<T>(
 	} finally {
 		stopped = true;
 		clearTimeout(timer!);
-		await pending;
+		if (pending) {
+			await withTimeout(
+				pending,
+				HEARTBEAT_DRAIN_TIMEOUT_MS,
+				"Workflow turn heartbeat",
+			).catch(() => {
+				// A heartbeat timeout must not replace the turn's outcome.
+			});
+		}
 	}
 }

@@ -166,11 +166,10 @@ assert.equal(
 // Drive the production cadence without waiting wall-clock minutes.
 const realSetTimeout = globalThis.setTimeout;
 const realClearTimeout = globalThis.clearTimeout;
-const timers = new Map<number, () => void>();
+const timers = new Map<number, { callback: () => void; delay: number }>();
 let nextTimer = 0;
 globalThis.setTimeout = ((callback: () => void, delay: number) => {
-	assert.equal(delay, WORKFLOW_TURN_HEARTBEAT_MS);
-	timers.set(++nextTimer, callback);
+	timers.set(++nextTimer, { callback, delay });
 	return nextTimer;
 }) as typeof setTimeout;
 globalThis.clearTimeout = ((id: number) => {
@@ -197,7 +196,8 @@ try {
 			},
 		);
 		for (let minute = 1; minute <= 20; minute++) {
-			const [id, callback] = [...timers][0]!;
+			const [id, { callback, delay }] = [...timers][0]!;
+			assert.equal(delay, WORKFLOW_TURN_HEARTBEAT_MS);
 			timers.delete(id);
 			callback();
 			for (let i = 0; i < 5; i++) await Promise.resolve();
@@ -218,6 +218,36 @@ try {
 		if (fails) await assert.rejects(turn, /model failed/);
 		else assert.equal(await turn, "answer");
 		assert.equal(timers.size, 0, "settlement removes the liveness timer");
+	}
+	{
+		let heartbeatStarted = false;
+		const turn = withWorkflowTurnLiveness(
+			input,
+			{
+				recordRuntimeEvent: () => {
+					heartbeatStarted = true;
+					return new Promise(() => {});
+				},
+			},
+			"cto",
+			async () => "answer",
+		);
+		const [heartbeatId, heartbeat] = [...timers][0]!;
+		timers.delete(heartbeatId);
+		heartbeat.callback();
+		assert.equal(heartbeatStarted, true);
+
+		await Promise.resolve();
+		assert.equal(
+			timers.size,
+			1,
+			"settlement arms a deadline for the hung write",
+		);
+		const [, deadline] = [...timers][0]!;
+		assert.equal(deadline.delay, 1_000);
+		deadline.callback();
+		assert.equal(await turn, "answer");
+		assert.equal(timers.size, 0);
 	}
 	// The actual facet RPC path must arm the heartbeat around its model call.
 	{
@@ -254,7 +284,8 @@ try {
 		const turn = agent.runFacetWorkflowTurn(input);
 		for (let i = 0; i < 30; i++) await Promise.resolve();
 		assert.equal(timers.size, 1);
-		const [id, callback] = [...timers][0]!;
+		const [id, { callback, delay }] = [...timers][0]!;
+		assert.equal(delay, WORKFLOW_TURN_HEARTBEAT_MS);
 		timers.delete(id);
 		callback();
 		for (let i = 0; i < 5; i++) await Promise.resolve();
