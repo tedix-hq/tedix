@@ -5,10 +5,7 @@ import type { TediSessionModelIdentity } from "@tedix/tedi-session/session-harne
 import { billingPolicyDenialCode } from "./billing-reservation-client";
 import { cloudflareRuntimeAdapter } from "./cloudflare-runtime-adapter";
 import { configuredRuntimeTools } from "./configured-tool-surface";
-import {
-	ConversationFacet,
-	type FacetBudgetStopReason,
-} from "./conversation-facet";
+import { ConversationFacet } from "./conversation-facet";
 import { delegatedTurnAuthority } from "./delegation-authority";
 import { isDurableObjectDeploymentResetError } from "./durable-object-recovery";
 import {
@@ -23,6 +20,7 @@ import {
 	parseFacetStreamFrames,
 } from "./facet-stream-frames";
 import { describeFacetTools } from "./facet-tool-descriptors";
+import type { FacetBudgetStopReason } from "./facet-turn-stop";
 import { inferenceSource } from "./inference-guardrails";
 import { releaseOnExit } from "./rpc-lifetime";
 import type { RuntimeFacetTurnsHost } from "./runtime-facet-turns";

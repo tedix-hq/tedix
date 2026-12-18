@@ -6,7 +6,7 @@ import { withCoreStore } from "@tedix/db/core-store/scope";
 import { BACKGROUND_CONTEXT as BACKGROUND } from "@earendil-works/chord/context";
 import { logTediPiReport } from "./runtime-failure-log";
 import { createPiTelemetry } from "./pi-telemetry";
-import type { ConfiguredConversationTurn } from "./conversation-facet";
+import type { ConfiguredConversationTurn } from "./conversation-facet-configuration";
 import { workflowImageUri } from "./workflow-image-handoff";
 import { type FinalReportStop, finalReportPrompt } from "./facet-turn-stop";
 import { InertRuntimeDO, requiresInertReceiver } from "./inert-runtime-do";

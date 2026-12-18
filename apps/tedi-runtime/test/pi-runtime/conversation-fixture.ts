@@ -10,8 +10,8 @@ import type { LanguageModelV3 } from "@ai-sdk/provider";
 import {
 	ConversationFacet as ProductionConversationFacet,
 	type ConversationParentPort,
-	type ConversationTurnConfiguration,
 } from "../../src/conversation-facet";
+import type { ConversationTurnConfiguration } from "../../src/conversation-facet-configuration";
 import { FacetDispatchJournal } from "../../src/facet-dispatch-journal";
 export interface ConversationStats {
 	requests: number;

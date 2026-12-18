@@ -14,7 +14,7 @@ import { resolveChatContext } from "./chat-stream-input";
 import { createToolInputProgress } from "./chat-tool-input-progress";
 import { computerWorkspaceScope } from "./computer-workspace-scope";
 import { recordBudgetPause } from "./cron-budget-control";
-import { type FacetBudgetStopReason } from "./conversation-facet";
+import type { FacetBudgetStopReason } from "./facet-turn-stop";
 import type { AgentTediDO } from "./do";
 import type { ActiveTurnBinding } from "./runtime-state";
 import { embeddedToolFitGuidance } from "./embedded-tool-fit";

@@ -7,10 +7,8 @@ import {
 	workflowImageUri,
 } from "../../src/workflow-image-handoff";
 
-import {
-	ConversationFacet,
-	type ConversationTurnConfiguration,
-} from "../../src/conversation-facet";
+import { ConversationFacet } from "../../src/conversation-facet";
+import type { ConversationTurnConfiguration } from "../../src/conversation-facet-configuration";
 import type { LanguageModelV4 } from "@ai-sdk/provider";
 
 /** Inherit the real conversation policy; no parent RPC is needed for storage. */

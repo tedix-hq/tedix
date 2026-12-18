@@ -5,7 +5,7 @@ import type { SessionMessage } from "agents/sessions";
 import type { ToolSet } from "ai";
 import type { ChatTurnParams } from "./chat-turn-input";
 import { configuredRuntimeTools } from "./configured-tool-surface";
-import type { ConversationTurnConfiguration } from "./conversation-facet";
+import type { ConversationTurnConfiguration } from "./conversation-facet-configuration";
 import type { DelegationAuthorityMode } from "./delegation-authority";
 import { describeFacetTools } from "./facet-tool-descriptors";
 import { inferenceSource } from "./inference-guardrails";

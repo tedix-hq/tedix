@@ -1,6 +1,8 @@
 import { finalStepToolChoice } from "./turn-model-selection";
 import { isDelegatedToolCallBudgetStop } from "./delegation-budget";
-import type { FacetBudgetStopReason } from "./conversation-facet";
+
+/** Why a facet turn's loop was stopped early by a per-turn ceiling. */
+export type FacetBudgetStopReason = "step_ceiling" | "delegation_budget";
 
 /**
  * Step-ceiling and forced-final-report mechanics shared by the conversation

@@ -1,8 +1,6 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import {
-	ConversationFacet,
-	type ConfiguredConversationTurn,
-} from "../../src/conversation-facet";
+import { ConversationFacet } from "../../src/conversation-facet";
+import type { ConfiguredConversationTurn } from "../../src/conversation-facet-configuration";
 import { ActionReceiptJournal } from "../../src/action-receipts";
 import { responsesFixtureModel } from "./responses-recovery-fixture";
 import { assertTediChatNotCanceled } from "../../src/pi-recovery";

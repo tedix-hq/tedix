@@ -4,8 +4,7 @@
  * so the parser has no runtime dependency on the facet or telemetry owner.
  */
 
-import type { FacetBudgetStopReason } from "./conversation-facet";
-import type { FacetBudgetName } from "./facet-turn-stop";
+import type { FacetBudgetName, FacetBudgetStopReason } from "./facet-turn-stop";
 import type { FacetTurnUsage } from "./step-telemetry";
 
 /** One newline-delimited frame on the facet→parent turn stream. */

@@ -3,8 +3,7 @@ import { serializeException } from "@tedix/worker-kit/logger";
 import { createTelemetryWriter } from "@tedix/worker-kit/telemetry";
 import type { Report, ReportInfo } from "@earendil-works/pi-durable";
 import type { RuntimeEntitlementDenialCode } from "@tedix/api-contract/schemas/runtime-entitlements";
-import type { FacetBudgetStopReason } from "./conversation-facet";
-import type { FacetBudgetName } from "./facet-turn-stop";
+import type { FacetBudgetName, FacetBudgetStopReason } from "./facet-turn-stop";
 import type { ParentMaintenanceTask } from "./pi-parent-maintenance";
 import type { TurnTriggerKind } from "./turn-trigger";
 

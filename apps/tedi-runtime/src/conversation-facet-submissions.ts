@@ -32,13 +32,14 @@ import {
 	DelegationBudgetGate,
 	isDelegatedToolCallBudgetStop,
 } from "./delegation-budget";
-import type {
-	ConversationFacet,
-	ConfiguredConversationTurn,
-	ConversationFacetTurnResult,
-	ConversationTurnConfiguration,
-	PendingFacetSubmission,
-} from "./conversation-facet";
+import type { ConversationFacet } from "./conversation-facet";
+import {
+	conversationStableSystemPrefix,
+	type ConfiguredConversationTurn,
+	type ConversationTurnConfiguration,
+	type PendingFacetSubmission,
+} from "./conversation-facet-configuration";
+import type { ConversationFacetTurnResult } from "./conversation-facet-state";
 
 export const conversationSubmissions = {
 	async runningTurnOperation(this: ConversationFacet, submissionId: string) {
@@ -123,11 +124,7 @@ export const conversationSubmissions = {
 		await this["accounting"].enrollDispatch(input.runId, async () => {
 			await (await this["parent"]()).enrollFacetDispatchRun(input.runId);
 		});
-		const stableSystemPrefix =
-			input.stableSystemPrefix &&
-			input.system.startsWith(input.stableSystemPrefix)
-				? input.stableSystemPrefix
-				: null;
+		const stableSystemPrefix = conversationStableSystemPrefix(input);
 		const cacheIdentity =
 			stableSystemPrefix &&
 			input.promptCacheSurface &&

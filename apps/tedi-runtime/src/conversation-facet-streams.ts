@@ -6,12 +6,12 @@ import {
 	piViewShowsSettlement,
 } from "./pi-event-projection";
 import type { PiContext } from "./pi-types";
+import type { ConversationFacet } from "./conversation-facet";
 import type {
-	ConversationFacet,
 	ConfiguredConversationTurn,
-	ConversationFacetTurnResult,
 	PendingFacetSubmission,
-} from "./conversation-facet";
+} from "./conversation-facet-configuration";
+import type { ConversationFacetTurnResult } from "./conversation-facet-state";
 
 export const conversationStreams = {
 	/**

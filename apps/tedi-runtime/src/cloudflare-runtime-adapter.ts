@@ -3,10 +3,8 @@ import {
 	type RuntimeAdapter,
 	type RuntimeTurnScope,
 } from "@tedix/context-core/runtime-adapter";
-import type {
-	ConfiguredConversationTurn,
-	ConversationFacet,
-} from "./conversation-facet";
+import type { ConversationFacet } from "./conversation-facet";
+import type { ConfiguredConversationTurn } from "./conversation-facet-configuration";
 
 type FacetExecution = Pick<ConversationFacet, "runConfiguredConversationTurn">;
 

@@ -8,7 +8,38 @@ import {
 	DelegationBudgetGate,
 	isDelegatedToolCallBudgetStop,
 } from "./delegation-budget";
-import type { ConversationFacet } from "./conversation-facet";
+import type {
+	ConversationFacet,
+	ConversationParentPort,
+} from "./conversation-facet";
+import { PiTurnAccounting } from "./pi-turn-accounting";
+
+export function createConversationTurnAccounting(
+	storage: DurableObjectStorage,
+	parent: () => Promise<ConversationParentPort>,
+): PiTurnAccounting {
+	return new PiTurnAccounting(storage, {
+		reconcileEffect: async (runId, toolCallId) =>
+			(await parent()).reconcileFacetToolEffect(runId, toolCallId),
+		assertActive: async (runId) => (await parent()).assertChatTurnActive(runId),
+		reserveStep: async (input) => {
+			await new DelegationBudgetGate(storage).reserveInference(
+				input.runId,
+				input.stepId,
+				input.estimatedTokens,
+			);
+			return (await parent()).reservePiStep(input);
+		},
+		recordStep: async (input) => {
+			await new DelegationBudgetGate(storage).recordInferenceUsage(
+				input.runId,
+				input.stepId,
+				input.actualTokens,
+			);
+			return (await parent()).recordPiStep(input);
+		},
+	});
+}
 
 export const conversationBudgets = {
 	/** Per-turn provider-call and delegation ceilings; spend is admitted per call

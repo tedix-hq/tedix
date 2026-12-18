@@ -10,7 +10,6 @@ import {
 	canWaitWithoutAssistant,
 	ComputerWorkflowContinuation,
 } from "./computer-workflow-continuation";
-import { type FacetBudgetStopReason } from "./conversation-facet";
 import { cronFacetToolSurface } from "./cron-tool-surface";
 import { cronTurnMaxSteps, facetTurnFailureReason } from "./cron-turn-outcome";
 import { isDurableObjectTurnResetError } from "./durable-object-recovery";
@@ -18,6 +17,7 @@ import type {
 	FacetWorkflowTurnInput,
 	FacetWorkflowTurnResult,
 } from "./delegated-work-lease";
+import type { FacetBudgetStopReason } from "./facet-turn-stop";
 import {
 	commitmentWakeMaxSteps,
 	facetTurnBudgetClass,

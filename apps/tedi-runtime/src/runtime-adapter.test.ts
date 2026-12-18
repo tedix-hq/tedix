@@ -5,7 +5,7 @@ import {
 	type RuntimeTurnScope,
 } from "@tedix/context-core/runtime-adapter";
 import { cloudflareRuntimeAdapter } from "./cloudflare-runtime-adapter";
-import type { ConfiguredConversationTurn } from "./conversation-facet";
+import type { ConfiguredConversationTurn } from "./conversation-facet-configuration";
 
 const scope: RuntimeTurnScope = {
 	orgId: "tenant-a",
