@@ -3,7 +3,7 @@ import {
 	MCP_DCR_MAX_RESPONSE_BYTES,
 	MCP_DCR_TIMEOUT_MS,
 	registerMcpOAuthClientForDescope,
-} from "./provider-registration";
+} from "./provider-dcr";
 
 const register = (fetchFn: typeof fetch) =>
 	registerMcpOAuthClientForDescope({

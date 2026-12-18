@@ -20,10 +20,8 @@ import {
 	auditOutboundAppRecord,
 	discoverOutboundAppMetadataForAudit,
 } from "./provider-discovery";
-import {
-	collectReferencedProviders,
-	requireDcrException,
-} from "./provider-registration";
+import { requireDcrException } from "./provider-dcr";
+import { collectReferencedProviders } from "./provider-references";
 import {
 	getUrlParam,
 	inferOAuthRegistrationMode,

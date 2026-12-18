@@ -5,6 +5,7 @@ import { userContext } from "../test-context";
 import { initiateConnection } from "./connections/connection-initiate";
 import { resolveAdaptiveConnectUserToken } from "./connections/connection-tenant-resolution";
 import { adaptiveConnect } from "./connections/provider-management";
+import * as references from "./connections/provider-references";
 import * as registration from "./connections/provider-registration";
 
 afterEach(() => vi.restoreAllMocks());
@@ -45,7 +46,7 @@ it("keeps connection initiation diagnostics in the server log", async () => {
 	const upstreamMessage = "Descope internal error";
 	const claims = { iss: "https://issuer.example", aud: ["test"], exp: 1 };
 	const token = `eyJhbGciOiJIUzI1NiJ9.${btoa(JSON.stringify(claims)).replace(/=+$/, "")}.test`;
-	vi.spyOn(registration, "collectReferencedProviders").mockResolvedValue({
+	vi.spyOn(references, "collectReferencedProviders").mockResolvedValue({
 		references: new Map(),
 		complete: true,
 		personalAccountReferences: new Map(),

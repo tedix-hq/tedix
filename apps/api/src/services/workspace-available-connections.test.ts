@@ -48,7 +48,7 @@ vi.mock("../rpc/routers/connections/connection-providers-read", () => ({
 		],
 	}),
 }));
-vi.mock("../rpc/routers/connections/provider-registration", () => ({
+vi.mock("../rpc/routers/connections/provider-references", () => ({
 	collectReferencedProviders: async () => ({
 		references: new Map(),
 		personalAccountReferences: new Map(),

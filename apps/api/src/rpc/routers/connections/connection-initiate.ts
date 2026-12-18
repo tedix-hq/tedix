@@ -38,10 +38,8 @@ import {
 	resolveAdaptiveConnectUserToken,
 	resolveConnectionConsentScopes,
 } from "./connection-tenant-resolution";
-import {
-	collectReferencedProviders,
-	loadExistingStaticOAuthProvider,
-} from "./provider-registration";
+import { collectReferencedProviders } from "./provider-references";
+import { loadExistingStaticOAuthProvider } from "./provider-registration";
 import { runTokenChecks } from "./token-checks";
 import { getUrlParam, mapConnectionRecord } from "./url-and-scopes";
 

@@ -21,7 +21,7 @@ import { withAuthorization } from "../../orpc-authorization";
 import { readConnectionProviders } from "./connection-providers-read";
 import { summarizeCredential } from "./inventory";
 import { authedOs } from "./policy-resolution";
-import { collectReferencedProviders } from "./provider-registration";
+import { collectReferencedProviders } from "./provider-references";
 
 type Account = {
 	providerId: string;

@@ -12,6 +12,7 @@ import * as auth from "@tedix/auth/connection-providers";
 import * as connectionDiscovery from "@tedix/auth/connection-discovery";
 import * as policy from "./policy-resolution";
 import * as discovery from "./provider-discovery";
+import * as dcr from "./provider-dcr";
 import * as registration from "./provider-registration";
 import { userContext } from "../../test-context";
 import { createProviderFromMcp } from "./provider-management";
@@ -91,7 +92,7 @@ beforeEach(() => {
 		.spyOn(auth, "upsertConnectionProviderWithId")
 		.mockImplementation(async (id) => ({ id, status: "created" }));
 	register = vi
-		.spyOn(registration, "registerMcpOAuthClientForDescope")
+		.spyOn(dcr, "registerMcpOAuthClientForDescope")
 		.mockResolvedValue({
 			clientId: "dcr-client",
 			clientSecret: "dcr-secret",

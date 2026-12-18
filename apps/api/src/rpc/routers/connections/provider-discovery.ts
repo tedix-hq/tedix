@@ -7,7 +7,7 @@ import {
 	getConnectionProviderById,
 } from "@tedix/db/queries/connection-providers";
 import { readBytesCapped } from "@tedix/worker-kit/capped-body";
-import { collectReferencedProviders } from "./provider-registration";
+import { collectReferencedProviders } from "./provider-references";
 import {
 	COMMON_IDENTITY_SCOPES,
 	booleanOrNull,

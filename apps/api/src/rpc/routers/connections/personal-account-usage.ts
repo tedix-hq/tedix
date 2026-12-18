@@ -4,7 +4,7 @@ import { listPersonalResourceDelegations } from "@tedix/db/queries/personal-reso
 import { readPersonalConnectionPolicies } from "@tedix/db/queries/personal-connection-grants";
 import type { BaseContext } from "../../orpc";
 import { requireUserId } from "./connection-tenant-resolution";
-import { collectReferencedProviders } from "./provider-registration";
+import { collectReferencedProviders } from "./provider-references";
 
 const GOOGLE_SCOPE =
 	/^https:\/\/(www\.googleapis\.com\/auth\/|mail\.google\.com\/)/;

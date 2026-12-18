@@ -11,7 +11,6 @@ import { isPlatformPrincipal } from "@tedix/auth/types";
 import { requireProviderManagement } from "./provider-ownership";
 import { enforceConnectionProviderIssuerPin } from "./policy-resolution";
 import { resolveConnectionProviderTemplate } from "./provider-discovery";
-import { normalizeProviderDescription } from "./provider-registration";
 import {
 	isPrivateOrLoopbackUrl,
 	renderableLogoUrl,
@@ -21,6 +20,19 @@ import {
 export type DiscoveredMcpProvider = Awaited<
 	ReturnType<typeof discoverMcpConnectionProvider>
 >;
+
+const PROVIDER_DESCRIPTION_MAX_LENGTH = 254;
+
+function normalizeProviderDescription(
+	description?: string | null,
+): string | undefined {
+	const normalized = description?.replace(/\s+/g, " ").trim();
+	if (!normalized) return undefined;
+	if (normalized.length <= PROVIDER_DESCRIPTION_MAX_LENGTH) {
+		return normalized;
+	}
+	return `${normalized.slice(0, PROVIDER_DESCRIPTION_MAX_LENGTH - 3).trimEnd()}...`;
+}
 
 export async function resolveProviderCreateTarget(
 	context: BaseContext,

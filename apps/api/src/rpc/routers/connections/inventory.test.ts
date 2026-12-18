@@ -118,7 +118,7 @@ vi.mock("./connection-providers-read", () => ({
 		),
 	})),
 }));
-vi.mock("./provider-registration", () => ({
+vi.mock("./provider-references", () => ({
 	collectReferencedProviders: vi.fn(
 		async (_db: unknown, organizationId: string) => ({
 			references: new Map(

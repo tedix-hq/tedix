@@ -30,7 +30,7 @@ import {
 	requireUserId,
 	resolveConnectionConsentScopes,
 } from "./connection-tenant-resolution";
-import { collectReferencedProviders } from "./provider-registration";
+import { collectReferencedProviders } from "./provider-references";
 import { namedConnectionConsentScopes } from "./url-and-scopes";
 import { readConnectionProviders } from "./connection-providers-read";
 

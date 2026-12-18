@@ -11,7 +11,7 @@ import {
 	createError,
 	createReasonedError,
 } from "../../orpc";
-import { collectReferencedProviders } from "./provider-registration";
+import { collectReferencedProviders } from "./provider-references";
 import {
 	chooseEffectiveConsentScopes,
 	normalizeRequestedScopes,

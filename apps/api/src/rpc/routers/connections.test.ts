@@ -17,10 +17,8 @@ import {
 	discoverOutboundAppMetadataForAudit,
 	resolveConnectionProviderTemplate,
 } from "./connections/provider-discovery";
-import {
-	buildProviderProvisioning,
-	collectReferencedProviders,
-} from "./connections/provider-registration";
+import { buildProviderProvisioning } from "./connections/provider-provisioning";
+import { collectReferencedProviders } from "./connections/provider-references";
 import { chooseEffectiveConsentScopes } from "./connections/url-and-scopes";
 
 const baseArgs = {

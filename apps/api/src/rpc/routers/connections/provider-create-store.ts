@@ -13,10 +13,8 @@ import {
 } from "./provider-create-discover";
 import { registerDirectOAuthClient } from "./provider-create-register-client";
 import { recordProviderOwnership } from "./provider-create-install";
-import {
-	buildProviderProvisioning,
-	isDescopeDcrRegistrationError,
-} from "./provider-registration";
+import { isDescopeDcrRegistrationError } from "./provider-dcr";
+import { buildProviderProvisioning } from "./provider-provisioning";
 
 type ProviderConfig = Parameters<typeof upsertConnectionProviderWithId>[1];
 

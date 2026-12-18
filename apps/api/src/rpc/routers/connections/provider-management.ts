@@ -22,11 +22,9 @@ import {
 	createApiKeyProvider,
 	storeOAuthProvider,
 } from "./provider-create-store";
-import {
-	buildProviderProvisioning,
-	loadExistingStaticOAuthProvider,
-	requireDcrException,
-} from "./provider-registration";
+import { requireDcrException } from "./provider-dcr";
+import { buildProviderProvisioning } from "./provider-provisioning";
+import { loadExistingStaticOAuthProvider } from "./provider-registration";
 
 /**
  * Create a Descope outbound app from an upstream MCP protected resource.

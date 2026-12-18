@@ -2,7 +2,7 @@ import { type DiscoveredMcpProvider } from "./provider-create-discover";
 import {
 	DESCOPE_OUTBOUND_CALLBACK_DOMAIN,
 	registerMcpOAuthClientForDescope,
-} from "./provider-registration";
+} from "./provider-dcr";
 
 /**
  * Register the upstream OAuth client directly and return the static-client

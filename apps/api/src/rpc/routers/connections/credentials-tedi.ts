@@ -4,7 +4,7 @@ import {
 	createConnectionProviderOwnership,
 	recordConnectionProviderRegistration,
 } from "@tedix/db/queries/connection-providers";
-import { requireDcrException } from "./provider-registration";
+import { requireDcrException } from "./provider-dcr";
 import type { ConnectionProviderDcrException } from "@tedix/api-contract/schemas/connections";
 import { PERSONAL_ACCOUNT_HOME_CHAT_ONLY } from "@tedix/api-contract/schemas/personal-resource-delegations";
 import { getDescopeManagement } from "../../../lib/descope-management";
