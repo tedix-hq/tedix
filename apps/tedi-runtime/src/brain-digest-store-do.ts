@@ -54,7 +54,10 @@ export class DoBrainDigestStore {
 		const row = rows[0];
 		if (!row) return null;
 		try {
-			return JSON.parse(row.digest_json) as BrainDigest;
+			const digest = JSON.parse(row.digest_json) as BrainDigest;
+			// A row without a fingerprint is not a current digest; the next
+			// compile replaces it.
+			return typeof digest.sourceFingerprint === "string" ? digest : null;
 		} catch {
 			return null;
 		}

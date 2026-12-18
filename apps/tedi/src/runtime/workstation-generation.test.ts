@@ -36,7 +36,7 @@ type MockGenerationRow = {
 };
 
 function createMockD1(
-	options: { changes?: number; throwMissingSchema?: boolean } = {},
+	options: { changes?: number; storeFails?: boolean } = {},
 ) {
 	const runs: Array<{ sql: string; values: unknown[] }> = [];
 	let firstRow: MockGenerationRow | null = null;
@@ -44,8 +44,8 @@ function createMockD1(
 		prepare: vi.fn((sql: string) => ({
 			bind: (...values: unknown[]) => ({
 				raw: vi.fn(async () => {
-					if (options.throwMissingSchema)
-						throw new Error("D1_ERROR: no such column: body_generation_id");
+					if (options.storeFails)
+						throw new Error("D1_ERROR: store unavailable");
 					if (/^select/i.test(sql))
 						return firstRow
 							? [
@@ -64,8 +64,8 @@ function createMockD1(
 					return (options.changes ?? 1) > 0 ? [["owner"]] : [];
 				}),
 				run: vi.fn(async () => {
-					if (options.throwMissingSchema)
-						throw new Error("D1_ERROR: no such column: body_generation_id");
+					if (options.storeFails)
+						throw new Error("D1_ERROR: store unavailable");
 					runs.push({ sql, values });
 					return { meta: { changes: options.changes ?? 1 }, success: true };
 				}),
@@ -424,8 +424,8 @@ describe("WorkstationGeneration", () => {
 		expect(db.runs.at(-1)?.values).toContain("failed");
 	});
 
-	it("falls back to legacy passthrough when generation columns are absent", async () => {
-		const db = createMockD1({ throwMissingSchema: true });
+	it("refuses to arm when the generation store fails", async () => {
+		const db = createMockD1({ storeFails: true });
 		const launcher = new WorkstationGeneration({
 			bodyKind: "workstation",
 			db,
@@ -434,13 +434,7 @@ describe("WorkstationGeneration", () => {
 			record: { kind: "tedi", id: "tedi-5", tediId: "tedi-5" },
 		});
 
-		const generation = await launcher.arm({ requireToken: true });
-
-		expect(generation.trackingEnabled).toBe(false);
-		await expect(launcher.status("ready")).resolves.toMatchObject({
-			status: "ready",
-			trackingEnabled: false,
-		});
+		await expect(launcher.arm({ requireToken: true })).rejects.toThrow();
 	});
 
 	it("verifies the armed generation token against the selected record", async () => {

@@ -28,8 +28,8 @@ export interface BrainDigest {
 	compiledAt: string;
 	domains: string[];
 	domainNames: string[];
-	/** Stable hash of the exact fact/domain input used for this digest (absent on legacy rows). */
-	sourceFingerprint?: string;
+	/** Stable hash of the exact fact/domain input used for this digest. */
+	sourceFingerprint: string;
 	/**
 	 * IDs (or first-64-char content prefix) of facts that were budget-dropped
 	 * rather than silently omitted. Populated only when facts exceed the token

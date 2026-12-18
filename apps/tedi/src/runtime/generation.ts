@@ -24,9 +24,6 @@ const GENERATION_CACHE_SWEEP_INTERVAL_MS = 60 * 1000;
 const generationCache = new Map<string, RuntimeBodyGeneration>();
 let lastGenerationCacheSweepMs = 0;
 
-// Deploy ordering: run db:push before Worker deploy so generation enforcement is
-// active immediately. Missing generation columns intentionally fall back to
-// legacy passthrough so rolling deploys do not 500 before D1 catches up.
 export type RuntimeBodyGenerationRecord = DbRuntimeBodyGenerationRecord;
 
 export interface RuntimeBodyGeneration extends Omit<
@@ -161,21 +158,6 @@ function applyGenerationRow(
 	return generation;
 }
 
-async function safeStore<T>(
-	operation: () => Promise<T>,
-	fallback: T,
-): Promise<{ ok: true; value: T } | { ok: false; value: T }> {
-	try {
-		return { ok: true, value: await operation() };
-	} catch (error) {
-		console.warn(
-			"[runtime-body] generation store operation failed:",
-			error instanceof Error ? error.message : error,
-		);
-		return { ok: false, value: fallback };
-	}
-}
-
 async function readGenerationRow(
 	db: TediGenerationDb,
 	record: RuntimeBodyGenerationRecord,
@@ -189,18 +171,13 @@ async function armGenerationRecord(
 	generation: RuntimeBodyGeneration,
 	expectedGenerationId?: string | null,
 ): Promise<boolean> {
-	const store = await safeStore(
-		() =>
-			armRuntimeBodyGeneration(
-				db,
-				record,
-				generation,
-				nowIso(),
-				expectedGenerationId,
-			),
-		false,
+	return armRuntimeBodyGeneration(
+		db,
+		record,
+		generation,
+		nowIso(),
+		expectedGenerationId,
 	);
-	return store.ok && store.value;
 }
 
 async function updateGenerationStatus(
@@ -212,12 +189,10 @@ async function updateGenerationStatus(
 		externalId: string;
 	},
 ): Promise<boolean> {
-	const at = nowIso();
-	const store = await safeStore(
-		() => updateRuntimeBodyGenerationStatus(db, record, { ...input, at }),
-		false,
-	);
-	return store.ok && store.value;
+	return updateRuntimeBodyGenerationStatus(db, record, {
+		...input,
+		at: nowIso(),
+	});
 }
 
 async function touchGenerationHeartbeat(
@@ -228,12 +203,10 @@ async function touchGenerationHeartbeat(
 		externalId: string;
 	},
 ): Promise<boolean> {
-	const at = nowIso();
-	const store = await safeStore(
-		() => touchRuntimeBodyGenerationHeartbeat(db, record, { ...input, at }),
-		false,
-	);
-	return store.ok && store.value;
+	return touchRuntimeBodyGenerationHeartbeat(db, record, {
+		...input,
+		at: nowIso(),
+	});
 }
 
 async function clearGenerationRecord(
@@ -241,14 +214,10 @@ async function clearGenerationRecord(
 	record: RuntimeBodyGenerationRecord,
 	input: { generationId: string },
 ): Promise<void> {
-	const at = nowIso();
-	await safeStore(async () => {
-		await terminateRuntimeBodyGeneration(db, record, {
-			generationId: input.generationId,
-			at,
-		});
-		return true;
-	}, false);
+	await terminateRuntimeBodyGeneration(db, record, {
+		generationId: input.generationId,
+		at: nowIso(),
+	});
 }
 
 export async function verifyArmedBodyGeneration(
@@ -268,8 +237,7 @@ export async function verifyArmedBodyGeneration(
 			? ({ kind: "tedi", id: input.tediId, tediId: input.tediId } as const)
 			: null);
 	if (!record) return false;
-	const store = await safeStore(() => readGenerationRow(db, record), null);
-	const row = store.value;
+	const row = await readGenerationRow(db, record);
 	if (!row || row.bodyGenerationId !== input.generationId) return false;
 	return verifyTediBodyGenerationToken({
 		expectedHash: row.bodyGenerationTokenHash,
@@ -347,12 +315,8 @@ export class RuntimeGeneration {
 		const cached = getCachedGeneration(this.cacheKey);
 		if (cached) return cached;
 
-		const store = await safeStore(
-			() => readGenerationRow(this.params.db, this.params.record),
-			null,
-		);
-		const row = store.value;
-		if (!store.ok || !isReusableGeneration(row)) return null;
+		const row = await readGenerationRow(this.params.db, this.params.record);
+		if (!isReusableGeneration(row)) return null;
 		return {
 			bodyKind: row.bodyGenerationKind ?? this.params.bodyKind,
 			externalId: row.bodyGenerationExternalId ?? this.params.externalId,
@@ -374,14 +338,7 @@ export class RuntimeGeneration {
 	protected async refreshTrackingFromStore(
 		generation: RuntimeBodyGeneration,
 	): Promise<RuntimeBodyGeneration | null> {
-		const store = await safeStore(
-			() => readGenerationRow(this.params.db, this.params.record),
-			null,
-		);
-		if (!store.ok) {
-			return generation.trackingEnabled ? null : generation;
-		}
-		const row = store.value;
+		const row = await readGenerationRow(this.params.db, this.params.record);
 		if (
 			!isReusableGeneration(row) ||
 			row.bodyGenerationId !== generation.generationId ||
@@ -519,9 +476,8 @@ export async function armAgentGeneration(params: {
 	record: Extract<RuntimeBodyGenerationRecord, { kind: "tedi" }>;
 }): Promise<RuntimeBodyGeneration | null> {
 	const { db, record } = params;
-	const store = await safeStore(() => readGenerationRow(db, record), null);
-	if (!store.ok || !store.value) return null;
-	const row = store.value;
+	const row = await readGenerationRow(db, record);
+	if (!row) return null;
 	const cacheKey = generationCacheKey(record);
 	if (row.bodyGenerationKind === "agent" && isReusableGeneration(row)) {
 		// A cold isolate has no plaintext token. Leave the live generation
