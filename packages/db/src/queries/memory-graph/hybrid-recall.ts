@@ -192,6 +192,9 @@ const LEXICAL_RECALL_ARM_CANDIDATES = 100;
  */
 const LEXICAL_RECALL_SPARSE_POOL = 256;
 
+/** Matching entity names to score before following their active resolutions. */
+const LEXICAL_RECALL_ENTITY_POOL = 512;
+
 /** Organization rows sampled to choose the content arm's plan. */
 const LEXICAL_RECALL_DENSITY_SAMPLE = 32;
 
@@ -331,18 +334,13 @@ export async function lexicalRecall(
 				// awaiting backfill. The stored vector is still used for scoring.
 				sql`${fallbackVector} @@ ${match}`,
 			);
-			// Drive from the entity name match so the GIN index bounds the arm.
-			// Rank the matching entities first and read at most one arm of active
-			// mentions from each, best entity first: ranking every mention of the
-			// matching names read thousands of mentions of a common name such as
-			// "Review" (10,843 rows, 132 ms warm on a 60,000-fact copy, 16 Dec 2026).
-			// Equal-rank names break ties by entity, then mention ID, through
-			// idx_memory_entity_resolution_active_entity.
-			const entityRank = sql<number>`ts_rank(to_tsvector('simple', ${entity.displayName}), ${match})`;
-			const rankedEntities = db
+			// Keep the indexed predicate on the base table. Materializing the
+			// match separately lets Postgres plan it without a LIMIT, and the
+			// consumer stops fetching names before ts_rank runs on the pool.
+			const matchingEntities = db
 				.select({
-					entityId: sql<string>`${entity.id}`.as("ranked_entity_id"),
-					rank: entityRank.as("ranked_entity_rank"),
+					entityId: sql<string>`${entity.id}`.as("matching_entity_id"),
+					name: sql<string>`${entity.displayName}`.as("matching_entity_name"),
 				})
 				.from(entity)
 				.where(
@@ -351,10 +349,23 @@ export async function lexicalRecall(
 						sql`${entity.status} = 'active'`,
 						sql`to_tsvector('simple', ${entity.displayName}) @@ ${match}`,
 					),
-				)
-				.orderBy(desc(entityRank), entity.id)
-				.limit(LEXICAL_RECALL_ARM_CANDIDATES)
-				.as("ranked_entities");
+				);
+			const entityRank = sql<number>`ts_rank(to_tsvector('simple', entity_pool.display_name), ${match})`;
+			const rankedEntities = db.$with("ranked_entities").as(
+				db
+					.select({
+						entityId: sql<string>`entity_pool.id`.as("ranked_entity_id"),
+						rank: entityRank.as("ranked_entity_rank"),
+					})
+					.from(
+						sql`(WITH matching_entities AS MATERIALIZED (${matchingEntities})
+							SELECT matching_entity_id, matching_entity_name FROM matching_entities
+							LIMIT ${LEXICAL_RECALL_ENTITY_POOL}
+						) AS entity_pool(id, display_name)`,
+					)
+					.orderBy(desc(entityRank), sql`entity_pool.id`)
+					.limit(LEXICAL_RECALL_ARM_CANDIDATES),
+			);
 			const entityArm = db
 				.select({
 					factId: sql<string>`matched_mention.source_fact_id`.as("fact_id"),
@@ -474,10 +485,11 @@ export async function lexicalRecall(
 			JOIN memory_entities ent ON ent.id = r.entity_id AND ent.organization_id = memory_facts.organization_id AND ent.status = 'active'
 			WHERE m.source_fact_id = memory_facts.id AND m.organization_id = memory_facts.organization_id
 		), '')), 'A'), ${match})`;
-			// A full arm may have omitted matches. Otherwise skip the per-fact
-			// mention, resolution and name reads for content-only candidates.
+			// Either cap can omit matching names for content candidates. Only
+			// skip their entity scoring if both reads had room for all matches.
 			const score = entityHits
-				? sql<number>`CASE WHEN (SELECT count(*) FROM ${entityHits}) >= ${LEXICAL_RECALL_ARM_CANDIDATES}
+				? sql<number>`CASE WHEN (SELECT count(*) FROM ${rankedEntities}) >= ${LEXICAL_RECALL_ARM_CANDIDATES}
+					OR (SELECT count(*) FROM ${entityHits}) >= ${LEXICAL_RECALL_ARM_CANDIDATES}
 					OR ${memoryFacts.id} IN (SELECT fact_id FROM ${entityHits})
 					THEN ${combinedScore} ELSE ts_rank(${contentVector}, ${match}) END`
 				: combinedScore;
@@ -496,6 +508,7 @@ export async function lexicalRecall(
 			const ranked = db
 				.with(
 					...(density ? [density] : []),
+					rankedEntities,
 					...(entityHits ? [entityHits] : []),
 				)
 				.select({
