@@ -379,17 +379,41 @@ async function callViaGateway(
 		body: serialized,
 		signal: req.signal,
 	});
+	return readChatCompletion(
+		response,
+		`workers-ai gateway ${modelId}`,
+		serialized,
+	);
+}
+
+async function readChatCompletion(
+	response: Response,
+	label: string,
+	requestBody: string,
+): Promise<WorkersAiTransportResult> {
 	if (!response.ok) {
 		const detail = await response.text().catch(() => "");
 		throw aiGatewayHttpError(
-			`workers-ai gateway ${modelId}`,
+			label,
 			response.status,
 			response.statusText,
 			detail,
-			serialized,
+			requestBody,
 		);
 	}
-	return chatCompletionResult((await response.json()) as OpenAiChatResponse);
+	const body = await response.text();
+	let data: OpenAiChatResponse;
+	try {
+		data = JSON.parse(body) as OpenAiChatResponse;
+	} catch {
+		throw aiGatewayHttpError(
+			label,
+			response.status,
+			response.statusText,
+			"Invalid JSON response",
+		);
+	}
+	return chatCompletionResult(data);
 }
 
 /** Parse an OpenAI-shaped chat completion into the normalized result. */
@@ -431,17 +455,11 @@ async function callViaOwnKey(
 		// A redirect would carry the token elsewhere; "manual" returns it unfollowed.
 		redirect: "manual",
 	});
-	if (!response.ok) {
-		const detail = await response.text().catch(() => "");
-		throw aiGatewayHttpError(
-			`workers-ai account ${modelId}`,
-			response.status,
-			response.statusText,
-			detail,
-			serialized,
-		);
-	}
-	return chatCompletionResult((await response.json()) as OpenAiChatResponse);
+	return readChatCompletion(
+		response,
+		`workers-ai account ${modelId}`,
+		serialized,
+	);
 }
 
 async function callViaBinding(

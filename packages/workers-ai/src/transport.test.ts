@@ -13,6 +13,29 @@ const BINDING_GATEWAY_ENV: WorkersAiTransportEnv = {
 	AI_GATEWAY_BINDING_PROVIDERS: "workers-ai",
 };
 
+it("reports an HTTP 200 HTML response as a Workers AI gateway error", async () => {
+	const model = "@cf/openai/gpt-oss-120b";
+	await expect(
+		callWorkersAi(
+			{
+				env: {
+					...BINDING_GATEWAY_ENV,
+					AI: {
+						fetch: async () => new Response("<html>", { statusText: "OK" }),
+					} as unknown as Ai,
+				},
+				authorize: async () => ({}),
+			},
+			model,
+			{ messages: [] },
+		),
+	).rejects.toMatchObject({
+		name: "Error",
+		message: `workers-ai gateway ${model}: 200 OK — Invalid JSON response`,
+		statusCode: 200,
+	});
+});
+
 describe("authorization", () => {
 	it("propagates an authorizer refusal instead of sending the request", async () => {
 		const fetchSpy = vi.fn(async () => Response.json({ choices: [] }));
@@ -107,6 +130,30 @@ describe("own key from Providers", () => {
 				usage: { promptTokens: 7, completionTokens: 3 },
 			}),
 		);
+	});
+
+	it("reports truncated JSON as a Workers AI account error", async () => {
+		vi.stubGlobal(
+			"fetch",
+			async () => new Response('{"choices":', { statusText: "OK" }),
+		);
+		const { client: own, recordOwnKeyUsage } = client(async () => ({
+			ownKey: {
+				execution: tenantExecution,
+				executionId: "execution-1",
+				organizationId: "org-1",
+				applyCredential: (headers) =>
+					headers.set("authorization", "Bearer tenant-token"),
+			},
+		}));
+		await expect(
+			callWorkersAi(own, MODEL, { messages: [] }),
+		).rejects.toMatchObject({
+			name: "Error",
+			message: `workers-ai account ${MODEL}: 200 OK — Invalid JSON response`,
+			statusCode: 200,
+		});
+		expect(recordOwnKeyUsage).not.toHaveBeenCalled();
 	});
 
 	it("stops unsent when admission keeps the call on Tedix's account", async () => {
