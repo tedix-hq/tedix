@@ -6,7 +6,9 @@ const mocks = vi.hoisted(() => ({
 	provision: vi.fn(),
 	configure: vi.fn(),
 	validate: vi.fn(),
+	audit: vi.fn(),
 }));
+vi.mock("@tedix/db/queries/audit", () => ({ insertAuditEvent: mocks.audit }));
 vi.mock("@tedix/db/queries/organizations", () => ({
 	getOrganizationById: mocks.organization,
 	setProviderOnboardingConfiguration: mocks.configure,
@@ -217,6 +219,29 @@ describe("platform provider setup", () => {
 			ORG,
 			defaults,
 		);
+		expect(mocks.audit).toHaveBeenCalledTimes(1);
+		const [, event] = mocks.audit.mock.calls[0]!;
+		expect(event).toMatchObject({
+			organizationId: ORG,
+			actorId: defaults.providerApiKeyId,
+			actorType: "api_key",
+			action: "provider_onboarding.configured",
+			resourceId: ORG,
+			metadata: { enabled: true, platformAdmin: true },
+		});
+		expect(JSON.stringify(event.metadata)).not.toMatch(
+			/providerApiKeyId|ownerEmail|billingPlanKey/,
+		);
+	});
+	it("does not audit when the provider organization is missing", async () => {
+		mocks.configure.mockResolvedValueOnce(undefined);
+		await expect(
+			platformClient().configureProviderOnboarding({
+				providerOrganizationId: ORG,
+				config: defaults,
+			}),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		expect(mocks.audit).not.toHaveBeenCalled();
 	});
 	it("rejects ordinary provider administrators", async () => {
 		await expect(

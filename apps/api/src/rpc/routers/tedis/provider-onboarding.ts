@@ -3,6 +3,7 @@ import {
 	getOrganizationById,
 	setProviderOnboardingConfiguration,
 } from "@tedix/db/queries/organizations";
+import { auditActor, emitAuditEvent } from "../../audit-helpers";
 import { requireOrgId } from "../../org-scope";
 import {
 	AUTHZ,
@@ -117,5 +118,17 @@ export const configureProviderOnboarding =
 					ErrorCodes.NOT_FOUND,
 					"Provider organization not found",
 				);
+			const { actorId, actorType, actorMetadata } = auditActor(context);
+			await emitAuditEvent(context.db, {
+				organizationId: input.providerOrganizationId,
+				actorId,
+				actorType,
+				action: "provider_onboarding.configured",
+				resourceType: "organization",
+				resourceId: input.providerOrganizationId,
+				metadata: { ...actorMetadata, enabled: input.config.enabled },
+				ipAddress: context.headers.get("CF-Connecting-IP"),
+				userAgent: context.headers.get("User-Agent"),
+			});
 			return { configured: input.config.enabled };
 		});
