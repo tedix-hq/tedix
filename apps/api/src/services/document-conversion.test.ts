@@ -125,6 +125,35 @@ describe("document conversion admission", () => {
 		]);
 	});
 
+	it("logs only safe metadata when a provider fails, then falls back", async () => {
+		const { env } = setup({
+			providers: ownWorkersAi(),
+			providerFallback: "tedix_included",
+		});
+		const fetchImpl = vi.fn<typeof fetch>().mockRejectedValue(
+			new TypeError("Private provider response", {
+				cause: new Error("Private document data"),
+			}),
+		);
+		using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+		await expect(
+			convertDocumentToMarkdown(
+				env,
+				{ organizationId: ORG, surface: "workspace-file" },
+				file,
+				{ fetchImpl, nowMs: () => NOW },
+			),
+		).resolves.toMatchObject({ providerId: "tedix/workers-ai" });
+		expect(warn).toHaveBeenCalledWith(
+			"Document conversion provider call failed",
+			{
+				providerId: "key/workers-ai",
+				exception: { type: "TypeError", cause: { type: "Error" } },
+			},
+		);
+	});
+
 	it("aborts the REST fetch without sending the PDF to a fallback provider", async () => {
 		const { env, ai, receipts } = setup({
 			providers: ownWorkersAi(),

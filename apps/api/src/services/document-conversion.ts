@@ -48,6 +48,7 @@ import {
 import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";
 import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
 import { emitCallCostDataPoints } from "../lib/analytics-engine-call-costs";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { authorizeRouteResidency, DataResidencyError } from "./data-residency";
 import {
 	keySpendLimitRefusal,
@@ -374,7 +375,7 @@ export async function convertDocumentToMarkdown(
 				signal?.throwIfAborted();
 				console.warn("Document conversion provider call failed", {
 					providerId: route.providerId,
-					error: error instanceof Error ? error.message : String(error),
+					exception: safeExceptionTopology(error),
 				});
 				refusal ??= "model_route_unavailable";
 				if (next) transitions.push(step(route, next, "provider_failed"));
