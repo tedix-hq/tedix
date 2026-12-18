@@ -268,7 +268,7 @@ export type CatalogAppDetail = z.infer<typeof CatalogAppDetailSchema>;
 // List Apps Input/Output
 // ============================================================
 
-export const ListCatalogAppsInputSchema = z.object({
+export const ListCatalogAppsInputSchema = z.strictObject({
 	search: z.string().optional(),
 	category: z.string().optional(),
 	connectorType: ConnectorTypeSchema.optional(),

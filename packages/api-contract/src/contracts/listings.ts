@@ -112,54 +112,61 @@ export const listingsContract = base.route({ tags: ["listings"] }).router({
 			mcp: { scope: "mcp:apps.read" },
 		})
 		.input(
-			AppIdParamSchema.extend({
-				q: z.string().min(1).max(200).optional(),
-				limit: z.coerce.number().min(1).max(100).default(10),
-				country: MarketCodeSchema.optional(),
-				minPrice: z.coerce.number().min(0).optional(),
-				maxPrice: z.coerce.number().min(0).optional(),
-				category: z.string().optional(),
-				queries: z.array(z.string()).min(1).optional(),
-				enrich: z
-					.object({
-						provider: z.enum(["firecrawl"]).optional(),
-						mode: z.enum(["none", "top_n"]).optional(),
-						maxItems: z.coerce.number().min(1).max(10).optional(),
-						method: z.enum(["extract", "agent"]).optional(),
-						timeoutMs: z.coerce.number().min(1000).max(120000).optional(),
-						vertical: z.string().optional(),
-						priceFormat: z.enum(["german", "english"]).optional(),
-					})
-					.optional(),
-				sort: SortOptionSchema.optional().default("relevance"),
-				includeOffers: z.coerce.boolean().optional().default(true),
-				priceDrop: z.coerce
-					.boolean()
-					.optional()
-					.describe("Filter to products with active price drops or sales"),
-				adapterScope: z
-					.union([z.literal("all"), z.literal("primary"), z.array(z.string())])
-					.optional()
-					.describe(
-						"Adapter scope: 'all' for all adapters, 'primary' for primary only, or array of adapter IDs",
-					),
-				resultStrategy: z
-					.enum(["merge", "first_success", "parallel_all"])
-					.optional()
-					.default("merge")
-					.describe(
-						"Result strategy: 'merge' combines all results, 'first_success' returns first successful result, 'parallel_all' runs all in parallel",
-					),
-			}).superRefine((data, ctx) => {
-				if (!data.q && (!data.queries || data.queries.length === 0)) {
-					ctx.addIssue({
-						code: z.ZodIssueCode.custom,
-						message:
-							"Either 'q' (single query) or 'queries' (batch mode) must be provided",
-						path: ["q"],
-					});
-				}
-			}),
+			z
+				.strictObject({
+					...AppIdParamSchema.shape,
+					q: z.string().min(1).max(200).optional(),
+					limit: z.coerce.number().min(1).max(100).default(10),
+					country: MarketCodeSchema.optional(),
+					minPrice: z.coerce.number().min(0).optional(),
+					maxPrice: z.coerce.number().min(0).optional(),
+					category: z.string().optional(),
+					queries: z.array(z.string()).min(1).optional(),
+					enrich: z
+						.object({
+							provider: z.enum(["firecrawl"]).optional(),
+							mode: z.enum(["none", "top_n"]).optional(),
+							maxItems: z.coerce.number().min(1).max(10).optional(),
+							method: z.enum(["extract", "agent"]).optional(),
+							timeoutMs: z.coerce.number().min(1000).max(120000).optional(),
+							vertical: z.string().optional(),
+							priceFormat: z.enum(["german", "english"]).optional(),
+						})
+						.optional(),
+					sort: SortOptionSchema.optional().default("relevance"),
+					includeOffers: z.coerce.boolean().optional().default(true),
+					priceDrop: z.coerce
+						.boolean()
+						.optional()
+						.describe("Filter to products with active price drops or sales"),
+					adapterScope: z
+						.union([
+							z.literal("all"),
+							z.literal("primary"),
+							z.array(z.string()),
+						])
+						.optional()
+						.describe(
+							"Adapter scope: 'all' for all adapters, 'primary' for primary only, or array of adapter IDs",
+						),
+					resultStrategy: z
+						.enum(["merge", "first_success", "parallel_all"])
+						.optional()
+						.default("merge")
+						.describe(
+							"Result strategy: 'merge' combines all results, 'first_success' returns first successful result, 'parallel_all' runs all in parallel",
+						),
+				})
+				.superRefine((data, ctx) => {
+					if (!data.q && (!data.queries || data.queries.length === 0)) {
+						ctx.addIssue({
+							code: z.ZodIssueCode.custom,
+							message:
+								"Either 'q' (single query) or 'queries' (batch mode) must be provided",
+							path: ["q"],
+						});
+					}
+				}),
 		)
 		.output(
 			z.object({
@@ -201,7 +208,7 @@ export const listingsContract = base.route({ tags: ["listings"] }).router({
 				scope: "mcp:apps.read",
 			},
 		})
-		.input(AppIdParamSchema)
+		.input(z.strictObject(AppIdParamSchema.shape))
 		.output(
 			z.object({
 				data: z.array(AdapterInfoSchema),

@@ -57,7 +57,7 @@ export const modelCatalogContract = oc
 				mcp: { tool: "list_models", kind: "read", scope: "mcp:apps.read" },
 			})
 			.input(
-				z.object({
+				z.strictObject({
 					tediId: z
 						.string()
 						.uuid()
