@@ -229,10 +229,15 @@ while [ "$index" -lt "$#" ]; do
   fi
   case "$arg" in
     -C|-c|--git-dir|--work-tree|--namespace|--config-env) index=$((index + 2)); continue ;;
-    --git-dir=*|--work-tree=*|--namespace=*|--config-env=*|-C?*|-c?*|-p|--paginate|-P|--no-pager|--bare|--no-replace-objects|--literal-pathspecs|--glob-pathspecs|--noglob-pathspecs|--icase-pathspecs|--no-optional-locks) index=$((index + 1)); continue ;;
-    -*) exec "$git_bin" "$@" ;;
+    --git-dir=*|--work-tree=*|--namespace=*|--config-env=*|-C?*|-c?*|-p|--paginate|-P|--no-pager|--bare|--no-replace-objects|--literal-pathspecs|--glob-pathspecs|--noglob-pathspecs|--icase-pathspecs|--no-optional-locks|--no-lazy-fetch|--no-advice) index=$((index + 1)); continue ;;
+    -v|--version|-h|--help|--exec-path|--html-path|--man-path|--info-path|--list-cmds=*)
+      [ "$((index + 1))" -ne "$#" ] || exec "$git_bin" "$@"
+      ;;
+    -*) ;;
     *) exec "$git_bin" "$@" ;;
   esac
+  printf '${PUSH_GUARD_MARKER}unknown_global_option\\n'
+  exit 64
 done
 exec "$git_bin" "$@"
 `;

@@ -213,13 +213,13 @@ describe("actual Git publication observation", () => {
 		expect(r.proof.status).toBe("failed");
 		expect(r.proof.observations[0]?.pushExitCode).not.toBe(0);
 	});
-	it("uses non-HEAD source, multiple refs and Git -C", async () => {
+	it("uses non-HEAD source and multiple refs with repository global options", async () => {
 		const f = fixture(),
 			sha = f.commit();
 		f.branch("source");
 		f.commit("later");
 		const r = await f.run(
-			`git -C ${quote(f.repo)} push origin source:refs/heads/one source:refs/heads/two`,
+			`git -C ${quote(f.repo)} --git-dir .git --work-tree=. push origin source:refs/heads/one source:refs/heads/two`,
 		);
 		expect(r.proof.status, r.stdout + r.stderr).toBe("pushed");
 		expect(
@@ -502,6 +502,12 @@ describe("receipt parsing", () => {
 			expect(f.git("ls-remote", "origin", "refs/heads/feature")).toBe("");
 		},
 	);
+	it("guards a push preceded by an unrecognized Git global option", async () => {
+		const f = fixture();
+		const result = await f.run("git --unknown-global-option push origin main");
+		expect(result.status).toBe(64);
+		expect(result.stdout).toContain("TEDIX_PUSH_GUARD=unknown_global_option");
+	});
 	it("fails closed when runtime expansion hides a push", async () => {
 		const f = fixture();
 		const script = await workstationCommandWithPushPublication(
