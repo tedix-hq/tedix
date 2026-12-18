@@ -190,8 +190,3 @@ function semanticRunActivity(
 	if (state.answerStream) lines.push("Answer is streaming.");
 	return lines.join("\n");
 }
-
-/** Spinner frame index advanced by the bridge's active-state ticker. */
-export function nextFrameIndex(current: number): number {
-	return (current + 1) % FRAMES.length;
-}
