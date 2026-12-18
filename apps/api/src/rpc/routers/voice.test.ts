@@ -10,7 +10,7 @@ const synthesizeSpeech = vi.hoisted(() => vi.fn());
 
 vi.mock("@tedix/voice/tts", () => ({ synthesizeSpeech }));
 
-import { VoiceCreditRefusal } from "../../services/voice-billing";
+import { VoiceCreditRefusal } from "../../services/voice-credit-pricing";
 import { voiceContractRouter } from "./voice";
 
 function makeContext(): BaseContext {

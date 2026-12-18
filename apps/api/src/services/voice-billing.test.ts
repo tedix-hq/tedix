@@ -2,12 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import type { VoiceRouteRequest } from "@tedix/voice/billing";
-import {
-	admitVoiceRoute,
-	createVoiceBilling,
-	finishVoiceUsage,
-	VoiceCreditRefusal,
-} from "./voice-billing";
+import { createVoiceBilling } from "./voice-billing";
+import { VoiceCreditRefusal } from "./voice-credit-pricing";
+import { admitVoiceRoute } from "./voice-routes";
+import { finishVoiceUsage } from "./voice-usage";
 
 const mocks = vi.hoisted(() => ({
 	policy: vi.fn(),

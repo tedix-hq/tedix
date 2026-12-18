@@ -7,7 +7,7 @@ import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
 import { expect, it, vi } from "vite-plus/test";
 import { createContext } from "../rpc/context";
 import { invalidateIdentityCache } from "./identity-cache-invalidation";
-import { reserveVoiceUsage } from "./voice-billing";
+import { reserveVoiceUsage } from "./voice-usage";
 import { resolveFleetAuthorityDb } from "../lib/fleet-authority";
 import {
 	organizationModelEnv,

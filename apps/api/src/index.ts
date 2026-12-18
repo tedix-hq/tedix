@@ -273,8 +273,9 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 	private async reserveRuntimeVoiceInner(
 		input: import("@tedix/voice/billing").RuntimeVoiceAdmission,
 	): Promise<import("@tedix/voice/billing").RuntimeVoiceAdmissionResult> {
-		const { admitVoiceRoute, VoiceCreditRefusal } =
-			await import("./services/voice-billing");
+		const { admitVoiceRoute } = await import("./services/voice-routes");
+		const { VoiceCreditRefusal } =
+			await import("./services/voice-credit-pricing");
 		try {
 			const admitted = await admitVoiceRoute(
 				this.env,
@@ -295,7 +296,7 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 		return withCoreStore(
 			this.env,
 			async () => {
-				const { finishVoiceUsage } = await import("./services/voice-billing");
+				const { finishVoiceUsage } = await import("./services/voice-usage");
 				await finishVoiceUsage(this.env, input);
 			},
 			(promise) => this.ctx.waitUntil(promise),
