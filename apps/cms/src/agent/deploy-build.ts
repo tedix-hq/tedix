@@ -258,7 +258,7 @@ export async function buildDeployAttempt({
 			await sandbox.exec([
 				"bash",
 				"-lc",
-				`cd '${attemptWorkspace}' && rm -f bun.lockb && bun install --no-progress`,
+				`cd ${shellQuote(attemptWorkspace)} && rm -f bun.lockb && bun install --no-progress`,
 			])
 		).output({ encoding: "utf8", maxBytes: 16 * 1024 * 1024 });
 		if (installExec.timedOut) {
