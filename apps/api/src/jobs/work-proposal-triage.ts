@@ -67,26 +67,42 @@ type OwnerReference = {
 	projectId: string | null;
 };
 
+async function lookupHumanOwner(
+	db: DbClient,
+	orgId: string,
+	userId: string | null,
+) {
+	if (userId !== null) {
+		const member = await getMemberByCanonicalUserId(db, orgId, userId);
+		return member?.status === "active" && member.kind === "human"
+			? member.userId
+			: null;
+	}
+	const owners = await getMembersByOrganization(db, orgId, {
+		role: "owner",
+		status: "active",
+	});
+	return (
+		owners.find((member) => member.kind === "human" && member.userId)?.userId ??
+		null
+	);
+}
+
 async function humanOwner(
 	db: DbClient,
 	item: OwnerReference,
-	projectOwnerId?: string | null,
+	projectOwnerId: string | null,
+	resolveOwner = lookupHumanOwner,
 ) {
 	for (const id of new Set([
 		item.ownerType === "user" ? item.ownerId : null,
 		projectOwnerId,
 	])) {
 		if (!id) continue;
-		const member = await getMemberByCanonicalUserId(db, item.orgId, id);
-		if (member?.status === "active" && member.kind === "human")
-			return member.userId;
+		const ownerId = await resolveOwner(db, item.orgId, id);
+		if (ownerId !== null) return ownerId;
 	}
-	const owners = await getMembersByOrganization(db, item.orgId, {
-		role: "owner",
-		status: "active",
-	});
-	return owners.find((member) => member.kind === "human" && member.userId)
-		?.userId;
+	return resolveOwner(db, item.orgId, null);
 }
 
 function similarity(a: string, b: string) {
@@ -502,6 +518,21 @@ async function digestId(
 async function deliverDigests(db: DbClient, tick: number) {
 	const now = new Date(tick).toISOString();
 	const held = await listUndeliveredProposalHolds(db, now);
+	const projectOwnerIds = new Map<string, string | null>();
+	const resolvedOwnerIds = new Map<string, string | null>();
+	async function resolveOwner(
+		db: DbClient,
+		orgId: string,
+		userId: string | null,
+	) {
+		const key = JSON.stringify([orgId, userId]);
+		let ownerId = resolvedOwnerIds.get(key);
+		if (ownerId === undefined) {
+			ownerId = await lookupHumanOwner(db, orgId, userId);
+			resolvedOwnerIds.set(key, ownerId);
+		}
+		return ownerId;
+	}
 	const groups = new Map<
 		string,
 		{
@@ -515,10 +546,16 @@ async function deliverDigests(db: DbClient, tick: number) {
 			item.payload.proposalVerdict,
 		);
 		if (!verdict.success) continue;
-		const project = item.projectId
-			? await getProjectByIdForOrganization(db, item.orgId, item.projectId)
-			: null;
-		const ownerId = await humanOwner(db, item, project?.ownerUserId);
+		const projectKey = JSON.stringify([item.orgId, item.projectId]);
+		let projectOwnerId = projectOwnerIds.get(projectKey);
+		if (projectOwnerId === undefined) {
+			const project = item.projectId
+				? await getProjectByIdForOrganization(db, item.orgId, item.projectId)
+				: null;
+			projectOwnerId = project?.ownerUserId ?? null;
+			projectOwnerIds.set(projectKey, projectOwnerId);
+		}
+		const ownerId = await humanOwner(db, item, projectOwnerId, resolveOwner);
 		if (!ownerId) continue;
 		const key = JSON.stringify([item.orgId, ownerId]);
 		const row = { id: item.id, title: item.title, verdict: verdict.data };
