@@ -122,15 +122,15 @@ export function projectHomeRead(
 	switch (kind) {
 		case "messages":
 			return {
-				messages: (Array.isArray(payload.messages) ? payload.messages : []).map(
-					(m: Record<string, unknown>) => ({
+				messages: (Array.isArray(payload.messages) ? payload.messages : [])
+					.filter(isRecord)
+					.map((m) => ({
 						id: m.id,
 						role: m.role,
 						content: typeof m.content === "string" ? m.content : "",
 						runId: m.runId ?? undefined,
 						createdAt: m.createdAt ?? undefined,
-					}),
-				),
+					})),
 				nextCursor: payload.nextCursor ?? undefined,
 			};
 		case "run":
