@@ -1,4 +1,5 @@
 import { LoadError } from "@/components/kumo/alert";
+import { LoadingArea } from "@/components/loading-area";
 import { useWorkspaceAccess } from "@/hooks/use-workspace-access";
 import { ConnectedData } from "./workspace-access-connected-data";
 import { InviteSection } from "./workspace-access-invite-section";
@@ -33,10 +34,16 @@ export function WorkspaceAccess(props: WorkspaceAccessProps) {
 				/>
 			) : null}
 
-			<InviteSection {...inviteSection} />
-			<PeopleSection {...peopleSection} />
-
-			<ConnectedData sources={publicShares.data?.connectedData ?? []} />
+			{sharing.isPending && (
+				<LoadingArea className="h-16" label="Loading workspace access" />
+			)}
+			{sharing.data && (
+				<>
+					<PeopleSection {...peopleSection} />
+					<ConnectedData sources={publicShares.data?.connectedData ?? []} />
+					<InviteSection {...inviteSection} />
+				</>
+			)}
 
 			{pending ? (
 				<RemovalConfirm

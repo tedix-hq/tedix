@@ -263,6 +263,7 @@ function OutputDetailActions({
 			<ShareControls
 				outputId={output.id}
 				currentRevisionId={currentRevision.id}
+				resourceName={output.title}
 			/>
 			{workspaceLink ? (
 				<Button

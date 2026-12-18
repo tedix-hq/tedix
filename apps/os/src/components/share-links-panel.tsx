@@ -14,6 +14,7 @@ import {
 import { InvitedRole, ReviewEntry, revisionModeLabel } from "./share-link-form";
 import {
 	accessHint,
+	accessLabel,
 	normalizeResource,
 	RESOURCE_NOUN,
 	type ShareResource,
@@ -27,7 +28,11 @@ import {
 import { shareErrorText, shareExpiryLabel, shareStatus } from "./share-status";
 import { Alert } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
-import { Surface } from "@/components/kumo/surface";
+import {
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
 import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
 import { osSharesQueryOptions } from "@/lib/query-options/workspaces";
@@ -81,6 +86,7 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 		["active", "off"].includes(shareStatus(share)),
 	);
 	const link = listedLinks[0] ?? null;
+	const linkIsOff = link && shareStatus(link) === "off";
 	const recipientAccounts = shares.data?.recipientAccounts;
 	const guestRefusal = shares.data?.guestRefusal;
 	const appRefusal =
@@ -139,38 +145,52 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 		previewRevoke.error;
 	return (
 		<div className="grid gap-4" data-share-links>
-			{localEvaluation && (
-				<Surface
-					className="m-0 px-3 py-2 text-kumo-subtle type-tedix-caption"
-					render={<p />}
-				>
-					Links made here only work on this local copy of Tedix.
-				</Surface>
-			)}
-			{recipientAccounts ? (
-				<section className="grid gap-1" aria-label="Connected accounts">
+			{shares.isSuccess && (
+				<div className="grid gap-1" aria-live="polite">
 					<Text as="h3" role="label" tone="strong" className="m-0">
-						Connected accounts
+						{link
+							? linkIsOff
+								? "Link is off"
+								: "Current link access"
+							: "No link yet"}
 					</Text>
-					{recipientAccounts.length ? (
+					{link && !linkIsOff && (
 						<>
-							<Text as="p" role="label" tone="secondary" className="m-0">
-								People you share this app with need to connect their own
-								accounts for these services.
+							<Text as="p" role="body" className="m-0 wrap-anywhere">
+								{accessLabel(link.access, organization)} ·{" "}
+								{ROLE_LABEL[effectiveShareRole(link)]}
 							</Text>
-							<ul className="m-0 pl-5 type-tedix-body">
-								{recipientAccounts.map((name) => (
-									<li key={name}>{name}</li>
-								))}
-							</ul>
+							<Text as="p" role="caption" tone="secondary" className="m-0">
+								{revisionModeLabel(link.revisionMode)}
+								{link.expiresAt && ` · ${shareExpiryLabel(link)}`}
+							</Text>
 						</>
-					) : (
-						<Text as="p" role="label" tone="secondary" className="m-0">
-							People don't need to connect any accounts of their own.
-						</Text>
 					)}
+				</div>
+			)}
+			<CurrentShareLink
+				link={link}
+				canEditSettings={canEditSettings}
+				canLimitAccess={canLimitAccess}
+				busy={busy}
+				noun={noun}
+				setDisabled={setDisabled}
+				previewChange={previewChange}
+				onEditSettings={(share) => setFormMode({ kind: "settings", share })}
+			/>
+			{Boolean(recipientAccounts?.length) && (
+				<section className="grid gap-1" aria-label="Connected accounts">
+					<Text
+						as="p"
+						role="label"
+						tone="secondary"
+						className="m-0 wrap-anywhere"
+					>
+						People using this app need to connect their own accounts:{" "}
+						{recipientAccounts?.join(", ")}.
+					</Text>
 				</section>
-			) : null}
+			)}
 			{/* Only a link that needs no sign-in is affected: a colleague can
 			    connect their own account, someone without one cannot. */}
 			{appRefusal && access === "anyone_with_link" ? (
@@ -182,25 +202,28 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 				</Alert>
 			) : null}
 
-			<ShareLinkAudience
-				access={access}
-				organization={organization}
-				chooseAccess={settings.chooseAccess}
-				disabled={busy || !shares.isSuccess}
-				guestRefusal={guestRefusal}
-				appRefusal={appRefusal}
-				guestLimits={shares.data?.guestLimits}
-			/>
-			<CurrentShareLink
-				link={link}
-				canEditSettings={canEditSettings}
-				canLimitAccess={canLimitAccess}
-				busy={busy}
-				noun={noun}
-				setDisabled={setDisabled}
-				previewChange={previewChange}
-				onEditSettings={(share) => setFormMode({ kind: "settings", share })}
-			/>
+			{shares.isSuccess && (
+				<div className="grid gap-1">
+					<ShareLinkAudience
+						access={access}
+						organization={organization}
+						chooseAccess={settings.chooseAccess}
+						disabled={busy}
+						guestRefusal={guestRefusal}
+						appRefusal={appRefusal}
+						guestLimits={shares.data.guestLimits}
+					/>
+					<Text
+						as="p"
+						role="label"
+						tone="secondary"
+						className="m-0 wrap-anywhere"
+						data-share-explainer
+					>
+						{accessHint(access, organization)}
+					</Text>
+				</div>
+			)}
 			{!link && shares.isSuccess && formMode.kind === "closed" ? (
 				<ShareLinkCreateActions
 					busy={busy}
@@ -291,12 +314,21 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 					{shareErrorText(error, "Couldn't change the link.")}
 				</p>
 			) : null}
-			<Text role="label" tone="secondary" className="m-0" data-share-explainer>
-				{accessHint(access, organization)}
-				{link
-					? ` ${ROLE_LABEL[effectiveShareRole(link)]} · ${revisionModeLabel(link.revisionMode).toLowerCase()} · ${shareExpiryLabel(link)}${link.note ? ` · ${link.note}` : ""}.`
-					: ""}
-			</Text>
+			{link?.note && (
+				<Collapsible>
+					<CollapsibleDefaultTrigger>Link note</CollapsibleDefaultTrigger>
+					<CollapsibleDefaultContent>
+						<Text as="p" role="body" tone="secondary" className="wrap-anywhere">
+							{link.note}
+						</Text>
+					</CollapsibleDefaultContent>
+				</Collapsible>
+			)}
+			{localEvaluation && (
+				<Text as="p" role="caption" tone="secondary" className="m-0">
+					Links made here only work on this local copy of Tedix.
+				</Text>
+			)}
 			{resourceType === "gadget" && props.onOpenReview && (
 				<ReviewEntry onOpen={props.onOpenReview} />
 			)}

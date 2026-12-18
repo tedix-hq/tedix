@@ -39,10 +39,7 @@ import {
 import { Input } from "@/components/kumo/input";
 import { toast } from "@/components/kumo/toast";
 import { useOutputFileActions } from "@/components/output-file-actions";
-import {
-	MoveToFolderDialog,
-	patchWorkspaceOutputs,
-} from "@/components/output-folder-dialog";
+import { patchWorkspaceOutputs } from "@/components/output-folder-dialog";
 import { osApi } from "@/lib/api";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
 import {
@@ -202,7 +199,7 @@ export function WorkspaceItemMenu({
 	onMoved,
 	onDraftCreated,
 	bulkActions,
-	folders,
+	onMoveToFolder,
 	children,
 }: {
 	workspaceId: string;
@@ -217,8 +214,7 @@ export function WorkspaceItemMenu({
 		move?: () => void;
 		moveFolder?: () => void;
 	};
-	/** Folder paths in use; feeds the "Move to folder…" choices. */
-	folders?: readonly string[];
+	onMoveToFolder?: () => void;
 	children: ReactElement;
 }) {
 	const { rename, archive } = useWorkspaceItemActions(workspaceId, item);
@@ -234,7 +230,6 @@ export function WorkspaceItemMenu({
 		{ onMoved },
 	);
 	const queryClient = useQueryClient();
-	const [moveToFolder, setMoveToFolder] = useState(false);
 	const pin = useMutation({
 		mutationFn: async (pinned: boolean) => {
 			await osApi.osWorkspaces.outputs.pin({
@@ -335,8 +330,8 @@ export function WorkspaceItemMenu({
 						)}
 					</Item>
 				) : null}
-				{item.outputId ? (
-					<Item onClick={() => setMoveToFolder(true)}>
+				{onMoveToFolder ? (
+					<Item onClick={onMoveToFolder}>
 						<FolderSimplePlus size={14} /> Move to folder…
 					</Item>
 				) : null}
@@ -431,14 +426,6 @@ export function WorkspaceItemMenu({
 				/>
 			)}
 			{item.outputId && file.dialogs}
-			{item.outputId && moveToFolder && (
-				<MoveToFolderDialog
-					workspaceId={workspaceId}
-					files={[{ outputId: item.outputId, title: item.title }]}
-					folders={(folders ?? []).filter((path) => path !== item.folderPath)}
-					onClose={() => setMoveToFolder(false)}
-				/>
-			)}
 		</>
 	);
 }

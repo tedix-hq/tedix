@@ -7,8 +7,8 @@ import {
 import { Folder, FolderPlus } from "@phosphor-icons/react";
 import type { OsOutput } from "@tedix/api-contract/schemas/os-output-content";
 import { OS_OUTPUT_FOLDER_PATH_MAX_LENGTH } from "@tedix/api-contract/utils/os-output-limits";
-import { useId, useMemo, useState } from "react";
-import { Alert, AlertDescription } from "@/components/kumo/alert";
+import { useMemo, useState } from "react";
+import { Alert, AlertDescription, LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
 	Dialog,
@@ -20,6 +20,7 @@ import {
 } from "@/components/kumo/dialog";
 import { Input } from "@/components/kumo/input";
 import { Radio } from "@/components/kumo/radio";
+import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
@@ -84,6 +85,7 @@ export function MoveToFolderDialog({
 	workspaceId,
 	files,
 	folders: knownFolders,
+	currentFolder,
 	initialTarget = "",
 	onClose,
 	onMoved,
@@ -94,6 +96,7 @@ export function MoveToFolderDialog({
 	initialTarget?: string;
 	/** Folder paths currently in use in this workspace. */
 	folders: readonly string[];
+	currentFolder?: string | null;
 	onClose: () => void;
 	onMoved?: (
 		files: readonly { outputId: string; title: string }[],
@@ -101,17 +104,17 @@ export function MoveToFolderDialog({
 	) => void;
 }) {
 	const queryClient = useQueryClient();
-	const formId = useId();
+	const [open, setOpen] = useState(true);
 	// The server's list covers folders the loaded files do not show.
 	const serverFolders = useQuery(
 		workspaceOutputFoldersQueryOptions(workspaceId),
 	);
 	const folders = useMemo(
 		() =>
-			[
-				...new Set([...knownFolders, ...(serverFolders.data?.items ?? [])]),
-			].sort((a, b) => a.localeCompare(b)),
-		[knownFolders, serverFolders.data],
+			[...new Set([...knownFolders, ...(serverFolders.data?.items ?? [])])]
+				.filter((path) => path !== currentFolder)
+				.sort((a, b) => a.localeCompare(b)),
+		[knownFolders, serverFolders.data, currentFolder],
 	);
 	const [target, setTarget] = useState<string>(initialTarget);
 	const [newFolder, setNewFolder] = useState("");
@@ -164,40 +167,56 @@ export function MoveToFolderDialog({
 				toast.message(`Moved ${subject} to ${where}`);
 			}
 			if (!moved.length) return;
-			onClose();
+			setOpen(false);
 			onMoved?.(moved, path);
 		},
 	});
 	const save = () => {
-		if (creatingNew && !folderPath) return;
+		if (
+			!target ||
+			move.isPending ||
+			(creatingNew && !folderPath) ||
+			folderPath === currentFolder
+		)
+			return;
 		move.mutate(folderPath);
 	};
 	return (
-		<Dialog open onOpenChange={(open) => !open && !move.isPending && onClose()}>
+		<Dialog
+			open={open}
+			onOpenChange={(next) => !next && !move.isPending && setOpen(false)}
+			onOpenChangeComplete={(next) => !next && onClose()}
+		>
 			<DialogContent size="sm" showCloseButton={!move.isPending}>
 				<DialogHeader>
 					<DialogTitle>Move to folder</DialogTitle>
-					<DialogDescription>
-						Choose a folder for {subject}, or type a new folder name.
+					<DialogDescription className="wrap-anywhere">
+						{single?.title ?? subject}
 					</DialogDescription>
 				</DialogHeader>
 				<Radio.Group
-					legend="Folders"
-					appearance="card"
+					legend="Destination folder"
 					className="min-w-0 [&_[data-kumo-part=items]]:max-h-64 [&_[data-kumo-part=items]]:overflow-y-auto"
 					value={target}
-					onValueChange={setTarget}
+					onValueChange={(value) => {
+						setTarget(value);
+						move.reset();
+					}}
 					disabled={move.isPending}
 				>
-					<Radio.Item value="__root__" label="No folder (workspace root)" />
+					{currentFolder !== null && (
+						<Radio.Item value="__root__" label="Workspace root (no folder)" />
+					)}
 					{folders.map((path) => (
 						<Radio.Item
 							key={path}
 							value={path}
 							label={
-								<span className="flex min-w-0 items-center gap-1.5">
-									<Folder size={14} className="shrink-0" aria-hidden />
-									<span className="truncate">{path}</span>
+								<span className="flex min-w-0 items-start gap-1.5">
+									<span className="flex h-lh shrink-0 items-center">
+										<Folder size={14} aria-hidden />
+									</span>
+									<span className="wrap-anywhere">{path}</span>
 								</span>
 							}
 						/>
@@ -212,20 +231,31 @@ export function MoveToFolderDialog({
 						}
 					/>
 				</Radio.Group>
+				{serverFolders.isError && (
+					<LoadError
+						title="Could not load all folders"
+						help="You can still choose a folder shown here or enter a new name."
+						onRetry={() => serverFolders.refetch()}
+						retrying={serverFolders.isFetching}
+					/>
+				)}
 				{creatingNew ? (
 					<form
-						id={formId}
 						onSubmit={(event) => {
 							event.preventDefault();
 							save();
 						}}
 					>
 						<Input
-							aria-label="New folder name"
+							label="New folder name"
 							autoFocus
-							placeholder="Folder name (use / for subfolders)"
+							disabled={move.isPending}
+							placeholder="Use / to create subfolders"
 							value={newFolder}
-							onChange={(event) => setNewFolder(event.target.value)}
+							onChange={(event) => {
+								setNewFolder(event.target.value);
+								move.reset();
+							}}
 						/>
 					</form>
 				) : null}
@@ -236,13 +266,29 @@ export function MoveToFolderDialog({
 						</AlertDescription>
 					</Alert>
 				) : null}
+				<Text as="p" role="label" className="wrap-anywhere" aria-live="polite">
+					{target === "__root__"
+						? "Destination: Workspace root"
+						: folderPath
+							? `Destination: ${folderPath}`
+							: "Choose a destination folder."}
+				</Text>
 				<DialogFooter>
-					<Button variant="outline" disabled={move.isPending} onClick={onClose}>
+					<Button
+						variant="outline"
+						disabled={move.isPending}
+						onClick={() => setOpen(false)}
+					>
 						Cancel
 					</Button>
 					<Button
 						loading={move.isPending}
-						disabled={!target || (creatingNew && !folderPath)}
+						disabled={
+							!target ||
+							move.isPending ||
+							(creatingNew && !folderPath) ||
+							folderPath === currentFolder
+						}
 						onClick={save}
 					>
 						{move.isPending ? "Moving…" : "Move"}
@@ -264,12 +310,14 @@ export function RenameFolderDialog({
 	onClose: () => void;
 }) {
 	const queryClient = useQueryClient();
-	const formId = useId();
+	const [open, setOpen] = useState(true);
 	const [name, setName] = useState(from.split("/").pop() ?? from);
 	const parent = from.includes("/")
 		? from.slice(0, from.lastIndexOf("/"))
 		: null;
-	const to = normalizeFolderInput(parent ? `${parent}/${name}` : name);
+	const to = normalizeFolderInput(name)
+		? normalizeFolderInput(parent ? `${parent}/${name}` : name)
+		: null;
 	const rename = useMutation({
 		mutationFn: async (path: string) => {
 			if (!to) throw new Error("The folder needs a name");
@@ -286,7 +334,7 @@ export function RenameFolderDialog({
 			})),
 		onSuccess: () => {
 			toast.message(`Renamed folder to “${to}”`);
-			onClose();
+			setOpen(false);
 		},
 		onError: (error, _path, undo) => {
 			undo?.();
@@ -298,35 +346,40 @@ export function RenameFolderDialog({
 			queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() }),
 	});
 	const save = () => {
-		if (to && to !== from) rename.mutate(to);
-		else onClose();
+		if (to && to !== from && !rename.isPending) rename.mutate(to);
 	};
 	return (
 		<Dialog
-			open
-			onOpenChange={(open) => !open && !rename.isPending && onClose()}
+			open={open}
+			onOpenChange={(next) => !next && !rename.isPending && setOpen(false)}
+			onOpenChangeComplete={(next) => !next && onClose()}
 		>
 			<DialogContent size="sm" showCloseButton={!rename.isPending}>
 				<DialogHeader>
-					<DialogTitle>Rename “{from}”</DialogTitle>
-					<DialogDescription>
-						Every file in this folder moves to the new name.
+					<DialogTitle>Rename folder</DialogTitle>
+					<DialogDescription className="wrap-anywhere">
+						{from}
 					</DialogDescription>
 				</DialogHeader>
 				<form
-					id={formId}
 					onSubmit={(event) => {
 						event.preventDefault();
 						save();
 					}}
 				>
 					<Input
-						aria-label="Folder name"
+						label="Folder name"
 						autoFocus
+						disabled={rename.isPending}
 						value={name}
 						onChange={(event) => setName(event.target.value)}
 					/>
 				</form>
+				{to && to !== from && (
+					<Text as="p" role="label" className="wrap-anywhere">
+						New path: {to}
+					</Text>
+				)}
 				{rename.isError ? (
 					<Alert variant="destructive">
 						<AlertDescription>
@@ -338,11 +391,15 @@ export function RenameFolderDialog({
 					<Button
 						variant="outline"
 						disabled={rename.isPending}
-						onClick={onClose}
+						onClick={() => setOpen(false)}
 					>
 						Cancel
 					</Button>
-					<Button loading={rename.isPending} disabled={!to} onClick={save}>
+					<Button
+						loading={rename.isPending}
+						disabled={!to || to === from}
+						onClick={save}
+					>
 						Rename
 					</Button>
 				</DialogFooter>

@@ -5,7 +5,7 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { useState } from "react";
-import { LoadError } from "@/components/kumo/alert";
+import { Alert, AlertDescription, LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
 	Dialog,
@@ -44,6 +44,7 @@ export function MoveOutputDialog({
 	onMoved?: (files: MoveFile[], target: { id: string; name: string }) => void;
 }) {
 	const queryClient = useQueryClient();
+	const [open, setOpen] = useState(true);
 	const [search, setSearch] = useState("");
 	const [target, setTarget] = useState<{ id: string; name: string } | null>(
 		null,
@@ -58,26 +59,27 @@ export function MoveOutputDialog({
 	const single = files.length === 1 ? files[0] : undefined;
 	const subject = single ? `“${single.title}”` : `${files.length} files`;
 	const move = useMutation({
-		mutationFn: async (to: { id: string; name: string }) =>
-			Promise.allSettled(
+		mutationFn: async (to: { id: string; name: string }) => {
+			const results = await Promise.allSettled(
 				files.map(({ outputId }) =>
 					osApi.osWorkspaces.outputs.move({ outputId, workspaceId: to.id }),
 				),
-			),
-		onSuccess: async (results, to) => {
+			);
 			const moved = files.filter(
 				(_, index) => results[index]?.status === "fulfilled",
 			);
 			const refusal = results.find((result) => result.status === "rejected");
+			if (refusal && !moved.length) throw refusal.reason;
+			return { moved, refusal };
+		},
+		onSuccess: async ({ moved, refusal }, to) => {
 			if (refusal) {
 				toast.error(
-					moved.length
-						? `Moved ${moved.length} of ${files.length} files to ${to.name}`
-						: `Could not move ${subject}`,
+					`Moved ${moved.length} of ${files.length} files to ${to.name}`,
 					{
 						description: fileActionRefusal(
 							refusal.reason,
-							single ? "move this file" : "move the selected files",
+							"move the selected files",
 						),
 					},
 				);
@@ -85,7 +87,7 @@ export function MoveOutputDialog({
 				toast.message(`Moved ${subject} to ${to.name}`);
 			}
 			if (!moved.length) return;
-			onClose();
+			setOpen(false);
 			onMoved?.(moved, to);
 			await Promise.all([
 				queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() }),
@@ -94,18 +96,23 @@ export function MoveOutputDialog({
 		},
 	});
 	return (
-		<Dialog open onOpenChange={(open) => !open && !move.isPending && onClose()}>
+		<Dialog
+			open={open}
+			onOpenChange={(next) => !next && !move.isPending && setOpen(false)}
+			onOpenChangeComplete={(next) => !next && onClose()}
+		>
 			<DialogContent size="sm" showCloseButton={!move.isPending}>
 				<DialogHeader>
 					<DialogTitle>Move to workspace</DialogTitle>
-					<DialogDescription>
-						Choose a workspace for {subject}. Versions and share links are kept.
+					<DialogDescription className="wrap-anywhere">
+						{single?.title ?? subject}
 					</DialogDescription>
 				</DialogHeader>
 				<SearchInput
 					aria-label="Search workspaces"
 					placeholder="Search workspaces"
 					value={search}
+					readOnly={move.isPending}
 					onChange={(event) => setSearch(event.target.value)}
 				/>
 				{workspaces.isPending ? (
@@ -120,19 +127,19 @@ export function MoveOutputDialog({
 				) : choices.length === 0 ? (
 					<Text as="p" role="body" tone="secondary">
 						{search.trim()
-							? "No workspace matches that search."
-							: "There is no other workspace to move to."}
+							? "No workspaces match. Try another name."
+							: "No other workspace is available. Create or join one before moving this file."}
 					</Text>
 				) : (
 					<Radio.Group
-						legend="Workspaces"
-						appearance="card"
+						legend="Destination workspace"
 						className="min-w-0 [&_[data-kumo-part=items]]:max-h-64 [&_[data-kumo-part=items]]:overflow-y-auto"
 						value={target?.id ?? ""}
 						onValueChange={(id) => {
 							const workspace = choices.find((choice) => choice.id === id);
 							if (workspace) {
 								setTarget({ id: workspace.id, name: workspace.name });
+								move.reset();
 							}
 						}}
 						disabled={move.isPending}
@@ -141,13 +148,42 @@ export function MoveOutputDialog({
 							<Radio.Item
 								key={workspace.id}
 								value={workspace.id}
-								label={<span className="block truncate">{workspace.name}</span>}
+								label={<span className="wrap-anywhere">{workspace.name}</span>}
 							/>
 						))}
 					</Radio.Group>
 				)}
+				{move.isError && (
+					<Alert variant="destructive">
+						<AlertDescription>
+							{fileActionRefusal(
+								move.error,
+								single ? "move this file" : "move the selected files",
+							)}
+						</AlertDescription>
+					</Alert>
+				)}
+				<div className="grid gap-1">
+					<Text
+						as="p"
+						role="label"
+						className="wrap-anywhere"
+						aria-live="polite"
+					>
+						{target
+							? `Destination: ${target.name}`
+							: "Choose a destination workspace."}
+					</Text>
+					<Text as="p" role="caption" tone="secondary">
+						Versions and share links stay. Workspace access may change.
+					</Text>
+				</div>
 				<DialogFooter>
-					<Button variant="outline" disabled={move.isPending} onClick={onClose}>
+					<Button
+						variant="outline"
+						disabled={move.isPending}
+						onClick={() => setOpen(false)}
+					>
 						Cancel
 					</Button>
 					<Button
@@ -155,11 +191,7 @@ export function MoveOutputDialog({
 						disabled={!target || move.isPending}
 						onClick={() => target && move.mutate(target)}
 					>
-						{move.isPending
-							? "Moving…"
-							: target
-								? `Move to ${target.name}`
-								: "Move"}
+						{move.isPending ? "Moving…" : "Move"}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

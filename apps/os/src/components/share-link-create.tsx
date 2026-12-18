@@ -88,7 +88,6 @@ export function ShareLinkAudience({
 		<section className="grid gap-2" aria-label="Access" data-share-access>
 			<Radio.Group<OsShareAccess>
 				legend="Who can open it"
-				appearance="card"
 				value={access}
 				onValueChange={chooseAccess}
 				disabled={disabled}
@@ -102,7 +101,9 @@ export function ShareLinkAudience({
 							label={
 								<span className="flex items-center gap-2">
 									<Icon size={16} aria-hidden className="shrink-0" />
-									{accessLabel(option, organization)}
+									<span className="wrap-anywhere">
+										{accessLabel(option, organization)}
+									</span>
 								</span>
 							}
 						/>

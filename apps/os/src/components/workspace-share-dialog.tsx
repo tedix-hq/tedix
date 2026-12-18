@@ -51,21 +51,20 @@ export function WorkspaceShareDialog(props: {
 		item?.type === "gadget"
 			? gadget.data?.gadget.name
 			: output.data?.output.title;
-	const title =
-		scope === "item" && item
-			? itemName
-				? `Share “${itemName}”`
-				: `Share this ${itemNoun}`
-			: `Share “${props.workspaceName}”`;
+	const sharingItem = scope === "item" && Boolean(item);
 
 	return (
 		<TooltipProvider>
 			<Dialog open={props.open} onOpenChange={props.onOpenChange}>
 				<DialogContent data-share-dialog finalFocus={props.opener}>
 					<DialogHeader>
-						<DialogTitle>{title}</DialogTitle>
-						<DialogDescription>
-							Invite people or share a link.
+						<DialogTitle>
+							Share {sharingItem ? `this ${itemNoun}` : "workspace"}
+						</DialogTitle>
+						<DialogDescription className="wrap-anywhere">
+							{sharingItem
+								? (itemName ?? `From ${props.workspaceName}`)
+								: props.workspaceName}
 						</DialogDescription>
 					</DialogHeader>
 					<DialogBody className="space-y-4 pb-4 sm:pb-5">
@@ -76,7 +75,7 @@ export function WorkspaceShareDialog(props: {
 								value={scope}
 								onValueChange={setScope}
 								options={[
-									{ value: "workspace", label: "This workspace" },
+									{ value: "workspace", label: "Workspace" },
 									{ value: "item", label: `This ${itemNoun}` },
 								]}
 							/>

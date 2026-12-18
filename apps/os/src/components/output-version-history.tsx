@@ -8,10 +8,14 @@ import {
 import { useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { toast } from "@/components/kumo/toast";
-import { Alert, AlertDescription, LoadError } from "@/components/kumo/alert";
+import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
-import { Surface } from "@/components/kumo/surface";
 import { Button } from "@/components/kumo/button";
+import {
+	Collapsible,
+	CollapsibleDefaultContent,
+	CollapsibleDefaultTrigger,
+} from "@/components/kumo/collapsible";
 import {
 	Dialog,
 	DialogContent,
@@ -154,12 +158,14 @@ function VersionView({
 	outputId,
 	revision,
 	isCurrent,
+	note,
 	onBack,
 	onRestore,
 }: {
 	outputId: string;
 	revision: number;
 	isCurrent: boolean;
+	note?: string | null;
 	onBack: () => void;
 	onRestore: (request: RestoreRequest) => void;
 }) {
@@ -189,6 +195,16 @@ function VersionView({
 					</Button>
 				)}
 			</div>
+			{note && (
+				<Collapsible>
+					<CollapsibleDefaultTrigger>Version note</CollapsibleDefaultTrigger>
+					<CollapsibleDefaultContent>
+						<Text as="p" role="body" tone="secondary" className="wrap-anywhere">
+							{note}
+						</Text>
+					</CollapsibleDefaultContent>
+				</Collapsible>
+			)}
 			{version.isPending ? (
 				<LoadingArea label="Loading version" />
 			) : version.isError || !content ? (
@@ -239,6 +255,7 @@ export function OutputVersionHistoryDialog({
 	onClose: () => void;
 }) {
 	const queryClient = useQueryClient();
+	const [open, setOpen] = useState(true);
 	const [viewing, setViewing] = useState<number | null>(null);
 	// Keep the previewed revision fixed while confirming, even if queries refresh.
 	const [asked, setAsked] = useState<RestoreRequest | null>(null);
@@ -289,18 +306,18 @@ export function OutputVersionHistoryDialog({
 		setConfirming(true);
 	};
 	return (
-		<Dialog open onOpenChange={(open) => !open && onClose()}>
+		<Dialog
+			open={open}
+			onOpenChange={(next) => !next && setOpen(false)}
+			onOpenChangeComplete={(next) => !next && onClose()}
+		>
 			<DialogContent size={viewing === null ? "base" : "xl"}>
 				<DialogHeader>
 					<DialogTitle>
-						{viewing === null
-							? "Version history"
-							: `Version ${viewing} of “${title}”`}
+						{viewing === null ? "Version history" : `Version ${viewing}`}
 					</DialogTitle>
-					<DialogDescription>
-						{viewing === null
-							? `Every saved version of “${title}”. Restoring one saves it as a new version; nothing is deleted.`
-							: "You are reading an earlier version. Nothing here can be edited."}
+					<DialogDescription className="wrap-anywhere">
+						{title}
 					</DialogDescription>
 				</DialogHeader>
 				{viewing !== null ? (
@@ -308,25 +325,36 @@ export function OutputVersionHistoryDialog({
 						outputId={outputId}
 						revision={viewing}
 						isCurrent={viewing === currentRevision?.revision}
+						note={
+							versions.find((version) => version.revision === viewing)?.note
+						}
 						onBack={() => setViewing(null)}
 						onRestore={askRestore}
 					/>
 				) : history.isPending ? (
 					<ListSkeleton rows={2} rowClassName="h-12" />
 				) : history.isError ? (
-					<Alert variant="destructive">
-						<AlertDescription>
-							{fileActionRefusal(history.error, "show this file's versions")}
-						</AlertDescription>
-					</Alert>
+					<LoadError
+						title="Could not load version history"
+						help={fileActionRefusal(history.error, "show this file's versions")}
+						onRetry={() => history.refetch()}
+						retrying={history.isFetching}
+					/>
+				) : !versions.length ? (
+					<Text as="p" role="body" tone="secondary">
+						No versions yet. Saved changes will appear here.
+					</Text>
 				) : (
 					<>
-						<ol className="grid gap-1" aria-label="Versions">
+						<ol
+							className="m-0 list-none divide-y divide-kumo-hairline p-0"
+							aria-label="Versions"
+						>
 							{versions.map((version) => (
-								<Surface
+								<li
 									key={version.revision}
-									render={<li data-version={version.revision} />}
-									className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 p-3"
+									data-version={version.revision}
+									className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2.5"
 								>
 									<div className="grid min-w-0 gap-0.5">
 										<span className="flex flex-wrap items-center gap-2">
@@ -337,7 +365,12 @@ export function OutputVersionHistoryDialog({
 												<Badge variant="secondary">Current</Badge>
 											)}
 										</span>
-										<Text as="span" role="label" tone="secondary">
+										<Text
+											as="span"
+											role="label"
+											tone="secondary"
+											className="wrap-anywhere"
+										>
 											{versionSavedBy(version)} ·{" "}
 											<time
 												dateTime={version.createdAt}
@@ -346,16 +379,6 @@ export function OutputVersionHistoryDialog({
 												{relativeTime(version.createdAt)}
 											</time>
 										</Text>
-										{version.note && (
-											<Text
-												as="span"
-												role="label"
-												tone="secondary"
-												className="[overflow-wrap:anywhere]"
-											>
-												{version.note}
-											</Text>
-										)}
 									</div>
 									<div className="flex shrink-0 items-center gap-2">
 										<Button
@@ -383,7 +406,7 @@ export function OutputVersionHistoryDialog({
 												</Button>
 											)}
 									</div>
-								</Surface>
+								</li>
 							))}
 						</ol>
 						{history.hasNextPage && (
@@ -408,7 +431,12 @@ export function OutputVersionHistoryDialog({
 						setConfirming(open);
 					}}
 					title={`Restore version ${asked?.revision}?`}
-					description={`“${title}” goes back to what it was in version ${asked?.revision}, saved as a new version. Nothing is deleted: every version stays in the history, so you can return to today's version the same way.`}
+					description={
+						<span className="block wrap-anywhere">
+							Restoring “{title}” saves a new copy of version {asked?.revision}.
+							Every version stays in the history.
+						</span>
+					}
 					confirmLabel="Restore"
 					retryLabel={conflict ? undefined : "Try again"}
 					cancelLabel={conflict ? "Back to version history" : undefined}

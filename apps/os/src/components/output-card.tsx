@@ -23,7 +23,6 @@ import {
 	Archive,
 	ArrowCounterClockwise,
 	ArrowSquareOut,
-	Clock,
 	DotsThree,
 	Eye,
 	FileText,
@@ -32,14 +31,12 @@ import {
 	PencilSimple,
 	PresentationChart,
 	ShareNetwork,
-	SquaresFour,
 	Table as TableIcon,
 	Trash,
-	User,
 	VideoCamera,
 } from "@phosphor-icons/react";
 import type { OsOutputLibraryItem } from "@tedix/api-contract/schemas/os-workspaces";
-import type { ComponentType } from "react";
+import { type ComponentType, useRef } from "react";
 
 const KIND_ICONS: Record<
 	"document" | "sheet" | "presentation" | "video",
@@ -58,7 +55,7 @@ type OutputActions = {
 	onOpenReadOnly: () => void;
 	onOpenWorkspace: () => void;
 	onRename: () => void;
-	onShare: () => void;
+	onShare: (trigger: HTMLButtonElement | null) => void;
 	onArchive: () => void;
 	onRestore: () => void;
 	restoreDisabled: boolean;
@@ -73,6 +70,7 @@ type OutputActions = {
  */
 function OutputMenu(props: OutputActions & { item: OsOutputLibraryItem }) {
 	const { affordance } = props;
+	const trigger = useRef<HTMLButtonElement>(null);
 	const opensInWorkspace = affordance.target.kind === "workspace";
 	const contentAvailable = props.item.preview.kind !== "unavailable";
 	const archived = props.item.output.status === "archived";
@@ -96,6 +94,7 @@ function OutputMenu(props: OutputActions & { item: OsOutputLibraryItem }) {
 					<DropdownMenuTrigger
 						render={
 							<Button
+								ref={trigger}
 								aria-label={`More actions for ${props.item.output.title}`}
 								size="icon-sm"
 								variant="ghost"
@@ -108,18 +107,6 @@ function OutputMenu(props: OutputActions & { item: OsOutputLibraryItem }) {
 					</DropdownMenuTrigger>
 				</WithTooltip>
 				<DropdownMenuContent align="end">
-					{contentAvailable ? (
-						<DropdownMenuItem onClick={props.onOpen}>
-							{opensInWorkspace ? (
-								<SquaresFour size={14} />
-							) : affordance.openLabel === "View" ? (
-								<Eye size={14} />
-							) : (
-								<ArrowSquareOut size={14} />
-							)}{" "}
-							{affordance.menuLabel}
-						</DropdownMenuItem>
-					) : null}
 					{contentAvailable && opensInWorkspace ? (
 						<>
 							{/* Slides get a real read-only view. Other files keep the
@@ -142,7 +129,7 @@ function OutputMenu(props: OutputActions & { item: OsOutputLibraryItem }) {
 						<PencilSimple size={14} /> Rename
 					</DropdownMenuItem>
 					{contentAvailable && !archived ? (
-						<DropdownMenuItem onClick={props.onShare}>
+						<DropdownMenuItem onClick={() => props.onShare(trigger.current)}>
 							<ShareNetwork size={14} /> Share…
 						</DropdownMenuItem>
 					) : null}
@@ -212,14 +199,6 @@ export function OutputCard(
 						className="wrap-anywhere"
 					>
 						{kindLabel(item.output.kind)} · {provenance}
-						<time
-							className="sm:hidden"
-							dateTime={item.output.updatedAt}
-							title={absoluteTime(item.output.updatedAt)}
-						>
-							{" "}
-							· {relativeTime(item.output.updatedAt)}
-						</time>
 					</Text>
 					{!contentAvailable ? (
 						<Text
@@ -232,26 +211,11 @@ export function OutputCard(
 						</Text>
 					) : null}
 				</span>
-				<Text
-					as="span"
-					role="label"
-					tone="secondary"
-					className="hidden w-40 shrink-0 items-center gap-1 truncate lg:flex"
-					title={`${creatorLabel(item)} (${item.output.createdByKind}:${item.output.createdById})`}
-				>
-					{item.scope === "mine" ? (
-						<User size={12} />
-					) : (
-						<ShareNetwork size={12} />
-					)}{" "}
-					{creatorLabel(item)}
-				</Text>
 				<time
 					dateTime={item.output.updatedAt}
-					title={absoluteTime(item.output.updatedAt)}
-					className="hidden w-20 shrink-0 items-center justify-end gap-1 text-kumo-subtle type-tedix-caption sm:flex"
+					title={`Updated ${absoluteTime(item.output.updatedAt)}`}
+					className="hidden shrink-0 text-kumo-subtle type-tedix-caption md:block"
 				>
-					<Clock size={11} />
 					{relativeTime(item.output.updatedAt)}
 				</time>
 				{menu}

@@ -7,6 +7,7 @@ import { Button } from "@/components/kumo/button";
 import {
 	Dialog,
 	DialogContent,
+	DialogDescription,
 	DialogHeader,
 	DialogTitle,
 } from "@/components/kumo/dialog";
@@ -16,6 +17,7 @@ import { ShareNetwork } from "@phosphor-icons/react";
 import { useState } from "react";
 
 type ShareControlsProps = ShareLinksPanelProps & {
+	resourceName?: string;
 	compact?: boolean;
 	/** Text of the full-size trigger; "Share" by default. */
 	label?: string;
@@ -127,30 +129,56 @@ export function ShareDialog(
 	props: ShareLinksPanelProps & {
 		open: boolean;
 		onOpenChange: (open: boolean) => void;
+		onOpenChangeComplete?: (open: boolean) => void;
+		resourceName?: string;
+		finalFocus?: HTMLElement | null;
 	},
 ) {
 	const { resourceType } = normalizeResource(props);
-	const noun = RESOURCE_NOUN[resourceType];
-	const { open, onOpenChange, onOpenReview, ...panelProps } = props;
+	const noun = props.noun ?? RESOURCE_NOUN[resourceType];
+	const {
+		open,
+		onOpenChange,
+		onOpenChangeComplete,
+		resourceName,
+		finalFocus,
+		onOpenReview,
+		...panelProps
+	} = props;
 	return (
-		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent size="sm" className={SHARE_DIALOG_CLASS}>
+		<Dialog
+			open={open}
+			onOpenChange={onOpenChange}
+			onOpenChangeComplete={onOpenChangeComplete}
+		>
+			<DialogContent
+				size="sm"
+				className={SHARE_DIALOG_CLASS}
+				finalFocus={
+					finalFocus
+						? () => (finalFocus.isConnected ? finalFocus : true)
+						: undefined
+				}
+			>
 				<DialogHeader>
 					<DialogTitle>Share this {noun}</DialogTitle>
+					{resourceName && (
+						<DialogDescription className="wrap-anywhere">
+							{resourceName}
+						</DialogDescription>
+					)}
 				</DialogHeader>
-				{open ? (
-					<ShareLinksPanel
-						{...(panelProps as ShareLinksPanelProps)}
-						onOpenReview={
-							onOpenReview
-								? () => {
-										onOpenChange(false);
-										onOpenReview();
-									}
-								: undefined
-						}
-					/>
-				) : null}
+				<ShareLinksPanel
+					{...(panelProps as ShareLinksPanelProps)}
+					onOpenReview={
+						onOpenReview
+							? () => {
+									onOpenChange(false);
+									onOpenReview();
+								}
+							: undefined
+					}
+				/>
 			</DialogContent>
 		</Dialog>
 	);

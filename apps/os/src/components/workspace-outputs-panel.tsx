@@ -565,7 +565,11 @@ export function WorkspaceOutputsList({
 							pinned: item.pinnedAt != null,
 							folderPath: item.folderPath ?? null,
 						}}
-						folders={folders}
+						onMoveToFolder={
+							item.outputId
+								? () => setFilesToFolder({ items: [item] })
+								: undefined
+						}
 						bulkActions={checked ? bulkActions : undefined}
 						onOpen={() => openRow(item)}
 						onDraftCreated={onOpenAppDraft}
@@ -662,6 +666,11 @@ export function WorkspaceOutputsList({
 							: [],
 					)}
 					folders={folders}
+					currentFolder={
+						filesToFolder.items.length === 1
+							? (filesToFolder.items[0]?.folderPath ?? null)
+							: undefined
+					}
 					initialTarget={filesToFolder.initialTarget}
 					onClose={() => setFilesToFolder(null)}
 					onMoved={(files) => {

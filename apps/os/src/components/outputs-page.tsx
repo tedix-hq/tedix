@@ -65,9 +65,11 @@ export function OutputsPage() {
 	const [scope, setScope] = useState<ScopeFilter>("all");
 	const [layout, setLayout] = useState(initialLayout);
 	const [visibleLimit, setVisibleLimit] = useState(OUTPUT_LIBRARY_PAGE_SIZE);
-	const [shareTarget, setShareTarget] = useState<OsOutputLibraryItem | null>(
-		null,
-	);
+	const [shareTarget, setShareTarget] = useState<{
+		item: OsOutputLibraryItem;
+		trigger: HTMLButtonElement | null;
+	} | null>(null);
+	const [shareOpen, setShareOpen] = useState(false);
 	useEffect(() => persistLayout(layout), [layout]);
 	const outputLibraryOptions = activeOutputLibraryQueryOptions();
 	const archivedLibraryOptions = archivedOutputLibraryQueryOptions();
@@ -170,14 +172,15 @@ export function OutputsPage() {
 	useEffect(() => {
 		setVisibleLimit(OUTPUT_LIBRARY_PAGE_SIZE);
 	}, [kind, normalizedQuery, scope]);
-	const displayedApps = visibleApps.slice(0, visibleLimit);
-	const displayedOutputs = visibleOutputs.slice(
+	const displayedOutputs = visibleOutputs.slice(0, visibleLimit);
+	const displayedApps = visibleApps.slice(
 		0,
-		Math.max(0, visibleLimit - displayedApps.length),
+		Math.max(0, visibleLimit - displayedOutputs.length),
 	);
 	const visibleCount = visibleApps.length + visibleOutputs.length;
 	const displayedCount = displayedApps.length + displayedOutputs.length;
 	const hasMoreOutputs = displayedCount < visibleCount;
+	const hasFilters = Boolean(trimmedQuery) || scope !== "all";
 	// Archived shows a count only once its list has loaded.
 	const kindCounts = Object.fromEntries(
 		KIND_FILTERS.map((filter) => [
@@ -330,6 +333,20 @@ export function OutputsPage() {
 				}}
 				toolbar={
 					<>
+						<div className="flex w-full min-w-0 flex-wrap items-center gap-2">
+							<SearchInput
+								containerClassName="min-w-40 flex-1 sm:max-w-xs"
+								aria-label="Search files"
+								value={query}
+								onChange={(event) => setQuery(event.target.value)}
+								placeholder="Search files"
+							/>
+							<ScopeSelect
+								value={scope}
+								counts={scopeCounts}
+								onChange={setScope}
+							/>
+						</div>
 						<Tabs
 							className="w-full min-w-0 max-w-full shrink"
 							value={kind}
@@ -348,20 +365,6 @@ export function OutputsPage() {
 								))}
 							</TabsList>
 						</Tabs>
-						<div className="flex w-full min-w-0 items-center gap-2">
-							<ScopeSelect
-								value={scope}
-								counts={scopeCounts}
-								onChange={setScope}
-							/>
-							<SearchInput
-								containerClassName="min-w-0 flex-1 sm:w-60 sm:flex-none"
-								aria-label="Search files"
-								value={query}
-								onChange={(event) => setQuery(event.target.value)}
-								placeholder="Search"
-							/>
-						</div>
 					</>
 				}
 			>
@@ -399,18 +402,34 @@ export function OutputsPage() {
 						<ListEmpty
 							icon={<EmptyIcon size={20} />}
 							title={
-								allItems.length > 0
+								hasFilters
 									? "No matching files"
 									: kind === "archived"
 										? "No archived files"
-										: "No files yet"
+										: kind === "all"
+											? "No files yet"
+											: `No ${kindLabel(kind).toLowerCase()} yet`
 							}
 							description={
-								allItems.length > 0
-									? "Try another search, format, or sharing scope."
+								hasFilters
+									? "Try a different search or sharing filter."
 									: kind === "archived"
 										? "Files you archive appear here, and you can restore them from the ⋯ menu."
-										: "Create a document from a blank page or a template. Documents, sheets, and presentations created with your tedi also appear here."
+										: "Use New to create a file, or open a workspace to browse what’s there."
+							}
+							action={
+								hasFilters ? (
+									<Button
+										variant="outline"
+										size="sm"
+										onClick={() => {
+											setQuery("");
+											setScope("all");
+										}}
+									>
+										Clear filters
+									</Button>
+								) : null
 							}
 						/>
 					}
@@ -423,6 +442,41 @@ export function OutputsPage() {
 									: "output-library-items m-0 grid grid-cols-1 list-none gap-1 p-0"
 							}
 						>
+							{displayedOutputs.map((item) => (
+								<OutputCard
+									key={item.output.id}
+									item={item}
+									layout={layout}
+									affordance={affordanceOf(item)}
+									onOpen={() => openOutput(item)}
+									onOpenStandalone={() => openStandaloneOutput(item)}
+									onOpenReadOnly={() => openReadOnlyOutput(item)}
+									onOpenWorkspace={() => openWorkspace(item)}
+									onRename={() => {
+										rename.reset();
+										setRenameTarget(item);
+									}}
+									onShare={(trigger) => {
+										setShareTarget({ item, trigger });
+										setShareOpen(true);
+									}}
+									onArchive={() => {
+										if (!archive.isPending)
+											archive.mutate({ outputId: item.output.id });
+									}}
+									onRestore={() => restoreOutput(item.output.id)}
+									restoreDisabled={isRestoring}
+									onDelete={
+										canDelete
+											? () => {
+													remove.reset();
+													setDeleteDependents([]);
+													setDeleteTarget(item);
+												}
+											: undefined
+									}
+								/>
+							))}
 							{displayedApps.map(({ gadget, workspace }) => (
 								<li key={`app:${gadget.id}`} className="min-w-0">
 									<WorkspaceAppCard
@@ -442,38 +496,6 @@ export function OutputsPage() {
 										}
 									/>
 								</li>
-							))}
-							{displayedOutputs.map((item) => (
-								<OutputCard
-									key={item.output.id}
-									item={item}
-									layout={layout}
-									affordance={affordanceOf(item)}
-									onOpen={() => openOutput(item)}
-									onOpenStandalone={() => openStandaloneOutput(item)}
-									onOpenReadOnly={() => openReadOnlyOutput(item)}
-									onOpenWorkspace={() => openWorkspace(item)}
-									onRename={() => {
-										rename.reset();
-										setRenameTarget(item);
-									}}
-									onShare={() => setShareTarget(item)}
-									onArchive={() => {
-										if (!archive.isPending)
-											archive.mutate({ outputId: item.output.id });
-									}}
-									onRestore={() => restoreOutput(item.output.id)}
-									restoreDisabled={isRestoring}
-									onDelete={
-										canDelete
-											? () => {
-													remove.reset();
-													setDeleteDependents([]);
-													setDeleteTarget(item);
-												}
-											: undefined
-									}
-								/>
 							))}
 						</ul>
 					) : null}
@@ -538,12 +560,13 @@ export function OutputsPage() {
 			/>
 			{shareTarget ? (
 				<ShareDialog
-					outputId={shareTarget.output.id}
-					currentRevisionId={shareTarget.output.currentRevisionId}
-					open
-					onOpenChange={(open) => {
-						if (!open) setShareTarget(null);
-					}}
+					outputId={shareTarget.item.output.id}
+					currentRevisionId={shareTarget.item.output.currentRevisionId}
+					resourceName={shareTarget.item.output.title}
+					finalFocus={shareTarget.trigger}
+					open={shareOpen}
+					onOpenChange={setShareOpen}
+					onOpenChangeComplete={(open) => !open && setShareTarget(null)}
 				/>
 			) : null}
 		</PageShell>

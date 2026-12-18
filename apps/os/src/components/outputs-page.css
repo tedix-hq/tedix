@@ -44,10 +44,21 @@
 	.outputs-library .output-list-row {
 		display: grid;
 		grid-template-columns: auto minmax(0, 1fr);
-		align-items: flex-start;
+		align-items: start;
 	}
 
-	.outputs-library .output-list-row .output-card-actions {
+	.outputs-library .output-list-row[data-workspace-app] .output-card-actions {
 		grid-column: 1 / -1;
+	}
+
+	.outputs-library .output-list-row:not([data-workspace-app]) {
+		grid-template-columns: auto minmax(0, 1fr) auto;
+		gap: 0.5rem;
+	}
+
+	.outputs-library
+		.output-list-row:not([data-workspace-app])
+		.output-card-actions {
+		align-self: center;
 	}
 }
