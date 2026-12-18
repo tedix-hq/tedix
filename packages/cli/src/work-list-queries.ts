@@ -250,7 +250,9 @@ export async function resolveWorkItemId(
 			`ambiguous prefix ${raw} matches ${matches.length} items: ${candidates}`,
 		);
 	}
-	return String(matches[0]?.id);
+	const id = String(matches[0]?.id);
+	ctx.errorWorkItemId ??= id;
+	return id;
 }
 
 /**

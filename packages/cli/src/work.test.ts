@@ -1797,6 +1797,24 @@ describe("canonical board errors and credentials", () => {
 		expect(rejected.code).toBe(WORK_EXIT_FAIL);
 	});
 
+	test("a start conflict for a six-character prefix suggests readiness for the full Work ID", async () => {
+		const { ctx } = makeContext({}, undefined, (source) =>
+			source.startsWith("work.list_work_item_cli_rows(")
+				? {
+						view: "resolve",
+						data: [boardRow({})],
+						pagination: { limit: 2, offset: 0, total: 1, hasMore: false },
+					}
+				: { code: "CONFLICT", status: 409, message: "Work is already running" },
+		);
+		const result = await capture(`start ${ITEM.slice(0, 6)}`, ctx);
+		expect(result.code).toBe(WORK_EXIT_FAIL);
+		expect(JSON.parse(result.out[0]!)).toMatchObject({
+			reason: "CONFLICT",
+			nextCommands: expect.arrayContaining([`tedix work readiness ${ITEM}`]),
+		});
+	});
+
 	test.each([[`pause ${ITEM.slice(0, 8)}`], [`edit ${ITEM.slice(0, 8)}`]])(
 		"rejects a bad --expected-work-item-version before any board call: %s",
 		async (args) => {
