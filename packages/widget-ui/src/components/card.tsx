@@ -279,7 +279,11 @@ const aspectRatioClasses = {
  * </Card>
  * ```
  */
-function CardImage({
+function CardImage(props: CardImageProps) {
+	return <CardImageContent key={props.src} {...props} />;
+}
+
+function CardImageContent({
 	className,
 	src,
 	alt = "",
