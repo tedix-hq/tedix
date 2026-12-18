@@ -1,7 +1,6 @@
 /**
  * The browser end of a collaboration room: one `OtClient` over one WebSocket,
- * presented to the editor as an `OtEditSession`. This module is the only place
- * that knows the session is backed by a socket.
+ * presented to the editor as an `OtEditSession`.
  *
  * - No offline log: OT cannot merge a stale local edit, so the client discards
  *   local edits when its base ages out and the surface says so.
@@ -22,7 +21,6 @@
  */
 
 import type { WorkspaceOutputRevisionNotice } from "@tedix/api-contract/utils/workspace-room";
-import type { CodeChangeSubmitResult } from "@/collab/ot/authority";
 import { OtClient, type OtBlockedState } from "@/collab/ot/client";
 import {
 	type CodeChange,
@@ -30,20 +28,15 @@ import {
 	diffFiles,
 } from "@/collab/ot/code-change";
 import type { OtEditSession } from "@/collab/ot/edit-session";
-import type { CodeChangeSubmission, CodeChangeRow } from "@/collab/ot/wire";
-import {
-	type CollabLocation,
-	type CollabParticipant,
-	type CollabSelection,
-	collabParticipantsFromStates,
-	mapSelectionThroughChange,
+import type { CodeChangeRow } from "@/collab/ot/wire";
+import type {
+	CollabLocation,
+	CollabParticipant,
+	CollabSelection,
 } from "@/collab/presence";
-import {
-	type CollabCanonicalStamp,
-	type CollabClientFrame,
-	type CollabServerFrame,
-	encodeFrame,
-	parseServerFrame,
+import type {
+	CollabCanonicalStamp,
+	CollabServerFrame,
 } from "@/collab/protocol";
 import { reportOsIssue } from "@/lib/error-reporting/install";
 import type {
@@ -52,25 +45,23 @@ import type {
 	OutputLiveReply,
 	OutputLiveRequest,
 } from "@/lib/output-live-channel";
-import { canonicalFiles, selectionOf } from "./collab-doc-helpers";
+import { canonicalFiles } from "./collab-doc-helpers";
 import type {
 	CollabCommitBasis,
 	CollabDocCanonical,
 	CollabDocStatus,
 	CollabRecoveryResult,
 } from "./collab-doc-types";
-
-/** Transport-level failure. `OtClient` retries these; everything else is hard. */
-class CollabTransportError extends Error {}
+import { collabOtTransport } from "./collab-ot-transport";
+import {
+	CollabSessionPresence,
+	PRESENCE_REBROADCAST_MS,
+} from "./collab-session-presence";
+import { CollabSocketTransport } from "./collab-socket-transport";
 
 const READINESS_TIMEOUT_MS = 10_000;
 const RECONNECT_BASE_MS = 1_000;
 const RECONNECT_MAX_MS = 15_000;
-/**
- * How often a client re-publishes its presence. The room's roster is
- * memory-only, so a hibernation wake starts it empty; this is what refills it.
- */
-const PRESENCE_REBROADCAST_MS = 15_000;
 
 type SessionHandlers = {
 	onStatus(status: CollabDocStatus): void;
@@ -89,25 +80,17 @@ type SessionHandlers = {
 };
 
 /**
- * One live room connection. Implements `OtEditSession` for the editor and
- * `OtClientDelegate` for the OT client; both halves share the socket.
+ * Coordinates the editor, OT client, and presence over one live room socket.
  */
 export class CollabSession implements OtEditSession {
 	#socket: WebSocket | null = null;
+	#transport = new CollabSocketTransport(() => this.#socket);
+	#presence: CollabSessionPresence;
 	#client: OtClient | null = null;
-	#nextRequestId = 1;
-	#requests = new Map<
-		number,
-		{ resolve: (value: unknown) => void; reject: (error: unknown) => void }
-	>();
 	#deliverRows: ((rows: readonly CodeChangeRow[]) => void) | null = null;
 	#listeners = new Set<(change: CodeChange) => void>();
 	/** What the editor is displaying; the base every emitted change is relative to. */
 	#content: CodeContent = new Map();
-	#peerId = 0;
-	#peers = new Map<number, unknown>();
-	#location: CollabLocation | null = null;
-	#selection: CollabSelection | null = null;
 	#blocked: OtBlockedState | null = null;
 	#ready = false;
 	#disposed = false;
@@ -159,13 +142,16 @@ export class CollabSession implements OtEditSession {
 		private readonly handlers: SessionHandlers,
 		private paused = false,
 	) {
+		this.#presence = new CollabSessionPresence(this.#transport, (peers) =>
+			handlers.onParticipants(peers),
+		);
 		const initial = canonical();
 		if (paused && initial)
 			this.#content = new Map(canonicalFiles(initial, path));
 		this.#connect();
 		if (!this.paused)
 			this.#presenceTimer = setInterval(
-				() => this.#sendPresence(),
+				() => this.#presence.send(),
 				PRESENCE_REBROADCAST_MS,
 			);
 	}
@@ -185,7 +171,7 @@ export class CollabSession implements OtEditSession {
 		this.#content = next;
 		if (this.canonical()?.files)
 			this.#lastLocalFiles = Object.fromEntries(next);
-		this.#mapPeerSelections(change);
+		this.#presence.mapSelections(change);
 		// The editor already applied `change` to its own buffer. If the client's
 		// content disagrees, the two replicas have diverged and the quiet failure
 		// is the dangerous one — hand the editor the correcting delta instead.
@@ -320,7 +306,7 @@ export class CollabSession implements OtEditSession {
 	}): Promise<void> {
 		let frame: Extract<CollabServerFrame, { t: "canonicalResult" }>;
 		try {
-			const answer = await this.#request({
+			const answer = await this.#transport.request({
 				t: "ground",
 				id: 0,
 				offer: {
@@ -358,7 +344,7 @@ export class CollabSession implements OtEditSession {
 	): Promise<CollabRecoveryResult> {
 		let frame: Extract<CollabServerFrame, { t: "canonicalResult" }>;
 		try {
-			const answer = await this.#request({
+			const answer = await this.#transport.request({
 				t: "canonical",
 				id: 0,
 				offer: {
@@ -428,13 +414,11 @@ export class CollabSession implements OtEditSession {
 	// Surface-driven presence
 
 	setLocation(location: CollabLocation | null): void {
-		this.#location = location;
-		this.#sendPresence();
+		this.#presence.setLocation(location);
 	}
 
 	setSelection(selection: CollabSelection | null): void {
-		this.#selection = selection;
-		this.#sendPresence();
+		this.#presence.setSelection(selection);
 	}
 
 	// =====================================================================
@@ -452,7 +436,7 @@ export class CollabSession implements OtEditSession {
 		} else {
 			this.#connect();
 			this.#presenceTimer = setInterval(
-				() => this.#sendPresence(),
+				() => this.#presence.send(),
 				PRESENCE_REBROADCAST_MS,
 			);
 		}
@@ -495,47 +479,17 @@ export class CollabSession implements OtEditSession {
 		socket.addEventListener("open", () => {
 			if (this.#socket !== socket) return;
 			this.#reconnectMs = RECONNECT_BASE_MS;
-			this.#sendPresence();
+			this.#presence.send();
 			// A fresh client per socket: see the module header. The session object
 			// the editor holds is unaffected; it receives the difference as one
 			// ordinary remote change once the base lands.
 			const client = new OtClient({
-				fetchBase: async () => {
-					const seed = this.canonical();
-					const frame = await this.#request({
-						t: "base",
-						id: 0,
-						...(seed === null
-							? {}
-							: {
-									seed: {
-										revision: seed.revision,
-										revisionId: seed.revisionId,
-										files: canonicalFiles(seed, this.path),
-									},
-								}),
-					});
-					if (frame.t !== "base") throw new Error("Unexpected base reply.");
-					// The handshake is where the room says which canonical revision its content
-					// represents. Recording it here is what lets the surface pin a commit to the
-					// document the user is actually editing.
-					this.#observeCanonical(frame.canonical);
-					return {
-						position: {
-							generation: frame.generation,
-							revision: frame.revision,
-						},
-						content: new Map(frame.files),
-					};
-				},
-				submit: async (submission: CodeChangeSubmission) => {
-					const frame = await this.#request({ t: "submit", id: 0, submission });
-					if (frame.t !== "result") {
-						throw new Error("Unexpected submission reply.");
-					}
-					return frame.result satisfies CodeChangeSubmitResult;
-				},
-				isTransientError: (error) => error instanceof CollabTransportError,
+				...collabOtTransport(
+					this.#transport,
+					() => this.canonical(),
+					this.path,
+					(stamp) => this.#observeCanonical(stamp),
+				),
 				subscribe: (deliver) => {
 					this.#deliverRows = deliver;
 					return () => {
@@ -621,9 +575,8 @@ export class CollabSession implements OtEditSession {
 		this.#client?.dispose();
 		this.#client = null;
 		this.#deliverRows = null;
-		this.#failPendingRequests();
-		this.#peers = new Map();
-		this.handlers.onParticipants([]);
+		this.#transport.failPendingRequests();
+		this.#presence.clearPeers();
 		this.handlers.onStatus("disconnected");
 		try {
 			socket?.close();
@@ -646,18 +599,14 @@ export class CollabSession implements OtEditSession {
 	// Frames
 
 	#handleFrame(data: string): void {
-		const frame = parseServerFrame(data);
+		const frame = this.#transport.receive(data);
 		if (!frame) return;
 		switch (frame.t) {
 			case "hello":
-				this.#peerId = frame.peerId;
-				this.#sendPresence();
+				this.#presence.setPeerId(frame.peerId);
 				return;
 			case "presence":
-				this.#peers = new Map(frame.peers);
-				this.handlers.onParticipants(
-					collabParticipantsFromStates(this.#peers, this.#peerId),
-				);
+				this.#presence.setPeers(frame.peers);
 				return;
 			case "row":
 				this.#deliverRows?.([frame.row]);
@@ -675,112 +624,25 @@ export class CollabSession implements OtEditSession {
 				// keeps pinning its commits to a revision the room has left behind.
 				this.#observeCanonical(frame.canonical);
 				return;
-			case "base":
-			case "canonicalResult":
-			case "result":
-			case "live.state":
-			case "live.result": {
-				this.#requests.get(frame.id)?.resolve(frame);
-				this.#requests.delete(frame.id);
-				return;
-			}
-			case "error": {
-				if (frame.id === null) return;
-				this.#requests.get(frame.id)?.reject(new Error(frame.message));
-				this.#requests.delete(frame.id);
-				return;
-			}
 		}
 	}
 
 	/** Whether frames can be sent and the room has answered this socket. */
 	get connected(): boolean {
-		return this.#ready && this.#socket?.readyState === WebSocket.OPEN;
+		return this.#ready && this.#transport.open;
 	}
 
 	/** A live document request over this socket; see `@/lib/output-live-channel`. */
 	requestLive(frame: OutputLiveRequest): Promise<OutputLiveReply> {
-		return this.#request({ ...frame, id: 0 } as Extract<
-			CollabClientFrame,
-			{ id: number }
-		>) as Promise<OutputLiveReply>;
+		return this.#transport.request({
+			...frame,
+			id: 0,
+		}) as Promise<OutputLiveReply>;
 	}
 
 	/** A live document frame that needs no reply. */
 	sendLive(frame: Parameters<OutputLiveChannel["send"]>[0]): boolean {
-		const socket = this.#socket;
-		if (!socket || socket.readyState !== WebSocket.OPEN) return false;
-		try {
-			socket.send(encodeFrame(frame));
-			return true;
-		} catch {
-			return false;
-		}
-	}
-
-	#request(
-		frame: Extract<CollabClientFrame, { id: number }>,
-	): Promise<
-		Extract<
-			CollabServerFrame,
-			| { t: "base" }
-			| { t: "canonicalResult" }
-			| { t: "result" }
-			| { t: "live.state" }
-			| { t: "live.result" }
-		>
-	> {
-		return new Promise((resolve, reject) => {
-			const socket = this.#socket;
-			if (!socket || socket.readyState !== WebSocket.OPEN) {
-				reject(new CollabTransportError("The collaboration socket is closed."));
-				return;
-			}
-			const id = this.#nextRequestId++;
-			this.#requests.set(id, {
-				resolve: resolve as (value: unknown) => void,
-				reject,
-			});
-			try {
-				socket.send(encodeFrame({ ...frame, id }));
-			} catch (error) {
-				this.#requests.delete(id);
-				reject(new CollabTransportError((error as Error).message));
-			}
-		});
-	}
-
-	/**
-	 * Every outstanding request dies with the socket, as a transient failure:
-	 * the OT client must resend its in-flight submission byte-identically rather
-	 * than discard the user's work over a dropped connection.
-	 */
-	#failPendingRequests(): void {
-		const pending = [...this.#requests.values()];
-		this.#requests.clear();
-		for (const request of pending) {
-			request.reject(
-				new CollabTransportError("The collaboration socket closed."),
-			);
-		}
-	}
-
-	#sendPresence(): void {
-		const socket = this.#socket;
-		if (!socket || socket.readyState !== WebSocket.OPEN) return;
-		try {
-			socket.send(
-				encodeFrame({
-					t: "presence",
-					state: {
-						...(this.#location ? { location: this.#location } : {}),
-						...(this.#selection ? { selection: this.#selection } : {}),
-					},
-				}),
-			);
-		} catch {
-			// The close handler owns the failure.
-		}
+		return this.#transport.send(frame);
 	}
 
 	// =====================================================================
@@ -808,37 +670,12 @@ export class CollabSession implements OtEditSession {
 			this.#lastLocalFiles = Object.fromEntries(next);
 		this.#content = next;
 		if (delta.length === 0) return false;
-		this.#mapPeerSelections(delta);
+		this.#presence.mapSelections(delta);
 		this.#emit(delta);
 		return true;
 	}
 
 	#emit(change: CodeChange): void {
 		for (const listener of this.#listeners) listener(change);
-	}
-
-	/**
-	 * Carry every peer caret across a change that has just been applied. A peer
-	 * publishes offsets against the text it saw; each replica keeps them true by
-	 * mapping across the changes it applies afterwards (see `@/collab/presence`).
-	 */
-	#mapPeerSelections(change: CodeChange): void {
-		let moved = false;
-		for (const [peerId, state] of this.#peers) {
-			const selection = selectionOf(state);
-			if (!selection) continue;
-			const mapped = mapSelectionThroughChange(selection, change);
-			if (mapped === selection) continue;
-			moved = true;
-			const next = { ...(state as Record<string, unknown>) };
-			if (mapped) next.selection = mapped;
-			else delete next.selection;
-			this.#peers.set(peerId, next);
-		}
-		if (moved) {
-			this.handlers.onParticipants(
-				collabParticipantsFromStates(this.#peers, this.#peerId),
-			);
-		}
 	}
 }
