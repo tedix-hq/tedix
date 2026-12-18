@@ -19,23 +19,32 @@ const CANARY = "https://hooks.example.test/secret-token";
 const ORG_ID = "00000000-0000-4000-8000-000000000001";
 const TEDI_ID = "00000000-0000-4000-8000-000000000002";
 
-function searchEnv(response: Response | Error) {
+function gatewayRoute(response: Response | Error) {
 	const websearch = vi.fn(async (_request: AiWebSearchRequest) => {
 		if (response instanceof Error) throw response;
 		return response;
 	});
 	return {
 		websearch,
-		env: { AI: { websearch }, AI_GATEWAY_LLM_ID: "gateway-example" },
+		admit: async () =>
+			({
+				allowed: true,
+				route: {
+					provider: "ai-gateway",
+					payer: "tedix",
+					gatewayId: "gateway-example",
+					binding: { websearch, aiGatewayLogId: "stale-log" },
+				},
+			}) as const,
 	};
 }
 
-function run(env: Parameters<typeof runWebSearch>[0]["env"]) {
+function run(admit: Parameters<typeof runWebSearch>[0]["admit"]) {
 	const receipts: NewTediCallCost[] = [];
 	return {
 		receipts,
 		result: runWebSearch({
-			env,
+			admit,
 			query: "example query",
 			limit: 2,
 			organizationId: ORG_ID,
@@ -87,7 +96,7 @@ describe("normalizeWebSearchItems", () => {
 
 describe("runWebSearch", () => {
 	it("searches through the gateway, cites by host and records an attributed receipt", async () => {
-		const { websearch, env } = searchEnv(
+		const { websearch, admit } = gatewayRoute(
 			new Response(
 				JSON.stringify({
 					items: [
@@ -102,7 +111,7 @@ describe("runWebSearch", () => {
 				{ headers: { "cf-aig-log-id": "log-1" } },
 			),
 		);
-		const { receipts, result } = run(env);
+		const { receipts, result } = run(admit);
 		const output = await result;
 		expect(websearch).toHaveBeenCalledWith({
 			gatewayId: "gateway-example",
@@ -122,7 +131,7 @@ describe("runWebSearch", () => {
 			gatewayLogId: "log-1",
 			gatewayId: "gateway-example",
 			sessionType: "tedi",
-			source: WEB_SEARCH_COST_SOURCE,
+			source: `${WEB_SEARCH_COST_SOURCE}:tedix`,
 			usageKind: "other",
 			usageUnit: "units",
 			usageQuantity: 1,
@@ -136,7 +145,7 @@ describe("runWebSearch", () => {
 
 	it("names the status and numeric gateway codes, never the error text", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		const { env } = searchEnv(
+		const { admit } = gatewayRoute(
 			new Response(
 				JSON.stringify({
 					success: false,
@@ -145,7 +154,7 @@ describe("runWebSearch", () => {
 				{ status: 402 },
 			),
 		);
-		const { result } = run(env);
+		const { result } = run(admit);
 		await expect(result).resolves.toEqual({
 			status: "failed",
 			message: "Web search failed (HTTP 402, code 2003). Try again later.",
@@ -158,17 +167,26 @@ describe("runWebSearch", () => {
 		});
 	});
 
-	it("records nothing when the call never reached the gateway", async () => {
-		const { env } = searchEnv(new Error("binding down"));
-		const { receipts, result } = run(env);
+	it("records an unpriced failed attempt without reusing an earlier gateway log", async () => {
+		const { admit } = gatewayRoute(new Error("binding down"));
+		const { receipts, result } = run(admit);
 		await expect(result).resolves.toMatchObject({ status: "failed" });
-		expect(receipts).toEqual([]);
+		expect(receipts).toMatchObject([
+			{
+				source: `${WEB_SEARCH_COST_SOURCE}:tedix`,
+				gatewayLogId: expect.stringMatching(/^web-search:/),
+				success: false,
+				estimatedCostUsd: null,
+			},
+		]);
 	});
 
 	it("logs a thrown binding error as exception structure without its text", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		const { env } = searchEnv(new TypeError(`binding down ${CANARY}`));
-		await expect(run(env).result).resolves.toMatchObject({ status: "failed" });
+		const { admit } = gatewayRoute(new TypeError(`binding down ${CANARY}`));
+		await expect(run(admit).result).resolves.toMatchObject({
+			status: "failed",
+		});
 		expect(loggedText(warn)).not.toContain("secret-token");
 		expect(warn).toHaveBeenCalledWith("[web-search] search failed", {
 			organizationId: ORG_ID,
@@ -179,13 +197,13 @@ describe("runWebSearch", () => {
 
 	it("logs a receipt write failure as exception structure without its text", async () => {
 		const error = vi.spyOn(console, "error").mockImplementation(() => {});
-		const { env } = searchEnv(
+		const { admit } = gatewayRoute(
 			new Response(JSON.stringify({ items: [] }), {
 				headers: { "cf-aig-log-id": "log-3" },
 			}),
 		);
 		await runWebSearch({
-			env,
+			admit,
 			query: "example query",
 			limit: 2,
 			organizationId: ORG_ID,
@@ -226,20 +244,23 @@ describe("configured providers", () => {
 				{ status },
 			);
 		});
-		const { env } = searchEnv(Response.json({ items: [item] }));
-		const credential = vi.fn(async () => "test-credential");
 		return {
 			receipts,
 			http,
 			result: runWebSearch({
-				env,
 				policy: { provider, fallbackProvider: "firecrawl" },
 				query: "release",
 				limit: 2,
 				organizationId: ORG_ID,
 				tediId: TEDI_ID,
 				runId: "run-1",
-				resolveCredential: credential,
+				admit: async (provider) =>
+					provider === "ai-gateway"
+						? { allowed: false, message: "Gateway unavailable" }
+						: {
+								allowed: true,
+								route: { provider, payer: "tenant", token: "test-credential" },
+							},
 				fetch: http,
 				recordReceipt: async (row) => {
 					receipts.push(row);
@@ -250,9 +271,17 @@ describe("configured providers", () => {
 	it("falls back on HTTP 502 and records both provider attempts", async () => {
 		const probe = configured("tavily", [502, 200]);
 		await expect(probe.result).resolves.toMatchObject({ status: "ok" });
-		expect(probe.receipts.map((row) => [row.provider, row.success])).toEqual([
-			["tavily", false],
-			["firecrawl", true],
+		expect(probe.receipts).toMatchObject([
+			{
+				provider: "tavily",
+				success: false,
+				source: `${WEB_SEARCH_COST_SOURCE}:tenant`,
+			},
+			{
+				provider: "firecrawl",
+				success: true,
+				source: `${WEB_SEARCH_COST_SOURCE}:tenant`,
+			},
 		]);
 	});
 	it("does not fall back on HTTP 429", async () => {

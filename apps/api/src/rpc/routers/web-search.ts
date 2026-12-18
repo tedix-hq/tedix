@@ -20,6 +20,8 @@ import { callCostAnalyticsEvent } from "@tedix/api-contract/schemas/call-cost-an
 import { emitCallCostDataPoints } from "../../lib/analytics-engine-call-costs";
 import { getConnectionProviderById } from "@tedix/db/queries/connection-providers";
 import { runWebSearch } from "../../services/web-search";
+import { admitWebSearchRoute } from "../../services/web-search-admission";
+import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { resolveCredentialChain } from "./connections/policy-resolution";
 import { withOrg } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
@@ -99,13 +101,15 @@ const search = searchOs.search
 				message: "Web search is not enabled for this tedi.",
 			};
 		}
-		// Managed billing charges each search the web_search rate card's credits
-		// from the organization pool: reserved before the provider call, drawn
-		// when it returns results, released when it does not.
-		const managed = context.env.TEDIX_BILLING_SETTLEMENT_MODE === "managed";
-		const nowMs = Date.now();
-		const reservationId = crypto.randomUUID();
-		if (managed) {
+		const policy = WebSearchPolicySchema.parse(
+			organization.metadata?.webSearch,
+		);
+		const withTedixCredits: NonNullable<
+			Parameters<typeof runWebSearch>[0]["withTedixCredits"]
+		> = async (run) => {
+			if (context.env.TEDIX_BILLING_SETTLEMENT_MODE !== "managed") return run();
+			const nowMs = Date.now();
+			const reservationId = crypto.randomUUID();
 			const decision = await reserveBillingServiceCredits(context.db, {
 				id: reservationId,
 				organizationId: orgId,
@@ -119,96 +123,93 @@ const search = searchOs.search
 			});
 			if (!decision.allowed)
 				return {
-					status: "unavailable" as const,
-					message: webSearchCreditMessage(
-						decision.code,
-						decision.snapshot?.periodEnd,
-					),
+					output: {
+						status: "unavailable",
+						message: webSearchCreditMessage(
+							decision.code,
+							decision.snapshot?.periodEnd,
+						),
+					},
 				};
-		}
-		const policy = WebSearchPolicySchema.parse(
-			organization.metadata?.webSearch,
-		);
-		const runSearch = () =>
-			runWebSearch({
-				env: context.env,
-				policy,
-				resolveCredential: async (provider) => {
-					if (!organization.descopeTenantId) return null;
-					const registered = await getConnectionProviderById(
-						context.db,
-						`${provider}-api-key`,
-					);
-					if (!registered?.descopeAppId) return null;
-					const credential = await resolveCredentialChain(context, {
+			let attempt: Awaited<ReturnType<typeof run>> | undefined;
+			try {
+				attempt = await run();
+				return attempt;
+			} finally {
+				const now = new Date().toISOString();
+				try {
+					if (attempt?.output.status === "ok")
+						await settleBillingServiceCreditUsage(context.db, {
+							id: crypto.randomUUID(),
+							reservationId,
+							organizationId: orgId,
+							tediId,
+							providerUsageId: `web-search:${reservationId}`,
+							provider: "ai-gateway",
+							model: "web-search",
+							providerCostMicros: WEB_SEARCH_PROVIDER_COST_MICROS,
+							providerCostQuality: "estimated",
+							providerSucceeded: true,
+							occurredAt: now,
+							metadata: { runId: input.runId ?? null },
+							now,
+						});
+					else
+						await releaseBillingServiceCreditReservation(context.db, {
+							reservationId,
+							organizationId: orgId,
+							reason: `search_${attempt?.output.status ?? "threw"}`,
+							now,
+						});
+				} catch (error) {
+					// An unsettled hold expires on its own.
+					console.error("[web-search] credit settlement failed", {
 						organizationId: orgId,
-						descopeTenantId: organization.descopeTenantId,
-						providerId: registered.descopeAppId,
-						scope: "tenant",
+						reservationId,
+						exception: safeExceptionTopology(error),
 					});
-					return credential.accessToken;
-				},
-				query: input.query,
-				limit: Math.min(input.limit ?? access.maxResults, access.maxResults),
-				organizationId: orgId,
-				tediId,
-				runId: input.runId ?? null,
-				recordReceipt: async (row) => {
-					const inserted = await insertCallCosts(context.db, [row]);
-					emitCallCostDataPoints(
-						context.env.D1_REQUESTS,
-						inserted.map(callCostAnalyticsEvent),
-					);
-				},
-			});
-		let result: Awaited<ReturnType<typeof runWebSearch>>;
-		try {
-			result = await runSearch();
-		} catch (error) {
-			if (managed)
-				await releaseBillingServiceCreditReservation(context.db, {
-					reservationId,
+				}
+			}
+		};
+		return runWebSearch({
+			policy,
+			admit: (provider, afterTenant) =>
+				admitWebSearchRoute({
+					db: context.db,
+					env: context.env,
 					organizationId: orgId,
-					reason: "search_threw",
-					now: new Date().toISOString(),
-				});
-			throw error;
-		}
-		if (!managed) return result;
-		try {
-			const now = new Date().toISOString();
-			if (result.status === "ok")
-				await settleBillingServiceCreditUsage(context.db, {
-					id: crypto.randomUUID(),
-					reservationId,
-					organizationId: orgId,
-					tediId,
-					providerUsageId: `web-search:${reservationId}`,
-					provider: policy.provider ?? "ai-gateway",
-					model: "web-search",
-					providerCostMicros: WEB_SEARCH_PROVIDER_COST_MICROS,
-					providerCostQuality: "estimated",
-					providerSucceeded: true,
-					occurredAt: now,
-					metadata: { runId: input.runId ?? null },
-					now,
-				});
-			else
-				await releaseBillingServiceCreditReservation(context.db, {
-					reservationId,
-					organizationId: orgId,
-					reason: `search_${result.status}`,
-					now,
-				});
-		} catch (error) {
-			// The search already ran; an unsettled hold expires on its own.
-			console.error("[web-search] credit settlement failed", {
-				organizationId: orgId,
-				reservationId,
-				message: error instanceof Error ? error.message : String(error),
-			});
-		}
-		return result;
+					provider,
+					afterTenant,
+					resolveCredential: async (ownProvider) => {
+						if (!organization.descopeTenantId) return null;
+						const registered = await getConnectionProviderById(
+							context.db,
+							`${ownProvider}-api-key`,
+						);
+						if (!registered?.descopeAppId) return null;
+						const credential = await resolveCredentialChain(context, {
+							organizationId: orgId,
+							descopeTenantId: organization.descopeTenantId,
+							providerId: registered.descopeAppId,
+							scope: "tenant",
+						});
+						return credential.accessToken;
+					},
+				}),
+			withTedixCredits,
+			query: input.query,
+			limit: Math.min(input.limit ?? access.maxResults, access.maxResults),
+			organizationId: orgId,
+			tediId,
+			runId: input.runId ?? null,
+			recordReceipt: async (row) => {
+				const inserted = await insertCallCosts(context.db, [row]);
+				emitCallCostDataPoints(
+					context.env.D1_REQUESTS,
+					inserted.map(callCostAnalyticsEvent),
+				);
+			},
+		});
 	});
 
 export const webSearchContractRouter = webSearchOs.router({ search });

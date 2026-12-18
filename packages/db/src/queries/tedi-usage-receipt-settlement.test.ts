@@ -84,15 +84,21 @@ it("prices only unpriced receipts of the source on the same gateway", async () =
 			estimatedCostUsd: 0.5,
 			dataQuality: "ok",
 		}),
+		receipt("log-5", {
+			source: `${SOURCE}:tedix`,
+			costReason: "awaiting_gateway_cost",
+		}),
 	]);
 	await settleGatewayReportedReceiptCosts(db, {
 		gatewayId: "gateway-example",
 		source: SOURCE,
-		receipts: ["log-1", "log-2", "log-3", "log-4"].map((gatewayLogId) => ({
-			gatewayLogId,
-			costUsd: 0.004,
-			success: true,
-		})),
+		receipts: ["log-1", "log-2", "log-3", "log-4", "log-5"].map(
+			(gatewayLogId) => ({
+				gatewayLogId,
+				costUsd: 0.004,
+				success: true,
+			}),
+		),
 	});
 	const rows = await db.select().from(tediCallCosts);
 	const byLog = new Map(rows.map((row) => [row.gatewayLogId, row]));
@@ -106,6 +112,11 @@ it("prices only unpriced receipts of the source on the same gateway", async () =
 	expect(byLog.get("log-2")?.costBasis).toBe("unknown");
 	expect(byLog.get("log-3")?.costBasis).toBe("unknown");
 	expect(byLog.get("log-4")?.estimatedCostUsd).toBe(0.5);
+	expect(byLog.get("log-5")).toMatchObject({
+		source: `${SOURCE}:tedix`,
+		estimatedCostUsd: 0.004,
+		costBasis: "gateway_reported",
+	});
 	await settleGatewayReportedReceiptCosts(db, {
 		gatewayId: "gateway-example",
 		source: SOURCE,

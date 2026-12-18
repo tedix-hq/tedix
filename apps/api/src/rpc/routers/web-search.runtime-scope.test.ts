@@ -8,8 +8,12 @@
  */
 
 import { createRouterClient } from "@orpc/server";
-import { WEB_SEARCH_EXECUTE_SCOPE } from "@tedix/api-contract/schemas/web-search";
+import {
+	WEB_SEARCH_COST_SOURCE,
+	WEB_SEARCH_EXECUTE_SCOPE,
+} from "@tedix/api-contract/schemas/web-search";
 import { createDbClient } from "@tedix/db/client";
+import { organizationResidencyPolicies } from "@tedix/db/schema/data-residency";
 import { organizations } from "@tedix/db/schema/organizations";
 import { tediCallCosts, tedis } from "@tedix/db/schema/tedis";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
@@ -31,7 +35,14 @@ const OTHER_ORG_TEDI_ID = "tedi-elsewhere";
 function fixture(input?: { organizationWebSearch?: unknown }) {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(organizations, tedis, tediCallCosts));
+	sqlite.exec(
+		schemaDdl(
+			organizations,
+			organizationResidencyPolicies,
+			tedis,
+			tediCallCosts,
+		),
+	);
 	const insertOrg = sqlite.prepare(
 		"INSERT INTO organizations (id,name,slug,metadata) VALUES (?,?,?,?)",
 	);
@@ -140,7 +151,7 @@ function fixture(input?: { organizationWebSearch?: unknown }) {
 	const costRows = () =>
 		sqlite
 			.prepare(
-				"SELECT org_id AS orgId, tedi_id AS tediId, run_id AS runId, model, gateway_log_id AS gatewayLogId FROM tedi_call_costs",
+				"SELECT org_id AS orgId, tedi_id AS tediId, run_id AS runId, model, source, gateway_log_id AS gatewayLogId FROM tedi_call_costs",
 			)
 			.all();
 	return { base, runtimeClient, searches, costRows };
@@ -182,6 +193,7 @@ describe("webSearch.search over the tedi runtime service binding", () => {
 				tediId: TEDI_ID,
 				runId: "run-1",
 				model: "web-search",
+				source: `${WEB_SEARCH_COST_SOURCE}:tedix`,
 				gatewayLogId: "log-1",
 			},
 		]);
