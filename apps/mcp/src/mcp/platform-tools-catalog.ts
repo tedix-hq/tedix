@@ -5,8 +5,8 @@ import {
 	CATALOG_TOOL_TESTS_LAYOUT,
 	CATALOG_TOOL_TEST_STATS_LAYOUT,
 	CATALOG_DRIFT_REPORTS_LAYOUT,
-	OPENAPI_IMPORT_PREVIEW_LAYOUT,
-} from "./platform-tool-widgets";
+} from "./platform-widgets-catalog";
+import { OPENAPI_IMPORT_PREVIEW_LAYOUT } from "./platform-widgets-openapi";
 
 export const EXTERNAL_AGENT_IDENTITY_TOOLS = [
 	// External-agent identity lifecycle. Session bootstrap remains a dedicated

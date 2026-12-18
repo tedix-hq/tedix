@@ -3,11 +3,11 @@ import {
 	WORKFLOW_HEALTH_WIDGET,
 } from "@tedix/api-contract/contracts/workflows";
 
+import { TEDI_EMAIL_ADDRESS_REQUESTS_LAYOUT } from "./platform-widgets-email";
 import {
-	TEDI_EMAIL_ADDRESS_REQUESTS_LAYOUT,
 	WORKFLOW_STATUS_LAYOUT,
 	WORKFLOW_RUNS_LAYOUT,
-} from "./platform-tool-widgets";
+} from "./platform-widgets-workflows";
 
 export const AUTOMATION_TOOLS = [
 	// Tedi workforce lifecycle and app access.

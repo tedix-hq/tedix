@@ -1,7 +1,5 @@
-import {
-	APPS_LIST_LAYOUT,
-	MCP_PROTOCOL_PROBE_LAYOUT,
-} from "./platform-tool-widgets";
+import { APPS_LIST_LAYOUT } from "./platform-widgets-apps";
+import { MCP_PROTOCOL_PROBE_LAYOUT } from "./platform-widgets-mcp-probes";
 
 export const APP_AND_SITE_TOOLS = [
 	// App and tool management.
