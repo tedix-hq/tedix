@@ -102,3 +102,19 @@ export interface RetiredPluginTableReportRow {
 	/** SHA-256 over the organization's rows in id order; null when there are none. */
 	sha256: string | null;
 }
+
+/** One legacy clean-up preflight count; the other cells are the check's named counts. */
+export type LegacyCleanupPreflightRow = Record<
+	string,
+	string | number | boolean | null
+> & {
+	check: string;
+	/** The earlier figure named on the Work Item, to compare with. */
+	staleFigure?: number;
+	/** The planner's total cost, read with EXPLAIN before the count ran. */
+	planCost?: number | null;
+	/** For tightened columns: dropped, not_null, nullable or present. */
+	columnState?: string;
+	/** Set when this count was not read; the other counts still report. */
+	error?: "read_failed" | "deadline" | "plan_cost";
+};

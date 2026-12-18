@@ -25,6 +25,13 @@ import {
 import { readWorkLegacyShapesReport } from "@tedix/db/queries/work-legacy-shapes-report";
 import { readRetiredPluginTablesReport } from "@tedix/db/queries/retired-plugin-tables-report";
 import {
+	readColumnFixPreflight,
+	readIdentityPreflight,
+	readMemoryPreflight,
+	readSettingsPolicyPreflight,
+} from "@tedix/db/queries/legacy-cleanup-preflight-reports";
+import { withCachedCoreRead } from "@tedix/db/core-store/cached";
+import {
 	listUnreservedTokenCallGroups,
 	listUnreservedTokenCallOrganizations,
 	readUnreservedTokenCallTotals,
@@ -40,6 +47,8 @@ export interface ProductionReportDefinition {
 	source: "core_store" | "tedi_runtime" | "cloudflare_api";
 	timeLimitMs: number;
 	pages: boolean;
+	/** Reads statements written for Postgres only. */
+	postgresOnly?: boolean;
 }
 
 export interface ProductionReportRun {
@@ -151,6 +160,46 @@ export const PRODUCTION_REPORTS: Readonly<
 		timeLimitMs: 20_000,
 		pages: false,
 	},
+	legacy_settings_policy_preflight: {
+		title: "Legacy settings and policy rows before their clean-up",
+		description:
+			"For Work 5f4c9376: payment policies and accounts by network, short-name rows with a CAIP-2 twin and which side of each policy pair has the stricter cap; tenant tool policies missing a policy set or mount kind or with a legacy autoApprove effect; null-subject mount fences and the policies linked to them; revision-zero user configs; gate and role-template objectives without minComplexity; enabled broad Home-write approvals; and gadget, blueprint and policy-pack board flags. Reads the core store replica when the installation has one. Each count is planned with EXPLAIN first and runs only under a fixed planner-cost bound; rows name the earlier figure to compare with where the Work gives one. Counts only.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 25_000,
+		pages: false,
+		postgresOnly: true,
+	},
+	legacy_column_fix_preflight: {
+		title: "Legacy columns and data fixes before their clean-up",
+		description:
+			"For Work f77380ae and 01bc41ce: per approved column tightening, whether the column is already NOT NULL or dropped, else the rows that would violate it; failed agent session events with inline bodies; organizations without features.os; unprefixed Attempt and session keys; non-UUID user ids; and CMS custom domains without a claim. Reads the core store replica when the installation has one. Each count is planned with EXPLAIN first and runs only under a fixed planner-cost bound; rows name the earlier figure to compare with where the Work gives one. Counts only.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 25_000,
+		pages: false,
+		postgresOnly: true,
+	},
+	legacy_identity_preflight: {
+		title: "Legacy identity scopes and bindings before their clean-up",
+		description:
+			"For Work 07aeeb7a: apps whose mcpConfig.toolScopes hold a bare mcp:<area> scope; active api_key principals split by their key's last use (30 days, older, never, no key row); and principals per binding and status without a scope ceiling. Reads the core store replica when the installation has one. Each count is planned with EXPLAIN first and runs only under a fixed planner-cost bound; rows name the earlier figure to compare with where the Work gives one. Counts only.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 25_000,
+		pages: false,
+		postgresOnly: true,
+	},
+	legacy_memory_preflight: {
+		title: "Test memory rows before their clean-up",
+		description:
+			"For Work 964409bb: memory facts matching the orchard proof browse filter, split archived, suffixed, by key and creation date, with their entity mentions; and duplicate muscle-memory (tedi, name) groups. Reads the core store replica when the installation has one. Each count is planned with EXPLAIN first and runs only under a fixed planner-cost bound; rows name the earlier figure to compare with where the Work gives one. Counts only.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 25_000,
+		pages: false,
+		postgresOnly: true,
+	},
 });
 
 /** Organizations allowed to run platform reports, from a private-overlay Worker var. */
@@ -187,6 +236,11 @@ export function productionReportUnavailableReason(
 		!productionReportOperatorOrganizations(env).has(organizationId)
 	)
 		return "Platform reports run only for the installation's operator organization (PRODUCTION_REPORT_OPERATOR_ORGS).";
+	if (
+		definition.postgresOnly &&
+		(env as { CORE_STORE?: string }).CORE_STORE !== "postgres"
+	)
+		return "This report reads a Postgres core store; the installation's core store is D1.";
 	if (
 		definition.source === "cloudflare_api" &&
 		!cloudflareReportCredentials(env)
@@ -324,6 +378,27 @@ async function runRetiredPluginTables(
 		complete: report.complete,
 		nextCursor: null,
 		store: coreStore(db),
+	};
+}
+
+function preflightRunner(
+	label: string,
+	read: (
+		db: BaseContext["db"],
+		input: { deadline: number; now: Date },
+	) => Promise<{ rows: ProductionReportRow[]; complete: boolean }>,
+) {
+	return async (input: RunInput): Promise<ProductionReportRun> => {
+		const { rows, complete, store } = await withCachedCoreRead(
+			input.context.env,
+			input.context.db,
+			`production_report.${label}`,
+			async (db) => ({
+				...(await read(db, { deadline: input.deadline, now: input.now })),
+				store: coreStore(db),
+			}),
+		);
+		return { rows, complete, nextCursor: null, store };
 	};
 }
 
@@ -579,6 +654,22 @@ const RUNNERS: Record<
 	legacy_display_states: runLegacyDisplayStates,
 	work_item_legacy_shapes: runWorkLegacyShapes,
 	retired_plugin_tables: runRetiredPluginTables,
+	legacy_settings_policy_preflight: preflightRunner(
+		"legacy_settings_policy_preflight",
+		readSettingsPolicyPreflight,
+	),
+	legacy_column_fix_preflight: preflightRunner(
+		"legacy_column_fix_preflight",
+		readColumnFixPreflight,
+	),
+	legacy_identity_preflight: preflightRunner(
+		"legacy_identity_preflight",
+		readIdentityPreflight,
+	),
+	legacy_memory_preflight: preflightRunner(
+		"legacy_memory_preflight",
+		readMemoryPreflight,
+	),
 };
 
 export async function runProductionReport(

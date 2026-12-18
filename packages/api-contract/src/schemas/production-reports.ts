@@ -16,6 +16,10 @@ export const PRODUCTION_REPORT_IDS = [
 	"legacy_display_states",
 	"work_item_legacy_shapes",
 	"retired_plugin_tables",
+	"legacy_settings_policy_preflight",
+	"legacy_column_fix_preflight",
+	"legacy_identity_preflight",
+	"legacy_memory_preflight",
 ] as const;
 
 export const ProductionReportIdSchema = z.enum(PRODUCTION_REPORT_IDS);
