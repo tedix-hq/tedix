@@ -1005,8 +1005,15 @@ export class InternalEntrypoint
 	exportMemory(scope: WorkspaceScope) {
 		return stubFor(this.env, scope).exportMemory(scope);
 	}
-	readBrief(scope: WorkspaceScope) {
-		return stubFor(this.env, scope).readBrief(scope);
+	readBrief(scope: WorkspaceScope, userId?: string) {
+		return stubFor(this.env, scope).readBrief(scope, userId);
+	}
+	setMemoryMode(
+		scope: WorkspaceScope,
+		userId: string,
+		mode: import("@tedix/api-contract/schemas/memory-revision").WorkspaceMemoryMode,
+	) {
+		return stubFor(this.env, scope).setMemoryMode(scope, userId, mode);
 	}
 	reviewBriefMemory(
 		scope: WorkspaceScope,

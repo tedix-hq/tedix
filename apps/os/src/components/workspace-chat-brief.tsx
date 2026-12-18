@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AREA_BRIEF_KEY } from "@tedix/api-contract/schemas/memory-revision";
+import {
+	AREA_BRIEF_KEY,
+	type WorkspaceMemoryMode,
+	type WorkspaceMemoryChange,
+} from "@tedix/api-contract/schemas/memory-revision";
 import type { WorkspaceChatState } from "@/lib/workspace-chat-state";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
@@ -13,6 +17,13 @@ import {
 	DialogTitle,
 } from "./kumo/dialog";
 import { Link } from "./kumo/link";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "./kumo/select";
 import { launchedRuns } from "./workspace-chat-linked-work";
 
 function memoryText(value: unknown) {
@@ -29,6 +40,63 @@ function memoryText(value: unknown) {
 
 function proposeBrief(change: string) {
 	return `Read area.brief from workspace memory. If there is a pending revision, show it for review instead of replacing it. Otherwise merge ${change} with the approved brief. Keep the goal, constraints, decisions, source Work IDs and open questions under 1,800 characters. Omit personal details, speculation and execution logs. If anything changed, write a pending workspace memory revision at area.brief and show the differences. Do not approve it.`;
+}
+
+function WorkspaceMemoryChanges({
+	changes,
+	send,
+}: {
+	changes: WorkspaceMemoryChange[];
+	send?: (request: string) => void;
+}) {
+	return (
+		<ul className="grid gap-2 pt-2">
+			{changes.map((change) => {
+				const action = change.active ? "Undo" : "Restore";
+				return (
+					<li
+						key={`${change.revisionId}:${change.writtenAt}`}
+						className="grid gap-1 break-words rounded-lg bg-kumo-tint p-3"
+					>
+						<p>
+							<strong>{change.topic}</strong> · {change.lesson ?? "Retired"}
+						</p>
+						<p className="text-kumo-subtle">
+							{change.reason} {formatDateTime(change.writtenAt)} ·{" "}
+							{change.active ? "In recall" : "In history"}
+						</p>
+						<p className="text-kumo-subtle">Source {change.sourceId}</p>
+						{send && (
+							<div className="flex flex-wrap gap-2">
+								<Button
+									size="sm"
+									variant="outline"
+									onClick={() =>
+										send(`Show workspace memory from ${change.sourceId}`)
+									}
+								>
+									Inspect
+								</Button>
+								{change.head && (
+									<Button
+										size="sm"
+										variant="outline"
+										onClick={() =>
+											send(
+												`${action} workspace memory ${change.revisionId} from ${change.sourceId}`,
+											)
+										}
+									>
+										{action}
+									</Button>
+								)}
+							</div>
+						)}
+					</li>
+				);
+			})}
+		</ul>
+	);
 }
 
 export function WorkspaceChatBrief({
@@ -72,8 +140,15 @@ export function WorkspaceChatBrief({
 		onSettled: () =>
 			queryClient.invalidateQueries({ queryKey: briefOptions.queryKey }),
 	});
+	const setMemoryMode = useMutation({
+		mutationFn: (mode: WorkspaceMemoryMode) =>
+			osApi.osWorkspaces.workspaces.setMemoryMode({ workspaceId, mode }),
+		onSettled: () =>
+			queryClient.invalidateQueries({ queryKey: briefOptions.queryKey }),
+	});
 	const latestReport = state.turns.findLast(
-		(turn) => turn.runReport && turn.replyDone,
+		(turn) =>
+			turn.replyDone && (turn.runReport || turn.model === "workspace-memory"),
 	)?.turnId;
 	useEffect(() => {
 		if (!latestReport) return;
@@ -141,6 +216,82 @@ export function WorkspaceChatBrief({
 							</div>
 						) : brief.data ? (
 							<>
+								{brief.data.canManageMemory && (
+									<section
+										className="grid gap-2"
+										aria-label="Workspace memory learning"
+									>
+										<div className="grid gap-1">
+											<span>Workspace memory learning</span>
+											<Select
+												value={
+													setMemoryMode.isPending
+														? setMemoryMode.variables
+														: brief.data.memoryMode
+												}
+												disabled={setMemoryMode.isPending}
+												onValueChange={(mode) =>
+													setMemoryMode.mutate(mode as WorkspaceMemoryMode)
+												}
+											>
+												<SelectTrigger
+													aria-label="Workspace memory learning"
+													size="sm"
+												>
+													<SelectValue />
+												</SelectTrigger>
+												<SelectContent>
+													<SelectItem value="manual">Manual</SelectItem>
+													<SelectItem value="automatic">Automatic</SelectItem>
+													<SelectItem value="off">Off</SelectItem>
+												</SelectContent>
+											</Select>
+										</div>
+										<p className="text-kumo-subtle">
+											{
+												{
+													manual:
+														"Review proposed lessons before they enter memory.",
+													automatic:
+														"Save supported run lessons and explicit decisions from you. Automatic lessons expire after 90 days.",
+													off: "Pause new learning. Saved memory and existing decisions remain available.",
+												}[brief.data.memoryMode]
+											}
+										</p>
+										{setMemoryMode.isError && (
+											<p role="alert">
+												Could not change how this workspace learns.
+											</p>
+										)}
+										<details>
+											<summary>Memory changes in the last 7 days</summary>
+											{brief.data.memoryDigest.length === 0 ? (
+												<p className="text-kumo-subtle">
+													No automatic memory changes.
+												</p>
+											) : (
+												<WorkspaceMemoryChanges
+													changes={brief.data.memoryDigest}
+													send={ask ? send : undefined}
+												/>
+											)}
+											<p className="pt-2 text-kumo-subtle">
+												In chat, use “Remember for this workspace: Topic:
+												Decision” to save a decision, or “Show workspace memory
+												from YYYY-MM-DD” to inspect a date.
+											</p>
+										</details>
+										{brief.data.memoryLessons.length > 0 && (
+											<details>
+												<summary>Saved and retired lessons</summary>
+												<WorkspaceMemoryChanges
+													changes={brief.data.memoryLessons}
+													send={ask ? send : undefined}
+												/>
+											</details>
+										)}
+									</section>
+								)}
 								<section className="grid gap-1" aria-label="Approved brief">
 									<h3>Approved brief</h3>
 									{brief.data.approvedBrief ? (

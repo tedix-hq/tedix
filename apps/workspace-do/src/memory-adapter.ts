@@ -3,6 +3,8 @@ import {
 	AREA_BRIEF_KEY,
 	AREA_LESSON_PREFIX,
 	type WorkspaceBrief,
+	type WorkspaceMemoryChange,
+	type WorkspaceMemoryMode,
 } from "@tedix/api-contract/schemas/memory-revision";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type {
@@ -13,8 +15,19 @@ import type {
 	MemoryRevision,
 	MemoryWriteInput,
 } from "@tedix/agent-governance/types";
+import {
+	CURATED_MEMORY_LIMIT,
+	CURATED_MEMORY_PREFIX,
+	curatedValue,
+	DAY_MS,
+	isCuratedActive,
+	MEMORY_DIGEST_DAYS,
+} from "./workspace-memory-policy";
 import type { WorkspaceStorage } from "./runtime";
 import { linkWorkspaceMemoryChangeRecord } from "@tedix/db/queries/durable-sqlite/workspace-memory";
+
+const CURATED_KEYS = `${CURATED_MEMORY_PREFIX}*`;
+const MEMORY_MODE = "workspace-memory-mode";
 
 interface RevisionRow {
 	record: string;
@@ -30,6 +43,12 @@ CREATE TABLE IF NOT EXISTS workspace_memory_revisions (
 	UNIQUE(key, revision)
 );
 CREATE INDEX IF NOT EXISTS workspace_memory_review ON workspace_memory_revisions(key, review, revision);
+CREATE INDEX IF NOT EXISTS workspace_memory_curated_date
+	ON workspace_memory_revisions(json_extract(record, '$.value.ownerId'), json_extract(record, '$.writtenAt') DESC)
+	WHERE key GLOB '${CURATED_KEYS}';
+CREATE INDEX IF NOT EXISTS workspace_memory_curated_source
+	ON workspace_memory_revisions(json_extract(record, '$.value.ownerId'), json_extract(record, '$.value.sourceId'))
+	WHERE key GLOB '${CURATED_KEYS}';
 `;
 
 /** Workspace-local revisions; graph memory retains its separate owner storage. */
@@ -38,19 +57,10 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 		storage.run(MEMORY_SCHEMA);
 	}
 
-	private append(
-		input: MemoryWriteInput,
-		rolledBackFrom?: string,
-	): Promise<MemoryRevision>;
-	private append(
-		input: MemoryWriteInput,
-		rolledBackFrom: undefined,
-		onlyFirst: true,
-	): Promise<MemoryRevision | null>;
 	private async append(
 		input: MemoryWriteInput,
+		allow: (revision: number) => boolean,
 		rolledBackFrom?: string,
-		onlyFirst?: boolean,
 	): Promise<MemoryRevision | null> {
 		if (typeof input.key !== "string" || !input.key.trim())
 			throw new Error("Memory key must be nonempty");
@@ -63,7 +73,7 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 			"SELECT COALESCE(MAX(revision), 0) AS revision FROM workspace_memory_revisions WHERE key = ?",
 			snapshot.key,
 		);
-		if (onlyFirst && head?.revision) return null;
+		if (!allow(head?.revision ?? 0)) return null;
 		const revision: MemoryRevision = {
 			...snapshot,
 			revisionId: crypto.randomUUID(),
@@ -95,6 +105,7 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 	/** Called inside the workspace object's storage transaction. */
 	importRevisions(revisions: MemoryRevision[]): { conflict: string | null } {
 		for (const key of new Set(revisions.map((revision) => revision.key))) {
+			if (key.startsWith(CURATED_MEMORY_PREFIX)) return { conflict: key };
 			const [existing] = this.storage.exec<{ revision: number }>(
 				"SELECT revision FROM workspace_memory_revisions WHERE key = ? LIMIT 1",
 				key,
@@ -105,17 +116,150 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 		return { conflict: null };
 	}
 
-	write(input: MemoryWriteInput): Promise<MemoryRevision> {
-		return this.append(input);
+	memoryMode(): WorkspaceMemoryMode {
+		return (
+			this.storage.get<{ mode: WorkspaceMemoryMode }>(MEMORY_MODE)?.mode ??
+			"manual"
+		);
+	}
+
+	setMemoryMode(mode: WorkspaceMemoryMode, author: string) {
+		this.storage.put(MEMORY_MODE, {
+			mode,
+			author,
+			writtenAt: new Date().toISOString(),
+		});
+		return { mode };
+	}
+
+	async write(input: MemoryWriteInput): Promise<MemoryRevision> {
+		if (
+			typeof input.key === "string" &&
+			input.key.startsWith(CURATED_MEMORY_PREFIX)
+		)
+			throw new Error("Personal workspace memory is managed by its owner.");
+		const revision = await this.append(
+			input,
+			() => this.memoryMode() !== "off",
+		);
+		if (!revision) throw new Error("Workspace memory learning is off.");
+		return revision;
 	}
 
 	writeFirstProposal(input: Omit<MemoryWriteInput, "review">) {
-		return this.append({ ...input, review: "pending" }, undefined, true);
+		return this.append(
+			{ ...input, review: "pending" },
+			(head) => head === 0 && this.memoryMode() === "manual",
+		);
 	}
 
-	async brief(): Promise<WorkspaceBrief> {
+	appendCurated(
+		input: Omit<MemoryWriteInput, "review">,
+		allow: (revision: number) => boolean,
+		rolledBackFrom?: string,
+	) {
+		return this.append({ ...input, review: "approved" }, allow, rolledBackFrom);
+	}
+
+	curatedHeads(): MemoryRevision[] {
+		return this.storage
+			.exec<RevisionRow>(`SELECT record FROM workspace_memory_revisions AS candidate
+			WHERE key GLOB '${CURATED_KEYS}' AND NOT EXISTS (
+				SELECT 1 FROM workspace_memory_revisions AS newer
+				WHERE newer.key = candidate.key AND newer.revision > candidate.revision
+			)
+			LIMIT ${CURATED_MEMORY_LIMIT}`)
+			.map((row) => JSON.parse(row.record));
+	}
+
+	curatedRecall(ownerId: string): MemoryEntry[] {
+		return this.curatedHeads()
+			.filter(
+				(revision) =>
+					curatedValue(revision).ownerId === ownerId &&
+					isCuratedActive(revision),
+			)
+			.map((revision) => ({
+				key: revision.key,
+				current: revision,
+				approved: revision,
+			}));
+	}
+
+	curatedHistory(
+		ownerId: string,
+		scope: { since: string; until: string } | { source: string },
+	): MemoryRevision[] {
+		const date = "json_extract(record, '$.writtenAt')";
+		const clauses =
+			"source" in scope
+				? {
+						sql: "json_extract(record, '$.value.sourceId') = ?",
+						args: [scope.source],
+					}
+				: {
+						sql: `${date} >= ? AND ${date} < ?`,
+						args: [scope.since, scope.until],
+					};
+		return this.storage
+			.exec<RevisionRow>(
+				`SELECT record FROM workspace_memory_revisions
+			WHERE key GLOB '${CURATED_KEYS}' AND json_extract(record, '$.value.ownerId') = ? AND ${clauses.sql}
+			ORDER BY ${date} DESC, revision DESC LIMIT 40`,
+				ownerId,
+				...clauses.args,
+			)
+			.map((row) => JSON.parse(row.record));
+	}
+
+	hasCuratedSource(ownerId: string, sourceId: string): boolean {
+		return (
+			this.storage.exec(
+				`SELECT 1 FROM workspace_memory_revisions WHERE key GLOB '${CURATED_KEYS}'
+			AND json_extract(record, '$.value.ownerId') = ?
+			AND json_extract(record, '$.value.sourceId') = ? LIMIT 1`,
+				ownerId,
+				sourceId,
+			).length > 0
+		);
+	}
+
+	curatedRevision(
+		ownerId: string,
+		revisionId: string,
+	): MemoryRevision | undefined {
+		const [row] = this.storage.exec<RevisionRow>(
+			`SELECT record FROM workspace_memory_revisions WHERE revision_id = ?
+			AND key GLOB '${CURATED_KEYS}' AND json_extract(record, '$.value.ownerId') = ?`,
+			revisionId,
+			ownerId,
+		);
+		return row && JSON.parse(row.record);
+	}
+
+	curatedPrevious(revision: MemoryRevision): MemoryRevision | undefined {
+		const [row] = this.storage.exec<RevisionRow>(
+			"SELECT record FROM workspace_memory_revisions WHERE key = ? AND revision = ?",
+			revision.key,
+			revision.revision - 1,
+		);
+		return row && JSON.parse(row.record);
+	}
+
+	recentReviewedLessons(): MemoryRevision[] {
+		return this.storage
+			.exec<RevisionRow>(
+				`SELECT record FROM workspace_memory_revisions WHERE key GLOB ? AND review <> 'rejected'
+			ORDER BY rowid DESC LIMIT 40`,
+				`${AREA_LESSON_PREFIX}*`,
+			)
+			.map((row) => JSON.parse(row.record));
+	}
+
+	async brief(ownerId?: string): Promise<WorkspaceBrief> {
 		const [counts] = this.storage.exec<{ approvedKeys: number }>(
-			"SELECT COUNT(DISTINCT key) AS approvedKeys FROM workspace_memory_revisions WHERE review = 'approved'",
+			`SELECT COUNT(DISTINCT key) AS approvedKeys FROM workspace_memory_revisions
+			WHERE review = 'approved' AND key NOT GLOB '${CURATED_KEYS}'`,
 		);
 		const pending = this.storage.exec<RevisionRow & { total: number }>(
 			`SELECT record, COUNT(*) OVER () AS total
@@ -142,9 +286,68 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 			source: revision.provenance.source.surface,
 		});
 		const approved = (await this.read(AREA_BRIEF_KEY))?.approved;
+		const now = new Date();
+		const since = new Date(
+			now.getTime() - MEMORY_DIGEST_DAYS * DAY_MS,
+		).toISOString();
+		const heads = ownerId
+			? this.curatedHeads().filter(
+					(revision) => curatedValue(revision).ownerId === ownerId,
+				)
+			: [];
+		const activeIds = new Set(
+			heads
+				.filter((revision) => isCuratedActive(revision, now.toISOString()))
+				.map((revision) => revision.revisionId),
+		);
+		const describe = (revision: MemoryRevision): WorkspaceMemoryChange => {
+			const { topic, lesson, sourceId, reason, expiresAt } =
+				curatedValue(revision);
+			const active = activeIds.has(revision.revisionId);
+			const head = heads.some(
+				(entry) => entry.revisionId === revision.revisionId,
+			);
+			return {
+				topic,
+				lesson,
+				sourceId,
+				reason,
+				expiresAt,
+				head,
+				active,
+				author: revision.provenance.actor.id,
+				revisionId: revision.revisionId,
+				writtenAt: revision.writtenAt,
+			};
+		};
+		const current = heads.map(describe);
+		const history = ownerId
+			? this.curatedHistory(ownerId, {
+					since,
+					until: new Date(now.getTime() + 1).toISOString(),
+				}).map(describe)
+			: [];
+		const expired = current
+			.filter(
+				(entry) =>
+					entry.lesson !== null &&
+					entry.expiresAt >= since &&
+					entry.expiresAt <= now.toISOString(),
+			)
+			.map((entry) => ({
+				...entry,
+				writtenAt: entry.expiresAt,
+				reason: "Expired after 90 days.",
+			}));
 		return {
 			approvedBrief: approved ? project(approved) : null,
-			approvedKeys: counts?.approvedKeys ?? 0,
+			approvedKeys: (counts?.approvedKeys ?? 0) + activeIds.size,
+			memoryMode: ownerId ? this.memoryMode() : "manual",
+			canManageMemory: Boolean(ownerId),
+			memoryDigest: [...history, ...expired]
+				.sort((a, b) => b.writtenAt.localeCompare(a.writtenAt))
+				.slice(0, 40),
+			memoryLessons: current,
 			pendingCount: pending[0]?.total ?? 0,
 			pending: pending.map((row) => project(JSON.parse(row.record))),
 		};
@@ -174,6 +377,7 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 	}
 
 	async read(key: string): Promise<MemoryEntry | null> {
+		if (key.startsWith(CURATED_MEMORY_PREFIX)) return null;
 		const [current] = this.storage.exec<RevisionRow>(
 			"SELECT record FROM workspace_memory_revisions WHERE key = ? ORDER BY revision DESC LIMIT 1",
 			key,
@@ -202,7 +406,7 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 		}>(
 			`WITH selected_keys AS (
 				SELECT DISTINCT key FROM workspace_memory_revisions
-				WHERE substr(key, 1, length(?)) = ?
+				WHERE substr(key, 1, length(?)) = ? AND key NOT GLOB '${CURATED_KEYS}'
 				ORDER BY key LIMIT ?
 			), ranked AS (
 				SELECT revisions.key, revisions.revision,
@@ -234,6 +438,7 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 	}
 
 	async history(key: string): Promise<MemoryRevision[]> {
+		if (key.startsWith(CURATED_MEMORY_PREFIX)) return [];
 		return this.storage
 			.exec<RevisionRow>(
 				"SELECT record FROM workspace_memory_revisions WHERE key = ? ORDER BY revision",
@@ -263,7 +468,10 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 		);
 		if (!row) throw new Error(`Unknown memory revision ${revisionId}`);
 		const revision = JSON.parse(row.record) as MemoryRevision;
-		if (revision.review !== "pending")
+		if (
+			revision.key.startsWith(CURATED_MEMORY_PREFIX) ||
+			revision.review !== "pending"
+		)
 			throw new Error(`Revision ${revisionId} was already ${revision.review}`);
 		revision.review = decision === "approve" ? "approved" : "rejected";
 		revision.reviewedBy = reviewer.id;
@@ -283,6 +491,8 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 		toRevisionId: string,
 		provenance: MemoryProvenance,
 	): Promise<MemoryRevision> {
+		if (key.startsWith(CURATED_MEMORY_PREFIX))
+			throw new Error("Personal workspace memory is managed by its owner.");
 		const [row] = this.storage.exec<RevisionRow>(
 			"SELECT record FROM workspace_memory_revisions WHERE key = ? AND revision_id = ?",
 			key,
@@ -291,14 +501,17 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 		if (!row)
 			throw new Error(`Revision ${toRevisionId} is not a revision of ${key}`);
 		const target = JSON.parse(row.record) as MemoryRevision;
-		return this.append(
+		const revision = await this.append(
 			{
 				key,
 				value: target.value,
 				provenance,
 				review: target.review === "approved" ? "approved" : "pending",
 			},
+			() => this.memoryMode() !== "off",
 			toRevisionId,
 		);
+		if (!revision) throw new Error("Workspace memory learning is off.");
+		return revision;
 	}
 }

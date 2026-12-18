@@ -7909,6 +7909,227 @@ test("purge rolls back on failure, then fences late writes across eviction", asy
 	expect(await list()).toEqual([]);
 });
 
+test("private workspace memory honors modes, scope, expiry and reversible history in actual recall", async () => {
+	const own = await newWorkspaceScope();
+	const other = await newWorkspaceScope();
+	await privateTo(own, "u1");
+	await privateTo(other, "u1");
+	const ws = workspace(own);
+	const brief = () => ws.readBrief(own, "u1");
+	const command = async (text: string) => {
+		const { turnId } = await sendUserTurn(ws, own, text);
+		const result = await ws.awaitTurn(own, turnId, 20_000);
+		expect(result.status).toBe("finished");
+		return result.text;
+	};
+	const recalled = async (target = own) => {
+		const object = workspace(target);
+		await runFinishedTurn(
+			object,
+			target,
+			"What format do we use for release notes?",
+			[{ text: "There is a workspace preference." }],
+		);
+		return (await object.readSystemPrompts(target)).at(-1);
+	};
+
+	expect(await brief()).toMatchObject({
+		memoryMode: "manual",
+		canManageMemory: true,
+	});
+	expect(await ws.setMemoryMode(own, "someone-else", "automatic")).toBeNull();
+	await command(
+		"Remember for this workspace: glossary: Use plain language in product copy.",
+	);
+	const pending = (await brief()).pending[0]!;
+	expect(pending.value).toEqual({
+		lesson: "glossary: Use plain language in product copy.",
+	});
+	expect(await recalled()).not.toContain("Use plain language in product copy.");
+
+	// Approval mode governs tools separately from explicit owner memory decisions.
+	await seedWorkspaceApprovalPreference(ws, "read_only");
+	expect(await ws.setMemoryMode(own, "u1", "automatic")).toEqual({
+		mode: "automatic",
+	});
+	const lesson = "Use bullet lists for release notes.";
+	expect(
+		await command(`Remember for this workspace: release notes: ${lesson}`),
+	).toContain("Saved to workspace memory.");
+	const first = (await brief()).memoryLessons[0]!;
+	expect(first).toMatchObject({ lesson, active: true, author: "u1" });
+	expect(await recalled()).toContain(lesson);
+	expect(await recalled(other)).not.toContain(lesson);
+	expect(await workspace(other).readBrief(other, "u1")).toMatchObject({
+		memoryMode: "manual",
+		memoryDigest: [],
+	});
+
+	await command(`Remember for this workspace: change logs: ${lesson}`);
+	await command(
+		"Remember for this workspace: release-notes: Use prose for release notes.",
+	);
+	await command(
+		"Remember for this workspace: private details: The API key is the team credential.",
+	);
+	await command("Remember for this workspace: formatting: Use prose today.");
+	expect((await brief()).memoryDigest).toHaveLength(1);
+	expect(
+		await command(`Undo workspace memory ${first.revisionId} from 2001-01-01`),
+	).toContain("No workspace memory revision matched");
+	expect(
+		await command(`Show workspace memory from ${first.sourceId}`),
+	).toContain(first.revisionId);
+
+	await command(
+		`Undo workspace memory ${first.revisionId} from ${first.sourceId}`,
+	);
+	expect(await recalled()).not.toContain(lesson);
+	expect((await brief()).memoryDigest).toEqual(
+		expect.arrayContaining([
+			expect.objectContaining({
+				lesson: null,
+				reason: "Undone by the workspace owner.",
+			}),
+		]),
+	);
+	const retired = (await brief()).memoryLessons[0]!;
+	await command(
+		`Restore workspace memory ${retired.revisionId} from ${retired.writtenAt.slice(0, 10)}`,
+	);
+	expect(await recalled()).toContain(lesson);
+	const restored = (await brief()).memoryLessons[0]!;
+	await command(
+		`Correct workspace memory ${restored.revisionId} from ${restored.sourceId}: Use numbered lists for release notes.`,
+	);
+	expect(await recalled()).toContain("Use numbered lists for release notes.");
+	expect(await recalled()).not.toContain(lesson);
+
+	// Advance this revision to its expiry boundary without advancing the Worker clock.
+	const corrected = (await brief()).memoryLessons[0]!;
+	await runInDurableObject(ws, (_instance, state) => {
+		state.storage.sql.exec(
+			"UPDATE workspace_memory_revisions SET record = json_set(record, '$.value.expiresAt', ?) WHERE revision_id = ?",
+			new Date(Date.now() - 1_000).toISOString(),
+			corrected.revisionId,
+		);
+	});
+	expect(await recalled()).not.toContain(
+		"Use numbered lists for release notes.",
+	);
+	expect((await brief()).memoryDigest).toEqual(
+		expect.arrayContaining([
+			expect.objectContaining({
+				reason: "Expired after 90 days.",
+				active: false,
+			}),
+		]),
+	);
+
+	await ws.setMemoryMode(own, "u1", "off");
+	expect(
+		await command(
+			"Remember for this workspace: diagrams: Use labelled diagrams.",
+		),
+	).toContain("learning is off");
+	await command(
+		`Restore workspace memory ${corrected.revisionId} from ${corrected.sourceId}`,
+	);
+	expect(await recalled()).toContain("Use numbered lists for release notes.");
+	expect((await brief()).pending[0]?.revisionId).toBe(pending.revisionId);
+	expect(
+		await ws.reviewBriefMemory(own, pending.revisionId, "approve", "u1"),
+	).toEqual({ reviewed: true });
+	expect(await recalled()).toContain("Use plain language in product copy.");
+
+	await fixtureSql(
+		"UPDATE os_workspaces SET visibility = 'org' WHERE id = ?",
+		own.workspaceId,
+	).run();
+	expect(await brief()).toMatchObject({
+		canManageMemory: false,
+		memoryDigest: [],
+		memoryLessons: [],
+	});
+	expect(await recalled()).not.toContain(
+		"Use numbered lists for release notes.",
+	);
+	expect(await ws.setMemoryMode(own, "u1", "automatic")).toBeNull();
+});
+
+test("automatic workspace lessons require a supported sentence from a successful Work attempt", async () => {
+	const own = await newWorkspaceScope();
+	await privateTo(own, "u1");
+	const ws = workspace(own);
+	await ws.setMemoryMode(own, "u1", "automatic");
+	const started = await runFinishedTurn(
+		ws,
+		own,
+		"Research the release checklist.",
+		[{ text: "Reviewing the checklist." }],
+	);
+	const workItemId = crypto.randomUUID();
+	await proposedItem(workItemId, "proj1", "Research release checklist").run();
+	const lesson = "Check screenshots at narrow widths.";
+	const report = async (
+		attemptNumber: number,
+		outcome: "succeeded" | "landed_unverified",
+		proposal: string,
+	) => {
+		const attemptId = crypto.randomUUID();
+		const now = new Date().toISOString();
+		await fixtureSql(
+			"INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id, runtime_state, outcome, attempt_number, started_at, heartbeat_at, expires_at, finished_at, metadata, summary) VALUES (?, ?, ?, 'external_agent', 'codex', 'finished', ?, ?, ?6, ?6, ?6, ?6, '{}', ?7)",
+			attemptId,
+			workItemId,
+			own.organizationId,
+			outcome,
+			attemptNumber,
+			now,
+			lesson,
+		).run();
+		await ws.scriptModel(own, [
+			{
+				text: `Finished the research.\n\nSuggested lesson: screenshots: ${proposal}`,
+			},
+		]);
+		const sent = await ws.reportAgentRun(own, {
+			kind: "ended",
+			outcome,
+			conversationId: started.conversationId,
+			sourceTurnId: started.turnId,
+			workItemId,
+			attemptId,
+			title: "Research release checklist",
+			result: lesson,
+			commits: [],
+			unverified: null,
+		});
+		expect(sent).not.toBeNull();
+		await expectFinished(ws, own, sent!.turnId);
+		return attemptId;
+	};
+	await report(1, "landed_unverified", lesson);
+	await report(2, "succeeded", "Check screenshots at desktop widths.");
+	expect((await ws.readBrief(own, "u1")).memoryDigest).toEqual([]);
+	const attemptId = await report(3, "succeeded", lesson);
+	expect(await ws.readBrief(own, "u1")).toMatchObject({
+		pendingCount: 0,
+		memoryDigest: [
+			{
+				sourceId: attemptId,
+				lesson,
+				active: true,
+				reason: expect.stringContaining(workItemId),
+			},
+		],
+	});
+	await runFinishedTurn(ws, own, "What do I check about screenshots?", [
+		{ text: "Check the workspace guidance." },
+	]);
+	expect((await ws.readSystemPrompts(own)).at(-1)).toContain(lesson);
+});
+
 test("sandbox memory requires approval, records trusted provenance and only the owning workspace recalls it", async () => {
 	const own = await newWorkspaceScope();
 	const ws = workspace(own);

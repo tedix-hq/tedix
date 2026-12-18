@@ -1,5 +1,8 @@
 import type { WorkspaceFileUndo } from "@tedix/api-contract/schemas/workspace-file-action";
-import type { WorkspaceBrief } from "@tedix/api-contract/schemas/memory-revision";
+import type {
+	WorkspaceBrief,
+	WorkspaceMemoryMode,
+} from "@tedix/api-contract/schemas/memory-revision";
 import { osAgentBrowserChatProcedures } from "./os-agent-browser-chat";
 import { osWorkspaceChatTurnProcedures } from "./os-workspace-chat-turn";
 import { readWorkApps } from "../../services/work-apps";
@@ -184,10 +187,18 @@ async function briefAccess(context: BaseContext, workspaceId: string) {
 	const runtime = (
 		context.env as unknown as {
 			WORKSPACE_RUNTIME?: {
-				readBrief(scope: {
-					organizationId: string;
-					workspaceId: string;
-				}): Promise<WorkspaceBrief>;
+				readBrief(
+					scope: {
+						organizationId: string;
+						workspaceId: string;
+					},
+					userId: string,
+				): Promise<WorkspaceBrief>;
+				setMemoryMode(
+					scope: { organizationId: string; workspaceId: string },
+					userId: string,
+					mode: WorkspaceMemoryMode,
+				): Promise<{ mode: WorkspaceMemoryMode } | null>;
 				reviewBriefMemory(
 					scope: { organizationId: string; workspaceId: string },
 					revisionId: string,
@@ -208,9 +219,28 @@ async function briefAccess(context: BaseContext, workspaceId: string) {
 const readBrief = authed
 	.use(AUTHZ.osRead)
 	.workspaces.readBrief.handler(async ({ context, input }) => {
-		const { runtime, scope } = await briefAccess(context, input.workspaceId);
-		return runtime.readBrief(scope);
+		const { runtime, scope, callerId } = await briefAccess(
+			context,
+			input.workspaceId,
+		);
+		return runtime.readBrief(scope, callerId);
 	});
+
+const setMemoryMode = authorOs.workspaces.setMemoryMode.handler(
+	async ({ context, input }) => {
+		const { runtime, scope, callerId } = await briefAccess(
+			context,
+			input.workspaceId,
+		);
+		const result = await runtime.setMemoryMode(scope, callerId, input.mode);
+		if (!result)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Only the owner can change memory in a workspace that only they can open.",
+			);
+		return result;
+	},
+);
 
 const reviewBriefMemory = authorOs.workspaces.reviewBriefMemory.handler(
 	async ({ context, input }) => {
@@ -329,6 +359,7 @@ export const osWorkspacesContractRouter = osWorkspacesOs.router({
 		changeRecords: workspacesChangeRecords,
 		exportMemory: workspacesExportMemory,
 		readBrief,
+		setMemoryMode,
 		reviewBriefMemory,
 		undoFileAction,
 		conversationCharges: workspaceConversationCharges,

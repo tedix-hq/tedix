@@ -320,7 +320,12 @@ export interface WorkspaceRpc
 	exportMemory(
 		scope: WorkspaceScope,
 	): Promise<{ bundle: string; keys: number; revisions: number }>;
-	readBrief(scope: WorkspaceScope): ReturnType<WorkspaceDO["readBrief"]>;
+	readBrief(
+		...args: Parameters<WorkspaceDO["readBrief"]>
+	): ReturnType<WorkspaceDO["readBrief"]>;
+	setMemoryMode(
+		...args: Parameters<WorkspaceDO["setMemoryMode"]>
+	): ReturnType<WorkspaceDO["setMemoryMode"]>;
 	reviewBriefMemory(
 		...args: Parameters<WorkspaceDO["reviewBriefMemory"]>
 	): ReturnType<WorkspaceDO["reviewBriefMemory"]>;

@@ -6,7 +6,11 @@ import type {
 import type { ActivityPageInput, ApprovalResult } from "./workspace-rpc";
 import { readWorkspaceSchemaVersion } from "./workspace-schema";
 import { exportMemoryBundle } from "@tedix/agent-governance/memory-transfer";
-import type { WorkspaceBrief } from "@tedix/api-contract/schemas/memory-revision";
+import type {
+	WorkspaceBrief,
+	WorkspaceMemoryMode,
+} from "@tedix/api-contract/schemas/memory-revision";
+import { withWorkspaceCoreStore } from "./core-store";
 import { isAgentBrowserTurn } from "./workspace-plan";
 import { SANDBOX_TIMEOUT_MS } from "./sandbox";
 import { admittedBackgroundModel } from "./workspace-turn-models";
@@ -263,9 +267,29 @@ export class WorkspaceDO extends WorkspaceDoPersonRpc {
 		return exportMemoryBundle(this.svc.memory);
 	}
 
-	readBrief(scope: WorkspaceScope): Promise<WorkspaceBrief> {
+	async readBrief(
+		scope: WorkspaceScope,
+		userId?: string,
+	): Promise<WorkspaceBrief> {
 		this.bindScope(scope);
-		return this.svc.memory.brief();
+		const owner =
+			userId &&
+			(await withWorkspaceCoreStore(this.env, this.ctx, () =>
+				this.svc.policy.onlyOpenableBy(scope, userId),
+			).catch(() => false));
+		return this.svc.memory.brief(owner ? userId : undefined);
+	}
+
+	async setMemoryMode(
+		scope: WorkspaceScope,
+		userId: string,
+		mode: WorkspaceMemoryMode,
+	) {
+		this.bindScope(scope);
+		const allowed = await withWorkspaceCoreStore(this.env, this.ctx, () =>
+			this.svc.policy.onlyOpenableBy(scope, userId),
+		);
+		return allowed ? this.svc.memory.setMemoryMode(mode, userId) : null;
 	}
 
 	reviewBriefMemory(

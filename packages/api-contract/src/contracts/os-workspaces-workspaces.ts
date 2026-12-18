@@ -10,6 +10,7 @@ import {
 	MemoryExportBundleSchema,
 	WorkspaceBriefSchema,
 	WorkspaceMemoryDecisionSchema,
+	WorkspaceMemoryModeSchema,
 } from "../schemas/memory-revision";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
@@ -162,6 +163,17 @@ export const workspacesContract = oc.router({
 		})
 		.input(workspaceIdInput.strict())
 		.output(WorkspaceBriefSchema),
+	setMemoryMode: oc
+		.route({
+			method: "POST",
+			path: "/workspaces/{workspaceId}/brief/memory-mode",
+			summary: "Set how a private workspace learns",
+			mcp: { hidden: true },
+		})
+		.input(
+			workspaceIdInput.extend({ mode: WorkspaceMemoryModeSchema }).strict(),
+		)
+		.output(z.object({ mode: WorkspaceMemoryModeSchema })),
 	reviewBriefMemory: oc
 		.route({
 			method: "POST",

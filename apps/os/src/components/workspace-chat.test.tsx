@@ -180,6 +180,10 @@ describe("WorkspaceChat", () => {
 				input: { workspaceId: "ws-1" },
 			}),
 			{
+				memoryMode: "manual",
+				canManageMemory: false,
+				memoryDigest: [],
+				memoryLessons: [],
 				approvedBrief: {
 					...revision,
 					key: "area.brief",

@@ -146,7 +146,11 @@ interface WorkspacePlanHost {
 		scope: WorkspaceScope,
 		turnId: string,
 	) => Promise<string | null>;
-	readonly memory: Pick<SqlMemoryAdapter, "list" | "read">;
+	readonly memory: Pick<SqlMemoryAdapter, "list" | "read" | "curatedRecall">;
+	readonly onlyOpenableBy: (
+		scope: WorkspaceScope,
+		userId: string,
+	) => Promise<boolean>;
 	readonly turnPolicy: (
 		scope: WorkspaceScope,
 		turnId: string,
@@ -416,6 +420,7 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 			linkedAccounts,
 			tediCatalog,
 			workspaceMemory,
+			curatedMemory,
 		] = await Promise.all([
 			workspaceRead,
 			input.tediId
@@ -439,6 +444,17 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 				? host.guestCatalog(scope, turnId)
 				: null,
 			local ? [] : recallCandidates(host.memory).catch(() => []),
+			!local &&
+			input.actorKind === "user" &&
+			!input.fromAppId &&
+			!input.scheduledTask
+				? host
+						.onlyOpenableBy(scope, input.actorId)
+						.then((allowed) =>
+							allowed ? host.memory.curatedRecall(input.actorId) : [],
+						)
+						.catch(() => [])
+				: [],
 		]);
 		const { history, otherReplyAuthors } = await attributedHistory(
 			conversationId,
@@ -477,7 +493,7 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 						computer: policy.personSent && policy.machineAccess,
 						tedi: Boolean(tediCatalog),
 					},
-					workspaceMemory,
+					workspaceMemory: [...workspaceMemory, ...curatedMemory],
 					workspaceMemoryQuery: input.text,
 				});
 		const actorKind: ActorKind = input.tediId ? "tedi" : input.actorKind;

@@ -41,7 +41,28 @@ const WorkspaceBriefRevisionSchema = z.object({
 	source: z.string(),
 });
 
+export const WorkspaceMemoryModeSchema = z.enum(["manual", "automatic", "off"]);
+export type WorkspaceMemoryMode = z.infer<typeof WorkspaceMemoryModeSchema>;
+
+export const WorkspaceMemoryChangeSchema = z.object({
+	topic: z.string(),
+	lesson: z.string().nullable(),
+	sourceId: z.string(),
+	reason: z.string(),
+	author: z.string(),
+	revisionId: z.uuid(),
+	writtenAt: z.string(),
+	expiresAt: z.string(),
+	head: z.boolean(),
+	active: z.boolean(),
+});
+export type WorkspaceMemoryChange = z.infer<typeof WorkspaceMemoryChangeSchema>;
+
 export const WorkspaceBriefSchema = z.object({
+	memoryMode: WorkspaceMemoryModeSchema.default("manual"),
+	canManageMemory: z.boolean().default(false),
+	memoryDigest: z.array(WorkspaceMemoryChangeSchema).default([]),
+	memoryLessons: z.array(WorkspaceMemoryChangeSchema).default([]),
 	approvedBrief: WorkspaceBriefRevisionSchema.nullable(),
 	approvedKeys: z.number().int().nonnegative(),
 	pendingCount: z.number().int().nonnegative(),

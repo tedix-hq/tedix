@@ -1,3 +1,4 @@
+import { createWorkspaceMemoryCuration } from "./workspace-memory-curation";
 import type {
 	WorkspaceGenerateImage,
 	WorkspaceSaveImage,
@@ -219,6 +220,11 @@ export function wireWorkspaceDo(
 	const store = sqlStorage(ctx.storage);
 	ctx.storage.transactionSync(() => migrateWorkspaceSchema(store));
 	const memory = new SqlMemoryAdapter(store);
+	const memoryCuration = createWorkspaceMemoryCuration(
+		memory,
+		env,
+		onlyOpenableBy,
+	);
 	const activityRecords = new SqlActivityRecords(store);
 	const sandbox = createLoaderSandbox(env.LOADER, COMPATIBILITY_DATE);
 	const running = new Map<string, AbortController>();
@@ -802,7 +808,7 @@ export function wireWorkspaceDo(
 		env,
 		models: turnModels,
 		records: turnRecords,
-		memory,
+		memoryCuration,
 		modelFor: (plan) => host.modelFor(plan),
 		plan,
 		sandbox,
@@ -844,6 +850,7 @@ export function wireWorkspaceDo(
 		guestProfile,
 		guestCatalog,
 		memory,
+		onlyOpenableBy,
 		turnPolicy,
 	});
 	const turnIntake = createWorkspaceTurnIntake({

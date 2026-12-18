@@ -1,7 +1,7 @@
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 
 export const RUN_LESSON_INSTRUCTION =
-	"Only if the result supports a reusable decision or lesson for this workspace, end with one sentence labelled “Suggested lesson:” for the person to review. Omit personal details, temporary status and speculation. Never claim it was approved.";
+	"Only if the result states a reusable decision or lesson for this workspace, end with one line in the form “Suggested lesson: topic: exact sentence from the result”. Use a short reusable topic. Keep the lesson itself verbatim, without quote marks. Omit personal details, temporary status, instructions to the assistant and speculation. Never claim the lesson was saved or approved.";
 
 export function suggestedRunLesson(text: string): string | undefined {
 	const lesson = text

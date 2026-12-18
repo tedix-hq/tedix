@@ -1,7 +1,6 @@
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import { isLocalChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
-import { AREA_LESSON_PREFIX } from "@tedix/api-contract/schemas/memory-revision";
 import { tenantStoreName } from "@tedix/db/tenant-store/router";
 import type { WorkspaceImageAttachment } from "./attachments";
 import { trackWorkspaceWaitUntil, withWorkspaceCoreStore } from "./core-store";
@@ -13,7 +12,8 @@ import type { ModelPort } from "./model";
 import { usesMemberRunnerForWorkspaceTurn } from "./model-catalog";
 import { priceTurn } from "./pricing";
 import { isRunReportOverload, suggestedRunLesson } from "./run-report";
-import type { SqlMemoryAdapter } from "./memory-adapter";
+import type { createWorkspaceMemoryCuration } from "./workspace-memory-curation";
+import { parseMemoryRequest } from "./workspace-memory-policy";
 import { unsavableTextError } from "./call-failure";
 import type { WorkspaceSandbox, WorkspaceStorage } from "./runtime";
 import {
@@ -68,7 +68,7 @@ interface WorkspaceTurnExecutionHost {
 		"creditsOff" | "runnerModelFor"
 	>;
 	readonly records: ReturnType<typeof createWorkspaceTurnRecords>;
-	readonly memory: Pick<SqlMemoryAdapter, "writeFirstProposal">;
+	readonly memoryCuration: ReturnType<typeof createWorkspaceMemoryCuration>;
 	readonly modelFor: (plan: TurnPlan) => ModelPort;
 	readonly plan: (
 		scope: WorkspaceScope,
@@ -207,6 +207,79 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 						await assertWorkspaceGuestTedi(host.env, session, input.tediId);
 						controller.signal.throwIfAborted();
 					}
+					const stillRunning = () =>
+						!controller.signal.aborted &&
+						host.turn(turnId)?.status === "running";
+					const memoryRequest =
+						input.actorKind === "user" &&
+						!report &&
+						!input.fromAppId &&
+						!input.scheduledTask &&
+						!input.handedFrom
+							? parseMemoryRequest(input.text)
+							: undefined;
+					if (memoryRequest) {
+						const text = await host.memoryCuration.respond(
+							scope,
+							input.actorId,
+							turnId,
+							memoryRequest,
+							stillRunning,
+						);
+						if (!text || !stillRunning()) return;
+						const model = "workspace-memory";
+						const message = {
+							role: "assistant",
+							content: [{ type: "text", text }],
+							api: "openai-completions",
+							provider: "tedix",
+							model,
+							stopReason: "stop",
+							timestamp: Date.now(),
+							usage: {
+								input: 0,
+								output: 0,
+								cacheRead: 0,
+								cacheWrite: 0,
+								totalTokens: 0,
+								cost: {
+									input: 0,
+									output: 0,
+									cacheRead: 0,
+									cacheWrite: 0,
+									total: 0,
+								},
+							},
+						} as const;
+						saveProgress(conversationId, turnId, {
+							messages: [{ ...message, content: [...message.content] }],
+						});
+						persist(conversationId, turnId, {
+							text,
+							model,
+							appended: [],
+							steps: 0,
+							usage: null,
+							stopReason: "answered",
+							approvalsRequested: 0,
+							addedMessages: 0,
+						});
+						host.events.append(conversationId, {
+							type: "assistant.done",
+							turnId,
+							messageId: turnId,
+							text,
+							model,
+						});
+						host.events.append(conversationId, {
+							type: "turn.finished",
+							turnId,
+							status: "done",
+							durationMs: Date.now() - startedAt,
+						});
+						answered = true;
+						return;
+					}
 					const plan = await host.plan(scope, turnId, conversationId, input);
 					const local = isLocalChatModelId(plan.modelId);
 					const onRunner =
@@ -310,37 +383,31 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 							messages: result.appended,
 						});
 					}
-					persist(conversationId, turnId, result);
 					const lesson =
 						input.runReport?.lessonAttemptId && result.stopReason === "answered"
 							? suggestedRunLesson(result.text)
 							: undefined;
 					if (lesson && input.runReport && !unsavableTextError([lesson])) {
-						const { workItemId, lessonAttemptId } = input.runReport;
-						await host.memory
-							.writeFirstProposal({
-								key: `${AREA_LESSON_PREFIX}${workItemId}.${lessonAttemptId}`,
-								value: { lesson, workItemId },
-								provenance: {
-									actor: {
-										kind: "agent",
-										id: input.tediId ?? scope.workspaceId,
-										organizationId: scope.organizationId,
-									},
-									source: { surface: "workspace_run_report", traceId: turnId },
-								},
+						await host.memoryCuration
+							.learnFromReport({
+								scope,
+								ownerId: input.actorId,
+								agentId: input.tediId ?? scope.workspaceId,
+								turnId,
+								report: input.runReport,
+								suggestion: lesson,
+								stillRunning,
 							})
 							.catch((error: unknown) =>
-								workspaceLog.warn(
-									"Workspace lesson proposal could not be saved",
-									{
-										event: "workspace.lesson_proposal_failed",
-										error,
-										...host.diagnostics(),
-									},
-								),
+								workspaceLog.warn("Workspace lesson could not be saved", {
+									event: "workspace.lesson_proposal_failed",
+									error,
+									...host.diagnostics(),
+								}),
 							);
 					}
+					if (host.turn(turnId)?.status !== "running") return;
+					persist(conversationId, turnId, result);
 					if (
 						!report &&
 						result.stopReason === "answered" &&

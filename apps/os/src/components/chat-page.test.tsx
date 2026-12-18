@@ -92,7 +92,16 @@ it.each(["active", "paused"])(
 			osQuery.osWorkspaces.workspaces.readBrief.queryKey({
 				input: { workspaceId },
 			}),
-			{ approvedBrief: null, approvedKeys: 0, pendingCount: 0, pending: [] },
+			{
+				memoryMode: "manual",
+				canManageMemory: false,
+				memoryDigest: [],
+				memoryLessons: [],
+				approvedBrief: null,
+				approvedKeys: 0,
+				pendingCount: 0,
+				pending: [],
+			},
 		);
 		queryClient.setQueryData<unknown>(
 			operationalContextQueryOptions().queryKey,
