@@ -1,4 +1,9 @@
-import { ChatMoveDialog, chatIsMoving } from "./chat-move-dialog";
+import {
+	conversationMarkdownFilename,
+	conversationToMarkdown,
+	downloadMarkdownFile,
+} from "@/lib/conversation-markdown";
+import { ChatMoveDialog } from "./chat-move-dialog";
 import {
 	ChatActionsMenu,
 	ChatDetails,
@@ -8,11 +13,6 @@ import {
 	type StartSideChat,
 } from "./chat-reading-controls";
 import { WorkspaceChatDetails } from "./workspace-chat-details";
-import {
-	conversationMarkdownFilename,
-	conversationToMarkdown,
-	downloadMarkdownFile,
-} from "@/lib/conversation-markdown";
 import { isLocalChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
 import {
 	DropdownMenu,
@@ -21,16 +21,9 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
 import { WithTooltip } from "@/components/kumo/tooltip";
-import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/workspace-files";
-import { ATTACHMENT_ONLY_TEXT } from "@/lib/workspace-chat-caption";
 import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";
 import { LoadingArea } from "@/components/loading-area";
 import { ConversationUsageRing } from "@/components/chat-usage-line";
-import {
-	desktopDemoChatOff,
-	isLocalAiUnavailable,
-	LOCAL_AI_UNAVAILABLE,
-} from "@/lib/local-inference";
 import "./workspace-chat.css";
 import {
 	ArrowLeft,
@@ -43,59 +36,23 @@ import {
 	lazy,
 	Suspense,
 	useCallback,
-	useContext,
 	useEffect,
 	useLayoutEffect,
-	useMemo,
 	useRef,
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { UnreadBadge } from "@/components/unread-badge";
-import {
-	appEditRequestFrom,
-	publishPendingAppEdits,
-} from "@/lib/app-edit-approval";
-import { WorkActorDirectoryContext } from "@/components/work-actor-avatar";
-import { mentionedPeople, notifyChatPosted } from "@/lib/workspace-chat-notify";
+import { ApprovalTray } from "@/components/workspace-chat-approval-tray";
 import { WorkspaceChatDropZone } from "@/components/workspace-chat-attach";
 import { WorkspaceChatBrief } from "./workspace-chat-brief";
 import { toast } from "@/components/kumo/toast";
-import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
-import type { StartWorkspaceRun } from "@tedix/api-contract/schemas/workspace-work-chat";
-import { modelCatalogQueryOptions } from "@/lib/query-options/tedis";
-import { osQueryKeys } from "@/lib/os-query-options";
-import { removeRecentWorkspaceChat } from "@/lib/recent-workspace-chats-cache";
 import { useTediNames } from "@/lib/use-tedi-names";
-import {
-	refForWorkspaceModelId,
-	useChatModelPreference,
-	workspaceChatModelId,
-	workspaceModelIdForRef,
-} from "@/lib/use-chat-model-preference";
-import { useWorkspaceChat } from "@/lib/use-workspace-chat";
 import type { createWorkspaceChatClient } from "@/lib/workspace-chat-client";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
-import type {
-	ConversationChange,
-	WorkspaceChatClient,
-} from "@/lib/workspace-chat-client";
-import {
-	activeTurn,
-	pendingApproval,
-	waitingForDecision,
-} from "@/lib/workspace-chat-selectors";
-import { type PendingChatFile } from "@/lib/workspace-chat-state";
-import { ApprovalTray } from "@/components/workspace-chat-approval-tray";
-import {
-	noteAskedTurn,
-	receiveWorkspaceChatAsks,
-	type WorkspaceChatAsk,
-} from "@/lib/workspace-chat-draft-handoff";
 import {
 	ConversationList,
 	type ConversationNotifications,
@@ -105,14 +62,16 @@ import { VIEW_ONLY_CHAT_REASON } from "@/lib/workspace-view-only";
 import { WORKSPACE_AGENT } from "./composer-toolbar";
 import { Composer } from "./workspace-chat-composer";
 import { ConnectionChip, WorkspaceModelPicker } from "./workspace-chat-meta";
-import { Thread } from "./workspace-chat-thread";
+import { Thread, type Starter } from "./workspace-chat-thread";
+import type { CaughtUpChat } from "./use-workspace-chat-scroll";
+import { useWorkspaceConversation } from "./use-workspace-conversation";
+import { useWorkspaceConversationModel } from "./use-workspace-conversation-model";
+import { useWorkspaceChatSend } from "./use-workspace-chat-send";
 
 const StagedPreview = lazy(async () => ({
 	default: (await import("@/components/workspace-chat-staged-preview"))
 		.WorkspaceChatStagedPreview,
 }));
-
-export type CaughtUpChat = { workspaceId: string; conversationId: string };
 
 export type WorkspaceChatProps = {
 	workspaceId: string;
@@ -194,21 +153,6 @@ export type WorkspaceChatProps = {
 	createClient?: typeof createWorkspaceChatClient;
 };
 
-/**
- * Who a send names to answer: a tedi, the workspace agent, or nobody, when
- * the workspace's default tedi answers.
- */
-function answererFields(
-	pinnedTediId: string | null,
-	picked: string | undefined,
-): { tediId?: string; answerer?: "agent" } {
-	const answering = pinnedTediId ?? picked;
-	if (!answering) return {};
-	return answering === WORKSPACE_AGENT
-		? { answerer: "agent" }
-		: { tediId: answering };
-}
-
 export function WorkspaceChat({
 	workspaceId,
 	conversationId,
@@ -247,19 +191,30 @@ export function WorkspaceChat({
 	composerLabel,
 	createClient,
 }: WorkspaceChatProps) {
-	const queryClient = useQueryClient();
-	const onOutputChanged = useCallback(() => {
-		void queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() });
-		void queryClient.invalidateQueries({ queryKey: osQueryKeys.gadgets() });
-		void queryClient.invalidateQueries({ queryKey: osQueryKeys.resources() });
-	}, [queryClient]);
-	const { snapshot, client } = useWorkspaceChat(
+	const {
+		state,
+		client,
+		connection,
+		catchingUp,
+		notePost,
+		running,
+		waiting,
+		connected,
+		currentConversation,
+		title,
+		changeConversation,
+		loadingConversations,
+	} = useWorkspaceConversation({
 		workspaceId,
 		conversationId,
 		createClient,
-		onOutputChanged,
-	);
-	const { state, connection, catchingUp } = snapshot;
+		viewOnly,
+		onConversations,
+		onConversationCreated,
+		onSelectConversation,
+		onOpenList,
+		onActivity,
+	});
 	const [previewSelection, setPreviewSelection] = useState<{
 		workspaceId: string;
 		conversationId: string | null;
@@ -315,66 +270,33 @@ export function WorkspaceChat({
 	>(null);
 	// The turn whose message is being edited; the next send retries it.
 	const editingTurnId = useRef<string | null>(null);
-	useEffect(() => {
-		onConversations?.(state.conversations);
-	}, [onConversations, state.conversations]);
 	const tediNames = useTediNames();
-	const modelPreference = useChatModelPreference();
-	// A chat with a tedi, or in the person's own private workspace, starts on
-	// the administrator's default model for a person's chat.
 	const pinnedTediId = useWorkspaceAgent ? WORKSPACE_AGENT : tediId;
-	const personChat = Boolean(tediId) || modelDefault === "personChat";
-	const modelCatalog = useQuery({
-		...modelCatalogQueryOptions(),
-		staleTime: 60_000,
-		enabled: personChat,
-	});
+
+	// Tedi chats and private workspaces use the administrator's personal-chat default.
+	const { shownModelId, sentModelId, selectModel } =
+		useWorkspaceConversationModel({
+			conversationId,
+			personChat: Boolean(tediId) || modelDefault === "personChat",
+			models: state.models,
+			turns: state.turns,
+		});
+	const { chatOff, send, sendNewConversation, continueTurn } =
+		useWorkspaceChatSend({
+			workspaceId,
+			conversationId,
+			turns: state.turns,
+			client,
+			notePost,
+			viewOnly,
+			loadingRecipient,
+			pinnedTediId,
+			sentModelId,
+			embedded,
+			onSelectConversation,
+			onSendMessageReady,
+		});
 	const [confirmingDelete, setConfirmingDelete] = useState(false);
-	const [pickedModel, setPickedModel] = useState<{
-		conversationId: string | null;
-		id: string;
-	} | null>(null);
-	const saveModelPreference = modelPreference.save;
-	const selectModel = useCallback(
-		(value: string) => {
-			setPickedModel({ conversationId, id: value });
-			// A pick in a person's chat stays in that chat: the remembered
-			// model belongs to the ordinary workspace chats.
-			if (!personChat) saveModelPreference(refForWorkspaceModelId(value));
-		},
-		[conversationId, personChat, saveModelPreference],
-	);
-	const pickedHere =
-		pickedModel?.conversationId === conversationId ? pickedModel.id : null;
-	const lastAnswered =
-		state.turns.findLast((turn) => turn.model)?.model ?? null;
-	const modelId = workspaceChatModelId({
-		offered: state.models,
-		pickedHere,
-		lastAnswered,
-		remembered: workspaceModelIdForRef(
-			personChat
-				? (modelCatalog.data?.personChatModelRef ?? null)
-				: modelPreference.modelRef,
-		),
-	});
-	// A person's chat names a model only when the person picked one here or
-	// the conversation already has one. Otherwise the workspace applies the
-	// administrator's default, also when this page has not loaded it yet.
-	const sentModelId = personChat
-		? workspaceChatModelId({
-				offered: state.models.filter(
-					({ id }) => id === pickedHere || id === lastAnswered,
-				),
-				pickedHere,
-				lastAnswered,
-				remembered: null,
-			})
-		: modelId;
-	// Until the default is known, the picker of a person's chat shows no
-	// model instead of the first offered one.
-	const shownModelId =
-		personChat && !sentModelId && modelCatalog.isPending ? undefined : modelId;
 	const modelControl = state.models.length ? (
 		<WorkspaceModelPicker
 			offered={state.models}
@@ -383,163 +305,11 @@ export function WorkspaceChat({
 			disabled={connection.phase !== "open"}
 		/>
 	) : null;
-	const running = activeTurn(state);
-	const approval = pendingApproval(running);
-	// Approvals from across the workspace sit above the composer. Staged
-	// changes stay on their conversation's review card.
-	const waiting = waitingForDecision(state);
-	const connected = connection.phase === "open";
-	useEffect(() => {
-		const edits = state.turns.flatMap((turn) =>
-			turn.approvals.flatMap((item) => {
-				const request = appEditRequestFrom(item.input);
-				return request && item.decision === null && !item.execution
-					? [
-							{
-								...request,
-								workspaceId,
-								approvalId: item.approvalId,
-								decide: (decision: "approve" | "deny") =>
-									client?.decideApproval(item.approvalId, decision),
-							},
-						]
-					: [];
-			}),
-		);
-		publishPendingAppEdits(edits);
-		return () => publishPendingAppEdits([]);
-	}, [state.turns, client, workspaceId]);
-
-	// Tell the page when the conversation moves, so unread state is re-read
-	// once per turn rather than on every streamed word.
-	const activity = `${state.conversationId ?? ""}:${state.turns.length}:${running ? "running" : "idle"}:${approval ? "asking" : ""}`;
-	const lastActivity = useRef<string | null>(null);
-	// Set when this tab posts; once the post has a conversation, the server is
-	// asked to notify the people it mentions or who took part.
-	const directory = useContext(WorkActorDirectoryContext);
-	const postedMentions = useRef<string[] | null>(null);
-	const notePost = useCallback(
-		(text: string) => {
-			const people: Array<[string, string]> = [];
-			for (const [key, profile] of directory)
-				if (key.startsWith("user:") && profile.name)
-					people.push([key.slice("user:".length), profile.name]);
-			postedMentions.current = mentionedPeople(text, people);
-		},
-		[directory],
-	);
-	const activeConversation = state.conversationId;
-	useEffect(() => {
-		if (!activeConversation || postedMentions.current === null) return;
-		notifyChatPosted({
-			workspaceId,
-			conversationId: activeConversation,
-			mentionedUserIds: postedMentions.current,
-		});
-		postedMentions.current = null;
-	}, [activity, activeConversation, workspaceId]);
-	useEffect(() => {
-		if (catchingUp) return;
-		const previous = lastActivity.current;
-		lastActivity.current = activity;
-		if (previous !== null && previous !== activity) onActivity?.();
-	}, [activity, catchingUp, onActivity]);
 	const unreadElsewhere = [...(unreadByConversation ?? [])].reduce(
 		(sum, [id, count]) => (id === conversationId ? sum : sum + count),
 		0,
 	);
 
-	// The object names the conversation on the first accepted turn.
-	const announced = useRef<string | null>(null);
-	useEffect(() => {
-		const assigned = client?.getConversationId() ?? null;
-		if (
-			conversationId === null &&
-			assigned !== null &&
-			announced.current !== assigned
-		) {
-			announced.current = assigned;
-			onConversationCreated?.(assigned);
-		}
-	}, [client, conversationId, onConversationCreated, state.conversationId]);
-
-	const chatOff = isLocalAiUnavailable()
-		? (desktopDemoChatOff() ?? LOCAL_AI_UNAVAILABLE)
-		: loadingRecipient
-			? "Loading recipient…"
-			: null;
-	const send = useCallback(
-		(
-			text: string,
-			attachments?: WorkspaceChatAttachmentInput[],
-			tediId?: string,
-			retryOfTurnId?: string,
-			files?: PendingChatFile[],
-			focus?: WorkspaceChatFocus,
-			backgroundTask?: StartWorkspaceRun,
-		) => {
-			const trimmed =
-				text.trim() || (attachments?.length ? ATTACHMENT_ONLY_TEXT : "");
-			if (!trimmed || !client || viewOnly || chatOff) return;
-			notePost(trimmed);
-			return client.sendTurn({
-				text: trimmed,
-				...(backgroundTask
-					? { backgroundTask }
-					: {
-							...(retryOfTurnId ? { retryOfTurnId } : {}),
-							...answererFields(pinnedTediId, tediId),
-							...(sentModelId ? { modelId: sentModelId } : {}),
-						}),
-				...(attachments?.length ? { attachments } : {}),
-				...(files?.length ? { pendingFiles: files } : {}),
-				...(focus ? { focus } : {}),
-			});
-		},
-		[client, sentModelId, notePost, pinnedTediId, viewOnly, chatOff],
-	);
-	// A workspace app asks the agent for the person using it: sent at once as
-	// their own message, in a new conversation or the one shown here. Only the
-	// workspace's own chat takes asks, never a chat with a pinned tedi.
-	const takeAsk = useRef<((ask: WorkspaceChatAsk) => string) | null>(null);
-	takeAsk.current =
-		client && !chatOff && !viewOnly && !pinnedTediId && !embedded
-			? (ask) => {
-					const fresh = ask.conversation === "new" || conversationId === null;
-					if (fresh) onSelectConversation(null);
-					notePost(ask.text);
-					return client.sendTurn({
-						text: ask.text,
-						...(fresh ? { newConversation: true } : {}),
-						...(sentModelId ? { modelId: sentModelId } : {}),
-						fromAppId: ask.fromAppId,
-					});
-				}
-			: null;
-	const takesAsks = takeAsk.current !== null;
-	useEffect(() => {
-		if (!takesAsks) return;
-		return receiveWorkspaceChatAsks(workspaceId, (ask) =>
-			takeAsk.current!(ask),
-		);
-	}, [takesAsks, workspaceId]);
-	// An ask sent while a turn worked is answered by that turn.
-	useEffect(() => {
-		for (const turn of state.turns) {
-			const status = {
-				status:
-					turn.status === "cancelled"
-						? ("error" as const)
-						: turn.status === "running" || turn.status === "retrying"
-							? ("running" as const)
-							: turn.status,
-				text: turn.reply,
-			};
-			noteAskedTurn(turn.turnId, status);
-			for (const added of turn.added ?? [])
-				noteAskedTurn(added.messageId, status);
-		}
-	}, [state.turns]);
 	const viewOnlyNote = viewOnly ? (
 		<p
 			className="workspace-chat-view-only"
@@ -549,51 +319,7 @@ export function WorkspaceChat({
 			{VIEW_ONLY_CHAT_REASON}
 		</p>
 	) : null;
-	useEffect(() => {
-		if (!client || !onSendMessageReady) return;
-		onSendMessageReady(send);
-		return () => onSendMessageReady(() => {});
-	}, [client, onSendMessageReady, send]);
-
-	const currentConversation = state.conversations.find(
-		(conversation) => conversation.id === conversationId,
-	);
-	const title = currentConversation?.title ?? null;
-	const changeConversation = useMemo(
-		() =>
-			client && connected && !viewOnly
-				? (change: ConversationChange) => client.changeConversation(change)
-				: null,
-		[client, connected, viewOnly],
-	);
-	// The open conversation was deleted, here or by someone else.
 	const [movingChat, setMovingChat] = useState(false);
-	const deleted = state.lastError?.code === "conversation_deleted";
-	const leftDeleted = useRef<WorkspaceChatClient | null>(null);
-	useEffect(() => {
-		if (!deleted || leftDeleted.current === client) return;
-		if (conversationId) {
-			if (chatIsMoving(workspaceId, conversationId)) return;
-			removeRecentWorkspaceChat(queryClient, workspaceId, conversationId);
-		}
-		leftDeleted.current = client;
-		onSelectConversation(null);
-		onOpenList();
-	}, [
-		deleted,
-		client,
-		conversationId,
-		workspaceId,
-		queryClient,
-		onSelectConversation,
-		onOpenList,
-	]);
-
-	const loadingConversations =
-		!state.conversationsLoaded &&
-		connection.phase !== "unavailable" &&
-		connection.phase !== "closed";
-
 	if (listOpen) {
 		return (
 			<WorkspaceChatDropZone
@@ -627,24 +353,7 @@ export function WorkspaceChat({
 					isolateNewDraftFiles={isolateNewDraftFiles}
 					placeholder={placeholder}
 					label={composerLabel}
-					onSend={(text, attachments, tediId, files, focus, backgroundTask) => {
-						if (viewOnly || chatOff) return undefined;
-						onSelectConversation(null);
-						notePost(text);
-						return client?.sendTurn({
-							text,
-							newConversation: true,
-							...(backgroundTask
-								? { backgroundTask }
-								: {
-										...answererFields(pinnedTediId, tediId),
-										...(sentModelId ? { modelId: sentModelId } : {}),
-									}),
-							...(attachments?.length ? { attachments } : {}),
-							...(files?.length ? { pendingFiles: files } : {}),
-							...(focus ? { focus } : {}),
-						});
-					}}
+					onSend={sendNewConversation}
 					disabledReason={viewOnly ? VIEW_ONLY_CHAT_REASON : chatOff}
 					autoFocus={autoFocusComposer}
 					busy={false}
@@ -949,18 +658,7 @@ export function WorkspaceChat({
 				onContinue={
 					!client || chatOff || viewOnly || running || state.pendingSend
 						? null
-						: (turn) =>
-								void client.sendTurn({
-									text: "Continue",
-									continueOfTurnId: turn.turnId,
-									...answererFields(
-										pinnedTediId,
-										turn.respondingTediId === null
-											? WORKSPACE_AGENT
-											: turn.respondingTediId,
-									),
-									...(sentModelId ? { modelId: sentModelId } : {}),
-								})
+						: continueTurn
 				}
 				onRetry={
 					!client || chatOff || viewOnly || running || state.pendingSend
@@ -1099,8 +797,3 @@ export function WorkspaceChat({
 
 /** Below this share of the month's credits the usage ring stays hidden. */
 const USAGE_RING_MIN_PERCENT = 10;
-
-export interface Starter {
-	label: string;
-	text: string;
-}

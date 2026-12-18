@@ -42,7 +42,6 @@ import {
 } from "@/lib/workspace-chat-state";
 import { useReturnedMessages } from "./workspace-chat-queued";
 import { BackgroundTask } from "./workspace-chat-task";
-import type { WorkspaceChatProps } from "./workspace-chat";
 
 export function Composer({
 	client,
@@ -69,7 +68,7 @@ export function Composer({
 	fillRef?: { current: ((text: string, append?: boolean) => boolean) | null };
 	/** The tedi that answers every message; the composer then offers no choice. */
 	pinnedTediId: string | null;
-	slot?: WorkspaceChatProps["composerSlot"];
+	slot?: (canChooseWorkspace: boolean) => ReactNode;
 	newDraftScope?: string;
 	isolateNewDraftFiles?: boolean;
 	placeholder?: string;

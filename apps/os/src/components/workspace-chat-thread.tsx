@@ -1,8 +1,7 @@
 import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";
 import { LoadingArea } from "@/components/loading-area";
 import { ArrowDown } from "@phosphor-icons/react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { observeScrollResize } from "@tedix/chat-transport/composer-semantics";
+import { useState } from "react";
 import { UserBubble } from "./workspace-chat-user-message";
 import { chatCaption } from "@/lib/workspace-chat-caption";
 import { Button } from "@/components/kumo/button";
@@ -17,7 +16,10 @@ import {
 	type WorkspaceChatState,
 } from "@/lib/workspace-chat-state";
 import { QueuedMessages } from "./workspace-chat-queued";
-import type { Starter, CaughtUpChat } from "./workspace-chat";
+import {
+	useWorkspaceChatScroll,
+	type CaughtUpChat,
+} from "./use-workspace-chat-scroll";
 import type { DecideApproval } from "./workspace-chat-approval";
 import {
 	type ApproveAll,
@@ -28,6 +30,11 @@ import {
 } from "./workspace-chat-turn";
 import { launchedRuns } from "./workspace-chat-linked-work";
 import { ChatFindBar, useChatReadingMode } from "./chat-reading-controls";
+
+export interface Starter {
+	label: string;
+	text: string;
+}
 
 /** Starter prompts an empty conversation offers; a pick fills the message box. */
 const STARTER_PROMPTS: readonly Starter[] = [
@@ -41,15 +48,6 @@ const STARTER_PROMPTS: readonly Starter[] = [
 		text: "What changed here this week?",
 	},
 ];
-
-type ThreadPosition = {
-	top: number;
-	turnId?: string;
-	offset?: number;
-};
-
-// Missing entries follow the end, including when a new conversation opens.
-const threadPositions = new Map<string, ThreadPosition>();
 
 export function Thread({
 	workspaceId,
@@ -137,19 +135,6 @@ export function Thread({
 			return next;
 		});
 	};
-	const scroller = useRef<HTMLDivElement | null>(null);
-	const stick = useRef(true);
-	const [atLatest, setAtLatest] = useState(true);
-	const threadKey = JSON.stringify([workspaceId, conversationId]);
-	const positioned = useRef<HTMLDivElement | null>(null);
-	const lastPendingId = useRef<string | undefined>(undefined);
-	// The thread this pane has drawn. Until a thread's saved messages have all
-	// arrived, it shows one loading state; then it draws them in one go, already
-	// at the latest message, instead of growing and scrolling batch by batch.
-	// A reconnect later keeps the drawn thread on screen.
-	const [shownKey, setShownKey] = useState<string | null>(null);
-	const holding = catchingUp && shownKey !== threadKey;
-	const loading = holding || (catchingUp && turns.length === 0);
 	const launches = new Set(
 		turns.flatMap((turn) => [
 			...launchedRuns(turn).keys(),
@@ -201,160 +186,32 @@ export function Thread({
 					: turn.turnId === unreadTurnId,
 			)
 		: -1;
-	// A long chat draws only its newest turns first; older ones are added as
-	// the person scrolls up, so opening it does not lay out every turn at once.
-	const [drawn, setDrawn] = useState({
-		key: threadKey,
-		count: INITIAL_DRAWN_TURNS,
+	const {
+		threadKey,
+		scroller,
+		holding,
+		loading,
+		atLatest,
+		firstDrawn,
+		unreadDivider,
+		revealTurn,
+		jumpToUnread,
+		onScroll,
+	} = useWorkspaceChatScroll({
+		workspaceId,
+		conversationId,
+		catchingUp,
+		turnCount: turns.length,
+		visibleTurnCount: visibleTurns.length,
+		pendingId: pendingSend?.clientTurnId,
+		firstUnread,
+		unreadIndex,
+		hasEarlier,
+		sendConnectionOpen,
+		seen,
+		onLoadEarlier,
+		onCaughtUp,
 	});
-	const drawnCount =
-		drawn.key === threadKey ? drawn.count : INITIAL_DRAWN_TURNS;
-	const firstDrawn = Math.max(0, visibleTurns.length - drawnCount);
-	const unreadDivider = useRef<HTMLDivElement>(null);
-	const [jump, setJump] = useState<{ target: WorkspaceUnreadAnchor }>();
-	const requestedBefore = useRef<number | null>(null);
-	const keepPlace = useRef<{ turnId: string; offset: number } | null>(null);
-	const drawEarlier = (node: HTMLDivElement) => {
-		if (firstDrawn === 0 || keepPlace.current) return;
-		const top = node.getBoundingClientRect().top;
-		const row = Array.from(node.querySelectorAll("[data-chat-turn-id]")).find(
-			(element) => element.getBoundingClientRect().bottom > top,
-		);
-		const turnId = row?.getAttribute("data-chat-turn-id");
-		if (row && turnId)
-			keepPlace.current = {
-				turnId,
-				offset: row.getBoundingClientRect().top - top,
-			};
-		setDrawn({ key: threadKey, count: drawnCount + DRAWN_TURNS_PAGE });
-	};
-	// Older turns were added above: put the turn the person was reading back
-	// where it was, before paint.
-	useLayoutEffect(() => {
-		const place = keepPlace.current;
-		const node = scroller.current;
-		if (!place || !node) return;
-		keepPlace.current = null;
-		const row = Array.from(node.querySelectorAll("[data-chat-turn-id]")).find(
-			(element) => element.getAttribute("data-chat-turn-id") === place.turnId,
-		);
-		if (row)
-			node.scrollTop +=
-				row.getBoundingClientRect().top -
-				node.getBoundingClientRect().top -
-				place.offset;
-	}, [firstDrawn]);
-	// Before paint, so a thread never shows its top and then jumps down. It
-	// follows new output only while the person is already at the bottom.
-	useLayoutEffect(() => {
-		const node = scroller.current;
-		if (!node) return;
-		const opening = positioned.current !== node;
-		// During replay the saved row may not have arrived yet.
-		if (opening && catchingUp) return;
-		const pendingId = pendingSend?.clientTurnId;
-		const sent = pendingId !== undefined && lastPendingId.current !== pendingId;
-		lastPendingId.current = pendingId;
-		if (opening) {
-			positioned.current = node;
-			const position = threadPositions.get(threadKey);
-			stick.current = position === undefined;
-			if (position) {
-				const row = Array.from(
-					node.querySelectorAll("[data-chat-turn-id]"),
-				).find(
-					(element) =>
-						element.getAttribute("data-chat-turn-id") === position.turnId,
-				);
-				node.scrollTop =
-					row && position.offset !== undefined
-						? node.scrollTop +
-							row.getBoundingClientRect().top -
-							node.getBoundingClientRect().top +
-							position.offset
-						: position.top;
-			}
-			setAtLatest(stick.current);
-		} else if (sent) {
-			stick.current = true;
-			threadPositions.delete(threadKey);
-			setAtLatest(true);
-		}
-		if (stick.current) node.scrollTop = node.scrollHeight;
-		if (!catchingUp && shownKey !== threadKey) setShownKey(threadKey);
-	});
-	useLayoutEffect(() => {
-		if (!jump || jump.target !== firstUnread || loading) return;
-		if (unreadIndex < 0) {
-			if (!hasEarlier || !sendConnectionOpen) return;
-			// Ask for one page per cursor, even when it contains no new turns.
-			let before = Infinity;
-			for (const seq of seen) before = Math.min(before, seq);
-			if (before !== Infinity && before !== requestedBefore.current) {
-				requestedBefore.current = before;
-				onLoadEarlier();
-			}
-			return;
-		}
-		if (unreadIndex < firstDrawn) {
-			setDrawn({ key: threadKey, count: visibleTurns.length - unreadIndex });
-			return;
-		}
-		const node = scroller.current;
-		const divider = unreadDivider.current;
-		if (!node || !divider) return;
-		node.scrollTop +=
-			divider.getBoundingClientRect().top - node.getBoundingClientRect().top;
-		stick.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
-		setAtLatest(stick.current);
-		divider.focus({ preventScroll: true });
-		setJump(undefined);
-	});
-	// Pictures loading and markdown reflowing change the height after render;
-	// keep a thread that was at the bottom there.
-	useEffect(() => {
-		const node = scroller.current;
-		if (!node) return;
-		const stopResize = observeScrollResize(node, () => stick.current);
-		let observer: ResizeObserver | undefined;
-		let mutations: MutationObserver | undefined;
-		if (typeof ResizeObserver !== "undefined") {
-			const watched = new Set<Element>();
-			observer = new ResizeObserver(() => {
-				if (stick.current) node.scrollTop = node.scrollHeight;
-			});
-			const watch = () => {
-				for (const child of Array.from(node.children)) {
-					if (watched.has(child)) continue;
-					watched.add(child);
-					observer?.observe(child);
-				}
-			};
-			watch();
-			mutations = new MutationObserver(watch);
-			mutations.observe(node, { childList: true });
-		}
-		return () => {
-			stopResize();
-			observer?.disconnect();
-			mutations?.disconnect();
-		};
-	}, [threadKey]);
-	// Only a drawn, live thread scrolled to its latest message counts as read.
-	const caughtUp =
-		conversationId !== null &&
-		sendConnectionOpen &&
-		!catchingUp &&
-		shownKey === threadKey &&
-		atLatest &&
-		!jump;
-	const reportCaughtUp = useRef(onCaughtUp);
-	reportCaughtUp.current = onCaughtUp;
-	useEffect(() => {
-		if (!caughtUp || conversationId === null) return;
-		reportCaughtUp.current?.({ workspaceId, conversationId });
-		return () => reportCaughtUp.current?.(null);
-	}, [caughtUp, conversationId, workspaceId]);
 	return (
 		<div className="workspace-chat-thread-frame">
 			{conversationId && readingMode ? (
@@ -378,11 +235,8 @@ export function Thread({
 					onJump={(id) => {
 						const index = visibleTurns.findIndex((turn) => turn.turnId === id);
 						if (index < 0) return;
-						stick.current = false;
-						setAtLatest(false);
 						foldReply(id, false);
-						if (index < firstDrawn)
-							setDrawn({ key: threadKey, count: visibleTurns.length - index });
+						revealTurn(index);
 					}}
 				/>
 			) : null}
@@ -390,10 +244,7 @@ export function Thread({
 				<Button
 					className="workspace-chat-jump-unread"
 					disabled={unreadIndex < 0 && !sendConnectionOpen}
-					onClick={() => {
-						requestedBefore.current = null;
-						setJump({ target: firstUnread });
-					}}
+					onClick={() => jumpToUnread(firstUnread)}
 					size="sm"
 					variant="secondary"
 				>
@@ -429,27 +280,7 @@ export function Thread({
 					const text = event.clipboardData.getData("text/plain");
 					if (text && onInput(text)) event.preventDefault();
 				}}
-				onScroll={(event) => {
-					const node = event.currentTarget;
-					if (positioned.current !== node) return;
-					stick.current =
-						node.scrollHeight - node.scrollTop - node.clientHeight < 48;
-					setAtLatest(stick.current);
-					if (node.scrollTop < 400) drawEarlier(node);
-					if (stick.current) {
-						threadPositions.delete(threadKey);
-					} else {
-						const top = node.getBoundingClientRect().top;
-						const row = Array.from(
-							node.querySelectorAll("[data-chat-turn-id]"),
-						).find((element) => element.getBoundingClientRect().bottom > top);
-						threadPositions.set(threadKey, {
-							top: node.scrollTop,
-							turnId: row?.getAttribute("data-chat-turn-id") ?? undefined,
-							offset: row ? top - row.getBoundingClientRect().top : undefined,
-						});
-					}
-				}}
+				onScroll={(event) => onScroll(event.currentTarget)}
 				ref={scroller}
 			>
 				{hasEarlier && firstDrawn === 0 && !holding ? (
@@ -607,11 +438,6 @@ export function Thread({
 		</div>
 	);
 }
-
-/** Turns a chat draws when it opens, and each time the person scrolls up. */
-const INITIAL_DRAWN_TURNS = 30;
-
-const DRAWN_TURNS_PAGE = 30;
 
 function stagedReview(turns: readonly ChatTurn[]): StagedReview | null {
 	const approvals = turns.flatMap((turn) =>

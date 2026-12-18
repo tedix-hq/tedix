@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { CanvasPaneSwitcher } from "@/components/canvas-pane-switcher";
-import { type CaughtUpChat, WorkspaceChat } from "@/components/workspace-chat";
+import { WorkspaceChat } from "@/components/workspace-chat";
+import type { CaughtUpChat } from "./use-workspace-chat-scroll";
 import { persistCanvasPhonePane } from "@/lib/canvas-phone-pane";
 import { useWorkspaceUnread } from "@/lib/workspace-unread";
 import { useWorkspaceViewOnly } from "@/lib/workspace-view-only";

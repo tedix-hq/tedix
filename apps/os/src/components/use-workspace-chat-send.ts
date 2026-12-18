@@ -1,0 +1,189 @@
+import { useCallback, useEffect, useRef } from "react";
+import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/workspace-files";
+import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
+import type { StartWorkspaceRun } from "@tedix/api-contract/schemas/workspace-work-chat";
+import {
+	desktopDemoChatOff,
+	isLocalAiUnavailable,
+	LOCAL_AI_UNAVAILABLE,
+} from "@/lib/local-inference";
+import { ATTACHMENT_ONLY_TEXT } from "@/lib/workspace-chat-caption";
+import type { WorkspaceChatClient } from "@/lib/workspace-chat-client";
+import {
+	noteAskedTurn,
+	receiveWorkspaceChatAsks,
+	type WorkspaceChatAsk,
+} from "@/lib/workspace-chat-draft-handoff";
+import type {
+	ChatTurn,
+	PendingChatFile,
+	WorkspaceChatState,
+} from "@/lib/workspace-chat-state";
+import { WORKSPACE_AGENT } from "./composer-toolbar";
+
+/**
+ * Who a send names to answer: a tedi, the workspace agent, or nobody, when
+ * the workspace's default tedi answers.
+ */
+function answererFields(
+	pinnedTediId: string | null,
+	picked: string | undefined,
+): { tediId?: string; answerer?: "agent" } {
+	const answering = pinnedTediId ?? picked;
+	if (!answering) return {};
+	return answering === WORKSPACE_AGENT
+		? { answerer: "agent" }
+		: { tediId: answering };
+}
+
+export function useWorkspaceChatSend({
+	workspaceId,
+	conversationId,
+	turns,
+	client,
+	notePost,
+	viewOnly,
+	loadingRecipient,
+	pinnedTediId,
+	sentModelId,
+	embedded,
+	onSelectConversation,
+	onSendMessageReady,
+}: {
+	workspaceId: string;
+	conversationId: string | null;
+	turns: WorkspaceChatState["turns"];
+	client: WorkspaceChatClient | null;
+	notePost: (text: string) => void;
+	viewOnly: boolean;
+	loadingRecipient: boolean;
+	pinnedTediId: string | null;
+	sentModelId: string | undefined;
+	embedded: boolean;
+	onSelectConversation: (conversationId: string | null) => void;
+	onSendMessageReady?: (send: (content: string) => void) => void;
+}) {
+	const chatOff = isLocalAiUnavailable()
+		? (desktopDemoChatOff() ?? LOCAL_AI_UNAVAILABLE)
+		: loadingRecipient
+			? "Loading recipient…"
+			: null;
+	const send = useCallback(
+		(
+			text: string,
+			attachments?: WorkspaceChatAttachmentInput[],
+			tediId?: string,
+			retryOfTurnId?: string,
+			files?: PendingChatFile[],
+			focus?: WorkspaceChatFocus,
+			backgroundTask?: StartWorkspaceRun,
+		) => {
+			const trimmed =
+				text.trim() || (attachments?.length ? ATTACHMENT_ONLY_TEXT : "");
+			if (!trimmed || !client || viewOnly || chatOff) return;
+			notePost(trimmed);
+			return client.sendTurn({
+				text: trimmed,
+				...(backgroundTask
+					? { backgroundTask }
+					: {
+							...(retryOfTurnId ? { retryOfTurnId } : {}),
+							...answererFields(pinnedTediId, tediId),
+							...(sentModelId ? { modelId: sentModelId } : {}),
+						}),
+				...(attachments?.length ? { attachments } : {}),
+				...(files?.length ? { pendingFiles: files } : {}),
+				...(focus ? { focus } : {}),
+			});
+		},
+		[client, sentModelId, notePost, pinnedTediId, viewOnly, chatOff],
+	);
+	// A workspace app asks the agent for the person using it: sent at once as
+	// their own message, in a new conversation or the one shown here. Only the
+	// workspace's own chat takes asks, never a chat with a pinned tedi.
+	const takeAsk = useRef<((ask: WorkspaceChatAsk) => string) | null>(null);
+	takeAsk.current =
+		client && !chatOff && !viewOnly && !pinnedTediId && !embedded
+			? (ask) => {
+					const fresh = ask.conversation === "new" || conversationId === null;
+					if (fresh) onSelectConversation(null);
+					notePost(ask.text);
+					return client.sendTurn({
+						text: ask.text,
+						...(fresh ? { newConversation: true } : {}),
+						...(sentModelId ? { modelId: sentModelId } : {}),
+						fromAppId: ask.fromAppId,
+					});
+				}
+			: null;
+	const takesAsks = takeAsk.current !== null;
+	useEffect(() => {
+		if (!takesAsks) return;
+		return receiveWorkspaceChatAsks(workspaceId, (ask) =>
+			takeAsk.current!(ask),
+		);
+	}, [takesAsks, workspaceId]);
+	// An ask sent while a turn worked is answered by that turn.
+	useEffect(() => {
+		for (const turn of turns) {
+			const status = {
+				status:
+					turn.status === "cancelled"
+						? ("error" as const)
+						: turn.status === "running" || turn.status === "retrying"
+							? ("running" as const)
+							: turn.status,
+				text: turn.reply,
+			};
+			noteAskedTurn(turn.turnId, status);
+			for (const added of turn.added ?? [])
+				noteAskedTurn(added.messageId, status);
+		}
+	}, [turns]);
+	useEffect(() => {
+		if (!client || !onSendMessageReady) return;
+		onSendMessageReady(send);
+		return () => onSendMessageReady(() => {});
+	}, [client, onSendMessageReady, send]);
+
+	const sendNewConversation = (
+		text: string,
+		attachments?: WorkspaceChatAttachmentInput[],
+		tediId?: string,
+		files?: PendingChatFile[],
+		focus?: WorkspaceChatFocus,
+		backgroundTask?: StartWorkspaceRun,
+	) => {
+		if (viewOnly || chatOff) return undefined;
+		onSelectConversation(null);
+		notePost(text);
+		return client?.sendTurn({
+			text,
+			newConversation: true,
+			...(backgroundTask
+				? { backgroundTask }
+				: {
+						...answererFields(pinnedTediId, tediId),
+						...(sentModelId ? { modelId: sentModelId } : {}),
+					}),
+			...(attachments?.length ? { attachments } : {}),
+			...(files?.length ? { pendingFiles: files } : {}),
+			...(focus ? { focus } : {}),
+		});
+	};
+
+	const continueTurn = (turn: ChatTurn) =>
+		void client?.sendTurn({
+			text: "Continue",
+			continueOfTurnId: turn.turnId,
+			...answererFields(
+				pinnedTediId,
+				turn.respondingTediId === null
+					? WORKSPACE_AGENT
+					: turn.respondingTediId,
+			),
+			...(sentModelId ? { modelId: sentModelId } : {}),
+		});
+
+	return { chatOff, send, sendNewConversation, continueTurn };
+}
