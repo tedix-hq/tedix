@@ -647,9 +647,9 @@ export async function authenticateApiKey(context: BaseContext): Promise<void> {
 				})();
 
 		if (allowedIps.length > 0) {
-			const clientIp =
-				context.headers.get("CF-Connecting-IP") ||
-				context.headers.get("X-Forwarded-For");
+			// Only Cloudflare sets CF-Connecting-IP; X-Forwarded-For is
+			// caller-controlled, so a request without the former is refused.
+			const clientIp = context.headers.get("CF-Connecting-IP");
 			if (
 				!clientIp ||
 				!allowedIps.some((ip) => matchesIpOrCidr(clientIp, ip))
