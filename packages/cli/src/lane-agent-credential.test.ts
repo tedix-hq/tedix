@@ -26,10 +26,14 @@ import {
 	ExchangeSlotUnavailableError,
 	pacedExternalAgentExchange,
 } from "./external-agent-exchange-pacing";
-import { CREDENTIAL_EXCHANGE_TIMEOUT_MESSAGE } from "./external-agent-session-exchange";
+import {
+	cacheExchangedCredential,
+	CREDENTIAL_EXCHANGE_TIMEOUT_MESSAGE,
+} from "./external-agent-session-exchange";
 import { laneCredentialRenewal } from "./lane-credential-renewal";
 import {
 	markLaneRenewalAttempt,
+	readExternalAgentCredentialEntry,
 	readExternalAgentProfile,
 	writeExternalAgentCredential,
 	writeExternalAgentProfile,
@@ -95,6 +99,45 @@ function temp() {
 }
 
 describe("lane credential handoff", () => {
+	test("a 30-second exchanged credential is cached for 15 seconds before renewal", () => {
+		process.env.TEDIX_CONFIG_DIR = temp();
+		writeExternalAgentProfile("connect", profile);
+		const stored = readExternalAgentProfile("connect")!;
+		const session = stored.sessions[sessionKey]!;
+		const requestedAt = Date.now();
+		cacheExchangedCredential(
+			"connect",
+			stored,
+			session,
+			{
+				session: {
+					...session,
+					organizationId: profile.organizationId,
+					principalId: profile.principalId,
+					identitySource: "explicit",
+					status: "active",
+					creditEligible: true,
+					lastSeenAt: session.startedAt,
+					endedAt: null,
+					metadata: {},
+				},
+				credential: {
+					accessToken: "short-lived-token",
+					clientRecordId: "client-record-id",
+					expiresIn: 30,
+					mcpServerUrl: profile.mcpUrl,
+				},
+			},
+			requestedAt,
+		);
+		expect(
+			readExternalAgentCredentialEntry("connect", stored, session),
+		).toMatchObject({
+			expiresAt: requestedAt + 15_000,
+			validUntil: requestedAt + 30_000,
+		});
+	});
+
 	test("a caller whose exchange slot is past its deadline fails without pushing later callers out", async () => {
 		process.env.TEDIX_CONFIG_DIR = temp();
 		const signal = new AbortController().signal;

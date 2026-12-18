@@ -140,7 +140,7 @@ export function cacheExchangedCredential(
 	// Attempt renew about every two minutes and overran the principal's
 	// exchange pacing once a few dozen Attempts ran at once.
 	const validUntil = requestedAt + expiresIn * 1000;
-	const expiresAt = validUntil - 60_000;
+	const expiresAt = validUntil - Math.min(60_000, expiresIn * 500);
 	writeExternalAgentCredential(slot, profile, session, accessToken, expiresAt, {
 		validUntil,
 	});
