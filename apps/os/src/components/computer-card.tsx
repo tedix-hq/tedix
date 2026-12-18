@@ -180,7 +180,9 @@ export function ComputerCard({
 										{window.remainingPercent !== null ? (
 											<Meter
 												label={label}
-												value={window.usedPercent ?? 0}
+												value={
+													window.usedPercent ?? 100 - window.remainingPercent
+												}
 												customValue={`${window.remainingPercent}% left`}
 											/>
 										) : (

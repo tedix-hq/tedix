@@ -8,7 +8,12 @@ import {
 	workRunnerAttemptsQueryOptions,
 	workRunningAttemptsQueryOptions,
 } from "@/lib/query-options/work-operations";
-import type { WorkAttemptProjection } from "@/lib/work-runners";
+import * as runnerQuota from "@/lib/runner-quota";
+import {
+	type WorkAttemptProjection,
+	groupRunnersByMachine,
+} from "@/lib/work-runners";
+import { ComputerCard } from "./computer-card";
 import { attemptOutcomeBadge } from "./computers-badges";
 import { ComputersPage } from "./computers-page";
 
@@ -53,6 +58,53 @@ function computerReport(now: string): DispatcherHealthReport {
 }
 
 const emptyAttempts = { data: [], nextCursor: null, hasMore: false };
+
+it("fills the plan-use meter from the remaining percentage when used is missing", async () => {
+	const now = Date.now();
+	const report = computerReport(new Date(now).toISOString());
+	const { active } = groupRunnersByMachine([report], now);
+	const quotas = vi.spyOn(runnerQuota, "machineRunnerQuotas").mockReturnValue(
+		new Map([
+			[
+				"codex",
+				{
+					planType: null,
+					windows: [
+						{
+							name: "Weekly",
+							usedPercent: null,
+							remainingPercent: 20,
+							resetAt: null,
+						},
+					],
+				},
+			],
+		]),
+	);
+	const container = document.createElement("div");
+	const root = createRoot(container);
+	try {
+		await act(async () =>
+			root.render(
+				<ComputerCard
+					group={active[0]!}
+					attempts={[]}
+					running={[]}
+					now={now}
+					workTitles={new Map()}
+					openRows={new Set()}
+					onToggleRow={() => {}}
+				/>,
+			),
+		);
+		const meter = container.querySelector('[role="meter"]');
+		expect(meter?.getAttribute("aria-valuenow")).toBe("80");
+		expect(meter?.textContent).toContain("20% left");
+	} finally {
+		await act(async () => root.unmount());
+		quotas.mockRestore();
+	}
+});
 
 it("flags a computer after a policy change until its dispatcher reports the new revision", async () => {
 	const now = new Date().toISOString();
