@@ -97,6 +97,7 @@ function fixture() {
 			created_at TEXT DEFAULT CURRENT_TIMESTAMP,
 			updated_at TEXT DEFAULT CURRENT_TIMESTAMP
 		);
+		CREATE UNIQUE INDEX idx_muscle_memory_tedi_name ON tedi_muscle_memory (tedi_id, name);
 	`);
 
 	const insertSkill = (row: {

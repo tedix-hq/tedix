@@ -53,6 +53,7 @@ export function getMigratedSqliteTemplate({
 	const key = createHash("sha256")
 		.update(
 			JSON.stringify([
+				"deferred-in-transaction",
 				process.versions.node,
 				process.versions.sqlite,
 				foreignKeys,
@@ -91,7 +92,11 @@ export function getMigratedSqliteTemplate({
 		if (prefix) sqlite.deserialize(prefix);
 		sqlite.exec(`PRAGMA foreign_keys=${foreignKeys ? "ON" : "OFF"}`);
 		for (const { sql } of statements.slice(prefix ? firstChanged : 0))
-			sqlite.exec(sql);
+			// D1 applies each migration atomically. `defer_foreign_keys` only
+			// lasts until the next commit, so give those migrations a transaction.
+			sqlite.exec(
+				sql.includes("defer_foreign_keys") ? `BEGIN;${sql};COMMIT;` : sql,
+			);
 		template = sqlite.serialize();
 	} finally {
 		sqlite.close();

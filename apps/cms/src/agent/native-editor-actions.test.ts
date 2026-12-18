@@ -372,7 +372,7 @@ describe("native editor descriptor registration", () => {
 });
 
 describe("installed native browser draft capture", () => {
-	it("captures only title and description from a homepage larger than the API bound", () => {
+	it("captures only title and description from a homepage larger than the API bound", async () => {
 		// The admin ships its private helpers in its chunks' source maps. Execute
 		// those installed functions rather than recreate selection/capture here.
 		const dist = new URL(
@@ -403,12 +403,18 @@ describe("installed native browser draft capture", () => {
 		const compile = (input: string) =>
 			transformSync(input, { loader: "ts", format: "cjs", target: "es2022" })
 				.code;
+		// The selection helper imports the admin's shipped api-path module.
+		const apiPathModule = await import(new URL("api-path.js", dist).href);
 		const selectionModule = { exports: {} as Record<string, any> };
 		new Function(
 			"module",
 			"exports",
+			"require",
 			compile(source("sandboxed-editor-extensions.ts")),
-		)(selectionModule, selectionModule.exports);
+		)(selectionModule, selectionModule.exports, (id: string) => {
+			if (id === "../api-path.js") return apiPathModule;
+			throw new Error(`Unexpected admin import: ${id}`);
+		});
 		const editor = source("ContentEditor.tsx");
 		const captureStart = editor.indexOf(
 			"const captureEditorDraft = React.useCallback(",

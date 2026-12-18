@@ -300,8 +300,8 @@ describe("analytics query boundary", () => {
 			) VALUES
 				('member-1', 'org-1', 'user-1', 'one@example.com', 'One User', 'admin'),
 				('member-2', 'org-2', 'user-1', 'two@example.com', 'Two User', 'member');
-			INSERT INTO users (id, email, name)
-			VALUES ('user-1', 'global@example.com', 'Global User');
+			INSERT INTO users (id, email, name, updated_at)
+			VALUES ('user-1', 'global@example.com', 'Global User', '2026-12-01T00:00:00Z');
 			INSERT INTO tedis (
 				id, organization_id, name, slug, display_name, descope_user_id
 			) VALUES

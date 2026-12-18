@@ -596,7 +596,7 @@ for (const store of stores) {
 					...owner,
 					id: `growth-muscle-${usageCount}`,
 					kind: "action_template" as const,
-					name: "Muscle",
+					name: `Muscle ${usageCount}`,
 					description: "Example",
 					r2Path: `muscle-${usageCount}`,
 					origin: "crystallized" as const,

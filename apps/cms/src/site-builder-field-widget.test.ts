@@ -3,6 +3,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname } from "node:path";
+import { pathToFileURL } from "node:url";
 import {
 	createElement,
 	renderToStaticMarkup,
@@ -55,7 +56,7 @@ describe("registry declarative field widget", () => {
 			Input: React.ComponentType<{ onChange: InputChange }>;
 		};
 
-	it("publishes active registry metadata, resolves and renders the native JSON editor, preserving sibling values", () => {
+	it("publishes active registry metadata, resolves and renders the native JSON editor, preserving sibling values", async () => {
 		const readChunk = (
 			directory: string,
 			prefix: string,
@@ -152,6 +153,7 @@ describe("registry declarative field widget", () => {
 			"jsxs",
 			"Input",
 			"useLingui",
+			"findDarkVariantErrors",
 			`${renderer}; return BlockKitFieldWidget;`,
 		)(
 			react,
@@ -162,6 +164,11 @@ describe("registry declarative field widget", () => {
 				return createElement(Input, props);
 			},
 			() => ({ _: () => "" }),
+			(
+				(await import(
+					pathToFileURL(require.resolve("@emdash-cms/blocks")).href
+				)) as { findDarkVariantErrors: unknown }
+			).findDarkVariantErrors,
 		);
 		const onChange = vi.fn();
 		const markup = renderToStaticMarkup(
