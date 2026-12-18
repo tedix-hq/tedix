@@ -398,6 +398,28 @@ describe("portable rich Doc client", () => {
 		await vi.waitFor(() => expect(saveStatus(root).textContent).toBe("Saved"));
 		expect(saves(test)).toBe(2);
 	});
+	it("reports a rejecting save and stops document export", async () => {
+		const test = fixture(),
+			{ root, editor } = await test.mount();
+		fakeClock();
+		editor.commands.insertContentAt(1, "Unsaved ");
+		vi.spyOn(editor, "getJSON").mockImplementation(() => {
+			throw new Error("Could not read the editor");
+		});
+
+		find(root, "More")!.click();
+		find(root, "Export as PDF")!.click();
+		await vi.advanceTimersByTimeAsync(0);
+
+		expect(statusText(root)).toBe("Could not read the editor");
+		expect(root.querySelector(".doc-status")?.getAttribute("data-error")).toBe(
+			"true",
+		);
+		expect(test.calls).not.toHaveBeenCalledWith(
+			"app.exportOutput",
+			expect.anything(),
+		);
+	});
 	it("restores a tab draft after an authorized read and quietly keeps it over a newer save to the same words", async () => {
 		const test = fixture(),
 			first = await test.mount();

@@ -28,9 +28,9 @@ export function createDocExport(context: {
 		revisionHeader = false,
 	) {
 		if (!context.loaded || !context.available) return;
-		await save(false);
-		if (context.destroyed) return;
 		try {
+			await save(false);
+			if (context.destroyed) return;
 			if (format === "md") {
 				const richText = context.editor!.getJSON() as OsRichTextDocument;
 				// A picture stored with the file is written into the Markdown itself.
