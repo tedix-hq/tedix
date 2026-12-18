@@ -2,8 +2,6 @@ import { admittedLaneFence } from "./lane-result-proof";
 import { agentTraits } from "./agent-traits";
 import {
 	configuredExecutor,
-	effortSchema,
-	t3OptionsSchema,
 	laneLimitsSchema,
 } from "@tedix/api-contract/schemas/runner-routing";
 import { RouteReasonSchema } from "@tedix/api-contract/schemas/work-tool-choice";
@@ -13,17 +11,12 @@ import {
 	WorkAttemptSettlementSchema,
 	workSettlementCommits,
 } from "@tedix/api-contract/schemas/work-attempts";
-import { laneDispatchModelRequirement } from "@tedix/api-contract/schemas/work-execution";
 import { type WorkItemComment } from "@tedix/api-contract/schemas/work-item-comments";
 import {
 	offeredRouteIdentity,
 	t3ProviderKey,
 } from "@tedix/api-contract/utils/routing-route";
-import {
-	effectiveProviders,
-	gatewayCodingRoute,
-	ownKeyCodingRoute,
-} from "@tedix/api-contract/utils/runner-providers";
+import { effectiveProviders } from "@tedix/api-contract/utils/runner-providers";
 import { LaneResultSchema } from "./lane-result-schema";
 import { existsSync } from "node:fs";
 import {
@@ -31,12 +24,10 @@ import {
 	LocalExecutorPreflightError,
 	type LocalExecutor,
 } from "./lane-routing";
-import { ruleFor } from "./lane-route-pool";
 import { describePace } from "./scheduler-pacing";
 import { hostedAgentAdapters } from "./t3";
 import { hasUsageLimits } from "./lane-limits";
 import { isMissingAgentSession } from "./lease-renewer";
-import { machineToolsIdentity } from "./machine-tools-identity";
 import {
 	notBeforeRetryAt,
 	isSharedDeferral,
@@ -45,7 +36,6 @@ import {
 import { laneDeferralAt, RestartResumeFallback } from "./lane-receipt-schema";
 import { attemptEnded, receiptSessionExecutor } from "./lane-retry-state";
 import {
-	routingLabels,
 	requiredRepository,
 	assignedExecutor,
 	keepsItsTool,
@@ -62,20 +52,11 @@ import { runnerChoice } from "./lane-dispatch-routing";
 import { dispatchSkip } from "./lane-dispatch-skips";
 import { requestedRun } from "./lane-dispatch-calls";
 import { RunnerIdentityApprovalError } from "./runner-identity-approval-error";
+import { routeAdoptedSession } from "./run-adopted-route";
+import { resolveCredentialRoute } from "./run-credential-route";
+import { checkRouteModelPin } from "./run-model-pin";
 import type { runProviderRouteHost } from "./runner-run-hosts";
 import type { PreparedRunInput, PreparedRunState } from "./runner-run";
-
-/**
- * A native session reported a different model than the exact one pinned for
- * this Work item; unlike a native setup failure it says nothing about the
- * executor's health, so it never feeds its usage-limit backoff.
- */
-export class ModelPinMismatchError extends Error {}
-
-/** A pin names the model bare or with its provider ("codex/gpt-6.2-sol"). */
-function runsPinnedModel(model: string, pin: string) {
-	return model === pin || model.slice(model.indexOf("/") + 1) === pin;
-}
 
 /**
  * Reads the Work and its admission history, then chooses the run's executor
@@ -248,148 +229,23 @@ export async function selectProviderRoute(
 		laneState.preflightPaused = true;
 		return;
 	}
-	const routed = adopted
-		? (() => {
-				try {
-					// A resumed session cannot change harness; its Attempt and
-					// lease stay bound to the adopted executor.
-					return runner.offers.route(item, adoptedExecutor, policy, {
-						stick: true,
-						resuming: true,
-					});
-				} catch (error) {
-					if (
-						error instanceof LocalExecutorPreflightError ||
-						item.metadata?.localDesktop
-					)
-						throw error;
-					const metadata = item.metadata ?? {};
-					const rule = ruleFor(
-						{
-							tags: Array.isArray(metadata.tags)
-								? metadata.tags.filter(
-										(tag): tag is string => typeof tag === "string",
-									)
-								: [],
-							size:
-								typeof metadata.size === "string" ? metadata.size : undefined,
-							...routingLabels(item),
-						},
-						policy,
-					);
-					const match = rule.routes.find(
-						(route) => route.executor === adoptedExecutor,
-					);
-					return {
-						executor: adoptedExecutor!,
-						model: adopted.model ?? match?.model,
-						effort: match?.effort,
-						permission: match?.permission,
-						options: match?.options,
-						tier: undefined,
-						tiered: false,
-						limits: match?.limits,
-						headroom: undefined,
-						pace: undefined,
-						skipped: [] as string[],
-						difficulty: undefined,
-						reason: "Resumed the existing executor and model.",
-						balance: undefined,
-						rule: "restart-resume",
-					};
-				}
-			})()
+	const selection = adopted
+		? routeAdoptedSession(runner.offers, item, policy, adopted, adoptedExecutor)
 		: (chosen.route ??
 			runner.offers.route(item, undefined, policy, {
 				retry,
 				stick: true,
 			}));
-	const retainedRouting = adopted?.routing;
-	const retainsChoice =
-		retainedRouting?.decider === "Clef" || retainedRouting?.decider === "Jev";
-	const adoptedSupportsModelOptions = adoptedExecutor
-		? agentTraits(adoptedExecutor).supportsModelOptions
-		: false;
-	const selection = adopted
-		? {
-				...routed,
-				rule: "restart-resume",
-				executor: adoptedExecutor!,
-				model: adopted.model ?? routed.model,
-				...(retainedRouting &&
-					(retainsChoice || adoptedSupportsModelOptions) &&
-					(adoptedSupportsModelOptions
-						? {
-								options: t3OptionsSchema.safeParse(retainedRouting.options)
-									.data,
-							}
-						: {
-								effort: effortSchema.safeParse(retainedRouting.effort).data,
-							})),
-			}
-		: routed;
 	const executor = selection.executor;
 	const executorTraits = agentTraits(executor);
 	const definition = configuredExecutor(policy, executor);
-	// An own-key or gateway route uses the selected provider with
-	// temporary credentials issued for the admitted Attempt.
-	const ownProviders = effectiveProviders(runner.organizationPolicy?.policy);
-	const gatewayRoute = gatewayCodingRoute(ownProviders, selection.model);
-	const directKeyRoute = ownKeyCodingRoute(ownProviders, selection.model);
-	// A Bedrock key's Anthropic models go through Tedix's relay as Anthropic
-	// Messages, so the key's spend limit applies to every call.
-	const keyRoute =
-		directKeyRoute &&
-		!("problem" in directKeyRoute) &&
-		directKeyRoute.vendor === "aws-bedrock" &&
-		directKeyRoute.model.startsWith("anthropic.") &&
-		executorTraits.ownKeys?.providers.anthropic
-			? {
-					providerId: directKeyRoute.providerId,
-					provider: directKeyRoute.provider,
-					model: directKeyRoute.model,
-					vendor: "anthropic" as const,
-					transport: "relay" as const,
-				}
-			: (directKeyRoute ??
-				(gatewayRoute && !("problem" in gatewayRoute)
-					? { ...gatewayRoute, vendor: "gateway" as const }
-					: gatewayRoute));
-	const keyHarnessProvider =
-		keyRoute &&
-		!("problem" in keyRoute) &&
-		executorTraits.ownKeys?.providers[keyRoute.vendor];
-	if (keyRoute && !keyHarnessProvider) {
-		const reason =
-			"problem" in keyRoute
-				? `${selection.model}: ${keyRoute.problem}`
-				: `${executor} cannot run on ${keyRoute.provider.name}; use OpenCode`;
-		// A pinned route has no other route to fall back to: say why it
-		// waits, once per revision, and back off before any checkout.
-		if (laneDispatchModelRequirement(item.metadata?.laneDispatch))
-			await runner
-				.call([
-					"work",
-					"comment",
-					item.id,
-					"--idempotency-key",
-					`pinned-route-hold:${item.version}`,
-					"--body",
-					`This Work is pinned to ${executor} on ${selection.model}, which cannot run on ${machineToolsIdentity(runner.ownerEnv).machineName}: ${reason}. It waits here and is tried again later; change the pin or fix the route to run it.`,
-				])
-				.catch((error) =>
-					runner.log("pinned-route-hold-note-failed", item.id, String(error)),
-				);
-		throw new Error(reason);
-	}
-	const ownKey = keyRoute
-		? {
-				...keyRoute,
-				harnessModel: executorTraits.ownKeys!.bareModel
-					? keyRoute.model
-					: `${keyHarnessProvider}/${keyRoute.model}`,
-			}
-		: undefined;
+	const { ownKey, keyHarnessProvider } = await resolveCredentialRoute(
+		runner,
+		item,
+		executor,
+		selection.model,
+		executorTraits.ownKeys,
+	);
 	if (ConfiguredLocalExecutorSchema.safeParse(executor).success && !definition)
 		throw new Error(`Missing executor definition for ${executor}`);
 	const supportsFollowUps = !definition && executorTraits.followUps;
@@ -400,56 +256,14 @@ export async function selectProviderRoute(
 		if (hasUsageLimits(limits))
 			throw new Error(`${executor} supports wall-clock limits only`);
 	}
-	// Exact Work+executor model pin; every thread allocation below —
-	// allocation, resume and adopted resume — must report this model.
-	// A dispatch-plan requirement supersedes any local workModels pin;
-	// admission checks the session's enrolled model server-side too.
-	const declaredPin = laneDispatchModelRequirement(item.metadata?.laneDispatch);
-	const modelPins = declaredPin
-		? [
-				{
-					workItemId: item.id,
-					executor: declaredPin.executor as LocalExecutor,
-					model: declaredPin.model,
-				},
-			]
-		: (policy.workModels ?? []).filter((pin) => pin.workItemId === item.id);
-	const policyPin = modelPins.find((pin) => pin.executor === executor)?.model;
-	// Tiered routing treats a policy workModels pin as a preference: a
-	// retry escalates past it, and no route runs a model the rule does
-	// not list. Enforcing a pin the route did not take refuses every
-	// session this Work can get, so it runs on the routed model instead.
-	const pinPassedOver =
-		!adopted &&
-		!declaredPin &&
-		policyPin !== undefined &&
-		selection.tiered &&
-		!keepsItsTool(item) &&
-		selection.model !== undefined &&
-		!runsPinnedModel(selection.model, policyPin);
-	if (pinPassedOver)
-		runner.log(
-			"model-pin-passed-over",
-			item.id,
-			`Routing passed over the Work model preference ${policyPin}; running on ${executor}/${selection.model}`,
-		);
-	const pinnedModel =
-		(pinPassedOver ? undefined : policyPin) ?? chosen.pick?.model;
-	// A route that already names another model would only open a session
-	// to refuse it. Refuse before opening one.
-	if (
-		!adopted &&
-		pinnedModel &&
-		selection.model &&
-		!runsPinnedModel(selection.model, pinnedModel)
-	)
-		throw new ModelPinMismatchError(
-			`${executor} route ${selection.model} is not the pinned ${pinnedModel} for Work ${item.id}; no session opened`,
-		);
-	if (adopted && modelPins.length && !pinnedModel)
-		throw new RestartResumeFallback(
-			`its model pin names ${[...new Set(modelPins.map((pin) => pin.executor))].join(", ")}`,
-		);
+	const { declaredPin, pinnedModel } = checkRouteModelPin(
+		item,
+		policy,
+		selection,
+		Boolean(adopted),
+		chosen.pick?.model,
+		runner.log,
+	);
 	receipt.model = selection.model;
 	const posted = runner.postedChoices.get(item.id);
 	const clef = runnerChoice(

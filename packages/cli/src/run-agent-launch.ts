@@ -36,7 +36,7 @@ import {
 } from "./runner-admission";
 import type { runAgentLaunchHost } from "./runner-run-hosts";
 import type { PreparedRunState } from "./runner-run";
-import { ModelPinMismatchError } from "./run-provider-route";
+import { ModelPinMismatchError } from "./run-model-pin";
 import type { PrepareRunCheckoutResult } from "./run-checkout";
 
 /**

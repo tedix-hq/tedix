@@ -22,7 +22,7 @@ import { retainedLaneWorktree } from "./lane-retained-checkout";
 import { sharesHistoryWithMain, laneCheckoutInterrupted } from "./lane-git";
 import type { runCheckoutHost } from "./runner-run-hosts";
 import type { PreparedRunState } from "./runner-run";
-import { ModelPinMismatchError } from "./run-provider-route";
+import { ModelPinMismatchError } from "./run-model-pin";
 import type { SelectProviderRouteResult } from "./run-provider-route";
 
 /**
