@@ -26,13 +26,19 @@ export function SupervisionDefaultsSection({
 	canEdit: boolean;
 	canEditMachineWrites: boolean;
 	busy: boolean;
-	onUpdate: (next: { coordinated?: boolean; rules?: string | null }) => void;
+	onUpdate: (
+		next: { coordinated?: boolean; rules?: string | null },
+		onSaved?: () => void,
+	) => void;
 	onMachineWritesChange: (allow: boolean) => void;
 }) {
 	const [rulesDraft, setRulesDraft] = useState<string | null>(null);
 	const savedRules = policy.rules ?? "";
 	const currentRules = rulesDraft ?? savedRules;
-	const rulesDirty = currentRules.trim() !== savedRules;
+	const trimmedRules = currentRules.trim();
+	const rulesDirty = trimmedRules !== savedRules;
+	const saveRules = (rules: string | null) =>
+		onUpdate({ rules }, () => setRulesDraft(null));
 
 	return (
 		<SettingsSection aria-label="Machine supervision">
@@ -103,8 +109,7 @@ export function SupervisionDefaultsSection({
 							onSubmit={(event) => {
 								event.preventDefault();
 								if (!rulesDirty || busy) return;
-								onUpdate({ rules: currentRules });
-								setRulesDraft(null);
+								saveRules(trimmedRules || null);
 							}}
 						>
 							<Input
@@ -128,10 +133,7 @@ export function SupervisionDefaultsSection({
 							{savedRules ? (
 								<Button
 									disabled={busy}
-									onClick={() => {
-										setRulesDraft(null);
-										onUpdate({ rules: null });
-									}}
+									onClick={() => saveRules(null)}
 									size="sm"
 									type="button"
 									variant="ghost"

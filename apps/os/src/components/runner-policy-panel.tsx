@@ -316,9 +316,11 @@ export function RunnerPolicyPanel({
 								machineWriteMode: allow ? "allow" : "off",
 							})
 						}
-						onUpdate={(next) =>
+						onUpdate={(next, onSaved) =>
 							commitPolicy(
 								updateOrganizationSupervisionSettings(activePolicy, next),
+								undefined,
+								onSaved,
 							)
 						}
 					/>
