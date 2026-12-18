@@ -97,6 +97,40 @@ fixture. The test account is left with no fixture.
 If Devin's sign-in is refused with `grant_missing` right after a run, the
 provider still remembers its earlier consent; wait 15 minutes and run again.
 
+## Table views in workspace chat
+
+`scripts/chat-table-check.ts` checks, as the test account, that a table a
+chat reply shows appears without Retry, that opening the chat again starts no
+second reply, and that Retry still recovers a view that really failed to load.
+
+```sh
+TEDIX_ORGANIZATION=org_tedix TEDIX_WORKSPACE=connect \
+  bun scripts/chat-table-check.ts --workspace <test workspace id> \
+  --screenshot-dir <dir>
+```
+
+Use a workspace kept for these tests, never one where people work; the Work
+Item that asks for the check names it. The script signs in with the email code and leaves the consent page before
+answering it, so it adds no sign-in or authorization to the account. The OS
+email link still fails for this account (Work 83fada82), so do not use it.
+
+In a fresh headless browser it:
+
+1. Asks for a four-row split-payment follow-up table with example values and
+   waits for the reply to finish. It passes when the table view shows four
+   rows and no "This view could not be loaded" message. It approves nothing:
+   if the reply asks for an approval, the run fails.
+2. Opens the same chat in a new page and waits 20 seconds. It passes when the
+   same single turn and four rows show, the page sends no new message or
+   retry, and no new reply streams in after the chat history loads.
+3. Opens the chat again with the view's load request dropped in the test
+   browser only. The view shows "This view could not be loaded" with
+   **Retry**; with the request allowed again, Retry shows the four rows.
+
+Then it deletes the test chat. It writes `result.json` and four screenshots
+to the screenshot folder; the account's address is masked in them. A reopen
+or Retry failure prints which step failed and keeps a `failure.png`.
+
 ## Check 41284a23 (Work 8d1372da)
 
 Run it after the API deploy that contains `5836478c58`. A pass is the check's

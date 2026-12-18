@@ -311,6 +311,66 @@ export async function signIn(
 	}
 }
 
+/**
+ * Sign the test account in to Descope in `context` with the email code on the
+ * consent page, and leave before consent: no sign-in or grant is created.
+ * Tedix OS then opens as the test account in the same context.
+ */
+export async function signInWithoutConsent(
+	context: BrowserContext,
+	d: Discovery,
+	options: SignInOptions,
+) {
+	const url = new URL(d.authorize);
+	url.search = new URLSearchParams({
+		response_type: "code",
+		client_id: OPENCODE_CLIENT.id,
+		redirect_uri: OPENCODE_CLIENT.redirectUri,
+		scope: "mcp:apps.read",
+		state: randomBytes(16).toString("base64url"),
+		code_challenge: createHash("sha256")
+			.update(randomBytes(32).toString("base64url"))
+			.digest()
+			.toString("base64url"),
+		code_challenge_method: "S256",
+		resource: options.connectUrl,
+	}).toString();
+	const page = await context.newPage();
+	// Nothing listens on the loopback redirect; never follow it.
+	await page.route(`${OPENCODE_CLIENT.redirectUri}**`, (route) =>
+		route.abort(),
+	);
+	try {
+		await page.goto(url.toString());
+		const emailField = page.getByLabel(/email/i).first();
+		await emailField.waitFor({ timeout: 30_000 });
+		await emailField.fill(options.email);
+		const requestedAt = Date.now();
+		await page.getByRole("button", { name: /continue with email/i }).click();
+		const otp = page.locator("#tedix-identity-otp");
+		await otp.waitFor({ timeout: 30_000 }).catch(async () => {
+			await shot(page, options, "sign-in-no-otp");
+			fail(
+				`no email code field: ${(await page.locator("body").innerText()).slice(0, 600)}`,
+			);
+		});
+		await otp.fill(await readEmailCode(options.email, requestedAt));
+		await page.getByRole("button", { name: /verify code/i }).click();
+		await page
+			.getByText(/Signed in as/i)
+			.first()
+			.waitFor({ timeout: 45_000 })
+			.catch(async () => {
+				await shot(page, options, "sign-in-no-session");
+				fail(
+					`code accepted but no signed-in consent page: ${(await page.locator("body").innerText()).slice(0, 600)}`,
+				);
+			});
+	} finally {
+		await page.close();
+	}
+}
+
 function safeJson(text: string): unknown {
 	try {
 		return JSON.parse(text);
