@@ -221,7 +221,10 @@ export function WorkPage({
 					<ListLayout filters={plannedLead}>
 						<Suspense fallback={<ListLoading />}>
 							{search.plan === "groups" ? (
-								<WorkCasesPage />
+								<WorkCasesPage
+									key={search.project}
+									projectId={search.project}
+								/>
 							) : (
 								<OrganizationPortfolioApp lead={search.plan} />
 							)}

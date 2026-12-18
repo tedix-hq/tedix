@@ -153,6 +153,7 @@ export const listCasesProcedure = caseReadOs.listCases.handler(
 			nextCursor: result.nextCursor
 				? { at: result.nextCursor.createdAt, id: result.nextCursor.id }
 				: null,
+			...(result.total === undefined ? {} : { total: result.total }),
 		};
 	},
 );

@@ -5,6 +5,7 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
 	and,
 	asc,
+	count,
 	desc,
 	eq,
 	exists,
@@ -360,15 +361,18 @@ export async function listWorkCases(
 ) {
 	const workCases = coreTable(db, d1WorkCases);
 	const limit = Math.min(Math.max(1, Math.trunc(p.limit ?? 50)), 100);
-	const rows = await db
+	const scope = and(
+		eq(workCases.orgId, p.orgId),
+		p.projectId ? eq(workCases.projectId, p.projectId) : undefined,
+		// bound-params: stages is a closed five-value Work Case stage enum
+		p.stages?.length ? inArray(workCases.stage, p.stages) : undefined,
+	);
+	const page = db
 		.select(workCaseColumns(db))
 		.from(workCases)
 		.where(
 			and(
-				eq(workCases.orgId, p.orgId),
-				p.projectId ? eq(workCases.projectId, p.projectId) : undefined,
-				// bound-params: stages is a closed five-value Work Case stage enum
-				p.stages?.length ? inArray(workCases.stage, p.stages) : undefined,
+				scope,
 				p.cursor
 					? or(
 							lt(workCases.createdAt, p.cursor.createdAt),
@@ -382,10 +386,18 @@ export async function listWorkCases(
 		)
 		.orderBy(desc(workCases.createdAt), desc(workCases.id))
 		.limit(limit + 1);
+	const [rows, totals] =
+		p.projectId && !p.cursor
+			? await db.batch([
+					page,
+					db.select({ total: count() }).from(workCases).where(scope),
+				])
+			: [await page];
 	const data = rows.slice(0, limit),
 		last = data.at(-1);
 	return {
 		data,
+		total: totals?.[0]?.total,
 		nextCursor:
 			rows.length > limit && last
 				? { createdAt: last.createdAt, id: last.id }

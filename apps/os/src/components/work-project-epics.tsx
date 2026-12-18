@@ -8,8 +8,10 @@ import {
 	WorkListSkeleton,
 	WorkReadFailure,
 } from "@/components/work-surface-primitives";
+import { formatCount } from "@/lib/format";
 import { workCaseListQueryOptions } from "@/lib/query-options/work";
 import { absoluteDate } from "@/lib/time";
+import { workHref } from "@/lib/work-home-search";
 
 const OPEN_EPIC_STAGES = [
 	"investigating",
@@ -37,18 +39,37 @@ export function ProjectEpics({ projectId }: { projectId: string }) {
 				retrying={epics.isFetching}
 			/>
 		);
+	const groups = epics.data?.data ?? [];
 	return (
 		<SectionCollection
 			title="Open work groups"
 			description="Bigger pieces of work in this project that are not closed yet."
 			empty="No open work groups in this project."
+			footer={
+				epics.data?.nextCursor ? (
+					<Text as="p" role="caption" tone="secondary">
+						{epics.data.total === undefined
+							? `Showing the first ${formatCount(groups.length)} open work groups. `
+							: `Showing ${formatCount(groups.length)} of ${formatCount(epics.data.total)} open work groups. `}
+						<Link
+							href={workHref({
+								tab: "planned",
+								plan: "groups",
+								project: projectId,
+							})}
+						>
+							View all work groups in this project
+						</Link>
+					</Text>
+				) : null
+			}
 		>
 			{epics.isPending ? (
 				<li>
 					<WorkListSkeleton rows={2} label="Loading work groups" />
 				</li>
 			) : (
-				(epics.data?.data ?? []).map((epic) => (
+				groups.map((epic) => (
 					<li
 						key={epic.id}
 						className="flex min-w-0 flex-wrap items-center justify-between gap-3"

@@ -298,6 +298,60 @@ try {
 		console.log(
 			"PASS desktop Chromium: 15 items across two projects, 7 visible grouped items in Planned, 3 in progress, 1 proposal, 3 done reduced to 2 by title, private rows omitted, blocker and evidence shown, saved view restored/removed, copied link reopened",
 		);
+
+		const [project, otherProject] = PROJECTS;
+		const projectGroups = [project, otherProject].flatMap((scope, index) =>
+			Array.from({ length: index === 0 ? 101 : 100 }, (_, position) => ({
+				...sampleCase,
+				id: id(1000 + index * 200 + position),
+				projectId: scope.id,
+				title: `Project ${index + 1} group ${position + 1}`,
+				stage: "executing",
+			})),
+		);
+		await page.route("**/api/rpc/workItems/listCases", (route) => {
+			const filters = route.request().postDataJSON()?.json ?? {};
+			const matches = projectGroups.filter(
+				(group) =>
+					(!filters.projectId || group.projectId === filters.projectId) &&
+					(!filters.stages || filters.stages.includes(group.stage)),
+			);
+			const start = filters.cursor
+				? matches.findIndex((group) => group.id === filters.cursor.id) + 1
+				: 0;
+			const end = start + filters.limit;
+			return rpc(route, {
+				data: matches.slice(start, end),
+				total: matches.length,
+				nextCursor:
+					end < matches.length ? { at: now, id: matches[end - 1]!.id } : null,
+			});
+		});
+		const openProject = (projectId: string) =>
+			open(`${server.origin}/work/projects/${projectId}`);
+		const fullList = page.getByRole("link", {
+			name: "View all work groups in this project",
+		});
+		await openProject(otherProject.id);
+		await visible("Project 2 group 100");
+		assert.equal(await fullList.count(), 0);
+		await openProject(project.id);
+		await visible("Project 1 group 100");
+		await absent("Project 1 group 101");
+		await page.getByText("Showing 100 of 101 open work groups.").waitFor();
+		await fullList.click();
+		await visible("Project 1 group 50");
+		assert.equal(new URL(page.url()).searchParams.get("project"), project.id);
+		const next = page.getByRole("button", { name: "Next page" });
+		await next.click();
+		await visible("Project 1 group 100");
+		await next.click();
+		await visible("Project 1 group 101");
+		await absent("Project 2 group 1");
+		assert.ok(await next.isDisabled());
+		console.log(
+			"PASS desktop Chromium: exact-100 and truncated project work groups, scoped link, and 101st group accessible",
+		);
 	} finally {
 		await browser.close();
 	}

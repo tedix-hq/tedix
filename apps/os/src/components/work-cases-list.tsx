@@ -24,6 +24,7 @@ import { WorkReadFailure } from "@/components/work-surface-primitives";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { workCaseListQueryOptions } from "@/lib/query-options/work";
+import { workHref } from "@/lib/work-home-search";
 import type { WorkCase } from "@tedix/api-contract/schemas/work-cases";
 import {
 	OperationActor,
@@ -31,12 +32,13 @@ import {
 	useCursorPaging,
 } from "./work-operations-shared";
 
-export function WorkCasesPage() {
+export function WorkCasesPage({ projectId }: { projectId?: string }) {
 	useOsFormattingPreferences();
 	const client = useQueryClient();
 	const paging = useCursorPaging<{ at: string; id: string }>();
 	const caseListOptions = workCaseListQueryOptions({
 		limit: 50,
+		...(projectId ? { projectId } : {}),
 		...(paging.cursor ? { cursor: paging.cursor } : {}),
 	});
 	const query = useQuery(caseListOptions);
@@ -101,9 +103,16 @@ export function WorkCasesPage() {
 			toolbar={
 				<>
 					<Text tone="secondary">
-						Related Work Items grouped around a deliverable, investigation or
-						incident. A group can span projects and has one owner and a target
-						date.
+						{projectId ? (
+							<>
+								Work groups in {projects.get(projectId) ?? "this project"}.{" "}
+								<Link href={workHref({ tab: "planned", plan: "groups" })}>
+									View all projects
+								</Link>
+							</>
+						) : (
+							"Related Work Items grouped around a deliverable, investigation or incident. A group can span projects and has one owner and a target date."
+						)}
 					</Text>
 					<Button
 						variant={caseFormOpen ? "outline" : "default"}

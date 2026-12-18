@@ -17,6 +17,7 @@ import {
 	linkWorkItemToCase,
 	detachWorkItemFromCase,
 	listWorkCaseItems,
+	listWorkCases,
 	listWorkItemEpicMemberships,
 	reopenWorkCase,
 	summarizeWorkCaseRunCost,
@@ -284,6 +285,52 @@ for (const store of ["d1", "postgres"] as const)
 			expect(recovery.data).toMatchObject([
 				{ id: "held", dispatchHoldReason: "Review dependencies" },
 			]);
+		});
+
+		it("counts all work groups matching the first project page's filters", async () => {
+			const row = {
+				orgId: "orchard",
+				projectId: "trees",
+				title: "Project work group",
+				kind: "delivery",
+				accountableOwnerType: "system" as const,
+				accountableOwnerId: "tedix",
+				openedAt: at,
+				createdAt: at,
+			};
+			await db.insert(coreTable(db, workCases)).values([
+				{ ...row, id: "count-open-1" },
+				{ ...row, id: "count-open-2" },
+				{ ...row, id: "count-closed" },
+				{ ...row, id: "count-unfiled", projectId: null },
+			]);
+			await updateWorkCase(db, {
+				orgId: row.orgId,
+				caseId: "count-closed",
+				expectedVersion: 1,
+				stage: "closed",
+				now: at,
+			});
+			const input = {
+				orgId: row.orgId,
+				projectId: row.projectId,
+				stages: ["investigating" as const],
+				limit: 1,
+			};
+			const first = await listWorkCases(db, input);
+			expect(first).toMatchObject({
+				data: [{ id: "count-open-2" }],
+				total: 2,
+				nextCursor: { id: "count-open-2" },
+			});
+			const last = await listWorkCases(db, {
+				...input,
+				cursor: first.nextCursor!,
+			});
+			expect(last).toMatchObject({
+				data: [{ id: "count-open-1" }],
+				nextCursor: null,
+			});
 		});
 
 		it("keeps case closure and retained Work links", async () => {

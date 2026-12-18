@@ -137,6 +137,14 @@ export const workItemCasesProcedures = {
 					nextCursor: WorkFactoryProjectionCursorSchema.nullable().describe(
 						"Null when the bounded epic list has no further page.",
 					),
+					total: z
+						.number()
+						.int()
+						.min(0)
+						.optional()
+						.describe(
+							"Total matching epics on the first page of a project-filtered list.",
+						),
 				})
 				.strict(),
 		),
