@@ -129,7 +129,13 @@ export function WorkspaceResourcesPanel({
 				openRepositoryAction={openRepositoryAction}
 			/>
 			{repositoryWorkDialog}
-			<Dialog open={calendarOpen} onOpenChange={setCalendarOpen}>
+			<Dialog
+				open={calendarOpen}
+				onOpenChange={(nextOpen) => {
+					setCalendarOpen(nextOpen);
+					if (!nextOpen) attachCalendar.reset();
+				}}
+			>
 				<DialogContent size="base">
 					<DialogHeader>
 						<DialogTitle>Choose a calendar</DialogTitle>

@@ -3,7 +3,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
-const { listResources, removeResource } = vi.hoisted(() => ({
+const { createResource, listResources, removeResource } = vi.hoisted(() => ({
+	createResource: vi.fn(),
 	listResources: vi.fn(),
 	removeResource: vi.fn(),
 }));
@@ -11,7 +12,11 @@ const { listResources, removeResource } = vi.hoisted(() => ({
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		osWorkspaces: {
-			resources: { list: listResources, remove: removeResource },
+			resources: {
+				create: createResource,
+				list: listResources,
+				remove: removeResource,
+			},
 			work: { listProjects: async () => ({ items: [] }) },
 		},
 		connections: {
@@ -26,6 +31,38 @@ vi.mock("@/lib/api", () => ({
 		skills: { listByOrg: async () => ({ entries: [] }) },
 	},
 	osChatMutationApi: {},
+}));
+
+vi.mock(import("./calendar-resource-picker"), async (importOriginal) => ({
+	...(await importOriginal()),
+	CalendarResourcePicker: ({ onSelect }) => (
+		<button
+			type="button"
+			onClick={() =>
+				onSelect({
+					account: {
+						adapter: "google",
+						providerId: "google_calendar",
+						connectionScope: "user",
+						connectionInstanceId: "00000000-0000-4000-8000-000000000001",
+						instanceLabel: "Test account",
+						accountSubject: null,
+					},
+					calendar: {
+						id: "calendar-1",
+						name: "Test calendar",
+						timeZone: null,
+						canRead: true,
+						canWrite: false,
+						ownerEmail: null,
+						conditionalWrites: false,
+					},
+				})
+			}
+		>
+			Attach test calendar
+		</button>
+	),
 }));
 
 import { WorkspaceResourcesPanel } from "./workspace-resources-panel";
@@ -95,6 +132,47 @@ it("asks before removing and shows a stale-resource error without removing the r
 		await act(async () => button(dialog()!, "Cancel")!.click());
 		expect(host.textContent).toContain(resource.name);
 		expect(button(host, "Remove")).toBeDefined();
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+	}
+});
+
+it("clears a failed calendar attach when the dialog is dismissed and reopened", async () => {
+	listResources.mockResolvedValue({ items: [] });
+	createResource.mockRejectedValueOnce(new Error("Calendar attach failed"));
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const client = new QueryClient();
+	const dialog = () => document.querySelector('[role="dialog"]');
+
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<WorkspaceResourcesPanel workspaceId="workspace-1" />
+				</QueryClientProvider>,
+			);
+		});
+		await act(async () => button(host, "Choose calendar")!.click());
+		await act(async () => {
+			button(dialog()!, "Attach test calendar")!.click();
+			await vi.waitFor(() => expect(client.isMutating()).toBe(0));
+		});
+		expect(dialog()?.textContent).toContain("Calendar attach failed");
+
+		await act(async () => {
+			dialog()!.dispatchEvent(
+				new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+			);
+		});
+		await vi.waitFor(() => expect(dialog()).toBeNull());
+
+		await act(async () => button(host, "Choose calendar")!.click());
+		expect(button(dialog()!, "Attach test calendar")).toBeDefined();
+		expect(dialog()?.textContent).not.toContain("Calendar attach failed");
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();
