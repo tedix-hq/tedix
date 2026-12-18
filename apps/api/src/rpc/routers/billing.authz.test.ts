@@ -98,10 +98,10 @@ vi.mock("../../lib/stripe-environment", async (importOriginal) => ({
 }));
 const historicalMember = vi.hoisted(() => vi.fn());
 vi.mock(
-	"@tedix/db/queries/billing/historical-exposure",
+	"@tedix/db/queries/billing/historical-billing-readers",
 	async (importOriginal) => ({
 		...(await importOriginal<
-			typeof import("@tedix/db/queries/billing/historical-exposure")
+			typeof import("@tedix/db/queries/billing/historical-billing-readers")
 		>()),
 		getHistoricalBillingMember: historicalMember,
 	}),

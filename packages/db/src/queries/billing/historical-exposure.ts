@@ -1,24 +1,12 @@
 /** UNKNOWN custody facts and explicit finite human permission; never allocation or historical settlement. */
-import { sha256Hex } from "@tedix/worker-kit/crypto";
-import { and, asc, eq, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
-import {
-	coreStore,
-	jsonParameter,
-	jsonRead,
-	jsonType,
-	pgTextArray,
-} from "../../core-store/dialect";
-import {
-	billingAccounts as schemaBillingAccounts,
-	billingPlanVersions as schemaBillingPlanVersions,
-} from "../../schema/billing";
+import { jsonParameter } from "../../core-store/dialect";
 import {
 	billingHistoricalDecisions as schemaBillingHistoricalDecisions,
 	billingHistoricalExposures as schemaBillingHistoricalExposures,
 } from "../../schema/billing-provider-costs";
-import { organizationMembers as schemaOrganizationMembers } from "../../schema/organization-members";
 import {
 	HistoricalExposureSchema,
 	HistoricalExposureInputSchema,
@@ -29,169 +17,33 @@ import {
 	type HistoricalExposure,
 	type HistoricalFreshDecision,
 } from "@tedix/api-contract/schemas/billing-historical-exposure";
+import {
+	custodyFence,
+	exposureSetFence,
+	finiteEventRowFence,
+	finiteExposureFence,
+	finiteFundingFence,
+	finiteLedgerConsistencyFence,
+	memberFence,
+} from "./historical-fences";
+import {
+	getHistoricalDecisionOperation,
+	listHistoricalExposures,
+} from "./historical-exposure-reads";
+import { historicalRequestHash } from "./historical-request-hash";
+import {
+	instant,
+	isDifferent,
+	isSame,
+	jeq,
+	jget,
+	jvalid,
+	never,
+	nowInstant,
+	nowPlusSeconds,
+	postgres,
+} from "./historical-sql";
 
-export async function historicalRequestHash(input: unknown): Promise<string> {
-	return sha256Hex(JSON.stringify(input));
-}
-
-const postgres = (db: object) => coreStore(db) === "postgres";
-/** julianday() instant: Postgres compares tz-normalized timestamptz values. */
-function instant(db: object, value: string | number | SQLWrapper): SQL {
-	const v = typeof value === "object" ? value : sql`${value}`;
-	return postgres(db)
-		? sql`CASE WHEN pg_input_is_valid(${v}, 'timestamp with time zone') THEN CASE WHEN ${v} ~ '(Z|[+-][0-9]{2}:[0-9]{2})$' THEN ${v}::timestamptz ELSE ${v}::timestamp AT TIME ZONE 'UTC' END END`
-		: sql`julianday(${v})`;
-}
-function nowInstant(db: object): SQL {
-	return postgres(db) ? sql`now()` : sql`julianday('now')`;
-}
-/** julianday('now')+seconds/86400 on D1; now() + seconds on Postgres. */
-function nowPlusSeconds(db: object, seconds: number): SQL {
-	return postgres(db)
-		? sql`now() + ${seconds}::float8 * interval '1 second'`
-		: sql`julianday('now')+${seconds}/86400.0`;
-}
-/** False in a boolean CASE branch: Postgres cannot mix boolean and integer branches. */
-function never(db: object): SQL {
-	return postgres(db) ? sql`false` : sql`0`;
-}
-/** SQLite `IS` null-safe equality; Postgres spells it IS NOT DISTINCT FROM. */
-function isSame(db: object, left: SQLWrapper, right: SQLWrapper): SQL {
-	return postgres(db)
-		? sql`${left} IS NOT DISTINCT FROM ${right}`
-		: sql`${left} IS ${right}`;
-}
-/** SQLite `IS NOT` null-safe inequality; Postgres spells it IS DISTINCT FROM. */
-function isDifferent(db: object, left: SQLWrapper, right: SQLWrapper): SQL {
-	return postgres(db)
-		? sql`${left} IS DISTINCT FROM ${right}`
-		: sql`${left} IS NOT ${right}`;
-}
-/** json_extract text on D1; #>> text on Postgres (NULL for absent and JSON null). */
-function jget(
-	db: object,
-	doc: SQLWrapper,
-	path: readonly string[],
-	kind: "text" | "number" | "json" = "text",
-): SQL {
-	return jsonRead(db, doc, path, kind);
-}
-/** json_type normalized to Postgres jsonb_typeof vocabulary on both stores. */
-function jtype(db: object, doc: SQLWrapper, path: readonly string[]): SQL {
-	return jsonType(db, doc, path);
-}
-/** SQLite json_type 'integer' excludes reals; Postgres jsonb keeps the literal text. */
-function jinteger(db: object, doc: SQLWrapper, path: readonly string[]): SQL {
-	if (!postgres(db))
-		return sql`json_type(${doc}, ${`$.${path.join(".")}`}) = 'integer'`;
-	return sql`(jsonb_typeof(${doc} #> ${pgTextArray(path)}::text[]) = 'number' AND (${doc} #>> ${pgTextArray(path)}::text[]) ~ '^-?[0-9]+$')`;
-}
-/** json_valid: Postgres payload columns are jsonb and always valid. */
-function jvalid(db: object, doc: SQLWrapper): SQL {
-	return postgres(db)
-		? sql`pg_input_is_valid(${doc}::text, 'jsonb')`
-		: sql`json_valid(${doc})`;
-}
-/** json(<doc|doc#path>) = json(bound): canonical JSON equality on both stores. */
-function jeq(
-	db: object,
-	doc: SQLWrapper,
-	path: readonly string[] | null,
-	right: unknown,
-): SQL {
-	const left = path ? jget(db, doc, path, "json") : doc;
-	return postgres(db)
-		? sql`${left} = ${jsonParameter(db, right)}`
-		: sql`json(${left}) = json(${JSON.stringify(right)})`;
-}
-
-export async function getHistoricalBillingMember(
-	db: DbQueryClient,
-	organizationId: string,
-	subject: string,
-) {
-	const members = coreTable(db, schemaOrganizationMembers);
-	const [row] = await db
-		.select()
-		.from(members)
-		.where(
-			and(
-				eq(members.organizationId, organizationId),
-				eq(members.descopeUserId, subject),
-				eq(members.status, "active"),
-			),
-		)
-		.limit(1);
-	return row ?? null;
-}
-export async function getHistoricalFunding(
-	db: DbQueryClient,
-	organizationId: string,
-) {
-	const accounts = coreTable(db, schemaBillingAccounts);
-	const plans = coreTable(db, schemaBillingPlanVersions);
-	const [account] = await db
-		.select()
-		.from(accounts)
-		.where(eq(accounts.organizationId, organizationId))
-		.limit(1);
-	if (!account) return null;
-	const [plan] = await db
-		.select()
-		.from(plans)
-		.where(eq(plans.id, account.planVersionId))
-		.limit(1);
-	return plan ? { account, plan } : null;
-}
-function memberFence(org: string, subject: string, userId: string) {
-	return sql`EXISTS (SELECT 1 FROM organization_members WHERE organization_id=${org} AND descope_user_id=${subject} AND user_id=${userId} AND status='active' AND role IN ('owner','admin'))`;
-}
-function custodyFence(org: string, tediId: string, objectName: string) {
-	return sql`EXISTS (SELECT 1 FROM tedis WHERE id=${tediId} AND organization_id=${org} AND isolate_agent_id=${objectName})`;
-}
-export async function listHistoricalExposures(
-	db: DbQueryClient,
-	organizationId: string,
-	tediId: string,
-) {
-	const exposures = coreTable(db, schemaBillingHistoricalExposures);
-	return db
-		.select()
-		.from(exposures)
-		.where(
-			and(
-				eq(exposures.organizationId, organizationId),
-				eq(exposures.tediId, tediId),
-			),
-		)
-		.orderBy(asc(exposures.id));
-}
-export async function historicalExposureSet(
-	db: DbQueryClient,
-	organizationId: string,
-	tediId: string,
-) {
-	const rows = await listHistoricalExposures(db, organizationId, tediId);
-	return {
-		rows,
-		hash: await historicalRequestHash(rows.map((r) => [r.id, r.requestHash])),
-		revision: rows.length,
-	};
-}
-export async function latestHistoricalDecision(
-	db: DbQueryClient,
-	org: string,
-	tediId: string,
-) {
-	const decisions = coreTable(db, schemaBillingHistoricalDecisions);
-	const [row] = await db
-		.select()
-		.from(decisions)
-		.where(and(eq(decisions.organizationId, org), eq(decisions.tediId, tediId)))
-		.orderBy(sql`${decisions.revision} DESC`)
-		.limit(1);
-	return row ?? null;
-}
 export async function recordHistoricalExposure(
 	db: DbQueryClient,
 	input: { operationId: string; payload: HistoricalExposure },
@@ -355,148 +207,6 @@ export async function recordHistoricalDecision(
 	return row ?? null;
 }
 
-export async function getHistoricalDecisionOperation(
-	db: DbQueryClient,
-	organizationId: string,
-	tediId: string,
-	operationId: string,
-) {
-	const decisions = coreTable(db, schemaBillingHistoricalDecisions);
-	const [row] = await db
-		.select()
-		.from(decisions)
-		.where(
-			and(
-				eq(decisions.organizationId, organizationId),
-				eq(decisions.tediId, tediId),
-				eq(decisions.operationId, operationId),
-			),
-		)
-		.limit(1);
-	return row ?? null;
-}
-
-/**
- * Full fixed exposure-set proof shared by decision and finite-permit fences:
- * the stored set must equal the bound member list exactly, field by field.
- */
-function exposureSetFence(
-	db: DbQueryClient,
-	organizationId: string,
-	tediId: string,
-	membersJson: string,
-	count: number,
-): SQL {
-	if (!postgres(db))
-		return sql`(SELECT COUNT(*) FROM billing_historical_exposures WHERE organization_id=${organizationId} AND tedi_id=${tediId})=${count}
- AND NOT EXISTS (SELECT 1 FROM billing_historical_exposures e WHERE e.organization_id=${organizationId} AND e.tedi_id=${tediId}
- AND NOT EXISTS (SELECT 1 FROM json_each(${membersJson}) j WHERE json_extract(j.value,'$.id')=e.id AND json_extract(j.value,'$.hash')=e.request_hash AND json(json_extract(j.value,'$.payload'))=json(e.payload) AND json_extract(j.value,'$.objectId')=e.object_id AND json_extract(j.value,'$.generation')=e.generation AND json_extract(j.value,'$.snapshotId')=e.snapshot_id AND json_extract(j.value,'$.sourceHash')=e.source_hash AND json_extract(j.value,'$.objectName')=e.object_name))`;
-	return sql`(SELECT COUNT(*) FROM billing_historical_exposures WHERE organization_id=${organizationId} AND tedi_id=${tediId})=${count}
- AND NOT EXISTS (SELECT 1 FROM billing_historical_exposures e WHERE e.organization_id=${organizationId} AND e.tedi_id=${tediId}
- AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(${membersJson}::text::jsonb) AS j(value) WHERE (j.value #>> '{id}')=e.id AND (j.value #>> '{hash}')=e.request_hash AND (j.value -> 'payload')=e.payload AND (j.value #>> '{objectId}')=e.object_id AND (j.value #>> '{generation}')::numeric=e.generation AND (j.value #>> '{snapshotId}')=e.snapshot_id AND (j.value #>> '{sourceHash}')=e.source_hash AND (j.value #>> '{objectName}')=e.object_name))`;
-}
-
-/** Full fixed recorded-row proof. No original name is replaced by current custody. */
-function finiteExposureFence(
-	db: DbQueryClient,
-	p: Pick<
-		FiniteExecutionAuthorization,
-		"organizationId" | "tediId" | "exposures" | "exposureOperations"
-	>,
-) {
-	const facts = JSON.stringify(
-		p.exposures.map((e, i) => ({
-			exposure: e,
-			operationId: p.exposureOperations[i]!.operationId,
-		})),
-	);
-	if (!postgres(db))
-		return sql`(SELECT COUNT(*) FROM billing_historical_exposures WHERE organization_id=${p.organizationId} AND tedi_id=${p.tediId})=${p.exposures.length}
- AND NOT EXISTS (SELECT 1 FROM billing_historical_exposures e WHERE e.organization_id=${p.organizationId} AND e.tedi_id=${p.tediId}
- AND NOT EXISTS (SELECT 1 FROM json_each(${facts}) j WHERE json_extract(j.value,'$.exposure.id')=e.id
- AND json(json_extract(j.value,'$.exposure'))=json(e.payload)
- AND json_extract(j.value,'$.operationId')=e.operation_id
- AND json_extract(j.value,'$.exposure.rootObjectName')=e.object_name
- AND json_extract(j.value,'$.exposure.objectId')=e.object_id
- AND json_extract(j.value,'$.exposure.generation')=e.generation
- AND json_extract(j.value,'$.exposure.snapshotId')=e.snapshot_id
- AND json_extract(j.value,'$.exposure.sourceHash')=e.source_hash
- AND json_extract(j.value,'$.exposure.requestHash')=e.request_hash
- AND json_extract(j.value,'$.exposure.observedBy')=e.observed_by
- AND json_extract(j.value,'$.exposure.observedUserId')=e.observed_user_id
- AND json_extract(j.value,'$.exposure.observedAt')=e.observed_at AND e.exposure='UNKNOWN'))`;
-	return sql`(SELECT COUNT(*) FROM billing_historical_exposures WHERE organization_id=${p.organizationId} AND tedi_id=${p.tediId})=${p.exposures.length}
- AND NOT EXISTS (SELECT 1 FROM billing_historical_exposures e WHERE e.organization_id=${p.organizationId} AND e.tedi_id=${p.tediId}
- AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(${facts}::text::jsonb) AS j(value) WHERE (j.value #>> '{exposure,id}')=e.id
- AND (j.value -> 'exposure')=e.payload
- AND (j.value #>> '{operationId}')=e.operation_id
- AND (j.value #>> '{exposure,rootObjectName}')=e.object_name
- AND (j.value #>> '{exposure,objectId}')=e.object_id
- AND (j.value #>> '{exposure,generation}')::numeric=e.generation
- AND (j.value #>> '{exposure,snapshotId}')=e.snapshot_id
- AND (j.value #>> '{exposure,sourceHash}')=e.source_hash
- AND (j.value #>> '{exposure,requestHash}')=e.request_hash
- AND (j.value #>> '{exposure,observedBy}')=e.observed_by
- AND (j.value #>> '{exposure,observedUserId}')=e.observed_user_id
- AND (j.value #>> '{exposure,observedAt}')=e.observed_at AND e.exposure='UNKNOWN'))`;
-}
-function finiteFundingFence(
-	db: DbQueryClient,
-	p: FiniteExecutionAuthorization,
-	live: boolean,
-) {
-	const f = p.input.funding;
-	return sql`EXISTS (SELECT 1 FROM billing_accounts a JOIN billing_plan_versions v ON v.id=a.plan_version_id
- WHERE a.organization_id=${p.organizationId} AND a.status=${f.status} AND a.billing_mode=${f.billingMode}
- AND a.entitlement_version=${f.entitlementVersion} AND a.plan_version_id=${f.planVersionId} AND v.version=${f.planVersion}
- AND ${instant(db, sql`a.period_start`)}=${instant(db, f.periodStart)} AND ${instant(db, sql`a.period_end`)}=${instant(db, f.periodEnd)}
- AND ${isSame(db, sql`a.stripe_environment`, sql`${f.stripeEnvironment}`)} AND ${nowInstant(db)}>=${instant(db, sql`a.period_start`)} AND ${nowInstant(db)}<${instant(db, sql`a.period_end`)}
- AND ${instant(db, p.recordedAt)}>=${instant(db, sql`a.period_start`)} AND ${instant(db, p.recordedAt)}<${instant(db, sql`a.period_end`)}
- AND ${instant(db, p.input.expiresAt)}<=${instant(db, sql`a.period_end`)}
- AND (${live ? 1 : 0}=0 OR ${nowInstant(db)}<${instant(db, p.input.expiresAt)}))`;
-}
-/** Every scalar driving CAS, revocation or identity must agree with immutable JSON. */
-function finiteEventRowFence(
-	db: DbQueryClient,
-	p: FiniteExecutionAuthorization | FiniteExecutionRevocation,
-	alias?: "a",
-) {
-	const table = sql.identifier(alias ?? "billing_historical_decisions");
-	const col = (name: string) => sql`${table}.${sql.identifier(name)}`;
-	return sql`${col("id")}=${p.id} AND ${col("organization_id")}=${p.organizationId} AND ${col("tedi_id")}=${p.tediId}
- AND ${col("revision")}=${p.revision} AND ${col("kind")}=${p.kind} AND ${isSame(db, col("decision_id"), sql`${p.decisionId}`)}
- AND ${col("operation_id")}=${p.input.operationId} AND ${col("request_hash")}=${p.requestHash}
- AND ${col("recorded_by")}=${p.recordedBy} AND ${col("recorded_user_id")}=${p.recordedUserId} AND ${col("recorded_at")}=${p.recordedAt}
- AND ${jeq(db, col("payload"), null, p)}`;
-}
-/** Corrupt event projections must never hide supersession/revocation or redefine revision CAS. */
-function finiteLedgerConsistencyFence(
-	db: DbQueryClient,
-	org: string,
-	tedi: string,
-) {
-	const h = sql`h.payload`;
-	const field = (
-		path: readonly string[],
-		kind: "text" | "number" | "json" = "text",
-	) => jget(db, h, path, kind);
-	return sql`NOT EXISTS (SELECT 1 FROM billing_historical_decisions h
- WHERE ((h.organization_id=${org} AND h.tedi_id=${tedi})
- OR CASE WHEN ${jvalid(db, h)} THEN (${field(["organizationId"])}=${org} AND ${field(["tediId"])}=${tedi}) ELSE ${never(db)} END)
- AND CASE WHEN NOT ${jvalid(db, h)} THEN 1
- WHEN (${field(["authority"])}='finite_execution_permit' OR ${field(["input", "kind"])} IN ('authorize_fresh_execution','revoke_fresh_execution')) THEN
- CASE WHEN ${field(["authority"])}='finite_execution_permit' AND ${isSame(db, sql`h.id`, field(["id"]))}
- AND ${isSame(db, sql`h.organization_id`, field(["organizationId"]))} AND ${isSame(db, sql`h.tedi_id`, field(["tediId"]))}
- AND ${jinteger(db, h, ["revision"])} AND ${isSame(db, sql`h.revision`, field(["revision"], "number"))}
- AND ${jinteger(db, h, ["input", "expectedRevision"])} AND h.revision=${field(["input", "expectedRevision"], "number")}+1
- AND ${isSame(db, sql`h.kind`, field(["kind"]))} AND ${isSame(db, sql`h.decision_id`, field(["decisionId"]))}
- AND ${isSame(db, sql`h.operation_id`, field(["input", "operationId"]))} AND ${isSame(db, sql`h.request_hash`, field(["requestHash"]))}
- AND ${isSame(db, sql`h.recorded_by`, field(["recordedBy"]))} AND ${isSame(db, sql`h.recorded_user_id`, field(["recordedUserId"]))}
- AND ${isSame(db, sql`h.recorded_at`, field(["recordedAt"]))}
- AND ((h.kind='decision' AND ${jtype(db, h, ["input", "freshRootName"])}='string' AND length(${field(["input", "freshRootName"])})>0 AND ${jtype(db, h, ["decisionId"])}='null' AND ${field(["input", "kind"])}='authorize_fresh_execution')
- OR (h.kind='revocation' AND ${jtype(db, h, ["freshRootName"])}='string' AND length(${field(["freshRootName"])})>0 AND ${jtype(db, h, ["decisionId"])}='string' AND ${isSame(db, sql`h.decision_id`, field(["input", "authorizationId"]))} AND ${field(["input", "kind"])}='revoke_fresh_execution'))
- THEN 0 ELSE 1 END ELSE 0 END=1)`;
-}
 /** Exact readback within unchanged custody/funding is evidence only, even expired/revoked; never renewal. */
 export async function readFiniteExecutionAuthorizationForHuman(
 	db: DbQueryClient,

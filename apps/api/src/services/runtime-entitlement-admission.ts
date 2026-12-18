@@ -19,10 +19,8 @@ import {
 } from "@tedix/api-contract/schemas/local-model";
 import { FiniteExecutionAuthorizationSchema } from "@tedix/api-contract/schemas/billing-historical-exposure";
 import { verifyRuntimeInferenceOrigin } from "@tedix/auth/runtime-inference-origin";
-import {
-	getFiniteExecutionAuthorization,
-	latestHistoricalDecision,
-} from "@tedix/db/queries/billing/historical-exposure";
+import { getFiniteExecutionAuthorization } from "@tedix/db/queries/billing/historical-exposure";
+import { latestHistoricalDecision } from "@tedix/db/queries/billing/historical-exposure-reads";
 import type { DbClient } from "@tedix/db/client";
 import {
 	assertProviderExecutionMatches,

@@ -5,7 +5,7 @@ import {
 	HistoricalExposureSchema,
 	HistoricalExposureInputSchema,
 } from "@tedix/api-contract/schemas/billing-historical-exposure";
-import { historicalRequestHash } from "./billing/historical-exposure";
+import { historicalRequestHash } from "./billing/historical-request-hash";
 import { Param, sql } from "drizzle-orm";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "../client";

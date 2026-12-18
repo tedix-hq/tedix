@@ -21,13 +21,23 @@ vi.mock(
 		...(await importOriginal<
 			typeof import("@tedix/db/queries/billing/historical-exposure")
 		>()),
-		getHistoricalBillingMember: mocks.member,
-		getHistoricalFunding: mocks.funding,
-		historicalExposureSet: mocks.set,
 		recordHistoricalDecision: mocks.decision,
-		getHistoricalDecisionOperation: mocks.prior,
 		recordFiniteExecutionRevocation: mocks.finiteRevoke,
 		getFiniteExecutionAuthorization: mocks.finiteGet,
+	}),
+);
+vi.mock("@tedix/db/queries/billing/historical-billing-readers", () => ({
+	getHistoricalBillingMember: mocks.member,
+	getHistoricalFunding: mocks.funding,
+}));
+vi.mock(
+	"@tedix/db/queries/billing/historical-exposure-reads",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("@tedix/db/queries/billing/historical-exposure-reads")
+		>()),
+		historicalExposureSet: mocks.set,
+		getHistoricalDecisionOperation: mocks.prior,
 	}),
 );
 vi.mock("@tedix/db/queries/tedi-reads", () => ({
@@ -190,7 +200,7 @@ describe("human historical billing records", () => {
 	});
 	it("exact expired/revoked retry returns original event before new funding and never renews", async () => {
 		const { historicalRequestHash } =
-			await import("@tedix/db/queries/billing/historical-exposure");
+			await import("@tedix/db/queries/billing/historical-request-hash");
 		const i = decisionInput("old", "d".repeat(64));
 		const event = {
 			id: crypto.randomUUID(),

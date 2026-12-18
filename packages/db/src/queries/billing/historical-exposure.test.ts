@@ -41,9 +41,9 @@ import {
 	nativeExecutionEligibilityPredicate,
 	recordHistoricalExposure,
 	recordHistoricalDecision,
-	historicalExposureSet,
-	historicalRequestHash,
 } from "./historical-exposure";
+import { historicalExposureSet } from "./historical-exposure-reads";
+import { historicalRequestHash } from "./historical-request-hash";
 const org = "00000000-0000-4000-8000-000000000001",
 	tedi = "00000000-0000-4000-8000-000000000002",
 	user = "00000000-0000-4000-8000-000000000003",

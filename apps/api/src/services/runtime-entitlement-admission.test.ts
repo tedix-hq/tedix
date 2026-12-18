@@ -1321,11 +1321,11 @@ import {
 	HistoricalExposureSchema,
 } from "@tedix/api-contract/schemas/billing-historical-exposure";
 import {
-	historicalRequestHash,
-	historicalExposureSet,
 	recordHistoricalExposure,
 	recordFiniteExecutionAuthorization,
 } from "@tedix/db/queries/billing/historical-exposure";
+import { historicalExposureSet } from "@tedix/db/queries/billing/historical-exposure-reads";
+import { historicalRequestHash } from "@tedix/db/queries/billing/historical-request-hash";
 async function finiteFixture(mode: "managed" | "external" | "disabled") {
 	const f = await nativeFixture(mode);
 	const org = "00000000-0000-4000-8000-000000000001",

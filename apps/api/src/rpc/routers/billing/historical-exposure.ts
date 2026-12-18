@@ -13,13 +13,17 @@ import {
 import {
 	recordFiniteExecutionRevocation,
 	getFiniteExecutionAuthorization,
-	getHistoricalDecisionOperation,
-	getHistoricalBillingMember,
-	getHistoricalFunding,
-	historicalExposureSet,
-	historicalRequestHash,
 	recordHistoricalDecision,
 } from "@tedix/db/queries/billing/historical-exposure";
+import {
+	getHistoricalBillingMember,
+	getHistoricalFunding,
+} from "@tedix/db/queries/billing/historical-billing-readers";
+import {
+	getHistoricalDecisionOperation,
+	historicalExposureSet,
+} from "@tedix/db/queries/billing/historical-exposure-reads";
+import { historicalRequestHash } from "@tedix/db/queries/billing/historical-request-hash";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { requireOrgId } from "../../org-scope";
 import { userHoldsPermission } from "../../orpc-authorization";
