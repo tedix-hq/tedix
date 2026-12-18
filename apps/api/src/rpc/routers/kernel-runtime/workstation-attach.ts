@@ -49,7 +49,7 @@ export async function resolveKernelWorkstationAttachWorkOrder(
 	}
 	if (approval.status !== input.status) {
 		throw createError(
-			ErrorCodes.BAD_REQUEST,
+			ErrorCodes.CONFLICT,
 			`Home work order approval is "${approval.status}", not "${input.status}"`,
 		);
 	}

@@ -811,6 +811,24 @@ describe("workstation admission runtime identity", () => {
 		).toBe(f.db.workAttemptRows[0]!.runId);
 	});
 
+	it("returns conflict when the workstation approval has a different status", async () => {
+		const f = fixture(false);
+		await f.enqueue("identity-approval-conflict");
+		expect(f.db.approvals).toHaveLength(1);
+		const approval = f.db.approvals[0]!;
+		approval.status = "rejected";
+
+		await expect(
+			f.client.resolveDelegationWorkOrder({
+				approvalRequestId: approval.id,
+				status: "approved",
+			}),
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			message: 'Home work order approval is "rejected", not "approved"',
+		});
+	});
+
 	it("approved attachment dispatch uses the original exact admission without replacing its Attempt", async () => {
 		const f = fixture(false);
 		await f.enqueue("identity-approved");
