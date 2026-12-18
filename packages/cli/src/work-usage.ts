@@ -230,8 +230,9 @@ Factory controls (--input accepts inline JSON or @path):
     Declare file requirements with existing owner/admin authority; reservation occurs at start.
   admission-get · admission-replace · attempt-grant · resource-list · resource-put
   budget-list · budget-put
+  readiness-projection (default 25; --limit above 50 uses 50 and prints a notice)
   fleet · scheduler · clusters --executor-tedi <uuid>
-  List verbs here take --limit 1–100 (default 50; scheduler 20, clusters 100).
+  List verbs here take --limit 1–100 (default 50 unless noted; scheduler 20, clusters 100).
 
 Scheduler receipts distinguish factsTruncated + truncatedFacts (dependency, capability,
 approval, resource, budget, or epic facts; affected candidates are withheld as

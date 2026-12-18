@@ -30,14 +30,18 @@ interface StructuredFactoryVerb {
 	) => Record<string, unknown>;
 }
 
-/** The interaction inbox for the CLI returns at most 5 rows. */
-function interactionListLimit(ctx: WorkContext): number {
-	const limit = workLimit(ctx, "interaction-list", 5);
-	if (limit <= 5) return limit;
+function cappedWorkLimit(
+	ctx: WorkContext,
+	verb: string,
+	fallback: number,
+	maximum: number,
+): number {
+	const limit = workLimit(ctx, verb, fallback);
+	if (limit <= maximum) return limit;
 	console.error(
-		`work interaction-list returns at most 5 rows; using --limit 5 instead of ${limit}.`,
+		`work ${verb} returns at most ${maximum} rows; using --limit ${maximum} instead of ${limit}.`,
 	);
-	return 5;
+	return maximum;
 }
 
 function localTediFilter(input: Record<string, unknown>) {
@@ -82,7 +86,9 @@ export const STRUCTURED_FACTORY_VERBS: Record<string, StructuredFactoryVerb> = {
 	"readiness-projection": {
 		tool: "list_work_queue_readiness",
 		write: false,
-		defaultInput: (ctx) => ({ limit: Math.min(50, ctx.work.limit ?? 25) }),
+		defaultInput: (ctx) => ({
+			limit: cappedWorkLimit(ctx, "readiness-projection", 25, 50),
+		}),
 	},
 	recovery: {
 		tool: "list_recovery_projection",
@@ -217,7 +223,9 @@ export const STRUCTURED_FACTORY_VERBS: Record<string, StructuredFactoryVerb> = {
 	"interaction-list": {
 		tool: "list_work_interaction_cli_rows",
 		write: false,
-		defaultInput: (ctx) => ({ limit: interactionListLimit(ctx) }),
+		defaultInput: (ctx) => ({
+			limit: cappedWorkLimit(ctx, "interaction-list", 5, 5),
+		}),
 	},
 	"interaction-audit-list": {
 		tool: "list_work_interaction_audit",

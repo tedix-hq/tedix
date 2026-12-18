@@ -2166,6 +2166,30 @@ describe("native Work transport", () => {
 		]);
 	});
 
+	test("readiness-projection reports when it caps --limit on stderr", async () => {
+		const response = { data: [] };
+		for (const limit of [undefined, 50, 100]) {
+			const { ctx, sources } = makeContext(
+				{ limit },
+				undefined,
+				() => response,
+			);
+			const result = await capture("readiness-projection", ctx);
+			expect(result.code).toBe(0);
+			expect(JSON.parse(result.out.join("\n"))).toEqual(response);
+			expect(result.err).toEqual(
+				limit === 100
+					? [
+							"work readiness-projection returns at most 50 rows; using --limit 50 instead of 100.",
+						]
+					: [],
+			);
+			expect(sources).toEqual([
+				`work.list_work_queue_readiness(${JSON.stringify({ limit: limit === undefined ? 25 : 50 })})`,
+			]);
+		}
+	});
+
 	test("structured verbs resolve a Work id prefix and admission-get needs no --input", async () => {
 		const { ctx, sources } = makeContext({}, undefined, (source) =>
 			source.startsWith("work.list_work_item_cli_rows(")
