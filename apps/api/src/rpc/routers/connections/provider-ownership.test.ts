@@ -9,7 +9,7 @@ import { apiKeyContext, userContext } from "../../test-context";
 import { createProviderFromMcp } from "./provider-management";
 import { deleteProvider, updateProviderMetadata } from "./provider-metadata";
 import { createTediProvider } from "./tedi-providers";
-import { createProvider } from "./credentials-tedi";
+import { createProvider } from "./provider-create-direct";
 
 const router = {
 	deleteProvider,

@@ -47,7 +47,7 @@ type RevisionAccess = Pick<
  * The run row's `resourceAccessEnvelope` is where the API admits workspace
  * resource grants to a background run ("workflow params cannot establish
  * credential authority"), and every credential or resource release to that
- * run requires the envelope to name the source (`credentials-tedi`,
+ * run requires the envelope to name the source (`tedi-token`,
  * `os-workspace-resource-read-authority`). A run this organization knows
  * whose row carries no envelope, and whose Gadget execution carries none,
  * therefore drew on no workspace resource; its faithful envelope is the same

@@ -12,12 +12,10 @@ import { listOrganizationAccountAccess } from "./connections/account-access";
  * connections router composition.
  * Capability handlers and shared policy live in ./connections/.
  */
-import {
-	createProvider,
-	fetchTediToken,
-	getTediConnections,
-	storeApiKey,
-} from "./connections/credentials-tedi";
+import { storeApiKey } from "./connections/api-key-store";
+import { createProvider } from "./connections/provider-create-direct";
+import { getTediConnections } from "./connections/tedi-connections";
+import { fetchTediToken } from "./connections/tedi-token";
 import {
 	auditProviderSettings,
 	listProviders,

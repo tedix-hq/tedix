@@ -2,7 +2,7 @@ import * as subscriptions from "@tedix/db/queries/provider-events";
 import { createRouterClient } from "@orpc/server";
 import * as organizations from "@tedix/db/queries/organizations";
 import * as tools from "@tedix/db/queries/tools";
-import { fetchTediToken } from "../rpc/routers/connections/credentials-tedi";
+import { fetchTediToken } from "../rpc/routers/connections/tedi-token";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import * as accounts from "@tedix/db/queries/connection-instances";
 import * as members from "@tedix/db/queries/member-reads";

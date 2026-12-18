@@ -16,7 +16,7 @@ import * as dcr from "./provider-dcr";
 import * as registration from "./provider-registration";
 import { userContext } from "../../test-context";
 import { createProviderFromMcp } from "./provider-management";
-import { createProvider } from "./credentials-tedi";
+import { createProvider } from "./provider-create-direct";
 
 const router = { createProvider, createProviderFromMcp };
 const admin = () =>
