@@ -410,11 +410,10 @@ export async function hydrateActivityRows(
 	rows: AuditActivityRow[],
 	organizationId: string | undefined,
 ): Promise<ActivityItem[]> {
-	const items = mapAuditActivityRows(rows);
-	if (rows.length === 0) return items;
+	if (rows.length === 0) return [];
 	const maps = await loadHydrationMaps(context, rows, organizationId);
-	return items.map((item, index) =>
-		hydrateActivityItem(item, rows[index]!, maps),
+	return mapAuditActivityRows(rows, (item, row) =>
+		hydrateActivityItem(item, row, maps),
 	);
 }
 

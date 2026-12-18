@@ -43,12 +43,15 @@ export interface AuditActivityRow {
 }
 
 /** Audit timestamps are stored as unix SECONDS (Drizzle `timestamp` mode). */
-function auditTimestampToIso(value: Date | number | string): string {
-	if (value instanceof Date) return value.toISOString();
-	if (typeof value === "number") return new Date(value * 1000).toISOString();
-	const numeric = Number(value);
-	if (Number.isFinite(numeric)) return new Date(numeric * 1000).toISOString();
-	return new Date(value).toISOString();
+function auditTimestampToIso(value: Date | number | string): string | null {
+	let date: Date;
+	if (value instanceof Date) {
+		date = value;
+	} else {
+		const seconds = Number(value);
+		date = new Date(Number.isFinite(seconds) ? seconds * 1000 : value);
+	}
+	return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
 function nullableNumber(value: unknown): number | null {
@@ -262,7 +265,9 @@ function redactClientIdForDisplay(value: string): string {
 }
 
 /** Map one audit_events row into the contract `ActivityItem` shape. */
-function mapAuditActivityRow(row: AuditActivityRow): ActivityItem {
+function mapAuditActivityRow(row: AuditActivityRow): ActivityItem | null {
+	const timestamp = auditTimestampToIso(row.timestamp);
+	if (timestamp === null) return null;
 	const actor = unresolvedPrincipal(row.actorId, row.actorType);
 	const subject = row.subjectUserId
 		? unresolvedPrincipal(row.subjectUserId, "user")
@@ -291,7 +296,7 @@ function mapAuditActivityRow(row: AuditActivityRow): ActivityItem {
 		? (row.riskTier as ActivityItem["securityDecision"]["riskTier"])
 		: null;
 	return {
-		timestamp: auditTimestampToIso(row.timestamp),
+		timestamp,
 		actorId: row.actorId ?? "",
 		actorType: row.actorType ?? "",
 		actor,
@@ -331,6 +336,14 @@ function mapAuditActivityRow(row: AuditActivityRow): ActivityItem {
 	};
 }
 
-export function mapAuditActivityRows(rows: AuditActivityRow[]): ActivityItem[] {
-	return rows.map(mapAuditActivityRow);
+export function mapAuditActivityRows(
+	rows: AuditActivityRow[],
+	enrich: (item: ActivityItem, row: AuditActivityRow) => ActivityItem = (
+		item,
+	) => item,
+): ActivityItem[] {
+	return rows.flatMap((row) => {
+		const item = mapAuditActivityRow(row);
+		return item === null ? [] : [enrich(item, row)];
+	});
 }

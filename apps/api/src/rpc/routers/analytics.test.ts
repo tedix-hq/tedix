@@ -702,10 +702,23 @@ describe("activity review trace evidence", () => {
 		});
 	});
 
-	it("summarizes denied MCP security episodes separately from executions", async () => {
+	it("summarizes denied MCP security episodes even when another audit timestamp is invalid", async () => {
 		const dbAll = vi
 			.fn()
 			.mockResolvedValueOnce([
+				{
+					action: "mcp.tool.execute",
+					actorId: "other-service",
+					actorType: "service",
+					resourceId: null,
+					timestamp: "garbage",
+					appId: null,
+					durationMs: null,
+					errorCode: null,
+					executionId: null,
+					traceId: null,
+					clientId: null,
+				},
 				{
 					action: "mcp.access.denied",
 					actorId: "tedix-mcp",
@@ -734,9 +747,10 @@ describe("activity review trace evidence", () => {
 		const result = await client.getHumanActivityReview({
 			from: "2026-06-10T00:00:00.000Z",
 			to: "2026-06-10T23:59:59.000Z",
-			limit: 1,
+			limit: 2,
 		});
 
+		expect(result.groups).toHaveLength(1);
 		expect(result.groups[0]).toMatchObject({
 			title: "Tedix MCP was denied Run Tedi Turn",
 			securityPosture: {
