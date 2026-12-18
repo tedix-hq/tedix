@@ -794,25 +794,30 @@ export async function registerAppSkills(agent: ServerContext): Promise<void> {
 			throw new Error("Invalid URI");
 		}
 
-		let skillName = decodedSegments[0] ?? "";
-		let appSlug: string | null = null;
-		let directoryPath = decodedSegments.slice(1).join("/");
-		let skill = Array.from(skillIndex.values()).find(
-			(s) => (s.slug ?? s.id) === skillName,
-		);
-		if (!skill && segments.length >= 2) {
-			appSlug = skillName;
-			skillName = decodedSegments[1] ?? "";
-			directoryPath = decodedSegments.slice(2).join("/");
+		const [first, second] = decodedSegments;
+		let directoryDepth = 1;
+		let skill: SkillIndexEntry | undefined;
+		if (second !== undefined) {
 			skill = Array.from(skillIndex.values()).find(
 				(s) =>
-					(s.slug ?? s.id) === skillName &&
-					(s.appSlugOverride === appSlug ||
-						(!s.appSlugOverride && agent.appSlug === appSlug)),
+					(s.slug ?? s.id) === second &&
+					(s.appSlugOverride ?? agent.appSlug) === first,
 			);
+			if (skill) directoryDepth = 2;
 		}
-		if (!skill) throw new Error("Skill directory not found");
+		skill ??= Array.from(skillIndex.values()).find(
+			(s) =>
+				(s.slug ?? s.id) === first &&
+				(!s.appSlugOverride || s.appSlugOverride === agent.appSlug),
+		);
+		if (
+			!skill ||
+			!protocolSkillPaths.has(computeSkillPath(skill, agent.appSlug ?? null))
+		) {
+			resourceNotFound(parsed, { resourceType: "skill" });
+		}
 
+		const directoryPath = decodedSegments.slice(directoryDepth).join("/");
 		const resources = listSkillDirectoryResources(skill, agent, directoryPath);
 		if (!resources) throw new Error("Resource is not a directory");
 		return { resources };

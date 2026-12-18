@@ -61,7 +61,7 @@ import {
 } from "@tedix/mcp-shared/skills";
 import { MCP_RESULT_CACHE_HINT_META_KEY } from "@tedix/mcp-shared/transport-post";
 import { parseSkillFrontmatter } from "@tedix/api-contract/utils/skill-manifest";
-import { sha256Digest } from "./skill-document";
+import { MCP_SKILL_MAX_RESOURCES, sha256Digest } from "./skill-document";
 import {
 	buildMcpServer,
 	buildServerContext,
@@ -505,6 +505,129 @@ it.each(["skill://a%E0/dir", "skill://deploy-widget/%E0"])(
 		);
 	},
 );
+
+it("only lists skill directories allowed by app ownership and resource limits", async () => {
+	const cached = createCachedData();
+	cached.metadata = {
+		mcpConfig: {
+			authMode: "authenticated",
+			capabilities: [],
+			enforcePolicies: false,
+			aggregateApps: [{ slug: "guidance", appId: "app_guidance" }],
+			guidanceSkillApps: ["guidance"],
+		},
+	};
+	cached.tools = [
+		catalogRow({
+			toolId: "guidance__read",
+			config: { _sourceAppId: "app_guidance" },
+		}),
+	];
+	listSummariesByApps.mockResolvedValueOnce({ summariesByApp: {} });
+	listByApp.mockImplementation(async ({ appId }) => ({
+		skills:
+			appId === "app_guidance"
+				? [
+						{
+							...SKILL_ROW,
+							id: "skill_guidance",
+							appId,
+							slug: "guidance-skill",
+						},
+					]
+				: [
+						{ ...SKILL_ROW, appId: null },
+						{
+							...SKILL_ROW,
+							id: "skill_oversized",
+							slug: "oversized-skill",
+							files: Object.fromEntries(
+								Array.from({ length: MCP_SKILL_MAX_RESOURCES }, (_, index) => [
+									`references/${index}.md`,
+									"",
+								]),
+							),
+						},
+					],
+	}));
+
+	async function request(method: string, params: Record<string, unknown> = {}) {
+		const server = await buildMcpServer(
+			cached,
+			undefined,
+			createEnv(),
+			createExecutionContext(),
+		);
+		const { tedixSkillDirectoryReadHandler } = server as unknown as {
+			tedixSkillDirectoryReadHandler: McpDirectoryReadHandler;
+		};
+		const version = "2026-07-28";
+		const response = await mountMcp(
+			server,
+			new Request("https://mcp.test/mcp", {
+				method: "POST",
+				headers: {
+					Accept: "application/json, text/event-stream",
+					"Content-Type": "application/json",
+					"MCP-Protocol-Version": version,
+					"Mcp-Method": method,
+				},
+				body: JSON.stringify({
+					jsonrpc: "2.0",
+					id: 1,
+					method,
+					params: {
+						...params,
+						_meta: {
+							"io.modelcontextprotocol/protocolVersion": version,
+							"io.modelcontextprotocol/clientInfo": {
+								name: "test",
+								version: "1",
+							},
+							"io.modelcontextprotocol/clientCapabilities": {},
+						},
+					},
+				}),
+			}),
+			{ directoryReadHandler: tedixSkillDirectoryReadHandler },
+		);
+		return (await response.json()) as RpcResponse;
+	}
+
+	const listed = ListSkillsResultSchema.parse(
+		(await request("skills/list")).result,
+	);
+	expect(listed.skills.map(({ uri }) => uri)).toEqual([
+		"skill://deploy-widget/SKILL.md",
+		"skill://guidance/guidance-skill/SKILL.md",
+	]);
+
+	for (const uri of [
+		"skill://tedix/oversized-skill/",
+		"skill://guidance-skill/",
+	]) {
+		const denied = await request("resources/directory/read", { uri });
+		expect(denied.result, uri).toBeUndefined();
+		expect(denied.error, uri).toMatchObject({
+			code: ProtocolErrorCode.InvalidParams,
+			message: "Resource not found",
+			data: { reason: "resource_not_found" },
+		});
+	}
+
+	for (const uri of [
+		"skill://deploy-widget/references",
+		"skill://guidance/guidance-skill/references",
+	]) {
+		const allowed = await request("resources/directory/read", { uri });
+		expect(allowed.result, uri).toMatchObject({
+			resultType: "complete",
+			resources: [
+				{ uri: `${uri}/guide.md`, name: "guide.md", mimeType: "text/markdown" },
+			],
+		});
+	}
+});
 
 function catalogRow(
 	overrides: Partial<import("./server-context").AppTool> = {},

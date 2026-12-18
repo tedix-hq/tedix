@@ -2,6 +2,7 @@ import type {
 	JSONRPCMessage,
 	JSONRPCRequest,
 } from "@modelcontextprotocol/server";
+import { ProtocolError } from "@modelcontextprotocol/server";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { McpCompletionRequest } from "./transport";
 import { taskError } from "./transport-tasks";
@@ -145,6 +146,15 @@ export async function handleDirectoryReadRequest(
 			},
 		};
 	} catch (error) {
+		if (error instanceof ProtocolError) {
+			return taskError(
+				transport,
+				request,
+				error.code,
+				error.message,
+				isRecord(error.data) ? error.data : undefined,
+			);
+		}
 		const message = error instanceof Error ? error.message : String(error);
 		return taskError(transport, request, -32_602, message);
 	}
