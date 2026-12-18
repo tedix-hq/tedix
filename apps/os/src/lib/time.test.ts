@@ -1,6 +1,11 @@
-import { afterEach, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 import { setOsFormattingPreferences } from "@/lib/format";
-import { relativeTime } from "@/lib/time";
+import {
+	dayHeading,
+	relativeTime,
+	startOfToday,
+	startOfTomorrow,
+} from "@/lib/time";
 
 const now = new Date("2026-08-15T12:00:00Z");
 const minute = 60_000;
@@ -47,4 +52,46 @@ it("uses the same rollovers for localized past and future labels", () => {
 			date.format(dateInstant),
 		);
 	}
+});
+
+describe("operator calendar boundaries", () => {
+	it("starts at Los Angeles midnight even after midnight in Europe", () => {
+		setOsFormattingPreferences({
+			locale: null,
+			timezone: "America/Los_Angeles",
+		});
+		const now = new Date("2026-08-06T02:00:00Z");
+		const start = startOfToday(now);
+		expect(start).toBe("2026-08-05T07:00:00.000Z");
+		expect(dayHeading(start, now)).toBe("Today");
+		expect(startOfTomorrow(now)).toBe("2026-08-06T07:00:00.000Z");
+	});
+
+	it("bounds a 23-hour day when Los Angeles moves its clocks forward", () => {
+		setOsFormattingPreferences({
+			locale: null,
+			timezone: "America/Los_Angeles",
+		});
+		const now = new Date("2026-03-09T07:30:00+01:00");
+		expect(startOfToday(now)).toBe("2026-03-08T08:00:00.000Z");
+		expect(startOfTomorrow(now)).toBe("2026-03-09T07:00:00.000Z");
+	});
+
+	it("starts at the first local instant when midnight is skipped", () => {
+		setOsFormattingPreferences({ locale: null, timezone: "America/Sao_Paulo" });
+		const now = new Date("2018-11-04T12:00:00Z");
+		expect(startOfToday(now)).toBe("2018-11-04T03:00:00.000Z");
+	});
+
+	it("chooses the earlier instant when local midnight occurs twice", () => {
+		setOsFormattingPreferences({ locale: null, timezone: "America/St_Johns" });
+		const now = new Date("2006-10-29T12:00:00Z");
+		expect(startOfToday(now)).toBe("2006-10-29T02:30:00.000Z");
+	});
+
+	it("falls back to the browser calendar when no time zone is saved", () => {
+		const now = new Date(2026, 7, 6, 1);
+		expect(startOfToday(now)).toBe(new Date(2026, 7, 6).toISOString());
+		expect(startOfTomorrow(now)).toBe(new Date(2026, 7, 7).toISOString());
+	});
 });

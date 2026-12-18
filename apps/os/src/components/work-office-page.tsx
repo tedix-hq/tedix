@@ -14,6 +14,7 @@ import { SessionRequestsSection } from "@/components/work-session-requests";
 import { SessionRequestsSort } from "@/components/work-session-requests-sort";
 import { SupportAttention } from "@/components/support-attention";
 import { Text } from "@/components/kumo/text";
+import { useOsFormattingPreferences } from "@/lib/format";
 import { agentSessionRequestsQueryOptions } from "@/lib/query-options/work-operations";
 import { startOfToday } from "@/lib/time";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
@@ -23,6 +24,7 @@ import { Activity } from "@/components/office-activity";
 import { Notebook } from "@/components/office-notebook";
 
 export function OfficeApp() {
+	useOsFormattingPreferences();
 	const since = startOfToday();
 	const context = useOsOperationalContext();
 	const canReadSessions = context.data?.panelAccess?.agentSessions === true;

@@ -234,11 +234,73 @@ export function formatDurationBetween(
 	return formatDurationMs(end - start);
 }
 
-/** Local midnight today, as an ISO instant. */
+/** The start of today in the operator's time zone, as an ISO instant. */
 export function startOfToday(now = new Date()): string {
-	const day = new Date(now);
-	day.setHours(0, 0, 0, 0);
-	return day.toISOString();
+	return startOfCalendarDay(now, 0);
+}
+
+/** The start of the next calendar day in the operator's time zone. */
+export function startOfTomorrow(now = new Date()): string {
+	return startOfCalendarDay(now, 1);
+}
+
+function startOfCalendarDay(now: Date, daysAhead: number): string {
+	const timeZone = osTimeZone();
+	if (!timeZone) {
+		const day = new Date(now);
+		if (daysAhead) day.setDate(day.getDate() + daysAhead);
+		day.setHours(0, 0, 0, 0);
+		return day.toISOString();
+	}
+
+	const todayAsUtc = Date.parse(
+		`${dayKey(now.toISOString(), timeZone)}T00:00:00Z`,
+	);
+	const targetAsUtc = todayAsUtc + daysAhead * DAY_MS;
+	const targetDay = new Date(targetAsUtc).toISOString().slice(0, 10);
+	const localDay = (instant: number) =>
+		dayKey(new Date(instant).toISOString(), timeZone);
+
+	// Try the offsets on both sides of midnight. If midnight occurs twice,
+	// use its first occurrence.
+	let before = targetAsUtc - DAY_MS;
+	let after = targetAsUtc + DAY_MS;
+	const candidates = [before, after].map(
+		(instant) => targetAsUtc - zoneOffsetMs(instant, timeZone),
+	);
+	for (const candidate of candidates.sort((a, b) => a - b)) {
+		if (
+			localDay(candidate) === targetDay &&
+			localDay(candidate - 1) < targetDay
+		)
+			return new Date(candidate).toISOString();
+	}
+
+	// If midnight was skipped, find the first instant on or after the date.
+	while (after - before > 1) {
+		const middle = Math.floor((before + after) / 2);
+		if (localDay(middle) < targetDay) {
+			before = middle;
+		} else {
+			after = middle;
+		}
+	}
+	return new Date(after).toISOString();
+}
+
+function zoneOffsetMs(instant: number, timeZone: string): number {
+	const offset = dateTimeParts(
+		instant,
+		{ timeZone, timeZoneName: "longOffset" },
+		"en",
+	).find((part) => part.type === "timeZoneName")?.value;
+	if (!offset || offset === "GMT") return 0;
+	const [hours = 0, minutes = 0, seconds = 0] = offset
+		.slice(4)
+		.split(":")
+		.map(Number);
+	const sign = offset[3] === "-" ? -1 : 1;
+	return sign * (hours * HOUR_MS + minutes * MINUTE_MS + seconds * 1000);
 }
 
 /** The calendar day of an instant on the operator's wall clock, as `YYYY-MM-DD`. */

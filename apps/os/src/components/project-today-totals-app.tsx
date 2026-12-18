@@ -3,22 +3,22 @@ import { MetricGrid, MetricItem } from "@/components/kumo/metric-grid";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { WorkReadFailure } from "@/components/work-surface-primitives";
+import { useOsFormattingPreferences } from "@/lib/format";
 import { osQuery } from "@/lib/os-query-options";
-import { startOfToday } from "@/lib/time";
+import { startOfToday, startOfTomorrow } from "@/lib/time";
 import { useNow } from "@/lib/use-now";
 import { workRefreshOptions } from "@/lib/work-refresh";
 
 export function ProjectTodayTotalsApp({ projectId }: { projectId: string }) {
+	useOsFormattingPreferences();
 	const now = new Date(useNow(true, 60_000));
-	const tomorrow = new Date(now);
-	tomorrow.setDate(tomorrow.getDate() + 1);
 	const query = useQuery({
 		...osQuery.projects.getTodayTotals.queryOptions({
 			input: {
 				id: projectId,
 				workOnly: true,
 				since: startOfToday(now),
-				until: startOfToday(tomorrow),
+				until: startOfTomorrow(now),
 			},
 		}),
 		...workRefreshOptions,
