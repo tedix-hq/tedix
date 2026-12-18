@@ -309,6 +309,8 @@ async function terminalizeAwaiting(
 			status: params.status,
 			error: params.reason,
 			policyDecision: JSON.stringify({
+				requestFingerprint: JSON.parse(execution.policyDecision)
+					.requestFingerprint,
 				allowed: false,
 				reasons: [params.reason],
 				...(params.decisions ? { decisions: params.decisions } : {}),
@@ -563,6 +565,8 @@ export async function settleOsGadgetApproval(
 			runId: execution.id,
 			billingReservationId: budget.reservationId,
 			policyDecision: JSON.stringify({
+				requestFingerprint: JSON.parse(execution.policyDecision)
+					.requestFingerprint,
 				allowed: true,
 				reasons: [],
 				decisions: preflight.decisions,

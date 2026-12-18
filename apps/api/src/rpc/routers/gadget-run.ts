@@ -1,4 +1,5 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
+import { canonicalDigest, canonicalJson } from "../../lib/blueprint-digest";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { getPersonalResourceDelegation } from "@tedix/db/queries/personal-resource-delegations";
 import {
@@ -172,9 +173,8 @@ export const gadgetsRun = runOs.gadgets.run.handler(
 		const db = queryDb(context);
 		const orgId = gadget.organizationId;
 
-		// Deterministic receipt identity: a caller idempotencyKey derives the
-		// execution id, so a duplicate admission returns the recorded receipt
-		// instead of admitting (and paying for) the run twice.
+		// Keep the key's receipt identity stable so changed requests conflict
+		// instead of admitting a second run.
 		const executionId = input.idempotencyKey
 			? await deriveGadgetExecutionId({
 					orgId,
@@ -184,16 +184,85 @@ export const gadgetsRun = runOs.gadgets.run.handler(
 					idempotencyKey: input.idempotencyKey,
 				})
 			: crypto.randomUUID();
-		if (input.idempotencyKey) {
+		const requestFingerprint = input.idempotencyKey
+			? await canonicalDigest({
+					tediId: input.tediId,
+					workItemId: input.workItemId,
+					input: input.input,
+					capabilities: input.capabilities,
+					resourceDelegationIds: input.resourceDelegationIds,
+				})
+			: undefined;
+		const replayReceipt = async (existing: OsGadgetExecutionRow) => {
+			const conflict = () =>
+				baseErrorConstructors.CONFLICT({
+					message:
+						"This idempotency key was already used for a different app run request",
+				});
+			const storedFingerprint = JSON.parse(
+				existing.policyDecision,
+			).requestFingerprint;
+			if (
+				existing.tediId !== input.tediId ||
+				existing.workItemId !== (input.workItemId ?? null) ||
+				(storedFingerprint !== undefined &&
+					storedFingerprint !== requestFingerprint)
+			) {
+				throw conflict();
+			}
+
+			const row = await readWorkspaceExecutionOutput(context, existing);
+			if (storedFingerprint === undefined) {
+				// Older receipts only record what was granted. A denied receipt
+				// cannot establish that an explicit capability request matches.
+				const granted = JSON.parse(row.grantedCapabilities);
+				const grantsUnknown = row.status === "denied" && granted.length === 0;
+				const pinnedRevision =
+					input.capabilities === undefined && !grantsUnknown && row.revisionId
+						? await getOsGadgetRevision(db, {
+								organizationId: orgId,
+								revisionId: row.revisionId,
+							})
+						: undefined;
+				const capabilities =
+					input.capabilities ??
+					(pinnedRevision
+						? OsGadgetManifestSchema.parse(JSON.parse(pinnedRevision.manifest))
+								.capabilities
+						: undefined);
+				const envelope = row.resourceAccessEnvelope
+					? OsDerivedAccessEnvelopeSchema.parse(
+							JSON.parse(row.resourceAccessEnvelope),
+						)
+					: null;
+				const delegationIds =
+					envelope?.sources.flatMap((source) =>
+						source.delegationId ? [source.delegationId] : [],
+					) ?? [];
+				if (
+					(row.input === null
+						? input.input !== undefined
+						: canonicalJson(JSON.parse(row.input)) !==
+							canonicalJson(input.input)) ||
+					(capabilities !== undefined &&
+						(grantsUnknown ||
+							canonicalJson(granted) !== canonicalJson(capabilities))) ||
+					canonicalJson([...new Set(delegationIds)].sort()) !==
+						canonicalJson([...new Set(input.resourceDelegationIds)].sort())
+				) {
+					throw conflict();
+				}
+			}
+			return row;
+		};
+		if (requestFingerprint !== undefined) {
 			const existing = await getOsGadgetExecution(db, {
 				organizationId: orgId,
 				executionId,
 			});
 			if (existing && existing.gadgetId === gadget.id) {
 				return {
-					execution: mapGadgetExecution(
-						await readWorkspaceExecutionOutput(context, existing),
-					),
+					execution: mapGadgetExecution(await replayReceipt(existing)),
 				};
 			}
 		}
@@ -369,12 +438,17 @@ export const gadgetsRun = runOs.gadgets.run.handler(
 			try {
 				return await createOsGadgetExecution(db, receipt);
 			} catch (error) {
-				if (isUniqueConstraintError(error)) {
+				if (
+					requestFingerprint !== undefined &&
+					isUniqueConstraintError(error)
+				) {
 					const existing = await getOsGadgetExecution(db, {
 						organizationId: orgId,
 						executionId,
 					});
-					if (existing && existing.gadgetId === gadget.id) return existing;
+					if (existing && existing.gadgetId === gadget.id) {
+						return replayReceipt(existing);
+					}
 				}
 				throw error;
 			}
@@ -389,6 +463,7 @@ export const gadgetsRun = runOs.gadgets.run.handler(
 				status: "denied",
 				grantedCapabilities: JSON.stringify([]),
 				policyDecision: JSON.stringify({
+					requestFingerprint,
 					allowed: false,
 					reasons: denialReasons,
 					...(decisions ? { decisions } : {}),
@@ -465,6 +540,7 @@ export const gadgetsRun = runOs.gadgets.run.handler(
 				approvalRequestId,
 				grantedCapabilities: JSON.stringify(requested),
 				policyDecision: JSON.stringify({
+					requestFingerprint,
 					allowed: false,
 					reasons: [
 						input.approvalMode === "required"
@@ -546,6 +622,7 @@ export const gadgetsRun = runOs.gadgets.run.handler(
 			status: dispatchedReceiptStatus(dispatched.status),
 			grantedCapabilities: JSON.stringify(requested),
 			policyDecision: JSON.stringify({
+				requestFingerprint,
 				allowed: true,
 				reasons: [],
 				decisions: preflight.decisions,

@@ -654,11 +654,13 @@ describe("governed gadget dispatch", () => {
 		const client = governedClient(env);
 		const seeded = await seedRunnableGadget(client);
 
-		const { execution } = await client.gadgets.run({
+		const request = {
 			...seeded,
 			tediId: TEDI_ID,
 			idempotencyKey: "settle-1",
-		});
+			input: { query: "newest" },
+		};
+		const { execution } = await client.gadgets.run(request);
 		expect(execution.status).toBe("queued");
 
 		// The runtime terminated the run; only its skill_runs evidence knows.
@@ -727,6 +729,18 @@ describe("governed gadget dispatch", () => {
 				.execution,
 		).toEqual(settled);
 
+		// Older receipts have no request fingerprint, and their original input
+		// may now live in object storage.
+		await env.DB.prepare(
+			"UPDATE os_gadget_executions SET policy_decision = ? WHERE id = ?",
+		)
+			.bind(JSON.stringify(settled.policyDecision), execution.id)
+			.run();
+		expect(await client.gadgets.run(request)).toEqual({ execution: settled });
+		await expect(
+			client.gadgets.run({ ...request, input: { query: "oldest" } }),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+
 		const { items } = await client.executions.list({ ...seeded, limit: 10 });
 		expect(items.find((item) => item.id === execution.id)).toEqual(settled);
 	});
@@ -787,19 +801,29 @@ describe("governed gadget dispatch", () => {
 		const client = governedClient(env);
 		const seeded = await seedRunnableGadget(client);
 
-		const first = await client.gadgets.run({
+		const request = {
 			...seeded,
 			tediId: TEDI_ID,
 			idempotencyKey: "stable-key",
-		});
+			input: { query: "newest", limit: 3 },
+		};
+		const first = await client.gadgets.run(request);
 		const second = await client.gadgets.run({
-			...seeded,
-			tediId: TEDI_ID,
-			idempotencyKey: "stable-key",
+			...request,
+			input: { limit: 3, query: "newest" },
 		});
-		expect(second.execution.id).toBe(first.execution.id);
-		expect(second.execution.lineage.runId).toBe(first.execution.lineage.runId);
-		// One dispatch, one budget admission: the duplicate short-circuited.
+		expect(second).toEqual(first);
+		for (const change of [
+			{ tediId: WORK_ITEM_ID },
+			{ input: { query: "oldest", limit: 3 } },
+			{ workItemId: WORK_ITEM_ID },
+			{ capabilities: [] },
+			{ resourceDelegationIds: [WORK_ITEM_ID] },
+		]) {
+			await expect(
+				client.gadgets.run({ ...request, ...change }),
+			).rejects.toMatchObject({ code: "CONFLICT" });
+		}
 		expect(dispatches).toHaveLength(1);
 		expect(mocks.authorizeRuntimeBudget).toHaveBeenCalledTimes(1);
 		// A stricter caller posture is a distinct logical request. Reusing a key
@@ -820,6 +844,38 @@ describe("governed gadget dispatch", () => {
 			idempotencyKey: "another-key",
 		});
 		expect(third.execution.id).not.toBe(first.execution.id);
+	});
+
+	it("rejects changed input when a concurrent request inserts the receipt first", async () => {
+		const { env } = governedEnv();
+		const client = governedClient(env);
+		const seeded = await seedRunnableGadget(client);
+		const blocked = readyPreflight({ status: "blocked" });
+		const enteredPreflight = Promise.withResolvers<void>();
+		const releasePreflight = Promise.withResolvers<typeof blocked>();
+		mocks.resolveWorkItemExecutionPreflight
+			.mockResolvedValue(blocked)
+			.mockImplementationOnce(() => {
+				enteredPreflight.resolve();
+				return releasePreflight.promise;
+			});
+
+		const request = { ...seeded, tediId: TEDI_ID, idempotencyKey: "race" };
+		const delayed = client.gadgets.run({ ...request, input: 1 });
+		const conflict = expect(delayed).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
+		await enteredPreflight.promise;
+		try {
+			const winner = await client.gadgets.run({ ...request, input: 2 });
+			expect(winner.execution.status).toBe("denied");
+			expect(await client.gadgets.run({ ...request, input: 2 })).toEqual(
+				winner,
+			);
+		} finally {
+			releasePreflight.resolve(blocked);
+			await conflict;
+		}
 	});
 
 	it("denies with gadget_not_executable when the manifest resolves no runnable skill", async () => {
@@ -866,15 +922,21 @@ describe("governed gadget dispatch", () => {
 		const client = governedClient(env);
 		const seeded = await seedRunnableGadget(client);
 
-		const { execution } = await client.gadgets.run({
+		const request = {
 			...seeded,
 			tediId: TEDI_ID,
 			capabilities: ["email:read", "files:write"],
-		});
+			idempotencyKey: "denied-key",
+		};
+		const { execution } = await client.gadgets.run(request);
 		expect(execution.status).toBe("denied");
 		expect(execution.policyDecision.reasons).toEqual([
 			"undeclared capability: files:write",
 		]);
+		expect(await client.gadgets.run(request)).toEqual({ execution });
+		await expect(
+			client.gadgets.run({ ...request, capabilities: ["files:write"] }),
+		).rejects.toMatchObject({ code: "CONFLICT" });
 		expect(mocks.resolveWorkItemExecutionPreflight).not.toHaveBeenCalled();
 		expect(dispatches).toHaveLength(0);
 	});
@@ -987,11 +1049,13 @@ describe("governed gadget dispatch", () => {
 			}),
 		);
 
-		const parked = await client.gadgets.run({
+		const request = {
 			...seeded,
 			tediId: TEDI_ID,
 			input: { query: "newest" },
-		});
+			idempotencyKey: "approval-replay",
+		};
+		const parked = await client.gadgets.run(request);
 		expect(parked.execution.status).toBe("awaiting_approval");
 		expect(parked.execution.lineage.runId).toBeNull();
 		const approvalRequestId = parked.execution.lineage.approvalRequestId;
@@ -1050,6 +1114,12 @@ describe("governed gadget dispatch", () => {
 			params: { query: "newest" },
 			idempotencyKey: `gadget-approval:${approvalRequestId}:${parked.execution.id}`,
 		});
+		expect((await client.gadgets.run(request)).execution.id).toBe(
+			parked.execution.id,
+		);
+		await expect(
+			client.gadgets.run({ ...request, capabilities: ["email:read"] }),
+		).rejects.toMatchObject({ code: "CONFLICT" });
 
 		// Duplicate resolution/event replay observes the durable lineage and
 		// performs no second runtime call or billing reservation.

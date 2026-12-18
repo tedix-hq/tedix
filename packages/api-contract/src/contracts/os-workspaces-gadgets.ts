@@ -409,7 +409,7 @@ export const gadgetsContract = oc.router({
 					.max(128)
 					.optional()
 					.describe(
-						"Stable caller key: repeats derive the same execution id, so a duplicate returns the already-recorded receipt instead of admitting twice. Defaults to a random key (no dedupe)",
+						"Stable caller key: an identical request returns the recorded receipt. Reuse with changed input, tedi, Work Item, capabilities, or resource delegations returns CONFLICT in the same approval mode. Omit to start a new execution.",
 					),
 			}),
 		)
