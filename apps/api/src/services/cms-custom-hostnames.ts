@@ -236,9 +236,11 @@ async function dnsRecords(hostname: string, type: "TXT" | "CNAME" | "SOA") {
 		signal: AbortSignal.timeout(10_000),
 	});
 	if (!response.ok) throw new Error(`CMS DNS check failed: ${response.status}`);
-	const body = (await response.json()) as DnsJson;
+	const body = (await response.json().catch(() => null)) as DnsJson | null;
+	if (body === null)
+		throw new Error("CMS DNS check returned an unreadable response");
 	if (body.Status !== 0) return [];
-	return body.Answer ?? [];
+	return Array.isArray(body.Answer) ? body.Answer : [];
 }
 
 /** Fresh per-claim proof; a dangling CNAME alone never establishes ownership. */

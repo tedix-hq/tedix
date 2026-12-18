@@ -56,6 +56,25 @@ describe("CMS custom hostname provider", () => {
 });
 
 describe("CMS domain DNS proof", () => {
+	it("reports an unreadable DNS response for an HTML 200", async () => {
+		vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("<html>")));
+
+		await expect(
+			verifyCmsDnsChallenge("blog.example.com", "a".repeat(64)),
+		).rejects.toThrow(/^CMS DNS check returned an unreadable response$/);
+	});
+
+	it("treats a non-array DNS answer as no records", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn().mockResolvedValue(Response.json({ Status: 0, Answer: {} })),
+		);
+
+		await expect(
+			verifyCmsDnsChallenge("blog.example.com", "a".repeat(64)),
+		).resolves.toBe(false);
+	});
+
 	it("requires a fresh challenge and the site's exact tenant CNAME", async () => {
 		const token = createCmsDomainVerificationToken();
 		expect(token).toMatch(/^[a-f0-9]{64}$/);
