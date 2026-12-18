@@ -251,7 +251,9 @@ export class MemoryReflectionWorkflow extends WorkflowEntrypoint<
 
 		// One person's new decisions -> their lessons, built on the current
 		// ones; the whole history when there is nothing to build on.
-		if (scope === "lessons-incremental" && ownerUserId) {
+		if (scope === "lessons-incremental") {
+			if (!ownerUserId) return { status: "skipped", reason: "missing_owner" };
+
 			const result = await distillOwnerIncrementally(
 				steps,
 				db,

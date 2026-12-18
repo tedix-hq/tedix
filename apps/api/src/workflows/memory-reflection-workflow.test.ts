@@ -27,9 +27,36 @@ import {
 
 import {
 	lessonDistillationInstanceId,
+	MemoryReflectionWorkflow,
 	reconcileReflectedMemory,
 	reflectionAutoLinkScope,
 } from "./memory-reflection-workflow";
+
+it("skips ownerless incremental reflection without starting any steps", async () => {
+	const workflow = new MemoryReflectionWorkflow(
+		{} as ExecutionContext,
+		{
+			DB: {} as D1Database,
+		} as CloudflareEnv,
+	);
+	const step = {
+		do: vi.fn(() => {
+			throw new Error("Unexpected reflection step");
+		}),
+	};
+
+	const result = await workflow.run(
+		{
+			instanceId: "lessons-inc-org-1",
+			timestamp: new Date(),
+			payload: { organizationId: "org-1", scope: "lessons-incremental" },
+		},
+		step as unknown as WorkflowStep,
+	);
+
+	expect(step.do).not.toHaveBeenCalled();
+	expect(result).toEqual({ status: "skipped", reason: "missing_owner" });
+});
 
 it("derives distinct, stable lesson IDs for maximum-length reflection IDs", async () => {
 	const prefix = "reflect-compaction-".padEnd(99, "a");
