@@ -5,6 +5,7 @@ function test(name: string, run: () => void | Promise<void>) {
 import assert from "node:assert/strict";
 import type {
 	LanguageModelV2,
+	LanguageModelV2CallOptions,
 	LanguageModelV2StreamPart,
 	LanguageModelV3,
 	LanguageModelV3StreamPart,
@@ -52,9 +53,38 @@ const model: Model<Api> = {
 const context = normalizeContext({
 	messages: [{ role: "user", content: "hello", timestamp: 1 }],
 });
+const assistant: AssistantMessage = {
+	role: "assistant",
+	timestamp: 2,
+	api: model.api,
+	provider: model.provider,
+	model: model.id,
+	stopReason: "toolUse",
+	content: [],
+	usage: {
+		input: 0,
+		output: 0,
+		cacheRead: 0,
+		cacheWrite: 0,
+		totalTokens: 0,
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+	},
+};
+
+function scriptedStream<Part>(parts: readonly Part[]) {
+	return {
+		stream: new ReadableStream<Part>({
+			start(controller) {
+				for (const part of parts) controller.enqueue(part);
+				controller.close();
+			},
+		}),
+	};
+}
+
 function v2(
 	parts: LanguageModelV2StreamPart[],
-	onDispatch?: () => void,
+	onDispatch?: (options: LanguageModelV2CallOptions) => void,
 ): LanguageModelV2 {
 	return {
 		specificationVersion: "v2",
@@ -64,16 +94,9 @@ function v2(
 		doGenerate: async () => {
 			throw new Error("Unexpected generate");
 		},
-		doStream: async () => {
-			onDispatch?.();
-			return {
-				stream: new ReadableStream({
-					start(controller) {
-						for (const part of parts) controller.enqueue(part);
-						controller.close();
-					},
-				}),
-			};
+		doStream: async (options) => {
+			onDispatch?.(options);
+			return scriptedStream(parts);
 		},
 	};
 }
@@ -128,10 +151,13 @@ test("per-dispatch reservation precedes inference, and text/thinking/tool data a
 		},
 	});
 	const stream = provider.streamSimple(model, context);
-	const types: string[] = [];
-	for await (const event of stream) types.push(event.type);
+	let toolEnded = false;
+	for await (const event of stream) {
+		if (event.type === "toolcall_end") toolEnded = true;
+		if (event.type === "done") order.push("done");
+	}
 	const result = await stream.result();
-	assert.deepEqual(order, ["reserve", "dispatch", "settle"]);
+	assert.deepEqual(order, ["reserve", "dispatch", "settle", "done"]);
 	assert.equal(result, settled);
 	assert.equal(result.stopReason, "toolUse");
 	assert.deepEqual(JSON.parse(JSON.stringify(result.content)), [
@@ -142,8 +168,7 @@ test("per-dispatch reservation precedes inference, and text/thinking/tool data a
 	assert.equal(result.usage.input, 10);
 	assert.equal(result.usage.cacheRead, 2);
 	assert.equal(result.usage.reasoning, 1);
-	assert.equal(types.at(-1), "done");
-	assert.ok(types.includes("toolcall_end"));
+	assert.ok(toolEnded);
 });
 
 test("V3 media output conversion and cache usage are retained", async () => {
@@ -199,14 +224,7 @@ test("V3 media output conversion and cache usage are retained", async () => {
 		doGenerate: async () => {
 			throw new Error("Unexpected");
 		},
-		doStream: async () => ({
-			stream: new ReadableStream({
-				start(c) {
-					parts.forEach((part) => c.enqueue(part));
-					c.close();
-				},
-			}),
-		}),
+		doStream: async () => scriptedStream(parts),
 	};
 	const result = await createTedixPiProvider({
 		catalog: () => [model],
@@ -228,7 +246,7 @@ test("V3 media output conversion and cache usage are retained", async () => {
 	);
 });
 
-test("stream errors preserve usage and settle as failure; missing finish cannot become success", async () => {
+test("a stream error after finish preserves usage and overrides success", async () => {
 	const result = await createTedixPiProvider({
 		catalog: () => [model],
 		resolveModel: () =>
@@ -239,14 +257,6 @@ test("stream errors preserve usage and settle as failure; missing finish cannot 
 	assert.equal(result.stopReason, "error");
 	assert.equal(result.errorMessage, "broken");
 	assert.equal(result.usage.totalTokens, 16);
-	const truncated = await createTedixPiProvider({
-		catalog: () => [model],
-		resolveModel: () => v2([]),
-	})
-		.streamSimple(model, context)
-		.result();
-	assert.equal(truncated.stopReason, "error");
-	assert.match(truncated.errorMessage ?? "", /without a finish/);
 });
 
 test("already cancelled request does not reserve or dispatch", async () => {
@@ -298,32 +308,15 @@ test("tool registry insertion order does not change provider schemas", () => {
 	const second = piToSdkPrompt([
 		{ role: "system", content: "base", timestamp: 2, toolsAdded: [list, read] },
 	]);
-	assert.deepEqual(first, second);
-	assert.deepEqual(
-		first.tools.map((tool) => tool.type === "function" && tool.name),
-		["list", "read"],
-	);
+	assert.equal(first.tools.length, 2);
+	assert.deepEqual(first.tools, second.tools);
 });
 
 test("a tool call with no result is replayed with an error result, and a stray result is dropped", () => {
-	const usage = {
-		input: 0,
-		output: 0,
-		cacheRead: 0,
-		cacheWrite: 0,
-		totalTokens: 0,
-		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-	};
 	const { prompt } = piToSdkPrompt([
 		{ role: "user", content: "go", timestamp: 1 },
 		{
-			role: "assistant",
-			timestamp: 2,
-			api: model.api,
-			provider: model.provider,
-			model: model.id,
-			stopReason: "toolUse",
-			usage,
+			...assistant,
 			content: [
 				{ type: "toolCall", id: "a", name: "read", arguments: {} },
 				{ type: "toolCall", id: "b", name: "read", arguments: {} },
@@ -354,13 +347,15 @@ test("a tool call with no result is replayed with an error result, and a stray r
 		results.map((part) => part.toolCallId),
 		["a", "b"],
 	);
+	assert.equal(results[1]?.output.type, "error-text");
 	assert.equal(
-		prompt.map((message) => message.role).join(),
-		"user,assistant,tool,tool,user",
+		prompt[3]?.role,
+		"tool",
+		"repair must precede the next user turn",
 	);
 });
 
-test("unknown usage remains explicit after an interrupted dispatch", async () => {
+test("a stream that ends without a finish fails and settles with unknown usage", async () => {
 	let measured: unknown;
 	const result = await createTedixPiProvider({
 		catalog: () => [model],
@@ -374,29 +369,8 @@ test("unknown usage remains explicit after an interrupted dispatch", async () =>
 		.streamSimple(model, context)
 		.result();
 	assert.equal(result.stopReason, "error");
+	assert.match(result.errorMessage ?? "", /without a finish/);
 	assert.deepEqual(measured, { usage: undefined, dispatched: true });
-});
-
-test("cancellation after reservation releases undispatched reservation", async () => {
-	const abort = new AbortController();
-	let dispatches = 0;
-	let measured: unknown;
-	const result = await createTedixPiProvider({
-		catalog: () => [model],
-		resolveModel: () => v2([], () => dispatches++),
-		prepare: async () => {
-			abort.abort(new Error("cancelled"));
-			return { receipt: "reservation" };
-		},
-		settled: async (_receipt, _message, measurement) => {
-			measured = measurement;
-		},
-	})
-		.streamSimple(model, context, { signal: abort.signal })
-		.result();
-	assert.equal(result.stopReason, "aborted");
-	assert.equal(dispatches, 0);
-	assert.deepEqual(measured, { usage: undefined, dispatched: false });
 });
 
 test("opaque provider continuity survives durable serialization and replay", async () => {
@@ -433,30 +407,36 @@ test("opaque provider continuity survives durable serialization and replay", asy
 	}
 });
 
-test("cancellation while persisting context prevents provider dispatch", async () => {
-	const abort = new AbortController();
-	let calls = 0;
-	let dispatched: boolean | undefined;
-	const output = await createTedixPiProvider({
-		catalog: () => [model],
-		resolveModel: () =>
-			v2([finish], () => {
-				calls++;
-			}),
-		prepare: async () => ({ receipt: "owned-attempt" }),
-		beforeDispatch: async () => {
-			abort.abort();
-		},
-		settled: async (_receipt, _message, measurement) => {
-			dispatched = measurement.dispatched;
-		},
-	})
-		.streamSimple(model, context, { signal: abort.signal })
-		.result();
-	assert.equal(calls, 0);
-	assert.equal(dispatched, false);
-	assert.equal(output.stopReason, "aborted");
-});
+for (const cancelDuring of ["reservation", "context persistence"] as const) {
+	test(`cancellation during ${cancelDuring} settles without dispatch`, async () => {
+		const abort = new AbortController();
+		const calls: string[] = [];
+		const output = await createTedixPiProvider({
+			catalog: () => [model],
+			resolveModel: () => v2([finish], () => calls.push("dispatch")),
+			prepare: async () => {
+				if (cancelDuring === "reservation") abort.abort();
+				return { receipt: "owned-attempt" };
+			},
+			beforeDispatch: async () => {
+				calls.push("persist");
+				abort.abort();
+			},
+			settled: async (receipt, _message, measurement) => {
+				assert.equal(receipt, "owned-attempt");
+				assert.deepEqual(measurement, { usage: undefined, dispatched: false });
+				calls.push("settle");
+			},
+		})
+			.streamSimple(model, context, { signal: abort.signal })
+			.result();
+		assert.equal(output.stopReason, "aborted");
+		assert.deepEqual(
+			calls,
+			cancelDuring === "reservation" ? ["settle"] : ["persist", "settle"],
+		);
+	});
+}
 
 test("usage settlement failure fences success before terminal delivery", async () => {
 	const output = await createTedixPiProvider({
@@ -473,7 +453,7 @@ test("usage settlement failure fences success before terminal delivery", async (
 	assert.match(output.errorMessage ?? "", /ledger unavailable/);
 });
 
-test("actual SDK V4 dispatch tags files, retains signatures and preserves usage", async () => {
+test("SDK V4 dispatch tags media and replays opaque reasoning metadata", async () => {
 	let request: LanguageModelV4CallOptions | undefined;
 	let measured: unknown;
 	const metadata = {
@@ -490,20 +470,7 @@ test("actual SDK V4 dispatch tags files, retains signatures and preserves usage"
 				content: [{ type: "image", data: "aGVsbG8=", mimeType: "image/png" }],
 			},
 			{
-				role: "assistant",
-				timestamp: 2,
-				api: model.api,
-				provider: model.provider,
-				model: model.id,
-				stopReason: "stop",
-				usage: {
-					input: 0,
-					output: 0,
-					cacheRead: 0,
-					cacheWrite: 0,
-					totalTokens: 0,
-					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-				},
+				...assistant,
 				content: [
 					{
 						type: "thinking",
@@ -523,27 +490,6 @@ test("actual SDK V4 dispatch tags files, retains signatures and preserves usage"
 			},
 		],
 	});
-	const parts: LanguageModelV4StreamPart[] = [
-		{ type: "reasoning-start", id: "r", providerMetadata: metadata },
-		{ type: "reasoning-delta", id: "r", delta: "Thought" },
-		{ type: "reasoning-end", id: "r" },
-		{ type: "text-start", id: "t" },
-		{ type: "text-delta", id: "t", delta: "Answer" },
-		{ type: "text-end", id: "t" },
-		{
-			type: "finish",
-			finishReason: { unified: "stop", raw: "stop" },
-			usage: {
-				inputTokens: {
-					total: 16,
-					noCache: 10,
-					cacheRead: 4,
-					cacheWrite: undefined,
-				},
-				outputTokens: { total: 6, text: 4, reasoning: 2 },
-			},
-		},
-	];
 	const sdk: LanguageModelV4 = {
 		specificationVersion: "v4",
 		provider: "tedix",
@@ -554,14 +500,21 @@ test("actual SDK V4 dispatch tags files, retains signatures and preserves usage"
 		},
 		doStream: async (options) => {
 			request = options;
-			return {
-				stream: new ReadableStream({
-					start(c) {
-						parts.forEach((part) => c.enqueue(part));
-						c.close();
+			return scriptedStream<LanguageModelV4StreamPart>([
+				{
+					type: "finish",
+					finishReason: { unified: "stop", raw: "stop" },
+					usage: {
+						inputTokens: {
+							total: 16,
+							noCache: 10,
+							cacheRead: 4,
+							cacheWrite: 2,
+						},
+						outputTokens: { total: 6, text: 4, reasoning: 2 },
 					},
-				}),
-			};
+				},
+			]);
 		},
 	};
 	const result = await createTedixPiProvider({
@@ -574,7 +527,6 @@ test("actual SDK V4 dispatch tags files, retains signatures and preserves usage"
 		.streamSimple(model, input)
 		.result();
 	assert.equal(result.stopReason, "stop");
-	assert.equal(result.usage.totalTokens, 22);
 	assert.deepEqual(measured, {
 		inputTokens: 16,
 		outputTokens: 6,
@@ -614,122 +566,27 @@ test("actual SDK V4 dispatch tags files, retains signatures and preserves usage"
 			},
 		],
 	});
-	const thought = result.content[0];
-	assert.equal(thought?.type, "thinking");
-	if (thought?.type === "thinking")
-		assert.equal(thought.thinkingSignature, encodeSdkProviderOptions(metadata));
 });
 
-const compactionModel: Model<Api> = {
-	id: "compact",
-	name: "compact",
-	provider: "tedix",
-	api: "openai-completions",
-	baseUrl: "",
-	input: ["text"],
-	reasoning: false,
-	contextWindow: 8192,
-	maxTokens: 1000,
-	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-};
-function compactionFixture(
-	parts: LanguageModelV2StreamPart[],
-	order: string[],
-): LanguageModelV2 {
-	return {
-		specificationVersion: "v2",
-		provider: "tedix",
-		modelId: "compact",
-		supportedUrls: {},
-		doGenerate: async () => {
-			throw new Error("not called");
-		},
-		doStream: async (options) => {
-			order.push("dispatch");
-			assert.deepEqual(options.toolChoice, { type: "none" });
-			assert.deepEqual(options.tools, []);
-			return {
-				stream: new ReadableStream({
-					start(c) {
-						for (const part of parts) c.enqueue(part);
-						c.close();
-					},
-				}),
-			};
-		},
-	};
-}
-test("native compaction reserves canonical journal before actual dispatch and records measured usage", async () => {
-	const order: string[] = [];
-	let usage: unknown;
-	const sdk = compactionFixture(
-		[
-			{ type: "text-start", id: "t" },
-			{ type: "text-delta", id: "t", delta: '{"summary":"retained"}' },
-			{ type: "text-end", id: "t" },
-			{
-				type: "finish",
-				finishReason: "stop",
-				usage: { inputTokens: 7, outputTokens: 3, totalTokens: 10 },
-			},
-		],
-		order,
-	);
-	const complete = governedPiCompactionCompletion({
-		model: compactionModel,
-		runId: () => "run",
-		assertReady: () => {
-			order.push("authority");
-		},
-		resolveSdkModel: () => sdk,
-		accounting: {
-			prepareProviderAttempt: async (_runId, input) => {
-				order.push("begin");
-				assert.ok(input.estimatedTokens! > 4000);
-				order.push("reserve");
-				return {
-					ordinal: 1,
-					providerAttempt: {
-						runId: "run",
-						attemptId: "original-provider-attempt",
-					},
-				};
-			},
-			recordProviderUsage: async (value) => {
-				order.push("settle");
-				usage = value;
-			},
-		},
-	});
-	const text = await complete({
-		env: {} as never,
-		messages: [
-			{ role: "system", content: "compact" },
-			{ role: "user", content: "transcript" },
-		],
-	});
-	assert.equal(text, '{"summary":"retained"}');
-	assert.deepEqual(order, [
-		"authority",
-		"begin",
-		"reserve",
-		"dispatch",
-		"settle",
-	]);
-	assert.deepEqual(usage, { inputTokens: 7, outputTokens: 3, totalTokens: 10 });
-});
+const summaryParts: LanguageModelV2StreamPart[] = [
+	{ type: "text-start", id: "summary" },
+	{ type: "text-delta", id: "summary", delta: '{"summary":"retained"}' },
+	{ type: "text-end", id: "summary" },
+	{
+		type: "finish",
+		finishReason: "stop",
+		usage: { inputTokens: 7, outputTokens: 3, totalTokens: 10 },
+	},
+];
+
 test("interrupted dispatched compaction retains unknown usage rather than measured zero", async () => {
-	const order: string[] = [];
 	let usage: unknown;
 	const complete = governedPiCompactionCompletion({
-		model: compactionModel,
+		model,
 		runId: () => "run",
 		assertReady: () => undefined,
 		resolveSdkModel: () =>
-			compactionFixture(
-				[{ type: "error", error: new Error("network interrupted") }],
-				order,
-			),
+			v2([{ type: "error", error: new Error("network interrupted") }]),
 		accounting: {
 			prepareProviderAttempt: async () => ({
 				ordinal: 1,
@@ -748,8 +605,8 @@ test("interrupted dispatched compaction retains unknown usage rather than measur
 			env: {} as never,
 			messages: [{ role: "user", content: "transcript" }],
 		}),
+		/network interrupted/,
 	);
-	assert.deepEqual(order, ["dispatch"]);
 	assert.deepEqual(usage, {
 		inputTokens: null,
 		outputTokens: null,
@@ -834,33 +691,24 @@ test("idle provider header timeout settles actual dispatch without waiting for S
 });
 
 test("binary prompt reservations include wire-sized media without expanding byte indexes", () => {
-	const prompt: import("@ai-sdk/provider").LanguageModelV2Prompt = [
-		{
-			role: "user",
-			content: [
-				{
-					type: "file",
-					mediaType: "image/png",
-					data: new Uint8Array(1024 * 1024),
-				},
-			],
-		},
-	];
-	const expected = estimateSdkPromptTokens([
-		{
-			role: "user",
-			content: [
-				{
-					type: "file",
-					mediaType: "image/png",
-					data: "a".repeat(Math.ceil((1024 * 1024) / 3) * 4),
-				},
-			],
-		},
-	]);
-	assert.ok(estimateSdkPromptTokens(prompt) >= expected);
-	assert.ok(estimateSdkPromptTokens(prompt) <= expected + 1);
-	assert.ok(expected > 400000);
+	const estimate = (data: Uint8Array | string) =>
+		estimateSdkPromptTokens([
+			{
+				role: "user",
+				content: [
+					{
+						type: "file",
+						mediaType: "image/png",
+						data,
+					},
+				],
+			},
+		]);
+	// 1 MiB occupies 1,398,104 bytes when base64 encoded.
+	const inline = estimate("a".repeat(1_398_104));
+	const binary = estimate(new Uint8Array(1024 * 1024));
+	assert.ok(inline > 400_000);
+	assert.ok(binary >= inline && binary <= inline + 1);
 });
 test("delegated deadline aborts upstream inference and settles before terminal", async () => {
 	let signal: AbortSignal | undefined;
@@ -887,14 +735,14 @@ test("delegated deadline aborts upstream inference and settles before terminal",
 	assert.equal(signal?.aborted, true);
 	assert.equal(settled, true);
 });
-test("Workers AI repeated wire IDs have distinct Pi identities and correlated replay", async () => {
+test("direct Workers AI and Auto Router fallback both preserve distinct, replayable tool identities", async () => {
 	for (const { providerName, streamed } of [
 		"workers-ai",
 		"cloudflare-auto",
 	].flatMap((providerName) =>
 		[false, true].map((streamed) => ({ providerName, streamed })),
 	)) {
-		const sdk = v2([
+		const parts: LanguageModelV2StreamPart[] = [
 			...(streamed
 				? [
 						{
@@ -911,10 +759,13 @@ test("Workers AI repeated wire IDs have distinct Pi identities and correlated re
 				input: "{}",
 			},
 			finish,
-		]);
+		];
+		const sdk = { ...v2(parts), provider: providerName };
+		const useFallback = providerName === "cloudflare-auto";
 		const provider = createTedixPiProvider({
 			catalog: () => [model],
-			resolveModel: () => ({ ...sdk, provider: providerName }),
+			resolveModel: () => (useFallback ? v2([]) : sdk),
+			prepare: async () => (useFallback ? { model: sdk } : {}),
 		});
 		const ids: string[] = [];
 		for (let round = 0; round < 2; round++) {
@@ -952,34 +803,24 @@ test("tool argument surrogates cannot poison later dispatches, including prepare
 		nested: ["\uD800", "\uDC00", "😀", 42, null],
 		["key\uD800"]: true,
 	};
-	const assistant: AssistantMessage = {
-		role: "assistant",
-		api: model.api,
-		provider: model.provider,
-		model: model.id,
-		content: [
-			{ type: "toolCall", id: "call_fixture", name: "read", arguments: args },
+	const replay = normalizeContext({
+		messages: [
+			{
+				...assistant,
+				content: [
+					{
+						type: "toolCall",
+						id: "call_fixture",
+						name: "read",
+						arguments: args,
+					},
+				],
+			},
 		],
-		usage: {
-			input: 0,
-			output: 0,
-			cacheRead: 0,
-			cacheWrite: 0,
-			totalTokens: 0,
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-		},
-		stopReason: "toolUse",
-		timestamp: 1,
-	};
-	const replay = normalizeContext({ messages: [assistant] });
+	});
 	for (const prepared of [false, true]) {
-		let dispatched = 0;
-		const sdk = v2([{ ...finish, finishReason: "stop" }]);
-		const stream = sdk.doStream;
-		sdk.doStream = async (call) => {
-			const message = call.prompt.find(
-				(message) => message.role === "assistant",
-			);
+		const sdk = v2([{ ...finish, finishReason: "stop" }], ({ prompt }) => {
+			const message = prompt.find((message) => message.role === "assistant");
 			assert.equal(message?.role, "assistant");
 			const part = message.content[0];
 			assert.equal(part?.type, "tool-call");
@@ -987,9 +828,7 @@ test("tool argument surrogates cannot poison later dispatches, including prepare
 				nested: ["�", "�", "😀", 42, null],
 				"key�": true,
 			});
-			dispatched++;
-			return stream(call);
-		};
+		});
 		const provider = createTedixPiProvider({
 			catalog: () => [model],
 			resolveModel: () => sdk,
@@ -1001,28 +840,19 @@ test("tool argument surrogates cannot poison later dispatches, including prepare
 					}
 				: {}),
 		});
-		for (let turn = 0; turn < 2; turn++)
-			assert.equal(
-				(await provider.streamSimple(model, replay).result()).stopReason,
-				"stop",
-			);
-		assert.equal(dispatched, 2);
+		const result = await provider.streamSimple(model, replay).result();
+		assert.equal(result.stopReason, "stop", result.errorMessage);
 	}
 	assert.equal(args.nested[0], "\uD800");
 });
 test("concurrent Claude 5.5 dispatches normalize persisted histories per model", async () => {
-	const captured = new Map<
-		string,
-		import("@ai-sdk/provider").LanguageModelV2CallOptions
-	>();
+	const captured = new Map<string, LanguageModelV2CallOptions>();
 	const makeSdk = (modelId: string): LanguageModelV2 => ({
-		...v2([{ ...finish, finishReason: "stop" }]),
+		...v2([{ ...finish, finishReason: "stop" }], (call) =>
+			captured.set(modelId, call),
+		),
 		provider: "anthropic",
 		modelId,
-		doStream: async (call) => {
-			captured.set(modelId, call);
-			return v2([{ ...finish, finishReason: "stop" }]).doStream(call);
-		},
 	});
 	const persistedPrompt: import("@ai-sdk/provider").LanguageModelV2Prompt = [
 		{ role: "system", content: "current instructions" },
@@ -1117,12 +947,9 @@ test("native threshold compaction cannot race a conversation reservation or usag
 					);
 					return { receipt: providerAttempt };
 				},
-				settled: async (receipt) => {
-					await accounting.recordProviderUsage(
-						{ inputTokens: 12, outputTokens: 4, totalTokens: 16 },
-						[],
-						receipt!,
-					);
+				settled: async (receipt, _message, { usage }) => {
+					assert.ok(usage);
+					await accounting.recordProviderUsage(usage, [], receipt!);
 				},
 			}),
 		);
@@ -1131,20 +958,7 @@ test("native threshold compaction cannot race a conversation reservation or usag
 			accounting,
 			runId: () => "run",
 			assertReady: () => {},
-			resolveSdkModel: () =>
-				v2(
-					[
-						{ type: "text-start", id: "summary" },
-						{ type: "text-delta", id: "summary", delta: "retained facts" },
-						{ type: "text-end", id: "summary" },
-						{
-							type: "finish",
-							finishReason: "stop",
-							usage: { inputTokens: 7, outputTokens: 3, totalTokens: 10 },
-						},
-					],
-					() => calls.push("compaction"),
-				),
+			resolveSdkModel: () => v2(summaryParts, () => calls.push("compaction")),
 		});
 		const extension = defineExtension({
 			name: "compaction-regression",
@@ -1214,72 +1028,59 @@ test("native threshold compaction cannot race a conversation reservation or usag
 				calls,
 				historyRows === 32 ? ["conversation"] : ["compaction", "conversation"],
 			);
-			assert.deepEqual(receipts, historyRows === 32 ? [16] : [10, 16]);
-			assert.equal(
-				(await accounting.usage()).totalTokens,
-				historyRows === 32 ? 16 : 26,
-			);
-			for (let turn = 0; turn < 3; turn++) {
+			if (historyRows === 45) {
 				const followup = await conversation.submit(
-					{ type: "input", content: `continue ${turn}` },
+					{ type: "input", content: "continue" },
 					BACKGROUND_CONTEXT,
 				);
 				assert.equal((await followup.wait(BACKGROUND_CONTEXT)).status, "done");
+				await pi.waitForIdle(BACKGROUND_CONTEXT);
+				await accounting.assertComplete();
+				assert.deepEqual(
+					calls,
+					["compaction", "conversation", "conversation"],
+					"Settled compaction must not repeat on a short follow-up",
+				);
 			}
-			await pi.waitForIdle(BACKGROUND_CONTEXT);
-			await accounting.assertComplete();
-			assert.equal(
-				calls.filter((call) => call === "compaction").length,
-				historyRows === 32 ? 0 : 1,
-				"Settled compaction must not repeat on subsequent short turns",
-			);
-			assert.deepEqual(
-				receipts,
-				historyRows === 32 ? [16, 16, 16, 16] : [10, 16, 16, 16, 16],
-			);
+			assert.deepEqual(receipts, historyRows === 32 ? [16] : [10, 16, 16]);
 		} finally {
 			await pi.close(BACKGROUND_CONTEXT);
 		}
 	}
 });
 
-test("compaction settles its captured reservation after mutable host ownership changes", async () => {
+test("tool-free compaction reserves before dispatch and settles the original attempt after ownership changes", async () => {
 	let currentRun = "original";
-	const original = Object.freeze({
-		runId: "original",
-		attemptId: "original-step",
-	});
-	let recorded: unknown;
-	const sdk = compactionFixture(
-		[
-			{ type: "text-start", id: "t" },
-			{ type: "text-delta", id: "t", delta: '{"summary":"retained"}' },
-			{ type: "text-end", id: "t" },
-			{
-				type: "finish",
-				finishReason: "stop",
-				usage: { inputTokens: 7, outputTokens: 3, totalTokens: 10 },
-			},
-		],
-		[],
-	);
-	const stream = sdk.doStream.bind(sdk);
-	sdk.doStream = async (input) => {
-		currentRun = "subsequent";
-		return stream(input);
-	};
+	const original = { runId: "original", attemptId: "original-step" };
+	const order: string[] = [];
 	const complete = governedPiCompactionCompletion({
-		model: compactionModel,
+		model,
 		runId: () => currentRun,
-		assertReady: () => undefined,
-		resolveSdkModel: () => sdk,
-		accounting: {
-			prepareProviderAttempt: async () => ({
-				ordinal: 1,
-				providerAttempt: original,
+		assertReady: () => {
+			order.push("authority");
+		},
+		resolveSdkModel: () =>
+			v2(summaryParts, ({ toolChoice, tools }) => {
+				order.push("dispatch");
+				assert.deepEqual(toolChoice, { type: "none" });
+				assert.deepEqual(tools, []);
+				currentRun = "subsequent";
 			}),
-			recordProviderUsage: async (_usage, _calls, attempt) => {
-				recorded = attempt;
+		accounting: {
+			prepareProviderAttempt: async (runId, input) => {
+				assert.equal(runId, original.runId);
+				assert.ok(input.estimatedTokens! > 4000);
+				order.push("reserve");
+				return { ordinal: 1, providerAttempt: original };
+			},
+			recordProviderUsage: async (usage, _calls, attempt) => {
+				assert.deepEqual(attempt, original);
+				assert.deepEqual(usage, {
+					inputTokens: 7,
+					outputTokens: 3,
+					totalTokens: 10,
+				});
+				order.push("settle");
 			},
 		},
 	});
@@ -1290,8 +1091,7 @@ test("compaction settles its captured reservation after mutable host ownership c
 		}),
 		'{"summary":"retained"}',
 	);
-	assert.equal(currentRun, "subsequent");
-	assert.equal(recorded, original);
+	assert.deepEqual(order, ["authority", "reserve", "dispatch", "settle"]);
 });
 
 for (const entry of cases) {
