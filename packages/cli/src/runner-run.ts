@@ -146,6 +146,7 @@ export async function prepareAndRun(
 					phase: "admitted" as const,
 					admissionState: "admitted" as const,
 					attemptId: adopted.attemptId,
+					sharedAccountSlot: adopted.sharedAccountSlot,
 					sessionRecovery: adopted.sessionRecovery,
 					firstTurnPending: adopted.firstTurnPending,
 					session: adopted.session,

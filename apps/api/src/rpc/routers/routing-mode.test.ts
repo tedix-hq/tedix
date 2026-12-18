@@ -235,7 +235,7 @@ it("layers the default route and route preferences and reads older profiles", as
 	member.mockResolvedValue({ status: "active", role: "owner" });
 	await client().setProfile({
 		scope: "organization",
-		patch: { defaultRoute: codex },
+		patch: { defaultRoute: codex, routes: [{ ...codex, enabled: false }] },
 	});
 	// Agents call the read with {}; that reads the organization's profile.
 	expect((await client().getProfile({})).effective.defaultRoute).toEqual(codex);
@@ -258,9 +258,15 @@ it("layers the default route and route preferences and reads older profiles", as
 	});
 	expect(
 		await resolveRoutingProfileFor(db, "org-a", "project-a", "person"),
-	).toEqual({ defaultRoute: claude, routes: [{ ...codex, enabled: true }] });
+	).toEqual({
+		profile: { defaultRoute: claude, routes: [{ ...codex, enabled: true }] },
+		organizationProfile: {
+			defaultRoute: codex,
+			routes: [{ ...codex, enabled: false }],
+		},
+	});
 	expect(
-		await resolveRoutingProfileFor(db, "org-a", "project-a", null),
+		(await resolveRoutingProfileFor(db, "org-a", "project-a", null)).profile,
 	).toEqual({ defaultRoute: codex, routes: [{ ...codex, enabled: false }] });
 
 	const reset = await client().setProfile({
@@ -271,7 +277,8 @@ it("layers the default route and route preferences and reads older profiles", as
 	expect(reset.patch).toBeNull();
 	expect(reset.effective).toEqual(reset.inherited);
 	expect(
-		await resolveRoutingProfileFor(db, "org-b", "project-a", "person"),
+		(await resolveRoutingProfileFor(db, "org-b", "project-a", "person"))
+			.profile,
 	).toEqual({ defaultRoute: null, routes: [] });
 });
 

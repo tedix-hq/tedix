@@ -1218,8 +1218,11 @@ Local runners ask Clef with allowance pacing. The runner forecasts each
 Claude and ChatGPT window to its reset from the plan's own readings, which
 include interactive use as well as runner Attempts. It spreads the allowance
 left above the reserve over the days left, so a quiet day leaves a larger
-share for the next one. The reserve tapers to the near-limit floor in the last
-`paceTaperHours` (30 by default). A window admits another run only while the
+share for the next one. Set `paceReservePercent` to keep a minimum share
+available for interactive use. Use `paceReservePercentByOwner` to raise that
+minimum for Work assigned to a particular person as accountable owner.
+Allowance above the minimum can be released in the last `paceTaperHours`
+(30 by default). A window admits another run only while the
 forecast for today plus the measured use of one Attempt on that route still
 fits today's share. A model's own window, such as `Weekly · Fable`, limits
 only that model, and the plan's shared window still applies. Among routes
@@ -1233,14 +1236,24 @@ this order:
    more room left today wins.
 3. Azure or Bedrock credits whose reported balance covers the run's expected
    cost: an available provider credit pool, or `startupCredits` after
-   today's spend. Credits within their
-   daily pace come before credits ahead of it. Among these, the lowest
+   today's spend. Replace a shared `t3/opencode` entry with separate entries
+   for the providers that have credits, such as `t3/opencode/azure` or
+   `t3/opencode/amazon-bedrock`. Until you remove the shared entry, routes
+   without their own entry wait.
+   Clef prefers pools projected to last until expiry over pools projected
+   to run out early. Among these, the lowest
    expected cost per landed Work wins; routes within 20% of that cost compete
    on measured run time.
 4. A subscription route that is ahead of pace.
 5. A metered route without a reported credit balance that covers the run.
 6. A subscription route that is exhausted, or whose reading is older than
    30 minutes or missing. None of these count as spare allowance.
+
+When two routes sign in to the same account on a machine, name the account
+in `sharedAccountSlots` and list both routes. For example, a `bedrock` entry
+with `routes` set to `["opencode/amazon-bedrock", "t3/opencode/amazon-bedrock"]`
+and `maxRunning` set to `1` lets only one of them run at a time per organization
+on that machine. Use the same entry on runners that share the account.
 
 For general Work, this means Clef uses paced subscriptions first, then verified
 credits on eligible routes. If neither is available, it can still use spendable

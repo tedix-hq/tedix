@@ -12,7 +12,13 @@ import {
 	routeAllowance,
 	windowAppliesToModel,
 } from "./allowance-forecast";
-import type { BudgetSnapshot } from "./scheduler-pacing";
+import {
+	type BudgetSnapshot,
+	routingPolicyForOwner,
+	startupCreditKey,
+	weeklyPace,
+} from "./scheduler-pacing";
+import { defaultRoutingPolicy } from "./lane-routing";
 
 const HOUR = 3_600_000;
 const now = Date.parse("2026-12-17T00:00:00Z");
@@ -57,7 +63,53 @@ function reading(
 const weekly = (budget: BudgetSnapshot) =>
 	forecastWindows(policy, "claudeAgent", budget, now, "t3")[0]!;
 
+it("uses separate startup-credit keys for Azure and Bedrock on the same host", () => {
+	expect(startupCreditKey("t3", "opencode/azure/gpt-6.2-sol")).toBe(
+		"t3/opencode/azure",
+	);
+	expect(
+		startupCreditKey(
+			"t3",
+			"opencode/amazon-bedrock/us.anthropic.claude-opus-5-5",
+		),
+	).toBe("t3/opencode/amazon-bedrock");
+	expect(startupCreditKey("opencode", "azure/gpt-6.2-sol")).toBe(
+		"opencode/azure",
+	);
+	expect(startupCreditKey("t3", "codex/gpt-6.2-sol")).toBe("t3/codex");
+	expect(startupCreditKey("t3", "legacy-model")).toBeUndefined();
+});
+
 describe("subscription allowance forecast", () => {
+	it("keeps a configured reserve at reset even when recent interactive use is low", () => {
+		const tenantPolicy = {
+			...defaultRoutingPolicy,
+			...policy,
+			paceReservePercent: { claudeAgent: 25 },
+			paceReservePercentByOwner: {
+				"owner-a": { claudeAgent: 35 },
+				"owner-b": { claudeAgent: 10 },
+			},
+		};
+		const ownerPolicy = routingPolicyForOwner(tenantPolicy, "owner-a");
+		expect(
+			routingPolicyForOwner(tenantPolicy, "owner-b").paceReservePercent,
+		).toEqual({ claudeAgent: 25 });
+		expect(routingPolicyForOwner(tenantPolicy, null)).toBe(tenantPolicy);
+		const budget = {
+			...reading(63, 0.5),
+			subscriptionUse: { asOf: now, interactivePercent: 2, runnerPercent: 61 },
+		};
+		expect(
+			forecastWindows(ownerPolicy, "claudeAgent", budget, now)[0],
+		).toMatchObject({ reservePercent: 35, todaySharePercent: 2 });
+		expect(
+			weeklyPace(ownerPolicy, "claudeAgent", budget, now, "t3", [
+				{ percent: 3 },
+			]),
+		).toMatchObject({ reservePercent: 35, floorReached: true });
+	});
+
 	it("carries a quiet day's unused allowance forward", () => {
 		// Same demand, 1 point per hour over the last 6 hours, three days before reset.
 		const busy = weekly(reading(70, 3, { usedPercent: 64, hoursAgo: 6 }));

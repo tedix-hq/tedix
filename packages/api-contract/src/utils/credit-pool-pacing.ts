@@ -4,6 +4,7 @@ import type {
 } from "../schemas/runner-providers";
 
 const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
 
 export function creditBudgetWindow(period: "day" | "week", now: number) {
 	const day = Math.floor(now / DAY_MS);
@@ -52,6 +53,16 @@ export function creditPoolReading(
 				constraint = "ahead of budget";
 		}
 	}
+	const observedHours = balance
+		? (now - Date.parse(balance.asOf)) / HOUR_MS
+		: 0;
+	const runwayHours =
+		remainingUsd !== null &&
+		spend &&
+		spend.sinceBalanceUsd > 0 &&
+		observedHours >= 1
+			? (remainingUsd * observedHours) / spend.sinceBalanceUsd
+			: Infinity;
 	return {
 		id,
 		name,
@@ -62,6 +73,8 @@ export function creditPoolReading(
 		budget,
 		windowSpentUsd,
 		windowElapsed,
+		...(constraint === "available" &&
+			runwayHours < (Date.parse(expiresAt) - now) / HOUR_MS && { runwayHours }),
 		constraint,
 	};
 }

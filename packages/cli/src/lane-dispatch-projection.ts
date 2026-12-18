@@ -49,6 +49,7 @@ export type DispatchItem = Pick<
 	| "accountableOwnerType"
 	| "accountableOwnerId"
 > & {
+	orgId?: WorkItem["orgId"];
 	activeAttempt?: unknown;
 	/** Owner-granted retries; every `dispatchReadyOnly` list row carries it. */
 	attemptGrantCount: number;

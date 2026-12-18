@@ -24,6 +24,7 @@ export function readReceipt(path: string) {
 		attemptId?: string;
 		pid?: number;
 		machineReservation?: string;
+		sharedAccountSlot?: string;
 		routing?: { executor?: string };
 		session?: string;
 		itemId?: string;

@@ -68,6 +68,7 @@ export interface Receipt {
 	/** When the runner first recorded this Attempt's outcome for route health. */
 	routeHealthAt?: number;
 	machineReservation?: string;
+	sharedAccountSlot?: string;
 	firstTurnPending?: boolean;
 	pid?: number;
 	processIdentity?: string;

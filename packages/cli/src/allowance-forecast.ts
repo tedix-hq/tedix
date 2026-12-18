@@ -68,8 +68,8 @@ export function forecastWindows(
 	model?: string,
 	attemptSamples: readonly AttemptQuotaSample[] = [],
 ): AllowanceWindowForecast[] {
-	const { reserve } = paceReserve(policy, id, budget, now);
-	const floor = nearLimitFor(policy, id, executor);
+	const { reserve, minimumReserve } = paceReserve(policy, id, budget, now);
+	const floor = Math.max(nearLimitFor(policy, id, executor), minimumReserve);
 	const taperHours = policy.paceTaperHours ?? 30;
 	const previous = budget.previousUsage;
 	const elapsed = previous

@@ -368,6 +368,7 @@ export async function normalizeToolCandidates({
 				provider: provider ?? null,
 				creditPool,
 				pace,
+				...(tool.load && { runnerLoad: tool.load.running + tool.load.waiting }),
 				...(allowance ? { allowance } : {}),
 				...(unitCost !== undefined ? { unitCost } : {}),
 				...(orgPricing?.basis === "subscription_share" || subscription

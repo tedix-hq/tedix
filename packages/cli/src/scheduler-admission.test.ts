@@ -63,6 +63,38 @@ it("holds new runs below the disk floor and admits them when space recovers", ()
 	reserved.release?.();
 });
 
+it("shares one account slot across harnesses without combining tenants", () => {
+	const { directory, options, guard } = fixture(4);
+	const otherGuard = machineAdmission(options);
+	const firstPath = join(directory, "direct.json");
+	const first = guard.reserve(firstPath);
+	const waiting = otherGuard.reserve(join(directory, "hosted.json"));
+	const separate = guard.reserve(join(directory, "other-tenant.json"));
+	const shared = { name: "account", key: '["org-a","account"]', cap: 1 };
+	expect(first.claimExecutor?.("direct", undefined, shared)).toBeNull();
+	expect(waiting.claimExecutor?.("hosted", undefined, shared)).toContain("1/1");
+	expect(
+		separate.claimExecutor?.("hosted", undefined, {
+			...shared,
+			key: '["org-b","account"]',
+		}),
+	).toBeNull();
+	writeFileSync(
+		firstPath,
+		JSON.stringify({
+			phase: "running",
+			attemptId: "live",
+			sharedAccountSlot: shared.key,
+		}),
+	);
+	first.release?.();
+	expect(waiting.claimExecutor?.("hosted", undefined, shared)).toContain("1/1");
+	writeFileSync(firstPath, JSON.stringify({ phase: "settled" }));
+	expect(waiting.claimExecutor?.("hosted", undefined, shared)).toBeNull();
+	waiting.release?.();
+	separate.release?.();
+});
+
 it("samples memory without the lock and counts a reservation made during sampling", () => {
 	const { directory, options, guard } = fixture(1);
 	const checking = machineAdmission({

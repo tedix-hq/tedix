@@ -273,25 +273,41 @@ export const tediSlugSchema = z
 	.string()
 	.trim()
 	.regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+const reserveByProvider = z.record(
+	z.string().trim().min(1).max(64),
+	z.number().min(0).max(100),
+);
 const routingPolicyFields = z.strictObject({
 	version: z.literal(1),
 	nearLimitPercent: z.number().min(0).max(100),
 	nearLimitPercentByExecutor: z
 		.record(z.string().trim().min(1).max(80), z.number().min(0).max(100))
 		.optional(),
-	/** Weekly reserve by executor or provider ID. Zero turns pacing off. */
-	paceReservePercent: z
-		.record(z.string().trim().min(1).max(64), z.number().min(0).max(100))
+	/** Minimum weekly reserve by executor or provider ID. Zero turns pacing off. */
+	paceReservePercent: reserveByProvider.optional(),
+	/** Additional reserve floors keyed by the Work's accountable user. */
+	paceReservePercentByOwner: z
+		.record(z.string().trim().min(1).max(128), reserveByProvider)
 		.optional(),
 	paceLeadPercent: z.number().min(0).max(100).optional(),
 	paceTaperHours: z.number().min(0).max(168).optional(),
-	/** Remaining startup credits by executor/provider (or unqualified executor). */
+	/** Remaining startup credits by executor/provider, e.g. t3/opencode/azure. */
 	startupCredits: z
 		.record(
 			z.string().trim().min(1).max(200),
 			z.strictObject({
 				balanceUsd: z.number().nonnegative(),
 				expiresAt: z.union([z.iso.date(), z.iso.datetime({ offset: true })]),
+			}),
+		)
+		.optional(),
+	/** Routes explicitly using the same account on one runner machine. */
+	sharedAccountSlots: z
+		.record(
+			tediSlugSchema.max(64),
+			z.strictObject({
+				routes: z.array(z.string().trim().min(1).max(200)).min(1).max(32),
+				maxRunning: z.number().int().min(1).max(100),
 			}),
 		)
 		.optional(),
@@ -440,6 +456,18 @@ function validateRoutingPolicy(
 		Partial<Pick<RoutingPolicyFields, "budgetFiles">>,
 	context: z.RefinementCtx,
 ) {
+	const accountRoutes = new Set<string>();
+	for (const [name, pool] of Object.entries(policy.sharedAccountSlots ?? {})) {
+		for (const route of pool.routes) {
+			if (accountRoutes.has(route))
+				context.addIssue({
+					code: "custom",
+					path: ["sharedAccountSlots", name, "routes"],
+					message: `Route ${route} can use only one shared account`,
+				});
+			accountRoutes.add(route);
+		}
+	}
 	const requireDefinition = (id: string, path: (string | number)[]) => {
 		if (
 			ConfiguredLocalExecutorSchema.safeParse(id).success &&

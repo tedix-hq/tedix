@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { creditPoolReading } from "./credit-pool-pacing";
 import type { ChoiceAllowance } from "./routing-allowance";
 import {
 	pickRoute,
@@ -112,6 +113,70 @@ function choose(
 }
 
 describe("allowance pacing", () => {
+	it("keeps an organization-wide route switch-off in an owner or project profile", () => {
+		const route = { tool: "t3", model: null, effort: null };
+		const pick = choose([azure()], [], {
+			profile: { defaultRoute: route, routes: [{ ...route, enabled: true }] },
+			organizationProfile: {
+				defaultRoute: null,
+				routes: [{ ...route, enabled: false }],
+			},
+		});
+		expect(pick.chosen).toBeNull();
+		expect(pick.summary).toContain("Disabled by routing profile");
+	});
+
+	it("prefers credits projected to last without treating short runway as a hard hold", () => {
+		const now = Date.parse("2026-12-16T12:00:00Z");
+		const pool = {
+			originalUsd: 100,
+			expiresAt: "2026-12-31T00:00:00Z",
+			balance: { asOf: "2026-12-16T06:00:00Z", remainingUsd: 100 },
+		};
+		const bedrockRoute = {
+			...bedrock(),
+			creditPool: creditPoolReading("bedrock", "Bedrock", pool, now, {
+				sinceBalanceUsd: 25,
+				inWindowUsd: 0,
+			}),
+		};
+		const azureRoute = {
+			...azure(),
+			creditPool: creditPoolReading("azure", "Azure", pool, now, {
+				sinceBalanceUsd: 0,
+				inWindowUsd: 0,
+			}),
+		};
+		expect(choose([bedrockRoute, azureRoute], [], { now }).chosen).toBe(
+			"azure-astra",
+		);
+		const only = choose([bedrockRoute], [], { now });
+		expect(only.chosen).toBe("bedrock-opus");
+		expect(only.summary).toContain(
+			"about 18.0 hours at the recorded spend rate",
+		);
+	});
+
+	it("breaks equal measured choices using reported runner load", () => {
+		const routes = [
+			{ ...bedrock(), runnerLoad: 4 },
+			{ ...azure(), unitCost: 1.06, runnerLoad: 1 },
+		];
+		const score = choose(routes);
+		expect(score.chosen).toBe("azure-astra");
+		expect(score.summary).toContain("This runner reports 1 running or waiting");
+		const preferred = choose(routes, [], {
+			profile: {
+				defaultRoute: { tool: "t3", model: bedrock().model, effort: null },
+				routes: [],
+			},
+		});
+		expect(preferred.chosen).toBe("bedrock-opus");
+		expect(preferred.summary).toContain(
+			"Matches this Work's configured default route",
+		);
+	});
+
 	it("uses subscription allowance within today's pace before credits listed first", () => {
 		const score = choose([bedrock(), azure(), opus(plan("within_pace"))]);
 		expect(score.chosen).toBe("plan-opus");

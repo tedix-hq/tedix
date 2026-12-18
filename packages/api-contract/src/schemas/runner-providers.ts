@@ -348,6 +348,8 @@ export const creditPoolReadingSchema = z.object({
 	budget: providerCreditPoolSchema.shape.budget,
 	windowSpentUsd: z.number().nonnegative().nullable(),
 	windowElapsed: z.number().min(0).max(1).nullable(),
+	/** Present when recorded spend projects that the pool will run dry before expiry. */
+	runwayHours: z.number().nonnegative().optional(),
 	constraint: z.enum([
 		"missing balance",
 		"future balance",

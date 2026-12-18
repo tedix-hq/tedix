@@ -398,14 +398,24 @@ export function evaluatePlacementCandidate(
 		};
 	}
 	const creditKey = startupCreditKey(route.executor, model);
-	const credit = policy.startupCredits?.[creditKey];
-	const creditPace = credit
-		? startupCreditPace(
-				credit,
-				options?.creditDailySpendUsd?.get(creditKey),
-				now,
-			)
+	const credit = creditKey ? policy.startupCredits?.[creditKey] : undefined;
+	const legacyCreditKey = providerId?.includes("/")
+		? `${route.executor}/${providerId.split("/", 1)[0]}`
 		: undefined;
+	if (!credit && legacyCreditKey && policy.startupCredits?.[legacyCreditKey]) {
+		return {
+			reason: `${legacyCreditKey}: replace the shared startup-credit entry with provider-specific entries such as ${creditKey}`,
+			capacityPaused: true,
+		};
+	}
+	const creditPace =
+		credit && creditKey
+			? startupCreditPace(
+					credit,
+					options?.creditDailySpendUsd?.get(creditKey),
+					now,
+				)
+			: undefined;
 	if (creditPace?.exhausted) {
 		return {
 			reason: `${creditKey}: startup credits ${creditPace.expiresAt <= now ? "expired" : "are exhausted"}`,

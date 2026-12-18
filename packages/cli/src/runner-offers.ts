@@ -29,6 +29,7 @@ import { routeLocalWork } from "./scheduler-placement";
 import {
 	weeklyPace,
 	freshWeeklySubscriptionUse,
+	routingPolicyForOwner,
 	startupCreditKey,
 	type BudgetSnapshot,
 } from "./scheduler-pacing";
@@ -181,7 +182,10 @@ export class RunnerOffers {
 						this.host.deps.hasRepository(this.host.options.repo)),
 				keepsTool: keepsItsTool(item),
 			},
-			policy,
+			routingPolicyForOwner(
+				policy,
+				item.accountableOwnerType === "user" ? item.accountableOwnerId : null,
+			),
 			availability,
 			this.host.budgets,
 			Date.now(),
@@ -305,6 +309,8 @@ export class RunnerOffers {
 				executor,
 				typeof model === "string" ? model : undefined,
 			);
+			if (!key || !Object.hasOwn(this.host.policy.startupCredits, key))
+				continue;
 			const costMicros = receiptCostMicros(receipt);
 			if (costMicros === undefined) continue;
 			const previous = this.creditDailySpendUsd.get(key) ?? 0;

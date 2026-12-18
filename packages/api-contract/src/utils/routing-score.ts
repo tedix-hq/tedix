@@ -79,6 +79,7 @@ export interface ScoringChoice {
 	};
 	/** The runner's allowance forecast; subscription routes without one count as missing. */
 	allowance?: ChoiceAllowance;
+	runnerLoad?: number;
 }
 
 /** Recorded results for one tool, model and effort on a kind of Work. */
@@ -370,6 +371,8 @@ export function pickRoute(input: {
 	title?: string;
 	now?: number;
 	profile?: RoutingProfile;
+	/** Project and owner preferences cannot revive routes the organization turned off. */
+	organizationProfile?: RoutingProfile;
 	/** The organization's providers, which say how a route's provider is named. */
 	providers: RunnerProviders;
 	/** Calibration offsets for this kind of Work, keyed by `routeLabel`. */
@@ -413,12 +416,15 @@ export function pickRoute(input: {
 				past.provider === null)
 		);
 	};
-	const runnable = input.choices.filter((choice) =>
-		routeEnabled(profile, choice),
-	);
-	const disabled = input.choices.filter(
-		(choice) => !routeEnabled(profile, choice),
-	);
+	const runnable: ScoringChoice[] = [];
+	const disabled: ScoringChoice[] = [];
+	for (const choice of input.choices) {
+		const allowed =
+			routeEnabled(profile, choice) &&
+			(!input.organizationProfile ||
+				routeEnabled(input.organizationProfile, choice));
+		(allowed ? runnable : disabled).push(choice);
+	}
 	const seed = input.seed ?? input.title ?? "";
 	const now = input.now ?? Date.now();
 	const recentPicks = input.recentPicks;
@@ -600,6 +606,7 @@ export function pickRoute(input: {
 					shareReason(choice, recentPicks, profile.maxRouteShare)),
 			familyAttempts: family?.attempts ?? 0,
 			allowance: choice.allowance,
+			runnerLoad: choice.runnerLoad,
 		};
 	});
 	const runnableWithCredit = candidates.filter(
@@ -671,14 +678,18 @@ export function pickRoute(input: {
 		);
 	};
 	if (input.allowancePacing) {
-		const paced = allowancePick(runnableWithCredit, input.hardWork === true);
+		const paced = allowancePick(
+			runnableWithCredit,
+			input.hardWork === true,
+			profile.defaultRoute,
+		);
 		return {
 			basis: all.attempts ? "sampled" : "default_route",
 			chosen: paced.chosen,
 			fallback: null,
 			summary:
-				(creditHolds.length ? `${creditHolds.join(". ")}. ` : "") +
-				paced.summary,
+				paced.summary +
+				(creditHolds.length ? ` Held: ${creditHolds.join(". ")}.` : ""),
 			...paced.headroom,
 			choices,
 		};

@@ -563,12 +563,18 @@ export async function resolveRoutingProfileFor(
 	projectId: string | null,
 	ownerId: string | null,
 ) {
-	const layers = await readRoutingProfileLayers(
+	const [organization, ...layers] = await readRoutingProfileLayers(
 		db,
 		organizationId,
 		routingProfileScopes(organizationId, projectId, ownerId),
 	);
-	return layers.reduce(applyProfileLayer, DEFAULT_ROUTING_PROFILE);
+	const organizationProfile = organization
+		? applyProfileLayer(DEFAULT_ROUTING_PROFILE, organization)
+		: DEFAULT_ROUTING_PROFILE;
+	return {
+		profile: layers.reduce(applyProfileLayer, organizationProfile),
+		organizationProfile,
+	};
 }
 
 async function scopeForProfile(

@@ -1056,6 +1056,7 @@ it("offers Clef only the executors with a runner for a project that has its own 
 
 it("offers stored Bedrock routes and resumes the retained T3 thread", async () => {
 	const f = fixture(false);
+	f.item.orgId = "55555555-5555-4555-8555-555555555555";
 	const executor = "t3";
 	const sonnet = "opencode/amazon-bedrock/us.anthropic.claude-sonnet-5-5";
 	const azure = "opencode/azure/gpt-6-luna";
@@ -1072,6 +1073,12 @@ it("offers stored Bedrock routes and resumes the retained T3 thread", async () =
 				version: 1,
 				nearLimitPercent: 10,
 				signalMaxAgeMs: 300_000,
+				sharedAccountSlots: {
+					bedrock: {
+						routes: ["opencode/amazon-bedrock", "t3/opencode/amazon-bedrock"],
+						maxRunning: 1,
+					},
+				},
 				tools: {
 					[executor]: {
 						strengths: "Runs provider models",
@@ -1122,6 +1129,9 @@ it("offers stored Bedrock routes and resumes the retained T3 thread", async () =
 	await dispatcher.drain();
 	expect(f.control.t3Resume).toBe(threadId);
 	expect(f.control.admittedSession).toBe(`t3:${threadId}`);
+	expect(
+		JSON.parse(readFileSync(f.receiptPath, "utf8")).sharedAccountSlot,
+	).toBe(JSON.stringify([f.item.orgId, "bedrock"]));
 
 	expect(
 		f.control.toolChoices.map(({ allowancePacing, shadow, tools }) => ({

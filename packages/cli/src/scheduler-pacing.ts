@@ -1,8 +1,11 @@
 import type { RunnerPlanUsage } from "@tedix/api-contract/schemas/runner-plan-usage";
-import type {
-	LocalExecutor,
-	RoutingPolicy,
+import {
+	parseT3Model,
+	type LocalExecutor,
+	type RoutingPolicy,
 } from "@tedix/api-contract/schemas/runner-routing";
+import { t3ProviderKey } from "@tedix/api-contract/utils/routing-route";
+import { agentTraits } from "./agent-traits";
 import {
 	defaultPaceReservePercent,
 	defaultRoutingPolicy,
@@ -60,6 +63,15 @@ const FIVE_HOURS_MS = 5 * 60 * 60 * 1000;
 const WEEK_MS = 7 * DAY_MS;
 
 export function startupCreditKey(executor: string, model: string | undefined) {
+	if (agentTraits(executor).hostedMultiProvider) {
+		try {
+			const route = parseT3Model(model);
+			return `${executor}/${t3ProviderKey(route.provider, route.model)}`;
+		} catch {
+			// Older receipts without a valid hosted model cannot identify a pool.
+			return undefined;
+		}
+	}
 	const separator = model?.indexOf("/") ?? -1;
 	return model && separator > 0
 		? `${executor}/${model.slice(0, separator)}`
@@ -91,6 +103,19 @@ export interface WeeklySubscriptionUse {
 }
 
 export const subscriptionUseMaxAgeMs = 45 * 60_000;
+
+export function routingPolicyForOwner(
+	policy: RoutingPolicy,
+	ownerId: string | null,
+) {
+	const owners = policy.paceReservePercentByOwner;
+	if (!ownerId || !owners || !Object.hasOwn(owners, ownerId)) return policy;
+	const reserves = { ...policy.paceReservePercent };
+	for (const [provider, reserve] of Object.entries(owners[ownerId]!)) {
+		if (reserve > (reserves[provider] ?? 0)) reserves[provider] = reserve;
+	}
+	return { ...policy, paceReservePercent: reserves };
+}
 
 export interface WeeklyPace {
 	subscriptionUse?: WeeklySubscriptionUse;
@@ -199,7 +224,7 @@ export function weeklyPace(
 	executor = id,
 	attemptSamples: readonly AttemptQuotaSample[] = [],
 ): WeeklyPace | undefined {
-	const { reserve, windows, subscriptionUse } = pacedWindows(
+	const { reserve, minimumReserve, windows, subscriptionUse } = pacedWindows(
 		policy,
 		id,
 		budget,
@@ -220,7 +245,7 @@ export function weeklyPace(
 			? weeklyWindows(previous, now)
 			: [];
 	const taperHours = policy.paceTaperHours ?? 30;
-	const floor = nearLimitFor(policy, id, executor);
+	const floor = Math.max(nearLimitFor(policy, id, executor), minimumReserve);
 	const resetReserve = Math.max(
 		floor,
 		taperHours ? Math.min(reserve, 10) : reserve,
@@ -230,13 +255,11 @@ export function weeklyPace(
 	for (const reading of windows) {
 		const hoursLeft = (reading.resetAt - now) / HOUR_MS;
 		const elapsed = Math.max(0, 1 - hoursLeft / (WEEK_MS / HOUR_MS));
-		const reserveNow = Math.max(
-			floor,
-			taperHours
-				? Math.min(reserve, 10) +
-						Math.max(0, reserve - 10) * Math.min(1, hoursLeft / taperHours)
-				: reserve,
-		);
+		const reserveNow = taperHours
+			? resetReserve +
+				Math.max(0, reserve - resetReserve) *
+					Math.min(1, hoursLeft / taperHours)
+			: resetReserve;
 		const allowed = Math.min(
 			100 - reserveNow,
 			(100 - reserveNow) * elapsed + (policy.paceLeadPercent ?? 10),
@@ -267,7 +290,7 @@ export function weeklyPace(
 				samples.length
 			: 0;
 		const usable = 100 - reserveNow - reading.usedPercent;
-		const floorReached = 100 - reading.usedPercent <= floor;
+		const floorReached = 100 - reading.usedPercent - attemptPercent <= floor;
 		const attemptExceedsReserve =
 			attemptPercent > 0 && attemptPercent >= usable;
 		const pressure =
@@ -395,14 +418,17 @@ export function paceReserve(
 	budget: BudgetSnapshot | undefined,
 	now: number,
 ) {
-	const configured =
-		policy.paceReservePercent?.[id] ?? defaultPaceReservePercent[id] ?? 0;
+	const configured = policy.paceReservePercent?.[id];
+	const baseline = configured ?? defaultPaceReservePercent[id] ?? 0;
 	const subscriptionUse = freshWeeklySubscriptionUse(budget, now);
 	const reserve =
-		configured > 0 && subscriptionUse
-			? Math.min(15, Math.max(10, subscriptionUse.interactivePercent))
-			: configured;
-	return { reserve, subscriptionUse };
+		baseline > 0 && subscriptionUse
+			? Math.max(
+					configured ?? 0,
+					Math.min(15, Math.max(10, subscriptionUse.interactivePercent)),
+				)
+			: baseline;
+	return { reserve, minimumReserve: configured ?? 0, subscriptionUse };
 }
 
 function pacedWindows(
@@ -411,9 +437,15 @@ function pacedWindows(
 	budget: BudgetSnapshot | undefined,
 	now: number,
 ) {
-	const { reserve, subscriptionUse } = paceReserve(policy, id, budget, now);
+	const { reserve, minimumReserve, subscriptionUse } = paceReserve(
+		policy,
+		id,
+		budget,
+		now,
+	);
 	return {
 		reserve,
+		minimumReserve,
 		subscriptionUse,
 		windows: budget && reserve > 0 ? weeklyWindows(budget, now) : [],
 	};

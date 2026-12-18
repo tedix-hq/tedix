@@ -91,6 +91,7 @@ export async function decideTool(
 	now: number,
 	{
 		profile,
+		organizationProfile,
 		workIsCheck,
 		workItemId,
 		workTier,
@@ -102,6 +103,7 @@ export async function decideTool(
 		refused,
 	}: {
 		profile: RoutingProfile;
+		organizationProfile: RoutingProfile;
 		workIsCheck: boolean | null;
 		workItemId: string | null;
 		workTier: RoutingTier;
@@ -318,6 +320,7 @@ export async function decideTool(
 		outcomes: evidence.outcomes,
 		costOutcomes: outcomes,
 		profile,
+		organizationProfile,
 		providers,
 		calibration,
 		recentPicks,

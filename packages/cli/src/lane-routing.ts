@@ -171,7 +171,7 @@ export function describeRoutingPolicy(policy: RoutingPolicy): string[] {
 	}).filter(([id, percent]) => percent > 0 && routed.has(id));
 	if (reserves.length)
 		lines.push(
-			`Weekly allowances are paced so each keeps its reserve until the week ends: ${reserves.map(([id, percent]) => `${executorName(id, policy)} ${percent}%`).join(", ")}. The reserve tapers before reset. A provider burning its allowance too quickly may get less work.`,
+			`Weekly allowance reserves: ${reserves.map(([id, percent]) => `${executorName(id, policy)} ${percent}%`).join(", ")}. A reserve you set is a minimum. Other reserved allowance can be released before reset. A provider burning its allowance too quickly may get less work.`,
 		);
 	if (
 		Object.values(policy.budgetFiles).some((files) => (files?.length ?? 0) > 0)

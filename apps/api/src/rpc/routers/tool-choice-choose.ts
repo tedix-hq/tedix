@@ -77,7 +77,7 @@ export const chooseTool = readOs.chooseTool.handler(
 		);
 		const laneDropped: NonNullable<RoutingDecisionDetail["laneDropped"]> = [];
 		const refused: RouteReason["refused"] = [];
-		const [profile, history] = await Promise.all([
+		const [profiles, history] = await Promise.all([
 			resolveRoutingProfileFor(
 				context.db,
 				organizationId,
@@ -99,7 +99,7 @@ export const chooseTool = readOs.chooseTool.handler(
 			timings,
 			...answer
 		} = await decideTool(input, context, organizationId, now, {
-			profile,
+			...profiles,
 			workIsCheck,
 			workItemId,
 			workTier,

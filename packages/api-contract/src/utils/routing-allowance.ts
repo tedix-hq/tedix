@@ -4,8 +4,10 @@ import type {
 	RouteAllowanceState,
 } from "../schemas/allowance-forecast";
 import type { ScoredRoutingChoiceSchema } from "../schemas/routing-mode";
+import type { RoutingRouteRef } from "../schemas/routing-profile";
 import type { CreditPoolReading } from "../schemas/runner-providers";
 import { ADAPTIVE_SUCCESS_MARGIN } from "./routing-mode";
+import { routeRefMatches } from "./routing-profile";
 
 type ScoredChoice = z.infer<typeof ScoredRoutingChoiceSchema>;
 
@@ -48,8 +50,10 @@ export type AllowanceCandidate = {
 		| "expectedCostUsd"
 		| "expectedCostPerLandedUsd"
 		| "expectedDurationMs"
+		| "verifiedSuccesses"
 	> & { expectedSuccess: number; creditPool?: CreditPoolReading };
 	allowance?: ChoiceAllowance;
+	runnerLoad?: number;
 };
 
 /** Credit routes this close to the lowest cost per landed Work compete on measured run time. */
@@ -99,13 +103,19 @@ function allowanceTier(candidate: AllowanceCandidate) {
 	const left = creditLeft(candidate);
 	const cost = choice.expectedCostUsd;
 	if (left === null || cost === null || left < cost) return 5;
-	return allowance?.state === "credits_ahead_of_pace" ? 3 : 2;
+	return choice.creditPool
+		? choice.creditPool.runwayHours === undefined
+			? 2
+			: 3
+		: allowance?.state === "credits_ahead_of_pace"
+			? 3
+			: 2;
 }
 
 const TIER_REASON = [
 	"its subscription allowance would otherwise expire unused at reset",
 	"its subscription allowance is within today's forecast pace",
-	"no comparable subscription route has allowance within today's pace, so it uses credits within their pace whose balance covers this run",
+	"no comparable subscription route has allowance within today's pace, so it uses credits whose balance covers this run",
 	"no comparable subscription route has allowance within today's pace, so it uses credits whose balance covers this run, though they run ahead of their pace",
 	"no comparable route has allowance within today's pace or verified credits for this run, so it uses subscription allowance ahead of pace",
 	"no comparable route has spendable subscription allowance or verified credits for this run",
@@ -185,7 +195,13 @@ const minutes = (ms: number) => `${Math.max(1, Math.round(ms / 60_000))} min`;
 export function allowancePick(
 	candidates: readonly AllowanceCandidate[],
 	hard: boolean,
+	preferred?: RoutingRouteRef | null,
 ) {
+	const matchesDefault = ({ choice }: AllowanceCandidate) =>
+		preferred ? Number(routeRefMatches(preferred, choice)) : 0;
+	const breakTie = (left: AllowanceCandidate, right: AllowanceCandidate) =>
+		matchesDefault(right) - matchesDefault(left) ||
+		(left.runnerLoad ?? Infinity) - (right.runnerLoad ?? Infinity);
 	const best = Math.max(
 		...candidates.map(({ choice }) => choice.expectedSuccess),
 	);
@@ -205,7 +221,8 @@ export function allowancePick(
 						dedicatedFit(right.allowance, hard) -
 							dedicatedFit(left.allowance, hard) ||
 						todaySlack(right.allowance) - todaySlack(left.allowance) ||
-						right.choice.expectedSuccess - left.choice.expectedSuccess,
+						right.choice.expectedSuccess - left.choice.expectedSuccess ||
+						breakTie(left, right),
 				)[0]!
 			: pool
 					.filter(
@@ -216,7 +233,8 @@ export function allowancePick(
 						(left, right) =>
 							durationPerLanded(left) - durationPerLanded(right) ||
 							costPerLanded(left) - costPerLanded(right) ||
-							right.choice.expectedSuccess - left.choice.expectedSuccess,
+							right.choice.expectedSuccess - left.choice.expectedSuccess ||
+							breakTie(left, right),
 					)[0]!;
 	const fit =
 		tier <= 1 && dedicatedFit(pick.allowance, hard) > 0
@@ -266,15 +284,29 @@ export function allowancePick(
 				: `${routeLabel(candidate.choice)}: ${describeAllowance(candidate, hard)}`,
 		);
 	const price = pick.choice.expectedCostUsd;
-	const detail = pick.allowance?.summary
-		? ` (${pick.allowance.summary.slice(0, 200)})`
-		: "";
+	const creditPool = pick.choice.creditPool;
+	const detail =
+		creditPool && (tier === 2 || tier === 3)
+			? ` (${creditPool.name}: $${creditPool.remainingUsd?.toFixed(2)} left${creditPool.runwayHours === undefined ? "" : `, about ${creditPool.runwayHours.toFixed(1)} hours at the recorded spend rate`})`
+			: pick.allowance?.summary
+				? ` (${pick.allowance.summary.slice(0, 200)})`
+				: "";
+	const load =
+		pick.runnerLoad === undefined
+			? ""
+			: ` This runner reports ${pick.runnerLoad} running or waiting.`;
+	const verified = pick.choice.verifiedSuccesses;
 	return {
 		chosen: pick.choice.key,
 		summary:
 			`Allowance pacing chose ${routeLabel(pick.choice)}: ${TIER_REASON[tier]}${fit}${detail}.` +
+			` ${percent(pick.choice.expectedSuccess)} expected success${verified ? `, with ${verified} verified ${verified === 1 ? "success" : "successes"} on this route` : ""}.` +
 			(price === null ? "" : ` About $${price.toPrecision(3)} per run.`) +
 			speed +
+			(matchesDefault(pick)
+				? " Matches this Work's configured default route."
+				: "") +
+			load +
 			(others.length ? ` Others: ${others.join("; ")}.` : ""),
 		headroom: {
 			...(skipped.length > 0 && {

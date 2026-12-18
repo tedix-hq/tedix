@@ -47,6 +47,7 @@ const State = z.object({
 			token: z.string(),
 			receiptSeen: z.boolean().optional(),
 			executor: z.string().optional(),
+			sharedAccountSlot: z.string().optional(),
 		}),
 	),
 	preemptions: Preemptions,
@@ -55,7 +56,11 @@ const State = z.object({
 export interface MachineRunReservation {
 	status: MachineAdmissionStatus;
 	token: string;
-	claimExecutor: (executor: string, cap: number) => string | null;
+	claimExecutor: (
+		executor: string,
+		cap: number | undefined,
+		shared?: { key: string; name: string; cap: number },
+	) => string | null;
 	release: () => void;
 }
 
@@ -230,10 +235,13 @@ export function machineAdmission(
 		);
 		for (const path of reservations.keys()) candidates.add(path);
 		const active = new Map<string, string | undefined>();
+		const sharedAccounts = new Map<string, string>();
 		for (const path of candidates) {
 			const { row, liveProcess, liveAttempt } = readReceipt(checkPath(path));
 			const executor = row?.routing?.executor ?? row?.session?.split(":")[0];
 			if (liveProcess || liveAttempt) active.set(path, executor);
+			if ((liveProcess || liveAttempt) && row?.sharedAccountSlot)
+				sharedAccounts.set(path, row.sharedAccountSlot);
 
 			const held = reservations.get(path);
 			if (!held) continue;
@@ -249,15 +257,18 @@ export function machineAdmission(
 					row?.phase === "preparing" ||
 					liveProcess ||
 					liveAttempt)
-			)
+			) {
 				active.set(path, reservation.executor ?? active.get(path));
-			else delete state.reservations[key];
+				if (reservation.sharedAccountSlot)
+					sharedAccounts.set(path, reservation.sharedAccountSlot);
+			} else delete state.reservations[key];
 		}
 		state.receipts = [...active.keys()];
 		const held = preemptionHolds(state.preemptions, active, holder);
 		return {
 			state,
 			active,
+			sharedAccounts,
 			status: checkMachineAdmission(settings, sample, availableDiskBytes, {
 				count: active.size,
 				held,
@@ -343,26 +354,38 @@ export function machineAdmission(
 								...status,
 								count: active.size + (active.has(receipt) ? 0 : 1),
 							},
-							claimExecutor: (executor, cap) => {
+							claimExecutor: (executor, cap, shared) => {
 								try {
 									checkStore();
-									return inspectLocked(receipt, ({ state, active, status }) => {
-										if (status.holdReason) return status.holdReason;
-										const reservation = state.reservations[key];
-										if (reservation?.token !== token)
-											throw new Error(
-												"Machine reservation was lost during routing",
-											);
-										active.delete(receipt);
-										const count = [...active.values()].filter(
-											(running) => running === executor,
-										).length;
-										if (count >= cap)
-											return `${executor} run cap reached (${count}/${cap}); new runs are held`;
-										reservation.executor = executor;
-										save(state);
-										return null;
-									});
+									return inspectLocked(
+										receipt,
+										({ state, active, sharedAccounts, status }) => {
+											if (status.holdReason) return status.holdReason;
+											const reservation = state.reservations[key];
+											if (reservation?.token !== token)
+												throw new Error(
+													"Machine reservation was lost during routing",
+												);
+											active.delete(receipt);
+											const count = [...active.values()].filter(
+												(running) => running === executor,
+											).length;
+											if (cap !== undefined && count >= cap)
+												return `${executor} run cap reached (${count}/${cap}); new runs are held`;
+											if (shared) {
+												sharedAccounts.delete(receipt);
+												const inUse = [...sharedAccounts.values()].filter(
+													(key) => key === shared.key,
+												).length;
+												if (inUse >= shared.cap)
+													return `Shared account ${shared.name} run cap reached (${inUse}/${shared.cap}); new runs are held`;
+											}
+											reservation.executor = executor;
+											reservation.sharedAccountSlot = shared?.key;
+											save(state);
+											return null;
+										},
+									);
 								} catch (error) {
 									return unavailable(error).holdReason;
 								}
