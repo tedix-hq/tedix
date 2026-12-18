@@ -75,7 +75,7 @@ export function useWorkspaceWorkProjects(workspaceId: string) {
 					knownProjects.find((project) => project.id === link.projectId) ?? {
 						id: link.projectId,
 						name: "Linked project",
-						key: link.projectId,
+						key: "Details unavailable",
 					},
 			),
 	].sort(

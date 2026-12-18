@@ -3,24 +3,31 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { osQuery } from "@/lib/os-query-options";
 import { WorkspaceWorkPanel } from "./workspace-work-panel";
 import { ScheduleDialog } from "./workspace-work-schedule-dialog";
 
-const { listAttemptProjection, updateSpecification } = vi.hoisted(() => ({
-	listAttemptProjection: vi.fn(),
-	updateSpecification: vi.fn(),
-}));
+const { listProjects, getProject, listAttemptProjection, updateSpecification } =
+	vi.hoisted(() => ({
+		listProjects: vi.fn(),
+		getProject: vi.fn(),
+		listAttemptProjection: vi.fn(),
+		updateSpecification: vi.fn(),
+	}));
+
+listProjects.mockResolvedValue({
+	items: [{ projectId: "failed" }, { projectId: "truncated" }],
+});
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		osWorkspaces: {
 			work: {
-				listProjects: async () => ({
-					items: [{ projectId: "failed" }, { projectId: "truncated" }],
-				}),
+				listProjects,
 			},
 		},
 		projects: {
+			get: getProject,
 			list: async () => ({
 				data: [
 					{ id: "failed", name: "First project" },
@@ -92,6 +99,49 @@ it("retries only failed attempt reads and keeps Retry disabled until they finish
 			expect(retryButton()).toBeUndefined();
 		});
 		expect(host.textContent).toContain("Some live progress is unavailable");
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+	}
+});
+
+it("keeps the project ID out of Manage projects when its details cannot load", async () => {
+	const projectId = "6cd704a9-b40d-4c31-ad1b-1638738aa007";
+	const projectQuery = osQuery.projects.get.queryOptions({
+		input: { id: projectId },
+	});
+	listProjects.mockResolvedValueOnce({ items: [{ projectId }] });
+	getProject.mockRejectedValueOnce(new Error("Project unavailable"));
+	listAttemptProjection.mockResolvedValueOnce({ data: [], hasMore: false });
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<WorkspaceWorkPanel workspaceId="workspace-1" />
+				</QueryClientProvider>,
+			);
+		});
+		const manageButton = [...host.querySelectorAll("button")].find(
+			(button) => button.textContent === "Manage projects",
+		);
+		expect(manageButton).toBeDefined();
+		await act(async () => manageButton!.click());
+		await vi.waitFor(async () => {
+			await act(async () => {});
+			expect(client.getQueryState(projectQuery.queryKey)?.status).toBe("error");
+		});
+		const dialog = document.querySelector('[role="dialog"]');
+		expect(dialog?.textContent).toContain("Linked project");
+		expect(dialog?.textContent).not.toContain(projectId);
+		expect(dialog?.textContent).toContain("Details unavailable");
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();
