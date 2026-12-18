@@ -1089,6 +1089,71 @@ test("a call that never reaches the provider releases its hold", async () => {
 	});
 });
 
+test("an admission that expired before sending releases its hold once", async () => {
+	const fetchMock = spyOn(globalThis, "fetch");
+	const admitted = admission(() =>
+		allowed({ sendBefore: new Date(Date.now() - 1_000).toISOString() }),
+	);
+	const model = createWorkspaceModel(
+		workersEnv,
+		attribution,
+		admitted.port,
+		fixtureModelId,
+	);
+	const message = await model.stream(context).result();
+	expect(message.stopReason).toBe("error");
+	expect(fetchMock).not.toHaveBeenCalled();
+	expect(admitted.released).toEqual(
+		Array(admitted.authorized.length).fill({
+			organizationId: attribution.organizationId,
+			reservationId: "reservation-1",
+			reason: "provider_request_not_sent",
+		}),
+	);
+});
+
+test("an own-key Workers AI reply that cannot be read releases its hold once as failed", async () => {
+	spyOn(globalThis, "fetch").mockImplementation(
+		async () => new Response("not json", { status: 200 }),
+	);
+	const admitted = admission(() =>
+		allowed({
+			tenantPaid: true,
+			providerKeyId: "key/workers-ai",
+			providerApiKey: "fixture-tenant-token",
+			providerExecution: {
+				provider: "workers-ai",
+				requestModel: "@cf/fixture/own-key",
+				gatewayAccountId: null,
+				gatewayId: null,
+				transportKind: "direct-https",
+				apiKind: "workers-ai-chat",
+				providerResource: "tenantaccount1",
+				providerOrigin: "https://api.cloudflare.com",
+				deployment: null,
+			},
+		}),
+	);
+	const model = createWorkspaceModel(
+		{},
+		attribution,
+		admitted.port,
+		"@cf/fixture/own-key",
+		false,
+		undefined,
+		true,
+	);
+	const message = await model.stream(context).result();
+	expect(message.stopReason).toBe("error");
+	expect(admitted.released).toEqual(
+		Array(admitted.authorized.length).fill({
+			organizationId: attribution.organizationId,
+			reservationId: "reservation-1",
+			reason: "provider_request_failed",
+		}),
+	);
+});
+
 test("a guest tedi turn names the tedi to admission and the gateway", async () => {
 	const requests: Request[] = [];
 	spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {

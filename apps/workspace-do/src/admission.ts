@@ -178,6 +178,9 @@ async function ownKeyWorkersAiResponse(input: {
 	apiKey: string;
 	body: string;
 	signal: AbortSignal;
+	release: (
+		reason: ReleaseInferenceReservationInput["reason"],
+	) => Promise<void>;
 }): Promise<Response> {
 	const payload = JSON.parse(input.body) as Record<string, unknown>;
 	payload.stream = false;
@@ -193,8 +196,18 @@ async function ownKeyWorkersAiResponse(input: {
 		signal: input.signal,
 		redirect: "manual",
 	});
-	if (!response.ok) return response;
-	const data = (await response.json()) as ChatCompletionBody;
+	if (!response.ok) {
+		await input.release("provider_request_failed");
+		return response;
+	}
+	let data: ChatCompletionBody;
+	try {
+		data = (await response.json()) as ChatCompletionBody;
+	} catch (error) {
+		// The provider answered, so the request was sent.
+		if (!input.signal.aborted) await input.release("provider_request_failed");
+		throw error;
+	}
 	const choice = data.choices?.[0];
 	const toolCalls = (choice?.message?.tool_calls ?? []).map((tool, index) => ({
 		index,
@@ -307,20 +320,24 @@ export async function admittedProviderFetch(input: {
 		input.onRefused(refused);
 		throw refused;
 	}
-	if (Date.parse(decision.sendBefore) <= Date.now())
+	let released = false;
+	const release = (reason: ReleaseInferenceReservationInput["reason"]) => {
+		if (released || !decision.reservationId) return Promise.resolve();
+		released = true;
+		return input.admission
+			.release({
+				organizationId: input.call.organizationId,
+				reservationId: decision.reservationId,
+				reason,
+			})
+			.catch(() => {
+				// Unreleased holds expire on their own; the reply still stands.
+			});
+	};
+	if (Date.parse(decision.sendBefore) <= Date.now()) {
+		await release("provider_request_not_sent");
 		throw new Error("Model call admission expired before it was sent");
-	const release = (reason: ReleaseInferenceReservationInput["reason"]) =>
-		decision.reservationId
-			? input.admission
-					.release({
-						organizationId: input.call.organizationId,
-						reservationId: decision.reservationId,
-						reason,
-					})
-					.catch(() => {
-						// Unreleased holds expire on their own; the reply still stands.
-					})
-			: Promise.resolve();
+	}
 
 	if (
 		decision.providerKeyId &&
@@ -337,8 +354,8 @@ export async function admittedProviderFetch(input: {
 				apiKey: decision.providerApiKey,
 				body,
 				signal: input.request.signal,
+				release,
 			});
-			if (!response.ok) await release("provider_request_failed");
 			return response;
 		} catch (error) {
 			if (!input.request.signal.aborted)
