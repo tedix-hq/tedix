@@ -111,11 +111,13 @@ test("sweeps new and existing object IDs and reports an unreadable ID", async ()
 			objectId: existing.id.toString(),
 			version: WORKSPACE_SCHEMA_VERSION,
 			appliedAt: expect.any(String),
+			zeroUsageReplies: 0,
 		},
 		{
 			objectId: fresh.toString(),
 			version: WORKSPACE_SCHEMA_VERSION,
 			appliedAt: expect.any(String),
+			zeroUsageReplies: 0,
 		},
 		{ objectId: "invalid", error: "unavailable" },
 	]);

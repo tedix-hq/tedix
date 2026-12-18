@@ -53,16 +53,7 @@ function adoptLegacySessionColumns(db: SessionEntriesDb) {
 			.all<{ name: string }>(sql`PRAGMA table_info(session_entries)`)
 			.map((column) => column.name),
 	);
-	if (columns.size === 0) return;
-	if (
-		db.all(sql`PRAGMA table_info(__drizzle_migrations)`).length > 0 &&
-		db
-			.select({ id: drizzleMigrations.id })
-			.from(drizzleMigrations)
-			.where(eq(drizzleMigrations.name, BASELINE))
-			.get() !== undefined
-	)
-		return;
+	if (columns.size === 0 || baselineRecorded(db)) return;
 	if (!columns.has("first_kept_entry_id"))
 		db.run(
 			sql`ALTER TABLE session_entries ADD COLUMN first_kept_entry_id TEXT`,
@@ -73,4 +64,23 @@ function adoptLegacySessionColumns(db: SessionEntriesDb) {
 		db.run(sql`ALTER TABLE session_entries ADD COLUMN model_provider TEXT`);
 	if (!columns.has("model_id"))
 		db.run(sql`ALTER TABLE session_entries ADD COLUMN model_id TEXT`);
+}
+
+function baselineRecorded(db: SessionEntriesDb): boolean {
+	return (
+		db.all(sql`PRAGMA table_info(__drizzle_migrations)`).length > 0 &&
+		db
+			.select({ id: drizzleMigrations.id })
+			.from(drizzleMigrations)
+			.where(eq(drizzleMigrations.name, BASELINE))
+			.get() !== undefined
+	);
+}
+
+/** Read-only census: `session_entries` exists but this store's baseline is not recorded. */
+export function sessionEntriesPredateChain(db: SessionEntriesDb): boolean {
+	return (
+		db.all(sql`PRAGMA table_info(session_entries)`).length > 0 &&
+		!baselineRecorded(db)
+	);
 }

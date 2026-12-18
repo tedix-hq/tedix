@@ -176,3 +176,125 @@ export async function runDurableObjectInventory(
 	}
 	return incomplete();
 }
+
+const WORKSPACE_CLASS = "WorkspaceDO";
+const WORKSPACE_OBJECT_PAGE = 50;
+const WORKSPACE_SWEEP_TIMEOUT_MS = 5_000;
+
+interface WorkspaceSchemaSweep {
+	sweepOwnSchemaVersions(objectIds: string[]): Promise<{
+		expectedVersion: number;
+		stores: Array<
+			| { objectId: string; version: number; zeroUsageReplies: number }
+			| { objectId: string; error: "unavailable" }
+		>;
+	}>;
+}
+
+/**
+ * Pages through the WORKSPACE namespace's stored objects and reads each
+ * store's schema version and zero-usage replies through the workspace
+ * Worker. Opening a store applies its pending schema steps.
+ */
+export async function runWorkspaceStoreLegacyShapes(
+	input: ProductionReportRunInput,
+): Promise<ProductionReportRun> {
+	const credentials = cloudflareReportCredentials(input.context.env);
+	if (!credentials) throw new Error("Cloudflare report token unavailable");
+	const runtime = (
+		input.context.env as unknown as { WORKSPACE_RUNTIME?: WorkspaceSchemaSweep }
+	).WORKSPACE_RUNTIME;
+	if (!runtime) throw new Error("Workspace runtime binding unavailable");
+	let [namespaceId = "", objectCursor = ""] = (input.cursor ?? "").split("|", 2);
+	if (!namespaceId) {
+		const matches: string[] = [];
+		for (let page = 1; page <= CF_NAMESPACE_PAGE_LIMIT; page++) {
+			const json = await cloudflareGet(
+				credentials,
+				"/workers/durable_objects/namespaces",
+				{ page: String(page), per_page: String(CF_NAMESPACE_PAGE_SIZE) },
+			);
+			const pageCount = namespacePageCount(json.result_info, page);
+			if (pageCount === null || !Array.isArray(json.result))
+				throw new Error("Cloudflare namespace listing is incomplete");
+			for (const entry of json.result)
+				if (
+					isRecord(entry) &&
+					entry.class === WORKSPACE_CLASS &&
+					typeof entry.id === "string"
+				)
+					matches.push(entry.id);
+			if (page >= pageCount) break;
+		}
+		if (matches.length !== 1)
+			throw new Error(
+				`Expected one ${WORKSPACE_CLASS} namespace, found ${matches.length}`,
+			);
+		namespaceId = matches[0]!;
+	}
+	const counts = {
+		storesRead: 0,
+		storesUnavailable: 0,
+		storesBelowExpectedVersion: 0,
+		zeroUsageReplies: 0,
+		expectedVersion: 0,
+	};
+	for (;;) {
+		if (Date.now() + CF_TIMEOUT_MS * 2 >= input.deadline)
+			return {
+				rows: [counts],
+				complete: false,
+				nextCursor: `${namespaceId}|${objectCursor}`,
+				store: null,
+			};
+		const json = await cloudflareGet(
+			credentials,
+			`/workers/durable_objects/namespaces/${encodeURIComponent(namespaceId)}/objects`,
+			{
+				limit: String(WORKSPACE_OBJECT_PAGE),
+				...(objectCursor ? { cursor: objectCursor } : {}),
+			},
+		);
+		const result = Array.isArray(json.result) ? json.result : [];
+		const ids = result
+			.filter(
+				(entry): entry is { id: string; hasStoredData: true } =>
+					isRecord(entry) &&
+					entry.hasStoredData === true &&
+					typeof entry.id === "string",
+			)
+			.map((entry) => entry.id);
+		if (ids.length) {
+			const sweep = await Promise.race([
+				runtime.sweepOwnSchemaVersions(ids),
+				new Promise<null>((resolve) =>
+					setTimeout(() => resolve(null), WORKSPACE_SWEEP_TIMEOUT_MS),
+				),
+			]);
+			// Nothing from this page is counted; the caller retries the same cursor.
+			if (!sweep) throw new Error("Workspace store sweep timed out");
+			counts.expectedVersion = sweep.expectedVersion;
+			for (const store of sweep.stores) {
+				if ("error" in store) {
+					counts.storesUnavailable++;
+					continue;
+				}
+				counts.storesRead++;
+				if (store.version < sweep.expectedVersion)
+					counts.storesBelowExpectedVersion++;
+				counts.zeroUsageReplies += store.zeroUsageReplies;
+			}
+		}
+		const info = isRecord(json.result_info) ? json.result_info : null;
+		const next =
+			typeof info?.cursor === "string" && info.cursor ? info.cursor : "";
+		if (!next || result.length === 0)
+			return {
+				rows: [counts],
+				complete: counts.storesUnavailable === 0,
+				nextCursor: null,
+				store: null,
+			};
+		objectCursor = next;
+	}
+}

@@ -24,6 +24,7 @@ export async function agentAdminFetch(
 	tedi: { slug: string | null },
 	path:
 		| "/__admin/agent-diag"
+		| "/__admin/legacy-shapes"
 		| "/__admin/pi-recovery"
 		| "/__admin/dequeue"
 		| "/__admin/schedules"

@@ -363,3 +363,15 @@ export function sumUsageTotals(
 	}
 	return sum;
 }
+
+/** Read-only census: finished replies older runtimes stored with zero usage and no cost. */
+export function countZeroUsageReplies(storage: WorkspaceStorage): number {
+	const [row] = storage.exec<{ n: number }>(
+		`SELECT count(*) AS n FROM events
+		WHERE type = 'assistant.done' AND json_type(body, '$.usage') = 'object'
+			AND coalesce(json_extract(body, '$.usage.inputTokens'), 0) = 0
+			AND coalesce(json_extract(body, '$.usage.outputTokens'), 0) = 0
+			AND json_extract(body, '$.usage.costUsd') IS NULL`,
+	);
+	return Number(row?.n ?? 0);
+}

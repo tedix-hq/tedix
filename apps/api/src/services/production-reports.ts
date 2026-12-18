@@ -8,6 +8,7 @@ import { PRODUCTION_REPORTS } from "./production-reports-catalog";
 import {
 	cloudflareReportCredentials,
 	runDurableObjectInventory,
+	runWorkspaceStoreLegacyShapes,
 } from "./production-reports-cloudflare";
 import {
 	runColumnFixPreflight,
@@ -25,7 +26,10 @@ import {
 	runUnreservedTokenCalls,
 	runWorkLegacyShapes,
 } from "./production-reports-core-store";
-import { runLegacyGuestReminders } from "./production-reports-runtime";
+import {
+	runLegacyGuestReminders,
+	runTediRuntimeLegacyShapes,
+} from "./production-reports-runtime";
 import type {
 	ProductionReportRun,
 	ProductionReportRunInput,
@@ -79,7 +83,9 @@ const RUNNERS: Record<
 > = {
 	retention_backlog: runRetentionBacklog,
 	legacy_guest_reminder_targets: runLegacyGuestReminders,
+	legacy_tedi_runtime_shapes: runTediRuntimeLegacyShapes,
 	durable_object_inventory: runDurableObjectInventory,
+	workspace_store_legacy_shapes: runWorkspaceStoreLegacyShapes,
 	legacy_ledger_timestamps: runLedgerTimestampCensus,
 	tedis_without_runtime_profile: runTedisWithoutRuntimeProfile,
 	agent_scorecard_query_plan: runScorecardQueryPlan,

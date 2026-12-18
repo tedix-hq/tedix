@@ -4,6 +4,7 @@ import type {
 	WorkspaceSavedImage,
 } from "@tedix/api-contract/schemas/workspace-image";
 import type { ActivityPageInput, ApprovalResult } from "./workspace-rpc";
+import { countZeroUsageReplies } from "./event-ledger";
 import { readWorkspaceSchemaVersion } from "./workspace-schema";
 import { exportMemoryBundle } from "@tedix/agent-governance/memory-transfer";
 import type {
@@ -131,6 +132,7 @@ export class WorkspaceDO extends WorkspaceDoPersonRpc {
 		return {
 			objectId: this.ctx.id.toString(),
 			...readWorkspaceSchemaVersion(this.svc.store),
+			zeroUsageReplies: countZeroUsageReplies(this.svc.store),
 		};
 	}
 

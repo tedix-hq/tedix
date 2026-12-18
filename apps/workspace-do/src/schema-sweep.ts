@@ -14,18 +14,16 @@ export async function sweepWorkspaceSchemaVersions(
 	if (objectIds.length > 100)
 		throw new Error("Schema sweep accepts at most 100 object IDs per page");
 	const namespace = durableObjectNamespace(env.WORKSPACE, env);
-	const stores: Array<
-		| { objectId: string; version: number; appliedAt: string | null }
-		| { objectId: string; error: "unavailable" }
-	> = [];
-	for (const objectId of objectIds) {
-		try {
-			const id = durableObjectIdFromString(env.WORKSPACE, env, objectId);
-			const stub = namespace.get(id) as unknown as WorkspaceRpc;
-			stores.push(await stub.readOwnSchemaVersion());
-		} catch {
-			stores.push({ objectId, error: "unavailable" });
-		}
-	}
+	const stores = await Promise.all(
+		objectIds.map(async (objectId) => {
+			try {
+				const id = durableObjectIdFromString(env.WORKSPACE, env, objectId);
+				const stub = namespace.get(id) as unknown as WorkspaceRpc;
+				return await stub.readOwnSchemaVersion();
+			} catch {
+				return { objectId, error: "unavailable" as const };
+			}
+		}),
+	);
 	return { expectedVersion: WORKSPACE_SCHEMA_VERSION, stores };
 }

@@ -12,6 +12,7 @@ import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { runProductionReport } from "../../services/production-reports";
+import { runWorkspaceStoreLegacyShapes } from "../../services/production-reports-cloudflare";
 import type { BaseContext } from "../orpc";
 import { productionReportsContractRouter } from "./production-reports";
 import * as admin from "./tedis/runtime-admin";
@@ -320,6 +321,116 @@ describe("production reports", () => {
 		} finally {
 			read.mockRestore();
 			page.mockRestore();
+		}
+	});
+
+	it("counts a tedi runtime that omits a legacy-shape count as unavailable, not zero", async () => {
+		const { client } = await fixture({
+			PRODUCTION_REPORT_OPERATOR_ORGS: ORG_ID,
+		});
+		const page = vi
+			.spyOn(targets, "listTediRuntimeTargetsPage")
+			.mockResolvedValue([
+				{ id: "one", slug: "one" },
+				{ id: "two", slug: "two" },
+			]);
+		const counts = {
+			guestRemindersWithoutOwner: 0,
+			subAgentRowsNotPathV2: 2,
+			outboxEntriesWithoutClass: 0,
+			pendingDailyEntries: 0,
+			legacyPendingPush: 0,
+			runtimeAdmissionPredatesChain: 1,
+			sessionEntriesPredateChain: 0,
+		};
+		const read = vi
+			.spyOn(admin, "agentAdminFetch")
+			.mockResolvedValueOnce({
+				ok: true,
+				status: 200,
+				json: { ok: true, ...counts },
+			})
+			.mockResolvedValueOnce({
+				ok: true,
+				status: 200,
+				json: { ok: true, subAgentRowsNotPathV2: 0 },
+			});
+		try {
+			const result = await client.run({
+				reportId: "legacy_tedi_runtime_shapes",
+				workItemId: WORK_ID,
+				attemptId: ATTEMPT_ID,
+			});
+			expect(result).toMatchObject({
+				complete: false,
+				rows: [{ tedisInspected: 1, tedisUnavailable: 1, ...counts }],
+			});
+		} finally {
+			read.mockRestore();
+			page.mockRestore();
+		}
+	});
+
+	it("counts an unreadable workspace store as unavailable and skips objects without storage", async () => {
+		const fetch = vi
+			.spyOn(globalThis, "fetch")
+			.mockImplementation(async (request) => {
+				const url = new URL(String(request));
+				return url.pathname.endsWith("/objects")
+					? Response.json({
+							success: true,
+							result: [
+								{ id: "a", hasStoredData: true },
+								{ id: "b", hasStoredData: true },
+								{ id: "empty", hasStoredData: false },
+							],
+							result_info: {},
+						})
+					: Response.json({
+							success: true,
+							result: [
+								{ id: "ns-other", class: "TenantStore" },
+								{ id: "ns-workspace", class: "WorkspaceDO" },
+							],
+							result_info: { page: 1, total_pages: 1 },
+						});
+			});
+		const sweepOwnSchemaVersions = vi.fn(async (ids: string[]) => ({
+			expectedVersion: 6,
+			stores: [
+				{ objectId: ids[0]!, version: 5, zeroUsageReplies: 3 },
+				{ objectId: ids[1]!, error: "unavailable" as const },
+			],
+		}));
+		try {
+			const result = await runWorkspaceStoreLegacyShapes({
+				context: {
+					env: {
+						PRODUCTION_REPORT_CF_API_TOKEN: "token",
+						CF_ACCOUNT_ID: "account",
+						WORKSPACE_RUNTIME: { sweepOwnSchemaVersions },
+					},
+				} as unknown as BaseContext,
+				organizationId: ORG_ID,
+				deadline: Date.now() + 10_000,
+				now: new Date(),
+			});
+			expect(sweepOwnSchemaVersions).toHaveBeenCalledWith(["a", "b"]);
+			expect(result).toMatchObject({
+				complete: false,
+				nextCursor: null,
+				rows: [
+					{
+						storesRead: 1,
+						storesUnavailable: 1,
+						storesBelowExpectedVersion: 1,
+						zeroUsageReplies: 3,
+						expectedVersion: 6,
+					},
+				],
+			});
+		} finally {
+			fetch.mockRestore();
 		}
 	});
 

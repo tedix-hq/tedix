@@ -5,6 +5,7 @@ import { handleAgentMemoryProjectionInspect } from "./agent-memory-projection";
 import { handleAgentMemoryProfileDelete } from "./agent-memory-tools";
 import { serializeBrainDigest } from "./brain/brain-digest";
 import { dequeueAgent, inspectAgent } from "./request-admin-diagnostics";
+import { readRuntimeLegacyShapes } from "./request-admin-legacy-shapes";
 import { manageSchedules } from "./request-admin-schedules";
 import type { RuntimeRequestHost } from "./runtime-request-host";
 
@@ -338,6 +339,11 @@ export async function manageAgentState(
 	}
 	if (url.pathname === "/__admin/agent-diag")
 		return inspectAgent(host, request, url);
+	if (url.pathname === "/__admin/legacy-shapes") {
+		if (request.method !== "GET")
+			return new Response("Method Not Allowed", { status: 405 });
+		return Response.json({ ok: true, ...(await readRuntimeLegacyShapes(host)) });
+	}
 	if (
 		url.pathname === "/__admin/schedules" ||
 		url.pathname === "/__admin/schedules/cancel" ||

@@ -34,6 +34,24 @@ export const PRODUCTION_REPORTS: Readonly<
 		timeLimitMs: 10_000,
 		pages: true,
 	},
+	legacy_tedi_runtime_shapes: {
+		title: "Older stored shapes in tedi runtimes",
+		description:
+			"Across live tedis, totals of stored shapes that older runtime code wrote: chat reminders without a guestReminder owner, facet custody rows that are not path-v2, ledger outbox entries without a class, daily-log entries still in Agent state, a pending daily push without keys or over one batch, and admission or session-entry tables created before their migration chain. Reads each tedi's runtime object; returns counts only; pages by tedi.",
+		scope: "platform",
+		source: "tedi_runtime",
+		timeLimitMs: 10_000,
+		pages: true,
+	},
+	workspace_store_legacy_shapes: {
+		title: "Workspace store schema and older usage rows",
+		description:
+			"Across every workspace store with stored data: how many were read or unavailable, how many are below the Worker's schema version, and how many finished replies were stored with zero usage and no cost by older runtimes. Opening a store applies its pending schema steps, so the first full run migrates every store it reads. Returns counts only; pages by store.",
+		scope: "platform",
+		source: "cloudflare_api",
+		timeLimitMs: 10_000,
+		pages: true,
+	},
 	durable_object_inventory: {
 		title: "Durable Object inventory",
 		description:

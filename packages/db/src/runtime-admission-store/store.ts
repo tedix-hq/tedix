@@ -75,6 +75,13 @@ function initializedBeforeChain(db: RuntimeAdmissionDb): boolean {
 	);
 }
 
+/** Read-only census: this object's admission tables still predate the chain. */
+export function runtimeAdmissionPredatesChain(
+	storage: AdmissionStorage,
+): boolean {
+	return initializedBeforeChain(openRuntimeAdmissionStore(storage));
+}
+
 /** Whether `initialize` ever committed in this object, even if its state row is gone. */
 export function runtimeAdmissionWasInitialized(
 	storage: AdmissionStorage,

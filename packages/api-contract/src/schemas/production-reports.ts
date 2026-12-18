@@ -8,6 +8,8 @@ import * as z from "zod";
 export const PRODUCTION_REPORT_IDS = [
 	"retention_backlog",
 	"legacy_guest_reminder_targets",
+	"legacy_tedi_runtime_shapes",
+	"workspace_store_legacy_shapes",
 	"durable_object_inventory",
 	"legacy_ledger_timestamps",
 	"tedis_without_runtime_profile",

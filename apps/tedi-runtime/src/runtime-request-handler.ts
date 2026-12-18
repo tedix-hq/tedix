@@ -228,6 +228,7 @@ export async function handleRuntimeRequest(
 		return forceCompact(host, request, hints, adminAuthorized);
 	if (
 		url.pathname === "/__admin/agent-diag" ||
+		url.pathname === "/__admin/legacy-shapes" ||
 		url.pathname === "/__admin/schedules" ||
 		url.pathname === "/__admin/schedules/cancel" ||
 		url.pathname === "/__admin/schedules/create" ||

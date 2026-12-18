@@ -114,14 +114,7 @@ export async function manageSchedules(
 	let schedules: AdminScheduleSnapshot[] = [];
 	let scheduleError: string | undefined;
 	try {
-		const editable = [...(await listEditableCrons(host.ctx.storage)).values()];
-		const ids = new Set(editable.map((job) => job.id));
-		const native = (await host.listSchedules()).filter(
-			(row) => row.callback !== EDITABLE_CRON_CALLBACK && !ids.has(row.id),
-		);
-		schedules = [...native, ...editable.map(editableScheduleRow)].map(
-			scheduleToAdminSchedule,
-		);
+		schedules = await readAdminSchedules(host);
 	} catch (err) {
 		scheduleError = err instanceof Error ? err.message : String(err);
 	}
@@ -132,4 +125,18 @@ export async function manageSchedules(
 		schedules,
 		...(scheduleError ? { error: scheduleError } : {}),
 	});
+}
+
+/** Every logical cron job and maintenance schedule on this object. */
+export async function readAdminSchedules(
+	host: Pick<RuntimeRequestHost, "listSchedules" | "ctx">,
+): Promise<AdminScheduleSnapshot[]> {
+	const editable = [...(await listEditableCrons(host.ctx.storage)).values()];
+	const ids = new Set(editable.map((job) => job.id));
+	const native = (await host.listSchedules()).filter(
+		(row) => row.callback !== EDITABLE_CRON_CALLBACK && !ids.has(row.id),
+	);
+	return [...native, ...editable.map(editableScheduleRow)].map(
+		scheduleToAdminSchedule,
+	);
 }

@@ -120,6 +120,8 @@ export interface WorkspaceRpc
 		objectId: string;
 		version: number;
 		appliedAt: string | null;
+		/** Finished replies older runtimes stored with zero usage and no cost. */
+		zeroUsageReplies: number;
 	};
 	rehearseStorageRecovery(
 		scope: WorkspaceScope,
