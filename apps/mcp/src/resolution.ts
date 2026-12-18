@@ -104,6 +104,16 @@ const APP_RESOLUTION_EPOCH_WAIT_MS = 6_000;
  * only started a second cold lookup and logged both as timeouts.
  */
 const APP_RESOLUTION_REFRESH_TIMEOUT_MS = 25_000;
+/**
+ * Start a background refresh only after the request that found the stale
+ * snapshot has passed its pre-tool checks. Started at once, the refresh's
+ * `apps.getBySlugWithTools` (1.5–2.8 s of CPU on a cold apps/api isolate) ran
+ * beside that request's external-agent session check on the same isolate, and
+ * the check overran its 3 s budget (18 Dec 2026). The delay plus
+ * {@link APP_RESOLUTION_REFRESH_TIMEOUT_MS} stays under
+ * {@link APP_RESOLUTION_WEDGE_EVICT_MS}.
+ */
+const APP_RESOLUTION_REFRESH_DELAY_MS = 4_000;
 const APP_RESOLUTION_NEGATIVE_TTL_MS = 5_000;
 const APP_RESOLUTION_WRITE_RETRY_DELAY_MS = 1_000;
 const MAX_APP_RESOLUTION_CACHE_ENTRIES = 500;
@@ -694,26 +704,33 @@ async function resolveHostnameSnapshot(
 	// A snapshot past its TTL but inside the hard TTL and still on the current
 	// epoch is served while one shared live lookup replaces it, so no request
 	// waits on apps/api for an app it already has. A purge rolls the epoch, which
-	// ends the snapshot's use at once.
+	// ends the snapshot's use at once. The lookup waits until the request's own
+	// checks are done; see APP_RESOLUTION_REFRESH_DELAY_MS.
 	const refreshInBackground = () => {
 		if (!ctx || appResolutionInFlight.has(refreshKey)) return;
-		const refresh = runLive({
-			timeoutMs: APP_RESOLUTION_REFRESH_TIMEOUT_MS,
-			maxAttempts: 1,
-		}).then(
-			(resolved) => {
-				publish(resolved, Date.now(), true);
-				return resolved;
-			},
-			(error: unknown) => {
-				log.warn("App resolution refresh failed", {
-					event: "resolution.refresh_failed",
-					outcome: "unavailable",
-					error: contentFreeMcpException(error),
-				});
-				return null;
-			},
-		);
+		const refresh = new Promise((resolve) =>
+			setTimeout(resolve, APP_RESOLUTION_REFRESH_DELAY_MS),
+		)
+			.then(() =>
+				runLive({
+					timeoutMs: APP_RESOLUTION_REFRESH_TIMEOUT_MS,
+					maxAttempts: 1,
+				}),
+			)
+			.then(
+				(resolved) => {
+					publish(resolved, Date.now(), true);
+					return resolved;
+				},
+				(error: unknown) => {
+					log.warn("App resolution refresh failed", {
+						event: "resolution.refresh_failed",
+						outcome: "unavailable",
+						error: contentFreeMcpException(error),
+					});
+					return null;
+				},
+			);
 		trackInFlightLoad(appResolutionInFlight, refreshKey, refresh, {
 			step: "app_resolution_refresh",
 			wedgeEvictMs: APP_RESOLUTION_WEDGE_EVICT_MS,

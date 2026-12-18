@@ -98,6 +98,9 @@ it("serves a stale app during refresh and renews unchanged snapshots before they
 	await vi.advanceTimersByTimeAsync(61_000);
 	const during = await Promise.all([resolve(), resolve()]);
 	expect(during).toMatchObject([{ app: { id: "v1" } }, { app: { id: "v1" } }]);
+	// The refresh waits until the request's own checks have had apps/api.
+	expect(getBySlugWithTools).toHaveBeenCalledOnce();
+	await vi.advanceTimersByTimeAsync(4_000);
 	expect(getBySlugWithTools).toHaveBeenCalledTimes(2);
 	refresh.resolve({ app: { id: "v2" } });
 	await ctx.drain();
@@ -108,6 +111,7 @@ it("serves a stale app during refresh and renews unchanged snapshots before they
 	getBySlugWithTools.mockResolvedValueOnce({ app: { id: "v2" } });
 	await vi.advanceTimersByTimeAsync(61_000);
 	await resolve();
+	await vi.advanceTimersByTimeAsync(4_000);
 	await ctx.drain();
 	expect(getBySlugWithTools).toHaveBeenCalledTimes(3);
 	expect(bucket.put).toHaveBeenCalledTimes(2);
@@ -115,6 +119,7 @@ it("serves a stale app during refresh and renews unchanged snapshots before they
 	getBySlugWithTools.mockResolvedValueOnce({ app: { id: "v2" } });
 	await vi.advanceTimersByTimeAsync(239_000);
 	await resolve();
+	await vi.advanceTimersByTimeAsync(4_000);
 	await ctx.drain();
 	expect(bucket.put).toHaveBeenCalledTimes(3);
 	expect(JSON.parse(bucket.put.mock.lastCall![1]).cachedAt).toBe(Date.now());
@@ -140,6 +145,7 @@ it("serves a stale snapshot to a cold isolate and stops using it once a purge ro
 	const cold = resolve();
 	await vi.advanceTimersByTimeAsync(0);
 	await expect(cold).resolves.toMatchObject({ app: { id: "snapshot" } });
+	await vi.advanceTimersByTimeAsync(4_000);
 	await ctx.drain();
 	expect(getBySlugWithTools).toHaveBeenCalledOnce();
 	await expect(resolve()).resolves.toMatchObject({ app: { id: "live" } });
@@ -234,7 +240,7 @@ it("rejects a snapshot write that lands after a purge", async () => {
 	await vi.advanceTimersByTimeAsync(61_000);
 	blockWrites = true;
 	await expect(resolve()).resolves.toMatchObject({ app: { id: "cold" } });
-	await vi.advanceTimersByTimeAsync(0);
+	await vi.advanceTimersByTimeAsync(4_000);
 	await expect(resolve()).resolves.toMatchObject({ app: { id: "before" } });
 
 	await writeStarted.promise;

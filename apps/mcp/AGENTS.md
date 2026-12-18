@@ -220,7 +220,11 @@ drops it, so a revoked session or bearer is refused from the next request on
 (up to five seconds plus one request later than before). A 5xx keeps it for up
 to five minutes since the last success. A check that outlives the 3 s budget
 still finishes and fills the cache, so the agent's retry succeeds; on 17 Dec
-the API took 2 to 4 s for this check from a cold isolate.
+the API took 2 to 4 s for this check from a cold isolate. Most of that wait
+was a stale app snapshot's background `apps.getBySlugWithTools` refresh, started
+by the same request, holding the cold API isolate's CPU for 1.5 to 2.8 s; that
+refresh now starts 4 s after the request (`APP_RESOLUTION_REFRESH_DELAY_MS` in
+`src/resolution.ts`), once the request's pre-tool checks are done.
 
 The native policy candidate (`src/mcp/tenant-native-candidate.ts`) reuses the
 resolved mount for ten seconds (100 entries, concurrent reads coalesced, nothing
