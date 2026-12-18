@@ -25,10 +25,10 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 // The same digest the export path records, so a lineage assertion compares
 // against the real producer rather than a hand-copied constant.
 import {
-	authorizeGadgetInference,
 	failOsGadgetApprovalDispatch,
 	settleOsGadgetApproval,
 } from "../../services/os-gadget-approval-settlement";
+import { authorizeGadgetInference } from "../../services/os-gadget-execution-preflight";
 import { osWorkspacesContractRouter } from "./os-workspaces";
 
 import { createEnv, userContext } from "./__tests__/os-workspaces-env";

@@ -1,35 +1,13 @@
 import { validatePersonalRunSources } from "./personal-resource-delegation-run";
 import type { BaseContext } from "../rpc/orpc";
-import { ExecutionCapabilitySchema } from "@tedix/api-contract/schemas/execution-evidence";
-import {
-	offeredInChat,
-	parseModelRef,
-} from "@tedix/api-contract/schemas/model-catalog";
-import { type OsGadgetContextEnvelope } from "@tedix/api-contract/schemas/os-workspace-resources";
 import {
 	type OsDerivedResourceAccess,
-	type OsDerivedAccessEnvelope,
 	OsDerivedAccessEnvelopeSchema,
 } from "@tedix/api-contract/schemas/os-collaboration";
-import {
-	type OsGadgetManifest,
-	OsGadgetManifestSchema,
-} from "@tedix/api-contract/schemas/os-gadgets";
+import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import type { SkillRunStatus } from "@tedix/api-contract/schemas/skill-run-schemas";
-import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
-import {
-	effectiveProviders,
-	gatewayForModelRef,
-	orderedProviders,
-	organizationModelCatalog,
-	tedixCreditsOff,
-} from "@tedix/api-contract/utils/runner-providers";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import type { DbClient } from "@tedix/db/client";
-import { getSkillEntryBySlug } from "@tedix/db/queries/cognitive/skill-crud";
-import { getRuntimeProfileById } from "@tedix/db/queries/control-plane/definitions";
-import { getPublishedModelCatalog } from "@tedix/db/queries/model-catalog";
 import {
 	claimApprovedOsGadgetExecution,
 	failClaimedOsGadgetExecution,
@@ -41,303 +19,32 @@ import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
 import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
-import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
 
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
-import type { SkillEntry } from "@tedix/db/schema/cognitive";
-import type { ModelPolicy } from "@tedix/db/schema/control-plane";
 import type { OsGadgetExecutionRow } from "@tedix/db/schema/os-workspaces";
-import { resolveBillingSettlementMode } from "../lib/billing-settlement-mode";
-import { authorizeRuntimeBudget } from "./runtime-budget-admission";
-import { callSkillRuntime } from "./skill-runtime-client";
 import {
-	type ExecutionPreflightSubject,
-	resolveWorkItemExecutionPreflight,
-} from "./work-item-execution-preflight";
+	dispatchGovernedGadgetExecution,
+	dispatchedReceiptStatus,
+	type GadgetDispatchContext,
+} from "./os-gadget-execution-dispatch";
+import {
+	authorizeGadgetInference,
+	gadgetPreflightSubject,
+	resolveGadgetExecutable,
+} from "./os-gadget-execution-preflight";
+import { resolveWorkItemExecutionPreflight } from "./work-item-execution-preflight";
 
 const GADGET_APPROVAL_ACTION = "os_gadget_execution";
-const SKILL_SLUG_SHAPE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-interface GadgetApprovalSettlementContext {
+interface GadgetApprovalSettlementContext extends GadgetDispatchContext {
 	db: DbClient;
-	env: CloudflareEnv;
-	authType?: string;
-	user?: { sub?: string };
-	gatewayEndUserId?: string;
-	externalAgentPrincipalId?: string;
-	tediId?: string;
-}
-
-interface GadgetSkillExecutable {
-	skill: SkillEntry;
-	slug: string;
-	workflowSource: string;
-	skillDoc: string;
-}
-
-interface SkillRuntimeRunResponse {
-	runId: string;
-	workflowInstanceId: string;
-	status?: SkillRunStatus;
-	executionEpoch?: number;
 }
 
 export interface GadgetApprovalSettlementResult {
 	handled: boolean;
 	execution: OsGadgetExecutionRow | null;
 	dispatched: boolean;
-}
-
-function gadgetSkillSlug(manifest: OsGadgetManifest): string | null {
-	if (manifest.skillSlug) return manifest.skillSlug;
-	if (manifest.entry.length <= 200 && SKILL_SLUG_SHAPE.test(manifest.entry)) {
-		return manifest.entry;
-	}
-	return null;
-}
-
-export async function resolveGadgetExecutable(
-	context: GadgetApprovalSettlementContext,
-	organizationId: string,
-	manifest: OsGadgetManifest,
-): Promise<GadgetSkillExecutable | string> {
-	const slug = gadgetSkillSlug(manifest);
-	if (!slug) {
-		return "gadget_not_executable: the manifest declares no skillSlug and entry is not a skill slug";
-	}
-	const skill = await getSkillEntryBySlug(context.db, organizationId, slug);
-	if (!skill) return `gadget_not_executable: no skill exists for slug ${slug}`;
-	const files = (skill.files ?? null) as Record<string, string> | null;
-	const workflowSource = files?.["scripts/workflow.ts"];
-	if (!workflowSource) {
-		return `gadget_not_executable: skill ${slug} has no files['scripts/workflow.ts']`;
-	}
-	return {
-		skill,
-		slug,
-		workflowSource,
-		skillDoc: files?.["SKILL.md"] ?? (skill.content as string | null) ?? "",
-	};
-}
-
-function gadgetRunParams(
-	input: JsonValue | null | undefined,
-): Record<string, unknown> {
-	if (input === null || input === undefined) return {};
-	if (typeof input === "object" && !Array.isArray(input)) {
-		return input as Record<string, unknown>;
-	}
-	return { input };
-}
-
-function dispatchActor(
-	context: GadgetApprovalSettlementContext,
-	approval?: TediApprovalRequest,
-): string {
-	const resolvedBy = approval?.resolvedBy;
-	if (resolvedBy === "policy") return "policy:policy";
-	if (resolvedBy) {
-		if (/^[a-z][a-z0-9_-]*:.+/i.test(resolvedBy)) return resolvedBy;
-		return `user:${resolvedBy}`;
-	}
-	if (context.authType === "user" && context.user?.sub) {
-		return `user:${context.user.sub}`;
-	}
-	if (context.gatewayEndUserId) return `user:${context.gatewayEndUserId}`;
-	if (context.externalAgentPrincipalId) {
-		return `agent:${context.externalAgentPrincipalId}`;
-	}
-	if (context.tediId) return `tedi:${context.tediId}`;
-	return context.authType ?? "approval-workflow";
-}
-
-async function dispatchGadgetSkillRun(
-	context: GadgetApprovalSettlementContext,
-	params: {
-		executionId: string;
-		orgId: string;
-		tediId: string;
-		workItemId: string | null;
-		executable: GadgetSkillExecutable;
-		input: JsonValue | null | undefined;
-		idempotencyKey: string;
-		createdBy: string;
-		contextEnvelope: OsGadgetContextEnvelope;
-		resourceAccessEnvelope?: OsDerivedAccessEnvelope;
-	},
-): Promise<SkillRuntimeRunResponse> {
-	const { skill, workflowSource, skillDoc } = params.executable;
-	return callSkillRuntime<SkillRuntimeRunResponse>(context, "/run", {
-		runId: params.executionId,
-		createdBy: params.createdBy,
-		workItemId: params.workItemId ?? undefined,
-		idempotencyKey: params.idempotencyKey,
-		skillId: skill.id,
-		skillSlug: skill.slug,
-		skillRevision: skill.revision ?? null,
-		orgId: params.orgId,
-		tediId: params.tediId,
-		params: {
-			...gadgetRunParams(params.input),
-			_tedixContext: params.contextEnvelope,
-		},
-		resourceAccessEnvelope: params.resourceAccessEnvelope,
-		workflowSource,
-		skillDoc,
-		capabilityManifest: parseCapabilityManifest(skillDoc),
-	});
-}
-
-async function resolveGadgetFallbackModel(db: DbClient, orgId: string) {
-	const [published, policy] = await Promise.all([
-		getPublishedModelCatalog(db),
-		getOrganizationRunnerPolicy(db, orgId),
-	]);
-	const providers = effectiveProviders(policy);
-	const sources = orderedProviders(providers, policy?.sourceOrder);
-	const catalog = organizationModelCatalog(
-		published,
-		Object.fromEntries(sources),
-		policy,
-	);
-	const pinnedRef = policy?.backgroundModelRef;
-	const entries = catalog.entries.filter(
-		(entry) =>
-			offeredInChat(entry) &&
-			entry.governance.routingMode === "fixed" &&
-			(!pinnedRef || entry.ref === pinnedRef),
-	);
-
-	for (const [id, source] of sources) {
-		if (!source.enabled) continue;
-		const tedix = source.kind === "tedix_included";
-		if (tedix && tedixCreditsOff(policy)) continue;
-		const candidates = entries.filter((entry) => {
-			if (source.kind === "gateway") {
-				return gatewayForModelRef(providers, entry.ref)?.id === id;
-			}
-			return (
-				(tedix || source.kind === "api_key") &&
-				source.chatProviders?.includes(entry.provider)
-			);
-		});
-		const entry =
-			candidates.find(
-				(candidate) => candidate.ref === catalog.defaults?.kernelRouteModelRef,
-			) ?? candidates[0];
-		if (entry) {
-			return {
-				provider: entry.provider,
-				modelId: entry.modelId,
-				tenantPaid: !tedix,
-			};
-		}
-	}
-	return null;
-}
-
-export async function authorizeGadgetInference(
-	context: GadgetApprovalSettlementContext,
-	params: {
-		orgId: string;
-		tediId: string;
-		runtimeProfileId: string | null;
-		executionId: string;
-		idempotencyKey?: string;
-	},
-): Promise<
-	| { allowed: true; reservationId: string | null }
-	| { allowed: false; code: string }
-> {
-	const profile = params.runtimeProfileId
-		? await getRuntimeProfileById(context.db, params.runtimeProfileId)
-		: null;
-	const modelPolicy = profile?.config?.modelPolicy as ModelPolicy | undefined;
-	const ref =
-		typeof modelPolicy?.chatModelRef === "string"
-			? parseModelRef(modelPolicy.chatModelRef)
-			: null;
-	const fallback = ref
-		? null
-		: await resolveGadgetFallbackModel(context.db, params.orgId);
-	const model = ref ?? fallback;
-	if (!model) return { allowed: false, code: "model_route_unavailable" };
-	const decision = await authorizeRuntimeBudget({
-		preflightOnly: true,
-		tenantPaid: fallback?.tenantPaid,
-		db: context.db,
-		env: context.env,
-		request: {
-			organizationId: params.orgId,
-			tediId: params.tediId,
-			settlementMode: resolveBillingSettlementMode(context.env),
-			source: "gadget",
-			provider: model.provider,
-			model: model.modelId,
-			estimatedInputTokens: 1,
-			estimatedOutputTokens: 4_096,
-			runId: params.executionId,
-			idempotencyKey:
-				params.idempotencyKey ?? `gadget-inference:${crypto.randomUUID()}`,
-			metadata: { source: "gadget", executionId: params.executionId },
-		},
-	});
-	if (!decision.allowed) return { allowed: false, code: decision.code };
-	return { allowed: true, reservationId: decision.reservationId };
-}
-
-export function gadgetPreflightSubject(params: {
-	subjectId: string;
-	orgId: string;
-	tediId: string;
-	requestedCapabilities: string[];
-}): ExecutionPreflightSubject {
-	const requiredCapabilities = [
-		...new Set(params.requestedCapabilities),
-	].filter(
-		(capability) => ExecutionCapabilitySchema.safeParse(capability).success,
-	);
-	return {
-		id: params.subjectId,
-		orgId: params.orgId,
-		metadata: {
-			capabilityBundle: {
-				version: 1,
-				targetTediId: params.tediId,
-				requiredCapabilities,
-			},
-		},
-		accountableOwnerType: "tedi",
-		accountableOwnerId: params.tediId,
-	};
-}
-
-export async function dispatchGovernedGadgetExecution(
-	context: GadgetApprovalSettlementContext,
-	params: {
-		executionId: string;
-		orgId: string;
-		tediId: string;
-		workItemId: string | null;
-		executable: GadgetSkillExecutable;
-		input: JsonValue | null | undefined;
-		idempotencyKey: string;
-		approval?: TediApprovalRequest;
-		contextEnvelope: OsGadgetContextEnvelope;
-		resourceAccessEnvelope?: OsDerivedAccessEnvelope;
-	},
-): Promise<SkillRuntimeRunResponse> {
-	return dispatchGadgetSkillRun(context, {
-		...params,
-		createdBy: dispatchActor(context, params.approval),
-	});
-}
-
-export function dispatchedReceiptStatus(
-	status: SkillRunStatus | undefined,
-): SkillRunStatus {
-	return status ?? "queued";
 }
 
 function approvalPayload(
@@ -664,7 +371,7 @@ export async function settleOsGadgetApproval(
 		}
 	}
 
-	const dispatched = await dispatchGadgetSkillRun(context, {
+	const dispatched = await dispatchGovernedGadgetExecution(context, {
 		executionId: execution.id,
 		orgId: execution.organizationId,
 		tediId,
@@ -675,7 +382,7 @@ export async function settleOsGadgetApproval(
 				? null
 				: (JSON.parse(execution.input) as JsonValue),
 		idempotencyKey: `gadget-approval:${approval.id}:${execution.id}`,
-		createdBy: dispatchActor(context, approval),
+		approval,
 		resourceAccessEnvelope: {
 			version: 1,
 			sources: grantedResources.map(

@@ -26,12 +26,14 @@ import type {
 	OsGadgetExecutionRow,
 } from "@tedix/db/schema/os-workspaces";
 import {
-	authorizeGadgetInference,
 	dispatchGovernedGadgetExecution,
 	dispatchedReceiptStatus,
+} from "../../services/os-gadget-execution-dispatch";
+import {
+	authorizeGadgetInference,
 	gadgetPreflightSubject,
 	resolveGadgetExecutable,
-} from "../../services/os-gadget-approval-settlement";
+} from "../../services/os-gadget-execution-preflight";
 import { resolveWorkItemExecutionPreflight } from "../../services/work-item-execution-preflight";
 import { resolveWorkspaceResourceAvailability } from "../../services/os-workspace-resource-availability";
 import { isUniqueConstraintError } from "@tedix/db/utils/unique-constraint";
