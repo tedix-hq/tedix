@@ -118,6 +118,52 @@ afterEach(async () => {
 	vi.clearAllMocks();
 });
 describe("retained repository result", () => {
+	it("retries the failed repository and file comparison requests independently", async () => {
+		const clickButton = async (label: string) => {
+			const button = [...host.querySelectorAll("button")].find(
+				(button) => button.textContent?.trim() === label,
+			);
+			expect(button).toBeDefined();
+			await act(async () => button!.click());
+		};
+		mocks.read
+			.mockRejectedValueOnce(new Error("Repository read failed"))
+			.mockResolvedValueOnce({
+				entries: [{ name: "README.md", type: "blob", change: "modified" }],
+			})
+			.mockRejectedValueOnce(new Error("Comparison read failed"))
+			.mockResolvedValueOnce({
+				base: null,
+				head: { status: "text", text: "Updated README" },
+			});
+		await mount(attempt(), true);
+
+		await vi.waitFor(() => {
+			expect(host.textContent).toContain("Repository result unavailable");
+			expect(host.textContent).toContain("Repository read failed");
+		});
+		await clickButton("Retry");
+		await vi.waitFor(() => expect(host.textContent).toContain("README.md"));
+		await clickButton("README.md · modified");
+
+		await vi.waitFor(() => {
+			expect(host.textContent).toContain("File comparison unavailable");
+			expect(host.textContent).toContain("Comparison read failed");
+		});
+		await clickButton("Retry");
+		await vi.waitFor(() =>
+			expect(host.textContent).toContain("Updated README"),
+		);
+		expect(
+			mocks.read.mock.calls.map(([input]) => [input.operation, input.path]),
+		).toEqual([
+			["tree", ""],
+			["tree", ""],
+			["compare", "README.md"],
+			["compare", "README.md"],
+		]);
+	});
+
 	it("shows Not reviewed for a result without review evidence", async () => {
 		mocks.read.mockResolvedValue({ entries: [] });
 		await mount(attempt(), true);

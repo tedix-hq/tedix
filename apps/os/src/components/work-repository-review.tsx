@@ -1,4 +1,5 @@
 import { LoadingArea } from "@/components/loading-area";
+import { LoadError } from "@/components/kumo/alert";
 import { useWorkspaceVerificationPaused } from "@/lib/workspace-verification";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -320,10 +321,13 @@ export function WorkRepositoryReview({
 									label="Loading repository result"
 								/>
 							) : tree.isError ? (
-								<Text tone="secondary">
-									Repository result unavailable. Access or retained content may
-									have changed.
-								</Text>
+								<LoadError
+									title="Repository result unavailable"
+									error={tree.error}
+									onRetry={() => tree.refetch()}
+									retrying={tree.isFetching}
+									retryDisabled={verificationPaused}
+								/>
 							) : tree.data ? (
 								<>
 									{history ? (
@@ -420,7 +424,13 @@ export function WorkRepositoryReview({
 									{comparison.isPending ? (
 										<LoadingArea className="h-20" label="Loading comparison" />
 									) : comparison.isError ? (
-										<Text tone="secondary">File comparison unavailable.</Text>
+										<LoadError
+											title="File comparison unavailable"
+											error={comparison.error}
+											onRetry={() => comparison.refetch()}
+											retrying={comparison.isFetching}
+											retryDisabled={verificationPaused}
+										/>
 									) : comparison.data ? (
 										<>
 											<Text role="label" tone="secondary">
