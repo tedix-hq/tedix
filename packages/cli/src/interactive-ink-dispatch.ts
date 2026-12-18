@@ -1,6 +1,8 @@
 import { isAuthError } from "./operator/runtime-errors";
 import { gatewayHost } from "./banner";
-import { type CommandContext, findCommand, printRunPayload } from "./commands";
+import type { CommandContext } from "./command-types";
+import { findCommand } from "./commands";
+import { printRunPayload } from "./commands-run-read";
 import { approvalScopeKey, expandFileMentions } from "./composer";
 import {
 	getCurrentWorkspace,

@@ -16,7 +16,7 @@ import {
 	spinnerLabel,
 } from "./activity";
 import { createAnswerStream } from "./answer-stream";
-import type { CommandContext, HomeOps } from "./commands";
+import type { CommandContext, HomeOps } from "./command-types";
 import { streamHomeRunEvents } from "./events";
 import { summaryAnswerText } from "./format";
 import { resolveColorMode } from "./format-colors";

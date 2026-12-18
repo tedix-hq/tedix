@@ -7,7 +7,8 @@
 
 import type { RenderOptions } from "ink";
 import { INTERACTIVE_KEY_HINTS, renderBanner } from "./banner";
-import { type CommandContext, interactiveSlashCommands } from "./commands";
+import type { CommandContext } from "./command-types";
+import { interactiveSlashCommands } from "./commands";
 import {
 	ConversationPoller,
 	parseHomeMessagesPayload,

@@ -1,5 +1,5 @@
 import { describe, expect, test, spyOn, afterEach } from "bun:test";
-import type { CommandContext } from "./commands";
+import type { CommandContext } from "./command-types";
 import type { TedixHomeClient } from "./home-client";
 import { parseOptions } from "./options";
 import type { AuthResolution, CliOptions } from "./shared";

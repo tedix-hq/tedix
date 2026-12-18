@@ -1,5 +1,5 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { type CommandContext } from "./commands";
+import type { CommandContext } from "./command-types";
 import { approvalScopeKey } from "./composer";
 import type { TerminalOutput } from "./format";
 import { DEFAULT_TEDIX_MCP_URL } from "./home-client";

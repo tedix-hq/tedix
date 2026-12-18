@@ -79,6 +79,8 @@ export interface AuthResolution {
 	source: string;
 }
 
+export type GoalLoopEvaluator = "deterministic" | "adversarial" | "work_items";
+
 export interface CliOptions {
 	artifactLimit?: number;
 	channel?: string;
@@ -96,7 +98,7 @@ export interface CliOptions {
 	followExplicit?: boolean;
 	goalBudgetUsd?: number;
 	goalCondition?: string;
-	goalEvaluator?: import("./commands").GoalLoopEvaluator;
+	goalEvaluator?: GoalLoopEvaluator;
 	goalMaxTurns?: number;
 	goalObjectiveId?: string;
 	harnessVersionId?: string;

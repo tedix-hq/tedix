@@ -9,14 +9,9 @@ import { isAuthError } from "./operator/runtime-errors";
 import { stdin as input, stdout as output } from "node:process";
 import { createInterface } from "node:readline/promises";
 import { StatusSpinner } from "./activity";
-import {
-	type CommandContext,
-	commandNames,
-	findCommand,
-	formatCommandHelp,
-	reportSendResult,
-	formatSendResult,
-} from "./commands";
+import type { CommandContext } from "./command-types";
+import { commandNames, findCommand, formatCommandHelp } from "./commands";
+import { formatSendResult, reportSendResult } from "./commands-run-result";
 import {
 	approvalScopeKey,
 	completeInput,

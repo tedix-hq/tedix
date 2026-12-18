@@ -17,7 +17,8 @@ import { ListAgentRunsResultSchema } from "@tedix/api-contract/schemas/work-agen
  * commands through the selected organization gateway.
  */
 
-import { type CommandContext, reportSendResult } from "./commands";
+import type { CommandContext } from "./command-types";
+import { reportSendResult } from "./commands-run-result";
 import {
 	innerFailureMessage,
 	normalizeCodeResult,

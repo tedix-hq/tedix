@@ -1,6 +1,6 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { normalizeCodeResult } from "./code-result";
-import type { CommandContext } from "./commands";
+import type { CommandContext, CommandSpec } from "./command-types";
 import type { TerminalOutput } from "./format";
 import { printUnknownPayload } from "./format-payloads";
 import { firstWord } from "./shared";
@@ -75,10 +75,7 @@ function printGoalStatusPayload(
 }
 
 /** Start the deployed, governed L2 goal loop through gateway-native Code Mode. */
-export async function handleGoal(
-	args: string,
-	ctx: CommandContext,
-): Promise<number> {
+async function handleGoal(args: string, ctx: CommandContext): Promise<number> {
 	const inline = ctx.goalCondition ? null : inlineGoalParts(args);
 	const condition = (ctx.goalCondition ?? inline?.condition ?? "").trim();
 	const content = (inline?.content ?? args).trim();
@@ -127,7 +124,7 @@ export async function handleGoal(
 }
 
 /** Read one goal-loop Workflow without exposing the widget rendering envelope. */
-export async function handleGoalStatus(
+async function handleGoalStatus(
 	args: string,
 	ctx: CommandContext,
 ): Promise<number> {
@@ -141,3 +138,18 @@ export async function handleGoalStatus(
 	printGoalStatusPayload(payload, ctx.json, ctx.output);
 	return 0;
 }
+
+export const GOAL_COMMANDS: CommandSpec[] = [
+	{
+		argHint: "<condition> :: <prompt>",
+		handler: handleGoal,
+		name: "goal",
+		summary: "Start a bounded goal loop (defaults: 3 turns, $0.25)",
+	},
+	{
+		argHint: "<workflowId>",
+		handler: handleGoalStatus,
+		name: "goal-status",
+		summary: "Read a goal loop's status and terminal evidence",
+	},
+];
