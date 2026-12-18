@@ -1,5 +1,4 @@
 import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
-import { type OsOutput } from "@tedix/api-contract/schemas/os-output-content";
 import {
 	type OsDerivedAccessEnvelope,
 	OsDerivedAccessEnvelopeSchema,
@@ -215,12 +214,16 @@ export async function filterReadableListedOutputs(
 export async function readVisibleOutputRevision(
 	context: BaseContext,
 	output: Pick<
-		OsOutput,
+		OsOutputRow,
 		"id" | "organizationId" | "workspaceId" | "currentRevisionId"
 	>,
 	indexedRevision?: OsOutputRevisionMetadataRow,
 ) {
-	if (output.organizationId !== requireOrgId(context) || !output.workspaceId)
+	if (
+		output.organizationId !== requireOrgId(context) ||
+		!output.workspaceId ||
+		!output.currentRevisionId
+	)
 		throw createError(ErrorCodes.NOT_FOUND, OS_OUTPUT_NOT_FOUND_MESSAGE);
 	if (
 		indexedRevision &&
@@ -251,11 +254,15 @@ export async function readVisibleOutputRevision(
 		workspaceId: output.workspaceId,
 		revisionId: output.currentRevisionId,
 	});
-	if (!currentRevision || currentRevision.outputId !== output.id) {
-		throw createError(
-			ErrorCodes.INTERNAL_SERVER_ERROR,
-			"OS output current revision was not readable",
-		);
+	if (!currentRevision)
+		throw createError(ErrorCodes.NOT_FOUND, OS_OUTPUT_NOT_FOUND_MESSAGE);
+	if (currentRevision.outputId !== output.id) {
+		console.warn("os_output_current_revision_mismatch", {
+			outputId: output.id,
+			revisionId: currentRevision.id,
+			revisionOutputId: currentRevision.outputId,
+		});
+		throw createError(ErrorCodes.NOT_FOUND, OS_OUTPUT_NOT_FOUND_MESSAGE);
 	}
 	await requireDerivedRevisionAccess(
 		context,

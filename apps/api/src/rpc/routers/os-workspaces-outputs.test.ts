@@ -9,7 +9,10 @@ import { auditDeliveryOutbox } from "@tedix/db/schema/audit-events";
 import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { osCollaborationProposals } from "@tedix/db/schema/os-workspaces";
-import { osOutputRevisions } from "@tedix/db/tenant-store/outputs-schema";
+import {
+	osOutputRevisions,
+	osOutputs,
+} from "@tedix/db/tenant-store/outputs-schema";
 import { env as workerEnv } from "cloudflare:workers";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import {
@@ -43,6 +46,7 @@ import {
 	vi,
 } from "vite-plus/test";
 import { osWorkspacesContractRouter } from "./os-workspaces";
+import { OS_OUTPUT_NOT_FOUND_MESSAGE } from "./workspace-guards";
 
 import {
 	createEnv,
@@ -170,6 +174,37 @@ describe("outputs", () => {
 		await expect(
 			c.org2.outputs.get({ outputId: output.id, workspaceId }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
+	});
+
+	it("returns the same not-found error for unreadable current Output revisions", async () => {
+		const workspaceId = await homeWorkspaceId(c.env);
+		const { output } = await c.org1.outputs.create({
+			workspaceId,
+			kind: "document",
+			title: "Unreadable Output",
+		});
+		const { revision: otherRevision } = await c.org1.outputs.create({
+			workspaceId,
+			kind: "document",
+			title: "Another Output",
+		});
+
+		for (const currentRevisionId of [
+			null,
+			crypto.randomUUID(),
+			otherRevision.id,
+		]) {
+			await c.outputDb
+				.update(osOutputs)
+				.set({ currentRevisionId })
+				.where(eq(osOutputs.id, output.id));
+			await expect(
+				c.org1.outputs.get({ outputId: output.id, workspaceId }),
+			).rejects.toMatchObject({
+				code: "NOT_FOUND",
+				message: OS_OUTPUT_NOT_FOUND_MESSAGE,
+			});
+		}
 	});
 
 	it("lets a use-role workflow read and write only its granted sheet", async () => {

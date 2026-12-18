@@ -487,8 +487,7 @@ const outputsGet = readOs.outputs.get.handler(async ({ input, context }) => {
 		"outputs.read",
 		input.workspaceId,
 	);
-	const mapped = mapOsOutputRow(output);
-	const currentRevision = await readVisibleOutputRevision(context, mapped);
+	const currentRevision = await readVisibleOutputRevision(context, output);
 	const candidate = hasTedisReadAuthorization(context)
 		? await findKernelRuntimeRunForOutputRevision(queryDb(context), {
 				organizationId: output.organizationId,
@@ -505,7 +504,7 @@ const outputsGet = readOs.outputs.get.handler(async ({ input, context }) => {
 			})
 		: null;
 	return {
-		output: mapped,
+		output: mapOsOutputRow(output),
 		currentRevision,
 		authoringHomeRun:
 			candidate && access?.allowed ? { runId: candidate.id } : null,
