@@ -243,19 +243,26 @@ it("reassigns after a coordination request expires even with an open proposal di
 });
 
 it.each([
-	{ target: "external_agent", moves: true },
-	{ target: "user", moves: false },
+	{ kind: "coordination", target: "external_agent", moves: true },
+	{ kind: "question", target: "external_agent", moves: true },
+	{ kind: "coordination", target: "user", moves: false },
+	{ kind: "question", target: "user", moves: false },
 ])(
-	"opencode Work moves to the other lane with an unanswered coordination request to $target moves: $moves",
-	async ({ target, moves }) => {
+	"opencode Work moves to the other lane with an unanswered $kind to $target moves: $moves",
+	async ({ kind, target, moves }) => {
 		const { sqlite, db, input } = fixture();
 		sqlite.exec(`UPDATE work_items SET executor_id='opencode';
 			INSERT INTO external_agent_principals(id,organization_id,key,display_name,status,credential_binding_type,credential_binding_id,created_by_type,created_by_id) VALUES('t3','org-acme','t3','Lane','active','api_key','key','user','owner');`);
 		sqlite
 			.prepare(
-				"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at) VALUES('request','org-acme','work','coordination','Route work','Move lane','user','example-owner',?,?,?)",
+				"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at) VALUES('request','org-acme','work',?,'Route work','Move lane','user','example-owner',?,?,?)",
 			)
-			.run(target, target === "user" ? "owner" : "t3", input.unavailableSince);
+			.run(
+				kind,
+				target,
+				target === "user" ? "owner" : "t3",
+				input.unavailableSince,
+			);
 		const move = reassignIdleWork(db, {
 			...input,
 			fromExecutor: "opencode",
