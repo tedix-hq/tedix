@@ -108,11 +108,10 @@ import {
 	getWork,
 	commentOnWork,
 	acceptWork,
-	runnerHealth,
-	factoryHealth,
 	createWork,
 	trackWork,
 } from "./data-port-work";
+import { runnerHealth, factoryHealth } from "./data-port-work-health";
 import {
 	listRuns,
 	listRunProjects,

@@ -1,24 +1,9 @@
 import { z } from "zod";
-import { operationAllowed } from "@tedix/api-contract/schemas/os-collaborators";
-import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access";
-import { getOsWorkspaceProject } from "@tedix/db/queries/os-workspaces/projects";
-import {
-	listOsWorkspaceResources,
-	listOsWorkspaceSkillLinkCandidates,
-} from "@tedix/db/queries/os-workspaces/resources";
-import { isWorkspaceSkillResource } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import {
 	LIVE_WORK_ATTEMPT_RUNTIME_STATES,
-	listLatestWorkAttemptSummaries,
-	listLiveWorkAttemptHolders,
 	listWorkItemAttempts,
 } from "@tedix/db/queries/work-items/attempt-reads";
-import {
-	getDispatcherHealthSettings,
-	listDispatcherHealthReports,
-} from "@tedix/db/queries/work-items/dispatcher-health";
-import { listWorkItemReadinessProjection } from "@tedix/db/queries/work-items/readiness-projection";
 import { listTediDisplayNamesByIds } from "@tedix/db/queries/tedi-roster";
 import { listWorkItemEvidence } from "@tedix/db/queries/work-items/evidence";
 import {
@@ -29,12 +14,6 @@ import {
 	getProjectByIdForOrganization,
 	listActiveProjectsForOrganization,
 } from "@tedix/db/queries/projects";
-import type { Project } from "@tedix/db/schema/projects";
-import { listFactoryHealth } from "@tedix/db/queries/factories/health";
-import { factoryTimestampMs } from "@tedix/db/queries/factories/verdict";
-import { listWorkflowRunEpochEvidence } from "@tedix/db/queries/skill-run-epochs";
-import { getMemberAccessByUserId } from "@tedix/db/queries/member-reads";
-import { canOperateProjectWork } from "@tedix/api-contract/schemas/work-specification-policy";
 import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import {
@@ -55,8 +34,6 @@ import {
 } from "@tedix/db/schema/work-items";
 import type {
 	CreateWorkInput,
-	FactoryHealthReport,
-	RunnerHealthReport,
 	OpenWorkList,
 	WorkItemDetail,
 	WorkItemSummary,
@@ -64,6 +41,15 @@ import type {
 	WorkspaceSnapshot,
 } from "./data-port";
 import type { TenantDataPortDeps } from "./data-port-tenant";
+import { runActor } from "./data-port-actor";
+import {
+	ledProjects,
+	operatesIn,
+	OPERATOR_REFUSAL,
+	WHICH_PROJECT,
+	workProject,
+	workProjectIds,
+} from "./data-port-work-projects";
 
 interface WorkHost {
 	deps: Pick<
@@ -76,62 +62,10 @@ interface WorkHost {
 		| "core"
 		| "organizationId"
 		| "personScope"
-		| "workspaceFiles"
 		| "workspaceId"
 	>;
 	scope: Pick<TenantDataPortDeps, "organizationId" | "workspaceId">;
 	workspace: () => Promise<WorkspaceSnapshot>;
-}
-
-export async function runActor(host: {
-	deps: Pick<
-		TenantDataPortDeps,
-		| "actingUserId"
-		| "agentTurnId"
-		| "conversationId"
-		| "core"
-		| "organizationId"
-		| "workspaceId"
-	>;
-}) {
-	const { actingUserId, conversationId, agentTurnId } = host.deps;
-	if (
-		!actingUserId ||
-		!conversationId ||
-		!agentTurnId ||
-		!operationAllowed(
-			await readWorkspaceRuntimeRole(host.deps.core, host.deps, {
-				actorKind: "user",
-				actorId: actingUserId,
-			}),
-			"app.chat",
-		)
-	)
-		throw new Error(
-			"A person with build access must request this in workspace chat",
-		);
-	return {
-		actor: { type: "user" as const, id: actingUserId },
-		sourceSessionKey:
-			"workspace:" + host.deps.workspaceId + ":" + conversationId,
-		agentTurnId,
-	};
-}
-
-export const OPERATOR_REFUSAL =
-	"Accepting a task in that project needs an organization owner or admin, or a member the project names as an operator";
-
-const WHICH_PROJECT = "Which project is this for?";
-
-/** The refusal when a project must be named: up to 10 candidates. */
-export function whichProject(candidates: Project[]) {
-	const listed = candidates
-		.slice(0, 10)
-		.map((project) => `${project.key} ${project.name} (${project.id})`)
-		.join("; ");
-	return candidates.length
-		? `${WHICH_PROJECT} Ask the person and pass its projectId. Candidates${candidates.length > 10 ? ` (10 of ${candidates.length})` : ""}: ${listed}`
-		: `${WHICH_PROJECT} Ask the person; env.work.listProjects() lists the projects they may use.`;
 }
 
 function workSummary(item: WorkItem): WorkItemSummary {
@@ -144,31 +78,6 @@ function workSummary(item: WorkItem): WorkItemSummary {
 		projectId: item.projectId ?? null,
 		updatedAt: item.updatedAt ?? item.createdAt,
 	};
-}
-
-/**
- * The projects this turn's Work reaches: null for every project of the
- * organization. That needs a turn the person sent in a workspace only
- * they can open, and an active membership: the API's rule for reading
- * the board. Otherwise only the workspace's linked projects.
- */
-export async function workProjectIds(
-	host: Pick<WorkHost, "workspace"> & {
-		deps: Pick<
-			TenantDataPortDeps,
-			"actingUserId" | "core" | "organizationId" | "personScope"
-		>;
-	},
-): Promise<string[] | null> {
-	const { projectIds } = await host.workspace();
-	const userId = host.deps.personScope ? host.deps.actingUserId : null;
-	if (!userId) return projectIds;
-	const member = await getMemberAccessByUserId(
-		host.deps.core,
-		host.deps.organizationId,
-		userId,
-	);
-	return member?.status === "active" ? null : projectIds;
 }
 
 export async function listWork(host: WorkHost, options: WorkListOptions = {}) {
@@ -210,17 +119,6 @@ export async function listWork(host: WorkHost, options: WorkListOptions = {}) {
 		.map(workSummary)
 		.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))
 		.slice(0, limit);
-}
-
-/** Active projects the answering tedi leads; none when no tedi answers. */
-export function ledProjects(
-	host: { deps: Pick<TenantDataPortDeps, "answeringTediId"> },
-	projects: Project[],
-) {
-	const tediId = host.deps.answeringTediId;
-	return tediId
-		? projects.filter((project) => project.leadTediId === tediId)
-		: [];
 }
 
 export async function listOpenWork(
@@ -482,223 +380,6 @@ export async function acceptWork(
 	);
 }
 
-export async function runnerHealth(
-	host: WorkHost,
-	projectId?: string,
-): Promise<RunnerHealthReport> {
-	const projectIds = await workProjectIds(host);
-	if (projectIds && (!projectId || !projectIds.includes(projectId)))
-		throw new Error("Specify a project linked to this workspace");
-
-	const orgId = host.deps.organizationId;
-	const now = new Date();
-	const observedAt = now.toISOString();
-	const [page, reports, settings] = await Promise.all([
-		listWorkItemReadinessProjection(host.deps.core, {
-			orgId,
-			projectId,
-			observedAt,
-			limit: 50,
-		}),
-		projectIds ? [] : listDispatcherHealthReports(host.deps.core, orgId),
-		projectIds ? null : getDispatcherHealthSettings(host.deps.core, orgId),
-	]);
-	const [attempts, holders] = await Promise.all([
-		listLatestWorkAttemptSummaries(host.deps.core, {
-			orgId,
-			workItemIds: page.data.map(({ workItem }) => workItem.id),
-			includeAttemptNumber: true,
-		}),
-		listLiveWorkAttemptHolders(host.deps.core, { orgId }),
-	]);
-	const lanes = settings
-		? reports.filter(
-				(report) =>
-					report.running &&
-					Math.floor(
-						Math.max(0, now.getTime() - Date.parse(report.reportedAt)) / 1000,
-					) <= settings.reportStaleAfterSeconds,
-			)
-		: null;
-	const admissions = lanes?.flatMap(
-		({ lastAdmissionAt }) => lastAdmissionAt ?? [],
-	);
-
-	return {
-		observedAt,
-		projectId: projectId ?? null,
-		dispatcher: lanes && {
-			runningLanes: lanes.length,
-			inFlightJobs: lanes.reduce(
-				(total, lane) => total + (lane.duty?.activity?.currentCount ?? 0),
-				0,
-			),
-			lastAdmissionAt: admissions?.sort().at(-1) ?? null,
-			lanes: lanes.map((lane) => ({
-				executor: lane.executor,
-				lane: lane.lane,
-				inFlight: lane.duty?.activity?.currentCount ?? 0,
-				lastAdmissionAt: lane.lastAdmissionAt ?? null,
-				topReason: lane.topReason
-					? wrapUntrustedInput(lane.topReason, "dispatch_reason")
-					: null,
-				topReasonCount: lane.topReasonCount ?? null,
-			})),
-		},
-		hasMoreWork: page.hasMore,
-		work: page.data.map(({ workItem, readiness }) => ({
-			id: workItem.id,
-			title: wrapUntrustedInput(workItem.title, "work_item"),
-			readiness: readiness.state,
-			// A live Attempt holds the item: it is running, whatever readiness says.
-			ready: readiness.ready && !holders.has(workItem.id),
-			running: holders.has(workItem.id),
-			reasons: readiness.reasons.map(({ detail }) =>
-				wrapUntrustedInput(detail, "dispatch_reason"),
-			),
-			attemptNumber: attempts.get(workItem.id)?.attemptNumber ?? 0,
-		})),
-	};
-}
-
-export async function factoryHealth(
-	host: WorkHost,
-	input: {
-		factory?: string;
-		runs?: number;
-	},
-): Promise<FactoryHealthReport> {
-	const projectIds = await workProjectIds(host);
-	const now = new Date();
-	const runLimit = Math.min(30, Math.max(1, Math.trunc(input.runs ?? 7)));
-	const wanted = input.factory?.trim();
-	const today = now.toISOString().slice(0, 10);
-	const isToday = (at: string | null) => {
-		const ms = factoryTimestampMs(at);
-		return (
-			Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === today
-		);
-	};
-	const [health, links, candidates] = await Promise.all([
-		listFactoryHealth(host.deps.core, {
-			orgId: host.deps.organizationId,
-			now,
-			runLimit,
-			artifactBucket: host.deps.workspaceFiles,
-		}),
-		projectIds &&
-			listOsWorkspaceResources(host.deps.core, {
-				...host.scope,
-				status: "active",
-				limit: 500,
-			}),
-		projectIds &&
-			listOsWorkspaceSkillLinkCandidates(host.deps.core, host.scope),
-	]);
-	const workspaceSkills = new Set([
-		...(links ?? [])
-			.filter(isWorkspaceSkillResource)
-			.map((link) => link.providerResourceId),
-		...(candidates ?? []).map((candidate) => candidate.skillId),
-	]);
-	const reached = health.filter(
-		(entry) =>
-			(!projectIds ||
-				entry.workspaceId === host.deps.workspaceId ||
-				workspaceSkills.has(entry.skillId) ||
-				(!!entry.projectId && projectIds.includes(entry.projectId))) &&
-			(!wanted || entry.slug === wanted || entry.skillId === wanted),
-	);
-	const epochEvidence = await listWorkflowRunEpochEvidence(
-		host.deps.core,
-		host.deps.organizationId,
-		reached.flatMap((entry) =>
-			entry.runs
-				.filter((run) => run.status === "failed" || run.executionEpoch > 0)
-				.map((run) => run.runId),
-		),
-		host.deps.workspaceFiles,
-	);
-	const factories = reached.map((entry) => {
-		// Today's failures first, then the rest newest first.
-		const runs = entry.runs
-			.flatMap((run) => {
-				const evidence = epochEvidence.get(run.runId);
-				const previous =
-					evidence?.previousEpochs
-						.filter((epoch) => epoch.executionEpoch < run.executionEpoch)
-						.map((epoch) => ({
-							executionEpoch: epoch.executionEpoch,
-							status: epoch.status,
-							firedAt: epoch.startedAt,
-							finishedAt: epoch.completedAt,
-							error: epoch.error,
-							failedStep: epoch.failedStep,
-							delivered: null,
-						})) ?? [];
-				return [
-					{
-						...run,
-						failedStep:
-							evidence?.executionEpoch === run.executionEpoch
-								? evidence.failedStep
-								: null,
-					},
-					...previous,
-				].map((epoch) => ({
-					runId: run.runId,
-					executionEpoch: epoch.executionEpoch,
-					status: epoch.status,
-					trigger: run.trigger,
-					today: isToday(epoch.firedAt ?? epoch.finishedAt),
-					firedAt: epoch.firedAt,
-					finishedAt: epoch.finishedAt,
-					error: epoch.error
-						? wrapUntrustedInput(epoch.error.slice(0, 500), "factory_run_error")
-						: null,
-					failedStep: epoch.failedStep
-						? wrapUntrustedInput(epoch.failedStep, "factory_run_step")
-						: null,
-					delivered: epoch.delivered,
-				}));
-			})
-			.sort(
-				(a, b) =>
-					Number(b.today && b.status === "failed") -
-						Number(a.today && a.status === "failed") ||
-					(factoryTimestampMs(b.firedAt) || 0) -
-						(factoryTimestampMs(a.firedAt) || 0),
-			);
-		return {
-			slug: entry.slug,
-			name: entry.name,
-			verdict: entry.verdict,
-			reason: entry.reason,
-			ranToday: entry.ranToday,
-			owner: entry.ownerTediName,
-			cron: entry.cron,
-			scheduleEnabled: entry.scheduleEnabled,
-			lastFiredAt: entry.lastFiredAt,
-			nextFireAt: entry.nextFireAt,
-			scheduleError: entry.scheduleError
-				? wrapUntrustedInput(
-						entry.scheduleError.slice(0, 300),
-						"factory_schedule",
-					)
-				: null,
-			runs,
-		};
-	});
-	const failedToday = (f: (typeof factories)[number]) =>
-		f.runs.some((run) => run.today && run.status === "failed");
-	factories.sort(
-		(a, b) =>
-			Number(failedToday(b)) - Number(failedToday(a)) ||
-			Number(b.verdict === "failing") - Number(a.verdict === "failing"),
-	);
-	return { checkedAt: now.toISOString(), factories };
-}
-
 export async function createWork(
 	host: WorkHost,
 	input: CreateWorkInput & { actorId: string },
@@ -799,66 +480,4 @@ export async function trackWork(
 			throw new Error("Choose a project for this Work Item.");
 		throw error;
 	}
-}
-
-export async function workProject(
-	host: Pick<WorkHost, "scope" | "workspace"> & {
-		deps: Pick<TenantDataPortDeps, "core" | "organizationId">;
-	},
-	requestedProjectId?: string,
-) {
-	let projectId = requestedProjectId;
-	if (projectId !== undefined) {
-		const link = await getOsWorkspaceProject(host.deps.core, {
-			...host.scope,
-			projectId,
-		});
-		if (link?.status !== "active")
-			throw new Error("That project is not linked to this workspace");
-	} else {
-		const { projectIds } = await host.workspace();
-		if (projectIds.length === 0)
-			throw new Error(
-				"This workspace is not linked to a project, so it cannot file Work",
-			);
-		if (projectIds.length > 1) {
-			const projects = await listActiveProjectsForOrganization(
-				host.deps.core,
-				host.deps.organizationId,
-			);
-			throw new Error(
-				whichProject(
-					projects.filter((project) => projectIds.includes(project.id)),
-				),
-			);
-		}
-		projectId = projectIds[0]!;
-	}
-	const project = await getProjectByIdForOrganization(
-		host.deps.core,
-		host.deps.organizationId,
-		projectId,
-	);
-	if (!project) throw new Error("Project not found");
-	return project;
-}
-
-/**
- * Whether this person may take a Work action in the organization's
- * projects: the rule the API applies to a person who accepts a task, or
- * who completes one or steers its run. An owner or admin may in every
- * project; a member only where the project names them as an operator for
- * that action.
- */
-export async function operatesIn(
-	host: { deps: Pick<TenantDataPortDeps, "core" | "organizationId"> },
-	userId: string,
-	action: "acceptance" | "completion",
-) {
-	const member = await getMemberAccessByUserId(
-		host.deps.core,
-		host.deps.organizationId,
-		userId,
-	);
-	return (project: Project) => canOperateProjectWork(member, project, action);
 }

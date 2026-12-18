@@ -32,6 +32,7 @@ import type {
 	StartRunInput,
 } from "./data-port";
 import type { TenantDataPortDeps } from "./data-port-tenant";
+import { runActor } from "./data-port-actor";
 import {
 	workProjectIds,
 	operatesIn,
@@ -39,8 +40,7 @@ import {
 	ledProjects,
 	OPERATOR_REFUSAL,
 	whichProject,
-	runActor,
-} from "./data-port-work";
+} from "./data-port-work-projects";
 
 interface RunHost {
 	deps: Pick<

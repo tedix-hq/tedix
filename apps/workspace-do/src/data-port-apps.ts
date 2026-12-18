@@ -34,7 +34,7 @@ import type { CreateAppInput, CreatedApp } from "./data-port";
 import { getAppCode } from "./data-port-app-queries";
 import type { TenantDataPortDeps } from "./data-port-tenant";
 import { locateOutput, canReadOutput } from "./data-port-outputs";
-import { runActor } from "./data-port-work";
+import { runActor } from "./data-port-actor";
 
 export interface AppHost {
 	deps: Pick<
