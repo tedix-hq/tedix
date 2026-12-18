@@ -2,6 +2,7 @@ import { TediMailboxReply } from "@/components/tedi-mailbox-reply";
 import { ViewOriginal } from "@/components/tedi-mailbox-original";
 import { EnvelopeSimple } from "@phosphor-icons/react";
 import {
+	useInfiniteQuery,
 	useMutation,
 	useMutationState,
 	useQuery,
@@ -213,7 +214,8 @@ export function InboxCard({ tediId }: { tediId: string }) {
 	const queryClient = useQueryClient();
 	const [filter, setFilter] = useState<InboxFilter>("open");
 	const [openThreadId, setOpenThreadId] = useState<string | null>(null);
-	const inbox = useQuery(tediEmailInboxQueryOptions(tediId, filter));
+	const inbox = useInfiniteQuery(tediEmailInboxQueryOptions(tediId, filter));
+	const threads = inbox.data?.pages.flatMap((page) => page.threads) ?? [];
 
 	const mark = useMutation({
 		...osQuery.tediEmail.mark.mutationOptions(),
@@ -252,7 +254,7 @@ export function InboxCard({ tediId }: { tediId: string }) {
 				/>
 
 				{inbox.isPending && <ListSkeleton rows={3} rowClassName="h-14" />}
-				{inbox.isError && (
+				{inbox.isError && !inbox.isFetchNextPageError && (
 					<LoadError
 						title="The inbox is unavailable"
 						error={inbox.error}
@@ -261,7 +263,7 @@ export function InboxCard({ tediId }: { tediId: string }) {
 						className="[overflow-wrap:anywhere]"
 					/>
 				)}
-				{inbox.isSuccess && inbox.data.threads.length === 0 && (
+				{inbox.isSuccess && threads.length === 0 && (
 					<Empty>
 						<EmptyHeader>
 							<EmptyMedia variant="icon">
@@ -274,9 +276,9 @@ export function InboxCard({ tediId }: { tediId: string }) {
 						</EmptyHeader>
 					</Empty>
 				)}
-				{inbox.data && inbox.data.threads.length > 0 && (
+				{threads.length > 0 && (
 					<ul className="space-y-2" aria-label="Inbox threads">
-						{inbox.data.threads.map((thread) => {
+						{threads.map((thread) => {
 							const expanded = openThreadId === thread.id;
 							const busy = pendingMarks.some(
 								(mark) =>
@@ -399,6 +401,27 @@ export function InboxCard({ tediId }: { tediId: string }) {
 							);
 						})}
 					</ul>
+				)}
+				{inbox.isFetchNextPageError && (
+					<LoadError
+						title="Could not load older threads"
+						error={inbox.error}
+						onRetry={() => void inbox.fetchNextPage()}
+						retrying={inbox.isFetching}
+						className="[overflow-wrap:anywhere]"
+					/>
+				)}
+				{inbox.hasNextPage && !inbox.isFetchNextPageError && (
+					<Button
+						variant="secondary"
+						size="sm"
+						disabled={inbox.isFetching}
+						onClick={() => void inbox.fetchNextPage()}
+					>
+						{inbox.isFetchingNextPage
+							? "Loading older threads…"
+							: "Show older threads"}
+					</Button>
 				)}
 			</CardContent>
 		</Card>

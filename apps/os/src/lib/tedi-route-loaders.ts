@@ -245,7 +245,7 @@ export function prefetchTediMailboxRoute(
 	if (!isUuidRouteParam(tediId)) return;
 	void queryClient.prefetchQuery(tediDetailQueryOptions(tediId));
 	void queryClient.prefetchQuery(tediEmailAddressesQueryOptions(tediId));
-	void queryClient.prefetchQuery(tediEmailInboxQueryOptions(tediId, "open"));
+	void queryClient.prefetchInfiniteQuery(tediEmailInboxQueryOptions(tediId));
 }
 
 export async function prefetchTediSettingsRoute(

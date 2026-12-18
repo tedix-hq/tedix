@@ -135,6 +135,71 @@ it("keeps inbox actions enabled on other threads while an archive is pending", a
 	}
 });
 
+it("loads older inbox threads without replacing the first page", async () => {
+	const tediId = "00000000-0000-4000-8000-000000000001";
+	const thread = (index: number) => ({
+		id: `thread-${index}`,
+		tediId,
+		organizationId: "test-org",
+		status: "open",
+		subjectNorm: `Subject ${index}`,
+		senderTrust: "trusted",
+		unreadCount: 0,
+		lastMessageAt: "2026-01-01T00:00:00Z",
+		latestMessage: null,
+	});
+	listInbox.mockClear();
+	listInbox
+		.mockResolvedValueOnce({
+			threads: Array.from({ length: 50 }, (_, index) => thread(index)),
+			nextCursor: "older",
+		})
+		.mockResolvedValueOnce({ threads: [thread(50)], nextCursor: null });
+	const client = new QueryClient();
+	const container = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(container);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	const olderButton = () =>
+		Array.from(container.querySelectorAll("button")).find(
+			(button) => button.textContent === "Show older threads",
+		);
+	const renderedThreads = () =>
+		Array.from(container.querySelectorAll("[data-thread-id]"), (row) =>
+			row.getAttribute("data-thread-id"),
+		);
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<InboxCard tediId={tediId} />
+				</QueryClientProvider>,
+			),
+		);
+		await vi.waitFor(async () => {
+			await act(async () => {});
+			expect(olderButton()).toBeDefined();
+		});
+		const firstPage = renderedThreads();
+		expect(firstPage).toHaveLength(50);
+		await act(async () => olderButton()!.click());
+		await vi.waitFor(async () => {
+			await act(async () => {});
+			expect(renderedThreads()).toEqual([...firstPage, "thread-50"]);
+		});
+		expect(listInbox).toHaveBeenNthCalledWith(
+			2,
+			{ tediId, status: "open", limit: 50, cursor: "older" },
+			expect.anything(),
+		);
+		expect(olderButton()).toBeUndefined();
+	} finally {
+		await act(async () => root.unmount());
+		container.remove();
+		client.clear();
+		vi.unstubAllGlobals();
+	}
+});
+
 it("downloads a zero-byte attachment with its original filename", async () => {
 	const tediId = "00000000-0000-4000-8000-000000000001";
 	const threadId = "thread";
@@ -174,8 +239,10 @@ it("downloads a zero-byte attachment with its original filename", async () => {
 		defaultOptions: { queries: { staleTime: Infinity, retry: false } },
 	});
 	client.setQueryData(tediEmailInboxQueryOptions(tediId).queryKey, {
-		threads: [{ ...thread, latestMessage: message }],
-		nextCursor: null,
+		pages: [
+			{ threads: [{ ...thread, latestMessage: message }], nextCursor: null },
+		],
+		pageParams: [undefined],
 	});
 	client.setQueryData(tediEmailThreadQueryOptions(tediId, threadId).queryKey, {
 		thread,

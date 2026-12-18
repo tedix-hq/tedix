@@ -187,8 +187,15 @@ export const tediEmailInboxQueryOptions = (
 	tediId: string,
 	status: "open" | "archived" | "spam" | "all" = "open",
 ) =>
-	osQuery.tediEmail.listInbox.queryOptions({
-		input: { tediId, status, limit: TEDI_EMAIL_INBOX_LIMIT },
+	osQuery.tediEmail.listInbox.infiniteOptions({
+		input: (cursor: string | undefined) => ({
+			tediId,
+			status,
+			limit: TEDI_EMAIL_INBOX_LIMIT,
+			cursor,
+		}),
+		initialPageParam: undefined,
+		getNextPageParam: (page) => page.nextCursor ?? undefined,
 	});
 
 export const tediEmailThreadQueryOptions = (tediId: string, threadId: string) =>
