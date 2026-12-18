@@ -10,7 +10,7 @@ import {
 	listAppReferenceMetadataBySlugs,
 } from "@tedix/db/queries/apps";
 import { getAggregateAllowedSourceOrganizationIds } from "@tedix/db/queries/app-aggregate-sources";
-import { listConnectionToolPoliciesByAppIds } from "@tedix/db/queries/tools";
+import { listConnectionToolPoliciesByAppIds } from "@tedix/db/queries/tools/discovery";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { BaseContext } from "../../orpc";
 import { normalizeRequestedScopes } from "./url-and-scopes";

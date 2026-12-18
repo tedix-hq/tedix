@@ -7,7 +7,7 @@ import {
 	findTenantToolPolicyCandidatesBySource,
 	findTenantToolPolicyRevisions,
 } from "@tedix/db/queries/tenant-tool-policy";
-import { getToolByIdForOrganization } from "@tedix/db/queries/tools";
+import { getToolByIdForOrganization } from "@tedix/db/queries/tools/app-tools";
 import { canonicalDigest } from "../../lib/blueprint-digest";
 import { isActiveOwnerOrAdmin } from "../org-membership";
 import { assertGatewayOrganization, serviceOs } from "./mcp-governance-context";

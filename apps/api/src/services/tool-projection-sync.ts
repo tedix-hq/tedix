@@ -5,11 +5,11 @@ import type {
 import type { ResolvedContractEndpoint } from "@tedix/api-contract/utils/contract-routers";
 import type { DbClient } from "@tedix/db/client";
 import { getAppBySlug } from "@tedix/db/queries/apps";
+import { upsertTool } from "@tedix/db/queries/tools/app-tools";
 import {
 	deleteRpcToolsByEndpoints,
 	recordToolContractHashes,
-	upsertTool,
-} from "@tedix/db/queries/tools";
+} from "@tedix/db/queries/tools/schema-sync";
 import type { AppTool } from "@tedix/db/schema";
 import { isTransientD1ReadError } from "@tedix/db/utils/d1-retry";
 import { projectSchemas } from "./tool-schema-building";

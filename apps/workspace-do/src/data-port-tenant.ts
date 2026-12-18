@@ -28,7 +28,7 @@ import { listConnectionProviderNames } from "@tedix/db/queries/connection-provid
 import { listAppsReferencingConnectionProvider } from "@tedix/db/queries/app-reference-maintenance";
 import { getAppByIdWithToolsForOrganization } from "@tedix/db/queries/app-records";
 import { getOsWorkspaceResource } from "@tedix/db/queries/os-workspaces/resources";
-import { findWorkspaceConnectionTool } from "@tedix/db/queries/tools";
+import { findWorkspaceConnectionTool } from "@tedix/db/queries/tools/discovery";
 import {
 	PersonalResourceToolBindingSchema,
 	type ToolConfig,

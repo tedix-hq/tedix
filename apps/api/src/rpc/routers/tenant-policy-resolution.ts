@@ -17,7 +17,7 @@ import {
 	tenantPolicySubjectKey,
 } from "@tedix/db/queries/tenant-tool-policy";
 import { resolveAuthorizedExternalAgentMcpSession } from "@tedix/db/queries/external-agent-identity/mcp-credentials";
-import { getToolByIdForOrganization } from "@tedix/db/queries/tools";
+import { getToolByIdForOrganization } from "@tedix/db/queries/tools/app-tools";
 import { isActiveOwnerOrAdmin } from "../org-membership";
 import type { BaseContext } from "../orpc";
 import { readGatewayAgentIdentityHeaders } from "../gateway-identity-headers";

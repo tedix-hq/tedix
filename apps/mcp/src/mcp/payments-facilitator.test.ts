@@ -43,7 +43,7 @@ vi.mock("@tedix/db/queries/rationale-records", () => ({
 	completeRationaleRecord: vi.fn(async () => null),
 	createRationaleRecord: vi.fn(async () => null),
 }));
-vi.mock("@tedix/db/queries/tools", () => ({
+vi.mock("@tedix/db/queries/tools/app-tools", () => ({
 	getToolById: vi.fn(async () => null),
 }));
 

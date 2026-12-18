@@ -11,7 +11,7 @@ import {
 	getSystemDefaultRuntimeProfile,
 } from "@tedix/db/queries/control-plane/definitions";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
-import { getToolByAppAndToolIdForOrganization } from "@tedix/db/queries/tools";
+import { getToolByAppAndToolIdForOrganization } from "@tedix/db/queries/tools/app-tools";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { getTediCapabilityCards } from "../rpc/routers/kernel/tedi-capabilities";
 import { deriveRequiresApproval } from "../rpc/routers/kernel/tedi-delegation-policy";

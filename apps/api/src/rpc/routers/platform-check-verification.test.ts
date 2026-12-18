@@ -29,7 +29,7 @@ vi.mock("@tedix/db/queries/organizations", () => ({
 vi.mock("../../services/tool-projection-sync", () => ({
 	resolveTedixAdminAppId: mocks.appId,
 }));
-vi.mock("@tedix/db/queries/tools", () => ({
+vi.mock("@tedix/db/queries/tools/schema-sync", () => ({
 	listToolsForSchemaSyncScoped: mocks.tools,
 }));
 vi.mock("./billing/usage-resets", () => ({ readUsageResets: mocks.resets }));

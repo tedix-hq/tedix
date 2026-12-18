@@ -26,8 +26,10 @@ vi.mock("@tedix/db/queries/app-records", async (importOriginal) => ({
 	})),
 	updateApp: vi.fn(async () => null),
 }));
-vi.mock("@tedix/db/queries/tools", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/tools")>()),
+vi.mock("@tedix/db/queries/tools/app-tools", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/tools/app-tools")
+	>()),
 	getToolsByAppId: vi.fn(async () => [
 		{
 			id: "tool-row-1",

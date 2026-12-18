@@ -10,7 +10,7 @@ import {
 	getOrganizationById,
 	updateOrganizationMetadata,
 } from "@tedix/db/queries/organizations";
-import { listSetupToolsForOrganization } from "@tedix/db/queries/tools";
+import { listSetupToolsForOrganization } from "@tedix/db/queries/tools/discovery";
 import {
 	applyMcpPortalOnlyRule,
 	buildMcpPortalOnlyRulePlan,

@@ -20,7 +20,7 @@ import {
 	readWorkspaceSessionRole,
 } from "@tedix/db/queries/os-workspace-access";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
-import { findWorkspaceConnectionTool } from "@tedix/db/queries/tools";
+import { findWorkspaceConnectionTool } from "@tedix/db/queries/tools/discovery";
 import { createContext } from "../rpc/context";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
 import {

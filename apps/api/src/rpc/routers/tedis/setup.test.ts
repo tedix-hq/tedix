@@ -24,7 +24,7 @@ vi.mock("@tedix/db/queries/tedi-reads", async (original) => ({
 vi.mock("@tedix/db/queries/apps", () => ({
 	getAppsByOrganization: mocks.apps,
 }));
-vi.mock("@tedix/db/queries/tools", () => ({
+vi.mock("@tedix/db/queries/tools/discovery", () => ({
 	listSetupToolsForOrganization: mocks.tools,
 }));
 vi.mock("@tedix/db/queries/cognitive/skill-inventory", () => ({

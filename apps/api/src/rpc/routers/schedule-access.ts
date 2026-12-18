@@ -9,7 +9,7 @@ import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifes
 import { getAppBySlugForOrg } from "@tedix/db/queries/apps";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
 import { listActiveOwnerSkillPersonalResourceDelegations } from "@tedix/db/queries/personal-resource-delegations";
-import { getToolByAppAndToolIdForOrganization } from "@tedix/db/queries/tools";
+import { getToolByAppAndToolIdForOrganization } from "@tedix/db/queries/tools/app-tools";
 import type { OsWorkspaceRow } from "@tedix/db/schema/os-workspaces";
 import { type BaseContext } from "../orpc";
 

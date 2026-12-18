@@ -14,7 +14,7 @@ import {
 	deleteTool,
 	getToolsByAppId,
 	upsertTool,
-} from "@tedix/db/queries/tools";
+} from "@tedix/db/queries/tools/app-tools";
 import type { ToolReviewDiff } from "@tedix/db/schema/tools";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { parse as parseYaml } from "yaml";

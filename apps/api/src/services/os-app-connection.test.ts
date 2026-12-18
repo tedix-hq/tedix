@@ -63,9 +63,12 @@ vi.mock("@tedix/db/queries/os-workspace-access", async (load) => ({
 	readWorkspaceSessionRole: mocks.role,
 	readWorkspaceRuntimeRole: mocks.runtimeRole,
 }));
-vi.mock("@tedix/db/queries/tools", async (load) => ({
+vi.mock("@tedix/db/queries/tools/discovery", async (load) => ({
 	...(await load<object>()),
 	findWorkspaceConnectionTool: mocks.findTool,
+}));
+vi.mock("@tedix/db/queries/tools/app-tools", async (load) => ({
+	...(await load<object>()),
 	getToolByIdForOrganization: mocks.approvalTool,
 }));
 vi.mock("@tedix/db/queries/connection-providers", async (load) => ({

@@ -43,7 +43,7 @@ vi.mock("@tedix/db/queries/connection-instances", () => ({
 vi.mock("@tedix/db/queries/member-reads", () => ({
 	getMemberByUserId: async () => ({ status: "active", userId: "owner-id" }),
 }));
-vi.mock("@tedix/db/queries/tools", () => ({
+vi.mock("@tedix/db/queries/tools/app-tools", () => ({
 	getToolByAppAndToolIdForOrganization: fixture.tool,
 }));
 vi.mock("./connection-candidates", () => ({

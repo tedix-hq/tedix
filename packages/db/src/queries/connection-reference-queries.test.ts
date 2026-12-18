@@ -8,7 +8,7 @@ import {
 	listAppReferenceMetadataByOrganization,
 	listAppReferenceMetadataBySlugs,
 } from "./apps";
-import { listConnectionToolPoliciesByAppIds } from "./tools";
+import { listConnectionToolPoliciesByAppIds } from "./tools/discovery";
 
 function makeReadDb() {
 	const selections: string[][] = [];

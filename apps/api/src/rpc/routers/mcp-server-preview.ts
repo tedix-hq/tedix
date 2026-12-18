@@ -10,7 +10,7 @@ import {
 import {
 	listToolsForScopePreviewByAppIds,
 	type ToolScopePreviewResult,
-} from "@tedix/db/queries/tools";
+} from "@tedix/db/queries/tools/app-tools";
 import type { App, McpConfig } from "@tedix/db/schema/apps";
 
 type AggregateEntry = {

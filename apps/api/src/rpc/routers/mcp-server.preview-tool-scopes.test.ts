@@ -50,7 +50,7 @@ vi.mock("@tedix/db/queries/apps", async (importOriginal) => {
 	};
 });
 
-vi.mock("@tedix/db/queries/tools", async (importOriginal) => {
+vi.mock("@tedix/db/queries/tools/app-tools", async (importOriginal) => {
 	const actual = await importOriginal<Record<string, unknown>>();
 	return {
 		...actual,

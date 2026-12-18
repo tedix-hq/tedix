@@ -8,7 +8,7 @@ import { listMcpInventoryApps } from "@tedix/db/queries/mcp-subscription-targets
 import {
 	listToolsForSchemaSync,
 	listToolsForSchemaSyncScoped,
-} from "@tedix/db/queries/tools";
+} from "@tedix/db/queries/tools/schema-sync";
 import { publishMcpListChangedEvents } from "../lib/mcp-subscriptions";
 import {
 	resolveTedixAdminAppId,

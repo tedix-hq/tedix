@@ -1,6 +1,6 @@
 import { appResolutionCacheKeys } from "../../../lib/app-resolution-cache-keys";
 import { filterAppConnectionResourceTools } from "@tedix/db/queries/app-connection-resource-access";
-import { getToolsByAppId } from "@tedix/db/queries/tools";
+import { getToolsByAppId } from "@tedix/db/queries/tools/app-tools";
 import { AUTHZ, userHoldsPermission } from "../../orpc-authorization";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { getConnectionProviderByDescopeAppId } from "@tedix/db/queries/connection-providers";

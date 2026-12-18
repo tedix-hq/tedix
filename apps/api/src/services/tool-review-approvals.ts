@@ -3,7 +3,7 @@ import {
 	reconcileToolReviewApproval,
 	supersedeToolReviewApprovals,
 } from "@tedix/db/queries/tool-review-approvals";
-import { listPendingToolReviewsForApp } from "@tedix/db/queries/tools";
+import { listPendingToolReviewsForApp } from "@tedix/db/queries/tools/app-tools";
 import type { DbClient } from "@tedix/db/client";
 
 const REVIEW_EXPIRY_MS = 30 * 24 * 60 * 60 * 1_000;

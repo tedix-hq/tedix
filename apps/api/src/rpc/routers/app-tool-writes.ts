@@ -9,7 +9,7 @@ import {
 	listToolTypesByAppAndIds,
 	toggleToolEnabled,
 	upsertTool,
-} from "@tedix/db/queries/tools";
+} from "@tedix/db/queries/tools/app-tools";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { publishMcpListChangedEventsSoon } from "../../lib/mcp-subscriptions";
 import {

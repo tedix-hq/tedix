@@ -11,7 +11,7 @@ const evaluationMocks = vi.hoisted(() => ({
 	generate: vi.fn(),
 	infer: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/tools", () => ({
+vi.mock("@tedix/db/queries/tools/output-inference", () => ({
 	inferCatalogToolOutputSchemas: evaluationMocks.infer,
 }));
 vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));

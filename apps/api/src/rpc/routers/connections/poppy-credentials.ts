@@ -1,7 +1,7 @@
 import { getAppByIdForOrganization } from "@tedix/db/queries/app-records";
 import { McpConfigSchema } from "@tedix/api-contract/schemas/app-mcp-config";
 import { PoppyProviderToolConfigSchema } from "@tedix/api-contract/schemas/connections";
-import { getToolByAppAndToolIdForOrganization } from "@tedix/db/queries/tools";
+import { getToolByAppAndToolIdForOrganization } from "@tedix/db/queries/tools/app-tools";
 import {
 	getOrganizationById,
 	isOrganizationOffboarding,

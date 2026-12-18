@@ -9,7 +9,7 @@ import * as skills from "@tedix/db/queries/cognitive/skill-crud";
 import * as runs from "@tedix/db/queries/skill-runs/reports";
 import * as consents from "@tedix/db/queries/personal-resource-delegations";
 import * as organizations from "@tedix/db/queries/organizations";
-import * as tools from "@tedix/db/queries/tools";
+import * as tools from "@tedix/db/queries/tools/app-tools";
 import * as providers from "@tedix/db/queries/connection-providers";
 import * as connectionAuth from "@tedix/auth/connections";
 import * as connectionTokenScopes from "@tedix/auth/connection-token-scopes";

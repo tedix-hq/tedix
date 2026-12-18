@@ -4,7 +4,7 @@ import type { DbClient } from "@tedix/db/client";
 import {
 	listToolContractHashesForSchemaSync,
 	listToolIdsForSchemaSync,
-} from "@tedix/db/queries/tools";
+} from "@tedix/db/queries/tools/schema-sync";
 import { resolveTedixAdminAppId } from "./tool-projection-sync";
 import {
 	compareEndpointPath,

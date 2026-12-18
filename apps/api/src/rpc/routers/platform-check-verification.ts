@@ -3,7 +3,7 @@ import { PlatformCheckGrantSchema } from "@tedix/api-contract/schemas/platform-c
 import { resolveToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
-import { listToolsForSchemaSyncScoped } from "@tedix/db/queries/tools";
+import { listToolsForSchemaSyncScoped } from "@tedix/db/queries/tools/schema-sync";
 import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";

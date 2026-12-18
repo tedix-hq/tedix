@@ -9,7 +9,7 @@ import {
 } from "@tedix/db/queries/provider-probe-receipts";
 import { resolveAuthorizedExternalAgentMcpSession } from "@tedix/db/queries/external-agent-identity/mcp-credentials";
 import { getAppByIdForOrganization } from "@tedix/db/queries/app-records";
-import { getToolByIdForOrganization } from "@tedix/db/queries/tools";
+import { getToolByIdForOrganization } from "@tedix/db/queries/tools/app-tools";
 import { requireOrgId } from "../org-scope";
 import { isActiveOwnerOrAdmin } from "../org-membership";
 import { AUTHZ } from "../orpc-authorization";

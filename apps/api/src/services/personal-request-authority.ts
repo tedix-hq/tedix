@@ -8,7 +8,7 @@ import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { getPersonalRequestConsent } from "@tedix/db/queries/personal-request-consent";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { getSubmissionById } from "@tedix/db/queries/runtime-submissions/read-models";
-import { getToolByAppAndToolIdForOrganization } from "@tedix/db/queries/tools";
+import { getToolByAppAndToolIdForOrganization } from "@tedix/db/queries/tools/app-tools";
 import {
 	getAppByIdForOrganization,
 	getAppMetadataJson,

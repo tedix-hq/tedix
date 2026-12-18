@@ -12,7 +12,7 @@ import { buildSurfaceUrl } from "@tedix/tenant-directory";
 import { platformDomain } from "@tedix/worker-kit/platform-hosts";
 import { createError, ErrorCodes } from "../orpc";
 import { resolveAuthorizedExternalAgentMcpSession } from "@tedix/db/queries/external-agent-identity/mcp-credentials";
-import { getToolByIdForOrganization } from "@tedix/db/queries/tools";
+import { getToolByIdForOrganization } from "@tedix/db/queries/tools/app-tools";
 import { isExternalAgentEnrollment } from "@tedix/api-contract/utils/owner-tool-execution";
 import type { BaseContext } from "../orpc";
 import { assertGatewayOrganization } from "./mcp-governance-context";

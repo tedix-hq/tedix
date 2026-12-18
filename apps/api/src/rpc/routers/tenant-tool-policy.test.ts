@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
 	fences: vi.fn(),
 	activeMachine: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/tools", async (load) => ({
+vi.mock("@tedix/db/queries/tools/app-tools", async (load) => ({
 	...(await load<object>()),
 	getToolByIdForOrganization: mocks.tool,
 }));

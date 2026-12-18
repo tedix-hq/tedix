@@ -1,7 +1,7 @@
 import { autoFixSpec, isNonEmptySpec, validateSpec } from "@json-render/core";
 import type { DbClient } from "@tedix/db/client";
 import { getAppMetadataJson } from "@tedix/db/queries/app-records";
-import { getToolByIdForOrganization } from "@tedix/db/queries/tools";
+import { getToolByIdForOrganization } from "@tedix/db/queries/tools/app-tools";
 import { requireAppForOrg } from "../app-scope";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";

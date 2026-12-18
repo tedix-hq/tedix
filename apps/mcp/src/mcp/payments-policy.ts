@@ -1,7 +1,7 @@
 import { coreDb } from "@tedix/db/core-store/scope";
 import { coreStoreReady } from "../lib/core-store";
 import { getEffectiveMcpPaymentPolicy } from "@tedix/db/queries/mcp-payments";
-import { getToolById } from "@tedix/db/queries/tools";
+import { getToolById } from "@tedix/db/queries/tools/app-tools";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import type { AppTool, ServerContext } from "./server-context";

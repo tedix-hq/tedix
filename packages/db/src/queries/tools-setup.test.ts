@@ -5,7 +5,7 @@ import { apps } from "../schema/apps";
 import { appTools } from "../schema/tools";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
-import { listSetupToolsForOrganization } from "./tools";
+import { listSetupToolsForOrganization } from "./tools/discovery";
 
 describe("setup tool inventory", () => {
 	it("reads tools across every tenant app, including disabled ones, without foreign tools", async () => {

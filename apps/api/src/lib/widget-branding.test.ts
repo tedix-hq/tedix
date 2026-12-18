@@ -5,7 +5,7 @@ const getOrganizationBySlug = vi.fn();
 vi.mock("@tedix/db/queries/organizations", () => ({
 	getOrganizationBySlug: (...args: unknown[]) => getOrganizationBySlug(...args),
 }));
-vi.mock("@tedix/db/queries/tools", () => ({
+vi.mock("@tedix/db/queries/tools/discovery", () => ({
 	listToolInvocationLabelsForOrganization: vi.fn(async () => []),
 }));
 

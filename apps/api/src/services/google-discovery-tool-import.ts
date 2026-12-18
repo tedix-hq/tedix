@@ -6,7 +6,7 @@ import {
 	deleteTool,
 	getToolsByAppId,
 	upsertTool,
-} from "@tedix/db/queries/tools";
+} from "@tedix/db/queries/tools/app-tools";
 import type { AppMetadata } from "@tedix/db/schema/apps";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { isRecord } from "@tedix/api-contract/utils/is-record";

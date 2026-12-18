@@ -157,7 +157,9 @@ vi.mock("@tedix/db/queries/provider-events", () => ({
 vi.mock("@tedix/db/queries/app-records", () => ({
 	getAppByIdForOrganization: mocks.app,
 }));
-vi.mock("@tedix/db/queries/tools", () => ({ getToolsByAppId: mocks.tools }));
+vi.mock("@tedix/db/queries/tools/app-tools", () => ({
+	getToolsByAppId: mocks.tools,
+}));
 vi.mock("../../lib/mcp-client", () => ({
 	requestMcpMethod: async (...args: unknown[]) => ({
 		result: await mocks.request(...args),

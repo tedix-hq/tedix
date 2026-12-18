@@ -28,7 +28,7 @@ import { skillEntries } from "../../schema/cognitive";
 import { coreStore, jsonParameter, jsonRead } from "../../core-store/dialect";
 import { filterAppConnectionResourceTools } from "../app-connection-resource-access";
 import { isAggregateSourceAllowed } from "../app-aggregate-sources";
-import { getToolsByAppId } from "../tools";
+import { getToolsByAppId } from "../tools/app-tools";
 import { chunkForBoundParams } from "../../utils/batch";
 import { parseSkillFrontmatterCapabilities } from "./skill-tool-metadata";
 

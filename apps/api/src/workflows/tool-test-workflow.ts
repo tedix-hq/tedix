@@ -37,7 +37,7 @@ import {
 	insertToolTest,
 	updateToolTestMetrics,
 } from "@tedix/db/queries/catalog/tool-tests";
-import { inferCatalogToolOutputSchemas } from "@tedix/db/queries/tools";
+import { inferCatalogToolOutputSchemas } from "@tedix/db/queries/tools/output-inference";
 import { unwrapCallToolResult } from "@tedix/mcp-shared/tool-result";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { callMcpTool } from "../lib/mcp-client";

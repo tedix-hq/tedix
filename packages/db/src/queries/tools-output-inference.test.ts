@@ -15,18 +15,22 @@ import { appTools } from "../schema/tools";
 import { createD1Facade } from "../test/d1-facade";
 
 import {
-	inferCatalogToolOutputSchemas,
 	deleteTool,
 	bulkUpdateToolSortOrders,
+	listToolsForScopePreviewByAppIds,
+	listToolsPage,
+} from "./tools/app-tools";
+import {
+	listConnectionToolPoliciesByAppIds,
+	listComposerToolsForOrganization,
+	findWorkspaceConnectionTool,
+} from "./tools/discovery";
+import { inferCatalogToolOutputSchemas } from "./tools/output-inference";
+import {
 	recordToolContractHashes,
 	refreshToolSchemaProvenance,
-	listToolsForScopePreviewByAppIds,
-	listConnectionToolPoliciesByAppIds,
 	listToolsForSchemaSyncScoped,
-	listComposerToolsForOrganization,
-	listToolsPage,
-	findWorkspaceConnectionTool,
-} from "./tools";
+} from "./tools/schema-sync";
 
 async function fixture(store: "d1" | "postgres") {
 	const fixture =

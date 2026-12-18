@@ -1,6 +1,6 @@
 import type { DbClient } from "@tedix/db/client";
 import { getOrganizationBySlug } from "@tedix/db/queries/organizations";
-import { listToolInvocationLabelsForOrganization } from "@tedix/db/queries/tools";
+import { listToolInvocationLabelsForOrganization } from "@tedix/db/queries/tools/discovery";
 import { resolveWidgetCatalog } from "@tedix/widget-i18n/catalogs";
 
 /**

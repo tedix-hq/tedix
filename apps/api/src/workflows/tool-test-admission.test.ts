@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("cloudflare:workers", () => ({ WorkflowEntrypoint: class {} }));
 vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));
-vi.mock("@tedix/db/queries/tools", () => ({
+vi.mock("@tedix/db/queries/tools/output-inference", () => ({
 	inferCatalogToolOutputSchemas: vi.fn(),
 }));
 vi.mock("../services/jev-judgment", () => ({

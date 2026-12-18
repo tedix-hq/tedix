@@ -5,7 +5,7 @@ import { getAppMetadataJson } from "@tedix/db/queries/app-records";
 import { listAllSkillsForOrg } from "@tedix/db/queries/cognitive/skill-inventory";
 import { mcpNamespaceSlugCandidates } from "@tedix/db/queries/cognitive/skill-mcp-bindings";
 import { parseSkillFrontmatterCapabilities } from "@tedix/db/queries/cognitive/skill-tool-metadata";
-import { listSetupToolsForOrganization } from "@tedix/db/queries/tools";
+import { listSetupToolsForOrganization } from "@tedix/db/queries/tools/discovery";
 import { ConnectionInventoryInputSchema } from "@tedix/api-contract/schemas/connections";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {

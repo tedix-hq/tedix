@@ -23,7 +23,7 @@ import {
 } from "@tedix/api-contract/utils/mcp-scope-catalog";
 import type { DbClient } from "@tedix/db/client";
 import { getAppMetadataJson } from "@tedix/db/queries/app-records";
-import { getToolsByAppId } from "@tedix/db/queries/tools";
+import { getToolsByAppId } from "@tedix/db/queries/tools/app-tools";
 import type { McpConfig } from "@tedix/db/schema/apps";
 import { requireAppForOrgOrNotFound } from "../app-scope";
 import { withOrg } from "../org-scope";

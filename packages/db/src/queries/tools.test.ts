@@ -5,7 +5,7 @@ import { appTools } from "../schema/tools";
 import { apps } from "../schema/apps";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
-import { findWorkspaceConnectionTool } from "./tools";
+import { findWorkspaceConnectionTool } from "./tools/discovery";
 
 const APP_ID = "5eed0020-0000-4000-8000-000000000020";
 const OTHER_APP_ID = "11111111-1111-4111-8111-111111111111";

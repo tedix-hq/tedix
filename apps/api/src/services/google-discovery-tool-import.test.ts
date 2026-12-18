@@ -11,7 +11,7 @@ vi.mock("@tedix/db/queries/app-records", () => ({
 	})),
 	updateApp: vi.fn(async () => null),
 }));
-vi.mock("@tedix/db/queries/tools", () => ({
+vi.mock("@tedix/db/queries/tools/app-tools", () => ({
 	getToolsByAppId: vi.fn(async () => []),
 	upsertTool: mocks.upsertTool,
 	deleteTool: vi.fn(async () => undefined),

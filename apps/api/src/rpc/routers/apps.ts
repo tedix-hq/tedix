@@ -29,10 +29,8 @@ import {
 	getInheritedAppLogos,
 } from "@tedix/db/queries/apps";
 import { invalidateKernelContextCache } from "../../kernel/context-cache";
-import {
-	getToolsByAppId,
-	listComposerToolsForOrganization,
-} from "@tedix/db/queries/tools";
+import { getToolsByAppId } from "@tedix/db/queries/tools/app-tools";
+import { listComposerToolsForOrganization } from "@tedix/db/queries/tools/discovery";
 import { appToolComposerCommand } from "@tedix/api-contract/schemas/composer-command";
 import { scrapeBrandingFromUrl } from "../../integrations/browser-run/branding";
 import { requireAppForOrg } from "../app-scope";

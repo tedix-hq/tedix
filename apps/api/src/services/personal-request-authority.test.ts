@@ -37,7 +37,7 @@ vi.mock("@tedix/db/queries/kernel-run-reads", () => ({
 vi.mock("@tedix/db/queries/runtime-submissions/read-models", () => ({
 	getSubmissionById: mocks.submission,
 }));
-vi.mock("@tedix/db/queries/tools", () => ({
+vi.mock("@tedix/db/queries/tools/app-tools", () => ({
 	getToolByAppAndToolIdForOrganization: mocks.tool,
 }));
 vi.mock("@tedix/db/queries/app-records", async (importOriginal) => ({
@@ -167,8 +167,8 @@ describe("request-bound personal reads", () => {
 			config: { mcpToolName: "search_threads" },
 		});
 		const tools = await vi.importActual<
-			typeof import("@tedix/db/queries/tools")
-		>("@tedix/db/queries/tools");
+			typeof import("@tedix/db/queries/tools/app-tools")
+		>("@tedix/db/queries/tools/app-tools");
 		const records = await vi.importActual<
 			typeof import("@tedix/db/queries/app-records")
 		>("@tedix/db/queries/app-records");

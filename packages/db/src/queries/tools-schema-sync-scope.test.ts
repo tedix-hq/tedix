@@ -5,16 +5,18 @@ import { appTools } from "../schema/tools";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import {
-	listToolContractHashesForSchemaSync,
-	listToolIdsForSchemaSync,
 	listToolTypesByAppAndIds,
 	listToolsForScopePreviewByAppIds,
+	upsertTool,
+} from "./tools/app-tools";
+import {
+	listToolContractHashesForSchemaSync,
+	listToolIdsForSchemaSync,
 	listToolsForSchemaSync,
 	listToolsForSchemaSyncScoped,
 	recordToolContractHashes,
 	refreshToolSchemaProvenance,
-	upsertTool,
-} from "./tools";
+} from "./tools/schema-sync";
 
 const APP_ID = "5eed0020-0000-4000-8000-000000000020";
 const OTHER_APP_ID = "11111111-1111-4111-8111-111111111111";

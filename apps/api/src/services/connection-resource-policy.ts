@@ -3,7 +3,7 @@ import { getOrganizationConnectionAllowedResources } from "@tedix/db/queries/con
 import { resolveConnectionResourceAccess } from "@tedix/api-contract/utils/connection-resource-policy";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { ConnectionInstanceRow } from "@tedix/db/schema/connection-instances";
-import { getToolByAppAndToolIdForOrganization } from "@tedix/db/queries/tools";
+import { getToolByAppAndToolIdForOrganization } from "@tedix/db/queries/tools/app-tools";
 import { type BaseContext, ErrorCodes, createError } from "../rpc/orpc";
 
 /** Re-read the installed source tool before vault access, including approval replay. */

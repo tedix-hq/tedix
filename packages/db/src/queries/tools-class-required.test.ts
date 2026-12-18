@@ -6,7 +6,7 @@ import { propagateTools } from "./catalog/fork-propagation";
 import { appTools } from "../schema/tools";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
-import { upsertTool } from "./tools";
+import { upsertTool } from "./tools/app-tools";
 
 const APP_ID = "5eed0020-0000-4000-8000-000000000020";
 

@@ -55,7 +55,7 @@ vi.mock("@tedix/db/queries/cognitive/skill-crud", async (load) => ({
 	getSkillEntry: mocks.skill,
 	getSkillEntryBySlug: mocks.skillBySlug,
 }));
-vi.mock("@tedix/db/queries/tools", async (load) => ({
+vi.mock("@tedix/db/queries/tools/app-tools", async (load) => ({
 	...(await load<object>()),
 	getToolByIdForOrganization: mocks.policyTool,
 }));

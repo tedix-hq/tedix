@@ -5,7 +5,7 @@ import { apps } from "../schema/apps";
 import { appTools, type NewAppTool } from "../schema/tools";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
-import { listComposerToolsForOrganization } from "./tools";
+import { listComposerToolsForOrganization } from "./tools/discovery";
 
 it("offers only enabled, explicit composer tools from this tenant", async () => {
 	const sqlite = new DatabaseSync(":memory:");

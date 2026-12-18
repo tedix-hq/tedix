@@ -22,7 +22,7 @@ vi.mock("../app-scope", () => ({
 	requireAppForOrgOrNotFound: mocks.requireAppForOrgOrNotFound,
 }));
 
-vi.mock("@tedix/db/queries/tools", async (importOriginal) => ({
+vi.mock("@tedix/db/queries/tools/app-tools", async (importOriginal) => ({
 	...(await importOriginal<Record<string, unknown>>()),
 	getToolsByAppId: mocks.getToolsByAppId,
 }));

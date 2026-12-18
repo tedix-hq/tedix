@@ -3,7 +3,7 @@ import { getPendingToolReviewApprovalId } from "@tedix/db/queries/tool-review-ap
 import {
 	listPendingToolReviewsForApp,
 	listToolsPage,
-} from "@tedix/db/queries/tools";
+} from "@tedix/db/queries/tools/app-tools";
 import type { ToolReviewSnapshot } from "@tedix/db/schema/tools";
 import { AUTHZ } from "../orpc-authorization";
 import {

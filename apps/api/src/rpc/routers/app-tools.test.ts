@@ -40,7 +40,7 @@ vi.mock("@tedix/db/queries/adapters", () => ({
 	getAdaptersByAppId: mocks.getAdaptersByAppId,
 }));
 
-vi.mock("@tedix/db/queries/tools", () => ({
+vi.mock("@tedix/db/queries/tools/app-tools", () => ({
 	getToolByAppAndToolId: mocks.getToolByAppAndToolId,
 	getToolById: mocks.getToolById,
 	getToolByIdForOrganization: mocks.getToolByIdForOrganization,

@@ -47,14 +47,15 @@ vi.mock("@tedix/db/queries/apps", async (importOriginal) => {
 	return { ...actual, getAppsByOrganization: mocks.getAppsByOrganization };
 });
 
-vi.mock("@tedix/db/queries/tools", async (importOriginal) => {
-	const actual = await importOriginal<Record<string, unknown>>();
-	return {
-		...actual,
-		listSetupToolsForOrganization: mocks.listSetupToolsForOrganization,
-		getToolsByAppId: mocks.getToolsByAppId,
-	};
-});
+vi.mock("@tedix/db/queries/tools/discovery", async (importOriginal) => ({
+	...(await importOriginal<Record<string, unknown>>()),
+	listSetupToolsForOrganization: mocks.listSetupToolsForOrganization,
+}));
+
+vi.mock("@tedix/db/queries/tools/app-tools", async (importOriginal) => ({
+	...(await importOriginal<Record<string, unknown>>()),
+	getToolsByAppId: mocks.getToolsByAppId,
+}));
 
 import { getManagementClient } from "@tedix/auth/client";
 import {

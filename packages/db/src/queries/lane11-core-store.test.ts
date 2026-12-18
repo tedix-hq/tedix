@@ -29,7 +29,7 @@ import {
 } from "./apps";
 import { getAggregateAppLinkTargets } from "./aggregate-app-links";
 import { getAppsWithGatingByIds } from "./app-gating";
-import { inferCatalogToolOutputSchemas } from "./tools";
+import { inferCatalogToolOutputSchemas } from "./tools/output-inference";
 import { organizations } from "../schema/organizations";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";

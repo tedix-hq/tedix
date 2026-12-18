@@ -9,7 +9,7 @@
 
 import { DatabaseSync } from "node:sqlite";
 import { createDbClient } from "@tedix/db/client";
-import { upsertTool } from "@tedix/db/queries/tools";
+import { upsertTool } from "@tedix/db/queries/tools/app-tools";
 import { apps, appTools } from "@tedix/db/schema";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
