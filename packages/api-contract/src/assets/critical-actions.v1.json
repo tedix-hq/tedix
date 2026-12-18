@@ -172,6 +172,10 @@
 			"riskTier": "bounded_write",
 			"blastRadius": "single_resource"
 		},
+		"import_memory_bundle": {
+			"riskTier": "bounded_write",
+			"blastRadius": "single_resource"
+		},
 		"accept_work_item": {
 			"riskTier": "bounded_write",
 			"blastRadius": "single_resource"

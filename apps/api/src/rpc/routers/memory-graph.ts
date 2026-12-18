@@ -39,6 +39,7 @@ import {
 	synthesize,
 } from "./memory-graph/review-reasoning";
 import { memoryGraphOs } from "./memory-graph/policy-operations";
+import { importBundle } from "./memory-graph/import-bundle";
 
 // =============================================================================
 // ROUTER EXPORT
@@ -59,6 +60,7 @@ export const memoryGraphContractRouter = memoryGraphOs.router({
 	review,
 	listRevisions,
 	listRecentRevisions,
+	importBundle,
 	rollbackRevision,
 	reindex,
 	stats,

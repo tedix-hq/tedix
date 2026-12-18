@@ -7,14 +7,21 @@ import {
 	type MemoryHealthFindings,
 } from "@tedix/api-contract/schemas/memory-graph";
 import { MemoryExportBundleSchema } from "@tedix/api-contract/schemas/memory-revision";
-import { open } from "node:fs/promises";
+import {
+	MemoryImportInputSchema,
+	MemoryImportOutputSchema,
+} from "@tedix/api-contract/schemas/memory-import";
+import { open, readFile } from "node:fs/promises";
 import * as z from "zod";
 import {
 	innerFailureMessage,
 	resolveCodeResult,
 	truncationErrorMessage,
 } from "./code-result";
-import type { GatewayProjectionClient } from "./gateway-projection";
+import {
+	callGatewayTool,
+	type GatewayProjectionClient,
+} from "./gateway-projection";
 import { parseServerResponse } from "./server-response";
 import { stripControlChars } from "./terminal";
 import type { NativeToolContext } from "./work";
@@ -39,6 +46,7 @@ tedix memory revisions [--limit <1–100>] [--json]
 tedix memory expertise "<topic>" [--json]
 tedix memory similar <decision-id> [--json]
 tedix memory export (--workspace <id> | --tedi <id-or-slug>) -o <file>
+tedix memory import <file> (--workspace <id> | --tedi <slug>) [--json]
 
 domains lists the organization's memory domains.
 health shows the findings from Brain, including counts and sample facts.
@@ -48,7 +56,8 @@ similar lists past decisions that share evidence with the given decision, with t
 export saves a workspace's or a tedi's memory to a file: one JSON revision per
 line, each key's history oldest first, every revision with its content hash.
 It needs workspace admin (workspace) or tedi edit (tedi) access. Pick the
-login profile with the global -w; --workspace here names the workspace to export.`;
+login profile with the global -w; --workspace here names the memory source or destination.
+import copies a portable bundle into the destination as reviewed revisions.`;
 }
 
 function oneLine(text: string): string {
@@ -175,6 +184,40 @@ export async function readMemoryRevisions(
 				`${oneLine(revision.writtenAt)}  ${oneLine(revision.actorKind)} ${oneLine(revision.actorId)}  ${oneLine(revision.source)}  ${oneLine(revision.factId)} #${revision.revision}  ${JSON.stringify(revision.factPreview)}`,
 		)
 		.join("\n");
+}
+
+export async function importMemoryBundle(
+	client: GatewayProjectionClient,
+	args: string[],
+	options: { json: boolean; tedi?: string; workspace?: string; out?: string },
+): Promise<string> {
+	const [verb, file] = args;
+	if (
+		verb !== "import" ||
+		!file ||
+		args.length !== 2 ||
+		options.out !== undefined ||
+		Boolean(options.tedi) === Boolean(options.workspace)
+	)
+		throw new Error(memoryUsage());
+	const target = MemoryImportInputSchema.shape.target.safeParse(
+		options.workspace
+			? { kind: "workspace", workspaceId: options.workspace }
+			: { kind: "tedi", slug: options.tedi },
+	);
+	if (!target.success) throw new Error("Use a workspace UUID or a tedi slug");
+	const raw = await callGatewayTool(client, "home.import_memory_bundle", {
+		target: target.data,
+		bundle: await readFile(file, "utf8"),
+	});
+	const result = parseServerResponse(
+		MemoryImportOutputSchema,
+		raw,
+		"The memory import response",
+	);
+	return options.json
+		? JSON.stringify(result, null, 2)
+		: `Imported ${result.imported} memory revisions.`;
 }
 
 export async function exportMemoryBundle(

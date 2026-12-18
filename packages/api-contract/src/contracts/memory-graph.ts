@@ -13,6 +13,10 @@ import { baseErrors } from "../errors";
 import * as z from "zod";
 import { JsonValueSchema } from "../schemas/common";
 import {
+	MemoryImportInputSchema,
+	MemoryImportOutputSchema,
+} from "../schemas/memory-import";
+import {
 	MemoryRevisionHistorySchema,
 	MemoryRevisionReceiptSchema,
 } from "../schemas/memory-revision";
@@ -608,6 +612,15 @@ export const memoryGraphContract = base.router({
 		})
 		.input(RecentMemoryRevisionsInputSchema)
 		.output(RecentMemoryRevisionsOutputSchema),
+	importBundle: oc
+		.route({
+			method: "POST",
+			path: "/memory/bundles/import",
+			summary: "Import reviewed revisions into a workspace or tedi",
+			mcp: { endpointScope: "mcp:memory.admin" },
+		})
+		.input(MemoryImportInputSchema)
+		.output(MemoryImportOutputSchema),
 	rollbackRevision: oc
 		.route({
 			method: "POST",

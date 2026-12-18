@@ -10,7 +10,7 @@ const valueOptions = {
 
 /**
  * Consume one `tedix memory` option; return its final argv index, or undefined.
- * Here `--workspace` names the workspace whose memory is read, while `-w`
+ * Here `--workspace` names the source or destination workspace, while `-w`
  * still selects the login profile.
  */
 export function parseMemoryOption(
@@ -21,7 +21,7 @@ export function parseMemoryOption(
 	const arg = args[index];
 	if (arg && Object.hasOwn(valueOptions, arg)) {
 		const field = valueOptions[arg as keyof typeof valueOptions];
-		(options.memoryExport ??= {})[field] = requireValue(arg, args[index + 1]);
+		(options.memoryTransfer ??= {})[field] = requireValue(arg, args[index + 1]);
 		return index + 1;
 	}
 	return undefined;

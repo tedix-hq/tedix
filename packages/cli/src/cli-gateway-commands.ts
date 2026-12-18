@@ -1,6 +1,11 @@
 import { runAttentionCommand } from "./attention";
 import { runCapabilitiesCommand } from "./capabilities";
-import { exportMemoryBundle, readMemory, readMemoryRevisions } from "./memory";
+import {
+	exportMemoryBundle,
+	importMemoryBundle,
+	readMemory,
+	readMemoryRevisions,
+} from "./memory";
 import { runMemoryExpertise } from "./memory-expertise";
 import { runMachinesCommand } from "./machines";
 import { runAppsCommand } from "./apps-stats";
@@ -269,7 +274,16 @@ export async function dispatchGatewayCommand({
 		if (options.positionals?.[0] === "export") {
 			console.log(
 				await exportMemoryBundle(client, options.positionals, {
-					...options.memoryExport,
+					...options.memoryTransfer,
+					json: options.json,
+				}),
+			);
+			return;
+		}
+		if (options.positionals?.[0] === "import") {
+			console.log(
+				await importMemoryBundle(client, options.positionals, {
+					...options.memoryTransfer,
 					json: options.json,
 				}),
 			);

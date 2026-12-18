@@ -9,6 +9,22 @@ import { jsonSchemaToInputSchema } from "./utils/schema";
 describe("home surface tools", () => {
 	const tools = buildHomeSurfaceTools();
 
+	it("requires the memory admin scope to import a bundle", () => {
+		const tool = tools.find(
+			(entry) => entry.toolId === "home__import_memory_bundle",
+		)!;
+		const canImport = (scopes: string[]) =>
+			isMcpToolVisibleToCaller(
+				tool,
+				"home",
+				undefined,
+				{ authType: "oauth", scopes },
+				{ fallbackOnAuthenticatedAuthMode: true },
+			);
+		expect(canImport(["mcp:memory.write"])).toBe(false);
+		expect(canImport(["mcp:memory.admin"])).toBe(true);
+	});
+
 	it("keeps the run-set read on Home without exposing the async canary", () => {
 		const toolIds = tools.map((tool) => tool.toolId);
 		expect(toolIds).toContain("home__read_home_run_set");

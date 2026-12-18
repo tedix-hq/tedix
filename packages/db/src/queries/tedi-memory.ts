@@ -32,6 +32,7 @@ import {
 	type TediMemoryAuthorType,
 	type TediMemoryDocumentKind,
 	type TediMemoryDocumentRow,
+	type NewTediMemoryDocumentRow,
 	type TediMemoryStorePlane,
 	tediMemoryDocuments as schemaTediMemoryDocuments,
 	tediMemoryStoreRoutes as schemaTediMemoryStoreRoutes,
@@ -99,6 +100,36 @@ function documentScope(db: DbQueryClient, params: TediMemoryDocumentParams) {
 		eq(tediMemoryDocuments.kind, params.kind),
 		eq(tediMemoryDocuments.name, params.name),
 	);
+}
+
+function oldestDocumentVersion(
+	db: DbQueryClient,
+	params: TediMemoryDocumentParams,
+) {
+	const table = coreTable(db, schemaTediMemoryDocuments);
+	return db
+		.select({ oldestVersion: sql`min(${table.version})`.as("oldest_version") })
+		.from(table)
+		.where(documentScope(db, params));
+}
+
+/** Serialize Postgres bundle creation with writes that could create the same document. */
+function documentCreationLock(
+	db: DbQueryClient,
+	scope: { organizationId: string; tediId: string },
+) {
+	if (coreStore(db) !== "postgres") return [];
+	const key = `tedi-memory-create:${scope.organizationId}:${scope.tediId}`;
+	return [
+		db
+			.select({
+				creationLock:
+					sql`pg_advisory_xact_lock(hashtextextended(${key}, 0))`.as(
+						"creation_lock",
+					),
+			})
+			.from(sql`(select 1) as creation_lock_scope`),
+	];
 }
 
 /** The newest version of one document, or null when it was never written. */
@@ -296,6 +327,7 @@ export async function appendTediMemoryDocumentVersion(
 	const fence = movedOffShared(db, params.organizationId);
 	const statements = [
 		...(options.fenced ? routeLock(db, params.organizationId, "write") : []),
+		...(params.baseVersion === 0 ? documentCreationLock(db, params) : []),
 		db
 			.insert(tediMemoryDocuments)
 			.values({
@@ -304,7 +336,10 @@ export async function appendTediMemoryDocumentVersion(
 				tediId: params.tediId,
 				kind: params.kind,
 				name: params.name,
-				version,
+				version:
+					params.baseVersion === 0
+						? sql`COALESCE((${oldestDocumentVersion(db, params)}), ${version})`
+						: version,
 				revision: params.revision ?? null,
 				sections: params.sections ?? null,
 				description: params.description ?? null,
@@ -345,6 +380,60 @@ export async function appendTediMemoryDocumentVersion(
 	];
 	if (undone.length > 0) throw new Error(TEDI_MEMORY_MOVING_MESSAGE);
 	return inserted.length === 1;
+}
+
+export type TediMemoryBundleRow = Omit<
+	NewTediMemoryDocumentRow,
+	"organizationId" | "tediId"
+>;
+
+/** Insert whole histories into absent documents, including retained histories starting above version 1. */
+export async function insertTediMemoryBundle(
+	db: DbQueryClient,
+	scope: { organizationId: string; tediId: string },
+	rows: TediMemoryBundleRow[],
+	options: { fenced: boolean },
+): Promise<void> {
+	if (!rows.length) return;
+	const table = coreTable(db, schemaTediMemoryDocuments);
+	const seen = new Set<string>();
+	const inserts = rows.map((row) => {
+		const document = `${row.kind}:${row.name}`;
+		const version = seen.has(document)
+			? row.version
+			: sql`COALESCE((${oldestDocumentVersion(db, { ...row, ...scope })}), ${row.version})`;
+		seen.add(document);
+		return db.insert(table).values({ ...row, ...scope, version });
+	});
+	const undo = options.fenced
+		? chunkForBoundParams(
+				rows.map((row) => row.id),
+				50,
+			).map((ids) =>
+				db
+					.delete(table)
+					.where(
+						and(
+							inArray(table.id, ids),
+							exists(movedOffShared(db, scope.organizationId)),
+						),
+					)
+					.returning({ undoneId: table.id }),
+			)
+		: [];
+	const results = await db.batch(
+		batchNonEmpty([
+			...(options.fenced ? routeLock(db, scope.organizationId, "write") : []),
+			...documentCreationLock(db, scope),
+			...inserts,
+			...undo,
+		]),
+	);
+	if (
+		undo.length &&
+		results.slice(-undo.length).some((removed) => (removed as unknown[]).length)
+	)
+		throw new Error(TEDI_MEMORY_MOVING_MESSAGE);
 }
 
 export interface TediMemoryNoteSummary {

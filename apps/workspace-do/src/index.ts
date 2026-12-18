@@ -1,4 +1,5 @@
 import { sweepWorkspaceSchemaVersions } from "./schema-sweep";
+import type { MemoryRevision } from "@tedix/agent-governance/types";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { withWorkspaceCoreStore } from "./core-store";
@@ -910,6 +911,9 @@ export class InternalEntrypoint
 	}
 	exportMemory(scope: WorkspaceScope) {
 		return stubFor(this.env, scope).exportMemory(scope);
+	}
+	importMemoryRevisions(scope: WorkspaceScope, revisions: MemoryRevision[]) {
+		return stubFor(this.env, scope).importMemoryRevisions(scope, revisions);
 	}
 	exportChangeRecords(
 		scope: WorkspaceScope,

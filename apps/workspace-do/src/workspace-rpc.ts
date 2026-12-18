@@ -1,3 +1,4 @@
+import type { MemoryRevision } from "@tedix/agent-governance/types";
 import type { AgentBrowserChatRuntime } from "@tedix/api-contract/schemas/agent-browser-chat";
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { WorkspaceFileUndo } from "@tedix/api-contract/schemas/workspace-file-action";
@@ -309,6 +310,10 @@ export interface WorkspaceRpc
 	exportMemory(
 		scope: WorkspaceScope,
 	): Promise<{ bundle: string; keys: number; revisions: number }>;
+	importMemoryRevisions(
+		scope: WorkspaceScope,
+		revisions: MemoryRevision[],
+	): { conflict: string | null };
 	readChangeRecords(
 		scope: WorkspaceScope,
 		query?: ChangeRecordQuery,

@@ -5,8 +5,10 @@ import { InMemoryMemoryAdapter } from "@tedix/agent-governance/in-memory";
 import {
 	exportMemory,
 	importMemory,
+	prepareReviewedMemoryImport,
 } from "@tedix/agent-governance/memory-transfer";
 import type { MemoryProvenance } from "@tedix/agent-governance/types";
+import { tenantStoreStub } from "@tedix/db/tenant-store/router";
 import { SqlMemoryAdapter } from "../src/memory-adapter";
 import { buildMemoryBinding } from "../src/memory-binding";
 import {
@@ -15,6 +17,7 @@ import {
 } from "../src/adapters";
 import type { WorkspaceStorage } from "../src/runtime";
 import type { WorkspaceEnv } from "../src/env";
+import type { WorkspaceRpc } from "../src/workspace-rpc";
 
 function storageFor(storage: DurableObjectStorage): WorkspaceStorage {
 	return {
@@ -46,6 +49,55 @@ function stub() {
 }
 
 describe("SQL MemoryAdapter", () => {
+	test("imports an exported workspace bundle as reviewed history in another workspace", async () => {
+		const bindings = env as unknown as WorkspaceEnv;
+		const workspace = () => {
+			const scope = {
+				organizationId: "org_memory_test",
+				workspaceId: crypto.randomUUID(),
+			};
+			const store = tenantStoreStub(
+				bindings.WORKSPACE,
+				bindings,
+				scope,
+			) as unknown as DurableObjectStub & WorkspaceRpc;
+			return { scope, store };
+		};
+		const source = workspace();
+		const target = workspace();
+		const expected = await runInDurableObject(
+			source.store,
+			async (_instance, state) => {
+				const memory = new SqlMemoryAdapter(storageFor(state.storage));
+				for (const value of ["First", "Second"])
+					await memory.write({ key: "notes", value, provenance });
+				return memory.history("notes");
+			},
+		);
+		const { bundle } = await source.store.exportMemory(source.scope);
+		const revisions = await prepareReviewedMemoryImport(bundle, reviewer);
+		const commit = () =>
+			target.store.importMemoryRevisions(target.scope, revisions);
+		expect(await commit()).toEqual({ conflict: null });
+		expect(await commit()).toEqual({ conflict: "notes" });
+		const copy = await target.store.exportMemory(target.scope);
+		expect(
+			copy.bundle
+				.trim()
+				.split("\n")
+				.map((line) => JSON.parse(line)),
+		).toMatchObject(
+			expected.map(({ key, value, hash, revision }) => ({
+				key,
+				value,
+				hash,
+				revision,
+				review: "approved",
+				reviewedBy: reviewer.id,
+			})),
+		);
+	});
+
 	test("lists current and approved heads with one SQL statement regardless of key count", async () => {
 		await runInDurableObject(stub(), async (_instance, state) => {
 			const storage = storageFor(state.storage);

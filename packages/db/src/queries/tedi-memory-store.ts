@@ -20,12 +20,14 @@ import {
 	getCurrentTediMemoryDocument,
 	getTediMemoryDocumentVersion,
 	getTediMemoryRevisionRow,
+	insertTediMemoryBundle,
 	listCurrentTediMemoryNotes,
 	listTediMemoryDocumentHistory,
 	listTediMemoryDocumentKeys,
 	listTediMemoryDocumentVersions,
 	saveTediMemoryRevisionReview,
 	type AppendTediMemoryVersionParams,
+	type TediMemoryBundleRow,
 } from "./tedi-memory";
 
 export interface TediMemoryStoreScope {
@@ -78,6 +80,8 @@ const operations = {
 			{ ...input, ...c.scope },
 			{ fenced: c.fenced },
 		),
+	importBundle: (c: Context, rows: TediMemoryBundleRow[]) =>
+		insertTediMemoryBundle(c.db, c.scope, rows, { fenced: c.fenced }),
 };
 
 export type TediMemoryOperation = keyof typeof operations;
@@ -94,7 +98,11 @@ export type TediMemoryStore = <K extends TediMemoryOperation>(
 	query: TediMemoryQuery<K>,
 ) => Promise<TediMemoryQueryResult<K>>;
 
-const WRITE_OPERATIONS: ReadonlySet<string> = new Set(["review", "append"]);
+const WRITE_OPERATIONS: ReadonlySet<string> = new Set([
+	"review",
+	"append",
+	"importBundle",
+]);
 export const isTediMemoryWrite = (query: { operation: string }) =>
 	WRITE_OPERATIONS.has(query.operation);
 

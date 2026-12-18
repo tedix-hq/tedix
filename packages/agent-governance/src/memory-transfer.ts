@@ -1,5 +1,5 @@
 import { hashValue } from "./hash";
-import type { MemoryAdapter, MemoryRevision } from "./types";
+import type { Actor, MemoryAdapter, MemoryRevision } from "./types";
 
 /** The bundle text with how many keys and revisions it holds. */
 export async function exportMemoryBundle(
@@ -25,17 +25,7 @@ export async function exportMemory(memory: MemoryAdapter): Promise<string> {
 	return (await exportMemoryBundle(memory)).bundle;
 }
 
-/**
- * Copy history into absent keys. The caller identifies the source store and
- * excludes concurrent destination writes. Validation precedes every write;
- * storage failures can still leave a partially imported bundle.
- */
-export async function importMemory(
-	memory: MemoryAdapter,
-	bundle: string,
-	store: string,
-): Promise<number> {
-	if (!store.trim()) throw new Error("Memory import needs a source store");
+async function validateBundle(bundle: string, allowRetainedHistory: boolean) {
 	const revisions: MemoryRevision[] = [];
 	for (const [index, line] of bundle.split("\n").entries()) {
 		if (!line.trim()) continue;
@@ -46,6 +36,7 @@ export async function importMemory(
 		}
 	}
 	const heads = new Map<string, number>();
+	const retained = new Set<string>();
 	const originals = new Map<string, MemoryRevision>();
 	for (const row of revisions) {
 		if (
@@ -55,7 +46,10 @@ export async function importMemory(
 			typeof row.revisionId !== "string" ||
 			!row.revisionId ||
 			originals.has(row.revisionId) ||
-			row.revision !== (heads.get(row.key) ?? 0) + 1 ||
+			!Number.isSafeInteger(row.revision) ||
+			row.revision < 1 ||
+			((heads.has(row.key) || !allowRetainedHistory) &&
+				row.revision !== (heads.get(row.key) ?? 0) + 1) ||
 			!("value" in row) ||
 			typeof row.writtenAt !== "string" ||
 			typeof row.provenance?.actor?.id !== "string" ||
@@ -80,15 +74,73 @@ export async function importMemory(
 				`Memory hash mismatch for ${row.key} revision ${row.revision}`,
 			);
 		}
-		if (row.rolledBackFrom !== undefined) {
-			const target = originals.get(row.rolledBackFrom);
-			if (!target || target.key !== row.key || target.hash !== row.hash) {
-				throw new Error(`Invalid memory rollback for ${row.key}`);
-			}
-		}
+		if (!heads.has(row.key) && row.revision > 1) retained.add(row.key);
 		heads.set(row.key, row.revision);
 		originals.set(row.revisionId, row);
 	}
+	for (const row of revisions) {
+		if (row.rolledBackFrom === undefined) continue;
+		const target = originals.get(row.rolledBackFrom);
+		if (
+			typeof row.rolledBackFrom !== "string" ||
+			(target
+				? target.key !== row.key ||
+					target.revision >= row.revision ||
+					target.hash !== row.hash
+				: !retained.has(row.key))
+		)
+			throw new Error(`Invalid memory rollback for ${row.key}`);
+	}
+	return { revisions, heads };
+}
+
+/** Prepare reviewed revisions so the destination can commit the whole bundle at once. */
+export async function prepareReviewedMemoryImport(
+	bundle: string,
+	reviewer: Actor,
+) {
+	const { revisions } = await validateBundle(bundle, true);
+	const store = `bundle:sha256:${await hashValue(bundle)}`;
+	const reviewedAt = new Date().toISOString();
+	const localIds = new Map(
+		revisions.map((row) => [row.revisionId, crypto.randomUUID()]),
+	);
+	return revisions.map((row): MemoryRevision => ({
+		key: row.key,
+		revisionId: localIds.get(row.revisionId)!,
+		revision: row.revision,
+		hash: row.hash,
+		value: row.value,
+		writtenAt: row.writtenAt,
+		review: row.review === "rejected" ? "rejected" : "approved",
+		reviewedBy: reviewer.id,
+		reviewedAt,
+		provenance: {
+			actor: reviewer,
+			source: { surface: "memory_import" },
+			importedFrom: [
+				...(row.provenance.importedFrom ?? []),
+				{ store, revisionId: row.revisionId },
+			],
+		},
+		...(row.rolledBackFrom && localIds.has(row.rolledBackFrom)
+			? { rolledBackFrom: localIds.get(row.rolledBackFrom) }
+			: {}),
+	}));
+}
+
+/**
+ * Copy history into absent keys. The caller identifies the source store and
+ * excludes concurrent destination writes. Validation precedes every write;
+ * storage failures can still leave a partially imported bundle.
+ */
+export async function importMemory(
+	memory: MemoryAdapter,
+	bundle: string,
+	store: string,
+): Promise<number> {
+	if (!store.trim()) throw new Error("Memory import needs a source store");
+	const { revisions, heads } = await validateBundle(bundle, false);
 	for (const key of heads.keys()) {
 		if (await memory.read(key))
 			throw new Error(`Memory key already exists: ${key}`);

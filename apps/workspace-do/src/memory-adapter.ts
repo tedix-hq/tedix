@@ -60,6 +60,11 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 			...(rolledBackFrom ? { rolledBackFrom } : {}),
 		};
 		// No await between allocating the revision and inserting it.
+		this.insert(revision);
+		return revision;
+	}
+
+	private insert(revision: MemoryRevision): void {
 		this.storage.run(
 			"INSERT INTO workspace_memory_revisions (revision_id, key, revision, review, record) VALUES (?, ?, ?, ?, ?)",
 			revision.revisionId,
@@ -68,7 +73,19 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 			revision.review,
 			JSON.stringify(revision),
 		);
-		return revision;
+	}
+
+	/** Called inside the workspace object's storage transaction. */
+	importRevisions(revisions: MemoryRevision[]): { conflict: string | null } {
+		for (const key of new Set(revisions.map((revision) => revision.key))) {
+			const [existing] = this.storage.exec<{ revision: number }>(
+				"SELECT revision FROM workspace_memory_revisions WHERE key = ? LIMIT 1",
+				key,
+			);
+			if (existing) return { conflict: key };
+		}
+		for (const revision of revisions) this.insert(revision);
+		return { conflict: null };
 	}
 
 	write(input: MemoryWriteInput): Promise<MemoryRevision> {

@@ -3,6 +3,7 @@ import {
 	HookWorkBoundaryInputSchema,
 } from "@tedix/api-contract/schemas/hook-context";
 import { RecentMemoryRevisionsInputSchema } from "@tedix/api-contract/schemas/memory-graph";
+import { MemoryImportInputSchema } from "@tedix/api-contract/schemas/memory-import";
 import {
 	PLATFORM_CHECK_TOOL,
 	PlatformCheckInputSchema,
@@ -80,6 +81,14 @@ export const HOME_SURFACE_WORKSPACE_TOOL_SPECS: HomeSurfaceToolSpec[] = [
 		inputSchema: zodToToolInputJsonSchema(RecentMemoryRevisionsInputSchema),
 		annotations: READ_ONLY,
 		rpcEndpoint: "memoryGraph/listRecentRevisions",
+	},
+	{
+		name: "import_memory_bundle",
+		description:
+			"Import a JSON-lines memory bundle as reviewed revisions in a workspace or tedi.",
+		inputSchema: zodToToolInputJsonSchema(MemoryImportInputSchema),
+		annotations: MUTATING,
+		rpcEndpoint: "memoryGraph/importBundle",
 	},
 	{
 		name: "read_turn_context",

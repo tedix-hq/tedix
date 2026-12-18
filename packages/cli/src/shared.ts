@@ -302,7 +302,7 @@ export interface CliOptions {
 		out?: string;
 	};
 	// `tedix memory export` flags (parsed in memory-options.ts).
-	memoryExport?: { workspace?: string; tedi?: string; out?: string };
+	memoryTransfer?: { workspace?: string; tedi?: string; out?: string };
 	// `tedix poppy` flags (parsed in poppy-options.ts).
 	poppy?: {
 		clientId?: string;

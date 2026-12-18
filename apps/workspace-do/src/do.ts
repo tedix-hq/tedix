@@ -32,7 +32,10 @@ import type { ChangeRecordQuery } from "./adapters";
 import type { WorkspaceChangeInput } from "@tedix/api-contract/schemas/workspace-feed";
 import type { TenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
 import { tenantStoreDefinition } from "@tedix/db/tenant-store/store";
-import type { ChangeRecord } from "@tedix/agent-governance/types";
+import type {
+	ChangeRecord,
+	MemoryRevision,
+} from "@tedix/agent-governance/types";
 import { type ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
 import type { AccountService } from "./accounts";
 import type { MachineService } from "./machine";
@@ -237,6 +240,13 @@ export class WorkspaceDO extends WorkspaceDoPersonRpc {
 	exportMemory(scope: WorkspaceScope) {
 		this.bindScope(scope);
 		return exportMemoryBundle(this.svc.memory);
+	}
+
+	importMemoryRevisions(scope: WorkspaceScope, revisions: MemoryRevision[]) {
+		this.bindScope(scope);
+		return this.ctx.storage.transactionSync(() =>
+			this.svc.memory.importRevisions(revisions),
+		);
 	}
 
 	readChangeRecords(

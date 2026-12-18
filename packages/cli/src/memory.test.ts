@@ -1,10 +1,61 @@
 import { expect, test } from "bun:test";
-import { chmod, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
+import {
+	chmod,
+	mkdtemp,
+	readFile,
+	rm,
+	stat,
+	writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { exportMemoryBundle, readMemory, readMemoryRevisions } from "./memory";
+import {
+	exportMemoryBundle,
+	importMemoryBundle,
+	readMemory,
+	readMemoryRevisions,
+} from "./memory";
 import { parseOptions } from "./options";
 import type { NativeToolContext } from "./work";
+
+test("memory import keeps the connection selector and submits the file to the selected workspace", async () => {
+	const directory = await mkdtemp(join(tmpdir(), "tedix-memory-import-"));
+	try {
+		const file = join(directory, "memory.jsonl");
+		const bundle = '{"value":"one"}\n';
+		await writeFile(file, bundle);
+		const workspaceId = crypto.randomUUID();
+		const { options } = parseOptions([
+			"--workspace",
+			"connect",
+			"memory",
+			"import",
+			file,
+			"--workspace",
+			workspaceId,
+		]);
+		expect(options.workspace).toBe("connect");
+		const client = {
+			async runCode(source: string) {
+				expect(source).toBe(
+					`async () => await home.import_memory_bundle(${JSON.stringify({
+						target: { kind: "workspace", workspaceId },
+						bundle,
+					})})`,
+				);
+				return { result: { imported: 1 } };
+			},
+		};
+		expect(
+			await importMemoryBundle(client, options.positionals!, {
+				...options.memoryTransfer,
+				json: false,
+			}),
+		).toBe("Imported 1 memory revisions.");
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
 
 function fixture(
 	verb: string,
@@ -257,10 +308,10 @@ test("memory export keeps -w as the profile and writes the workspace bundle priv
 		out,
 	]);
 	expect(options.workspace).toBe("connect");
-	expect(options.memoryExport).toEqual({ workspace: "w-1", out });
+	expect(options.memoryTransfer).toEqual({ workspace: "w-1", out });
 	expect(
 		await exportMemoryBundle(client as never, ["export"], {
-			...options.memoryExport,
+			...options.memoryTransfer,
 			json: false,
 		}),
 	).toContain("Wrote 1 revisions of 1 memory keys");

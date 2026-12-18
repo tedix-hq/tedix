@@ -78,11 +78,10 @@ export const ACCOUNT_COMMANDS: readonly TopLevelCommandSpec[] = [
 	},
 	{
 		name: "memory",
-		argHint: "<domains|health|revisions|expertise|similar|export>",
+		argHint: "<domains|health|revisions|expertise|similar|export|import>",
 		surface: "gateway-direct",
-		summary:
-			"Inspect memory, find similar decisions and export revision history",
-		mutability: "read",
+		summary: "Inspect memory and transfer portable revision history",
+		mutability: "mixed",
 		output: HUMAN_JSON,
 		help: memoryUsage,
 	},
