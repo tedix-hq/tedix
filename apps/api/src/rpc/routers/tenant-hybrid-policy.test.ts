@@ -353,6 +353,44 @@ describe("profile-bound tenant policy", () => {
 		mocks.member.mockResolvedValue({ status: "active", role: "member" });
 		await expect(ownerClient().listMachinePolicyInventory()).rejects.toThrow();
 	});
+	it("bounds inventory resolution concurrency and preserves item order for 100 candidates", async () => {
+		const candidates = Array.from({ length: 100 }, (_, index) => ({
+			principalId: `principal-${index}`,
+			sessionId: `session-${index}`,
+			clientRecordId: `client-${index}`,
+		}));
+		const staleCandidate = candidates[49]!;
+		mocks.machineInventory.mockResolvedValue(candidates);
+		let inFlight = 0;
+		let peakInFlight = 0;
+		mocks.activeMachine.mockImplementation(async (_db, input) => {
+			inFlight++;
+			peakInFlight = Math.max(peakInFlight, inFlight);
+			await Promise.resolve();
+			inFlight--;
+			if (input.sessionId === staleCandidate.sessionId) return null;
+			return {
+				principal: { id: input.principalId, displayName: "Agent" },
+				session: { id: input.sessionId },
+				credential: {
+					clientRecordId: input.clientRecordId,
+					mcpServerId: "server",
+				},
+			};
+		});
+
+		expect(await ownerClient().listMachinePolicyInventory()).toEqual({
+			items: candidates
+				.filter((candidate) => candidate !== staleCandidate)
+				.map((candidate) => ({
+					...candidate,
+					principalName: "Agent",
+					mcpServerId: "server",
+				})),
+		});
+		expect(mocks.activeMachine).toHaveBeenCalledTimes(100);
+		expect(peakInFlight).toBeLessThanOrEqual(10);
+	});
 	it("allows an owner-selected machine principal across independently verified sessions", async () => {
 		mocks.machineResult.mockResolvedValue(machineProof);
 		const prepared = await ownerClient().prepareMachineTenantToolPolicy({

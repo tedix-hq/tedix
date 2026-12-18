@@ -50,15 +50,23 @@ export const listMachinePolicyInventory = authOs.listMachinePolicyInventory
 			organizationId,
 			now,
 		});
-		const checked = await Promise.all(
-			candidates.map(async (candidate) =>
-				resolveAuthorizedExternalAgentMcpSession(context.db, {
-					organizationId,
-					...candidate,
-					now,
-				}),
-			),
-		);
+		const batchSize = 10;
+		const checked: Awaited<
+			ReturnType<typeof resolveAuthorizedExternalAgentMcpSession>
+		>[] = [];
+		for (let offset = 0; offset < candidates.length; offset += batchSize) {
+			const batch = candidates.slice(offset, offset + batchSize);
+			const results = await Promise.all(
+				batch.map((candidate) =>
+					resolveAuthorizedExternalAgentMcpSession(context.db, {
+						organizationId,
+						...candidate,
+						now,
+					}),
+				),
+			);
+			checked.push(...results);
+		}
 		return {
 			items: checked.flatMap((entry) =>
 				entry
