@@ -29,6 +29,9 @@ import { facetTools } from "./facet-tools";
 import { facetMcpPrepare } from "./facet-mcp-prepare";
 import { facetConversationSession } from "./facet-conversation-session";
 import { facetConversationTurns } from "./facet-conversation-turns";
+import { facetWorkflowComputer } from "./facet-workflow-computer";
+import { facetWorkflowDispatch } from "./facet-workflow-dispatch";
+import { facetWorkflowLease } from "./facet-workflow-lease";
 import { facetWorkflowTurns } from "./facet-workflow-turns";
 
 /**
@@ -269,6 +272,9 @@ export const runtimeFacetTurns = {
 	...facetMcpPrepare,
 	...facetConversationTurns,
 	...facetConversationSession,
+	...facetWorkflowDispatch,
+	...facetWorkflowLease,
+	...facetWorkflowComputer,
 	...facetWorkflowTurns,
 	/**
 	 * Persist the assistant turn produced by the workflow + schedule all
