@@ -102,3 +102,9 @@ export function trimTrailingSlashes(value: string): string {
 	while (end > 0 && value.charCodeAt(end - 1) === 47) end--;
 	return end === value.length ? value : value.slice(0, end);
 }
+
+export function asStringArray(value: unknown): string[] {
+	return Array.isArray(value)
+		? value.filter((item): item is string => typeof item === "string")
+		: [];
+}

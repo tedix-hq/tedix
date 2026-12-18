@@ -2,11 +2,11 @@ import { getDescopeManagement } from "../../../lib/descope-management";
 import { createScopeMiddleware } from "../../orpc-authorization";
 import { type BaseContext } from "../../orpc";
 import { type ConnectionCredentialProfile } from "@tedix/api-contract/schemas/connection-provider-templates";
-import { uploadTenantApiKeyToken } from "@tedix/auth/connection-token-uploads";
 import {
-	createConnectionProvider,
 	deleteTenantTokens,
-} from "@tedix/auth/connection-providers";
+	uploadTenantApiKeyToken,
+} from "@tedix/auth/connection-token-uploads";
+import { createConnectionProvider } from "@tedix/auth/connection-providers";
 import { createConnectionProviderOwnership } from "@tedix/db/queries/connection-providers";
 import { tediOs } from "./policy-resolution";
 import { resolveTediTenantId } from "./connection-tenant-resolution";

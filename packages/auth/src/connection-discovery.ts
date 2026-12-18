@@ -2,13 +2,10 @@ import { guardedFetch, SsrfBlockedError } from "@tedix/ssrf-guard";
 import { normalizeConnectionScopes } from "@tedix/api-contract/utils/mcp-scope-catalog";
 import { normalizeIssuerForComparison } from "./oauth-iss.ts";
 import { TEDIX_OUTBOUND_MCP_OAUTH_CLIENT_ID } from "./oauth-client-registration.ts";
-import { trimTrailingSlashes } from "./utils.ts";
+import { asStringArray, trimTrailingSlashes } from "./utils.ts";
 import { readBytesCapped } from "@tedix/worker-kit/capped-body";
 import { sleep } from "@tedix/worker-kit/sleep";
-import {
-	asStringArray,
-	type ConnectionProviderConfig,
-} from "./connection-providers.ts";
+import type { ConnectionProviderConfig } from "./connection-providers.ts";
 
 export interface McpConnectionDiscovery {
 	mcpEndpointUrl: string;

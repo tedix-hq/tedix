@@ -1,6 +1,6 @@
 import { AUTHZ } from "../../orpc-authorization";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
-import { getAdaptiveConnectUrl } from "@tedix/auth/connection-providers";
+import { getAdaptiveConnectUrl } from "@tedix/auth/connection-adaptive-connect";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import { requireOrgId } from "../../org-scope";

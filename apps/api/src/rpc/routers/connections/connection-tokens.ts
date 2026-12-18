@@ -16,7 +16,10 @@ import {
 	createReasonedError,
 } from "../../orpc";
 import { ConnectionTokenLookupError } from "@tedix/auth/connection-token-errors";
-import { deleteConnectionTokens } from "@tedix/auth/connection-token-uploads";
+import {
+	deleteConnectionTokens,
+	deleteTenantTokens,
+} from "@tedix/auth/connection-token-uploads";
 import {
 	fetchConnectionToken,
 	fetchTenantConnectionToken,
@@ -26,7 +29,6 @@ import {
 	fetchNamedTenantConnectionToken,
 } from "@tedix/auth/named-connection-tokens";
 import { fetchConnectionTokenByScopes } from "@tedix/auth/connection-token-scopes";
-import { deleteTenantTokens } from "@tedix/auth/connection-providers";
 import {
 	getOrganizationByDescopeId,
 	getOrganizationById,

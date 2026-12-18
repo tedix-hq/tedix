@@ -1,5 +1,5 @@
 import { createRouterClient } from "@orpc/server";
-import * as providers from "@tedix/auth/connection-providers";
+import * as adaptiveConnection from "@tedix/auth/connection-adaptive-connect";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { userContext } from "../test-context";
 import { initiateConnection } from "./connections/connection-initiate";
@@ -12,7 +12,7 @@ afterEach(() => vi.restoreAllMocks());
 
 it("keeps Adaptive Connect upstream error details out of the response", async () => {
 	const upstreamMessage = "Descope internal error";
-	vi.spyOn(providers, "getAdaptiveConnectUrl").mockRejectedValue(
+	vi.spyOn(adaptiveConnection, "getAdaptiveConnectUrl").mockRejectedValue(
 		new Error(upstreamMessage),
 	);
 	const log = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -59,7 +59,7 @@ it("keeps connection initiation diagnostics in the server log", async () => {
 	vi.spyOn(registration, "loadExistingStaticOAuthProvider").mockResolvedValue(
 		null,
 	);
-	vi.spyOn(providers, "getAdaptiveConnectUrl").mockRejectedValue(
+	vi.spyOn(adaptiveConnection, "getAdaptiveConnectUrl").mockRejectedValue(
 		new Error(upstreamMessage),
 	);
 	const log = vi.spyOn(console, "error").mockImplementation(() => {});
