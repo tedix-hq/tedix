@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { anyIds } from "../core-store/dialect";
+import type { DbQueryClient } from "../query-client";
 import {
 	type KernelConversationGrant,
 	kernelConversationGrants,
@@ -30,6 +31,24 @@ export async function listKernelConversationGrants(
 			),
 		)
 		.limit(input.limit ?? 50);
+}
+
+export async function hasKernelConversationGrants(
+	db: DbQueryClient,
+	input: { organizationId: string; conversationId: string },
+): Promise<boolean> {
+	const table = coreTable(db, kernelConversationGrants);
+	const [grant] = await db
+		.select({ id: table.id })
+		.from(table)
+		.where(
+			and(
+				eq(table.organizationId, input.organizationId),
+				eq(table.conversationId, input.conversationId),
+			),
+		)
+		.limit(1);
+	return grant !== undefined;
 }
 
 /** Every grant row of each conversation in `conversationIds`, grouped by conversation. */

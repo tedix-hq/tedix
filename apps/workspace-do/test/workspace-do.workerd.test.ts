@@ -1,5 +1,9 @@
 import { grantOsWorkspaceAccess } from "@tedix/db/queries/os-collaborators";
 import {
+	kernelConversationGrants,
+	kernelConversations,
+} from "@tedix/db/schema/cognitive-runtime";
+import {
 	auditDeliveryOutbox,
 	auditEvents,
 } from "@tedix/db/schema/audit-events";
@@ -151,6 +155,50 @@ import {
 } from "./storage-fence-setup";
 
 beforeEach(seedCore);
+
+test("projects a kernel conversation when the caller has the last of 60 grants", async () => {
+	const db = testEnv.DB;
+	const conversationId = "many-grants";
+	const projectionInput = { conversationId, userId: "u1", includePins: false };
+	const read = () =>
+		workspace(scope).readKernelConversationProjection(scope, projectionInput);
+
+	await db.batch([
+		db.prepare(
+			"CREATE TABLE IF NOT EXISTS auth_context_cache_state (id INTEGER PRIMARY KEY, version TEXT NOT NULL)",
+		),
+		db.prepare(ddl(kernelConversations)),
+		db.prepare(ddl(kernelConversationGrants)),
+		db.prepare(
+			"CREATE UNIQUE INDEX IF NOT EXISTS idx_kernel_conversation_grants_unique_user ON kernel_conversation_grants(organization_id, conversation_id, grantee_descope_user_id)",
+		),
+		fixtureSql(
+			"INSERT INTO kernel_conversations (id, organization_id, conversation_id, workspace_id, last_message_at) VALUES (?, ?, ?, ?, ?)",
+			`${scope.organizationId}:${conversationId}`,
+			scope.organizationId,
+			conversationId,
+			scope.workspaceId,
+			"2026-11-07T10:00:00.000Z",
+		),
+	]);
+	expect(await read()).toMatchObject({ conversation: { conversationId } });
+
+	const grant = (userId: string) =>
+		fixtureSql(
+			"INSERT INTO kernel_conversation_grants (id, organization_id, conversation_id, grantee_descope_user_id, access) VALUES (?, ?, ?, ?, 'read')",
+			`${conversationId}:${userId}`,
+			scope.organizationId,
+			conversationId,
+			userId,
+		);
+	await db.batch(
+		Array.from({ length: 59 }, (_, index) => grant(`other-${index}`)),
+	);
+	expect(await read()).toBeNull();
+
+	await grant(projectionInput.userId).run();
+	expect(await read()).toMatchObject({ conversation: { conversationId } });
+});
 
 /** Every tool result the model received in the conversation, as JSON text. */
 async function toolResults(

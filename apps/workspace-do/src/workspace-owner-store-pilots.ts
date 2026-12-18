@@ -4,7 +4,10 @@ import { listCalendarCoordinators } from "@tedix/db/queries/calendar-coordinator
 import { listConversationArtifactPins } from "@tedix/db/queries/conversation-artifact-pins";
 import { listConversationCapabilities } from "@tedix/db/queries/conversation-capabilities";
 import { listConversationSessionPolicies } from "@tedix/db/queries/conversation-session-policies";
-import { listKernelConversationGrants } from "@tedix/db/queries/kernel-conversation-access";
+import {
+	hasKernelConversationGrants,
+	listKernelConversationGrants,
+} from "@tedix/db/queries/kernel-conversation-access";
 import { getKernelConversation } from "@tedix/db/queries/kernel-conversations";
 import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access";
 import { listWorkspacePersonalResourceDelegations } from "@tedix/db/queries/personal-resource-delegations";
@@ -176,16 +179,16 @@ export function createWorkspaceOwnerStorePilots(host: Host) {
 				const pins = input.includePins
 					? await listConversationArtifactPins(db, { ...key, limit: 201 })
 					: undefined;
-				const grants = await listKernelConversationGrants(db, {
-					...key,
-					limit: 50,
-				});
 				if (
 					!input.userId ||
-					(grants.length &&
-						!grants.some(
-							(grant) => grant.granteeDescopeUserId === input.userId,
-						))
+					((await hasKernelConversationGrants(db, key)) &&
+						!(
+							await listKernelConversationGrants(db, {
+								...key,
+								granteeDescopeUserId: input.userId,
+								limit: 1,
+							})
+						).length)
 				) {
 					dropConversationPolicyProjection(host.store, input.conversationId);
 					return null;
