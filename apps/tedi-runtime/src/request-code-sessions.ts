@@ -1,6 +1,6 @@
 import { CmSessionGate } from "./cm-execution-gate";
 import { CmExecutionStore } from "./cm-execution-store";
-import type { RuntimeRequestHost } from "./runtime-request-handler";
+import type { RuntimeRequestHost } from "./runtime-request-host";
 
 async function readJsonObject(
 	request: Request,

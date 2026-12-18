@@ -43,7 +43,7 @@ import { repositoryModeForMetadata } from "./runtime-tool-guidance";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { capabilityPlanForMetadata } from "./delegation-capabilities";
 import { delegationBudgetForMetadata } from "./delegation-budget";
-import type { RuntimeRequestHost } from "./runtime-request-handler";
+import type { RuntimeRequestHost } from "./runtime-request-host";
 
 export async function injectTurn(
 	host: Pick<

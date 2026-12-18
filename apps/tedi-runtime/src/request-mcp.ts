@@ -38,7 +38,7 @@ import {
 } from "./mcp-authorization";
 import { callerTrustTierForRequest } from "./mcp-caller-trust";
 import { buildDirectTediTaskHandlers } from "./mcp-task-handlers";
-import type { RuntimeRequestHost } from "./runtime-request-handler";
+import type { RuntimeRequestHost } from "./runtime-request-host";
 
 export async function serveMcp(
 	host: Pick<

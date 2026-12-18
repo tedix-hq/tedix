@@ -7,7 +7,7 @@ import { ConversationFacet } from "./conversation-facet";
 import { buildRunId, buildWorkflowInstanceId } from "./ledger-mirror";
 import { settledWorkflow, terminateWorkflow } from "./workflow-cancellation";
 import { type WorkflowDispatchContext } from "./workflow-start-watchdog";
-import type { RuntimeRequestHost } from "./runtime-request-handler";
+import type { RuntimeRequestHost } from "./runtime-request-host";
 
 export async function reviewCapabilities(
 	host: Pick<RuntimeRequestHost, "ensureIdentity" | "getTools">,

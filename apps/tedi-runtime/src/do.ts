@@ -36,7 +36,7 @@ import {
 } from "./runtime-mesh";
 import { type RuntimeParentTurnsHost } from "./runtime-parent-turns";
 import { type RuntimeRepositoryHost } from "./runtime-repository";
-import type { RuntimeRequestHost } from "./runtime-request-handler";
+import type { RuntimeRequestHost } from "./runtime-request-host";
 import { type RuntimeToolAuthorityHost } from "./runtime-tool-authority";
 import type { RuntimeTraceHost } from "./runtime-trace-host";
 import { type RuntimeWorkflowHost } from "./runtime-workflow-host";

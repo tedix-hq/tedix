@@ -26,7 +26,7 @@ import {
 	piRecoveryFailureCode,
 } from "./pi-recovery-diagnostic";
 import { utcDateSlug } from "./workspace";
-import type { RuntimeRequestHost } from "./runtime-request-handler";
+import type { RuntimeRequestHost } from "./runtime-request-host";
 
 async function readJsonObject(
 	request: Request,

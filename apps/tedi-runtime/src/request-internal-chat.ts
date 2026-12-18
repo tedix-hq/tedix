@@ -14,9 +14,52 @@ import {
 	normalizePageToolResult,
 } from "@tedix/chat-transport/page-tools";
 import { ConversationFacet } from "./conversation-facet";
-import { handleEmbeddedWarmRequest } from "./embedded-internal-routes";
+import {
+	handleEmbeddedTranscriptRequest,
+	handleEmbeddedWarmRequest,
+} from "./embedded-internal-routes";
 import { embeddedTurnQuotaFromPayload } from "./embedded-turn-quota";
-import type { RuntimeRequestHost } from "./runtime-request-handler";
+import type { RuntimeRequestHost } from "./runtime-request-host";
+
+export async function readChatHistory(
+	host: Pick<RuntimeRequestHost, "ensureIdentity" | "state" | "subAgent">,
+	request: Request,
+	url: URL,
+	hints: ReturnType<RuntimeRequestHost["hintsFromHeaders"]>,
+): Promise<Response> {
+	if (request.method !== "GET")
+		return new Response("Method Not Allowed", { status: 405 });
+	await host.ensureIdentity(hints);
+	// The Worker edge authenticates this same Agents route before forwarding.
+	if (
+		!request.headers.get("X-Tedi-Auth-Subject") ||
+		request.headers.get("X-Tedi-Auth-TediId") !== host.state.tediId
+	)
+		return new Response("Forbidden", { status: 403 });
+	const sessionKey =
+		url.searchParams.get("sessionKey") ??
+		url.searchParams.get("conversationId") ??
+		DEFAULT_SESSION_KEY;
+	const facet = await host.subAgent(
+		ConversationFacet,
+		sessionKey.replace(/[^a-zA-Z0-9_-]/g, "_"),
+	);
+	using _facet = releaseOnExit(facet);
+	return Response.json(await facet.historyMessages());
+}
+
+export function readEmbeddedTranscript(
+	host: Pick<RuntimeRequestHost, "ensureIdentity" | "readMessagesForSession">,
+	request: Request,
+	hints: ReturnType<RuntimeRequestHost["hintsFromHeaders"]>,
+): Promise<Response> {
+	return handleEmbeddedTranscriptRequest(request, {
+		ensureIdentity: () => host.ensureIdentity(hints),
+		readMessagesForSession: (sessionKey, limit) =>
+			host.readMessagesForSession(sessionKey, limit),
+		defaultSessionKey: DEFAULT_SESSION_KEY,
+	});
+}
 
 export async function streamChat(
 	host: Pick<

@@ -10,7 +10,7 @@ import {
 	handlePrivateDelegationCheck,
 	PRIVATE_DELEGATION_CHECK_PATH,
 } from "./private-delegation-check";
-import type { RuntimeRequestHost } from "./runtime-request-handler";
+import type { RuntimeRequestHost } from "./runtime-request-host";
 
 export function handlePilotRequest(
 	host: Pick<
