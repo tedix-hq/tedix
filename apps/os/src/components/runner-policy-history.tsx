@@ -46,8 +46,7 @@ export function PolicyHistorySection({
 				<SectionHeading>
 					<SectionTitle>Policy history</SectionTitle>
 					<SectionDescription>
-						Every saved runner policy revision, what changed, and one-click
-						revert.
+						Recent runner policy revisions, what changed, and one-click revert.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
@@ -65,8 +64,15 @@ export function PolicyHistorySection({
 				>
 					<div className="grid gap-2">
 						{revisions.map((rev, index) => {
-							const previous = revisions[index + 1]?.policy ?? null;
-							const diff = diffRunnerPolicies(previous, rev.policy, workTitles);
+							const previous = revisions[index + 1];
+							const diff =
+								rev.revision === 1 || previous?.revision === rev.revision - 1
+									? diffRunnerPolicies(
+											previous?.policy ?? null,
+											rev.policy,
+											workTitles,
+										)
+									: null;
 							const reason = readableReason(rev.reason, workTitles);
 							const isCurrent = rev.revision === currentRevisionNumber;
 							return (
@@ -110,24 +116,30 @@ export function PolicyHistorySection({
 										</Text>
 									)}
 
-									<Collapsible defaultOpen={index < 2}>
-										<CollapsibleDefaultTrigger>
-											{diff.length === 1
-												? "1 change"
-												: `${diff.length} changes`}
-										</CollapsibleDefaultTrigger>
-										<CollapsibleDefaultContent>
-											<ul className="mt-2 grid list-disc gap-1 pl-5">
-												{diff.map((line, index) => (
-													<li key={`${index}:${line}`}>
-														<Text as="span" role="caption" tone="secondary">
-															{line}
-														</Text>
-													</li>
-												))}
-											</ul>
-										</CollapsibleDefaultContent>
-									</Collapsible>
+									{diff === null ? (
+										<Text as="p" role="caption" tone="secondary">
+											Earlier revisions are not loaded.
+										</Text>
+									) : (
+										<Collapsible defaultOpen={index < 2}>
+											<CollapsibleDefaultTrigger>
+												{diff.length === 1
+													? "1 change"
+													: `${diff.length} changes`}
+											</CollapsibleDefaultTrigger>
+											<CollapsibleDefaultContent>
+												<ul className="mt-2 grid list-disc gap-1 pl-5">
+													{diff.map((line, index) => (
+														<li key={`${index}:${line}`}>
+															<Text as="span" role="caption" tone="secondary">
+																{line}
+															</Text>
+														</li>
+													))}
+												</ul>
+											</CollapsibleDefaultContent>
+										</Collapsible>
+									)}
 								</Surface>
 							);
 						})}
