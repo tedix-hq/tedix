@@ -79,12 +79,20 @@ export function createLaneRecovery(
 			try {
 				process.kill(-pid, "SIGKILL");
 			} catch {}
+		if (alive(pid)) {
+			host.log(
+				"restart-resume-stop-failed",
+				row.itemId,
+				`Process ${pid} left by the previous runner is still alive after the SIGKILL attempt`,
+			);
+			return false;
+		}
 		host.log(
 			"restart-resume-stopped",
 			row.itemId,
 			`Stopped process ${pid} left by the previous runner; its session ${row.session} continues under Attempt ${row.attemptId}`,
 		);
-		return !alive(pid);
+		return true;
 	}
 
 	function resumeAfterRestart(row: Receipt, attempt: WorkAttempt) {
