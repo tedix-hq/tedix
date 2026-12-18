@@ -28,6 +28,7 @@ import { hasAggregateTaskCapableTool } from "./mcp/aggregate-task-handlers";
 import { shouldExposeHomeSurface } from "./mcp/home-surface";
 import { requestPhaseTimings } from "./mcp/phase-timings";
 import { ensurePlatformOperatorAggregateApps } from "./mcp/platform-operator-aggregation";
+import { WORKFLOW_TEDI_TASK_ID_HEADER } from "./mcp/workflow-tedi-task-id";
 import type { ResolvedApp } from "./resolution";
 
 /**
@@ -135,7 +136,7 @@ export async function handleMcpRequest(
 	const responseOrigin = resolveMcpResponseOrigin(request, env, resolvedApp);
 	const delegatedTediTaskId =
 		callerIdentity?.authType === "service" && callerIdentity.skillRunId
-			? (request.headers.get("X-Tedix-Workflow-Tedi-Task-Id") ?? undefined)
+			? (request.headers.get(WORKFLOW_TEDI_TASK_ID_HEADER) ?? undefined)
 			: undefined;
 	const workflowTaskBody = delegatedTediTaskId ? await readBody() : null;
 	// A trusted workflow polling its exact tedi task needs only the canonical

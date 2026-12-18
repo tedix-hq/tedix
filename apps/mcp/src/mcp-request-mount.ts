@@ -45,10 +45,8 @@ import {
 	type McpRequestEnvelope,
 	type McpRequestTrace,
 } from "./mcp-request-trace";
-import {
-	buildAggregateTaskHandlers,
-	buildSelectedOrganizationTaskHandlers,
-} from "./mcp/aggregate-task-handlers";
+import { buildAggregateTaskHandlers } from "./mcp/aggregate-task-handlers";
+import { buildSelectedOrganizationTaskHandlers } from "./mcp/selected-organization-task-handlers";
 import type { CallerIdentity } from "./mcp/caller-identity";
 import {
 	APPS_SESSION_PREFIX,

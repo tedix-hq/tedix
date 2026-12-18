@@ -28,7 +28,10 @@ import {
 	resolveMcpExpectedAudience,
 } from "./m2m-token-audience";
 import { extractAppFromHostname } from "./hostname";
-import { reassertTrustedWorkflowTediTaskId } from "./mcp/aggregate-task-handlers";
+import {
+	reassertTrustedWorkflowTediTaskId,
+	WORKFLOW_TEDI_TASK_ID_HEADER,
+} from "./mcp/workflow-tedi-task-id";
 import {
 	resolveTediProfileAuth,
 	tediProfileFailureResponse,
@@ -165,7 +168,7 @@ export async function authenticateRequest(
 		);
 		inboundWorkflowCallId = request.headers.get("x-tedix-workflow-call-id");
 		inboundWorkflowTediTaskId = request.headers.get(
-			"x-tedix-workflow-tedi-task-id",
+			WORKFLOW_TEDI_TASK_ID_HEADER,
 		);
 		inboundWorkflowIdempotencyKey =
 			request.headers.get("idempotency-key") ??

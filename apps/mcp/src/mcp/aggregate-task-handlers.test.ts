@@ -24,10 +24,37 @@ import {
 } from "@tedix/mcp-shared/protocol";
 import { createMcpServer } from "@tedix/mcp-shared/server";
 import { mountMcp } from "@tedix/mcp-shared/transport";
+import { buildAggregateTaskHandlers } from "./aggregate-task-handlers";
+import { buildSelectedOrganizationTaskHandlers } from "./selected-organization-task-handlers";
 import {
-	buildAggregateTaskHandlers,
-	buildSelectedOrganizationTaskHandlers,
-} from "./aggregate-task-handlers";
+	reassertTrustedWorkflowTediTaskId,
+	WORKFLOW_TEDI_TASK_ID_HEADER,
+} from "./workflow-tedi-task-id";
+
+it("restores only a valid, bounded task receipt from the workflow service", () => {
+	const taskId = "tedi:tedi-id:agent:main:run-id";
+	const headers = new Headers({ [WORKFLOW_TEDI_TASK_ID_HEADER]: taskId });
+
+	reassertTrustedWorkflowTediTaskId(headers, taskId, "oauth");
+	expect(headers.has(WORKFLOW_TEDI_TASK_ID_HEADER)).toBe(false);
+
+	reassertTrustedWorkflowTediTaskId(headers, taskId, "service-binding");
+	expect(headers.get(WORKFLOW_TEDI_TASK_ID_HEADER)).toBe(taskId);
+
+	reassertTrustedWorkflowTediTaskId(
+		headers,
+		"tedi:tedi-id:",
+		"service-binding",
+	);
+	expect(headers.has(WORKFLOW_TEDI_TASK_ID_HEADER)).toBe(false);
+
+	reassertTrustedWorkflowTediTaskId(
+		headers,
+		taskId.padEnd(513, "x"),
+		"service-binding",
+	);
+	expect(headers.has(WORKFLOW_TEDI_TASK_ID_HEADER)).toBe(false);
+});
 
 const ENV = {
 	API_URL: "https://api.test",

@@ -26,6 +26,7 @@
  * each per-tedi server.
  */
 
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	delegatedMachineScopes,
 	hasScope,
@@ -48,6 +49,11 @@ import {
 	updateGenericTaskInput,
 } from "./generic-task-store";
 import {
+	cancelGraphMaintenanceTask,
+	getGraphMaintenanceTaskState,
+	isGraphGdsTaskId,
+} from "./graph-maintenance-tasks";
+import {
 	type BuildHomeTaskHandlersInput,
 	buildHomeTaskHandlers,
 } from "./home-task-handlers";
@@ -56,7 +62,6 @@ import {
 	isOsGadgetTaskId,
 	OS_GADGET_RUN_ENDPOINT,
 } from "./os-gadget-task";
-import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	requireTaskApprovalAnswer,
 	submitTaskApprovalAnswer,
@@ -68,51 +73,10 @@ import {
 } from "./upstream-task";
 import { isUpstreamTaskId } from "./upstream-task-ids";
 import type { UpstreamTaskToolDescriptor } from "./upstream-task-links";
+import { parseTediTaskId } from "./workflow-tedi-task-id";
 
-const TEDI_TASK_PREFIX = "tedi:";
-const GRAPH_GDS_TASK_PREFIX = "graph-gds-";
 const AGG_TASK_RPC_TIMEOUT_MS = 10_000;
 const AGG_TASK_EVENT_LIMIT = 200;
-
-/** Parse a namespaced `tedi:<tediId>:<runId>` task id. tediId is a UUID (no
- * colon); the run id is everything after the second separator (it may itself
- * contain colons, e.g. `agent:main:...`). */
-function parseTediTaskId(
-	taskId: string,
-): { tediId: string; runId: string } | null {
-	if (!taskId.startsWith(TEDI_TASK_PREFIX)) return null;
-	const rest = taskId.slice(TEDI_TASK_PREFIX.length);
-	const sep = rest.indexOf(":");
-	if (sep <= 0) return null;
-	const tediId = rest.slice(0, sep);
-	const runId = rest.slice(sep + 1);
-	if (!tediId || !runId) return null;
-	return { tediId, runId };
-}
-
-/** Restore only a bounded task receipt after the MCP edge strips inbound
- * trust headers. The caller must have passed service-binding authentication;
- * public OAuth/API-key ingress never retains a forged receipt. */
-export function reassertTrustedWorkflowTediTaskId(
-	headers: Headers,
-	inboundTaskId: string | null,
-	authType: string,
-): void {
-	const name = "X-Tedix-Workflow-Tedi-Task-Id";
-	headers.delete(name);
-	if (
-		authType === "service-binding" &&
-		inboundTaskId &&
-		inboundTaskId.length <= 512 &&
-		parseTediTaskId(inboundTaskId)
-	) {
-		headers.set(name, inboundTaskId);
-	}
-}
-
-function isGraphGdsTaskId(taskId: string): boolean {
-	return taskId.startsWith(GRAPH_GDS_TASK_PREFIX);
-}
 
 /** Minimal oRPC client against apps/api `cognitiveRuntime` (mirrors the
  * service-binding mechanics in home-task-handlers.ts::callKernelRuntime). */
@@ -144,159 +108,6 @@ async function callCognitiveRuntime(
 			`cognitive runtime request failed: ${message}`,
 		);
 	}
-}
-
-async function callGraphMaintenance(
-	env: CloudflareEnv,
-	organizationId: string,
-	callerIdentity: CallerIdentity | undefined,
-	bearerToken: string | undefined,
-	endpoint:
-		| "memoryGraph/graph/maintenanceTaskStatus"
-		| "memoryGraph/graph/maintenanceTaskCancel",
-	taskId: string,
-): Promise<{ data: unknown; status: number }> {
-	const requiresCredentialReplay = callerIdentity?.authType === "apiKey";
-	const useServiceBinding = !requiresCredentialReplay;
-	const headers: Record<string, string> = {
-		"X-Tedix-Org-Id": organizationId,
-	};
-	if (
-		callerIdentity?.authType === "user" ||
-		callerIdentity?.authType === "oauth"
-	) {
-		if (!bearerToken) {
-			throw new McpTaskError(
-				-32_603,
-				"Graph maintenance task authority cannot be revalidated",
-			);
-		}
-		if (useServiceBinding) {
-			headers["X-Forwarded-Authorization"] = `Bearer ${bearerToken}`;
-			headers["X-Tedix-Caller-Type"] = "mcp-edge-user";
-		} else {
-			headers.Authorization = `Bearer ${bearerToken}`;
-		}
-	} else if (
-		(callerIdentity?.authType === "tedi" ||
-			callerIdentity?.authType === "service") &&
-		callerIdentity.tediId
-	) {
-		headers["X-Tedix-Tedi-Id"] = callerIdentity.tediId;
-		if ((callerIdentity.scopes ?? []).length > 0) {
-			headers["X-Tedix-Tedi-Scopes"] = [
-				...new Set([
-					...callerIdentity.scopes!,
-					...delegatedMachineScopes(callerIdentity.scopes!),
-				]),
-			].join(" ");
-		}
-	} else if (callerIdentity?.authType === "external_agent") {
-		throw new McpTaskError(
-			-32_603,
-			"External agents cannot run graph projection maintenance",
-		);
-	} else if (requiresCredentialReplay) {
-		if (!bearerToken) {
-			throw new McpTaskError(
-				-32_603,
-				"Graph maintenance task credential cannot be replayed",
-			);
-		}
-		headers.Authorization = `Bearer ${bearerToken}`;
-	} else {
-		throw new McpTaskError(
-			-32_603,
-			"Graph maintenance task authority cannot be revalidated",
-		);
-	}
-	try {
-		return await callApiRpc(
-			env,
-			endpoint,
-			{ taskId },
-			{
-				headers,
-				serviceBinding: useServiceBinding,
-				timeoutMs: AGG_TASK_RPC_TIMEOUT_MS,
-			},
-		);
-	} catch (error) {
-		if (error instanceof Error && error.message.includes("timed out")) {
-			throw new McpTaskError(
-				-32_603,
-				`graph maintenance request timed out after ${AGG_TASK_RPC_TIMEOUT_MS}ms`,
-			);
-		}
-		throw new McpTaskError(
-			-32_603,
-			`graph maintenance request failed: ${error instanceof Error ? error.message : String(error)}`,
-		);
-	}
-}
-
-function graphGdsTaskState(taskId: string, value: unknown): McpTaskState {
-	if (!isRecord(value) || value.id !== taskId) {
-		throw McpTaskError.notFound(taskId);
-	}
-	const rawStatus = typeof value.status === "string" ? value.status : "queued";
-	const status =
-		rawStatus === "completed" && isRecord(value.result)
-			? "completed"
-			: rawStatus === "completed" || rawStatus === "failed"
-				? "failed"
-				: rawStatus === "cancelled"
-					? "cancelled"
-					: "working";
-	const createdAt =
-		typeof value.createdAt === "string"
-			? value.createdAt
-			: new Date().toISOString();
-	const lastUpdatedAt =
-		typeof value.lastUpdatedAt === "string" ? value.lastUpdatedAt : createdAt;
-	const base = {
-		taskId,
-		status,
-		createdAt,
-		lastUpdatedAt,
-		ttlMs: null,
-		pollIntervalMs:
-			typeof value.pollIntervalMs === "number" ? value.pollIntervalMs : 2_500,
-	};
-	if (status === "completed") {
-		return {
-			...base,
-			status,
-			result: isRecord(value.result)
-				? { workflowId: value.workflowId, ...value.result }
-				: { workflowId: value.workflowId },
-		};
-	}
-	if (status === "failed") {
-		return {
-			...base,
-			status,
-			error: {
-				code: -32_603,
-				message:
-					rawStatus === "completed"
-						? "Graph GDS refresh completed without a valid atomic receipt"
-						: typeof value.error === "string"
-							? value.error
-							: "Graph GDS refresh failed",
-				data: { workflowId: value.workflowId },
-			},
-		};
-	}
-	if (status === "cancelled") return { ...base, status };
-	return {
-		...base,
-		status: "working",
-		statusMessage:
-			rawStatus === "cancel_requested"
-				? "Cancellation requested; waiting for the next safe GDS phase boundary."
-				: "Graph GDS refresh is running in a durable Cloudflare Workflow.",
-	};
 }
 
 /**
@@ -381,38 +192,6 @@ export interface BuildAggregateTaskHandlersInput extends BuildHomeTaskHandlersIn
 	/** Exact task receipt carried by the trusted skill-runtime bridge after its
 	 * own run_tedi_turn call. External ingress strips this header. */
 	delegatedTediTaskId?: string;
-}
-
-/** Probe only live-selected organizations; never retry a mutation in another org. */
-export function buildSelectedOrganizationTaskHandlers(
-	handlers: McpTaskHandlers[],
-): McpTaskHandlers {
-	async function locate(taskId: string) {
-		for (const handler of handlers) {
-			try {
-				return { handler, state: await handler.get({ taskId }) };
-			} catch (error) {
-				if (
-					!(error instanceof McpTaskError) ||
-					error.code !== -32_602 ||
-					error.message !== "Task not found"
-				)
-					throw error;
-			}
-		}
-		throw McpTaskError.notFound(taskId);
-	}
-	return {
-		async get({ taskId }) {
-			return (await locate(taskId)).state;
-		},
-		async update(input) {
-			return (await locate(input.taskId)).handler.update(input);
-		},
-		async cancel(input) {
-			return (await locate(input.taskId)).handler.cancel(input);
-		},
-	};
 }
 
 export function hasAggregateTaskCapableTool(
@@ -592,23 +371,7 @@ export function buildAggregateTaskHandlers(
 				});
 			}
 			if (isGraphGdsTaskId(taskId)) {
-				const { data, status } = await callGraphMaintenance(
-					env,
-					organizationId,
-					input.callerIdentity,
-					input.bearerToken,
-					"memoryGraph/graph/maintenanceTaskStatus",
-					taskId,
-				);
-				if (status === 404) throw McpTaskError.notFound(taskId);
-				if (status >= 400) {
-					throw new McpTaskError(
-						-32_603,
-						"Graph GDS task status request failed",
-						{ taskId, status },
-					);
-				}
-				return graphGdsTaskState(taskId, data);
+				return getGraphMaintenanceTaskState(input, taskId);
 			}
 			const tedi = parseTediTaskId(taskId);
 			if (!tedi) {
@@ -727,23 +490,7 @@ export function buildAggregateTaskHandlers(
 				);
 			}
 			if (isGraphGdsTaskId(taskId)) {
-				const { status } = await callGraphMaintenance(
-					env,
-					organizationId,
-					input.callerIdentity,
-					input.bearerToken,
-					"memoryGraph/graph/maintenanceTaskCancel",
-					taskId,
-				);
-				if (status === 404) throw McpTaskError.notFound(taskId);
-				if (status >= 400) {
-					throw new McpTaskError(
-						-32_000,
-						"Graph GDS task cancellation failed",
-						{ taskId, status },
-					);
-				}
-				return undefined;
+				return cancelGraphMaintenanceTask(input, taskId);
 			}
 			const tedi = parseTediTaskId(taskId);
 			if (!tedi) {
