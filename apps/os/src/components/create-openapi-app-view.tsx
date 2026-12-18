@@ -1,6 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import {
+	Alert,
+	AlertDescription,
+	AlertTitle,
+	LoadError,
+} from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
@@ -11,8 +16,8 @@ import { appListQueryOptions } from "@/lib/query-options/apps";
 import { osQuery } from "@/lib/os-query-options";
 
 const GATEWAY_SLUG_SUFFIX = "-unified";
-/** Tool sync runs in a workflow after the app exists; look again until it lands. */
 const TOOL_POLL_MS = 3000;
+const TOOL_POLL_TIMEOUT_MS = 120_000;
 
 function slugFrom(name: string) {
 	return name
@@ -28,6 +33,7 @@ export function CreateOpenApiAppView({ onClose }: { onClose: () => void }) {
 	const [name, setName] = useState("");
 	const [specUrl, setSpecUrl] = useState("");
 	const [baseUrl, setBaseUrl] = useState("");
+	const [pollingExpired, setPollingExpired] = useState(false);
 	const apps = useQuery(appListQueryOptions(100));
 	const gateway = apps.data?.data.find((app) =>
 		app.slug.endsWith(GATEWAY_SLUG_SUFFIX),
@@ -51,13 +57,28 @@ export function CreateOpenApiAppView({ onClose }: { onClose: () => void }) {
 	});
 	const created = create.data;
 	const createdSlug = created?.baseApp.slug;
+	useEffect(() => {
+		if (!createdSlug) return;
+		const timeout = setTimeout(
+			() => setPollingExpired(true),
+			TOOL_POLL_TIMEOUT_MS,
+		);
+		return () => clearTimeout(timeout);
+	}, [createdSlug]);
+
 	const tools = useQuery({
 		...osQuery.apps.getBySlugWithTools.queryOptions({
 			input: { slug: createdSlug ?? "" },
 		}),
 		enabled: Boolean(createdSlug),
+		refetchOnWindowFocus: false,
+		refetchOnReconnect: false,
 		refetchInterval: (query) =>
-			query.state.data?.tools.length ? false : TOOL_POLL_MS,
+			pollingExpired ||
+			query.state.status === "error" ||
+			query.state.data?.tools.length
+				? false
+				: TOOL_POLL_MS,
 	});
 	const toolRows = tools.data?.tools ?? [];
 
@@ -68,11 +89,22 @@ export function CreateOpenApiAppView({ onClose }: { onClose: () => void }) {
 					<AlertTitle>{created.baseApp.name} created</AlertTitle>
 					<AlertDescription>{created.summary}</AlertDescription>
 				</Alert>
-				<Text as="p" role="label" tone="secondary" className="m-0">
-					{toolRows.length
-						? `${toolRows.length} tools`
-						: "Reading the spec to build tools. They appear here when ready."}
-				</Text>
+				{tools.isError ? (
+					<LoadError
+						title="App tools could not be loaded"
+						error={tools.error}
+						onRetry={() => tools.refetch()}
+						retrying={tools.isFetching}
+					/>
+				) : (
+					<Text as="p" role="label" tone="secondary" className="m-0">
+						{toolRows.length
+							? `${toolRows.length} tools`
+							: pollingExpired
+								? "No tools were found."
+								: "Reading the spec to build tools. They appear here when ready."}
+					</Text>
+				)}
 				{toolRows.length > 0 && (
 					<ul aria-label="App tools" className="m-0 grid gap-1 pl-5">
 						{toolRows.map((tool) => (
