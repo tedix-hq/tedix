@@ -389,6 +389,11 @@ function cmsEditorUrl(slug: string, platformDomain: string): string | null {
 	return origin ? new URL("/_emdash/admin", origin).toString() : null;
 }
 
+function docsCustomDomain(canonicalUrl: string): string | null {
+	const hostname = URL.parse(canonicalUrl)?.hostname;
+	return hostname?.endsWith(".tedix.dev") ? null : (hostname ?? null);
+}
+
 export const listSitesProcedure = authedSitesOs.list
 	.use(withAuthorization("apps:read", "mcp:content.read"))
 	.handler(async ({ context }) => {
@@ -451,11 +456,7 @@ export const listSitesProcedure = authedSitesOs.list
 					url: site.canonicalUrl,
 					editorUrl: null,
 					accessMode: site.accessMode,
-					customDomain: new URL(site.canonicalUrl).hostname.endsWith(
-						".tedix.dev",
-					)
-						? null
-						: new URL(site.canonicalUrl).hostname,
+					customDomain: docsCustomDomain(site.canonicalUrl),
 					changedAt: site.updatedAt,
 					activeRevisionId: site.activeBuildId,
 					mcpAppId: null,

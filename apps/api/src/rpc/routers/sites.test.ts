@@ -40,6 +40,7 @@ const { mocks, partial } = vi.hoisted(() => {
 		getAppsByOrganization: vi.fn(),
 		getOrganizationById: vi.fn(),
 		getOrganizationFeatures: vi.fn(),
+		listDocsSites: vi.fn(),
 		getTenantBundleSummary: vi.fn(),
 		getCmsDeprovisionOperationForOrganization: vi.fn(),
 		reserveCmsDeprovisionOperation: vi.fn(),
@@ -102,7 +103,7 @@ vi.mock("@tedix/db/queries/aggregate-app-links", async (importOriginal) => ({
 }));
 vi.mock("@tedix/db/queries/docs-sites/sites", () => ({
 	getDocsSiteById: mocks.getDocsSiteById,
-	listDocsSites: vi.fn(async () => []),
+	listDocsSites: mocks.listDocsSites,
 	setDocsSiteStatus: mocks.setDocsSiteStatus,
 }));
 
@@ -173,6 +174,7 @@ beforeEach(() => {
 	mocks.getOrganizationById.mockResolvedValue(organization);
 	mocks.listSiteVersionProjects.mockResolvedValue([]);
 	mocks.getOrganizationFeatures.mockResolvedValue({ maxCmsSites: 5 });
+	mocks.listDocsSites.mockResolvedValue([]);
 	mocks.getCmsSiteBySlug.mockResolvedValue(cmsSite);
 	mocks.getCmsSiteByIdForOrganization.mockResolvedValue(cmsSite);
 	mocks.pauseCmsSiteUnlessRestoring.mockResolvedValue(true);
@@ -182,6 +184,48 @@ beforeEach(() => {
 		{ id: cmsSite.authoringAppId, slug: "cms-acme" },
 	]);
 	mocks.getTenantBundleSummary.mockResolvedValue({ activeVersion: 7 });
+});
+
+it("lists docs sites even when a stored canonical URL is invalid", async () => {
+	const docsSite = {
+		description: "",
+		status: "active",
+		accessMode: "public",
+		updatedAt: cmsSite.updatedAt,
+		activeBuildId: null,
+	};
+	mocks.listDocsSites.mockResolvedValue([
+		{
+			...docsSite,
+			id: "invalid-docs",
+			slug: "invalid",
+			title: "Invalid URL",
+			canonicalUrl: "not a url",
+		},
+		{
+			...docsSite,
+			id: "custom-docs",
+			slug: "custom",
+			title: "Custom domain",
+			canonicalUrl: "https://docs.acme.test/guide",
+		},
+		{
+			...docsSite,
+			id: "platform-docs",
+			slug: "platform",
+			title: "Platform domain",
+			canonicalUrl: "https://acme.docs.tedix.dev",
+		},
+	]);
+
+	const { sites } = await client().list({});
+
+	expect(sites).toMatchObject([
+		{ id: cmsSite.id, customDomain: cmsSite.customDomain },
+		{ id: "custom-docs", customDomain: "docs.acme.test" },
+		{ id: "invalid-docs", url: "not a url", customDomain: null },
+		{ id: "platform-docs", customDomain: null },
+	]);
 });
 
 describe("site lifecycle confirmation", () => {
