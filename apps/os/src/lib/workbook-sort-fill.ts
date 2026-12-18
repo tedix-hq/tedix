@@ -290,6 +290,7 @@ export function dragFill(
 				const k = place - start;
 				const r = vertical ? place : source.rowStart + line,
 					c = vertical ? source.columnStart + line : place;
+				if (r >= OS_SHEET_MAX_ROWS) break;
 				while (rows.length <= r) rows.push([]);
 				const row = rows[r]!;
 				while (row.length <= c) row.push(null);
