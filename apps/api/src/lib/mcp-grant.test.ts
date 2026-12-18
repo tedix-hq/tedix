@@ -1590,6 +1590,36 @@ describe("explicit human platform administration", () => {
 			}),
 		).resolves.toMatchObject({ allowed: false, reason: "consent_obsolete" });
 	});
+	it("uses the last verified snapshot and overlaps the live platform role read when the snapshot stalls", async () => {
+		vi.useFakeTimers();
+		try {
+			const request = { ...input, tokenScopes: ["platform:admin"] };
+			mocks.loadByUserId.mockResolvedValueOnce(platformAdmin());
+			expect((await verifyGrant(request)).allowed).toBe(true);
+
+			mocks.getMcpConsentGrant.mockImplementationOnce(
+				() => new Promise(() => {}),
+			);
+			mocks.loadByUserId.mockImplementationOnce(async () => {
+				await new Promise((resolve) => setTimeout(resolve, 1_800));
+				return platformAdmin();
+			});
+			const start = Date.now();
+			const decision = verifyGrant(request);
+			await vi.runAllTimersAsync();
+			expect(await decision).toMatchObject({ allowed: true, reason: "active" });
+			expect(Date.now() - start).toBe(1_800);
+			expect(mocks.loadByUserId).toHaveBeenCalledTimes(2);
+			expect(mocks.finalizeMcpConsentGrant).toHaveBeenLastCalledWith(
+				expect.anything(),
+				expect.objectContaining({ revision: input.consentRevision }),
+				false,
+			);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it("rereads only the user's role on later requests and ends access once it is removed", async () => {
 		const platformAdmin = {
 			ok: true,

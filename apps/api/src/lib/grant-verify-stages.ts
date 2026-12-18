@@ -29,6 +29,19 @@ import {
 // grant checks when this API isolate already has an exact verified snapshot.
 const WARM_GRANT_SNAPSHOT_BUDGET_MS = 750;
 
+function consentScopeCeiling(
+	input: VerifySignedHumanMcpGrantInput,
+	{ current, pending }: GrantSnapshot,
+) {
+	if (!input.supportsConsentScopeCeiling) return null;
+	const approval = [current, pending].find(
+		(grant) =>
+			grant?.revision === input.consentRevision &&
+			sameCanonicalSet(grant.selectedTenantIds, input.selectedTenantIds),
+	);
+	return approval ? [...approval.approvedScopes] : null;
+}
+
 // Content-free stage timing: fixed names, durations and counts only.
 export function startGrantVerificationTiming() {
 	const started = Date.now();
@@ -171,6 +184,31 @@ export async function verifyHumanMcpGrantStages(
 	// another connection if the snapshot statement is still in flight.
 	const snapshotBudgetMs =
 		warmSnapshot && !replicaDb ? WARM_GRANT_SNAPSHOT_BUDGET_MS : undefined;
+	const startProviderUserRead = () => {
+		const started = Date.now();
+		const deadline = started + PROVIDER_BUDGET_MS;
+		return {
+			started,
+			deadline,
+			result: loadProviderUser(env, input.descopeUserId, deadline),
+		};
+	};
+	// A recently verified platform grant will need the user's live role and
+	// tenants. Start that read alongside the bounded snapshot read. The
+	// selected ledger and current cache still decide whether to use its result.
+	const providerUserRead =
+		snapshotBudgetMs &&
+		warmSnapshot &&
+		input.tokenScopes.includes("platform:admin") &&
+		(consentScopeCeiling(input, warmSnapshot.snapshot)?.includes(
+			"platform:admin",
+		) ??
+			true) &&
+		providerFactsCache.get(
+			providerFactsKey(input, warmSnapshot.snapshot.resource),
+		)
+			? startProviderUserRead()
+			: undefined;
 	let ledger = await readLedger(db, "snapshot");
 	const fresh = ledger !== undefined;
 	if (fresh) lastGrantSnapshots.delete(snapshotKey);
@@ -208,19 +246,7 @@ export async function verifyHumanMcpGrantStages(
 		return deny("membership_missing");
 	mark("resource");
 
-	const { current, pending } = ledger;
-	const approval =
-		current?.revision === input.consentRevision &&
-		sameCanonicalSet(current.selectedTenantIds, input.selectedTenantIds)
-			? current
-			: pending?.revision === input.consentRevision &&
-				  sameCanonicalSet(pending.selectedTenantIds, input.selectedTenantIds)
-				? pending
-				: null;
-	const ceiling =
-		input.supportsConsentScopeCeiling && approval
-			? [...approval.approvedScopes]
-			: null;
+	const ceiling = consentScopeCeiling(input, ledger);
 	const effectiveScopes = ceiling
 		? input.tokenScopes.filter((scope) => ceiling.includes(scope))
 		: input.tokenScopes;
@@ -234,9 +260,9 @@ export async function verifyHumanMcpGrantStages(
 	const factsKey = providerFactsKey(input, resource);
 	let facts = providerFactsCache.get(factsKey);
 	if (facts && platformScope) {
-		const deadline = Date.now() + PROVIDER_BUDGET_MS;
-		const started = Date.now();
-		const user = await loadProviderUser(env, input.descopeUserId, deadline);
+		const { started, deadline, result } =
+			providerUserRead ?? startProviderUserRead();
+		const user = await result;
 		mark("provider_user");
 		if ("denied" in user) {
 			console.warn(
