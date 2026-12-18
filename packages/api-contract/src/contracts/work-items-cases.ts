@@ -84,7 +84,7 @@ export const workItemCasesProcedures = {
 		})
 		.input(
 			z
-				.object({
+				.strictObject({
 					projectId: z
 						.uuid()
 						.optional()

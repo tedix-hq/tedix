@@ -28,7 +28,7 @@ export const GetWorkItemInputSchema = z.union([
 	NativeStewardCloseoutInputSchema,
 ]);
 export const ListWorkItemAttemptsInputSchema = z.union([
-	z.object({
+	z.strictObject({
 		nativeStewardCloseout: z.never().optional(),
 		id: WorkItemIdOrPrefixSchema,
 		cursor: WorkFactoryProjectionCursorSchema.optional().describe(

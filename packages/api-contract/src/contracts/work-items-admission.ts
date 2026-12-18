@@ -387,7 +387,7 @@ export const workItemAdmissionProcedures = {
 		})
 		.input(
 			z
-				.object({
+				.strictObject({
 					saturatedOnly: z.boolean().optional(),
 					resourceKey: z
 						.string()
@@ -427,7 +427,7 @@ export const workItemAdmissionProcedures = {
 		})
 		.input(
 			z
-				.object({
+				.strictObject({
 					includeDisabled: z
 						.boolean()
 						.optional()

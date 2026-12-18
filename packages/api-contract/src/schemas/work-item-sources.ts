@@ -108,7 +108,7 @@ export const AttachWorkItemSourceResultSchema = z.object({
 	source: WorkItemSourceSchema,
 });
 
-export const ListWorkItemSourcesInputSchema = z.object({
+export const ListWorkItemSourcesInputSchema = z.strictObject({
 	projectId: z.uuid().optional().describe("Filter by the attached project."),
 	workItemId: z.uuid().optional().describe("Filter by the attached Work Item."),
 	provider: z

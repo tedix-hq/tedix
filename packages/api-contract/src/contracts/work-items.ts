@@ -272,7 +272,7 @@ export const workItemsContract = oc
 			})
 			.input(
 				z
-					.object({
+					.strictObject({
 						projectId: z
 							.uuid()
 							.optional()

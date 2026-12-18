@@ -688,7 +688,7 @@ export const workItemAttemptsProcedures = {
 			summary: "List Work Item evidence",
 		})
 		.input(
-			z.object({
+			z.strictObject({
 				id: WorkItemIdOrPrefixSchema,
 				cursor: WorkFactoryProjectionCursorSchema.optional().describe(
 					"Opaque evidence-ledger cursor; omit to read the newest bounded page.",
@@ -747,7 +747,7 @@ export const workItemAttemptsProcedures = {
 			summary: "List immutable Work Item events",
 		})
 		.input(
-			z.object({
+			z.strictObject({
 				id: WorkItemIdOrPrefixSchema,
 				afterSequence: z
 					.number()
