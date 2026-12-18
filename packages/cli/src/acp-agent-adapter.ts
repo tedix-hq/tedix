@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type {
 	AgentAdapter,
+	AgentEvent,
 	AgentOpenSession,
 	AgentSession,
 	AgentSessionSnapshot,
@@ -13,6 +14,13 @@ import { agentFailure } from "./agent-failure";
 import { AgentUnavailable } from "./agent-unavailable";
 import { laneChildEnv } from "./lane-child-env";
 import { acpProcess, type AcpConnection } from "./acp-process";
+import {
+	acpInitializeParams,
+	acpPermissionOutcome,
+	acpPromptParams,
+	decodeAcpPromptUsage,
+	decodeAcpSessionUpdate,
+} from "./acp-session-messages";
 import { kernelProcessTable } from "./process-facts";
 import {
 	readAcpModelState,
@@ -65,15 +73,7 @@ interface Opened {
 	/** Markers whose turn this process ran. */
 	reported: Set<string>;
 	approve: boolean;
-	tools: Map<
-		string,
-		{
-			name: string;
-			status: "open" | "closed";
-			kind?: string;
-			input?: Record<string, unknown>;
-		}
-	>;
+	tools: Map<string, Extract<AgentEvent, { type: "tool" }>>;
 	info: Record<string, unknown>;
 	capabilities?: Record<string, unknown>;
 	metadata: Record<string, unknown>;
@@ -124,11 +124,7 @@ function record(value: unknown): Record<string, unknown> {
 class AcpSetupTimeout extends AgentUnavailable {}
 
 function initialize(connection: AcpConnection) {
-	return connection.call("initialize", {
-		protocolVersion: 1,
-		clientCapabilities: {},
-		clientInfo: { name: "tedix", version: "1" },
-	});
+	return connection.call("initialize", acpInitializeParams());
 }
 
 export class AcpAgentAdapter implements AgentAdapter {
@@ -333,24 +329,15 @@ export class AcpAgentAdapter implements AgentAdapter {
 					);
 				return;
 			}
-			this.update(opened, record(params.update));
+			this.update(opened, params.update);
 		};
 		connection.onRequest = async (method, params) => {
 			const id = randomUUID();
 			const turnId = opened.snapshot.pending?.turnId ?? "setup";
 			opened.events.push({ type: "request", turnId, id, status: "pending" });
 			try {
-				if (method === "session/request_permission") {
-					const allow =
-						opened.approve && Array.isArray(params.options)
-							? params.options.find(
-									(option) => isRecord(option) && option.kind === "allow_once",
-								)
-							: undefined;
-					return isRecord(allow) && typeof allow.optionId === "string"
-						? { outcome: { outcome: "selected", optionId: allow.optionId } }
-						: { outcome: { outcome: "cancelled" } };
-				}
+				if (method === "session/request_permission")
+					return acpPermissionOutcome(params.options, opened.approve);
 				throw new Error(`Unsupported ACP client method: ${method}`);
 			} finally {
 				opened.events.push({ type: "request", turnId, id, status: "resolved" });
@@ -529,69 +516,26 @@ export class AcpAgentAdapter implements AgentAdapter {
 		}
 	}
 
-	private update(opened: Opened, update: Record<string, unknown>) {
-		const content = record(update.content);
-		const type = update.sessionUpdate;
-		if (type === "config_option_update" && Array.isArray(update.configOptions))
-			opened.metadata.configOptions = update.configOptions;
-		if (
-			type === "user_message_chunk" &&
-			content.type === "text" &&
-			typeof content.text === "string"
-		) {
-			for (const match of content.text.matchAll(
-				/<!-- tedix-turn:([a-zA-Z0-9_-]+) -->/g,
-			))
-				opened.seen.add(Buffer.from(match[1]!, "base64url").toString("utf8"));
+	private update(opened: Opened, value: unknown) {
+		const update = decodeAcpSessionUpdate(
+			value,
+			opened.active ? opened.snapshot.pending?.turnId : undefined,
+			opened.tools,
+		);
+		if (!update) return;
+		switch (update.type) {
+			case "config":
+				opened.metadata.configOptions = update.options;
+				break;
+			case "history":
+				for (const marker of update.markers) opened.seen.add(marker);
+				break;
+			case "event":
+				if (update.event.type === "tool")
+					opened.tools.set(update.event.id, { ...update.event });
+				opened.events.push(update.event);
+				break;
 		}
-		// Loaded history may contain partial answers and tool calls from earlier turns.
-		const turnId = opened.snapshot.pending?.turnId;
-		if (!opened.active || !turnId) return;
-		if (
-			type === "agent_message_chunk" &&
-			content.type === "text" &&
-			typeof content.text === "string"
-		) {
-			opened.events.push({
-				type: "message",
-				turnId,
-				role: "assistant",
-				text: content.text,
-			});
-			return;
-		}
-		if (type === "tool_call" || type === "tool_call_update") {
-			if (typeof update.toolCallId !== "string") return;
-			const previous = opened.tools.get(update.toolCallId);
-			const tool = {
-				kind: typeof update.kind === "string" ? update.kind : previous?.kind,
-				input: isRecord(update.rawInput) ? update.rawInput : previous?.input,
-				name:
-					typeof update.title === "string"
-						? update.title
-						: (previous?.name ?? "tool"),
-				status:
-					update.status === undefined
-						? (previous?.status ?? "open")
-						: update.status === "completed" || update.status === "failed"
-							? "closed"
-							: "open",
-			} as const;
-			opened.tools.set(update.toolCallId, tool);
-			opened.events.push({
-				type: "tool",
-				turnId,
-				id: update.toolCallId,
-				...tool,
-			});
-			return;
-		}
-		if (
-			opened.active &&
-			type === "agent_thought_chunk" &&
-			typeof content.text === "string"
-		)
-			opened.events.push({ type: "activity", turnId });
 	}
 
 	private async finish(
@@ -618,7 +562,6 @@ export class AcpAgentAdapter implements AgentAdapter {
 		opened.finishing = false;
 		if (result) opened.seen.add(marker);
 		opened.reported.add(marker);
-		const usage = record(result?.usage);
 		for (const sample of samples ?? [])
 			opened.events.push({
 				type: "usage",
@@ -630,20 +573,10 @@ export class AcpAgentAdapter implements AgentAdapter {
 				cacheWriteTokens: sample.cacheWrite,
 				model: sample.model,
 			});
-		if (
-			!samples?.length &&
-			typeof usage.inputTokens === "number" &&
-			typeof usage.outputTokens === "number"
-		)
-			opened.events.push({
-				type: "usage",
-				turnId,
-				inputTokens: usage.inputTokens,
-				outputTokens: usage.outputTokens,
-				...(typeof usage.cachedInputTokens === "number"
-					? { cachedInputTokens: usage.cachedInputTokens }
-					: {}),
-			});
+		if (!samples?.length) {
+			const usage = decodeAcpPromptUsage(result, turnId);
+			if (usage) opened.events.push(usage);
+		}
 		if (error && !opened.interrupted)
 			opened.events.push({
 				type: "turn_terminal",
@@ -724,15 +657,10 @@ export class AcpAgentAdapter implements AgentAdapter {
 				});
 				opened.events.push({ type: "session_status", status: "running" });
 				void opened.connection
-					.call("session/prompt", {
-						sessionId: opened.snapshot.sessionId,
-						prompt: [
-							{
-								type: "text",
-								text: `${turn.text}\n<!-- tedix-turn:${Buffer.from(turn.marker).toString("base64url")} -->`,
-							},
-						],
-					})
+					.call(
+						"session/prompt",
+						acpPromptParams(opened.snapshot.sessionId, turn),
+					)
 					.then(
 						(result) => {
 							if (opened.snapshot.pending?.turnId === turnId)

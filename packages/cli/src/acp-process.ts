@@ -1,6 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createInterface } from "node:readline";
-import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { decodeAcpFrame, encodeAcpFrame } from "./acp-json-rpc";
 
 export interface AcpConnection {
 	call(
@@ -58,8 +58,8 @@ export function acpProcess(
 	child.stderr.on("data", (chunk) => {
 		stderr = (stderr + chunk).slice(-2000);
 	});
-	const write = (value: unknown) =>
-		child.stdin.write(JSON.stringify(value) + "\n");
+	const write = (message: Parameters<typeof encodeAcpFrame>[0]) =>
+		child.stdin.write(encodeAcpFrame(message));
 	const fail = (error: Error) => {
 		if (ended) return;
 		ended = true;
@@ -87,11 +87,11 @@ export function acpProcess(
 			return new Promise((resolve, reject) => {
 				const id = ++sequence;
 				pending.set(id, { resolve, reject });
-				write({ jsonrpc: "2.0", id, method, params });
+				write({ id, method, params });
 			});
 		},
 		notify(method, params) {
-			if (!ended) write({ jsonrpc: "2.0", method, params });
+			if (!ended) write({ method, params });
 		},
 		async stop() {
 			kill("SIGTERM");
@@ -109,48 +109,45 @@ export function acpProcess(
 		fail(new Error(`ACP process exited (${signal ?? code}): ${stderr}`)),
 	);
 	lines.on("line", (line) => {
-		let message: Record<string, unknown>;
+		let frame: ReturnType<typeof decodeAcpFrame>;
 		try {
-			const parsed = JSON.parse(line);
-			if (!isRecord(parsed)) return;
-			message = parsed;
+			frame = decodeAcpFrame(line);
 		} catch {
 			fail(new Error("Invalid ACP JSON-RPC message"));
 			void connection.stop();
 			return;
 		}
-		if (typeof message.method === "string") {
-			const params = isRecord(message.params) ? message.params : {};
-			if (message.id !== undefined) {
-				void Promise.resolve()
-					.then(() => {
-						if (!connection.onRequest)
-							throw new Error("ACP client method is unsupported");
-						return connection.onRequest(message.method as string, params);
-					})
-					.then(
-						(result) => {
-							if (!ended) write({ jsonrpc: "2.0", id: message.id, result });
-						},
-						(error) => {
-							if (!ended)
-								write({
-									jsonrpc: "2.0",
-									id: message.id,
-									error: { code: -32601, message: String(error) },
-								});
-						},
-					);
-			} else connection.onNotification?.(message.method, params);
+		if (!frame) return;
+		if (frame.type === "notification") {
+			connection.onNotification?.(frame.method, frame.params);
 			return;
 		}
-		if (typeof message.id !== "number") return;
-		const request = pending.get(message.id);
+		if (frame.type === "request") {
+			void Promise.resolve()
+				.then(() => {
+					if (!connection.onRequest)
+						throw new Error("ACP client method is unsupported");
+					return connection.onRequest(frame.method, frame.params);
+				})
+				.then(
+					(result) => {
+						if (!ended) write({ id: frame.id, result });
+					},
+					(error) => {
+						if (!ended)
+							write({
+								id: frame.id,
+								error: { code: -32601, message: String(error) },
+							});
+					},
+				);
+			return;
+		}
+		const request = pending.get(frame.id);
 		if (!request) return;
-		pending.delete(message.id);
-		if (message.error) request.reject(new Error(JSON.stringify(message.error)));
-		else if (isRecord(message.result)) request.resolve(message.result);
-		else request.reject(new Error("Malformed ACP response"));
+		pending.delete(frame.id);
+		if (frame.type === "error") request.reject(frame.error);
+		else request.resolve(frame.result);
 	});
 	return connection;
 }
