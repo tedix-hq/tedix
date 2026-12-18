@@ -51,10 +51,8 @@ vi.mock("./code-run-admission", () => ({
 
 vi.mock("../lib/api-client", () => ({ getApiClient }));
 
-import {
-	mountMcp,
-	type McpDirectoryReadHandler,
-} from "@tedix/mcp-shared/transport";
+import { mountMcp } from "@tedix/mcp-shared/transport";
+import type { McpDirectoryReadHandler } from "@tedix/mcp-shared/transport-options";
 import {
 	GetSkillResultSchema,
 	ListSkillsResultSchema,

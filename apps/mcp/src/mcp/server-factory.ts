@@ -16,7 +16,7 @@ import type { AppCapabilities } from "@tedix/api-contract/schemas/app-mcp-config
 import { createMcpServer } from "@tedix/mcp-shared/server";
 import { resolvedMcpServerInfo } from "../json-rpc-envelope";
 import { toolResponseTimeoutMs } from "../tool-response-timeout";
-import type { McpResultCacheHint } from "@tedix/mcp-shared/transport";
+import type { McpResultCacheHint } from "@tedix/mcp-shared/transport-options";
 import { createMcpLogger } from "../log";
 import { type ApiClient, getApiClient } from "../lib/api-client";
 import { setBoundedCacheEntry } from "../lib/bounded-cache";

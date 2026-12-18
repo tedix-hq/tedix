@@ -11,7 +11,7 @@ import {
 	ExternalAgentSessionExchangeOutputSchema,
 } from "@tedix/api-contract/contracts/external-agent-identity";
 import { decodeTokenUnsafe } from "@tedix/auth/jwt";
-import { readBoundedRequestBody } from "@tedix/mcp-shared/transport-protocol";
+import { readBoundedRequestBody } from "@tedix/mcp-shared/transport-body";
 
 /** A stalled API answers sign-in with 502 instead of hanging it. */
 const API_TIMEOUT_MS = 10_000;

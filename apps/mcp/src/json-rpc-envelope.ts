@@ -3,9 +3,9 @@ import {
 	MCP_PROTOCOL_VERSION_META_KEY,
 	MCP_SERVER_INFO_META_KEY,
 } from "@tedix/mcp-shared/protocol";
+import { readBoundedRequestBody } from "@tedix/mcp-shared/transport-body";
 import {
 	MCP_SUPPORTED_PROTOCOL_VERSIONS,
-	readBoundedRequestBody,
 	validateModernProtocolHeaders,
 } from "@tedix/mcp-shared/transport-protocol";
 import { isRecord } from "@tedix/api-contract/utils/is-record";

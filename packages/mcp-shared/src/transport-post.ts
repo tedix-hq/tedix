@@ -23,11 +23,13 @@ import {
 	ERR_MISSING_REQUIRED_CLIENT_CAPABILITY,
 	corsHeaders,
 	encodeSseMessage,
-	readBoundedRequestBody,
-	requestBodyTooLargeResponse,
 	rpcError,
 } from "./transport-protocol";
-import type { McpResultCacheHint } from "./transport";
+import {
+	readBoundedRequestBody,
+	requestBodyTooLargeResponse,
+} from "./transport-body";
+import type { McpResultCacheHint } from "./transport-options";
 import { handleTaskRequest } from "./transport-tasks";
 import {
 	handleCompletionRequest,
@@ -50,6 +52,18 @@ import type {
 const COMPLETION_METHOD = "completion/complete";
 const DIRECTORY_READ_METHOD = "resources/directory/read";
 const SUBSCRIPTIONS_LISTEN_METHOD = "subscriptions/listen";
+/**
+ * SEP-2549 result-level hint marker. A handler that wants a per-RESULT
+ * `ttlMs`/`cacheScope` different from the per-method default attaches a
+ * (partial) {@link McpResultCacheHint} under `_meta["tedix/cacheHint"]`.
+ * `decorateResponse` consumes (strips) the marker and emits its valid fields
+ * in place of the method hint's, per field.
+ *
+ * The marker rides `_meta` rather than top-level result fields because the
+ * SDK's 2026-07-28 encode seam zero-fills `ttlMs`/`cacheScope` on cacheable
+ * results before this transport sees them — a top-level field cannot
+ * distinguish a handler-authored value from that fill.
+ */
 export const MCP_RESULT_CACHE_HINT_META_KEY = "tedix/cacheHint";
 
 function parseResultCacheHintMarker(

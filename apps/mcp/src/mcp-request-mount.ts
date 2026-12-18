@@ -4,12 +4,12 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { MCP_OAUTH_CLIENT_CREDENTIALS_EXTENSION } from "@tedix/mcp-shared/protocol";
 import { createMcpServer } from "@tedix/mcp-shared/server";
 import { formatTraceparent } from "@tedix/mcp-shared/trace-context";
-import {
-	mountMcp,
-	type McpCompletionRequest,
-	type McpCompletionResult,
-	type McpDirectoryReadHandler,
-} from "@tedix/mcp-shared/transport";
+import { mountMcp } from "@tedix/mcp-shared/transport";
+import type {
+	McpCompletionRequest,
+	McpCompletionResult,
+	McpDirectoryReadHandler,
+} from "@tedix/mcp-shared/transport-options";
 import { MCP_SUPPORTED_PROTOCOL_VERSIONS } from "@tedix/mcp-shared/transport-protocol";
 import { isDiscoveryShardTool } from "./aggregate-discovery-shard-build";
 import { loadDiscoveryToolDefinition } from "./aggregate-discovery-shard-lookup";

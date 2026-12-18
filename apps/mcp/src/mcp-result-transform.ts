@@ -7,7 +7,7 @@ import {
 	isMcpToolVisibleToCaller,
 	resolveMcpToolNamespace,
 } from "@tedix/mcp-shared/auth/tool-scopes";
-import { type McpResultTransform } from "@tedix/mcp-shared/transport";
+import { type McpResultTransform } from "@tedix/mcp-shared/transport-options";
 import {
 	MCP_MODERN_PROTOCOL_VERSION,
 	MCP_PROTOCOL_VERSION_HEADER,

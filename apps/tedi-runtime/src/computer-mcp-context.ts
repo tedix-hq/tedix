@@ -1,4 +1,4 @@
-import { readBoundedJson } from "@tedix/mcp-shared/transport-protocol";
+import { readBoundedJson } from "@tedix/mcp-shared/transport-body";
 import type { ComputerWorkspaceScope } from "./computer-workspace-scope";
 import type { WorkstationTurnContext } from "./workstation-turn-context";
 import { skillWorkflowRunId } from "./mcp-authorization";

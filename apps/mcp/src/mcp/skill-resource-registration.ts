@@ -7,7 +7,7 @@ import type {
 	McpCompletionRequest,
 	McpCompletionResult,
 	McpDirectoryReadHandler,
-} from "@tedix/mcp-shared/transport";
+} from "@tedix/mcp-shared/transport-options";
 import { MCP_RESULT_CACHE_HINT_META_KEY } from "@tedix/mcp-shared/transport-post";
 import { buildSkillCompletionHandler } from "./completions";
 import { resourceNotFound } from "./registration/resource-template-helpers";

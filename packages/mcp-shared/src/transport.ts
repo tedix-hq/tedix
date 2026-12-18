@@ -1,414 +1,28 @@
-/**
- * @tedix/mcp — Web-native stateless MCP transport
- *
- * `mountMcp()` dispatches between TWO engines on the SHAPE of the mount
- * options (a structural decision fixed at each call site, not a flag):
- *
- * - **Simple mounts** — callers that configure none of Tedix's non-spec
- *   extensions (see {@link requiresLegacyMcpTransport}) — are served by the
- *   official SDK's `createMcpHandler` engine (`legacy: 'stateless'`,
- *   `responseMode: 'auto'`). The SDK owns era classification, the SEP-2243
- *   header ladder, inbound `Mcp-Param-*` validation, MRTR, and SSE promotion
- *   on mid-call notifications.
- * - **Extension mounts** — anything configuring `taskHandlers`,
- *   `completionHandler`, `directoryReadHandler`, `resultTransform`,
- *   `cacheHints`, `requiredClientExtensions`, or an explicit
- *   `toolSchemaLookup` — use the hand-rolled {@link StatelessMcpTransport}
- *   below (the SDK Transport-interface shim Tedix owns). Related mid-call
- *   notifications promote only their originating POST to request-scoped SSE.
- *
- * The hand-rolled engine is STATELESS. It does not implement:
- * - Session IDs / `mcp-session-id` header / session validation
- * - Event store / SSE replay / `Last-Event-ID` resumption
- * - Server-initiated notifications on a standalone SSE stream
- * - Persistent state (storage)
- *
- * If any of those are needed in the future, expand the transport — do NOT
- * reach for `agents/mcp::WorkerTransport` again. Keep the primitive ours.
- *
- * Wire protocol parity is asserted in `apps/mcp/src/mcp/transport.test.ts`.
- */
-import type {
-	JSONRPCMessage,
-	JSONRPCRequest,
-	MessageExtraInfo,
-	McpServer as SdkMcpServer,
-	Transport,
-	TransportSendOptions,
-} from "@modelcontextprotocol/server";
 import {
 	createMcpHandler,
-	SUPPORTED_PROTOCOL_VERSIONS,
+	type McpServer as SdkMcpServer,
 } from "@modelcontextprotocol/server";
 import {
 	MCP_PROTOCOL_VERSION_HEADER,
-	MCP_TASKS_EXTENSION,
 	MCP_MODERN_PROTOCOL_VERSION as MODERN_PROTOCOL_VERSION,
 } from "./protocol";
-import type { McpTaskHandlers } from "./tasks";
-import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
-	corsHeaders,
-	rpcError,
+	classifyTransportOwnedPost,
 	requestBodyTooLargeResponse,
-	readBoundedRequestBody,
-	type CorsOptions,
-} from "./transport-protocol";
-import {
-	handlePost,
-	retireExchange,
-	sendTransportMessage,
-	settleFirst,
-} from "./transport-post";
-import type {
-	PendingExchange,
-	StatelessMcpTransportContext,
-} from "./transport-internal";
+} from "./transport-body";
+import { nonPostResponse, StatelessMcpTransport } from "./transport-lifecycle";
+import type { TransportOptions } from "./transport-options";
+import { corsHeaders } from "./transport-protocol";
 
-const DIRECTORY_READ_METHOD = "resources/directory/read";
-/**
- * 2026-07-28 long-lived subscription stream (replaces HTTP GET +
- * `resources/subscribe`). Our transport is deliberately stateless, so this is
- * rejected rather than served — see {@link StatelessMcpTransport.handleSubscriptionsListen}.
- */
-const SUBSCRIPTIONS_LISTEN_METHOD = "subscriptions/listen";
-
-/**
- * Response-inactivity backstop for a dispatched request. Slow handlers can
- * outlive it; expiry does not cancel execution or establish its outcome.
- * Request-related notifications renew this timer. Overridable for tests.
- */
-const UNANSWERED_REQUEST_TIMEOUT_MS = 45_000;
-
-const CACHEABLE_MCP_METHODS = new Set([
-	"server/discover",
-	"tools/list",
-	"prompts/list",
-	"resources/list",
-	"resources/templates/list",
-	"resources/read",
-	DIRECTORY_READ_METHOD,
-	// SEP-2640: both discovery methods carry CacheableResult attributes.
-	"skills/list",
-	"skills/get",
-]);
-
-// =============================================================================
-// TRANSPORT
-// =============================================================================
-
-export interface McpResultCacheHint {
-	ttlMs: number;
-	cacheScope: "private" | "public";
-}
-
-export const DEFAULT_MCP_CACHE_HINT: McpResultCacheHint = {
-	ttlMs: 60_000,
-	cacheScope: "private",
-};
-
-/**
- * SEP-2549 result-level hint marker. A handler that wants a per-RESULT
- * `ttlMs`/`cacheScope` different from the per-method default attaches a
- * (partial) {@link McpResultCacheHint} under `_meta["tedix/cacheHint"]`.
- * `decorateResponse` consumes (strips) the marker and emits its valid fields
- * in place of the method hint's, per field.
- *
- * The marker rides `_meta` rather than top-level result fields because the
- * SDK's 2026-07-28 encode seam zero-fills `ttlMs`/`cacheScope` on cacheable
- * results before this transport sees them — a top-level field cannot
- * distinguish a handler-authored value from that fill.
- */
-
-export interface McpDiscoverOptions {
-	serverInfo?: { name: string; version: string };
-	capabilities?: Record<string, unknown>;
-	instructions?: string;
-	supportedVersions?: string[];
-}
-
-export type McpResultTransform = (input: {
-	request: JSONRPCRequest;
-	response: JSONRPCMessage;
-}) => JSONRPCMessage;
-
-/**
- * 2026-07-28 `completion/complete` (autocomplete). The server resolves
- * suggestions for a prompt-argument or resource-URI-template variable.
- */
-export type McpCompletionRef =
-	| {
-			type: "ref/prompt";
-			name: string;
-	  }
-	| {
-			type: "ref/resource";
-			uri: string;
-	  };
-
-export interface McpCompletionRequest {
-	ref: McpCompletionRef;
-	argument: { name: string; value: string };
-	/** Prior argument values already resolved in the same completion session. */
-	context?: { arguments?: Record<string, string> };
-}
-
-export interface McpCompletionResult {
-	values: string[];
-	total?: number;
-	hasMore?: boolean;
-}
-
-export type McpCompletionHandler = (
-	input: McpCompletionRequest,
-) => Promise<McpCompletionResult> | McpCompletionResult;
-
-export interface McpDirectoryReadRequest {
-	uri: string;
-	cursor?: string;
-}
-
-export interface McpDirectoryReadResult {
-	resources: Array<Record<string, unknown>>;
-	nextCursor?: string;
-}
-
-export type McpDirectoryReadHandler = (
-	input: McpDirectoryReadRequest,
-) => Promise<McpDirectoryReadResult> | McpDirectoryReadResult;
-
-interface TransportOptions {
-	cors?: CorsOptions;
-	/**
-	 * Backstop for a dispatched request the server never answers. Tests inject a
-	 * short value; production uses {@link UNANSWERED_REQUEST_TIMEOUT_MS}.
-	 */
-	unansweredTimeoutMs?: number;
-	/** Trusted execution budget for this exact tool; never shortens the default backstop. */
-	toolResponseTimeoutMs?: (
-		toolName: string,
-		args?: Record<string, unknown>,
-	) => number | undefined;
-	cacheHints?: Record<string, McpResultCacheHint>;
-	discover?: McpDiscoverOptions;
-	resultTransform?: McpResultTransform;
-	taskHandlers?: McpTaskHandlers;
-	/**
-	 * 2026-07-28 autocomplete. When mounted, the transport answers
-	 * `completion/complete` and advertises the `completions` capability in
-	 * `server/discover`.
-	 */
-	completionHandler?: McpCompletionHandler;
-	directoryReadHandler?: McpDirectoryReadHandler;
-	/**
-	 * 2026-07-28 `-32021`. Client extensions a modern request MUST declare under
-	 * `_meta.io.modelcontextprotocol/clientCapabilities.extensions`. A modern
-	 * request missing any of these is rejected with
-	 * `MissingRequiredClientCapability` (HTTP 400).
-	 */
-	requiredClientExtensions?: string[];
-	/**
-	 * SEP-2243 inbound `Mcp-Param-*` validation. Resolves a tool's JSON-Schema
-	 * `inputSchema` (`McpServer.toolInputSchemaJson`) so the transport can
-	 * cross-check `x-mcp-header`-bound header values against the request body
-	 * before dispatch. `mountMcp()` wires this to the connected server; when
-	 * absent (no schema source), inbound `Mcp-Param-*` validation is skipped.
-	 */
-	toolSchemaLookup?: (toolName: string) => Record<string, unknown> | undefined;
-}
-
-/**
- * Stateless Web-native MCP Streamable HTTP transport.
- *
- * Implements the SDK `Transport` interface in auto-response mode. Ordinary
- * requests resolve as JSON; a request-related notification promotes that POST
- * to SSE and the stream closes after the final JSON-RPC response.
- */
-/**
- * Exported for transport-level tests that must construct the transport
- * without an SDK server attached (the never-answered-request guards).
- */
-export class StatelessMcpTransport implements Transport {
-	// SDK Transport surface
-	onmessage?: (message: JSONRPCMessage, extra?: MessageExtraInfo) => void;
-	onerror?: (error: Error) => void;
-	onclose?: () => void;
-	sessionId?: string; // always undefined in stateless mode
-
-	private started = false;
-	private readonly cors: CorsOptions | undefined;
-	private readonly cacheHints: Record<string, McpResultCacheHint>;
-	private readonly unansweredTimeoutMs: number;
-	private readonly toolResponseTimeoutMs: TransportOptions["toolResponseTimeoutMs"];
-	private readonly discover: McpDiscoverOptions | undefined;
-	private readonly resultTransform: McpResultTransform | undefined;
-	private readonly taskHandlers: McpTaskHandlers | undefined;
-	private readonly completionHandler: McpCompletionHandler | undefined;
-	private readonly directoryReadHandler: McpDirectoryReadHandler | undefined;
-	private readonly requiredClientExtensions: string[];
-	private readonly toolSchemaLookup:
-		| ((toolName: string) => Record<string, unknown> | undefined)
-		| undefined;
-	/** Request id → one live, request-scoped POST exchange. */
-	private readonly pending = new Map<string | number, PendingExchange>();
-
-	private context(): StatelessMcpTransportContext {
-		return this as unknown as StatelessMcpTransportContext;
-	}
-
-	constructor(options: TransportOptions = {}) {
-		this.cors = options.cors;
-		this.cacheHints = {
-			...Object.fromEntries(
-				[...CACHEABLE_MCP_METHODS].map((method) => [
-					method,
-					DEFAULT_MCP_CACHE_HINT,
-				]),
-			),
-			...options.cacheHints,
-		};
-		this.discover = options.discover;
-		this.unansweredTimeoutMs =
-			options.unansweredTimeoutMs ?? UNANSWERED_REQUEST_TIMEOUT_MS;
-		this.toolResponseTimeoutMs = options.toolResponseTimeoutMs;
-		this.resultTransform = options.resultTransform;
-		this.taskHandlers = options.taskHandlers;
-		this.completionHandler = options.completionHandler;
-		this.directoryReadHandler = options.directoryReadHandler;
-		this.requiredClientExtensions = options.requiredClientExtensions ?? [];
-		this.toolSchemaLookup = options.toolSchemaLookup;
-	}
-
-	async start(): Promise<void> {
-		if (this.started) throw new Error("Transport already started");
-		this.started = true;
-	}
-
-	async close(): Promise<void> {
-		for (const [id, exchange] of this.pending) {
-			retireExchange(this.context(), id, exchange);
-			exchange.disconnect.abort();
-			settleFirst(exchange, "cancelled");
-			try {
-				exchange.controller?.close();
-			} catch {
-				// The client may already have cancelled the response stream.
-			}
-		}
-		this.onclose?.();
-	}
-	async send(
-		message: JSONRPCMessage,
-		options?: TransportSendOptions,
-	): Promise<void> {
-		return sendTransportMessage(this.context(), message, options);
-	}
-
-	// =========================================================================
-	// HTTP ENTRYPOINT
-	// =========================================================================
-
-	async handleRequest(request: Request): Promise<Response> {
-		switch (request.method) {
-			case "OPTIONS":
-				return new Response(null, {
-					status: 200,
-					headers: corsHeaders(this.cors, true),
-				});
-			case "POST":
-				return handlePost(this.context(), request);
-			case "GET":
-				return rpcError(
-					405,
-					-32_601,
-					"Method not found: GET is not supported by Tedix stateless MCP transport",
-					this.cors,
-				);
-			case "DELETE":
-				// MCP 2026-07-28 (`basic/transports`): "HTTP GET or DELETE to the MCP
-				// endpoint: respond with 405 Method Not Allowed." There is no session
-				// to terminate under stateless transport, so DELETE has no meaning —
-				// answering 200 told a client a teardown succeeded that never existed.
-				return rpcError(
-					405,
-					-32_601,
-					"Method not found: DELETE is not supported by Tedix stateless MCP transport",
-					this.cors,
-				);
-			default:
-				return new Response(
-					JSON.stringify({
-						jsonrpc: "2.0",
-						error: { code: -32_000, message: "Method not allowed." },
-						id: null,
-					}),
-					{
-						status: 405,
-						headers: {
-							Allow: "POST, OPTIONS",
-							"Content-Type": "application/json",
-						},
-					},
-				);
-		}
-	}
-	/**
-	 * Versions advertised via `server/discover` and accepted on the
-	 * `MCP-Protocol-Version` header. The modern revision is prepended (preferred)
-	 * additively in front of the SDK's legacy versions so modern callers can
-	 * negotiate `2026-07-28` while legacy hosts keep their negotiated version.
-	 */
-	private supportedVersions(): string[] {
-		const base =
-			this.discover?.supportedVersions ?? SUPPORTED_PROTOCOL_VERSIONS;
-		return base.includes(MODERN_PROTOCOL_VERSION)
-			? base
-			: [MODERN_PROTOCOL_VERSION, ...base];
-	}
-
-	private discoveryCapabilities(): Record<string, unknown> {
-		const capabilities = { ...this.discover?.capabilities };
-
-		// 2026-07-28 autocomplete: advertise `completions` only when a handler is
-		// mounted, mirroring the SDK's capability-gating for prompts/resources.
-		if (this.completionHandler && !("completions" in capabilities)) {
-			capabilities.completions = {};
-		}
-
-		if (!this.taskHandlers) return capabilities;
-
-		const extensions = isRecord(capabilities.extensions)
-			? { ...capabilities.extensions }
-			: {};
-		extensions[MCP_TASKS_EXTENSION] = {};
-		capabilities.extensions = extensions;
-		return capabilities;
-	}
-}
-
-// =============================================================================
-// PUBLIC API
-// =============================================================================
-
-export interface MountMcpOptions {
-	/** Trusted per-tool budget for the custom transport backstop; SDK mounts have no such timer. */
-	toolResponseTimeoutMs?: (
-		toolName: string,
-		args?: Record<string, unknown>,
-	) => number | undefined;
+export interface MountMcpOptions extends Omit<
+	TransportOptions,
+	"unansweredTimeoutMs" | "toolSchemaLookup"
+> {
 	/**
 	 * Path the handler answers on. Defaults to "/mcp". Pass `null` to skip
 	 * the path check (caller already routed).
 	 */
 	route?: string | null;
-	cors?: CorsOptions;
-	cacheHints?: Record<string, McpResultCacheHint>;
-	discover?: McpDiscoverOptions;
-	resultTransform?: McpResultTransform;
-	taskHandlers?: McpTaskHandlers;
-	completionHandler?: McpCompletionHandler;
-	directoryReadHandler?: McpDirectoryReadHandler;
-	requiredClientExtensions?: string[];
 	/**
 	 * SEP-2243 inbound `Mcp-Param-*` validation source. Defaults to the mounted
 	 * server's `toolInputSchemaJson`; pass `null` to disable inbound validation
@@ -449,28 +63,6 @@ export function requiresLegacyMcpTransport(options: MountMcpOptions): boolean {
 }
 
 /**
- * Whether this POST carries a single JSON-RPC message that Tedix answers
- * before the SDK engine: `server/discover` or `subscriptions/listen`.
- */
-async function classifyTransportOwnedPost(
-	request: Request,
-): Promise<"discover" | "subscriptions-listen" | "other" | "too-large"> {
-	try {
-		const body = await readBoundedRequestBody(request.clone());
-		if (body.tooLarge) return "too-large";
-		const raw: unknown = JSON.parse(body.text);
-		if (!isRecord(raw)) return "other";
-		if (raw.method === "server/discover") return "discover";
-		if (raw.method === SUBSCRIPTIONS_LISTEN_METHOD) {
-			return "subscriptions-listen";
-		}
-		return "other";
-	} catch {
-		return "other";
-	}
-}
-
-/**
  * Serve a simple mount through the official SDK's `createMcpHandler` engine.
  *
  * The SDK owns the whole JSON-RPC pipeline for POSTs: era classification
@@ -481,9 +73,9 @@ async function classifyTransportOwnedPost(
  * unnecessary here), and `responseMode: 'auto'` SSE promotion when a handler
  * emits a mid-call notification.
  *
- * Tedix keeps ownership of three edges the SDK does not cover:
+ * Tedix keeps ownership of these edges the SDK does not cover:
  *
- * - Non-POST method semantics (OPTIONS preflight, DELETE 200, GET 405) —
+ * - Non-POST method semantics (OPTIONS preflight, GET/DELETE 405) —
  *   byte-parity with the hand-rolled transport.
  * - `server/discover` when the mount configures `discover`: the discover
  *   advertisement is mount-option-authored (serverInfo/capabilities/
@@ -506,46 +98,8 @@ async function serveSimpleMountViaSdk(
 	request: Request,
 	options: MountMcpOptions,
 ): Promise<Response> {
-	switch (request.method) {
-		case "OPTIONS":
-			return new Response(null, {
-				status: 200,
-				headers: corsHeaders(options.cors, true),
-			});
-		case "DELETE":
-			// 405 per MCP 2026-07-28 `basic/transports`; byte-parity with the
-			// hand-rolled engine above, which is the stated invariant for these two.
-			return rpcError(
-				405,
-				-32_601,
-				"Method not found: DELETE is not supported by Tedix stateless MCP transport",
-				options.cors,
-			);
-		case "GET":
-			return rpcError(
-				405,
-				-32_601,
-				"Method not found: GET is not supported by Tedix stateless MCP transport",
-				options.cors,
-			);
-		case "POST":
-			break;
-		default:
-			return new Response(
-				JSON.stringify({
-					jsonrpc: "2.0",
-					error: { code: -32_000, message: "Method not allowed." },
-					id: null,
-				}),
-				{
-					status: 405,
-					headers: {
-						Allow: "POST, OPTIONS",
-						"Content-Type": "application/json",
-					},
-				},
-			);
-	}
+	const earlyResponse = nonPostResponse(request, options.cors);
+	if (earlyResponse) return earlyResponse;
 
 	const classification = await classifyTransportOwnedPost(request);
 	if (classification === "too-large") {

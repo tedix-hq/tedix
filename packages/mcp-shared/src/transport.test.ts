@@ -1,3 +1,4 @@
+import { MCP_REQUEST_BODY_MAX_BYTES } from "@tedix/api-contract/utils/os-output-limits";
 import { describe, expect, it } from "vite-plus/test";
 import * as z from "zod";
 import { buildPaymentRequiredResult } from "./payment";
@@ -229,6 +230,18 @@ describe("transport — MCP 2026-07-28 modern mode", () => {
 });
 
 describe("transport — MCP protocol", () => {
+	it.each([
+		{ engine: "SDK", options: {} },
+		{ engine: "custom", options: { requiredClientExtensions: [] } },
+	])(
+		"rejects an oversized body before JSON parsing ($engine)",
+		async ({ options }) => {
+			const request = postRpc("x".repeat(MCP_REQUEST_BODY_MAX_BYTES + 1));
+			const response = await mountMcp(buildServer(), request, options);
+			expect(response.status).toBe(413);
+		},
+	);
+
 	it("distinguishes an invalid JSON-RPC message from malformed JSON", async () => {
 		const invalidMessage = await call(postRpc({ foo: 1 }));
 		expect(invalidMessage.status).toBe(400);

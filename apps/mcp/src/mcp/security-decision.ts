@@ -1,4 +1,4 @@
-import { readBoundedJson } from "@tedix/mcp-shared/transport-protocol";
+import { readBoundedJson } from "@tedix/mcp-shared/transport-body";
 import { getApiClient } from "../lib/api-client";
 import { gateDecisionMetadata } from "./gate-decision";
 import {

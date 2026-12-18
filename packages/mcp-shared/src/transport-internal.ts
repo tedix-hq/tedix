@@ -10,7 +10,7 @@ import type {
 	McpDirectoryReadHandler,
 	McpResultCacheHint,
 	McpResultTransform,
-} from "./transport";
+} from "./transport-options";
 import type { McpTaskHandlers } from "./tasks";
 
 export type PendingExchangeFirstEvent =

@@ -2,7 +2,7 @@ import type { createMcpServer } from "@tedix/mcp-shared/server";
 import type {
 	McpCompletionRequest,
 	McpCompletionResult,
-} from "@tedix/mcp-shared/transport";
+} from "@tedix/mcp-shared/transport-options";
 import { artifactFileContent } from "./tedi-artifact-resources";
 import type { AgentMcpTools } from "./mcp-mount";
 

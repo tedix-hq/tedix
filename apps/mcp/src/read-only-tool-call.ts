@@ -1,4 +1,4 @@
-import { readBoundedJson } from "@tedix/mcp-shared/transport-protocol";
+import { readBoundedJson } from "@tedix/mcp-shared/transport-body";
 import { isReadOnlyTediToolId } from "./mcp/aggregate-tedis";
 import {
 	NATIVE_CATALOG_TOOLS,

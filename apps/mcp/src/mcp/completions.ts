@@ -21,7 +21,7 @@
 import type {
 	McpCompletionRequest,
 	McpCompletionResult,
-} from "@tedix/mcp-shared/transport";
+} from "@tedix/mcp-shared/transport-options";
 import { callApiRpc } from "../lib/rpc";
 import type { AggregateTediEntry } from "./aggregate-tedis";
 import { isRecord } from "@tedix/api-contract/utils/is-record";

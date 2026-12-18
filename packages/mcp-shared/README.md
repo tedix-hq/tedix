@@ -22,7 +22,7 @@ Neither engine keeps session state, an SSE event store, or a standalone
 server-initiated notification stream.
 
 ```typescript
-import { StatelessMcpTransport } from "@tedix/mcp-shared/transport";
+import { StatelessMcpTransport } from "@tedix/mcp-shared/transport-lifecycle";
 ```
 
 ### Server factory

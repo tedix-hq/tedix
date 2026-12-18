@@ -1,6 +1,6 @@
 import { setD1LedgerOrganization } from "@tedix/db/slow-query";
 import { buildWwwAuthenticate } from "@tedix/mcp-shared/auth";
-import { readBoundedRequestBody } from "@tedix/mcp-shared/transport-protocol";
+import { readBoundedRequestBody } from "@tedix/mcp-shared/transport-body";
 import type { PersonalAgentVisitor } from "@tedix/api-contract/schemas/personal-agent-session";
 import { poppyAccessError } from "./personal-agent-session";
 import {

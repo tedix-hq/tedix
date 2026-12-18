@@ -4,7 +4,7 @@ import type {
 } from "@modelcontextprotocol/server";
 import { ProtocolError } from "@modelcontextprotocol/server";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import type { McpCompletionRequest } from "./transport";
+import type { McpCompletionRequest } from "./transport-options";
 import { taskError } from "./transport-tasks";
 import type { StatelessMcpTransportContext } from "./transport-internal";
 
