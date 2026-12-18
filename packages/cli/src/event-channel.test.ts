@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test, vi } from "bun:test";
 import { eventBatches, pollOnce, runCodexEventChannel } from "./event-channel";
 
 test("delivers earlier poll events in the same tick when a later subscription fails", async () => {
@@ -45,6 +45,58 @@ test("delivers earlier poll events in the same tick when a later subscription fa
 	} finally {
 		controller.abort();
 		await batches.return(undefined);
+	}
+});
+
+test("polls after five streams fail before their first frame", async () => {
+	const controller = new AbortController();
+	const event = {
+		eventId: "event-1",
+		name: "work.item.commented",
+		timestamp: "2026-12-18T00:00:00Z",
+		data: {},
+	};
+	const subscription = { name: event.name, arguments: {}, cursor: "start" };
+	let opens = 0;
+	const rawRequest = vi.fn(async () => ({
+		cursor: "next",
+		events: [event],
+	}));
+	const batches = eventBatches({
+		client: {
+			async openEventStream() {
+				// Stop a broken retry loop so the test fails without hanging.
+				if (++opens > 5) controller.abort();
+				return (async function* () {
+					throw new Error("Stream disconnected");
+				})();
+			},
+			rawRequest,
+		},
+		subscriptions: [subscription],
+		seen: new Set(),
+		signal: controller.signal,
+		log(line) {
+			if (line.includes("retrying")) {
+				queueMicrotask(() => vi.runOnlyPendingTimers());
+			}
+		},
+	});
+
+	vi.useFakeTimers();
+	try {
+		expect(await batches.next()).toEqual({ done: false, value: [event] });
+		expect(opens).toBe(5);
+		expect(rawRequest).toHaveBeenCalledTimes(1);
+		expect(rawRequest).toHaveBeenCalledWith(
+			"events/poll",
+			{ name: event.name, arguments: {}, cursor: "start" },
+			{ signal: controller.signal },
+		);
+	} finally {
+		controller.abort();
+		await batches.return(undefined);
+		vi.useRealTimers();
 	}
 });
 

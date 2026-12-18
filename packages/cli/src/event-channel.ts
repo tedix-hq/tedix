@@ -466,9 +466,9 @@ export async function* eventBatches(input: {
 					signal: input.signal,
 				});
 				if (!stream) break;
-				failures = 0;
 				for await (const frame of stream) {
 					if (input.signal.aborted) return;
+					failures = 0;
 					const subscription = streamSubscriptionFor(
 						input.subscriptions,
 						frame,
