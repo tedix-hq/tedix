@@ -63,3 +63,43 @@ it("renders nothing when the link has no round yet", async () => {
 		act(() => root.unmount());
 	}
 });
+
+it("never shows another link's answers while switching links", async () => {
+	const feedbackFor = (title: string) => ({
+		batch: { id: title, cards: [{ id: "card", title }] },
+		feedback: [
+			{
+				cardId: "card",
+				reviewerId: "reviewer",
+				decision: "ready",
+				updatedAt: "2026-12-01T00:00:00Z",
+			},
+		],
+		rounds: [],
+	});
+	const slow = Promise.withResolvers<ReturnType<typeof feedbackFor>>();
+	mocks.listFeedback.mockReset();
+	mocks.listFeedback
+		.mockReturnValueOnce(slow.promise)
+		.mockResolvedValueOnce(feedbackFor("Current link"))
+		.mockReturnValueOnce(new Promise(() => {}));
+
+	const { host, root } = await renderSummary();
+	try {
+		await act(async () => {
+			root.render(<ReviewFeedbackSummary shareId="current-link" />);
+		});
+		expect(host.textContent).toContain("Current link");
+
+		await act(async () => slow.resolve(feedbackFor("Previous link")));
+		expect(host.textContent).toContain("Current link");
+		expect(host.textContent).not.toContain("Previous link");
+
+		await act(async () => {
+			root.render(<ReviewFeedbackSummary shareId="pending-link" />);
+		});
+		expect(host.textContent).toBe("");
+	} finally {
+		act(() => root.unmount());
+	}
+});

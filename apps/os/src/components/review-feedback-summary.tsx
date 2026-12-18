@@ -4,7 +4,7 @@ import {
 	CollapsibleDefaultContent,
 } from "@/components/kumo/collapsible";
 import { LoadError } from "@/components/kumo/alert";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { OsReviewFeedback } from "@tedix/api-contract/contracts/os-shares";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { useOsFormattingPreferences } from "@/lib/format";
@@ -26,6 +26,10 @@ const DECISION_LABEL: Record<OsReviewFeedback["decision"], string> = {
  * failure shows an error with Retry instead of hiding the section.
  */
 export function ReviewFeedbackSummary({ shareId }: { shareId: string }) {
+	return <ReviewFeedbackForShare key={shareId} shareId={shareId} />;
+}
+
+function ReviewFeedbackForShare({ shareId }: { shareId: string }) {
 	useOsFormattingPreferences();
 	const [titles, setTitles] = useState<Record<string, string>>({});
 	const [rows, setRows] = useState<OsReviewFeedback[] | null>(null);
@@ -36,8 +40,10 @@ export function ReviewFeedbackSummary({ shareId }: { shareId: string }) {
 		error: unknown;
 		batchId?: string;
 	} | null>(null);
+	const latestRequest = useRef(0);
 	const load = useCallback(
 		async (batchId?: string) => {
+			const request = ++latestRequest.current;
 			setBusy(true);
 			try {
 				const { osApi } = await import("@/lib/api");
@@ -45,6 +51,7 @@ export function ReviewFeedbackSummary({ shareId }: { shareId: string }) {
 					shareId,
 					...(batchId ? { batchId } : {}),
 				});
+				if (request !== latestRequest.current) return;
 				setFailure(null);
 				setRows(result.feedback);
 				setRounds(result.rounds);
@@ -55,6 +62,7 @@ export function ReviewFeedbackSummary({ shareId }: { shareId: string }) {
 					),
 				);
 			} catch (error) {
+				if (request !== latestRequest.current) return;
 				// The current round is NOT_FOUND only when the link has none yet.
 				if (!batchId && orpcErrorCode(error) === "NOT_FOUND") {
 					setFailure(null);
@@ -63,13 +71,16 @@ export function ReviewFeedbackSummary({ shareId }: { shareId: string }) {
 					setFailure({ error, batchId });
 				}
 			} finally {
-				setBusy(false);
+				if (request === latestRequest.current) setBusy(false);
 			}
 		},
 		[shareId],
 	);
 	useEffect(() => {
 		void load();
+		return () => {
+			latestRequest.current++;
+		};
 	}, [load]);
 	if (failure)
 		return (
