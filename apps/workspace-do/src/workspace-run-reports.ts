@@ -52,6 +52,8 @@ interface Host {
 
 /** Replies in a conversation about a run it started, and their retries after an overload. */
 export function createWorkspaceRunReports(host: Host) {
+	const startingReports = new Set<string>();
+
 	/**
 	 * The API reports on a run started from a conversation here. When the run
 	 * ended, whoever started it (that tedi, else the workspace agent) replies
@@ -77,8 +79,7 @@ export function createWorkspaceRunReports(host: Host) {
 			report.kind === "question"
 				? `agent-run-question:${report.attemptId}:${report.seq}`
 				: `agent-run-ended:${report.attemptId}`;
-		if (host.store.get(noticeId)) return null;
-		host.store.put(noticeId, true);
+		if (startingReports.has(noticeId) || host.store.get(noticeId)) return null;
 		host.store.put("activity-scope", scope);
 		const notice = (event: WireEventBody) =>
 			host.ctx.storage.transactionSync(() => {
@@ -88,6 +89,7 @@ export function createWorkspaceRunReports(host: Host) {
 					new Date().toISOString(),
 				);
 				host.events.append(report.conversationId, event);
+				host.store.put(noticeId, true);
 			});
 		if (report.kind === "question") {
 			notice({
@@ -118,8 +120,10 @@ export function createWorkspaceRunReports(host: Host) {
 			plain();
 			return null;
 		}
+		startingReports.add(noticeId);
+		let started: Awaited<ReturnType<Host["sendTurn"]>>;
 		try {
-			const started = await host.sendTurn(
+			started = await host.sendTurn(
 				scope,
 				{
 					conversationId: report.conversationId,
@@ -131,7 +135,6 @@ export function createWorkspaceRunReports(host: Host) {
 				},
 				`${RUN_OUTCOME_LINE[report.outcome]}: ${report.title}`,
 			);
-			return { turnId: started.turnId };
 		} catch (error) {
 			workspaceLog.warn("The run report did not start a turn", {
 				event: "workspace.run_report_failed",
@@ -140,7 +143,11 @@ export function createWorkspaceRunReports(host: Host) {
 			});
 			plain();
 			return null;
+		} finally {
+			startingReports.delete(noticeId);
 		}
+		host.store.put(noticeId, true);
+		return { turnId: started.turnId };
 	}
 
 	/** Whether a turn reports on a run: it writes a reply and runs no code. */

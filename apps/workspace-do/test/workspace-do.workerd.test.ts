@@ -3163,6 +3163,43 @@ test.each(["shared", "private"])(
 	},
 );
 
+test("a run notice can be posted again after its event write throws", async () => {
+	const { ws, run } = workspaceChat(scope);
+	const { conversationId } = await run(
+		"Start the paging fix",
+		'export default async () => "Started"',
+	);
+	const report = {
+		kind: "ended" as const,
+		conversationId,
+		sourceTurnId: null,
+		workItemId: crypto.randomUUID(),
+		attemptId: crypto.randomUUID(),
+		title: "Fix paging",
+		outcome: "succeeded" as const,
+		result: "Paging tests passed.",
+		commits: [],
+		unverified: null,
+	};
+	await runInDurableObject(ws, async (instance, { storage }) => {
+		storage.sql.exec(`
+			CREATE TRIGGER reject_run_notice BEFORE INSERT ON events
+			WHEN NEW.type = 'agent_run.ended'
+			BEGIN SELECT RAISE(ABORT, 'notice write failed'); END
+		`);
+		await expect(
+			(instance as WorkspaceDO).reportAgentRun(scope, report),
+		).rejects.toThrow("notice write failed");
+		storage.sql.exec("DROP TRIGGER reject_run_notice");
+	});
+	await ws.reportAgentRun(scope, report);
+	await ws.reportAgentRun(scope, report);
+	const events = await ws.readEvents(scope, { conversationId });
+	expect(events.filter((event) => event.type === "agent_run.ended")).toEqual([
+		expect.objectContaining({ workItemId: report.workItemId }),
+	]);
+});
+
 test("a builder starts a run in the linked project and its result notice retries once", async () => {
 	const { ws, run, toolScript, finished } = workspaceChat(scope);
 	const start =
