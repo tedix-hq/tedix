@@ -9,6 +9,7 @@ import {
 	conversationToMarkdown,
 	downloadMarkdownFile,
 } from "@/lib/conversation-markdown";
+import { formatNumber } from "@/lib/format";
 import { pollingBackoff } from "@/lib/polling-backoff";
 import { homeConversationsQueryKey } from "@/lib/query-options/home";
 
@@ -64,27 +65,37 @@ export function conversationMenuActions(conversation: HomeConversation): {
 	};
 }
 
-/** Reads every loaded-or-stored message page, then downloads a Markdown file. */
+const EXPORT_PAGE_LIMIT = 40;
+const EXPORT_PAGE_SIZE = 500;
+export const CONVERSATION_EXPORT_TRUNCATION_NOTE = `Transcript truncated after ${formatNumber(EXPORT_PAGE_LIMIT * EXPORT_PAGE_SIZE, undefined, "en-US")} messages`;
+
+/** Downloads a Markdown transcript and reports whether more messages remained. */
 export async function downloadConversationMarkdown(
 	conversationId: string,
 	title: string,
 ) {
 	const messages: HomeMessage[] = [];
 	let cursor: string | undefined;
-	for (let page = 0; page < 40; page++) {
+	for (let page = 0; page < EXPORT_PAGE_LIMIT; page++) {
 		const result = await osApi.kernelRuntime.readMessages({
 			conversationId,
-			limit: 500,
+			limit: EXPORT_PAGE_SIZE,
 			cursor,
 		});
 		messages.push(...result.messages);
-		if (!result.nextCursor) break;
-		cursor = result.nextCursor;
+		cursor = result.nextCursor ?? undefined;
+		if (!cursor) break;
 	}
+	const truncated = Boolean(cursor);
 	downloadMarkdownFile(
 		conversationMarkdownFilename(title),
-		conversationToMarkdown(title, messages),
+		conversationToMarkdown(
+			title,
+			messages,
+			truncated ? CONVERSATION_EXPORT_TRUNCATION_NOTE : undefined,
+		),
 	);
+	return truncated;
 }
 
 const CONVERSATIONS_PAGE_LIMIT = 50;

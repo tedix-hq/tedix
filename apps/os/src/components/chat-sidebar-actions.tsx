@@ -6,6 +6,7 @@ import {
 	rollbackOptimisticConversationPatch,
 } from "@/components/chat-conversation-optimistic";
 import {
+	CONVERSATION_EXPORT_TRUNCATION_NOTE,
 	conversationMenuActions,
 	conversationTitle,
 	downloadConversationMarkdown,
@@ -290,11 +291,16 @@ export function useConversationActions({
 								void downloadConversationMarkdown(
 									conversation.id,
 									conversationTitle(conversation),
-								).catch(() =>
-									toast.error(
-										"Could not download the conversation. Try again.",
+								)
+									.then((truncated) => {
+										if (truncated)
+											toast.warning(CONVERSATION_EXPORT_TRUNCATION_NOTE);
+									})
+									.catch(() =>
+										toast.error(
+											"Could not download the conversation. Try again.",
+										),
 									),
-								),
 						},
 					]),
 			{

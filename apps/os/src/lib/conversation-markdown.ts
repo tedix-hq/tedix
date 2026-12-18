@@ -33,6 +33,7 @@ export function conversationMarkdownFilename(title: string): string {
 export function conversationToMarkdown(
 	title: string,
 	messages: readonly ExportMessage[],
+	truncationNote?: string,
 ): string {
 	const ordered = messages
 		.map((message, index) => ({ message, index }))
@@ -46,6 +47,7 @@ export function conversationToMarkdown(
 		`# ${title.replace(/\s+/g, " ").trim() || "Conversation"}`,
 		"",
 	];
+	if (truncationNote) lines.push(truncationNote, "");
 	const first = ordered[0];
 	if (first) {
 		lines.push(

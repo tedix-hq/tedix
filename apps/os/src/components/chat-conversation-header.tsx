@@ -1,4 +1,5 @@
 import {
+	CONVERSATION_EXPORT_TRUNCATION_NOTE,
 	CONVERSATION_TITLE_FALLBACK,
 	conversationListQueryOptions,
 	conversationTitle,
@@ -211,12 +212,16 @@ export function ChatConversationHeader({
 					<Button
 						aria-label="Download as Markdown"
 						onClick={() =>
-							void downloadConversationMarkdown(conversationId, title).catch(
-								() =>
+							void downloadConversationMarkdown(conversationId, title)
+								.then((truncated) => {
+									if (truncated)
+										toast.warning(CONVERSATION_EXPORT_TRUNCATION_NOTE);
+								})
+								.catch(() =>
 									toast.error(
 										"Could not download the conversation. Try again.",
 									),
-							)
+								)
 						}
 						size="icon-sm"
 						variant="ghost"
