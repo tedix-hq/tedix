@@ -7,7 +7,7 @@ import type { OutboundRecord } from "@tedix/api-contract/schemas/outbound";
 import { LOCAL_OUTBOUND } from "../../dev/outbound-fixture";
 import { osQuery } from "@/lib/os-query-options";
 import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
-import { OutboundReviewCard } from "./outbound-card";
+import { OutboundReviewCard, OutboundStyleProfile } from "./outbound-card";
 
 function card(record: OutboundRecord) {
 	const client = new QueryClient({
@@ -48,13 +48,21 @@ it("keeps raw HTML in a draft inert", () => {
 	expect(doc.body.textContent).toContain("<script>");
 });
 
-const { actOutbound } = vi.hoisted(() => ({ actOutbound: vi.fn() }));
+const { actOutbound, readProfile, readAccounts } = vi.hoisted(() => ({
+	actOutbound: vi.fn(),
+	readProfile: vi.fn(),
+	readAccounts: vi.fn(),
+}));
 vi.mock("@/components/kumo/toast", () => ({ toast: { success: vi.fn() } }));
 vi.mock("@/lib/api", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("@/lib/api")>();
 	const outbound = new Proxy(actual.osApi.workInteractions.outbound, {
-		get: (target, key) =>
-			key === "act" ? actOutbound : Reflect.get(target, key),
+		get(target, key) {
+			if (key === "act") return actOutbound;
+			if (key === "profile") return readProfile;
+			if (key === "accounts") return readAccounts;
+			return Reflect.get(target, key);
+		},
 	});
 	const interactions = new Proxy(actual.osApi.workInteractions, {
 		get: (target, key) =>
@@ -77,7 +85,67 @@ afterEach(() => {
 	root = undefined;
 	host?.remove();
 	actOutbound.mockReset();
+	readProfile.mockReset();
+	readAccounts.mockReset();
 });
+it("retries each failed outbound style read without repeating the other", async () => {
+	readProfile.mockRejectedValueOnce(new Error("Profile unavailable"));
+	readAccounts.mockRejectedValueOnce(new Error("Accounts unavailable"));
+	readProfile.mockResolvedValue({
+		approvals: [],
+		decisionCount: 0,
+		approvalCount: 0,
+		preferences: ["Keep the greeting short."],
+		lessons: [],
+		sentExamples: 0,
+		sentStyleHints: [],
+	});
+	readAccounts.mockResolvedValue([
+		{ id: connectionId, label: "Rosa Gmail", readAccess: "unknown" },
+	]);
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	host = document.createElement("div");
+	document.body.append(host);
+	root = createRoot(host);
+	await act(async () =>
+		root!.render(
+			<QueryClientProvider client={client}>
+				<OutboundStyleProfile />
+			</QueryClientProvider>,
+		),
+	);
+
+	const profileError = "Style profile could not be loaded";
+	const accountsError = "Gmail accounts could not be loaded";
+	await vi.waitFor(() => {
+		expect(host!.textContent).toContain(profileError);
+		expect(host!.textContent).toContain(accountsError);
+	});
+	const retry = (title: string) =>
+		[...host!.querySelectorAll('[data-slot="load-error"]')]
+			.find((error) => error.textContent?.includes(title))
+			?.querySelector<HTMLButtonElement>(":scope > button");
+	const retryProfile = retry(profileError);
+	expect(retryProfile?.textContent).toBe("Retry");
+	await act(async () => retryProfile!.click());
+	await vi.waitFor(() =>
+		expect(host!.textContent).toContain("Keep the greeting short."),
+	);
+	expect(host!.textContent).not.toContain(profileError);
+	expect(readProfile).toHaveBeenCalledTimes(2);
+	expect(readAccounts).toHaveBeenCalledTimes(1);
+
+	const retryAccounts = retry(accountsError);
+	expect(retryAccounts?.textContent).toBe("Retry");
+	await act(async () => retryAccounts!.click());
+	await vi.waitFor(() => expect(host!.textContent).toContain("Rosa Gmail"));
+	expect(host!.textContent).not.toContain(accountsError);
+	expect(readAccounts).toHaveBeenCalledTimes(2);
+	expect(readProfile).toHaveBeenCalledTimes(2);
+});
+
 async function mountOutbound() {
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false, staleTime: Infinity } },

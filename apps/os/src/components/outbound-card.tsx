@@ -28,6 +28,7 @@ import { osQuery } from "@/lib/os-query-options";
 import { tediRosterQueryOptions } from "@/lib/query-options/tedis";
 import { workAttentionQueryOptions } from "@/lib/query-options/work-operations";
 import { ChatMarkdown } from "@/components/chat-markdown";
+import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { toast } from "@/components/kumo/toast";
 import {
@@ -411,7 +412,12 @@ export function OutboundStyleProfile() {
 			</CardHeader>
 			<CardContent className="grid gap-3">
 				{query.isError ? (
-					<Text role="body">{errorMessage(query.error)}</Text>
+					<LoadError
+						title="Style profile could not be loaded"
+						error={query.error}
+						onRetry={() => void query.refetch()}
+						retrying={query.isFetching}
+					/>
 				) : query.isPending ? (
 					<LoadingArea
 						className="h-16"
@@ -484,7 +490,12 @@ export function OutboundStyleProfile() {
 					</SelectContent>
 				</Select>
 				{accounts.isError ? (
-					<Text role="body">{errorMessage(accounts.error)}</Text>
+					<LoadError
+						title="Gmail accounts could not be loaded"
+						error={accounts.error}
+						onRetry={() => void accounts.refetch()}
+						retrying={accounts.isFetching}
+					/>
 				) : null}
 				{account ? (
 					<Text role="body" tone="secondary">
@@ -506,7 +517,9 @@ export function OutboundStyleProfile() {
 						: OS_COPY.outboundProfile.learn}
 				</Button>
 				{learn.isError ? (
-					<Text role="body">{errorMessage(learn.error)}</Text>
+					<Text role="body" tone="error">
+						{errorMessage(learn.error)}
+					</Text>
 				) : null}
 				<Link href="/account/connections">
 					{OS_COPY.outboundProfile.connections}
