@@ -105,6 +105,34 @@ function button(root: ParentNode, label: string) {
 	return match;
 }
 
+function fieldError(input: HTMLElement) {
+	const errorId = input.getAttribute("aria-describedby");
+	return errorId ? document.getElementById(errorId)?.textContent : null;
+}
+
+it("links each empty create field to its validation message after submit", async () => {
+	controlPlane.listWorkspaceTemplateSets.mockResolvedValue({ data: [] });
+	const { container, cleanup } = render();
+	try {
+		await flush();
+		act(() => button(container, "New set").click());
+		const name = field(container, "Name");
+		const slug = field(container, "Slug");
+		expect(fieldError(name)).toBeNull();
+		expect(fieldError(slug)).toBeNull();
+
+		act(() => button(container, "Create set").click());
+		expect(fieldError(name)).toBe("Enter a name.");
+		expect(fieldError(slug)).toBe("Enter a slug.");
+
+		act(() => typeInto(name, "Example"));
+		expect(name.hasAttribute("aria-describedby")).toBe(false);
+		expect(slug.hasAttribute("aria-describedby")).toBe(false);
+	} finally {
+		cleanup();
+	}
+});
+
 it("publishes a revision with a summary and shows a version conflict", async () => {
 	vi.clearAllMocks();
 	const [v1, v2] = [revision(1), revision(2)];
@@ -126,7 +154,9 @@ it("publishes a revision with a summary and shows a version conflict", async () 
 			typeInto(field(container, "Templates JSON"), '{"files": {}}'),
 		);
 		await act(async () => button(container, "Publish version 2").click());
-		expect(container.textContent).toContain("Describe what changed.");
+		expect(fieldError(field(container, "Change summary"))).toBe(
+			"Describe what changed.",
+		);
 		expect(
 			controlPlane.publishWorkspaceTemplateSetRevision,
 		).not.toHaveBeenCalled();

@@ -311,6 +311,9 @@ function NewTemplateSetForm({
 					id={`${id}-name`}
 					value={name}
 					aria-invalid={submitted && nameError !== null}
+					aria-describedby={
+						submitted && nameError ? `${id}-name-error` : undefined
+					}
 					onChange={(event) => setName(event.target.value)}
 				/>
 				{submitted && nameError && (
@@ -323,6 +326,9 @@ function NewTemplateSetForm({
 					id={`${id}-slug`}
 					value={effectiveSlug}
 					aria-invalid={submitted && slugError !== null}
+					aria-describedby={
+						submitted && slugError ? `${id}-slug-error` : undefined
+					}
 					onChange={(event) => setSlug(event.target.value)}
 				/>
 				{submitted && slugError && (
@@ -444,6 +450,9 @@ function PublishRevisionEditor({
 					id={`${id}-summary`}
 					value={summary}
 					aria-invalid={submitted && summaryError !== null}
+					aria-describedby={
+						submitted && summaryError ? `${id}-summary-error` : undefined
+					}
 					onChange={(event) => setSummary(event.target.value)}
 				/>
 				{submitted && summaryError && (
