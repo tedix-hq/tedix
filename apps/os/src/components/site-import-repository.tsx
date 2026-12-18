@@ -29,6 +29,10 @@ export function SiteImportRepository({ siteId }: { siteId: string }) {
 	} catch {
 		validUrl = false;
 	}
+	const canImport = validUrl && !importRepository.isPending;
+	const submitImport = () => {
+		if (canImport) importRepository.mutate();
+	};
 	return (
 		<PageSection>
 			<SectionTitle>Import repository</SectionTitle>
@@ -39,25 +43,30 @@ export function SiteImportRepository({ siteId }: { siteId: string }) {
 				className="flex flex-wrap items-end gap-3"
 				onSubmit={(event) => {
 					event.preventDefault();
-					if (validUrl) importRepository.mutate();
+					submitImport();
 				}}
 			>
 				<Input
 					aria-label="Repository URL"
 					placeholder="https://github.com/owner/repo"
 					value={repositoryUrl}
-					onChange={(event) => setRepositoryUrl(event.target.value)}
+					disabled={importRepository.isPending}
+					onChange={(event) => {
+						setRepositoryUrl(event.target.value);
+						importRepository.reset();
+					}}
 				/>
 				<Input
 					aria-label="Branch"
 					placeholder="main"
 					value={branch}
-					onChange={(event) => setBranch(event.target.value)}
+					disabled={importRepository.isPending}
+					onChange={(event) => {
+						setBranch(event.target.value);
+						importRepository.reset();
+					}}
 				/>
-				<Button
-					type="submit"
-					disabled={!validUrl || importRepository.isPending}
-				>
+				<Button type="submit" disabled={!canImport}>
 					{importRepository.isPending ? "Importing…" : "Import repository"}
 				</Button>
 			</form>
@@ -70,8 +79,8 @@ export function SiteImportRepository({ siteId }: { siteId: string }) {
 				<LoadError
 					title="Import failed"
 					error={importRepository.error}
-					retrying={importRepository.isPending}
-					onRetry={() => importRepository.mutate()}
+					retryDisabled={!canImport}
+					onRetry={submitImport}
 				/>
 			) : null}
 			{importRepository.isSuccess ? (
