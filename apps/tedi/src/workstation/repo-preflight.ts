@@ -316,6 +316,7 @@ function main() {
 			throw new Error(
 				"Clone destination appeared after admission; preserving it",
 			);
+		const cloneTimeoutMs = 300000;
 		const r = cp.spawnSync(
 			"git",
 			[
@@ -329,9 +330,13 @@ function main() {
 				i.repoUrl,
 				w,
 			],
-			{ stdio: "inherit" },
+			{ stdio: "inherit", timeout: cloneTimeoutMs },
 		);
-		if (r.error || r.signal || r.status !== 0) process.exit(r.status || 1);
+		if (r.error?.code === "ETIMEDOUT")
+			throw new Error("Git clone timed out after " + cloneTimeoutMs / 1000 + " seconds");
+		if (r.error || r.signal)
+			throw new Error("Git clone failed: " + (r.error?.message || r.signal));
+		if (r.status !== 0) process.exit(r.status || 1);
 		return { cloned: true };
 	}
 	if (existing && existing.processId !== i.terminalId)
