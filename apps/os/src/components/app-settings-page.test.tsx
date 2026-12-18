@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({
 	publishConfigVersion: vi.fn(),
 	secrets: vi.fn(),
 	secretDelete: vi.fn(),
+	canManageSecrets: vi.fn(),
 	delete: vi.fn(),
 	mcpStatus: vi.fn(),
 	mcpSync: vi.fn(),
@@ -39,7 +40,7 @@ vi.mock("@tanstack/react-router", async (original) => {
 vi.mock("@/lib/app-permissions", async (original) => ({
 	...(await original<typeof import("@/lib/app-permissions")>()),
 	useCanManageApps: () => true,
-	useCanManageSecrets: () => false,
+	useCanManageSecrets: api.canManageSecrets,
 }));
 vi.mock("@/components/app-gateway-membership", () => ({
 	AppGatewayMembership: () => null,
@@ -151,6 +152,7 @@ beforeEach(() => {
 	api.get.mockResolvedValue(detail);
 	api.listConfigVersions.mockResolvedValue([]);
 	api.secrets.mockResolvedValue({ data: [] });
+	api.canManageSecrets.mockReturnValue(false);
 	api.update.mockResolvedValue({ success: true });
 	api.mcpStatus.mockResolvedValue({
 		registered: true,
@@ -177,6 +179,38 @@ it("shows a readable message when saving app settings fails", async () => {
 		),
 	);
 	expect(input(host, "Name").value).toBe("Updated app");
+});
+
+it("shows the server's reason when deleting an app secret is refused", async () => {
+	api.canManageSecrets.mockReturnValue(true);
+	api.secrets.mockResolvedValue({
+		data: [
+			{
+				id: "22222222-2222-4222-8222-222222222222",
+				name: "API_TOKEN",
+				hint: null,
+				createdAt: "2026-10-21T10:00:00.000Z",
+			},
+		],
+	});
+	api.secretDelete.mockRejectedValue(new Error("Secret not found"));
+	const { host } = await mount();
+	const trigger = () =>
+		host.querySelector<HTMLButtonElement>(
+			'button[aria-label="Delete secret API_TOKEN"]',
+		);
+	await settles(() => expect(trigger()).not.toBeNull());
+	await act(async () => trigger()!.click());
+	const confirm = [
+		...document.querySelectorAll<HTMLButtonElement>(
+			'[role="alertdialog"] button',
+		),
+	].find((button) => button.textContent === "Delete secret");
+	expect(confirm).toBeDefined();
+	await act(async () => confirm!.click());
+	await settles(() =>
+		expect(toast.error).toHaveBeenCalledWith("Secret not found"),
+	);
 });
 
 it("lists and publishes config versions on the same page without discarding detail edits", async () => {

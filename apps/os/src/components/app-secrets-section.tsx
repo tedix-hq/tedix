@@ -144,11 +144,11 @@ function SecretRow({
 			);
 			return { previous };
 		},
-		onError: (_error, _vars, context) => {
+		onError: (error, _vars, context) => {
 			if (context?.previous) {
 				queryClient.setQueryData(listKey, context.previous);
 			}
-			toast.error("Failed to delete secret");
+			toast.error(errorMessage(error, "The secret could not be deleted."));
 		},
 		onSettled: () => {
 			queryClient.invalidateQueries({ queryKey: osQueryKeys.appSecrets() });
@@ -206,7 +206,7 @@ function SecretRow({
 								disabled={deleteMutation.isPending}
 								onClick={() => deleteMutation.mutate()}
 							>
-								{deleteMutation.isPending ? "Deleting..." : "Delete secret"}
+								{deleteMutation.isPending ? "Deleting…" : "Delete secret"}
 							</AlertDialogAction>
 						</AlertDialogFooter>
 					</AlertDialogContent>
