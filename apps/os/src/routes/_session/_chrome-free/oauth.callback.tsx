@@ -21,6 +21,7 @@ import { CheckCircle, Warning } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import * as z from "zod/mini";
 import { Button } from "@/components/kumo/button";
+import { Loader } from "@/components/kumo/loader";
 import { Text } from "@/components/kumo/text";
 import {
 	CONNECT_RETURN_TO_KEY,
@@ -109,6 +110,7 @@ function OAuthCallbackPage() {
 	// One redemption per page, whatever React's effect replay does.
 	const redemption = useRef<Promise<string | null> | undefined>(undefined);
 	const [redeemError, setRedeemError] = useState<string | undefined>();
+	const [redeemed, setRedeemed] = useState(false);
 	const failure = callbackError ?? redeemError;
 
 	useEffect(() => {
@@ -127,7 +129,11 @@ function OAuthCallbackPage() {
 			}
 		};
 
-		if (isPopup && !flow) return;
+		// Without the staged flow this popup cannot redeem or tell its opener.
+		if (isPopup && !flow) {
+			setRedeemError("ticket_missing");
+			return;
+		}
 		// The opener correlates on the nonce; the ticket stays in this window.
 		const { ticket: _ticket, ...correlation } = flow ?? {};
 
@@ -174,6 +180,7 @@ function OAuthCallbackPage() {
 					notify({ type: CONNECTION_FAILED_MESSAGE, ...correlation, reason });
 				return;
 			}
+			setRedeemed(true);
 			if (isPopup) {
 				notify({ type: CONNECTION_COMPLETE_MESSAGE, ...correlation });
 				// Auto-close after a brief delay so user sees the success state
@@ -223,6 +230,28 @@ function OAuthCallbackPage() {
 		);
 	}
 
+	if (!redeemed) {
+		return (
+			<main className="flex min-h-dvh items-center justify-center bg-kumo-canvas p-4">
+				<div
+					role="status"
+					aria-busy="true"
+					className="w-full max-w-md space-y-3 text-center"
+				>
+					<div className="flex justify-center">
+						<Loader size="lg" />
+					</div>
+					<Text as="h1" role="title" weight="semibold">
+						Finishing connection...
+					</Text>
+					<Text as="p" role="body" tone="secondary">
+						Keep this window open until the connection is saved.
+					</Text>
+				</div>
+			</main>
+		);
+	}
+
 	return (
 		<main className="flex min-h-dvh items-center justify-center bg-kumo-canvas p-4">
 			<div role="status" className="w-full max-w-md space-y-3 text-center">
@@ -231,7 +260,7 @@ function OAuthCallbackPage() {
 					aria-hidden="true"
 				/>
 				<Text as="h1" role="title" weight="semibold">
-					Authorization returned
+					Connected
 				</Text>
 				<Text as="p" role="body" tone="secondary">
 					Tedix is refreshing the provider status. You can close this window.

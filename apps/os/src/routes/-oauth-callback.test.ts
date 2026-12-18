@@ -142,6 +142,47 @@ describe("oauth callback correlation", () => {
 		},
 	);
 
+	it("shows success only after the redemption resolves", async () => {
+		vi.useFakeTimers();
+		const postMessage = vi.fn();
+		vi.stubGlobal("opener", { postMessage });
+		vi.stubGlobal("close", vi.fn());
+		let finish: (value: unknown) => void = () => {};
+		redeem.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+		const flow = { nonce: "unique", appId: "provider", effectiveScope: "user" };
+		window.sessionStorage.setItem(
+			CONNECT_FLOW_KEY,
+			JSON.stringify({ ...flow, ticket: "raw-ticket" }),
+		);
+		const { container, root } = await render();
+		try {
+			await actUntil(() => redeem.mock.calls.length === 1);
+			expect(container.textContent).toContain("Finishing connection");
+			expect(container.textContent).not.toContain("close this window");
+			finish({
+				appId: "provider",
+				scope: "user",
+				connectionInstanceId: null,
+				recorded: true,
+			});
+			await actUntil(() => postMessage.mock.calls.length === 1);
+			expect(container.textContent).toContain("You can close this window");
+		} finally {
+			act(() => root.unmount());
+		}
+	});
+
+	it("fails a popup that has no staged flow", async () => {
+		vi.stubGlobal("opener", { postMessage: vi.fn() });
+		const { container, root } = await render();
+		try {
+			expect(container.querySelector('[role="alert"]')).not.toBeNull();
+			expect(container.textContent).not.toContain("close this window");
+		} finally {
+			act(() => root.unmount());
+		}
+	});
+
 	it("never completes a return that carries no staged ticket", async () => {
 		vi.useFakeTimers();
 		const postMessage = vi.fn();
