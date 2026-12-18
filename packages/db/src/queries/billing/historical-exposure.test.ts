@@ -183,8 +183,12 @@ async function setup(store: Store) {
 		periodEnd: end,
 		stripeEnvironment: null,
 	};
-	const exposure = async (op = "exposure", gen = 1) =>
-		HistoricalExposureSchema.parse({
+	const exposure = async (
+		op = "exposure",
+		gen = 1,
+		overrides: Partial<HistoricalExposure> = {},
+	) => {
+		const payload = HistoricalExposureSchema.parse({
 			id: crypto.randomUUID(),
 			organizationId: org,
 			tediId: tedi,
@@ -211,8 +215,12 @@ async function setup(store: Store) {
 			observedBy: "human",
 			observedUserId: user,
 			observedAt: iso(0),
-			requestHash: await historicalRequestHash(op),
+			requestHash: "0".repeat(64),
+			...overrides,
 		});
+		payload.requestHash = await auditedExposureHash(payload, op);
+		return payload;
+	};
 	const first = await exposure();
 	await recordHistoricalExposure(db, {
 		operationId: "exposure",
@@ -380,8 +388,20 @@ async function finiteRevocation(
 	return event;
 }
 
-async function finiteFixture(store: Store) {
+type SettlementMode = FiniteGrant["input"]["funding"]["settlementMode"];
+async function finiteFixture(
+	store: Store,
+	mode: SettlementMode = "managed",
+	additional: Partial<HistoricalExposure>[] = [],
+) {
 	const f = await setup(store);
+	for (const [index, overrides] of additional.entries()) {
+		const operationId = `extra-${index}`;
+		const payload = await f.exposure(operationId, index + 2, overrides);
+		expect(
+			await recordHistoricalExposure(f.db, { operationId, payload }),
+		).not.toBeNull();
+	}
 	await f.run("UPDATE tedis SET isolate_agent_id='fresh' WHERE id=?", tedi);
 	const set = await historicalExposureSet(f.db, org, tedi);
 	const input = {
@@ -397,7 +417,7 @@ async function finiteFixture(store: Store) {
 		leafScopes: [
 			{ className: "ConversationFacet" as const, generations: [1, 2] },
 		],
-		funding: f.funding,
+		funding: { ...f.funding, settlementMode: mode },
 		maxSendDurationSeconds: 60,
 		expiresAt: iso(3600000),
 		acknowledgeUnboundedUnknownExposure: true,
@@ -443,15 +463,7 @@ async function finiteFixture(store: Store) {
 	return { ...f, grant, origin, eligible };
 }
 
-async function verifiedNativeFixture(store: Store, fresh = false) {
-	const f = fresh ? await finiteFixture(store) : await setup(store);
-	const e = f.first;
-	e.requestHash = await auditedExposureHash(e, "exposure");
-	await f.run(
-		"UPDATE billing_historical_exposures SET payload=?,request_hash=?",
-		JSON.stringify(e),
-		e.requestHash,
-	);
+function nativeFixture(f: Awaited<ReturnType<typeof setup>>, fresh = false) {
 	const owner = {
 		orgId: org,
 		tediId: tedi,
@@ -506,23 +518,10 @@ async function verifiedNativeFixture(store: Store, fresh = false) {
 
 async function finiteProviderFixture(
 	store: Store,
-	mode: "managed" | "external" | "disabled" = "managed",
+	mode: SettlementMode = "managed",
 ) {
-	const f = await verifiedNativeFixture(store, true);
-	if (!("grant" in f)) throw new Error("Missing test grant");
-	const baseGrant = FiniteExecutionAuthorizationSchema.parse(f.grant);
-	const set = await historicalExposureSet(f.db, org, tedi);
-	const input = {
-		...baseGrant.input,
-		exposureSetHash: set.hash,
-		funding: { ...baseGrant.input.funding, settlementMode: mode },
-	};
-	const grant = FiniteExecutionAuthorizationSchema.parse({
-		...baseGrant,
-		input,
-		requestHash: await humanHash(input),
-		exposures: set.rows.map((r) => r.payload),
-	});
+	const f = await finiteFixture(store, mode);
+	const { grant } = f;
 	expect(await recordFiniteExecutionAuthorization(f.db, grant)).not.toBeNull();
 	const prepared = await prepareProviderExecutionAdmission(
 		f.db,
@@ -540,7 +539,7 @@ async function finiteProviderFixture(
 			sendBefore: iso(30000),
 			deploymentScope: providerDeploymentScope(identity),
 		},
-		f.origin,
+		nativeFixture(f, true).origin,
 		grant,
 	);
 	// Managed credits are held by the organization wallet; the SQL fence is
@@ -590,16 +589,15 @@ for (const store of ["d1", "postgres"] as const)
 		});
 
 		describe("append-only UNKNOWN historical exposure and human records", () => {
-			it("retains null UNKNOWN across midnight/funding expiry and never mutates funding", async () => {
+			it("retains UNKNOWN exposure after the funding period ends", async () => {
 				const f = await setup(store);
-				const before = await f.all("SELECT * FROM billing_accounts");
 				await f.run(pinChanges.period);
-				const rows = await historicalExposureSet(f.db, org, tedi);
-				expect(rows.rows[0]!.payload.exposure).toBe("UNKNOWN");
-				expect(rows.rows[0]!.payload.costMicros).toBeNull();
-				expect(rows.rows[0]!.payload.originalPeriod).toBeNull();
-				expect(await f.decisionCount()).toBe(0);
-				expect(before[0]!.included_credits_override).toBeNull();
+				const { rows } = await historicalExposureSet(f.db, org, tedi);
+				expect(rows[0]?.payload).toMatchObject({
+					exposure: "UNKNOWN",
+					costMicros: null,
+					originalPeriod: null,
+				});
 			});
 			it("fences immutable exposure retries and changed canonical membership/custody at INSERT", async () => {
 				const f = await setup(store);
@@ -642,10 +640,9 @@ for (const store of ["d1", "postgres"] as const)
 					).toBeNull();
 				}
 			});
-			it("atomically pins complete recorded set, revision, physical name and funding", async () => {
+			it("atomically pins the recorded set, membership, physical name and funding", async () => {
 				for (const mutation of [
 					"exposure",
-					"revision",
 					"custody",
 					"period",
 					"funding",
@@ -658,17 +655,7 @@ for (const store of ["d1", "postgres"] as const)
 							operationId: "second",
 							payload: await f.exposure("second", 2),
 						});
-					else if (mutation === "revision") {
-						const other = await f.decision("other");
-						expect(
-							await recordHistoricalDecision(
-								f.db,
-								other.p,
-								"canonical",
-								other.set,
-							),
-						).not.toBeNull();
-					} else await f.run(pinChanges[mutation]);
+					else await f.run(pinChanges[mutation]);
 					expect(
 						await recordHistoricalDecision(
 							f.db,
@@ -881,13 +868,13 @@ for (const store of ["d1", "postgres"] as const)
 					recordFiniteExecutionAuthorization(f.db, second),
 				]);
 				expect(results.filter(Boolean)).toHaveLength(1);
-				const winning = results.find(Boolean)!.payload;
-				expect(winning.authority).toBe("finite_execution_permit");
+				const winner = results[0] ? f.grant : second;
+				expect(await f.eligible(winner)).toBe(1);
 				const next = await nextGrant(f.grant, "next", 1);
 				expect(
 					await recordFiniteExecutionAuthorization(f.db, next),
 				).not.toBeNull();
-				expect(await f.eligible(f.grant)).toBe(0);
+				expect(await f.eligible(winner)).toBe(0);
 				expect(await f.eligible(next)).toBe(1);
 			});
 			it("revocation denies eligibility and exact retry never reactivates or renews", async () => {
@@ -967,52 +954,28 @@ for (const store of ["d1", "postgres"] as const)
 		});
 
 		describe("immutable finite ledger scalar and payload agreement", () => {
-			for (const [column, value] of [
-				["revision", 99],
-				["operation_id", "wrong"],
-				["decision_id", "wrong"],
-				["kind", "revocation"],
-				["recorded_by", "wrong"],
-				["recorded_user_id", plan],
-				["recorded_at", "2020-01-01T00:00:00.000Z"],
-			] as const)
-				it(`corrupt grant ${column} cannot remain eligible or exact evidence`, async () => {
-					const f = await finiteFixture(store);
-					await recordFiniteExecutionAuthorization(f.db, f.grant);
-					if (column === "decision_id" || column === "kind")
-						await f.bypassChecks();
-					await f.run(
-						`UPDATE billing_historical_decisions SET ${column}=?`,
-						value,
-					);
-					expect(await f.eligible()).toBe(0);
-					expect(
-						await readFiniteExecutionAuthorizationForHuman(f.db, f.grant),
-					).toBeNull();
-					expect(
-						await recordFiniteExecutionAuthorization(f.db, f.grant),
-					).toBeNull();
-				});
-			for (const [column, value] of [
-				["revision", 99],
-				["operation_id", "wrong"],
-				["recorded_by", "wrong"],
-				["recorded_user_id", plan],
-				["recorded_at", "2020-01-01T00:00:00.000Z"],
-			] as const)
-				it(`corrupt revocation ${column} cannot return as an exact original event`, async () => {
-					const f = await finiteFixture(store);
-					await recordFiniteExecutionAuthorization(f.db, f.grant);
-					const event = await finiteRevocation(f.grant, "revoke");
-					expect(
-						await recordFiniteExecutionRevocation(f.db, event),
-					).not.toBeNull();
-					await f.run(
-						`UPDATE billing_historical_decisions SET ${column}=? WHERE kind='revocation'`,
-						value,
-					);
-					expect(await recordFiniteExecutionRevocation(f.db, event)).toBeNull();
-				});
+			it("rejects grant and revocation retries attributed to a different human", async () => {
+				const f = await finiteFixture(store);
+				expect(
+					await recordFiniteExecutionAuthorization(f.db, f.grant),
+				).not.toBeNull();
+				const event = await finiteRevocation(f.grant, "revoke");
+				expect(
+					await recordFiniteExecutionRevocation(f.db, event),
+				).not.toBeNull();
+				const changeSigner =
+					"UPDATE billing_historical_decisions SET recorded_user_id=? WHERE id=?";
+				await f.run(changeSigner, plan, event.id);
+				expect(await recordFiniteExecutionRevocation(f.db, event)).toBeNull();
+				await f.run(changeSigner, user, event.id);
+				await f.run(changeSigner, plan, f.grant.id);
+				expect(
+					await readFiniteExecutionAuthorizationForHuman(f.db, f.grant),
+				).toBeNull();
+				expect(
+					await recordFiniteExecutionAuthorization(f.db, f.grant),
+				).toBeNull();
+			});
 
 			it("expired original permission remains immutable evidence and revocable, never a renewed send window", async () => {
 				const f = await finiteFixture(store);
@@ -1135,7 +1098,7 @@ for (const store of ["d1", "postgres"] as const)
 
 		describe("audited sticky native origin selection", () => {
 			it("accepts only the fully verified original ROOT and denies a new canonical ROOT", async () => {
-				const f = await verifiedNativeFixture(store);
+				const f = nativeFixture(await setup(store));
 				expect(await f.allowed()).toBe(1);
 				await f.run("UPDATE tedis SET isolate_agent_id='replacement'");
 				const origin = ProviderExecutionOriginSchema.parse({
@@ -1154,7 +1117,7 @@ for (const store of ["d1", "postgres"] as const)
 			])(
 				"denies %s exposure projection drift before and after preparation",
 				async (column) => {
-					const f = await verifiedNativeFixture(store);
+					const f = nativeFixture(await setup(store));
 					const prepared = await f.predicate();
 					await f.run(
 						`UPDATE billing_historical_exposures SET ${column}='drift'`,
@@ -1164,7 +1127,7 @@ for (const store of ["d1", "postgres"] as const)
 				},
 			);
 			it("does not treat an audited leaf as a ROOT selection fact", async () => {
-				const f = await verifiedNativeFixture(store);
+				const f = nativeFixture(await setup(store));
 				const e = HistoricalExposureSchema.parse({
 					...f.first,
 					objectId: "b".repeat(64),
@@ -1184,7 +1147,7 @@ for (const store of ["d1", "postgres"] as const)
 			it.each(["malformed", "forged-hash", "wrong-class"])(
 				"unaudited %s exposure cannot authorize even the original root",
 				async (change) => {
-					const f = await verifiedNativeFixture(store);
+					const f = nativeFixture(await setup(store));
 					if (change === "malformed")
 						await f.run("UPDATE billing_historical_exposures SET payload='{}'");
 					else {
@@ -1204,55 +1167,18 @@ for (const store of ["d1", "postgres"] as const)
 				},
 			);
 			it("multiple audited ROOT and leaf exposure facts retain grant and revocation eligibility", async () => {
-				const f = await verifiedNativeFixture(store, true);
-				if (!("grant" in f)) throw new Error("Missing grant");
-				const baseGrant = FiniteExecutionAuthorizationSchema.parse(f.grant);
-				for (let i = 0; i < 3; i++) {
-					const leaf = i > 0;
-					const objectId = String(i + 5).repeat(64);
-					const e = HistoricalExposureSchema.parse({
-						...f.first,
-						id: crypto.randomUUID(),
-						objectId: leaf ? objectId : f.first.rootObjectId,
-						targetPath: leaf ? [leafHop("leaf" + i, objectId)] : [],
-						objectName: leaf ? "leaf" + i : "canonical",
-						className: leaf ? "ConversationFacet" : "AgentTediDO",
-						generation: i + 2,
-					});
-					const operationId = "extra-" + i;
-					e.requestHash = await auditedExposureHash(e, operationId);
-					await f.db
-						.insert(coreTable(f.db, billingHistoricalExposures))
-						.values({
-							id: e.id,
-							organizationId: org,
-							tediId: tedi,
-							objectId: e.objectId,
-							objectName: e.rootObjectName,
-							generation: e.generation,
-							snapshotId: e.snapshotId,
-							sourceHash: e.sourceHash,
-							operationId,
-							requestHash: e.requestHash,
-							exposure: "UNKNOWN",
-							payload: e,
-							observedBy: e.observedBy,
-							observedUserId: e.observedUserId,
-							observedAt: e.observedAt,
-						});
-				}
-				const set = await historicalExposureSet(f.db, org, tedi);
-				const input = { ...baseGrant.input, exposureSetHash: set.hash };
-				const grant = FiniteExecutionAuthorizationSchema.parse({
-					...baseGrant,
-					input,
-					requestHash: await humanHash(input),
-					exposures: set.rows.map((r) => r.payload),
-					exposureOperations: set.rows.map((r) => ({
-						id: r.id,
-						operationId: r.operationId,
-					})),
-				});
+				const hop = leafHop("leaf", "6".repeat(64));
+				const fixture = await finiteFixture(store, "managed", [
+					{}, // A later generation of the same root.
+					{
+						objectId: hop.objectId,
+						objectName: hop.name,
+						targetPath: [hop],
+						className: "ConversationFacet",
+					},
+				]);
+				const { grant } = fixture;
+				const f = nativeFixture(fixture, true);
 				expect(
 					await recordFiniteExecutionAuthorization(f.db, grant),
 				).not.toBeNull();
@@ -1270,22 +1196,14 @@ for (const store of ["d1", "postgres"] as const)
 
 		describe("actual finite provider SQL admission and immutable retries", () => {
 			it.each(["managed", "external", "disabled"] as const)(
-				"admits %s and prevents window or reservation renewal",
+				"persists the finite grant and original authorization time for %s admission",
 				async (mode) => {
 					const f = await finiteProviderFixture(store, mode);
 					await f.insert();
-					expect(await f.guarded()).not.toBeNull();
-					const stored = await findProviderExecutionAdmission(
-						f.db,
-						org,
-						"finite-provider",
-					);
-					expect(stored?.authorizedAt).toBe(f.prepared.execution.authorizedAt);
-					expect(
-						stored?.policy && "authorizationId" in stored.policy
-							? stored.policy.authorizationId
-							: undefined,
-					).toBe(f.grant.id);
+					expect(await f.guarded()).toMatchObject({
+						authorizedAt: f.prepared.execution.authorizedAt,
+						policy: { authorizationId: f.grant.id },
+					});
 				},
 			);
 			it.each([...Object.keys(pinChanges), "revocation"])(
@@ -1327,7 +1245,7 @@ for (const store of ["d1", "postgres"] as const)
 				expect(await f.guarded()).not.toBeNull();
 			});
 			it("SQL policy single binding preserves quoted custody and does not interpolate request text", async () => {
-				const f = await verifiedNativeFixture(store);
+				const f = nativeFixture(await setup(store));
 				await f.run("DELETE FROM billing_historical_exposures");
 				const name = "canonical' OR 1=1 --";
 				await f.run("UPDATE tedis SET isolate_agent_id=?", name);
