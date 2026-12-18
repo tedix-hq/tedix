@@ -1,160 +1,21 @@
 import { unknownOptionError } from "./unknown-option";
-import { DEFAULT_TEDIX_MCP_URL } from "./home-client";
+import { DEFAULT_TEDIX_MCP_URL, LOCAL_TEDIX_MCP_URL } from "./home-client";
 import { INTERACTIVE_OAUTH_SCOPE_PROFILES } from "./oauth-scope-selection";
-import {
-	type CliOptions,
-	defaultConversationId,
-	looksLikeUuid,
-} from "./shared";
+import { type CliOptions, defaultConversationId } from "./shared";
 import {
 	readNumberOption,
 	readPositiveNumberOption,
 	requireValue,
 } from "./option-values";
-import { parseWorkOption, workOptionNames } from "./work-options";
+import { parseWorkOption } from "./work-options";
 import { parseFlowOption } from "./flow-options";
-import { hasFactoryOptions, parseFactoryOption } from "./factory-options";
+import { parseFactoryOption } from "./factory-options";
 import { parseAgentOption } from "./agent-options";
 import { parsePoppyOption } from "./poppy-options";
-import {
-	auditOptionNames,
-	parseAuditOption,
-	validateAuditOptions,
-} from "./audit-options";
+import { parseAuditOption, validateAuditOptions } from "./audit-options";
 import { parseMemoryOption } from "./memory-options";
-
-// The local apps/mcp Worker (see docs/engineering/development.md). TedixHomeClient adds
-// the app-resolution header for loopback targets; a tunnel is an explicit opt-in.
-export const LOCAL_TEDIX_MCP_URL = "http://localhost:3000/mcp";
-
-/** Options every command accepts; shell completion offers them everywhere. */
-export const GLOBAL_OPTIONS: readonly string[] = [
-	"-h",
-	"--help",
-	"--map",
-	"-v",
-	"--version",
-	"-p",
-	"--prompt",
-	"-c",
-	"--conversation",
-	"--delegate-to-tedi",
-	"--work-item",
-	"--verify",
-	"--require-code-proof",
-	"--require-workstation",
-	"--idempotency-key",
-	"--url",
-	"--local",
-	"--scope-profile",
-	"--offset",
-	"--thread",
-	"--no-poll",
-	"--follow",
-	"--no-follow",
-	"--once",
-	"--no-color",
-	"--meta",
-	"--approve-destructive",
-	"--poll-timeout-ms",
-	"--poll-interval-ms",
-	"--limit",
-	"--artifact-limit",
-	"--cursor",
-	"--search",
-	"--channel",
-	"--include-archived",
-	"--check",
-	"--force",
-	"--trace",
-	"--events",
-	"--artifacts",
-	"--workstations",
-	"--branch",
-	"--harness-version",
-	"--condition",
-	"--max-turns",
-	"--budget-usd",
-	"--evaluator",
-	"--objective-id",
-	"--no-repo-context",
-	"--json",
-	"-w",
-	"--workspace",
-	"--all",
-	"--organization",
-	"--header",
-	"--org",
-];
-
-const commandOptions: Record<string, string[]> = {
-	runner: ["--placement-config", "--routing-config"],
-	scheduler: ["--placement-config", "--routing-config"],
-	session: ["--session-transcript", "--lane-transcript"],
-	usage: ["--period", "--tedi", "--source", "--model"],
-	models: ["--provider"],
-	output: ["--kind", "--format", "--revision", "--sheet"],
-	connections: ["--stale"],
-	deck: ["--until"],
-	events: ["--yes"],
-	roles: ["--yes"],
-	tedi: ["--revisions"],
-	harness: ["--base"],
-	open: ["--print"],
-	skill: ["--compare", "--save"],
-	flow: ["--file", "--skill", "--params", "--title", "--watch", "--param"],
-	factory: [
-		"--goal",
-		"--owner",
-		"--cadence",
-		"--every-hours",
-		"--output",
-		"--output-kind",
-		"--template",
-		"--slug",
-		"--name",
-		"--max-proposals",
-		"--workspace-id",
-		"--dry-run",
-	],
-	agent: [
-		"--agent-key",
-		"--display-name",
-		"--agent-harness",
-		"--agent-harness-version",
-		"--model-provider",
-		"--model-id",
-		"--model-version",
-		"--no-handoff-reason",
-		"--zero-work-reason",
-		"--stale-before",
-		"--artifact-ref",
-		"--agent-scopes",
-	],
-	memory: ["--workspace", "--tedi", "-o", "--out"],
-	audit: auditOptionNames,
-	poppy: [
-		"--client-id",
-		"--key-file",
-		"--client-name",
-		"--company",
-		"--identity",
-		"--surface",
-		"--session",
-		"--method",
-		"--body",
-		"--text",
-		"--unsigned",
-		"--allow-internal",
-	],
-};
-
-/** Options only one command accepts, on top of {@link GLOBAL_OPTIONS}. */
-export function commandOptionNames(command: string): string[] {
-	return command === "work"
-		? workOptionNames()
-		: [...(commandOptions[command] ?? [])];
-}
+import { commandOptionNames, GLOBAL_OPTIONS } from "./option-definitions";
+import { finalizeCommandOptions } from "./finalize-command-options";
 
 function commentTextOnceError(): Error {
 	return new Error(
@@ -441,7 +302,7 @@ export function parseOptions(argv: string[]): {
 				options.updateCheck = true;
 				break;
 			case "--yes":
-				if (!commandOptions[command ?? ""]?.includes("--yes")) {
+				if (!commandOptionNames(command ?? "").includes("--yes")) {
 					throw unknownOptionError(command ?? "chat", arg, [
 						...GLOBAL_OPTIONS,
 						...commandOptionNames(command ?? "chat"),
@@ -627,106 +488,11 @@ export function parseOptions(argv: string[]): {
 		options.prompt = positional.join(" ");
 		options.positionals = positional;
 	}
-	const parsedCommand = command ?? "chat";
-	if (
-		options.staleAccounts &&
-		(parsedCommand !== "connections" || positional[0] !== "accounts")
-	) {
-		throw new Error("--stale is only valid with connections accounts");
-	}
-	if (
-		options.tediMemoryRevisions &&
-		(!commandOptionNames(parsedCommand).includes("--revisions") ||
-			positional[1] !== "memory")
-	) {
-		throw new Error("--revisions is only valid with tedi <slug|id> memory");
-	}
-	if (
-		parsedCommand !== "usage" &&
-		!(
-			parsedCommand === "apps" &&
-			options.usagePeriod !== undefined &&
-			[options.usageTedi, options.usageSource, options.usageModel].every(
-				(value) => value === undefined,
-			)
-		) &&
-		[
-			options.usagePeriod,
-			options.usageTedi,
-			options.usageSource,
-			options.usageModel,
-		].some((value) => value !== undefined)
-	) {
-		throw new Error(
-			"--period, --tedi, --source and --model are only valid with usage",
-		);
-	}
-	options.commandExplicit = Boolean(command);
-	if (
-		parsedCommand !== "code" &&
-		(options.codeMetadata || options.codeDestructiveApprovalReason)
-	) {
-		throw new Error(
-			"--meta and --approve-destructive are only valid with code",
-		);
-	}
-	// `--owner` is shared: the factory owner, or `work create`'s accountable owner.
-	if (parsedCommand === "work" && options.factoryOwner !== undefined) {
-		options.workOwner = options.factoryOwner;
-		delete options.factoryOwner;
-	}
-	if (parsedCommand !== "factory" && hasFactoryOptions(options)) {
-		throw new Error(
-			"--goal, --owner, --cadence, --every-hours, --output, --output-kind, --template, --slug, --name, --max-proposals, --workspace-id and --dry-run are only valid with factory",
-		);
-	}
-	if (parsedCommand !== "mcp" && options.mcpHeader) {
-		throw new Error("--header is only valid with mcp call");
-	}
-	if (
-		parsedCommand !== "update" &&
-		parsedCommand !== "threads" &&
-		(options.updateCheck || options.updateForce)
-	) {
-		throw new Error("--check and --force are only valid with update");
-	}
-	if (parsedCommand === "threads" && options.updateCheck) {
-		throw new Error("--check is only valid with update");
-	}
-	// The shared flow parser reads `--watch [seconds]`; for status it is the
-	// refresh interval.
-	if (parsedCommand === "status" && options.flowWatch !== undefined) {
-		const at = argv.indexOf("--watch");
-		const bare =
-			at >= 0 && (argv[at + 1] === undefined || argv[at + 1]?.startsWith("-"));
-		options.watchIntervalMs = bare ? 5_000 : options.flowWatch * 1000;
-		delete options.flowWatch;
-		if (options.followExplicit)
-			throw new Error(
-				"--watch cannot be combined with --follow, --no-follow or --once; status --watch already refreshes until Ctrl-C",
-			);
-	}
-	if (parsedCommand !== "help" && options.helpMap) {
-		throw new Error("--map is only valid with help");
-	}
-	if (options.delegationWorkItemId) {
-		if (!options.delegateToTediId) {
-			throw new Error("--work-item requires --delegate-to-tedi");
-		}
-		if (!looksLikeUuid(options.delegationWorkItemId)) {
-			throw new Error("--work-item requires a Work Item UUID");
-		}
-	}
-	if (options.verifyCommand !== undefined) {
-		const trimmed = options.verifyCommand.trim();
-		if (!trimmed) throw new Error("--verify requires a non-empty command");
-		if (trimmed.length > 500) {
-			throw new Error("--verify accepts at most 500 characters");
-		}
-		if (!options.delegateToTediId) {
-			throw new Error("--verify requires --delegate-to-tedi");
-		}
-		options.verifyCommand = trimmed;
-	}
+	const parsedCommand = finalizeCommandOptions(
+		command,
+		positional,
+		options,
+		argv,
+	);
 	return { command: parsedCommand, options };
 }

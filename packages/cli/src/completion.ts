@@ -1,6 +1,6 @@
 import { commandInventory } from "./command-help";
 import { findTopLevelCommand } from "./command-registry";
-import { commandOptionNames, GLOBAL_OPTIONS } from "./options";
+import { commandOptionNames, GLOBAL_OPTIONS } from "./option-definitions";
 
 const COMPLETION_SHELLS = ["bash", "zsh", "fish"] as const;
 type CompletionShell = (typeof COMPLETION_SHELLS)[number];
