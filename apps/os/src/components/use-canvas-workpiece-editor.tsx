@@ -10,7 +10,7 @@ import {
 import {
 	CanvasWorkpieceViewMenu,
 	canvasWorkpieceModeOptions,
-} from "@/components/canvas-workpiece-tabs";
+} from "@/components/canvas-workpiece-view-menu";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import {
 	canvasDocsSearchValue,

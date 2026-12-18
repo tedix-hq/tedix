@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { AppRuntimeExportFormat } from "@tedix/api-contract/schemas/os-app-runtime";
-import { CanvasWorkpieceExportMenu } from "@/components/canvas-workpiece-tabs";
+import { CanvasWorkpieceExportMenu } from "@/components/canvas-workpiece-export-menu";
 import {
 	type DriveSaveTarget,
 	saveExportToDrive,
