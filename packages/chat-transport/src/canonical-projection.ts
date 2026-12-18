@@ -157,17 +157,25 @@ export function createCanonicalProjectionWatcher<T>(
 			if (disposed) return;
 			if (started) return starting ?? Promise.resolve();
 			started = true;
-			starting = (async () => {
-				const release = await options.subscribe?.(() => {
+			const subscription = (async () =>
+				options.subscribe?.(() => {
 					if (!disposed) void run("hint");
-				});
-				if (disposed) {
-					release?.();
-					return;
-				}
-				unsubscribe = release ?? null;
-				await run("initial");
-			})();
+				}))();
+			starting = subscription.then(
+				async (release) => {
+					if (disposed) {
+						release?.();
+						return;
+					}
+					unsubscribe = release ?? null;
+					await run("initial");
+				},
+				(error) => {
+					started = false;
+					starting = null;
+					throw error;
+				},
+			);
 			return starting;
 		},
 		wake() {
