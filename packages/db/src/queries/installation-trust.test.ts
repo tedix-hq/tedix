@@ -84,7 +84,6 @@ describe("installation trust authority", () => {
 			{ target: "app" },
 			{ status: "draft" },
 			{ status: "archived" },
-			{ publishedAt: null },
 			{ publishedAt: "invalid" },
 			{ publishedBy: "" },
 		]) {
@@ -92,6 +91,16 @@ describe("installation trust authority", () => {
 			await insert(overrides);
 			expect(await getInstallationTrustPolicy(db)).toBeNull();
 		}
+	});
+
+	it("cannot grant installation trust without a publication timestamp", async () => {
+		const { db, insert } = fixture();
+		await expect(insert({ publishedAt: null })).rejects.toMatchObject({
+			cause: {
+				message: "NOT NULL constraint failed: policy_packs.published_at",
+			},
+		});
+		expect(await getInstallationTrustPolicy(db)).toBeNull();
 	});
 
 	it("follows the published revision without trusting organization lookalikes", async () => {

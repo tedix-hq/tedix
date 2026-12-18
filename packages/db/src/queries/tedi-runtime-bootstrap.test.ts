@@ -1,9 +1,7 @@
-import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { coreTable } from "../core-store/client";
-import { createDbQueryClient, type DbQueryClient } from "../query-client";
+import type { DbQueryClient } from "../query-client";
 import { tedis } from "../schema/tedis";
 import { organizations } from "../schema/organizations";
 import { tediSecrets } from "../schema/tedi-secrets";
@@ -11,9 +9,7 @@ import { apiKeys } from "../schema/api-keys";
 import { billingAccounts, billingPlanVersions } from "../schema/billing";
 import { policyPacks } from "../schema/control-plane";
 import { tediApprovalRequests } from "../schema/approvals";
-import { createD1Facade } from "../test/d1-facade";
-import { createPGliteFacade } from "../test/pglite-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { createMigratedStore } from "../test/migrated-stores";
 import {
 	getTediEmailIngressRouteBySlug,
 	getTediRuntimeRouteBySlug,
@@ -40,27 +36,15 @@ for (const store of ["d1", "postgres"] as const)
 		let db: DbQueryClient;
 		let close: () => void | Promise<void>;
 		beforeAll(async () => {
-			if (store === "d1") {
-				const sqlite = createMigratedSqlite();
-				db = createDbQueryClient(createD1Facade(sqlite));
-				close = () => sqlite.close();
-			} else {
-				const fixture = await createPGliteFacade();
-				db = fixture.db;
-				close = fixture.close;
-				for (const migration of readMigrationFiles({
-					migrationsFolder: fileURLToPath(
-						new URL("../../drizzle-pg", import.meta.url),
-					),
-				}))
-					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
-			}
+			const fixture = await createMigratedStore(store);
+			db = fixture.db;
+			close = fixture.close;
 			await db.run(sql`INSERT INTO ${coreTable(db, organizations)}(id,name,slug,descope_tenant_id,metadata)
    VALUES ('org','Org','org','tenant','{"browserEgress":{"mode":"strict"}}'),('other','Other','other',NULL,NULL)`);
-			await db.run(sql`INSERT INTO ${coreTable(db, policyPacks)}(id,name,slug,scope,status,version,definition) VALUES
-   ('v26','Default','system-default','system','active',26,'{"version":26}'),
-   ('v27','Default','system-default','system','active',27,'{"version":27}'),
-   ('v28','Draft','system-default','system','draft',28,'{"version":28}')`);
+			await db.run(sql`INSERT INTO ${coreTable(db, policyPacks)}(id,name,slug,scope,status,version,definition,published_at) VALUES
+   ('v26','Default','system-default','system','active',26,'{"version":26}',${at}),
+   ('v27','Default','system-default','system','active',27,'{"version":27}',${at}),
+   ('v28','Draft','system-default','system','draft',28,'{"version":28}',${at})`);
 			await db.run(sql`INSERT INTO ${coreTable(db, tedis)}(id,organization_id,name,slug,isolate_agent_id,status,runtime_kind,
    channels,repo_config,budgets,tool_policy,runtime_overrides,body_generation_id,body_generation_token_hash,body_generation_token_expires_at)
    VALUES ('tedi','org','Tedi','cto','body','active','agent','{"telegram":{"chatId":"42"}}',
