@@ -73,7 +73,13 @@ export interface Receipt {
 	processIdentity?: string;
 	t3Turn?: T3TurnReceipt;
 	usageTurns?: Array<{ marker: string; runId?: string }>;
-	usageRecovery?: { tries: number; retryAt: number; done?: boolean };
+	usageRecovery?: {
+		tries: number;
+		retryAt: number;
+		done?: boolean;
+		/** The server's permanent refusal; recovery stops. */
+		refused?: string;
+	};
 	tediTurn?: z.infer<typeof tediLaneTurnReceiptSchema>;
 	/**
 	 * The native turn in flight, or the one that just ended. A restart recovers

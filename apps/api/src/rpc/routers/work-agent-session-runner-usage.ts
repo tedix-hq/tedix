@@ -3,7 +3,7 @@ import { getExternalAgentPrincipal } from "@tedix/db/queries/external-agent-iden
 import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-reads";
 import { recordRecoveredRunnerUsage } from "@tedix/db/queries/work-items/expired-attempt-cost";
 import { attemptRunnerMetrics } from "../../services/attempt-runner-metrics";
-import { createError, ErrorCodes } from "../orpc";
+import { createError, createReasonedError, ErrorCodes } from "../orpc";
 import { requireBoardOwner, writeOs } from "./work-agent-session-layout";
 
 export const reconcileRunnerUsageProcedure =
@@ -13,18 +13,36 @@ export const reconcileRunnerUsageProcedure =
 			...input,
 			orgId,
 		});
-		const routing = attempt?.metadata.routing;
-		if (
-			!attempt?.finishedAt ||
-			attempt.executorType !== "external_agent" ||
-			attempt.externalSessionKey !== input.externalSessionKey ||
-			typeof attempt.metadata.machineReporterId !== "string" ||
-			!isRecord(routing) ||
-			(routing.executor !== "t3" && routing.executor !== "opencode")
-		)
-			throw createError(
+		if (!attempt)
+			throw createReasonedError(
 				ErrorCodes.NOT_FOUND,
-				"Stopped runner Attempt not found",
+				"attempt_not_found",
+				"Runner Attempt not found (attempt_not_found)",
+			);
+		// CONFLICT is retryable: an expired lease is stopped by a later sweep.
+		if (!attempt.finishedAt)
+			throw createReasonedError(
+				ErrorCodes.CONFLICT,
+				"attempt_not_stopped",
+				"Runner Attempt has not stopped yet (attempt_not_stopped)",
+			);
+		const routing = attempt.metadata.routing;
+		const executor = isRecord(routing) ? (routing.executor ?? null) : null;
+		const refusal =
+			attempt.executorType !== "external_agent"
+				? "not_external_agent"
+				: attempt.externalSessionKey !== input.externalSessionKey
+					? "session_mismatch"
+					: typeof attempt.metadata.machineReporterId !== "string"
+						? "no_machine_reporter"
+						: executor !== "t3" && executor !== "opencode"
+							? "executor_unsupported"
+							: undefined;
+		if (refusal)
+			throw createReasonedError(
+				ErrorCodes.PRECONDITION_FAILED,
+				refusal,
+				`Runner usage cannot be recovered for this Attempt (${refusal})`,
 			);
 		const principal = await getExternalAgentPrincipal(context.db, {
 			organizationId: orgId,
@@ -52,7 +70,7 @@ export const reconcileRunnerUsageProcedure =
 			{
 				...attempt.metadata,
 				runnerTelemetry: {
-					executor: routing.executor,
+					executor,
 					usage,
 					usageSamples: input.usageSamples,
 					...(isRecord(attempt.metadata.runnerTelemetry) &&

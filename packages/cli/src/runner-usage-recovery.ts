@@ -15,13 +15,24 @@ export function rememberUsageTurn(
 	else turns.push(turn);
 }
 
+function recoversUsage(executor: string, repo: string | undefined) {
+	return (
+		hostedAgentAdapters.has(executor) ||
+		(agentTraits(executor).providerFromModelPrefix && !!repo)
+	);
+}
+
+/** Mirrors the server's checks that a receipt can know locally. */
 export function canRecoverRunnerUsage(receipt: Receipt) {
 	const executor = receipt.session?.split(":")[0];
+	const admitted = receipt.routing?.executor;
 	return (
 		!!receipt.attemptId &&
 		!!executor &&
-		(hostedAgentAdapters.has(executor) ||
-			(agentTraits(executor).providerFromModelPrefix && !!receipt.repo)) &&
+		recoversUsage(executor, receipt.repo) &&
+		// The server checks the executor recorded at admission, not the session's.
+		typeof admitted === "string" &&
+		recoversUsage(admitted, receipt.repo) &&
 		!!(receipt.usageTurns?.length || receipt.t3Turn || receipt.nativeAgentTurn)
 	);
 }

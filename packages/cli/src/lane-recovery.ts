@@ -205,6 +205,7 @@ export function createLaneRecovery(
 		const previous = row.usageRecovery;
 		if (
 			previous?.done ||
+			previous?.refused ||
 			(previous?.retryAt ?? 0) > Date.now() ||
 			(previous?.tries ?? 0) >= 5 ||
 			!canRecoverRunnerUsage(row)
@@ -220,10 +221,16 @@ export function createLaneRecovery(
 				host.options.scope,
 			);
 		} catch (error) {
+			const message = String(error).slice(0, 300);
+			// Only an Attempt that has not stopped yet can succeed on a retry.
+			if (/\b(NOT_FOUND|PRECONDITION_FAILED|FORBIDDEN):/.test(message))
+				row.usageRecovery.refused = message;
 			host.log(
-				"runner-usage-recovery-deferred",
+				row.usageRecovery.refused
+					? "runner-usage-recovery-refused"
+					: "runner-usage-recovery-deferred",
 				row.itemId,
-				String(error).slice(0, 300),
+				message,
 			);
 		}
 		host.save(host.path({ id: row.itemId, version: row.version }), row);
