@@ -40,15 +40,6 @@ export function buildAppEditTools(
 					const { gadget, currentRevision } =
 						await osApi.osWorkspaces.gadgets.get(scope);
 					if (!currentRevision) throw new Error("App has no revision");
-					const { loadAppRuntimeCode } =
-						await import("@/lib/app-runtime-code-store");
-					const { code } = await loadAppRuntimeCode((knownFilesSha256) =>
-						osApi.osWorkspaces.gadgets.getCode({
-							...scope,
-							revisionId: currentRevision.id,
-							knownFilesSha256,
-						}),
-					);
 					const pending = await osApi.osWorkspaces.collaboration.list({
 						workspaceId,
 						documentType: "gadget",
@@ -64,6 +55,19 @@ export function buildAppEditTools(
 							"Review the existing app drafts before editing again",
 						);
 					const draft = drafts[0];
+					let files = draft?.content.files ?? null;
+					if (!draft) {
+						const { loadAppRuntimeCode } =
+							await import("@/lib/app-runtime-code-store");
+						const { code } = await loadAppRuntimeCode((knownFilesSha256) =>
+							osApi.osWorkspaces.gadgets.getCode({
+								...scope,
+								revisionId: currentRevision.id,
+								knownFilesSha256,
+							}),
+						);
+						files = code?.files ?? null;
+					}
 					return webMcpResult(
 						{
 							gadgetId: gadget.id,
@@ -75,7 +79,7 @@ export function buildAppEditTools(
 							proposalId: draft?.proposal.id,
 							sequence: draft?.proposal.sequence,
 							manifest: draft?.content.manifest ?? currentRevision.manifest,
-							files: draft?.content.files ?? code?.files ?? null,
+							files,
 						},
 						deepLink,
 					);

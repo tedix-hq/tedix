@@ -62,8 +62,23 @@ describe("workspace Home app editing", () => {
 		});
 		const tools = buildAppEditTools("workspace-1", "chat-1", async () => {});
 		const read = await tools[0]!.execute({ gadgetId: "app-1" });
-		expect(JSON.stringify(read)).toContain("Pending source");
-		expect(JSON.stringify(read)).toContain('"sequence":1');
+		expect(read.structuredContent).toEqual({
+			gadgetId: "app-1",
+			name: "Evaluations",
+			status: "active",
+			revision: 2,
+			revisionId: "rev-2",
+			proposalId: "draft-1",
+			sequence: 1,
+			manifest: {
+				entry: "tedix:runtime/v1",
+				capabilities: [],
+				config: { version: 1 },
+			},
+			files: { "client.js": "Pending source", "server.js": "server" },
+			deepLink: "/workspace/workspace-1",
+		});
+		expect(api.getCode).not.toHaveBeenCalled();
 		await tools[1]!.execute({
 			gadgetId: "app-1",
 			expectedRevisionId: "rev-2",
