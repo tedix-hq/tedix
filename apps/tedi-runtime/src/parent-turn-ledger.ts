@@ -513,11 +513,12 @@ export const parentTurnLedger = {
 	/** Scheduled redrive of the ledger outbox; reschedules while non-empty. */
 	async redriveLedgerOutbox(this: RuntimeParentTurnsHost): Promise<void> {
 		if (await this.eventOutbox.redrive()) {
+			// An idempotent schedule would reuse the running job, which is about to be deleted.
 			await this.schedule(
 				LEDGER_OUTBOX_REDRIVE_SECONDS,
 				"redriveLedgerOutbox",
 				{},
-				{ idempotent: true, retry: { maxAttempts: 3 } },
+				{ idempotent: false, retry: { maxAttempts: 3 } },
 			);
 		}
 	},
