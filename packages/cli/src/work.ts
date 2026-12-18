@@ -252,6 +252,7 @@ export interface WorkContext {
 	signal?: AbortSignal;
 	color: ColorMode;
 	json: boolean;
+	onJsonSuccess?: (value: unknown) => void;
 	workspace: string;
 	/** Resolved credential source (`stored-login:*`, `external-agent:*`, ...). */
 	authSource?: string;

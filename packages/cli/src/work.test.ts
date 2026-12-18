@@ -2417,6 +2417,24 @@ describe("work run command lifecycle", () => {
 		);
 	}
 
+	test.each([0, 7])(
+		"JSON output is one result for command exit %i",
+		async (exitCode) => {
+			const fixture = commandFixture(`process.exit(${exitCode})`);
+			if (exitCode === 0 && process.platform !== "win32")
+				fixture.ctx.work.command = ["true"];
+			fixture.ctx.json = true;
+			const result = await capture(`run ${ITEM}`, fixture.ctx);
+			expect(result.code).toBe(exitCode);
+			expect(JSON.parse(result.out.join("\n"))).toEqual({
+				start: { attempt: { id: ATTEMPT, expiresAt: expect.any(String) } },
+				settlement: { id: ITEM },
+				...(exitCode === 0 ? { completion: { id: ITEM } } : {}),
+				exitCode,
+			});
+		},
+	);
+
 	test("work run cannot settle or remove a replacement Attempt after the local cache changes", async () => {
 		const fixture = commandFixture("await Bun.sleep(50)");
 		const store = fixture.attemptStore;
@@ -2478,9 +2496,7 @@ describe("work run command lifecycle", () => {
 		);
 		const result = await capture(`run ${ITEM}`, fixture.ctx);
 		expect(result.code).toBe(WORK_EXIT_FAIL);
-		const failures = result.out.filter((line) => line.includes('"error"'));
-		expect(failures).toHaveLength(1);
-		const body = JSON.parse(failures[0]!);
+		const body = JSON.parse(result.out.join("\n"));
 		expect(body.reason).toBe("lease_lost");
 		expect(body.nextCommands).toContain(`tedix work context ${ITEM}`);
 		expect(body.nextCommands).toContain(`tedix work start ${ITEM}`);

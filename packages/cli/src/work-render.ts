@@ -65,8 +65,10 @@ export function ok(
 	value: unknown,
 	render: () => void,
 ): number {
-	if (ctx.json) console.log(JSON.stringify(value));
-	else render();
+	if (ctx.json) {
+		if (ctx.onJsonSuccess) ctx.onJsonSuccess(value);
+		else console.log(JSON.stringify(value));
+	} else render();
 	return 0;
 }
 

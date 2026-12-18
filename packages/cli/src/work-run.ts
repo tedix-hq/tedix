@@ -15,8 +15,13 @@ export async function workRun(ctx: WorkContext, id: string): Promise<number> {
 	if (!id || !argv?.[0])
 		throw new Error("work run requires <id> -- <command> [args...]");
 	id = await resolveWorkItemId(ctx, id);
+	const results: unknown[] = [];
+	const startContext = ctx.json
+		? { ...ctx, onJsonSuccess: (value: unknown) => results.push(value) }
+		: ctx;
+	nativeCommands.set(startContext, nativeCommands.get(ctx)!);
 	let expiresAt = NaN;
-	const started = await workStart(ctx, id, (attempt) => {
+	const started = await workStart(startContext, id, (attempt) => {
 		expiresAt =
 			typeof attempt.expiresAt === "string"
 				? Date.parse(attempt.expiresAt)
@@ -108,7 +113,7 @@ export async function workRun(ctx: WorkContext, id: string): Promise<number> {
 				loseLease("Attempt has no confirmed future lease");
 			} else {
 				child = spawn(argv[0], argv.slice(1), {
-					stdio: "inherit",
+					stdio: ctx.json ? ["inherit", 2, "inherit"] : "inherit",
 					detached: process.platform !== "win32",
 				});
 				const result = await new Promise<{ code: number; reason: string }>(
@@ -154,7 +159,7 @@ export async function workRun(ctx: WorkContext, id: string): Promise<number> {
 			? "succeeded"
 			: "failed";
 	const settlementContext: WorkContext = {
-		...ctx,
+		...startContext,
 		// Cancellation must still reach the server after the command was aborted.
 		signal: undefined,
 		work: {
@@ -170,8 +175,17 @@ export async function workRun(ctx: WorkContext, id: string): Promise<number> {
 	nativeCommands.set(settlementContext, nativeCommands.get(ctx)!);
 	const settled = await workSettle(settlementContext, id, attemptId);
 	if (settled) return settled;
-	if (interrupted) return 130;
-	if (exitCode !== 0) return exitCode;
-	resetDeadline();
-	return workComplete(settlementContext, id);
+	if (!interrupted && exitCode === 0) {
+		resetDeadline();
+		const completed = await workComplete(settlementContext, id);
+		if (completed) return completed;
+	}
+	const code = interrupted ? 130 : exitCode;
+	if (ctx.json) {
+		const [start, settlement, completion] = results;
+		console.log(
+			JSON.stringify({ start, settlement, completion, exitCode: code }),
+		);
+	}
+	return code;
 }
