@@ -462,17 +462,26 @@ export class AdapterRegistry {
 			error?: string;
 		}>
 	> {
-		const results = await Promise.all(
+		return Promise.all(
 			Array.from(this.adapters.values()).map(async (adapter) => {
-				const health = await adapter.healthCheck(ctx);
-				return {
-					adapter: adapter.name,
-					...health,
-				};
+				try {
+					const health = await adapter.healthCheck(ctx);
+					return { adapter: adapter.name, ...health };
+				} catch (error) {
+					console.error({
+						component: "api.adapter-registry",
+						event: "adapter_health_check_failed",
+						adapter: adapter.name,
+						exception: safeExceptionTopology(error),
+					});
+					return {
+						adapter: adapter.name,
+						healthy: false,
+						error: "Health check failed",
+					};
+				}
 			}),
 		);
-
-		return results;
 	}
 
 	// =========================================================================

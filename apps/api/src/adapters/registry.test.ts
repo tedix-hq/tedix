@@ -167,3 +167,59 @@ describe("AdapterRegistry secret hydration diagnostics", () => {
 		},
 	);
 });
+describe("AdapterRegistry health checks", () => {
+	afterEach(() => vi.restoreAllMocks());
+
+	it("returns a row for every adapter when one health check throws", async () => {
+		mocks.getEnabledAdapters.mockResolvedValueOnce([
+			{
+				id: "internal",
+				adapterType: "internal",
+				config: { endpoint: "/health" },
+			},
+			{
+				id: "custom",
+				adapterType: "custom",
+				config: { baseUrl: "https://example.test" },
+			},
+		]);
+		mocks.getBindingsBatch.mockResolvedValueOnce(new Map());
+		mocks.getUniqueSecretIds.mockReturnValueOnce({
+			appSecretIds: [],
+			orgSecretIds: [],
+		});
+		const registry = new AdapterRegistry({} as never, {
+			SECRETS_MASTER_KEY: "test-master-key",
+		});
+		await registry.loadAdaptersForApp("app-test");
+		vi.spyOn(
+			registry.getAdapterById("internal")!,
+			"healthCheck",
+		).mockRejectedValue(
+			new Error(PRIVATE_TEXT, { cause: new TypeError(PRIVATE_ID) }),
+		);
+		vi.spyOn(
+			registry.getAdapterById("custom")!,
+			"healthCheck",
+		).mockResolvedValue({
+			healthy: true,
+			latencyMs: 12,
+		});
+		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+		await expect(registry.checkHealth({ env: {} })).resolves.toEqual([
+			{ adapter: "internal", healthy: false, error: "Health check failed" },
+			{ adapter: "custom", healthy: true, latencyMs: 12 },
+		]);
+		expect(logged.mock.calls).toEqual([
+			[
+				{
+					component: "api.adapter-registry",
+					event: "adapter_health_check_failed",
+					adapter: "internal",
+					exception: { type: "Error", cause: { type: "TypeError" } },
+				},
+			],
+		]);
+	});
+});
