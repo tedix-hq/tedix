@@ -37,7 +37,7 @@ function workspaceConnectionContext(
 	}
 	return documentType === "gadget"
 		? "Connect an app, then attach the resources this workspace needs. This workspace app can use them only with the required permissions and approvals."
-		: "This document does not access connected apps itself. Workers need the required permissions to read its sources or update it.";
+		: "This document does not access connected apps itself. Tedis need the required permissions to read its sources or update it.";
 }
 
 /**
