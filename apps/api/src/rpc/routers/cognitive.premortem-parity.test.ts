@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
 	getSkillEntry: vi.fn(),
 	updateSkillEntry: vi.fn(),
 	computeSkillPromotionBlockers: vi.fn(),
+	markRowsRead: vi.fn(),
 	deleteSkillSchedule: vi.fn(),
 	getSkillSchedule: vi.fn(),
 	upsertSkillSchedule: vi.fn(),
@@ -44,6 +45,11 @@ vi.mock(
 		computeSkillPromotionBlockers: mocks.computeSkillPromotionBlockers,
 	}),
 );
+
+vi.mock("@tedix/db/queries/read-marks", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/read-marks")>()),
+	markRowsRead: mocks.markRowsRead,
+}));
 
 vi.mock("@tedix/db/queries/skill-schedules", async (importOriginal) => ({
 	...(await importOriginal<
@@ -350,7 +356,7 @@ capabilities:
 		expect(mocks.updateSkillEntry).not.toHaveBeenCalled();
 	});
 
-	it("returns a conflict with the codes for promotion blockers", async () => {
+	it("returns a conflict with the blocker codes and leaves the read mark unchanged", async () => {
 		mocks.getSkillEntry.mockResolvedValue(
 			skillFixture({ tediId: null, lifecycleState: "active" }),
 		);
@@ -374,6 +380,7 @@ capabilities:
 			},
 		});
 		expect(mocks.updateSkillEntry).not.toHaveBeenCalled();
+		expect(mocks.markRowsRead).not.toHaveBeenCalled();
 	});
 
 	it("returns a conflict for a workflow improvement proposal", async () => {
@@ -412,6 +419,12 @@ capabilities:
 		} as BaseContext);
 		const result = await client.promote({ id: "skill-1", dryRun: false });
 		expect(result.applied).toBe(true);
+		expect(mocks.markRowsRead).toHaveBeenCalledWith(
+			expect.anything(),
+			ORG_ID,
+			"skill",
+			["skill-1"],
+		);
 		expect(
 			result.changes.some((change) => change.code === "SKILL_SCHEDULE_INVALID"),
 		).toBe(false);

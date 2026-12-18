@@ -82,7 +82,6 @@ export const skillsPromote = authedSkills.promote
 				entry: null,
 			};
 		}
-		await markRowsRead(context.db, orgId, "skill", [existing.id]);
 		if (existing.tags?.includes(WORKFLOW_IMPROVEMENT_TAG)) {
 			throw createError(
 				ErrorCodes.CONFLICT,
@@ -105,6 +104,7 @@ export const skillsPromote = authedSkills.promote
 			);
 		}
 
+		await markRowsRead(context.db, orgId, "skill", [existing.id]);
 		if (Object.keys(patch).length === 0) {
 			return {
 				id: existing.id,
