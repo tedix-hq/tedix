@@ -327,8 +327,6 @@ export async function routeByHostname({
 			} else {
 				log.warn("Failed to resolve tedi for user", {
 					event: "router.user_tedi_unresolved",
-					userId,
-					organizationId: app.organizationId,
 				});
 			}
 		} else if (

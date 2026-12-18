@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { resolvePrimaryTedi } from "./mcp-request-tedis";
+import { UPSTREAM_ATTEMPT_TIMEOUT_MS } from "./upstream";
 
 const { list, getApiClient } = vi.hoisted(() => {
 	const list = vi.fn();
@@ -41,6 +42,70 @@ describe("resolvePrimaryTedi", () => {
 		).resolves.toBe("tedi-own");
 		expect(list).toHaveBeenCalledTimes(2);
 	});
+
+	it("returns null within the step budget when a later roster page hangs", async () => {
+		list.mockReset();
+		list
+			.mockResolvedValueOnce({
+				data: [{ id: "shared", scope: "organization", status: "active" }],
+				pagination: { hasMore: true },
+			})
+			.mockReturnValueOnce(new Promise(() => {}));
+
+		vi.useFakeTimers();
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			const resolution = resolvePrimaryTedi(env, "user-hung", "org-hung");
+			await vi.advanceTimersByTimeAsync(UPSTREAM_ATTEMPT_TIMEOUT_MS);
+			await expect(resolution).resolves.toBeNull();
+			expect(list).toHaveBeenCalledTimes(2);
+			const warning = JSON.stringify(warn.mock.calls);
+			expect(warning).toContain("router.primary_tedi_resolution_failed");
+			expect(warning).not.toMatch(/user-hung|org-hung/);
+		} finally {
+			warn.mockRestore();
+			error.mockRestore();
+			vi.useRealTimers();
+		}
+	});
+
+	it("stops at the page limit without using a fallback from a partial roster", async () => {
+		list.mockReset();
+		list.mockImplementation(async ({ offset }: { offset: number }) => ({
+			data: [{ id: "shared", scope: "organization", status: "active" }],
+			pagination: { hasMore: offset < 10 },
+		}));
+
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			await expect(
+				resolvePrimaryTedi(env, "user-capped", "org-capped"),
+			).resolves.toBeNull();
+			expect(list).toHaveBeenCalledTimes(10);
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	it("logs a roster miss without identifying the caller or organization", async () => {
+		list.mockReset();
+		list.mockResolvedValue({ data: [] });
+
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			await expect(
+				resolvePrimaryTedi(env, "user-missing", "org-missing"),
+			).resolves.toBeNull();
+			const warning = JSON.stringify(warn.mock.calls);
+			expect(warning).toContain("router.primary_tedi_not_found");
+			expect(warning).toContain('"tediCount":0');
+			expect(warning).not.toMatch(/user-missing|org-missing/);
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
 	it("evicts the oldest user after 200 resolutions within the cache lifetime", async () => {
 		list.mockReset();
 		list.mockResolvedValue({

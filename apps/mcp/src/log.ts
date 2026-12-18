@@ -132,6 +132,8 @@ export type McpLogFields = {
 	/** Serialized cache payload size, without the payload itself. */
 	appCount: number;
 	payloadBytes: number;
+	/** Number of tedis scanned during a primary tedi roster lookup. */
+	tediCount: number;
 	/** Counts from a cache purge. */
 	r2Deleted: number;
 	localEntries: number;
