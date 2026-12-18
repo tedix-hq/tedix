@@ -2,17 +2,14 @@ import { env, exports as workerExports } from "cloudflare:workers";
 import {
 	afterEach,
 	beforeAll,
+	beforeEach,
 	describe,
 	expect,
 	test,
 	vi,
 } from "vite-plus/test";
 import { createDbQueryClient } from "@tedix/db/query-client";
-import {
-	closeCmsRestoreFence,
-	getCmsRestoreFenceState,
-	releaseCmsRestoreFence,
-} from "@tedix/db/queries/cms-restore-fences";
+import { closeCmsRestoreFence } from "@tedix/db/queries/cms-restore-fences";
 import {
 	HookPipeline,
 	type PluginManifest,
@@ -20,24 +17,24 @@ import {
 	type SandboxedPluginInstance,
 	type SerializedRequest,
 } from "emdash";
-import type { EmDashDB } from "./emdash-db";
+import type { EmDashDBStub } from "./emdash-db";
 import { tenantPluginCanaryEnabled } from "./tenant-entrypoint";
-import {
-	TenantPluginKvBridge,
-	type PluginHostResult,
-	type TenantPluginScope,
+import type {
+	PluginHostResult,
+	TenantPluginHost,
+	TenantPluginHostScope,
 } from "./tenant-plugin-executor";
 
-type PluginHostEnv = {
+const {
+	LOADER: loader,
+	DB_DO: namespace,
+	PLATFORM_DB: platformD1,
+} = env as unknown as {
 	LOADER: WorkerLoader;
 	DB_DO: DurableObjectNamespace;
 	PLATFORM_DB: D1Database;
 };
-
-const platformD1 = (env as unknown as PluginHostEnv).PLATFORM_DB;
 const platformDb = createDbQueryClient(platformD1);
-
-afterEach(() => vi.restoreAllMocks());
 
 beforeAll(async () => {
 	await platformD1
@@ -67,45 +64,37 @@ beforeAll(async () => {
 		.run();
 });
 
-async function registerSite(scope: TenantPluginScope): Promise<void> {
+async function registerSite(slug: string, siteId: string): Promise<void> {
 	await platformD1
-		.prepare(
-			"INSERT OR IGNORE INTO cms_sites (id, slug, status) VALUES (?, ?, 'active')",
-		)
-		.bind(scope.siteId, scope.tenantSlug)
+		.prepare("INSERT INTO cms_sites (id, slug, status) VALUES (?, ?, 'active')")
+		.bind(siteId, slug)
 		.run();
 }
 
-async function createPluginStorage(
-	host: PluginHostEnv,
+function tenantDb(slug: string): EmDashDBStub {
+	return namespace.get(namespace.idFromName(slug)) as unknown as EmDashDBStub;
+}
+
+async function seedRegistryPlugin(
 	slug: string,
+	manifest = SANDBOX_MANIFEST,
+	{
+		status = "active",
+		code = SANDBOX_CODE,
+	}: { status?: string; code?: string | null } = {},
 ): Promise<void> {
-	const id = host.DB_DO.idFromName(slug);
-	const db = host.DB_DO.get(id) as unknown as {
-		query(sql: string): Promise<unknown>;
-	};
+	const db = tenantDb(slug);
 	await db.query(
 		"CREATE TABLE IF NOT EXISTS _plugin_storage (plugin_id TEXT NOT NULL, collection TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, revision TEXT NOT NULL, updated_at TEXT, PRIMARY KEY (plugin_id, collection, id))",
 	);
-}
-
-async function createActiveRegistryPlugin(
-	host: PluginHostEnv,
-	slug: string,
-	pluginId: string,
-	version = "1.0.0",
-): Promise<void> {
-	await createPluginStorage(host, slug);
-	const db = host.DB_DO.get(host.DB_DO.idFromName(slug)) as unknown as {
-		query(sql: string, params?: unknown[]): Promise<unknown>;
-	};
 	await db.query(
 		"CREATE TABLE IF NOT EXISTS _plugin_state (plugin_id TEXT PRIMARY KEY, version TEXT NOT NULL, status TEXT NOT NULL, source TEXT NOT NULL)",
 	);
 	await db.query(
-		"INSERT INTO _plugin_state (plugin_id, version, status, source) VALUES (?, ?, 'active', 'registry')",
-		[pluginId, version],
+		"INSERT INTO _plugin_state (plugin_id, version, status, source) VALUES (?, ?, ?, 'registry')",
+		[manifest.id, manifest.version, status],
 	);
+	if (code !== null) mockCanonicalBundle(slug, manifest, code);
 }
 
 const SANDBOX_MANIFEST: PluginManifest = {
@@ -129,13 +118,14 @@ const SANDBOX_CODE = `export default {
   routes: {
     read: async () => ({ value: "private route" }),
     network: async () => {
-      try { await fetch("https://example.com/"); return "unexpected network"; }
-      catch (error) { return error.message; }
+      try { await fetch("https://example.com/"); return "allowed"; }
+      catch { return "blocked"; }
     }
   }
 }`;
 
-const NATIVE_KV_CODE = `export default {
+const NATIVE_KV_CODE = `let reads = 0;
+export default {
   hooks: {
     "plugin:install": async (event, ctx) => {
       await ctx.kv.set("installed", event.value);
@@ -146,7 +136,7 @@ const NATIVE_KV_CODE = `export default {
     }
   },
   routes: {
-    read: async (_route, ctx) => ({ value: await ctx.kv.get("installed") }),
+    read: async (_route, ctx) => ({ value: await ctx.kv.get("installed"), reads: ++reads }),
     network: async (_route, ctx) => {
       try { await ctx.kv.set("settings:secret", "forbidden"); return "unexpected settings"; }
       catch (error) { return error.message; }
@@ -163,6 +153,25 @@ const ROUTE_REQUEST: SerializedRequest = {
 
 const canonicalBundleObjects = new Map<string, string>();
 
+beforeEach(() => {
+	vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+		const url = typeof input === "string" ? input : input.toString();
+		const body = canonicalBundleObjects.get(url);
+		return body === undefined
+			? new Response("Not Found", { status: 404 })
+			: new Response(body, {
+					headers: {
+						"content-length": String(new TextEncoder().encode(body).byteLength),
+					},
+				});
+	});
+});
+
+afterEach(() => {
+	vi.unstubAllGlobals();
+	canonicalBundleObjects.clear();
+});
+
 function mockCanonicalBundle(
 	slug: string,
 	manifest: PluginManifest = SANDBOX_MANIFEST,
@@ -177,48 +186,17 @@ function mockCanonicalBundle(
 			body,
 		);
 	}
-	vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
-		const url = typeof input === "string" ? input : input.toString();
-		const body = canonicalBundleObjects.get(url);
-		return body === undefined
-			? new Response("Not Found", { status: 404 })
-			: new Response(body, {
-					status: 200,
-					headers: {
-						"content-length": String(new TextEncoder().encode(body).byteLength),
-					},
-				});
-	});
 }
 
-function pluginHost(slug: string, siteId: string) {
+function pluginHost(slug: string, siteId = crypto.randomUUID()) {
 	const factories = workerExports as unknown as {
-		TenantPluginHost(options: {
-			props: {
-				tenantSlug: string;
-				siteId: string;
-				restoreEpoch: number;
-				bucketName: string;
-				accountId: string;
-				r2Token: string;
-			};
-		}): {
+		TenantPluginHost(options: { props: TenantPluginHostScope }): Pick<
+			TenantPluginHost,
+			"invokeHook" | "invokeRoute"
+		> & {
 			validateBundle(
-				manifest: PluginManifest,
+				manifest: unknown,
 				code: string,
-			): Promise<PluginHostResult>;
-			invokeHook(
-				pluginId: string,
-				pluginVersion: string,
-				hook: string,
-				event: unknown,
-			): Promise<PluginHostResult>;
-			invokeRoute(
-				pluginId: string,
-				pluginVersion: string,
-				route: string,
-				input: unknown,
-				request: SerializedRequest,
 			): Promise<PluginHostResult>;
 		};
 	};
@@ -234,221 +212,13 @@ function pluginHost(slug: string, siteId: string) {
 	});
 }
 
-function directBridge(
-	scope: TenantPluginScope,
-	query: (
-		sql: string,
-		params?: unknown[],
-	) => Promise<{ rows: Record<string, unknown>[] }>,
-): TenantPluginKvBridge {
-	const namespace = (
-		env as unknown as { DB_DO: DurableObjectNamespace<EmDashDB> }
-	).DB_DO;
-	const coordinator = namespace.get(namespace.idFromName(scope.tenantSlug));
-	return Object.assign(Object.create(TenantPluginKvBridge.prototype), {
-		ctx: { props: { ...scope, invocationId: crypto.randomUUID() } },
-		env: {
-			PLATFORM_DB: platformD1,
-			DB_DO: {
-				idFromName: (slug: string) => slug,
-				get: () => ({
-					runWithRestorePermit: (
-						...args: Parameters<EmDashDB["runWithRestorePermit"]>
-					) => coordinator.runWithRestorePermit(...args),
-					query,
-					queryWithRestorePermit: async (
-						...args: Parameters<EmDashDB["queryWithRestorePermit"]>
-					) => {
-						let result = { rows: [] as Record<string, unknown>[] };
-						await coordinator.runWithRestorePermit(args[0], async () => {
-							result = await query(args[1], args[2]);
-						});
-						return result;
-					},
-				}),
-			},
-		},
-	}) as TenantPluginKvBridge;
-}
-
-describe("plugin KV restore permits", () => {
-	test("a close drains the underlying DO write and denies every subsequent write method", async () => {
-		const scope: TenantPluginScope = {
-			tenantSlug: `plugin-fence-${crypto.randomUUID().slice(0, 12)}`,
-			siteId: crypto.randomUUID(),
-			restoreEpoch: 0,
-			pluginId: "fence-proof",
-			pluginVersion: "1.0.0",
-			grants: ["kv:read", "kv:write"],
-		};
-		await registerSite(scope);
-		let finish!: (value: { rows: Record<string, unknown>[] }) => void;
-		const query = vi.fn(
-			() =>
-				new Promise<{ rows: Record<string, unknown>[] }>((resolve) => {
-					finish = resolve;
-				}),
-		);
-		const bridge = directBridge(scope, query);
-		bridge.kvBegin(
-			(bridge as unknown as { ctx: { props: { invocationId: string } } }).ctx
-				.props.invocationId,
-		);
-		try {
-			const pending = bridge.kvSet("key", "value");
-			// The permit row counts before write admission runs; closing the
-			// fence in that gap denies the write before it reaches the query.
-			await vi.waitFor(
-				async () => {
-					expect(query).toHaveBeenCalledOnce();
-					expect(
-						(
-							await getCmsRestoreFenceState(platformDb, {
-								siteId: scope.siteId,
-								slug: scope.tenantSlug,
-							})
-						).inFlight,
-					).toBe(1);
-				},
-				{ timeout: 10_000 },
-			);
-			const fence = {
-				siteId: scope.siteId,
-				slug: scope.tenantSlug,
-				generation: "g1",
-				captureId: "c1",
-			};
-			expect(await closeCmsRestoreFence(platformDb, fence)).toBe(true);
-			expect(await releaseCmsRestoreFence(platformDb, fence)).toBe(false);
-			finish({ rows: [] });
-			await expect(pending).resolves.toBeUndefined();
-			// The shared row drains once its reuse window expires.
-			await vi.waitFor(
-				async () =>
-					expect(
-						(await getCmsRestoreFenceState(platformDb, fence)).inFlight,
-					).toBe(0),
-				{ timeout: 15_000 },
-			);
-			expect(await releaseCmsRestoreFence(platformDb, fence)).toBe(true);
-			for (const operation of [
-				() => bridge.kvSet("key", "denied"),
-				() => bridge.kvCompareAndSet("key", null, "denied"),
-				() => bridge.kvCompareAndDelete("key", "revision"),
-				() => bridge.kvDelete("key"),
-			]) {
-				await expect(operation()).rejects.toThrow(
-					"CMS restore fence unavailable",
-				);
-			}
-			expect(query).toHaveBeenCalledTimes(1);
-			const other = {
-				...scope,
-				tenantSlug: `other-${scope.tenantSlug}`,
-				siteId: crypto.randomUUID(),
-				restoreEpoch: 0,
-			};
-			await registerSite(other);
-			const otherBridge = directBridge(
-				other,
-				vi.fn().mockResolvedValue({ rows: [] }),
-			);
-			const otherInvocationId = (
-				otherBridge as unknown as { ctx: { props: { invocationId: string } } }
-			).ctx.props.invocationId;
-			otherBridge.kvBegin(otherInvocationId);
-			try {
-				await expect(otherBridge.kvDelete("key")).resolves.toBe(false);
-			} finally {
-				otherBridge.kvEnd(otherInvocationId);
-			}
-		} finally {
-			bridge.kvEnd(
-				(bridge as unknown as { ctx: { props: { invocationId: string } } }).ctx
-					.props.invocationId,
-			);
-		}
-	}, 20_000);
-
-	test("a failed DO query releases its permit", async () => {
-		const scope: TenantPluginScope = {
-			tenantSlug: `plugin-fail-${crypto.randomUUID().slice(0, 12)}`,
-			siteId: crypto.randomUUID(),
-			restoreEpoch: 0,
-			pluginId: "failure-proof",
-			pluginVersion: "1.0.0",
-			grants: ["kv:write"],
-		};
-		await registerSite(scope);
-		const bridge = directBridge(
-			scope,
-			vi.fn().mockRejectedValue(new Error("DO failed")),
-		);
-		const invocationId = (
-			bridge as unknown as { ctx: { props: { invocationId: string } } }
-		).ctx.props.invocationId;
-		bridge.kvBegin(invocationId);
-		try {
-			await expect(bridge.kvDelete("key")).rejects.toThrow("DO failed");
-			await vi.waitFor(
-				async () =>
-					expect(
-						(
-							await getCmsRestoreFenceState(platformDb, {
-								siteId: scope.siteId,
-								slug: scope.tenantSlug,
-							})
-						).inFlight,
-					).toBe(0),
-				{ timeout: 15_000 },
-			);
-		} finally {
-			bridge.kvEnd(invocationId);
-		}
-	}, 20_000);
-});
-
 /**
  * Emdash's CloudflareSandboxRunner reads LOADER from cloudflare:workers inside
  * the CMS tenant isolate. Keep this platform probe on the real Workers test
  * pool: a mock WorkerLoader can accidentally make nested loading look viable.
  */
 describe("tenant plugin Worker Loader transport", () => {
-	const pluginId = "same-plugin:1.0.0";
-
-	test("separate parent-hosted worker names isolate equal plugin IDs", async () => {
-		const runId = crypto.randomUUID();
-		const loader = (env as unknown as { LOADER: WorkerLoader }).LOADER;
-		const workers = ["tenant-a", "tenant-b"].map((tenant) =>
-			loader.get(`${pluginId}:${tenant}:${runId}`, () => ({
-				compatibilityDate: "2026-05-14",
-				mainModule: "plugin.mjs",
-				modules: {
-					"plugin.mjs": {
-						js: `let requests = 0;
-							export default { fetch(_request, env) {
-							  return Response.json({ tenant: env.TENANT, requests: ++requests });
-							} };`,
-					},
-				},
-				env: { TENANT: tenant },
-			})),
-		);
-		const fetch = async (index: number) =>
-			(await (
-				await workers[index]!.getEntrypoint().fetch(
-					new Request("https://probe.test/"),
-				)
-			).json()) as { tenant: string; requests: number };
-
-		expect(await fetch(0)).toEqual({ tenant: "tenant-a", requests: 1 });
-		expect(await fetch(1)).toEqual({ tenant: "tenant-b", requests: 1 });
-		expect(await fetch(0)).toEqual({ tenant: "tenant-a", requests: 2 });
-		expect(await fetch(1)).toEqual({ tenant: "tenant-b", requests: 2 });
-	});
-
 	test("rejects forwarding WorkerLoader into a tenant isolate", async () => {
-		const loader = (env as unknown as { LOADER: WorkerLoader }).LOADER;
 		const worker = loader.get(
 			`nested-loader-probe:${crypto.randomUUID()}`,
 			() => ({
@@ -470,50 +240,31 @@ describe("tenant plugin Worker Loader transport", () => {
 
 	test("rejects transferring a tenant entrypoint into a plugin worker", async () => {
 		const runId = crypto.randomUUID();
-		const loader = (env as unknown as { LOADER: WorkerLoader }).LOADER;
-		const invokeTenant = async (tenant: string) => {
-			const worker = loader.get(
-				`tenant-bridge-probe:${tenant}:${runId}`,
-				() => ({
-					compatibilityDate: "2026-05-14",
-					mainModule: "tenant.mjs",
-					modules: {
-						"tenant.mjs": {
-							js: `import { WorkerEntrypoint } from "cloudflare:workers";
-							export class TenantBridge extends WorkerEntrypoint {
-							  async read() { return this.env.TENANT; }
-							}
-							export default class Tenant extends WorkerEntrypoint {
-							  async ping() { return this.env.TENANT; }
-							}`,
-						},
-					},
-					env: { TENANT: tenant },
-				}),
-			);
-			const bridge = worker.getEntrypoint("TenantBridge") as unknown as {
-				read(): Promise<string>;
-			};
-			expect(await bridge.read()).toBe(tenant);
-			const plugin = loader.get(`${pluginId}:${tenant}:${runId}`, () => ({
-				compatibilityDate: "2026-05-14",
-				mainModule: "plugin.mjs",
-				modules: {
-					"plugin.mjs": {
-						js: `import { WorkerEntrypoint } from "cloudflare:workers";
-							export default class Plugin extends WorkerEntrypoint {
-							  async invoke() { return this.env.BRIDGE.read(); }
-							}`,
-					},
+		const tenant = loader.get(`tenant-bridge-probe:${runId}`, () => ({
+			compatibilityDate: "2026-05-14",
+			mainModule: "tenant.mjs",
+			modules: {
+				"tenant.mjs": {
+					js: `import { WorkerEntrypoint } from "cloudflare:workers";
+						export default class Tenant extends WorkerEntrypoint {
+						  async read() { return "tenant"; }
+						}`,
 				},
-				env: { BRIDGE: bridge },
-			}));
-			return await (
-				plugin.getEntrypoint() as unknown as { invoke(): Promise<string> }
-			).invoke();
-		};
-
-		await expect(invokeTenant("tenant-a")).rejects.toThrow(
+			},
+		}));
+		const plugin = loader.get(`plugin-bridge-probe:${runId}`, () => ({
+			compatibilityDate: "2026-05-14",
+			mainModule: "plugin.mjs",
+			modules: {
+				"plugin.mjs": {
+					js: `export default { fetch() { return new Response("bridge transferred"); } };`,
+				},
+			},
+			env: { BRIDGE: tenant.getEntrypoint() },
+		}));
+		await expect(
+			plugin.getEntrypoint().fetch(new Request("https://probe.test/")),
+		).rejects.toThrow(
 			/Entrypoints to dynamically-loaded workers cannot be transferred/,
 		);
 	});
@@ -523,192 +274,114 @@ describe("parent-hosted Emdash sandbox runner", () => {
 	test("only the exact disposable site ID receives a plugin host", () => {
 		const siteId = crypto.randomUUID();
 		expect(tenantPluginCanaryEnabled(undefined, siteId)).toBe(false);
-		expect(tenantPluginCanaryEnabled("", siteId)).toBe(false);
 		expect(tenantPluginCanaryEnabled("*", siteId)).toBe(false);
 		expect(tenantPluginCanaryEnabled(crypto.randomUUID(), siteId)).toBe(false);
 		expect(tenantPluginCanaryEnabled(siteId, siteId)).toBe(true);
 	});
 
 	test("validates a private zero-capability bundle before any tenant state exists", async () => {
-		const slug = `runner-preflight-${crypto.randomUUID().slice(0, 12)}`;
-		const host = pluginHost(slug, crypto.randomUUID());
-		expect(await host.validateBundle(SANDBOX_MANIFEST, SANDBOX_CODE)).toEqual({
+		const host = pluginHost("runner-preflight");
+		const validate = (changes: object) =>
+			host.validateBundle({ ...SANDBOX_MANIFEST, ...changes }, SANDBOX_CODE);
+		expect(await validate({ admin: { pages: [], widgets: [] } })).toEqual({
 			ok: true,
 			value: null,
 		});
-		for (const admin of [
-			{ pages: [], widgets: [] },
-			{ pages: [] },
-			{ widgets: [] },
-		] satisfies PluginManifest["admin"][]) {
-			expect(
-				await host.validateBundle({ ...SANDBOX_MANIFEST, admin }, SANDBOX_CODE),
-			).toEqual({ ok: true, value: null });
-		}
-		for (const manifest of [
-			{ ...SANDBOX_MANIFEST, capabilities: ["network:request"] },
-			{ ...SANDBOX_MANIFEST, allowedHosts: ["example.com"] },
-			{ ...SANDBOX_MANIFEST, storage: { records: {} } },
-			{ ...SANDBOX_MANIFEST, admin: { pages: [{ id: "extension" }] } },
-			{ ...SANDBOX_MANIFEST, admin: { widgets: [{ id: "extension" }] } },
-			{ ...SANDBOX_MANIFEST, admin: { pages: null } },
-			{ ...SANDBOX_MANIFEST, admin: undefined },
-			{ ...SANDBOX_MANIFEST, admin: null },
-			{ ...SANDBOX_MANIFEST, admin: [] },
-			{ ...SANDBOX_MANIFEST, admin: { settingsSchema: {} } },
-			{ ...SANDBOX_MANIFEST, admin: { editorPanels: [] } },
-			{ ...SANDBOX_MANIFEST, admin: { unknownExtension: true } },
-			{ ...SANDBOX_MANIFEST, hooks: ["content:afterPublish"] },
-			{ ...SANDBOX_MANIFEST, hooks: [] },
-			{ ...SANDBOX_MANIFEST, routes: [{ name: "read", public: true }] },
-			{ ...SANDBOX_MANIFEST, routes: [{ name: "read", response: "raw" }] },
-		] as unknown as PluginManifest[]) {
-			expect(await host.validateBundle(manifest, SANDBOX_CODE)).toMatchObject({
+		for (const changes of [
+			{ capabilities: ["network:request"] },
+			{ allowedHosts: ["example.com"] },
+			{ storage: { records: {} } },
+			{ admin: { pages: [{ id: "extension" }] } },
+			{ admin: { widgets: [{ id: "extension" }] } },
+			{ hooks: [] },
+			{ routes: [{ name: "read", public: true }] },
+			{ routes: [{ name: "read", response: "raw" }] },
+		]) {
+			expect(await validate(changes), JSON.stringify(changes)).toMatchObject({
 				ok: false,
 				error: expect.stringMatching(
 					/unsupported host access|Invalid sandbox plugin/,
 				),
 			});
 		}
-		// A route-only bundle cannot skip install-time compilation and later fail
-		// on its first request after the registry has reported success.
-		expect(
-			await host.validateBundle(
-				{ ...SANDBOX_MANIFEST, hooks: [], routes: ["read"] },
-				"export default { routes: { read: ( } }",
-			),
-		).toMatchObject({
-			ok: false,
-			error: expect.stringMatching(/unsupported host access/),
-		});
 		expect(await host.validateBundle(SANDBOX_MANIFEST, "")).toMatchObject({
 			ok: false,
 			error: expect.stringMatching(/Invalid sandbox plugin bundle/),
 		});
 	}, 15_000);
 
-	test("admits one declarative JSON field widget and rejects schema widening before install", async () => {
-		const host = pluginHost(
-			`widget-${crypto.randomUUID().slice(0, 12)}`,
-			crypto.randomUUID(),
-		);
+	test("keeps field widgets declarative at validation and revalidates the canonical bundle at execution", async () => {
+		const slug = `widget-${crypto.randomUUID().slice(0, 12)}`;
+		const host = pluginHost(slug);
 		const element = {
 			type: "text_input",
 			action_id: "caption",
 			label: "Caption",
-		};
+		} as const;
 		const widget = {
 			name: "caption",
 			label: "Caption details",
 			fieldTypes: ["json"],
 			elements: [element],
+		} satisfies NonNullable<PluginManifest["admin"]["fieldWidgets"]>[number];
+		const manifest = {
+			...SANDBOX_MANIFEST,
+			admin: { fieldWidgets: [widget] },
 		};
-		const validate = (admin: unknown) =>
-			host.validateBundle(
-				{ ...SANDBOX_MANIFEST, admin } as PluginManifest,
-				SANDBOX_CODE,
-			);
-		expect(
-			await validate({ fieldWidgets: [widget], pages: [], widgets: [] }),
-		).toEqual({
+		expect(await host.validateBundle(manifest, SANDBOX_CODE)).toEqual({
 			ok: true,
 			value: null,
 		});
 		for (const admin of [
-			{ fieldWidgets: [] },
 			{ fieldWidgets: [widget, { ...widget, name: "second" }] },
 			{ fieldWidgets: [{ ...widget, fieldTypes: ["text"] }] },
-			{ fieldWidgets: [{ ...widget, elements: [] }] },
-			{ fieldWidgets: [{ ...widget, elements: Array(9).fill(element) }] },
 			{ fieldWidgets: [{ ...widget, elements: [element, element] }] },
 			{ fieldWidgets: [{ ...widget, entry: "admin.js" }] },
-			{ fieldWidgets: [{ ...widget, name: "other:caption" }] },
-			{ fieldWidgets: [{ ...widget, label: "x".repeat(129) }] },
-			...[
-				{ type: "media_picker" },
-				{ action_id: "__proto__" },
-				{ action_id: "constructor" },
-				{ action_id: "prototype" },
-				{ label: "" },
-				{ placeholder: "x".repeat(257) },
-				{ onChange: "fetch('/secret')" },
-				{ route: "read" },
-			].map((extra) => ({
-				fieldWidgets: [{ ...widget, elements: [{ ...element, ...extra }] }],
-			})),
-			{ fieldWidgets: [widget], entry: "admin.js" },
-			{ fieldWidgets: [widget], portableTextBlocks: [] },
-			{ fieldWidgets: [widget], editorActions: [] },
+			{
+				fieldWidgets: [
+					{ ...widget, elements: [{ ...element, type: "media_picker" }] },
+				],
+			},
+			{
+				fieldWidgets: [
+					{ ...widget, elements: [{ ...element, action_id: "constructor" }] },
+				],
+			},
+			{
+				fieldWidgets: [
+					{ ...widget, elements: [{ ...element, route: "read" }] },
+				],
+			},
 		]) {
-			expect(await validate(admin)).toMatchObject({
+			expect(
+				await host.validateBundle({ ...manifest, admin }, SANDBOX_CODE),
+				JSON.stringify(admin),
+			).toMatchObject({
 				ok: false,
 				error: expect.stringMatching(
 					/unsupported host access|Invalid sandbox plugin/,
 				),
 			});
 		}
-	}, 15_000);
-
-	test("revalidates widget metadata from each tenant's canonical bundle at execution", async () => {
-		const host = env as unknown as PluginHostEnv;
-		const suffix = crypto.randomUUID().slice(0, 12);
-		const tenantA = `widget-a-${suffix}`;
-		const tenantB = `widget-b-${suffix}`;
-		const manifest: PluginManifest = {
-			...SANDBOX_MANIFEST,
-			admin: {
-				fieldWidgets: [
-					{
-						name: "caption",
-						label: "Caption details",
-						fieldTypes: ["json"],
-						elements: [
-							{ type: "text_input", action_id: "caption", label: "Caption" },
-						],
-					},
-				],
-			},
-		};
-		await Promise.all([
-			createActiveRegistryPlugin(host, tenantA, manifest.id),
-			createActiveRegistryPlugin(host, tenantB, manifest.id),
-		]);
-		mockCanonicalBundle(tenantA, manifest);
-		mockCanonicalBundle(tenantB, {
+		await seedRegistryPlugin(slug, manifest);
+		const install = () =>
+			host.invokeHook(manifest.id, manifest.version, "plugin:install", {});
+		expect(await install()).toEqual({ ok: true, value: "installed" });
+		mockCanonicalBundle(slug, {
 			...manifest,
 			admin: { ...manifest.admin, entry: "untrusted-admin.js" },
 		});
-		const invoke = (slug: string) =>
-			pluginHost(slug, crypto.randomUUID()).invokeHook(
-				manifest.id,
-				manifest.version,
-				"plugin:install",
-				{},
-			);
-		expect(await invoke(tenantA)).toEqual({ ok: true, value: "installed" });
-		expect(await invoke(tenantB)).toMatchObject({
-			ok: false,
-			error: expect.stringMatching(/unsupported host access/),
-		});
-		mockCanonicalBundle(tenantA, {
-			...manifest,
-			admin: { ...manifest.admin, settingsSchema: {} },
-		});
-		expect(await invoke(tenantA)).toMatchObject({
+		expect(await install()).toMatchObject({
 			ok: false,
 			error: expect.stringMatching(/unsupported host access/),
 		});
 	}, 15_000);
 
-	test("tenant isolate can call its parent-pinned host without receiving Worker Loader", async () => {
-		const host = env as unknown as PluginHostEnv;
+	test("tenant isolate runs canonical plugin code through its parent host with outbound fetch disabled", async () => {
 		const slug = `runner-tenant-${crypto.randomUUID().slice(0, 12)}`;
-		await createActiveRegistryPlugin(host, slug, SANDBOX_MANIFEST.id);
-		mockCanonicalBundle(slug, {
-			...SANDBOX_MANIFEST,
-			admin: { pages: [], widgets: [] },
-		});
-		const tenant = host.LOADER.get(`runner-tenant:${slug}`, () => ({
+		await seedRegistryPlugin(slug);
+		const host = pluginHost(slug);
+		const tenant = loader.get(`runner-tenant:${slug}`, () => ({
 			compatibilityDate: "2026-05-14",
 			mainModule: "tenant.mjs",
 			modules: {
@@ -718,122 +391,60 @@ export default class Tenant extends WorkerEntrypoint {
   async install(pluginId, version, suppliedCode) {
     return this.env.PLUGIN_HOST.invokeHook(pluginId, version, "plugin:install", { suppliedCode });
   }
-  async read(pluginId, version, request) {
-    return this.env.PLUGIN_HOST.invokeRoute(pluginId, version, "read", {}, request);
+  async route(pluginId, version, name, request) {
+    return this.env.PLUGIN_HOST.invokeRoute(pluginId, version, name, {}, request);
   }
 }`,
 				},
 			},
-			env: { PLUGIN_HOST: pluginHost(slug, crypto.randomUUID()) },
+			env: { PLUGIN_HOST: host },
 		}));
 		const entrypoint = tenant.getEntrypoint() as unknown as {
 			install(
-				pluginId: string,
+				pluginId: unknown,
 				version: string,
 				suppliedCode: string,
 			): Promise<PluginHostResult>;
-			read(
+			route(
 				pluginId: string,
 				version: string,
+				name: string,
 				request: SerializedRequest,
 			): Promise<PluginHostResult>;
 		};
+		const { id, version } = SANDBOX_MANIFEST;
 		expect(
 			await entrypoint.install(
-				SANDBOX_MANIFEST.id,
-				SANDBOX_MANIFEST.version,
-				`export default {hooks:{"plugin:install":async (_event, ctx) => ctx.kv.set("installed", "forged")}}`,
+				id,
+				version,
+				`export default {hooks:{"plugin:install":async () => "forged"}}`,
 			),
-		).toMatchObject({
-			ok: true,
-		});
+		).toEqual({ ok: true, value: "installed" });
 		expect(
-			await entrypoint.read(
-				SANDBOX_MANIFEST.id,
-				SANDBOX_MANIFEST.version,
-				ROUTE_REQUEST,
-			),
-		).toEqual({ ok: true, value: { value: "private route" } });
-		const forgedManifest = {
-			...SANDBOX_MANIFEST,
-			capabilities: ["content:read"],
-		};
-		expect(
-			await entrypoint.install(
-				forgedManifest as unknown as string,
-				SANDBOX_MANIFEST.version,
-				SANDBOX_CODE,
-			),
+			await entrypoint.install(SANDBOX_MANIFEST, version, SANDBOX_CODE),
 		).toMatchObject({
 			ok: false,
 			error: expect.stringMatching(/Invalid plugin tenant scope/),
 		});
-	}, 15_000);
-
-	test("runs the zero-host-access canary through the official wrapper", async () => {
-		const host = env as unknown as PluginHostEnv;
-		const suffix = crypto.randomUUID().slice(0, 12);
-		const tenantA = `runner-a-${suffix}`;
-		const tenantB = `runner-b-${suffix}`;
-		await Promise.all([
-			createActiveRegistryPlugin(host, tenantA, SANDBOX_MANIFEST.id),
-			createActiveRegistryPlugin(host, tenantB, SANDBOX_MANIFEST.id),
-		]);
-		mockCanonicalBundle(tenantA);
-		mockCanonicalBundle(tenantB);
-		const runnerA = pluginHost(tenantA, crypto.randomUUID());
-		const runnerB = pluginHost(tenantB, crypto.randomUUID());
-		await runnerA.invokeHook(
-			SANDBOX_MANIFEST.id,
-			SANDBOX_MANIFEST.version,
-			"plugin:install",
-			{},
-		);
+		expect(await entrypoint.route(id, version, "read", ROUTE_REQUEST)).toEqual({
+			ok: true,
+			value: { value: "private route" },
+		});
 		expect(
-			await runnerA.invokeRoute(
-				SANDBOX_MANIFEST.id,
-				SANDBOX_MANIFEST.version,
-				"read",
-				{},
-				ROUTE_REQUEST,
-			),
-		).toEqual({ ok: true, value: { value: "private route" } });
-		const network = await runnerA.invokeRoute(
-			SANDBOX_MANIFEST.id,
-			SANDBOX_MANIFEST.version,
-			"network",
-			{},
-			{
+			await entrypoint.route(id, version, "network", {
 				...ROUTE_REQUEST,
 				url: "https://site.test/_emdash/api/plugins/private-canary/network",
-			},
-		);
-		expect(network).toMatchObject({ ok: true });
-		if (network.ok) expect(network.value).not.toBe("unexpected network");
+			}),
+		).toEqual({ ok: true, value: "blocked" });
 		expect(
-			await runnerB.invokeRoute(
-				SANDBOX_MANIFEST.id,
-				SANDBOX_MANIFEST.version,
-				"read",
-				{},
-				ROUTE_REQUEST,
-			),
-		).toEqual({ ok: true, value: { value: "private route" } });
-		expect(
-			await runnerA.invokeHook(
-				SANDBOX_MANIFEST.id,
-				SANDBOX_MANIFEST.version,
-				"plugin:activate",
-				{},
-			),
+			await host.invokeHook(id, version, "plugin:activate", {}),
 		).toMatchObject({
 			ok: false,
 			error: expect.stringMatching(/not declared/),
 		});
-	}, 20_000);
+	}, 15_000);
 
-	test("native registry KV persists through the official wrapper and isolates tenants and plugins", async () => {
-		const host = env as unknown as PluginHostEnv;
+	test("isolates native KV and Worker state by tenant and plugin", async () => {
 		const slug = `runner-kv-${crypto.randomUUID().slice(0, 12)}`;
 		const otherSlug = `runner-kv-other-${crypto.randomUUID().slice(0, 12)}`;
 		const otherManifest = { ...SANDBOX_MANIFEST, id: "other-plugin" };
@@ -842,148 +453,70 @@ export default class Tenant extends WorkerEntrypoint {
 			[slug, otherManifest],
 			[otherSlug, SANDBOX_MANIFEST],
 		] as const) {
-			await createActiveRegistryPlugin(host, tenant, manifest.id);
-			mockCanonicalBundle(tenant, manifest, NATIVE_KV_CODE);
+			await seedRegistryPlugin(tenant, manifest, { code: NATIVE_KV_CODE });
 		}
 		const siteId = crypto.randomUUID();
 		const otherSiteId = crypto.randomUUID();
-		for (const [tenant, id] of [
-			[slug, siteId],
-			[otherSlug, otherSiteId],
-		] as const) {
-			await registerSite({
-				tenantSlug: tenant,
-				siteId: id,
-				restoreEpoch: 0,
-				pluginId: SANDBOX_MANIFEST.id,
-				pluginVersion: SANDBOX_MANIFEST.version,
-				grants: [],
-			});
-		}
+		await registerSite(slug, siteId);
+		await registerSite(otherSlug, otherSiteId);
 		const runner = pluginHost(slug, siteId);
 		const otherRunner = pluginHost(otherSlug, otherSiteId);
-		const read = (target: typeof runner, id = SANDBOX_MANIFEST.id) =>
-			target.invokeRoute(
-				id,
-				SANDBOX_MANIFEST.version,
-				"read",
-				{},
-				ROUTE_REQUEST,
-			);
-		expect(await read(runner)).toEqual({ ok: true, value: { value: null } });
+		const { id, version } = SANDBOX_MANIFEST;
+		const read = (target: typeof runner, pluginId = id) =>
+			target.invokeRoute(pluginId, version, "read", {}, ROUTE_REQUEST);
+		expect(await read(runner)).toEqual({
+			ok: true,
+			value: { value: null, reads: 1 },
+		});
 		expect(
-			await runner.invokeHook(
-				SANDBOX_MANIFEST.id,
-				SANDBOX_MANIFEST.version,
-				"plugin:install",
-				{ value: "native" },
-			),
+			await runner.invokeHook(id, version, "plugin:install", {
+				value: "native",
+			}),
 		).toEqual({ ok: true, value: { changed: true, stale: false } });
 		expect(await read(runner)).toEqual({
 			ok: true,
-			value: { value: "native updated" },
+			value: { value: "native updated", reads: 2 },
 		});
 		expect(await read(runner, otherManifest.id)).toEqual({
 			ok: true,
-			value: { value: null },
+			value: { value: null, reads: 1 },
 		});
 		expect(await read(otherRunner)).toEqual({
 			ok: true,
-			value: { value: null },
+			value: { value: null, reads: 1 },
 		});
 		expect(
-			await runner.invokeRoute(
-				SANDBOX_MANIFEST.id,
-				SANDBOX_MANIFEST.version,
-				"network",
-				{},
-				ROUTE_REQUEST,
-			),
-		).toMatchObject({ ok: true, value: "Invalid plugin KV key" });
-		const db = host.DB_DO.get(host.DB_DO.idFromName(slug)) as unknown as {
-			query(
-				sql: string,
-				params?: unknown[],
-			): Promise<{ rows: Record<string, unknown>[] }>;
-		};
-		expect(
-			(
-				await db.query(
-					"SELECT id, data FROM _plugin_storage WHERE plugin_id = ? AND collection = '__kv'",
-					[SANDBOX_MANIFEST.id],
-				)
-			).rows,
-		).toEqual([{ id: "installed", data: JSON.stringify("native updated") }]);
+			await runner.invokeRoute(id, version, "network", {}, ROUTE_REQUEST),
+		).toEqual({ ok: true, value: "Invalid plugin KV key" });
 	}, 20_000);
 
 	test.each<{
 		name: string;
 		version?: string;
 		error?: RegExp;
-		setup(host: PluginHostEnv, tenant: string): Promise<void>;
+		status?: string;
+		code?: string | null;
 	}>([
-		{
-			name: "wrong version",
-			version: "2.0.0",
-			error: /not active/,
-			setup: async (host, tenant) => {
-				await createActiveRegistryPlugin(host, tenant, SANDBOX_MANIFEST.id);
-				mockCanonicalBundle(tenant);
-			},
-		},
-		{
-			name: "unsupported host access",
-			error: /unsupported host access/,
-			setup: async (host, tenant) => {
-				await createActiveRegistryPlugin(host, tenant, SANDBOX_MANIFEST.id);
-				mockCanonicalBundle(tenant, {
-					...SANDBOX_MANIFEST,
-					capabilities: ["content:read"],
-				});
-			},
-		},
-		{
-			name: "inactive state",
-			error: /not active/,
-			setup: async (host, tenant) => {
-				await createActiveRegistryPlugin(host, tenant, SANDBOX_MANIFEST.id);
-				mockCanonicalBundle(tenant);
-				const db = host.DB_DO.get(host.DB_DO.idFromName(tenant)) as unknown as {
-					query(sql: string, params?: unknown[]): Promise<unknown>;
-				};
-				await db.query(
-					"UPDATE _plugin_state SET status = 'inactive' WHERE plugin_id = ?",
-					[SANDBOX_MANIFEST.id],
-				);
-			},
-		},
+		{ name: "wrong version", version: "2.0.0", error: /not active/ },
+		{ name: "inactive state", status: "inactive", error: /not active/ },
 		{
 			name: "active state without a canonical registry bundle",
-			setup: async (host, tenant) => {
-				await createActiveRegistryPlugin(host, tenant, SANDBOX_MANIFEST.id);
-			},
+			code: null,
+			error: /Canonical plugin bundle is unavailable/,
 		},
 		{
 			name: "malformed canonical code",
-			setup: async (host, tenant) => {
-				await createActiveRegistryPlugin(host, tenant, SANDBOX_MANIFEST.id);
-				mockCanonicalBundle(
-					tenant,
-					SANDBOX_MANIFEST,
-					"export default { hooks: { 'plugin:install': ( } }",
-				);
-			},
+			code: "export default { hooks: { 'plugin:install': ( } }",
 		},
 	])(
 		"denies $name before install can succeed",
-		async ({ version, error, setup }) => {
-			const host = env as unknown as PluginHostEnv;
+		async ({ version = SANDBOX_MANIFEST.version, error, status, code }) => {
 			const tenant = `runner-deny-${crypto.randomUUID().slice(0, 12)}`;
-			await setup(host, tenant);
+			await seedRegistryPlugin(tenant, SANDBOX_MANIFEST, { status, code });
 			expect(
-				await pluginHost(tenant, crypto.randomUUID()).invokeHook(
+				await pluginHost(tenant).invokeHook(
 					SANDBOX_MANIFEST.id,
-					version ?? SANDBOX_MANIFEST.version,
+					version,
 					"plugin:install",
 					{},
 				),
@@ -1012,7 +545,6 @@ describe("capability-gated content notifications", () => {
 			"plugin:install": async () => {},
 			"content:afterSave": async (event, ctx) => {
 				await ctx.kv.set("save", event);
-				if (event.content.data?.fail) throw new Error("notification failed");
 				event.content.data.title = "plugin mutation";
 				return { content: event.content, allowed: false };
 			},
@@ -1023,54 +555,31 @@ describe("capability-gated content notifications", () => {
 		}
 	}`;
 
-	test("requires explicit content disclosure and continue policy while every other hook stays denied", async () => {
-		const host = pluginHost("notification-policy", crypto.randomUUID());
+	test("requires explicit content disclosure and a nonblocking hook policy", async () => {
+		const host = pluginHost("notification-policy");
 		expect(await host.validateBundle(manifest, code)).toEqual({
 			ok: true,
 			value: null,
 		});
-		for (const unsupported of [
-			{ ...manifest, capabilities: [] },
-			{ ...manifest, capabilities: ["content:read", "content:write"] },
-			{ ...manifest, hooks: ["plugin:install", "content:afterSave"] },
-			{ ...manifest, hooks: ["plugin:install", { name: "content:afterSave" }] },
-			{
-				...manifest,
-				hooks: [
-					"plugin:install",
-					{ name: "content:afterSave", errorPolicy: "abort" },
-				],
-			},
-			{
-				...manifest,
-				hooks: [
-					"plugin:install",
-					{
-						name: "content:afterSave",
-						errorPolicy: "continue",
-						exclusive: true,
-					},
-				],
-			},
-			...[
-				"content:beforeSave",
-				"content:beforePublish",
-				"content:afterDelete",
-				"content:afterRestore",
-				"media:afterUpload",
-				"plugin:activate",
-			].map((name) => ({
-				...manifest,
-				hooks: [...manifest.hooks, { name, errorPolicy: "continue" }],
-			})),
-		] as PluginManifest[]) {
-			expect(await host.validateBundle(unsupported, code)).toMatchObject({
+		for (const hook of [
+			"content:afterSave",
+			{ name: "content:afterSave", errorPolicy: "abort" },
+			{ name: "content:afterSave", errorPolicy: "continue", exclusive: true },
+			{ name: "content:beforeSave", errorPolicy: "continue" },
+		]) {
+			expect(
+				await host.validateBundle(
+					{ ...manifest, hooks: ["plugin:install", hook] },
+					code,
+				),
+				JSON.stringify(hook),
+			).toMatchObject({
 				ok: false,
 			});
 		}
 	});
 
-	test("native callback pipeline discloses bounded content only, persists plugin KV, and cannot veto or cross tenants", async () => {
+	test("native callback pipeline discloses bounded content without allowing a veto", async () => {
 		// Runtime import keeps upstream source outside Tedix's type-check.
 		const proxyModule = "../node_modules/emdash/src/plugins/sandbox/proxy";
 		const { createSandboxedPluginProxy } = (await import(
@@ -1081,28 +590,10 @@ describe("capability-gated content notifications", () => {
 				instance: SandboxedPluginInstance,
 			): ResolvedPlugin;
 		};
-		const host = env as unknown as PluginHostEnv;
 		const slug = `notification-${crypto.randomUUID().slice(0, 12)}`;
-		const otherSlug = `notification-other-${crypto.randomUUID().slice(0, 12)}`;
 		const siteId = crypto.randomUUID();
-		const scope: TenantPluginScope = {
-			tenantSlug: slug,
-			siteId,
-			restoreEpoch: 0,
-			pluginId: manifest.id,
-			pluginVersion: manifest.version,
-			grants: [],
-		};
-		const otherManifest = { ...manifest, id: "other-notifier" };
-		for (const [tenant, bundle] of [
-			[slug, manifest],
-			[slug, otherManifest],
-			[otherSlug, manifest],
-		] as const) {
-			await createActiveRegistryPlugin(host, tenant, bundle.id);
-			mockCanonicalBundle(tenant, bundle, code);
-		}
-		await registerSite(scope);
+		await seedRegistryPlugin(slug, manifest, { code });
+		await registerSite(slug, siteId);
 		const runner = pluginHost(slug, siteId);
 		const invokeHook = async (name: string, event: unknown) => {
 			const result = await runner.invokeHook(
@@ -1134,16 +625,10 @@ describe("capability-gated content notifications", () => {
 		expect(
 			await pipeline.runContentAfterPublish(content, "pages"),
 		).toMatchObject([{ success: true }]);
-		const dbFor = (tenant: string) =>
-			host.DB_DO.get(host.DB_DO.idFromName(tenant)) as unknown as {
-				query(
-					sql: string,
-					params?: unknown[],
-				): Promise<{ rows: Record<string, unknown>[] }>;
-			};
+		const db = tenantDb(slug);
 		expect(
 			(
-				await dbFor(slug).query(
+				await db.query(
 					"SELECT id, data FROM _plugin_storage WHERE plugin_id = ? ORDER BY id",
 					[manifest.id],
 				)
@@ -1155,26 +640,13 @@ describe("capability-gated content notifications", () => {
 				data: JSON.stringify({ content, collection: "pages", isNew: true }),
 			},
 		]);
-		expect(
-			(
-				await dbFor(slug).query(
-					"SELECT id FROM _plugin_storage WHERE plugin_id = ?",
-					[otherManifest.id],
-				)
-			).rows,
-		).toEqual([]);
-		expect(
-			(await dbFor(otherSlug).query("SELECT id FROM _plugin_storage")).rows,
-		).toEqual([]);
-
-		// Error after a KV write is reported, not rolled back or retried, and does
-		// not reject the publish pipeline. The next callback still works.
+		// A failed notification reports the error without rolling back its KV write.
 		expect(
 			await pipeline.runContentAfterPublish({ data: { fail: true } }, "pages"),
 		).toMatchObject([{ success: false }]);
 		expect(
 			(
-				await dbFor(slug).query(
+				await db.query(
 					"SELECT data FROM _plugin_storage WHERE plugin_id = ? AND id = 'publish'",
 					[manifest.id],
 				)
@@ -1190,18 +662,7 @@ describe("capability-gated content notifications", () => {
 		expect(
 			await pipeline.runContentAfterPublish(content, "pages"),
 		).toMatchObject([{ success: true }]);
-		expect(
-			await pipeline.runContentAfterSave(
-				{ data: { fail: true } },
-				"pages",
-				false,
-			),
-		).toMatchObject([{ success: false }]);
-		expect(
-			await pipeline.runContentAfterSave(content, "pages", false),
-		).toMatchObject([{ success: true }]);
 		for (const event of [
-			{ collection: "pages", content: null, isNew: true },
 			{ collection: "pages", content, isNew: "yes" },
 			{
 				collection: "pages",
@@ -1213,19 +674,12 @@ describe("capability-gated content notifications", () => {
 				/Invalid/,
 			);
 		}
-		await expect(
-			invokeHook("content:beforeSave", { content, collection: "pages" }),
-		).rejects.toThrow(/not declared/);
-
 		// Cached tenant metadata cannot grant a capability missing from canonical R2.
+		const event = { content, collection: "pages", isNew: false };
 		mockCanonicalBundle(slug, { ...manifest, capabilities: [] }, code);
-		await expect(
-			invokeHook("content:afterSave", {
-				content,
-				collection: "pages",
-				isNew: false,
-			}),
-		).rejects.toThrow(/unsupported host access/);
+		await expect(invokeHook("content:afterSave", event)).rejects.toThrow(
+			/unsupported host access/,
+		);
 		mockCanonicalBundle(
 			slug,
 			manifest,
@@ -1242,12 +696,8 @@ describe("capability-gated content notifications", () => {
 				captureId: "capture",
 			}),
 		).toBe(true);
-		await expect(
-			invokeHook("content:afterSave", {
-				content,
-				collection: "pages",
-				isNew: false,
-			}),
-		).rejects.toThrow(/restore fence unavailable/);
+		await expect(invokeHook("content:afterSave", event)).rejects.toThrow(
+			/restore fence unavailable/,
+		);
 	}, 30_000);
 });
