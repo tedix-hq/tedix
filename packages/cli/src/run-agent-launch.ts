@@ -40,7 +40,7 @@ import {
 	WorkRevisedDuringPreparationError,
 	RunnerStoppingError,
 } from "./runner-admission";
-import { RunnerIdentityApprovalError } from "./tick-admission";
+import { RunnerIdentityApprovalError } from "./runner-identity-approval-error";
 import type { runAgentLaunchHost } from "./runner-run-hosts";
 import type { PreparedRunState } from "./runner-run";
 import { ModelPinMismatchError } from "./run-provider-route";

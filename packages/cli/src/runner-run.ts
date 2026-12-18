@@ -37,7 +37,7 @@ import {
 	WorkRevisedDuringPreparationError,
 	RunnerStoppingError,
 } from "./runner-admission";
-import { RunnerIdentityApprovalError } from "./tick-admission";
+import { RunnerIdentityApprovalError } from "./runner-identity-approval-error";
 import { selectProviderRoute } from "./run-provider-route";
 import { prepareRunCheckout } from "./run-checkout";
 import { launchRunAgent } from "./run-agent-launch";

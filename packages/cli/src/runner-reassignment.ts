@@ -24,7 +24,7 @@ import {
 } from "./lane-dispatch-projection";
 import { unavailableDetail } from "./lane-dispatch-routing";
 import { dispatchSkip, HELD_ITEM_RECHECK_MS } from "./lane-dispatch-skips";
-import { RunnerIdentityApprovalError } from "./tick-admission";
+import { RunnerIdentityApprovalError } from "./runner-identity-approval-error";
 import type { WorkRunner } from "./work-runner";
 import { devinStatus } from "./runner-availability";
 

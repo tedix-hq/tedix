@@ -61,7 +61,7 @@ import type { QueueReadiness, DispatchItem } from "./lane-dispatch-projection";
 import { runnerChoice } from "./lane-dispatch-routing";
 import { dispatchSkip } from "./lane-dispatch-skips";
 import { requestedRun } from "./lane-dispatch-calls";
-import { RunnerIdentityApprovalError } from "./tick-admission";
+import { RunnerIdentityApprovalError } from "./runner-identity-approval-error";
 import type { runProviderRouteHost } from "./runner-run-hosts";
 import type { PreparedRunInput, PreparedRunState } from "./runner-run";
 

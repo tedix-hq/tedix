@@ -10,7 +10,7 @@ import { coordinatorSkip, dispatchSkip } from "./lane-dispatch-skips";
 import { REQUEST_READ_ATTEMPTS, requestedRun } from "./lane-dispatch-calls";
 import { alive } from "./lane-processes";
 import type { WorkRunner } from "./work-runner";
-import { tickAdmissionHost } from "./runner-tick";
+import { tickAdmissionHost } from "./tick-admission-host";
 import { admitListedWork } from "./tick-admission";
 import { selectAuto } from "./runner-reassignment";
 
