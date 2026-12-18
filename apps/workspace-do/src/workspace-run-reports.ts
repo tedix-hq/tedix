@@ -25,6 +25,15 @@ import type { WorkspaceStorage } from "./runtime";
 import type { WireEventBody } from "./wire";
 import type { TurnRow } from "./workspace-chat-rows";
 import type { WorkspaceDO } from "./do";
+import {
+	approvalSummaryLabel,
+	COMMAND_SUMMARY_PREFIX,
+	commandOutcome,
+	commandSummaryKey,
+	commandSummaryPrompt,
+	type CommandOutcome,
+	type CommandSummary,
+} from "./workspace-command-summary";
 
 // D1 can refuse requests for the remainder of its ten-second resource window.
 const RUN_REPORT_RETRY_MS = 11_000;
@@ -61,6 +70,11 @@ interface Host {
 	): string;
 	scheduleAlarm(due: number): Promise<void>;
 	machineService(): MachineService;
+	canReportCommand(
+		scope: WorkspaceScope,
+		userId: string,
+		tediId: string | null,
+	): Promise<boolean>;
 	hasConversation(scope: WorkspaceScope, conversationId: string): boolean;
 	assertConversationWritable(conversationId: string): void;
 	sendTurn: WorkspaceDO["sendTurn"];
@@ -79,12 +93,61 @@ interface Host {
 export function createWorkspaceRunReports(host: Host) {
 	const startingReports = new Set<string>();
 
+	async function combineBackgroundResults(
+		turn: { turnId: string; conversationId: string },
+		input: { jobs?: unknown },
+	) {
+		const jobs = input?.jobs;
+		if (
+			typeof jobs !== "number" ||
+			!Number.isInteger(jobs) ||
+			jobs < 2 ||
+			jobs > 8
+		)
+			throw new Error(
+				"Name the number of background jobs to combine (2 to 8).",
+			);
+		const key = commandSummaryKey(turn.turnId);
+		const now = Date.now();
+		const existing = host.store.get<CommandSummary>(key);
+		if (existing && existing.jobs !== jobs)
+			throw new Error(
+				"This turn already has a different number of jobs to combine.",
+			);
+		if (!existing)
+			host.store.put<CommandSummary>(key, {
+				conversationId: turn.conversationId,
+				sourceTurnId: turn.turnId,
+				jobs,
+				due: now + COMMAND_POLL_MS,
+				expires: now + COMMAND_SUBSCRIPTION_MS,
+				calls: {},
+			});
+		await host.scheduleAlarm(now + COMMAND_POLL_MS);
+		return {
+			jobs,
+			next: "Submit the jobs in this turn. The chat will give one combined answer when they finish.",
+		};
+	}
+
 	async function subscribeCommand(
 		turn: { turnId: string; conversationId: string },
 		callId: string,
+		summaryLabel?: string,
 	) {
 		const key = `${COMMAND_SUBSCRIPTION_PREFIX}${callId}`;
 		const due = Date.now() + COMMAND_POLL_MS;
+		const summaryKey = commandSummaryKey(turn.turnId);
+		const summary = host.store.get<CommandSummary>(summaryKey);
+		if (summaryLabel && summary?.conversationId === turn.conversationId) {
+			host.store.put(summaryKey, {
+				...summary,
+				due: Math.min(summary.due, due),
+				calls: { ...summary.calls, [callId]: summaryLabel },
+			});
+			await host.scheduleAlarm(due);
+			return;
+		}
 		if (!host.store.get(key))
 			host.store.put<CommandSubscription>(key, {
 				conversationId: turn.conversationId,
@@ -96,9 +159,196 @@ export function createWorkspaceRunReports(host: Host) {
 		await host.scheduleAlarm(due);
 	}
 
+	function readScopedCommand(
+		scope: WorkspaceScope,
+		source: TurnRow,
+		callId: string,
+	) {
+		return host.machineService().useMachine({
+			...scope,
+			op: "pollCommandEnded",
+			callId,
+			conversationId: source.conversation_id,
+			sourceTurnId: source.turn_id,
+			userId: source.actor_id,
+			tediId: source.tedi_id ?? undefined,
+		});
+	}
+
+	async function flushCommandSummaries(scope: WorkspaceScope): Promise<number> {
+		let next = Infinity;
+		for (const [key, summary] of host.ctx.storage.kv.list<CommandSummary>({
+			prefix: COMMAND_SUMMARY_PREFIX,
+		})) {
+			const { sourceTurnId, conversationId, due, expires } = summary;
+			const now = Date.now();
+			const reportId = `command-summary-reply:${sourceTurnId}`;
+			const source = host.turn(sourceTurnId);
+			if (
+				host.turn(reportId) ||
+				source?.actor_kind !== "user" ||
+				source.status === "cancelled" ||
+				source.conversation_id !== conversationId ||
+				!host.hasConversation(scope, conversationId)
+			) {
+				host.store.delete(key);
+				continue;
+			}
+			const reschedule = (at: number) => {
+				const current = host.store.get<CommandSummary>(key);
+				if (!current) return;
+				host.store.put(key, { ...current, due: at });
+				next = Math.min(next, at);
+			};
+			if (due > now) {
+				next = Math.min(next, due);
+				continue;
+			}
+			if (host.runningTurnIn(conversationId)) {
+				reschedule(now + COMMAND_POLL_MS);
+				continue;
+			}
+			try {
+				const approvals = host.store
+					.exec<{ args: string; status: string }>(
+						"SELECT args, status FROM approvals WHERE turn_id = ? AND conversation_id = ? AND binding = 'machine' AND method = 'call' AND status != 'applied' ORDER BY rowid",
+						sourceTurnId,
+						conversationId,
+					)
+					.flatMap(({ args, status }) => {
+						const label = approvalSummaryLabel(args);
+						return label ? [{ label, status }] : [];
+					});
+				if (
+					now < expires &&
+					approvals.some(
+						({ status }) => status === "pending" || status === "approved",
+					)
+				) {
+					reschedule(now + COMMAND_POLL_MS);
+					continue;
+				}
+				const calls = Object.entries(summary.calls);
+				const results = await Promise.all(
+					calls.map(([callId]) => readScopedCommand(scope, source, callId)),
+				);
+				if (
+					results.some(
+						(result) =>
+							result.status === "refused" &&
+							result.message === MACHINE_REQUEST_BUSY,
+					)
+				)
+					throw new Error("The machine service is busy");
+				if (
+					results.some((result) => result.status !== "commandEvent") ||
+					!(await host.canReportCommand(
+						scope,
+						source.actor_id,
+						source.tedi_id,
+					)) ||
+					!host.hasConversation(scope, conversationId)
+				) {
+					host.store.delete(key);
+					continue;
+				}
+				// An approval may have queued another command while the checks yielded.
+				const current = host.store.get<CommandSummary>(key);
+				if (!current) continue;
+				if (
+					Object.keys(current.calls).length !== calls.length ||
+					host.runningTurnIn(conversationId)
+				) {
+					reschedule(now + COMMAND_POLL_MS);
+					continue;
+				}
+				if (
+					now < expires &&
+					results.some(
+						(result) => result.status === "commandEvent" && !result.terminal,
+					)
+				) {
+					reschedule(now + COMMAND_POLL_MS);
+					continue;
+				}
+				const jobs: { label: string; outcome: CommandOutcome }[] = calls.map(
+					([callId, label], index) => {
+						const result = results[index];
+						const terminal =
+							result?.status === "commandEvent" ? result.terminal : null;
+						if (!terminal)
+							return {
+								label,
+								outcome: { status: "No final result was available" },
+							};
+						if (
+							terminal.event.data.organization_id !== scope.organizationId ||
+							terminal.event.data.call_id !== callId ||
+							terminal.call.callId !== callId ||
+							terminal.call.tool !== "run_command" ||
+							terminal.call.status !== terminal.event.data.status
+						)
+							throw new Error("Machine completion did not match the summary");
+						return { label, outcome: commandOutcome(terminal.call) };
+					},
+				);
+				for (const { label, status } of approvals) {
+					jobs.push({
+						label,
+						outcome: {
+							status:
+								status === "denied"
+									? "Did not run: approval was denied"
+									: status === "failed"
+										? "Did not produce a result: the approved request failed"
+										: status === "approved"
+											? "Approved, but no command result was available"
+											: "Did not run: still awaiting approval",
+						},
+					});
+				}
+				while (jobs.length < summary.jobs)
+					jobs.push({
+						label: "Unsubmitted job",
+						outcome: { status: "No machine call was queued" },
+					});
+				const [request] = host.events.ofTurn(sourceTurnId, "turn.started");
+				if (request?.type !== "turn.started") {
+					host.store.delete(key);
+					continue;
+				}
+				host.assertConversationWritable(conversationId);
+				await host.sendTurn(
+					scope,
+					{
+						turnId: reportId,
+						conversationId,
+						actorId: source.actor_id,
+						actorKind: "user",
+						tediId: source.tedi_id ?? undefined,
+						modelId: request.requestedModelId,
+						text: commandSummaryPrompt(request.text, jobs),
+						commandReport: true,
+					},
+					"Background job results",
+				);
+				host.store.delete(key);
+			} catch (error) {
+				workspaceLog.warn("Workspace command summary is still queued", {
+					event: "workspace.command_summary_pending",
+					error,
+					...host.diagnostics(),
+				});
+				if (now >= expires) host.store.delete(key);
+				else reschedule(now + COMMAND_RETRY_MS);
+			}
+		}
+		return next;
+	}
+
 	async function flushCommandReports(scope: WorkspaceScope): Promise<number> {
 		const storage = host.ctx.storage.kv;
-		let next = Infinity;
+		let next = await flushCommandSummaries(scope);
 		for (const [key, subscription] of storage.list<CommandSubscription>({
 			prefix: COMMAND_SUBSCRIPTION_PREFIX,
 		})) {
@@ -128,15 +378,7 @@ export function createWorkspaceRunReports(host: Host) {
 				continue;
 			}
 			try {
-				const result = await host.machineService().useMachine({
-					...scope,
-					op: "pollCommandEnded",
-					callId,
-					conversationId,
-					sourceTurnId,
-					userId: source.actor_id,
-					tediId: source.tedi_id ?? undefined,
-				});
+				const result = await readScopedCommand(scope, source, callId);
 				if (
 					result.status === "refused" &&
 					result.message === MACHINE_REQUEST_BUSY
@@ -315,7 +557,10 @@ export function createWorkspaceRunReports(host: Host) {
 	/** Whether a turn reports on a run: it writes a reply and runs no code. */
 	function reportsRun(turnId: string): boolean {
 		const [started] = host.events.ofTurn(turnId, "turn.started");
-		return started?.type === "turn.started" && Boolean(started.runReport);
+		return (
+			started?.type === "turn.started" &&
+			Boolean(started.runReport || started.commandReport)
+		);
 	}
 
 	function runReportRetries() {
@@ -395,6 +640,7 @@ export function createWorkspaceRunReports(host: Host) {
 
 	return {
 		reportAgentRun,
+		combineBackgroundResults,
 		subscribeCommand,
 		flushCommandReports,
 		reportsRun,

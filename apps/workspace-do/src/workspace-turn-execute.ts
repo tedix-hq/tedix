@@ -199,7 +199,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 				const startedAt = Date.now();
 				let answered = false;
 				let handOff: HandOff | undefined;
-				const report = Boolean(input.runReport);
+				const report = Boolean(input.runReport || input.commandReport);
 				try {
 					if (resumeStep !== undefined) {
 						const session = {
@@ -532,7 +532,7 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 						turnId,
 					);
 					const retrying =
-						report &&
+						Boolean(input.runReport) &&
 						!cancelled &&
 						isRunReportOverload(message) &&
 						(await host.queueRunReportRetry(turn));

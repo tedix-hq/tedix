@@ -107,6 +107,8 @@ export type WireEventBody =
 			handedFrom?: { tediId: string | null };
 			/** The run this turn reports on; the run started it, not the person. */
 			runReport?: import("./env").AgentRunRef;
+			commandReport?: true;
+			requestedModelId?: string;
 			backgroundTask?: true;
 	  }
 	| ({

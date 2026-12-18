@@ -436,7 +436,7 @@ export class WorkspaceDO extends WorkspaceDoPersonRpc {
 		// A run's report carries the run's own words: it may not act on them.
 		if (this.svc.runReports.reportsRun(turnId))
 			throw new Error(
-				"This reply only reports on the run: it cannot run code. Write the report.",
+				"This reply only reports results: it cannot run code. Write the reply.",
 			);
 		if (turn?.status === "running")
 			this.svc.codeRuns.set(turnId, {

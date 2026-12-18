@@ -551,6 +551,8 @@ interface Web {
  */
 interface Machine {
   list(): Promise<Array<{ machine: string; online: boolean; tools: string[] }>>;
+  /** Call before submitting 2–8 background commands when the person wants one answer from them. */
+  combineBackgroundResults(input: { jobs: number }): Promise<{ jobs: number; next: string }>;
   /**
    * input by tool: read_file {path, startLine?, endLine?, workspace?, folder?} where path is inside the selected
    * location, on main if omitted, or under the home folder ("~/..."); list_folder {path} under the home folder;
@@ -561,9 +563,10 @@ interface Machine {
    * push_branch {workspace?, folder?, commit, branch, remote};
    * read_command_output {callId}; stop_command {callId}.
    * A background run_command returns immediately and posts its final result in this conversation.
+   * After combineBackgroundResults, pass summaryLabel on each command to include in the combined reply.
    * For other calls, status "pending" or "claimed" means the machine has not answered: read it later.
    */
-  call(input: { machine: string; tool: string; input?: Record<string, string | number | boolean> }): Promise<MachineCall>;
+  call(input: { machine: string; tool: string; summaryLabel?: string; input?: Record<string, string | number | boolean> }): Promise<MachineCall>;
   read(input: { callId: string }): Promise<MachineCall>;
 }
 interface MachineCall { callId: string; machine: string; tool: string; status: "pending" | "claimed" | "done" | "failed" | "expired"; result?: string; error?: string; next?: string }`.trim(),

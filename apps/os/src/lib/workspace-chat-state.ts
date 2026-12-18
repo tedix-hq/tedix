@@ -158,6 +158,7 @@ export type ChatTurn = {
 	handedFrom?: { tediId: string | null };
 	/** The run this turn reports on; `text` is the one-line note. */
 	runReport?: { workItemId: string; title: string };
+	commandReport?: true;
 	text: string;
 	/** The workspace app the person asked from. */
 	fromAppId?: string;

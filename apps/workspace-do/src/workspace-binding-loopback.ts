@@ -61,6 +61,9 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 	list(...args: unknown[]) {
 		return this.#call("list", args);
 	}
+	combineBackgroundResults(...args: unknown[]) {
+		return this.#call("combineBackgroundResults", args);
+	}
 	/** `web.fetch`: an entrypoint's own `fetch` is HTTP, so the harness calls this name. */
 	fetchPage(...args: unknown[]) {
 		return this.#call("fetch", args);

@@ -12,6 +12,7 @@ import {
 } from "@tedix/api-contract/schemas/workspace-machine";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import type { WorkspaceScope } from "./env";
+import { commandSummaryLabel } from "./workspace-command-summary";
 
 export const MACHINE_UNAVAILABLE =
 	"A machine can be used only in a turn that a signed-in person sent themself. It is not available to scheduled turns or to turns a tedi or an app started.";
@@ -45,7 +46,8 @@ export function workspaceMachine(deps: {
 	signal?: AbortSignal;
 	waitUntil?: (promise: Promise<unknown>) => void;
 	onCommandPreflight?: (ownedBySender: boolean) => void;
-	subscribeCommand?: (callId: string) => Promise<void>;
+	subscribeCommand?: (callId: string, summaryLabel?: string) => Promise<void>;
+	combineBackgroundResults?: (input: { jobs?: unknown }) => Promise<unknown>;
 	/** Keep a slow read attached to the turn after its sandbox code finishes. */
 	followFile?: (
 		machine: string,
@@ -112,6 +114,10 @@ export function workspaceMachine(deps: {
 		);
 	}
 	return {
+		async combineBackgroundResults(input: { jobs?: unknown }) {
+			if (!deps.combineBackgroundResults) throw new Error(MACHINE_UNAVAILABLE);
+			return deps.combineBackgroundResults(input);
+		},
 		async list() {
 			return (await list()).map(({ machineName, online, machineTools }) => ({
 				machine: machineName,
@@ -166,7 +172,12 @@ export function workspaceMachine(deps: {
 			if (tool === "run_command")
 				deps.onCommandPreflight?.(machine.ownedBySender === true);
 		},
-		async call(input: { machine?: unknown; tool?: unknown; input?: unknown }) {
+		async call(input: {
+			machine?: unknown;
+			tool?: unknown;
+			input?: unknown;
+			summaryLabel?: unknown;
+		}) {
 			if (typeof input?.machine !== "string" || typeof input.tool !== "string")
 				throw new Error("Supply a machine name, a tool name and its input.");
 			const { machine, tool } = input;
@@ -231,14 +242,17 @@ export function workspaceMachine(deps: {
 			else signal?.addEventListener("abort", stop, { once: true });
 			signal?.throwIfAborted();
 			if (background) {
-				await deps.subscribeCommand?.(queued.callId);
+				await deps.subscribeCommand?.(
+					queued.callId,
+					commandSummaryLabel(input.summaryLabel),
+				);
 				return {
 					callId: queued.callId,
 					machine,
 					tool,
 					status: queued.callStatus,
 					next: deps.subscribeCommand
-						? "This conversation will receive the final result. End the turn now; do not poll or start another command."
+						? "This conversation will receive the final result. Submit only the other jobs requested for this turn, then end the turn without polling."
 						: "Use read_command_output while it runs or stop_command to stop it.",
 				};
 			}

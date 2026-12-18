@@ -38,6 +38,7 @@ function newTurn(
 		...(event.answererNote ? { answererNote: event.answererNote } : {}),
 		...(event.handedFrom ? { handedFrom: event.handedFrom } : {}),
 		...(event.runReport ? { runReport: event.runReport } : {}),
+		...(event.commandReport ? { commandReport: event.commandReport } : {}),
 		retryOfTurnId: event.retryOfTurnId,
 		text: chatCaption(event),
 		...(event.fromAppId ? { fromAppId: event.fromAppId } : {}),
@@ -153,6 +154,7 @@ export function applyWorkspaceChatEvent(
 				((previous.lastTurnAt && previous.lastTurnAt > event.at) ||
 					event.handedFrom ||
 					event.runReport ||
+					event.commandReport ||
 					event.fromAppId)
 					? (previous.tediId ?? null)
 					: event.handedFrom
@@ -271,6 +273,9 @@ export function applyWorkspaceChatEvent(
 					...(event.fromAppId ? { fromAppId: event.fromAppId } : {}),
 					focus: event.focus,
 					...(event.runReport ? { runReport: event.runReport } : {}),
+					...(event.commandReport
+						? { commandReport: event.commandReport }
+						: {}),
 					attachments: event.attachments,
 					attachmentSeq: event.seq,
 					authorId: event.authorId,

@@ -32,7 +32,7 @@ export function TurnPrompt({
 		(turn.authorId === "" || turn.authorId === viewerId);
 	return (
 		<>
-			{turn.handedFrom || turn.runReport ? (
+			{turn.handedFrom || turn.runReport || turn.commandReport ? (
 				<Text role="caption" tone="secondary">
 					{turn.text}
 				</Text>

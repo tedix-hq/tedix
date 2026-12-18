@@ -206,6 +206,19 @@ export function buildWorkAndRunsBindings(deps: BindingDeps) {
 			methods: { call: { riskTier: "read", blastRadius: "none" } },
 		},
 	);
+	const commandSummary = wrapBinding(
+		{
+			combineBackgroundResults: (input: { jobs?: unknown }) =>
+				machinePort().combineBackgroundResults(input),
+		},
+		{
+			...common,
+			resource: "machine_summary",
+			methods: {
+				combineBackgroundResults: { riskTier: "read", blastRadius: "none" },
+			},
+		},
+	);
 	// A read-only command on the sender's own computer follows the approval
 	// mode like any other read: it asks only under "Ask every time".
 	const commandReadGate = wrapBinding(
@@ -234,6 +247,7 @@ export function buildWorkAndRunsBindings(deps: BindingDeps) {
 	};
 	const machine = {
 		list: () => machinePort().list(),
+		combineBackgroundResults: commandSummary.combineBackgroundResults,
 		call: async (input: MachineCall) => {
 			const port = machinePort();
 			// The API checks that the original command belongs to this requester.

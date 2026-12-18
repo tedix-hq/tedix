@@ -328,6 +328,7 @@ export type WorkspaceChatLedgerEvent =
 			handedFrom?: { tediId: string | null };
 			/** The run this turn reports on; the run started it, not the person. */
 			runReport?: { workItemId: string; title: string };
+			commandReport?: true;
 			authorId: string;
 			authorKind: "person" | "tedi";
 			/** The workspace app the person asked from. */

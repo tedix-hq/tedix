@@ -32,6 +32,7 @@ WHERE t.conversation_id = c.id ORDER BY (
 	t.actor_kind = 'user' AND json_extract(e.body, '$.handedFrom') IS NULL
 	AND json_extract(e.body, '$.fromAppId') IS NULL
 	AND json_extract(e.body, '$.runReport') IS NULL
+	AND json_extract(e.body, '$.commandReport') IS NULL
 	AND json_extract(e.body, '$.backgroundTask') IS NULL
 ) DESC, t.started_at DESC, t.first_seq DESC LIMIT 1`;
 

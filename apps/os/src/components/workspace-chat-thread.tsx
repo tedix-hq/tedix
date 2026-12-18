@@ -226,6 +226,7 @@ export function Thread({
 									prompt:
 										!repeatedPrompts[index] &&
 										!turn.runReport &&
+										!turn.commandReport &&
 										!turn.handedFrom
 											? turn.text
 											: undefined,

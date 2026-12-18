@@ -7,7 +7,7 @@ export function composerPromptHistory(
 	const prompts = state.turns
 		.filter((turn) => turn.conversationId === conversationId)
 		.flatMap((turn) => [
-			...(turn.runReport || turn.handedFrom
+			...(turn.runReport || turn.commandReport || turn.handedFrom
 				? []
 				: [{ ...turn, id: turn.turnId, at: turn.startedAt }]),
 			...(turn.added ?? []).map((message) => ({

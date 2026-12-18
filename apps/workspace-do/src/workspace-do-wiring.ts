@@ -19,6 +19,10 @@ import { createWorkspaceConversationMove } from "./workspace-conversation-move";
 import { createWorkspaceConversations } from "./workspace-conversations";
 import { createWorkspaceConversationWork } from "./workspace-conversation-work";
 import { createWorkspaceRunReports } from "./workspace-run-reports";
+import {
+	assertWorkspaceGuestTedi,
+	workspaceSessionAccess,
+} from "./session-access";
 import { createWorkspaceChatSchedules } from "./workspace-chat-schedules";
 import { createWorkspaceOwnerStorePilots } from "./workspace-owner-store-pilots";
 import { createWorkspaceOutputQuery } from "./workspace-output-query";
@@ -528,6 +532,20 @@ export function wireWorkspaceDo(
 		hasConversation: conversations.hasConversation,
 		assertConversationWritable: conversations.assertConversationWritable,
 		machineService: () => host.machineService(),
+		canReportCommand: async (scope, actorId, tediId) => {
+			const session = {
+				scope,
+				actorId,
+				actorKind: "user" as const,
+				scopes: null,
+			};
+			const access = await workspaceSessionAccess(env, session, true);
+			if (access === "unknown")
+				throw new Error("Workspace access could not be checked");
+			if (access !== "allowed") return false;
+			await assertWorkspaceGuestTedi(env, session, tediId ?? undefined);
+			return true;
+		},
 		scheduleAlarm,
 		sendTurn: host.sendTurn,
 		execute,
@@ -685,6 +703,7 @@ export function wireWorkspaceDo(
 		running,
 		followFile,
 		subscribeCommand: runReports.subscribeCommand,
+		combineBackgroundResults: runReports.combineBackgroundResults,
 		memory,
 		workspaceFileAction: (input) => host.workspaceFileAction(input),
 		saveWorkspaceImage: (input) => host.saveWorkspaceImage(input),

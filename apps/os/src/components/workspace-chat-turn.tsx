@@ -203,7 +203,8 @@ export function TurnView({
 		onRetry &&
 		(turn.text || turn.attachments?.length) &&
 		!turn.handedFrom &&
-		!turn.runReport
+		!turn.runReport &&
+		!turn.commandReport
 			? () => onRetry(turn)
 			: null;
 	return (

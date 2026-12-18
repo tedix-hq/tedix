@@ -21,6 +21,7 @@ import { CommandRules, commandRuleScope } from "./command-rules";
 import { boundedEventInput, type SqlEventLedger } from "./event-ledger";
 import type { WorkspaceEnv, WorkspaceScope } from "./env";
 import type { WorkspaceStorage } from "./runtime";
+import { summaryOwnsApproval } from "./workspace-command-summary";
 
 /** Gates that run something on the sender's computer. */
 const MACHINE_RESOURCES = new Set([
@@ -253,7 +254,10 @@ export function createWorkspaceApprovals(host: Host) {
 					? host.store.get<string>(waitKey)
 					: undefined;
 				if (waitingTurnId) host.store.delete(waitKey);
-				if (!staged || (waitingTurnId && outcome.applied)) {
+				if (
+					(!staged || (waitingTurnId && outcome.applied)) &&
+					!summaryOwnsApproval(host.store, approval)
+				) {
 					const conversation = decided.get(approval.conversation_id) ?? {
 						first: approval,
 						settled: [],

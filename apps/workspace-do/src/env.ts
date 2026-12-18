@@ -62,6 +62,8 @@ export interface TurnRequest {
 	 * to the person. It only writes a reply; it runs no code.
 	 */
 	runReport?: AgentRunRef;
+	/** Internal read-only reply to the original request and its background jobs. */
+	commandReport?: true;
 }
 
 /** A run started from a conversation, as its card names it. */

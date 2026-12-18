@@ -81,7 +81,12 @@ export interface WorkspaceBindingHost {
 	subscribeCommand(
 		turn: { turnId: string; conversationId: string },
 		callId: string,
+		summaryLabel?: string,
 	): Promise<void>;
+	combineBackgroundResults(
+		turn: { turnId: string; conversationId: string },
+		input: { jobs?: unknown },
+	): Promise<unknown>;
 	followFile(
 		turnId: string,
 		conversationId: string,

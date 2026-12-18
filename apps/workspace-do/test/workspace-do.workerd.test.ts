@@ -8950,6 +8950,211 @@ describe("approval modes and computer access", () => {
 		);
 	});
 
+	test.each([0, 2, "denied"] as const)(
+		"background jobs get one combined reply in their chat (second job: %s)",
+		async (secondOutcome) => {
+			const { own, ws } = await setup("private");
+			const requiresApproval = secondOutcome === "denied";
+			await seedWorkspaceApprovalPreference(
+				ws,
+				requiresApproval ? "ask_for_changes" : "auto",
+			);
+			const sibling = await runScriptedTurn(ws, own, "Sibling chat", [
+				{ text: "Ready." },
+			]);
+			const callIds = [crypto.randomUUID(), crypto.randomUUID()];
+			const at = new Date().toISOString();
+			const studio = studioMachine("run_command", at);
+			const terminal = (
+				index: number,
+				code: number,
+				output: string,
+			): WorkspaceMachineResult => {
+				const callId = callIds[index]!;
+				return {
+					status: "commandEvent",
+					terminal: {
+						event: {
+							eventId: `evt_machine_command_${callId}`,
+							timestamp: at,
+							data: {
+								organization_id: own.organizationId,
+								call_id: callId,
+								status: "done",
+							},
+						},
+						call: {
+							callId,
+							machine: "Studio",
+							tool: "run_command",
+							status: "done",
+							createdAt: at,
+							result: `Exit code ${code}\n${output}`,
+						},
+					},
+				};
+			};
+			const queued = (index: number): WorkspaceMachineResult => ({
+				status: "queued",
+				callId: callIds[index]!,
+				callStatus: "pending",
+			});
+			await ws.scriptMachine(
+				own,
+				requiresApproval
+					? [studio, studio, queued(0), studio]
+					: [studio, queued(0), studio, queued(1)],
+			);
+			const request =
+				"Run both checks and give me one recommendation about the faster service.";
+			const origin = await runScriptedTurn(ws, own, request, [
+				{
+					code: `export default async env => {
+					await env.machine.combineBackgroundResults({jobs: 2});
+					for (const [label, command] of [["Service A", ${JSON.stringify(requiresApproval ? "git status" : "example-check Service A")}], ["Service B", "example-check Service B"]]) {
+						await env.machine.call({machine: "Studio", tool: "run_command", summaryLabel: label,
+							input: {command, background: true}}).catch(e => e.message);
+					}
+				}`,
+				},
+				{ text: "I queued both checks." },
+			]);
+			const key = `command-summary:${origin.turnId}`;
+			const reportId = `command-summary-reply:${origin.turnId}`;
+			const alarm = async (replay?: Record<string, unknown>) => {
+				const saved = await runInDurableObject(ws, async (_instance, state) => {
+					const current =
+						replay ?? state.storage.kv.get<Record<string, unknown>>(key);
+					if (current) state.storage.kv.put(key, { ...current, due: 0 });
+					await state.storage.setAlarm(Date.now() + 1_000);
+					return current;
+				});
+				expect(await runDurableObjectAlarm(ws)).toBe(true);
+				return saved;
+			};
+			const chat = async () =>
+				ws.readEvents(own, { conversationId: origin.conversationId });
+			const socket = await openWorkspaceSocket(
+				ws,
+				own,
+				"u1",
+				`https://workspace.test/subscribe?after=0&conversation=${origin.conversationId}`,
+			);
+			onTestFinished(() => socket.close(1000, "test complete"));
+			const { got } = collectFrames(socket, 5_000);
+			await got({ type: "hello" });
+			const second = terminal(1, 2, "Connection refused");
+			const faster = terminal(1, 0, "Service B: 40 ms");
+			await ws.scriptMachine(
+				own,
+				requiresApproval
+					? []
+					: [
+							{ status: "commandEvent", terminal: null },
+							secondOutcome === 2 ? second : faster,
+						],
+			);
+			const saved = await alarm();
+			expect(saved?.calls).toEqual(
+				requiresApproval
+					? { [callIds[0]!]: "Service A" }
+					: { [callIds[0]!]: "Service A", [callIds[1]!]: "Service B" },
+			);
+			expect(
+				ofType(await chat(), "turn.started").map((event) => event.turnId),
+			).toEqual([origin.turnId]);
+			expect(ofType(await chat(), "agent_run.ended")).toEqual([]);
+
+			if (requiresApproval) {
+				const [held] = ofType(await chat(), "approval.requested");
+				expect(held).toBeDefined();
+				await decideAsSender(ws, own, held!.approvalId, "deny");
+				expect(ofType(await chat(), "turn.started")).toHaveLength(1);
+			}
+			const answer = requiresApproval
+				? "Use Service A provisionally. Service B did not run."
+				: secondOutcome === 2
+					? "Use Service A provisionally. Service B's check failed."
+					: "Use Service B: 40 ms versus 60 ms.";
+			await ws.scriptModel(own, [
+				{
+					code: `export default async env => env.machine.call({machine: "Studio", tool: "run_command", input: {command: "must-not-run"}})`,
+				},
+				{ text: answer },
+			]);
+			const first = terminal(0, 0, "Service A: 60 ms");
+			await ws.scriptMachine(
+				own,
+				requiresApproval
+					? [first]
+					: [first, secondOutcome === 2 ? second : faster],
+			);
+			await alarm();
+			await got({ type: "assistant.done", turnId: reportId, text: answer });
+			await ws.awaitTurn(own, reportId, 20_000);
+			await alarm(saved);
+
+			const events = await chat();
+			expect(
+				ofType(events, "turn.started").filter((event) => event.commandReport),
+			).toEqual([
+				expect.objectContaining({
+					turnId: reportId,
+					displayText: "Background job results",
+				}),
+			]);
+			expect(
+				ofType(events, "assistant.done").filter(
+					(event) => event.turnId === reportId,
+				),
+			).toEqual([expect.objectContaining({ text: answer })]);
+			expect(ofType(events, "agent_run.ended")).toEqual([]);
+			expect(
+				ofType(
+					await ws.readEvents(own, { conversationId: sibling.conversationId }),
+					"turn.started",
+				),
+			).toHaveLength(1);
+			const reportInput = (await ws.readModelCalls(own)).at(-1)?.join("\n");
+			expect(reportInput).toContain(request);
+			expect(reportInput).toContain("Service A: 60 ms");
+			expect(reportInput).toContain(
+				requiresApproval
+					? "Did not run: approval was denied"
+					: secondOutcome === 2
+						? "Failed (exit code 2)"
+						: "Service B: 40 ms",
+			);
+			const machineCalls = await ws.readMachineCalls(own);
+			expect(machineCalls.map(({ op }) => op)).toEqual(
+				requiresApproval
+					? ["list", "list", "call", "list", "pollCommandEnded"]
+					: [
+							"list",
+							"call",
+							"list",
+							"call",
+							...Array(4).fill("pollCommandEnded"),
+						],
+			);
+			const polledIds = requiresApproval
+				? callIds.slice(0, 1)
+				: callIds.concat(callIds);
+			expect(
+				machineCalls.filter(({ op }) => op === "pollCommandEnded"),
+			).toEqual(
+				polledIds.map((callId) =>
+					expect.objectContaining({
+						callId,
+						userId: "u1",
+						conversationId: origin.conversationId,
+						sourceTurnId: origin.turnId,
+					}),
+				),
+			);
+		},
+	);
+
 	test("chat Stop requests cancellation of the command running for that turn", async () => {
 		const { own, ws } = await setup("private");
 		const callId = crypto.randomUUID();

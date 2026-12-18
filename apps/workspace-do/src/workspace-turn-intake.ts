@@ -146,7 +146,7 @@ export function createWorkspaceTurnIntake(host: Host) {
 			// report to the person who started it.
 			const personChat =
 				!input.modelId &&
-				(Boolean(input.tediId || input.runReport) ||
+				(Boolean(input.tediId || input.runReport || input.commandReport) ||
 					(input.actorKind === "user" &&
 						(await host.privateTo(scope, input.actorId))));
 			const modelId =
@@ -237,7 +237,7 @@ export function createWorkspaceTurnIntake(host: Host) {
 			if (working) {
 				if (continuation) throw new Error("A reply is already in progress");
 				// A run's report never joins a working turn, which may run code.
-				if (input.runReport || input.scheduledTask)
+				if (input.runReport || input.commandReport || input.scheduledTask)
 					throw new Error("A turn is already working in this conversation");
 				const shown: QueuedRequest["shown"] = {
 					text,
@@ -337,6 +337,8 @@ export function createWorkspaceTurnIntake(host: Host) {
 				...(answererNote ? { answererNote } : {}),
 				...(input.handedFrom ? { handedFrom: input.handedFrom } : {}),
 				...(input.runReport ? { runReport: input.runReport } : {}),
+				...(input.commandReport ? { commandReport: input.commandReport } : {}),
+				...(input.modelId ? { requestedModelId: input.modelId } : {}),
 			};
 			const started = host.events.append(conversationId, startEvent);
 			host.store.run(
