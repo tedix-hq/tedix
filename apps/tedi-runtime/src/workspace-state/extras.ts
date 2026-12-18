@@ -219,6 +219,8 @@ export type TarInputEntry =
 			bytes: Uint8Array;
 	  };
 
+const MAX_JSON_PATH_INDEX = 100_000;
+
 function parseJsonPath(query: string): PathToken[] {
 	const trimmed = query.trim();
 	if (!trimmed || trimmed === ".") {
@@ -232,7 +234,12 @@ function parseJsonPath(query: string): PathToken[] {
 			if (close === -1) {
 				throw new Error(`Invalid JSON path: ${query}`);
 			}
-			tokens.push(Number(cursor.slice(1, close)));
+			const indexText = cursor.slice(1, close);
+			const index = Number(indexText);
+			if (!/^\d+$/.test(indexText) || index > MAX_JSON_PATH_INDEX) {
+				throw new Error(`Invalid JSON path: ${query}`);
+			}
+			tokens.push(index);
 			cursor = cursor.slice(close + 1);
 			if (cursor.startsWith(".")) cursor = cursor.slice(1);
 			continue;
