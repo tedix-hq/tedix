@@ -9,7 +9,7 @@ import {
 	deleteCmsMediaBucket,
 	inspectCmsMediaBucket,
 	provisionCmsMediaBucket,
-} from "@tedix/provisioning/cms";
+} from "@tedix/provisioning/cms-tenant-resources";
 import { cmsQueryDb } from "./core-store";
 import {
 	getCmsDeprovisionOperation,

@@ -26,9 +26,9 @@ import {
 } from "@tedix/provisioning/cms-bundle";
 import {
 	listTenantBundleVersions,
-	verifyTenantBundleDirectDo,
 	type TenantBundleSourceRevision,
 } from "@tedix/provisioning/cms";
+import { verifyTenantBundleDirectDo } from "@tedix/provisioning/cms-bundle-verification";
 import {
 	CMS_HUMAN_AUTH_CHUNK_MAX_BYTES,
 	CMS_HUMAN_AUTH_MODULE,

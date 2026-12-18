@@ -21,7 +21,6 @@ vi.mock("../container/site-builder-sandbox", () => ({
 vi.mock("../sandbox", () => ({ getSiteBuilderSandbox: vi.fn() }));
 const bundles = vi.hoisted(() => vi.fn());
 vi.mock("@tedix/provisioning/cms", () => ({
-	deprovisionCms: vi.fn(),
 	listTenantBundleVersions: bundles,
 }));
 import {

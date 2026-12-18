@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { deprovisionCms } from "./cms";
+import { deprovisionCms } from "./cms-tenant-resources";
 import { hasReviewedCmsHumanAuth } from "./cms-human-auth";
 
 describe("CMS deprovision after a partial attempt", () => {

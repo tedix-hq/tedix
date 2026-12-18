@@ -17,7 +17,7 @@ vi.mock("./agent/artifact-source-read", () => artifacts);
 const provisioning = vi.hoisted(() => ({ deprovisionCms: vi.fn() }));
 const sandbox = vi.hoisted(() => ({ destroy: vi.fn() }));
 vi.mock("./agent/cms-restore-permit", () => authority);
-vi.mock("@tedix/provisioning/cms", () => provisioning);
+vi.mock("@tedix/provisioning/cms-tenant-resources", () => provisioning);
 vi.mock("./sandbox", () => ({ getSiteBuilderSandbox: () => sandbox }));
 vi.mock("cloudflare:workers", () => ({
 	DurableObject: class {},

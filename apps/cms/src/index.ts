@@ -1,8 +1,6 @@
 import { coreQueryDb } from "@tedix/db/core-store/scope";
-import {
-	deprovisionCms,
-	listTenantBundleVersions,
-} from "@tedix/provisioning/cms";
+import { listTenantBundleVersions } from "@tedix/provisioning/cms";
+import { deprovisionCms } from "@tedix/provisioning/cms-tenant-resources";
 import {
 	MCP_CORS_EXPOSE_HEADERS,
 	MCP_CORS_HEADERS,
