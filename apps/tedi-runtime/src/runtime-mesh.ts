@@ -187,7 +187,20 @@ export async function meshInject(
 					status: 502,
 				};
 			}
-			const result = (await res.json()) as {
+			let body: unknown;
+			try {
+				body = await res.json();
+			} catch {
+				body = null;
+			}
+			if (body === null || typeof body !== "object" || Array.isArray(body)) {
+				return {
+					ok: false,
+					error: "target returned an invalid reply",
+					status: 502,
+				};
+			}
+			const result = body as {
 				session_key?: string;
 				assistant?: unknown;
 			};

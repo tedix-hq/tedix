@@ -78,6 +78,18 @@ function sender(
 	});
 }
 
+for (const body of ["null", "not json", "[]", '"reply"']) {
+	const result = await meshInject(
+		sender(async () => new Response(body)),
+		{ ...input, text: "hello" },
+	);
+	assert.deepEqual(
+		result,
+		{ ok: false, status: 502, error: "target returned an invalid reply" },
+		`Unexpected result for peer response body ${body}`,
+	);
+}
+
 {
 	let peerSignal: AbortSignal | undefined;
 	const schedule = globalThis.setTimeout;
