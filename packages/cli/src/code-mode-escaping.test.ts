@@ -1,7 +1,8 @@
 import { expect, it, spyOn } from "bun:test";
 import { callHomeTool } from "./home-client-home-api";
 import { parseOptions } from "./options";
-import { runSkillCommand, type SkillContext } from "./skill";
+import { runSkillCommand } from "./skill";
+import type { SkillContext } from "./skill-context";
 
 const hostile =
 	'"; throw new Error("escaped"); // ` ${escape()} </script>\u2028\u2029 end';

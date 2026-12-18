@@ -1,6 +1,7 @@
 import { expect, it, spyOn } from "bun:test";
 import { parseOptions } from "./options";
-import { runSkillCommand, type SkillContext } from "./skill";
+import { runSkillCommand } from "./skill";
+import type { SkillContext } from "./skill-context";
 
 it("lists only retry candidates and reports unrecovered steps from their current epoch", async () => {
 	const candidate = {

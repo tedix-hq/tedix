@@ -1,6 +1,6 @@
 import { appsUsage } from "./apps-stats";
 import { flowUsage } from "./flow";
-import { skillUsage } from "./skill";
+import { skillUsage } from "./skill-usage";
 import { storageUsage } from "./storage";
 import { observerUsage } from "./repository-observer";
 import { openUsage } from "./open";

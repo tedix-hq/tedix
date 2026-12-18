@@ -3,7 +3,8 @@ import { mkdtemp, readFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseOptions } from "./options";
-import { runSkillCommand, type SkillContext } from "./skill";
+import { runSkillCommand } from "./skill";
+import type { SkillContext } from "./skill-context";
 
 it("lists every artifact page and saves exact contents to their run-relative paths", async () => {
 	const runId = "7150dfae-74ac-46f0-bf27-3429892da514";

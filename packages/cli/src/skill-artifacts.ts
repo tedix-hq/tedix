@@ -9,7 +9,7 @@ import {
 	truncationErrorMessage,
 } from "./code-result";
 import { readGatewayProjection } from "./gateway-projection";
-import type { SkillContext } from "./skill";
+import type { SkillContext } from "./skill-context";
 
 const artifactPageSchema = z.object({
 	artifacts: z.array(

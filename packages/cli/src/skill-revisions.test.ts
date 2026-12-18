@@ -1,6 +1,7 @@
 import { expect, it, spyOn } from "bun:test";
 import { parseOptions } from "./options";
-import { runSkillCommand, type SkillContext } from "./skill";
+import { runSkillCommand } from "./skill";
+import type { SkillContext } from "./skill-context";
 
 it("compares the requested revision numbers using their newest observed runs", async () => {
 	const { command, options } = parseOptions([
