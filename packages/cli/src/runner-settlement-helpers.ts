@@ -1,18 +1,4 @@
-import { CliReadError } from "./hooks/hook-io";
 import type { Receipt } from "./lane-receipts";
-import type { WorkRunner } from "./work-runner";
-
-export type SettlementHost = ReturnType<WorkRunner["settlementHost"]>;
-
-/** Closeout refused because the run has not acknowledged an owner comment. */
-export function ownerUpdateRefusal(error: unknown) {
-	return (
-		error instanceof CliReadError &&
-		/acknowledge its owner-update Interactions before closeout/.test(
-			error.message,
-		)
-	);
-}
 
 export function settlementKey(receipt: Receipt) {
 	// A recovery pass can encounter the receipt while the run is closing.

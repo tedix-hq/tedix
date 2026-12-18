@@ -19,7 +19,7 @@ import {
 	runtimeAppRevisionProof,
 } from "./lane-runtime-app-proof";
 import { transientReadFailure } from "./read-retry";
-import type { SettlementHost } from "./runner-settlement-helpers";
+import type { SettlementHost } from "./runner-settlement-host";
 
 async function findVerificationEvidence(
 	host: SettlementHost,

@@ -3,7 +3,7 @@ import { recordDispatcherCompletion } from "./dispatcher-health-record";
 import { CliReadError } from "./hooks/hook-io";
 import type { DispatchItem } from "./lane-dispatch-projection";
 import type { Receipt, WorkAttempt } from "./lane-receipts";
-import type { SettlementHost } from "./runner-settlement-helpers";
+import type { SettlementHost } from "./runner-settlement-host";
 
 /** Completion this Attempt can never obtain, however often it asks. */
 class CompletionRefusedError extends Error {}
