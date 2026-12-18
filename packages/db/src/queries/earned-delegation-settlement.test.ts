@@ -426,6 +426,33 @@ async function createSingleObservationActivity(
 }
 
 describe("earned delegation D1 settlement", () => {
+	it("keeps the active role when newer assignments fill the history limit", async () => {
+		const { db, role, sqlite } = await fixture();
+		const insertEndedRole = sqlite.prepare(`
+			INSERT INTO tedi_role_assignments (
+				id, organization_id, tedi_id, role_key, role_name, status,
+				assigned_at, stage_changed_at, ended_at
+			) VALUES (?1, ?2, ?3, 'former-role', 'Former Role', 'ended', ?4, ?4, ?4)
+		`);
+		const endedRoleIds = Array.from({ length: 201 }, (_, index) => {
+			const id = `ended-role-${index}`;
+			const assignedAt = new Date(Date.parse(NOW) + (index + 1) * 1_000);
+			insertEndedRole.run(id, ORG, TEDI, assignedAt.toISOString());
+			return id;
+		});
+
+		const profile = await getDelegationProfile(db, {
+			organizationId: ORG,
+			tediId: TEDI,
+			now: LATER,
+		});
+
+		expect(profile.activeRole?.id).toBe(role.id);
+		expect(profile.roleHistory.map(({ id }) => id)).toEqual(
+			endedRoleIds.slice(1).reverse(),
+		);
+	});
+
 	it("applies audited owner permissions and excludes grants on ended roles", async () => {
 		const { activity, db, reviewActivity, role, sqlite } = await fixture();
 		insertAppliedGrantDecision(sqlite, activity.id);

@@ -249,20 +249,32 @@ export async function getDelegationProfile(
 	db: DbClient,
 	input: { organizationId: string; tediId: string; now: string },
 ) {
+	const roleHistoryLimit = 200;
 	const observationScanLimit = 1_000;
 	const attestationBatchSize = 50;
 	await requireScopedTedi(db, input.organizationId, input.tediId);
-	const [roles, grants, observationRows, ownerSettings] = await Promise.all([
+	const roleScope = and(
+		eq(tediRoleAssignments.organizationId, input.organizationId),
+		eq(tediRoleAssignments.tediId, input.tediId),
+	);
+	const roleReads = db.batch([
 		db
 			.select()
 			.from(tediRoleAssignments)
-			.where(
-				and(
-					eq(tediRoleAssignments.organizationId, input.organizationId),
-					eq(tediRoleAssignments.tediId, input.tediId),
-				),
+			.where(and(roleScope, eq(tediRoleAssignments.status, "active")))
+			.limit(1),
+		db
+			.select()
+			.from(tediRoleAssignments)
+			.where(roleScope)
+			.orderBy(
+				desc(tediRoleAssignments.assignedAt),
+				desc(tediRoleAssignments.id),
 			)
-			.orderBy(desc(tediRoleAssignments.assignedAt)),
+			.limit(roleHistoryLimit),
+	]);
+	const [roles, grants, observationRows, ownerSettings] = await Promise.all([
+		roleReads,
 		// RQB nests grants under their activity and aliases every selected key, so
 		// the two tables' shared id/status/json column names cannot collapse in D1.
 		db.query.entrustableActivities
@@ -458,10 +470,11 @@ export async function getDelegationProfile(
 	}
 	const attestations =
 		attestationBatches.length === 0 ? [] : attestationBatches.flat();
+	const [[activeRole], roleHistory] = roles;
 	return {
 		tediId: input.tediId,
-		activeRole: roles.find((role) => role.status === "active") ?? null,
-		roleHistory: roles,
+		activeRole: activeRole ?? null,
+		roleHistory,
 		validatedExperience: evaluateValidatedExperience({
 			observations,
 			attestations,
