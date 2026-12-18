@@ -286,7 +286,7 @@ export async function createOsBlueprintRevision(
 	const osBlueprints = coreTable(db, d1OsBlueprints);
 	const osBlueprintRevisions = coreTable(db, d1OsBlueprintRevisions);
 	const now = new Date().toISOString();
-	const currentMaxRevision = sql<number>`coalesce((select max(${osBlueprintRevisions.revision}) from ${osBlueprintRevisions} where ${osBlueprintRevisions.blueprintId} = ${params.blueprintId}), 0)`;
+	const currentMaxRevision = sql<number>`coalesce((select max(${osBlueprintRevisions.revision}) from ${osBlueprintRevisions} where ${osBlueprintRevisions.blueprintId} = ${params.blueprintId} and ${osBlueprintRevisions.organizationId} = ${params.organizationId}), 0)`;
 	const selectedRevision = sql<number>`coalesce((select ${osBlueprintRevisions.revision} from ${osBlueprintRevisions} where ${osBlueprintRevisions.id} = ${osBlueprints.currentRevisionId} and ${osBlueprintRevisions.blueprintId} = ${osBlueprints.id} and ${osBlueprintRevisions.organizationId} = ${osBlueprints.organizationId}), 0)`;
 	const sourceConditions = [
 		eq(osBlueprints.id, params.blueprintId),

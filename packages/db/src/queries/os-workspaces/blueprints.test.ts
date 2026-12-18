@@ -202,6 +202,11 @@ for (const store of ["d1", "postgres"] as const) {
 		it("appends revisions with max+1, honours the CAS, and moves the pointer", async () => {
 			const db = await fixture(store);
 			await createOsBlueprint(db, blueprint);
+			await db.insert(coreTable(db, osBlueprintRevisions)).values({
+				...revisionParams("mismatched-org-revision"),
+				organizationId: "org-2",
+				revision: 7,
+			});
 			const first = await createOsBlueprintRevision(
 				db,
 				revisionParams("rev-1"),
