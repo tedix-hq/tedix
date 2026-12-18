@@ -1,6 +1,8 @@
 import { NonRetryableError } from "cloudflare:workflows";
+import { SourceSchema } from "@tedix/api-contract/schemas/catalog";
 import {
 	CatalogSnapshotManifestSchema,
+	CatalogSnapshotPartSchema,
 	type CatalogSnapshotItem,
 } from "@tedix/api-contract/schemas/catalog-snapshot";
 import type { DbClient } from "@tedix/db/client";
@@ -11,6 +13,7 @@ import {
 	type SyncCatalogAppInput,
 } from "@tedix/db/queries/catalog/upsert-sync";
 import type { Source } from "@tedix/db/schema/catalog";
+import * as z from "zod";
 import { captureCatalogSnapshot } from "../lib/catalog-snapshot-capture";
 import { normalizeCatalogAssets } from "./catalog-assets";
 import {
@@ -32,6 +35,30 @@ import {
 } from "./catalog-snapshot-parts";
 import { runCatalogSyncBatch } from "./catalog-sync-batch";
 import { readR2Json } from "./catalog-sync-files";
+
+const snapshotArchiveSchema = z.object({
+	inputHash: z.string().optional(),
+	manifest: CatalogSnapshotManifestSchema,
+	changedCount: z.number().int().nonnegative(),
+	sources: z.array(SourceSchema),
+	startedAt: z.string(),
+});
+
+const seenPartSchema = z
+	.array(z.tuple([SourceSchema, z.string().min(1)]))
+	.min(1);
+
+async function readSnapshotJson(
+	read: () => Promise<unknown>,
+): Promise<unknown> {
+	try {
+		return await read();
+	} catch (error) {
+		if (error instanceof SyntaxError)
+			throw new NonRetryableError("Snapshot archive is malformed");
+		throw error;
+	}
+}
 
 /**
  * Reading a large directory out of the page takes longer than a caller waits
@@ -68,14 +95,8 @@ export async function captureSnapshotArchive(
 		.slice(0, 19)
 		.replace("T", " ");
 	const stored = await env.R2_BUCKET.get(snapshotKey);
-	let archived: {
-		inputHash?: unknown;
-		manifest?: unknown;
-		changedCount?: unknown;
-		sources?: unknown;
-		startedAt?: unknown;
-	};
-	if (stored) archived = await stored.json();
+	let archived: unknown;
+	if (stored) archived = await readSnapshotJson(() => stored.json());
 	else {
 		const previousObject = await env.R2_BUCKET.get(
 			feedFingerprintsKey(owner, feed),
@@ -153,24 +174,25 @@ export async function captureSnapshotArchive(
 			httpMetadata: { contentType: "application/json" },
 		});
 	}
-	if (archived.inputHash !== inputHash)
-		throw new NonRetryableError("Snapshot input identity mismatch");
-	const { itemCount } = CatalogSnapshotManifestSchema.parse(archived.manifest);
-	const changedCount = archived.changedCount;
+	const parsed = snapshotArchiveSchema.safeParse(archived);
 	if (
-		typeof changedCount !== "number" ||
-		!Number.isSafeInteger(changedCount) ||
-		changedCount < 0 ||
-		changedCount > itemCount ||
-		!Array.isArray(archived.sources) ||
-		typeof archived.startedAt !== "string"
+		!parsed.success ||
+		parsed.data.changedCount > parsed.data.manifest.itemCount
 	)
-		throw new NonRetryableError("Snapshot manifest is incomplete");
-	return {
-		itemCount,
+		throw new NonRetryableError("Snapshot archive is malformed");
+	const {
+		manifest,
 		changedCount,
-		sources: archived.sources as Source[],
-		startedAt: archived.startedAt,
+		sources,
+		startedAt: archivedStartedAt,
+	} = parsed.data;
+	if (parsed.data.inputHash !== inputHash)
+		throw new NonRetryableError("Snapshot input identity mismatch");
+	return {
+		itemCount: manifest.itemCount,
+		changedCount,
+		sources,
+		startedAt: archivedStartedAt,
 	};
 }
 
@@ -182,22 +204,26 @@ export async function syncSnapshotBatch(
 	index: number,
 ) {
 	const { part, start, end } = locateSnapshotBatch(index);
-	const partItems = (await readR2Json(
-		env,
-		snapshotPartKey(snapshotKey, part),
-	)) as unknown as CatalogSnapshotItem[];
+	const partItems = await readSnapshotJson(() =>
+		readR2Json(env, snapshotPartKey(snapshotKey, part)),
+	);
+	if (!Array.isArray(partItems))
+		throw new NonRetryableError("Snapshot archive is malformed");
+	const parsed = CatalogSnapshotPartSchema.safeParse(
+		partItems.slice(start, end),
+	);
+	if (!parsed.success)
+		throw new NonRetryableError("Snapshot archive is malformed");
 	// Mark every listing this feed writes so a registry sync's
 	// removal pass for the same source leaves it to this feed's
 	// own reconciliation.
-	const batch: SyncCatalogAppInput[] = partItems
-		.slice(start, end)
-		.map((item) => ({
-			...item,
-			rawData: {
-				...(item.rawData ?? {}),
-				[SNAPSHOT_FEED_MARKER]: provenanceKey,
-			},
-		}));
+	const batch: SyncCatalogAppInput[] = parsed.data.map((item) => ({
+		...item,
+		rawData: {
+			...(item.rawData ?? {}),
+			[SNAPSHOT_FEED_MARKER]: provenanceKey,
+		},
+	}));
 	const outcome = await runCatalogSyncBatch(batch, {
 		normalize: (items) => normalizeCatalogAssets(env, items),
 		sync: (items) =>
@@ -227,10 +253,14 @@ export async function markUnchangedListingsSeen(
 	part: number,
 	removalSources: Source[],
 ) {
-	const seen = (await readR2Json(
-		env,
-		seenPartKey(snapshotKey, part),
-	)) as unknown as [Source, string][];
+	const parsed = seenPartSchema.safeParse(
+		await readSnapshotJson(() =>
+			readR2Json(env, seenPartKey(snapshotKey, part)),
+		),
+	);
+	if (!parsed.success)
+		throw new NonRetryableError("Snapshot archive is malformed");
+	const seen = parsed.data;
 	await markCatalogListingsSeen(
 		db,
 		seen.map(([source, sourceAppId]) => ({ source, sourceAppId })),

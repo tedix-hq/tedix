@@ -1,10 +1,54 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { NonRetryableError } from "cloudflare:workflows";
+import type { DbClient } from "@tedix/db/client";
 import type { SyncCatalogAppInput } from "@tedix/db/queries/catalog/upsert-sync";
 import { normalizeCatalogAssetsForInput } from "./catalog-assets";
+import {
+	captureSnapshotArchive,
+	markUnchangedListingsSeen,
+	syncSnapshotBatch,
+} from "./catalog-sync-snapshot";
+
+vi.mock("cloudflare:workflows", () => ({
+	NonRetryableError: class NonRetryableError extends Error {},
+}));
 
 afterEach(() => {
 	vi.unstubAllGlobals();
 	vi.restoreAllMocks();
+});
+
+function storedSnapshot(body: string): CloudflareEnv {
+	return {
+		R2_BUCKET: { get: async () => new Response(body) },
+	} as unknown as CloudflareEnv;
+}
+
+it("fails the capture step without retrying when the stored archive is null", async () => {
+	const env = storedSnapshot("null");
+	const capture = captureSnapshotArchive(env, {
+		snapshotKey: "snapshot.json",
+		provenanceKey: "supplier",
+		owner: "example",
+		feed: "example",
+		captureUrl: "https://supplier.example",
+		captureExpression: "() => ({})",
+		browser: {} as Fetcher,
+		inputHash: "hash",
+	});
+	await expect(capture).rejects.toBeInstanceOf(NonRetryableError);
+	await expect(capture).rejects.toThrow("Snapshot archive is malformed");
+});
+
+it("rejects malformed changed and unchanged parts before the database is used", async () => {
+	const db = {} as DbClient;
+	const env = storedSnapshot("[null]");
+	await expect(
+		syncSnapshotBatch(env, db, "snapshot.json", "supplier", 0),
+	).rejects.toBeInstanceOf(NonRetryableError);
+	await expect(
+		markUnchangedListingsSeen(env, db, "snapshot.json", 0, []),
+	).rejects.toBeInstanceOf(NonRetryableError);
 });
 
 it("reuses unavailable snapshot logos and favicons across runs and tries a changed logo URL", async () => {
