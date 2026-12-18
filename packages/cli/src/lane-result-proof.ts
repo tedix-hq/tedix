@@ -11,7 +11,7 @@ import {
 	type SkillRevisionProof,
 	type Receipt,
 } from "./lane-receipts";
-import { type AttemptPage, type DispatchItem } from "./lane-dispatch-skips";
+import type { AttemptPage, DispatchItem } from "./lane-dispatch-projection";
 
 export class LaneSkillProofReadError extends Error {}
 

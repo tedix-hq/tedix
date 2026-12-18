@@ -8,10 +8,10 @@ import { readReceipt, orphanStopNote } from "./lane-receipt-io";
 import type { WorkAttempt, Receipt } from "./lane-receipts";
 import { hasSettledOutcome, attemptEnded } from "./lane-retry-state";
 import {
-	type DispatchItem,
 	assignedExecutor,
 	proposedAcceptance,
-} from "./lane-dispatch-skips";
+} from "./lane-dispatch-assignment";
+import type { DispatchItem } from "./lane-dispatch-projection";
 import { alive } from "./lane-processes";
 import { readGatewayState } from "./tick-gateway-reads";
 import { takeOverRetainedRuns } from "./tick-takeover";

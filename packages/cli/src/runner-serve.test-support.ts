@@ -14,7 +14,7 @@ import { laneTurnOutputPaths } from "./lane-output";
 import { machineAdmission } from "./scheduler-admission";
 import { WorkRunner } from "./work-runner";
 import type { ServeOptions } from "./lane-serve-options";
-import type { DispatchItem } from "./lane-dispatch-skips";
+import type { DispatchItem } from "./lane-dispatch-projection";
 
 export const projectId = "11111111-1111-4111-8111-111111111111";
 export const dirs: string[] = [];

@@ -14,7 +14,7 @@ import {
 	type DispatchItem,
 	type PollWorkReads,
 	type QueueReadiness,
-} from "./lane-dispatch-skips";
+} from "./lane-dispatch-projection";
 import {
 	requestedRun,
 	type serialCalls,

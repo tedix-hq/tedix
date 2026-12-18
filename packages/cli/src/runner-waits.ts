@@ -11,14 +11,14 @@ import { readWorkspaceCredentials } from "./credential-store";
 import { resolveCliSelectors } from "./organization-target";
 import type { Receipt } from "./lane-receipts";
 import { hasSettledOutcome } from "./lane-retry-state";
+import { dispatchPlan } from "./lane-dispatch-assignment";
+import { leaseMayBeLive } from "./lane-dispatch-attempts";
+import type { DispatchItem } from "./lane-dispatch-projection";
 import {
-	type DispatchItem,
-	dispatchPlan,
-	leaseMayBeLive,
 	OWNER_HOLD,
 	laneDelegationRequest,
 	laneHoldRequest,
-} from "./lane-dispatch-skips";
+} from "./lane-dispatch-requests";
 import type { WorkRunner } from "./work-runner";
 
 type WaitHost = Pick<

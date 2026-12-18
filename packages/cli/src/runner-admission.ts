@@ -12,12 +12,14 @@ import { type ToolLoad } from "./lane-tool-load";
 import { isSharedDeferral } from "./lane-deferrals";
 import type { WorkAttempt, Receipt } from "./lane-receipts";
 import {
-	type QueueReadiness,
-	type PollWorkReads,
-	type DispatchItem,
 	requiredRepository,
 	assignedExecutor,
-} from "./lane-dispatch-skips";
+} from "./lane-dispatch-assignment";
+import type {
+	QueueReadiness,
+	PollWorkReads,
+	DispatchItem,
+} from "./lane-dispatch-projection";
 import { type RunnerDeps } from "./runner-deps";
 import { MIN_FREE_DISK_BYTES } from "./lane-retention-disk";
 import { tryRunFolderLock } from "./lane-run-guard";

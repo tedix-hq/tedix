@@ -1,4 +1,4 @@
-import type { DispatchItem } from "./lane-dispatch-skips";
+import type { DispatchItem } from "./lane-dispatch-projection";
 import { requestedRun } from "./lane-dispatch-calls";
 import { reapLaneProcess } from "./lane-process-recovery";
 import { alive } from "./lane-processes";

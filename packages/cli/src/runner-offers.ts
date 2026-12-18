@@ -42,13 +42,13 @@ import { readToolLoad, recordToolPick, type ToolLoad } from "./lane-tool-load";
 import { localRouteBackoffs } from "./lane-route-health";
 import { type Receipt, receiptCostMicros } from "./lane-receipts";
 import {
-	type DispatchItem,
 	routingLabels,
-	failedRoute,
 	requiredRepository,
 	assignedExecutor,
 	keepsItsTool,
-} from "./lane-dispatch-skips";
+} from "./lane-dispatch-assignment";
+import { failedRoute } from "./lane-dispatch-attempts";
+import type { DispatchItem } from "./lane-dispatch-projection";
 import type { WorkRunner } from "./work-runner";
 
 export class RunnerOffers {

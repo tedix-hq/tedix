@@ -8,7 +8,7 @@ import {
 } from "./lane-machine-workspaces";
 import { selfCommand } from "./shared";
 import { type Receipt } from "./lane-receipts";
-import { type DispatchItem } from "./lane-dispatch-skips";
+import type { DispatchItem } from "./lane-dispatch-projection";
 import { type RunnerDeps } from "./runner-deps";
 import type { RunnerOffers } from "./runner-offers";
 import { leaseWritesStopped } from "./runner-leases";

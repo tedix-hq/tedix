@@ -23,7 +23,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WorkRunner } from "./work-runner";
 import type { ServeOptions } from "./lane-serve-options";
-import type { DispatchItem } from "./lane-dispatch-skips";
+import type { DispatchItem } from "./lane-dispatch-projection";
 import { type ExecutorBudgets, unavailableBackoff } from "./scheduler-pacing";
 import type { LocalExecutor } from "./lane-routing";
 import type { NativeModelCatalog } from "./lane-route-pool";

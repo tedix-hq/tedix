@@ -4,7 +4,8 @@ import {
 	type RunnerRoutingPick,
 } from "@tedix/api-contract/schemas/runner-routing";
 import { agentTraits } from "./agent-traits";
-import { routingLabels, type DispatchItem } from "./lane-dispatch-skips";
+import { routingLabels } from "./lane-dispatch-assignment";
+import type { DispatchItem } from "./lane-dispatch-projection";
 import { routePool, ruleFor } from "./lane-route-pool";
 import {
 	executorName,

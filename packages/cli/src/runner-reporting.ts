@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DispatcherCall } from "./lane-dispatch-gateway";
-import type { DispatchItem } from "./lane-dispatch-skips";
+import type { DispatchItem } from "./lane-dispatch-projection";
 import type { Receipt } from "./lane-receipts";
 import {
 	PROVIDER_AUTH_FAILURE_NOTE,

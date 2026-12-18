@@ -30,11 +30,8 @@ import {
 	TURN_INTERRUPT_TIMEOUT_MS,
 	turnInterruptSignal,
 } from "./lane-receipt-schema";
-import {
-	type DispatchItem,
-	routingLabels,
-	requiredRepository,
-} from "./lane-dispatch-skips";
+import { routingLabels, requiredRepository } from "./lane-dispatch-assignment";
+import type { DispatchItem } from "./lane-dispatch-projection";
 import { laneLandingBrief, laneCommitTrailers } from "./lane-landing";
 import { laneCredentialRenewal } from "./lane-credential-renewal";
 import { leaseWritesStopped } from "./runner-leases";

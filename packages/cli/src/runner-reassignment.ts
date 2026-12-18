@@ -12,21 +12,27 @@ import { runnersForWork } from "./supervise-runner-records";
 import { hasLandedUnverifiedResult } from "./lane-deferrals";
 import type { Receipt } from "./lane-receipts";
 import {
-	type PollWorkReads,
-	type DispatchItem,
 	requiredRepository,
 	assignedExecutor,
 	isLocalAssignment,
-	dispatchSkip,
-	FAILOVER_WAIT_MS,
-	HELD_ITEM_RECHECK_MS,
 	keepsItsTool,
-	unavailableDetail,
+} from "./lane-dispatch-assignment";
+import {
+	type PollWorkReads,
+	type DispatchItem,
 	dispatchReadyRows,
-} from "./lane-dispatch-skips";
+} from "./lane-dispatch-projection";
+import { unavailableDetail } from "./lane-dispatch-routing";
+import { dispatchSkip, HELD_ITEM_RECHECK_MS } from "./lane-dispatch-skips";
 import { RunnerIdentityApprovalError } from "./tick-admission";
 import type { WorkRunner } from "./work-runner";
 import { devinStatus } from "./runner-availability";
+
+/**
+ * How long a tool must be unable to take Work before Work waiting for it
+ * moves to the next tool in its routing rule.
+ */
+const FAILOVER_WAIT_MS = 5 * 60_000;
 
 /** A deferred move with no declared recheck time is revisited after this delay. */
 const DEFERRED_RETRY_MS = 60 * 60_000;

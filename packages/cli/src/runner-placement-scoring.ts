@@ -6,11 +6,8 @@ import type { ChooseWorkToolResult } from "@tedix/api-contract/schemas/work-tool
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { taskDifficulty } from "@tedix/api-contract/utils/runner-task-difficulty";
 import { agentTraits } from "./agent-traits";
-import {
-	assignedExecutor,
-	keepsItsTool,
-	type DispatchItem,
-} from "./lane-dispatch-skips";
+import { assignedExecutor, keepsItsTool } from "./lane-dispatch-assignment";
+import type { DispatchItem } from "./lane-dispatch-projection";
 import {
 	executorName,
 	type LocalExecutor,

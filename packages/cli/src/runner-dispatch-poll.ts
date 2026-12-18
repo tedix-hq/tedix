@@ -1,8 +1,8 @@
 import { READ_CEILING_MS } from "./lane-dispatch-calls";
+import { requiredRepository } from "./lane-dispatch-assignment";
+import type { DispatchItem } from "./lane-dispatch-projection";
 import {
-	type DispatchItem,
 	HELD_ITEM_RECHECK_MS,
-	requiredRepository,
 	revisionDispatchSkip,
 } from "./lane-dispatch-skips";
 import { recordDispatcherNextCheck } from "./dispatcher-health-record";

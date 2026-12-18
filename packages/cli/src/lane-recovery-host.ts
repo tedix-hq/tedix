@@ -1,6 +1,6 @@
 import type { serialCalls } from "./lane-dispatch-calls";
 import type { DispatcherCall } from "./lane-dispatch-gateway";
-import type { DispatchItem } from "./lane-dispatch-skips";
+import type { DispatchItem } from "./lane-dispatch-projection";
 import type { RunnerFailure } from "./lane-receipt-schema";
 import type { Receipt, WorkAttempt } from "./lane-receipts";
 import type { LaneResultProof } from "./lane-result-proof";

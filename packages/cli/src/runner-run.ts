@@ -29,7 +29,7 @@ import {
 	isSettlementOutcome,
 	attemptEnded,
 } from "./lane-retry-state";
-import { type PollWorkReads, type DispatchItem } from "./lane-dispatch-skips";
+import type { PollWorkReads, DispatchItem } from "./lane-dispatch-projection";
 import { checkoutProgress } from "./lane-git";
 import { retainedCheckout } from "./lane-retained-checkout";
 import { leaseWritesStopped } from "./runner-leases";

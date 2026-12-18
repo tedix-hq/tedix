@@ -4,7 +4,7 @@ import { activityOutcomeText } from "@tedix/api-contract/utils/activity-feed-tex
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import * as z from "zod";
 import { sessionStatementFailure } from "./agent-failure";
-import type { DispatchItem } from "./lane-dispatch-skips";
+import type { DispatchItem } from "./lane-dispatch-projection";
 import type { OpenCodeTerminalEvidence } from "./lane-receipt-io";
 import { runnerFailure } from "./lane-receipt-schema";
 import { type Receipt, undeclaredResultClaimsScopeDone } from "./lane-receipts";

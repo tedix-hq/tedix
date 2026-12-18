@@ -33,7 +33,7 @@ import {
 } from "./dispatcher-health-source";
 import { type UnavailableRunner } from "./lane-idle";
 import type { Receipt } from "./lane-receipts";
-import type { DispatchItem } from "./lane-dispatch-skips";
+import type { DispatchItem } from "./lane-dispatch-projection";
 import { serialCalls } from "./lane-dispatch-calls";
 import { type RunnerDeps, defaultDeps } from "./runner-deps";
 import { RunnerToolChoice } from "./runner-placement";

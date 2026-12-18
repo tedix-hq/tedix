@@ -8,7 +8,8 @@ import { idleReason } from "./lane-idle";
 import { laneNotBefore, laneHoldReason } from "./lane-deferrals";
 import type { Receipt } from "./lane-receipts";
 import { hasSettledOutcome } from "./lane-retry-state";
-import { type DispatchItem, dispatchSkip } from "./lane-dispatch-skips";
+import type { DispatchItem } from "./lane-dispatch-projection";
+import { dispatchSkip } from "./lane-dispatch-skips";
 import { alive } from "./lane-processes";
 import type { tickDeliveryHost } from "./runner-tick";
 

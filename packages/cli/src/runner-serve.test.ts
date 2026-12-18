@@ -25,7 +25,7 @@ import {
 	provisionLaneWorktree,
 	refreshRetainedLaneWorktree,
 } from "./lane-worktree";
-import type { DispatchItem } from "./lane-dispatch-skips";
+import type { DispatchItem } from "./lane-dispatch-projection";
 import { runnerKey, writeRunnerDuty } from "./supervise-runner-records";
 import {
 	runnerDutyFromServeOptions,

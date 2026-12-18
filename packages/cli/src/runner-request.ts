@@ -4,10 +4,9 @@ import { policyExecutors } from "./lane-routing";
 import { readReceipt } from "./lane-receipt-io";
 import {
 	type DispatchItem,
-	coordinatorSkip,
-	dispatchSkip,
 	dispatchReadyRows,
-} from "./lane-dispatch-skips";
+} from "./lane-dispatch-projection";
+import { coordinatorSkip, dispatchSkip } from "./lane-dispatch-skips";
 import { REQUEST_READ_ATTEMPTS, requestedRun } from "./lane-dispatch-calls";
 import { alive } from "./lane-processes";
 import type { WorkRunner } from "./work-runner";

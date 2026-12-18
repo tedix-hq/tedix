@@ -1,4 +1,4 @@
-import { leaseMayBeLive } from "./lane-dispatch-skips";
+import { leaseMayBeLive } from "./lane-dispatch-attempts";
 import { alive } from "./lane-processes";
 import { readOpenCodeTerminalEvidence } from "./lane-receipt-io";
 import type { Receipt, WorkAttempt } from "./lane-receipts";

@@ -4,7 +4,8 @@ import { recordDispatcherReliability } from "./dispatcher-health-record";
 import { readLaneReceipts } from "./lane-receipt-io";
 import type { Receipt } from "./lane-receipts";
 import { hasRetryCheckout } from "./lane-retry-state";
-import { type DispatchItem, requiredRepository } from "./lane-dispatch-skips";
+import { requiredRepository } from "./lane-dispatch-assignment";
+import type { DispatchItem } from "./lane-dispatch-projection";
 import type { WorkRunner } from "./work-runner";
 
 export function createLaneStorage(host: ReturnType<WorkRunner["storageHost"]>) {

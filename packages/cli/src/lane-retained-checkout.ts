@@ -1,7 +1,7 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { existsSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
-import { leaseMayBeLive } from "./lane-dispatch-skips";
+import { leaseMayBeLive } from "./lane-dispatch-attempts";
 import { alive } from "./lane-processes";
 import { readLaneReceipts } from "./lane-receipt-io";
 import type { Receipt } from "./lane-receipts";

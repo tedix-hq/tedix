@@ -1,5 +1,5 @@
 import { recordDispatcherCompletion } from "./dispatcher-health-record";
-import { leaseMayBeLive } from "./lane-dispatch-skips";
+import { leaseMayBeLive } from "./lane-dispatch-attempts";
 import { readOpenCodeTerminalEvidence } from "./lane-receipt-io";
 import { laneDeferralAt } from "./lane-receipt-schema";
 import type { Receipt, WorkAttempt } from "./lane-receipts";

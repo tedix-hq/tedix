@@ -36,16 +36,20 @@ import {
 	nativePreparationTimedOut,
 } from "./lane-retry-state";
 import {
-	type QueueReadiness,
-	type DispatchItem,
 	assignedExecutor,
 	matchesLaneAssignment,
+} from "./lane-dispatch-assignment";
+import { cancelledWithoutVerdict } from "./lane-dispatch-attempts";
+import {
+	type QueueReadiness,
+	type DispatchItem,
+	dispatchReadyRows,
+} from "./lane-dispatch-projection";
+import { OWNER_HOLD } from "./lane-dispatch-requests";
+import {
 	dispatchSkip,
 	liveDispatchSkip,
-	OWNER_HOLD,
 	OUTSIDE_RUNNER_PROJECT,
-	cancelledWithoutVerdict,
-	dispatchReadyRows,
 } from "./lane-dispatch-skips";
 import { alive } from "./lane-processes";
 import type { tickAdmissionHost } from "./runner-tick";

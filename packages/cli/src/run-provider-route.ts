@@ -45,20 +45,21 @@ import {
 import { laneDeferralAt, RestartResumeFallback } from "./lane-receipt-schema";
 import { attemptEnded, receiptSessionExecutor } from "./lane-retry-state";
 import {
-	type QueueReadiness,
-	type DispatchItem,
 	routingLabels,
+	requiredRepository,
+	assignedExecutor,
+	keepsItsTool,
+} from "./lane-dispatch-assignment";
+import {
 	attemptEnvironmentFailure,
 	failedRoute,
 	failedRoutingAttempt,
-	requiredRepository,
-	assignedExecutor,
 	leaseMayBeLive,
-	dispatchSkip,
-	keepsItsTool,
-	runnerChoice,
 	cancelledWithoutVerdict,
-} from "./lane-dispatch-skips";
+} from "./lane-dispatch-attempts";
+import type { QueueReadiness, DispatchItem } from "./lane-dispatch-projection";
+import { runnerChoice } from "./lane-dispatch-routing";
+import { dispatchSkip } from "./lane-dispatch-skips";
 import { requestedRun } from "./lane-dispatch-calls";
 import { RunnerIdentityApprovalError } from "./tick-admission";
 import type { runProviderRouteHost } from "./runner-run-hosts";
