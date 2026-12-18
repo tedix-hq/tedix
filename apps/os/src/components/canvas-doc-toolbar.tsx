@@ -211,7 +211,10 @@ export function CanvasDocSaveControls({ d }: { d: CanvasDocState }) {
 	return (
 		<>
 			{unacknowledged && live && !recoveryRequired && (
-				<span className="text-kumo-subtle text-xs" data-canvas-commit-waiting>
+				<span
+					className="text-kumo-subtle type-tedix-caption"
+					data-canvas-commit-waiting
+				>
 					{UNACKNOWLEDGED_COMMIT_MESSAGE}
 				</span>
 			)}

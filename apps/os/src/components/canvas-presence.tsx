@@ -190,7 +190,7 @@ export function CanvasPresence({
 				 * this popup on PopoverContent rather than Kumo's compound Content. */
 				className="!w-[280px] !min-w-0 max-h-[min(60dvh,420px,var(--available-height))] overflow-hidden rounded-2xl bg-kumo-base p-1 shadow-tedix-floating"
 			>
-				<Popover.Title className="px-2.5 pt-1.5 pb-1 text-kumo-subtle text-xs">
+				<Popover.Title className="px-2.5 pt-1.5 pb-1 text-kumo-subtle type-tedix-label">
 					{label}
 				</Popover.Title>
 				<div className="min-h-0 max-h-[350px] overflow-y-auto overscroll-contain">

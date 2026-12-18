@@ -246,13 +246,10 @@ export function OutputCard(
 					)}{" "}
 					{creatorLabel(item)}
 				</Text>
-				{/* `as="time"` can't carry `dateTime` — Text's props are fixed to
-				    span attributes regardless of `as`, so this stays a plain
-				    element with the raw utilities. */}
 				<time
 					dateTime={item.output.updatedAt}
 					title={absoluteTime(item.output.updatedAt)}
-					className="hidden w-20 shrink-0 items-center justify-end gap-1 text-kumo-subtle text-xs sm:flex"
+					className="hidden w-20 shrink-0 items-center justify-end gap-1 text-kumo-subtle type-tedix-caption sm:flex"
 				>
 					<Clock size={11} />
 					{relativeTime(item.output.updatedAt)}

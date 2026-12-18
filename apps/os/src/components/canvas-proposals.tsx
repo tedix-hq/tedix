@@ -237,7 +237,7 @@ export function ProposalDiff({
 					<Surface
 						tier="well"
 						aria-label="Proposed change"
-						className="max-h-80 overflow-auto font-mono text-xs leading-5"
+						className="max-h-80 overflow-auto font-mono type-tedix-caption"
 					>
 						{collapsed.hunks.map((hunk) => (
 							<DiffHunkBlock hunk={hunk} key={hunk.key} />
