@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 const calls = vi.hoisted(() => [] as Array<{ path: string; input: unknown }>);
 const getCallCosts = vi.hoisted(() => vi.fn().mockResolvedValue({ costs: [] }));
+const pauseWorkflow = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/use-os-preferences", () => ({
 	useOsOperationalContext: () => ({ data: { authority: { role: "member" } } }),
 }));
@@ -20,6 +21,7 @@ vi.mock("@/lib/api", () => {
 				const key = path.join(".");
 				calls.push({ path: key, input });
 				if (key === "tediUsage.getCallCosts") return getCallCosts();
+				if (key === "skills.pauseWorkflow") return pauseWorkflow();
 				// Refetches after an action must still see well-formed reads.
 				return Promise.resolve(
 					key === "skills.listWorkflowRetryCandidates"
@@ -75,6 +77,7 @@ afterEach(() => {
 	cleanups.splice(0).forEach((cleanup) => cleanup());
 	calls.length = 0;
 	getCallCosts.mockReset().mockResolvedValue({ costs: [] });
+	pauseWorkflow.mockReset();
 	document.body.replaceChildren();
 });
 
@@ -118,7 +121,7 @@ async function mount(element: ReactNode, seed: (client: QueryClient) => void) {
 				await new Promise((resolve) => setTimeout(resolve, 0));
 		});
 	};
-	return { invalidated, click };
+	return { client, invalidated, click };
 }
 
 describe("run recovery actions", () => {
@@ -158,6 +161,46 @@ describe("run recovery actions", () => {
 		await click("Retry");
 		expect(getCallCosts).toHaveBeenCalledTimes(2);
 		expect(document.body.textContent).toContain(empty);
+	});
+
+	it("clears the failed Pause alert after Resume succeeds", async () => {
+		pauseWorkflow.mockRejectedValueOnce(new Error("Pause response was lost."));
+		const queryKey = runs.workflowRunInspectQueryOptions("run-1").queryKey;
+		const inspection = {
+			run: {
+				id: "run-1",
+				status: "running",
+				tediId: "tedi-1",
+				skillId: "skill-1",
+			},
+			revision: { skillSlug: "customer-export" },
+			steps: [],
+			toolCalls: [],
+			warnings: [],
+		};
+		const { client, click } = await mount(<RunDetailPage />, (client) =>
+			client.setQueryData(queryKey, inspection as never),
+		);
+
+		const alert = () => document.body.querySelector('[data-slot="alert"]');
+		await click("Pause");
+		expect(alert()?.textContent).toContain("Pause response was lost.");
+
+		// A later read observes that the server paused the run.
+		await act(async () => {
+			client.setQueryData(queryKey, {
+				...inspection,
+				run: { ...inspection.run, status: "paused" },
+			} as never);
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		});
+		await click("Resume");
+
+		expect(calls).toContainEqual({
+			path: "skills.resumeWorkflow",
+			input: { runId: "run-1" },
+		});
+		expect(alert()).toBeNull();
 	});
 
 	it("shows a readable version check error and retries the read", async () => {

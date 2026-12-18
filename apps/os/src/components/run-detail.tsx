@@ -103,12 +103,17 @@ function extractGateField(
 }
 
 export function RunDetailPage() {
-	useOsFormattingPreferences();
 	const { runId } = useParams({
 		from: "/_session/_tenant/work/runs/$runId",
 	});
+	return <RunDetail key={runId} runId={runId} />;
+}
+
+function RunDetail({ runId }: { runId: string }) {
+	useOsFormattingPreferences();
 	const queryClient = useQueryClient();
 	const [cancelOpen, setCancelOpen] = useState(false);
+	const [actionError, setActionError] = useState<unknown>(null);
 
 	// Read-only WebMCP scope bound to this run: an in-page browser agent can
 	// explain what this run did through the same canonical reads this page uses.
@@ -219,6 +224,11 @@ export function RunDetailPage() {
 		}
 	}, [run?.status]);
 
+	const onActionSettled = (_result: unknown, error: unknown) => {
+		setActionError(error);
+		invalidateRun();
+	};
+
 	const cancelRun = useMutation({
 		mutationFn: () =>
 			osApi.skills.runWorkflowCancel({
@@ -226,7 +236,7 @@ export function RunDetailPage() {
 				confirmDestructive: true,
 				reason: "Canceled by the operator from the Tedix OS run detail surface",
 			}),
-		onSettled: invalidateRun,
+		onSettled: onActionSettled,
 	});
 	const retryRun = useMutation({
 		mutationFn: (restartId: string) =>
@@ -236,15 +246,15 @@ export function RunDetailPage() {
 				confirmDestructive: true,
 				reason: "Operator retry from the Tedix OS run detail surface",
 			}),
-		onSettled: invalidateRun,
+		onSettled: onActionSettled,
 	});
 	const pauseRun = useMutation({
 		mutationFn: () => osApi.skills.pauseWorkflow({ runId }),
-		onSettled: invalidateRun,
+		onSettled: onActionSettled,
 	});
 	const resumeRun = useMutation({
 		mutationFn: () => osApi.skills.resumeWorkflow({ runId }),
-		onSettled: invalidateRun,
+		onSettled: onActionSettled,
 	});
 	const approveRun = useMutation({
 		mutationFn: (approvalId: string) =>
@@ -254,7 +264,7 @@ export function RunDetailPage() {
 				confirmDestructive: true,
 				reason: "Approved by the operator from the Tedix OS run detail surface",
 			}),
-		onSettled: invalidateRun,
+		onSettled: onActionSettled,
 	});
 	const rejectRun = useMutation({
 		mutationFn: (approvalId: string) =>
@@ -264,7 +274,7 @@ export function RunDetailPage() {
 				confirmDestructive: true,
 				reason: "Rejected by the operator from the Tedix OS run detail surface",
 			}),
-		onSettled: invalidateRun,
+		onSettled: onActionSettled,
 	});
 	const sendEvent = useMutation({
 		mutationFn: (input: { type: string; payload: Record<string, unknown> }) =>
@@ -275,7 +285,7 @@ export function RunDetailPage() {
 				confirmDestructive: true,
 				reason: "Operator response from the Tedix OS run detail surface",
 			}),
-		onSettled: invalidateRun,
+		onSettled: onActionSettled,
 	});
 
 	const eventGates = partitionEventGates(inspect.data?.steps ?? []);
@@ -285,16 +295,6 @@ export function RunDetailPage() {
 	)?.connectionRecovery;
 	const cancelable =
 		run != null && ["queued", "running", "paused"].includes(run.status);
-	const mutationError = [
-		pauseRun,
-		resumeRun,
-		cancelRun,
-		retryRun,
-		approveRun,
-		rejectRun,
-		sendEvent,
-	].find((mutation) => mutation.isError)?.error;
-
 	const readError = inspect.isError ? (
 		<DetailUnavailable
 			resource="Run"
@@ -461,11 +461,11 @@ export function RunDetailPage() {
 			</AlertDialog>
 			{readError}
 
-			{mutationError != null && (
+			{actionError != null && (
 				<Alert variant="destructive">
 					<AlertDescription>
 						{errorMessage(
-							mutationError,
+							actionError,
 							"The run action could not be completed.",
 						)}
 					</AlertDescription>
