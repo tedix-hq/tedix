@@ -10,6 +10,7 @@ import {
 	DialogTitle,
 } from "@/components/kumo/dialog";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import {
 	DESKTOP_SETUP_LINK,
 	latestMacDownload,
@@ -156,10 +157,7 @@ export function FirstRunWelcome({ onDone }: { onDone: () => void }) {
 			return {
 				ok: false,
 				error: "host_unavailable",
-				detail:
-					error instanceof Error
-						? error.message
-						: "Could not save. Please try again.",
+				detail: errorMessage(error, "Could not save. Please try again."),
 			};
 		}
 	};
