@@ -1,3 +1,4 @@
+import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { AUTHZ } from "../../orpc-authorization";
 import { excludeWithdrawnSteering } from "../kernel/steering-history";
 import { homeRuntimeEventId } from "@tedix/api-contract/utils/runtime-events";
@@ -6,7 +7,6 @@ import {
 	listKernelRuntimeEvents,
 } from "@tedix/db/queries/kernel-runtime-events";
 import {
-	errorMessage,
 	nextCursor,
 	nonNullRecord,
 	resolveOrganizationId,
@@ -106,7 +106,7 @@ export const readConversationEventsRoute = authed.readConversationEvents
 					console.warn("[kernelRuntime] conversation events read failed", {
 						organizationId,
 						conversationId: input.conversationId,
-						error: errorMessage(error),
+						exception: safeExceptionTopology(error),
 					});
 					return {
 						events: [],
@@ -201,7 +201,7 @@ export const readMessagesRoute = authed.readMessages
 				console.warn("[kernelRuntime] message history read failed", {
 					organizationId,
 					conversationId: input.conversationId,
-					error: errorMessage(error),
+					exception: safeExceptionTopology(error),
 				});
 				return {
 					messages: [],
