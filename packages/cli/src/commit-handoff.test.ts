@@ -11,11 +11,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-	parseHandoff,
-	runCommitHandoff,
-	verifyHandoff,
-} from "./commit-handoff";
+import { runCommitHandoff } from "./commit-handoff";
+import { parseHandoff, verifyHandoff } from "./commit-handoff-format";
 import type { ReadJson } from "./hooks/hook-io";
 
 const WORK = "11111111-1111-4111-8111-111111111111";

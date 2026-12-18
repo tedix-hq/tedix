@@ -1,272 +1,22 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { resolve } from "node:path";
 import {
-	mkdirSync,
-	mkdtempSync,
-	readFileSync,
-	renameSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
-import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { cliRead, type ReadJson, UUID } from "./hooks/hook-io";
+	CHUNK_BYTES,
+	MAX_BYTES,
+	parseHandoff,
+	PART_SCHEMA,
+	TRANSFER_SCHEMA,
+	verifyHandoff,
+} from "./commit-handoff-format";
+import {
+	handoffSelectors,
+	interactionInput,
+	readTransfer,
+} from "./commit-handoff-interactions";
+import type { HandoffRoute } from "./commit-handoff-routes";
+import { cliRead, isObject, type ReadJson, UUID } from "./hooks/hook-io";
 import { cliTargetError, resolveCliSelectors } from "./organization-target";
-
-const CHUNK_BYTES = 18_000;
-const MAX_BYTES = 3_000_000;
-const SHA = /^[a-f0-9]{40}$/;
-const DIGEST = /^[a-f0-9]{64}$/;
-const TRANSFER_SCHEMA = "commit-handoff-v1";
-const PART_SCHEMA = "commit-handoff-part-v1";
-
-export interface CommitHandoff {
-	version: 1;
-	workItemId: string;
-	projectId: string;
-	repository: string;
-	sourceCommit: string;
-	sha256: string;
-	size: number;
-	parts: number;
-	checks: string;
-}
-
-export interface HandoffRoute {
-	workspace: string;
-	organization: string;
-	receiverId: string;
-	projectId: string;
-	repository: string;
-	session: string;
-	cwd: string;
-}
-
-function object(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-export function parseHandoff(value: unknown): CommitHandoff {
-	if (
-		!object(value) ||
-		value.version !== 1 ||
-		typeof value.workItemId !== "string" ||
-		!UUID.test(value.workItemId) ||
-		typeof value.projectId !== "string" ||
-		!UUID.test(value.projectId) ||
-		typeof value.repository !== "string" ||
-		!value.repository ||
-		value.repository.length > 500 ||
-		typeof value.sourceCommit !== "string" ||
-		!SHA.test(value.sourceCommit) ||
-		typeof value.sha256 !== "string" ||
-		!DIGEST.test(value.sha256) ||
-		typeof value.size !== "number" ||
-		!Number.isSafeInteger(value.size) ||
-		value.size < 1 ||
-		value.size > MAX_BYTES ||
-		value.parts !== Math.ceil(value.size / CHUNK_BYTES) ||
-		typeof value.checks !== "string" ||
-		!value.checks.trim() ||
-		value.checks.length > 4000
-	)
-		throw new Error("Invalid commit handoff manifest");
-	return value as unknown as CommitHandoff;
-}
-
-export function verifyHandoff(handoff: CommitHandoff, parts: string[]): Buffer {
-	if (parts.length !== handoff.parts)
-		throw new Error("Missing commit handoff part");
-	const chunks = parts.map((part, index) => {
-		const bytes = Buffer.from(part, "base64");
-		if (
-			bytes.toString("base64") !== part ||
-			bytes.length !== Math.min(CHUNK_BYTES, handoff.size - index * CHUNK_BYTES)
-		)
-			throw new Error("Invalid commit handoff part");
-		return bytes;
-	});
-	const bytes = Buffer.concat(chunks);
-	if (createHash("sha256").update(bytes).digest("hex") !== handoff.sha256)
-		throw new Error("Commit handoff SHA-256 mismatch");
-	if (
-		!bytes
-			.subarray(0, 80)
-			.toString()
-			.startsWith(`From ${handoff.sourceCommit} Mon Sep 17 00:00:00 2001\n`)
-	)
-		throw new Error("Commit handoff source commit mismatch");
-	if (
-		(
-			bytes
-				.toString()
-				.match(/^From [a-f0-9]{40} Mon Sep 17 00:00:00 2001$/gm) ?? []
-		).length !== 1
-	)
-		throw new Error("Commit handoff must contain exactly one commit");
-	return bytes;
-}
-
-function selectors(
-	route: Pick<HandoffRoute, "workspace" | "organization">,
-): string[] {
-	return ["--workspace", route.workspace, "--organization", route.organization];
-}
-
-async function interactionInput(
-	read: ReadJson,
-	route: Pick<HandoffRoute, "workspace" | "organization">,
-	input: Record<string, unknown>,
-	verb = "interaction-create",
-): Promise<Record<string, unknown>> {
-	const dir = mkdtempSync(join(tmpdir(), "tedix-commit-upload-"));
-	const path = join(dir, "input.json");
-	try {
-		writeFileSync(path, JSON.stringify(input), { mode: 0o600 });
-		return await read(
-			[
-				...selectors(route),
-				"work",
-				verb,
-				...(verb === "interaction-respond" ? ["--no-deliver"] : []),
-				"--input",
-				`@${path}`,
-				"--json",
-			],
-			30_000,
-		);
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
-	}
-}
-
-async function readTransfer(
-	read: ReadJson,
-	route: HandoffRoute,
-	requestId: string,
-): Promise<{
-	manifest: CommitHandoff;
-	partIds: string[];
-	version: number;
-	open: boolean;
-}> {
-	if (!UUID.test(requestId)) throw new Error("Invalid commit handoff request");
-	const detail = await read(
-		[...selectors(route), "work", "interaction-get", requestId, "--json"],
-		30_000,
-	);
-	const request = detail.request;
-	if (
-		!object(request) ||
-		request.id !== requestId ||
-		request.kind !== "handoff" ||
-		typeof request.version !== "number" ||
-		request.requestedFromType !== "external_agent" ||
-		request.requestedFromId !== route.receiverId ||
-		!object(request.metadata) ||
-		request.metadata.schema !== TRANSFER_SCHEMA
-	)
-		throw new Error("Invalid commit handoff request");
-	const manifest = parseHandoff(request.metadata.manifest);
-	const partIds = request.metadata.partIds;
-	if (
-		request.workItemId !== manifest.workItemId ||
-		manifest.repository !== route.repository ||
-		manifest.projectId !== route.projectId ||
-		!Array.isArray(partIds) ||
-		partIds.length !== manifest.parts ||
-		!partIds.every((id: unknown) => typeof id === "string" && UUID.test(id)) ||
-		new Set(partIds).size !== partIds.length
-	)
-		throw new Error("Handoff repository, project or parts mismatch");
-	return {
-		manifest,
-		partIds: partIds as string[],
-		version: request.version,
-		open: request.state === "open",
-	};
-}
-
-export function readHandoffRoutes(env: NodeJS.ProcessEnv): HandoffRoute[] {
-	const path = join(
-		env.TEDIX_CONFIG_DIR || join(homedir(), ".tedix"),
-		"commit-handoffs.json",
-	);
-	let value: unknown;
-	try {
-		value = JSON.parse(readFileSync(path, "utf8"));
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-		throw error;
-	}
-	if (!Array.isArray(value) || value.length > 10)
-		throw new Error("Invalid commit handoff routes");
-	return value.map((row) => {
-		if (
-			!object(row) ||
-			![
-				"workspace",
-				"organization",
-				"receiverId",
-				"projectId",
-				"repository",
-				"session",
-				"cwd",
-			].every((key) => typeof row[key] === "string" && row[key]) ||
-			!UUID.test(String(row.projectId)) ||
-			!UUID.test(String(row.session)) ||
-			!UUID.test(String(row.receiverId))
-		)
-			throw new Error("Invalid commit handoff route");
-		return row as unknown as HandoffRoute;
-	});
-}
-
-export async function pendingHandoffs(
-	read: ReadJson,
-	route: HandoffRoute,
-): Promise<Array<{ path: string; manifest: CommitHandoff }>> {
-	const rows: Array<{ path: string; manifest: CommitHandoff }> = [];
-	let cursor: unknown;
-	for (let page = 0; page < 10; page++) {
-		const input = {
-			projectId: route.projectId,
-			kinds: ["handoff"],
-			states: ["open"],
-			limit: 100,
-			...(cursor ? { cursor } : {}),
-		};
-		const result = await read(
-			[
-				...selectors(route),
-				"work",
-				"interaction-audit-list",
-				"--input",
-				JSON.stringify(input),
-				"--json",
-			],
-			30_000,
-		);
-		if (!Array.isArray(result.data)) throw new Error("Invalid handoff inbox");
-		for (const row of result.data) {
-			if (!object(row) || !object(row.request)) continue;
-			const request = row.request;
-			if (
-				request.requestedFromType !== "external_agent" ||
-				request.requestedFromId !== route.receiverId ||
-				!object(request.metadata) ||
-				request.metadata.schema !== TRANSFER_SCHEMA
-			)
-				continue;
-			const { manifest } = await readTransfer(read, route, String(request.id));
-			rows.push({ path: String(request.id), manifest });
-		}
-		if (!result.hasMore) return rows;
-		if (!result.nextCursor) throw new Error("Incomplete handoff inbox cursor");
-		cursor = result.nextCursor;
-	}
-	throw new Error("Handoff inbox exceeds ten pages; archive finished handoffs");
-}
 
 function git(cwd: string, args: string[], input?: Buffer): Buffer {
 	const env = { ...process.env };
@@ -383,7 +133,7 @@ export async function runCommitHandoff(
 		session: "",
 		cwd,
 	};
-	const command = selectors(route);
+	const command = handoffSelectors(route);
 	const comment = async (body: string) =>
 		read([...command, "work", "comment", workItemId!, body, "--json"], 30_000);
 	let stage = "context";
@@ -502,7 +252,7 @@ export async function runCommitHandoff(
 		const auth = await read([...command, "auth", "status", "--json"], 10_000);
 		if (
 			auth.wouldUse !== `external-agent:${process.env.TEDIX_EXTERNAL_AGENT}` ||
-			!object(auth.externalAgent) ||
+			!isObject(auth.externalAgent) ||
 			typeof auth.externalAgent.principalId !== "string"
 		)
 			throw new Error(
@@ -528,7 +278,7 @@ export async function runCommitHandoff(
 			const owned = Array.isArray(attempts.data)
 				? attempts.data.filter(
 						(row: unknown) =>
-							object(row) &&
+							isObject(row) &&
 							row.executorId === principal &&
 							row.externalSessionKey === session &&
 							row.runtimeState === "running" &&
@@ -577,12 +327,12 @@ export async function runCommitHandoff(
 			);
 			const part = detail.request;
 			if (
-				!object(part) ||
+				!isObject(part) ||
 				part.id !== partIds[i] ||
 				part.workItemId !== workItemId ||
 				part.requestedFromType !== "external_agent" ||
 				part.requestedFromId !== route.receiverId ||
-				!object(part.metadata) ||
+				!isObject(part.metadata) ||
 				part.metadata.schema !== PART_SCHEMA ||
 				part.metadata.sha256 !== manifest.sha256 ||
 				part.metadata.index !== i ||
@@ -666,38 +416,5 @@ export async function runCommitHandoff(
 			`Commit handoff failed at ${stage}. No completion claimed. Receiver diagnostics: ${error instanceof Error ? error.message : "unknown failure"}. Routine failure recorded here; no human relay requested.`,
 		);
 		return 2;
-	}
-}
-
-export function writeHandoffReceipt(env: NodeJS.ProcessEnv, key: string): void {
-	const dir = join(
-		env.TEDIX_CONFIG_DIR || join(homedir(), ".tedix"),
-		"commit-handoff-receipts",
-	);
-	mkdirSync(dir, { recursive: true, mode: 0o700 });
-	const path = join(
-		dir,
-		`${createHash("sha256").update(key).digest("hex")}.json`,
-	);
-	const temporary = `${path}.${process.pid}.tmp`;
-	writeFileSync(
-		temporary,
-		JSON.stringify({ key, deliveredAt: new Date().toISOString() }),
-		{ mode: 0o600 },
-	);
-	renameSync(temporary, path);
-}
-
-export function handoffDelivered(env: NodeJS.ProcessEnv, key: string): boolean {
-	const path = join(
-		env.TEDIX_CONFIG_DIR || join(homedir(), ".tedix"),
-		"commit-handoff-receipts",
-		`${createHash("sha256").update(key).digest("hex")}.json`,
-	);
-	try {
-		return JSON.parse(readFileSync(path, "utf8")).key === key;
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
-		throw error;
 	}
 }

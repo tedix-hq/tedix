@@ -1,10 +1,9 @@
-import { localSessionTraits } from "./local-session-traits";
+import { pendingHandoffs } from "./commit-handoff-interactions";
 import {
 	handoffDelivered,
-	pendingHandoffs,
 	readHandoffRoutes,
 	writeHandoffReceipt,
-} from "./commit-handoff";
+} from "./commit-handoff-routes";
 import { readDelegations, recordDelegation } from "./delegation-ledger";
 import { statusEnded } from "./hooks/agent-status-files";
 import {
@@ -20,6 +19,7 @@ import {
 import { interactionDetail } from "./hooks/decision-capture-detail";
 import { peek } from "./hooks/decision-capture-state";
 import type { HostAgent } from "./host-agent";
+import { localSessionTraits } from "./local-session-traits";
 import {
 	answerAction,
 	type Candidate,
