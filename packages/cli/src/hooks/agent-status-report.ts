@@ -85,11 +85,15 @@ export function detachedSpawner(env: NodeJS.ProcessEnv) {
 		// they reported, which had grown this log to hundreds of megabytes.
 		const output = openSync(rotatedLog(statusDir(env)), "a");
 		try {
-			spawn(command, [...prefix, ...args.slice(1)], {
+			const child = spawn(command, [...prefix, ...args.slice(1)], {
 				env: { ...(options.env ?? env) },
 				detached: options.detached,
 				stdio: [options.stdin, "ignore", output],
-			}).unref();
+			});
+			child.on("error", (error: NodeJS.ErrnoException) => {
+				statusLog(env, `detached spawn failed: ${error.code ?? error.name}`);
+			});
+			child.unref();
 		} finally {
 			closeSync(output);
 		}

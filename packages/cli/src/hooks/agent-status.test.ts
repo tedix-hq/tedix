@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
 	existsSync,
+	mkdirSync,
 	mkdtempSync,
 	readFileSync,
 	rmSync,
@@ -72,6 +73,32 @@ function state(harness = "claude-code"): JsonObject | undefined {
 }
 
 describe("tedix hooks status", () => {
+	test("a missing detached command is logged without crashing the hook process", () => {
+		const directory = join(base, "agent-status");
+		mkdirSync(directory);
+		const result = Bun.spawnSync(
+			[
+				process.execPath,
+				"-e",
+				`
+					import { DETACHED, detachedSpawner } from "./agent-status-report";
+					detachedSpawner(process.env)([process.argv[1]], DETACHED);
+				`,
+				join(base, "missing-command"),
+			],
+			{
+				cwd: import.meta.dir,
+				env: { ...process.env, TEDIX_CONFIG_DIR: base },
+			},
+		);
+
+		expect(result.stderr.toString()).toBe("");
+		expect(result.exitCode).toBe(0);
+		expect(readFileSync(join(directory, "report.log"), "utf8")).toContain(
+			"detached spawn failed: ENOENT\n",
+		);
+	});
+
 	test("the report uses the stored login, not an exported agent identity", async () => {
 		enable();
 		await fire(
