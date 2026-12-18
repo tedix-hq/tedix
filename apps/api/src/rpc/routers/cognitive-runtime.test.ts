@@ -2943,7 +2943,7 @@ describe("cognitive runtime router invariants", () => {
 
 // Inbox wake: a terminal child event wakes its parent Home conversation.
 
-function stubKernel(context: BaseContext) {
+function stubKernel(context: BaseContext, wakeAlarm?: Promise<void>) {
 	const calls = {
 		scheduleWakeAlarm: [] as Array<[string, string, string]>,
 		mirrorChildApprovalBlocked: [] as unknown[],
@@ -2952,6 +2952,7 @@ function stubKernel(context: BaseContext) {
 	const kernel = {
 		scheduleWakeAlarm: async (...args: [string, string, string]) => {
 			calls.scheduleWakeAlarm.push(args);
+			await wakeAlarm;
 		},
 		mirrorChildApprovalBlocked: async (input: unknown) => {
 			calls.mirrorChildApprovalBlocked.push(input);
@@ -2967,14 +2968,14 @@ function stubKernel(context: BaseContext) {
 	return calls;
 }
 
-function createWakeContext() {
+function createWakeContext(wakeAlarm?: Promise<void>) {
 	const db = createRuntimeDb();
 	const context = createContext(db) as BaseContext & {
 		waitUntilPromises: Promise<unknown>[];
 	};
 	return {
 		context,
-		kernel: stubKernel(context),
+		kernel: stubKernel(context, wakeAlarm),
 		wakeRows: () => db.select().from(kernelWakeQueue),
 		insertParentRun: (row: Partial<typeof kernelRuntimeRuns.$inferInsert>) =>
 			db.insert(kernelRuntimeRuns).values({
@@ -3006,6 +3007,35 @@ describe("notifyKernelChildComplete (inbox-wake PHASE-1)", () => {
 		expect(await wakeRows()).toHaveLength(0);
 		expect(kernel.scheduleWakeAlarm).toHaveLength(0);
 	});
+
+	it.each([true, false])(
+		"returns after inserting the wake when the alarm stays pending (waitUntil: %s)",
+		async (hasWaitUntil) => {
+			const alarm = Promise.withResolvers<void>();
+			const { context, wakeRows, kernel } = createWakeContext(alarm.promise);
+			if (!hasWaitUntil) delete context.waitUntil;
+
+			try {
+				await notifyKernelChildComplete(context, {
+					childRunId: "run-pending-alarm",
+					childStatus: "completed",
+					childOrganizationId: ORG_ID,
+					parentOrganizationId: ORG_ID,
+					parentConversationId: "conv-home",
+				});
+
+				expect((await wakeRows()).map((row) => row.childRunId)).toEqual([
+					"run-pending-alarm",
+				]);
+				expect(kernel.scheduleWakeAlarm).toEqual([
+					["conv-home", "run-pending-alarm", "completed"],
+				]);
+				expect(context.waitUntilPromises).toHaveLength(hasWaitUntil ? 1 : 0);
+			} finally {
+				alarm.resolve();
+			}
+		},
+	);
 
 	it("N child completions for the same conversation each write a queue row and call scheduleWakeAlarm", async () => {
 		const { context, kernel, wakeRows } = createWakeContext();

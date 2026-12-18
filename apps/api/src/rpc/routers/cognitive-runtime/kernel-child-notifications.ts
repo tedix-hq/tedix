@@ -1,21 +1,50 @@
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { enqueueKernelChildWake } from "@tedix/db/queries/cognitive-runtime";
-import type { KernelDO } from "../../../kernel/kernel-do";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { BaseContext } from "../../orpc";
+import { withTimeout } from "../kernel/runtime-shared";
 import { nowIso } from "./events-policy";
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Inbox-wake helpers.
-// ─────────────────────────────────────────────────────────────────────────────
+const DIRECT_NOTIFICATION_TIMEOUT_MS = 1_000;
+
+async function notifyKernel(
+	context: BaseContext,
+	organizationId: string,
+	failureMessage: string,
+	notify: (
+		stub: ReturnType<CloudflareEnv["KERNEL"]["get"]>,
+	) => Promise<unknown>,
+): Promise<void> {
+	const warn = (error: unknown) => {
+		console.warn(failureMessage, { exception: safeExceptionTopology(error) });
+	};
+	try {
+		const kernel = context.env.KERNEL;
+		if (!kernel) return;
+		const pending = notify(
+			durableObjectStubByName(kernel, context.env, organizationId),
+		).catch(warn);
+		if (context.waitUntil) {
+			context.waitUntil(pending);
+		} else {
+			await withTimeout(
+				pending,
+				DIRECT_NOTIFICATION_TIMEOUT_MS,
+				"Kernel child notification",
+			);
+		}
+	} catch (error) {
+		warn(error);
+	}
+}
 
 /**
  * Notify the parent Home KernelDO that a child run reached a terminal state.
  *
  * Safety invariants:
  *   - Verifies childOrgId === organizationId before any write (cross-org guard).
- *   - Writes to kernel_wake_queue then calls KernelDO.scheduleWakeAlarm via
- *     the DO binding — the DO verifies org on its side too.
+ *   - Writes to kernel_wake_queue before asking KernelDO to schedule the
+ *     alarm in the background. Direct callers without waitUntil wait briefly.
  *   - All failures are fail-soft (warn + return) — a wake failure must never
  *     affect the caller's response.
  */
@@ -58,25 +87,17 @@ export async function notifyKernelChildComplete(
 		});
 		return;
 	}
-	// Call KernelDO.scheduleWakeAlarm via DO binding (fail-soft).
-	try {
-		const kernel = (
-			context.env as unknown as {
-				KERNEL?: DurableObjectNamespace<KernelDO>;
-			}
-		).KERNEL;
-		if (!kernel) return;
-		const stub = durableObjectStubByName(kernel, context.env, organizationId);
-		await stub.scheduleWakeAlarm(
-			input.parentConversationId,
-			input.childRunId,
-			input.childStatus,
-		);
-	} catch (error) {
-		console.warn("[inboxWake] DO scheduleWakeAlarm failed", {
-			exception: safeExceptionTopology(error),
-		});
-	}
+	await notifyKernel(
+		context,
+		organizationId,
+		"[inboxWake] DO scheduleWakeAlarm failed",
+		(stub) =>
+			stub.scheduleWakeAlarm(
+				input.parentConversationId,
+				input.childRunId,
+				input.childStatus,
+			),
+	);
 }
 
 export async function notifyKernelChildApprovalBlock(
@@ -99,35 +120,21 @@ export async function notifyKernelChildApprovalBlock(
 		});
 		return;
 	}
-	try {
-		const kernel = (
-			context.env as unknown as {
-				KERNEL?: DurableObjectNamespace<KernelDO>;
-			}
-		).KERNEL;
-		if (!kernel) return;
-		const stub = durableObjectStubByName(
-			kernel,
-			context.env,
-			input.parentOrganizationId,
-		);
-		if (input.blocked) {
-			await stub.mirrorChildApprovalBlocked({
-				parentConversationId: input.parentConversationId,
-				childRunId: input.childRunId,
-				approvalRequestId: input.approvalRequestId,
-				delegatedTediId: input.delegatedTediId ?? null,
-			});
-		} else {
-			await stub.clearChildApprovalBlocked({
-				parentConversationId: input.parentConversationId,
-				childRunId: input.childRunId,
-				approvalRequestId: input.approvalRequestId,
-			});
-		}
-	} catch (error) {
-		console.warn("[childApproval] KernelDO mirror failed", {
-			exception: safeExceptionTopology(error),
-		});
-	}
+	const approval = {
+		parentConversationId: input.parentConversationId,
+		childRunId: input.childRunId,
+		approvalRequestId: input.approvalRequestId,
+	};
+	await notifyKernel(
+		context,
+		input.parentOrganizationId,
+		"[childApproval] KernelDO mirror failed",
+		(stub) =>
+			input.blocked
+				? stub.mirrorChildApprovalBlocked({
+						...approval,
+						delegatedTediId: input.delegatedTediId ?? null,
+					})
+				: stub.clearChildApprovalBlocked(approval),
+	);
 }
