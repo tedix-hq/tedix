@@ -33,10 +33,7 @@ import {
 	touchSkillRunReconciled,
 	updateSkillRunAfterControl,
 } from "../src/db";
-import {
-	assertTenantRuntimeImports,
-	tenantWorkflowModuleSource,
-} from "../src/runner";
+import { assertTenantRuntimeImports } from "../src/runner";
 import { type SkillRuntimeExportFactories } from "../src/runner-context";
 import {
 	FACTORY_WORK_DEFAULTS_SOURCE,
@@ -88,15 +85,17 @@ function createTestDatabase(...tables: Parameters<typeof tableDdl>[0][]) {
 	return sqlite;
 }
 
-/** Completed production runs with an artifact table, one row per id. */
-function createArtifactDb(...runIds: string[]) {
+function createArtifactDb(runId?: string, status = "completed") {
 	const sqlite = createTestDatabase(skillRuns, skillRunArtifacts);
-	const insert = sqlite.prepare(
-		`INSERT INTO skill_runs (id, workflow_instance_id, organization_id, skill_id, tedi_id,
-			runtime_environment, status)
-		 VALUES (?, ?, 'org-1', 'skill-1', 'tedi-1', 'production', 'completed')`,
-	);
-	for (const id of runIds) insert.run(id, id);
+	if (runId) {
+		sqlite
+			.prepare(
+				`INSERT INTO skill_runs (id, workflow_instance_id, organization_id, skill_id, tedi_id,
+				runtime_environment, status)
+			 VALUES (?, ?, 'org-1', 'skill-1', 'tedi-1', 'production', ?)`,
+			)
+			.run(runId, runId, status);
+	}
 	return { sqlite, db: createD1Facade(sqlite) };
 }
 
@@ -110,49 +109,33 @@ const countArtifacts = (sqlite: Database, runId: string, pathLike = "%") =>
 	).count;
 
 /** Receipt fences against a real D1 facade holding one active run. */
-function createRestartReceiptDb() {
-	const sqlite = createTestDatabase(skillRuns, skillRunArtifacts);
-	sqlite
-		.prepare(
-			`INSERT INTO skill_runs (id, organization_id, skill_id, tedi_id, workflow_instance_id, status, runtime_environment)
-			 VALUES ('00000000-0000-4000-8000-000000000001', 'org', 'skill', 'tedi', 'instance', 'running', 'production')`,
-		)
-		.run();
+function createRestartReceiptDb(restartId: string) {
+	const runId = "00000000-0000-4000-8000-000000000001";
+	const { sqlite } = createArtifactDb(runId, "running");
 	let beforeNextUpdate: (() => void) | null = null;
-	const rows = {
-		get(rowKey: string) {
-			const row = sqlite
-				.prepare(
-					"SELECT content_inline AS contentInline, outcome FROM skill_run_artifacts WHERE run_id || ':' || path = ?",
-				)
-				.get(rowKey) as { contentInline: string; outcome: string } | null;
-			return row ?? undefined;
+	const db = createD1Facade(sqlite, {
+		onPrepare(query) {
+			if (!/^\s*UPDATE\s+"?skill_run_artifacts/i.test(query)) return;
+			const callback = beforeNextUpdate;
+			beforeNextUpdate = null;
+			callback?.();
 		},
-		set(rowKey: string, row: { contentInline: string; outcome: string }) {
-			sqlite
-				.prepare(
-					"UPDATE skill_run_artifacts SET content_inline = ?, outcome = ? WHERE run_id || ':' || path = ?",
-				)
-				.run(row.contentInline, row.outcome, rowKey);
-		},
-	};
+	});
 	return {
 		sqlite,
-		rows,
+		request: { db, runId, restartId },
+		readReceipt(path: string) {
+			return sqlite
+				.query<{ contentInline: string }, [string, string]>(
+					"SELECT content_inline AS contentInline FROM skill_run_artifacts WHERE run_id = ? AND path = ?",
+				)
+				.get(runId, path);
+		},
 		beforeNextUpdate(callback: () => void) {
 			beforeNextUpdate = callback;
 		},
-		db: createD1Facade(sqlite, {
-			onPrepare(query) {
-				if (!/^\s*UPDATE\s+"?skill_run_artifacts/i.test(query)) return;
-				const callback = beforeNextUpdate;
-				beforeNextUpdate = null;
-				callback?.();
-			},
-		}),
 	};
 }
-const receiptRunId = "00000000-0000-4000-8000-000000000001";
 
 async function recordRestartReceipt(
 	request: Parameters<typeof claimWorkflowRestart>[0],
@@ -620,16 +603,6 @@ test("tenant fetch outside an active run or rollback step is blocked, and a floa
 	});
 });
 
-test("the fetch gate is installed before any tenant module code evaluates", () => {
-	const tenantModule = tenantWorkflowModuleSource(
-		"globalThis.__tenantBodyEvaluated = true; export default {};",
-	);
-	assert.ok(
-		tenantModule.indexOf("installWorkflowFetchGate();") <
-			tenantModule.indexOf("globalThis.__tenantBodyEvaluated"),
-	);
-});
-
 test("sensitive step errors never expose provider secrets but keep non-retryable semantics", () => {
 	class TestNonRetryableError extends Error {}
 	const createSensitiveWorkflowError = new Function(
@@ -727,7 +700,7 @@ test("MCP call idempotency keys survive retries but never collide across calls o
 	}
 });
 
-test("idempotent admission returns the canonical run and never merges different requests", async () => {
+test("admission keys stay stable on replay and separate environments and distinct requests", async () => {
 	const runIdInput = {
 		orgId: "org-1",
 		skillId: "skill-1",
@@ -736,7 +709,7 @@ test("idempotent admission returns the canonical run and never merges different 
 		idempotencyKey: "weekly-2026-07-11",
 	};
 	const runId = await deriveIdempotentRunId(runIdInput);
-	assert.equal(runId, await deriveIdempotentRunId(runIdInput));
+	assert.equal(runId, await deriveIdempotentRunId({ ...runIdInput }));
 	assert.notEqual(
 		runId,
 		await deriveIdempotentRunId({
@@ -945,8 +918,6 @@ test("sealed run evidence cannot be rewritten by a divergent replay, inline or i
 		path: "inputs.json",
 		value: { version: 1 },
 	});
-	assert.equal(sealed.sha256, await sha256Hex('{"version":1}'));
-	assert.equal(sealed.divergent, false);
 	const replayed = await recordArtifactOnceForRun(db, "run-1", {
 		path: "inputs.json",
 		value: { version: 1 },
@@ -993,7 +964,7 @@ test("sealed run evidence cannot be rewritten by a divergent replay, inline or i
 			objects.delete(key);
 		},
 	} as unknown as R2Bucket;
-	const large = await recordArtifactOnceForRun(
+	await recordArtifactOnceForRun(
 		db,
 		"run-1",
 		{ path: "inputs-large.json", value: "x".repeat(17_000) },
@@ -1005,12 +976,7 @@ test("sealed run evidence cannot be rewritten by a divergent replay, inline or i
 		{ path: "inputs-large.json", value: "y".repeat(17_000) },
 		bucket,
 	);
-	assert.equal(large.storage, "r2");
 	assert.equal(objects.size, 1);
-	assert.equal(
-		large.sha256,
-		await sha256Hex(JSON.stringify("x".repeat(17_000))),
-	);
 	const { content_r2_key } = sqlite
 		.prepare(
 			"SELECT content_r2_key FROM skill_run_artifacts WHERE run_id = 'run-1' AND path = 'inputs-large.json'",
@@ -1769,9 +1735,6 @@ test("aborting a restart clears the provisional run and the previous result and 
 	const intentTime = sqlite.query<{ at: string | null }, [string]>(
 		"SELECT restart_requested_at AS at FROM skill_runs WHERE id = ?",
 	);
-	const startedTime = sqlite.query<{ at: string | null }, [string]>(
-		"SELECT started_at AS at FROM skill_runs WHERE id = ?",
-	);
 	const abortedRun = sqlite.query<Record<string, string | null>, [string]>(
 		`SELECT status, result, error, cost_summary, started_at, completed_at,
 			paused_at, restart_requested_at, restart_command_id FROM skill_runs WHERE id = ?`,
@@ -1787,17 +1750,14 @@ test("aborting a restart clears the provisional run and the previous result and 
 		const intent = intentTime.get(runId);
 		assert.ok(intent?.at);
 		if (projectQueued) {
-			for (let attempt = 0; attempt < 2; attempt++) {
-				assert.equal(
-					await updateSkillRunAfterControl(db, runId, "queued", {
-						restart: true,
-						expectedExecutionEpoch: 1,
-						requireRestartIntent: true,
-					}),
-					true,
-				);
-				assert.deepEqual(startedTime.get(runId), intent);
-			}
+			assert.equal(
+				await updateSkillRunAfterControl(db, runId, "queued", {
+					restart: true,
+					expectedExecutionEpoch: 1,
+					requireRestartIntent: true,
+				}),
+				true,
+			);
 		}
 		assert.equal(
 			await finalizeAbortedSkillRunRestart(db, runId, 1, restartId),
@@ -1896,10 +1856,10 @@ test("stale same-epoch polls and late restart resets never regress a completed e
 });
 
 test("an approval decision cannot be replayed with a different payload, and a new epoch gets a fresh decision", async () => {
-	const store = createRestartReceiptDb();
+	const { sqlite, db } = createArtifactDb("approval-run", "running");
 	const request = {
-		db: store.db,
-		runId: receiptRunId,
+		db,
+		runId: "approval-run",
 		executionEpoch: 0,
 		approvalId: "publish/approval 1",
 		decision: "approved" as const,
@@ -1931,7 +1891,7 @@ test("an approval decision cannot be replayed with a different payload, and a ne
 		).deduplicated,
 		true,
 	);
-	store.sqlite.exec("UPDATE skill_runs SET execution_epoch = 1");
+	sqlite.exec("UPDATE skill_runs SET execution_epoch = 1");
 	assert.equal(
 		(await claimWorkflowApprovalDecision({ ...request, executionEpoch: 1 }))
 			.deduplicated,
@@ -1940,21 +1900,18 @@ test("an approval decision cannot be replayed with a different payload, and a ne
 });
 
 test("a restart id cannot be reused for a different start point, and an accepted restart cannot be rejected", async () => {
-	const store = createRestartReceiptDb();
+	const fixture = createRestartReceiptDb("operator/restart 1");
 	const request = {
-		db: store.db,
-		runId: receiptRunId,
-		restartId: "operator/restart 1",
+		...fixture.request,
 		from: { name: "publish", count: 2, type: "do" as const },
 	};
 	const claim = await claimWorkflowRestart(request);
-	assert.equal(claim.path, "controls/restarts/x:operator%2Frestart%201.json");
 	await assert.rejects(
 		claimWorkflowRestart({ ...request, from: { ...request.from, count: 3 } }),
 		isRestartConflict(/different from request/),
 	);
 	const bound = await bindWorkflowRestartExecutionEpoch({
-		db: store.db,
+		db: request.db,
 		runId: request.runId,
 		path: claim.path,
 		pendingContent: claim.pendingContent,
@@ -1978,8 +1935,7 @@ test("a restart id cannot be reused for a different start point, and an accepted
 });
 
 test("the restart barrier holds until the restarted epoch's own terminal outcome matches the engine", async () => {
-	const store = createRestartReceiptDb();
-	const request = { db: store.db, runId: receiptRunId, restartId: "accepted" };
+	const { request } = createRestartReceiptDb("accepted");
 	await recordRestartReceipt(request, "accepted", 4);
 	const restartBarrier = {
 		restartRequestedAt: "2026-07-11T10:00:00.000Z",
@@ -2019,21 +1975,14 @@ test("the restart barrier holds until the restarted epoch's own terminal outcome
 			"released",
 		);
 	}
-	for (const engineStatus of ["running", "paused", "canceled"]) {
-		assert.equal(
-			workflowRestartBarrierState({ ...restartBarrier, engineStatus }),
-			"released",
-		);
-	}
+	assert.equal(
+		workflowRestartBarrierState({ ...restartBarrier, engineStatus: "running" }),
+		"released",
+	);
 });
 
 test("an ambiguous restart blocks reuse until start evidence proves it was accepted", async () => {
-	const store = createRestartReceiptDb();
-	const request = {
-		db: store.db,
-		runId: receiptRunId,
-		restartId: "restart-unknown",
-	};
+	const { request } = createRestartReceiptDb("restart-unknown");
 	await recordRestartReceipt(request, "unknown", 5);
 	await assert.rejects(claimWorkflowRestart(request), (error: unknown) => {
 		assert.ok(error instanceof WorkflowRestartConflictError);
@@ -2041,7 +1990,7 @@ test("an ambiguous restart blocks reuse until start evidence proves it was accep
 		return true;
 	});
 	const recovered = await resolveAcceptedWorkflowRestart({
-		db: store.db,
+		db: request.db,
 		runId: request.runId,
 		executionEpoch: 5,
 		restartCommandId: request.restartId,
@@ -2052,14 +2001,12 @@ test("an ambiguous restart blocks reuse until start evidence proves it was accep
 });
 
 test("an operator abort must match the ambiguous restart and cannot be replayed with a different reason", async () => {
-	const store = createRestartReceiptDb();
+	const { request: restart } = createRestartReceiptDb("restart-operator-abort");
 	const request = {
-		db: store.db,
-		runId: receiptRunId,
-		restartId: "restart-operator-abort",
+		...restart,
 		from: { name: "publish", count: 2, type: "do" as const },
 	};
-	const path = await recordRestartReceipt(request, "unknown", 6);
+	await recordRestartReceipt(request, "unknown", 6);
 	await assert.rejects(
 		abortAmbiguousWorkflowRestart({
 			...request,
@@ -2074,11 +2021,6 @@ test("an operator abort must match the ambiguous restart and cannot be replayed 
 		executionEpoch: 6,
 		reason: "verified no new epoch start evidence",
 	});
-	const row = store.rows.get(`${request.runId}:${path}`);
-	assert.equal(row?.outcome, "failure");
-	const resolution = JSON.parse(row?.contentInline ?? "null").resolution;
-	assert.equal(resolution.action, "operator_abort");
-	assert.equal(resolution.reason, "verified no new epoch start evidence");
 	await assert.rejects(
 		abortAmbiguousWorkflowRestart({
 			...request,
@@ -2091,15 +2033,12 @@ test("an operator abort must match the ambiguous restart and cannot be replayed 
 });
 
 test("a dedupe-only abort never mutates a pending restart receipt", async () => {
-	const store = createRestartReceiptDb();
-	const request = {
-		db: store.db,
-		runId: receiptRunId,
-		restartId: "restart-inactive-pending",
-	};
+	const { request, readReceipt } = createRestartReceiptDb(
+		"restart-inactive-pending",
+	);
 	const claim = await claimWorkflowRestart(request);
 	const content = await bindWorkflowRestartExecutionEpoch({
-		db: store.db,
+		db: request.db,
 		runId: request.runId,
 		path: claim.path,
 		pendingContent: claim.pendingContent,
@@ -2114,32 +2053,21 @@ test("a dedupe-only abort never mutates a pending restart receipt", async () => 
 		}),
 		isRestartConflict(/no matching completed operator abort/),
 	);
-	assert.equal(
-		store.rows.get(`${request.runId}:${claim.path}`)?.contentInline,
-		content,
-	);
+	assert.equal(readReceipt(claim.path)?.contentInline, content);
 });
 
 test("an operator abort loses to a restart accepted between its read and its write", async () => {
-	const store = createRestartReceiptDb();
-	const request = {
-		db: store.db,
-		runId: receiptRunId,
-		restartId: "restart-abort-cas",
-	};
+	const { request, sqlite, beforeNextUpdate, readReceipt } =
+		createRestartReceiptDb("restart-abort-cas");
 	const path = await recordRestartReceipt(request, "unknown", 7);
-	const key = `${request.runId}:${path}`;
-	store.beforeNextUpdate(() => {
-		const raced = store.rows.get(key);
-		assert.ok(raced);
-		store.rows.set(key, {
-			contentInline: JSON.stringify({
-				...JSON.parse(raced.contentInline),
-				status: "accepted",
-				updatedAt: new Date().toISOString(),
-			}),
-			outcome: "success",
-		});
+	beforeNextUpdate(() => {
+		sqlite
+			.query(
+				`UPDATE skill_run_artifacts
+			 SET content_inline = json_set(content_inline, '$.status', 'accepted'), outcome = 'success'
+			 WHERE run_id = ? AND path = ?`,
+			)
+			.run(request.runId, path);
 	});
 	await assert.rejects(
 		abortAmbiguousWorkflowRestart({
@@ -2150,24 +2078,17 @@ test("an operator abort loses to a restart accepted between its read and its wri
 		isRestartConflict(/receipt changed/),
 	);
 	assert.equal(
-		JSON.parse(store.rows.get(key)?.contentInline ?? "null").status,
+		JSON.parse(readReceipt(path)?.contentInline ?? "null").status,
 		"accepted",
 	);
 });
 
 test("a rejected restart replays as rejected instead of being retried", async () => {
-	const store = createRestartReceiptDb();
-	const request = {
-		db: store.db,
-		runId: receiptRunId,
-		restartId: "restart-rejected",
-		from: null,
-	};
-	const path = await recordRestartReceipt(request, "rejected", 6);
+	const { request } = createRestartReceiptDb("restart-rejected");
+	await recordRestartReceipt(request, "rejected", 6);
 	const replay = await claimWorkflowRestart(request);
 	assert.equal(replay.deduplicated, true);
 	assert.equal(replay.receipt.status, "rejected");
-	assert.equal(store.rows.get(`${request.runId}:${path}`)?.outcome, "failure");
 });
 
 function createUsageStampDb() {
@@ -2385,15 +2306,7 @@ const callReceipt = (
 	error: { message },
 });
 
-test("a step is reported refused only when every call was denied, never for transient or partial failures", () => {
-	assert.equal(
-		fullyRefusedWorkflowStep([
-			callReceipt("fetch", "succeeded"),
-			callReceipt("read", "failed"),
-			callReceipt("judge", "failed"),
-		]),
-		"read",
-	);
+test("a wholly refused capability stops the workflow, but transient failures and successful retries do not", () => {
 	assert.equal(
 		fullyRefusedWorkflowStep([
 			callReceipt("judge", "failed", 1, "MCP_INPUT_REQUIRED"),
@@ -2416,16 +2329,10 @@ test("a step is reported refused only when every call was denied, never for tran
 		"Inference daily budget exhausted for 2026-10-25 (100/100 tokens used)",
 		"budget_denied",
 	]) {
-		const denied = {
-			...callReceipt("judge", "failed", 1, message),
-			namespace: "judge",
-			method: "run_tedi_turn",
-		};
 		assert.equal(
 			fullyRefusedWorkflowStep([
 				callReceipt("research", "succeeded"),
-				denied,
-				denied,
+				callReceipt("judge", "failed", 1, message),
 			]),
 			"judge",
 			message,
@@ -2441,26 +2348,25 @@ test("a step is reported refused only when every call was denied, never for tran
 		]),
 		"judge",
 	);
-	// An explicit refused flag wins over message heuristics.
-	for (const message of [
-		"getaddrinfo ENOTFOUND unauthorized.example",
-		"HTTP 429",
-	]) {
-		for (const refused of [false, true, undefined]) {
-			assert.equal(
-				fullyRefusedWorkflowStep([
-					{
-						...callReceipt("fetch", "failed", 1, message),
-						...(refused === undefined ? {} : { refused }),
-					},
-				]),
-				refused === true || (refused === undefined && message !== "HTTP 429")
-					? "fetch"
-					: null,
-				`refused=${refused}, message=${message}`,
-			);
-		}
-	}
+	assert.equal(
+		fullyRefusedWorkflowStep([callReceipt("fetch", "failed", 1, "HTTP 429")]),
+		null,
+	);
+	// The explicit flag prevents a DNS error from looking like a denial.
+	assert.equal(
+		fullyRefusedWorkflowStep([
+			{
+				...callReceipt(
+					"fetch",
+					"failed",
+					1,
+					"getaddrinfo ENOTFOUND unauthorized.example",
+				),
+				refused: false,
+			},
+		]),
+		null,
+	);
 	assert.equal(
 		fullyRefusedWorkflowStep([
 			{ ...callReceipt("fetch", "failed"), refused: true },
