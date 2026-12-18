@@ -36,20 +36,24 @@ import {
 } from "./lane-run-devin";
 import { runHostedLane } from "./lane-run-hosted";
 import { createLaneLimitUsage } from "./lane-run-limits";
+import { prepareNativeLane } from "./lane-run-native";
 import {
 	createAcpEventReceiver,
 	createNativeActivityObserver,
-	createLaneCredentialRenewer,
-	createLaneTranscriptLocator,
 	createNativeStreamState,
 	createStepLogReader,
-	nativeLaneEnv,
 	observeNativeNotification,
-	prepareNativeLane,
-	readNativeTurnTelemetry,
 	receiveNativeStdout,
 	type NativeLaneName,
-} from "./lane-run-native";
+} from "./lane-run-native-activity";
+import {
+	createLaneCredentialRenewer,
+	nativeLaneEnv,
+} from "./lane-run-native-env";
+import {
+	createLaneTranscriptLocator,
+	readNativeTurnTelemetry,
+} from "./lane-run-native-transcript";
 import {
 	createLaneHeartbeat,
 	createLaneObservation,
