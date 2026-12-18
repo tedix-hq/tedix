@@ -189,7 +189,9 @@ export async function findProviderModelRates(
 	if (!input.deploymentScope.trim()) return [];
 	const inputTokens = input.inputTokens ?? 0;
 	if (!Number.isSafeInteger(inputTokens) || inputTokens < 0) return [];
-	const occurredAt = new Date(input.occurredAt).toISOString();
+	const occurredAtMs = Date.parse(input.occurredAt);
+	if (!Number.isFinite(occurredAtMs)) return [];
+	const occurredAt = new Date(occurredAtMs).toISOString();
 	const providerModelRateVersions = coreTable(
 		db,
 		schemaProviderModelRateVersions,
@@ -223,13 +225,15 @@ export function createProviderModelRateLookup(db: DbQueryClient) {
 	const key = getD1BindingKey(db.$client);
 	return async (input: Parameters<typeof findProviderModelRates>[1]) => {
 		const tokens = input.inputTokens ?? 0;
+		const occurredAtMs = Date.parse(input.occurredAt);
 		if (
 			!input.deploymentScope.trim() ||
 			!Number.isSafeInteger(tokens) ||
-			tokens < 0
+			tokens < 0 ||
+			!Number.isFinite(occurredAtMs)
 		)
 			return [];
-		const occurredAt = new Date(input.occurredAt).toISOString();
+		const occurredAt = new Date(occurredAtMs).toISOString();
 		let snapshot = rateSnapshots.get(key);
 		if (!snapshot || snapshot.expiresAt <= Date.now()) {
 			snapshot = {
@@ -348,14 +352,16 @@ export async function resolveVendorModelUsagePrice(
 	reason: string | null;
 }> {
 	const inputTokens = usage.inputTokens;
+	const occurredAtMs = Date.parse(identity.occurredAt);
 	if (
 		typeof inputTokens !== "number" ||
 		!Number.isSafeInteger(inputTokens) ||
-		inputTokens < 0
+		inputTokens < 0 ||
+		!Number.isFinite(occurredAtMs)
 	)
 		return { costUsd: null, rateVersionId: null, reason: "invalid_usage" };
 	const query = "prepare" in db ? createDbQueryClient(db) : db;
-	const occurredAt = new Date(identity.occurredAt).toISOString();
+	const occurredAt = new Date(occurredAtMs).toISOString();
 	const rates = coreTable(query, schemaProviderModelRateVersions);
 	const rows = await query
 		.select()

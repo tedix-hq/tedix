@@ -23,6 +23,7 @@ import {
 	listProviderModelRates,
 	publishProviderModelRate,
 	getProviderModelRateReceipt,
+	resolveVendorModelUsagePrice,
 } from "./provider-model-rates";
 
 const optionalExpiryMigration = new URL(
@@ -611,6 +612,25 @@ for (const store of ["d1", "postgres"] as const satisfies StoreName[])
 				).toEqual([]);
 			}
 			expect(await listProviderModelRates(db)).toHaveLength(2);
+		});
+
+		it("returns no rate or invalid_usage for an unparseable event time", async () => {
+			await publishProviderModelRate(db, rate());
+			const bad = { ...lookup, occurredAt: "nope" };
+			expect(await findProviderModelRates(db, bad)).toEqual([]);
+			expect(await createProviderModelRateLookup(db)(bad)).toEqual([]);
+			expect(
+				await resolveVendorModelUsagePrice(db, bad, {
+					inputTokens: 1,
+					outputTokens: 1,
+					cacheReadTokens: 0,
+					cacheWriteTokens: 0,
+				}),
+			).toEqual({
+				costUsd: null,
+				rateVersionId: null,
+				reason: "invalid_usage",
+			});
 		});
 
 		it("resolves the latest correction leaf while retaining the whole exact-key chain", async () => {
