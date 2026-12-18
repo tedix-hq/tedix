@@ -11,37 +11,28 @@ import { BrowserSignInApp } from "./browser-sign-in-app";
 const mocks = vi.hoisted(() => ({
 	getSession: vi.fn(),
 	endSession: vi.fn(),
+	listMembers: vi.fn(),
 }));
 
 vi.mock("@/lib/api", () => ({
-	osApi: { tediApprovals: { endBrowserLoginSession: mocks.endSession } },
-}));
-
-vi.mock("@/lib/os-query-options", () => ({
-	osQuery: {
+	osApi: {
 		tediApprovals: {
-			getBrowserLoginSession: {
-				queryOptions: ({ input }: { input: { tediId: string } }) => ({
-					queryKey: ["browser-login", input.tediId],
-					queryFn: () => mocks.getSession(input),
-				}),
-			},
+			getBrowserLoginSession: mocks.getSession,
+			endBrowserLoginSession: mocks.endSession,
 		},
-		members: {
-			listMembers: {
-				queryOptions: () => ({
-					queryKey: ["members"],
-					queryFn: () => ({ data: [] }),
-				}),
-			},
-		},
+		members: { listMembers: mocks.listMembers },
 	},
 }));
 
 vi.mock("@/lib/use-tedi-names", () => ({ useTediName: () => "Scout" }));
 vi.mock("@/lib/use-os-preferences", () => ({
-	useOsOperationalContext: () => ({ data: undefined }),
+	useOsOperationalContext: () => ({ data: { organization: { id: "org-1" } } }),
 }));
+
+const config = {
+	version: 1,
+	tediId: "11111111-1111-4111-8111-111111111111",
+} as const;
 
 const button = (label: string) =>
 	Array.from(document.querySelectorAll("button")).find(
@@ -67,7 +58,7 @@ it("shows a skeleton while checking and ends the session only after confirmation
 		await act(async () => {
 			root.render(
 				<QueryClientProvider client={client}>
-					<BrowserSignInApp config={{ tediId: "tedi-1" } as never} />
+					<BrowserSignInApp config={config} />
 				</QueryClientProvider>,
 			);
 		});
@@ -103,10 +94,70 @@ it("shows a skeleton while checking and ends the session only after confirmation
 			| undefined;
 		await act(async () => confirm?.click());
 		await settle();
-		expect(mocks.endSession).toHaveBeenCalledWith({ tediId: "tedi-1" });
+		expect(mocks.endSession).toHaveBeenCalledWith({ tediId: config.tediId });
 		expect(host.textContent).toContain("Sign-in ended.");
 	} finally {
 		act(() => root.unmount());
 		host.remove();
 	}
 });
+
+it.each([
+	{ lookupFails: false, label: "Ada Later" },
+	{ lookupFails: true, label: "Unknown approver" },
+])(
+	"shows $label after looking past the first 100 members",
+	async ({ lookupFails, label }) => {
+		mocks.getSession.mockResolvedValue({
+			login: {
+				principal: "descope-101",
+				siteHosts: ["example.com"],
+				approvedAt: "2026-12-01T10:00:00.000Z",
+				expiresAt: "2026-12-02T10:00:00.000Z",
+				reason: null,
+			},
+		});
+		mocks.listMembers.mockReset().mockResolvedValueOnce({
+			data: Array.from({ length: 100 }, (_, index) => ({
+				userId: `user-${index}`,
+				descopeUserId: `descope-${index}`,
+			})),
+			pagination: { offset: 0, limit: 100, total: 101, hasMore: true },
+		});
+		if (lookupFails) {
+			mocks.listMembers.mockRejectedValueOnce(
+				new Error("Member lookup failed"),
+			);
+		} else {
+			mocks.listMembers.mockResolvedValueOnce({
+				data: [
+					{ userId: "user-101", descopeUserId: "descope-101", name: label },
+				],
+				pagination: { offset: 100, limit: 100, total: 101, hasMore: false },
+			});
+		}
+		const client = new QueryClient({
+			defaultOptions: { queries: { retry: false } },
+		});
+		const host = document.createElement("div");
+		const root = createRoot(host);
+		try {
+			await act(async () => {
+				root.render(
+					<QueryClientProvider client={client}>
+						<BrowserSignInApp config={config} />
+					</QueryClientProvider>,
+				);
+			});
+			await vi.waitFor(async () => {
+				await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+				expect(host.querySelector("dt + dd")?.textContent).toBe(label);
+			});
+			expect(
+				mocks.listMembers.mock.calls.map(([input]) => input.offset),
+			).toEqual([0, 100]);
+		} finally {
+			act(() => root.unmount());
+		}
+	},
+);

@@ -1,6 +1,11 @@
 import { formatDateTime } from "@/lib/time";
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	useInfiniteQuery,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import type { BrowserSignInConfig } from "@tedix/api-contract/schemas/os-browser-sign-in";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
@@ -13,8 +18,10 @@ import {
 	SectionHeading,
 	SectionTitle,
 } from "@/components/kumo/page";
+import { useLoadRemainingPages } from "@/hooks/use-load-remaining-pages";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
+import { memberDirectoryQueryOptions } from "@/lib/query-options/admin";
 import { useTediName } from "@/lib/use-tedi-names";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
@@ -24,26 +31,26 @@ const formatTime = (iso: string) =>
 		timeStyle: "short",
 	});
 
-/** The approver's member name, or their sign-in id when it is not listed. */
 function useApproverName(principal: string | null | undefined) {
 	const organizationId = useOsOperationalContext().data?.organization.id;
-	const members = useQuery({
-		...osQuery.members.listMembers.queryOptions({
-			input: {
-				organizationId: organizationId ?? "",
-				status: "active",
-				limit: 100,
-				offset: 0,
-			},
-		}),
-		enabled: Boolean(organizationId && principal),
+	const enabled = Boolean(organizationId && principal);
+	const members = useInfiniteQuery({
+		...memberDirectoryQueryOptions(organizationId ?? "", "active"),
+		enabled,
 		staleTime: 60_000,
 	});
-	if (!principal) return "Unknown";
-	const member = members.data?.data.find(
-		(m) => m.userId === principal || m.descopeUserId === principal,
-	);
-	return member?.name || member?.email || principal;
+	const member = members.data?.pages
+		.flatMap((page) => page.data)
+		.find((m) => m.userId === principal || m.descopeUserId === principal);
+	useLoadRemainingPages({
+		...members,
+		hasNextPage: enabled && !member && members.hasNextPage,
+	});
+
+	if (!enabled || members.isError) return "Unknown approver";
+	if (member) return member.name || member.email || "Unknown approver";
+	if (members.isPending || members.hasNextPage) return "Looking up approver…";
+	return "Unknown approver";
 }
 
 export function BrowserSignInApp({ config }: { config: BrowserSignInConfig }) {
