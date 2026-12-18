@@ -66,10 +66,11 @@ function findTimeSeriesChartCandidate(
 		.sort((left, right) => {
 			const leftTime = Date.parse(String(left[xKey] ?? ""));
 			const rightTime = Date.parse(String(right[xKey] ?? ""));
-			if (!Number.isFinite(leftTime) || !Number.isFinite(rightTime)) return 0;
+			if (Number.isNaN(leftTime)) return Number.isNaN(rightTime) ? 0 : 1;
+			if (Number.isNaN(rightTime)) return -1;
 			return leftTime - rightTime;
 		})
-		.slice(0, 120);
+		.slice(-120);
 	if (data.length < 2) return null;
 	return {
 		table,
