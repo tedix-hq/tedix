@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { renderOsDocumentMarkdown } from "@tedix/api-contract/utils/os-output-markdown";
 import { renderOsOutputHtml } from "./os-output-html";
 import { buildPptx } from "./ooxml/pptx";
+import { presentationImageDimensions } from "./ooxml/presentation-image";
 
 const text = (
 	value: string,
@@ -75,6 +76,33 @@ function deck(
 }
 describe("PPTX images", () => {
 	afterEach(() => vi.unstubAllGlobals());
+	it("reads JPEG dimensions from an arithmetic-coded frame header", () => {
+		// SOI, SOF9 (one 320×240 component), EOI.
+		const jpeg = Uint8Array.of(
+			0xff,
+			0xd8,
+			0xff,
+			0xc9,
+			0x00,
+			0x0b,
+			0x08,
+			0x00,
+			0xf0,
+			0x01,
+			0x40,
+			0x01,
+			0x01,
+			0x11,
+			0x00,
+			0xff,
+			0xd9,
+		);
+		const source = `data:image/jpeg;base64,${Buffer.from(jpeg).toString("base64")}`;
+		expect(presentationImageDimensions(source)).toEqual({
+			width: 320,
+			height: 240,
+		});
+	});
 	it("rejects private network images before fetching", async () => {
 		const fetch = vi.fn();
 		vi.stubGlobal("fetch", fetch);

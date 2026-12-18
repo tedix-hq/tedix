@@ -65,7 +65,14 @@ export function presentationImageDimensions(
 			if (bytes[offset] !== 0xff) break;
 			const marker = bytes[offset + 1]!;
 			const size = view.getUint16(offset + 2);
-			if ([0xc0, 0xc1, 0xc2, 0xc3].includes(marker))
+			// DHT, JPG (reserved), and DAC are not start-of-frame markers.
+			if (
+				marker >= 0xc0 &&
+				marker <= 0xcf &&
+				marker !== 0xc4 &&
+				marker !== 0xc8 &&
+				marker !== 0xcc
+			)
 				return {
 					width: view.getUint16(offset + 7),
 					height: view.getUint16(offset + 5),
