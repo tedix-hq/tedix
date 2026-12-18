@@ -1,11 +1,14 @@
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, lt, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
+import { coreTable } from "../core-store/client";
+import type { DbQueryClient } from "../query-client";
 import {
 	type NewTediRuntimeSnapshot,
 	type NewTediUsageEvent,
 	type TediRuntimeSnapshot,
 	type TediUsageEvent,
 	tediRuntimeSnapshots,
+	tedis,
 	tediUsageEvents,
 } from "../schema/tedis";
 import { chunkForBoundParams } from "../utils/batch";
@@ -91,19 +94,43 @@ export async function listUsageEvents(
 }
 
 /**
- * Delete runtime snapshots older than the given number of days.
- * Prevents unbounded table growth from 5-minute cron ticks.
+ * Delete old runtime snapshots in bounded batches, leaving any remaining
+ * backlog for later calls.
  */
 export async function cleanupOldSnapshots(
-	db: DbClient,
+	db: DbQueryClient,
 	olderThanDays: number = 7,
 ): Promise<number> {
+	const snapshots = coreTable(db, tediRuntimeSnapshots);
+	const tediTable = coreTable(db, tedis);
+	const batchSize = 2_000;
+	const maxBatches = 10;
 	const cutoff = new Date(
 		Date.now() - olderThanDays * 24 * 60 * 60 * 1000,
 	).toISOString();
-	// Drizzle D1 delete returns D1Result which has `meta.changes` for row count
-	const result = await db
-		.delete(tediRuntimeSnapshots)
-		.where(sql`${tediRuntimeSnapshots.observedAt} < ${cutoff}`);
-	return getAffectedRows(result);
+	// Every snapshot belongs to a tedi. Including its key lets SQLite use
+	// the (tedi_id, observed_at) index for the age filter.
+	const tediIds = db.select({ id: tediTable.id }).from(tediTable);
+	const eligibleIds = db
+		.select({ id: snapshots.id })
+		.from(snapshots)
+		.where(
+			and(
+				sql`${snapshots.tediId} IN ${tediIds}`,
+				lt(snapshots.observedAt, cutoff),
+			),
+		)
+		.limit(batchSize);
+	const statement = db
+		.delete(snapshots)
+		.where(sql`${snapshots.id} IN ${eligibleIds}`);
+
+	let deleted = 0;
+	for (let batch = 0; batch < maxBatches; batch += 1) {
+		const result = await db.run(statement);
+		const batchDeleted = getAffectedRows(result);
+		deleted += batchDeleted;
+		if (batchDeleted < batchSize) break;
+	}
+	return deleted;
 }
