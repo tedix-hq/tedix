@@ -34,7 +34,8 @@ type Selection = Partial<
 	>;
 export function calendarOwnerUser(context: BaseContext): string {
 	if (context.authType !== "user" || context.tediId || !context.user?.sub)
-		throw new Error(
+		throw createError(
+			ErrorCodes.FORBIDDEN,
 			"Interactive calendar operation requires the signed-in account owner",
 		);
 	return context.user.sub;
@@ -255,7 +256,10 @@ export async function resolveCalendarAdapter(
 		};
 	}
 	if (!selection.connectionInstanceId)
-		throw new Error("Exact named account is required");
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"Exact named account is required",
+		);
 	const accounts = await supportedCalendarAccounts(
 		context,
 		organizationId,
@@ -268,7 +272,8 @@ export async function resolveCalendarAdapter(
 			a.adapter === selection.adapter,
 	);
 	if (!account)
-		throw new Error(
+		throw createError(
+			ErrorCodes.NOT_FOUND,
 			"Calendar account is unavailable or adapter does not match the canonical provider",
 		);
 	const owner =
@@ -305,8 +310,9 @@ export async function resolveCalendarAdapter(
 		!instance.tokenIds.includes(token.id) ||
 		token.tokenSub !== instance.tokenSub
 	)
-		throw new Error(
-			"Named calendar credential identity changed or is unavailable",
+		throw createError(
+			ErrorCodes.CONFLICT,
+			"Named calendar credential identity changed or is unavailable. Open Connections to reconnect this account.",
 		);
 	if (token.reconnectNeeded || !token.accessToken)
 		throw createError(
@@ -317,6 +323,11 @@ export async function resolveCalendarAdapter(
 	const canWrite =
 		scopesGrantingConsent(calendarWriteConsent(selection.adapter), scopes)
 			.length > 0;
+	const missingWriteScope = () =>
+		createError(
+			ErrorCodes.PRECONDITION_FAILED,
+			"This calendar account does not allow Tedix to change events. Open Connections to reconnect it with calendar write access.",
+		);
 	const underlying =
 		selection.adapter === "google"
 			? googleCalendarAdapter(token.accessToken)
@@ -348,21 +359,21 @@ export async function resolveCalendarAdapter(
 				route: CalendarRoute,
 				action: Parameters<typeof underlying.create>[1],
 			) {
-				if (!canWrite) throw new Error("Calendar credential lacks write scope");
+				if (!canWrite) throw missingWriteScope();
 				return underlying.create(route, action);
 			},
 			async update(
 				route: CalendarRoute,
 				action: Parameters<typeof underlying.update>[1],
 			) {
-				if (!canWrite) throw new Error("Calendar credential lacks write scope");
+				if (!canWrite) throw missingWriteScope();
 				return underlying.update(route, action);
 			},
 			async remove(
 				route: CalendarRoute,
 				action: Parameters<typeof underlying.remove>[1],
 			) {
-				if (!canWrite) throw new Error("Calendar credential lacks write scope");
+				if (!canWrite) throw missingWriteScope();
 				return underlying.remove(route, action);
 			},
 		},
