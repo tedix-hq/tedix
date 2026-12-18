@@ -185,6 +185,8 @@ export async function executeJsonResourceTool(
 	return { tool, result: text };
 }
 
+export const MAX_RESOURCE_ID_LENGTH = 120;
+
 export function safeResourceId(prefix: string, value: string): string {
 	const id = `${prefix}-${value}`.replace(/[^a-zA-Z0-9_-]+/g, "-");
 	// Trim edge hyphens with index scans: `/-+$/` is quadratic on long hyphen
@@ -193,7 +195,7 @@ export function safeResourceId(prefix: string, value: string): string {
 	let end = id.length;
 	while (start < end && id[start] === "-") start++;
 	while (end > start && id[end - 1] === "-") end--;
-	return id.slice(start, end).slice(0, 120);
+	return id.slice(start, end).slice(0, MAX_RESOURCE_ID_LENGTH);
 }
 
 /** Catalog storage is intentionally lossless; only expose spec-valid audience

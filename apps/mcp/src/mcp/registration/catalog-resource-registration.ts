@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
 import { ResourceTemplate } from "@modelcontextprotocol/server";
 import type { ServerContext } from "../server-context";
 import { readUpstreamCatalogResource } from "./catalog-resource-reads";
 import {
+	MAX_RESOURCE_ID_LENGTH,
 	protocolSafeResourceAnnotations,
 	safeResourceId,
 } from "./resource-template-helpers";
@@ -71,7 +73,19 @@ export function registerCatalogMcpResources(agent: ServerContext): void {
 			continue;
 		if (registered.has(template.uriTemplate)) continue;
 		registered.add(template.uriTemplate);
-		const id = safeResourceId("catalog-resource-template", template.name);
+		const baseId = safeResourceId("catalog-resource-template", template.name);
+		let id = baseId;
+		if (agent.appResourceIds.has(id)) {
+			const hash = createHash("sha256")
+				.update(template.uriTemplate)
+				.digest("hex")
+				.slice(0, 8);
+			// The hashed ID can itself be taken by a provider name or another hash.
+			for (let index = 0; agent.appResourceIds.has(id); index++) {
+				const suffix = index === 0 ? `-${hash}` : `-${hash}-${index}`;
+				id = `${baseId.slice(0, MAX_RESOURCE_ID_LENGTH - suffix.length)}${suffix}`;
+			}
+		}
 		agent.server.registerResource(
 			id,
 			new ResourceTemplate(template.uriTemplate, { list: undefined }),

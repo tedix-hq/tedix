@@ -269,6 +269,46 @@ async function connectLegacyClient(server: McpServer) {
 	return { init, request };
 }
 
+it.each([
+	["document", "document"],
+	["project document", "project/document"],
+])(
+	"lists distinct catalog URI templates named %s and %s",
+	async (first, second) => {
+		const cachedData = createCachedData();
+		cachedData.catalogResourceTemplates = [
+			{ name: first, sourceAppSlug: "provider-one" },
+			{ name: second, sourceAppSlug: "provider-two" },
+		].map(({ name, sourceAppSlug }) => ({
+			id: sourceAppSlug,
+			name,
+			sourceAppSlug,
+			uriTemplate: `${sourceAppSlug}://documents/{id}`,
+			title: null,
+			description: null,
+			mimeType: null,
+		}));
+		listByApp.mockResolvedValue({ skills: [] });
+		const server = await buildMcpServer(
+			cachedData,
+			undefined,
+			createEnv(),
+			createExecutionContext(),
+		);
+		const { request } = await connectLegacyClient(server);
+		const response = await request("resources/templates/list");
+
+		expect(response.error).toBeUndefined();
+		expect(response.result?.resourceTemplates).toEqual(
+			expect.arrayContaining(
+				cachedData.catalogResourceTemplates.map(({ uriTemplate }) =>
+					expect.objectContaining({ uriTemplate }),
+				),
+			),
+		);
+	},
+);
+
 async function buildServerWithSkill(rows: unknown[] = [SKILL_ROW]) {
 	listByApp.mockReset();
 	getRunArtifact.mockReset();
