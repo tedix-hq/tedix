@@ -1389,6 +1389,47 @@ describe("human authorization management", () => {
 			},
 		]);
 	});
+	it("shares Descope searches by key and evaluates consent scopes per row", async () => {
+		mocks.listMcpConsentSelections.mockResolvedValue([
+			row,
+			{ ...row, revision: "second", approvedScopes: ["mcp:apps.write"] },
+			{ ...row, mcpServerId: "server-2" },
+			{ ...row, clientId: "client-2", appId: "app-2" },
+			{ ...row, clientId: "next-page", appId: "next-page" },
+		]);
+		mocks.searchConsents.mockResolvedValue({
+			ok: true,
+			data: [
+				{
+					appId: row.appId,
+					userId: row.descopeUserId,
+					scopes: row.approvedScopes,
+				},
+			],
+		});
+
+		const page = await listHumanMcpAuthorizations({} as never, env, "user-1", {
+			limit: 4,
+			offset: 0,
+		});
+
+		expect(page.hasMore).toBe(true);
+		expect(page.items.map((item) => item.providerStatus)).toEqual([
+			"present",
+			"missing",
+			"missing",
+			"missing",
+		]);
+		expect(mocks.searchDescopeMcpServerClients.mock.calls).toEqual([
+			[env, { mcpServerId: "server-1", clientId: "client-1" }],
+			[env, { mcpServerId: "server-2", clientId: "client-1" }],
+			[env, { mcpServerId: "server-1", clientId: "client-2" }],
+		]);
+		expect(mocks.searchConsents.mock.calls).toEqual([
+			[{ appId: "app-1", userId: "user-1" }],
+			[{ appId: "app-2", userId: "user-1" }],
+		]);
+	});
 	it.each([
 		{ mcpServerId: "other" },
 		{ clientId: "other" },

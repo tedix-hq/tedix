@@ -54,6 +54,18 @@ export async function listHumanMcpAuthorizations(
 	const management = env.DESCOPE_MANAGEMENT_KEY
 		? getManagementClient(env)
 		: null;
+	const clientSearches = new Map<
+		string,
+		ReturnType<typeof searchDescopeMcpServerClients>
+	>();
+	const consentSearches = new Map<
+		string,
+		ReturnType<
+			NonNullable<
+				typeof management
+			>["management"]["inboundApplication"]["searchConsents"]
+		>
+	>();
 	const items = await Promise.all(
 		rows.slice(0, input.limit).map(async (row) => {
 			let clientName: string | null = null;
@@ -65,17 +77,28 @@ export async function listHumanMcpAuthorizations(
 				| "not_checked" =
 				row.status === "revoked" ? "not_checked" : "unavailable";
 			if (management) {
-				const [clients, consents] = await Promise.allSettled([
+				const clientKey = JSON.stringify([row.mcpServerId, row.clientId]);
+				const clientSearch =
+					clientSearches.get(clientKey) ??
 					searchDescopeMcpServerClients(env, {
 						mcpServerId: row.mcpServerId,
 						clientId: row.clientId,
-					}),
+					});
+				clientSearches.set(clientKey, clientSearch);
+
+				const consentSearch =
 					row.status === "active"
-						? management.management.inboundApplication.searchConsents({
+						? (consentSearches.get(row.appId) ??
+							management.management.inboundApplication.searchConsents({
 								appId: row.appId,
 								userId: descopeUserId,
-							})
-						: Promise.resolve(null),
+							}))
+						: null;
+				if (consentSearch) consentSearches.set(row.appId, consentSearch);
+
+				const [clients, consents] = await Promise.allSettled([
+					clientSearch,
+					consentSearch,
 				]);
 				const registered =
 					clients.status === "fulfilled"
