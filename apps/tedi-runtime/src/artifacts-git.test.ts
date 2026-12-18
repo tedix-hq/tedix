@@ -79,7 +79,7 @@ assert.equal(
 
 // A server that never sends headers should release the request on timeout.
 {
-	const { createArtifactsGitHttp } = await import("./artifacts-git");
+	const { createArtifactsGitHttp } = await import("./artifacts-git-http");
 	const originalFetch = globalThis.fetch;
 	const originalTimeout = AbortSignal.timeout;
 	try {
@@ -111,13 +111,11 @@ assert.equal(
 // Exercise the real isomorphic-git protocol and HTTP adapter; only the
 // Artifacts RPC and external Git server are test boundaries.
 {
-	const {
-		commitDailyLogs,
-		createArtifactsGitHttp,
-		readFileFromExistingRepo,
-		readFileFromRepo,
-		commitPrefixSnapshot,
-	} = await import("./artifacts-git");
+	const { commitDailyLogs, commitPrefixSnapshot } =
+		await import("./artifacts-git");
+	const { createArtifactsGitHttp } = await import("./artifacts-git-http");
+	const { readFileFromExistingRepo, readFileFromRepo } =
+		await import("./artifacts-git-read");
 	const originalFetch = globalThis.fetch;
 	const packet = (text: string) =>
 		`${(Buffer.byteLength(text) + 4).toString(16).padStart(4, "0")}${text}`;

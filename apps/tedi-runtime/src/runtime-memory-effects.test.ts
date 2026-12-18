@@ -30,7 +30,7 @@ mock.module("./workspace", () => ({
 		};
 	},
 }));
-mock.module("./artifacts-git", () => ({
+mock.module("./artifacts-git-read", () => ({
 	readFileFromRepo: async (
 		_: unknown,
 		_a: unknown,

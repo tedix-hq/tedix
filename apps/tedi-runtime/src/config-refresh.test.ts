@@ -34,6 +34,10 @@ mock.module("./artifacts-git", () => ({
 		for (const file of input.files) workspaceFiles.set(file.path, file.content);
 		return { commitOid: "test-commit" };
 	},
+}));
+const artifactsGitRead = await import("./artifacts-git-read");
+mock.module("./artifacts-git-read", () => ({
+	...artifactsGitRead,
 	async readFilesFromExistingRepoWithStatus(
 		_artifacts: unknown,
 		_account: string,

@@ -22,7 +22,7 @@ const files = [
 	"reports-old.md",
 	"private.md",
 ];
-mock.module("./artifacts-git", () => ({
+mock.module("./artifacts-git-read", () => ({
 	listFilesFromExistingRepoWithStatus: async () => {
 		repoReads++;
 		return { repoFound: true, cloneOk: true, files };

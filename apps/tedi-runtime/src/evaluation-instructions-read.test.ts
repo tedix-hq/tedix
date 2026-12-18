@@ -7,9 +7,9 @@ const reads: string[] = [];
 let content: string | null = "Keep customer information private.";
 let failed = false;
 // AGENTS.md is read from the tedi's Artifacts repo; stand in for the Git read.
-const realArtifactsGit = await import("./artifacts-git");
-mock.module("./artifacts-git", () => ({
-	...realArtifactsGit,
+const artifactsGitRead = await import("./artifacts-git-read");
+mock.module("./artifacts-git-read", () => ({
+	...artifactsGitRead,
 	readFilesFromExistingRepoWithStatus: async (
 		_artifacts: unknown,
 		_accountId: string,

@@ -22,8 +22,8 @@ import type { PiSynthesisFixture } from "./worker";
 
 // The tedi's instructions live only in its Artifacts repo; serve AGENTS.md
 // from a stubbed repo read instead of cloning one.
-vi.mock("../../src/artifacts-git", async (load) => ({
-	...(await load<typeof import("../../src/artifacts-git")>()),
+vi.mock("../../src/artifacts-git-read", async (load) => ({
+	...(await load<typeof import("../../src/artifacts-git-read")>()),
 	readFilesFromExistingRepoWithStatus: async (
 		_artifacts: unknown,
 		_accountId: string,

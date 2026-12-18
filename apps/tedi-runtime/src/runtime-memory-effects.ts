@@ -543,7 +543,7 @@ export async function onDailyLogFlush(
 			if (journal?.pushReceipt && journal.complete !== false)
 				acknowledgeDailyPush(this, prior, journal.pushReceipt);
 			else {
-				const { readFileFromRepo } = await import("./artifacts-git");
+				const { readFileFromRepo } = await import("./artifacts-git-read");
 				const { formatDailyLogEntry } = await import("./artifacts-contract");
 				const artifacts = this.admittedEffectPort(
 					this.env.ARTIFACTS,

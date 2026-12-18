@@ -1,8 +1,6 @@
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
-import type {
-	ArtifactsAssertReady,
-	ArtifactsPushReceipt,
-} from "./artifacts-git";
+import type { ArtifactsPushReceipt } from "./artifacts-git";
+import type { ArtifactsAssertReady } from "./artifacts-git-http";
 /**
  * Workspace I/O for isolate tedis.
  *
@@ -153,7 +151,7 @@ export async function readIdentityFilesWithDiagnostics(
 	) {
 		try {
 			const { readFilesFromExistingRepoWithStatus } =
-				await import("./artifacts-git");
+				await import("./artifacts-git-read");
 			const result = await readFilesFromExistingRepoWithStatus(
 				artifacts,
 				artifactsAccountId,
@@ -292,7 +290,10 @@ export async function commitDailyLogEntries(
 
 	// Defer import so anyone importing types from workspace.ts (tests, etc.)
 	// doesn't pay the isomorphic-git module-load cost up front.
-	const { commitDailyLogs, readFileFromRepo } = await import("./artifacts-git");
+	const [{ commitDailyLogs }, { readFileFromRepo }] = await Promise.all([
+		import("./artifacts-git"),
+		import("./artifacts-git-read"),
+	]);
 
 	const files: DailyLogArtifactFileWrite[] = [];
 	let totalEntries = 0;

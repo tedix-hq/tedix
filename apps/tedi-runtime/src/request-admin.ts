@@ -54,7 +54,7 @@ export async function readDailyLog(
 	const artifacts = host.env.ARTIFACTS;
 	if (!artifacts) return new Response("no ARTIFACTS binding", { status: 412 });
 	const date = url.searchParams.get("date") ?? utcDateSlug(Date.now());
-	const { readFileFromExistingRepo } = await import("./artifacts-git");
+	const { readFileFromExistingRepo } = await import("./artifacts-git-read");
 	const path = `workspace/daily/${date}.md`;
 	const content = await readFileFromExistingRepo(
 		artifacts,

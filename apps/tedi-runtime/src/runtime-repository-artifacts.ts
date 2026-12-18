@@ -39,7 +39,7 @@ export const runtimeRepositoryArtifacts = {
 		}
 		const limit = clampPositiveInt(input.limit, 100, 500);
 		const { listFilesFromExistingRepoWithStatus } =
-			await import("./artifacts-git");
+			await import("./artifacts-git-read");
 		const result = await listFilesFromExistingRepoWithStatus(
 			this.env.ARTIFACTS,
 			this.env.CF_ACCOUNT_ID,
@@ -118,7 +118,7 @@ export const runtimeRepositoryArtifacts = {
 		}
 		const path = normalizePortablePath(input.path);
 		if (!path) return { ok: false, error: "path must be a safe repo path" };
-		const { readFileFromExistingRepo } = await import("./artifacts-git");
+		const { readFileFromExistingRepo } = await import("./artifacts-git-read");
 		const content = await readFileFromExistingRepo(
 			this.env.ARTIFACTS,
 			this.env.CF_ACCOUNT_ID,
