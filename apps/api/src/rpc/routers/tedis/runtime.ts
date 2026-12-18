@@ -3,7 +3,6 @@
  */
 
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
-import { isPlatformPrincipal } from "@tedix/auth/types";
 import { updateTediHeartbeat } from "@tedix/db/queries/tedis";
 import {
 	authorizeCodingSession,
@@ -12,7 +11,7 @@ import {
 	type WakeTediResult,
 	wakeTedi,
 } from "@tedix/provisioning";
-import { emitAuditEvent } from "../../audit-helpers";
+import { auditActor, emitAuditEvent } from "../../audit-helpers";
 import {
 	AUTHZ,
 	withAuthorization,
@@ -161,15 +160,31 @@ export const triggerCronSyncProcedure = authedTedisOs.triggerCronSync
 		}
 	});
 
+function emitCodingSessionAudit(
+	context: { db: Parameters<typeof emitAuditEvent>[0] },
+	organizationId: string,
+	actor: ReturnType<typeof auditActor>,
+	event: { action: string; tediId: string; ok: boolean },
+) {
+	emitAuditEvent(context.db, {
+		organizationId,
+		actorId: actor.actorId,
+		actorType: actor.actorType,
+		action: event.action,
+		resourceType: "tedi",
+		resourceId: event.tediId,
+		metadata: { ...actor.actorMetadata, ok: event.ok },
+	}).catch((err) => {
+		console.error(`[Tedis] Failed to emit audit event for ${event.action}`, {
+			exception: safeExceptionTopology(err),
+		});
+	});
+}
+
 export const authorizeCodingSessionProcedure =
 	authedTedisOs.authorizeCodingSession
 		.use(withAuthorization("tedis:delete", "apps:write"))
 		.handler(async ({ input, context }) => {
-			if (!isPlatformPrincipal(context)) {
-				// Also allow the tedi owner (same org, verified by requireTediAccess).
-				// requireTediAccess already enforces org membership, so passing this
-				// check means the caller owns the tedi.
-			}
 			const tedi = await requireTediAccess(context, input.tediId);
 			const provConfig = getProvisioningConfig(tedi, context.env);
 			if (!provConfig) {
@@ -178,16 +193,21 @@ export const authorizeCodingSessionProcedure =
 					"Tedi runtime route is not configured — cannot authorize coding session",
 				);
 			}
-			const actorId = context.user?.sub ?? context.apiKey?.id ?? "system";
+			const actor = auditActor(context);
 			const result = await authorizeCodingSession(provConfig, {
 				sessionKey: input.sessionKey,
-				authorizedBy: input.authorizedBy ?? actorId,
+				authorizedBy: input.authorizedBy ?? actor.actorId,
 			});
 			if (!result.ok) {
 				console.warn(
 					`[Tedis] authorizeCodingSession failed for ${input.tediId}: ${result.error}`,
 				);
 			}
+			emitCodingSessionAudit(context, tedi.organizationId, actor, {
+				action: "tedi.coding_session.authorize",
+				tediId: input.tediId,
+				ok: result.ok,
+			});
 			return { ok: result.ok, error: result.error };
 		});
 
@@ -199,9 +219,6 @@ export const authorizeCodingSessionProcedure =
 export const revokeCodingSessionProcedure = authedTedisOs.revokeCodingSession
 	.use(withAuthorization("tedis:delete", "apps:write"))
 	.handler(async ({ input, context }) => {
-		if (!isPlatformPrincipal(context)) {
-			// Tedi owner access is enforced by requireTediAccess below.
-		}
 		const tedi = await requireTediAccess(context, input.tediId);
 		const provConfig = getProvisioningConfig(tedi, context.env);
 		if (!provConfig) {
@@ -218,5 +235,10 @@ export const revokeCodingSessionProcedure = authedTedisOs.revokeCodingSession
 				`[Tedis] revokeCodingSession failed for ${input.tediId}: ${result.error}`,
 			);
 		}
+		emitCodingSessionAudit(context, tedi.organizationId, auditActor(context), {
+			action: "tedi.coding_session.revoke",
+			tediId: input.tediId,
+			ok: result.ok,
+		});
 		return { ok: result.ok, error: result.error };
 	});

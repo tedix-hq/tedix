@@ -1,232 +1,121 @@
-/**
- * Unit tests for authorizeCodingSession / revokeCodingSession C3 surface.
- *
- * Covers:
- * - Auth gate: isPlatformPrincipal check on the context
- * - Provisioning fn called with the right sessionKey
- * - Fail-soft: provisioning error does NOT throw, returns {ok:false,error}
- *
- * These tests exercise the pure orchestration logic extracted below;
- * the oRPC procedure wrappers (withPermission) are framework
- * concerns validated by integration tests.
- */
+import { RPCHandler } from "@orpc/server/fetch";
+import {
+	authorizeCodingSession,
+	revokeCodingSession,
+} from "@tedix/provisioning";
+import { afterEach, describe, expect, test, vi } from "vite-plus/test";
+import { emitAuditEvent } from "../../audit-helpers";
+import {
+	authorizeCodingSessionProcedure,
+	revokeCodingSessionProcedure,
+} from "./runtime";
 
-import { isPlatformPrincipal } from "@tedix/auth/types";
-import { describe, expect, test, vi } from "vite-plus/test";
-import type { ProvisioningConfig } from "@tedix/provisioning";
+const TEDI_ID = "11111111-1111-4111-8111-111111111111";
+const ORG_ID = "22222222-2222-4222-8222-222222222222";
+const PROV_CONFIG = { workerUrl: "https://cto.tedi.tedix.dev" };
 
-// ---------------------------------------------------------------------------
-// Extracted orchestration fns (mirrors what the procedures do internally,
-// allowing pure unit testing without oRPC middleware stack).
-// ---------------------------------------------------------------------------
+vi.mock("@tedix/provisioning", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/provisioning")>()),
+	authorizeCodingSession: vi.fn(),
+	revokeCodingSession: vi.fn(),
+}));
+vi.mock("./helpers", async (importOriginal) => ({
+	...(await importOriginal<typeof import("./helpers")>()),
+	requireTediAccess: vi.fn(async () => ({
+		id: TEDI_ID,
+		organizationId: ORG_ID,
+		slug: "cto",
+	})),
+	getProvisioningConfig: vi.fn(() => PROV_CONFIG),
+}));
+vi.mock("../../audit-helpers", async (importOriginal) => ({
+	...(await importOriginal<typeof import("../../audit-helpers")>()),
+	emitAuditEvent: vi.fn(async () => {}),
+}));
 
-type CodingSessionDeps = {
-	getProvisioningConfig: (tedi: {
-		slug: string | null;
-	}) => ProvisioningConfig | null;
-	requireTediAccess: (
-		tediId: string,
-	) => Promise<{ id: string; slug: string | null; organizationId: string }>;
-	authorizeCodingSession: (
-		config: ProvisioningConfig,
-		opts: { sessionKey: string; authorizedBy?: string },
-	) => Promise<{ ok: boolean; error?: string }>;
-	revokeCodingSession: (
-		config: ProvisioningConfig,
-		opts: { sessionKey: string },
-	) => Promise<{ ok: boolean; error?: string }>;
-	actorId: string;
-};
+afterEach(() => vi.clearAllMocks());
 
-async function orchestrateAuthorize(
-	input: { tediId: string; sessionKey: string; authorizedBy?: string },
-	context: {
-		user?: { sub: string };
-		apiKey?: { id: string; scopes?: string[] };
-	},
-	deps: CodingSessionDeps,
-) {
-	const tedi = await deps.requireTediAccess(input.tediId);
-	const provConfig = deps.getProvisioningConfig(tedi);
-	if (!provConfig) {
-		throw new Error(
-			"Tedi runtime route is not configured — cannot authorize coding session",
-		);
-	}
-	const result = await deps.authorizeCodingSession(provConfig, {
-		sessionKey: input.sessionKey,
-		authorizedBy: input.authorizedBy ?? deps.actorId,
+async function call(path: "authorize" | "revoke", json: object) {
+	const handler = new RPCHandler({
+		tedis: {
+			authorize: authorizeCodingSessionProcedure,
+			revoke: revokeCodingSessionProcedure,
+		},
 	});
-	return { ok: result.ok, error: result.error };
+	const { response } = await handler.handle(
+		new Request(`https://api.tedix.test/rpc/tedis/${path}`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ json }),
+		}),
+		{
+			prefix: "/rpc",
+			context: {
+				db: {},
+				env: {},
+				headers: new Headers(),
+				organizationId: ORG_ID,
+				authType: "apikey",
+				apiKey: { id: "key-1", name: "ops", scopes: ["apps:write"] },
+			} as never,
+		},
+	);
+	return (await response?.json()) as { json: { ok: boolean } };
 }
 
-async function orchestrateRevoke(
-	input: { tediId: string; sessionKey: string },
-	_context: {
-		user?: { sub: string };
-		apiKey?: { id: string; scopes?: string[] };
-	},
-	deps: CodingSessionDeps,
-) {
-	const tedi = await deps.requireTediAccess(input.tediId);
-	const provConfig = deps.getProvisioningConfig(tedi);
-	if (!provConfig) {
-		throw new Error(
-			"Tedi runtime route is not configured — cannot revoke coding session",
+describe("coding session audit", () => {
+	test("authorize writes one audit row with the calling key and result", async () => {
+		vi.mocked(authorizeCodingSession).mockResolvedValueOnce({ ok: true });
+
+		const body = await call("authorize", {
+			tediId: TEDI_ID,
+			sessionKey: "sess_1",
+		});
+
+		expect(body.json.ok).toBe(true);
+		expect(authorizeCodingSession).toHaveBeenCalledWith(PROV_CONFIG, {
+			sessionKey: "sess_1",
+			authorizedBy: "key-1",
+		});
+		expect(emitAuditEvent).toHaveBeenCalledOnce();
+		expect(emitAuditEvent).toHaveBeenCalledWith(
+			{},
+			expect.objectContaining({
+				organizationId: ORG_ID,
+				actorId: "key-1",
+				actorType: "api_key",
+				action: "tedi.coding_session.authorize",
+				resourceType: "tedi",
+				resourceId: TEDI_ID,
+				metadata: expect.objectContaining({ ok: true }),
+			}),
 		);
-	}
-	const result = await deps.revokeCodingSession(provConfig, {
-		sessionKey: input.sessionKey,
-	});
-	return { ok: result.ok, error: result.error };
-}
-
-// ---------------------------------------------------------------------------
-// Fixtures
-// ---------------------------------------------------------------------------
-
-const TEDI_ID = "11111111-1111-1111-1111-111111111111";
-const SESSION_KEY = "sess_abc123";
-const PROV_CONFIG: ProvisioningConfig = {
-	workerUrl: "https://cto.tedi.tedix.dev",
-};
-
-function makeDeps(
-	overrides: Partial<CodingSessionDeps> = {},
-): CodingSessionDeps {
-	return {
-		getProvisioningConfig: vi.fn(() => PROV_CONFIG),
-		requireTediAccess: vi.fn(async () => ({
-			id: TEDI_ID,
-			slug: "cto",
-			organizationId: "org-1",
-		})),
-		authorizeCodingSession: vi.fn(async () => ({ ok: true })),
-		revokeCodingSession: vi.fn(async () => ({ ok: true })),
-		actorId: "user-platform-admin",
-		...overrides,
-	};
-}
-
-// ---------------------------------------------------------------------------
-// isPlatformPrincipal gate (unit-tested directly — the oRPC withPermission
-// middleware enforces tedis:delete before the handler runs)
-// ---------------------------------------------------------------------------
-
-describe("isPlatformPrincipal — coding session auth gate", () => {
-	test("platform API key with platform:admin scope passes", () => {
-		const ctx = {
-			authType: "api-key",
-			apiKey: { id: "k1", scopes: ["platform:admin"] },
-		};
-		expect(isPlatformPrincipal(ctx)).toBe(true);
 	});
 
-	test("ordinary org API key without platform:admin is rejected", () => {
-		const ctx = {
-			authType: "api-key",
-			apiKey: { id: "k2", scopes: ["apps:write", "tedis:delete"] },
-		};
-		// Not a platform principal — but requireTediAccess org check still allows
-		// same-org owner; the permission gate (tedis:delete) is the first line.
-		expect(isPlatformPrincipal(ctx)).toBe(false);
-	});
+	test("a failed revoke is still audited with ok false", async () => {
+		vi.mocked(revokeCodingSession).mockResolvedValueOnce({
+			ok: false,
+			error: "tedi runtime timed out",
+		});
+		vi.spyOn(console, "warn").mockImplementation(() => {});
 
-	test("service binding counts as trusted (authType=service-binding)", () => {
-		// service-binding bypasses the requireOrgId check in requireTediAccess;
-		// isPlatformPrincipal does NOT count service-binding alone as platform principal —
-		// that's by design (binding trust is structural, not permission-based).
-		const ctx = { authType: "service-binding" };
-		expect(isPlatformPrincipal(ctx)).toBe(false);
-	});
-});
+		const body = await call("revoke", {
+			tediId: TEDI_ID,
+			sessionKey: "sess_1",
+		});
 
-// ---------------------------------------------------------------------------
-// authorize orchestration
-// ---------------------------------------------------------------------------
-
-describe("orchestrateAuthorize", () => {
-	test("calls authorizeCodingSession with the right sessionKey", async () => {
-		const deps = makeDeps();
-		const ctx = { apiKey: { id: "k1", scopes: ["platform:admin"] } };
-		const result = await orchestrateAuthorize(
-			{ tediId: TEDI_ID, sessionKey: SESSION_KEY },
-			ctx,
-			deps,
+		expect(body.json.ok).toBe(false);
+		expect(emitAuditEvent).toHaveBeenCalledOnce();
+		expect(emitAuditEvent).toHaveBeenCalledWith(
+			{},
+			expect.objectContaining({
+				organizationId: ORG_ID,
+				actorId: "key-1",
+				actorType: "api_key",
+				action: "tedi.coding_session.revoke",
+				resourceId: TEDI_ID,
+				metadata: expect.objectContaining({ ok: false }),
+			}),
 		);
-		expect(result.ok).toBe(true);
-		expect(deps.authorizeCodingSession).toHaveBeenCalledOnce();
-		expect(deps.authorizeCodingSession).toHaveBeenCalledWith(PROV_CONFIG, {
-			sessionKey: SESSION_KEY,
-			authorizedBy: "user-platform-admin",
-		});
-	});
-
-	test("fail-soft: provisioning error returns {ok:false,error} without throwing", async () => {
-		const deps = makeDeps({
-			authorizeCodingSession: vi.fn(async () => ({
-				ok: false,
-				error: "tedi runtime timed out",
-			})),
-		});
-		const ctx = { apiKey: { id: "k1", scopes: ["platform:admin"] } };
-		const result = await orchestrateAuthorize(
-			{ tediId: TEDI_ID, sessionKey: SESSION_KEY },
-			ctx,
-			deps,
-		);
-		expect(result.ok).toBe(false);
-		expect(result.error).toBe("tedi runtime timed out");
-	});
-
-	test("throws when provConfig is null (runtime route not configured)", async () => {
-		const deps = makeDeps({
-			getProvisioningConfig: vi.fn(() => null),
-		});
-		const ctx = { apiKey: { id: "k1", scopes: ["platform:admin"] } };
-		await expect(
-			orchestrateAuthorize(
-				{ tediId: TEDI_ID, sessionKey: SESSION_KEY },
-				ctx,
-				deps,
-			),
-		).rejects.toThrow(/cannot authorize coding session/);
-		expect(deps.authorizeCodingSession).not.toHaveBeenCalled();
-	});
-});
-
-// ---------------------------------------------------------------------------
-// revoke orchestration
-// ---------------------------------------------------------------------------
-
-describe("orchestrateRevoke", () => {
-	test("calls revokeCodingSession with the right sessionKey", async () => {
-		const deps = makeDeps();
-		const ctx = { apiKey: { id: "k1", scopes: ["platform:admin"] } };
-		const result = await orchestrateRevoke(
-			{ tediId: TEDI_ID, sessionKey: SESSION_KEY },
-			ctx,
-			deps,
-		);
-		expect(result.ok).toBe(true);
-		expect(deps.revokeCodingSession).toHaveBeenCalledOnce();
-		expect(deps.revokeCodingSession).toHaveBeenCalledWith(PROV_CONFIG, {
-			sessionKey: SESSION_KEY,
-		});
-	});
-
-	test("throws when provConfig is null", async () => {
-		const deps = makeDeps({
-			getProvisioningConfig: vi.fn(() => null),
-		});
-		const ctx = { apiKey: { id: "k1", scopes: ["platform:admin"] } };
-		await expect(
-			orchestrateRevoke(
-				{ tediId: TEDI_ID, sessionKey: SESSION_KEY },
-				ctx,
-				deps,
-			),
-		).rejects.toThrow(/cannot revoke coding session/);
-		expect(deps.revokeCodingSession).not.toHaveBeenCalled();
 	});
 });
