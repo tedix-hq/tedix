@@ -1649,6 +1649,11 @@ describe("canonical work lifecycle", () => {
 	test.each([
 		["find foo", { offset: "20" }, "--offset is only valid with work list"],
 		["find foo", { mine: true }, "--mine is only valid with work list"],
+		["find foo", { executor: "codex" }, "work find does not take --executor"],
+		["find foo", { workClass: "hygiene" }, "work find does not take --class"],
+		["find foo", { objective: ITEM }, "work find does not take --objective"],
+		["find foo", { parent: ITEM }, "work find does not take --parent"],
+		["find foo", { search: "bar" }, "work find does not take --search"],
 		[`cancel ${ITEM}`, { noDeliver: true }, "--no-deliver is only valid with"],
 		[`show ${ITEM}`, { via: "chat" }, "--via is only valid with work delegate"],
 		[`show ${ITEM}`, { to: "x" }, "--to is only valid with work delegate"],

@@ -262,6 +262,21 @@ export async function workFind(
 	ctx: WorkContext,
 	query: string,
 ): Promise<number> {
+	const { executor, workClass, objective, parent, search } = ctx.work;
+	const unsupported = Object.entries({
+		"--executor": executor,
+		"--class": workClass,
+		"--objective": objective,
+		"--parent": parent,
+		"--search": search,
+	})
+		.filter(([, value]) => value !== undefined)
+		.map(([flag]) => flag);
+	if (unsupported.length > 0) {
+		throw new Error(
+			`work find does not take ${unsupported.join(", ")}. Supported filters: --project, --disposition, --kind. Use --limit to cap matches.`,
+		);
+	}
 	const q = query.trim();
 	if (!/[\p{L}\p{N}]/u.test(q)) {
 		throw new Error(
