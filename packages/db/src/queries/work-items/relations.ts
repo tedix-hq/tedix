@@ -284,7 +284,7 @@ export async function setWorkItemParent(
 	while (ancestorId) {
 		if (visited.has(ancestorId))
 			throw new WorkFactoryError(
-				"NOT_READY",
+				"INVALID_INPUT",
 				"Work Item parent would create a cycle",
 			);
 		visited.add(ancestorId);

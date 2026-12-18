@@ -73,7 +73,9 @@ it("refuses cyclic, cross-org and cancelled parents without changing Work; stewa
 	sqlite
 		.prepare("UPDATE work_items SET parent_work_item_id=? WHERE id=?")
 		.run(id, parent);
-	await expect(setParent(parent)).rejects.toMatchObject({ code: "CONFLICT" });
+	await expect(setParent(parent)).rejects.toMatchObject({
+		code: "BAD_REQUEST",
+	});
 	await expect(setParent(foreign)).rejects.toMatchObject({
 		code: "FORBIDDEN",
 	});
@@ -82,7 +84,10 @@ it("refuses cyclic, cross-org and cancelled parents without changing Work; stewa
 			"UPDATE work_items SET parent_work_item_id=NULL, disposition='cancelled' WHERE id=?",
 		)
 		.run(parent);
-	await expect(setParent(parent)).rejects.toThrow("cancelled");
+	await expect(setParent(parent)).rejects.toMatchObject({
+		code: "CONFLICT",
+		message: expect.stringContaining("Parent Work Item is cancelled"),
+	});
 	expect(sqlite.prepare("SELECT count(*) AS n FROM work_events").get()?.n).toBe(
 		0,
 	);
