@@ -30,6 +30,12 @@ export interface WranglerOverlayResult {
 	text: string;
 }
 
+function compareCodeUnits(left: string, right: string): number {
+	if (left < right) return -1;
+	if (left > right) return 1;
+	return 0;
+}
+
 function renderJson(
 	value: WranglerJsonValue,
 	depth = 0,
@@ -281,7 +287,8 @@ function applyBindings(
 	const queueProducers: WranglerJsonValue[] = [];
 
 	for (const binding of [...worker.bindings].sort((left, right) =>
-		`${left.kind}\0${left.name}\0${left.resource}`.localeCompare(
+		compareCodeUnits(
+			`${left.kind}\0${left.name}\0${left.resource}`,
 			`${right.kind}\0${right.name}\0${right.resource}`,
 		),
 	)) {
@@ -508,7 +515,7 @@ export function createWranglerOverlay(
 	config.compatibility_date = worker.compatibilityDate;
 	config.routes = [...worker.routes]
 		.sort((left, right) =>
-			JSON.stringify(left).localeCompare(JSON.stringify(right)),
+			compareCodeUnits(JSON.stringify(left), JSON.stringify(right)),
 		)
 		.map((route): WranglerConfig => {
 			const domain = manifest.cloudflare.domains.find(
@@ -531,7 +538,7 @@ export function createWranglerOverlay(
 	config.workers_dev = worker.workersDev;
 	config.vars = Object.fromEntries(
 		Object.entries(worker.vars).sort(([left], [right]) =>
-			left.localeCompare(right),
+			compareCodeUnits(left, right),
 		),
 	) as WranglerConfig;
 	const settlementMode = manifest.billingSettlement?.mode ?? "disabled";
@@ -539,7 +546,7 @@ export function createWranglerOverlay(
 	config.vars.TEDIX_FLEET_AUTHORITY_MODE = manifest.fleetAuthority.mode;
 	config.vars.TEDIX_RUNTIME_ENTITLEMENT_GRANTS = JSON.stringify(
 		[...manifest.entitlements.grants].sort((left, right) =>
-			left.key.localeCompare(right.key),
+			compareCodeUnits(left.key, right.key),
 		),
 	);
 	applyBindings(config, manifest, worker, workerScriptName);

@@ -57,6 +57,41 @@ function manifest(): Record<string, any> {
 }
 
 describe("Wrangler installation overlay", () => {
+	test("sorts bindings, routes, and vars by code unit", () => {
+		const input = manifest();
+		const [worker] = input.workers;
+		worker.bindings.push(
+			{ kind: "r2", name: "AA", resource: "artifact-bucket" },
+			{ kind: "r2", name: "A", resource: "artifact-bucket" },
+		);
+		worker.routes = ["ä", "z"].map((segment) => ({
+			kind: "pattern",
+			pattern: `workers.example.invalid/${segment}/*`,
+			domain: "application-domain",
+		}));
+		worker.vars = { A_Z: "first in input", AZ: "first in output" };
+
+		const { config } = createWranglerOverlay({
+			manifest: input,
+			sourceConfig: source(),
+			workerId: "control-api",
+		});
+
+		expect(config.r2_buckets).toEqual(
+			["A", "AA", "ARTIFACTS"].map((binding) => ({
+				binding,
+				bucket_name: "acme-developer-artifacts",
+			})),
+		);
+		expect(config.routes).toEqual(
+			["z", "ä"].map((segment) => ({
+				pattern: `workers.example.invalid/${segment}/*`,
+				zone_name: "workers.example.invalid",
+			})),
+		);
+		expect(Object.keys(config.vars ?? {}).slice(0, 2)).toEqual(["AZ", "A_Z"]);
+	});
+
 	test("strips production identifiers, source environments, and source bindings", () => {
 		const result = createWranglerOverlay({
 			manifest: developerInstallationManifest,
