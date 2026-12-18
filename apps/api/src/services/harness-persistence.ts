@@ -182,21 +182,39 @@ export async function listHarnessVersions(
 	);
 }
 
+// Leave room for other Worker I/O and cap the number of bodies decoded at once.
+const ARCHIVE_READ_BATCH_SIZE = 4;
+
+async function readArchivePage<Row, Result>(
+	rows: Row[],
+	read: (row: Row) => Promise<Result>,
+): Promise<Result[]> {
+	const results: Result[] = [];
+	for (
+		let offset = 0;
+		offset < rows.length;
+		offset += ARCHIVE_READ_BATCH_SIZE
+	) {
+		const batch = rows.slice(offset, offset + ARCHIVE_READ_BATCH_SIZE);
+		results.push(...(await Promise.all(batch.map(read))));
+	}
+	return results;
+}
+
 export async function listTraceBundles(
 	bucket: R2Bucket,
 	...args: Parameters<typeof listTraceBundleRows>
 ) {
 	const [, options] = args;
-	const bundles: TraceBundle[] = [];
-	for (const row of await listTraceBundleRows(...args)) {
+	const rows = await listTraceBundleRows(...args);
+	return readArchivePage(rows, async (row) => {
 		const { summary, metadata } = await readTraceBundleBody(
 			bucket,
 			row,
 			options.bodyPlane,
 		);
-		bundles.push(traceBundleRowToContract({ ...row, summary, metadata }));
-	}
-	return bundles;
+		return traceBundleRowToContract({ ...row, summary, metadata });
+	});
 }
 
 export async function listHarnessSubjectTraceBundles(
@@ -204,30 +222,30 @@ export async function listHarnessSubjectTraceBundles(
 	...args: Parameters<typeof listHarnessSubjectTraceBundleRows>
 ) {
 	const [, options] = args;
-	const bundles: HarnessSubjectTraceBundle[] = [];
-	for (const row of await listHarnessSubjectTraceBundleRows(...args)) {
+	const rows = await listHarnessSubjectTraceBundleRows(...args);
+	return readArchivePage(rows, async (row) => {
 		const { summary, metadata } = await readHarnessSubjectTraceBundleBody(
 			bucket,
 			row,
 			options.bodyPlane ?? "shared",
 		);
-		bundles.push(
-			harnessSubjectTraceBundleRowToContract({ ...row, summary, metadata }),
-		);
-	}
-	return bundles;
+		return harnessSubjectTraceBundleRowToContract({
+			...row,
+			summary,
+			metadata,
+		});
+	});
 }
 
 export async function listEvalResults(
 	bucket: R2Bucket,
 	...args: Parameters<typeof listEvalResultRows>
 ) {
-	const results: HarnessEvalResult[] = [];
-	for (const row of await listEvalResultRows(...args)) {
+	const rows = await listEvalResultRows(...args);
+	return readArchivePage(rows, async (row) => {
 		const { gates, metadata } = await readHarnessEvalResultBody(bucket, row);
-		results.push(harnessEvalResultRowToContract({ ...row, gates, metadata }));
-	}
-	return results;
+		return harnessEvalResultRowToContract({ ...row, gates, metadata });
+	});
 }
 
 export async function listEvalRuns(

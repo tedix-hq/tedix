@@ -706,7 +706,7 @@ describe("harness RPC ownership effects", () => {
 			orgId: "org-target",
 			runId: `run-${id}`,
 			harnessVersionId: "hv-target",
-			createdAt: "2026-09-22T00:00:00.000Z",
+			createdAt: `2026-09-22T00:00:0${id.slice(1)}.000Z`,
 			outcome: "success" as const,
 			summary: `Summary ${id}`,
 			metadata: { id, nested: { b: 2, a: 1 } },
@@ -803,6 +803,25 @@ describe("harness RPC ownership effects", () => {
 			owner.listTraceBundles({ tediId: "tedi-target", bundleId: "b4" }),
 		).resolves.toMatchObject({ bundles: [bundle("b4")] });
 		expect(get).toHaveBeenCalledOnce();
+
+		get.mockClear();
+		const readObject = get.getMockImplementation()!;
+		const releaseFirstRead = Promise.withResolvers<void>();
+		get.mockImplementationOnce(async (key) => {
+			await releaseFirstRead.promise;
+			return readObject(key);
+		});
+		const listing = owner.listTraceBundles({ tediId: "tedi-target" });
+		const concurrentReads = vi
+			.waitFor(() => expect(get).toHaveBeenCalledTimes(4))
+			.finally(() => releaseFirstRead.resolve());
+		const [archived] = await Promise.all([listing, concurrentReads]);
+		expect(archived.bundles.map((row) => row.id)).toEqual([
+			"b4",
+			"b3",
+			"b2",
+			"b1",
+		]);
 
 		delete pilotEnv.TRACE_BUNDLE_R2_PILOT;
 		await expect(
