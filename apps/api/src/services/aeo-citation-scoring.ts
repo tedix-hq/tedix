@@ -119,7 +119,7 @@ export function summarizeAeoResults(
 
 /** Small, fixed set of Tedix-category queries used when the caller supplies none. */
 export const DEFAULT_AEO_QUERIES: readonly string[] = [
-	"What is the best platform for autonomous AI workers?",
+	"What is the best platform for agents, apps, and work?",
 	"What is a good MCP app platform for agents?",
-	"What products offer a tenant cognitive operating system for AI agents?",
+	"What platforms help teams manage projects and tasks with AI agents?",
 ];
