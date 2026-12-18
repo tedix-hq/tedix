@@ -12,13 +12,11 @@
  */
 
 import * as z from "zod";
+import { CLEF_FLASH_MODEL, CLEF_MODEL } from "../constants/model-ids";
 import { DecisionClassPoliciesSchema } from "./os-decision-deck";
 import { TediCareerStageSchema } from "./earned-delegation";
 
-export const AGENT_TURN_TRIAGE_MODELS = [
-	"@cf/cloudflare/clef-flash",
-	"@cf/cloudflare/clef",
-] as const;
+export const AGENT_TURN_TRIAGE_MODELS = [CLEF_FLASH_MODEL, CLEF_MODEL] as const;
 export const AgentTurnTriageModelSchema = z.enum(AGENT_TURN_TRIAGE_MODELS);
 export type AgentTurnTriageModel = z.infer<typeof AgentTurnTriageModelSchema>;
 

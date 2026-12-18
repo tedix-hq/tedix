@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { DEFAULT_PREFERENCE_MODEL } from "../constants/model-ids";
 import { DeckCuratorGrantSchema } from "./deck-curation";
 import { LessonTriggersSchema } from "./agent-session-lessons";
 import { DeckCuratorRankerConfigSchema } from "./deck-curator";
@@ -53,11 +54,7 @@ export const DecisionLearningConfigSchema = z.strictObject({
 	autoApproveClasses: z.array(z.string().min(1).max(100)).max(100).default([]),
 	classifierConfidence: z.number().min(0).max(1).default(0.85),
 	classifierTimeoutMs: z.number().int().min(100).max(10000).default(2500),
-	preferenceModel: z
-		.string()
-		.min(1)
-		.max(200)
-		.default("@cf/meta/llama-3.1-8b-instruct-fast"),
+	preferenceModel: z.string().min(1).max(200).default(DEFAULT_PREFERENCE_MODEL),
 	historyLimit: z.number().int().min(30).max(2000).default(500),
 	halfLifeDays: z.number().min(1).max(365).default(30),
 	ignoredAfterMs: z.number().int().min(1000).max(60000).default(5000),

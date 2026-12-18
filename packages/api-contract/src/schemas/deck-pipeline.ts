@@ -1,5 +1,8 @@
 import * as z from "zod";
 import defaults from "../assets/deck-pipeline.v1.json";
+import { CLEF_FLASH_MODEL, CLEF_MODEL } from "../constants/model-ids";
+
+const SecondKeyModelSchema = z.enum([CLEF_FLASH_MODEL, CLEF_MODEL]);
 
 const PatternSchema = z
 	.string()
@@ -146,9 +149,9 @@ export const DeckPipelineConfigSchema = z.strictObject({
 		.prefault({}),
 	secondKey: z
 		.strictObject({
-			model: z
-				.enum(["@cf/cloudflare/clef-flash", "@cf/cloudflare/clef"])
-				.default("@cf/cloudflare/clef-flash"),
+			model: SecondKeyModelSchema.default(
+				SecondKeyModelSchema.parse(defaults.secondKey.model),
+			),
 			threshold: z
 				.number()
 				.min(0.5)

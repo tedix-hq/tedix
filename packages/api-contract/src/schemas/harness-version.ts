@@ -493,7 +493,6 @@ export function evalGateForCertification(
 // MODULE-LOAD SMOKE EXAMPLES
 // =============================================================================
 
-// Example fixtures use "org_tedix", Tedix Cloud's own tenant key; an own-account installation never matches it.
 /**
  * Representative objects that MUST parse — these double as documentation of the
  * minimal shape an emitter writes and as a module-load assertion (parse throws
@@ -504,7 +503,7 @@ export const EXAMPLE_HARNESS_VERSION: HarnessVersion =
 	HarnessVersionSchema.parse({
 		id: "hv_01",
 		tediId: "tedi_cto",
-		orgId: "org_tedix",
+		orgId: "org_example",
 		version: "1",
 		runtimeKind: "agent",
 		components: {
@@ -524,7 +523,7 @@ export const EXAMPLE_HARNESS_VERSION: HarnessVersion =
 export const EXAMPLE_TRACE_BUNDLE: TraceBundle = TraceBundleSchema.parse({
 	id: "tb_01",
 	tediId: "tedi_cto",
-	orgId: "org_tedix",
+	orgId: "org_example",
 	conversationId: "conv_01",
 	runId: "run_01",
 	harnessVersionId: "hv_01",
@@ -543,7 +542,7 @@ export const EXAMPLE_HARNESS_EVAL_RESULT: HarnessEvalResult =
 		id: "her_01",
 		harnessVersionId: "hv_01",
 		tediId: "tedi_cto",
-		orgId: "org_tedix",
+		orgId: "org_example",
 		score: 0.87,
 		gates: {
 			task_success: true,

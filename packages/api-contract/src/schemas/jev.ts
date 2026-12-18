@@ -1,11 +1,16 @@
 import * as z from "zod";
+import {
+	CLEF_FLASH_MODEL,
+	CLEF_MODEL,
+	JEV_MODEL,
+} from "../constants/model-ids";
 import { ProviderExecutionIdentitySchema } from "./provider-execution";
 
 /** Exact provider model IDs admitted by the shared bounded-judgment executor. */
 export const DecisionModelSchema = z.enum([
-	"typesafe/jev",
-	"@cf/cloudflare/clef",
-	"@cf/cloudflare/clef-flash",
+	JEV_MODEL,
+	CLEF_MODEL,
+	CLEF_FLASH_MODEL,
 ]);
 export type DecisionModel = z.infer<typeof DecisionModelSchema>;
 
@@ -20,7 +25,7 @@ const memoryJudgmentPolicy = (mode: "shadow" | "enforce") =>
 	z
 		.strictObject({
 			mode: z.enum(["shadow", "enforce"]).default(mode),
-			model: DecisionModelSchema.default("@cf/cloudflare/clef-flash"),
+			model: DecisionModelSchema.default(CLEF_FLASH_MODEL),
 		})
 		.prefault({});
 const MemoryJudgmentPolicySchema = memoryJudgmentPolicy("shadow");
@@ -57,8 +62,8 @@ export const JevSettingsSchema = z.strictObject({
 				.strictObject({
 					mode: z.enum(["off", "shadow", "enforce"]).default("shadow"),
 					model: z
-						.enum(["@cf/cloudflare/clef", "@cf/cloudflare/clef-flash"])
-						.default("@cf/cloudflare/clef-flash"),
+						.enum([CLEF_MODEL, CLEF_FLASH_MODEL])
+						.default(CLEF_FLASH_MODEL),
 					minConfidence: z.number().min(0.5).max(1).default(0.85),
 					timeoutMs: z.number().int().min(100).max(2000).default(1500),
 					shadowTurns: z.number().int().min(1).max(100000).default(100),
