@@ -8,11 +8,13 @@ import { DatabaseSync } from "node:sqlite";
 import { call } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { tediRoleAssignments } from "@tedix/db/schema/earned-delegation";
 import { tedis } from "@tedix/db/schema/tedis";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { apiKeyContext, userContext } from "../../test-context";
+import { listTedis } from "./crud";
 import { agentUnreachableCapabilityFieldsTouched } from "./update";
 import {
 	resolveNewTediCapabilityProfile,
@@ -51,6 +53,50 @@ vi.mock("../../row-dependents", async (original) => ({
 	...(await original<typeof import("../../row-dependents")>()),
 	assertRowDependentsClear: async () => {},
 }));
+
+it("lists tedis using only the first six words of a 20-word search", async () => {
+	const sqlite = new DatabaseSync(":memory:");
+	try {
+		sqlite.exec("PRAGMA foreign_keys=OFF");
+		sqlite.exec(schemaDdl(tedis, tediRoleAssignments));
+		const db = createDbClient(createD1Facade(sqlite));
+		const organizationId = "33333333-3333-4333-8333-333333333333";
+		const matchingId = "11111111-1111-4111-8111-111111111111";
+		await db.insert(tedis).values([
+			{
+				id: matchingId,
+				organizationId,
+				name: "Alpha Bravo Charlie Delta Echo Foxtrot",
+				slug: "matching-tedi",
+			},
+			{
+				id: "22222222-2222-4222-8222-222222222222",
+				organizationId,
+				name: "Alpha Bravo Charlie Delta Echo Golf",
+				slug: "other-tedi",
+			},
+		]);
+
+		const result = await call(
+			listTedis,
+			{
+				search:
+					"  alpha bravo charlie delta echo\tfoxtrot golf hotel india juliet kilo lima mike november oscar papa quebec romeo sierra tango  ",
+			},
+			{
+				context: apiKeyContext({
+					db,
+					organizationId,
+					scopes: ["apps:read"],
+				}),
+			},
+		);
+		expect(result.data.map((tedi) => tedi.id)).toEqual([matchingId]);
+		expect(result.pagination.total).toBe(1);
+	} finally {
+		sqlite.close();
+	}
+});
 
 describe("agentUnreachableCapabilityFieldsTouched", () => {
 	const profile = { mcpCapabilityProfile: "platform_admin" };

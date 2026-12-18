@@ -210,11 +210,8 @@ export const tedisContract = oc
 					search: z
 						.string()
 						.max(200)
-						.refine(
-							(value) => value.trim().split(/\s+/).length <= 12,
-							"Use at most 12 search terms",
-						)
-						.optional(),
+						.optional()
+						.describe("Only the first six search words are used."),
 					status: TediStatusSchema.or(z.literal("unknown")).optional(),
 					includePrimaryModel: QueryBooleanSchema.optional(),
 					sort: TediRosterSortSchema.optional().describe(

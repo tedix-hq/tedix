@@ -108,8 +108,9 @@ export async function listTediRoster(
 				: eq(tedis.status, options.status),
 		);
 	}
-	for (const term of options.search?.trim().split(/\s+/).filter(Boolean) ??
-		[]) {
+	// Each term adds multiple parameters to both queries. Stay under D1's limit.
+	const searchTerms = options.search?.trim().split(/\s+/).filter(Boolean) ?? [];
+	for (const term of searchTerms.slice(0, 6)) {
 		const matchingRole = db
 			.select({ id: tediRoleAssignments.id })
 			.from(tediRoleAssignments)
