@@ -143,7 +143,7 @@ export const contentContract = oc
 				mcp: { scope: "mcp:content.write" },
 			})
 			.input(
-				z.object({
+				z.strictObject({
 					appId: z.uuid("appId must be a valid UUID"),
 					q: z.string().min(1, "Search query is required").max(500),
 					limit: z.coerce.number().min(1).max(50).default(8),
@@ -201,7 +201,7 @@ export const contentContract = oc
 				mcp: { scope: "mcp:content.read" },
 			})
 			.input(
-				z.object({
+				z.strictObject({
 					appId: z.uuid(),
 				}),
 			)

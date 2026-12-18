@@ -65,7 +65,7 @@ export const EnsureActiveHarnessVersionOutputSchema = z.object({
 	bumped: z.boolean(),
 });
 
-export const ListHarnessVersionsInputSchema = z.object({
+export const ListHarnessVersionsInputSchema = z.strictObject({
 	tediId: z.string(),
 	promotionStatus: z
 		.enum([
@@ -104,7 +104,7 @@ export const CompareHarnessVersionsOutputSchema = z.object({
 
 export const RecordTraceBundleInputSchema = TraceBundleSchema;
 
-export const ListTraceBundlesInputSchema = z.object({
+export const ListTraceBundlesInputSchema = z.strictObject({
 	tediId: z.string(),
 	bundleId: z.string().optional(),
 	runId: z.string().optional(),
@@ -118,7 +118,7 @@ const ArchiveTraceBundleBodyInputSchema = z.object({
 	bundleId: z.string().min(1),
 });
 
-export const ListKernelTraceBundlesInputSchema = z.object({
+export const ListKernelTraceBundlesInputSchema = z.strictObject({
 	runId: z.string().optional(),
 	harnessVersionId: z.string().optional(),
 	limit: z.number().int().min(1).max(200).optional(),
@@ -170,7 +170,7 @@ export const DeleteKernelTraceBundleOutputSchema = z.object({
 
 export const RecordEvalResultInputSchema = HarnessEvalResultSchema;
 
-export const ListEvalResultsInputSchema = z.object({
+export const ListEvalResultsInputSchema = z.strictObject({
 	tediId: z.string(),
 	resultId: z.string().optional(),
 	harnessVersionId: z.string().optional(),
@@ -190,7 +190,7 @@ export const GetEvalSummaryInputSchema = z.object({
 
 export const RecordEvalRunInputSchema = HarnessEvalRunSchema;
 
-export const ListEvalRunsInputSchema = z.object({
+export const ListEvalRunsInputSchema = z.strictObject({
 	tediId: z.string(),
 	harnessVersionId: z.string().optional(),
 	limit: z.number().int().min(1).max(200).optional(),

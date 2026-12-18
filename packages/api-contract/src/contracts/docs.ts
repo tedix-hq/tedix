@@ -158,7 +158,7 @@ export const docsContract = oc
 				path: "/sites",
 				summary: "List Docs sites",
 			})
-			.input(z.object({}))
+			.input(z.strictObject({}))
 			.output(
 				z.object({
 					sites: z.array(DocsSiteSchema),

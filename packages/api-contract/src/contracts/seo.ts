@@ -285,7 +285,8 @@ export const seoContract = oc
 				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(
-				AppIdInputSchema.extend({
+				z.strictObject({
+					...AppIdInputSchema.shape,
 					/** Optional override for site URL (defaults to seoConfig.gscPropertyUrl). */
 					siteUrl: z.string().optional(),
 					/** ISO date YYYY-MM-DD */
@@ -354,7 +355,8 @@ export const seoContract = oc
 				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(
-				AppIdInputSchema.extend({
+				z.strictObject({
+					...AppIdInputSchema.shape,
 					siteUrl: z.string().optional(),
 				}),
 			)

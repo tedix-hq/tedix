@@ -126,7 +126,7 @@ export const WorkflowDefinitionSchema = z.discriminatedUnion("kind", [
 export type WorkflowDefinition = z.infer<typeof WorkflowDefinitionSchema>;
 
 const WorkflowDefinitionsInputSchema = z
-	.object({
+	.strictObject({
 		kind: WorkflowDefinitionKindSchema.optional(),
 		lifecycleState: SkillLifecycleStateSchema.optional().describe(
 			"Dynamic-skill lifecycle filter; static definitions are omitted when set",
@@ -462,7 +462,7 @@ const WorkflowRunRecordSchema = z.object({
 	error: z.string().nullable(),
 });
 
-const WorkflowRunsInputSchema = z.object({
+const WorkflowRunsInputSchema = z.strictObject({
 	workflowType: z.string().min(1).optional(),
 	limit: z.coerce.number().int().min(1).max(100).default(20),
 });

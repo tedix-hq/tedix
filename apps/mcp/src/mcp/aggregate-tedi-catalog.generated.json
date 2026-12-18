@@ -321,7 +321,8 @@
 						"minimum": 1,
 						"maximum": 200
 					}
-				}
+				},
+				"additionalProperties": false
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -716,7 +717,8 @@
 						"minimum": 1,
 						"maximum": 200
 					}
-				}
+				},
+				"additionalProperties": false
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -13101,7 +13103,8 @@
 						"maximum": 200
 					}
 				},
-				"required": []
+				"required": [],
+				"additionalProperties": false
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -13130,7 +13133,8 @@
 						"maximum": 200
 					}
 				},
-				"required": []
+				"required": [],
+				"additionalProperties": false
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -13153,7 +13157,8 @@
 						"maximum": 200
 					}
 				},
-				"required": []
+				"required": [],
+				"additionalProperties": false
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -15067,7 +15072,8 @@
 						"minimum": 1,
 						"maximum": 200
 					}
-				}
+				},
+				"additionalProperties": false
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -15462,7 +15468,8 @@
 						"minimum": 1,
 						"maximum": 200
 					}
-				}
+				},
+				"additionalProperties": false
 			},
 			"annotations": {
 				"readOnlyHint": true

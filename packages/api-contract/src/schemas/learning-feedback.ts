@@ -170,7 +170,7 @@ export const RecordLearningInteractionOutputSchema = z.object({
 	duplicate: z.boolean(),
 });
 
-export const ListLearningInteractionsInputSchema = z.object({
+export const ListLearningInteractionsInputSchema = z.strictObject({
 	tediId: z.string().optional(),
 	surfaces: z.array(z.string().min(1).max(100)).min(1).max(16).optional(),
 	eventKind: LearningInteractionKindSchema.optional(),
@@ -402,7 +402,7 @@ export const ReviewLearningImprovementOutputSchema = z.object({
 	requiresDownstreamCertificationAndPromotion: z.boolean(),
 });
 
-export const ListLearningImprovementProposalsInputSchema = z.object({
+export const ListLearningImprovementProposalsInputSchema = z.strictObject({
 	tediId: z.string().optional(),
 	issueKey: z.string().optional(),
 	status: LearningImprovementStatusSchema.optional(),
