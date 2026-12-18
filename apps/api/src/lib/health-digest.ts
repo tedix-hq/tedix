@@ -225,6 +225,30 @@ export async function runPlatformHealthDigest(
 				"Provider attribution evidence source unavailable",
 			),
 		);
+	if (!unreservedQuerySucceeded) {
+		for (const state of ownedStates.filter(
+			(state) => state.conditionKey === UNRESERVED_CONDITION_KEY,
+		)) {
+			result.ongoing.push(
+				unverifiedOngoing(
+					state,
+					"Unreserved token call evidence source unavailable",
+				),
+			);
+		}
+	}
+	if (!gatewayReconciliationQuerySucceeded) {
+		for (const state of ownedStates.filter((state) =>
+			gatewayReconciliationKey(state.conditionKey),
+		)) {
+			result.ongoing.push(
+				unverifiedOngoing(
+					state,
+					"Gateway reconciliation evidence source unavailable",
+				),
+			);
+		}
+	}
 
 	// Persist state (open upserts + resolutions) before emailing.
 	for (const row of result.writes) {
