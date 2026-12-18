@@ -8,7 +8,6 @@ import {
 	getGraphReadState,
 	hydrateGraphVisualization,
 	runGraphQuery,
-	sanitizeViz,
 } from "./graph-read-state";
 import { authed } from "./policy-operations";
 
@@ -116,10 +115,10 @@ export const graphVisualization = authed.graph.visualization
 						};
 					const r = records[0]!;
 					return {
-						...sanitizeViz({
+						...(await hydrateGraphVisualization(context, orgId, {
 							nodes: (r.nodes ?? []) as unknown[],
 							edges: (r.edges ?? []) as unknown[],
-						}),
+						})),
 						meta,
 					};
 				} catch (e) {
@@ -146,10 +145,10 @@ export const graphVisualization = authed.graph.visualization
 						};
 					const r = records[0]!;
 					return {
-						...sanitizeViz({
+						...(await hydrateGraphVisualization(context, orgId, {
 							nodes: (r.nodes ?? []) as unknown[],
 							edges: (r.edges ?? []) as unknown[],
-						}),
+						})),
 						meta,
 					};
 				} catch (e) {

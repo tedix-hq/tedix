@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
 	getClient: vi.fn(),
 	getFactsByIds: vi.fn(),
 	getReadiness: vi.fn(),
+	runCypherWithParams: vi.fn(),
 }));
 
 vi.mock(
@@ -34,6 +35,7 @@ vi.mock("../../integrations/graph-db/client", async (importOriginal) => {
 	return {
 		...actual,
 		getGraphClient: mocks.getClient,
+		runCypherWithParams: mocks.runCypherWithParams,
 	};
 });
 
@@ -44,6 +46,7 @@ vi.mock("@tedix/db/queries/memory-graph/facts", async (importOriginal) => ({
 	getFactsByIds: mocks.getFactsByIds,
 }));
 
+import { graphVisualization } from "./memory-graph/graph-queries";
 import { graphCausalChain } from "./memory-graph/graph-reads";
 import {
 	getContextAssemblyGraphClient,
@@ -185,4 +188,56 @@ it("keeps the path from the starting decision to visible evidence", async () => 
 		{ id: "shared", type, label: "Current evidence", depth: 1 },
 	]);
 	expect(result.edges).toEqual([graphResponse.edges[0]]);
+});
+
+it("removes graph-only facts and their edges from cross-tedi visualization", async () => {
+	const tedi = { id: "owner", type: "tedi", label: "Owner", properties: {} };
+	const factNodes = ["stored", "missing"].map((id) => ({
+		id,
+		type: "fact",
+		label: "Graph copy",
+		properties: {},
+	}));
+	const edges = factNodes.map(({ id }) => ({
+		source: tedi.id,
+		target: id,
+		type: "OWNS_FACT",
+		properties: {},
+	}));
+	mocks.runCypherWithParams.mockResolvedValue([
+		{ nodes: [tedi, ...factNodes], edges },
+	]);
+	mocks.getFactsByIds.mockResolvedValue([
+		{
+			id: "stored",
+			organizationId: "org-1",
+			tediId: tedi.id,
+			domainId: null,
+			factType: "observation",
+			confidence: 0.9,
+			priority: "normal",
+			visibility: "shared",
+			content: "Stored fact",
+		},
+	]);
+	const client = createRouterClient(
+		{ visualization: graphVisualization },
+		{
+			context: {
+				...context,
+				authType: "user",
+				headers: new Headers(),
+				url: new URL("https://example.test/memory/graph/visualization"),
+				user: { permissions: ["tedis:read"], roles: [], sub: "example" },
+			} as BaseContext,
+		},
+	);
+
+	const result = await client.visualization({ view: "cross_tedi" });
+
+	expect(result.nodes.map(({ id, label }) => ({ id, label }))).toEqual([
+		{ id: "owner", label: "Owner" },
+		{ id: "stored", label: "Stored fact" },
+	]);
+	expect(result.edges).toEqual([edges[0]]);
 });
