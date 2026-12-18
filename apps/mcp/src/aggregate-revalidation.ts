@@ -118,7 +118,6 @@ export async function revalidateAggregate(
 				l2Write,
 				visited.size === 0
 					? writeAggregateR2(env, cacheKey, snapshot, rootSlug, toolCount, {
-							skipIfFresh: unchanged,
 							ctx,
 						})
 					: undefined,

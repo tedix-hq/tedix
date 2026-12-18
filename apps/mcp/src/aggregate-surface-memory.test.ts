@@ -115,6 +115,7 @@ function createR2() {
 					key: string,
 					body: string | ArrayBuffer,
 					options?: {
+						onlyIf?: R2PutOptions["onlyIf"];
 						customMetadata?: Record<string, string>;
 						httpMetadata?: { contentEncoding?: string };
 					},
@@ -237,7 +238,6 @@ describe("aggregate snapshot memory", () => {
 		};
 		const write = () =>
 			writeAggregateR2(env, "test-key", snapshot, "root", 0, {
-				skipIfFresh: true,
 				ctx,
 			});
 
@@ -257,6 +257,40 @@ describe("aggregate snapshot memory", () => {
 		await vi.advanceTimersByTimeAsync(0);
 		await second;
 		expect(r2.bucket.put).toHaveBeenCalledTimes(1);
+	});
+
+	it("keeps the winning cold R2 snapshot when a concurrent upload is throttled", async () => {
+		vi.useRealTimers();
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const snapshot = {
+			body: () =>
+				new Response(JSON.stringify({ value: "雪".repeat(1_500) })).body!,
+			length: 1_512,
+			generation: "current",
+			cachedAt: Date.now(),
+		};
+		const put = r2.bucket.put.getMockImplementation()!;
+		r2.bucket.put.mockImplementationOnce(async (key, body, options) => {
+			await put(key, body, options);
+			throw new Error("put: Reduce your concurrent request rate. (10058)");
+		});
+
+		const write = writeAggregateR2(env, "test-key", snapshot, "root", 1, {
+			ctx,
+		});
+		await vi.runAllTimersAsync();
+		await write;
+
+		expect(r2.bucket.put).toHaveBeenCalledTimes(1);
+		const options = r2.bucket.put.mock.calls[0]?.[2];
+		expect((options?.onlyIf as Headers | undefined)?.get("If-None-Match")).toBe(
+			"*",
+		);
+		expect(options?.customMetadata?.generation).toBe(snapshot.generation);
+		expect(warn).not.toHaveBeenCalledWith(
+			expect.objectContaining({ event: "aggregate.cache_write_failed" }),
+		);
 	});
 
 	it("starts stale revalidation after the foreground and publishes L2 before probing R2", async () => {

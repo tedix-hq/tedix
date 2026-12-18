@@ -17,7 +17,7 @@ import {
 	StepBudgetExceededError,
 	withCacheReadBudget,
 } from "./lib/step-budget";
-import { contentFreeMcpException, createMcpLogger } from "./log";
+import { contentFreeMcpException, createMcpLogger, mcpErrorCode } from "./log";
 
 const log = createMcpLogger("mcp.router");
 
@@ -32,6 +32,7 @@ const log = createMcpLogger("mcp.router");
 const AGGREGATE_R2_HARD_TTL_MS = 3_600_000; // serve-stale ceiling (1 hour)
 /** Skip re-uploading an unchanged R2 snapshot written within this window. */
 export const AGGREGATE_R2_REFRESH_MS = 600_000;
+const AGGREGATE_R2_WRITE_RETRY_DELAY_MS = 1_000;
 function aggregateR2Key(cacheKey: string): string {
 	return `aggregate-surface/v1/${hashAggregateCacheKey(cacheKey)}`;
 }
@@ -144,11 +145,6 @@ export async function readAggregateR2(
 	}
 }
 export type AggregateR2WriteOptions = {
-	/**
-	 * Skip uploading when R2 already holds this exact generation written within
-	 * {@link AGGREGATE_R2_REFRESH_MS}, or when the freshness check times out.
-	 */
-	skipIfFresh?: boolean;
 	/** The request whose write lane runs the upload. */
 	ctx?: object;
 };
@@ -167,55 +163,71 @@ export async function writeAggregateR2(
 		await runCacheWrite(
 			"aggregate_r2_write",
 			async () => {
-				// The freshness probe shares the upload's slot. Starting it before
-				// entering the lane competes with the uploads already in flight.
-				if (options?.skipIfFresh && typeof bucket.head === "function") {
-					const existing = await withCacheReadBudget(
+				const readCurrent = () =>
+					withCacheReadBudget(
 						"aggregate_r2_head",
 						() => bucket.head(r2Key),
 						cacheKey,
 						"warn",
-					).catch((error: unknown) =>
-						error instanceof StepBudgetExceededError ? undefined : null,
 					);
-					if (existing === undefined) return;
-					const existingCachedAt = Number(existing?.customMetadata?.cachedAt);
-					if (
-						existing?.customMetadata?.generation === snapshot.generation &&
-						Number.isFinite(existingCachedAt) &&
-						Date.now() - existingCachedAt < AGGREGATE_R2_REFRESH_MS
-					) {
-						return;
-					}
-				}
+				const alreadyPublished = (existing: R2Object | null) => {
+					const cachedAt = Number(existing?.customMetadata?.cachedAt);
+					return (
+						Number.isFinite(cachedAt) &&
+						(cachedAt > snapshot.cachedAt ||
+							(existing?.customMetadata?.generation === snapshot.generation &&
+								Date.now() - cachedAt < AGGREGATE_R2_REFRESH_MS))
+					);
+				};
+				const existing = await readCurrent();
+				if (alreadyPublished(existing)) return;
+
 				// Compress inside the lane so a queued write holds no gzip copy.
 				const compressed = await compressCacheJsonStream(
 					snapshot.body,
 					snapshot.length,
 				);
-				return bucket.put(
-					r2Key,
-					compressed ?? (await new Response(snapshot.body()).text()),
-					{
-						httpMetadata: {
-							contentType: "application/json",
-							...(compressed ? { contentEncoding: "gzip" } : {}),
-						},
-						customMetadata: {
-							cachedAt: String(snapshot.cachedAt),
-							generation: snapshot.generation,
-							...(compressed ? { encoding: "gzip" } : {}),
-						},
+				const body = compressed ?? (await new Response(snapshot.body()).text());
+				const putOptions: R2PutOptions = {
+					onlyIf: existing
+						? { etagMatches: existing.etag }
+						: new Headers({ "If-None-Match": "*" }),
+					httpMetadata: {
+						contentType: "application/json",
+						...(compressed ? { contentEncoding: "gzip" } : {}),
 					},
-				);
+					customMetadata: {
+						cachedAt: String(snapshot.cachedAt),
+						generation: snapshot.generation,
+						...(compressed ? { encoding: "gzip" } : {}),
+					},
+				};
+				const put = () => bucket.put(r2Key, body, putOptions);
+				// R2 may throttle a same-key PUT before it checks the condition.
+				// Inspect the winning write after the per-key rate limit window.
+				try {
+					await put();
+				} catch (error) {
+					if (mcpErrorCode(error) !== "10058") throw error;
+					await new Promise<void>((resolve) =>
+						setTimeout(resolve, AGGREGATE_R2_WRITE_RETRY_DELAY_MS),
+					);
+					const current = await readCurrent();
+					if (alreadyPublished(current) || current?.etag !== existing?.etag)
+						return;
+					await put();
+				}
 			},
 			{ ctx: options?.ctx, resource: cacheKey },
 		);
 	} catch (error) {
+		if (error instanceof StepBudgetExceededError) return;
 		log.warn("Aggregate cache write failed", {
 			event: "aggregate.cache_write_failed",
 			step: "r2",
 			outcome: "unavailable",
+			appSlug: rootSlug,
+			errorCode: mcpErrorCode(error),
 			error: contentFreeMcpException(error),
 		});
 		// Surface silent cache-write failures (e.g. the >1024-byte R2 key bug) as a
