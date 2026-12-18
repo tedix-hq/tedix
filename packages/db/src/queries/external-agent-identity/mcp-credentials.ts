@@ -14,7 +14,7 @@ import {
 	externalAgentSessions as d1ExternalAgentSessions,
 } from "../../schema/external-agent-identity";
 import { noOutstandingProviderCleanup } from "./mcp-credential-reaping";
-import { ExternalAgentIdentityError } from "./principals";
+import { ExternalAgentIdentityError } from "./errors";
 import { diagnoseMutableSession } from "./session-state";
 import { isPostgresUnavailable } from "../../utils/d1-retry";
 import { prefixedColumns } from "../../utils/select";

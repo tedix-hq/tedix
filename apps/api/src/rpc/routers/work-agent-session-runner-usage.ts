@@ -1,5 +1,5 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { getExternalAgentPrincipal } from "@tedix/db/queries/external-agent-identity/principals";
+import { getExternalAgentPrincipal } from "@tedix/db/queries/external-agent-identity/principal-reads";
 import { getRecordedWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-reads";
 import { recordRecoveredRunnerUsage } from "@tedix/db/queries/work-items/expired-attempt-cost";
 import { attemptRunnerMetrics } from "../../services/attempt-runner-metrics";

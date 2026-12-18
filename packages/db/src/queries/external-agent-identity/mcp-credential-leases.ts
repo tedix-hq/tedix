@@ -15,7 +15,7 @@ import {
 	joinActivePrincipal,
 	type recordExternalAgentMcpCredential,
 } from "./mcp-credentials";
-import { ExternalAgentIdentityError } from "./principals";
+import { ExternalAgentIdentityError } from "./errors";
 
 export async function acquireExternalAgentMcpIssuanceLease(
 	db: DbClient,

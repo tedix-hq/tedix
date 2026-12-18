@@ -18,7 +18,7 @@ import {
 	reserveCoreMcpAttributionKey,
 	stableAttributionJson,
 } from "./attribution";
-import { ExternalAgentIdentityError } from "./principals";
+import { ExternalAgentIdentityError } from "./errors";
 
 export async function recordVerifiedExternalAgentMcpExecution(
 	db: DbClient,

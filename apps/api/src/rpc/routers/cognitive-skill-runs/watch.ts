@@ -4,7 +4,7 @@ import {
 } from "@tedix/api-contract/schemas/flow-watch";
 import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
 import { ensurePlatformSkill } from "@tedix/db/queries/cognitive/platform-skills";
-import { getExternalAgentPrincipal } from "@tedix/db/queries/external-agent-identity/principals";
+import { getExternalAgentPrincipal } from "@tedix/db/queries/external-agent-identity/principal-reads";
 import { getMemberAccessByUserId } from "@tedix/db/queries/member-reads";
 import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { listOpenSkillRunsForSkill } from "@tedix/db/queries/skill-runs/create";

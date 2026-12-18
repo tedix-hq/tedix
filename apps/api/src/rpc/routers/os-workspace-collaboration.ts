@@ -8,7 +8,7 @@ import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspace
 import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import { hasAppConflictMarkers } from "@tedix/api-contract/utils/app-draft-merge";
 import { listAnalyticsOrganizationMembers } from "@tedix/db/queries/analytics-hydration";
-import { listExternalAgentPrincipalsByIds } from "@tedix/db/queries/external-agent-identity/principals";
+import { listExternalAgentPrincipalsByIds } from "@tedix/db/queries/external-agent-identity/principal-reads";
 import { listTediDisplayNamesByIds } from "@tedix/db/queries/tedi-roster";
 import {
 	catchUpOsAppDrafts,

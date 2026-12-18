@@ -1,5 +1,5 @@
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
-import { getExternalAgentPrincipal } from "@tedix/db/queries/external-agent-identity/principals";
+import { getExternalAgentPrincipal } from "@tedix/db/queries/external-agent-identity/principal-reads";
 import { roleImpliesPermission } from "@tedix/auth/rbac";
 import type { BaseContext } from "../../orpc";
 

@@ -7,10 +7,8 @@ import {
 	type ExternalAgentSession,
 	externalAgentSessions as d1ExternalAgentSessions,
 } from "../../schema/external-agent-identity";
-import {
-	ExternalAgentIdentityError,
-	getExternalAgentPrincipal,
-} from "./principals";
+import { ExternalAgentIdentityError } from "./errors";
+import { getExternalAgentPrincipal } from "./principal-reads";
 
 export async function getExternalAgentSession(
 	db: DbClient,

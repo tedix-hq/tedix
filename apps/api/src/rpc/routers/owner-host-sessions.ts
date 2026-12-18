@@ -13,10 +13,8 @@ import {
 	getOwnerUserExternalAgentPrincipal,
 	OWNER_USER_BINDING_TYPE,
 } from "@tedix/db/queries/external-agent-identity/owner-host-sessions";
-import {
-	createExternalAgentPrincipal,
-	ExternalAgentIdentityError,
-} from "@tedix/db/queries/external-agent-identity/principals";
+import { createExternalAgentPrincipal } from "@tedix/db/queries/external-agent-identity/principals";
+import { ExternalAgentIdentityError } from "@tedix/db/queries/external-agent-identity/errors";
 import { openExternalAgentSession } from "@tedix/db/queries/external-agent-identity/sessions";
 import { getExternalAgentSession } from "@tedix/db/queries/external-agent-identity/session-state";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";

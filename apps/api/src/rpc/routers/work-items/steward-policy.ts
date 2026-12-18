@@ -1,5 +1,5 @@
 import { ExternalAgentWorkManagementGrantSchema } from "@tedix/api-contract/schemas/external-agent-identity";
-import { getExternalAgentPrincipal } from "@tedix/db/queries/external-agent-identity/principals";
+import { getExternalAgentPrincipal } from "@tedix/db/queries/external-agent-identity/principal-reads";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { workItemCreatedByActor } from "@tedix/db/queries/work-items/specification-access";

@@ -2,7 +2,7 @@ import {
 	canonicalPartyKey,
 	resolveCanonicalWorkParties,
 } from "@tedix/db/queries/external-agent-identity/canonical-party";
-import { getExternalAgentPrincipal } from "@tedix/db/queries/external-agent-identity/principals";
+import { getExternalAgentPrincipal } from "@tedix/db/queries/external-agent-identity/principal-reads";
 import {
 	getMemberByCanonicalUserId,
 	getMemberByUserId,

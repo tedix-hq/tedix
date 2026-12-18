@@ -8,7 +8,7 @@ import {
 } from "../../schema/external-agent-identity";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { readExternalAgentAttributionById } from "./attribution";
-import { ExternalAgentIdentityError } from "./principals";
+import { ExternalAgentIdentityError } from "./errors";
 
 function stableJson(value: unknown): string {
 	if (Array.isArray(value)) {

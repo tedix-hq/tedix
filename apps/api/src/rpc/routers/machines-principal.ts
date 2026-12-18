@@ -1,5 +1,5 @@
 import { resolveAuthorizedExternalAgentMcpSession } from "@tedix/db/queries/external-agent-identity/mcp-credentials";
-import { getExternalAgentPrincipal } from "@tedix/db/queries/external-agent-identity/principals";
+import { getExternalAgentPrincipal } from "@tedix/db/queries/external-agent-identity/principal-reads";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { machineOwner } from "../../services/machine-owner";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";

@@ -5,7 +5,7 @@ import {
 import {
 	getExternalAgentPrincipal,
 	getExternalAgentPrincipalByCredential,
-} from "@tedix/db/queries/external-agent-identity/principals";
+} from "@tedix/db/queries/external-agent-identity/principal-reads";
 import {
 	recordExternalAgentReviewEvidence,
 	remediateExternalAgentReviewEvidence,

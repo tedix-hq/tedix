@@ -35,12 +35,14 @@ import {
 import { recordVerifiedExternalAgentMcpExecution } from "./external-agent-identity/mcp-executions";
 import {
 	createExternalAgentPrincipal,
-	getExternalAgentPrincipal,
-	listExternalAgentVerificationFixtures,
 	renameExternalAgentPrincipal,
 	setExternalAgentPrincipalStatus,
-	setExternalAgentVerificationFixtureStatus,
 } from "./external-agent-identity/principals";
+import { getExternalAgentPrincipal } from "./external-agent-identity/principal-reads";
+import {
+	listExternalAgentVerificationFixtures,
+	setExternalAgentVerificationFixtureStatus,
+} from "./external-agent-identity/verification-fixtures";
 import {
 	recordExternalAgentReviewEvidence,
 	remediateExternalAgentReviewEvidence,

@@ -18,14 +18,16 @@ import { markExternalAgentMcpCredentialsReaped } from "@tedix/db/queries/externa
 import {
 	createExternalAgentPrincipal,
 	disableExternalAgentPrincipal,
-	ExternalAgentIdentityError,
-	getExternalAgentPrincipal,
-	getExternalAgentPrincipalByKey,
 	rebindExternalAgentM2mCredential,
 	renameExternalAgentPrincipal,
 	setExternalAgentWorkManagement,
 	setExternalAgentPrincipalStatus,
 } from "@tedix/db/queries/external-agent-identity/principals";
+import { ExternalAgentIdentityError } from "@tedix/db/queries/external-agent-identity/errors";
+import {
+	getExternalAgentPrincipal,
+	getExternalAgentPrincipalByKey,
+} from "@tedix/db/queries/external-agent-identity/principal-reads";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import {
 	bindPrincipalIdentity,

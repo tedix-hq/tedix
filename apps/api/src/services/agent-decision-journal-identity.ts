@@ -3,7 +3,7 @@ import {
 	getExternalAgentPrincipal,
 	getExternalAgentPrincipalByCredential,
 	listExternalAgentPrincipalsRepresentingUser,
-} from "@tedix/db/queries/external-agent-identity/principals";
+} from "@tedix/db/queries/external-agent-identity/principal-reads";
 import { listExternalAgentSessionKeys } from "@tedix/db/queries/external-agent-identity/sessions";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import { observedLearningActor } from "./learning-interaction-recorder";

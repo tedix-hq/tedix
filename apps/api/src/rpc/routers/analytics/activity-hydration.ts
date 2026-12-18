@@ -14,7 +14,7 @@ import {
 	listAnalyticsTools,
 	listAnalyticsUsers,
 } from "@tedix/db/queries/analytics-hydration";
-import { listExternalAgentPrincipalsByIds } from "@tedix/db/queries/external-agent-identity/principals";
+import { listExternalAgentPrincipalsByIds } from "@tedix/db/queries/external-agent-identity/principal-reads";
 import {
 	type AuditActivityRow,
 	buildDelegationChain,

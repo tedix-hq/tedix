@@ -26,7 +26,7 @@ function createContext(
 
 const externalAgentPrincipal = vi.hoisted(() => vi.fn());
 vi.mock(
-	"@tedix/db/queries/external-agent-identity/principals",
+	"@tedix/db/queries/external-agent-identity/principal-reads",
 	async (importOriginal) => ({
 		...(await importOriginal<object>()),
 		getExternalAgentPrincipal: externalAgentPrincipal,

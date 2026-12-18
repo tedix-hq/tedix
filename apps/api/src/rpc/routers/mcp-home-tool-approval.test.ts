@@ -23,7 +23,7 @@ vi.mock("@tedix/db/queries/member-reads", async (load) => ({
 	getMemberByUserId: mocks.member,
 }));
 vi.mock(
-	"@tedix/db/queries/external-agent-identity/principals",
+	"@tedix/db/queries/external-agent-identity/principal-reads",
 	async (load) => ({
 		...(await load<object>()),
 		getExternalAgentPrincipal: mocks.principal,

@@ -6,7 +6,7 @@
 
 import { resolveAuthorizedExternalAgentMcpSession } from "@tedix/db/queries/external-agent-identity/mcp-credentials";
 import { resolveOwnerHostSession } from "@tedix/db/queries/external-agent-identity/owner-host-sessions";
-import { getExternalAgentPrincipalByCredential } from "@tedix/db/queries/external-agent-identity/principals";
+import { getExternalAgentPrincipalByCredential } from "@tedix/db/queries/external-agent-identity/principal-reads";
 import { getRequestOrganizationMembership } from "../org-membership";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
 import {

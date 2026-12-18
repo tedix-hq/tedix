@@ -72,7 +72,7 @@ vi.mock("@tedix/db/queries/machines", async (load) => ({
 	listMachineOwners: mocks.machineOwners,
 }));
 vi.mock(
-	"@tedix/db/queries/external-agent-identity/principals",
+	"@tedix/db/queries/external-agent-identity/principal-reads",
 	async (load) => ({
 		...(await load<object>()),
 		listExternalAgentPrincipals: mocks.agentPrincipals,

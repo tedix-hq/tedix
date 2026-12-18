@@ -14,10 +14,8 @@ import {
 	externalAgentExchangeLimits as d1ExternalAgentExchangeLimits,
 } from "../../schema/external-agent-identity";
 import { workAttempts as d1WorkAttempts } from "../../schema/work-items";
-import {
-	ExternalAgentIdentityError,
-	getExternalAgentPrincipal,
-} from "./principals";
+import { ExternalAgentIdentityError } from "./errors";
+import { getExternalAgentPrincipal } from "./principal-reads";
 import { getExternalAgentSession } from "./session-state";
 
 function sameImmutableSession(
