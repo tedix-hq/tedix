@@ -549,6 +549,7 @@ function DataTable<T extends Record<string, unknown>>({
 										: undefined
 								}
 								tabIndex={isClickable ? 0 : undefined}
+								aria-label={isClickable ? `Row ${rowIndex + 1}` : undefined}
 								onKeyDown={
 									isClickable
 										? (e) => {
@@ -560,7 +561,6 @@ function DataTable<T extends Record<string, unknown>>({
 											}
 										: undefined
 								}
-								role={isClickable ? "button" : undefined}
 							>
 								{columns.map((column, colIndex) => (
 									<TableCell
