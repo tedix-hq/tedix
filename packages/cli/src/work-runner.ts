@@ -12,21 +12,13 @@ import { defaultRunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
 import { WorkWaitResultSchema } from "@tedix/api-contract/schemas/work-wait";
 import { type WorkItemComment } from "@tedix/api-contract/schemas/work-item-comments";
 import * as z from "zod";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { antigravityCommand } from "./antigravity-config";
 import {
 	localExecutors,
-	PROVIDER_AUTH_FAILURE_NOTE,
-	PROVIDER_PERMISSION_FAILURE_NOTE,
 	type LocalExecutor,
 	type ExecutorAvailability,
 } from "./lane-routing";
-import {
-	executorBackoff,
-	type AttemptQuotaSample,
-	type ExecutorBudgets,
-} from "./scheduler-pacing";
+import type { AttemptQuotaSample, ExecutorBudgets } from "./scheduler-pacing";
 import {
 	cachedExecutorProbe,
 	probeExecutorVersion,
@@ -34,37 +26,16 @@ import {
 import { cachedExecutorPreflight } from "./lane-executor-preflight";
 import { devinAvailability } from "./devin-lane-thread";
 import { laneChildEnv } from "./lane-child-env";
-import {
-	createLaneHeartbeat,
-	createLaneInspectionReporter,
-	createLaneStepSender,
-} from "./lane-heartbeat";
-import { childLaneWorker } from "./lane-child-worker";
-import { createLeaseWatch } from "./lane-leases";
-import { machineToolsIdentity } from "./machine-tools-identity";
 import { type LocalDispatcherHealth } from "./dispatcher-health";
-import { recordDispatcherNextCheck } from "./dispatcher-health-record";
 import {
 	readDispatcherIdentityApprovals,
 	type DispatcherSkipObservation,
 } from "./dispatcher-health-source";
 import { type UnavailableRunner } from "./lane-idle";
 import type { Receipt } from "./lane-receipts";
-import {
-	type DispatchItem,
-	HELD_ITEM_RECHECK_MS,
-	requiredRepository,
-	revisionDispatchSkip,
-} from "./lane-dispatch-skips";
-import {
-	requestedRun,
-	serialCalls,
-	READ_CEILING_MS,
-	latestLeaseAttempt,
-} from "./lane-dispatch-calls";
+import type { DispatchItem } from "./lane-dispatch-skips";
+import { serialCalls } from "./lane-dispatch-calls";
 import { type RunnerDeps, defaultDeps } from "./runner-deps";
-import { alive } from "./lane-processes";
-import { evictedLaneRef } from "./lane-worktree-cleanup";
 import { RunnerToolChoice } from "./runner-placement";
 import { RunnerOffers } from "./runner-offers";
 import { RunnerLeases } from "./runner-leases";
@@ -78,6 +49,29 @@ import { runDispatchPass } from "./runner-tick";
 import { startRequestedWork } from "./runner-request";
 import { wakeRunner } from "./runner-reassignment";
 import { prepareAndRun } from "./runner-run";
+import {
+	acceptedProject,
+	holdFailedItem,
+	holdRecheck,
+	needsProjectFolder,
+	notePassProgress,
+	pollRevisionSkip,
+} from "./runner-dispatch-poll";
+import {
+	captureIdentityLater,
+	createRunnerExecution,
+	finishPreparation,
+} from "./runner-execution";
+import {
+	readBudgets,
+	recordLimit,
+	recordTurnRefusal,
+	recordUnpushedCommits,
+	reportThroughput,
+	saveBudgets,
+} from "./runner-reporting";
+
+type RunnerExecution = ReturnType<typeof createRunnerExecution>;
 
 /** Owns the per-runner state and wires the dispatch and execution stages together. */
 export class WorkRunner {
@@ -150,7 +144,7 @@ export class WorkRunner {
 	}
 
 	readonly running = new Map<string, Promise<void>>();
-	private identityReads = new Set<Promise<void>>();
+	private readonly identityReads = new Set<Promise<void>>();
 	readonly preparing = new Set<string>();
 	/** Runs waiting for a cleanup of their Work's retained run folder. */
 	readonly awaitingCleanup = new Set<string>();
@@ -233,16 +227,15 @@ export class WorkRunner {
 	readonly ownerEnv = laneChildEnv();
 	readonly deps: RunnerDeps;
 	private preflight: ReturnType<typeof cachedExecutorPreflight>;
-	private renewLease: ReturnType<typeof createLaneHeartbeat>;
-	private latestAttempt: ReturnType<typeof latestLeaseAttempt>;
-	readonly watchLease: ReturnType<typeof createLeaseWatch>;
+	private readonly execution: RunnerExecution;
+	readonly watchLease: RunnerExecution["watchLease"];
 	private readonly startedAt = Date.now();
 	/** Lease renewals for runs a previous runner left, by Attempt ID. */
 	private bridgedLeases = new Map<string, () => void>();
 	private refusedBridges = new Set<string>();
-	readonly sendSteps: ReturnType<typeof createLaneStepSender>;
-	readonly pollMessages: ReturnType<typeof createLaneStepSender>;
-	readonly reportInspection: ReturnType<typeof createLaneInspectionReporter>;
+	readonly sendSteps: RunnerExecution["sendSteps"];
+	readonly pollMessages: RunnerExecution["pollMessages"];
+	readonly reportInspection: RunnerExecution["reportInspection"];
 	readonly routing: RunnerPlacement;
 	get policy() {
 		return this.routing.policy;
@@ -337,30 +330,16 @@ export class WorkRunner {
 					JSON.stringify(output),
 				),
 		);
-		this.renewLease = this.deps.createHeartbeat(options.scope);
-		this.latestAttempt = latestLeaseAttempt(
+		this.execution = createRunnerExecution(
 			options.scope,
-			deps.cli ? { env: this.ownerEnv, read: deps.cli } : undefined,
+			this.ownerEnv,
+			this.deps,
+			deps,
 		);
-		const worker = deps.createHeartbeat
-			? undefined
-			: childLaneWorker(options.scope, this.ownerEnv);
-		this.watchLease = worker
-			? worker.watch
-			: createLeaseWatch(
-					this.renewLease,
-					this.latestAttempt,
-					this.deps.darkWake,
-					deps.leaseTiming,
-				);
-		// Steps and inspection answers leave this busy process with the leases.
-		this.pollMessages = this.deps.createStepSender(options.scope);
-		this.sendSteps =
-			worker && !deps.createStepSender ? worker.sendSteps : this.pollMessages;
-		this.reportInspection =
-			worker && !deps.createInspectionReporter
-				? worker.reportInspection
-				: this.deps.createInspectionReporter(options.scope);
+		this.watchLease = this.execution.watchLease;
+		this.pollMessages = this.execution.pollMessages;
+		this.sendSteps = this.execution.sendSteps;
+		this.reportInspection = this.execution.reportInspection;
 		this.routing = new RunnerPlacement(
 			directory,
 			options,
@@ -372,9 +351,7 @@ export class WorkRunner {
 		);
 		this.offers = new RunnerOffers(this.offersHost());
 		this.availability.tedi = this.offers.tediStatus();
-		const budgetPath = join(directory, "budgets.state");
-		if (existsSync(budgetPath))
-			this.budgets = JSON.parse(readFileSync(budgetPath, "utf8"));
+		this.budgets = readBudgets(directory);
 		this.leases = new RunnerLeases(this.leasesHost());
 		this.settlement = new RunnerSettlement(this.settlementHost());
 		this.admission = new RunnerAdmission(this.admissionHost());
@@ -395,41 +372,16 @@ export class WorkRunner {
 	canRestart(version: string | undefined, requested: boolean): boolean {
 		return this.lifecycle.canRestart(version, requested);
 	}
-	/**
-	 * A spawn can be reported before exec shows the session in argv on a busy
-	 * host. Without an identity the run could never be stopped as an orphan,
-	 * so keep reading it briefly.
-	 */
 	captureIdentityLater(
 		path: string,
 		receipt: Receipt,
 		pid: number,
 		repo: string,
 	) {
-		const task = this.deps
-			.waitForIdentity(pid, receipt.session!, repo)
-			.then((identity) => {
-				if (receipt.pid !== pid || receipt.processIdentity || !alive(pid))
-					return;
-				receipt.processIdentity = identity;
-				if (receipt.processIdentity) this.save(path, receipt);
-				else
-					this.log(
-						"identity-unrecorded",
-						receipt.itemId,
-						`Process ${pid} never showed its session; it cannot be stopped as an orphan`,
-					);
-			})
-			.finally(() => {
-				this.identityReads.delete(task);
-			});
-		this.identityReads.add(task);
+		captureIdentityLater(this, this.identityReads, path, receipt, pid, repo);
 	}
 	saveBudgets() {
-		const path = join(this.directory, "budgets.state");
-		writeFileSync(`${path}.tmp`, JSON.stringify(this.budgets), { mode: 0o600 });
-		renameSync(`${path}.tmp`, path);
-		this.offers.reportProviderAllowances();
+		saveBudgets(this);
 	}
 	recordLimit(
 		executor: LocalExecutor,
@@ -438,36 +390,14 @@ export class WorkRunner {
 		hostProvider?: string,
 		limitMessages?: string[],
 	) {
-		const budget = this.budgets[executor];
-		const next = executorBackoff(
+		return recordLimit(
+			this,
+			executor,
 			message,
-			hostProvider ? budget?.providerBackoffs?.[hostProvider] : budget,
-			Date.now(),
 			backoffKind,
-			limitMessages?.some((marker) =>
-				message.toLowerCase().includes(marker.toLowerCase()),
-			),
+			hostProvider,
+			limitMessages,
 		);
-		if (next) {
-			this.budgets[executor] = hostProvider
-				? {
-						observedAt: Date.now(),
-						source: "native",
-						...budget,
-						providerBackoffs: {
-							...budget?.providerBackoffs,
-							[hostProvider]: next,
-						},
-					}
-				: next;
-			this.saveBudgets();
-			this.log(
-				"executor-backoff",
-				undefined,
-				`${executor}${hostProvider ? "/" + hostProvider : ""} until ${new Date(next.backoffUntil!).toISOString()}`,
-			);
-		}
-		return Boolean(next);
 	}
 
 	recordTurnRefusal(
@@ -477,26 +407,18 @@ export class WorkRunner {
 		hostProvider?: string,
 		limitMessages?: string[],
 	) {
-		const auth = providerFailure === PROVIDER_AUTH_FAILURE_NOTE;
-		const setup = providerFailure?.startsWith(PROVIDER_PERMISSION_FAILURE_NOTE);
-		const limited = this.recordLimit(
+		return recordTurnRefusal(
+			this,
 			executor,
 			message,
-			providerFailure ? (auth ? "auth" : "preparation") : undefined,
+			providerFailure,
 			hostProvider,
 			limitMessages,
 		);
-		if (setup) return "provider_setup";
-		if (providerFailure) return auth ? "provider_auth" : "provider_route";
-		if (limited) return "provider_quota";
 	}
 
 	reportThroughput(signal: AbortSignal) {
-		this.events.reportThroughput(
-			signal,
-			machineToolsIdentity(this.ownerEnv).machineName,
-			this.deps.darkWake,
-		);
+		reportThroughput(this, signal);
 	}
 	logSkipped(item: DispatchItem, reason: string) {
 		this.log("skipped", item.id, reason, undefined, item.version);
@@ -538,24 +460,10 @@ export class WorkRunner {
 
 	itemFailureHolds = new Map<string, number>();
 	holdFailedItem(key: string, until: number) {
-		const now = Date.now();
-		if (this.itemFailureHolds.size > 256)
-			for (const [held, at] of this.itemFailureHolds)
-				if (at <= now) this.itemFailureHolds.delete(held);
-		this.itemFailureHolds.set(key, until);
+		holdFailedItem(this.itemFailureHolds, key, until);
 	}
 	holdRecheck(key: string, until?: number) {
-		const now = Date.now();
-		if (this.recheckAfter.size > 2048)
-			for (const [held, at] of this.recheckAfter)
-				if (at <= now) this.recheckAfter.delete(held);
-		this.recheckAfter.set(
-			key,
-			Math.min(until ?? Number.POSITIVE_INFINITY, now + HELD_ITEM_RECHECK_MS),
-		);
-	}
-	private registeredSources(): Promise<Map<string, string>> {
-		return this.storage.registeredSources();
+		holdRecheck(this.recheckAfter, key, until);
 	}
 	sourceFor(required: string) {
 		return this.storage.sourceFor(required);
@@ -563,29 +471,14 @@ export class WorkRunner {
 	availableRepository(item: DispatchItem) {
 		return this.storage.availableRepository(item);
 	}
-	/** Project-only runners can keep the server filter. Repository runners
-	 * check the Work's target after listing, including across projects. */
-	async acceptedProject() {
-		return this.options.project && !(await this.registeredSources()).size
-			? this.options.project
-			: undefined;
-	}
-	async pollRevisionSkip(item: DispatchItem) {
-		const cached = this.revisionSkips.get(item.id);
-		const repository = await this.availableRepository(item);
-		const canCache = !requiredRepository(item);
-		if (canCache && cached?.version === item.version) return cached.reason;
-		const reason = revisionDispatchSkip(
-			item,
-			this.options.executor,
-			this.isCoordinated,
-			repository,
+	acceptedProject() {
+		return acceptedProject(
 			this.options.project,
+			this.storage.registeredSources,
 		);
-		if (reason && canCache)
-			this.revisionSkips.set(item.id, { version: item.version, reason });
-		else this.revisionSkips.delete(item.id);
-		return reason;
+	}
+	pollRevisionSkip(item: DispatchItem) {
+		return pollRevisionSkip(this, item);
 	}
 	path(item: Pick<DispatchItem, "id" | "version">) {
 		return this.storage.path(item);
@@ -602,12 +495,12 @@ export class WorkRunner {
 			running: this.running,
 			preparing: this.preparing,
 			bridgedLeases: this.bridgedLeases,
-			latestAttempt: this.latestAttempt,
+			latestAttempt: this.execution.latestAttempt,
 			archiveEndedRun: (
 				...args: Parameters<WorkRunner["recovery"]["archiveEndedRun"]>
 			) => this.recovery.archiveEndedRun(...args),
 			reconcileUsage: (row: Receipt) => this.recovery.reconcileUsage(row),
-			renewLease: this.renewLease,
+			renewLease: this.execution.renewLease,
 			log: this.log,
 			save: this.save.bind(this),
 			path: this.path.bind(this),
@@ -622,20 +515,10 @@ export class WorkRunner {
 		return this.storage.save(path, receipt);
 	}
 	finishPreparation(itemId: string) {
-		this.preparing.delete(itemId);
-		const requested = requestedRun.getStore();
-		if (requested) requested.direct = false;
+		finishPreparation(this.preparing, itemId);
 	}
-	/**
-	 * A pass walks items one call at a time. Allow a full read at the start
-	 * of the pass and around each call, even when there are no runs to renew.
-	 */
 	notePassProgress() {
-		if (!this.ticking || this.stopping) return;
-		recordDispatcherNextCheck(
-			this.directory,
-			new Date(Date.now() + READ_CEILING_MS).toISOString(),
-		);
+		notePassProgress(this);
 	}
 	cooldownUntil() {
 		return this.lifecycle.cooldownUntil();
@@ -719,47 +602,11 @@ export class WorkRunner {
 			availability: this.availability,
 		};
 	}
-	async recordUnpushedCommits(receipt: Receipt) {
-		// Any kind of task can commit: a documentation task that could not push
-		// left its commit in a checkout nothing had on record.
-		if (!receipt.repo || receipt.repoFree) return;
-		try {
-			const commits = await this.deps.unpushedCommits(receipt.repo);
-			receipt.unpushedCommits = commits;
-			const path = this.path({ id: receipt.itemId, version: receipt.version });
-			this.save(path, receipt);
-			const signature = JSON.stringify([receipt.repo, commits]);
-			if (!commits.length || receipt.unpushedCommented === signature) return;
-			const ref = evictedLaneRef(receipt.repo);
-			const fetchArgs = [receipt.sourceRepo ?? this.options.repo, ref]
-				.map((arg) => `'${arg.replaceAll("'", "'\\''")}'`)
-				.join(" ");
-			await this.call(
-				[
-					"work",
-					"comment",
-					receipt.itemId,
-					`Unpushed commits retained for Attempt ${receipt.attemptId}: ${commits.join(", ")}. Checkout: ${receipt.repo}. If the runner removes the checkout while it still holds these commits, it saves them in the dispatcher's source repository at ${ref}. To fetch them:\n\n\`\`\`sh\ngit fetch ${fetchArgs}\n\`\`\``,
-				],
-				receipt.session,
-				receipt.executorKey,
-			);
-			receipt.unpushedCommented = signature;
-			this.save(path, receipt);
-		} catch (error) {
-			this.log("unpushed-record-deferred", receipt.itemId, String(error));
-		}
+	recordUnpushedCommits(receipt: Receipt) {
+		return recordUnpushedCommits(this, receipt);
 	}
-	/**
-	 * A runner whose folder is no Git repository gives every task an empty
-	 * folder, so it can write documents and answers but not change code.
-	 */
 	needsProjectFolder(item: DispatchItem): string | undefined {
-		return item.workKind === "coding" &&
-			!requiredRepository(item) &&
-			!this.deps.hasRepository(this.options.repo)
-			? "This computer has no project folder; code tasks need one"
-			: undefined;
+		return needsProjectFolder(this, item);
 	}
 	private recoverUndeclaredResult(receipt: Receipt) {
 		return this.recovery.recoverUndeclaredResult(receipt);
