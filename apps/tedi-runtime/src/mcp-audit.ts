@@ -1,6 +1,8 @@
 import { callRpc, serviceBindingFetch } from "@tedix/api-client/internal";
 import type { TediMcpAuditEvent } from "./mcp-mount";
 
+const DIRECT_MCP_AUDIT_TIMEOUT_MS = 3000;
+
 export async function recordDirectMcpAuditEvent(
 	apiService: Fetcher,
 	organizationId: string,
@@ -21,6 +23,7 @@ export async function recordDirectMcpAuditEvent(
 		{
 			apiUrl: "https://api",
 			fetch: serviceBindingFetch(apiService),
+			timeoutMs: DIRECT_MCP_AUDIT_TIMEOUT_MS,
 			headers: {
 				"X-Service-Binding": "true",
 				"X-Tedix-Org-Id": organizationId,
