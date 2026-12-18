@@ -1,9 +1,7 @@
 import { type ServerContext } from "./server-context";
 import { type CodeModeExecutionRefs } from "./codemode-execution";
-import type {
-	addPlatformAliasGroups,
-	buildLazyNamespaceGroups,
-} from "./codemode-namespace-groups";
+import type { addPlatformAliasGroups } from "./codemode-namespace-aliases";
+import type { buildLazyNamespaceGroups } from "./codemode-namespace-groups";
 import { writeCodeModeLog } from "./codemode-telemetry";
 import { resolveProvider, type ResolvedProvider } from "@cloudflare/codemode";
 import {

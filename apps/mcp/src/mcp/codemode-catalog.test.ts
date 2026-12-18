@@ -28,7 +28,7 @@ import { resolveLazyCatalogProvider } from "./codemode-register-discovery";
 import { MAX_QUERY_TERMS, searchQueryTerms } from "./codemode-catalog-search";
 import * as catalogSearch from "./codemode-catalog-search";
 import { withRetiredToolAliases } from "./retired-tool-aliases";
-import { addPlatformAliasGroups } from "./codemode-namespace-groups";
+import { addPlatformAliasGroups } from "./codemode-namespace-aliases";
 import { platformCallableOwners } from "./codemode-connect-platform";
 import type { AppTool, ServerContext } from "./server-context";
 import * as tenantProfile from "./tenant-profile-candidate";

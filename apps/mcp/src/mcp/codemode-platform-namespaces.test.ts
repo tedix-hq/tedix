@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { buildCatalogProvider } from "./codemode-catalog-provider";
-import {
-	buildNamespaceGroups,
-	withLegacyNamespaceAliases,
-} from "./codemode-namespace-groups";
+import { withLegacyNamespaceAliases } from "./codemode-namespace-aliases";
+import { buildNamespaceGroups } from "./codemode-namespace-groups";
 import type { AppTool, ServerContext } from "./server-context";
 import { jsonSchemaToInputSchema } from "./utils/schema";
 import type { ToolJsonSchema } from "@tedix/api-contract/schemas/tools";

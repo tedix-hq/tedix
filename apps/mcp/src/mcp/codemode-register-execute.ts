@@ -8,10 +8,8 @@ import {
 	type CodeModeExecutionRefs,
 	buildProviders,
 } from "./codemode-execution";
-import {
-	type buildLazyNamespaceGroups,
-	withLegacyNamespaceAliases,
-} from "./codemode-namespace-groups";
+import { withLegacyNamespaceAliases } from "./codemode-namespace-aliases";
+import type { buildLazyNamespaceGroups } from "./codemode-namespace-groups";
 import {
 	type codeModeCatalogSize,
 	createCodeModeExecutionTelemetry,

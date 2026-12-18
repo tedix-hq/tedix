@@ -17,10 +17,8 @@
 import { type McpServer } from "@modelcontextprotocol/server";
 import type { AppTool, ServerContext } from "./server-context";
 import { isCodeModeAvailable } from "@tedix/mcp-shared/codemode";
-import {
-	addPlatformAliasGroups,
-	buildLazyNamespaceGroups,
-} from "./codemode-namespace-groups";
+import { addPlatformAliasGroups } from "./codemode-namespace-aliases";
+import { buildLazyNamespaceGroups } from "./codemode-namespace-groups";
 import { writeCodeModeLog, codeModeCatalogSize } from "./codemode-telemetry";
 import { resolveCodeModeTimeoutMs } from "../tool-response-timeout";
 import { codeModeCollisionOwners } from "./codemode-catalog-entries";
