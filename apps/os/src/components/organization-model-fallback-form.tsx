@@ -25,6 +25,7 @@ import {
 	SectionTitle,
 	SectionDescription,
 } from "@/components/kumo/page";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { modelCatalogQueryOptions } from "@/lib/query-options/tedis";
@@ -117,11 +118,6 @@ export function OrganizationModelFallbackForm({
 						retrying={catalog.isFetching}
 					/>
 				)}
-				{catalog.isPending && (
-					<Text role="label" tone="secondary">
-						Loading model availability…
-					</Text>
-				)}
 				<Text role="label" tone="secondary">
 					{inherited ? "Using the platform default" : "Organization policy"}
 				</Text>
@@ -146,6 +142,13 @@ export function OrganizationModelFallbackForm({
 					Set to 0 to disable fallback. Provider errors after output begins are
 					never replayed.
 				</Text>
+				{catalog.isPending && (
+					<Skeleton
+						className="h-9 w-full"
+						role="status"
+						aria-label="Loading model availability"
+					/>
+				)}
 				{catalog.data && models.length === 0 && (
 					<Alert>
 						<AlertDescription>

@@ -26,13 +26,15 @@ vi.mock("@/lib/api", () => ({
 	},
 }));
 
-it("explains an empty catalog and disables saving", async () => {
-	h.list.mockResolvedValue({
+it("shows a skeleton until the catalog loads, then explains why saving is disabled", async () => {
+	const catalog = {
 		models: catalogModels().map((model) => ({
 			...model,
 			provider: "openai",
 		})),
-	});
+	};
+	const pendingCatalog = Promise.withResolvers<typeof catalog>();
+	h.list.mockReturnValueOnce(pendingCatalog.promise);
 	const host = document.createElement("div");
 	document.body.append(host);
 	const root = createRoot(host);
@@ -48,11 +50,19 @@ it("explains an empty catalog and disables saving", async () => {
 				</QueryClientProvider>,
 			);
 		});
+		const loadingStatus =
+			'[role="status"][aria-label="Loading model availability"]';
+		expect(host.querySelector(loadingStatus)?.getAttribute("data-slot")).toBe(
+			"skeleton",
+		);
+		expect(host.textContent).not.toContain("Loading model availability");
+		await act(async () => pendingCatalog.resolve(catalog));
 		await vi.waitFor(() =>
 			expect(host.textContent).toContain(
 				"No models can be used for fallback in this organization",
 			),
 		);
+		expect(host.querySelector(loadingStatus)).toBeNull();
 		const save = Array.from(host.querySelectorAll("button")).find(
 			(candidate) => candidate.textContent === "Save fallback policy",
 		)!;
@@ -164,7 +174,9 @@ it("asks before replacing the organization's fallback lists with the platform de
 
 		await act(async () => find(dialog, "Use platform default").click());
 		expect(h.update).toHaveBeenCalledTimes(1);
-		expect(h.update.mock.calls[0]![0].metadata).toEqual({ modelFallback: null });
+		expect(h.update.mock.calls[0]![0].metadata).toEqual({
+			modelFallback: null,
+		});
 		const spinning = (button: HTMLButtonElement) =>
 			button.querySelector('[aria-label="Loading"]') !== null;
 		await vi.waitFor(() =>
