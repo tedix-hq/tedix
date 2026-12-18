@@ -12,7 +12,7 @@ import { requiredTediMcpToolScope } from "@tedix/mcp-shared/auth/scopes";
 import {
 	actingMemberSubject,
 	normalizeCallerIdentity,
-} from "./caller-identity";
+} from "./caller-identity-resolution";
 import {
 	getClientCredentialsCacheKey,
 	resolveClientCredentialsToken,

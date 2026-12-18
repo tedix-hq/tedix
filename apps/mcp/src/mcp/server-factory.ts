@@ -22,7 +22,7 @@ import { type ApiClient, getApiClient } from "../lib/api-client";
 import { setBoundedCacheEntry } from "../lib/bounded-cache";
 import { joinInFlightLoad } from "../lib/step-budget";
 import { withUpstreamRetry } from "../upstream";
-import { shouldBypassCodeModeForCaller } from "./caller-identity";
+import { shouldBypassCodeModeForCaller } from "./caller-identity-routing";
 import { buildServerInstructions } from "./server-instructions";
 import { buildCspForApp, fetchWidgetHtmlForApp } from "./server-widget-csp";
 import {

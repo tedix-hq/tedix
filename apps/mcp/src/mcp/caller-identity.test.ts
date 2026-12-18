@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { shouldBypassCodeModeForCaller } from "./caller-identity";
+import { shouldBypassCodeModeForCaller } from "./caller-identity-routing";
 
 describe("configured direct transport eligibility", () => {
 	const row = {

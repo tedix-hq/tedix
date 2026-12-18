@@ -7,7 +7,7 @@ import {
 } from "jose";
 import { createPersonalAgentSessionVerifier } from "@tedix/auth/personal-agent-session";
 import { checkSignedOutPersonalAgentSession } from "./personal-agent-session";
-import { extractCallerIdentity } from "./mcp/caller-identity";
+import { extractCallerIdentity } from "./mcp/caller-identity-headers";
 import { ToolHandler } from "./mcp/handler";
 import type { ToolExecutionContext } from "./mcp/handler-types";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";

@@ -7,11 +7,11 @@ import {
 import { directToolCallNamespaces } from "./codemode-targeting";
 import type { MultiOrgMcpSelection } from "./human-mcp-grant";
 import type { McpRequestEnvelope } from "./mcp-request-trace";
+import type { CallerIdentity } from "./mcp/caller-identity";
 import {
 	isDirectHomeKernelCall,
 	shouldBypassCodeModeForCaller,
-	type CallerIdentity,
-} from "./mcp/caller-identity";
+} from "./mcp/caller-identity-routing";
 import {
 	isNativeCatalogTool,
 	withNativeCatalogTools,

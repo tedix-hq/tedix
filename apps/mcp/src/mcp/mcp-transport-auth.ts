@@ -9,7 +9,7 @@ import {
 	resolveCallerTrustTier,
 } from "@tedix/mcp-shared/auth/caller-trust";
 import { outboundTraceMeta } from "@tedix/mcp-shared/trace-context";
-import { normalizeCallerIdentity } from "./caller-identity";
+import { normalizeCallerIdentity } from "./caller-identity-resolution";
 import {
 	getClientCredentialsCacheKey,
 	resolveClientCredentialsToken,

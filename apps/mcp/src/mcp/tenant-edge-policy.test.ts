@@ -5,8 +5,7 @@ const mocks = vi.hoisted(() => ({
 	candidate: vi.fn(),
 	bounded: vi.fn(),
 }));
-vi.mock("./caller-identity", async (importOriginal) => ({
-	...(await importOriginal<typeof import("./caller-identity")>()),
+vi.mock("./caller-identity-headers", () => ({
 	extractCallerIdentity: mocks.identity,
 }));
 vi.mock("./tenant-profile-candidate", () => ({

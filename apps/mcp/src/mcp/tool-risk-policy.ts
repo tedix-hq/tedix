@@ -13,7 +13,7 @@ import {
 	redactRateLimitKey,
 	type RateLimiter,
 } from "../middleware/rate-limit";
-import { normalizeCallerIdentity } from "./caller-identity";
+import { normalizeCallerIdentity } from "./caller-identity-resolution";
 import { connectedProviderId } from "@tedix/mcp-shared/auth/tool-scopes";
 import type { AppTool, ServerContext } from "./server-context";
 

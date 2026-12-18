@@ -4,7 +4,7 @@ import {
 	type resolveCallerTrustTier,
 } from "@tedix/mcp-shared/auth/caller-trust";
 import { requiredTediMcpToolScope } from "@tedix/mcp-shared/auth/scopes";
-import { actingMemberSubject } from "./caller-identity";
+import { actingMemberSubject } from "./caller-identity-resolution";
 import type { ToolExecutionContext } from "./handler-types";
 import { buildOperatorConsentHeader } from "./handler-request-context";
 import { readToolConfigExtension } from "./tool-config-extensions";

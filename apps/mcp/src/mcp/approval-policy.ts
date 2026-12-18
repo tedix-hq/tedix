@@ -1,5 +1,5 @@
 import { resolveServiceBinding } from "./service-binding";
-import { normalizeCallerIdentity } from "./caller-identity";
+import { normalizeCallerIdentity } from "./caller-identity-resolution";
 import { isTedixManagedMcpUrl } from "./managed-mcp-auth";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { WebsiteWorkActionSchema } from "@tedix/api-contract/schemas/mcp-governance";

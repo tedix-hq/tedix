@@ -19,7 +19,7 @@ import {
 	lookupSensitiveDataLatch,
 } from "./sensitive-data-latch";
 import { preDispatchUnavailableToolResult } from "@tedix/mcp-shared/tool-result";
-import { normalizeCallerIdentity } from "./caller-identity";
+import { normalizeCallerIdentity } from "./caller-identity-resolution";
 import {
 	type ApprovalContext,
 	type ApprovalTool,

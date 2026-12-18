@@ -5,7 +5,7 @@ import { readBoundedJson } from "@tedix/mcp-shared/transport-body";
 import type { MultiOrgMcpSelection } from "../human-mcp-grant";
 import type { ResolvedApp } from "../resolution-types";
 import type { ServerContext } from "./server-context";
-import { extractCallerIdentity } from "./caller-identity";
+import { extractCallerIdentity } from "./caller-identity-headers";
 import {
 	resolveTenantProfileCandidate,
 	tenantProfileCandidateIsBounded,

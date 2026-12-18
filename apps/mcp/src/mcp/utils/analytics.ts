@@ -17,11 +17,11 @@ import {
 import { getApiClient } from "../../lib/api-client";
 import { enqueueMcpAuditEvent } from "./audit-batch";
 import { createTelemetryWriter } from "@tedix/worker-kit/telemetry";
+import type { CallerIdentity } from "../caller-identity";
 import {
 	buildCallerAuditMetadata,
-	type CallerIdentity,
 	normalizeCallerIdentity,
-} from "../caller-identity";
+} from "../caller-identity-resolution";
 import { redactPersonalDataText } from "@tedix/mcp-shared/personal-data-redact";
 import { redactSecretValues } from "./payload-capture";
 

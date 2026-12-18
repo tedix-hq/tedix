@@ -5,7 +5,7 @@ import {
 	extractMcpTraceMeta,
 	resolveInboundTraceId,
 } from "@tedix/mcp-shared/trace-context";
-import { extractCallerIdentity } from "./caller-identity";
+import { extractCallerIdentity } from "./caller-identity-headers";
 import {
 	buildCallerTelemetryFields,
 	emitMcpAuditEvent,

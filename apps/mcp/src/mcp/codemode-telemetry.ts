@@ -22,7 +22,7 @@ import {
 	emitMcpAuditEvent,
 } from "./utils/analytics";
 import { toolRiskAuditMetadata } from "./tool-risk-policy";
-import { codeModeAnalyticsSessionId } from "./caller-identity";
+import { codeModeAnalyticsSessionId } from "./caller-identity-resolution";
 import type { CodeModeExecutionRefs } from "./codemode-execution";
 import { ownerHostAuditMetadata } from "./owner-host-session";
 

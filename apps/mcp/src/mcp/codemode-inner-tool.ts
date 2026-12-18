@@ -28,7 +28,7 @@ import {
 } from "@tedix/api-contract/utils/action-receipt";
 import { recordFrom } from "./codemode-ui-normalize";
 import { type ServerContext, type AppTool } from "./server-context";
-import { codeModeAnalyticsSessionId } from "./caller-identity";
+import { codeModeAnalyticsSessionId } from "./caller-identity-resolution";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { getJsonSize } from "./utils/analytics";
 import { admitGatewayCall, type recordGatewayRefusal } from "./gateway-guard";

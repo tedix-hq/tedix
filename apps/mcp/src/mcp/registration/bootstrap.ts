@@ -33,7 +33,7 @@ import {
 	McpNativeContextSchema,
 	MCP_NATIVE_CATALOG_META_KEY,
 } from "@tedix/api-contract/schemas/mcp-native-transport";
-import { shouldBypassCodeModeForCaller } from "../caller-identity";
+import { shouldBypassCodeModeForCaller } from "../caller-identity-routing";
 import { evaluateMcpToolScopeAuthorization } from "../codemode-auth";
 
 import type { AppTool } from "../server-context";

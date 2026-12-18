@@ -66,7 +66,7 @@ import {
 	getAppContext,
 } from "./server-factory";
 import type { CachedAppData } from "./app-context-cache";
-import { extractCallerIdentity } from "./caller-identity";
+import { extractCallerIdentity } from "./caller-identity-headers";
 import { __resetSkillSnapshotCache } from "./skill-snapshot-cache";
 import * as toolExecution from "./tool-execution";
 import * as analytics from "./utils/analytics";
