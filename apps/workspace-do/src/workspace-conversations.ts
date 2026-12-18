@@ -26,6 +26,7 @@ WHERE t.conversation_id = c.id ORDER BY (
 	t.actor_kind = 'user' AND json_extract(e.body, '$.handedFrom') IS NULL
 	AND json_extract(e.body, '$.fromAppId') IS NULL
 	AND json_extract(e.body, '$.runReport') IS NULL
+	AND json_extract(e.body, '$.backgroundTask') IS NULL
 ) DESC, t.started_at DESC, t.first_seq DESC LIMIT 1`;
 
 /** A new conversation's name until its first reply names it: the first message. */
@@ -201,6 +202,7 @@ export function createWorkspaceConversations(host: Host) {
 		firstText: string,
 		now: string,
 		tediId: string | null = null,
+		newId?: string,
 	): string {
 		if (conversationId) {
 			const [row] = host.store.exec<{ id: string }>(
@@ -216,7 +218,7 @@ export function createWorkspaceConversations(host: Host) {
 			);
 			return conversationId;
 		}
-		const id = crypto.randomUUID();
+		const id = newId ?? crypto.randomUUID();
 		const title = firstMessageTitle(firstText);
 		host.store.run(
 			"INSERT INTO conversations (id, title, created_at, updated_at, last_turn_at) VALUES (?, ?, ?, ?, ?)",

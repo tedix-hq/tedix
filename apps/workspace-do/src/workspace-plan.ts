@@ -29,6 +29,7 @@ import {
 	type GuestTurnScope,
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import type { SqlMemoryAdapter } from "./memory-adapter";
+import { AREA_BRIEF_KEY } from "@tedix/api-contract/schemas/memory-revision";
 import type { WorkspaceSnapshot } from "./data-port";
 import type { WorkspaceImageAttachment } from "./attachments";
 import type { SqlEventLedger } from "./event-ledger";
@@ -40,7 +41,6 @@ import type {
 } from "./env";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
 import {
-	AREA_BRIEF_KEY,
 	buildSystemPrompt,
 	markOtherReplies,
 	type PendingApproval,

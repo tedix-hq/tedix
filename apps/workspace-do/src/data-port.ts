@@ -23,6 +23,7 @@ import type {
 	RegisterAppScheduleInput,
 } from "@tedix/api-contract/schemas/os-app-runtime";
 import type { WorkspaceFileText } from "@tedix/api-contract/utils/workspace-file-text";
+import type { StartWorkspaceRun } from "@tedix/api-contract/schemas/workspace-work-chat";
 
 export interface OutputSummary {
 	id: string;
@@ -325,17 +326,7 @@ export interface CreateWorkInput {
 	priority?: string;
 }
 
-export interface StartRunInput {
-	title: string;
-	brief: string;
-	doneWhen: string;
-	executor: "codex" | "claude-code" | "any-local";
-	/** False when the run changes no files and only reports back. */
-	changesCode?: boolean;
-	/** True when an answer or report needs the project repository. */
-	requiresRepository?: boolean;
-	projectId?: string;
-}
+export type StartRunInput = StartWorkspaceRun;
 
 export interface WorkspaceSnapshot {
 	id: string;

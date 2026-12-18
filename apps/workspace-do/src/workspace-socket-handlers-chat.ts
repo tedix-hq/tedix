@@ -93,7 +93,17 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 		frame: Extract<ClientFrame, { type: "send_turn" }>,
 	) {
 		const { scope } = attachment;
+		if (
+			frame.backgroundTask !== undefined &&
+			(attachment.actorKind !== "user" ||
+				attachment.scopes !== null ||
+				frame.fromAppId !== undefined)
+		)
+			throw new Error(
+				"Only a signed-in person can start a background task from chat",
+			);
 		const inheritRecipient =
+			frame.backgroundTask === undefined &&
 			!frame.tediId &&
 			frame.answerer !== "agent" &&
 			typeof frame.fromAppId !== "string";
@@ -119,6 +129,7 @@ export function createChatHandlers(host: WorkspaceSocketHost) {
 			modelId: frame.modelId,
 			attachments: frame.attachments,
 			focus: frame.focus,
+			backgroundTask: frame.backgroundTask,
 			...(tediId ? { tediId } : {}),
 			...(inheritRecipient && !recipient ? { defaultTedi: true } : {}),
 			...(typeof frame.fromAppId === "string" &&

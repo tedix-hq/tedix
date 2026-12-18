@@ -2,6 +2,7 @@ import type { WorkspaceCommandRule } from "@tedix/api-contract/schemas/workspace
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import type {
 	ConversationWorkCard,
+	StartWorkspaceRun,
 	TrackWorkDraft,
 } from "@tedix/api-contract/schemas/workspace-work-chat";
 import {
@@ -128,6 +129,7 @@ export type WorkspaceChatClientMessage =
 			modelId?: string;
 			attachments?: WorkspaceChatAttachmentInput[];
 			focus?: WorkspaceChatFocus;
+			backgroundTask?: StartWorkspaceRun;
 			/** The workspace app the person asked from; shown under their message. */
 			fromAppId?: string;
 	  }

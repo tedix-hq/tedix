@@ -25,3 +25,15 @@ export const TrackWorkDraftSchema = z.object({
 });
 
 export type TrackWorkDraft = z.infer<typeof TrackWorkDraftSchema>;
+
+export const StartWorkspaceRunSchema = z.strictObject({
+	title: z.string().trim().min(1).max(500),
+	brief: z.string().trim().min(1).max(10_000),
+	doneWhen: z.string().trim().min(1).max(2_000),
+	executor: z.enum(["codex", "claude-code", "any-local"]),
+	changesCode: z.boolean().optional(),
+	requiresRepository: z.boolean().optional(),
+	projectId: z.uuid().optional(),
+});
+
+export type StartWorkspaceRun = z.infer<typeof StartWorkspaceRunSchema>;

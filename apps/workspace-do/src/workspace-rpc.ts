@@ -310,6 +310,10 @@ export interface WorkspaceRpc
 	exportMemory(
 		scope: WorkspaceScope,
 	): Promise<{ bundle: string; keys: number; revisions: number }>;
+	readBrief(scope: WorkspaceScope): ReturnType<WorkspaceDO["readBrief"]>;
+	reviewBriefMemory(
+		...args: Parameters<WorkspaceDO["reviewBriefMemory"]>
+	): ReturnType<WorkspaceDO["reviewBriefMemory"]>;
 	importMemoryRevisions(
 		scope: WorkspaceScope,
 		revisions: MemoryRevision[],

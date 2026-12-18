@@ -139,9 +139,12 @@ export const workspaceWorkProjectsQueryOptions = (workspaceId: string) =>
 		input: { workspaceId, status: "active", limit: 100 },
 	});
 
-export const workspaceWorkOfferProjectsQueryOptions = (workspaceId: string) =>
+export const workspaceWorkOfferProjectsQueryOptions = (
+	workspaceId: string,
+	forRun?: true,
+) =>
 	osQuery.osWorkspaces.work.listOfferProjects.queryOptions({
-		input: { workspaceId },
+		input: { workspaceId, ...(forRun ? { forRun } : {}) },
 	});
 
 /** Governed share links for one exact resource. */

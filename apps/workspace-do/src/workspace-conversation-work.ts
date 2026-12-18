@@ -36,6 +36,7 @@ type PendingWorkReport = {
 	conversationId: string;
 	sourceTurnId: string;
 	message: string;
+	lessonAttemptId?: string;
 	card: ConversationWorkCard;
 };
 
@@ -179,7 +180,7 @@ export function createWorkspaceConversationWork(host: Host) {
 				const report: PendingWorkReport = {
 					conversationId: link.conversationId,
 					sourceTurnId: source.turn_id,
-					message: conversationWorkReport(page.events, current, {
+					...conversationWorkReport(page.events, current, {
 						card,
 						details,
 					}),
@@ -268,6 +269,7 @@ export function createWorkspaceConversationWork(host: Host) {
 							runReport: {
 								workItemId: report.card.workItemId,
 								title: report.card.title,
+								lessonAttemptId: report.lessonAttemptId,
 							},
 						},
 						"Work update",

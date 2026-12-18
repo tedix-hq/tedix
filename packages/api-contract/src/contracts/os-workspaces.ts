@@ -320,7 +320,9 @@ export const osWorkspacesContract = oc
 						scope: "mcp:apps.read",
 					},
 				})
-				.input(workspaceIdInput.strict())
+				.input(
+					workspaceIdInput.extend({ forRun: z.boolean().optional() }).strict(),
+				)
 				.output(OsWorkspaceWorkOfferProjectsSchema),
 			listProjects: oc
 				.route({

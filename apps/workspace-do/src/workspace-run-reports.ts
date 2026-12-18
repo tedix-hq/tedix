@@ -131,7 +131,11 @@ export function createWorkspaceRunReports(host: Host) {
 					actorKind: "user",
 					...(source.tedi_id ? { tediId: source.tedi_id } : {}),
 					text: runReportPrompt(report),
-					runReport: { workItemId: report.workItemId, title: report.title },
+					runReport: {
+						workItemId: report.workItemId,
+						title: report.title,
+						lessonAttemptId: report.attemptId,
+					},
 				},
 				`${RUN_OUTCOME_LINE[report.outcome]}: ${report.title}`,
 			);

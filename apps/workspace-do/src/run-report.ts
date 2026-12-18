@@ -1,5 +1,15 @@
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 
+export const RUN_LESSON_INSTRUCTION =
+	"Only if the result supports a reusable decision or lesson for this workspace, end with one sentence labelled “Suggested lesson:” for the person to review. Omit personal details, temporary status and speculation. Never claim it was approved.";
+
+export function suggestedRunLesson(text: string): string | undefined {
+	const lesson = text
+		.match(/^(?:\*\*)?Suggested lesson:(?:\*\*)?[ \t]+([^\n]+)$/im)?.[1]
+		?.trim();
+	return lesson && lesson.length <= 800 ? lesson : undefined;
+}
+
 /**
  * What the API tells the conversation an agent run was started from: that
  * the run ended, or that it asks the person a question. Keyed by the
@@ -64,7 +74,7 @@ export function runReportPrompt(report: EndedReport): string {
 	const link = `/work/items/${report.workItemId}`;
 	return [
 		`The agent run "${report.title}" that was started from this conversation has ended: ${report.outcome === "landed_unverified" ? "landed, not verified" : report.outcome}. Tell the person in a short reply, without being asked: the outcome; what changed (each commit SHA with its title when the result names it, else the result itself); what is still unverified; and the link ${link}.${report.outcome === "failed" ? " Give the real reason it failed, from the result." : ""} This reply only reports: do not run code, call tools, ask for approval or start new work. If the person wants more, they will ask.`,
-		"Only if the result supports a reusable decision or lesson for this workspace, end with one sentence labelled “Suggested lesson:” for the person to review. Omit personal details, temporary status and speculation. Never claim it was saved.",
+		RUN_LESSON_INSTRUCTION,
 		`Commits landed: ${report.commits.length ? report.commits.join(", ") : "none recorded"}`,
 		`Unverified: ${report.unverified ? wrapUntrustedInput(report.unverified, "agent_run") : "nothing reported"}`,
 		`Result: ${report.result.trim() ? wrapUntrustedInput(report.result, "agent_run") : "none reported"}`,

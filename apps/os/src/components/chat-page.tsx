@@ -130,8 +130,8 @@ const ignoreConversations = () => {};
  * No param is the synthetic fresh-thread state: landing on `/chat` lands on a
  * new conversation, not on whichever thread happened to be most recent.
  *
- * A new chat runs in the person's private workspace, over that workspace's
- * chat connection, and its id is `ws:{workspaceId}:{conversationId}`. Older
+ * A new chat runs in the selected workspace (the person's private workspace
+ * by default), and its id is `ws:{workspaceId}:{conversationId}`. Older
  * Home conversations (any other id) stay on the Home path, readable and
  * continuable there.
  */
@@ -237,7 +237,10 @@ function ChatConversations() {
 		},
 	});
 	const needsPersonal =
-		activeConversationId === null && personal.isSuccess && !personalWorkspace;
+		activeConversationId === null &&
+		!search.workspace &&
+		personal.isSuccess &&
+		!personalWorkspace;
 	const ensure = ensurePersonal.mutate;
 	const ensureIdle = ensurePersonal.isIdle;
 	useEffect(() => {
@@ -246,6 +249,7 @@ function ChatConversations() {
 	const tediWorkspaceId =
 		tediChat?.workspaceId ??
 		draftWorkspace?.id ??
+		search.workspace ??
 		personalWorkspace?.id ??
 		null;
 	const [tediConversations, setTediConversations] = useState<
@@ -298,14 +302,15 @@ function ChatConversations() {
 	const selectConversation = (conversationId: string | null) => {
 		// Start fresh for New and for Home chat. Workspace chats in the same
 		// workspace switch subscriptions on the mounted thread's socket.
-		if (!parseTediChatConversationId(conversationId))
-			setNewConversationKey((key) => key + 1);
+		const nextChat = parseTediChatConversationId(conversationId);
+		const workspace = nextChat?.workspaceId ?? tediWorkspaceId ?? undefined;
+		if (!nextChat) setNewConversationKey((key) => key + 1);
 		setDraftWorkspace(null);
 		setSelection({ conversationId });
 		setMobileListOpen(false);
 		void navigate({
 			to: "/chat",
-			search: conversationId ? { conversation: conversationId } : {},
+			search: { conversation: conversationId ?? undefined, workspace },
 			replace: true,
 		});
 	};
@@ -319,6 +324,7 @@ function ChatConversations() {
 					to: "/chat",
 					search: {
 						conversation: activeConversationId ?? undefined,
+						workspace: tediWorkspaceId ?? undefined,
 						details: runId,
 					},
 					resetScroll: false,
@@ -327,7 +333,10 @@ function ChatConversations() {
 			onClose={() => {
 				void navigate({
 					to: "/chat",
-					search: { conversation: activeConversationId ?? undefined },
+					search: {
+						conversation: activeConversationId ?? undefined,
+						workspace: tediWorkspaceId ?? undefined,
+					},
 					replace: true,
 					resetScroll: false,
 				});
@@ -405,12 +414,17 @@ function ChatConversations() {
 								workspaceId={tediWorkspaceId}
 								defaultWorkspace={personalWorkspace}
 								draftOrigin={draftWorkspace?.origin ?? tediWorkspaceId}
-								onChooseWorkspace={(id) =>
+								onChooseWorkspace={(id) => {
 									setDraftWorkspace({
 										id,
 										origin: draftWorkspace?.origin ?? tediWorkspaceId,
-									})
-								}
+									});
+									void navigate({
+										to: "/chat",
+										search: { workspace: id },
+										replace: true,
+									});
+								}}
 								conversationId={tediChat?.conversationId ?? null}
 								onOpenList={() => setMobileListOpen(true)}
 								onSelectConversation={(conversationId) => {
@@ -419,11 +433,6 @@ function ChatConversations() {
 											? tediChatConversationId(tediWorkspaceId, conversationId)
 											: null,
 									);
-									if (!conversationId)
-										setDraftWorkspace({
-											id: tediWorkspaceId,
-											origin: tediWorkspaceId,
-										});
 								}}
 								onConversationCreated={(conversationId) => {
 									const id = tediChatConversationId(
@@ -434,7 +443,7 @@ function ChatConversations() {
 									setDraftWorkspace(null);
 									void navigate({
 										to: "/chat",
-										search: { conversation: id },
+										search: { conversation: id, workspace: tediWorkspaceId },
 										replace: true,
 									});
 								}}

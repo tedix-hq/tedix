@@ -912,6 +912,22 @@ export class InternalEntrypoint
 	exportMemory(scope: WorkspaceScope) {
 		return stubFor(this.env, scope).exportMemory(scope);
 	}
+	readBrief(scope: WorkspaceScope) {
+		return stubFor(this.env, scope).readBrief(scope);
+	}
+	reviewBriefMemory(
+		scope: WorkspaceScope,
+		revisionId: string,
+		decision: "approve" | "reject",
+		userId: string,
+	) {
+		return stubFor(this.env, scope).reviewBriefMemory(
+			scope,
+			revisionId,
+			decision,
+			userId,
+		);
+	}
 	importMemoryRevisions(scope: WorkspaceScope, revisions: MemoryRevision[]) {
 		return stubFor(this.env, scope).importMemoryRevisions(scope, revisions);
 	}

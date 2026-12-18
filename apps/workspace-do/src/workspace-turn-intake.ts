@@ -1,5 +1,6 @@
 import { isLocalChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
 import { WorkspaceChatFocusSchema } from "@tedix/api-contract/schemas/workspace-chat-focus";
+import type { StartWorkspaceRun } from "@tedix/api-contract/schemas/workspace-work-chat";
 import {
 	resolveAttachments,
 	workspaceImageAttachment,
@@ -60,6 +61,12 @@ interface Host {
 	readonly running: Map<string, AbortController>;
 	readonly keepaliveMs: number;
 	bindScope(scope: WorkspaceScope): void;
+	dispatchTask(
+		scope: WorkspaceScope,
+		input: TurnRequest,
+		turnId: string,
+		task: StartWorkspaceRun,
+	): Promise<{ turnId: string; conversationId: string; seq: number }>;
 	turn(turnId: string): TurnRow | undefined;
 	runningTurnIn(conversationId: string): TurnRow | undefined;
 	defaultAnswerer: ReturnType<
@@ -109,6 +116,8 @@ export function createWorkspaceTurnIntake(host: Host) {
 		return withWorkspaceCoreStore(host.env, host.ctx, async () => {
 			host.bindScope(scope);
 			const turnId = input.turnId ?? crypto.randomUUID();
+			if (input.backgroundTask !== undefined)
+				return host.dispatchTask(scope, input, turnId, input.backgroundTask);
 			const existing = host.turn(turnId);
 			if (existing) {
 				return {

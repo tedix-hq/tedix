@@ -135,6 +135,7 @@ export function sendTurn(
 		attachments: input.attachments,
 		...(input.fromAppId ? { fromAppId: input.fromAppId } : {}),
 		...(input.focus ? { focus: input.focus } : {}),
+		...(input.backgroundTask ? { backgroundTask: input.backgroundTask } : {}),
 	};
 	core.outbox.set(clientTurnId, message);
 	if (!send(core, message)) {

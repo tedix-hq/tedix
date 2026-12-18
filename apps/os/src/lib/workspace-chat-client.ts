@@ -122,6 +122,10 @@ export type WorkspaceChatClient = {
 		/** The workspace app the person asked from. */
 		fromAppId?: string;
 		focus?: Extract<WorkspaceChatClientMessage, { type: "send_turn" }>["focus"];
+		backgroundTask?: Extract<
+			WorkspaceChatClientMessage,
+			{ type: "send_turn" }
+		>["backgroundTask"];
 	}): string;
 	/** `likeThis` also approves the same kind of action for the rest of that turn. */
 	decideApproval(

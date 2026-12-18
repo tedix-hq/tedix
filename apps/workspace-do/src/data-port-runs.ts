@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { StartWorkspaceRunSchema } from "@tedix/api-contract/schemas/workspace-work-chat";
 import {
 	ListWorkAttemptStepsInputSchema,
 	SendWorkAttemptMessageInputSchema,
@@ -58,16 +58,6 @@ interface RunHost {
 	scope: Pick<TenantDataPortDeps, "organizationId" | "workspaceId">;
 	workspace: () => Promise<WorkspaceSnapshot>;
 }
-
-const StartRunInputSchema = z.strictObject({
-	title: z.string().trim().min(1).max(500),
-	brief: z.string().trim().min(1).max(10_000),
-	doneWhen: z.string().trim().min(1).max(2_000),
-	executor: z.enum(["codex", "claude-code", "any-local"]),
-	changesCode: z.boolean().optional(),
-	requiresRepository: z.boolean().optional(),
-	projectId: z.uuid().optional(),
-});
 
 export async function listRuns(host: RunHost): Promise<{
 	runs: LiveRunSummary[];
@@ -195,7 +185,11 @@ export async function listRunProjects(host: RunHost) {
 		.map(({ id, key, name }) => ({ id, key, name }));
 }
 
-export async function startRun(host: RunHost, input: StartRunInput) {
+export async function startRun(
+	host: RunHost,
+	input: StartRunInput,
+	explicit = false,
+) {
 	const { actor, sourceSessionKey, agentTurnId } = await runActor(host);
 	const {
 		title,
@@ -205,8 +199,10 @@ export async function startRun(host: RunHost, input: StartRunInput) {
 		changesCode,
 		requiresRepository,
 		projectId,
-	} = StartRunInputSchema.parse(input);
+	} = StartWorkspaceRunSchema.parse(input);
 	const project = await runProject(host, actor.id, projectId);
+	if (explicit && !(await operatesIn(host, actor.id, "acceptance"))(project))
+		throw new Error(OPERATOR_REFUSAL);
 	// A runner fails a coding run that ends without a landed commit; a
 	// research task is done when the agent says so.
 	const workKind = changesCode === false ? "research" : "coding";

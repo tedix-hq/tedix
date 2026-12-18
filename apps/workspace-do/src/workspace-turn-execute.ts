@@ -1,6 +1,7 @@
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import { isLocalChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
+import { AREA_LESSON_PREFIX } from "@tedix/api-contract/schemas/memory-revision";
 import { tenantStoreName } from "@tedix/db/tenant-store/router";
 import type { WorkspaceImageAttachment } from "./attachments";
 import { trackWorkspaceWaitUntil, withWorkspaceCoreStore } from "./core-store";
@@ -11,7 +12,9 @@ import { workspaceLog, type WorkspaceLogFields } from "./log";
 import type { ModelPort } from "./model";
 import { usesMemberRunnerForWorkspaceTurn } from "./model-catalog";
 import { priceTurn } from "./pricing";
-import { isRunReportOverload } from "./run-report";
+import { isRunReportOverload, suggestedRunLesson } from "./run-report";
+import type { SqlMemoryAdapter } from "./memory-adapter";
+import { unsavableTextError } from "./call-failure";
 import type { WorkspaceSandbox, WorkspaceStorage } from "./runtime";
 import {
 	assertWorkspaceGuestTedi,
@@ -65,6 +68,7 @@ interface WorkspaceTurnExecutionHost {
 		"creditsOff" | "runnerModelFor"
 	>;
 	readonly records: ReturnType<typeof createWorkspaceTurnRecords>;
+	readonly memory: Pick<SqlMemoryAdapter, "writeFirstProposal">;
 	readonly modelFor: (plan: TurnPlan) => ModelPort;
 	readonly plan: (
 		scope: WorkspaceScope,
@@ -307,6 +311,36 @@ export function createWorkspaceTurnExecution(host: WorkspaceTurnExecutionHost) {
 						});
 					}
 					persist(conversationId, turnId, result);
+					const lesson =
+						input.runReport?.lessonAttemptId && result.stopReason === "answered"
+							? suggestedRunLesson(result.text)
+							: undefined;
+					if (lesson && input.runReport && !unsavableTextError([lesson])) {
+						const { workItemId, lessonAttemptId } = input.runReport;
+						await host.memory
+							.writeFirstProposal({
+								key: `${AREA_LESSON_PREFIX}${workItemId}.${lessonAttemptId}`,
+								value: { lesson, workItemId },
+								provenance: {
+									actor: {
+										kind: "agent",
+										id: input.tediId ?? scope.workspaceId,
+										organizationId: scope.organizationId,
+									},
+									source: { surface: "workspace_run_report", traceId: turnId },
+								},
+							})
+							.catch((error: unknown) =>
+								workspaceLog.warn(
+									"Workspace lesson proposal could not be saved",
+									{
+										event: "workspace.lesson_proposal_failed",
+										error,
+										...host.diagnostics(),
+									},
+								),
+							);
+					}
 					if (
 						!report &&
 						result.stopReason === "answered" &&

@@ -59,6 +59,15 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 		resourceId: ({ output }) => nestedId(output, "workspace"),
 		metadata: ({ output }) => ({ name: fields(output.workspace).name }),
 	},
+	"workspaces.reviewBriefMemory": {
+		action: "os.workspace.brief_memory_reviewed",
+		resourceType: "os_workspace",
+		resourceId: ({ input }) => text(input.workspaceId),
+		metadata: ({ input }) => ({
+			revisionId: text(input.revisionId),
+			decision: text(input.decision),
+		}),
+	},
 	"workspaces.personal": {
 		action: "os.workspace.created",
 		resourceType: "os_workspace",

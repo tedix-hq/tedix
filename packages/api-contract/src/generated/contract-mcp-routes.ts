@@ -1475,6 +1475,8 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "read",
 		scope: "mcp:apps.admin",
 	},
+	"osWorkspaces/workspaces/readBrief": { hidden: true },
+	"osWorkspaces/workspaces/reviewBriefMemory": { hidden: true },
 	"osWorkspaces/workspaces/undoFileAction": { hidden: true },
 	"osWorkspaces/workspaces/list": {
 		tool: "list_os_workspaces",

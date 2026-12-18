@@ -27,6 +27,7 @@ import {
 } from "./composer-toolbar";
 import { mentionedPeople } from "@/lib/workspace-chat-notify";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
+import type { StartWorkspaceRun } from "@tedix/api-contract/schemas/workspace-work-chat";
 import { useWorkspaceChatFocus } from "@/lib/workspace-chat-focus";
 import { WorkspaceChatFocusChip } from "./workspace-chat-focus-chip";
 import {
@@ -84,6 +85,7 @@ export function Composer({
 		answerer?: string,
 		files?: PendingChatFile[],
 		focus?: WorkspaceChatFocus,
+		backgroundTask?: StartWorkspaceRun,
 	) => string | undefined;
 	state: WorkspaceChatState;
 	client: WorkspaceChatClient | null;
@@ -101,6 +103,7 @@ export function Composer({
 		files: WorkspaceChatComposerFile[];
 		answerer?: string;
 		focus?: WorkspaceChatFocus;
+		backgroundTask?: StartWorkspaceRun;
 	};
 	const waitingToSend = useRef<Submission[]>([]);
 	const [submitted, setSubmitted] = useState<
@@ -252,6 +255,7 @@ export function Composer({
 			submission.answerer,
 			submission.files,
 			submission.focus,
+			submission.backgroundTask,
 		);
 		if (!id) return false;
 		returnedMessages.sent(id);
@@ -396,6 +400,7 @@ export function Composer({
 					/>
 					{draft.trim() &&
 					!disabledReason &&
+					!submitted &&
 					!uploads.busy &&
 					!selected.length &&
 					!appSelection.focus &&
@@ -404,7 +409,13 @@ export function Composer({
 						<BackgroundTask
 							key={attachmentKey}
 							draft={draft}
-							onPrepare={setDraft}
+							workspaceId={workspaceId}
+							onStart={(backgroundTask) => {
+								if (!sendSubmission({ text: draft, files: [], backgroundTask }))
+									return false;
+								setDraft("");
+								return true;
+							}}
 						/>
 					) : null}
 				</ComposerToolbar>

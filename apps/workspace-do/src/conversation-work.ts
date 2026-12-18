@@ -12,6 +12,7 @@ import type { WorkItem } from "@tedix/db/schema/work-items";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { readWorkChatQuestion } from "@tedix/db/queries/work-items/interactions";
 import type { z } from "zod";
+import { RUN_LESSON_INSTRUCTION } from "./run-report";
 
 export type WorkChange = z.infer<
 	typeof PollWorkStateChangesResultSchema
@@ -131,8 +132,11 @@ export function conversationWorkReport(
 			event.data.change,
 		),
 	);
-	return [
+	const lessonAttemptId =
+		settled && attemptSummary ? current.card.attempt?.id : undefined;
+	const message = [
 		"Give a brief update about only the new changes listed below. Explain a new Check verdict if new findings give a reason. Relay a newly opened or changed question. Never answer for the person, change Work, or start a run.",
+		...(lessonAttemptId ? [RUN_LESSON_INSTRUCTION] : []),
 		`Work Item: /work/items/${workItemId}`,
 		wrapUntrustedInput(
 			JSON.stringify({
@@ -155,4 +159,5 @@ export function conversationWorkReport(
 			"work_events",
 		),
 	].join("\n\n");
+	return { message, lessonAttemptId };
 }

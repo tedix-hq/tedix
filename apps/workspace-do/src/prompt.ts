@@ -5,6 +5,7 @@
  * tedi's own prompt goes before both.
  */
 import type { Message } from "@earendil-works/pi-ai";
+import { AREA_BRIEF_KEY } from "@tedix/api-contract/schemas/memory-revision";
 import type {
 	MemoryEntry,
 	MemoryRevision,
@@ -168,7 +169,6 @@ export interface ReferencedSkill {
 /** One skill body is bounded so a long procedure cannot crowd out the turn. */
 export const REFERENCED_SKILL_MAX_CHARS = 12_000;
 
-export const AREA_BRIEF_KEY = "area.brief";
 const WORKSPACE_MEMORY_VALUE_MAX_CHARS = 2_000;
 const WORKSPACE_MEMORY_RECALL_MAX_ENTRIES = 20;
 const WORKSPACE_MEMORY_RECALL_MAX_CHARS = 12_000;

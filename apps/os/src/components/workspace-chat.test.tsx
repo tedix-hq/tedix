@@ -172,48 +172,66 @@ function mount(
 }
 
 describe("WorkspaceChat", () => {
-	it("keeps a run lesson out of memory until requested and sends only the selected note and source", async () => {
+	it("shows stored approved context and unapproved lessons without sending a message", async () => {
 		const fake = fakeClient("c1");
-		fake.feed([
+		const revision = { revision: 1, writtenAt: at, source: "workspace_object" };
+		queryClient.setQueryData(
+			osQuery.osWorkspaces.workspaces.readBrief.queryKey({
+				input: { workspaceId: "ws-1" },
+			}),
 			{
-				...started,
-				type: "agent_run.ended",
-				workItemId: "task-7",
-				title: "Menu",
-				text: "Temporary diagnostic output\nSuggested lesson: Restore minimized windows.",
+				approvedBrief: {
+					...revision,
+					key: "area.brief",
+					revisionId: "brief-1",
+					value: "Keep keyboard navigation.",
+				},
+				approvedKeys: 1,
+				pendingCount: 1,
+				pending: [
+					{
+						...revision,
+						key: "area.lesson.task-7",
+						revisionId: "lesson-1",
+						value: {
+							lesson: "Restore minimized windows.",
+							workItemId: "task-7",
+						},
+					},
+				],
 			},
-		]);
-		mount(fake);
-		const click = async (label: string) =>
-			act(async () =>
-				Array.from(document.querySelectorAll("button"))
-					.find((button) => button.textContent === label)!
-					.click(),
-			);
-		await click("Brief");
-		await click("Review lesson");
-		expect(fake.calls).not.toContainEqual(["sendTurn", expect.anything()]);
-		await click("Ask to propose revision");
-		expect(fake.calls).toContainEqual([
-			"sendTurn",
-			expect.objectContaining({
-				text: expect.stringContaining("Source: Work task-7"),
-			}),
-		]);
-		expect(fake.calls).toContainEqual([
-			"sendTurn",
-			expect.objectContaining({
-				text: expect.stringContaining("Restore minimized windows."),
-			}),
-		]);
-		expect(JSON.stringify(fake.calls)).not.toContain(
-			"Temporary diagnostic output",
 		);
+		mount(fake);
+		await act(async () =>
+			Array.from(document.querySelectorAll("button"))
+				.find((button) => button.textContent === "Brief · 1")!
+				.click(),
+		);
+		expect(
+			document.querySelector('[aria-label="Approved brief"]')?.textContent,
+		).toContain("Keep keyboard navigation.");
+		const health = document.querySelector('[aria-label="Memory health"]');
+		expect(health?.textContent).toContain(
+			"1 approved notes · 1 brief or lesson revisions awaiting review",
+		);
+		expect(health?.textContent).toContain("Restore minimized windows.");
+		expect(health?.querySelector("a")?.getAttribute("href")).toBe(
+			"/work/items/task-7",
+		);
+		expect(fake.calls).not.toContainEqual(["sendTurn", expect.anything()]);
 	});
 
-	it("prepares a standalone research request without sending or copying the thread", async () => {
+	it("starts a structured research task with only the draft and chosen project", async () => {
 		const fake = fakeClient("c1");
 		fake.feed([started]);
+		const projectId = "5fe58aa7-e902-443b-963d-f36209251611";
+		queryClient.setQueryData(
+			workspaceWorkOfferProjectsQueryOptions("ws-1", true).queryKey,
+			{
+				hasLinkedProjects: true,
+				items: [{ id: projectId, name: "Desktop" }],
+			},
+		);
 		sessionStorage.setItem(
 			"tedix.workspace-chat.draft.ws-1.c1",
 			"Review the desktop menu",
@@ -240,15 +258,30 @@ describe("WorkspaceChat", () => {
 			Array.from(
 				document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
 			)
-				.find((button) => button.textContent === "Review in chat")!
+				.find((button) => button.textContent === "Start background task")!
 				.click(),
 		);
-		const request = host.querySelector("textarea")!.value;
-		expect(request).toContain("Review the desktop menu");
-		expect(request).toContain("List three improvements");
-		expect(request).toContain("do not change files");
-		expect(request).not.toContain(started.text);
-		expect(fake.calls).not.toContainEqual(["sendTurn", expect.anything()]);
+		expect(
+			fake.calls.filter(
+				(call) => Array.isArray(call) && call[0] === "sendTurn",
+			),
+		).toEqual([
+			[
+				"sendTurn",
+				{
+					text: "Review the desktop menu",
+					backgroundTask: {
+						title: "Review the desktop menu",
+						brief: "Review the desktop menu",
+						doneWhen: "List three improvements",
+						executor: "any-local",
+						changesCode: false,
+						requiresRepository: false,
+						projectId,
+					},
+				},
+			],
+		]);
 	});
 
 	it.each(["Send", "Enter"])(

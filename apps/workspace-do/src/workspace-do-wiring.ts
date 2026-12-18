@@ -18,6 +18,7 @@ import { createWorkspaceOwnerStorePilots } from "./workspace-owner-store-pilots"
 import { createWorkspaceOutputQuery } from "./workspace-output-query";
 import { createWorkspaceMessageQueue } from "./workspace-message-queue";
 import { createWorkspaceTurnIntake } from "./workspace-turn-intake";
+import { createWorkspaceExplicitTask } from "./workspace-explicit-task";
 import { createWorkspaceOutputProjection } from "./workspace-output-projection";
 import {
 	createWorkspaceActivity,
@@ -785,6 +786,7 @@ export function wireWorkspaceDo(
 		env,
 		models: turnModels,
 		records: turnRecords,
+		memory,
 		modelFor: (plan) => host.modelFor(plan),
 		plan,
 		sandbox,
@@ -834,6 +836,18 @@ export function wireWorkspaceDo(
 		queue,
 		chatSchedules,
 		conversations,
+		dispatchTask: createWorkspaceExplicitTask({
+			env,
+			ctx,
+			store,
+			events,
+			conversations,
+			turn: host.turn,
+			workspace: (scope) => dataPorts.dataPort(scope, "user").workspace(),
+			policy: policy.explicitRunPolicy,
+			link: conversationWork.linkConversationWork,
+			machineService: () => host.machineService(),
+		}),
 		guestProfiles,
 		running,
 		keepaliveMs: KEEPALIVE_MS,

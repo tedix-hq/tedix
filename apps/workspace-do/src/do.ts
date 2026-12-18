@@ -1,6 +1,7 @@
 import type { ActivityPageInput, ApprovalResult } from "./workspace-rpc";
 import { readWorkspaceSchemaVersion } from "./workspace-schema";
 import { exportMemoryBundle } from "@tedix/agent-governance/memory-transfer";
+import type { WorkspaceBrief } from "@tedix/api-contract/schemas/memory-revision";
 import { isAgentBrowserTurn } from "./workspace-plan";
 import { SANDBOX_TIMEOUT_MS } from "./sandbox";
 import { admittedBackgroundModel } from "./workspace-turn-models";
@@ -240,6 +241,25 @@ export class WorkspaceDO extends WorkspaceDoPersonRpc {
 	exportMemory(scope: WorkspaceScope) {
 		this.bindScope(scope);
 		return exportMemoryBundle(this.svc.memory);
+	}
+
+	readBrief(scope: WorkspaceScope): Promise<WorkspaceBrief> {
+		this.bindScope(scope);
+		return this.svc.memory.brief();
+	}
+
+	reviewBriefMemory(
+		scope: WorkspaceScope,
+		revisionId: string,
+		decision: "approve" | "reject",
+		userId: string,
+	) {
+		this.bindScope(scope);
+		return this.svc.memory.reviewBrief(revisionId, decision, {
+			id: userId,
+			kind: "user",
+			organizationId: scope.organizationId,
+		});
 	}
 
 	importMemoryRevisions(scope: WorkspaceScope, revisions: MemoryRevision[]) {

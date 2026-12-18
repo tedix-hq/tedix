@@ -3248,6 +3248,98 @@ test("a run notice can be posted again after its event write throws", async () =
 	]);
 });
 
+test("a structured background task starts once from fresh chat without calling a model", async () => {
+	const own = await newWorkspaceScope();
+	const projectId = crypto.randomUUID();
+	await privateTo(own, "u1");
+	await testEnv.DB.batch([
+		fixtureSql(
+			"UPDATE organization_members SET role = 'owner' WHERE organization_id = ? AND descope_user_id = 'u1'",
+			own.organizationId,
+		),
+		projectRow(own.organizationId, {
+			id: projectId,
+			key: "PAGING",
+			name: "Pagination",
+		}),
+	]);
+	const ws = workspace(own);
+	const socket = await openWorkspaceSocket(ws, own);
+	onTestFinished(() => socket.close());
+	const { got, send, frames } = collectFrames(socket);
+	send({ type: "subscribe", conversationId: null, cursor: null });
+	await got({ type: "caught_up" });
+	const turnId = crypto.randomUUID();
+	const task = {
+		type: "send_turn",
+		clientTurnId: turnId,
+		conversationId: null,
+		text: "Text that must not be dispatched",
+		modelId: "not-configured",
+		backgroundTask: {
+			title: "Review pagination",
+			brief: "Identify where pagination stops.",
+			doneWhen: "Name the stop condition.",
+			executor: "codex",
+			projectId,
+			changesCode: false,
+			requiresRepository: true,
+		},
+	};
+	const receipt = {
+		type: "turn.accepted",
+		clientTurnId: turnId,
+		turnId,
+		conversationId: turnId,
+	};
+	send(task);
+	await got(receipt);
+	send(task);
+	await vi.waitFor(() =>
+		expect(frames.filter((frame) => frame.type === "turn.accepted")).toEqual([
+			receipt,
+			receipt,
+		]),
+	);
+	expect(await ws.readSystemPrompts(own)).toEqual([]);
+	const events = await ws.readEvents(own, { conversationId: turnId });
+	const steps = ofType(events, "step.finished");
+	expect(steps).toHaveLength(1);
+	expect(steps[0]).toMatchObject({ tool: "work.startRun", status: "ok" });
+	const { workItemId } = JSON.parse(steps[0]!.result!);
+	expect(
+		(
+			await fixtureSql(
+				"SELECT id, description, work_kind, dispatch_state, acceptance_contract, metadata FROM work_items WHERE source_session_key = ?",
+				`workspace:${own.workspaceId}:${turnId}`,
+			).all()
+		).results,
+	).toEqual([
+		expect.objectContaining({
+			id: workItemId,
+			description: task.backgroundTask.brief,
+			work_kind: "research",
+			dispatch_state: "ready",
+			acceptance_contract: expect.stringContaining(
+				task.backgroundTask.doneWhen,
+			),
+			metadata: expect.stringContaining('"requiresRepository":true'),
+		}),
+	]);
+	await ws.setApprovalMode(own, {
+		conversationId: turnId,
+		userId: "u1",
+		mode: "read_only",
+	});
+	const refused = crypto.randomUUID();
+	send({ ...task, conversationId: turnId, clientTurnId: refused });
+	await got({
+		type: "error",
+		clientTurnId: refused,
+		message: "This chat is in Read only mode",
+	});
+});
+
 test("a builder starts a run in the linked project and its result notice retries once", async () => {
 	const { ws, run, toolScript, finished } = workspaceChat(scope);
 	const start =
@@ -3287,7 +3379,11 @@ test("a builder starts a run in the linked project and its result notice retries
 		now,
 	).run();
 	// The completed run stays succeeded while its separate report retries.
-	await toolScript(start, "The saved heading is # Tedix desktop app.");
+	const lesson = "Verify headings on the rendered page.";
+	await toolScript(
+		start,
+		`The saved heading is # Tedix desktop app.\n\nSuggested lesson: ${lesson}`,
+	);
 	const ended = {
 		kind: "ended" as const,
 		conversationId,
@@ -3335,7 +3431,11 @@ test("a builder starts a run in the linked project and its result notice retries
 	const reportEvents = (await ws.readEvents(scope, { conversationId })).filter(
 		(event) => event.turnId === report!.turnId,
 	);
-	const runReport = { workItemId, title: ended.title };
+	const runReport = {
+		workItemId,
+		title: ended.title,
+		lessonAttemptId: attemptId,
+	};
 	expectMatch(
 		reportEvents,
 		{ type: "turn.started", authorId: "u1", runReport },
@@ -3347,6 +3447,44 @@ test("a builder starts a run in the linked project and its result notice retries
 	);
 	expect((await runs()).results).toEqual(expected);
 	expect(ofType(reportEvents, "assistant.done")).toHaveLength(1);
+	const brief = await ws.readBrief(scope);
+	expect(brief).toMatchObject({
+		approvedKeys: 0,
+		pendingCount: 1,
+		pending: [
+			{ value: { lesson, workItemId }, source: "workspace_run_report" },
+		],
+	});
+	const revisionId = brief.pending[0]!.revisionId;
+	const other = await newWorkspaceScope();
+	expect(
+		await workspace(other).reviewBriefMemory(
+			other,
+			revisionId,
+			"approve",
+			"u1",
+		),
+	).toEqual({ reviewed: false });
+	await run(
+		"What was learned?",
+		'export default async () => "No tools needed."',
+	);
+	expect((await ws.readSystemPrompts(scope)).at(-1)).not.toContain(lesson);
+	expect(
+		await ws.reviewBriefMemory(scope, revisionId, "approve", "u1"),
+	).toEqual({ reviewed: true });
+	expect(await ws.reviewBriefMemory(scope, revisionId, "reject", "u1")).toEqual(
+		{ reviewed: false },
+	);
+	expect(await ws.readBrief(scope)).toMatchObject({
+		approvedKeys: 1,
+		pendingCount: 0,
+	});
+	await run(
+		"What was learned?",
+		'export default async () => "No tools needed."',
+	);
+	expect((await ws.readSystemPrompts(scope)).at(-1)).toContain(lesson);
 	expect(await attempts()).toEqual([
 		expect.objectContaining({
 			id: attemptId,

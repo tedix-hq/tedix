@@ -178,6 +178,24 @@ export function createWorkspaceTurnPolicy(host: WorkspaceTurnPolicyHost) {
 		return { mode: defaultApprovalMode(privateChat, orgDefault), highest };
 	}
 
+	async function explicitRunPolicy(
+		scope: WorkspaceScope,
+		userId: string,
+		conversationId: string,
+	) {
+		const settings = await readSettings(scope, true);
+		const privateChat = await onlyOpenableBy(scope, userId);
+		return {
+			privateChat,
+			machineAccess: settings.machineAccess,
+			mode: capApprovalMode(
+				pickedApprovalMode(conversationId, userId) ??
+					defaultApprovalMode(privateChat, settings.defaultApprovalMode),
+				settings.highestApprovalMode,
+			),
+		};
+	}
+
 	function sendCommandRules(ws: WebSocket, userId: string) {
 		host.control(ws, {
 			type: "command_rules",
@@ -594,6 +612,7 @@ export function createWorkspaceTurnPolicy(host: WorkspaceTurnPolicyHost) {
 	return {
 		pickedApprovalMode,
 		approvalDefaults,
+		explicitRunPolicy,
 		sendCommandRules,
 		setApprovalMode,
 		turnPolicy,

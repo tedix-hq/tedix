@@ -6,9 +6,11 @@ import {
 	OsWorkspaceProjectSchema,
 } from "@tedix/api-contract/schemas/os-workspaces";
 import { canOperateProjectWork } from "@tedix/api-contract/schemas/work-specification-policy";
+import { workspaceOnlyOpenableBy } from "@tedix/api-contract/utils/os-collaborator-graph";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { getMemberAccessByUserId } from "@tedix/db/queries/member-reads";
 import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access";
+import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborators";
 import {
 	getOsWorkspaceProject,
 	listOsWorkspaceLinkedWorkProjects,
@@ -19,7 +21,10 @@ import {
 	getOsWorkspaceSummary,
 	parseOsWorkspaceSummaryPayload,
 } from "@tedix/db/queries/os-workspaces/summaries";
-import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
+import {
+	getProjectByIdForOrganization,
+	listActiveProjectsForOrganization,
+} from "@tedix/db/queries/projects";
 
 import type { OsWorkspaceProjectRow } from "@tedix/db/schema/os-workspaces";
 import { AUTHZ } from "../orpc-authorization";
@@ -62,10 +67,27 @@ const listOfferProjects = authed
 				actorKind: "user",
 			}),
 		]);
+		let projects = links;
+		if (
+			input.forRun &&
+			workspace.visibility === "private" &&
+			workspace.ownerUserId === userId &&
+			operationAllowed(role, "app.chat")
+		) {
+			const { edges, links: shares } = await loadOsWorkspacePermissionRows(db, {
+				...scope,
+				collaborators: false,
+			});
+			if (workspaceOnlyOpenableBy({ userId, workspace, edges, links: shares }))
+				projects = await listActiveProjectsForOrganization(
+					db,
+					scope.organizationId,
+				);
+		}
 		return {
 			hasLinkedProjects: links.length > 0,
 			items: operationAllowed(role, "app.chat")
-				? links
+				? projects
 						.filter((project) =>
 							canOperateProjectWork(member, project, "acceptance"),
 						)

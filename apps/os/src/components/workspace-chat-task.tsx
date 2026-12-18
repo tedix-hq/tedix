@@ -1,5 +1,11 @@
 import { GitBranch } from "@phosphor-icons/react";
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import {
+	StartWorkspaceRunSchema,
+	type StartWorkspaceRun,
+} from "@tedix/api-contract/schemas/workspace-work-chat";
+import { workspaceWorkOfferProjectsQueryOptions } from "@/lib/query-options/workspaces";
 import { Button } from "@/components/kumo/button";
 import {
 	Dialog,
@@ -11,20 +17,39 @@ import { Textarea } from "@/components/kumo/textarea";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import { OperationPicker } from "./work-operations-shared";
 
-const requestPrefix = "Start one separate background agent run on my machine";
-
 export function BackgroundTask({
 	draft,
-	onPrepare,
+	workspaceId,
+	onStart,
 }: {
 	draft: string;
-	onPrepare: (request: string) => void;
+	workspaceId: string;
+	onStart: (task: StartWorkspaceRun) => boolean;
 }) {
 	const [open, setOpen] = useState(false);
 	const [done, setDone] = useState("");
-	const [agent, setAgent] = useState("Auto");
-	const [kind, setKind] = useState("Research");
-	if (draft.startsWith(requestPrefix)) return null;
+	const [agent, setAgent] = useState("any-local");
+	const [kind, setKind] = useState("research");
+	const [project, setProject] = useState<string | null>(null);
+	const projects = useQuery({
+		...workspaceWorkOfferProjectsQueryOptions(workspaceId, true),
+		enabled: open,
+	});
+	const options = (projects.data?.items ?? []).map(({ id, name }) => ({
+		value: id,
+		label: name,
+	}));
+	const projectId =
+		project ?? (options.length === 1 ? options[0]?.value : undefined);
+	const task = StartWorkspaceRunSchema.safeParse({
+		title: draft.trim().split("\n", 1)[0]?.slice(0, 120),
+		brief: draft,
+		doneWhen: done,
+		executor: agent,
+		changesCode: kind === "coding",
+		requiresRepository: kind === "repository",
+		projectId,
+	});
 	return (
 		<>
 			<WithTooltip label="Prepare a background task">
@@ -44,8 +69,8 @@ export function BackgroundTask({
 						<DialogTitle>Background task</DialogTitle>
 					</DialogHeader>
 					<p className="text-sm text-kumo-subtle">
-						Ask your agent to start a separate run. Name the project in your
-						brief. Questions and results come back to this chat.
+						Start a separate run with this brief and completion criteria.
+						Questions and results come back to this chat.
 					</p>
 					<div className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-kumo-tint p-3 text-sm">
 						{draft}
@@ -62,44 +87,53 @@ export function BackgroundTask({
 					<div className="flex flex-wrap gap-2">
 						<OperationPicker
 							label="Task type"
-							options={["Research", "Code changes"].map((value) => ({
-								value,
-								label: value,
-							}))}
+							options={[
+								{ value: "research", label: "Research" },
+								{ value: "repository", label: "Research in repository" },
+								{ value: "coding", label: "Code changes" },
+							]}
 							value={kind}
 							onSelect={setKind}
 						/>
 						<OperationPicker
 							label="Agent"
-							options={["Auto", "Codex", "Claude Code"].map((value) => ({
-								value,
-								label: value,
-							}))}
+							options={[
+								{ value: "any-local", label: "Auto" },
+								{ value: "codex", label: "Codex" },
+								{ value: "claude-code", label: "Claude Code" },
+							]}
 							value={agent}
 							onSelect={setAgent}
 						/>
 					</div>
+					{options.length ? (
+						<OperationPicker
+							label="Project"
+							options={options}
+							value={projectId ?? ""}
+							onSelect={setProject}
+						/>
+					) : projects.isError ? (
+						<Button type="button" onClick={() => void projects.refetch()}>
+							Retry loading projects
+						</Button>
+					) : (
+						<p role="status">
+							{projects.isPending
+								? "Loading projects…"
+								: "You do not have a project where you can start a task from this workspace."}
+						</p>
+					)}
 					<Button
 						type="button"
 						disabled={
-							!done.trim() || !draft.trim() || draft.trim().length > 10000
+							!task.success || !options.some(({ value }) => value === projectId)
 						}
 						onClick={() => {
-							onPrepare(
-								[
-									`${requestPrefix} (${agent === "Auto" ? "automatic routing" : agent}). ${kind === "Research" ? "Research only; do not change files." : "Implement and verify the code changes."}`,
-									"Pass only this brief and completion criteria, not the conversation history. Ask if the project is unclear. Return the task link here.",
-									`Brief: ${draft.trim()}`,
-									`Done when: ${done.trim()}`,
-								].join("\n\n"),
-							);
-							setOpen(false);
-							setDone("");
-							setKind("Research");
-							setAgent("Auto");
+							if (task.success && onStart(task.data)) setOpen(false);
 						}}
 					>
-						Review in chat
+						Start background task
 					</Button>
 					{draft.trim().length > 10000 ? (
 						<p role="alert">Shorten the brief to 10,000 characters.</p>

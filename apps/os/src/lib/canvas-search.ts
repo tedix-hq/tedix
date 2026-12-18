@@ -184,6 +184,7 @@ export function canvasDocsSearchValue(
 export type ChatSearch = {
 	/** Durable Home conversation open on `/chat`; absent = the new-thread state. */
 	conversation?: string;
+	workspace?: string;
 	details?: string;
 	branch?: string;
 };
@@ -215,9 +216,11 @@ export function validateChatSearch(
 			? search.conversation
 			: undefined);
 	const details = optionalRunIdSearchParam(search.details);
+	const workspace = optionalUuidSearchParam(search.workspace);
 	const branch = details ? optionalRunIdSearchParam(search.branch) : undefined;
 	return {
 		...(conversation ? { conversation } : {}),
+		...(workspace ? { workspace } : {}),
 		...(details ? { details } : {}),
 		...(branch ? { branch } : {}),
 	};

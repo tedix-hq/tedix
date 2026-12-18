@@ -1,5 +1,6 @@
 import type { WorkspaceChatAttachmentInput } from "@tedix/api-contract/schemas/workspace-files";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
+import type { StartWorkspaceRun } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { WorkspaceModelEnv } from "./model-support";
 
 /** Bindings this worker runs with; `worker-configuration.d.ts` is the generated truth. */
@@ -42,6 +43,7 @@ export interface TurnRequest {
 	modelId?: string;
 	attachments?: WorkspaceChatAttachmentInput[];
 	focus?: WorkspaceChatFocus;
+	backgroundTask?: StartWorkspaceRun;
 	/** Run as this tedi: its persona and recall come from its own object. */
 	tediId?: string;
 	/**
@@ -66,4 +68,5 @@ export interface TurnRequest {
 export interface AgentRunRef {
 	workItemId: string;
 	title: string;
+	lessonAttemptId?: string;
 }

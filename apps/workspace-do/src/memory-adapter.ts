@@ -1,4 +1,10 @@
 import { hashValue } from "@tedix/agent-governance/hash";
+import {
+	AREA_BRIEF_KEY,
+	AREA_LESSON_PREFIX,
+	type WorkspaceBrief,
+} from "@tedix/api-contract/schemas/memory-revision";
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type {
 	Actor,
 	MemoryAdapter,
@@ -32,10 +38,20 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 		storage.run(MEMORY_SCHEMA);
 	}
 
+	private append(
+		input: MemoryWriteInput,
+		rolledBackFrom?: string,
+	): Promise<MemoryRevision>;
+	private append(
+		input: MemoryWriteInput,
+		rolledBackFrom: undefined,
+		onlyFirst: true,
+	): Promise<MemoryRevision | null>;
 	private async append(
 		input: MemoryWriteInput,
 		rolledBackFrom?: string,
-	): Promise<MemoryRevision> {
+		onlyFirst?: boolean,
+	): Promise<MemoryRevision | null> {
 		if (typeof input.key !== "string" || !input.key.trim())
 			throw new Error("Memory key must be nonempty");
 		// Snapshot before hashing: a caller cannot change the persisted value during the await.
@@ -47,6 +63,7 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 			"SELECT COALESCE(MAX(revision), 0) AS revision FROM workspace_memory_revisions WHERE key = ?",
 			snapshot.key,
 		);
+		if (onlyFirst && head?.revision) return null;
 		const revision: MemoryRevision = {
 			...snapshot,
 			revisionId: crypto.randomUUID(),
@@ -90,6 +107,70 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 
 	write(input: MemoryWriteInput): Promise<MemoryRevision> {
 		return this.append(input);
+	}
+
+	writeFirstProposal(input: Omit<MemoryWriteInput, "review">) {
+		return this.append({ ...input, review: "pending" }, undefined, true);
+	}
+
+	async brief(): Promise<WorkspaceBrief> {
+		const [counts] = this.storage.exec<{ approvedKeys: number }>(
+			"SELECT COUNT(DISTINCT key) AS approvedKeys FROM workspace_memory_revisions WHERE review = 'approved'",
+		);
+		const pending = this.storage.exec<RevisionRow & { total: number }>(
+			`SELECT record, COUNT(*) OVER () AS total
+			FROM workspace_memory_revisions AS candidate
+			WHERE review = 'pending' AND (key = ? OR substr(key, 1, length(?)) = ?)
+				AND NOT EXISTS (
+					SELECT 1 FROM workspace_memory_revisions AS newer
+					WHERE newer.key = candidate.key AND newer.revision > candidate.revision
+				)
+			ORDER BY (key = ?) DESC, json_extract(record, '$.writtenAt') DESC, key
+			LIMIT 20`,
+			AREA_BRIEF_KEY,
+			AREA_LESSON_PREFIX,
+			AREA_LESSON_PREFIX,
+			AREA_BRIEF_KEY,
+		);
+		const project = (revision: MemoryRevision) => ({
+			key: revision.key,
+			revisionId: revision.revisionId,
+			revision: revision.revision,
+			value: revision.value as JsonValue,
+			writtenAt: revision.writtenAt,
+			reviewedAt: revision.reviewedAt,
+			source: revision.provenance.source.surface,
+		});
+		const approved = (await this.read(AREA_BRIEF_KEY))?.approved;
+		return {
+			approvedBrief: approved ? project(approved) : null,
+			approvedKeys: counts?.approvedKeys ?? 0,
+			pendingCount: pending[0]?.total ?? 0,
+			pending: pending.map((row) => project(JSON.parse(row.record))),
+		};
+	}
+
+	async reviewBrief(
+		revisionId: string,
+		decision: "approve" | "reject",
+		reviewer: Actor,
+	) {
+		const [row] = this.storage.exec<{ key: string }>(
+			`SELECT key FROM workspace_memory_revisions AS candidate
+			WHERE revision_id = ? AND review = 'pending'
+				AND NOT EXISTS (
+					SELECT 1 FROM workspace_memory_revisions AS newer
+					WHERE newer.key = candidate.key AND newer.revision > candidate.revision
+				)`,
+			revisionId,
+		);
+		if (
+			!row ||
+			(row.key !== AREA_BRIEF_KEY && !row.key.startsWith(AREA_LESSON_PREFIX))
+		)
+			return { reviewed: false };
+		await this.review(revisionId, decision, reviewer);
+		return { reviewed: true };
 	}
 
 	async read(key: string): Promise<MemoryEntry | null> {

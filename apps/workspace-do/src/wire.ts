@@ -2,6 +2,7 @@ import type { WorkspaceCommandRule } from "@tedix/api-contract/schemas/workspace
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import type {
 	ConversationWorkCard,
+	StartWorkspaceRun,
 	TrackWorkDraft,
 } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
@@ -104,7 +105,8 @@ export type WireEventBody =
 			 */
 			handedFrom?: { tediId: string | null };
 			/** The run this turn reports on; the run started it, not the person. */
-			runReport?: { workItemId: string; title: string };
+			runReport?: import("./env").AgentRunRef;
+			backgroundTask?: true;
 	  }
 	| ({
 			/**
@@ -510,6 +512,7 @@ export type ClientFrame =
 			modelId?: string;
 			attachments?: WorkspaceChatAttachmentInput[];
 			focus?: WorkspaceChatFocus;
+			backgroundTask?: StartWorkspaceRun;
 			/** The workspace app the person asked from. */
 			fromAppId?: string;
 	  }

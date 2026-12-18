@@ -1,4 +1,5 @@
 import type { WorkspaceFileUndo } from "@tedix/api-contract/schemas/workspace-file-action";
+import type { WorkspaceBrief } from "@tedix/api-contract/schemas/memory-revision";
 import { osAgentBrowserChatProcedures } from "./os-agent-browser-chat";
 import { osWorkspaceChatTurnProcedures } from "./os-workspace-chat-turn";
 import { readWorkApps } from "../../services/work-apps";
@@ -160,6 +161,77 @@ const workspacesExportMemory = authed
 		});
 	});
 
+async function briefAccess(context: BaseContext, workspaceId: string) {
+	if (
+		context.authType !== "user" ||
+		context.browserAgentSeat ||
+		context.externalAgentPrincipalId
+	)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Workspace brief requires a signed-in person.",
+		);
+	const { workspace, callerId } = await requireWorkspaceCollaboratorAccess(
+		context,
+		workspaceId,
+		"app.chat",
+	);
+	const organizationId = requireOrgId(context);
+	if (workspace.organizationId !== organizationId)
+		throw createError(ErrorCodes.FORBIDDEN, "Workspace not in organization.");
+	const scope = { organizationId, workspaceId: workspace.id };
+	const runtime = (
+		context.env as unknown as {
+			WORKSPACE_RUNTIME?: {
+				readBrief(scope: {
+					organizationId: string;
+					workspaceId: string;
+				}): Promise<WorkspaceBrief>;
+				reviewBriefMemory(
+					scope: { organizationId: string; workspaceId: string },
+					revisionId: string,
+					decision: "approve" | "reject",
+					userId: string,
+				): Promise<{ reviewed: boolean }>;
+			};
+		}
+	).WORKSPACE_RUNTIME;
+	if (!runtime)
+		throw createError(
+			ErrorCodes.SERVICE_UNAVAILABLE,
+			"Workspace runtime unavailable.",
+		);
+	return { runtime, scope, callerId };
+}
+
+const readBrief = authed
+	.use(AUTHZ.osRead)
+	.workspaces.readBrief.handler(async ({ context, input }) => {
+		const { runtime, scope } = await briefAccess(context, input.workspaceId);
+		return runtime.readBrief(scope);
+	});
+
+const reviewBriefMemory = authorOs.workspaces.reviewBriefMemory.handler(
+	async ({ context, input }) => {
+		const { runtime, scope, callerId } = await briefAccess(
+			context,
+			input.workspaceId,
+		);
+		const result = await runtime.reviewBriefMemory(
+			scope,
+			input.revisionId,
+			input.decision,
+			callerId,
+		);
+		if (!result.reviewed)
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"This revision is no longer awaiting review.",
+			);
+		return result;
+	},
+);
+
 const undoFileAction = authorOs.workspaces.undoFileAction.handler(
 	async ({ input, context }) => {
 		const userId = context.authType === "user" ? context.user?.sub : undefined;
@@ -255,6 +327,8 @@ export const osWorkspacesContractRouter = osWorkspacesOs.router({
 		...workspaceActivity.osWorkspaceActivityProcedures,
 		changeRecords: workspacesChangeRecords,
 		exportMemory: workspacesExportMemory,
+		readBrief,
+		reviewBriefMemory,
 		undoFileAction,
 		conversationCharges: workspaceConversationCharges,
 		previewBlueprintUpgrade: workspacesPreviewBlueprintUpgrade,

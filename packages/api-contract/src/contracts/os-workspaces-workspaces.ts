@@ -6,7 +6,11 @@ import {
 	OsWorkspaceMemoryExportInputSchema,
 	OsWorkspaceChangeRecordsExportSchema,
 } from "../schemas/os-workspace-change-records";
-import { MemoryExportBundleSchema } from "../schemas/memory-revision";
+import {
+	MemoryExportBundleSchema,
+	WorkspaceBriefSchema,
+	WorkspaceMemoryDecisionSchema,
+} from "../schemas/memory-revision";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { AcknowledgeDependentsSchema } from "../schemas/common";
@@ -149,6 +153,24 @@ export const workspacesContract = oc.router({
 		})
 		.input(OsWorkspaceMemoryExportInputSchema)
 		.output(MemoryExportBundleSchema),
+	readBrief: oc
+		.route({
+			method: "GET",
+			path: "/workspaces/{workspaceId}/brief",
+			summary: "Read approved workspace context and pending decisions",
+			mcp: { hidden: true },
+		})
+		.input(workspaceIdInput.strict())
+		.output(WorkspaceBriefSchema),
+	reviewBriefMemory: oc
+		.route({
+			method: "POST",
+			path: "/workspaces/{workspaceId}/brief/review",
+			summary: "Approve or reject a workspace brief or lesson revision",
+			mcp: { hidden: true },
+		})
+		.input(WorkspaceMemoryDecisionSchema)
+		.output(z.object({ reviewed: z.boolean() })),
 	undoFileAction: oc
 		.route({
 			method: "POST",

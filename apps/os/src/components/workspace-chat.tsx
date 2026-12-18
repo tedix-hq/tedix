@@ -52,6 +52,7 @@ import { WorkspaceChatDropZone } from "@/components/workspace-chat-attach";
 import { WorkspaceChatBrief } from "./workspace-chat-brief";
 import { toast } from "@/components/kumo/toast";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
+import type { StartWorkspaceRun } from "@tedix/api-contract/schemas/workspace-work-chat";
 import { modelCatalogQueryOptions } from "@/lib/query-options/tedis";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { removeRecentWorkspaceChat } from "@/lib/recent-workspace-chats-cache";
@@ -450,6 +451,7 @@ export function WorkspaceChat({
 			retryOfTurnId?: string,
 			files?: PendingChatFile[],
 			focus?: WorkspaceChatFocus,
+			backgroundTask?: StartWorkspaceRun,
 		) => {
 			const trimmed =
 				text.trim() || (attachments?.length ? ATTACHMENT_ONLY_TEXT : "");
@@ -457,9 +459,13 @@ export function WorkspaceChat({
 			notePost(trimmed);
 			return client.sendTurn({
 				text: trimmed,
-				...(retryOfTurnId ? { retryOfTurnId } : {}),
-				...answererFields(pinnedTediId, tediId),
-				...(sentModelId ? { modelId: sentModelId } : {}),
+				...(backgroundTask
+					? { backgroundTask }
+					: {
+							...(retryOfTurnId ? { retryOfTurnId } : {}),
+							...answererFields(pinnedTediId, tediId),
+							...(sentModelId ? { modelId: sentModelId } : {}),
+						}),
 				...(attachments?.length ? { attachments } : {}),
 				...(files?.length ? { pendingFiles: files } : {}),
 				...(focus ? { focus } : {}),
@@ -595,15 +601,19 @@ export function WorkspaceChat({
 					newDraftScope={newDraftScope}
 					placeholder={placeholder}
 					label={composerLabel}
-					onSend={(text, attachments, tediId, files, focus) => {
+					onSend={(text, attachments, tediId, files, focus, backgroundTask) => {
 						if (viewOnly || chatOff) return undefined;
 						onSelectConversation(null);
 						notePost(text);
 						return client?.sendTurn({
 							text,
 							newConversation: true,
-							...answererFields(pinnedTediId, tediId),
-							...(sentModelId ? { modelId: sentModelId } : {}),
+							...(backgroundTask
+								? { backgroundTask }
+								: {
+										...answererFields(pinnedTediId, tediId),
+										...(sentModelId ? { modelId: sentModelId } : {}),
+									}),
 							...(attachments?.length ? { attachments } : {}),
 							...(files?.length ? { pendingFiles: files } : {}),
 							...(focus ? { focus } : {}),
@@ -666,6 +676,7 @@ export function WorkspaceChat({
 				<ConnectionChip client={client} connection={connection} />
 				<WorkspaceChatBrief
 					key={JSON.stringify([workspaceId, conversationId])}
+					workspaceId={workspaceId}
 					state={state}
 					conversationId={conversationId}
 					select={onSelectConversation}
@@ -680,7 +691,7 @@ export function WorkspaceChat({
 							? send
 							: undefined
 					}
-					canWrite={state.approvalMode?.mode !== "read_only"}
+					canWrite={!viewOnly && state.approvalMode?.mode !== "read_only"}
 				/>
 				{!embedded && conversationId && changeConversation ? (
 					<DropdownMenu>
@@ -920,7 +931,7 @@ export function WorkspaceChat({
 				newDraftScope={newDraftScope}
 				placeholder={placeholder}
 				label={composerLabel}
-				onSend={(text, attachments, tediId, files, focus) => {
+				onSend={(text, attachments, tediId, files, focus, backgroundTask) => {
 					const editing = editingTurnId.current;
 					const lastTurn = state.turns.at(-1)?.turnId;
 					const id = send(
@@ -930,6 +941,7 @@ export function WorkspaceChat({
 						editing && editing === lastTurn ? editing : undefined,
 						files,
 						focus,
+						backgroundTask,
 					);
 					if (id) editingTurnId.current = null;
 					return id;
