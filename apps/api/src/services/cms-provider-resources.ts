@@ -1,4 +1,5 @@
 import { SiteThemeCandidateSchema } from "@tedix/api-contract/schemas/site-theme-candidate";
+import { asRecord, isRecord } from "@tedix/api-contract/utils/is-record";
 import type * as z from "zod";
 export type CmsProviderResourceState = "present" | "missing" | "unknown";
 
@@ -98,6 +99,25 @@ export interface CmsDeletedDataRecovery {
 	storageState: "present" | "missing";
 }
 
+async function readCmsRuntimeReply(response: Response) {
+	const data = asRecord(await response.json().catch(() => null));
+	if (!response.ok || data?.ok !== true)
+		throw cmsRuntimeError(response, data?.error);
+	return data;
+}
+
+function cmsRuntimeError(response: Response, error: unknown) {
+	return new Error(
+		typeof error === "string"
+			? error
+			: `CMS runtime returned ${response.status}`,
+	);
+}
+
+function isTableCounts(value: unknown): value is Record<string, number> {
+	return isRecord(value) && Object.values(value).every(Number.isFinite);
+}
+
 /** Ask the CMS runtime to rewind a deprovisioned site's emptied database. */
 export async function recoverDeletedCmsData(
 	env: CmsResourceEnv,
@@ -115,19 +135,13 @@ export async function recoverDeletedCmsData(
 			},
 		),
 	);
-	const data = (await response
-		.json()
-		.catch(() => ({}))) as Partial<CmsDeletedDataRecovery> & {
-		ok?: boolean;
-		error?: string;
-	};
+	const data = await readCmsRuntimeReply(response);
 	if (
-		!response.ok ||
-		!data.ok ||
+		typeof data.restoredTo !== "string" ||
 		!data.restoredTo ||
 		(data.storageState !== "present" && data.storageState !== "missing")
 	)
-		throw new Error(data.error ?? `CMS runtime returned ${response.status}`);
+		throw cmsRuntimeError(response, data.error);
 	return { restoredTo: data.restoredTo, storageState: data.storageState };
 }
 
@@ -156,13 +170,13 @@ export async function readCmsContentRows(
 			},
 		}),
 	);
-	const data = (await response.json().catch(() => ({}))) as {
-		ok?: boolean;
-		error?: string;
-		tables?: Record<string, number>;
-		rows?: Record<string, unknown>[];
-	};
-	if (!response.ok || !data.ok)
-		throw new Error(data.error ?? `CMS runtime returned ${response.status}`);
-	return { tables: data.tables, rows: data.rows };
+	const data = await readCmsRuntimeReply(response);
+	const { tables, rows } = data;
+	if (
+		((!page || tables !== undefined) && !isTableCounts(tables)) ||
+		((page || rows !== undefined) &&
+			!(Array.isArray(rows) && rows.every(isRecord)))
+	)
+		throw cmsRuntimeError(response, data.error);
+	return { tables, rows };
 }
