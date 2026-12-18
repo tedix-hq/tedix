@@ -38,7 +38,7 @@ function OriginalSource({
 	return (
 		<div className="space-y-1">
 			{source.data.content ? (
-				<pre className="max-h-96 overflow-auto whitespace-pre-wrap break-all rounded border p-2 font-mono text-xs">
+				<pre className="max-h-96 overflow-auto whitespace-pre-wrap break-all rounded border p-2 font-mono type-tedix-caption">
 					{source.data.content}
 				</pre>
 			) : (

@@ -101,7 +101,10 @@ export function StatusBadge({ status }: { status: ProviderStatus }) {
 				{status.detail}
 			</span>
 			{status.checkedAt && (
-				<time dateTime={status.checkedAt} className="text-xs text-kumo-subtle">
+				<time
+					dateTime={status.checkedAt}
+					className="text-kumo-subtle type-tedix-caption"
+				>
 					Checked {absoluteTime(status.checkedAt)}
 				</time>
 			)}

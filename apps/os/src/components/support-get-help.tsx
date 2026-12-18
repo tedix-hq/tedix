@@ -246,7 +246,7 @@ export function SupportGetHelp({ organization }: { organization: string }) {
 							</div>
 							{preview ? (
 								<>
-									<pre className="whitespace-pre-wrap break-words text-sm">
+									<pre className="whitespace-pre-wrap break-words type-tedix-body">
 										{JSON.stringify(preview, null, 2)}
 									</pre>
 									<Checkbox

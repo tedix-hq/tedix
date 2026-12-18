@@ -102,7 +102,7 @@ export function WorkModelPinsSection({
 								<TableRow key={`${pin.workItemId}:${pin.executor}`}>
 									<TableCell>
 										{workTitles.get(pin.workItemId) ?? (
-											<span className="font-mono text-xs">
+											<span className="font-mono type-tedix-caption">
 												{pin.workItemId}
 											</span>
 										)}
