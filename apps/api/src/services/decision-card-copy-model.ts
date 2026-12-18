@@ -84,10 +84,13 @@ export async function runDecisionCardCopyModel(
 		callTimeout = AbortSignal.timeout(remaining);
 		const languageModel = selected.model;
 		const abortSignal = callTimeout;
+		// Workers AI reasoning models default to maximum effort; card copy
+		// needs little, and full effort ran past the face's time budget.
+		const lowReasoning = source === "decision_card_copy";
 		const generate = (retry: boolean) =>
 			tracedAi.generateText({
 				// A reasoning model can spend its whole output budget thinking and
-				// leave no answer text; the retry gives it more room and less thinking.
+				// leave no answer text; the retry gives it more room and low reasoning.
 				maxOutputTokens: retry ? options.maxTokens * 2 : options.maxTokens,
 				maxRetries: 0,
 				instructions: options.system,
@@ -98,7 +101,7 @@ export async function runDecisionCardCopyModel(
 				model: languageModel,
 				prompt,
 				abortSignal,
-				...(retry
+				...(retry || lowReasoning
 					? { providerOptions: { workersAi: { reasoningEffort: "low" } } }
 					: {}),
 			});

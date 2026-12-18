@@ -388,7 +388,8 @@ export async function generateDecisionCard(
 	const compact = options?.compactPrompt && !filing;
 	const deadline = Date.now() + Math.min(options?.timeoutMs ?? 12000, 20000);
 	for (let attempt = 0; attempt < (options?.skipRepair ? 1 : 2); attempt++) {
-		const timeoutMs = Math.min(10000, deadline - Date.now());
+		// A timed-out draft ends generation, so a first draft may use the whole budget.
+		const timeoutMs = deadline - Date.now();
 		if (timeoutMs <= 0) {
 			onFailure?.("model_timeout:budget");
 			return null;

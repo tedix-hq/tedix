@@ -23,7 +23,7 @@ const options = (onFailure?: (reason: string) => void) => ({
 });
 
 describe("runDecisionCardCopyModel", () => {
-	it("retries once with a larger budget and low reasoning when the answer is empty", async () => {
+	it("asks for low reasoning and retries once with a larger budget when the answer is empty", async () => {
 		mocks.generateText
 			.mockResolvedValueOnce({ text: "" })
 			.mockResolvedValueOnce({ text: "copy" });
@@ -32,6 +32,10 @@ describe("runDecisionCardCopyModel", () => {
 			runDecisionCardCopyModel({ env: {} } as never, "src", options(onFailure)),
 		).resolves.toBe("copy");
 		expect(mocks.generateText).toHaveBeenCalledTimes(2);
+		expect(mocks.generateText.mock.calls[0]![0]).toMatchObject({
+			maxOutputTokens: 900,
+			providerOptions: { workersAi: { reasoningEffort: "low" } },
+		});
 		expect(mocks.generateText.mock.calls[1]![0]).toMatchObject({
 			maxOutputTokens: 1800,
 			providerOptions: { workersAi: { reasoningEffort: "low" } },
