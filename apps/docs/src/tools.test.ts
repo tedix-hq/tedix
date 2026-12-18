@@ -22,7 +22,8 @@ vi.mock("./authoring", async (importOriginal) => ({
 	getDocsFile: mocks.getDocsFile,
 }));
 import { READ_OBSERVATION_META_KEY } from "@tedix/mcp-shared/read-observation-receipt";
-import { buildDocsMcpServer, type DocsToolContext } from "./tools";
+import type { DocsToolContext } from "./tool-context";
+import { buildDocsMcpServer } from "./tools";
 
 const site = {
 	id: "00000000-0000-4000-8000-000000000002",
