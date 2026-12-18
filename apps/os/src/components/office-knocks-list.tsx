@@ -73,8 +73,6 @@ export function Knocks({ since }: { since: string }) {
 	const failures = [
 		{ resource: "requests", query: knocks },
 		{ resource: "requests waiting for you", query: urgent },
-		{ resource: "drafting tedis", query: tedis },
-		...details.map((query) => ({ resource: "a request's reply", query })),
 	].filter(({ query }) => query.isError);
 	if (failures.length)
 		return (
@@ -90,12 +88,7 @@ export function Knocks({ since }: { since: string }) {
 				))}
 			</>
 		);
-	if (
-		knocks.isPending ||
-		urgent.isPending ||
-		tedis.isPending ||
-		details.some((query) => query.isPending)
-	)
+	if (knocks.isPending || urgent.isPending)
 		return (
 			<div role="status" aria-busy="true" aria-label="Loading requests">
 				<ListSkeleton />
@@ -215,6 +208,35 @@ export function Knocks({ since }: { since: string }) {
 						</SectionDescription>
 					</SectionHeading>
 				</SectionHeader>
+				{tedis.isError && (
+					<LoadError
+						title="Couldn't load tedi names"
+						error={tedis.error}
+						onRetry={tedis.refetch}
+						retrying={tedis.isFetching}
+					/>
+				)}
+				{rows.map(({ request }, index) => {
+					const detail = details[index];
+					if (!detail?.isError) return null;
+					return (
+						<LoadError
+							key={request.id}
+							title="Couldn't load a request's reply"
+							help={
+								<Link
+									variant="record"
+									href={`/work/interactions/${request.id}`}
+								>
+									{officeAsk(request)}
+								</Link>
+							}
+							error={detail.error}
+							onRetry={detail.refetch}
+							retrying={detail.isFetching}
+						/>
+					);
+				})}
 				{byTedi.size ? (
 					<div className="grid gap-3">
 						{[...byTedi].map(([tedi, list]) => (
