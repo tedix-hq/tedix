@@ -10,12 +10,11 @@ import {
 	buildToolSummaries,
 	buildSecurityPosture,
 } from "./activity-hydration";
+import { markMcpTraceEvidence, traceEvidenceFallback } from "./trace-evidence";
 import {
-	traceEvidenceFallback,
-	markMcpTraceEvidence,
 	buildTraceEvidenceCoverage,
 	buildTraceFreshnessCoverage,
-} from "./trace-evidence";
+} from "./trace-evidence-coverage";
 
 function reviewGroupKey(item: ActivityItem): string {
 	if (item.traceId) return `trace:${item.traceId}`;

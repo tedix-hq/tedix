@@ -4,9 +4,11 @@ import {
 	buildTraceEvidenceSummary,
 	applyDurableCognitionEvidence,
 	applyCloudflareTraceEvidence,
+} from "./trace-evidence";
+import {
 	buildTraceEvidenceCoverage,
 	buildTraceFreshnessCoverage,
-} from "./trace-evidence";
+} from "./trace-evidence-coverage";
 
 function emptyCognitionEvidence() {
 	return {

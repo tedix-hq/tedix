@@ -25,7 +25,7 @@ import { AUTHZ } from "../orpc-authorization";
 import { authedAnalyticsOs } from "./analytics/implementer";
 import { hydrateActivityRows } from "./analytics/activity-hydration";
 import { buildHumanActivityReview } from "./analytics/human-activity-review";
-import { loadTraceEvidenceSummaries } from "./analytics/trace-evidence";
+import { loadTraceEvidenceSummaries } from "./analytics/trace-evidence-loader";
 
 /**
  * Contract-based getExecutionDrilldown procedure implementation
