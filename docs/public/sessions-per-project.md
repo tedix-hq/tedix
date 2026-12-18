@@ -58,8 +58,8 @@ Enable the hook with `TEDIX_AGENT_STATUS=1` or `"enabled": true` in
 `~/.tedix/agent-status.json`. Bind the checkout with
 `tedix setup agents context bind` and select an item with
 `tedix setup agents context select <id>`; the [CLI reference](./cli.md) covers both.
-Binding is correlation, not execution authority: a bound session still needs
-an admitted Attempt before it may change a Work Item.
+Binding links the session to a project. The session still needs an admitted
+run before it can change a Work Item.
 
 ## Where Tedix OS shows it
 
@@ -67,7 +67,7 @@ an admitted Attempt before it may change a Work Item.
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Work → In progress                    | What agents and people are working on now, grouped into Working, Waiting for you, Ready to start, Cannot start yet (with the reason) and Stuck, with the latest updates below. Opening Work lands here when nothing needs you. |
 | Work → Planned → Goals                | Projects grouped into buckets, each card with its brief line and next item. A "Needs you" strip lists open questions in your inbox and approvals you can decide.                                                               |
-| Project page                          | The project's **Brief** (its description, verbatim) and **Contributors**: every session that reported into the project or held an Attempt on its Work Items, active first, with state, current item and Attempt count.         |
+| Project page                          | The project's **Brief** and **Contributors**: sessions that reported activity in the project or had an admitted run on a Work Item. Shows their state, current item and number of runs, with active sessions first.            |
 | Files → Apps → Agents                 | Your sessions grouped by project, most urgent project first. Sessions with no binding sit under "No project".                                                                                                                  |
 | Work → Needs you                      | The questions and handoffs those sessions raised, with their answers.                                                                                                                                                          |
 | Files → Apps → Office → Your requests | Your private requests, promises and open loops across your local sessions, with status and evidence.                                                                                                                           |
@@ -86,7 +86,7 @@ Decisions. That returns `needsYou: null`, which the saved document should render
 Independent local sessions register with `tedix session start "<title>"
 --project <project-id>` after bootstrapping their own agent identity. Registration
 uses ordinary Work admission and a bounded heartbeat; `session done` or `session fail`
-settles that same session's Attempt. A host's subagents share its Attempt.
+ends that session's run. A host's subagents share the same run.
 Transcript-reported sessions without registration appear as unconfirmed activity,
 not as admitted or running sessions.
 
@@ -189,11 +189,11 @@ bucket, fall under "Other". Placeholder briefs read as empty.
 
 - Only sessions on machines with the CLI hooks installed report. Claude chat
   and the ChatGPT desktop app have no local hooks, so they do not appear as
-  contributors unless they hold an Attempt.
+  contributors unless they have an admitted run.
 - Contributors list sessions, not people. A session key is
   `<harness>:<host session id>`.
 - Idle, and ended after 12 silent hours, are derived from age when read; nothing is swept.
-  On a project page, a contributor with no report or Attempt heartbeat for 24
+  On a project page, a contributor with no activity report or run heartbeat for 24
   hours reads as ended, whatever it last reported.
 
 Related: [Factories, Workspaces and Projects](./factories-workspaces-projects.md),

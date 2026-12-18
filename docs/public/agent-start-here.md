@@ -97,8 +97,8 @@ in Tedix OS. Select one Work Item with `tedix setup agents context select <id>`.
 `tedix work context <id> --json` returns the item with its project's name and
 brief, so a fresh session can read what the project is for before it starts.
 
-Binding is correlation, not authority. A bound session still needs an admitted
-Attempt before it may change a Work Item.
+Binding links the session to a project. The session still needs an admitted
+run before it can change a Work Item.
 
 Without a checkout or local hooks, keep the organization, project and Work IDs
 in the host's task context and read them explicitly each turn. Do not assume
@@ -115,13 +115,13 @@ result. The flow, with the CLI verbs:
    have a title, or `tedix work list --disposition proposed` for what awaits
    the owner. Show at most three candidates; never execute a proposed item.
 2. Check `tedix work readiness <id>`; it is a snapshot, not a grant.
-3. `tedix work start <id>` under a verified executor identity opens your
-   Attempt. `tedix work heartbeat <id>` keeps the lease during long runs.
+3. `tedix work start <id>` under a verified executor identity starts your
+   run. `tedix work heartbeat <id>` keeps the lease during long runs.
 4. Do the work in a worktree. Put evidence on the item with
    `tedix work comment <id>` as you go.
 5. `tedix work settle <id> --outcome succeeded --commit <full sha>` records
    your report. The owner or steward completes the item (`tedix work complete
-   <id>`); you may complete it yourself only when your own Attempt settled
+   <id>`); you may complete it yourself only when your own run ended with
    `succeeded` and the Work is not a credentials, money or external-message
    action. See [How work is organized](./how-work-is-organized.md#who-completes-a-work-item).
 
@@ -138,7 +138,7 @@ host's session if the shell also inherits a parent's session variables. In an MC
 host, discover `start_external_agent_session_for_host` and pass its returned
 session ID as `agentSessionId` on subsequent Code Mode calls. That session is
 owner-asserted and cannot independently review its owner's work. None of these paths
-authorizes adopting another agent's running Attempt.
+lets you take over another agent's active run.
 
 Cloud git access is separate from Tedix access. Follow the repository's tests,
 commit trailers and push gates. For this repository, use `Work-Item` and
