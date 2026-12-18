@@ -143,7 +143,7 @@ it.each([
 	},
 );
 
-it("sends the original request to the person chosen on its card", async () => {
+it("shows request wording on a failed send and lets the person retry", async () => {
 	client = new QueryClient({
 		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
 	});
@@ -165,13 +165,15 @@ it("sends the original request to the person chosen on its card", async () => {
 		ownershipRecipients: [{ id: "admin", label: "Avery Admin" }],
 		responses: { data: [], nextCursor: null, hasMore: false },
 	});
-	routeOwnershipRequest.mockResolvedValue({
-		...request,
-		version: 4,
-		requestedFromType: "user",
-		requestedFromId: "admin",
-		metadata: { ownershipRoute: { recipientName: "Avery Admin" } },
-	});
+	routeOwnershipRequest
+		.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+		.mockResolvedValueOnce({
+			...request,
+			version: 4,
+			requestedFromType: "user",
+			requestedFromId: "admin",
+			metadata: { ownershipRoute: { recipientName: "Avery Admin" } },
+		});
 	await act(async () =>
 		root.render(
 			<QueryClientProvider client={client}>
@@ -187,11 +189,16 @@ it("sends the original request to the person chosen on its card", async () => {
 			.find((option) => option.textContent === "Avery Admin")!
 			.click(),
 	);
-	await act(async () =>
-		[...host.querySelectorAll("button")]
-			.find((button) => button.textContent === "Send request")!
-			.click(),
+	const sendButton = [...host.querySelectorAll("button")].find(
+		(button) => button.textContent === "Send request",
+	)!;
+	await act(async () => sendButton.click());
+	await vi.waitFor(() =>
+		expect(host.querySelector('[role="alert"]')?.textContent).toBe(
+			"The request could not be sent. Try again.",
+		),
 	);
+	await act(async () => sendButton.click());
 	await vi.waitFor(() => {
 		expect(routeOwnershipRequest).toHaveBeenCalledWith({
 			requestId: request.id,

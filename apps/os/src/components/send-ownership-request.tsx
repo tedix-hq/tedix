@@ -64,7 +64,10 @@ export function SendOwnershipRequest({
 			</div>
 			{send.error && (
 				<p role="alert">
-					{errorMessage(send.error, "The response could not be sent.")}
+					{errorMessage(
+						send.error,
+						"The request could not be sent. Try again.",
+					)}
 				</p>
 			)}
 		</div>
