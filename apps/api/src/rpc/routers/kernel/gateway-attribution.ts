@@ -7,7 +7,7 @@ import {
 	encodeAiGatewayAttribution,
 } from "@tedix/api-contract/schemas/ai-gateway-attribution";
 import { hashAnalyticsLabel } from "@tedix/api-contract/schemas/mcp-analytics";
-import type { InferenceProviderSource } from "../../../services/runtime-entitlement-admission";
+import type { InferenceProviderSource } from "../../../services/runtime-inference-provider-source";
 import {
 	cloudflareAutoRouterReceipt,
 	type CloudflareAutoRouterReceipt,

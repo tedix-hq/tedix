@@ -1155,12 +1155,8 @@ describe("native admission owning D1 guard", () => {
 					}),
 			SECRETS_MASTER_KEY: "secret",
 			TEDIX_BILLING_SETTLEMENT_MODE: "managed",
-			get AWS_BEDROCK_ACCOUNT_ID() {
-				return platformAccount();
-			},
-			get AWS_BEDROCK_REGION() {
-				return platformRegion();
-			},
+			// The runtime snapshots its environment. Leave the platform bindings
+			// absent here and spy on credential lookups only in the admission API.
 			API_SERVICE: {
 				fetch: async (url: RequestInfo | URL, init?: RequestInit) => {
 					const request = new Request(url, init);
