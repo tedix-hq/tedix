@@ -66,7 +66,9 @@ export function CliLoginPermissions({
 				onChange={(next) => {
 					onPresetChange(next);
 					if (next !== "custom")
-						onChange(selectConsentPreset(organizationPermissions, next));
+						updateOrganizationScopes(
+							selectConsentPreset(organizationPermissions, next),
+						);
 				}}
 			/>
 			<ConsentSelectionSummary
