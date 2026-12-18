@@ -17,6 +17,7 @@ import {
 	t3CliFailure,
 	t3Endpoint,
 } from "./t3-endpoint";
+import { t3Quota } from "./t3-quota";
 import { t3TurnResult } from "./t3-run-result";
 import { stopRetainedT3Turn, T3_INTERRUPT_STALE_MS } from "./t3-retained-turn";
 import type { T3ThreadState } from "./t3-schemas";
@@ -27,6 +28,29 @@ afterEach(() => {
 	for (const dir of dirs.splice(0)) {
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+it("ignores malformed T3 quota reset times without losing valid reset times", () => {
+	const resetsAt = "2026-12-19T00:00:00Z";
+	const snapshot = t3Quota({
+		instanceId: "opencode",
+		installed: true,
+		enabled: true,
+		status: "ready",
+		usageLimits: {
+			checkedAt: "2026-12-18T00:00:00Z",
+			windows: [
+				{ usedPercent: 30, resetsAt: "bad" },
+				{ usedPercent: 50, resetsAt },
+			],
+		},
+	});
+
+	expect(snapshot?.windows?.map((window) => window.resetAt)).toEqual([
+		undefined,
+		Date.parse(resetsAt),
+	]);
+	expect(snapshot?.resetAt).toBe(Date.parse(resetsAt));
 });
 
 it("does not count time the runner's own loop was blocked against T3", async () => {

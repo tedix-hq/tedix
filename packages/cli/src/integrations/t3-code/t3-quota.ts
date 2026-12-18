@@ -95,15 +95,18 @@ export function t3Quota(
 					(!window.providerIds ||
 						window.providerIds.includes(provider.instanceId)),
 			)
-			.map((window) => ({
-				name:
-					reporting && window.modelIds?.length
-						? `${window.label ?? window.name ?? "Usage"} · ${window.modelIds.join(", ")}`
-						: (window.label ?? window.name ?? "Usage"),
-				usedPercent: window.usedPercent,
-				resetAt: window.resetsAt ? Date.parse(window.resetsAt) : undefined,
-				durationMinutes: window.windowDurationMins,
-			})),
+			.map((window) => {
+				const resetAt = Date.parse(window.resetsAt ?? "");
+				return {
+					name:
+						reporting && window.modelIds?.length
+							? `${window.label ?? window.name ?? "Usage"} · ${window.modelIds.join(", ")}`
+							: (window.label ?? window.name ?? "Usage"),
+					usedPercent: window.usedPercent,
+					resetAt: Number.isFinite(resetAt) ? resetAt : undefined,
+					durationMinutes: window.windowDurationMins,
+				};
+			}),
 		reporting ? undefined : provider.auth?.label,
 	);
 	if (!reading) return undefined;
