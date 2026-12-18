@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
-import { createRequire } from "node:module";
+import { builtinModules, createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,10 +18,11 @@ try {
 	const build = await Bun.build({
 		entrypoints: [join(appDir, "test/fixtures/cold-import-memory.ts")],
 		target: "browser",
+		conditions: ["workerd"],
 		splitting: true,
 		outdir: temp,
 		write: false,
-		external: ["cloudflare:workers", "node:*"],
+		external: ["cloudflare:*", "node:*", ...builtinModules],
 	});
 	assert.equal(build.success, true, build.logs.map(String).join("\n"));
 	const modules = await Promise.all(
@@ -48,6 +49,7 @@ try {
 					compatibilityDate: "2026-05-14",
 					compatibilityFlags: ["nodejs_compat"],
 					workerLoaders: { LOADER: {} },
+					r2Buckets: ["AGGREGATE_CACHE"],
 					bindings: { DO_NOT_TRACK: "1", MCP_URL: "https://fixture.invalid" },
 					serviceBindings: {
 						API_SERVICE: () =>

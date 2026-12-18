@@ -92,6 +92,7 @@ export function rememberAggregateSurface(
 	// Delete first so a rewritten key lands in the newest (most recently used)
 	// position.
 	aggregateSurfaceCache.delete(cacheKey);
+	if (result.tools.length > MAX_AGGREGATE_SURFACE_RETAINED_ROWS) return;
 	const expiresAt = Date.now() + AGGREGATE_SURFACE_CACHE_TTL_MS;
 	aggregateSurfaceCache.set(cacheKey, {
 		result,
@@ -100,13 +101,9 @@ export function rememberAggregateSurface(
 			cachedAt === undefined ? expiresAt : cachedAt + AGGREGATE_L2_HARD_TTL_MS,
 		...(generation ? { generation } : {}),
 	});
-	// Newest last: release least recently used graphs until the row budget
-	// holds. The entry just written always stays, however large.
+	// Newest last: release least recently used graphs until the row budget holds.
 	for (const key of aggregateSurfaceCache.keys()) {
-		if (
-			key === cacheKey ||
-			aggregateSurfaceRetainedRows() <= MAX_AGGREGATE_SURFACE_RETAINED_ROWS
-		)
+		if (aggregateSurfaceRetainedRows() <= MAX_AGGREGATE_SURFACE_RETAINED_ROWS)
 			break;
 		aggregateSurfaceCache.delete(key);
 	}
@@ -178,7 +175,12 @@ const SNAPSHOT_STREAM_CHUNK_CHARS = 64 * 1024;
 export function aggregateSnapshotStream(
 	surface: AggregatedMcpSurface,
 ): ReadableStream<Uint8Array> {
-	const pieces = aggregateSnapshotPieces(surface);
+	return streamJsonPieces(aggregateSnapshotPieces(surface));
+}
+
+export function streamJsonPieces(
+	pieces: Generator<string>,
+): ReadableStream<Uint8Array> {
 	const encoder = new TextEncoder();
 	return new ReadableStream<Uint8Array>({
 		pull(controller) {

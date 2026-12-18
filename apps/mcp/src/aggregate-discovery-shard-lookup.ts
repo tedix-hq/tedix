@@ -14,6 +14,7 @@ import type {
 } from "./aggregate-types";
 import { filterAggregateAppsForCodeNamespaces } from "./codemode-targeting";
 import type { getApiClient } from "./lib/api-client";
+import { mapWithConcurrency } from "./mcp/skill-cache";
 
 /** Past this age a shard is served and one organization is refreshed. */
 const DISCOVERY_SHARD_STALE_AFTER_MS = 3_600_000;
@@ -53,23 +54,22 @@ export async function loadDiscoveryShards(
 		return null;
 	// A slow R2 read must not discard another mount's current shard or skip
 	// the previous shard for the affected mount.
-	const reads = await Promise.all(
-		sharded.map(async (entry) => {
-			const current = await readShardWithinBudget(
-				env,
-				discoveryShardR2Key(entry, activationEpoch),
-			);
-			const previous =
-				current || hydrateShard
-					? null
-					: await readShardWithinBudget(
-							env,
-							discoveryShardLastR2Key(entry),
-							true,
-						);
-			return { current, previous };
-		}),
-	);
+	// Limit simultaneous decompression/JSON buffers on a cold multi-mount read.
+	const reads = await mapWithConcurrency(sharded, 2, async (entry) => {
+		const current = await readShardWithinBudget(
+			env,
+			discoveryShardR2Key(entry, activationEpoch),
+		);
+		const previous =
+			current || hydrateShard
+				? null
+				: await readShardWithinBudget(
+						env,
+						discoveryShardLastR2Key(entry),
+						true,
+					);
+		return { current, previous };
+	});
 	const missingCount = reads.filter(({ current }) => current === null).length;
 	const shards: Array<(DiscoveryShard & { builtAt: number }) | null> =
 		reads.map(({ current, previous }) => current ?? previous);

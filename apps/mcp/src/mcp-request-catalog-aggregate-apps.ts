@@ -238,28 +238,26 @@ export async function hydrateRequestAggregateApps({
 		(hydratedAggregateApps.length || shardDiscovery) &&
 		!directHomeKernelCall
 	) {
-		const loadAggregate = async () => {
-			const surface = hydratedAggregateApps.length
-				? await aggregateAndPrefixTools(
-						hydratedAggregateApps,
-						env,
-						new Set(),
-						ctx,
-						resolvedApp.app.slug,
-						activation,
-						!multiOrgResource,
-					)
-				: { tools: [], resources: [], resourceTemplates: [], prompts: [] };
-			return shardDiscovery
-				? {
-						...surface,
-						tools: [...surface.tools, ...shardDiscovery.tools],
-						toolScopes: { ...shardDiscovery.toolScopes, ...surface.toolScopes },
-						degraded: surface.degraded || shardDiscovery.degraded,
-					}
-				: surface;
-		};
-		let aggregatedSurface = await loadAggregate();
+		const loadAggregate = () =>
+			aggregateAndPrefixTools(
+				hydratedAggregateApps,
+				env,
+				new Set(),
+				ctx,
+				resolvedApp.app.slug,
+				activation,
+				!multiOrgResource,
+			);
+		let aggregatedSurface = shardDiscovery
+			? {
+					tools: shardDiscovery.tools,
+					toolScopes: shardDiscovery.toolScopes,
+					degraded: shardDiscovery.degraded,
+					resources: [],
+					resourceTemplates: [],
+					prompts: [],
+				}
+			: await loadAggregate();
 		for (
 			let attempt = 1;
 			aggregateNamespaces &&
@@ -334,7 +332,7 @@ export async function hydrateRequestAggregateApps({
 		cachedData,
 		aggregateApps,
 		filteredAggregateApps,
-		shardDiscovery,
+		shardDiscovery: shardDiscovery !== null,
 		loadGatewayTool:
 			useGatewayIndex && activation
 				? (tool: InternalAppTool) =>

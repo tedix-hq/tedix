@@ -38,6 +38,8 @@ import {
 	aggregateSurfaceCache,
 	aggregateSurfaceInFlight,
 	AGGREGATE_SURFACE_CACHE_TTL_MS,
+	MAX_AGGREGATE_SURFACE_RETAINED_ROWS,
+	rememberAggregateSurface,
 	serializeAggregateSnapshot,
 } from "./aggregate-surface-cache";
 import { writeAggregateR2 } from "./aggregate-surface-r2";
@@ -192,6 +194,29 @@ describe("aggregate snapshot memory", () => {
 	const settleBackground = async () => {
 		while (pending.length) await Promise.all(pending.splice(0));
 	};
+
+	it("drops an old surface when its replacement exceeds the entire row budget", () => {
+		const surface = {
+			tools: sourceApp(["read_item"]).tools,
+			resources: [],
+			resourceTemplates: [],
+			prompts: [],
+		};
+		rememberAggregateSurface("small", surface, true);
+		rememberAggregateSurface("growing", surface, true);
+		rememberAggregateSurface(
+			"growing",
+			{
+				...surface,
+				tools: Array(MAX_AGGREGATE_SURFACE_RETAINED_ROWS + 1).fill(
+					surface.tools[0],
+				),
+			},
+			true,
+		);
+		expect([...aggregateSurfaceCache.keys()]).toEqual(["small"]);
+		expect(aggregateSurfaceCache.retainedRows).toBe(1);
+	});
 
 	it("does not report an entry timeout after upstream resolution rejects", async () => {
 		vi.useRealTimers();
@@ -635,6 +660,22 @@ describe("aggregate snapshot memory", () => {
 			// Evicted from the L1 but still held: the same rows, not a second parse.
 			const again = await load(shardMounts[0]!);
 			expect(again?.tools[0]).toBe(held?.tools[0]);
+		});
+
+		it("serves an oversized shard in full without retaining it in L1", async () => {
+			const key = discoveryShardR2Key(mounts[0]!, activation.value);
+			const tools = Array(MAX_DISCOVERY_SHARD_L1_ROWS + 1).fill({
+				toolId: "read_item",
+			});
+			r2.objects.set(key, { body: JSON.stringify({ tools, toolScopes: {} }) });
+			const result = await loadDiscoveryShards(
+				env,
+				[mounts[0]!],
+				new Set(),
+				activation.value,
+			);
+			expect(result?.tools).toHaveLength(tools.length);
+			expect(discoveryShardCache.has(key)).toBe(false);
 		});
 
 		it("loads only the indexed organization named by a bounded request", async () => {

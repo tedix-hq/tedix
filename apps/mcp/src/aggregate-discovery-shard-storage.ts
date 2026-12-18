@@ -3,10 +3,10 @@ import {
 	DISCOVERY_SHARD_LAST_PREFIX,
 	DISCOVERY_SHARD_PREFIX,
 	aggregateSurfaceCacheKey,
+	streamJsonPieces,
 } from "./aggregate-surface-cache";
 import type { AggregateAppEntry, InternalAppTool } from "./aggregate-types";
 import { pruneExpiredCacheEntries } from "./lib/bounded-cache";
-import { compressCacheJson } from "./lib/cache-compression";
 import { hashAggregateCacheKey } from "./lib/cache-key-hash";
 import {
 	StepBudgetExceededError,
@@ -26,11 +26,10 @@ const MAX_DISCOVERY_SHARD_L1_ENTRIES = 64;
  * 1.8 KB, so one ~21k-row Connect selection parses to tens of megabytes. An
  * entry-count bound alone let two selections (or one selection's current and
  * previous shards) stay resident together, and a 41 s Code Mode request in
- * that isolate ended `exceededMemory` on 14 Dec 2026. This keeps about one
- * selection warm; rows a running request still holds stay reusable through
- * `releasedDiscoveryShards` instead of being parsed a second time.
+ * that isolate ended `exceededMemory` on 14 Dec 2026. Keep a few mounts
+ * warm rather than a whole selection alongside the next request's catalog.
  */
-export const MAX_DISCOVERY_SHARD_L1_ROWS = 24_000;
+export const MAX_DISCOVERY_SHARD_L1_ROWS = 8_000;
 
 export type DiscoveryShard = {
 	tools: InternalAppTool[];
@@ -52,15 +51,15 @@ const releasedDiscoveryShards = new Map<
 function retainDiscoveryShard(key: string, shard: CachedDiscoveryShard): void {
 	releasedDiscoveryShards.delete(key);
 	discoveryShardCache.delete(key);
+	if (shard.tools.length > MAX_DISCOVERY_SHARD_L1_ROWS) return;
 	discoveryShardCache.set(key, shard);
 	let rows = 0;
 	for (const cached of discoveryShardCache.values())
 		rows += cached.tools.length;
 	for (const [oldKey, oldest] of discoveryShardCache) {
 		if (
-			oldKey === key ||
-			(rows <= MAX_DISCOVERY_SHARD_L1_ROWS &&
-				discoveryShardCache.size <= MAX_DISCOVERY_SHARD_L1_ENTRIES)
+			rows <= MAX_DISCOVERY_SHARD_L1_ROWS &&
+			discoveryShardCache.size <= MAX_DISCOVERY_SHARD_L1_ENTRIES
 		)
 			break;
 		discoveryShardCache.delete(oldKey);
@@ -98,6 +97,26 @@ export function pendingDiscoveryShardWrites(): Promise<void> {
 	return shardWrites;
 }
 
+function* shardJsonPieces(
+	shard: DiscoveryShard,
+	schemaFree: boolean,
+): Generator<string> {
+	yield '{"tools":[';
+	for (const [index, tool] of shard.tools.entries()) {
+		yield (
+			(index ? "," : "") +
+			JSON.stringify(compactDiscoveryShardTool(tool, schemaFree))
+		);
+	}
+	yield '],"toolScopes":{';
+	let separator = "";
+	for (const [id, scopes] of Object.entries(shard.toolScopes)) {
+		yield `${separator}${JSON.stringify(id)}:${JSON.stringify(scopes)}`;
+		separator = ",";
+	}
+	yield "}}";
+}
+
 /**
  * Queues one organization mount's shard unless this isolate already queued it
  * from the same graph object (L1 keeps that object while it is unchanged).
@@ -124,33 +143,29 @@ export function compileDiscoveryShard(
 		const writtenAt = Number(existing?.customMetadata?.builtAt);
 		if (Date.now() - writtenAt < DISCOVERY_SHARD_REFRESH_MS) return;
 		const builtAt = Date.now();
-		const body = JSON.stringify({
-			tools: shard.tools.map((tool) =>
-				compactDiscoveryShardTool(tool, entry.projection === "contract"),
-			),
-			toolScopes: shard.toolScopes,
-		});
-		const compressed = await compressCacheJson(body);
+		// Both keys need the same known-length R2 body. Buffer only the gzip
+		// output; compact rows and encode their JSON one chunk at a time.
+		const json = streamJsonPieces(
+			shardJsonPieces(shard, entry.projection === "contract"),
+		);
+		const compressed = await new Response(
+			json.pipeThrough(new CompressionStream("gzip")),
+		).arrayBuffer();
 		const options = {
 			httpMetadata: {
 				contentType: "application/json",
-				...(compressed ? { contentEncoding: "gzip" } : {}),
+				contentEncoding: "gzip",
 			},
 			customMetadata: { builtAt: String(builtAt) },
 		};
-		await bucket.put(key, compressed ?? body, options);
-		await bucket.put(
-			discoveryShardLastR2Key(entry),
-			compressed ?? body,
-			options,
-		);
+		await bucket.put(key, compressed, options);
+		await bucket.put(discoveryShardLastR2Key(entry), compressed, options);
 		console.log(
 			JSON.stringify({
 				_cm: "aggregate",
 				event: "discovery_shard_compiled",
 				toolCount: shard.tools.length,
-				bytes: body.length,
-				storedBytes: compressed?.byteLength ?? new Blob([body]).size,
+				storedBytes: compressed.byteLength,
 			}),
 		);
 	};
