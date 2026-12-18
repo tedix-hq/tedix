@@ -689,7 +689,9 @@ Focus on optimizing existing capabilities. Use curiosity/exploration tools spari
 		"repair-only": `\n\n## Evolution Strategy: Repair Only
 Focus exclusively on fixing broken patterns and recovering from failures. Do NOT explore new areas or optimize working systems. All energy goes to stability.`,
 	};
-	agentsContent += evolutionSections[strategy];
+	agentsContent += Object.hasOwn(evolutionSections, strategy)
+		? evolutionSections[strategy]
+		: evolutionSections.balanced;
 
 	const toolsContent = render(
 		getOverride(files, "tools") ?? DEFAULT_TOOLS_TEMPLATE,
