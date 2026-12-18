@@ -3,11 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vite-plus/test";
 import { CliReadError } from "./hooks/hook-io";
-import {
-	childLaneWorker,
-	createLeaseWatch,
-	serveRunCalls,
-} from "./lane-leases";
+import { childLaneWorker } from "./lane-child-worker";
+import { createLeaseWatch } from "./lane-leases";
+import { serveRunCalls } from "./lane-run-calls";
 import type { createLaneHeartbeat } from "./lane-heartbeat";
 import { RunStepsUnavailableError } from "./lane-steps";
 
@@ -17,7 +15,7 @@ it("sends run steps through the lease worker and keeps one receipt per run", asy
 	writeFileSync(
 		fixture,
 		`import { CliReadError } from ${JSON.stringify(join(import.meta.dirname, "hooks/hook-io.ts"))};
-import { serveLeaseWatches } from ${JSON.stringify(join(import.meta.dirname, "lane-leases.ts"))};
+import { serveLeaseWatches } from ${JSON.stringify(join(import.meta.dirname, "lane-lease-server.ts"))};
 import { RunStepsUnavailableError } from ${JSON.stringify(join(import.meta.dirname, "lane-steps.ts"))};
 const seen = new Set();
 serveLeaseWatches(() => ({ update() {}, stop() {} }), {
@@ -71,7 +69,7 @@ it("reads a run call's answer that arrived while the dispatcher was blocked", as
 	const fixture = join(dir, "worker.ts");
 	writeFileSync(
 		fixture,
-		`import { serveLeaseWatches } from ${JSON.stringify(join(import.meta.dirname, "lane-leases.ts"))};
+		`import { serveLeaseWatches } from ${JSON.stringify(join(import.meta.dirname, "lane-lease-server.ts"))};
 serveLeaseWatches(() => ({ update() {}, stop() {} }), {
 	sendSteps: async (_receipt, steps) => {
 		await new Promise((done) => setTimeout(done, steps.length * 100));

@@ -39,7 +39,8 @@ import {
 	createLaneInspectionReporter,
 	createLaneStepSender,
 } from "./lane-heartbeat";
-import { childLaneWorker, createLeaseWatch } from "./lane-leases";
+import { childLaneWorker } from "./lane-child-worker";
+import { createLeaseWatch } from "./lane-leases";
 import { machineToolsIdentity } from "./machine-tools-identity";
 import { type LocalDispatcherHealth } from "./dispatcher-health";
 import { recordDispatcherNextCheck } from "./dispatcher-health-record";
