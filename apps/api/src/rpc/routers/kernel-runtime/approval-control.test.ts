@@ -1146,33 +1146,54 @@ const stoppedChild = (childRunId: string) =>
 	);
 
 describe("native recorded approval single-send lifecycle", () => {
-	it("retains and stops an actual workstation acknowledgement after cancellation", async () => {
-		const f = await resumedNativeFixture("workstation");
-		const adapter = await vi.importActual<
-			typeof import("./workstation-dispatch")
-		>("./workstation-dispatch");
-		effects.workstation.mockImplementationOnce(
-			adapter.runWorkstationWorkOrderDispatch,
-		);
-		effects.dispatch.mockImplementationOnce(async () => {
-			await f.childSubmission();
-			await f.cancel();
-			return { childRunId: f.childRunId, status: "queued" };
-		});
-		const result = await f.invoke();
-		await Promise.all(f.pending);
-		expect(result.run.status).toBe("canceled");
-		expect(effects.dispatch).toHaveBeenCalledTimes(1);
-		expect(effects.event).not.toHaveBeenCalled();
-		stoppedChild(f.childRunId);
-		expect((await f.read()).metadata?.homeDelegationResume).toMatchObject({
-			observation: {
-				outcome: "acknowledged",
-				observedChildRunId: f.childRunId,
-			},
-			stopObservation: { completion: { outcome: "succeeded" } },
-		});
-	});
+	it.each([
+		{ waitUntil: true, outcome: "succeeded" },
+		{ waitUntil: false, outcome: "succeeded" },
+		{ waitUntil: true, outcome: "unknown" },
+	])(
+		"records one $outcome stop after a workstation acknowledgement and cancellation (waitUntil=$waitUntil)",
+		async ({ waitUntil, outcome }) => {
+			const f = await resumedNativeFixture("workstation");
+			if (!waitUntil) delete f.context.waitUntil;
+			const adapter = await vi.importActual<
+				typeof import("./workstation-dispatch")
+			>("./workstation-dispatch");
+			effects.workstation.mockImplementationOnce(
+				adapter.runWorkstationWorkOrderDispatch,
+			);
+			effects.dispatch.mockImplementationOnce(async () => {
+				await f.childSubmission();
+				await f.cancel();
+				return { childRunId: f.childRunId, status: "queued" };
+			});
+			if (outcome === "unknown")
+				effects.stop.mockRejectedValueOnce(new Error("Child stop unavailable"));
+			const writer = vi.spyOn(
+				runQueries,
+				"recordApprovedHomeDelegationResumeStopOutcome",
+			);
+			try {
+				const result = await f.invoke();
+				await Promise.all(f.pending);
+				expect(result.run.status).toBe("canceled");
+				expect(effects.dispatch).toHaveBeenCalledTimes(1);
+				expect(effects.event).not.toHaveBeenCalled();
+				stoppedChild(f.childRunId);
+				expect((await f.read()).metadata?.homeDelegationResume).toMatchObject({
+					observation: {
+						outcome: "acknowledged",
+						observedChildRunId: f.childRunId,
+					},
+					stopObservation: { completion: { outcome } },
+				});
+				expect(writer.mock.calls.map(([, receipt]) => receipt.outcome)).toEqual(
+					["attempted", outcome],
+				);
+			} finally {
+				writer.mockRestore();
+			}
+		},
+	);
 
 	it("uses the original decision once and refuses a duplicate internal send", async () => {
 		const f = await resumedNativeFixture();

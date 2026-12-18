@@ -44,38 +44,26 @@ export async function stopCanceledAcknowledgedChild(
 		childRunId: actualChildRunId,
 		childConversationId,
 		reason: "Parent Home run canceled by operator",
-	});
-	context.waitUntil?.(
-		stop
-			.then(
-				(result) =>
-					recordApprovedHomeDelegationResumeStopOutcome(context.db, {
-						...proof,
-						outcome:
-							result.outcome === "succeeded"
-								? "succeeded"
-								: result.outcome === "failed"
-									? "failed"
-									: "unknown",
-						error: result.error,
-						now: nowIso(),
-					}),
-				(error) =>
-					recordApprovedHomeDelegationResumeStopOutcome(context.db, {
-						...proof,
-						outcome: "unknown",
-						error: errorMessage(error),
-						now: nowIso(),
-					}),
-			)
-			.then(() => undefined)
-			.catch((error) =>
-				console.warn(
-					"[kernelRuntime] child stop receipt unavailable",
-					errorMessage(error),
-				),
+	}).catch((error) => ({
+		outcome: "unknown" as const,
+		error: errorMessage(error),
+	}));
+	const receipt = stop
+		.then(async ({ outcome, error }) => {
+			await recordApprovedHomeDelegationResumeStopOutcome(context.db, {
+				...proof,
+				outcome: outcome === "skipped" ? "unknown" : outcome,
+				error,
+				now: nowIso(),
+			});
+		})
+		.catch((error) =>
+			console.warn(
+				"[kernelRuntime] child stop receipt unavailable",
+				errorMessage(error),
 			),
-	);
+		);
+	context.waitUntil?.(receipt);
 	try {
 		await withTimeout(stop, 3000, "Canceled Home child stop");
 	} catch (error) {
@@ -85,7 +73,9 @@ export async function stopCanceledAcknowledgedChild(
 			error: errorMessage(error),
 			now: nowIso(),
 		});
+		return;
 	}
+	if (!context.waitUntil) await receipt;
 }
 
 export async function recordPolicyFyi(
