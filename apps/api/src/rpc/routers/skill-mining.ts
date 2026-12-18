@@ -1,6 +1,7 @@
 /** Skill Workshop proposal creation, trajectory mining, and portfolio balance. */
 
 import { getSkillPortfolioBalance } from "@tedix/db/queries/skill-portfolio";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import {
 	bindNativeTelemetryIdentities,
 	composeTrajectorySkillProposal,
@@ -21,6 +22,23 @@ import { withOrg } from "../org-scope";
 import { createSkillFromInput } from "./cognitive-skill-shared";
 import { authedSkills } from "./cognitive-shared";
 
+async function requireWorkshopTedi(
+	context: BaseContext,
+	orgId: string,
+	tediId: string,
+): Promise<void> {
+	const tedi = await getTediByIdForOrganization(context.db, tediId, orgId);
+	if (!tedi || tedi.status !== "active" || tedi.retiredAt) {
+		throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
+	}
+	if (context.tediId != null && context.tediId !== tediId) {
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"A tedi can only use Skill Workshop for itself",
+		);
+	}
+}
+
 export const skillsProposeWorkshop = authedSkills.proposeWorkshop
 	.use(AUTHZ.tedisWrite)
 	.use(withOrg)
@@ -33,6 +51,7 @@ export const skillsProposeWorkshop = authedSkills.proposeWorkshop
 				"tediId is required to create a Skill Workshop proposal",
 			);
 		}
+		await requireWorkshopTedi(context, orgId, tediId);
 		const { entry } = await createSkillFromInput(context, orgId, {
 			...input,
 			tediId,
@@ -156,6 +175,7 @@ export const skillsMineCandidates = authedSkills.mineCandidates
 				"tediId is required to create trajectory proposals (pass dryRun: true to mine without proposing)",
 			);
 		}
+		if (tediId != null) await requireWorkshopTedi(context, orgId, tediId);
 		return measureMiningPhase(context, "mining.total", () =>
 			mineTrajectoryCandidates(context, {
 				orgId,
