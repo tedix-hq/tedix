@@ -356,13 +356,20 @@ export const WORKBOOK_CUSTOM_FUNCTIONS: Record<string, Fn> = {
 		);
 	},
 	MODE: (args) => {
-		const values = nums(args);
+		const frequencies = new Map<number, { value: number; count: number }>();
+		for (const value of nums(args)) {
+			if (Number.isNaN(value)) continue;
+			const entry = frequencies.get(value);
+			if (entry) entry.count += 1;
+			else frequencies.set(value, { value, count: 1 });
+		}
+
 		let best: number | Error = error("#N/A"),
 			count = 1;
-		for (const v of values) {
-			const occurrences = values.filter((x) => x === v).length;
+		// Equal final counts favor the value that appeared first.
+		for (const { value, count: occurrences } of frequencies.values()) {
 			if (occurrences > count) {
-				best = v;
+				best = value;
 				count = occurrences;
 			}
 		}
