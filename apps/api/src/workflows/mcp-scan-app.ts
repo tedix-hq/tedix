@@ -9,6 +9,7 @@ import type {
 	HealthStatus,
 	TransportType,
 } from "@tedix/db/schema/catalog";
+import { boundedText } from "../lib/bounded-text";
 import { externalCatalogScanHeaders } from "../lib/catalog-internal-scan";
 import type { FetchFn } from "../lib/mcp-client-connect";
 import type { McpSkillManifest } from "../lib/mcp-client-listing";
@@ -207,7 +208,10 @@ async function fetchPublicMcpManifest(
 				signal: controller.signal,
 			});
 			if (!response.ok) continue;
-			const manifest = parsePublicMcpManifest(url, await response.json());
+			const manifest = parsePublicMcpManifest(
+				url,
+				JSON.parse(await boundedText(response)),
+			);
 			if (manifest) return manifest;
 		} catch (error) {
 			console.warn(`[MCP Scan] Failed to read public MCP manifest at ${url}`, {
@@ -223,7 +227,7 @@ async function fetchPublicMcpManifest(
 function scanResultFromPublicManifest(
 	base: Omit<McpScanResult, "capabilities" | "instructions">,
 	manifest: PublicMcpManifest,
-): McpScanResult {
+): ScanResultWithCompleteness {
 	return {
 		...base,
 		serverName: manifest.name,
@@ -237,10 +241,18 @@ function scanResultFromPublicManifest(
 		resourceCount: manifest.resources.length,
 		promptCount: manifest.prompts.length,
 		resourceTemplateCount: 0,
-		tools: manifest.tools,
-		resources: manifest.resources,
+		tools: manifest.tools.slice(0, MCP_SCAN_WORKFLOW_LIST_LIMITS.tools),
+		resources: manifest.resources.slice(
+			0,
+			MCP_SCAN_WORKFLOW_LIST_LIMITS.resources,
+		),
 		resourceTemplates: [],
-		prompts: manifest.prompts,
+		prompts: manifest.prompts.slice(0, MCP_SCAN_WORKFLOW_LIST_LIMITS.prompts),
+		listsTruncated: getMcpScanWorkflowListTruncation({
+			tools: manifest.tools.length,
+			resources: manifest.resources.length,
+			prompts: manifest.prompts.length,
+		}),
 		protocolVersion: manifest.protocolVersion,
 		supportsResources: manifest.resources.length > 0,
 		supportsPrompts: manifest.prompts.length > 0,
