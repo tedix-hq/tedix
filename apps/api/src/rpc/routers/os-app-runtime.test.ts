@@ -3,7 +3,7 @@ import { auditDeliveryOutbox } from "@tedix/db/schema/audit-events";
 import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import { createOsOutput } from "../../services/os-workspace-outputs";
 import { proposeOsAppFileEdits } from "@tedix/db/queries/os-workspaces/collaboration-app-edit";
-import { getOsGadgetCode } from "@tedix/db/queries/os-workspaces/gadget-revisions";
+import * as gadgetRevisionQueries from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import * as gadgetQueries from "@tedix/db/queries/os-workspaces/gadgets";
 import { createWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import { createRouterClient } from "@orpc/server";
@@ -222,7 +222,7 @@ function setCurrentRevision(db: Fixture["db"], currentRevisionId: string) {
 }
 
 async function revisionFiles(db: Fixture["db"], revisionId: string) {
-	const code = await getOsGadgetCode(db, {
+	const code = await gadgetRevisionQueries.getOsGadgetCode(db, {
 		organizationId: "org-1",
 		revisionId,
 	});
@@ -352,6 +352,32 @@ describe("workspace app operation discovery and invocation", () => {
 });
 
 describe("workspace app runtime API admission", () => {
+	it.each([
+		{ problem: "malformed JSON", storedManifest: "{" },
+		{ problem: "invalid schema", storedManifest: "{}" },
+	])(
+		"asks users to republish a manifest with $problem",
+		async ({ storedManifest }) => {
+			const { client } = await fixture();
+			const getRevision = gadgetRevisionQueries.getOsGadgetRevision;
+			// The manifest index rejects malformed JSON on write.
+			const lookup = vi
+				.spyOn(gadgetRevisionQueries, "getOsGadgetRevision")
+				.mockImplementationOnce(async (...args) => {
+					const revision = await getRevision(...args);
+					return { ...revision!, manifest: storedManifest };
+				});
+			try {
+				await expect(client.open(scope)).rejects.toMatchObject({
+					code: "UNPROCESSABLE_CONTENT",
+					message: "App revision data is invalid; republish the app",
+				});
+			} finally {
+				lookup.mockRestore();
+			}
+		},
+	);
+
 	it.each(["user", "external_agent"] as const)(
 		"forwards authenticated %s identity despite forged arguments",
 		async (kind) => {

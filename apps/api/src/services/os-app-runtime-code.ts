@@ -31,6 +31,29 @@ import { getOsCollaborationProposal } from "@tedix/db/queries/os-workspaces/coll
 import { createError, ErrorCodes, type ErrorCode } from "../rpc/orpc";
 import { readOsGadgetCode } from "./gadget-code-archive";
 
+function invalidAppRevision() {
+	return createError(
+		ErrorCodes.UNPROCESSABLE_CONTENT,
+		"App revision data is invalid; republish the app",
+	);
+}
+
+function parseStoredAppData<T>(schema: z.ZodType<T>, value: unknown): T {
+	const parsed = schema.safeParse(value);
+	if (!parsed.success) throw invalidAppRevision();
+	return parsed.data;
+}
+
+function parseStoredAppJson<T>(schema: z.ZodType<T>, json: string): T {
+	let value: unknown;
+	try {
+		value = JSON.parse(json);
+	} catch {
+		throw invalidAppRevision();
+	}
+	return parseStoredAppData(schema, value);
+}
+
 /**
  * A published revision's manifest without its code. Code rows are written
  * once per revision and never updated, so a signed session's revision id
@@ -47,7 +70,10 @@ export async function loadAppRuntimeManifest(
 	});
 	if (!revision || revision.gadgetId !== scope.gadgetId)
 		throw createError(ErrorCodes.NOT_FOUND, "App revision unavailable");
-	const manifest = OsGadgetManifestSchema.parse(JSON.parse(revision.manifest));
+	const manifest = parseStoredAppJson(
+		OsGadgetManifestSchema,
+		revision.manifest,
+	);
 	if (manifest.entry !== "tedix:runtime/v1")
 		throw createError(ErrorCodes.BAD_REQUEST, "App has no server runtime");
 	return { revision, manifest, grants: manifest.resourceGrants ?? [] };
@@ -70,8 +96,9 @@ export async function loadAppRuntimeRevision(
 	});
 	if (!row || row.gadgetId !== scope.gadgetId)
 		throw createError(ErrorCodes.NOT_FOUND, "App code unavailable");
-	const files = AppRuntimeFilesSchema.parse(JSON.parse(row.files));
-	const config = AppRuntimeConfigSchema.parse(
+	const files = parseStoredAppJson(AppRuntimeFilesSchema, row.files);
+	const config = parseStoredAppData(
+		AppRuntimeConfigSchema,
 		manifest.config ?? { version: 1 },
 	);
 	return {
@@ -328,8 +355,9 @@ export async function loadAppRuntimeDraft(
 		!["open", "accepted"].includes(proposal.status)
 	)
 		throw createError(ErrorCodes.NOT_FOUND, "App draft unavailable");
-	const draft = OsAppDraftContentSchema.parse(JSON.parse(proposal.content));
-	const config = AppRuntimeConfigSchema.parse(
+	const draft = parseStoredAppJson(OsAppDraftContentSchema, proposal.content);
+	const config = parseStoredAppData(
+		AppRuntimeConfigSchema,
 		draft.manifest.config ?? { version: 1 },
 	);
 	return {
