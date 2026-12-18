@@ -29,6 +29,10 @@ import { auditMetadataRefs } from "../schema/audit-metadata-refs";
 import { logPartition } from "../schema/logs-db";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
+import type {
+	LogArchiveReadRequest,
+	LogArchiveSource,
+} from "../utils/log-archive";
 
 import {
 	buildInsertAuditEventStatement,
@@ -553,6 +557,44 @@ it("applies the same tied timestamp cursor in both stores before merging", async
 	} finally {
 		main.sqlite.close();
 		logs.sqlite.close();
+	}
+});
+
+it("finds an audit event by ID beyond the newest archive page", async () => {
+	const main = store();
+	const archived = { ...event, id: "old" };
+	const readPage = vi.fn(async ({ cursor }: LogArchiveReadRequest) =>
+		cursor === "older"
+			? { rows: [archived], hasMore: false }
+			: {
+					rows: Array.from({ length: 1000 }, (_, index) => ({
+						...event,
+						id: `new-${index}`,
+					})),
+					hasMore: true,
+					nextCursor: "older",
+				},
+	);
+	configureLogStore(main.db, {}, [
+		{
+			listPartitions: async () => [],
+			readPage: readPage as LogArchiveSource["readPage"],
+			receipt: async () => null,
+		},
+	]);
+	try {
+		expect(
+			await readAuditEventById(main.db, event.organizationId, archived.id),
+		).toEqual(archived);
+		expect(readPage).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				table: "audit_events",
+				ownerId: event.organizationId,
+				cursor: "older",
+			}),
+		);
+	} finally {
+		main.sqlite.close();
 	}
 });
 

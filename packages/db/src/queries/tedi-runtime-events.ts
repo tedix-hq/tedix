@@ -11,14 +11,16 @@ import {
 	lt,
 	sql,
 } from "drizzle-orm";
-import type { DbClient } from "../client";
+import { getLogStores, type DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { anyIds, coreStore } from "../core-store/dialect";
 import { tediRuntimeEvents as schemaTediRuntimeEvents } from "../schema/cognitive-runtime";
 import { type TenantScope, normalizeTenantScope } from "../tenant-scope";
+import { findLogArchiveRow } from "../utils/log-archive";
 import {
 	compareCreatedAtId,
 	mergeLogStoreRows,
+	readLogStores,
 	readLogStoresAndArchives,
 } from "../utils/log-store";
 
@@ -65,42 +67,31 @@ export async function getTediRuntimeEventById(
 	scope: TenantScope & { tediId?: string },
 	id: string,
 ): Promise<TediRuntimeEventRow | null> {
-	const tediRuntimeEvents = coreTable(db, schemaTediRuntimeEvents);
 	scope = { ...scope, ...normalizeTenantScope(scope) };
-	const pages = await readLogStoresAndArchives(
-		db,
-		async (store) => {
-			const row = await getTediRuntimeEventById(store, scope, id);
-			return row ? [row] : [];
-		},
-		{
-			readArchive: async (source) => {
-				const page = await source.readPage<TediRuntimeEventRow>({
-					table: "tedi_runtime_events",
-					ownerId: scope.organizationId,
-					limit: 1000,
-					order: "desc",
-				});
-				return page.rows.filter(
-					(row) =>
-						row.id === id && (!scope.tediId || row.tediId === scope.tediId),
-				);
-			},
-		},
+	const read = (store: DbClient) => {
+		const tediRuntimeEvents = coreTable(store, schemaTediRuntimeEvents);
+		return store
+			.select()
+			.from(tediRuntimeEvents)
+			.where(
+				and(
+					eq(tediRuntimeEvents.id, id),
+					eq(tediRuntimeEvents.organizationId, scope.organizationId),
+					scope.tediId ? eq(tediRuntimeEvents.tediId, scope.tediId) : undefined,
+				),
+			)
+			.limit(1);
+	};
+	const pages = await readLogStores(db, read);
+	const found = pages ? pages.flat()[0] : (await read(db))[0];
+	if (found) return found;
+	return (
+		(await findLogArchiveRow<TediRuntimeEventRow>(
+			getLogStores(db)?.archives ?? [],
+			{ table: "tedi_runtime_events", ownerId: scope.organizationId },
+			(row) => row.id === id && (!scope.tediId || row.tediId === scope.tediId),
+		)) ?? null
 	);
-	if (pages) return mergeLogStoreRows(pages, { limit: 1 })[0] ?? null;
-	const [row] = await db
-		.select()
-		.from(tediRuntimeEvents)
-		.where(
-			and(
-				eq(tediRuntimeEvents.id, id),
-				eq(tediRuntimeEvents.organizationId, scope.organizationId),
-				scope.tediId ? eq(tediRuntimeEvents.tediId, scope.tediId) : undefined,
-			),
-		)
-		.limit(1);
-	return row ?? null;
 }
 
 export async function updateTediRuntimeEventPayload(

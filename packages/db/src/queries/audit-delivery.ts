@@ -22,6 +22,7 @@ import { coreTable, postgresClientView } from "../core-store/client";
 import { anyIds, coreStore } from "../core-store/dialect";
 import { auditDeliveryOutbox, auditEvents } from "../schema/audit-events";
 import { chunkForBoundParams } from "../utils/batch";
+import { findLogArchiveRow } from "../utils/log-archive";
 import { readLogStores, type ReadLogStoresOptions } from "../utils/log-store";
 import { auditDeliveryBindings } from "./audit-delivery-context";
 import type {
@@ -147,18 +148,11 @@ export async function readAuditEventById(
 	const pages = await readAuditStores(db, read);
 	const found = pages ? pages.flat()[0] : (await read(db))[0];
 	if (found) return found;
-	const archives = getLogStores(db)?.archives ?? [];
-	for (const source of archives) {
-		const page = await source.readPage<typeof auditEvents.$inferSelect>({
-			table: "audit_events",
-			ownerId: organizationId,
-			limit: 1000,
-			order: "desc",
-		});
-		const match = page.rows.find((row) => row.id === id);
-		if (match) return match;
-	}
-	return undefined;
+	return findLogArchiveRow<typeof auditEvents.$inferSelect>(
+		getLogStores(db)?.archives ?? [],
+		{ table: "audit_events", ownerId: organizationId },
+		(row) => row.id === id,
+	);
 }
 
 function transport(

@@ -20,6 +20,10 @@ import { logPartition } from "../schema/logs-db";
 import { createD1Facade } from "../test/d1-facade";
 import { createPGliteFacade } from "../test/pglite-facade";
 import { tableDdl } from "../test/schema-ddl";
+import type {
+	LogArchiveReadRequest,
+	LogArchiveSource,
+} from "../utils/log-archive";
 import {
 	getTediRuntimeEventById,
 	listTediRuntimeEventsForRouter,
@@ -288,6 +292,55 @@ describe("merged runtime event reads", () => {
 				"missing",
 			),
 		).toBeUndefined();
+	});
+
+	it("finds a tedi event by ID beyond the newest archive page within its tedi scope", async () => {
+		const main = store();
+		const archived = { id: "old", tediId: TEDI };
+		const readPage = vi.fn(async ({ cursor }: LogArchiveReadRequest) =>
+			cursor === "older"
+				? { rows: [archived], hasMore: false }
+				: {
+						rows: Array.from({ length: 1000 }, (_, index) => ({
+							id: `new-${index}`,
+							tediId: TEDI,
+						})),
+						hasMore: true,
+						nextCursor: "older",
+					},
+		);
+		configureLogStore(main.db, {}, [
+			{
+				listPartitions: async () => [],
+				readPage: readPage as LogArchiveSource["readPage"],
+				receipt: async () => null,
+			},
+		]);
+		try {
+			expect(
+				await getTediRuntimeEventById(
+					main.db,
+					{ organizationId: ORG, tediId: TEDI },
+					archived.id,
+				),
+			).toEqual(archived);
+			expect(readPage).toHaveBeenLastCalledWith(
+				expect.objectContaining({
+					table: "tedi_runtime_events",
+					ownerId: ORG,
+					cursor: "older",
+				}),
+			);
+			expect(
+				await getTediRuntimeEventById(
+					main.db,
+					{ organizationId: ORG, tediId: "tedi-other" },
+					archived.id,
+				),
+			).toBeNull();
+		} finally {
+			main.sqlite.close();
+		}
 	});
 
 	it("lists a run's artifacts from both stores", async () => {
