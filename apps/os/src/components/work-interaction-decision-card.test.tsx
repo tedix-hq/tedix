@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-interactions";
+import { osQuery } from "@/lib/os-query-options";
 import { workInteractionDetailQueryOptions } from "@/lib/query-options/work-operations";
 import { WorkInteractionDecisionCard } from "./work-interaction-decision-card";
 
@@ -365,6 +366,14 @@ it("retains the last successful detail and typed answer when a refresh fails, th
 		responses: { data: [], nextCursor: null, hasMore: false },
 	};
 	client.setQueryData(options.queryKey, data);
+	// The linked-decisions panel loads separately; its own failure is not
+	// this refresh's alert.
+	client.setQueryData(
+		osQuery.decisionGraph.getContext.queryOptions({
+			input: { cardId: preview.request.id, maxHops: 4 },
+		}).queryKey,
+		{ context: { chain: [] }, explanation: "No linked decisions." } as never,
+	);
 	host = document.createElement("div");
 	document.body.append(host);
 	root = createRoot(host);
