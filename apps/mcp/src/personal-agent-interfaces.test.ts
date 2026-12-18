@@ -54,6 +54,16 @@ describe("public protocol interfaces", () => {
 		expect(mocks.interfaces).not.toHaveBeenCalled();
 	});
 
+	it("returns a private, non-cacheable 503 when the tenant API fails", async () => {
+		mocks.interfaces.mockRejectedValueOnce(new Error("Tenant API failed"));
+
+		const response = await call("feedback", JSON.stringify(report));
+
+		expect(response.status).toBe(503);
+		expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+		expect(await response.json()).toEqual({ error: "unavailable" });
+	});
+
 	it("requires a verified Session even for unattributed feedback", async () => {
 		mocks.interfaces.mockResolvedValue({ status: "invalid_session" });
 		const response = await call("feedback", JSON.stringify(report), {});

@@ -2,6 +2,7 @@ import {
 	PersonalAgentFeedbackSchema,
 	POPPY_SCOPES,
 } from "@tedix/api-contract/schemas/personal-agent-session";
+import { serializeException } from "@tedix/worker-kit/logger";
 import { getApiClient } from "./lib/api-client";
 import { poppyAccessError, poppyAccessToken } from "./personal-agent-session";
 import { handlePublicSkillIndex } from "./well-known";
@@ -68,21 +69,29 @@ export async function handlePersonalAgentInterfaces(input: {
 	const sessionToken = request.headers.get("Poppy-Session");
 	const version = request.headers.get("Poppy-Version");
 	const accessToken = poppyAccessToken(request.headers);
-	const client = getApiClient({
-		serviceFetch: env.API_SERVICE,
-		orgId: organizationId,
-	});
-	const result = await client.osTenant.personalAgentInterfaces({
-		organizationId,
-		appId,
-		url: request.url,
-		method: request.method,
-		sessionToken:
-			sessionToken && sessionToken.length <= 16384 ? sessionToken : null,
-		version: version && version.length <= 32 ? version : null,
-		...(accessToken !== undefined ? { accessToken } : {}),
-		...(report ? { report } : {}),
-	});
+	let result;
+	try {
+		const client = getApiClient({
+			serviceFetch: env.API_SERVICE,
+			orgId: organizationId,
+		});
+		result = await client.osTenant.personalAgentInterfaces({
+			organizationId,
+			appId,
+			url: request.url,
+			method: request.method,
+			sessionToken:
+				sessionToken && sessionToken.length <= 16384 ? sessionToken : null,
+			version: version && version.length <= 32 ? version : null,
+			...(accessToken !== undefined ? { accessToken } : {}),
+			...(report ? { report } : {}),
+		});
+	} catch (error) {
+		console.error("poppy.interfaces.tenant_api_failed", {
+			error: serializeException(error),
+		});
+		return Response.json({ error: "unavailable" }, { status: 503, headers });
+	}
 	if (result.identity) input.onVerifiedClientId?.(result.identity.clientId);
 	if (result.status === "invalid_token") return poppyAccessError(result.status);
 	if (result.status === "insufficient_scope")
