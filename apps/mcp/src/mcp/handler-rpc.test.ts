@@ -119,6 +119,38 @@ it("resolves the exact tedi slug beyond the first 50 tedis", async () => {
 	});
 });
 
+it("resolves a tedi slug in the served app organization for a human OAuth caller", async () => {
+	const organizationId = "e6b2feb1-18fa-4014-88a9-d031859e5b2c";
+	const target = { id: "target_tedi", slug: "target" };
+	const context = ctx({
+		transport: "rpc",
+		endpoint: "examples/read",
+		allowExplicitTediId: true,
+	});
+	context.app = { ...context.app!, organizationId };
+	context.callerIdentity = {
+		authType: "oauth",
+		userId: "user_1",
+		organizationId: "org_1",
+	};
+	context.env.API_SERVICE = {
+		fetch: async (request: Request) => {
+			if (new URL(request.url).pathname === "/rpc/tedis/list") {
+				const data =
+					request.headers.get("X-Tedix-Org-Id") === organizationId
+						? [target]
+						: [];
+				return Response.json({ json: { data } });
+			}
+			return Response.json(await request.json());
+		},
+	} as unknown as Fetcher;
+
+	expect(
+		await new ToolHandler().execute({ slug: target.slug }, context),
+	).toMatchObject({ status: 200, data: { tediId: target.id } });
+});
+
 it("keeps Work event reads without a valid id off the API binding", async () => {
 	const id = "e6b2feb1-18fa-4014-88a9-d031859e5b2c";
 	const input = { id, limit: 2, afterSequence: 0 };

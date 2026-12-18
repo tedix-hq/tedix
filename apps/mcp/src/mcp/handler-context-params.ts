@@ -183,7 +183,7 @@ export async function resolveTediSlug(
 	slug: string,
 ): Promise<string | null> {
 	try {
-		const orgId = ctx.callerIdentity?.organizationId ?? ctx.app?.organizationId;
+		const orgId = ctx.app?.organizationId ?? ctx.callerIdentity?.organizationId;
 		const client = getApiClient({
 			serviceFetch: ctx.env.API_SERVICE,
 			orgId: orgId ?? undefined,
