@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
 	main,
+	READER_DEADLINE_MS,
 	redactDiagnostic,
 	REQUIRED_PROJECTION_ENDPOINTS,
 	toolSchemaPageSelect,
@@ -157,10 +158,14 @@ describe("diagnosable refusals", () => {
 				i <= failures ? c.finish(out, "", 1) : c.finish(report([])),
 			);
 			const setTimer = f.io.setTimer;
+			const waits: number[] = [];
 			// Backoff waits fire at once; the child deadline timer stays held.
-			f.io.setTimer = (cb, ms) =>
-				ms < 5_000 ? queueMicrotask(cb) : setTimer(cb, ms);
-			return { code: await main(["--check", "--only=x"], f.io), f };
+			f.io.setTimer = (cb, ms) => {
+				if (ms >= READER_DEADLINE_MS) return setTimer(cb, ms);
+				waits.push(ms);
+				queueMicrotask(cb);
+			};
+			return { code: await main(["--check", "--only=x"], f.io), f, waits };
 		};
 		const recovered = await run(2);
 		expect(recovered.code).toBe(0);
@@ -168,6 +173,11 @@ describe("diagnosable refusals", () => {
 		const exhausted = await run(9);
 		expect(exhausted.code).toBe(1);
 		expect(exhausted.f.commands).toHaveLength(5);
+		// A blip of several seconds is outlasted, and the total stays in the deadline.
+		expect(exhausted.waits).toHaveLength(3);
+		const total = exhausted.waits.reduce((a, b) => a + b, 0);
+		expect(total).toBeGreaterThanOrEqual(17_000);
+		expect(total).toBeLessThan(READER_DEADLINE_MS / 2);
 		expect(exhausted.f.errors[0]).toBe(
 			"Schema reader refused: child status or incomplete streams.",
 		);

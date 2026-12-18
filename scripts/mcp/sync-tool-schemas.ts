@@ -128,9 +128,14 @@ export class ReaderRefusal extends Error {
 	}
 }
 
-/** Read retries after a transient Cloudflare API network failure of the child. */
+/**
+ * Read retries after a transient Cloudflare API network failure of the child.
+ * Waits of 2-3 s, 5-7.5 s and 10-15 s (base plus up to 50% jitter) outlast a
+ * blip of several seconds and, at most 25.5 s, stay well inside the deadline.
+ */
 export const READER_TRANSIENT_RETRIES = 3;
-export const READER_RETRY_BACKOFF_MS = [250, 500, 1_000] as const;
+export const READER_RETRY_BACKOFF_MS = [2_000, 5_000, 10_000] as const;
+const READER_RETRY_JITTER = 0.5;
 const TRANSIENT_CHILD_FAILURE =
 	/\bfetch failed\b|\bECONNRESET\b|\bETIMEDOUT\b|\bEAI_AGAIN\b|\bsocket hang up\b|\b(?:HTTP|status)(?: code)?[ :]*5\d\d\b|\bInternal Server Error\b|\bBad Gateway\b|\bService Unavailable\b|\bGateway Timeout\b/i;
 /** A failed child whose output names a transient network error; not yet terminal. */
@@ -594,8 +599,9 @@ export async function executeD1(
 					failure.stage,
 					`${failure.detail}\n(after ${READER_TRANSIENT_RETRIES} retries)`,
 				);
+			const base = READER_RETRY_BACKOFF_MS[retry]!;
 			const delay = Math.min(
-				READER_RETRY_BACKOFF_MS[retry]!,
+				Math.round(base * (1 + Math.random() * READER_RETRY_JITTER)),
 				scope.remaining(),
 			);
 			await new Promise<void>((resolveDelay) => {
