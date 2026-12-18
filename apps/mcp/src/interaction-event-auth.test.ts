@@ -34,7 +34,7 @@ import {
 	authorizeInteractionEvent,
 	EventAccessDeniedError,
 } from "./interaction-event-auth";
-import { INTERACTION_REPLY_EVENT } from "./interaction-events";
+import { INTERACTION_REPLY_EVENT } from "./interaction-event-definition";
 import { maybeHandleInteractionEvents } from "./mcp-events-routes";
 import type { ResolvedApp } from "./resolution";
 import { McpSubscriptionDurableObject } from "./subscriptions";

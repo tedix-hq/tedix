@@ -14,7 +14,7 @@ import {
 } from "./event-webhooks";
 import type { PollableEventName } from "./work-event-definitions";
 import { EventAccessDeniedError } from "./interaction-event-auth";
-import { sendInteractionWebhook } from "./interaction-events";
+import { sendInteractionWebhook } from "./interaction-webhook-delivery";
 
 const ORG_A = "10000000-0000-4000-8000-00000000000a";
 const ORG_B = "10000000-0000-4000-8000-00000000000b";

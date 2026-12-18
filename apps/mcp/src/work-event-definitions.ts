@@ -6,7 +6,7 @@ import {
 import {
 	INTERACTION_REPLY_EVENT,
 	interactionReplyEventDefinition,
-} from "./interaction-events";
+} from "./interaction-event-definition";
 
 /** Definitions of the Tedix-native poll events, as listed by events/list. */
 

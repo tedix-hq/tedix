@@ -7,12 +7,12 @@ import {
 	eventAuthorizationError,
 	type EventCallerCredential,
 } from "./interaction-event-auth";
+import { INTERACTION_REPLY_EVENT } from "./interaction-event-definition";
 import {
-	INTERACTION_REPLY_EVENT,
 	sendInteractionWebhook,
 	verifyWebhookCallback,
 	webhookDeliveryTarget,
-} from "./interaction-events";
+} from "./interaction-webhook-delivery";
 import { createMcpLogger } from "./log";
 import { InteractionEventError } from "./mcp-events-errors";
 import {

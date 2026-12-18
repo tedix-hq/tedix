@@ -1,10 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import {
-	InteractionEventSubscriptions,
-	INTERACTION_REPLY_EVENT,
-	interactionEventTarget,
-} from "./interaction-events";
 import { EventAccessDeniedError } from "./interaction-event-auth";
+import { INTERACTION_REPLY_EVENT } from "./interaction-event-definition";
+import { InteractionEventSubscriptions } from "./interaction-event-subscriptions";
+import { interactionEventTarget } from "./interaction-event-target";
 const ORG = "10000000-0000-4000-8000-000000000001",
 	REQUEST = "20000000-0000-4000-8000-000000000002",
 	RESPONSE = "30000000-0000-4000-8000-000000000003";

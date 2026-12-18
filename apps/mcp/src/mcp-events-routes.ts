@@ -6,11 +6,9 @@ import {
 	subscribeEventWebhook,
 	unsubscribeEventWebhook,
 } from "./event-webhooks";
-import {
-	interactionEventShard,
-	interactionEventTarget,
-	interactionReplyEventDefinition,
-} from "./interaction-events";
+import { interactionReplyEventDefinition } from "./interaction-event-definition";
+import { interactionEventShard } from "./interaction-event-shard";
+import { interactionEventTarget } from "./interaction-event-target";
 import {
 	authorizeEventCaller,
 	eventAuthorizationError,

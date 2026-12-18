@@ -27,7 +27,7 @@ It is imported directly by these non-test source files, grouped by package:
 - **`apps/cms`** — `src/agent/public-route-verification.ts`
 - **`apps/cms-runtime`** — `src/tenant-egress-policy.ts`
 - **`apps/docs`** — `src/source.ts`
-- **`apps/mcp`** — `src/interaction-events.ts`, `src/mcp/exact-egress-fetch.ts`,
+- **`apps/mcp`** — `src/interaction-webhook-delivery.ts`, `src/mcp/exact-egress-fetch.ts`,
   `src/mcp/handler-external-transport.ts`, `src/mcp/mcp-transport-connect.ts`,
   `src/mcp/registration/catalog-prompts.ts`,
   `src/mcp/registration/catalog-resource-reads.ts`, `src/mcp/x402-facilitator.ts`

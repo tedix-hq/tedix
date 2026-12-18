@@ -2,7 +2,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { handleToolCallCounts } from "./tool-call-counts";
 import { BillingWallet } from "./billing-wallet";
 import { contentFreeMcpException, createMcpLogger } from "./log";
-import { InteractionEventSubscriptions } from "./interaction-events";
+import { InteractionEventSubscriptions } from "./interaction-event-subscriptions";
 import { eventErrorPayload } from "./mcp-events-errors";
 import {
 	ACK_NOTIFICATION_METHOD,

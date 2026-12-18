@@ -7,7 +7,7 @@ import {
 	eventAuthorizationError,
 	type EventCallerCredential,
 } from "./interaction-event-auth";
-import { INTERACTION_REPLY_EVENT } from "./interaction-events";
+import { INTERACTION_REPLY_EVENT } from "./interaction-event-definition";
 import { InteractionEventError } from "./mcp-events-errors";
 import { pollUpstreamEvent } from "./upstream-events";
 import {
