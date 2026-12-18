@@ -19,7 +19,6 @@ import { tediRoleAssignments as schemaTediRoleAssignments } from "../schema/earn
 import {
 	type Tedi,
 	type TediStatus,
-	tedis,
 	tedis as schemaTedis,
 } from "../schema/tedis";
 
@@ -37,6 +36,7 @@ export async function getTedisByOrganization(
 	organizationId: string,
 	options?: { includeRetired?: boolean },
 ): Promise<Tedi[]> {
+	const tedis = coreTable(db, schemaTedis);
 	return db
 		.select()
 		.from(tedis)
@@ -150,7 +150,7 @@ export function buildTediDisplayNamesByIdsStatement(
 	db: DbQueryClient,
 	input: { organizationId: string; ids: readonly string[] },
 ) {
-	const storeTedis = coreTable(db, tedis);
+	const storeTedis = coreTable(db, schemaTedis);
 	return db
 		.select({
 			id: storeTedis.id,
