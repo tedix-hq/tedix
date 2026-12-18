@@ -192,7 +192,14 @@ export async function runAppRuntimeCall(
 			}
 			throw createError(ErrorCodes.BAD_GATEWAY, "Workspace app call failed");
 		}
-		result = JsonValueSchema.parse(await response.json());
+		const parsed = JsonValueSchema.safeParse(
+			await response.json().catch(() => undefined),
+		);
+		if (!parsed.success) {
+			failureReason = "Workspace app host returned an invalid call response";
+			throw createError(ErrorCodes.BAD_GATEWAY, failureReason);
+		}
+		result = parsed.data;
 		input.timing?.push(`runtime;dur=${Date.now() - started}`);
 		const runtimeTiming = response.headers.get("Server-Timing");
 		if (runtimeTiming) input.timing?.push(runtimeTiming);
@@ -222,8 +229,10 @@ export async function listAppServerStorage(
 	env: Pick<CloudflareEnv, "TEDI_SERVICE">,
 	request: { session: string; prefix?: string; after?: string; limit: number },
 ) {
-	return AppServerStorageListResultSchema.parse(
-		await postAppServerStorage(env, { operation: "list", ...request }),
+	return postAppServerStorage(
+		env,
+		{ operation: "list", ...request },
+		AppServerStorageListResultSchema,
 	);
 }
 
@@ -232,17 +241,18 @@ export async function deleteAppServerStorage(
 	env: Pick<CloudflareEnv, "TEDI_SERVICE">,
 	request: { session: string; key: string },
 ) {
-	return z
-		.object({ deleted: z.boolean() })
-		.parse(
-			await postAppServerStorage(env, { operation: "delete", ...request }),
-		);
+	return postAppServerStorage(
+		env,
+		{ operation: "delete", ...request },
+		z.object({ deleted: z.boolean() }),
+	);
 }
 
-async function postAppServerStorage(
+async function postAppServerStorage<T>(
 	env: Pick<CloudflareEnv, "TEDI_SERVICE">,
 	body: Record<string, unknown>,
-): Promise<unknown> {
+	schema: z.ZodType<T>,
+): Promise<T> {
 	const response = await serviceBindingFetch(env.TEDI_SERVICE)(
 		"https://tedi-runtime/__internal/workspace-app/storage",
 		{
@@ -259,7 +269,13 @@ async function postAppServerStorage(
 		if (appError) throw createError(appError.code, appError.message);
 		throw createError(ErrorCodes.BAD_GATEWAY, "App storage is unavailable");
 	}
-	return response.json();
+	const parsed = schema.safeParse(await response.json().catch(() => undefined));
+	if (!parsed.success)
+		throw createError(
+			ErrorCodes.BAD_GATEWAY,
+			"Workspace app host returned an invalid storage response",
+		);
+	return parsed.data;
 }
 
 const FORWARDED_APP_ERROR_CODES = new Set<ErrorCode>([

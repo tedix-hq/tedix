@@ -472,6 +472,20 @@ describe("workspace app runtime API admission", () => {
 			output: null,
 		});
 	});
+	it("returns BAD_GATEWAY and fails the call receipt when the host replies with non-JSON", async () => {
+		const { client, fetch, db } = await fixture();
+		const { session } = await client.open(scope);
+		fetch.mockResolvedValueOnce(new Response("not JSON", { status: 200 }));
+
+		await expectErrorCode(client.call(countCall(session)), "BAD_GATEWAY");
+		expect(await db.select().from(osGadgetExecutions)).toMatchObject([
+			{
+				status: "failed",
+				error: "Workspace app host returned an invalid call response",
+				output: null,
+			},
+		]);
+	});
 	it("lists and deletes server.js storage only for a signed-in builder, and audits the delete", async () => {
 		const { router, env, client, fetch, db } = await fixture();
 		fetch.mockResolvedValueOnce(Response.json({ items: [], nextAfter: null }));
@@ -512,6 +526,22 @@ describe("workspace app runtime API admission", () => {
 				})),
 		).toEqual([{ actor: "user-1", resource: gadgetId, key: "n" }]);
 	});
+	it.each([
+		["non-JSON", () => new Response("not JSON", { status: 200 })],
+		["invalid JSON shape", () => Response.json({})],
+	] as const)(
+		"returns BAD_GATEWAY for a storage reply with %s",
+		async (_, reply) => {
+			const { client, fetch } = await fixture();
+			fetch.mockResolvedValueOnce(reply()).mockResolvedValueOnce(reply());
+
+			await expectErrorCode(client.listStorage(scope), "BAD_GATEWAY");
+			await expectErrorCode(
+				client.deleteStorage({ ...scope, key: "n" }),
+				"BAD_GATEWAY",
+			);
+		},
+	);
 	it("rejects another tenant, workspace, caller and invalid sessions before dispatch", async () => {
 		const f = await fixture();
 		const { client, router, env, fetch } = f;
