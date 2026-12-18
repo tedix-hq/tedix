@@ -176,6 +176,39 @@ describe("OpenAPI tool import", () => {
 		vi.unstubAllGlobals();
 	});
 
+	it("plans both methods when primary and supplemental specs share a path", async () => {
+		const specUrl = "https://api.example.test/openapi.json";
+		const supplementalSpecUrl = "https://api.example.test/supplement.json";
+		vi.stubGlobal("fetch", async (url: string) =>
+			Response.json({
+				openapi: "3.0.0",
+				paths: {
+					"/x":
+						url === specUrl
+							? { get: { operationId: "get_x" } }
+							: { post: { operationId: "post_x" } },
+				},
+			}),
+		);
+		try {
+			const result = await executeOpenApiToolImport({} as never, {
+				appId: baseResult.appId,
+				specUrl,
+				supplementalSpecUrls: [supplementalSpecUrl],
+				baseUrl: "https://api.example.test",
+				dryRun: true,
+				replaceExisting: false,
+			});
+
+			expect(result.items).toMatchObject([
+				{ path: "/x", method: "GET", status: "wouldCreate" },
+				{ path: "/x", method: "POST", status: "wouldCreate" },
+			]);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
 	it("scrubs stale connectionLabel when provider-backed sync owns credentials", () => {
 		const metadata = buildOpenApiSyncMetadata(
 			{

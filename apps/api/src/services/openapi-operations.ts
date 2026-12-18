@@ -113,9 +113,20 @@ export function mergeOpenApiSpecs(specs: JsonObject[]): JsonObject {
 
 	const merged: JsonObject = { ...first };
 	for (const spec of rest) {
+		const existingPaths = isRecord(merged.paths) ? merged.paths : {};
+		const supplementalPaths = isRecord(spec.paths) ? spec.paths : {};
 		merged.paths = {
-			...(isRecord(merged.paths) ? merged.paths : {}),
-			...(isRecord(spec.paths) ? spec.paths : {}),
+			...existingPaths,
+			...Object.fromEntries(
+				Object.entries(supplementalPaths).map(([path, supplemental]) => {
+					const existing = existingPaths[path];
+					const pathItem =
+						isRecord(existing) && isRecord(supplemental)
+							? { ...existing, ...supplemental }
+							: supplemental;
+					return [path, pathItem];
+				}),
+			),
 		};
 
 		const existingComponents = isRecord(merged.components)
