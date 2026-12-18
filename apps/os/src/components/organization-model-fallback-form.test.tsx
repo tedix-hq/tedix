@@ -135,6 +135,63 @@ it("names each Remove button, shows saving, and disables Add once every model is
 	}
 });
 
+it("blocks saving a blank maximum but accepts an explicit zero", async () => {
+	h.list.mockResolvedValue({ models: catalogModels() });
+	h.update.mockClear().mockReturnValue(new Promise(() => {}));
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={new QueryClient()}>
+					<OrganizationModelFallbackForm
+						organizationId="example"
+						initialPolicy={{ version: 1, maxTransitions: 2, ladder: {} }}
+					/>
+				</QueryClientProvider>,
+			);
+		});
+		const input = host.querySelector<HTMLInputElement>('input[type="number"]')!;
+		const save = Array.from(host.querySelectorAll("button")).find(
+			(candidate) => candidate.textContent === "Save fallback policy",
+		)!;
+		const enter = (value: string) =>
+			act(async () => {
+				Object.getOwnPropertyDescriptor(
+					HTMLInputElement.prototype,
+					"value",
+				)!.set!.call(input, value);
+				input.dispatchEvent(new Event("input", { bubbles: true }));
+			});
+		await vi.waitFor(() => expect(save.disabled).toBe(false));
+
+		await enter("");
+		expect(input.value).toBe("");
+		expect(host.textContent).toContain("Enter the maximum number of switches");
+		expect(save.disabled).toBe(true);
+		await act(async () => save.click());
+		expect(h.update).not.toHaveBeenCalled();
+
+		await enter("0");
+		expect(host.textContent).not.toContain(
+			"Enter the maximum number of switches",
+		);
+		expect(save.disabled).toBe(false);
+		await act(async () => save.click());
+		expect(h.update).toHaveBeenCalledWith({
+			organizationId: "example",
+			metadata: {
+				modelFallback: { version: 1, maxTransitions: 0, ladder: {} },
+			},
+		});
+	} finally {
+		await act(async () => root.unmount());
+		host.remove();
+	}
+});
+
 it("asks before replacing the organization's fallback lists with the platform default", async () => {
 	h.update.mockReset();
 	h.update.mockReturnValue(new Promise(() => {}));

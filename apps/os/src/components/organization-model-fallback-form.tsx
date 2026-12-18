@@ -32,6 +32,13 @@ import { modelCatalogQueryOptions } from "@/lib/query-options/tedis";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
 
+function toPolicyDraft(policy: ModelFallbackPolicy) {
+	return {
+		...structuredClone(policy),
+		maxTransitions: String(policy.maxTransitions),
+	};
+}
+
 export function OrganizationModelFallbackForm({
 	organizationId,
 	initialPolicy,
@@ -39,8 +46,8 @@ export function OrganizationModelFallbackForm({
 	organizationId: string;
 	initialPolicy: ModelFallbackPolicy | null | undefined;
 }) {
-	const [policy, setPolicy] = useState<ModelFallbackPolicy>(() =>
-		structuredClone(initialPolicy ?? PLATFORM_MODEL_FALLBACK),
+	const [policy, setPolicy] = useState(() =>
+		toPolicyDraft(initialPolicy ?? PLATFORM_MODEL_FALLBACK),
 	);
 	const [inherited, setInherited] = useState(!initialPolicy);
 	const [confirmingDefault, setConfirmingDefault] = useState(false);
@@ -55,7 +62,13 @@ export function OrganizationModelFallbackForm({
 			["azure-openai", "workers-ai", "cloudflare"].includes(model.provider) &&
 			(model.selectable || Boolean(policy.ladder[model.ref])),
 	);
-	const validation = ModelFallbackPolicySchema.safeParse(policy);
+	const maximumIsEmpty = policy.maxTransitions === "";
+	const validation = maximumIsEmpty
+		? null
+		: ModelFallbackPolicySchema.safeParse({
+				...policy,
+				maxTransitions: Number(policy.maxTransitions),
+			});
 	const save = useMutation({
 		mutationFn: (next: ModelFallbackPolicy | null) =>
 			osApi.organizations.update({
@@ -73,7 +86,7 @@ export function OrganizationModelFallbackForm({
 	function usePlatformDefault() {
 		save.mutate(null, {
 			onSuccess: () => {
-				setPolicy(structuredClone(PLATFORM_MODEL_FALLBACK));
+				setPolicy(toPolicyDraft(PLATFORM_MODEL_FALLBACK));
 				setInherited(true);
 				setConfirmingDefault(false);
 			},
@@ -88,7 +101,7 @@ export function OrganizationModelFallbackForm({
 				!policy.ladder[primaryRef]?.includes(candidate.ref),
 		);
 	}
-	function edit(next: ModelFallbackPolicy) {
+	function edit(next: ReturnType<typeof toPolicyDraft>) {
 		setPolicy(next);
 		setInherited(false);
 		save.reset();
@@ -129,15 +142,24 @@ export function OrganizationModelFallbackForm({
 				<Input
 					id={`${id}-cap`}
 					aria-labelledby={`${id}-cap-label`}
+					aria-invalid={maximumIsEmpty}
+					aria-describedby={maximumIsEmpty ? `${id}-cap-required` : undefined}
 					type="number"
 					min={0}
 					max={5}
 					value={policy.maxTransitions}
 					disabled={save.isPending}
 					onChange={(event) =>
-						edit({ ...policy, maxTransitions: Number(event.target.value) })
+						edit({ ...policy, maxTransitions: event.target.value })
 					}
 				/>
+				{maximumIsEmpty && (
+					<Alert variant="destructive">
+						<AlertDescription id={`${id}-cap-required`}>
+							Enter the maximum number of switches.
+						</AlertDescription>
+					</Alert>
+				)}
 				<Text role="label" tone="secondary">
 					Set to 0 to disable fallback. Provider errors after output begins are
 					never replayed.
@@ -254,7 +276,7 @@ export function OrganizationModelFallbackForm({
 						</Button>
 					</div>
 				))}
-				{!validation.success && (
+				{validation && !validation.success && (
 					<Alert variant="destructive">
 						<AlertDescription>
 							{validation.error.issues.map((issue) => issue.message).join(". ")}
@@ -273,13 +295,13 @@ export function OrganizationModelFallbackForm({
 					<Button
 						loading={savingPolicy}
 						disabled={
-							!validation.success ||
+							!validation?.success ||
 							resettingToDefault ||
 							!catalog.data ||
 							models.length === 0
 						}
 						onClick={() => {
-							if (validation.success) save.mutate(validation.data);
+							if (validation?.success) save.mutate(validation.data);
 						}}
 					>
 						Save fallback policy
