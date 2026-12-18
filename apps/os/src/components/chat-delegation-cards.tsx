@@ -269,7 +269,7 @@ export function DelegationWorkCard({
 		? [
 				live.phase === "queued"
 					? "Waiting to start"
-					: live.elapsedMs != null
+					: live.elapsedMs != null && live.elapsedMs >= 1_000
 						? `${active ? "Running" : "Took"} ${formatDurationMs(Math.floor(live.elapsedMs / 1_000) * 1_000)}`
 						: null,
 				live.idleMs != null &&
@@ -412,6 +412,7 @@ function DelegationActivityList({
 	const failed = steps.filter((step) => step.status === "failed").length;
 	// Long runs keep only the newest steps on screen; the drawer has them all.
 	const shown = steps.slice(-DELEGATION_ACTIVITY_LIMIT);
+	const hiddenCount = steps.length - shown.length;
 	return (
 		<Collapsible open={open} onOpenChange={setOpen} className="pl-7">
 			<CollapsibleTrigger
@@ -435,9 +436,10 @@ function DelegationActivityList({
 					aria-label="Steps"
 					className="m-0 mt-1 grid list-none gap-0.5 border-kumo-hairline border-l p-0 pl-3"
 				>
-					{steps.length > shown.length ? (
+					{hiddenCount > 0 ? (
 						<Text as="li" role="caption" tone="secondary">
-							{steps.length - shown.length} earlier steps in Details
+							{hiddenCount} earlier {hiddenCount === 1 ? "step" : "steps"} in
+							Details
 						</Text>
 					) : null}
 					{shown.map((step) => (
