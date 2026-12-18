@@ -4,8 +4,9 @@ import { once } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { machineAdmission, type MachineMemory } from "./scheduler-admission";
 import { beginFileLock } from "./local-file-lock";
+import type { MachineMemory } from "./machine-memory";
+import { machineAdmission } from "./scheduler-admission";
 
 const directories: string[] = [];
 afterEach(() => {

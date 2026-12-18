@@ -1,15 +1,13 @@
-import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
 	mkdirSync,
-	readFileSync,
 	readdirSync,
 	readlinkSync,
 	realpathSync,
 	renameSync,
 	writeFileSync,
 } from "node:fs";
-import { freemem, homedir, userInfo } from "node:os";
+import { homedir, userInfo } from "node:os";
 import {
 	basename,
 	dirname,
@@ -20,19 +18,23 @@ import {
 	sep,
 } from "node:path";
 import * as z from "zod";
-import { statfsFreeBytes } from "./lane-retention-disk";
 import { withFileLockSync } from "./local-file-lock";
-import { parseMacMemory } from "./machine-memory";
+import { type MachineMemory, readMachineMemory } from "./machine-memory";
+import {
+	checkMachineAdmission,
+	MACHINE_RUN_CAP_REACHED,
+	MachineAdmissionSettings,
+	type MachineAdmissionStatus,
+	readAvailableDisk,
+} from "./scheduler-admission-checks";
+import { alive, readJson, readReceipt } from "./scheduler-admission-receipts";
+import {
+	type PreemptionRequest,
+	Preemptions,
+	preemptionHolds,
+	requestPause,
+} from "./scheduler-preemption";
 
-const Settings = z.object({
-	maxRuns: z.number().int().positive().default(10),
-	minAvailableMemoryBytes: z
-		.number()
-		.int()
-		.positive()
-		.default(5 * 1024 ** 3),
-	minAvailableDiskBytes: z.number().int().positive().default(100_000_000_000),
-});
 const State = z.object({
 	roots: z.array(z.string()),
 	receipts: z.array(z.string()).default([]),
@@ -47,53 +49,8 @@ const State = z.object({
 			executor: z.string().optional(),
 		}),
 	),
-	/**
-	 * Urgent Work that asked a lower-priority run to pause, keyed by the paused
-	 * run's receipt. Once paused, the entry keeps one slot for the urgent run
-	 * until it starts, and one for the paused run until it resumes.
-	 */
-	preemptions: z
-		.record(
-			z.string(),
-			z.object({
-				urgentItemId: z.string(),
-				urgentTitle: z.string().optional(),
-				urgentReceipt: z.string(),
-				requestedAt: z.number(),
-				pausedAt: z.number().optional(),
-				urgentStarted: z.boolean().optional(),
-			}),
-		)
-		.default({}),
+	preemptions: Preemptions,
 });
-
-/** A pause request no run answered, or an urgent run that never started, stops holding slots. */
-const PREEMPTION_REQUEST_TTL_MS = 10 * 60_000;
-const PREEMPTION_URGENT_START_TTL_MS = 15 * 60_000;
-const PREEMPTION_STOP_GRACE_MS = 2 * 60_000;
-/** Paused runs give up their slot only to urgent Work. */
-const PAUSABLE_PRIORITIES = { low: 0, normal: 1 } as const;
-
-export interface PreemptionRequest {
-	urgentItemId: string;
-	urgentTitle?: string;
-	requestedAt: number;
-}
-
-export interface MachineMemory {
-	availableBytes: number;
-	pressure: "normal" | "warning" | "critical";
-}
-export interface MachineAdmissionStatus {
-	count: number | null;
-	cap: number | null;
-	holdReason: string | null;
-	availableMemoryBytes?: number;
-	minAvailableMemoryBytes?: number;
-	memoryPressure?: MachineMemory["pressure"];
-	availableDiskBytes?: number;
-	minAvailableDiskBytes?: number;
-}
 
 export interface MachineRunReservation {
 	status: MachineAdmissionStatus;
@@ -102,64 +59,6 @@ export interface MachineRunReservation {
 	release: () => void;
 }
 
-export function readMachineMemory(): MachineMemory {
-	if (process.platform !== "darwin")
-		return { availableBytes: freemem(), pressure: "normal" };
-	const run = (command: string, args: string[]) =>
-		execFileSync(command, args, { encoding: "utf8", timeout: 2000 });
-	const pressure = Number(
-		run("/usr/sbin/sysctl", [
-			"-n",
-			"kern.memorystatus_vm_pressure_level",
-		]).trim(),
-	);
-	const memory = parseMacMemory(run("/usr/bin/vm_stat", []));
-	if (![1, 2, 4].includes(pressure) || !memory)
-		throw new Error("Could not read macOS memory pressure and available pages");
-	return {
-		availableBytes: memory.availableBytes,
-		pressure:
-			pressure === 1 ? "normal" : pressure === 2 ? "warning" : "critical",
-	};
-}
-
-function alive(pid: number) {
-	try {
-		process.kill(pid, 0);
-		return true;
-	} catch (error) {
-		return (error as NodeJS.ErrnoException).code !== "ESRCH";
-	}
-}
-function readJson(path: string, fallback: unknown): unknown {
-	try {
-		return JSON.parse(readFileSync(path, "utf8"));
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") return fallback;
-		throw error;
-	}
-}
-function readReceipt(path: string) {
-	const row = readJson(path, null) as {
-		phase?: string;
-		attemptId?: string;
-		pid?: number;
-		machineReservation?: string;
-		routing?: { executor?: string };
-		session?: string;
-		itemId?: string;
-		title?: string;
-		priority?: string;
-		startedAt?: number;
-		pausable?: boolean;
-	} | null;
-	const terminal = ["settled", "failed", "deferred"].includes(row?.phase ?? "");
-	const liveProcess = !terminal && !!row?.pid && alive(row.pid);
-	const liveAttempt =
-		!!row?.attemptId &&
-		["admitted", "running", "settling"].includes(row.phase ?? "");
-	return { row, liveProcess, liveAttempt };
-}
 function names(path: string, directoriesOnly = false) {
 	try {
 		return readdirSync(path, { withFileTypes: true })
@@ -168,18 +67,6 @@ function names(path: string, directoriesOnly = false) {
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
 		throw error;
-	}
-}
-
-function readAvailableDisk(path: string): number {
-	try {
-		return statfsFreeBytes(path);
-	} catch (error) {
-		// A new runner may not have a dispatchers directory yet.
-		const parent = dirname(path);
-		if ((error as NodeJS.ErrnoException).code !== "ENOENT" || parent === path)
-			throw error;
-		return readAvailableDisk(parent);
 	}
 }
 
@@ -291,40 +178,6 @@ export function machineAdmission(
 	};
 	const readState = () =>
 		State.parse(readJson(statePath, { roots: [], reservations: {} }));
-	/** Slots kept for urgent runs that have not started and for paused runs. */
-	const preemptionHolds = (
-		state: z.infer<typeof State>,
-		active: Map<string, string | undefined>,
-		receipt?: string,
-	) => {
-		const now = Date.now();
-		let held = 0;
-		for (const [victim, entry] of Object.entries(state.preemptions)) {
-			if (!entry.pausedAt) {
-				if (now - entry.requestedAt > PREEMPTION_REQUEST_TTL_MS)
-					delete state.preemptions[victim];
-				continue;
-			}
-			if (active.has(entry.urgentReceipt)) entry.urgentStarted = true;
-			const stopped =
-				!active.has(victim) && readReceipt(victim).row?.phase === "paused";
-			// A run still stopping is counted as active. One that never stopped
-			// or has resumed holds nothing.
-			if (!stopped && now - entry.pausedAt > PREEMPTION_STOP_GRACE_MS) {
-				delete state.preemptions[victim];
-				continue;
-			}
-			// The paused run's slot is kept for the urgent run until it starts,
-			// then for the paused run until it resumes.
-			if (
-				!entry.urgentStarted &&
-				now - entry.pausedAt < PREEMPTION_URGENT_START_TTL_MS
-			) {
-				if (entry.urgentReceipt !== receipt) held++;
-			} else if (stopped && victim !== receipt) held++;
-		}
-		return held;
-	};
 	const configPath = resolve(configRoot);
 	const freeDiskBytes =
 		options.freeDiskBytes ??
@@ -359,7 +212,7 @@ export function machineAdmission(
 		/** The receipt being reserved; a slot kept for it does not hold it. */
 		holder = reservedReceipt,
 	) => {
-		const settings = Settings.parse(readJson(settingsPath, {}));
+		const settings = MachineAdmissionSettings.parse(readJson(settingsPath, {}));
 		const state = readState();
 		if (!state.roots.includes(configPath)) state.roots.push(configPath);
 		const candidates = new Set(state.receipts);
@@ -401,35 +254,15 @@ export function machineAdmission(
 			else delete state.reservations[key];
 		}
 		state.receipts = [...active.keys()];
-		const held = preemptionHolds(state, active, holder);
-		const floorGiB = (settings.minAvailableMemoryBytes / 1024 ** 3).toFixed(1);
-		const freeGiB = (sample.availableBytes / 1024 ** 3).toFixed(1);
-		const diskFloorGB = settings.minAvailableDiskBytes / 1e9;
-		const freeDiskGB = (availableDiskBytes / 1e9).toFixed(1);
-		const holdReason =
-			availableDiskBytes < settings.minAvailableDiskBytes
-				? `Free disk space ${freeDiskGB} GB is below the ${diskFloorGB} GB floor; new runs are held`
-				: sample.availableBytes < settings.minAvailableMemoryBytes
-					? `Free RAM ${freeGiB} GiB is below the ${floorGiB} GiB floor; new runs are held`
-					: sample.pressure === "critical"
-						? `macOS memory pressure is critical (free RAM ${freeGiB} GiB, floor ${floorGiB} GiB); new runs are held`
-						: active.size + held >=
-							  settings.maxRuns + (active.has(reservedReceipt ?? "") ? 1 : 0)
-							? `Machine run cap reached (${active.size}/${settings.maxRuns}${held ? `, ${held} kept for paused and urgent runs` : ""}); new runs are held`
-							: null;
+		const held = preemptionHolds(state.preemptions, active, holder);
 		return {
 			state,
 			active,
-			status: {
+			status: checkMachineAdmission(settings, sample, availableDiskBytes, {
 				count: active.size,
-				cap: settings.maxRuns,
-				holdReason,
-				availableMemoryBytes: sample.availableBytes,
-				minAvailableMemoryBytes: settings.minAvailableMemoryBytes,
-				memoryPressure: sample.pressure,
-				availableDiskBytes,
-				minAvailableDiskBytes: settings.minAvailableDiskBytes,
-			} satisfies MachineAdmissionStatus,
+				held,
+				alreadyReserved: active.has(reservedReceipt ?? ""),
+			}),
 		};
 	};
 	const inspectLocked = <T>(
@@ -579,7 +412,7 @@ export function machineAdmission(
 				return inspectLocked(
 					undefined,
 					({ state, active, status }) => {
-						if (!status.holdReason?.startsWith("Machine run cap reached")) {
+						if (!status.holdReason?.startsWith(MACHINE_RUN_CAP_REACHED)) {
 							save(state);
 							return null;
 						}
@@ -595,48 +428,13 @@ export function machineAdmission(
 								receipt: asked[0],
 							};
 						}
-						const victims = [...active.keys()]
-							.filter((path) => !state.preemptions[path])
-							.map((path) => ({ path, ...readReceipt(path) }))
-							.filter(
-								({ row, liveProcess }) =>
-									liveProcess &&
-									row?.phase === "running" &&
-									row.pausable === true &&
-									!!row.attemptId &&
-									!!row.itemId &&
-									row.itemId !== urgent.itemId &&
-									row.priority !== undefined &&
-									row.priority in PAUSABLE_PRIORITIES,
-							)
-							.sort(
-								(a, b) =>
-									PAUSABLE_PRIORITIES[
-										a.row!.priority as keyof typeof PAUSABLE_PRIORITIES
-									] -
-										PAUSABLE_PRIORITIES[
-											b.row!.priority as keyof typeof PAUSABLE_PRIORITIES
-										] ||
-									// The run that started last loses the least work.
-									(b.row!.startedAt ?? 0) - (a.row!.startedAt ?? 0),
-							);
-						const victim = victims[0];
-						if (!victim) {
-							save(state);
-							return null;
-						}
-						state.preemptions[victim.path] = {
-							urgentItemId: urgent.itemId,
-							...(urgent.title ? { urgentTitle: urgent.title } : {}),
-							urgentReceipt,
-							requestedAt: Date.now(),
-						};
+						const victim = requestPause(state.preemptions, active, {
+							itemId: urgent.itemId,
+							title: urgent.title,
+							receipt: urgentReceipt,
+						});
 						save(state);
-						return {
-							itemId: victim.row!.itemId!,
-							title: victim.row!.title,
-							receipt: victim.path,
-						};
+						return victim;
 					},
 					urgentReceipt,
 				);
