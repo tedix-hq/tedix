@@ -50,6 +50,7 @@ import {
 import { ChatThreadApprovals } from "./chat-thread-approvals";
 import { ChatThreadBody, useChatThreadTranscript } from "./chat-thread-body";
 import { ChatThreadHeader } from "./chat-thread-header";
+import type { StartSideChat } from "./chat-reading-controls";
 import {
 	ChatThreadRunNotices,
 	useChatThreadSend,
@@ -66,8 +67,8 @@ export function ChatThread({
 	autoFocusComposer = false,
 	onSendMessageReady,
 	onOutputCreated,
+	onStartSideChat,
 	detailsActions,
-	detailsOpen = false,
 }: {
 	/** `null` = fresh conversation not yet created; the first send creates it. */
 	conversationId: string | null;
@@ -102,10 +103,9 @@ export function ChatThread({
 	 * loaded on open or by "Load earlier" never fires it.
 	 */
 	onOutputCreated?: (outputId: string) => void;
+	onStartSideChat?: StartSideChat;
 	/** Conversation-level actions shown in the "Chat details" panel. */
 	detailsActions?: ReactNode;
-	/** The header's "Chat details" icon button owns this toggle. */
-	detailsOpen?: boolean;
 }) {
 	const pushVisibilityRef = usePushConversation(
 		composerOnly ? null : conversationId,
@@ -462,6 +462,8 @@ export function ChatThread({
 	const submit = useCallback(() => {
 		void startSend(draft);
 	}, [draft, startSend]);
+	const draftValue = useRef(draft);
+	draftValue.current = draft;
 
 	return (
 		<div
@@ -476,11 +478,13 @@ export function ChatThread({
 			<ChatThreadHeader
 				conversationId={conversationId}
 				composerOnly={composerOnly}
-				detailsOpen={detailsOpen}
 				detailsActions={detailsActions}
 				runSet={runSet}
 				workspaceId={workspaceId}
 				context={context}
+				messages={displayMessages}
+				agentRuns={agentRuns}
+				approvals={approvals.approvalCards}
 			/>
 			{conversationId && runReadStatus ? (
 				<p role="status" className="type-tedix-caption text-kumo-subtle">
@@ -527,6 +531,17 @@ export function ChatThread({
 					agentRuns,
 					finishedDelegations,
 					liveDelegations,
+					onStartSideChat: onStartSideChat
+						? (text) =>
+								onStartSideChat(text, (conclusion) => {
+									if (!composerRef.current) return false;
+									const previous = draftValue.current;
+									updateDraft(
+										previous ? `${previous}\n\n${conclusion}` : conclusion,
+									);
+									return true;
+								})
+						: undefined,
 				}}
 				composerProps={{
 					conversationId,

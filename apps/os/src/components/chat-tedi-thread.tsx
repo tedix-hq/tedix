@@ -14,6 +14,7 @@ import { useChatTediPreference } from "@/lib/use-chat-model-preference";
 import { usePickableTedis, useTediName } from "@/lib/use-tedi-names";
 import { useWorkspaceChat } from "@/lib/use-workspace-chat";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
+import type { StartSideChat } from "./chat-reading-controls";
 
 /**
  * A /chat conversation on the workspace path: the workspace chat of the
@@ -36,6 +37,7 @@ export function ChatTediThread({
 	onChooseWorkspace,
 	conversationId,
 	onOpenList,
+	onStartSideChat,
 	onSelectConversation,
 	onConversationCreated,
 	onConversations,
@@ -51,6 +53,7 @@ export function ChatTediThread({
 	/** The workspace's own conversation id; null before the first message. */
 	conversationId: string | null;
 	onOpenList: () => void;
+	onStartSideChat?: StartSideChat;
 	onSelectConversation: (conversationId: string | null) => void;
 	onConversationCreated: (conversationId: string) => void;
 	onConversations: (conversations: readonly ConversationSummary[]) => void;
@@ -107,6 +110,7 @@ export function ChatTediThread({
 				conversationId={conversationId}
 				listOpen={false}
 				onOpenList={onOpenList}
+				onStartSideChat={onStartSideChat}
 				onSelectConversation={onSelectConversation}
 				onConversationCreated={(id) => {
 					if (picked) setSelection({ ...picked, conversationId: id });

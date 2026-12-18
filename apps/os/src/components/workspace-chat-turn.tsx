@@ -73,6 +73,11 @@ const WidgetFrame = lazy(async () => ({
 }));
 
 /** Approves every listed proposal of one reply together. */
+import {
+	ChatReplyDisclosure,
+	StartSideChatButton,
+} from "./chat-reading-controls";
+
 export type ApproveAll = (
 	approvalIds: string[],
 	decision?: "approve" | "deny",
@@ -110,6 +115,10 @@ function createdGadgets(turn: ChatTurn) {
 }
 
 export function TurnView({
+	foldedReply = false,
+	onToggleReply,
+	onStartSideChat,
+	onUseReply,
 	showPrompt,
 	onTrackWork,
 	reports,
@@ -132,6 +141,10 @@ export function TurnView({
 	onRetry,
 	onEdit,
 }: {
+	foldedReply?: boolean;
+	onToggleReply?: () => void;
+	onStartSideChat?: (text: string) => void;
+	onUseReply?: (text: string) => void;
 	showPrompt: boolean;
 	onTrackWork?: (offerId: string, doneWhen: string, projectId?: string) => void;
 	reports: ReadonlyMap<string, ChatTurn[]>;
@@ -208,6 +221,7 @@ export function TurnView({
 		<article
 			className="workspace-chat-turn"
 			data-chat-turn-id={turn.turnId}
+			data-chat-find-id={turn.turnId}
 			data-status={turn.status}
 			data-testid="workspace-chat-turn"
 		>
@@ -240,6 +254,11 @@ export function TurnView({
 							sentAt={own ? startedAt : undefined}
 							onEdit={own ? onEdit : null}
 						/>
+					) : null}
+					{turn.text && onStartSideChat ? (
+						<div className="self-end">
+							<StartSideChatButton onClick={() => onStartSideChat(turn.text)} />
+						</div>
 					) : null}
 					{turn.fromAppId ? (
 						<AskedFromApp workspaceId={workspaceId} appId={turn.fromAppId} />
@@ -377,7 +396,29 @@ export function TurnView({
 						className="workspace-chat-prose"
 						data-streaming={!turn.replyDone}
 					>
-						{turn.plainNotice ? (
+						{onToggleReply && turn.status === "done" ? (
+							<ChatReplyDisclosure
+								folded={foldedReply}
+								onToggle={onToggleReply}
+							/>
+						) : null}
+						{onStartSideChat && turn.status === "done" ? (
+							<StartSideChatButton
+								onClick={() => onStartSideChat(turn.reply)}
+							/>
+						) : null}
+						{onUseReply && turn.status === "done" ? (
+							<Button
+								onClick={() => onUseReply(turn.reply)}
+								size="xs"
+								variant="ghost"
+							>
+								Use as conclusion
+							</Button>
+						) : null}
+						{onToggleReply &&
+						turn.status === "done" &&
+						foldedReply ? null : turn.plainNotice ? (
 							<p>{turn.reply}</p>
 						) : (
 							<ChatMarkdown content={turn.reply} />

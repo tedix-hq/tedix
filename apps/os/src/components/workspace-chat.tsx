@@ -1,4 +1,18 @@
 import { ChatMoveDialog, chatIsMoving } from "./chat-move-dialog";
+import {
+	ChatActionsMenu,
+	ChatDetails,
+	ChatDetailsButton,
+	ChatFindButton,
+	ChatSidebarToggle,
+	type StartSideChat,
+} from "./chat-reading-controls";
+import { WorkspaceChatDetails } from "./workspace-chat-details";
+import {
+	conversationMarkdownFilename,
+	conversationToMarkdown,
+	downloadMarkdownFile,
+} from "@/lib/conversation-markdown";
 import { isLocalChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
 import {
 	DropdownMenu,
@@ -107,6 +121,9 @@ export type WorkspaceChatProps = {
 	/** The conversation list replaces the thread. */
 	listOpen: boolean;
 	onOpenList: () => void;
+	hideHeader?: boolean;
+	onStartSideChat?: StartSideChat;
+	onUseReply?: (text: string) => void;
 	onSelectConversation: (conversationId: string | null) => void;
 	/** The object assigned an id to this pane's first turn. */
 	onConversationCreated?: (conversationId: string) => void;
@@ -157,6 +174,7 @@ export type WorkspaceChatProps = {
 	composerSlot?: (canChooseWorkspace: boolean) => ReactNode;
 	/** Keeps the /chat draft text together when its workspace changes. */
 	newDraftScope?: string;
+	isolateNewDraftFiles?: boolean;
 	/**
 	 * The host lists the conversations beside the thread on wide screens, so
 	 * the header's back button shows on narrow ones only.
@@ -194,6 +212,9 @@ export function WorkspaceChat({
 	conversationId,
 	listOpen,
 	onOpenList,
+	hideHeader = false,
+	onStartSideChat,
+	onUseReply,
 	onSelectConversation,
 	onConversationCreated,
 	onSendMessageReady,
@@ -215,6 +236,7 @@ export function WorkspaceChat({
 	modelDefault,
 	composerSlot,
 	newDraftScope,
+	isolateNewDraftFiles,
 	embedded = false,
 	placeholder,
 	emptyText,
@@ -599,6 +621,7 @@ export function WorkspaceChat({
 					pinnedTediId={pinnedTediId ?? (embedded ? WORKSPACE_AGENT : null)}
 					slot={composerSlot}
 					newDraftScope={newDraftScope}
+					isolateNewDraftFiles={isolateNewDraftFiles}
 					placeholder={placeholder}
 					label={composerLabel}
 					onSend={(text, attachments, tediId, files, focus, backgroundTask) => {
@@ -641,106 +664,182 @@ export function WorkspaceChat({
 						{stagedPreview}
 					</div>
 				))}
-			<div
-				className="workspace-chat-header"
-				data-embedded={embedded || undefined}
-			>
-				<Button
-					aria-label="All conversations"
-					className={embedded ? "md:hidden" : undefined}
-					onClick={onOpenList}
-					size="icon-sm"
-					variant="ghost"
+			{hideHeader ? null : (
+				<div
+					className={
+						embedded
+							? "workspace-chat-header chat-compact-header"
+							: "workspace-chat-header"
+					}
+					data-embedded={embedded || undefined}
 				>
-					<ArrowLeft aria-hidden />
-				</Button>
-				<UnreadBadge
-					count={unreadElsewhere}
-					label="unread in other conversations"
-				/>
-				<ConversationTitle
-					key={conversationId ?? "new"}
-					fallback={conversationId ? "Conversation" : "New conversation"}
-					onRename={
-						conversationId && changeConversation
-							? (next) =>
-									changeConversation({
-										type: "rename_conversation",
-										conversationId,
-										title: next,
-									})
-							: null
-					}
-					title={title}
-				/>
-				<ConnectionChip client={client} connection={connection} />
-				<WorkspaceChatBrief
-					key={JSON.stringify([workspaceId, conversationId])}
-					workspaceId={workspaceId}
-					state={state}
-					conversationId={conversationId}
-					select={onSelectConversation}
-					ask={
-						connected &&
-						!catchingUp &&
-						!viewOnly &&
-						!chatOff &&
-						!running &&
-						!state.pendingSend &&
-						!isLocalChatModelId(sentModelId ?? shownModelId)
-							? send
-							: undefined
-					}
-					canWrite={!viewOnly && state.approvalMode?.mode !== "read_only"}
-				/>
-				{!embedded && conversationId && changeConversation ? (
-					<DropdownMenu>
-						<DropdownMenuTrigger
-							render={
-								<Button
-									aria-label="Conversation actions"
-									size="icon-sm"
-									variant="ghost"
-								>
-									<DotsThree aria-hidden />
-								</Button>
-							}
-						/>
-						<DropdownMenuContent>
-							<DropdownMenuItem onClick={() => setMovingChat(true)}>
-								Move to…
-							</DropdownMenuItem>
-							{currentConversation ? (
-								<DropdownMenuItem
-									onClick={() =>
-										changeConversation({
-											type: "archive_conversation",
-											conversationId,
-											archived: !currentConversation.archivedAt,
-										})
-									}
-								>
-									{currentConversation.archivedAt
-										? "Restore conversation"
-										: "Archive conversation"}
-								</DropdownMenuItem>
-							) : null}
-						</DropdownMenuContent>
-					</DropdownMenu>
-				) : null}
-				{conversationId && changeConversation ? (
-					<WithTooltip label="Delete conversation">
+					{embedded ? (
+						<>
+							<ChatSidebarToggle onClick={onOpenList} />
+							<span className="chat-header-context">Workspace /</span>
+						</>
+					) : (
 						<Button
-							aria-label="Delete conversation"
-							onClick={() => setConfirmingDelete(true)}
+							aria-label="All conversations"
+							onClick={onOpenList}
 							size="icon-sm"
 							variant="ghost"
 						>
-							<Trash aria-hidden />
+							<ArrowLeft aria-hidden />
 						</Button>
-					</WithTooltip>
-				) : null}
-			</div>
+					)}
+					<UnreadBadge
+						count={unreadElsewhere}
+						label="unread in other conversations"
+					/>
+					<ConversationTitle
+						key={conversationId ?? "new"}
+						fallback={conversationId ? "Conversation" : "New conversation"}
+						onRename={
+							conversationId && changeConversation
+								? (next) =>
+										changeConversation({
+											type: "rename_conversation",
+											conversationId,
+											title: next,
+										})
+								: null
+						}
+						title={title}
+					/>
+					<ConnectionChip client={client} connection={connection} />
+					<WorkspaceChatBrief
+						key={JSON.stringify([workspaceId, conversationId])}
+						workspaceId={workspaceId}
+						state={state}
+						conversationId={conversationId}
+						select={onSelectConversation}
+						ask={
+							connected &&
+							!catchingUp &&
+							!viewOnly &&
+							!chatOff &&
+							!running &&
+							!state.pendingSend &&
+							!isLocalChatModelId(sentModelId ?? shownModelId)
+								? send
+								: undefined
+						}
+						canWrite={!viewOnly && state.approvalMode?.mode !== "read_only"}
+					/>
+					{embedded ? (
+						<>
+							{conversationId ? <ChatFindButton /> : null}
+							{conversationId ? <ChatDetailsButton /> : null}
+							<ChatActionsMenu>
+								{conversationId && !catchingUp && state.turns.length ? (
+									<DropdownMenuItem
+										onClick={() => {
+											const name = title ?? "Conversation";
+											const messages = state.turns.flatMap((turn) => [
+												{
+													id: turn.turnId,
+													role: "user" as const,
+													content: turn.text,
+													createdAt: turn.startedAt,
+												},
+												...(turn.added ?? []).map((message) => ({
+													id: message.messageId,
+													role: "user" as const,
+													content: message.text,
+													createdAt: message.at,
+												})),
+												...(turn.reply
+													? [
+															{
+																id: `${turn.turnId}:reply`,
+																role: "assistant" as const,
+																content: turn.reply,
+																createdAt: turn.finishedAt ?? turn.startedAt,
+															},
+														]
+													: []),
+											]);
+											downloadMarkdownFile(
+												conversationMarkdownFilename(name),
+												conversationToMarkdown(
+													name,
+													messages,
+													state.hasEarlier
+														? "Earlier messages were not loaded and are not included."
+														: undefined,
+												),
+											);
+										}}
+									>
+										Download loaded messages as Markdown
+									</DropdownMenuItem>
+								) : null}
+								{conversationId && changeConversation ? (
+									<DropdownMenuItem
+										variant="destructive"
+										onClick={() => setConfirmingDelete(true)}
+									>
+										<Trash aria-hidden />
+										Delete conversation
+									</DropdownMenuItem>
+								) : null}
+							</ChatActionsMenu>
+						</>
+					) : conversationId && changeConversation ? (
+						<DropdownMenu>
+							<DropdownMenuTrigger
+								render={
+									<Button
+										aria-label="Conversation actions"
+										size="icon-sm"
+										variant="ghost"
+									>
+										<DotsThree aria-hidden />
+									</Button>
+								}
+							/>
+							<DropdownMenuContent>
+								<DropdownMenuItem onClick={() => setMovingChat(true)}>
+									Move to…
+								</DropdownMenuItem>
+								{currentConversation ? (
+									<DropdownMenuItem
+										onClick={() =>
+											changeConversation({
+												type: "archive_conversation",
+												conversationId,
+												archived: !currentConversation.archivedAt,
+											})
+										}
+									>
+										{currentConversation.archivedAt
+											? "Restore conversation"
+											: "Archive conversation"}
+									</DropdownMenuItem>
+								) : null}
+							</DropdownMenuContent>
+						</DropdownMenu>
+					) : null}
+					{!embedded && conversationId && changeConversation ? (
+						<WithTooltip label="Delete conversation">
+							<Button
+								aria-label="Delete conversation"
+								onClick={() => setConfirmingDelete(true)}
+								size="icon-sm"
+								variant="ghost"
+							>
+								<Trash aria-hidden />
+							</Button>
+						</WithTooltip>
+					) : null}
+				</div>
+			)}
+			{embedded && conversationId ? (
+				<ChatDetails>
+					<WorkspaceChatDetails turns={catchingUp ? [] : state.turns} />
+				</ChatDetails>
+			) : null}
 			{movingChat && conversationId ? (
 				<ChatMoveDialog
 					key={conversationId}
@@ -750,6 +849,7 @@ export function WorkspaceChat({
 				/>
 			) : null}
 			<ConfirmDialog
+				key={`delete:${conversationId ?? "new"}`}
 				confirmLabel="Delete"
 				description={`“${title ?? "Conversation"}” and its messages are deleted for everyone in this workspace. Files it saved stay. This cannot be undone.`}
 				destructive
@@ -771,6 +871,17 @@ export function WorkspaceChat({
 				workspaceId={workspaceId}
 				conversationId={conversationId}
 				onInput={(text) => fillComposer.current?.(text, true) ?? false}
+				onStartSideChat={
+					onStartSideChat && !viewOnly
+						? (text) =>
+								onStartSideChat(
+									text,
+									(conclusion) =>
+										fillComposer.current?.(`\n\n${conclusion}`, true) ?? false,
+								)
+						: undefined
+				}
+				onUseReply={onUseReply}
 				emptyText={emptyText}
 				starters={starters}
 				turns={state.turns}
@@ -929,6 +1040,7 @@ export function WorkspaceChat({
 				pinnedTediId={pinnedTediId ?? (embedded ? WORKSPACE_AGENT : null)}
 				slot={composerSlot}
 				newDraftScope={newDraftScope}
+				isolateNewDraftFiles={isolateNewDraftFiles}
 				placeholder={placeholder}
 				label={composerLabel}
 				onSend={(text, attachments, tediId, files, focus, backgroundTask) => {

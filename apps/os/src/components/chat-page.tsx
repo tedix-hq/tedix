@@ -12,6 +12,17 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { ChatConversationHeader } from "@/components/chat-conversation-header";
 import {
+	ChatSideChat,
+	type SideChatSession,
+} from "@/components/chat-side-chat";
+import { writeWorkspaceChatDraft } from "@/lib/workspace-chat-draft";
+import { toast } from "@/components/kumo/toast";
+import {
+	ChatReadingLayout,
+	ChatSidebarToggle,
+	type StartSideChat,
+} from "@/components/chat-reading-controls";
+import {
 	conversationListQueryOptions,
 	conversationTitle,
 } from "@/components/chat-conversations";
@@ -206,12 +217,21 @@ function ChatConversations() {
 	useEffect(() => setSelection(null), [routeConversationId]);
 	useChatWebMcpTools();
 	const [mobileListOpen, setMobileListOpen] = useState(false);
+	const [desktopListOpen, setDesktopListOpen] = useState(true);
+	const [sideChat, setSideChat] = useState<SideChatSession | null>(null);
+	const [sideOpen, setSideOpen] = useState(false);
+	const toggleList = () => {
+		if (window.matchMedia("(min-width: 768px)").matches) {
+			setDesktopListOpen((open) => !open);
+		} else {
+			setMobileListOpen((open) => !open);
+		}
+	};
 	const [newConversationKey, setNewConversationKey] = useState(0);
 	const [draftWorkspace, setDraftWorkspace] = useState<{
 		id: string;
 		origin: string;
 	} | null>(null);
-	const [detailsOpen, setDetailsOpen] = useState(false);
 	const tediChat = parseTediChatConversationId(activeConversationId);
 	const showTediChat = activeConversationId === null || tediChat !== null;
 	const personalInput = { input: { create: false, defaultChats: true } };
@@ -243,6 +263,54 @@ function ChatConversations() {
 		!personalWorkspace;
 	const ensure = ensurePersonal.mutate;
 	const ensureIdle = ensurePersonal.isIdle;
+	const parentOfSideChat =
+		sideChat !== null && sideChat.parentId === activeConversationId;
+	useEffect(() => {
+		if (sideChat && !parentOfSideChat) {
+			setSideChat(null);
+			setSideOpen(false);
+		}
+	}, [parentOfSideChat, sideChat]);
+	const startSideChat: StartSideChat | undefined =
+		activeConversationId && !ensurePersonal.isPending
+			? (text, appendToParent) => {
+					const trigger =
+						document.activeElement instanceof HTMLElement
+							? document.activeElement
+							: null;
+					void (async () => {
+						try {
+							const workspace =
+								personalWorkspace ??
+								(await ensurePersonal.mutateAsync()).workspace;
+							if (
+								!workspace ||
+								workspace.visibility !== "private" ||
+								!workspace.ownerUserId
+							)
+								throw new Error("A private Chats workspace is required.");
+							const id = `side:${crypto.randomUUID()}`;
+							writeWorkspaceChatDraft(
+								id,
+								null,
+								`Discuss this message from my parent chat:\n\n${text}`,
+							);
+							setSideChat({
+								id,
+								parentId: activeConversationId,
+								workspaceId: workspace.id,
+								appendToParent,
+								trigger,
+							});
+							setSideOpen(true);
+						} catch (error) {
+							toast.error(
+								errorMessage(error, "Could not open your private side chat."),
+							);
+						}
+					})();
+				}
+			: undefined;
 	useEffect(() => {
 		if (needsPersonal && ensureIdle) ensure();
 	}, [needsPersonal, ensureIdle, ensure]);
@@ -300,6 +368,10 @@ function ChatConversations() {
 	);
 
 	const selectConversation = (conversationId: string | null) => {
+		if (conversationId && conversationId === activeConversationId) {
+			setMobileListOpen(false);
+			return;
+		}
 		// Start fresh for New and for Home chat. Workspace chats in the same
 		// workspace switch subscriptions on the mounted thread's socket.
 		const nextChat = parseTediChatConversationId(conversationId);
@@ -351,10 +423,20 @@ function ChatConversations() {
 			>
 				<h1 className="sr-only">Chat</h1>
 				<aside
+					id="chat-conversation-directory"
 					data-slot="chat-conversation-directory"
 					data-focus-ring="inset"
-					className={`${mobileListOpen ? "block" : "hidden"} min-h-0 flex-1 overflow-y-auto md:block md:max-h-none md:w-72 md:flex-none md:border-r md:border-kumo-line md:pr-3`}
+					className={`${mobileListOpen ? "block" : "hidden"} ${desktopListOpen ? "md:block" : "md:hidden"} min-h-0 flex-1 overflow-y-auto md:max-h-none md:w-72 md:flex-none md:border-r md:border-kumo-line md:pr-3`}
 				>
+					<Button
+						aria-label="Return to conversation"
+						className="md:hidden"
+						onClick={() => setMobileListOpen(false)}
+						size="icon-sm"
+						variant="ghost"
+					>
+						<ArrowLeft aria-hidden />
+					</Button>
 					<ChatSidebar
 						activeConversationId={activeConversationId}
 						onSelect={selectConversation}
@@ -369,134 +451,145 @@ function ChatConversations() {
 						/>
 					) : null}
 				</aside>
-				<div
+				<section
+					aria-label="Active conversation"
 					data-slot="chat-active-conversation"
 					className={`${mobileListOpen ? "hidden" : "flex"} min-h-0 min-w-0 flex-1 flex-col md:flex`}
 				>
-					{/* On desktop the list is beside the thread, so the header only
-					    carries the open conversation's actions. */}
-					{showTediChat ? (
-						// The chat brings its own way back once it opens; until then,
-						// a phone still needs one to reach the list.
-						tediWorkspaceId ? null : (
-							<div className="flex h-12 shrink-0 items-center border-kumo-line border-b md:hidden">
-								<Button
-									aria-label="All conversations"
-									onClick={() => setMobileListOpen(true)}
-									size="icon-sm"
-									variant="ghost"
-								>
-									<ArrowLeft aria-hidden />
-								</Button>
+					<ChatReadingLayout
+						desktopSidebarOpen={desktopListOpen}
+						onResumeSideChat={
+							parentOfSideChat ? () => setSideOpen(true) : undefined
+						}
+					>
+						{showTediChat ? (
+							// The chat brings its own way back once it opens; until then,
+							// a phone still needs one to reach the list.
+							tediWorkspaceId ? null : (
+								<div className="chat-compact-header">
+									<ChatSidebarToggle onClick={toggleList} />
+								</div>
+							)
+						) : (
+							<div className="chat-compact-header">
+								<ChatConversationHeader
+									key={activeConversationId}
+									conversationId={activeConversationId}
+									onBack={toggleList}
+									onDeleted={() => {
+										selectConversation(null);
+										setMobileListOpen(true);
+									}}
+								/>
 							</div>
-						)
-					) : (
-						<div
-							className={`flex h-12 shrink-0 items-center border-kumo-line border-b ${activeConversationId ? "" : "md:hidden"}`}
-						>
-							<ChatConversationHeader
-								conversationId={activeConversationId}
-								backClassName="md:hidden"
-								detailsOpen={detailsOpen}
-								onToggleDetails={() => setDetailsOpen((open) => !open)}
-								onBack={() => setMobileListOpen(true)}
-								onDeleted={() => {
-									selectConversation(null);
-									setMobileListOpen(true);
-								}}
-							/>
-						</div>
-					)}
-					{showTediChat ? (
-						tediWorkspaceId ? (
-							<ChatTediThread
-								key={`${newConversationKey}:${tediWorkspaceId}`}
-								workspaceId={tediWorkspaceId}
-								defaultWorkspace={personalWorkspace}
-								draftOrigin={draftWorkspace?.origin ?? tediWorkspaceId}
-								onChooseWorkspace={(id) => {
-									setDraftWorkspace({
-										id,
-										origin: draftWorkspace?.origin ?? tediWorkspaceId,
-									});
-									void navigate({
-										to: "/chat",
-										search: { workspace: id },
-										replace: true,
-									});
-								}}
-								conversationId={tediChat?.conversationId ?? null}
-								onOpenList={() => setMobileListOpen(true)}
-								onSelectConversation={(conversationId) => {
-									selectConversation(
-										conversationId
-											? tediChatConversationId(tediWorkspaceId, conversationId)
-											: null,
-									);
-								}}
-								onConversationCreated={(conversationId) => {
-									const id = tediChatConversationId(
-										tediWorkspaceId,
-										conversationId,
-									);
-									setSelection({ conversationId: id });
-									setDraftWorkspace(null);
-									void navigate({
-										to: "/chat",
-										search: { conversation: id, workspace: tediWorkspaceId },
-										replace: true,
-									});
-								}}
-								onConversations={
-									tediWorkspaceId === personalWorkspace?.id
-										? setTediConversations
-										: ignoreConversations
-								}
-							/>
-						) : personal.isError || ensurePersonal.isError ? (
+						)}
+						{showTediChat ? (
+							tediWorkspaceId ? (
+								<ChatTediThread
+									key={`${newConversationKey}:${tediWorkspaceId}`}
+									workspaceId={tediWorkspaceId}
+									defaultWorkspace={personalWorkspace}
+									draftOrigin={draftWorkspace?.origin ?? tediWorkspaceId}
+									onChooseWorkspace={(id) => {
+										setDraftWorkspace({
+											id,
+											origin: draftWorkspace?.origin ?? tediWorkspaceId,
+										});
+										void navigate({
+											to: "/chat",
+											search: { workspace: id },
+											replace: true,
+										});
+									}}
+									conversationId={tediChat?.conversationId ?? null}
+									onOpenList={toggleList}
+									onStartSideChat={startSideChat}
+									onSelectConversation={(conversationId) => {
+										selectConversation(
+											conversationId
+												? tediChatConversationId(
+														tediWorkspaceId,
+														conversationId,
+													)
+												: null,
+										);
+									}}
+									onConversationCreated={(conversationId) => {
+										const id = tediChatConversationId(
+											tediWorkspaceId,
+											conversationId,
+										);
+										setSelection({ conversationId: id });
+										setDraftWorkspace(null);
+										void navigate({
+											to: "/chat",
+											search: { conversation: id, workspace: tediWorkspaceId },
+											replace: true,
+										});
+									}}
+									onConversations={
+										tediWorkspaceId === personalWorkspace?.id
+											? setTediConversations
+											: ignoreConversations
+									}
+								/>
+							) : personal.isError || ensurePersonal.isError ? (
+								<LoadError
+									title="This chat couldn't be opened"
+									error={personal.error ?? ensurePersonal.error}
+									help="The private workspace your new chats run in is not available."
+									onRetry={() => {
+										ensurePersonal.reset();
+										void personal.refetch();
+									}}
+								/>
+							) : (
+								<LoadingArea className="flex-1" label="Opening the chat" />
+							)
+						) : activeConversationId && conversationLookup.isPending ? (
+							<LoadingArea className="flex-1" label="Loading conversation" />
+						) : activeConversationId &&
+						  (conversationLookup.isError || !activeConversation) ? (
 							<LoadError
-								title="This chat couldn't be opened"
-								error={personal.error ?? ensurePersonal.error}
-								help="The private workspace your new chats run in is not available."
-								onRetry={() => {
-									ensurePersonal.reset();
-									void personal.refetch();
-								}}
+								title="This conversation couldn't be loaded"
+								error={conversationLookup.error}
+								help={
+									conversationLookup.isError
+										? undefined
+										: "It may have been removed, or you may no longer have access."
+								}
+								onRetry={() => conversationLookup.refetch()}
+								retrying={conversationLookup.isFetching}
 							/>
 						) : (
-							<LoadingArea className="flex-1" label="Opening the chat" />
-						)
-					) : activeConversationId && conversationLookup.isPending ? (
-						<LoadingArea className="flex-1" label="Loading conversation" />
-					) : activeConversationId &&
-					  (conversationLookup.isError || !activeConversation) ? (
-						<LoadError
-							title="This conversation couldn't be loaded"
-							error={conversationLookup.error}
-							help={
-								conversationLookup.isError
-									? undefined
-									: "It may have been removed, or you may no longer have access."
+							<ChatThread
+								key={newConversationKey}
+								detailsActions={
+									activeConversationId ? (
+										<SaveAsWorkspaceButton
+											conversationId={activeConversationId}
+										/>
+									) : null
+								}
+								conversationId={activeConversationId}
+								onStartSideChat={startSideChat}
+								workspaceId={activeConversation?.workspaceId ?? undefined}
+							/>
+						)}
+					</ChatReadingLayout>
+					{sideChat ? (
+						<ChatSideChat
+							key={sideChat.id}
+							session={sideChat}
+							open={parentOfSideChat && sideOpen}
+							onOpenChange={setSideOpen}
+							onReturn={(text) =>
+								parentOfSideChat &&
+								sideChat.appendToParent(`Side chat conclusion:\n${text}`)
 							}
-							onRetry={() => conversationLookup.refetch()}
-							retrying={conversationLookup.isFetching}
 						/>
-					) : (
-						<ChatThread
-							key={newConversationKey}
-							detailsOpen={detailsOpen}
-							detailsActions={
-								activeConversationId ? (
-									<SaveAsWorkspaceButton
-										conversationId={activeConversationId}
-									/>
-								) : null
-							}
-							conversationId={activeConversationId}
-							workspaceId={activeConversation?.workspaceId ?? undefined}
-						/>
-					)}
-				</div>
+					) : null}
+				</section>
 			</Page>
 		</ChatExecutionDetailsProvider>
 	);

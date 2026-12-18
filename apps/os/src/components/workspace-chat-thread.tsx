@@ -27,6 +27,7 @@ import {
 	type StagedReview,
 } from "./workspace-chat-turn";
 import { launchedRuns } from "./workspace-chat-linked-work";
+import { ChatFindBar, useChatReadingMode } from "./chat-reading-controls";
 
 /** Starter prompts an empty conversation offers; a pick fills the message box. */
 const STARTER_PROMPTS: readonly Starter[] = [
@@ -79,6 +80,8 @@ export function Thread({
 	onEdit,
 	onStarter,
 	onInput,
+	onStartSideChat,
+	onUseReply,
 }: {
 	workspaceId: string;
 	conversationId: string | null;
@@ -117,8 +120,23 @@ export function Thread({
 	/** Puts a starter prompt in the message box; `null` when nobody can type. */
 	onStarter: ((text: string) => void) | null;
 	onInput: (text: string) => boolean;
+	onStartSideChat?: (text: string) => void;
+	onUseReply?: (text: string) => void;
 }) {
 	const tediNames = useTediNames();
+	const readingMode = useChatReadingMode();
+	const [foldedReplies, setFoldedReplies] = useState<ReadonlySet<string>>(
+		new Set(),
+	);
+	const foldReply = (id: string, folded: boolean) => {
+		setFoldedReplies((previous) => {
+			if (previous.has(id) === folded) return previous;
+			const next = new Set(previous);
+			if (folded) next.add(id);
+			else next.delete(id);
+			return next;
+		});
+	};
 	const scroller = useRef<HTMLDivElement | null>(null);
 	const stick = useRef(true);
 	const [atLatest, setAtLatest] = useState(true);
@@ -339,6 +357,35 @@ export function Thread({
 	}, [caughtUp, conversationId, workspaceId]);
 	return (
 		<div className="workspace-chat-thread-frame">
+			{conversationId && readingMode ? (
+				<ChatFindBar
+					key={`find:${threadKey}`}
+					scroller={scroller}
+					entries={
+						holding
+							? []
+							: visibleTurns.map((turn, index) => ({
+									id: turn.turnId,
+									prompt:
+										!repeatedPrompts[index] &&
+										!turn.runReport &&
+										!turn.handedFrom
+											? turn.text
+											: undefined,
+									reply: turn.reply,
+								}))
+					}
+					onJump={(id) => {
+						const index = visibleTurns.findIndex((turn) => turn.turnId === id);
+						if (index < 0) return;
+						stick.current = false;
+						setAtLatest(false);
+						foldReply(id, false);
+						if (index < firstDrawn)
+							setDrawn({ key: threadKey, count: visibleTurns.length - index });
+					}}
+				/>
+			) : null}
 			{firstUnread && (unreadIndex >= 0 || hasEarlier) && !loading ? (
 				<Button
 					className="workspace-chat-jump-unread"
@@ -453,6 +500,15 @@ export function Thread({
 						);
 						return (
 							<TurnView
+								onStartSideChat={onStartSideChat}
+								onUseReply={onUseReply}
+								foldedReply={foldedReplies.has(turn.turnId)}
+								onToggleReply={
+									readingMode
+										? () =>
+												foldReply(turn.turnId, !foldedReplies.has(turn.turnId))
+										: undefined
+								}
 								reports={reports}
 								unreadDivider={divider}
 								unreadPart={foldedUnreadWorkId ? "report" : firstUnread?.part}

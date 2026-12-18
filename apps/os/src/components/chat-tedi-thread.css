@@ -1,4 +1,57 @@
-/* The workspace chat inside /chat: the same column width as a Home thread. */
+[data-chat-width] {
+	--chat-reading-width: 48rem;
+	--chat-reading-inset: 16px;
+}
+
+[data-chat-width="wide"] {
+	--chat-reading-width: 72rem;
+}
+
+.chat-compact-header,
+.workspace-chat-header.chat-compact-header {
+	display: flex;
+	min-height: 48px;
+	flex: none;
+	align-items: center;
+	gap: 4px;
+	padding: 4px 8px;
+	border-bottom: 1px solid var(--color-kumo-hairline);
+}
+
+.chat-header-context {
+	color: var(--color-kumo-subtle);
+	font-size: var(--text-tedix-caption);
+	white-space: nowrap;
+}
+
+[data-chat-width] .chat-reading-column,
+[data-chat-width] [data-slot="chat-composer"] {
+	max-width: min(
+		var(--chat-reading-width),
+		calc(100% - 2 * var(--chat-reading-inset))
+	);
+}
+
+[data-chat-find-current] {
+	outline: 2px solid var(--color-kumo-focus);
+	outline-offset: -2px;
+	border-radius: var(--radius-md);
+}
+
+[data-chat-width] [data-slot="conversation-transcript"] {
+	min-height: 0;
+}
+
+@media (max-width: 767px) {
+	[data-chat-width] {
+		--chat-reading-inset: 12px;
+	}
+
+	.chat-header-context {
+		display: none;
+	}
+}
+
 .chat-tedi-thread {
 	display: flex;
 	min-width: 0;
@@ -13,14 +66,15 @@
 .chat-tedi-thread .workspace-chat-tray-notice,
 .chat-tedi-thread .workspace-chat-notice {
 	width: 100%;
-	max-width: 48rem;
+	max-width: calc(
+		var(--chat-reading-width, 48rem) + 2 * var(--chat-reading-inset, 16px)
+	);
 	box-sizing: border-box;
 	margin-inline: auto;
 }
 
-/* Replies start where the composer card starts, inside its 16px padding. */
 .chat-tedi-thread .workspace-chat-thread > * {
-	max-width: calc(48rem - 32px);
+	max-width: var(--chat-reading-width, 48rem);
 }
 
 .chat-tedi-thread[data-new-chat] .workspace-chat-empty {

@@ -2,7 +2,14 @@ import { isHomeRouteRetryable } from "@tedix/api-contract/utils/home-route-retry
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
 import type { HomeRunSet } from "@tedix/api-contract/schemas/kernel-runs";
-import { Fragment, type RefObject } from "react";
+import { Fragment, type RefObject, useState } from "react";
+import {
+	ChatFindBar,
+	type ChatFindEntry,
+	ChatReplyDisclosure,
+	StartSideChatButton,
+	useChatReadingMode,
+} from "./chat-reading-controls";
 import { Button } from "@/components/kumo/button";
 import {
 	Empty,
@@ -56,6 +63,7 @@ import type {
 	activeDelegations,
 	finishedDelegationsByMessage,
 } from "@/components/chat-transcript";
+import { decodeChatContext } from "@/components/chat-transcript";
 import type { useChatApprovals } from "./use-chat-approvals";
 import type { useChatRunControls } from "./use-chat-run-controls";
 import type { useChatStream } from "./use-chat-stream";
@@ -94,6 +102,7 @@ export function ChatThreadTranscript({
 	agentRuns,
 	finishedDelegations,
 	liveDelegations,
+	onStartSideChat,
 }: {
 	conversationId: string | null;
 	workspaceId: string | undefined;
@@ -136,9 +145,23 @@ export function ChatThreadTranscript({
 	agentRuns: ReturnType<typeof useChatAgentRuns>;
 	finishedDelegations: ReturnType<typeof finishedDelegationsByMessage>;
 	liveDelegations: ReturnType<typeof activeDelegations>;
+	onStartSideChat?: (text: string) => void;
 }) {
 	const { activeRunIds, isActive, heldSendKeys, overlays, toolFramesRef } =
 		stream;
+	const readingMode = useChatReadingMode();
+	const [foldedReplies, setFoldedReplies] = useState<ReadonlySet<string>>(
+		new Set(),
+	);
+	const foldReply = (id: string, folded: boolean) => {
+		setFoldedReplies((previous) => {
+			if (previous.has(id) === folded) return previous;
+			const next = new Set(previous);
+			if (folded) next.add(id);
+			else next.delete(id);
+			return next;
+		});
+	};
 	const { approvalCards, respondApproval, alwaysApprove, approvalError } =
 		approvals;
 	const {
@@ -172,6 +195,22 @@ export function ChatThreadTranscript({
 			: undefined;
 	return (
 		<div className="relative flex min-h-0 flex-1 flex-col">
+			{conversationId && readingMode ? (
+				<ChatFindBar
+					key={conversationId}
+					scroller={scrollRef}
+					entries={displayMessages.flatMap<ChatFindEntry>((message) => {
+						const text = decodeChatContext(message.content).content;
+						if (!text) return [];
+						if (message.role === "user")
+							return [{ id: message.id, prompt: text }];
+						if (message.role === "assistant")
+							return [{ id: message.id, reply: text }];
+						return [];
+					})}
+					onJump={(id) => foldReply(id, false)}
+				/>
+			) : null}
 			<div
 				ref={scrollRef}
 				data-slot="conversation-transcript"
@@ -182,7 +221,7 @@ export function ChatThreadTranscript({
 				tabIndex={0}
 				className="min-h-48 flex-1 overflow-y-auto bg-transparent py-4"
 			>
-				<div className="mx-auto min-w-0 w-full max-w-3xl">
+				<div className="chat-reading-column mx-auto min-w-0 w-full max-w-3xl">
 					{conversationId === null && !hasContent ? (
 						<Empty appearance="inline">
 							<EmptyHeader className="w-full max-w-none">
@@ -252,62 +291,94 @@ export function ChatThreadTranscript({
 									/>
 								</li>
 							) : null}
-							{displayMessages.map((message) => (
-								<Fragment key={message.id}>
-									<ChatMessageBubble
-										message={message}
-										latest={message.id === latestAssistantMessageId}
-										showExecutionLink={executionLinks.has(message.id)}
-										context={context}
-										workspaceId={workspaceId}
-										onRegenerate={
-											regenerateSource &&
-											message.id === latestAssistantMessageId
-												? () =>
-														regenerate({
-															content: regenerateSource.content,
-															attachments: regenerateSource.attachments,
-														})
-												: undefined
-										}
-										regenerateDisabled={isActive || send.isPending}
-										runActive={
-											!!message.runId && activeRunIds.includes(message.runId)
-										}
-									/>
-									<ChatMessageWidgets
-										message={message}
-										onFollowUp={startSend}
-									/>
-									{(() => {
-										const work = finishedDelegations.get(message.id);
-										return work ? (
-											<DelegationSummaryRow
-												work={work}
-												tediName={
-													work.delegatedTediId
-														? tediNames[work.delegatedTediId]
-														: null
+							{displayMessages.map((message) => {
+								const runActive =
+									!!message.runId && activeRunIds.includes(message.runId);
+								const text = decodeChatContext(message.content).content;
+								const canFold =
+									readingMode &&
+									message.role === "assistant" &&
+									!runActive &&
+									Boolean(text);
+								const canStartSideChat =
+									onStartSideChat &&
+									text &&
+									(message.role === "user" || message.role === "assistant");
+								const folded = canFold && foldedReplies.has(message.id);
+								return (
+									<Fragment key={message.id}>
+										{canFold || canStartSideChat ? (
+											<li
+												className={`-mb-3 flex gap-1 ${message.role === "user" ? "justify-end" : ""}`}
+											>
+												{canFold ? (
+													<ChatReplyDisclosure
+														folded={folded}
+														onToggle={() => foldReply(message.id, !folded)}
+													/>
+												) : null}
+												{canStartSideChat ? (
+													<StartSideChatButton
+														onClick={() => onStartSideChat(text)}
+													/>
+												) : null}
+											</li>
+										) : null}
+										{folded ? null : (
+											<ChatMessageBubble
+												message={message}
+												latest={message.id === latestAssistantMessageId}
+												showExecutionLink={executionLinks.has(message.id)}
+												context={context}
+												workspaceId={workspaceId}
+												onRegenerate={
+													regenerateSource &&
+													message.id === latestAssistantMessageId
+														? () =>
+																regenerate({
+																	content: regenerateSource.content,
+																	attachments: regenerateSource.attachments,
+																})
+														: undefined
 												}
+												regenerateDisabled={isActive || send.isPending}
+												runActive={runActive}
 											/>
-										) : null;
-									})()}
-									<MachineActivity
-										actions={agentRuns.machineActions.forMessage(message.id)}
-										onRunInCloud={
-											message.id === latestAssistantMessageId
-												? runInCloud
-												: undefined
-										}
-									/>
-									{agentRuns.forMessage(message.id).map((agentRun) => (
-										<AgentRunCard
-											key={agentRun.workItemId}
-											agentRun={agentRun}
+										)}
+										<ChatMessageWidgets
+											message={message}
+											onFollowUp={startSend}
 										/>
-									))}
-								</Fragment>
-							))}
+										{(() => {
+											const work = finishedDelegations.get(message.id);
+											return work ? (
+												<DelegationSummaryRow
+													work={work}
+													tediName={
+														work.delegatedTediId
+															? tediNames[work.delegatedTediId]
+															: null
+													}
+												/>
+											) : null;
+										})()}
+										<MachineActivity
+											actions={agentRuns.machineActions.forMessage(message.id)}
+											onRunInCloud={
+												message.id === latestAssistantMessageId
+													? runInCloud
+													: undefined
+											}
+										/>
+										{agentRuns.forMessage(message.id).map((agentRun) => (
+											<AgentRunCard
+												key={agentRun.workItemId}
+												agentRun={agentRun}
+											/>
+										))}
+									</Fragment>
+								);
+							})}
 							{/* Provisional user turns render after every durable row and
 					    before the assistant overlay: they are the newest thing in
 					    the thread by construction, and the reconcile pass has

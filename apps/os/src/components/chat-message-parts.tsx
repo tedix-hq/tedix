@@ -172,6 +172,7 @@ export function ChatMessageBubble({
 	}
 	return (
 		<li
+			data-chat-find-id={message.id}
 			data-role={message.role}
 			className={cn(
 				"group/message flex w-full min-w-0 max-w-full",

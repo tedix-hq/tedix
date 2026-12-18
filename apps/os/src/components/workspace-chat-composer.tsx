@@ -13,7 +13,6 @@ import {
 	ComposerAttachmentPicker,
 } from "./composer-attachment-bar";
 import {
-	draftAttachmentKey,
 	mergeComposerFiles,
 	readDraftAttachments,
 	useComposerAttachments,
@@ -49,6 +48,7 @@ export function Composer({
 	client,
 	draftConversationId,
 	newDraftScope,
+	isolateNewDraftFiles,
 	state,
 	workspaceId,
 	onBrowseResources,
@@ -71,6 +71,7 @@ export function Composer({
 	pinnedTediId: string | null;
 	slot?: WorkspaceChatProps["composerSlot"];
 	newDraftScope?: string;
+	isolateNewDraftFiles?: boolean;
 	placeholder?: string;
 	/** What the message box is called for screen readers. */
 	label?: string;
@@ -140,17 +141,29 @@ export function Composer({
 		workspaceId,
 		draftConversationId,
 		disabledReason,
+		isolateNewDraftFiles ? textScope : workspaceId,
 	);
 	const { attachmentKey, selected, setSelected, setSelectedFiles, uploads } =
 		attachments;
-	const previousDraft = useRef({ workspaceId, draftConversationId, textScope });
+	const previousDraft = useRef({
+		workspaceId,
+		draftConversationId,
+		textScope,
+		attachmentKey,
+	});
 	useLayoutEffect(() => {
 		const previous = previousDraft.current;
-		previousDraft.current = { workspaceId, draftConversationId, textScope };
+		previousDraft.current = {
+			workspaceId,
+			draftConversationId,
+			textScope,
+			attachmentKey,
+		};
 		if (
 			previous.workspaceId === workspaceId &&
 			previous.draftConversationId === draftConversationId &&
-			previous.textScope === textScope
+			previous.textScope === textScope &&
+			previous.attachmentKey === attachmentKey
 		)
 			return;
 		historyPosition.current = null;
@@ -163,7 +176,7 @@ export function Composer({
 			submitted?.conversationId === null &&
 			client?.getConversationId() === draftConversationId
 		) {
-			const previousKey = draftAttachmentKey(workspaceId, null);
+			const previousKey = previous.attachmentKey;
 			const files = readDraftAttachments(previousKey);
 			writeDraftAttachments(previousKey, []);
 			writeDraftAttachments(attachmentKey, files);
@@ -176,13 +189,9 @@ export function Composer({
 		}
 		if (waitingToSend.current.length) {
 			const {
-				workspaceId: previousWorkspace,
 				draftConversationId: previousConversation,
+				attachmentKey: previousKey,
 			} = previous;
-			const previousKey = draftAttachmentKey(
-				previousWorkspace,
-				previousConversation,
-			);
 			const waiting = waitingToSend.current.splice(0);
 			writeWorkspaceChatDraft(
 				previous.textScope,

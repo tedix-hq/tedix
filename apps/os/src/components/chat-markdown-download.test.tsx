@@ -74,12 +74,28 @@ it.each(["header", "sidebar"] as const)(
 					</QueryClientProvider>,
 				);
 			});
+			if (surface === "header") {
+				await act(async () => {
+					host
+						.querySelector<HTMLButtonElement>(
+							'[aria-label="Conversation actions"]',
+						)
+						?.click();
+				});
+			}
 			await act(async () => {
-				host
-					.querySelector<HTMLButtonElement>(
-						'[aria-label="Download as Markdown"]',
-					)
-					?.click();
+				const action =
+					surface === "header"
+						? Array.from(
+								document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+							).find(
+								(item) => item.textContent?.trim() === "Download as Markdown",
+							)
+						: host.querySelector<HTMLElement>(
+								'[aria-label="Download as Markdown"]',
+							);
+				expect(action).toBeDefined();
+				action?.click();
 			});
 
 			expect(kernelRuntime.readMessages).toHaveBeenLastCalledWith({

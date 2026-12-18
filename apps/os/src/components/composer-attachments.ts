@@ -67,8 +67,12 @@ export function useComposerAttachments(
 	workspaceId: string,
 	draftConversationId: string | null,
 	disabledReason: string | null,
+	attachmentScope = workspaceId,
 ) {
-	const attachmentKey = draftAttachmentKey(workspaceId, draftConversationId);
+	const attachmentKey = draftAttachmentKey(
+		attachmentScope,
+		draftConversationId,
+	);
 	const [selected, setSelectedFiles] = useState(() =>
 		readDraftAttachments(attachmentKey),
 	);
