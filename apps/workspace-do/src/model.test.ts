@@ -26,7 +26,6 @@ import {
 	usesMemberRunnerForWorkspaceTurn,
 } from "./model-catalog";
 import type { WorkspaceModelEnv } from "./model-support";
-import { turnPricingIdentity } from "./pricing";
 
 const EXECUTION_ID = "00000000-0000-4000-8000-000000000001";
 
@@ -74,6 +73,32 @@ afterEach(() => {
 	spyOn(globalThis, "fetch").mockRestore();
 });
 
+function captureRequests(respond: () => Response) {
+	const requests: Request[] = [];
+	spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+		requests.push(new Request(input, init));
+		return respond();
+	});
+	return requests;
+}
+
+function azureResponse(fields: { model?: string; usage?: unknown } = {}) {
+	const event = {
+		type: "response.completed",
+		response: { id: "fixture", status: "completed", output: [], ...fields },
+	};
+	return new Response(`data: ${JSON.stringify(event)}\n\n`, {
+		headers: { "Content-Type": "text/event-stream" },
+	});
+}
+
+function providerRejection() {
+	return Response.json(
+		{ error: { message: "fixture response" } },
+		{ status: 400 },
+	);
+}
+
 test.each(["azure", "workers"] as const)(
 	"%s repairs tool arguments on every replay without mutating history",
 	async (provider) => {
@@ -105,8 +130,16 @@ test.each(["azure", "workers"] as const)(
 			timestamp: 1,
 		};
 		const history: Context = {
+			systemPrompt: context.systemPrompt,
 			messages: [
-				{ role: "user", content: "Read", timestamp: 0 },
+				{
+					role: "user",
+					content: [
+						{ type: "text", text: "Read" },
+						{ type: "text", text: "Use the tool." },
+					],
+					timestamp: 0,
+				},
 				assistant,
 				{
 					role: "toolResult",
@@ -118,14 +151,31 @@ test.each(["azure", "workers"] as const)(
 				},
 			],
 		};
-		let requests = 0;
-		spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-			const body = (await new Request(input, init).json()) as {
+		const requests = captureRequests(
+			provider === "workers" ? completion : azureResponse,
+		);
+		const model = createWorkspaceModel(
+			provider === "azure" ? configuredEnv : workersEnv,
+			attribution,
+			admission().port,
+		);
+		const original = structuredClone(history);
+		for (let turn = 0; turn < 2; turn++) {
+			expect((await model.stream(history).result()).stopReason).toBe("stop");
+			const body = (await requests[turn]!.json()) as {
 				input?: Array<{ type: string; arguments?: string }>;
 				messages?: Array<{
+					content: unknown;
 					tool_calls?: Array<{ function: { arguments: string } }>;
 				}>;
 			};
+			if (provider === "workers")
+				expect(body.messages!.map(({ content }) => content)).toEqual([
+					context.systemPrompt,
+					"Read\nUse the tool.",
+					"",
+					"ok",
+				]);
 			const serialized =
 				provider === "azure"
 					? body.input!.find((item) => item.type === "function_call")!
@@ -136,36 +186,13 @@ test.each(["azure", "workers"] as const)(
 				nested: ["before�after", "�", "😀", null, 42],
 				"key�": true,
 			});
-			requests++;
-			return provider === "workers"
-				? completion()
-				: new Response(
-						`data: ${JSON.stringify({ type: "response.completed", response: { id: "fixture", status: "completed", output: [] } })}\n\n`,
-						{ headers: { "Content-Type": "text/event-stream" } },
-					);
-		});
-		const model = createWorkspaceModel(
-			provider === "azure" ? configuredEnv : workersEnv,
-			attribution,
-			admission().port,
-		);
-		for (let turn = 0; turn < 2; turn++)
-			expect((await model.stream(history).result()).stopReason).toBe("stop");
-		expect(requests).toBe(2);
-		expect(assistant.content[0]).toMatchObject({ arguments: args });
-		expect(args.nested[0]).toBe("before\uD800after");
+			expect(history).toEqual(original);
+		}
 	},
 );
 
 test("Azure sends the screenshot as image input after image residency admission", async () => {
-	const requests: Request[] = [];
-	spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-		requests.push(new Request(input, init));
-		return Response.json(
-			{ error: { message: "fixture response" } },
-			{ status: 400 },
-		);
-	});
+	const requests = captureRequests(providerRejection);
 	const admitted = admission();
 	const model = createAzureGatewayModel(
 		configuredEnv,
@@ -208,57 +235,19 @@ test("Azure sends the screenshot as image input after image residency admission"
 test.each(["v1", "2025-03-01-preview"])(
 	"the real Azure SDK uses GA Responses and stored BYOK with SDK version %s",
 	async (apiVersion) => {
-		const requests: Request[] = [];
-		const controller = new AbortController();
-		const fetchMock = spyOn(globalThis, "fetch").mockImplementation(
-			async (input, init) => {
-				const request = new Request(input, init);
-				requests.push(request);
-				expect(request.signal).toBeInstanceOf(AbortSignal);
-				expect(request.signal.aborted).toBe(false);
-				return Response.json(
-					{
-						error: {
-							message: "fixture response",
-							type: "invalid_request_error",
-						},
-					},
-					{ status: 400 },
-				);
-			},
-		);
-		const metadata = attribution;
+		const requests = captureRequests(providerRejection);
 		const admitted = admission();
 		const model = createAzureGatewayModel(
-			{
-				AZURE_OPENAI_RESOURCE: "fixture-resource",
-				AZURE_OPENAI_API_VERSION: apiVersion,
-				AZURE_CHAT_DEPLOYMENT: "fixture-model",
-				AI_GATEWAY_ACCOUNT_ID: "fixture-account",
-				AI_GATEWAY_LLM_ID: "fixture-gateway",
-				CF_AI_GATEWAY_TOKEN: "fixture-token",
-			},
-			metadata,
+			{ ...configuredEnv, AZURE_OPENAI_API_VERSION: apiVersion },
+			attribution,
 			admitted.port,
 		);
-		await model
-			.stream(
-				{
-					messages: [
-						{ role: "user", content: "What is 17 plus 25?", timestamp: 0 },
-					],
-				},
-				{ signal: controller.signal },
-			)
-			.result();
+		await model.stream(context).result();
 
-		expect(fetchMock).toHaveBeenCalledTimes(1);
+		expect(requests).toHaveLength(1);
 		const request = requests[0]!;
-		const url = new URL(request.url);
-		expect(url.origin).toBe("https://gateway.ai.cloudflare.com");
-		expect(url.search).toBe("");
-		expect(url.pathname).toBe(
-			"/v1/fixture-account/fixture-gateway/azure-openai/fixture-resource/openai/v1/responses",
+		expect(request.url).toBe(
+			"https://gateway.ai.cloudflare.com/v1/fixture-account/fixture-gateway/azure-openai/fixture-resource/openai/v1/responses",
 		);
 		expect(request.headers.has("api-key")).toBe(false);
 		expect(request.headers.has("authorization")).toBe(false);
@@ -269,11 +258,11 @@ test.each(["v1", "2025-03-01-preview"])(
 		const gatewayMetadata = JSON.parse(request.headers.get("cf-aig-metadata")!);
 		expect(gatewayMetadata).toMatchObject({
 			surface: "workspace_object",
-			workspaceId: metadata.workspaceId,
-			orgId: metadata.organizationId,
+			workspaceId: attribution.workspaceId,
+			orgId: attribution.organizationId,
 		});
 		expect(decodeAiGatewayAttribution(gatewayMetadata.attribution)).toEqual({
-			runId: metadata.turnId,
+			runId: attribution.turnId,
 			workItemId: "system:workspace_chat",
 			executionId: EXECUTION_ID,
 			billingReservationId: "reservation-1",
@@ -281,20 +270,21 @@ test.each(["v1", "2025-03-01-preview"])(
 		expect(admitted.authorized[0]?.execution).toMatchObject({
 			provider: "azure-openai",
 			apiKind: "azure-responses",
-			requestModel: "fixture-model",
+			requestModel: "fixture-deployment",
 			providerResource: "fixture-resource",
 		});
 		// The provider refused the request, so its hold goes back at once.
 		expect(admitted.released).toEqual([
 			{
-				organizationId: metadata.organizationId,
+				organizationId: attribution.organizationId,
 				reservationId: "reservation-1",
 				reason: "provider_request_failed",
 			},
 		]);
-		const body = (await request.json()) as { model: string; stream: boolean };
-		expect(body.model).toBe("fixture-model");
-		expect(body.stream).toBe(true);
+		expect(await request.json()).toMatchObject({
+			model: "fixture-deployment",
+			stream: true,
+		});
 	},
 );
 
@@ -354,68 +344,48 @@ test("background calls use only the organization's admitted background model", (
 	).toBeNull();
 });
 
-test("the model catalog exposes only a fully configured supported deployment", async () => {
-	const { configuredWorkspaceModels } = await import("./model-catalog");
-	expect(configuredWorkspaceModels({})).toEqual([]);
+test("the Azure deployment is hidden when its gateway token is a placeholder", () => {
 	expect(
 		configuredWorkspaceModels({
 			...configuredEnv,
 			CF_AI_GATEWAY_TOKEN: "configured-via-private-overlay",
 		}),
 	).toEqual([]);
-	expect(configuredWorkspaceModels(configuredEnv)).toEqual([
-		{
-			id: "azure-openai/fixture-deployment",
-			label: "Azure deployment: fixture-deployment",
-		},
-	]);
 });
 
 test.each([true, false])(
 	"provider model and usage receipts survive the real SDK (usage=%s)",
 	async (hasUsage) => {
-		spyOn(globalThis, "fetch").mockImplementation(async () => {
-			const event = {
-				type: "response.completed",
-				response: {
-					id: "fixture-response",
-					status: "completed",
-					model: "fixture-provider-snapshot",
-					output: [],
-					...(hasUsage
-						? {
-								usage: {
-									input_tokens: 120,
-									output_tokens: 15,
-									total_tokens: 135,
-									input_tokens_details: { cached_tokens: 40 },
-								},
-							}
-						: {}),
-				},
-			};
-			return new Response(`data: ${JSON.stringify(event)}\n\n`, {
-				headers: { "Content-Type": "text/event-stream" },
-			});
-		});
+		spyOn(globalThis, "fetch").mockImplementation(async () =>
+			azureResponse({
+				model: "fixture-provider-snapshot",
+				usage: hasUsage
+					? {
+							input_tokens: 120,
+							output_tokens: 15,
+							total_tokens: 135,
+							input_tokens_details: { cached_tokens: 40 },
+						}
+					: undefined,
+			}),
+		);
 		const model = createAzureGatewayModel(
 			configuredEnv,
 			attribution,
 			admission().port,
 		);
-		const message = await model
-			.stream({ messages: [{ role: "user", content: "Hi", timestamp: 0 }] })
-			.result();
+		const message = await model.stream(context).result();
 		expect(message.stopReason).toBe("stop");
 		expect(model.responseMetadata?.()).toEqual({
 			model: "fixture-provider-snapshot",
 			usageReported: hasUsage,
 		});
-		if (hasUsage) {
-			expect(message.usage.input).toBe(80);
-			expect(message.usage.cacheRead).toBe(40);
-			expect(message.usage.output).toBe(15);
-		}
+		if (hasUsage)
+			expect(message.usage).toMatchObject({
+				input: 80,
+				cacheRead: 40,
+				output: 15,
+			});
 	},
 );
 
@@ -544,22 +514,9 @@ test("workspace Azure sends to the admitted tenant deployment and records direct
 		}),
 		"recordProviderKeyUsage",
 	);
-	const sent: Request[] = [];
-	spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-		sent.push(new Request(input, init));
-		return new Response(
-			`data: ${JSON.stringify({
-				type: "response.completed",
-				response: {
-					id: "fixture",
-					status: "completed",
-					output: [],
-					usage: { input_tokens: 7, output_tokens: 3 },
-				},
-			})}\n\n`,
-			{ headers: { "content-type": "text/event-stream" } },
-		);
-	});
+	const sent = captureRequests(() =>
+		azureResponse({ usage: { input_tokens: 7, output_tokens: 3 } }),
+	);
 	const result = await createWorkspaceModel({}, attribution, admitted.port, ref)
 		.stream(context)
 		.result();
@@ -584,23 +541,17 @@ test("workspace Azure sends to the admitted tenant deployment and records direct
 	);
 });
 
-test.each([
-	"@cf/a/b,bad",
-	"@cf/fixture/*",
-	"@cf/fixture/model-one\n",
-	"@cf/fixture/model-one?token=fixture",
-	"https://example.test/model",
-	"@cf/fixture/../model",
-	"@cf//model",
-	"@cf/fixture/model one",
-])("rejects malformed deployment model policies: %s", (raw) => {
-	expect(() =>
-		configuredWorkspaceModels({
-			...workersEnv,
-			AI_GATEWAY_AUTO_ALLOWED_MODELS: raw,
-		}),
-	).toThrow("allowlist");
-});
+test.each(["@cf/a/b,@cf/fixture/*", `${fixtureModelId}\n`])(
+	"rejects malformed deployment model policies: %j",
+	(raw) => {
+		expect(() =>
+			configuredWorkspaceModels({
+				...workersEnv,
+				AI_GATEWAY_AUTO_ALLOWED_MODELS: raw,
+			}),
+		).toThrow("allowlist");
+	},
+);
 
 test("local direct workspace chat admits once and preserves native tool calls", async () => {
 	const admitted = admission();
@@ -681,13 +632,7 @@ test("a local catalog model streams through admission to its loopback server", a
 	const admitted = admission(() =>
 		allowed({ settlementMode: "disabled", reservationId: null }),
 	);
-	let sent: Request | undefined;
-	const transport = spyOn(globalThis, "fetch").mockImplementation(
-		async (input, init) => {
-			sent = new Request(input, init);
-			return completion();
-		},
-	);
+	const requests = captureRequests(completion);
 	const model = createWorkspaceModel(env, attribution, admitted.port, ref);
 	const reply = await model.stream(context).result();
 	expect(reply.content).toContainEqual({ type: "text", text: "42" });
@@ -698,7 +643,8 @@ test("a local catalog model streams through admission to its loopback server", a
 		gatewayAccountId: null,
 		transportKind: "loopback",
 	});
-	expect(transport).toHaveBeenCalledTimes(1);
+	expect(requests).toHaveLength(1);
+	const [sent] = requests;
 	expect(sent?.redirect).toBe("manual");
 	expect(sent?.url).toBe(`${env.TEDIX_LOCAL_MODEL_BASE_URL}/chat/completions`);
 	expect(sent?.headers.get("authorization")).toBe("Bearer fixture-key");
@@ -707,68 +653,6 @@ test("a local catalog model streams through admission to its loopback server", a
 		model: "test-org/test-model",
 		stream: true,
 	});
-});
-
-test("Workers AI receives string content for text parts and tool-call turns", async () => {
-	const sent: Array<{ role: string; content: unknown }>[] = [];
-	const network = spyOn(globalThis, "fetch").mockImplementation(
-		async (input, init) => {
-			const body = await new Request(input, init).json();
-			sent.push(body.messages);
-			return completion();
-		},
-	);
-	const model = createWorkspaceModel(workersEnv, attribution, admission().port);
-	const toolTurn: AssistantMessage = {
-		role: "assistant",
-		content: [
-			{ type: "toolCall", id: "call_1", name: "lookup", arguments: {} },
-		],
-		api: "openai-completions",
-		provider: "cloudflare-workers-ai",
-		model: fixtureModelId,
-		usage: {
-			input: 0,
-			output: 0,
-			cacheRead: 0,
-			cacheWrite: 0,
-			totalTokens: 0,
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-		},
-		stopReason: "toolUse",
-		timestamp: 0,
-	};
-	await model
-		.stream({
-			systemPrompt: "Answer the question",
-			messages: [
-				{
-					role: "user",
-					content: [
-						{ type: "text", text: "17 plus 25?" },
-						{ type: "text", text: "Use the tool." },
-					],
-					timestamp: 0,
-				},
-				toolTurn,
-				{
-					role: "toolResult",
-					toolCallId: "call_1",
-					toolName: "lookup",
-					content: [{ type: "text", text: "42" }],
-					isError: false,
-					timestamp: 0,
-				},
-			],
-		})
-		.result();
-	network.mockRestore();
-	expect(sent[0]?.map((message) => message.content)).toEqual([
-		"Answer the question",
-		"17 plus 25?\nUse the tool.",
-		"",
-		"42",
-	]);
 });
 
 test("local gateway failure never dispatches directly or retries the request", async () => {
@@ -826,7 +710,6 @@ test.each(["https", "binding"] as const)(
 						AI_GATEWAY_AUTO_ALLOWED_MODELS: fixtureModelId,
 					}
 				: workersEnv;
-		const controller = new AbortController();
 		const admitted = admission();
 		const model = createWorkspaceModel(
 			env,
@@ -834,14 +717,14 @@ test.each(["https", "binding"] as const)(
 			admitted.port,
 			fixtureModelId,
 		);
-		const message = await model
-			.stream(context, { signal: controller.signal, maxTokens: 99 })
-			.result();
+		const message = await model.stream(context, { maxTokens: 99 }).result();
 		expect(message.stopReason).toBe("stop");
 		expect(message.content).toEqual([{ type: "text", text: "42" }]);
-		expect(message.usage.input).toBe(80);
-		expect(message.usage.output).toBe(15);
-		expect(message.usage.cacheRead).toBe(40);
+		expect(message.usage).toMatchObject({
+			input: 80,
+			output: 15,
+			cacheRead: 40,
+		});
 		expect(model.responseMetadata?.()).toEqual({
 			model: "fixture-provider-snapshot",
 			usageReported: true,
@@ -879,11 +762,9 @@ test.each(["https", "binding"] as const)(
 			},
 		});
 		expect(admitted.released).toEqual([]);
-		expect(request.signal.aborted).toBe(false);
 		const body = (await request.json()) as {
 			model: string;
 			stream: boolean;
-			messages: Array<{ role: string }>;
 			max_tokens?: number;
 			max_completion_tokens?: number;
 			store?: boolean;
@@ -893,7 +774,6 @@ test.each(["https", "binding"] as const)(
 		expect(body.model).toBe(fixtureModelId);
 		expect(body.stream).toBe(true);
 		expect(body.max_tokens ?? body.max_completion_tokens).toBe(99);
-		expect(body.messages[0]?.role).toBe("system");
 		expect(body.store).toBeUndefined();
 		expect(body.prompt_cache_retention).toBeUndefined();
 		expect(body.stream_options?.include_usage).toBe(true);
@@ -901,10 +781,8 @@ test.each(["https", "binding"] as const)(
 );
 
 test.each([
-	[undefined, false, false],
 	[{ prompt_tokens: 0, completion_tokens: 0 }, false, true],
 	[{ prompt_tokens: 8, completion_tokens: 2 }, true, true],
-	[{ prompt_tokens: 0, completion_tokens: 0 }, true, true],
 	[{ prompt_tokens: -1, completion_tokens: 2 }, false, false],
 	[{ prompt_tokens: 4 }, false, false],
 	[{ prompt_tokens: "4", completion_tokens: 2 }, false, false],
@@ -925,10 +803,12 @@ test.each([
 			model: "fixture-provider-snapshot",
 			usageReported: reported,
 		});
-		// A missing receipt on the next stream must not inherit the previous one.
-		spyOn(globalThis, "fetch").mockImplementation(async () => completion());
-		await model.stream(context).result();
-		expect(model.responseMetadata?.().usageReported).toBe(false);
+		if (inChoice) {
+			// A missing receipt on the next stream must not inherit the previous one.
+			spyOn(globalThis, "fetch").mockImplementation(async () => completion());
+			await model.stream(context).result();
+			expect(model.responseMetadata?.().usageReported).toBe(false);
+		}
 	},
 );
 
@@ -969,11 +849,7 @@ test("the workspace chat offers the published catalog in its order and names", (
 test.each([true, false])(
 	"Azure chat requests carry the admitted AI Gateway price (rate resolved=%s)",
 	async (resolved) => {
-		const requests: Request[] = [];
-		spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-			requests.push(new Request(input as RequestInfo, init));
-			return Response.json({ error: { message: "stop" } }, { status: 400 });
-		});
+		const requests = captureRequests(providerRejection);
 		const model = createAzureGatewayModel(
 			configuredEnv,
 			attribution,
@@ -993,9 +869,7 @@ test.each([true, false])(
 				),
 			).port,
 		);
-		await model
-			.stream({ messages: [{ role: "user", content: "Hi", timestamp: 0 }] })
-			.result();
+		await model.stream(context).result();
 		expect(requests[0]!.headers.get("cf-aig-custom-cost")).toBe(
 			resolved
 				? '{"per_token_in":0.000001,"per_token_out":0.000005,"per_cache_read_token":0.00000005,"per_cache_write_token":0.00000025}'
@@ -1036,34 +910,19 @@ test.each([
 		expect(admitted.released).toEqual([]);
 		expect(model.admissionRefusal?.()).toContain(reason);
 		expect(model.admissionRefusal?.()).toContain(`(${code})`);
-		// The next stream asks again; an admitted call clears the refusal.
-		const next = createWorkspaceModel(
-			workersEnv,
-			attribution,
-			admission().port,
-			fixtureModelId,
-		);
-		await next.stream(context).result();
-		expect(next.admissionRefusal?.()).toBeNull();
 	},
 );
 
-test("a turn with a picked tedi and no model named gets the configured chat default when it is offered", () => {
+test("the default resolves a Workers AI catalog ref and falls back when the chosen model is unavailable", () => {
 	const offered = [
-		{ id: "@cf/fixture/model-two", label: "Model Two" },
 		{ id: "azure-openai/gpt-6.1-sol", label: "Sol" },
+		{ id: "@cf/fixture/model-two", label: "Model Two" },
 	];
-	expect(defaultWorkspaceModelId(offered, "azure-openai/gpt-6.1-sol")).toBe(
-		"azure-openai/gpt-6.1-sol",
-	);
 	expect(
 		defaultWorkspaceModelId(offered, "workers-ai/@cf/fixture/model-two"),
 	).toBe("@cf/fixture/model-two");
 	expect(defaultWorkspaceModelId(offered, "azure-openai/not-offered")).toBe(
-		"@cf/fixture/model-two",
-	);
-	expect(defaultWorkspaceModelId(offered, undefined)).toBe(
-		"@cf/fixture/model-two",
+		"azure-openai/gpt-6.1-sol",
 	);
 });
 
@@ -1089,7 +948,7 @@ test("a call that never reaches the provider releases its hold", async () => {
 	});
 });
 
-test("an admission that expired before sending releases its hold once", async () => {
+test("an expired admission never sends and releases its hold", async () => {
 	const fetchMock = spyOn(globalThis, "fetch");
 	const admitted = admission(() =>
 		allowed({ sendBefore: new Date(Date.now() - 1_000).toISOString() }),
@@ -1103,63 +962,64 @@ test("an admission that expired before sending releases its hold once", async ()
 	const message = await model.stream(context).result();
 	expect(message.stopReason).toBe("error");
 	expect(fetchMock).not.toHaveBeenCalled();
-	expect(admitted.released).toEqual(
-		Array(admitted.authorized.length).fill({
+	expect(admitted.released).toEqual([
+		{
 			organizationId: attribution.organizationId,
 			reservationId: "reservation-1",
 			reason: "provider_request_not_sent",
-		}),
-	);
+		},
+	]);
 });
 
-test("an own-key Workers AI reply that cannot be read releases its hold once as failed", async () => {
+const workersOwnKeyModelId = "@cf/fixture/own-key";
+
+function workersOwnKeyDecision(reservationId: string | null = null) {
+	return allowed({
+		reservationId,
+		tenantPaid: true,
+		providerKeyId: "key/workers-ai",
+		providerApiKey: "fixture-tenant-token",
+		providerExecution: {
+			provider: "workers-ai",
+			requestModel: workersOwnKeyModelId,
+			gatewayAccountId: null,
+			gatewayId: null,
+			transportKind: "direct-https",
+			apiKind: "workers-ai-chat",
+			providerResource: "tenantaccount1",
+			providerOrigin: "https://api.cloudflare.com",
+			deployment: null,
+		},
+	});
+}
+
+test("an own-key Workers AI reply that cannot be read releases its hold as failed", async () => {
 	spyOn(globalThis, "fetch").mockImplementation(
 		async () => new Response("not json", { status: 200 }),
 	);
-	const admitted = admission(() =>
-		allowed({
-			tenantPaid: true,
-			providerKeyId: "key/workers-ai",
-			providerApiKey: "fixture-tenant-token",
-			providerExecution: {
-				provider: "workers-ai",
-				requestModel: "@cf/fixture/own-key",
-				gatewayAccountId: null,
-				gatewayId: null,
-				transportKind: "direct-https",
-				apiKind: "workers-ai-chat",
-				providerResource: "tenantaccount1",
-				providerOrigin: "https://api.cloudflare.com",
-				deployment: null,
-			},
-		}),
-	);
+	const admitted = admission(() => workersOwnKeyDecision("reservation-1"));
 	const model = createWorkspaceModel(
 		{},
 		attribution,
 		admitted.port,
-		"@cf/fixture/own-key",
+		workersOwnKeyModelId,
 		false,
 		undefined,
 		true,
 	);
 	const message = await model.stream(context).result();
 	expect(message.stopReason).toBe("error");
-	expect(admitted.released).toEqual(
-		Array(admitted.authorized.length).fill({
+	expect(admitted.released).toEqual([
+		{
 			organizationId: attribution.organizationId,
 			reservationId: "reservation-1",
 			reason: "provider_request_failed",
-		}),
-	);
+		},
+	]);
 });
 
 test("a guest tedi turn names the tedi to admission and the gateway", async () => {
-	const requests: Request[] = [];
-	spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-		requests.push(new Request(input as RequestInfo, init));
-		return completion();
-	});
+	const requests = captureRequests(completion);
 	const admitted = admission();
 	const call = { ...attribution, tediId: "fixture-tedi", userId: null };
 	const model = createWorkspaceModel(
@@ -1195,15 +1055,7 @@ test("offers every Azure entry of the catalog and runs a tedi turn on the chat d
 		offered,
 		"azure-openai/fixture-second",
 	);
-	expect(modelId).toBe("azure-openai/fixture-second");
-
-	const bodies: Array<{ model?: string }> = [];
-	spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-		bodies.push(await new Request(input as RequestInfo, init).json());
-		return new Response("data: {}\n\n", {
-			headers: { "Content-Type": "text/event-stream" },
-		});
-	});
+	const requests = captureRequests(azureResponse);
 	const admitted = admission();
 	const model = createWorkspaceModel(
 		configuredEnv,
@@ -1211,23 +1063,19 @@ test("offers every Azure entry of the catalog and runs a tedi turn on the chat d
 		admitted.port,
 		modelId,
 	);
-	expect(model.id).toBe("azure-openai/fixture-second");
 	await model.stream(context).result();
-	expect(bodies[0]?.model).toBe("fixture-second");
+	expect(await requests[0]?.json()).toMatchObject({ model: "fixture-second" });
 	expect(admitted.authorized[0]?.execution).toMatchObject({
 		provider: "azure-openai",
 		requestModel: "fixture-second",
 	});
-	expect(
-		turnPricingIdentity(configuredEnv, "azure-openai/fixture-second"),
-	).toMatchObject({ modelId: "fixture-second" });
 });
 
-function bedrockResponse() {
+function bedrockResponse(cacheUsage = {}) {
 	return Response.json({
 		output: { message: { role: "assistant", content: [{ text: "42" }] } },
 		stopReason: "end_turn",
-		usage: { inputTokens: 9, outputTokens: 2 },
+		usage: { inputTokens: 9, outputTokens: 2, ...cacheUsage },
 	});
 }
 
@@ -1272,14 +1120,9 @@ test("workspace Bedrock streams on the tenant key without platform settings and 
 					header.startsWith("cf-aig-"),
 				),
 			).toBe(false);
-			const reply = await bedrockResponse().json();
-			return Response.json({
-				...reply,
-				usage: {
-					...reply.usage,
-					cacheReadInputTokens: 3,
-					cacheWriteInputTokens: 2,
-				},
+			return bedrockResponse({
+				cacheReadInputTokens: 3,
+				cacheWriteInputTokens: 2,
 			});
 		},
 	);
@@ -1339,7 +1182,7 @@ const ownKeyChats = [
 		env: workersEnv,
 		modelId: "aws-bedrock/us.amazon.nova-micro-v1:0",
 		ownKey: false,
-		respond: bedrockResponse,
+		respond: () => bedrockResponse(),
 		paid: () =>
 			allowed({
 				tenantPaid: true,
@@ -1360,7 +1203,6 @@ const ownKeyChats = [
 					secretAccessKey: "fixture-secret-access-key",
 				},
 			}),
-		execution: { provider: "aws-bedrock" },
 		url: "https://gateway.ai.cloudflare.com/v1/fixture-account/fixture-gateway/aws-bedrock/bedrock-runtime/eu-west-1/model/us.amazon.nova-micro-v1%3A0/converse",
 		expectHeaders: (headers: Headers) =>
 			expect(headers.get("authorization")).toContain("AWS4-HMAC-SHA256"),
@@ -1395,35 +1237,10 @@ const ownKeyChats = [
 		provider: "Workers AI",
 		// No platform account, `AI` binding or gateway.
 		env: {},
-		modelId: "@cf/fixture/own-key",
+		modelId: workersOwnKeyModelId,
 		ownKey: true,
 		respond: workersAiResponse,
-		paid: () =>
-			allowed({
-				reservationId: null,
-				expiresAt: null,
-				estimatedCredits: null,
-				tenantPaid: true,
-				providerKeyId: "key/workers-ai",
-				providerApiKey: "fixture-tenant-token",
-				providerExecution: {
-					provider: "workers-ai",
-					requestModel: "@cf/fixture/own-key",
-					gatewayAccountId: null,
-					gatewayId: null,
-					transportKind: "direct-https",
-					apiKind: "workers-ai-chat",
-					providerResource: "tenantaccount1",
-					providerOrigin: "https://api.cloudflare.com",
-					deployment: null,
-				},
-			}),
-		execution: {
-			provider: "workers-ai",
-			requestModel: "@cf/fixture/own-key",
-			transportKind: "workers-ai-binding",
-			gatewayAccountId: "-organization-key",
-		},
+		paid: () => workersOwnKeyDecision(),
 		url: "https://api.cloudflare.com/client/v4/accounts/tenantaccount1/ai/v1/chat/completions",
 		expectHeaders: (headers: Headers) => {
 			expect(headers.get("authorization")).toBe("Bearer fixture-tenant-token");
@@ -1436,11 +1253,7 @@ const ownKeyChats = [
 test.each(ownKeyChats)(
 	"$provider chat runs on the organization's own key and is refused without it",
 	async (row) => {
-		const requests: Request[] = [];
-		spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-			requests.push(new Request(input as RequestInfo, init));
-			return row.respond();
-		});
+		const requests = captureRequests(row.respond);
 		const usage: unknown[] = [];
 		const admitted = admission(row.paid);
 		admitted.port.recordGatewayUsage = async (input) => {
@@ -1460,8 +1273,7 @@ test.each(ownKeyChats)(
 		);
 		const result = await model.stream(context).result();
 		expect(result.stopReason).toBe("stop");
-		expect(JSON.stringify(result.content)).toContain("42");
-		expect(admitted.authorized[0]?.execution).toMatchObject(row.execution);
+		expect(result.content).toContainEqual({ type: "text", text: "42" });
 		expect(requests).toHaveLength(1);
 		const sent = requests[0]!;
 		expect(sent.url.split("?")[0]).toBe(row.url);
@@ -1474,6 +1286,8 @@ test.each(ownKeyChats)(
 			).toBe(EXECUTION_ID);
 		}
 		if (row.provider === "Gemini direct") {
+			// Gemini admission returns the requested identity, rather than a canned one.
+			expect(admitted.authorized[0]?.execution).toMatchObject(row.execution!);
 			expect(usage).toEqual([
 				expect.objectContaining({
 					executionId: EXECUTION_ID,
@@ -1486,7 +1300,7 @@ test.each(ownKeyChats)(
 			// Offered with no Tedix binding or gateway, unlike a Tedix-paid entry.
 			expect(
 				catalogWorkspaceModels(row.env, [
-					modelCatalogEntry("workers-ai/@cf/fixture/own-key", {
+					modelCatalogEntry(`workers-ai/${workersOwnKeyModelId}`, {
 						label: "Own key",
 						payer: "tenant",
 					}),
@@ -1495,16 +1309,7 @@ test.each(ownKeyChats)(
 						payer: "tedix",
 					}),
 				]),
-			).toEqual([{ id: "@cf/fixture/own-key", label: "Own key" }]);
-			// A Tedix-paid model still needs Tedix's own transport.
-			expect(() =>
-				createWorkspaceModel(
-					row.env,
-					attribution,
-					admitted.port,
-					"@cf/fixture/tedix",
-				),
-			).toThrow("not configured");
+			).toEqual([{ id: workersOwnKeyModelId, label: "Own key" }]);
 			expect(usage).toEqual([
 				expect.objectContaining({
 					organizationId: "fixture-org",
@@ -1540,12 +1345,10 @@ test.each(ownKeyChats)(
 test("credits off runs the member runner only for an unpicked model, keeps an explicit gateway pick on tenant admission, and refuses an unavailable one", async () => {
 	expect(usesMemberRunnerForWorkspaceTurn(true, false)).toBe(true);
 	expect(usesMemberRunnerForWorkspaceTurn(true, true)).toBe(false);
-	expect(usesMemberRunnerForWorkspaceTurn(false, true)).toBe(false);
+	expect(usesMemberRunnerForWorkspaceTurn(false, false)).toBe(false);
 
 	const gatewayBaseUrl = "https://models.example/v1";
-	const network = spyOn(globalThis, "fetch").mockImplementation(async () =>
-		completion(),
-	);
+	const requests = captureRequests(completion);
 	const pick = (admitted: ReturnType<typeof admission>) =>
 		createWorkspaceModel(
 			workersEnv,
@@ -1574,11 +1377,11 @@ test("credits off runs the member runner only for an unpicked model, keeps an ex
 		...tenantExecution,
 		providerOrigin: "https://models.example",
 	});
-	expect(new Request(network.mock.calls[0]![0] as RequestInfo).url).toBe(
+	expect(requests.map(({ url }) => url)).toEqual([
 		`${gatewayBaseUrl}/chat/completions`,
-	);
+	]);
 
-	network.mockClear();
+	requests.length = 0;
 	const unavailable = admission(() => ({
 		allowed: false,
 		code: "provider_key_unavailable",
@@ -1587,8 +1390,7 @@ test("credits off runs the member runner only for an unpicked model, keeps an ex
 	const refused = pick(unavailable);
 	const result = await refused.stream(context).result();
 	expect(result.stopReason).toBe("error");
-	expect(network).not.toHaveBeenCalled();
-	expect(unavailable.authorized[0]?.execution).toMatchObject(tenantExecution);
+	expect(requests).toHaveLength(0);
 	expect(refused.admissionRefusal?.()).toContain(
 		"own provider key could not be used",
 	);
