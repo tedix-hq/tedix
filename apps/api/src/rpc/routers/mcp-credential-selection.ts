@@ -120,21 +120,66 @@ export async function resolveMcpCredentialTarget(
 	};
 }
 
+const MCP_CLIENT_CACHE_INVALIDATION_TIMEOUT_MS = 5_000;
+
+/**
+ * Best-effort: ask the MCP Worker to drop cached scopes for this server.
+ * A stalled or failing MCP Worker never holds up a credential flow; the
+ * cache TTL covers whatever this call misses.
+ */
 export async function invalidateMcpClientCache(
 	env: CloudflareEnv,
 	mcpServerId: string,
+	options: { timeoutMs?: number } = {},
 ): Promise<void> {
-	if (!env.MCP_SERVICE) return;
-	await env.MCP_SERVICE.fetch(
-		new Request("https://internal/__internal/invalidate-scope-cache", {
-			method: "POST",
-			headers: {
-				"Content-Type": "application/json",
-				"X-Service-Binding": "true",
-			},
-			body: JSON.stringify({ mcpServerId }),
-		}),
-	).catch(() => undefined);
+	const service = env.MCP_SERVICE;
+	if (!service) return;
+	const controller = new AbortController();
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		const response = await Promise.race([
+			service.fetch(
+				new Request("https://internal/__internal/invalidate-scope-cache", {
+					method: "POST",
+					headers: {
+						"Content-Type": "application/json",
+						"X-Service-Binding": "true",
+					},
+					body: JSON.stringify({ mcpServerId }),
+					signal: controller.signal,
+				}),
+			),
+			new Promise<null>((resolve) => {
+				timer = setTimeout(() => {
+					controller.abort();
+					resolve(null);
+				}, options.timeoutMs ?? MCP_CLIENT_CACHE_INVALIDATION_TIMEOUT_MS);
+			}),
+		]);
+		if (!response) {
+			console.warn("[MCP credentials] client cache invalidation timed out", {
+				event: "mcp.client_cache.invalidate_failed",
+				cause: "timeout",
+			});
+			return;
+		}
+		await response.body?.cancel().catch(() => undefined);
+		if (!response.ok) {
+			console.warn("[MCP credentials] client cache invalidation failed", {
+				event: "mcp.client_cache.invalidate_failed",
+				cause: "http_status",
+				status: response.status,
+			});
+		}
+	} catch (error) {
+		console.warn("[MCP credentials] client cache invalidation failed", {
+			event: "mcp.client_cache.invalidate_failed",
+			cause: "exception",
+			exception: safeExceptionTopology(error),
+		});
+	} finally {
+		if (timer !== undefined) clearTimeout(timer);
+	}
 }
 
 /**
