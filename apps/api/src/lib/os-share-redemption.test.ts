@@ -221,6 +221,65 @@ async function seedGadget(db: ReturnType<typeof fixture>) {
 }
 
 describe("handleOsShareOpen", () => {
+	it.each(["{", '{"workspace":{"name":"Shared workspace"}}'])(
+		"returns not found for an unreadable pinned workspace snapshot: %s",
+		async (pinnedSnapshot) => {
+			const db = fixture();
+			await seedGadget(db);
+			const token = await seedShare(db, {
+				resourceType: "workspace",
+				resourceId: "workspace-1",
+				revisionMode: "pinned",
+				pinnedSnapshot,
+			});
+			const link = await getOsShareLinkByTokenHash(
+				db,
+				await hashOsShareToken(token),
+			);
+			expect(await readOsSharedResource(db, link!)).toBeNull();
+			expect((await openById(db)).status).toBe(404);
+		},
+	);
+
+	it("keeps a workspace share readable when its app manifest is corrupt", async () => {
+		const db = fixture();
+		const revision = await seedGadget(db);
+		await db
+			.update(osGadgetRevisions)
+			.set({ manifest: "null" })
+			.where(eq(osGadgetRevisions.id, revision.id));
+		await seedShare(db, {
+			resourceType: "workspace",
+			resourceId: "workspace-1",
+		});
+		const response = await openById(db);
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({
+			resource: {
+				gadgets: [
+					{ id: "gadget-1", opensWithoutSignIn: false, revision: null },
+				],
+			},
+		});
+	});
+
+	it("returns not found for a standalone share with a corrupt app manifest", async () => {
+		const db = fixture();
+		const revision = await seedGadget(db);
+		await db
+			.update(osGadgetRevisions)
+			.set({ manifest: "null" })
+			.where(eq(osGadgetRevisions.id, revision.id));
+		await seedShare(db, {
+			resourceType: "gadget",
+			resourceId: "gadget-1",
+			role: "use",
+		});
+		expect((await openById(db, { authorize: allowRecipient })).status).toBe(
+			404,
+		);
+	});
+
 	it("refuses a turned-off link identically to a revoked one, then revives on clear", async () => {
 		const db = fixture();
 		await seedOutput(db);

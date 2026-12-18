@@ -43,15 +43,14 @@ export function shareEnvelope(link: OsShareLinkRow) {
 	};
 }
 
-function exposedManifest(manifest: string, role: OsShareRole) {
-	const parsed = JSON.parse(manifest) as {
+function exposedManifest(manifest: unknown, role: OsShareRole) {
+	if (!manifest || typeof manifest !== "object" || Array.isArray(manifest))
+		return null;
+	if (role === "build") return manifest;
+	const parsed = manifest as {
 		entry?: unknown;
-		capabilities?: unknown;
-		skillSlug?: unknown;
-		notes?: unknown;
 		navigation?: { workspaceDefault?: unknown };
 	};
-	if (role === "build") return parsed;
 	return {
 		entry: typeof parsed.entry === "string" ? parsed.entry : "",
 		...(parsed.navigation?.workspaceDefault === true
@@ -81,6 +80,8 @@ async function readGadget(
 			})
 		: null;
 	if (!revision || revision.gadgetId !== gadget.id) return null;
+	const manifest = exposedManifest(parseJson(revision.manifest), role);
+	if (!manifest) return null;
 	return {
 		type: "gadget" as const,
 		gadget: {
@@ -93,7 +94,7 @@ async function readGadget(
 		revision: {
 			id: revision.id,
 			revision: revision.revision,
-			manifest: exposedManifest(revision.manifest, role),
+			manifest,
 			createdAt: revision.createdAt,
 		},
 		openPath:
@@ -104,7 +105,7 @@ async function readGadget(
 }
 
 type WorkspaceSnapshot = {
-	workspace: unknown;
+	workspace: { name: string; [key: string]: unknown };
 	gadgets: Array<{
 		id: string;
 		name: string;
@@ -112,7 +113,7 @@ type WorkspaceSnapshot = {
 		revision: null | {
 			id: string;
 			revision: number;
-			manifest: Record<string, unknown>;
+			manifest: unknown;
 		};
 	}>;
 };
@@ -140,7 +141,18 @@ async function readWorkspace(
 	let snapshot: WorkspaceSnapshot;
 	if (link.revisionMode === "pinned") {
 		if (!link.pinnedSnapshot) return null;
-		snapshot = JSON.parse(link.pinnedSnapshot) as WorkspaceSnapshot;
+		const parsed = parseJson(link.pinnedSnapshot) as WorkspaceSnapshot | null;
+		if (
+			!parsed ||
+			!Array.isArray(parsed.gadgets) ||
+			typeof parsed.workspace?.name !== "string" ||
+			parsed.gadgets.some(
+				(gadget) =>
+					typeof gadget?.id !== "string" || typeof gadget.name !== "string",
+			)
+		)
+			return null;
+		snapshot = parsed;
 	} else {
 		const gadgets = await listOsGadgets(db, link.organizationId, {
 			workspaceId: workspace.id,
@@ -172,10 +184,7 @@ async function readWorkspace(
 							? {
 									id: revision.id,
 									revision: revision.revision,
-									manifest: parseJson(revision.manifest) as Record<
-										string,
-										unknown
-									>,
+									manifest: parseJson(revision.manifest),
 								}
 							: null,
 					};
@@ -190,27 +199,18 @@ async function readWorkspace(
 			: workspaceShareableFiles(db, scope),
 	]);
 	const gadgets = await Promise.all(
-		snapshot.gadgets.map(async (gadget) => ({
-			...gadget,
-			opensWithoutSignIn:
-				role === "use" && gadget.revision
-					? await appRunsForGuests(
-							db,
-							scope,
-							gadget.revision.manifest,
-							resources,
-						)
-					: false,
-			revision: gadget.revision
-				? {
-						...gadget.revision,
-						manifest: exposedManifest(
-							JSON.stringify(gadget.revision.manifest),
-							role,
-						),
-					}
-				: null,
-		})),
+		snapshot.gadgets.map(async (gadget) => {
+			const { revision } = gadget;
+			const manifest = exposedManifest(revision?.manifest, role);
+			return {
+				...gadget,
+				opensWithoutSignIn:
+					role === "use" && revision && manifest
+						? await appRunsForGuests(db, scope, revision.manifest, resources)
+						: false,
+				revision: revision && manifest ? { ...revision, manifest } : null,
+			};
+		}),
 	);
 	return {
 		type: "workspace" as const,
