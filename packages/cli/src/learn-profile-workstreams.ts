@@ -574,8 +574,8 @@ For each workstream say where it stands now. Return ONLY JSON, no prose:
 `;
 
 /**
- * Sessions to show the model: the newest of each thread, then the newest of
- * each day worked, then the rest.
+ * Sample one session per day before using any repeat days. Prefer each
+ * thread's newest session, even when its day is already represented.
  */
 function spread(
 	sessions: SessionFacts[],
@@ -583,22 +583,27 @@ function spread(
 	limit: number,
 ): SessionFacts[] {
 	const seen = new Set<string>();
-	const first: SessionFacts[] = parts
-		.map((part) => part.sessions[0])
-		.filter((f): f is SessionFacts => Boolean(f));
+	const threadHeads = new Set<SessionFacts>();
+	const first: SessionFacts[] = [];
 	const rest: SessionFacts[] = [];
-	for (const f of sessions) {
-		if (first.includes(f)) continue;
+	const sample = (f: SessionFacts) => {
 		const d = day(f.to);
 		if (seen.has(d)) rest.push(f);
 		else {
 			seen.add(d);
 			first.push(f);
 		}
+	};
+	for (const part of parts) {
+		const f = part.sessions[0];
+		if (!f || threadHeads.has(f)) continue;
+		threadHeads.add(f);
+		sample(f);
 	}
-	return [...first, ...rest]
-		.slice(0, limit)
-		.sort((a, b) => (a.to < b.to ? 1 : -1));
+	for (const f of sessions) {
+		if (!threadHeads.has(f)) sample(f);
+	}
+	return [...first, ...rest].slice(0, limit);
 }
 
 export async function describeWorkstreams(
@@ -621,7 +626,10 @@ export async function describeWorkstreams(
 			);
 			const partOf = (f: SessionFacts) =>
 				parts.findIndex((part) => part.sessions.includes(f));
-			for (const f of spread(w.sessions, parts, 18)) {
+			const sample = spread(w.sessions, parts, 18).sort((a, b) =>
+				a.to < b.to ? 1 : -1,
+			);
+			for (const f of sample) {
 				const s = summaries.get(f.key);
 				if (!s) continue;
 				const p = partOf(f);

@@ -4,9 +4,106 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { claudeFacts, foldSubagents } from "./learn-facts";
 import { runProfile } from "./learn-profile";
-import { publicText } from "./learn-profile-digest";
+import { publicText, type SessionSummary } from "./learn-profile-digest";
 import { publishDocSource } from "./learn-profile-document";
 import { readAllFacts, readProfileState } from "./learn-profile-state";
+import {
+	describeWorkstreams,
+	type Workstream,
+} from "./learn-profile-workstreams";
+
+it("samples a session from each day before repeating a day across threads", async () => {
+	const dates = [
+		"2026-03-18T12:00:00.000Z",
+		"2026-03-18T11:00:00.000Z",
+		"2026-03-18T10:00:00.000Z",
+		...Array.from(
+			{ length: 17 },
+			(_, i) => `2026-03-${String(17 - i).padStart(2, "0")}T10:00:00.000Z`,
+		),
+	];
+	const sessions = await Promise.all(
+		dates.map(async (timestamp, i) => {
+			const sessionId = `session-${i}`;
+			const facts = await claudeFacts(
+				{
+					harness: "claude-code",
+					path: `${sessionId}.jsonl`,
+					subagent: false,
+					bytes: 0,
+					mtimeMs: 0,
+				},
+				[
+					{
+						type: "user",
+						sessionId,
+						timestamp,
+						message: { content: sessionId },
+					},
+				],
+			);
+			if (!facts) throw new Error(`Missing facts for ${sessionId}`);
+			return facts;
+		}),
+	);
+	const summaries = new Map(
+		sessions.map((f) => [
+			f.key,
+			{
+				goal: f.sessionId,
+				outcome: "reviewed",
+				status: "done",
+				artifacts: [],
+				openLoops: [],
+				workstream: "",
+				people: [],
+				orgs: [],
+				preferences: [],
+			} satisfies SessionSummary,
+		]),
+	);
+	const workstream: Workstream = {
+		key: "sample",
+		name: "Sample",
+		description: "",
+		sessions,
+		parts: [
+			{
+				name: "First",
+				sessions: [sessions[0]!, sessions[2]!, ...sessions.slice(3)],
+				line: "",
+			},
+			{ name: "Second", sessions: [sessions[1]!], line: "" },
+		],
+		from: dates.at(-1)!,
+		to: dates[0]!,
+		days: 18,
+		shipped: 0,
+		weight: 18,
+		status: "active",
+		state: "",
+		next: "",
+		openLoops: [],
+		items: [],
+	};
+	let prompt = "";
+	await describeWorkstreams(
+		[workstream],
+		summaries,
+		async (input) => {
+			prompt = input;
+			return "[]";
+		},
+		"2026-03-19",
+	);
+	const sampledDays = Array.from(
+		prompt.matchAll(/^- (\d{4}-\d{2}-\d{2}) /gm),
+		([, day]) => day,
+	);
+	expect(sampledDays).toEqual([
+		...new Set(dates.map((date) => date.slice(0, 10))),
+	]);
+});
 
 it("folds distinct subject-only commits into the parent without duplicates", async () => {
 	const facts = (path: string, subagent: boolean, subjects: string[]) =>
