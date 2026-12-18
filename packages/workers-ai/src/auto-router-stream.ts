@@ -209,14 +209,20 @@ export function autoRouterSdkStream(
 				if (reasoningStarted)
 					controller.enqueue({ type: "reasoning-end", id: "reasoning-0" });
 				for (const tool of tools.values()) {
-					if (!tool.started)
+					if (!tool.id || !tool.name)
 						throw new Error("Incomplete Auto Router tool call");
+					if (!tool.started)
+						controller.enqueue({
+							type: "tool-input-start",
+							id: tool.id,
+							toolName: tool.name,
+						});
 					controller.enqueue({ type: "tool-input-end", id: tool.id });
 					controller.enqueue({
 						type: "tool-call",
 						toolCallId: tool.id,
 						toolName: tool.name,
-						input: tool.input,
+						input: tool.input || "{}",
 					});
 				}
 				controller.enqueue({
