@@ -39,9 +39,10 @@ function bucket() {
 }
 
 describe("CMS theme candidate staging", () => {
-	it("retains the exact compiled modules and assets without touching active rows or live assets", async () => {
+	it("replaces an unreadable record while retaining exact modules and assets without touching active state", async () => {
 		const staging = bucket();
 		const bundles = bucket();
+		await bundles.put("theme-candidates/acme/cms-candidate.json", "{");
 		const sourceCommit = "a".repeat(40);
 		const prefix = "themes/acme/staging/attempt/";
 		await staging.put(
@@ -127,8 +128,10 @@ describe("CMS theme candidate staging", () => {
 	});
 });
 
-it("lists only unexpired candidates for the current site identity without activating them", async () => {
+it("skips unreadable records and lists only unexpired candidates for the current site identity", async () => {
 	const storage = bucket();
+	const corruptKey = "theme-candidates/acme/cms-corrupt.json";
+	await storage.put(corruptKey, "{");
 	const now = Date.now();
 	const candidate = {
 		ready: true,
@@ -161,9 +164,12 @@ it("lists only unexpired candidates for the current site identity without activa
 			JSON.stringify(value),
 		);
 	const list = vi.fn().mockResolvedValue({
-		objects: variants.map((value) => ({
-			key: `theme-candidates/acme/${value.id}.json`,
-		})),
+		objects: [
+			{ key: corruptKey },
+			...variants.map((value) => ({
+				key: `theme-candidates/acme/${value.id}.json`,
+			})),
+		],
 		truncated: false,
 	});
 	const previews = await listThemeCandidatePreviews(

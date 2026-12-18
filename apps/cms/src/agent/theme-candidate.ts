@@ -45,7 +45,7 @@ export async function stageThemeCandidate(
 		throw new Error("A candidate requires a source commit");
 	const key = themeCandidateKey(params.orgSlug, jobId);
 	const prior = await env.BUNDLES_BUCKET.get(key);
-	const previous = prior ? await prior.json<CmsThemeCandidate>() : null;
+	const previous = await prior?.json<CmsThemeCandidate>().catch(() => null);
 	if (previous?.ready)
 		return readThemeCandidate(env.BUNDLES_BUCKET, params.orgSlug, jobId);
 	const prefix = `${stagingPrefix(params.orgSlug, stagingAttemptId)}/`;
@@ -140,9 +140,11 @@ export async function listThemeCandidatePreviews(
 		for (const item of page.objects) {
 			const object = await bucket.get(item.key);
 			if (!object) continue;
-			const candidate = await object.json<CmsThemeCandidate>();
+			const candidate = await object
+				.json<CmsThemeCandidate>()
+				.catch(() => null);
 			if (
-				!candidate.ready ||
+				!candidate?.ready ||
 				candidate.siteId !== site.siteId ||
 				candidate.slug !== site.slug ||
 				candidate.restoreEpoch !== site.restoreEpoch ||
