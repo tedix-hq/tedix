@@ -304,8 +304,14 @@ for (const store of ["d1", "postgres"] as const)
 					content: "Mars station approach",
 					confidence: 0.5,
 					validFrom: "2026-11-20T00:00:00.000Z",
-					validTo: "2026-11-26T18:00:00.000Z",
+					validTo: "2026-11-27T01:00:00+07:00",
 					createdAt: "2026-11-20T00:00:00.000Z",
+				},
+				{
+					id: "recall-inbound",
+					content: "Station departure",
+					confidence: 0.4,
+					createdAt: "2026-11-23T00:00:00.000Z",
 				},
 				{ id: "recall-foreign", ...other },
 			];
@@ -317,12 +323,26 @@ for (const store of ["d1", "postgres"] as const)
 					validFrom: null,
 					...row,
 				});
-			await db.insert(coreTable(db, memoryEdges)).values({
-				id: "recall-replacement",
-				sourceFactId: "recall-current",
-				targetFactId: "recall-old",
-				relationType: "supersedes",
-			});
+			await db.insert(coreTable(db, memoryEdges)).values([
+				{
+					id: "recall-replacement",
+					sourceFactId: "recall-current",
+					targetFactId: "recall-old",
+					relationType: "supersedes",
+				},
+				{
+					id: "recall-outbound-edge",
+					sourceFactId: "recall-current",
+					targetFactId: "recall-ending",
+					relationType: "related_to",
+				},
+				{
+					id: "recall-inbound-edge",
+					sourceFactId: "recall-inbound",
+					targetFactId: "recall-current",
+					relationType: "related_to",
+				},
+			]);
 			const linkedAt = "2026-11-26T00:00:00.000Z";
 			await createMemoryEntity(db, {
 				id: "recall-entity",
@@ -381,6 +401,8 @@ for (const store of ["d1", "postgres"] as const)
 			for (const query of ["ocean", "storms near the Ocean today"])
 				expect(recallIds(await graphRecall(db, scope, query))).toEqual([
 					"recall-current",
+					"recall-ending",
+					"recall-inbound",
 				]);
 			// recall-ending qualifies only through the valid_to arm: its validity
 			// ends inside the window while it is still live at now.

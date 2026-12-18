@@ -14,11 +14,7 @@ import {
 	alias as sqliteAlias,
 	union as sqliteUnion,
 } from "drizzle-orm/sqlite-core";
-import {
-	alias as pgAlias,
-	union as pgUnion,
-	unionAll as pgUnionAll,
-} from "drizzle-orm/pg-core";
+import { unionAll as pgUnionAll } from "drizzle-orm/pg-core";
 import { coreTable } from "../../core-store/client";
 import { withinStatementBudget } from "../../core-store/statement-budget";
 import {
@@ -150,7 +146,8 @@ function eligible(db: DbQueryClient, scope: RecallScope): SQL {
 			SELECT 1 FROM ${coreStore(db) === "postgres" ? sql`memory_edges e CROSS JOIN memory_facts newer` : sql`memory_edges e NOT INDEXED CROSS JOIN memory_facts newer INDEXED BY sqlite_autoindex_memory_facts_1`}
 			WHERE ${
 				coreStore(db) === "postgres"
-					? sql`(e.source_fact_id = ${f.id} OR e.target_fact_id = ${f.id})`
+					? sql`(e.source_fact_id = ${f.id} OR e.target_fact_id = ${f.id})
+						AND e.relation_type IN ('supersedes', 'contradicts')`
 					: sql`e.rowid IN (
 				SELECT rowid FROM memory_edges INDEXED BY sqlite_autoindex_memory_edges_2 WHERE source_fact_id = ${f.id}
 				UNION SELECT rowid FROM memory_edges INDEXED BY idx_memory_edges_target WHERE target_fact_id = ${f.id}
@@ -168,38 +165,10 @@ function eligible(db: DbQueryClient, scope: RecallScope): SQL {
 	)!;
 }
 
-/**
- * Postgres recall bounds each candidate arm before the full-vector ranking.
- * A broad term can match tens of thousands of facts; ranking every one with
- * the entity-name subquery took seconds on PlanetScale (28 Nov 2026). Each
- * arm keeps only its best candidates by a cheap single-vector score; the
- * combined ts_rank and the final limit of 40 are unchanged.
- *
- * Arms filter eligibility columns before this limit, so few candidates drop
- * later and 100 is enough headroom. With 400, a tedi-scoped search over a
- * cold cache spent most of its 450 ms budget on per-candidate metadata, edge
- * and entity reads: past about 400 matches, latency no longer grew with the
- * match count (10 Dec 2026).
- */
-const LEXICAL_RECALL_ARM_CANDIDATES = 100;
-
-/**
- * Index matches the sparse content arm reads before ranking. Its LIMIT 100
- * otherwise sorted every match by ts_rank: a term in 15,000 of 60,000 facts
- * read and ranked them all, and cold rows cost about 0.35 ms each in
- * production, so a few thousand matches spent the 450 ms budget (14 Dec
- * 2026). Terms with fewer eligible matches rank exactly as before.
- */
-const LEXICAL_RECALL_SPARSE_POOL = 256;
-
-/** Matching entity names to score before following their active resolutions. */
-const LEXICAL_RECALL_ENTITY_POOL = 512;
-
-/** Organization rows sampled to choose the content arm's plan. */
+// Keep expensive ranking and expansion on bounded inputs. The result limit
+// stays at 40 per arm so the fusion and hydration callers see the same shape.
+const POSTGRES_RECALL_CANDIDATES = 128;
 const LEXICAL_RECALL_DENSITY_SAMPLE = 32;
-
-/** Maximum input to the content scorer when matching terms are common. */
-const LEXICAL_RECALL_DENSE_POOL = 512;
 
 /**
  * Run one recall statement within `budgetMs` on Postgres. Recall callers stop
@@ -318,7 +287,7 @@ export async function lexicalRecall(
 			terms: string[],
 			remainingMs: number | undefined,
 			sampledDense?: boolean,
-			densePool = LEXICAL_RECALL_DENSE_POOL,
+			densePool = POSTGRES_RECALL_CANDIDATES,
 		): Promise<RecallCandidate[]> => {
 			const match = tsTerms(terms);
 			// The full vector @@ match decomposes into a content match or an
@@ -328,29 +297,31 @@ export async function lexicalRecall(
 			// The outer query checks full eligibility and ranks the combined hits.
 			const entity = coreTable(db, d1MemoryEntities);
 			const organizationId = scope.organizationId;
+			// Use the stored-vector GIN index for populated rows. A separate
+			// indexable predicate keeps historical rows searchable during backfill.
 			const contentMatch = and(
 				eligibleColumns(db, scope),
-				// The expression GIN index covers every row, including those
-				// awaiting backfill. The stored vector is still used for scoring.
-				sql`${fallbackVector} @@ ${match}`,
+				sql`(${storedVector} @@ ${match}
+					OR (${storedVector} IS NULL AND ${fallbackVector} @@ ${match}))`,
 			);
+			const nameVector = sql`to_tsvector('simple', ${entity.displayName})`;
 			// Keep the indexed predicate on the base table. Materializing the
 			// match separately lets Postgres plan it without a LIMIT, and the
 			// consumer stops fetching names before ts_rank runs on the pool.
 			const matchingEntities = db
 				.select({
 					entityId: sql<string>`${entity.id}`.as("matching_entity_id"),
-					name: sql<string>`${entity.displayName}`.as("matching_entity_name"),
+					vector: nameVector.as("matching_entity_vector"),
 				})
 				.from(entity)
 				.where(
 					and(
 						eq(entity.organizationId, organizationId),
 						sql`${entity.status} = 'active'`,
-						sql`to_tsvector('simple', ${entity.displayName}) @@ ${match}`,
+						sql`${nameVector} @@ ${match}`,
 					),
 				);
-			const entityRank = sql<number>`ts_rank(to_tsvector('simple', entity_pool.display_name), ${match})`;
+			const entityRank = sql<number>`ts_rank(entity_pool.name_vector, ${match})`;
 			const rankedEntities = db.$with("ranked_entities").as(
 				db
 					.select({
@@ -359,43 +330,41 @@ export async function lexicalRecall(
 					})
 					.from(
 						sql`(WITH matching_entities AS MATERIALIZED (${matchingEntities})
-							SELECT matching_entity_id, matching_entity_name FROM matching_entities
-							LIMIT ${LEXICAL_RECALL_ENTITY_POOL}
-						) AS entity_pool(id, display_name)`,
-					)
-					.orderBy(desc(entityRank), sql`entity_pool.id`)
-					.limit(LEXICAL_RECALL_ARM_CANDIDATES),
+							SELECT matching_entity_id, matching_entity_vector FROM matching_entities
+							LIMIT ${POSTGRES_RECALL_CANDIDATES}
+						) AS entity_pool(id, name_vector)`,
+					),
 			);
-			const entityArm = db
+			const rankedMentions = db
 				.select({
-					factId: sql<string>`matched_mention.source_fact_id`.as("fact_id"),
+					mentionId: sql<string>`entity_resolutions.mention_id`.as(
+						"mention_id",
+					),
 				})
 				.from(rankedEntities)
-				.crossJoin(
-					sql`LATERAL (SELECT r.mention_id FROM memory_entity_resolutions r
+				.crossJoin(sql`LATERAL (
+					SELECT r.mention_id FROM memory_entity_resolutions r
 					WHERE r.organization_id = ${organizationId} AND r.entity_id = ${rankedEntities.entityId}
 					AND r.status = 'active' AND r.valid_to IS NULL
-					ORDER BY r.mention_id LIMIT ${LEXICAL_RECALL_ARM_CANDIDATES}) AS entity_resolutions`,
-				)
-				// Resolve only the IDs from the active-resolution index. A regular
-				// join can hash the tenant's mention table before the top-N sort.
-				.crossJoin(sql`LATERAL (
-					SELECT m.source_fact_id FROM memory_entity_mentions m
-					WHERE m.organization_id = ${organizationId} AND m.id = entity_resolutions.mention_id
-					OFFSET 0
-				) AS matched_mention`)
+					ORDER BY r.mention_id LIMIT ${POSTGRES_RECALL_CANDIDATES}
+				) AS entity_resolutions`)
 				.orderBy(
 					desc(rankedEntities.rank),
 					rankedEntities.entityId,
 					sql`entity_resolutions.mention_id`,
 				)
-				.limit(LEXICAL_RECALL_ARM_CANDIDATES);
-			// ANY tests membership, so duplicate IDs in the bounded arms need
-			// no sort or hash. Graph-anchor and explicit-clock searches use the
-			// same bounded arms: eligibleColumns already honors includeGraphAnchors
-			// and the outer eligible() applies the clock. Their former unbounded
-			// arm ranked every content match with the entity-name subquery and
-			// stopped at the budget (14 Dec 2026).
+				.limit(POSTGRES_RECALL_CANDIDATES)
+				.as("ranked_mentions");
+			// Limit the resolution stream before fetching mention rows.
+			const entityArm = db
+				.select({
+					factId: sql<string>`matched_mention.source_fact_id`.as("fact_id"),
+				})
+				.from(rankedMentions).crossJoin(sql`LATERAL (
+					SELECT m.source_fact_id FROM memory_entity_mentions m
+					WHERE m.organization_id = ${organizationId} AND m.id = ${rankedMentions.mentionId}
+					OFFSET 0
+				) AS matched_mention`);
 			const union = pgUnionAll as unknown as typeof sqliteUnion;
 			let candidates;
 			let density;
@@ -430,7 +399,6 @@ export async function lexicalRecall(
 			const sparseMatches = db
 				.select({
 					factId: sql<string>`${memoryFacts.id}`.as("sparse_fact_id"),
-					contentVector: sql`${contentVector}`.as("sparse_vector"),
 				})
 				.from(memoryFacts)
 				.where(and(dense && sql`NOT ${dense}`, contentMatch));
@@ -438,16 +406,11 @@ export async function lexicalRecall(
 				.select({ factId: sql<string>`sparse_matches.fact_id`.as("fact_id") })
 				.from(
 					sql`(WITH sparse_hits AS MATERIALIZED (${sparseMatches})
-					SELECT sparse_fact_id, sparse_vector FROM sparse_hits LIMIT ${LEXICAL_RECALL_SPARSE_POOL}
-					) AS sparse_matches(fact_id, content_vector)`,
-				)
-				.orderBy(
-					desc(sql`ts_rank(sparse_matches.content_vector, ${match})`),
-					sql`sparse_matches.fact_id`,
-				)
-				.limit(LEXICAL_RECALL_ARM_CANDIDATES);
-			// Dense terms already match many of the sampled facts. Rank a
-			// larger indexed pool without scoring the entire organization.
+					SELECT sparse_fact_id FROM sparse_hits LIMIT ${POSTGRES_RECALL_CANDIDATES}
+					) AS sparse_matches(fact_id)`,
+				);
+			// Final scoring ranks all shortlisted facts. No earlier sort is
+			// needed when its input already fits the shared candidate limit.
 			const parsedFacts = postgresLexicalPool(
 				db,
 				scope,
@@ -457,12 +420,7 @@ export async function lexicalRecall(
 			const denseArm = db
 				.select({ factId: sql<string>`${parsedFacts.factId}`.as("fact_id") })
 				.from(parsedFacts)
-				.where(and(dense, sql`${parsedFacts.contentVector} @@ ${match}`))
-				.orderBy(
-					desc(sql`ts_rank(${parsedFacts.contentVector}, ${match})`),
-					parsedFacts.factId,
-				)
-				.limit(LEXICAL_RECALL_ARM_CANDIDATES);
+				.where(and(dense, sql`${parsedFacts.contentVector} @@ ${match}`));
 			// For an OR of simple words, a name can affect ts_rank only if
 			// it matched this arm. Compound terms can split into phrases
 			// whose individual lexemes still contribute to the score.
@@ -488,8 +446,8 @@ export async function lexicalRecall(
 			// Either cap can omit matching names for content candidates. Only
 			// skip their entity scoring if both reads had room for all matches.
 			const score = entityHits
-				? sql<number>`CASE WHEN (SELECT count(*) FROM ${rankedEntities}) >= ${LEXICAL_RECALL_ARM_CANDIDATES}
-					OR (SELECT count(*) FROM ${entityHits}) >= ${LEXICAL_RECALL_ARM_CANDIDATES}
+				? sql<number>`CASE WHEN (SELECT count(*) FROM ${rankedEntities}) >= ${POSTGRES_RECALL_CANDIDATES}
+					OR (SELECT count(*) FROM ${entityHits}) >= ${POSTGRES_RECALL_CANDIDATES}
 					OR ${memoryFacts.id} IN (SELECT fact_id FROM ${entityHits})
 					THEN ${combinedScore} ELSE ts_rank(${contentVector}, ${match}) END`
 				: combinedScore;
@@ -621,16 +579,6 @@ export async function graphRecall(
 	const ent = coreTable(db, d1MemoryEntities);
 	const r = coreTable(db, d1MemoryEntityResolutions);
 	const m = coreTable(db, d1MemoryEntityMentions);
-	const alias =
-		coreStore(db) === "postgres"
-			? (pgAlias as unknown as typeof sqliteAlias)
-			: sqliteAlias;
-	const union =
-		coreStore(db) === "postgres"
-			? (pgUnion as unknown as typeof sqliteUnion)
-			: sqliteUnion;
-	const seed = alias(memoryFacts, "seed");
-	const e = alias(coreTable(db, d1MemoryEdges), "e");
 	const seedEligibility = eligible(db, {
 		...scope,
 		domainIds: undefined,
@@ -638,91 +586,122 @@ export async function graphRecall(
 		includeGraphAnchors: true,
 		minConfidence: 0,
 	});
-	// Resolve names first and probe the active-resolution index for each
-	// match. A prolific entity can have thousands of mentions. Take the
-	// first 40 eligible distinct facts per entity before combining seeds.
-	const seeds = db.$with("seeds").as(
-		coreStore(db) === "postgres"
-			? db
-					.selectDistinct({
-						factId: sql<string>`entity_seeds.fact_id`.as("fact_id"),
-					})
-					.from(ent)
-					.crossJoin(sql`LATERAL (
-					SELECT seed_ids.fact_id
-					FROM (
-						SELECT DISTINCT m.source_fact_id AS fact_id
-						FROM memory_entity_resolutions r
-						CROSS JOIN LATERAL (
-							SELECT source_fact_id FROM memory_entity_mentions
-							WHERE id = r.mention_id AND organization_id = ${scope.organizationId}
-							OFFSET 0
-						) AS m
-						WHERE r.entity_id = ${ent.id} AND r.organization_id = ${scope.organizationId}
-						AND r.status = 'active' AND r.valid_to IS NULL
-						ORDER BY m.source_fact_id
-					) AS seed_ids
+	if (coreStore(db) === "postgres") {
+		const organizationId = scope.organizationId;
+		// Cap the indexed resolution stream before fetching mentions or
+		// deduplicating facts. Prolific entities need only one bounded probe.
+		const seeds = db.$with("seeds").as(
+			db
+				.select({
+					factId: sql<string>`mention.source_fact_id`.as("fact_id"),
+				})
+				.from(sql`(
+					SELECT resolved.mention_id FROM ${ent}
 					CROSS JOIN LATERAL (
-						SELECT 1 FROM memory_facts
-						WHERE ${memoryFacts.id} = seed_ids.fact_id AND ${seedEligibility}
-						OFFSET 0
-					) AS eligible_seed
-					ORDER BY seed_ids.fact_id
-					LIMIT 40
-				) AS entity_seeds`)
-					.where(
-						and(
-							eq(ent.organizationId, scope.organizationId),
-							sql`${ent.status} = 'active'`,
-							anyIds(db, ent.normalizedName, termRuns(terms)),
-						),
-					)
-					.limit(40)
-			: db
-					.selectDistinct({
-						factId: sql<string>`${m.sourceFactId}`.as("fact_id"),
-					})
-					.from(ent)
-					.innerJoin(
-						r,
-						and(
-							eq(r.entityId, ent.id),
-							eq(r.organizationId, scope.organizationId),
-							sql`${r.status} = 'active'`,
-							isNull(r.validTo),
-						),
-					)
-					.innerJoin(
-						m,
-						and(
-							eq(m.id, r.mentionId),
-							eq(m.organizationId, scope.organizationId),
-						),
-					)
-					.innerJoin(
-						seed,
-						and(
-							eq(seed.id, m.sourceFactId),
-							eq(seed.organizationId, scope.organizationId),
-						),
-					)
-					.where(
-						and(
-							eq(ent.organizationId, scope.organizationId),
-							sql`${ent.status} = 'active'`,
-							exists(
-								db
-									.select({ one: sql`1` })
-									.from(memoryFacts)
-									.where(and(eq(memoryFacts.id, seed.id), seedEligibility)),
-							),
-							sql`instr(${` ${terms.join(" ")} `}, ' ' || ${ent.normalizedName} || ' ') > 0`,
-						),
-					)
-					.limit(40),
+						SELECT r.mention_id FROM memory_entity_resolutions r
+						WHERE r.entity_id = ${ent.id} AND r.organization_id = ${organizationId}
+						AND r.status = 'active' AND r.valid_to IS NULL
+						ORDER BY r.mention_id LIMIT ${POSTGRES_RECALL_CANDIDATES}
+					) AS resolved
+					WHERE ${ent.organizationId} = ${organizationId} AND ${ent.status} = 'active'
+					AND ${anyIds(db, ent.normalizedName, termRuns(terms))}
+					LIMIT ${POSTGRES_RECALL_CANDIDATES}
+				) AS seed_mentions`)
+				.crossJoin(sql`LATERAL (
+					SELECT source_fact_id FROM memory_entity_mentions
+					WHERE id = seed_mentions.mention_id AND organization_id = ${organizationId}
+					OFFSET 0
+				) AS mention`)
+				.crossJoin(sql`LATERAL (
+					SELECT 1 FROM memory_facts
+					WHERE ${memoryFacts.id} = mention.source_fact_id AND ${seedEligibility}
+					OFFSET 0
+				) AS eligible_seed`)
+				.groupBy(sql`mention.source_fact_id`)
+				.orderBy(sql`mention.source_fact_id`)
+				.limit(40),
+		);
+		// Directional probes can stop on the source/target indexes. Bound each
+		// direction across all seeds before the union deduplicates neighbors.
+		const neighbors = (from: SQL, to: SQL) => sql`(
+			SELECT neighbor.fact_id FROM ${seeds}
+			CROSS JOIN LATERAL (
+				SELECT ${to} AS fact_id FROM memory_edges
+				WHERE ${from} = ${seeds.factId}
+				LIMIT ${POSTGRES_RECALL_CANDIDATES}
+			) AS neighbor
+			LIMIT ${POSTGRES_RECALL_CANDIDATES}
+		)`;
+		return withinBudget(
+			db,
+			db
+				.with(seeds)
+				.select({
+					factId: sql<string>`matched.fact_id`.as("graph_fact_id"),
+					score: sql<number>`ranked_fact.confidence`
+						.mapWith(Number)
+						.as("graph_score"),
+				})
+				.from(sql`(
+					SELECT ${seeds.factId} FROM ${seeds}
+					UNION ${neighbors(sql`source_fact_id`, sql`target_fact_id`)}
+					UNION ${neighbors(sql`target_fact_id`, sql`source_fact_id`)}
+				) AS matched`)
+				.crossJoin(sql`LATERAL (
+					SELECT confidence FROM memory_facts
+					WHERE ${memoryFacts.id} = matched.fact_id AND ${eligible(db, scope)}
+					OFFSET 0
+				) AS ranked_fact`)
+				.orderBy(desc(sql`ranked_fact.confidence`), sql`matched.fact_id`)
+				.limit(40),
+			budgetMs,
+		);
+	}
+	const seed = sqliteAlias(memoryFacts, "seed");
+	const e = sqliteAlias(coreTable(db, d1MemoryEdges), "e");
+	const seeds = db.$with("seeds").as(
+		db
+			.selectDistinct({
+				factId: sql<string>`${m.sourceFactId}`.as("fact_id"),
+			})
+			.from(ent)
+			.innerJoin(
+				r,
+				and(
+					eq(r.entityId, ent.id),
+					eq(r.organizationId, scope.organizationId),
+					sql`${r.status} = 'active'`,
+					isNull(r.validTo),
+				),
+			)
+			.innerJoin(
+				m,
+				and(eq(m.id, r.mentionId), eq(m.organizationId, scope.organizationId)),
+			)
+			.innerJoin(
+				seed,
+				and(
+					eq(seed.id, m.sourceFactId),
+					eq(seed.organizationId, scope.organizationId),
+				),
+			)
+			.where(
+				and(
+					eq(ent.organizationId, scope.organizationId),
+					sql`${ent.status} = 'active'`,
+					exists(
+						db
+							.select({ one: sql`1` })
+							.from(memoryFacts)
+							.where(and(eq(memoryFacts.id, seed.id), seedEligibility)),
+					),
+					sql`instr(${` ${terms.join(" ")} `}, ' ' || ${ent.normalizedName} || ' ') > 0`,
+				),
+			)
+			.limit(40),
 	);
 
-	const matched = union(
+	const matched = sqliteUnion(
 		db.select({ factId: seeds.factId }).from(seeds),
 		db
 			.select({
@@ -769,56 +748,71 @@ export async function temporalRecall(
 	const exactWindow = (instant: SQL) =>
 		sql`${instant} >= ${recallInstant(db, window.from)} AND ${instant} < ${recallInstant(db, window.to)}`;
 	if (coreStore(db) === "postgres") {
-		// Use the text indexes to widen the search for offset timestamps, then
-		// parse each surviving boundary once. Rank the cheap candidates first
-		// so the limit can stop the per-fact metadata and edge lookups.
+		// Cap the date index reads before parsing timestamps. Seek the
+		// requested UTC dates first, then sample each adjacent day separately
+		// for offsets crossing midnight. A busy adjacent day must not hide
+		// candidates inside the requested dates.
 		const dayText = (value: string, days: number) =>
 			new Date(Date.parse(value) + days * DAY_MS).toISOString().slice(0, 10);
-		const coarseWindow = (value: SQL) =>
-			sql`(${value}) COLLATE "C" >= ${dayText(window.from, -1)} AND (${value}) COLLATE "C" < ${dayText(window.to, 2)}`;
-		const until = sql`${memoryFacts.validTo}`;
-		const includeEnd = Date.parse(window.to) > Date.parse(now);
-		const dates = sql`LATERAL (
-			SELECT ${recallTime(db, time)} AS started_at
-			${includeEnd ? sql`, ${recallTime(db, until)} AS ended_at` : sql.empty()}
-			OFFSET 0
-		) AS recall_dates`;
-		const started = sql`recall_dates.started_at`;
+		const fromDay = dayText(window.from, 0);
+		const toDay = dayText(window.to, 0);
+		const dates = (boundary: SQL) => {
+			const indexedTime = sql`(${boundary}) COLLATE "C"`;
+			const seek = (from: string, to: string, ascending = false) =>
+				db
+					.select({
+						factId: sql<string>`${memoryFacts.id}`.as("fact_id"),
+						startTime: time.as("start_time"),
+						boundary: boundary.as("boundary"),
+					})
+					.from(memoryFacts)
+					.where(
+						and(
+							eligibleColumns(db, scope),
+							sql`${indexedTime} >= ${from} AND ${indexedTime} < ${to}`,
+						),
+					)
+					.orderBy(ascending ? indexedTime : desc(indexedTime))
+					.limit(POSTGRES_RECALL_CANDIDATES);
+			return db
+				.select({
+					factId: sql<string>`date_pool.fact_id`.as("fact_id"),
+					startTime: sql<string>`date_pool.start_time`.as("start_time"),
+				})
+				.from(sql`(
+					(${seek(fromDay, toDay)})
+					UNION ALL (${seek(dayText(window.from, -1), fromDay)})
+					UNION ALL (${seek(toDay, dayText(window.to, 1), true)})
+				) AS date_pool`)
+				.where(exactWindow(recallTime(db, sql`date_pool.boundary`)))
+				.limit(POSTGRES_RECALL_CANDIDATES);
+		};
+		const starts = dates(time);
+		const candidates =
+			Date.parse(window.to) > Date.parse(now)
+				? sql`(${starts}) UNION (${dates(sql`${memoryFacts.validTo}`)})`
+				: sql`${starts}`;
+		const started = recallTime(db, sql`recall_dates.start_time`);
 		const decay =
 			sql<number>`1.0 / (1.0 + greatest(0, extract(epoch FROM (${recallInstant(db, now)} - ${started})) / 86400.0))`.mapWith(
 				Number,
 			);
-		const ranked = db
-			.select({
-				factId: sql<string>`${memoryFacts.id}`.as("temporal_fact_id"),
-				score: decay.as("temporal_score"),
-			})
-			.from(memoryFacts)
-			.crossJoin(dates)
-			.where(
-				and(
-					eligibleColumns(db, scope),
-					includeEnd
-						? or(coarseWindow(time), coarseWindow(until))
-						: coarseWindow(time),
-					includeEnd
-						? or(exactWindow(started), exactWindow(sql`recall_dates.ended_at`))
-						: exactWindow(started),
-				),
-			)
-			.orderBy(desc(sql.identifier("temporal_score")), memoryFacts.id)
-			.offset(0)
-			.as("ranked_dates");
 		return withinBudget(
 			db,
 			db
-				.select({ factId: ranked.factId, score: ranked.score })
-				.from(ranked)
+				.select({
+					factId: sql<string>`recall_dates.fact_id`.as("temporal_fact_id"),
+					score: decay.as("temporal_score"),
+				})
+				.from(sql`(${candidates}) AS recall_dates`)
 				.crossJoin(sql`LATERAL (
-					SELECT 1 FROM memory_facts WHERE ${memoryFacts.id} = ${ranked.factId}
+					SELECT 1 FROM memory_facts WHERE ${memoryFacts.id} = recall_dates.fact_id
 					AND ${eligible(db, scope)} OFFSET 0
 				) AS eligible_date`)
-				.orderBy(desc(ranked.score), ranked.factId)
+				.orderBy(
+					desc(sql.identifier("temporal_score")),
+					sql`recall_dates.fact_id`,
+				)
 				.limit(40),
 			budgetMs,
 		);
