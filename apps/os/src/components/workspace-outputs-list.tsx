@@ -1,0 +1,509 @@
+import { ListSkeleton } from "@/components/list-skeleton";
+import { FileUnreadDot } from "@/components/unread-badge";
+import { OS_COPY } from "@/shared/os-copy";
+import {
+	browserStorage,
+	isWorkspaceOutputsItemSelected,
+	persistCollapsedFolders,
+	restoreCollapsedFolders,
+	visibleWorkspaceOutputs,
+	workspaceOutputsTree,
+	type WorkspaceOutputsFolder,
+	type WorkspaceOutputsPanelItem,
+} from "@/components/workspace-outputs-model";
+import {
+	Books,
+	FileText,
+	Kanban,
+	PushPin,
+	Robot,
+	PresentationChart,
+	SquaresFour,
+	Table as TableIcon,
+	Tray,
+} from "@phosphor-icons/react";
+import {
+	type CSSProperties,
+	type MouseEvent,
+	type ReactElement,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import { LoadError } from "@/components/kumo/alert";
+import { Button } from "@/components/kumo/button";
+import { Empty } from "@/components/kumo/empty";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "@/components/kumo/tooltip";
+import { WORKSPACE_UPLOAD_TYPES } from "@/components/output-workshop";
+import { WorkspaceFolderRow } from "@/components/workspace-folder-menu";
+import { WorkspaceItemMenu } from "@/components/workspace-item-menu";
+import type { CollabParticipant } from "@/collab/presence";
+import {
+	FilePresenceAvatars,
+	presenceByDocKey,
+} from "@/components/canvas-presence";
+import { canvasDocKey, type CanvasDocSelection } from "@/lib/canvas-search";
+import { relativeTime } from "@/lib/time";
+import { useWorkspaceOutputsListActions } from "./workspace-outputs-list-actions";
+
+const WORKSPACE_OUTPUTS_EMPTY_COPY =
+	"Apps and files made in this workspace will show up here.";
+
+function OutputKindIcon({
+	kind,
+	selected,
+}: {
+	kind: WorkspaceOutputsPanelItem["kind"];
+	selected: boolean;
+}) {
+	const Icon =
+		kind === "app"
+			? SquaresFour
+			: kind === "document"
+				? FileText
+				: kind === "sheet"
+					? TableIcon
+					: kind === "presentation"
+						? PresentationChart
+						: WORKSPACE_UPLOAD_TYPES[kind].icon;
+	return (
+		<Icon
+			aria-hidden
+			className="workspace-outputs-icon"
+			data-output-kind={kind}
+			size={16}
+			weight={selected ? "fill" : "regular"}
+		/>
+	);
+}
+
+/** A row that names itself in a tooltip only when the rail hides its label. */
+function RailTooltip({
+	label,
+	railed,
+	children,
+}: {
+	label: string;
+	railed: boolean;
+	children: ReactElement;
+}) {
+	if (!railed) return children;
+	return (
+		<Tooltip>
+			<TooltipTrigger render={children} />
+			<TooltipContent side="left" sideOffset={8}>
+				{label}
+			</TooltipContent>
+		</Tooltip>
+	);
+}
+
+export type WorkspaceOutputsListProps = {
+	items: readonly WorkspaceOutputsPanelItem[];
+	loading: boolean;
+	error: boolean;
+	/** Loads the list again after it failed. */
+	onRetry?: () => void;
+	retrying?: boolean;
+	selectedDoc: CanvasDocSelection | null;
+	/** Who is in the workspace; a row shows the people inside its file. */
+	participants?: readonly CollabParticipant[];
+	onSelect: (doc: CanvasDocSelection) => void;
+	onOpenInBackground?: (doc: CanvasDocSelection) => void;
+	onOpenAppDraft?: (gadgetId: string) => void;
+	/** Opens the whole library (search, sources, schedules) in the canvas. */
+	onBrowseLibrary: () => void;
+	/** Opens the workspace's work items in the canvas. */
+	onOpenWork: () => void;
+	/** Opens the workspace's agents and their runs in the canvas. */
+	onOpenAgents: () => void;
+	/** Which of the canvas views above is showing, if any. */
+	canvasView?: "library" | "work" | "agents" | null;
+	/** The icon-only rail: labels hide and each row names itself in a tooltip. */
+	railed?: boolean;
+	now?: Date;
+	/** With a workspace, each row offers Open, Rename and Archive. */
+	workspaceId?: string;
+	canRename?: boolean;
+	onMoved?: (items: WorkspaceOutputsPanelItem[]) => void;
+	emptyActions?: ReactElement;
+	/** Bumped by the header's New > Folder… to start a folder for the selection. */
+	newFolderRequest?: number;
+};
+
+/** A footer row: an icon and a label, named in a tooltip when railed. */
+function FooterRow({
+	label,
+	icon,
+	railed,
+	current,
+	onClick,
+	...rest
+}: {
+	label: string;
+	icon: ReactElement;
+	railed: boolean;
+	current?: boolean;
+	onClick: () => void;
+	[key: `data-${string}`]: string;
+}) {
+	return (
+		<RailTooltip label={label} railed={railed}>
+			<Button
+				aria-current={current || undefined}
+				aria-label={railed ? label : undefined}
+				className="workspace-outputs-row"
+				data-selected={current || undefined}
+				multiline
+				onClick={onClick}
+				size="sm"
+				variant="ghost"
+				{...rest}
+			>
+				{icon}
+				<span className="workspace-outputs-label">
+					<span className="workspace-outputs-title">{label}</span>
+				</span>
+			</Button>
+		</RailTooltip>
+	);
+}
+
+/** The list itself. */
+export function WorkspaceOutputsList({
+	items,
+	loading,
+	error,
+	onRetry,
+	retrying,
+	selectedDoc,
+	participants,
+	onSelect,
+	onOpenInBackground,
+	onOpenAppDraft,
+	onBrowseLibrary,
+	onOpenWork,
+	onOpenAgents,
+	canvasView = null,
+	railed = false,
+	now,
+	workspaceId,
+	canRename,
+	onMoved,
+	emptyActions,
+	newFolderRequest = 0,
+}: WorkspaceOutputsListProps) {
+	const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
+	const inFiles = useMemo(
+		() => presenceByDocKey(participants ?? []),
+		[participants],
+	);
+	const anchor = useRef<string | null>(null);
+	const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() =>
+		workspaceId
+			? restoreCollapsedFolders(browserStorage(), workspaceId)
+			: new Set(),
+	);
+	const setFolderOpen = (path: string, open: boolean) =>
+		setCollapsed((current) => {
+			const next = new Set(current);
+			if (open) next.delete(path);
+			else next.add(path);
+			if (workspaceId)
+				persistCollapsedFolders(browserStorage(), workspaceId, next);
+			return next;
+		});
+	// The rail is too narrow for folders; the icon list stays flat.
+	const tree = useMemo(
+		() =>
+			railed ? { items: [...items], folders: [] } : workspaceOutputsTree(items),
+		[items, railed],
+	);
+	const orderedItems = useMemo(
+		() => visibleWorkspaceOutputs(tree, collapsed),
+		[tree, collapsed],
+	);
+	const folders = useMemo(() => {
+		const walk = (folder: WorkspaceOutputsFolder): string[] => [
+			folder.path,
+			...folder.folders.flatMap(walk),
+		];
+		return tree.folders.flatMap(walk);
+	}, [tree]);
+	const selectedItems = items.filter((item) => selection.has(item.key));
+	const hasSelection = selectedItems.length > 0;
+	const openRow = (item: WorkspaceOutputsPanelItem) => {
+		setSelection(new Set());
+		anchor.current = item.key;
+		onSelect(item.doc);
+	};
+	useEffect(() => {
+		if (!hasSelection) return;
+		const escape = (event: KeyboardEvent) => {
+			if (
+				event.key !== "Escape" ||
+				event.defaultPrevented ||
+				(event.target instanceof HTMLElement &&
+					(event.target.isContentEditable ||
+						event.target.closest(
+							"input, textarea, select, [role=dialog], [role=alertdialog], [role=menu], .cm-editor",
+						)))
+			)
+				return;
+			event.preventDefault();
+			anchor.current = null;
+			setSelection(new Set());
+		};
+		document.addEventListener("keydown", escape);
+		return () => document.removeEventListener("keydown", escape);
+	}, [hasSelection]);
+	const removeFromSelection = (keys: string[]) => {
+		setSelection(
+			(current) => new Set([...current].filter((key) => !keys.includes(key))),
+		);
+		if (anchor.current && keys.includes(anchor.current)) anchor.current = null;
+	};
+	const { bulkActions, dialogs, dragProps, dropOn, dropTarget, moveToFolder } =
+		useWorkspaceOutputsListActions({
+			workspaceId,
+			items,
+			selectedItems,
+			folders,
+			newFolderRequest,
+			removeFromSelection,
+			onMoved,
+		});
+	const clickRow = (event: MouseEvent, item: WorkspaceOutputsPanelItem) => {
+		if (event.metaKey || event.ctrlKey) {
+			event.preventDefault();
+			if (!workspaceId || railed) return;
+			anchor.current = item.key;
+			setSelection((current) => {
+				const next = new Set(
+					orderedItems
+						.filter((row) => current.has(row.key))
+						.map((row) => row.key),
+				);
+				if (!next.delete(item.key)) next.add(item.key);
+				return next;
+			});
+			return;
+		}
+		if (event.shiftKey) {
+			event.preventDefault();
+			if (!workspaceId || railed) return;
+			const end = orderedItems.indexOf(item);
+			const start = orderedItems.findIndex((row) => row.key === anchor.current);
+			const base =
+				start >= 0
+					? start
+					: orderedItems.findIndex((row) =>
+							isWorkspaceOutputsItemSelected(row, selectedDoc),
+						);
+			const from = base >= 0 ? base : end;
+			anchor.current = orderedItems[from]!.key;
+			setSelection(
+				new Set(
+					orderedItems
+						.slice(Math.min(from, end), Math.max(from, end) + 1)
+						.map((row) => row.key),
+				),
+			);
+			return;
+		}
+		openRow(item);
+	};
+	const renderItem = (item: WorkspaceOutputsPanelItem, depth: number) => {
+		const selected = isWorkspaceOutputsItemSelected(item, selectedDoc);
+		const checked = !railed && selection.has(item.key);
+		const updated = relativeTime(item.updatedAt, now);
+		// A bound file answers to its editor's key too: whoever is in the
+		// editor, the media player, or the raw file is in this file.
+		const inFile = [
+			canvasDocKey(item.doc),
+			item.outputId ? `output:${item.outputId}` : null,
+			item.mediaEditorId ? `gadget:${item.mediaEditorId}` : null,
+		].flatMap((key) => (key ? (inFiles.get(key) ?? []) : []));
+		const row = (
+			<RailTooltip label={`${item.title} · ${item.kindLabel}`} railed={railed}>
+				<Button
+					aria-current={selected || undefined}
+					aria-pressed={workspaceId && !railed ? checked : undefined}
+					aria-label={railed ? item.title : undefined}
+					className="workspace-outputs-row"
+					data-selected={selected || undefined}
+					multiline
+					onClick={(event) => clickRow(event, item)}
+					onMouseDown={(event) => {
+						if (event.button === 1) event.preventDefault();
+					}}
+					onAuxClick={(event) => {
+						if (event.button !== 1) return;
+						event.preventDefault();
+						onOpenInBackground?.(item.doc);
+					}}
+					size="sm"
+					variant="ghost"
+				>
+					<OutputKindIcon kind={item.kind} selected={selected || checked} />
+					<span className="workspace-outputs-label">
+						<span className="workspace-outputs-title">
+							{item.pinnedAt ? (
+								<PushPin
+									aria-label="Pinned"
+									className="workspace-outputs-pin"
+									size={12}
+									weight="fill"
+								/>
+							) : null}
+							{item.title}
+						</span>
+						<span className="workspace-outputs-meta">
+							{item.kindLabel}
+							{updated ? ` · ${updated}` : ""}
+						</span>
+					</span>
+					<FilePresenceAvatars
+						className="workspace-outputs-presence"
+						participants={inFile}
+					/>
+					<FileUnreadDot outputId={item.outputId} />
+				</Button>
+			</RailTooltip>
+		);
+		const gadgetId =
+			item.doc.type === "gadget" && !item.outputId ? item.doc.id : undefined;
+		return (
+			<li
+				key={item.key}
+				style={{ "--workspace-outputs-depth": depth } as CSSProperties}
+				draggable={Boolean(workspaceId && !railed && item.outputId)}
+				{...dragProps(item, checked)}
+			>
+				{workspaceId && !railed && (item.outputId || gadgetId) ? (
+					<WorkspaceItemMenu
+						workspaceId={workspaceId}
+						canRename={canRename}
+						item={{
+							title: item.title,
+							kindLabel: item.kindLabel,
+							outputId: item.outputId,
+							gadgetId,
+							editorGadgetId:
+								item.doc.type === "gadget" ? item.doc.id : item.mediaEditorId,
+							pinned: item.pinnedAt != null,
+							folderPath: item.folderPath ?? null,
+						}}
+						onMoveToFolder={
+							item.outputId ? () => moveToFolder(item) : undefined
+						}
+						bulkActions={checked ? bulkActions : undefined}
+						onOpen={() => openRow(item)}
+						onDraftCreated={onOpenAppDraft}
+						onMoved={() => onMoved?.([item])}
+					>
+						{row}
+					</WorkspaceItemMenu>
+				) : (
+					row
+				)}
+			</li>
+		);
+	};
+	const renderFolder = (
+		folder: WorkspaceOutputsFolder,
+		depth: number,
+	): ReactElement => (
+		<li key={`folder:${folder.path}`} aria-label={`Folder ${folder.path}`}>
+			<WorkspaceFolderRow
+				workspaceId={workspaceId!}
+				path={folder.path}
+				count={folder.count}
+				depth={depth}
+				open={!collapsed.has(folder.path)}
+				onOpenChange={(open) => setFolderOpen(folder.path, open)}
+				dropProps={dropOn(folder.path)}
+				dropActive={dropTarget === folder.path}
+			>
+				<ul className="workspace-outputs-list" role="group">
+					{folder.items.map((item) => renderItem(item, depth + 1))}
+					{folder.folders.map((child) => renderFolder(child, depth + 1))}
+				</ul>
+			</WorkspaceFolderRow>
+		</li>
+	);
+	return (
+		<div className="workspace-outputs-body">
+			{loading ? (
+				<div className="workspace-outputs-skeleton" aria-hidden>
+					<ListSkeleton rows={3} rowClassName="h-7" />
+				</div>
+			) : error ? (
+				<LoadError
+					className="workspace-outputs-empty"
+					title="Files are unavailable"
+					onRetry={onRetry}
+					retrying={retrying}
+				/>
+			) : items.length === 0 ? (
+				<Empty
+					appearance="quiet"
+					className="workspace-outputs-empty"
+					data-workspace-outputs-empty=""
+					description={WORKSPACE_OUTPUTS_EMPTY_COPY}
+					icon={<Tray aria-hidden size={20} />}
+					title="Nothing here yet"
+					contents={emptyActions}
+				/>
+			) : (
+				<ul
+					className="workspace-outputs-list"
+					aria-label="Files"
+					data-drop-active={dropTarget === "" || undefined}
+					{...(workspaceId && !railed ? dropOn(null) : {})}
+				>
+					{tree.items.map((item) => renderItem(item, 0))}
+					{workspaceId && tree.folders.map((folder) => renderFolder(folder, 0))}
+				</ul>
+			)}
+			{dialogs}
+			<div className="workspace-outputs-footer">
+				<FooterRow
+					label={OS_COPY.workspace.overview}
+					icon={
+						<Books aria-hidden className="workspace-outputs-icon" size={16} />
+					}
+					railed={railed}
+					current={canvasView === "library"}
+					onClick={onBrowseLibrary}
+					data-workspace-outputs-library=""
+				/>
+				<FooterRow
+					label="Work"
+					icon={
+						<Kanban aria-hidden className="workspace-outputs-icon" size={16} />
+					}
+					railed={railed}
+					current={canvasView === "work"}
+					onClick={onOpenWork}
+					data-workspace-outputs-work=""
+				/>
+				<FooterRow
+					label="Agents"
+					icon={
+						<Robot aria-hidden className="workspace-outputs-icon" size={16} />
+					}
+					railed={railed}
+					current={canvasView === "agents"}
+					onClick={onOpenAgents}
+					data-workspace-outputs-agents=""
+				/>
+			</div>
+		</div>
+	);
+}
