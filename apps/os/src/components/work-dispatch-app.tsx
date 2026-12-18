@@ -204,7 +204,7 @@ export function WorkExecutorChoice({
 		onSuccess: async () => {
 			setStarting(false);
 			await client.invalidateQueries({
-				queryKey: osQuery.workItems.key({ type: "query" }),
+				queryKey: osQuery.workItems.key(),
 			});
 		},
 	});
@@ -217,7 +217,7 @@ export function WorkExecutorChoice({
 			}),
 		onSuccess: () =>
 			client.invalidateQueries({
-				queryKey: osQuery.workItems.key({ type: "query" }),
+				queryKey: osQuery.workItems.key(),
 			}),
 	});
 	const blocked = readiness.data && !readiness.data.ready;
@@ -435,7 +435,7 @@ export function WorkDispatchApp({
 			setTitle("");
 			setDescription("");
 			await client.invalidateQueries({
-				queryKey: osQuery.workItems.key({ type: "query" }),
+				queryKey: osQuery.workItems.key(),
 			});
 		},
 	});
@@ -450,7 +450,7 @@ export function WorkDispatchApp({
 			}),
 		onSuccess: () =>
 			client.invalidateQueries({
-				queryKey: osQuery.workItems.key({ type: "query" }),
+				queryKey: osQuery.workItems.key(),
 			}),
 	});
 	return (

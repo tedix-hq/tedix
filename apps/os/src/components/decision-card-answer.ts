@@ -123,7 +123,7 @@ export function useRefreshDecisionLists() {
 				queryKey: workSchedulerQueryOptions().queryKey,
 			}),
 			client.invalidateQueries({
-				queryKey: osQuery.workItems.key({ type: "query" }),
+				queryKey: osQuery.workItems.key(),
 			}),
 			client.invalidateQueries(workAttentionQueryOptions()),
 			client.invalidateQueries({

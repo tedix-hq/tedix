@@ -113,7 +113,7 @@ export function TriageDialog({
 		// A half-done accept (filed, not yet accepted) must show its new state.
 		onSettled: () =>
 			client.invalidateQueries({
-				queryKey: osQuery.workItems.key({ type: "query" }),
+				queryKey: osQuery.workItems.key(),
 			}),
 		onSuccess: onClose,
 	});

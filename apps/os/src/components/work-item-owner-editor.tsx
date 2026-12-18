@@ -46,7 +46,7 @@ export function WorkItemOwnerEditor({ item }: { item: WorkItem }) {
 		},
 		onSuccess: () =>
 			client.invalidateQueries({
-				queryKey: osQuery.workItems.key({ type: "query" }),
+				queryKey: osQuery.workItems.key(),
 			}),
 	});
 	if (role !== "owner" && role !== "admin") return null;

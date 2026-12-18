@@ -216,7 +216,7 @@ export function OutboundReviewCard({
 					queryKey: osQuery.workInteractions.key({ type: "query" }),
 				}),
 				client.invalidateQueries({
-					queryKey: osQuery.workItems.key({ type: "query" }),
+					queryKey: osQuery.workItems.key(),
 				}),
 				client.invalidateQueries({ queryKey: osQuery.learningFeedback.key() }),
 				client.invalidateQueries(workAttentionQueryOptions()),

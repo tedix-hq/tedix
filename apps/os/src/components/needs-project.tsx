@@ -180,7 +180,7 @@ export function NeedsProjectSection({
 			}),
 		onSettled: () =>
 			client.invalidateQueries({
-				queryKey: osQuery.workItems.key({ type: "query" }),
+				queryKey: osQuery.workItems.key(),
 			}),
 	});
 	// Nothing to sort is the normal case; the section then stays out of the way.

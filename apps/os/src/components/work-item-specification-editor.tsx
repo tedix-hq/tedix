@@ -40,7 +40,7 @@ export function WorkItemSpecificationEditor({ item }: { item: WorkItem }) {
 			}),
 		onSuccess: () =>
 			client.invalidateQueries({
-				queryKey: osQuery.workItems.key({ type: "query" }),
+				queryKey: osQuery.workItems.key(),
 			}),
 	});
 	return (

@@ -155,7 +155,7 @@ export function buildWorkWebMcpTools(deps: WorkWebMcpDeps): WebMcpToolDef[] {
 				queryKey: options.workReadinessProjectionQueryOptions().queryKey,
 			}),
 			queryClient.invalidateQueries({
-				queryKey: osQuery.workItems.key({ type: "query" }),
+				queryKey: osQuery.workItems.key(),
 			}),
 		]);
 	}

@@ -108,7 +108,7 @@ export function WorkItemRelations({ item }: { item: WorkItem }) {
 	const refresh = () =>
 		Promise.all([
 			client.invalidateQueries({
-				queryKey: osQuery.workItems.key({ type: "query" }),
+				queryKey: osQuery.workItems.key(),
 			}),
 			client.invalidateQueries({ queryKey: relationOptions.queryKey }),
 		]);

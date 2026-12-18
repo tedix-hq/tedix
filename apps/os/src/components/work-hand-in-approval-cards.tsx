@@ -28,7 +28,7 @@ export function HandedInCards({ rows }: { rows: readonly HandedInRow[] }) {
 			osApi.workItems.complete({ id, expectedHandInVersion: version }),
 		onSuccess: () =>
 			client.invalidateQueries({
-				queryKey: osQuery.workItems.key({ type: "query" }),
+				queryKey: osQuery.workItems.key(),
 			}),
 	});
 	return (

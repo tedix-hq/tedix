@@ -40,7 +40,7 @@ export function WorkItemFilingUndo({
 		onSuccess: () => {
 			setOpen(false);
 			return client.invalidateQueries({
-				queryKey: osQuery.workItems.key({ type: "query" }),
+				queryKey: osQuery.workItems.key(),
 			});
 		},
 	});

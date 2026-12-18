@@ -201,7 +201,7 @@ function ChildDispatch({ id, parentId }: { id: string; parentId: string }) {
 			}),
 		onSettled: async () => {
 			await client.invalidateQueries({
-				queryKey: osQuery.workItems.key({ type: "query" }),
+				queryKey: osQuery.workItems.key(),
 			});
 		},
 	});

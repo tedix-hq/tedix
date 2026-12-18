@@ -306,7 +306,7 @@ export function WorkItemAcceptance({ item }: { item: WorkItem }) {
 			}),
 		onSuccess: () =>
 			client.invalidateQueries({
-				queryKey: osQuery.workItems.key({ type: "query" }),
+				queryKey: osQuery.workItems.key(),
 			}),
 	});
 	// The API accepts for an organization owner or admin, whoever owns the
@@ -361,7 +361,7 @@ export function WorkItemLaneRetry({
 		onSuccess: () =>
 			Promise.all([
 				client.invalidateQueries({
-					queryKey: osQuery.workItems.key({ type: "query" }),
+					queryKey: osQuery.workItems.key(),
 				}),
 				client.invalidateQueries({
 					queryKey: osQuery.workInteractions.key({ type: "query" }),
@@ -504,7 +504,7 @@ export function WorkItemCompletion({
 						: current,
 			);
 			return client.invalidateQueries({
-				queryKey: osQuery.workItems.key({ type: "query" }),
+				queryKey: osQuery.workItems.key(),
 			});
 		},
 	});

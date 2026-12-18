@@ -116,7 +116,7 @@ export function ReverseWorkProposalVerdict({
 			}),
 		onSuccess: async () => {
 			await cache.invalidateQueries({
-				queryKey: osQuery.workItems.key({ type: "query" }),
+				queryKey: osQuery.workItems.key(),
 			});
 			setEditing(false);
 			setReason("");

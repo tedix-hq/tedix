@@ -27,7 +27,7 @@ export function WorkRequestCheck({ itemId }: { itemId: string }) {
 				) : undefined,
 			});
 			return client.invalidateQueries({
-				queryKey: osQuery.workItems.key({ type: "query" }),
+				queryKey: osQuery.workItems.key(),
 			});
 		},
 	});

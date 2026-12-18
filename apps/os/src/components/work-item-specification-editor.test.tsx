@@ -155,7 +155,7 @@ it("saves a trimmed title with the exact loaded Work version and reports success
 		expectedWorkItemVersion: 37,
 	});
 	expect(invalidate).toHaveBeenCalledExactlyOnceWith({
-		queryKey: osQuery.workItems.key({ type: "query" }),
+		queryKey: osQuery.workItems.key(),
 	});
 	expect(view.host.querySelector('[aria-live="polite"]')?.textContent).toBe(
 		"Task details saved.",
