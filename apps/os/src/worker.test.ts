@@ -489,6 +489,48 @@ describe("Tedix OS origin router", () => {
 		expect(env.seen[0]?.headers.get("X-Tedix-Tenant-Id")).toBeNull();
 	});
 
+	it("forwards signed-in POST bodies intact, including a dictation upload's kernel token", async () => {
+		const env = {
+			...recordingApi(),
+			ASSETS: {
+				// The real asset binding reconstructs the request it is given.
+				fetch: async (request: Request) => {
+					new Request(request);
+					return new Response("shell");
+				},
+			},
+			MCP_SERVICE: { fetch: async () => new Response("unused") },
+			DESCOPE_PROJECT_ID: "P-test",
+		};
+		const post = (path: string, headers: Record<string, string> = {}) =>
+			handleOsRequest(
+				new Request(`https://acme.os.tedix.dev${path}`, {
+					method: "POST",
+					headers: {
+						Cookie: `${OS_BROKER_SESSION_COOKIE}=${HOST_SESSION}`,
+						...headers,
+					},
+					body: "request-body",
+				}),
+				env,
+				provisioned,
+			);
+		const dictation = await post("/api/kernel/voice/transcribe", {
+			Authorization: "Bearer kernel-token",
+		});
+		expect(dictation.status).toBe(200);
+		expect(env.seen[0]?.headers.get("Authorization")).toBe(
+			"Bearer kernel-token",
+		);
+		expect(env.seen[0]?.headers.get("Cookie")).toBe(`DS=${HOST_SESSION}`);
+		expect(await env.seen[0]?.text()).toBe("request-body");
+		expect((await post("/api/rpc/userProfile/getMine")).status).toBe(200);
+		expect(await env.seen[1]?.text()).toBe("request-body");
+		// A POST outside /api falls through the MCP bridge to the asset
+		// fallback; the bridge must not take its body on the way.
+		expect((await post("/rpc/workInteractions/listAudit")).status).toBe(200);
+	});
+
 	it("allows only named launcher bootstrap verbs to use an initial Descope session", async () => {
 		const env = recordingApi(() => Response.json({ json: { created: true } }));
 		const call = (path: string, headers: Record<string, string>) =>

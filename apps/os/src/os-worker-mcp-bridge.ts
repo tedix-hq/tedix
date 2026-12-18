@@ -36,6 +36,13 @@ function localMcpFetch(mcp: FetcherLike): WidgetProxyFetch {
 
 type WidgetSessionVerifier = typeof validateToken;
 
+const MCP_BRIDGE_PATHS = new Set([
+	"/widgets/resource",
+	"/widgets/mcp",
+	"/mcp",
+	"/_tedix/webmcp/portable-call",
+]);
+
 /**
  * Verify the host-only browser session before projecting it across the
  * in-process MCP service binding. The exact signed session crosses only that
@@ -159,7 +166,9 @@ export async function handleMcpBridgeRequest(
 	) {
 		return refuse(404, "Views are not served at this address.");
 	}
-	if (tenant.kind === "tenant") {
+	// Authenticating wraps the request and takes its body, so any other path
+	// must reach the asset fallback with the original request untouched.
+	if (tenant.kind === "tenant" && MCP_BRIDGE_PATHS.has(url.pathname)) {
 		const authenticated: {
 			request: Request;
 			serviceIdentity?: WidgetServiceIdentity;
