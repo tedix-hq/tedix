@@ -4,6 +4,28 @@
  * owned by this module. The dispatcher keeps the hour === 9 gate.
  */
 
+import {
+	safeErrorClassification,
+	safeExceptionTopology,
+} from "../lib/safe-log-metadata";
+
+function logCheckFailure(
+	level: "warn" | "error",
+	check: string,
+	error: unknown,
+	extra?: Record<string, string>,
+) {
+	console[level](
+		JSON.stringify({
+			event: "cost_anomaly.check_failed",
+			check,
+			...extra,
+			exception: safeExceptionTopology(error),
+			classification: safeErrorClassification(error),
+		}),
+	);
+}
+
 export async function runCostAnomalyCheck(
 	env: CloudflareEnv,
 	runId: string,
@@ -111,10 +133,7 @@ export async function runCostAnomalyCheck(
 				);
 			}
 		} catch (platformErr) {
-			console.warn(
-				`[Scheduled] Cost anomaly platform check failed:`,
-				platformErr,
-			);
+			logCheckFailure("warn", "platform", platformErr);
 		}
 
 		// Per-tedi
@@ -193,10 +212,7 @@ export async function runCostAnomalyCheck(
 						);
 					}
 				} catch (tediErr) {
-					console.warn(
-						`[Scheduled] Cost anomaly check failed for tedi ${tedi.id}:`,
-						tediErr,
-					);
+					logCheckFailure("warn", "tedi", tediErr, { tediId: tedi.id });
 				}
 			}
 		}
@@ -244,10 +260,7 @@ export async function runCostAnomalyCheck(
 				);
 			}
 		} catch (containerErr) {
-			console.warn(
-				"[Scheduled] Container cost anomaly check failed:",
-				containerErr,
-			);
+			logCheckFailure("warn", "container", containerErr);
 		}
 
 		// Direct Vertex (GCP-billed) spend — the same UTC-day window the
@@ -300,7 +313,7 @@ export async function runCostAnomalyCheck(
 				);
 			}
 		} catch (vertexErr) {
-			console.warn("[Scheduled] Direct Vertex budget check failed:", vertexErr);
+			logCheckFailure("warn", "vertex_budget", vertexErr);
 		}
 
 		// Best-effort digest alert: one dispatch per run (never per-tedi
@@ -335,10 +348,7 @@ export async function runCostAnomalyCheck(
 					meta: { anomalyCount: anomalies.length, top: sorted[0] },
 				});
 			} catch (emailErr) {
-				console.warn(
-					`[Scheduled] Cost anomaly alert dispatch failed:`,
-					emailErr,
-				);
+				logCheckFailure("warn", "alert_dispatch", emailErr);
 			}
 		}
 
@@ -347,7 +357,7 @@ export async function runCostAnomalyCheck(
 		);
 		return { scopesChecked: checked, warnings };
 	} catch (anomalyErr) {
-		console.error(`[Scheduled] Cost anomaly check failed:`, anomalyErr);
+		logCheckFailure("error", "run", anomalyErr);
 		throw anomalyErr;
 	}
 }
