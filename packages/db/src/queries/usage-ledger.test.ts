@@ -23,12 +23,17 @@ function fixture() {
 	main.exec(
 		schemaDdl(tediCallCosts, tedis, billingProviderCostEvidenceVersions),
 	);
-	for (const sqlite of [logs, history])
+	for (const sqlite of [logs, history]) {
 		sqlite.exec(
 			[tediCallCosts, logPartition]
 				.flatMap((table) => tableDdl(table, { foreignKeys: false }))
 				.join("\n"),
 		);
+		// Every logs database carries an open directory row (logs migration 0038).
+		sqlite.exec(
+			"INSERT INTO log_partition VALUES ('open', 'active', '1970-01-01T00:00:00.000Z', NULL, '2026-01-01T00:00:00.000Z')",
+		);
+	}
 	const db = createDbClient(createD1Facade(main));
 	configureLogStore(db, {
 		LOGS_DB: createD1Facade(logs),

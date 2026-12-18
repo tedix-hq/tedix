@@ -302,6 +302,8 @@ describe("push recovery after an agent turn ends", () => {
 			const dispatcher = f.restart();
 			await dispatcher.tick();
 			await until(() => f.releases.length === 1);
+			// An exit-0 turn without a result gets one correction turn.
+			if (!incomplete) f.control.releaseTurnsImmediately = true;
 			f.releases[0]!();
 			await dispatcher.drain();
 			expect(pushes).toBe(1);

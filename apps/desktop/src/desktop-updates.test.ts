@@ -8,6 +8,8 @@ import type { MenuItemConstructorOptions } from "electron";
 import type { UpdateView } from "./api";
 import type { SetupState } from "./setup-state";
 
+// Updates only run on macOS; hosted tests run on Linux.
+Object.defineProperty(process, "platform", { value: "darwin" });
 const temp = mkdtempSync(join(tmpdir(), "tedix-update-flow-"));
 afterAll(() => rmSync(temp, { recursive: true, force: true }));
 const installed = join(temp, "Tedix.app", "Contents", "MacOS");
