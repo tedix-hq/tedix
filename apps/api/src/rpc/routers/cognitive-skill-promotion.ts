@@ -11,7 +11,7 @@ import {
 import { markRowsRead } from "@tedix/db/queries/read-marks";
 import { assertSkillPromotionPremortem } from "../../services/decision-hygiene";
 import { AUTHZ } from "../orpc-authorization";
-import { createError, ErrorCodes } from "../orpc";
+import { createError, createErrorWithData, ErrorCodes } from "../orpc";
 import { withOrg } from "../org-scope";
 import {
 	requireHumanSkillActivation,
@@ -85,19 +85,21 @@ export const skillsPromote = authedSkills.promote
 		await markRowsRead(context.db, orgId, "skill", [existing.id]);
 		if (existing.tags?.includes(WORKFLOW_IMPROVEMENT_TAG)) {
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
+				ErrorCodes.CONFLICT,
 				"Workflow improvement proposals must use activateWorkflowImprovement",
 			);
 		}
 		if (scheduleBlocker) {
-			throw createError(ErrorCodes.BAD_REQUEST, scheduleBlocker.note);
+			throw createErrorWithData(ErrorCodes.CONFLICT, scheduleBlocker.note, {
+				blockers: [scheduleBlocker],
+			});
 		}
 		if (existing.tediId) requireHumanSkillActivation(context);
 		validatedSkillSchedule(existing.content, null);
 
 		if (blockers.length > 0) {
-			throw createError(
-				ErrorCodes.BAD_REQUEST,
+			throw createErrorWithData(
+				ErrorCodes.CONFLICT,
 				`Skill promotion blocked: ${blockers.map((change) => change.code).join(", ")}`,
 				{ blockers },
 			);

@@ -315,7 +315,7 @@ describe("skills.applyWorkshop tedi force ceiling (A4)", () => {
 	});
 });
 
-describe("skills.promote scheduled skills", () => {
+describe("skills.promote", () => {
 	const SCHEDULED_CONTENT = `---
 name: weekly-report
 capabilities:
@@ -338,8 +338,66 @@ capabilities:
 		const client = createClient(createOperatorContext());
 		await expect(
 			client.promote({ id: "skill-1", dryRun: false }),
-		).rejects.toThrow(/SKILL_SCHEDULE_INVALID.*improve_skills.*force: true/s);
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			message: expect.stringMatching(
+				/SKILL_SCHEDULE_INVALID.*improve_skills.*force: true/s,
+			),
+			data: {
+				blockers: [expect.objectContaining({ code: "SKILL_SCHEDULE_INVALID" })],
+			},
+		});
 		expect(mocks.updateSkillEntry).not.toHaveBeenCalled();
+	});
+
+	it("returns a conflict with the codes for promotion blockers", async () => {
+		mocks.getSkillEntry.mockResolvedValue(
+			skillFixture({ tediId: null, lifecycleState: "active" }),
+		);
+		mocks.computeSkillPromotionBlockers.mockResolvedValue([
+			{ code: "BASELINE_SLUG_EXISTS", field: "slug" },
+			{
+				code: "UNRESOLVED_MCP_TOOL_METADATA",
+				field: "metadata.io.modelcontextprotocol/tools",
+			},
+		]);
+		const client = createClient(createOperatorContext());
+		await expect(
+			client.promote({ id: "skill-1", dryRun: false }),
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			data: {
+				blockers: [
+					expect.objectContaining({ code: "BASELINE_SLUG_EXISTS" }),
+					expect.objectContaining({ code: "UNRESOLVED_MCP_TOOL_METADATA" }),
+				],
+			},
+		});
+		expect(mocks.updateSkillEntry).not.toHaveBeenCalled();
+	});
+
+	it("returns a conflict for a workflow improvement proposal", async () => {
+		mocks.getSkillEntry.mockResolvedValue(
+			skillFixture({
+				tags: ["workflow-improvement"],
+				lifecycleState: "active",
+			}),
+		);
+		const client = createClient(createOperatorContext());
+		await expect(
+			client.promote({ id: "skill-1", dryRun: false }),
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			message: expect.stringContaining("activateWorkflowImprovement"),
+		});
+		expect(mocks.updateSkillEntry).not.toHaveBeenCalled();
+	});
+
+	it("returns a bad request if neither id nor slug is provided", async () => {
+		const client = createClient(createOperatorContext());
+		await expect(client.promote({ dryRun: false })).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+		});
 	});
 
 	it("still promotes an unscheduled skill and clears tediId", async () => {
