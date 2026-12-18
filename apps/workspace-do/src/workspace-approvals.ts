@@ -21,6 +21,7 @@ import { CommandRules, commandRuleScope } from "./command-rules";
 import { boundedEventInput, type SqlEventLedger } from "./event-ledger";
 import type { WorkspaceEnv, WorkspaceScope } from "./env";
 import type { WorkspaceStorage } from "./runtime";
+import { createWorkspaceApprovalStore } from "./workspace-approval-store";
 import { summaryOwnsApproval } from "./workspace-command-summary";
 
 /** Gates that run something on the sender's computer. */
@@ -83,6 +84,8 @@ interface Host {
 }
 
 export function createWorkspaceApprovals(host: Host) {
+	const approvals = createWorkspaceApprovalStore(host.store);
+
 	/**
 	 * A person decides a held write. On approve the same call runs again with
 	 * the receipt, lands as a second change record, and the turn continues so
@@ -130,31 +133,16 @@ export function createWorkspaceApprovals(host: Host) {
 	 * never for what Tedix always asks for.
 	 */
 	function approveAllLike(approvalId: string, by: string): string[] {
-		const [approval] = host.store.exec<ApprovalRow>(
-			"SELECT * FROM approvals WHERE approval_id = ?",
-			approvalId,
-		);
+		const approval = approvals.find(approvalId);
 		if (
 			!approval?.action_class ||
 			approval.action_class === "always" ||
 			!mayDecide(approval, by)
 		)
 			return [];
-		if (host.turn(approval.turn_id)?.status === "running") {
-			const key = `approve-all:${approval.turn_id}`;
-			const kinds = host.store.get<string[]>(key) ?? [];
-			const kind = `${approval.resource}:${approval.action_class}`;
-			if (!kinds.includes(kind)) host.store.put(key, [...kinds, kind]);
-		}
-		return host.store
-			.exec<{ approval_id: string }>(
-				"SELECT approval_id FROM approvals WHERE turn_id = ? AND resource = ? AND action_class = ? AND status = 'pending' AND approval_id != ? ORDER BY rowid ASC",
-				approval.turn_id,
-				approval.resource,
-				approval.action_class,
-				approvalId,
-			)
-			.map((row) => row.approval_id);
+		if (host.turn(approval.turn_id)?.status === "running")
+			approvals.rememberKindForTurn(approval);
+		return approvals.pendingLike(approval);
 	}
 
 	/**
@@ -180,10 +168,7 @@ export function createWorkspaceApprovals(host: Host) {
 			const results: ApprovalResult[] = [];
 			const approve = input.decision === "approve";
 			const rows = input.approvalIds.map((approvalId) => {
-				const [approval] = host.store.exec<ApprovalRow>(
-					"SELECT * FROM approvals WHERE approval_id = ?",
-					approvalId,
-				);
+				const approval = approvals.find(approvalId);
 				if (!approval) throw new Error("Unknown approval");
 				host.expireStaged(approval.conversation_id);
 				if (!mayDecide(approval, input.by))
@@ -221,18 +206,13 @@ export function createWorkspaceApprovals(host: Host) {
 					// Someone else decided it, or is still applying it: wait for that
 					// to land and report what it was.
 					await host.deciding.get(approvalId);
-					const [current] = host.store.exec<{ status: ApprovalRow["status"] }>(
-						"SELECT status FROM approvals WHERE approval_id = ?",
-						approvalId,
-					);
-					const otherwise = approve
-						? current?.status === "denied"
-						: current?.status !== "denied";
+					const status = approvals.status(approvalId);
+					const otherwise = approve ? status === "denied" : status !== "denied";
 					stopped = otherwise;
 					results.push({
-						...(host.store.get<{ applied: boolean; turnId?: string }>(
-							`approval-result:${approvalId}`,
-						) ?? { applied: current?.status === "applied" }),
+						...(approvals.receipt(approvalId) ?? {
+							applied: status === "applied",
+						}),
 						alreadyDecided: true,
 						...(otherwise
 							? { stopped: { reason: "decided_otherwise" as const } }
@@ -249,11 +229,10 @@ export function createWorkspaceApprovals(host: Host) {
 					continue;
 				}
 				const staged = host.staged.get(approvalId);
-				const waitKey = `approval-wait:${approvalId}`;
 				const waitingTurnId = staged
-					? host.store.get<string>(waitKey)
+					? approvals.waitingTurn(approvalId)
 					: undefined;
-				if (waitingTurnId) host.store.delete(waitKey);
+				if (waitingTurnId) approvals.clearWaitingTurn(approvalId);
 				if (
 					(!staged || (waitingTurnId && outcome.applied)) &&
 					!summaryOwnsApproval(host.store, approval)
@@ -323,7 +302,7 @@ export function createWorkspaceApprovals(host: Host) {
 					[note],
 				);
 				for (const item of settled) {
-					host.store.put(`approval-result:${item.approvalId}`, {
+					approvals.saveReceipt(item.approvalId, {
 						applied: item.applied,
 						turnId,
 					});
@@ -336,8 +315,7 @@ export function createWorkspaceApprovals(host: Host) {
 
 	/** A finished reply opted in to resuming after a specific staged change. */
 	function waitForStagedApproval(turn: TurnRow, approvalId: string) {
-		const [approval] = host.store.exec<ApprovalRow>(
-			"SELECT * FROM approvals WHERE approval_id = ? AND conversation_id = ?",
+		const approval = approvals.findInConversation(
 			approvalId,
 			turn.conversation_id,
 		);
@@ -346,7 +324,7 @@ export function createWorkspaceApprovals(host: Host) {
 		if (origin?.actor_id !== turn.actor_id || origin.tedi_id !== turn.tedi_id)
 			return;
 		if (approval.status === "pending" || approval.status === "approved") {
-			host.store.put(`approval-wait:${approvalId}`, turn.turn_id);
+			approvals.saveWaitingTurn(approvalId, turn.turn_id);
 		} else if (approval.status === "applied" && approval.decided_by) {
 			// The person accepted while the model was still writing its reply.
 			const summary = host.stagedReceipts.get(turn.turn_id)?.get(approvalId);
@@ -400,11 +378,7 @@ export function createWorkspaceApprovals(host: Host) {
 					"Only the person this Work request is waiting for can decide its answer.",
 			};
 		while (host.deciding.has(approvalId)) await host.deciding.get(approvalId);
-		const [current] = host.store.exec<{ status: ApprovalRow["status"] }>(
-			"SELECT status FROM approvals WHERE approval_id = ?",
-			approvalId,
-		);
-		if (current?.status !== "pending") return null;
+		if (approvals.status(approvalId) !== "pending") return null;
 		const now = new Date().toISOString();
 		const state = input.decision === "approve" ? "approved" : "denied";
 		let landed = () => {};
@@ -550,13 +524,7 @@ export function createWorkspaceApprovals(host: Host) {
 				operation: approval.method,
 				argsHash: call.argsHash,
 			});
-		host.store.run(
-			"UPDATE approvals SET status = ?, decided_by = ?, decided_at = ? WHERE approval_id = ?",
-			state,
-			input.by,
-			now,
-			approvalId,
-		);
+		approvals.recordDecision(approvalId, state, input.by, now);
 		host.events.append(approval.conversation_id, {
 			type: "approval.decided",
 			approvalId,
@@ -616,11 +584,7 @@ export function createWorkspaceApprovals(host: Host) {
 			applied = outcome.ok;
 			result = outcome;
 			const status = applied ? "applied" : "failed";
-			host.store.run(
-				"UPDATE approvals SET status = ? WHERE approval_id = ?",
-				status,
-				approvalId,
-			);
+			approvals.recordExecution(approvalId, status);
 			const createsApp =
 				approval.binding === "apps" && approval.method === "create";
 			const accountRead = approval.binding === "accounts";
@@ -633,7 +597,7 @@ export function createWorkspaceApprovals(host: Host) {
 				outcome.ok && isWorkspaceFileAction(approval.binding, approval.method)
 					? (outcome.value as WorkspaceFileActionResult).undo
 					: undefined;
-			if (fileUndo) host.store.put(`file-action-undo:${approvalId}`, fileUndo);
+			if (fileUndo) approvals.saveFileUndo(approvalId, fileUndo);
 			host.events.append(approval.conversation_id, {
 				type: "approval.executed",
 				approvalId,
@@ -664,10 +628,7 @@ export function createWorkspaceApprovals(host: Host) {
 			// What builds on a rejected change is rejected with it, flagged.
 			const dependents = host.staged.dependents(approvalId);
 			for (const dependent of dependents) {
-				const [row] = host.store.exec<ApprovalRow>(
-					"SELECT * FROM approvals WHERE approval_id = ?",
-					dependent.approval_id,
-				);
+				const row = approvals.find(dependent.approval_id);
 				if (row)
 					await settleApproval(scope, row, {
 						decision: "deny",
@@ -681,10 +642,10 @@ export function createWorkspaceApprovals(host: Host) {
 		} else {
 			summary = `Denied by ${input.by}${input.note ? `: ${input.note}` : ""}. Do not retry this action.`;
 		}
-		host.store.put(`approval-result:${approvalId}`, { applied });
+		approvals.saveReceipt(approvalId, { applied });
 		if (staged) {
-			if (!applied) host.store.delete(`approval-wait:${approvalId}`);
-			else if (!host.store.get<string>(`approval-wait:${approvalId}`)) {
+			if (!applied) approvals.clearWaitingTurn(approvalId);
+			else if (!approvals.waitingTurn(approvalId)) {
 				const running = host.runningTurnIn(approval.conversation_id);
 				if (running) {
 					const receipts =
