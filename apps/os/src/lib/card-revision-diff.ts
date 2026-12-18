@@ -121,8 +121,11 @@ export function keepOriginalProposalHunks(
 			const value = originals.find(
 				(original) => original.sourceIntentId === item.sourceIntentId,
 			)![hunk.field];
-			if (value === undefined) delete result.description;
-			else result[hunk.field] = value;
+			if (value === undefined) {
+				if (hunk.field === "description") delete result.description;
+				continue;
+			}
+			result[hunk.field] = value;
 		}
 		return result;
 	};

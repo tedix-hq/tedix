@@ -37,3 +37,21 @@ it("does not match ambiguous plan identities or resurrect removed Work", () => {
 	).toBe(true);
 	expect(keepOriginalProposalHunks(before, after, [0, 1])).toEqual(after);
 });
+
+it("clears an absent original description only when keeping its own hunk", () => {
+	// The stored original can lack a title even though new proposals require one.
+	const original = { sourceIntentId: "item" } as WorkProposal["item"];
+	const before: WorkProposal = { key: "plan", item: original, children: [] };
+	const after: WorkProposal = {
+		...before,
+		item: { ...original, title: "Revised", description: "New details" },
+	};
+	const [title, description] = proposalRevisionHunks(before, after);
+
+	expect(keepOriginalProposalHunks(before, after, [title!.index])).toEqual(
+		after,
+	);
+	expect(
+		keepOriginalProposalHunks(before, after, [description!.index]).item,
+	).toEqual({ sourceIntentId: "item", title: "Revised" });
+});
