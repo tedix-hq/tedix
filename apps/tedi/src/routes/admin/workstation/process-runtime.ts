@@ -301,24 +301,6 @@ export type JobObservationDiagnostics = {
 	nativeRegistry: string;
 };
 
-export async function readNativeLogTail(
-	c: Context<AppEnv>,
-	path: string,
-	limit: number,
-) {
-	const result = await c.get("sandbox").readFile(path, { encoding: "none" });
-	const bytes =
-		result.content instanceof Uint8Array
-			? result.content
-			: new TextEncoder().encode(result.content);
-	const tail = bytes.slice(Math.max(0, bytes.byteLength - limit));
-	return {
-		text: new TextDecoder().decode(tail),
-		bytes: bytes.byteLength,
-		truncated: bytes.byteLength > limit,
-	};
-}
-
 export async function readJobStatus(
 	c: Context<AppEnv>,
 	processId: string,
@@ -360,14 +342,15 @@ export async function readJobStatus(
 	);
 	const paths = jobPaths(processId);
 	const empty = { text: "", bytes: 0, truncated: false };
+	const sandbox = c.get("sandbox");
 	const logs = observed?.found
 		? await phases.time("logTails", () =>
 				Promise.all([
-					readNativeLogTail(c, paths.stdoutPath, tailBytes).catch(() => ({
+					sandbox.readFileTail(paths.stdoutPath, tailBytes).catch(() => ({
 						...empty,
 						truncated: true,
 					})),
-					readNativeLogTail(c, paths.stderrPath, tailBytes).catch(() => ({
+					sandbox.readFileTail(paths.stderrPath, tailBytes).catch(() => ({
 						...empty,
 						truncated: true,
 					})),

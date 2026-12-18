@@ -56,6 +56,10 @@ export type WorkstationRuntimeBody = {
 		path: string,
 		options?: { encoding?: "utf8" | "none" },
 	): Promise<{ success: true; content: string | Uint8Array }>;
+	readFileTail(
+		path: string,
+		limit: number,
+	): Promise<{ text: string; bytes: number; truncated: boolean }>;
 	mkdir(
 		path: string,
 		options?: { recursive?: boolean },

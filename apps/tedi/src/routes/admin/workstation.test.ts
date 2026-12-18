@@ -254,6 +254,16 @@ function nativeFixture(
 			);
 			return { content, size: content.byteLength };
 		}),
+		readFileTail: vi.fn(async (path: string, limit: number) => {
+			const content = path.endsWith("stdout.log")
+				? "root and descendant output\n"
+				: "error output\n";
+			return {
+				text: content.slice(Math.max(0, content.length - limit)),
+				bytes: content.length,
+				truncated: content.length > limit,
+			};
+		}),
 		writeFile: vi.fn(async (_path: string, _content?: unknown) => ({
 			success: true,
 		})),
@@ -433,6 +443,25 @@ it("uploads exact buffered binary bytes", async () => {
 });
 
 describe("native process lifecycle and artifacts", () => {
+	it("returns bounded tails and total bytes for a running job without reading the spools", async () => {
+		const f = nativeFixture();
+		f.add();
+		const response = await f.request("process/status", {
+			processId: "job",
+			tailBytes: 16,
+		});
+		expect(response.body.job).toMatchObject({
+			running: true,
+			stdoutTail: "scendant output\n",
+			stdoutBytes: 27,
+			stdoutTruncated: true,
+			stderrTail: "error output\n",
+			stderrBytes: 13,
+			stderrTruncated: false,
+		});
+		expect(f.raw.readFile).not.toHaveBeenCalled();
+	});
+
 	it("returns missing separately from an unknown native observation", async () => {
 		const f = nativeFixture();
 		const missing = await f.request("process/status", { processId: "absent" });

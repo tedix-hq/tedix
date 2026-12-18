@@ -163,6 +163,32 @@ current "$dir/pid" || exit 0
 kill -0 "$pid" 2>/dev/null || exit 0
 kill -s "$signal" -- "-$pid"`;
 
+// Use the size of the open file so appends during the read don't move the tail.
+const READ_FILE_TAIL_SCRIPT = `
+const { constants, openSync, closeSync, fstatSync, readSync } = require("node:fs");
+const [path, limit] = process.argv.slice(1);
+const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
+try {
+  const stat = fstatSync(fd);
+  if (!stat.isFile()) throw new Error("Expected a regular file");
+  const bytes = stat.size;
+  const tail = Buffer.alloc(Math.min(bytes, Number(limit)));
+  const start = bytes - tail.length;
+  let offset = 0;
+  while (offset < tail.length) {
+    const count = readSync(fd, tail, offset, tail.length - offset, start + offset);
+    if (count === 0) throw new Error("File shrank during tail read");
+    offset += count;
+  }
+  process.stdout.write(JSON.stringify({
+    text: new TextDecoder().decode(tail),
+    bytes,
+    truncated: start > 0,
+  }));
+} finally {
+  closeSync(fd);
+}`;
+
 function processDirectory(id: string): string {
 	if (!/^[a-zA-Z0-9._-]{1,128}$/.test(id))
 		throw new Error("Invalid process id");
@@ -598,6 +624,24 @@ export abstract class NativeContainerSandbox<Env> extends DurableObject<Env> {
 			const content =
 				options.encoding === "none" ? bytes : new TextDecoder().decode(bytes);
 			return { content, size: bytes.byteLength };
+		});
+	}
+
+	async readFileTail(
+		path: string,
+		limit: number,
+	): Promise<{ text: string; bytes: number; truncated: boolean }> {
+		if (!Number.isSafeInteger(limit) || limit < 0 || limit > DEFAULT_MAX_BYTES)
+			throw new Error("Invalid file tail byte limit");
+		return this.#accessContainer(async () => {
+			const result = await commandOutput(
+				this.container,
+				["node", "-e", READ_FILE_TAIL_SCRIPT, "--", path, String(limit)],
+				{ signal: AbortSignal.timeout(10_000) },
+			);
+			if (result.exitCode !== 0)
+				throw new Error(result.stderr || "File tail read failed");
+			return JSON.parse(result.stdout);
 		});
 	}
 

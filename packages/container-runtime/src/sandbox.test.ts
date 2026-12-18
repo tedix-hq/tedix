@@ -1,7 +1,10 @@
 import {
+	closeSync,
 	mkdtempSync,
 	mkdirSync,
+	openSync,
 	readFileSync,
+	writeSync,
 	writeFileSync,
 	rmSync,
 } from "node:fs";
@@ -110,6 +113,7 @@ function fixture() {
 	};
 	return {
 		sandbox,
+		directory,
 		seed,
 		changeBoot: () => writeFileSync(boot, "boot-two\n"),
 		signals: () => {
@@ -137,5 +141,24 @@ describe("native background process boot identity", () => {
 		);
 		await process.kill();
 		expect(f.signals()).toBe("");
+	});
+});
+
+it("reads a byte-bounded tail from a 50 MB spool", async () => {
+	const { sandbox, directory } = fixture();
+	const path = join(directory, "stdout.log");
+	const bytes = 50_000_000;
+	const suffix = Buffer.from("é done\n");
+	const fd = openSync(path, "w");
+	try {
+		writeSync(fd, suffix, 0, suffix.length, bytes - suffix.length);
+	} finally {
+		closeSync(fd);
+	}
+	// Cutting into the two-byte character still counts bytes, not characters.
+	await expect(sandbox.readFileTail(path, suffix.length - 1)).resolves.toEqual({
+		text: "� done\n",
+		bytes,
+		truncated: true,
 	});
 });
