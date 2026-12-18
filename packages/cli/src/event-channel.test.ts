@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { eventBatches, runCodexEventChannel } from "./event-channel";
+import { eventBatches, pollOnce, runCodexEventChannel } from "./event-channel";
 
 test("delivers earlier poll events in the same tick when a later subscription fails", async () => {
 	const controller = new AbortController();
@@ -105,4 +105,16 @@ test("logs a Codex queue error and delivers the next batch", async () => {
 		"tedix channel: 1 event(s) to codex-thread: failed (queue unavailable)",
 		"tedix channel: 1 event(s) to codex-thread: codex_queue",
 	]);
+});
+
+test("caps the gateway's next poll delay at five minutes", async () => {
+	const result = await pollOnce(
+		{
+			rawRequest: async () => ({ cursor: "next", nextPollMs: 1e12 }),
+		},
+		[{ name: "work.item.commented", arguments: {}, cursor: null }],
+		new Set(),
+	);
+
+	expect(result.nextPollMs).toBe(300_000);
 });

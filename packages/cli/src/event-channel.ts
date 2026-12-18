@@ -220,7 +220,7 @@ function pollPage(result: unknown): {
 		hasMore: result.hasMore === true,
 		nextPollMs:
 			typeof result.nextPollMs === "number" && result.nextPollMs > 0
-				? result.nextPollMs
+				? Math.min(result.nextPollMs, MAX_BACKOFF_MS)
 				: DEFAULT_POLL_MS,
 	};
 }
