@@ -2,10 +2,8 @@ import assert from "node:assert/strict";
 import { MCP_FACET_TURN_INPUT, mcpFacetTurnProbe } from "../test/tedi-do";
 import { configuredRuntimeTools } from "./configured-tool-surface";
 import { supervisedDelegationToolSet } from "./delegation-authority";
-import {
-	repositoryReadTools,
-	type RepositoryConnection,
-} from "./repository-read-tools";
+import type { RepositoryConnection } from "./repository-read-client";
+import { repositoryReadTools } from "./repository-read-tools";
 import {
 	selectTrustedTurnTools,
 	untrustedTurnToolAllowlist,
