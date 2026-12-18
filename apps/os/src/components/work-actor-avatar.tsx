@@ -22,13 +22,14 @@ export const WorkActorOwnerContext = createContext<string | undefined>(
 );
 
 function actorInitials(name: string) {
-	return name
+	const initials = name
 		.trim()
 		.split(/\s+/)
 		.slice(0, 2)
-		.map((part) => part[0])
+		.map((part) => Array.from(part)[0])
 		.join("")
 		.toUpperCase();
+	return initials || "?";
 }
 function Portrait({
 	name,
