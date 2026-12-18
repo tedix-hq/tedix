@@ -384,6 +384,48 @@ test("a paused machine runs no call and records who asked", async () => {
 	expect(audits[0]?.requestedBy).toEqual({ type: "tedi", id: "tedi-1" });
 });
 
+test.each(["log", "audit"] as const)(
+	"a throwing %s callback does not keep the machine tool loop busy",
+	async (failingCallback) => {
+		const command = Promise.withResolvers<string>();
+		const sent: MachineToolClaimInput["results"][] = [];
+		const runner = createMachineToolsLoop({
+			reporterId: "test",
+			machineName: "Studio",
+			claim: async (input) => {
+				sent.push(input.results);
+				return {
+					calls:
+						sent.length === 1
+							? [
+									{
+										callId: "call",
+										tool: "run_command",
+										input: { command: "true" },
+									},
+								]
+							: [],
+				};
+			},
+			handlers: { run_command: () => command.promise },
+			log: () => {
+				if (failingCallback === "log") throw new Error("log unavailable");
+			},
+			audit: () => {
+				if (failingCallback === "audit") throw new Error("audit unavailable");
+			},
+		});
+		await runner.cycle();
+		expect(runner.idle()).toBe(false);
+		const stopping = runner.stopCommands();
+		command.resolve("ran");
+		await stopping;
+		await runner.cycle();
+		expect(sent[1]).toEqual([{ callId: "call", ok: true, result: "ran" }]);
+		expect(runner.idle()).toBe(true);
+	},
+);
+
 test("a 5 MB machine tool error appends one audit line under 3 KB", () => {
 	const root = mkdtempSync(join(tmpdir(), "tedix-machine-audit-"));
 	roots.push(root);

@@ -273,21 +273,29 @@ export function createMachineToolsLoop(options: {
 						// The close that follows moves it to the next claim.
 					}
 				} else finished.push(result);
-				options.log(
-					"machine-tool-answered",
-					`${String(call.tool).slice(0, 40)} ${outcome.ok ? "ok" : "failed"}`,
-				);
-				options.audit?.({
-					callId,
-					tool: tool.slice(0, 40),
-					inputSha256: machineToolInputHash(call.input),
-					write: isMachineWriteTool(tool),
-					...requester(call.requestedBy),
-					ok: outcome.ok,
-					startedAt: new Date(startedAt).toISOString(),
-					durationMs: Date.now() - startedAt,
-					...(outcome.ok ? {} : { error: outcome.error.slice(0, 300) }),
-				});
+				try {
+					options.log(
+						"machine-tool-answered",
+						`${tool.slice(0, 40)} ${outcome.ok ? "ok" : "failed"}`,
+					);
+				} catch {
+					// A logging failure must not prevent the audit from being recorded.
+				}
+				try {
+					options.audit?.({
+						callId,
+						tool: tool.slice(0, 40),
+						inputSha256: machineToolInputHash(call.input),
+						write: isMachineWriteTool(tool),
+						...requester(call.requestedBy),
+						ok: outcome.ok,
+						startedAt: new Date(startedAt).toISOString(),
+						durationMs: Date.now() - startedAt,
+						...(outcome.ok ? {} : { error: outcome.error.slice(0, 300) }),
+					});
+				} catch {
+					// Audit is best effort; the command must still settle.
+				}
 			})
 			.finally(() => {
 				runningCallIds.delete(callId);
