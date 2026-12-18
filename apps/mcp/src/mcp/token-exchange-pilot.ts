@@ -24,8 +24,8 @@ export function tokenExchangePilotEnabled(env: PilotEnv): boolean {
 }
 
 export class TokenExchangePilotError extends Error {
-	constructor(message: string) {
-		super(message);
+	constructor(message: string, options?: ErrorOptions) {
+		super(message, options);
 		this.name = "TokenExchangePilotError";
 	}
 }
@@ -46,6 +46,7 @@ export async function attachExchangedToken(input: {
 	callerOrganizationId?: string;
 	headers: Record<string, string>;
 	serviceBinding: boolean;
+	signal?: AbortSignal;
 }): Promise<boolean> {
 	if (
 		!tokenExchangePilotEnabled(input.env) ||
@@ -82,12 +83,21 @@ export async function attachExchangedToken(input: {
 	if (scopes.length === 0 || scopes.length > 8)
 		throw new TokenExchangePilotError("Tool scope could not be resolved");
 	const { [EXCHANGED_TOKEN_HEADER]: _ignored, ...forwarded } = input.headers;
+	const refusal = `Token exchange for ${TOKEN_EXCHANGE_API_AUDIENCE} was refused`;
 	const { data, status } = await callApiRpc(
 		input.env,
 		"tokenExchange/exchange",
 		{ endpoint: input.endpoint, scopes },
-		{ headers: forwarded, serviceBinding: true },
-	);
+		{
+			headers: forwarded,
+			serviceBinding: true,
+			timeoutMs: 5_000,
+			signal: input.signal,
+		},
+	).catch((error: unknown) => {
+		input.signal?.throwIfAborted();
+		throw new TokenExchangePilotError(refusal, { cause: error });
+	});
 	// The API side of the pilot is off: send no token rather than fail.
 	if (status === 404) return false;
 	const token =
@@ -97,10 +107,7 @@ export async function attachExchangedToken(input: {
 		typeof (data as { accessToken?: unknown }).accessToken === "string"
 			? (data as { accessToken: string }).accessToken
 			: null;
-	if (!token)
-		throw new TokenExchangePilotError(
-			`Token exchange for ${TOKEN_EXCHANGE_API_AUDIENCE} was refused`,
-		);
+	if (!token) throw new TokenExchangePilotError(refusal);
 	input.headers[EXCHANGED_TOKEN_HEADER] = token;
 	return true;
 }

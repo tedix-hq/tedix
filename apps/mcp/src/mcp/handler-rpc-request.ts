@@ -554,6 +554,7 @@ export async function buildRpcToolRequest(
 			callerOrganizationId: ctx.callerIdentity?.organizationId,
 			headers,
 			serviceBinding: true,
+			signal: ctx.signal,
 		});
 	// An approved Home write: governance verified the receipt for exactly
 	// this tool and these arguments. Delegate only the scopes this tool

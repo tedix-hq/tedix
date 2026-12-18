@@ -50,4 +50,40 @@ describe("token exchange pilot at the MCP edge", () => {
 			name: "TokenExchangePilotError",
 		});
 	});
+
+	it("bounds the exchange and reports a broker timeout as a refusal", async () => {
+		const signal = new AbortController().signal;
+		const timeout = new Error(
+			"RPC tokenExchange/exchange timed out after 5000ms",
+		);
+		mocks.callApiRpc.mockRejectedValue(timeout);
+		const call = input({ signal });
+
+		await expect(attachExchangedToken(call)).rejects.toMatchObject({
+			name: "TokenExchangePilotError",
+			message: expect.stringContaining("was refused"),
+			cause: timeout,
+		});
+		expect(mocks.callApiRpc.mock.calls[0]![3]).toMatchObject({
+			timeoutMs: 5_000,
+		});
+		expect(mocks.callApiRpc.mock.calls[0]![3].signal).toBe(signal);
+		expect(call.headers["X-Tedix-Exchanged-Token"]).toBeUndefined();
+	});
+
+	it("preserves the tool call's cancellation reason", async () => {
+		const controller = new AbortController();
+		mocks.callApiRpc.mockImplementationOnce(
+			(_env, _path, _input, { signal }: { signal: AbortSignal }) =>
+				new Promise((_resolve, reject) => {
+					signal.addEventListener("abort", () => reject(signal.reason), {
+						once: true,
+					});
+				}),
+		);
+		const pending = attachExchangedToken(input({ signal: controller.signal }));
+
+		controller.abort();
+		await expect(pending).rejects.toBe(controller.signal.reason);
+	});
 });
