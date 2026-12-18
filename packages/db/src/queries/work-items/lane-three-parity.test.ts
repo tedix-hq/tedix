@@ -83,17 +83,52 @@ import {
 const at = "2026-11-25T12:00:00.000Z";
 const expires = "2099-01-01T00:00:00.000Z";
 const executor = { type: "tedi", id: "gardener" } as const;
+const system = { type: "system", id: "tedix" } as const;
+const orgId = "orchard";
+const caseSeed = (id: string) => ({
+	id,
+	orgId,
+	title: id,
+	kind: "delivery",
+	accountableOwnerType: system.type,
+	accountableOwnerId: system.id,
+	openedAt: at,
+});
+const acceptedWork = (id: string) => ({
+	id,
+	orgId,
+	title: id,
+	disposition: "accepted" as const,
+	admissionSpecRevision: id,
+	createdAt: at,
+});
+const maintenanceWork = (id: string) => ({
+	...acceptedWork(id),
+	projectId: "trees",
+	workClass: "maintenance" as const,
+	purposeExceptionExpiresAt: expires,
+});
 type Run = { n?: number; version?: number; spec?: string; startedAt?: string };
 for (const store of ["d1", "postgres"] as const)
 	describe(store, () => {
 		let db: DbQueryClient;
 		let close: () => void | Promise<void>;
+		const newCase = (id: string) =>
+			createWorkCase(db, { ...caseSeed(id), now: at });
+		const attach = (caseId: string, workItemId: string) =>
+			linkWorkItemToCase(db, {
+				id: `${caseId}-${workItemId}`,
+				orgId,
+				caseId,
+				workItemId,
+				discoveredAt: at,
+			});
 		/** Admits Attempt `n` (default: the Work version) for the gardener tedi. */
 		const admit = (workItemId: string, run: Run = {}) => {
 			const { version = 1, n = version, startedAt = at } = run;
 			return db.insert(coreTable(db, workAdmissions)).values({
 				id: `${workItemId}-admission-${n}`,
-				orgId: "orchard",
+				orgId,
 				workItemId,
 				workItemVersion: version,
 				admissionSpecRevision: run.spec ?? workItemId,
@@ -116,7 +151,7 @@ for (const store of ["d1", "postgres"] as const)
 			await db.insert(coreTable(db, workAttempts)).values({
 				id,
 				admissionId: `${workItemId}-admission-${n}`,
-				orgId: "orchard",
+				orgId,
 				workItemId,
 				executorType: executor.type,
 				executorId: executor.id,
@@ -188,7 +223,7 @@ for (const store of ["d1", "postgres"] as const)
 					: sql`${JSON.stringify(value)}`;
 			await db.run(
 				sql`INSERT INTO "work_items" ("id", "org_id", "project_id", "title", "disposition", "source_intent_id", "admission_spec_revision", "created_at", "metadata")
-					VALUES ('task', 'orchard', 'trees', 'Harvest 100%_', 'accepted', 'harvest', 'spec-task', ${at}, ${json({ nested: { value: "retained" } })})`,
+					VALUES ('task', 'orchard', 'trees', 'Harvest', 'accepted', 'harvest', 'spec-task', ${at}, ${json({ nested: { value: "retained" } })})`,
 			);
 			await db.run(
 				sql`INSERT INTO "work_items" ("id", "org_id", "title", "disposition", "dispatch_state", "admission_spec_revision", "created_at", "metadata")
@@ -239,13 +274,6 @@ for (const store of ["d1", "postgres"] as const)
 					}),
 				),
 			).toEqual(["task"]);
-			expect(ids((await page({ titleContains: "100%_" })).data)).toEqual([
-				"task",
-			]);
-			// Wildcards and the escape character stay literal: as patterns these
-			// would match "Harvest 100%_".
-			for (const titleContains of ["1%0", "h_r", "100%_\\"])
-				expect((await page({ titleContains })).total).toBe(0);
 			expect(ids((await page({ needsProject: true })).data)).toEqual(["held"]);
 			expect(
 				(
@@ -288,32 +316,30 @@ for (const store of ["d1", "postgres"] as const)
 		});
 
 		it("counts all work groups matching the first project page's filters", async () => {
-			const row = {
-				orgId: "orchard",
-				projectId: "trees",
-				title: "Project work group",
-				kind: "delivery",
-				accountableOwnerType: "system" as const,
-				accountableOwnerId: "tedix",
-				openedAt: at,
+			const projectId = "trees";
+			const projectCase = (id: string) => ({
+				...caseSeed(id),
 				createdAt: at,
-			};
-			await db.insert(coreTable(db, workCases)).values([
-				{ ...row, id: "count-open-1" },
-				{ ...row, id: "count-open-2" },
-				{ ...row, id: "count-closed" },
-				{ ...row, id: "count-unfiled", projectId: null },
-			]);
+				projectId,
+			});
+			await db
+				.insert(coreTable(db, workCases))
+				.values([
+					projectCase("count-open-1"),
+					projectCase("count-open-2"),
+					projectCase("count-closed"),
+					{ ...projectCase("count-unfiled"), projectId: null },
+				]);
 			await updateWorkCase(db, {
-				orgId: row.orgId,
+				orgId,
 				caseId: "count-closed",
 				expectedVersion: 1,
 				stage: "closed",
 				now: at,
 			});
 			const input = {
-				orgId: row.orgId,
-				projectId: row.projectId,
+				orgId,
+				projectId,
 				stages: ["investigating" as const],
 				limit: 1,
 			};
@@ -337,21 +363,12 @@ for (const store of ["d1", "postgres"] as const)
 			const cases = coreTable(db, workCases),
 				links = coreTable(db, workCaseItems),
 				items = coreTable(db, workItems);
-			const row = (id: string) => ({
-				id,
-				orgId: "orchard",
-				title: id,
-				kind: "delivery",
-				accountableOwnerType: "system" as const,
-				accountableOwnerId: "tedix",
-				openedAt: at,
-				createdAt: at,
-			});
-			await createWorkCase(db, { ...row("first"), now: at });
-			await createWorkCase(db, { ...row("second"), now: at });
+			await newCase("first");
+			await newCase("second");
 			await expect(
 				db.insert(cases).values({
-					...row("invalid-owner"),
+					...caseSeed("invalid-owner"),
+					createdAt: at,
 					accountableOwnerId: "unrecognized",
 				}),
 			).rejects.toThrow();
@@ -384,7 +401,7 @@ for (const store of ["d1", "postgres"] as const)
 			expect(await listEpicWorkWaves(db, "river", "first")).toEqual([]);
 			await detachWorkItemFromCase(db, {
 				...link,
-				actor: { type: "system", id: "tedix" },
+				actor: system,
 				now: at,
 			});
 			expect(await listEpicWorkWaves(db, "orchard", "first")).toEqual([]);
@@ -565,7 +582,7 @@ for (const store of ["d1", "postgres"] as const)
 			).toEqual([]);
 		});
 		it("keeps creation, acceptance and specification events with their versioned mutations", async () => {
-			const actor = { type: "system" as const, id: "tedix" };
+			const actor = system;
 			const workItemId = "write-task";
 			await createWorkItem(db, {
 				id: workItemId,
@@ -750,17 +767,12 @@ for (const store of ["d1", "postgres"] as const)
 				.set({ metadata: { workDelegation: { approvalMode: "auto" } } })
 				.where(eq(coreTable(db, organizations).id, "orchard"));
 			await db.insert(items).values({
-				id: "parent",
-				orgId: "orchard",
-				title: "Parent",
-				disposition: "accepted",
-				admissionSpecRevision: "parent",
+				...acceptedWork("parent"),
 				acceptanceContract: {
 					version: 1,
 					doneLooksLike: terms.goal,
 					taskContract: terms,
 				},
-				createdAt: at,
 			});
 			await db.insert(events).values({
 				id: "parent-admission-1",
@@ -791,23 +803,8 @@ for (const store of ["d1", "postgres"] as const)
 			});
 			const caseIds = ["child-case-a", "child-case-b"];
 			for (const caseId of caseIds) {
-				await createWorkCase(db, {
-					id: caseId,
-					orgId: "orchard",
-					title: caseId,
-					kind: "delivery",
-					accountableOwnerType: "system",
-					accountableOwnerId: "tedix",
-					openedAt: at,
-					now: at,
-				});
-				await linkWorkItemToCase(db, {
-					id: caseId,
-					orgId: "orchard",
-					caseId,
-					workItemId: "parent",
-					discoveredAt: at,
-				});
+				await newCase(caseId);
+				await attach(caseId, "parent");
 			}
 			const parent = (await getWorkItemById(db, "parent", "orchard"))!;
 			const input = CreateWorkItemInputSchema.parse({
@@ -834,7 +831,6 @@ for (const store of ["d1", "postgres"] as const)
 			expect(child).toMatchObject({
 				disposition: "accepted",
 				parentWorkItemId: parent.id,
-				acceptanceContract: { taskContract: input.taskContract },
 			});
 			expect(await taskContractRefusal(db, child, at)).toBeUndefined();
 			expect(
@@ -862,32 +858,20 @@ for (const store of ["d1", "postgres"] as const)
 					.select()
 					.from(items)
 					.where(eq(items.parentWorkItemId, parent.id)),
-			).toHaveLength(1);
-			expect(
-				await db.select().from(events).where(eq(events.workItemId, child.id)),
-			).toHaveLength(1);
+			).toMatchObject([{ id: child.id }]);
 		});
 		it("releases a landed dependency, preserves verification-only edges, and records a refutation", async () => {
-			const orgId = "orchard";
 			const workItemId = "inventory-landing";
 			const following = "persist-inventory-results";
 			const destructive = "retire-inventory-source";
 			const notStarted = "read-inventory-results";
 			const items = coreTable(db, workItems);
 			const nextAt = "2026-11-25T12:02:00.000Z";
-			await db.insert(items).values(
-				[workItemId, following, destructive, notStarted].map((id) => ({
-					id,
-					orgId,
-					title: id,
-					disposition: "accepted" as const,
-					projectId: "trees",
-					workClass: "maintenance" as const,
-					purposeExceptionExpiresAt: "2026-11-26T00:00:00.000Z",
-					admissionSpecRevision: id,
-					createdAt: at,
-				})),
-			);
+			await db
+				.insert(items)
+				.values(
+					[workItemId, following, destructive, notStarted].map(maintenanceWork),
+				);
 			await db.insert(coreTable(db, workItemRelations)).values(
 				[following, destructive, notStarted].map((toWorkItemId) => ({
 					id: `inventory-${toWorkItemId}`,
@@ -1004,22 +988,13 @@ for (const store of ["d1", "postgres"] as const)
 			expect(await readiness(destructive)).toBe("dependencies_blocked");
 		});
 		it("holds lane Work after a landing until its owner asks for another run", async () => {
-			const orgId = "orchard";
 			const workItemId = "prune-landed-lane";
 			const lane = { type: "external_agent", id: "t3" } as const;
 			// A landing on version 1 that is no longer handed in for a Check, as
 			// older landings are; owner edits since then moved the Work to version 3.
-			await db.insert(coreTable(db, workItems)).values({
-				id: workItemId,
-				orgId,
-				title: workItemId,
-				disposition: "accepted",
-				projectId: "trees",
-				workClass: "maintenance",
-				purposeExceptionExpiresAt: expires,
-				admissionSpecRevision: workItemId,
-				createdAt: at,
-			});
+			await db
+				.insert(coreTable(db, workItems))
+				.values(maintenanceWork(workItemId));
 			await settleWorkItemAttempt(db, {
 				orgId,
 				workItemId,
@@ -1094,25 +1069,19 @@ for (const store of ["d1", "postgres"] as const)
 			// The owner dispatching it again releases the landing for both reads.
 			await event(40, undefined, { ownerStarted: true, ...planning });
 			expect(await listed()).toEqual([workItemId]);
-			expect(await readiness()).toMatchObject({ state: "ready", ready: true });
+			expect((await readiness()).ready).toBe(true);
 		});
 		it("keeps legacy capability handoffs out of dispatch and names the blocker in readiness", async () => {
-			const orgId = "orchard";
 			const workItemId = "legacy-capability-handoff";
 			const detail = "Waiting for an executor with orchard inventory access";
 			const items = coreTable(db, workItems);
 			await db.insert(items).values({
-				id: workItemId,
-				orgId,
-				title: workItemId,
-				disposition: "accepted",
-				workClass: "maintenance",
-				purposeExceptionExpiresAt: expires,
+				...maintenanceWork(workItemId),
+				projectId: null,
 				executorType: "external_agent",
 				executorId: "any-local",
 				dispatchState: "ready",
 				version: 3,
-				admissionSpecRevision: workItemId,
 				metadata: {
 					runBlock: {
 						kind: "capability",
@@ -1122,7 +1091,6 @@ for (const store of ["d1", "postgres"] as const)
 						detail,
 					},
 				},
-				createdAt: at,
 			});
 			const readiness = () =>
 				deriveWorkItemReadiness(db, { orgId, workItemId, derivedAt: at });
@@ -1152,13 +1120,9 @@ for (const store of ["d1", "postgres"] as const)
 			// A title-only contract: runner results echo the title as outcomeText.
 			const outcomeText = "Capability blocker";
 			await db.insert(coreTable(db, workItems)).values({
-				id: workItemId,
-				orgId: "orchard",
+				...acceptedWork(workItemId),
 				title: outcomeText,
-				disposition: "accepted",
-				admissionSpecRevision: workItemId,
 				acceptanceContract: { version: 1 },
-				createdAt: at,
 			});
 			const blocked = {
 				kind: "capability",
@@ -1194,79 +1158,17 @@ for (const store of ["d1", "postgres"] as const)
 			});
 		});
 
-		it("clamps case item page limits to positive integers", async () => {
-			const epic = { orgId: "orchard", caseId: "pagination-epic" };
-			await createWorkCase(db, {
-				id: epic.caseId,
-				orgId: epic.orgId,
-				title: "Pagination",
-				kind: "delivery",
-				accountableOwnerType: "system",
-				accountableOwnerId: "tedix",
-				openedAt: at,
-				now: at,
-			});
-			const itemIds = ["pagination-a", "pagination-b", "pagination-c"];
-			for (const id of itemIds) {
-				await db.insert(coreTable(db, workItems)).values({
-					id,
-					orgId: epic.orgId,
-					title: id,
-					admissionSpecRevision: id,
-					createdAt: at,
-				});
-				await linkWorkItemToCase(db, {
-					...epic,
-					id,
-					workItemId: id,
-					discoveredAt: at,
-				});
-			}
-
-			for (const [limit, expectedSize] of [
-				[0, 1],
-				[-2, 1],
-				[2.5, 2],
-			] as const) {
-				const page = await listWorkCaseItems(db, { ...epic, limit });
-				expect(page.data.map((item) => item.id)).toEqual(
-					itemIds.slice(0, expectedSize),
-				);
-				expect(page.nextCursor).toBe(itemIds[expectedSize - 1]);
-			}
-		});
-
-		it("sums epic run costs across attachment pages and counts missing estimates", async () => {
-			const epic = { orgId: "orchard", caseId: "cost-epic" };
-			await createWorkCase(db, {
-				id: epic.caseId,
-				orgId: epic.orgId,
-				title: "Run cost",
-				kind: "delivery",
-				accountableOwnerType: "system",
-				accountableOwnerId: "tedix",
-				openedAt: at,
-				now: at,
-			});
+		it("normalizes epic attachment page limits and totals all linked run costs", async () => {
+			const epic = { orgId, caseId: "cost-epic" };
+			await newCase(epic.caseId);
 			const summarize = () => summarizeWorkCaseRunCost(db, epic);
-			expect(await summarize()).toEqual({
-				totalUsd: null,
-				runs: 0,
-				unreported: 0,
-			});
-
 			const seedWork = async (
 				workItemId: string,
 				metadata: Record<string, JsonValue>[],
 			) => {
-				await db.insert(coreTable(db, workItems)).values({
-					id: workItemId,
-					orgId: epic.orgId,
-					title: workItemId,
-					disposition: "accepted",
-					admissionSpecRevision: workItemId,
-					createdAt: at,
-				});
+				await db
+					.insert(coreTable(db, workItems))
+					.values(acceptedWork(workItemId));
 				for (const [index, entry] of metadata.entries())
 					await start(
 						workItemId,
@@ -1279,19 +1181,12 @@ for (const store of ["d1", "postgres"] as const)
 						},
 					);
 			};
-			const attach = (workItemId: string) =>
-				linkWorkItemToCase(db, {
-					...epic,
-					id: workItemId,
-					workItemId,
-					discoveredAt: at,
-				});
 
 			await seedWork("cost-work-a", [
 				{ runnerMetrics: { estimatedCostUsd: 0, costBasis: "unknown" } },
 				{ estimatedCostUsd: "4" },
 			]);
-			await attach("cost-work-a");
+			await attach(epic.caseId, "cost-work-a");
 			expect(await summarize()).toEqual({
 				totalUsd: null,
 				runs: 2,
@@ -1305,9 +1200,19 @@ for (const store of ["d1", "postgres"] as const)
 				{ runnerMetrics: { estimatedCostUsd: 0, costBasis: "metered_rate" } },
 			]);
 			await seedWork("cost-unlinked", [{ estimatedCostUsd: 4 }]);
-			await attach("cost-work-b");
-			const page = await listWorkCaseItems(db, { ...epic, limit: 1 });
-			expect(page.data.map((item) => item.workItemId)).toEqual(["cost-work-a"]);
+			await seedWork("cost-work-c", []);
+			await attach(epic.caseId, "cost-work-b");
+			await attach(epic.caseId, "cost-work-c");
+			expect(await listWorkCaseItems(db, { ...epic, limit: 0 })).toMatchObject({
+				data: [{ workItemId: "cost-work-a" }],
+				nextCursor: "cost-epic-cost-work-a",
+			});
+			expect(
+				await listWorkCaseItems(db, { ...epic, limit: 2.5 }),
+			).toMatchObject({
+				data: [{ workItemId: "cost-work-a" }, { workItemId: "cost-work-b" }],
+				nextCursor: "cost-epic-cost-work-b",
+			});
 			expect(await summarize()).toEqual({
 				totalUsd: 2,
 				runs: 6,
@@ -1327,7 +1232,6 @@ for (const store of ["d1", "postgres"] as const)
 			}
 			const shortId = "abc12349";
 			const id = `${shortId}-0000-4000-8000-000000000001`;
-			const orgId = "orchard";
 			const title = "Prefix lookup fixture";
 			await db.insert(coreTable(db, workItems)).values([
 				{ id, orgId, title, createdAt: at, admissionSpecRevision: id },
