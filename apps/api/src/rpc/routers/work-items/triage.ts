@@ -12,6 +12,7 @@ import {
 } from "@tedix/db/queries/work-items/triage";
 import { listProjects } from "@tedix/db/queries/projects";
 import { acceptWorkItem } from "@tedix/db/queries/work-items/work-item-accept";
+import { excludedAgentReviewProjectId } from "../../../services/agent-review-access";
 import { requireFactoryAcceptance } from "../../../services/factory-cycle";
 import { withOrg } from "../../org-scope";
 import { createError, ErrorCodes } from "../../orpc";
@@ -241,18 +242,20 @@ export const listTriageProcedure = triageReadOs.listTriage
 		const offset = input?.offset ?? 0;
 		const now = new Date().toISOString();
 		const tediId = context.tediId;
+		const excludeProjectId = await excludedAgentReviewProjectId(context, orgId);
+		const scope = { orgId, now, excludeProjectId };
 		const [{ data, total }, counts, ledProjects] = await Promise.all([
 			listTriageQueue(context.db, {
-				orgId,
+				...scope,
 				projectId: input?.projectId ?? null,
-				now,
 				limit,
 				offset,
 			}),
-			countTriageQueues(context.db, { orgId, now }),
+			countTriageQueues(context.db, scope),
 			tediId
 				? listProjects(context.db, {
 						orgId,
+						excludeProjectId,
 						leadTediId: tediId,
 						status: "active",
 						limit: 100,

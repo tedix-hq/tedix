@@ -460,6 +460,56 @@ describe("Work Item router canonical specification reads and writes", () => {
 		const queue = await c.listTriage();
 		expect(queue.data.map((item) => item.id)).toEqual([waiting]);
 	});
+
+	it("shows triage to a member without exposing private review proposals", async () => {
+		const reviewProjectId = "55555555-5555-4555-8555-555555555555";
+		const privateProposal = "00000000-0000-4000-8000-000000000004";
+		const privateSnoozed = "00000000-0000-4000-8000-000000000005";
+		seedProject();
+		seedProject({ id: reviewProjectId, key: "REVIEW" });
+		seed({ id: ITEM });
+		seed({ id: PARENT, projectId: PROJECT_ID });
+		seed({ id: privateProposal, projectId: reviewProjectId });
+		seed({ id: privateSnoozed, projectId: reviewProjectId });
+		sql("UPDATE work_items SET metadata=? WHERE id=?").run(
+			JSON.stringify({ triageSnoozedUntil: inDays(1) }),
+			privateSnoozed,
+		);
+
+		const member = context("owner");
+		member.user = { sub: "member-1" };
+		member.userId = "member-1";
+		member.userRole = "member";
+		member.userMembershipKind = "human";
+		member.env.AGENT_REVIEW_PROJECT_ID = reviewProjectId;
+		const queues = [
+			{ projectId: null, count: 1 },
+			{ projectId: PROJECT_ID, count: 1 },
+		];
+		for (const [projectId, id] of [
+			[undefined, ITEM],
+			[PROJECT_ID, PARENT],
+		] as const) {
+			const result = await clientFor(member).listTriage({ projectId });
+			expect(result.data.map((item) => item.id)).toEqual([id]);
+			expect(result.pagination.total).toBe(1);
+			expect(result.queues).toHaveLength(queues.length);
+			expect(result.queues).toEqual(expect.arrayContaining(queues));
+			expect(result.snoozed).toBe(0);
+		}
+
+		const owner = context("owner");
+		owner.env.AGENT_REVIEW_PROJECT_ID = reviewProjectId;
+		const result = await clientFor(owner).listTriage({
+			projectId: reviewProjectId,
+		});
+		expect(result.data.map((item) => item.id)).toEqual([privateProposal]);
+		expect(result.queues).toContainEqual({
+			projectId: reviewProjectId,
+			count: 1,
+		});
+		expect(result.snoozed).toBe(1);
+	});
 });
 
 describe("tedi Work stewardship", () => {

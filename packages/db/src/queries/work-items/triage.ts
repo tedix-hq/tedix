@@ -6,7 +6,7 @@
  */
 import type { WorkProposalVerdict } from "@tedix/api-contract/schemas/work-proposal-triage";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, ne, or, sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { coreStore, jsonRead, jsonWrite } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
@@ -187,11 +187,28 @@ export async function snoozeProposedWorkItem(
 	return normalizeWorkItemRow(item);
 }
 
-export interface TriageQueueParams {
+interface TriageScope {
 	orgId: string;
+	now: string;
+	excludeProjectId?: string;
+}
+
+function triageScope(db: DbQueryClient, params: TriageScope) {
+	const workItems = coreTable(db, d1WorkItems);
+	return and(
+		eq(workItems.orgId, params.orgId),
+		params.excludeProjectId
+			? or(
+					isNull(workItems.projectId),
+					ne(workItems.projectId, params.excludeProjectId),
+				)
+			: undefined,
+	);
+}
+
+export interface TriageQueueParams extends TriageScope {
 	/** A project's queue, or null for proposals that have no project yet. */
 	projectId: string | null;
-	now: string;
 	limit?: number;
 	offset?: number;
 }
@@ -205,7 +222,7 @@ export async function listTriageQueue(
 	const offset = Math.max(Math.trunc(params.offset ?? 0), 0);
 	const workItems = coreTable(db, d1WorkItems);
 	const where = and(
-		eq(workItems.orgId, params.orgId),
+		triageScope(db, params),
 		params.projectId === null
 			? isNull(workItems.projectId)
 			: eq(workItems.projectId, params.projectId),
@@ -239,28 +256,27 @@ export async function listTriageQueue(
  */
 export async function countTriageQueues(
 	db: DbQueryClient,
-	params: { orgId: string; now: string },
+	params: TriageScope,
 ): Promise<{
 	queues: { projectId: string | null; count: number }[];
 	snoozed: number;
 }> {
 	const workItems = coreTable(db, d1WorkItems);
+	const scope = triageScope(db, params);
 	const queues = await db
 		.select({
 			projectId: workItems.projectId,
 			count: sql<number>`count(*)`.as("waiting"),
 		})
 		.from(workItems)
-		.where(
-			and(eq(workItems.orgId, params.orgId), inTriageQueue(db, params.now)),
-		)
+		.where(and(scope, inTriageQueue(db, params.now)))
 		.groupBy(workItems.projectId);
 	const [snoozed] = await db
 		.select({ total: sql<number>`count(*)` })
 		.from(workItems)
 		.where(
 			and(
-				eq(workItems.orgId, params.orgId),
+				scope,
 				eq(workItems.disposition, "proposed"),
 				sql`${snoozedUntil(db)} > ${params.now}`,
 			),
