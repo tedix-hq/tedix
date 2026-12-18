@@ -7,7 +7,7 @@ import { type ClefAnswer, type ClefQuestion, runClef } from "../lib/clef";
 import { TASK_FEATURE_CLEF_MODEL } from "../lib/clef-model";
 import { organizationModelEnv } from "./unrouted-model-egress";
 
-const TASK_FEATURE_TIMEOUT_MS = 1_500;
+const TASK_FEATURE_TIMEOUT_MS = 2_500;
 /** A feature Clef is less sure of than this is left unknown. */
 const TASK_FEATURE_MIN_PROBABILITY = 0.5;
 const UNKNOWN = "unknown";
