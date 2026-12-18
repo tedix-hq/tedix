@@ -12,9 +12,10 @@ import {
 } from "@/components/workspace-outputs-panel";
 import { WorkspaceShareDialog } from "@/components/workspace-share-dialog";
 import { WorkspaceChatFocusProvider } from "@/lib/workspace-chat-focus";
+import { CanvasAddSourceDialog } from "./canvas-add-source-dialog";
 import { CanvasChatColumn } from "./canvas-chat-column";
 import { CanvasPaneSwitcher, canvasPhoneTab } from "./canvas-pane-switcher";
-import { CanvasAddSourceDialog, CanvasStagePane } from "./canvas-stage-pane";
+import { CanvasStagePane } from "./canvas-stage-pane";
 import { CanvasHeader } from "./canvas-workspace-header";
 import { useCanvasPageState } from "./use-canvas-page-state";
 

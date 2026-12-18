@@ -1,6 +1,4 @@
-import { WorkspaceChangeRecordsPanel } from "@/components/workspace-change-records-panel";
-import { WithTooltip } from "@/components/kumo/tooltip";
-import { FileX, X } from "@phosphor-icons/react";
+import { FileX } from "@phosphor-icons/react";
 import {
 	type ComponentProps,
 	type CSSProperties,
@@ -15,10 +13,6 @@ import {
 } from "react";
 import { CanvasStagePending } from "@/routes/-pending";
 import { EditorOpening } from "@/components/app-loading";
-import { AppDataBrowser } from "@/components/app-data-browser";
-import { AppOperationsList } from "@/components/app-operations-list";
-import { AppReviewRounds } from "@/components/app-review-rounds";
-import { CanvasProposals } from "@/components/canvas-proposals";
 import { CanvasResourceRail } from "@/components/canvas-resource-rail";
 import {
 	CANVAS_WORKPIECE_PANEL_ID,
@@ -36,32 +30,15 @@ import {
 } from "@/components/kumo/empty";
 import { Button } from "@/components/kumo/button";
 import {
-	Dialog,
-	DialogContent,
-	DialogDescription,
-	DialogHeader,
-	DialogTitle,
-} from "@/components/kumo/dialog";
-import {
-	PageSection,
-	SectionDescription,
-	SectionHeader,
-	SectionHeading,
-	SectionTitle,
-} from "@/components/kumo/page";
-import {
 	canvasDocKey,
 	type CanvasSearch,
 	type CanvasWorkpieceSelection,
 	type CanvasMobilePane,
 	type CanvasWorkpieceMode,
 } from "@/lib/canvas-search";
-import { canvasGadgetDetailQueryOptions } from "@/lib/query-options/workspace-apps";
-import { outputDetailQueryOptions } from "@/lib/query-options/workspaces";
-import {
-	WorkspaceConnectionsBody,
-	missingWorkpieceCopy,
-} from "./canvas-connections";
+import { missingWorkpieceCopy } from "./canvas-connections";
+import { CanvasStageControls } from "./canvas-stage-controls";
+import { CanvasStageWorkpiece } from "./canvas-stage-workpiece";
 import type { QueryClient } from "@tanstack/react-query";
 import type { UseNavigateResult } from "@tanstack/react-router";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
@@ -73,64 +50,7 @@ import type {
 } from "./canvas-layout-state";
 import type { WorkspaceMenuItem } from "@/components/workspace-item-menu";
 
-export function CanvasAddSourceDialog({
-	workspaceId,
-	addSourceOpen,
-	setAddSourceOpen,
-}: {
-	workspaceId: string | null;
-	addSourceOpen: boolean;
-	setAddSourceOpen: Dispatch<SetStateAction<boolean>>;
-}) {
-	return (
-		<Dialog
-			open={workspaceId !== null && addSourceOpen}
-			onOpenChange={setAddSourceOpen}
-		>
-			<DialogContent size="lg">
-				<DialogHeader>
-					<DialogTitle>Add a connected source</DialogTitle>
-					<DialogDescription>
-						Attach an account or file from a connected app. Tedis still need
-						permission and approval to use it.
-					</DialogDescription>
-				</DialogHeader>
-				{workspaceId !== null ? (
-					<Suspense fallback={<CanvasStagePending />}>
-						<WorkspaceConnectionsBody
-							workspaceId={workspaceId}
-							documentType={null}
-						/>
-					</Suspense>
-				) : null}
-			</DialogContent>
-		</Dialog>
-	);
-}
-
-// ---------------------------------------------------------------------------
-// Stage panels: deferred out of the route's first-paint chunk graph
-// ---------------------------------------------------------------------------
-
-/*
- * These panels mount only after someone opens a workpiece. A static import
- * would put them on the route's critical path, because the router cannot
- * render the route until its whole chunk graph has loaded.
- *
- * Eagerly imported, `canvas-doc-panel`'s editor family (output
- * document/sheet/slides, the CodeMirror collab editor, the widget frame) is a
- * large share of the /workspace/$workspaceId graph — downloaded and parsed
- * before the workbench shell could paint, even when no document is open.
- *
- * `lazy` moves them behind the selection that actually needs them. The stage
- * shows loading feedback while the import resolves; nothing else on the route
- * waits.
- */
-const CanvasRepositoryWorkpiece = lazy(async () => ({
-	default: (await import("@/components/canvas-repository-workpiece"))
-		.CanvasRepositoryWorkpiece,
-}));
-
+// Keep the editor family off the workspace route's first-paint chunk graph.
 const CanvasDocPanel = lazy(async () => ({
 	default: (await import("@/components/canvas-doc-panel")).CanvasDocPanel,
 }));
@@ -157,10 +77,6 @@ function CanvasGadgetTab(props: ComponentProps<typeof CanvasDocPanel>) {
 		</div>
 	);
 }
-
-const CanvasOutputView = lazy(async () => ({
-	default: (await import("@/components/canvas-output-view")).CanvasOutputView,
-}));
 
 const WorkspaceWorkPanel = lazy(async () => ({
 	default: (await import("@/components/workspace-work-panel"))
@@ -387,23 +303,12 @@ export function CanvasStagePane({
 							// The view below names itself; Close keeps its place.
 							<span aria-hidden className="canvas-panel-spacer" />
 						)}
-						<div className="canvas-workpiece-controls">
-							<div
-								className="canvas-workpiece-actions"
-								ref={setWorkpieceActionsSlot}
-							/>
+						<CanvasStageControls
+							actionsRef={setWorkpieceActionsSlot}
+							onClose={closeStage}
+						>
 							{canvasView === "doc" ? workpieceViewControls : null}
-							<WithTooltip label="Close (Esc)">
-								<Button
-									aria-label="Close"
-									className="canvas-stage-close"
-									icon={<X size={16} />}
-									onClick={closeStage}
-									size="icon-sm"
-									variant="ghost"
-								/>
-							</WithTooltip>
-						</div>
+						</CanvasStageControls>
 					</div>
 				) : null}
 				{canvasView === "library" ? (
@@ -528,146 +433,30 @@ export function CanvasStagePane({
 					selectedDoc !== null &&
 					(!narrow || mobilePane === "workpiece") ? (
 						<Suspense fallback={<CanvasStagePending />}>
-							{selectedDoc.type === "repository" ? (
-								<CanvasRepositoryWorkpiece
-									key={canvasDocKey(selectedDoc)}
-									workspaceId={workspaceId}
-									workItemId={selectedDoc.id}
-									attemptId={selectedDoc.attemptId}
-								/>
-							) : workpieceMode === "connections" ? (
-								<div className="canvas-secondary-view">
-									<SectionHeader className="border-b border-kumo-line pb-4">
-										<SectionHeading>
-											<SectionTitle>Connections</SectionTitle>
-											<SectionDescription className="max-w-3xl">
-												{selectedDoc.type === "gadget"
-													? "What this app can use, then everything attached to the workspace. Workers still need permission and approval to use them."
-													: "Add resources from your connected apps. Workers still need permission and approval to use them."}
-											</SectionDescription>
-										</SectionHeading>
-									</SectionHeader>
-									<WorkspaceConnectionsBody
-										workspaceId={workspaceId}
-										documentType={selectedDoc.type}
-										gadgetId={
-											selectedDoc.type === "gadget" ? selectedDoc.id : undefined
-										}
-									/>
-								</div>
-							) : shownWorkpieceMode === "data" &&
-							  selectedDoc.type === "gadget" ? (
-								<div className="canvas-secondary-view">
-									<SectionHeader className="border-b border-kumo-line pb-4">
-										<SectionHeading>
-											<SectionTitle>Data</SectionTitle>
-											<SectionDescription className="max-w-3xl">
-												What this app saved. Only its owner and the people who
-												can build it see this.
-											</SectionDescription>
-										</SectionHeading>
-									</SectionHeader>
-									<AppDataBrowser
-										key={selectedDoc.id}
-										workspaceId={workspaceId}
-										gadgetId={selectedDoc.id}
-										appState={selectedSavesAppState}
-										serverStorage={selectedIsRuntimeApp}
-										title={selectedGadgetDetail.data?.gadget.name ?? "This app"}
-									/>
-								</div>
-							) : shownWorkpieceMode === "operations" &&
-							  selectedDoc.type === "gadget" ? (
-								<div className="canvas-secondary-view">
-									<SectionHeader className="border-b border-kumo-line pb-4">
-										<SectionHeading>
-											<SectionTitle>Operations</SectionTitle>
-											<SectionDescription className="max-w-3xl">
-												The actions this app declares. Effects are the author's
-												own labels, not a guarantee.
-											</SectionDescription>
-										</SectionHeading>
-									</SectionHeader>
-									<AppOperationsList
-										key={selectedDoc.id}
-										workspaceId={workspaceId}
-										gadgetId={selectedDoc.id}
-									/>
-								</div>
-							) : workpieceMode === "change-records" ? (
-								<div className="canvas-secondary-view">
-									<SectionHeader className="border-b border-kumo-line pb-4">
-										<SectionHeading>
-											<SectionTitle>Change records</SectionTitle>
-											<SectionDescription className="max-w-3xl">
-												What agents and apps changed in this workspace, for the
-												days you choose.
-											</SectionDescription>
-										</SectionHeading>
-									</SectionHeader>
-									<WorkspaceChangeRecordsPanel workspaceId={workspaceId} />
-								</div>
-							) : workpieceMode === "activity" ? (
-								<div className="canvas-secondary-view">
-									<SectionHeader className="border-b border-kumo-line pb-4">
-										<SectionHeading>
-											<SectionTitle id="canvas-proposals-title">
-												Review changes
-											</SectionTitle>
-											<SectionDescription className="max-w-3xl">
-												Check suggested edits, then approve and apply them. Your
-												saved version stays unchanged until you apply a change.
-											</SectionDescription>
-										</SectionHeading>
-									</SectionHeader>
-									<PageSection aria-labelledby="canvas-proposals-title">
-										<CanvasProposals
-											showHeading={false}
-											documentId={selectedDoc.id}
-											documentType={selectedDoc.type}
-											onMerged={() => {
-												void queryClient.invalidateQueries({
-													queryKey:
-														selectedDoc.type === "gadget"
-															? canvasGadgetDetailQueryOptions(
-																	workspaceId,
-																	selectedDoc.id,
-																).queryKey
-															: outputDetailQueryOptions(selectedDoc.id)
-																	.queryKey,
-												});
-											}}
-											workspaceId={workspaceId}
-										/>
-									</PageSection>
-									{selectedDoc.type === "gadget" && (
-										<AppReviewRounds gadgetId={selectedDoc.id} />
-									)}
-								</div>
-							) : opensInEditor ? (
-								<EditorOpening workspaceId={workspaceId} />
-							) : selectedDoc.type === "output" ? (
-								<CanvasOutputView
-									key={canvasDocKey(selectedDoc)}
-									workspaceId={workspaceId}
-									outputId={selectedDoc.id}
-									mediaKind={selectedMediaKind}
-									onOpenEditor={(gadgetId) => void selectGadget(gadgetId)}
-									focusMode={focusMode}
-									onFocusModeChange={(focused) => {
-										setFocusMode(focused);
-										writeCanvasSearch({
-											...canvasSearch,
-											focus: focused ? true : undefined,
-										});
-									}}
-									onShare={
-										selectedWorkspace
-											? () => setFocusShareOpen(true)
-											: undefined
-									}
-								/>
-							) : null}
+							<CanvasStageWorkpiece
+								queryClient={queryClient}
+								workspaceId={workspaceId}
+								selectedDoc={selectedDoc}
+								workpieceMode={workpieceMode}
+								shownWorkpieceMode={shownWorkpieceMode}
+								selectedSavesAppState={selectedSavesAppState}
+								selectedIsRuntimeApp={selectedIsRuntimeApp}
+								selectedGadgetName={selectedGadgetDetail.data?.gadget.name}
+								opensInEditor={opensInEditor}
+								selectedMediaKind={selectedMediaKind}
+								onOpenEditor={(gadgetId) => void selectGadget(gadgetId)}
+								focusMode={focusMode}
+								onFocusModeChange={(focused) => {
+									setFocusMode(focused);
+									writeCanvasSearch({
+										...canvasSearch,
+										focus: focused ? true : undefined,
+									});
+								}}
+								onShare={
+									selectedWorkspace ? () => setFocusShareOpen(true) : undefined
+								}
+							/>
 						</Suspense>
 					) : unresolvedWorkpiece ? (
 						<Empty appearance="quiet" data-canvas-workpiece-missing="">
