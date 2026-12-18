@@ -12,7 +12,7 @@ import type { KernelExecutionAttempt } from "./gateway-attribution";
 import type { KernelResult } from "./kernel-types";
 import { recordKernelTraceEvidence } from "./kernel-trace-recording";
 import { runPreMaterializeCancelGate } from "./pre-materialize-cancel-gate";
-import type { KernelRouteAttempt } from "./route-planner";
+import type { KernelRouteAttempt } from "./route-planner-types";
 import { nonNullRecord } from "./runtime-shared";
 import type { runTurnDelegationPhase } from "./turn-delegation-phase";
 import {

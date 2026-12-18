@@ -1,10 +1,19 @@
 import { OS_SCREENS_PROMPT } from "@tedix/api-contract/utils/os-screens-prompt";
-import { hasHomeHistoryImages } from "./attachment-content";
+import {
+	type HomeAttachmentPart,
+	hasHomeHistoryImages,
+	homeModelPrompt,
+} from "./attachment-content";
 import type { KernelContext } from "./context-assembly";
 import {
 	renderHomeStableContext,
 	renderHomeTurnContext,
 } from "./context-render";
+import type { RouteChoice } from "./route-decision";
+import {
+	routeDetailsInstruction,
+	ROUTE_DETAILS_PROMPT_VERSION,
+} from "./route-decision-writer";
 import { HOME_ROUTE_KINDS } from "./route-schema";
 
 /**
@@ -150,6 +159,41 @@ export const ROUTE_INSTRUCTION =
 	"Choose exactly one routeKind and fill the route-specific fields. For answer_in_home, answer holds the complete final answer to the operator. Write routeKind first, then answer, then the remaining fields. Respond with the typed route decision only.";
 
 export const ROUTE_RETRY_INSTRUCTION = `${ROUTE_INSTRUCTION} Return every field required by the compact schema: routeKind, answer, confidence, details. Put all action metadata inside details; use details=null only for answer_in_home. Do not include Markdown or text outside the JSON object.`;
+
+export function buildRouteModelPrompt(
+	{
+		content,
+		context,
+		images,
+		routeChoice,
+	}: {
+		content: string;
+		context: KernelContext;
+		images?: (string | HomeAttachmentPart)[];
+		routeChoice?: RouteChoice;
+	},
+	retry = false,
+) {
+	const instruction = routeChoice
+		? routeDetailsInstruction(routeChoice)
+		: retry
+			? ROUTE_RETRY_INSTRUCTION
+			: ROUTE_INSTRUCTION;
+	return homeModelPrompt(
+		buildUserPrompt(content, context, instruction),
+		images,
+		context.history,
+	);
+}
+
+/** Include the details protocol in the version hash, not the provider prompt. */
+export function routeVersionPrompt(
+	routeChoice: RouteChoice | undefined,
+): string {
+	return routeChoice
+		? `${SYSTEM_PROMPT}\n${ROUTE_DETAILS_PROMPT_VERSION}`
+		: SYSTEM_PROMPT;
+}
 
 export function routeOutputShape(text: string | undefined) {
 	try {

@@ -12,7 +12,10 @@ import type { KernelHistoryCheckpoint } from "./context-compaction";
 import type { DispatchPolicyLayer } from "./dispatch-policy";
 import type { KernelExecutionAttempt } from "./gateway-attribution";
 import type { KernelEnv } from "./llm";
-import type { KernelRouteHedge, PlanKernelRouteArgs } from "./route-planner";
+import type {
+	KernelRouteHedge,
+	PlanKernelRouteArgs,
+} from "./route-planner-types";
 import type { HomeDelegationEvidence } from "./route-response";
 import type { KernelRouteDecision } from "./route-schema";
 import type { KernelRouteTraceInput, KernelRouteUsage } from "./route-usage";

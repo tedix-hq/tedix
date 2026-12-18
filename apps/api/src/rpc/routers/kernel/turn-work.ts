@@ -27,7 +27,7 @@ import {
 	runtimeInferenceDenialMessage,
 } from "@tedix/api-contract/schemas/runtime-entitlements";
 import { runWorkflowConfirmIntercept } from "./turn-work-intercepts";
-import type { KernelRouteAttempt } from "./route-planner";
+import type { KernelRouteAttempt } from "./route-planner-types";
 import { isHomeAnswerIncompleteError } from "./route-streams";
 import { runInboxWakeIntercept } from "./turn-work-inbox";
 import {

@@ -3,39 +3,11 @@ import type { KernelContext } from "./context-assembly";
 import type { SelectedKernelModel } from "./llm";
 import { type IdleAbort, withIdleAbort } from "./llm-guard";
 import type { RouteChoice } from "./route-decision";
-import type { KernelRouteHedge, PlanKernelRouteResult } from "./route-planner";
-import type { streamRoutePlan } from "./route-streams";
-
-const STREAM_SETTLE_BOUND_MS = 2_000;
-
-export async function awaitWithSettleBound<T>(
-	promise: PromiseLike<T>,
-	message: string,
-): Promise<T> {
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	try {
-		return await Promise.race([
-			promise,
-			new Promise<never>((_, reject) => {
-				timer = setTimeout(
-					() => reject(new Error(message)),
-					STREAM_SETTLE_BOUND_MS,
-				);
-			}),
-		]);
-	} finally {
-		clearTimeout(timer);
-	}
-}
-
-/** The request lost the hedge race and was aborted; never surfaced as a provider failure. */
-export class HedgeLostError extends Error {
-	constructor(lane?: HedgeLane) {
-		super(
-			`[kernel] route stream${lane ? ` (${lane})` : ""} lost the hedge race`,
-		);
-	}
-}
+import type {
+	KernelRouteHedge,
+	PlanKernelRouteResult,
+} from "./route-planner-types";
+import { HedgeLostError, streamRoutePlan } from "./route-streams";
 
 type HedgeLane = "primary" | "hedge";
 
@@ -68,7 +40,6 @@ interface HedgeLaneState {
  * other aborted call.
  */
 export function hedgedRouteStream(input: {
-	streamRoutePlan: typeof streamRoutePlan;
 	routeChoice?: RouteChoice;
 	images?: (string | HomeAttachmentPart)[];
 	content: string;
@@ -87,7 +58,7 @@ export function hedgedRouteStream(input: {
 	/** Whether the decisive lane's idle guard tripped (the stall class). */
 	idleTimedOut: () => boolean;
 } {
-	const { model, hedgeAfterMs, streamRoutePlan } = input;
+	const { model, hedgeAfterMs } = input;
 	let winner: HedgeLane | null = null;
 	const lanes: Partial<Record<HedgeLane, HedgeLaneState>> = {};
 	const claim = (lane: HedgeLane): boolean => {

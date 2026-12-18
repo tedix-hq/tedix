@@ -12,28 +12,54 @@ import {
 } from "./llm-guard";
 import type { RouteChoice } from "./route-decision";
 import {
-	routeDetailsInstruction,
-	ROUTE_DETAILS_PROMPT_VERSION,
-} from "./route-decision-writer";
-import {
 	MAX_OUTPUT_TOKENS,
 	ROUTE_PROVIDER_OPTIONS,
 	routeOutput,
 } from "./route-generation";
-import { awaitWithSettleBound, HedgeLostError } from "./route-hedging";
 import type {
 	PlanKernelRouteArgs,
 	PlanKernelRouteResult,
-} from "./route-planner";
+} from "./route-planner-types";
 import {
 	ANSWER_INSTRUCTION,
+	buildRouteModelPrompt,
 	buildUserPrompt,
-	ROUTE_INSTRUCTION,
-	ROUTE_RETRY_INSTRUCTION,
+	routeVersionPrompt,
 	SYSTEM_PROMPT,
 } from "./route-prompt";
 import { azureTraceInput, shapeRouteUsage } from "./route-usage";
 import { getRouterVersion } from "./router-version";
+
+const STREAM_SETTLE_BOUND_MS = 2_000;
+
+async function awaitWithSettleBound<T>(
+	promise: PromiseLike<T>,
+	message: string,
+): Promise<T> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		return await Promise.race([
+			promise,
+			new Promise<never>((_, reject) => {
+				timer = setTimeout(
+					() => reject(new Error(message)),
+					STREAM_SETTLE_BOUND_MS,
+				);
+			}),
+		]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+/** An expected abort after another request wins the hedge race. */
+export class HedgeLostError extends Error {
+	constructor(lane?: string) {
+		super(
+			`[kernel] route stream${lane ? ` (${lane})` : ""} lost the hedge race`,
+		);
+	}
+}
 
 /**
  * The Home answer stream ended before its answer did: the model hit its
@@ -94,8 +120,6 @@ export async function streamRoutePlan(args: {
 	span: Record<string, string>;
 }): Promise<PlanKernelRouteResult | null> {
 	const {
-		content,
-		context,
 		model,
 		onAnswerDelta,
 		onRationaleDelta,
@@ -103,19 +127,7 @@ export async function streamRoutePlan(args: {
 		idle,
 		signal,
 	} = args;
-	const modelPrompt = homeModelPrompt(
-		buildUserPrompt(
-			content,
-			context,
-			args.routeChoice
-				? routeDetailsInstruction(args.routeChoice)
-				: args.retry
-					? ROUTE_RETRY_INSTRUCTION
-					: ROUTE_INSTRUCTION,
-		),
-		args.images,
-		context.history,
-	);
+	const modelPrompt = buildRouteModelPrompt(args, args.retry);
 	const requestTrace = azureTraceInput(model, modelPrompt);
 	// streamText reports a provider error through onError and still settles its
 	// output from the text so far; the provider error is the cause to keep.
@@ -227,11 +239,7 @@ export async function streamRoutePlan(args: {
 	// undefined (shapeRouteUsage tolerates it) rather than discarding the plan.
 	const [usage, routerVersion] = await Promise.all([
 		awaitWithSettleBound<unknown>(result.usage, "usage").catch(() => undefined),
-		getRouterVersion(
-			args.routeChoice
-				? `${SYSTEM_PROMPT}\n${ROUTE_DETAILS_PROMPT_VERSION}`
-				: SYSTEM_PROMPT,
-		),
+		getRouterVersion(routeVersionPrompt(args.routeChoice)),
 	]);
 	return {
 		...object,
