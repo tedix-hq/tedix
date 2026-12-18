@@ -1,10 +1,12 @@
 import {
 	channelUsage,
-	parseChannelFilters,
-	planSubscriptions,
 	runCodexEventChannel,
 	runEventChannel,
 } from "./event-channel";
+import {
+	parseChannelFilters,
+	planSubscriptions,
+} from "./event-channel-filters";
 import type { TedixHomeClient } from "./home-client";
 import { looksLikeUuid, type CliOptions } from "./shared";
 import { resolveThreadOrganizationId } from "./thread-organization";

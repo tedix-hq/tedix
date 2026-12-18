@@ -11,7 +11,7 @@ import {
 	eventStreamFrame,
 	type ChannelSubscription,
 	type EventStreamFrame,
-} from "./event-channel";
+} from "./event-poll-client";
 import type { FetchLike, TedixHomeClientOptions } from "./home-client-options";
 import {
 	CLI_CLIENT_CAPABILITIES,

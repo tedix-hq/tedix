@@ -1,5 +1,6 @@
 import { expect, test, vi } from "bun:test";
-import { eventBatches, pollOnce, runCodexEventChannel } from "./event-channel";
+import { runCodexEventChannel } from "./event-channel";
+import { eventBatches, pollOnce } from "./event-poll-client";
 
 test("delivers earlier poll events in the same tick when a later subscription fails", async () => {
 	const controller = new AbortController();

@@ -6,7 +6,10 @@ import {
 	modernToolCallRounds,
 	registerNativeResumption,
 } from "./home-client-native-scope";
-import type { ChannelSubscription, EventStreamFrame } from "./event-channel";
+import type {
+	ChannelSubscription,
+	EventStreamFrame,
+} from "./event-poll-client";
 import { openMcpEventStream } from "./home-client-event-stream";
 import { isRateLimitError, rateLimitRetryAfterMs } from "./home-rate-limit";
 import {

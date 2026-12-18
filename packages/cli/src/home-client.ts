@@ -1,5 +1,8 @@
 import { NativeCallScope } from "./home-client-native-scope";
-import type { ChannelSubscription, EventStreamFrame } from "./event-channel";
+import type {
+	ChannelSubscription,
+	EventStreamFrame,
+} from "./event-poll-client";
 import {
 	askHome,
 	cancelHomeRun,
