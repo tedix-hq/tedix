@@ -1050,13 +1050,36 @@ html:has(.canvas-route-shell) {
 	}
 }
 
+[data-slot="dialog-body"]:has(> [data-slot="dialog-scroll"]) {
+	display: flex;
+	flex-direction: column;
+	gap: 0;
+	overflow: hidden;
+	padding: 0;
+}
+
+[data-slot="dialog-body"]:has(> [data-slot="dialog-scroll"])
+	> :is([data-slot="dialog-header"], [data-slot="dialog-footer"]) {
+	position: static;
+	flex-shrink: 0;
+	margin: 0;
+}
+
+[data-slot="dialog-popup"]:not([data-close-button])
+	[data-slot="dialog-header"] {
+	padding-inline-end: 1rem;
+}
+
+.os-sheet:has(> [data-slot="sheet-body"]) {
+	overflow: hidden;
+}
+
 .os-sheet [data-slot="sheet-header"] {
 	position: sticky;
 	top: 0;
 	z-index: 10;
 	flex-shrink: 0;
 	background: var(--color-kumo-base);
-	min-height: 76px;
 	padding-right: 4.75rem;
 }
 

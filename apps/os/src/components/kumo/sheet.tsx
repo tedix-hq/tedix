@@ -47,11 +47,11 @@ const sheetSizeClasses: Record<SheetSize, string> = {
 
 const sheetSideClasses: Record<SheetSide, string> = {
 	right:
-		"inset-y-0 right-0 h-full w-full shadow-tedix-drawer [transform:translate3d(var(--drawer-swipe-movement-x,0px),0,0)] data-starting-style:[transform:translate3d(100%,0,0)] data-ending-style:[transform:translate3d(100%,0,0)]",
-	left: "inset-y-0 left-0 h-full w-full shadow-tedix-drawer-left [transform:translate3d(var(--drawer-swipe-movement-x,0px),0,0)] data-starting-style:[transform:translate3d(-100%,0,0)] data-ending-style:[transform:translate3d(-100%,0,0)]",
-	top: "inset-x-0 top-0 shadow-tedix-overlay [transform:translate3d(0,var(--drawer-swipe-movement-y,0px),0)] data-starting-style:[transform:translate3d(0,-100%,0)] data-ending-style:[transform:translate3d(0,-100%,0)]",
+		"top-(--viewport-tedix-top) right-0 h-(--viewport-tedix-height) w-full shadow-tedix-drawer [transform:translate3d(var(--drawer-swipe-movement-x,0px),0,0)] data-starting-style:[transform:translate3d(100%,0,0)] data-ending-style:[transform:translate3d(100%,0,0)]",
+	left: "top-(--viewport-tedix-top) left-0 h-(--viewport-tedix-height) w-full shadow-tedix-drawer-left [transform:translate3d(var(--drawer-swipe-movement-x,0px),0,0)] data-starting-style:[transform:translate3d(-100%,0,0)] data-ending-style:[transform:translate3d(-100%,0,0)]",
+	top: "inset-x-0 top-(--viewport-tedix-top) shadow-tedix-overlay [transform:translate3d(0,var(--drawer-swipe-movement-y,0px),0)] data-starting-style:[transform:translate3d(0,-100%,0)] data-ending-style:[transform:translate3d(0,-100%,0)]",
 	bottom:
-		"inset-x-0 bottom-(--viewport-tedix-bottom) max-h-[min(85dvh,calc(var(--viewport-tedix-height)-1rem))] rounded-t-xl pb-[env(safe-area-inset-bottom)] shadow-tedix-overlay [transform:translate3d(0,var(--drawer-swipe-movement-y,0px),0)] data-starting-style:[transform:translate3d(0,100%,0)] data-ending-style:[transform:translate3d(0,100%,0)]",
+		"inset-x-0 bottom-(--viewport-tedix-bottom) max-h-[calc(var(--viewport-tedix-height)-max(0.5rem,env(safe-area-inset-top)))] rounded-t-xl pb-[max(0px,calc(env(safe-area-inset-bottom)-var(--viewport-tedix-bottom)))] shadow-tedix-overlay [transform:translate3d(0,var(--drawer-swipe-movement-y,0px),0)] data-starting-style:[transform:translate3d(0,100%,0)] data-ending-style:[transform:translate3d(0,100%,0)]",
 };
 
 const SheetSideContext = createContext<SheetSide | null>(null);
@@ -131,7 +131,7 @@ function SheetContent({
 					data-kumo-component="Sheet"
 					data-side={resolvedSide}
 					className={cn(
-						"os-sheet fixed z-(--tedix-layer-overlay) flex max-h-[var(--viewport-tedix-height)] flex-col overflow-y-auto overscroll-contain bg-kumo-base text-kumo-default outline-none ring ring-kumo-line will-change-transform",
+						"os-sheet fixed z-(--tedix-layer-overlay) flex min-h-0 max-h-(--viewport-tedix-height) flex-col overflow-y-auto overscroll-contain bg-kumo-base text-kumo-default outline-none ring ring-kumo-line will-change-transform max-sm:pr-[env(safe-area-inset-right)] max-sm:pl-[env(safe-area-inset-left)]",
 						"transition-[transform,opacity] duration-[450ms] ease-[cubic-bezier(0.32,0.72,0,1)] data-[ending-style]:duration-[calc(var(--drawer-swipe-strength)*400ms)] data-[swiping]:duration-0 data-[swiping]:select-none motion-reduce:transition-none sm:duration-tedix-structural sm:ease-tedix-standard sm:data-[ending-style]:duration-tedix-structural",
 						sheetSideClasses[resolvedSide],
 						(resolvedSide === "right" || resolvedSide === "left") &&
@@ -146,14 +146,13 @@ function SheetContent({
 								render={
 									<Button
 										aria-label="Close"
-										className="pointer-events-auto absolute top-4 right-4 min-h-11 min-w-11"
+										className="pointer-events-auto absolute top-3 right-3 min-h-11 min-w-11"
 										size="icon-sm"
 										variant="ghost"
 									/>
 								}
 							>
 								<XIcon aria-hidden className="size-4" />
-								<span className="sr-only">Close</span>
 							</SheetPrimitive.Close>
 						</div>
 					)}
@@ -166,6 +165,23 @@ function SheetContent({
 				</SheetPrimitive.Popup>
 			</SheetPrimitive.Viewport>
 		</SheetPortal>
+	);
+}
+
+/** Use alongside SheetHeader to keep the close control and header above the scroll area. */
+function SheetBody({
+	className,
+	...props
+}: React.ComponentProps<typeof SheetPrimitive.Content>) {
+	return (
+		<SheetPrimitive.Content
+			data-slot="sheet-body"
+			className={cn(
+				"min-h-0 min-w-0 flex-auto overflow-y-auto overscroll-contain [scroll-padding-block:0.75rem]",
+				className,
+			)}
+			{...props}
+		/>
 	);
 }
 
@@ -205,6 +221,7 @@ function SheetDescription({
 
 export {
 	Sheet,
+	SheetBody,
 	SheetContent,
 	SheetDescription,
 	SheetHeader,

@@ -86,25 +86,29 @@ function DialogSurface({
 			/>
 			<Drawer.Viewport
 				data-base-ui-swipe-ignore={isDesktop || alert ? "" : undefined}
-				className="fixed inset-0 z-(--tedix-layer-overlay) flex items-end justify-center sm:items-center sm:px-4 sm:py-6"
+				className="fixed inset-x-0 top-(--viewport-tedix-top) z-(--tedix-layer-overlay) flex h-(--viewport-tedix-height) items-end justify-center sm:items-center sm:px-4 sm:py-6"
 			>
 				<Drawer.Popup
 					data-slot="dialog-popup"
+					data-close-button={closeButton ? "" : undefined}
 					render={alert ? <div role="alertdialog" /> : <div />}
 					className={cn(
 						// Phone: a bottom drawer above the software keyboard and home indicator.
-						"fixed inset-x-0 bottom-(--viewport-tedix-bottom) flex max-h-[min(85dvh,calc(var(--viewport-tedix-height)-1rem))] min-h-0 w-full max-w-none transform-gpu outline-none will-change-transform",
+						"flex max-h-[calc(100%-max(0.5rem,env(safe-area-inset-top)))] min-h-0 w-full max-w-none transform-gpu outline-none will-change-transform",
 						"[transform:translate3d(0,var(--drawer-swipe-movement-y,0px),0)] transition-[transform,opacity] duration-[450ms] ease-[cubic-bezier(0.32,0.72,0,1)] data-[ending-style]:[transform:translate3d(0,100%,0)] data-[ending-style]:duration-[calc(var(--drawer-swipe-strength)*400ms)] data-[starting-style]:[transform:translate3d(0,100%,0)] data-[swiping]:duration-0 data-[swiping]:select-none motion-reduce:transition-none",
 						// Desktop: a centred card that fades and lifts in.
-						"sm:static sm:max-h-[min(90dvh,calc(var(--viewport-tedix-height)-3rem))] sm:[transform:translate3d(0,0,0)] sm:duration-200 sm:data-[ending-style]:[transform:translate3d(0,8px,0)] sm:data-[ending-style]:opacity-0 sm:data-[ending-style]:duration-200 sm:data-[starting-style]:[transform:translate3d(0,8px,0)] sm:data-[starting-style]:opacity-0",
+						"sm:max-h-full sm:[transform:translate3d(0,0,0)] sm:duration-200 sm:data-[ending-style]:[transform:translate3d(0,8px,0)] sm:data-[ending-style]:opacity-0 sm:data-[ending-style]:duration-200 sm:data-[starting-style]:[transform:translate3d(0,8px,0)] sm:data-[starting-style]:opacity-0",
 						dialogSizeClasses[size],
 						className,
 					)}
 					{...props}
 				>
-					<LayerCard className="flex min-h-0 w-full flex-col overflow-hidden rounded-none rounded-t-xl bg-kumo-elevated p-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] shadow-tedix-overlay max-sm:border-t max-sm:border-kumo-hairline sm:rounded-xl sm:pb-1.5">
+					<LayerCard className="flex min-h-0 w-full flex-col overflow-hidden rounded-none rounded-t-xl bg-kumo-elevated p-1.5 shadow-tedix-overlay max-sm:border-t max-sm:border-kumo-hairline max-sm:pr-[max(0.375rem,env(safe-area-inset-right))] max-sm:pb-[max(0.375rem,calc(env(safe-area-inset-bottom)-var(--viewport-tedix-bottom)))] max-sm:pl-[max(0.375rem,env(safe-area-inset-left))] sm:rounded-xl">
 						{!isDesktop && !alert && (
-							<div aria-hidden className="flex justify-center pt-1.5 pb-3">
+							<div
+								aria-hidden
+								className="flex shrink-0 justify-center pt-1 pb-1.5"
+							>
 								<div className="h-1 w-10 rounded-full bg-kumo-fill" />
 							</div>
 						)}
@@ -120,7 +124,7 @@ function DialogSurface({
 									render={
 										<Button
 											aria-label="Close"
-											className="absolute top-3 right-3 z-20 sm:top-4 sm:right-4"
+											className="absolute top-2 right-[max(0.5rem,env(safe-area-inset-right))] z-20 max-sm:min-h-11 max-sm:min-w-11 sm:top-4 sm:right-4"
 											size="icon-sm"
 											variant="ghost"
 										/>
@@ -258,13 +262,22 @@ const stickyHeaderClasses =
 	"sticky -top-4 z-10 -mx-4 -mt-4 bg-kumo-base p-4 pr-12 sm:-top-5 sm:-mx-5 sm:-mt-5 sm:p-5 sm:pr-14";
 const stickyFooterClasses =
 	"sticky -bottom-4 z-10 -mx-4 -mb-4 border-t border-kumo-hairline bg-kumo-base p-4 sm:-bottom-5 sm:-mx-5 sm:-mb-5 sm:px-5";
-/*
- * Dialog actions: on phones a stacked footer of full-width 44px buttons with
- * the primary on top (callers list secondary first, then primary); from `sm`
- * up a right-aligned row, secondary then primary.
- */
 const dialogActionsClasses =
-	"flex flex-col-reverse gap-2 max-sm:[&>button]:w-full max-sm:[&>button]:min-h-11 max-sm:[&>button]:justify-center sm:flex-row sm:items-center sm:justify-end";
+	"flex flex-wrap items-center justify-end gap-2 max-sm:[&>button]:min-h-11 max-sm:[&>button]:max-w-full max-sm:[&>button]:justify-center";
+
+/** Use between a direct DialogHeader and DialogFooter to keep both outside the scroll area. */
+function DialogBody({ className, ...props }: React.ComponentProps<"div">) {
+	return (
+		<div
+			data-slot="dialog-scroll"
+			className={cn(
+				"min-h-0 min-w-0 overflow-y-auto overscroll-contain px-4 py-2 [scroll-padding-block:0.75rem] sm:px-5",
+				className,
+			)}
+			{...props}
+		/>
+	);
+}
 
 function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
 	return (
@@ -325,6 +338,7 @@ function DialogDescription({
 
 export {
 	Dialog,
+	DialogBody,
 	DialogContent,
 	DialogDescription,
 	DialogFooter,

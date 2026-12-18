@@ -46,7 +46,7 @@ export function ResponsiveFormSurface({
 
 	return (
 		<Surface
-			className={cn("overflow-hidden", className)}
+			className={cn("min-w-0", className)}
 			data-kumo-component="ResponsiveFormSurface"
 			data-responsive-form-layout={isMobileLayout ? "mobile" : "desktop"}
 			data-responsive-form-state={open ? "open" : "closed"}
@@ -58,7 +58,7 @@ export function ResponsiveFormSurface({
 					collapse === "mobile" && "md:hidden",
 				)}
 			>
-				<span className="min-w-0">
+				<span className="min-w-0 wrap-anywhere">
 					<span className="block font-medium text-kumo-default">{title}</span>
 					<span className="block text-kumo-subtle type-tedix-label">
 						{mobileDescription ?? description}
@@ -68,7 +68,7 @@ export function ResponsiveFormSurface({
 					aria-hidden
 					className={cn(
 						"size-4 shrink-0 transition-transform duration-tedix-standard motion-reduce:transition-none",
-						mobileOpen && "rotate-180",
+						open && "rotate-180",
 					)}
 				/>
 			</CollapsibleTrigger>
@@ -78,10 +78,13 @@ export function ResponsiveFormSurface({
 					<Text tone="secondary">{description}</Text>
 				</div>
 			) : null}
-			<CollapsibleContent keepMounted>
+			<CollapsibleContent
+				className="min-w-0 data-open:not-data-starting-style:overflow-visible"
+				keepMounted
+			>
 				<div
 					className={cn(
-						"border-kumo-line border-t p-4",
+						"min-w-0 border-kumo-line border-t p-4",
 						collapse === "mobile" && "md:border-t-0 md:pt-0",
 						contentClassName,
 					)}
