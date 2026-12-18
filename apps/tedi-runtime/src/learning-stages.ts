@@ -9,12 +9,12 @@ import type {
 export const LEARNING_BRIDGE_TIMEOUT_MS = 25_000;
 
 /**
- * Optional stages stop this long before the outer cap, so a slow projection
+ * Learning stages stop this long before the outer cap, so a slow stage
  * ends as its own `timed_out` instead of aborting the whole pass.
  */
 export const LEARNING_SETTLE_MARGIN_MS = 1_000;
 
-/** Below this, an optional stage is skipped rather than started. */
+/** Below this, a stage is skipped rather than started. */
 const MIN_STAGE_BUDGET_MS = 500;
 
 /**
@@ -24,11 +24,13 @@ const MIN_STAGE_BUDGET_MS = 500;
 export const TRACE_BUNDLE_RESERVE_MS = 2_000;
 
 /**
- * Per-stage caps for the optional projections. They run after the essential
- * observer -> fact bridge, and each is also capped by what remains of the pass.
- * Rationale gets the most: it does a memory search and then its record writes.
+ * Per-stage caps. The essential observer -> fact bridge is bounded only by
+ * the stage deadline, so its writes stop before the outer cap aborts the
+ * pass. The optional projections run after it, each also capped by what
+ * remains. Rationale gets the most: a memory search, then its record writes.
  */
-export const OPTIONAL_LEARNING_STAGE_BUDGET_MS = {
+export const LEARNING_STAGE_BUDGET_MS = {
+	bridge: LEARNING_BRIDGE_TIMEOUT_MS,
 	rationale: 12_000,
 	crystallizer: 8_000,
 	task_promotion: 8_000,
@@ -36,11 +38,10 @@ export const OPTIONAL_LEARNING_STAGE_BUDGET_MS = {
 	trace_bundle: 8_000,
 } as const satisfies Partial<Record<LearningStageName, number>>;
 
-export type OptionalLearningStage =
-	keyof typeof OPTIONAL_LEARNING_STAGE_BUDGET_MS;
+export type BoundedLearningStage = keyof typeof LEARNING_STAGE_BUDGET_MS;
 
 class LearningStageTimeout extends Error {
-	constructor(stage: OptionalLearningStage, budgetMs: number) {
+	constructor(stage: BoundedLearningStage, budgetMs: number) {
 		super(`learning stage ${stage} timed out (${budgetMs}ms)`);
 		this.name = "LearningStageTimeout";
 	}
@@ -49,7 +50,7 @@ class LearningStageTimeout extends Error {
 export interface LearningStageContext {
 	/** The pass's outer signal; its abort still fails the pass as before. */
 	signal: AbortSignal;
-	/** Absolute time (on `now`) by which every optional stage must settle. */
+	/** Absolute time (on `now`) by which every bounded stage must settle. */
 	deadlineAt: number;
 	/** Strict (admitted) runs propagate any non-completed stage outcome. */
 	strict: boolean;
@@ -57,20 +58,20 @@ export interface LearningStageContext {
 	now?: () => number;
 }
 
-/** The deadline optional stages work against, for a pass started at `startedAt`. */
+/** The deadline learning stages work against, for a pass started at `startedAt`. */
 export function learningStageDeadline(startedAt: number): number {
 	return startedAt + LEARNING_BRIDGE_TIMEOUT_MS - LEARNING_SETTLE_MARGIN_MS;
 }
 
 /**
- * Run one optional learning stage under its own budget and abort signal.
+ * Run one learning stage under its own budget and abort signal.
  * Resolves `undefined` when the stage fails, times out or is skipped; the
  * outcome lands in `telemetry.stages[stage]`. Outer aborts and strict-mode
  * outcomes other than `completed` throw.
  */
 export async function runLearningStage<T>(
 	ctx: LearningStageContext,
-	stage: OptionalLearningStage,
+	stage: BoundedLearningStage,
 	run: (signal: AbortSignal) => Promise<T>,
 ): Promise<T | undefined> {
 	ctx.signal.throwIfAborted();
@@ -79,10 +80,7 @@ export async function runLearningStage<T>(
 	const budgetMs = Math.max(
 		0,
 		Math.floor(
-			Math.min(
-				OPTIONAL_LEARNING_STAGE_BUDGET_MS[stage],
-				ctx.deadlineAt - started,
-			),
+			Math.min(LEARNING_STAGE_BUDGET_MS[stage], ctx.deadlineAt - started),
 		),
 	);
 	const record = (status: LearningStageMetrics["status"]) => {

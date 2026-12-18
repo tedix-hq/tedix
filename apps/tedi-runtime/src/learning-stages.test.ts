@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { bridgeObservations } from "./brain/bridge";
+import type { PlatformClient } from "./brain/platform-client";
 import {
 	learningPassStatus,
-	OPTIONAL_LEARNING_STAGE_BUDGET_MS,
+	LEARNING_STAGE_BUDGET_MS,
 	runLearningStage,
 } from "./learning-stages";
 import {
@@ -37,7 +39,7 @@ const hangUntilAborted = (signal: AbortSignal, honorSignal: boolean) =>
 	const writtenFacts: string[] = [];
 	telemetry.observer.status = "completed";
 
-	// Essential path (do.ts runs `bridgeObservations` before any stage).
+	// Essential path (the bridge stage runs before the optional stages).
 	writtenFacts.push("Fictional Co invoices close on the 5th");
 
 	const started = performance.now();
@@ -98,7 +100,7 @@ const hangUntilAborted = (signal: AbortSignal, honorSignal: boolean) =>
 	);
 	assert.equal(
 		telemetry.stages.trace_bundle?.budgetMs,
-		OPTIONAL_LEARNING_STAGE_BUDGET_MS.trace_bundle,
+		LEARNING_STAGE_BUDGET_MS.trace_bundle,
 	);
 }
 
@@ -183,6 +185,56 @@ const hangUntilAborted = (signal: AbortSignal, honorSignal: boolean) =>
 		}),
 		"failed",
 	);
+}
+
+// 7. Fact writes started late in the pass stop at the stage deadline: the
+//    bridge stage times out quietly and the outer cap never fires.
+{
+	const telemetry = newTelemetry();
+	const outer = new AbortController();
+	telemetry.observer.status = "completed";
+	const errors: string[] = [];
+	const logger = { log: () => {}, error: (msg: string) => errors.push(msg) };
+	const bridged = await runLearningStage(
+		{
+			signal: outer.signal,
+			deadlineAt: performance.now() + 600,
+			strict: false,
+			telemetry,
+		},
+		"bridge",
+		(signal) =>
+			bridgeObservations({
+				observations: [1, 2, 3, 4].map((n) => ({
+					type: "decision" as const,
+					priority: "high" as const,
+					content: `Fictional Co decision ${n}`,
+					details: [],
+					date: "2026-12-18",
+					time: "17:32:00",
+				})),
+				minPriority: "medium",
+				platform: {
+					memoryLearn: () => hangUntilAborted(signal, true),
+				} as unknown as PlatformClient,
+				dedup: { has: async () => false, add: async () => {} },
+				learningBudgetSignal: signal,
+				logger,
+			}),
+	);
+	telemetry.finish(
+		learningPassStatus({
+			aborted: outer.signal.aborted,
+			observerStatus: telemetry.observer.status,
+		}),
+	);
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	assert.equal(bridged, undefined);
+	assert.ok(!outer.signal.aborted);
+	assert.deepEqual(errors, []);
+	const event = events.at(-1);
+	assert.equal(event?.status, "completed");
+	assert.equal(event?.stages.bridge?.status, "timed_out");
 }
 
 assert.equal(

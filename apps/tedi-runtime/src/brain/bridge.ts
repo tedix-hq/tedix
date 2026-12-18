@@ -133,7 +133,7 @@ export interface BridgeOptions {
 	minPriority: ObservationPriority;
 	platform: PlatformClient;
 	dedup: DedupStore;
-	/** Aborts when the post-turn learning pass spends its time budget. */
+	/** Aborts when the bridge stage of the learning pass spends its budget. */
 	learningBudgetSignal?: AbortSignal;
 	currentTask?: string;
 	/** The bounded turn the Observer saw; request-only evidence for the quality judgment. */
@@ -150,22 +150,21 @@ const defaultLogger = {
 		console.error(msg, { exception: exceptionTopology(err) }),
 };
 
-function describeLearnFailure(
-	error: unknown,
-	budgetSignal?: AbortSignal,
-): string {
+/** True when a write stopped because the bridge stage spent its budget. */
+function isBudgetStop(error: unknown, budgetSignal?: AbortSignal): boolean {
+	return Boolean(
+		budgetSignal?.aborted &&
+		(error === budgetSignal.reason ||
+			(error instanceof DOMException && error.name === "AbortError")),
+	);
+}
+
+function describeLearnFailure(error: unknown): string {
 	const type = exceptionTopology(error).type;
 	if (error instanceof RpcCallError) {
 		// The RPC detail can contain the response body, including submitted content.
 		const status = STATUS_CODES[error.status] ?? "Unexpected HTTP status";
 		return `RpcCallError: memory learn RPC returned HTTP ${error.status} (${status}); budgetStop=false`;
-	}
-	if (
-		budgetSignal?.aborted &&
-		(error === budgetSignal.reason ||
-			(error instanceof DOMException && error.name === "AbortError"))
-	) {
-		return `${type}: learning pass time budget exhausted; budgetStop=true`;
 	}
 	if (
 		error instanceof Error &&
@@ -298,6 +297,7 @@ export async function bridgeObservations(
 
 	let bridged = 0;
 	let apiDeduplicated = 0;
+	let budgetStopped = 0;
 	const bridgedObservations: Observation[] = [];
 	for (const [i, result] of results.entries()) {
 		if (result.status === "fulfilled") {
@@ -306,12 +306,20 @@ export async function bridgeObservations(
 			const { obs } = selected[i]!;
 			bridgedObservations.push(obs);
 			await dedup.add(observationHash(obs));
+		} else if (isBudgetStop(result.reason, learningBudgetSignal)) {
+			// Expected when the stage deadline passes; the stage records it.
+			budgetStopped++;
 		} else {
 			logger.error(
-				`[brain-bridge] observation write error: ${describeLearnFailure(result.reason, learningBudgetSignal)}`,
+				`[brain-bridge] observation write error: ${describeLearnFailure(result.reason)}`,
 				result.reason,
 			);
 		}
+	}
+	if (budgetStopped > 0) {
+		logger.log(
+			`[brain-bridge] ${budgetStopped}/${selected.length} observation writes stopped at the bridge stage deadline`,
+		);
 	}
 
 	if (bridged > 0) {
@@ -367,6 +375,7 @@ interface BridgeEntitiesArgs {
 async function bridgeEntities(args: BridgeEntitiesArgs): Promise<number> {
 	const { bridgedObservations, platform, dedup, learningBudgetSignal, logger } =
 		args;
+	if (learningBudgetSignal?.aborted) return 0;
 	const withEntities = bridgedObservations.filter(
 		(o) => o.entities && o.entities.length > 0,
 	);
@@ -471,8 +480,9 @@ async function bridgeEntities(args: BridgeEntitiesArgs): Promise<number> {
 			await dedup.add(entityHash(entity.type, entity.name));
 		} else {
 			failed++;
+			if (isBudgetStop(result.reason, learningBudgetSignal)) continue;
 			logger.error(
-				`[brain-bridge] entity write error: ${describeLearnFailure(result.reason, learningBudgetSignal)}`,
+				`[brain-bridge] entity write error: ${describeLearnFailure(result.reason)}`,
 				result.reason,
 			);
 		}

@@ -36,7 +36,7 @@ function makeDedupStore(): DedupStore {
 }
 
 describe("bridgeObservations", () => {
-	it("puts safe causes and budget flags in the log line for failed writes", async () => {
+	it("logs safe causes for failed writes and quietly stops at the stage deadline", async () => {
 		const budget = new AbortController();
 		const deadline = new Error("onBridgeTurn timed out (25s)");
 		const rejected = new RpcCallError(
@@ -56,9 +56,9 @@ describe("bridgeObservations", () => {
 				budget.abort(deadline);
 				throw deadline;
 			})
-			.mockResolvedValueOnce({})
-			.mockRejectedValueOnce(new TypeError("private entity error"));
+			.mockResolvedValueOnce({});
 		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+		const log = vi.spyOn(console, "log").mockImplementation(() => {});
 
 		try {
 			const bridged = await bridgeObservations({
@@ -81,12 +81,17 @@ describe("bridgeObservations", () => {
 			expect(error.mock.calls.map(([line]) => line)).toEqual([
 				"[brain-bridge] observation write error: RpcCallError: memory learn RPC returned HTTP 403 (Forbidden); budgetStop=false",
 				"[brain-bridge] observation write error: Error: memory learn RPC timed out; budgetStop=true",
-				"[brain-bridge] observation write error: Error: learning pass time budget exhausted; budgetStop=true",
-				"[brain-bridge] entity write error: TypeError: memory learn failed without a log-safe detail; budgetStop=false",
 			]);
+			// A write stopped by the stage deadline is expected, not an error,
+			// and no entity write starts after the deadline.
+			expect(log.mock.calls.map(([line]) => line)).toContain(
+				"[brain-bridge] 1/4 observation writes stopped at the bridge stage deadline",
+			);
+			expect(memoryLearn).toHaveBeenCalledTimes(4);
 			expect(JSON.stringify(error.mock.calls)).not.toContain("private");
 		} finally {
 			error.mockRestore();
+			log.mockRestore();
 		}
 	});
 

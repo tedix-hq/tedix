@@ -252,37 +252,35 @@ export async function runBridgeTurnInner(
 		}
 		telemetry.reflector.outputObservations = bridgeObservationsSet.length;
 
-		signal.throwIfAborted();
-		// Essential path: the canonical fact write runs first, under the
-		// pass's own signal, before any optional projection starts.
-		const bridgeStarted = performance.now();
-		let bridgeStatus: "completed" | "failed" = "failed";
-		let bridged: number;
-		try {
-			bridged = await bridgeObservations({
-				observations: bridgeObservationsSet,
-				minPriority: "medium",
-				platform,
-				dedup: this.getDedupStore(),
-				learningBudgetSignal: signal,
-				currentTask: parsed.currentTasks?.[0],
-				sourceEvidence: buildMemorySourceEvidence(
-					observerUser,
-					payload.assistant,
-					payload.executionEvidence,
-				),
-				onMetrics: (metrics) => {
-					telemetry.bridge = metrics;
-				},
-			});
-			bridgeStatus = "completed";
-		} finally {
-			telemetry.stages.bridge = {
-				status: bridgeStatus,
-				durationMs: Math.round(performance.now() - bridgeStarted),
-				budgetMs: Math.max(0, Math.round(deadlineAt - bridgeStarted)),
-			};
-		}
+		// Essential path: the canonical fact write runs first, before any
+		// optional projection starts. It gets the pass's remaining time up to
+		// the stage deadline, so slow writes stop as a `timed_out` bridge stage
+		// instead of running into the outer cap and failing the whole pass.
+		const stageContext = {
+			signal,
+			deadlineAt,
+			strict: Boolean(this.runtimeAdmission()),
+			telemetry,
+		};
+		const bridged =
+			(await runLearningStage(stageContext, "bridge", (stageSignal) =>
+				bridgeObservations({
+					observations: bridgeObservationsSet,
+					minPriority: "medium",
+					platform: platformFor(stageSignal),
+					dedup: this.getDedupStore(),
+					learningBudgetSignal: stageSignal,
+					currentTask: parsed.currentTasks?.[0],
+					sourceEvidence: buildMemorySourceEvidence(
+						observerUser,
+						payload.assistant,
+						payload.executionEvidence,
+					),
+					onMetrics: (metrics) => {
+						telemetry.bridge = metrics;
+					},
+				}),
+			)) ?? 0;
 		console.log(
 			`[isolate-brain-bridge] observerModel=${observerDeployment} observed=${parsed.observations.length} bridgeInput=${bridgeObservationsSet.length} bridged=${bridged} tedi=${this.state.slug}`,
 		);
@@ -293,12 +291,6 @@ export async function runBridgeTurnInner(
 		// pass's 25s cap. Rationale, crystallizer, task promotion and the
 		// turn-summary artifact are independent and run in parallel; the trace
 		// bundle needs their ids and runs after them, in time they leave free.
-		const stageContext = {
-			signal,
-			deadlineAt,
-			strict: Boolean(this.runtimeAdmission()),
-			telemetry,
-		};
 		const parallelStageContext = {
 			...stageContext,
 			deadlineAt: deadlineAt - TRACE_BUNDLE_RESERVE_MS,
