@@ -22,7 +22,7 @@ export function createSkillWorkflowScheduleListProcedures() {
 				summary: "List manifest-owned skill workflow schedules",
 			})
 			.input(
-				z.object({
+				z.strictObject({
 					skillId: z.string().optional(),
 					slug: z.string().optional(),
 					tediId: z.string().optional(),

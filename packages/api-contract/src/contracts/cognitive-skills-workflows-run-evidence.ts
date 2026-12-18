@@ -78,7 +78,7 @@ export function createSkillWorkflowRunEvidenceProcedures() {
 				summary: "List durable step, retry, rollback, sleep, and wait records",
 			})
 			.input(
-				z.object({
+				z.strictObject({
 					runId: z.string(),
 					tediId: z.string().optional(),
 					name: z.string().optional(),
@@ -105,7 +105,7 @@ export function createSkillWorkflowRunEvidenceProcedures() {
 				summary: "List MCP tool-call receipts recorded by workflow steps",
 			})
 			.input(
-				z.object({
+				z.strictObject({
 					runId: z.string(),
 					tediId: z.string().optional(),
 					stepName: z.string().optional(),
@@ -134,7 +134,7 @@ export function createSkillWorkflowRunEvidenceProcedures() {
 					"Requires skillId or slug. tediId optionally narrows the executed-run sample and is injected by a tedi-prefixed MCP namespace.",
 			})
 			.input(
-				z.object({
+				z.strictObject({
 					skillId: z
 						.string()
 						.optional()
@@ -350,7 +350,7 @@ export function createSkillWorkflowRunArtifactProcedures() {
 				},
 			})
 			.input(
-				z.object({
+				z.strictObject({
 					runId: z.string(),
 					tediId: z.string().optional(),
 					skillId: z

@@ -316,7 +316,7 @@ export const skillsContract = cognitiveRouter("skills").router({
 			mcp: { scope: "mcp:skills.read" },
 		})
 		.input(
-			z.object({
+			z.strictObject({
 				appIds: z.array(z.string()).min(1).max(200),
 				tediId: z
 					.string()

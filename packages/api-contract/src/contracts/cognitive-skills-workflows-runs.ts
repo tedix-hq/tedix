@@ -261,7 +261,7 @@ export function createSkillWorkflowRunHistoryProcedures() {
 					"Returns exact run/tedi/epoch identity and an epoch-bound restartId after reconciling each bounded candidate with the workflow engine. This is the safe retry inbox; clients must not infer retry eligibility from generic history.",
 			})
 			.input(
-				z.object({
+				z.strictObject({
 					limit: z.number().int().min(1).max(50).optional().default(20),
 				}),
 			)

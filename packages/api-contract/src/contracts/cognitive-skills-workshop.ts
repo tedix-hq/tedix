@@ -325,7 +325,7 @@ export function createSkillWorkshopProcedures() {
 					"List tedi-scoped skills that are eligible for org-library promotion review.",
 			})
 			.input(
-				z.object({
+				z.strictObject({
 					tediId: z
 						.string()
 						.optional()
