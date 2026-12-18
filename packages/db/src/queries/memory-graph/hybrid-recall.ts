@@ -345,22 +345,35 @@ export async function lexicalRecall(
 						) AS entity_pool(id, name_vector, name)`,
 					),
 			);
+			// Walk names best first so the LIMIT stops after the first few. Over
+			// the unordered CTE, Postgres read the resolutions of all 128 names
+			// and sorted them: about 6,800 of the 8,200 buffers an empty search
+			// with common words read (19 Dec 2026). The ordered subquery keeps
+			// its sort, and an incremental sort orders each name's mentions.
+			const entitiesByRank = db
+				.select({
+					entityId: rankedEntities.entityId,
+					rank: rankedEntities.rank,
+				})
+				.from(rankedEntities)
+				.orderBy(desc(rankedEntities.rank), rankedEntities.entityId)
+				.as("entities_by_rank");
 			const rankedMentions = db
 				.select({
 					mentionId: sql<string>`entity_resolutions.mention_id`.as(
 						"mention_id",
 					),
 				})
-				.from(rankedEntities)
+				.from(entitiesByRank)
 				.crossJoin(sql`LATERAL (
 					SELECT r.mention_id FROM memory_entity_resolutions r
-					WHERE r.organization_id = ${organizationId} AND r.entity_id = ${rankedEntities.entityId}
+					WHERE r.organization_id = ${organizationId} AND r.entity_id = ${entitiesByRank.entityId}
 					AND r.status = 'active' AND r.valid_to IS NULL
 					ORDER BY r.mention_id LIMIT ${LEXICAL_RECALL_ARM_CANDIDATES}
 				) AS entity_resolutions`)
 				.orderBy(
-					desc(rankedEntities.rank),
-					rankedEntities.entityId,
+					desc(entitiesByRank.rank),
+					entitiesByRank.entityId,
 					sql`entity_resolutions.mention_id`,
 				)
 				.limit(LEXICAL_RECALL_ARM_CANDIDATES)
