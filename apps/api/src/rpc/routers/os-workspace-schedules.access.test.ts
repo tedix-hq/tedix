@@ -662,6 +662,39 @@ describe("run a linked skill now", () => {
 		]);
 	});
 
+	it("starts a linked skill whose resource sorts 201st", async () => {
+		const env = createEnv();
+		const { workspaceId } = await seed(env);
+		const db = createDbClient(env.DB);
+		const now = new Date().toISOString();
+		// These files and the seeded Gmail mailbox sort before "Inbox actions".
+		for (let i = 0; i < 199; i++) {
+			await db.insert(osWorkspaceResources).values({
+				id: crypto.randomUUID(),
+				organizationId: "org-1",
+				workspaceId,
+				providerId: "tedix",
+				connectionScope: "tenant",
+				resourceType: "file",
+				providerResourceId: `file-${i}`,
+				name: `File ${i}`,
+				createdByKind: "user",
+				createdById: OWNER,
+				createdAt: now,
+				updatedAt: now,
+			});
+		}
+
+		await expect(
+			member(env, OWNER).schedules.runNow(press(workspaceId)),
+		).resolves.toEqual({ status: "started", runId: "run-1" });
+		expect(mocks.runtime).toHaveBeenCalledWith(
+			expect.anything(),
+			"/run",
+			expect.objectContaining({ skillId: ACTIONS }),
+		);
+	});
+
 	it("files work without any personal access, and refuses an unlinked skill", async () => {
 		const env = createEnv();
 		const { workspaceId } = await seed(env);

@@ -65,20 +65,17 @@ export const runNow = authorOs.schedules.runNow.handler(
 				ErrorCodes.FORBIDDEN,
 				"Only a signed-in person can run a Workspace skill now",
 			);
-		const resources = await listOsWorkspaceResources(coreQueryDb(context.env), {
+		const db = coreQueryDb(context.env);
+		const linked = await findOsWorkspaceTenantResource(db, {
 			organizationId,
 			workspaceId: workspace.id,
-			status: "active",
-			limit: 200,
+			...WORKSPACE_SKILL_RESOURCE,
+			providerResourceId: input.skillId,
 		});
-		const linked = resources.some(
-			(row) =>
-				isWorkspaceSkillResource(row) &&
-				row.providerResourceId === input.skillId,
-		);
-		const skill = linked
-			? await getSkillEntry(context.db, input.skillId, organizationId)
-			: undefined;
+		const skill =
+			linked?.status === "active"
+				? await getSkillEntry(context.db, input.skillId, organizationId)
+				: undefined;
 		if (!skill?.tediId)
 			throw createError(
 				ErrorCodes.NOT_FOUND,
@@ -105,7 +102,14 @@ export const runNow = authorOs.schedules.runNow.handler(
 			if (LEVEL_RANK[level] < LEVEL_RANK[input.needs]) {
 				const need = await personalAccessNeed(context, organizationId, skill);
 				const account = need
-					? resources.find(
+					? (
+							await listOsWorkspaceResources(db, {
+								organizationId,
+								workspaceId: workspace.id,
+								status: "active",
+								limit: 200,
+							})
+						).find(
 							(row) =>
 								row.connectionScope === "user" &&
 								row.personalOwnerUserId === caller &&
