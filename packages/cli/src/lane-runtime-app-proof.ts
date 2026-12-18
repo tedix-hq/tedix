@@ -1,7 +1,7 @@
 import * as z from "zod";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
-import { boardErrorFromValue } from "./work-native";
+import { boardErrorFromValue } from "./work-native-errors";
 
 export const RuntimeAppArtifactSchema = z.strictObject({
 	workspaceId: z.uuid(),

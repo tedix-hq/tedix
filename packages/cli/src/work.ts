@@ -34,7 +34,7 @@ import type {
 import { workRun } from "./work-run";
 import { workUsage } from "./work-usage";
 import { workRules } from "./work-rules";
-import { nativeCommands } from "./work-native";
+import { nativeCommands } from "./work-native-catalog";
 import {
 	workActivity,
 	workVerification,

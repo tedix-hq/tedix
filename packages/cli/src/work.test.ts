@@ -21,7 +21,7 @@ import { createRunStepLog } from "./lane-steps";
 import { parseOptions } from "./options";
 import type { WorkAttemptKey, WorkAttemptStore } from "./work-attempt-store";
 import { WORK_EXIT_FAIL } from "./work-identity";
-import { WORK_NATIVE_ENDPOINTS } from "./work-native";
+import { WORK_NATIVE_ENDPOINTS } from "./work-native-endpoints";
 import { runWork, type WorkContext, type WorkOptions } from "./work";
 import * as workError from "./work-error";
 import { contextBriefJson, fail } from "./work-render";

@@ -2,7 +2,7 @@ import * as z from "zod";
 import { laneCommand } from "./lane-command";
 import { WorkFactoryProjectionCursorSchema } from "@tedix/api-contract/schemas/work-factory-projections";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { boardErrorFromValue } from "./work-native";
+import { boardErrorFromValue } from "./work-native-errors";
 
 export const LocalBranchArtifactSchema = z.strictObject({
 	branch: z

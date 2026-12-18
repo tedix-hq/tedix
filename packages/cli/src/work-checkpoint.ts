@@ -5,7 +5,8 @@ import { resolveAgentContext } from "./agent-context";
 import { parseObjectArgument } from "./option-values";
 import type { WorkContext } from "./work";
 import { isUuid } from "./work-identity";
-import { boardCall, nativeBootstrap } from "./work-native";
+import { boardCall } from "./work-native";
+import { nativeBootstrap } from "./work-native-catalog";
 import { fail, ok } from "./work-render";
 
 /** Explicit safe-point read; retrieval never acknowledges a guardian request. */

@@ -16,7 +16,8 @@ import {
 } from "./lane-steps";
 import { isAttemptRefusal } from "./lease-renewer";
 import { isHeartbeatCredentialRejected } from "./work-run-control";
-import { boardCall, nativeCommands } from "./work-native";
+import { boardCall } from "./work-native";
+import { nativeCommands } from "./work-native-catalog";
 import type { NativeToolContext } from "./work";
 
 interface LeaseReceipt {
