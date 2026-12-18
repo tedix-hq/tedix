@@ -37,15 +37,11 @@ export async function demoteActiveHarnessVersions(
 	db: DbClient,
 	tediId: string,
 ): Promise<void> {
+	const table = coreTable(db, harnessVersions);
 	await db
-		.update(harnessVersions)
+		.update(table)
 		.set({ promotionStatus: "promoted" })
-		.where(
-			and(
-				eq(harnessVersions.tediId, tediId),
-				eq(harnessVersions.promotionStatus, "active"),
-			),
-		);
+		.where(and(eq(table.tediId, tediId), eq(table.promotionStatus, "active")));
 }
 
 // ============================================================================
@@ -60,16 +56,12 @@ export async function getActiveHarnessVersion(
 	db: DbClient,
 	tediId: string,
 ): Promise<HarnessVersionRow | null> {
+	const table = coreTable(db, harnessVersions);
 	const rows = await db
 		.select()
-		.from(harnessVersions)
-		.where(
-			and(
-				eq(harnessVersions.tediId, tediId),
-				eq(harnessVersions.promotionStatus, "active"),
-			),
-		)
-		.orderBy(desc(harnessVersions.createdAt))
+		.from(table)
+		.where(and(eq(table.tediId, tediId), eq(table.promotionStatus, "active")))
+		.orderBy(desc(table.createdAt))
 		.limit(1);
 	return rows[0] ?? null;
 }
@@ -97,20 +89,19 @@ export async function listHarnessVersions(
 	db: DbClient,
 	options: ListHarnessVersionsOptions,
 ): Promise<HarnessVersionRow[]> {
-	const conditions = [eq(harnessVersions.tediId, options.tediId)];
+	const table = coreTable(db, harnessVersions);
+	const conditions = [eq(table.tediId, options.tediId)];
 	if (options.promotionStatus) {
-		conditions.push(
-			eq(harnessVersions.promotionStatus, options.promotionStatus),
-		);
+		conditions.push(eq(table.promotionStatus, options.promotionStatus));
 	}
 	if (options.runtimeKind) {
-		conditions.push(eq(harnessVersions.runtimeKind, options.runtimeKind));
+		conditions.push(eq(table.runtimeKind, options.runtimeKind));
 	}
 	const rows = await db
 		.select()
-		.from(harnessVersions)
+		.from(table)
 		.where(and(...conditions))
-		.orderBy(desc(harnessVersions.createdAt))
+		.orderBy(desc(table.createdAt))
 		.limit(options.limit ?? 50);
 	return rows;
 }
@@ -128,8 +119,9 @@ export async function recordHarnessVersion(
 	db: DbClient,
 	version: HarnessVersion,
 ): Promise<void> {
+	const table = coreTable(db, harnessVersions);
 	await db
-		.insert(harnessVersions)
+		.insert(table)
 		.values({
 			id: version.id,
 			tediId: version.tediId,
@@ -147,5 +139,5 @@ export async function recordHarnessVersion(
 				null,
 			createdAt: version.createdAt,
 		})
-		.onConflictDoNothing({ target: harnessVersions.id });
+		.onConflictDoNothing({ target: table.id });
 }
