@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { DocsChange } from "@tedix/api-contract/contracts/docs";
+import { useId, useState } from "react";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { LoadError } from "@/components/kumo/alert";
@@ -13,6 +14,7 @@ import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
+import { formatCount, useOsFormattingPreferences } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
 import { absoluteTime, normalizeD1Timestamp } from "@/lib/time";
 import {
@@ -35,35 +37,62 @@ const STATUS_LABELS: Record<
 	rejected: { label: "Preview failed", variant: "error" },
 };
 
+const DIFF_LINE_LIMIT = 2_000;
+
 function DiffText({ diff }: { diff: string }) {
+	const [showAll, setShowAll] = useState(false);
+	const diffId = useId();
+	useOsFormattingPreferences();
 	if (!diff.trim())
 		return (
 			<Text role="body" tone="secondary">
 				This change has no differences.
 			</Text>
 		);
+	const lines = diff.split("\n");
+	if (diff.endsWith("\n")) lines.pop();
+	const visibleLines = showAll ? lines : lines.slice(0, DIFF_LINE_LIMIT);
+
 	return (
-		<pre
-			className="max-h-96 overflow-auto rounded-md border border-kumo-hairline p-3 type-tedix-caption"
-			aria-label="Proposed changes diff"
-		>
-			{diff.split("\n").map((line, index) => (
-				<div
-					key={index}
-					className={
-						line.startsWith("+") && !line.startsWith("+++")
-							? "bg-kumo-success-tint"
-							: line.startsWith("-") && !line.startsWith("---")
-								? "bg-kumo-danger-tint"
-								: line.startsWith("@@")
-									? "text-kumo-subtle"
-									: undefined
-					}
+		<>
+			{lines.length > DIFF_LINE_LIMIT ? (
+				<Button
+					type="button"
+					size="sm"
+					variant="outline"
+					className="mb-2"
+					aria-controls={diffId}
+					aria-expanded={showAll}
+					onClick={() => setShowAll((expanded) => !expanded)}
 				>
-					{line || " "}
-				</div>
-			))}
-		</pre>
+					{showAll
+						? "Show fewer lines"
+						: `Show all ${formatCount(lines.length)} lines`}
+				</Button>
+			) : null}
+			<pre
+				id={diffId}
+				className="max-h-96 overflow-auto rounded-md border border-kumo-hairline p-3 type-tedix-caption"
+				aria-label="Proposed changes diff"
+			>
+				{visibleLines.map((line, index) => (
+					<span
+						key={index}
+						className={`block ${
+							line.startsWith("+") && !line.startsWith("+++")
+								? "bg-kumo-success-tint"
+								: line.startsWith("-") && !line.startsWith("---")
+									? "bg-kumo-danger-tint"
+									: line.startsWith("@@")
+										? "text-kumo-subtle"
+										: ""
+						}`}
+					>
+						{line || " "}
+					</span>
+				))}
+			</pre>
+		</>
 	);
 }
 

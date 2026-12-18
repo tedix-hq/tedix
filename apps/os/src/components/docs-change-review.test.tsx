@@ -3,16 +3,15 @@ import type { DocsChange } from "@tedix/api-contract/contracts/docs";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { docsChangeDiffQueryOptions } from "@/lib/query-options/sites";
 import { DocsChangeReview } from "./docs-change-review";
 
 const { getPreviewLink, showError } = vi.hoisted(() => ({
 	getPreviewLink: vi.fn(),
 	showError: vi.fn(),
 }));
-vi.mock("@/lib/api", () => ({ osApi: { docs: { getPreviewLink } } }));
-vi.mock("@/lib/query-options/sites", () => ({
-	docsChangeDiffQueryOptions: vi.fn(),
-	docsSiteWorkspaceQueryOptions: vi.fn(),
+vi.mock("@/lib/api", () => ({
+	osApi: { docs: { getPreviewLink, getDiff: vi.fn() } },
 }));
 vi.mock("@/components/kumo/toast", () => ({ toast: { error: showError } }));
 
@@ -109,6 +108,65 @@ it.each(["success", "failure"])(
 			client.clear();
 			host.remove();
 			open.mockRestore();
+			vi.unstubAllGlobals();
+		}
+	},
+);
+
+it.each([2_000, 50_000])(
+	"opens a %i-line docs diff with at most 2,000 rows",
+	async (lineCount) => {
+		vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+		const host = document.createElement("div");
+		document.body.append(host);
+		const root = createRoot(host);
+		const client = new QueryClient({
+			defaultOptions: { queries: { staleTime: Infinity } },
+		});
+		client.setQueryData(docsChangeDiffQueryOptions(change.id).queryKey, {
+			change,
+			diff: `${Array.from({ length: lineCount }, (_, i) => `+Line ${i + 1}`).join("\n")}\n`,
+		});
+		const button = (label: string) =>
+			[...host.querySelectorAll("button")].find((b) => b.textContent === label);
+
+		try {
+			await act(async () =>
+				root.render(
+					<QueryClientProvider client={client}>
+						<DocsChangeReview
+							siteId={change.siteId}
+							changes={[change]}
+							canBuild={false}
+							canCommit={false}
+						/>
+					</QueryClientProvider>,
+				),
+			);
+			await act(async () => button("Show diff")!.click());
+			const diff = host.querySelector(
+				'pre[aria-label="Proposed changes diff"]',
+			);
+			expect(diff?.childElementCount).toBe(2_000);
+			expect(diff?.lastElementChild?.textContent).toBe("+Line 2000");
+
+			if (lineCount === 2_000) {
+				expect(host.querySelector("pre")?.id).toBeTruthy();
+				expect(
+					host.querySelector(`button[aria-controls="${diff?.id}"]`),
+				).toBeNull();
+				return;
+			}
+			await act(async () => button("Show all 50,000 lines")!.click());
+			expect(diff?.childElementCount).toBe(50_000);
+			expect(diff?.lastElementChild?.textContent).toBe("+Line 50000");
+
+			await act(async () => button("Show fewer lines")!.click());
+			expect(diff?.childElementCount).toBe(2_000);
+		} finally {
+			await act(async () => root.unmount());
+			client.clear();
+			host.remove();
 			vi.unstubAllGlobals();
 		}
 	},
