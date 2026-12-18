@@ -214,7 +214,7 @@ export type CostProvenanceBucket = z.infer<typeof CostProvenanceBucketSchema>;
 
 /**
  * The gateway-cost ingestion cron interval, in minutes — the every-15-minutes
- * schedule in `apps/api/src/jobs/scheduled-dispatch.ts` that runs
+ * schedule in `apps/api/src/jobs/scheduled-quarter-hour.ts` that runs
  * `runBillingAndGatewayCostTick`. Work newer than this has not had a chance to
  * be ingested, so the tail of any window is PENDING, not empty.
  */
