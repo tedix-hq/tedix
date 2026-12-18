@@ -911,6 +911,20 @@ seconds. Never write the address, the link or a code into a comment, file,
 commit or chat. Use only the test account, never a person's own account. If
 the sign-in asks for consent or MFA, that step stays with a person.
 
+A runner passes `TEDIX_TEST_SIGNIN_EMAIL` only to Check lanes, the
+independent checks of another Work. Other lanes never inherit it. The runner
+reads it from its own environment or, on a Mac, from a Keychain item with the
+same name. Whoever looks after the runner Mac adds that item once in a
+terminal; the command asks for the address, so it never appears in a file,
+Work or chat:
+
+```bash
+security add-generic-password -a "$USER" -s TEDIX_TEST_SIGNIN_EMAIL -w
+```
+
+The runner reads the item when each Check lane starts. A lane without it
+reports the missing address instead of signing in.
+
 Then open `/inbox` and confirm the notice list or its empty state loads, and
 open `/work?tab=needs-you&type=decisions` and confirm the Decisions list or its
 empty state loads. Leave notices and decisions unchanged. Record the

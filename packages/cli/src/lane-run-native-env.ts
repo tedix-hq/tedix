@@ -86,6 +86,7 @@ export function nativeLaneEnv({
 		TEDIX_LANE_TELEMETRY_PATH: receipt,
 		TEDIX_LANE_RATE_SCOPE: rateScope ?? "",
 		...(deps.admitted ? deps.providerEnv : undefined),
+		...(deps.admitted ? deps.checkEnv : undefined),
 	};
 }
 

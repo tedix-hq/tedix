@@ -24,6 +24,7 @@ import { beginFileLock } from "./local-file-lock";
 import { parseServeOptions } from "./lane-serve-options";
 import { installLaneService } from "./lane-service";
 import { laneChildEnv } from "./lane-child-env";
+import { checkLaneTestSignInEnv } from "./lane-test-signin";
 import { buildStatusReport, renderStatusReport } from "./status";
 import {
 	laneProcessIdentity,
@@ -712,6 +713,34 @@ test("keeps the selected organization and workspace when dropping inherited iden
 			...env,
 			CODEX_THREAD_ID: "parent",
 			TEDIX_EXTERNAL_AGENT: "parent",
+			TEDIX_TEST_SIGNIN_EMAIL: "check@example.test",
 		}),
 	).toEqual(env);
+});
+
+test("only an admitted Check lane gets the test sign-in address", () => {
+	const check = { metadata: { reviewStep: "check" } };
+	const keychain = () => "keychain@example.test";
+	expect(
+		checkLaneTestSignInEnv({ metadata: {} }, {}, keychain),
+	).toBeUndefined();
+	expect(
+		checkLaneTestSignInEnv({ metadata: { reviewStep: "fix" } }, {}, keychain),
+	).toBeUndefined();
+	expect(checkLaneTestSignInEnv(check, {}, keychain)).toEqual({
+		TEDIX_TEST_SIGNIN_EMAIL: "keychain@example.test",
+	});
+	expect(
+		checkLaneTestSignInEnv(
+			check,
+			{ TEDIX_TEST_SIGNIN_EMAIL: " env@example.test " },
+			() => {
+				throw new Error("Keychain must not be read for an environment value");
+			},
+		),
+	).toEqual({ TEDIX_TEST_SIGNIN_EMAIL: "env@example.test" });
+	expect(
+		checkLaneTestSignInEnv(check, {}, () => "not an address"),
+	).toBeUndefined();
+	expect(checkLaneTestSignInEnv(check, {}, () => undefined)).toBeUndefined();
 });

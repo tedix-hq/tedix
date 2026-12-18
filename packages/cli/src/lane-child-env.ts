@@ -1,3 +1,4 @@
+import { TEST_SIGNIN_ENV } from "./lane-test-signin";
 import { AGENT_IDENTITY_ENV } from "./shared";
 
 export function laneChildEnv(env = process.env): NodeJS.ProcessEnv {
@@ -19,6 +20,8 @@ export function laneChildEnv(env = process.env): NodeJS.ProcessEnv {
 		"TEDIX_DEVIN_LANE_ROOT",
 		"TEDIX_DEVIN_HEADLESS",
 		"TEDIX_LANE_AGENT_STORE",
+		// Only a Check lane gets it, through checkLaneTestSignInEnv.
+		TEST_SIGNIN_ENV,
 	])
 		delete child[key];
 	return child;

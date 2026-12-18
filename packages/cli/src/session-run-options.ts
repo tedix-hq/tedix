@@ -31,6 +31,8 @@ export interface SessionRunDeps {
 	admitted?: boolean;
 	/** Temporary own-key credentials for this Attempt's agent; kept in memory. */
 	providerEnv?: NodeJS.ProcessEnv;
+	/** The test sign-in address for an admitted Check lane; kept in memory. */
+	checkEnv?: NodeJS.ProcessEnv;
 	agentIdentity?: { session: string; principal: string };
 	configured?: {
 		storeDir: string;
