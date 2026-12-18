@@ -121,6 +121,40 @@ function fixture() {
 	};
 }
 describe("embedded capability boundary", () => {
+	it("rejects malformed milestone batches before forwarding them", async () => {
+		const f = fixture();
+		const session = new EmbeddedSession(f.adapter, "valid", f.authority);
+		const event = {
+			eventId: "11111111-1111-4111-8111-111111111111",
+			milestone: "failed",
+			durationMs: 1,
+			phase: "submit",
+			errorCode: "timeout",
+		} as const;
+		const batch = {
+			conversationId: "conversation-1",
+			clientRequestId: "request-1",
+			events: [event],
+		};
+		for (const field of ["eventId", "phase", "errorCode"] as const) {
+			const invalid = {
+				...batch,
+				events: [{ ...event, [field]: [event[field]] }],
+			};
+			await expect(session.metrics(invalid)).rejects.toThrow(
+				"Invalid client milestone event",
+			);
+		}
+		const extraKey = { ...batch, unexpected: true };
+		await expect(session.metrics(extraKey)).rejects.toThrow(
+			"Invalid client milestone batch",
+		);
+		expect(f.calls).toHaveLength(0);
+
+		await session.metrics(batch);
+		expect(f.calls).toHaveLength(1);
+	});
+
 	it("rejects transcript reads after the tenant changes", async () => {
 		const f = fixture();
 		const session = new EmbeddedSession(f.adapter, "valid", { ...f.authority });

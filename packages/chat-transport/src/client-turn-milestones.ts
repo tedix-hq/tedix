@@ -50,7 +50,10 @@ export function validateClientTurnMilestoneBatch(
 		!ID.test(input.clientRequestId) ||
 		!Array.isArray(input.events) ||
 		input.events.length < 1 ||
-		input.events.length > 20
+		input.events.length > 20 ||
+		Object.keys(input).some(
+			(key) => !["conversationId", "clientRequestId", "events"].includes(key),
+		)
 	) {
 		throw new Error("Invalid client milestone batch");
 	}
@@ -60,14 +63,18 @@ export function validateClientTurnMilestoneBatch(
 			!event ||
 			typeof event !== "object" ||
 			Array.isArray(event) ||
+			typeof event.eventId !== "string" ||
 			!EVENT_ID.test(event.eventId) ||
 			seen.has(event.eventId) ||
 			!CLIENT_TURN_MILESTONES.includes(event.milestone) ||
 			!Number.isInteger(event.durationMs) ||
 			event.durationMs < 0 ||
 			event.durationMs > 300_000 ||
-			(event.phase !== undefined && !BOUNDED_CODE.test(event.phase)) ||
-			(event.errorCode !== undefined && !BOUNDED_CODE.test(event.errorCode)) ||
+			(event.phase !== undefined &&
+				(typeof event.phase !== "string" || !BOUNDED_CODE.test(event.phase))) ||
+			(event.errorCode !== undefined &&
+				(typeof event.errorCode !== "string" ||
+					!BOUNDED_CODE.test(event.errorCode))) ||
 			(event.outcome !== undefined &&
 				!(["succeeded", "failed", "cancelled"] as const).includes(
 					event.outcome,
