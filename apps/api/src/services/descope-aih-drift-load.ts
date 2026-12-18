@@ -8,15 +8,15 @@ import { queryTediRelations } from "@tedix/auth/fga";
 import type { DbClient } from "@tedix/db/client";
 import { listConnectionProviders } from "@tedix/db/queries/connection-providers";
 import { loadDescopeAihD1SnapshotRows } from "@tedix/db/queries/descope-aih-drift";
+import { buildDescopeAihDriftReport } from "./descope-aih-drift";
 import {
-	buildDescopeAihDriftReport,
 	normalizeMcpConfig,
 	stringOrNull,
 	type DescopeAihDriftSnapshot,
 	type DescopeClient,
 	type DescopeFgaRelation,
 	type DescopeOutboundApp,
-} from "./descope-aih-drift";
+} from "./descope-aih-drift-snapshot";
 
 type DescopeManagementEnv = {
 	DESCOPE_PROJECT_ID: string;
