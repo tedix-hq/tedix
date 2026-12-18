@@ -5,6 +5,7 @@ import { Button } from "@/components/kumo/button";
 import { Textarea } from "@/components/kumo/textarea";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 
 function useRuleRefresh() {
@@ -24,9 +25,12 @@ export function MemoryRuleWriter() {
 	const [text, setText] = useState("");
 	const create = useMutation({
 		...osQuery.rules.create.mutationOptions(),
-		onError: () =>
+		onError: (error) =>
 			toast.error("Could not save the rule", {
-				description: "Check your connection and try again.",
+				description: errorMessage(
+					error,
+					"Check your connection and try again.",
+				),
 			}),
 		onSuccess: async (rule) => {
 			setText("");
@@ -80,10 +84,12 @@ export function MemoryRuleActions({ rule }: { rule: Rule }) {
 	const [text, setText] = useState(rule.text);
 	const [editing, setEditing] = useState(false);
 	const options = {
-		onError: () =>
+		onError: (error: unknown) =>
 			toast.error("Could not change the rule", {
-				description:
+				description: errorMessage(
+					error,
 					"It may have changed, or approving needs an owner or admin. The list was reloaded.",
+				),
 			}),
 		onSettled: () => refresh(),
 	};
