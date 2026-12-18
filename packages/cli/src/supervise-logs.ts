@@ -59,9 +59,9 @@ function readRange(path: string, start: number, end: number): string {
 }
 
 /** The last `count` lines of a file, reading only its end. */
-export function tailLines(path: string, count: number): string {
+export function tailLines(path: string, count: number, end?: number): string {
 	if (count === 0) return "";
-	const size = statSync(path).size;
+	const size = end ?? statSync(path).size;
 	let start = size;
 	let text = "";
 	const chunk = 64 * 1024;
@@ -96,11 +96,11 @@ export async function runLogs(
 	let offset = 0;
 	let identity = "";
 	if (existsSync(path)) {
-		const out = tailLines(path, options.lines);
-		if (out) deps.write(`${out}\n`);
 		const stat = statSync(path);
 		offset = stat.size;
 		identity = `${stat.dev}:${stat.ino}`;
+		const out = tailLines(path, options.lines, offset);
+		if (out) deps.write(`${out}\n`);
 	} else {
 		deps.error(
 			`No log at ${path} yet.${options.follow ? " Waiting for it to appear." : ""}`,
