@@ -25,10 +25,45 @@ describe("splitAuditMetadata", () => {
 			executionId: "exec-1",
 			durationMs: 12,
 			nothing: null,
-			bodyKey: KEY,
-			bodyBytes: new TextEncoder().encode(split.body ?? "").byteLength,
-			bodyKeys: ["result", "arguments"],
+			_auditBody: {
+				bodyKey: KEY,
+				bodyBytes: new TextEncoder().encode(split.body ?? "").byteLength,
+				bodyKeys: ["result", "arguments"],
+			},
 		});
+	});
+
+	it("bounds the whole inline row when 1,000 short scalars spill", () => {
+		const metadata = Object.fromEntries(
+			Array.from({ length: 1_000 }, (_, index) => [`鍵"\n${index}`, "é"]),
+		);
+		const { inline, body } = splitAuditMetadata(metadata, KEY);
+
+		expect(
+			new TextEncoder().encode(JSON.stringify(inline)).byteLength,
+		).toBeLessThanOrEqual(AUDIT_METADATA_INLINE_BYTES);
+		expect(inline['鍵"\n0']).toBe("é");
+		expect(inline['鍵"\n999']).toBeUndefined();
+		expect(body).toBe(JSON.stringify(metadata));
+	});
+
+	it("preserves caller fields with pointer names", () => {
+		const metadata = {
+			bodyKey: "caller key",
+			bodyBytes: 42,
+			bodyKeys: "caller keys",
+			_auditBody: "caller namespace",
+			result: "x".repeat(AUDIT_METADATA_INLINE_BYTES),
+		};
+		const { inline, body } = splitAuditMetadata(metadata, KEY);
+
+		expect(inline).toMatchObject({
+			bodyKey: metadata.bodyKey,
+			bodyBytes: metadata.bodyBytes,
+			bodyKeys: metadata.bodyKeys,
+			_auditBody: { bodyKey: KEY, bodyKeys: ["_auditBody", "result"] },
+		});
+		expect(body).toBe(JSON.stringify(metadata));
 	});
 });
 
@@ -47,7 +82,7 @@ describe("spillAuditMetadata", () => {
 			organizationId: "org-fictional-lighthouse",
 			auditId: "audit-1",
 		});
-		expect(stored.bodyKey).toBe(KEY);
+		expect(stored).toMatchObject({ _auditBody: { bodyKey: KEY } });
 		expect(stored.result).toBeUndefined();
 		expect(objects.get(KEY)).toBe(JSON.stringify(large));
 	});

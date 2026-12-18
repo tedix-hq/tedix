@@ -3,8 +3,8 @@
  * a few hundred bytes of identifiers; a tool result or argument echo can be
  * tens of kilobytes. Above `AUDIT_METADATA_INLINE_BYTES` the full metadata
  * is written to the private tedi bucket under `audit-bodies/v1/` and the row
- * keeps the scalar fields (the keys analytics and search filter on) plus a
- * pointer: `{ bodyKey, bodyBytes, bodyKeys }`.
+ * keeps a bounded selection of short scalars for analytics and search, plus
+ * an `_auditBody` pointer. Its `bodyKeys` list is a best-effort preview.
  *
  * Without a bucket the metadata is stored as given, exactly as before.
  */
@@ -15,6 +15,7 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 
 export const AUDIT_METADATA_INLINE_BYTES = 4 * 1024;
 const AUDIT_BODY_PREFIX = "audit-bodies/v1/";
+const AUDIT_BODY_FIELD = "_auditBody";
 
 const utf8 = new TextEncoder();
 
@@ -30,8 +31,8 @@ export function auditBodyKey(organizationId: string, auditId: string): string {
 }
 
 /**
- * Keep short scalars inline; move everything else behind a pointer when the
- * serialized metadata exceeds `maxBytes`.
+ * When the metadata exceeds `maxBytes`, reserve space for the pointer first,
+ * then spend the remaining bytes on short scalars and a preview of omitted keys.
  */
 export function splitAuditMetadata(
 	metadata: Record<string, JsonValue>,
@@ -41,21 +42,38 @@ export function splitAuditMetadata(
 	const serialized = JSON.stringify(metadata);
 	const bytes = utf8.encode(serialized).byteLength;
 	if (bytes <= maxBytes) return { inline: metadata, body: null };
-	const inline: Record<string, JsonValue> = {};
-	const spilled: string[] = [];
-	for (const [key, value] of Object.entries(metadata)) {
+	const bodyKeys: string[] = [];
+	const pointer = { bodyKey, bodyBytes: bytes, bodyKeys };
+	const inline = new Map<string, JsonValue>([[AUDIT_BODY_FIELD, pointer]]);
+	let remaining =
+		maxBytes -
+		utf8.encode(JSON.stringify({ [AUDIT_BODY_FIELD]: pointer })).byteLength;
+	const entries = Object.entries(metadata);
+	for (const [key, value] of entries) {
 		const scalar =
 			value === null ||
 			typeof value === "number" ||
 			typeof value === "boolean" ||
 			(typeof value === "string" && value.length <= 256);
-		if (scalar) inline[key] = value;
-		else spilled.push(key);
+		// A caller field named _auditBody is preserved in the full body.
+		if (!scalar || key === AUDIT_BODY_FIELD) continue;
+		const fieldBytes = utf8.encode(
+			`,${JSON.stringify(key)}:${JSON.stringify(value)}`,
+		).byteLength;
+		if (fieldBytes > remaining) continue;
+		inline.set(key, value);
+		remaining -= fieldBytes;
 	}
-	inline.bodyKey = bodyKey;
-	inline.bodyBytes = bytes;
-	inline.bodyKeys = spilled;
-	return { inline, body: serialized };
+
+	for (const [key] of entries) {
+		if (key !== AUDIT_BODY_FIELD && inline.has(key)) continue;
+		const keyBytes =
+			utf8.encode(JSON.stringify(key)).byteLength + (bodyKeys.length ? 1 : 0);
+		if (keyBytes > remaining) continue;
+		bodyKeys.push(key);
+		remaining -= keyBytes;
+	}
+	return { inline: Object.fromEntries(inline), body: serialized };
 }
 
 /**
