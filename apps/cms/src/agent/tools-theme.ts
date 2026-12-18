@@ -377,7 +377,11 @@ export function registerThemeTools(
 				};
 			}
 
-			await ctx.sandbox.deleteFile(`${WORKSPACE}/${args.path}`);
+			await withSandboxTimeout(
+				ctx,
+				`theme_delete_file ${args.path}`,
+				ctx.sandbox.deleteFile(`${WORKSPACE}/${args.path}`),
+			);
 			return {
 				content: [{ type: "text" as const, text: `Deleted ${args.path}` }],
 			};

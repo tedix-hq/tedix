@@ -35,3 +35,32 @@ it("theme_list_files hands callers the cursor that reaches the next page", async
 		nextCursor: 101,
 	});
 });
+
+it("theme_delete_file times out when the sandbox never answers", async () => {
+	type DeleteFile = (args: { path: string }) => Promise<unknown>;
+	let deleteThemeFile: DeleteFile | undefined;
+	const server = {
+		registerTool: (name: string, _definition: unknown, call: DeleteFile) => {
+			if (name === "theme_delete_file") deleteThemeFile = call;
+		},
+	} as unknown as McpServer;
+	const deleteFile = vi.fn(() => new Promise<never>(() => {}));
+	registerThemeTools(server, {
+		orgSlug: "acme",
+		templateSlug: "tedix",
+		sandbox: { deleteFile },
+	} as unknown as SiteBuilderToolContext);
+
+	const path = "src/pages/custom.astro";
+	vi.useFakeTimers();
+	try {
+		const result = expect(deleteThemeFile!({ path })).rejects.toThrow(
+			/timed out .* during theme_delete_file src\/pages\/custom\.astro/,
+		);
+		await vi.runAllTimersAsync();
+		await result;
+		expect(deleteFile).toHaveBeenCalledWith(`/workspace/${path}`);
+	} finally {
+		vi.useRealTimers();
+	}
+});
