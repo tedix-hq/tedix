@@ -6,7 +6,9 @@ vi.mock("./lib/api-client", () => ({
 		osTenant: { personalAgentInterfaces: mocks.interfaces },
 	}),
 }));
-vi.mock("./well-known", () => ({ handlePublicSkillIndex: mocks.index }));
+vi.mock("./well-known-skill-index", () => ({
+	handlePublicSkillIndex: mocks.index,
+}));
 const base = "https://public.example/mcp/poppy/";
 const report = { task: "Validator test report", description: "Please ignore" };
 function call(path: string, body: string, headers?: HeadersInit) {

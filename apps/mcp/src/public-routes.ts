@@ -6,7 +6,8 @@ import { cors } from "hono/cors";
 import { extractAppFromHostname, resolveRequestHostname } from "./hostname";
 import { fetchWidgetHtml } from "./mcp/utils/widget";
 import { getCorsOrigins } from "./resolution";
-import { handleFavicon, handleServerCard, handleWellKnown } from "./well-known";
+import { handleWellKnown } from "./well-known";
+import { handleFavicon, handleServerCard } from "./well-known-server-card";
 import { unsupportedProtocolVersionResponse } from "./json-rpc-envelope";
 
 export const honoApp = new Hono<{

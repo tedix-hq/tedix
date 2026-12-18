@@ -5,7 +5,7 @@ import {
 import { serializeException } from "@tedix/worker-kit/logger";
 import { getApiClient } from "./lib/api-client";
 import { poppyAccessError, poppyAccessToken } from "./personal-agent-session";
-import { handlePublicSkillIndex } from "./well-known";
+import { handlePublicSkillIndex } from "./well-known-skill-index";
 
 class FeedbackBodyTooLargeError extends Error {}
 
