@@ -129,7 +129,9 @@ export class ReaderRefusal extends Error {
 }
 
 /**
- * Read retries after a transient Cloudflare API network failure of the child.
+ * D1 retries after a transient Cloudflare API network failure of the child.
+ * Reads and `--apply` writes both retry: each write is a DELETE by id or an
+ * UPDATE to fixed schema values, so repeating one that may have landed is safe.
  * Waits of 2-3 s, 5-7.5 s and 10-15 s (base plus up to 50% jitter) outlast a
  * blip of several seconds and, at most 25.5 s, stay well inside the deadline.
  */
@@ -573,7 +575,6 @@ export async function executeD1(
 	scope: ReaderScope,
 	io: ReaderIo,
 	tools: ReaderTools,
-	{ retryTransient = false }: { retryTransient?: boolean } = {},
 ): Promise<D1Report> {
 	scope.check();
 	const argv = [
@@ -590,7 +591,7 @@ export async function executeD1(
 	let output: string;
 	for (let retry = 0; ; retry++) {
 		try {
-			output = await collectCommand(argv, scope, io, { retryTransient });
+			output = await collectCommand(argv, scope, io, { retryTransient: true });
 			break;
 		} catch (failure) {
 			if (!(failure instanceof TransientChildFailure)) throw failure;
@@ -672,16 +673,7 @@ async function fetchD1Page(
 	io: ReaderIo,
 	tools: ReaderTools,
 ): Promise<{ rows: D1ToolState[]; hasMore: boolean }> {
-	// Reads are safe to repeat; writes are not retried.
-	const parsed = await executeD1(
-		toolSchemaPageSelect(after),
-		scope,
-		io,
-		tools,
-		{
-			retryTransient: true,
-		},
-	);
+	const parsed = await executeD1(toolSchemaPageSelect(after), scope, io, tools);
 	scope.check();
 	let hasMore = false;
 	let previous = after;

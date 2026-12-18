@@ -126,7 +126,7 @@ function row(endpoint: string, id = "fiction-tool") {
 }
 
 describe("real registry and owning main", () => {
-	test("failure after earlier apply write does not retry, claim rollback or completion", async () => {
+	test("a refused apply write is not retried and claims no rollback or completion", async () => {
 		const rows = ["a", "b"].map((id) => ({
 			...row(REQUIRED_PROJECTION_ENDPOINTS[0], id),
 			endpoint: "fiction/missing",
@@ -148,10 +148,30 @@ describe("real registry and owning main", () => {
 		);
 		expect(printed).not.toContain(FICTION_TOKEN);
 	});
+
+	test("an apply write that hits fetch failed is retried and completes", async () => {
+		const stale = {
+			...row(REQUIRED_PROJECTION_ENDPOINTS[0], "a"),
+			endpoint: "fiction/missing",
+		};
+		const f = fixture((c, a, i) =>
+			i === 2
+				? c.finish(JSON.stringify({ error: { text: "fetch failed" } }), "", 1)
+				: c.finish(report(a.at(-1) === FIRST_PAGE ? [stale] : [])),
+		);
+		f.io.setTimer = ((setTimer) => (cb: () => void, ms: number) => {
+			if (ms >= READER_DEADLINE_MS) return setTimer(cb, ms);
+			queueMicrotask(cb);
+		})(f.io.setTimer);
+		expect(await main(["--apply", "--only=a"], f.io)).toBe(0);
+		expect(f.commands).toHaveLength(4);
+		expect(f.commands[3]!.at(-1)).toBe(f.commands[2]!.at(-1));
+		expect(f.logs.join("\n")).toContain("Apply complete");
+	});
 });
 
 describe("diagnosable refusals", () => {
-	test("schema read retries only transient network failures, up to 3 times", async () => {
+	test("D1 calls retry only transient network failures, up to 3 times", async () => {
 		const FETCH_FAILED = JSON.stringify({ error: { text: "fetch failed" } });
 		const run = async (failures: number, out = FETCH_FAILED) => {
 			const f = fixture((c, _a, i) =>
