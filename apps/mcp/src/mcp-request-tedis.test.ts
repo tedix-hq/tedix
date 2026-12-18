@@ -1,10 +1,18 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { resolvePrimaryTedi } from "./mcp-request-tedis";
+import {
+	hydrateAggregateRuntimeKinds,
+	resolvePrimaryTedi,
+} from "./mcp-request-tedis";
 import { UPSTREAM_ATTEMPT_TIMEOUT_MS } from "./upstream";
 
-const { list, getApiClient } = vi.hoisted(() => {
+const { list, listRuntimeMetaBySlugs, getApiClient } = vi.hoisted(() => {
 	const list = vi.fn();
-	return { list, getApiClient: vi.fn(() => ({ tedis: { list } })) };
+	const listRuntimeMetaBySlugs = vi.fn();
+	return {
+		list,
+		listRuntimeMetaBySlugs,
+		getApiClient: vi.fn(() => ({ tedis: { list, listRuntimeMetaBySlugs } })),
+	};
 });
 vi.mock("./lib/api-client", () => ({ getApiClient }));
 
@@ -122,5 +130,66 @@ describe("resolvePrimaryTedi", () => {
 		expect(list).toHaveBeenCalledTimes(201);
 		expect(await resolve(0)).toBe("shared");
 		expect(list).toHaveBeenCalledTimes(202);
+	});
+});
+
+describe("hydrateAggregateRuntimeKinds", () => {
+	const row = (slug: string, status = "active") => ({
+		slug,
+		id: `${slug}-id`,
+		organizationId: "org-1",
+		runtimeKind: "agent",
+		runtimeState: "active",
+		status,
+	});
+
+	it("shares one lookup per slug set across concurrent and repeated builds", async () => {
+		listRuntimeMetaBySlugs.mockReset();
+		listRuntimeMetaBySlugs.mockResolvedValue({
+			data: [row("cache-a"), row("cache-b", "paused")],
+		});
+		const entries = [
+			{ slug: "cache-a", namespace: "a" },
+			{ slug: "cache-b", namespace: "b" },
+		];
+		const reversed = [...entries].reverse();
+
+		const results = await Promise.all([
+			hydrateAggregateRuntimeKinds(entries, env),
+			hydrateAggregateRuntimeKinds(reversed, env),
+		]);
+		await hydrateAggregateRuntimeKinds(entries, env);
+
+		expect(listRuntimeMetaBySlugs).toHaveBeenCalledTimes(1);
+		for (const hydrated of results) {
+			expect(hydrated).toEqual([
+				{
+					slug: "cache-a",
+					namespace: "a",
+					tediId: "cache-a-id",
+					organizationId: "org-1",
+					runtimeKind: "agent",
+				},
+			]);
+		}
+	});
+
+	it("keeps the fail-safe on failure and retries instead of caching it", async () => {
+		listRuntimeMetaBySlugs.mockReset();
+		listRuntimeMetaBySlugs.mockRejectedValueOnce(new Error("api down"));
+		listRuntimeMetaBySlugs.mockResolvedValueOnce({
+			data: [row("retry-a", "paused")],
+		});
+		const entries = [{ slug: "retry-a", namespace: "a" }];
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			expect(await hydrateAggregateRuntimeKinds(entries, env)).toEqual([
+				{ slug: "retry-a", namespace: "a", runtimeKind: "agent" },
+			]);
+		} finally {
+			warn.mockRestore();
+		}
+		expect(await hydrateAggregateRuntimeKinds(entries, env)).toEqual([]);
+		expect(listRuntimeMetaBySlugs).toHaveBeenCalledTimes(2);
 	});
 });

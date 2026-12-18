@@ -119,6 +119,88 @@ export async function resolvePrimaryTedi(
 	}
 }
 
+type RuntimeMetaRow = {
+	slug: string;
+	id: string;
+	organizationId: string;
+	runtimeKind: string;
+	runtimeState: string;
+	status: string | null;
+};
+
+/**
+ * Runtime meta by slug set. Every aggregate surface build hydrates the same
+ * operator-authored slug list, and the uncached read hit its 12 s budget in
+ * production. A short TTL keeps paused or archived tedis dropping quickly;
+ * failed loads are never kept, so the fail-safe still applies on an outage.
+ */
+const runtimeMetaCache = new Map<
+	string,
+	{ rows: RuntimeMetaRow[]; expiresAt: number }
+>();
+const runtimeMetaInFlight = new Map<string, Promise<RuntimeMetaRow[]>>();
+const RUNTIME_META_CACHE_TTL_MS = 30 * 1000;
+const RUNTIME_META_CACHE_MAX_ENTRIES = 100;
+
+function loadRuntimeMeta(
+	slugs: string[],
+	env: CloudflareEnv,
+): Promise<RuntimeMetaRow[]> {
+	const key = [...slugs].sort().join("\n");
+	const cached = runtimeMetaCache.get(key);
+	if (cached && cached.expiresAt > Date.now()) {
+		return Promise.resolve(cached.rows);
+	}
+	const pending = runtimeMetaInFlight.get(key);
+	if (pending) return pending;
+	const load = fetchRuntimeMeta(slugs, env).then((rows) => {
+		setBoundedExpiringCacheEntry(
+			runtimeMetaCache,
+			key,
+			{ rows, expiresAt: Date.now() + RUNTIME_META_CACHE_TTL_MS },
+			RUNTIME_META_CACHE_MAX_ENTRIES,
+		);
+		return rows;
+	});
+	runtimeMetaInFlight.set(key, load);
+	void load
+		.catch(() => {})
+		.finally(() => {
+			if (runtimeMetaInFlight.get(key) === load)
+				runtimeMetaInFlight.delete(key);
+		});
+	return load;
+}
+
+async function fetchRuntimeMeta(
+	slugs: string[],
+	env: CloudflareEnv,
+): Promise<RuntimeMetaRow[]> {
+	const client = getApiClient({
+		serviceFetch: env.API_SERVICE,
+		orgId: "system",
+	});
+	// Chunk under the endpoint's input cap (and D1's bound-parameter limit) so
+	// an arbitrarily large aggregate surface never overflows into the
+	// transient-outage fail-safe (which would stop dropping retired tedis).
+	const CHUNK = 200;
+	const rows: RuntimeMetaRow[] = [];
+	for (let i = 0; i < slugs.length; i += CHUNK) {
+		// Budgeted: awaited on the request path with no other deadline; a wedged
+		// call must degrade via the fail-safe, not hang the surface build. The
+		// budget also settles the shared in-flight load for every joined caller.
+		const payload = await withStepBudget(
+			"aggregate_tedi_runtime_hydrate",
+			UPSTREAM_ATTEMPT_TIMEOUT_MS,
+			client.tedis.listRuntimeMetaBySlugs({
+				slugs: slugs.slice(i, i + CHUNK),
+			}),
+		);
+		rows.push(...(payload.data as RuntimeMetaRow[]));
+	}
+	return rows;
+}
+
 /**
  * Hydrate D1-owned aggregate tedi fields by batched lookup. Operators only put
  * slugs in app metadata; runtime kind and credential identity are authoritative
@@ -153,35 +235,7 @@ export async function hydrateAggregateRuntimeKinds(
 	);
 	if (slugs.length === 0) return entries;
 	try {
-		const client = getApiClient({
-			serviceFetch: env.API_SERVICE,
-			orgId: "system",
-		});
-		type RuntimeMetaRow = {
-			slug: string;
-			id: string;
-			organizationId: string;
-			runtimeKind: string;
-			runtimeState: string;
-			status: string | null;
-		};
-		// Chunk under the endpoint's input cap (and D1's bound-parameter limit) so
-		// an arbitrarily large aggregate surface never overflows into the
-		// transient-outage fail-safe (which would stop dropping retired tedis).
-		const CHUNK = 200;
-		const rows: RuntimeMetaRow[] = [];
-		for (let i = 0; i < slugs.length; i += CHUNK) {
-			// Budgeted: awaited on the request path with no other deadline; a wedged
-			// call must degrade via the fail-safe below, not hang the surface build.
-			const payload = await withStepBudget(
-				"aggregate_tedi_runtime_hydrate",
-				UPSTREAM_ATTEMPT_TIMEOUT_MS,
-				client.tedis.listRuntimeMetaBySlugs({
-					slugs: slugs.slice(i, i + CHUNK),
-				}),
-			);
-			rows.push(...(payload.data as RuntimeMetaRow[]));
-		}
+		const rows = await loadRuntimeMeta(slugs, env);
 		const bySlug = new Map<
 			string,
 			Pick<AggregateTediEntry, "tediId" | "organizationId" | "runtimeKind">
