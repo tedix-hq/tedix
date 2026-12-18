@@ -178,7 +178,11 @@ export function useDecisionDeck(
 	// projection across those renders.
 	const { requests, work, factoryCards, factoryWaiting } = decisions;
 	const runtime = decisions.approvals.data;
-	const { rows, rank, compare } = useMemo(
+	const {
+		rows: projectedRows,
+		rank,
+		compare,
+	} = useMemo(
 		() =>
 			projectDecisionDeck({
 				config,
@@ -211,9 +215,9 @@ export function useDecisionDeck(
 	);
 	// The agent tool answers "what is waiting?" in any mode. Outside the waiting
 	// view the overview is projected only when the tool reads it.
-	const settleWaiting = (waiting: typeof rows) =>
-		waiting.sort(compare).filter((row) => !optimisticIds.includes(row.id));
-	const waitingView = waitingMode ? settleWaiting(rows) : null;
+	const settleWaiting = (waiting: typeof projectedRows) =>
+		waiting.toSorted(compare).filter((row) => !optimisticIds.includes(row.id));
+	const waitingView = waitingMode ? settleWaiting(projectedRows) : null;
 	const waitingRows = () =>
 		waitingView ??
 		settleWaiting(
@@ -253,7 +257,7 @@ export function useDecisionDeck(
 	if (pinnedOrder.current.mode !== mode)
 		pinnedOrder.current = { mode, order: new Map() };
 	const pinned = pinnedOrder.current.order;
-	rows.sort(compare);
+	const rows = projectedRows.toSorted(compare);
 	if (mode === "decide") {
 		for (const row of rows)
 			if (!pinned.has(row.id)) pinned.set(row.id, pinned.size);
