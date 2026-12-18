@@ -250,7 +250,7 @@ export const adaptiveConnect = authedOs.adaptiveConnect
 				});
 				throw createError(
 					ErrorCodes.BAD_GATEWAY,
-					`Adaptive Connect failed for ${input.appId}: ${message}`,
+					`Could not start connecting ${input.appId}. Try again.`,
 				);
 			}
 			console.log(
