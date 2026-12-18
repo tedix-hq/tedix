@@ -657,6 +657,9 @@ describe("runRetention stale live receipts", () => {
 	const SESSION = "t3:thread";
 	const ATTEMPT = "11111111-2222-4333-8444-666666666666";
 	const missingThread = { threads: async () => [] };
+	// Free disk below the pressure target would expire these runs before
+	// compaction runs; hosted runners have less free disk than that.
+	const ampleDisk = () => Number.MAX_SAFE_INTEGER;
 
 	test("compacts a run whose host thread is gone", async () => {
 		const f = fixture({ settled: false });
@@ -668,6 +671,7 @@ describe("runRetention stale live receipts", () => {
 		const report = await runRetention({
 			env: envOf(f),
 			readers: missingThread,
+			freeDiskBytes: ampleDisk,
 		});
 		expect(report.compactedDirs).toBe(1);
 		expect(existsSync(join(repo, "node_modules", "x"))).toBe(false);
@@ -684,6 +688,7 @@ describe("runRetention stale live receipts", () => {
 		const report = await runRetention({
 			env: envOf(f),
 			readers: missingThread,
+			freeDiskBytes: ampleDisk,
 		});
 		expect(report.compactedDirs).toBe(0);
 		expect(existsSync(join(repo, "node_modules", "x"))).toBe(true);
@@ -698,6 +703,7 @@ describe("runRetention stale live receipts", () => {
 		);
 		const report = await runRetention({
 			env: envOf(f),
+			freeDiskBytes: ampleDisk,
 			readers: {
 				threads: async () => {
 					throw new Error("host unavailable");

@@ -580,7 +580,7 @@ export function gitFixture(sourceDirectory = "source") {
 	git(["config", "user.email", "test@example.com"]);
 	git(["-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "base"]);
 	const remote = join(root, "origin.git");
-	git(["init", "--bare", remote]);
+	git(["init", "--bare", "-b", "main", remote]);
 	git(["remote", "add", "origin", remote]);
 	git(["push", "origin", "main"]);
 	return { root, repo, git };
