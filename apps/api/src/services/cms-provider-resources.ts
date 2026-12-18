@@ -44,7 +44,12 @@ export async function inspectCmsProviderResources(
 				},
 			}),
 		);
-		const data = (await response.json()) as {
+		const body = await response.json().catch(() => null);
+		const data = (
+			body !== null && typeof body === "object" && !Array.isArray(body)
+				? body
+				: {}
+		) as {
 			success?: boolean;
 			themeCandidates?: unknown;
 			durableObject?: CmsProviderResourceInspection;
