@@ -85,6 +85,10 @@ function docsBuildFailureReason(error: string) {
 	return firstLine.length > 120 ? `${firstLine.slice(0, 117)}…` : firstLine;
 }
 
+function needsGitHubReconnect(error: unknown) {
+	return errorMessage(error).startsWith("Reconnect GitHub");
+}
+
 export function SitePage({ siteId }: { siteId: string }) {
 	useOsFormattingPreferences();
 	const navigate = useNavigate();
@@ -186,7 +190,7 @@ export function SitePage({ siteId }: { siteId: string }) {
 			else toast.success("Preview build started");
 		},
 		onError: (error) => {
-			if (!error.message.startsWith("Reconnect GitHub"))
+			if (!needsGitHubReconnect(error))
 				toast.error(
 					errorMessage(error, "Could not start the documentation build."),
 				);
@@ -346,15 +350,6 @@ export function SitePage({ siteId }: { siteId: string }) {
 					<PageSection>
 						<SectionTitle>Recent changes</SectionTitle>
 						{history.isPending ? <ListSkeleton /> : null}
-						{buildPreview.error?.message.startsWith("Reconnect GitHub") ? (
-							<KumoLink
-								href="/admin/connections?q=GitHub"
-								target="_blank"
-								rel="noreferrer"
-							>
-								Reconnect GitHub
-							</KumoLink>
-						) : null}
 						{history.isError ? (
 							<LoadError
 								title="Changes are unavailable"
@@ -456,21 +451,35 @@ export function SitePage({ siteId }: { siteId: string }) {
 						) : null}
 
 						{site.type === "docs" && canManage ? (
-							<Button
-								variant="outline"
-								disabled={
-									buildPreview.isPending ||
-									!!publishingBuildId ||
-									docs.isPending
-								}
-								onClick={() => buildPreview.mutate()}
-							>
-								{publishingBuildId
-									? "Building and publishing…"
-									: firstPublication
-										? "Build and publish"
-										: "Build preview"}
-							</Button>
+							<div className="flex flex-wrap items-center gap-3">
+								<Button
+									variant="outline"
+									disabled={
+										buildPreview.isPending ||
+										!!publishingBuildId ||
+										docs.isPending
+									}
+									onClick={() => buildPreview.mutate()}
+								>
+									{publishingBuildId
+										? "Building and publishing…"
+										: firstPublication
+											? "Build and publish"
+											: "Build preview"}
+								</Button>
+								<div role="status" className="type-tedix-control">
+									{needsGitHubReconnect(buildPreview.error) ? (
+										<KumoLink
+											href="/admin/connections?q=GitHub"
+											target="_blank"
+											rel="noreferrer"
+											className="inline-flex items-center"
+										>
+											Reconnect GitHub
+										</KumoLink>
+									) : null}
+								</div>
+							</div>
 						) : null}
 						{history.isError ? (
 							<LoadError
