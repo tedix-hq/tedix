@@ -286,7 +286,9 @@ describe("runTurn", () => {
 					error: "Approval required: approval_pending",
 					durationMs: 1,
 				}),
-				emit: (event) => events.push(event.type),
+				emit: (event) => {
+					events.push(event.type);
+				},
 			}),
 			input("Create a doc"),
 		);

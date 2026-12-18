@@ -41,7 +41,7 @@ export interface ExecuteTurnHost {
 	env: WorkspaceEnv;
 	sandbox: WorkspaceSandbox;
 	codeRuns: CodeRuns;
-	emit: (event: LoopEvent) => void;
+	emit: (event: LoopEvent) => void | Promise<void>;
 	save: (progress: TurnProgress) => void | Promise<void>;
 	takeAdded: () => AddedMessage[] | Promise<AddedMessage[]>;
 	beforeModel?: (step: number) => void;

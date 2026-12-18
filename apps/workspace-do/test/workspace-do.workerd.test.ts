@@ -1,4 +1,6 @@
 import { grantOsWorkspaceAccess } from "@tedix/db/queries/os-collaborators";
+import { tenantStoreName } from "@tedix/db/tenant-store/router";
+import type { TurnFacet } from "../src/workspace-turn-facet";
 import {
 	kernelConversationGrants,
 	kernelConversations,
@@ -3974,6 +3976,44 @@ test("with a tedi answering in the person's own workspace, the board covers ever
 			"UPDATE projects SET lead_tedi_id = NULL WHERE lead_tedi_id = 'tedi1'",
 		),
 	]);
+});
+
+test.each([
+	["model setup", "Facet model request was not propagated"],
+	["model stream", "The model did not receive the expected PNG"],
+	["event callback", "scope does not match"],
+])("the facet returns a failed result when %s throws", async (stage, error) => {
+	const own = await newWorkspaceScope();
+	const ws = workspace(own);
+	await ws.scriptModel(own, [{ text: "Answer", expectedImage: "missing" }]);
+	const result = await runInDurableObject(ws, async (_instance, state) => {
+		const turnId = crypto.randomUUID();
+		const facet = state.facets.get(turnId, () => ({
+			class: state.exports.TurnFacet,
+		})) as unknown as Pick<TurnFacet, "run">;
+		try {
+			return await facet.run(
+				{
+					scope: own,
+					turnId,
+					conversationId: crypto.randomUUID(),
+					actor: { kind: "user", id: "u1" },
+					actorKind: "user",
+					systemPrompt: "",
+					history: [],
+					userText: "Hello",
+					modelId: stage === "model setup" ? "unexpected" : "faux",
+				},
+				stage === "event callback" ? "other-workspace" : tenantStoreName(own),
+			);
+		} finally {
+			state.facets.delete(turnId);
+		}
+	});
+	expect(result).toEqual({
+		stopReason: "failed",
+		error: expect.stringContaining(error),
+	});
 });
 
 test.each([

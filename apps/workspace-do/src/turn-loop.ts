@@ -40,7 +40,7 @@ export interface TurnPorts {
 	model: ModelPort;
 	prepareMessages?(messages: Message[]): Promise<Message[]>;
 	runCode(code: string): Promise<CodeResult>;
-	emit(event: Omit<WorkspaceEventInput, "turnId">): void;
+	emit(event: Omit<WorkspaceEventInput, "turnId">): void | Promise<void>;
 	/** Summarise `messages` into a compaction summary (model call). */
 	summarize(
 		messages: Message[],
@@ -303,11 +303,11 @@ export async function runTurn(
 			ports.model.responseMetadata?.().model ?? ports.model.id;
 		if (reportedModel !== model) {
 			model = reportedModel;
-			ports.emit({ type: "model_started", data: { model } });
+			return ports.emit({ type: "model_started", data: { model } });
 		}
 	};
-	const recordUsage = (next: Usage | null) => {
-		updateModel();
+	const recordUsage = async (next: Usage | null) => {
+		await updateModel();
 		const metadata = ports.model.responseMetadata?.();
 		// Without a provider usage receipt, SDK zeroes are not measured usage.
 		if (
@@ -331,13 +331,13 @@ export async function runTurn(
 		}
 		if (usage) {
 			usage = { ...usage, partial: usagePartial };
-			ports.emit({
+			await ports.emit({
 				type: "usage_updated",
 				data: { usage: toTurnUsage(usage) },
 			});
 		}
 	};
-	ports.emit({ type: "model_started", data: { model } });
+	await ports.emit({ type: "model_started", data: { model } });
 
 	const userMessage: WorkspaceUserMessage | undefined = resumed
 		? undefined
@@ -356,7 +356,10 @@ export async function runTurn(
 		history.length > 0 &&
 		estimateTokens([...history, userMessage], systemPrompt) > budget
 	) {
-		ports.emit({ type: "compacting", data: { messages: history.length } });
+		await ports.emit({
+			type: "compacting",
+			data: { messages: history.length },
+		});
 		// Reserve room for the fresh user message and the replacement summary
 		// as well as the model's answer.
 		const summaryWrapper = priorConversation(" ").length - 1;
@@ -370,7 +373,7 @@ export async function runTurn(
 			closeOpenToolCalls(dropped),
 			input.priorSummary,
 		);
-		recordUsage(summarized.usage);
+		await recordUsage(summarized.usage);
 		const summary = summarized.summary.trim();
 		if (summary) {
 			history = history.slice(cut);
@@ -380,7 +383,7 @@ export async function runTurn(
 				retainedMessages: history.length,
 			};
 			systemPrompt = input.systemPrompt + priorConversation(summary);
-			ports.emit({ type: "compacted", data: { summary } });
+			await ports.emit({ type: "compacted", data: { summary } });
 		}
 	}
 	// Repair only after counting stored rows, since repair can change the length.
@@ -416,7 +419,7 @@ export async function runTurn(
 		}
 		steps += 1;
 		ports.beforeModel?.(steps);
-		ports.emit({ type: "step_started", data: { step: steps } });
+		await ports.emit({ type: "step_started", data: { step: steps } });
 		// Keep this turn intact: the model must see any tool effects it already
 		// caused, including holds, so it does not repeat them after the retry.
 		const withoutSummary =
@@ -450,15 +453,15 @@ export async function runTurn(
 		);
 		let streamedText = "";
 		for await (const event of stream) {
-			updateModel();
+			await updateModel();
 			if (event.type === "text_delta") {
 				streamedText += event.delta;
-				ports.emit({ type: "text_delta", data: { text: event.delta } });
+				await ports.emit({ type: "text_delta", data: { text: event.delta } });
 			} else if (event.type === "toolcall_start") {
 				// Writing the code can take minutes; the chat shows the step
 				// from its first token instead of when the code is complete.
 				const call = event.partial.content[event.contentIndex];
-				ports.emit({
+				await ports.emit({
 					type: "tool_call_started",
 					data: {
 						step: steps,
@@ -472,7 +475,7 @@ export async function runTurn(
 			}
 		}
 		const message = await stream.result();
-		recordUsage(message.usage);
+		await recordUsage(message.usage);
 		if (message.stopReason === "error" || message.stopReason === "aborted") {
 			// A credit refusal reads as the provider SDK's connection error;
 			// the person sees why the call was refused instead.
@@ -494,9 +497,9 @@ export async function runTurn(
 		}
 		await keep(message);
 		if (text && !streamedText) {
-			ports.emit({ type: "text_delta", data: { text } });
+			await ports.emit({ type: "text_delta", data: { text } });
 		}
-		ports.emit({
+		await ports.emit({
 			type: "step_finished",
 			data: { step: steps, toolCalls: calls.length, usage: message.usage },
 		});
@@ -569,7 +572,7 @@ export async function runTurn(
 				);
 				continue;
 			}
-			ports.emit({
+			await ports.emit({
 				type: "code_started",
 				data: {
 					step: steps,
@@ -594,7 +597,7 @@ export async function runTurn(
 			const refused = run.error?.startsWith("Approval required");
 			if (refused) approvalsRequested += 1;
 			const rendered = renderRun(run);
-			ports.emit({
+			await ports.emit({
 				type: refused ? "approval_required" : "code_finished",
 				data: {
 					step: steps,
