@@ -104,7 +104,11 @@ export function deriveTediSetup(config: SetupConfig): TediSetup {
 			auth.connectionId
 		) {
 			const providerId = auth.connectionId;
-			const scope = auth.credentialScope ?? auth.scope ?? "tenant";
+			const configuredScope = auth.credentialScope ?? auth.scope;
+			const scope =
+				configuredScope === "user" || configuredScope === "hybrid"
+					? configuredScope
+					: "tenant";
 			const instanceId =
 				typeof auth.connectionInstanceId === "string"
 					? auth.connectionInstanceId

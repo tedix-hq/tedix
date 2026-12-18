@@ -95,6 +95,35 @@ describe("tedi setup read", () => {
 		expect(mocks.apps).not.toHaveBeenCalled();
 		expect(mocks.inventory).not.toHaveBeenCalled();
 	});
+	it("uses tenant setup for an unknown tool credential scope", async () => {
+		mocks.tools.mockResolvedValueOnce([
+			{
+				id: "read-mail",
+				appId: "app-one",
+				toolId: "read_mail",
+				title: "Read mail",
+				enabled: true,
+				config: {
+					auth: {
+						type: "connection",
+						connectionId: "mail",
+						credentialScope: "org",
+					},
+				},
+			},
+		]);
+		const result = await invoke();
+		expect(
+			result.items.find((item) => item.kind === "connection"),
+		).toMatchObject({
+			id: "connection:mail:tenant:default:",
+			state: "missing",
+			href: "/admin/connections?connect=mail",
+			capabilities: [
+				{ id: "required-access", setupUrl: "/admin/connections?connect=mail" },
+			],
+		});
+	});
 	it("reads all skill pages and derives MCP tool requirements", async () => {
 		mocks.fga.mockImplementation(async (tuples) => ({
 			ok: true,
