@@ -4,6 +4,29 @@ import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { deliverCreditNotices } from "./credit-notice-delivery";
 
+const markSent = vi.hoisted(() => ({ failNext: false }));
+vi.mock(
+	"@tedix/db/queries/billing/credit-notice-deliveries",
+	async (importOriginal) => {
+		const actual =
+			await importOriginal<
+				typeof import("@tedix/db/queries/billing/credit-notice-deliveries")
+			>();
+		return {
+			...actual,
+			markCreditNoticeDeliverySent: async (
+				...args: Parameters<typeof actual.markCreditNoticeDeliverySent>
+			) => {
+				if (markSent.failNext) {
+					markSent.failNext = false;
+					throw new Error("D1 write failed");
+				}
+				return actual.markCreditNoticeDeliverySent(...args);
+			},
+		};
+	},
+);
+
 const NOW = Date.parse("2026-11-19T12:00:00.000Z");
 const FX = JSON.stringify({
 	microUsdPerEur: 1_000_000,
@@ -104,6 +127,34 @@ describe("credit notice delivery", () => {
 			expect(sent).toHaveLength(2);
 			expect(cards()).toHaveLength(2);
 		} finally {
+			warn.mockRestore();
+		}
+	});
+
+	it("does not schedule a resend when only the sent mark fails", async () => {
+		const { sqlite, db, env, sent } = seed();
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		markSent.failNext = true;
+		try {
+			expect(await deliverCreditNotices(env, db, NOW)).toMatchObject({
+				claimed: 4,
+				sent: 4,
+				failed: 0,
+			});
+			expect(sent).toHaveLength(2);
+			const rows = sqlite
+				.prepare(
+					"SELECT status, attempt_count FROM billing_credit_notice_deliveries ORDER BY status",
+				)
+				.all();
+			expect(rows).toEqual([
+				{ status: "sending", attempt_count: 0 },
+				{ status: "sent", attempt_count: 0 },
+				{ status: "sent", attempt_count: 0 },
+				{ status: "sent", attempt_count: 0 },
+			]);
+		} finally {
+			markSent.failNext = false;
 			warn.mockRestore();
 		}
 	});

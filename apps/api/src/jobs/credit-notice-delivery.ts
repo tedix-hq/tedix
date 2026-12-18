@@ -5,9 +5,10 @@
  * Runs on the 15-minute billing tick. Planning and the outbox live in
  * @tedix/db/queries/billing/credit-notice-deliveries; this module only sends.
  * A row is marked sent right after its send, so a retry never repeats a
- * delivery already recorded. If the worker stops between an email send and
- * its mark, the lease lapses and that one email can go out again; a Deck card
- * cannot, because its id is fixed.
+ * delivery already recorded. If the worker stops, or the sent mark fails,
+ * between an email send and its mark, the row is not marked failed; its lease
+ * lapses and that one email can go out again. A Deck card cannot, because its
+ * id is fixed.
  */
 
 import {
@@ -84,6 +85,10 @@ function retryAt(attemptCount: number, nowMs: number): string {
 	return new Date(nowMs + delayMs).toISOString();
 }
 
+function errorMessage(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
+}
+
 async function deliver(
 	env: CreditNoticeDeliveryEnv,
 	db: DbQueryClient,
@@ -122,23 +127,29 @@ export async function deliverCreditNotices(
 	let sent = 0;
 	let failed = 0;
 	for (const row of claimed) {
+		let deliveryRef: string | null;
 		try {
-			const deliveryRef = await deliver(env, db, row, now);
-			await markCreditNoticeDeliverySent(db, {
-				id: row.id,
-				deliveryRef,
-				now: new Date().toISOString(),
-			});
-			sent++;
+			deliveryRef = await deliver(env, db, row, now);
 		} catch (error) {
 			failed++;
-			const message = error instanceof Error ? error.message : String(error);
-			await markCreditNoticeDeliveryFailed(db, {
-				id: row.id,
-				error: message,
-				nextAttemptAt: retryAt(row.attemptCount + 1, nowMs),
-				now: new Date().toISOString(),
-			});
+			const message = errorMessage(error);
+			try {
+				await markCreditNoticeDeliveryFailed(db, {
+					id: row.id,
+					error: message,
+					nextAttemptAt: retryAt(row.attemptCount + 1, nowMs),
+					now: new Date().toISOString(),
+				});
+			} catch (markError) {
+				console.warn(
+					JSON.stringify({
+						signal: "billing.credit_notice.mark_failed_failed",
+						deliveryId: row.id,
+						channel: row.channel,
+						error: errorMessage(markError).slice(0, 240),
+					}),
+				);
+			}
 			console.warn(
 				JSON.stringify({
 					signal: "billing.credit_notice.delivery_failed",
@@ -146,6 +157,26 @@ export async function deliverCreditNotices(
 					channel: row.channel,
 					attempt: row.attemptCount + 1,
 					error: message.slice(0, 240),
+				}),
+			);
+			continue;
+		}
+		sent++;
+		try {
+			await markCreditNoticeDeliverySent(db, {
+				id: row.id,
+				deliveryRef,
+				now: new Date().toISOString(),
+			});
+		} catch (error) {
+			// The notice went out; marking it failed would schedule a resend.
+			console.warn(
+				JSON.stringify({
+					signal: "billing.credit_notice.mark_sent_failed",
+					deliveryId: row.id,
+					channel: row.channel,
+					deliveryRef,
+					error: errorMessage(error).slice(0, 240),
 				}),
 			);
 		}
