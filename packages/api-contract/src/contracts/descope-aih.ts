@@ -31,7 +31,7 @@ export const descopeAihContract = oc
 				summary: "List all Descope AIH MCP servers",
 				mcp: { audience: "platform" },
 			})
-			.input(z.object({}).optional())
+			.input(z.strictObject({}).optional())
 			.output(z.object({ servers: z.array(McpServerRecordSchema) })),
 
 		loadMcpServer: oc
@@ -123,7 +123,7 @@ export const descopeAihContract = oc
 				mcp: { audience: "platform" },
 			})
 			.input(
-				z.object({
+				z.strictObject({
 					mcpServerId: z.string(),
 					clientId: z
 						.string()

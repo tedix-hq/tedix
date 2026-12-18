@@ -314,7 +314,7 @@ export const connectionsContract = oc
 					"List all available OAuth connection providers configured for the organization",
 				mcp: { scope: "mcp:settings.read" },
 			})
-			.input(z.object({}).optional())
+			.input(z.strictObject({}).optional())
 			.output(
 				z.object({
 					data: z.array(ConnectionProviderSchema),

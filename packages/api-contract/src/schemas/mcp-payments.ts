@@ -58,7 +58,7 @@ export const McpPaymentEventSchema = z.object({
 });
 export type McpPaymentEvent = z.infer<typeof McpPaymentEventSchema>;
 
-export const McpPaymentListEventsInputSchema = z.object({
+export const McpPaymentListEventsInputSchema = z.strictObject({
 	appSlug: z.string().min(1).max(100).optional(),
 	toolId: z.string().min(1).max(200).optional(),
 	requirementId: z.string().min(1).max(200).optional(),
@@ -226,7 +226,7 @@ export const McpPaymentPolicySchema = z.object({
 });
 export type McpPaymentPolicy = z.infer<typeof McpPaymentPolicySchema>;
 
-export const McpPaymentListPoliciesInputSchema = z.object({
+export const McpPaymentListPoliciesInputSchema = z.strictObject({
 	tediId: z.uuid().optional(),
 	appSlug: z.string().min(1).max(100).optional(),
 	toolId: z.string().min(1).max(200).optional(),
@@ -376,7 +376,7 @@ export const McpPaymentAccountSchema = z.object({
 });
 export type McpPaymentAccount = z.infer<typeof McpPaymentAccountSchema>;
 
-export const McpPaymentListAccountsInputSchema = z.object({
+export const McpPaymentListAccountsInputSchema = z.strictObject({
 	tediId: z.uuid().optional(),
 	appSlug: z.string().min(1).max(100).optional(),
 	network: z.string().min(1).max(100).optional(),
@@ -455,7 +455,7 @@ export const McpPaymentReservationSchema = z.object({
 });
 export type McpPaymentReservation = z.infer<typeof McpPaymentReservationSchema>;
 
-export const McpPaymentListReservationsInputSchema = z.object({
+export const McpPaymentListReservationsInputSchema = z.strictObject({
 	tediId: z.uuid().optional(),
 	appSlug: z.string().min(1).max(100).optional(),
 	toolId: z.string().min(1).max(200).optional(),

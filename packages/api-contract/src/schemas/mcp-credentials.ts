@@ -5,7 +5,7 @@
 
 import * as z from "zod";
 
-export const ListServersInputSchema = z.object({
+export const ListServersInputSchema = z.strictObject({
 	/** The tedi requesting its assigned servers */
 	tediId: z.string(),
 });
