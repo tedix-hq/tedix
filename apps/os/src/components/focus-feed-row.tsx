@@ -119,18 +119,23 @@ export function FocusRow({
 			elapsedMs: Date.now() - session.openedAt,
 			needsAction: item.needsAction,
 		});
-		if (item.needsAction)
-			sessionStorage.setItem(
-				"tedix-focus-origin",
-				JSON.stringify({
-					sessionId: session.id,
-					openedAt: session.openedAt,
-					itemId: item.id,
-					source: item.source,
-					workItemId: item.workItemId,
-					at: Date.now(),
-				}),
-			);
+		if (item.needsAction) {
+			try {
+				sessionStorage.setItem(
+					"tedix-focus-origin",
+					JSON.stringify({
+						sessionId: session.id,
+						openedAt: session.openedAt,
+						itemId: item.id,
+						source: item.source,
+						workItemId: item.workItemId,
+						at: Date.now(),
+					}),
+				);
+			} catch {
+				// The link still works without the focus origin.
+			}
+		}
 	}
 	const rowActions = [
 		{ label: "Pin", reaction: "pin", Icon: PushPin },

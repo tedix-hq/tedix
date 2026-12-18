@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { ActivityFeedItemSchema } from "@tedix/api-contract/schemas/os-activity-feed";
 import { FeedCard } from "./focus-feed-card";
+import { FocusRow } from "./focus-feed-row";
 
 vi.mock("./feed-outcome-preview", () => ({ FeedOutcomePreview: () => null }));
 vi.mock("@/lib/api", () => ({ osApi: {} }));
@@ -100,4 +101,55 @@ it("retains note text after a failed save", async () => {
 		"Keep this exact note",
 	);
 	expect(field.value).toBe("  Keep this exact note  ");
+});
+
+it("keeps a needs-action link working when session storage is full", async () => {
+	const item = { ...items[0]!, needsAction: true };
+	const signal = vi.fn().mockResolvedValue(true);
+	host = document.createElement("div");
+	document.body.append(host);
+	root = createRoot(host);
+	await act(async () =>
+		root.render(
+			<ul>
+				<FocusRow
+					item={item}
+					actor="Cedar"
+					busy={false}
+					onReact={vi.fn()}
+					onWork={vi.fn()}
+					signal={signal}
+					budgeted={false}
+					session={{ id: "focus-session", openedAt: Date.now() }}
+					events={[]}
+					enabled={false}
+					ignoredAfterMs={1000}
+				/>
+			</ul>,
+		),
+	);
+	const link = host.querySelector<HTMLAnchorElement>(
+		`a[href="${item.source}"]`,
+	)!;
+	const followLink = vi.fn((event: Event) => event.preventDefault());
+	link.addEventListener("click", followLink);
+	const setItem = vi
+		.spyOn(Storage.prototype, "setItem")
+		.mockImplementation(() => {
+			throw new DOMException("Storage is full", "QuotaExceededError");
+		});
+	const reportError = vi.fn((event: ErrorEvent) => event.preventDefault());
+	window.addEventListener("error", reportError);
+	try {
+		await click(link);
+		expect(setItem).toHaveBeenCalledWith(
+			"tedix-focus-origin",
+			expect.any(String),
+		);
+		expect(reportError).not.toHaveBeenCalled();
+		expect(followLink).toHaveBeenCalledOnce();
+	} finally {
+		window.removeEventListener("error", reportError);
+		setItem.mockRestore();
+	}
 });
