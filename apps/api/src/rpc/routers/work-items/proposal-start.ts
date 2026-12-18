@@ -167,7 +167,7 @@ export async function proposalTedi(
 	wanted: string | undefined,
 ): Promise<Tedi | null> {
 	const { defaultFactoryOwner } =
-		await import("../../../services/factory-builder");
+		await import("../../../services/factory-owner");
 	const candidates = (await getTedisByOrganization(context.db, orgId)).map(
 		(tedi) => ({
 			id: tedi.id,

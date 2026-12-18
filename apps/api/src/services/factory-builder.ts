@@ -11,209 +11,19 @@ import type {
 	CreateFactoryInput,
 	CreateFactoryResult,
 	FactoryCadence,
-	FactoryOutputKind,
 } from "@tedix/api-contract/schemas/factories";
 import type { WorkspaceSkillRunsAt } from "@tedix/api-contract/schemas/os-workspace-schedules";
-import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
 	type FactoryBinding,
 	factoryBindingMetadata,
 	factoryHealthIntentId,
 	readFactoryBinding,
 } from "@tedix/db/queries/factories/binding";
-import type { FactoryBuildState } from "@tedix/db/queries/factories/build-state";
-import {
-	factoryTitle,
-	type RenderedFactoryLane,
-	renderFactoryLane,
-} from "./factory-lane-template";
+import { FactoryBuildError } from "./factory-build-error";
+import { factoryTitle, renderFactoryLane } from "./factory-lane-template";
+import { resolveFactoryOwner } from "./factory-owner";
+import { type FactoryStore, resolveFactoryOutput } from "./factory-store";
 import { readRunsAt } from "./workspace-schedules";
-
-export class FactoryBuildError extends Error {
-	constructor(
-		readonly code: "BAD_REQUEST" | "CONFLICT",
-		message: string,
-	) {
-		super(message);
-	}
-}
-
-/** The writes and lookups a build needs; the router binds them to D1. */
-export interface FactoryStore {
-	/** A signed-in human or operator key may activate the lane skill. */
-	canActivate: boolean;
-	load(params: {
-		slug: string;
-		projectKey: string;
-	}): Promise<FactoryBuildState>;
-	/** The calling tedi, when a tedi (not a human) calls. */
-	callerTediId: string | null;
-	/** The organization's active (unretired) tedis. */
-	listOwnerCandidates(): Promise<FactoryOwnerCandidate[]>;
-	workspaceExists(workspaceId: string): Promise<boolean>;
-	/** Link the project to the Workspace's Work view; created is false when already linked. */
-	linkWorkspaceProject(params: {
-		workspaceId: string;
-		projectId: string;
-	}): Promise<{ created: boolean }>;
-	/** List the lane skill in the Workspace's "Skills and schedules"; created is false when already listed. */
-	linkWorkspaceSkill(params: {
-		workspaceId: string;
-		skillId: string;
-		name: string;
-		runsAt?: WorkspaceSkillRunsAt;
-	}): Promise<{ created: boolean; updated?: boolean }>;
-	/** An active Output of this organization, by id. */
-	findOutputById(outputId: string): Promise<FactoryOutputRef | null>;
-	/** The newest active Output of this kind and title in the Workspace. */
-	findOutputByTitle(params: {
-		workspaceId: string;
-		title: string;
-		kind: FactoryOutputKind;
-	}): Promise<FactoryOutputRef | null>;
-	createObjective(params: {
-		ownerTediId: string;
-		title: string;
-		goal: string;
-	}): Promise<string>;
-	createProject(params: {
-		key: string;
-		name: string;
-		goal: string;
-		ownerTediId: string;
-		objectiveId: string;
-		metadata: Record<string, JsonValue>;
-	}): Promise<{ id: string; key: string }>;
-	/** Merge the binding into project metadata; link the objective if unset. */
-	bindProject(params: {
-		projectId: string;
-		metadata: Record<string, JsonValue>;
-		objectiveId: string | null;
-	}): Promise<void>;
-	createHealthItem(params: {
-		title: string;
-		description: string;
-		projectId: string;
-		objectiveId: string;
-		ownerTediId: string;
-		sourceIntentId: string;
-		slug: string;
-	}): Promise<string>;
-	createLaneSkill(
-		params: RenderedFactoryLane & { slug: string; ownerTediId: string },
-	): Promise<{ id: string; lifecycleState: string | null }>;
-	/**
-	 * Activate a draft lane, which starts its schedule. `refused` carries the
-	 * lifecycle gate's reason when the organization's pace-layer policy keeps
-	 * it a draft until a passing certification run.
-	 */
-	activateLaneSkill(skillId: string): Promise<{
-		lifecycleState: string | null;
-		nextFireAt: string | null;
-		refused?: string;
-	}>;
-}
-
-export interface FactoryOutputRef {
-	id: string;
-	title: string;
-	kind: string;
-}
-
-export interface FactoryOwnerCandidate {
-	id: string;
-	slug: string;
-	name: string;
-	displayName: string | null;
-	createdAt: string | null;
-	/** An operator tedi (org_admin or platform_admin profile). */
-	operator: boolean;
-}
-
-/** Words an agent uses for "the org's default tedi". Home is not itself a tedi. */
-const DEFAULT_OWNER_ALIASES = new Set(["home", "default", "tedi"]);
-/** Words for "the calling tedi", falling back to the default. */
-const CALLER_OWNER_ALIASES = new Set(["me", "self", "myself"]);
-const MAX_LISTED_OWNERS = 20;
-
-function ownerLabel(tedi: FactoryOwnerCandidate): string {
-	const name = tedi.displayName || tedi.name;
-	return name && name !== tedi.slug ? `${tedi.slug} (${name})` : tedi.slug;
-}
-
-/**
- * The org's default tedi: its oldest operator (org_admin, as the first tedi
- * is provisioned, or platform_admin), else the oldest active tedi.
- */
-export function defaultFactoryOwner(
-	candidates: readonly FactoryOwnerCandidate[],
-): FactoryOwnerCandidate | null {
-	const oldestFirst = [...candidates].sort((a, b) =>
-		(a.createdAt ?? "").localeCompare(b.createdAt ?? ""),
-	);
-	return oldestFirst.find((tedi) => tedi.operator) ?? oldestFirst[0] ?? null;
-}
-
-/**
- * Resolve `ownerTedi`: omitted or "me" is the calling tedi, else the default;
- * "home" or "default" is the org's default tedi; anything else matches an id,
- * slug or name. A miss names the valid choices so the caller can retry.
- */
-function resolveFactoryOwner(
-	ref: string | undefined,
-	candidates: readonly FactoryOwnerCandidate[],
-	callerTediId: string | null,
-): { id: string; name: string } {
-	const pick = (tedi: FactoryOwnerCandidate) => ({
-		id: tedi.id,
-		name: tedi.displayName || tedi.name,
-	});
-	if (candidates.length === 0) {
-		throw new FactoryBuildError(
-			"BAD_REQUEST",
-			"This organization has no active tedi to own the factory; create one first.",
-		);
-	}
-	const fallback = defaultFactoryOwner(candidates);
-	const wanted = ref?.trim().toLowerCase() ?? "";
-	if (!wanted || CALLER_OWNER_ALIASES.has(wanted)) {
-		const caller = candidates.find((tedi) => tedi.id === callerTediId);
-		if (caller) return pick(caller);
-		if (fallback) return pick(fallback);
-	}
-	if (DEFAULT_OWNER_ALIASES.has(wanted) && fallback) {
-		const exact = candidates.find((tedi) => tedi.slug.toLowerCase() === wanted);
-		return pick(exact ?? fallback);
-	}
-	const exact = candidates.find(
-		(tedi) =>
-			tedi.id.toLowerCase() === wanted || tedi.slug.toLowerCase() === wanted,
-	);
-	if (exact) return pick(exact);
-	const named = candidates.filter(
-		(tedi) =>
-			tedi.name.toLowerCase() === wanted ||
-			(tedi.displayName ?? "").toLowerCase() === wanted,
-	);
-	const [only] = named;
-	if (named.length === 1 && only) return pick(only);
-	const choices = (named.length > 1 ? named : candidates)
-		.slice(0, MAX_LISTED_OWNERS)
-		.map(ownerLabel)
-		.join(", ");
-	const more =
-		named.length <= 1 && candidates.length > MAX_LISTED_OWNERS
-			? `, and ${candidates.length - MAX_LISTED_OWNERS} more`
-			: "";
-	const reason =
-		named.length > 1
-			? `"${ref}" names ${named.length} tedis; pass a slug`
-			: `No active tedi "${ref}" in this organization`;
-	throw new FactoryBuildError(
-		"BAD_REQUEST",
-		`${reason}. Valid ownerTedi slugs: ${choices}${more}. Or omit ownerTedi to use the default tedi${fallback ? ` "${fallback.slug}"` : ""}.`,
-	);
-}
 
 const MAX_SLUG = 36;
 
@@ -239,9 +49,6 @@ function factoryNameFromGoal(goal: string): string {
 	const name = words.slice(0, 60).trim() || "Factory";
 	return name.charAt(0).toUpperCase() + name.slice(1);
 }
-
-const UUID_RE =
-	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Flag goal wording the chosen options do not cover, naming the option that
@@ -383,69 +190,6 @@ function nextActions(params: {
 		];
 	}
 	return [`Prove the lane now: ${probe}.`, check];
-}
-
-/**
- * Resolve `output`: an id must name an active document or sheet of this
- * organization; a title reuses the newest match in the Workspace, else the
- * first run creates it there.
- */
-async function resolveFactoryOutput(
-	store: FactoryStore,
-	params: {
-		ref: string;
-		kind: FactoryOutputKind;
-		workspaceId: string | null;
-	},
-): Promise<{
-	output: NonNullable<FactoryBinding["output"]>;
-	step: CreateFactoryResult["steps"][number];
-}> {
-	if (UUID_RE.test(params.ref)) {
-		const found = await store.findOutputById(params.ref);
-		if (!found) {
-			throw new FactoryBuildError(
-				"BAD_REQUEST",
-				`Output ${params.ref} is not an active Output in this organization.`,
-			);
-		}
-		if (found.kind !== "document" && found.kind !== "sheet") {
-			throw new FactoryBuildError(
-				"BAD_REQUEST",
-				`Output ${params.ref} is a ${found.kind}; a factory writes into a document or a sheet.`,
-			);
-		}
-		return {
-			output: { id: found.id, title: found.title, kind: found.kind },
-			step: { resource: "output", action: "reused", id: found.id },
-		};
-	}
-	if (!params.workspaceId) {
-		throw new FactoryBuildError(
-			"BAD_REQUEST",
-			"An output named by title needs workspaceId (CLI --workspace-id), the Workspace to find or create it in. Or pass the Output id.",
-		);
-	}
-	const found = await store.findOutputByTitle({
-		workspaceId: params.workspaceId,
-		title: params.ref,
-		kind: params.kind,
-	});
-	if (found) {
-		return {
-			output: { id: found.id, title: found.title, kind: params.kind },
-			step: { resource: "output", action: "reused", id: found.id },
-		};
-	}
-	return {
-		output: { id: null, title: params.ref, kind: params.kind },
-		step: {
-			resource: "output",
-			action: "would_create",
-			id: null,
-			note: `the first run creates ${params.kind} "${params.ref}"`,
-		},
-	};
 }
 
 export async function buildFactory(

@@ -37,11 +37,9 @@ import { createObjective } from "@tedix/db/queries/tedi-objectives";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import {
-	buildFactory,
-	FactoryBuildError,
-	type FactoryStore,
-} from "../../services/factory-builder";
+import { FactoryBuildError } from "../../services/factory-build-error";
+import { buildFactory } from "../../services/factory-builder";
+import type { FactoryStore } from "../../services/factory-store";
 import { requireOrgIdOrInput } from "../org-scope";
 import { AUTHZ } from "../orpc-authorization";
 import {

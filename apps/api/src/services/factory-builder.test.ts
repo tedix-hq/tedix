@@ -3,7 +3,8 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { validateSkillSchedulePolicy } from "@tedix/api-contract/utils/skill-schedule";
 import type { FactoryBuildState } from "@tedix/db/queries/factories/build-state";
 import { describe, expect, it } from "vite-plus/test";
-import { buildFactory, type FactoryStore } from "./factory-builder";
+import { buildFactory } from "./factory-builder";
+import type { FactoryStore } from "./factory-store";
 
 const OWNER = "8d0f3a52-1c7e-4e55-9a0d-5c1f0b6f2a11";
 const DOC_ID = "44444444-4444-4444-8444-444444444444";
