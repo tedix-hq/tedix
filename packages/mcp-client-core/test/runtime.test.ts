@@ -1,10 +1,24 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { extractCredentialBoundCallables } from "../src/runtime-credential-bound";
+import { truncate, truncatePayload } from "../src/runtime-result-retention";
 import {
 	createRuntimeSyncHost,
 	ensureSynced,
 	serversToSync,
 } from "../src/runtime-sync";
+
+describe("runtime result truncation", () => {
+	it("preserves an undefined payload", () => {
+		expect(truncatePayload(undefined, 5)).toBeUndefined();
+	});
+
+	it("respects limits too small for the truncation marker", () => {
+		const text = "A long MCP tool result";
+		expect(truncate(text, 5)).toBe("A lon");
+		expect(truncate(text, 0)).toBe("");
+		expect(truncate(text, 16)).toBe("A\n...(truncated)");
+	});
+});
 
 describe("extractCredentialBoundCallables", () => {
 	it("returns only callables authorized for the resolved credential", () => {

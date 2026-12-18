@@ -7,13 +7,17 @@ export function truncate(
 	maxChars = DEFAULT_MAX_TOOL_RESULT_CHARS,
 ): string {
 	if (text.length <= maxChars) return text;
-	return `${text.slice(0, maxChars - 100).trimEnd()}\n...(truncated)`;
+	const marker = "\n...(truncated)";
+	if (maxChars <= marker.length) return text.slice(0, Math.max(0, maxChars));
+	const preview = text.slice(0, maxChars - marker.length).trimEnd();
+	return `${preview}${marker}`;
 }
 
 /**
  * Bound a ledger payload while keeping STRUCTURED results parseable so the
  * kernel/Tedix OS can render typed cards. Plain PROSE strings are char-clipped at
- * `maxChars` and end with the `...(truncated)` marker. Structured payloads —
+ * `maxChars` and end with the `...(truncated)` marker when there is room.
+ * Structured payloads —
  * non-null objects/arrays, AND strings that are themselves a complete JSON
  * object/array (the shape `tedix_mcp_code` returns its result in: a stringified
  * object) — become a small, parseable envelope that preserves completion
@@ -21,13 +25,13 @@ export function truncate(
  * exactly what left delegated-tedi tool results un-cardable on the Tedix OS.
  */
 export function truncatePayload(value: unknown, maxChars: number): unknown {
-	let text: string;
+	let text: string | undefined;
 	try {
 		text = typeof value === "string" ? value : JSON.stringify(value);
 	} catch {
 		text = String(value);
 	}
-	if (text.length <= maxChars) return value; // fits the base cap — nothing to do
+	if (text === undefined || text.length <= maxChars) return value;
 	const structuredLike =
 		(value !== null && typeof value === "object") ||
 		(typeof value === "string" && isCompleteJsonStructure(text));
