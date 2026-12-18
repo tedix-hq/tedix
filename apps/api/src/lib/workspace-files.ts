@@ -215,6 +215,7 @@ const PDF_CONVERSION_TIMEOUT_MS = 20_000;
 export type PdfToMarkdown = (
 	bytes: Uint8Array,
 	name: string,
+	signal?: AbortSignal,
 ) => Promise<string>;
 
 /**
@@ -276,16 +277,15 @@ export async function readWorkspaceFileContent(
 			};
 		}
 		if (!pdfToMarkdown) return none("failed");
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		const markdown = await Promise.race([
-			pdfToMarkdown(bytes, file.filename),
-			new Promise<never>((_, reject) => {
-				timer = setTimeout(
-					() => reject(new Error("PDF conversion timed out")),
-					PDF_CONVERSION_TIMEOUT_MS,
-				);
-			}),
-		]).finally(() => clearTimeout(timer));
+		const signal = AbortSignal.timeout(PDF_CONVERSION_TIMEOUT_MS);
+		const conversion = pdfToMarkdown(bytes, file.filename, signal);
+		// The Workers AI binding has no signal option, so also bound our wait.
+		const { promise: deadline, reject } = Promise.withResolvers<never>();
+		const onTimeout = () => reject(signal.reason);
+		signal.addEventListener("abort", onTimeout, { once: true });
+		const markdown = await Promise.race([conversion, deadline]).finally(() =>
+			signal.removeEventListener("abort", onTimeout),
+		);
 		const text = pdfFileText(markdown, file.filename);
 		return text === null
 			? none("no_text")

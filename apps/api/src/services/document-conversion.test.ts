@@ -125,6 +125,37 @@ describe("document conversion admission", () => {
 		]);
 	});
 
+	it("aborts the REST fetch without sending the PDF to a fallback provider", async () => {
+		const { env, ai, receipts } = setup({
+			providers: ownWorkersAi(),
+			providerFallback: "tedix_included",
+		});
+		const controller = new AbortController();
+		const started = Promise.withResolvers<AbortSignal | null | undefined>();
+		const fetchImpl = vi.fn<typeof fetch>((_url, init) => {
+			started.resolve(init?.signal);
+			return new Promise((_resolve, reject) => {
+				init?.signal?.addEventListener(
+					"abort",
+					() => reject(init.signal?.reason),
+					{ once: true },
+				);
+			});
+		});
+		const conversion = convertDocumentToMarkdown(
+			env,
+			{ organizationId: ORG, surface: "workspace-file" },
+			file,
+			{ fetchImpl, signal: controller.signal, nowMs: () => NOW },
+		);
+
+		expect(await started.promise).toBe(controller.signal);
+		controller.abort(new DOMException("Timed out", "TimeoutError"));
+		await expect(conversion).rejects.toBe(controller.signal.reason);
+		expect(ai.toMarkdown).not.toHaveBeenCalled();
+		expect(receipts()).toEqual([]);
+	});
+
 	it("refuses without sending the document when the own key is at its limit and Tedix credits are off", async () => {
 		const { sqlite, env, ai, receipts } = setup({
 			providers: ownWorkersAi({ monthlySpendLimitUsd: 1 }),

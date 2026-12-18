@@ -53,12 +53,13 @@ function pdfConverter(
 	context: BaseContext,
 	organizationId: string,
 ): PdfToMarkdown {
-	return async (bytes, name) => {
+	return async (bytes, name, signal) => {
 		try {
 			const converted = await convertDocumentToMarkdown(
 				context.env,
 				{ organizationId, surface: "workspace-file" },
 				{ name, blob: new Blob([bytes], { type: "application/pdf" }) },
+				{ signal },
 			);
 			return converted.data;
 		} catch (error) {

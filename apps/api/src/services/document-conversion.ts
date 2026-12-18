@@ -203,6 +203,7 @@ async function convertOnOwnAccount(
 	fetchImpl: typeof fetch,
 	admitted: { account: string; apiKey: string },
 	file: { name: string; blob: Blob },
+	signal?: AbortSignal,
 ): Promise<ConversionResult> {
 	const form = new FormData();
 	form.append("files", file.blob, file.name);
@@ -212,6 +213,7 @@ async function convertOnOwnAccount(
 			method: "POST",
 			headers: { Authorization: `Bearer ${admitted.apiKey}` },
 			body: form,
+			signal,
 		},
 	);
 	if (!response.ok)
@@ -318,7 +320,11 @@ export async function convertDocumentToMarkdown(
 	env: DocumentConversionEnv,
 	subject: DocumentConversionSubject,
 	file: { name: string; blob: Blob },
-	options: { fetchImpl?: typeof fetch; nowMs?: () => number } = {},
+	options: {
+		fetchImpl?: typeof fetch;
+		nowMs?: () => number;
+		signal?: AbortSignal;
+	} = {},
 ): Promise<{
 	data: string;
 	tokens: number;
@@ -327,6 +333,7 @@ export async function convertDocumentToMarkdown(
 }> {
 	const clock = options.nowMs ?? Date.now;
 	const fetchImpl = options.fetchImpl ?? fetch;
+	const { signal } = options;
 	if (!subject.organizationId.trim())
 		throw new DocumentConversionRefusal(
 			"residency_policy_unavailable",
@@ -341,6 +348,7 @@ export async function convertDocumentToMarkdown(
 	let refusal: RuntimeEntitlementDenialCode | null = null;
 	try {
 		for (const [index, route] of routes.entries()) {
+			signal?.throwIfAborted();
 			const next = routes[index + 1];
 			const admitted = await admitRoute(
 				env,
@@ -350,6 +358,7 @@ export async function convertDocumentToMarkdown(
 				route,
 				clock(),
 			);
+			signal?.throwIfAborted();
 			if (admitted.kind === "next") {
 				refusal ??= admitted.code;
 				if (next) transitions.push(step(route, next, admitted.code));
@@ -359,9 +368,10 @@ export async function convertDocumentToMarkdown(
 			try {
 				converted =
 					admitted.kind === "tenant"
-						? await convertOnOwnAccount(fetchImpl, admitted, file)
+						? await convertOnOwnAccount(fetchImpl, admitted, file, signal)
 						: ((await admitted.ai.toMarkdown(file)) as ConversionResult);
 			} catch (error) {
+				signal?.throwIfAborted();
 				console.warn("Document conversion provider call failed", {
 					providerId: route.providerId,
 					error: error instanceof Error ? error.message : String(error),

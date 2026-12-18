@@ -155,3 +155,44 @@ it("extracts a large uploaded PDF but skips storage reads above the extraction b
 	expect((await read(10 * 1024 * 1024 + 1)).text?.status).toBe("too_large");
 	expect(get).toHaveBeenCalledTimes(1);
 });
+
+it("aborts a hanging PDF conversion at 20 seconds and returns failed", async () => {
+	vi.useFakeTimers();
+	const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+		const controller = new AbortController();
+		setTimeout(() => controller.abort(), ms);
+		return controller.signal;
+	});
+	try {
+		const env = {
+			SKILL_ARTIFACTS: {
+				get: async () => ({
+					size: 1,
+					arrayBuffer: async () => new ArrayBuffer(1),
+				}),
+			} as unknown as R2Bucket,
+		};
+		const started = Promise.withResolvers<AbortSignal | undefined>();
+		const read = readWorkspaceFileContent(
+			env,
+			"scan",
+			{ filename: "scan.pdf", mimeType: "application/pdf", size: 1 },
+			(_bytes, _name, signal) => {
+				started.resolve(signal);
+				return new Promise(() => {});
+			},
+		);
+		const signal = await started.promise;
+		await vi.advanceTimersByTimeAsync(19_999);
+		expect(signal?.aborted).toBe(false);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(signal?.aborted).toBe(true);
+		await expect(read).resolves.toEqual({
+			blocks: [],
+			text: { status: "failed", text: "" },
+		});
+	} finally {
+		timeout.mockRestore();
+		vi.useRealTimers();
+	}
+});
