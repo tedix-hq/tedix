@@ -20,7 +20,7 @@ import { settleHomeToolWriteApproval } from "../kernel/write-approval-settlement
 import {
 	approvalAuditActorType,
 	resolveApprovalPrincipal,
-} from "../tedi-approval-resolve";
+} from "../tedi-approval-decision";
 import { assertKernelApprovalStillPending } from "./run-reads-streams";
 import { resolveKernelWorkstationAttachWorkOrder } from "./workstation-attach";
 import { homeWorkstationAttachPayload } from "../kernel/workstation-attach";

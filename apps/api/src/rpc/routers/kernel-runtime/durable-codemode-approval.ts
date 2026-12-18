@@ -19,7 +19,7 @@ import {
 import {
 	approvalAuditActorType,
 	resolveApprovalPrincipal,
-} from "../tedi-approval-resolve";
+} from "../tedi-approval-decision";
 import { getProvisioningConfig } from "../tedis/helpers";
 import { assertKernelApprovalStillPending } from "./run-reads-streams";
 

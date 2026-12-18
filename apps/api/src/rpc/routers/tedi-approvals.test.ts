@@ -7,7 +7,7 @@ import {
 	tediApprovalsContractRouter,
 } from "./tedi-approvals";
 import { normalizeProvisionalOutcome } from "./tedi-provisional-outcomes";
-import { resolveApprovalPrincipal } from "./tedi-approval-resolve";
+import { resolveApprovalPrincipal } from "./tedi-approval-decision";
 import { signalApprovalWorkflow } from "./kernel/write-approval-settlement";
 import { isApprovedProvisionalPromotion } from "../../services/provisional-outcome-promotion";
 

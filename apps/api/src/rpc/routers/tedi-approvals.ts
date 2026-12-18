@@ -75,9 +75,9 @@ import {
 import {
 	assertApprovalReviewAuthority,
 	getOrganizationId,
-	resolveProcedure,
-	resolveReviewManifestProcedure,
-} from "./tedi-approval-resolve";
+} from "./tedi-approval-decision";
+import { resolveApprovalProcedure } from "./tedi-approval-resolve";
+import { resolveReviewManifestProcedure } from "./tedi-approval-resolve-manifest";
 import {
 	endBrowserLoginSessionProcedure,
 	getBrowserLoginSessionProcedure,
@@ -572,7 +572,7 @@ const cancelProcedure = tediOs.cancel.handler(async ({ input, context }) => {
 	if (!existing) {
 		throw createError(ErrorCodes.NOT_FOUND, "Approval request not found");
 	}
-	// Org-scope guard — mirror `resolveProcedure`. Without it any authenticated
+	// Org-scope guard — mirror `resolveApprovalProcedure`. Without it any authenticated
 	// tedi who learns an approval UUID from another org could cancel it,
 	// closing that org's Home run before its gated write executes (cross-org DoS).
 	if (orgId && existing.orgId !== orgId) {
@@ -697,7 +697,7 @@ export const tediApprovalsContractRouter = approvalsOs.router({
 	getReviewManifest: getReviewManifestProcedure,
 	getProvenance: getProvenanceProcedure,
 	resolveReviewManifest: resolveReviewManifestProcedure,
-	resolve: resolveProcedure,
+	resolve: resolveApprovalProcedure,
 	retryExecution: retryExecutionProcedure,
 	dismissExecution: dismissExecutionProcedure,
 	cancel: cancelProcedure,

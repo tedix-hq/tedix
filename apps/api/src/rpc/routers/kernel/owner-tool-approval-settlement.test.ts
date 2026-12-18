@@ -11,7 +11,7 @@ import type { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { PLATFORM_APPROVAL_TRANSPORT } from "@tedix/api-contract/schemas/work-platform-approval";
 import { workApprovalScopeDigest } from "../owner-tool-call-identity";
-import { resolveApprovalPrincipal } from "../tedi-approval-resolve";
+import { resolveApprovalPrincipal } from "../tedi-approval-decision";
 
 const mocks = vi.hoisted(() => ({
 	claim: vi.fn(),
