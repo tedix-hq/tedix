@@ -41,13 +41,31 @@ export function DecisionCardSettings({
 	const preferences = query.data?.preferences;
 	const cards: DecisionCardPreferences = preferences?.decisionCards ?? {};
 	const [writingStyle, setWritingStyle] = useState(cards.writingStyle ?? "");
+	const [failedSetting, setFailedSetting] = useState<
+		keyof DecisionCardPreferences | null
+	>(null);
 	useEffect(
 		() => setWritingStyle(cards.writingStyle ?? ""),
 		[cards.writingStyle],
 	);
-	const update = (next: DecisionCardPreferences) => {
-		if (preferences) save.mutate({ ...preferences, decisionCards: next });
+	const update = <Key extends keyof DecisionCardPreferences>(
+		setting: Key,
+		value: DecisionCardPreferences[Key],
+	) => {
+		if (!preferences) return;
+		setFailedSetting(null);
+		save.mutate(
+			{ ...preferences, decisionCards: { ...cards, [setting]: value } },
+			{ onError: () => setFailedSetting(setting) },
+		);
 	};
+	const saveError = (
+		<div role="alert">
+			<Text tone="error" role="caption">
+				{decisionText("Could not save. Try again.")}
+			</Text>
+		</div>
+	);
 	const language = cards.language ?? "en";
 	// Never-opened settings render nothing; once opened the sheet keeps its exit motion.
 	const opened = useRef(false);
@@ -87,22 +105,18 @@ export function DecisionCardSettings({
 								!preferences || writingStyle === (cards.writingStyle ?? "")
 							}
 							loading={save.isPending}
-							onClick={() => update({ ...cards, writingStyle })}
+							onClick={() => update("writingStyle", writingStyle)}
 						>
 							{decisionText("Save writing style")}
 						</Button>
-						{save.isError && (
-							<Text tone="error" role="caption">
-								{decisionText("Could not save. Try again.")}
-							</Text>
-						)}
+						{failedSetting === "writingStyle" && saveError}
 					</section>
 					<section className="grid gap-2">
 						<Text weight="semibold">{decisionText("Layout")}</Text>
 						<SegmentedControl
 							ariaLabel={decisionText("Layout")}
 							value={cards.density ?? defaultLayout ?? "full"}
-							onValueChange={(density) => update({ ...cards, density })}
+							onValueChange={(density) => update("density", density)}
 							options={[
 								{ value: "full", label: decisionText("Full") },
 								{
@@ -111,6 +125,7 @@ export function DecisionCardSettings({
 								},
 							]}
 						/>
+						{failedSetting === "density" && saveError}
 					</section>
 					<section className="grid gap-2">
 						<Text weight="semibold">{decisionText("Decide for me")}</Text>
@@ -118,9 +133,9 @@ export function DecisionCardSettings({
 							ariaLabel={decisionText("Decide for me")}
 							value={decideForMeMode(cards, cardType)}
 							onValueChange={(mode) =>
-								update({
-									...cards,
-									decideForMe: { ...cards.decideForMe, [cardType]: mode },
+								update("decideForMe", {
+									...cards.decideForMe,
+									[cardType]: mode,
 								})
 							}
 							options={[
@@ -129,6 +144,7 @@ export function DecisionCardSettings({
 								{ value: "auto", label: decisionText("Auto when sure") },
 							]}
 						/>
+						{failedSetting === "decideForMe" && saveError}
 						<Text tone="secondary">
 							{decisionText(
 								"Auto picks the recommended answer of an easy-to-undo card after 5 seconds, while you can still stop it.",
@@ -141,13 +157,11 @@ export function DecisionCardSettings({
 							ariaLabel={decisionText("Summary language")}
 							value={language}
 							onValueChange={(value) =>
-								update({
-									...cards,
-									language: value === "en" ? null : value,
-								})
+								update("language", value === "en" ? null : value)
 							}
 							options={LANGUAGES}
 						/>
+						{failedSetting === "language" && saveError}
 						<Text tone="secondary">
 							{decisionText("New and changed cards use it.")}
 						</Text>

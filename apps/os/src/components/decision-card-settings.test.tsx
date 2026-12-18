@@ -18,7 +18,7 @@ vi.mock("@/lib/use-os-preferences", () => ({
 				},
 			},
 		},
-		save: { mutate: mocks.save, isPending: false, isError: false },
+		save: { mutate: mocks.save, isPending: false },
 	}),
 }));
 vi.mock("@/lib/use-media-query", () => ({ useMediaQuery: () => false }));
@@ -31,7 +31,7 @@ afterEach(() => {
 	vi.clearAllMocks();
 });
 
-it("saves only the person's writing choice while preserving their other settings", async () => {
+async function renderSettings() {
 	host = document.createElement("div");
 	document.body.append(host);
 	root = createRoot(host);
@@ -40,6 +40,10 @@ it("saves only the person's writing choice while preserving their other settings
 			<DecisionCardSettings open onOpenChange={() => {}} cardType="question" />,
 		),
 	);
+}
+
+it("saves only the person's writing choice while preserving their other settings", async () => {
+	await renderSettings();
 	const input = document.querySelector<HTMLTextAreaElement>(
 		'textarea[aria-label="Writing style"]',
 	)!;
@@ -55,7 +59,7 @@ it("saves only the person's writing choice while preserving their other settings
 		(button) => button.textContent === "Save writing style",
 	)!;
 	await act(async () => save.click());
-	expect(mocks.save).toHaveBeenCalledWith({
+	expect(mocks.save.mock.lastCall?.[0]).toEqual({
 		...DEFAULT_OS_USER_PREFERENCES,
 		decisionCards: {
 			language: "es",
@@ -63,3 +67,29 @@ it("saves only the person's writing choice while preserving their other settings
 		},
 	});
 });
+
+it.each([
+	["Layout", "Question and buttons"],
+	["Decide for me", "Suggest"],
+	["Summary language", "English"],
+])(
+	"shows a failed %s save beside the control and clears it on retry",
+	async (setting, option) => {
+		mocks.save.mockImplementationOnce((_preferences, { onError }) => onError());
+		await renderSettings();
+
+		const control = document.querySelector(
+			`[role="group"][aria-label="${setting}"]`,
+		)!;
+		const button = [...control.querySelectorAll("button")].find(
+			(button) => button.textContent === option,
+		)!;
+		await act(async () => button.click());
+		const alert = document.querySelector('[role="alert"]');
+		expect(alert?.textContent).toBe("Could not save. Try again.");
+		expect(alert?.closest("section")).toBe(control.closest("section"));
+
+		await act(async () => button.click());
+		expect(document.querySelector('[role="alert"]')).toBeNull();
+	},
+);
