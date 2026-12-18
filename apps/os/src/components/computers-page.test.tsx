@@ -3,14 +3,40 @@ import type { DispatcherHealthReport } from "@tedix/api-contract/schemas/dispatc
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
-import { dispatcherHealthQueryOptions } from "@/lib/query-options/work-operations";
+import {
+	dispatcherHealthQueryOptions,
+	workRunnerAttemptsQueryOptions,
+	workRunningAttemptsQueryOptions,
+} from "@/lib/query-options/work-operations";
 import type { WorkAttemptProjection } from "@/lib/work-runners";
 import { attemptOutcomeBadge } from "./computers-badges";
 import { ComputersPage } from "./computers-page";
 
-it("flags a computer after a policy change until its dispatcher reports the new revision", async () => {
-	const now = new Date().toISOString();
-	const report: DispatcherHealthReport = {
+const { readRecent, readRunning } = vi.hoisted(() => ({
+	readRecent: vi.fn(),
+	readRunning: vi.fn(),
+}));
+
+vi.mock("@/lib/query-options/work-operations", async (importOriginal) => {
+	const actual =
+		await importOriginal<
+			typeof import("@/lib/query-options/work-operations")
+		>();
+	return {
+		...actual,
+		workRunnerAttemptsQueryOptions: () => ({
+			...actual.workRunnerAttemptsQueryOptions(),
+			queryFn: readRecent,
+		}),
+		workRunningAttemptsQueryOptions: () => ({
+			...actual.workRunningAttemptsQueryOptions(),
+			queryFn: readRunning,
+		}),
+	};
+});
+
+function computerReport(now: string): DispatcherHealthReport {
+	return {
 		reporterId: "build-mac",
 		machineName: "Build Mac",
 		executor: "codex",
@@ -24,9 +50,21 @@ it("flags a computer after a policy change until its dispatcher reports the new 
 		staleAfterSeconds: 300,
 		stale: false,
 	};
+}
+
+const emptyAttempts = { data: [], nextCursor: null, hasMore: false };
+
+it("flags a computer after a policy change until its dispatcher reports the new revision", async () => {
+	const now = new Date().toISOString();
+	const report = computerReport(now);
 	const client = new QueryClient({
 		defaultOptions: { queries: { enabled: false } },
 	});
+	client.setQueryData(workRunnerAttemptsQueryOptions().queryKey, emptyAttempts);
+	client.setQueryData(
+		workRunningAttemptsQueryOptions().queryKey,
+		emptyAttempts,
+	);
 	const updateHealth = (
 		appliedRoutingRevision: number,
 		currentRoutingRevision: number,
@@ -92,6 +130,69 @@ it("flags a computer after a policy change until its dispatcher reports the new 
 		client.clear();
 	}
 });
+
+it.each(["running", "recent"] as const)(
+	"shows Retry when the %s attempts fail and reloads both lists",
+	async (failed) => {
+		readRecent.mockReset().mockResolvedValue(emptyAttempts);
+		readRunning.mockReset().mockResolvedValue(emptyAttempts);
+		const failingRead = failed === "running" ? readRunning : readRecent;
+		const retriedRead = Promise.withResolvers<typeof emptyAttempts>();
+		failingRead
+			.mockRejectedValueOnce(new Error("Read failed"))
+			.mockReturnValueOnce(retriedRead.promise);
+
+		const client = new QueryClient({
+			defaultOptions: { queries: { enabled: false, retry: false } },
+		});
+		client.setQueryDefaults(workRunnerAttemptsQueryOptions().queryKey, {
+			enabled: true,
+		});
+		client.setQueryDefaults(workRunningAttemptsQueryOptions().queryKey, {
+			enabled: true,
+		});
+		const now = new Date().toISOString();
+		client.setQueryData(dispatcherHealthQueryOptions().queryKey, {
+			reportedAt: now,
+			data: [computerReport(now)],
+		});
+		const container = document.createElement("div");
+		const root = createRoot(container);
+		try {
+			await act(async () =>
+				root.render(
+					<QueryClientProvider client={client}>
+						<ComputersPage />
+					</QueryClientProvider>,
+				),
+			);
+			await vi.waitFor(() =>
+				expect(container.textContent).toContain(
+					"Could not load agent activity",
+				),
+			);
+			expect(container.textContent).not.toContain("no agents working");
+			const retry = [...container.querySelectorAll("button")].find(
+				(button) => button.textContent === "Retry",
+			);
+			expect(retry).toBeDefined();
+			await act(async () => retry?.click());
+			expect(container.textContent).not.toContain("no agents working");
+			await act(async () => retriedRead.resolve(emptyAttempts));
+			await vi.waitFor(() =>
+				expect(container.textContent).toContain("no agents working right now"),
+			);
+			expect(readRecent).toHaveBeenCalledTimes(2);
+			expect(readRunning).toHaveBeenCalledTimes(2);
+			expect(container.textContent).not.toContain(
+				"Could not load agent activity",
+			);
+		} finally {
+			await act(async () => root.unmount());
+			client.clear();
+		}
+	},
+);
 
 it("shows plain-word labels for run states, including unmapped ones", () => {
 	const badge = (runtimeState: string) =>

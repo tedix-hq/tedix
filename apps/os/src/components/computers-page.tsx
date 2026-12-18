@@ -15,7 +15,10 @@ import { TooltipProvider } from "@/components/kumo/tooltip";
 import { LinkedMacsSection } from "@/components/linked-macs";
 import { ProblemBanner } from "@/components/runner-problem-banner";
 import { RunnersNowUnavailable } from "@/components/runners-now-block";
-import { WorkListSkeleton } from "@/components/work-surface-primitives";
+import {
+	WorkListSkeleton,
+	WorkReadFailure,
+} from "@/components/work-surface-primitives";
 import { isAgentLane } from "@/lib/computer-agent-rows";
 import {
 	dispatcherHealthQueryOptions,
@@ -67,9 +70,47 @@ export function ComputersPage() {
 		});
 	};
 
-	const reports = (health.data?.data ?? []).filter(isAgentLane);
-	const attempts = attemptsQuery.data?.data ?? [];
-	const running = runningQuery.data?.data ?? [];
+	if (health.isError) {
+		return (
+			<RunnersNowUnavailable
+				retrying={health.isFetching}
+				onRetry={() => void health.refetch()}
+			/>
+		);
+	}
+	if (health.isPending) return <WorkListSkeleton label="Loading computers" />;
+	if (attemptsQuery.isError || runningQuery.isError) {
+		return (
+			<WorkReadFailure
+				title="Could not load agent activity"
+				error={runningQuery.error ?? attemptsQuery.error}
+				retrying={attemptsQuery.isFetching || runningQuery.isFetching}
+				onRetry={() =>
+					Promise.all([attemptsQuery.refetch(), runningQuery.refetch()])
+				}
+			/>
+		);
+	}
+
+	const reports = health.data.data.filter(isAgentLane);
+	if (reports.length === 0) {
+		return (
+			<>
+				<LinkedMacsSection now={now} />
+				<Empty
+					title="No computers yet"
+					description="Set up the Tedix app on a computer so agents there can pick up Work for your organization."
+					contents={<Link href="/install">Set up this computer</Link>}
+				/>
+			</>
+		);
+	}
+	if (attemptsQuery.isPending || runningQuery.isPending) {
+		return <WorkListSkeleton label="Loading agent activity" />;
+	}
+
+	const attempts = attemptsQuery.data.data;
+	const running = runningQuery.data.data;
 	const problems: RunnerProblemGroup[] = [];
 	const queueLinks = [];
 	for (const problem of groupRunnerProblems(reports, now)) {
@@ -100,28 +141,6 @@ export function ComputersPage() {
 		if (activity.lastCompleted?.title) {
 			workTitles.set(activity.lastCompleted.id, activity.lastCompleted.title);
 		}
-	}
-
-	if (health.isError) {
-		return (
-			<RunnersNowUnavailable
-				retrying={health.isFetching}
-				onRetry={() => void health.refetch()}
-			/>
-		);
-	}
-	if (health.isPending) return <WorkListSkeleton label="Loading computers" />;
-	if (reports.length === 0) {
-		return (
-			<>
-				<LinkedMacsSection now={now} />
-				<Empty
-					title="No computers yet"
-					description="Set up the Tedix app on a computer so agents there can pick up Work for your organization."
-					contents={<Link href="/install">Set up this computer</Link>}
-				/>
-			</>
-		);
 	}
 
 	return (
