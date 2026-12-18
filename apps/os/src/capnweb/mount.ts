@@ -47,6 +47,7 @@ import {
 	RpcCallError,
 	serviceBindingFetch,
 } from "@tedix/api-client/internal";
+import { serializeException } from "@tedix/worker-kit/logger";
 import { newWebSocketRpcSession } from "capnweb";
 import { CAPN_REQUEST_ERROR_NAME } from "./request-error";
 import { CapnChatSession, type CapnSessionEnv } from "./session-root";
@@ -212,7 +213,10 @@ export async function mountCapnChat(
 		// generic refusal, with the detail kept in this Worker's logs.
 		onSendError: (error) => {
 			if (error.name === CAPN_REQUEST_ERROR_NAME) return error;
-			console.error(`capnweb session error: ${error.message}`);
+			console.error({
+				message: "capnweb session error",
+				exception: serializeException(error),
+			});
 			return new Error("The connection was interrupted. Please try again.");
 		},
 	});

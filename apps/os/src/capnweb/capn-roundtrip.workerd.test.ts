@@ -1,5 +1,5 @@
 import { newWebSocketRpcSession } from "capnweb";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import type { CapnSessionStub } from "./contract";
 import { mountCapnChat } from "./mount";
 import { MAX_MESSAGE_BYTES } from "./session-root";
@@ -162,35 +162,54 @@ describe("/capn client↔Worker roundtrip over a real WebSocket", () => {
 	});
 
 	it("surfaces contract refusals verbatim and redacts everything else", async () => {
-		const { root } = await openRealSession((path) => {
+		const { root, socket } = await openRealSession((path) => {
 			if (path === "kernelRuntime/readRunSet") return runSet(["run-1"]);
 			if (path === "kernelRuntime/enqueueMessage") {
-				throw new Error("upstream detail: internal-token-abc");
+				throw new TypeError("upstream detail", {
+					cause: new Error("binding failure"),
+				});
 			}
 			return HEAD();
 		});
-		const conversation = await root.openConversation(CONVERSATION_ID);
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			const conversation = await root.openConversation(CONVERSATION_ID);
 
-		// A contract refusal is the peer's business and crosses intact.
-		await expect(
-			conversation.enqueue({ content: "x".repeat(MAX_MESSAGE_BYTES + 1) }, "k"),
-		).rejects.toThrow(/Message too large/);
-		await expect(
-			conversation.snapshot({
-				runId: "run-1",
-				offset: -1,
-			}),
-		).rejects.toThrow(/Invalid cursor.offset/);
-		await expect(root.readAttention(1e9)).rejects.toThrow(
-			/^Invalid attention input/,
-		);
+			await expect(
+				conversation.enqueue(
+					{ content: "x".repeat(MAX_MESSAGE_BYTES + 1) },
+					"k",
+				),
+			).rejects.toThrow(/Message too large/);
+			await expect(
+				conversation.snapshot({ runId: "run-1", offset: -1 }),
+			).rejects.toThrow(/Invalid cursor.offset/);
+			await expect(root.readAttention(1e9)).rejects.toThrow(
+				/^Invalid attention input/,
+			);
+			expect(log).not.toHaveBeenCalled();
 
-		// An upstream failure does NOT: onSendError collapses it.
-		await expect(conversation.enqueue({ content: "hi" }, "k")).rejects.toThrow(
-			/The connection was interrupted\. Please try again\./,
-		);
-		await expect(
-			conversation.enqueue({ content: "hi" }, "k"),
-		).rejects.not.toThrow(/internal-token-abc/);
+			await expect(
+				conversation.enqueue({ content: "hi" }, "k"),
+			).rejects.toThrow(
+				/^The connection was interrupted\. Please try again\.$/,
+			);
+			expect(log).toHaveBeenCalledWith({
+				message: "capnweb session error",
+				exception: {
+					type: "TypeError",
+					message: "upstream detail",
+					stack: expect.stringContaining("TypeError: upstream detail"),
+					cause: {
+						type: "Error",
+						message: "binding failure",
+						stack: expect.stringContaining("Error: binding failure"),
+					},
+				},
+			});
+		} finally {
+			log.mockRestore();
+			socket.close();
+		}
 	});
 });
