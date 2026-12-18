@@ -22,10 +22,7 @@ import {
 } from "@tedix/api-contract/utils/deck-curator";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import { listWorkInteractionInbox } from "@tedix/db/queries/work-items/interaction-inbox";
-import {
-	appendCardRevision,
-	listCardRevisions,
-} from "@tedix/db/queries/work-items/card-revisions";
+import { listCardRevisions } from "@tedix/db/queries/work-items/card-revisions";
 import { reserveDeckRankingBudget } from "@tedix/db/queries/deck-curator-budget";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
 import { requestOutput } from "../rpc/routers/work-interactions-shared";
@@ -37,7 +34,7 @@ import type { DecisionCardPresentation } from "@tedix/api-contract/schemas/decis
 import { checkDecisionCardCopy } from "@tedix/api-contract/utils/decision-card-copy";
 import { listDecisionCardPresentations } from "@tedix/db/queries/work-items/card-presentation";
 import { bindCardPresentationSource } from "./card-presentation-source";
-import { cardOriginalBody } from "./card-revisions";
+import { cardOriginalBody, saveCardRevision } from "./card-revisions";
 import { runDecisionCardCopyModel } from "./decision-card-copy-model";
 
 type Scope = z.infer<typeof DeckCurationScopeSchema>;
@@ -148,7 +145,7 @@ export async function appendCuration(
 			"Card was recently revised; skip it",
 		);
 	if (!history.length) {
-		const initial = await appendCardRevision(context.db, {
+		const initial = await saveCardRevision(context.db, {
 			orgId,
 			requestId: request.id,
 			expectedVersion: request.version,
@@ -196,7 +193,7 @@ export async function appendCuration(
 				})
 			)[0]?.presentation
 		: undefined;
-	const revision = await appendCardRevision(context.db, {
+	const revision = await saveCardRevision(context.db, {
 		orgId,
 		requestId: request.id,
 		expectedVersion: request.version,

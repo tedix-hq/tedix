@@ -68,8 +68,10 @@ export async function save(
 			reviewRequestedAt: new Date().toISOString(),
 			reviewTimedOutAt: undefined,
 		};
+	const { saveCardRevision, rethrowCardRevisionError } =
+		await import("../../services/card-revisions");
 	if (!createInteraction) {
-		const { appendCardRevision, listCardRevisions } =
+		const { listCardRevisions } =
 			await import("@tedix/db/queries/work-items/card-revisions");
 		const history = await listCardRevisions(
 			context.db,
@@ -83,7 +85,7 @@ export async function save(
 				interactionId: state.interactionId,
 			});
 			if (request)
-				await appendCardRevision(context.db, {
+				await saveCardRevision(context.db, {
 					orgId: requireOrgId(context),
 					requestId: request.id,
 					expectedVersion: request.version,
@@ -108,7 +110,7 @@ export async function save(
 			response,
 			createInteraction,
 			revisionFeedback,
-		}))
+		}).catch(rethrowCardRevisionError))
 	)
 		throw createError(
 			ErrorCodes.CONFLICT,

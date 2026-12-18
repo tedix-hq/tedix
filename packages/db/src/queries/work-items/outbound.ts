@@ -33,11 +33,11 @@ import {
 	workInteractionResponses as responsesTable,
 	workInteractionCardRevisions,
 } from "../../schema/work-factory";
+import { containsCardSecret } from "@tedix/api-contract/utils/card-secrets";
 import {
-	CARD_SECRET_MESSAGE,
-	containsCardSecret,
-} from "@tedix/api-contract/utils/card-secrets";
-import { buildCardRevisionLearningStatement } from "./card-revisions";
+	buildCardRevisionLearningStatement,
+	CardRevisionSecretError,
+} from "./card-revisions";
 import { noteWorkItemChange } from "../../core-store/work-change";
 
 /** A JSON parameter, or SQL NULL; INSERT ... SELECT casts it to the target column. */
@@ -156,7 +156,7 @@ export async function saveOutbound(
 	noteWorkItemChange(p.orgId, p.workItemId);
 	const nextVersion = p.expectedVersion + 1;
 	if (containsCardSecret([p.state.draft, p.response, p.revisionFeedback]))
-		throw new Error(CARD_SECRET_MESSAGE);
+		throw new CardRevisionSecretError();
 	const workItems = coreTable(db, workItemsTable);
 	const workEvents = coreTable(db, workEventsTable);
 	const workInteractions = coreTable(db, interactionsTable);

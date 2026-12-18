@@ -11,6 +11,7 @@ import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import {
 	appendCardRevision,
 	cardChangeHasRevision,
+	CardRevisionSecretError,
 	getCardRevision,
 	latestCardChangeRequest,
 	listCardRevisions,
@@ -26,6 +27,18 @@ import { requireOrgId } from "../rpc/org-scope";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
+
+export function rethrowCardRevisionError(error: unknown): never {
+	if (error instanceof CardRevisionSecretError)
+		throw createError(ErrorCodes.BAD_REQUEST, error.message);
+	throw error;
+}
+
+export function saveCardRevision(
+	...args: Parameters<typeof appendCardRevision>
+) {
+	return appendCardRevision(...args).catch(rethrowCardRevisionError);
+}
 
 export async function cardOwningTedi(
 	context: Pick<BaseContext, "db">,
@@ -153,7 +166,7 @@ export async function ensureCardInitialRevision(
 	const { orgId, request } = access;
 	const history = await listCardRevisions(context.db, orgId, request.id);
 	if (history.length) return history;
-	const saved = await appendCardRevision(context.db, {
+	const saved = await saveCardRevision(context.db, {
 		orgId,
 		requestId: request.id,
 		expectedVersion: request.version,
@@ -384,7 +397,7 @@ export async function reviseCardContent(
 		: recipient
 			? "human_edit"
 			: "agent_rewrite";
-	const revision = await appendCardRevision(context.db, {
+	const revision = await saveCardRevision(context.db, {
 		orgId,
 		requestId: request.id,
 		expectedVersion: request.version,

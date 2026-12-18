@@ -16,6 +16,7 @@
  */
 
 import { ORPCError, ValidationError } from "@orpc/server";
+import { CARD_SECRET_MESSAGE } from "@tedix/api-contract/utils/card-secrets";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 const INPUT_VALIDATION_MESSAGE = "Input validation failed";
@@ -294,7 +295,7 @@ function extractIssues(error: ORPCError<string, unknown>): unknown {
 
 /**
  * If `error` is oRPC's generic input-validation rejection, return a new
- * `ORPCError` whose message names the failing field(s); otherwise return it
+ * `ORPCError` whose message gives the secret warning or names the failing fields; otherwise return it
  * unchanged. Pure — safe to unit test and to call on every caught error.
  */
 export function enrichInputValidationError(error: unknown): unknown {
@@ -305,10 +306,18 @@ export function enrichInputValidationError(error: unknown): unknown {
 	) {
 		return error;
 	}
-	const described = describeValidationIssues(extractIssues(error));
-	if (!described) return error;
+	const issues = extractIssues(error);
+	const hasSecretIssue =
+		Array.isArray(issues) &&
+		issues.some(
+			(issue) => isRecord(issue) && issue.message === CARD_SECRET_MESSAGE,
+		);
+	const description = hasSecretIssue ? null : describeValidationIssues(issues);
+	if (!hasSecretIssue && !description) return error;
 	return new ORPCError("BAD_REQUEST", {
-		message: `${INPUT_VALIDATION_MESSAGE}: ${described}`,
+		message: hasSecretIssue
+			? CARD_SECRET_MESSAGE
+			: `${INPUT_VALIDATION_MESSAGE}: ${description}`,
 		data: error.data,
 		cause: error.cause,
 	});

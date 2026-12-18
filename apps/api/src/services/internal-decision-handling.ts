@@ -1,13 +1,10 @@
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { DeckCurationStateSchema } from "@tedix/api-contract/schemas/deck-curation";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
-import {
-	appendCardRevision,
-	listCardRevisions,
-} from "@tedix/db/queries/work-items/card-revisions";
+import { listCardRevisions } from "@tedix/db/queries/work-items/card-revisions";
 import { verifiedActiveWorkActor } from "../rpc/routers/work-items-principal";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
-import { cardOriginalBody } from "./card-revisions";
+import { cardOriginalBody, saveCardRevision } from "./card-revisions";
 import { executeInternalDecisionTask } from "./internal-decision-task";
 
 /** A policy-owned task is created before its ask is superseded. No person answers it. */
@@ -53,7 +50,7 @@ export async function handleInternalDecision(
 		throw createError(ErrorCodes.CONFLICT, "Reload the latest action revision");
 	const receipt = await executeInternalDecisionTask(context, request, effect);
 	if (!history.length) {
-		const initial = await appendCardRevision(context.db, {
+		const initial = await saveCardRevision(context.db, {
 			orgId: request.orgId,
 			requestId: request.id,
 			expectedVersion: request.version,
@@ -91,7 +88,7 @@ export async function handleInternalDecision(
 			handledAt: new Date().toISOString(),
 		},
 	});
-	const revision = await appendCardRevision(context.db, {
+	const revision = await saveCardRevision(context.db, {
 		orgId: request.orgId,
 		requestId: request.id,
 		expectedVersion: request.version,

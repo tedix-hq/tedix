@@ -25,6 +25,13 @@ import type { WorkProposal } from "@tedix/api-contract/schemas/work-interactions
 import { workItems as workItemsTable } from "../../schema/work-items";
 import { selectedStoredColumns } from "./factory-state";
 
+export class CardRevisionSecretError extends Error {
+	constructor() {
+		super(CARD_SECRET_MESSAGE);
+		this.name = "CardRevisionSecretError";
+	}
+}
+
 /** A JSON parameter, or SQL NULL; INSERT ... SELECT casts it to the target column. */
 function jsonOrNull(db: object, value: unknown): SQL {
 	return value == null ? sql`${null}` : jsonParameter(db, value);
@@ -217,7 +224,7 @@ export async function appendCardRevision(
 			p.presentation,
 		])
 	)
-		throw new Error(CARD_SECRET_MESSAGE);
+		throw new CardRevisionSecretError();
 	const revisions = coreTable(db, revisionsTable);
 	const workInteractions = coreTable(db, interactionsTable);
 	const workInteractionCardPresentations = coreTable(db, presentationsTable);

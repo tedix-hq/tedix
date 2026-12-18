@@ -1,8 +1,10 @@
 import { createRouterClient } from "@orpc/server";
+import { CARD_SECRET_MESSAGE } from "@tedix/api-contract/utils/card-secrets";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { expect, it, vi } from "vite-plus/test";
+import { enrichInputValidationError } from "../input-validation-error";
 import type { BaseContext } from "../orpc";
 import { workInteractionsContractRouter } from "./work-interactions";
 
@@ -24,11 +26,16 @@ const org = "11111111-1111-4111-8111-111111111111";
 const work = "22222222-2222-4222-8222-222222222222";
 const agent = "33333333-3333-4333-8333-333333333333";
 const card = "44444444-4444-4444-8444-444444444444";
-function fixture(failSend?: Error) {
+function fixture(failSend?: Error, originalBody = "Original text") {
 	const sqlite = createMigratedSqlite();
 	sqlite.exec(
-		`INSERT INTO organizations(id,name,slug) VALUES('${org}','Fictional','fictional'); INSERT INTO users(id,email) VALUES('person','person@example.test'),('other','other@example.test'); INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status,role) VALUES('member','${org}','person-sub','person','person@example.test','active','owner'),('other-member','${org}','other-sub','other','other@example.test','active','member'); INSERT INTO tedis(id,organization_id,name,slug,status) VALUES('${agent}','${org}','Draft author','draft-author','active'); INSERT INTO work_items(id,org_id,title,work_class,purpose_exception_expires_at,admission_spec_revision,created_at) VALUES('${work}','${org}','Draft','hygiene','2027-01-01T00:00:00.000Z','fixture','2026-10-19T00:00:00.000Z'); INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at) VALUES('${card}','${org}','${work}','question','Review this draft?','Original text','tedi','${agent}','user','person','2026-10-19T00:00:00.000Z');`,
+		`INSERT INTO organizations(id,name,slug) VALUES('${org}','Fictional','fictional'); INSERT INTO users(id,email) VALUES('person','person@example.test'),('other','other@example.test'); INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,status,role) VALUES('member','${org}','person-sub','person','person@example.test','active','owner'),('other-member','${org}','other-sub','other','other@example.test','active','member'); INSERT INTO tedis(id,organization_id,name,slug,status) VALUES('${agent}','${org}','Draft author','draft-author','active'); INSERT INTO work_items(id,org_id,title,work_class,purpose_exception_expires_at,admission_spec_revision,created_at) VALUES('${work}','${org}','Draft','hygiene','2027-01-01T00:00:00.000Z','fixture','2026-10-19T00:00:00.000Z');`,
 	);
+	sqlite
+		.prepare(
+			"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at) VALUES(?,?,?,'question','Review this draft?',?,'tedi',?,'user','person','2026-10-19T00:00:00.000Z')",
+		)
+		.run(card, org, work, originalBody, agent);
 	const db = createDbClient(createD1Facade(sqlite));
 	const sent: unknown[] = [];
 	const base = {
@@ -355,6 +362,43 @@ it("keeps CONFLICT for a stale version on a revisable card", async () => {
 		sqlite.close();
 	}
 });
+
+it.each(["instruction", "initial revision"] as const)(
+	"returns the secret warning without saving a change when the %s contains a secret",
+	async (source) => {
+		const secret = "fc-" + "fictional".repeat(5);
+		const { sqlite, target, sent } = fixture(
+			undefined,
+			source === "initial revision"
+				? `Original text with ${secret}`
+				: undefined,
+		);
+		try {
+			await expect(
+				target
+					.requestCardChanges({
+						requestId: card,
+						expectedRequestVersion: 1,
+						instruction:
+							source === "instruction" ? `Add ${secret}` : "Shorter please",
+					})
+					.catch((error: unknown) => {
+						throw enrichInputValidationError(error);
+					}),
+			).rejects.toMatchObject({
+				code: "BAD_REQUEST",
+				message: CARD_SECRET_MESSAGE,
+			});
+			expect(await target.cardHistory({ requestId: card })).toMatchObject({
+				revisions: [],
+				pending: null,
+			});
+			expect(sent).toHaveLength(0);
+		} finally {
+			sqlite.close();
+		}
+	},
+);
 
 it("versions a structured plan together with its visible text and restores both", async () => {
 	const { sqlite, target, owner } = fixture();
