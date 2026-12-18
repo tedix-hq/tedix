@@ -4,6 +4,7 @@ import { Badge } from "@/components/kumo/badge";
 import {
 	Table,
 	TableBody,
+	TableCaption,
 	TableCell,
 	TableHead,
 	TableHeader,
@@ -13,7 +14,7 @@ import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { formatCount, formatPercent, humanize } from "@/lib/format";
 import { osQuery } from "@/lib/os-query-options";
-import { useActiveTedis } from "@/lib/use-tedi-names";
+import { tediNamesQueryOptions } from "@/lib/query-options/tedis";
 
 const WINDOW_DAYS = 14;
 
@@ -23,7 +24,13 @@ const STATUS_VARIANT = {
 	missing: "error",
 } as const;
 
-function ProducerQualityTable({ tediId }: { tediId: string }) {
+function ProducerQualityTable({
+	tediId,
+	tediName,
+}: {
+	tediId: string;
+	tediName: string;
+}) {
 	const quality = useQuery({
 		...osQuery.flywheelHealth.producerQuality.queryOptions({
 			input: { tediId, windowDays: WINDOW_DAYS },
@@ -52,12 +59,13 @@ function ProducerQualityTable({ tediId }: { tediId: string }) {
 	if (producers.length === 0) {
 		return (
 			<Text tone="secondary">
-				No memory was written in the last {WINDOW_DAYS} days.
+				No memory was written for {tediName} in the last {WINDOW_DAYS} days.
 			</Text>
 		);
 	}
 	return (
 		<Table>
+			<TableCaption>Producer quality for {tediName}</TableCaption>
 			<TableHeader>
 				<TableRow>
 					<TableHead>Producer</TableHead>
@@ -93,18 +101,35 @@ function ProducerQualityTable({ tediId }: { tediId: string }) {
 }
 
 export function MemoryProducerQuality() {
-	const tedis = useActiveTedis();
-	const tediId = tedis[0]?.id;
+	const roster = useQuery({ ...tediNamesQueryOptions(), staleTime: 60_000 });
+	const tedi = roster.data?.data.find((tedi) => tedi.status === "active");
 	return (
 		<section className="grid gap-2">
 			<Text as="h2" weight="medium" className="m-0">
 				What writes into memory
 			</Text>
-			{tediId ? (
-				<ProducerQualityTable tediId={tediId} />
-			) : (
-				<Text tone="secondary">No active tedi to score yet.</Text>
+			{roster.isPending && (
+				<div role="status" aria-label="Loading tedi list">
+					<ListSkeleton rows={3} />
+				</div>
 			)}
+			{roster.isError && (
+				<LoadError
+					title="Tedi list is unavailable"
+					error={roster.error}
+					onRetry={() => void roster.refetch()}
+					retrying={roster.isFetching}
+				/>
+			)}
+			{roster.isSuccess &&
+				(tedi ? (
+					<ProducerQualityTable
+						tediId={tedi.id}
+						tediName={tedi.displayName ?? tedi.name}
+					/>
+				) : (
+					<Text tone="secondary">No active tedi to score yet.</Text>
+				))}
 		</section>
 	);
 }
