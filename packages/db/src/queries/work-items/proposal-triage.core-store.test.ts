@@ -67,13 +67,31 @@ for (const store of ["d1", "postgres"] as const)
 			await close?.();
 		});
 
-		it("leaves a held proposal out of later digests once one names it", async () => {
+		it("lists undelivered holds only for eligible organizations", async () => {
 			const held = (await getWorkItemById(db, "held", "org"))!;
 			const hold = verdict("11111111-1111-4111-8111-111111111111", "hold");
 			expect(await recordProposalHold(db, held, hold, at)).toBe(true);
 			expect(
 				(await listUndeliveredProposalHolds(db, later)).map(({ id }) => id),
 			).toEqual(["held"]);
+			const orgs = coreTable(db, organizations);
+			for (const metadata of [
+				{ retiredAt: at },
+				{ cancelledAt: at },
+				{ workProposalTriage: { enabled: false } },
+			]) {
+				const [updated] = await db
+					.update(orgs)
+					.set({ metadata })
+					.where(eq(orgs.id, "org"))
+					.returning({ metadata: orgs.metadata });
+				expect(updated?.metadata).toEqual(metadata);
+				expect(
+					await listUndeliveredProposalHolds(db, later),
+					JSON.stringify(metadata),
+				).toEqual([]);
+			}
+			await db.update(orgs).set({ metadata: null }).where(eq(orgs.id, "org"));
 			await db.insert(coreTable(db, workInteractions)).values({
 				id: "digest",
 				orgId: "org",

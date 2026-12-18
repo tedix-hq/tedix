@@ -46,6 +46,15 @@ import {
 } from "./proposal-digests";
 import { inTriageQueue } from "./triage";
 
+function organizationAllowsProposalTriage(db: DbQueryClient) {
+	const { metadata } = coreTable(db, d1Organizations);
+	return and(
+		sql`coalesce(${jsonRead(db, metadata, ["workProposalTriage", "enabled"], "boolean")}, true) = true`,
+		sql`${jsonRead(db, metadata, ["retiredAt"])} IS NULL`,
+		sql`${jsonRead(db, metadata, ["cancelledAt"])} IS NULL`,
+	);
+}
+
 function currentWorkEvent(db: DbQueryClient) {
 	const events = coreTable(db, workEvents);
 	const items = coreTable(db, workItems);
@@ -100,9 +109,7 @@ export async function listProposalsToJudge(
 				inTriageQueue(db, now),
 				eq(items.orgId, scopes.orgId),
 				sql`${items.projectId} ${coreStore(db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`} ${scopes.projectId}`,
-				sql`coalesce(${jsonRead(db, organizations.metadata, ["workProposalTriage", "enabled"], "boolean")}, true) = true`,
-				sql`${jsonRead(db, organizations.metadata, ["retiredAt"])} IS NULL`,
-				sql`${jsonRead(db, organizations.metadata, ["cancelledAt"])} IS NULL`,
+				organizationAllowsProposalTriage(db),
 				notExists(
 					db
 						.select({ id: events.id })
@@ -293,6 +300,7 @@ export async function listUndeliveredProposalHolds(
 				eq(events.orgId, organizations.id),
 				currentWorkEvent(db),
 				inTriageQueue(db, now),
+				organizationAllowsProposalTriage(db),
 				eq(events.eventType, "work.proposal_held"),
 				lte(digestAfter, now),
 				notExists(
