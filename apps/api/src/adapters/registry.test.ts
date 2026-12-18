@@ -37,10 +37,52 @@ vi.mock("@tedix/db/utils/secrets-encryption", async (importOriginal) => ({
 	decryptSecret: mocks.decryptSecret,
 }));
 
+import { InternalAdapter } from "./internal";
 import { AdapterRegistry } from "./registry";
 
 const PRIVATE_ID = "private-secret-id";
 const PRIVATE_TEXT = "private-secret-value";
+
+describe("AdapterRegistry search timeout", () => {
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.restoreAllMocks();
+	});
+
+	it("clears the timer and removes the caller's abort listener when search finishes", async () => {
+		mocks.getEnabledAdapters.mockResolvedValueOnce([
+			{
+				id: "adapter-internal",
+				adapterType: "internal",
+				config: { endpoint: "/example" },
+			},
+		]);
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+		vi.spyOn(InternalAdapter.prototype, "search").mockResolvedValue({
+			success: true,
+			items: [],
+			source: "internal",
+		});
+		const registry = new AdapterRegistry({} as never, {});
+		await registry.loadAdaptersForApp("app-test");
+
+		vi.useFakeTimers();
+		const { signal } = new AbortController();
+		const addListener = vi.spyOn(signal, "addEventListener");
+		const removeListener = vi.spyOn(signal, "removeEventListener");
+
+		await expect(
+			registry.searchAll("example", { timeout: 1_000 }, { env: {}, signal }),
+		).resolves.toMatchObject({ success: true });
+
+		expect(vi.getTimerCount()).toBe(0);
+		expect(addListener).toHaveBeenCalledOnce();
+		expect(removeListener).toHaveBeenCalledWith(
+			"abort",
+			addListener.mock.calls[0]?.[1],
+		);
+	});
+});
 
 describe("AdapterRegistry secret hydration diagnostics", () => {
 	beforeEach(() => vi.clearAllMocks());

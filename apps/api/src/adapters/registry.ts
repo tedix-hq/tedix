@@ -276,29 +276,30 @@ export class AdapterRegistry {
 			};
 		}
 
-		// Create search context with optional timeout
-		const searchCtx = options.timeout
+		const timeoutContext = options.timeout
 			? this.createTimeoutContext(ctx, options.timeout)
-			: ctx;
+			: undefined;
+		const searchCtx = timeoutContext?.context ?? ctx;
 
-		// Execute searches in parallel
-		const searchPromises = adaptersToSearch.map(async (adapter) => {
-			try {
-				return await adapter.search(query, options, searchCtx);
-			} catch (error) {
-				return {
-					success: false,
-					items: [],
-					source: adapter.name,
-					error: error instanceof Error ? error.message : "Unknown error",
-				} as AdapterResult;
-			}
-		});
+		try {
+			const searchPromises = adaptersToSearch.map(async (adapter) => {
+				try {
+					return await adapter.search(query, options, searchCtx);
+				} catch (error) {
+					return {
+						success: false,
+						items: [],
+						source: adapter.name,
+						error: error instanceof Error ? error.message : "Unknown error",
+					} as AdapterResult;
+				}
+			});
 
-		const results = await Promise.all(searchPromises);
-
-		// Aggregate results
-		return this.aggregateResults(results, startTime);
+			const results = await Promise.all(searchPromises);
+			return this.aggregateResults(results, startTime);
+		} finally {
+			timeoutContext?.dispose();
+		}
 	}
 
 	/**
@@ -772,20 +773,24 @@ export class AdapterRegistry {
 	private createTimeoutContext(
 		ctx: AdapterContext,
 		timeout: number,
-	): AdapterContext {
+	): { context: AdapterContext; dispose: () => void } {
 		const controller = new AbortController();
-		setTimeout(() => controller.abort(), timeout);
+		const { signal } = ctx;
+		const abort = () => controller.abort();
+		const timer = setTimeout(abort, timeout);
 
-		// Combine with existing signal if present
-		if (ctx.signal) {
-			ctx.signal.addEventListener("abort", () => controller.abort(), {
-				once: true,
-			});
+		if (signal?.aborted) {
+			abort();
+		} else {
+			signal?.addEventListener("abort", abort, { once: true });
 		}
 
 		return {
-			...ctx,
-			signal: controller.signal,
+			context: { ...ctx, signal: controller.signal },
+			dispose: () => {
+				clearTimeout(timer);
+				signal?.removeEventListener("abort", abort);
+			},
 		};
 	}
 
