@@ -5,6 +5,7 @@ import { attentionMetrics } from "@/lib/deck-attention";
 import { LoadError } from "@/components/kumo/alert";
 import { MetricGrid } from "@/components/kumo/metric-grid";
 import { MetricTile } from "@/components/metric-tile";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { Text } from "@/components/kumo/text";
 import {
 	formatCount,
@@ -63,7 +64,13 @@ export function DeckAttentionMetrics() {
 				retrying={query.isFetching}
 			/>
 		);
-	if (!query.data) return null;
+	if (query.isPending)
+		return (
+			<section aria-label={copy.title} aria-busy="true" className="grid gap-3">
+				<Text weight="semibold">{copy.title}</Text>
+				<ListSkeleton />
+			</section>
+		);
 	const metrics = attentionMetrics(query.data.events);
 	const medianDuration = formatDurationMs(metrics.medianMs);
 	const rate = (

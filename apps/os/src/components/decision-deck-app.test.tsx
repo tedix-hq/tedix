@@ -382,6 +382,39 @@ it("disables Undo after correcting a receipt and leaves other receipts undoable"
 	expect(host.querySelector("button")?.disabled).toBe(true);
 });
 
+it("shows a skeleton under the attention metrics title until the query resolves", async () => {
+	const result = Promise.withResolvers<{
+		events: LearningInteractionEvent[];
+	}>();
+	writes.listInteractions.mockReturnValueOnce(result.promise);
+	client = new QueryClient();
+	host = document.createElement("div");
+	document.body.append(host);
+	root = createRoot(host);
+	await act(async () =>
+		root.render(
+			<QueryClientProvider client={client}>
+				<DeckAttentionMetrics />
+			</QueryClientProvider>,
+		),
+	);
+
+	const panel = () => host.querySelector('[aria-label="Decision attention"]');
+	expect(panel()?.firstElementChild?.textContent).toBe("Decision attention");
+	expect(
+		panel()?.firstElementChild?.nextElementSibling?.querySelector(
+			'[data-slot="skeleton"]',
+		),
+	).toBeTruthy();
+
+	result.resolve({ events: [] });
+	await vi.waitFor(async () => {
+		await act(async () => {});
+		expect(panel()?.querySelector('[data-slot="metric-item"]')).toBeTruthy();
+		expect(panel()?.querySelector('[data-slot="skeleton"]')).toBeNull();
+	});
+});
+
 it.each([
 	[1_500_000, "25m"],
 	[4_200, "4.2s"],
