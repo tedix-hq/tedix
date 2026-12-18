@@ -688,29 +688,27 @@ function RunWaitingGate({
 									<AlertDialogCancel>Go back</AlertDialogCancel>
 									<AlertDialogAction
 										onClick={() => {
+											let parsed: unknown;
 											try {
-												const parsed: unknown = JSON.parse(eventPayloadInput);
-												if (
-													!parsed ||
-													typeof parsed !== "object" ||
-													Array.isArray(parsed)
-												)
-													throw new Error(
-														"This event's details could not be read.",
-													);
-												setEventPayloadError(null);
-												sendEvent.mutate({
-													type: eventType,
-													payload: parsed as Record<string, unknown>,
-												});
-											} catch (error) {
-												setEventPayloadError(
-													errorMessage(
-														error,
-														"This event's details could not be read.",
-													),
-												);
+												parsed = JSON.parse(eventPayloadInput);
+											} catch {
+												parsed = null;
 											}
+											if (
+												!parsed ||
+												typeof parsed !== "object" ||
+												Array.isArray(parsed)
+											) {
+												setEventPayloadError(
+													"Enter the details as a JSON object.",
+												);
+												return;
+											}
+											setEventPayloadError(null);
+											sendEvent.mutate({
+												type: eventType,
+												payload: parsed as Record<string, unknown>,
+											});
 										}}
 									>
 										Send event

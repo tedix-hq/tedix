@@ -217,7 +217,7 @@ describe("run recovery actions", () => {
 		expect(invalidated).toContainEqual(osQueryKeys.skills());
 	});
 
-	it("confirms a non-idempotent workflow event before sending it", async () => {
+	it("rejects malformed event details and sends corrected details only after confirmation", async () => {
 		const { click } = await mount(<RunDetailPage />, (client) =>
 			client.setQueryData(
 				runs.workflowRunInspectQueryOptions("run-1").queryKey,
@@ -245,6 +245,30 @@ describe("run recovery actions", () => {
 				} as never,
 			),
 		);
+		await click("Advanced: extra event details (JSON)");
+		const details = document.body.querySelector<HTMLInputElement>(
+			'input[aria-label="Extra event details (JSON object)"]',
+		)!;
+		const setDetails = (value: string) => {
+			act(() => {
+				Object.getOwnPropertyDescriptor(
+					HTMLInputElement.prototype,
+					"value",
+				)?.set?.call(details, value);
+				details.dispatchEvent(new Event("input", { bubbles: true }));
+			});
+		};
+		setDetails("{bad");
+		await click("Review event");
+		await click("Send event");
+		expect(
+			document.body.querySelector('[aria-live="polite"]')?.textContent,
+		).toBe("Enter the details as a JSON object.");
+		expect(
+			calls.some((call) => call.path === "skills.runWorkflowSendEvent"),
+		).toBe(false);
+
+		setDetails("{}");
 		await click("Review event");
 		expect(
 			calls.some((call) => call.path === "skills.runWorkflowSendEvent"),
