@@ -237,13 +237,16 @@ function sqliteFixture(args: {
 			rows = [heartbeat];
 		else if (statement.includes("name = '_tedix_cms_restore_drill'")) rows = [];
 		else throw new Error(`Unexpected SQL: ${statement}`);
-		return { toArray: () => rows };
+		return {
+			[Symbol.iterator]: () => rows[Symbol.iterator](),
+			toArray: () => rows,
+		};
 	});
-	return { exec };
+	return { databaseSize: 1024, exec };
 }
 
 describe("fixed disposable CMS SQLite proof", () => {
-	it("full recovery digest includes the drill sentinel and bounds work before materializing all rows", () => {
+	it("full recovery digest includes the drill sentinel", () => {
 		const sql = (sentinel: string) => ({
 			databaseSize: 1024,
 			exec(statement: string) {
@@ -273,62 +276,73 @@ describe("fixed disposable CMS SQLite proof", () => {
 				else throw new Error(`Unexpected SQL: ${statement}`);
 				return {
 					[Symbol.iterator]: () => rows[Symbol.iterator](),
-					toArray: () => rows,
 				};
 			},
 		});
 		const before = digestCmsRecoverySqlite(sql("before") as never);
 		expect(before).toMatch(/^[0-9a-f]{64}$/);
 		expect(digestCmsRecoverySqlite(sql("after") as never)).not.toBe(before);
-		const oversized = {
-			databaseSize: 64 * 1024 * 1024 + 1,
-			exec: vi.fn(),
-		};
-		expect(() => digestCmsRecoverySqlite(oversized as never)).toThrow(
-			"digest size limit",
-		);
-		expect(oversized.exec).not.toHaveBeenCalled();
 	});
 
-	it("stops a large SQLite cursor at the row cap without materializing it", () => {
-		let yielded = 0;
-		const sql = {
-			databaseSize: 1024,
-			exec(statement: string) {
-				if (statement.startsWith("SELECT type, name, tbl_name, sql"))
-					return {
-						*[Symbol.iterator]() {
-							yield {
-								type: "table",
-								name: "ec_posts",
-								tbl_name: "ec_posts",
-								sql: "CREATE TABLE ec_posts (id TEXT)",
-							};
-						},
-						toArray: () => {
-							throw new Error("must not materialize schema cursor");
-						},
-					};
-				if (statement === 'SELECT * FROM "ec_posts"')
-					return {
-						*[Symbol.iterator]() {
-							for (let id = 0; id < 21_000; id++) {
-								yielded++;
-								yield { id };
-							}
-						},
-						toArray: () => {
-							throw new Error("must not materialize row cursor");
-						},
-					};
-				throw new Error(`Unexpected SQL: ${statement}`);
-			},
-		};
-		expect(() => digestCmsRecoverySqlite(sql as never)).toThrow(
-			"row digest limit",
-		);
-		expect(yielded).toBe(20_001);
-	});
+	it.each([
+		["restore drill", digestCmsSiteSqlite],
+		["recovery", digestCmsRecoverySqlite],
+	] as const)(
+		"%s digest rejects an oversized database before reading it",
+		(_, digest) => {
+			const oversized = { databaseSize: 64 * 1024 * 1024 + 1, exec: vi.fn() };
+			expect(() => digest(oversized as never)).toThrow(
+				"exceeds digest limit: database size",
+			);
+			expect(oversized.exec).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each([
+		["restore drill", digestCmsSiteSqlite],
+		["recovery", digestCmsRecoverySqlite],
+	] as const)(
+		"%s digest stops at the row cap without materializing the cursor",
+		(_, digest) => {
+			let yielded = 0;
+			const sql = {
+				databaseSize: 1024,
+				exec(statement: string) {
+					if (statement.startsWith("SELECT type, name, tbl_name, sql"))
+						return {
+							*[Symbol.iterator]() {
+								yield {
+									type: "table",
+									name: "ec_posts",
+									tbl_name: "ec_posts",
+									sql: "CREATE TABLE ec_posts (id TEXT)",
+								};
+							},
+							toArray: () => {
+								throw new Error("must not materialize schema cursor");
+							},
+						};
+					if (statement === 'SELECT * FROM "ec_posts"')
+						return {
+							*[Symbol.iterator]() {
+								for (let id = 0; id < 21_000; id++) {
+									yielded++;
+									yield { id };
+								}
+							},
+							toArray: () => {
+								throw new Error("must not materialize row cursor");
+							},
+						};
+					throw new Error(`Unexpected SQL: ${statement}`);
+				},
+			};
+			expect(() => digest(sql as never)).toThrow(
+				"exceeds digest limit: row count",
+			);
+			expect(yielded).toBe(20_001);
+		},
+	);
 
 	it("digests all table rows and schema independent of row order, except the drill sentinel", () => {
 		const first = sqliteFixture({});
