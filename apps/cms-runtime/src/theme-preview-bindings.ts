@@ -43,6 +43,9 @@ export class ThemePreviewDatabase extends WorkerEntrypoint<
 	}
 }
 
+const PREVIEW_MEDIA_TIMEOUT_MS = 10_000;
+const PREVIEW_MEDIA_MAX_BYTES = 10 * 1024 * 1024;
+
 /** No write/list surface and no credentials are exposed to the candidate. */
 export class ThemePreviewMedia extends WorkerEntrypoint<
 	Env,
@@ -52,27 +55,64 @@ export class ThemePreviewMedia extends WorkerEntrypoint<
 		if (Date.parse(this.ctx.props.expiresAt) <= Date.now())
 			throw new Error("Theme candidate expired");
 		return withSharedCmsRestorePermit(this.env, this.ctx.props, async () => {
-			const response = await fetch(
-				`${CF_API}/accounts/${this.env.CF_ACCOUNT_ID}/r2/buckets/${this.ctx.props.bucketName}/objects/${encodeURIComponent(key)}`,
-				{
-					headers: r2RestHeaders(
-						this.env.CLOUDFLARE_R2_API_TOKEN,
-						this.env.CF_R2_JURISDICTION,
-					),
-				},
-			);
-			if (response.status === 404) return null;
-			if (!response.ok)
-				throw new Error(`Preview media read failed: ${response.status}`);
-			const bytes = await response.arrayBuffer();
-			return {
-				body: new Blob([bytes]).stream(),
-				size: bytes.byteLength,
-				httpEtag: response.headers.get("etag") ?? "",
-				httpMetadata: {
-					contentType: response.headers.get("content-type") ?? undefined,
-				},
-			};
+			const signal = AbortSignal.timeout(PREVIEW_MEDIA_TIMEOUT_MS);
+			try {
+				const response = await fetch(
+					`${CF_API}/accounts/${this.env.CF_ACCOUNT_ID}/r2/buckets/${this.ctx.props.bucketName}/objects/${encodeURIComponent(key)}`,
+					{
+						headers: r2RestHeaders(
+							this.env.CLOUDFLARE_R2_API_TOKEN,
+							this.env.CF_R2_JURISDICTION,
+						),
+						signal,
+					},
+				);
+				if (!response.ok) {
+					void response.body?.cancel().catch(() => {});
+					if (response.status === 404) return null;
+					throw new Error(`Preview media read failed: ${response.status}`);
+				}
+				const sizeError = `Preview media exceeds the ${PREVIEW_MEDIA_MAX_BYTES}-byte limit`;
+				if (
+					Number(response.headers.get("content-length")) >
+					PREVIEW_MEDIA_MAX_BYTES
+				) {
+					void response.body?.cancel().catch(() => {});
+					throw new Error(sizeError);
+				}
+
+				// Finish the bounded read while the restore permit is still held.
+				const chunks: Uint8Array<ArrayBuffer>[] = [];
+				let size = 0;
+				const reader = response.body?.getReader();
+				if (reader) {
+					try {
+						while (true) {
+							const { done, value } = await reader.read();
+							if (done) break;
+							size += value.byteLength;
+							if (size > PREVIEW_MEDIA_MAX_BYTES) {
+								void reader.cancel().catch(() => {});
+								throw new Error(sizeError);
+							}
+							if (value.byteLength > 0) chunks.push(value.slice());
+						}
+					} finally {
+						reader.releaseLock();
+					}
+				}
+				return {
+					body: new Blob(chunks).stream(),
+					size,
+					httpEtag: response.headers.get("etag") ?? "",
+					httpMetadata: {
+						contentType: response.headers.get("content-type") ?? undefined,
+					},
+				};
+			} catch (error) {
+				if (signal.aborted) throw new Error("Preview media read timed out");
+				throw error;
+			}
 		});
 	}
 }

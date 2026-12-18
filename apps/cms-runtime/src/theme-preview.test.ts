@@ -5,7 +5,14 @@ import {
 import { runInDurableObject } from "cloudflare:test";
 import type { EmDashDB } from "./emdash-db";
 import { digestCmsSiteSqlite } from "./emdash-digest";
-import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	test,
+	vi,
+} from "vite-plus/test";
 import {
 	signThemePreview,
 	themeCandidateEtag,
@@ -20,7 +27,10 @@ import { lookupOrg } from "./public-proxy";
 import { getCmsRestoreEpoch } from "@tedix/db/queries/cms-restore-fences";
 import type { Env } from "./env";
 import type { OrgInfo } from "./public-proxy";
-import type { ThemePreviewProps } from "./theme-preview-bindings";
+import {
+	ThemePreviewMedia,
+	type ThemePreviewProps,
+} from "./theme-preview-bindings";
 
 vi.mock("./public-proxy", async (original) => ({
 	...(await original<typeof import("./public-proxy")>()),
@@ -124,6 +134,96 @@ async function liveDatabase(env: Env, candidate: CmsThemeCandidate) {
 }
 
 beforeEach(() => vi.clearAllMocks());
+
+describe("theme preview media reads", () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+
+	function getMedia() {
+		const { candidate, env, org } = fixture();
+		return ThemePreviewMedia.prototype.get.call(
+			{ env, ctx: { props: { ...candidate, bucketName: org.r2BucketName } } },
+			"image.png",
+		);
+	}
+
+	test("returns the actual body size and metadata without a declared size", async () => {
+		vi.stubGlobal(
+			"fetch",
+			async () =>
+				new Response(new TextEncoder().encode("image"), {
+					headers: { etag: '"preview"', "content-type": "image/png" },
+				}),
+		);
+		const media = await getMedia();
+		expect(media).toMatchObject({
+			size: 5,
+			httpEtag: '"preview"',
+			httpMetadata: { contentType: "image/png" },
+		});
+		expect(await new Response(media?.body).text()).toBe("image");
+	});
+
+	test("rejects an oversized Content-Length before locking the body", async () => {
+		const body = new ReadableStream<Uint8Array>();
+		const getReader = vi.spyOn(body, "getReader");
+		vi.stubGlobal(
+			"fetch",
+			async () =>
+				new Response(body, { headers: { "content-length": "10485761" } }),
+		);
+		await expect(getMedia()).rejects.toThrow("Preview media exceeds");
+		expect(getReader).not.toHaveBeenCalled();
+	});
+
+	test("cancels the body when actual bytes exceed the cap despite a smaller Content-Length", async () => {
+		const chunk = new Uint8Array(6 * 1024 * 1024);
+		const cancel = vi.fn();
+		const body = new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.enqueue(chunk);
+				controller.enqueue(chunk);
+			},
+			cancel,
+		});
+		vi.stubGlobal(
+			"fetch",
+			async () => new Response(body, { headers: { "content-length": "1" } }),
+		);
+		await expect(getMedia()).rejects.toThrow("Preview media exceeds");
+		expect(cancel).toHaveBeenCalledOnce();
+	});
+
+	test.each(["headers", "body"])(
+		"times out while waiting for %s",
+		async (phase) => {
+			const timeout = AbortSignal.timeout.bind(AbortSignal);
+			vi.spyOn(AbortSignal, "timeout").mockImplementation(() => timeout(10));
+			vi.stubGlobal(
+				"fetch",
+				(_url: string, { signal }: { signal: AbortSignal }) => {
+					if (phase === "headers") {
+						return new Promise<Response>((_, reject) => {
+							signal.addEventListener("abort", () => reject(signal.reason));
+						});
+					}
+					return new Response(
+						new ReadableStream<Uint8Array>({
+							start(controller) {
+								signal.addEventListener("abort", () =>
+									controller.error(signal.reason),
+								);
+							},
+						}),
+					);
+				},
+			);
+			await expect(getMedia()).rejects.toThrow("Preview media read timed out");
+		},
+	);
+});
 
 describe("private built theme preview", () => {
 	test("renders the retained bundle in its own loader and keeps assets and links private", async () => {
