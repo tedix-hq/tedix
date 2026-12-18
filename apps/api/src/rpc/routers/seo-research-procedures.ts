@@ -21,9 +21,18 @@ function normalizeDomain(value: string): string {
 		const url = new URL(
 			value.includes("://") ? value : `https://${value.trim()}`,
 		);
-		if (!url.hostname || url.username || url.password)
+		const hostname = url.hostname.toLowerCase().replace(/\.$/, "");
+		// HTTP(S) URL parsing canonicalizes IPv4 and brackets IPv6 literals.
+		if (
+			(url.protocol !== "http:" && url.protocol !== "https:") ||
+			url.username ||
+			url.password ||
+			!/^[^.]+(?:\.[^.]+)+$/.test(hostname) ||
+			/^\d+(?:\.\d+){3}$/.test(hostname) ||
+			hostname.startsWith("[")
+		)
 			throw baseErrorConstructors.BAD_REQUEST({ message: "" });
-		return url.hostname.toLowerCase().replace(/\.$/, "");
+		return hostname;
 	} catch {
 		throw createError(
 			ErrorCodes.BAD_REQUEST,

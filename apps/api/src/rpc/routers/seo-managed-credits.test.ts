@@ -162,6 +162,25 @@ describe("managed SEO credits", () => {
 		);
 	});
 
+	it.each([
+		"ftp://intranet",
+		"foo://example.com",
+		"https://intranet.",
+		"127.0.0.1",
+		"http://0x7f000001",
+		"https://[::1]",
+	])("rejects domain %s before billing or provider calls", async (domain) => {
+		const client = createRouterClient(seoContractRouter, {
+			context: context(),
+		});
+
+		await expect(
+			client.getDomainOverview({ appId: APP_ID, domain }),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect(mocks.reserveBillingServiceCredits).not.toHaveBeenCalled();
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
 	it("reserves before a managed call and settles from its provider receipt", async () => {
 		const headers = new Headers({ "Idempotency-Key": "workflow-call-1" });
 		const client = createRouterClient(seoContractRouter, {
