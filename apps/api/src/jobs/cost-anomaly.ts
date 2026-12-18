@@ -27,8 +27,7 @@ export async function runCostAnomalyCheck(
 		const spendRate = (tediId: string | null) => {
 			if (!analyticsEngine) return getDailySpendRate(db, tediId, 1);
 			return import("../lib/analytics-engine-call-costs").then(
-				({ getCallCostSpendRate }) =>
-					getCallCostSpendRate(env, { tediId, lookbackDays: 1 }),
+				({ getCallCostSpendRate }) => getCallCostSpendRate(env, { tediId }),
 			);
 		};
 

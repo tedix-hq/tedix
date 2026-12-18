@@ -78,20 +78,17 @@ const COST_KNOWN = `(${B.dataQuality} = 'ok' AND ${D.priced} = 1)`;
 const CALLS = `(_sample_interval * IF(${D.calls} > 0, ${D.calls}, 1.0))`;
 
 /**
- * AE equivalent of `getDailySpendRate`: current-window spend, per-model
- * breakdown, and a trailing 7-day baseline over the same dimensions. Reviewed
+ * AE equivalent of `getDailySpendRate`: last-24h spend, per-model breakdown,
+ * and the 7 days before it as the daily-average baseline. Reviewed
  * provider-evidence fields are reported as zero — datapoints record
  * ingestion-time cost and are never rewritten by later review.
  */
 export async function getCallCostSpendRate(
 	env: CloudflareEnv,
-	params: { tediId: string | null; lookbackDays?: number },
+	params: { tediId: string | null },
 ): Promise<DailySpendRate> {
-	const lookbackDays = params.lookbackDays ?? 1;
 	const now = new Date();
-	const windowStart = new Date(
-		now.getTime() - lookbackDays * 24 * 60 * 60 * 1000,
-	);
+	const windowStart = new Date(now.getTime() - 24 * 60 * 60 * 1000);
 	const baselineStart = new Date(now.getTime() - 8 * 24 * 60 * 60 * 1000);
 	const dataset = env.ANALYTICS_ENGINE_DATASET;
 	const scope = `WHERE ${B.eventType} = '${CALL_COST_ANALYTICS_EVENT}' ${tediFilter(params.tediId)}`;
