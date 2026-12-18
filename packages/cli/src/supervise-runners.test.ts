@@ -34,6 +34,7 @@ import { readDutyStatuses } from "./supervise-duty-status";
 import { MachineToolsDuty } from "./supervise-machine-tools";
 import {
 	hasRetainedRunners,
+	readRunnerChildRecord,
 	readRunnerDuties,
 	RUNNERS_FILE,
 	type RunnerDuty,
@@ -334,19 +335,34 @@ describe("running the dispatchers", () => {
 		expect(f.duties.waitingForUpdate()).toBe(false);
 	});
 
+	test("discards malformed saved child records in both supervisor reads", () => {
+		const f = setup();
+		const duty = runner();
+		mkdirSync(join(config, "supervisor", "runners"), { recursive: true });
+		for (const record of [
+			[1],
+			{ pid: "123" },
+			{ pid: process.pid, startedAt: "1" },
+		]) {
+			writeFileSync(f.childFile(duty), JSON.stringify(record));
+			expect(readRunnerChildRecord(f.env, duty)).toEqual({});
+			expect(hasRetainedRunners(f.env)).toBe(false);
+		}
+	});
+
 	test("adopts a child that outlived the previous supervisor instead of starting a second one", () => {
 		const f = setup();
 		f.write([runner()]);
 		expect(hasRetainedRunners(f.env)).toBe(false);
 		mkdirSync(join(config, "supervisor", "runners"), { recursive: true });
-		writeFileSync(
-			f.childFile(runner()),
-			JSON.stringify({
-				pid: process.pid,
-				startedAt: 1,
-				identity: "fixture-process-identity",
-			}),
-		);
+		const record = JSON.stringify({
+			pid: process.pid,
+			startedAt: 1,
+			identity: "fixture-process-identity",
+		});
+		writeFileSync(`${f.childFile(runner())}.tmp`, record);
+		expect(hasRetainedRunners(f.env)).toBe(false);
+		writeFileSync(f.childFile(runner()), record);
 		expect(hasRetainedRunners(f.env)).toBe(true);
 		reportVersion(runner(), process.pid);
 		const lock = beginFileLock(

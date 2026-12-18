@@ -29,12 +29,9 @@ export function hasRetainedRunners(env: NodeJS.ProcessEnv): boolean {
 	const directory = join(configDir(env), ...RUNNER_RECORDS_DIR);
 	if (!existsSync(directory)) return false;
 	return readdirSync(directory).some((file) => {
-		try {
-			const { pid } = JSON.parse(readFileSync(join(directory, file), "utf8"));
-			return Number.isSafeInteger(pid) && pid > 1 && alive(pid);
-		} catch {
-			return false;
-		}
+		if (!file.endsWith(".json")) return false;
+		const { pid } = readChildRecordFile(join(directory, file));
+		return pid !== undefined && pid > 1 && alive(pid);
 	});
 }
 
@@ -300,12 +297,13 @@ export function setRunnerEnabled(
 }
 
 /** What the supervisor saved about a runner child it started. */
-export interface RunnerChildRecord {
-	pid?: number;
-	startedAt?: number;
-	identity?: string;
-	stopRequestedAt?: number;
-}
+const runnerChildRecordSchema = z.object({
+	pid: z.number().int().positive().optional(),
+	startedAt: z.number().optional(),
+	identity: z.string().optional(),
+	stopRequestedAt: z.number().optional(),
+});
+export type RunnerChildRecord = z.infer<typeof runnerChildRecordSchema>;
 
 export function runnerChildRecordPath(
 	env: NodeJS.ProcessEnv,
@@ -318,14 +316,18 @@ export function runnerChildRecordPath(
 	);
 }
 
-/** The saved child record, or an empty one when it is missing or unreadable. */
+/** The saved child record, or an empty one when it is missing or invalid. */
 export function readRunnerChildRecord(
 	env: NodeJS.ProcessEnv,
 	runner: RunnerDuty,
 ): RunnerChildRecord {
+	return readChildRecordFile(runnerChildRecordPath(env, runner));
+}
+
+function readChildRecordFile(path: string): RunnerChildRecord {
 	try {
-		return (
-			JSON.parse(readFileSync(runnerChildRecordPath(env, runner), "utf8")) ?? {}
+		return runnerChildRecordSchema.parse(
+			JSON.parse(readFileSync(path, "utf8")),
 		);
 	} catch {
 		return {};
