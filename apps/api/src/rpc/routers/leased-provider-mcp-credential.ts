@@ -563,11 +563,12 @@ export async function issueLeasedProviderMcpCredential(
 		if (error instanceof ORPCError) {
 			throw error;
 		}
+		console.error("[ExternalAgentIdentity] MCP credential issuance failed", {
+			exception: safeExceptionTopology(error),
+		});
 		throw createError(
-			ErrorCodes.INTERNAL_SERVER_ERROR,
-			error instanceof Error
-				? `External-agent MCP credential issuance failed: ${error.message}`
-				: "External-agent MCP credential issuance failed",
+			ErrorCodes.BAD_GATEWAY,
+			"External-agent MCP credential issuance failed",
 		);
 	} finally {
 		await measureMcpIssuancePhase("releaseExternalAgentMcpIssuanceLease", () =>

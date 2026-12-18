@@ -864,6 +864,23 @@ describe("session token exchange canary", () => {
 		expect(createDescopeMcpServerClient).toHaveBeenCalledTimes(2);
 	});
 
+	it("reports a Descope failure during leased issuance as a bad gateway without its upstream text", async () => {
+		const created = await bootstrapM2m();
+		const env = {
+			...ENV,
+			EXTERNAL_AGENT_TOKEN_EXCHANGE: "00000000-0000-4000-8000-0000000000ff",
+		} as CloudflareEnv;
+		vi.mocked(createDescopeMcpServerClient).mockRejectedValueOnce(
+			new Error("Descope 503: upstream-detail"),
+		);
+		const session = await openSession(created.id, "codex:outage", env);
+		const failure = await session.issue().catch((error: unknown) => error);
+		expect(failure).toMatchObject({
+			code: "BAD_GATEWAY",
+			message: "External-agent MCP credential issuance failed",
+		});
+	});
+
 	it("exchanges for the cohort without a provider client, attributes each session, and refuses a revoked bearer while another session's survives", async () => {
 		const created = await bootstrapM2m();
 		const env = {
