@@ -1,5 +1,5 @@
 import type { DbClient } from "@tedix/db/client";
-import { getCapabilityByIdForOrganization } from "@tedix/db/queries/capabilities";
+import { listCapabilitiesByIdsForOrganization } from "@tedix/db/queries/capabilities";
 import { listConversationCapabilities } from "@tedix/db/queries/conversation-capabilities";
 import type { App } from "@tedix/db/schema/apps";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
@@ -153,29 +153,30 @@ export async function fetchActiveConversationCapabilities(
 	const references = (
 		await listConversationCapabilities(db, { organizationId, conversationId })
 	).slice(0, CONVERSATION_CAPABILITIES_LIMIT);
-	const capabilities = await Promise.all(
-		references.map(async (reference) => {
-			const capability = await getCapabilityByIdForOrganization(
-				db,
-				organizationId,
-				reference.capabilityId,
-			);
-			if (!capability || capability.status !== "active") return null;
-			return {
-				id: reference.id,
-				capabilityId: reference.capabilityId,
-				replayName: reference.replayName,
-				name: capability.name,
-				slug: capability.slug,
-				whyPresent: {
-					type: reference.attachedByType,
-					actorId: reference.attachedById,
-					attachedAt: reference.createdAt,
-				},
-			};
-		}),
+	const capabilities = await listCapabilitiesByIdsForOrganization(
+		db,
+		organizationId,
+		references.map((reference) => reference.capabilityId),
 	);
-	return capabilities.filter(
-		(value): value is NonNullable<typeof value> => value !== null,
+	const capabilitiesById = new Map(
+		capabilities.map((capability) => [capability.id, capability]),
 	);
+	const active: KernelContext["conversationCapabilities"] = [];
+	for (const reference of references) {
+		const capability = capabilitiesById.get(reference.capabilityId);
+		if (!capability || capability.status !== "active") continue;
+		active.push({
+			id: reference.id,
+			capabilityId: reference.capabilityId,
+			replayName: reference.replayName,
+			name: capability.name,
+			slug: capability.slug,
+			whyPresent: {
+				type: reference.attachedByType,
+				actorId: reference.attachedById,
+				attachedAt: reference.createdAt,
+			},
+		});
+	}
+	return active;
 }

@@ -25,6 +25,7 @@ import {
 	getCapabilityByIdForOrganization,
 	getCapabilityBySlug,
 	listCapabilities,
+	listCapabilitiesByIdsForOrganization,
 	updateCapability,
 } from "./capabilities";
 import {
@@ -624,6 +625,17 @@ describe.each(["d1", "postgres"] as const)("capabilities (%s)", (store) => {
 			expect(
 				await getCapabilityByIdForOrganization(db, OTHER_ORG, capability.id),
 			).toBeUndefined();
+			const foreign = await createNode({
+				name: "Foreign",
+				organizationId: OTHER_ORG,
+			});
+			expect(
+				await listCapabilitiesByIdsForOrganization(db, ORG, [
+					capability.id,
+					foreign.id,
+					"missing",
+				]),
+			).toEqual([capability]);
 			expect((await getCapabilityBySlug(db, ORG, "deploy"))?.id).toBe(
 				capability.id,
 			);

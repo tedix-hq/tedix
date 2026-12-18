@@ -109,6 +109,24 @@ export async function getCapabilityByIdForOrganization(
 	return rows[0];
 }
 
+export async function listCapabilitiesByIdsForOrganization(
+	db: DbQueryClient,
+	organizationId: string,
+	ids: readonly string[],
+): Promise<OrgCapability[]> {
+	if (ids.length === 0) return [];
+	const orgCapabilities = coreTable(db, d1OrgCapabilities);
+	return db
+		.select()
+		.from(orgCapabilities)
+		.where(
+			and(
+				eq(orgCapabilities.organizationId, organizationId),
+				anyIds(db, orgCapabilities.id, ids),
+			),
+		);
+}
+
 export async function getCapabilityBySlug(
 	db: DbQueryClient,
 	organizationId: string,

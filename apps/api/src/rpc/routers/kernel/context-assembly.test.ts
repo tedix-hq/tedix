@@ -7,14 +7,18 @@ import * as entityQueries from "@tedix/db/queries/memory-entity-resolution-reads
 import type { DbClient } from "@tedix/db/client";
 import * as workflowQueries from "@tedix/db/queries/cognitive/skill-catalog";
 import * as appQueries from "@tedix/db/queries/apps";
-import * as capabilityQueries from "@tedix/db/queries/capabilities";
-import * as conversationCapabilityQueries from "@tedix/db/queries/conversation-capabilities";
 import * as skillCrudQueries from "@tedix/db/queries/cognitive/skill-crud";
 import * as tediQueries from "@tedix/db/queries/tedi-roster";
 import * as workItemQueries from "@tedix/db/queries/work-items/work-item-reads";
 import * as memberQueries from "@tedix/db/queries/member-reads";
 import * as rationaleQueries from "@tedix/db/queries/rationale-records";
-import { kernelRuntimeEvents, memoryFacts, workItems } from "@tedix/db/schema";
+import {
+	kernelConversationCapabilities,
+	kernelRuntimeEvents,
+	memoryFacts,
+	workItems,
+} from "@tedix/db/schema";
+import { orgCapabilities } from "@tedix/db/schema/capabilities";
 import type { MemoryFact } from "@tedix/db/schema/memory-graph";
 import { generateText } from "ai";
 import { MockLanguageModelV3 } from "ai/test";
@@ -71,56 +75,71 @@ it.each([
 	},
 );
 
-it("revalidates active org capabilities and renders provenance without authority", async () => {
-	vi.spyOn(
-		conversationCapabilityQueries,
-		"listConversationCapabilities",
-	).mockResolvedValue(
-		[
-			["cap-active", "customer_research"],
-			["cap-archived", "old_process"],
-		].map(([capabilityId, replayName]) => ({
+it("loads 20 conversation capability references with one capability read", async () => {
+	let capabilityReads = 0;
+	const { db, seed } = createApiSqliteFixture({
+		onPrepare(query) {
+			if (/\bfrom "org_capabilities"/i.test(query)) capabilityReads++;
+		},
+	});
+	const conversationId = "home:capabilities";
+	const createdAt = "2026-09-03T12:00:00.000Z";
+	const activeReferences = Array.from({ length: 17 }, (_, index) => ({
+		capabilityId: `cap-${17 - index}`,
+		replayName: `research_${String(index).padStart(2, "0")}`,
+	}));
+	const references = [
+		...activeReferences,
+		{ capabilityId: "cap-archived", replayName: "old_process" },
+		{ capabilityId: "cap-foreign", replayName: "foreign_process" },
+		{ capabilityId: "cap-missing", replayName: "missing_process" },
+	];
+	seed(
+		kernelConversationCapabilities,
+		references.toReversed().map(({ capabilityId, replayName }) => ({
 			id: `ref-${capabilityId}`,
 			organizationId: ORG_ID,
-			conversationId: "home:capabilities",
+			conversationId,
 			capabilityId,
 			replayName,
 			attachedByType: "user",
 			attachedById: "operator-1",
-			createdAt: "2026-09-03T12:00:00.000Z",
-		})) as never,
+			createdAt,
+		})),
 	);
-	const getCapability = vi
-		.spyOn(capabilityQueries, "getCapabilityByIdForOrganization")
-		.mockImplementation(
-			async (_db, organizationId, capabilityId) =>
-				({
-					id: capabilityId,
-					organizationId,
-					name: capabilityId,
-					slug: capabilityId,
-					status: capabilityId === "cap-active" ? "active" : "archived",
-					archivedAt:
-						capabilityId === "cap-active" ? null : "2026-09-02T00:00:00.000Z",
-				}) as never,
-		);
+	seed(
+		orgCapabilities,
+		references
+			.filter(({ capabilityId }) => capabilityId !== "cap-missing")
+			.map(({ capabilityId }) => ({
+				id: capabilityId,
+				organizationId: capabilityId === "cap-foreign" ? "foreign-org" : ORG_ID,
+				name: capabilityId,
+				slug: capabilityId,
+				paceLayer: "innovation",
+				status: capabilityId === "cap-archived" ? "archived" : "active",
+				createdAt,
+			})),
+	);
 
-	const context = await assemble({ conversationId: "home:capabilities" });
+	const context = await assemble({ conversationId }, db);
 
-	expect(context.conversationCapabilities).toEqual([
-		expect.objectContaining({
-			capabilityId: "cap-active",
-			replayName: "customer_research",
-			whyPresent: expect.objectContaining({ actorId: "operator-1" }),
-		}),
-	]);
-	expect(getCapability).toHaveBeenCalledWith(
-		expect.anything(),
-		ORG_ID,
-		"cap-active",
+	expect(capabilityReads).toBe(1);
+	expect(context.conversationCapabilities).toEqual(
+		activeReferences.map((reference) => ({
+			...reference,
+			id: `ref-${reference.capabilityId}`,
+			name: reference.capabilityId,
+			slug: reference.capabilityId,
+			whyPresent: {
+				type: "user",
+				actorId: "operator-1",
+				attachedAt: createdAt,
+			},
+		})),
 	);
 	const prompt = renderHomeContextPrompt(context);
-	expect(prompt).toContain("customer_research");
+	expect(prompt).toContain("research_00");
 	expect(prompt).toContain("operator-1");
 	expect(prompt).not.toContain("old_process");
 });
