@@ -18,7 +18,8 @@ import { ComputerCard } from "./computer-card";
 import { attemptOutcomeBadge } from "./computers-badges";
 import { ComputersPage } from "./computers-page";
 
-const { readRecent, readRunning } = vi.hoisted(() => ({
+const { readHealth, readRecent, readRunning } = vi.hoisted(() => ({
+	readHealth: vi.fn(),
 	readRecent: vi.fn(),
 	readRunning: vi.fn(),
 }));
@@ -30,6 +31,10 @@ vi.mock("@/lib/query-options/work-operations", async (importOriginal) => {
 		>();
 	return {
 		...actual,
+		dispatcherHealthQueryOptions: () => ({
+			...actual.dispatcherHealthQueryOptions(),
+			queryFn: readHealth,
+		}),
 		workRunnerAttemptsQueryOptions: () => ({
 			...actual.workRunnerAttemptsQueryOptions(),
 			queryFn: readRecent,
@@ -305,6 +310,64 @@ it("shows the Linked Macs load error and tries the request again on click", asyn
 		vi.unstubAllGlobals();
 	}
 });
+
+it.each(["health", "recent", "running"] as const)(
+	"keeps computer cards visible when the 30-second %s refresh fails",
+	async (failed) => {
+		vi.useFakeTimers();
+		const now = new Date().toISOString();
+		const healthReport = { reportedAt: now, data: [computerReport(now)] };
+		readHealth.mockReset().mockResolvedValue(healthReport);
+		readRecent.mockReset().mockResolvedValue(emptyAttempts);
+		readRunning.mockReset().mockResolvedValue(emptyAttempts);
+		const reads = {
+			health: readHealth,
+			recent: readRecent,
+			running: readRunning,
+		};
+
+		const client = new QueryClient({
+			defaultOptions: { queries: { retry: false } },
+		});
+		const container = document.createElement("div");
+		const root = createRoot(container);
+		const card = () => container.querySelector('[data-computer="build-mac"]');
+		const notice = () =>
+			container.querySelector('[data-slot="alert"][role="status"]');
+		const noticeText =
+			"Could not refresh computers. Showing the last loaded data.";
+		try {
+			await act(async () =>
+				root.render(
+					<QueryClientProvider client={client}>
+						<ComputersPage />
+					</QueryClientProvider>,
+				),
+			);
+			await act(() => vi.advanceTimersByTimeAsync(1));
+			const loadedCard = card();
+			expect(loadedCard?.textContent).toContain("Build Mac");
+			expect(container.textContent).not.toContain(noticeText);
+
+			reads[failed].mockRejectedValueOnce(new Error("Refresh failed"));
+			await act(() => vi.advanceTimersByTimeAsync(30_000));
+			expect(card()).toBe(loadedCard);
+			expect(notice()?.textContent).toContain(noticeText);
+
+			const retry = notice()?.querySelector("button");
+			expect(retry?.textContent).toBe("Try again");
+			await act(async () => retry?.click());
+			await act(() => vi.advanceTimersByTimeAsync(1));
+			expect(reads[failed]).toHaveBeenCalledTimes(3);
+			expect(container.textContent).not.toContain(noticeText);
+			expect(card()).toBe(loadedCard);
+		} finally {
+			await act(async () => root.unmount());
+			client.clear();
+			vi.useRealTimers();
+		}
+	},
+);
 
 it("shows plain-word labels for run states, including unmapped ones", () => {
 	const badge = (runtimeState: string) =>

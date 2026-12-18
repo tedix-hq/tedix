@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ComputerCard, computersHeadline } from "@/components/computer-card";
 import { plural } from "@/components/computers-badges";
+import { Alert } from "@/components/kumo/alert";
+import { Button } from "@/components/kumo/button";
 import {
 	Collapsible,
 	CollapsibleDefaultContent,
@@ -70,7 +72,7 @@ export function ComputersPage() {
 		});
 	};
 
-	if (health.isError) {
+	if (health.isLoadingError) {
 		return (
 			<RunnersNowUnavailable
 				retrying={health.isFetching}
@@ -79,11 +81,13 @@ export function ComputersPage() {
 		);
 	}
 	if (health.isPending) return <WorkListSkeleton label="Loading computers" />;
-	if (attemptsQuery.isError || runningQuery.isError) {
+	if (attemptsQuery.isLoadingError || runningQuery.isLoadingError) {
 		return (
 			<WorkReadFailure
 				title="Could not load agent activity"
-				error={runningQuery.error ?? attemptsQuery.error}
+				error={
+					runningQuery.isLoadingError ? runningQuery.error : attemptsQuery.error
+				}
 				retrying={attemptsQuery.isFetching || runningQuery.isFetching}
 				onRetry={() =>
 					Promise.all([attemptsQuery.refetch(), runningQuery.refetch()])
@@ -92,10 +96,35 @@ export function ComputersPage() {
 		);
 	}
 
+	const failedRefreshes = [health, attemptsQuery, runningQuery].filter(
+		(query) => query.isRefetchError,
+	);
+	const retryingRefresh = failedRefreshes.some((query) => query.isFetching);
+	const refreshNotice = failedRefreshes.length > 0 && (
+		<Alert
+			role="status"
+			variant="warning"
+			title="Could not refresh computers. Showing the last loaded data."
+			action={
+				<Button
+					type="button"
+					size="sm"
+					variant="outline"
+					disabled={retryingRefresh}
+					onClick={() => {
+						for (const query of failedRefreshes) void query.refetch();
+					}}
+				>
+					{retryingRefresh ? "Trying again…" : "Try again"}
+				</Button>
+			}
+		/>
+	);
 	const reports = health.data.data.filter(isAgentLane);
 	if (reports.length === 0) {
 		return (
 			<>
+				{refreshNotice}
 				<LinkedMacsSection now={now} />
 				<Empty
 					title="No computers yet"
@@ -145,6 +174,7 @@ export function ComputersPage() {
 
 	return (
 		<TooltipProvider>
+			{refreshNotice}
 			<PageSection aria-labelledby="computers-headline">
 				<div className="grid gap-1">
 					<Text
