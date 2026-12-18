@@ -96,10 +96,8 @@ vi.mock("@tanstack/react-router", () => ({
 	Link: (props: { children?: unknown }) => <a>{String(props.children)}</a>,
 }));
 
-import {
-	WorkspaceSkillDraftPanel,
-	WorkspaceSkillDrafts,
-} from "./workspace-skill-drafts";
+import { WorkspaceSkillDraftPanel } from "./workspace-skill-draft-panel";
+import { WorkspaceSkillDrafts } from "./workspace-skill-drafts";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }

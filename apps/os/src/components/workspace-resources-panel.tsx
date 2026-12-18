@@ -3,7 +3,7 @@ import {
 	calendarResourceSelection,
 } from "./calendar-resource-picker";
 import { WorkspaceCalendarCoordinator } from "./workspace-calendar-coordinator";
-import { WorkspaceSkillDraftPanel } from "./workspace-skill-drafts";
+import { WorkspaceSkillDraftPanel } from "./workspace-skill-draft-panel";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	isWorkspaceLinkResource,
