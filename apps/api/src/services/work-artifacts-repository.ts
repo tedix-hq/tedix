@@ -252,6 +252,12 @@ export async function provisionWorkAttemptRepository(
 		}
 	} catch (error) {
 		const code = artifactErrorCode(error);
+		console.warn("[work-attempt-repository] provisioning failed", {
+			repositoryName: name,
+			mode: params.request.mode,
+			artifactsCode: code,
+			exception: safeExceptionTopology(error),
+		});
 		return unavailable(
 			params,
 			code

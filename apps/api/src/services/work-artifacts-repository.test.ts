@@ -46,6 +46,37 @@ describe("Work Attempt Artifacts repositories", () => {
 		);
 	});
 
+	it("warns with safe diagnostics and returns unavailable when create fails", async () => {
+		using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const error = Object.assign(
+			new Error("private provider message", {
+				cause: new TypeError("private cause"),
+			}),
+			{ code: "ALREADY_EXISTS" },
+		);
+		const create = vi.fn().mockRejectedValue(error);
+		const get = vi.fn().mockRejectedValue({ code: "NOT_FOUND" });
+
+		const result = await provisionWorkAttemptRepository(
+			params({ artifacts: { create, get } }),
+		);
+
+		expect(result).toMatchObject({
+			status: "unavailable",
+			reason:
+				"Cloudflare Artifacts rejected repository provisioning (ALREADY_EXISTS)",
+		});
+		expect(warn).toHaveBeenCalledExactlyOnceWith(
+			"[work-attempt-repository] provisioning failed",
+			{
+				repositoryName: `work-22222222-${IDS.attemptId}`,
+				mode: "create",
+				artifactsCode: "ALREADY_EXISTS",
+				exception: { type: "Error", cause: { type: "TypeError" } },
+			},
+		);
+	});
+
 	it("fails closed when disabled or when the source revision moved", async () => {
 		const disabled = await provisionWorkAttemptRepository(
 			params({ enabled: false }),
