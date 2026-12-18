@@ -1,4 +1,4 @@
-import { FLOW_EXIT_FAIL } from "./flow";
+import { FLOW_EXIT_FAIL } from "./flow-context";
 import { cyan, dim } from "./format-colors";
 import { errorText } from "./format-trace-inspect";
 import {

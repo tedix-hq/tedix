@@ -1,4 +1,4 @@
-import type { FlowContext } from "./flow";
+import type { FlowContext } from "./flow-context";
 import type { GatewayProjectionClient } from "./gateway-projection";
 
 export interface SkillContext {

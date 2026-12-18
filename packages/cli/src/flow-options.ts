@@ -1,6 +1,31 @@
 import type { CliOptions } from "./shared";
 import { requireValue, readNumberOption } from "./option-values";
-import { DEFAULT_WATCH_SECONDS } from "./flow";
+import { errorText } from "./format-trace-inspect";
+
+/** Default `--watch` horizon in seconds. */
+export const DEFAULT_WATCH_SECONDS = 900;
+
+export interface FlowOptions {
+	/** `run`: path to the plan file carrying source + `/* tedix *\/` manifest. */
+	file?: string;
+	/** `run`: existing executable skill UUID; mutually exclusive with file. */
+	skill?: string;
+	/** Poll until the run settles; optional seconds override. */
+	watch?: number;
+	/** Tedi slug whose namespace executes the run. */
+	as?: string;
+	/** Repeatable `--param k=v`, or `--params '<json>'`. */
+	param?: string[];
+	params?: string;
+	/** Override the manifest-derived skill title. */
+	title?: string;
+	/** Audit reason recorded with the destructive run authorization. */
+	reason?: string;
+	/** Every `--file` in order; `skill edit` takes several. */
+	files?: string[];
+	/** `list`: page size. */
+	limit?: number;
+}
 
 const valueOptions = {
 	"--file": "flowFile",
@@ -44,4 +69,44 @@ export function parseFlowOption(
 			return undefined;
 	}
 	return index;
+}
+
+/** Merge `--param k=v` repeats and `--params '<json>'` into one params object. */
+export function collectParams(options: FlowOptions): Record<string, unknown> {
+	const params: Record<string, unknown> = Object.create(null);
+	if (options.params) {
+		let parsed: unknown;
+		try {
+			parsed = JSON.parse(options.params);
+		} catch (error) {
+			throw new Error(`--params is not valid JSON: ${errorText(error)}`);
+		}
+		if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+			throw new Error("--params must be a JSON object");
+		}
+		Object.assign(params, parsed as Record<string, unknown>);
+	}
+	for (const entry of options.param ?? []) {
+		const index = entry.indexOf("=");
+		if (index <= 0) {
+			throw new Error(`--param expects k=v, got: ${entry}`);
+		}
+		const key = entry.slice(0, index);
+		const raw = entry.slice(index + 1);
+		const numeric = Number(raw);
+		const unsafeInteger =
+			/^[+-]?\d+$/.test(raw.trim()) && !Number.isSafeInteger(numeric);
+		// Let obvious scalars through as typed values; everything else stays a
+		// string. Unsafe integers and non-finite values stay strings because
+		// numbers cannot preserve them (JSON serializes Infinity as null).
+		params[key] =
+			raw === "true"
+				? true
+				: raw === "false"
+					? false
+					: raw !== "" && Number.isFinite(numeric) && !unsafeInteger
+						? numeric
+						: raw;
+	}
+	return params;
 }

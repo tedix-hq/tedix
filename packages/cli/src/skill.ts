@@ -1,4 +1,5 @@
-import { cancelSkillRun, FLOW_EXIT_FAIL, runFlowCommand } from "./flow";
+import { cancelSkillRun, runFlowCommand } from "./flow";
+import { FLOW_EXIT_FAIL } from "./flow-context";
 import { errorText } from "./format-trace-inspect";
 import { runSkillArtifacts } from "./skill-artifacts";
 import {
