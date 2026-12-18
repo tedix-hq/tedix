@@ -39,7 +39,9 @@ export const organizationPurposeContract = oc
 					scope: "mcp:settings.read",
 				},
 			})
-			.input(z.object({ limit: z.number().int().min(1).max(100).default(20) }))
+			.input(
+				z.strictObject({ limit: z.number().int().min(1).max(100).default(20) }),
+			)
 			.output(z.object({ data: z.array(OrganizationPurposeCharterSchema) })),
 		createRevision: oc
 			.route({

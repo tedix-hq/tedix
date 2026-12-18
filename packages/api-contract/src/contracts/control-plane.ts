@@ -198,7 +198,7 @@ export const controlPlaneContract = oc
 				mcp: { audience: "platform" },
 			})
 			.input(
-				z.object({
+				z.strictObject({
 					organizationId: z.string().optional(),
 					includeSystem: z.boolean().optional(),
 				}),
@@ -242,7 +242,7 @@ export const controlPlaneContract = oc
 				summary: "List immutable runtime profile revisions",
 				mcp: { audience: "platform" },
 			})
-			.input(z.object({ id: z.string() }))
+			.input(z.strictObject({ id: z.string() }))
 			.output(z.object({ data: z.array(RuntimeProfileSchema) })),
 
 		publishRuntimeProfileRevision: oc
@@ -334,7 +334,7 @@ export const controlPlaneContract = oc
 				mcp: { audience: "platform" },
 			})
 			.input(
-				z.object({
+				z.strictObject({
 					organizationId: z.string().optional(),
 					includeSystem: z.boolean().optional(),
 					target: PolicyPackTargetSchema.optional(),
@@ -427,7 +427,7 @@ export const controlPlaneContract = oc
 				summary: "List immutable policy pack revisions",
 				mcp: { audience: "platform" },
 			})
-			.input(z.object({ id: z.string() }))
+			.input(z.strictObject({ id: z.string() }))
 			.output(z.object({ data: z.array(PolicyPackSchema) })),
 
 		publishPolicyPackRevision: oc
@@ -518,7 +518,7 @@ export const controlPlaneContract = oc
 				mcp: { audience: "platform" },
 			})
 			.input(
-				z.object({
+				z.strictObject({
 					organizationId: z.string().optional(),
 					includeSystem: z.boolean().optional(),
 				}),
@@ -562,7 +562,7 @@ export const controlPlaneContract = oc
 				summary: "List immutable workspace template set revisions",
 				mcp: { audience: "platform" },
 			})
-			.input(z.object({ id: z.string() }))
+			.input(z.strictObject({ id: z.string() }))
 			.output(z.object({ data: z.array(WorkspaceTemplateSetSchema) })),
 
 		publishWorkspaceTemplateSetRevision: oc
@@ -657,7 +657,7 @@ export const controlPlaneContract = oc
 				summary: "List immutable control-plane pin history for one tedi",
 				mcp: { audience: "platform" },
 			})
-			.input(z.object({ tediId: z.string() }))
+			.input(z.strictObject({ tediId: z.string() }))
 			.output(
 				z.object({ data: z.array(TediControlPlaneBindingHistorySchema) }),
 			),

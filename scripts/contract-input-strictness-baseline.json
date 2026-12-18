@@ -1,18 +1,1 @@
-[
-	"api.ts::apiContract.controlPlane.listPolicyPackRevisions",
-	"api.ts::apiContract.controlPlane.listPolicyPacks",
-	"api.ts::apiContract.controlPlane.listRuntimeProfileRevisions",
-	"api.ts::apiContract.controlPlane.listRuntimeProfiles",
-	"api.ts::apiContract.controlPlane.listTediControlPlaneBindingHistory",
-	"api.ts::apiContract.controlPlane.listWorkspaceTemplateSetRevisions",
-	"api.ts::apiContract.controlPlane.listWorkspaceTemplateSets",
-	"api.ts::apiContract.organizationPurpose.listRevisions",
-	"control-plane.ts::controlPlaneContract.listPolicyPackRevisions",
-	"control-plane.ts::controlPlaneContract.listPolicyPacks",
-	"control-plane.ts::controlPlaneContract.listRuntimeProfileRevisions",
-	"control-plane.ts::controlPlaneContract.listRuntimeProfiles",
-	"control-plane.ts::controlPlaneContract.listTediControlPlaneBindingHistory",
-	"control-plane.ts::controlPlaneContract.listWorkspaceTemplateSetRevisions",
-	"control-plane.ts::controlPlaneContract.listWorkspaceTemplateSets",
-	"organization-purpose.ts::organizationPurposeContract.listRevisions"
-]
+[]
