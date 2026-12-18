@@ -89,7 +89,7 @@ it("rotates through more enabled tedis than one tick holds", async () => {
 	expect([...seen].toSorted()).toEqual(on);
 });
 
-it("dispatches nightly reflection for every active organization across pages", async () => {
+it("continues nightly reflection across pages after a create failure and counts existing instances on retry", async () => {
 	using sqlite = new DatabaseSync(":memory:");
 	sqlite.exec(schemaDdl(organizations));
 	const insert = sqlite.prepare(
@@ -104,24 +104,32 @@ it("dispatches nightly reflection for every active organization across pages", a
 		JSON.stringify({ retiredAt: "2026-10-25T00:00:00Z" }),
 	);
 
-	const create = vi.fn(async (options: { id: string }) => ({ id: options.id }));
+	const runId = "nightly-run";
+	const created = new Set<string>();
+	const create = vi
+		.fn(async ({ id }: { id: string }) => {
+			if (created.has(id)) {
+				throw new Error(
+					"Workflow instance already exists (instance.already_exists)",
+				);
+			}
+			created.add(id);
+			return { id };
+		})
+		.mockRejectedValueOnce(new Error("Workflow service unavailable"));
 	const env = {
 		DB: createD1Facade(sqlite),
 		TEDIX_FLEET_AUTHORITY_MODE: "co-located",
 		MEMORY_REFLECTION_WORKFLOW: { create },
 	} as unknown as CloudflareEnv;
-	const runId = "nightly-run";
-
-	const counts = await dispatchTediMemoryReflection(
-		env,
-		Date.parse("2026-10-26T04:10:00Z"),
-		runId,
-	);
+	const scheduledTime = Date.parse("2026-10-26T04:10:00Z");
+	const counts = await dispatchTediMemoryReflection(env, scheduledTime, runId);
 
 	expect(counts).toEqual({
 		recallRowsPruned: activeIds.length,
-		organizationsDispatched: activeIds.length,
-		workflowsDispatched: activeIds.length,
+		organizationsDispatched: activeIds.length - 1,
+		workflowsDispatched: activeIds.length - 1,
+		workflowDispatchFailed: 1,
 	});
 	expect(create.mock.calls.map(([options]) => options)).toEqual(
 		expect.arrayContaining(
@@ -132,4 +140,17 @@ it("dispatches nightly reflection for every active organization across pages", a
 		),
 	);
 	expect(create).toHaveBeenCalledTimes(activeIds.length);
+
+	const retryCounts = await dispatchTediMemoryReflection(
+		env,
+		scheduledTime,
+		runId,
+	);
+	expect(retryCounts).toEqual({
+		recallRowsPruned: activeIds.length,
+		organizationsDispatched: activeIds.length,
+		workflowsDispatched: activeIds.length,
+		workflowDispatchFailed: 0,
+	});
+	expect(created.size).toBe(activeIds.length);
 });

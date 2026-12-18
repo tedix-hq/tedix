@@ -154,6 +154,7 @@ async function enrichMemory(
 
 	let recallRowsPruned = 0;
 	let organizationsDispatched = 0;
+	let workflowDispatchFailed = 0;
 	for (let offset = 0; ; offset += ORGANIZATION_PAGE_SIZE) {
 		const orgs = await listOrganizations(db, {
 			limit: ORGANIZATION_PAGE_SIZE,
@@ -170,18 +171,30 @@ async function enrichMemory(
 					error: error instanceof Error ? error.name : "unknown",
 				});
 			}
-			const instance = await env.MEMORY_REFLECTION_WORKFLOW.create({
-				id: `reflection-${org.id}-${runId}`,
-				params: {
-					organizationId: org.id,
-					scope: "full" as const,
-				},
-			});
-			console.log(
-				`[Scheduled] MemoryReflectionWorkflow started for org ${org.id}: ${instance.id}`,
-			);
+			const id = `reflection-${org.id}-${runId}`;
+			try {
+				await env.MEMORY_REFLECTION_WORKFLOW.create({
+					id,
+					params: { organizationId: org.id, scope: "full" },
+				});
+				console.log(
+					`[Scheduled] MemoryReflectionWorkflow started for org ${org.id}: ${id}`,
+				);
+			} catch (error) {
+				if (
+					!(error instanceof Error) ||
+					!error.message.includes("(instance.already_exists)")
+				) {
+					workflowDispatchFailed++;
+					console.warn("[Scheduled] Memory reflection dispatch failed", {
+						orgId: org.id,
+						exception: safeExceptionTopology(error),
+					});
+					continue;
+				}
+			}
+			organizationsDispatched++;
 		}
-		organizationsDispatched += orgs.length;
 		if (orgs.length < ORGANIZATION_PAGE_SIZE) break;
 	}
 
@@ -189,5 +202,6 @@ async function enrichMemory(
 		recallRowsPruned,
 		organizationsDispatched,
 		workflowsDispatched: organizationsDispatched,
+		workflowDispatchFailed,
 	};
 }
