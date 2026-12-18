@@ -1,6 +1,7 @@
 import type {
 	OrganizationAgentSessionIdentity,
 	OrganizationAgentSessionState,
+	OrganizationResourceClaim,
 	OrganizationResourceReserveInput,
 } from "@tedix/db/queries/durable-sqlite/organization-work-state-rpc";
 import { AttemptLeaseError, readLease } from "./organization-attempt-lease";
@@ -38,7 +39,7 @@ function refuse(code: "NOT_READY" | "STALE_ATTEMPT", message: string): never {
  * Reserve every resource for the Work Item's current lease, or none. The
  * caller must hold the live fence; a competing Work Item that already holds
  * the capacity refuses the whole call. Calling again with the same fence
- * replaces the caller's own rows.
+ * replaces the caller's own rows. Call inside a storage transaction.
  */
 export function reserveResources(
 	sql: SqlStorage,
@@ -52,7 +53,27 @@ export function reserveResources(
 		lease.expires_at <= input.now
 	)
 		refuse("STALE_ATTEMPT", "This Attempt claim is no longer authoritative");
+
+	const resources = new Map<string, OrganizationResourceClaim>();
 	for (const resource of input.resources) {
+		const existing = resources.get(resource.resourceKey);
+		if (existing && existing.poolId !== resource.poolId)
+			refuse(
+				"NOT_READY",
+				`Resource ${resource.resourceKey} has conflicting pools`,
+			);
+		resources.set(
+			resource.resourceKey,
+			existing
+				? {
+						...existing,
+						quantity: existing.quantity + resource.quantity,
+						capacity: Math.min(existing.capacity, resource.capacity),
+					}
+				: resource,
+		);
+	}
+	for (const resource of resources.values()) {
 		const held = sql
 			.exec<{ total: number }>(
 				`SELECT COALESCE(SUM(quantity), 0) AS total FROM resource_reservations
@@ -72,7 +93,7 @@ export function reserveResources(
 		"DELETE FROM resource_reservations WHERE work_item_id = ?",
 		input.workItemId,
 	);
-	for (const resource of input.resources)
+	for (const resource of resources.values())
 		sql.exec(
 			"INSERT INTO resource_reservations VALUES (?, ?, ?, ?, ?, ?)",
 			input.workItemId,
@@ -82,7 +103,7 @@ export function reserveResources(
 			resource.quantity,
 			input.expiresAt,
 		);
-	return input.resources.length;
+	return resources.size;
 }
 
 /** Move a Work Item's reservations to the lease's new expiry, under its fence. */

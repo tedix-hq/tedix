@@ -955,6 +955,92 @@ test("a reservation is fenced, held by heartbeats, and freed on release", async 
 	).toMatchObject({ error: { code: "NOT_READY" } });
 });
 
+test("duplicate resource keys count together and a refused replacement preserves the previous reservation", async () => {
+	const owner = store(orgId);
+	const input = {
+		orgId,
+		workItemId: "duplicate",
+		fence: await claim(owner, "duplicate"),
+		now,
+		expiresAt: leaseEnd,
+	};
+	const resource = {
+		poolId: "pool",
+		resourceKey: "A",
+		quantity: 2,
+		capacity: 3,
+	};
+	const reserve = (...resources: (typeof resource)[]) =>
+		owner.pilotResourceReserve({ ...input, resources });
+	const earlier = { ...resource, resourceKey: "earlier", quantity: 3 };
+	expect(await reserve(earlier)).toEqual({ ok: { reserved: 1 } });
+	expect(await reserve(resource, resource)).toMatchObject({
+		error: { code: "NOT_READY" },
+	});
+
+	const rival = {
+		...input,
+		workItemId: "rival",
+		fence: await claim(owner, "rival"),
+	};
+	expect(
+		await owner.pilotResourceReserve({ ...rival, resources: [earlier] }),
+	).toMatchObject({ error: { code: "NOT_READY" } });
+
+	expect(await reserve(resource, { ...resource, quantity: 1 })).toEqual({
+		ok: { reserved: 1 },
+	});
+	expect(
+		await owner.pilotResourceReserve({
+			...rival,
+			resources: [{ ...resource, quantity: 1 }],
+		}),
+	).toMatchObject({ error: { code: "NOT_READY" } });
+});
+
+test("a failed reservation insert rolls back the whole replacement", async () => {
+	const owner = store(orgId);
+	const input = {
+		orgId,
+		workItemId: "rollback",
+		fence: await claim(owner, "rollback"),
+		now,
+		expiresAt: leaseEnd,
+	};
+	const resource = {
+		poolId: "pool",
+		resourceKey: "earlier",
+		quantity: 1,
+		capacity: 1,
+	};
+	expect(
+		await owner.pilotResourceReserve({ ...input, resources: [resource] }),
+	).toEqual({ ok: { reserved: 1 } });
+	await runInDurableObject(owner, async (instance, state) => {
+		state.storage.sql.exec(`
+			CREATE TRIGGER fail_reservation BEFORE INSERT ON resource_reservations
+			WHEN NEW.resource_key = 'fail'
+			BEGIN SELECT RAISE(ABORT, 'reservation insert fault'); END
+		`);
+		await expect(
+			(instance as OrganizationInteractionStore).pilotResourceReserve({
+				...input,
+				resources: [
+					{ ...resource, resourceKey: "replacement" },
+					{ ...resource, resourceKey: "fail" },
+				],
+			}),
+		).rejects.toThrow("reservation insert fault");
+		const rows = state.storage.sql
+			.exec(
+				"SELECT resource_key FROM resource_reservations WHERE work_item_id = ?",
+				input.workItemId,
+			)
+			.toArray();
+		expect(rows).toEqual([{ resource_key: resource.resourceKey }]);
+	});
+});
+
 test("a paused Attempt keeps its lease until its own holder resumes it on the same Work version", async () => {
 	const owner = store(orgId);
 	const db = createDbQueryClient(env.DB);

@@ -370,7 +370,7 @@ export async function pilotResourceReserve(
 	input: OrganizationResourceReserveInput,
 ): ReturnType<OrganizationWorkStateRuntime["organizationResourceReserve"]> {
 	return attemptCall(host, input.orgId, async (sql) => ({
-		reserved: reserveResources(sql, input),
+		reserved: host.transactionSync(() => reserveResources(sql, input)),
 	}));
 }
 
