@@ -112,11 +112,12 @@ const brokerStatusQuery = createTanstackQueryUtils(
 export function brokerStatusQueryOptions(brokerPrefix: BrokerPrefix) {
 	return brokerStatusQuery.queryOptions({
 		input: brokerPrefix,
-		// Startup and the boundary share one check, including a failed check.
-		// Renewal is driven by expiresAt; failed verification needs Try again.
+		// Startup and the boundary share the retry. After it is exhausted,
+		// mounting the boundary must not start another round.
 		staleTime: Infinity,
 		networkMode: "always",
-		retry: false,
+		retry: brokerPrefix === "/auth/session-broker" ? 1 : false,
+		retryDelay: 250,
 		retryOnMount: false,
 		refetchOnWindowFocus: false,
 		refetchOnReconnect: false,

@@ -9,7 +9,10 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
-import { OS_SILENT_RESUME_GUARD_KEY } from "@/shared/session-status";
+import {
+	brokerStatusQueryOptions,
+	OS_SILENT_RESUME_GUARD_KEY,
+} from "@/shared/session-status";
 
 vi.mock("@descope/react-sdk/flows", () => ({
 	AuthProvider: (props: { children?: React.ReactNode }) => props.children,
@@ -91,6 +94,43 @@ afterEach(() => {
 	window.sessionStorage.clear();
 	window.history.replaceState({}, "", "/");
 });
+
+it.each(["recovers", "fails again"] as const)(
+	"shares one startup retry with the boundary when the session check %s",
+	async (outcome) => {
+		const fetchStatus = vi
+			.fn<typeof fetch>()
+			.mockRejectedValue(new TypeError("Failed to fetch"));
+		if (outcome === "recovers") {
+			fetchStatus
+				.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+				.mockResolvedValueOnce(Response.json({ authenticated: true }));
+		}
+		vi.stubGlobal("fetch", fetchStatus);
+		const startup = queryClient.prefetchQuery(
+			brokerStatusQueryOptions("/auth/session-broker"),
+		);
+		await renderBoundary();
+		expect(container.querySelector('[role="alert"]')).toBeNull();
+		await act(async () => {
+			await startup;
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		});
+
+		expect(fetchStatus).toHaveBeenCalledTimes(2);
+		expect(replaceSpy).not.toHaveBeenCalled();
+		if (outcome === "recovers") {
+			expect(
+				container.querySelector("[data-authenticated-child]"),
+			).not.toBeNull();
+			expect(container.querySelector('[role="alert"]')).toBeNull();
+		} else {
+			expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+				"We couldn't verify your Tedix session.",
+			);
+		}
+	},
+);
 
 describe("SessionBoundary silent session resume", () => {
 	it("attempts one silent broker pass instead of rendering the login form", async () => {
