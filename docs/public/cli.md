@@ -1160,17 +1160,17 @@ imports in Devin to prevent duplicate Tedix hooks and incompatible Claude-only
 hooks. Existing Claude files remain intact. Repository `AGENTS.md` loads natively.
 Each host's MCP OAuth grant remains separate from the CLI login.
 
-From a source checkout, after both browser logins, run this read-only smoke test
-with a project in your selected organization:
+From a source checkout, use your existing Tedix CLI login to run this read-only
+smoke test with a project in your selected organization:
 
 ```sh
 tedix session run --executor devin --brief packages/cli/examples/devin-smoke.txt --project <project-id>
 ```
 
-The smoke test uses a model turn and reports session telemetry. It asks Devin to
-read its MCP profile and selected organization, without changing Work or files.
-Check for `DEVIN_TEDIX_SMOKE_OK`; a successful process exit alone does not prove
-the MCP read succeeded. Source development can substitute
+The smoke test uses a model turn and reports session telemetry. Devin runs
+`tedix auth status` and one `tedix work list --limit 1` read in the workspace
+and organization selected by the launcher. Devin prints `DEVIN_TEDIX_SMOKE_OK`
+only if both reads succeed. Source development can substitute
 `bun packages/cli/src/index.ts` for `tedix`.
 
 Use `tedix setup agents --devin --dry-run` to preview setup. To enable context
