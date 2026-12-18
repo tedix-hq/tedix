@@ -195,6 +195,11 @@ function defaultExpiry(): string {
 	return date.toISOString().slice(0, 10);
 }
 
+/** Today as YYYY-MM-DD in UTC, the earliest day a reset can still be used. */
+function todayUtc(): string {
+	return new Date().toISOString().slice(0, 10);
+}
+
 /** Tedix platform admins: give this organization one reset with an expiry. */
 function GrantUsageReset() {
 	const [open, setOpen] = useState(false);
@@ -202,6 +207,9 @@ function GrantUsageReset() {
 	const [reason, setReason] = useState("");
 	const expiresId = useId();
 	const reasonId = useId();
+	const minExpiry = todayUtc();
+	// YYYY-MM-DD strings compare in date order.
+	const expiryValid = expires !== "" && expires >= minExpiry;
 	const queryClient = useQueryClient();
 	const mutation = useMutation({
 		mutationFn: () =>
@@ -239,6 +247,7 @@ function GrantUsageReset() {
 					className="grid gap-4"
 					onSubmit={(event) => {
 						event.preventDefault();
+						if (!expiryValid) return;
 						mutation.mutate();
 					}}
 				>
@@ -255,6 +264,7 @@ function GrantUsageReset() {
 							id={expiresId}
 							type="date"
 							required
+							min={minExpiry}
 							value={expires}
 							onChange={(event) => setExpires(event.target.value)}
 						/>
@@ -284,7 +294,7 @@ function GrantUsageReset() {
 						</Button>
 						<Button
 							type="submit"
-							disabled={mutation.isPending || !expires}
+							disabled={mutation.isPending || !expiryValid}
 							loading={mutation.isPending}
 						>
 							Grant reset

@@ -5,13 +5,21 @@ import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { BillingLimitResets } from "./billing-limit-resets";
 
-const { listUsageResets, useUsageReset } = vi.hoisted(() => ({
+const { listUsageResets, useUsageReset, grantUsageReset } = vi.hoisted(() => ({
 	listUsageResets: vi.fn(),
 	useUsageReset: vi.fn(),
+	grantUsageReset: vi.fn(),
 }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 vi.mock("@/lib/api", () => ({
-	osApi: { billing: { listUsageResets, useUsageReset, getOverview: vi.fn() } },
+	osApi: {
+		billing: {
+			listUsageResets,
+			useUsageReset,
+			grantUsageReset,
+			getOverview: vi.fn(),
+		},
+	},
 }));
 
 const resets: UsageResets = {
@@ -95,6 +103,60 @@ describe("using a limit reset", () => {
 			);
 			await until(() => !!container.textContent?.includes("Reset used."));
 			expect(useUsageReset).toHaveBeenCalledTimes(1);
+		} finally {
+			act(() => root.unmount());
+			container.remove();
+		}
+	});
+});
+
+describe("granting a limit reset", () => {
+	it("does not allow an expiry before today, UTC", async () => {
+		listUsageResets.mockResolvedValue(resets);
+		const container = document.createElement("div");
+		document.body.append(container);
+		const root = createRoot(container);
+		try {
+			await act(async () => {
+				root.render(
+					<QueryClientProvider client={new QueryClient()}>
+						<BillingLimitResets platformAdmin />
+					</QueryClientProvider>,
+				);
+			});
+			await act(async () => button("Grant reset", container).click());
+			await until(() => !!document.querySelector('[role="dialog"]'));
+			const dialog = document.querySelector('[role="dialog"]')!;
+			const input =
+				dialog.querySelector<HTMLInputElement>('input[type="date"]')!;
+			const today = new Date().toISOString().slice(0, 10);
+			const yesterday = new Date(Date.now() - 86_400_000)
+				.toISOString()
+				.slice(0, 10);
+			expect(input.min).toBe(today);
+
+			const setValue = async (value: string) => {
+				await act(async () => {
+					Object.getOwnPropertyDescriptor(
+						HTMLInputElement.prototype,
+						"value",
+					)!.set!.call(input, value);
+					input.dispatchEvent(new Event("input", { bubbles: true }));
+				});
+			};
+			await setValue(yesterday);
+			expect(button("Grant reset", dialog).disabled).toBe(true);
+			await act(async () =>
+				dialog
+					.querySelector("form")!
+					.dispatchEvent(
+						new Event("submit", { bubbles: true, cancelable: true }),
+					),
+			);
+			expect(grantUsageReset).not.toHaveBeenCalled();
+
+			await setValue(today);
+			expect(button("Grant reset", dialog).disabled).toBe(false);
 		} finally {
 			act(() => root.unmount());
 			container.remove();
