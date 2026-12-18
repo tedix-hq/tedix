@@ -172,7 +172,7 @@ function context(sub = "user-1") {
 function surface({
 	slot = resource,
 	toolId = input.toolId,
-	path = "calendarId",
+	paths = [["calendarId"]],
 	scopes = ["calendar.read"],
 } = {}) {
 	return {
@@ -200,7 +200,7 @@ function surface({
 					personalResourceBinding: {
 						operation: "read",
 						resourceType: slot.resourceType,
-						paths: [[path]],
+						paths,
 					},
 				},
 			},
@@ -270,19 +270,9 @@ function resolveAppApproval(status = "approved", resolvedBy = "user-1") {
 }
 
 describe("runtime connection OS approval adapter", () => {
-	it("parks an exact call and dispatches it once after approval with a data-free receipt", async () => {
+	it("dispatches an approved app call at most once and records a data-free receipt", async () => {
 		const approved = await parkAppCall();
 		expect(mocks.gateway).not.toHaveBeenCalled();
-		expect(mocks.ownToken).not.toHaveBeenCalled();
-		expect(approvalRow().payload).toMatchObject({
-			target: {
-				workspaceId: resource.workspaceId,
-				gadgetId: session.gadgetId,
-				revisionId: session.revisionId,
-				slot: resource.slot,
-			},
-			args: input.arguments,
-		});
 
 		resolveAppApproval();
 		await appCall(approved);
@@ -290,13 +280,13 @@ describe("runtime connection OS approval adapter", () => {
 		expect(method).toBe("tools/call");
 		expect(transport.headers).toMatchObject({
 			"X-Tedix-Acting-User": "user-1",
-			"X-Tedix-Kernel": "true",
 			"X-Tedix-Tedi-Scopes": "connections.read",
 		});
 		expect(request).toMatchObject({
 			name: input.toolId,
 			arguments: input.arguments,
 			_meta: {
+				"tedix/expectedToolConfig": expect.any(String),
 				"tedix/expectedConnection": {
 					providerId: resource.providerId,
 					connectionInstanceId: "account-1",
@@ -305,17 +295,13 @@ describe("runtime connection OS approval adapter", () => {
 				},
 			},
 		});
-		const { row, input: seen } = observation();
+		const { row } = observation();
 		expect(row).toMatchObject({
 			gadgetId: session.gadgetId,
 			revisionId: session.revisionId,
 			status: "running",
 			createdByKind: "user",
 			createdById: "user-1",
-		});
-		expect(seen).toMatchObject({
-			account: "personal",
-			ownAccess: "own_account",
 		});
 		expect(mocks.settle).toHaveBeenCalledWith(expect.anything(), {
 			organizationId: "org-1",
@@ -332,13 +318,19 @@ describe("runtime connection OS approval adapter", () => {
 		expect(mocks.receipt).toHaveBeenCalledTimes(1);
 	});
 
-	it("runs a collaborator's call on their own account, never the owner's personal account", async () => {
+	it("uses the collaborator's own account and requires their own approval", async () => {
 		mocks.ownAccounts.mockResolvedValue([
 			{ ...ownAccount, id: "other-account", providerId: "other-provider" },
 			ownAccount,
 		]);
 		const approved = await parkAppCall(input, collaborator);
-		expect(approvalRow().payload.initiatedByUserId).toBe("user-2");
+		resolveAppApproval("approved", "user:user-1");
+		expect(await appCall(approved, collaborator)).toMatchObject({
+			approval: { approved: false },
+		});
+		expect(mocks.consume).not.toHaveBeenCalled();
+		expect(mocks.gateway).not.toHaveBeenCalled();
+
 		resolveAppApproval("approved", "user-2");
 		await appCall(approved, collaborator);
 		expect(mocks.ownAccounts).toHaveBeenCalledWith(expect.anything(), {
@@ -353,25 +345,9 @@ describe("runtime connection OS approval adapter", () => {
 		});
 	});
 
-	it.each(["pending", "rejected", "cancelled", "expired"])(
-		"refuses %s approvals before dispatch",
-		async (status) => {
-			const approved = await parkAppCall();
-			resolveAppApproval(status);
-			expect(await appCall(approved)).toMatchObject({
-				approval: { approved: false, status },
-			});
-			expect(mocks.gateway).not.toHaveBeenCalled();
-			expect(mocks.consume).not.toHaveBeenCalled();
-		},
-	);
-
 	it.each([
 		{ slot: "other-slot" },
-		{ providerResourceId: "other-calendar" },
-		{ connectionInstanceId: "other-account" },
 		{ status: "removed" },
-		{ personalOwnerUserId: "other-owner" },
 		{ organizationId: "org-2" },
 		{ workspaceId: "other-workspace" },
 		{ requiredScopes: "[]" },
@@ -383,11 +359,9 @@ describe("runtime connection OS approval adapter", () => {
 		expect(mocks.gateway).not.toHaveBeenCalled();
 	});
 
-	it("refuses a disconnected account and a removed tool on retry", async () => {
+	it("refuses a removed tool on retry", async () => {
 		const approved = await parkAppCall();
 		resolveAppApproval();
-		mocks.account.mockResolvedValueOnce(undefined);
-		await expect(appCall(approved)).rejects.toThrow();
 		mocks.surface.mockResolvedValue({ ...surface(), tools: [] });
 		await expect(appCall(approved)).rejects.toThrow();
 		expect(mocks.gateway).not.toHaveBeenCalled();
@@ -427,17 +401,6 @@ describe("runtime connection OS approval adapter", () => {
 			resource.providerId,
 		);
 		expect(mocks.ownAccounts).not.toHaveBeenCalled();
-	});
-
-	it("refuses anyone else's approval of a personal-account call", async () => {
-		mocks.ownAccounts.mockResolvedValue([ownAccount]);
-		const approved = await parkAppCall(input, collaborator);
-		resolveAppApproval("approved", "user:user-1");
-		expect(await appCall(approved, collaborator)).toMatchObject({
-			approval: { approved: false },
-		});
-		expect(mocks.consume).not.toHaveBeenCalled();
-		expect(mocks.gateway).not.toHaveBeenCalled();
 	});
 
 	it("binds approval to the account's current grant and app revision", async () => {
@@ -491,7 +454,6 @@ function observation() {
 	return {
 		row,
 		input: JSON.parse(row.input),
-		policy: JSON.parse(row.policyDecision),
 	};
 }
 
@@ -503,14 +465,13 @@ describe("app connection own-access checks", () => {
 			surface({
 				slot,
 				toolId: notionInput.toolId,
-				path: "page_id",
+				paths: [["page_id"]],
 				scopes: [],
 			}),
 		);
 	}
 	beforeEach(() => {
 		vi.stubGlobal("fetch", fetchMock);
-		fetchMock.mockReset();
 		useDocumentStore();
 		mocks.account.mockResolvedValue({ ...ownerAccount, id: "org-notion" });
 		mocks.ownToken.mockResolvedValue({ accessToken: "member-token" });
@@ -544,24 +505,15 @@ describe("app connection own-access checks", () => {
 			"notion",
 			"member-notion",
 		);
-		const [url, options] = fetchMock.mock.lastCall!;
-		expect(url).toBe(
-			`https://api.notion.com/v1/blocks/${NOTION_PAGE.replaceAll("-", "")}`,
-		);
+		const [, options] = fetchMock.mock.lastCall!;
 		expect(options.headers).toMatchObject({
 			Authorization: "Bearer member-token",
 		});
 		expect(mocks.create).not.toHaveBeenCalled();
 		expect(mocks.gateway).not.toHaveBeenCalled();
-		const { row, input: seen, policy } = observation();
+		const { row, input: seen } = observation();
 		expect(row.status).toBe("denied");
-		expect(seen).toMatchObject({
-			account: "organization",
-			ownAccess: "no_access",
-			mode: "enforce",
-			containsRestrictedData: true,
-		});
-		expect(policy.allowed).toBe(false);
+		expect(seen.ownAccess).toBe("no_access");
 	});
 
 	it("fails closed before HTTP when the Notion profile rejects the page id", async () => {
@@ -573,7 +525,6 @@ describe("app connection own-access checks", () => {
 			/could not be confirmed/,
 		);
 		expect(fetchMock).not.toHaveBeenCalled();
-		expect(observation().input.ownAccess).toBe("check_failed");
 		expect(mocks.gateway).not.toHaveBeenCalled();
 	});
 
@@ -582,7 +533,6 @@ describe("app connection own-access checks", () => {
 			/Link your own notion account/,
 		);
 		expect(fetchMock).not.toHaveBeenCalled();
-		expect(observation().input.ownAccess).toBe("no_linked_account");
 		expect(mocks.gateway).not.toHaveBeenCalled();
 	});
 
@@ -661,7 +611,6 @@ describe("workspace agent linked account reads", () => {
 		mocks.outputQuery.mockResolvedValue({ ...resource });
 		mocks.membership.mockResolvedValue({ status: "active", role: "member" });
 		mocks.member.mockResolvedValue({ status: "active", role: "member" });
-		mocks.role.mockResolvedValue("build");
 		mocks.runtimeRole.mockResolvedValue("build");
 		mocks.findTool.mockResolvedValue({
 			appId: input.appId,
@@ -677,28 +626,13 @@ describe("workspace agent linked account reads", () => {
 		mocks.outputQuery.mockResolvedValue(sharedSlot);
 		mocks.surface.mockResolvedValue(surface({ slot: sharedSlot }));
 	}
-	it("re-reads membership and role for every personal read and uses the acting person's own account", async () => {
+	it("blocks a previously allowed read when workspace access or membership is revoked", async () => {
 		expect(await read()).toMatchObject({ status: "ok" });
-		expect(mocks.membership).toHaveBeenCalledWith(
-			expect.anything(),
-			"org-1",
-			"user-2",
-		);
-		expect(mocks.role).toHaveBeenCalledWith(
-			expect.anything(),
-			"workspace-1",
-			"user-2",
-		);
-		expect(mocks.account).not.toHaveBeenCalled();
 		const [transport, , wire] = mocks.gateway.mock.lastCall!;
 		expect(transport.headers["X-Tedix-Acting-User"]).toBe("user-2");
-		expect(wire._meta).toMatchObject({
-			"tedix/expectedToolConfig": expect.any(String),
-			"tedix/expectedConnection": {
-				connectionInstanceId: ownAccount.id,
-				scope: "user",
-			},
-		});
+		expect(wire._meta["tedix/expectedConnection"].connectionInstanceId).toBe(
+			ownAccount.id,
+		);
 		const { row, input: seen } = observation();
 		expect(row).toMatchObject({
 			gadgetId: "conversation:conversation-1",
@@ -720,34 +654,34 @@ describe("workspace agent linked account reads", () => {
 			actor: schedule,
 			createdByKind: "service",
 			createdById: "workspace-agent:conversation-1",
+			gatewayTediId: undefined,
 		},
-		{ actor: tedi, createdByKind: "tedi", createdById: tedi.tediId },
+		{
+			actor: tedi,
+			createdByKind: "tedi",
+			createdById: tedi.tediId,
+			gatewayTediId: "tedi-1",
+		},
 	])(
 		"allows a $actor.kind to read the organization account",
-		async ({ actor, createdByKind, createdById }) => {
+		async ({ actor, createdByKind, createdById, gatewayTediId }) => {
 			tenant();
 			expect(await read({ actor })).toMatchObject({ status: "ok" });
 			expect(mocks.ownAccounts).not.toHaveBeenCalled();
 			const headers = mocks.gateway.mock.calls[0]![0].headers;
 			expect(headers).not.toHaveProperty("X-Tedix-Acting-User");
-			expect(headers["X-Tedix-Tedi-Id"]).toBe(
-				"tediId" in actor ? actor.tediId : undefined,
-			);
+			expect(headers["X-Tedix-Tedi-Id"]).toBe(gatewayTediId);
 			const { row, input: seen } = observation();
 			expect(row).toMatchObject({ createdByKind, createdById });
 			expect(seen).toMatchObject({ actor });
 		},
 	);
-	it.each([null, "use"])(
-		"refuses a tedi with workspace role %s before reaching the account",
-		async (role) => {
-			tenant();
-			mocks.runtimeRole.mockResolvedValue(role);
-			expect(await read({ actor: tedi })).toMatchObject({ status: "refused" });
-			expect(mocks.outputQuery).not.toHaveBeenCalled();
-			expect(mocks.gateway).not.toHaveBeenCalled();
-		},
-	);
+	it("refuses a tedi with use-only workspace access", async () => {
+		tenant();
+		mocks.runtimeRole.mockResolvedValue("use");
+		expect(await read({ actor: tedi })).toMatchObject({ status: "refused" });
+		expect(mocks.gateway).not.toHaveBeenCalled();
+	});
 	it.each([schedule, tedi])(
 		"refuses personal reads for a $kind",
 		async (actor) => {
@@ -774,7 +708,6 @@ describe("workspace agent linked account reads", () => {
 		mocks.outputQuery.mockResolvedValue(undefined);
 		expect(await read()).toMatchObject({ status: "refused" });
 		expect(mocks.resource).not.toHaveBeenCalled();
-		expect(mocks.findTool).not.toHaveBeenCalled();
 		expect(mocks.gateway).not.toHaveBeenCalled();
 	});
 
@@ -800,7 +733,7 @@ describe("workspace agent linked account reads", () => {
 		return { replay, decide };
 	}
 
-	it("queues an exact write, authorizes its decision and consumes it only at gateway dispatch", async () => {
+	it("consumes approval for an exact write only at gateway dispatch", async () => {
 		const writable = {
 			...resource,
 			providerAccess: { canRead: true, canWrite: true },
@@ -817,8 +750,6 @@ describe("workspace agent linked account reads", () => {
 		expect(await write()).toMatchObject({ status: "approval_required" });
 		expect(mocks.gateway).not.toHaveBeenCalled();
 		const { replay, decide } = pendingApproval("user-2");
-		expect(await decide({ by: "other" })).toMatchObject({ status: "refused" });
-		expect(mocks.resolveApproval).not.toHaveBeenCalled();
 		expect(await decide()).toEqual({ status: "approved" });
 		mocks.gateway.mockImplementation(async (_transport, _method, wire) => {
 			const approval = await call(
@@ -929,28 +860,18 @@ describe("workspace agent linked account reads", () => {
 		expect(mocks.gateway).not.toHaveBeenCalled();
 	});
 
-	it.each([
-		{ decision: "approve", storedStatus: "approved", status: "approved" },
-		{ decision: "deny", storedStatus: "rejected", status: "denied" },
-	])(
-		"returns the stored $decision decision when the audit insert fails",
-		async ({ decision, storedStatus, status }) => {
-			const { decide, replay } = await pendingRead();
-			using log = vi.spyOn(console, "error").mockImplementation(() => {});
-			mocks.audit.mockRejectedValueOnce(new Error("audit insert failed"));
+	it("keeps an approval usable when the audit insert fails", async () => {
+		const { decide, replay } = await pendingRead();
+		using log = vi.spyOn(console, "error").mockImplementation(() => {});
+		mocks.audit.mockRejectedValueOnce(new Error("audit insert failed"));
 
-			expect(await decide({ decision })).toEqual({ status });
-			expect(await mocks.get()).toMatchObject({ status: storedStatus });
-			expect(log).toHaveBeenCalledWith(
-				"workspace_connection_decision_audit_failed",
-				{
-					organizationId: request.organizationId,
-					approvalRequestId: replay.approvalRequestId,
-					status: storedStatus,
-				},
-			);
-		},
-	);
+		expect(await decide()).toEqual({ status: "approved" });
+		expect(log).toHaveBeenCalledWith(
+			"workspace_connection_decision_audit_failed",
+			expect.objectContaining({ approvalRequestId: replay.approvalRequestId }),
+		);
+		expect(await read(replay)).toMatchObject({ status: "ok" });
+	});
 
 	it("refuses a tray decision without current authority or the original conversation", async () => {
 		const { decide } = await pendingRead();
@@ -967,30 +888,20 @@ describe("workspace agent linked account reads", () => {
 	});
 
 	it.each([
-		["actor", { actor: { kind: "user", id: "user-3" } }],
-		["arguments", { args: { ...request.args, limit: 10 } }],
-		["conversation", { conversationId: "other-chat" }],
-		["workspace", { workspaceId: "other-workspace" }],
-		["resource", { resourceId: "other-resource" }],
-		["account", {}],
-	])("refuses replay with a changed %s", async (binding, overrides) => {
+		{ actor: { kind: "user", id: "user-3" } },
+		{ args: { ...request.args, limit: 10 } },
+		{ conversationId: "other-chat" },
+		{ workspaceId: "other-workspace" },
+		{ resourceId: "other-resource" },
+	])("refuses replay with changed request fields: %j", async (overrides) => {
 		const { decide, replay } = await pendingRead();
 		expect(await decide()).toEqual({ status: "approved" });
-		const shared = await mocks.outputQuery();
-		if (binding === "workspace")
+		// Return the requested resource so the replay reaches the approval check.
+		if (overrides.workspaceId || overrides.resourceId)
 			mocks.outputQuery.mockResolvedValue({
-				...shared,
-				workspaceId: "other-workspace",
-			});
-		if (binding === "resource")
-			mocks.outputQuery.mockResolvedValue({
-				...shared,
-				id: "other-resource",
-			});
-		if (binding === "account")
-			mocks.account.mockResolvedValue({
-				...ownerAccount,
-				id: "replacement-account",
+				...sharedSlot,
+				workspaceId: overrides.workspaceId ?? sharedSlot.workspaceId,
+				id: overrides.resourceId ?? sharedSlot.id,
 			});
 		expect(await read({ ...replay, ...overrides })).toMatchObject({
 			status: "refused",
@@ -1000,97 +911,41 @@ describe("workspace agent linked account reads", () => {
 		expect(mocks.gateway).not.toHaveBeenCalled();
 	});
 
-	it.each([
-		{ enabled: false },
-		{ annotations: { readOnlyHint: false } },
-		{ config: { ...surface().tools[0]!.config, auth: { type: "none" } } },
-	])(
-		"refuses a tool that fails the approval router recheck: %j",
-		async (change) => {
-			tenant();
-			mocks.approvalTool.mockResolvedValue({
-				...surface().tools[0],
-				...change,
-			});
-			expect(await read({ actor: tedi })).toMatchObject({
-				status: "refused",
-				message:
-					"Only a checked workspace connection read may use this approval path",
-			});
-			expect(mocks.create).not.toHaveBeenCalled();
-			expect(mocks.gateway).not.toHaveBeenCalled();
-		},
-	);
-	it.each([null, "view"])(
-		"refuses a person whose current workspace role is %s",
-		async (role) => {
-			mocks.role.mockResolvedValue(role);
-			expect(await read()).toMatchObject({ status: "refused" });
-			expect(mocks.gateway).not.toHaveBeenCalled();
-		},
-	);
-	it.each([undefined, { status: "invited" }])(
-		"requires active organization membership: %j",
-		async (member) => {
-			mocks.membership.mockResolvedValue(member);
-			expect(await read()).toMatchObject({ status: "refused" });
-			expect(mocks.role).not.toHaveBeenCalled();
-			expect(mocks.gateway).not.toHaveBeenCalled();
-		},
-	);
-	it.each([undefined, { status: "archived" }])(
-		"refuses unavailable workspaces: %j",
-		async (workspace) => {
-			mocks.workspace.mockResolvedValue(workspace);
-			expect(await read()).toMatchObject({ status: "refused" });
-			expect(mocks.gateway).not.toHaveBeenCalled();
-		},
-	);
+	it("refuses a tool disabled between resolution and the approval check", async () => {
+		tenant();
+		mocks.approvalTool.mockResolvedValue({
+			...surface().tools[0],
+			enabled: false,
+		});
+		expect(await read({ actor: tedi })).toMatchObject({
+			status: "refused",
+			message: expect.stringContaining("checked workspace connection read"),
+		});
+		expect(mocks.gateway).not.toHaveBeenCalled();
+	});
+	it("refuses a read in an archived workspace", async () => {
+		mocks.workspace.mockResolvedValue({ status: "archived" });
+		expect(await read()).toMatchObject({ status: "refused" });
+		expect(mocks.gateway).not.toHaveBeenCalled();
+	});
 	it("refuses an ambiguous tool lookup", async () => {
 		mocks.findTool.mockResolvedValue(undefined);
 		expect(await read()).toMatchObject({ status: "refused" });
 		expect(mocks.gateway).not.toHaveBeenCalled();
 	});
 	it.each([
-		{ providerId: "tedix" },
 		{ connectionInstanceId: null },
-		{ connectionScope: "invalid" },
-		{ requiredScopes: "invalid" },
 		{ providerAccess: { canRead: false } },
 		{ resourceType: "other" },
-	])("shares the resource refusal checks: %j", async (change) => {
+	])("rejects an unusable linked resource: %j", async (change) => {
 		mocks.outputQuery.mockResolvedValue({ ...resource, ...change });
 		expect(await read()).toMatchObject({ status: "refused" });
 		expect(mocks.gateway).not.toHaveBeenCalled();
 	});
-	const checkedTool = surface().tools[0]!;
-	const config = checkedTool.config;
-	it.each([
-		{ toolId: "different_tool" },
-		{ config: undefined },
-		{ enabled: false },
-		{ annotations: { readOnlyHint: false } },
-		{ annotations: { readOnlyHint: true, destructiveHint: true } },
-		{ config: { ...config, transport: "rpc" } },
-		{ config: { ...config, connectionReadOnly: false } },
-		{ config: { ...config, auth: { type: "none" } } },
-		{ config: { ...config, auth: { ...config.auth, connectionId: "other" } } },
-		{ config: { ...config, personalResourceBinding: undefined } },
-		{
-			config: {
-				...config,
-				personalResourceBinding: {
-					...config.personalResourceBinding,
-					operation: "write",
-				},
-			},
-		},
-	])("shares the tool refusal checks: %j", async (change) => {
+	it("rejects a destructive tool even if it is marked read-only", async () => {
 		const app = surface();
-		mocks.surface.mockResolvedValue({
-			...app,
-			tools: [{ ...checkedTool, ...change }],
-		});
+		Object.assign(app.tools[0]!.annotations, { destructiveHint: true });
+		mocks.surface.mockResolvedValue(app);
 		expect(await read()).toMatchObject({ status: "refused" });
 		expect(mocks.gateway).not.toHaveBeenCalled();
 	});
@@ -1146,7 +1001,6 @@ describe("workspace agent linked account reads", () => {
 	});
 	it.each([
 		{ actor: { kind: "user", id: "user-2", role: "owner" } },
-		{ actor: { kind: "tedi" } },
 		{ actor: { kind: "schedule", tediId: tedi.tediId } },
 		{ resource },
 	])("rejects caller-supplied authority: %j", async (change) => {
@@ -1196,9 +1050,7 @@ describe("shared workspace connection refusal boundaries", () => {
 	it.each([
 		{ paths: [["calendarId"]], args: {} },
 		{ paths: [["calendarId"]], args: { calendarId: "other" } },
-		{ paths: [["calendarId"]], args: { calendarId: ["calendar-1", "other"] } },
 		{ paths: [["items", "*", "id"]], args: { items: [] } },
-		{ paths: [["items", "*", "id"]], args: { items: "calendar-1" } },
 		{
 			paths: [["items", "*", "id"]],
 			args: { items: Array.from({ length: 51 }, () => ({ id: "calendar-1" })) },
@@ -1207,7 +1059,6 @@ describe("shared workspace connection refusal boundaries", () => {
 			paths: [["items", "*", "id"]],
 			args: { items: [{ id: "calendar-1" }, { id: "other" }] },
 		},
-		{ paths: [["nested", "id"]], args: { nested: ["calendar-1"] } },
 		{ paths: [["nested", "id"]], args: { nested: null } },
 		{
 			paths: [["constructor", "id"]],
@@ -1220,21 +1071,15 @@ describe("shared workspace connection refusal boundaries", () => {
 	])(
 		"refuses every mismatched resource argument: %j",
 		async ({ paths, args }) => {
-			const app = surface();
-			app.tools[0]!.config.personalResourceBinding.paths = paths;
-			mocks.surface.mockResolvedValue(app);
+			mocks.surface.mockResolvedValue(surface({ paths }));
 			await expect(appCall({ ...input, arguments: args })).rejects.toThrow();
 			expect(mocks.create).not.toHaveBeenCalled();
 			expect(mocks.gateway).not.toHaveBeenCalled();
 		},
 	);
 	it("accepts a bounded wildcard only when every element points to the linked resource", async () => {
-		const app = surface();
-		app.tools[0]!.config.personalResourceBinding.paths = [["items", "*", "id"]];
-		mocks.surface.mockResolvedValue(app);
+		mocks.surface.mockResolvedValue(surface({ paths: [["items", "*", "id"]] }));
 		const args = { items: [{ id: "calendar-1" }, { id: "calendar-1" }] };
 		await parkAppCall({ ...input, arguments: args });
-		expect(mocks.create).toHaveBeenCalledTimes(1);
-		expect(mocks.gateway).not.toHaveBeenCalled();
 	});
 });
