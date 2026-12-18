@@ -62,6 +62,7 @@ import { coreTable } from "@tedix/db/core-store/client";
 import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
 import { mcpTasks as taskTable } from "@tedix/db/schema/mcp-tasks";
 import { toJsonRecord, toJsonValue } from "@tedix/db/utils/json";
+import { boundMcpResponse } from "@tedix/mcp-shared/bounded-mcp-response";
 import { and, eq } from "drizzle-orm";
 import { callApiRpc } from "../lib/rpc";
 import {
@@ -133,6 +134,7 @@ const AUTHORITY_REVOKED_ERROR: JsonRpcErrorObject = {
 
 const DISPATCH_TIMEOUT_MS = 60_000;
 const AUTHORITY_RECHECK_TIMEOUT_MS = 10_000;
+const MAX_REST_RESULT_BYTES = 512 * 1024;
 
 /**
  * Exact API procedure capabilities a detached generic task may exercise.
@@ -603,12 +605,13 @@ export class GenericTasksWorkflow extends WorkflowEntrypoint<
 				const queryString =
 					method === "GET" ? buildQueryString(route.params) : "";
 				const url = `${baseUrl}/v1/${route.endpoint}${queryString ? `?${queryString}` : ""}`;
-				const response = await fetcher(url, {
+				const upstream = await fetcher(url, {
 					method,
 					headers,
 					body: method === "GET" ? undefined : JSON.stringify(route.params),
 					signal: AbortSignal.timeout(DISPATCH_TIMEOUT_MS),
 				});
+				const response = await boundMcpResponse(upstream);
 				status = response.status;
 				const contentType = response.headers.get("content-type") ?? "";
 				data = contentType.includes("application/json")
@@ -645,19 +648,32 @@ export class GenericTasksWorkflow extends WorkflowEntrypoint<
 				data = getByPath(data, responsePath) ?? data;
 			}
 
-			return {
-				ok: true,
-				result: {
-					content: [
-						{
-							type: "text",
-							text:
-								typeof data === "string" ? data : JSON.stringify(data ?? null),
-						},
-					],
-					structuredContent: data ?? null,
-				},
+			const result = {
+				content: [
+					{
+						type: "text",
+						text:
+							typeof data === "string" ? data : JSON.stringify(data ?? null),
+					},
+				],
+				structuredContent: data ?? null,
 			};
+			// Count both representations and JSON escaping before the Workflow
+			// checkpoints dispatch or writes the result to the task row.
+			if (
+				transport === "rest" &&
+				new TextEncoder().encode(JSON.stringify(result)).byteLength >
+					MAX_REST_RESULT_BYTES
+			) {
+				return {
+					ok: false,
+					error: {
+						code: -32_603,
+						message: `Tool dispatch result too large (limit: ${MAX_REST_RESULT_BYTES} bytes).`,
+					},
+				};
+			}
+			return { ok: true, result };
 		} catch (error) {
 			if (
 				error instanceof DOMException &&

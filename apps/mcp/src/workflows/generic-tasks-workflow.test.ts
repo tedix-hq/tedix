@@ -165,6 +165,60 @@ describe("GenericTasksWorkflow", () => {
 		});
 	});
 
+	it.each([
+		["3 MB JSON body", "x".repeat(3_000_000)],
+		[
+			"multibyte JSON body that only exceeds the limit in the result",
+			"é".repeat(150_000),
+		],
+	])("writes a terminal size error for a %s", async (_name, value) => {
+		const fetchImpl = vi.fn(async () => Response.json({ value }));
+		const taskId = seedTask({
+			inputRequests: {
+				execConfig: { transport: "rest", endpoint: "example", method: "GET" },
+			},
+		});
+		const workflow = makeWorkflow(fetchImpl);
+		const event = { payload: payloadFor(taskId) } as never;
+		await workflow.run(event, step);
+		await workflow.run(event, step);
+
+		expect(fetchImpl).toHaveBeenCalledTimes(1);
+		const row = rows.find((r) => r.taskId === taskId)!;
+		expect(row.status).toBe("failed");
+		expect(row.error).toMatchObject({
+			code: -32_603,
+			message: expect.stringContaining("result too large"),
+		});
+		expect(row.result).toBeUndefined();
+	});
+
+	it("measures the REST result after applying the response path", async () => {
+		const fetchImpl = vi.fn(async () =>
+			Response.json({ selected: { ok: true }, ignored: "x".repeat(600_000) }),
+		);
+		const taskId = seedTask({
+			inputRequests: {
+				execConfig: {
+					transport: "rest",
+					endpoint: "example",
+					responsePath: "selected",
+				},
+			},
+		});
+		await makeWorkflow(fetchImpl).run(
+			{ payload: payloadFor(taskId) } as never,
+			step,
+		);
+
+		const row = rows.find((r) => r.taskId === taskId)!;
+		expect(row.status).toBe("completed");
+		expect(row.result).toEqual({
+			content: [{ type: "text", text: '{"ok":true}' }],
+			structuredContent: { ok: true },
+		});
+	});
+
 	it("lets a cancel that lands mid-execution win over a late completion", async () => {
 		const fetchImpl = vi.fn(async () => {
 			// Simulate the cancel landing while the dispatch is in flight.
