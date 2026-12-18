@@ -211,6 +211,29 @@ describe("workspace approval push", () => {
 		expect(await sweep(NOW + 120_000)).toEqual({ workspaces: 1, notified: 0 });
 	});
 
+	it("notifies the workspace owner after 25 inactive feed actors", async () => {
+		const { db, record, sweep, people } = await setup();
+		await db.update(osWorkspaces).set({ ownerUserId: "descope-ada" });
+		for (let index = 0; index < 25; index += 1) {
+			const name = `past-actor-${index}`;
+			await db.insert(organizationMembers).values({
+				id: `member-${name}`,
+				organizationId: "org-a",
+				userId: name,
+				descopeUserId: `descope-${name}`,
+				email: `${name}@example.test`,
+				name,
+				role: "member",
+				status: "deactivated",
+			});
+			await record("turn.started", { by: name, turn: name });
+		}
+		await record("approval.requested");
+
+		expect(await sweep()).toEqual({ workspaces: 1, notified: 1 });
+		expect(people()).toEqual(["ada"]);
+	});
+
 	it("does not resolve a tedi owner from another organization", async () => {
 		const { db, record, sweep, people } = await setup();
 		await db.insert(tedis).values({

@@ -187,9 +187,11 @@ async function notifyWaitingApprovals(
 
 	const claimKey = `approval:${workspace.id}`;
 	const seen = new Set<string>();
+	let eligibleRecipients = 0;
 	let notified = 0;
 	let retryAt: number | undefined;
-	for (const id of [...candidates].slice(0, RECIPIENT_LIMIT)) {
+	for (const id of candidates) {
+		if (eligibleRecipients >= RECIPIENT_LIMIT) break;
 		const member =
 			(await getMemberByUserId(context.db, organizationId, id)) ??
 			(await getMemberByCanonicalUserId(context.db, organizationId, id));
@@ -209,6 +211,7 @@ async function notifyWaitingApprovals(
 			)
 		)
 			continue;
+		eligibleRecipients += 1;
 		const scope = { organizationId, userId: member.userId };
 		const [claim] = await listPushConfigs(db, scope, claimKey);
 		if (typeof claim?.value.seq === "number" && claim.value.seq >= waiting.seq)
