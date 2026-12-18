@@ -119,11 +119,14 @@ function WorkPermissionsForm({
 	onDone: () => void;
 }) {
 	const grant = parseGrant(agent.workManagement);
-	const [scope, setScope] = useState(
+	const grantedProjectId =
 		grant && "scope" in grant && grant.scope === "project"
 			? grant.projectId
-			: "organization",
-	);
+			: null;
+	const [scope, setScope] = useState(grantedProjectId ?? "organization");
+	const missingGrantedProject =
+		grantedProjectId !== null &&
+		!projects.some((project) => project.id === grantedProjectId);
 	const [actions, setActions] = useState<Grant["actions"]>(
 		grant?.actions ?? ["specification", "cancellation"],
 	);
@@ -173,6 +176,11 @@ function WorkPermissionsForm({
 						<SelectItem value="organization">
 							All Work in organization
 						</SelectItem>
+						{missingGrantedProject && (
+							<SelectItem value={grantedProjectId}>
+								Project no longer available
+							</SelectItem>
+						)}
 						{projects.map((project) => (
 							<SelectItem key={project.id} value={project.id}>
 								{project.name}
