@@ -144,4 +144,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261218062509_billing-charge-run-index",
 	"20261218065943_heavy-work-read-seeks",
 	"20261218122656_reconcile-ported-checks-indexes",
+	"20261218144131_bedrock_claude_5_5_chat_catalog",
 ];
