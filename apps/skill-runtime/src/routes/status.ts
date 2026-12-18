@@ -17,6 +17,7 @@ import {
 } from "../workflow-engine-error";
 import { mapWorkflowEngineStatus } from "../workflow-engine-status";
 import {
+	fingerprintRawEmptyWorkflowError,
 	fingerprintWorkflowError,
 	fingerprintWorkflowOutput,
 	getWorkflowExecutionEpochOutcome,
@@ -167,9 +168,8 @@ export function registerStatusRoutes(app: Hono<AppEnv>) {
 				engineSnapshot = engine as unknown as Record<string, unknown> | null;
 				const mapped = engine ? mapWorkflowEngineStatus(engine.status) : null;
 				if (engine && mapped) {
-					// The raw message is the epoch-fence fingerprint input the dispatcher
-					// already used; `errText` is the persisted projection and carries the
-					// thrown type name. The cron reconciler derives both the same way.
+					// The fingerprint uses the engine message (or snapshot fallback).
+					// The persisted text also carries the thrown type name.
 					const errMsg = workflowEngineErrorMessage(engine.error);
 					const errText = workflowEngineErrorText(engine.error);
 					if (isAdmissionCreateFailureMarker(run)) {
@@ -236,6 +236,9 @@ export function registerStatusRoutes(app: Hono<AppEnv>) {
 							engineStatus: mapped,
 							executionEpochOutcome,
 							engineTerminalFingerprint,
+							rawEmptyErrorFingerprint: await fingerprintRawEmptyWorkflowError(
+								engine.error,
+							),
 						});
 						if (restartBarrier === "released") {
 							const cleared = await clearSkillRunRestartIntent(

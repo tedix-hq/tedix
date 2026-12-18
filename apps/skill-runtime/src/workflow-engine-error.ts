@@ -12,8 +12,9 @@
  * The persisted text and the fingerprint input are two different values and
  * must not be conflated: the dispatcher fences a failed epoch with
  * `fingerprintWorkflowError(err.message)` before the engine reports it
- * (`skill-workflow.ts`), so the restart barrier only compares message against
- * message. `workflowEngineErrorMessage` is the fingerprint input;
+ * (`skill-workflow.ts`). The restart barrier also recognizes that raw
+ * fingerprint when an empty snapshot message uses the serialized fallback.
+ * `workflowEngineErrorMessage` is the fingerprint input;
  * `workflowEngineErrorText` is what gets persisted.
  */
 
@@ -29,15 +30,15 @@ export type WorkflowEngineErrorValue =
 	| undefined;
 
 /**
- * The raw engine-visible message, exactly as the dispatcher fingerprinted it.
- * Never name-prefixed: this value feeds `fingerprintWorkflowError` only.
+ * The engine-visible message, or the serialized snapshot if the message is
+ * empty or absent. This value is never prefixed with the error name.
  */
 export function workflowEngineErrorMessage(
 	error: WorkflowEngineErrorValue,
 ): string | null {
 	if (!error) return null;
 	if (typeof error === "string") return error;
-	return error.message ?? JSON.stringify(error);
+	return error.message || JSON.stringify(error);
 }
 
 /**

@@ -16,6 +16,7 @@ import {
 import { getRuntimeArtifactInlineContent } from "@tedix/db/queries/skill-runtime-store";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { skillRuntimeDb } from "./db";
+import type { WorkflowEngineErrorValue } from "./workflow-engine-error";
 import { encodeWorkflowArtifactPathSegment } from "./workflow-path";
 
 /** A raw binding resolves to the request's selected core store. */
@@ -141,14 +142,18 @@ export function workflowRestartBarrierState(input: {
 	engineStatus: string | null;
 	executionEpochOutcome: WorkflowExecutionEpochOutcomeEvidence | null;
 	engineTerminalFingerprint: string | null;
+	rawEmptyErrorFingerprint?: string | null;
 }): WorkflowRestartBarrierState {
 	if (!input.restartRequestedAt) return "none";
 	if (!input.acceptedRestart) return "blocked";
 	if (input.engineStatus === "completed" || input.engineStatus === "failed") {
 		return input.executionEpochOutcome?.outcome === input.engineStatus &&
 			input.executionEpochOutcome.terminalFingerprint != null &&
-			input.executionEpochOutcome.terminalFingerprint ===
-				input.engineTerminalFingerprint
+			(input.executionEpochOutcome.terminalFingerprint ===
+				input.engineTerminalFingerprint ||
+				(input.engineStatus === "failed" &&
+					input.executionEpochOutcome.terminalFingerprint ===
+						input.rawEmptyErrorFingerprint))
 			? "released"
 			: "blocked";
 	}
@@ -200,6 +205,16 @@ export async function fingerprintWorkflowError(
 	message: string | null,
 ): Promise<string | null> {
 	return message == null ? null : sha256Hex(`error:${message}`);
+}
+
+/** The dispatcher records the raw message before the engine reports a snapshot. */
+export async function fingerprintRawEmptyWorkflowError(
+	error: WorkflowEngineErrorValue,
+): Promise<string | null> {
+	if (typeof error === "object" && error?.message === "") {
+		return fingerprintWorkflowError(error.message);
+	}
+	return null;
 }
 
 /**

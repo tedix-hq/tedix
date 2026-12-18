@@ -41,6 +41,7 @@ import {
 	type WorkflowRunStatus,
 } from "./workflow-engine-status";
 import {
+	fingerprintRawEmptyWorkflowError,
 	fingerprintWorkflowError,
 	fingerprintWorkflowOutput,
 	getWorkflowExecutionEpochOutcome,
@@ -350,9 +351,8 @@ export async function reconcileSkillRuns(env: ReconcileEnv): Promise<{
 			) {
 				continue;
 			}
-			// Two distinct values: the raw message is what the dispatcher already
-			// fingerprinted for the epoch fence, while the persisted text carries
-			// the thrown type name so the refusal signal reaches D1.
+			// The fingerprint uses the engine message (or snapshot fallback).
+			// The persisted text also carries the thrown type name.
 			const errorMessage = workflowEngineErrorMessage(engine.error);
 			const error = workflowEngineErrorText(engine.error);
 			const engineTerminalFingerprint =
@@ -375,6 +375,9 @@ export async function reconcileSkillRuns(env: ReconcileEnv): Promise<{
 					engineStatus: nextStatus,
 					executionEpochOutcome,
 					engineTerminalFingerprint,
+					rawEmptyErrorFingerprint: await fingerprintRawEmptyWorkflowError(
+						engine.error,
+					),
 				});
 				if (restartBarrier === "blocked") continue;
 				const cleared = await clearSkillRunRestartIntent(

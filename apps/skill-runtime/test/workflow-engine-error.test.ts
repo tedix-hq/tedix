@@ -1,3 +1,4 @@
+import { test } from "bun:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parseSync } from "oxc-parser";
@@ -5,7 +6,11 @@ import {
 	workflowEngineErrorMessage,
 	workflowEngineErrorText,
 } from "../src/workflow-engine-error";
-import { fingerprintWorkflowError } from "../src/workflow-restart";
+import {
+	fingerprintRawEmptyWorkflowError,
+	fingerprintWorkflowError,
+	workflowRestartBarrierState,
+} from "../src/workflow-restart";
 
 // A Cloudflare Workflow instance exposes only `{ name, message }` for a failed
 // instance, so the thrown TYPE is the only signal separating a deliberate
@@ -69,10 +74,45 @@ assert.equal(
 	'NonRetryableError: {"name":"NonRetryableError"}',
 );
 
-// The fingerprint input is the RAW message, never the persisted text. The
-// dispatcher fences a failed epoch with fingerprintWorkflowError(err.message)
-// before the engine reports it (skill-workflow.ts), so the restart barrier
-// only ever compares message against message.
+test("an empty snapshot message falls back to JSON and still matches the dispatcher fence", async () => {
+	const emptyMessage = { name: "NonRetryableError", message: "" };
+	assert.equal(
+		workflowEngineErrorMessage(emptyMessage),
+		'{"name":"NonRetryableError","message":""}',
+	);
+	assert.equal(
+		workflowEngineErrorText(emptyMessage),
+		'NonRetryableError: {"name":"NonRetryableError","message":""}',
+	);
+	assert.equal(
+		workflowRestartBarrierState({
+			restartRequestedAt: "2026-07-11T10:00:00.000Z",
+			acceptedRestart: {
+				restartId: "accepted",
+				request: { from: null },
+				status: "accepted",
+				updatedAt: "2026-07-11T10:00:01.000Z",
+			},
+			engineStatus: "failed",
+			executionEpochOutcome: {
+				outcome: "failed",
+				terminalFingerprint: await fingerprintWorkflowError(
+					emptyMessage.message,
+				),
+			},
+			engineTerminalFingerprint: await fingerprintWorkflowError(
+				workflowEngineErrorMessage(emptyMessage),
+			),
+			rawEmptyErrorFingerprint:
+				await fingerprintRawEmptyWorkflowError(emptyMessage),
+		}),
+		"released",
+	);
+	assert.equal(await fingerprintRawEmptyWorkflowError(refusal), null);
+});
+
+// A non-empty message is fingerprinted as-is, without the persisted type
+// prefix, so it matches the dispatcher’s fingerprint.
 assert.equal(workflowEngineErrorMessage(refusal), refusal.message);
 assert.equal(
 	await fingerprintWorkflowError(workflowEngineErrorMessage(refusal)),
@@ -86,7 +126,7 @@ assert.notEqual(
 // Both writers of skill_runs.error — the /status route and the cron
 // reconciler — must derive the persisted text from the one helper, or the
 // failure class downstream depends on which writer wrote last, and must
-// fingerprint the raw message. Structural guard over each writer's syntax tree
+// fingerprint the shared message. Structural guard over each writer's syntax tree
 // (imports and data flow), because neither writer can be driven here without
 // its full D1 lifecycle.
 type Node = { type: string; [key: string]: any };
@@ -170,7 +210,7 @@ for (const file of ["../src/routes/status.ts", "../src/reconciler.ts"]) {
 		assert.equal(
 			source,
 			"workflowEngineErrorMessage",
-			`${file} must fingerprint the raw engine message, not the persisted text`,
+			`${file} must fingerprint the shared engine message, not the persisted text`,
 		);
 	}
 }
