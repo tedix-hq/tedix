@@ -1,11 +1,11 @@
 import { posix } from "node:path";
 import { shellQuote } from "./computer-code-search";
 import type { DurableCodeWorkspace } from "./durable-codemode";
+import type { ComputerEnvironmentController } from "./computer-environment";
 import type {
 	ComputerEnvironment,
-	ComputerEnvironmentController,
 	ComputerEnvironmentStore,
-} from "./computer-environment";
+} from "./computer-environment-types";
 import {
 	record,
 	computerEffectKey,

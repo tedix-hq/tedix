@@ -1,5 +1,5 @@
 import assert from "node:assert";
-import type { ComputerEnvironment } from "./computer-environment";
+import type { ComputerEnvironment } from "./computer-environment-types";
 import {
 	COMPUTER_EXECUTION_WAKE_DEADLINE_MS,
 	canDispatchComputerExecutionWake,

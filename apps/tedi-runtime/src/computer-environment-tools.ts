@@ -11,10 +11,8 @@ import { z } from "zod";
 import { createPatch } from "diff";
 import type { DurableCodeWorkspace } from "./durable-codemode";
 import { recordToolRead, refuseStaleWrite } from "./read-evidence";
-import type {
-	ComputerEnvironment,
-	ComputerEnvironmentController,
-} from "./computer-environment";
+import type { ComputerEnvironmentController } from "./computer-environment";
+import type { ComputerEnvironment } from "./computer-environment-types";
 import { record } from "./computer-environment-receipts";
 
 const fileOperations = new Set([

@@ -1,4 +1,4 @@
-import type { ComputerEnvironment } from "./computer-environment";
+import type { ComputerEnvironment } from "./computer-environment-types";
 
 export const record = (value: unknown): Record<string, unknown> =>
 	value !== null && typeof value === "object" && !Array.isArray(value)

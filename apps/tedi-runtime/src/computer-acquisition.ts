@@ -1,16 +1,13 @@
 import type { PlatformClient } from "./brain/platform-client";
-import type { ComputerEnvironment } from "./computer-environment";
+import type {
+	AcquisitionWorkAuthority,
+	ComputerEnvironment,
+} from "./computer-environment-types";
 import { delegatedWorkLeaseKey } from "./delegated-work-lease";
 
 export interface AcquisitionStore {
 	get<T>(key: string): Promise<T | undefined>;
 	put<T>(key: string, value: T): Promise<unknown>;
-}
-
-export interface AcquisitionWorkAuthority {
-	workItemId: string;
-	attemptId: string;
-	tediId: string;
 }
 
 export interface ComputerAcquisition {

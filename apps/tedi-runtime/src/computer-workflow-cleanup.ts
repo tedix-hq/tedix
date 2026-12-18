@@ -1,8 +1,6 @@
 import type { ComputerWorkspaceScope } from "./computer-workspace-scope";
-import type {
-	ComputerEnvironmentController,
-	ComputerEnvironment,
-} from "./computer-environment";
+import type { ComputerEnvironmentController } from "./computer-environment";
+import type { ComputerEnvironment } from "./computer-environment-types";
 import type { WorkflowDispatchContext } from "./workflow-start-watchdog";
 
 /**

@@ -12,14 +12,14 @@ import {
 	confirmComputerAcquisition,
 	replaceComputerAcquisition,
 	withAcquisitionLock,
-	type AcquisitionWorkAuthority,
 	type ComputerAcquisition,
 } from "./computer-acquisition";
 import type {
+	AcquisitionWorkAuthority,
 	ComputerEnvironmentStore,
 	ComputerEnvironment,
 	ComputerEnvironmentActions,
-} from "./computer-environment";
+} from "./computer-environment-types";
 
 export interface OpenContext {
 	initialStatus?: Record<string, unknown>;

@@ -1,7 +1,7 @@
 import type { CodemodeRuntimeHandle } from "@cloudflare/codemode";
 import type { ComputerWorkspaceScope } from "./computer-workspace-scope";
 
-import type { ComputerEnvironment } from "./computer-environment";
+import type { ComputerEnvironment } from "./computer-environment-types";
 export type ComputerCodeBinding = ComputerWorkspaceScope & {
 	environment?: ComputerEnvironment | null;
 };

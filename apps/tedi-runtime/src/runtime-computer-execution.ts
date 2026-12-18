@@ -3,10 +3,8 @@ import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import { type ToolSet } from "ai";
 import { originalAcquisitionAuthority } from "./computer-acquisition";
-import {
-	type ComputerEnvironment,
-	ComputerEnvironmentController,
-} from "./computer-environment";
+import { ComputerEnvironmentController } from "./computer-environment";
+import type { ComputerEnvironment } from "./computer-environment-types";
 import { createComputerEnvironmentTools } from "./computer-environment-tools";
 import {
 	canDispatchComputerExecutionWake,

@@ -13,7 +13,7 @@ import {
 	type AcquisitionStore,
 	type ComputerAcquisition,
 } from "./computer-acquisition";
-import type { ComputerEnvironment } from "./computer-environment";
+import type { ComputerEnvironment } from "./computer-environment-types";
 import { delegatedWorkLeaseKey } from "./delegated-work-lease";
 
 function fixture() {

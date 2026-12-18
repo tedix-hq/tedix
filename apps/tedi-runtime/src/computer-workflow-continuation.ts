@@ -1,4 +1,4 @@
-import type { ComputerEnvironment } from "./computer-environment";
+import type { ComputerEnvironment } from "./computer-environment-types";
 import type { TediRuntimeEvent } from "@tedix/api-contract/schemas/cognitive-runtime";
 import {
 	COMPUTER_EXECUTION_WAKE_DEADLINE_MS,

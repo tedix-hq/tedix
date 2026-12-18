@@ -1,4 +1,4 @@
-import type { ComputerEnvironment } from "./computer-environment";
+import type { ComputerEnvironment } from "./computer-environment-types";
 import type { ComputerWorkspaceScope } from "./computer-workspace-scope";
 import { AUTONOMOUS_NOTICE } from "./scheduled-task-prompt";
 

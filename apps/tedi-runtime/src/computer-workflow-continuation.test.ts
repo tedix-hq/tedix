@@ -33,7 +33,7 @@ import {
 	type DelegatedWorkLeaseDeps,
 	type FacetWorkflowTurnInput,
 } from "./delegated-work-lease";
-import type { ComputerEnvironment } from "./computer-environment";
+import type { ComputerEnvironment } from "./computer-environment-types";
 
 const input: FacetWorkflowTurnInput = {
 	agentName: "cto",

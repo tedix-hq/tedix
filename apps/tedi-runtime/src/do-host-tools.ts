@@ -12,10 +12,8 @@ import type { FiberInspection } from "agents";
 import { type ToolSet } from "ai";
 import type { HttpPlatformClient } from "./brain/platform-client";
 import { type TediBrowserSession } from "./browser-session";
-import {
-	type ComputerEnvironment,
-	ComputerEnvironmentController,
-} from "./computer-environment";
+import { ComputerEnvironmentController } from "./computer-environment";
+import type { ComputerEnvironment } from "./computer-environment-types";
 import { type ComputerExecutionWakeRecord } from "./computer-execution-wake";
 import {
 	type ComputerWorkspaceScope,

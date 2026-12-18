@@ -5,10 +5,8 @@ import {
 import { collectComputerExecutionWake } from "./computer-execution-wake";
 import assert from "node:assert/strict";
 import { reconcileWorkstation } from "./workstation";
-import {
-	ComputerEnvironmentController,
-	type ComputerEnvironmentActions,
-} from "./computer-environment";
+import { ComputerEnvironmentController } from "./computer-environment";
+import type { ComputerEnvironmentActions } from "./computer-environment-types";
 import {
 	computerEffectKey,
 	type ExecRoundTrip,
