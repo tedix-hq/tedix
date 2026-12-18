@@ -111,6 +111,23 @@ async function ensureCmsMedia(
 	}
 }
 
+async function auditCmsSiteInsertion(
+	context: BaseContext,
+	site: { id: string; organizationId: string; slug: string },
+	action: "cms.site.created" | "cms.site.registered",
+) {
+	const actor = auditActor(context);
+	await emitAuditEvent(context.db, {
+		organizationId: site.organizationId,
+		actorId: actor.actorId,
+		actorType: actor.actorType,
+		action,
+		resourceType: "cms_site",
+		resourceId: site.id,
+		metadata: { slug: site.slug },
+	});
+}
+
 /** Media creation starts only after the exact non-serving site is registered. */
 async function provisionAndActivateCmsSite(
 	context: BaseContext,
@@ -217,25 +234,26 @@ export const createCmsSiteProcedure = authedSitesOs.createCms
 		// The D1 insert reserves quota and a unique slug before any provider write.
 		// A losing concurrent create can only reuse the winning row after exact
 		// organization, authoring app, and configuration checks below.
+		const inserted = existing
+			? null
+			: await registerCmsSiteWithinQuota(
+					context.db,
+					{
+						id: crypto.randomUUID(),
+						organizationId,
+						slug: input.slug,
+						name: input.name,
+						status: "provisioning",
+						authoringAppId: authoringApp.id,
+						templateSlug: input.templateSlug,
+						customDomain: null,
+						canonicalUrl: url,
+						config: { blog: { defaultLocale: "en" } },
+					},
+					maxCmsSites,
+				);
 		let site =
-			existing ??
-			(await registerCmsSiteWithinQuota(
-				context.db,
-				{
-					id: crypto.randomUUID(),
-					organizationId,
-					slug: input.slug,
-					name: input.name,
-					status: "provisioning",
-					authoringAppId: authoringApp.id,
-					templateSlug: input.templateSlug,
-					customDomain: null,
-					canonicalUrl: url,
-					config: { blog: { defaultLocale: "en" } },
-				},
-				maxCmsSites,
-			)) ??
-			(await getCmsSiteBySlug(context.db, input.slug));
+			existing ?? inserted ?? (await getCmsSiteBySlug(context.db, input.slug));
 		if (!site)
 			throw createError(
 				ErrorCodes.FORBIDDEN,
@@ -251,6 +269,8 @@ export const createCmsSiteProcedure = authedSitesOs.createCms
 				ErrorCodes.CONFLICT,
 				"CMS site slug already belongs to a different site configuration",
 			);
+		if (inserted)
+			await auditCmsSiteInsertion(context, inserted, "cms.site.created");
 		if (site.status === "provisioning")
 			site = await provisionAndActivateCmsSite(context, site);
 		else if (site.status === "active")
@@ -326,21 +346,22 @@ export const registerCmsSiteProcedure = authedSitesOs.registerCms
 				"CMS hostname already belongs to a site",
 			);
 		const canonicalUrl = `https://${input.customDomain ?? `${input.slug}.cms.tedix.dev`}`;
+		const inserted = existing
+			? null
+			: await registerCmsSiteIfAbsent(context.db, {
+					id: crypto.randomUUID(),
+					organizationId,
+					slug: input.slug,
+					name: input.name,
+					status: "provisioning",
+					authoringAppId: input.authoringAppId,
+					templateSlug: input.templateSlug,
+					customDomain: input.customDomain ?? null,
+					canonicalUrl,
+					config: { blog: { defaultLocale: "en" } },
+				});
 		let site =
-			existing ??
-			(await registerCmsSiteIfAbsent(context.db, {
-				id: crypto.randomUUID(),
-				organizationId,
-				slug: input.slug,
-				name: input.name,
-				status: "provisioning",
-				authoringAppId: input.authoringAppId,
-				templateSlug: input.templateSlug,
-				customDomain: input.customDomain ?? null,
-				canonicalUrl,
-				config: { blog: { defaultLocale: "en" } },
-			})) ??
-			(await getCmsSiteBySlug(context.db, input.slug));
+			existing ?? inserted ?? (await getCmsSiteBySlug(context.db, input.slug));
 		if (
 			!site ||
 			site.organizationId !== organizationId ||
@@ -355,6 +376,8 @@ export const registerCmsSiteProcedure = authedSitesOs.registerCms
 				ErrorCodes.CONFLICT,
 				"CMS site slug already belongs to a different site configuration",
 			);
+		if (inserted)
+			await auditCmsSiteInsertion(context, inserted, "cms.site.registered");
 		if (site.status === "provisioning")
 			site = await provisionAndActivateCmsSite(context, site);
 		return { siteId: site.id, slug: site.slug, url: site.canonicalUrl };

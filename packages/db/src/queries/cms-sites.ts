@@ -571,7 +571,7 @@ export async function registerCmsSiteWithinQuota(
 		.from(cmsSites)
 		.where(eq(cmsSites.organizationId, input.organizationId))
 		.as("quota");
-	const inserted = await runCmsWrite(
+	const [row] = await runCmsWrite(
 		db,
 		db
 			.insert(cmsSites)
@@ -608,9 +608,9 @@ export async function registerCmsSiteWithinQuota(
 					.where(sql`${quota.siteCount} < ${maxCmsSites}`),
 			)
 			.onConflictDoNothing({ target: cmsSites.slug })
-			.returning({ id: cmsSites.id }),
+			.returning(),
 	);
-	return inserted.length ? getCmsSiteBySlug(db, input.slug) : null;
+	return row ?? null;
 }
 
 export async function updateCmsSiteDomain(

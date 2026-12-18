@@ -1,5 +1,11 @@
+import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
+import { createDbClient } from "@tedix/db/client";
+import { getAuditEventsByResource } from "@tedix/db/queries/audit";
 import { CmsDeprovisionReservationConflictError } from "@tedix/db/queries/cms-deprovision-operations";
+import { auditEvents } from "@tedix/db/schema/audit-events";
+import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { sitesContractRouter } from "./sites";
@@ -457,9 +463,13 @@ describe("CMS site registration", () => {
 		);
 		expect(mocks.registerCmsSiteIfAbsent).not.toHaveBeenCalled();
 	});
-	it("registers an owned authoring app before activating the site", async () => {
-		const site = { ...cmsSite, ...registration };
-		mocks.getCmsSiteBySlug.mockResolvedValue(null);
+	it("registers and audits an owned site once before activating it", async () => {
+		const site = {
+			...cmsSite,
+			...registration,
+			canonicalUrl: `https://${registration.customDomain}`,
+		};
+		mocks.getCmsSiteBySlug.mockResolvedValueOnce(null).mockResolvedValue(site);
 		mocks.getAppsByOrganization.mockResolvedValue([
 			{
 				id: registration.authoringAppId,
@@ -471,15 +481,35 @@ describe("CMS site registration", () => {
 				},
 			},
 		]);
-		mocks.registerCmsSiteIfAbsent.mockImplementation(async (_db, row) => row);
+		mocks.registerCmsSiteIfAbsent.mockResolvedValue({
+			...site,
+			status: "provisioning",
+		});
 		mocks.activateCmsSiteAfterMedia.mockResolvedValue(site);
-		await client(true).registerCms(registration);
+		const api = client(true);
+		const first = await api.registerCms(registration);
+		await expect(api.registerCms(registration)).resolves.toEqual(first);
 		expect(mocks.registerCmsSiteIfAbsent.mock.lastCall?.[1]).toMatchObject({
 			organizationId: organization.id,
 			authoringAppId: site.authoringAppId,
 			status: "provisioning",
 		});
 		expect(mocks.activateCmsSiteAfterMedia).toHaveBeenCalledOnce();
+		expect(mocks.emitAuditEvent).toHaveBeenCalledBefore(
+			mocks.activateCmsSiteAfterMedia,
+		);
+		expect(mocks.emitAuditEvent).toHaveBeenCalledExactlyOnceWith(
+			expect.anything(),
+			{
+				organizationId: organization.id,
+				actorId: "owner-1",
+				actorType: "user",
+				action: "cms.site.registered",
+				resourceType: "cms_site",
+				resourceId: site.id,
+				metadata: { slug: site.slug },
+			},
+		);
 	});
 });
 
@@ -525,7 +555,20 @@ describe("CMS site creation", () => {
 		expect(mocks.registerCmsSiteWithinQuota).not.toHaveBeenCalled();
 	});
 
-	it("creates an unpublished site and reuses its authoring proxy when retried at quota", async () => {
+	it("audits creation once and reuses the unpublished site when retried at quota", async ({
+		onTestFinished,
+	}) => {
+		const sqlite = new DatabaseSync(":memory:");
+		onTestFinished(() => sqlite.close());
+		sqlite.exec(schemaDdl(auditEvents));
+		const db = createDbClient(createD1Facade(sqlite));
+		const { emitAuditEvent } =
+			await vi.importActual<typeof import("../audit-helpers")>(
+				"../audit-helpers",
+			);
+		mocks.emitAuditEvent.mockImplementation((_db, event) =>
+			emitAuditEvent(db, event),
+		);
 		mocks.getCmsSiteBySlug.mockResolvedValueOnce(null).mockResolvedValue(site);
 		mocks.getOrganizationFeatures.mockResolvedValue(null);
 		mocks.listCmsSitesByOrganization.mockResolvedValueOnce([]);
@@ -541,7 +584,19 @@ describe("CMS site creation", () => {
 		const api = client(false, env);
 		const first = await api.createCms(input);
 		expect(first.published).toBe(false);
+		const readAudit = () =>
+			getAuditEventsByResource(db, organization.id, "cms_site", site.id);
+		const rows = await readAudit();
+		expect(rows).toMatchObject([
+			{
+				actorId: "owner-1",
+				actorType: "user",
+				action: "cms.site.created",
+				metadata: { slug: site.slug },
+			},
+		]);
 		await expect(api.createCms(input)).resolves.toEqual(first);
+		expect(await readAudit()).toEqual(rows);
 
 		expect(mocks.createApp).toHaveBeenCalledOnce();
 		expect(mocks.createApp.mock.lastCall?.[1]).toMatchObject({
@@ -595,7 +650,9 @@ describe("CMS site creation", () => {
 	});
 
 	it("leaves a failed media site inactive and does not activate when deprovision wins", async () => {
-		mocks.getCmsSiteBySlug.mockResolvedValue(null);
+		mocks.getCmsSiteBySlug
+			.mockResolvedValueOnce(null)
+			.mockResolvedValue(provisioning);
 		mocks.getAppBySlug.mockResolvedValue(authoringApp);
 		mocks.registerCmsSiteWithinQuota.mockResolvedValue(provisioning);
 		const failing = cmsResourceEnv();
@@ -621,6 +678,7 @@ describe("CMS site creation", () => {
 			expect.anything(),
 			siteIdentity,
 		);
+		expect(mocks.emitAuditEvent).toHaveBeenCalledOnce();
 	});
 
 	it("hides provider details when retrying creation of an active site", async () => {
@@ -653,6 +711,7 @@ describe("CMS site creation", () => {
 				code,
 			});
 			expect(mocks.registerCmsSiteWithinQuota).toHaveBeenCalledOnce();
+			expect(mocks.emitAuditEvent).not.toHaveBeenCalled();
 			expect(env.CMS.fetch).not.toHaveBeenCalled();
 		},
 	);
