@@ -39,7 +39,11 @@ type SecretReply = { body: unknown; status?: number } | "throw" | "hang";
  * pinned secret release answers `secret` (a status, a throw, or no answer
  * until the request is aborted).
  */
-function apiFetchStub(policy: unknown, secret: SecretReply) {
+function apiFetchStub(
+	policy: unknown,
+	secret: SecretReply,
+	policyStatus = 200,
+) {
 	return vi.fn(async (input: unknown, init?: RequestInit) => {
 		const request =
 			input instanceof Request
@@ -47,7 +51,7 @@ function apiFetchStub(policy: unknown, secret: SecretReply) {
 				: new Request(input as string | URL, init);
 		const url = request.url;
 		if (url.includes("mcpGovernance/resolveToolGateway"))
-			return Response.json({ json: policy });
+			return Response.json({ json: policy }, { status: policyStatus });
 		if (url.includes("connections/resolveToolGatewaySecret")) {
 			if (secret === "throw") throw new Error("binding reset");
 			if (secret === "hang")
@@ -70,7 +74,11 @@ const GATEWAY = {
 	version: 3,
 };
 
-function gatewayContext(policy: unknown, secret: SecretReply) {
+function gatewayContext(
+	policy: unknown,
+	secret: SecretReply,
+	policyStatus?: number,
+) {
 	const toolGateway: ToolGatewayRouteState = {};
 	const ctx = {
 		appId: "app",
@@ -78,7 +86,7 @@ function gatewayContext(policy: unknown, secret: SecretReply) {
 		appCapabilities: {},
 		env: {
 			ENVIRONMENT: "development",
-			API_SERVICE: { fetch: apiFetchStub(policy, secret) },
+			API_SERVICE: { fetch: apiFetchStub(policy, secret, policyStatus) },
 		},
 		config,
 		toolId: "edit",
@@ -117,6 +125,22 @@ describe("organization tool gateway routing", () => {
 		expect(upstreamCall).not.toHaveBeenCalled();
 		expect(toolGateway.applied).toBeUndefined();
 	});
+
+	it.each([403, 404])(
+		"refuses a %i policy read as broken, not retryable",
+		async (status) => {
+			const { ctx } = gatewayContext(
+				{ error: "Unknown organization" },
+				{ body: {} },
+				status,
+			);
+			const result = await executeMcpTransport({}, ctx, config, {
+				fetchConnectionToken: vi.fn(),
+			});
+			expect(result.status).toBe(502);
+			expect(upstreamCall).not.toHaveBeenCalled();
+		},
+	);
 
 	it.each([
 		["a missing credential", { body: {} }],

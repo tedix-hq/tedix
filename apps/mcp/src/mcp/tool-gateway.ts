@@ -17,8 +17,9 @@
  * every call; revocation and rotation take effect at once.
  *
  * A broken override — unparsable policy, a target the shared egress checks
- * refuse, a missing or refused credential — stops the call (502). A read
- * that throws, times out or answers 5xx stops it as unavailable (503).
+ * refuse, a refused policy read, a missing or refused credential — stops
+ * the call (502). A read that throws, times out or answers 5xx stops it as
+ * unavailable (503).
  * There is no silent platform fallback.
  */
 import { toolGatewayTargetBlockReason } from "@tedix/api-contract/schemas/tool-gateway";
@@ -120,10 +121,18 @@ export async function resolveOrgToolGateway(
 		});
 		return { data: null, status: 0 };
 	});
-	if (policy.status < 200 || policy.status >= 300) {
+	// A thrown or 5xx read is a control-plane outage; a 4xx refusal (unknown
+	// or foreign organization) is permanent, so retrying cannot help.
+	if (policy.status === 0 || policy.status >= 500) {
 		return {
 			kind: "unavailable",
 			reason: `policy read answered ${policy.status}`,
+		};
+	}
+	if (policy.status < 200 || policy.status >= 300) {
+		return {
+			kind: "broken",
+			reason: `gateway policy refused (${policy.status})`,
 		};
 	}
 	const gateway = parseGatewayDefinition(policy.data);
