@@ -28,7 +28,7 @@ const TenantMembershipUserRefShape = {
 };
 
 export const TenantMembershipUserRefSchema = z
-	.object(TenantMembershipUserRefShape)
+	.strictObject(TenantMembershipUserRefShape)
 	.refine((reference) => Boolean(reference.userId || reference.loginId), {
 		message: "Provide userId or loginId to identify the user",
 		path: ["userId"],

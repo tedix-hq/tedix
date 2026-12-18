@@ -83,7 +83,7 @@ export type WaitlistUserRef = z.infer<typeof WaitlistUserRefSchema>;
 /**
  * Input for listing the waitlist queue.
  */
-export const ListWaitlistInputSchema = z.object({
+export const ListWaitlistInputSchema = z.strictObject({
 	status: WaitlistStatusStateSchema.optional().describe(
 		"Filter by waitlist status. Omit for all users. `unset` is filtered in-app since Descope cannot query an empty attribute.",
 	),

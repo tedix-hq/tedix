@@ -81,7 +81,8 @@ export const membersContract = oc
 				mcp: { scope: "mcp:settings.read" },
 			})
 			.input(
-				OrgIdParamSchema.extend({
+				z.strictObject({
+					...OrgIdParamSchema.shape,
 					limit: z.coerce.number().int().min(1).max(100).default(100),
 					offset: z.coerce.number().int().min(0).default(0),
 					status: MemberStatusSchema.optional(),

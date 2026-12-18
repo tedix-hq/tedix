@@ -686,7 +686,7 @@ export const externalAgentIdentityContract = oc
 				summary: "List external-agent principals",
 			})
 			.input(
-				z.object({
+				z.strictObject({
 					organizationId: OrganizationIdSchema,
 					limit: z.number().int().min(1).max(500).default(100),
 				}),
@@ -727,7 +727,7 @@ export const externalAgentIdentityContract = oc
 				summary: "List immutable sessions for an external-agent principal",
 			})
 			.input(
-				z.object({
+				z.strictObject({
 					organizationId: OrganizationIdSchema,
 					principalId: z.uuid(),
 					limit: z.number().int().min(1).max(500).default(100),
@@ -749,7 +749,7 @@ export const externalAgentIdentityContract = oc
 				summary: "List active sessions missing a final knowledge disposition",
 			})
 			.input(
-				z.object({
+				z.strictObject({
 					organizationId: OrganizationIdSchema,
 					staleBefore: z.iso.datetime(),
 					limit: z.number().int().min(1).max(500).default(100),

@@ -140,7 +140,7 @@ export const organizationSecretsContract = {
 				"List all secrets for an organization (without decrypted values)",
 			mcp: { scope: "mcp:settings.read" },
 		})
-		.input(OrgIdParamSchema)
+		.input(z.strictObject(OrgIdParamSchema.shape))
 		.output(SecretsListResponseSchema),
 
 	/**
