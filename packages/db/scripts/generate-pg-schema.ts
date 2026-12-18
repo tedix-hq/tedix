@@ -248,6 +248,15 @@ const pgOnlyIndexes: Record<
 	work_approval_decisions: [
 		() => `index("idx_work_approval_decisions_sequence").on(t["sequence"]),`,
 	],
+	// Dispatch readiness counts retry grants for each candidate and page row.
+	work_events: [
+		(keys) => {
+			const orgId = columnKey(keys, "work_events", "org_id");
+			const workItemId = columnKey(keys, "work_events", "work_item_id");
+			const eventType = columnKey(keys, "work_events", "event_type");
+			return `index("idx_work_events_item_lane_grant").on(t[${orgId}], t[${workItemId}]).where(sql\`\${t[${eventType}]} = 'lane.attempt_granted'\`),`;
+		},
+	],
 	work_items: [
 		(keys) => {
 			const orgId = columnKey(keys, "work_items", "org_id");

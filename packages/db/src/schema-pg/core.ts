@@ -13185,6 +13185,9 @@ export const workEvents = pgTable(
 			t["eventType"],
 			t["occurredAt"],
 		),
+		index("idx_work_events_item_lane_grant")
+			.on(t["orgId"], t["workItemId"])
+			.where(sql`${t["eventType"]} = 'lane.attempt_granted'`),
 		foreignKey({
 			name: "work_events_org_id_organizations_id_fk",
 			columns: [t["orgId"]],

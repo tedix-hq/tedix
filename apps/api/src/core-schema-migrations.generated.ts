@@ -139,4 +139,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261217224414_backfill-organization-os-feature",
 	"20261217232239_tighten-evaluator-and-published-at",
 	"20261217234121_prefix-grandfathered-session-keys",
+	"20261218021621_work-item-lane-grant-index",
 ];

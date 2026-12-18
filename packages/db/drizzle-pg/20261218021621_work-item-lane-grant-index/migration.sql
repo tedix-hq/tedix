@@ -1,0 +1,1 @@
+CREATE INDEX CONCURRENTLY "idx_work_events_item_lane_grant" ON "work_events" ("org_id","work_item_id") WHERE "event_type" = 'lane.attempt_granted';
