@@ -1,19 +1,8 @@
-import { runnerChoiceEffort } from "@tedix/api-contract/schemas/runner-routing";
 import { AUTHZ } from "../orpc-authorization";
 import { withAuth } from "../orpc-forwarded-identity";
 import { os } from "./agent-turn-tool-choice";
 
 export const readOs = os.use(withAuth).use(AUTHZ.messagingRead);
-
-export function refusedRouteName(
-	executor: string,
-	settings?: { model: string } & Parameters<typeof runnerChoiceEffort>[0],
-) {
-	return [executor, settings?.model, settings && runnerChoiceEffort(settings)]
-		.filter(Boolean)
-		.join(" / ")
-		.slice(0, 200);
-}
 
 /**
  * The whole route judgment, billing admission included, gets this long. The
