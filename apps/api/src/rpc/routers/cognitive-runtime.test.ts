@@ -1346,6 +1346,30 @@ describe("cognitive runtime router invariants", () => {
 		}
 	});
 
+	it("settles a completed run when updating runtime activity throws", async () => {
+		const db = createRuntimeDb();
+		const client = createRuntimeClient(createContext(db));
+		const settleSubmission = vi.spyOn(
+			runtimeSubmissionBridge,
+			"settleTediSubmission",
+		);
+		const run = {
+			conversationId: "agent:main:qa",
+			runId: "run-activity-update-failed",
+		};
+		mocks.updateTediRuntimeActivity.mockImplementationOnce(() => {
+			throw new Error("Runtime activity update failed");
+		});
+
+		await completeRun(client, run, "2026-05-25T08:00:07.000Z");
+
+		expect(settleSubmission).toHaveBeenCalledExactlyOnceWith(db, {
+			runId: run.runId,
+			organizationId: ORG_ID,
+			outcome: "settled",
+		});
+	});
+
 	it("reads durable messages from received, delta, completed, and run completion events", async () => {
 		const db = createRuntimeDb();
 		const client = createRuntimeClient(createContext(db));

@@ -270,9 +270,18 @@ export async function insertRuntimeEvent(
 	});
 	if (timings) timings.insertMs += Date.now() - insertStartedAt;
 	if (inserted) {
-		await updateTediRuntimeActivity(context.db, input.tediId, createdAt, {
-			heartbeat: input.kind === "runtime.health_changed",
-		});
+		try {
+			await updateTediRuntimeActivity(context.db, input.tediId, createdAt, {
+				heartbeat: input.kind === "runtime.health_changed",
+			});
+		} catch (error) {
+			console.warn("[tedi] runtime activity update failed", {
+				tediId: input.tediId,
+				runId: input.runId,
+				kind: input.kind,
+				exception: safeExceptionTopology(error),
+			});
+		}
 		// Durable submission ledger (tedi subject): admit on run.started, settle
 		// exactly-once on a terminal run event. Fires once per lifecycle kind (the
 		// dedup guards above return before a re-insert reaches here). Fail-soft.
