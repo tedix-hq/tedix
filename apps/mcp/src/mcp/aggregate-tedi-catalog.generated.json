@@ -9178,6 +9178,27 @@
 											"maximum": 100
 										}
 									},
+									"paceReservePercentByOwner": {
+										"type": "object",
+										"propertyNames": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 128
+										},
+										"additionalProperties": {
+											"type": "object",
+											"propertyNames": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 64
+											},
+											"additionalProperties": {
+												"type": "number",
+												"minimum": 0,
+												"maximum": 100
+											}
+										}
+									},
 									"paceLeadPercent": {
 										"type": "number",
 										"minimum": 0,
@@ -9218,6 +9239,36 @@
 												}
 											},
 											"required": ["balanceUsd", "expiresAt"],
+											"additionalProperties": false
+										}
+									},
+									"sharedAccountSlots": {
+										"type": "object",
+										"propertyNames": {
+											"type": "string",
+											"maxLength": 64,
+											"pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+										},
+										"additionalProperties": {
+											"type": "object",
+											"properties": {
+												"routes": {
+													"minItems": 1,
+													"maxItems": 32,
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 200
+													}
+												},
+												"maxRunning": {
+													"type": "integer",
+													"minimum": 1,
+													"maximum": 100
+												}
+											},
+											"required": ["routes", "maxRunning"],
 											"additionalProperties": false
 										}
 									},
