@@ -106,6 +106,43 @@ describe("telemetry middleware — slow calls", () => {
 		});
 		warn.mockRestore();
 	});
+
+	async function slowLinesForWait(gatewayMs: number, handlerMs: number) {
+		vi.useFakeTimers();
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+		const ctx = makeServerCtx();
+		requestPhaseTimings(ctx.ctx);
+		await vi.advanceTimersByTimeAsync(gatewayMs);
+		const callback = wrapToolCallTelemetry(
+			"tedix__wait_work_item",
+			ctx as never,
+			async () => {
+				await vi.advanceTimersByTimeAsync(handlerMs);
+				return { content: [] };
+			},
+		);
+		await callback({}, {} as never);
+		vi.useRealTimers();
+		const lines = warn.mock.calls
+			.map(([entry]) => entry)
+			.filter((entry) => entry?.event === "tool_call.slow");
+		warn.mockRestore();
+		return lines;
+	}
+
+	it("does not warn on a wait_work_item poll that holds its 25 s window", async () => {
+		expect(await slowLinesForWait(300, 25_100)).toEqual([]);
+	});
+
+	it("still warns on a long poll whose gateway was slow before the tool", async () => {
+		expect(await slowLinesForWait(3_500, 25_000)).toMatchObject([
+			{ toolName: "tedix__wait_work_item", beforeToolMs: 3_500 },
+		]);
+	});
+
+	it("still warns on a long poll that overruns its window", async () => {
+		expect(await slowLinesForWait(300, 29_000)).toHaveLength(1);
+	});
 });
 
 describe("telemetry middleware — exactly-one cardinality", () => {

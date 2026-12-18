@@ -46,6 +46,24 @@ import {
 const log = createMcpLogger("mcp.tool_call");
 
 /**
+ * Tools that hold the call open on purpose: `wait_work_item` (and its retired
+ * plural alias) long-polls `workItems/wait` for up to 25 s. Such a call is slow
+ * only when the gateway was slow before it, or the wait overran its window.
+ */
+const LONG_POLL_TOOL_WINDOW_MS: Record<string, number> = {
+	wait_work_item: 25_000,
+	wait_work_items: 25_000,
+};
+
+/** Registered names may carry a `<namespace>__` prefix, e.g. `tedix__wait_work_item`. */
+function longPollWindowMs(toolName: string): number | undefined {
+	const separator = toolName.lastIndexOf("__");
+	return LONG_POLL_TOOL_WINDOW_MS[
+		separator === -1 ? toolName : toolName.slice(separator + 2)
+	];
+}
+
+/**
  * Name where a slow call spent its time: production keeps these timings only in
  * the response `_meta`, which nothing records. `beforeToolMs` is the gateway time
  * before the callback began; the steps are the gateway lookups inside it.
@@ -56,7 +74,13 @@ function logSlowToolCall(
 	durationMs: number,
 	beforeToolMs: number,
 ) {
-	if (durationMs < SLOW_TOOL_CALL_MS) return;
+	const windowMs = longPollWindowMs(toolName);
+	const slow =
+		windowMs === undefined
+			? durationMs >= SLOW_TOOL_CALL_MS
+			: beforeToolMs >= SLOW_TOOL_CALL_MS ||
+				durationMs >= windowMs + SLOW_TOOL_CALL_MS;
+	if (!slow) return;
 	log.warn("Slow tool call", {
 		event: "tool_call.slow",
 		toolName,
