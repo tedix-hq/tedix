@@ -41,8 +41,10 @@ import {
 	listRecipientCards,
 	findNotUsefulAnswer,
 	getDeckSweepReceipt,
+	readDeckRules,
 	recordDeckSweepReceipt,
-	setDeckPipelineLearned,
+	setDeckHidingClasses,
+	setDeckRules,
 } from "./deck-sweep";
 import {
 	listUndeliveredWorkInteractionResponses,
@@ -652,9 +654,46 @@ describe.each(["d1", "postgres"] as const)("%s", (store) => {
 			reason: "Later",
 		});
 	});
-	it("preserves organization metadata while writing nested learned config and a sweep receipt", async () => {
-		const learned = { rules: [], hidingClasses: [] };
-		await setDeckPipelineLearned(db, "orchard", learned);
+	it("rejects stale rule writes and preserves them across sweep writes", async () => {
+		const initial = await readDeckRules(db, "orchard");
+		expect(initial.rules).toEqual([]);
+		const rules = [
+			{
+				id: "rule-1",
+				recipientId: "reader",
+				sourceKey: "tedi:gardener",
+				reason: "expired" as const,
+				sentence: "Expired cards stay off your Deck.",
+				evidenceIds: ["swipe-1"],
+				createdAt: at,
+			},
+		];
+		expect(await setDeckRules(db, "orchard", rules, initial.version)).toBe(
+			true,
+		);
+		expect(await setDeckRules(db, "orchard", [], initial.version)).toBe(false);
+		const current = await readDeckRules(db, "orchard");
+		expect(current.rules).toEqual(rules);
+		const hidingClasses = [
+			{
+				recipientId: "reader",
+				classKey: "question|tedi:gardener",
+				state: "shadow" as const,
+				changedAt: at,
+				reason: "test",
+				recentHides: [],
+			},
+		];
+		await setDeckHidingClasses(db, "orchard", hidingClasses);
+		expect(await readDeckRules(db, "orchard")).toEqual(current);
+		expect(await setDeckRules(db, "orchard", [], current.version)).toBe(true);
+		expect(await setDeckRules(db, "orchard", rules, current.version)).toBe(
+			false,
+		);
+		expect(await readDeckRules(db, "river")).toMatchObject({
+			version: null,
+			rules: [],
+		});
 		const zero = { retired: 0, merged: 0, ranked: 0, hidden: 0, errors: 0 };
 		const sweep = { at, mode: "shadow", recipients: 1, wouldRetire: 0 };
 		const receipt = DeckSweepReceiptSchema.parse({ ...sweep, ...zero });
@@ -667,7 +706,7 @@ describe.each(["d1", "postgres"] as const)("%s", (store) => {
 			.where(eq(table.id, "orchard"));
 		expect(row?.metadata).toMatchObject({
 			secretEgressMode: "warn",
-			decisionLearning: { deckPipeline: learned },
+			decisionLearning: { deckPipeline: { rules: [], hidingClasses } },
 		});
 		expect(await getDeckSweepReceipt(db, "river")).toBeNull();
 	});

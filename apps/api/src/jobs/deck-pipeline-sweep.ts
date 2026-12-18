@@ -16,7 +16,7 @@ import {
 	listRecipientCards,
 	listDeckSourceStates,
 	recordDeckSweepReceipt,
-	setDeckPipelineLearned,
+	setDeckHidingClasses,
 } from "@tedix/db/queries/work-items/deck-sweep";
 import { DeckCurationStateSchema } from "@tedix/api-contract/schemas/deck-curation";
 import type {
@@ -596,10 +596,7 @@ export async function sweepOrganizationDeck(
 		}
 	}
 	if (JSON.stringify(hidingClasses) !== JSON.stringify(config.hidingClasses))
-		await setDeckPipelineLearned(db, orgId, {
-			rules: config.rules,
-			hidingClasses,
-		});
+		await setDeckHidingClasses(db, orgId, hidingClasses);
 	receipt.removed = receipt.removed.slice(-200);
 	receipt.metrics = receipt.metrics.slice(0, 50);
 	await recordDeckSweepReceipt(db, orgId, receipt);

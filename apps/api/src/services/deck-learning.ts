@@ -1,6 +1,7 @@
 import type * as z from "zod";
 import { DeckCurationStateSchema } from "@tedix/api-contract/schemas/deck-curation";
 import type {
+	DeckLearnedRule,
 	MarkDeckCardNotUsefulInputSchema,
 	RemoveDeckRuleInputSchema,
 } from "@tedix/api-contract/schemas/deck-pipeline";
@@ -13,10 +14,12 @@ import {
 	notUsefulRetirement,
 } from "@tedix/api-contract/utils/deck-pipeline";
 import { deckInteractionKind } from "@tedix/api-contract/utils/deck-projection";
-import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning-config";
 import { listLearningInteractions } from "@tedix/db/queries/learning-interactions";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
-import { setDeckPipelineLearned } from "@tedix/db/queries/work-items/deck-sweep";
+import {
+	readDeckRules,
+	setDeckRules,
+} from "@tedix/db/queries/work-items/deck-sweep";
 import { requireOrgId } from "../rpc/org-scope";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
 import { verifiedActiveWorkActor } from "../rpc/routers/work-items-principal";
@@ -163,8 +166,6 @@ export async function markDeckCardNotUseful(
 			},
 		});
 
-	const config = (await getDecisionLearningConfig(context.db, orgId))
-		.deckPipeline;
 	const history = learner.actorId
 		? await listLearningInteractions(context.db, {
 				organizationId: orgId,
@@ -188,20 +189,35 @@ export async function markDeckCardNotUseful(
 			clientEventId,
 		]),
 	];
-	const rule = deriveDeckRule({
-		recipientId: request.targetId!,
-		sourceKey,
-		reason: input.reason,
-		evidenceIds,
-		existing: config.rules,
-		threshold: config.ruleAfterReasons,
-		now: new Date(),
-	});
-	if (rule)
-		await setDeckPipelineLearned(context.db, orgId, {
-			rules: [...config.rules, rule].slice(-100),
-			hidingClasses: config.hidingClasses,
+	let rule: DeckLearnedRule | null = null;
+	for (let attempt = 0; attempt < 2; attempt++) {
+		const { rules, version, ruleAfterReasons } = await readDeckRules(
+			context.db,
+			orgId,
+		);
+		const candidate = deriveDeckRule({
+			recipientId: actor.id,
+			sourceKey,
+			reason: input.reason,
+			evidenceIds,
+			existing: rules,
+			threshold: ruleAfterReasons,
+			now: new Date(answeredAt),
 		});
+		if (!candidate) break;
+		if (
+			await setDeckRules(
+				context.db,
+				orgId,
+				[...rules, candidate].slice(-100),
+				version,
+			)
+		) {
+			rule = candidate;
+			break;
+		}
+	}
+	// A rule conflict does not undo the feedback or retirement already recorded.
 	return {
 		requestId: request.id,
 		reason: input.reason,
@@ -224,20 +240,16 @@ export async function removeDeckRule(
 			ErrorCodes.FORBIDDEN,
 			"Only the person a rule serves can remove it",
 		);
-	const config = (await getDecisionLearningConfig(context.db, orgId))
-		.deckPipeline;
-	const mine = (rule: (typeof config.rules)[number]) =>
-		rule.recipientId === actor.id;
-	const removed = config.rules.some(
-		(rule) => rule.id === input.ruleId && mine(rule),
-	);
-	const rules = config.rules.filter(
-		(rule) => !(rule.id === input.ruleId && mine(rule)),
-	);
-	if (removed)
-		await setDeckPipelineLearned(context.db, orgId, {
-			rules,
-			hidingClasses: config.hidingClasses,
-		});
-	return { removed, rules: rules.filter(mine) };
+	const mine = (rule: DeckLearnedRule) => rule.recipientId === actor.id;
+	for (let attempt = 0; attempt < 2; attempt++) {
+		const { rules, version } = await readDeckRules(context.db, orgId);
+		const remaining = rules.filter(
+			(rule) => !(rule.id === input.ruleId && mine(rule)),
+		);
+		if (remaining.length === rules.length)
+			return { removed: false, rules: rules.filter(mine) };
+		if (await setDeckRules(context.db, orgId, remaining, version))
+			return { removed: true, rules: remaining.filter(mine) };
+	}
+	throw createError(ErrorCodes.CONFLICT, "Reload the Deck rules and try again");
 }

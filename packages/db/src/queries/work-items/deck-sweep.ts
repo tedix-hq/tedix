@@ -7,12 +7,15 @@ import {
 	jsonWrite,
 	sqliteIndexHint,
 } from "../../core-store/dialect";
-import { and, desc, eq, gt, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import type {
 	DeckPipelineConfig,
 	DeckSweepReceipt,
 } from "@tedix/api-contract/schemas/deck-pipeline";
-import { DeckSweepReceiptSchema } from "@tedix/api-contract/schemas/deck-pipeline";
+import {
+	DeckPipelineConfigSchema,
+	DeckSweepReceiptSchema,
+} from "@tedix/api-contract/schemas/deck-pipeline";
 import type { DbQueryClient } from "../../query-client";
 import { organizations as d1Organizations } from "../../schema/organizations";
 import { organizationMembers as d1OrganizationMembers } from "../../schema/organization-members";
@@ -363,11 +366,59 @@ export async function recordDeckSweepReceipt(
 		.where(eq(organizations.id, orgId));
 }
 
-/** Narrow write of the learned parts of the Deck pipeline config. */
-export async function setDeckPipelineLearned(
+const deckPipelinePath = ["decisionLearning", "deckPipeline"];
+const deckRulesPath = [...deckPipelinePath, "rules"];
+
+/** The stored rules JSON is an opaque version token, including for older configs. */
+export async function readDeckRules(db: DbQueryClient, orgId: string) {
+	const organizations = coreTable(db, d1Organizations);
+	const [row] = await db
+		.select({
+			pipeline: jsonRead(db, organizations.metadata, deckPipelinePath, "json"),
+			version: sql<
+				string | null
+			>`cast(${jsonRead(db, organizations.metadata, deckRulesPath, "json")} as text)`,
+		})
+		.from(organizations)
+		.where(eq(organizations.id, orgId))
+		.limit(1);
+	const pipeline = row?.pipeline;
+	const { rules, ruleAfterReasons } = DeckPipelineConfigSchema.parse(
+		typeof pipeline === "string" ? JSON.parse(pipeline) : (pipeline ?? {}),
+	);
+	return { rules, ruleAfterReasons, version: row?.version ?? null };
+}
+
+/** Replace only the rules, and only if they still match the version read. */
+export async function setDeckRules(
 	db: DbQueryClient,
 	orgId: string,
-	learned: Pick<DeckPipelineConfig, "rules" | "hidingClasses">,
+	rules: DeckPipelineConfig["rules"],
+	expectedVersion: string | null,
+) {
+	const organizations = coreTable(db, d1Organizations);
+	const version = sql`cast(${jsonRead(db, organizations.metadata, deckRulesPath, "json")} as text)`;
+	const [updated] = await db
+		.update(organizations)
+		.set({
+			metadata: jsonWrite(db, organizations.metadata, deckRulesPath, rules),
+		})
+		.where(
+			and(
+				eq(organizations.id, orgId),
+				expectedVersion === null
+					? isNull(version)
+					: eq(version, expectedVersion),
+			),
+		)
+		.returning({ id: organizations.id });
+	return updated !== undefined;
+}
+
+export async function setDeckHidingClasses(
+	db: DbQueryClient,
+	orgId: string,
+	hidingClasses: DeckPipelineConfig["hidingClasses"],
 ) {
 	const organizations = coreTable(db, d1Organizations);
 	await db
@@ -375,14 +426,9 @@ export async function setDeckPipelineLearned(
 		.set({
 			metadata: jsonWrite(
 				db,
-				jsonWrite(
-					db,
-					organizations.metadata,
-					["decisionLearning", "deckPipeline", "rules"],
-					learned.rules,
-				),
-				["decisionLearning", "deckPipeline", "hidingClasses"],
-				learned.hidingClasses,
+				organizations.metadata,
+				[...deckPipelinePath, "hidingClasses"],
+				hidingClasses,
 			),
 		})
 		.where(eq(organizations.id, orgId));
