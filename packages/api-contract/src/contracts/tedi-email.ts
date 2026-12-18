@@ -240,7 +240,7 @@ export const tediEmailContract = oc
 				mcp: { scope: "mcp:messaging.read" },
 			})
 			.input(
-				z.object({
+				z.strictObject({
 					tediId: z.string().uuid(),
 					status: EmailThreadStatusSchema.optional(),
 					unread: QueryBooleanSchema.optional(),
@@ -288,7 +288,7 @@ export const tediEmailContract = oc
 				mcp: { scope: "mcp:messaging.read" },
 			})
 			.input(
-				z.object({
+				z.strictObject({
 					tediId: z.string().uuid(),
 					query: z.string().min(1).max(500),
 					limit: z.coerce.number().int().min(1).max(100).optional(),
@@ -401,7 +401,7 @@ export const tediEmailContract = oc
 				mcp: { scope: "mcp:messaging.read" },
 			})
 			.input(
-				z.object({
+				z.strictObject({
 					tediId: z.string().uuid(),
 					status: z.enum(["active", "paused", "reserved", "all"]).optional(),
 				}),
@@ -418,7 +418,7 @@ export const tediEmailContract = oc
 				mcp: { audience: "platform" },
 			})
 			.input(
-				z.object({
+				z.strictObject({
 					organizationId: z.string().uuid().optional(),
 					tediId: z.string().uuid().optional(),
 					status: z.enum(["active", "paused", "reserved", "all"]).optional(),
