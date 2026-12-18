@@ -1,6 +1,6 @@
 import { formatUsd } from "@/lib/format";
 import { expect, it } from "vite-plus/test";
-import { rollupReading } from "./cost-reading";
+import { queryReading, readingDetail, rollupReading } from "./cost-reading";
 
 it("never renders a nonzero amount as all zeros", () => {
 	expect(formatUsd(0.0007)).toBe("$0.0007");
@@ -20,4 +20,19 @@ it("reports tokens without a price as unpriced, never as zero", () => {
 			provenance: "unknown",
 		}),
 	).toEqual({ kind: "unpriced", tokens: 400 });
+});
+
+it("shows a friendly fallback for malformed cost query responses", () => {
+	const reading = queryReading({
+		isPending: false,
+		isError: true,
+		error: {
+			name: "MalformedResponseError",
+			message: "<html>Internal proxy response</html>",
+		},
+	});
+
+	expect(reading && readingDetail(reading)).toContain(
+		"The cost read failed: the request failed.",
+	);
 });

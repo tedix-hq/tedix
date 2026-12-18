@@ -25,7 +25,7 @@ import {
 	persistedCostAmount,
 	provenanceFloor,
 } from "@tedix/api-contract/schemas/cost-provenance";
-import { isAuthorizationError } from "@/lib/orpc-error";
+import { errorMessage, isAuthorizationError } from "@/lib/orpc-error";
 
 /**
  * The one reading a chip renders.
@@ -234,10 +234,7 @@ export function queryReading(query: {
 			? { kind: "refused" }
 			: {
 					kind: "broken",
-					message:
-						typeof (query.error as { message?: unknown })?.message === "string"
-							? (query.error as { message: string }).message
-							: "the request failed",
+					message: errorMessage(query.error, "the request failed"),
 				};
 	}
 	return null;
