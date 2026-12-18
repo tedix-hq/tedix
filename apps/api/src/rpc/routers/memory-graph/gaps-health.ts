@@ -22,7 +22,7 @@ export // ======================================================================
 // =============================================================================
 
 const gapsDetect = authed.gaps.detect
-	.use(AUTHZ.tedisRead)
+	.use(AUTHZ.tedisWrite)
 	.use(withOrg)
 	.handler(async ({ input, context }) => {
 		const orgId = context.organizationId;

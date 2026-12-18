@@ -122,14 +122,14 @@ it("only links facts visible to the calling tedi", async () => {
 	});
 });
 
-it("validates list limits for memory gaps and the optimization backlog", async () => {
+it("validates list limits for memory gaps and the optimization backlog; readers cannot detect gaps", async () => {
 	const sqlite = new DatabaseSync(":memory:");
 	onTestFinished(() => sqlite.close());
 	sqlite.exec(
 		schemaDdl(memoryFacts, tediCuriosityQueue, tediOptimizationSignals),
 	);
 	const client = createRouterClient(
-		{ gapsList, optimizeBacklog },
+		{ gapsDetect, gapsList, optimizeBacklog },
 		{
 			context: {
 				db: createDbClient(createD1Facade(sqlite)),
@@ -144,6 +144,10 @@ it("validates list limits for memory gaps and the optimization backlog", async (
 		},
 	);
 
+	// Detection writes gap facts, so read-only members must not reach it.
+	await expect(client.gapsDetect({ domain: "guides" })).rejects.toMatchObject({
+		code: "FORBIDDEN",
+	});
 	for (const limit of [-1, 0, 1.5, 101, 10000]) {
 		await expect(client.gapsList({ limit })).rejects.toMatchObject({
 			code: "BAD_REQUEST",
