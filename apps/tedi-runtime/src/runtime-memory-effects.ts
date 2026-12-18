@@ -1,4 +1,14 @@
+import { offeredInChat } from "@tedix/api-contract/schemas/model-catalog";
+import {
+	effectiveProviders,
+	organizationModelCatalog,
+	servesBackgroundModel,
+	tedixCreditsOff,
+} from "@tedix/api-contract/utils/runner-providers";
 import { isLeanContextSession } from "@tedix/api-contract/utils/runtime-identity";
+import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
+import { getPublishedModelCatalog } from "@tedix/db/queries/model-catalog";
+import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";
 import {
 	type AdaptiveLearningMode,
 	adaptiveLearningModeForTurn,
@@ -18,6 +28,7 @@ import { logTediSourceFailure } from "./context-failure-log";
 import { createTurnLearningTelemetry } from "./learning-telemetry";
 import { isEphemeralSession } from "./ledger-mirror";
 import { type ObserverToolExecutionEvidence } from "./observer-execution-evidence";
+import { observerCompletion } from "./observer-llm";
 import {
 	commitDailyLogEntries,
 	type DailyLogBatch,
@@ -84,10 +95,9 @@ export async function onAuditCorpus(
  * ("stable retrieval mode").
  *
  * Makes a platform read (`getDomains` + per-domain `memorySearch`) plus one
- * LLM distill call via {@link getObserverLlmClient}. Both the platform reads
- * and the LLM call have a 60s overall ceiling and a 45s inference deadline so a hung
- * upstream cannot wedge the DO alarm. Returns `null` until the corpus has 3+
- * facts, so young tedis simply get no digest (the addendum stays empty).
+ * LLM distill call via {@link observerCompletion}. Model selection, corpus
+ * reads and inference share a 60s ceiling; inference also has a 45s deadline.
+ * A corpus with fewer than three facts produces no digest.
  * Failures propagate to the owning maintenance operation; the prior cached
  * digest stays active. A billing refusal instead defers later compiles until
  * the next budget period or an admitted observer call after a turn.
@@ -115,7 +125,12 @@ export async function onCompileBrainDigest(
 	const platform =
 		nativePlatform && this.admittedEffectPort(nativePlatform, admittedRunId);
 	if (!platform) throw new Error("Maintenance platform is unavailable");
-	const llm = this.getObserverLlmClient(admittedRunId);
+	const orgId = this.state.orgId;
+	if (!orgId) throw new Error("Maintenance organization identity is missing");
+	const beforeDispatch = this.observerBeforeDispatch(admittedRunId);
+	const metadata = this.tediAigMetadata("observer:brain-digest", {
+		runId: admittedRunId,
+	});
 	const previousDigest =
 		this.brainDigest ?? (await this.getBrainDigestStore().load());
 	const controller = new AbortController();
@@ -123,11 +138,32 @@ export async function onCompileBrainDigest(
 	let digest: BrainDigest | null;
 	try {
 		digest = await Promise.race([
-			compileBrainDigest(platform, {
-				llm,
-				model: this.env.AZURE_OBSERVER_DEPLOYMENT,
-				previousDigest,
-				signal: controller.signal,
+			brainDigestModel(this.env, orgId).then(({ modelRef, catalog }) => {
+				controller.signal.throwIfAborted();
+				return compileBrainDigest(platform, {
+					model: modelRef,
+					previousDigest,
+					signal: controller.signal,
+					llm: {
+						chat: async (params) => {
+							beforeDispatch();
+							return {
+								content: await observerCompletion({
+									env: this.env,
+									metadata,
+									beforeDispatch,
+									modelRef: params.model,
+									modelCatalog: catalog,
+									messages: params.messages,
+									signal: params.signal,
+									maxCompletionTokens: params.maxCompletionTokens,
+									responseFormat:
+										params.responseFormatJson === false ? "text" : "json",
+								}),
+							};
+						},
+					},
+				});
 			}),
 			new Promise<BrainDigest | null>((_, reject) => {
 				timeout = setTimeout(() => {
@@ -167,6 +203,38 @@ export async function onCompileBrainDigest(
 		`[isolate.brain-digest] compiled facts=${digest.factCount} ` +
 			`domains=${digest.domains.length} tedi=${this.state.slug}`,
 	);
+}
+
+async function brainDigestModel(env: RuntimeMemoryHost["env"], orgId: string) {
+	return withCoreStore(env, async () => {
+		const db = coreDb(env);
+		const [published, policy] = await Promise.all([
+			getPublishedModelCatalog(db),
+			getOrganizationRunnerPolicy(db, orgId),
+		]);
+		const catalog = organizationModelCatalog(
+			published,
+			effectiveProviders(policy),
+			policy,
+		);
+		const candidates = catalog.entries.filter(
+			(entry) =>
+				offeredInChat(entry) &&
+				entry.governance.routingMode === "fixed" &&
+				servesBackgroundModel(policy, entry.provider) &&
+				(!tedixCreditsOff(policy) || entry.payer === "tenant"),
+		);
+		const preferred =
+			policy?.backgroundModelRef ?? catalog.defaults?.kernelRouteModelRef;
+		const selected =
+			candidates.find((entry) => entry.ref === preferred) ??
+			(policy?.backgroundModelRef ? undefined : candidates[0]);
+		if (!selected)
+			throw new Error(
+				"No configured background model is available for the brain digest",
+			);
+		return { modelRef: selected.ref, catalog };
+	});
 }
 
 /**

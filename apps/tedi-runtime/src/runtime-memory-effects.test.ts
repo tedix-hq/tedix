@@ -1,4 +1,11 @@
 import assert from "node:assert/strict";
+import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
+import {
+	modelCatalogConfig,
+	modelCatalogEntry,
+} from "@tedix/api-contract/test/model-catalog";
+import type { ConfiguredObserverCallOptions } from "./observer-llm";
+
 const bunTestModule = "bun:test";
 const { mock } = await import(bunTestModule);
 let pushes = 0;
@@ -40,12 +47,36 @@ mock.module("./artifacts-git", () => ({
 			)
 			.join(""),
 }));
+const backgroundModel = "workers-ai/@cf/openai/gpt-oss-120b";
+const catalogDefault = "azure-openai/catalog-default";
+let backgroundModelRef: string | undefined = backgroundModel;
+const digestCalls: ConfiguredObserverCallOptions[] = [];
+mock.module("@tedix/db/queries/model-catalog", () => ({
+	getPublishedModelCatalog: async () =>
+		modelCatalogConfig(
+			[modelCatalogEntry(catalogDefault), modelCatalogEntry(backgroundModel)],
+			{ defaults: { kernelRouteModelRef: catalogDefault } },
+		),
+}));
+mock.module("@tedix/db/queries/runner-policy", () => ({
+	getOrganizationRunnerPolicy: async (_db: unknown, orgId: string) => {
+		assert.equal(orgId, "fixture-org");
+		return { ...platformRunnerPolicy, backgroundModelRef };
+	},
+}));
+mock.module("./observer-llm", () => ({
+	observerCompletion: async (opts: ConfiguredObserverCallOptions) => {
+		digestCalls.push(opts);
+		return "## Knowledge Digest\n" + "retained knowledge ".repeat(4);
+	},
+}));
 const {
 	enqueueDailyLogPair,
 	dailyLogHasWork,
 	onDailyLogFlush,
 	readDailyLogQueue,
 	DAILY_LOG_QUEUE_CAP,
+	onCompileBrainDigest,
 } = await import("./runtime-memory-effects");
 function fixture() {
 	const rows = new Map<string, any>();
@@ -104,6 +135,53 @@ function fixture() {
 		},
 	};
 }
+
+{
+	const { host } = fixture();
+	host.state.orgId = "fixture-org";
+	host.env.DB = {};
+	host.env.AZURE_OBSERVER_DEPLOYMENT = "unused-azure-deployment";
+	host.getPlatformClient = async () => ({
+		getDomains: async () => new Map(),
+		memorySearch: async () => ({
+			results: ["a", "b", "c"].map((factId) => ({
+				factId,
+				fact: { summary: `A distinct fact: ${factId}` },
+			})),
+		}),
+	});
+	host.getBrainDigestStore = () => ({
+		load: async () => null,
+		save: async () => {},
+	});
+	host.tediAigMetadata = () => ({ orgId: "fixture-org" });
+	let dispatchChecks = 0;
+	host.observerBeforeDispatch = (runId: string) => {
+		assert.equal(runId, "digest-run");
+		return () => {
+			dispatchChecks++;
+		};
+	};
+
+	await onCompileBrainDigest.call(host, "digest-run");
+	assert.equal(digestCalls[0]?.modelRef, backgroundModel);
+	assert.equal(digestCalls[0]?.responseFormat, "text");
+	assert.equal(host.brainDigest.factCount, 3);
+
+	host.brainDigest = null;
+	backgroundModelRef = undefined;
+	await onCompileBrainDigest.call(host, "digest-run");
+	assert.equal(digestCalls[1]?.modelRef, catalogDefault);
+
+	backgroundModelRef = "workers-ai/@cf/example/unlisted";
+	await assert.rejects(
+		onCompileBrainDigest.call(host, "digest-run"),
+		/No configured background model/,
+	);
+	assert.equal(dispatchChecks, 2);
+	assert.equal(digestCalls.length, 2);
+}
+
 {
 	const f = fixture();
 	for (let i = 0; i < 750; i++) f.enqueue(i);
