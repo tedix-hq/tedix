@@ -14,6 +14,19 @@ import {
 } from "./decision-card-prompt";
 import { cardReaderPreferences } from "./decision-card-reader-preferences";
 
+/** The writer sometimes puts a sentence or a code fence around its JSON object. */
+function parseDraft(answer: string): unknown {
+	const text = answer.replace(/^```(?:json)?\s*|\s*```$/g, "");
+	try {
+		return JSON.parse(text);
+	} catch (error) {
+		const start = text.indexOf("{");
+		const end = text.lastIndexOf("}");
+		if (start < 0 || end <= start) throw error;
+		return JSON.parse(text.slice(start, end + 1));
+	}
+}
+
 export async function generateDecisionCard(
 	context: Pick<BaseContext, "db" | "env">,
 	request: DecisionCardRequest,
@@ -66,6 +79,7 @@ export async function generateDecisionCard(
 		request,
 		preferences,
 		readerPreferences,
+		options?.compactPrompt,
 	);
 	let repair = "";
 	const compact = Boolean(options?.compactPrompt && !cardContext.filing);
@@ -102,9 +116,7 @@ export async function generateDecisionCard(
 			return null;
 		}
 		try {
-			const wording = JSON.parse(
-				answer.replace(/^```(?:json)?\s*|\s*```$/g, ""),
-			);
+			const wording = parseDraft(answer);
 			if (containsCardSecret(wording)) {
 				onFailure?.("unsafe_copy");
 				return null;

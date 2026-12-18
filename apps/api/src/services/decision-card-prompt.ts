@@ -26,6 +26,10 @@ export type DecisionCardRequest = {
 };
 
 const MAX_WRITING_CONTEXT_CHARS = 3000;
+// Production first drafts on gpt-oss-120b timed out once the compact prompt
+// passed about 7,900 characters, of which the fixed instructions are about 5,000.
+const COMPACT_WRITING_CONTEXT_CHARS = 1000;
+const COMPACT_PROMPT_CHARS = 1200;
 const RAW_IDENTIFIER = new RegExp(copySpec.rawIdentifierPattern, "i");
 
 export function decisionCardProducerContext(
@@ -44,7 +48,38 @@ export function decisionCardProducerContext(
 		: copySpec.producerContext.interaction;
 }
 
-function writingContext(value: string): string {
+/** Whole sentences up to a size; Details keeps the full source. */
+function leadingSentences(value: string, maxChars: number) {
+	if (value.length <= maxChars) return value;
+	const head = value.slice(0, maxChars);
+	const end = Math.max(
+		...[". ", "! ", "? ", "\n"].map((mark) => head.lastIndexOf(mark)),
+	);
+	return `${end > maxChars / 2 ? head.slice(0, end + 1).trimEnd() : head.trimEnd()} …`;
+}
+
+/** Banned terms the source uses, with their plain meaning when one is known. */
+function plainWordsFor(text: string) {
+	const meanings = new Map(
+		Object.entries(copySpec.plainTerms).map(([term, meaning]) => [
+			term.toLowerCase(),
+			meaning,
+		]),
+	);
+	const found: Record<string, string> = {};
+	for (const term of copySpec.bannedWords) {
+		const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		if (new RegExp(`\\b${escaped}\\b`, "i").test(text))
+			found[term] =
+				meanings.get(term.toLowerCase()) ?? "omit, or say what it does";
+	}
+	return Object.keys(found).length ? found : undefined;
+}
+
+function writingContext(
+	value: string,
+	maxChars = MAX_WRITING_CONTEXT_CHARS,
+): string {
 	try {
 		const parsed = JSON.parse(value) as {
 			purpose?: string;
@@ -72,12 +107,11 @@ function writingContext(value: string): string {
 				)
 					continue;
 				selected[key].push(item);
-				if (JSON.stringify(selected).length > MAX_WRITING_CONTEXT_CHARS)
-					selected[key].pop();
+				if (JSON.stringify(selected).length > maxChars) selected[key].pop();
 			}
 		return JSON.stringify(selected);
 	} catch {
-		return value.slice(0, MAX_WRITING_CONTEXT_CHARS);
+		return value.slice(0, maxChars);
 	}
 }
 
@@ -186,6 +220,7 @@ export function buildDecisionCardContext(
 	request: DecisionCardRequest,
 	preferences: string,
 	readerPreferences: Awaited<ReturnType<typeof cardReaderPreferences>>,
+	compactPrompt = false,
 ) {
 	const decision = request.metadata.decisionDeck;
 	const filing =
@@ -244,8 +279,16 @@ export function buildDecisionCardContext(
 	const readerLanguage = readerPreferences.language;
 	const english = !readerLanguage || /^en(?:-|$)/i.test(readerLanguage);
 	const faceDecision = filing ? undefined : decision;
+	// Filing reviews keep the full prompt; they never use the compact prompt.
+	const compact = compactPrompt && !filing;
+	const prompt = compact
+		? leadingSentences(request.prompt, COMPACT_PROMPT_CHARS)
+		: request.prompt;
 	const source = JSON.stringify({
-		preferences: writingContext(preferences),
+		preferences: writingContext(
+			preferences,
+			compact ? COMPACT_WRITING_CONTEXT_CHARS : MAX_WRITING_CONTEXT_CHARS,
+		),
 		...(readerPreferences.writingStyle
 			? { readerWritingStyle: readerPreferences.writingStyle }
 			: {}),
@@ -274,13 +317,22 @@ export function buildDecisionCardContext(
 				}
 			: {
 					subject: request.subject,
-					prompt: request.prompt,
+					prompt,
 					kind: request.kind,
 					whyReader: request.metadata.reason,
 					decision,
 					producerContext: decisionCardProducerContext(request.metadata),
-					sourceOptions: request.metadata.sourceOptions,
+					// The decision's own options carry the same choices.
+					sourceOptions:
+						compact && decision ? undefined : request.metadata.sourceOptions,
 					absoluteDates: request.metadata.absoluteDates,
+					...(compact
+						? {
+								plainWords: plainWordsFor(
+									JSON.stringify([request.subject, prompt, decision]),
+								),
+							}
+						: {}),
 				}),
 	}).replace(new RegExp(RAW_IDENTIFIER.source, "gi"), "[reference]");
 	return {

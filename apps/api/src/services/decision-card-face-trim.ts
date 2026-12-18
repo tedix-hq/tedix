@@ -12,14 +12,23 @@ export const FACE_WORDING = [
 	"Start English recommendations with an explicit answer like 'Yes:', 'No:' or 'Wait:', or the offered action itself. Follow with a specific reason of at least three words. Choose the answer from the source.",
 ].join("\n");
 
+/**
+ * The deck's first draft must pass without a repair, so the compact prompt
+ * gives per-field word limits (43 words in all, under the 46 the face allows
+ * beside its chrome) and asks for no alternative wording: every output token
+ * counts against the face's time budget.
+ */
 export const COMPACT_FACE_SYSTEM = [
 	copySpec.system,
 	copySpec.effectAvailabilityInstruction,
 	copySpec.faceFacts,
-	`Keep the displayed copy under ${FACE_WORD_TARGET} words. State why the reader is needed, or say if unknown. Apply readerWritingStyle ahead of learned style. Keep source dates absolute with their year and any supplied time zone.`,
-	"Omit stakes and story. Include actionLabels only for supplied choices, using their IDs or intents and at most three words per label. Use everyday language and omit these terms:",
+	"Word limits: title 8, context 9, body 9, whyMe 7, recommendation 10. Each is one short sentence under 100 characters. Cut detail before a limit is passed; Details holds the rest. Code joins context and body and supplies the question mark.",
+	"State why the reader is needed, or say if unknown. Apply readerWritingStyle ahead of learned style. Keep source dates absolute with their year and any supplied time zone; never write today, tomorrow, yesterday or in N days.",
+	"Title asks the choice, body says what changes if yes, recommendation gives a different reason. Do not reuse the title's main nouns and verbs in body or recommendation.",
+	"Start English recommendations with 'Yes:', 'No:', 'Wait:' or the offered action, then a specific reason of at least three words. Choose the answer from the source.",
+	"Omit stakes and story. Include actionLabels only for supplied choices, using their IDs or intents and at most three words per label. Use everyday language: replace each plainWords entry in the source with its meaning, and never write these terms:",
 	copySpec.bannedWords.join(", "),
-	FACE_WORDING,
+	"Return only the JSON object, with no text before or after it.",
 ].join("\n");
 
 export const shorterFields = ["whyMe", "context", "body", "title"] as const;
