@@ -7,10 +7,10 @@ import { rankDiscoveryRoute } from "./cognitive-runtime/jev-discovery";
  */
 import {
 	approveRoute,
-	enqueueMessageRoute,
 	listApprovalsRoute,
-	stopRunRoute,
-} from "./cognitive-runtime/control";
+} from "./cognitive-runtime/approvals";
+import { enqueueMessageRoute } from "./cognitive-runtime/enqueue-message";
+import { stopRunRoute } from "./cognitive-runtime/stop-run";
 import {
 	listConversationsRoute,
 	readMessagesRoute,

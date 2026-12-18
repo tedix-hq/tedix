@@ -6,7 +6,6 @@ import { AUTHZ } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
 import {
 	ProvisioningHttpError,
-	cancelRuntimeTurn,
 	getAgentDiagnostics,
 	injectAgentMessage,
 } from "@tedix/provisioning";
@@ -16,11 +15,7 @@ import {
 	resolveVoiceMessageContent,
 	transcribeAudioAttachment,
 } from "@tedix/voice/stt";
-import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
-import { resolveApprovalRequest } from "@tedix/db/queries/approvals";
 import { getProvisioningConfig } from "../tedis/helpers";
-import { insertAuditEvent } from "@tedix/db/queries/audit";
-import { listTediApprovalRequests } from "@tedix/db/queries/cognitive-runtime";
 import {
 	updateChatDispatchRunId,
 	upsertChatDispatchIdempotency,
@@ -28,18 +23,8 @@ import {
 import { predictAgentRunId } from "../kernel/runtime-shared";
 import {
 	recordTediSubmissionStarted,
-	requestRunAbort,
 	settleTediSubmission,
 } from "../../../kernel/runtime-submission-bridge";
-import {
-	resolveRuntimeApprovalTimeout,
-	runtimeApprovalAuditAction,
-	runtimeApprovalResolutionStatus,
-	runtimeApprovalResolvedPayload,
-} from "@tedix/api-contract/utils/runtime-approval-authority";
-import { parseCodemodeExecuteWritePayload } from "@tedix/api-contract/schemas/codemode-execute-write";
-import { toJsonRecord } from "@tedix/db/utils/json";
-import { approvalAuditActor } from "./runtime-event-normalize";
 import {
 	authed,
 	healthForIsolateTedi,
@@ -48,12 +33,7 @@ import {
 	requireTediAccess,
 } from "./events-policy";
 import {
-	decodeRuntimeListCursor,
-	nextRuntimeEventCursor,
-} from "./runtime-event-cursors";
-import {
 	nonNullRecord,
-	normalizeApprovalRequest,
 	normalizeMessageAttachments,
 	normalizeTediConversationId,
 } from "./runtime-event-normalize";
@@ -486,222 +466,4 @@ export const enqueueMessageRoute = authed.enqueueMessage
 				reason: "dispatch_failed" as const,
 			};
 		}
-	});
-
-export const listApprovalsRoute = authed.listApprovals
-	.use(AUTHZ.tedisRead)
-	.handler(async ({ context, input }) => {
-		const tedi = await requireTediAccess(context, input.tediId);
-		const limit = input.limit ?? 100;
-		const status =
-			input.status === "canceled" ? "cancelled" : (input.status ?? "pending");
-		const rows = await listTediApprovalRequests(context.db, {
-			tediId: input.tediId,
-			organizationId: tedi.organizationId,
-			status,
-			before: decodeRuntimeListCursor(input.cursor),
-			limit,
-		});
-		return {
-			approvals: rows.map((row) => normalizeApprovalRequest(row, context)),
-			nextCursor: nextRuntimeEventCursor(rows, limit),
-		};
-	});
-
-export const stopRunRoute = authed.stopRun
-	.use(AUTHZ.tedisWrite)
-	.handler(async ({ context, input }) => {
-		const tedi = await requireTediAccess(context, input.tediId);
-		const provConfig = getProvisioningConfig(tedi, context.env);
-		if (!provConfig) {
-			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				"Tedi runtime route is not configured",
-			);
-		}
-
-		// The run is a CHAT_TURN_WORKFLOW instance on the Agent runtime. Terminate
-		// the durable Workflow instance directly via `/hooks/cancel-turn` on the
-		// tedi-runtime Worker — fail-soft: an already-terminal or missing instance
-		// is treated as success (the child has already settled).
-		//
-		// clientRequestId is the 3rd colon-delimited segment of the runId:
-		// buildRuntimeRunId produces `{tediId}:mcp:{sanitizeTurnKey(clientRequestId)}`
-		// where tediId is a hyphen-only UUID (no colons) and the surface is "mcp".
-		const turnKey = input.runId.split(":")[2] ?? input.runId;
-		// Durable abort intent BEFORE the runtime RPC: a
-		// runtime-unreachable cancel used to be lost with the throw below — the
-		// stamp survives it, and recovery honors it (abort beats requeue/lease).
-		// Fail-soft: never blocks the cancel.
-		await requestRunAbort(context.db, {
-			runId: input.runId,
-			organizationId: tedi.organizationId,
-			reason: input.reason ?? null,
-		});
-		let cancelResult: {
-			success: boolean;
-			detail?: string;
-			error?: string;
-		};
-		try {
-			cancelResult = await cancelRuntimeTurn(provConfig, {
-				clientRequestId: turnKey,
-				runId: input.runId,
-			});
-		} catch (error) {
-			if (error instanceof ProvisioningHttpError) {
-				if (error.status === 400) {
-					throw createError(ErrorCodes.BAD_REQUEST, error.message, error);
-				}
-				throw createError(
-					ErrorCodes.SERVICE_UNAVAILABLE,
-					`Tedi runtime is unavailable (status ${error.status}); retry later.`,
-					error,
-				);
-			}
-			throw error;
-		}
-		if (!cancelResult.success) {
-			throw createError(
-				ErrorCodes.SERVICE_UNAVAILABLE,
-				cancelResult.error ?? "Tedi runtime rejected cancel request",
-			);
-		}
-		const event = await insertRuntimeEvent(context, {
-			organizationId: tedi.organizationId,
-			tediId: input.tediId,
-			kind: "run.canceled",
-			conversationId: input.conversationId,
-			runId: input.runId,
-			payload: {
-				status: "canceled",
-				reason: input.reason,
-			},
-			runtimeExternalId: input.runId,
-			runtimeMetadata: {
-				source: "cognitiveRuntime.stopRun",
-				dispatch: "tedi.isolate.cancel-turn",
-				cancelDetail: cancelResult.detail ?? null,
-			},
-		});
-		return {
-			ok: true,
-			event,
-		};
-	});
-
-// Same decision gate as tediApprovals.resolve: os:approve (or settings:manage)
-// for humans, mcp:memory.admin for machines.
-export const approveRoute = authed.approve
-	.use(AUTHZ.osApprove)
-	.handler(async ({ context, input }) => {
-		const tedi = await requireTediAccess(context, input.tediId);
-		const metadata = nonNullRecord(input.metadata) ?? {};
-		const status = runtimeApprovalResolutionStatus(input.approved);
-		const approval = await getApprovalRequestById(
-			context.db,
-			input.approvalRequestId,
-		);
-		// The approval must belong to the tedi the caller was authorized for;
-		// an id from another tedi or organization reads as absent.
-		if (
-			!approval ||
-			approval.orgId !== tedi.organizationId ||
-			approval.tediId !== tedi.id
-		) {
-			throw createError(ErrorCodes.NOT_FOUND, "Approval request not found");
-		}
-		// A tedi never decides an approval: it would be approving its own
-		// request. Tedis decide through the Work approval plane.
-		if (context.tediId || context.authType === "tedi") {
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"Tedis cannot resolve runtime approvals",
-			);
-		}
-		// A durable Code Mode call resumes inside the tedi runtime; only the Home
-		// approval surface drives that resume. Resolving it here would strand it.
-		if (
-			parseCodemodeExecuteWritePayload(approval.payload)?.executionMode ===
-			"durable_call"
-		) {
-			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				"Resolve this durable execution approval through kernelRuntime.respondApproval",
-			);
-		}
-		const timeout = resolveRuntimeApprovalTimeout({
-			status: approval.status,
-			expiresAt: approval.expiresAt,
-		});
-		if (timeout.expired) {
-			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				`This approval request has expired; timeout policy defaulted to deny (${timeout.reason})`,
-			);
-		}
-		const resolved = await resolveApprovalRequest(
-			context.db,
-			input.approvalRequestId,
-			{
-				status,
-				resolvedBy: context.user?.sub ?? context.tediId ?? "system",
-				resolution: input.resolution,
-			},
-		);
-		if (!resolved) {
-			throw createError(
-				ErrorCodes.CONFLICT,
-				"Failed to resolve request. It may have already been resolved.",
-			);
-		}
-		const eventPayload = runtimeApprovalResolvedPayload({
-			approved: input.approved,
-			resolution: input.resolution,
-			metadata,
-		});
-		const event = await insertRuntimeEvent(context, {
-			organizationId: tedi.organizationId,
-			tediId: input.tediId,
-			kind: "approval.resolved",
-			approvalRequestId: input.approvalRequestId,
-			payload: eventPayload,
-			runtimeExternalId: input.approvalRequestId,
-			runtimeMetadata: {
-				source: "cognitiveRuntime.approve",
-				dispatch: "approval.d1.resolve",
-			},
-		});
-		const actor = approvalAuditActor(context);
-		await insertAuditEvent(context.db, {
-			organizationId: tedi.organizationId,
-			actorId: actor.actorId,
-			actorType: actor.actorType,
-			action: runtimeApprovalAuditAction({
-				status,
-			}),
-			resourceType: "approval_request",
-			resourceId: input.approvalRequestId,
-			metadata: toJsonRecord({
-				tediId: input.tediId,
-				actionType: resolved.actionType,
-				approvalStatus: status,
-				resolution: input.resolution,
-				runtimeEventId: event.id,
-				...metadata,
-			}),
-		});
-		// The settle hook shared with tediApprovals.resolve: executes or closes
-		// a Home write, and drains a repo commit, so no run stays parked.
-		// Loaded lazily: the settlement module's run store imports this router.
-		const { settleHomeToolWriteApproval } =
-			await import("../kernel/write-approval-settlement");
-		await settleHomeToolWriteApproval(context, {
-			approval: resolved,
-			status,
-		});
-		return {
-			ok: true,
-			event,
-		};
 	});
