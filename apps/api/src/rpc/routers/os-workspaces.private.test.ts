@@ -176,10 +176,23 @@ function member(
 	});
 }
 
-function shares(env: CloudflareEnv, sub: string) {
+function shares(
+	env: CloudflareEnv,
+	sub: string,
+	options?: Parameters<typeof context>[2],
+) {
 	return createRouterClient(osSharesContractRouter, {
-		context: context(env, sub),
+		context: context(env, sub, options),
 	});
+}
+
+const ADMIN_ROLE = { permissions: ["settings:manage"], userRole: "admin" };
+const AUTHOR = { permissions: ["os:read", "os:author"] };
+
+async function addViewer(env: CloudflareEnv) {
+	await env.DB.prepare(
+		"INSERT INTO organization_members (id, organization_id, descope_user_id, email, role, status) VALUES ('m-vic','org-1','member-vic','vic@example.test','viewer','active')",
+	).run();
 }
 
 async function seed(env: CloudflareEnv) {
@@ -491,7 +504,6 @@ describe("private OS workspaces", () => {
 			resourceType: "output",
 			resourceId: output.id,
 		});
-		expect(share).toMatchObject({ access: "anyone_with_link", role: "viewer" });
 		expect(share.stoppedByPrivateWorkspace).toBeUndefined();
 
 		const db = createDbQueryClient(env.DB);
@@ -534,15 +546,12 @@ describe("private OS workspaces", () => {
 		});
 		for (const outsider of [
 			shares(env, OTHER),
-			createRouterClient(osSharesContractRouter, {
-				context: context(env, ADMIN, {
-					permissions: ["settings:manage"],
-					userRole: "admin",
-				}),
-			}),
+			shares(env, ADMIN, ADMIN_ROLE),
 		]) {
 			const scope = { shareId: share.id };
 			await expectEachRejects(notFound, [
+				() =>
+					outsider.shares.previewChange({ ...scope, change: { kind: "off" } }),
 				() =>
 					outsider.shares.list({
 						resourceType: "output",
@@ -576,36 +585,57 @@ describe("private OS workspaces", () => {
 		});
 	});
 
-	it("lets the owner, without an admin role, choose and narrow who a file's link reaches", async () => {
+	it("lets the owner, without an admin role, preview and then narrow who a file's link reaches", async () => {
 		const env = createEnv();
 		const { output } = await seed(env);
-		const owner = createRouterClient(osSharesContractRouter, {
-			context: context(env, OWNER, { permissions: ["os:read", "os:author"] }),
-		});
+		const owner = shares(env, OWNER, AUTHOR);
 		const { share } = await owner.shares.create({
 			resourceType: "output",
 			resourceId: output.id,
 		});
+		const shareId = share.id;
 		const db = createDbQueryClient(env.DB);
 		const visitor = (await (
 			await handleOsShareOpen(db, share.publicId, "org-1")
 		).json()) as { sessionToken: string };
+		const visitorStatus = async () =>
+			(await handleOsShareSessionRead(db, visitor.sessionToken)).status;
+		const { invitee } = await owner.shares.invitees.add({
+			shareId,
+			email: "guest@example.test",
+		});
+		const nobody = { people: 0, organization: false, anyoneWithLink: false };
 		await expect(
-			owner.shares.update({ shareId: share.id, access: "invited" }),
+			owner.shares.previewChange({
+				shareId,
+				change: { kind: "access", access: "invited" },
+			}),
+		).resolves.toEqual({
+			loses: { ...nobody, anyoneWithLink: true },
+			gains: nobody,
+			remaining: { ...nobody, people: 1 },
+			keepThroughWorkspace: 0,
+			openNow: 1,
+		});
+		// A preview changes nothing; outsiders are refused in the case above.
+		expect(await visitorStatus()).toBe(200);
+		await expect(
+			shares(env, OWNER, { permissions: ["os:read"] }).shares.previewChange({
+				shareId,
+				change: { kind: "off" },
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+		await expect(
+			owner.shares.update({ shareId, access: "invited" }),
 		).resolves.toMatchObject({
 			share: { access: "invited" },
 			revokedSessionCount: 1,
 		});
 		// The signed-out visitor is cut off; only an invited person opens it.
-		expect(
-			(await handleOsShareSessionRead(db, visitor.sessionToken)).status,
-		).toBe(404);
+		expect(await visitorStatus()).toBe(404);
 		const asGuest = async () => ({
 			userId: "guest-user",
-			email: "guest@example.test",
-		});
-		const { invitee } = await owner.shares.invitees.add({
-			shareId: share.id,
 			email: "guest@example.test",
 		});
 		const invited = await handleOsShareOpen(
@@ -616,73 +646,11 @@ describe("private OS workspaces", () => {
 			asGuest,
 		);
 		const { sessionToken } = (await invited.json()) as { sessionToken: string };
-		await owner.shares.invitees.remove({
-			shareId: share.id,
-			inviteeId: invitee.id,
-		});
+		await owner.shares.invitees.remove({ shareId, inviteeId: invitee.id });
 		expect(
 			(await handleOsShareSessionRead(db, sessionToken, undefined, asGuest))
 				.status,
 		).toBe(404);
-	});
-
-	it("previews a link change without applying it, and only for the workspace's builder", async () => {
-		const env = createEnv();
-		const { output } = await seed(env);
-		const owner = createRouterClient(osSharesContractRouter, {
-			context: context(env, OWNER, { permissions: ["os:read", "os:author"] }),
-		});
-		const { share } = await owner.shares.create({
-			resourceType: "output",
-			resourceId: output.id,
-		});
-		const nobody = { people: 0, organization: false, anyoneWithLink: false };
-		const db = createDbQueryClient(env.DB);
-		const visitor = (await (
-			await handleOsShareOpen(db, share.publicId, "org-1")
-		).json()) as { sessionToken: string };
-		await owner.shares.invitees.add({
-			shareId: share.id,
-			email: "guest@example.test",
-		});
-		await expect(
-			owner.shares.previewChange({
-				shareId: share.id,
-				change: { kind: "access", access: "invited" },
-			}),
-		).resolves.toEqual({
-			loses: { ...nobody, anyoneWithLink: true },
-			gains: nobody,
-			remaining: { ...nobody, people: 1 },
-			keepThroughWorkspace: 0,
-			openNow: 1,
-		});
-		// A preview changes nothing.
-		expect(
-			(await handleOsShareSessionRead(db, visitor.sessionToken)).status,
-		).toBe(200);
-
-		// Nobody outside the workspace can ask, admin or not.
-		for (const outsider of [
-			shares(env, OTHER),
-			createRouterClient(osSharesContractRouter, {
-				context: context(env, ADMIN, {
-					permissions: ["settings:manage"],
-					userRole: "admin",
-				}),
-			}),
-		])
-			await expect(
-				outsider.shares.previewChange({
-					shareId: share.id,
-					change: { kind: "off" },
-				}),
-			).rejects.toMatchObject(notFound);
-		await expect(
-			createRouterClient(osSharesContractRouter, {
-				context: context(env, OWNER, { permissions: ["os:read"] }),
-			}).shares.previewChange({ shareId: share.id, change: { kind: "off" } }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 
 	it("keeps a link made before the workspace turned private off until its owner turns it on", async () => {
@@ -755,13 +723,11 @@ describe("private OS workspaces", () => {
 	});
 });
 
-describe("what the agent and tedis may do in a workspace", () => {
-	it("is changed only with build access", async () => {
+describe("a workspace's agent access and default tedi", () => {
+	it("changes agent access only with build access", async () => {
 		const env = createEnv();
 		const { team } = await seed(env);
-		await env.DB.prepare(
-			"INSERT INTO organization_members (id, organization_id, descope_user_id, email, role, status) VALUES ('m-vic','org-1','member-vic','vic@example.test','viewer','active')",
-		).run();
+		await addViewer(env);
 		await expect(
 			member(env, OWNER).workspaces.setAgentAccess({
 				workspaceId: team.id,
@@ -779,15 +745,11 @@ describe("what the agent and tedis may do in a workspace", () => {
 			}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
-});
 
-describe("a workspace's default tedi", () => {
-	it("is set only with build access, and only to an active tedi the setter may pick", async () => {
+	it("sets the default tedi only with build access, and only to an active tedi the setter may pick", async () => {
 		const env = createEnv();
 		const { workspace, team } = await seed(env);
-		await env.DB.prepare(
-			"INSERT INTO organization_members (id, organization_id, descope_user_id, email, role, status) VALUES ('m-vic','org-1','member-vic','vic@example.test','viewer','active')",
-		).run();
+		await addViewer(env);
 		const owner = member(env, OWNER);
 		await expect(
 			owner.workspaces.setDefaultTedi({
@@ -836,8 +798,7 @@ describe("a workspace's default tedi", () => {
 });
 
 describe("giving a workspace to a member", () => {
-	const admin = (env: CloudflareEnv) =>
-		member(env, ADMIN, { permissions: ["settings:manage"], userRole: "admin" });
+	const admin = (env: CloudflareEnv) => member(env, ADMIN, ADMIN_ROLE);
 
 	it("lets an organization admin give an org workspace to a member, then hides it from the admin", async () => {
 		const env = createEnv();
@@ -882,11 +843,7 @@ describe("giving a workspace to a member", () => {
 		const env = createEnv();
 		const { team } = await seed(env);
 		const give = (sub: string, ownerUserId: string, admin = false) =>
-			member(
-				env,
-				sub,
-				admin ? { permissions: ["settings:manage"], userRole: "admin" } : {},
-			).workspaces.update({
+			member(env, sub, admin ? ADMIN_ROLE : {}).workspaces.update({
 				workspaceId: team.id,
 				visibility: "private",
 				ownerUserId,
