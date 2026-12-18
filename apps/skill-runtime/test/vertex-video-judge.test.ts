@@ -91,4 +91,12 @@ describe("Vertex video judge", () => {
 			"no text verdict",
 		);
 	});
+
+	test.each(["null", "[]"])("rejects a non-object verdict: %s", (text) => {
+		expect(() =>
+			extractJudgeJson({
+				candidates: [{ content: { parts: [{ text }] } }],
+			}),
+		).toThrow("Vertex judge returned malformed JSON");
+	});
 });

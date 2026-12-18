@@ -1,3 +1,5 @@
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+
 export const MAX_JUDGE_VIDEO_BYTES = 20_000_000;
 export const MAX_REFERENCE_IMAGES = 4;
 export const MAX_REFERENCE_IMAGE_BYTES = 4_000_000;
@@ -141,7 +143,7 @@ export const videoJudgeResponseSchema = {
 	],
 } as const;
 
-export function extractJudgeJson(response: unknown): unknown {
+export function extractJudgeJson(response: unknown): Record<string, unknown> {
 	const body = response as {
 		candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
 	};
@@ -150,9 +152,14 @@ export function extractJudgeJson(response: unknown): unknown {
 		.join("")
 		.trim();
 	if (!text) throw new Error("Vertex judge returned no text verdict");
+	let judgment: unknown;
 	try {
-		return JSON.parse(text);
+		judgment = JSON.parse(text);
 	} catch {
 		throw new Error("Vertex judge returned malformed JSON");
 	}
+	if (!isRecord(judgment)) {
+		throw new Error("Vertex judge returned malformed JSON");
+	}
+	return judgment;
 }
