@@ -93,6 +93,7 @@ export async function saveSheetCellPatch(
 		mark = now;
 	};
 	let output = input.output;
+	let latest = input.baseRevision;
 	const bucket = env.R2_BUCKET;
 	for (let attempt = 0; attempt < 3; attempt++) {
 		const current = await readStoredOutputRevision(db, {
@@ -105,6 +106,7 @@ export async function saveSheetCellPatch(
 			throw new ORPCError("FORBIDDEN", {
 				message: "Output source access unavailable",
 			});
+		latest = current.revision;
 		lap("readAccessMs");
 		const manifest = sheetBlockManifest(current.content);
 		if (!manifest) throw new Error("Sheet revision was not migrated to chunks");
@@ -317,5 +319,11 @@ export async function saveSheetCellPatch(
 			catchUp: diffOutputContent(mine, content),
 		};
 	}
-	throw new ORPCError("CONFLICT", { message: "Sheet changed while saving" });
+	throw new ORPCError("CONFLICT", {
+		message: "Sheet changed while saving",
+		data: {
+			expectedRevision: input.baseRevision,
+			currentRevision: latest,
+		},
+	});
 }

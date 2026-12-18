@@ -2831,6 +2831,53 @@ describe("changed-only saves (outputs.patch and outputs.changes)", () => {
 			data: { parts: ["/workbook/sheets/sheet-1/rows/0/1/input"] },
 		});
 	});
+
+	it("reports the last tried sheet revision after three concurrent saves win", async () => {
+		const { output } = await c.org1.outputs.create({
+			workspaceId: await homeWorkspaceId(c.env),
+			kind: "sheet",
+			title: "Budget",
+			content: { kind: "sheet", columns: ["A", "B"], rows: [[1, 2]] },
+		});
+		const runtime = c.env.WORKSPACE_RUNTIME;
+		const outputQuery = runtime.outputQuery.bind(runtime);
+		runtime.outputQuery = async (scope, query) => {
+			if (query.op === "revise" && query.params.note === "Contended save") {
+				await c.org1.outputs.setSheetRange({
+					outputId: output.id,
+					startRow: 0,
+					startColumn: 1,
+					cells: [[10 + query.params.expectedRevision!]],
+				});
+			}
+			return outputQuery(scope, query);
+		};
+
+		await expect(
+			c.org1.outputs.patch({
+				outputId: output.id,
+				baseRevision: 1,
+				note: "Contended save",
+				patch: {
+					kind: "sheet",
+					ops: [
+						{
+							op: "set",
+							path: ["workbook", "sheets", { id: "sheet-1" }, "rows", 0, 0],
+							value: { input: "9", value: 9 },
+						},
+					],
+				},
+			}),
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			data: { expectedRevision: 1, currentRevision: 3 },
+		});
+		expect(await current(c.org1, output.id)).toMatchObject({
+			revision: 4,
+			content: { rows: [[1, 13]] },
+		});
+	});
 });
 
 describe("app proposal stale acceptance", () => {
