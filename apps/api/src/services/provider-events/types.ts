@@ -3,6 +3,7 @@ import {
 	FollowUntilSchema,
 } from "@tedix/api-contract/schemas/provider-events";
 import type { ProviderEventSubscriptionRow } from "@tedix/db/schema/provider-events";
+import { z } from "zod";
 export type Subscription = ProviderEventSubscriptionRow;
 export const CONVERSATION_TRIGGER_WINDOW_MS = 60 * 60_000;
 export type Registration = {
@@ -50,6 +51,24 @@ export async function requireProviderResponse(response: Response) {
 		throw new Error(`Provider request failed (${response.status})`);
 	return response;
 }
+
+export const slackHistoryFailure = z.object({
+	ok: z.literal(false),
+	error: z.enum([
+		"not_in_channel",
+		"channel_not_found",
+		"missing_scope",
+		"token_revoked",
+	]),
+});
+
+export class SlackHistoryError extends Error {
+	constructor(code: z.infer<typeof slackHistoryFailure>["error"]) {
+		super(`Provider request failed (slack:${code})`);
+		this.name = "SlackHistoryError";
+	}
+}
+
 export function mcpEventSettings(row: Pick<Subscription, "eventArguments">) {
 	const { [FOLLOW_UNTIL_ARGUMENT]: stored, ...args } = row.eventArguments ?? {};
 	return { args, followUntil: FollowUntilSchema.safeParse(stored).data };

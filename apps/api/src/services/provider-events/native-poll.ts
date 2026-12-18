@@ -4,6 +4,8 @@ import type { BaseContext } from "../../rpc/orpc";
 import { ingestProviderEvent } from "./mcp-events";
 import {
 	requireProviderResponse,
+	slackHistoryFailure,
+	SlackHistoryError,
 	type ProviderFetch,
 	type Subscription,
 } from "./types";
@@ -47,6 +49,10 @@ const slackHistory = z.object({
 		.object({ next_cursor: z.string().optional() })
 		.optional(),
 });
+const slackHistoryResponse = z.discriminatedUnion("ok", [
+	slackHistory,
+	slackHistoryFailure,
+]);
 const slackCursor = z.object({
 	oldest: slackTimestamp,
 	head: slackTimestamp.optional(),
@@ -102,7 +108,11 @@ async function readSlack(
 		...(cursor.latest ? { latest: cursor.latest } : {}),
 		limit: String(PAGE_SIZE),
 	}).toString();
-	return slackHistory.parse(await readJson(await get(request, url, token)));
+	const body = slackHistoryResponse.parse(
+		await readJson(await get(request, url, token)),
+	);
+	if (!body.ok) throw new SlackHistoryError(body.error);
+	return body;
 }
 
 /** Snapshot the point from which to watch and check access before creating a row. */

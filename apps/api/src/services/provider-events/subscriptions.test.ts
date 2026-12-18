@@ -1,5 +1,6 @@
 import { beforeEach, describe, it, expect, vi } from "vite-plus/test";
 import type { BaseContext } from "../../rpc/orpc";
+import { pollNativeProviderEvents } from "./native-poll";
 import type { Subscription } from "./types";
 const mocks = vi.hoisted(() => ({
 	create: vi.fn(),
@@ -280,6 +281,36 @@ describe("durable dispatch authority and retries", () => {
 		);
 		expect(row.status).toBe("error");
 		expect(row.lastError).toMatch(/permissions/);
+	});
+	it.each([
+		["not_in_channel", "Provider request failed (slack:not_in_channel)"],
+		[
+			"unrecognized_provider_detail",
+			"Provider event operation failed; verify connection, workflow and provider permissions",
+		],
+	])("records a safe reason for Slack's %s reply", async (error, lastError) => {
+		const leaseUntil = row.nextReconcileAt;
+		row = {
+			...row,
+			adapter: "slack_channel",
+			providerId: "slack",
+			deliveryMode: "poll",
+			eventCursor: JSON.stringify({ oldest: "1700000000.000000" }),
+			leaseUntil,
+		};
+		const request = vi
+			.fn<typeof fetch>()
+			.mockResolvedValue(Response.json({ ok: false, error }));
+		await pollNativeProviderEvents(
+			context,
+			row,
+			"vault-token",
+			leaseUntil,
+			request,
+		).catch((failure) =>
+			recordSubscriptionFailure(context, row, failure, leaseUntil),
+		);
+		expect(row).toMatchObject({ status: "error", lastError, leaseUntil: null });
 	});
 	it("discards revoked subscriptions and never emits revoked/missing credentials", async () => {
 		row.status = "disabled";

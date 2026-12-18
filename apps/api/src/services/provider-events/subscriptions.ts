@@ -29,6 +29,7 @@ import { microsoftCalendarAdapter } from "./microsoft-calendar";
 import { generateWebhookSecret, mcpEventsAdapter } from "./mcp-events";
 import {
 	callbackTokenHash,
+	SlackHistoryError,
 	type Subscription,
 	eventArgumentsReadback,
 	type ProviderAdapter,
@@ -329,8 +330,9 @@ export async function recordSubscriptionFailure(
 		return;
 	}
 	const message =
-		error instanceof Error &&
-		/^Provider request failed \(\d+\)$/.test(error.message)
+		error instanceof SlackHistoryError ||
+		(error instanceof Error &&
+			/^Provider request failed \(\d+\)$/.test(error.message))
 			? error.message
 			: "Provider event operation failed; verify connection, workflow and provider permissions";
 	await updateProviderEventSubscription(
