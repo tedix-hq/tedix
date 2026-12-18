@@ -6,7 +6,7 @@ import {
 } from "@/lib/query-options/work-operations";
 import { connectorApproval } from "@/lib/interaction-card-kind";
 import { decisionEnvelope } from "@/lib/decision-deck";
-import type { DecisionCardFeedback } from "@/components/work-decision-card";
+import type { DecisionCardFeedback } from "@/components/decision-card-types";
 import {
 	draftAnswerMetadata,
 	type InteractionReplyDraft,

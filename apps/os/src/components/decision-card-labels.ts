@@ -1,4 +1,4 @@
-import type { DecisionCardAction } from "@/components/work-decision-card";
+import type { DecisionCardAction } from "@/components/decision-card-types";
 import { decisionText } from "@/shared/os-copy";
 
 /** The card already labels the consequence "If yes:", so the sentence must not repeat it. */

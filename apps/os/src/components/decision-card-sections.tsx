@@ -17,7 +17,7 @@ import type { CardFaceContext } from "@/components/deck-presentation-context";
 import type {
 	DecisionCardAction,
 	DecisionCardKind,
-} from "@/components/work-decision-card";
+} from "@/components/decision-card-types";
 import type {
 	StaleDecision,
 	SubmitStatus,

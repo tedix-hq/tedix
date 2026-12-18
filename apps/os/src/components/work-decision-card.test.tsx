@@ -6,10 +6,8 @@ import {
 import { act, type ContextType } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import {
-	WorkDecisionCard,
-	type DecisionCardFeedback,
-} from "./work-decision-card";
+import type { DecisionCardFeedback } from "./decision-card-types";
+import { WorkDecisionCard } from "./work-decision-card";
 
 vi.mock("@/components/kumo/toast", () => ({ toast: { success: vi.fn() } }));
 let root: ReturnType<typeof createRoot>;

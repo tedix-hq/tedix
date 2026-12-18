@@ -11,7 +11,7 @@ import {
 } from "react";
 import type { DecisionRailContext } from "@/components/decision-context-rail";
 import type { useDecisionMotion } from "@/components/use-decision-motion";
-import type { DecisionCardAction } from "@/components/work-decision-card";
+import type { DecisionCardAction } from "@/components/decision-card-types";
 import { shouldIgnorePageShortcut } from "@/lib/keyboard";
 
 export function useDecisionGestures({

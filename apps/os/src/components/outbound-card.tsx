@@ -10,11 +10,11 @@ import {
 } from "@/components/work-read-region";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import type { DecisionCardPresentation } from "@tedix/api-contract/schemas/decision-card-presentation";
-import {
-	WorkDecisionCard,
-	type DecisionCardAction,
-	type DecisionCardFeedback,
-} from "@/components/work-decision-card";
+import type {
+	DecisionCardAction,
+	DecisionCardFeedback,
+} from "@/components/decision-card-types";
+import { WorkDecisionCard } from "@/components/work-decision-card";
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {

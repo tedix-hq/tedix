@@ -24,7 +24,7 @@ import type {
 	DecisionCardAction,
 	DecisionCardFeedback,
 	DecisionCardKind,
-} from "@/components/work-decision-card";
+} from "@/components/decision-card-types";
 
 export type SubmitStatus =
 	| "saved"

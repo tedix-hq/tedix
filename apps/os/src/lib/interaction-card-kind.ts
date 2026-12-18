@@ -1,4 +1,4 @@
-import type { DecisionCardKind } from "@/components/work-decision-card";
+import type { DecisionCardKind } from "@/components/decision-card-types";
 import { OS_COPY } from "@/shared/os-copy";
 import { decisionEnvelope } from "@/lib/decision-deck";
 

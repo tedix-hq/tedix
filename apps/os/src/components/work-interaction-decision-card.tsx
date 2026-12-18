@@ -47,10 +47,8 @@ import {
 import { WorkProposalMetadataSchema } from "@tedix/api-contract/schemas/work-interactions";
 import { Button } from "@/components/kumo/button";
 import { Skeleton } from "@/components/kumo/skeleton";
-import {
-	WorkDecisionCard,
-	type DecisionCardFeedback,
-} from "@/components/work-decision-card";
+import type { DecisionCardFeedback } from "@/components/decision-card-types";
+import { WorkDecisionCard } from "@/components/work-decision-card";
 import { latestDraftOf } from "@/components/work-interaction-draft";
 import { rowReviewSpec } from "@tedix/api-contract/utils/row-review";
 import { WorkRowReviewCard } from "@/components/work-row-review-card";

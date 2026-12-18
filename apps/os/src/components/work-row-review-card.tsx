@@ -5,11 +5,11 @@ import { Input } from "@/components/kumo/input";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { Link } from "@/components/kumo/link";
-import {
-	WorkDecisionCard,
-	type DecisionCardAction,
-	type DecisionCardFeedback,
-} from "@/components/work-decision-card";
+import type {
+	DecisionCardAction,
+	DecisionCardFeedback,
+} from "@/components/decision-card-types";
+import { WorkDecisionCard } from "@/components/work-decision-card";
 import { osApi } from "@/lib/api";
 import { decisionText } from "@/shared/os-copy";
 

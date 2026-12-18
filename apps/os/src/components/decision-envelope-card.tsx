@@ -5,10 +5,8 @@ import { renderCardDateText } from "@tedix/api-contract/utils/decision-card-copy
 import type { CardRevisionTarget } from "@/components/card-revision-panel";
 import { DecisionProposalBody } from "@/components/decision-proposal-body";
 import type { DecisionEnvelope } from "@tedix/api-contract/schemas/os-decision-deck";
-import {
-	WorkDecisionCard,
-	type DecisionCardFeedback,
-} from "@/components/work-decision-card";
+import type { DecisionCardFeedback } from "@/components/decision-card-types";
+import { WorkDecisionCard } from "@/components/work-decision-card";
 import {
 	Collapsible,
 	CollapsibleContent,

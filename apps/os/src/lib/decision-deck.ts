@@ -3,7 +3,7 @@ import {
 	type DecisionEnvelope,
 } from "@tedix/api-contract/schemas/os-decision-deck";
 import { currentDeckCuration } from "@tedix/api-contract/utils/deck-curator";
-import type { DecisionCardFeedback } from "@/components/work-decision-card";
+import type { DecisionCardFeedback } from "@/components/decision-card-types";
 import diff from "fast-diff";
 
 export function decisionEnvelope(

@@ -19,10 +19,8 @@ import { manualStep } from "@/components/decision-card-choices";
 import { DecisionProposalBody } from "@/components/decision-proposal-body";
 import { DecisionAttentionContext } from "@/components/decision-attention-context";
 import { Skeleton } from "@/components/kumo/skeleton";
-import {
-	WorkDecisionCard,
-	type DecisionCardFeedback,
-} from "@/components/work-decision-card";
+import type { DecisionCardFeedback } from "@/components/decision-card-types";
+import { WorkDecisionCard } from "@/components/work-decision-card";
 import { interactionSubject } from "@/lib/work-interaction-display";
 import type * as z from "zod";
 
