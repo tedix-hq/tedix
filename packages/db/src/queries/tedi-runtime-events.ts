@@ -125,6 +125,8 @@ export async function updateTediRuntimeEventPayload(
 	return row ?? null;
 }
 
+export const MAX_TEDI_RUNTIME_EVENT_READ_LIMIT = 1_000;
+
 export async function listTediRuntimeEventsForRouter(
 	db: DbClient,
 	input: {
@@ -145,6 +147,11 @@ export async function listTediRuntimeEventsForRouter(
 	const tediRuntimeEvents = coreTable(db, schemaTediRuntimeEvents);
 	input = { ...input, ...normalizeTenantScope(input) };
 	if (input.runIds?.length === 0 || input.kinds?.length === 0) return [];
+	const requestedLimit = Math.trunc(input.limit ?? 500);
+	const limit = Math.min(
+		Math.max(1, Number.isNaN(requestedLimit) ? 500 : requestedLimit),
+		MAX_TEDI_RUNTIME_EVENT_READ_LIMIT,
+	);
 	// Both stores and archives apply the same `before` cursor; the merged set is re-limited.
 	const pages = await readLogStoresAndArchives(
 		db,
@@ -162,7 +169,7 @@ export async function listTediRuntimeEventsForRouter(
 					cursor: input.before
 						? `${input.before.createdAt}\u0000${input.before.id}`
 						: undefined,
-					limit: input.limit ?? 500,
+					limit,
 					order: input.order ?? "desc",
 				});
 				return page.rows.filter(
@@ -182,7 +189,7 @@ export async function listTediRuntimeEventsForRouter(
 	if (pages)
 		return mergeLogStoreRows(pages, {
 			compare: input.order ? compareCreatedAtId(input.order) : undefined,
-			limit: input.limit,
+			limit,
 		});
 	input.signal?.throwIfAborted();
 	// D1 can choose a broad tedi/kind or organization scan when ORDER BY and
@@ -247,5 +254,5 @@ export async function listTediRuntimeEventsForRouter(
 						desc(tediRuntimeEvents.id),
 					)
 				: base;
-	return input.limit === undefined ? ordered : ordered.limit(input.limit);
+	return ordered.limit(limit);
 }

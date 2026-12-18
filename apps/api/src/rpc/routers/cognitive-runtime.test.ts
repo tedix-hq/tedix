@@ -1016,43 +1016,57 @@ describe("cognitive runtime router invariants", () => {
 		},
 	);
 
-	it("bounds the delta read and skips promotion for a long completed run", async () => {
-		const db = createRuntimeDb();
-		const client = createRuntimeClient(createContext(db));
-		const run = { conversationId: "agent:main:qa", runId: "run-long-stream" };
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		db.events.push(
-			...Array.from({ length: 2_001 }, (_, index) =>
-				normalizeRuntimeEventInsert({
-					id: `delta-${index}`,
-					organizationId: ORG_ID,
-					tediId: TEDI_ID,
-					kind: "message.delta",
-					...run,
-					messageId: "assistant:run-long-stream",
-					sequence: index + 1,
-					delta: "token ",
-					runtimeBackend: AGENTS_RUNTIME.backend,
-					createdAt: new Date(
-						Date.parse("2026-05-25T08:00:00.000Z") + index,
-					).toISOString(),
-				}),
-			),
-		);
+	it.each([1_001, 2_001])(
+		"bounds completion recovery for a run with %i deltas",
+		async (count) => {
+			const db = createRuntimeDb();
+			const client = createRuntimeClient(createContext(db));
+			const run = { conversationId: "agent:main:qa", runId: "run-long-stream" };
+			const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+			const chunks = Array.from(
+				{ length: count },
+				(_, index) => `token-${String(index).padStart(4, "0")} `,
+			);
+			db.events.push(
+				...chunks.map((delta, index) =>
+					normalizeRuntimeEventInsert({
+						id: `delta-${delta}`,
+						organizationId: ORG_ID,
+						tediId: TEDI_ID,
+						kind: "message.delta",
+						...run,
+						messageId: "assistant:run-long-stream",
+						delta,
+						runtimeBackend: AGENTS_RUNTIME.backend,
+						createdAt: new Date(
+							Date.parse("2026-05-25T08:00:00.000Z") + Math.floor(index / 10),
+						).toISOString(),
+					}),
+				),
+			);
 
-		await completeRun(client, run, "2026-05-25T08:01:00.000Z");
+			await completeRun(client, run, "2026-05-25T08:01:00.000Z");
 
-		expect(db.events.some((event) => event.kind === "run.completed")).toBe(
-			true,
-		);
-		expect(db.events.some((event) => event.kind === "message.completed")).toBe(
-			false,
-		);
-		expect(warn).toHaveBeenCalledWith(
-			expect.stringContaining("skipped completed message promotion"),
-			{ runId: run.runId, tediId: TEDI_ID, deltaCount: 2_000 },
-		);
-	});
+			expect(db.events.some((event) => event.kind === "run.completed")).toBe(
+				true,
+			);
+			const completed = db.events.find(
+				(event) => event.kind === "message.completed",
+			);
+			if (count === 1_001) {
+				expect(completed?.payload).toMatchObject({
+					content: chunks.join(""),
+					deltaCount: count,
+				});
+				return;
+			}
+			expect(completed).toBeUndefined();
+			expect(warn).toHaveBeenCalledWith(
+				expect.stringContaining("skipped completed message promotion"),
+				{ runId: run.runId, tediId: TEDI_ID, deltaCount: 2_000 },
+			);
+		},
+	);
 
 	it("assembles chunked deltas into a pending message while streaming", async () => {
 		const client = createRuntimeClient(createContext(createRuntimeDb()));

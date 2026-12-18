@@ -184,6 +184,39 @@ describe("merged runtime event reads", () => {
 		expect(kernel.map((row) => row.id)).toEqual(["k2", "k3"]);
 	});
 
+	it.each([
+		[undefined, 500],
+		[1_001, 1_000],
+		[2.9, 2],
+		[0, 1],
+		[Number.NaN, 500],
+	])(
+		"applies the limit %s to database and archive reads",
+		async (limit, expected) => {
+			const main = store();
+			const logs = store();
+			for (let index = 0; index < 1_001; index++) {
+				main.tedi(`main-${index}`, "2026-10-01T00:00:00.000Z");
+				logs.tedi(`logs-${index}`, "2026-09-01T00:00:00.000Z");
+			}
+			const input = { organizationId: ORG, tediId: TEDI, limit };
+			expect(await listTediRuntimeEventsForRouter(main.db, input)).toHaveLength(
+				expected,
+			);
+
+			const readPage = vi.fn(async () => ({ rows: [], hasMore: false }));
+			configureLogStore(main.db, { LOGS_DB: logs.binding }, [
+				{ readPage, listPartitions: async () => [], receipt: async () => null },
+			]);
+			expect(await listTediRuntimeEventsForRouter(main.db, input)).toHaveLength(
+				expected,
+			);
+			expect(readPage).toHaveBeenCalledWith(
+				expect.objectContaining({ limit: expected }),
+			);
+		},
+	);
+
 	it("applies the same cursor in both stores", async () => {
 		const { main } = split();
 		const before = await listTediRuntimeEventsForRouter(main.db, {

@@ -2,6 +2,8 @@ import { requireOrgId } from "../../org-scope";
 import type { BaseContext } from "../../orpc";
 import {
 	listTediRuntimeEventsForRouter,
+	MAX_TEDI_RUNTIME_EVENT_READ_LIMIT,
+	type TediRuntimeEventRow,
 	updateTediRuntimeEventPayload,
 } from "@tedix/db/queries/tedi-runtime-events";
 import { listTediRunConversationHints } from "@tedix/db/queries/tedi-conversations";
@@ -163,14 +165,28 @@ export async function promoteLatestDeltaToCompletedMessage(
 		if (!completedRuns[0]) return null;
 		completedAt = completedRuns[0].createdAt;
 	}
-	const deltas = await listTediRuntimeEventsForRouter(context.db, {
+	const deltaQuery = {
 		organizationId: requireOrgId(context),
 		tediId: input.tediId,
 		runId: input.runId,
 		kind: "message.delta",
-		order: "asc",
-		limit: MAX_PROMOTION_DELTAS,
-	});
+		order: "desc",
+	} as const;
+	// Read newest first to use the `before` cursor, then assemble oldest first.
+	const deltas: TediRuntimeEventRow[] = [];
+	while (deltas.length < MAX_PROMOTION_DELTAS) {
+		const limit = Math.min(
+			MAX_TEDI_RUNTIME_EVENT_READ_LIMIT,
+			MAX_PROMOTION_DELTAS - deltas.length,
+		);
+		const page = await listTediRuntimeEventsForRouter(context.db, {
+			...deltaQuery,
+			before: deltas.at(-1),
+			limit,
+		});
+		deltas.push(...page);
+		if (page.length < limit) break;
+	}
 	if (deltas.length >= MAX_PROMOTION_DELTAS) {
 		console.warn(
 			"[cognitiveRuntime.recordEvent] skipped completed message promotion at delta limit",
@@ -183,7 +199,7 @@ export async function promoteLatestDeltaToCompletedMessage(
 		content: bestContent,
 		sourceRow: bestRow,
 		mode,
-	} = assembleCompletedContentFromDeltas(deltas);
+	} = assembleCompletedContentFromDeltas(deltas.reverse());
 	if (!bestContent || !bestRow) return null;
 	const existing = await findCompletedMessageForRun(context, {
 		conversationId,
