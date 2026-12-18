@@ -29,11 +29,11 @@ export function notifyChatPosted(input: {
 	const attempt = (last: boolean) =>
 		void import("./api")
 			.then(({ osApi }) => osApi.workspaceUnread.notifyChat(input))
-			.then((result) => {
-				if (result.status === "pending" && !last)
-					setTimeout(() => attempt(true), SECOND_ATTEMPT_MS);
-			})
 			// Notifying others is best effort; the post itself is already saved.
-			.catch(() => undefined);
+			.catch(() => undefined)
+			.then((result) => {
+				if (!last && (result === undefined || result.status === "pending"))
+					setTimeout(() => attempt(true), SECOND_ATTEMPT_MS);
+			});
 	setTimeout(() => attempt(false), FIRST_ATTEMPT_MS);
 }
