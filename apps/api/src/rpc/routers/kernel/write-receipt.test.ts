@@ -158,6 +158,62 @@ describe("Home output authoring identity", () => {
 	});
 });
 
+describe("Home write evidence", () => {
+	it.each([
+		{ description: "2,000 keys", keyCount: 2000, value: '漢"\\'.repeat(100) },
+		{ description: "multibyte values", keyCount: 6, value: "漢".repeat(500) },
+	])(
+		"caps each evidence field with $description at 8,000 serialized bytes",
+		({ keyCount, value }) => {
+			const args = Object.fromEntries(
+				Array.from({ length: keyCount }, (_, index) => [`key${index}`, value]),
+			);
+			const call = { toolName: "save_record", args };
+			const evidence = boundKernelWriteEvidence({
+				appSlug: "local",
+				...call,
+				attempts: [{ ...call, status: "completed" }],
+				hops: [call],
+				data: args,
+				layoutSpec: args,
+			});
+			for (const field of [
+				evidence?.args,
+				evidence?.attempts,
+				evidence?.hops,
+				evidence?.data,
+			]) {
+				expect(field).toMatchObject({ truncated: true });
+				expect(
+					new TextEncoder().encode(JSON.stringify(field)).byteLength,
+				).toBeLessThanOrEqual(8000);
+			}
+			expect(evidence).not.toHaveProperty("layoutSpec");
+		},
+	);
+
+	it("caps deeply nested evidence without dropping small call details", () => {
+		let data: Record<string, unknown> = { value: 1 };
+		for (let depth = 0; depth < 10_000; depth++) data = { child: data };
+		const call = { toolName: "save_record", args: { id } };
+		const attempts = [{ ...call, status: "completed" as const }];
+		expect(
+			boundKernelWriteEvidence({
+				appSlug: "local",
+				...call,
+				attempts,
+				hops: [call],
+				data,
+			}),
+		).toMatchObject({
+			args: { id },
+			attempts,
+			hops: [call],
+			data: { truncated: true },
+		});
+	});
+});
+
 it("shows the factory dry-run owner, cadence and warnings before approval", () => {
 	const content = kernelWriteCardContent({
 		approvalRequestId: "sample-approval",

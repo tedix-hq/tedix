@@ -140,8 +140,8 @@ export function renderKernelWriteReceipt(input: {
  * Bounded structured evidence for approved Home writes. Persist a size-capped
  * projection on the run metadata (alongside `kernelRoute`) so the Tedix OS transcript /
  * right rail can render it as a table/widget instead of only the text receipt —
- * without bloating D1. Arrays cap at 10 items, long strings truncate, and an
- * 8KB ceiling backstops any shape.
+ * without bloating D1. Each structured field is capped at 8,000 serialized
+ * UTF-8 bytes.
  */
 export function boundKernelWriteEvidence(
 	evidence:
@@ -167,52 +167,73 @@ export function boundKernelWriteEvidence(
 	toolName: string;
 	args?: unknown;
 	data: unknown;
+	attempts?: unknown;
 	hops?: unknown;
 	layoutSpec?: unknown;
 } | null {
 	if (!evidence) return null;
-	const cap = (value: unknown): unknown => {
-		if (Array.isArray(value)) return value.slice(0, 10).map(cap);
-		if (value && typeof value === "object") {
-			const out: Record<string, unknown> = {};
-			for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-				out[k] = cap(v);
+	const maxFieldBytes = 8000;
+	const encoder = new TextEncoder();
+	const boundField = (value: unknown, allowPreview = true): unknown => {
+		let remainingNodes = 512;
+		let truncated = false;
+		const cap = (value: unknown, depth: number): unknown => {
+			if (depth > 12 || remainingNodes-- <= 0) {
+				truncated = true;
+				return null;
 			}
-			return out;
+			if (Array.isArray(value)) {
+				return value.slice(0, 10).map((item) => cap(item, depth + 1));
+			}
+			if (value && typeof value === "object") {
+				const record = value as Record<string, unknown>;
+				const out: Record<string, unknown> = Object.create(null);
+				let keys = 0;
+				for (const key in record) {
+					if (!Object.hasOwn(record, key)) continue;
+					if (
+						++keys > 100 ||
+						key.length > maxFieldBytes ||
+						remainingNodes <= 0
+					) {
+						truncated = true;
+						break;
+					}
+					out[key] = cap(record[key], depth + 1);
+				}
+				return out;
+			}
+			if (typeof value === "string" && value.length > 500) {
+				return `${value.slice(0, 500)}…`;
+			}
+			return value;
+		};
+		const capped = cap(value, 0);
+		const json = JSON.stringify(capped) ?? "null";
+		if (!truncated && encoder.encode(json).byteLength <= maxFieldBytes) {
+			return capped;
 		}
-		if (typeof value === "string" && value.length > 500) {
-			return `${value.slice(0, 500)}…`;
-		}
-		return value;
+		if (!allowPreview) return undefined;
+		// Each UTF-16 code unit can take up to six bytes after JSON escaping.
+		return { truncated: true, preview: `${json.slice(0, 1200)}…` };
 	};
-	let data = cap(evidence.data);
-	const json = JSON.stringify(data ?? null);
-	if (json.length > 8000) {
-		data = { truncated: true, preview: `${json.slice(0, 8000)}…` };
-	}
-	// Generative-rendering installment 1: the DETERMINISTIC json-render
-	// layoutSpec the kernel projected from `data`. Already bounded by the mapper
-	// (≤10 rows, ≤6 cols, ≤80-char cells), but cap defensively + drop it if it
-	// somehow blows the size ceiling — evidence without a spec just text-renders.
-	let layoutSpec: unknown;
-	if (evidence.layoutSpec) {
-		const capped = cap(evidence.layoutSpec);
-		const specJson = JSON.stringify(capped ?? null);
-		layoutSpec = specJson.length <= 8000 ? capped : undefined;
-	}
+	// The renderer needs a complete layout spec; let it fall back to text.
+	const layoutSpec = boundField(evidence.layoutSpec, false);
 	return {
 		appSlug: evidence.appSlug,
 		toolName: evidence.toolName,
-		...(evidence.args ? { args: cap(evidence.args) } : {}),
+		...(evidence.args ? { args: boundField(evidence.args) } : {}),
 		// Chronological attempted-call timeline (successful + failed). This is
 		// what Tedix OS uses for durable/live parity when retries or fallback reads
 		// happen mid-turn.
-		...(evidence.attempts?.length ? { attempts: cap(evidence.attempts) } : {}),
+		...(evidence.attempts?.length
+			? { attempts: boundField(evidence.attempts) }
+			: {}),
 		// Multi-hop reads: the earlier discovery calls (bounded; ≤2 entries by
 		// construction).
-		...(evidence.hops?.length ? { hops: cap(evidence.hops) } : {}),
+		...(evidence.hops?.length ? { hops: boundField(evidence.hops) } : {}),
 		...(layoutSpec ? { layoutSpec } : {}),
-		data,
+		data: boundField(evidence.data),
 	};
 }
 
