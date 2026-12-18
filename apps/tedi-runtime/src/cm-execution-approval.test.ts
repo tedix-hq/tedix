@@ -6,7 +6,9 @@
  *     session-authorized or exact-replay-authorized, audit row recorded both ways.
  */
 
+import { CODEMODE_EXECUTE_WRITE_KIND } from "@tedix/api-contract/schemas/codemode-execute-write";
 import assert from "node:assert/strict";
+import { tediDo } from "../test/tedi-do";
 import { CmSessionGate } from "./cm-execution-gate";
 import {
 	CM_EXECUTION_RETENTION_MS,
@@ -485,7 +487,7 @@ function makeKvStore(): {
 	);
 }
 
-// ── 14. Approval-bridge helpers: park → link card → list → replay-authorize ─
+// A failed replay grant write is logged and the next drain can authorize it.
 {
 	const runner = makeSqlRunner();
 	const store = new CmExecutionStore(runner);
@@ -504,7 +506,60 @@ function makeKvStore(): {
 	assert.equal(parked.length, 1, "linked parked row appears in the drain set");
 	assert.equal(parked[0]?.approval_request_id, "card-123", "card id linked");
 
-	store.markReplayAuthorized("exec-bridge", "operator");
+	const storage = makeKvStore();
+	const put = storage.put;
+	let failedWrites = 0;
+	storage.put = async () => {
+		failedWrites++;
+		throw new Error("storage unavailable");
+	};
+	const agent = tediDo({
+		state: { tediId: "test-tedi" },
+		ctx: { storage },
+		getSqlRunner: () => runner,
+		env: {
+			DB: {
+				prepare: () => ({
+					bind: () => ({
+						all: async () => ({
+							results: [
+								{
+									status: "approved",
+									tediId: "test-tedi",
+									payload: JSON.stringify({
+										kind: CODEMODE_EXECUTE_WRITE_KIND,
+									}),
+								},
+							],
+							success: true,
+							meta: {},
+						}),
+					}),
+				}),
+			},
+		},
+	});
+	const warnings: unknown[] = [];
+	const warn = console.warn;
+	console.warn = (entry) => warnings.push(entry);
+	try {
+		await agent.drainPendingCodemodeExecutions();
+	} finally {
+		console.warn = warn;
+	}
+	assert.equal(failedWrites, 1);
+	assert.equal(store.get("exec-bridge")?.status, "parked");
+	assert.partialDeepStrictEqual(warnings, [
+		{
+			event: "tedi.runtime.codemode_drain_failed",
+			stage: "replay_authorization",
+			executionId: "exec-bridge",
+			approvalRequestId: "card-123",
+		},
+	]);
+
+	storage.put = put;
+	await agent.drainPendingCodemodeExecutions();
 	assert.equal(
 		store.get("exec-bridge")?.status,
 		"replay_authorized",

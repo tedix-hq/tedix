@@ -210,7 +210,12 @@ export function logTediRuntimeFailure(
 		| { parserCode: (typeof POSTAL_ERROR_CODES)[number] | "unknown" }
 		| { errorName: string; stage: ConversationTurnStage }
 		| { task: ParentMaintenanceTask; operationId: string }
-		| { submissionStatus: string },
+		| { submissionStatus: string }
+		| {
+				stage: "approval_lookup" | "replay_authorization";
+				executionId: string;
+				approvalRequestId: string;
+		  },
 ): void {
 	const retryable =
 		event === "tedi.runtime.websocket_error" ? retryableFlag(error) : undefined;

@@ -296,7 +296,17 @@ export const runtimeToolAuthority = {
 			} | null = null;
 			try {
 				card = await getTediRuntimeApproval(db, approvalRequestId);
-			} catch {
+			} catch (error) {
+				logTediRuntimeFailure(
+					"tedi.runtime.codemode_drain_failed",
+					error,
+					"warn",
+					{
+						stage: "approval_lookup",
+						executionId: row.id,
+						approvalRequestId,
+					},
+				);
 				continue;
 			}
 			if (!card || card.tediId !== tediId) continue;
@@ -327,7 +337,18 @@ export const runtimeToolAuthority = {
 							codeHash: row.code_hash,
 						}),
 					);
-				} catch {}
+				} catch (error) {
+					logTediRuntimeFailure(
+						"tedi.runtime.codemode_drain_failed",
+						error,
+						"warn",
+						{
+							stage: "replay_authorization",
+							executionId: row.id,
+							approvalRequestId,
+						},
+					);
+				}
 			} else if (
 				card.status === "rejected" ||
 				card.status === "cancelled" ||
