@@ -35,7 +35,10 @@ import {
 	type PersistentBrowserEgress,
 	persistentBrowserEgress,
 } from "./browser-egress-policy";
-import { readReleaseManifest } from "./release-manifest-read";
+import {
+	readReleaseManifest,
+	releasePointerUrls,
+} from "./release-manifest-read";
 
 /** Prefixed to the SDK notice so the model knows a login may be gone. */
 export const BROWSER_RESTARTED_NOTE =
@@ -513,7 +516,7 @@ export function governBrowserTools(
 			...(name === "browser_markdown" &&
 			typeof definition.description === "string"
 				? {
-						description: `${definition.description} Reads of https://downloads.tedix.dev/desktop/nightly/latest.json and https://downloads.tedix.dev/latest.json verify the published version and sourceSha without consuming browser allowance, even at zero remaining calls. Report a current version only when status is verified.`,
+						description: `${definition.description} Reads of these release pointers verify the published version and sourceSha without consuming browser allowance, even at zero remaining calls: ${releasePointerUrls.join(", ")}. Report a current version only when status is verified.`,
 					}
 				: {}),
 			...(gates.approvalRequired ? { needsApproval: true } : {}),

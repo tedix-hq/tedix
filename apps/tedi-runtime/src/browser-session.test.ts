@@ -250,7 +250,7 @@ assert.equal(
 	"dynamic",
 );
 
-// The two release pointers work at zero allowance and never fall back to Browser Run.
+// Allowlisted release pointers work at zero allowance and never fall back to Browser Run.
 {
 	const downloads = "https://downloads.tedix.dev";
 	const base = `${downloads}/desktop/nightly`;
@@ -262,6 +262,13 @@ assert.equal(
 		sourceSha: "a".repeat(40),
 	};
 	const cliManifest = `${downloads}/releases/${cli.version}/manifest.json`;
+	const stable = {
+		schemaVersion: 1,
+		version: "0.1.123",
+		sourceSha: "b".repeat(40),
+	};
+	const stableUrl = `${downloads}/desktop/latest.json`;
+	const stableManifest = `${downloads}/desktop/releases/${stable.version}/manifest.json`;
 	const current = {
 		schemaVersion: 1,
 		version: "0.1.123-nightly.20261217.7",
@@ -323,7 +330,15 @@ assert.equal(
 					);
 				}
 				if (url.href === cliManifest) return Response.json(cli);
-				if (url.pathname.endsWith("/latest.json")) {
+				if (url.pathname === "/desktop/latest.json") {
+					assert.ok(url.searchParams.get("_fresh"));
+					return Response.json(
+						{ ...stable, manifestUrl: stableManifest, installerFormat: "dmg" },
+						{ headers: { "cache-control": "no-store" } },
+					);
+				}
+				if (url.href === stableManifest) return Response.json(stable);
+				if (url.pathname === "/desktop/nightly/latest.json") {
 					assert.ok(url.searchParams.get("_fresh"));
 					return Response.json(
 						{ ...latest, manifestUrl: manifestUrlFor(latest.version) },
@@ -366,20 +381,26 @@ assert.equal(
 		assert.equal(requests.length, 7);
 		assert.equal(new Set([0, 4, 6].map((i) => requests[i]?.search)).size, 3);
 
+		const stableResult = (await read(stableUrl)) as Record<string, unknown>;
+		assert.equal(stableResult.status, "verified");
+		assert.equal(stableResult.version, stable.version);
+		assert.equal(stableResult.sourceSha, stable.sourceSha);
+		assert.equal(stableResult.manifestUrl, stableManifest);
+
 		await assert.rejects(
 			governBrowserTools(tools, { ...gates, hostnamePolicies: allowHttpbin })
-				.browser_markdown!.execute!({ url: latestUrl } as never, {} as never),
+				.browser_markdown!.execute!({ url: stableUrl } as never, {} as never),
 			/Browser egress denied/,
 		);
 		for (const otherUrl of [
 			"https://example.com/latest.json",
-			`${downloads}/desktop/latest.json`,
+			`${downloads}/desktop/other/latest.json`,
 		]) {
 			const blocked = (await read(otherUrl)) as Record<string, unknown>;
 			assert.equal(blocked.status, "browser_budget_exhausted");
 		}
 		assert.equal(browserCalls, 0);
-		assert.equal(requests.length, 7);
+		assert.equal(requests.length, 9);
 	} finally {
 		globalThis.fetch = realFetch;
 	}
