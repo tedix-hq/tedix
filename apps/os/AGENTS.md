@@ -26,6 +26,9 @@ so. Change that only for a measured need; the current boundaries are below.
 
 ## Run a unit test file
 
+In test files, import test APIs from `"vite-plus/test"`, not `"vitest"`.
+`scripts/check-package-exports.ts` enforces this in `lint:repo`.
+
 From the repository root, pass the path relative to `apps/os`:
 
 ```sh
@@ -259,6 +262,11 @@ declares for itself.
 
 ### UI design rules
 
+- **Use shared number and date formatters.** Format numbers and dates with
+  `apps/os/src/lib/format.ts` or `apps/os/src/lib/time.ts`. Outside these helpers,
+  do not call `toLocaleString`, `toLocaleDateString`, `toLocaleTimeString`, or
+  `toFixed`, or construct `Intl.NumberFormat` or `Intl.DateTimeFormat` directly.
+  `scripts/lint-os.ts` enforces this in `lint:repo`.
 - **Keep Dialog mounted.** Pass `open={visible}` and `onOpenChange`; do not
   wrap the root in `visible && …` or a ternary. The adapter needs the mounted
   root to run its exit animation and restore focus. Keep content needed during
