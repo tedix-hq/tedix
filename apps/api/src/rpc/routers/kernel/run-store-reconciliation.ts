@@ -21,7 +21,7 @@ import {
 import { type BaseContext } from "../../orpc";
 import { readSingleChildRunSummary } from "./child-run-reads";
 import { stalledChildRunStatus } from "./child-run-stall";
-import { disposeTerminalDirectDelegationWorkItem } from "./delegation-disposal";
+import { disposeTerminalDirectDelegationWorkItem } from "./delegation-terminal";
 import {
 	isStaleDelegationDispatchRow,
 	isStaleDispatchConfirmed,

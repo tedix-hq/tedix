@@ -5,7 +5,7 @@ import type { DelegationBlocker } from "./delegated-stop";
 import type {
 	DelegationAttemptResult,
 	DelegationRecoveryHint,
-} from "./delegation-disposal";
+} from "./delegation-disposition";
 import {
 	errorMessage,
 	nonNullRecord,

@@ -5,7 +5,7 @@ import {
 	stripDelegationOutcome,
 	stripSyntheticMarkers,
 } from "./delegated-stop";
-import { type DelegationAttemptResult } from "./delegation-disposal";
+import type { DelegationAttemptResult } from "./delegation-disposition";
 import { validateDelegationOutput } from "./output-schema-validate";
 
 /**

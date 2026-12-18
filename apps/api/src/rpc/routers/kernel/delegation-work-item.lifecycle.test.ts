@@ -60,10 +60,8 @@ import {
 	type DelegationProofRefs,
 	extractDelegationProofRefs,
 } from "./delegation-proof";
-import {
-	disposeDelegationWorkItem,
-	disposeTerminalDirectDelegationWorkItem,
-} from "./delegation-disposal";
+import { disposeDelegationWorkItem } from "./delegation-disposal";
+import { disposeTerminalDirectDelegationWorkItem } from "./delegation-terminal";
 
 describe("delegation terminal refusal proof", () => {
 	it.each([

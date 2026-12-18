@@ -8,10 +8,8 @@ import {
 	KERNEL_DELEGATE_ENQUEUE_BUDGET_MS,
 	resolveDelegationWorkItemId,
 } from "./delegation-work-item";
-import {
-	classifyDelegationFailureRecovery,
-	delegationTerminalCommentId,
-} from "./delegation-disposal";
+import { delegationTerminalCommentId } from "./delegation-disposal";
+import { classifyDelegationFailureRecovery } from "./delegation-disposition";
 import {
 	delegationCompletionProofBody,
 	extractDelegationProofRefs,
