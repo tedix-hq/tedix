@@ -101,6 +101,34 @@ describe("external gateway timeout retries", () => {
 	});
 });
 
+describe("external REST path parameters", () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	it.each(["", ".", ".."])(
+		"rejects repo %j without sending a provider request",
+		async (repo) => {
+			const providerFetch = vi.fn(async () => Response.json({ ok: true }));
+			vi.stubGlobal("fetch", providerFetch);
+
+			const result = await new ToolHandler().execute(
+				{ owner: "example", repo },
+				ctx({
+					transport: "external",
+					method: "GET",
+					baseUrl: "https://provider.example",
+					endpoint: "repos/{owner}/{repo}",
+				}),
+			);
+
+			expect(result).toMatchObject({
+				status: 400,
+				data: { error: "Invalid REST path parameter: repo" },
+			});
+			expect(providerFetch).not.toHaveBeenCalled();
+		},
+	);
+});
+
 describe("external static headers", () => {
 	afterEach(() => vi.unstubAllGlobals());
 

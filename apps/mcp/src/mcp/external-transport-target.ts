@@ -132,6 +132,12 @@ export async function resolveExternalTransportTarget(
 					: caseRule === "upper"
 						? String(value).toUpperCase()
 						: String(value);
+			if (pathValue === "" || pathValue === "." || pathValue === "..") {
+				return {
+					data: { error: `Invalid REST path parameter: ${paramName}` },
+					status: 400,
+				};
+			}
 			resolvedEndpoint = resolvedEndpoint.replace(
 				m[0],
 				encodeURIComponent(pathValue),
