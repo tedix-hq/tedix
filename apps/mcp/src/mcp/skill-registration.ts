@@ -674,26 +674,16 @@ export async function registerAppSkills(agent: ServerContext): Promise<void> {
 				);
 			}
 		}
-		if (!skill.files || !(filePath in skill.files)) {
+		const files = skill.files;
+		const text =
+			files && Object.hasOwn(files, filePath) ? files[filePath] : undefined;
+		if (typeof text !== "string") {
 			resourceNotFound(uri, { resourceType: "skill", skillName, filePath });
 		}
-		const text = skill.files[filePath]!;
-		const lower = filePath.toLowerCase();
-		const mimeType = lower.endsWith(".md")
-			? "text/markdown"
-			: lower.endsWith(".json")
-				? "application/json"
-				: lower.endsWith(".yaml") || lower.endsWith(".yml")
-					? "application/yaml"
-					: lower.endsWith(".sh")
-						? "text/x-shellscript"
-						: lower.endsWith(".py")
-							? "text/x-python"
-							: lower.endsWith(".js") || lower.endsWith(".ts")
-								? "text/javascript"
-								: "text/plain";
 		return {
-			contents: [{ uri: uri.toString(), mimeType, text }],
+			contents: [
+				{ uri: uri.toString(), mimeType: skillFileMimeType(filePath), text },
+			],
 			// SEP-2549: skill directory files mutate with the skill row — same
 			// freshness window as SKILL.md/index reads. The dynamic runs/ branch
 			// above deliberately keeps the transport default.

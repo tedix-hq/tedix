@@ -442,6 +442,22 @@ describe("skill:// resource reads — unknown skill/file are protocol errors, no
 			expect(JSON.stringify(response)).not.toContain(error.message);
 		},
 	);
+
+	it("returns resource_not_found for inherited skill file names", async () => {
+		const { request } = await buildServerWithSkill([
+			{ ...SKILL_ROW, files: { "guide.md": "# Guide" } },
+		]);
+		const uri = "skill://deploy-widget/guide.md";
+		const file = await request("resources/read", { uri });
+		expect(file.result?.contents).toEqual([
+			{ uri, mimeType: "text/markdown", text: "# Guide" },
+		]);
+
+		const response = await request("resources/read", {
+			uri: "skill://deploy-widget/constructor",
+		});
+		expect(response.error?.data?.reason).toBe("resource_not_found");
+	});
 });
 
 it.each(["skill://a%E0/dir", "skill://deploy-widget/%E0"])(
