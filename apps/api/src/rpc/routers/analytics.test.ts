@@ -2,6 +2,7 @@ import { createRouterClient } from "@orpc/server";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	buildDelegationChain,
+	mapAuditActivityRows,
 	unresolvedPrincipal,
 } from "../../lib/audit-activity";
 import { R2SqlQueryError } from "../../lib/r2-sql";
@@ -644,6 +645,31 @@ describe("skill retrieval utility", () => {
 });
 
 describe("activity attribution display", () => {
+	it("treats an audit actor with an anonymous type and a distinct ID as resolved", () => {
+		const [item] = mapAuditActivityRows([
+			{
+				action: "mcp.access.denied",
+				actorId: "anon-123",
+				actorType: "anonymous",
+				resourceId: null,
+				timestamp: 1781113895,
+				appId: null,
+				durationMs: null,
+				errorCode: null,
+				executionId: null,
+				traceId: null,
+				clientId: null,
+			},
+		]);
+
+		expect(item.actor).toMatchObject({
+			id: "anon-123",
+			type: "anonymous",
+			unresolved: false,
+		});
+		expect(item.identityCoverage.warnings).not.toContain("actor_unresolved");
+	});
+
 	it("redacts long client identifiers in display labels and summaries", () => {
 		const actor = unresolvedPrincipal("tedi-1", "tedi");
 		const chain = buildDelegationChain({

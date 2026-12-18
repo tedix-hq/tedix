@@ -84,7 +84,7 @@ export function unresolvedPrincipal(
 		secondary: safeType,
 		slug: null,
 		avatarUrl: null,
-		unresolved: safeId !== "anonymous",
+		unresolved: safeId !== "anonymous" && safeType !== "anonymous",
 	};
 }
 
