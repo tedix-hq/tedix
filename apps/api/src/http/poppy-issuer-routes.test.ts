@@ -1,4 +1,5 @@
 import { createRouterClient } from "@orpc/server";
+import { RPCHandler } from "@orpc/server/fetch";
 import { POPPY_SCOPES } from "@tedix/api-contract/schemas/personal-agent-session";
 import {
 	createPersonalAgentClient,
@@ -38,6 +39,49 @@ function base64Url(input: Uint8Array): string {
 		.replaceAll("/", "_")
 		.replace(/=+$/, "");
 }
+
+it("returns a typed 503 when enabling a Poppy identity without an encryption key", async () => {
+	const tediId = "00000000-0000-4000-8000-000000000001";
+	const sqlite = createMigratedSqlite();
+	try {
+		sqlite.exec(`
+			INSERT INTO organizations (id, name, slug) VALUES ('org-company', 'Company', 'company');
+			INSERT INTO tedis (id, organization_id, name, slug)
+			VALUES ('${tediId}', 'org-company', 'Example', 'example-agent');
+		`);
+		const env = {
+			API_URL: origin,
+			DB: createD1Facade(sqlite),
+		} as CloudflareEnv;
+		const handler = new RPCHandler({ poppyAgent: poppyAgentContractRouter });
+		const { response } = await handler.handle(
+			new Request(`${origin}/rpc/poppyAgent/setEnabled`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ json: { tediId, enabled: true } }),
+			}),
+			{
+				prefix: "/rpc",
+				context: apiKeyContext({
+					env,
+					organizationId: "org-company",
+					scopes: ["tedis:write"],
+				}),
+			},
+		);
+		expect(response?.status).toBe(503);
+		expect(await response?.json()).toMatchObject({
+			json: {
+				code: "SERVICE_UNAVAILABLE",
+				defined: true,
+				message:
+					"Poppy identity can't be enabled because the server is missing its encryption key.",
+			},
+		});
+	} finally {
+		sqlite.close();
+	}
+});
 
 it("exchanges a code once, enforces resource, tenant and scope boundaries, and rotates and revokes refresh grants", async () => {
 	const sqlite = createMigratedSqlite();

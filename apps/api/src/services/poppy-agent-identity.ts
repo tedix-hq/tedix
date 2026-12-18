@@ -22,6 +22,7 @@ import {
 	encryptTediSecret,
 } from "@tedix/db/utils/secrets-encryption";
 import type { Tedi } from "@tedix/db/schema/tedis";
+import { createError, ErrorCodes } from "../rpc/orpc";
 
 /**
  * Tedix-hosted Poppy personal-agent identity.
@@ -165,7 +166,10 @@ export async function setPoppyAgentIdentityEnabled(
 	if (input.enabled) {
 		if (!existing) {
 			if (!env.SECRETS_MASTER_KEY)
-				throw new Error("SECRETS_MASTER_KEY is not configured");
+				throw createError(
+					ErrorCodes.SERVICE_UNAVAILABLE,
+					"Poppy identity can't be enabled because the server is missing its encryption key.",
+				);
 			const privateJwk = await generatePersonalAgentSigningKey();
 			const encrypted = await encryptTediSecret(
 				env.SECRETS_MASTER_KEY,
