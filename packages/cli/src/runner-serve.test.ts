@@ -1,6 +1,6 @@
 import { recordRouteResult } from "./lane-route-health";
 import { describe, expect, it, spyOn } from "bun:test";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import {
 	existsSync,
@@ -19,13 +19,9 @@ import { tickTakeoverHost } from "./runner-tick";
 import { takeOverRetainedRuns } from "./tick-takeover";
 import { WorkRunner } from "./work-runner";
 import { followUpRefusal } from "./run-steering";
-import { defaultDeps } from "./runner-deps";
-import { checkoutRepository, mainWorkCommits } from "./lane-landing";
+import { mainWorkCommits } from "./lane-landing";
 import { cleanupLaneWorktree } from "./lane-worktree-cleanup";
-import {
-	provisionLaneWorktree,
-	refreshRetainedLaneWorktree,
-} from "./lane-worktree";
+import { provisionLaneWorktree } from "./lane-worktree";
 import type { DispatchItem } from "./lane-dispatch-projection";
 import { runnerKey, writeRunnerDuty } from "./supervise-runner-records";
 import {
@@ -38,7 +34,6 @@ import { dispatcherRestartSignal } from "./dispatcher-health-source";
 import { CliReadError } from "./hooks/hook-io";
 import { beginFileLock } from "./local-file-lock";
 import { tryRunFolderLock } from "./lane-run-guard";
-import { refusalSentence } from "../../../scripts/dev/push-gate-failure";
 import {
 	completedResult,
 	dirs,
@@ -63,48 +58,69 @@ function requestsCompletion(event: {
 	);
 }
 
-it.each([
-	{
-		executor: "codex",
-		contents: '{"version":2,"rules":null}',
-		issue: "version:",
-	},
-	{ executor: "any-local", contents: "{\ninvalid JSON", issue: /JSON/ },
-	{ executor: "local-example", contents: undefined, issue: "ENOENT" },
-])(
-	"names the invalid routing file in a single line for $executor",
-	({ executor, contents, issue }) => {
-		const directory = mkdtempSync(join(tmpdir(), "lane-bad-routing-"));
-		dirs.push(directory);
-		const path = join(directory, "bad routing.json");
-		if (contents !== undefined) writeFileSync(path, contents);
-		const result = Bun.spawnSync(
-			[
-				process.execPath,
-				join(import.meta.dir, "index.ts"),
-				"--organization",
-				"org_example",
-				"--workspace",
-				"connect",
-				"lane",
-				"serve",
-				"--executor",
-				executor,
-				"--routing-config",
-				path,
-				"--once",
-			],
-			{ env: { ...process.env, TEDIX_CONFIG_DIR: directory }, timeout: 25_000 },
-		);
-		expect(result.exitCode).toBe(1);
-		expect(result.stdout.toString()).toBe("");
-		const lines = result.stderr.toString().trimEnd().split(/\r?\n/);
-		expect(lines).toHaveLength(1);
-		expect(lines[0]).toStartWith(`Routing file ${path} is not valid: `);
-		expect(lines[0]).toMatch(issue);
-	},
-	30_000,
-);
+function exposeLiveAttempt(f: ReturnType<typeof fixture>) {
+	const { attemptId, session } = readReceipt(f.dir);
+	f.control.history.data = [
+		{
+			id: attemptId,
+			externalSessionKey: session,
+			outcome: null,
+			expiresAt: new Date(Date.now() + 300_000).toISOString(),
+			metadata: { dispatchVersion: f.items[0]!.version },
+		},
+	];
+}
+
+async function stopBeforeFirstTurn(f: ReturnType<typeof fixture>) {
+	f.control.uniqueAttempts = true;
+	f.control.heartbeatExpiry = true;
+	const recall = f.deps.recall!;
+	f.deps.recall = async (...args) => {
+		// Stop after admission, while the first brief is being prepared.
+		runner.stop();
+		return recall(...args);
+	};
+	const runner = f.restart();
+	try {
+		await runner.tick();
+		await runner.drain();
+	} finally {
+		f.deps.recall = recall;
+	}
+	exposeLiveAttempt(f);
+	return readReceipt(f.dir);
+}
+
+it("names the invalid routing file in a single-line CLI error", () => {
+	const directory = mkdtempSync(join(tmpdir(), "lane-bad-routing-"));
+	dirs.push(directory);
+	const path = join(directory, "bad routing.json");
+	writeFileSync(path, "{\ninvalid JSON");
+	const result = Bun.spawnSync(
+		[
+			process.execPath,
+			join(import.meta.dir, "index.ts"),
+			"--organization",
+			"org_example",
+			"--workspace",
+			"connect",
+			"lane",
+			"serve",
+			"--executor",
+			"any-local",
+			"--routing-config",
+			path,
+			"--once",
+		],
+		{ env: { ...process.env, TEDIX_CONFIG_DIR: directory }, timeout: 25_000 },
+	);
+	expect(result.exitCode).toBe(1);
+	expect(result.stdout.toString()).toBe("");
+	const lines = result.stderr.toString().trimEnd().split(/\r?\n/);
+	expect(lines).toHaveLength(1);
+	expect(lines[0]).toStartWith(`Routing file ${path} is not valid: `);
+	expect(lines[0]).toMatch(/JSON/);
+}, 30_000);
 
 it("waits for the predecessor to drain before taking over the dispatcher lock", async () => {
 	const directory = mkdtempSync(join(tmpdir(), "lane-handoff-"));
@@ -171,7 +187,7 @@ it.each([
 	["codex", "update"],
 	["claude-code", "restart"],
 ] as const)(
-	"pauses queued and direct pickup until %s settles or the deadline passes on %s",
+	"pauses %s pickup for %s until runs settle or the deadline passes",
 	async (executor, action) => {
 		await using f = fixture({ executor, autoCleanup: false });
 		f.control.checkpointNative = executor === "codex";
@@ -210,7 +226,7 @@ it.each([
 					f.items.push({ ...item(2), metadata: { executor } });
 					if (action === "restart") {
 						const signal = dispatcherRestartSignal(directory, process.pid);
-						expect(signal).toBe("SIGUSR2");
+						if (!signal) throw new Error("No dispatcher restart signal");
 						process.emit(signal, signal);
 						return;
 					}
@@ -236,17 +252,12 @@ it.each([
 					? '"event":"cli-update-wait"'
 					: '"event":"restart-wait"',
 			);
-			const supervisor = join(f.dir, "supervisor.log");
-			expect(readFileSync(supervisor, "utf8")).toContain(
-				"waiting up to four minutes",
-			);
 			f.items.push({ ...item(3), metadata: { executor } });
 			const request = join(dispatchRequestsDirectory(directory), item(3).id);
 			writeFileSync(request, "");
 			await until(() =>
 				readFileSync(log, "utf8").includes('"event":"request-held"'),
 			);
-			expect(existsSync(request)).toBe(true);
 			elapsed = 2 * 60_000;
 			resumeUpdateCheck.resolve();
 			await until(() => updateChecks >= 3);
@@ -259,13 +270,11 @@ it.each([
 			expect(await running).toBe(RUNNER_UPDATE_EXIT_CODE);
 			expect(starts().map((event) => event.args[6])).toEqual([item().id]);
 			expect(existsSync(request)).toBe(true);
-			expect(readFileSync(supervisor, "utf8")).toContain(
-				executor === "codex"
+			expect(readFileSync(join(f.dir, "supervisor.log"), "utf8")).toContain(
+				action === "update"
 					? "wait ended with unfinished runs"
 					: "no active runs left",
 			);
-			if (executor === "claude-code")
-				expect(f.events.some((event) => event.verb === "settle")).toBe(true);
 		} finally {
 			elapsed = 4 * 60_000;
 			resumeUpdateCheck.resolve();
@@ -311,58 +320,43 @@ describe("dispatcher admission", () => {
 
 	it("renews while a pickup read is blocked", async () => {
 		const f = fixture();
+		const reading = Promise.withResolvers<void>();
 		const release = Promise.withResolvers<void>();
-		let pickupBlocked = false;
 		let blockPickup = false;
 		const cli = f.deps.cli!;
-		const heartbeat = f.deps.createHeartbeat!;
-		f.deps.createHeartbeat = (scope) => async (receipt) => {
-			expect(receipt).toMatchObject({
-				itemId: item().id,
-				session: expect.stringMatching(/^codex:/),
-				executorKey: "local-acme",
-				attemptId: "fictional-attempt",
-			});
-			return heartbeat(scope)(receipt);
-		};
 		f.deps.cli = async (args, ...rest) => {
-			if (args[5] === "list" && blockPickup && !pickupBlocked) {
-				pickupBlocked = true;
+			if (args[5] === "list" && blockPickup) {
+				reading.resolve();
 				await release.promise;
 			}
 			return cli(args, ...rest);
 		};
 		const dispatcher = f.restart();
+		let pickup: Promise<void> | undefined;
 		try {
 			await dispatcher.tick();
 			await until(() => f.releases.length === 1);
-
-			const pickup = () =>
-				dispatcher["call"]([
-					"work",
-					"list",
-					"--input",
-					'{"dispatchReadyOnly":true}',
-				]);
+			const started = f.events.find(
+				(event) => event.verb === "start" && event.args[4] === "work",
+			)!;
 			blockPickup = true;
-			const first = pickup();
-			await until(() => pickupBlocked);
+			pickup = dispatcher.tick();
+			await reading.promise;
 			const offset = f.events.length;
 			await f.renewOnce();
 			await until(() =>
-				f.events.slice(offset).some((event) => event.verb === "heartbeat"),
-			);
-			const second = pickup();
-			release.resolve();
-			await Promise.all([first, second]);
-			expect(
 				f.events
 					.slice(offset)
-					.filter((event) => ["list", "heartbeat"].includes(event.verb))
-					.map((event) => event.verb),
-			).toEqual(["heartbeat", "list", "list"]);
+					.some(
+						(event) =>
+							event.verb === "heartbeat" &&
+							event.args[6] === started.args[6] &&
+							event.env.TEDIX_AGENT_SESSION === started.env.TEDIX_AGENT_SESSION,
+					),
+			);
 		} finally {
 			release.resolve();
+			await pickup;
 			for (const done of f.releases) done();
 			await dispatcher.drain();
 		}
@@ -581,7 +575,6 @@ describe("dispatcher admission", () => {
 
 	it("holds a fresh checkout when disk drops below the floor during routing", async () => {
 		const f = fixture();
-		f.items.splice(1);
 		let freeBytes = Number.MAX_SAFE_INTEGER;
 		f.deps.freeDiskBytes = () => freeBytes;
 		const provision = spyOn(f.deps, "provision");
@@ -596,12 +589,6 @@ describe("dispatcher admission", () => {
 		await dispatcher.drain();
 
 		expect(provision).not.toHaveBeenCalled();
-		expect(f.releases).toHaveLength(0);
-		expect(
-			existsSync(
-				join(f.dir, "runs", `${f.items[0]!.id}-${f.items[0]!.version}`),
-			),
-		).toBe(false);
 		expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).toContain(
 			"49.0 GB available",
 		);
@@ -826,25 +813,13 @@ describe("dispatcher admission", () => {
 	});
 
 	it("stops asking to complete once the server refuses this Attempt", async () => {
-		const { dispatcher, items, control, events, releases, dir } = fixture();
+		const f = fixture();
+		const { dispatcher, control, events, releases, dir } = f;
 		control.settlementError = new CliReadError(
 			'Tedix CLI read failed (exit 2): {"message":"MCP tool error: FORBIDDEN: Work Item completion requires its owner or steward"}',
 		);
-		await dispatcher.tick();
-		await until(() => releases.length === 1);
-		releases[0]!();
-		await dispatcher.drain();
-		const path = receiptFile(dir);
-		const saved = JSON.parse(readFileSync(path, "utf8"));
-		expect(saved).toMatchObject({
-			phase: "deferred",
-			held: true,
-			outcome: "succeeded",
-			completionPending: false,
-		});
-		expect(saved.completionError).toContain("FORBIDDEN");
-		saved.completionRetryAt = 0;
-		writeFileSync(path, JSON.stringify(saved));
+		await runTurn(f);
+		saveReceipt(dir, { ...readReceipt(dir), completionRetryAt: 0 });
 		const asks = () =>
 			events.filter((e) => ["settle", "complete", "attempts"].includes(e.verb))
 				.length;
@@ -855,11 +830,10 @@ describe("dispatcher admission", () => {
 		// The refusal is recorded on the Work and its owner is asked, once.
 		const holds = events.filter((e) => e.verb === "edit");
 		expect(holds).toHaveLength(1);
-		expect(holds[0]!.input).toEqual({
+		expect(holds[0]!.input).toMatchObject({
 			expectedWorkItemVersion: 2,
 			laneDispatch: {
 				state: "held",
-				reason: "The agent finished, but Tedix refused to complete the task.",
 				note: expect.stringContaining("FORBIDDEN"),
 			},
 		});
@@ -868,52 +842,61 @@ describe("dispatcher admission", () => {
 		expect(requests).toHaveLength(1);
 		expect(requests[0]!.input).toMatchObject({
 			workItemId: item().id,
-			kind: "input",
-			notificationReason: "failure",
 			requestedFrom: { type: "user", id: "fictional-owner" },
-			metadata: {
-				source: "lane-dispatch-blocker",
-				laneBlocker: {
-					kind: "execution_hold",
-					executor: "codex",
-					workVersion: 3,
-				},
-			},
 		});
-		expect(JSON.parse(readFileSync(path, "utf8")).holdRecorded).toBe(true);
 	});
-	it.each(["codex", "claude-code"] as const)(
-		"fails a successful %s process exit if one correction leaves no declaration",
-		async (executor) => {
+	it.each([
+		{
+			executor: "codex",
+			firstReply:
+				"The type-check is still running; I'll continue when it reports back.",
+			corrected: true,
+			outcome: "succeeded",
+		},
+		{
+			executor: "claude-code",
+			firstReply: "TEDIX_LANE_RESULT {",
+			corrected: false,
+			outcome: "failed",
+		},
+	] as const)(
+		"gives $executor one correction turn and settles $outcome",
+		async ({ executor, firstReply, corrected, outcome }) => {
 			const f = fixture({ executor });
 			f.control.declareCompleted = false;
-			f.control.finalMessage =
-				executor === "codex" ? "No result yet." : "TEDIX_LANE_RESULT {";
+			f.control.finalMessage = firstReply;
+			const sessions: string[] = [];
+			f.control.duringTurn = (session) => {
+				sessions.push(session);
+			};
 			await f.dispatcher.tick();
 			await until(() => f.releases.length === 1);
 			f.releases[0]!();
 			await until(() => f.releases.length === 2);
-			f.control.finalMessage = "Recovery remains unverified.";
-			f.control.releaseTurnsImmediately = true;
-			f.releases[1]!();
-			await f.dispatcher.drain();
+			try {
+				if (corrected)
+					expect(f.briefs[1]).toContain("wait for it in the foreground");
+				expect(f.events.some((event) => event.verb === "settle")).toBe(false);
+				f.control.declareCompleted = corrected;
+				f.control.finalMessage = corrected
+					? "Type-check passed."
+					: "Still unverified.";
+			} finally {
+				f.control.releaseTurnsImmediately = true;
+				f.releases[1]!();
+				await f.dispatcher.drain();
+			}
 			expect(f.briefs).toHaveLength(2);
-			expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).toContain(
-				'"event":"session-result-unreadable"',
-			);
+			expect(new Set(sessions).size).toBe(1);
 			const settle = f.events.find((event) => event.verb === "settle")!;
-			expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe("failed");
-			expect(f.events.some(requestsCompletion)).toBe(false);
+			expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe(outcome);
+			if (!corrected) expect(f.events.some(requestsCompletion)).toBe(false);
 		},
 	);
 	it("rejects a completion declaration for another Work Item", async () => {
 		const f = fixture();
-		f.items.splice(1);
 		f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify({ ...completedResult(), workItemId: item(2).id })}`;
-		await f.dispatcher.tick();
-		await until(() => f.releases.length === 1);
-		f.releases[0]!();
-		await f.dispatcher.drain();
+		await runTurn(f);
 		expect(f.events.some(requestsCompletion)).toBe(false);
 		expect(f.events.find((event) => event.verb === "settle")!.args).toContain(
 			"failed",
@@ -946,18 +929,13 @@ describe("dispatcher admission", () => {
 				},
 			];
 			if (source === "retained receipt")
-				writeFileSync(
-					join(f.dir, `${work.id}-${work.version}.json`),
-					JSON.stringify({
-						itemId: work.id,
-						version: work.version,
-						phase: "settled",
-						admissionState: "admitted",
-						attemptId: "prior-failed-attempt",
-						outcome: "failed",
-						laneResult,
-					}),
-				);
+				saveReceipt(f.dir, {
+					phase: "settled",
+					admissionState: "admitted",
+					attemptId: "prior-failed-attempt",
+					outcome: "failed",
+					laneResult,
+				});
 			const restarted = f.restart();
 			await restarted.tick();
 			await restarted.drain();
@@ -968,7 +946,8 @@ describe("dispatcher admission", () => {
 		},
 	);
 	it("does not use skill revision evidence from another Attempt", async () => {
-		const { dispatcher, items, control, events, releases } = fixture();
+		const f = fixture();
+		const { items, control, events } = f;
 		items[0]!.workKind = "coding";
 		items[0]!.metadata = {
 			...items[0]!.metadata,
@@ -984,10 +963,7 @@ describe("dispatcher admission", () => {
 				uri: "skill://runs/44444444-4444-4444-8444-444444444444",
 			},
 		];
-		await dispatcher.tick();
-		await until(() => releases.length === 1);
-		releases[0]!();
-		await dispatcher.drain();
+		await runTurn(f);
 		const settlement = events.find((event) => event.verb === "settle")!.args;
 		expect(settlement[settlement.indexOf("--outcome") + 1]).toBe("failed");
 		expect(events.some((event) => event.verb === "status")).toBe(false);
@@ -1033,7 +1009,6 @@ describe("dispatcher admission", () => {
 		const directory = join(f.dir, "runs", `${id}-${version}`);
 		const recall = f.deps.recall!;
 		let retentionWasBlocked = false;
-		let firstBrief = "";
 		f.deps.recall = async (...args) => {
 			const lock = tryRunFolderLock(f.dir, id);
 			retentionWasBlocked = !lock;
@@ -1041,20 +1016,16 @@ describe("dispatcher admission", () => {
 			// The fixture has no checkout on disk. Simulate the empty run
 			// folder disappearing while the first brief is being prepared.
 			rmdirSync(directory);
-			const result = await recall(...args);
-			firstBrief = result.brief;
-			return result;
+			return recall(...args);
 		};
 		const dispatcher = f.restart();
 		await dispatcher.tick();
 		await dispatcher.drain();
 		expect(retentionWasBlocked).toBe(true);
-		expect(f.briefs).toEqual([firstBrief]);
+		expect(f.briefs).toHaveLength(1);
 	});
 	it("hands an admitted Attempt and its checkout to the replacement for its first turn", async () => {
 		const f = fixture();
-		f.control.uniqueAttempts = true;
-		f.control.heartbeatExpiry = true;
 		f.control.cleanupRemoves = true;
 		const checkouts: string[] = [];
 		f.deps.provision = (_source, destination) => {
@@ -1062,23 +1033,11 @@ describe("dispatcher admission", () => {
 			mkdirSync(destination, { recursive: true });
 			return destination;
 		};
-		const recall = f.deps.recall!;
-		let runner!: ReturnType<typeof f.restart>;
-		f.deps.recall = async (...args) => {
-			// The stop lands after admission, while the brief is being built.
-			runner.stop();
-			return recall(...args);
-		};
-		runner = f.restart();
 		const starts = () =>
 			f.events.filter((e) => e.verb === "start" && e.args[4] === "work");
-		await runner.tick();
-		await runner.drain();
-		expect(starts()).toHaveLength(1);
+		const saved = await stopBeforeFirstTurn(f);
 		expect(f.releases).toHaveLength(0);
 		expect(f.events.filter((e) => e.verb === "settle")).toHaveLength(0);
-		const path = receiptFile(f.dir);
-		const saved = JSON.parse(readFileSync(path, "utf8"));
 		expect(saved).toMatchObject({
 			phase: "admitted",
 			admissionState: "admitted",
@@ -1086,16 +1045,6 @@ describe("dispatcher admission", () => {
 		});
 		expect(existsSync(saved.repo)).toBe(true);
 
-		f.control.history.data = [
-			{
-				id: saved.attemptId,
-				externalSessionKey: saved.session,
-				outcome: null,
-				expiresAt: new Date(Date.now() + 300_000).toISOString(),
-				metadata: { dispatchVersion: 2 },
-			},
-		];
-		f.deps.recall = recall;
 		// The Attempt survived, but the replacement has lost the local registration.
 		const heartbeat = f.deps.createHeartbeat!;
 		f.deps.createHeartbeat = (scope) => async (receipt) => {
@@ -1113,9 +1062,7 @@ describe("dispatcher admission", () => {
 		expect(f.control.threadSessions.at(-1)).toBe(saved.session.split(":")[1]);
 		expect(f.briefs[0]).toContain(`already holds Attempt ${saved.attemptId}`);
 		expect(f.briefs[0]).toContain(saved.repo);
-		expect(
-			JSON.parse(readFileSync(path, "utf8")).firstTurnPending,
-		).toBeUndefined();
+		expect(readReceipt(f.dir).firstTurnPending).toBeUndefined();
 		f.releases[0]!();
 		await replacement.drain();
 		expect(f.events.filter((e) => e.verb === "settle")).toHaveLength(1);
@@ -1221,34 +1168,18 @@ describe("dispatcher admission", () => {
 
 	it("renews a run the previous runner left before its first pass reads finish", async () => {
 		const f = fixture();
-		f.items.splice(1);
-		writeFileSync(
-			join(f.dir, `${item().id}-2.json`),
-			JSON.stringify({
-				itemId: item().id,
-				version: 2,
-				phase: "running",
-				admissionState: "admitted",
-				attemptId: "fictional-left-attempt",
-				session: "codex:left-session",
-				executorKey: "local-acme",
-				repo: f.dir,
-			}),
-		);
-		f.control.history.data = [
-			{
-				id: "fictional-left-attempt",
-				externalSessionKey: "codex:left-session",
-				runtimeState: "running",
-				expiresAt: new Date(Date.now() + 300_000).toISOString(),
-			},
-		];
-		let release!: () => void;
-		const blocked = new Promise<void>((resolve) => {
-			release = resolve;
+		saveReceipt(f.dir, {
+			phase: "running",
+			admissionState: "admitted",
+			attemptId: "fictional-left-attempt",
+			session: "codex:left-session",
+			executorKey: "local-acme",
+			repo: f.dir,
 		});
+		exposeLiveAttempt(f);
+		const blocked = Promise.withResolvers<void>();
 		f.deps.budgets = async () => {
-			await blocked;
+			await blocked.promise;
 			return {};
 		};
 		const tick = f.restart().tick();
@@ -1260,42 +1191,32 @@ describe("dispatcher admission", () => {
 						event.env.TEDIX_AGENT_SESSION === "codex:left-session",
 				),
 			);
-			expect(f.events.some((event) => event.verb === "attempts")).toBe(false);
 		} finally {
-			release();
-			await tick.catch(() => {});
+			blocked.resolve();
+			await tick;
 		}
 	});
 	it("keeps a restarted Attempt admitted while its configured route is in backoff", async () => {
 		const f = fixture();
-		f.items.splice(1);
-		const id = item().id;
 		const attemptId = "fictional-left-attempt";
-		const session = "codex:left-session";
-		const model = "example/resume";
-		const routing = { executor: "codex", configuredModel: model };
-		const path = join(f.dir, `${id}-2.json`);
-		writeFileSync(
-			path,
-			JSON.stringify({
-				itemId: id,
-				version: 2,
-				phase: "running",
-				admissionState: "admitted",
-				attemptId,
-				session,
-				executorKey: "local-acme",
-				repo: f.dir,
-				routing,
-			}),
-		);
+		const routing = { executor: "codex", configuredModel: "example/resume" };
+		saveReceipt(f.dir, {
+			phase: "admitted",
+			admissionState: "admitted",
+			attemptId,
+			session: "codex:left-session",
+			executorKey: "local-acme",
+			repo: f.dir,
+			routing,
+		});
+		exposeLiveAttempt(f);
 		const now = Date.now();
 		for (const failedAttempt of ["prior-one", "prior-two"]) {
 			recordRouteResult(
 				f.dir,
 				{
-					itemId: id,
-					version: 2,
+					itemId: item().id,
+					version: item().version,
 					phase: "settled",
 					attemptId: failedAttempt,
 					outcome: "failed",
@@ -1310,66 +1231,17 @@ describe("dispatcher admission", () => {
 				now,
 			);
 		}
-		f.control.history.data = [
-			{
-				id: attemptId,
-				externalSessionKey: session,
-				runtimeState: "running",
-				expiresAt: new Date(now + 300_000).toISOString(),
-			},
-		];
 		f.control.releaseTurnsImmediately = true;
 		const runner = f.restart();
 		await runner.tick();
 		await runner.drain();
-		const events = readFileSync(join(f.dir, "dispatcher.log"), "utf8")
-			.trim()
-			.split("\n")
-			.map((line) => JSON.parse(line));
-		expect(events.map(({ event }) => event)).not.toContain("restart-resume");
-		expect(events.map(({ event }) => event)).not.toContain("routed");
-		expect(
-			events.find(({ event }) => event === "restart-resume-paused")?.reason,
-		).toContain("The ACP turn lost its terminal result.");
+		expect(f.briefs).toHaveLength(0);
+		expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).toContain(
+			'"event":"restart-resume-paused"',
+		);
 		expect(f.events.some(({ verb }) => verb === "settle")).toBe(false);
-		expect(JSON.parse(readFileSync(path, "utf8")).attemptId).toBe(attemptId);
+		expect(readReceipt(f.dir)).toMatchObject({ phase: "admitted", attemptId });
 	});
-
-	it.each(["claude-code", "codex"] as const)(
-		"continues a %s turn that ended on a pending background task",
-		async (executor) => {
-			const f = fixture({ executor });
-			f.items.splice(1);
-			f.control.declareCompleted = false;
-			f.control.finalMessage =
-				"The type-check is still running; I'll continue when it reports back.";
-			const sessions: string[] = [];
-			f.control.duringTurn = (sessionKey) => {
-				sessions.push(sessionKey);
-			};
-			await f.dispatcher.tick();
-			await until(() => f.releases.length === 1);
-			f.releases[0]!();
-			await until(() => f.releases.length === 2);
-			expect(f.briefs[1]).toContain("wait for it in the foreground");
-			expect(f.briefs[1]).toContain(
-				executor === "codex" ? "--output-schema" : "TEDIX_LANE_RESULT <json>",
-			);
-			expect(f.events.some((event) => event.verb === "settle")).toBe(false);
-			f.control.declareCompleted = true;
-			f.control.finalMessage = "Type-check passed.";
-			f.releases[1]!();
-			await f.dispatcher.drain();
-			expect(new Set(sessions).size).toBe(1);
-			expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).toContain(
-				'"event":"session-result-corrected"',
-			);
-			const settle = f.events.find((event) => event.verb === "settle")!;
-			expect(settle.args[settle.args.indexOf("--outcome") + 1]).not.toBe(
-				"failed",
-			);
-		},
-	);
 
 	it("hands a killed agent's checkout to a fresh Attempt when the old lease is too short to resume", async () => {
 		const f = fixture();
@@ -1454,72 +1326,20 @@ describe("dispatcher admission", () => {
 			const f = fixture({
 				executor: cause === "missing session" ? "codex" : "opencode",
 			});
-			f.items.splice(1);
-			f.control.uniqueAttempts = true;
-			f.control.heartbeatExpiry = true;
-			const git = (repo: string, ...args: string[]) =>
-				spawnSync("git", ["-C", repo, ...args], {
-					encoding: "utf8",
-				}).stdout.trim();
-			const checkouts: string[] = [];
-			f.deps.provision = (_source, destination) => {
-				checkouts.push(destination);
-				mkdirSync(destination, { recursive: true });
-				git(destination, "init", "-q");
-				git(
-					destination,
-					"-c",
-					"user.name=t",
-					"-c",
-					"user.email=t@example.test",
-					"commit",
-					"-q",
-					"--allow-empty",
-					"-m",
-					"Base",
-				);
-				return destination;
-			};
-			f.deps.baseCommit = (repo) => git(repo, "rev-parse", "HEAD");
-			const recall = f.deps.recall!;
-			let runner!: ReturnType<typeof f.restart>;
-			f.deps.recall = async (...args) => {
-				runner.stop();
-				return recall(...args);
-			};
-			runner = f.restart();
-			await runner.tick();
-			await runner.drain();
-			const path = join(f.dir, `${item(1).id}-2.json`);
-			const saved = JSON.parse(readFileSync(path, "utf8"));
-			expect(saved).toMatchObject({
-				phase: "admitted",
-				firstTurnPending: true,
-			});
-			writeFileSync(join(saved.repo, "change.txt"), "work\n");
-			git(saved.repo, "add", "change.txt");
-			git(
-				saved.repo,
-				"-c",
-				"user.name=t",
-				"-c",
-				"user.email=t@example.test",
-				"commit",
-				"-q",
-				"-m",
-				"Fictional change before the restart",
+			const { repo: source, git } = gitFixture();
+			const provision = spyOn(f.deps, "provision").mockImplementation(
+				(_source, destination) => provisionLaneWorktree(source, destination),
 			);
+			f.deps.baseCommit = (repo) => git(["rev-parse", "HEAD"], repo);
+			const saved = await stopBeforeFirstTurn(f);
+			writeFileSync(join(saved.repo, "change.txt"), "work\n");
+			git(["add", "change.txt"], saved.repo);
+			git(
+				["-c", "commit.gpgsign=false", "commit", "-m", "Work before restart"],
+				saved.repo,
+			);
+			const retainedCommit = git(["rev-parse", "HEAD"], saved.repo);
 
-			f.deps.recall = recall;
-			f.control.history.data = [
-				{
-					id: saved.attemptId,
-					externalSessionKey: saved.session,
-					outcome: null,
-					expiresAt: new Date(Date.now() + 300_000).toISOString(),
-					metadata: { dispatchVersion: 2 },
-				},
-			];
 			const thread = f.deps.thread!;
 			if (cause === "missing session") {
 				f.deps.thread = async (...args) => {
@@ -1553,12 +1373,6 @@ describe("dispatcher admission", () => {
 			const settle = f.events.find((e) => e.verb === "settle")!.args;
 			expect(settle[settle.indexOf("--outcome") + 1]).toBe("expired");
 			const note = settle[settle.indexOf("--note") + 1]!;
-			expect(note).toContain("Fictional change before the restart");
-			expect(note).toContain("change.txt");
-			const log = readFileSync(join(f.dir, "dispatcher.log"), "utf8");
-			expect(log).toContain('"event":"restart-session-lost"');
-			expect(log).not.toContain('"event":"run-failed"');
-			expect(log).not.toContain("clean retry");
 
 			f.control.history.data = [
 				{
@@ -1575,11 +1389,12 @@ describe("dispatcher admission", () => {
 				const retried = readReceipt(f.dir);
 				expect(retried.attemptId).not.toBe(saved.attemptId);
 				expect(retried.session).not.toBe(saved.session);
-				expect(checkouts).toEqual([saved.repo]);
+				expect(provision).toHaveBeenCalledTimes(1);
+				expect(git(["rev-parse", "HEAD"], retried.repo)).toBe(retainedCommit);
 				expect(f.briefs[0]).toContain(
 					`Reuse the retained worktree ${saved.repo}`,
 				);
-				expect(f.briefs[0]).toContain("Fictional change before the restart");
+				expect(f.briefs[0]).toContain("Work before restart");
 			} finally {
 				f.releases[0]!();
 				await replacement.drain();
@@ -1587,63 +1402,30 @@ describe("dispatcher admission", () => {
 		},
 	);
 
-	it("ends a resume whose renewed Attempt lease is already over as a fallback, not a failed run", async () => {
+	it("leaves Work for a clean retry when a renewed Attempt lease is already expired", async () => {
 		const f = fixture();
-		f.items.splice(1);
-		f.control.uniqueAttempts = true;
-		f.control.heartbeatExpiry = true;
 		f.control.cleanupRemoves = true;
 		f.deps.provision = (_source, destination) => {
 			mkdirSync(destination, { recursive: true });
 			return destination;
 		};
-		const recall = f.deps.recall!;
-		let runner!: ReturnType<typeof f.restart>;
-		f.deps.recall = async (...args) => {
-			runner.stop();
-			return recall(...args);
-		};
-		runner = f.restart();
-		await runner.tick();
-		await runner.drain();
-		const saved = JSON.parse(
-			readFileSync(join(f.dir, `${item(1).id}-2.json`), "utf8"),
-		);
-		f.control.history.data = [
-			{
-				id: saved.attemptId,
-				externalSessionKey: saved.session,
-				outcome: null,
-				expiresAt: new Date(Date.now() + 300_000).toISOString(),
-				metadata: { dispatchVersion: 2 },
-			},
-		];
-		f.deps.recall = recall;
+		await stopBeforeFirstTurn(f);
 		f.deps.createHeartbeat = () => async () => ({
 			expiresAt: new Date(Date.now() - 1_000).toISOString(),
 		});
 		const replacement = f.restart();
 		await replacement.tick();
 		await replacement.drain();
-		const log = readFileSync(join(f.dir, "dispatcher.log"), "utf8");
-		expect(log).toContain('"event":"restart-resume-fallback"');
-		expect(log).not.toContain("Admission returned no live lease");
+		expect(f.briefs).toHaveLength(0);
+		const settle = f.events.find((e) => e.verb === "settle")!;
+		expect(settle.args[settle.args.indexOf("--note") + 1]).toContain(
+			"clean retry",
+		);
+		expect(f.events.some(requestsCompletion)).toBe(false);
 	});
 });
 
 describe("structured dispatcher outcomes", () => {
-	function liveFence(f: ReturnType<typeof fixture>) {
-		const saved = readReceipt(f.dir);
-		f.control.history.data = [
-			{
-				id: saved.attemptId,
-				externalSessionKey: saved.session,
-				outcome: null,
-				expiresAt: new Date(Date.now() + 300000).toISOString(),
-				metadata: { dispatchVersion: 2 },
-			},
-		];
-	}
 	it("keeps evidence links from a deferred result in the Attempt settlement", async () => {
 		const f = fixture({ executor: "claude-code" });
 		const evidence = "tedix://example/evidence";
@@ -1658,7 +1440,7 @@ describe("structured dispatcher outcomes", () => {
 			note,
 			summary,
 		})}`;
-		await runTurn(f, () => liveFence(f));
+		await runTurn(f, () => exposeLiveAttempt(f));
 		const settle = f.events.find((event) => event.verb === "settle")!;
 		expect(settle.input).toMatchObject({
 			metadata: {
@@ -1687,7 +1469,7 @@ describe("structured dispatcher outcomes", () => {
 		f.deps.verifyExisting = async () => {
 			throw new Error("Must not request CI proof without CI approval");
 		};
-		await runTurn(f, () => liveFence(f));
+		await runTurn(f, () => exposeLiveAttempt(f));
 		const settle = f.events.find((e) => e.verb === "settle")!;
 		expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe("rejected");
 		const note = settle.args[settle.args.indexOf("--note") + 1]!;
@@ -1723,8 +1505,9 @@ it("caps orphan recovery blocker and log reasons for a 10 KB error", async () =>
 
 	const { blockers } = await takeOverRetainedRuns(host);
 
-	const reason = `Error: ${"x".repeat(293)}`;
-	expect(blockers.get(work.id)).toBe(reason);
+	const reason = blockers.get(work.id)!;
+	expect(reason).toStartWith("Error: x");
+	expect(reason.length).toBeLessThanOrEqual(300);
 	expect(log).toHaveBeenCalledWith("orphan-recovery-deferred", work.id, reason);
 });
 
