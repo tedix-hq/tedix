@@ -4,9 +4,9 @@ import { AUTHZ, userHoldsPermission } from "../../orpc-authorization";
 import { createError, ErrorCodes } from "../../orpc";
 import {
 	assertWorkItemAccess,
-	authOs,
 	requireOwnerAdminWorkItemAuthor,
-} from "./policy-helpers";
+} from "./access-guards";
+import { authOs } from "./work-authorization";
 import {
 	readWorkRepositoryReview,
 	RepositoryReviewUnavailable,

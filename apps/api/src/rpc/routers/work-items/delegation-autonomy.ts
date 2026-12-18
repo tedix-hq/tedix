@@ -2,10 +2,10 @@ import { recordDelegationAutonomyFeedback } from "@tedix/db/queries/work-items/d
 import { withAuthorization } from "../../orpc-authorization";
 import {
 	assertWorkItemAccess,
-	authOs,
 	requireOwnerAdminWorkItemAuthor,
-	rethrowWorkControlError,
-} from "./policy-helpers";
+} from "./access-guards";
+import { authOs } from "./work-authorization";
+import { rethrowWorkControlError } from "./work-item-errors";
 
 export const recordDelegationAutonomyFeedbackProcedure =
 	authOs.recordDelegationAutonomyFeedback

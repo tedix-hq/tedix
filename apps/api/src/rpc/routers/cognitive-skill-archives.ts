@@ -5,7 +5,7 @@ import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withOrg } from "../org-scope";
 import { authedSkills } from "./cognitive-shared";
 import { skillsImprove } from "./cognitive-skill-authoring";
-import { requireOwnerAdminWorkItemAuthor } from "./work-items/policy-helpers";
+import { requireOwnerAdminWorkItemAuthor } from "./work-items/access-guards";
 
 async function archive(
 	context: BaseContext,

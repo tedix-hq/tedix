@@ -32,12 +32,14 @@ import {
 import { shareOwnerEvidenceWithParkedChecks } from "@tedix/db/queries/work-items/check-statements";
 import {
 	assertWorkItemAccess,
-	authOs,
-	workItemStewardActor,
 	requireOwnerAdminWorkItemAuthor,
+} from "./access-guards";
+import { authOs } from "./work-authorization";
+import { workItemStewardActor } from "./steward-policy";
+import {
 	rethrowWorkItemWriteError,
 	rethrowWorkControlError,
-} from "./policy-helpers";
+} from "./work-item-errors";
 
 async function recordCommentObservation(
 	context: Parameters<typeof workObservationPrincipal>[0],

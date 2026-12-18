@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
 	hydrate: vi.fn(),
 	fetch: vi.fn(),
 }));
-vi.mock("./policy-helpers", async (original) => ({
+vi.mock("./access-guards", async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	assertWorkItemAccess: mocks.access,
 	requireOwnerAdminWorkItemAuthor: mocks.author,

@@ -15,7 +15,7 @@ import { listWorkInteractionResponses } from "@tedix/db/queries/work-items/inter
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { AUTHZ, withAuthorization } from "../orpc-authorization";
 import { withAuth } from "../orpc-forwarded-identity";
-import { rethrowWorkControlError } from "./work-items/policy-helpers";
+import { rethrowWorkControlError } from "./work-items/work-item-errors";
 import { logWorkInteractionRefusals } from "./work-interactions-refusals";
 
 export const interactionsOs = implement(

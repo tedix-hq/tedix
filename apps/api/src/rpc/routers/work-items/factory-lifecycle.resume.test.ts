@@ -10,8 +10,8 @@ const mocks = vi.hoisted(() => ({
 	admit: vi.fn(),
 }));
 
-vi.mock("./policy-helpers", async (importOriginal) => ({
-	...(await importOriginal<typeof import("./policy-helpers")>()),
+vi.mock("./access-guards", async (importOriginal) => ({
+	...(await importOriginal<typeof import("./access-guards")>()),
 	assertWorkItemAccess: mocks.access,
 }));
 vi.mock("../work-items-principal", async (importOriginal) => ({

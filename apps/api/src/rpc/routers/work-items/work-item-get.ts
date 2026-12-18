@@ -21,11 +21,8 @@ import {
 	canShowHistoricalCheckRequest,
 	canShowWorkItemCompletion,
 } from "./operator-policy";
-import {
-	assertWorkItemAccess,
-	authOs,
-	resolveWorkItemId,
-} from "./policy-helpers";
+import { assertWorkItemAccess, resolveWorkItemId } from "./access-guards";
+import { authOs } from "./work-authorization";
 import { workItemReadOutput } from "./work-item-list";
 
 export function workRelationEdge({

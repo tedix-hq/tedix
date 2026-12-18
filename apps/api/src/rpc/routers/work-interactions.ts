@@ -26,7 +26,7 @@ import {
 	verifiedActiveUserMembership,
 	verifiedActiveWorkActor,
 } from "./work-items-principal";
-import { requireOwnerAdminWorkReader } from "./work-items/policy-helpers";
+import { requireOwnerAdminWorkReader } from "./work-items/access-guards";
 import {
 	interactionsOs,
 	readOs,

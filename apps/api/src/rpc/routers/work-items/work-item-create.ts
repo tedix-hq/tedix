@@ -32,14 +32,18 @@ import { requireOrgId } from "../../org-scope";
 import { ErrorCodes, createError } from "../../orpc";
 import {
 	assertActiveWorkItemOwner,
-	assertOwnerSetLaneExecution,
 	assertWorkItemAccess,
-	authOs,
+} from "./access-guards";
+import {
+	assertOwnerSetLaneExecution,
 	ownerHeldRiskLevel,
+} from "./owner-lane-policy";
+import { authOs } from "./work-authorization";
+import {
 	rethrowWorkControlError,
 	rethrowWorkItemPurposeError,
 	rethrowWorkItemWriteError,
-} from "./policy-helpers";
+} from "./work-item-errors";
 
 function rethrowWorkItemContextError(error: unknown): never {
 	if (error instanceof WorkItemProjectError) {

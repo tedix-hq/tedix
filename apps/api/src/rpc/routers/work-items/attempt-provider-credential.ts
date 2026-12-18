@@ -16,11 +16,9 @@ import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { createError, ErrorCodes } from "../../orpc";
 import { withAuthorization } from "../../orpc-authorization";
 import { resolveAttemptIdentity } from "./attempt-start";
-import {
-	assertWorkItemAccess,
-	authOs,
-	rethrowWorkItemWriteError,
-} from "./policy-helpers";
+import { assertWorkItemAccess } from "./access-guards";
+import { authOs } from "./work-authorization";
+import { rethrowWorkItemWriteError } from "./work-item-errors";
 
 const runnerOs = authOs.use(
 	withAuthorization(

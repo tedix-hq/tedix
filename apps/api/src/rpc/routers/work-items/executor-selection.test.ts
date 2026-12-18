@@ -15,9 +15,12 @@ vi.mock("@tedix/db/queries/work-items/events", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/work-items/events")>()),
 	listWorkItemVersionChanges: async () => ({ changes: [], truncated: false }),
 }));
-vi.mock("./policy-helpers", async (original) => ({
-	...(await original<typeof import("./policy-helpers")>()),
+vi.mock("./access-guards", async (original) => ({
+	...(await original<typeof import("./access-guards")>()),
 	assertWorkItemAccess: mocks.access,
+}));
+vi.mock("./steward-policy", async (original) => ({
+	...(await original<typeof import("./steward-policy")>()),
 	workItemStewardActor: mocks.actor,
 }));
 vi.mock(

@@ -21,12 +21,12 @@ import {
 import { requireOrgId } from "../../org-scope";
 import { verifiedWorkItemCommentAuthor } from "../work-items-principal";
 import { AUTHZ, withAuthorization } from "../../orpc-authorization";
+import { authOs } from "./work-authorization";
 import {
-	authOs,
 	requireOwnerAdminWorkItemAuthor,
-	rethrowWorkControlError,
 	verifiedWorkFactoryMutator,
-} from "./policy-helpers";
+} from "./access-guards";
+import { rethrowWorkControlError } from "./work-item-errors";
 
 const caseReadOs = authOs.use(AUTHZ.messagingRead);
 const caseWriteOs = authOs.use(

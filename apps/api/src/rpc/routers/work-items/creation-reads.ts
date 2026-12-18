@@ -8,7 +8,7 @@ import {
 } from "@tedix/db/queries/work-item-sources";
 import { requireOrgId } from "../../org-scope";
 import { ErrorCodes, createError } from "../../orpc";
-import { authOs } from "./policy-helpers";
+import { authOs } from "./work-authorization";
 import { describeSourceAttribution } from "./work-graph-reads";
 
 const SOURCE_OWNER_NOT_FOUND_MESSAGE =

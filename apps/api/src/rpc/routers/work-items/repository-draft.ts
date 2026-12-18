@@ -7,7 +7,7 @@ import {
 } from "../../../services/work-repository-draft";
 import { AUTHZ } from "../../orpc-authorization";
 import { createError, ErrorCodes } from "../../orpc";
-import { authOs } from "./policy-helpers";
+import { authOs } from "./work-authorization";
 import {
 	candidateAccess as access,
 	candidateRoom as room,

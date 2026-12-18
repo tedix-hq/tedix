@@ -13,9 +13,9 @@ import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 import { withAuthorization } from "../../orpc-authorization";
 import {
 	assertWorkItemAccess,
-	authOs,
 	requireOwnerAdminWorkItemAuthor,
-} from "./policy-helpers";
+} from "./access-guards";
+import { authOs } from "./work-authorization";
 
 const ownedChannelOs = authOs.use(
 	withAuthorization(

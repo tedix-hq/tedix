@@ -2,7 +2,8 @@ import { WorkRulesSchema } from "@tedix/api-contract/schemas/work-rules";
 import { matchWorkRules } from "@tedix/context-core/work-rules";
 import { listActiveProjectsForOrganization } from "@tedix/db/queries/projects";
 import { withAuthorization } from "../../orpc-authorization";
-import { assertWorkItemAccess, authOs } from "./policy-helpers";
+import { assertWorkItemAccess } from "./access-guards";
+import { authOs } from "./work-authorization";
 
 const readerOs = authOs.use(
 	withAuthorization(

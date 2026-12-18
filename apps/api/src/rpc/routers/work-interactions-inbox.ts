@@ -43,7 +43,7 @@ import {
 	type VerifiedActiveWorkActor,
 	verifiedActiveWorkActor,
 } from "./work-items-principal";
-import { requireOwnerAdminWorkReader } from "./work-items/policy-helpers";
+import { requireOwnerAdminWorkReader } from "./work-items/access-guards";
 import { hasAuthoritativeExternalWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import {
 	readOs,

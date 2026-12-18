@@ -8,9 +8,9 @@ import { AUTHZ, userHoldsPermission } from "../../orpc-authorization";
 import { createError, ErrorCodes } from "../../orpc";
 import {
 	assertWorkItemAccess,
-	authOs,
 	requireOwnerAdminWorkItemAuthor,
-} from "./policy-helpers";
+} from "./access-guards";
+import { authOs } from "./work-authorization";
 
 type RepositoryReadHandlerArgs = Parameters<
 	Parameters<typeof authOs.readAttemptRepository.handler>[0]

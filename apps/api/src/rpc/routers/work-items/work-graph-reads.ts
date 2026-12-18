@@ -11,7 +11,8 @@ import { listWorkItemRelations } from "@tedix/db/queries/work-items/relations";
 import { requireOrgId } from "../../org-scope";
 import { createError, ErrorCodes } from "../../orpc";
 import { hasRequiredScope } from "../../orpc-authorization";
-import { authOs, verifiedWorkFactoryMutator } from "./policy-helpers";
+import { authOs } from "./work-authorization";
+import { verifiedWorkFactoryMutator } from "./access-guards";
 import { workRelationEdge } from "./work-item-get";
 
 export const getWorkGraphHealthProcedure = authOs.getWorkGraphHealth.handler(

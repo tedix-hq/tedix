@@ -12,10 +12,10 @@ import { AUTHZ, userHoldsPermission } from "../../orpc-authorization";
 import { createError, ErrorCodes } from "../../orpc";
 import {
 	assertWorkItemAccess,
-	authOs,
 	requireOwnerAdminWorkItemAuthor,
-	rethrowWorkItemWriteError,
-} from "./policy-helpers";
+} from "./access-guards";
+import { authOs } from "./work-authorization";
+import { rethrowWorkItemWriteError } from "./work-item-errors";
 
 type OpenPreviewArgs = Parameters<
 	Parameters<typeof authOs.openAttemptWorkstationPreview.handler>[0]

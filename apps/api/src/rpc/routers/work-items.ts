@@ -100,7 +100,7 @@ import {
 	listResourcePoolsProcedure,
 	listBudgetEnvelopesProcedure,
 } from "./work-items/work-resource-pools";
-import { workItemsOs } from "./work-items/policy-helpers";
+import { workItemsOs } from "./work-items/work-authorization";
 import { fileAgentReviewProcedure } from "./work-items/agent-review";
 import {
 	getAgentScorecardProcedure,

@@ -20,11 +20,9 @@ import {
 	WorkResourcePoolSchema,
 } from "@tedix/api-contract/schemas/work-readiness";
 import { createError, ErrorCodes } from "../../orpc";
-import {
-	requireOwnerAdminWorkItemAuthor,
-	factoryOs,
-	rethrowAdmissionError,
-} from "./policy-helpers";
+import { requireOwnerAdminWorkItemAuthor } from "./access-guards";
+import { factoryOs } from "./work-authorization";
+import { rethrowAdmissionError } from "./work-item-errors";
 
 function resourcePoolOutput(row: {
 	id: string;

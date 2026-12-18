@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
-import { hasWorkAcceptanceScope, WORK_ACCEPT_SCOPE } from "./policy-helpers";
+import {
+	hasWorkAcceptanceScope,
+	WORK_ACCEPT_SCOPE,
+} from "./work-authorization";
 
 type ScopeContext = Parameters<typeof hasWorkAcceptanceScope>[0];
 

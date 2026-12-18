@@ -11,7 +11,7 @@ import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import type { BaseContext } from "../../orpc";
 import { verifiedActiveWorkActor } from "../work-items-principal";
-import { ownAttemptCompletionProblem } from "./policy-helpers";
+import { ownAttemptCompletionProblem } from "./attempt-completion-policy";
 import { hasRecoveredCommitCustody } from "./recovered-commit-custody";
 
 export async function verifiedImplementationCloseout(

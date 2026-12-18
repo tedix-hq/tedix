@@ -23,9 +23,9 @@ import { listProcedure } from "./work-item-list";
 import {
 	assertWorkItemAccess,
 	requireOwnerAdminWorkItemAuthor,
-	rethrowWorkItemWriteError,
-	authOs,
-} from "./policy-helpers";
+} from "./access-guards";
+import { rethrowWorkItemWriteError } from "./work-item-errors";
+import { authOs } from "./work-authorization";
 
 async function relationActor(
 	context: Parameters<typeof verifiedActiveWorkActor>[0],

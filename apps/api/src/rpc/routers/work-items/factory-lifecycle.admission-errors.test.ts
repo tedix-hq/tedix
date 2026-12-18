@@ -39,7 +39,7 @@ const { mocks, partial } = vi.hoisted(() => ({
 }));
 
 vi.mock(
-	"./policy-helpers",
+	"./access-guards",
 	partial({
 		assertWorkItemAccess: mocks.access,
 		requireOwnerAdminWorkItemAuthor: mocks.ownerAdmin,

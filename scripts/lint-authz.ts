@@ -59,17 +59,17 @@ export const HAND_ROLLED_AUTHZ: Record<string, string> = {
 	"images.ts":
 		"Image mutations authorize against the input entity discriminator: organization, app, and tedi images require different RBAC permissions and machine scopes, while the platform backfill requires platform:admin on both planes.",
 	"work-items/coordination-git.ts":
-		"Board coordination and Git settlement use the principal-shaped authOs policy in policy-helpers: external agents, tedis and operators get different verbs, and the claim CAS is enforced in the write predicate.",
+		"Board coordination and Git settlement use authOs from work-authorization: external agents, tedis and operators get different verbs, and the claim CAS is enforced in the write predicate.",
 	"work-items/creation-reads.ts":
-		"Work source writes use the principal-shaped authOs policy in policy-helpers.",
+		"Work source writes use authOs from work-authorization and scope source ownership to the calling organization.",
 	"work-items/work-graph-reads.ts":
-		"Work graph procedures use the principal-shaped authOs policy in policy-helpers.",
+		"Work graph procedures use authOs from work-authorization; applying repairs additionally checks the Work write scope and the actor.",
 	"work-items/work-item-create.ts":
-		"Work creation uses the principal-shaped authOs policy in policy-helpers.",
+		"Work creation uses authOs from work-authorization and checks principal-specific creation policy in the handler.",
 	"work-items/work-item-get.ts":
-		"Work detail reads use the principal-shaped authOs policy in policy-helpers and check access to the requested Work Item.",
+		"Work detail reads use authOs from work-authorization and check access to the requested Work Item.",
 	"work-items/lifecycle-marketing.ts":
-		"Board lifecycle and marketing writes use the principal-shaped authOs policy in policy-helpers, plus operation-specific CMO and evidence gates in handler bodies.",
+		"Board lifecycle and marketing writes use authOs from work-authorization, plus operation-specific CMO and evidence gates in handler bodies.",
 };
 
 /** A procedure's effective guard state, accumulated up its builder chain. */

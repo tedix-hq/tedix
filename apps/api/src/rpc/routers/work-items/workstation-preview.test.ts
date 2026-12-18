@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
 	evidence: vi.fn(),
 }));
 
-vi.mock("./policy-helpers", async (original) => ({
+vi.mock("./access-guards", async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	assertWorkItemAccess: mocks.access,
 	requireOwnerAdminWorkItemAuthor: mocks.author,

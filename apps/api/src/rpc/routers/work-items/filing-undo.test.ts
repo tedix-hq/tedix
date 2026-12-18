@@ -8,8 +8,8 @@ const mocks = vi.hoisted(() => ({
 	project: vi.fn(),
 	objective: vi.fn(),
 }));
-vi.mock("./policy-helpers", async (original) => ({
-	...(await original<typeof import("./policy-helpers")>()),
+vi.mock("./access-guards", async (original) => ({
+	...(await original<typeof import("./access-guards")>()),
 	assertWorkItemAccess: mocks.access,
 	requireOwnerAdminWorkItemAuthor: mocks.owner,
 }));

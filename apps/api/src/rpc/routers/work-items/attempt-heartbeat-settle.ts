@@ -13,13 +13,11 @@ import { toJsonRecord } from "@tedix/db/utils/json";
 import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";
 import { createError, createErrorWithData, ErrorCodes } from "../../orpc";
 import { stampExternalAgentMetadata } from "../work-items-principal";
-import {
-	assertWorkItemAccess,
-	workItemStewardActor,
-	ownAttemptCompletionProblem,
-	rethrowWorkItemWriteError,
-	factoryOs,
-} from "./policy-helpers";
+import { assertWorkItemAccess } from "./access-guards";
+import { workItemStewardActor } from "./steward-policy";
+import { ownAttemptCompletionProblem } from "./attempt-completion-policy";
+import { rethrowWorkItemWriteError } from "./work-item-errors";
+import { factoryOs } from "./work-authorization";
 import {
 	organizationAttemptPilot,
 	unwrapOrganizationAttempt,

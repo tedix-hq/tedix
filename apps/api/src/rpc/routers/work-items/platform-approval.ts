@@ -22,7 +22,8 @@ import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 import { withAuthorization } from "../../orpc-authorization";
 import { workApprovalScopeDigest } from "../owner-tool-call-identity";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { assertWorkItemAccess, authOs } from "./policy-helpers";
+import { assertWorkItemAccess } from "./access-guards";
+import { authOs } from "./work-authorization";
 
 export const requestWorkPlatformApprovalProcedure = authOs
 	.use(

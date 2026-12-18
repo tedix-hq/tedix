@@ -100,7 +100,12 @@ export function pgTableDdl(
 		`CREATE TABLE ${name} (${expressions.join(",")})${partition}`,
 		...config.indexes.map(({ config: idx }) => {
 			const columns = idx.columns.map((c) => {
-				if (is(c, SQL)) return `(${expression(c)})`;
+				if (is(c, SQL)) {
+					const key = expression(c);
+					// Drizzle stores trigram expression keys with the operator
+					// class already attached, outside the SQL expression.
+					return key.endsWith(" gin_trgm_ops") ? key : `(${key})`;
+				}
 				if (!is(c, IndexedColumn)) throw new Error("Unsupported index column");
 				const options = c.indexConfig;
 				return `${quote(c.name)}${options?.opClass ? ` ${options.opClass}` : ""}${options?.order ? ` ${options.order}` : ""}${options?.nulls ? ` NULLS ${options.nulls}` : ""}`;

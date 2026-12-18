@@ -16,7 +16,7 @@ import {
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { outputRevisionBodyKey } from "../../../services/os-output-revision-body-store";
 import type { BaseContext } from "../../orpc";
-import { workItemStewardActor } from "./policy-helpers";
+import { workItemStewardActor } from "./steward-policy";
 import { hasRecoveredCommitCustody } from "./recovered-commit-custody";
 import { acceptProcedure } from "./work-item-accept";
 import { cancelFactoryWorkItemProcedure } from "./work-item-review";

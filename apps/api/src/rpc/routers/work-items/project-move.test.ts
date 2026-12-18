@@ -7,9 +7,12 @@ const mocks = vi.hoisted(() => ({
 	project: vi.fn(),
 	purpose: vi.fn(),
 }));
-vi.mock("./policy-helpers", async (original) => ({
-	...(await original<typeof import("./policy-helpers")>()),
+vi.mock("./access-guards", async (original) => ({
+	...(await original<typeof import("./access-guards")>()),
 	assertWorkItemAccess: mocks.access,
+}));
+vi.mock("./steward-policy", async (original) => ({
+	...(await original<typeof import("./steward-policy")>()),
 	workItemStewardActor: mocks.actor,
 }));
 vi.mock(

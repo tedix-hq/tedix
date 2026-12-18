@@ -15,8 +15,8 @@ import { runWorkGraphStewardProcedure } from "./work-graph-reads";
 import {
 	workItemAcceptanceActor,
 	workItemStewardActor,
-	verifiedWorkFactoryMutator,
-} from "./policy-helpers";
+} from "./steward-policy";
+import { verifiedWorkFactoryMutator } from "./access-guards";
 import { acceptProcedure } from "./work-item-accept";
 import { completeProcedure } from "./work-item-complete";
 import {

@@ -35,11 +35,9 @@ import { createError, ErrorCodes, type BaseContext } from "../../orpc";
 import { withAuthorization } from "../../orpc-authorization";
 import { requireOrgId } from "../../org-scope";
 import { assertTediAccess } from "../work-items-principal";
-import {
-	assertWorkItemAccess,
-	authOs,
-	rethrowWorkItemWriteError,
-} from "./policy-helpers";
+import { assertWorkItemAccess } from "./access-guards";
+import { authOs } from "./work-authorization";
+import { rethrowWorkItemWriteError } from "./work-item-errors";
 
 function record(value: unknown): Record<string, unknown> {
 	return value && typeof value === "object" && !Array.isArray(value)

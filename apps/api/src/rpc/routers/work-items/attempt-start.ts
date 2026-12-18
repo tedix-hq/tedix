@@ -10,11 +10,9 @@ import {
 	verifiedExternalAgent,
 	verifiedActiveUserMembership,
 } from "../work-items-principal";
-import {
-	assertWorkItemAccess,
-	factoryOs,
-	rethrowAttemptWriteError,
-} from "./policy-helpers";
+import { assertWorkItemAccess } from "./access-guards";
+import { factoryOs } from "./work-authorization";
+import { rethrowAttemptWriteError } from "./work-item-errors";
 import type { OrganizationWorkStateRuntime } from "@tedix/db/queries/durable-sqlite/organization-work-state-rpc";
 import { releaseWorkAdmissionHolds } from "@tedix/db/queries/work-items/resources";
 import { admitWorkAttempt, startWorkItemAttempt } from "./attempt-admission";

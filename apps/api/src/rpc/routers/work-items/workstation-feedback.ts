@@ -7,7 +7,7 @@ import type { WorkAttemptMessageRow } from "@tedix/db/schema/work-items";
 import { type BaseContext } from "../../orpc";
 import { userHoldsPermission } from "../../orpc-authorization";
 import { controlHomeRunSteering } from "../kernel-runtime/run-steering";
-import { requireOwnerAdminWorkItemAuthor } from "./policy-helpers";
+import { requireOwnerAdminWorkItemAuthor } from "./access-guards";
 
 type FeedbackTarget = {
 	orgId: string;

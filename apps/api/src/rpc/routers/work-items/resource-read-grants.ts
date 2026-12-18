@@ -12,7 +12,7 @@ import {
 import { mapWorkspace } from "../workspace-mappers";
 import { queryDb } from "../workspace-request-context";
 import { verifiedExternalAgent } from "../work-items-principal";
-import { cliLedgerOs } from "./policy-helpers";
+import { cliLedgerOs } from "./work-authorization";
 
 /** Grant validation runs only after a human owner/admin authorizes the Work change. */
 export async function assertWorkResourceReadGrants(

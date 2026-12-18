@@ -17,12 +17,10 @@ import { requireFactoryAcceptance } from "../../../services/factory-cycle";
 import { withOrg } from "../../org-scope";
 import { createError, ErrorCodes } from "../../orpc";
 import { withAuthorization } from "../../orpc-authorization";
-import {
-	assertWorkItemAccess,
-	authOs,
-	rethrowWorkItemWriteError,
-	workItemStewardActor,
-} from "./policy-helpers";
+import { assertWorkItemAccess } from "./access-guards";
+import { authOs } from "./work-authorization";
+import { rethrowWorkItemWriteError } from "./work-item-errors";
+import { workItemStewardActor } from "./steward-policy";
 import {
 	requireProposalTriageOwner,
 	workTriageAuthority,

@@ -20,10 +20,10 @@ import { createError, createErrorWithData, ErrorCodes } from "../../orpc";
 import { resolveAttemptIdentity } from "./attempt-start";
 import {
 	assertWorkItemAccess,
-	authOs,
 	requireOwnerAdminWorkItemAuthor,
-	rethrowWorkItemWriteError,
-} from "./policy-helpers";
+} from "./access-guards";
+import { authOs } from "./work-authorization";
+import { rethrowWorkItemWriteError } from "./work-item-errors";
 
 type InspectionHandlerArgs = Parameters<
 	Parameters<typeof authOs.inspectAttemptRepository.handler>[0]

@@ -17,7 +17,7 @@ vi.mock("./attempt-start", () => ({
 	resolveAttemptIdentity: mocks.identity,
 }));
 
-vi.mock("./policy-helpers", async (original) => ({
+vi.mock("./access-guards", async (original) => ({
 	...(await original<Record<string, unknown>>()),
 	assertWorkItemAccess: mocks.access,
 	requireOwnerAdminWorkItemAuthor: mocks.author,

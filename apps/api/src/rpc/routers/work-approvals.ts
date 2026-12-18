@@ -29,8 +29,8 @@ import { verifiedActiveWorkActor } from "./work-items-principal";
 import {
 	assertWorkItemAccess,
 	requireOwnerAdminWorkReader,
-	rethrowWorkControlError,
-} from "./work-items/policy-helpers";
+} from "./work-items/access-guards";
+import { rethrowWorkControlError } from "./work-items/work-item-errors";
 
 const approvalsOs = implement(workApprovalsContract).$context<BaseContext>();
 const authenticatedOs = approvalsOs.use(withAuth);

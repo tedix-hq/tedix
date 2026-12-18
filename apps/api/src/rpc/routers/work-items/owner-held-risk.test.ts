@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ownerHeldRiskLevel } from "./policy-helpers";
+import { ownerHeldRiskLevel } from "./owner-lane-policy";
 
 /**
  * `riskLevel` is the input to `requiredWorkAdmissionAuthorities`, which returns

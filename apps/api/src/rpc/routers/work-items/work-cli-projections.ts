@@ -9,7 +9,8 @@ import { listLiveWorkAttemptHolders } from "@tedix/db/queries/work-items/attempt
 import { readWorkListPage } from "../../../services/work-list-readiness";
 import { excludedAgentReviewProjectId } from "../../../services/agent-review-access";
 import { requireOrgId } from "../../org-scope";
-import { assertWorkItemAccess, authOs } from "./policy-helpers";
+import { assertWorkItemAccess } from "./access-guards";
+import { authOs } from "./work-authorization";
 
 const cliReadOs = authOs.use(
 	withAuthorization(

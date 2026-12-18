@@ -12,7 +12,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { excludedAgentReviewProjectId } from "../../../services/agent-review-access";
 import { readWorkListPage } from "../../../services/work-list-readiness";
 import { requireOrgId } from "../../org-scope";
-import { authOs } from "./policy-helpers";
+import { authOs } from "./work-authorization";
 
 function groupWorkItemRelationships(
 	rows: readonly { workItemId: string; id: string; title: string }[],

@@ -9,11 +9,8 @@ import {
 } from "./delegated-closeout";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { presentedAttemptRuntimeState } from "@tedix/db/queries/work-items/attempt-pause";
-import {
-	assertWorkItemAccess,
-	resolveWorkItemId,
-	factoryOs,
-} from "./policy-helpers";
+import { assertWorkItemAccess, resolveWorkItemId } from "./access-guards";
+import { factoryOs } from "./work-authorization";
 
 export const listAttemptsProcedure = factoryOs.listAttempts.handler(
 	async ({ input, context }) => {

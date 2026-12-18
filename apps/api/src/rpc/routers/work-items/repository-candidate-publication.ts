@@ -29,8 +29,8 @@ import {
 import {
 	assertWorkItemAccess,
 	requireOwnerAdminWorkItemAuthor,
-	authOs,
-} from "./policy-helpers";
+} from "./access-guards";
+import { authOs } from "./work-authorization";
 
 type PublicationObserver = Parameters<
 	typeof recordRepositoryCandidatePublicationObservation

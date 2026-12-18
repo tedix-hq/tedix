@@ -16,13 +16,9 @@ import {
 	workObservationPrincipal,
 	verifiedExternalAgent,
 } from "../work-items-principal";
-import {
-	assertWorkItemAccess,
-	rethrowWorkItemWriteError,
-	factoryOs,
-	cliLedgerOs,
-	resolveWorkItemId,
-} from "./policy-helpers";
+import { assertWorkItemAccess, resolveWorkItemId } from "./access-guards";
+import { rethrowWorkItemWriteError } from "./work-item-errors";
+import { factoryOs, cliLedgerOs } from "./work-authorization";
 import {
 	normalizeSubmittedEvidence,
 	previewWorkEvidence,

@@ -24,7 +24,7 @@ import {
 	getUserConfig,
 	upsertUserConfig,
 } from "@tedix/db/queries/user-configs";
-import { requireOwnerAdminWorkItemAuthor } from "./work-items/policy-helpers";
+import { requireOwnerAdminWorkItemAuthor } from "./work-items/access-guards";
 import { requireOrgId } from "../org-scope";
 import { AUTHZ, withAuthorization } from "../orpc-authorization";
 import { withAuth } from "../orpc-forwarded-identity";

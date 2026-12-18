@@ -3,7 +3,7 @@ import { fileAgentReview } from "../../../services/agent-review";
 import { createError, ErrorCodes } from "../../orpc";
 import { withAuthorization } from "../../orpc-authorization";
 import { requireOrgId } from "../../org-scope";
-import { authOs } from "./policy-helpers";
+import { authOs } from "./work-authorization";
 
 export const fileAgentReviewProcedure = authOs.fileAgentReview
 	.use(withAuthorization("tedis:update", "mcp:work.write"))

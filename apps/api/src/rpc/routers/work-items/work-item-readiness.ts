@@ -11,12 +11,9 @@ import {
 	assertTediAccess,
 	verifiedExternalAgent,
 } from "../work-items-principal";
-import {
-	assertWorkItemAccess,
-	factoryOs,
-	rethrowAttemptWriteError,
-	resolveWorkItemId,
-} from "./policy-helpers";
+import { assertWorkItemAccess, resolveWorkItemId } from "./access-guards";
+import { factoryOs } from "./work-authorization";
+import { rethrowAttemptWriteError } from "./work-item-errors";
 import { previewWorkAttempt } from "./attempt-admission";
 import { requireOrgId } from "../../org-scope";
 

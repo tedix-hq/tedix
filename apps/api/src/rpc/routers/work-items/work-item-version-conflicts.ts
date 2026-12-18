@@ -12,7 +12,7 @@ import {
 	createErrorWithData,
 	ErrorCodes,
 } from "../../orpc";
-import { assertWorkItemAccess } from "./policy-helpers";
+import { assertWorkItemAccess } from "./access-guards";
 
 export async function throwWorkItemVersionConflict(
 	context: BaseContext,

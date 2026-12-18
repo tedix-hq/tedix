@@ -4,10 +4,10 @@ import {
 	assertActiveWorkItemOwner,
 	assertWorkItemAccess,
 	requireOwnerAdminWorkItemAuthor,
-	workItemAcceptanceActor,
-	rethrowWorkItemWriteError,
-	factoryOs,
-} from "./policy-helpers";
+} from "./access-guards";
+import { workItemAcceptanceActor } from "./steward-policy";
+import { rethrowWorkItemWriteError } from "./work-item-errors";
+import { factoryOs } from "./work-authorization";
 import { requireFactoryAcceptance } from "../../../services/factory-cycle";
 
 export const acceptProcedure = factoryOs.accept.handler(

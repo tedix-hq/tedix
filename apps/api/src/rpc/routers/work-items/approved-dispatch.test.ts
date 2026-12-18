@@ -7,8 +7,8 @@ import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import type { BaseContext } from "../../orpc";
 
-vi.mock("./policy-helpers", async (original) => ({
-	...(await original<typeof import("./policy-helpers")>()),
+vi.mock("./steward-policy", async (original) => ({
+	...(await original<typeof import("./steward-policy")>()),
 	workItemStewardActor: vi.fn(async () => ({
 		type: "user",
 		id: "fictional-owner",

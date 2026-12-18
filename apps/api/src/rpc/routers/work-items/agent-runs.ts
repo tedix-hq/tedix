@@ -11,7 +11,8 @@ import { describeAgentRuns } from "../../../services/agent-run-status";
 import { createError, ErrorCodes } from "../../orpc";
 import { withAuthorization } from "../../orpc-authorization";
 import { assertTediAccess } from "../work-items-principal";
-import { assertWorkItemAccess, authOs } from "./policy-helpers";
+import { assertWorkItemAccess } from "./access-guards";
+import { authOs } from "./work-authorization";
 
 const readerOs = authOs.use(
 	withAuthorization(

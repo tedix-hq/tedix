@@ -68,9 +68,9 @@ import { withAuth } from "../orpc-forwarded-identity";
 import { verifiedActiveWorkActor } from "./work-items-principal";
 import {
 	requireOwnerAdminWorkItemAuthor,
-	rethrowWorkControlError,
 	verifiedWorkFactoryMutator,
-} from "./work-items/policy-helpers";
+} from "./work-items/access-guards";
+import { rethrowWorkControlError } from "./work-items/work-item-errors";
 import {
 	getTodayProjectTotals,
 	getTodayProjectWorkCounts,

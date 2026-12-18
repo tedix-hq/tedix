@@ -20,8 +20,8 @@ import {
 import {
 	assertWorkItemAccess,
 	requireOwnerAdminWorkItemAuthor,
-	rethrowWorkItemWriteError,
-} from "./policy-helpers";
+} from "./access-guards";
+import { rethrowWorkItemWriteError } from "./work-item-errors";
 import type { z } from "zod";
 export async function candidateAccess(
 	context: BaseContext,

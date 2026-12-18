@@ -14,7 +14,7 @@ import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { verifiedActiveWorkActor } from "./work-items-principal";
-import { rethrowWorkControlError } from "./work-items/policy-helpers";
+import { rethrowWorkControlError } from "./work-items/work-item-errors";
 
 const schedulerOs = implement(workSchedulerContract).$context<BaseContext>();
 const authOs = schedulerOs.use(withAuth).use(AUTHZ.messagingRead);

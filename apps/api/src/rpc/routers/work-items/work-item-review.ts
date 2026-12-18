@@ -15,13 +15,14 @@ import { withAuthorization } from "../../orpc-authorization";
 import { verifiedActiveWorkActor } from "../work-items-principal";
 import {
 	assertWorkItemAccess,
-	authOs,
 	requireOwnerAdminWorkItemAuthor,
-	workItemStewardActor,
+} from "./access-guards";
+import { authOs, factoryOs } from "./work-authorization";
+import { workItemStewardActor } from "./steward-policy";
+import {
 	rethrowWorkItemPurposeError,
 	rethrowWorkItemWriteError,
-	factoryOs,
-} from "./policy-helpers";
+} from "./work-item-errors";
 
 export const decideEscalatedReviewProcedure = authOs.decideEscalatedReview
 	.use(

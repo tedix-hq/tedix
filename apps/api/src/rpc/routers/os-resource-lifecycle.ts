@@ -31,7 +31,7 @@ import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
 
-import { requireOwnerAdminWorkItemAuthor } from "./work-items/policy-helpers";
+import { requireOwnerAdminWorkItemAuthor } from "./work-items/access-guards";
 
 const os = implement(osWorkspacesContract).$context<BaseContext>();
 const authed = os.use(withAuth).use(osAudit(OS_WORKSPACES_AUDIT));

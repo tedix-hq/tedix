@@ -11,12 +11,14 @@ import { createError, ErrorCodes } from "../../orpc";
 import {
 	assertActiveWorkItemOwner,
 	assertWorkItemAccess,
-	assertOwnerSetLaneExecution,
 	requireOwnerAdminWorkItemAuthor,
+} from "./access-guards";
+import { assertOwnerSetLaneExecution } from "./owner-lane-policy";
+import {
 	rethrowWorkItemPurposeError,
 	rethrowWorkItemWriteError,
-	factoryOs,
-} from "./policy-helpers";
+} from "./work-item-errors";
+import { factoryOs } from "./work-authorization";
 import { workTriageAuthority } from "./triage-policy";
 import {
 	renewedDeadlineAdoptsChild,

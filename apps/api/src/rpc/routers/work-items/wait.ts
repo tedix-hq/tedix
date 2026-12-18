@@ -7,7 +7,8 @@ import { readWorkWaitPage } from "@tedix/db/queries/work-items/wait";
 import { createError, ErrorCodes } from "../../orpc";
 import { withAuthorization } from "../../orpc-authorization";
 import { subscribeToChangeSignal } from "../../../services/work-change-signal";
-import { assertWorkItemAccess, authOs } from "./policy-helpers";
+import { assertWorkItemAccess } from "./access-guards";
+import { authOs } from "./work-authorization";
 
 const readerOs = authOs.use(
 	withAuthorization(

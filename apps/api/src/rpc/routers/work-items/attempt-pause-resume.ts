@@ -10,12 +10,10 @@ import {
 import type { WorkAttempt } from "@tedix/db/schema/work-items";
 import { createError, ErrorCodes } from "../../orpc";
 import { verifiedActiveWorkActor } from "../work-items-principal";
-import {
-	assertWorkItemAccess,
-	workItemStewardActor,
-	rethrowWorkItemWriteError,
-	factoryOs,
-} from "./policy-helpers";
+import { assertWorkItemAccess } from "./access-guards";
+import { workItemStewardActor } from "./steward-policy";
+import { rethrowWorkItemWriteError } from "./work-item-errors";
+import { factoryOs } from "./work-authorization";
 import {
 	organizationAttemptPilot,
 	unwrapOrganizationAttempt,

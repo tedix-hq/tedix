@@ -27,7 +27,7 @@ vi.mock("@tedix/db/queries/repository-push-observations", () => ({
 vi.mock("@tedix/db/queries/projects", () => ({
 	getProjectByIdForOrganization: mocks.project,
 }));
-vi.mock("./policy-helpers", () => ({
+vi.mock("./attempt-completion-policy", () => ({
 	ownAttemptCompletionProblem: mocks.attemptProblem,
 }));
 vi.mock("./recovered-commit-custody", () => ({

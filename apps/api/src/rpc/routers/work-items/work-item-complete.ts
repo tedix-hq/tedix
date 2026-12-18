@@ -12,10 +12,10 @@ import { verifiedActiveWorkActor } from "../work-items-principal";
 import {
 	assertWorkItemAccess,
 	requireOwnerAdminWorkItemAuthor,
-	workItemStewardActor,
-	rethrowWorkItemWriteError,
-	factoryOs,
-} from "./policy-helpers";
+} from "./access-guards";
+import { workItemStewardActor } from "./steward-policy";
+import { rethrowWorkItemWriteError } from "./work-item-errors";
+import { factoryOs } from "./work-authorization";
 import { requireHandInReviewer } from "./work-item-review";
 
 export async function recordWorkCompletedLearning(

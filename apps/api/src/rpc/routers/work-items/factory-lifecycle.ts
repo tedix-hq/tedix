@@ -6,9 +6,9 @@ import { createError, ErrorCodes } from "../../orpc";
 import {
 	assertWorkItemAccess,
 	requireOwnerAdminWorkItemAuthor,
-	factoryOs,
-	rethrowAttemptWriteError,
-} from "./policy-helpers";
+} from "./access-guards";
+import { factoryOs } from "./work-authorization";
+import { rethrowAttemptWriteError } from "./work-item-errors";
 import { assertWorkResourceReadGrants } from "./resource-read-grants";
 
 export const replaceAdmissionSpecificationProcedure =

@@ -28,13 +28,10 @@ import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 import { withTimeout } from "../kernel/runtime-shared";
 import { resolveAttemptIdentity } from "./attempt-start";
 import { desktopRunTarget, isDesktopRunScreenshot } from "./work-item-evidence";
-import {
-	assertWorkItemAccess,
-	authOs,
-	resolveWorkItemId,
-	rethrowWorkItemWriteError,
-	workItemStewardActor,
-} from "./policy-helpers";
+import { assertWorkItemAccess, resolveWorkItemId } from "./access-guards";
+import { authOs } from "./work-authorization";
+import { rethrowWorkItemWriteError } from "./work-item-errors";
+import { workItemStewardActor } from "./steward-policy";
 import {
 	dispatchWorkstationFeedback,
 	reconcileWorkstationFeedback,

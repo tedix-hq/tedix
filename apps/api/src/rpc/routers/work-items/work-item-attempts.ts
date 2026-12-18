@@ -30,11 +30,10 @@ import {
 } from "../work-items-principal";
 import {
 	assertWorkItemAccess,
-	authOs,
 	requireOwnerAdminWorkItemAuthor,
-	rethrowAttemptWriteError,
-	cliLedgerOs,
-} from "./policy-helpers";
+} from "./access-guards";
+import { authOs, cliLedgerOs } from "./work-authorization";
+import { rethrowAttemptWriteError } from "./work-item-errors";
 import { requireOrgId } from "../../org-scope";
 
 export const grantLaneAttemptProcedure = authOs

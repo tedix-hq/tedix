@@ -19,7 +19,7 @@ import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { AUTHZ } from "../orpc-authorization";
 import { createError, ErrorCodes } from "../orpc";
 import { withOrg } from "../org-scope";
-import { requireOwnerAdminWorkItemAuthor } from "./work-items/policy-helpers";
+import { requireOwnerAdminWorkItemAuthor } from "./work-items/access-guards";
 import { resolveAppId } from "./cognitive-skill-shared";
 import { authedSkills } from "./cognitive-shared";
 

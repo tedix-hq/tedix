@@ -96,8 +96,8 @@ import { completeProcedure } from "./work-item-complete";
 import {
 	canCompleteOwnSucceededAttempt,
 	leadAgentCompletion,
-	workItemStewardActor,
-} from "./policy-helpers";
+} from "./attempt-completion-policy";
+import { workItemStewardActor } from "./steward-policy";
 
 const AGENT = "11111111-1111-4111-8111-111111111111";
 const SESSION = "22222222-2222-4222-8222-222222222222";
