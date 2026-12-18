@@ -33,7 +33,7 @@ export function createDocExport(context: {
 			if (context.destroyed) return;
 			if (format === "md") {
 				const richText = context.editor!.getJSON() as OsRichTextDocument;
-				// A picture stored with the file is written into the Markdown itself.
+				// Fetch each stored picture once, even if it appears more than once.
 				const stored = new Map<string, string>();
 				const collect = (nodes: OsRichTextNode[] = []) => {
 					for (const node of nodes) {
@@ -54,6 +54,13 @@ export function createDocExport(context: {
 							),
 					),
 				);
+				let unembeddedPictures = 0;
+				const text = richTextToMarkdown(richText, (source) => {
+					const dataUrl = stored.get(source);
+					if (dataUrl) return dataUrl;
+					if (stored.has(source)) unembeddedPictures++;
+					return source;
+				});
 				await bridge.call("app.download", {
 					filename:
 						(context.loaded.output.title || "Document").replace(
@@ -61,19 +68,27 @@ export function createDocExport(context: {
 							"_",
 						) + ".md",
 					mimeType: "text/markdown",
-					text: richTextToMarkdown(richText, (source) =>
-						stored.has(source) ? stored.get(source) : source,
-					),
+					text,
 				});
-			} else
-				await bridge.call("app.exportOutput", {
-					slot,
-					format,
-					...(revisionHeader ? { revisionHeader: true } : {}),
-					expectedRevision: context.loaded.revision.revision,
-				});
+				const pictureNotice =
+					unembeddedPictures === 1
+						? " 1 picture couldn't be embedded; its original link was kept."
+						: unembeddedPictures > 1
+							? ` ${unembeddedPictures} pictures couldn't be embedded; their original links were kept.`
+							: "";
+				say(
+					`Exported as ${name}.${pictureNotice} Colours, sizes and alignment are not part of Markdown.`,
+				);
+				return;
+			}
+			await bridge.call("app.exportOutput", {
+				slot,
+				format,
+				...(revisionHeader ? { revisionHeader: true } : {}),
+				expectedRevision: context.loaded.revision.revision,
+			});
 			say(
-				`Exported as ${name}.${format === "md" ? " Colours, sizes and alignment are not part of Markdown." : context.dirty ? " Your newest changes are not in it yet." : ""}`,
+				`Exported as ${name}.${context.dirty ? " Your newest changes are not in it yet." : ""}`,
 			);
 		} catch (error) {
 			say(reason(error, "Export failed"), true);

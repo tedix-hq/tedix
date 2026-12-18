@@ -539,6 +539,46 @@ describe("portable rich Doc client", () => {
 		press(palette.querySelector("button")!, { key: "Escape" });
 		expect(palette.hidden).toBe(true);
 	});
+	it("keeps original Markdown image links when stored pictures cannot be embedded", async () => {
+		const test = fixture();
+		const unavailable = "tedix-asset:missing";
+		const available = "tedix-asset:available";
+		const embedded = "data:image/png;base64,AA==";
+		const richText: OsRichTextDocument = {
+			type: "doc",
+			content: [
+				{ type: "image", attrs: { src: unavailable, alt: "Missing" } },
+				{ type: "image", attrs: { src: available, alt: "Available" } },
+				{ type: "image", attrs: { src: unavailable, alt: "Repeated" } },
+			],
+		};
+		test.content({
+			...test.persisted(),
+			richText,
+			blocks: blocksFromRichText(richText),
+		});
+		const answer = test.calls.getMockImplementation()!;
+		test.calls.mockImplementation(async (method, args) => {
+			if (method === "outputs.image") {
+				if ((args as { url: string }).url === unavailable)
+					throw new Error("Picture unavailable");
+				return { dataUrl: embedded };
+			}
+			return answer(method, args);
+		});
+		const { root } = await test.mount();
+		find(root, "More")!.click();
+		find(root, "Export as Markdown")!.click();
+
+		await vi.waitFor(() => {
+			expect(statusText(root)).toContain("2 pictures couldn't be embedded");
+		});
+		expect(test.calls).toHaveBeenCalledWith("app.download", {
+			filename: "Project plan.md",
+			mimeType: "text/markdown",
+			text: `![Missing](${unavailable})\n\n![Available](${embedded})\n\n![Repeated](${unavailable})\n`,
+		});
+	});
 	it("keeps read-only users out of editing and reports oversized saves without dropping the draft", async () => {
 		const readonly = fixture("use"),
 			view = await readonly.mount();
