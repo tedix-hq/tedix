@@ -12,7 +12,7 @@ import {
 } from "@tedix/api-contract/schemas/os-decision-deck";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import {
-	listWorkInteractionResponses,
+	hasWorkInteractionDecisionEffect,
 	respondToWorkInteraction,
 	type RespondWorkInteractionParams,
 } from "@tedix/db/queries/work-items/interaction-responses";
@@ -517,12 +517,12 @@ export async function executeDecisionCardEffect(
 			ErrorCodes.BAD_REQUEST,
 			"An effect requires an explicit approval of the reviewed proposal",
 		);
-	const prior = await listWorkInteractionResponses(context.db, {
-		orgId: input.orgId,
-		interactionId: request.id,
-		limit: 100,
-	});
-	if (prior.some((row) => row.metadata.decisionEffect))
+	if (
+		await hasWorkInteractionDecisionEffect(context.db, {
+			orgId: input.orgId,
+			interactionId: request.id,
+		})
+	)
 		throw createError(
 			ErrorCodes.CONFLICT,
 			"This action already started. Check its saved receipt before creating a new decision",

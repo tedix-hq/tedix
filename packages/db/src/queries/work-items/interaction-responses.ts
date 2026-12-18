@@ -32,7 +32,7 @@ import {
 	CARD_SECRET_MESSAGE,
 	containsCardSecret,
 } from "@tedix/api-contract/utils/card-secrets";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { agentSessionRequests as d1AgentSessionRequests } from "../../schema/agent-session-requests";
 import {
@@ -594,6 +594,27 @@ export async function respondToWorkInteraction(
 			now: p.now,
 		});
 	return response;
+}
+
+export async function hasWorkInteractionDecisionEffect(
+	db: DbQueryClient,
+	p: { orgId: string; interactionId: string },
+): Promise<boolean> {
+	const workInteractionResponses = coreTable(db, d1WorkInteractionResponses);
+	const [response] = await db
+		.select({ id: workInteractionResponses.id })
+		.from(workInteractionResponses)
+		.where(
+			and(
+				eq(workInteractionResponses.orgId, p.orgId),
+				eq(workInteractionResponses.interactionId, p.interactionId),
+				isNotNull(
+					jsonRead(db, workInteractionResponses.metadata, ["decisionEffect"]),
+				),
+			),
+		)
+		.limit(1);
+	return response !== undefined;
 }
 
 export async function listWorkInteractionResponses(

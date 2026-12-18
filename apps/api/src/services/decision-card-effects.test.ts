@@ -314,6 +314,38 @@ describe("decision card effects", () => {
 			executeDecisionCardEffect(f.context, { ...f.input, expectedVersion: 2 }),
 		).rejects.toMatchObject({ code: "CONFLICT" });
 	});
+	it("blocks replay when 100 responses precede the saved claim and 100 follow it", async () => {
+		const f = await fixture();
+		const start = Date.now();
+		let version = f.input.expectedVersion;
+		for (let index = 0; index <= 200; index++) {
+			const response = await respondToWorkInteraction(f.db, {
+				...f.input,
+				id: crypto.randomUUID(),
+				now: new Date(start + index).toISOString(),
+				expectedVersion: version,
+				resolvesRequest: false,
+				body: index === 100 ? "Decision action started" : "Review later",
+				metadata:
+					index === 100
+						? { decisionEffect: { kind: "record_adr", status: "started" } }
+						: {},
+			});
+			version = response.resolvedRequestVersion;
+		}
+		await expect(
+			executeDecisionCardEffect(f.context, {
+				...f.input,
+				expectedVersion: version,
+			}),
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			message: expect.stringMatching(/^This action already started\./),
+		});
+		expect(
+			f.sqlite.prepare("select count(*) as n from work_item_comments").get()?.n,
+		).toBe(0);
+	});
 	it("keeps a failed cross-tenant effect open with an unconfirmed receipt and forbids replay", async () => {
 		const decision = structuredClone(envelope);
 		decision.options[0]!.effect = {
