@@ -68,4 +68,33 @@ describe("provider notification maintenance", () => {
 		expect(mocks.renew).not.toHaveBeenCalled();
 		expect(mocks.queue).not.toHaveBeenCalled();
 	});
+
+	it("continues maintenance when recording a subscription failure rejects", async () => {
+		const nextRow = { ...row, id: "next-sub" };
+		const processingError = new Error("credential lookup failed");
+		mocks.due.mockResolvedValue([row, nextRow]);
+		mocks.credential.mockRejectedValueOnce(processingError);
+		mocks.failure.mockRejectedValueOnce(new Error("failure write failed"));
+
+		await expect(
+			maintainProviderEvents({} as CloudflareEnv),
+		).resolves.toMatchObject({
+			failed: 1,
+			reconciled: 1,
+			dispatched: 1,
+		});
+		expect(mocks.failure).toHaveBeenCalledWith(
+			expect.anything(),
+			row,
+			processingError,
+			expect.any(String),
+		);
+		expect(mocks.credential).toHaveBeenNthCalledWith(
+			2,
+			expect.anything(),
+			nextRow,
+		);
+		expect(mocks.prune).toHaveBeenCalledOnce();
+		expect(mocks.dispatch).toHaveBeenCalledOnce();
+	});
 });

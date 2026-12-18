@@ -7,6 +7,7 @@ import {
 	claimProviderEventSubscription,
 	updateProviderEventSubscription,
 } from "@tedix/db/queries/provider-events";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import {
 	CONVERSATION_TRIGGER_WINDOW_MS,
 	mcpEventSettings,
@@ -159,7 +160,14 @@ export async function maintainProviderEvents(
 			);
 		} catch (error) {
 			failed++;
-			await recordSubscriptionFailure(context, row, error, leaseUntil);
+			try {
+				await recordSubscriptionFailure(context, row, error, leaseUntil);
+			} catch (recordError) {
+				console.error(
+					`[provider-events] failed to record subscription failure subscription=${row.id}`,
+					{ exception: safeExceptionTopology(recordError) },
+				);
+			}
 		}
 	}
 	const pruned = await pruneProviderEvents(
