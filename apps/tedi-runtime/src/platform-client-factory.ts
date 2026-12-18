@@ -171,7 +171,7 @@ async function exchangeAccessKey(
 		return {
 			ok: false,
 			error: "DESCOPE_PROJECT_ID missing from Worker env",
-			retryable: false,
+			retryable: true,
 		};
 	}
 	const baseUrl = env.DESCOPE_BASE_URL || "https://auth.tedix.dev";
@@ -257,7 +257,7 @@ async function ensureScopedAccessKey(
 
 	if (!probe.ok && probe.retryable) {
 		console.warn(
-			`[isolate-access-key-guard] ${tediId}: access-key exchange probe failed (${probe.error}); transient failure, keeping the current key`,
+			`[isolate-access-key-guard] ${tediId}: access-key exchange probe failed (${probe.error}); keeping the current key`,
 		);
 		return { descopeAccessKey, encryptedValue };
 	}

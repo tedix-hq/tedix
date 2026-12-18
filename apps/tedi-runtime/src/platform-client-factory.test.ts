@@ -264,57 +264,42 @@ await assert.rejects(
 }
 
 {
-	// A service binding authenticates the transport, not the procedure:
-	// `tedis/rotateAccessKey` sits behind `apps:write`, delegated only by
-	// `X-Tedix-Tedi-Scopes`. Hand-rolled headers here 403 every rotation and
-	// leave a scope-stale tedi replaying its old key.
+	const tediId = "tedi-missing-project";
 	const masterKey = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)));
-	const encrypted = await encryptTediSecret(
-		masterKey,
-		"tedi-stale",
-		"stale-key",
-	);
+	const encrypted = await encryptTediSecret(masterKey, tediId, "ak-live");
 	const rotations: Request[] = [];
-	const staleEnv = {
+	const env = {
 		SECRETS_MASTER_KEY: masterKey,
 		DB: singleRowD1(async (sql) =>
 			/FROM\s+"?tedis"?/i.test(sql)
-				? { id: "tedi-stale", orgId: "org-acme" }
+				? { id: tediId, orgId: "org-acme" }
 				: { encrypted_value: encrypted },
 		),
-		// No Descope project: the key cannot be proven scoped, so it rotates.
 		API_SERVICE: {
 			fetch: async (request: Request) => {
 				rotations.push(request);
-				return Response.json({ ok: true });
+				return Response.json({ json: { ok: true } });
 			},
 		},
 	} as unknown as Cloudflare.Env;
 	const originalWarn = console.warn;
-	const originalLog = console.log;
 	console.warn = () => {};
-	console.log = () => {};
 	try {
-		await loadTediSecrets(staleEnv, "tedi-stale");
+		assert.equal(
+			(await loadTediSecrets(env, tediId)).descopeAccessKey,
+			"ak-live",
+		);
+		assert.equal(
+			(await loadTediSecrets(env, tediId)).descopeAccessKey,
+			"ak-live",
+		);
 	} finally {
 		console.warn = originalWarn;
-		console.log = originalLog;
 	}
-	assert.equal(rotations.length, 1);
-	assert.match(new URL(rotations[0]!.url).pathname, /tedis\/rotateAccessKey/);
-	for (const [name, value] of Object.entries(
-		tediRuntimeServiceBindingHeaders("tedi-stale", "apps:write", "org-acme"),
-	))
-		assert.equal(
-			rotations[0]!.headers.get(name),
-			value,
-			`access-key rotation must send ${name}: ${value}`,
-		);
-	await loadTediSecrets(staleEnv, "tedi-stale");
 	assert.equal(
 		rotations.length,
-		2,
-		"an unchanged rotated key is not cached as validated",
+		0,
+		"a missing Descope project ID must not trigger key rotation",
 	);
 }
 
@@ -451,7 +436,7 @@ await assert.rejects(
 			API_SERVICE: {
 				fetch: async (request: Request) => {
 					rotations.push(request);
-					return Response.json({ ok: true });
+					return Response.json({ json: { ok: true } });
 				},
 			},
 		} as unknown as Cloudflare.Env;
@@ -513,10 +498,9 @@ await assert.rejects(
 			const rotations: Request[] = [];
 			globalThis.fetch = async () =>
 				new Response("unauthorized", { status: 401 });
-			await loadTediSecrets(
-				await envFor("tedi-probe-401", rotations),
-				"tedi-probe-401",
-			);
+			const tediId = "tedi-probe-401";
+			const env = await envFor(tediId, rotations);
+			await loadTediSecrets(env, tediId);
 			assert.equal(
 				rotations.length,
 				1,
@@ -525,6 +509,21 @@ await assert.rejects(
 			assert.match(
 				new URL(rotations[0]!.url).pathname,
 				/tedis\/rotateAccessKey/,
+			);
+			for (const [name, value] of Object.entries(
+				tediRuntimeServiceBindingHeaders(tediId, "apps:write", "org-acme"),
+			)) {
+				assert.equal(
+					rotations[0]!.headers.get(name),
+					value,
+					`access-key rotation must send ${name}: ${value}`,
+				);
+			}
+			await loadTediSecrets(env, tediId);
+			assert.equal(
+				rotations.length,
+				2,
+				"an unchanged rotated key is not cached as validated",
 			);
 		}
 		{
