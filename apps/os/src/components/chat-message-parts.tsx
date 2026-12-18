@@ -550,7 +550,7 @@ export function SendFailureBanner({
 			message={message}
 			category={chatErrorCategory(error)}
 			referenceId={chatErrorReference(error)}
-			onRetry={() => onRetry?.()}
+			onRetry={!outcomeUnknown || draftHeld ? onRetry : undefined}
 			retrying={retrying}
 		/>
 	);

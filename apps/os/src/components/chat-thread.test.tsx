@@ -1,7 +1,9 @@
+import { renderToStaticMarkup } from "react-dom/server";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import { describe, expect, it } from "vite-plus/test";
 import { approvalsFromRunSet } from "./chat-approval-card";
 import { contextUsedItems } from "./chat-context-used";
+import { SendFailureBanner } from "./chat-message-parts";
 import { nextIdempotencyKey } from "./chat-transcript";
 import {
 	isBlockingApprovalCard,
@@ -10,6 +12,51 @@ import {
 
 const ORG_ID = "33333333-3333-4333-8333-333333333333";
 const RUN_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+
+describe("SendFailureBanner", () => {
+	it.each([
+		{
+			outcomeUnknown: true,
+			draftHeld: false,
+			hasHandler: true,
+			showsRetry: false,
+		},
+		{
+			outcomeUnknown: true,
+			draftHeld: true,
+			hasHandler: true,
+			showsRetry: true,
+		},
+		{
+			outcomeUnknown: false,
+			draftHeld: false,
+			hasHandler: true,
+			showsRetry: true,
+		},
+		{
+			outcomeUnknown: false,
+			draftHeld: false,
+			hasHandler: false,
+			showsRetry: false,
+		},
+	])(
+		"shows Retry=$showsRetry when outcomeUnknown=$outcomeUnknown, draftHeld=$draftHeld, hasHandler=$hasHandler",
+		({ outcomeUnknown, draftHeld, hasHandler, showsRetry }) => {
+			const banner = document.createElement("div");
+			banner.innerHTML = renderToStaticMarkup(
+				<SendFailureBanner
+					outcomeUnknown={outcomeUnknown}
+					draftHeld={draftHeld}
+					onRetry={hasHandler ? () => {} : undefined}
+				/>,
+			);
+			const buttons = Array.from(banner.querySelectorAll("button"));
+			expect(
+				buttons.some((button) => button.textContent?.trim() === "Retry"),
+			).toBe(showsRetry);
+		},
+	);
+});
 
 describe("contextUsedItems", () => {
 	it("allows only attributable run context and excludes secret-shaped metadata", () => {
