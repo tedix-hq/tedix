@@ -6,7 +6,7 @@ import { workspaceOnlyOpenableBy } from "@tedix/api-contract/utils/os-collaborat
 
 import { coreDb } from "@tedix/db/core-store/scope";
 import { listPrivateFactsOfTedis } from "@tedix/db/queries/memory-graph/fact-search";
-import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborators";
+import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborators/permission-graph";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { listPersonalTediIdsOwnedBy } from "@tedix/db/queries/tedi-reads";

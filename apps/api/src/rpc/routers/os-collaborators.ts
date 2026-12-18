@@ -1,10 +1,8 @@
 import { implement } from "@orpc/server";
 import { osCollaboratorsContract } from "@tedix/api-contract/contracts/os-collaborators";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
-import {
-	dismissOsSharedWorkspace,
-	searchOrganizationPeople,
-} from "@tedix/db/queries/os-collaborators";
+import { searchOrganizationPeople } from "@tedix/db/queries/os-collaborators/people";
+import { dismissOsSharedWorkspace } from "@tedix/db/queries/os-collaborators/shared-workspaces";
 import {
 	getLatestOsWorkspaceEventCursor,
 	listOsWorkspaceEventsAfter,

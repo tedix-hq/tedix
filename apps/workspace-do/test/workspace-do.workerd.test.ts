@@ -1,4 +1,4 @@
-import { grantOsWorkspaceAccess } from "@tedix/db/queries/os-collaborators";
+import { grantOsWorkspaceAccess } from "@tedix/db/queries/os-collaborators/access-grants";
 import { tenantStoreName } from "@tedix/db/tenant-store/router";
 import type { TurnFacet } from "../src/workspace-turn-facet";
 import {

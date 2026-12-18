@@ -1,6 +1,6 @@
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { listConnectionProviderNames } from "@tedix/db/queries/connection-providers";
-import { listOsWorkspaceOrganizationMemberRoles } from "@tedix/db/queries/os-collaborators";
+import { listOsWorkspaceOrganizationMemberRoles } from "@tedix/db/queries/os-collaborators/people";
 import { listOsShareLinks } from "@tedix/db/queries/os-shares";
 import {
 	countActiveOsShareSessions,

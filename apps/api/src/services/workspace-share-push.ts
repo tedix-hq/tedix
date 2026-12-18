@@ -9,7 +9,7 @@ import {
 	WebPushPreferencesSchema,
 	workspaceMuteState,
 } from "@tedix/api-contract/schemas/web-push";
-import { listTedixPersonMemberships } from "@tedix/db/queries/os-collaborators";
+import { listTedixPersonMemberships } from "@tedix/db/queries/os-collaborators/people";
 import { listPushConfigs } from "@tedix/db/queries/web-push";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { BaseContext } from "../rpc/context";

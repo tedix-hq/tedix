@@ -14,23 +14,29 @@ import {
 	planKeptUserEdges,
 	type RoleChange,
 } from "@tedix/api-contract/utils/os-collaborator-graph";
+import { getOsWorkspaceForCollaboration } from "@tedix/db/queries/os-collaborators/permission-graph";
+import {
+	findTedixPersonByEmail,
+	findWorkspaceTedi,
+	listTedixPeople,
+	type TedixPersonResult,
+} from "@tedix/db/queries/os-collaborators/people";
+import {
+	grantOsWorkspaceAccess,
+	type OsWorkspaceEdgeInput,
+	severOsWorkspaceUserAccess,
+} from "@tedix/db/queries/os-collaborators/access-grants";
 import {
 	addOsWorkspaceShareKey,
 	createOrReuseOsWorkspaceDefaultShareLink,
 	createOsWorkspaceShareLink,
-	dismissOsSharedWorkspace,
-	findTedixPersonByEmail,
-	findWorkspaceTedi,
-	getOsWorkspaceForCollaboration,
-	grantOsWorkspaceAccess,
-	listOsSharedWorkspacesForUser,
-	listTedixPeople,
-	type OsWorkspaceEdgeInput,
-	recordOsWorkspaceShareNotice,
 	revokeOsWorkspaceShareLink,
-	severOsWorkspaceUserAccess,
-	type TedixPersonResult,
-} from "@tedix/db/queries/os-collaborators";
+} from "@tedix/db/queries/os-collaborators/share-links";
+import {
+	dismissOsSharedWorkspace,
+	listOsSharedWorkspacesForUser,
+	recordOsWorkspaceShareNotice,
+} from "@tedix/db/queries/os-collaborators/shared-workspaces";
 import { loadWorkspaceAccess } from "@tedix/db/queries/os-workspace-access";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { OsWorkspaceRow } from "@tedix/db/schema/os-workspaces";

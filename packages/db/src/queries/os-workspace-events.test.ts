@@ -12,10 +12,8 @@ import {
 	createOsGadgetExecution,
 	settleOsGadgetExecutionFromRun,
 } from "./os-workspaces/executions";
-import {
-	grantOsWorkspaceAccess,
-	updateOsWorkspaceShareLink,
-} from "./os-collaborators";
+import { grantOsWorkspaceAccess } from "./os-collaborators/access-grants";
+import { updateOsWorkspaceShareLink } from "./os-collaborators/share-links";
 
 const EVENTS_DDL = `
 	CREATE TABLE os_workspace_events (

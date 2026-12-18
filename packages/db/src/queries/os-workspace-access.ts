@@ -15,9 +15,9 @@ import { anyIds } from "../core-store/dialect";
 import {
 	getOsWorkspaceForCollaboration,
 	loadOsWorkspacePermissionRows,
-	listOsWorkspaceOrganizationMemberRoles,
 	type OsWorkspacePermissionRows,
-} from "./os-collaborators";
+} from "./os-collaborators/permission-graph";
+import { listOsWorkspaceOrganizationMemberRoles } from "./os-collaborators/people";
 import { getMemberAccessByUserId } from "./member-reads";
 import { readAuthContextCacheVersion } from "./auth-context-cache";
 import {

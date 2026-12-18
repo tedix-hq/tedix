@@ -1,4 +1,4 @@
-import { findTedixPersonByEmail } from "@tedix/db/queries/os-collaborators";
+import { findTedixPersonByEmail } from "@tedix/db/queries/os-collaborators/people";
 import {
 	addOsShareLinkInvitee,
 	listOsShareEmailOpens,

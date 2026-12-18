@@ -39,16 +39,20 @@ import {
 	setOsShareSkillReadGrants,
 	updateOsShareLinkSettings,
 } from "./os-shares";
+import { loadOsWorkspacePermissionRows } from "./os-collaborators/permission-graph";
+import {
+	listTedixPeople,
+	listOsWorkspaceOrganizationMemberRoles,
+} from "./os-collaborators/people";
+import {
+	grantOsWorkspaceAccess,
+	severOsWorkspaceUserAccess,
+} from "./os-collaborators/access-grants";
 import {
 	createOrReuseOsWorkspaceDefaultShareLink,
 	getActiveOsWorkspaceShareLinkByKeyHash,
-	grantOsWorkspaceAccess,
-	listTedixPeople,
-	listOsWorkspaceOrganizationMemberRoles,
-	loadOsWorkspacePermissionRows,
 	revokeOsWorkspaceShareLink,
-	severOsWorkspaceUserAccess,
-} from "./os-collaborators";
+} from "./os-collaborators/share-links";
 import { getLatestOsWorkspaceEventCursor } from "./os-workspace-events";
 
 const at = "2026-11-20T12:00:00.000Z";

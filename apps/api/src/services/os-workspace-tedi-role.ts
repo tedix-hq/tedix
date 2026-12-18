@@ -1,8 +1,6 @@
 import { coreQueryDb } from "@tedix/db/core-store/scope";
-import {
-	grantOsWorkspaceAccess,
-	loadOsWorkspacePermissionRows,
-} from "@tedix/db/queries/os-collaborators";
+import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborators/permission-graph";
+import { grantOsWorkspaceAccess } from "@tedix/db/queries/os-collaborators/access-grants";
 import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access";
 import { listOsWorkspaceIdsLinkingSkill } from "@tedix/db/queries/os-workspaces/resources";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";

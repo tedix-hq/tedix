@@ -4,7 +4,7 @@ import { coreDb, coreQueryDb } from "@tedix/db/core-store/scope";
 import { withWorkspaceCoreStore } from "./core-store";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { getOrganizationAgentDefaults } from "@tedix/db/queries/organizations";
-import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborators";
+import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborators/permission-graph";
 import { guestMayUseMemory } from "./guest-memory";
 import { workspaceOnlyOpenableBy } from "@tedix/api-contract/utils/os-collaborator-graph";
 import { getTediById } from "@tedix/db/queries/tedi-reads";

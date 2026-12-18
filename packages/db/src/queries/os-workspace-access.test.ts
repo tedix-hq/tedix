@@ -15,11 +15,11 @@ import { osWorkspaceResources, osWorkspaces } from "../schema/os-workspaces";
 import { tedis } from "../schema/tedis";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
+import { searchOrganizationPeople } from "./os-collaborators/people";
 import {
 	grantOsWorkspaceAccess,
-	searchOrganizationPeople,
 	severOsWorkspaceUserAccess,
-} from "./os-collaborators";
+} from "./os-collaborators/access-grants";
 import {
 	readWorkspaceRuntimeRole,
 	readWorkspaceSessionRole,

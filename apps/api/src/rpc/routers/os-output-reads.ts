@@ -23,7 +23,7 @@ import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
 import { listOsShareSessionPeople } from "@tedix/db/queries/os-share-guests";
-import { listTedixPeople } from "@tedix/db/queries/os-collaborators";
+import { listTedixPeople } from "@tedix/db/queries/os-collaborators/people";
 import { SHARE_SESSION_PRINCIPAL_KIND } from "../../lib/os-share-app-scope";
 import { resolveOsWorkspaceViewer } from "../../services/os-workspace-visibility";
 import { queryDb, resolveCreator } from "./workspace-request-context";

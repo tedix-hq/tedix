@@ -68,7 +68,7 @@ import {
 	getOsWorkspace,
 	isOsWorkspaceVisibleTo,
 } from "@tedix/db/queries/os-workspaces/workspaces";
-import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborators";
+import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborators/permission-graph";
 import { workspaceOnlyOpenableBy } from "@tedix/api-contract/utils/os-collaborator-graph";
 import { getWorkspacePresenceIdentity } from "../../services/workspace-collaborator-open";
 import { ensureWorkspaceTediRole } from "../../services/os-workspace-tedi-role";

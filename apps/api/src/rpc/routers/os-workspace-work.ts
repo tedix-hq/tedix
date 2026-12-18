@@ -10,7 +10,7 @@ import { workspaceOnlyOpenableBy } from "@tedix/api-contract/utils/os-collaborat
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { getMemberAccessByUserId } from "@tedix/db/queries/member-reads";
 import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access";
-import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborators";
+import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborators/permission-graph";
 import {
 	getOsWorkspaceProject,
 	listOsWorkspaceLinkedWorkProjects,

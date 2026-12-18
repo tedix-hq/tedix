@@ -1,5 +1,5 @@
 import { coreQueryDb } from "@tedix/db/core-store/scope";
-import { getOsWorkspaceForCollaboration } from "@tedix/db/queries/os-collaborators";
+import { getOsWorkspaceForCollaboration } from "@tedix/db/queries/os-collaborators/permission-graph";
 import { getOsCollaborationProposal } from "@tedix/db/queries/os-workspaces/collaboration";
 import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
 import { z } from "zod";

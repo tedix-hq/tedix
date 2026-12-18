@@ -8,7 +8,7 @@ import {
 import {
 	grantOsWorkspaceAccess,
 	severOsWorkspaceUserAccess,
-} from "@tedix/db/queries/os-collaborators";
+} from "@tedix/db/queries/os-collaborators/access-grants";
 import {
 	createOsWorkspace,
 	getOsWorkspace,

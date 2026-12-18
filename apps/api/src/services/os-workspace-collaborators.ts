@@ -7,8 +7,8 @@ import { diffRoles } from "@tedix/api-contract/utils/os-collaborator-graph";
 import {
 	severOsWorkspaceUserAccess,
 	updateOsWorkspaceDirectGrantRole,
-	updateOsWorkspaceShareLink,
-} from "@tedix/db/queries/os-collaborators";
+} from "@tedix/db/queries/os-collaborators/access-grants";
+import { updateOsWorkspaceShareLink } from "@tedix/db/queries/os-collaborators/share-links";
 import { loadWorkspaceAccess } from "@tedix/db/queries/os-workspace-access";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import { cutWorkspaceAppSessions } from "./os-app-session-revocation";

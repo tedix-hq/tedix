@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../rpc/context";
 import { notifyWorkspaceShared } from "./workspace-share-push";
 
-vi.mock("@tedix/db/queries/os-collaborators", () => ({
+vi.mock("@tedix/db/queries/os-collaborators/people", () => ({
 	listTedixPersonMemberships: async () => [
 		{ organizationId: "org-a", userId: "person-a" },
 	],

@@ -2,12 +2,10 @@ import {
 	operationsForRole,
 	type OsWorkspaceCapability,
 } from "@tedix/api-contract/schemas/os-collaborators";
-import {
-	getActiveOsWorkspaceShareLinkByKeyHash,
-	grantOsWorkspaceAccess,
-	listTedixPeople,
-	recordOsWorkspaceCollaboratorOpen,
-} from "@tedix/db/queries/os-collaborators";
+import { listTedixPeople } from "@tedix/db/queries/os-collaborators/people";
+import { grantOsWorkspaceAccess } from "@tedix/db/queries/os-collaborators/access-grants";
+import { getActiveOsWorkspaceShareLinkByKeyHash } from "@tedix/db/queries/os-collaborators/share-links";
+import { recordOsWorkspaceCollaboratorOpen } from "@tedix/db/queries/os-collaborators/shared-workspaces";
 import { getOrganizationProfile } from "@tedix/db/queries/organizations";
 import { loadWorkspaceAccess } from "@tedix/db/queries/os-workspace-access";
 import {

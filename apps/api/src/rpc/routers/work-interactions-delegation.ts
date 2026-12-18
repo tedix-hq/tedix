@@ -6,7 +6,7 @@ import {
 } from "@tedix/api-contract/utils/card-secrets";
 import { WorkspaceWorkInboxInputSchema } from "@tedix/api-contract/schemas/workspace-work-inbox";
 import { workspaceOnlyOpenableBy } from "@tedix/api-contract/utils/os-collaborator-graph";
-import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborators";
+import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborators/permission-graph";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { resolveDecisionSteward } from "@tedix/db/queries/work-items/stewardship";
