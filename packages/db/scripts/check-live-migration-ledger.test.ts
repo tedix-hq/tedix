@@ -138,6 +138,22 @@ describe("live D1 migration ledger", () => {
 		expect(delays).toEqual([1_000, 2_000]);
 	});
 
+	it("retries transient fetch failures and gives up after the bound", () => {
+		let calls = 0;
+		const delays: number[] = [];
+		expect(() =>
+			withD1LedgerReadRetry(
+				() => {
+					calls++;
+					throw new Error("cf d1 query failed: Error: fetch failed");
+				},
+				{ wait: (delayMs) => delays.push(delayMs) },
+			),
+		).toThrow("fetch failed");
+		expect(calls).toBe(4);
+		expect(delays).toEqual([1_000, 2_000, 4_000]);
+	});
+
 	it("does not retry non-transient ledger failures", () => {
 		let calls = 0;
 		expect(() =>

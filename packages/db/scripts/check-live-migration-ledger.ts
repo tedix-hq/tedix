@@ -23,6 +23,9 @@ const DB_ROOT = path.resolve(
 );
 const MANIFEST_PATH = path.join(DB_ROOT, "migration-integrity.json");
 const D1_CPU_RESET_CODE = /\bcode"?\s*:\s*7429\b/i;
+// Read-only callers only: a write must never be replayed after a lost response.
+const TRANSIENT_NETWORK_ERROR =
+	/\bfetch failed\b|\bsocket hang up\b|\b(?:ECONNRESET|ECONNREFUSED|ETIMEDOUT|EPIPE|EAI_AGAIN|UND_ERR_[A-Z_]+)\b/;
 const D1_LEDGER_READ_ATTEMPTS = 4;
 
 function waitSynchronously(delayMs: number): void {
@@ -43,12 +46,17 @@ export function withD1LedgerReadRetry<T>(
 			return operation();
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
-			if (!D1_CPU_RESET_CODE.test(message) || attempt === attempts) {
+			const reason = D1_CPU_RESET_CODE.test(message)
+				? "D1 reset migration ledger read with code 7429"
+				: TRANSIENT_NETWORK_ERROR.test(message)
+					? "D1 migration ledger read hit a transient network error"
+					: undefined;
+			if (!reason || attempt === attempts) {
 				throw error;
 			}
 			const delayMs = 1_000 * 2 ** (attempt - 1);
 			console.warn(
-				`D1 reset migration ledger read with code 7429; retrying in ${delayMs}ms (attempt ${attempt + 1}/${attempts})`,
+				`${reason}; retrying in ${delayMs}ms (attempt ${attempt + 1}/${attempts})`,
 			);
 			wait(delayMs);
 		}
