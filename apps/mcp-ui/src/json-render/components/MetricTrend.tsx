@@ -92,7 +92,7 @@ export function MetricTrendComponent({
 						<span
 							className={`font-medium tabular-nums ${directionText[direction ?? "flat"]}`}
 						>
-							{directionSymbol[direction ?? "flat"]}
+							{!/^[+−-]/u.test(trend) && directionSymbol[direction ?? "flat"]}
 							{trend}
 						</span>
 					)}

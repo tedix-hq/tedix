@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vite-plus/test";
 
 const host = vi.hoisted(() => ({
@@ -41,6 +42,34 @@ vi.mock("../lib/widget-host-hooks", () => ({
 	useWidgetViewState: () => [host.state, host.persist],
 }));
 import { TedixRenderer } from "./TedixRenderer";
+
+it.each([
+	["-5%", "down", "-5%"],
+	["+3", "up", "+3"],
+	["−5%", "down", "−5%"],
+	["5%", "down", "-5%"],
+])(
+	"renders MetricTrend %s with direction %s as %s",
+	(trend, direction, expected) => {
+		const node = document.createElement("div");
+		node.innerHTML = renderToStaticMarkup(
+			<TedixRenderer
+				spec={{
+					root: "metric",
+					elements: {
+						metric: {
+							type: "MetricTrend",
+							props: { label: "Sales", value: 100, trend, direction },
+						},
+					},
+				}}
+			/>,
+		);
+		expect(
+			node.querySelector("span.font-medium.tabular-nums")?.textContent,
+		).toBe(expected);
+	},
+);
 
 it("shows a rejected action, skips persistence, then clears the error after a successful retry", async () => {
 	(
