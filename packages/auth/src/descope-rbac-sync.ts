@@ -78,7 +78,14 @@ export function readDescopeRolePermissionNames(role: {
 	permissionNames?: string[] | null;
 	permissionsNames?: string[] | null;
 }): string[] {
-	return role.permissionNames ?? role.permissionsNames ?? [];
+	// Union both spellings: `??` would let an empty `permissionNames` hide a
+	// filled `permissionsNames`.
+	return [
+		...new Set([
+			...(role.permissionNames ?? []),
+			...(role.permissionsNames ?? []),
+		]),
+	].sort();
 }
 
 export interface DescopeRbacSnapshot {

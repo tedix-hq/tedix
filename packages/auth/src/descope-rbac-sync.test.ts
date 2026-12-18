@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
-import { planRoleSync } from "./descope-rbac-sync";
+import {
+	planRoleSync,
+	readDescopeRolePermissionNames,
+} from "./descope-rbac-sync";
 import { ROLE_PERMISSION_GRANTS } from "./rbac";
 
 describe("planRoleSync", () => {
@@ -45,16 +48,20 @@ describe("planRoleSync", () => {
  * module's contract promises survives untouched.
  */
 describe("readDescopeRolePermissionNames", () => {
-	it("does not manufacture console-only grants from an incomplete snapshot", () => {
-		// Same role, snapshotted the way the script used to: `permissionNames`
-		// only, so the alias is invisible and the snapshot reads empty.
-		const ops = planRoleSync([{ name: "admin", permissionNames: [] }], {
-			admin: ["apps:read", "team:manage"],
+	it("keeps alias grants when permissionNames is empty", () => {
+		const permissionNames = readDescopeRolePermissionNames({
+			permissionNames: [],
+			permissionsNames: ["console:only"],
+		});
+		expect(permissionNames).toEqual(["console:only"]);
+		const ops = planRoleSync([{ name: "admin", permissionNames }], {
+			admin: ["apps:read"],
 		});
 		const op = ops.find((o) => o.name === "admin");
-		expect(op?.kind).toBe("update-role-permissions");
-		if (op?.kind === "update-role-permissions") {
-			expect(op.permissionNames).not.toContain("console:only");
+		if (op?.kind !== "update-role-permissions") {
+			throw new Error("expected grant op");
 		}
+		expect(op.permissionNames).toContain("console:only");
+		expect(op.permissionNames).toContain("apps:read");
 	});
 });
