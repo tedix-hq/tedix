@@ -5,11 +5,14 @@ import {
 	resolveMcpToolRequiredScopes,
 } from "@tedix/mcp-shared/auth/tool-scopes";
 import { isUntrustedTransport } from "@tedix/mcp-shared/content-sanitize";
+import { createMcpLogger } from "../log";
 import { gateDecisionMetadata } from "./gate-decision";
 import type { RpcToolResult, ToolExecutionContext } from "./handler";
 import { readToolConfigExtension } from "./tool-config-extensions";
 import { findSecretValuePattern } from "./utils/secret-egress-scan";
 import { readWorkflowReturnedReferences } from "./workflow-returned-references";
+
+const log = createMcpLogger("mcp.secret_egress");
 
 type SecretEgressContext = Pick<
 	ToolExecutionContext<ToolConfig>,
@@ -74,8 +77,12 @@ export async function checkSecretEgress(
 					organizationId,
 				})
 			).mode;
-		} catch {
-			// A policy read cannot safely weaken the default block.
+		} catch (error) {
+			log.warn("Could not read secret egress policy; blocking tool call", {
+				event: "secret_egress.policy_read_failed",
+				organizationId,
+				error,
+			});
 		}
 	}
 	ctx.secretEgressDecision = {

@@ -18,11 +18,10 @@ it("renders a successful result without data as null text", () => {
 describe("public-egress secret scanning", () => {
 	const context = (mode: "block" | "warn") => {
 		const catalogTransport = vi.fn(async () => ({ results: [] }));
+		const resolveSecretEgressPolicy = vi.fn(async () => ({ mode }));
 		const ctx = {
 			apiClient: {
-				mcpGovernance: {
-					resolveSecretEgressPolicy: vi.fn(async () => ({ mode })),
-				},
+				mcpGovernance: { resolveSecretEgressPolicy },
 			},
 			publicEgress: true,
 			appId: "app",
@@ -40,7 +39,7 @@ describe("public-egress secret scanning", () => {
 			toolId: "create_public_ticket",
 			requestId: "request",
 		} as unknown as ToolExecutionContext<ToolConfig>;
-		return { catalogTransport, ctx };
+		return { catalogTransport, ctx, resolveSecretEgressPolicy };
 	};
 
 	it("blocks a nested token and names only the matched pattern", async () => {
@@ -65,6 +64,38 @@ describe("public-egress secret scanning", () => {
 			secretPattern: "GitHub token",
 		});
 		expect(catalogTransport).not.toHaveBeenCalled();
+	});
+
+	it("logs one warning and blocks the call when the policy read fails", async () => {
+		const { catalogTransport, ctx, resolveSecretEgressPolicy } =
+			context("warn");
+		resolveSecretEgressPolicy.mockRejectedValueOnce(
+			new Error("Policy unavailable"),
+		);
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const token = ["ghp", "0123456789abcdefghij0123"].join("_");
+		try {
+			const result = await new ToolHandler().execute({ body: token }, ctx);
+
+			expect(result).toMatchObject({
+				status: 403,
+				data: { code: "SECRET_EGRESS_DENIED" },
+			});
+			expect(catalogTransport).not.toHaveBeenCalled();
+			expect(warn).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({
+					event: "secret_egress.policy_read_failed",
+					organizationId: "org",
+					exception: expect.objectContaining({
+						type: "Error",
+						message: "Policy unavailable",
+					}),
+				}),
+			);
+			expect(JSON.stringify(warn.mock.calls)).not.toContain(token);
+		} finally {
+			warn.mockRestore();
+		}
 	});
 
 	it("scans a third-party transport even when the tool is not flagged publicEgress", async () => {
