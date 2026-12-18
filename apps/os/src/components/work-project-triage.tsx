@@ -21,12 +21,12 @@ export function WorkProjectTriage({
 	const client = useQueryClient();
 	const [open, setOpen] = useState(false);
 	const current = WorkTriageGrantSchema.safeParse(grant);
-	const enabled = current.success && current.data.tediId === leadTediId;
+	const hasGrant = current.success;
 	const save = useMutation({
 		mutationFn: () =>
 			osApi.projects.update({
 				id: projectId,
-				workTriage: enabled
+				workTriage: hasGrant
 					? null
 					: { version: 1, tediId: leadTediId, executors: ["any-local"] },
 			}),
@@ -36,7 +36,7 @@ export function WorkProjectTriage({
 		},
 	});
 	if (authority.data?.authority.role !== "owner") return null;
-	const label = enabled ? "Revoke triage permission" : "Allow lead to triage";
+	const label = hasGrant ? "Revoke triage permission" : "Allow lead to triage";
 	return (
 		<section
 			aria-label="Automatic triage"
@@ -46,8 +46,10 @@ export function WorkProjectTriage({
 				Automatic triage
 			</Text>
 			<Text as="p" role="body" tone="secondary" className="m-0">
-				{enabled
-					? "The project lead can triage routine proposals."
+				{hasGrant
+					? current.data.tediId === leadTediId
+						? "The project lead can triage routine proposals."
+						: "Another agent still holds this project’s triage permission."
 					: "The project lead needs permission to triage routine proposals."}
 			</Text>
 			<Button type="button" variant="outline" onClick={() => setOpen(true)}>
@@ -58,8 +60,8 @@ export function WorkProjectTriage({
 				onOpenChange={setOpen}
 				title={label}
 				description={
-					enabled
-						? "The lead will lose this project's delegated triage permission."
+					hasGrant
+						? "This will remove the current holder’s permission to triage routine proposals for this project."
 						: "The lead can file and accept routine proposals for this project, send them to an eligible local runner, and close confirmed duplicates. Existing ownership and sensitive proposals remain protected."
 				}
 				confirmLabel={label}
