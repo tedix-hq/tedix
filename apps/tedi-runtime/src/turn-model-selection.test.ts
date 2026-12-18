@@ -49,6 +49,7 @@ import {
 	selectJudgeModelForTurn as configured_selectJudgeModelForTurn,
 } from "./turn-model-selection";
 import type { AzureChatEnv } from "./llm";
+import { resolveModelRoute } from "./model-route";
 
 const azureEnv: AzureChatEnv = {
 	AZURE_OPENAI_API_VERSION: "test",
@@ -59,6 +60,15 @@ const azureEnv: AzureChatEnv = {
 	CF_AI_GATEWAY_TOKEN: "test-token",
 	TEDI_JUDGE_MODEL_REF: "azure-openai/gpt-5.6-terra",
 };
+
+for (const key of ["AI_GATEWAY_ACCOUNT_ID", "AI_GATEWAY_LLM_ID"] as const) {
+	for (const value of [undefined, "", " \t"]) {
+		assert.throws(
+			() => resolveModelRoute({ ...azureEnv, [key]: value }, "cloudflare/auto"),
+			{ name: "CloudflareAutoConfigurationError", message: new RegExp(key) },
+		);
+	}
+}
 
 const selected = selectJudgeModelForTurn(azureEnv);
 assert.deepEqual(

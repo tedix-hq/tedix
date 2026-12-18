@@ -74,6 +74,15 @@ export type ResolvedModelRoute = (
 	ownKey?: boolean;
 };
 
+class CloudflareAutoConfigurationError extends Error {
+	constructor() {
+		super(
+			"cloudflare/auto requires AI_GATEWAY_ACCOUNT_ID and AI_GATEWAY_LLM_ID",
+		);
+		this.name = "CloudflareAutoConfigurationError";
+	}
+}
+
 /**
  * Resolve platform wiring once for either a primary or a fallback selection.
  * A model on the organization's own gateway needs the organization's catalog,
@@ -146,8 +155,9 @@ export function resolveModelRoute(
 		};
 	}
 	if (modelRef === "cloudflare/auto") {
-		const account = environment.AI_GATEWAY_ACCOUNT_ID?.trim() ?? "";
-		const gateway = environment.AI_GATEWAY_LLM_ID?.trim() ?? "";
+		const account = environment.AI_GATEWAY_ACCOUNT_ID?.trim();
+		const gateway = environment.AI_GATEWAY_LLM_ID?.trim();
+		if (!account || !gateway) throw new CloudflareAutoConfigurationError();
 		return {
 			apiType: "cloudflare-auto",
 			baseUrl: `https://gateway.ai.cloudflare.com/v1/${encodeURIComponent(account)}/${encodeURIComponent(gateway)}/compat`,
