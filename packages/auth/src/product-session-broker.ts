@@ -359,6 +359,16 @@ export function continueProductSessionBroker(input: {
 	});
 }
 
+// The broker's error code is copied onto the product login page, so only
+// known codes pass through; a crafted callback cannot inject display text.
+const BROKER_CALLBACK_ERRORS = new Set([
+	"access_denied",
+	"login_required",
+	"reauth_required",
+	"session_unavailable",
+	"invalid_request",
+]);
+
 function callbackFailure(
 	correlationCookie: string,
 	productCookie: string | null,
@@ -442,7 +452,7 @@ export async function finishProductSessionBroker(
 			input.correlationCookie,
 			failedSessionCookie,
 			correlation,
-			brokerError,
+			BROKER_CALLBACK_ERRORS.has(brokerError) ? brokerError : "invalid_request",
 			input.failureRedirectPath,
 			url.origin,
 		);

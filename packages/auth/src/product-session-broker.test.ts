@@ -156,6 +156,30 @@ describe("product session broker handoff", () => {
 		expect(response.headers.get("cache-control")).toBe("no-store");
 	});
 
+	it("passes known broker error codes and replaces any other text", async () => {
+		const finish = async (error: string) => {
+			const started = await start("resume_session");
+			const correlation = started.headers.getSetCookie()[0]!.split(";")[0]!;
+			const response = await finishProductSessionBroker({
+				broker: broker(),
+				correlationCookie: CORRELATION_COOKIE,
+				productCookie: PRODUCT_COOKIE,
+				request: new Request(
+					`https://tedix.os.tedix.dev/auth/session-broker/callback?intent=${INTENT}&error=${encodeURIComponent(error)}`,
+					{ headers: { Cookie: correlation } },
+				),
+				surface: "os",
+			});
+			return response.headers.get("location");
+		};
+		expect(await finish("reauth_required")).toBe(
+			"/login?error=reauth_required",
+		);
+		expect(await finish("Your account is locked, call +1 555 0100")).toBe(
+			"/login?error=invalid_request",
+		);
+	});
+
 	it("rejects a callback without the matching correlation before RPC", async () => {
 		let exchanged = false;
 		const response = await finishProductSessionBroker({
