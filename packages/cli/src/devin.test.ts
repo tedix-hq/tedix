@@ -13,8 +13,15 @@ import { join } from "node:path";
 import { devinCliCommand, devinPermissionProfile } from "./devin-config";
 import { withTaskBudget, type LaneLimitState } from "./lane-limits";
 import { runSessionProcess } from "./session-run";
+import { devinContextOutput } from "./hooks/devin-event";
 import { devinPermissionBlock } from "./hooks/devin-permission";
 import { devinDeclaredSuccess } from "./lane-run-devin";
+
+test("Devin passes through hook output that is not a JSON object", () => {
+	for (const line of ["null", "plain text", " [ 1 ] ", ' "text" ', " 42 "]) {
+		expect(devinContextOutput(line, "s")).toBe(line);
+	}
+});
 
 test("Devin success requires a Work result envelope", () => {
 	expect(

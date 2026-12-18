@@ -37,7 +37,14 @@ export function skipInheritedDevinHook(args: string[], env: NodeJS.ProcessEnv) {
 
 /** Devin exposes its id in hook stdin, not in the agent's shell environment. */
 export function devinContextOutput(line: string, session: string) {
-	const output = JSON.parse(line);
+	let output: unknown;
+	try {
+		output = JSON.parse(line);
+	} catch {
+		return line;
+	}
+	if (!isObject(output)) return line;
+
 	if (
 		isObject(output.hookSpecificOutput) &&
 		typeof output.hookSpecificOutput.additionalContext === "string"
