@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../rpc/orpc";
+import { previewWorkEvidence } from "./work-evidence-read";
 import {
 	normalizeSubmittedEvidence,
 	resolveWorkEvidenceReference,
-	previewWorkEvidence,
 } from "./work-evidence-resolution";
 import type { WorkEvidence } from "@tedix/db/schema/work-items";
 

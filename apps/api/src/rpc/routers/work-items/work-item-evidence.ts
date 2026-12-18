@@ -20,10 +20,10 @@ import { assertWorkItemAccess, resolveWorkItemId } from "./access-guards";
 import { rethrowWorkItemWriteError } from "./work-item-errors";
 import { factoryOs, cliLedgerOs } from "./work-authorization";
 import {
-	normalizeSubmittedEvidence,
 	previewWorkEvidence,
 	resolveWorkEvidenceRow,
-} from "../../../services/work-evidence-resolution";
+} from "../../../services/work-evidence-read";
+import { normalizeSubmittedEvidence } from "../../../services/work-evidence-resolution";
 import { AGENT_RUN_SOURCE } from "@tedix/db/queries/work-items/agent-runs";
 import {
 	AGENT_RUN_SCREENSHOT_CLAIM,

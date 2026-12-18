@@ -15,7 +15,7 @@ import {
 } from "@tedix/db/queries/work-items/comments";
 import { listWorkItemEvidence } from "@tedix/db/queries/work-items/evidence";
 import { listWorkItemRelations } from "@tedix/db/queries/work-items/relations";
-import { resolveWorkEvidenceRow } from "../../../services/work-evidence-resolution";
+import { resolveWorkEvidenceRow } from "../../../services/work-evidence-read";
 import {
 	canShowEscalatedReviewDecision,
 	canShowHistoricalCheckRequest,
