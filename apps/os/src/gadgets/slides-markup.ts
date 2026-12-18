@@ -9,7 +9,7 @@ import {
 import { ELEMENT_NAMES } from "./slides-context";
 import { NEW_SLIDE_LAYOUTS } from "./slides-engine";
 import { SLIDES_CSS } from "./slides-style";
-import { EXPORTS } from "./slides-sync";
+import { EXPORTS } from "./slides-export";
 
 /** Stylesheet for the editor shell, added to the page when it mounts. */
 export const SLIDES_STYLE_TEXT =

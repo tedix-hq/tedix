@@ -6,7 +6,7 @@ import {
 import { DECK_LOGO } from "./slides-inspector";
 import type { SlidesContext } from "./slides-context";
 import { newSlideElement } from "./slides-engine";
-import { reason } from "./slides-sync";
+import { reason } from "./slides-errors";
 
 /**
  * Images on the slide: uploads, drops and pastes are stored with the file

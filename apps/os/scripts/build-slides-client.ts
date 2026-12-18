@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { brotliCompressSync, constants } from "node:zlib";
+import { brotliCompressSync } from "node:zlib";
 import {
 	assertOfficeEditorVersion,
 	recordOfficeEditorVersion,
@@ -93,10 +93,7 @@ const sha256 = createHash("sha256").update(source).digest("hex");
 const check = process.argv.includes("--check");
 if (check) assertOfficeEditorVersion("presentation", sha256);
 else await recordOfficeEditorVersion("presentation", sha256);
-// Use 64 KiB blocks to avoid a false positive in the encoded bundle.
-const sourceBrotliBase64 = brotliCompressSync(source, {
-	params: { [constants.BROTLI_PARAM_LGBLOCK]: 16 },
-}).toString("base64");
+const sourceBrotliBase64 = brotliCompressSync(source).toString("base64");
 const generated =
 	JSON.stringify({ sha256, sourceBrotliBase64 }, null, "\t") + "\n";
 if (check) {

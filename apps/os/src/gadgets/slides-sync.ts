@@ -5,7 +5,6 @@ import { createOutputSync } from "../lib/output-sync";
 import {
 	createLandedChanges,
 	savedByAgent,
-	LANDED_SHOWN_MS,
 	LANDED_UNDO_MS,
 } from "../lib/landed-changes";
 import {
@@ -17,15 +16,20 @@ import {
 	mergeOutputContent,
 	type OutputMergePreference,
 } from "@tedix/api-contract/utils/output-merge";
-import { NO_TEXT, type SlidesContext } from "./slides-context";
+import type { SlidesContext } from "./slides-context";
+import { isSlidesAccessDenied, reason } from "./slides-errors";
+import {
+	EXPORTS,
+	exportSlides,
+	type SlidesExportFormat,
+} from "./slides-export";
+import { createSlidesChangeHighlights } from "./slides-sync-changes";
 
 type Saved = {
 	output: { id: string; title: string; workspaceId: string };
 	revision: { revision: number; content: PresentationContent };
 };
 type RetainedDraft = { revision: number; content: PresentationContent };
-/** How long after choosing a slide the editor leaves the person there. */
-const FOLLOW_AFTER_NAV_MS = 2_500;
 /**
  * A save sends only what changed, so it follows a short pause in editing and
  * never waits long while someone keeps editing. A failed save that may pass
@@ -37,15 +41,9 @@ const SAVE_IDLE_MS = 220,
 	SAVE_RETRY_MAX_MS = 10_000,
 	/** While typing, the recovery draft is written at most this often. */
 	DRAFT_TYPING_MS = 500;
-export const EXPORTS = [
-	["pptx", "PowerPoint"],
-	["pdf", "PDF"],
-	["html", "HTML"],
-	["outline", "Outline"],
-] as const;
-const DENIED = /denied|forbidden|not_permitted/i;
-export const reason = (error: unknown) =>
-	error instanceof Error ? error.message : String(error);
+const projections = {
+	presentationSlides: (deck: OsPresentationDeck) => projectDeck(deck).slides,
+};
 
 export function createSlidesSync(ctx: SlidesContext) {
 	const {
@@ -55,7 +53,6 @@ export function createSlidesSync(ctx: SlidesContext) {
 		context,
 		slot,
 		main,
-		inspector,
 		presenter,
 		presentStage,
 		notes,
@@ -67,7 +64,6 @@ export function createSlidesSync(ctx: SlidesContext) {
 		find,
 		button,
 		canWrite,
-		active,
 		selectOnly,
 		keepSelection,
 		commitText,
@@ -103,26 +99,25 @@ export function createSlidesSync(ctx: SlidesContext) {
 		draftTimer: ReturnType<typeof setTimeout> | undefined,
 		draftAt = 0;
 	let statusTimer: ReturnType<typeof setTimeout> | undefined;
-	// What someone else changed while the presentation was open here: the
-	// elements to light up, by slide, and whether undoing it is on offer.
-	let litTimer: typeof statusTimer,
-		offerTimer: typeof statusTimer,
+	let offerTimer: typeof statusTimer,
 		offering = false;
-	const call = <T>(method: string, input: unknown = {}) =>
-		bridge.call<T>("app.call", { method, args: [input] });
 	// The host reads the bound Output directly; the app server is the fallback
 	// for hosts that cannot (share links, older hosts).
 	const read = () =>
-		bridge
-			.call<Saved>("outputs.readRevision", { slot })
-			.catch(() => call<Saved>("readPresentation"));
+		bridge.call<Saved>("outputs.readRevision", { slot }).catch(() =>
+			bridge.call<Saved>("app.call", {
+				method: "readPresentation",
+				args: [{}],
+			}),
+		);
 	// Saves send only what changed and catching up fetches only what changed.
-	const sync = createOutputSync<PresentationContent, Saved>(bridge, slot, {
-		presentationSlides: (merged) => projectDeck(merged).slides,
-	});
-	const landed = createLandedChanges<PresentationContent>({
-		presentationSlides: (merged) => projectDeck(merged).slides,
-	});
+	const sync = createOutputSync<PresentationContent, Saved>(
+		bridge,
+		slot,
+		projections,
+	);
+	const landed = createLandedChanges<PresentationContent>(projections);
+	const highlights = createSlidesChangeHighlights(ctx);
 	/** Show a status line; a flash clears itself, anything else stays. */
 	function message(text: string, error = false, flash = 0) {
 		clearTimeout(statusTimer);
@@ -300,7 +295,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 					if (JSON.stringify(stored) !== JSON.stringify(state.deck)) {
 						const before = state.deck;
 						state.deck = stored;
-						light(before);
+						highlights.light(before, dirty);
 						render();
 					}
 				}
@@ -318,7 +313,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 				Date.now() +
 				Math.min(SAVE_RETRY_MAX_MS, SAVE_RETRY_MS * 2 ** (failures - 1));
 			await retainDraft();
-			const lasting = DENIED.test(reason(error))
+			const lasting = isSlidesAccessDenied(error)
 				? "You can no longer edit this presentation. Your latest changes are kept on this device."
 				: lastingSaveFailure(error);
 			if (lasting) {
@@ -375,7 +370,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 	async function unavailable(error: unknown) {
 		state.available = false;
 		clearTimeout(saveTimer);
-		if (loaded && editable && DENIED.test(reason(error))) {
+		if (loaded && editable && isSlidesAccessDenied(error)) {
 			dirty = false;
 			await clearDraft(true).catch(() => undefined);
 		}
@@ -435,104 +430,6 @@ export function createSlidesSync(ctx: SlidesContext) {
 			refreshExternal();
 		}
 	}
-	/**
-	 * Light up what differs from `before` on screen: each changed element on
-	 * its slide, and the slide in the list. The person stays on the slide they
-	 * were on; only someone editing who is not busy is taken to the first
-	 * changed slide (see `canFollow`).
-	 */
-	function light(before: OsPresentationDeck | undefined) {
-		if (!state.deck || !before) return;
-		keepView(before);
-		const old = new Map(before.slides.map((slide) => [slide.id, slide]));
-		const found = new Map<string, Set<string>>();
-		for (const slide of state.deck.slides) {
-			const was = old.get(slide.id);
-			if (was && JSON.stringify(was) === JSON.stringify(slide)) continue;
-			const known = new Map(
-				(was?.elements ?? []).map((element) => [
-					element.id,
-					JSON.stringify(element),
-				]),
-			);
-			found.set(
-				slide.id,
-				new Set(
-					slide.elements
-						.filter(
-							(element) => known.get(element.id) !== JSON.stringify(element),
-						)
-						.map((element) => element.id),
-				),
-			);
-		}
-		if (!found.size) return;
-		state.lit = found;
-		// Text changed on the slide in view lights up word by word.
-		const here = active();
-		const was = here && old.get(here.id);
-		state.words = new Map(
-			(here?.elements ?? []).flatMap((element) => {
-				const previous = was?.elements.find((row) => row.id === element.id);
-				return previous &&
-					!NO_TEXT.includes(element.type) &&
-					found.get(here!.id)?.has(element.id)
-					? [[element.id, previous] as const]
-					: [];
-			}),
-		);
-		if (canFollow() && !found.has(active()?.id ?? ""))
-			state.viewedId = found.keys().next().value;
-		clearTimeout(litTimer);
-		litTimer = setTimeout(() => {
-			state.lit = new Map();
-			render();
-		}, LANDED_SHOWN_MS + 1_600);
-	}
-	/**
-	 * Hold the slide that was on screen before someone else's save, by id,
-	 * so a new current slide in the deck or a reorder does not move the
-	 * person. When their slide was deleted, take the one now at its place.
-	 */
-	function keepView(before: OsPresentationDeck) {
-		if (!state.deck) return;
-		const shown =
-			before.slides.find((slide) => slide.id === state.viewedId) ??
-			before.slides.find((slide) => slide.id === before.activeSlideId) ??
-			before.slides[0];
-		if (!shown) return;
-		if (state.deck.slides.some((slide) => slide.id === shown.id)) {
-			state.viewedId = shown.id;
-			return;
-		}
-		const at = before.slides.indexOf(shown);
-		state.viewedId =
-			state.deck.slides[Math.min(at, state.deck.slides.length - 1)]?.id;
-		selectOnly();
-	}
-	/**
-	 * Follow someone else's edit to its slide only while editing and not busy:
-	 * nothing selected, no menu open, not typing or dragging, and not within
-	 * 2.5 seconds of choosing a slide. Readers and presenters stay put.
-	 */
-	function canFollow() {
-		const focused = document.activeElement;
-		return (
-			canWrite() &&
-			presenter.hidden &&
-			!state.selection.size &&
-			!dirty &&
-			!state.pointer &&
-			!state.editing &&
-			Date.now() - state.lastNav > FOLLOW_AFTER_NAV_MS &&
-			!root.querySelector(".slides-menu:not([hidden])") &&
-			!(
-				focused instanceof HTMLElement &&
-				inspector.contains(focused) &&
-				focused.matches("input,textarea,select,[contenteditable=true]")
-			)
-		);
-	}
 	/** Someone else's save replaced `before` on screen: show it, and offer undo for an agent's. */
 	function land(before: OsPresentationDeck | undefined, agent: boolean) {
 		if (
@@ -542,7 +439,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 		)
 			return;
 		landed.add(projectDeck(before), projectDeck(state.deck), agent);
-		light(before);
+		highlights.light(before, dirty);
 		offering = agent && canWrite();
 		clearTimeout(offerTimer);
 		if (offering && !choice && !stale)
@@ -569,7 +466,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 		state.deck = deckOf(content);
 		keepSelection();
 		changed();
-		light(before);
+		highlights.light(before, dirty);
 		render();
 		message("Agent change undone.", false, 1600);
 	}
@@ -679,7 +576,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 				? older.revision.content
 				: undefined;
 		} catch (error) {
-			if (DENIED.test(reason(error))) throw error;
+			if (isSlidesAccessDenied(error)) throw error;
 			return undefined;
 		}
 	}
@@ -725,7 +622,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 				base,
 				projectDeck(state.deck),
 				latest.revision.content,
-				{ prefer, presentationSlides: (merged) => projectDeck(merged).slides },
+				{ ...projections, prefer },
 			);
 			if (!result.ok) {
 				choice = latest.revision.revision;
@@ -746,7 +643,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 			void retainDraft();
 		} catch (error) {
 			pendingRevision = 0;
-			if (DENIED.test(reason(error))) await unavailable(error);
+			if (isSlidesAccessDenied(error)) await unavailable(error);
 			else
 				message(
 					errorMessage(
@@ -806,7 +703,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 	window.addEventListener("pagehide", onLeave);
 	window.addEventListener("online", onOnline);
 	window.addEventListener("offline", markSave);
-	async function exportAs(format: (typeof EXPORTS)[number][0]) {
+	async function exportAs(format: SlidesExportFormat) {
 		if (state.exporting || !state.available) return;
 		const name = EXPORTS.find(([id]) => id === format)![1];
 		state.exporting = true;
@@ -817,23 +714,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 			await flush();
 			if (dirty)
 				throw new Error("Your latest changes are not saved yet. Try again.");
-			if (format === "outline") {
-				const result = await call<{
-					title: string;
-					mimeType: string;
-					text: string;
-				}>("exportOutline");
-				await bridge.call("app.download", {
-					filename: `${result.title.replace(/[\\/:*?"<>|]/g, "_")}.md`,
-					mimeType: result.mimeType,
-					text: result.text,
-				});
-			} else
-				await bridge.call("app.exportOutput", {
-					slot,
-					format,
-					expectedRevision: basis,
-				});
+			await exportSlides(bridge, slot, format, basis);
 			message(`${name} is ready`, false, 2400);
 		} catch (error) {
 			message(
@@ -850,7 +731,7 @@ export function createSlidesSync(ctx: SlidesContext) {
 	}
 	for (const item of root.querySelectorAll<HTMLButtonElement>("[data-export]"))
 		item.onclick = () =>
-			void exportAs(item.dataset.export as (typeof EXPORTS)[number][0]);
+			void exportAs(item.dataset.export as SlidesExportFormat);
 
 	return {
 		message,
@@ -863,14 +744,9 @@ export function createSlidesSync(ctx: SlidesContext) {
 		undoLanded,
 		canUndoLanded: () => offering && landed.undoable,
 		disconnectSync() {
-			for (const timer of [
-				saveTimer,
-				draftTimer,
-				statusTimer,
-				litTimer,
-				offerTimer,
-			])
+			for (const timer of [saveTimer, draftTimer, statusTimer, offerTimer])
 				clearTimeout(timer);
+			highlights.disconnect();
 			window.removeEventListener("message", onMessage);
 			window.removeEventListener("pagehide", onLeave);
 			window.removeEventListener("online", onOnline);
