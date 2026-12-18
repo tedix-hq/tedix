@@ -142,7 +142,10 @@ function servingWritePolicy(
 				status.writePolicy === "off" ||
 				status.writePolicy === "unavailable")
 		)
-			return status.writePolicy;
+			return typeof status.writePolicyExpiresAt === "number" &&
+				now >= status.writePolicyExpiresAt
+				? "unavailable"
+				: status.writePolicy;
 	} catch {}
 }
 

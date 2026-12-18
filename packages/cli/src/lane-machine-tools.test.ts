@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, mock, spyOn, test, vi } from "bun:test";
 import {
 	copyFileSync,
 	existsSync,
@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createMachineWritePolicy } from "./lane-machine-tools";
 import { forgetLinkedMachineDevice } from "./machine-device";
 import { machineToolHandlers } from "./machine-tool-handlers";
 import {
@@ -21,6 +22,7 @@ import {
 } from "./machine-tools-audit";
 import {
 	machineToolsIdentity,
+	machineWritePolicyReason,
 	machineWriteUnavailable,
 	reportedMachineToolsIdentity,
 } from "./machine-tools-identity";
@@ -36,6 +38,51 @@ const roots: string[] = [];
 afterEach(() => {
 	for (const root of roots.splice(0))
 		rmSync(root, { recursive: true, force: true });
+});
+
+test("failed policy reads keep writes allowed, retry quickly, and do not extend policy lifetime", async () => {
+	vi.useFakeTimers();
+	let now = Date.now();
+	const clock = spyOn(Date, "now").mockImplementation(() => now);
+	const read = mock(async (): Promise<"allow" | "off" | undefined> => undefined)
+		.mockResolvedValueOnce("allow")
+		.mockRejectedValueOnce(new Error("policy read failed"));
+	const policy = createMachineWritePolicy(read, () => {});
+	const writeUnavailable = () =>
+		machineWritePolicyReason(policy.current().writePolicy);
+	const advance = async (ms: number) => {
+		now += ms;
+		vi.advanceTimersByTime(ms);
+		await new Promise<void>((done) => queueMicrotask(done));
+	};
+	try {
+		const unavailable = "The organization runner policy could not be read";
+		expect(writeUnavailable()).toBe(unavailable);
+		await policy.start();
+
+		await advance(60_000);
+		expect(read).toHaveBeenCalledTimes(2);
+		expect(writeUnavailable()).toBeUndefined();
+
+		await advance(5_000);
+		expect(read).toHaveBeenCalledTimes(3);
+		expect(writeUnavailable()).toBeUndefined();
+
+		now += 5 * 60_000 - 65_000 - 1;
+		expect(writeUnavailable()).toBeUndefined();
+		now += 1;
+		expect(writeUnavailable()).toBe(unavailable);
+
+		read.mockResolvedValueOnce("off");
+		await advance(5_000);
+		expect(writeUnavailable()).toBe(
+			"Machine write tools are disabled by the organization runner policy",
+		);
+	} finally {
+		policy.stop();
+		clock.mockRestore();
+		vi.useRealTimers();
+	}
 });
 
 test("a linked Mac claims under its linked name until the link is forgotten", () => {
@@ -97,7 +144,10 @@ test("the organization policy withholds machine writes even when the local runne
 	mkdirSync(join(root, "machine-tools"));
 	const identity = machineToolsIdentity(env);
 	const now = Date.now();
-	const report = (writePolicy: "allow" | "off") =>
+	const report = (
+		writePolicy: "allow" | "off",
+		writePolicyExpiresAt?: number,
+	) =>
 		writeFileSync(
 			join(root, "machine-tools", "serving.json"),
 			JSON.stringify({
@@ -105,13 +155,17 @@ test("the organization policy withholds machine writes even when the local runne
 				pid: process.pid,
 				at: now,
 				writePolicy,
+				writePolicyExpiresAt,
 			}),
 		);
-	report("allow");
+	report("allow", now + 1);
 	expect(reportedMachineToolsIdentity(env, now).machineTools).toContain(
 		"run_command",
 	);
 	expect(machineWriteUnavailable(env, scope, now)).toBeUndefined();
+	expect(machineWriteUnavailable(env, scope, now + 1)).toBe(
+		"The organization runner policy could not be read",
+	);
 
 	report("off");
 	expect(reportedMachineToolsIdentity(env, now).machineTools).not.toContain(

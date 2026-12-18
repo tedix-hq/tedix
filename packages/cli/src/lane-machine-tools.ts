@@ -32,6 +32,52 @@ import {
 import { readRunnerPolicy } from "./runner-policy-client";
 import { RUNNER_UPDATE_EXIT_CODE } from "./supervise-runners";
 
+const POLICY_RETRY_MS = 5_000;
+const POLICY_MAX_AGE_MS = 5 * 60_000;
+
+export function createMachineWritePolicy(
+	read: () => Promise<"allow" | "off" | undefined>,
+	onChange: () => void,
+) {
+	let cached: { writePolicy: "allow" | "off"; writePolicyExpiresAt: number };
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let stopped = false;
+	const current = (): {
+		writePolicy: MachineWritePolicy;
+		writePolicyExpiresAt?: number;
+	} =>
+		cached && Date.now() < cached.writePolicyExpiresAt
+			? cached
+			: { writePolicy: "unavailable" };
+
+	// Refresh independently of claims, which can take longer than the retry delay.
+	async function refresh() {
+		const mode = await read().catch(() => undefined);
+		if (stopped) return;
+		if (mode) {
+			const previous = current().writePolicy;
+			cached = {
+				writePolicy: mode,
+				writePolicyExpiresAt: Date.now() + POLICY_MAX_AGE_MS,
+			};
+			if (mode !== previous) onChange();
+		}
+		timer = setTimeout(
+			refresh,
+			mode ? MACHINE_TOOL_CONNECTED_MS : POLICY_RETRY_MS,
+		);
+	}
+
+	return {
+		start: refresh,
+		current,
+		stop: () => {
+			stopped = true;
+			clearTimeout(timer);
+		},
+	};
+}
+
 /**
  * Machine tools: a tedi asks a named machine to read something, the call is
  * queued on the server, and the one runner on that machine that serves machine
@@ -86,8 +132,15 @@ export async function serveMachineTools(
 	const servingPath = machineServingPath(env);
 	const clearServing = () => rm(servingPath, { force: true }).catch(() => {});
 	let claimed = false;
-	let writePolicy: MachineWritePolicy = "unavailable";
-	let nextPolicyRead = 0;
+	let wake = () => {};
+	const policy = createMachineWritePolicy(
+		async () => {
+			const current = await readRunnerPolicy(scope, env);
+			return current ? (current.policy.machineWriteMode ?? "allow") : undefined;
+		},
+		() => wake(),
+	);
+	let policyStarted = false;
 	const loop = createMachineToolsLoop({
 		reporterId: dispatcherReporterId(env),
 		machineName: identity.machineName,
@@ -108,7 +161,7 @@ export async function serveMachineTools(
 						JSON.stringify({
 							pid: process.pid,
 							identity: saved,
-							writePolicy,
+							...policy.current(),
 							at: Date.now(),
 						}),
 						{ mode: 0o600 },
@@ -134,7 +187,9 @@ export async function serveMachineTools(
 			approvedFolders: identity.approvedFolders,
 		}),
 		writeUnavailable: () =>
-			identity.write ? machineWritePolicyReason(writePolicy) : undefined,
+			identity.write
+				? machineWritePolicyReason(policy.current().writePolicy)
+				: undefined,
 		paused: () => machineToolsPaused(configDir),
 		log,
 		audit: (record) =>
@@ -144,7 +199,6 @@ export async function serveMachineTools(
 		onCommandStarted: () => wake(),
 	});
 	let stopping = false;
-	let wake = () => {};
 	const stop = () => {
 		stopping = true;
 		wake();
@@ -163,20 +217,13 @@ export async function serveMachineTools(
 				return RUNNER_UPDATE_EXIT_CODE;
 			let delay = MACHINE_TOOL_ACTIVE_MS;
 			if (lock.ready()) {
-				if (identity.write && Date.now() >= nextPolicyRead) {
-					try {
-						const current = await readRunnerPolicy(scope, env);
-						writePolicy = !current
-							? "unavailable"
-							: (current.policy.machineWriteMode ?? "allow");
-					} catch {
-						writePolicy = "unavailable";
-					}
-					nextPolicyRead = Date.now() + MACHINE_TOOL_CONNECTED_MS;
+				if (identity.write && !policyStarted) {
+					policyStarted = true;
+					await policy.start();
 				}
+				const modeBeforeClaim = policy.current().writePolicy;
 				delay = await loop.cycle().catch(() => MACHINE_TOOL_IDLE_MS);
-				if (identity.write)
-					delay = Math.min(delay, Math.max(0, nextPolicyRead - Date.now()));
+				if (modeBeforeClaim !== policy.current().writePolicy) continue;
 			}
 			if (stopping) break;
 			await new Promise<void>((done) => {
@@ -189,6 +236,7 @@ export async function serveMachineTools(
 		}
 		return 0;
 	} finally {
+		policy.stop();
 		process.off("SIGTERM", stop);
 		process.off("SIGINT", stop);
 		await loop.stopCommands();
