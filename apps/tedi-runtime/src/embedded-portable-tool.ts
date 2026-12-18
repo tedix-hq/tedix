@@ -359,7 +359,7 @@ export async function executeEmbeddedPortableTool(input: {
 				? (outcome as { result: unknown }).result
 				: outcome;
 		};
-		return executeEmbeddedPortableCall({
+		return await executeEmbeddedPortableCall({
 			callable: input.callable,
 			args: input.args,
 			authority: input.authority,

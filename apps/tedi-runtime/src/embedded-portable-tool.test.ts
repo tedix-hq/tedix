@@ -1,11 +1,42 @@
 import assert from "node:assert/strict";
-import {
+
+const bunTestModule = "bun:test";
+const { mock } = await import(bunTestModule);
+const turnOrder: string[] = [];
+mock.module("./mcp-client-runtime", () => ({
+	AgentMcpRuntime: class {
+		async ensureSynced() {}
+
+		bindTurn() {
+			turnOrder.push("bind");
+		}
+
+		async executeTool(
+			_tool: string,
+			{ callable, args }: { callable: string; args: Record<string, unknown> },
+		) {
+			const result = await execute(callable, args);
+			turnOrder.push(`${callable} settled`);
+			return { result };
+		}
+
+		clearTurn() {
+			turnOrder.push("clear");
+		}
+	},
+}));
+mock.module("./platform-client-factory", () => ({
+	resolveBrainBridgePlatformClient: async () => ({}),
+}));
+
+const {
 	assertPortableCallable,
 	bindEmbeddedPortableTenantArgs,
 	embeddedPortableArgs,
 	executeEmbeddedPortableCall,
+	executeEmbeddedPortableTool,
 	projectEmbeddedCustomerWorkResult,
-} from "./embedded-portable-tool";
+} = await import("./embedded-portable-tool");
 
 const authority = {
 	hostTenantNamespace: "acme_staging",
@@ -289,3 +320,26 @@ assert.deepEqual(calls.at(-1), {
 		},
 	},
 });
+
+assert.deepEqual(
+	await executeEmbeddedPortableTool({
+		env: {} as Cloudflare.Env,
+		tediId: "tedi-1",
+		orgId: "org-1",
+		authority: {
+			...embeddedAuthority,
+			hostTenantArgument: "companyId",
+			hostTenantNamespace: "acme_staging",
+			sessionKey: "session-1",
+		},
+		callable: "work.add_work_item_comment",
+		args: { id: "customer-work", body: "Published" },
+	}),
+	{ changed: true },
+);
+assert.deepEqual(turnOrder, [
+	"bind",
+	"work.list_work_items settled",
+	"work.add_work_item_comment settled",
+	"clear",
+]);
