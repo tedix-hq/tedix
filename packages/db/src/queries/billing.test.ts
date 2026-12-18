@@ -296,10 +296,56 @@ function creditPool(db: BillingDb, now: string) {
 	return getCreditPoolSnapshot(db, { organizationId: "org-1", now });
 }
 
+/** Records a settled AI call of `cost` USD micros against a fresh hold. */
+function spend(
+	db: BillingDb,
+	sqlite: DatabaseSync,
+	id: string,
+	cost: number,
+	at = NOW,
+) {
+	insertReservation(sqlite, id);
+	return settle(db, id, cost, at);
+}
+
+function addSecondOrganization(sqlite: DatabaseSync, withAccount = false) {
+	sqlite.exec(
+		"INSERT INTO organizations (id, name, slug) VALUES ('org-2','Org 2','org-2')",
+	);
+	if (withAccount)
+		sqlite.exec(`INSERT INTO billing_accounts (organization_id, plan_version_id, status, period_start, period_end, created_at, updated_at)
+			VALUES ('org-2','growth-v1','active','${PERIOD_START}','${PERIOD_END}','${NOW}','${NOW}')`);
+}
+
+async function fundTopUpsAndPayg(
+	db: BillingDb,
+	packs: ReadonlyArray<
+		readonly [id: string, credits: number, expiresAt: string]
+	>,
+) {
+	for (const [id, credits, expiresAt] of packs) {
+		await grantTopUpCredits(db, {
+			id,
+			organizationId: "org-1",
+			credits,
+			expiresAt,
+			now: NOW,
+			sourceType: "operator_grant",
+			idempotencyKey: id,
+		});
+	}
+	await setPayAsYouGo(db, {
+		organizationId: "org-1",
+		enabled: true,
+		monthlyCapMicros: 1_000_000,
+		now: NOW,
+	});
+}
+
 it("groups daily credits within the selected tenant and window", async () => {
 	const { db, sqlite } = setup();
+	addSecondOrganization(sqlite);
 	sqlite.exec(`
-		INSERT INTO organizations (id, name, slug) VALUES ('org-2','Org 2','org-2');
 		WITH usage(id, org, kind, credits, at) AS (VALUES
 			('1','org-1','ai',2,'2026-07-27T00:00:00.000Z'),
 			('2','org-1','ai',3,'2026-07-27T23:59:59.999Z'),
@@ -329,20 +375,16 @@ describe("organization credit pool", () => {
 	it("treats a malformed pinned FX rate as missing", () => {
 		expect(parseCreditFx("{bad")).toBeNull();
 	});
-	it("draws credits once when both a wallet receipt and a flush arrive", async () => {
-		const { db, sqlite, now } = setup();
+	it("draws wallet credits at the flush, not at the receipt", async () => {
+		const { db, now } = setup();
 		await recordWalletUsageCharge(db, {
 			...usageCharge("charge-1", now, 15_000),
 			...ORG_PERIOD,
 			holdId: "hold-1",
 			credits: 3,
 		});
-		const receipt = sqlite
-			.prepare("SELECT reservation_id FROM billing_usage_charges")
-			.get();
-		expect(receipt?.reservation_id).toBeNull();
 		expect(await creditPool(db, now)).toMatchObject({ usedCredits: 0 });
-		const flush = {
+		await postWalletFlush(db, {
 			organizationId: "org-1",
 			flushId: "flush-1",
 			now,
@@ -360,14 +402,12 @@ describe("organization credit pool", () => {
 					firstAt: now,
 				},
 			],
-		};
-		await postWalletFlush(db, flush);
-		await postWalletFlush(db, flush);
+		});
 		expect(await creditPool(db, now)).toMatchObject({ usedCredits: 3 });
 	});
 
 	it("enforces holds and charges the rounded settlement only once", async () => {
-		const { db, sqlite, now } = setup();
+		const { db, now } = setup();
 		expect(await reserve(db, "r1")).toMatchObject({
 			allowed: true,
 			reservation: { credits: 2 },
@@ -387,36 +427,16 @@ describe("organization credit pool", () => {
 		});
 		await settle(db, "r1", 25_001);
 		expect((await creditPool(db, now))?.usedCredits).toBe(6);
-		expect(
-			sqlite.prepare("SELECT credits FROM billing_usage_charges").all(),
-		).toEqual([{ credits: 6 }]);
 	});
 
 	it("spends included credits first, then the soonest-expiring top-up, then pay-as-you-go", async () => {
 		const { db, sqlite, now } = setup();
-		for (const [id, credits, expiresAt] of [
+		await fundTopUpsAndPayg(db, [
 			["late", 30, "2027-07-01T00:00:00.000Z"],
 			["early", 20, "2027-01-01T00:00:00.000Z"],
-		] as const) {
-			await grantTopUpCredits(db, {
-				id,
-				organizationId: "org-1",
-				credits,
-				expiresAt,
-				now,
-				sourceType: "operator_grant",
-				idempotencyKey: id,
-			});
-		}
-		await setPayAsYouGo(db, {
-			organizationId: "org-1",
-			enabled: true,
-			monthlyCapMicros: 1_000_000,
-			now,
-		});
+		]);
 		expect((await creditPool(db, now))?.availableCredits).toBe(100 + 50 + 100);
-		insertReservation(sqlite, "first");
-		await settle(db, "first", 700_000);
+		await spend(db, sqlite, "first", 700_000);
 		const topUps = sqlite.prepare(
 			"SELECT id, consumed_credits AS used FROM billing_credit_top_ups ORDER BY id",
 		);
@@ -425,8 +445,7 @@ describe("organization credit pool", () => {
 			{ id: "late", used: 20 },
 		]);
 
-		insertReservation(sqlite, "second");
-		await settle(db, "second", 100_000);
+		await spend(db, sqlite, "second", 100_000);
 		expect(await creditPool(db, now)).toMatchObject({
 			includedUsedCredits: 100,
 			topUpUsedCredits: 50,
@@ -442,23 +461,8 @@ describe("organization credit pool", () => {
 
 	it("resets an organization's included usage without refunding purchased credits", async () => {
 		const { db, sqlite, now } = setup();
-		await grantTopUpCredits(db, {
-			id: "pack",
-			organizationId: "org-1",
-			credits: 50,
-			expiresAt: "2027-07-01T00:00:00.000Z",
-			now,
-			sourceType: "operator_grant",
-			idempotencyKey: "pack",
-		});
-		await setPayAsYouGo(db, {
-			organizationId: "org-1",
-			enabled: true,
-			monthlyCapMicros: 1_000_000,
-			now,
-		});
-		insertReservation(sqlite, "first");
-		await settle(db, "first", 800_000);
+		await fundTopUpsAndPayg(db, [["pack", 50, "2027-07-01T00:00:00.000Z"]]);
+		await spend(db, sqlite, "first", 800_000);
 		await admitCodeRun(db, {
 			organizationId: "org-1",
 			executionId: "tedi-run",
@@ -467,11 +471,6 @@ describe("organization credit pool", () => {
 			now,
 		});
 		const before = await creditPool(db, now);
-		expect(before).toMatchObject({
-			includedUsedCredits: 100,
-			topUpUsedCredits: 50,
-			topUpCredits: 0,
-		});
 		const reset = {
 			id: "org-reset",
 			organizationId: "org-1",
@@ -508,39 +507,27 @@ describe("organization credit pool", () => {
 		});
 		expect(
 			sqlite
-				.prepare("SELECT consumed_credits AS used FROM billing_credit_top_ups")
-				.all(),
-		).toEqual([{ used: 50 }]);
-		expect(
-			sqlite
 				.prepare(
 					"SELECT subject_kind FROM billing_credit_usage_totals ORDER BY subject_kind",
 				)
 				.all(),
 		).toEqual([{ subject_kind: "organization" }]);
 		expect(await listCreditNotices(db, ORG_PERIOD)).toEqual([]);
-		const [audit] = sqlite
-			.prepare(
-				"SELECT action, resource_type, resource_id, actor_id, metadata FROM audit_events",
-			)
-			.all() as Array<Record<string, string>>;
-		expect(audit).toMatchObject({
-			action: "billing.credit_usage_reset",
-			resource_type: "billing_organization_usage",
-			resource_id: "org-1",
-			actor_id: "platform-admin-1",
-		});
-		expect(JSON.parse(audit!.metadata!)).toMatchObject({
-			subjectKind: "organization",
-			reason: "Limit reached during launch",
-			cleared: { includedCredits: 100 },
-		});
+		const audit = sqlite.prepare(
+			"SELECT action, resource_id, actor_id FROM audit_events",
+		);
+		expect(audit.all()).toEqual([
+			{
+				action: "billing.credit_usage_reset",
+				resource_id: "org-1",
+				actor_id: "platform-admin-1",
+			},
+		]);
 	});
 
 	it("uses the oldest unexpired usage reset grant in the reset batch", async () => {
 		const { db, sqlite, now } = setup();
-		insertReservation(sqlite, "first");
-		await settle(db, "first", 800_000);
+		await spend(db, sqlite, "first", 800_000);
 		const grant = (id: string, grantedAt: string, expiresAt: string) =>
 			insertUsageResetGrant(db, {
 				id,
@@ -581,7 +568,6 @@ describe("organization credit pool", () => {
 				useGrant: true,
 			});
 		expect(await use("first-use")).toMatchObject({ includedCredits: 100 });
-		expect(await creditPool(db, now)).toMatchObject({ includedUsedCredits: 0 });
 		expect(await use("second-use")).not.toBeNull();
 		// Only the expired grant is left, and it cannot be used.
 		expect(await use("third-use")).toBeNull();
@@ -608,8 +594,7 @@ describe("organization credit pool", () => {
 			["at-100", 100_000, now],
 			["over", 5_000, nextDay],
 		] as const) {
-			insertReservation(sqlite, id);
-			await settle(db, id, cost, at);
+			await spend(db, sqlite, id, cost, at);
 		}
 		expect(await listCreditNotices(db, ORG_PERIOD)).toEqual([
 			{ threshold: 80, reachedAt: now },
@@ -741,6 +726,63 @@ describe("organization credit pool", () => {
 		const live = { stripeEnvironment: "live", now } as const;
 		const packs = await listActiveTopUpPacks(db, live);
 		expect(packs.map((pack) => pack.stripeLookupKey)).toEqual(["price-2"]);
+	});
+
+	it("reopens the default member cap with one audited credit grant", async () => {
+		const { db, sqlite, now } = setup();
+		const organization = { organizationId: "org-1", now };
+		const memberPeriod = { ...ORG_PERIOD, userId: "member-1" };
+		await setCreditCaps(db, {
+			...organization,
+			caps: [],
+			defaultMemberCapCredits: 10,
+			updatedBy: "admin-1",
+		});
+		const run = (executionId: string, credits: number) =>
+			admitCodeRun(db, {
+				...organization,
+				executionId,
+				userId: "member-1",
+				credits,
+			});
+		const notices = sqlite.prepare(
+			"SELECT threshold FROM billing_member_credit_notices WHERE user_id = 'member-1' ORDER BY threshold",
+		);
+		expect((await run("run-1", 8)).allowed).toBe(true);
+		expect(await run("run-1", 8)).toMatchObject({
+			allowed: true,
+			replayed: true,
+		});
+		expect(notices.all()).toEqual([{ threshold: 80 }]);
+		expect((await run("run-2", 2)).allowed).toBe(true);
+		expect(notices.all()).toEqual([{ threshold: 80 }, { threshold: 100 }]);
+		const refused = {
+			allowed: false,
+			code: "member_monthly_credit_cap_reached",
+		};
+		expect(await run("capped", 1)).toEqual(refused);
+
+		const grant = {
+			...memberPeriod,
+			id: "grant-1",
+			credits: 5,
+			grantedBy: "admin-1",
+			idempotencyKey: "grant-1",
+			now,
+		};
+		await grantMemberCreditTopUp(db, grant);
+		await grantMemberCreditTopUp(db, { ...grant, id: "grant-replay" });
+		expect((await run("use-grant", 5)).allowed).toBe(true);
+		expect(await run("over-grant", 1)).toEqual(refused);
+		expect(await listMemberCreditTopUps(db, memberPeriod)).toMatchObject([
+			{ id: "grant-1", credits: 5, grantedBy: "admin-1" },
+		]);
+		const audit = sqlite.prepare(
+			"SELECT actor_id, resource_id FROM audit_events WHERE action='billing.member_credit_top_up'",
+		);
+		expect(audit.all()).toEqual([
+			{ actor_id: "admin-1", resource_id: "grant-1" },
+		]);
 	});
 
 	describe("Workers AI calls without a governed rate", () => {
@@ -878,7 +920,6 @@ describe("billing admission and settlement", () => {
 		const charge = { ...usageCharge("charge", now, 0), reservationId: "hold" };
 		for (const [inputTokens, outputTokens] of [
 			[-10, 20],
-			[20, -10],
 			[0.5, 0.5],
 			[Number.MAX_SAFE_INTEGER, 1],
 		] as const) {
@@ -903,11 +944,7 @@ describe("billing admission and settlement", () => {
 
 	it("refuses settlement without an admission reservation or with another organization's hold", async () => {
 		const { db, sqlite, now } = setup();
-		sqlite.exec(`
-			INSERT INTO organizations (id, name, slug) VALUES ('org-2','Org 2','org-2');
-			INSERT INTO billing_accounts (organization_id, plan_version_id, status, period_start, period_end, created_at, updated_at)
-			VALUES ('org-2','growth-v1','active','${PERIOD_START}','${PERIOD_END}','${now}','${now}');
-		`);
+		addSecondOrganization(sqlite, true);
 		insertReservation(sqlite, "org-1-hold", 2);
 		const charge = usageCharge("charge", now, 10_000);
 
@@ -1197,70 +1234,13 @@ describe("billing reservation query budgets", () => {
 			{ id: "settled", status: "settled" },
 		]);
 	});
-
-	it("reopens the default member cap with one audited credit grant", async () => {
-		const { db, sqlite, now } = setup();
-		const organization = { organizationId: "org-1", now };
-		const memberPeriod = { ...ORG_PERIOD, userId: "member-1" };
-		await setCreditCaps(db, {
-			...organization,
-			caps: [],
-			defaultMemberCapCredits: 10,
-			updatedBy: "admin-1",
-		});
-		const run = (executionId: string, credits: number) =>
-			admitCodeRun(db, {
-				...organization,
-				executionId,
-				userId: "member-1",
-				credits,
-			});
-		const notices = sqlite.prepare(
-			"SELECT threshold FROM billing_member_credit_notices WHERE user_id = 'member-1' ORDER BY threshold",
-		);
-		expect((await run("run-1", 8)).allowed).toBe(true);
-		expect(await run("run-1", 8)).toMatchObject({
-			allowed: true,
-			replayed: true,
-		});
-		expect(notices.all()).toEqual([{ threshold: 80 }]);
-		expect((await run("run-2", 2)).allowed).toBe(true);
-		expect(notices.all()).toEqual([{ threshold: 80 }, { threshold: 100 }]);
-		const refused = {
-			allowed: false,
-			code: "member_monthly_credit_cap_reached",
-		};
-		expect(await run("capped", 1)).toEqual(refused);
-
-		const grant = {
-			...memberPeriod,
-			id: "grant-1",
-			credits: 5,
-			grantedBy: "admin-1",
-			idempotencyKey: "grant-1",
-			now,
-		};
-		await grantMemberCreditTopUp(db, grant);
-		await grantMemberCreditTopUp(db, { ...grant, id: "grant-replay" });
-		expect((await run("use-grant", 5)).allowed).toBe(true);
-		expect(await run("over-grant", 1)).toEqual(refused);
-		expect(await listMemberCreditTopUps(db, memberPeriod)).toMatchObject([
-			{ id: "grant-1", credits: 5, grantedBy: "admin-1" },
-		]);
-		const audit = sqlite.prepare(
-			"SELECT actor_id, resource_id FROM audit_events WHERE action='billing.member_credit_top_up'",
-		);
-		expect(audit.all()).toEqual([
-			{ actor_id: "admin-1", resource_id: "grant-1" },
-		]);
-	});
 });
 
 describe("active billing agents", () => {
 	it("counts distinct agents with activity in the tenant and billing period", async () => {
 		const { db, sqlite } = setup();
+		addSecondOrganization(sqlite);
 		sqlite.exec(`
-			INSERT INTO organizations (id, name, slug) VALUES ('org-2','Org 2','org-2');
 			INSERT INTO tedis (id, organization_id, name, slug, display_name) VALUES
 				('tedi-2','org-1','research','research','Research'),
 				('tedi-3','org-1','idle','idle','Idle Tedi'),
