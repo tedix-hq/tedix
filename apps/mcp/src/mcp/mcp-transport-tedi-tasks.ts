@@ -1,8 +1,4 @@
 import { isEphemeralSessionKey } from "@tedix/api-contract/utils/runtime-identity";
-import {
-	DOCS_TOOL_SCOPES,
-	type DocsToolName,
-} from "@tedix/api-contract/contracts/docs-tool-scopes";
 import { type ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { readToolConfigExtension } from "./tool-config-extensions";
@@ -51,9 +47,4 @@ export function namespaceAggregateTediTaskLinkage(
 		};
 	}
 	return data;
-}
-
-export function delegatedDocsScope(toolName: string): string | undefined {
-	if (!Object.hasOwn(DOCS_TOOL_SCOPES, toolName)) return undefined;
-	return DOCS_TOOL_SCOPES[toolName as DocsToolName];
 }
