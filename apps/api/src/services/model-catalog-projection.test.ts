@@ -1,6 +1,6 @@
 import type { RunnerProviders } from "@tedix/api-contract/schemas/runner-policy";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { providersOverSpendLimit } from "./model-catalog-projection";
+import { providersOverSpendLimit } from "./model-catalog-spend-limits";
 
 const mocks = vi.hoisted(() => ({ spend: vi.fn() }));
 vi.mock("@tedix/db/queries/billing/provider-key-spend", async (original) => ({

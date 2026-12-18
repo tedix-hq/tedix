@@ -37,7 +37,7 @@ import {
 	aiGatewayModelTierAllowed,
 	resolveAiGatewayAdmissionPolicy,
 } from "../../services/ai-gateway-admission-policy";
-import { wiredProviders } from "../../services/model-catalog-projection";
+import { wiredProviders } from "../../services/model-catalog-providers";
 import type { BaseContext } from "../orpc";
 import { modelCatalogContractRouter } from "./model-catalog";
 
