@@ -197,7 +197,7 @@ it("restricts controls to owners and saves opt-in, lead changes and opt-out with
 	}
 });
 
-it("shows loading and retry for approval access before loading owner settings", async () => {
+it("shows access loading and retry, then explains an empty people page after it loads", async () => {
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
 	});
@@ -270,6 +270,34 @@ it("shows loading and retry for approval access before loading owner settings", 
 			people.querySelectorAll('[data-slot="skeleton"]').length,
 		).toBeGreaterThan(0);
 		expect(host.textContent).not.toContain("Loading");
+		expect(host.textContent).not.toContain("No people on this page.");
+
+		await act(async () => {
+			client.setQueryData(
+				osQuery.externalAgentIdentity.listPrincipals.queryOptions({
+					input: { organizationId: "org", limit: 500 },
+				}).queryKey,
+				[],
+			);
+			client.setQueryData(
+				osQuery.members.listMembers.queryOptions({
+					input: {
+						organizationId: "org",
+						status: "active",
+						limit: 100,
+						offset: 0,
+					},
+				}).queryKey,
+				{
+					data: [],
+					pagination: { limit: 100, offset: 0, total: 0, hasMore: false },
+				},
+			);
+		});
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		});
+		expect(host.textContent).toContain("No people on this page.");
 	} finally {
 		state.role = "owner";
 		state.error = null;

@@ -18,6 +18,7 @@ import {
 import { Skeleton } from "@/components/kumo/skeleton";
 import { Switch } from "@/components/kumo/switch";
 import { SectionTitle } from "@/components/kumo/page";
+import { Text } from "@/components/kumo/text";
 
 export function DelegatedApprovalSettingsApp({
 	organizationId,
@@ -74,6 +75,9 @@ function DelegatedApprovalSettings({
 		osQuery.members.listMembers.queryOptions({
 			input: { organizationId, status: "active", limit: 100, offset },
 		}),
+	);
+	const people = members.data?.data.filter(
+		(member) => member.userId && (!member.kind || member.kind === "human"),
 	);
 	const [draft, setDraft] = useState<{
 		enabled: boolean;
@@ -149,63 +153,62 @@ function DelegatedApprovalSettings({
 								</div>
 							))}
 						</div>
+					) : !people?.length ? (
+						<Text as="p" tone="secondary">
+							No people on this page.
+						</Text>
 					) : (
-						members.data.data
-							.filter(
-								(member) =>
-									member.userId && (!member.kind || member.kind === "human"),
-							)
-							.map((member) => {
-								const ownerId = member.userId!;
-								const selected = policy.leadAgents[ownerId] ?? "";
-								const eligible = agents.data.filter(
-									(agent) =>
-										agent.status === "active" &&
-										!(
-											agent.credentialBindingType === "owner_user" &&
-											agent.credentialBindingId === ownerId
-										),
-								);
-								return (
-									<div key={member.id} className="grid gap-1">
-										<Label htmlFor={`lead-agent-${member.id}`}>
-											{member.name || member.email}
-										</Label>
-										<Select
-											value={selected}
-											disabled={save.isPending}
-											onValueChange={(value) => {
-												const leadAgents = { ...policy.leadAgents };
-												if (value) leadAgents[ownerId] = value;
-												else delete leadAgents[ownerId];
-												setDraft({ ...policy, leadAgents });
-											}}
+						people.map((member) => {
+							const ownerId = member.userId!;
+							const selected = policy.leadAgents[ownerId] ?? "";
+							const eligible = agents.data.filter(
+								(agent) =>
+									agent.status === "active" &&
+									!(
+										agent.credentialBindingType === "owner_user" &&
+										agent.credentialBindingId === ownerId
+									),
+							);
+							return (
+								<div key={member.id} className="grid gap-1">
+									<Label htmlFor={`lead-agent-${member.id}`}>
+										{member.name || member.email}
+									</Label>
+									<Select
+										value={selected}
+										disabled={save.isPending}
+										onValueChange={(value) => {
+											const leadAgents = { ...policy.leadAgents };
+											if (value) leadAgents[ownerId] = value;
+											else delete leadAgents[ownerId];
+											setDraft({ ...policy, leadAgents });
+										}}
+									>
+										<SelectTrigger
+											id={`lead-agent-${member.id}`}
+											aria-label={`Lead agent for ${member.name || member.email}`}
+											className="w-full"
 										>
-											<SelectTrigger
-												id={`lead-agent-${member.id}`}
-												aria-label={`Lead agent for ${member.name || member.email}`}
-												className="w-full"
-											>
-												<SelectValue placeholder="No lead agent" />
-											</SelectTrigger>
-											<SelectContent>
-												<SelectItem value="">No lead agent</SelectItem>
-												{selected &&
-													!eligible.some((agent) => agent.id === selected) && (
-														<SelectItem value={selected}>
-															Unavailable agent ({selected})
-														</SelectItem>
-													)}
-												{eligible.map((agent) => (
-													<SelectItem key={agent.id} value={agent.id}>
-														{agent.displayName}
+											<SelectValue placeholder="No lead agent" />
+										</SelectTrigger>
+										<SelectContent>
+											<SelectItem value="">No lead agent</SelectItem>
+											{selected &&
+												!eligible.some((agent) => agent.id === selected) && (
+													<SelectItem value={selected}>
+														Unavailable agent ({selected})
 													</SelectItem>
-												))}
-											</SelectContent>
-										</Select>
-									</div>
-								);
-							})
+												)}
+											{eligible.map((agent) => (
+												<SelectItem key={agent.id} value={agent.id}>
+													{agent.displayName}
+												</SelectItem>
+											))}
+										</SelectContent>
+									</Select>
+								</div>
+							);
+						})
 					)}
 					<div className="flex gap-2">
 						{offset > 0 && (
