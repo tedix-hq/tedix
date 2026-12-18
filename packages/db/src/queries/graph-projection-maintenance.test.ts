@@ -7,6 +7,7 @@ import {
 	commitGraphProjectionMaintenanceGdsSuccess,
 	GraphProjectionMaintenanceIdempotencyError,
 	getGraphProjectionMaintenanceRun,
+	listActiveGraphProjectionMaintenanceRuns,
 	markGraphProjectionMaintenanceRunning,
 	requestGraphProjectionMaintenanceCancel,
 	reserveGraphProjectionMaintenanceRun,
@@ -124,6 +125,41 @@ describe("graph projection maintenance lifecycle", () => {
 				reservation.id,
 			),
 		).resolves.toBeNull();
+	});
+
+	it("bounds the active run list and breaks timestamp ties by descending ID", async () => {
+		const { db, sqlite } = fixture();
+		const insert = sqlite.prepare(`
+			INSERT INTO graph_projection_maintenance_runs (
+				id, runtime_environment, organization_id, operation, idempotency_key,
+				request_fingerprint, workflow_id, created_at, updated_at
+			) VALUES (?, 'production', 'org-1', 'gds_refresh', ?, 'gds_refresh:v1', ?, ?, ?)
+		`);
+		for (let index = 0; index <= 100; index++) {
+			const id = `run-${String(index).padStart(3, "0")}`;
+			const timestamp =
+				index === 0 ? "2026-07-29T00:00:00.000Z" : "2026-07-28T00:00:00.000Z";
+			insert.run(id, id, id, timestamp, timestamp);
+		}
+
+		const bounded = await listActiveGraphProjectionMaintenanceRuns(
+			db,
+			"production",
+			"org-1",
+			101,
+		);
+		expect(bounded).toHaveLength(100);
+		expect(bounded.slice(0, 3).map((run) => run.id)).toEqual([
+			"run-000",
+			"run-100",
+			"run-099",
+		]);
+		await expect(
+			listActiveGraphProjectionMaintenanceRuns(db, "production", "org-1", 0),
+		).resolves.toEqual(bounded.slice(0, 1));
+		await expect(
+			listActiveGraphProjectionMaintenanceRuns(db, "production", "org-1"),
+		).resolves.toEqual(bounded.slice(0, 25));
 	});
 
 	it("lets cancellation win before the terminal freshness transaction", async () => {

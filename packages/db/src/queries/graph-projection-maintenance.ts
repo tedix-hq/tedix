@@ -140,8 +140,11 @@ export async function listActiveGraphProjectionMaintenanceRuns(
 				]),
 			),
 		)
-		.orderBy(desc(graphProjectionMaintenanceRuns.createdAt))
-		.limit(limit);
+		.orderBy(
+			desc(graphProjectionMaintenanceRuns.createdAt),
+			desc(graphProjectionMaintenanceRuns.id),
+		)
+		.limit(Math.min(100, Math.max(1, Math.trunc(limit) || 1)));
 }
 
 export async function markGraphProjectionMaintenanceRunning(
