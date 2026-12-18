@@ -22,6 +22,11 @@ import { workItems, workItemComments } from "../schema/work-items";
 import { workCases, workCaseItems } from "../schema/work-factory";
 import { workDue } from "../schema/work-due";
 import { claimWorkDue, WORK_DUE_CLAIM_LIMIT } from "../queries/work-due";
+import {
+	listOpenWorkDeployBlockCommits,
+	releaseWorkDeployBlocks,
+} from "../queries/work-items/deploy-blocks";
+import { getWorkRunBlockWait } from "../queries/work-items/run-block-waits";
 import { memoryFacts } from "../schema/memory-graph";
 import { organizationMembers } from "../schema/organization-members";
 import { hasProjectWorkItemReference } from "../queries/work-items/project-access";
@@ -489,6 +494,48 @@ INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('project','org','TES
 					.from(comments)
 					.where(likeText(db, comments.body, "QUOTE%")),
 			).toHaveLength(1);
+		});
+		it("releases a Check's Worker deploy wait from an all-surface Ship receipt", async () => {
+			// The stored shape of a Check that returned cannot_judge for one Worker.
+			const commitSha = "6".repeat(40);
+			await db.insert(coreTable(db, workItems)).values({
+				id: "deploy-check",
+				orgId: "org",
+				projectId: "project",
+				title: "Check",
+				workKind: "research",
+				admissionSpecRevision: "test",
+				disposition: "accepted",
+				version: 2,
+				metadata: {
+					runBlock: {
+						kind: "deploy",
+						commitSha,
+						surface: "api",
+						detail: "Waiting for Ship",
+						version: 2,
+						startedAt: at,
+						settledAt: at,
+					},
+				},
+				createdAt: at,
+				updatedAt: at,
+			});
+			const release = { orgId: "org", liveCommits: [commitSha], now: at };
+			expect(await listOpenWorkDeployBlockCommits(db, "org", "all")).toEqual([
+				commitSha,
+			]);
+			await releaseWorkDeployBlocks(db, { ...release, surface: "core-copy" });
+			expect(await getWorkRunBlockWait(db, "org", "deploy-check", at)).toBe(
+				"Waiting for Ship",
+			);
+			await releaseWorkDeployBlocks(db, { ...release, surface: "all" });
+			expect(
+				await getWorkRunBlockWait(db, "org", "deploy-check", at),
+			).toBeNull();
+			expect(await listOpenWorkDeployBlockCommits(db, "org", "all")).toEqual(
+				[],
+			);
 		});
 		it("lets due timer kinds take turns so one kind's backlog cannot starve another", async () => {
 			const due = coreTable(db, workDue);
