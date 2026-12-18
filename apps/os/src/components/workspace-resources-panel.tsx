@@ -10,6 +10,7 @@ import {
 	isWorkspaceSkillResource,
 } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { useState } from "react";
+import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
 	Dialog,
@@ -47,32 +48,26 @@ export function WorkspaceResourcesPanel({
 	const resources = (query.data?.items ?? []).filter(
 		(resource) => !isWorkspaceLinkResource(resource),
 	);
+	const accountPage = personalAccounts.data;
+	const accountsTruncated =
+		accountPage && accountPage.total > accountPage.rows.length;
 	const connections = (connectionsQuery.data?.data ?? [])
 		.filter((connection) => connection.status === "connected")
 		.flatMap((connection) => {
-			const instances =
-				connection.tokenScope === "user"
-					? (personalAccounts.data?.rows ?? []).filter(
-							(row) =>
-								row.provider.appId === connection.appId &&
-								row.scope === "user" &&
-								row.accountState === "present" &&
-								row.connectionInstanceId,
-						)
-					: [];
-			return instances.length
-				? instances.map((row) => ({
-						...connection,
-						connectionInstanceId: row.connectionInstanceId,
-						instanceLabel: row.instanceLabel,
-					}))
-				: [
-						{
-							...connection,
-							connectionInstanceId: undefined,
-							instanceLabel: undefined,
-						},
-					];
+			if (connection.tokenScope !== "user") return [connection];
+			return (accountPage?.rows ?? [])
+				.filter(
+					(row) =>
+						row.provider.appId === connection.appId &&
+						row.scope === "user" &&
+						row.accountState === "present" &&
+						row.connectionInstanceId,
+				)
+				.map((row) => ({
+					...connection,
+					connectionInstanceId: row.connectionInstanceId,
+					instanceLabel: row.instanceLabel,
+				}));
 		});
 	const refresh = () =>
 		queryClient.invalidateQueries({
@@ -111,6 +106,20 @@ export function WorkspaceResourcesPanel({
 					</Button>
 				</div>
 			</div>
+			{personalAccounts.isError && (
+				<LoadError
+					title="Could not load personal accounts"
+					onRetry={() => personalAccounts.refetch()}
+					retrying={personalAccounts.isFetching}
+				/>
+			)}
+			{accountsTruncated && (
+				<Text as="p" role="caption" tone="secondary">
+					Only {accountPage.rows.length} of {accountPage.total} personal
+					accounts were loaded. Some accounts may be missing when you attach a
+					resource.
+				</Text>
+			)}
 			{resources.some(
 				(resource) =>
 					resource.status === "active" && resource.resourceType === "calendar",
@@ -162,7 +171,11 @@ export function WorkspaceResourcesPanel({
 				open={open}
 				setOpen={setOpen}
 				connections={connections}
-				connectionsLoaded={connectionsQuery.isSuccess}
+				connectionsLoaded={
+					connectionsQuery.isSuccess &&
+					personalAccounts.isSuccess &&
+					!accountsTruncated
+				}
 				refresh={refresh}
 			/>
 		</section>

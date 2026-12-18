@@ -3,10 +3,16 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
-const { createResource, listResources, removeResource } = vi.hoisted(() => ({
+const {
+	createResource,
+	listResources,
+	removeResource,
+	getConnectionsOverview,
+} = vi.hoisted(() => ({
 	createResource: vi.fn(),
 	listResources: vi.fn(),
 	removeResource: vi.fn(),
+	getConnectionsOverview: vi.fn().mockResolvedValue({ rows: [], total: 0 }),
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -21,7 +27,7 @@ vi.mock("@/lib/api", () => ({
 		},
 		connections: {
 			getUserConnections: async () => ({ data: [] }),
-			getConnectionsOverview: async () => ({ rows: [] }),
+			getConnectionsOverview,
 		},
 		projects: { list: async () => ({ data: [] }) },
 		tedis: { list: async () => ({ data: [] }) },
@@ -173,6 +179,53 @@ it("clears a failed calendar attach when the dialog is dismissed and reopened", 
 		await act(async () => button(host, "Choose calendar")!.click());
 		expect(button(dialog()!, "Attach test calendar")).toBeDefined();
 		expect(dialog()?.textContent).not.toContain("Calendar attach failed");
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+	}
+});
+
+it("retries a failed personal account lookup and flags a partial result", async () => {
+	listResources.mockResolvedValue({ items: [] });
+	getConnectionsOverview
+		.mockRejectedValueOnce(new Error("Forced account lookup failure"))
+		.mockResolvedValueOnce({
+			rows: Array.from({ length: 100 }, (_, index) => ({
+				provider: { appId: "google-drive" },
+				scope: "user",
+				accountState: "present",
+				connectionInstanceId: `drive-account-${index}`,
+			})),
+			total: 101,
+		});
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<WorkspaceResourcesPanel workspaceId="workspace-1" />
+				</QueryClientProvider>,
+			);
+		});
+		const panel = host.querySelector("[data-workspace-resources-panel]")!;
+		await vi.waitFor(() => {
+			expect(panel.textContent).toContain("Could not load personal accounts");
+			expect(button(panel, "Retry")).toBeDefined();
+		});
+		await act(async () => button(panel, "Retry")!.click());
+		await vi.waitFor(() => {
+			expect(panel.textContent).not.toContain(
+				"Could not load personal accounts",
+			);
+			expect(panel.textContent).toContain("Only 100 of 101 personal accounts");
+		});
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();
