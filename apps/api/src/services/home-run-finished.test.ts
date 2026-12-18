@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { RPCHandler } from "@orpc/server/fetch";
 import { createDbClient } from "@tedix/db/client";
 import {
 	kernelConversationGrants,
@@ -11,6 +12,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { createD1Facade } from "../../../../packages/db/src/test/d1-facade";
 import { schemaDdl } from "../../../../packages/db/src/test/schema-ddl";
 import type { BaseContext } from "../rpc/orpc";
+import { mcpEventsContractRouter } from "../rpc/routers/mcp-events";
 import { pollHomeRunFinished } from "./home-run-finished";
 
 const resolveOwnerHostSession = vi.hoisted(() =>
@@ -70,6 +72,42 @@ function fixture() {
 }
 
 const start = { after: { at: "", id: "" }, limit: 10 };
+
+it("returns HTTP 409 when a previously issued Home event cursor expires", async () => {
+	const { sqlite, context, event } = fixture();
+	const organizationId = "org-example";
+	const caller = context("owner-example");
+	event("event-example", "run-example");
+	const { after } = await pollHomeRunFinished(caller, start, organizationId);
+	expect(after?.id).toBeTruthy();
+	sqlite.exec("DELETE FROM kernel_runtime_events");
+
+	const handler = new RPCHandler({ mcpEvents: mcpEventsContractRouter });
+	const result = await handler.handle(
+		new Request("https://api.example.test/rpc/mcpEvents/pollHomeRunFinished", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ json: { after, limit: 10 } }),
+		}),
+		{
+			prefix: "/rpc",
+			context: {
+				...caller,
+				authType: "user",
+				organizationId,
+				headers: new Headers(),
+				env: { ENVIRONMENT: "test" } as BaseContext["env"],
+			},
+		},
+	);
+	expect(result.response?.status).toBe(409);
+	expect(await result.response?.json()).toMatchObject({
+		json: {
+			code: "CONFLICT",
+			message: "Home event cursor is no longer available; start from now",
+		},
+	});
+});
 
 describe("Home completion feed visibility", () => {
 	it("allows owner and shared readers, denies another member and a tedi, and isolates organizations", async () => {

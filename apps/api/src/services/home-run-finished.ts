@@ -45,9 +45,9 @@ async function resolvePosition(
 		}
 		const last = rows.at(-1);
 		if (!last || rows.length < 100 || last.at !== position.at)
-			throw new Error(
-				"Home event cursor is no longer available; start from now",
-			);
+			throw new ORPCError("CONFLICT", {
+				message: "Home event cursor is no longer available; start from now",
+			});
 		after = { at: last.at, id: last.id };
 	}
 }
