@@ -52,7 +52,7 @@ export async function runAuthCommand(options: CliOptions) {
 			`Unknown auth command "${options.prompt}". Usage: tedix auth status`,
 		);
 	}
-	await printAuthStatus(options);
+	if (!printAuthStatus(options)) process.exitCode = 1;
 }
 
 export function listWorkspaceProfiles(options: CliOptions) {

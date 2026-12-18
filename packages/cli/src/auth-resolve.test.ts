@@ -2,6 +2,7 @@ import { writeWorkspaceCredentials } from "./credential-store";
 import { parseOptions } from "./options";
 import { validatedLoginTenant } from "./oauth-tenant";
 import { afterEach, describe, expect, test, spyOn } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -158,7 +159,7 @@ test("tokenless canonical state cannot select stored login or resurrect alias au
 		).toEqual({ auth: null });
 		expect(refreshCalls).toBe(0);
 		const { options } = parseOptions(["--json", "--workspace", "empty"]);
-		await printAuthStatus(options);
+		printAuthStatus(options);
 		const status = JSON.parse(String(output.mock.calls.at(-1)?.[0]));
 		expect(status.wouldUse).toBe("none");
 		expect(status.storedLogin.accessToken).toBeNull();
@@ -179,7 +180,7 @@ test("tokenless canonical state cannot select stored login or resurrect alias au
 			"--workspace",
 			"invalidated",
 		]);
-		await printAuthStatus(invalidatedOptions);
+		printAuthStatus(invalidatedOptions);
 		const invalidatedStatus = JSON.parse(String(output.mock.calls.at(-1)?.[0]));
 		expect(invalidatedStatus.wouldUse).toBe("none");
 		expect(invalidatedStatus.storedLogin.refreshInvalidated).toBe(true);
@@ -193,3 +194,45 @@ test("tokenless canonical state cannot select stored login or resurrect alias au
 		}
 	}
 });
+
+test.each([
+	{ workspace: "nosuch", json: false, source: "none", exitCode: 1 },
+	{ workspace: "nosuch", json: true, source: "none", exitCode: 1 },
+	{ workspace: "connect", json: false, source: "stored-login", exitCode: 0 },
+	{ workspace: "connect", json: true, source: "stored-login", exitCode: 0 },
+])(
+	"auth status for $workspace exits $exitCode (JSON: $json)",
+	({ workspace, json, source, exitCode }) => {
+		const configDir = mkdtempSync(join(tmpdir(), "tedix-auth-status-"));
+		bindingDirs.push(configDir);
+		writeWorkspaceCredentials(
+			"connect",
+			{
+				loginId: "test-user",
+				mcpUrl: "https://example.test/mcp",
+				oauthTokens: { token_type: "Bearer", access_token: "fixture-access" },
+			},
+			{ configDir },
+		);
+
+		const result = spawnSync(
+			process.execPath,
+			[
+				join(import.meta.dir, "index.ts"),
+				"-w",
+				workspace,
+				"auth",
+				"status",
+				...(json ? ["--json"] : []),
+			],
+			{ encoding: "utf8", env: { TEDIX_CONFIG_DIR: configDir } },
+		);
+		expect(result.stderr).toBe("");
+		if (json) {
+			expect(JSON.parse(result.stdout).wouldUse).toBe(source);
+		} else {
+			expect(result.stdout).toContain(`selected source: ${source}`);
+		}
+		expect(result.status).toBe(exitCode);
+	},
+);

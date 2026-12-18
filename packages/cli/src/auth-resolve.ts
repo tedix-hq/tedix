@@ -513,11 +513,12 @@ export function readAuthStatus(options: CliOptions) {
 	};
 }
 
-export async function printAuthStatus(options: CliOptions): Promise<void> {
+export function printAuthStatus(options: CliOptions): boolean {
 	const status = readAuthStatus(options);
+	const hasCredential = status.wouldUse !== "none";
 	if (options.json) {
 		console.log(JSON.stringify(status, null, 2));
-		return;
+		return hasCredential;
 	}
 	console.log(`Tedix auth status`);
 	console.log(`  workspace: ${status.workspace}`);
@@ -562,10 +563,11 @@ export async function printAuthStatus(options: CliOptions): Promise<void> {
 			console.log(`  selected organizations: ${selected.join(", ")}`);
 		}
 	}
-	if (status.wouldUse === "none")
+	if (!hasCredential)
 		console.log(
 			status.signInReason
 				? `  Open Tedix on this computer to sign in again, or run \`tedix login --workspace ${status.workspace}\`.`
 				: `  ${AUTH_MESSAGE}`,
 		);
+	return hasCredential;
 }
