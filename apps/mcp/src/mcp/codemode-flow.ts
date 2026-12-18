@@ -65,7 +65,11 @@ export function buildFlowProvider(
 	return {
 		name: FLOW_NAMESPACE,
 		tools: Object.fromEntries(
-			FLOW_TOOL_ORDER.map((name) => [name, tools[name]!]),
+			FLOW_TOOL_ORDER.map((name) => {
+				const tool = tools[name];
+				if (!tool) throw new Error(`Flow tool ${name} is not built`);
+				return [name, tool];
+			}),
 		),
 		types: FLOW_PROVIDER_TYPES,
 	};
