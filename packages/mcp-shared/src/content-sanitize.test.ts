@@ -13,6 +13,18 @@ describe("invisible and bidirectional characters", () => {
 });
 
 describe("unsafe HTML", () => {
+	it("drops slash-malformed tags after decoding entities", () => {
+		expect(sanitizeUntrustedText('<img/src="x"/onerror="alert(1)">')).toBe("");
+		expect(sanitizeUntrustedText("<svg/onload=alert(1)>")).toBe("");
+		expect(sanitizeUntrustedText("&lt;img/src=x/onerror=alert(1)&gt;")).toBe(
+			"",
+		);
+	});
+
+	it("escapes the opening bracket when parsing fails", () => {
+		expect(sanitizeUntrustedText("<img =x>")).toBe("&lt;img =x>");
+	});
+
 	it("drops scripts and event handlers, keeps safe markup and text", () => {
 		const html =
 			'Hello <b>world</b>. <script>fetch("https://evil.example")</script>' +

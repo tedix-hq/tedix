@@ -143,6 +143,7 @@ interface ParsedTag {
 	name: string;
 	closing: boolean;
 	selfClosing: boolean;
+	malformed: boolean;
 	attributes: Map<string, string | null>;
 	/** Index just past the tag's `>`. */
 	end: number;
@@ -151,9 +152,8 @@ interface ParsedTag {
 const TAG_NAME_RE = /[a-zA-Z][a-zA-Z0-9-]*/y;
 
 /**
- * Parse the tag starting at `open` (`input[open] === "<"`). Returns null when
- * the `<` is not markup at all or the tag never terminates — callers then
- * treat the `<` as literal text.
+ * Parse the tag starting at `open` (`input[open] === "<"`). If the tag cannot
+ * be parsed, return null so the caller can escape the opening `<`.
  */
 function parseTag(input: string, open: number): ParsedTag | null {
 	let i = open + 1;
@@ -169,7 +169,7 @@ function parseTag(input: string, open: number): ParsedTag | null {
 	i = TAG_NAME_RE.lastIndex;
 
 	const attributes = new Map<string, string | null>();
-	let selfClosing = false;
+	let malformed = false;
 	const skipSpace = () => {
 		while (i < input.length && /\s/.test(input.charAt(i))) i += 1;
 	};
@@ -177,14 +177,16 @@ function parseTag(input: string, open: number): ParsedTag | null {
 		skipSpace();
 		if (i >= input.length) return null;
 		const ch = input.charAt(i);
-		if (ch === ">") {
-			i += 1;
-			return { name, closing, selfClosing, attributes, end: i };
+		const selfClosing = ch === "/" && input.charAt(i + 1) === ">";
+		if (ch === ">" || selfClosing) {
+			const end = i + (selfClosing ? 2 : 1);
+			return { name, closing, selfClosing, malformed, attributes, end };
 		}
-		if (ch === "/" && input.charAt(i + 1) === ">") {
-			i += 2;
-			selfClosing = true;
-			return { name, closing, selfClosing, attributes, end: i };
+		if (ch === "/") {
+			// Consume stray separators without making the malformed tag renderable.
+			malformed = true;
+			i += 1;
+			continue;
 		}
 		// Attribute name: anything up to whitespace, `=`, `/` or `>`.
 		const nameStart = i;
@@ -267,6 +269,7 @@ function findCloseTag(input: string, name: string, from: number): number {
 }
 
 function renderTag(tag: ParsedTag): string {
+	if (tag.malformed) return "";
 	if (tag.closing) return `</${tag.name}>`;
 	const allowed = ALLOWED_ATTRIBUTES[tag.name];
 	let attrs = "";
@@ -329,7 +332,7 @@ export function stripUnsafeHtml(input: string): string {
 		}
 		const tag = parseTag(input, open);
 		if (!tag) {
-			out += "<";
+			out += "&lt;";
 			i = open + 1;
 			continue;
 		}
