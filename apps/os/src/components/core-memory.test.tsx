@@ -138,7 +138,7 @@ async function type(textarea: HTMLTextAreaElement, text: string) {
 	});
 }
 
-it("names a history author beyond the first 100 members", async () => {
+it("names an author beyond the first 100 members in the section and history", async () => {
 	const person = {
 		id: "33333333-3333-4333-8333-333333333333",
 		organizationId: "org-1",
@@ -193,6 +193,9 @@ it("names a history author beyond the first 100 members", async () => {
 	);
 	expect(host.querySelector('[aria-label="Version 1"]')?.textContent).toContain(
 		"Ada Later",
+	);
+	expect(section("How this person and team work").textContent).toContain(
+		"Changed by Ada Later",
 	);
 });
 

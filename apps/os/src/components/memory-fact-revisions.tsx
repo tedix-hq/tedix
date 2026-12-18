@@ -1,12 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { ReviewBadge, usePersonNames, When } from "@/components/core-memory";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
+import {
+	ReviewBadge,
+	usePersonNames,
+	When,
+} from "@/components/memory-revision-details";
 import { osApi } from "@/lib/api";
 import { isNotFoundError } from "@/lib/orpc-error";
 import { memoryFactRevisionsQueryOptions } from "@/lib/query-options/memory";
