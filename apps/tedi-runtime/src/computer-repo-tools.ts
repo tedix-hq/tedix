@@ -1,6 +1,6 @@
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
-import { REPO_LOAD_MAX_FILES } from "./repo-load";
+import { REPO_LOAD_MAX_FILES } from "./repo-load-limits";
 
 interface ComputerRepoActions {
 	load(input: {

@@ -34,7 +34,7 @@ import {
 	scanRepoCommitPrivateRules,
 } from "./repo-commit-private-scan";
 import { RepoCommitStore } from "./repo-commit-store";
-import { parseRepoUrl } from "./repo-load";
+import { parseRepoUrl } from "./repo-url";
 import { identityValue } from "./facet-turn-context";
 import { type WorkstationTurnContext } from "./workstation-turn-context";
 import type { RuntimeRepositoryHost } from "./runtime-repository";

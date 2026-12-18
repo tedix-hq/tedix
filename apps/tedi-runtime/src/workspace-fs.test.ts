@@ -25,13 +25,15 @@ import { Database } from "bun:sqlite";
 import assert from "node:assert/strict";
 import { encryptTediSecret } from "@tedix/db/utils/secrets-encryption";
 import {
-	confineGitCwd,
 	probeRepoCheckoutKb,
 	REPO_CLONE_MAX_CHECKOUT_KB,
+} from "./repo-checkout-budget";
+import { runRepoClone } from "./repo-clone";
+import {
+	confineGitCwd,
 	REPO_CLONE_VFS_DIR,
 	replaceRepoFallbackSnapshot,
-	runRepoClone,
-} from "./repo-load";
+} from "./repo-workspace";
 import {
 	createTediWorkspaceVfs,
 	type WorkspaceVfsStorage,

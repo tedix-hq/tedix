@@ -12,16 +12,12 @@ import type { DbQueryClient } from "@tedix/db/query-client";
 
 import assert from "node:assert/strict";
 import { encryptTediSecret } from "@tedix/db/utils/secrets-encryption";
+import { REPO_CLONE_MAX_CHECKOUT_KB } from "./repo-checkout-budget";
+import { runRepoClone } from "./repo-clone";
 import { RepoTreeTruncatedError, RepoUnsafeRefError } from "./repo-errors";
-import {
-	mapRepoError,
-	parseRepoUrl,
-	REPO_CLONE_MAX_CHECKOUT_KB,
-	REPO_LOAD_MAX_FILES,
-	runRepoClone,
-	runRepoLoad,
-	type RepoLoadDeps,
-} from "./repo-load";
+import { mapRepoError, runRepoLoad, type RepoLoadDeps } from "./repo-load";
+import { REPO_LOAD_MAX_FILES } from "./repo-load-limits";
+import { parseRepoUrl } from "./repo-url";
 import {
 	BROAD_MONOREPO_PATHS,
 	monorepoTree,

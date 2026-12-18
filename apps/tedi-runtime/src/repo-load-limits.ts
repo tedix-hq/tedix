@@ -1,0 +1,2 @@
+export const REPO_LOAD_MAX_FILES = 200;
+export const REPO_LOAD_MAX_TOTAL_BYTES = 5_000_000;

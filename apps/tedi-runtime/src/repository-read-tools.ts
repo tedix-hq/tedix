@@ -2,7 +2,7 @@ import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { tool, type ToolSet } from "ai";
 import * as z from "zod";
-import { loadRepoAuth } from "./repo-load";
+import { loadRepoAuth } from "./repo-auth";
 
 import {
 	cleanPath,

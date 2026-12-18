@@ -2,12 +2,9 @@ import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { boundGitCliOutput, validateGitCliArgs } from "./computer-git-policy";
 import { ScopedComputerWorkspace } from "./computer-workspace-scope";
 import type { AgentTediDO } from "./do";
-import {
-	confineGitCwd,
-	replaceRepoFallbackSnapshot,
-	runRepoClone,
-	runRepoLoad,
-} from "./repo-load";
+import { runRepoClone } from "./repo-clone";
+import { runRepoLoad } from "./repo-load";
+import { confineGitCwd, replaceRepoFallbackSnapshot } from "./repo-workspace";
 import { identityValue } from "./facet-turn-context";
 import { logTediRuntimeFailure } from "./runtime-failure-log";
 

@@ -2,13 +2,10 @@ import { type SQL } from "drizzle-orm";
 import { SQLiteDialect } from "drizzle-orm/sqlite-core";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { encryptTediSecret } from "@tedix/db/utils/secrets-encryption";
-import {
-	REPO_CLONE_MAX_CHECKOUT_KB,
-	REPO_LOAD_MAX_TOTAL_BYTES,
-	runRepoClone,
-	runRepoLoad,
-	type RepoLoadDeps,
-} from "../src/repo-load";
+import { REPO_CLONE_MAX_CHECKOUT_KB } from "../src/repo-checkout-budget";
+import { runRepoClone } from "../src/repo-clone";
+import { runRepoLoad, type RepoLoadDeps } from "../src/repo-load";
+import { REPO_LOAD_MAX_TOTAL_BYTES } from "../src/repo-load-limits";
 import {
 	BROAD_MONOREPO_PATHS,
 	monorepoTree,
