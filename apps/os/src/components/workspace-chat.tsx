@@ -125,6 +125,8 @@ export type WorkspaceChatProps = {
 	onStartSideChat?: StartSideChat;
 	onUseReply?: (text: string) => void;
 	onSelectConversation: (conversationId: string | null) => void;
+	/** The Brief action can carry the source recipient into the new draft. */
+	onFreshChat?: () => void;
 	/** The object assigned an id to this pane's first turn. */
 	onConversationCreated?: (conversationId: string) => void;
 	/** Lets an adjacent control enqueue a message through this chat. */
@@ -216,6 +218,7 @@ export function WorkspaceChat({
 	onStartSideChat,
 	onUseReply,
 	onSelectConversation,
+	onFreshChat,
 	onConversationCreated,
 	onSendMessageReady,
 	onBrowseResources,
@@ -714,6 +717,8 @@ export function WorkspaceChat({
 						state={state}
 						conversationId={conversationId}
 						select={onSelectConversation}
+						onFreshChat={onFreshChat ?? (() => onSelectConversation(null))}
+						freshChatDisabled={Boolean(onFreshChat) && catchingUp}
 						ask={
 							connected &&
 							!catchingUp &&

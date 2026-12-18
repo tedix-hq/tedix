@@ -36,13 +36,17 @@ export function WorkspaceChatBrief({
 	state,
 	conversationId,
 	select,
+	onFreshChat,
+	freshChatDisabled,
 	ask,
 	canWrite,
 }: {
 	workspaceId: string;
 	state: WorkspaceChatState;
 	conversationId: string | null;
-	select: (id: string | null) => void;
+	select: (id: string) => void;
+	onFreshChat: () => void;
+	freshChatDisabled: boolean;
 	ask?: (request: string) => string | undefined;
 	canWrite: boolean;
 }) {
@@ -104,7 +108,7 @@ export function WorkspaceChatBrief({
 					result: turn.replyDone ? turn.reply : undefined,
 				});
 		}
-	const navigate = (id: string | null) => {
+	const navigate = (id: string) => {
 		setOpen(false);
 		select(id);
 	};
@@ -242,7 +246,14 @@ export function WorkspaceChatBrief({
 						)}
 						<div className="flex flex-wrap gap-2">
 							{conversationId && (
-								<Button size="sm" onClick={() => navigate(null)}>
+								<Button
+									size="sm"
+									disabled={freshChatDisabled}
+									onClick={() => {
+										setOpen(false);
+										onFreshChat();
+									}}
+								>
 									Fresh chat
 								</Button>
 							)}

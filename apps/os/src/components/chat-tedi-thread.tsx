@@ -1,6 +1,9 @@
 import "./chat-tedi-thread.css";
+import { useQuery } from "@tanstack/react-query";
+import { mayPickWorkspaceTedi } from "@tedix/api-contract/utils/workspace-guest-tedi";
 import { useCallback, useEffect, useState } from "react";
 import { chatComposerPlaceholder } from "@/components/chat-composer-options";
+import { Alert } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
 	DropdownMenu,
@@ -10,6 +13,8 @@ import {
 } from "@/components/kumo/dropdown-menu";
 import { ChatWorkspacePicker } from "@/components/chat-workspace-picker";
 import { WorkspaceChat } from "@/components/workspace-chat";
+import { isTediId, tediDetailQueryOptions } from "@/lib/query-options/tedis";
+import { workspacePresenceQueryOptions } from "@/lib/query-options/workspaces";
 import { useChatTediPreference } from "@/lib/use-chat-model-preference";
 import { usePickableTedis, useTediName } from "@/lib/use-tedi-names";
 import { useWorkspaceChat } from "@/lib/use-workspace-chat";
@@ -36,8 +41,10 @@ export function ChatTediThread({
 	draftOrigin,
 	onChooseWorkspace,
 	conversationId,
+	briefRecipient,
 	onOpenList,
 	onStartSideChat,
+	onFreshChat,
 	onSelectConversation,
 	onConversationCreated,
 	onConversations,
@@ -52,8 +59,10 @@ export function ChatTediThread({
 	onChooseWorkspace: (workspaceId: string) => void;
 	/** The workspace's own conversation id; null before the first message. */
 	conversationId: string | null;
+	briefRecipient?: { tediId: string | null | undefined };
 	onOpenList: () => void;
 	onStartSideChat?: StartSideChat;
+	onFreshChat: (tediId: string | null | undefined) => void;
 	onSelectConversation: (conversationId: string | null) => void;
 	onConversationCreated: (conversationId: string) => void;
 	onConversations: (conversations: readonly ConversationSummary[]) => void;
@@ -70,17 +79,49 @@ export function ChatTediThread({
 	const [conversations, setConversations] = useState<
 		readonly ConversationSummary[]
 	>([]);
+	const carriedTediId = picked ? null : briefRecipient?.tediId;
+	const checkTedi = isTediId(carriedTediId);
+	const carriedTedi = useQuery({
+		...tediDetailQueryOptions(carriedTediId ?? ""),
+		enabled: checkTedi,
+	});
+	const checkOwner = checkTedi && carriedTedi.data?.scope === "personal";
+	const presence = useQuery({
+		...workspacePresenceQueryOptions(workspaceId),
+		enabled: checkOwner,
+	});
+	const checkingRecipient =
+		(checkTedi && (carriedTedi.isPending || carriedTedi.isFetching)) ||
+		(checkOwner && (presence.isPending || presence.isFetching));
+	const carriedRecipient = checkingRecipient
+		? undefined
+		: checkTedi &&
+			  carriedTedi.isSuccess &&
+			  mayPickWorkspaceTedi(carriedTedi.data, presence.data?.userId)
+			? carriedTediId
+			: null;
+	const recipientUnavailable =
+		!picked &&
+		briefRecipient !== undefined &&
+		briefRecipient.tediId !== null &&
+		carriedRecipient === null;
+	const draftRecipient = briefRecipient ? carriedRecipient : preference.value;
 	const savedRecipient = conversationId
 		? conversations.find((row) => row.id === conversationId)?.tediId
-		: preference.value;
+		: draftRecipient;
 	const tediId = picked ? picked.tediId : savedRecipient;
 	const explicitRecipient = picked
 		? picked.tediId
 		: conversationId
 			? undefined
-			: preference.value;
+			: draftRecipient;
 	const loadingRecipient =
-		!picked && (conversationId ? tediId === undefined : !preference.settled);
+		!picked &&
+		(conversationId
+			? tediId === undefined
+			: briefRecipient
+				? checkingRecipient
+				: !preference.settled);
 	const pick = (id: string | null) => {
 		setSelection({ conversationId, tediId: id });
 		preference.save(id);
@@ -105,12 +146,21 @@ export function ChatTediThread({
 			data-new-chat={conversationId === null ? "" : undefined}
 			data-testid="chat-tedi-thread"
 		>
+			{recipientUnavailable && (
+				<Alert
+					className="workspace-chat-notice"
+					role="status"
+					variant="warning"
+					description="The previous tedi is unavailable. This chat will use the Workspace agent unless you choose another tedi."
+				/>
+			)}
 			<WorkspaceChat
 				workspaceId={workspaceId}
 				conversationId={conversationId}
 				listOpen={false}
 				onOpenList={onOpenList}
 				onStartSideChat={onStartSideChat}
+				onFreshChat={() => onFreshChat(tediId)}
 				onSelectConversation={onSelectConversation}
 				onConversationCreated={(id) => {
 					if (picked) setSelection({ ...picked, conversationId: id });

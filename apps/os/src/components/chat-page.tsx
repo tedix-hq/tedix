@@ -231,6 +231,7 @@ function ChatConversations() {
 	const [draftWorkspace, setDraftWorkspace] = useState<{
 		id: string;
 		origin: string;
+		briefRecipient?: { tediId: string | null | undefined };
 	} | null>(null);
 	const tediChat = parseTediChatConversationId(activeConversationId);
 	const showTediChat = activeConversationId === null || tediChat !== null;
@@ -367,7 +368,10 @@ function ChatConversations() {
 		(conversation) => conversation.id === activeConversationId,
 	);
 
-	const selectConversation = (conversationId: string | null) => {
+	const selectConversation = (
+		conversationId: string | null,
+		briefRecipient?: { tediId: string | null | undefined },
+	) => {
 		if (conversationId && conversationId === activeConversationId) {
 			setMobileListOpen(false);
 			return;
@@ -377,7 +381,11 @@ function ChatConversations() {
 		const nextChat = parseTediChatConversationId(conversationId);
 		const workspace = nextChat?.workspaceId ?? tediWorkspaceId ?? undefined;
 		if (!nextChat) setNewConversationKey((key) => key + 1);
-		setDraftWorkspace(null);
+		setDraftWorkspace(
+			briefRecipient && workspace
+				? { id: workspace, origin: workspace, briefRecipient }
+				: null,
+		);
 		setSelection({ conversationId });
 		setMobileListOpen(false);
 		void navigate({
@@ -490,6 +498,11 @@ function ChatConversations() {
 									workspaceId={tediWorkspaceId}
 									defaultWorkspace={personalWorkspace}
 									draftOrigin={draftWorkspace?.origin ?? tediWorkspaceId}
+									briefRecipient={
+										activeConversationId === null
+											? draftWorkspace?.briefRecipient
+											: undefined
+									}
 									onChooseWorkspace={(id) => {
 										setDraftWorkspace({
 											id,
@@ -504,6 +517,7 @@ function ChatConversations() {
 									conversationId={tediChat?.conversationId ?? null}
 									onOpenList={toggleList}
 									onStartSideChat={startSideChat}
+									onFreshChat={(tediId) => selectConversation(null, { tediId })}
 									onSelectConversation={(conversationId) => {
 										selectConversation(
 											conversationId
