@@ -550,6 +550,38 @@ describe("earned delegation D1 settlement", () => {
 		expect(await inForce()).toEqual([]);
 	});
 
+	it("limits owner-granted activities to the tedi's organization or the platform", async () => {
+		const { activity, db, reviewActivity, sqlite } = await fixture();
+		const scope = { organizationId: ORG, tediId: TEDI, now: NOW };
+		for (const activityId of [activity.id, reviewActivity.id]) {
+			await setTediOwnerPermission(db, {
+				...scope,
+				activityId,
+				enabled: true,
+				setByUserId: "owner-1",
+			});
+		}
+		// A stale setting can still point to an activity outside the organization.
+		const updateActivityOrg = sqlite.prepare(
+			"UPDATE entrustable_activities SET organization_id = ? WHERE id = ?",
+		);
+		updateActivityOrg.run("00000000-0000-4000-8000-000000000003", activity.id);
+		updateActivityOrg.run(null, reviewActivity.id);
+
+		const profile = await getDelegationProfile(db, scope);
+		const projections = await getActiveDelegationEntrustmentProjections(db, {
+			organizationId: ORG,
+			tediIds: [TEDI],
+			now: NOW,
+		});
+		expect(profile.ownerGrants.map((grant) => grant.activity.id)).toEqual([
+			reviewActivity.id,
+		]);
+		expect(projections.map((projection) => projection.activityId)).toEqual([
+			reviewActivity.id,
+		]);
+	});
+
 	it("binds economic value to the proof-certified tedi executor and one org-wide event", async () => {
 		const { activity, db, sqlite } = await fixture();
 		const economic = {

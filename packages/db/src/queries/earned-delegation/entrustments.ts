@@ -329,6 +329,10 @@ export async function getDelegationProfile(
 						and(
 							inArray(entrustableActivities.id, activityIds),
 							eq(entrustableActivities.status, "active"),
+							or(
+								eq(entrustableActivities.organizationId, input.organizationId),
+								isNull(entrustableActivities.organizationId),
+							),
 						),
 					),
 			),
