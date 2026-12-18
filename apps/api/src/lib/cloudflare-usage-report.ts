@@ -26,6 +26,9 @@ type BillingEnv = FleetAuthorityEnv & {
 const DAY_MS = 86_400_000;
 // Cloudflare Startup Program terms: https://www.cloudflare.com/startups/
 const WORKERS_AI_CREDIT_COVERAGE_END = "2026-12-01";
+// The billable-usage API often takes over 3 s; the daily cron snapshot covers
+// a failed refresh, so a live read must not hold the usage request longer.
+const LIVE_FETCH_TIMEOUT_MS = 2_000;
 
 type CreditBalance = NonNullable<CloudflareUsage["balance"]> & {
 	validFrom: string | undefined;
@@ -77,7 +80,7 @@ async function readFreshUsage(
 		const rows = await fetchBillableUsage(
 			{ CF_ACCOUNT_ID: accountId, CF_BILLING_TOKEN: token },
 			billableUsageWindow(now),
-			AbortSignal.timeout(3000),
+			AbortSignal.timeout(LIVE_FETCH_TIMEOUT_MS),
 		);
 		return {
 			rows: rows.flatMap((row): ProviderRow[] => {
@@ -118,7 +121,7 @@ async function readCreditBalance(
 			`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/billing/credits`,
 			{
 				headers: { Authorization: `Bearer ${token}` },
-				signal: AbortSignal.timeout(3000),
+				signal: AbortSignal.timeout(LIVE_FETCH_TIMEOUT_MS),
 			},
 		);
 		if (!response.ok) {
@@ -167,6 +170,8 @@ async function readCreditBalance(
 export async function readCloudflareUsageReport(
 	env: BillingEnv,
 	window: { from: string; to: string },
+	// The caller's limit on concurrent reads of the request's database scope.
+	limit: <T>(read: () => Promise<T>) => Promise<T> = (read) => read(),
 ): Promise<AgentUsage["cloudflare"]> {
 	const accountId = env.CF_ACCOUNT_ID?.trim();
 	if (!accountId) return undefined;
@@ -179,15 +184,19 @@ export async function readCloudflareUsageReport(
 	const readFrom = from < pastWeek ? from : pastWeek;
 	const [stored, receipts, balance, fx, freshUsage, liveCredits] =
 		await Promise.all([
-			listCloudflareDailyCosts(db, readFrom, yesterday, accountId),
-			listCloudflareWorkersAiReconciliations(db, { accountId, from, until }),
+			limit(() => listCloudflareDailyCosts(db, readFrom, yesterday, accountId)),
+			limit(() =>
+				listCloudflareWorkersAiReconciliations(db, { accountId, from, until }),
+			),
 			readCreditBalance(accountId, env.CF_BILLING_TOKEN),
-			latestCreditFx(db),
+			limit(() => latestCreditFx(db)),
 			readFreshUsage(accountId, env.CF_BILLING_TOKEN, new Date(window.to)),
-			sumCloudflareWorkersAiCredits(
-				db,
-				`${from}T00:00:00.000Z`,
-				`${until}T00:00:00.000Z`,
+			limit(() =>
+				sumCloudflareWorkersAiCredits(
+					db,
+					`${from}T00:00:00.000Z`,
+					`${until}T00:00:00.000Z`,
+				),
 			),
 		]);
 

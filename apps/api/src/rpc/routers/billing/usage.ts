@@ -20,6 +20,7 @@ import { isPlatformPrincipal } from "@tedix/auth/types";
 import { getCreditPoolSnapshot } from "@tedix/db/queries/billing/credit-pool";
 import { summarizeAgentUsage } from "../../../lib/agent-usage-summary";
 import { resolveBillingSettlementMode } from "../../../lib/billing-settlement-mode";
+import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { readProviderCreditUsage } from "../../../services/provider-credit-usage";
 import {
 	readOrganizationAttemptPricing,
@@ -142,6 +143,32 @@ function summarizeModelOutcomes(rows: WorkAttemptOutcomeSummaryRow[]) {
 
 const agentUsageDays = { "24h": 1, "7d": 7, "30d": 30, "90d": 90 };
 
+/**
+ * A request's Postgres scope opens at most three connections, and a query
+ * that waits 10 s for one fails ("Postgres pool wait timed out", 18 Dec
+ * 2026). The runner usage batch holds one connection for seconds, so the
+ * other reads share the remaining two here instead of queueing in the pool.
+ */
+const SHARED_DB_READS = 2;
+/** Cloudflare, Bedrock and credit-pool readings are dropped after this. */
+const SIDE_READ_BUDGET_MS = 6_000;
+
+function limitDbReads(slots: number) {
+	let active = 0;
+	const waiting: (() => void)[] = [];
+	return async <T>(read: () => Promise<T>): Promise<T> => {
+		if (active < slots) active++;
+		else await new Promise<void>((start) => waiting.push(start));
+		try {
+			return await read();
+		} finally {
+			const next = waiting.shift();
+			if (next) next();
+			else active--;
+		}
+	};
+}
+
 export const getAgentUsageContract = os.getAgentUsage
 	.use(withAuth)
 	.use(withFleetAuthority)
@@ -160,17 +187,37 @@ export const getAgentUsageContract = os.getAgentUsage
 		const managed = resolveBillingSettlementMode(context.env) === "managed";
 		const platformUsage =
 			managed && context.authType !== "tedi" && isPlatformPrincipal(context);
-		const [
-			runner,
-			reports,
-			overEstimate,
-			credits,
-			pool,
-			cloudflare,
-			bedrockGroups,
-			outcomes,
-			providerCreditPools,
-		] = await Promise.all([
+		const shared = limitDbReads(SHARED_DB_READS);
+		const sideReadsBy = now + SIDE_READ_BUDGET_MS;
+		const cut: string[] = [];
+		const sideRead = async <T, F>(
+			part: string,
+			read: Promise<T>,
+			fallback: F,
+		): Promise<T | F> => {
+			let timer: ReturnType<typeof setTimeout> | undefined;
+			try {
+				return await Promise.race([
+					read,
+					new Promise<F>((resolve) => {
+						timer = setTimeout(() => {
+							cut.push(part);
+							resolve(fallback);
+						}, sideReadsBy - Date.now());
+					}),
+				]);
+			} catch (error) {
+				console.warn(
+					`Agent usage ${part} unavailable`,
+					safeExceptionTopology(error),
+				);
+				return fallback;
+			} finally {
+				clearTimeout(timer);
+			}
+		};
+		// Started first, so they take the shared slots ahead of the side reads.
+		const required = Promise.all([
 			readOrganizationAttemptPricing(context, orgId).then((attemptPricing) =>
 				readRunnerUsage(context.db, {
 					orgId,
@@ -181,43 +228,78 @@ export const getAgentUsageContract = os.getAgentUsage
 					unpricedBefore: input.unpricedCursor,
 				}),
 			),
-			listDispatcherHealthReports(context.db, orgId),
-			listWorkOverEstimate(context.db, { orgId, from, to }),
+			shared(() => listDispatcherHealthReports(context.db, orgId)),
+			shared(() => listWorkOverEstimate(context.db, { orgId, from, to })),
 			managed
-				? listCreditUsageBuckets(context.db, {
-						organizationId: orgId,
-						from,
-						to,
-						hourly,
-					})
+				? shared(() =>
+						listCreditUsageBuckets(context.db, {
+							organizationId: orgId,
+							from,
+							to,
+							hourly,
+						}),
+					)
 				: [],
 			managed
-				? getCreditPoolSnapshot(context.db, {
-						organizationId: orgId,
-						now: to,
-					})
-				: null,
-			platformUsage
-				? import("../../../lib/cloudflare-usage-report").then(
-						({ readCloudflareUsageReport }) =>
-							readCloudflareUsageReport(context.env, { from, to }),
+				? shared(() =>
+						getCreditPoolSnapshot(context.db, {
+							organizationId: orgId,
+							now: to,
+						}),
 					)
-				: undefined,
-			getOrgCallCostProvenanceGroups(context.db, orgId, from, {
-				to,
-				provider: "aws-bedrock",
-			}),
-			summarizeWorkAttemptOutcomes(context.db, {
-				orgId,
-				since: from,
-				until: to,
-				limit: 1000,
-				includeProjectCosts: true,
-			}),
-			readOrganizationProviders(context, orgId).then((providers) =>
-				readProviderCreditUsage(context, orgId, providers, now),
+				: null,
+			shared(() =>
+				summarizeWorkAttemptOutcomes(context.db, {
+					orgId,
+					since: from,
+					until: to,
+					limit: 1000,
+					includeProjectCosts: true,
+				}),
 			),
 		]);
+		const [
+			[runner, reports, overEstimate, credits, pool, outcomes],
+			cloudflare,
+			bedrockGroups,
+			providerCreditPools,
+		] = await Promise.all([
+			required,
+			sideRead(
+				"cloudflare",
+				platformUsage
+					? import("../../../lib/cloudflare-usage-report").then(
+							({ readCloudflareUsageReport }) =>
+								readCloudflareUsageReport(context.env, { from, to }, shared),
+						)
+					: Promise.resolve(undefined),
+				undefined,
+			),
+			sideRead(
+				"bedrock",
+				shared(() =>
+					getOrgCallCostProvenanceGroups(context.db, orgId, from, {
+						to,
+						provider: "aws-bedrock",
+					}),
+				),
+				[],
+			),
+			sideRead(
+				"providerCreditPools",
+				shared(async () =>
+					readProviderCreditUsage(
+						context,
+						orgId,
+						await readOrganizationProviders(context, orgId),
+						now,
+					),
+				),
+				undefined,
+			),
+		]);
+		if (cut.length > 0)
+			console.warn("Agent usage side reads cut", { parts: cut });
 		const bedrock = {
 			calls: 0,
 			tokens: 0,

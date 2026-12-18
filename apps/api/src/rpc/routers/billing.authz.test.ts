@@ -1250,6 +1250,20 @@ describe("Cloudflare account costs require platform authority", () => {
 			platform.getAgentUsage({ period: "7d" }),
 		).resolves.toMatchObject({ cloudflare: report });
 		expect(cloudflareUsageReport).toHaveBeenCalledTimes(1);
+
+		// A stalled side read is dropped, not left to time out the MCP call.
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		try {
+			cloudflareUsageReport.mockReturnValueOnce(new Promise(() => {}));
+			creditStorage.getCreditPoolSnapshot.mockResolvedValueOnce(null);
+			const stalled = platform.getAgentUsage({ period: "7d" });
+			await vi.advanceTimersByTimeAsync(6_000);
+			const usage = await stalled;
+			expect(usage.cloudflare).toBeUndefined();
+			expect(usage.bedrock).toMatchObject({ calls: 2 });
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it.each([false, true])(
