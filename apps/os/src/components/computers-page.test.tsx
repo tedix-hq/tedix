@@ -3,6 +3,7 @@ import type { DispatcherHealthReport } from "@tedix/api-contract/schemas/dispatc
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { osQuery } from "@/lib/os-query-options";
 import {
 	dispatcherHealthQueryOptions,
 	workRunnerAttemptsQueryOptions,
@@ -245,6 +246,65 @@ it.each(["running", "recent"] as const)(
 		}
 	},
 );
+
+it("shows the Linked Macs load error and tries the request again on click", async () => {
+	const fetchDevices = vi
+		.fn()
+		.mockRejectedValueOnce(new Error("Device list request failed"))
+		.mockResolvedValueOnce(Response.json({ json: { devices: [] } }));
+	const client = new QueryClient({
+		defaultOptions: { queries: { enabled: false, retry: false } },
+	});
+	client.setQueryDefaults(
+		osQuery.machines.listDevices.queryOptions().queryKey,
+		{
+			enabled: true,
+		},
+	);
+	const now = new Date().toISOString();
+	client.setQueryData(dispatcherHealthQueryOptions().queryKey, {
+		reportedAt: now,
+		data: [computerReport(now)],
+	});
+	client.setQueryData(workRunnerAttemptsQueryOptions().queryKey, emptyAttempts);
+	client.setQueryData(
+		workRunningAttemptsQueryOptions().queryKey,
+		emptyAttempts,
+	);
+
+	const container = document.createElement("div");
+	const root = createRoot(container);
+	vi.stubGlobal("fetch", fetchDevices);
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<ComputersPage />
+				</QueryClientProvider>,
+			),
+		);
+		const linkedMacs = () =>
+			container.querySelector(
+				'section[aria-labelledby="linked-macs-headline"]',
+			);
+		await vi.waitFor(() =>
+			expect(linkedMacs()?.textContent).toContain(
+				"Linked Macs could not be loaded",
+			),
+		);
+		const retry = [...linkedMacs()!.querySelectorAll("button")].find(
+			(button) => button.textContent === "Try again",
+		);
+		expect(retry).toBeDefined();
+		await act(async () => retry?.click());
+		await vi.waitFor(() => expect(linkedMacs()).toBeNull());
+		expect(fetchDevices).toHaveBeenCalledTimes(2);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		vi.unstubAllGlobals();
+	}
+});
 
 it("shows plain-word labels for run states, including unmapped ones", () => {
 	const badge = (runtimeState: string) =>

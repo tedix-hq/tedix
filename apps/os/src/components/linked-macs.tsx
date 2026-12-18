@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { MachineDevice } from "@tedix/api-contract/schemas/machines";
 import { useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { PageSection } from "@/components/kumo/page";
 import { Surface } from "@/components/kumo/surface";
@@ -32,7 +33,7 @@ export function LinkedMacsSection({ now }: { now: number }) {
 		refetchInterval: 60_000,
 	});
 	const list = devices.data?.devices ?? [];
-	if (devices.isError || list.length === 0) return null;
+	if (devices.isSuccess && list.length === 0) return null;
 	return (
 		<PageSection aria-labelledby="linked-macs-headline">
 			<Text
@@ -44,13 +45,27 @@ export function LinkedMacsSection({ now }: { now: number }) {
 			>
 				Linked Macs
 			</Text>
-			<Surface className="min-w-0 overflow-hidden rounded-lg">
-				<ul className="m-0 list-none p-0" aria-label="Linked Macs">
-					{list.map((device) => (
-						<LinkedMacRow key={device.deviceId} device={device} now={now} />
-					))}
-				</ul>
-			</Surface>
+			{devices.isError ? (
+				<LoadError
+					title="Linked Macs could not be loaded"
+					error={devices.error}
+					retryLabel="Try again"
+					retrying={devices.isFetching}
+					onRetry={() => devices.refetch()}
+				/>
+			) : devices.isPending ? (
+				<div role="status">
+					<Text tone="secondary">Loading linked Macs…</Text>
+				</div>
+			) : (
+				<Surface className="min-w-0 overflow-hidden rounded-lg">
+					<ul className="m-0 list-none p-0" aria-label="Linked Macs">
+						{list.map((device) => (
+							<LinkedMacRow key={device.deviceId} device={device} now={now} />
+						))}
+					</ul>
+				</Surface>
+			)}
 		</PageSection>
 	);
 }
