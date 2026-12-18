@@ -26,6 +26,7 @@ export async function loadPromotionReadiness(
 		now: string;
 	},
 ): Promise<{ readiness: PromotionReadiness; evidenceRevision: number }> {
+	const observationScanLimit = 1_000;
 	const conditions = [
 		eq(competencyObservations.organizationId, input.organizationId),
 		eq(competencyObservations.tediId, input.tediId),
@@ -39,16 +40,23 @@ export async function loadPromotionReadiness(
 			.select()
 			.from(competencyObservations)
 			.where(and(...conditions))
-			.orderBy(desc(competencyObservations.occurredAt));
-		const attestations: (typeof competencyObservationAttestations.$inferSelect)[] =
-			[];
+			.orderBy(desc(competencyObservations.occurredAt))
+			.limit(observationScanLimit + 1);
+		if (observations.length > observationScanLimit) {
+			throw new EarnedDelegationError(
+				"ineligible",
+				`Promotion readiness cannot be evaluated from more than ${observationScanLimit} observations`,
+			);
+		}
+
 		// D1 caps bound parameters at 100 per statement; chunk the id IN() list.
-		for (const chunk of chunkForBoundParams(
+		const observationIdChunks = chunkForBoundParams(
 			observations.map((observation) => observation.id),
 			50,
-		)) {
-			attestations.push(
-				...(await db
+		);
+		const attestationBatches = await Promise.all(
+			observationIdChunks.map((observationIds) =>
+				db
 					.select()
 					.from(competencyObservationAttestations)
 					.where(
@@ -57,18 +65,21 @@ export async function loadPromotionReadiness(
 								competencyObservationAttestations.organizationId,
 								input.organizationId,
 							),
-							inArray(competencyObservationAttestations.observationId, chunk),
+							inArray(
+								competencyObservationAttestations.observationId,
+								observationIds,
+							),
 						),
-					)),
-			);
-		}
+					),
+			),
+		);
 		const afterRevision = await readEvidenceRevision(db, input);
 		if (beforeRevision === afterRevision) {
 			return {
 				readiness: evaluatePromotionReadiness({
 					policy: input.policy,
 					observations,
-					attestations,
+					attestations: attestationBatches.flat(),
 					requiredEnvironments: input.requiredEnvironments,
 					now: input.now,
 				}),

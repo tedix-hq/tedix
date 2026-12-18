@@ -24,6 +24,7 @@ import {
 	createPromotionProposal,
 	listPromotionDecisions,
 } from "./earned-delegation/promotion-proposals";
+import { loadPromotionReadiness } from "./earned-delegation/promotion-readiness-store";
 import { assignInitialRoleTrack } from "./earned-delegation/role-assignments";
 
 const ORG = "00000000-0000-4000-8000-000000000001";
@@ -823,8 +824,8 @@ describe("earned delegation D1 settlement", () => {
 		expect(selfAttestation?.independenceVerified).toBe(false);
 	});
 
-	it("reports deterministic scan truncation beyond one thousand observations", async () => {
-		const { db, sqlite } = await fixture();
+	it("caps the delegation profile and refuses promotion readiness above one thousand observations", async () => {
+		const { activity, db, sqlite } = await fixture();
 		const seed = sqlite
 			.prepare(
 				"SELECT * FROM competency_observations WHERE client_observation_id = 'observation-1'",
@@ -874,6 +875,30 @@ describe("earned delegation D1 settlement", () => {
 			observationsEvaluated: 1_000,
 			negativeOpportunities: 1_000,
 			standing: "contested",
+		});
+
+		sqlite.exec(
+			"DELETE FROM competency_observations WHERE id BETWEEN 'bulk-0997' AND 'bulk-1001'",
+		);
+		await expect(
+			createPromotionProposal(db, proposalInput("over-observation-cap")),
+		).rejects.toMatchObject({
+			reason: "ineligible",
+			message:
+				"Promotion readiness cannot be evaluated from more than 1000 observations",
+		});
+
+		// Keep exactly 1,000 rows, including the five attested successes.
+		sqlite.exec("DELETE FROM competency_observations WHERE id = 'bulk-0996'");
+		const { readiness } = await loadPromotionReadiness(db, {
+			organizationId: ORG,
+			tediId: TEDI,
+			policy: activity.evidencePolicy,
+			now: NOW,
+		});
+		expect(readiness.metrics).toMatchObject({
+			verifiedObservations: 1_000,
+			distinctVerifierPrincipals: 2,
 		});
 	});
 
