@@ -49,11 +49,11 @@ export class McpMemoryAdapter implements MemoryAdapter {
 		args: Record<string, unknown>,
 	): Promise<unknown> {
 		const result = await this.call(name, args);
+		const text = result.content?.find((item) => item.type === "text")?.text;
 		if (result.isError)
 			throw new Error(
-				`Memory MCP ${name} failed: ${JSON.stringify(result.content)}`,
+				`Memory MCP ${name} failed${text ? `: ${text.slice(0, 300)}` : ""}`,
 			);
-		const text = result.content?.find((item) => item.type === "text")?.text;
 		if (!text) throw new Error(`Memory MCP ${name} returned no JSON`);
 		return JSON.parse(text);
 	}
