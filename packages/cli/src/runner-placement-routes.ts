@@ -7,14 +7,8 @@ import { agentTraits } from "./agent-traits";
 import { routingLabels } from "./lane-dispatch-assignment";
 import type { DispatchItem } from "./lane-dispatch-projection";
 import { routePool, ruleFor } from "./lane-route-pool";
-import {
-	executorName,
-	type ExecutorAvailability,
-	type LocalExecutor,
-	type RoutingPolicy,
-} from "./lane-routing";
+import type { LocalExecutor, RoutingPolicy } from "./lane-routing";
 import type { RunnerOffers } from "./runner-offers";
-import { backoffEta, type ExecutorBudgets } from "./scheduler-pacing";
 
 export type PlacementOffer = ReturnType<RunnerOffers["liveOffer"]>;
 
@@ -154,36 +148,4 @@ export function routeForSavedPick(
 			if (fallback?.paceFallbackChoice === settings) return fallback;
 		}
 	}
-}
-
-/** Says why the task waits when every tool its rule offers is unavailable. */
-export function placementToolsUnavailable(
-	item: DispatchItem,
-	policy: RoutingPolicy,
-	offer: PlacementOffer,
-	now: number,
-	budgets: ExecutorBudgets,
-	availability: Record<LocalExecutor, ExecutorAvailability>,
-) {
-	const tools = placementRoutes(item, policy, offer).map((route) => ({
-		executor: route.executor,
-		until: budgets[route.executor]?.backoffUntil ?? 0,
-	}));
-	if (
-		!tools.length ||
-		tools.some(
-			(tool) => tool.until <= now && availability[tool.executor]?.available,
-		)
-	)
-		return;
-	const next = tools
-		.filter((tool) => tool.until > now)
-		.sort((a, b) => a.until - b.until)[0];
-	const rule = ruleFor(placementWorkLabels(item), policy);
-	const text = `${offer === "all" ? "All configured tools" : `All tools for this kind of task (the “${rule.name}” routing rule)`} are unavailable right now${
-		next
-			? `; next back: ${executorName(next.executor, policy)} at ${backoffEta(next.until)}`
-			: ""
-	}.`;
-	return { text, next };
 }

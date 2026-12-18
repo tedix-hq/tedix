@@ -1,4 +1,3 @@
-import { agentTraits } from "./agent-traits";
 import {
 	type RunnerRoutingPick,
 	runnerChoiceEffort,
@@ -13,16 +12,16 @@ import { type WorkItemComment } from "@tedix/api-contract/schemas/work-item-comm
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { taskDifficulty } from "@tedix/api-contract/utils/runner-task-difficulty";
 import { createHash } from "node:crypto";
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
 	executorName,
 	policyExecutors,
+	type ExecutorAvailability,
 	type LocalExecutor,
 	type RoutingPolicy,
 } from "./lane-routing";
 import { routeOffer } from "./lane-route-pool";
-import { runnersForWork } from "./supervise-runner-records";
 import { type Receipt } from "./lane-receipts";
 import { assignedExecutor, dispatchPlan } from "./lane-dispatch-assignment";
 import { failedRoutingAttempt } from "./lane-dispatch-attempts";
@@ -32,10 +31,22 @@ import {
 	toolChoiceKey,
 	loadNote,
 } from "./lane-dispatch-routing";
-import { readReadinessProjection } from "./lane-dispatch-gateway";
-import { recordCreditUseWithHeadroom } from "./allowance-credit-use";
 import {
+	readReadinessProjection,
+	type DispatcherCall,
+} from "./lane-dispatch-gateway";
+import { recordCreditUseWithHeadroom } from "./allowance-credit-use";
+import type { RunnerLog } from "./runner-log";
+import type { RunnerOffers } from "./runner-offers";
+import type { ToolLoad } from "./lane-tool-load";
+import type { ExecutorBudgets } from "./scheduler-pacing";
+import {
+	projectRunnerExecutors,
 	placementToolsUnavailable,
+	type ProjectRunnerHost,
+} from "./runner-placement-filters";
+import { isMoveRefused, RoutingHolds } from "./runner-placement-holds";
+import {
 	placementWorkLabels,
 	routeForSavedPick,
 	routeMenuChoice,
@@ -43,57 +54,53 @@ import {
 } from "./runner-placement-routes";
 import {
 	buildPlacementOffer,
-	matchPlacementCandidate,
+	comparePlacementOffers,
+	selectPlacementCandidate,
 	withoutAllowance,
 } from "./runner-placement-scoring";
-import type { WorkRunner } from "./work-runner";
-
-const ROUTING_RETRY_MINUTES = [5, 15, 60] as const;
 const REFUSED_MOVE = /\bNOT_READY\b|not startable|\bCONFLICT\b/i;
 
-type RoutingHold = {
-	menu: string;
-	failures: number;
-	retryAt: number;
-	noted: boolean;
-	moveRefused?: boolean;
-	/** Legacy refusal flags persisted by older runners. */
-	fenced?: boolean;
-	state?: string;
-};
-
-function isMoveRefused(hold: RoutingHold | undefined) {
-	return hold?.moveRefused || hold?.fenced || hold?.state !== undefined;
-}
-
-/**
- * What Clef would pick if offered every route that can run now, recorded on
- * the Runner choice beside the live pick from the rules while the runner
- * policy's routeOffer is "shadow".
- */
-type RoutingShadow = {
-	offer: "all";
-	/** Choices the rules offered, and choices from every route. */
-	liveChoices: number;
-	choices: number;
-	sameOffer: boolean;
-	agrees: boolean;
-	status?: "ok" | "unavailable" | "failed";
-	selected?: {
-		executor: LocalExecutor;
-		model: string | null;
-		effort: string | null;
-	} | null;
-	reason?: string;
+type PlacementHost = ProjectRunnerHost & {
+	policy: RoutingPolicy;
+	offers: Pick<
+		RunnerOffers,
+		| "liveOffer"
+		| "route"
+		| "toolLoad"
+		| "reviewExcludedLane"
+		| "routeBackoff"
+		| "recordPick"
+	>;
+	directory: string;
+	hasToolCapacity: (
+		executor: LocalExecutor,
+		load: Record<LocalExecutor, ToolLoad>,
+		now: number,
+	) => boolean;
+	budgets: ExecutorBudgets;
+	call: DispatcherCall;
+	log: RunnerLog["log"];
+	wakeRunner: (item: DispatchItem, executor: LocalExecutor) => Promise<void>;
+	postedChoices: Map<
+		string,
+		Pick<WorkItemComment, "body" | "createdAt"> & {
+			note?: string;
+			version?: number;
+		}
+	>;
+	availability: Record<LocalExecutor, ExecutorAvailability>;
 };
 
 export class RunnerToolChoice {
-	constructor(private readonly host: ReturnType<WorkRunner["placementHost"]>) {}
+	private readonly routingHolds: RoutingHolds;
+
+	constructor(private readonly host: PlacementHost) {
+		this.routingHolds = new RoutingHolds(host);
+	}
 
 	/** Work revisions whose tool was already decided by Clef or the rules. */
 	private toolChoices?: Map<string, unknown>;
 
-	private routingHolds?: Map<string, RoutingHold>;
 	private readonly pendingMoves = new Set<string>();
 
 	/** Work revisions already told that every tool for them is unavailable. */
@@ -143,39 +150,6 @@ export class RunnerToolChoice {
 		return route ? { route, pick } : {};
 	}
 
-	/**
-	 * The executors with a runner on this machine for the Work's project, when
-	 * the project has runners of its own (such as an ops checkout); undefined
-	 * when any runner may take it. On 12 Dec 2026 Clef moved ops Work to Codex,
-	 * whose runner uses the source checkout; it moved back every 5 minutes and
-	 * never started. A project-scoped any-local runner names no executor.
-	 */
-	private projectRunnerExecutors(
-		item: DispatchItem,
-	): ReadonlySet<string> | undefined {
-		if (!item.projectId) return undefined;
-		const scope = this.host.options.scope;
-		const workspace = scope.indexOf("--workspace");
-		let duties: ReturnType<typeof runnersForWork>;
-		try {
-			duties = runnersForWork(
-				this.host.deps.runners(this.host.ownerEnv),
-				scope[scope.indexOf("--organization") + 1]!,
-				item.projectId,
-				workspace < 0 ? undefined : scope[workspace + 1],
-			);
-		} catch {
-			return undefined;
-		}
-		const named = duties.filter(
-			(duty) =>
-				duty.project === item.projectId && duty.executor !== "any-local",
-		);
-		return named.length
-			? new Set(named.map((duty) => duty.executor))
-			: undefined;
-	}
-
 	async moveIdle(
 		item: DispatchItem,
 		executor: LocalExecutor,
@@ -187,7 +161,7 @@ export class RunnerToolChoice {
 		| { reason: string; refused?: true }
 	> {
 		const key = toolChoiceKey(item);
-		if (isMoveRefused(this.routingHold(item)))
+		if (isMoveRefused(this.routingHolds.get(item)))
 			return { reason: "Reassignment was refused for this Work revision" };
 		if (this.pendingMoves.has(key))
 			return {
@@ -234,7 +208,7 @@ export class RunnerToolChoice {
 			} catch (error) {
 				const reason = `Reassignment from ${from} to ${executor} was refused. ${String(error).slice(0, 500)}`;
 				if (!REFUSED_MOVE.test(String(error))) return { reason };
-				await this.holdRouting(item, "", reason, true);
+				await this.routingHolds.record(item, "", reason, true);
 				if (/Work executor changed before reassignment/i.test(String(error))) {
 					const fresh = await this.host
 						.call<{ workItem?: DispatchItem }>(["work", "get", item.id])
@@ -276,9 +250,9 @@ export class RunnerToolChoice {
 			return null;
 		const from = String(assignedExecutor(item));
 		if (!this.canChooseSettings(item, this.host.policy)) return false;
-		const served = this.projectRunnerExecutors(item);
+		const served = projectRunnerExecutors(item, this.host);
 		if (served) eligible = eligible.filter((executor) => served.has(executor));
-		const hold = this.routingHold(item);
+		const hold = this.routingHolds.get(item);
 		if (isMoveRefused(hold)) {
 			eligible = eligible.filter((executor) => executor === from);
 			if (eligible.length === 0) return null;
@@ -351,7 +325,7 @@ export class RunnerToolChoice {
 				(item.workKind === "browser"
 					? "No browser-capable route with eligible model settings and available capacity was offered."
 					: "No route with eligible model settings and available capacity was offered.");
-			await this.holdRouting(
+			await this.routingHolds.record(
 				item,
 				menu,
 				refusedMove ? `${refusedMove.reason} ${reason}` : reason,
@@ -401,36 +375,18 @@ export class RunnerToolChoice {
 				return undefined;
 			}
 		};
-		const reviewLane = this.host.offers.reviewExcludedLane(item);
-		const differentTools = live.tools.filter(
-			({ executor }) => executor !== reviewLane,
-		);
-		const differentCandidates = candidates.filter(
-			({ executor }) => executor !== reviewLane,
-		);
-		const preferDifferent =
-			differentTools.length > 0 && differentTools.length < live.tools.length;
-		// Prefer a different harness only among runnable choices. If Clef
-		// cannot use the preferred routes, offer the remaining fallback too.
-		let answer = preferDifferent
-			? await ask({ tools: differentTools })
-			: undefined;
-		let target = matchPlacementCandidate(differentCandidates, answer);
-		let selectedCandidates = differentCandidates;
-		if (!target) {
-			selectedCandidates = candidates;
-			answer = await ask();
-			target = matchPlacementCandidate(candidates, answer);
-		}
-		if (!target && answer?.status === "ok") {
-			this.host.log(
-				"tool-choice",
-				item.id,
-				"Clef picked outside the offered menu; asking again with the same menu",
+		const { answer, target, selectedCandidates } =
+			await selectPlacementCandidate(
+				live,
+				this.host.offers.reviewExcludedLane(item),
+				ask,
+				() =>
+					this.host.log(
+						"tool-choice",
+						item.id,
+						"Clef picked outside the offered menu; asking again with the same menu",
+					),
 			);
-			answer = await ask();
-			target = matchPlacementCandidate(candidates, answer);
-		}
 		if (!target || !answer) {
 			const reason = [
 				refusedMove
@@ -440,84 +396,23 @@ export class RunnerToolChoice {
 			]
 				.filter(Boolean)
 				.join(" ");
-			await this.holdRouting(item, menu, reason);
+			await this.routingHolds.record(item, menu, reason);
 			return null;
 		}
 		const offered = [
 			...new Set(selectedCandidates.map(({ executor }) => executor)),
 		];
-		const hostedChoices: string[] = [];
-		const shadow =
+		const comparison =
 			!refusedMove && routeOffer(this.host.policy) === "shadow"
-				? await (async (): Promise<RoutingShadow> => {
-						const all = buildOffer("all");
-						for (const { executor, settings } of all.candidates) {
-							if (!settings || !agentTraits(executor).hostedMultiProvider)
-								continue;
-							const effort = runnerChoiceEffort(settings);
-							hostedChoices.push(
-								`${executor}/${settings.model}${effort ? ` (${effort})` : ""}`,
-							);
-						}
-						const keys = (offer: typeof candidates) =>
-							JSON.stringify(
-								offer
-									.map(({ executor, settings }) =>
-										JSON.stringify([
-											executor,
-											settings?.model ?? null,
-											settings ? (runnerChoiceEffort(settings) ?? null) : null,
-										]),
-									)
-									.sort(),
-							);
-						const base = {
-							offer: "all" as const,
-							liveChoices: selectedCandidates.length,
-							choices: all.candidates.length,
-						};
-						// The same offer gets the same pick; only a wider one is asked.
-						if (keys(all.candidates) === keys(selectedCandidates))
-							return { ...base, sameOffer: true, agrees: true };
-						const reply = all.candidates.length
-							? await ask({ tools: all.tools, shadow: true })
-							: undefined;
-						const picked = matchPlacementCandidate(all.candidates, reply);
-						const selected = picked
-							? {
-									executor: picked.executor,
-									model: picked.settings?.model ?? null,
-									effort: picked.settings
-										? (runnerChoiceEffort(picked.settings) ?? null)
-										: null,
-								}
-							: null;
-						return {
-							...base,
-							sameOffer: false,
-							status: reply?.status ?? "failed",
-							selected,
-							agrees:
-								!!picked &&
-								picked.executor === target!.executor &&
-								selected!.model === (target!.settings?.model ?? null) &&
-								selected!.effort ===
-									(target!.settings
-										? (runnerChoiceEffort(target!.settings) ?? null)
-										: null),
-							reason: (
-								(reply?.status === "ok" ? reply.reason : undefined) ??
-								reply?.scoring?.summary ??
-								reply?.reason ??
-								"Shadow request failed"
-							).slice(0, 300),
-						};
-					})()
+				? await comparePlacementOffers(
+						buildOffer("all"),
+						selectedCandidates,
+						target,
+						ask,
+					)
 				: undefined;
-		if (shadow) {
-			const summary = shadow.sameOffer
-				? `All routes offer the same ${shadow.choices} choices as the rules`
-				: `All routes offer ${shadow.choices} choices (rules: ${shadow.liveChoices}); Clef would pick ${shadow.selected ? `${shadow.selected.executor}${shadow.selected.model ? ` on ${shadow.selected.model}` : ""}` : "nothing"} (${shadow.agrees ? "same as" : "differs from"} the live pick)`;
+		if (comparison) {
+			const { hostedChoices, summary } = comparison;
 			this.host.log(
 				"tool-choice-shadow",
 				item.id,
@@ -596,7 +491,7 @@ export class RunnerToolChoice {
 			offered,
 			selected: pick,
 			reason,
-			...(shadow ? { shadow } : {}),
+			...(comparison ? { shadow: comparison.shadow } : {}),
 		};
 		let updated: DispatchItem | undefined;
 		if (executor !== from) {
@@ -665,105 +560,6 @@ export class RunnerToolChoice {
 		this.host.offers.recordPick(item, executor);
 		remember(pick);
 		return updated ?? false;
-	}
-
-	private routingHold(item: DispatchItem): RoutingHold | undefined {
-		if (!this.routingHolds) {
-			try {
-				this.routingHolds = new Map(
-					JSON.parse(
-						readFileSync(
-							join(this.host.directory, "routing-holds.state"),
-							"utf8",
-						),
-					),
-				);
-			} catch {
-				this.routingHolds = new Map();
-			}
-		}
-		return this.routingHolds.get(toolChoiceKey(item));
-	}
-
-	private async holdRouting(
-		item: DispatchItem,
-		menu: string,
-		reason: string,
-		refused = false,
-	) {
-		const previous = this.routingHold(item);
-		const key = toolChoiceKey(item);
-		const failures = Math.min(
-			(previous?.failures ?? 0) + 1,
-			ROUTING_RETRY_MINUTES.length,
-		);
-		const retryAt = Date.now() + ROUTING_RETRY_MINUTES[failures - 1]! * 60_000;
-		const hold: RoutingHold = {
-			menu,
-			failures,
-			retryAt,
-			noted: previous?.noted ?? false,
-			...((refused || isMoveRefused(previous)) && { moveRefused: true }),
-		};
-		const holds = this.routingHolds!;
-		holds.delete(key);
-		holds.set(key, hold);
-		if (holds.size > 1000) {
-			const oldestRetry = [...holds].find(([, entry]) => !isMoveRefused(entry));
-			if (oldestRetry) holds.delete(oldestRetry[0]);
-		}
-		const prefix = `Routing hold for revision ${item.version}.`;
-		const body = refused
-			? `${prefix} ${reason} Routing will wait for a new Work revision before requesting another move.`
-			: `${prefix} ${reason.slice(0, 1_500)} Routing will retry at ${new Date(retryAt).toISOString()} or sooner when the available routes change. The hold lifts when an eligible route is selected.`;
-		this.host.log(
-			refused ? "tool-choice-held" : "tool-choice-deferred",
-			item.id,
-			body,
-		);
-		// Record a refusal before reading or writing its Work comment.
-		if (refused) this.saveRoutingHolds(item.id);
-		if (!hold.noted) {
-			try {
-				const detail = await this.host.call<{
-					workItem?: DispatchItem;
-					comments?: WorkItemComment[];
-				}>(["work", "get", item.id, "--input", '{"detail":"full"}']);
-				if (detail.workItem?.version === item.version) {
-					// The server keeps one comment per key, so dispatchers that race
-					// past this read still leave a single note for the revision.
-					if (
-						!detail.comments?.some((comment) => comment.body.startsWith(prefix))
-					)
-						await this.host.call([
-							"work",
-							"comment",
-							item.id,
-							"--idempotency-key",
-							`routing-hold:${item.version}`,
-							"--body",
-							body,
-						]);
-					hold.noted = true;
-				}
-			} catch (error) {
-				this.host.log("placement-hold-note-failed", item.id, String(error));
-			}
-		}
-		if (!refused || hold.noted) this.saveRoutingHolds(item.id);
-	}
-
-	private saveRoutingHolds(itemId: string) {
-		try {
-			const path = join(this.host.directory, "routing-holds.state");
-			const temporary = `${path}.tmp`;
-			writeFileSync(temporary, JSON.stringify([...this.routingHolds!]), {
-				mode: 0o600,
-			});
-			renameSync(temporary, path);
-		} catch (error) {
-			this.host.log("placement-hold-save-failed", itemId, String(error));
-		}
 	}
 
 	/**
