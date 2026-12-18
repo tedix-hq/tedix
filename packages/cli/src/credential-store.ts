@@ -183,6 +183,16 @@ function currentOf(store: CredentialStore): string | null {
 	return null;
 }
 
+// Empty stores standing in for an existing file this CLI cannot read. Saving
+// one first moves that file aside so other saved logins are not overwritten.
+const unreadableStores = new WeakSet<CredentialStore>();
+
+function unreadableStore(): CredentialStore {
+	const store = emptyStore();
+	unreadableStores.add(store);
+	return store;
+}
+
 // Single read path. Fail-soft: corrupt/unreadable files surface a diagnostic and
 // resolve to an empty store; invalid entries are dropped with a per-workspace
 // diagnostic while valid siblings survive.
@@ -193,7 +203,10 @@ function loadStore(opts?: CredentialStoreOpts): CredentialStore {
 	try {
 		raw = readFileSync(path, "utf8");
 	} catch {
-		return emptyStore();
+		console.error(
+			"[tedix] credentials.json is corrupt or unreadable — run `tedix login` to re-authenticate.",
+		);
+		return unreadableStore();
 	}
 	let parsed: unknown;
 	try {
@@ -204,13 +217,13 @@ function loadStore(opts?: CredentialStoreOpts): CredentialStore {
 		console.error(
 			"[tedix] credentials.json is corrupt or unreadable — run `tedix login` to re-authenticate.",
 		);
-		return emptyStore();
+		return unreadableStore();
 	}
 	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
 		console.error(
 			"[tedix] credentials.json is corrupt or unreadable — run `tedix login` to re-authenticate.",
 		);
-		return emptyStore();
+		return unreadableStore();
 	}
 	const obj = parsed as Record<string, unknown>;
 
@@ -218,7 +231,7 @@ function loadStore(opts?: CredentialStoreOpts): CredentialStore {
 		console.error(
 			"[tedix] credentials.json has an unsupported format — run `tedix login` to create a current workspace store.",
 		);
-		return emptyStore();
+		return unreadableStore();
 	}
 
 	const workspaces: Record<string, WorkspaceCredential> = {};
@@ -250,6 +263,15 @@ function saveStore(store: CredentialStore, opts?: CredentialStoreOpts): void {
 	mkdirSync(dir, { recursive: true, mode: 0o700 });
 	chmodSync(dir, 0o700);
 	const path = resolveCredPath(opts);
+	if (unreadableStores.has(store) && existsSync(path)) {
+		// Keep the original bytes (other logins, or a newer CLI's format). If the
+		// move fails, the error propagates and credentials.json is unchanged.
+		const backup = `${path}.unreadable-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+		renameSync(path, backup);
+		console.error(
+			`[tedix] Moved the unreadable credentials.json to ${backup} before saving; its saved logins are kept there.`,
+		);
+	}
 	// Persist only the canonical credential fields.
 	const workspaces = Object.fromEntries(
 		Object.entries(store.workspaces).map(([name, credential]) => [

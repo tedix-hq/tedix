@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, statSync } from "node:fs";
+import {
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -148,5 +154,29 @@ describe("credential store", () => {
 		expect(
 			readWorkspaceCredentials("tedix", opts)?.oauthTokens?.access_token,
 		).toBe("renewed-current");
+	});
+
+	test("saving over an unreadable or newer file keeps its bytes in a backup", () => {
+		for (const original of [
+			"{ not json",
+			JSON.stringify({ version: 3, workspaces: { other: { id: "x" } } }),
+		]) {
+			const dir = configDir();
+			const opts = { configDir: dir };
+			const path = join(dir, "credentials.json");
+			writeFileSync(path, original, { mode: 0o600 });
+			// Writes that change nothing leave the file in place.
+			removeWorkspace("absent", opts);
+			expect(() => setCurrentWorkspace("absent", opts)).toThrow();
+			expect(readFileSync(path, "utf8")).toBe(original);
+
+			writeWorkspaceCredentials("tedix", credential("tedix"), opts);
+			const backups = readdirSync(dir).filter((name) =>
+				name.startsWith("credentials.json.unreadable-"),
+			);
+			expect(backups).toHaveLength(1);
+			expect(readFileSync(join(dir, backups[0] ?? ""), "utf8")).toBe(original);
+			expect(listWorkspaces(opts).map((w) => w.name)).toEqual(["tedix"]);
+		}
 	});
 });
