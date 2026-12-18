@@ -49,7 +49,7 @@ import {
 	getSkillRunForEnvironment,
 	resolveSkillRunArtifacts,
 } from "./shared";
-import { reconcileSkillRunWithEngine } from "./run-start";
+import { reconcileSkillRunWithEngine } from "./run-reconciliation";
 
 export const skillsRunWorkflowStatus = authedSkills.runWorkflowStatus
 	.use(AUTHZ.tedisRead)

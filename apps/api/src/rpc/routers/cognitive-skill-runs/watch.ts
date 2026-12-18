@@ -28,7 +28,7 @@ import { AUTHZ } from "../../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 import { withOrg } from "../../org-scope";
 import { authedSkills } from "../cognitive-shared";
-import { skillRunCreatedBy } from "./run-start";
+import { skillRunCreatedBy } from "./run-attribution";
 import { requireOwnedTedi, type SkillRuntimeRunResponse } from "./shared";
 
 const ACCESS_REVOKED = "ACCESS_REVOKED";
