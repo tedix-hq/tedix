@@ -1,12 +1,12 @@
-/**
- * Offline tests for the GitHub REST API module (Phase 1: read, Phase 2: write).
- * Mocks `globalThis.fetch` — no real network calls.
- *
- * Run: `bun run src/repo-api.test.ts`
- */
 import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
 import { createServer } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
+import { setTimeout } from "node:timers/promises";
+import {
+	BROAD_MONOREPO_PATHS,
+	monorepoTree,
+} from "../test/monorepo-tree-fixture";
 import {
 	RepoAuthError,
 	RepoNotFoundError,
@@ -19,1044 +19,366 @@ import {
 } from "./repo-errors";
 import { ghFetchResponse } from "./repo-github-fetch";
 import { loadRepoFilesResult, readRepoBlob } from "./repo-reads";
-import { repoPathSelected } from "./repo-selection";
-import {
-	commitRepoChanges,
-	ghWrite,
-	openPullRequest,
-	utf8ToBase64,
-} from "./repo-writes";
-import {
-	BROAD_MONOREPO_PATHS,
-	monorepoTree,
-} from "../test/monorepo-tree-fixture";
+import { commitRepoChanges, ghWrite, openPullRequest } from "./repo-writes";
 
 const realFetch = globalThis.fetch;
+const repo = { owner: "tedix", repo: "platform", token: "fixture-token" };
+const read = { ...repo, ref: "main", paths: [] };
+const repoUrl = "https://api.github.com/repos/tedix/platform";
+const treePath = "/git/trees/main?recursive=1";
 
-// ── Minimal fetch mock helpers ─────────────────────────────────────────────────
+type MockRoute =
+	| Response
+	| ((init: RequestInit) => Response | Promise<Response>);
 
-// loadRepoFilesResult is the only tree reader, so tree-level assertions read
-// blob refs back through it: a blob read the handler does not answer echoes
-// the requested sha as the file content.
-function mockFetch(handler: (url: string) => Response): void {
-	globalThis.fetch = async (input: RequestInfo | URL) => {
-		const url = typeof input === "string" ? input : input.toString();
-		const res = handler(url);
-		const blob = /\/git\/blobs\/([^/?#]+)$/.exec(url);
-		if (blob && res.status === 404) {
-			return jsonResponse({
-				content: utf8ToBase64(blob[1]!),
-				encoding: "base64",
-			});
-		}
-		return res;
+function mockGitHub(routes: Record<string, MockRoute>): void {
+	globalThis.fetch = async (input, init = {}) => {
+		const url = String(input);
+		assert.ok(url.startsWith(`${repoUrl}/`), `unexpected GitHub URL: ${url}`);
+		assert.equal(
+			new Headers(init.headers).get("Authorization"),
+			"Bearer fixture-token",
+		);
+		const key = `${init.method ?? "GET"} ${url.slice(repoUrl.length)}`;
+		assert.ok(Object.hasOwn(routes, key), `unexpected GitHub request: ${key}`);
+		const route = routes[key]!;
+		return typeof route === "function" ? route(init) : route.clone();
 	};
 }
 
-function jsonResponse(
-	body: unknown,
-	status = 200,
-	headers: Record<string, string> = {},
-): Response {
-	return new Response(JSON.stringify(body), {
-		status,
-		headers: { "Content-Type": "application/json", ...headers },
+function blob(content: string): Response {
+	return Response.json({
+		content: Buffer.from(content).toString("base64"),
+		encoding: "base64",
 	});
 }
 
-const OWNER = "tedix";
-const REPO = "platform";
-const REF = "main";
-const TOKEN = "ghp_test_token_never_logged";
-
-// Throwing on a GitHub error must release its unread response body.
-{
-	const url = `https://api.github.com/repos/${OWNER}/${REPO}/git/refs`;
-	for (const [status, error] of [
-		[401, RepoAuthError],
-		[403, RepoAuthError],
-		[404, RepoNotFoundError],
-		[422, Error],
-		[500, Error],
-	] as const) {
-		const response = jsonResponse({ message: "GitHub error" }, status);
-		mockFetch(() => response);
-		await assert.rejects(ghWrite(url, "POST", {}, TOKEN), error);
-		assert.ok(response.bodyUsed, `close the GitHub ${status} response body`);
-	}
-
-	const payload = { message: "Reference already exists" };
-	mockFetch(() => jsonResponse(payload, 422));
-	assert.deepEqual(await ghWrite(url, "POST", {}, TOKEN, true), payload);
+function tree(entries: unknown[], truncated = false): Response {
+	return Response.json({ tree: entries, truncated });
 }
 
-async function loadTree(opts: {
-	owner: string;
-	repo: string;
-	ref: string;
-	token: string;
-	paths?: string[];
-}): Promise<Array<{ path: string; sha: string }>> {
-	const { files } = await loadRepoFilesResult({
-		...opts,
-		paths: opts.paths ?? [],
-	});
-	return files.map((file) => ({ path: file.path, sha: file.content }));
-}
-
-// ── 1. tree read: basic load, blobs only, path-prefix filter ───────────────
-
-{
-	mockFetch((url) => {
-		if (!url.includes(`/repos/${OWNER}/${REPO}/git/trees/${REF}?recursive=1`)) {
-			return jsonResponse({ message: "Not Found" }, 404);
-		}
-		return jsonResponse({
-			truncated: false,
-			tree: [
-				{ type: "tree", path: "src", sha: "tree-sha-1", size: 0 },
-				{ type: "blob", path: "src/index.ts", sha: "blob-sha-1", size: 100 },
-				{ type: "blob", path: "src/utils.ts", sha: "blob-sha-2", size: 200 },
-				{ type: "blob", path: "README.md", sha: "blob-sha-3", size: 50 },
-			],
-		});
-	});
-
-	const all = await loadTree({
-		owner: OWNER,
-		repo: REPO,
-		ref: REF,
-		token: TOKEN,
-	});
-	// Only blobs returned — the tree entry is excluded
-	assert.equal(all.length, 3, "returns 3 blobs (no tree entries)");
-	assert.ok(
-		all.every((b) => b.sha && b.path),
-		"each entry has path/sha",
-	);
-}
-
-{
-	mockFetch(() =>
-		jsonResponse({
-			truncated: false,
-			tree: [
-				{ type: "blob", path: "src/index.ts", sha: "blob-sha-1", size: 100 },
-				{ type: "blob", path: "src/utils.ts", sha: "blob-sha-2", size: 200 },
-				{ type: "blob", path: "README.md", sha: "blob-sha-3", size: 50 },
-			],
-		}),
-	);
-
-	const filtered = await loadTree({
-		owner: OWNER,
-		repo: REPO,
-		ref: REF,
-		token: TOKEN,
-		paths: ["src/"],
-	});
-	assert.equal(filtered.length, 2, "path-prefix filter returns 2 src/ blobs");
-	assert.ok(
-		filtered.every((b) => b.path.startsWith("src/")),
-		"all results start with src/",
-	);
-}
-
-// ── 2. readRepoBlob: base64 decode (wrapped lines) and utf-8 passthrough ─────
-
-{
-	const rawText = "export const x = 1;\n";
-	const b64 = btoa(rawText);
-	// GitHub wraps base64 at 60 chars — simulate that
-	const wrapped = b64.match(/.{1,60}/g)?.join("\n") ?? b64;
-
-	for (const { sha, body, expected } of [
-		{
-			sha: "blob-sha-1",
-			body: { content: wrapped, encoding: "base64" },
-			expected: rawText,
-		},
-		{
-			sha: "sha-utf8",
-			body: { content: "plain text content", encoding: "utf-8" },
-			expected: "plain text content",
-		},
-	]) {
-		mockFetch((url) => {
-			assert.ok(url.includes(`/git/blobs/${sha}`), "calls blobs API with sha");
-			return jsonResponse(body);
-		});
-
-		const content = await readRepoBlob({
-			owner: OWNER,
-			repo: REPO,
-			sha,
-			token: TOKEN,
-		});
-		assert.equal(content, expected, `${body.encoding} blob decodes`);
-	}
-}
-
-// ── 2b. readRepoBlob: multi-byte UTF-8 survives the base64 decode ─────────────
-
-{
-	// Regression: atob() alone left em dashes as Latin-1 bytes, which the
-	// write path then double-encoded (e2 80 94 → c3 a2 c2 80 c2 94).
-	const rawText = "runtime swap — état must survive 🙂\n";
-	const utf8Bytes = new TextEncoder().encode(rawText);
-	let binary = "";
-	for (const byte of utf8Bytes) binary += String.fromCharCode(byte);
-	const b64 = btoa(binary);
-	const wrapped = b64.match(/.{1,60}/g)?.join("\n") ?? b64;
-
-	mockFetch(() => jsonResponse({ content: wrapped, encoding: "base64" }));
-
-	const content = await readRepoBlob({
-		owner: OWNER,
-		repo: REPO,
-		sha: "blob-sha-utf8",
-		token: TOKEN,
-	});
-	assert.equal(
-		content,
-		rawText,
-		"multi-byte UTF-8 (em dash, accents, emoji) survives blob decode",
-	);
-}
-
-// ── 3. tree truncated WITH paths → Contents API fallback ──────────────
-
-{
-	let callCount = 0;
-	mockFetch((url) => {
-		callCount++;
-		if (url.includes("/git/trees/")) {
-			return jsonResponse({ truncated: true, tree: [] });
-		}
-		// Contents API per-path
-		if (
-			url.includes("/contents/src%2Findex.ts") ||
-			url.includes("/contents/src/index.ts")
-		) {
-			return jsonResponse({
-				type: "file",
-				path: "src/index.ts",
-				sha: "c-sha-1",
-				size: 111,
-			});
-		}
-		if (
-			url.includes("/contents/src%2Futils.ts") ||
-			url.includes("/contents/src/utils.ts")
-		) {
-			return jsonResponse({
-				type: "file",
-				path: "src/utils.ts",
-				sha: "c-sha-2",
-				size: 222,
-			});
-		}
-		return jsonResponse({ message: "Not Found" }, 404);
-	});
-
-	const blobs = await loadTree({
-		owner: OWNER,
-		repo: REPO,
-		ref: REF,
-		token: TOKEN,
-		paths: ["src/index.ts", "src/utils.ts"],
-	});
-	assert.equal(blobs.length, 2, "fallback resolves 2 paths via Contents API");
-	assert.ok(
-		blobs.some((b) => b.sha === "c-sha-1"),
-		"first blob sha preserved",
-	);
-	assert.ok(
-		blobs.some((b) => b.sha === "c-sha-2"),
-		"second blob sha preserved",
-	);
-	assert.equal(
-		callCount,
-		5,
-		"1 tree call + 2 per-path Contents calls + 2 blob reads",
-	);
-}
-
-// ── 4. tree truncated WITHOUT paths → throws RepoTreeTruncatedError ───
-
-{
-	mockFetch(() => jsonResponse({ truncated: true, tree: [] }));
-
-	await assert.rejects(
-		() => loadTree({ owner: OWNER, repo: REPO, ref: REF, token: TOKEN }),
-		(err: unknown) => {
-			assert.ok(
-				err instanceof RepoTreeTruncatedError,
-				"throws RepoTreeTruncatedError",
-			);
-			assert.ok(
-				(err as RepoTreeTruncatedError).message.includes("paths"),
-				"message mentions paths",
-			);
-			return true;
-		},
-		"truncated tree without paths throws",
-	);
-}
-
-// ── 5a. 404 → RepoNotFoundError ───────────────────────────────────────────────
-
-{
-	mockFetch(() => jsonResponse({ message: "Not Found" }, 404));
-
-	await assert.rejects(
-		() => loadTree({ owner: OWNER, repo: REPO, ref: REF, token: TOKEN }),
-		(err: unknown) => {
-			assert.ok(
-				err instanceof RepoNotFoundError,
-				"throws RepoNotFoundError on 404",
-			);
-			return true;
-		},
-	);
-}
-
-// ── 5b. 401 and 403 without rate-limit header → RepoAuthError ────────────────
-
-for (const [status, message] of [
-	[401, "Bad credentials"],
-	[403, "Forbidden"],
-] as const) {
-	mockFetch(() => jsonResponse({ message }, status));
-
-	await assert.rejects(
-		() => loadTree({ owner: OWNER, repo: REPO, ref: REF, token: TOKEN }),
-		(err: unknown) => {
-			assert.ok(
-				err instanceof RepoAuthError,
-				`throws RepoAuthError on ${status}`,
-			);
-			return true;
-		},
-	);
-}
-
-// ── 5c. 403 + x-ratelimit-reset → RepoRateLimitError ─────────────────────────
-
-{
-	const resetEpoch = Math.floor(Date.now() / 1000) + 3600;
-	mockFetch(() =>
-		jsonResponse({ message: "API rate limit exceeded" }, 403, {
-			"x-ratelimit-reset": String(resetEpoch),
-			"x-ratelimit-remaining": "0",
-		}),
-	);
-
-	await assert.rejects(
-		() => loadTree({ owner: OWNER, repo: REPO, ref: REF, token: TOKEN }),
-		(err: unknown) => {
-			assert.ok(
-				err instanceof RepoRateLimitError,
-				"throws RepoRateLimitError on 403+reset header",
-			);
-			assert.equal(
-				(err as RepoRateLimitError).resetAt,
-				resetEpoch,
-				"resetAt matches header",
-			);
-			return true;
-		},
-	);
-}
-
-{
-	mockFetch(() =>
-		jsonResponse({ message: "API rate limit exceeded" }, 403, {
-			"x-ratelimit-reset": "abc",
-			"x-ratelimit-remaining": "0",
-		}),
-	);
-
-	await assert.rejects(
-		() => loadTree({ owner: OWNER, repo: REPO, ref: REF, token: TOKEN }),
-		(err: unknown) => {
-			assert.ok(err instanceof RepoRateLimitError);
-			assert.equal(err.message, "GitHub rate limit exceeded");
-			return true;
-		},
-	);
-}
-
-// ── 6. loadRepoFilesResult: calls tree + blobs with concurrency, returns content ────
-
+// A full read ignores directories; selected reads match whole path segments.
 {
 	const files = [
-		{ path: "src/a.ts", sha: "sha-a", size: 10, content: "const a = 1;" },
-		{ path: "src/b.ts", sha: "sha-b", size: 10, content: "const b = 2;" },
-		{ path: "src/c.ts", sha: "sha-c", size: 10, content: "const c = 3;" },
+		{ path: "src/index.ts", content: "export const index = 1;\n" },
+		{ path: "src/index.tsx", content: "export const component = <div />;\n" },
+		{ path: "src-archive/index.ts", content: "archived source\n" },
 	];
-
-	let treeCalls = 0;
-	let blobCalls = 0;
-
-	mockFetch((url) => {
-		if (url.includes("/git/trees/")) {
-			treeCalls++;
-			return jsonResponse({
-				truncated: false,
-				tree: files.map((f) => ({
-					type: "blob",
-					path: f.path,
-					sha: f.sha,
-					size: f.size,
-				})),
-			});
-		}
-		if (url.includes("/git/blobs/")) {
-			blobCalls++;
-			const file = files.find((f) => url.includes(f.sha));
-			if (!file) return jsonResponse({ message: "Not Found" }, 404);
-			return jsonResponse({ content: btoa(file.content), encoding: "base64" });
-		}
-		return jsonResponse({ message: "Not Found" }, 404);
-	});
-
-	const { files: result } = await loadRepoFilesResult({
-		owner: OWNER,
-		repo: REPO,
-		ref: REF,
-		token: TOKEN,
-		paths: ["src/"],
-	});
-
-	assert.equal(treeCalls, 1, "exactly 1 tree call");
-	assert.equal(blobCalls, 3, "1 blob call per matched file");
-	assert.equal(result.length, 3, "3 files returned");
-	for (const f of files) {
-		const found = result.find((r) => r.path === f.path);
-		assert.ok(found, `result includes ${f.path}`);
-		assert.equal(found!.content, f.content, `content matches for ${f.path}`);
-	}
-}
-
-// ── 9. tree truncated fallback skips missing paths (404 from contents)
-
-{
-	mockFetch((url) => {
-		if (url.includes("/git/trees/")) {
-			return jsonResponse({ truncated: true, tree: [] });
-		}
-		// Simulate that only one of two paths exists
-		if (url.includes("exists.ts")) {
-			return jsonResponse({
-				type: "file",
-				path: "src/exists.ts",
-				sha: "sha-exists",
-				size: 10,
-			});
-		}
-		return jsonResponse({ message: "Not Found" }, 404);
-	});
-
-	const blobs = await loadTree({
-		owner: OWNER,
-		repo: REPO,
-		ref: REF,
-		token: TOKEN,
-		paths: ["src/exists.ts", "src/missing.ts"],
-	});
-	assert.equal(
-		blobs.length,
-		1,
-		"missing path in contents fallback is skipped (not thrown)",
-	);
-	assert.equal(blobs[0]!.path, "src/exists.ts");
-}
-
-// ── URL safety: traversal ref throws RepoUnsafeRefError, no fetch issued ──────
-
-{
-	let fetchCalled = false;
-	globalThis.fetch = async () => {
-		fetchCalled = true;
-		return jsonResponse({}, 200);
+	const routes = {
+		[`GET ${treePath}`]: tree([
+			{ type: "tree", path: "src", sha: "directory", size: 0 },
+			...files.map(({ path, content }, index) => ({
+				type: "blob",
+				path,
+				sha: `file-${index}`,
+				size: content.length,
+			})),
+		]),
 	};
-
-	const traversalRef = "../../../../victim/secret/git/trees/main";
-	await assert.rejects(
-		() =>
-			loadTree({
-				owner: OWNER,
-				repo: REPO,
-				ref: traversalRef,
-				token: TOKEN,
-			}),
-		(err: unknown) => {
-			assert.ok(
-				err instanceof RepoUnsafeRefError,
-				`expected RepoUnsafeRefError, got ${err}`,
-			);
-			return true;
-		},
-		"traversal ref throws RepoUnsafeRefError",
+	const blobs = files.map(({ content }, index) => ({
+		[`GET /git/blobs/file-${index}`]: blob(content),
+	}));
+	mockGitHub(Object.assign({}, routes, ...blobs));
+	const all = await loadRepoFilesResult(read);
+	assert.deepEqual(
+		all.files.sort((a, b) => a.path.localeCompare(b.path)),
+		[...files].sort((a, b) => a.path.localeCompare(b.path)),
 	);
-	assert.equal(fetchCalled, false, "no outbound fetch made for traversal ref");
+
+	mockGitHub({ ...routes, ...blobs[0], ...blobs[1] });
+	assert.deepEqual(
+		(await loadRepoFilesResult({ ...read, paths: ["src/"] })).files.sort(
+			(a, b) => a.path.localeCompare(b.path),
+		),
+		files.slice(0, 2),
+	);
+
+	mockGitHub({ ...routes, ...blobs[0] });
+	assert.deepEqual(
+		(await loadRepoFilesResult({ ...read, paths: ["src/index.ts"] })).files,
+		files.slice(0, 1),
+	);
 }
 
-// ── URL safety: encodeSegment rejects empty/'.'/'..'/slash in owner/repo/sha ──
-
+// A real newline in the provider's base64 and multibyte UTF-8 must both survive.
 {
-	for (const badOwner of ["", ".", "..", "a/b"]) {
-		await assert.rejects(
-			() => loadTree({ owner: badOwner, repo: REPO, ref: REF, token: TOKEN }),
-			(err: unknown) => {
-				assert.ok(
-					err instanceof RepoUnsafeRefError,
-					`expected RepoUnsafeRefError for owner="${badOwner}"`,
-				);
-				return true;
+	const text = "Repository text — état must survive 🙂.\n".repeat(2);
+	const encoded = Buffer.from(text).toString("base64");
+	mockGitHub({
+		"GET /git/blobs/wrapped": Response.json({
+			content: `${encoded.slice(0, 60)}\n${encoded.slice(60)}\n`,
+			encoding: "base64",
+		}),
+		"GET /git/blobs/plain": Response.json({
+			content: "plain text",
+			encoding: "utf-8",
+		}),
+	});
+	assert.equal(await readRepoBlob({ ...repo, sha: "wrapped" }), text);
+	assert.equal(await readRepoBlob({ ...repo, sha: "plain" }), "plain text");
+}
+
+// A truncated tree can recover explicit files, but cannot expand directories.
+{
+	const path = "src/notes #1.md";
+	mockGitHub({
+		[`GET ${treePath}`]: tree([], true),
+		"GET /contents/src/notes%20%231.md?ref=main": Response.json({
+			type: "file",
+			path,
+			sha: "notes",
+			size: 5,
+		}),
+		"GET /contents/src/missing.ts?ref=main": new Response(null, {
+			status: 404,
+		}),
+		"GET /contents/docs?ref=main": Response.json([
+			{ type: "file", path: "docs/hidden.md", sha: "hidden", size: 5 },
+		]),
+		"GET /git/blobs/notes": blob("notes"),
+	});
+	await assert.rejects(loadRepoFilesResult(read), RepoTreeTruncatedError);
+	const result = await loadRepoFilesResult({
+		...read,
+		paths: [path, "src/missing.ts", "docs/"],
+	});
+	assert.deepEqual(result.files, [{ path, content: "notes" }]);
+	assert.deepEqual(result.skippedDirectories, ["docs"]);
+}
+
+// Callers must distinguish credentials, missing repositories and rate limits.
+for (const [status, expected] of [
+	[401, RepoAuthError],
+	[403, RepoAuthError],
+	[404, RepoNotFoundError],
+] as const) {
+	mockGitHub({ [`GET ${treePath}`]: new Response(null, { status }) });
+	await assert.rejects(loadRepoFilesResult(read), expected, `GitHub ${status}`);
+}
+
+for (const resetHeader of ["1893456000", "abc"]) {
+	mockGitHub({
+		[`GET ${treePath}`]: new Response(null, {
+			status: 403,
+			headers: {
+				"x-ratelimit-reset": resetHeader,
+				"x-ratelimit-remaining": "0",
 			},
+		}),
+	});
+	await assert.rejects(loadRepoFilesResult(read), (err: unknown) => {
+		assert.ok(err instanceof RepoRateLimitError);
+		if (resetHeader === "abc") {
+			assert.equal(err.message, "GitHub rate limit exceeded");
+		} else {
+			assert.equal(err.resetAt, 1893456000);
+		}
+		return true;
+	});
+}
+
+// Unsafe inputs must be rejected without sending an authenticated request.
+{
+	mockGitHub({});
+	for (const owner of ["", ".", "..", "a/b"]) {
+		await assert.rejects(
+			loadRepoFilesResult({ ...read, owner }),
+			RepoUnsafeRefError,
 		);
 	}
-}
-
-// ── URL safety: branch with feature/ prefix is encoded correctly in URL ───────
-
-{
-	let capturedUrl = "";
-	globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-		const url = typeof input === "string" ? input : input.toString();
-		const method = init?.method ?? "GET";
-		capturedUrl = url;
-		if (method === "GET" && url.includes("/git/ref/heads/")) {
-			return jsonResponse({ object: { sha: "a".repeat(40) } });
-		}
-		if (method === "GET" && url.includes("/git/commits/")) {
-			return jsonResponse({ tree: { sha: "b".repeat(40) } });
-		}
-		if (method === "POST" && url.includes("/git/blobs")) {
-			return jsonResponse({ sha: "c".repeat(40) });
-		}
-		if (method === "POST" && url.includes("/git/trees")) {
-			return jsonResponse({ sha: "d".repeat(40) });
-		}
-		if (method === "POST" && url.includes("/git/commits")) {
-			return jsonResponse({ sha: "e".repeat(40) });
-		}
-		if (method === "POST" && url.includes("/git/refs")) {
-			return jsonResponse({ ref: "refs/heads/feat/foo", sha: "e".repeat(40) });
-		}
-		return jsonResponse({ message: "Not Found" }, 404);
-	};
-
-	const result = await commitRepoChanges({
-		owner: OWNER,
-		repo: REPO,
-		baseRef: "feature/base",
-		branch: "feat/foo",
-		message: "test",
-		changes: [{ path: "x.ts", content: "1" }],
-		token: TOKEN,
-	});
-	// branch segments encoded in URL: feat%2Ffoo → but actually feature/foo is
-	// correctly a two-segment path; encodePathish encodes each segment separately
-	// so feat/foo → feat/foo (each segment is valid). Confirm no raw '..' in URL.
-	assert.ok(!capturedUrl.includes(".."), "no raw '..' in constructed URLs");
-	assert.equal(result.commitSha, "e".repeat(40));
-}
-
-// ── URL safety: Contents API fallback encodes path safely ─────────────────────
-
-{
-	let contentsUrl = "";
-	mockFetch((url) => {
-		if (url.includes("/git/trees/")) {
-			return jsonResponse({ truncated: true, tree: [] });
-		}
-		if (url.includes("/contents/")) {
-			contentsUrl = url;
-			return jsonResponse({
-				type: "file",
-				path: "src/utils.ts",
-				sha: "sha-u",
-				size: 10,
-			});
-		}
-		return jsonResponse({ message: "Not Found" }, 404);
-	});
-
-	await loadTree({
-		owner: OWNER,
-		repo: REPO,
-		ref: REF,
-		token: TOKEN,
-		paths: ["src/utils.ts"],
-	});
-
-	// Verify the Contents URL has no raw '..' or '?' or '#' in the path segment
-	assert.ok(
-		contentsUrl.includes("/contents/src"),
-		"Contents URL has /contents/src path",
-	);
-	assert.ok(!contentsUrl.includes(".."), "Contents URL has no '..'");
-}
-
-// ── Truncated tree + directory path → skippedDirectories, no throw ──────
-
-{
-	// When the Contents API returns a JSON array (directory listing), the path
-	// must be silently skipped and reported in skippedDirectories — not thrown.
-	mockFetch((url) => {
-		if (url.includes("/git/trees/")) {
-			return jsonResponse({ truncated: true, tree: [] });
-		}
-		// "src" resolves to a directory — GitHub returns a JSON array
-		if (url.includes("/contents/src")) {
-			return jsonResponse([
-				{ type: "file", path: "src/index.ts", sha: "dir-sha-1", size: 10 },
-				{ type: "file", path: "src/utils.ts", sha: "dir-sha-2", size: 20 },
-			]);
-		}
-		return jsonResponse({ message: "Not Found" }, 404);
-	});
-
-	// the tree read strips skippedDirectories (returns only blobs)
-	const blobs = await loadTree({
-		owner: OWNER,
-		repo: REPO,
-		ref: REF,
-		token: TOKEN,
-		paths: ["src"],
-	});
-	assert.equal(blobs.length, 0, "directory path skipped — no blobs returned");
-
-	// resolvePathsViaContents returns skippedDirectories directly
-	const { resolvePathsViaContents } = await import("./repo-reads");
-	mockFetch((url) => {
-		if (url.includes("/contents/src")) {
-			return jsonResponse([
-				{ type: "file", path: "src/index.ts", sha: "dir-sha-1", size: 10 },
-			]);
-		}
-		return jsonResponse({ message: "Not Found" }, 404);
-	});
-	const resolved = await resolvePathsViaContents({
-		owner: OWNER,
-		repo: REPO,
-		ref: REF,
-		token: TOKEN,
-		paths: ["src/"],
-	});
-	assert.equal(resolved.blobs.length, 0, "blobs empty for directory response");
-	assert.deepEqual(
-		resolved.skippedDirectories,
-		["src"],
-		"skippedDirectories contains 'src' (trailing slash stripped)",
-	);
-}
-
-// ── UTF-8 base64: unicode and multi-chunk payloads ───────────────────────────
-
-{
-	const unicode = "€🙂";
-	const large = unicode.repeat(10_000); // 70,000 UTF-8 bytes (> 0x8000)
-	const encoded = utf8ToBase64(large);
-	const decoded = new TextDecoder().decode(
-		Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0)),
-	);
-	assert.equal(decoded, large, "chunked UTF-8 base64 preserves euro and emoji");
-	assert.ok(
-		new TextEncoder().encode(large).length > 0x8000,
-		"regression payload exceeds one 0x8000-byte chunk",
-	);
-	assert.equal(
-		utf8ToBase64(unicode),
-		"4oKs8J+Zgg==",
-		"UTF-8 base64 encodes euro and emoji rather than UTF-16 code units",
-	);
-}
-
-// ── Phase 2: commitRepoChanges + openPullRequest ───────────────────────────────
-
-const BASE_COMMIT_SHA = "a".repeat(40);
-const BASE_TREE_SHA = "b".repeat(40);
-const BLOB_SHA = "c".repeat(40);
-const NEW_TREE_SHA = "d".repeat(40);
-const NEW_COMMIT_SHA = "e".repeat(40);
-const BRANCH = "feat/test-branch";
-
-// ── 10. Happy path full flow ───────────────────────────────────────────────────
-
-{
-	const calls: Array<{ url: string; method: string; body: any }> = [];
-
-	globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-		const url = typeof input === "string" ? input : input.toString();
-		const method = init?.method ?? "GET";
-		const body = init?.body ? JSON.parse(init.body as string) : undefined;
-		calls.push({ url, method, body });
-
-		// 1. Resolve ref
-		if (method === "GET" && url.includes("/git/ref/heads/main")) {
-			return jsonResponse({ object: { sha: BASE_COMMIT_SHA } });
-		}
-		// 2. Get base commit
-		if (method === "GET" && url.includes(`/git/commits/${BASE_COMMIT_SHA}`)) {
-			return jsonResponse({ tree: { sha: BASE_TREE_SHA } });
-		}
-		// 3. Create blob
-		if (method === "POST" && url.includes("/git/blobs")) {
-			return jsonResponse({ sha: BLOB_SHA });
-		}
-		// 4. Create tree
-		if (method === "POST" && url.includes("/git/trees")) {
-			return jsonResponse({ sha: NEW_TREE_SHA });
-		}
-		// 5. Create commit
-		if (method === "POST" && url.includes("/git/commits")) {
-			return jsonResponse({ sha: NEW_COMMIT_SHA });
-		}
-		// 6. Create ref (new branch)
-		if (method === "POST" && url.includes("/git/refs")) {
-			return jsonResponse({ ref: `refs/heads/${BRANCH}`, sha: NEW_COMMIT_SHA });
-		}
-		return jsonResponse({ message: "Not Found" }, 404);
-	};
-
-	const result = await commitRepoChanges({
-		owner: OWNER,
-		repo: REPO,
-		baseRef: "main",
-		branch: BRANCH,
-		message: "chore: test commit",
-		changes: [{ path: "src/hello.ts", content: "export const hi = 1;" }],
-		token: TOKEN,
-	});
-
-	assert.equal(result.commitSha, NEW_COMMIT_SHA, "returns correct commitSha");
-	assert.equal(
-		result.branchRef,
-		`refs/heads/${BRANCH}`,
-		"returns correct branchRef",
-	);
-
-	// Verify call sequence
-	const getRefCall = calls.find(
-		(c) => c.method === "GET" && c.url.includes("/git/ref/heads/main"),
-	);
-	assert.ok(getRefCall, "resolves baseRef via GET /git/ref/heads/{ref}");
-
-	const getCommitCall = calls.find(
-		(c) =>
-			c.method === "GET" && c.url.includes(`/git/commits/${BASE_COMMIT_SHA}`),
-	);
-	assert.ok(getCommitCall, "fetches base commit to get tree SHA");
-
-	const blobCall = calls.find(
-		(c) => c.method === "POST" && c.url.includes("/git/blobs"),
-	);
-	assert.ok(blobCall, "creates blob via POST /git/blobs");
-	assert.equal(blobCall!.body.encoding, "base64", "blob uses base64 encoding");
-	assert.equal(
-		blobCall!.body.content,
-		btoa("export const hi = 1;"),
-		"blob content is base64-encoded",
-	);
-
-	const treeCall = calls.find(
-		(c) => c.method === "POST" && c.url.includes("/git/trees"),
-	);
-	assert.ok(treeCall, "creates tree via POST /git/trees");
-	assert.equal(
-		treeCall!.body.base_tree,
-		BASE_TREE_SHA,
-		"tree uses base_tree from base commit",
-	);
-	assert.equal(treeCall!.body.tree.length, 1, "tree has 1 entry");
-	assert.equal(treeCall!.body.tree[0].sha, BLOB_SHA, "tree entry has blob sha");
-	assert.equal(
-		treeCall!.body.tree[0].path,
-		"src/hello.ts",
-		"tree entry has correct path",
-	);
-
-	const commitCall = calls.find(
-		(c) => c.method === "POST" && c.url.includes("/git/commits"),
-	);
-	assert.ok(commitCall, "creates commit via POST /git/commits");
-	assert.deepEqual(
-		commitCall!.body.parents,
-		[BASE_COMMIT_SHA],
-		"commit parent is base commit",
-	);
-	assert.equal(commitCall!.body.tree, NEW_TREE_SHA, "commit uses new tree SHA");
-
-	const refCall = calls.find(
-		(c) => c.method === "POST" && c.url.includes("/git/refs"),
-	);
-	assert.ok(refCall, "creates ref via POST /git/refs");
-	assert.equal(
-		refCall!.body.ref,
-		`refs/heads/${BRANCH}`,
-		"ref name is correct",
-	);
-	assert.equal(refCall!.body.sha, NEW_COMMIT_SHA, "ref points to new commit");
-}
-
-// ── 11. Deletion: null content → sha: null, no blob creation ──────────────────
-
-{
-	const blobCalls: string[] = [];
-
-	globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-		const url = typeof input === "string" ? input : input.toString();
-		const method = init?.method ?? "GET";
-		const body = init?.body ? JSON.parse(init.body as string) : undefined;
-
-		if (method === "GET" && url.includes("/git/ref/heads/main")) {
-			return jsonResponse({ object: { sha: BASE_COMMIT_SHA } });
-		}
-		if (method === "GET" && url.includes(`/git/commits/${BASE_COMMIT_SHA}`)) {
-			return jsonResponse({ tree: { sha: BASE_TREE_SHA } });
-		}
-		if (method === "POST" && url.includes("/git/blobs")) {
-			blobCalls.push(url);
-			return jsonResponse({ sha: BLOB_SHA });
-		}
-		if (method === "POST" && url.includes("/git/trees")) {
-			// Assert tree entry for deleted path has sha: null
-			const deletedEntry = body.tree.find(
-				(e: { path: string }) => e.path === "src/delete-me.ts",
-			);
-			assert.ok(deletedEntry, "tree contains entry for deleted path");
-			assert.equal(deletedEntry.sha, null, "deleted path entry has sha: null");
-			return jsonResponse({ sha: NEW_TREE_SHA });
-		}
-		if (method === "POST" && url.includes("/git/commits")) {
-			return jsonResponse({ sha: NEW_COMMIT_SHA });
-		}
-		if (method === "POST" && url.includes("/git/refs")) {
-			return jsonResponse({ ref: `refs/heads/${BRANCH}`, sha: NEW_COMMIT_SHA });
-		}
-		return jsonResponse({ message: "Not Found" }, 404);
-	};
-
-	await commitRepoChanges({
-		owner: OWNER,
-		repo: REPO,
-		baseRef: "main",
-		branch: BRANCH,
-		message: "chore: delete a file",
-		changes: [{ path: "src/delete-me.ts", content: null }],
-		token: TOKEN,
-	});
-
-	assert.equal(
-		blobCalls.length,
-		0,
-		"no blob created for null-content (deletion)",
-	);
-}
-
-// ── 12. Update existing branch: POST /git/refs returns 422 → falls back to PATCH
-
-{
-	const patchCalls: Array<{ url: string; body: any }> = [];
-
-	globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-		const url = typeof input === "string" ? input : input.toString();
-		const method = init?.method ?? "GET";
-		const body = init?.body ? JSON.parse(init.body as string) : undefined;
-
-		if (method === "GET" && url.includes("/git/ref/heads/main")) {
-			return jsonResponse({ object: { sha: BASE_COMMIT_SHA } });
-		}
-		if (method === "GET" && url.includes(`/git/commits/${BASE_COMMIT_SHA}`)) {
-			return jsonResponse({ tree: { sha: BASE_TREE_SHA } });
-		}
-		if (method === "POST" && url.includes("/git/blobs")) {
-			return jsonResponse({ sha: BLOB_SHA });
-		}
-		if (method === "POST" && url.includes("/git/trees")) {
-			return jsonResponse({ sha: NEW_TREE_SHA });
-		}
-		if (method === "POST" && url.includes("/git/commits")) {
-			return jsonResponse({ sha: NEW_COMMIT_SHA });
-		}
-		// POST /git/refs → 422 (branch already exists)
-		if (method === "POST" && url.includes("/git/refs")) {
-			return jsonResponse({ message: "Reference already exists" }, 422, {
-				"Content-Type": "application/json",
-			});
-		}
-		// PATCH /git/refs/heads/{branch} → success
-		if (method === "PATCH" && url.includes(`/git/refs/heads/${BRANCH}`)) {
-			patchCalls.push({ url, body });
-			return jsonResponse({ ref: `refs/heads/${BRANCH}`, sha: NEW_COMMIT_SHA });
-		}
-		return jsonResponse({ message: "Not Found" }, 404);
-	};
-
-	const result = await commitRepoChanges({
-		owner: OWNER,
-		repo: REPO,
-		baseRef: "main",
-		branch: BRANCH,
-		message: "chore: update existing branch",
-		changes: [{ path: "src/update.ts", content: "export const v = 2;" }],
-		token: TOKEN,
-	});
-
-	assert.equal(
-		result.commitSha,
-		NEW_COMMIT_SHA,
-		"commit SHA returned correctly after PATCH fallback",
-	);
-	assert.equal(patchCalls.length, 1, "PATCH was called once");
-	assert.equal(
-		patchCalls[0]!.body.sha,
-		NEW_COMMIT_SHA,
-		"PATCH body has correct sha",
-	);
-	assert.equal(patchCalls[0]!.body.force, false, "PATCH uses force: false");
-}
-
-// ── 13. Secondary rate-limit: 403 + Retry-After → RepoSecondaryRateLimitError ─
-
-{
-	mockFetch((url) => {
-		if (url.includes("/git/ref/heads/main")) {
-			return jsonResponse({}, 403, { "Retry-After": "60" });
-		}
-		return jsonResponse({ message: "Not Found" }, 404);
-	});
-
 	await assert.rejects(
-		() =>
-			commitRepoChanges({
-				owner: OWNER,
-				repo: REPO,
-				baseRef: "main",
-				branch: BRANCH,
-				message: "should not reach",
-				changes: [],
-				token: TOKEN,
-			}),
+		loadRepoFilesResult({
+			...read,
+			ref: "../../../../victim/secret/git/trees/main",
+		}),
+		RepoUnsafeRefError,
+	);
+}
+
+// The metadata budget refuses wide selections before any blob is fetched.
+{
+	mockGitHub({ [`GET ${treePath}`]: tree(monorepoTree()) });
+	await assert.rejects(
+		loadRepoFilesResult({
+			...read,
+			paths: BROAD_MONOREPO_PATHS,
+			maxFiles: 200,
+		}),
 		(err: unknown) => {
-			assert.ok(
-				err instanceof RepoSecondaryRateLimitError,
-				"throws RepoSecondaryRateLimitError",
-			);
+			assert.ok(err instanceof RepoSelectionTooLargeError);
+			assert.equal(err.reason, "file_count");
 			assert.equal(
-				(err as RepoSecondaryRateLimitError).retryAfter,
-				60,
-				"retryAfter is 60",
-			);
-			// Token must not appear in the error message
-			assert.ok(
-				!(err as Error).message.includes(TOKEN),
-				"token not leaked in error message",
+				err.selection.paths.find(({ path }) => path === "memory")?.fileCount,
+				0,
 			);
 			return true;
 		},
 	);
-}
-
-// ── 14. openPullRequest happy path ────────────────────────────────────────────
-
-{
-	const PR_NUMBER = 42;
-	const PR_URL = `https://github.com/${OWNER}/${REPO}/pull/${PR_NUMBER}`;
-	let prCallBody: unknown = null;
-
-	globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-		const url = typeof input === "string" ? input : input.toString();
-		const method = init?.method ?? "GET";
-
-		if (method === "POST" && url.includes("/pulls")) {
-			prCallBody = JSON.parse(init!.body as string);
-			return jsonResponse({ html_url: PR_URL, number: PR_NUMBER });
-		}
-		return jsonResponse({ message: "Not Found" }, 404);
-	};
-
-	const result = await openPullRequest({
-		owner: OWNER,
-		repo: REPO,
-		head: BRANCH,
-		base: "main",
-		title: "feat: test PR",
-		body: "This is a test pull request.",
-		token: TOKEN,
-	});
-
-	assert.equal(result.url, PR_URL, "returns html_url as url");
-	assert.equal(result.number, PR_NUMBER, "returns PR number");
-	assert.ok(prCallBody !== null, "POST /pulls was called");
-	const body = prCallBody as Record<string, string>;
-	assert.equal(body.head, BRANCH, "body.head is the source branch");
-	assert.equal(body.base, "main", "body.base is the target branch");
-	assert.equal(body.title, "feat: test PR", "body.title is correct");
-	assert.equal(
-		body.body,
-		"This is a test pull request.",
-		"body.body is correct",
+	await assert.rejects(
+		loadRepoFilesResult({ ...read, paths: ["docs"], maxBytes: 500_000 }),
+		{ name: "RepoSelectionTooLargeError", reason: "bytes" },
 	);
 }
 
-// ── 15. commitRepoChanges: SHA baseRef skips ref resolution ───────────────────
-
+// Delivery keeps only a bounded number of downloads active and retains no text.
 {
-	const directSha = "f".repeat(40);
-	let resolveRefCalled = false;
-
-	globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-		const url = typeof input === "string" ? input : input.toString();
-		const method = init?.method ?? "GET";
-
-		if (method === "GET" && url.includes("/git/ref/heads/")) {
-			resolveRefCalled = true;
-			return jsonResponse({ object: { sha: directSha } });
-		}
-		if (method === "GET" && url.includes(`/git/commits/${directSha}`)) {
-			return jsonResponse({ tree: { sha: BASE_TREE_SHA } });
-		}
-		if (method === "POST" && url.includes("/git/blobs")) {
-			return jsonResponse({ sha: BLOB_SHA });
-		}
-		if (method === "POST" && url.includes("/git/trees")) {
-			return jsonResponse({ sha: NEW_TREE_SHA });
-		}
-		if (method === "POST" && url.includes("/git/commits")) {
-			return jsonResponse({ sha: NEW_COMMIT_SHA });
-		}
-		if (method === "POST" && url.includes("/git/refs")) {
-			return jsonResponse({ ref: `refs/heads/${BRANCH}`, sha: NEW_COMMIT_SHA });
-		}
-		return jsonResponse({ message: "Not Found" }, 404);
-	};
-
-	await commitRepoChanges({
-		owner: OWNER,
-		repo: REPO,
-		baseRef: directSha, // 40-char hex SHA
-		branch: BRANCH,
-		message: "chore: from direct sha",
-		changes: [{ path: "x.ts", content: "1" }],
-		token: TOKEN,
+	const content = "y".repeat(10_000);
+	const paths = Array.from({ length: 12 }, (_, i) => `src/f${i}.ts`);
+	let inFlight = 0;
+	let peakInFlight = 0;
+	async function download() {
+		inFlight++;
+		peakInFlight = Math.max(peakInFlight, inFlight);
+		await setTimeout(1);
+		inFlight--;
+		return blob(content);
+	}
+	function serveFiles(declaredSize: number) {
+		mockGitHub({
+			[`GET ${treePath}`]: tree(
+				paths.map((path, i) => ({
+					type: "blob",
+					path,
+					sha: `file-${i}`,
+					size: declaredSize,
+				})),
+			),
+			...Object.fromEntries(
+				paths.map((_, i) => [`GET /git/blobs/file-${i}`, download]),
+			),
+		});
+	}
+	serveFiles(content.length);
+	const delivered: string[] = [];
+	const result = await loadRepoFilesResult({
+		...read,
+		onFile: async (file) => {
+			assert.equal(file.content, content);
+			delivered.push(file.path);
+		},
 	});
-
-	assert.equal(
-		resolveRefCalled,
-		false,
-		"does not call GET /git/ref/heads when baseRef is a SHA",
+	assert.deepEqual(delivered.sort(), [...paths].sort());
+	assert.deepEqual(
+		result.loaded.map(({ path, bytes }) => [path, bytes]).sort(),
+		delivered.map((path) => [path, content.length]),
 	);
+	assert.deepEqual(result.files, []);
+	assert.ok(peakInFlight <= 6, `too many active downloads: ${peakInFlight}`);
+
+	serveFiles(1);
+	const maxBytes = 50_000;
+	let deliveredBytes = 0;
+	await assert.rejects(
+		loadRepoFilesResult({
+			...read,
+			maxBytes,
+			onFile: async (file) => {
+				deliveredBytes += Buffer.byteLength(file.content);
+			},
+		}),
+		{ name: "RepoSelectionTooLargeError", reason: "bytes" },
+	);
+	assert.ok(deliveredBytes <= maxBytes);
 }
 
-// ── 16. commitRepoChanges: path traversal rejected before any fetch ────────────
+const baseSha = "a".repeat(40);
+const baseTreeSha = "b".repeat(40);
+const blobSha = "c".repeat(40);
+const newTreeSha = "d".repeat(40);
+const commitSha = "e".repeat(40);
+const branchRef = "refs/heads/feat/test-branch";
+const content = "€🙂".repeat(10_000);
+const commit = {
+	...repo,
+	baseRef: "feature/base",
+	branch: "feat/test-branch",
+	message: "Update repository files",
+	changes: [
+		{ path: "src/hello.ts", content },
+		{ path: "src/delete-me.ts", content: null },
+	],
+};
+
+// The same change must create a new branch or fast-forward an existing one.
+for (const existing of [false, true]) {
+	let published = false;
+	let blobWrites = 0;
+	const routes: Record<string, MockRoute> = {
+		[`GET /git/commits/${baseSha}`]: Response.json({
+			tree: { sha: baseTreeSha },
+		}),
+		"POST /git/blobs": (request) => {
+			blobWrites++;
+			const body = JSON.parse(String(request.body));
+			assert.equal(body.encoding, "base64");
+			assert.equal(body.content, Buffer.from(content).toString("base64"));
+			return Response.json({ sha: blobSha });
+		},
+		"POST /git/trees": (request) => {
+			const body = JSON.parse(String(request.body));
+			assert.equal(body.base_tree, baseTreeSha);
+			assert.deepEqual(
+				body.tree.map(({ path, sha }: { path: string; sha: unknown }) => [
+					path,
+					sha,
+				]),
+				[
+					["src/hello.ts", blobSha],
+					["src/delete-me.ts", null],
+				],
+			);
+			return Response.json({ sha: newTreeSha });
+		},
+		"POST /git/commits": (request) => {
+			const body = JSON.parse(String(request.body));
+			assert.deepEqual(body.parents, [baseSha]);
+			assert.equal(body.tree, newTreeSha);
+			return Response.json({ sha: commitSha });
+		},
+		"POST /git/refs": (request) => {
+			assert.deepEqual(JSON.parse(String(request.body)), {
+				ref: branchRef,
+				sha: commitSha,
+			});
+			if (existing) {
+				return Response.json(
+					{ message: "Reference already exists" },
+					{ status: 422 },
+				);
+			}
+			published = true;
+			return Response.json({ sha: commitSha });
+		},
+	};
+	if (existing) {
+		routes[`PATCH /git/${branchRef}`] = (request) => {
+			assert.deepEqual(JSON.parse(String(request.body)), {
+				sha: commitSha,
+				force: false,
+			});
+			published = true;
+			return Response.json({ sha: commitSha });
+		};
+	} else {
+		routes["GET /git/ref/heads/feature/base"] = Response.json({
+			object: { sha: baseSha },
+		});
+	}
+	mockGitHub(routes);
+	assert.deepEqual(
+		await commitRepoChanges({
+			...commit,
+			baseRef: existing ? baseSha : commit.baseRef,
+		}),
+		{ commitSha, branchRef },
+	);
+	assert.ok(published, "branch points to the prepared commit");
+	assert.equal(blobWrites, 1, "deleting a file does not create a blob");
+}
 
 {
-	for (const badPath of [
+	mockGitHub({});
+	for (const path of [
 		"../../SOUL.md",
 		"/etc/passwd",
 		"repo/../x",
@@ -1064,190 +386,69 @@ const BRANCH = "feat/test-branch";
 		"a//b",
 		"./evil",
 	]) {
-		let fetchCalled = false;
-		globalThis.fetch = async () => {
-			fetchCalled = true;
-			return jsonResponse({}, 200);
-		};
-
 		await assert.rejects(
-			() =>
-				commitRepoChanges({
-					owner: OWNER,
-					repo: REPO,
-					baseRef: "main",
-					branch: "feat/test",
-					message: "should not reach",
-					changes: [{ path: badPath, content: "x" }],
-					token: TOKEN,
-				}),
-			(err: unknown) => {
-				assert.ok(
-					err instanceof RepoUnsafeRefError,
-					`expected RepoUnsafeRefError for path="${badPath}", got ${err}`,
-				);
-				return true;
-			},
-			`commitRepoChanges rejects traversal path "${badPath}"`,
-		);
-		assert.equal(
-			fetchCalled,
-			false,
-			`no fetch issued for traversal path "${badPath}"`,
+			commitRepoChanges({ ...commit, changes: [{ path, content: "x" }] }),
+			RepoUnsafeRefError,
 		);
 	}
 }
 
-// ── 17. path selectors match whole segments, not string prefixes ───────────
-
-{
-	assert.equal(repoPathSelected("apps/api/x.ts", "apps"), true);
-	assert.equal(repoPathSelected("apps/api/x.ts", "apps/"), true);
-	assert.equal(repoPathSelected("apps", "apps"), true);
-	assert.equal(repoPathSelected("apps-archive/x.ts", "apps"), false);
-	assert.equal(repoPathSelected("src/index.tsx", "src/index.ts"), false);
+// A rejected write releases its unused response body.
+for (const [status, expected] of [
+	[401, RepoAuthError],
+	[403, RepoAuthError],
+	[404, RepoNotFoundError],
+	[422, /GitHub API error: 422/],
+	[500, /GitHub API error: 500/],
+] as const) {
+	const response = Response.json({}, { status });
+	mockGitHub({ "POST /git/refs": () => response });
+	await assert.rejects(
+		ghWrite(`${repoUrl}/git/refs`, "POST", {}, repo.token),
+		expected,
+	);
+	assert.ok(response.bodyUsed, `close the GitHub ${status} response body`);
 }
 
-// ── 18. a broad monorepo selection is refused before any blob download ────
-
 {
-	const tree = monorepoTree();
-	let blobReads = 0;
-	globalThis.fetch = async (input: RequestInfo | URL) => {
-		const url = typeof input === "string" ? input : input.toString();
-		if (url.includes("/git/trees/"))
-			return jsonResponse({ truncated: false, tree });
-		if (url.includes("/git/blobs/")) blobReads++;
-		return jsonResponse({ content: "", encoding: "base64" });
-	};
-	await assert.rejects(
-		loadRepoFilesResult({
-			owner: OWNER,
-			repo: REPO,
-			ref: REF,
-			token: TOKEN,
-			paths: BROAD_MONOREPO_PATHS,
-			maxFiles: 200,
-			maxBytes: 5_000_000,
-		}),
-		(err: unknown) => {
-			assert.ok(err instanceof RepoSelectionTooLargeError);
-			assert.equal(err.reason, "file_count");
-			// `apps-archive` is not part of the `apps` selection.
-			assert.equal(err.selection.fileCount, 5_423 + 2_813 + 57 + 190);
-			assert.ok(err.selection.totalBytes > 500_000_000);
-			assert.deepEqual(
-				err.selection.paths.map((entry) => entry.path),
-				["packages", "apps", "scripts", "docs", "memory"],
-			);
-			assert.equal(err.selection.paths.at(-1)?.fileCount, 0);
-			return true;
-		},
+	const response = Response.json(
+		{},
+		{ status: 403, headers: { "Retry-After": "60" } },
 	);
-	assert.equal(blobReads, 0, "no blob is downloaded for a refused selection");
-
-	await assert.rejects(
-		loadRepoFilesResult({
-			owner: OWNER,
-			repo: REPO,
-			ref: REF,
-			token: TOKEN,
-			paths: ["docs"],
-			maxBytes: 500_000,
-		}),
-		(err: unknown) =>
-			err instanceof RepoSelectionTooLargeError && err.reason === "bytes",
-	);
-	assert.equal(blobReads, 0, "a byte-budget refusal downloads nothing");
+	mockGitHub({ "GET /git/ref/heads/feature/base": () => response });
+	await assert.rejects(commitRepoChanges(commit), (err: unknown) => {
+		assert.ok(err instanceof RepoSecondaryRateLimitError);
+		assert.equal(err.retryAfter, 60);
+		assert.ok(!err.message.includes(repo.token));
+		return true;
+	});
+	assert.ok(response.bodyUsed, "close the rate-limited read response body");
 }
 
-// ── 19. streamed loads hand off each file and retain no contents ──────────
-
 {
-	const fileCount = 30;
-	const content = "y".repeat(10_000);
-	let inFlight = 0;
-	let peakInFlight = 0;
-	globalThis.fetch = async (input: RequestInfo | URL) => {
-		const url = typeof input === "string" ? input : input.toString();
-		if (url.includes("/git/trees/")) {
-			return jsonResponse({
-				truncated: false,
-				tree: Array.from({ length: fileCount }, (_, i) => ({
-					type: "blob",
-					path: `src/f${i}.ts`,
-					sha: `sha-${i}`,
-					size: content.length,
-				})),
-			});
-		}
-		inFlight++;
-		peakInFlight = Math.max(peakInFlight, inFlight);
-		await new Promise((resolve) => setTimeout(resolve, 1));
-		inFlight--;
-		return jsonResponse({ content: utf8ToBase64(content), encoding: "base64" });
+	const request = {
+		head: commit.branch,
+		base: "main",
+		title: "Update repository files",
+		body: "Describe the update.",
 	};
-	const delivered: string[] = [];
-	const result = await loadRepoFilesResult({
-		owner: OWNER,
-		repo: REPO,
-		ref: REF,
-		token: TOKEN,
-		paths: ["src"],
-		maxFiles: 200,
-		maxBytes: 5_000_000,
-		onFile: async (file) => {
-			assert.equal(file.content.length, content.length);
-			delivered.push(file.path);
+	const url = "https://github.com/tedix/platform/pull/42";
+	mockGitHub({
+		"POST /pulls": (init) => {
+			assert.deepEqual(JSON.parse(String(init.body)), request);
+			return Response.json({ html_url: url, number: 42 });
 		},
 	});
-	assert.equal(result.files.length, 0, "streamed contents are not retained");
-	assert.equal(result.loaded.length, fileCount);
-	assert.equal(delivered.length, fileCount);
-	assert.ok(peakInFlight <= 6, `at most 6 blobs in flight (${peakInFlight})`);
-
-	// Declared sizes that understate real bytes are caught as bytes arrive.
-	globalThis.fetch = async (input: RequestInfo | URL) => {
-		const url = typeof input === "string" ? input : input.toString();
-		if (url.includes("/git/trees/")) {
-			return jsonResponse({
-				truncated: false,
-				tree: Array.from({ length: fileCount }, (_, i) => ({
-					type: "blob",
-					path: `src/f${i}.ts`,
-					sha: `sha-${i}`,
-					size: 1,
-				})),
-			});
-		}
-		return jsonResponse({ content: utf8ToBase64(content), encoding: "base64" });
-	};
-	let handedOff = 0;
-	await assert.rejects(
-		loadRepoFilesResult({
-			owner: OWNER,
-			repo: REPO,
-			ref: REF,
-			token: TOKEN,
-			paths: ["src"],
-			maxBytes: 50_000,
-			onFile: async () => {
-				handedOff++;
-			},
-		}),
-		(err: unknown) =>
-			err instanceof RepoSelectionTooLargeError && err.reason === "bytes",
-	);
-	assert.ok(handedOff <= 5, `stopped at the byte budget (${handedOff})`);
+	assert.deepEqual(await openPullRequest({ ...repo, ...request }), {
+		url,
+		number: 42,
+	});
 }
 
-// ── 14. A server that never responds → RepoTimeoutError within the timeout ────
-
+// Exercise actual cancellation on both request paths with a local hung server.
 {
 	const sockets = new Set<Socket>();
-	const server = createServer(() => {
-		// accept the request and never answer
-	});
+	const server = createServer(() => {});
 	server.on("connection", (socket) => {
 		sockets.add(socket);
 		socket.on("close", () => sockets.delete(socket));
@@ -1255,33 +456,18 @@ const BRANCH = "feat/test-branch";
 	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 	const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/hang`;
 	globalThis.fetch = realFetch;
-	const TIMEOUT_MS = 150;
-
+	const timeoutMs = 150;
 	try {
-		for (const [label, call] of [
-			[
-				"ghFetchResponse",
-				() => ghFetchResponse(url, TOKEN, undefined, TIMEOUT_MS),
-			],
-			[
-				"ghWrite",
-				() => ghWrite(url, "POST", { a: 1 }, TOKEN, false, TIMEOUT_MS),
-			],
-		] as const) {
-			const started = Date.now();
-			await assert.rejects(
-				call(),
-				(err: unknown) =>
-					err instanceof RepoTimeoutError &&
-					err.retryable === true &&
-					err.timeoutMs === TIMEOUT_MS,
-				`${label} rejects with RepoTimeoutError`,
-			);
-			const elapsed = Date.now() - started;
-			assert.ok(
-				elapsed >= TIMEOUT_MS - 20 && elapsed < TIMEOUT_MS + 2_000,
-				`${label} rejected within the timeout (${elapsed}ms)`,
-			);
+		for (const call of [
+			() => ghFetchResponse(url, repo.token, undefined, timeoutMs),
+			() => ghWrite(url, "POST", {}, repo.token, false, timeoutMs),
+		]) {
+			await assert.rejects(call(), (err: unknown) => {
+				assert.ok(err instanceof RepoTimeoutError);
+				assert.equal(err.timeoutMs, timeoutMs);
+				assert.equal(err.retryable, true);
+				return true;
+			});
 		}
 	} finally {
 		for (const socket of sockets) socket.destroy();

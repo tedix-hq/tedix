@@ -55,14 +55,14 @@ interface LoadRepoFilesOptions {
 }
 
 /** Result from `resolvePathsViaContents`. */
-export interface ResolvePathsResult {
+interface ResolvePathsResult {
 	blobs: RepoBlobRef[];
 	/** Paths that returned a directory listing (JSON array) — not expanded. */
 	skippedDirectories: string[];
 }
 
 /** Resolve explicit paths via the Contents API (fallback for truncated trees). */
-export async function resolvePathsViaContents({
+async function resolvePathsViaContents({
 	owner,
 	repo,
 	ref,
