@@ -131,7 +131,7 @@ function lookup(args: unknown[], horizontal: boolean): unknown {
 		? (rows[0] ?? []).map((_, i) => rows.map((row) => row[i]))
 		: rows;
 	const column = Math.trunc(Number(index));
-	if (column < 1) return error("#VALUE!");
+	if (!Number.isFinite(column) || column < 1) return error("#VALUE!");
 	if (column > (table[0]?.length ?? 0)) return error("#REF!");
 	const row = matchIndex(
 		target,
@@ -289,6 +289,7 @@ export const WORKBOOK_CUSTOM_FUNCTIONS: Record<string, Fn> = {
 		const table = matrix(raw);
 		let r = Math.trunc(Number(row)),
 			c = column === undefined ? 1 : Math.trunc(Number(column));
+		if (!Number.isFinite(r) || !Number.isFinite(c)) return error("#VALUE!");
 		if (table.length === 1 && column === undefined) {
 			c = r;
 			r = 1;

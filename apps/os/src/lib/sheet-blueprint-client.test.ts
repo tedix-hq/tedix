@@ -347,6 +347,28 @@ async function saved() {
 	await vi.waitFor(() => expect(saveStatus().dataset.state).toBe("saved"));
 }
 
+it.each([
+	'=VLOOKUP("a",A1:B3,"x")',
+	'=HLOOKUP("a",A1:B3,"x")',
+	'=INDEX(A1:B3,"x",1)',
+	'=INDEX(A1:B3,1,"x")',
+	'=INDEX(A1:B1,"x")',
+	'=VLOOKUP("a",A1:B3,"Infinity")',
+])("returns #VALUE! for an invalid index in %s", (formula) => {
+	const workbook = workbookFromProjection({
+		kind: "sheet",
+		columns: ["A", "B", "Result"],
+		rows: [
+			["a", 1, formula],
+			["b", 2],
+			["c", 3],
+		],
+	});
+	expect(evaluateWorkbook(workbook).sheets[0]?.rows[0]?.[2]?.value).toBe(
+		"#VALUE!",
+	);
+});
+
 describe("Portable Sheet grid", () => {
 	it("keeps the sheet and explains a mismatched confirmation, then accepts Delete with trailing space", async () => {
 		const app = await editor();
