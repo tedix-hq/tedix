@@ -126,6 +126,10 @@ describe("log partition directory", () => {
 		const main = store();
 		const logs = store({ from: "2026-01-01", to: "2026-02-01" });
 		const prepare = vi.spyOn(logs.binding, "prepare");
+		const directoryReads = () =>
+			prepare.mock.calls.filter(([sql]) =>
+				sql.includes('from "log_partition"'),
+			);
 		const otherRequest = createDbClient(main.binding);
 		configureLogStore(main.db, { LOGS_DB_1: logs.binding });
 		configureLogStore(otherRequest, { LOGS_DB_1: logs.binding });
@@ -135,13 +139,13 @@ describe("log partition directory", () => {
 			await Promise.all([read(main.db), read(otherRequest)]);
 		});
 		await withD1Ledger("second", () => read(otherRequest));
-		expect(prepare).toHaveBeenCalledTimes(1);
+		expect(directoryReads()).toHaveLength(1);
 		await vi.advanceTimersByTimeAsync(30_001);
 		await Promise.all([
 			withD1Ledger("third", () => read(main.db)),
 			withD1Ledger("fourth", () => read(otherRequest)),
 		]);
-		expect(prepare).toHaveBeenCalledTimes(3);
+		expect(directoryReads()).toHaveLength(3);
 	});
 
 	it("surfaces partition query failures instead of returning a partial timeline", async () => {
