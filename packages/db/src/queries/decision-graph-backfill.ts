@@ -392,7 +392,12 @@ export async function planDecisionGraphBackfillPage(
 	const successors = new Map<string, { id: string; duplicate: boolean }>();
 	if (cursor.phase === "cards") {
 		for (const row of rows) {
-			const metadata = row.data ? JSON.parse(row.data) : {};
+			let metadata;
+			try {
+				metadata = row.data ? JSON.parse(row.data) : {};
+			} catch {
+				metadata = {};
+			}
 			const curation = metadata?.curation;
 			if (typeof curation?.successorId === "string" && curation.successorId)
 				successors.set(row.id, {

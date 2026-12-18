@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { planDecisionGraphBackfillPage } from "@tedix/db/queries/decision-graph-backfill";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
@@ -307,6 +308,38 @@ describe("decision graph backfill", () => {
 					)
 					.all(ORG),
 			).toEqual([]);
+		} finally {
+			f.sqlite.close();
+		}
+	});
+	it("returns edges and advances the cards cursor despite malformed metadata", async () => {
+		const f = fixture();
+		try {
+			await seed(f);
+			f.sqlite
+				.prepare(
+					`INSERT INTO work_interactions
+					 (id, org_id, work_item_id, kind, status, subject, prompt, creator_type, creator_id, created_at, metadata)
+					 VALUES ('card-0', ?, 'work-a', 'question', 'cancelled', 'Review', 'Review', 'system', 'deck', ?, '{')`,
+				)
+				.run(ORG, TIME);
+
+			const page = await planDecisionGraphBackfillPage(f.db, ORG, { limit: 4 });
+			expect(
+				page.edges.map(({ kind, evidenceRef }) => [kind, evidenceRef]),
+			).toEqual([
+				["card_from_work", "cards:card-0"],
+				["card_from_work", "cards:card-a"],
+				["involves", "cards:card-a"],
+				["card_from_work", "cards:card-b"],
+				["supersedes", "cards:card-c"],
+				["same_as", "cards:card-c"],
+			]);
+			expect(page.nextCursor).toEqual({
+				organizationId: ORG,
+				phase: "cards",
+				afterId: "card-c",
+			});
 		} finally {
 			f.sqlite.close();
 		}
