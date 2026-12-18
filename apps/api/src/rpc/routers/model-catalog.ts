@@ -1,7 +1,10 @@
 import { isLocalDemoProject } from "@tedix/auth/local-demo";
 import { implement } from "@orpc/server";
 import { modelCatalogContract } from "@tedix/api-contract/contracts/model-catalog";
-import { getTediById } from "@tedix/db/queries/tedi-reads";
+import {
+	getTediById,
+	getTediByIdForOrganization,
+} from "@tedix/db/queries/tedi-reads";
 import { isPlatformAdmin } from "@tedix/auth/types";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { buildModelCatalogProjection } from "../../services/model-catalog-projection";
@@ -35,15 +38,15 @@ const list = os.list
 		let tedi = null;
 		let organizationId = callerOrgId;
 		if (input.tediId) {
-			tedi = await getTediById(context.db, input.tediId);
+			tedi = isPlatformAdmin(context.user)
+				? await getTediById(context.db, input.tediId)
+				: await getTediByIdForOrganization(
+						context.db,
+						input.tediId,
+						callerOrgId,
+					);
 			if (!tedi) {
 				throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
-			}
-			if (
-				tedi.organizationId !== callerOrgId &&
-				!isPlatformAdmin(context.user)
-			) {
-				throw createError(ErrorCodes.FORBIDDEN, "Access denied to this tedi");
 			}
 			// Scope every canonical read to the tedi's OWN organization: its
 			// entitlement and org-scope tier ceiling are what gate its inference.

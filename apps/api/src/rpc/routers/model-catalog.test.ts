@@ -333,22 +333,36 @@ describe("modelCatalog.list — authz", () => {
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 
-	it("refuses a tedi in another organization", async () => {
+	it("returns the same not-found error for another organization's tedi and an unknown tedi", async () => {
 		seedOrganization(ORG);
 		seedOrganization(OTHER_ORG);
 		seedPlanAndAccount(ORG);
 		seedTedi({ id: OTHER_TEDI, organizationId: OTHER_ORG });
+		const catalogClient = client(ORG);
+		const notFound = { code: "NOT_FOUND", message: "Tedi not found" };
 		await expect(
-			client(ORG).list({ tediId: OTHER_TEDI, includeDenied: true }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+			catalogClient.list({ tediId: OTHER_TEDI, includeDenied: true }),
+		).rejects.toMatchObject(notFound);
+		await expect(
+			catalogClient.list({ tediId: TEDI, includeDenied: true }),
+		).rejects.toMatchObject(notFound);
 	});
 
-	it("404s an unknown tedi rather than projecting an org-only view", async () => {
+	it("projects the tedi's organization for a platform admin", async () => {
 		seedOrganization(ORG);
-		seedPlanAndAccount(ORG);
+		seedOrganization(OTHER_ORG);
+		seedPlanAndAccount(OTHER_ORG);
+		seedTedi({ id: OTHER_TEDI, organizationId: OTHER_ORG });
 		await expect(
-			client(ORG).list({ tediId: OTHER_TEDI, includeDenied: true }),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
+			client(ORG, { roles: ["platform-admin"] }).list({
+				tediId: OTHER_TEDI,
+				includeDenied: false,
+			}),
+		).resolves.toMatchObject({
+			models: expect.arrayContaining([
+				expect.objectContaining({ ref: "azure-openai/sample-economy" }),
+			]),
+		});
 	});
 });
 
