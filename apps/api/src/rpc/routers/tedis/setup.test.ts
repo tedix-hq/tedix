@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
 	tools: vi.fn(),
 	skills: vi.fn(),
 	inventory: vi.fn(),
+	managementClient: vi.fn(),
 	fga: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/tedi-reads", async (original) => ({
@@ -34,13 +35,16 @@ vi.mock("../connections/inventory", () => ({
 }));
 vi.mock("@tedix/auth/client", async (original) => ({
 	...(await original<typeof import("@tedix/auth/client")>()),
-	getManagementClient: () => ({ management: { fga: { check: mocks.fga } } }),
+	getManagementClient: mocks.managementClient,
 }));
 const id = "11111111-1111-4111-8111-111111111111";
 const context = () =>
 	apiKeyContext({
 		organizationId: "org-one",
-		env: { DESCOPE_MANAGEMENT_KEY: "test-only" } as unknown as CloudflareEnv,
+		env: {
+			DESCOPE_PROJECT_ID: "test-project",
+			DESCOPE_MANAGEMENT_KEY: "test-only",
+		} as unknown as CloudflareEnv,
 		db: {} as BaseContext["db"],
 		scopes: ["apps:read"],
 	});
@@ -70,6 +74,9 @@ beforeEach(() => {
 		},
 	]);
 	mocks.skills.mockResolvedValue({ entries: [], total: 0 });
+	mocks.managementClient.mockReturnValue({
+		management: { fga: { check: mocks.fga } },
+	});
 	mocks.fga.mockImplementation(async (tuples) => ({
 		ok: true,
 		data: tuples.map((tuple: object) => ({ tuple, allowed: true })),
@@ -157,6 +164,55 @@ describe("tedi setup read", () => {
 		expect((await invoke()).items).toContainEqual(
 			expect.objectContaining({ id: "assignments", state: "needs_you" }),
 		);
+	});
+	it("returns incomplete assignments when a later FGA batch hangs past the shared deadline", async () => {
+		const { getManagementClient } =
+			await vi.importActual<typeof import("@tedix/auth/client")>(
+				"@tedix/auth/client",
+			);
+		mocks.managementClient.mockImplementationOnce(getManagementClient);
+		mocks.apps.mockResolvedValue(
+			Array.from({ length: 51 }, (_, index) => ({
+				id: `app-${index}`,
+				slug: `app-${index}`,
+				name: `App ${index}`,
+				metadata: {},
+			})),
+		);
+		const fetch = vi
+			.fn<typeof globalThis.fetch>()
+			.mockImplementationOnce(async (_url, init) => {
+				const { tuples } = JSON.parse(String(init?.body));
+				await new Promise((resolve) => setTimeout(resolve, 3_000));
+				return Response.json({
+					tuples: tuples.map((tuple: object) => ({ tuple, allowed: false })),
+				});
+			})
+			.mockImplementation((_url, init) => {
+				const signal = init?.signal;
+				return new Promise((_resolve, reject) => {
+					signal?.addEventListener("abort", () => reject(signal.reason), {
+						once: true,
+					});
+				});
+			});
+		vi.useFakeTimers();
+		vi.stubGlobal("fetch", fetch);
+		try {
+			const setup = invoke();
+			await vi.advanceTimersByTimeAsync(3_000);
+			expect(fetch).toHaveBeenCalledTimes(2);
+			await vi.advanceTimersByTimeAsync(5_000);
+			expect(await Promise.race([setup, Promise.resolve(null)])).toMatchObject({
+				items: expect.arrayContaining([
+					expect.objectContaining({ id: "assignments", state: "needs_you" }),
+				]),
+			});
+			expect(fetch).toHaveBeenCalledTimes(2);
+		} finally {
+			vi.unstubAllGlobals();
+			vi.useRealTimers();
+		}
 	});
 	it("includes app and aggregate connection defaults even when the app has no tool rows", async () => {
 		mocks.tools.mockResolvedValue([]);

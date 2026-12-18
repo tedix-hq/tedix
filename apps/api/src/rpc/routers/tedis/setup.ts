@@ -98,9 +98,18 @@ export const getSetupProcedure = authedTedisOs.getSetup
 		let assignmentsComplete = apps.length === 0;
 		if (tedi.descopeUserId && context.env.DESCOPE_MANAGEMENT_KEY) {
 			try {
-				const client = getManagementClient(context.env);
+				const deadline = Date.now() + 8_000;
+				// The SDK's optional FGA cache bypasses the deadline-aware fetch.
+				const client = getManagementClient(
+					{ ...context.env, DESCOPE_FGA_CACHE_URL: undefined },
+					{ deadline },
+				);
 				assignmentsComplete = true;
 				for (let offset = 0; offset < apps.length; offset += 25) {
+					if (Date.now() >= deadline) {
+						assignmentsComplete = false;
+						break;
+					}
 					const tuples = apps.slice(offset, offset + 25).flatMap((app) =>
 						["operator", "observer"].map((relation) => ({
 							resource: app.id,
