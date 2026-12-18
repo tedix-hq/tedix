@@ -7,7 +7,7 @@ import { createDbClient } from "../client";
 import { kernelRuntimeRuns } from "../schema/cognitive-runtime";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { listKernelRuntimeEvents } from "./kernel-runtime-events";
+import { listKernelRuntimeEvents } from "./kernel-runtime-events/reads";
 import { getKernelRuntimeRun } from "./kernel-run-reads";
 import {
 	type SettleKernelRuntimeTurnParams,

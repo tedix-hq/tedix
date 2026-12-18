@@ -12,9 +12,9 @@ import {
 } from "@tedix/api-contract/utils/runtime-events";
 import {
 	type KernelRuntimeEvent as KernelRuntimeEventRow,
-	listKernelRuntimeEvents,
 	type NewKernelRuntimeEvent,
-} from "@tedix/db/queries/kernel-runtime-events";
+} from "@tedix/db/schema/cognitive-runtime";
+import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
 import { getKernelConversation } from "@tedix/db/queries/kernel-conversations";
 import {
 	requireWorkspaceCollaboratorAccess,

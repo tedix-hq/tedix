@@ -8,7 +8,7 @@ import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import {
 	listTediRuntimeEvents,
 	type TediRuntimeEventRow,
-} from "@tedix/db/queries/kernel-runtime-events";
+} from "@tedix/db/queries/kernel-runtime-events/tedi-reads";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { type FanoutSlotRecord, readFanoutSlots } from "@tedix/provisioning";
 import type { BaseContext } from "../../orpc";

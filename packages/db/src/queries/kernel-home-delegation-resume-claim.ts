@@ -13,7 +13,7 @@ import { runtimeSubmissions as d1RuntimeSubmissions } from "../schema/runtime-su
 import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";
 import { jsonRead, jsonType, pgTextArray } from "../core-store/dialect";
-import { type KernelRuntimeEvent } from "./kernel-runtime-events";
+import { type KernelRuntimeEvent } from "../schema/cognitive-runtime";
 import {
 	type StoreDb,
 	postgres,

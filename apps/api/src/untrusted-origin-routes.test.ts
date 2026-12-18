@@ -76,10 +76,13 @@ vi.mock("@tedix/db/queries/skill-runs/reports", async (importOriginal) => ({
 	...(await importOriginal<Record<string, unknown>>()),
 	getSkillRun: async () => ({ id: "run-1", organizationId: "org-1" }),
 }));
-vi.mock("@tedix/db/queries/kernel-runtime-events", async (importOriginal) => ({
-	...(await importOriginal<Record<string, unknown>>()),
-	getTediArtifactById: async () => artifactMock.current,
-}));
+vi.mock(
+	"@tedix/db/queries/kernel-runtime-events/artifact-reads",
+	async (importOriginal) => ({
+		...(await importOriginal<Record<string, unknown>>()),
+		getTediArtifactById: async () => artifactMock.current,
+	}),
+);
 
 import worker from "./worker-app";
 import { signArtifactReleaseUrl } from "./lib/artifact-url";

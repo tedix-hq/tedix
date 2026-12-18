@@ -8,7 +8,7 @@ import type {
 } from "@tedix/api-contract/schemas/runtime-submissions";
 import { homeRuntimeEventId } from "@tedix/api-contract/utils/runtime-events";
 import type { DbClient } from "@tedix/db/client";
-import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events";
+import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
 import {
 	appendTenantBehavioralEvalCaseAttempt,
 	markTenantBehavioralEvalCaseAdvanceError,

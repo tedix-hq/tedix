@@ -19,17 +19,19 @@ import { createPGliteFacade } from "../test/pglite-facade";
 import { tableDdl } from "../test/schema-ddl";
 import {
 	buildInsertKernelRuntimeEventStatement,
+	insertKernelRuntimeEventIfAbsent,
+	KernelRuntimeEventConflictError,
+	updateKernelRuntimeEventMetadata,
+} from "./kernel-runtime-events/writes";
+import {
 	countKernelConversationTitleGuardEvents,
 	findKernelRunAssistantReply,
 	getKernelRuntimeEventById,
-	insertKernelRuntimeEventIfAbsent,
-	KernelRuntimeEventConflictError,
-	listHomeRunFinishedEvents,
 	listKernelRuntimeEvents,
-	listTediArtifacts,
-	listTediRuntimeEvents,
-	updateKernelRuntimeEventMetadata,
-} from "./kernel-runtime-events";
+} from "./kernel-runtime-events/reads";
+import { listHomeRunFinishedEvents } from "./kernel-runtime-events/home-run-finished";
+import { listTediArtifacts } from "./kernel-runtime-events/artifact-reads";
+import { listTediRuntimeEvents } from "./kernel-runtime-events/tedi-reads";
 
 // Relative to now: the D1 work_due backfill only queues runs from the last
 // seven days, so a fixed date made this test start failing a week later.

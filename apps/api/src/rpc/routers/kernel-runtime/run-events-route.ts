@@ -9,9 +9,9 @@ import {
 } from "@tedix/db/queries/kernel-run-reads";
 import {
 	countTediRuntimeEvents,
-	listKernelRuntimeEvents,
 	listTediRuntimeEvents,
-} from "@tedix/db/queries/kernel-runtime-events";
+} from "@tedix/db/queries/kernel-runtime-events/tedi-reads";
+import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
 import { ensureHomeConversationAccess } from "../kernel/kernel-event-rows";
 import {
 	errorMessage,

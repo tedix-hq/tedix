@@ -13,10 +13,8 @@ import {
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import { getKernelConversation } from "./kernel-conversations";
-import {
-	KernelRuntimeEventConflictError,
-	listKernelRuntimeEvents,
-} from "./kernel-runtime-events";
+import { KernelRuntimeEventConflictError } from "./kernel-runtime-events/writes";
+import { listKernelRuntimeEvents } from "./kernel-runtime-events/reads";
 import { getKernelRuntimeRun } from "./kernel-run-reads";
 import { openKernelRuntimeTurn } from "./kernel-run-turns";
 import { admitSubmission } from "./runtime-submissions/admission";

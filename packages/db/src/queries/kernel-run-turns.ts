@@ -18,10 +18,12 @@ import {
 	buildInsertKernelRuntimeEventIfAbsentStatement,
 	buildInsertKernelRuntimeEventStatement,
 	insertKernelRuntimeEventIfAbsent,
+	resolveReplayedKernelRuntimeEvent,
+} from "./kernel-runtime-events/writes";
+import {
 	type KernelRuntimeEvent,
 	type NewKernelRuntimeEvent,
-	resolveReplayedKernelRuntimeEvent,
-} from "./kernel-runtime-events";
+} from "../schema/cognitive-runtime";
 import { type NewKernelRuntimeRun } from "./kernel-runtime-runs";
 import {
 	type TransitionKernelRuntimeRunStatusParams,

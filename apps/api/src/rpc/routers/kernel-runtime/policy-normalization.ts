@@ -13,11 +13,9 @@ import type {
 	TediRuntimeRef,
 } from "@tedix/api-contract/schemas/cognitive-runtime";
 import type { TediMessageRole } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
-import type {
-	KernelRuntimeEvent,
-	TediArtifactRow,
-	TediRuntimeEventRow,
-} from "@tedix/db/queries/kernel-runtime-events";
+import type { KernelRuntimeEvent } from "@tedix/db/schema/cognitive-runtime";
+import type { TediArtifactRow } from "@tedix/db/queries/kernel-runtime-events/artifact-reads";
+import type { TediRuntimeEventRow } from "@tedix/db/queries/kernel-runtime-events/tedi-reads";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";

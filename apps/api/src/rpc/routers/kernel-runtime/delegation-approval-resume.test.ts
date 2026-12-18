@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
-import type { KernelRuntimeEvent } from "@tedix/db/queries/kernel-runtime-events";
+import type { KernelRuntimeEvent } from "@tedix/db/schema/cognitive-runtime";
 import type { BaseContext } from "../../orpc";
 import {
 	delegationApprovalEventSetDigest,
@@ -15,7 +15,7 @@ const effects = vi.hoisted(() => ({
 	claim: vi.fn(),
 	dispatch: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/kernel-runtime-events", () => ({
+vi.mock("@tedix/db/queries/kernel-runtime-events/reads", () => ({
 	listKernelRuntimeEvents: effects.events,
 }));
 vi.mock("@tedix/db/queries/kernel-home-delegation-resume-claim", () => ({

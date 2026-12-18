@@ -7,7 +7,7 @@ import {
 import { type DbClient } from "@tedix/db/client";
 import { getOrganizationModelFallback } from "@tedix/db/queries/model-catalog";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
-import { insertKernelRuntimeEventIfAbsent } from "@tedix/db/queries/kernel-runtime-events";
+import { insertKernelRuntimeEventIfAbsent } from "@tedix/db/queries/kernel-runtime-events/writes";
 import { type ModelFallbackStep } from "@tedix/api-contract/schemas/model-fallback";
 export function kernelFallbackHooks(
 	db: DbClient,

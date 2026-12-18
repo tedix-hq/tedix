@@ -19,7 +19,7 @@ import { listOsWorkspaceProjects } from "@tedix/db/queries/os-workspaces/project
 import { getMembersByOrganization } from "@tedix/db/queries/member-memberships";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { resolveKernelConversationAccess } from "../kernel/conversation-access";
-import type { KernelRuntimeEvent } from "@tedix/db/queries/kernel-runtime-events";
+import type { KernelRuntimeEvent } from "@tedix/db/schema/cognitive-runtime";
 import {
 	getOsWorkspace,
 	isOsWorkspaceVisibleTo,

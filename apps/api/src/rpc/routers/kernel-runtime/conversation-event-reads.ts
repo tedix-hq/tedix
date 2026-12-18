@@ -2,10 +2,8 @@ import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { AUTHZ } from "../../orpc-authorization";
 import { excludeWithdrawnSteering } from "../kernel/steering-history";
 import { homeRuntimeEventId } from "@tedix/api-contract/utils/runtime-events";
-import {
-	type KernelRuntimeEvent,
-	listKernelRuntimeEvents,
-} from "@tedix/db/queries/kernel-runtime-events";
+import { type KernelRuntimeEvent } from "@tedix/db/schema/cognitive-runtime";
+import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
 import {
 	nonNullRecord,
 	resolveOrganizationId,

@@ -12,9 +12,9 @@ const mocks = vi.hoisted(() => ({
 	project: vi.fn(),
 	push: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/kernel-runtime-events", async (original) => ({
+vi.mock("@tedix/db/queries/kernel-runtime-events/writes", async (original) => ({
 	...(await original<
-		typeof import("@tedix/db/queries/kernel-runtime-events")
+		typeof import("@tedix/db/queries/kernel-runtime-events/writes")
 	>()),
 	insertKernelRuntimeEventIfAbsent: mocks.insert,
 }));

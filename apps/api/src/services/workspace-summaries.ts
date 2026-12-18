@@ -18,7 +18,7 @@
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import type { DbClient } from "@tedix/db/client";
 import { getKernelConversation } from "@tedix/db/queries/kernel-conversations";
-import type { KernelRuntimeEvent } from "@tedix/db/queries/kernel-runtime-events";
+import type { KernelRuntimeEvent } from "@tedix/db/schema/cognitive-runtime";
 import {
 	applyOsWorkspaceSummary,
 	computeOsWorkspaceSummary,

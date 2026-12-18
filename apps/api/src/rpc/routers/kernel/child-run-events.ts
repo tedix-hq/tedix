@@ -1,4 +1,4 @@
-import type { TediRuntimeEventRow } from "@tedix/db/queries/kernel-runtime-events";
+import type { TediRuntimeEventRow } from "@tedix/db/queries/kernel-runtime-events/tedi-reads";
 import { latestActivityLabelFromEvents } from "./child-run-activity";
 import { latestFinalAssistantContent } from "./child-run-assistant-result";
 import {

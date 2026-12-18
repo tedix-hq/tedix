@@ -7,7 +7,7 @@ import {
 	retryDelegationWorkItem,
 	resolveDelegationRecoveryBinding,
 } from "./kernel-runtime/delegation-retry";
-import * as eventQueries from "@tedix/db/queries/kernel-runtime-events";
+import * as chatDispatchQueries from "@tedix/db/queries/chat-dispatch";
 import type { BaseContext } from "../orpc";
 import {
 	delegationMetadataForPick,
@@ -382,7 +382,10 @@ describe("kernel runtime router: delegation", () => {
 			const mapping =
 				outage === "mapping"
 					? vi
-							.spyOn(eventQueries, "getChatDispatchMappingByIdempotencyKey")
+							.spyOn(
+								chatDispatchQueries,
+								"getChatDispatchMappingByIdempotencyKey",
+							)
 							.mockRejectedValue(readError)
 					: null;
 			if (outage === "events") db.controls.childRuntimeSelectError = readError;

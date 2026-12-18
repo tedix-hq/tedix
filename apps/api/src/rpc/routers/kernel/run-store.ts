@@ -8,10 +8,8 @@
  */
 
 import type { KernelRuntimeEvent } from "@tedix/api-contract/schemas/kernel-runtime";
-import {
-	KernelRuntimeEventConflictError,
-	type KernelRuntimeEvent as KernelRuntimeEventRow,
-} from "@tedix/db/queries/kernel-runtime-events";
+import { KernelRuntimeEventConflictError } from "@tedix/db/queries/kernel-runtime-events/writes";
+import { type KernelRuntimeEvent as KernelRuntimeEventRow } from "@tedix/db/schema/cognitive-runtime";
 import { findKernelRuntimeRunByChild } from "@tedix/db/queries/kernel-run-reads";
 import { openKernelRuntimeTurn } from "@tedix/db/queries/kernel-run-turns";
 import { kernelFirstAttemptBatch } from "../../../kernel/runtime-submission-bridge";

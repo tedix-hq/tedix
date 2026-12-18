@@ -17,7 +17,7 @@ import {
 import { coreDb } from "@tedix/db/core-store/scope";
 import { type DbClient } from "@tedix/db/client";
 import { listTediRuntimeEventsForRouter } from "@tedix/db/queries/tedi-runtime-events";
-import { listTediRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events";
+import { listTediRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/tedi-reads";
 import {
 	type AgentRunSupervisor,
 	agentRunSupervisionState,

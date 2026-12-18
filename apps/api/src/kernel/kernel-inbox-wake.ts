@@ -225,7 +225,7 @@ export const kernelInboxWake = {
 				// transcript. Recover a lost acknowledgment from the terminal event.
 				if (run.status === "completed" || stale) {
 					const { listKernelRuntimeEvents } =
-						await import("@tedix/db/queries/kernel-runtime-events");
+						await import("@tedix/db/queries/kernel-runtime-events/reads");
 					const [completion] = await listKernelRuntimeEvents(context.db, {
 						...identity,
 						kind: "run.completed",

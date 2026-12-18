@@ -7,7 +7,7 @@ import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { steeringWithdrawalEventId } from "@tedix/db/queries/kernel-runtime-steering";
 import { fetchConversationHistory } from "./context-history";
 import { excludeWithdrawnSteering } from "./steering-history";
-import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events";
+import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
 
 describe("withdrawn steering history", () => {
 	it("retains audit rows while excluding withdrawn text from transcript and future Home model context", async () => {

@@ -37,7 +37,7 @@ import {
 	recordKernelConversationTitle,
 	stampUnstampedKernelConversationOrigins,
 } from "@tedix/db/queries/kernel-conversations";
-import type { KernelRuntimeEvent } from "@tedix/db/queries/kernel-runtime-events";
+import type { KernelRuntimeEvent } from "@tedix/db/schema/cognitive-runtime";
 import type { BaseContext } from "../../orpc";
 import {
 	kernelConversationOriginFromPayload,

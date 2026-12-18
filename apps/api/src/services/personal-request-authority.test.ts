@@ -60,7 +60,7 @@ vi.mock("../lib/descope-management", () => ({
 	getDescopeManagement: () => ({ vault: true }),
 }));
 vi.mock("@tedix/db/queries/audit", () => ({ insertAuditEvent: mocks.audit }));
-vi.mock("@tedix/db/queries/kernel-runtime-events", () => ({
+vi.mock("@tedix/db/queries/kernel-runtime-events/writes", () => ({
 	insertKernelRuntimeEventIfAbsent: mocks.homeEvent,
 }));
 vi.mock("@tedix/db/queries/tedi-runtime-events", () => ({

@@ -360,7 +360,7 @@ export async function reconcileStaleSubmissions(
 				// otherwise use the run's own event stream as the liveness signal — if it stopped emitting past the crash lease,
 				// the turn died, so terminalize it. skill_workflow needs a skill-runtime poll — deferred.
 				const terminalEvent = await (
-					await import("@tedix/db/queries/kernel-runtime-events")
+					await import("@tedix/db/queries/kernel-runtime-events/tedi-reads")
 				)
 					.listTediRuntimeEvents(context.db, {
 						organizationId,
@@ -376,7 +376,7 @@ export async function reconcileStaleSubmissions(
 				let latestEventAt: string | null = null;
 				if (!terminalEvent) {
 					latestEventAt = await (
-						await import("@tedix/db/queries/kernel-runtime-events")
+						await import("@tedix/db/queries/kernel-runtime-events/tedi-reads")
 					)
 						.listTediRuntimeEvents(context.db, {
 							organizationId,

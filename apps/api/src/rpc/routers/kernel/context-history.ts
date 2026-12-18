@@ -1,7 +1,7 @@
 import type { DbClient } from "@tedix/db/client";
 import { excludeWithdrawnSteering } from "./steering-history";
 import { TediMessageAttachmentSchema } from "@tedix/api-contract/schemas/cognitive-runtime";
-import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events";
+import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
 import type {
 	SessionHarnessBackend,
 	TediSessionContextEntry,

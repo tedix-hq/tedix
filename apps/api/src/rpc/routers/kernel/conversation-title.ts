@@ -49,7 +49,7 @@
  */
 
 import { kernelSpanContext } from "./gateway-attribution";
-import { countKernelConversationTitleGuardEvents } from "@tedix/db/queries/kernel-runtime-events";
+import { countKernelConversationTitleGuardEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
 import type { BaseContext } from "../../orpc";
 import {
 	fallbackConversationTitle,

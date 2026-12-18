@@ -4,7 +4,7 @@ import {
 	isStaleDelegationResolutionClaim,
 	readResolvingDelegationClaim,
 } from "@tedix/api-contract/utils/delegation-resolution-claim";
-import { getKernelRuntimeEventById } from "@tedix/db/queries/kernel-runtime-events";
+import { getKernelRuntimeEventById } from "@tedix/db/queries/kernel-runtime-events/reads";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import type { StaleDelegationResolutionTakeover } from "@tedix/db/queries/kernel-delegation-resolution-claims";
 import { createError, ErrorCodes, type BaseContext } from "../../orpc";

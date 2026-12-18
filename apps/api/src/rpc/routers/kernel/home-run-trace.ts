@@ -9,7 +9,7 @@ import {
 	listHomeRunWakeReceipts,
 	listHomeRunWorkstationReferences,
 } from "@tedix/db/queries/kernel-home-run-trace";
-import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events";
+import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
 import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { listKernelRuntimeRuns } from "@tedix/db/queries/kernel-run-reads";
 import { listHarnessSubjectTraceBundles } from "../../../services/harness-persistence";

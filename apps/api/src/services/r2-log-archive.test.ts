@@ -3,7 +3,7 @@ import { configureLogStore } from "@tedix/db/client";
 import { postgresClientView } from "@tedix/db/core-store/client";
 import { searchAuditEvents } from "@tedix/db/queries/audit";
 import { listPgRetentionPartitions } from "@tedix/db/queries/d1-retention-partitions";
-import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events";
+import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
 import {
 	auditDeliveryOutbox,
 	auditMetadataRefs,

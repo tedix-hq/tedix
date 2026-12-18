@@ -38,7 +38,7 @@ vi.mock("@tedix/db/queries/kernel-run-reads", () => ({
 vi.mock("@tedix/db/queries/kernel-run-updates", () => ({
 	transitionKernelRuntimeRunStatus: transitionRun,
 }));
-vi.mock("@tedix/db/queries/kernel-runtime-events", () => ({
+vi.mock("@tedix/db/queries/kernel-runtime-events/reads", () => ({
 	listKernelRuntimeEvents,
 }));
 vi.mock("./personal-home-pilot", () => ({ readPersonalHomePage }));

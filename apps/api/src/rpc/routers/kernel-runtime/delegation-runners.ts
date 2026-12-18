@@ -4,7 +4,7 @@ import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-reads";
 import { listRecentWorkItemComments } from "@tedix/db/queries/work-items/comments";
-import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events";
+import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";

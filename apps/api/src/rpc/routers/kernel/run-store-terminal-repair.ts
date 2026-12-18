@@ -2,7 +2,7 @@ import {
 	type TediRunStatus,
 	TediRuntimeEventKindSchema,
 } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
-import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events";
+import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import {
 	transitionKernelRuntimeRunStatus,

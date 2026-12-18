@@ -10,8 +10,8 @@ import type { KernelRuntimeEvent } from "@tedix/api-contract/schemas/kernel-runt
 import {
 	insertKernelRuntimeEventIfAbsent,
 	KernelRuntimeEventConflictError,
-	type KernelRuntimeEvent as KernelRuntimeEventRow,
-} from "@tedix/db/queries/kernel-runtime-events";
+} from "@tedix/db/queries/kernel-runtime-events/writes";
+import { type KernelRuntimeEvent as KernelRuntimeEventRow } from "@tedix/db/schema/cognitive-runtime";
 import type { TransitionKernelRuntimeRunStatusParams } from "@tedix/db/queries/kernel-run-updates";
 import { settleKernelRuntimeTurn } from "@tedix/db/queries/kernel-run-turns";
 import { publishOsWorkspaceSummaryForKernelEvent } from "../../../services/workspace-summaries";

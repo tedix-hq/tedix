@@ -1,5 +1,5 @@
 import type { HomeChildRunStatus } from "@tedix/api-contract/schemas/kernel-child-runs";
-import type { TediRuntimeEventRow } from "@tedix/db/queries/kernel-runtime-events";
+import type { TediRuntimeEventRow } from "@tedix/db/queries/kernel-runtime-events/tedi-reads";
 import {
 	nonNullRecord,
 	numberFromPayload,

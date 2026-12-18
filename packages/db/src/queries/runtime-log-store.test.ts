@@ -32,8 +32,8 @@ import { listTediConversationTranscriptRows } from "./tedi-conversations";
 import {
 	getKernelRuntimeEventById,
 	listKernelRuntimeEvents,
-	listTediRuntimeEvents,
-} from "./kernel-runtime-events";
+} from "./kernel-runtime-events/reads";
+import { listTediRuntimeEvents } from "./kernel-runtime-events/tedi-reads";
 import {
 	getRunArtifact,
 	listRunArtifacts,

@@ -2,7 +2,7 @@ import type { BaseContext } from "../../orpc";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import { reconcileHomeRunRowsFromChildStatus } from "../kernel/run-store-reconciliation";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
-import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events";
+import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
 import { listKernelRuntimeRuns } from "@tedix/db/queries/kernel-run-reads";
 import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import {

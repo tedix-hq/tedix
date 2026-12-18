@@ -1,6 +1,6 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
-import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events";
+import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { updateKernelRuntimeRunForOrg } from "@tedix/db/queries/kernel-run-updates";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";

@@ -173,7 +173,7 @@ export async function applyLedgerAction(
 
 		try {
 			await (
-				await import("@tedix/db/queries/kernel-runtime-events")
+				await import("@tedix/db/queries/kernel-runtime-events/writes")
 			).insertKernelRuntimeEventIfAbsent(context.db, {
 				// Deterministic id (insertKernelRuntimeEvent's shape with a fixed
 				// "reconciliation" discriminator): one event per reconciled run.

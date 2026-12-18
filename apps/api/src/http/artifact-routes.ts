@@ -130,7 +130,7 @@ export function registerArtifactRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 
 		const { coreDb } = await import("@tedix/db/core-store/scope");
 		const { getTediArtifactById } =
-			await import("@tedix/db/queries/kernel-runtime-events");
+			await import("@tedix/db/queries/kernel-runtime-events/artifact-reads");
 		const db = coreDb(c.env);
 		const { getTediById } = await import("@tedix/db/queries/tedi-reads");
 		const tedi = await getTediById(db, tediId);
@@ -227,7 +227,7 @@ export function registerArtifactRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 		if (!orgId) return c.text("No organization context", 403);
 
 		const { getTediArtifactById } =
-			await import("@tedix/db/queries/kernel-runtime-events");
+			await import("@tedix/db/queries/kernel-runtime-events/artifact-reads");
 		const artifact = await getTediArtifactById(db, {
 			organizationId: orgId,
 			tediId,

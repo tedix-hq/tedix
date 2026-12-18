@@ -25,7 +25,7 @@ import {
 	purgeKernelConversation,
 	recordKernelConversationMessage,
 } from "./kernel-conversations";
-import { countKernelConversationTitleGuardEvents } from "./kernel-runtime-events";
+import { countKernelConversationTitleGuardEvents } from "./kernel-runtime-events/reads";
 
 /**
  * The `origin` merge rule, against the strict D1 facade and DDL derived from

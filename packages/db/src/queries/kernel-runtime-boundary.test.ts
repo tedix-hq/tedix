@@ -17,12 +17,14 @@ import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import {
 	countTediRuntimeEvents,
+	listTediRuntimeEvents,
+} from "./kernel-runtime-events/tedi-reads";
+import {
 	insertKernelRuntimeEventIfAbsent,
 	KernelRuntimeEventConflictError,
-	listKernelRuntimeEvents,
-	listTediRuntimeEvents,
 	updateKernelRuntimeEventMetadata,
-} from "./kernel-runtime-events";
+} from "./kernel-runtime-events/writes";
+import { listKernelRuntimeEvents } from "./kernel-runtime-events/reads";
 import {
 	insertTediRuntimeEvent,
 	listTediRuntimeEventsForRouter,

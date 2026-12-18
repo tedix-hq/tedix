@@ -6,13 +6,15 @@ import { requireOrgId } from "../../org-scope";
  */
 
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
+import { getChatDispatchMappingByIdempotencyKey } from "@tedix/db/queries/chat-dispatch";
 import {
-	getChatDispatchMappingByIdempotencyKey,
 	listTediArtifacts,
-	listTediRuntimeEvents,
 	type TediArtifactRow,
+} from "@tedix/db/queries/kernel-runtime-events/artifact-reads";
+import {
+	listTediRuntimeEvents,
 	type TediRuntimeEventRow,
-} from "@tedix/db/queries/kernel-runtime-events";
+} from "@tedix/db/queries/kernel-runtime-events/tedi-reads";
 import type { BaseContext } from "../../orpc";
 import {
 	classifyDelegatedStop,

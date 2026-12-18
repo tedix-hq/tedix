@@ -1,5 +1,5 @@
 import type { AutomationEvent } from "@tedix/api-contract/schemas/automation-events";
-import { getChatDispatchMappingByIdempotencyKey } from "@tedix/db/queries/kernel-runtime-events";
+import { getChatDispatchMappingByIdempotencyKey } from "@tedix/db/queries/chat-dispatch";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { organizationModelEnv } from "../../services/unrouted-model-egress";

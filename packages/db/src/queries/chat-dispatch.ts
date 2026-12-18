@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
+import type { DbQueryClient } from "../query-client";
 import {
 	chatDispatchIdempotency as schemaChatDispatchIdempotency,
 	kernelRuntimeRuns as schemaKernelRuntimeRuns,
@@ -46,4 +47,17 @@ export async function findDirectKernelParentRun(
 		)
 		.limit(1);
 	return rows.find((row) => row.childRunId === input.childRunId) ?? null;
+}
+
+export async function getChatDispatchMappingByIdempotencyKey(
+	db: DbQueryClient,
+	idempotencyKey: string,
+) {
+	const chatDispatchIdempotency = coreTable(db, schemaChatDispatchIdempotency);
+	const [row] = await db
+		.select()
+		.from(chatDispatchIdempotency)
+		.where(eq(chatDispatchIdempotency.idempotencyKey, idempotencyKey))
+		.limit(1);
+	return row;
 }

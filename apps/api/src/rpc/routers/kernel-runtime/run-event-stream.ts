@@ -3,10 +3,8 @@ import {
 	JsonValueSchema,
 } from "@tedix/api-contract/schemas/common";
 import { HOME_RUN_EVENTS_PAGE_MAX } from "@tedix/api-contract/schemas/kernel-run-trace";
-import type {
-	KernelRuntimeEvent,
-	TediRuntimeEventRow,
-} from "@tedix/db/queries/kernel-runtime-events";
+import type { KernelRuntimeEvent } from "@tedix/db/schema/cognitive-runtime";
+import type { TediRuntimeEventRow } from "@tedix/db/queries/kernel-runtime-events/tedi-reads";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import type { RuntimeStreamReadOutput } from "@tedix/api-contract/schemas/runtime-submissions";
 import { readOptionalHomePlanFromRun } from "../kernel/home-plan";

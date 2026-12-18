@@ -1,5 +1,5 @@
 import type { DbClient } from "@tedix/db/client";
-import type { KernelRuntimeEvent } from "@tedix/db/queries/kernel-runtime-events";
+import type { KernelRuntimeEvent } from "@tedix/db/schema/cognitive-runtime";
 import { listWithdrawnSteeringMessageIds } from "@tedix/db/queries/kernel-runtime-steering";
 
 /** Keep the immutable ingress for audit, but never replay withdrawn user input. */

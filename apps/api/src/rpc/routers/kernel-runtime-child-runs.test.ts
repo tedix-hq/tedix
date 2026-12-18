@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import * as eventQueries from "@tedix/db/queries/kernel-runtime-events";
+import * as chatDispatchQueries from "@tedix/db/queries/chat-dispatch";
 import {
 	augmentTreeWithFanoutChildren,
 	buildFanoutChildNodes,
@@ -561,7 +561,7 @@ describe("readSingleChildRunSummary", () => {
 			runId: CHILD_RUN_ID,
 		};
 		const mapping = vi
-			.spyOn(eventQueries, "getChatDispatchMappingByIdempotencyKey")
+			.spyOn(chatDispatchQueries, "getChatDispatchMappingByIdempotencyKey")
 			.mockRejectedValue(
 				new Error(
 					"D1_ERROR: Failed to parse body as JSON, got: Error: Network connection lost.",

@@ -11,7 +11,7 @@ import {
 } from "../kernel/child-run-tree";
 import { summarizeChildRuntimeEvents } from "../kernel/child-run-events";
 import type { HomeChildRunEvidence } from "@tedix/api-contract/schemas/kernel-child-runs";
-import { listHomeRunFinishedEvents } from "@tedix/db/queries/kernel-runtime-events";
+import { listHomeRunFinishedEvents } from "@tedix/db/queries/kernel-runtime-events/home-run-finished";
 import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import {
 	findKernelRuntimeRunByChild,

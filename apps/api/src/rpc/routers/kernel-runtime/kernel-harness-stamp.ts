@@ -1,10 +1,8 @@
 import type { BaseContext } from "../../orpc";
 import type { HarnessSubjectVersion } from "@tedix/api-contract/schemas/harness-version";
 import { KERNEL_RUNTIME_BACKEND } from "../kernel/kernel-event-rows";
-import {
-	listKernelRuntimeEvents,
-	updateKernelRuntimeEventMetadata,
-} from "@tedix/db/queries/kernel-runtime-events";
+import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
+import { updateKernelRuntimeEventMetadata } from "@tedix/db/queries/kernel-runtime-events/writes";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { updateKernelRuntimeRunForOrg } from "@tedix/db/queries/kernel-run-updates";
 import type { KernelTurnWorkResult } from "../kernel/turn-work";

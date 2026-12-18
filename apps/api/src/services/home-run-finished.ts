@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { hasPermission } from "@tedix/auth/rbac";
-import { listHomeRunFinishedEvents } from "@tedix/db/queries/kernel-runtime-events";
+import { listHomeRunFinishedEvents } from "@tedix/db/queries/kernel-runtime-events/home-run-finished";
 import { resolveOwnerHostSession } from "@tedix/db/queries/external-agent-identity/owner-host-sessions";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { resolveKernelConversationAccess } from "../kernel/conversation-access";

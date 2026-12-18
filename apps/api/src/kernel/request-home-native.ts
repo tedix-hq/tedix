@@ -2,7 +2,7 @@ import type { KernelRequestPolicy } from "@tedix/api-contract/schemas/kernel-req
 import type { KernelRequestRow } from "@tedix/db/schema/kernel-requests";
 import { type KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
-import { findKernelRunAssistantReply } from "@tedix/db/queries/kernel-runtime-events";
+import { findKernelRunAssistantReply } from "@tedix/db/queries/kernel-runtime-events/reads";
 import {
 	listSubmissionsByRun,
 	listAttemptsBySubmission,

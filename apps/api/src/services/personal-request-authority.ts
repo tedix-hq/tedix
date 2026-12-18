@@ -17,7 +17,7 @@ import { getConnectionInstance } from "@tedix/db/queries/connection-instances";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { fetchConnectionToken } from "@tedix/auth/connections";
 import { fetchConnectionTokenByScopes } from "@tedix/auth/connection-token-scopes";
-import { insertKernelRuntimeEventIfAbsent } from "@tedix/db/queries/kernel-runtime-events";
+import { insertKernelRuntimeEventIfAbsent } from "@tedix/db/queries/kernel-runtime-events/writes";
 import { insertTediRuntimeEvent } from "@tedix/db/queries/tedi-runtime-events";
 import { getDescopeManagement } from "../lib/descope-management";
 import { fetchNamedConnection } from "../rpc/routers/connections/connection-candidates";

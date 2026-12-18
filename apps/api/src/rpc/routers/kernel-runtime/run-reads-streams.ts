@@ -1,6 +1,6 @@
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { ApprovalRequestIdSchema } from "@tedix/api-contract/schemas/approval-request-id";
-import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events";
+import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events/reads";
 import type { Tedi } from "@tedix/db/schema/tedis";
 import {
 	deterministicUuidFromKeyedDigest,
