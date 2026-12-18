@@ -94,6 +94,7 @@ function sessionJwt(subject: string, tenant?: string): string {
 	return `header.${payload}.signature`;
 }
 
+import { ConsentRequestSummary } from "./consent-request-summary";
 import { INBOUND_CONSENT_AUTHORIZE_INTERACTION } from "./grouped-consent-screen";
 import { InboundConsentPage } from "./inbound-consent-page";
 
@@ -196,6 +197,29 @@ afterEach(() => {
 	act(() => root.unmount());
 	container.remove();
 	window.history.replaceState({}, "", "/");
+});
+
+it("offers a permission check retry without an application ID", async () => {
+	const retryRoleCheck = vi.fn();
+	await act(async () => {
+		root.render(
+			<ConsentRequestSummary
+				clientId={null}
+				clientHost={null}
+				userEmail={undefined}
+				step="permissions"
+				headingRef={null}
+				platformRoleUnavailable
+				onRetryRoleCheck={retryRoleCheck}
+			/>,
+		);
+	});
+
+	expect(container.textContent).toContain(
+		"Your current account permissions could not be verified.",
+	);
+	await clickButton("Retry permission check");
+	expect(retryRoleCheck).toHaveBeenCalledOnce();
 });
 
 it("blocks approval when permission choices cannot be verified", async () => {

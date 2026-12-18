@@ -56,20 +56,6 @@ export function ConsentRequestSummary({
 							<Text role="body" tone="secondary" className="break-all">
 								Application ID: {clientId}
 							</Text>
-							{platformRoleUnavailable ? (
-								<>
-									<Text role="body" tone="secondary">
-										Your current account permissions could not be verified.
-									</Text>
-									<Button
-										variant="outline"
-										className="justify-self-start"
-										onClick={onRetryRoleCheck}
-									>
-										Retry permission check
-									</Button>
-								</>
-							) : null}
 						</PopoverContent>
 					</PopoverRoot>
 				) : null}
@@ -87,6 +73,20 @@ export function ConsentRequestSummary({
 				<Text role="body" tone="secondary" className="wrap-anywhere">
 					Signed in as {userEmail}
 				</Text>
+			) : null}
+			{platformRoleUnavailable ? (
+				<>
+					<Text role="body" tone="secondary">
+						Your current account permissions could not be verified.
+					</Text>
+					<Button
+						variant="outline"
+						className="justify-self-start"
+						onClick={onRetryRoleCheck}
+					>
+						Retry permission check
+					</Button>
+				</>
 			) : null}
 		</CardHeader>
 	);
