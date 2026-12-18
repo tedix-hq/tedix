@@ -5,7 +5,10 @@ import { createDbClient } from "../client";
 import { kernelRuntimeRuns } from "../schema/cognitive-runtime";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
-import { listPendingDelegationRuns } from "./kernel-run-reads";
+import {
+	listKernelRuntimeRuns,
+	listPendingDelegationRuns,
+} from "./kernel-run-reads";
 import { readLatestRunAwaitingDelegationApproval } from "./kernel-run-lookups";
 
 function fixture() {
@@ -33,6 +36,36 @@ function fixture() {
 	};
 	return { db, row, target };
 }
+
+it.each([
+	["created", ["a", "d", "c", "b"]],
+	["updated", ["b", "d", "c", "a"]],
+	["none", ["d", "c", "b", "a"]],
+] as const)(
+	"orders offset run pages by %s with a descending ID tie-breaker",
+	async (orderBy, expected) => {
+		const { db, row, target } = fixture();
+		await db
+			.insert(kernelRuntimeRuns)
+			.values([
+				row("a", { createdAt: "2026-10-21T18:05:00.000Z" }),
+				row("b", { updatedAt: "2026-10-21T18:05:00.000Z" }),
+				row("c"),
+				row("d"),
+			]);
+		const options = {
+			organizationId: target.organizationId,
+			orderBy,
+			limit: 2,
+		};
+		const [first, second] = await Promise.all([
+			listKernelRuntimeRuns(db, { ...options, offset: 0 }),
+			listKernelRuntimeRuns(db, { ...options, offset: 2 }),
+		]);
+		expect(first.map((run) => run.id)).toEqual(expected.slice(0, 2));
+		expect(second.map((run) => run.id)).toEqual(expected.slice(2));
+	},
+);
 
 const delegation = {
 	homeDelegation: {

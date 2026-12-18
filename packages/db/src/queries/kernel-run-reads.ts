@@ -117,18 +117,19 @@ export async function listKernelRuntimeRuns(
 		.select(kernelRunStoredColumns(db))
 		.from(kernelRuntimeRuns)
 		.where(and(...conditions));
-	const ordered =
-		input.orderBy === "none"
-			? base
-			: base.orderBy(
-					desc(
-						input.orderBy === "created"
-							? kernelRuntimeRuns.createdAt
-							: kernelRuntimeRuns.updatedAt,
-					),
-				);
-	const query = ordered.limit(input.limit);
-	return input.offset ? query.offset(input.offset) : query;
+	const idOrder = desc(kernelRuntimeRuns.id);
+	const { limit, offset, orderBy } = input;
+	if (orderBy === "none") {
+		return offset === undefined
+			? base.limit(limit)
+			: base.orderBy(idOrder).limit(limit).offset(offset);
+	}
+	const timestamp =
+		orderBy === "created"
+			? kernelRuntimeRuns.createdAt
+			: kernelRuntimeRuns.updatedAt;
+	const query = base.orderBy(desc(timestamp), idOrder).limit(limit);
+	return offset === undefined ? query : query.offset(offset);
 }
 
 /** Stable cursor: resolving a row must not skip the next pending row. */

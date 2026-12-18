@@ -31,7 +31,13 @@ describe("maintained rationale totals", () => {
 		expect(await total("empty")).toBe(0);
 		sqlite.exec(seed.replace("'existing'", "'new'"));
 		sqlite.exec(seed.replace("INSERT INTO", "INSERT OR IGNORE INTO"));
-		expect(await total("org-a")).toBe(2);
+		const [first, second] = await Promise.all([
+			listRationaleRecords(db, { orgId: "org-a", limit: 1 }),
+			listRationaleRecords(db, { orgId: "org-a", limit: 1, offset: 1 }),
+		]);
+		expect(first.total).toBe(2);
+		expect(first.data.map((row) => row.id)).toEqual(["new"]);
+		expect(second.data.map((row) => row.id)).toEqual(["existing"]);
 		expect(await total("org-a", "custom")).toBe(2);
 		expect(await total("org-a", "other")).toBe(0);
 		expect(() =>

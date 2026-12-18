@@ -114,7 +114,10 @@ export async function listApprovalRequests(
 		)
 		.from(tediApprovalRequests)
 		.where(whereClause)
-		.orderBy(desc(tediApprovalRequests.createdAt))
+		.orderBy(
+			desc(tediApprovalRequests.createdAt),
+			desc(tediApprovalRequests.id),
+		)
 		.limit(limit)
 		.offset(offset);
 

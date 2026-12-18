@@ -66,9 +66,11 @@ it("keeps another person's runtime approvals out of the personal Deck, even for 
 			offset: 2,
 		});
 		expect(first.total).toBe(4);
-		expect([...first.data, ...second.data].map((row) => row.id).sort()).toEqual(
-			["own", "own-home", "owner-approval", "shared"],
-		);
+		expect(first.data.map((row) => row.id)).toEqual([
+			"shared",
+			"owner-approval",
+		]);
+		expect(second.data.map((row) => row.id)).toEqual(["own-home", "own"]);
 		expect(
 			(
 				await listApprovalRequests(db, {

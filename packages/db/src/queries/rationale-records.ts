@@ -309,7 +309,10 @@ export async function listRationaleRecords(
 			.select()
 			.from(tediRationaleRecords)
 			.where(whereClause)
-			.orderBy(desc(tediRationaleRecords.createdAt))
+			.orderBy(
+				desc(tediRationaleRecords.createdAt),
+				desc(tediRationaleRecords.id),
+			)
 			.limit(limit)
 			.offset(offset),
 		// D1 triggers maintain the org count table; Postgres has none, so it counts.
