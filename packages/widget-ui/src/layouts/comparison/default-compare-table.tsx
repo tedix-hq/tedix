@@ -42,12 +42,7 @@ export function DefaultCompareTable<T extends LayoutItem>({
 			return <span className="font-medium text-success">Free</span>;
 		}
 		if (item.shipping?.cost != null) {
-			return (
-				<span>
-					{currency}
-					{item.shipping.cost.toFixed(2)}
-				</span>
-			);
+			return <span>{formatPrice(item.shipping.cost, currency, locale)}</span>;
 		}
 		return <span className="text-muted-foreground">—</span>;
 	};
@@ -95,8 +90,7 @@ export function DefaultCompareTable<T extends LayoutItem>({
 		if (item.savings?.amount) {
 			return (
 				<span className="font-medium text-destructive">
-					-{currency}
-					{item.savings.amount.toFixed(0)}
+					-{formatPrice(item.savings.amount, currency, locale)}
 				</span>
 			);
 		}
