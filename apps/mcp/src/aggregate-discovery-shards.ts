@@ -435,6 +435,7 @@ export async function loadDiscoveryShards(
 	hydrate: AggregateAppEntry[];
 	rebuild: AggregateAppEntry[];
 	refresh?: AggregateAppEntry;
+	mountReadCount: number;
 	tools: InternalAppTool[];
 	toolScopes: Record<string, string[]>;
 	degraded?: boolean;
@@ -469,6 +470,8 @@ export async function loadDiscoveryShards(
 	const shards: Array<(DiscoveryShard & { builtAt: number }) | null> =
 		reads.map(({ current, previous }) => current ?? previous);
 	const rebuild = sharded.filter((_, index) => reads[index]!.previous);
+	const currentCount = shards.length - missingCount;
+	const mountReadCount = currentCount + rebuild.length;
 	// A cold epoch can miss every shard. Release each full graph before
 	// loading the next instead of retaining all missing graphs in the root.
 	let degraded = false;
@@ -509,7 +512,8 @@ export async function loadDiscoveryShards(
 		JSON.stringify({
 			_cm: "aggregate",
 			event: missingCount ? "discovery_shard_partial" : "discovery_shard_hit",
-			shardCount: shards.length - missingCount,
+			shardCount: currentCount,
+			mountReadCount,
 			missingCount,
 			previousCount: rebuild.length,
 			rebuiltCount: hydrateShard ? missingCount : 0,
@@ -525,6 +529,7 @@ export async function loadDiscoveryShards(
 		],
 		rebuild,
 		...(refresh ? { refresh: refresh.entry } : {}),
+		mountReadCount,
 		tools,
 		degraded,
 		toolScopes: Object.assign({}, ...present.map((shard) => shard.toolScopes)),

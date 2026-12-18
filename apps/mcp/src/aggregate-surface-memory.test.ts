@@ -625,6 +625,7 @@ describe("aggregate snapshot memory", () => {
 			);
 			expect(shards?.rebuild).toEqual([mounts[0]]);
 			expect(shards?.hydrate).toEqual([mounts[1]]);
+			expect(shards?.mountReadCount).toBe(1);
 			expect(shards?.degraded).toBe(true);
 			expect(shards?.tools.length).toBeGreaterThan(0);
 			expect(

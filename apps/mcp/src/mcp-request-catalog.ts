@@ -341,7 +341,6 @@ export async function hydrateMcpRequestCatalog({
 					? discoveryMounts.length
 					: filteredAggregateApps.length,
 				namespaceCount: aggregateNamespaces?.size ?? null,
-				shardNamespaceCount: useDiscoveryIndex ? 0 : null,
 				activationCacheable: activation?.cacheable ?? null,
 				retainedToolRows: aggregateSurfaceRetainedRows(),
 			}),
@@ -499,8 +498,11 @@ export async function hydrateMcpRequestCatalog({
 							...aggregatedSurface.prompts,
 						],
 			};
+			const shardSources = shardDiscovery
+				? ` and ${shardDiscovery.mountReadCount} discovery shard mounts`
+				: "";
 			console.log(
-				`[MCP] Aggregated ${aggregatedSurface.tools.length} tools, ${aggregatedSurface.resources.length} resources, ${aggregatedSurface.resourceTemplates.length} resource templates from ${filteredAggregateApps.length} apps into ${resolvedApp.app.slug}`,
+				`[MCP] Aggregated ${aggregatedSurface.tools.length} tools, ${aggregatedSurface.resources.length} resources, ${aggregatedSurface.resourceTemplates.length} resource templates from ${hydratedAggregateApps.length} apps${shardSources} into ${resolvedApp.app.slug}`,
 			);
 		}
 	}
