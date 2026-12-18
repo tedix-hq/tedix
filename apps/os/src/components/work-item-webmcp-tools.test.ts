@@ -1,12 +1,14 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { buildWorkItemWebMcpTools } from "@/components/work-item-webmcp-tools";
+import { buildWorkWebMcpTools } from "@/components/work-webmcp-tools";
 import { osApi } from "@/lib/api";
 import { workItemDetailQueryOptions } from "@/lib/query-options/work";
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		workItems: {
+			list: vi.fn(),
 			getById: vi.fn(),
 			addComment: vi.fn(),
 			// Not called by the tools; present so the generated query-key
@@ -40,6 +42,22 @@ function tools() {
 
 afterEach(() => {
 	vi.clearAllMocks();
+});
+
+it("list_work_items sends the default limit when given NaN", async () => {
+	const list = vi.mocked(osApi.workItems.list);
+	list.mockResolvedValue({
+		data: [],
+		pagination: { limit: 25, offset: 0, total: 0, hasMore: false },
+	});
+	const { queryClient } = makeDeps();
+	const tool = buildWorkWebMcpTools({ queryClient }).find(
+		(tool) => tool.name === "list_work_items",
+	)!;
+
+	await tool.execute({ limit: NaN });
+
+	expect(list).toHaveBeenCalledWith({ limit: 25 });
 });
 
 describe("buildWorkItemWebMcpTools", () => {

@@ -169,14 +169,11 @@ export function buildWorkWebMcpTools(deps: WorkWebMcpDeps): WebMcpToolDef[] {
 		execute: async (args, executeOptions): Promise<WebMcpToolResult> => {
 			try {
 				const { api } = await loadRuntime();
-				const rawLimit =
-					typeof args["limit"] === "number"
-						? args["limit"]
+				const rawLimit = args["limit"];
+				const limit =
+					typeof rawLimit === "number" && Number.isFinite(rawLimit)
+						? Math.min(Math.max(Math.trunc(rawLimit), 1), MAX_LIST_LIMIT)
 						: DEFAULT_LIST_LIMIT;
-				const limit = Math.min(
-					Math.max(Math.trunc(rawLimit), 1),
-					MAX_LIST_LIMIT,
-				);
 				const input = {
 					limit,
 					...(optionalString(args["disposition"])
