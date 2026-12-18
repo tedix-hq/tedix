@@ -1,3 +1,5 @@
+import { createMcpServer } from "@tedix/mcp-shared/server";
+import { mountMcp } from "@tedix/mcp-shared/transport";
 import type { CmsSandbox as CmsSandbox } from "../sandbox";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { CMS_TEMPLATE_SLUGS, lockedFilesForTemplate } from "../template-policy";
@@ -13,6 +15,63 @@ import {
 } from "./template-sync";
 import type { SiteBuilderToolContext } from "./tools-shared";
 import { registerTemplateSyncTools } from "./tools-template-sync";
+
+it.each([
+	["theme_fleet_status", "orgs", { orgs: Array(101).fill("test-org") }],
+	["theme_fleet_status", "orgs.0", { orgs: ["a".repeat(101)] }],
+	[
+		"theme_resync_template",
+		"paths",
+		{ scope: "files", paths: Array(201).fill("astro.config.mjs") },
+	],
+	[
+		"theme_resync_template",
+		"paths.0",
+		{ scope: "files", paths: ["a".repeat(1025)] },
+	],
+])("rejects oversized %s input at %s", async (name, path, args) => {
+	const server = createMcpServer({ name: "template-sync-test", version: "1" });
+	registerTemplateSyncTools(server, {
+		orgSlug: "test-org",
+		isPlatformAdmin: true,
+	} as SiteBuilderToolContext);
+
+	const response = await mountMcp(
+		server,
+		new Request("https://test.local/mcp", {
+			method: "POST",
+			headers: {
+				Accept: "application/json, text/event-stream",
+				"Content-Type": "application/json",
+			},
+			body: JSON.stringify({
+				jsonrpc: "2.0",
+				id: 1,
+				method: "tools/call",
+				params: { name, arguments: args },
+			}),
+		}),
+	);
+	expect(response.status).toBe(200);
+	const body = await response.text();
+	const payload = response.headers
+		.get("Content-Type")
+		?.includes("text/event-stream")
+		? body
+				.split("\n")
+				.find((line) => line.startsWith("data:"))
+				?.slice(5)
+		: body;
+	expect(JSON.parse(payload ?? "null")).toMatchObject({
+		result: {
+			isError: true,
+			structuredContent: {
+				error: "input_validation_error",
+				issues: [{ path }],
+			},
+		},
+	});
+});
 
 function createSandbox(initial: Record<string, string> = {}): {
 	sandbox: CmsSandbox;

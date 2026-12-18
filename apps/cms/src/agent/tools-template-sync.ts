@@ -35,7 +35,8 @@ export function registerTemplateSyncTools(
 							"Default 'locked'. 'all' wipes editable files too — destructive. 'files' = per-path.",
 						),
 					paths: z
-						.array(z.string())
+						.array(z.string().max(1024))
+						.max(200)
 						.optional()
 						.describe(
 							"Required when scope='files'. Paths must exist in the bundled template snapshot.",
@@ -161,7 +162,8 @@ export function registerThemeFleetStatusTool(
 			inputSchema: schema(
 				z.object({
 					orgs: z
-						.array(z.string())
+						.array(z.string().max(100))
+						.max(100)
 						.optional()
 						.describe(
 							tenantOnly
