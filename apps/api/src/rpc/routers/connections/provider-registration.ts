@@ -163,10 +163,9 @@ export async function registerMcpOAuthClientForDescope(input: {
 			? "none"
 			: "client_secret_post";
 	const signal = AbortSignal.timeout(MCP_DCR_TIMEOUT_MS);
-	let response: Response;
 	let bodyText: string;
 	try {
-		({ response, bodyText } = await raceAbort(signal, async () => {
+		bodyText = await raceAbort(signal, async () => {
 			const res = await fetchFn(input.dcrUrl, {
 				method: "POST",
 				headers: {
@@ -189,8 +188,15 @@ export async function registerMcpOAuthClientForDescope(input: {
 					`Upstream MCP DCR registration redirected (${res.status}); redirects are not followed`,
 				);
 			}
-			return { response: res, bodyText: await readCappedText(res) };
-		}));
+			if (!res.ok) {
+				void res.body?.cancel().catch(() => undefined);
+				throw createError(
+					ErrorCodes.BAD_GATEWAY,
+					`Upstream MCP DCR registration failed (${res.status})`,
+				);
+			}
+			return readCappedText(res);
+		});
 	} catch (error) {
 		if (error instanceof ORPCError) throw error;
 		throw createError(
@@ -212,12 +218,6 @@ export async function registerMcpOAuthClientForDescope(input: {
 		}
 	} catch {
 		body = {};
-	}
-	if (!response.ok) {
-		throw createError(
-			ErrorCodes.BAD_GATEWAY,
-			`Upstream MCP DCR registration failed (${response.status}): ${bodyText.slice(0, 300) || "(no body)"}`,
-		);
 	}
 	const clientId = typeof body.client_id === "string" ? body.client_id : null;
 	const clientSecret =

@@ -45,6 +45,15 @@ describe("registerMcpOAuthClientForDescope upstream limits", () => {
 		expect(fetchFn).toHaveBeenCalledTimes(1);
 	});
 
+	it("reports the upstream failure status without exposing its body", async () => {
+		await expect(
+			register(async () => new Response("SECRET-DETAIL", { status: 400 })),
+		).rejects.toMatchObject({
+			code: "BAD_GATEWAY",
+			message: "Upstream MCP DCR registration failed (400)",
+		});
+	});
+
 	it("rejects a response body over the size cap", async () => {
 		const fetchFn = vi.fn(
 			async () => new Response("x".repeat(MCP_DCR_MAX_RESPONSE_BYTES + 1)),
