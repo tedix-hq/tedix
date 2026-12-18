@@ -123,16 +123,24 @@ export function MoveToFolderDialog({
 			: target || null;
 	const single = files.length === 1 ? files[0] : undefined;
 	const subject = single ? `“${single.title}”` : `${files.length} files`;
+	const action = single ? "move this file" : "move the selected files";
 	const move = useMutation({
-		mutationFn: async (path: string | null) =>
-			Promise.allSettled(
+		mutationFn: async (path: string | null) => {
+			const results = await Promise.allSettled(
 				files.map(({ outputId }) =>
 					osApi.osWorkspaces.outputs.setFolder({
 						outputId,
 						folderPath: path,
 					}),
 				),
-			),
+			);
+			const moved = files.filter(
+				(_, index) => results[index]?.status === "fulfilled",
+			);
+			const refusal = results.find((result) => result.status === "rejected");
+			if (refusal && !moved.length) throw refusal.reason;
+			return { moved, refusal };
+		},
 		onMutate: (path) => {
 			const ids = new Set(files.map((file) => file.outputId));
 			return patchWorkspaceOutputs(queryClient, workspaceId, (row) =>
@@ -142,26 +150,15 @@ export function MoveToFolderDialog({
 		onError: (_error, _path, undo) => undo?.(),
 		onSettled: () =>
 			queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() }),
-		onSuccess: async (results, path, undo) => {
-			const moved = files.filter(
-				(_, index) => results[index]?.status === "fulfilled",
-			);
-			const refusal = results.find((result) => result.status === "rejected");
-			// A partial refusal leaves the list to the refetch rather than
-			// guessing which rows the server kept.
-			if (refusal) undo();
+		onSuccess: ({ moved, refusal }, path, undo) => {
 			const where = path ? `“${path}”` : "the workspace root";
 			if (refusal) {
+				// A partial refusal leaves the list to the refetch rather than
+				// guessing which rows the server kept.
+				undo();
 				toast.error(
-					moved.length
-						? `Moved ${moved.length} of ${files.length} files to ${where}`
-						: `Could not move ${subject}`,
-					{
-						description: fileActionRefusal(
-							refusal.reason,
-							single ? "move this file" : "move the selected files",
-						),
-					},
+					`Moved ${moved.length} of ${files.length} files to ${where}`,
+					{ description: fileActionRefusal(refusal.reason, action) },
 				);
 			} else {
 				toast.message(`Moved ${subject} to ${where}`);
@@ -235,7 +232,7 @@ export function MoveToFolderDialog({
 				{move.isError ? (
 					<Alert variant="destructive">
 						<AlertDescription>
-							{fileActionRefusal(move.error, "move these files")}
+							{fileActionRefusal(move.error, action)}
 						</AlertDescription>
 					</Alert>
 				) : null}
