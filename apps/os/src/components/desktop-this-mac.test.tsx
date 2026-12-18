@@ -52,6 +52,64 @@ test("This Mac displays a failed recheck alongside the staged update action", ()
 	expect(html).toContain("The release feed could not be reached.");
 });
 
+test("This Mac saves the name on blur only when it changes", async () => {
+	const state = {
+		status: {
+			runners: [],
+			activeTasks: [],
+			activeRuns: 0,
+			servingIndex: 0,
+			machineName: "Build Mac",
+		},
+		setup: {
+			cli: { kind: "included", version: "1.0.0" },
+			app: { state: "out" },
+			steps: {},
+			repo: "",
+		},
+		app: { version: "1.0.0", update: { kind: "idle", text: "" } },
+	} as unknown as PanelState;
+	const set = vi.fn<DesktopShellApi["set"]>().mockResolvedValue(undefined);
+	const api = { set } as unknown as DesktopShellApi;
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	try {
+		act(() => root.render(<ThisMacBody api={api} state={state} />));
+		const name = host.querySelector<HTMLInputElement>(
+			'input[aria-label="Mac name"]',
+		)!;
+		const changeName = (value: string) =>
+			act(() => {
+				Object.getOwnPropertyDescriptor(
+					HTMLInputElement.prototype,
+					"value",
+				)!.set!.call(name, value);
+				name.dispatchEvent(new Event("input", { bubbles: true }));
+			});
+
+		act(() => name.focus());
+		await act(async () => name.blur());
+		expect(set).not.toHaveBeenCalled();
+
+		act(() => name.focus());
+		changeName("New name");
+		changeName("Build Mac");
+		await act(async () => name.blur());
+		expect(set).not.toHaveBeenCalled();
+
+		act(() => name.focus());
+		changeName("  Renamed Mac  ");
+		await act(async () => name.blur());
+		expect(set.mock.calls).toEqual([[0, "machineName", "Renamed Mac"]]);
+	} finally {
+		act(() => root.unmount());
+		host.remove();
+		vi.unstubAllGlobals();
+	}
+});
+
 test("Sessions shows a skeleton while loading and reports rejected capture changes", async () => {
 	const state = {
 		setup: {

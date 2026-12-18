@@ -421,12 +421,11 @@ export function ThisMacBody({
 							maxLength={100}
 							onBlur={() => {
 								setNameDraft(undefined);
+								const name = nameDraft?.trim();
+								if (name === undefined || name === status.machineName.trim())
+									return;
 								void api
-									.set(
-										serving,
-										"machineName",
-										(nameDraft ?? status.machineName).trim() || undefined,
-									)
+									.set(serving, "machineName", name || undefined)
 									.catch(() => {});
 							}}
 							onChange={(event) => setNameDraft(event.target.value)}
