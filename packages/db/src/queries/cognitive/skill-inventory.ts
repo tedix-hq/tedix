@@ -333,7 +333,11 @@ export async function listSkillPromotionCandidates(
 			.select()
 			.from(skillEntries)
 			.where(whereClause)
-			.orderBy(desc(skillEntries.successCount), desc(skillEntries.updatedAt))
+			.orderBy(
+				desc(skillEntries.successCount),
+				desc(skillEntries.updatedAt),
+				desc(skillEntries.id),
+			)
 			.limit(Math.min(options?.limit ?? 50, 200))
 			.offset(options?.offset ?? 0),
 		db.$count(skillEntries, whereClause),

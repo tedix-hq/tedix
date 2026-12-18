@@ -131,7 +131,11 @@ export async function listObjectives(
 		.select(columns)
 		.from(tediObjectives)
 		.where(whereClause)
-		.orderBy(tediObjectives.priority, desc(tediObjectives.createdAt))
+		.orderBy(
+			tediObjectives.priority,
+			desc(tediObjectives.createdAt),
+			tediObjectives.id,
+		)
 		.limit(limit)
 		.offset(offset);
 
