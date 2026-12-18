@@ -44,10 +44,25 @@ export function enqueueMcpAuditEvent(
 				),
 			);
 		// Use gateway identity: a batch can contain several callers.
-		await getApiClient({
-			serviceFetch: service,
-			orgId: organizationId,
-		}).audit.createTelemetryBatch({ organizationId, events });
+		try {
+			await getApiClient({
+				serviceFetch: service,
+				orgId: organizationId,
+			}).audit.createTelemetryBatch(
+				{ organizationId, events },
+				{ signal: AbortSignal.timeout(10_000) },
+			);
+		} catch {
+			writeDiagnostic(() =>
+				console.warn(
+					JSON.stringify({
+						event: "mcp.audit.batch_failed",
+						organizationId,
+						eventCount: events.length,
+					}),
+				),
+			);
+		}
 	});
 	organizations.set(organizationId, { events, flushed, dropped: 0 });
 	return flushed;
