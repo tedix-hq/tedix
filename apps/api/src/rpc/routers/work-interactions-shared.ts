@@ -12,6 +12,7 @@ import type { DecisionCardPresentation } from "@tedix/api-contract/schemas/decis
 import { workInteractionsContract } from "@tedix/api-contract/contracts/work-interactions";
 import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import { listWorkInteractionResponses } from "@tedix/db/queries/work-items/interaction-responses";
+import type * as z from "zod";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { AUTHZ, withAuthorization } from "../orpc-authorization";
 import { withAuth } from "../orpc-forwarded-identity";
@@ -254,4 +255,21 @@ export function storedGate(
 ): AgentReplyDeliveryGateResult | null {
 	const parsed = AgentReplyDeliveryGateResultSchema.safeParse(value);
 	return parsed.success ? parsed.data : null;
+}
+
+export function validInboxRow<T>(
+	schema: z.ZodType<T>,
+	row: unknown,
+	interactionId: string,
+): T[] {
+	const parsed = schema.safeParse(row);
+	if (parsed.success) return [parsed.data];
+	console.warn("Skipped invalid Work interaction inbox row", {
+		interactionId,
+		issues: parsed.error.issues.slice(0, 10).map(({ path, code }) => ({
+			path: path.map(String).join("."),
+			code,
+		})),
+	});
+	return [];
 }

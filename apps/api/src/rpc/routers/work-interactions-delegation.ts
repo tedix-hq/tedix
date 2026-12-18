@@ -28,7 +28,7 @@ import {
 	requestOutput,
 } from "./work-interactions-shared";
 import { saveInteractionResponse } from "./work-interaction-respond";
-import { readInteractionInbox } from "./work-interactions-inbox";
+import { readInteractionInbox } from "./work-interactions-inbox-projection";
 
 export const delegateProcedure = writeOs.delegate.handler(
 	async ({ input, context }) => {

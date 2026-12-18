@@ -84,7 +84,7 @@ export const waitProcedure = readerOs.wait.handler(
 							const [{ getProcedure }, { listUndeliveredProcedure }] =
 								await Promise.all([
 									import("../work-interactions"),
-									import("../work-interactions-inbox"),
+									import("../work-interactions-delivery"),
 								]);
 							const detail = await call(
 								getProcedure,

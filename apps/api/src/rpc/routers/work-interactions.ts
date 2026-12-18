@@ -46,12 +46,16 @@ import {
 import {
 	listInboxProcedure,
 	listCliInboxProjectionProcedure,
+} from "./work-interactions-inbox";
+import {
 	listOutboxProcedure,
 	listAuditProcedure,
+} from "./work-interactions-outbox";
+import {
 	listUndeliveredProcedure,
 	ackDeliveryProcedure,
 	recordDraftDeliveryProcedure,
-} from "./work-interactions-inbox";
+} from "./work-interactions-delivery";
 import {
 	refreshDecisionSourcesProcedure,
 	cardHistoryProcedure,
