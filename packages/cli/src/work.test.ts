@@ -1,7 +1,13 @@
 import cliNativeEndpoints from "@tedix/api-contract/assets/cli-native-endpoints.v1.json";
 import { WorkAttemptSchema } from "@tedix/api-contract/schemas/work-attempts";
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readDelegations, recordDelegation } from "./delegation-ledger";
@@ -546,6 +552,45 @@ test("work delegate --done avoids losing the originating lead to a partial looku
 		"work.add_work_item_comment",
 		"work.complete_work_item",
 	]);
+});
+
+test("recording a delegation again with different ID casing refreshes one entry", () => {
+	const session = "case-insensitive-ledger";
+	const entry = {
+		id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+		title: "Delegated work",
+		via: "session" as const,
+		workspace: "test",
+		createdAt: "2026-10-07T12:00:00Z",
+	};
+	const updated = {
+		...entry,
+		id: entry.id.toUpperCase(),
+		title: "Updated work",
+	};
+	recordDelegation(process.env, session, entry);
+	recordDelegation(process.env, session, updated);
+
+	expect(readDelegations(process.env, session)).toEqual([updated]);
+});
+
+test("a failed delegation ledger rename removes its temporary file", () => {
+	const session = "failed-ledger-rename";
+	const directory = mkdtempSync(join(testConfigDir, "rename-"));
+	const ledgerDir = join(directory, "delegations");
+	const filename = `${session}.json`;
+	mkdirSync(join(ledgerDir, filename), { recursive: true });
+
+	expect(() =>
+		recordDelegation({ TEDIX_CONFIG_DIR: directory }, session, {
+			id: ITEM,
+			title: "Delegated work",
+			via: "session",
+			workspace: "test",
+			createdAt: "2026-10-07T12:00:00Z",
+		}),
+	).toThrow(/rename/);
+	expect(readdirSync(ledgerDir)).toEqual([filename]);
 });
 
 test.each(["completed", "cancelled"])(

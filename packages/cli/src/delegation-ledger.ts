@@ -5,7 +5,13 @@
  * name that session's open delegations without a board-wide search. One small
  * JSON file per session under `~/.tedix/delegations/`; no credentials.
  */
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -96,7 +102,16 @@ function write(
 		`${JSON.stringify(entries.slice(0, MAX_ENTRIES), null, 2)}\n`,
 		{ mode: 0o600 },
 	);
-	renameSync(temporary, path);
+	try {
+		renameSync(temporary, path);
+	} catch (error) {
+		try {
+			rmSync(temporary, { force: true });
+		} catch {
+			// Keep the original rename error if cleanup also fails.
+		}
+		throw error;
+	}
 }
 
 /** Add or refresh one delegation at the front of the session's list. */
@@ -108,9 +123,10 @@ export function recordDelegation(
 	const key = delegationKey(session);
 	if (!key)
 		throw new Error(`cannot record a delegation for session ${session}`);
+	const id = entry.id.toLowerCase();
 	write(env, key, [
 		entry,
-		...readDelegations(env, session).filter((e) => e.id !== entry.id),
+		...readDelegations(env, session).filter((e) => e.id.toLowerCase() !== id),
 	]);
 }
 
