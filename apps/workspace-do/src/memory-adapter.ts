@@ -15,13 +15,14 @@ import type {
 	MemoryRevision,
 	MemoryWriteInput,
 } from "@tedix/agent-governance/types";
+import type { MemoryPolicy } from "@tedix/api-contract/schemas/memory-policy";
 import {
-	CURATED_MEMORY_LIMIT,
 	CURATED_MEMORY_PREFIX,
+	CURATED_TOPIC_CEILING,
 	curatedValue,
 	DAY_MS,
+	excludedByPolicy,
 	isCuratedActive,
-	MEMORY_DIGEST_DAYS,
 } from "./workspace-memory-policy";
 import type { WorkspaceStorage } from "./runtime";
 import { linkWorkspaceMemoryChangeRecord } from "@tedix/db/queries/durable-sqlite/workspace-memory";
@@ -149,7 +150,8 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 	writeFirstProposal(input: Omit<MemoryWriteInput, "review">) {
 		return this.append(
 			{ ...input, review: "pending" },
-			(head) => head === 0 && this.memoryMode() === "manual",
+			// Automatic mode also proposes when memory policy requires review.
+			(head) => head === 0 && this.memoryMode() !== "off",
 		);
 	}
 
@@ -168,16 +170,39 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 				SELECT 1 FROM workspace_memory_revisions AS newer
 				WHERE newer.key = candidate.key AND newer.revision > candidate.revision
 			)
-			LIMIT ${CURATED_MEMORY_LIMIT}`)
+			LIMIT ${CURATED_TOPIC_CEILING}`)
 			.map((row) => JSON.parse(row.record));
 	}
 
-	curatedRecall(ownerId: string): MemoryEntry[] {
+	/** In recall: saved, unexpired and not held back by a policy exclusion. */
+	curatedInRecall(
+		revision: MemoryRevision,
+		policy: Pick<MemoryPolicy, "extraExclusions">,
+		now?: string,
+	) {
+		const { topic, lesson } = curatedValue(revision);
+		return (
+			isCuratedActive(revision, now) &&
+			!excludedByPolicy(`${topic}\n${lesson}`, policy)
+		);
+	}
+
+	/** Lessons in recall now, which `activeNoteLimit` bounds. */
+	activeCuratedCount(policy: Pick<MemoryPolicy, "extraExclusions">) {
+		return this.curatedHeads().filter((revision) =>
+			this.curatedInRecall(revision, policy),
+		).length;
+	}
+
+	curatedRecall(
+		ownerId: string,
+		policy: Pick<MemoryPolicy, "extraExclusions">,
+	): MemoryEntry[] {
 		return this.curatedHeads()
 			.filter(
 				(revision) =>
 					curatedValue(revision).ownerId === ownerId &&
-					isCuratedActive(revision),
+					this.curatedInRecall(revision, policy),
 			)
 			.map((revision) => ({
 				key: revision.key,
@@ -189,6 +214,7 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 	curatedHistory(
 		ownerId: string,
 		scope: { since: string; until: string } | { source: string },
+		limit = 40,
 	): MemoryRevision[] {
 		const date = "json_extract(record, '$.writtenAt')";
 		const clauses =
@@ -205,9 +231,10 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 			.exec<RevisionRow>(
 				`SELECT record FROM workspace_memory_revisions
 			WHERE key GLOB '${CURATED_KEYS}' AND json_extract(record, '$.value.ownerId') = ? AND ${clauses.sql}
-			ORDER BY ${date} DESC, revision DESC LIMIT 40`,
+			ORDER BY ${date} DESC, revision DESC LIMIT ?`,
 				ownerId,
 				...clauses.args,
+				limit,
 			)
 			.map((row) => JSON.parse(row.record));
 	}
@@ -256,7 +283,11 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 			.map((row) => JSON.parse(row.record));
 	}
 
-	async brief(ownerId?: string): Promise<WorkspaceBrief> {
+	async brief(owner?: {
+		id: string;
+		policy: MemoryPolicy;
+	}): Promise<WorkspaceBrief> {
+		const ownerId = owner?.id;
 		const [counts] = this.storage.exec<{ approvedKeys: number }>(
 			`SELECT COUNT(DISTINCT key) AS approvedKeys FROM workspace_memory_revisions
 			WHERE review = 'approved' AND key NOT GLOB '${CURATED_KEYS}'`,
@@ -288,7 +319,7 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 		const approved = (await this.read(AREA_BRIEF_KEY))?.approved;
 		const now = new Date();
 		const since = new Date(
-			now.getTime() - MEMORY_DIGEST_DAYS * DAY_MS,
+			now.getTime() - (owner?.policy.digestDays ?? 0) * DAY_MS,
 		).toISOString();
 		const heads = ownerId
 			? this.curatedHeads().filter(
@@ -297,7 +328,11 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 			: [];
 		const activeIds = new Set(
 			heads
-				.filter((revision) => isCuratedActive(revision, now.toISOString()))
+				.filter(
+					(revision) =>
+						owner &&
+						this.curatedInRecall(revision, owner.policy, now.toISOString()),
+				)
 				.map((revision) => revision.revisionId),
 		);
 		const describe = (revision: MemoryRevision): WorkspaceMemoryChange => {
@@ -315,17 +350,23 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 				expiresAt,
 				head,
 				active,
+				heldBack:
+					head && !active && isCuratedActive(revision, now.toISOString()),
 				author: revision.provenance.actor.id,
 				revisionId: revision.revisionId,
 				writtenAt: revision.writtenAt,
 			};
 		};
 		const current = heads.map(describe);
-		const history = ownerId
-			? this.curatedHistory(ownerId, {
-					since,
-					until: new Date(now.getTime() + 1).toISOString(),
-				}).map(describe)
+		const history = owner
+			? this.curatedHistory(
+					owner.id,
+					{
+						since,
+						until: new Date(now.getTime() + 1).toISOString(),
+					},
+					owner.policy.digestLimit,
+				).map(describe)
 			: [];
 		const expired = current
 			.filter(
@@ -337,7 +378,9 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 			.map((entry) => ({
 				...entry,
 				writtenAt: entry.expiresAt,
-				reason: "Expired after 90 days.",
+				reason: `Expired after ${Math.round(
+					(Date.parse(entry.expiresAt) - Date.parse(entry.writtenAt)) / DAY_MS,
+				)} days.`,
 			}));
 		return {
 			approvedBrief: approved ? project(approved) : null,
@@ -346,8 +389,10 @@ export class SqlMemoryAdapter implements MemoryAdapter {
 			canManageMemory: Boolean(ownerId),
 			memoryDigest: [...history, ...expired]
 				.sort((a, b) => b.writtenAt.localeCompare(a.writtenAt))
-				.slice(0, 40),
+				.slice(0, owner?.policy.digestLimit ?? 0),
 			memoryLessons: current,
+			memoryPolicy: owner?.policy ?? null,
+			activeLessonCount: activeIds.size,
 			pendingCount: pending[0]?.total ?? 0,
 			pending: pending.map((row) => project(JSON.parse(row.record))),
 		};

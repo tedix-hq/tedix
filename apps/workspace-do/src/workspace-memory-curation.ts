@@ -1,4 +1,5 @@
 import { AREA_LESSON_PREFIX } from "@tedix/api-contract/schemas/memory-revision";
+import type { MemoryPolicy } from "@tedix/api-contract/schemas/memory-policy";
 import type {
 	MemoryProvenance,
 	MemoryRevision,
@@ -8,22 +9,28 @@ import { coreQueryDb } from "@tedix/db/core-store/scope";
 import type { AgentRunRef, WorkspaceEnv, WorkspaceScope } from "./env";
 import type { SqlMemoryAdapter } from "./memory-adapter";
 import {
-	CURATED_MEMORY_LIMIT,
+	CURATED_TOPIC_CEILING,
 	type CuratedMemoryValue,
 	type MemoryChatRequest,
 	curatedMemoryKey,
 	curatedValue,
 	DAY_MS,
+	excludedByPolicy,
 	isCuratedActive,
 	lessonSignature,
 	matchesMemoryScope,
 	newExpiry,
 	parseLesson,
+	readWorkspaceMemoryPolicy,
 	resultSupportsLesson,
 	safeLesson,
+	splitLesson,
+	wordingOverlap,
 } from "./workspace-memory-policy";
 
 type Lesson = NonNullable<ReturnType<typeof parseLesson>>;
+/** Word overlap at which `similar_wording` treats two lessons as one. */
+const SIMILAR_WORDING = 0.8;
 type OwnerCheck = (scope: WorkspaceScope, userId: string) => Promise<boolean>;
 
 const HELP = [
@@ -68,6 +75,52 @@ export function createWorkspaceMemoryCuration(
 	env: WorkspaceEnv,
 	onlyOpenableBy: OwnerCheck,
 ) {
+	function duplicates(
+		ownerId: string,
+		key: string,
+		candidate: Lesson,
+		policy: MemoryPolicy,
+	) {
+		const signature = lessonSignature(candidate.lesson);
+		const curated = memory
+			.curatedHeads()
+			.filter((head) => curatedValue(head).ownerId === ownerId);
+		return [...curated, ...memory.recentReviewedLessons()].some((prior) => {
+			const text = valueLesson(prior);
+			const split = splitLesson(text);
+			if (split && curatedMemoryKey(split.topic) === key) return true;
+			if (policy.dedupStrategy === "topic") return false;
+			const lesson = split?.lesson ?? text;
+			return (
+				lessonSignature(lesson) === signature ||
+				(policy.dedupStrategy === "similar_wording" &&
+					wordingOverlap(lesson, candidate.lesson) >= SIMILAR_WORDING)
+			);
+		});
+	}
+
+	/** The owner's lesson this candidate repeats, when policy lets it be renewed now. */
+	function renewable(
+		ownerId: string,
+		key: string,
+		candidate: Lesson,
+		policy: MemoryPolicy,
+	) {
+		if (!policy.consolidationDays) return;
+		const head = memory.curatedHeads().find((entry) => entry.key === key);
+		if (
+			!head ||
+			curatedValue(head).ownerId !== ownerId ||
+			!memory.curatedInRecall(head, policy) ||
+			lessonSignature(curatedValue(head).lesson ?? "") !==
+				lessonSignature(candidate.lesson) ||
+			Date.parse(head.writtenAt) >
+				Date.now() - policy.consolidationDays * DAY_MS
+		)
+			return;
+		return head;
+	}
+
 	async function saveNew(
 		ownerId: string,
 		candidate: Lesson,
@@ -75,45 +128,45 @@ export function createWorkspaceMemoryCuration(
 		reason: string,
 		origin: MemoryProvenance,
 		stillRunning: () => boolean,
+		policy: MemoryPolicy,
 	) {
 		const key = curatedMemoryKey(candidate.topic);
-		const signature = lessonSignature(candidate.lesson);
+		const repeated = renewable(ownerId, key, candidate, policy);
+		if (repeated)
+			return memory.appendCurated(
+				{
+					key,
+					value: {
+						...curatedValue(repeated),
+						sourceId,
+						reason: `${reason} Confirmed again, so its retention was renewed.`,
+						expiresAt: newExpiry(policy),
+					},
+					provenance: origin,
+				},
+				(revision) =>
+					revision === repeated.revision &&
+					stillRunning() &&
+					memory.memoryMode() === "automatic" &&
+					!memory.hasCuratedSource(ownerId, sourceId),
+			);
 		const value: CuratedMemoryValue = {
 			...candidate,
 			ownerId,
 			sourceId,
 			reason,
-			expiresAt: newExpiry(),
+			expiresAt: newExpiry(policy),
 		};
 		return memory.appendCurated(
 			{ key, value, provenance: origin },
-			(revision) => {
-				if (
-					revision !== 0 ||
-					!stillRunning() ||
-					memory.memoryMode() !== "automatic"
-				)
-					return false;
-				const heads = memory.curatedHeads();
-				if (
-					heads.length >= CURATED_MEMORY_LIMIT ||
-					memory.hasCuratedSource(ownerId, sourceId)
-				)
-					return false;
-				const curated = heads.filter(
-					(head) => curatedValue(head).ownerId === ownerId,
-				);
-				return ![...curated, ...memory.recentReviewedLessons()].some(
-					(prior) => {
-						const text = valueLesson(prior);
-						const topic = parseLesson(text)?.topic;
-						return (
-							(topic && curatedMemoryKey(topic) === key) ||
-							lessonSignature(parseLesson(text)?.lesson ?? text) === signature
-						);
-					},
-				);
-			},
+			(revision) =>
+				revision === 0 &&
+				stillRunning() &&
+				memory.memoryMode() === "automatic" &&
+				memory.curatedHeads().length < CURATED_TOPIC_CEILING &&
+				memory.activeCuratedCount(policy) < policy.activeNoteLimit &&
+				!memory.hasCuratedSource(ownerId, sourceId) &&
+				!duplicates(ownerId, key, candidate, policy),
 		);
 	}
 
@@ -125,6 +178,7 @@ export function createWorkspaceMemoryCuration(
 		report: AgentRunRef;
 		suggestion: string;
 		stillRunning: () => boolean;
+		tediId?: string;
 	}) {
 		const {
 			scope,
@@ -139,7 +193,10 @@ export function createWorkspaceMemoryCuration(
 		const origin = provenance(scope, agentId, turnId, true);
 		const mode = memory.memoryMode();
 		if (mode === "off") return;
-		if (mode === "manual") {
+		const policy = await readWorkspaceMemoryPolicy(env, scope, input.tediId);
+		if (!policy.learnFromRunReports || excludedByPolicy(suggestion, policy))
+			return;
+		if (mode === "manual" || policy.reviewRunReports) {
 			await memory.writeFirstProposal({
 				key: `${AREA_LESSON_PREFIX}${report.workItemId}.${report.lessonAttemptId}`,
 				value: { lesson: suggestion, workItemId: report.workItemId },
@@ -147,7 +204,7 @@ export function createWorkspaceMemoryCuration(
 			});
 			return;
 		}
-		const candidate = parseLesson(suggestion);
+		const candidate = parseLesson(suggestion, policy);
 		if (!candidate) return;
 		const attempt = await getRecordedWorkItemAttempt(coreQueryDb(env), {
 			orgId: scope.organizationId,
@@ -158,7 +215,7 @@ export function createWorkspaceMemoryCuration(
 			attempt?.runtimeState !== "finished" ||
 			attempt.outcome !== "succeeded" ||
 			!resultSupportsLesson(
-				attempt.summary?.slice(0, 4_000) ?? "",
+				attempt.summary?.slice(0, policy.resultExcerptChars) ?? "",
 				candidate.lesson,
 			) ||
 			!(await onlyOpenableBy(scope, ownerId))
@@ -171,6 +228,7 @@ export function createWorkspaceMemoryCuration(
 			`Supported by completed Work ${report.workItemId}.`,
 			origin,
 			stillRunning,
+			policy,
 		);
 	}
 
@@ -202,6 +260,7 @@ export function createWorkspaceMemoryCuration(
 		request: Extract<MemoryChatRequest, { revisionId: string }>,
 		origin: MemoryProvenance,
 		stillRunning: () => boolean,
+		policy: MemoryPolicy,
 	) {
 		const revision = memory.curatedRevision(ownerId, request.revisionId);
 		if (!revision || !matchesMemoryScope(revision, request.scope))
@@ -235,7 +294,7 @@ export function createWorkspaceMemoryCuration(
 						: null;
 		if (action === "restore" && lesson === null)
 			return "This revision has no lesson to restore.";
-		if (lesson !== null && !safeLesson(lesson))
+		if (lesson !== null && !safeLesson(lesson, policy))
 			return "That text cannot be saved as a durable workspace lesson.";
 		if (action === "correct" && prior.lesson === null)
 			return "Restore the retired lesson before correcting it.";
@@ -252,18 +311,23 @@ export function createWorkspaceMemoryCuration(
 					lesson,
 					reason,
 					sourceId: turnId,
-					expiresAt: newExpiry(),
+					expiresAt: newExpiry(policy),
 				},
 				provenance: origin,
 			},
 			(head) =>
 				stillRunning() &&
 				head === current.revision &&
-				(action !== "correct" || memory.memoryMode() !== "off"),
+				(action !== "correct" || memory.memoryMode() !== "off") &&
+				(action !== "restore" ||
+					memory.activeCuratedCount(policy) < policy.activeNoteLimit),
 			revision.revisionId,
 		);
 		if (!saved)
-			return "The revision changed, or workspace learning is off. No change was made.";
+			return action === "restore" &&
+				memory.activeCuratedCount(policy) >= policy.activeNoteLimit
+				? `Workspace memory already holds its limit of ${policy.activeNoteLimit} lessons. Undo one before restoring another.`
+				: "The revision changed, or workspace learning is off. No change was made.";
 		return `${reason} ${lesson ?? "This lesson is out of recall."} Revision ${saved.revisionId}.`;
 	}
 
@@ -273,6 +337,7 @@ export function createWorkspaceMemoryCuration(
 		turnId: string,
 		request: MemoryChatRequest,
 		stillRunning: () => boolean,
+		tediId?: string,
 	) {
 		if (!(await onlyOpenableBy(scope, ownerId)))
 			return "Only the owner can manage memory in a workspace that only they can open.";
@@ -280,13 +345,19 @@ export function createWorkspaceMemoryCuration(
 		if (request.action === "help") return HELP;
 		if (request.action === "inspect") return inspect(ownerId, request.scope);
 		const origin = provenance(scope, ownerId, turnId, false);
+		const policy = await readWorkspaceMemoryPolicy(env, scope, tediId);
 		if (request.action !== "remember")
-			return revise(ownerId, turnId, request, origin, stillRunning);
-		const candidate = parseLesson(request.text);
-		if (!candidate) return HELP;
+			return revise(ownerId, turnId, request, origin, stillRunning, policy);
+		if (!policy.learnFromOwnerChat)
+			return "This workspace's memory policy does not save decisions from chat.";
+		const candidate = parseLesson(request.text, policy);
+		if (!candidate)
+			return splitLesson(request.text)
+				? `That lesson cannot be saved. Keep it between ${policy.minLessonChars} and ${policy.maxLessonChars} characters, without personal details, temporary status or words this workspace's memory policy excludes.`
+				: HELP;
 		const mode = memory.memoryMode();
 		if (mode === "off") return "Workspace memory learning is off.";
-		if (mode === "manual") {
+		if (mode === "manual" || policy.reviewOwnerChat) {
 			const pending = await memory.writeFirstProposal({
 				key: `${AREA_LESSON_PREFIX}chat.${turnId}`,
 				value: { lesson: request.text },
@@ -303,9 +374,12 @@ export function createWorkspaceMemoryCuration(
 			"Explicit decision or preference from the workspace owner.",
 			origin,
 			stillRunning,
+			policy,
 		);
-		return saved
-			? `Saved to workspace memory. Source ${turnId}. Revision ${saved.revisionId}.`
+		if (saved)
+			return `Saved to workspace memory. It stays in recall until ${curatedValue(saved).expiresAt.slice(0, 10)}. Source ${turnId}. Revision ${saved.revisionId}.`;
+		return memory.activeCuratedCount(policy) >= policy.activeNoteLimit
+			? `No lesson was added: workspace memory already holds its limit of ${policy.activeNoteLimit} lessons. Undo one first.`
 			: "No lesson was added. Check Brief for the current mode or inspect the existing lesson before correcting it.";
 	}
 

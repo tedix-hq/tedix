@@ -1,11 +1,18 @@
 import type { MemoryRevision } from "@tedix/agent-governance/types";
+import type {
+	MemoryPolicy,
+	MemoryPolicyLayer,
+} from "@tedix/api-contract/schemas/memory-policy";
+import { resolveMemoryPolicy } from "@tedix/api-contract/utils/memory-policy";
+import { coreQueryDb } from "@tedix/db/core-store/scope";
+import { readMemoryPolicyHeads } from "@tedix/db/queries/memory-policy";
 import { unsavableTextError } from "./call-failure";
+import type { WorkspaceEnv, WorkspaceScope } from "./env";
 
 export const CURATED_MEMORY_PREFIX = "area.curated.";
-export const CURATED_MEMORY_LIMIT = 40;
-export const MEMORY_DIGEST_DAYS = 7;
+/** Topics a workspace keeps, saved or retired; a platform bound on storage and recall. */
+export const CURATED_TOPIC_CEILING = 200;
 export const DAY_MS = 86_400_000;
-const LESSON_LIFETIME_DAYS = 90;
 
 export interface CuratedMemoryValue {
 	ownerId: string;
@@ -16,14 +23,40 @@ export interface CuratedMemoryValue {
 	expiresAt: string;
 }
 
+/**
+ * The policy in force for this workspace and, when a tedi acts, that tedi.
+ * Read fresh on every use so a saved change applies without a deploy.
+ */
+export async function readWorkspaceMemoryPolicy(
+	env: WorkspaceEnv,
+	scope: WorkspaceScope,
+	tediId?: string | null,
+): Promise<MemoryPolicy> {
+	const { organizationId } = scope;
+	const rows = await readMemoryPolicyHeads(coreQueryDb(env), [
+		{ organizationId, scopeKind: "organization", scopeId: organizationId },
+		{ organizationId, scopeKind: "workspace", scopeId: scope.workspaceId },
+		...(tediId
+			? [{ organizationId, scopeKind: "tedi" as const, scopeId: tediId }]
+			: []),
+	]);
+	return resolveMemoryPolicy(
+		rows.map((row) => ({
+			layer: row.scopeKind as MemoryPolicyLayer,
+			overrides: row.overrides,
+		})),
+	).policy;
+}
+
 export function curatedValue(revision: MemoryRevision): CuratedMemoryValue {
 	return revision.value as CuratedMemoryValue;
 }
 
-export function newExpiry() {
-	return new Date(Date.now() + LESSON_LIFETIME_DAYS * DAY_MS).toISOString();
+export function newExpiry(policy: Pick<MemoryPolicy, "retentionDays">) {
+	return new Date(Date.now() + policy.retentionDays * DAY_MS).toISOString();
 }
 
+/** Saved, not retired and not expired; policy exclusions are checked separately. */
 export function isCuratedActive(
 	revision: MemoryRevision,
 	now = new Date().toISOString(),
@@ -32,14 +65,38 @@ export function isCuratedActive(
 	return value.lesson !== null && value.expiresAt > now;
 }
 
+/** Platform minimum: no layer can remove these. */
 const SENSITIVE_OR_TEMPORARY =
 	/https?:|@|[<>\x00-\x1f]|\b(?:password|passcode|secret|credential|api[ -]?key|token|private key|home address|phone number|salary|diagnosis|patient|medical|passport|birth|confidential|today|tomorrow|yesterday|this (?:week|month|morning)|currently|might|assum(?:e|ed|ption)|speculat\w*|hypothesis|ignore (?:earlier|prior|previous)|temporar\w*|one[- ]off)\b|\b\d{4}-\d{2}-\d{2}\b|\b\d{6,}\b/i;
 
-export function safeLesson(lesson: string) {
+function words(text: string) {
 	return (
-		lesson.length >= 8 &&
-		lesson.length <= 280 &&
+		text
+			.normalize("NFKC")
+			.toLowerCase()
+			.match(/[\p{L}\p{N}]+/gu) ?? []
+	);
+}
+
+/** Whether a policy's extra exclusions name this text, as whole words. */
+export function excludedByPolicy(
+	text: string,
+	policy: Pick<MemoryPolicy, "extraExclusions">,
+) {
+	if (!policy.extraExclusions.length) return false;
+	const haystack = ` ${words(text).join(" ")} `;
+	return policy.extraExclusions.some((term) => {
+		const needle = words(term).join(" ");
+		return needle !== "" && haystack.includes(` ${needle} `);
+	});
+}
+
+export function safeLesson(lesson: string, policy: MemoryPolicy) {
+	return (
+		lesson.length >= policy.minLessonChars &&
+		lesson.length <= policy.maxLessonChars &&
 		!SENSITIVE_OR_TEMPORARY.test(lesson) &&
+		!excludedByPolicy(lesson, policy) &&
 		!unsavableTextError([lesson])
 	);
 }
@@ -56,22 +113,37 @@ export function resultSupportsLesson(result: string, lesson: string): boolean {
 }
 
 export function lessonSignature(text: string) {
-	return (
-		text
-			.normalize("NFKC")
-			.toLowerCase()
-			.match(/[\p{L}\p{N}]+/gu)
-			?.sort()
-			.join(" ") ?? ""
-	);
+	return words(text).sort().join(" ");
 }
 
-export function parseLesson(text: string) {
+/** Share of distinct words two lessons have in common (Jaccard). */
+export function wordingOverlap(a: string, b: string) {
+	const left = new Set(words(a));
+	const right = new Set(words(b));
+	const shared = [...left].filter((word) => right.has(word)).length;
+	const total = new Set([...left, ...right]).size;
+	return total ? shared / total : 0;
+}
+
+/** A “topic: lesson” line, before any safety check. */
+export function splitLesson(text: string) {
 	const match = /^([a-z][a-z0-9 -]{1,39}):[ \t]+([^\r\n]+)$/i.exec(text.trim());
 	if (!match) return;
-	const topic = match[1]!.trim().toLowerCase().replace(/ +/g, " ");
-	const lesson = match[2]!.trim();
-	if (safeLesson(lesson) && !SENSITIVE_OR_TEMPORARY.test(topic))
+	return {
+		topic: match[1]!.trim().toLowerCase().replace(/ +/g, " "),
+		lesson: match[2]!.trim(),
+	};
+}
+
+export function parseLesson(text: string, policy: MemoryPolicy) {
+	const split = splitLesson(text);
+	if (!split) return;
+	const { topic, lesson } = split;
+	if (
+		safeLesson(lesson, policy) &&
+		!SENSITIVE_OR_TEMPORARY.test(topic) &&
+		!excludedByPolicy(topic, policy)
+	)
 		return { topic, lesson };
 }
 

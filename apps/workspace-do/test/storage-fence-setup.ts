@@ -61,6 +61,7 @@ import {
 	organizationStorageWrites,
 } from "@tedix/db/schema/deletion-inventory";
 import { tableDdl } from "@tedix/db/test/schema-ddl";
+import { memoryPolicyRevisions } from "@tedix/db/schema/memory-policy";
 
 beforeEach(async () => {
 	// Worker Vitest isolates each file; scenarios in a file reuse fixture IDs.
@@ -609,6 +610,7 @@ export async function seedCore() {
 		kernelRuntimeRuns,
 		workEvidence,
 		workItemComments,
+		memoryPolicyRevisions,
 	];
 	await testEnv.DB.batch([
 		...tables.map((table) => testEnv.DB.prepare(ddl(table))),

@@ -2568,6 +2568,10 @@
 		{
 			"name": "20261218181019_legacy-rows-cutover/migration.sql",
 			"sha256": "98e4c1fc5c5006499eaace2bf982e2029ac7ab5637b8b1d2993d13191c6eba16"
+		},
+		{
+			"name": "20261218204357_memory-policy-revisions/migration.sql",
+			"sha256": "e6992aa18a14348c6ec70b5a3d05fdfeaf36a88e09bec06936fe06d91990d899"
 		}
 	]
 }

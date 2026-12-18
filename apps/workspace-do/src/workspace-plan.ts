@@ -1,3 +1,4 @@
+import { readWorkspaceMemoryPolicy } from "./workspace-memory-policy";
 import type { TurnPolicy } from "./workspace-binding-call";
 import {
 	type TurnRow,
@@ -450,9 +451,19 @@ export function createWorkspacePlan(host: WorkspacePlanHost) {
 			!input.scheduledTask
 				? host
 						.onlyOpenableBy(scope, input.actorId)
-						.then((allowed) =>
-							allowed ? host.memory.curatedRecall(input.actorId) : [],
+						.then(async (allowed) =>
+							allowed
+								? host.memory.curatedRecall(
+										input.actorId,
+										await readWorkspaceMemoryPolicy(
+											host.env,
+											scope,
+											input.tediId,
+										),
+									)
+								: [],
 						)
+						// Without the policy its exclusions are unknown, so recall nothing.
 						.catch(() => [])
 				: [],
 		]);

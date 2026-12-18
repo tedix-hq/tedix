@@ -71,6 +71,27 @@ export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
 		resourceId: ({ input }) => text(input.workspaceId),
 		metadata: ({ output }) => ({ mode: text(output.mode) }),
 	},
+	"workspaces.saveMemoryPolicy": {
+		action: "os.workspace.memory_policy_changed",
+		resourceType: "os_workspace",
+		resourceId: ({ input }) => text(input.workspaceId),
+		metadata: ({ output }) => ({
+			layer: text(output.layer),
+			scopeId: text(output.scopeId),
+			revisionId: text(output.revisionId),
+		}),
+	},
+	"workspaces.rollbackMemoryPolicy": {
+		action: "os.workspace.memory_policy_rolled_back",
+		resourceType: "os_workspace",
+		resourceId: ({ input }) => text(input.workspaceId),
+		metadata: ({ input, output }) => ({
+			layer: text(output.layer),
+			scopeId: text(output.scopeId),
+			revisionId: text(output.revisionId),
+			restoredRevisionId: text(input.revisionId),
+		}),
+	},
 	"workspaces.reviewBriefMemory": {
 		action: "os.workspace.brief_memory_reviewed",
 		resourceType: "os_workspace",

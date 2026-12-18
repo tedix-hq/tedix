@@ -97,6 +97,8 @@ it.each(["active", "paused"])(
 				canManageMemory: false,
 				memoryDigest: [],
 				memoryLessons: [],
+				memoryPolicy: null,
+				activeLessonCount: 0,
 				approvedBrief: null,
 				approvedKeys: 0,
 				pendingCount: 0,

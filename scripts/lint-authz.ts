@@ -575,6 +575,8 @@ function walkRouterFiles(dir: string): string[] {
  * supplying only an id is still safe. Each entry must say why.
  */
 export const SCOPED_BY_CONSTRUCTION: Record<string, string> = {
+	getMemoryPolicyRevision:
+		"Matches the revision id only within one scope's rows: the predicate binds organization_id, scope_kind and scope_id, and the caller builds that scope from its own organization and a workspace or tedi it checked belongs to it. Verified in apps/api/src/rpc/routers/os-workspace-memory-policy.ts.",
 	readableWorkspace:
 		"Resolves the workspace only within the caller's organization: an agent's read goes through getOsWorkspace with the caller's organizationId, and a person's or tedi's through requireWorkspaceCollaboratorAccess followed by an explicit organizationId comparison. Verified in apps/api/src/rpc/routers/os-workspace-chat-turn.ts.",
 	getWorkspaceReadMarker:

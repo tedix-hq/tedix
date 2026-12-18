@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { JsonValueSchema } from "./common";
+import { MemoryPolicySchema } from "./memory-policy";
 
 export const AREA_BRIEF_KEY = "area.brief";
 export const AREA_LESSON_PREFIX = "area.lesson.";
@@ -54,7 +55,10 @@ export const WorkspaceMemoryChangeSchema = z.object({
 	writtenAt: z.string(),
 	expiresAt: z.string(),
 	head: z.boolean(),
+	/** In recall now. */
 	active: z.boolean(),
+	/** Saved and unexpired, but kept out of recall by a policy exclusion. */
+	heldBack: z.boolean().default(false),
 });
 export type WorkspaceMemoryChange = z.infer<typeof WorkspaceMemoryChangeSchema>;
 
@@ -63,6 +67,9 @@ export const WorkspaceBriefSchema = z.object({
 	canManageMemory: z.boolean().default(false),
 	memoryDigest: z.array(WorkspaceMemoryChangeSchema).default([]),
 	memoryLessons: z.array(WorkspaceMemoryChangeSchema).default([]),
+	/** The policy in force for the owner's automatic memory; null for others. */
+	memoryPolicy: MemoryPolicySchema.nullable().default(null),
+	activeLessonCount: z.number().int().nonnegative().default(0),
 	approvedBrief: WorkspaceBriefRevisionSchema.nullable(),
 	approvedKeys: z.number().int().nonnegative(),
 	pendingCount: z.number().int().nonnegative(),

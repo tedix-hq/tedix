@@ -11,6 +11,7 @@ import type {
 	WorkspaceMemoryMode,
 } from "@tedix/api-contract/schemas/memory-revision";
 import { withWorkspaceCoreStore } from "./core-store";
+import { readWorkspaceMemoryPolicy } from "./workspace-memory-policy";
 import { isAgentBrowserTurn } from "./workspace-plan";
 import { SANDBOX_TIMEOUT_MS } from "./sandbox";
 import { admittedBackgroundModel } from "./workspace-turn-models";
@@ -277,7 +278,11 @@ export class WorkspaceDO extends WorkspaceDoPersonRpc {
 			(await withWorkspaceCoreStore(this.env, this.ctx, () =>
 				this.svc.policy.onlyOpenableBy(scope, userId),
 			).catch(() => false));
-		return this.svc.memory.brief(owner ? userId : undefined);
+		if (!owner) return this.svc.memory.brief();
+		const policy = await withWorkspaceCoreStore(this.env, this.ctx, () =>
+			readWorkspaceMemoryPolicy(this.env, scope),
+		);
+		return this.svc.memory.brief({ id: userId, policy });
 	}
 
 	async setMemoryMode(

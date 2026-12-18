@@ -52,6 +52,7 @@ export * from "./conversation-session-policies";
 export * from "./conversation-artifact-pins";
 export * from "./docs-sites";
 export * from "./os-approval-rules";
+export * from "./memory-policy";
 export * from "./tenant-tool-policy";
 export * from "./provider-probe-receipts";
 export * from "./os-shares";

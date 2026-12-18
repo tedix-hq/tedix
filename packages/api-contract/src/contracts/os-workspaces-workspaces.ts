@@ -12,6 +12,13 @@ import {
 	WorkspaceMemoryDecisionSchema,
 	WorkspaceMemoryModeSchema,
 } from "../schemas/memory-revision";
+import {
+	MemoryPolicyReadInputSchema,
+	MemoryPolicyRollbackInputSchema,
+	MemoryPolicySaveInputSchema,
+	MemoryPolicySaveResultSchema,
+	MemoryPolicyViewSchema,
+} from "../schemas/memory-policy";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { AcknowledgeDependentsSchema } from "../schemas/common";
@@ -174,6 +181,33 @@ export const workspacesContract = oc.router({
 			workspaceIdInput.extend({ mode: WorkspaceMemoryModeSchema }).strict(),
 		)
 		.output(z.object({ mode: WorkspaceMemoryModeSchema })),
+	readMemoryPolicy: oc
+		.route({
+			method: "GET",
+			path: "/workspaces/{workspaceId}/brief/memory-policy",
+			summary: "Read a workspace's effective memory policy and its layers",
+			mcp: { hidden: true },
+		})
+		.input(MemoryPolicyReadInputSchema)
+		.output(MemoryPolicyViewSchema),
+	saveMemoryPolicy: oc
+		.route({
+			method: "POST",
+			path: "/workspaces/{workspaceId}/brief/memory-policy",
+			summary: "Save one layer of the memory policy as a new revision",
+			mcp: { hidden: true },
+		})
+		.input(MemoryPolicySaveInputSchema)
+		.output(MemoryPolicySaveResultSchema),
+	rollbackMemoryPolicy: oc
+		.route({
+			method: "POST",
+			path: "/workspaces/{workspaceId}/brief/memory-policy/rollback",
+			summary: "Restore an earlier revision of one memory policy layer",
+			mcp: { hidden: true },
+		})
+		.input(MemoryPolicyRollbackInputSchema)
+		.output(MemoryPolicySaveResultSchema),
 	reviewBriefMemory: oc
 		.route({
 			method: "POST",

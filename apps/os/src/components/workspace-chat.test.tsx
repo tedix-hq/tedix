@@ -184,6 +184,8 @@ describe("WorkspaceChat", () => {
 				canManageMemory: false,
 				memoryDigest: [],
 				memoryLessons: [],
+				memoryPolicy: null,
+				activeLessonCount: 0,
 				approvedBrief: {
 					...revision,
 					key: "area.brief",

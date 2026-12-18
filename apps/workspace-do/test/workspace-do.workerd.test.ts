@@ -8168,7 +8168,7 @@ test("private workspace memory honors modes, scope, expiry and reversible histor
 	expect((await brief()).memoryDigest).toEqual(
 		expect.arrayContaining([
 			expect.objectContaining({
-				reason: "Expired after 90 days.",
+				reason: expect.stringMatching(/^Expired after \d+ days\.$/),
 				active: false,
 			}),
 		]),
@@ -8276,6 +8276,153 @@ test("automatic workspace lessons require a supported sentence from a successful
 		{ text: "Check the workspace guidance." },
 	]);
 	expect((await ws.readSystemPrompts(own)).at(-1)).toContain(lesson);
+
+	// The organization's policy changes the next report without a deploy.
+	const orgPolicy = async (revision: number, overrides: object) =>
+		fixtureSql(
+			"INSERT INTO memory_policy_revisions (id, organization_id, scope_kind, scope_id, revision, overrides, created_by, created_at) VALUES (?, ?, 'organization', ?, ?, ?, 'admin', ?)",
+			crypto.randomUUID(),
+			own.organizationId,
+			own.organizationId,
+			revision,
+			JSON.stringify(overrides),
+			new Date().toISOString(),
+		).run();
+	const lastReportPrompt = async () =>
+		(await ws.readModelCalls(own)).at(-1)!.join("\n");
+	await orgPolicy(1, {
+		reviewRunReports: true,
+		maxLessonChars: 120,
+		extractionGuidance: "Prefer lessons about checklists.",
+	});
+	await report(4, "succeeded", "Check captions at narrow widths.");
+	expect(await lastReportPrompt()).toContain(
+		"Keep the lesson between 8 and 120 characters.",
+	);
+	expect(await lastReportPrompt()).toContain(
+		"Prefer lessons about checklists.",
+	);
+	const reviewed = await ws.readBrief(own, "u1");
+	expect(reviewed.memoryDigest).toHaveLength(1);
+	expect(reviewed.pending.map((entry) => entry.value)).toEqual([
+		{
+			lesson: "screenshots: Check captions at narrow widths.",
+			workItemId,
+		},
+	]);
+	await orgPolicy(2, { learnFromRunReports: false });
+	await report(5, "succeeded", "Check icons at narrow widths.");
+	expect(await lastReportPrompt()).toContain("Do not suggest a lesson");
+	expect(await lastReportPrompt()).not.toContain("Suggested lesson:");
+	expect((await ws.readBrief(own, "u1")).pendingCount).toBe(1);
+});
+
+test("memory policy layers change saving, limits, recall and review at once and keep stored notes", async () => {
+	const own = await newWorkspaceScope();
+	await privateTo(own, "u1");
+	const ws = workspace(own);
+	const brief = () => ws.readBrief(own, "u1");
+	const command = async (text: string) => {
+		const { turnId } = await sendUserTurn(ws, own, text);
+		const result = await ws.awaitTurn(own, turnId, 20_000);
+		expect(result.status).toBe("finished");
+		return result.text;
+	};
+	const recalled = async () => {
+		await runFinishedTurn(ws, own, "How do we write product copy?", [
+			{ text: "There is a workspace preference." },
+		]);
+		return (await ws.readSystemPrompts(own)).at(-1);
+	};
+	const revisions = { organization: 0, workspace: 0 };
+	const setPolicy = (
+		layer: keyof typeof revisions,
+		overrides: Record<string, unknown>,
+	) =>
+		fixtureSql(
+			"INSERT INTO memory_policy_revisions (id, organization_id, scope_kind, scope_id, revision, overrides, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, 'u1', ?)",
+			crypto.randomUUID(),
+			own.organizationId,
+			layer,
+			layer === "organization" ? own.organizationId : own.workspaceId,
+			++revisions[layer],
+			JSON.stringify(overrides),
+			new Date().toISOString(),
+		).run();
+	await ws.setMemoryMode(own, "u1", "automatic");
+	await setPolicy("organization", {
+		retentionDays: 10,
+		activeNoteLimit: 1,
+		digestDays: 2,
+		extraExclusions: ["invoice"],
+	});
+	const lesson = "Use plain words in product copy.";
+	expect(
+		await command(`Remember for this workspace: copy: ${lesson}`),
+	).toContain("Saved to workspace memory.");
+	const saved = await brief();
+	expect(saved).toMatchObject({
+		memoryPolicy: { retentionDays: 10, activeNoteLimit: 1, digestDays: 2 },
+		activeLessonCount: 1,
+	});
+	const lifetime =
+		(Date.parse(saved.memoryLessons[0]!.expiresAt) - Date.now()) / 86_400_000;
+	expect(lifetime).toBeGreaterThan(9.9);
+	expect(lifetime).toBeLessThan(10.1);
+	expect(
+		await command(
+			"Remember for this workspace: tables: Use short table headers.",
+		),
+	).toContain("limit of 1 lessons");
+
+	await setPolicy("organization", {
+		activeNoteLimit: 5,
+		extraExclusions: ["invoice"],
+	});
+	expect(
+		await command(
+			"Remember for this workspace: billing: Send the invoice summary first.",
+		),
+	).toContain("cannot be saved");
+	// A workspace exclusion holds a stored lesson back; resetting brings it back.
+	await setPolicy("workspace", { extraExclusions: ["plain words"] });
+	expect(await recalled()).not.toContain(lesson);
+	expect((await brief()).memoryLessons[0]).toMatchObject({
+		lesson,
+		active: false,
+		heldBack: true,
+	});
+	await setPolicy("workspace", {});
+	expect(await recalled()).toContain(lesson);
+
+	// A workspace cannot loosen the organization's review requirement.
+	await setPolicy("organization", {
+		reviewOwnerChat: true,
+		activeNoteLimit: 5,
+	});
+	await setPolicy("workspace", { reviewOwnerChat: false });
+	expect(
+		await command(
+			"Remember for this workspace: tables: Use short table headers.",
+		),
+	).toContain("waiting for your review");
+	expect((await brief()).pending.map((entry) => entry.value)).toEqual([
+		{ lesson: "tables: Use short table headers." },
+	]);
+	await setPolicy("organization", { learnFromOwnerChat: false });
+	expect(
+		await command("Remember for this workspace: charts: Label every axis."),
+	).toContain("does not save decisions from chat");
+	// Stored values outside the platform's bounds are ignored.
+	await setPolicy("organization", { retentionDays: 0, activeNoteLimit: 5000 });
+	expect((await brief()).memoryPolicy).toMatchObject({
+		retentionDays: 90,
+		activeNoteLimit: 40,
+	});
+	expect((await brief()).memoryLessons[0]).toMatchObject({
+		lesson,
+		active: true,
+	});
 });
 
 test("sandbox memory requires approval, records trusted provenance and only the owning workspace recalls it", async () => {

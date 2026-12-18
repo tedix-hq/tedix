@@ -1478,6 +1478,9 @@ const ROUTES: Record<string, McpRouteMeta> = {
 	},
 	"osWorkspaces/workspaces/readBrief": { hidden: true },
 	"osWorkspaces/workspaces/setMemoryMode": { hidden: true },
+	"osWorkspaces/workspaces/readMemoryPolicy": { hidden: true },
+	"osWorkspaces/workspaces/saveMemoryPolicy": { hidden: true },
+	"osWorkspaces/workspaces/rollbackMemoryPolicy": { hidden: true },
 	"osWorkspaces/workspaces/reviewBriefMemory": { hidden: true },
 	"osWorkspaces/workspaces/undoFileAction": { hidden: true },
 	"osWorkspaces/workspaces/list": {

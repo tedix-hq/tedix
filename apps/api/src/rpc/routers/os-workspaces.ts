@@ -5,6 +5,7 @@ import type {
 } from "@tedix/api-contract/schemas/memory-revision";
 import { osAgentBrowserChatProcedures } from "./os-agent-browser-chat";
 import { osWorkspaceChatTurnProcedures } from "./os-workspace-chat-turn";
+import { osWorkspaceMemoryPolicyProcedures } from "./os-workspace-memory-policy";
 import { readWorkApps } from "../../services/work-apps";
 import { env } from "cloudflare:workers";
 import { requireWorkspaceCollaboratorAccess } from "../../services/workspace-collaborator-access";
@@ -360,6 +361,7 @@ export const osWorkspacesContractRouter = osWorkspacesOs.router({
 		exportMemory: workspacesExportMemory,
 		readBrief,
 		setMemoryMode,
+		...osWorkspaceMemoryPolicyProcedures,
 		reviewBriefMemory,
 		undoFileAction,
 		conversationCharges: workspaceConversationCharges,

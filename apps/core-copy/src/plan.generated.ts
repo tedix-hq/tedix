@@ -2358,6 +2358,24 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 		}
 	},
 	{
+		"table": "memory_policy_revisions",
+		"keys": [
+			"id"
+		],
+		"columns": {
+			"id": "value",
+			"organization_id": "value",
+			"scope_kind": "value",
+			"scope_id": "value",
+			"revision": "value",
+			"overrides": "json",
+			"change_summary": "value",
+			"rollback_of_revision_id": "value",
+			"created_by": "value",
+			"created_at": "value"
+		}
+	},
+	{
 		"table": "oidc_sessions",
 		"keys": [
 			"id"

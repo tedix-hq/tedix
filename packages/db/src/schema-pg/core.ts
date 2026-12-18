@@ -14777,6 +14777,37 @@ export const routingProfiles = pgTable(
 			.onUpdate("no action"),
 	],
 );
+export const memoryPolicyRevisions = pgTable(
+	"memory_policy_revisions",
+	{
+		id: text("id").primaryKey(),
+		organizationId: text("organization_id").notNull(),
+		scopeKind: text("scope_kind").notNull(),
+		scopeId: text("scope_id").notNull(),
+		revision: bigint("revision", { mode: "number" }).notNull(),
+		overrides: jsonb("overrides").notNull(),
+		changeSummary: text("change_summary"),
+		rollbackOfRevisionId: text("rollback_of_revision_id"),
+		createdBy: text("created_by").notNull(),
+		createdAt: text("created_at").notNull(),
+	},
+	(t) => [
+		uniqueIndex("memory_policy_revisions_scope_revision_unique").on(
+			t.organizationId,
+			t.scopeKind,
+			t.scopeId,
+			t.revision,
+		),
+		index("memory_policy_revisions_org_idx").on(t.organizationId),
+		foreignKey({
+			name: "memory_policy_revisions_organization_id_organizations_id_fk",
+			columns: [t.organizationId],
+			foreignColumns: [organizations.id],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+	],
+);
 export const kernelRequestEvents = pgTable(
 	"kernel_request_events",
 	{

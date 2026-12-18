@@ -25,6 +25,7 @@ import {
 	SelectValue,
 } from "./kumo/select";
 import { launchedRuns } from "./workspace-chat-linked-work";
+import { WorkspaceMemoryPolicy } from "./workspace-memory-policy";
 
 function memoryText(value: unknown) {
 	if (typeof value === "string") return value;
@@ -63,7 +64,11 @@ function WorkspaceMemoryChanges({
 						</p>
 						<p className="text-kumo-subtle">
 							{change.reason} {formatDateTime(change.writtenAt)} ·{" "}
-							{change.active ? "In recall" : "In history"}
+							{change.active
+								? "In recall"
+								: change.heldBack
+									? "Held back by memory policy"
+									: "In history"}
 						</p>
 						<p className="text-kumo-subtle">Source {change.sourceId}</p>
 						{send && (
@@ -119,6 +124,7 @@ export function WorkspaceChatBrief({
 	canWrite: boolean;
 }) {
 	const [open, setOpen] = useState(false);
+	const [policyOpen, setPolicyOpen] = useState(false);
 	const queryClient = useQueryClient();
 	const briefOptions = osQuery.osWorkspaces.workspaces.readBrief.queryOptions({
 		input: { workspaceId },
@@ -252,19 +258,28 @@ export function WorkspaceChatBrief({
 												{
 													manual:
 														"Review proposed lessons before they enter memory.",
-													automatic:
-														"Save supported run lessons and explicit decisions from you. Automatic lessons expire after 90 days.",
+													automatic: `Save supported run lessons and explicit decisions from you. Automatic lessons leave recall after ${brief.data.memoryPolicy?.retentionDays ?? 90} days.`,
 													off: "Pause new learning. Saved memory and existing decisions remain available.",
 												}[brief.data.memoryMode]
 											}
 										</p>
+										{brief.data.memoryPolicy && (
+											<p className="text-kumo-subtle">
+												{brief.data.activeLessonCount} of{" "}
+												{brief.data.memoryPolicy.activeNoteLimit} lessons in
+												recall.
+											</p>
+										)}
 										{setMemoryMode.isError && (
 											<p role="alert">
 												Could not change how this workspace learns.
 											</p>
 										)}
 										<details>
-											<summary>Memory changes in the last 7 days</summary>
+											<summary>
+												Memory changes in the last{" "}
+												{brief.data.memoryPolicy?.digestDays ?? 7} days
+											</summary>
 											{brief.data.memoryDigest.length === 0 ? (
 												<p className="text-kumo-subtle">
 													No automatic memory changes.
@@ -292,6 +307,15 @@ export function WorkspaceChatBrief({
 										)}
 									</section>
 								)}
+								<details
+									aria-label="Memory policy"
+									onToggle={(event) => setPolicyOpen(event.currentTarget.open)}
+								>
+									<summary>Memory policy</summary>
+									{policyOpen && (
+										<WorkspaceMemoryPolicy workspaceId={workspaceId} />
+									)}
+								</details>
 								<section className="grid gap-1" aria-label="Approved brief">
 									<h3>Approved brief</h3>
 									{brief.data.approvedBrief ? (
