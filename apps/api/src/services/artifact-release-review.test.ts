@@ -334,6 +334,7 @@ describe("artifact release review service", () => {
 		expect(mocks.appendReview).toHaveBeenCalledOnce();
 
 		const approvalRow = mocks.appendReview.mock.calls[0]![1];
+		expect(approvalRow.reviewerDescopeUserId).toBe(member.descopeUserId);
 		mocks.getHead.mockResolvedValueOnce({ ...approvalRow });
 		const approvalReplay = await decideArtifactRelease(context(), {
 			candidateId: candidate.id,
@@ -360,6 +361,7 @@ describe("artifact release review service", () => {
 		expect(mocks.appendReview).toHaveBeenCalledTimes(2);
 
 		const revokeCall = mocks.appendReview.mock.calls[1]![1];
+		expect(revokeCall.reviewerDescopeUserId).toBe(member.descopeUserId);
 		mocks.getHead.mockResolvedValueOnce({ ...revokeCall });
 		const replay = await decideArtifactRelease(context(), {
 			candidateId: candidate.id,

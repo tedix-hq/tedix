@@ -647,7 +647,7 @@ export async function decideArtifactRelease(
 		childContentDigest: candidate.childContentDigest,
 		reviewerMemberId: owner.member.id,
 		reviewerUserId: owner.member.userId!,
-		reviewerDescopeUserId: context.descopeUserId!,
+		reviewerDescopeUserId: owner.member.descopeUserId,
 		attestation: input.attestation,
 		createdAt: new Date().toISOString(),
 	});
