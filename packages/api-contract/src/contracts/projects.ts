@@ -191,6 +191,19 @@ const ProjectRollupSchema = z.object({
  */
 const OrganizationIdInputSchema = z.uuid().optional();
 
+const factoryScheduleErrors = {
+	BAD_REQUEST: {
+		...baseErrors.BAD_REQUEST,
+		data: z.union([
+			z.object({
+				code: z.literal("SKILL_SCHEDULE_MANIFEST_INVALID"),
+				skillId: z.string(),
+			}),
+			baseErrors.BAD_REQUEST.data,
+		]),
+	},
+};
+
 // =============================================================================
 // CONTRACT
 // =============================================================================
@@ -403,6 +416,7 @@ export const projectsContract = oc
 			.output(CreateFactoryResultSchema),
 
 		pauseFactory: oc
+			.errors(factoryScheduleErrors)
 			.route({
 				mcp: { tool: "pause_factory", kind: "write" },
 				method: "POST",
@@ -414,6 +428,7 @@ export const projectsContract = oc
 			.input(FactoryControlInputSchema)
 			.output(FactoryControlResultSchema),
 		resumeFactory: oc
+			.errors(factoryScheduleErrors)
 			.route({
 				mcp: { tool: "resume_factory", kind: "write" },
 				method: "POST",

@@ -56,7 +56,11 @@ vi.mock("@tedix/db/queries/skill-schedules", async (importOriginal) => ({
 }));
 
 import { skillsContractRouter } from "./cognitive";
-import { archiveFactoryProcedure } from "./project-factories";
+import {
+	archiveFactoryProcedure,
+	pauseFactoryProcedure,
+	resumeFactoryProcedure,
+} from "./project-factories";
 import { syncSkillScheduleProjection } from "./cognitive-skill-shared";
 
 vi.mock("@tedix/db/queries/factories/health", async (importOriginal) => ({
@@ -520,6 +524,34 @@ describe("archive persistence through skill actions", () => {
 		},
 	);
 });
+
+it.each([
+	["pause", pauseFactoryProcedure],
+	["resume", resumeFactoryProcedure],
+] as const)(
+	"rejects a factory %s when the lane manifest lacks cron",
+	async (_action, procedure) => {
+		useSkill(
+			skillFixture({
+				content: SCHEDULED_DOC.replace('cron: "0 2 * * *"', "enabled: false"),
+			}),
+		);
+		mocks.listFactoryHealth.mockResolvedValue([
+			{ slug: "nightly-ingest", skillId: "skill-1" },
+		]);
+		const client = createRouterClient(
+			{ control: procedure },
+			{ context: humanContext("owner").context },
+		);
+		await expect(
+			client.control({ factory: "nightly-ingest" }),
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			data: { code: "SKILL_SCHEDULE_MANIFEST_INVALID", skillId: "skill-1" },
+		});
+		expectNoWrite();
+	},
+);
 
 describe("factory archive stops its skill unless something else still uses it", () => {
 	async function archiveFactory(

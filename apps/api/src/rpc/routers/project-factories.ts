@@ -44,7 +44,12 @@ import {
 } from "../../services/factory-builder";
 import { requireOrgIdOrInput } from "../org-scope";
 import { AUTHZ } from "../orpc-authorization";
-import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import {
+	type BaseContext,
+	createError,
+	createErrorWithData,
+	ErrorCodes,
+} from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { isLifecycleOverrideAuthority } from "./cognitive-shared";
 import {
@@ -372,43 +377,52 @@ async function controlFactory(
 	if (!skill)
 		throw createError(ErrorCodes.NOT_FOUND, "Factory lane skill not found");
 	const client = createRouterClient({ improve: skillsImprove }, { context });
-	const users =
-		action === "archived"
-			? await listSkillUsers(context.db, { orgId, skillId: skill.id })
-			: [];
-	// Every factory user here is bound to this lane's skill. Older bindings
-	// carry no slug, so a single binding is this factory; with several, only
-	// an exact slug match is, and anything ambiguous still refuses.
-	const factoryUsers = users.filter((user) => user.kind === "factory");
-	const ownFactories =
-		factoryUsers.length === 1
-			? factoryUsers
-			: factoryUsers.filter((user) => user.factorySlug === lane.slug);
-	await client.improve(
-		action === "archived"
-			? {
-					id: skill.id,
-					lifecycleState: "archived",
-					// Retiring the factory is what stops its own schedule and lane;
-					// any other user of the skill still refuses the archive.
-					acknowledgeUsedBy: users
-						.filter(
-							(user) =>
-								user.kind === "schedule" ||
-								(ownFactories.length === 1 &&
-									user.key === ownFactories[0]!.key),
-						)
-						.map((user) => user.key),
-				}
-			: {
-					id: skill.id,
-					content: setFactoryScheduleEnabled(
-						skill.content ?? "",
-						action === "resumed",
-					),
-					revisionReasoning: `${action === "paused" ? "Pause" : "Resume"} factory ${input.factory}.`,
-				},
-	);
+	if (action === "archived") {
+		const users = await listSkillUsers(context.db, {
+			orgId,
+			skillId: skill.id,
+		});
+		// Every factory user here is bound to this lane's skill. Older bindings
+		// carry no slug, so a single binding is this factory; with several, only
+		// an exact slug match is, and anything ambiguous still refuses.
+		const factoryUsers = users.filter((user) => user.kind === "factory");
+		const ownFactories =
+			factoryUsers.length === 1
+				? factoryUsers
+				: factoryUsers.filter((user) => user.factorySlug === lane.slug);
+		await client.improve({
+			id: skill.id,
+			lifecycleState: "archived",
+			// Retiring the factory is what stops its own schedule and lane;
+			// any other user of the skill still refuses the archive.
+			acknowledgeUsedBy: users
+				.filter(
+					(user) =>
+						user.kind === "schedule" ||
+						(ownFactories.length === 1 && user.key === ownFactories[0]!.key),
+				)
+				.map((user) => user.key),
+		});
+	} else {
+		let content: string;
+		try {
+			content = setFactoryScheduleEnabled(
+				skill.content ?? "",
+				action === "resumed",
+			);
+		} catch (error) {
+			throw createErrorWithData(
+				ErrorCodes.BAD_REQUEST,
+				`Skill manifest cannot be edited in place: ${error instanceof Error ? error.message : String(error)}`,
+				{ code: "SKILL_SCHEDULE_MANIFEST_INVALID", skillId: skill.id },
+			);
+		}
+		await client.improve({
+			id: skill.id,
+			content,
+			revisionReasoning: `${action === "paused" ? "Pause" : "Resume"} factory ${input.factory}.`,
+		});
+	}
 	const schedule = await getSkillSchedule(context.db, skill.id, orgId);
 	return {
 		slug: lane.slug,
