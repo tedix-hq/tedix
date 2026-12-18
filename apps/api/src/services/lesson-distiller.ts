@@ -12,12 +12,16 @@
  * keeps the quoted lesson.
  */
 
+import {
+	GPT_OSS_120B_MODEL,
+	LLAMA_3_3_70B_INSTRUCT_FP8_FAST_MODEL,
+	WORKERS_AI_QWEN3_MODEL_PREFIX,
+} from "@tedix/api-contract/constants/model-ids";
 import { trackCoreStoreWork } from "@tedix/db/core-store/scope";
 import { modelEnvOrganization } from "./unrouted-model-egress";
 
-const DISTILL_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 /** Follows long instructions and cites well; 128k context. */
-export const MAP_REDUCE_MODEL = "@cf/openai/gpt-oss-120b";
+export const MAP_REDUCE_MODEL = GPT_OSS_120B_MODEL;
 const DISTILL_TIMEOUT_MS = 25_000;
 
 /**
@@ -268,7 +272,7 @@ export async function runDistillModel(
 		maxTokens = 500,
 		timeoutMs = DISTILL_TIMEOUT_MS,
 		surface = "learning-feed-distill",
-		model = DISTILL_MODEL,
+		model = LLAMA_3_3_70B_INSTRUCT_FP8_FAST_MODEL,
 		system,
 		onFailure,
 		jsonObject,
@@ -307,7 +311,7 @@ export async function runDistillModel(
 					{
 						role: "user",
 						content:
-							nonThinking && model.startsWith("@cf/qwen/qwen3-")
+							nonThinking && model.startsWith(WORKERS_AI_QWEN3_MODEL_PREFIX)
 								? `${prompt}\n/no_think`
 								: prompt,
 					},

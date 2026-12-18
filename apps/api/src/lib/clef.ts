@@ -25,6 +25,10 @@
  * callers keep their non-model behavior.
  */
 
+import type {
+	CLEF_FLASH_MODEL,
+	CLEF_MODEL,
+} from "@tedix/api-contract/constants/model-ids";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { coreDb } from "@tedix/db/core-store/scope";
 import type { JevEntry, JevEnv } from "@tedix/workers-ai/jev";
@@ -34,7 +38,7 @@ import { modelEnvOrganization } from "../services/unrouted-model-egress";
 
 const CLEF_TIMEOUT_MS = 2_500;
 
-export type ClefModelId = "@cf/cloudflare/clef-flash" | "@cf/cloudflare/clef";
+export type ClefModelId = typeof CLEF_FLASH_MODEL | typeof CLEF_MODEL;
 
 export type ClefQuestion =
 	| { type: "noul"; instructions: string }

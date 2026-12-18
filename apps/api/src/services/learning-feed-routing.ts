@@ -4,6 +4,7 @@
  * personal.
  */
 
+import { CLEF_FLASH_MODEL } from "@tedix/api-contract/constants/model-ids";
 import type { Tedi } from "@tedix/db/schema/tedis";
 import { type ClefModelId, type ClefQuestion, runClef } from "../lib/clef";
 import { clip, text } from "./learning-feed-lessons";
@@ -11,7 +12,7 @@ import type { DecisionLessonDraft } from "./learning-feed-lessons";
 
 /** Clef probability a tedi must reach before a lesson enters its brain. */
 export const ROUTE_THRESHOLD = 0.75;
-const ROUTE_MODEL: ClefModelId = "@cf/cloudflare/clef-flash";
+const ROUTE_MODEL = CLEF_FLASH_MODEL;
 const ROUTE_MAX_TEDIS = 12;
 const ROUTE_NONE = "none";
 

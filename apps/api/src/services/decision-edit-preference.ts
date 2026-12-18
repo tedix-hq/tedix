@@ -1,4 +1,5 @@
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
+import { CLEF_FLASH_MODEL } from "@tedix/api-contract/constants/model-ids";
 import type { DbClient } from "@tedix/db/client";
 import type { LearningInteractionEventRow } from "@tedix/db/schema/learning-feedback";
 import { getDecisionLearningConfig } from "@tedix/db/queries/decision-learning-config";
@@ -51,7 +52,7 @@ export async function classifyDecisionEdit(
 			return;
 		const state = { ...passage, beforeRecipient, afterRecipient };
 		const gate = await runClef(env, {
-			modelId: "@cf/cloudflare/clef-flash",
+			modelId: CLEF_FLASH_MODEL,
 			state,
 			questions: {
 				style: {

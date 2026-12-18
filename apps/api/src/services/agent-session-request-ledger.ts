@@ -13,6 +13,11 @@ import { assertModelEgressAllowed } from "./unrouted-model-egress";
  */
 
 import {
+	GPT_6_1_SOL_MODEL,
+	GPT_6_1_TERRA_MODEL,
+	LLAMA_3_3_70B_INSTRUCT_FP8_FAST_MODEL,
+} from "@tedix/api-contract/constants/model-ids";
+import {
 	type LedgerLesson,
 	type LedgerLessonSource,
 	type LedgerRowRef,
@@ -59,7 +64,6 @@ import {
 	type LedgerInferenceGateInput,
 } from "./ledger-inference-gate";
 
-const LEDGER_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 const MODEL_TIMEOUT_MS = 15_000;
 /**
  * Graded on the ledger evaluation cases (18 Nov 2026): gpt-6.1-terra passed
@@ -67,8 +71,6 @@ const MODEL_TIMEOUT_MS = 15_000;
  * price; it missed one status repetition and more lesson cases, so status,
  * lessons and project routing stay on gpt-6.1-sol.
  */
-const LEDGER_TERRA_MODEL = "gpt-6.1-terra";
-const LEDGER_SOL_MODEL = "gpt-6.1-sol";
 const TERRA_SURFACES = new Set([
 	"agent-session-request-intake",
 	"agent-session-request-reply-reflector",
@@ -96,8 +98,8 @@ async function reflectWithGateway(
 			source: surface,
 			billingSource: "system",
 			model: TERRA_SURFACES.has(surface)
-				? LEDGER_TERRA_MODEL
-				: LEDGER_SOL_MODEL,
+				? GPT_6_1_TERRA_MODEL
+				: GPT_6_1_SOL_MODEL,
 			system,
 			prompt,
 		});
@@ -238,7 +240,7 @@ export function workersAiLedgerModel(
 					surface,
 				)
 			: runDistillModel(env, prompt, {
-					model: LEDGER_MODEL,
+					model: LLAMA_3_3_70B_INSTRUCT_FP8_FAST_MODEL,
 					system,
 					surface,
 					maxTokens: 2500,
@@ -277,11 +279,11 @@ export function workersAiLedgerModel(
 		return skipLedgerInference(env, { ...input, organizationId });
 	};
 	model.bookkeepingReflectionIdentity = {
-		status: LEDGER_SOL_MODEL,
-		intake: LEDGER_TERRA_MODEL,
+		status: GPT_6_1_SOL_MODEL,
+		intake: GPT_6_1_TERRA_MODEL,
 	};
 	model.lessonReflectionIdentity = {
-		model: LEDGER_SOL_MODEL,
+		model: GPT_6_1_SOL_MODEL,
 		systemPrompt: SESSION_LESSON_REFLECTOR_SYSTEM_PROMPT,
 	};
 	return Object.assign(model, { extractObligations, reflectLessons });

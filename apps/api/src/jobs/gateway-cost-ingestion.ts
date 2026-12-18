@@ -73,6 +73,7 @@ import {
 	mapRowToCallCost,
 	normalizeGatewayTokenUsage,
 	pricingUsage,
+	workersAiVoiceUsageKind,
 } from "./gateway-provider-call-cost";
 import { settleReceiptCosts } from "./gateway-receipt-costs";
 
@@ -284,12 +285,7 @@ async function ingestGateway(
 		const unpricedVoiceLogIds = costRows.flatMap((row) =>
 			row.provider === "workers-ai" &&
 			(row.cost === null || !Number.isFinite(row.cost)) &&
-			[
-				"@cf/deepgram/aura-1",
-				"@cf/openai/whisper",
-				"@cf/deepgram/flux",
-				"@cf/deepgram/nova-3",
-			].includes(row.model)
+			workersAiVoiceUsageKind(row.model) !== null
 				? [row.id]
 				: [],
 		);

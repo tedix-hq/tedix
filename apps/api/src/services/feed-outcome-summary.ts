@@ -1,3 +1,4 @@
+import { LLAMA_3_1_8B_INSTRUCT_FAST_MODEL } from "@tedix/api-contract/constants/model-ids";
 import type { BaseContext } from "../rpc/orpc";
 import { runDistillModel } from "./lesson-distiller";
 import { organizationModelEnv } from "./unrouted-model-egress";
@@ -24,7 +25,7 @@ export async function summarizeFeedOutcome(
 			report: scrubText(input.summary).slice(0, 6000),
 		}),
 		{
-			model: "@cf/meta/llama-3.1-8b-instruct-fast",
+			model: LLAMA_3_1_8B_INSTRUCT_FAST_MODEL,
 			surface: "activity-feed-outcome",
 			maxTokens: 100,
 			timeoutMs: 2500,

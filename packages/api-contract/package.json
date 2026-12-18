@@ -252,6 +252,7 @@
 		"./schemas/tedi-guest-turn": "./src/schemas/tedi-guest-turn.ts",
 		"./schemas/os-workspace-schedules": "./src/schemas/os-workspace-schedules.ts",
 		"./constants/enums": "./src/constants/enums.ts",
+		"./constants/model-ids": "./src/constants/model-ids.ts",
 		"./constants/workflow-definition-keys": "./src/constants/workflow-definition-keys.ts",
 		"./contract-versions": "./src/contract-versions.ts",
 		"./contracts/adapter-bindings": "./src/contracts/adapter-bindings.ts",

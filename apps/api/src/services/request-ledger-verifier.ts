@@ -1,3 +1,4 @@
+import { CLEF_FLASH_MODEL } from "@tedix/api-contract/constants/model-ids";
 import type { LedgerRowRef } from "@tedix/context-core/request-ledger";
 import type { LedgerCheck } from "./agent-session-request-ledger";
 import type { DistillEnv } from "./lesson-distiller";
@@ -73,7 +74,7 @@ async function askLedger(
 ): Promise<Record<string, LedgerAnswer>> {
 	try {
 		const result = (await env.AI.run(
-			"@cf/cloudflare/clef-flash" as keyof AiModels,
+			CLEF_FLASH_MODEL as keyof AiModels,
 			body as never,
 			{
 				signal: AbortSignal.timeout(5000),

@@ -3,7 +3,23 @@ import { normalizeBedrockModel } from "@tedix/api-contract/schemas/provider-exec
 import type { ProviderExecutionAttemptRow } from "@tedix/db/schema/provider-executions";
 import type { NewTediCallCost } from "@tedix/db/schema/tedis";
 import { estimateProviderUnitCostMicros } from "@tedix/db/utils/provider-pricing";
+import {
+	WORKERS_AI_STREAMING_STT_MODEL,
+	WORKERS_AI_TTS_MODEL,
+} from "@tedix/voice/provider-models";
 import type { AiGatewayLogRow } from "./gateway-log-client";
+
+const WORKERS_AI_STT_MODELS = new Set([
+	"@cf/openai/whisper",
+	WORKERS_AI_STREAMING_STT_MODEL,
+	"@cf/deepgram/nova-3",
+]);
+
+export function workersAiVoiceUsageKind(model: string) {
+	if (model === WORKERS_AI_TTS_MODEL) return "voice_tts";
+	if (WORKERS_AI_STT_MODELS.has(model)) return "voice_stt";
+	return null;
+}
 
 /** Unknown counters stay unknown for pricing; ledger zero placeholders are held. */
 export function normalizeGatewayTokenUsage(row: AiGatewayLogRow) {
@@ -190,17 +206,11 @@ export function mapRowToCallCost(
 					row.path ?? "",
 				)?.[1]
 			: null;
-	const nativeVoiceKind =
-		nativeAudioPath === "speech" ||
-		(row.provider === "workers-ai" && row.model === "@cf/deepgram/aura-1")
+	const nativeVoiceKind = isWorkersAi
+		? workersAiVoiceUsageKind(row.model)
+		: nativeAudioPath === "speech"
 			? "voice_tts"
-			: nativeAudioPath === "transcriptions" ||
-				  (row.provider === "workers-ai" &&
-						[
-							"@cf/openai/whisper",
-							"@cf/deepgram/flux",
-							"@cf/deepgram/nova-3",
-						].includes(row.model))
+			: nativeAudioPath === "transcriptions"
 				? "voice_stt"
 				: null;
 	const providerUsage =

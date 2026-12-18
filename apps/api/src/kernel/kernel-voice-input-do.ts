@@ -1,5 +1,6 @@
 /** STT-only browser dictation for the Tedix OS composer. */
 import type { RecordVoiceProviderUsageInput } from "@tedix/api-contract/schemas/billing-provider-costs";
+import { WORKERS_AI_STREAMING_STT_MODEL } from "@tedix/voice/provider-models";
 import {
 	createInstrumentedVoiceTranscriber,
 	filterVoiceUtterance,
@@ -191,7 +192,7 @@ export class KernelVoiceInputDO extends VoiceInputBase {
 			providerUsageId: `workers-ai:voice-stt:${context.callId}`,
 			gatewayLogId: context.gatewayLogId,
 			provider: "workers-ai",
-			model: "@cf/deepgram/flux",
+			model: WORKERS_AI_STREAMING_STT_MODEL,
 			usageKind: "voice_stt",
 			unit: "seconds",
 			quantity: Math.max(

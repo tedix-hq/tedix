@@ -12,6 +12,7 @@
  */
 
 import type { RecordVoiceProviderUsageInput } from "@tedix/api-contract/schemas/billing-provider-costs";
+import { WORKERS_AI_STREAMING_STT_MODEL } from "@tedix/voice/provider-models";
 import {
 	createInstrumentedVoiceTranscriber,
 	filterVoiceUtterance,
@@ -230,7 +231,7 @@ export class KernelVoiceDO extends VoiceAgentBase {
 			providerUsageId: `workers-ai:voice-stt:${ctx.callId}`,
 			gatewayLogId: ctx.sttGatewayLogId,
 			provider: "workers-ai",
-			model: "@cf/deepgram/flux",
+			model: WORKERS_AI_STREAMING_STT_MODEL,
 			usageKind: "voice_stt",
 			unit: "seconds",
 			quantity: Math.max(
