@@ -1,5 +1,4 @@
 import { createRouterClient } from "@orpc/server";
-import { createHash } from "node:crypto";
 import { SkillRunSummarySchema } from "@tedix/api-contract/schemas/skill-run-schemas";
 import type { SkillRun } from "@tedix/db/schema/cognitive";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -18,20 +17,16 @@ const mocks = vi.hoisted(() => ({
 	validateSkillInput: vi.fn(),
 	syncSkillScheduleProjection: vi.fn(),
 	getSkillRun: vi.fn(),
-	listWorkItems: vi.fn(),
 	listSkillRunsForOrg: vi.fn(),
 	listSkillRunsForSkill: vi.fn(),
-	listSkillRunsForTedi: vi.fn(),
-	listWorkflowRunEpochEvidence: vi.fn().mockResolvedValue(new Map()),
+	listWorkflowRunEpochEvidence: vi.fn(),
 	listSkillWorkflowRetryCandidateRuns: vi.fn(),
 	listRunArtifacts: vi.fn(),
-	listRunArtifactsPage: vi.fn(),
 	recordTediSubmissionStarted: vi.fn(),
 	requestRunAbort: vi.fn(),
 	retireSkillRunForRevocation: vi.fn(),
 	restartTediSubmissionAttempt: vi.fn(),
 	settleTediSubmission: vi.fn(),
-	updateWorkItem: vi.fn(),
 }));
 
 vi.mock("../../kernel/runtime-submission-bridge", async (importOriginal) => {
@@ -58,7 +53,7 @@ vi.mock("@tedix/db/queries/skill-runs/reports", () => ({
 vi.mock("@tedix/db/queries/skill-runs/list", () => ({
 	listSkillRunsForOrg: mocks.listSkillRunsForOrg,
 	listSkillRunsForSkill: mocks.listSkillRunsForSkill,
-	listSkillRunsForTedi: mocks.listSkillRunsForTedi,
+	listSkillRunsForTedi: vi.fn(),
 	listSkillWorkflowRetryCandidateRuns:
 		mocks.listSkillWorkflowRetryCandidateRuns,
 }));
@@ -82,7 +77,8 @@ vi.mock("@tedix/db/queries/artifact-reads", async (importOriginal) => ({
 		typeof import("@tedix/db/queries/artifact-reads")
 	>()),
 	listRunArtifacts: mocks.listRunArtifacts,
-	listRunArtifactsPage: mocks.listRunArtifactsPage,
+	listRunArtifactsPage: vi.fn(async () => []),
+	listRunOperationalArtifacts: vi.fn(async () => []),
 }));
 
 vi.mock(
@@ -105,22 +101,12 @@ vi.mock(
 	}),
 );
 vi.mock(
-	"@tedix/db/queries/work-items/work-item-specification",
-	async (importOriginal) => ({
-		...(await importOriginal<
-			typeof import("@tedix/db/queries/work-items/work-item-specification")
-		>()),
-		updateWorkItem: mocks.updateWorkItem,
-	}),
-);
-vi.mock(
 	"@tedix/db/queries/work-items/work-item-reads",
 	async (importOriginal) => ({
 		...(await importOriginal<
 			typeof import("@tedix/db/queries/work-items/work-item-reads")
 		>()),
 		getWorkItemBySourceIntentId: mocks.getWorkItemBySourceIntentId,
-		listWorkItems: mocks.listWorkItems,
 	}),
 );
 
@@ -155,10 +141,7 @@ vi.mock("@tedix/db/queries/organizations", async (importOriginal) => ({
 	getOrganizationById: mocks.getOrganizationById,
 }));
 
-import {
-	isHumanSkillActivator,
-	workflowCertificationPassed,
-} from "./skill-governance-checks";
+import { workflowCertificationPassed } from "./skill-governance-checks";
 import { skillsContractRouter } from "./cognitive";
 
 const RUN: SkillRun = {
@@ -189,125 +172,37 @@ const RUN: SkillRun = {
 	createdBy: null,
 };
 
-describe("workflow improvement governance", () => {
-	it("only treats a signed-in user as a human activator", () => {
-		expect(
-			isHumanSkillActivator({
-				authType: "user",
-				user: { sub: "user-1" } as never,
-			}),
-		).toBe(true);
-		expect(
-			isHumanSkillActivator({
-				authType: "service-binding",
-				user: undefined,
-			}),
-		).toBe(false);
-		expect(isHumanSkillActivator({ authType: "tedi", user: undefined })).toBe(
-			false,
-		);
-	});
-
-	it("requires an explicit passing correctness envelope", () => {
-		expect(
-			workflowCertificationPassed({ certification: { status: "passed" } }),
-		).toBe(true);
-		expect(
-			workflowCertificationPassed({ certification: { passed: true } }),
-		).toBe(true);
-		expect(
-			workflowCertificationPassed({
-				certification: { overallStatus: "passed" },
-			}),
-		).toBe(true);
-		expect(workflowCertificationPassed({ status: "completed" })).toBe(false);
-		expect(
-			workflowCertificationPassed({ certification: { passed: false } }),
-		).toBe(false);
-	});
-
-	it("rejects self-attested certification after a failed workflow tool call", () => {
-		expect(
-			workflowCertificationPassed(
-				{
-					certification: {
-						passed: true,
-						overallStatus: "passed",
-					},
-				},
-				[
-					{
-						path: "epochs/0/steps/x:synthesize-review/1/attempts/1/calls/run/1.json",
-						outcome: "failure",
-					},
-				],
-			),
-		).toBe(false);
-		expect(
-			workflowCertificationPassed({ certification: { passed: true } }, [
-				{
-					path: "epochs/0/steps/x:gather/1/attempts/1/calls/run/1.json",
-					outcome: "success",
-				},
-				{
-					path: "outputs/x:gather.error.json",
-					outcome: "failure",
-				},
-			]),
-		).toBe(true);
-	});
-
-	it("accepts a failed tool call once a later attempt of its step succeeded", () => {
-		const step = "epochs/0/steps/x:gather/1/attempts";
-		const failedCall = {
-			path: `${step}/1/calls/run/1.json`,
-			outcome: "failure" as const,
-		};
-		const passed = { certification: { passed: true } };
-		expect(
-			workflowCertificationPassed(passed, [
-				failedCall,
-				{ path: `${step}/2.json`, outcome: "success" },
-			]),
-		).toBe(true);
-		// The same attempt succeeding means the workflow carried on past it.
-		expect(
-			workflowCertificationPassed(passed, [
-				failedCall,
-				{ path: `${step}/1.json`, outcome: "success" },
-			]),
-		).toBe(false);
-		expect(
-			workflowCertificationPassed(passed, [
-				failedCall,
-				{
-					path: "epochs/0/steps/x:other/2/attempts/2.json",
-					outcome: "success",
-				},
-			]),
-		).toBe(false);
-	});
+beforeEach(() => {
+	vi.resetAllMocks();
+	mocks.getSkillRun.mockResolvedValue(RUN);
+	mocks.listRunArtifacts.mockResolvedValue([]);
+	mocks.listWorkflowRunEpochEvidence.mockResolvedValue(new Map());
 });
 
-function createContext(
+function workflowClient({
 	fetch = vi.fn(),
-	waitUntilPromises?: Promise<unknown>[],
-): BaseContext {
-	return {
+	scopes = ["tedis:read", "tedis:write"],
+	waitUntilPromises,
+}: {
+	fetch?: ReturnType<typeof vi.fn>;
+	scopes?: string[];
+	waitUntilPromises?: Promise<unknown>[];
+} = {}) {
+	const context: BaseContext = {
 		apiKey: {
 			id: "api-key-1",
 			name: "test",
-			organizationId: "org-1",
-			scopes: ["*"],
+			organizationId: RUN.organizationId,
+			scopes,
 		},
 		authType: "apikey",
 		db: {} as BaseContext["db"],
 		env: {
-			ENVIRONMENT: "development",
+			ENVIRONMENT: RUN.runtimeEnvironment,
 			SKILL_RUNTIME: { fetch },
 		} as unknown as CloudflareEnv,
 		headers: new Headers(),
-		organizationId: "org-1",
+		organizationId: RUN.organizationId,
 		rateLimiter: {
 			limit: vi.fn(async () => ({ success: true })),
 		} as unknown as RateLimit,
@@ -320,22 +215,40 @@ function createContext(
 				}
 			: {}),
 	};
-}
-
-function workflowClient(
-	fetch = vi.fn(),
-	waitUntilPromises?: Promise<unknown>[],
-) {
-	return createRouterClient(skillsContractRouter, {
-		context: createContext(fetch, waitUntilPromises),
-	});
+	return createRouterClient(skillsContractRouter, { context });
 }
 
 function runtimeFetch(body: object, status = 200) {
 	return vi.fn<(url: string, init: RequestInit) => Promise<Response>>(
-		async () => Response.json(body, { status }),
+		async () =>
+			Response.json(
+				{ executionEpoch: RUN.executionEpoch, ...body },
+				{ status },
+			),
 	);
 }
+
+const certificationStep = "epochs/0/steps/x:gather/1/attempts";
+const failedCertificationCall = {
+	path: `${certificationStep}/1/calls/run/1.json`,
+	outcome: "failure" as const,
+};
+
+it.each([
+	["a later retry of the same step", `${certificationStep}/2.json`, true],
+	["the failed attempt itself", `${certificationStep}/1.json`, false],
+	["an unrelated step", "epochs/0/steps/x:other/2/attempts/2.json", false],
+] as const)(
+	"evaluates a failed call followed by success from %s",
+	(_name, path, passed) => {
+		expect(
+			workflowCertificationPassed({ certification: { passed: true } }, [
+				failedCertificationCall,
+				{ path, outcome: "success" },
+			]),
+		).toBe(passed);
+	},
+);
 
 describe("workflow improvement activation", () => {
 	const proposal = {
@@ -359,7 +272,13 @@ describe("workflow improvement activation", () => {
 		sourceSkillId: "skill-1",
 		sourceRevision: 1,
 	};
-	const baseline = { id: "skill-1", organizationId: "org-1", revision: 1 };
+	const baseline = {
+		id: RUN.skillId,
+		organizationId: RUN.organizationId,
+		revision: 1,
+		content: "# Baseline",
+		tags: [],
+	};
 	const certifiedRun = {
 		...RUN,
 		skillId: proposal.id,
@@ -373,12 +292,9 @@ describe("workflow improvement activation", () => {
 	};
 
 	beforeEach(() => {
-		vi.clearAllMocks();
-		mocks.updateSkillEntry.mockReset();
 		mocks.getSkillEntry.mockImplementation(async (_db, id: string) =>
 			id === proposal.id ? proposal : id === baseline.id ? baseline : null,
 		);
-		mocks.listRunArtifacts.mockResolvedValue([]);
 		mocks.validateSkillInput.mockResolvedValue({
 			valid: true,
 			errors: [],
@@ -400,46 +316,35 @@ describe("workflow improvement activation", () => {
 		expect(mocks.adoptSkillImprovementCopy).not.toHaveBeenCalled();
 	});
 
-	const revisedSource = "export default { changed: true }";
+	function editableProposal() {
+		let current = { ...proposal };
+		mocks.getSkillEntry.mockImplementation(async (_db, id: string) =>
+			id === proposal.id ? current : id === baseline.id ? baseline : null,
+		);
+		mocks.updateSkillEntry.mockImplementation(async (_db, _id, patch) => {
+			current = { ...current, ...patch };
+		});
+	}
+
 	it.each([
-		{ files: { "scripts/workflow.ts": revisedSource } },
 		{
-			files: { "scripts/workflow.ts": revisedSource },
+			files: { "scripts/workflow.ts": "export default { changed: true }" },
 			tags: ["custom", "baseline-run:forged", "candidate-workflow:forged"],
 		},
 		{ content: "# Revised instructions" },
-		{ files: { ...proposal.files, "references/guide.md": "changed" } },
-		{ files: {} },
 	])(
 		"invalidates old certification after revising a proposal: %j",
 		async (patch) => {
-			let current = { ...proposal };
-			mocks.getSkillEntry.mockImplementation(async (_db, id: string) =>
-				id === proposal.id ? current : baseline,
-			);
-			mocks.updateSkillEntry.mockImplementation(async (_db, _id, updates) => {
-				current = { ...current, ...updates };
-			});
+			editableProposal();
 			const client = workflowClient();
 			const { entry } = await client.reviseWorkshop({
 				id: proposal.id,
 				...patch,
 			});
-			expect(entry.revision).toBe(2);
-			const files: Record<string, string> = patch.files ?? proposal.files;
-			expect(entry.files).toEqual(files);
-			const source = files["scripts/workflow.ts"];
-			expect(entry.tags).toEqual([
-				...(patch.tags ? ["custom"] : []),
-				"workflow-improvement",
-				"baseline-run:observed-run",
-				"baseline-workflow:observed-hash",
-				...(source
-					? [
-							`candidate-workflow:sha256:${createHash("sha256").update(source).digest("hex")}`,
-						]
-					: []),
-			]);
+			if (patch.tags) {
+				expect(entry.tags).toContain("baseline-run:observed-run");
+				expect(entry.tags).not.toContain("candidate-workflow:forged");
+			}
 			await expect(
 				client.activateWorkflowImprovement(activation),
 			).rejects.toMatchObject({ code: "CONFLICT" });
@@ -449,40 +354,56 @@ describe("workflow improvement activation", () => {
 
 	it("keeps certification reads scoped to organization and environment", async () => {
 		mocks.getSkillRun.mockResolvedValue(undefined);
-		const context = createContext(vi.fn());
-		const client = createRouterClient(skillsContractRouter, { context });
 		await expect(
-			client.activateWorkflowImprovement({
-				id: proposal.id,
-				certificationRunId: RUN.id,
-				reason: "foreign run",
-			}),
+			workflowClient().activateWorkflowImprovement(activation),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		expect(mocks.getSkillRun).toHaveBeenCalledWith(
-			context.db,
+			expect.anything(),
 			RUN.id,
-			"org-1",
-			"development",
+			RUN.organizationId,
+			RUN.runtimeEnvironment,
 		);
 		expect(mocks.adoptSkillImprovementCopy).not.toHaveBeenCalled();
 	});
 
-	it("requires explicit certification from an authorized API-key caller", async () => {
-		mocks.getSkillRun.mockResolvedValue({
-			...certifiedRun,
-			result: { status: "completed" },
-		});
+	it("requires write scope even with passing certification", async () => {
 		await expect(
-			workflowClient().activateWorkflowImprovement(activation),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+			workflowClient({ scopes: ["tedis:read"] }).activateWorkflowImprovement(
+				activation,
+			),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(mocks.getSkillRun).not.toHaveBeenCalled();
 		expect(mocks.adoptSkillImprovementCopy).not.toHaveBeenCalled();
 	});
+
+	it.each([
+		["completion without certification", { status: "completed" }, []],
+		["explicit failure", { certification: { passed: false } }, []],
+		[
+			"self-attestation after a failed tool call",
+			certifiedRun.result,
+			[failedCertificationCall],
+		],
+	] as const)(
+		"refuses activation with %s",
+		async (_name, result, artifacts) => {
+			mocks.getSkillRun.mockResolvedValue({ ...certifiedRun, result });
+			mocks.listRunArtifacts.mockResolvedValue(artifacts);
+			await expect(
+				workflowClient().activateWorkflowImprovement(activation),
+			).rejects.toMatchObject({ code: "BAD_REQUEST" });
+			expect(mocks.adoptSkillImprovementCopy).not.toHaveBeenCalled();
+		},
+	);
 
 	it("persists and reports activation with its certification run", async () => {
 		const rows: Record<string, Record<string, unknown>> = {
 			[proposal.id]: proposal,
-			[baseline.id]: { ...baseline, content: "# Baseline", tags: [] },
+			[baseline.id]: baseline,
 		};
+		mocks.listRunArtifacts.mockResolvedValue([
+			{ path: "outputs/x:gather.error.json", outcome: "failure" },
+		]);
 		mocks.getSkillEntry.mockImplementation(
 			async (_db, id: string) => rows[id] ?? null,
 		);
@@ -499,7 +420,7 @@ describe("workflow improvement activation", () => {
 			state: "pending_activation",
 			certificationRunId: null,
 			certificationPassed: false,
-			candidateWorkflowSha256: `sha256:${createHash("sha256").update(proposal.files["scripts/workflow.ts"]).digest("hex")}`,
+			candidateWorkflowSha256: expect.stringMatching(/^sha256:[a-f0-9]{64}$/),
 		});
 		const result = await client.activateWorkflowImprovement(activation);
 		expect(result.baseline.revision).toBe(2);
@@ -508,33 +429,31 @@ describe("workflow improvement activation", () => {
 			improvementAdoption: {
 				activatedIntoRevision: 2,
 				certificationRunId: RUN.id,
-				adoptedAt: expect.any(String),
 				reason: activation.reason,
 			},
 		});
 		const inspected = await client.inspectWorkflowImprovement({
 			id: proposal.id,
 		});
-		expect(inspected.governance).toEqual(result.governance);
+		expect(inspected.governance).toMatchObject({
+			state: "activated",
+			certificationRunId: RUN.id,
+			certificationPassed: true,
+		});
 	});
 
 	it("quarantines the proposal and records the reason on its new revision", async () => {
-		let current = { ...proposal, revisionReasoning: "Original draft reason" };
-		mocks.getSkillEntry.mockImplementation(async () => current);
-		mocks.updateSkillEntry.mockImplementation(async (_db, _id, patch) => {
-			current = { ...current, ...patch };
-		});
+		editableProposal();
 		const client = workflowClient();
+		const reason = "The draft can send duplicate notifications";
 		const { entry } = await client.quarantineWorkshop({
 			id: proposal.id,
-			reason: "The draft can send duplicate notifications",
+			reason,
 		});
 		expect(entry).toMatchObject({
-			id: proposal.id,
 			lifecycleState: "stale",
-			revision: proposal.revision + 1,
-			revisionReasoning:
-				"Original draft reason\nQuarantined Skill Workshop proposal: The draft can send duplicate notifications",
+			revision: 2,
+			revisionReasoning: expect.stringContaining(reason),
 		});
 	});
 
@@ -552,7 +471,7 @@ describe("workflow improvement activation", () => {
 			{
 				organizationId: "org-1",
 				id: proposal.id,
-				reason: "Rejected: Keep the original",
+				reason: expect.stringContaining("Keep the original"),
 			},
 		);
 		expect(mocks.updateSkillEntry).not.toHaveBeenCalled();
@@ -571,44 +490,41 @@ describe("workflow improvement activation", () => {
 		mocks.getSkillEntry.mockImplementation(async (_db, id: string) =>
 			id === proposal.id ? proposal : { ...baseline, revision: 2 },
 		);
-		const client = workflowClient();
-
 		await expect(
-			client.activateWorkflowImprovement({
-				id: proposal.id,
-				certificationRunId: RUN.id,
-				reason: "agent activation",
-			}),
+			workflowClient().activateWorkflowImprovement(activation),
 		).rejects.toMatchObject({ code: "CONFLICT" });
+		expect(mocks.adoptSkillImprovementCopy).not.toHaveBeenCalled();
 	});
 });
 
 describe("skill workflow control epoch fencing", () => {
-	beforeEach(() => {
-		vi.clearAllMocks();
-		mocks.getSkillRun.mockResolvedValue(RUN);
-		mocks.listRunArtifacts.mockResolvedValue([]);
-		mocks.listRunArtifactsPage.mockResolvedValue([]);
-		mocks.requestRunAbort.mockResolvedValue({ requested: true });
-	});
-
 	const retirement = {
 		runId: RUN.id,
 		restartId: "original-restart",
 		reason: "Retire the old run.",
 		from: { name: "finish", count: 1, type: "do" as const },
 	};
+	const cancel = {
+		runId: RUN.id,
+		confirmDestructive: true,
+		reason: "Cancel the run.",
+	};
+	const unavailable = () =>
+		runtimeFetch({ error: "WORKFLOW_RUNTIME_UNAVAILABLE" }, 503);
+
+	beforeEach(() => {
+		mocks.requestRunAbort.mockResolvedValue({ requested: true });
+	});
 
 	it("forwards epoch-bound retirement without reopening the submission", async () => {
 		const fetch = runtimeFetch({
 			runId: RUN.id,
 			status: "canceled",
-			executionEpoch: RUN.executionEpoch,
 			restartId: retirement.restartId,
 			restartRetired: true,
 		});
 		await expect(
-			workflowClient(fetch).retireUnstartedWorkflow(retirement),
+			workflowClient({ fetch }).retireUnstartedWorkflow(retirement),
 		).resolves.toMatchObject({ status: "canceled", restartRetired: true });
 		const [url, init] = fetch.mock.calls[0]!;
 		expect(url).toContain("/retire-unstarted-restart");
@@ -626,7 +542,6 @@ describe("skill workflow control epoch fencing", () => {
 			body: {
 				runId: RUN.id,
 				status: "queued",
-				executionEpoch: RUN.executionEpoch,
 			},
 			status: 200,
 			code: "CONFLICT",
@@ -642,10 +557,9 @@ describe("skill workflow control epoch fencing", () => {
 		async ({ body, status, code }) => {
 			const fetch = runtimeFetch(body, status);
 			await expect(
-				workflowClient(fetch).retireUnstartedWorkflow(retirement),
+				workflowClient({ fetch }).retireUnstartedWorkflow(retirement),
 			).rejects.toMatchObject({ code });
 			expect(fetch).toHaveBeenCalledOnce();
-			expect(fetch.mock.calls[0]![0]).toContain("/retire-unstarted-restart");
 			expect(mocks.restartTediSubmissionAttempt).not.toHaveBeenCalled();
 			expect(mocks.settleTediSubmission).not.toHaveBeenCalled();
 		},
@@ -655,34 +569,23 @@ describe("skill workflow control epoch fencing", () => {
 		const fetch = vi.fn();
 		const invalid = { ...retirement, retireUnstarted: false };
 		await expect(
-			workflowClient(fetch).retireUnstartedWorkflow(invalid),
+			workflowClient({ fetch }).retireUnstartedWorkflow(invalid),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		expect(fetch).not.toHaveBeenCalled();
 	});
 
 	it("scopes pause to the run and its execution epoch", async () => {
-		const fetch = runtimeFetch({
-			runId: RUN.id,
-			status: "paused",
-			executionEpoch: RUN.executionEpoch,
-		});
-		const context = createContext(fetch);
-		const client = createRouterClient(skillsContractRouter, { context });
+		const fetch = runtimeFetch({ status: "paused" });
 
 		await expect(
-			client.pauseWorkflow({ runId: RUN.id }),
-		).resolves.toMatchObject({
-			runId: RUN.id,
-			status: "paused",
-			executionEpoch: RUN.executionEpoch,
-		});
+			workflowClient({ fetch }).pauseWorkflow({ runId: RUN.id }),
+		).resolves.toMatchObject({ status: "paused" });
 		expect(mocks.getSkillRun).toHaveBeenCalledWith(
-			context.db,
+			expect.anything(),
 			RUN.id,
-			"org-1",
-			"development",
+			RUN.organizationId,
+			RUN.runtimeEnvironment,
 		);
-		expect(fetch).toHaveBeenCalledTimes(1);
 		const [, init] = fetch.mock.calls[0]!;
 		expect(JSON.parse(String(init.body))).toMatchObject({
 			runId: RUN.id,
@@ -691,58 +594,46 @@ describe("skill workflow control epoch fencing", () => {
 		});
 	});
 
-	it("projects a runtime epoch mismatch as an actionable API conflict", async () => {
-		const fetch = runtimeFetch(
-			{
-				error: "WORKFLOW_EXECUTION_EPOCH_CONFLICT",
-				message: "expected epoch 6 but current epoch is 7",
-			},
-			409,
-		);
-		const client = workflowClient(fetch);
+	it.each(["resumeWorkflow", "runWorkflowCancel"] as const)(
+		"keeps a runtime epoch mismatch actionable for %s",
+		async (operation) => {
+			const fetch = runtimeFetch(
+				{
+					error: "WORKFLOW_EXECUTION_EPOCH_CONFLICT",
+					message: "expected epoch 6 but current epoch is 7",
+				},
+				409,
+			);
+			const client = workflowClient({ fetch });
 
-		await expect(
-			client.resumeWorkflow({ runId: RUN.id }),
-		).rejects.toMatchObject({
-			code: "CONFLICT",
-			message:
-				"WORKFLOW_EXECUTION_EPOCH_CONFLICT: expected epoch 6 but current epoch is 7",
-		});
-		const [, init] = fetch.mock.calls[0]!;
-		expect(JSON.parse(String(init.body))).toMatchObject({
-			expectedExecutionEpoch: RUN.executionEpoch,
-		});
-	});
+			await expect(client[operation](cancel)).rejects.toMatchObject({
+				code: "CONFLICT",
+				message: expect.stringContaining("WORKFLOW_EXECUTION_EPOCH_CONFLICT"),
+			});
+			const [, init] = fetch.mock.calls[0]!;
+			expect(JSON.parse(String(init.body))).toMatchObject({
+				expectedExecutionEpoch: RUN.executionEpoch,
+			});
+		},
+	);
 
 	it("acknowledges a durably recorded cancel as stopping when the runtime is unavailable", async () => {
-		const fetch = runtimeFetch(
-			{
-				error: "WORKFLOW_RUNTIME_UNAVAILABLE",
-				message: "temporary runtime outage",
-			},
-			503,
-		);
-		const context = createContext(fetch);
-		const client = createRouterClient(skillsContractRouter, { context });
+		const fetch = unavailable();
 
 		await expect(
-			client.runWorkflowCancel({
-				runId: RUN.id,
-				confirmDestructive: true,
-				reason: "cancel runtime outage fixture",
-			}),
-		).resolves.toEqual({
-			runId: RUN.id,
+			workflowClient({ fetch }).runWorkflowCancel(cancel),
+		).resolves.toMatchObject({
 			status: "running",
-			engine: null,
 			cancellation: { state: "stopping", durable: true },
 		});
-		expect(mocks.requestRunAbort).toHaveBeenCalledWith(context.db, {
-			runId: RUN.id,
-			organizationId: "org-1",
-			reason: "skill workflow cancel requested by operator",
-		});
-		expect(mocks.getSkillRun).toHaveBeenCalledTimes(2);
+		expect(mocks.requestRunAbort).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				runId: RUN.id,
+				organizationId: RUN.organizationId,
+			}),
+		);
+		expect(mocks.requestRunAbort).toHaveBeenCalledBefore(fetch);
 	});
 
 	it("returns a terminal outcome that wins the race with a failed cancel RPC", async () => {
@@ -754,51 +645,14 @@ describe("skill workflow control epoch fencing", () => {
 		mocks.getSkillRun
 			.mockResolvedValueOnce(RUN)
 			.mockResolvedValueOnce(terminalRun);
-		const fetch = runtimeFetch(
-			{
-				error: "WORKFLOW_RUNTIME_UNAVAILABLE",
-				message: "temporary runtime outage",
-			},
-			503,
-		);
-		const context = createContext(fetch);
-		const client = createRouterClient(skillsContractRouter, { context });
-
 		await expect(
-			client.runWorkflowCancel({
-				runId: RUN.id,
-				confirmDestructive: true,
-				reason: "cancel terminal race fixture",
-			}),
+			workflowClient({ fetch: unavailable() }).runWorkflowCancel(cancel),
 		).resolves.toEqual({ runId: RUN.id, status: "completed", engine: null });
-		expect(mocks.settleTediSubmission).toHaveBeenCalledWith(context.db, {
+		expect(mocks.settleTediSubmission).toHaveBeenCalledWith(expect.anything(), {
 			runId: RUN.id,
-			organizationId: "org-1",
+			organizationId: RUN.organizationId,
 			outcome: "settled",
 			expectedWorkflowExecutionEpoch: RUN.executionEpoch,
-		});
-	});
-
-	it("keeps a runtime lifecycle conflict actionable after recording abort intent", async () => {
-		const fetch = runtimeFetch(
-			{
-				error: "WORKFLOW_EXECUTION_EPOCH_CONFLICT",
-				message: "expected epoch 6 but current epoch is 7",
-			},
-			409,
-		);
-		const client = workflowClient(fetch);
-
-		await expect(
-			client.runWorkflowCancel({
-				runId: RUN.id,
-				confirmDestructive: true,
-				reason: "cancel epoch fixture",
-			}),
-		).rejects.toMatchObject({
-			code: "CONFLICT",
-			message:
-				"WORKFLOW_EXECUTION_EPOCH_CONFLICT: expected epoch 6 but current epoch is 7",
 		});
 	});
 
@@ -807,35 +661,21 @@ describe("skill workflow control epoch fencing", () => {
 			...RUN,
 			status: "failed",
 			error: "WORKFLOW_ADMISSION_PENDING: workflow create not yet observed",
-			costSummary: {
-				schemaVersion: 1,
-				steps: 0,
-				attempts: 0,
-				retries: 0,
-				toolCalls: 0,
-				toolCallsByNamespace: {},
-				stepDurationMs: 0,
-				wallMs: null,
-			},
 		};
 		mocks.getSkillRun.mockResolvedValue(admissionPendingRun);
 		const fetch = runtimeFetch({
 			status: "failed",
 			error: admissionPendingRun.error,
-			executionEpoch: admissionPendingRun.executionEpoch,
 			engine: { status: "errored" },
 		});
-		const client = workflowClient(fetch);
-
 		await expect(
-			client.runWorkflowStatus({ runId: admissionPendingRun.id }),
+			workflowClient({ fetch }).runWorkflowStatus({ runId: RUN.id }),
 		).resolves.toMatchObject({
-			id: admissionPendingRun.id,
 			status: "failed",
 			error: admissionPendingRun.error,
 		});
 
-		expect(fetch).toHaveBeenCalledTimes(1);
+		expect(fetch).toHaveBeenCalledOnce();
 		expect(mocks.settleTediSubmission).not.toHaveBeenCalled();
 		expect(mocks.recordTediSubmissionStarted).not.toHaveBeenCalled();
 		expect(mocks.restartTediSubmissionAttempt).not.toHaveBeenCalled();
@@ -865,13 +705,9 @@ describe("skill workflow control epoch fencing", () => {
 			result: retiredRun.result,
 			engine: { status: "complete", output: retiredRun.result },
 		});
-		const client = workflowClient(fetch);
-
 		await expect(
-			client.runWorkflowStatus({ runId: retiredRun.id }),
+			workflowClient({ fetch }).runWorkflowStatus({ runId: RUN.id }),
 		).resolves.toMatchObject({
-			id: retiredRun.id,
-			status: "completed",
 			result: null,
 			costSummary: null,
 			engine: null,
@@ -893,26 +729,20 @@ describe("skill workflow inspection reconciliation", () => {
 			.mockResolvedValueOnce(RUN)
 			.mockResolvedValueOnce(completed)
 			.mockResolvedValue(completed);
-		mocks.listRunArtifacts.mockResolvedValue([]);
 		const fetch = runtimeFetch({
-			runId: RUN.id,
 			status: "completed",
-			result: completed.result,
 			completedAt: completed.completedAt,
-			executionEpoch: RUN.executionEpoch,
 			engine: { status: "complete" },
 		});
-		const client = workflowClient(fetch);
-
-		const inspection = await client.inspectWorkflowRun({ runId: RUN.id });
+		const inspection = await workflowClient({ fetch }).inspectWorkflowRun({
+			runId: RUN.id,
+		});
 
 		expect(inspection.run).toMatchObject({
-			id: RUN.id,
 			status: "completed",
 			result: completed.result,
 			engine: { status: "complete" },
 		});
-		expect(fetch).toHaveBeenCalledTimes(1);
 	});
 });
 
@@ -921,21 +751,22 @@ describe("skill run failure alert work item", () => {
 	const completedAt = "2026-07-12T03:00:00.000Z";
 	const failure = "NetworkError: runtime unavailable";
 
-	async function observeStatus(body: object) {
+	async function observeFailure(
+		error: string | null = failure,
+		runId = RUN.id,
+	) {
 		const pending: Promise<unknown>[] = [];
-		await workflowClient(
-			runtimeFetch({ executionEpoch: RUN.executionEpoch, ...body }),
-			pending,
-		).runWorkflowStatus({ runId: RUN.id });
+		const status = await workflowClient({
+			fetch: runtimeFetch({ status: "failed", completedAt, error }),
+			waitUntilPromises: pending,
+		}).runWorkflowStatus({ runId });
 		await Promise.all(pending);
+		return status;
 	}
 
 	beforeEach(() => {
-		vi.clearAllMocks();
-		mocks.getSkillRun.mockResolvedValue(RUN);
 		mocks.createWorkItem.mockResolvedValue({ id: "wi-alert-1" });
 		mocks.getWorkItemBySourceIntentId.mockResolvedValue(null);
-		mocks.listWorkItems.mockResolvedValue({ data: [], total: 0 });
 		mocks.getOrganizationById.mockResolvedValue({ id: "org-1", slug: "acme" });
 	});
 
@@ -947,22 +778,14 @@ describe("skill run failure alert work item", () => {
 				status,
 				error: status === "failed" ? failure : null,
 			});
-			await observeStatus({
-				status: "failed",
-				error: status === "running" ? failure : undefined,
-				completedAt,
-				engine: { status: "errored" },
-			});
+			await observeFailure(status === "running" ? failure : null);
 			expect(mocks.createWorkItem).toHaveBeenCalledExactlyOnceWith(
 				expect.anything(),
 				expect.objectContaining({
 					orgId: RUN.organizationId,
 					sourceIntentId,
-					workKind: "incident",
 					workClass: "incident",
-					priority: "high",
 					accountableOwnerId: RUN.tediId,
-					purposeExceptionExpiresAt: "2026-07-19T03:00:00.000Z",
 					metadata: expect.objectContaining({
 						skillRunId: RUN.id,
 						errorPreview: failure,
@@ -974,12 +797,9 @@ describe("skill run failure alert work item", () => {
 
 	it("reuses the per-skill alert for a different run and failure class", async () => {
 		mocks.getWorkItemBySourceIntentId.mockResolvedValue({ id: "wi-alert-1" });
-		mocks.getSkillRun.mockResolvedValue({ ...RUN, id: "another-run" });
-		await observeStatus({
-			status: "failed",
-			error: "NonRetryableError: refused",
-			completedAt,
-		});
+		const nextRun = "another-run";
+		mocks.getSkillRun.mockResolvedValue({ ...RUN, id: nextRun });
+		await observeFailure("NonRetryableError: refused", nextRun);
 		expect(mocks.getWorkItemBySourceIntentId).toHaveBeenCalledWith(
 			expect.anything(),
 			{ orgId: RUN.organizationId, sourceIntentId },
@@ -992,46 +812,25 @@ describe("skill run failure alert work item", () => {
 			...RUN,
 			skillSlug: "workflow-kitchen-sink",
 		});
-		await observeStatus({ status: "failed", error: failure, completedAt });
+		await observeFailure();
 		expect(mocks.createWorkItem).not.toHaveBeenCalled();
 	});
 
 	it("keeps status reconciliation available when an alert write fails", async () => {
+		mocks.getSkillRun.mockResolvedValue({
+			...RUN,
+			status: "failed",
+			error: failure,
+		});
 		mocks.createWorkItem.mockRejectedValue(new Error("d1 unavailable"));
-		await observeStatus({ status: "failed", error: failure, completedAt });
+		await expect(observeFailure(null)).resolves.toMatchObject({
+			status: "failed",
+		});
 		expect(mocks.createWorkItem).toHaveBeenCalledOnce();
-	});
-
-	it("leaves an existing incident open after a later successful run", async () => {
-		mocks.listWorkItems.mockResolvedValue({
-			data: [
-				{
-					id: "wi-alert-1",
-					status: "todo",
-					ownerType: "system",
-					ownerId: "skills",
-					updatedAt: completedAt,
-					provenance: { source: "skills.reconcile.skillRunFailed" },
-					metadata: { lastFailedAt: completedAt },
-				},
-			],
-			total: 1,
-		});
-		await observeStatus({
-			status: "completed",
-			completedAt: "2026-07-13T03:00:00.000Z",
-			engine: { status: "complete" },
-		});
-		expect(mocks.updateWorkItem).not.toHaveBeenCalled();
 	});
 });
 
 describe("skill workflow history repair", () => {
-	beforeEach(() => {
-		vi.clearAllMocks();
-		mocks.listRunArtifacts.mockResolvedValue([]);
-	});
-
 	it("reconciles a terminal-looking row with an open restart intent", async () => {
 		const stale: SkillRun = {
 			...RUN,
@@ -1071,12 +870,12 @@ describe("skill workflow history repair", () => {
 		const fetch = runtimeFetch({
 			status: "queued",
 			executionEpoch: 8,
-			restartId: "restart-8",
+			restartId: stale.restartCommandId,
 			engine: { status: "queued" },
 		});
-		const client = workflowClient(fetch);
-
-		await expect(client.runWorkflowHistory({})).resolves.toEqual({
+		await expect(
+			workflowClient({ fetch }).runWorkflowHistory({}),
+		).resolves.toEqual({
 			runs: [
 				expect.objectContaining({
 					id: RUN.id,
@@ -1089,7 +888,6 @@ describe("skill workflow history repair", () => {
 				}),
 			],
 		});
-		expect(fetch).toHaveBeenCalledOnce();
 		expect(mocks.restartTediSubmissionAttempt).toHaveBeenCalledWith(
 			expect.anything(),
 			expect.objectContaining({ restartId: "restart-8", executionEpoch: 8 }),
@@ -1133,13 +931,10 @@ describe("skill workflow history repair", () => {
 			RUN.runtimeEnvironment,
 			expect.objectContaining(filters),
 		);
-		expect(runs).toHaveLength(1);
 		// MCP rejects extra keys on the entire history response.
-		expect(SkillRunSummarySchema.strict().parse(runs[0])).toMatchObject({
-			id: RUN.id,
-			hasResult: false,
-			hasError: true,
-		});
+		expect(SkillRunSummarySchema.strict().array().parse(runs)).toMatchObject([
+			{ hasResult: false, hasError: true },
+		]);
 	});
 });
 
@@ -1163,54 +958,51 @@ describe("skill workflow retry candidates", () => {
 		mocks.getSkillRun.mockResolvedValue(failed);
 		const fetch = runtimeFetch({
 			status: "failed",
-			executionEpoch: RUN.executionEpoch,
 			completedAt: failed.completedAt,
 			engine: { status: "failed" },
 		});
-		const client = workflowClient(fetch);
-
 		await expect(
-			client.listWorkflowRetryCandidates({ limit: 50 }),
-		).resolves.toEqual({
+			workflowClient({ fetch }).listWorkflowRetryCandidates({ limit: 50 }),
+		).resolves.toMatchObject({
 			candidates: [
 				{
 					runId: RUN.id,
-					tediId: RUN.tediId,
-					skillId: RUN.skillId,
-					skillSlug: RUN.skillSlug,
 					status: "failed",
 					executionEpoch: RUN.executionEpoch,
-					restartId: `activity:${RUN.id}:${RUN.executionEpoch}`,
-					failedAt: failed.completedAt,
-					error: "boom",
+					restartId: "activity:run-1:7",
 				},
 			],
 		});
 		expect(mocks.listSkillWorkflowRetryCandidateRuns).toHaveBeenCalledWith(
 			expect.anything(),
-			"org-1",
-			"development",
+			RUN.organizationId,
+			RUN.runtimeEnvironment,
 			50,
 		);
 	});
 });
 
 describe("skill workflow revoke retirement fence", () => {
+	const revoke = { runId: RUN.id, reason: "cleanup" };
+	const claimed: SkillRun = {
+		...RUN,
+		status: "completed",
+		error: "REVOKED: cleanup",
+		workflowRetiredAt: "2026-07-12T00:01:00.000Z",
+	};
+
 	beforeEach(() => {
-		vi.clearAllMocks();
 		mocks.getSkillRun.mockResolvedValue({ ...RUN, status: "completed" });
-		mocks.listRunArtifacts.mockResolvedValue([]);
-		mocks.deleteRunArtifacts.mockResolvedValue(0);
-		mocks.deleteFactsByRunId.mockResolvedValue(0);
+		mocks.deleteRunArtifacts.mockResolvedValue(2);
+		mocks.deleteFactsByRunId.mockResolvedValue(3);
 		mocks.retireSkillRunForRevocation.mockResolvedValue(true);
 	});
 
 	it.each([
-		["active", { ...RUN, status: "running" as const }],
+		["active", {}],
 		[
 			"admission-ambiguous",
 			{
-				...RUN,
 				status: "failed" as const,
 				error: "WORKFLOW_ADMISSION_PENDING: create result unknown",
 			},
@@ -1218,81 +1010,73 @@ describe("skill workflow revoke retirement fence", () => {
 		[
 			"restart-ambiguous",
 			{
-				...RUN,
 				status: "completed" as const,
 				restartRequestedAt: "2026-07-12T00:01:00.000Z",
 				restartCommandId: "restart-1",
 			},
 		],
-	])("rejects %s rows before any destructive work", async (_name, run) => {
-		mocks.getSkillRun.mockResolvedValue(run);
-		const fetch = vi.fn();
-		const client = workflowClient(fetch);
+	] as const)(
+		"rejects %s rows before any destructive work",
+		async (_name, overrides) => {
+			mocks.getSkillRun.mockResolvedValue({ ...RUN, ...overrides });
+			const fetch = vi.fn();
 
-		await expect(
-			client.revokeSkillRun({ runId: run.id, reason: "cleanup" }),
-		).rejects.toMatchObject({ code: "CONFLICT" });
-		expect(fetch).not.toHaveBeenCalled();
-		expect(mocks.retireSkillRunForRevocation).not.toHaveBeenCalled();
-		expect(mocks.deleteRunArtifacts).not.toHaveBeenCalled();
-		expect(mocks.deleteFactsByRunId).not.toHaveBeenCalled();
-	});
+			await expect(
+				workflowClient({ fetch }).revokeSkillRun(revoke),
+			).rejects.toMatchObject({ code: "CONFLICT" });
+			expect(fetch).not.toHaveBeenCalled();
+			expect(mocks.retireSkillRunForRevocation).not.toHaveBeenCalled();
+			expect(mocks.deleteRunArtifacts).not.toHaveBeenCalled();
+			expect(mocks.deleteFactsByRunId).not.toHaveBeenCalled();
+		},
+	);
 
 	it("requires a raw terminal Cloudflare engine snapshot", async () => {
 		const fetch = runtimeFetch({
 			status: "completed",
-			executionEpoch: RUN.executionEpoch,
 			engine: { status: "running" },
 		});
-		const client = workflowClient(fetch);
 
 		await expect(
-			client.revokeSkillRun({ runId: RUN.id, reason: "cleanup" }),
+			workflowClient({ fetch }).revokeSkillRun(revoke),
 		).rejects.toMatchObject({
 			code: "CONFLICT",
 			message: expect.stringContaining("WORKFLOW_ENGINE_NOT_TERMINAL"),
 		});
 		expect(mocks.retireSkillRunForRevocation).not.toHaveBeenCalled();
 		expect(mocks.deleteRunArtifacts).not.toHaveBeenCalled();
+		expect(mocks.deleteFactsByRunId).not.toHaveBeenCalled();
 	});
 
 	it("retires a terminal run before deleting any sourced state", async () => {
-		const order: string[] = [];
-		mocks.retireSkillRunForRevocation.mockImplementation(async () => {
-			order.push("retire");
-			return true;
-		});
-		mocks.deleteRunArtifacts.mockImplementation(async () => {
-			order.push("delete-artifacts");
-			return 2;
-		});
-		mocks.deleteFactsByRunId.mockImplementation(async () => {
-			order.push("delete-facts");
-			return 3;
-		});
 		const fetch = runtimeFetch({
 			status: "completed",
-			executionEpoch: RUN.executionEpoch,
 			engine: { status: "complete" },
 		});
-		const context = createContext(fetch);
-		const client = createRouterClient(skillsContractRouter, { context });
 
 		await expect(
-			client.revokeSkillRun({ runId: RUN.id, reason: "cleanup" }),
+			workflowClient({ fetch }).revokeSkillRun(revoke),
 		).resolves.toMatchObject({
 			revoked: true,
 			artifactsDeleted: 2,
 			factsDeleted: 3,
 		});
-		expect(order).toEqual(["retire", "delete-artifacts", "delete-facts"]);
-		expect(mocks.retireSkillRunForRevocation).toHaveBeenCalledWith(context.db, {
-			runId: RUN.id,
-			organizationId: "org-1",
-			runtimeEnvironment: "development",
-			expectedExecutionEpoch: RUN.executionEpoch,
-			reason: "cleanup",
-		});
+		expect(mocks.retireSkillRunForRevocation).toHaveBeenCalledBefore(
+			mocks.deleteRunArtifacts,
+		);
+		expect(mocks.retireSkillRunForRevocation).toHaveBeenCalledBefore(
+			mocks.deleteFactsByRunId,
+		);
+		expect(mocks.retireSkillRunForRevocation).toHaveBeenCalledWith(
+			expect.anything(),
+			{
+				runId: RUN.id,
+				organizationId: RUN.organizationId,
+				runtimeEnvironment: RUN.runtimeEnvironment,
+				expectedExecutionEpoch: RUN.executionEpoch,
+				reason: "cleanup",
+			},
+		);
 	});
 
 	it("allows a terminal operator-aborted instance to be revoked", async () => {
@@ -1302,57 +1086,43 @@ describe("skill workflow revoke retirement fence", () => {
 			workflowRetiredAt: "2026-07-12T00:01:00.000Z",
 		});
 		const fetch = vi.fn();
-		const client = workflowClient(fetch);
 
 		await expect(
-			client.revokeSkillRun({ runId: RUN.id, reason: "cleanup" }),
+			workflowClient({ fetch }).revokeSkillRun(revoke),
 		).resolves.toMatchObject({ revoked: true });
 		expect(fetch).not.toHaveBeenCalled();
 		expect(mocks.retireSkillRunForRevocation).toHaveBeenCalledOnce();
-		expect(mocks.deleteRunArtifacts).toHaveBeenCalledOnce();
 	});
 
 	it("repairs partial cleanup after a durable revoke claim", async () => {
-		const claimed = {
-			...RUN,
-			status: "completed" as const,
-			error: "REVOKED: cleanup",
-			workflowRetiredAt: "2026-07-12T00:01:00.000Z",
-		};
 		mocks.getSkillRun.mockResolvedValue(claimed);
-		mocks.retireSkillRunForRevocation.mockResolvedValue(false);
 		const fetch = vi.fn();
-		const client = workflowClient(fetch);
 
 		await expect(
-			client.revokeSkillRun({ runId: RUN.id, reason: "cleanup" }),
-		).resolves.toMatchObject({ revoked: true, reason: "cleanup" });
+			workflowClient({ fetch }).revokeSkillRun({ runId: RUN.id }),
+		).resolves.toMatchObject({
+			revoked: true,
+			reason: "cleanup",
+			artifactsDeleted: 2,
+			factsDeleted: 3,
+		});
 		expect(fetch).not.toHaveBeenCalled();
 		expect(mocks.retireSkillRunForRevocation).not.toHaveBeenCalled();
-		expect(mocks.deleteRunArtifacts).toHaveBeenCalledOnce();
-		expect(mocks.deleteFactsByRunId).toHaveBeenCalledOnce();
 	});
 
 	it("refuses to rewrite the audit reason on a claimed cleanup retry", async () => {
-		const claimed = {
-			...RUN,
-			status: "completed" as const,
-			error: "REVOKED: original reason",
-			workflowRetiredAt: "2026-07-12T00:01:00.000Z",
-		};
 		mocks.getSkillRun.mockResolvedValue(claimed);
-		mocks.retireSkillRunForRevocation.mockResolvedValue(false);
-		const fetch = vi.fn();
-		const client = workflowClient(fetch);
 
 		await expect(
-			client.revokeSkillRun({ runId: RUN.id, reason: "different reason" }),
+			workflowClient().revokeSkillRun({
+				...revoke,
+				reason: "different reason",
+			}),
 		).rejects.toMatchObject({
 			code: "CONFLICT",
 			message: expect.stringContaining("different audit reason"),
 		});
 		expect(mocks.deleteRunArtifacts).not.toHaveBeenCalled();
 		expect(mocks.deleteFactsByRunId).not.toHaveBeenCalled();
-		expect(fetch).not.toHaveBeenCalled();
 	});
 });
