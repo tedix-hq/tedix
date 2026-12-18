@@ -36,10 +36,8 @@ import {
 	type McpSubscriptionBindingEnv,
 } from "./mcp-events-routes";
 import { getAllowedMcpOrigins, normalizeOrigin } from "./mcp-origin";
-import {
-	buildMcpRequestListTransform,
-	type McpRequestCatalog,
-} from "./mcp-request-catalog";
+import type { McpRequestCatalog } from "./mcp-request-catalog-hydrate";
+import { buildMcpRequestListTransform } from "./mcp-request-list-transform";
 import {
 	resolveWorkflowTaskTraceId,
 	type McpRequestEnvelope,

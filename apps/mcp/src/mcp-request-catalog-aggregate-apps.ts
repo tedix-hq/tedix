@@ -1,0 +1,347 @@
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { readAggregateActivationEpoch } from "./aggregate-activation-epoch";
+import {
+	loadDiscoveryShards,
+	refreshDiscoveryShards,
+} from "./aggregate-discovery-shards";
+import { loadGatewayToolDefinition } from "./aggregate-gateway-index";
+import {
+	applyHostConnectionDefaultsToAggregateEntries,
+	withAggregateHostOrganization,
+	withMountToolScopes,
+} from "./aggregate-host-defaults";
+import { aggregateForegroundReady } from "./aggregate-revalidation";
+import { aggregateAndPrefixTools } from "./aggregate-surface";
+import {
+	aggregateSurfaceRetainedRows,
+	releaseAggregateSchemaCaches,
+} from "./aggregate-surface-cache";
+import type { AggregateAppEntry, InternalAppTool } from "./aggregate-types";
+import {
+	filterAggregateAppsForCodeNamespaces,
+	selectDiscoveryMounts,
+} from "./codemode-targeting";
+import type { MultiOrgMcpSelection } from "./human-mcp-grant";
+import type { McpRequestEnvelope } from "./mcp-request-trace";
+import type { CachedAppData } from "./mcp/app-context-cache";
+import { isNativeCatalogTool } from "./mcp/native-catalog-tools";
+import { ensurePlatformOperatorAggregateApps } from "./mcp/platform-operator-aggregation";
+import { withRetiredToolAliases } from "./mcp/retired-tool-aliases";
+import type { ResolvedApp } from "./resolution-types";
+
+// A targeted Code Mode request hydrates only the namespace its program names.
+// If that one read hits a fast transient, returning the degraded surface makes
+// the namespace disappear and the sandbox cannot run. Rebuild once before
+// executing the program. Each rebuild retains the existing 12s per-entry cap;
+// discovery/full-surface hydration stays single-attempt to avoid multiplying a
+// wide fan-out, and persistent failure still reaches the existing diagnostic.
+const SELECTIVE_AGGREGATE_HYDRATION_ATTEMPTS = 2;
+
+export async function hydrateRequestAggregateApps({
+	cachedData,
+	resolvedApp,
+	env,
+	ctx,
+	multiOrgResource,
+	multiOrgSelection,
+	requestedToolName,
+	connectTaskRequest,
+	taskBody,
+	readBody,
+	requestedCodeModeNamespaces,
+	aggregateNamespaces,
+	directHomeKernelCall,
+}: {
+	cachedData: CachedAppData;
+	resolvedApp: ResolvedApp;
+	env: CloudflareEnv;
+	ctx: ExecutionContext;
+	multiOrgResource: boolean;
+	multiOrgSelection: MultiOrgMcpSelection | null | undefined;
+	requestedToolName: string | undefined;
+	connectTaskRequest: boolean;
+	taskBody: Awaited<ReturnType<McpRequestEnvelope["readBody"]>>;
+	readBody: McpRequestEnvelope["readBody"];
+	requestedCodeModeNamespaces: ReadonlySet<string> | null;
+	aggregateNamespaces: Set<string> | null;
+	directHomeKernelCall: boolean;
+}) {
+	// Org-wide aggregation — merge tools from multiple D1-backed source apps.
+	const configuredAggregateApps: AggregateAppEntry[] = multiOrgResource
+		? (multiOrgSelection?.organizations ?? []).map((organization) => ({
+				slug: organization.gatewaySlug,
+				prefix: organization.gatewaySlug,
+				organizationId: organization.organizationId,
+				organizationMount: true,
+			}))
+		: withAggregateHostOrganization(
+				(cachedData?.metadata?.mcpConfig?.aggregateApps as
+					| AggregateAppEntry[]
+					| undefined) ?? [],
+				resolvedApp.app.organizationId,
+			);
+	// Host-level connection overrides (connectionProviderId + label/scope/scopes)
+	// default into every aggregate entry so `-{tenant}` provider variants don't
+	// need per-entry copies of the host credential binding. Explicit entry
+	// values still win.
+	const aggregateApps = multiOrgResource
+		? configuredAggregateApps
+		: applyHostConnectionDefaultsToAggregateEntries(
+				ensurePlatformOperatorAggregateApps(
+					resolvedApp.app.slug,
+					configuredAggregateApps,
+				),
+				cachedData?.metadata?.mcpConfig ?? null,
+			);
+	const nativeDescribe =
+		requestedToolName === "get_native_tool_schema" &&
+		cachedData.tools.some(
+			(tool) => tool.toolId === requestedToolName && isNativeCatalogTool(tool),
+		);
+	const useGatewayIndex =
+		!multiOrgResource &&
+		(requestedToolName === "code" || nativeDescribe) &&
+		cachedData.metadata?.mcpConfig?.codeMode === true &&
+		aggregateNamespaces?.size !== 0 &&
+		aggregateApps.length > 0;
+	const filteredAggregateApps = filterAggregateAppsForCodeNamespaces(
+		aggregateApps,
+		aggregateNamespaces,
+		cachedData?.metadata?.mcpConfig?.codeModeNamespaces as
+			| Record<string, string>
+			| undefined,
+	).map((entry) =>
+		// Native describe shares the compact registry and loads the selected
+		// definition through the same revision check as Code Mode.
+		requestedToolName === "get_info" ||
+		(useGatewayIndex && (!nativeDescribe || !entry.organizationId))
+			? { ...entry, projection: "contract" as const }
+			: entry,
+	);
+	let codeModeCatalogComplete =
+		aggregateNamespaces === null && !directHomeKernelCall;
+	// Connect reads the compact index. Program syntax can select SDK bindings,
+	// but must never select a full cross-organization schema graph. A program
+	// that reaches no provider namespace and no discovery (`async () => 1`)
+	// skips it: indexing ~20k tools cost about a second per trivial call.
+	const upstreamTaskRequest =
+		connectTaskRequest &&
+		isRecord(taskBody?.params) &&
+		typeof taskBody.params.taskId === "string" &&
+		taskBody.params.taskId.startsWith("upstream-");
+	const useDiscoveryIndex =
+		multiOrgResource &&
+		(!!requestedToolName || upstreamTaskRequest) &&
+		requestedToolName !== "get_info" &&
+		requestedCodeModeNamespaces?.size !== 0 &&
+		!directHomeKernelCall;
+	const discoveryMounts = useDiscoveryIndex
+		? selectDiscoveryMounts(
+				aggregateApps,
+				cachedData.metadata?.mcpConfig?.codeModeNamespaces
+					? null
+					: aggregateNamespaces,
+			)
+		: [];
+	// Release warm full schemas before reading and decoding the compact index.
+	if (useDiscoveryIndex) releaseAggregateSchemaCaches();
+	const activation =
+		useDiscoveryIndex || (useGatewayIndex && filteredAggregateApps.length > 0)
+			? await readAggregateActivationEpoch(env, ctx)
+			: undefined;
+	// Emit before loading graphs: an exceededMemory kill never reaches the
+	// aggregate summary. Counts identify the branch without recording programs.
+	if (multiOrgResource) {
+		console.log(
+			JSON.stringify({
+				_cm: "aggregate",
+				event: "hydration_plan",
+				mode: directHomeKernelCall
+					? "home"
+					: useDiscoveryIndex
+						? "shards"
+						: "targeted",
+				configuredAppCount: aggregateApps.length,
+				filteredAppCount: useDiscoveryIndex
+					? discoveryMounts.length
+					: filteredAggregateApps.length,
+				namespaceCount: aggregateNamespaces?.size ?? null,
+				activationCacheable: activation?.cacheable ?? null,
+				retainedToolRows: aggregateSurfaceRetainedRows(),
+			}),
+		);
+	}
+	const shardDiscovery =
+		useDiscoveryIndex && activation?.cacheable
+			? await loadDiscoveryShards(
+					env,
+					discoveryMounts,
+					new Set(),
+					activation.value,
+				)
+			: null;
+	const hydratedAggregateApps = useDiscoveryIndex ? [] : filteredAggregateApps;
+	// Missing shards rebuild serially in a separate invocation while the
+	// previous shard of each mount is served. A mount with no readable shard
+	// (never built, or its read timed out) is left out of this response, which
+	// still serves every other mount's index. Fail closed only when no mount has
+	// one, instead of falling back to a giant live catalog.
+	const refreshEntries = shardDiscovery
+		? [
+				...shardDiscovery.hydrate,
+				...shardDiscovery.rebuild,
+				...(shardDiscovery.refresh ? [shardDiscovery.refresh] : []),
+			]
+		: discoveryMounts;
+	if (activation?.cacheable && refreshEntries.length)
+		refreshDiscoveryShards(
+			{
+				entries: refreshEntries,
+				activationEpoch: activation.value,
+				rootSlug: resolvedApp.app.slug,
+			},
+			ctx,
+			(refresh) =>
+				aggregateAndPrefixTools(
+					[{ ...refresh, projection: "contract" }],
+					env,
+					new Set(),
+					ctx,
+					resolvedApp.app.slug,
+					activation,
+					false,
+				),
+			aggregateForegroundReady(ctx),
+		);
+	if (
+		useDiscoveryIndex &&
+		(!shardDiscovery ||
+			(shardDiscovery.hydrate.length && !shardDiscovery.tools.length))
+	) {
+		return Response.json(
+			{
+				jsonrpc: "2.0",
+				id: (await readBody())?.id ?? null,
+				error: {
+					code: -32000,
+					message: "The discovery index is refreshing. Retry shortly.",
+				},
+			},
+			{
+				status: 503,
+				headers: {
+					"Retry-After": "5",
+					"X-Tedix-Failure-Reason": "discovery_index_refreshing",
+				},
+			},
+		);
+	}
+	if (
+		(hydratedAggregateApps.length || shardDiscovery) &&
+		!directHomeKernelCall
+	) {
+		const loadAggregate = async () => {
+			const surface = hydratedAggregateApps.length
+				? await aggregateAndPrefixTools(
+						hydratedAggregateApps,
+						env,
+						new Set(),
+						ctx,
+						resolvedApp.app.slug,
+						activation,
+						!multiOrgResource,
+					)
+				: { tools: [], resources: [], resourceTemplates: [], prompts: [] };
+			return shardDiscovery
+				? {
+						...surface,
+						tools: [...surface.tools, ...shardDiscovery.tools],
+						toolScopes: { ...shardDiscovery.toolScopes, ...surface.toolScopes },
+						degraded: surface.degraded || shardDiscovery.degraded,
+					}
+				: surface;
+		};
+		let aggregatedSurface = await loadAggregate();
+		for (
+			let attempt = 1;
+			aggregateNamespaces &&
+			hydratedAggregateApps.length > 0 &&
+			aggregatedSurface.degraded &&
+			attempt < SELECTIVE_AGGREGATE_HYDRATION_ATTEMPTS;
+			attempt++
+		) {
+			console.warn(
+				JSON.stringify({
+					_cm: "aggregate",
+					event: "selective_hydration_retry",
+					appSlug: resolvedApp.app.slug,
+					attempt,
+				}),
+			);
+			aggregatedSurface = await loadAggregate();
+		}
+		codeModeCatalogComplete &&= !aggregatedSurface.degraded;
+		if (
+			aggregatedSurface.tools.length > 0 ||
+			aggregatedSurface.resources.length > 0 ||
+			aggregatedSurface.resourceTemplates.length > 0 ||
+			aggregatedSurface.prompts.length > 0
+		) {
+			const mountToolScopes = multiOrgResource
+				? aggregatedSurface.toolScopes
+				: undefined;
+			cachedData = {
+				...cachedData,
+				...(mountToolScopes && Object.keys(mountToolScopes).length > 0
+					? {
+							metadata: withMountToolScopes(
+								cachedData.metadata,
+								mountToolScopes,
+							),
+						}
+					: {}),
+				tools: [
+					...cachedData.tools,
+					...withRetiredToolAliases(aggregatedSurface.tools),
+				],
+				catalogResources: multiOrgResource
+					? []
+					: [
+							...(cachedData.catalogResources ?? []),
+							...aggregatedSurface.resources,
+						],
+				catalogResourceTemplates: multiOrgResource
+					? []
+					: [
+							...(cachedData.catalogResourceTemplates ?? []),
+							...aggregatedSurface.resourceTemplates,
+						],
+				catalogPrompts: multiOrgResource
+					? []
+					: [
+							...(cachedData.catalogPrompts ?? []),
+							...aggregatedSurface.prompts,
+						],
+			};
+			const shardSources = shardDiscovery
+				? ` and ${shardDiscovery.mountReadCount} discovery shard mounts`
+				: "";
+			console.log(
+				`[MCP] Aggregated ${aggregatedSurface.tools.length} tools, ${aggregatedSurface.resources.length} resources, ${aggregatedSurface.resourceTemplates.length} resource templates from ${hydratedAggregateApps.length} apps${shardSources} into ${resolvedApp.app.slug}`,
+			);
+		}
+	}
+
+	return {
+		cachedData,
+		aggregateApps,
+		filteredAggregateApps,
+		shardDiscovery,
+		loadGatewayTool:
+			useGatewayIndex && activation
+				? (tool: InternalAppTool) =>
+						loadGatewayToolDefinition(tool, env, ctx, activation)
+				: undefined,
+		codeModeCatalogComplete,
+	};
+}

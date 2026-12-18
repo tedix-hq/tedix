@@ -10,10 +10,8 @@ import {
 	resolveMcpBearerToken,
 	resolveMcpRequestCaller,
 } from "./mcp-request-auth";
-import {
-	hydrateMcpRequestCatalog,
-	prepareMcpRequestCatalog,
-} from "./mcp-request-catalog";
+import { hydrateMcpRequestCatalog } from "./mcp-request-catalog-hydrate";
+import { prepareMcpRequestCatalog } from "./mcp-request-catalog-prepare";
 import {
 	mountMcpGet,
 	mountMcpRequest,
