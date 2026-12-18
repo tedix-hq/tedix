@@ -411,9 +411,14 @@ export function parseOptions(argv: string[]): {
 			case "--poll-timeout-ms":
 				options.pollTimeoutMs = readNumberOption(arg, args[++index]);
 				break;
-			case "--poll-interval-ms":
-				options.pollIntervalMs = readNumberOption(arg, args[++index]);
+			case "--poll-interval-ms": {
+				const intervalMs = readNumberOption(arg, args[++index]);
+				if (intervalMs < 250) {
+					throw new Error("--poll-interval-ms must be at least 250");
+				}
+				options.pollIntervalMs = intervalMs;
 				break;
+			}
 			case "--limit":
 				limitValues.push(args[++index]);
 				break;

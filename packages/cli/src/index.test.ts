@@ -44,6 +44,14 @@ test("who rejects a non-positive or non-numeric --hours", () => {
 	}
 });
 
+test("--poll-interval-ms requires at least 250 ms", () => {
+	const parse = (value: string) =>
+		parseOptions(["--poll-interval-ms", value]).options.pollIntervalMs;
+	expect(() => parse("1")).toThrow("--poll-interval-ms must be at least 250");
+	expect(() => parse("249")).toThrow("--poll-interval-ms must be at least 250");
+	expect(parse("250")).toBe(250);
+});
+
 test.each([
 	[["audit", "--out=f.csv", "search"], "--out", "search"],
 	[["audit", "search", "--resource", "tool"], "--resource", "search"],
