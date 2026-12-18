@@ -602,6 +602,28 @@ export async function registerAppSkills(agent: ServerContext): Promise<void> {
 					filePath = candidateRest;
 				}
 			}
+		} else if (
+			!Array.from(skillIndex.values()).some(
+				(s) =>
+					(s.slug ?? s.id) === skillName &&
+					(s.appSlugOverride === appSlug ||
+						(!s.appSlugOverride && agent.appSlug === appSlug)),
+			)
+		) {
+			// A flat skill's nested file (skill://<skill>/scripts/workflow.ts)
+			// also matches the app-scoped template, which reads it as app
+			// <skill>, skill "scripts". Re-join it when no app-scoped skill
+			// owns that path but a flat skill named <app_slug> does.
+			const flat = Array.from(skillIndex.values()).find(
+				(s) =>
+					(s.slug ?? s.id) === appSlug &&
+					computeSkillPath(s, agent.appSlug ?? null) === appSlug,
+			);
+			if (flat) {
+				filePath = `${skillName}/${filePath}`;
+				skillName = appSlug;
+				appSlug = null;
+			}
 		}
 		const skill = Array.from(skillIndex.values()).find(
 			(s) =>

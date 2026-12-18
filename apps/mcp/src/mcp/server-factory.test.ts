@@ -379,6 +379,32 @@ io.modelcontextprotocol/tools: find_widget
 		},
 	);
 
+	it("reads every advertised resource of a flat skill with nested files", async () => {
+		const { request } = await buildServerWithSkill([
+			{
+				...SKILL_ROW,
+				appId: null,
+				files: { "scripts/workflow.ts": "export default {};\n" },
+			},
+		]);
+		const listed = ListSkillsResultSchema.parse(
+			(await request("skills/list")).result,
+		);
+		const resources = listed.skills.flatMap((skill) =>
+			skill.resources === "dynamic" ? [] : skill.resources,
+		);
+		expect(resources.map((r) => r.uri)).toContain(
+			"skill://deploy-widget/scripts/workflow.ts",
+		);
+		for (const { uri, size, digest } of resources) {
+			const response = await request("resources/read", { uri });
+			expect(response.error, uri).toBeUndefined();
+			const [{ text }] = response.result?.contents as [{ text: string }];
+			expect(new TextEncoder().encode(text).byteLength).toBe(size);
+			expect(await sha256Digest(text)).toBe(digest);
+		}
+	});
+
 	it("rejects an unrecognized skills/list cursor with -32602", async () => {
 		const { request } = await buildServerWithSkill();
 		const response = await request("skills/list", {
