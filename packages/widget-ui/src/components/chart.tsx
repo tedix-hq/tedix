@@ -290,7 +290,7 @@ function ChartTooltipContent({
 
 					return (
 						<div
-							key={item.dataKey}
+							key={`${item.dataKey}-${item.name}-${index}`}
 							className={cn(
 								"flex w-full flex-wrap items-stretch gap-2 [&>svg]:h-2.5 [&>svg]:w-2.5 [&>svg]:text-muted-foreground",
 								indicator === "dot" && "items-center",
@@ -397,13 +397,13 @@ function ChartLegendContent({
 				className,
 			)}
 		>
-			{payload.map((item: LegendPayloadItem) => {
+			{payload.map((item: LegendPayloadItem, index: number) => {
 				const key = `${nameKey || item.dataKey || "value"}`;
 				const itemConfig = getPayloadConfigFromPayload(config, item, key);
 
 				return (
 					<div
-						key={item.value}
+						key={`${item.dataKey}-${item.value}-${index}`}
 						className={cn(
 							"flex items-center gap-1.5 [&>svg]:h-3 [&>svg]:w-3 [&>svg]:text-muted-foreground",
 						)}
