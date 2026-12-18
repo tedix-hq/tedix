@@ -57,6 +57,7 @@ import {
 	buildApplicableEnvelopesStatement,
 	buildRequirementsStatement,
 } from "./admission-statements";
+import { unstartedOverdueCheckAttempt } from "./attempt-expiry";
 
 export type AdmissionSubject = Awaited<ReturnType<typeof loadAdmissionSubject>>;
 export type Subject = AdmissionSubject["item"];
@@ -228,7 +229,17 @@ export async function loadAdmissionSubject(
 			runningAttemptId: sql<string | null>`${sql`(
 			SELECT a.id FROM ${workAttempts} a WHERE a.org_id=${p.orgId}
 			AND a.work_item_id=${workItems.id} AND a.runtime_state IN ('queued','running','waiting','retrying')
-			AND a.expires_at>${p.now} LIMIT 1
+			AND a.expires_at>${p.now}
+			AND NOT ${unstartedOverdueCheckAttempt(
+				db,
+				{
+					orgId: sql`a.org_id`,
+					workItemId: sql`a.work_item_id`,
+					runtimeState: sql`a.runtime_state`,
+				},
+				p.now,
+			)}
+			LIMIT 1
 		)`}`.as("running_attempt_id"),
 			blockingRelationId: sql<string | null>`${sql`(
 			SELECT r.id FROM ${workItemRelations} r JOIN ${workItems} blocker ON blocker.org_id=r.org_id AND blocker.id=r.from_work_item_id

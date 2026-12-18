@@ -234,6 +234,11 @@ export function buildAttemptExpiryStatements(
 	const workResourceReservations = coreTable(db, d1WorkResourceReservations);
 	const workBudgetReservations = coreTable(db, d1WorkBudgetReservations);
 	const workEvents = coreTable(db, d1WorkEvents);
+	// A selected Attempt with time left on its lease was picked for the overdue
+	// review. Recheck that condition here: the parent can change independently.
+	const reviewOverdue =
+		params.reapedBy === "admission" &&
+		(timedOut.expiresAt === null || timedOut.expiresAt > at);
 	const metadata = params.runnerMetrics
 		? jsonWrite(
 				db,
@@ -260,7 +265,9 @@ export function buildAttemptExpiryStatements(
 				eq(workAttempts.workItemId, timedOut.workItemId),
 				eq(workAttempts.version, timedOut.version),
 				inArray(workAttempts.runtimeState, ACTIVE_ATTEMPT_STATES),
-				sql`${workAttempts.expiresAt} IS NOT NULL AND ${workAttempts.expiresAt} <= ${at}`,
+				reviewOverdue
+					? unstartedOverdueCheckAttempt(db, workAttempts, at)
+					: sql`${workAttempts.expiresAt} IS NOT NULL AND ${workAttempts.expiresAt} <= ${at}`,
 			),
 		)
 		.returning({ expiredAttemptId: workAttempts.id });
@@ -280,7 +287,9 @@ export function buildAttemptExpiryStatements(
 				eq(workResourceReservations.workItemId, timedOut.workItemId),
 				sql`${workResourceReservations.admissionId} = ${timedOut.admissionId}`,
 				eq(workResourceReservations.state, "active"),
-				sql`${workResourceReservations.expiresAt} <= ${at}`,
+				reviewOverdue
+					? undefined
+					: sql`${workResourceReservations.expiresAt} <= ${at}`,
 				sql`EXISTS (SELECT 1 FROM work_attempts AS timed_out_attempt WHERE timed_out_attempt.id = ${timedOut.id} AND timed_out_attempt.admission_id = ${workResourceReservations.admissionId} AND timed_out_attempt.org_id = ${workResourceReservations.orgId} AND timed_out_attempt.work_item_id = ${workResourceReservations.workItemId} AND timed_out_attempt.version = ${nextVersion} AND timed_out_attempt.runtime_state = 'expired' AND timed_out_attempt.finished_at = ${at})`,
 			),
 		);
@@ -302,7 +311,9 @@ export function buildAttemptExpiryStatements(
 				eq(workBudgetReservations.workItemId, timedOut.workItemId),
 				sql`${workBudgetReservations.admissionId} = ${timedOut.admissionId}`,
 				eq(workBudgetReservations.state, "active"),
-				sql`${workBudgetReservations.expiresAt} <= ${at}`,
+				reviewOverdue
+					? undefined
+					: sql`${workBudgetReservations.expiresAt} <= ${at}`,
 				sql`EXISTS (SELECT 1 FROM work_attempts AS timed_out_attempt WHERE timed_out_attempt.id = ${timedOut.id} AND timed_out_attempt.admission_id = ${workBudgetReservations.admissionId} AND timed_out_attempt.org_id = ${workBudgetReservations.orgId} AND timed_out_attempt.work_item_id = ${workBudgetReservations.workItemId} AND timed_out_attempt.version = ${nextVersion} AND timed_out_attempt.runtime_state = 'expired' AND timed_out_attempt.finished_at = ${at})`,
 			),
 		);
@@ -332,7 +343,7 @@ export function buildAttemptExpiryStatements(
 					.as("actor_session_id"),
 				payload: sql<Record<string, JsonValue>>`${jsonParameter(db, {
 					outcome: "expired",
-					reason: "lease_elapsed",
+					reason: reviewOverdue ? "review_overdue" : "lease_elapsed",
 					expiresAt: timedOut.expiresAt,
 					reapedBy: params.reapedBy,
 				})}`.as("payload"),

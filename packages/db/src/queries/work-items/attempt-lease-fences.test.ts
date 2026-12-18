@@ -28,14 +28,12 @@ import {
 	hasWorkAttemptReadGrant,
 	replaceWorkAdmissionSpecification,
 } from "./admission-specifications";
+import { prepareWorkAdmission } from "./admission-record";
 import { heartbeatWorkItemAttempt } from "./attempt-heartbeat";
 import { settleWorkItemAttempt } from "./attempt-settlement";
+import { startWorkItemAttempt } from "./attempts";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
-import {
-	priceTimedOutAttempt,
-	selectTimedOutAttempt,
-	sweepElapsedWorkAttempts,
-} from "@tedix/db/queries/work-items/attempt-expiry";
+import { sweepElapsedWorkAttempts } from "@tedix/db/queries/work-items/attempt-expiry";
 import { completeWorkItem } from "./work-item-complete";
 import { readWorkItemReadiness } from "./readiness";
 import { respondToWorkInteraction } from "./interaction-responses";
@@ -873,16 +871,40 @@ describe("Work review on hand-in", () => {
 		},
 	);
 
-	it("offers a Check to another executor once its queued attempt misses the due time", async () => {
-		const { db, checkId, original } = await handedInCheck({
+	it("reaps an overdue queued Check and its reservations when another executor starts", async () => {
+		const { db, sqlite, checkId, original } = await handedInCheck({
 			startAttempt: false,
 		});
+		const expiresAt = "2026-10-30T00:00:00.000Z";
+		const held = {
+			orgId: "org",
+			workItemId: checkId,
+			admissionId: "queued-admission",
+			reservedAt: at,
+			expiresAt,
+		};
 		await db.insert(workAttempts).values(
 			attemptRow("check-queued", checkId, {
+				admissionId: held.admissionId,
 				runtimeState: "queued",
-				expiresAt: "2026-10-30T00:00:00.000Z",
+				expiresAt,
 			}),
 		);
+		await db.insert(workResourceReservations).values({
+			...held,
+			id: "check-resource",
+			poolId: "pool",
+			poolVersion: 1,
+			resourceKey: "executor",
+			quantity: 1,
+		});
+		await db.insert(workBudgetReservations).values({
+			...held,
+			id: "check-budget",
+			envelopeId: "envelope",
+			envelopeVersion: 1,
+			amountMicros: 1000,
+		});
 		const due = Date.parse((await original()).reviewDueAt!);
 		const attemptGate = async (derivedAt: string) =>
 			(await readiness(db, checkId, derivedAt))?.gates.find(
@@ -893,14 +915,65 @@ describe("Work review on hand-in", () => {
 		);
 		const afterDue = new Date(due + 1000).toISOString();
 		expect(await attemptGate(afterDue)).toBe("passed");
-		const [found] = await selectTimedOutAttempt(db, {
+		const check = await readWork(db, checkId);
+		addTedi(sqlite, "next-checker");
+		const admission = await prepareWorkAdmission(db, {
+			id: "next-admission",
 			orgId: "org",
 			workItemId: checkId,
-			at: afterDue,
+			expectedWorkItemVersion: check.version,
+			expectedAdmissionSpecRevision: check.admissionSpecRevision,
+			executorType: "tedi",
+			executorId: "next-checker",
+			now: afterDue,
+			leaseTtlMs: 300_000,
 		});
-		expect(await priceTimedOutAttempt(found, async () => null)).toMatchObject({
-			id: "check-queued",
+		const { attempt } = await startWorkItemAttempt(db, {
+			orgId: "org",
+			workItemId: checkId,
+			admissionId: admission.id,
+			admission,
+			executor: { type: "tedi", id: "next-checker" },
+			startedAt: afterDue,
+			expiresAt: admission.expiresAt,
+			priceRunnerSample: async () => null,
 		});
+		expect(attempt).toMatchObject({
+			attemptNumber: 2,
+			runtimeState: "running",
+		});
+		const [expired, resource, budget, events] = await db.batch([
+			db.select().from(workAttempts).where(eq(workAttempts.id, "check-queued")),
+			db
+				.select()
+				.from(workResourceReservations)
+				.where(eq(workResourceReservations.id, "check-resource")),
+			db
+				.select()
+				.from(workBudgetReservations)
+				.where(eq(workBudgetReservations.id, "check-budget")),
+			db
+				.select()
+				.from(workEvents)
+				.where(eq(workEvents.attemptId, "check-queued")),
+		]);
+		expect(expired[0]).toMatchObject({
+			runtimeState: "expired",
+			outcome: "expired",
+			finishedAt: afterDue,
+			expiresAt,
+		});
+		expect(resource[0]).toMatchObject({
+			state: "expired",
+			settledAt: afterDue,
+		});
+		expect(budget[0]).toMatchObject({ state: "released", settledAt: afterDue });
+		expect(events).toMatchObject([
+			{
+				eventType: "attempt.expired",
+				payload: { reason: "review_overdue", reapedBy: "admission" },
+			},
+		]);
 	});
 
 	it("converges: posts findings once, re-checks the change, and completes only on a pass naming the checked version", async () => {
