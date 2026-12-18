@@ -7,7 +7,7 @@ export function resolveColorMode(opts?: {
 }): ColorMode {
 	if (opts?.json) return { enabled: false };
 	if (opts?.noColor) return { enabled: false };
-	if (process.env.NO_COLOR !== undefined) return { enabled: false };
+	if (process.env.NO_COLOR) return { enabled: false };
 	if (process.env.TERM === "dumb") return { enabled: false };
 	const isTty =
 		opts?.isTty !== undefined ? opts.isTty : process.stdout.isTTY === true;
