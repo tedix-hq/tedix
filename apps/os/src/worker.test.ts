@@ -713,6 +713,48 @@ describe("Tedix OS origin router", () => {
 		expect(proxied.headers.get("X-Tedix-Tenant-Id")).toBe("T-host-org");
 	});
 
+	it("drains a workspace-file part before apps/api refuses it unread", async () => {
+		// apps/api can answer 404 before reading the part; a forwarded live
+		// stream would then be read after the response was sent.
+		let drained = false;
+		const env = recordingApi(() => new Response("gone", { status: 404 }));
+		const response = await handleOsRequest(
+			new Request(
+				"https://acme.os.tedix.dev/api/workspace-file-uploads/org-1/ws-1/res-1/1?exp=1&sig=s",
+				{
+					method: "PUT",
+					body: new ReadableStream<Uint8Array>({
+						start(controller) {
+							controller.enqueue(new TextEncoder().encode("part-bytes"));
+						},
+						pull(controller) {
+							drained = true;
+							controller.close();
+						},
+					}),
+					duplex: "half",
+				} as RequestInit,
+			),
+			env,
+			provisioned,
+		);
+		expect(response.status).toBe(404);
+		expect(drained).toBe(true);
+		expect(await env.seen[0]!.text()).toBe("part-bytes");
+
+		const oversized = recordingApi();
+		const tooLarge = await handleOsRequest(
+			new Request(
+				"https://acme.os.tedix.dev/api/workspace-file-uploads/org-1/ws-1/res-1/1?exp=1&sig=s",
+				{ method: "PUT", body: new Uint8Array(8 * 1024 * 1024 + 1) },
+			),
+			oversized,
+			provisioned,
+		);
+		expect(tooLarge.status).toBe(413);
+		expect(oversized.seen).toHaveLength(0);
+	});
+
 	it("refuses a mismatched product session before the API binding", async () => {
 		const env = recordingApi();
 		const response = await handleOsRequest(

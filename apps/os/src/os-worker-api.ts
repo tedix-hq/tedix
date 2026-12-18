@@ -1,4 +1,5 @@
 import { DESCOPE_SESSION_COOKIE } from "@tedix/auth/web";
+import { WORKSPACE_FILE_PART_BYTES } from "@tedix/api-contract/schemas/workspace-files";
 import { resolveProductSession } from "@tedix/auth/product-session-broker";
 import type { OsTenantRoute } from "@/shared/os-tenant";
 import { applyInboundTrustHeaderHygiene } from "@tedix/worker-kit/request-auth";
@@ -48,6 +49,39 @@ const DESCOPE_SESSION_LAUNCHER_API_PATHS = new Set([
 ]);
 function isKernelVoiceTranscriptionPath(pathname: string): boolean {
 	return pathname === "/api/kernel/voice/transcribe";
+}
+
+/** Reads at most `limit` bytes; `null` (stream cancelled) when the body is larger. */
+async function readBoundedBody(
+	request: Request,
+	limit: number,
+): Promise<Uint8Array<ArrayBuffer> | null> {
+	const declared = Number(request.headers.get("Content-Length"));
+	if (!request.body) return new Uint8Array();
+	if (declared > limit) {
+		await request.body.cancel().catch(() => {});
+		return null;
+	}
+	const reader = request.body.getReader();
+	const chunks: Uint8Array[] = [];
+	let total = 0;
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) break;
+		total += value.byteLength;
+		if (total > limit) {
+			await reader.cancel().catch(() => {});
+			return null;
+		}
+		chunks.push(value);
+	}
+	const body = new Uint8Array(total);
+	let offset = 0;
+	for (const chunk of chunks) {
+		body.set(chunk, offset);
+		offset += chunk.byteLength;
+	}
+	return body;
 }
 
 /**
@@ -125,14 +159,29 @@ async function proxyApiRequest(
 	const hasBody = request.method !== "GET" && request.method !== "HEAD";
 	// A service binding may consume a forwarded ReadableStream after this
 	// proxy handler has returned. Workerd then rejects multipart dictation with
-	// "Can't read from request stream after response has been sent." Buffer only
-	// the explicitly size-bounded voice upload; keep all other API bodies and
-	// SSE responses streaming.
-	const body = hasBody
-		? isKernelVoiceTranscriptionPath(url.pathname)
-			? await request.arrayBuffer()
-			: request.body
-		: null;
+	// "Can't read from request stream after response has been sent." Buffer the
+	// explicitly size-bounded voice upload and workspace-file parts (apps/api
+	// can refuse a part before reading it); keep all other API bodies and SSE
+	// responses streaming.
+	let body: BodyInit | null = null;
+	if (hasBody) {
+		if (isKernelVoiceTranscriptionPath(url.pathname)) {
+			body = await request.arrayBuffer();
+		} else if (
+			request.method === "PUT" &&
+			WORKSPACE_FILE_UPLOAD_API_PATH.test(url.pathname)
+		) {
+			const part = await readBoundedBody(request, WORKSPACE_FILE_PART_BYTES);
+			if (!part)
+				return refuse(
+					413,
+					"This file part is too large. Retry the part from the upload instructions.",
+				);
+			body = part;
+		} else {
+			body = request.body;
+		}
+	}
 	return env.API_SERVICE.fetch(
 		new Request(upstream.toString(), {
 			method: request.method,
