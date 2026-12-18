@@ -387,6 +387,7 @@ export async function generateDecisionCard(
 	let repair = "";
 	const compact = options?.compactPrompt && !filing;
 	const deadline = Date.now() + Math.min(options?.timeoutMs ?? 12000, 20000);
+	let draftMs = 0;
 	for (let attempt = 0; attempt < (options?.skipRepair ? 1 : 2); attempt++) {
 		// A timed-out draft ends generation, so a first draft may use the whole budget.
 		const timeoutMs = deadline - Date.now();
@@ -394,6 +395,11 @@ export async function generateDecisionCard(
 			onFailure?.("model_timeout:budget");
 			return null;
 		}
+		// A repair prompt is longer than the draft it fixes and has outrun
+		// 1.3 times the draft's time. Without twice that time left, keep the
+		// rejection; the caller shows the deterministic face sooner.
+		if (attempt > 0 && timeoutMs < draftMs * 2) return null;
+		const startedAt = Date.now();
 		let modelRef: string | undefined;
 		const answer = await runDecisionCardCopyModel(context, source, {
 			orgId: request.orgId,
@@ -429,6 +435,7 @@ export async function generateDecisionCard(
 					].join("\n"),
 		});
 		if (!answer) return null;
+		draftMs = Date.now() - startedAt;
 		if (containsCardSecret(answer)) {
 			onFailure?.("unsafe_copy");
 			return null;

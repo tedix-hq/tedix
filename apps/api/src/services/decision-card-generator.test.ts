@@ -211,3 +211,38 @@ it("keeps the affected person and actual click effect on a consent card", async 
 	expect(result?.story).toContain("This card gives no access.");
 	expect(result?.body).not.toContain("Grants access");
 });
+
+// Production repairs started late in the face budget and all timed out.
+it("keeps the first rejection instead of starting a repair that cannot finish", async () => {
+	let now = 0;
+	vi.spyOn(Date, "now").mockImplementation(() => now);
+	const invalid = JSON.stringify({ ...copy, recommendation: "Maybe." });
+	mocks.model.mockImplementation(async () => {
+		now += 8000;
+		return invalid;
+	});
+	const onFailure = vi.fn();
+	expect(
+		await generateDecisionCard(
+			{ db: {}, env: {} } as never,
+			request,
+			onFailure,
+			{ timeoutMs: 20000 },
+		),
+	).toBeNull();
+	expect(mocks.model).toHaveBeenCalledTimes(1);
+	expect(onFailure.mock.calls.flat()).toEqual([
+		expect.stringMatching(/^invalid_copy:/),
+	]);
+	now = 0;
+	mocks.model.mockClear();
+	mocks.model.mockImplementation(async () => {
+		now += 4000;
+		return invalid;
+	});
+	await generateDecisionCard({ db: {}, env: {} } as never, request, undefined, {
+		timeoutMs: 20000,
+	});
+	expect(mocks.model).toHaveBeenCalledTimes(2);
+	vi.restoreAllMocks();
+});
