@@ -141,19 +141,22 @@ export function WorkItemRunSection({
 	if (!run?.attemptId) return exactAttempt ? <RunSkeleton /> : <>{recovery}</>;
 	if (exactAttempt && run.attemptId !== exactAttempt.id)
 		return (
-			<PageSection aria-label="Run">
-				<LoadError
-					title="This session’s Work run is unavailable"
-					help={
-						<>
-							It may still be starting, or it may belong to another run.{" "}
-							<Link href={`/work/items/${itemId}`}>Open the task</Link>
-						</>
-					}
-					onRetry={retry}
-					retrying={retrying}
-				/>
-			</PageSection>
+			<>
+				<PageSection aria-label="Run">
+					<LoadError
+						title="This session’s Work run is unavailable"
+						help={
+							<>
+								It may still be starting, or it may belong to another run.{" "}
+								<Link href={`/work/items/${itemId}`}>Open the task</Link>
+							</>
+						}
+						onRetry={retry}
+						retrying={retrying}
+					/>
+				</PageSection>
+				{recovery}
+			</>
 		);
 	const attemptId = run.attemptId;
 	const costTotal = exactAttempt ? null : sumWorkRunCost(attempts);

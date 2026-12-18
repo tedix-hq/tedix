@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { WorkItemRunSection } from "./work-item-run-section";
 import {
+	removeWorkRunDraft,
 	reconcileWorkRunDrafts,
 	saveWorkRunDraft,
 } from "@/lib/work-run-drafts";
@@ -628,6 +629,39 @@ describe("WorkItemRunSection exact session states", () => {
 			expect(retry).toHaveBeenCalledTimes(1);
 		} finally {
 			await cleanup();
+		}
+	});
+
+	it("keeps the exact Attempt's saved draft recoverable when the run does not match", async () => {
+		const otherAttemptId = "99999999-9999-4999-8999-999999999999";
+		const text = "Draft for this session.";
+		saveWorkRunDraft(WORK_ITEM_ID, {
+			attemptId: ATTEMPT_ID,
+			text,
+			reference: CHANGE_REFERENCE,
+			updatedAt: START,
+		});
+		const { host, cleanup } = await renderSection({
+			run: run({ attemptId: otherAttemptId }),
+		});
+		try {
+			const recovery = host.querySelector(
+				'[aria-label="Change feedback draft"]',
+			);
+			expect(recovery?.textContent).toContain(`${text}\n\n${CHANGE_REFERENCE}`);
+			expect(recovery?.textContent).toContain("Copy change feedback draft");
+			const dismiss = [...recovery!.querySelectorAll("button")].find(
+				(button) => button.textContent === "Dismiss draft",
+			);
+			expect(dismiss).toBeDefined();
+			await act(async () => dismiss?.click());
+			expect(recovery?.isConnected).toBe(false);
+			expect(host.textContent).toContain(
+				"This session’s Work run is unavailable",
+			);
+		} finally {
+			await cleanup();
+			removeWorkRunDraft(WORK_ITEM_ID, ATTEMPT_ID);
 		}
 	});
 });
