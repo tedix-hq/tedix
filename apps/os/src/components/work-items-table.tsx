@@ -482,6 +482,7 @@ export function WorkTable({
 	}
 	const context: RowContext = {
 		items,
+		factsByItem: new WeakMap(),
 		principalNames,
 		now,
 		planned,

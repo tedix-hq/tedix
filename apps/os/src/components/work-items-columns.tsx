@@ -126,6 +126,7 @@ function executorLabel(item: WorkItemRow): string {
 function nextWorkAction(
 	item: WorkItemRow,
 	owner: string,
+	executor: string,
 	now: number,
 	names?: Map<string, string>,
 ) {
@@ -140,7 +141,7 @@ function nextWorkAction(
 	const runner =
 		item.executorType === "tedi"
 			? workOwnerName("tedi", item.executorId, names)
-			: executorLabel(item);
+			: executor;
 	const reviewer = item.reviewerId
 		? workOwnerName(item.reviewerType, item.reviewerId, names)
 		: item.stewardId
@@ -311,6 +312,7 @@ export const isOpen = (item: WorkItemRow) =>
 
 export type RowContext = {
 	items: readonly WorkItemRow[];
+	factsByItem: WeakMap<WorkItemRow, ReturnType<typeof computeRowFacts>>;
 	principalNames?: Map<string, string>;
 	now: number;
 	planned: boolean;
@@ -382,20 +384,35 @@ export function WaitingFor({
 	);
 }
 
-export function rowFacts(item: WorkItemRow, context: RowContext) {
+function computeRowFacts(item: WorkItemRow, context: RowContext) {
 	const owner = workOwnerName(
 		item.accountableOwnerType,
 		item.accountableOwnerId,
 		context.principalNames,
 	);
+	const executor = executorLabel(item);
 	return {
 		owner,
-		executor: executorLabel(item),
-		next: nextWorkAction(item, owner, context.now, context.principalNames),
+		executor,
+		next: nextWorkAction(
+			item,
+			owner,
+			executor,
+			context.now,
+			context.principalNames,
+		),
 		project: item.projectId ? (item.projectName ?? "Open project") : null,
 		parent: parentOf(item, context.items),
 		cost: runCostLabel(item.runCost),
 	};
+}
+
+export function rowFacts(item: WorkItemRow, context: RowContext) {
+	const cached = context.factsByItem.get(item);
+	if (cached) return cached;
+	const facts = computeRowFacts(item, context);
+	context.factsByItem.set(item, facts);
+	return facts;
 }
 
 function StatusCell({ item, next }: { item: WorkItemRow; next: ReactNode }) {
