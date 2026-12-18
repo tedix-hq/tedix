@@ -256,6 +256,16 @@ export async function executeApprovedKernelWrite(args: {
 						? { "com.tedix/homeApprovalToolName": payload.toolName }
 						: {}),
 				};
+			const approvedWorkResponderUserId =
+				/(?:^|\.|__)respond_work_interaction$/.test(payload.toolName)
+					? args.approvedWorkResponderUserId
+					: undefined;
+			const approvedFactoryRequestId =
+				/^projects\.(?:create|pause|resume|archive)_factory$/.test(
+					payload.toolName,
+				)
+					? args.approvalRequestId
+					: undefined;
 			const callStartedAt = Date.now();
 			let result = (await mcpCall(
 				env,
@@ -264,14 +274,8 @@ export async function executeApprovedKernelWrite(args: {
 				"tools/call",
 				params,
 				payload.initiatedByUserId ?? undefined,
-				/(?:^|\.|__)respond_work_interaction$/.test(payload.toolName)
-					? args.approvedWorkResponderUserId
-					: undefined,
-				/^projects\.(?:create|pause|resume|archive)_factory$/.test(
-					payload.toolName,
-				)
-					? args.approvalRequestId
-					: undefined,
+				approvedWorkResponderUserId,
+				approvedFactoryRequestId,
 				// An agent-started run has no initiator: the receipt names the
 				// approver, and the call already runs on the tenant credential.
 				!payload.initiatedByUserId && args.approvalRequestId
@@ -291,8 +295,8 @@ export async function executeApprovedKernelWrite(args: {
 					"tools/call",
 					params,
 					undefined,
-					undefined,
-					undefined,
+					approvedWorkResponderUserId,
+					approvedFactoryRequestId,
 					args.approvalRequestId ? payload.initiatedByUserId : undefined,
 				)) as ToolCallResult | null;
 			}

@@ -141,7 +141,6 @@ const INVOICE_TOOL = {
 	name: "globex__create_invoice",
 	annotations: { destructiveHint: true },
 };
-const LISTED = { result: { tools: [INVOICE_TOOL] } };
 
 describe("parseHomeToolWritePayload", () => {
 	it("verifies a Home write with a distinct authorized read before rendering success", async () => {
@@ -309,12 +308,18 @@ describe("executeApprovedKernelWrite", () => {
 		});
 	});
 
-	it.each([undefined, "sample-approval"])(
-		"falls back to the tenant credential when the personal one is missing (approval %s)",
-		async (approvalRequestId) => {
+	it.each([
+		["globex__create_invoice", undefined, null, null],
+		["globex__create_invoice", "sample-approval", null, null],
+		["work.respond_work_interaction", "sample-approval", "approver-sub", null],
+		["projects.create_factory", "sample-approval", null, "sample-approval"],
+	])(
+		"falls back to the tenant credential for %s (approval %s)",
+		async (toolName, approvalRequestId, responder, factory) => {
 			let toolCallIndex = 0;
 			const service = mcpService((body) => {
-				if (body.method === "tools/list") return LISTED;
+				if (body.method === "tools/list")
+					return { result: { tools: [{ name: toolName }] } };
 				toolCallIndex += 1;
 				if (toolCallIndex === 1) {
 					return {
@@ -334,8 +339,11 @@ describe("executeApprovedKernelWrite", () => {
 
 			const result = await executeApprovedKernelWrite({
 				env: env(service),
-				payload: payload(),
-				...(approvalRequestId ? { approvalRequestId } : {}),
+				payload: payload({ toolName }),
+				approvalRequestId,
+				approvedWorkResponderUserId: approvalRequestId
+					? "approver-sub"
+					: undefined,
 			});
 			expect(result).toMatchObject({
 				ok: true,
@@ -352,6 +360,12 @@ describe("executeApprovedKernelWrite", () => {
 			expect(toolCalls[1]?.headers.get("X-Tedix-Approved-Home-User")).toBe(
 				approvalRequestId ? "user-123" : null,
 			);
+			expect(toolCalls[1]?.headers.get("X-Tedix-Approved-Work-Responder")).toBe(
+				responder,
+			);
+			expect(
+				toolCalls[1]?.headers.get("X-Tedix-Approved-Factory-Request"),
+			).toBe(factory);
 		},
 	);
 
