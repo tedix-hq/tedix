@@ -9,6 +9,12 @@ import { osGadgetStateMutations } from "@tedix/db/schema/os-gadget-state";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	autoDelistStaleCatalogAppsWithStats,
+	autoDisableDeadMcpCatalogApps,
+	autoHideUnhealthyCatalogApps,
+	getStaleUnhealthyAppCount,
+} from "@tedix/db/queries/catalog/scheduled-maintenance";
 import { getPlatformCronCheckpoint } from "@tedix/db/queries/platform-cron-executions";
 import { listOrgIdsWithOpenWorkItems } from "@tedix/db/queries/work-graph-steward";
 import { settleLapsedChecks } from "@tedix/db/queries/work-items/lapsed-check-settlement";
@@ -16,6 +22,7 @@ import {
 	runRetentionMaintenance,
 	runRetentionSteps,
 } from "./retention-maintenance";
+import { catalogRetentionSteps } from "./retention-steps-catalog";
 import { runtimeRetentionSteps } from "./retention-steps-runtime";
 
 // Keep real D1 cost storage and one operational expiry as the behavioral control.
@@ -291,6 +298,46 @@ describe("scheduled usage evidence retention", () => {
 });
 
 describe("retention step runner", () => {
+	it("runs all catalog lifecycle writes when the unhealthy-app count rejects", async () => {
+		const sqlite = new DatabaseSync(":memory:");
+		try {
+			const env = { DB: createD1Facade(sqlite) } as CloudflareEnv;
+			const db = coreDb(env);
+			const scheduledDate = new Date("2026-09-21T03:00:00Z");
+			const { driftAndLifecycle } = catalogRetentionSteps({
+				env,
+				event: {
+					scheduledTime: scheduledDate.getTime(),
+				} as ScheduledController,
+				runId: "retention-test",
+				db,
+				scheduledDate,
+			});
+			const step = driftAndLifecycle.find(
+				({ id }) => id === "catalog-lifecycle",
+			)!;
+			const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+			vi.mocked(getStaleUnhealthyAppCount).mockRejectedValueOnce(
+				new Error("Failed query: select private_table"),
+			);
+
+			await step.run({ deadlineMs: Date.now() + 1_000 });
+
+			expect(autoHideUnhealthyCatalogApps).toHaveBeenCalledWith(db, 30);
+			expect(autoDisableDeadMcpCatalogApps).toHaveBeenCalledWith(
+				db,
+				expect.any(Object),
+			);
+			expect(autoDelistStaleCatalogAppsWithStats).toHaveBeenCalledWith(db, 21);
+			expect(warning).toHaveBeenCalledWith({
+				event: "retention_cleanup.unhealthy_app_count_failed",
+				exception: { type: "Error" },
+			});
+		} finally {
+			sqlite.close();
+		}
+	});
+
 	it("classifies a failed D1 step without logging SQL or stopping later steps", async () => {
 		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
 		const result = await runRetentionSteps(

@@ -1,3 +1,4 @@
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type {
 	RetentionCleanupContext,
 	RetentionStep,
@@ -74,11 +75,18 @@ export function catalogRetentionSteps({
 					autoDelistStaleCatalogAppsWithStats,
 				} = await import("@tedix/db/queries/catalog/scheduled-maintenance");
 
-				const staleCount = await getStaleUnhealthyAppCount(db, 14);
-				if (staleCount > 0) {
-					console.warn(
-						`[Scheduled] WARNING: ${staleCount} apps have been unhealthy for 14+ days`,
-					);
+				try {
+					const staleCount = await getStaleUnhealthyAppCount(db, 14);
+					if (staleCount > 0) {
+						console.warn(
+							`[Scheduled] WARNING: ${staleCount} apps have been unhealthy for 14+ days`,
+						);
+					}
+				} catch (error) {
+					console.warn({
+						event: "retention_cleanup.unhealthy_app_count_failed",
+						exception: safeExceptionTopology(error),
+					});
 				}
 
 				const hiddenCount = await autoHideUnhealthyCatalogApps(db, 30);
