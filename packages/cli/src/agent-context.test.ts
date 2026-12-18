@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import { changeAgentContext } from "./agent-context-change";
+import { readStore } from "./agent-context-store";
 import { resolveAgentContext } from "./agent-context";
 import { writeWorkspaceCredentials } from "./credential-store";
 
@@ -63,6 +64,14 @@ function bind(opts: ReturnType<typeof fixture>["opts"]) {
 }
 
 describe("local agent context", () => {
+	test.each(["null", "{"])("reports invalid store contents %j", (contents) => {
+		const { opts } = fixture();
+		writeFileSync(join(opts.configDir, "agent-contexts.json"), contents);
+		expect(() => readStore(opts)).toThrow(
+			"Invalid local agent-context store; inspect setup agents context before enabling reads",
+		);
+	});
+
 	test("decision capture is an explicit per-organization opt-in that other organizations do not inherit", () => {
 		const { opts } = fixture();
 		bind(opts);

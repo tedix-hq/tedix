@@ -91,11 +91,22 @@ function storePath(options?: CredentialStoreOpts): string {
 export function readStore(options?: CredentialStoreOpts): AgentContextStore {
 	const path = storePath(options);
 	if (!existsSync(path)) return { version: 1, repositories: [] };
-	const value = JSON.parse(readFileSync(path, "utf8")) as AgentContextStore;
-	if (value.version !== 1 || !Array.isArray(value.repositories))
-		throw new Error(
-			"Invalid local agent-context store; inspect setup agents context before enabling reads",
-		);
+	const contents = readFileSync(path, "utf8");
+	const invalidStoreMessage =
+		"Invalid local agent-context store; inspect setup agents context before enabling reads";
+	let value: AgentContextStore | null;
+	try {
+		value = JSON.parse(contents);
+	} catch {
+		throw new Error(invalidStoreMessage);
+	}
+	if (
+		value === null ||
+		typeof value !== "object" ||
+		value.version !== 1 ||
+		!Array.isArray(value.repositories)
+	)
+		throw new Error(invalidStoreMessage);
 	return value;
 }
 
