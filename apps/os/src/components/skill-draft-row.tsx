@@ -1,6 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { SkillEntry } from "@tedix/api-contract/schemas/cognitive";
-import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import {
+	Alert,
+	AlertDescription,
+	AlertTitle,
+	LoadError,
+} from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
@@ -106,6 +111,18 @@ export function SkillWorkflowDraftRow({
 		...skillRunToolCallsQueryOptions(latest?.id ?? ""),
 		enabled: finished,
 	});
+	const testReads = [
+		{ query: runs, title: "Test runs could not be loaded" },
+		...(latest ? [{ query: run, title: "Test run could not be loaded" }] : []),
+		...(finished
+			? [
+					{ query: artifacts, title: "Test records could not be loaded" },
+					{ query: toolCalls, title: "Test calls could not be loaded" },
+				]
+			: []),
+	];
+	const failedRead = testReads.find(({ query }) => query.isError);
+	const loadingTest = testReads.some(({ query }) => query.isPending);
 	const verdict = describeCertification(
 		run.data,
 		artifacts.data?.artifacts,
@@ -152,6 +169,8 @@ export function SkillWorkflowDraftRow({
 		onSuccess: refresh,
 	});
 	const busy = test.isPending || activate.isPending || reject.isPending;
+	const testActionsDisabled =
+		busy || running || Boolean(failedRead) || loadingTest;
 	const alertVariant =
 		verdict.state === "passed"
 			? "info"
@@ -177,7 +196,14 @@ export function SkillWorkflowDraftRow({
 					{plainChangeMessage(draft.revisionReasoning.split("\n")[0])}
 				</Text>
 			) : null}
-			{activate.isSuccess ? null : stale ? (
+			{activate.isSuccess ? null : failedRead ? (
+				<LoadError
+					title={failedRead.title}
+					error={failedRead.query.error}
+					onRetry={() => void failedRead.query.refetch()}
+					retrying={failedRead.query.isFetching}
+				/>
+			) : stale ? (
 				<Alert variant="warning">
 					<AlertTitle>This draft cannot be adopted</AlertTitle>
 					<AlertDescription>
@@ -186,6 +212,10 @@ export function SkillWorkflowDraftRow({
 						draft from the current version.
 					</AlertDescription>
 				</Alert>
+			) : loadingTest ? (
+				<Text role="label" tone="secondary" className="m-0">
+					Loading test information…
+				</Text>
 			) : (
 				<Alert variant={alertVariant}>
 					<AlertTitle>{verdict.title}</AlertTitle>
@@ -219,7 +249,7 @@ export function SkillWorkflowDraftRow({
 						<Button
 							size="sm"
 							variant="outline"
-							disabled={busy || running || verdict.state === "running"}
+							disabled={testActionsDisabled || verdict.state === "running"}
 							onClick={() => test.mutate()}
 						>
 							{test.isPending
@@ -230,7 +260,7 @@ export function SkillWorkflowDraftRow({
 						</Button>
 						<Button
 							size="sm"
-							disabled={busy || running || verdict.state !== "passed"}
+							disabled={testActionsDisabled || verdict.state !== "passed"}
 							onClick={() => activate.mutate()}
 						>
 							{activate.isPending ? "Adopting…" : "Adopt"}
