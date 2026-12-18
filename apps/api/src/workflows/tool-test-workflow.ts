@@ -41,6 +41,7 @@ import { inferCatalogToolOutputSchemas } from "@tedix/db/queries/tools";
 import { unwrapCallToolResult } from "@tedix/mcp-shared/tool-result";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { callMcpTool } from "../lib/mcp-client";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import {
 	generateTestInput,
 	truncateOutput,
@@ -438,7 +439,10 @@ export class McpToolTestWorkflow extends WorkflowEntrypoint<
 				);
 			} catch (error) {
 				// Advisory inference must not change the tool test's outcome.
-				console.warn("[Tool Test] Output schema inference unavailable", error);
+				console.warn(
+					"[Tool Test] Output schema inference unavailable",
+					safeExceptionTopology(error),
+				);
 			}
 		}
 
