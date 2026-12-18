@@ -21,6 +21,12 @@ export type CodeRunAdmission =
 	| { allowed: false; code: string; message: string };
 
 const WALLET_TIMEOUT_MS = 3_000;
+/**
+ * Settling after a run took 1 to 3 s on 18 Dec 2026 with 1 to 5 ms of wallet
+ * CPU, so the wait is outside the wallet's synchronous settle; in the
+ * background it no longer holds the result and gets more time.
+ */
+const WALLET_SETTLE_BACKGROUND_TIMEOUT_MS = 10_000;
 
 const REFUSAL_MESSAGES: Record<string, string> = {
 	billing_settlement_mode_missing:
@@ -95,6 +101,8 @@ export async function executeMeteredCodeMode<T>(input: {
 	caller: CallerIdentity | undefined;
 	/** The verified agent session this run acts in, when the caller named one. */
 	agentSessionId?: string | null;
+	/** Settles after the response instead of holding the run's result. */
+	waitUntil?: (promise: Promise<unknown>) => void;
 	execute: (onLoad: (call: ModelAuthoredLoaderCall) => void) => Promise<T>;
 }): Promise<T> {
 	const mode = BillingSettlementModeSchema.safeParse(
@@ -111,8 +119,9 @@ export async function executeMeteredCodeMode<T>(input: {
 	const call = async (
 		route: "charge" | "settle",
 		body: unknown,
+		timeoutMs = WALLET_TIMEOUT_MS,
 	): Promise<unknown> => {
-		const signal = AbortSignal.timeout(WALLET_TIMEOUT_MS);
+		const signal = AbortSignal.timeout(timeoutMs);
 		const { promise: deadline, reject } = Promise.withResolvers<never>();
 		const onAbort = () => reject(signal.reason);
 		signal.addEventListener("abort", onAbort, { once: true });
@@ -170,13 +179,22 @@ export async function executeMeteredCodeMode<T>(input: {
 		};
 		// A finished run keeps its result when settlement fails: the wallet
 		// flushes an unsettled charge as one load after its grace period.
-		try {
-			await call("settle", settle);
-		} catch (error) {
-			console.error("[code-run-admission] wallet settlement failed", {
-				exception: error instanceof Error ? error.name : typeof error,
-				loads: calls.length,
-			});
-		}
+		const startedAt = Date.now();
+		const settled = call(
+			"settle",
+			settle,
+			input.waitUntil ? WALLET_SETTLE_BACKGROUND_TIMEOUT_MS : WALLET_TIMEOUT_MS,
+		).then(
+			() => undefined,
+			(error: unknown) => {
+				console.warn("[code-run-admission] wallet settlement deferred", {
+					exception: error instanceof Error ? error.name : typeof error,
+					loads: calls.length,
+					elapsedMs: Date.now() - startedAt,
+				});
+			},
+		);
+		if (input.waitUntil) input.waitUntil(settled);
+		else await settled;
 	}
 }

@@ -184,6 +184,7 @@ export function runRegisteredCodeMode({
 				executionId,
 				caller: serverCtx.callerIdentity,
 				agentSessionId: executionRefs.ownerHostSession?.sessionId ?? null,
+				waitUntil: (promise) => serverCtx.ctx.waitUntil(promise),
 				execute: run,
 			});
 		},

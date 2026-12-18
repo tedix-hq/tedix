@@ -137,4 +137,28 @@ describe("Code Mode load billing", () => {
 		);
 		expect(walletFetch.mock.calls[1]?.[1].signal?.aborted).toBe(true);
 	});
+
+	it("settles after the result when a waitUntil is given", async () => {
+		walletFetch
+			.mockResolvedValueOnce(Response.json({ allowed: true }))
+			.mockRejectedValueOnce(new Error("wallet down"));
+		const background: Promise<unknown>[] = [];
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const error = vi.spyOn(console, "error");
+		await expect(
+			executeMeteredCodeMode({
+				...input,
+				waitUntil: (promise) => background.push(promise),
+				execute: vi.fn().mockResolvedValue("run result"),
+			}),
+		).resolves.toBe("run result");
+		await Promise.all(background);
+		expect(warn).toHaveBeenCalledWith(
+			"[code-run-admission] wallet settlement deferred",
+			expect.objectContaining({ exception: "Error", loads: 0 }),
+		);
+		expect(error).not.toHaveBeenCalled();
+		warn.mockRestore();
+		error.mockRestore();
+	});
 });
