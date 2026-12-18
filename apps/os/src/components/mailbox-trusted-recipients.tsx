@@ -1,5 +1,5 @@
 import { Collection } from "@/components/kumo/page";
-import { SettingsRecordRow } from "@/components/tedi-settings-forms";
+import { SettingsRecordRow } from "@/components/settings-record-row";
 import { Trash } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";

@@ -11,7 +11,7 @@ import { tediRoleLabel } from "@/lib/tedi-description";
 import {
 	IdentitySettingsForm,
 	RepositorySettingsForm,
-} from "./tedi-settings-forms";
+} from "./tedi-profile-settings-forms";
 import type { TediSettingsEditorProps } from "./tedi-settings-update";
 
 export function TediProfileSettings({

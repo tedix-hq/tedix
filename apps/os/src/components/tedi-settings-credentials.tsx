@@ -20,14 +20,14 @@ import {
 	TEDI_SECRETS_MANAGE_DENIED_REASON,
 	TEDI_SECRETS_UNKNOWN_REASON,
 } from "@/lib/tedi-permissions";
+import { SettingsRecordRow } from "./settings-record-row";
 import {
 	CopySecretForm,
 	SecretSettingsForm,
-	SettingsRecordRow,
-	type secretSettingsSchema,
-} from "./tedi-settings-forms";
+} from "./tedi-secret-settings-forms";
 import { useTediSettingsRemoval } from "./tedi-settings-removal";
 import { didSave } from "./tedi-settings-update";
+import type { secretSettingsSchema } from "./tedi-settings-validation";
 
 export function TediCredentialSettings({
 	tediId,

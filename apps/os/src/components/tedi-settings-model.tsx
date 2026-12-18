@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { modelCatalogQueryOptions } from "@/lib/query-options/tedis";
-import { ModelSettingsForm, modelOverride } from "./tedi-settings-forms";
+import { ModelSettingsForm } from "./tedi-model-settings-form";
+import { modelOverride } from "./tedi-settings-config";
 import type { TediSettingsEditorProps } from "./tedi-settings-update";
 
 export function TediModelSettings({

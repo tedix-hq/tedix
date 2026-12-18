@@ -1,7 +1,8 @@
 import { Trash } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TediAppAssignmentRole } from "@tedix/api-contract/schemas/tedi-app-assignments";
 import { useState } from "react";
+import type * as z from "zod";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/kumo/button";
 import { Collection, SettingsSection } from "@/components/kumo/page";
@@ -15,17 +16,82 @@ import {
 	SelectValue,
 } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
+import { toast } from "@/components/kumo/toast";
+import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
+import { osQueryKeys } from "@/lib/os-query-options";
 import {
 	appListQueryOptions,
 	tediAppAssignmentsQueryOptions,
 } from "@/lib/query-options/apps";
-import {
-	AppAssignmentForm,
-	SettingsRecordRow,
-	useTediAppAssignments,
-} from "./tedi-settings-forms";
+import { SettingsRecordRow } from "./settings-record-row";
+import { AppAssignmentForm } from "./tedi-app-assignment-form";
 import { useTediSettingsRemoval } from "./tedi-settings-removal";
 import { didSave } from "./tedi-settings-update";
+import type { appAssignmentSchema } from "./tedi-settings-validation";
+
+function assignmentOutcomeMessage(
+	action: string,
+	result: { aihClientSync: { status: string } },
+) {
+	if (result.aihClientSync.status === "skipped") {
+		toast.warning(
+			`${action}. This app has no tool access set up yet, so the tedi cannot use its tools.`,
+		);
+		return;
+	}
+	toast.success(action);
+}
+
+function useTediAppAssignments(tediId: string) {
+	const queryClient = useQueryClient();
+	const createAssignment = useMutation({
+		mutationFn: (value: z.output<typeof appAssignmentSchema>) =>
+			osApi.tediAppAssignments.create({
+				tediId,
+				appId: value.appId,
+				role: value.role,
+			}),
+		onSuccess: async (result) => {
+			await queryClient.invalidateQueries({
+				queryKey: osQueryKeys.tediAppAssignments(),
+			});
+			assignmentOutcomeMessage("App assigned", result);
+		},
+		onError: (error) =>
+			toast.error(errorMessage(error, "Failed to assign app")),
+	});
+
+	const updateAssignmentRole = useMutation({
+		mutationFn: (input: {
+			assignmentId: string;
+			role: TediAppAssignmentRole;
+		}) => osApi.tediAppAssignments.updateRole(input),
+		onSuccess: async (result) => {
+			await queryClient.invalidateQueries({
+				queryKey: osQueryKeys.tediAppAssignments(),
+			});
+			assignmentOutcomeMessage("Assignment role updated", result);
+		},
+		onError: (error) =>
+			toast.error(errorMessage(error, "Failed to update assignment role")),
+	});
+
+	const deleteAssignment = useMutation({
+		mutationFn: (assignmentId: string) =>
+			osApi.tediAppAssignments.delete({ assignmentId }),
+		onSuccess: async () => {
+			await queryClient.invalidateQueries({
+				queryKey: osQueryKeys.tediAppAssignments(),
+			});
+			toast.success("App unassigned");
+		},
+		onError: (error) =>
+			toast.error(errorMessage(error, "Failed to unassign app")),
+	});
+
+	return { createAssignment, updateAssignmentRole, deleteAssignment };
+}
 
 export function TediAppAssignmentSettings({
 	tediId,

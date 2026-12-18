@@ -16,7 +16,7 @@ import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { connectionProvidersQueryOptions } from "@/lib/query-options/connections";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
-import { SettingsRecordRow } from "./tedi-settings-forms";
+import { SettingsRecordRow } from "./settings-record-row";
 
 export function TediConnectionsSection({
 	tediId,

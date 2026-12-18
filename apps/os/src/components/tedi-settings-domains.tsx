@@ -17,11 +17,9 @@ import {
 	TEDIS_DELETE_DENIED_REASON,
 	useCanDeleteTedis,
 } from "@/lib/tedi-permissions";
-import {
-	CustomDomainForm,
-	SettingsRecordRow,
-	type customDomainSchema,
-} from "./tedi-settings-forms";
+import type { customDomainSchema } from "./custom-domain-schema";
+import { SettingsRecordRow } from "./settings-record-row";
+import { CustomDomainForm } from "./tedi-custom-domain-form";
 import { useTediSettingsRemoval } from "./tedi-settings-removal";
 import { didSave } from "./tedi-settings-update";
 

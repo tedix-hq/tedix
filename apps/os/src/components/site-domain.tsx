@@ -24,7 +24,7 @@ import { Collection } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { ListSkeleton } from "@/components/list-skeleton";
-import { customDomainSchema } from "@/components/tedi-settings-forms";
+import { customDomainSchema } from "@/components/custom-domain-schema";
 import { osApi } from "@/lib/api";
 import { humanize } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";

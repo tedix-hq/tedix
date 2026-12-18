@@ -22,7 +22,7 @@ import {
 	SettingsSectionContent,
 } from "@/components/kumo/page";
 import { LoadingArea } from "@/components/loading-area";
-import { customDomainSchema } from "@/components/tedi-settings-forms";
+import { customDomainSchema } from "@/components/custom-domain-schema";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";

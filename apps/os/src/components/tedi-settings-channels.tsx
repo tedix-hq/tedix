@@ -16,6 +16,7 @@ import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
+import { recordValue } from "./tedi-settings-config";
 
 type ManagedChannel = "telegram";
 const CHANNEL_LABELS: Record<ManagedChannel, string> = {
@@ -106,12 +107,6 @@ function allowFromText(value: unknown): string {
 	return Array.isArray(value)
 		? value.filter((entry) => typeof entry === "string").join("\n")
 		: "";
-}
-
-export function recordValue(value: unknown): Record<string, unknown> {
-	return value && typeof value === "object" && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: {};
 }
 
 const channelPolicySchema = z.object({

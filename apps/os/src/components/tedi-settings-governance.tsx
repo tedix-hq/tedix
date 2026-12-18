@@ -8,7 +8,8 @@ import { BrowserConsoleSignIn } from "@/components/browser-console-sign-in";
 import { SettingsSection } from "@/components/kumo/page";
 import { ToolPolicySettingsForm } from "@/components/tedi-tool-policy-form";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
-import { GovernanceSettingsForm, prettyJson } from "./tedi-settings-forms";
+import { GovernanceSettingsForm } from "./tedi-governance-settings-form";
+import { prettyJson } from "./tedi-settings-config";
 import type { TediSettingsEditorProps } from "./tedi-settings-update";
 
 export function TediGovernanceSettings({
