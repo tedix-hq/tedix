@@ -42,38 +42,38 @@ export function logFilePath(configRoot: string, app: boolean): string {
 	return join(configRoot, app ? "supervisor.app.log" : "supervisor.log");
 }
 
-function readRange(path: string, start: number, end: number): string {
-	const fd = openSync(path, "r");
-	try {
-		const buffer = Buffer.alloc(Math.max(0, end - start));
-		let read = 0;
-		while (read < buffer.length) {
-			const n = readSync(fd, buffer, read, buffer.length - read, start + read);
-			if (n === 0) break;
-			read += n;
-		}
-		return buffer.subarray(0, read).toString("utf8");
-	} finally {
-		closeSync(fd);
+function readRange(fd: number, start: number, end: number): string {
+	const buffer = Buffer.alloc(Math.max(0, end - start));
+	let read = 0;
+	while (read < buffer.length) {
+		const n = readSync(fd, buffer, read, buffer.length - read, start + read);
+		if (n === 0) break;
+		read += n;
 	}
+	return buffer.subarray(0, read).toString("utf8");
 }
 
 /** The last `count` lines of a file, reading only its end. */
 export function tailLines(path: string, count: number, end?: number): string {
 	if (count === 0) return "";
-	const size = end ?? statSync(path).size;
-	let start = size;
-	let text = "";
-	const chunk = 64 * 1024;
-	while (start > 0) {
-		start = Math.max(0, start - chunk);
-		text = readRange(path, start, size);
-		const breaks = text.split("\n").length - 1;
-		if (breaks > count || start === 0) break;
+	const fd = openSync(path, "r");
+	try {
+		const size = end ?? fstatSync(fd).size;
+		let start = size;
+		let text = "";
+		const chunk = 64 * 1024;
+		while (start > 0) {
+			start = Math.max(0, start - chunk);
+			text = readRange(fd, start, size);
+			const breaks = text.split("\n").length - 1;
+			if (breaks > count || start === 0) break;
+		}
+		const lines = text.split("\n");
+		if (lines[lines.length - 1] === "") lines.pop();
+		return lines.slice(-count).join("\n");
+	} finally {
+		closeSync(fd);
 	}
-	const lines = text.split("\n");
-	if (lines[lines.length - 1] === "") lines.pop();
-	return lines.slice(-count).join("\n");
 }
 
 export interface RunLogsDeps {
@@ -124,7 +124,7 @@ export async function runLogs(
 			if ((identity && id !== identity) || stat.size < offset) offset = 0;
 			identity = id;
 			if (stat.size > offset) {
-				deps.write(readRange(path, offset, stat.size));
+				deps.write(readRange(fd, offset, stat.size));
 				offset = stat.size;
 			}
 		} finally {
