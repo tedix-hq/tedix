@@ -4,6 +4,7 @@ import { beginFileLock } from "./local-file-lock";
 import { readReceipt } from "./lane-receipt-io";
 import { awaitsRetry, isSettlementOutcome } from "./lane-retry-state";
 import { alive, type EndedReceiptTime } from "./lane-retention-runs";
+import { UUID_RE } from "./work-identity";
 
 // Retries can reuse a checkout from an earlier revision of the same Work.
 export function tryRunFolderLock(dispatcher: string, itemId: string) {
@@ -46,7 +47,9 @@ function runRecordState(
 ): "settled" | "open" | "none" {
 	const name = basename(runDir);
 	const dispatcher = dirname(dirname(runDir));
-	const item = /^([a-f\d-]{36})-\d+$/i.exec(name)?.[1];
+	const item = UUID_RE.test(name)
+		? name
+		: /^([a-f\d-]{36})-\d+$/i.exec(name)?.[1];
 	if (!item) return "none";
 	let settled = false;
 	try {

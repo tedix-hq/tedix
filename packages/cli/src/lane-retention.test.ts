@@ -355,6 +355,47 @@ describe("runRetention expiry", () => {
 		}
 	});
 
+	test("an archive named by a bare UUID uses its mtime, receipt and lock", async () => {
+		const configDir = mkdtempSync(join(tmpdir(), "tedix-retention-test-"));
+		fixtureDirectories.push(configDir);
+		const dispatcherDir = join(configDir, "dispatchers", "runner-key");
+		const archived = join(dispatcherDir, "archive", ITEM);
+		const repo = join(dispatcherDir, "runs", ITEM, "repo");
+		// The last UUID segment is numeric, just like an archive timestamp.
+		mkdirSync(archived, { recursive: true });
+		const now = Date.now();
+		const run = () =>
+			runRetention({
+				env: { TEDIX_CONFIG_DIR: configDir },
+				now: now + 4 * DAY,
+			});
+		expect((await run()).archivesDeleted).toBe(0);
+
+		const receipt = join(dispatcherDir, `${ITEM}-1.json`);
+		const settle = (outcome: string) =>
+			writeFileSync(
+				receipt,
+				JSON.stringify({
+					phase: "settled",
+					outcome,
+					retentionSettledAt: now,
+					repo,
+				}),
+			);
+		settle("failed");
+		expect((await run()).archivesDeleted).toBe(0);
+
+		settle("succeeded");
+		const lock = tryRunFolderLock(dispatcherDir, ITEM)!;
+		try {
+			expect((await run()).archivesDeleted).toBe(0);
+		} finally {
+			lock.release();
+		}
+		expect((await run()).archivesDeleted).toBe(1);
+		expect(existsSync(archived)).toBe(false);
+	});
+
 	test("supervisor archive cap keeps a run whose receipt retains it for retry", async () => {
 		const f = fixture();
 		const runDir = join(f.runsDir, `${ITEM}-1`);

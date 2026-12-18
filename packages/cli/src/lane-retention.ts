@@ -57,6 +57,7 @@ import {
 	type RunReceipt,
 } from "./lane-retention-runs";
 import { readRetentionConfig, tedixConfigDir } from "./lane-retention-config";
+import { UUID_RE } from "./work-identity";
 
 /**
  * Automatic cleanup of what runners leave under `~/.tedix`: regenerable
@@ -544,9 +545,9 @@ export async function runRetention({
 			let lock;
 			try {
 				const path = join(archiveDir, name);
-				const separator = name.lastIndexOf("-");
-				const stamp = Number(name.slice(separator + 1));
-				const runName = name.slice(0, separator);
+				const separator = UUID_RE.test(name) ? -1 : name.lastIndexOf("-");
+				const stamp = separator < 0 ? 0 : Number(name.slice(separator + 1));
+				const runName = separator < 0 ? name : name.slice(0, separator);
 				const receipt = plan.receipts.get(runName);
 				const settledAt = settledTime(receipt);
 				const expiresAt =
