@@ -26,6 +26,52 @@ const { userContext, apiKeyContext } = bindTestContexts({
 });
 
 describe("connections authorization-plane composition", () => {
+	it.each([
+		["getOrganizationById", "foreign-tenant", "missing-tenant"],
+		["getOrganizationByDescopeId", "org_foreign", "org_missing"],
+	] as const)(
+		"hides missing and foreign tool gateway organizations resolved by %s",
+		async (lookupName, foreignId, missingId) => {
+			const foreignOrg = { id: "foreign-tenant" } as NonNullable<
+				Awaited<ReturnType<typeof organizations.getOrganizationById>>
+			>;
+			const lookup = vi
+				.spyOn(organizations, lookupName)
+				.mockImplementation(async (_db, id) =>
+					id === foreignId ? foreignOrg : undefined,
+				);
+			try {
+				const client = createRouterClient(connectionsContractRouter, {
+					context: {
+						...userContext({
+							headers: {
+								"X-Service-Binding": "true",
+								"X-Tedix-Mcp-Tool-Id": "example_tool",
+							},
+						}),
+						authType: "service-binding",
+						user: undefined,
+						tediId: TEDI_ID,
+						tediScopes: ["connections.read"],
+					},
+				});
+				for (const organizationId of [missingId, foreignId]) {
+					await expect(
+						client.resolveToolGatewaySecret({
+							organizationId,
+							revisionId: "pinned-revision",
+						}),
+					).rejects.toMatchObject({
+						code: "NOT_FOUND",
+						message: "Organization not found",
+					});
+				}
+			} finally {
+				lookup.mockRestore();
+			}
+		},
+	);
+
 	it("lists no connection providers in the local stack without a management key", async () => {
 		const env = {
 			ENVIRONMENT: "development",

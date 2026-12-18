@@ -48,30 +48,25 @@ export const resolveToolGatewaySecret = mcpOrAuthOs.resolveToolGatewaySecret
 			input: { organizationId: string; revisionId: string };
 			context: BaseContext;
 		}) => {
+			const isPlatform = isPlatformPrincipal(context);
+			const callerOrganizationId = isPlatform
+				? undefined
+				: (context.organizationId ??
+					(await resolveServiceBindingOrganizationId(context)));
+
 			// Accept either D1 UUID or Descope tenant id ("org_<slug>",
 			// "personal_<id>", "T<id>") — same translation as fetchOrgToken.
 			const org = /^(org_|personal_|T\d)/.test(input.organizationId)
 				? await getOrganizationByDescopeId(context.db, input.organizationId)
 				: await getOrganizationById(context.db, input.organizationId);
-			if (!org)
+			if (!org || (!isPlatform && callerOrganizationId !== org.id))
 				throw createError(
 					ErrorCodes.NOT_FOUND,
-					`Organization ${input.organizationId} not found`,
+					isPlatform
+						? `Organization ${input.organizationId} not found`
+						: "Organization not found",
 				);
 			const organizationId = org.id;
-
-			// Another tenant's credential is never released: non-platform callers
-			// must forward the owner organization itself.
-			if (!isPlatformPrincipal(context)) {
-				const callerOrganizationId =
-					context.organizationId ??
-					(await resolveServiceBindingOrganizationId(context));
-				if (callerOrganizationId !== organizationId)
-					throw createError(
-						ErrorCodes.FORBIDDEN,
-						"Organization access denied for this resource",
-					);
-			}
 
 			const pack = await getPolicyPackById(context.db, input.revisionId);
 			if (
