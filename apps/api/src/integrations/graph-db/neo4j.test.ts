@@ -58,6 +58,7 @@ function requestBodies(fetchMock: ReturnType<typeof vi.fn>) {
 }
 
 afterEach(() => {
+	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 });
 
@@ -142,6 +143,45 @@ describe("Neo4j projection writer", () => {
 });
 
 describe("Neo4j Query API transport", () => {
+	it.each([
+		{ source: "timeout", withCaller: false },
+		{ source: "timeout", withCaller: true },
+		{ source: "caller", withCaller: true },
+	])(
+		"aborts fetch from $source (caller signal: $withCaller)",
+		async ({ source, withCaller }) => {
+			const timeout = new AbortController();
+			const caller = new AbortController();
+			const reason = new Error(`${source} aborted`);
+			const timeoutSignal = vi
+				.spyOn(AbortSignal, "timeout")
+				.mockReturnValue(timeout.signal);
+			vi.stubGlobal(
+				"fetch",
+				async (_input: RequestInfo, init?: RequestInit) => {
+					const controller = source === "timeout" ? timeout : caller;
+					controller.abort(reason);
+					init?.signal?.throwIfAborted();
+					return response();
+				},
+			);
+
+			await expect(
+				runCypherWithParams(
+					{
+						uri: "neo4j+s://example.neo4j.io",
+						user: "neo4j",
+						password: "secret",
+					},
+					"RETURN 1 AS ok",
+					{},
+					withCaller ? caller.signal : undefined,
+				),
+			).rejects.toBe(reason);
+			expect(timeoutSignal).toHaveBeenCalledWith(30_000);
+		},
+	);
+
 	it("rejects malformed success envelopes instead of treating them as empty data", async () => {
 		vi.stubGlobal(
 			"fetch",

@@ -1,6 +1,8 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { GraphDbConfig } from "./types";
 
+const QUERY_TIMEOUT_MS = 30_000;
+
 export interface HttpClient {
 	endpoint: string;
 	headers: Record<string, string>;
@@ -80,11 +82,12 @@ export async function runQuery(
 		parameters: sanitizedParams,
 	});
 
+	const timeout = AbortSignal.timeout(QUERY_TIMEOUT_MS);
 	const res = await fetch(http.endpoint, {
 		method: "POST",
 		headers: http.headers,
 		body,
-		...(signal ? { signal } : {}),
+		signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
 	});
 
 	if (!res.ok) {
