@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { Objective } from "@tedix/api-contract/contracts/tedi-objectives";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -62,36 +62,37 @@ export function GoalFormDialog({
 			? goal.status
 			: "active",
 	);
-	const create = useMutation(goalCreateMutationOptions());
-	const update = useMutation(goalUpdateMutationOptions());
+	const submitted = useRef(false);
+	const callbacks = {
+		onSuccess: async () => {
+			await refresh();
+			onClose();
+		},
+		onError: () => {
+			submitted.current = false;
+		},
+	};
+	const create = useMutation({ ...goalCreateMutationOptions(), ...callbacks });
+	const update = useMutation({ ...goalUpdateMutationOptions(), ...callbacks });
 	const write = goal ? update : create;
 	const cleanTitle = title.trim();
 	const cleanCriteria = successCriteria.trim();
-	const settle = async () => {
-		await refresh();
-		onClose();
-	};
 	const submit = () => {
-		if (!cleanTitle || write.isPending) return;
+		if (!cleanTitle || submitted.current) return;
+		submitted.current = true;
 		if (goal)
-			update.mutate(
-				{
-					id: goal.id,
-					title: cleanTitle,
-					successCriteria: cleanCriteria,
-					status,
-				},
-				{ onSuccess: settle },
-			);
+			update.mutate({
+				id: goal.id,
+				title: cleanTitle,
+				successCriteria: cleanCriteria,
+				status,
+			});
 		else
-			create.mutate(
-				{
-					orgId: organizationId,
-					title: cleanTitle,
-					...(cleanCriteria ? { successCriteria: cleanCriteria } : {}),
-				},
-				{ onSuccess: settle },
-			);
+			create.mutate({
+				orgId: organizationId,
+				title: cleanTitle,
+				...(cleanCriteria ? { successCriteria: cleanCriteria } : {}),
+			});
 	};
 	return (
 		<Dialog
@@ -194,7 +195,17 @@ export function DeleteGoalDialog({
 	onClose: () => void;
 }) {
 	const refresh = useRefreshGoals();
-	const remove = useMutation(goalDeleteMutationOptions());
+	const submitted = useRef(false);
+	const remove = useMutation({
+		...goalDeleteMutationOptions(),
+		onSuccess: async () => {
+			await refresh();
+			onClose();
+		},
+		onError: () => {
+			submitted.current = false;
+		},
+	});
 	return (
 		<ConfirmDialog
 			open
@@ -209,17 +220,11 @@ export function DeleteGoalDialog({
 			destructive
 			isPending={remove.isPending}
 			error={remove.error}
-			onConfirm={() =>
-				remove.mutate(
-					{ id: goal.id },
-					{
-						onSuccess: async () => {
-							await refresh();
-							onClose();
-						},
-					},
-				)
-			}
+			onConfirm={() => {
+				if (submitted.current) return;
+				submitted.current = true;
+				remove.mutate({ id: goal.id });
+			}}
 		/>
 	);
 }
