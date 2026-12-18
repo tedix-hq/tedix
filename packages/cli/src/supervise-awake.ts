@@ -7,7 +7,7 @@ type Spawn = (
 ) => {
 	pid?: number;
 	kill(): boolean;
-	on(event: "error", listener: () => void): unknown;
+	on(event: "error" | "spawn", listener: () => void): unknown;
 };
 
 /**
@@ -31,8 +31,10 @@ export function holdAwake(
 	child.on("error", () =>
 		log("keep-awake: caffeinate could not start; runs may stop during sleep"),
 	);
-	log(
-		"keep-awake: holding idle sleep off (and lid-close sleep while on power)",
+	child.on("spawn", () =>
+		log(
+			"keep-awake: holding idle sleep off (and lid-close sleep while on power)",
+		),
 	);
 	return () => {
 		child.kill();
