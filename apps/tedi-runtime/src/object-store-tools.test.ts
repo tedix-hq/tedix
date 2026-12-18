@@ -56,7 +56,7 @@ function fixture() {
 				assert.fail("listing must not read object bodies");
 			},
 			async put() {
-				assert.fail("listing must not write objects");
+				assert.fail("unexpected R2 write");
 			},
 		} as unknown as R2Bucket,
 		ensureIdentity: async () => {
@@ -81,6 +81,7 @@ function fixture() {
 	return {
 		calls,
 		schema,
+		writeTool: tools.object_store_write_text!,
 		identityCalls: () => identityCalls,
 		resolveTo: (value: string | null) => {
 			resolvedIdentity = value;
@@ -247,6 +248,21 @@ await check("schema and direct execution preserve bounded limits", async () => {
 		await f.execute({ limit });
 		assert.equal(f.calls.at(-1)!.limit, expected);
 	}
+});
+
+await check("reject oversized text before writing to R2", async () => {
+	const { writeTool } = fixture();
+	const schema = writeTool.inputSchema as z.ZodType;
+	const execute = writeTool.execute;
+	assert.ok(execute);
+	const atCap = { path: "report.txt", content: "é".repeat(200_000) };
+	const overCap = { ...atCap, content: `${atCap.content}a` };
+	assert.equal(schema.safeParse(atCap).success, true);
+	assert.equal(schema.safeParse(overCap).success, false);
+	assert.deepEqual(await execute(overCap, options), {
+		ok: false,
+		error: "content too large",
+	});
 });
 
 await check(

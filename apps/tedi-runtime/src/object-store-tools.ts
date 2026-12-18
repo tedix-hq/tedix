@@ -115,6 +115,9 @@ export function createObjectStoreTools(deps: ObjectStoreDependencies): ToolSet {
 			return { ok: false, error: "content must be a string" };
 		}
 		const content = input.content;
+		if (content.length > OBJECT_STORE_MAX_TEXT_CHARS) {
+			return { ok: false, error: "content too large" };
+		}
 		const result = await deps.withWrite(() =>
 			deps.bucket.put(key, content, {
 				httpMetadata: {
@@ -173,7 +176,7 @@ export function createObjectStoreTools(deps: ObjectStoreDependencies): ToolSet {
 				"Write a UTF-8 text object to your per-tedi R2 object store. This is for durable generated artifacts, not canonical memory or identity files.",
 			inputSchema: z.object({
 				path: z.string().min(1),
-				content: z.string(),
+				content: z.string().max(OBJECT_STORE_MAX_TEXT_CHARS),
 				contentType: z.string().optional(),
 			}),
 			execute: async (input) => writeObjectStoreTool(input),
