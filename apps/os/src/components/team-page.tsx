@@ -78,7 +78,7 @@ const STATUS_FILTERS: readonly { value: TediStatusFilter; label: string }[] = [
 	{ value: "provisioning", label: "Setting up" },
 	{ value: "paused", label: "Paused" },
 	{ value: "error", label: "Needs attention" },
-	{ value: "unknown", label: "Unknown" },
+	{ value: "unknown", label: "Status not recorded" },
 ];
 
 /** The plain status a person reads, with the Kumo badge variant for it. */
@@ -96,7 +96,7 @@ function tediStatusBadge(status: TediType["status"]): {
 		case "error":
 			return { label: "Needs attention", variant: "error" };
 		default:
-			return { label: "Unknown", variant: "secondary" };
+			return { label: "Status not recorded", variant: "secondary" };
 	}
 }
 

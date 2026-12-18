@@ -296,7 +296,7 @@ function runCostLabel(cost: WorkItemRow["runCost"]): {
 	const amount = cost.usd === null ? null : formatAttemptCostUsd(cost.usd);
 	const runs = `Estimated across ${cost.runs} finished ${cost.runs === 1 ? "run" : "runs"}`;
 	if (!amount)
-		return { text: "Unknown", title: `${runs}; none reported a cost` };
+		return { text: "Not recorded", title: `${runs}; none reported a cost` };
 	return cost.unreported > 0
 		? {
 				text: `≥ ${amount}`,

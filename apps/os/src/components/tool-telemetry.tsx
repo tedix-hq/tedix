@@ -202,7 +202,7 @@ function ToolEventRow({ event }: { event: TediToolEvent }) {
 						? "Failed"
 						: event.success === true
 							? "Succeeded"
-							: "Unknown"}
+							: "Result not recorded"}
 				</Badge>
 			</div>
 			{event.error ? (

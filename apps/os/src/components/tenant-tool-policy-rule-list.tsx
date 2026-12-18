@@ -125,7 +125,7 @@ export function TenantToolPolicyRuleList({
 											? rule.mountDescriptor.kind === "profile"
 												? rule.mountDescriptor.actorUserId
 												: rule.mountDescriptor.subject.principalId
-											: "Unknown"}
+											: "not recorded"}
 										.
 									</Text>
 									<Text as="p" role="label" tone="secondary">
