@@ -28,9 +28,10 @@ import { osWorkspacesContractRouter } from "./os-workspaces";
 
 function createEnv(): CloudflareEnv {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite.exec(
-		"INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'First Org', 'first'), ('org-2', 'Second Org', 'second');",
-	);
+	sqlite.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'First Org', 'first'), ('org-2', 'Second Org', 'second');
+		INSERT INTO tedis (id, organization_id, name, slug) VALUES ('${TEDI_ID}', 'org-1', 'Runner', 'runner');
+	`);
 	workspaceOutputFixture(sqlite, { coreSchemaExists: true });
 	return {
 		ENVIRONMENT: "test",
@@ -219,7 +220,7 @@ describe("Tedix OS audit emission", () => {
 		const { execution } = await os.gadgets.run({
 			workspaceId: workspace.id,
 			gadgetId: gadget.id,
-			tediId: "11111111-1111-4111-8111-111111111111",
+			tediId: TEDI_ID,
 			capabilities: ["test:undeclared"],
 		});
 		expect(execution.status).toBe("denied");

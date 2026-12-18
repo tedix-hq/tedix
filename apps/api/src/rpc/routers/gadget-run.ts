@@ -268,6 +268,18 @@ export const gadgetsRun = runOs.gadgets.run.handler(
 			}
 		}
 
+		await requireOwnedTedi(context, input.tediId, orgId);
+		if (input.workItemId) {
+			const workItem = await getWorkItemById(
+				context.db,
+				input.workItemId,
+				orgId,
+			);
+			if (!workItem) {
+				throw createError(ErrorCodes.NOT_FOUND, "Work Item not found");
+			}
+		}
+
 		const reasons: string[] = [];
 		if (gadget.status !== "active") {
 			reasons.push("app is archived");
@@ -488,14 +500,6 @@ export const gadgetsRun = runOs.gadgets.run.handler(
 		}
 
 		// ---- Governed dispatch: the gadget run IS a skill-runtime run ----
-		await requireOwnedTedi(context, input.tediId, orgId);
-		if (input.workItemId) {
-			const workItem = await getWorkItemById(context.db, input.workItemId);
-			if (!workItem || workItem.orgId !== orgId) {
-				throw createError(ErrorCodes.NOT_FOUND, "Work Item not found");
-			}
-		}
-
 		if (typeof executable === "string") {
 			return denyReceipt([executable]);
 		}

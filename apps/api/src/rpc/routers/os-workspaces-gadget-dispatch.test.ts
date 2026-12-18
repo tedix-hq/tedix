@@ -1006,6 +1006,32 @@ describe("governed gadget dispatch", () => {
 		},
 	);
 
+	it.each(["tedi", "Work Item"])(
+		"rejects an archived app run with an unowned %s before recording a receipt",
+		async (reference) => {
+			const { env } = governedEnv();
+			const client = governedClient(env);
+			const seeded = await seedRunnableGadget(client);
+			await client.gadgets.archive(seeded);
+
+			if (reference === "tedi") {
+				mocks.getTediOrganizationId.mockResolvedValueOnce("org-2");
+			} else {
+				mocks.getWorkItemById.mockResolvedValueOnce(null);
+			}
+
+			await expect(
+				client.gadgets.run({
+					...seeded,
+					tediId: TEDI_ID,
+					workItemId: WORK_ITEM_ID,
+				}),
+			).rejects.toMatchObject({ code: "NOT_FOUND" });
+			const { items } = await client.executions.list({ ...seeded, limit: 10 });
+			expect(items).toEqual([]);
+		},
+	);
+
 	it("records a denied receipt carrying the billing denial code", async () => {
 		const { env, dispatches } = governedEnv();
 		const client = governedClient(env);

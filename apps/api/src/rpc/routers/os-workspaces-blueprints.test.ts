@@ -1913,6 +1913,7 @@ describe("blueprint export and import", () => {
 			blueprintId,
 			workspaceName: "Sales US",
 		});
+		mocks.getTediOrganizationId.mockResolvedValueOnce("org-1");
 		const { execution } = await c.org1.gadgets.run({
 			workspaceId: instantiated.workspace.id,
 			gadgetId: instantiated.gadgets[0]!.gadget.id,

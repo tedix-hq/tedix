@@ -37,6 +37,7 @@ import {
 	osWorkspaceResources,
 	osWorkspaces,
 } from "@tedix/db/schema/os-workspaces";
+import { tedis } from "@tedix/db/schema/tedis";
 import {
 	osOutputRevisions,
 	osOutputs,
@@ -60,6 +61,7 @@ function createEnv(): CloudflareEnv {
 	sqlite.exec(
 		schemaDdl(
 			projects,
+			tedis,
 			osWorkspaceProjects,
 			osCollaborationProposals,
 			osShareSkillReadGrants,
@@ -86,6 +88,7 @@ function createEnv(): CloudflareEnv {
 	sqlite.exec(`
 		CREATE TABLE organizations (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, slug TEXT DEFAULT 'fictional', type TEXT DEFAULT 'organization', descope_tenant_id TEXT, logo_url TEXT);
 		INSERT INTO organizations (id, name) VALUES ('org-1', 'First Org');
+		INSERT INTO tedis (id, organization_id, name, slug) VALUES ('${WORKSPACE_ID}', 'org-1', 'Runner', 'runner');
 	`);
 	sqlite
 		.prepare(
