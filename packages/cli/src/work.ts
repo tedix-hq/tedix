@@ -43,7 +43,8 @@ import {
 	workContext,
 } from "./work-queries";
 import { workHealth, workPortfolio } from "./work-portfolio";
-import { workFind, workList } from "./work-list-queries";
+import { workFind, workList, WorkPrefixLookupError } from "./work-list-queries";
+import { fail } from "./work-render";
 import {
 	workEvidence,
 	workAttempts,
@@ -551,10 +552,16 @@ export async function runWork(args: string, ctx: WorkContext): Promise<number> {
 	if (ctx.work.worktreeRoot && !ctx.work.worktree) {
 		throw new Error("--worktree-root requires --worktree");
 	}
-	if (
-		ctx.work.input !== undefined &&
-		Object.hasOwn(STRUCTURED_FACTORY_VERBS, verb)
-	)
-		return workStructuredFactory(ctx, verb, id);
-	return handler(ctx, id, text);
+	try {
+		if (
+			ctx.work.input !== undefined &&
+			Object.hasOwn(STRUCTURED_FACTORY_VERBS, verb)
+		)
+			return await workStructuredFactory(ctx, verb, id);
+		return await handler(ctx, id, text);
+	} catch (error) {
+		if (error instanceof WorkPrefixLookupError)
+			return fail(ctx, error.boardError, error.message);
+		throw error;
+	}
 }

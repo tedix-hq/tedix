@@ -8,6 +8,7 @@ import { dim } from "./format-colors";
 import type { WorkContext } from "./work";
 import { parseWorkDate } from "./work-date";
 import {
+	type BoardError,
 	type BoardResult,
 	identityBoundCallable,
 	isUuid,
@@ -196,6 +197,17 @@ function isResolvablePrefix(token: string): boolean {
 	return t.replace(/-/g, "").length >= MIN_ID_PREFIX;
 }
 
+export class WorkPrefixLookupError extends Error {
+	constructor(
+		prefix: string,
+		readonly boardError: BoardError,
+	) {
+		super(
+			`Could not resolve work item prefix ${prefix}: ${boardError.message}`,
+		);
+	}
+}
+
 /**
  * Resolve a work-item id TOKEN to exactly one full id.
  *   - A full UUID is used as-is (fast path — no network).
@@ -224,9 +236,7 @@ export async function resolveWorkItemId(
 		limit: 2,
 	});
 	if (call.error) {
-		throw new Error(
-			`could not resolve work item prefix ${raw}: ${call.error.message}`,
-		);
+		throw new WorkPrefixLookupError(raw, call.error);
 	}
 	const matches = itemsFromList(call.value);
 	if (matches.length === 0) {

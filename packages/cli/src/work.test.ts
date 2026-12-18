@@ -2208,6 +2208,29 @@ describe("native Work transport", () => {
 		]);
 	});
 
+	test("work show reports a failed prefix lookup as a server error", async () => {
+		const error = {
+			code: "FORBIDDEN",
+			status: 403,
+			message: "Work access denied",
+			data: { rejectionCode: "work_read_denied" },
+		};
+		const { ctx, sources } = makeContext({}, undefined, () => error);
+
+		const result = await capture("show 11111111", ctx);
+
+		expect(result.code).toBe(2);
+		expect(result.err).toEqual([]);
+		expect(result.out).toHaveLength(1);
+		expect(JSON.parse(result.out[0]!)).toMatchObject({
+			reason: "work_read_denied",
+			error: { ...error, reason: "work_read_denied" },
+		});
+		expect(sources).toEqual([
+			`work.list_work_item_cli_rows(${JSON.stringify({ idPrefix: "11111111", limit: 2, view: "resolve" })})`,
+		]);
+	});
+
 	test("work list rejects an out-of-range --limit before any board call", async () => {
 		for (const limit of [0, 101]) {
 			const { ctx, sources } = makeContext({ limit });
