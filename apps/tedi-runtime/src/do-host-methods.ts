@@ -2,8 +2,6 @@ import { AgentTediDOTurnMethods } from "./do-host-turns";
 import { runtimeChannels } from "./runtime-channels";
 import { runtimeEmailChannel } from "./runtime-email-channel";
 import {
-	confirmLegacyOrphanScheduleRemoval,
-	durableObjectReference,
 	isOrphanedIsolateForCron,
 } from "./orphan-schedules";
 import { cronTool } from "./cron-tool";
@@ -141,18 +139,8 @@ export abstract class AgentTediDOHostMethods extends AgentTediDOTurnMethods {
 		return cronTool(this.cronHost(), input, boundSessionKey);
 	}
 
-	protected durableObjectReference(): string {
-		return durableObjectReference(this.cronHost());
-	}
-
 	protected async isOrphanedIsolateForCron(): Promise<boolean> {
 		return isOrphanedIsolateForCron(this.cronHost());
-	}
-
-	protected async confirmLegacyOrphanScheduleRemoval(
-		scheduleIds: string[],
-	): Promise<string[]> {
-		return confirmLegacyOrphanScheduleRemoval(this.cronHost(), scheduleIds);
 	}
 
 	protected async stampCronExecution(stamp: {

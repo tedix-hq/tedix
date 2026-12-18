@@ -3,22 +3,6 @@ import { getTediRuntimeCanonicalIsolateId } from "@tedix/db/queries/tedi-runtime
 import { isOrphanedIsolateDo } from "./cron";
 import type { RuntimeCronHost } from "./runtime-cron";
 
-export function durableObjectReference(host: RuntimeCronHost): string {
-	try {
-		return host.name;
-	} catch {
-		// Legacy Agent objects created before PartyServer persisted its name can
-		// still be addressed by an opaque Durable Object id. The log is the census
-		// that decides when this fallback can go (Work 9e119a7a, tedi-13).
-		const objectId = host.ctx.id.toString();
-		console.warn("[legacy-census] Agent object without a persisted name", {
-			census: "tedi-13",
-			objectId,
-		});
-		return objectId;
-	}
-}
-
 /**
  * Whether THIS DO is an orphaned (zombie) isolate — its own DO name is no
  * longer the tedi's canonical `isolate_agent_id` in D1. Fail-safe: resolves
@@ -45,26 +29,10 @@ export async function isOrphanedIsolateForCron(
 	// delete. A present row with no canonical isolate remains ambiguous and
 	// therefore fail-safe (fire normally).
 	return isOrphanedIsolateDo(
-		host.durableObjectReference(),
+		host.name,
 		row.isolateAgentId,
 		row.exists,
 	);
-}
-
-/**
- * Agents 0.23 cancels the job before emitting schedule:cancel. A legacy
- * unnamed object's event may still throw; confirm removal through the public
- * scheduler API. Never query the retired cf_agents_schedules table.
- */
-export async function confirmLegacyOrphanScheduleRemoval(
-	host: RuntimeCronHost,
-	scheduleIds: string[],
-): Promise<string[]> {
-	const deleted: string[] = [];
-	for (const scheduleId of scheduleIds) {
-		if (!(await host.getScheduleById(scheduleId))) deleted.push(scheduleId);
-	}
-	return deleted;
 }
 
 /**
@@ -90,7 +58,7 @@ export async function cleanupOrphanSchedules(
 	failedScheduleIds: string[];
 	remainingScheduleIds: string[];
 }> {
-	const doName = host.durableObjectReference();
+	const doName = host.name;
 	const tediId = host.identityValue(host.state.tediId) ?? "";
 	const slug = host.identityValue(host.state.slug) ?? "";
 	if (!tediId || !slug) {
@@ -136,31 +104,13 @@ export async function cleanupOrphanSchedules(
 	const orphanSchedules = await host.listSchedules();
 	const cancelledScheduleIds: string[] = [];
 	const failedScheduleIds: string[] = [];
-	const legacyFallbackScheduleIds: string[] = [];
-	const isLegacyUnnamedObject = doName === host.ctx.id.toString();
 	for (const schedule of orphanSchedules) {
 		try {
 			const cancelled = await host.cancelSchedule(schedule.id);
 			if (cancelled) cancelledScheduleIds.push(schedule.id);
 			else failedScheduleIds.push(schedule.id);
 		} catch {
-			if (isLegacyUnnamedObject) {
-				legacyFallbackScheduleIds.push(schedule.id);
-			} else {
-				failedScheduleIds.push(schedule.id);
-			}
-		}
-	}
-	if (legacyFallbackScheduleIds.length > 0) {
-		const fallbackDeleted = new Set(
-			await host.confirmLegacyOrphanScheduleRemoval(legacyFallbackScheduleIds),
-		);
-		for (const scheduleId of legacyFallbackScheduleIds) {
-			if (fallbackDeleted.has(scheduleId)) {
-				cancelledScheduleIds.push(scheduleId);
-			} else {
-				failedScheduleIds.push(scheduleId);
-			}
+			failedScheduleIds.push(schedule.id);
 		}
 	}
 	const remainingScheduleIds = (await host.listSchedules()).map(

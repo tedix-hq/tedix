@@ -831,7 +831,6 @@ for (const [error, expected] of [
 function orphanProbe(options: {
 	state?: Record<string, unknown>;
 	canonical?: { isolateAgentId: string; retiredAt?: string } | null;
-	name?: string;
 	cancel?: (id: string) => Promise<boolean>;
 	remaining?: string[];
 }) {
@@ -848,8 +847,7 @@ function orphanProbe(options: {
 			: options.canonical;
 	};
 	const agent = tediDo({
-		name: options.name ?? "isolate-acme",
-		ctx: { id: { toString: () => "opaque-id" } },
+		name: "isolate-acme",
 		state: options.state ?? { tediId: "tedi-1", slug: "acme" },
 		env: {
 			DB: {
@@ -872,9 +870,6 @@ function orphanProbe(options: {
 		async cancelSchedule(id: string) {
 			cancelled.push(id);
 			return options.cancel ? options.cancel(id) : true;
-		},
-		async getScheduleById() {
-			return null;
 		},
 	});
 	return { agent, cancelled, reads: () => dbReads };
@@ -929,28 +924,15 @@ function orphanProbe(options: {
 	assert.deepEqual([...noIdentity.cancelled, ...mismatch.cancelled], []);
 }
 {
-	// A legacy unnamed object confirms a throwing cancel through the public
-	// scheduler API; a named object records it as failed.
-	const legacy = orphanProbe({
-		canonical: null,
-		name: "opaque-id",
-		async cancel() {
-			throw new Error("schedule:cancel event failed");
-		},
-	});
-	const legacyResult = await legacy.agent.cleanupOrphanSchedules();
-	assert.deepEqual(legacyResult.cancelledScheduleIds, [
-		"cron-row",
-		"maintenance-row",
-	]);
-	const named = orphanProbe({
+	// A cancel that throws is recorded as failed.
+	const probe = orphanProbe({
 		canonical: null,
 		async cancel() {
 			throw new Error("schedule:cancel event failed");
 		},
 	});
 	assert.deepEqual(
-		(await named.agent.cleanupOrphanSchedules()).failedScheduleIds,
+		(await probe.agent.cleanupOrphanSchedules()).failedScheduleIds,
 		["cron-row", "maintenance-row"],
 	);
 }

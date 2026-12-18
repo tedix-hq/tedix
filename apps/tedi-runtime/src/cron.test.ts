@@ -137,22 +137,12 @@ assert.equal(
 	"'main' → default main session",
 );
 assert.equal(
-	resolveCronSessionKey("session:agent:main:work"),
-	"agent:main:work",
-	"'session:<key>' strips the prefix",
-);
-assert.equal(
-	resolveCronSessionKey("session:"),
-	DEFAULT_SESSION_KEY,
-	"empty 'session:' falls back to default",
-);
-assert.equal(
 	resolveCronSessionKey(undefined, "agent:main:project-red"),
 	"agent:main:project-red",
 	"an in-turn cron add stays in its non-main conversation",
 );
 assert.equal(
-	resolveCronSessionKey("session:other", "agent:main:project-red"),
+	resolveCronSessionKey("agent:main:other", "agent:main:project-red"),
 	"agent:main:project-red",
 	"an in-turn call cannot redirect a schedule outside its bound conversation",
 );

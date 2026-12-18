@@ -144,12 +144,8 @@ export function cronHost(parent: AgentTediDO): RuntimeCronHost {
 		get ctx() {
 			return parent["ctx"];
 		},
-		durableObjectReference: (...args) =>
-			parent["durableObjectReference"](...args),
 		isOrphanedIsolateForCron: (...args) =>
 			parent["isOrphanedIsolateForCron"](...args),
-		confirmLegacyOrphanScheduleRemoval: (...args) =>
-			parent["confirmLegacyOrphanScheduleRemoval"](...args),
 		cleanupOrphanSchedules: (...args) => parent.cleanupOrphanSchedules(...args),
 		ensureIdentity: (...args) => parent["ensureIdentity"](...args),
 		acceptRuntimeTurn: (...args) => parent["acceptRuntimeTurn"](...args),

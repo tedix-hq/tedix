@@ -44,8 +44,8 @@ export interface ScheduleLike {
  * Resolve a cron `sessionTarget` to an isolate session key. An in-turn binding
  * always wins: an AI tool call belongs to the conversation whose facet exposed
  * it and cannot redirect a durable follow-up into another conversation. MCP
- * accepts a session key directly or with the legacy `"session:"` prefix.
- * An omitted or blank target, or `"main"`, selects the default session.
+ * passes the session key itself. An omitted or blank target, or `"main"`,
+ * selects the default session.
  */
 export function resolveCronSessionKey(
 	target: string | undefined,
@@ -53,17 +53,6 @@ export function resolveCronSessionKey(
 ): string {
 	if (boundSessionKey) return boundSessionKey;
 	const key = target?.trim();
-	if (key?.startsWith("session:")) {
-		const legacyKey = key.slice("session:".length).trim();
-		if (legacyKey) {
-			// Census for removing this escape hatch (Work 9e119a7a, tedi-14).
-			console.warn("[legacy-census] cron sessionTarget session: prefix used", {
-				census: "tedi-14",
-			});
-			return legacyKey;
-		}
-		return DEFAULT_SESSION_KEY;
-	}
 	return !key || key === "main" ? DEFAULT_SESSION_KEY : key;
 }
 

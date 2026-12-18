@@ -81,11 +81,7 @@ export interface RuntimeCronHost {
 	) => Promise<CronFireOutcome>;
 	name: string;
 	ctx: DurableObjectState<{}>;
-	durableObjectReference: () => string;
 	isOrphanedIsolateForCron: () => Promise<boolean>;
-	confirmLegacyOrphanScheduleRemoval: (
-		scheduleIds: string[],
-	) => Promise<string[]>;
 	cleanupOrphanSchedules: (input?: { expectedSlugs?: string[] }) => Promise<{
 		doName: string;
 		tediId: string;
