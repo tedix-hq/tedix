@@ -6,9 +6,11 @@ const { prepare, presence, authority, candidateRead } = vi.hoisted(() => ({
 	authority: vi.fn(),
 	candidateRead: vi.fn(),
 }));
-vi.mock("./tenant-policy-mount", async (importOriginal) => ({
-	...(await importOriginal<typeof import("./tenant-policy-mount")>()),
+vi.mock("./tenant-policy-mount", () => ({
 	prepareTenantNativePolicyMount: prepare,
+}));
+vi.mock(import("./tenant-policy-digest"), async (importOriginal) => ({
+	...(await importOriginal()),
 	tenantPolicyEffectiveToolDigest: async () => "digest",
 }));
 vi.mock("../lib/api-client", () => ({
@@ -31,7 +33,7 @@ import {
 	resolveNativePolicyCandidate,
 	tenantMachinePolicyFallbackBlocked,
 } from "./tenant-native-candidate";
-import { tenantPolicyDescriptorDigest } from "./tenant-policy-mount";
+import { tenantPolicyDescriptorDigest } from "./tenant-policy-digest";
 import type { AppTool, ServerContext } from "./server-context";
 
 const tool = {

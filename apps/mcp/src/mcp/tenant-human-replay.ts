@@ -2,12 +2,12 @@ import { getInternalApiClient } from "@tedix/api-client/internal";
 import { hasScope } from "@tedix/mcp-shared/auth/scopes";
 import { probeReviewedProviderIdentity } from "./tenant-profile-probe";
 import {
-	prepareTenantIdentityProfileMount,
-	resolveFreshPolicyMount,
 	tenantPolicyCrossMountDigest,
 	tenantPolicyDescriptorDigest,
 	tenantPolicyEffectiveToolDigest,
-} from "./tenant-policy-mount";
+} from "./tenant-policy-digest";
+import { resolveFreshPolicyMount } from "./tenant-policy-mount-resolution";
+import { prepareTenantIdentityProfileMount } from "./tenant-policy-mount";
 import type { AppTool, ServerContext } from "./server-context";
 
 /** Recover a policy-bound owner replay only from a verified kernel request. */

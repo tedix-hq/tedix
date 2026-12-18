@@ -11,10 +11,8 @@ import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { resolveHumanPolicyReplay } from "../../../../mcp/src/mcp/tenant-human-replay";
 import { createRouterClient } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
-import {
-	resolveFreshPolicyMount,
-	prepareTenantIdentityProfileMount,
-} from "../../../../mcp/src/mcp/tenant-policy-mount";
+import { resolveFreshPolicyMount } from "../../../../mcp/src/mcp/tenant-policy-mount-resolution";
+import { prepareTenantIdentityProfileMount } from "../../../../mcp/src/mcp/tenant-policy-mount";
 import { appsContractRouter } from "./apps";
 import { enforceMcpAccess } from "../../../../mcp/src/mcp-access";
 import { isTenantPolicyEdgeAdmission } from "../../../../mcp/src/mcp/tenant-edge-policy";

@@ -7,11 +7,11 @@ import { fetchConnectionToken } from "./handler-connection-credentials";
 import { executeMcpTransport } from "./handler-mcp-transport";
 import type { ToolExecutionContext } from "./handler";
 import {
-	prepareTenantIdentityProfileMount,
-	resolveFreshPolicyMount,
 	tenantPolicyDescriptorDigest,
 	tenantPolicyEffectiveToolDigest,
-} from "./tenant-policy-mount";
+} from "./tenant-policy-digest";
+import { resolveFreshPolicyMount } from "./tenant-policy-mount-resolution";
+import { prepareTenantIdentityProfileMount } from "./tenant-policy-mount";
 import type { ServerContext } from "./server-context";
 
 /** Only a redeemed service receipt may reconstruct the initiating machine. */

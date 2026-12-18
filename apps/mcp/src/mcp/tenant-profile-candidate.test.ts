@@ -47,7 +47,11 @@ vi.mock("../lib/api-client", () => ({
 }));
 vi.mock("./tenant-policy-mount", () => ({
 	prepareTenantIdentityProfileMount: mocks.prepare,
+}));
+vi.mock("./tenant-policy-mount-resolution", () => ({
 	resolveFreshPolicyMount: mocks.fresh,
+}));
+vi.mock("./tenant-policy-digest", () => ({
 	tenantPolicyDescriptorDigest: mocks.digest,
 	tenantPolicyEffectiveToolDigest: mocks.toolDigest,
 	tenantPolicyCrossMountDigest: mocks.crossDigest,

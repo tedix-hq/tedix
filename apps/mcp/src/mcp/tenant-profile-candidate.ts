@@ -10,12 +10,12 @@ import { resolveFreshExternalAgentAihAuthority } from "../aih-m2m-scope-context"
 import { resolveMultiOrgToolTarget } from "./multi-org-tool-target";
 import { resolveToolRiskPolicy } from "./tool-risk-policy";
 import {
-	prepareTenantIdentityProfileMount,
-	resolveFreshPolicyMount,
 	tenantPolicyCrossMountDigest,
 	tenantPolicyDescriptorDigest,
 	tenantPolicyEffectiveToolDigest,
-} from "./tenant-policy-mount";
+} from "./tenant-policy-digest";
+import { resolveFreshPolicyMount } from "./tenant-policy-mount-resolution";
+import { prepareTenantIdentityProfileMount } from "./tenant-policy-mount";
 import type { AppTool, ServerContext } from "./server-context";
 
 /** Discovery is a possibility only; every invocation still evaluates arguments. */
