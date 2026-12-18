@@ -162,10 +162,15 @@ export async function workComment(
 			mutationCallable(ctx.work.as, "work.add_work_case_comment"),
 			{ caseId: id, body: text.trim() },
 		);
-		if (!epic.error)
-			return ok(ctx, epic.value, () =>
-				console.log(`${green("Commented", ctx.color)} on epic ${id}.`),
+		if (epic.error)
+			return fail(
+				ctx,
+				epic.error,
+				`Could not comment on epic ${id}: ${epic.error.message}`,
 			);
+		return ok(ctx, epic.value, () =>
+			console.log(`${green("Commented", ctx.color)} on epic ${id}.`),
+		);
 	}
 	if (call.error) {
 		return fail(

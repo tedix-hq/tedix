@@ -1199,6 +1199,28 @@ describe("work help <verb>", () => {
 describe("work comment mutations", () => {
 	const commentId = "existing-comment";
 
+	test("reports the epic's permission error in JSON", async () => {
+		const message = "You do not have permission to comment on this epic";
+		const { ctx } = makeContext({}, undefined, (source) => {
+			if (source.startsWith("work.add_work_item_comment("))
+				return {
+					code: "NOT_FOUND",
+					status: 404,
+					message: "Work Item not found",
+				};
+			if (source.startsWith("work.add_work_case_comment("))
+				return { code: "FORBIDDEN", status: 403, message };
+			throw new Error(`Unexpected call ${source}`);
+		});
+
+		const result = await capture(`comment ${ITEM} hi`, ctx);
+		expect(JSON.parse(result.out[0]!).error).toMatchObject({
+			reason: "FORBIDDEN",
+			message,
+		});
+		expect(result.code).toBe(2);
+	});
+
 	test("refuses a keyed epic comment instead of posting it without the key", async () => {
 		const fixture = makeContext(
 			{ idempotencyKey: "k" },
