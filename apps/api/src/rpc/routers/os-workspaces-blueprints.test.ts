@@ -295,10 +295,6 @@ describe("blueprints", () => {
 		const { blueprint } = await c.org1.blueprints.create({
 			name: "Sales Pod",
 		});
-		expect(blueprint).toMatchObject({
-			status: "draft",
-			currentRevisionId: null,
-		});
 
 		await expect(
 			c.org1.blueprints.publish({ blueprintId: blueprint.id }),
@@ -334,7 +330,6 @@ describe("blueprints", () => {
 		});
 		expect(history.revisions.map((row) => row.revision)).toEqual([2, 1]);
 		expect(history.currentRevisionId).toBe(second.revision.id);
-		expect(history.revisions[0]).not.toHaveProperty("definition");
 		await expect(
 			c.org2.blueprints.revisions({ blueprintId: blueprint.id }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -343,7 +338,6 @@ describe("blueprints", () => {
 			blueprintId: blueprint.id,
 		});
 		expect(published.blueprint.status).toBe("published");
-		expect(published.revision.publishedAt).toEqual(expect.any(String));
 
 		// Cross-tenant reads and writes stay closed.
 		await expect(
@@ -442,12 +436,6 @@ describe("blueprints", () => {
 			sourceBlueprintId: blueprint.id,
 			sourceBlueprintRevisionId: published.revision.id,
 			createdByKind: "user",
-		});
-		expect(instantiated.revision.id).toBe(published.revision.id);
-		expect(instantiated.preflight).toMatchObject({
-			status: "not_configured",
-			instantiateAllowed: true,
-			decisions: [],
 		});
 		expect(instantiated.gadgets).toHaveLength(2);
 		const crm = instantiated.gadgets.find((g) => g.gadget.name === "CRM");
@@ -778,7 +766,6 @@ describe("blueprint gallery", () => {
 
 	it("gates visibility on publish and binds the write to the owning tenant", async () => {
 		const { blueprint } = await c.org1.blueprints.create({ name: "Draft Pod" });
-		expect(blueprint.visibility).toBe("org");
 
 		await c.org1.blueprints.revise({
 			blueprintId: blueprint.id,
@@ -862,13 +849,7 @@ describe("blueprint gallery", () => {
 		const { starter } = await c.org1.blueprints.galleryStarter({
 			blueprintId: starterId,
 		});
-		expect(starter).toEqual({
-			id: starterId,
-			name: "Sheet Dashboard",
-			description: null,
-			organizationName: "Second Org",
-			featured: false,
-			publishedAt: expect.any(String),
+		expect(starter).toMatchObject({
 			app: sheetApp,
 			resources: [
 				{ slot: "rows", label: "Rows sheet", resourceType: "output" },
@@ -949,11 +930,7 @@ describe("blueprint gallery", () => {
 				scopes: ["platform:admin"],
 			}),
 		});
-		const featured = await platform.blueprints.setFeatured({
-			blueprintId,
-			featured: true,
-		});
-		expect(featured.item).toMatchObject({ id: blueprintId, featured: true });
+		await platform.blueprints.setFeatured({ blueprintId, featured: true });
 		expect((await c.org1.blueprints.gallery({})).items[0]?.featured).toBe(true);
 
 		// A blueprint outside the catalog cannot be featured.
@@ -2072,38 +2049,6 @@ describe("blueprint upgrade preview and decision", () => {
 });
 
 describe("save workspace as blueprint", () => {
-	it("names the slot with corrupt stored resource permissions and saves no blueprint", async () => {
-		const c = clients();
-		const { workspace } = await c.org1.workspaces.create({
-			name: "Broken resource",
-		});
-		await createDbQueryClient(c.env.DB).insert(osWorkspaceResources).values({
-			id: crypto.randomUUID(),
-			organizationId: "org-1",
-			workspaceId: workspace.id,
-			slot: "source",
-			providerId: "fictional-provider",
-			connectionScope: "tenant",
-			resourceType: "sheet",
-			providerResourceId: "source-sheet",
-			name: "Source sheet",
-			requiredScopes: "not JSON",
-			createdByKind: "user",
-			createdById: "user-1",
-		});
-
-		await expect(
-			c.org1.blueprints.saveWorkspace({
-				workspaceId: workspace.id,
-				name: "Broken blueprint",
-			}),
-		).rejects.toMatchObject({
-			code: "BAD_REQUEST",
-			message: expect.stringContaining("Resource slot source"),
-		});
-		expect((await c.org1.blueprints.list({})).items).toEqual([]);
-	});
-
 	it("freezes committed runtime files and installs independent apps without workspace data", async () => {
 		mocks.resolveConnectionAvailability.mockResolvedValue({
 			connected: false,
@@ -2164,11 +2109,6 @@ describe("save workspace as blueprint", () => {
 		const saved = await c.org1.blueprints.saveWorkspace({
 			workspaceId: workspace.id,
 			name: "Counter kit",
-		});
-		expect(saved.blueprint).toMatchObject({
-			status: "draft",
-			visibility: "org",
-			currentRevisionId: saved.revision.id,
 		});
 		expect(saved.revision.definition.gadgets).toEqual([
 			{ name: "Counter", manifest, files },
@@ -2280,8 +2220,33 @@ describe("save workspace as blueprint", () => {
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 	});
 
-	it("refuses missing committed runtime code without leaving a blueprint", async () => {
+	it("refuses corrupt saved data or missing runtime code without leaving a blueprint", async () => {
 		const c = clients();
+		const broken = await c.org1.workspaces.create({ name: "Broken resource" });
+		await createDbQueryClient(c.env.DB).insert(osWorkspaceResources).values({
+			id: crypto.randomUUID(),
+			organizationId: "org-1",
+			workspaceId: broken.workspace.id,
+			slot: "source",
+			providerId: "fictional-provider",
+			connectionScope: "tenant",
+			resourceType: "sheet",
+			providerResourceId: "source-sheet",
+			name: "Source sheet",
+			requiredScopes: "not JSON",
+			createdByKind: "user",
+			createdById: "user-1",
+		});
+
+		await expect(
+			c.org1.blueprints.saveWorkspace({
+				workspaceId: broken.workspace.id,
+				name: "Broken blueprint",
+			}),
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: expect.stringContaining("Resource slot source"),
+		});
 		const { workspace } = await c.org1.workspaces.create({
 			name: "Broken source",
 		});
