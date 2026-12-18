@@ -121,7 +121,8 @@ export async function cronProtectionError(
 	const target = (name ?? "").trim();
 	if (!target) return null;
 	const tediId = host.identityValue(host.state.tediId);
-	if (!tediId) return null;
+	if (!tediId)
+		return `tedi identity is unavailable; retry the ${action} shortly`;
 	let protectedNames: string[];
 	try {
 		const row = await getTediRuntimePolicy(coreQueryDb(host.env), tediId);

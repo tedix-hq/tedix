@@ -111,6 +111,30 @@ const job = {
 
 {
 	const agent = tediDo({
+		state: { tediId: null },
+		async listSchedules() {
+			return [existing];
+		},
+		async getScheduleById() {
+			return existing;
+		},
+		async cancelSchedule() {
+			assert.fail("unresolved identity must not allow cron removal");
+		},
+		async scheduleEvery() {
+			assert.fail("unresolved identity must not allow cron replacement");
+		},
+	});
+	const removal = await agent.cronTool({ action: "remove", jobId: "old-job" });
+	assert.equal(removal.ok, false);
+	assert.match(removal.error, /retry the remove shortly/);
+	const replacement = await agent.cronTool({ action: "add", job });
+	assert.equal(replacement.ok, false);
+	assert.match(replacement.error, /retry the replace shortly/);
+}
+
+{
+	const agent = tediDo({
 		async getScheduleById() {
 			return existing;
 		},
