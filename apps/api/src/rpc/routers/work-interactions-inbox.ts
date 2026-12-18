@@ -590,6 +590,7 @@ export const listUndeliveredProcedure = readOs.listUndelivered.handler(
 			respondedAfter:
 				input.respondedAfter ??
 				new Date(Date.now() - UNDELIVERED_WINDOW_MS).toISOString(),
+			interactionId: input.requestId,
 			sessionId: input.sessionId,
 			host: input.host,
 			limit: input.limit,

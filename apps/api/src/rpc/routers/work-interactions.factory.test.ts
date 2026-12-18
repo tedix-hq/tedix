@@ -6,6 +6,7 @@ import { expect, it, vi } from "vite-plus/test";
 import * as situationalRecall from "../../services/situational-recall";
 import type { BaseContext } from "../orpc";
 import { workInteractionsContractRouter } from "./work-interactions";
+import { waitProcedure } from "./work-items/wait";
 
 const ORG_ID = "00000000-0000-4000-8000-000000000001";
 const WORK_ITEM_ID = "00000000-0000-4000-8000-000000000002";
@@ -55,32 +56,35 @@ function fixture(publish?: (request: Request) => Promise<Response>) {
 		sub: string;
 		role: "owner" | "admin" | "member";
 	}) =>
-		createRouterClient(workInteractionsContractRouter, {
-			context: {
-				authType: "user",
-				db: createDbClient(facade),
-				env: {
-					ENVIRONMENT: "test",
-					DB: facade,
-					...(publish ? { MCP_SERVICE: { fetch: publish } } : {}),
-				} as CloudflareEnv,
-				headers: new Headers(),
-				organizationId: ORG_ID,
-				url: new URL("https://api.tedix.test/rpc/work-interactions"),
-				userId: identity.userId,
-				userRole: identity.role,
-				user: {
-					aud: "test",
-					dct: "tenant-1",
-					exp: 2,
-					iat: 1,
-					iss: "https://auth.tedix.test",
-					permissions: [],
-					roles: [],
-					sub: identity.sub,
-				},
-			} as BaseContext,
-		});
+		createRouterClient(
+			{ ...workInteractionsContractRouter, wait: waitProcedure },
+			{
+				context: {
+					authType: "user",
+					db: createDbClient(facade),
+					env: {
+						ENVIRONMENT: "test",
+						DB: facade,
+						...(publish ? { MCP_SERVICE: { fetch: publish } } : {}),
+					} as CloudflareEnv,
+					headers: new Headers(),
+					organizationId: ORG_ID,
+					url: new URL("https://api.tedix.test/rpc/work-interactions"),
+					userId: identity.userId,
+					userRole: identity.role,
+					user: {
+						aud: "test",
+						dct: "tenant-1",
+						exp: 2,
+						iat: 1,
+						iss: "https://auth.tedix.test",
+						permissions: [],
+						roles: [],
+						sub: identity.sub,
+					},
+				} as BaseContext,
+			},
+		);
 	return {
 		sqlite,
 		owner: clientFor({ userId: "owner-id", sub: "owner-sub", role: "owner" }),
@@ -175,6 +179,71 @@ it("lists a session question's undelivered answer, records its delivery, and sho
 			(row) => row.request.id === question.id,
 		)?.request.metadata?.delivery,
 	).toMatchObject({ state: "acknowledged" });
+});
+
+it("a request wait finds its answer behind 51 older undelivered session answers", async () => {
+	const { target, sqlite } = fixture();
+	const sessionId = "busy-session";
+	const request = await target.create({
+		workItemId: WORK_ITEM_ID,
+		kind: "question",
+		subject: "Ready?",
+		prompt: "Are we ready?",
+		reason: "Only the asked person can decide this.",
+		metadata: { sessionId },
+		requestedFrom: { type: "user", id: "target-id" },
+	});
+	const insertRequest = sqlite.prepare(`INSERT INTO work_interactions
+		(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
+		VALUES (?,?,?,'question','Earlier question','Ready?','user','target-id','user','target-id',?,?)`);
+	const insertAnswer = sqlite.prepare(`INSERT INTO work_interaction_responses
+		(id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,responded_at)
+		VALUES (?,?,?,2,'fence','user','target-id','Yes','answer',1,?)`);
+	const earlier = new Date(Date.now() - 60_000).toISOString();
+	for (let index = 0; index < 51; index++) {
+		const earlierId = crypto.randomUUID();
+		insertRequest.run(
+			earlierId,
+			ORG_ID,
+			WORK_ITEM_ID,
+			earlier,
+			JSON.stringify({ sessionId }),
+		);
+		insertAnswer.run(crypto.randomUUID(), ORG_ID, earlierId, earlier);
+	}
+	expect(
+		(await target.listUndelivered({ sessionId, limit: 100 })).data,
+	).toHaveLength(51);
+	const baseline = await target.wait({
+		interactionId: request.id,
+		timeoutMs: 0,
+	});
+	expect(baseline).toMatchObject({ reason: "timeout", changes: [] });
+
+	const answerId = crypto.randomUUID();
+	insertAnswer.run(answerId, ORG_ID, request.id, new Date().toISOString());
+	const resolved = await target.wait({
+		interactionId: request.id,
+		cursor: baseline.cursor,
+		timeoutMs: 0,
+	});
+	expect(resolved).toMatchObject({
+		reason: "changed",
+		changes: [
+			{ kind: "event", id: request.id, type: "interaction.resolved" },
+			{ kind: "response", id: answerId, type: "answer" },
+		],
+	});
+	expect(
+		await target.wait({
+			interactionId: request.id,
+			cursor: resolved.cursor,
+			timeoutMs: 0,
+		}),
+	).toMatchObject({
+		reason: "changed",
+		changes: [{ kind: "response", id: answerId, type: "answer" }],
+	});
 });
 
 it("records an auto draft's delivery as the tedi's answer, once, for the asked user only", async () => {

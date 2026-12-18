@@ -98,7 +98,7 @@ export const waitProcedure = readerOs.wait.handler(
 								typeof sessionId === "string"
 									? await call(
 											listUndeliveredProcedure,
-											{ sessionId, limit: 50 },
+											{ requestId: detail.request.id, sessionId, limit: 50 },
 											{ context },
 										)
 									: { data: [] };
@@ -123,13 +123,11 @@ export const waitProcedure = readerOs.wait.handler(
 												},
 											]
 										: []),
-									...answers.data
-										.filter((answer) => answer.requestId === next.interactionId)
-										.map((answer) => ({
-											kind: "response" as const,
-											id: answer.responseId,
-											type: "answer",
-										})),
+									...answers.data.map((answer) => ({
+										kind: "response" as const,
+										id: answer.responseId,
+										type: "answer",
+									})),
 								],
 							};
 						})();

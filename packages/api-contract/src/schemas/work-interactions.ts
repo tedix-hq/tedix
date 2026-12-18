@@ -883,6 +883,7 @@ export const RecordReplyDraftDeliveryResultSchema = z.strictObject({
 
 export const ListUndeliveredWorkInteractionResponsesInputSchema =
 	z.strictObject({
+		requestId: z.uuid().optional().describe("Only answers to this request."),
 		sessionId: z
 			.string()
 			.trim()

@@ -48,6 +48,7 @@ export interface ListUndeliveredWorkInteractionResponsesParams {
 	actor: DeliveryActor;
 	/** Only answers given at or after this instant. */
 	respondedAfter: string;
+	interactionId?: string;
 	sessionId?: string;
 	host?: string;
 	limit?: number;
@@ -104,6 +105,9 @@ export async function listUndeliveredWorkInteractionResponses(
 		.where(
 			and(
 				eq(workInteractionResponses.orgId, p.orgId),
+				p.interactionId
+					? eq(workInteractionResponses.interactionId, p.interactionId)
+					: undefined,
 				callerOwns(db, p.actor),
 				sql`(${workInteractionResponses.resolvesRequest}=${booleanValue(db, true)} OR ${jsonRead(db, workInteractionResponses.metadata, ["corrects"])} IS NOT NULL OR ${jsonRead(db, workInteractionResponses.metadata, ["cardAction"])}='ask_changes')`,
 				eq(workInteractionResponses.responderType, "user"),

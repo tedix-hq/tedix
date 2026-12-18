@@ -45,7 +45,18 @@ vi.mock("../work-interactions", async () => {
 vi.mock("../work-interactions-inbox", async () => {
 	const { os } = await import("@orpc/server");
 	return {
-		listUndeliveredProcedure: os.handler(() => mocks.answers()),
+		listUndeliveredProcedure: os
+			.$context<BaseContext>()
+			.handler(async ({ input }) => {
+				const { requestId } = input as { requestId?: string };
+				const { data } = await mocks.answers();
+				return {
+					data: data.filter(
+						(answer: { requestId: string }) =>
+							requestId === undefined || answer.requestId === requestId,
+					),
+				};
+			}),
 	};
 });
 import { withCoreStore } from "@tedix/db/core-store/scope";
