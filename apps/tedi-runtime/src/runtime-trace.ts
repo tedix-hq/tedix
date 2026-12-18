@@ -1,365 +1,35 @@
-import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
-import { organizationStorageWrite } from "./organization-storage-write";
 import type { TraceBundleOutcome } from "@tedix/api-contract/schemas/harness-version";
-import { buildBodyExecutionResult } from "@tedix/api-contract/utils/body-execution-result";
-import { buildTraceBundle } from "@tedix/api-contract/utils/trace-bundle";
-import { type CompiledDirective } from "@tedix/context-core/compiler";
 import {
 	buildHarnessComponents,
 	gradeTurn,
-	type HarnessLoopPolicy,
 	harnessVersionCacheEntry,
 	LIVE_TURN_EVAL_LANE,
 	LIVE_TURN_TASK_SET_ID,
 	liveTurnEvalIds,
 	matchingHarnessVersionId,
 	parseLoopPolicyComponent,
-	runEventIds,
-	traceBundleId,
 } from "@tedix/context-core/harness-version";
 import {
 	DEFAULT_TRACE_SAFETY_POLICY,
 	traceSafetyPolicyId,
 } from "@tedix/context-core/trace-safety";
 import { errorMessage } from "@tedix/worker-kit/error-message";
-import { type BrainDigest } from "./brain/brain-digest";
+import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import type { HttpPlatformClient } from "./brain/platform-client";
-import type { AgentTediDO } from "./do";
-import type { State } from "./runtime-state";
-import type { AgentMcpRuntime } from "./mcp-client-runtime";
+import { organizationStorageWrite } from "./organization-storage-write";
 import {
-	observerToolEvidenceFromSteps,
-	type ObserverToolExecutionEvidence,
-} from "./observer-execution-evidence";
-import {
-	bodyExecutionUsageFromSteps,
-	summarizeToolSteps,
-} from "./step-telemetry";
+	formatFailureTraceBundle,
+	formatSuccessTraceBundle,
+} from "./runtime-trace-bundle-format";
+import type { RuntimeTraceHost } from "./runtime-trace-host";
 import {
 	type TraceMemoryHit,
 	type TraceRecoveryEvidence,
 	type TraceSkillHit,
-	type TraceToolStep,
 	writeTraceBundle,
 } from "./trace-bundle-writer";
 
-export interface RuntimeTraceHost {
-	state: State;
-	setState: AgentTediDO["setState"];
-	peekPendingToolSteps(runId: string): TraceToolStep[];
-	bufferToolStep(runId: string, step: TraceToolStep): void;
-	ensureBrainDigestLoaded(): Promise<void>;
-	brainDigest: BrainDigest | null;
-	getMcpRuntime(skipInitialSync?: boolean): Promise<AgentMcpRuntime | null>;
-	compiledDirectives: CompiledDirective[];
-	env: Cloudflare.Env;
-	auditLoopPolicy(): HarnessLoopPolicy;
-	ensureActiveHarnessVersion(
-		platform: HttpPlatformClient,
-		tediId: string,
-		orgId: string | undefined,
-	): Promise<string | null>;
-	getPendingTraceIds(runId: string): {
-		rationaleRecordIds: string[];
-		artifactIds: string[];
-	};
-	buildMemoryHitsForBundle(): Promise<TraceMemoryHit[]>;
-	buildSkillHitsForBundle(): Promise<TraceSkillHit[]>;
-	takePendingToolSteps(runId: string): TraceToolStep[];
-	peekToolResultCount(runId: string): number;
-	ensureIdentity(hints?: {
-		slug?: string;
-		tediId?: string;
-		orgId?: string;
-		authSubject?: string;
-	}): Promise<void>;
-	getPlatformClient(): Promise<HttpPlatformClient | null>;
-	MAX_PENDING_TRACE_IDS: 50;
-}
-
 export const runtimeTrace = {
-	/**
-	 * Record (merge) a run's rationale-record + artifact ids into the bounded
-	 * {@link State.pendingTraceIds} ring so {@link emitTraceBundleForRun} can
-	 * reference them. Idempotent: ids are unioned into any existing entry for the
-	 * same runId (queue retries re-run the bridge with the same deterministic
-	 * ids). The ring is pruned to {@link MAX_PENDING_TRACE_IDS} (newest kept).
-	 */
-
-	recordPendingTraceIds(
-		this: RuntimeTraceHost,
-		runId: string,
-		rationaleRecordIds: string[],
-		artifactIds: string[],
-	): void {
-		const dedupe = (ids: string[]): string[] => {
-			const seen = new Set<string>();
-			const out: string[] = [];
-			for (const id of ids) {
-				if (!id || seen.has(id)) continue;
-				seen.add(id);
-				out.push(id);
-			}
-			return out;
-		};
-		const pending = [...(this.state.pendingTraceIds ?? [])];
-		const idx = pending.findIndex((p) => p.runId === runId);
-		if (idx >= 0) {
-			const existing = pending[idx]!;
-			pending[idx] = {
-				runId,
-				rationaleRecordIds: dedupe([
-					...existing.rationaleRecordIds,
-					...rationaleRecordIds,
-				]),
-				artifactIds: dedupe([...existing.artifactIds, ...artifactIds]),
-			};
-		} else {
-			pending.push({
-				runId,
-				rationaleRecordIds: dedupe(rationaleRecordIds),
-				artifactIds: dedupe(artifactIds),
-			});
-		}
-		this.setState({
-			...this.state,
-			pendingTraceIds: pending.slice(-this.MAX_PENDING_TRACE_IDS),
-		});
-	},
-
-	// ===========================================================================
-	// Ledger / telemetry
-	// ===========================================================================
-
-	/** Read collected rationale + artifact ids for a run (empty if none yet). */
-
-	getPendingTraceIds(
-		this: RuntimeTraceHost,
-		runId: string,
-	): {
-		rationaleRecordIds: string[];
-		artifactIds: string[];
-	} {
-		const entry = (this.state.pendingTraceIds ?? []).find(
-			(p) => p.runId === runId,
-		);
-		return {
-			rationaleRecordIds: entry?.rationaleRecordIds ?? [],
-			artifactIds: entry?.artifactIds ?? [],
-		};
-	},
-
-	/** Append one step's tool/usage telemetry to the per-run buffer (bounded ring). */
-
-	bufferToolStep(
-		this: RuntimeTraceHost,
-		runId: string,
-		step: TraceToolStep,
-	): void {
-		const pending = [...(this.state.pendingToolSteps ?? [])];
-		const idx = pending.findIndex((p) => p.runId === runId);
-		if (idx >= 0) {
-			pending[idx] = { runId, steps: [...pending[idx]!.steps, step] };
-		} else {
-			pending.push({ runId, steps: [step] });
-		}
-		this.setState({
-			...this.state,
-			pendingToolSteps: pending.slice(-this.MAX_PENDING_TRACE_IDS),
-		});
-	},
-
-	/**
-	 * Capture one ConversationFacet proxy invocation in the same durable per-run
-	 * buffer used by parent-loop step telemetry. Facets do not invoke the
-	 * parent's `onStepFinish`, so without this seam every post-cutover episode
-	 * had a run link but zero tool-call refs. One synthetic step per proxy call
-	 * preserves invocation order and keeps the existing ref grammar
-	 * (`{runId}:step:{n}:0:{toolName}`). The miner later resolves the runtime
-	 * name to a unique canonical `app_tools.id` or refuses the pattern.
-	 */
-
-	bufferFacetToolCall(
-		this: RuntimeTraceHost,
-		runId: string,
-		toolName: string,
-	): number {
-		const nextStep =
-			this.peekPendingToolSteps(runId).reduce(
-				(max, step) => Math.max(max, step.stepNumber),
-				-1,
-			) + 1;
-		this.bufferToolStep(runId, {
-			stepNumber: nextStep,
-			finishReason: "facet-tool-proxy",
-			toolNames: [toolName],
-			toolCallCount: 1,
-			// The start boundary is captured before execution so thrown/evicted calls
-			// remain visible. Outcome-specific evidence lives in the tool ledger.
-			toolResultCount: 0,
-		});
-		return nextStep;
-	},
-
-	/**
-	 * Mark the proxy result in the trace buffer. The facet's native provider
-	 * settlement mirrors the canonical model round (including usage and every
-	 * tool call); emitting another synthetic step.completed here would double
-	 * count both rounds and tools.
-	 */
-
-	async completeFacetToolCall(
-		this: RuntimeTraceHost,
-		input: {
-			runId: string;
-			stepNumber: number;
-			toolName: string;
-			finishReason: string;
-			resultDigest?: string;
-		},
-	): Promise<void> {
-		const pending = [...(this.state.pendingToolSteps ?? [])];
-		const runIndex = pending.findIndex((entry) => entry.runId === input.runId);
-		if (runIndex >= 0) {
-			const entry = pending[runIndex]!;
-			pending[runIndex] = {
-				runId: entry.runId,
-				steps: entry.steps.map((step) =>
-					step.stepNumber === input.stepNumber
-						? {
-								...step,
-								finishReason: input.finishReason,
-								toolResultCount: 1,
-								...(input.resultDigest
-									? { resultDigest: input.resultDigest }
-									: {}),
-							}
-						: step,
-				),
-			};
-			this.setState({ ...this.state, pendingToolSteps: pending });
-		}
-	},
-
-	/**
-	 * Non-destructively sum the tool RESULTS the run received across all buffered
-	 * steps. Read-only (unlike {@link takePendingToolSteps}, which the bundle
-	 * writer consumes), so {@link scoreTurn} can use it as the live-turn grounding
-	 * signal without racing the bundle writer that runs in the same callback.
-	 */
-
-	peekToolResultCount(this: RuntimeTraceHost, runId: string): number {
-		const entry = (this.state.pendingToolSteps ?? []).find(
-			(p) => p.runId === runId,
-		);
-		if (!entry) return 0;
-		return entry.steps.reduce(
-			(sum, step) => sum + (step.toolResultCount ?? 0),
-			0,
-		);
-	},
-
-	/**
-	 * Non-destructively sum `usage.totalTokens` across all buffered steps for
-	 * a run. Mirrors the `scores.json` accumulator in `assembleTraceBundleFiles`
-	 * without consuming the step buffer (read-only, safe to call before
-	 * `takePendingToolSteps`). Returns `null` when no step telemetry exists so
-	 * callers can apply the null-absent invariant (0 tokens ≠ "no data").
-	 */
-
-	peekTotalTokens(this: RuntimeTraceHost, runId: string): number | null {
-		const entry = (this.state.pendingToolSteps ?? []).find(
-			(p) => p.runId === runId,
-		);
-		if (!entry || entry.steps.length === 0) return null;
-		const total = summarizeToolSteps(entry.steps).totalTokens;
-		return total != null && total > 0 ? total : null;
-	},
-
-	/**
-	 * Non-destructively read the per-run buffered tool steps. Read-only (unlike
-	 * {@link takePendingToolSteps}, which the bundle writer consumes), so the
-	 * canonical BodyExecutionResult.usage can be summed from the SAME step
-	 * telemetry without racing or pre-consuming the buffer the trace-bundle writer
-	 * still needs.
-	 */
-
-	peekPendingToolSteps(this: RuntimeTraceHost, runId: string): TraceToolStep[] {
-		return (
-			(this.state.pendingToolSteps ?? []).find((p) => p.runId === runId)
-				?.steps ?? []
-		);
-	},
-
-	/**
-	 * Did any facet tool proxy call in this run end in a FAILURE finish reason?
-	 * `executeFacetTool` is the authoritative boundary every facet tool call
-	 * crosses; it stamps `facet-tool-error` (the tool's `execute()` threw / the
-	 * proxy transport failed) or `facet-tool-unavailable` (no live registry) onto
-	 * the buffered step. Tool errors are otherwise fail-soft — returned to the
-	 * model as a `{ error }` object, never thrown — so this durable step buffer is
-	 * the ONLY surviving failure signal a silent (no-prose) cron turn leaves
-	 * behind. Read-only; called before {@link commitAssistantTurn} consumes the
-	 * buffer, so the steps are still intact. See the tool-failure guard in
-	 * `runFacetWorkflowTurnImpl`.
-	 */
-
-	runHadFacetToolError(this: RuntimeTraceHost, runId: string): boolean {
-		return this.peekPendingToolSteps(runId).some(
-			(step) =>
-				step.finishReason === "facet-tool-error" ||
-				step.finishReason === "facet-tool-unavailable" ||
-				step.finishReason === "facet-tool-authority-denied",
-		);
-	},
-
-	/**
-	 * WS1 (decision↔execution coupling): span-checkable tool-call refs for a
-	 * run, derived non-destructively from the per-run step buffer. Shape:
-	 * `{runId}:step:{stepNumber}:{index}:{toolName}` — checkable against the
-	 * run's `step.completed` ledger events. Bounded to 64 refs. MUST be read
-	 * BEFORE the trace-bundle writer consumes the buffer
-	 * (`takePendingToolSteps`); the workflow-commit path therefore captures the
-	 * refs before `onLedgerMirror` runs.
-	 */
-
-	toolCallRefsForRun(this: RuntimeTraceHost, runId: string): string[] {
-		const refs: string[] = [];
-		for (const step of this.peekPendingToolSteps(runId)) {
-			step.toolNames.forEach((toolName, index) => {
-				if (refs.length >= 64) return;
-				refs.push(`${runId}:step:${step.stepNumber}:${index}:${toolName}`);
-			});
-			if (refs.length >= 64) break;
-		}
-		return refs;
-	},
-
-	/** Content-free tool outcomes for the after-turn Observer. */
-
-	toolExecutionEvidenceForRun(
-		this: RuntimeTraceHost,
-		runId: string,
-	): ObserverToolExecutionEvidence[] {
-		return observerToolEvidenceFromSteps(
-			runId,
-			this.peekPendingToolSteps(runId),
-		);
-	},
-
-	/** Read + clear the per-run tool-step buffer (consumed once by the bundle writer). */
-
-	takePendingToolSteps(this: RuntimeTraceHost, runId: string): TraceToolStep[] {
-		const all = this.state.pendingToolSteps ?? [];
-		const entry = all.find((p) => p.runId === runId);
-		if (!entry) return [];
-		this.setState({
-			...this.state,
-			pendingToolSteps: all.filter((p) => p.runId !== runId),
-		});
-		return entry.steps;
-	},
-
 	/**
 	 * Memory-hit evidence (→ memory-hits.jsonl) for the trace bundle, derived from
 	 * the prompt-injected brain digest already in hand — the SAME retrieval the
@@ -573,16 +243,9 @@ export const runtimeTrace = {
 	): Promise<void> {
 		try {
 			const runId = opts.runId;
-			const bundleId = traceBundleId(runId);
 			const createdAt = new Date().toISOString();
 			const startedAt = opts.startedAt ?? createdAt;
 			const endedAt = opts.endedAt ?? createdAt;
-			const parsedStartedAt = Date.parse(startedAt);
-			const parsedEndedAt = Date.parse(endedAt);
-			const durationMs =
-				Number.isFinite(parsedStartedAt) && Number.isFinite(parsedEndedAt)
-					? Math.max(0, parsedEndedAt - parsedStartedAt)
-					: null;
 			const harnessVersionId = await this.ensureActiveHarnessVersion(
 				opts.platform,
 				opts.tediId,
@@ -644,67 +307,23 @@ export const runtimeTrace = {
 				bundleUri = uri ?? undefined;
 			}
 
-			const resultArtifactIds = [...artifactIds];
-			// USAGE INVARIANT (body-parity with the kernel's routeUsage threading):
-			// sum the model-reported per-step token counts into the canonical
-			// BodyExecutionResult.usage. Identity is known only for consistently
-			// identified usage-bearing steps; unreported token fields stay null.
-			const usage = bodyExecutionUsageFromSteps(usageSteps);
-			const bodyExecutionResult = buildBodyExecutionResult({
-				id: `${bundleId}:body-execution-result`,
-				bodyKind: "agent",
-				status: "completed",
-				runId,
-				tediId: opts.tediId,
-				orgId: opts.orgId ?? null,
-				conversationId: opts.conversationId,
-				sessionKey: opts.sessionKey ?? null,
-				harnessVersionId,
-				traceBundleId: bundleId,
-				startedAt,
-				endedAt,
-				durationMs,
-				summary: opts.evidence?.assistantText
-					? opts.evidence.assistantText.slice(0, 500)
-					: null,
-				structuredResult: { outcome: "success" },
-				error: null,
-				usage,
-				session: {
-					beforeRef: null,
-					afterRef: null,
-					adapterSessionRef: opts.sessionKey ?? null,
-					clearSession: false,
-				},
-				artifactIds: resultArtifactIds,
-				runtimeServices: ["cloudflare-agents", "pi", "mcp"],
-			});
-
 			await opts.platform.recordTraceBundle(
-				buildTraceBundle({
-					id: bundleId,
+				formatSuccessTraceBundle({
 					tediId: opts.tediId,
 					orgId: opts.orgId,
 					conversationId: opts.conversationId,
+					sessionKey: opts.sessionKey,
 					runId,
 					harnessVersionId,
-					eventIds: runEventIds(runId, {
-						emitConversationCreated: opts.emitConversationCreated,
-					}),
+					startedAt,
+					endedAt,
+					emitConversationCreated: opts.emitConversationCreated,
 					rationaleRecordIds,
-					artifactIds: resultArtifactIds,
-					// Link the bundle to the live-turn score this run earned (Slice B).
-					// Coalesced on merge so the ledger-mirror path's null never erases it.
-					evalResultId: opts.evalResultId ?? null,
-					// bundleUri points at the redacted harness/runs/<runId>/ folder. The
-					// trace-safety policy id that produced it is recorded inside the
-					// bundle's manifest.json + each R2 object's customMetadata, and is
-					// now ALSO stamped onto the bundle's HarnessVersion row
-					// (`traceSafetyPolicyId`, via ensureActiveHarnessVersion) so the
-					// governing redaction policy is auditable from the version.
+					artifactIds,
+					evalResultId: opts.evalResultId,
+					assistantText: opts.evidence?.assistantText,
+					toolSteps: usageSteps,
 					bundleUri,
-					outcome: "success",
-					bodyExecutionResult,
 					createdAt,
 				}),
 			);
@@ -849,14 +468,7 @@ export const runtimeTrace = {
 			if (!tediId) return undefined;
 			const platform = await this.getPlatformClient();
 			if (!platform) return undefined;
-			const bundleId = traceBundleId(opts.runId);
 			const createdAt = new Date().toISOString();
-			const parsedStartedAt = Date.parse(opts.startedAt);
-			const parsedEndedAt = Date.parse(createdAt);
-			const durationMs =
-				Number.isFinite(parsedStartedAt) && Number.isFinite(parsedEndedAt)
-					? Math.max(0, parsedEndedAt - parsedStartedAt)
-					: null;
 
 			const harnessVersionId = await this.ensureActiveHarnessVersion(
 				platform,
@@ -897,60 +509,19 @@ export const runtimeTrace = {
 					knownSecrets: [],
 				})) ?? undefined;
 
-			// run.failed lands at seq 2 (no assistant fallback on this path), so the
-			// bundle references message.received + run.started + run.failed.
-			const eventIds = runEventIds(opts.runId, { terminalSequence: 2 });
-			const bodyExecutionResult = buildBodyExecutionResult({
-				id: `${bundleId}:body-execution-result`,
-				bodyKind: "agent",
-				status: "failed",
-				runId: opts.runId,
-				tediId,
-				orgId: orgId || null,
-				conversationId: opts.conversationId,
-				sessionKey: opts.sessionKey,
-				harnessVersionId,
-				traceBundleId: bundleId,
-				startedAt: opts.startedAt,
-				endedAt: createdAt,
-				durationMs,
-				summary: `native Pi turn failed: ${opts.reason}`,
-				structuredResult: {
-					outcome: "failure",
-					recoveryKind: opts.recovery?.recoveryKind,
-					attempts: opts.recovery?.attempts,
-					maxAttempts: opts.recovery?.maxAttempts,
-					partialTextLength: opts.partialTextLength,
-				},
-				error: {
-					kind: "runtime",
-					message: `native Pi turn failed: ${opts.reason}`,
-					retryable: false,
-				},
-				session: {
-					beforeRef: null,
-					afterRef: null,
-					adapterSessionRef: opts.sessionKey,
-					clearSession: false,
-				},
-				runtimeServices: ["cloudflare-agents", "pi", "mcp"],
-			});
-
 			await platform.recordTraceBundle(
-				buildTraceBundle({
-					id: bundleId,
+				formatFailureTraceBundle({
 					tediId,
 					orgId: orgId || undefined,
 					conversationId: opts.conversationId,
+					sessionKey: opts.sessionKey,
 					runId: opts.runId,
 					harnessVersionId,
-					eventIds,
-					rationaleRecordIds: [],
-					artifactIds: [],
+					startedAt: opts.startedAt,
+					reason: opts.reason,
+					partialTextLength: opts.partialTextLength,
+					recovery: opts.recovery,
 					bundleUri,
-					outcome: "failure",
-					summary: `native Pi turn failed: ${opts.reason}`,
-					bodyExecutionResult,
 					createdAt,
 				}),
 			);

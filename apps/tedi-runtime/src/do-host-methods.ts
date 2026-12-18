@@ -9,6 +9,7 @@ import { stampCronExecution } from "./cron-fire";
 import { runtimeMemory } from "./runtime-memory";
 import { runtimeParentTurns } from "./runtime-parent-turns";
 import { runtimeTrace } from "./runtime-trace";
+import { runtimeTraceBuffer } from "./runtime-trace-buffer";
 import type { BridgeTurnInput } from "./bridge-turn-input";
 import { type LearningTelemetry } from "./learning-telemetry";
 import { type NativeAcpTurnInput } from "./acp-channel";
@@ -54,7 +55,7 @@ export abstract class AgentTediDOHostMethods extends AgentTediDOTurnMethods {
 		rationaleRecordIds: string[],
 		artifactIds: string[],
 	): void {
-		return runtimeTrace.recordPendingTraceIds.call(
+		return runtimeTraceBuffer.recordPendingTraceIds.call(
 			this.traceHost(),
 			runId,
 			rationaleRecordIds,
@@ -66,15 +67,19 @@ export abstract class AgentTediDOHostMethods extends AgentTediDOTurnMethods {
 		rationaleRecordIds: string[];
 		artifactIds: string[];
 	} {
-		return runtimeTrace.getPendingTraceIds.call(this.traceHost(), runId);
+		return runtimeTraceBuffer.getPendingTraceIds.call(this.traceHost(), runId);
 	}
 
 	protected bufferToolStep(runId: string, step: TraceToolStep): void {
-		return runtimeTrace.bufferToolStep.call(this.traceHost(), runId, step);
+		return runtimeTraceBuffer.bufferToolStep.call(
+			this.traceHost(),
+			runId,
+			step,
+		);
 	}
 
 	protected bufferFacetToolCall(runId: string, toolName: string): number {
-		return runtimeTrace.bufferFacetToolCall.call(
+		return runtimeTraceBuffer.bufferFacetToolCall.call(
 			this.traceHost(),
 			runId,
 			toolName,
@@ -88,40 +93,52 @@ export abstract class AgentTediDOHostMethods extends AgentTediDOTurnMethods {
 		finishReason: string;
 		resultDigest?: string;
 	}): Promise<void> {
-		return runtimeTrace.completeFacetToolCall.call(this.traceHost(), input);
+		return runtimeTraceBuffer.completeFacetToolCall.call(
+			this.traceHost(),
+			input,
+		);
 	}
 
 	protected peekToolResultCount(runId: string): number {
-		return runtimeTrace.peekToolResultCount.call(this.traceHost(), runId);
+		return runtimeTraceBuffer.peekToolResultCount.call(this.traceHost(), runId);
 	}
 
 	protected peekTotalTokens(runId: string): number | null {
-		return runtimeTrace.peekTotalTokens.call(this.traceHost(), runId);
+		return runtimeTraceBuffer.peekTotalTokens.call(this.traceHost(), runId);
 	}
 
 	protected peekPendingToolSteps(runId: string): TraceToolStep[] {
-		return runtimeTrace.peekPendingToolSteps.call(this.traceHost(), runId);
+		return runtimeTraceBuffer.peekPendingToolSteps.call(
+			this.traceHost(),
+			runId,
+		);
 	}
 
 	protected runHadFacetToolError(runId: string): boolean {
-		return runtimeTrace.runHadFacetToolError.call(this.traceHost(), runId);
+		return runtimeTraceBuffer.runHadFacetToolError.call(
+			this.traceHost(),
+			runId,
+		);
 	}
 
 	protected toolCallRefsForRun(runId: string): string[] {
-		return runtimeTrace.toolCallRefsForRun.call(this.traceHost(), runId);
+		return runtimeTraceBuffer.toolCallRefsForRun.call(this.traceHost(), runId);
 	}
 
 	protected toolExecutionEvidenceForRun(
 		runId: string,
 	): ObserverToolExecutionEvidence[] {
-		return runtimeTrace.toolExecutionEvidenceForRun.call(
+		return runtimeTraceBuffer.toolExecutionEvidenceForRun.call(
 			this.traceHost(),
 			runId,
 		);
 	}
 
 	protected takePendingToolSteps(runId: string): TraceToolStep[] {
-		return runtimeTrace.takePendingToolSteps.call(this.traceHost(), runId);
+		return runtimeTraceBuffer.takePendingToolSteps.call(
+			this.traceHost(),
+			runId,
+		);
 	}
 
 	protected async buildMemoryHitsForBundle(): Promise<TraceMemoryHit[]> {

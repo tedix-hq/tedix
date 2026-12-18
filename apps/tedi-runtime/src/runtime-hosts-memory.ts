@@ -1,6 +1,6 @@
 import { type RuntimeMemoryHost } from "./runtime-memory";
 import { MAX_PENDING_TRACE_IDS } from "./runtime-state";
-import { type RuntimeTraceHost } from "./runtime-trace";
+import type { RuntimeTraceHost } from "./runtime-trace-host";
 import type { AgentTediDO } from "./do";
 
 // Each adapter exposes only the operations in its host contract. Indexed access
