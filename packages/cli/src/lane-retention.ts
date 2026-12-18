@@ -102,6 +102,10 @@ export async function runRetention({
 		protectedRuns: [],
 		errors: [],
 	};
+	const reportEntryError = (name: string, error: unknown) => {
+		const message = error instanceof Error ? error.message : String(error);
+		report.errors.push(`${name}: ${message.slice(0, 200)}`);
+	};
 	const dispatchersDir = join(configDir, "dispatchers");
 	const runners = runDirectories(dispatchersDir).map((name) =>
 		join(dispatchersDir, name),
@@ -530,37 +534,36 @@ export async function runRetention({
 				}
 				rotateTurnLogs(runDir, dirs);
 			} catch (error) {
-				report.errors.push(
-					`${name}: ${(error as Error).message?.slice(0, 200)}`,
-				);
+				reportEntryError(name, error);
 			} finally {
 				lock?.release();
 			}
 		}
 
 		for (const name of runDirectories(archiveDir)) {
-			const path = join(archiveDir, name);
-			const separator = name.lastIndexOf("-");
-			const stamp = Number(name.slice(separator + 1));
-			const runName = name.slice(0, separator);
-			const receipt = plan.receipts.get(runName);
-			const settledAt = settledTime(receipt);
-			const expiresAt =
-				settledAt === undefined
-					? (stamp > 0 ? stamp : statSync(path).mtimeMs) +
-						config.archiveMaxAgeMs
-					: settledAt + config.expireAfterMs;
-			if (now < expiresAt) {
-				rotateTurnLogs(path, runDirectories(path));
-				continue;
-			}
-			if (outOfTime()) continue;
-			progress(`archive ${name}`);
-			const lock = apply
-				? tryRunFolderLock(dispatcherDir, runName.slice(0, 36))
-				: undefined;
-			if (apply && !lock) continue;
+			let lock;
 			try {
+				const path = join(archiveDir, name);
+				const separator = name.lastIndexOf("-");
+				const stamp = Number(name.slice(separator + 1));
+				const runName = name.slice(0, separator);
+				const receipt = plan.receipts.get(runName);
+				const settledAt = settledTime(receipt);
+				const expiresAt =
+					settledAt === undefined
+						? (stamp > 0 ? stamp : statSync(path).mtimeMs) +
+							config.archiveMaxAgeMs
+						: settledAt + config.expireAfterMs;
+				if (now < expiresAt) {
+					rotateTurnLogs(path, runDirectories(path));
+					continue;
+				}
+				if (outOfTime()) continue;
+				progress(`archive ${name}`);
+				if (apply) {
+					lock = tryRunFolderLock(dispatcherDir, runName.slice(0, 36));
+					if (!lock) continue;
+				}
 				const runDir = join(plan.runsDir, runName);
 				if (apply && runRecordOpen(runDir)) continue;
 				if (await pathInUse(path)) continue;
@@ -569,6 +572,8 @@ export async function runRetention({
 					rm(path, { recursive: true, force: true }),
 				);
 				report.archivesDeleted++;
+			} catch (error) {
+				reportEntryError(name, error);
 			} finally {
 				lock?.release();
 			}
@@ -582,15 +587,19 @@ export async function runRetention({
 	const pointsDir = restorePointsDir(configDir);
 	if (existsSync(pointsDir)) {
 		for (const name of readdirSync(pointsDir)) {
-			const path = join(pointsDir, name);
-			const stat = lstatSync(path);
-			if (now - stat.mtimeMs < config.restoreKeepMs) continue;
-			if (outOfTime()) continue;
-			progress(`restore point ${name}`);
-			report.restorePointsBytes += await reclaim(path, () =>
-				rm(path, { recursive: true, force: true }),
-			);
-			report.restorePointsPruned++;
+			try {
+				const path = join(pointsDir, name);
+				const stat = lstatSync(path);
+				if (now - stat.mtimeMs < config.restoreKeepMs) continue;
+				if (outOfTime()) continue;
+				progress(`restore point ${name}`);
+				report.restorePointsBytes += await reclaim(path, () =>
+					rm(path, { recursive: true, force: true }),
+				);
+				report.restorePointsPruned++;
+			} catch (error) {
+				reportEntryError(name, error);
+			}
 		}
 	}
 	const repos = new Set<string>();

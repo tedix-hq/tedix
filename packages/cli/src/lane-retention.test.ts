@@ -11,6 +11,7 @@ import {
 	utimesSync,
 	writeFileSync,
 } from "node:fs";
+import * as fsPromises from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
@@ -301,6 +302,57 @@ describe("runRetention expiry", () => {
 		});
 		expect(report.archivesDeleted).toBe(0);
 		expect(existsSync(archived)).toBe(true);
+	});
+
+	test("reports failed removals and continues pruning and rotating logs", async () => {
+		const f = fixture({ settled: false });
+		const archive = join(f.dispatcherDir, "archive");
+		const badArchive = "66666666-7777-4888-8999-000000000000-1-1";
+		const points = join(f.configDir, "restore-points");
+		const badPoint = "a-failed-restore-point";
+		const goodPoint = "z-old-restore-point";
+		mkdirSync(join(archive, badArchive), { recursive: true });
+		mkdirSync(points);
+		for (const name of [badPoint, goodPoint]) {
+			const point = join(points, name);
+			writeFileSync(point, "restore point");
+			const old = new Date(Date.now() - 100 * DAY);
+			utimesSync(point, old, old);
+		}
+		const log = join(f.configDir, "supervisor.app.log");
+		writeFileSync(log, "x".repeat(2048));
+		writeFileSync(
+			join(f.configDir, "retention.json"),
+			JSON.stringify({ logMaxMB: 1 / 1024 }),
+		);
+
+		const rm = fsPromises.rm;
+		const remove = spyOn(fsPromises, "rm").mockImplementation(
+			async (path, options) => {
+				if (
+					path === join(archive, badArchive) ||
+					path === join(points, badPoint)
+				)
+					throw new Error("permission denied");
+				return rm(path, options);
+			},
+		);
+		try {
+			const report = await runRetention({ env: envOf(f) });
+
+			expect(report.errors).toEqual([
+				`${badArchive}: permission denied`,
+				`${badPoint}: permission denied`,
+			]);
+			expect(report.archivesDeleted).toBe(0);
+			expect(existsSync(join(archive, badArchive))).toBe(true);
+			expect(existsSync(`${log}.1`)).toBe(true);
+			expect(report.restorePointsPruned).toBe(1);
+			expect(existsSync(join(points, badPoint))).toBe(true);
+			expect(existsSync(join(points, goodPoint))).toBe(false);
+		} finally {
+			remove.mockRestore();
+		}
 	});
 
 	test("supervisor archive cap keeps a run whose receipt retains it for retry", async () => {
