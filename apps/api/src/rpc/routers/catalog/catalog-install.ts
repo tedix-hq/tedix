@@ -92,7 +92,7 @@ export async function installTenantMcpAppFromCatalog(
 		preflightInstallability.state === "needs_mcp_endpoint"
 	) {
 		throw createError(
-			ErrorCodes.FORBIDDEN,
+			ErrorCodes.PRECONDITION_FAILED,
 			`Catalog app "${catalogApp.name}" is not installable: ${preflightInstallability.reason}`,
 		);
 	}
@@ -124,14 +124,14 @@ export async function installTenantMcpAppFromCatalog(
 	const materializedBaseApp = false;
 	if (!baseApp) {
 		throw createError(
-			ErrorCodes.FORBIDDEN,
+			ErrorCodes.PRECONDITION_FAILED,
 			`Catalog app "${catalogApp.name}" is not prepared for tenant install. A platform catalog operator must materialize its shared base app first.`,
 		);
 	}
 	const installability = calculateCatalogInstallability(catalogApp, baseApp);
 	if (!installability.installable) {
 		throw createError(
-			ErrorCodes.FORBIDDEN,
+			ErrorCodes.PRECONDITION_FAILED,
 			`Catalog app "${catalogApp.name}" is not installable: ${installability.reason}`,
 		);
 	}

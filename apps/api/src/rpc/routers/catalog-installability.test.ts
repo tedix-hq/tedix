@@ -7,17 +7,94 @@
  */
 
 import { DatabaseSync } from "node:sqlite";
+import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { catalogRunnableSql } from "@tedix/db/queries/catalog/vendor-variants";
+import { apps } from "@tedix/db/schema/apps";
 import { appCatalog } from "@tedix/db/schema/catalog";
+import { organizations } from "@tedix/db/schema/organizations";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import type { BaseContext } from "../orpc";
 import { calculateCatalogInstallability } from "./catalog/catalog-installability";
+import { installTenantMcpAppProcedure } from "./catalog/tenant-install";
 
 const endpoint = "https://mcp.example.test/mcp";
 
 describe("catalog installability", () => {
+	it("reports failed install prerequisites for a listing or a missing base app", async () => {
+		const sqlite = new DatabaseSync(":memory:");
+		onTestFinished(() => sqlite.close());
+		sqlite.exec(schemaDdl(organizations, appCatalog, apps));
+		const binding = createD1Facade(sqlite);
+		const db = createDbClient(binding);
+		const organizationId = "fixture-org";
+		await db.insert(organizations).values({
+			id: organizationId,
+			name: "Fixture",
+			slug: "fixture",
+		});
+		await db.insert(apps).values({
+			name: "Aggregator",
+			slug: "fixture-unified",
+			organizationId,
+		});
+		const catalogDefaults = {
+			status: "ENABLED" as const,
+			baseUrl: endpoint,
+			lastSyncedAt: "2026-01-01T00:00:00Z",
+		};
+		await db.insert(appCatalog).values([
+			{
+				...catalogDefaults,
+				id: "listing",
+				slug: "listing",
+				name: "Directory listing",
+				connectorType: "FIRST_PARTY_ECOSYSTEM",
+			},
+			{
+				...catalogDefaults,
+				id: "missing-base",
+				slug: "missing-base",
+				name: "MCP app",
+				connectorType: "MCP",
+			},
+		]);
+		const install = createRouterClient(installTenantMcpAppProcedure, {
+			context: {
+				db,
+				env: { ENVIRONMENT: "test", DB: binding },
+				organizationId,
+				headers: new Headers({
+					"X-Service-Binding": "true",
+					"X-Tedix-Tedi-Scopes": "apps:write",
+				}),
+			} as BaseContext,
+		});
+
+		await expect(
+			install({
+				catalogAppSlug: "listing",
+				targetAggregatorSlug: "fixture-unified",
+				dryRun: false,
+			}),
+		).rejects.toMatchObject({
+			code: "PRECONDITION_FAILED",
+			message: expect.stringContaining("first-party directory listing"),
+		});
+		await expect(
+			install({
+				catalogAppSlug: "missing-base",
+				targetAggregatorSlug: "fixture-unified",
+				dryRun: false,
+			}),
+		).rejects.toMatchObject({
+			code: "PRECONDITION_FAILED",
+			message: expect.stringContaining("materialize its shared base app"),
+		});
+	});
+
 	it("keeps API installability aligned with SQL runnability", async () => {
 		const sqlite = new DatabaseSync(":memory:");
 		onTestFinished(() => sqlite.close());
