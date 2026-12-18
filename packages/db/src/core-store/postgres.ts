@@ -328,11 +328,21 @@ export const SCOPE_CONNECTION_SPILL_MS = 50;
 export const CONNECT_HEDGE_MS = 250;
 
 /**
+ * Longest a closing scope waits for its active queries: two connect waits
+ * (CONNECT_TIMEOUT_MS each) plus a statement.
+ */
+export const CLOSE_DRAIN_LIMIT_MS = 15_000;
+
+/**
  * A pg.Pool that reuses a soon-free connection before opening another, and
  * races a second connection against one that is slow to connect.
  */
 export class ScopePool extends pg.Pool {
 	readonly #waiting: (() => void)[] = [];
+	/** Queries started and not yet settled, including a pending resend. */
+	#active = 0;
+	/** Woken when a query settles or a client is released or removed. */
+	#onSettle: (() => void)[] = [];
 	/** Called when a second connection starts racing a slow one. */
 	onHedge?: () => void;
 
@@ -342,7 +352,74 @@ export class ScopePool extends pg.Pool {
 		this.on("release", () => {
 			const next = this.#waiting.shift();
 			if (next) queueMicrotask(next);
+			this.#settle();
 		});
+		this.on("remove", () => this.#settle());
+	}
+
+	#settle() {
+		const waiters = this.#onSettle;
+		this.#onSettle = [];
+		for (const wake of waiters) wake();
+	}
+
+	/** Count `promise` as an active query until it settles. */
+	track<T>(promise: Promise<T>): Promise<T> {
+		this.#active++;
+		return promise.finally(() => {
+			this.#active--;
+			this.#settle();
+		});
+	}
+
+	override query(...args: unknown[]): never {
+		const run = super.query as (...a: unknown[]) => unknown;
+		const callback = args.at(-1);
+		if (typeof callback === "function") {
+			this.#active++;
+			args[args.length - 1] = (...result: unknown[]) => {
+				this.#active--;
+				this.#settle();
+				return callback(...result);
+			};
+			return run.apply(this, args) as never;
+		}
+		return this.track(run.apply(this, args) as Promise<unknown>) as never;
+	}
+
+	#busy() {
+		return (
+			this.#active > 0 ||
+			this.waitingCount > 0 ||
+			this.totalCount > this.idleCount
+		);
+	}
+
+	/**
+	 * End the pool once no query, resend or checked-out client is active.
+	 * When one query of a `Promise.all` rejects, its siblings keep running and
+	 * may send further queries; ending the pool under them failed each with
+	 * "Cannot use a pool after calling end on the pool" (Work 768c36ec).
+	 * Waits at most `limitMs`, then ends the pool regardless.
+	 */
+	async drainAndEnd(limitMs = CLOSE_DRAIN_LIMIT_MS): Promise<void> {
+		const deadline = Date.now() + limitMs;
+		while (!this.ending && Date.now() < deadline) {
+			if (this.#busy()) {
+				let timer: ReturnType<typeof setTimeout> | undefined;
+				await new Promise<void>((resolve) => {
+					this.#onSettle.push(resolve);
+					timer = setTimeout(resolve, Math.max(0, deadline - Date.now()));
+				});
+				clearTimeout(timer);
+				continue;
+			}
+			// A sibling sends its next query (or a resend) in the task after
+			// the previous one settled; end only if none arrived.
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			if (!this.#busy()) break;
+		}
+		if (!this.ending) await this.end();
 	}
 
 	override connect(): Promise<pg.PoolClient>;
@@ -515,14 +592,16 @@ export function createPostgresStore(
 				return run.apply(this, args) as never;
 			}
 			// A batch is retried and logged by its caller, with a fresh AtomicBatch.
-			const result = (
+			// Tracked as one query, so the pool stays open between a failed
+			// attempt and its resend.
+			const result = this.track(
 				config instanceof AtomicBatch
 					? (run.apply(this, args) as Promise<unknown>)
 					: queryWithConnectRetry(
 							() => run.apply(this, args),
 							text,
 							() => !this.ending,
-						)
+						),
 			).catch((error: unknown) => {
 				if (timingStart !== undefined)
 					stats.firstQuerySettledMs = Date.now() - timingStart;
@@ -571,14 +650,16 @@ export function createPostgresStore(
 		}
 		try {
 			// Only a batch that never reached Postgres is resent.
-			return await queryWithConnectRetry(
-				() =>
-					client.query(
-						new AtomicBatch(statements) as unknown as pg.QueryConfig,
-					) as unknown as Promise<BatchResult[]>,
-				undefined,
-				() => !client.ending,
-				false,
+			return await client.track(
+				queryWithConnectRetry(
+					() =>
+						client.query(
+							new AtomicBatch(statements) as unknown as pg.QueryConfig,
+						) as unknown as Promise<BatchResult[]>,
+					undefined,
+					() => !client.ending,
+					false,
+				),
 			);
 		} catch (error) {
 			const index = (error as { index?: number } | null)?.index;
@@ -605,7 +686,7 @@ export function createPostgresStore(
 	};
 	return {
 		db: adaptPostgresClient(native, run),
-		close: () => client.end(),
+		close: () => client.drainAndEnd(),
 		stats,
 	};
 }

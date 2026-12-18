@@ -106,3 +106,40 @@ it("does not race a connection that connects promptly", async () => {
 	expect(connections).toHaveLength(1);
 	await pool.end();
 });
+
+it("closes after a rejected Promise.all once its siblings and resends settle", async () => {
+	const { pool, connections } = fakePool();
+	const failures: unknown[] = [];
+	// A sibling that keeps querying after its first read settles.
+	const sibling = async () => {
+		await pool.query("select 1");
+		await pool.query("select 2");
+	};
+	// A sibling whose first attempt never reached Postgres and is resent.
+	let attempts = 0;
+	const resent = pool.track(
+		queryWithConnectRetry(
+			() =>
+				++attempts === 1
+					? delay(5).then(() => {
+							throw new Error("timeout exceeded when trying to connect");
+						})
+					: pool.query("select 3"),
+			"select 3",
+			() => !pool.ending,
+			false,
+		),
+	);
+	const siblings = [sibling(), resent].map((p) =>
+		p.catch((error: unknown) => failures.push(error)),
+	);
+	await expect(
+		Promise.all([Promise.reject(new Error("first failure")), ...siblings]),
+	).rejects.toThrow("first failure");
+	await pool.drainAndEnd();
+	await Promise.all(siblings);
+	expect(failures).toEqual([]);
+	expect(attempts).toBe(2);
+	expect(pool.ending).toBe(true);
+	expect(connections.every((client) => client._ending)).toBe(true);
+});
