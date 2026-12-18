@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
-import { savePushConfig } from "@tedix/db/queries/web-push";
+import { deletePushConfig, savePushConfig } from "@tedix/db/queries/web-push";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import {
@@ -56,7 +56,7 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-async function setup() {
+async function setup(extraMembers: string[] = []) {
 	const sqlite = new DatabaseSync(":memory:");
 	databases.push(sqlite);
 	sqlite.exec("PRAGMA foreign_keys = OFF;");
@@ -85,7 +85,8 @@ async function setup() {
 		createdAt: now,
 		updatedAt: now,
 	} as typeof osWorkspaces.$inferInsert);
-	for (const name of ["ada", "ben", "cy", "dee"])
+	const members = ["ada", "ben", "cy", "dee", ...extraMembers];
+	for (const name of members)
 		await db.insert(organizationMembers).values({
 			id: `member-${name}`,
 			organizationId: "org-a",
@@ -96,7 +97,7 @@ async function setup() {
 			role: "member",
 			status: "active",
 		} as typeof organizationMembers.$inferInsert);
-	for (const name of ["ada", "ben", "cy", "dee"])
+	for (const name of members)
 		await savePushConfig(
 			db,
 			{ organizationId: "org-a", userId: name },
@@ -213,6 +214,50 @@ async function setup() {
 }
 
 describe("workspace chat push", () => {
+	it("notifies 20 distinct followers after skipping candidates who receive no push", async () => {
+		const followers = Array.from(
+			{ length: 25 },
+			(_, index) => `follower-${index}`,
+		);
+		const { db, post, notify, client } = await setup(followers);
+		for (const name of followers) {
+			await client(name).setChatNotifications({
+				workspaceId: WS,
+				conversationId: CHAT,
+				on: true,
+			});
+		}
+		await savePushConfig(
+			db,
+			{ organizationId: "org-a", userId: "ben" },
+			"preferences",
+			{ mutedProjectIds: [], mutedWorkspaceIds: [WS] },
+		);
+		await deletePushConfig(
+			db,
+			{ organizationId: "org-a", userId: "cy" },
+			"subscription:device",
+		);
+		await post("ada");
+
+		expect(
+			await notify("ada", [
+				"descope-ada",
+				"unknown",
+				"descope-ben",
+				"descope-cy",
+				"descope-follower-0",
+				"follower-0",
+			]),
+		).toEqual({ status: "sent", notified: 20 });
+		const recipients = sent.map((entry) => entry.endpoint.split("/").at(-1));
+		expect(recipients).toHaveLength(20);
+		expect(new Set(recipients).size).toBe(20);
+		expect(recipients.every((name) => name && followers.includes(name))).toBe(
+			true,
+		);
+	});
+
 	it("sweeps tedi posts to participants and followers, including an away owner, once", async () => {
 		const { post, client, sweep } = await setup();
 		await post("ada");

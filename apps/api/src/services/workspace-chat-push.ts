@@ -152,7 +152,7 @@ export async function notifyWorkspaceChat(
 				)?.name ?? "Someone");
 	const seen = new Set<string>();
 	let notified = 0;
-	for (const id of [...candidates].slice(0, RECIPIENT_LIMIT)) {
+	for (const id of candidates) {
 		const member =
 			(await getMemberByUserId(context.db, organizationId, id)) ??
 			(await getMemberByCanonicalUserId(context.db, organizationId, id));
@@ -198,7 +198,7 @@ export async function notifyWorkspaceChat(
 			)
 		)
 			continue;
-		await sendPushToDevices(context, scope, keys, {
+		const delivered = await sendPushToDevices(context, scope, keys, {
 			title: workspace.name,
 			body: wasMentioned
 				? `${sender} mentioned you in the chat.`
@@ -209,7 +209,9 @@ export async function notifyWorkspaceChat(
 			conversationId: workspacePushVisibilityKey(workspace.id),
 			tag: `chat:${workspace.id}:${post.seq}`,
 		});
+		if (delivered === 0) continue;
 		notified += 1;
+		if (notified === RECIPIENT_LIMIT) break;
 	}
 	return { status: notified > 0 ? "sent" : "none", notified };
 }
