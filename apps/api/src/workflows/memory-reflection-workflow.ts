@@ -1,10 +1,3 @@
-import { backgroundOrganizationMemoryRecorder } from "../services/organization-memory-binding";
-import { safeExceptionTopology } from "../lib/safe-log-metadata";
-import { coreDb } from "@tedix/db/core-store/scope";
-import { organizationModelEnv } from "../services/unrouted-model-egress";
-import { withCoreStoreSteps } from "./core-store-step";
-import { distillTediCapabilities } from "./tedi-capability-distillation";
-import { consolidateMemory } from "@tedix/db/queries/memory-graph/observations";
 /**
  * Memory Reflection Workflow
  *
@@ -30,17 +23,10 @@ import {
 	type WorkflowStep,
 	type WorkflowStepConfig,
 } from "cloudflare:workers";
-import { type DbClient } from "@tedix/db/client";
-import { autoLinkFactsWithJev } from "../services/jev-graph-auto-linking";
-import {
-	archiveLowConfidence,
-	decayConfidence,
-	expireProbation,
-	promoteFromProbation,
-} from "@tedix/db/queries/memory-graph/fact-lifecycle";
+import { coreDb } from "@tedix/db/core-store/scope";
 import { unusedReportNote } from "@tedix/db/queries/read-marks";
 import { searchFacts } from "@tedix/db/queries/memory-graph/fact-search";
-import { getFactById } from "@tedix/db/queries/memory-graph/facts";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { mineHomeOperatorDecisions } from "../services/home-reflection-producer";
 import { mineLearningFeed } from "../services/learning-feed-miner";
 import { clefLessonRouter } from "../services/learning-feed-routing";
@@ -55,13 +41,22 @@ import {
 	distillPersonalLessons,
 } from "../services/lesson-map-reduce";
 import { assessDelegatedAnswerCriteriaWithJev } from "../rpc/routers/kernel/jev-goal-assessment";
-import { reconcileCanonicalMemoryProjection } from "../integrations/cloudflare/agent-memory";
 import { reconcileTaskMemory } from "../services/task-memory-state";
-import { sha256Hex } from "@tedix/worker-kit/crypto";
+import { organizationModelEnv } from "../services/unrouted-model-egress";
 import {
 	RECENT_REFLECTION_FACT_LIMIT,
 	recordUnchangedReflection,
 } from "../services/compaction-reflection";
+import { withCoreStoreSteps } from "./core-store-step";
+import {
+	consolidateReflectedFacts,
+	summarizeConsolidationTransitions,
+	type ConsolidationTransitions,
+} from "./memory-reflection-consolidation";
+import { linkReflectedFacts } from "./memory-reflection-graph-linking";
+import { dispatchLessonDistillation } from "./memory-reflection-lessons";
+import { reconcileReflectedMemory } from "./memory-reflection-projection";
+import { distillTediCapabilities } from "./tedi-capability-distillation";
 
 interface ReflectionParams {
 	organizationId: string;
@@ -74,18 +69,6 @@ interface ReflectionParams {
 	scope: "full" | "recent" | "domain" | "lessons" | "lessons-incremental";
 	ownerUserId?: string;
 	domain?: string;
-}
-
-/** The lesson distillation runs as its own instance (fresh invocation budget). */
-export async function lessonDistillationInstanceId(
-	parentInstanceId: string,
-): Promise<string> {
-	const childId = `${parentInstanceId}-lessons`;
-	if (childId.length <= 100) return childId;
-
-	// Compaction reflections can use all 100 characters. Hash the whole
-	// parent ID so the child stays distinct from the parent and sibling runs.
-	return `lessons-from-reflection-${await sha256Hex(parentInstanceId)}`;
 }
 
 interface ReflectionResult {
@@ -107,130 +90,6 @@ interface ReflectionResult {
 	tediCapabilitiesDistilled: number;
 	transitions: ConsolidationTransitions;
 	summary: string;
-}
-
-/**
- * Consolidation state-transition quota: every brain-reflection run must
- * report the fact state transitions it performed. A run that only appends
- * facts is a failed consolidation — zero transitions logs a visible warning
- * (never fatal) so `get_flywheel_producer_quality`/operators can see a consolidation tier
- * that churns without disposing.
- */
-export interface ConsolidationTransitions {
-	/** Probation facts promoted to active. */
-	promoted: number;
-	/**
-	 * Facts demoted a tier. No discrete demotion operator exists yet —
-	 * `decayConfidence` is continuous, not a state transition — so this is 0
-	 * until one ships; kept in the contract so the quota shape is stable.
-	 */
-	demoted: number;
-	/** Near-duplicates merged (loser invalidated with a supersedes edge). */
-	merged: number;
-	/** Low-confidence archives + expired probation facts. */
-	archived: number;
-	total: number;
-}
-
-/** Pure transitions rollup — exported for unit tests. */
-function summarizeConsolidationTransitions(input: {
-	probationPromoted: number;
-	duplicatesMerged: number;
-	factsArchived: number;
-	probationExpired: number;
-	demoted?: number;
-}): ConsolidationTransitions {
-	const promoted = Math.max(input.probationPromoted, 0);
-	const demoted = Math.max(input.demoted ?? 0, 0);
-	const merged = Math.max(input.duplicatesMerged, 0);
-	const archived =
-		Math.max(input.factsArchived, 0) + Math.max(input.probationExpired, 0);
-	return {
-		promoted,
-		demoted,
-		merged,
-		archived,
-		total: promoted + demoted + merged + archived,
-	};
-}
-
-/** Canonical edge cap; paid pair judgments have their own smaller service budget. */
-const AUTO_LINK_MAX_EDGES_PER_RUN = 50;
-
-/** Keep semantic linking inside the same finite reflection selection. */
-export function reflectionAutoLinkScope(
-	organizationId: string,
-	tediId: string | undefined,
-	facts: readonly { id: string }[],
-) {
-	return {
-		organizationId,
-		tediId,
-		factIds: facts.slice(0, 80).map((fact) => fact.id),
-	};
-}
-
-/** Optional graph enrichment must not abort lifecycle maintenance or replay paid judgments. */
-async function runOptionalGraphLinking(
-	run: () => ReturnType<typeof autoLinkFactsWithJev>,
-) {
-	try {
-		return { ...(await run()), failed: false };
-	} catch {
-		// Prior pairs may already have persisted. Zero counters below are not a claim
-		// that nothing happened; the failure flag makes partial counts unavailable.
-		console.warn(
-			"[Reflection] graph linking interrupted; continuing lifecycle maintenance; partial counts unavailable",
-		);
-		return {
-			proposals: [],
-			edgesCreated: 0,
-			judgments: 0,
-			domainsScanned: 0,
-			failed: true,
-		};
-	}
-}
-
-/** Each durable retry uses current canonical state, never the collected snapshot. */
-export async function reconcileReflectedMemory(input: {
-	step: WorkflowStep;
-	db: DbClient;
-	binding: CloudflareEnv["AGENT_MEMORY"];
-	organizationId: string;
-	factIds: readonly string[];
-}): Promise<void> {
-	for (const factId of input.factIds) {
-		await input.step.do(
-			`reconcile-agent-memory:${factId}`,
-			{ retries: { limit: 3, delay: "5 seconds" }, timeout: "2 minutes" },
-			async () => {
-				const fact = await getFactById(
-					input.db,
-					{ organizationId: input.organizationId },
-					factId,
-				);
-				if (!fact || fact.organizationId !== input.organizationId) {
-					return { skipped: true };
-				}
-				await reconcileCanonicalMemoryProjection(input.binding, {
-					factId: fact.id,
-					orgId: fact.organizationId,
-					tediId: fact.tediId,
-					memoryScope: fact.memoryScope,
-					usePolicy: fact.usePolicy,
-					reviewStatus: fact.reviewStatus,
-					archivedAt: fact.archivedAt,
-					validTo: fact.validTo,
-					content: fact.content,
-					summary: fact.summary,
-					factType: fact.factType,
-					confidence: fact.confidence,
-				});
-				return { skipped: false };
-			},
-		);
-	}
 }
 
 export class MemoryReflectionWorkflow extends WorkflowEntrypoint<
@@ -337,98 +196,24 @@ export class MemoryReflectionWorkflow extends WorkflowEntrypoint<
 		const tediCapabilitiesDistilled = tediCapabilityDistillResult.written;
 		const duplicatesMerged = 0;
 
-		// Bounded API-owned semantic proposals; lifecycle state is never changed here.
-		const autoLinkResult = await step.do(
-			"auto-link-domains",
-			{ retries: { limit: 0, delay: "5 seconds" }, timeout: "2 minutes" },
-			async () =>
-				runOptionalGraphLinking(() =>
-					autoLinkFactsWithJev({
-						db,
-						env: this.env,
-						context: {
-							organizationId,
-							tediId,
-							runId: event.instanceId,
-							sessionKey: `reflection:${event.instanceId}`,
-						},
-						scope: reflectionAutoLinkScope(organizationId, tediId, facts),
-						maxEdges: AUTO_LINK_MAX_EDGES_PER_RUN,
-					}),
-				),
-		);
+		const autoLinkResult = await linkReflectedFacts({
+			step,
+			db,
+			env: this.env,
+			organizationId,
+			tediId,
+			instanceId: event.instanceId,
+			facts,
+		});
 
-		// Step 4: Decay confidence in bounded chunks (idempotent over short windows)
-		const confidenceUpdated = await step.do(
-			"decay-confidence",
-			{ retries: { limit: 2, delay: "2 seconds" }, timeout: "30 seconds" },
-			() => decayConfidence(db, { organizationId }, 0.995, 0.1),
-		);
+		const {
+			confidenceUpdated,
+			factsArchived,
+			probationPromoted,
+			probationExpired,
+		} = await consolidateReflectedFacts(step, db, organizationId, tediId);
 
-		// Step 5: Archive low-confidence canonical facts
-		// Idempotent: re-archiving already-archived facts is a no-op.
-		const archiveResult = await step.do(
-			"archive-stale",
-			{ retries: { limit: 2, delay: "2 seconds" }, timeout: "30 seconds" },
-			async () => {
-				return archiveLowConfidence(
-					db,
-					{ organizationId: organizationId },
-					0.15,
-					undefined,
-					backgroundOrganizationMemoryRecorder(
-						db,
-						"memory-reflection-workflow:archiveLowConfidence",
-						"archive",
-					),
-				);
-			},
-		);
-
-		// Step 6: Promote validated probation facts to active
-		const probationPromoted = await step.do(
-			"promote-probation",
-			{ retries: { limit: 2, delay: "2 seconds" }, timeout: "30 seconds" },
-			async () => {
-				return promoteFromProbation(
-					db,
-					{ organizationId: organizationId },
-					1,
-					backgroundOrganizationMemoryRecorder(
-						db,
-						"memory-reflection-workflow:promoteFromProbation",
-						"promote",
-					),
-				);
-			},
-		);
-
-		// Step 6b: Expire stale probation facts (never accessed within 7 days)
-		const probationExpireResult = await step.do(
-			"expire-probation",
-			{ retries: { limit: 2, delay: "2 seconds" }, timeout: "30 seconds" },
-			async () => {
-				return expireProbation(
-					db,
-					{ organizationId: organizationId },
-					7,
-					backgroundOrganizationMemoryRecorder(
-						db,
-						"memory-reflection-workflow:expireProbation",
-						"expire",
-					),
-				);
-			},
-		);
-
-		await step.do(
-			"consolidate-observations",
-			{ retries: { limit: 2, delay: "5 seconds" }, timeout: "2 minutes" },
-			() =>
-				consolidateMemory(db, { organizationId: organizationId }, { tediId }),
-		);
-
-		// Step 6c: checkpoint each fact independently so one failed projection
+		// Checkpoint each fact independently so one failed projection
 		// does not replay successful writes. Each retry reads current D1 lifecycle.
 		await reconcileReflectedMemory({
 			step,
@@ -522,23 +307,11 @@ export class MemoryReflectionWorkflow extends WorkflowEntrypoint<
 
 		// Step 9c: distil each person's whole decision history into lessons,
 		// as its own instance so its many model calls get a fresh budget.
-		await step.do(
-			"dispatch-lesson-distillation",
-			{ retries: { limit: 1, delay: "5 seconds" }, timeout: "30 seconds" },
-			async () => {
-				try {
-					await this.env.MEMORY_REFLECTION_WORKFLOW.create({
-						id: await lessonDistillationInstanceId(event.instanceId),
-						params: { organizationId, scope: "lessons" as const },
-					});
-					return true;
-				} catch (e) {
-					console.error("[LearningFeed] lesson distillation dispatch failed", {
-						exception: safeExceptionTopology(e),
-					});
-					return false;
-				}
-			},
+		await dispatchLessonDistillation(
+			step,
+			this.env.MEMORY_REFLECTION_WORKFLOW,
+			organizationId,
+			event.instanceId,
 		);
 		const learningFeedProposalsCreated = learningFeed?.proposalsCreated ?? 0;
 
@@ -572,7 +345,6 @@ export class MemoryReflectionWorkflow extends WorkflowEntrypoint<
 
 		// Step 11: Generate summary
 		const factsCount = facts?.length ?? 0;
-		const factsArchived = archiveResult.count;
 		const graphNote =
 			graphSynced > 0 ? ` Synced ${graphSynced} facts to graph DB.` : "";
 		const algoNote =
@@ -580,8 +352,8 @@ export class MemoryReflectionWorkflow extends WorkflowEntrypoint<
 				? ` Ran ${graphAlgorithmsRun} graph algorithm steps.`
 				: "";
 		const probationNote =
-			probationPromoted > 0 || probationExpireResult.count > 0
-				? ` Probation: promoted ${probationPromoted}, expired ${probationExpireResult.count}.`
+			probationPromoted > 0 || probationExpired > 0
+				? ` Probation: promoted ${probationPromoted}, expired ${probationExpired}.`
 				: "";
 		const autoLinkNote = autoLinkResult.failed
 			? " Automatic graph linking interrupted; partial edge counts unavailable."
@@ -618,7 +390,7 @@ export class MemoryReflectionWorkflow extends WorkflowEntrypoint<
 			probationPromoted,
 			duplicatesMerged,
 			factsArchived,
-			probationExpired: probationExpireResult.count,
+			probationExpired,
 		});
 		if (transitions.total === 0) {
 			if (scope === "recent" && tediId) {
@@ -648,7 +420,7 @@ export class MemoryReflectionWorkflow extends WorkflowEntrypoint<
 			factsArchived,
 			confidenceUpdated,
 			probationPromoted,
-			probationExpired: probationExpireResult.count,
+			probationExpired,
 			graphAlgorithmsRun,
 			homeDecisionFactsWritten,
 			learningFeedFactsWritten,

@@ -25,12 +25,10 @@ import {
 	startCompactionReflection,
 } from "../services/compaction-reflection";
 
-import {
-	lessonDistillationInstanceId,
-	MemoryReflectionWorkflow,
-	reconcileReflectedMemory,
-	reflectionAutoLinkScope,
-} from "./memory-reflection-workflow";
+import { reflectionAutoLinkScope } from "./memory-reflection-graph-linking";
+import { lessonDistillationInstanceId } from "./memory-reflection-lessons";
+import { reconcileReflectedMemory } from "./memory-reflection-projection";
+import { MemoryReflectionWorkflow } from "./memory-reflection-workflow";
 
 it("skips ownerless incremental reflection without starting any steps", async () => {
 	const workflow = new MemoryReflectionWorkflow(
