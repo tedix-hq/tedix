@@ -415,15 +415,16 @@ export class ComputerLeasePreparation {
 				repoSync.status === "failed" &&
 				repoSync.executionState === "terminal"
 			) {
-				await this.store.put(
-					`${this.key}:repositoryFailed`,
-					environment.leaseId,
-				);
+				const { leaseId } = environment;
+				await withAcquisitionLock(this.store, this.key, async () => {
+					await this.assertOpenScope(context);
+					await this.store.put(`${this.key}:repositoryFailed`, leaseId);
+				});
 				return {
 					ok: false,
 					ready: false,
 					environment: "linux",
-					leaseId: environment.leaseId,
+					leaseId,
 					...(credentials ? { credentials } : {}),
 					repoSync,
 					error:
