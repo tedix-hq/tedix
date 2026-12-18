@@ -1,5 +1,6 @@
 import { beforeEach, describe, it, expect, vi } from "vite-plus/test";
 import { createRouterClient } from "@orpc/server";
+import { RPCHandler } from "@orpc/server/fetch";
 import { calendarCoordinatorContractRouter } from "./calendar-coordinator";
 import { ConfigureCalendarsInputSchema } from "@tedix/api-contract/schemas/calendar-coordinator";
 import { calendarOwnerUser } from "../../services/calendar-coordinator/credentials";
@@ -64,6 +65,32 @@ describe("calendar setup boundary", () => {
 				user: { sub: "owner" },
 			} as BaseContext),
 		).toBe("owner");
+	});
+	it("returns 400 for an unknown time zone before resolving calendar routes", async () => {
+		const handler = new RPCHandler(calendarCoordinatorContractRouter);
+		const result = await handler.handle(
+			new Request("https://api.example.test/rpc/configure", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ json: { ...base, timeZone: "Mars/Olympus" } }),
+			}),
+			{
+				prefix: "/rpc",
+				context: {
+					authType: "user",
+					user: { sub: "owner", permissions: ["settings:manage"] },
+					organizationId: id,
+					headers: new Headers(),
+					env: {},
+					db: {},
+				} as BaseContext,
+			},
+		);
+		expect(result.response?.status).toBe(400);
+		await expect(result.response?.json()).resolves.toMatchObject({
+			json: { code: "BAD_REQUEST", message: "Unknown time zone" },
+		});
+		expect(mocks.resource).not.toHaveBeenCalled();
 	});
 });
 

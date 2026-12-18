@@ -60,7 +60,12 @@ export const calendarCoordinatorContractRouter = {
 		const organizationId = requireOrgId(context);
 		const ownerUserId = calendarOwnerUser(context);
 		await requireWorkspace(context, input.workspaceId);
-		new Intl.DateTimeFormat("en", { timeZone: input.timeZone });
+		try {
+			new Intl.DateTimeFormat("en", { timeZone: input.timeZone });
+		} catch (error) {
+			if (!(error instanceof RangeError)) throw error;
+			throw createError(ErrorCodes.BAD_REQUEST, "Unknown time zone");
+		}
 		const { approvedRollingDays } =
 			await import("../../services/calendar-coordinator/types");
 		const configuration = CalendarConfigurationSchema.parse({
