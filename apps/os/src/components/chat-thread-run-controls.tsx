@@ -344,6 +344,9 @@ export function useChatThreadSend({
 			idempotencyKeyRef.current = null;
 			directReadRetryRef.current = null;
 			try {
+				if (conversationId === null) {
+					window.localStorage.removeItem(chatDraftKey(null));
+				}
 				window.localStorage.removeItem(chatDraftKey(variables.conversationId));
 			} catch {
 				// Draft persistence is best effort.
