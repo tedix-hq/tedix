@@ -112,6 +112,13 @@ Copy the link after you create it. To stop sharing, **turn off** the link.
 Its address is kept, so you can turn it back on. **Delete link** removes it
 for good, and that cannot be undone.
 
+New share links use `/s/<publicId>` on your organization's Tedix OS host.
+Tedix still supports two older formats on the API host for links that
+were already sent: `/os-shared/<token>` returns the shared data as JSON,
+and `/os-shared#token=<token>` opens the older browser viewer. Access still
+depends on the link's sharing settings and whether it is active. If an
+older link no longer opens, ask the sender to check access or send a new link.
+
 ## Export a file
 
 Select **Export** on a file to download it. The formats depend on the type:

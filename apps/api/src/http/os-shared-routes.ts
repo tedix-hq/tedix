@@ -20,6 +20,25 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 		);
 	});
 
+	// authz: public — legacy viewer for already-issued links; the secret
+	// stays in the browser's URL fragment until the viewer redeems it.
+	app.get("/os-shared", async () => {
+		const { handleOsShareViewer } = await import("../lib/os-share-viewer");
+		return handleOsShareViewer();
+	});
+
+	// authz: public — static viewer assets with no embedded secret or tenant data.
+	app.get("/os-shared/viewer.js", async () => {
+		const { handleOsShareViewerScript } =
+			await import("../lib/os-share-viewer");
+		return handleOsShareViewerScript();
+	});
+	app.get("/os-shared/viewer.css", async () => {
+		const { handleOsShareViewerStyles } =
+			await import("../lib/os-share-viewer");
+		return handleOsShareViewerStyles();
+	});
+
 	// authz: public — link secret redemption; a session credential, when
 	// the host proxy forwards one, only identifies the recipient of an
 	// organization or invited link and grants nothing by itself.
@@ -280,6 +299,24 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 		return handleGuestAppImage(
 			coreQueryDb(c.env),
 			await c.req.json().catch(() => null),
+		);
+	});
+
+	// authz: public — legacy path-token redemption uses the same access checks
+	// as the viewer's POST. Unknown, revoked and expired tokens all return 404.
+	app.get("/os-shared/:token", async (c) => {
+		const [{ handleOsShareRedemption }, { coreQueryDb }, recipient] =
+			await Promise.all([
+				import("../lib/os-share-redemption"),
+				import("@tedix/db/core-store/scope"),
+				shareRecipient(c.req.raw, c.env),
+			]);
+		return handleOsShareRedemption(
+			coreQueryDb(c.env),
+			c.req.param("token"),
+			recipient.authorize,
+			recipient.identify,
+			recipient.mayManage,
 		);
 	});
 }

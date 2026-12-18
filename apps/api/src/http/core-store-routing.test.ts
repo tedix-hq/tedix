@@ -24,21 +24,22 @@ vi.mock("@tedix/db/core-store/client", async (original) => ({
 	createCoreStore: vi.fn(),
 }));
 
-it("leaves retired OS share links and viewer assets unmatched", async () => {
+it("serves the legacy fragment share viewer and its assets", async () => {
 	const app = new Hono<{ Bindings: CloudflareEnv }>();
-	app.notFound((c) => c.text("unmatched", 404));
 	registerOsSharedRoutes(app);
 
-	for (const path of [
-		"/os-shared",
-		`/os-shared/${"a".repeat(43)}`,
-		"/os-shared/viewer.js",
-		"/os-shared/viewer.css",
-	]) {
-		const response = await app.request(path);
-		expect(response.status).toBe(404);
-		expect(await response.text()).toBe("unmatched");
-	}
+	const viewer = await app.request("/os-shared");
+	expect(viewer.status).toBe(200);
+	expect(viewer.headers.get("referrer-policy")).toBe("no-referrer");
+	const html = await viewer.text();
+	expect(html).toContain('src="/os-shared/viewer.js"');
+	expect(html).toContain('href="/os-shared/viewer.css"');
+
+	const script = await app.request("/os-shared/viewer.js");
+	expect(script.headers.get("content-type")).toContain("text/javascript");
+	expect(await script.text()).toContain('fetch("/os-shared/redeem"');
+	const styles = await app.request("/os-shared/viewer.css");
+	expect(styles.headers.get("content-type")).toContain("text/css");
 });
 
 it.each(["d1", "postgres"] as const)(
@@ -134,6 +135,13 @@ VALUES ('secret-example', 'tedi-example', '${POPPY_AGENT_SIGNING_KEY_SECRET}', '
 					branding: { title: "Example assistant" },
 					version: 1,
 				});
+				const unknownShare = await app.request(
+					`/os-shared/${"a".repeat(43)}`,
+					{},
+					env,
+				);
+				expect(unknownShare.status).toBe(404);
+				expect(await unknownShare.text()).toBe("Share link not found");
 			});
 		} finally {
 			vi.unstubAllGlobals();
