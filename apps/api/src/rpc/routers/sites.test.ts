@@ -12,6 +12,8 @@ const { mocks, partial } = vi.hoisted(() => {
 		controlCmsPublishedFallback: vi.fn(async () => "generation"),
 		getCmsSiteByIdForOrganization: vi.fn(),
 		getCmsSiteById: vi.fn(),
+		getDocsSiteById: vi.fn(async () => null),
+		setDocsSiteStatus: vi.fn(),
 		loadUserTenantEditorialIdentity: vi.fn(),
 		proposeCmsEditorDraft: vi.fn(),
 		emitAuditEvent: vi.fn(),
@@ -93,8 +95,9 @@ vi.mock("@tedix/db/queries/aggregate-app-links", async (importOriginal) => ({
 	getAggregateAppLinkTargets: vi.fn(async () => [CMS_APP]),
 }));
 vi.mock("@tedix/db/queries/docs-sites/sites", () => ({
-	getDocsSiteById: vi.fn(async () => null),
+	getDocsSiteById: mocks.getDocsSiteById,
 	listDocsSites: vi.fn(async () => []),
+	setDocsSiteStatus: mocks.setDocsSiteStatus,
 }));
 
 const organization = { id: "org-1", slug: "acme" };
@@ -221,6 +224,47 @@ describe("site lifecycle confirmation", () => {
 		});
 	});
 
+	it.each([
+		["cms_site", "archive", "site.archived"],
+		["cms_site", "restore", "site.restored"],
+		["docs_site", "archive", "site.archived"],
+		["docs_site", "restore", "site.restored"],
+	] as const)(
+		"writes one audit event for %s %s",
+		async (resourceType, action, event) => {
+			const docsSite = {
+				id: "33333333-3333-4333-8333-333333333333",
+				orgSlug: organization.slug,
+				slug: "handbook",
+			};
+			const site = resourceType === "cms_site" ? cmsSite : docsSite;
+			if (resourceType === "docs_site") {
+				mocks.getCmsSiteByIdForOrganization.mockResolvedValueOnce(null);
+				mocks.getDocsSiteById.mockResolvedValueOnce(docsSite);
+				mocks.setDocsSiteStatus.mockResolvedValueOnce(docsSite);
+			}
+
+			await client().setLifecycle({
+				siteId: site.id,
+				confirmation: site.slug,
+				action,
+			});
+
+			expect(mocks.emitAuditEvent).toHaveBeenCalledExactlyOnceWith(
+				expect.anything(),
+				{
+					organizationId: organization.id,
+					actorId: "owner-1",
+					actorType: "user",
+					action: event,
+					resourceType,
+					resourceId: site.id,
+					metadata: { slug: site.slug },
+				},
+			);
+		},
+	);
+
 	it("rejects a wrong slug, a foreign site and a lost restore or deprovision fence", async () => {
 		await expect(
 			client().setLifecycle({ ...archive, confirmation: "other" }),
@@ -236,6 +280,7 @@ describe("site lifecycle confirmation", () => {
 			await expect(
 				client().setLifecycle({ ...archive, action }),
 			).rejects.toMatchObject({ code: "CONFLICT" });
+		expect(mocks.emitAuditEvent).not.toHaveBeenCalled();
 	});
 
 	it("starts cleanup only after exact slug confirmation and a won reservation", async () => {

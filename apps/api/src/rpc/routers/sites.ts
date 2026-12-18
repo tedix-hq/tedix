@@ -511,6 +511,16 @@ export const setLifecycleProcedure = authedSitesOs.setLifecycle
 					"Site lifecycle changed concurrently",
 				);
 		}
+		const { actorId, actorType } = auditActor(context);
+		await emitAuditEvent(context.db, {
+			organizationId: owned.organization.id,
+			actorId,
+			actorType,
+			action: input.action === "archive" ? "site.archived" : "site.restored",
+			resourceType: owned.type === "cms" ? "cms_site" : "docs_site",
+			resourceId: owned.site.id,
+			metadata: { slug: owned.site.slug },
+		});
 		return {
 			siteId: owned.site.id,
 			slug: owned.site.slug,
