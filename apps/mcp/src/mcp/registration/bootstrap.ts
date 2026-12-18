@@ -6,7 +6,7 @@ import {
 import {
 	buildMcpAppResourceMeta,
 	WIDGET_MIME_TYPES,
-} from "../utils/register-widget";
+} from "../utils/widget-resource";
 import { CatalogueTransportConfigSchema } from "@tedix/api-contract/schemas/tools";
 import { isNativeCatalogTool } from "../native-catalog-tools";
 /**

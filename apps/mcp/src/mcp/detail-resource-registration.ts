@@ -2,10 +2,9 @@ import { MCP_RESULT_CACHE_HINT_META_KEY } from "@tedix/mcp-shared/transport-post
 import type { AppTool, ServerContext } from "./server-context";
 import {
 	buildResourceUris,
-	getWidgetVersion,
 	WIDGET_MIME_TYPES,
 	WIDGET_RESOURCE_CACHE_HINT,
-} from "./utils/register-widget";
+} from "./utils/widget-resource";
 
 /**
  * Register the shared item-detail widget resource for host modal detail views.
@@ -23,12 +22,10 @@ export async function registerDetailResource(
 	const appSlug = agent.app?.slug;
 	if (!appSlug) return;
 
-	const widgetVersion = getWidgetVersion(agent.env);
 	const widgetRoute = "/r/item-detail";
 	const { appsSdk: appsSdkUri, mcpApp: mcpAppUri } = buildResourceUris(
 		appSlug,
 		widgetRoute,
-		widgetVersion,
 	);
 	const widgetDomain = agent.getWidgetDomain();
 

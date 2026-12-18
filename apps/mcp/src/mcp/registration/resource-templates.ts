@@ -14,7 +14,7 @@ import {
 import {
 	buildMcpAppResourceMeta,
 	buildResourceUris,
-} from "../utils/register-widget";
+} from "../utils/widget-resource";
 import { isWidgetAppSlug, resolveWidgetAppSlug } from "../utils/widget-app";
 import {
 	SIDEBAR_APP_ROUTE,
@@ -193,7 +193,7 @@ export function registerResourceTemplates(agent: ServerContext): void {
 							continue;
 						throw error;
 					}
-					views.set(buildResourceUris(appSlug, route, "").mcpApp, matchingTool);
+					views.set(buildResourceUris(appSlug, route).mcpApp, matchingTool);
 				}
 				if (views.size === 0) return { resources: [] };
 				const csp = await agent.buildAppCsp();

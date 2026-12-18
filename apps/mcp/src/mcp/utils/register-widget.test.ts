@@ -1,8 +1,8 @@
 /**
  * MCP Apps `ui/` dialect completeness guard (SEP-1865)
  *
- * `register-widget.ts` hand-rolls the MCP Apps `_meta.ui` payloads the server
- * emits for the MCP-App host profile (tool `_meta.ui` + resource `_meta.ui`).
+ * The widget metadata builders hand-roll the MCP Apps `_meta.ui` payloads the
+ * server emits for the MCP-App host profile (tool and resource `_meta.ui`).
  * These bytes go on the wire to hosts that decode them against the
  * `@modelcontextprotocol/ext-apps` contract, so the builders must stay in
  * lock-step with that SDK's `McpUiToolMeta` / `McpUiResourceMeta` shapes and
@@ -22,16 +22,14 @@ import {
 	MCP_CLIENT_CAPABILITIES_META_KEY,
 	MCP_TASKS_EXTENSION,
 } from "@tedix/mcp-shared/protocol";
+import { MCP_RESULT_CACHE_HINT_META_KEY } from "@tedix/mcp-shared/transport-post";
 import { describe, expect, it } from "vite-plus/test";
 import type { ServerContext } from "../server-context";
 import type { OpenAiWidgetCSP } from "../types";
-import {
-	buildMcpAppResourceMeta,
-	buildResourceUris,
-	buildToolMeta,
-	registerWidgetTool,
-} from "./register-widget";
+import { registerWidgetTool } from "./register-widget";
 import { jsonSchemaToInputSchema, jsonSchemaToOutputSchema } from "./schema";
+import { buildMcpAppResourceMeta, buildResourceUris } from "./widget-resource";
+import { buildToolMeta } from "./widget-tool-meta";
 
 // =============================================================================
 // SAMPLE FIXTURES
@@ -93,7 +91,6 @@ describe("register-widget MCP Apps ui/ dialect parity", () => {
 		const uris = buildResourceUris(
 			"demo",
 			sampleTool.widgetRoute ?? "/search-listings",
-			"deadbeef",
 		);
 		const meta = buildToolMeta(sampleTool, uris);
 
@@ -151,12 +148,12 @@ describe("registerWidgetTool over MCP", () => {
 			} as unknown as ServerContext,
 			tool,
 			widgetRoute: "/search-listings",
-			widgetVersion: "deadbeef",
 			appContext: {
 				id: "app-1",
 				slug: "demo",
+				name: "Demo",
 				defaultWidgetDomain: WIDGET_DOMAIN,
-			} as never,
+			},
 			inputSchema: jsonSchemaToInputSchema(tool.inputSchema, {
 				toolId: tool.toolId,
 				lenient: false,
@@ -168,7 +165,8 @@ describe("registerWidgetTool over MCP", () => {
 			}),
 			handler: async () => result as never,
 			buildCsp: async () => sampleCsp,
-			fetchHtml: async () => "<html></html>",
+			fetchHtml: async (_route, _description, hostType) =>
+				`<html>${hostType}</html>`,
 		});
 		const [client, serverTransport] = InMemoryTransport.createLinkedPair();
 		const responses = new Map<number, Record<string, unknown>>();
@@ -239,6 +237,37 @@ describe("registerWidgetTool over MCP", () => {
 					},
 				},
 			]);
+		},
+	);
+
+	it.each([
+		{
+			profile: "apps-sdk",
+			mimeType: "text/html+skybridge",
+			metadata: { "openai/widgetCSP": sampleCsp },
+		},
+		{
+			profile: "mcp-app",
+			mimeType: "text/html;profile=mcp-app",
+			metadata: { ui: { csp: { connectDomains: sampleCsp.connect_domains } } },
+		},
+	])(
+		"serves the $profile resource with its own HTML and metadata",
+		async ({ profile, mimeType, metadata }) => {
+			const request = await connectWidgetTool(sampleTool, {}, false);
+			const uri = `ui://widgets/${profile}/demo/search-listings.html`;
+			const response = await request(2, "resources/read", { uri });
+			expect(response.result).toMatchObject({
+				contents: [
+					{ uri, mimeType, text: `<html>${profile}</html>`, _meta: metadata },
+				],
+				_meta: {
+					[MCP_RESULT_CACHE_HINT_META_KEY]: {
+						ttlMs: 3_600_000,
+						cacheScope: "public",
+					},
+				},
+			});
 		},
 	);
 

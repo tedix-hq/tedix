@@ -39,7 +39,7 @@ import { personalDataRedactionEnabled } from "./personal-data-redaction";
 import type { AppTool, ServerContext } from "./server-context";
 import type { OpenAiWidgetMeta } from "./types";
 import { normalizeOpenApiExternalArgs } from "./utils/openapi-args";
-import { getWidgetVersion } from "./utils/register-widget";
+import { getWidgetVersion } from "./utils/widget-resource";
 import { resolveToolWidgetRoute } from "./utils/render-widget";
 import { ToolOutputSchemaMismatchError } from "./utils/schema";
 import { buildWidgetUiMeta } from "./tool-execution-preflight";

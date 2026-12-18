@@ -32,10 +32,9 @@ cannot be resolved is skipped.
 - `config.mcpAppPermissions` lists the closed permission buckets (`camera`,
   `microphone`, `geolocation`, `clipboardWrite`). Tedix OS delegates only those
   through Permission Policy; browser prompts still decide.
-- `register-widget.ts` builds `_meta.ui` by hand so the Worker never loads the
-  ext-apps SDK at runtime; `register-widget.test.ts` pins it to
-  `@modelcontextprotocol/ext-apps` with a `satisfies` check and a schema
-  round-trip.
+- `widget-tool-meta.ts` and `widget-resource.ts` build `_meta.ui` by hand so the
+  Worker never loads the ext-apps SDK at runtime. `register-widget.test.ts`
+  checks the metadata against `@modelcontextprotocol/ext-apps` schemas.
 
 CSP merges core runtime origins (`MCP_UI_URL`, `MCP_URL`, `API_URL`),
 `mcpConfig.widgetCSP`, and per-tool `app_tool_csp_domains`, and is emitted as

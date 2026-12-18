@@ -100,7 +100,7 @@ export function getToolLayoutId(tool: AppTool): string {
 
 /**
  * The MCP Apps resource identifier the host bridge reads via resources/read
- * (apps/mcp/src/mcp/utils/register-widget.ts buildResourceUris).
+ * (apps/mcp/src/mcp/utils/widget-resource.ts buildResourceUris).
  */
 export function widgetResourceUri(appSlug: string, tool: AppTool): string {
 	return `ui://widgets/mcp-app/${appSlug}/r/${getToolLayoutId(tool)}.html`;

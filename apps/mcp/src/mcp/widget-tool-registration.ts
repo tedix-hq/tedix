@@ -24,7 +24,6 @@ import {
 	normalizeOpenApiExternalArgs,
 } from "./utils/openapi-args";
 import {
-	getWidgetVersion,
 	registerWidgetTool,
 	type WidgetAppContext,
 } from "./utils/register-widget";
@@ -94,8 +93,6 @@ export async function registerDynamicTool(
 		agent.loadedTools.set(tool.toolId, tool);
 		return;
 	}
-	const widgetVersion = getWidgetVersion(agent.env);
-
 	// Prompt tools are handled separately by registerAppPrompts
 	if (tool.toolTypeId === "prompt") return;
 
@@ -177,7 +174,6 @@ export async function registerDynamicTool(
 		serverCtx: agent,
 		tool: widgetTool,
 		widgetRoute,
-		widgetVersion,
 		appContext,
 		annotations,
 		inputSchema,
