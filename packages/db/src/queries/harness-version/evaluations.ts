@@ -29,49 +29,6 @@ function sameJson(left: unknown, right: unknown): boolean {
 	return stableStringify(left ?? null) === stableStringify(right ?? null);
 }
 
-/**
- * Roll an ordered (newest-first) list of eval results for ONE harness version
- * into the `HarnessEvalSummary` shape the promotion gate reads. Pure — exported
- * so it can be unit-tested without D1. Lanes with a null/empty `lane` collapse
- * to `DEFAULT_EVAL_LANE`. `latestPassByLane` reflects the most recent eval per
- * lane (input MUST be sorted newest-first).
- */
-export function summarizeEvalResults(
-	harnessVersionId: string,
-	resultsNewestFirst: readonly Pick<
-		HarnessEvalResultRow,
-		"passed" | "lane" | "score" | "createdAt"
-	>[],
-): HarnessEvalSummary {
-	let passedCount = 0;
-	let failedCount = 0;
-	const lanes: string[] = [];
-	const latestPassByLane: Record<string, boolean> = {};
-
-	for (const r of resultsNewestFirst) {
-		if (r.passed) passedCount++;
-		else failedCount++;
-		const lane = r.lane && r.lane.length > 0 ? r.lane : DEFAULT_EVAL_LANE;
-		if (!(lane in latestPassByLane)) {
-			// First time we see a lane (newest-first) is its latest eval.
-			latestPassByLane[lane] = r.passed;
-			lanes.push(lane);
-		}
-	}
-
-	const latest = resultsNewestFirst[0];
-	return {
-		harnessVersionId,
-		total: resultsNewestFirst.length,
-		passedCount,
-		failedCount,
-		latestScore: latest ? latest.score : null,
-		latestCreatedAt: latest ? latest.createdAt : null,
-		lanes,
-		latestPassByLane,
-	};
-}
-
 export interface ListEvalResultsOptions {
 	organizationId: string;
 	resultId?: string;
@@ -186,27 +143,85 @@ export async function publishEvalResultArchive(
 	return matches.length === 1;
 }
 
-/**
- * Aggregate the full eval ledger for one harness version into a
- * `HarnessEvalSummary` (the shape `evalGateForCertification` reads). Pulls all
- * results for the version newest-first, then folds via `summarizeEvalResults`.
- */
+/** Read the counts and latest results in one snapshot, returning at most one row per lane. */
 export async function getEvalSummaryForVersion(
 	db: DbQueryClient,
 	harnessVersionId: string,
 ): Promise<HarnessEvalSummary> {
 	const table = coreTable(db, harnessEvalResults);
-	const rows = await db
+	const version = eq(table.harnessVersionId, harnessVersionId);
+	const lane = sql<string>`coalesce(nullif(${table.lane}, ''), ${DEFAULT_EVAL_LANE})`;
+	const counts = db
 		.select({
-			passed: table.passed,
-			lane: table.lane,
+			total: sql`count(*)`.mapWith(Number).as("eval_total"),
+			passedCount:
+				sql`coalesce(sum(case when ${table.passed} then 1 else 0 end), 0)`
+					.mapWith(Number)
+					.as("eval_passed_count"),
+		})
+		.from(table)
+		.where(version)
+		.as("eval_counts");
+	// Use the same tie-breaker for the overall latest result and each lane.
+	const latest = db
+		.select({
 			score: table.score,
 			createdAt: table.createdAt,
 		})
 		.from(table)
-		.where(eq(table.harnessVersionId, harnessVersionId))
-		.orderBy(desc(table.createdAt));
-	return summarizeEvalResults(harnessVersionId, rows);
+		.where(version)
+		.orderBy(desc(table.createdAt), table.id)
+		.limit(1)
+		.as("latest_eval");
+	const rankedLanes = db
+		.select({
+			lane: lane.as("eval_lane"),
+			passed: table.passed,
+			createdAt: table.createdAt,
+			id: table.id,
+			rank: sql<number>`row_number() over (partition by ${lane} order by ${table.createdAt} desc, ${table.id})`.as(
+				"lane_rank",
+			),
+		})
+		.from(table)
+		.where(version)
+		.as("ranked_eval_lanes");
+
+	const rows = await db
+		.select({
+			total: counts.total,
+			passedCount: counts.passedCount,
+			latestScore: latest.score,
+			latestCreatedAt: latest.createdAt,
+			lane: rankedLanes.lane,
+			passed: rankedLanes.passed,
+		})
+		.from(counts)
+		.leftJoin(latest, sql`true`)
+		.leftJoin(rankedLanes, eq(rankedLanes.rank, 1))
+		.orderBy(desc(rankedLanes.createdAt), rankedLanes.id);
+
+	const lanes: string[] = [];
+	const latestPassByLane: Record<string, boolean> = {};
+	for (const { lane, passed } of rows) {
+		if (lane !== null && passed !== null && !(lane in latestPassByLane)) {
+			lanes.push(lane);
+			latestPassByLane[lane] = passed;
+		}
+	}
+	const [summary] = rows;
+	const total = summary?.total ?? 0;
+	const passedCount = summary?.passedCount ?? 0;
+	return {
+		harnessVersionId,
+		total,
+		passedCount,
+		failedCount: total - passedCount,
+		latestScore: summary?.latestScore ?? null,
+		latestCreatedAt: summary?.latestCreatedAt ?? null,
+		lanes,
+		latestPassByLane,
+	};
 }
 
 /**

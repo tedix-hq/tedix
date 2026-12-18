@@ -1,11 +1,3 @@
-/**
- * Unit tests for the pure mappers/folders in the harness eval ledger query
- * layer. These exercise the row→contract mapping and the eval-summary fold
- * (`summarizeEvalResults`) without a live D1 — the DB-backed query functions
- * (`recordEvalResult` / `listEvalResults` / `getEvalSummaryForVersion`) are thin
- * Drizzle wrappers around these folds plus a single ordered select.
- */
-
 import {
 	type HarnessEvalRunReport,
 	summarizeHarnessEvalTrials,
@@ -37,10 +29,10 @@ import {
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import {
+	getEvalSummaryForVersion,
 	recordEvalResult,
 	recordEvalRun,
 	recordSubjectEvalRun,
-	summarizeEvalResults,
 } from "./harness-version/evaluations";
 import { kernelHarnessSubjectId } from "./harness-version/subjects";
 import {
@@ -425,11 +417,11 @@ describe("harness subject versions", () => {
 	});
 });
 
-describe("summarizeEvalResults", () => {
-	it("returns an empty summary when there are no results", () => {
-		const s = summarizeEvalResults("hv_01", []);
-		expect(s).toEqual({
-			harnessVersionId: "hv_01",
+describe("getEvalSummaryForVersion", () => {
+	it("returns an empty summary when there are no results", async () => {
+		const { db } = ownershipFixture();
+		expect(await getEvalSummaryForVersion(db, "hv-1")).toEqual({
+			harnessVersionId: "hv-1",
 			total: 0,
 			passedCount: 0,
 			failedCount: 0,
@@ -440,36 +432,30 @@ describe("summarizeEvalResults", () => {
 		});
 	});
 
-	it("counts pass/fail and surfaces the latest (first) score", () => {
-		const s = summarizeEvalResults("hv_01", [
-			evalResult({ id: "a", passed: true, score: 0.95 }),
-			evalResult({ id: "b", passed: false, score: 0.2 }),
-			evalResult({ id: "c", passed: true, score: 0.8 }),
-		]);
-		expect(s.total).toBe(3);
-		expect(s.passedCount).toBe(2);
-		expect(s.failedCount).toBe(1);
-		expect(s.latestScore).toBe(0.95);
-		expect(s.latestCreatedAt).toBe("2026-05-31T00:00:00.000Z");
-	});
-
-	it("takes the LATEST eval per lane (input newest-first)", () => {
-		// validation: newest is a failure; canary: newest is a pass.
-		const s = summarizeEvalResults("hv_01", [
-			evalResult({ id: "v2", lane: "validation", passed: false }),
-			evalResult({ id: "c2", lane: "canary", passed: true }),
-			evalResult({ id: "v1", lane: "validation", passed: true }),
-		]);
-		expect(s.lanes).toEqual(["validation", "canary"]);
-		expect(s.latestPassByLane).toEqual({ validation: false, canary: true });
-	});
-
-	it("collapses a null/empty lane to DEFAULT_EVAL_LANE", () => {
-		const s = summarizeEvalResults("hv_01", [
-			evalResult({ id: "n1", lane: null, passed: true }),
-		]);
-		expect(s.lanes).toEqual([DEFAULT_EVAL_LANE]);
-		expect(s.latestPassByLane).toEqual({ [DEFAULT_EVAL_LANE]: true });
+	it("counts all results for the version and takes the latest result per normalized lane", async () => {
+		const { db, sqlite } = ownershipFixture();
+		sqlite.exec(`
+			INSERT INTO harness_eval_results
+				(id, harness_version_id, tedi_id, org_id, lane, passed, score, created_at)
+			VALUES
+				('validation-old', 'hv-1', 'tedi-1', 'org-1', 'validation', 1, 0.8, '2026-09-22T00:00:00.000Z'),
+				('empty', 'hv-1', 'tedi-1', 'org-1', '', 0, 0.3, '2026-09-23T00:00:00.000Z'),
+				('explicit', 'hv-1', 'tedi-1', 'org-1', 'default', 0, 0.4, '2026-09-24T00:00:00.000Z'),
+				('null', 'hv-1', 'tedi-1', 'org-1', NULL, 1, 0.9, '2026-09-25T00:00:00.000Z'),
+				('validation-tied', 'hv-1', 'tedi-1', 'org-1', 'validation', 1, 1.0, '2026-09-26T00:00:00.000Z'),
+				('validation-latest', 'hv-1', 'tedi-1', 'org-1', 'validation', 0, 0.2, '2026-09-26T00:00:00.000Z'),
+				('foreign', 'hv-2', 'tedi-2', 'org-2', 'canary', 1, 1.0, '2026-09-27T00:00:00.000Z');
+		`);
+		expect(await getEvalSummaryForVersion(db, "hv-1")).toEqual({
+			harnessVersionId: "hv-1",
+			total: 6,
+			passedCount: 3,
+			failedCount: 3,
+			latestScore: 0.2,
+			latestCreatedAt: "2026-09-26T00:00:00.000Z",
+			lanes: ["validation", DEFAULT_EVAL_LANE],
+			latestPassByLane: { validation: false, [DEFAULT_EVAL_LANE]: true },
+		});
 	});
 });
 
