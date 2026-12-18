@@ -68,4 +68,25 @@ describe("bounded people recall", () => {
 			f.sqlite.close();
 		}
 	});
+	it("returns each matching candidate even when another has 200 person mentions", async () => {
+		const f = fixture();
+		try {
+			f.fact("a-many", "org-1", "2026-10-25T00:00:00Z");
+			for (let i = 0; i < 200; i++) {
+				f.mention(`many-${i}`, "org-1", "a-many", "person");
+			}
+			f.fact("z-one", "org-1", "2026-10-24T00:00:00Z");
+			f.mention("one", "org-1", "z-one", "person");
+			expect(
+				(
+					await listRecentPeopleFacts(f.db, {
+						organizationId: "org-1",
+						since: "2026-10-18T00:00:00Z",
+					})
+				).map((fact) => fact.id),
+			).toEqual(["a-many", "z-one"]);
+		} finally {
+			f.sqlite.close();
+		}
+	});
 });

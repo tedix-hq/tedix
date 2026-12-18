@@ -180,7 +180,7 @@ export async function listRecentPeopleFacts(
 		.limit(50);
 	if (!candidates.length) return [];
 	const mentions = await db
-		.select({ factId: memoryEntityMentions.sourceFactId })
+		.selectDistinct({ factId: memoryEntityMentions.sourceFactId })
 		.from(memoryEntityMentions)
 		.where(
 			and(
@@ -193,8 +193,7 @@ export async function listRecentPeopleFacts(
 					candidates.map((fact) => fact.id),
 				),
 			),
-		)
-		.limit(200);
+		);
 	const ids = new Set(mentions.map((mention) => mention.factId));
 	return candidates.filter((fact) => ids.has(fact.id));
 }
