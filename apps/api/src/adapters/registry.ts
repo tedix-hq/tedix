@@ -15,29 +15,11 @@
  * @module @tedix/api/adapters/registry
  */
 
-import {
-	getRequiredBindings,
-	setByPath,
-	validateBindings,
-} from "@tedix/api-contract/schemas/adapter-bindings";
-import type { AdapterType } from "@tedix/api-contract/schemas/adapter-bindings";
 import type { DbClient } from "@tedix/db/client";
-import { getAppById } from "@tedix/db/queries/app-records";
 import { getEnabledAdapters } from "@tedix/db/queries/adapters";
-import {
-	fetchAppSecretsForHydration,
-	fetchOrgSecretsForHydration,
-	getBindingsBatch,
-	getUniqueSecretIds,
-} from "@tedix/db/queries/app-adapter-secret-bindings";
 import type { AppAdapter } from "@tedix/db/schema/adapters";
-import type { AppAdapterSecretBinding } from "@tedix/db/schema/app-adapter-secret-bindings";
-import type { LayoutItemSchemaType as LayoutItem } from "@tedix/api-contract/schemas/layout";
-import {
-	decryptAppSecret,
-	decryptSecret,
-} from "@tedix/db/utils/secrets-encryption";
 
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type {
 	AdapterContext,
 	AdapterResult,
@@ -45,67 +27,19 @@ import type {
 	SearchOptions,
 } from "./base";
 import { CustomAdapter } from "./custom";
+import { InternalAdapter } from "./internal";
 import { KlarnaAdapter } from "./klarna";
 import { McpAdapter } from "./mcp";
+import {
+	aggregateResults,
+	compareAdapterPriority,
+	createTimeoutContext,
+	filterAdapters,
+	type AggregatedResult,
+	type RegistrySearchOptions,
+} from "./registry-search";
+import { hydrateAdapterSecrets } from "./registry-secret-hydration";
 import { ShopifyAdapter } from "./shopify";
-import { InternalAdapter } from "./internal";
-import { safeExceptionTopology } from "../lib/safe-log-metadata";
-
-type SecretHydrationFailureStage =
-	| "fetch_bindings"
-	| "batch_fetch_secrets"
-	| "decrypt_app_secret"
-	| "decrypt_org_secret";
-
-function logSecretHydrationFailure(
-	stage: SecretHydrationFailureStage,
-	error: unknown,
-): void {
-	console.error({
-		component: "api.adapter-registry",
-		event: "adapter_secret_hydration_failed",
-		stage,
-		exception: safeExceptionTopology(error),
-	});
-}
-
-// =============================================================================
-// REGISTRY TYPES
-// =============================================================================
-
-/**
- * Aggregated search result from multiple adapters
- */
-export interface AggregatedResult {
-	/** Whether any adapter succeeded */
-	success: boolean;
-	/** Merged and deduplicated items from all adapters */
-	items: LayoutItem[];
-	/** Total results across all adapters */
-	totalResults: number;
-	/** Results per adapter (for debugging/analytics) */
-	adapterResults: AdapterResult[];
-	/** Errors from failed adapters */
-	errors: Array<{ adapter: string; error: string }>;
-	/** Total response time in milliseconds */
-	responseTimeMs: number;
-}
-
-/**
- * Options for registry search methods
- */
-export interface RegistrySearchOptions extends SearchOptions {
-	/** Only use adapters of specific types */
-	adapterTypes?: string[];
-	/** Skip specific adapters by ID */
-	excludeAdapters?: string[];
-	/** Filter to specific adapter IDs */
-	includeAdapters?: string[];
-	/** Stop after first successful result (for fallback chains) */
-	stopOnSuccess?: boolean;
-	/** Timeout for entire search operation in ms */
-	timeout?: number;
-}
 
 // =============================================================================
 // ADAPTER FACTORY
@@ -185,7 +119,9 @@ export class AdapterRegistry {
 		const adapterConfigs = await getEnabledAdapters(this.db, appId);
 
 		// Hydrate adapter configs with decrypted secrets
-		const hydratedConfigs = await this.hydrateAdapterSecrets(
+		const hydratedConfigs = await hydrateAdapterSecrets(
+			this.db,
+			this.env,
 			adapterConfigs,
 			appId,
 		);
@@ -263,7 +199,7 @@ export class AdapterRegistry {
 		}
 
 		// Filter adapters based on options
-		const adaptersToSearch = this.filterAdapters(options);
+		const adaptersToSearch = filterAdapters(this.adapters.values(), options);
 
 		if (adaptersToSearch.length === 0) {
 			return {
@@ -277,7 +213,7 @@ export class AdapterRegistry {
 		}
 
 		const timeoutContext = options.timeout
-			? this.createTimeoutContext(ctx, options.timeout)
+			? createTimeoutContext(ctx, options.timeout)
 			: undefined;
 		const searchCtx = timeoutContext?.context ?? ctx;
 
@@ -296,7 +232,7 @@ export class AdapterRegistry {
 			});
 
 			const results = await Promise.all(searchPromises);
-			return this.aggregateResults(results, startTime);
+			return aggregateResults(results, startTime);
 		} finally {
 			timeoutContext?.dispose();
 		}
@@ -430,9 +366,7 @@ export class AdapterRegistry {
 	 * Get all adapters sorted by priority (descending)
 	 */
 	getAdaptersSortedByPriority(): BaseAdapter[] {
-		return Array.from(this.adapters.values()).sort(
-			(a, b) => b.priority - a.priority,
-		);
+		return Array.from(this.adapters.values()).sort(compareAdapterPriority);
 	}
 
 	/**
@@ -482,364 +416,5 @@ export class AdapterRegistry {
 				}
 			}),
 		);
-	}
-
-	// =========================================================================
-	// PRIVATE HELPERS
-	// =========================================================================
-
-	/**
-	 * Hydrate adapter configs with decrypted secrets from explicit bindings
-	 *
-	 * NEW APPROACH (explicit bindings):
-	 * 1. Fetch all bindings for all adapters (1 query)
-	 * 2. Collect unique secret IDs by scope (app vs org)
-	 * 3. Batch fetch and decrypt secrets (2 queries: app + org)
-	 * 4. Inject decrypted values into configs via dot notation paths
-	 * 5. Validate required bindings and mark adapters unhealthy if missing
-	 *
-	 * PERFORMANCE:
-	 * - Old: N queries (1 per secret per adapter)
-	 * - New: 3-4 queries total (bindings + app secrets + org secrets + app lookup)
-	 */
-	private async hydrateAdapterSecrets(
-		adapters: AppAdapter[],
-		appId: string,
-	): Promise<AppAdapter[]> {
-		const masterKey = this.env.SECRETS_MASTER_KEY;
-
-		// No master key = skip hydration (secrets unavailable)
-		if (!masterKey) {
-			console.warn(
-				"[AdapterRegistry] SECRETS_MASTER_KEY not available, skipping secret hydration",
-			);
-			return adapters;
-		}
-
-		if (adapters.length === 0) {
-			return adapters;
-		}
-
-		// STEP 1: Fetch all bindings for all adapters (1 query)
-		const adapterIds = adapters.map((a) => a.id);
-		let bindingsMap: Map<string, AppAdapterSecretBinding[]>;
-
-		try {
-			bindingsMap = await getBindingsBatch(this.db, appId, adapterIds);
-		} catch (error) {
-			logSecretHydrationFailure("fetch_bindings", error);
-			// Continue with empty map - adapters will use configs as-is
-			return adapters;
-		}
-
-		// STEP 2: Collect unique secret IDs by scope
-		const { appSecretIds, orgSecretIds } = getUniqueSecretIds(bindingsMap);
-
-		// STEP 3: Batch fetch and decrypt secrets
-		const appSecretsMap = new Map<string, string>();
-		const orgSecretsMap = new Map<string, string>();
-
-		try {
-			// Fetch app secrets
-			if (appSecretIds.length > 0) {
-				const appSecretsDecrypted = await this.batchDecryptAppSecrets(
-					appId,
-					appSecretIds,
-					masterKey,
-				);
-				for (const [id, value] of appSecretsDecrypted) {
-					appSecretsMap.set(id, value);
-				}
-			}
-
-			// Fetch org secrets (need orgId from app record)
-			if (orgSecretIds.length > 0) {
-				const app = await getAppById(this.db, appId);
-				if (app?.organizationId) {
-					const orgSecretsDecrypted = await this.batchDecryptOrgSecrets(
-						app.organizationId,
-						orgSecretIds,
-						masterKey,
-					);
-					for (const [id, value] of orgSecretsDecrypted) {
-						orgSecretsMap.set(id, value);
-					}
-				}
-			}
-		} catch (error) {
-			logSecretHydrationFailure("batch_fetch_secrets", error);
-			// Continue with empty maps - individual adapters will handle missing secrets
-		}
-
-		// STEP 4: Inject decrypted values into adapter configs
-		const hydratedAdapters = adapters.map((adapter) => {
-			const bindings = bindingsMap.get(adapter.id) || [];
-
-			if (bindings.length === 0) {
-				// No bindings = check if adapter requires any via ADAPTER_TYPE_SPECS
-				const requiredBindings = getRequiredBindings(
-					adapter.adapterType as AdapterType,
-				);
-				if (requiredBindings.length > 0) {
-					// Adapter has required bindings but none configured
-					return {
-						...adapter,
-						config: {
-							...adapter.config,
-							_healthStatus: "unhealthy",
-							_healthReason: `Missing required bindings: ${requiredBindings.map((b) => b.configKey).join(", ")}`,
-						},
-					};
-				}
-				// No required bindings, return as-is
-				return adapter;
-			}
-
-			// Clone config for mutation
-			const config = { ...adapter.config } as Record<string, unknown>;
-			const hydratedBindings: Record<string, string | undefined> = {};
-			const missingRequired: string[] = [];
-
-			// Apply each binding
-			for (const binding of bindings) {
-				// Get decrypted secret from appropriate map
-				const secretValue =
-					binding.secretScope === "app"
-						? appSecretsMap.get(binding.secretId)
-						: orgSecretsMap.get(binding.secretId);
-
-				if (secretValue !== undefined) {
-					// Inject into config using dot notation
-					setByPath(config, binding.configPath, secretValue);
-					hydratedBindings[binding.configPath] = secretValue;
-
-					if (this.env.ENVIRONMENT === "development") {
-						console.log(
-							`[AdapterRegistry] Hydrated binding → ${adapter.adapterType}.${binding.configPath}`,
-						);
-					}
-				} else {
-					// Check if this configPath is required
-					const requiredBindings = getRequiredBindings(
-						adapter.adapterType as AdapterType,
-					);
-					const isRequired = requiredBindings.some(
-						(b) => b.configKey === binding.configPath,
-					);
-					if (isRequired) {
-						missingRequired.push(binding.configPath);
-						console.warn(
-							`[AdapterRegistry] Required secret missing for binding: ${binding.configPath} (adapter ${adapter.id})`,
-						);
-					}
-				}
-			}
-
-			// Validate using ADAPTER_TYPE_SPECS
-			const validationResult = validateBindings(
-				adapter.adapterType as AdapterType,
-				hydratedBindings,
-				{ includeWarnings: this.env.ENVIRONMENT === "development" },
-			);
-
-			if (validationResult.warnings.length > 0) {
-				console.warn(
-					`[AdapterRegistry] Adapter ${adapter.id} warnings:`,
-					validationResult.warnings,
-				);
-			}
-
-			// Mark adapter unhealthy if required secrets missing
-			if (missingRequired.length > 0 || !validationResult.valid) {
-				const allMissing = [
-					...missingRequired,
-					...validationResult.missing,
-				].filter((v, i, a) => a.indexOf(v) === i); // deduplicate
-
-				return {
-					...adapter,
-					config: {
-						...config,
-						_healthStatus: "unhealthy",
-						_healthReason: `Missing required bindings: ${allMissing.join(", ")}`,
-					},
-				};
-			}
-
-			return {
-				...adapter,
-				config,
-			};
-		});
-
-		return hydratedAdapters;
-	}
-
-	/**
-	 * Batch decrypt app secrets by ID
-	 * Returns map: secretId → decrypted value
-	 */
-	private async batchDecryptAppSecrets(
-		appId: string,
-		secretIds: string[],
-		masterKey: string,
-	): Promise<Map<string, string>> {
-		const secrets = await fetchAppSecretsForHydration(
-			this.db,
-			appId,
-			secretIds,
-		);
-
-		const decryptedMap = new Map<string, string>();
-
-		await Promise.all(
-			secrets.map(async (secret) => {
-				try {
-					const decrypted = await decryptAppSecret(
-						masterKey,
-						appId,
-						secret.encryptedValue,
-					);
-					decryptedMap.set(secret.id, decrypted);
-				} catch (error) {
-					logSecretHydrationFailure("decrypt_app_secret", error);
-				}
-			}),
-		);
-
-		return decryptedMap;
-	}
-
-	/**
-	 * Batch decrypt org secrets by ID
-	 * Returns map: secretId → decrypted value
-	 */
-	private async batchDecryptOrgSecrets(
-		orgId: string,
-		secretIds: string[],
-		masterKey: string,
-	): Promise<Map<string, string>> {
-		const secrets = await fetchOrgSecretsForHydration(
-			this.db,
-			orgId,
-			secretIds,
-		);
-
-		const decryptedMap = new Map<string, string>();
-
-		await Promise.all(
-			secrets.map(async (secret) => {
-				try {
-					const decrypted = await decryptSecret(
-						masterKey,
-						orgId,
-						secret.encryptedValue,
-					);
-					decryptedMap.set(secret.id, decrypted);
-				} catch (error) {
-					logSecretHydrationFailure("decrypt_org_secret", error);
-				}
-			}),
-		);
-
-		return decryptedMap;
-	}
-
-	/**
-	 * Filter adapters based on search options
-	 */
-	private filterAdapters(options: RegistrySearchOptions): BaseAdapter[] {
-		let adapters = Array.from(this.adapters.values());
-
-		// Filter by adapter types
-		if (options.adapterTypes && options.adapterTypes.length > 0) {
-			adapters = adapters.filter((a) =>
-				options.adapterTypes!.includes(a.adapterType),
-			);
-		}
-
-		// Filter to specific adapter IDs
-		if (options.includeAdapters && options.includeAdapters.length > 0) {
-			adapters = adapters.filter((a) =>
-				options.includeAdapters!.includes(a.id),
-			);
-		}
-
-		// Exclude specific adapters
-		if (options.excludeAdapters && options.excludeAdapters.length > 0) {
-			adapters = adapters.filter(
-				(a) => !options.excludeAdapters!.includes(a.id),
-			);
-		}
-
-		// Sort by priority
-		return adapters.sort((a, b) => b.priority - a.priority);
-	}
-
-	/**
-	 * Create a context with timeout signal
-	 */
-	private createTimeoutContext(
-		ctx: AdapterContext,
-		timeout: number,
-	): { context: AdapterContext; dispose: () => void } {
-		const controller = new AbortController();
-		const { signal } = ctx;
-		const abort = () => controller.abort();
-		const timer = setTimeout(abort, timeout);
-
-		if (signal?.aborted) {
-			abort();
-		} else {
-			signal?.addEventListener("abort", abort, { once: true });
-		}
-
-		return {
-			context: { ...ctx, signal: controller.signal },
-			dispose: () => {
-				clearTimeout(timer);
-				signal?.removeEventListener("abort", abort);
-			},
-		};
-	}
-
-	/**
-	 * Aggregate results from multiple adapters
-	 */
-	private aggregateResults(
-		results: AdapterResult[],
-		startTime: number,
-	): AggregatedResult {
-		const errors: Array<{ adapter: string; error: string }> = [];
-		const allItems: LayoutItem[] = [];
-		let totalResults = 0;
-
-		for (const result of results) {
-			if (result.success) {
-				allItems.push(...result.items);
-				totalResults += result.totalResults ?? result.items.length;
-			} else if (result.error) {
-				errors.push({ adapter: result.source, error: result.error });
-			}
-		}
-
-		// Deduplicate by ID (keep first occurrence, which is from highest priority adapter)
-		const seenIds = new Set<string>();
-		const deduplicatedItems = allItems.filter((item) => {
-			if (seenIds.has(item.id)) {
-				return false;
-			}
-			seenIds.add(item.id);
-			return true;
-		});
-
-		return {
-			success: deduplicatedItems.length > 0 || errors.length === 0,
-			items: deduplicatedItems,
-			totalResults,
-			adapterResults: results,
-			errors,
-			responseTimeMs: Date.now() - startTime,
-		};
 	}
 }

@@ -1,3 +1,4 @@
+import type { AppAdapter } from "@tedix/db/schema/adapters";
 import {
 	afterEach,
 	beforeEach,
@@ -8,6 +9,7 @@ import {
 } from "vite-plus/test";
 
 const mocks = vi.hoisted(() => ({
+	getAppById: vi.fn(),
 	getEnabledAdapters: vi.fn(),
 	getBindingsBatch: vi.fn(),
 	getUniqueSecretIds: vi.fn(),
@@ -17,6 +19,10 @@ const mocks = vi.hoisted(() => ({
 	decryptSecret: vi.fn(),
 }));
 
+vi.mock("@tedix/db/queries/app-records", async (importOriginal) => ({
+	...(await importOriginal<Record<string, unknown>>()),
+	getAppById: mocks.getAppById,
+}));
 vi.mock("@tedix/db/queries/adapters", async (importOriginal) => ({
 	...(await importOriginal<Record<string, unknown>>()),
 	getEnabledAdapters: mocks.getEnabledAdapters,
@@ -39,6 +45,7 @@ vi.mock("@tedix/db/utils/secrets-encryption", async (importOriginal) => ({
 
 import { InternalAdapter } from "./internal";
 import { AdapterRegistry } from "./registry";
+import { hydrateAdapterSecrets } from "./registry-secret-hydration";
 
 const PRIVATE_ID = "private-secret-id";
 const PRIVATE_TEXT = "private-secret-value";
@@ -121,40 +128,47 @@ describe("AdapterRegistry secret hydration diagnostics", () => {
 	] as const)(
 		"continues after %s secret decryption fails without logging secret data",
 		async (scope, stage) => {
+			const adapter = {
+				id: "shopify-adapter",
+				adapterType: "shopify",
+				config: { storeDomain: "example.myshopify.com" },
+			} as AppAdapter;
 			const secret = { id: PRIVATE_ID, encryptedValue: PRIVATE_TEXT };
+			mocks.getBindingsBatch.mockResolvedValueOnce(
+				new Map([
+					[
+						adapter.id,
+						[
+							{
+								configPath: "storefrontToken",
+								secretScope: scope,
+								secretId: secret.id,
+							},
+						],
+					],
+				]),
+			);
+			mocks.getUniqueSecretIds.mockReturnValueOnce({
+				appSecretIds: scope === "app" ? [secret.id] : [],
+				orgSecretIds: scope === "org" ? [secret.id] : [],
+			});
+			mocks.getAppById.mockResolvedValue({ organizationId: "org-private" });
 			mocks.fetchAppSecretsForHydration.mockResolvedValue([secret]);
 			mocks.fetchOrgSecretsForHydration.mockResolvedValue([secret]);
 			mocks.decryptAppSecret.mockRejectedValue(new Error(PRIVATE_TEXT));
 			mocks.decryptSecret.mockRejectedValue(new Error(PRIVATE_TEXT));
 			const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-			const registry = new AdapterRegistry({} as never, {
-				SECRETS_MASTER_KEY: "test-master-key",
-			}) as unknown as {
-				batchDecryptAppSecrets(
-					appId: string,
-					secretIds: string[],
-					masterKey: string,
-				): Promise<Map<string, string>>;
-				batchDecryptOrgSecrets(
-					orgId: string,
-					secretIds: string[],
-					masterKey: string,
-				): Promise<Map<string, string>>;
-			};
-			const result =
-				scope === "app"
-					? await registry.batchDecryptAppSecrets(
-							"app-private",
-							[PRIVATE_ID],
-							"test-master-key",
-						)
-					: await registry.batchDecryptOrgSecrets(
-							"org-private",
-							[PRIVATE_ID],
-							"test-master-key",
-						);
+			vi.spyOn(console, "warn").mockImplementation(() => {});
 
-			expect(result.size).toBe(0);
+			const [result] = await hydrateAdapterSecrets(
+				{} as never,
+				{ SECRETS_MASTER_KEY: "test-master-key" },
+				[adapter],
+				"app-private",
+			);
+
+			expect(result?.config).toMatchObject({ _healthStatus: "unhealthy" });
+			expect(result?.config).not.toHaveProperty("storefrontToken");
 			expect(logged).toHaveBeenCalledWith({
 				component: "api.adapter-registry",
 				event: "adapter_secret_hydration_failed",
