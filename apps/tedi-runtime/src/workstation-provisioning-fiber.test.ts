@@ -239,13 +239,13 @@ console.warn = quietWarn;
 const { mock } = createRequire(import.meta.url)("bun:test") as {
 	mock: { module(name: string, factory: () => Record<string, unknown>): void };
 };
-const workstationClient = await import("./workstation");
+const workstationLeaseTools = await import("./workstation-lease-tools");
 let leaseStatus: Record<string, unknown> = {
 	status: "provisioning",
 	ready: false,
 };
-mock.module("./workstation", () => ({
-	...workstationClient,
+mock.module("./workstation-lease-tools", () => ({
+	...workstationLeaseTools,
 	async requestWorkstation() {
 		return { ok: true, accepted: true, leaseId: "lease-1" };
 	},

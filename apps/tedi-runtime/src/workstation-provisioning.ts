@@ -14,14 +14,13 @@
  */
 
 import type { FiberRecoveryContext } from "agents";
-import {
-	execWorkstation,
-	reconcileWorkstation,
-	type WorkstationEnv,
-	type WorkstationIdentity,
-	type WorkstationRequestInput,
-	type WorkstationStatusInput,
-} from "./workstation";
+import { reconcileWorkstation, type WorkstationEnv } from "./workstation";
+import { execWorkstation } from "./workstation-execution-tools";
+import type {
+	WorkstationIdentity,
+	WorkstationRequestInput,
+	WorkstationStatusInput,
+} from "./workstation-inputs";
 
 export const WORKSTATION_PROVISION_RECONCILE_INTERVAL_MS = 5_000;
 export const WORKSTATION_PROVISION_RECONCILE_TIMEOUT_MS = 30 * 60_000;

@@ -19,7 +19,7 @@ import type { RuntimeAdmissionDO } from "./runtime-admission-do";
 import type { State } from "./runtime-state";
 import type { WorkflowImageCleanup } from "./workflow-image-cleanup";
 import type { WorkflowDispatchContext } from "./workflow-start-watchdog";
-import type { WorkstationProcessCancelInput } from "./workstation";
+import type { WorkstationProcessCancelInput } from "./workstation-inputs";
 import type { WorkstationTurnContext } from "./workstation-turn-context";
 
 export type WorkflowTerminalPoll = {

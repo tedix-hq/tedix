@@ -28,19 +28,23 @@ import { identityValue, unknownRecord } from "./facet-turn-context";
 import {
 	cancelWorkstationProcess,
 	readWorkstationProcess,
+	startWorkstationProcess,
+	waitWorkstationProcess,
+} from "./workstation-execution-tools";
+import type {
+	WorkstationProcessCancelInput,
+	WorkstationProcessStartInput,
+	WorkstationProcessStatusInput,
+	WorkstationProcessWaitInput,
+	WorkstationReleaseInput,
+	WorkstationRequestInput,
+	WorkstationStatusInput,
+} from "./workstation-inputs";
+import {
 	readWorkstationStatus,
 	releaseWorkstation,
 	requestWorkstation,
-	startWorkstationProcess,
-	waitWorkstationProcess,
-	type WorkstationProcessCancelInput,
-	type WorkstationProcessStartInput,
-	type WorkstationProcessStatusInput,
-	type WorkstationProcessWaitInput,
-	type WorkstationReleaseInput,
-	type WorkstationRequestInput,
-	type WorkstationStatusInput,
-} from "./workstation";
+} from "./workstation-lease-tools";
 import {
 	compactPublicWorkstationJobReadReceipt,
 	sanitizePublicWorkstationJobReceipt,

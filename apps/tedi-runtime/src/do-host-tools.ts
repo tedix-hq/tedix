@@ -20,15 +20,15 @@ import {
 	ScopedComputerWorkspace,
 } from "./computer-workspace-scope";
 import { type RepoCommitRow } from "./repo-commit-store";
-import {
-	type WorkstationProcessCancelInput,
-	type WorkstationProcessStartInput,
-	type WorkstationProcessStatusInput,
-	type WorkstationProcessWaitInput,
-	type WorkstationReleaseInput,
-	type WorkstationRequestInput,
-	type WorkstationStatusInput,
-} from "./workstation";
+import type {
+	WorkstationProcessCancelInput,
+	WorkstationProcessStartInput,
+	WorkstationProcessStatusInput,
+	WorkstationProcessWaitInput,
+	WorkstationReleaseInput,
+	WorkstationRequestInput,
+	WorkstationStatusInput,
+} from "./workstation-inputs";
 import { type WorkstationProvisioningCheckpoint } from "./workstation-provisioning";
 import { type WorkstationTurnContext } from "./workstation-turn-context";
 

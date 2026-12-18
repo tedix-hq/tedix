@@ -1,9 +1,7 @@
 import { strict as assert } from "node:assert";
 import { compactWorkstationStatusReceipt } from "./workstation-status-receipt";
-import {
-	readWorkstationStatus,
-	readWorkstationStatusAdapter,
-} from "./workstation";
+import { readWorkstationStatusAdapter } from "./workstation";
+import { readWorkstationStatus } from "./workstation-lease-tools";
 
 const bootstrap = {
 	environmentReady: false,

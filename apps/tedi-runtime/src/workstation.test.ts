@@ -1,24 +1,28 @@
 import { inboundTraceIdFromHeaders } from "@tedix/mcp-shared/trace-context";
 import { strict as assert } from "node:assert";
 import {
-	cancelWorkstationProcess,
 	cancelWorkstationProcessAdapter,
-	execWorkstation,
 	execWorkstationAdapter,
-	readWorkstationProcess,
 	readWorkstationProcessAdapter,
-	readWorkstationStatus,
 	readWorkstationStatusAdapter,
 	reconcileWorkstation,
-	releaseWorkstation,
 	releaseWorkstationAdapter,
-	requestWorkstation,
 	requestWorkstationAdapter,
-	startWorkstationProcess,
 	startWorkstationProcessAdapter,
 	tediHostForSlug,
 	operateComputerFiles,
 } from "./workstation";
+import {
+	cancelWorkstationProcess,
+	execWorkstation,
+	readWorkstationProcess,
+	startWorkstationProcess,
+} from "./workstation-execution-tools";
+import {
+	readWorkstationStatus,
+	releaseWorkstation,
+	requestWorkstation,
+} from "./workstation-lease-tools";
 
 import {
 	createWorkstationSnapshot,
