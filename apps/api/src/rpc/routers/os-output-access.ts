@@ -60,16 +60,18 @@ async function resolveRunAccessEnvelope(
 	context: BaseContext,
 	input: { organizationId: string; skillRunId: string },
 ): Promise<string | null> {
-	const execution = await getOsGadgetExecutionByRunId(queryDb(context), {
-		organizationId: input.organizationId,
-		runId: input.skillRunId,
-	});
-	const run = await getSkillRun(
-		context.db,
-		input.skillRunId,
-		input.organizationId,
-		context.env.ENVIRONMENT,
-	);
+	const [execution, run] = await Promise.all([
+		getOsGadgetExecutionByRunId(queryDb(context), {
+			organizationId: input.organizationId,
+			runId: input.skillRunId,
+		}),
+		getSkillRun(
+			context.db,
+			input.skillRunId,
+			input.organizationId,
+			context.env.ENVIRONMENT,
+		),
+	]);
 	if (!run && !execution) return null;
 
 	try {
