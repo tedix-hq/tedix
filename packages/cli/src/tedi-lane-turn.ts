@@ -24,6 +24,7 @@ import { AgentRuntime } from "./agent-runtime";
 import { AgentUnavailable } from "./agent-unavailable";
 
 const TURN_DEADLINE_MS = 60 * 60_000;
+const RUNTIME_EVENTS_INTERVAL_MS = 3_000;
 const RUNTIME_EVENTS_CALLABLE =
 	/^[A-Za-z_$][\w$]*\.list_cognitive_runtime_events$/;
 
@@ -81,6 +82,48 @@ export function tediRuntimeEventToStepRecord(
 		};
 	}
 	return null;
+}
+
+export function createRuntimeStepPoller(
+	readPage: (before?: string) => Promise<unknown>,
+	writeStep: (record: Record<string, unknown>) => void,
+	now = () => performance.now(),
+) {
+	const seenEventIds = new Set<string>();
+	let nextPollAt = 0;
+	return async (terminal: boolean) => {
+		const startedAt = now();
+		if (!terminal && startedAt < nextPollAt) return;
+		nextPollAt = startedAt + RUNTIME_EVENTS_INTERVAL_MS;
+		let before: string | undefined;
+		try {
+			do {
+				const page = await readPage(before);
+				if (!isRecord(page) || !Array.isArray(page.events)) return;
+				const ordered = page.events.filter(isRecord).sort((a, b) => {
+					const seqA = typeof a.sequence === "number" ? a.sequence : 0;
+					const seqB = typeof b.sequence === "number" ? b.sequence : 0;
+					if (seqA !== seqB) return seqA - seqB;
+					const timeA = typeof a.createdAt === "string" ? a.createdAt : "";
+					const timeB = typeof b.createdAt === "string" ? b.createdAt : "";
+					return timeA.localeCompare(timeB);
+				});
+				for (const item of ordered) {
+					if (typeof item.id !== "string" || seenEventIds.has(item.id))
+						continue;
+					const record = tediRuntimeEventToStepRecord(item);
+					if (record) writeStep(record);
+					seenEventIds.add(item.id);
+				}
+				const nextBefore = page.nextBefore;
+				if (typeof nextBefore !== "string" || nextBefore === before) return;
+				before = nextBefore;
+				// Only the terminal flush walks older pages to fill gaps between polls.
+			} while (terminal);
+		} catch {
+			/* Step polling is best-effort. */
+		}
+	};
 }
 
 export async function runTediLaneTurn(scope: string[], args: string[]) {
@@ -218,44 +261,41 @@ export async function runTediLaneTurn(scope: string[], args: string[]) {
 				/* Step polling is best-effort and never blocks the tedi turn. */
 			}
 		}
-		const seenEventIds = new Set<string>();
-		const pollRuntimeSteps = async () => {
-			if (!stepLogPath || !tediId || !eventsCallable || !runId) return;
-			try {
-				const events = await run(
-					"list_cognitive_runtime_events",
-					`async () => { const r = await ${eventsCallable}(${codeModeLiteral({ tediId, runId, limit: 100 })}); const items = (r && (r.events || r.items)) || (Array.isArray(r) ? r : []); return items.map((e) => { if (!e || typeof e !== "object") return null; const p = e.payload && typeof e.payload === "object" ? e.payload : {}; const a = p.arguments && typeof p.arguments === "object" ? p.arguments : {}; return { id: e.id, kind: e.kind, sequence: e.sequence, createdAt: e.createdAt, name: p.name, command: typeof a.command === "string" ? a.command.slice(0, 600) : typeof p.command === "string" ? p.command.slice(0, 600) : undefined, path: typeof a.path === "string" ? a.path.slice(0, 500) : typeof a.file_path === "string" ? a.file_path.slice(0, 500) : typeof a.filePath === "string" ? a.filePath.slice(0, 500) : undefined, exitCode: typeof p.exitCode === "number" ? p.exitCode : undefined, error: typeof p.error === "string" ? p.error.slice(0, 500) : undefined, role: p.role, text: e.kind === "message.completed" && typeof (p.text ?? p.content) === "string" ? String(p.text ?? p.content).slice(0, 800) : undefined }; }).filter(Boolean); }`,
-				);
-				if (!Array.isArray(events)) return;
-				const ordered = [...events].sort((a, b) => {
-					const seqA =
-						isRecord(a) && typeof a.sequence === "number" ? a.sequence : 0;
-					const seqB =
-						isRecord(b) && typeof b.sequence === "number" ? b.sequence : 0;
-					if (seqA !== seqB) return seqA - seqB;
-					const timeA =
-						isRecord(a) && typeof a.createdAt === "string" ? a.createdAt : "";
-					const timeB =
-						isRecord(b) && typeof b.createdAt === "string" ? b.createdAt : "";
-					return timeA.localeCompare(timeB);
-				});
-				for (const item of ordered) {
-					if (!isRecord(item) || typeof item.id !== "string") continue;
-					if (seenEventIds.has(item.id)) continue;
-					seenEventIds.add(item.id);
-					const record = tediRuntimeEventToStepRecord(item);
-					if (record)
-						appendFileSync(stepLogPath, JSON.stringify(record) + "\n", {
-							mode: 0o600,
-						});
-				}
-			} catch {
-				/* Step polling is best-effort and never blocks the tedi turn. */
-			}
-		};
+		const pollRuntimeSteps =
+			stepLogPath && tediId && eventsCallable
+				? createRuntimeStepPoller(
+						(before) =>
+							run(
+								"list_cognitive_runtime_events",
+								`async () => {
+									const r = await ${eventsCallable}(${codeModeLiteral({ tediId, runId, limit: 100, before })});
+									const items = (r && (r.events || r.items)) || (Array.isArray(r) ? r : []);
+									const events = items.map((e) => {
+										if (!e || typeof e !== "object") return null;
+										const p = e.payload && typeof e.payload === "object" ? e.payload : {};
+										const a = p.arguments && typeof p.arguments === "object" ? p.arguments : {};
+										return {
+											id: e.id, kind: e.kind, sequence: e.sequence, createdAt: e.createdAt, name: p.name,
+											command: typeof a.command === "string" ? a.command.slice(0, 600) : typeof p.command === "string" ? p.command.slice(0, 600) : undefined,
+											path: typeof a.path === "string" ? a.path.slice(0, 500) : typeof a.file_path === "string" ? a.file_path.slice(0, 500) : typeof a.filePath === "string" ? a.filePath.slice(0, 500) : undefined,
+											exitCode: typeof p.exitCode === "number" ? p.exitCode : undefined,
+											error: typeof p.error === "string" ? p.error.slice(0, 500) : undefined,
+											role: p.role,
+											text: e.kind === "message.completed" && typeof (p.text ?? p.content) === "string" ? String(p.text ?? p.content).slice(0, 800) : undefined,
+										};
+									}).filter(Boolean);
+									return { events, nextBefore: r?.nextBefore };
+								}`,
+							),
+						(record) =>
+							appendFileSync(stepLogPath, JSON.stringify(record) + "\n", {
+								mode: 0o600,
+							}),
+					)
+				: undefined;
 		let answer = "";
 		for await (const event of session.events) {
-			await pollRuntimeSteps();
+			await pollRuntimeSteps?.(event.type === "turn_terminal");
 			if (event.type === "message" && event.role === "assistant")
 				answer = event.text;
 			if (event.type === "turn_terminal") {
