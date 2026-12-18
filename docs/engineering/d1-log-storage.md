@@ -515,9 +515,11 @@ the writer past 6 GB:
    visit current (see Operations, step 2). A new database with no tables takes
    the whole chain. Never apply the main migration chain to logs.
 2. Keep existing `log_partition.from_ts` bounds broad enough for historical
-   backfill, not merely the day the partition was created. An empty directory
-   is conservative and reads all dates. A new active partition must also cover
-   dates older than its creation time, because retention copies old rows.
+   backfill, not merely the day the partition was created. Logs migration 0038
+   gives a database without a directory row one active row from 1970, so
+   every logs database has exactly one row and readers reject a missing one.
+   A new active partition must also cover dates older than its creation time,
+   because retention copies old rows.
 3. In the private API overlay, bind the previous writer under the next unused
    `LOGS_DB_<n>` name and point `LOGS_DB` to the new database in the same release.
    Preserve all earlier numbered bindings. Add the corresponding placeholder
@@ -525,9 +527,8 @@ the writer past 6 GB:
    matching private ops overlay. The product commit needs
    `Ops-Overlay: <full ops commit SHA> apps/api/wrangler.jsonc`.
 4. Drain invocations of the previous deployment before sealing the old
-   partition. If its directory is populated, preserve its lower bound and set
-   an inclusive upper bound covering every stored event. Leave an empty
-   directory empty when exact bounds are unknown; a wrong bound hides rows.
+   partition. Preserve its lower bound and set an inclusive upper bound
+   covering every stored event; a wrong bound hides rows.
 5. Release the activation migration only after the logs migrations and new
    bindings are installed. Read the engine's own `d1.retention.run` and
    `last_report` records for moved/deleted counts and errors. Production row

@@ -64,6 +64,9 @@ function store() {
 			logPartition,
 		),
 	);
+	sqlite.exec(
+		"INSERT INTO log_partition VALUES ('open', 'active', '1970-01-01T00:00:00.000Z', NULL, '2026-01-01T00:00:00.000Z')",
+	);
 	const binding = createD1Facade(sqlite);
 	return { sqlite, binding, db: createDbClient(binding) };
 }

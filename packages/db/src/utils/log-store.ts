@@ -40,19 +40,14 @@ export async function readLogStores<T>(
 		stores.partitions.map(async ({ db }) => {
 			// Without time bounds every partition overlaps; no directory read can prune it.
 			if (!options.from && !options.to) return db;
-			// A lone legacy LOGS_DB has no directory migration requirement.
-			const row =
-				stores.partitions.length === 1 &&
-				stores.partitions[0]?.binding === "LOGS_DB"
-					? null
-					: await readLogPartition(db);
+			const row = await readLogPartition(db);
+			if (!row) throw new Error("Logs partition has no log_partition row");
 			// Inclusive bounds are conservative for strict cursors and second-granular audit rows.
 			const overlaps =
-				!row ||
-				((!options.to || Date.parse(row.fromTs) <= Date.parse(options.to)) &&
-					(!options.from ||
-						!row.toTs ||
-						Date.parse(row.toTs) >= Date.parse(options.from)));
+				(!options.to || Date.parse(row.fromTs) <= Date.parse(options.to)) &&
+				(!options.from ||
+					!row.toTs ||
+					Date.parse(row.toTs) >= Date.parse(options.from));
 			return overlaps ? db : null;
 		}),
 	);

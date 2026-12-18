@@ -32,18 +32,17 @@ function store(partition?: { from: string; to?: string }) {
 afterEach(() => vi.useRealTimers());
 
 describe("log partition directory", () => {
-	it("keeps main-only fallback and treats an empty directory as an open range", async () => {
+	it("keeps main-only fallback and rejects a logs database without a directory row", async () => {
 		const main = store();
 		const logs = store();
 		const read = vi.fn(async () => []);
 		expect(await readLogStores(main.db, read)).toBeNull();
 		expect(read).not.toHaveBeenCalled();
-		configureLogStore(main.db, { LOGS_DB_1: logs.binding });
-		expect(await readLogStores(main.db, read, { to: "2000-01-01" })).toEqual([
-			[],
-			[],
-		]);
-		expect(read).toHaveBeenCalledTimes(2);
+		configureLogStore(main.db, { LOGS_DB: logs.binding });
+		await expect(
+			readLogStores(main.db, read, { to: "2000-01-01" }),
+		).rejects.toThrow("Logs partition has no log_partition row");
+		expect(read).not.toHaveBeenCalled();
 	});
 
 	it("discovers numbered partitions, reads all without a range and dedupes main first", async () => {
@@ -158,7 +157,7 @@ describe("log partition directory", () => {
 		).rejects.toThrow("partition unavailable");
 	});
 
-	it("surfaces directory failures and retries them without caching an empty partition", async () => {
+	it("surfaces directory failures and retries them without caching the failure", async () => {
 		const main = store();
 		const logs = store();
 		logs.sqlite.exec("DROP TABLE log_partition");
@@ -167,6 +166,9 @@ describe("log partition directory", () => {
 			readLogStores(main.db, async () => [], { from: "2026-01-01" }),
 		).rejects.toThrow();
 		logs.sqlite.exec(schemaDdl(logPartition));
+		logs.sqlite.exec(
+			"INSERT INTO log_partition VALUES ('open', 'active', '1970-01-01T00:00:00.000Z', NULL, '2026-01-01T00:00:00.000Z')",
+		);
 		expect(
 			await readLogStores(main.db, async () => [], { from: "2026-01-01" }),
 		).toEqual([[], []]);

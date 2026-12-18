@@ -93,10 +93,11 @@ import type { appCatalogHealthHistory, appCatalogSyncLogs } from "./catalog";
 /**
  * Logs-local directory, never part of the main migration chain. Apply the logs
  * migrations to every binding before attaching numbered historical partitions.
- * An empty directory reads all dates. Otherwise the operator supplies one row
- * whose bounds cover every stored event (including retention backfill). Keep
- * fromTs fixed; seal with an inclusive toTs after writes stop. Active ranges
- * have no upper bound, so a cached active row remains safe during rotation.
+ * Each logs database holds exactly one row whose bounds cover every stored
+ * event (including retention backfill); logs migration 0038 creates an open
+ * active row where none existed. Keep fromTs fixed; seal with an inclusive
+ * toTs after writes stop. Active ranges have no upper bound, so a cached
+ * active row remains safe during rotation.
  */
 export const logPartition = sqliteTable("log_partition", {
 	id: text("id").primaryKey(),

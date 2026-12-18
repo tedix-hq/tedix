@@ -175,7 +175,7 @@ describe("partition-aware query callers", () => {
 		expect(other.auditEvents).toEqual([]);
 	});
 
-	it("keeps writers on LOGS_DB and supports a legacy database without metadata", async () => {
+	it("keeps writers on LOGS_DB", async () => {
 		const { main, old, active } = await split();
 		await insertAuditEvent(main.db, {
 			id: "written",
@@ -195,13 +195,6 @@ describe("partition-aware query callers", () => {
 				.prepare("SELECT id FROM audit_events WHERE id = 'written'")
 				.get(),
 		).toBeUndefined();
-		active.sqlite.exec("DROP TABLE log_partition");
-		configureLogStore(main.db, { LOGS_DB: active.binding });
-		expect(
-			(await searchAuditEvents(main.db, { organizationId: ORG })).data.map(
-				(row) => row.id,
-			),
-		).toContain("written");
 	});
 
 	it("reads historical dictionary references alongside inline identifiers across partitions", async () => {
