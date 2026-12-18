@@ -254,12 +254,20 @@ assert.equal(
 	false,
 );
 
-const hiddenPrefix = Array.from({ length: 25 }, (_, index) => ({
+const hiddenRows = Array.from({ length: 101 }, (_, index) => ({
 	id: `internal-${index}`,
 	title: `Internal ${index}`,
 	metadata: { customerVisible: false },
 }));
-const pagedRows = [...hiddenPrefix, workRows.data[0]];
+const pagedRows = [
+	...hiddenRows.slice(0, 25),
+	workRows.data[0],
+	...Array.from({ length: 9 }, (_, index) => ({
+		...workRows.data[0],
+		id: `customer-work-${index}`,
+	})),
+	...hiddenRows.slice(25),
+];
 const pagedExecute = async (
 	_callable: string,
 	args: Record<string, unknown>,
@@ -277,7 +285,19 @@ assert.deepEqual(
 	}),
 	{
 		data: [projected.data[0]],
-		pagination: { total: 1, hasMore: false },
+		pagination: { total: 10, hasMore: true },
+	},
+);
+assert.deepEqual(
+	await executeEmbeddedPortableCall({
+		callable: "work.list_work_items",
+		args: { limit: 20, offset: 20 },
+		authority: embeddedAuthority,
+		execute: pagedExecute,
+	}),
+	{
+		data: [],
+		pagination: { total: 10, hasMore: false },
 	},
 );
 

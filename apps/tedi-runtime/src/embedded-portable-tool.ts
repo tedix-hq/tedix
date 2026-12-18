@@ -206,8 +206,7 @@ async function listEmbeddedCustomerWork(input: {
 		data: visible.slice(requestedOffset, requestedOffset + requestedLimit),
 		pagination: {
 			total: visible.length,
-			hasMore:
-				visible.length > requestedOffset + requestedLimit || !rawExhausted,
+			hasMore: visible.length > requestedOffset + requestedLimit,
 		},
 	};
 }
