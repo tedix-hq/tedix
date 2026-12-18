@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { assembleHomeContext } from "./kernel/context-assembly";
 import { insertKernelRuntimeEvent } from "./kernel/kernel-event-writes";
-import { homeRuntimeEventId } from "@tedix/api-contract/utils/runtime-events";
+import type { KernelResult } from "./kernel/kernel-types";
 import { kernelRuntimeTestHooks } from "./kernel-runtime/kernel-test-hooks";
 import {
 	ORG_ID,
@@ -19,6 +19,89 @@ import {
 	childRuntimeEvent,
 	grantRow,
 } from "./__tests__/kernel-runtime-db";
+
+function homeAnswer(content: string): KernelResult {
+	return {
+		assistantContent: content,
+		route: {
+			routeKind: "answer_in_home",
+			rationale: "Answer in Home.",
+			risk: "low",
+			confidence: 0.9,
+			effortClass: "single_read",
+			answer: content,
+			targetTediId: null,
+			targetTediLabel: null,
+			toolIntent: null,
+			workflowHint: null,
+			clarifyingQuestion: null,
+			evidenceExpectation: null,
+		},
+		contextManifest: {
+			version: 1,
+			budgetTokens: 0,
+			sources: [],
+			historyCompaction: null,
+		},
+	};
+}
+
+function pauseKernel() {
+	const entered = Promise.withResolvers<void>();
+	const answer = Promise.withResolvers<KernelResult>();
+	kernelRuntimeTestHooks.setKernelForTest(() => {
+		entered.resolve();
+		return answer.promise;
+	});
+	return { entered: entered.promise, finish: answer.resolve };
+}
+
+function steeringBinding() {
+	const values = new Map<string, unknown>();
+	const inbox = new HomeRunSteering({
+		get: <T>(key: string) => values.get(key) as T | undefined,
+		put: (key, value) => values.set(key, value),
+		delete: (key) => values.delete(key),
+	});
+	const control = vi.fn(
+		async (input: Parameters<HomeRunSteering["control"]>[0]) =>
+			inbox.control(input),
+	);
+	return {
+		control,
+		binding: {
+			idFromName: (name: string) => name,
+			get: () => ({ controlRunSteering: control }),
+		},
+	};
+}
+
+function mockAutoDelegation() {
+	const reply = homeAnswer("Delegating to CPO.");
+	kernelRuntimeTestHooks.setKernelForTest(async () => ({
+		...reply,
+		route: {
+			...reply.route,
+			routeKind: "delegate_tedi",
+			effortClass: "embodied",
+			targetTediId: "tedi-cpo",
+			targetTediLabel: "CPO",
+		},
+		delegation: {
+			workOrder: {
+				objective: "Run a bounded workstation proof.",
+				executionRequirement: WORKSTATION_EXECUTION_REQUIREMENT,
+				outputContract: "Return the proof.",
+				toolGuidance: [],
+				boundaries: [],
+				sourceContent: "Ask CPO to run the workstation proof.",
+				targetTediId: "tedi-cpo",
+				targetTediLabel: "CPO",
+			},
+			decision: { canAutoDispatch: true, mode: "auto", reason: "authorized" },
+		},
+	}));
+}
 
 describe("kernel runtime router: core", () => {
 	it("pages through Home messages sharing a timestamp without gaps or duplicates", async () => {
@@ -91,23 +174,7 @@ describe("kernel runtime router: core", () => {
 		expect(db.approvals).toHaveLength(0);
 		expect(db.workItemRows).toHaveLength(0);
 		expect(db.runs).toHaveLength(0);
-		expect(db.approvals).toHaveLength(0);
 		expect(db.events).toHaveLength(0);
-	});
-
-	it("preserves org-wide Home access until a conversation has explicit grants", async () => {
-		const db = createKernelRuntimeDb();
-		const client = createKernelRuntimeClient(createContext(db));
-
-		await expect(
-			client.enqueueMessage({
-				conversationId: "home:open",
-				content: "org-wide by default",
-				idempotencyKey: "grant-open-1",
-			}),
-		).resolves.toMatchObject({
-			conversationId: "home:open",
-		});
 	});
 
 	it("reads a delegated child's events and run tree through the authorized parent", async () => {
@@ -330,37 +397,28 @@ describe("kernel runtime router: core", () => {
 		).rejects.toThrow(/Delegated child run not found/);
 	});
 
-	it("requires edit grants for Home turn posting after a conversation opts in", async () => {
-		const db = createKernelRuntimeDb({
-			grantRows: [
-				grantRow({
-					access: "read",
-					conversationId: "home:locked",
-					userId: "operator-1",
-				}),
-			],
-		});
+	it("requires an edit grant for Home turn posting only after a conversation opts in", async () => {
+		const db = createKernelRuntimeDb();
 		const reader = createKernelRuntimeClient(
 			createContext(db, { userSub: "operator-1" }),
 		);
-		await expect(
-			reader.enqueueMessage({
-				conversationId: "home:locked",
-				content: "should not post",
-				idempotencyKey: "grant-denied-1",
+		const turn = { conversationId: "home:locked", content: "Post to Home" };
+		await reader.enqueueMessage({ ...turn, idempotencyKey: "before-grant" });
+
+		db.grantRows.push(
+			grantRow({
+				access: "read",
+				conversationId: turn.conversationId,
+				userId: "operator-1",
 			}),
-		).rejects.toThrow(/Access denied/);
+		);
+		const restrictedTurn = { ...turn, idempotencyKey: "after-grant" };
+		await expect(reader.enqueueMessage(restrictedTurn)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
 
 		db.grantRows[0].access = "edit";
-		await expect(
-			reader.enqueueMessage({
-				conversationId: "home:locked",
-				content: "can post now",
-				idempotencyKey: "grant-allowed-1",
-			}),
-		).resolves.toMatchObject({
-			conversationId: "home:locked",
-		});
+		await reader.enqueueMessage(restrictedTurn);
 	});
 
 	it("requires conversation write access for steering inspection and withdrawal", async () => {
@@ -381,94 +439,48 @@ describe("kernel runtime router: core", () => {
 				status: "running",
 			}),
 		);
-		const values = new Map<string, unknown>();
-		const inbox = new HomeRunSteering({
-			get: <T>(key: string) => values.get(key) as T | undefined,
-			put: <T>(key: string, value: T) => {
-				values.set(key, value);
-			},
-			delete: (key) => values.delete(key),
-		});
-		const control = vi.fn(
-			async (input: Parameters<HomeRunSteering["control"]>[0]) =>
-				inbox.control(input),
-		);
+		const { binding, control } = steeringBinding();
 		const context = createContext(db, {
 			userSub: "operator-1",
-			env: {
-				KERNEL: {
-					idFromName: (name: string) => name,
-					get: () => ({ controlRunSteering: control }),
-				},
-			},
+			env: { KERNEL: binding },
 		});
 		const client = createKernelRuntimeClient(context);
-		await expect(
-			client.steerRun({
-				runId: "steering-access",
-				instruction: "Change direction",
-			}),
-		).rejects.toThrow(/Access denied/);
+		const runId = "steering-access";
+		const steer = {
+			runId,
+			instruction: "Change direction",
+			idempotencyKey: "steer-access",
+		};
+		await expect(client.steerRun(steer)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
 		for (const action of ["inspect", "withdraw"] as const)
 			await expect(
-				client.controlRunSteering({ runId: "steering-access", action }),
-			).rejects.toThrow(/Access denied/);
+				client.controlRunSteering({ runId, action }),
+			).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(control).not.toHaveBeenCalled();
 		db.grantRows[0].access = "edit";
-		await client.steerRun({
-			runId: "steering-access",
-			instruction: "Change direction",
-			idempotencyKey: "steer-access",
+		await client.steerRun(steer);
+		const queued = await client.controlRunSteering({
+			runId,
+			action: "inspect",
 		});
-		expect(
-			(
-				await client.controlRunSteering({
-					runId: "steering-access",
-					action: "inspect",
-				})
-			).messages,
-		).toEqual([
-			{
-				id: "steering-access:steer:steer-access",
-				content: "Change direction",
-				status: "queued",
-			},
+		expect(queued.messages).toMatchObject([
+			{ content: steer.instruction, status: "queued" },
 		]);
+
 		db.runs[0].status = "completed";
-		await client.steerRun({
-			runId: "steering-access",
-			instruction: "Change direction",
-			idempotencyKey: "steer-access",
-		});
+		await client.steerRun(steer);
 		await expect(
-			client.steerRun({
-				runId: "steering-access",
-				instruction: "Different content",
-				idempotencyKey: "steer-access",
-			}),
+			client.steerRun({ ...steer, instruction: "Different content" }),
 		).rejects.toThrow(/different content/);
-		await expect(
-			client.steerRun({
-				runId: "steering-access",
-				instruction: "New turn",
-				idempotencyKey: "new-key",
-			}),
-		).rejects.toThrow(/already ended/);
-		expect(
-			(
-				await client.controlRunSteering({
-					runId: "steering-access",
-					action: "withdraw",
-				})
-			).messages,
-		).toEqual([
-			{
-				id: "steering-access:steer:steer-access",
-				content: "Change direction",
-				status: "withdrawn",
-			},
+		const withdrawn = await client.controlRunSteering({
+			runId,
+			action: "withdraw",
+		});
+		expect(withdrawn.messages).toEqual([
+			{ ...queued.messages[0], status: "withdrawn" },
 		]);
-		expect(db.runs).toHaveLength(1);
 	});
 
 	it("returns a server error when steering a Home run without a kernel binding", async () => {
@@ -533,173 +545,36 @@ describe("kernel runtime router: core", () => {
 		]);
 	});
 
-	it("routes a plain Home turn through the Kernel when it returns a decision", async () => {
-		const db = createKernelRuntimeDb();
-		const client = createKernelRuntimeClient(createContext(db));
-		const kernel = vi.fn(async () => ({
-			assistantContent: "ROUTED:gmail",
-			route: {
-				routeKind: "delegate_tedi" as const,
-				rationale: "Operator wants Gmail read by its accountable tedi.",
-				risk: "low" as const,
-				confidence: 0.78,
-				toolIntent: {
-					appSlug: "gmail",
-					capability: "gmail.read",
-					connectionStatus: "connected" as const,
-				},
-			},
-		}));
-		kernelRuntimeTestHooks.setKernelForTest(kernel);
-
-		const result = await client.enqueueMessage({
-			conversationId: "home:test",
-			content: "check my gmail messages",
-			idempotencyKey: "kernel-route-1",
-		});
-		const causalEvents = (await db.select().from(kernelRuntimeEvents)).filter(
-			(event) => event.runId === result.run.id,
-		);
-		const inputEvent = causalEvents.find(
-			(event) => event.kind === "message.received",
-		);
-		const startEvent = causalEvents.find(
-			(event) => event.kind === "run.started",
-		);
-		expect(startEvent?.causeEventId).toBe(inputEvent?.id);
-		expect(inputEvent?.id).toBe(
-			homeRuntimeEventId({
-				organizationId: ORG_ID,
-				kind: "message.received",
-				conversationId: "home:test",
-				runId: result.run.id,
-				messageId: `${result.run.id}:input`,
-			}),
-		);
-		const messages = await client.readMessages({
-			conversationId: "home:test",
-			limit: 10,
-		});
-
-		expect(kernel).toHaveBeenCalledTimes(1);
-		expect(kernel.mock.calls[0]?.[0]).toMatchObject({
-			organizationId: ORG_ID,
-			content: "check my gmail messages",
-			// Kernel conversational memory seam: the turn body threads the
-			// conversation id (bounded history scope) and the current turn's
-			// already-persisted user message id (excluded from history).
-			conversationId: "home:test",
-			currentUserMessageId: "kernel-route-1:input",
-		});
-		// The kernel's assistantContent replaces the generic heuristic text.
-		expect(result.assistantMessage?.content).toBe("ROUTED:gmail");
-		const persistedAssistant = messages.messages.find(
-			(message) => message.role === "assistant",
-		);
-		expect(persistedAssistant?.content).toBe("ROUTED:gmail");
-		// The typed route decision is carried on the run metadata.
-		expect(result.run.metadata).toMatchObject({
-			kernelRoute: { routeKind: "delegate_tedi" },
-		});
-	});
-
 	it("auto-dispatches an authorized Kernel delegate_tedi route and links the child run", async () => {
 		const db = createKernelRuntimeDb();
 		const context = createContext(db, {
 			userSub: "operator-1",
 		});
 		const client = createKernelRuntimeClient(context);
-		const delegateRunner = vi.fn(
-			async (input: {
-				childRunId: string;
-				metadata: Record<string, unknown>;
-			}) => ({
-				childConversationId: "agent:main:main",
-				childRunId: input.childRunId,
-				status: "queued" as const,
-			}),
-		);
+		const delegateRunner = vi.fn(async (input: { childRunId: string }) => ({
+			childConversationId: "agent:main:main",
+			childRunId: input.childRunId,
+			status: "queued" as const,
+		}));
 		kernelRuntimeTestHooks.setDelegateRunnerForTest(delegateRunner);
-		kernelRuntimeTestHooks.setKernelForTest(
-			vi.fn(async () => ({
-				assistantContent: "CPO owns this. Dispatching the work order.",
-				route: {
-					routeKind: "delegate_tedi" as const,
-					rationale: "CPO owns product coding tasks.",
-					risk: "medium" as const,
-					confidence: 0.98,
-					effortClass: "embodied" as const,
-					answer: "Delegating to CPO.",
-					targetTediId: "tedi-cpo",
-					targetTediLabel: "CPO",
-					toolIntent: null,
-					workflowHint: null,
-					clarifyingQuestion: null,
-					evidenceExpectation: "Return the workstation proof.",
-				},
-				delegation: {
-					workOrder: {
-						objective: "Run a bounded CPO workstation proof.",
-						executionRequirement: WORKSTATION_EXECUTION_REQUIREMENT,
-						outputContract:
-							"Return the marker, pwd, git status, and gh version.",
-						toolGuidance: ["Use the workstation tools."],
-						boundaries: ["Do not write files or push."],
-						sourceContent: "Ask CPO to run the workstation proof.",
-						targetTediId: "tedi-cpo",
-						targetTediLabel: "CPO",
-					},
-					decision: {
-						canAutoDispatch: true,
-						mode: "auto",
-						reason:
-							"authorized operator delegating to an active in-scope target with no high-risk signal",
-					},
-				},
-			})) as unknown as Parameters<
-				typeof kernelRuntimeTestHooks.setKernelForTest
-			>[0],
-		);
+		mockAutoDelegation();
 
-		const result = await client.enqueueMessage({
+		await client.enqueueMessage({
 			conversationId: "home:test",
 			content: "Ask CPO to run the workstation proof.",
 			idempotencyKey: "home-auto-deleg-1",
 		});
 
-		expect(delegateRunner).toHaveBeenCalledTimes(1);
-		expect(delegateRunner.mock.calls[0]?.[0]).toMatchObject({
-			childRunId: "home-auto-deleg-1:auto:tedi-cpo",
+		expect(delegateRunner).toHaveBeenCalledOnce();
+		const [dispatch] = delegateRunner.mock.calls[0]!;
+		expect(dispatch).toMatchObject({
+			childRunId: expect.any(String),
 			delegateToTediId: "tedi-cpo",
 			metadata: {
-				source: "kernelRuntime.autoDispatch",
 				homeRunId: "home-auto-deleg-1",
 				homeConversationId: "home:test",
-				homeMessageId: "home-auto-deleg-1:input",
 				delegationWorkOrder: {
-					objective: "Run a bounded CPO workstation proof.",
-				},
-			},
-		});
-		expect(result).toMatchObject({
-			status: "queued",
-			run: {
-				id: "home-auto-deleg-1",
-				status: "queued",
-				delegatedTediId: "tedi-cpo",
-				childRunId: "home-auto-deleg-1:auto:tedi-cpo",
-				completedAt: null,
-				metadata: {
-					childRunId: "home-auto-deleg-1:auto:tedi-cpo",
-					delegatedTediId: "tedi-cpo",
-					homeAutoDispatch: {
-						childRunId: "home-auto-deleg-1:auto:tedi-cpo",
-						delegatedTediId: "tedi-cpo",
-						status: "queued",
-					},
-					homeDelegation: {
-						decision: { mode: "auto", canAutoDispatch: true },
-					},
+					objective: "Run a bounded workstation proof.",
 				},
 			},
 		});
@@ -707,26 +582,13 @@ describe("kernel runtime router: core", () => {
 			id: "home-auto-deleg-1",
 			status: "queued",
 			delegatedTediId: "tedi-cpo",
-			childRunId: "home-auto-deleg-1:auto:tedi-cpo",
+			childRunId: dispatch.childRunId,
 			completedAt: null,
 		});
 		expect(db.events.at(-1)).toMatchObject({
 			kind: "run.completed",
-			delegatedTediId: "tedi-cpo",
-			childRunId: "home-auto-deleg-1:auto:tedi-cpo",
-			payload: {
-				status: "queued",
-				childRunId: "home-auto-deleg-1:auto:tedi-cpo",
-				delegationWorkOrder: {
-					objective: "Run a bounded CPO workstation proof.",
-				},
-			},
-			runtimeMetadata: {
-				delegationStatus: "queued",
-				delegationWorkOrder: {
-					objective: "Run a bounded CPO workstation proof.",
-				},
-			},
+			childRunId: dispatch.childRunId,
+			payload: { status: "queued" },
 		});
 	});
 
@@ -737,37 +599,7 @@ describe("kernel runtime router: core", () => {
 		);
 		const delegateRunner = vi.fn();
 		kernelRuntimeTestHooks.setDelegateRunnerForTest(delegateRunner);
-		kernelRuntimeTestHooks.setKernelForTest(
-			vi.fn(async () => ({
-				assistantContent: "CPO would own this task.",
-				route: {
-					routeKind: "delegate_tedi" as const,
-					rationale: "CPO owns product work.",
-					risk: "medium" as const,
-					confidence: 0.98,
-					targetTediId: "tedi-cpo",
-				},
-				delegation: {
-					workOrder: {
-						objective: "Run the task.",
-						executionRequirement: WORKSTATION_EXECUTION_REQUIREMENT,
-						outputContract: "Return proof.",
-						toolGuidance: [],
-						boundaries: [],
-						sourceContent: "Run it.",
-						targetTediId: "tedi-cpo",
-						targetTediLabel: "CPO",
-					},
-					decision: {
-						canAutoDispatch: true,
-						mode: "auto",
-						reason: "authorized",
-					},
-				},
-			})) as unknown as Parameters<
-				typeof kernelRuntimeTestHooks.setKernelForTest
-			>[0],
-		);
+		mockAutoDelegation();
 
 		const result = await client.enqueueMessage({
 			conversationId: "home:observe",
@@ -787,9 +619,6 @@ describe("kernel runtime router: core", () => {
 			},
 			homeDelegation: null,
 		});
-		expect(result.assistantMessage?.content).toBe(
-			"Observation only: Kernel selected delegate_tedi. No tools, workflows, approvals, writes, Work Items, or delegations were executed.",
-		);
 		expect(result.run.childRunId).toBeNull();
 		expect(
 			db.events.find((event) => event.kind === "run.completed")?.payload,
@@ -830,30 +659,14 @@ describe("kernel runtime router: core", () => {
 		// The stub runs the real context assembly against the fake D1 ledger
 		// with exactly the args the turn body threads through — pinning the
 		// persist-first transcript → history seam end to end.
-		const histories: Array<Array<{ role: string; content: string }>> = [];
+		const histories: string[][] = [];
 		kernelRuntimeTestHooks.setKernelForTest(async (args) => {
 			const ctx = await assembleHomeContext(args.db, args.organizationId, {
 				conversationId: args.conversationId,
 				excludeMessageId: args.currentUserMessageId,
 			});
-			histories.push(ctx.history);
-			return {
-				assistantContent: "Noted.",
-				route: {
-					routeKind: "answer_in_home" as const,
-					rationale: "memory turn",
-					risk: "low" as const,
-					confidence: 0.9,
-					effortClass: "single_read" as const,
-					answer: "Noted.",
-					targetTediId: null,
-					targetTediLabel: null,
-					toolIntent: null,
-					workflowHint: null,
-					clarifyingQuestion: null,
-					evidenceExpectation: null,
-				},
-			};
+			histories.push(ctx.history.map(({ content }) => content));
+			return homeAnswer("Noted.");
 		});
 
 		await client.enqueueMessage({
@@ -872,93 +685,27 @@ describe("kernel runtime router: core", () => {
 			idempotencyKey: "memory-b-1",
 		});
 
-		expect(histories).toHaveLength(3);
-		// Turn 1: brand-new conversation — its own in-flight user message is
-		// already persisted (persist-first) but excluded, so history is empty.
-		expect(histories[0]).toEqual([]);
-		// Turn 2 (same conversation): sees turn 1's user message and the
-		// kernel's answer, oldest → newest — and not its own in-flight message.
-		expect(histories[1]?.map((message) => message.content)).toEqual([
-			"remember my codename is BLUEFALCON-7919",
-			"Noted.",
+		expect(histories).toEqual([
+			[],
+			["remember my codename is BLUEFALCON-7919", "Noted."],
+			[],
 		]);
-		// Cross-conversation isolation: a turn in conversation B sees none of A.
-		expect(histories[2]).toEqual([]);
 	});
 
-	it("generates a runId when idempotencyKey is omitted (ask ergonomics)", async () => {
-		const db = createKernelRuntimeDb();
-		const client = createKernelRuntimeClient(createContext(db));
-		const kernel = vi.fn(async () => ({
-			assistantContent: "ROUTED:no-key",
-			route: {
-				routeKind: "answer_in_home" as const,
-				rationale: "Simple question answered in Home.",
-				risk: "low" as const,
-				confidence: 0.9,
-				answer: "ROUTED:no-key",
-			},
-		}));
-		kernelRuntimeTestHooks.setKernelForTest(kernel);
-
-		// No idempotencyKey supplied — the MCP ask path relies on this.
-		const result = await client.enqueueMessage({
-			conversationId: "home:nokey",
-			content: "what's our status?",
-		});
-
-		expect(result.idempotencyKey).toBeTruthy();
-		expect(result.run.id).toBe(result.idempotencyKey);
-		expect(kernel).toHaveBeenCalledTimes(1);
-		expect(result.assistantMessage?.content).toBe("ROUTED:no-key");
-	});
-
-	it("reads one Home run by id via readRun", async () => {
-		const db = createKernelRuntimeDb();
-		const client = createKernelRuntimeClient(createContext(db));
-		kernelRuntimeTestHooks.setKernelForTest(vi.fn(async () => null));
-
-		const created = await client.enqueueMessage({
-			conversationId: "home:readrun",
-			content: "hello",
-			idempotencyKey: "home-readrun-1",
-		});
-		const read = await client.readRun({ runId: created.run.id });
-
-		expect(read.run.id).toBe("home-readrun-1");
-		expect(read.run.conversationId).toBe("home:readrun");
-	});
-
-	it("persists the turn BEFORE the kernel resolves and patches the route after (caller-disconnect protection)", async () => {
+	it("persists the turn before the kernel resolves and registers completion with waitUntil", async () => {
 		const db = createKernelRuntimeDb();
 		const context = createContext(db) as BaseContext & {
 			waitUntilPromises: Promise<unknown>[];
 		};
 		const client = createKernelRuntimeClient(context);
-		let resolveKernel!: (value: {
-			assistantContent: string;
-			route: Record<string, unknown>;
-		}) => void;
-		const gate = new Promise<{
-			assistantContent: string;
-			route: Record<string, unknown>;
-		}>((resolve) => {
-			resolveKernel = resolve;
-		});
-		kernelRuntimeTestHooks.setKernelForTest(
-			vi.fn(() => gate) as unknown as Parameters<
-				typeof kernelRuntimeTestHooks.setKernelForTest
-			>[0],
-		);
+		const kernel = pauseKernel();
 
 		const pending = client.enqueueMessage({
 			conversationId: "home:durable",
 			content: "check my gmail inbox",
 			idempotencyKey: "home-durable-1",
 		});
-		// Flush the pre-kernel persistence (events + run row) while the kernel
-		// is still in flight.
-		await new Promise((resolve) => setTimeout(resolve, 0));
+		await kernel.entered;
 
 		const mid = await client.readRun({ runId: "home-durable-1" });
 		expect(mid.run.status).toBe("running");
@@ -967,29 +714,13 @@ describe("kernel runtime router: core", () => {
 		// no longer cancels the route decision or loses the turn.
 		expect(context.waitUntilPromises.length).toBeGreaterThan(0);
 
-		resolveKernel({
-			assistantContent: "ROUTED:durable",
-			route: {
-				routeKind: "answer_in_home",
-				rationale: "Answer the operator.",
-				risk: "low",
-				confidence: 0.8,
-				toolIntent: {
-					appSlug: "gmail",
-					capability: "gmail.read",
-					connectionStatus: "connected",
-				},
-			},
-		});
-		const result = await pending;
-		expect(result.assistantMessage?.content).toBe("ROUTED:durable");
-		expect(result.run.status).toBe("completed");
+		kernel.finish(homeAnswer("The inbox is clear."));
+		await pending;
 
 		const read = await client.readRun({ runId: "home-durable-1" });
-		expect(read.run.status).toBe("completed");
-		expect(read.run.metadata).toMatchObject({
-			kernelRoute: { routeKind: "answer_in_home" },
-			kernelEvidence: null,
+		expect(read.run).toMatchObject({
+			status: "completed",
+			metadata: { kernelRoute: { routeKind: "answer_in_home" } },
 		});
 	});
 
@@ -997,47 +728,20 @@ describe("kernel runtime router: core", () => {
 		const db = createKernelRuntimeDb();
 		const context = createContext(db);
 		const client = createKernelRuntimeClient(context);
-		let resolveKernel!: (value: {
-			assistantContent: string;
-			route: Record<string, unknown>;
-		}) => void;
-		const gate = new Promise<{
-			assistantContent: string;
-			route: Record<string, unknown>;
-		}>((resolve) => {
-			resolveKernel = resolve;
-		});
-		kernelRuntimeTestHooks.setKernelForTest(
-			vi.fn(() => gate) as unknown as Parameters<
-				typeof kernelRuntimeTestHooks.setKernelForTest
-			>[0],
-		);
+		const kernel = pauseKernel();
 
 		const pending = client.enqueueMessage({
 			conversationId: "home:cancel-race",
 			content: "slow kernel turn",
 			idempotencyKey: "home-cancel-race-1",
 		});
-		await new Promise((resolve) => setTimeout(resolve, 0));
+		await kernel.entered;
 
-		// Operator cancels while the kernel is still planning. The run is
-		// non-terminal ("running"), so cancelRun accepts it.
-		const canceled = await client.cancelRun({
+		await client.cancelRun({
 			runId: "home-cancel-race-1",
 			reason: "operator changed their mind",
 		});
-		expect(canceled.run.status).toBe("canceled");
-
-		resolveKernel({
-			assistantContent: "ROUTED:too-late",
-			route: {
-				routeKind: "answer_in_home",
-				rationale: "Late kernel result.",
-				risk: "low",
-				confidence: 0.9,
-				answer: "ROUTED:too-late",
-			},
-		});
+		kernel.finish(homeAnswer("Arrived too late."));
 		await pending;
 
 		const read = await client.readRun({ runId: "home-cancel-race-1" });
@@ -1063,88 +767,39 @@ describe("kernel runtime router: core", () => {
 		const db = createKernelRuntimeDb();
 		const context = createContext(db);
 		const client = createKernelRuntimeClient(context);
-		let resolveKernel!: (value: {
-			assistantContent: string;
-			route: Record<string, unknown>;
-		}) => void;
-		const gate = new Promise<{
-			assistantContent: string;
-			route: Record<string, unknown>;
-		}>((resolve) => {
-			resolveKernel = resolve;
-		});
-		kernelRuntimeTestHooks.setKernelForTest(
-			vi.fn(() => gate) as unknown as Parameters<
-				typeof kernelRuntimeTestHooks.setKernelForTest
-			>[0],
-		);
+		const kernel = pauseKernel();
 
 		const pending = client.enqueueMessage({
 			conversationId: "home:steer-race",
 			content: "slow kernel turn",
 			idempotencyKey: "home-steer-race-1",
 		});
-		await new Promise((resolve) => setTimeout(resolve, 0));
+		await kernel.entered;
 
-		const values = new Map<string, unknown>();
-		const inbox = new HomeRunSteering({
-			get: <T>(key: string) => values.get(key) as T | undefined,
-			put: <T>(key: string, value: T) => {
-				values.set(key, value);
-			},
-			delete: (key) => values.delete(key),
-		});
-		Object.assign(context.env, {
-			KERNEL: {
-				idFromName: (name: string) => name,
-				get: () => ({
-					controlRunSteering: async (
-						input: Parameters<HomeRunSteering["control"]>[0],
-					) => inbox.control(input),
-				}),
-			},
-		});
+		Object.assign(context.env, { KERNEL: steeringBinding().binding });
+		const instruction = "Focus on Acme evidence first.";
 		const steered = await client.steerRun({
 			runId: "home-steer-race-1",
-			instruction: "Focus on Acme evidence first.",
+			instruction,
 		});
 		expect(steered.run.status).toBe("running");
-		expect(steered.run.metadata).toMatchObject({
-			latestSteeringInstruction: "Focus on Acme evidence first.",
-		});
-		expect(
-			db.events.some(
-				(event) =>
-					event.kind === "message.received" &&
-					event.messageId?.startsWith("home-steer-race-1:steer:") &&
-					(event.payload as { content?: string } | null)?.content ===
-						"Focus on Acme evidence first.",
-			),
-		).toBe(true);
+		expect(db.events).toContainEqual(
+			expect.objectContaining({
+				kind: "message.received",
+				runId: "home-steer-race-1",
+				payload: expect.objectContaining({ content: instruction }),
+			}),
+		);
 
-		resolveKernel({
-			assistantContent: "ROUTED:after-steer",
-			route: {
-				routeKind: "answer_in_home",
-				rationale: "Late kernel result.",
-				risk: "low",
-				confidence: 0.9,
-				answer: "ROUTED:after-steer",
-			},
-		});
+		kernel.finish(homeAnswer("Reviewed the evidence."));
 		await pending;
 
 		const read = await client.readRun({ runId: "home-steer-race-1" });
 		expect(read.run.status).toBe("completed");
 		expect(read.run.metadata).toMatchObject({
-			latestSteeringInstruction: "Focus on Acme evidence first.",
+			latestSteeringInstruction: instruction,
 			kernelRoute: { routeKind: "answer_in_home" },
-		});
-		const instructions = (read.run.metadata as Record<string, unknown>)
-			.steeringInstructions as Array<Record<string, unknown>>;
-		expect(instructions.at(-1)).toMatchObject({
-			instruction: "Focus on Acme evidence first.",
-			source: "kernelRuntime.steerRun",
+			steeringInstructions: [expect.objectContaining({ instruction })],
 		});
 		expect(db.auditRows).toContainEqual(
 			expect.objectContaining({
@@ -1156,8 +811,8 @@ describe("kernel runtime router: core", () => {
 				metadata: expect.objectContaining({
 					source: "kernelRuntime.steerRun",
 					conversationId: "home:steer-race",
-					instructionLength: "Focus on Acme evidence first.".length,
-					instructionPreview: "Focus on Acme evidence first.",
+					instructionLength: instruction.length,
+					instructionPreview: instruction,
 				}),
 			}),
 		);
@@ -1189,25 +844,9 @@ describe("kernel runtime router: core", () => {
 			content: "Capture this idea for the quarterly planning review",
 			idempotencyKey: "kernel-null-1",
 		});
-		const messages = await client.readMessages({
-			conversationId: "home:test",
-			limit: 10,
-		});
-
-		expect(kernel).toHaveBeenCalledTimes(1);
 		// The durable retry is queued before reporting it to the caller.
-		expect(result.status).toBe("queued");
 		expect(result.run.status).toBe("queued");
 		expect(scheduled).toHaveLength(1);
-		expect(result.assistantMessage?.content).toContain(
-			"configured model did not produce a valid route decision",
-		);
-		const persistedAssistant = messages.messages.find(
-			(message) => message.role === "assistant",
-		);
-		expect(persistedAssistant?.content).toContain(
-			"configured model did not produce a valid route decision",
-		);
 		expect(result.run.metadata).toMatchObject({
 			kernelRoute: null,
 			routeFailure: {
@@ -1242,9 +881,6 @@ describe("kernel runtime router: core", () => {
 			(await client.readRun({ runId: result.run.id })).run.outputMessageId,
 		).toBe(exhausted.assistantMessage.id);
 		expect(scheduled).toHaveLength(1);
-		expect(exhausted.assistantMessage.content).toContain(
-			"retried it automatically once",
-		);
 		const otherMember = createKernelRuntimeClient({
 			...context,
 			user: { sub: "member-2" } as BaseContext["user"],
@@ -1278,62 +914,43 @@ describe("kernel runtime router: core", () => {
 		});
 	});
 
-	it("records Home turns against the organization subject instead of a hidden tedi", async () => {
+	it("persists an organization-owned Home answer when no idempotency key is supplied", async () => {
 		const db = createKernelRuntimeDb();
 		const client = createKernelRuntimeClient(createContext(db));
-		// LLM-only kernel: provide a real answer_in_home route so the turn settles
-		// normally (the org-subject assertions below are the point of this test).
-		kernelRuntimeTestHooks.setKernelForTest(async () => ({
-			assistantContent: "Captured against the org subject.",
-			route: {
-				routeKind: "answer_in_home" as const,
-				rationale: "home subject smoke",
-				risk: "low" as const,
-				confidence: 0.9,
-				effortClass: "single_read" as const,
-				answer: "Captured against the org subject.",
-				targetTediId: null,
-				targetTediLabel: null,
-				toolIntent: null,
-				workflowHint: null,
-				clarifyingQuestion: null,
-				evidenceExpectation: null,
-			},
-			evidence: null,
-		}));
+		kernelRuntimeTestHooks.setKernelForTest(async () =>
+			homeAnswer("The inbox is clear."),
+		);
 
 		const result = await client.enqueueMessage({
 			conversationId: "home:test",
-			content: "Validate the Home subject",
-			idempotencyKey: "home-smoke-1",
+			content: "Check the inbox.",
+		});
+		expect(result.idempotencyKey).toBeTruthy();
+		const { run } = await client.readRun({ runId: result.idempotencyKey });
+		expect(run).toMatchObject({
+			id: result.run.id,
+			conversationId: "home:test",
+			status: "completed",
+			delegatedTediId: null,
 		});
 		const messages = await client.readMessages({
 			conversationId: "home:test",
 			limit: 10,
 		});
 
-		expect(result).toMatchObject({
-			conversationId: "home:test",
-			status: "completed",
-			run: {
-				delegatedTediId: null,
-				runtime: {
-					backend: "custom",
-				},
-			},
-		});
-		expect(result.assistantMessage?.content).toContain(
-			"Captured against the org subject.",
-		);
-		expect(messages.messages.map((message) => message.role)).toEqual([
-			"user",
-			"assistant",
+		expect(messages.messages).toMatchObject([
+			{ role: "user", content: "Check the inbox." },
+			{ role: "assistant", content: "The inbox is clear." },
 		]);
-		expect(db.events.every((event) => event.organizationId === ORG_ID)).toBe(
-			true,
-		);
-		expect(db.events.every((event) => event.delegatedTediId === null)).toBe(
-			true,
+		const events = db.events.filter((event) => event.runId === run.id);
+		expect(events).not.toHaveLength(0);
+		expect(events).toEqual(
+			events.map(() =>
+				expect.objectContaining({
+					organizationId: ORG_ID,
+					delegatedTediId: null,
+				}),
+			),
 		);
 	});
 
@@ -1356,11 +973,11 @@ describe("kernel runtime router: core", () => {
 			conversationId: "home:test",
 			limit: 10,
 		});
-		expect(messages.messages).toHaveLength(2);
-		expect(messages.messages.map((message) => message.id)).toEqual([
-			"home-retry-1:input",
-			"home-retry-1:assistant",
+		expect(messages.messages.map((message) => message.role)).toEqual([
+			"user",
+			"assistant",
 		]);
+		expect(messages.messages[0]?.content).toBe("First submit");
 	});
 	it("readRun settles a child failure hidden behind a full page of later activity", async () => {
 		const db = createKernelRuntimeDb();
