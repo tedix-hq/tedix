@@ -21,10 +21,12 @@ import { AUTHZ } from "../orpc-authorization";
 import { createError, ErrorCodes } from "../orpc";
 import { withOrg } from "../org-scope";
 import {
-	applyValidationGate,
 	coerceArrayOptional,
 	extractMcpToolMetadata,
 	mergeToolSlugsFromInputAndMetadata,
+} from "./cognitive-skill-normalization";
+import {
+	applyValidationGate,
 	resolveAppId,
 	syncSkillScheduleProjection,
 	validatedSkillSchedule,

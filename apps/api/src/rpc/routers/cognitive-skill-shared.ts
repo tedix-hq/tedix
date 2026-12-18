@@ -44,143 +44,17 @@ import {
 } from "@tedix/db/queries/skill-schedules";
 import type { SkillEntry, SkillSchedule } from "@tedix/db/schema/cognitive";
 import { toJsonRecord } from "@tedix/db/utils/json";
-import { parseDocument } from "yaml";
 import { episodeTraceId } from "../episode-trace";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { insertRuntimeEvent } from "./cognitive-runtime/events-policy";
-import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { adviseSkillAdjacency } from "../../services/jev-skill-adjacency";
 import { JevUsagePersistenceError } from "../../services/jev-judgment";
 import { renderFactoryLaneSkill } from "../../services/skill-factory-lane-template";
 import type { FactoryLaneTemplateParams } from "@tedix/api-contract/schemas/factory-lane-template";
-
-export function compactPromotionCandidate(entry: SkillEntry) {
-	return {
-		id: entry.id,
-		title: entry.title,
-		slug: entry.slug,
-		summary: entry.summary,
-		description: entry.description,
-		tags: entry.tags,
-		toolIds: entry.toolIds,
-		successCount: entry.successCount,
-		revision: entry.revision,
-		audience: entry.audience,
-		appId: entry.appId,
-		r2Path: entry.r2Path,
-		lifecycleState: entry.lifecycleState,
-		paceLayer: entry.paceLayer,
-		tediId: entry.tediId,
-		domainId: entry.domainId,
-		failureCount: entry.failureCount,
-		lastUsedAt: entry.lastUsedAt,
-		avgDurationMs: entry.avgDurationMs,
-		visibility: entry.visibility,
-		preconditions: entry.preconditions,
-		createdAt: entry.createdAt,
-		updatedAt: entry.updatedAt,
-	};
-}
-
-/** Coerce comma-separated strings to arrays (MCP tools may send strings). Returns null for falsy values. */
-export function coerceArray(val: unknown): string[] | null {
-	if (!val) return null;
-	if (Array.isArray(val)) return val as string[];
-	if (typeof val === "string")
-		return val
-			.split(",")
-			.map((s) => s.trim())
-			.filter(Boolean);
-	return null;
-}
-
-/** Like coerceArray but returns undefined instead of null — for partial update objects where undefined means "omit field". */
-export function coerceArrayOptional(val: unknown): string[] | undefined {
-	if (val === undefined) return undefined;
-	if (!val) return undefined;
-	if (Array.isArray(val)) return val as string[];
-	if (typeof val === "string")
-		return val
-			.split(",")
-			.map((s) => s.trim())
-			.filter(Boolean);
-	return undefined;
-}
-
-export const MCP_TOOLS_METADATA_KEY = "io.modelcontextprotocol/tools";
-
-function uniqueStrings(values: Iterable<string | null | undefined>): string[] {
-	return [
-		...new Set(
-			[...values].map((value) => value?.trim()).filter(Boolean) as string[],
-		),
-	];
-}
-
-function coerceToolNames(value: unknown): string[] {
-	if (Array.isArray(value)) {
-		return uniqueStrings(value.flatMap((item) => coerceToolNames(item)));
-	}
-	if (typeof value !== "string") return [];
-	return uniqueStrings(
-		value
-			.split(/[\s,]+/)
-			.map((item) => item.trim())
-			.filter(Boolean),
-	);
-}
-
-function parseSkillFrontmatter(content?: string): Record<string, unknown> {
-	if (!content?.startsWith("---")) return {};
-	const end = content.indexOf("\n---", 3);
-	if (end === -1) return {};
-	const raw = content.slice(3, end);
-	try {
-		const parsed = parseDocument(raw, { prettyErrors: false }).toJSON();
-		return isRecord(parsed) ? parsed : {};
-	} catch {
-		return {};
-	}
-}
-
-export function stripSkillFrontmatter(content: string): string {
-	if (!content.startsWith("---")) return content;
-	const end = content.indexOf("\n---", 3);
-	if (end === -1) return content;
-	let body = content.slice(end + "\n---".length);
-	if (body.startsWith("\r\n")) body = body.slice(2);
-	else if (body.startsWith("\n")) body = body.slice(1);
-	return body.trimStart();
-}
-
-export function extractMcpToolMetadata(content?: string): string[] {
-	const frontmatter = parseSkillFrontmatter(content);
-	const metadata = isRecord(frontmatter.metadata)
-		? frontmatter.metadata
-		: undefined;
-	return uniqueStrings([
-		...coerceToolNames(metadata?.[MCP_TOOLS_METADATA_KEY]),
-		...coerceToolNames(frontmatter[MCP_TOOLS_METADATA_KEY]),
-	]);
-}
-
-export function mergeToolSlugsFromInputAndMetadata(input: {
-	toolSlugs?: string[];
-	content?: string;
-}): { allToolSlugs: string[]; metadataToolSlugs: string[] } {
-	const metadataToolSlugs = extractMcpToolMetadata(input.content);
-	return {
-		metadataToolSlugs,
-		allToolSlugs: uniqueStrings([
-			...(input.toolSlugs ?? []),
-			...metadataToolSlugs,
-		]),
-	};
-}
-
-// =============================================================================
-// SKILLS
-// =============================================================================
+import {
+	coerceArray,
+	mergeToolSlugsFromInputAndMetadata,
+} from "./cognitive-skill-normalization";
 
 /**
  * Resolve appId from `input.appId` or `input.appSlug` (slug → UUID lookup).

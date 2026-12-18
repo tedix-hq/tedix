@@ -30,8 +30,8 @@ import {
 } from "../orpc-authorization";
 import { createError, ErrorCodes } from "../orpc";
 import { withOrg } from "../org-scope";
+import { compactPromotionCandidate } from "./cognitive-skill-promotion-projection";
 import {
-	compactPromotionCandidate,
 	resolveAppId,
 	syncSkillScheduleProjection,
 	validatedSkillSchedule,

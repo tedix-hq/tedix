@@ -20,8 +20,8 @@ import { withOrg } from "../org-scope";
 import {
 	extractMcpToolMetadata,
 	mergeToolSlugsFromInputAndMetadata,
-	resolveAppId,
-} from "./cognitive-skill-shared";
+} from "./cognitive-skill-normalization";
+import { resolveAppId } from "./cognitive-skill-shared";
 import { authedSkills } from "./cognitive-shared";
 
 export const skillsValidate = authedSkills.validate

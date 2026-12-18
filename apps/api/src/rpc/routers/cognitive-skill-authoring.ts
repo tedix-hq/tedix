@@ -31,10 +31,12 @@ import {
 	updateSkillEntryGated,
 } from "./skill-governance-checks";
 import {
-	applyValidationGate,
 	coerceArrayOptional,
-	createSkillFromInput,
 	mergeToolSlugsFromInputAndMetadata,
+} from "./cognitive-skill-normalization";
+import {
+	applyValidationGate,
+	createSkillFromInput,
 	resolveAppId,
 	syncSkillScheduleProjection,
 	validatedSkillSchedule,

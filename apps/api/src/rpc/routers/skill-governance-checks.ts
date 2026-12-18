@@ -26,7 +26,7 @@ import {
 	createErrorWithData,
 	ErrorCodes,
 } from "../orpc";
-import { extractMcpToolMetadata } from "./cognitive-skill-shared";
+import { extractMcpToolMetadata } from "./cognitive-skill-normalization";
 import { isLifecycleOverrideAuthority, sha256Digest } from "./cognitive-shared";
 
 export async function getSkillWorkshopProposal(

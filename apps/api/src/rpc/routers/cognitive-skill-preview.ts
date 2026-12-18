@@ -18,9 +18,9 @@ import {
 	coerceArray,
 	MCP_TOOLS_METADATA_KEY,
 	mergeToolSlugsFromInputAndMetadata,
-	resolveAppId,
 	stripSkillFrontmatter,
-} from "./cognitive-skill-shared";
+} from "./cognitive-skill-normalization";
+import { resolveAppId } from "./cognitive-skill-shared";
 import { authedSkills, sha256Digest } from "./cognitive-shared";
 
 export const skillsPreview = authedSkills.preview
