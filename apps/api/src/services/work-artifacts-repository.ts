@@ -5,6 +5,8 @@ import {
 	type WorkAttemptRepositoryReadResult,
 	type WorkAttemptRepositoryRequest,
 } from "@tedix/api-contract/schemas/work-attempts";
+import { getWorkAttemptRepositorySource } from "@tedix/db/queries/work-items/attempt-repository";
+import type { DbQueryClient } from "@tedix/db/query-client";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 
 type RepositoryHandle = Pick<ArtifactsRepo, "info" | "log" | "fork"> &
@@ -17,6 +19,8 @@ type RepositoryReadHandle = Pick<
 type ArtifactsBinding = Pick<Artifacts, "create" | "get">;
 
 export interface ProvisionWorkAttemptRepositoryParams {
+	db: DbQueryClient;
+	orgId: string;
 	artifacts: ArtifactsBinding | undefined;
 	enabled: boolean;
 	request: WorkAttemptRepositoryRequest;
@@ -28,7 +32,10 @@ export interface ProvisionWorkAttemptRepositoryParams {
 	observedAt?: string;
 }
 
-function repositoryName(params: ProvisionWorkAttemptRepositoryParams): string {
+function repositoryName(params: {
+	workItemId: string;
+	attemptId: string;
+}): string {
 	return `work-${params.workItemId.slice(0, 8)}-${params.attemptId}`.toLowerCase();
 }
 
@@ -49,6 +56,55 @@ function descriptionPrefix(
 	params: ProvisionWorkAttemptRepositoryParams,
 ): string {
 	return workAttemptRepositoryDescriptionPrefix(params);
+}
+
+function matchesRepositoryReceipt(
+	info: { id: string; name: string; description?: string | null },
+	repository: WorkAttemptRepository,
+): boolean {
+	const prefix = workAttemptRepositoryDescriptionPrefix(repository);
+	const description =
+		repository.mode === "fork"
+			? `${prefix};source:${repository.sourceRepositoryName};ref:${encodeURIComponent(repository.sourceRef!)};base:${repository.baseRevision}`
+			: prefix;
+	return (
+		info.id === repository.repositoryId &&
+		info.name === repository.repositoryName &&
+		info.description === description
+	);
+}
+
+async function recordedForkSource(
+	db: DbQueryClient,
+	orgId: string,
+	name: string,
+): Promise<WorkAttemptRepository | null> {
+	// The deterministic name contains the Attempt's primary key, so this
+	// lookup stays bounded without searching the organization's history.
+	const attemptId =
+		/^work-[a-f0-9]{8}-([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.exec(
+			name,
+		)?.[1];
+	if (!attemptId) return null;
+	const attempt = await getWorkAttemptRepositorySource(db, {
+		orgId,
+		attemptId,
+	});
+	if (!attempt || repositoryName({ ...attempt, attemptId }) !== name)
+		return null;
+	const receipt = WorkAttemptRepositorySchema.safeParse(
+		attempt.metadata?.repository,
+	).data;
+	if (
+		receipt?.status !== "ready" ||
+		!receipt.repositoryId ||
+		receipt.repositoryName !== name ||
+		receipt.attemptId !== attempt.id ||
+		receipt.workItemId !== attempt.workItemId ||
+		receipt.admissionId !== attempt.admissionId
+	)
+		return null;
+	return receipt;
 }
 
 function unavailable(
@@ -196,10 +252,10 @@ export async function provisionWorkAttemptRepository(
 	}
 	const name = repositoryName(params);
 	try {
-		const existing = await existingRepository(params, name);
-		if (existing) return existing;
 		const prefix = descriptionPrefix(params);
 		if (params.request.mode === "create") {
+			const existing = await existingRepository(params, name);
+			if (existing) return existing;
 			const created = await params.artifacts.create(name, {
 				description: prefix,
 				readOnly: false,
@@ -208,11 +264,21 @@ export async function provisionWorkAttemptRepository(
 			return ready(params, created, null);
 		}
 
-		const source = await params.artifacts.get(
+		const sourceReceipt = await recordedForkSource(
+			params.db,
+			params.orgId,
 			params.request.sourceRepositoryName,
 		);
+		const sourceUnavailable = "Source Work Attempt repository is unavailable";
+		if (!sourceReceipt) return unavailable(params, sourceUnavailable);
+
+		const source = await params.artifacts.get(sourceReceipt.repositoryName);
 		try {
 			const sourceInfo = await source.info();
+			if (!matchesRepositoryReceipt(sourceInfo, sourceReceipt))
+				return unavailable(params, sourceUnavailable);
+			const existing = await existingRepository(params, name);
+			if (existing) return existing;
 			if (
 				params.request.sourceRef !== "HEAD" &&
 				params.request.sourceRef !== sourceInfo.defaultBranch
@@ -384,16 +450,7 @@ export async function readWorkAttemptRepository(
 	}
 	try {
 		const info = await repo.info();
-		const prefix = workAttemptRepositoryDescriptionPrefix(repository);
-		const description =
-			repository.mode === "fork"
-				? `${prefix};source:${repository.sourceRepositoryName};ref:${encodeURIComponent(repository.sourceRef!)};base:${repository.baseRevision}`
-				: prefix;
-		if (
-			info.id !== repository.repositoryId ||
-			info.name !== repository.repositoryName ||
-			info.description !== description
-		) {
+		if (!matchesRepositoryReceipt(info, repository)) {
 			throw new WorkAttemptRepositoryReadError(
 				"not_found",
 				"The recorded repository name resolves to different provenance",

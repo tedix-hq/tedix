@@ -261,6 +261,8 @@ export const startAttemptProcedure = factoryOs.startAttempt.handler(
 			recordPhase("pilotConfirm");
 			if (!input.repository) return started;
 			const repository = await provisionWorkAttemptRepository({
+				db: context.db,
+				orgId: workItem.orgId,
 				artifacts: context.env.ARTIFACTS,
 				enabled: true,
 				request: input.repository,

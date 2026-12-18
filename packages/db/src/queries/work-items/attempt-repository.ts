@@ -19,6 +19,29 @@ import {
 	type WorkExecutor,
 } from "./factory-state";
 
+export async function getWorkAttemptRepositorySource(
+	db: DbQueryClient,
+	params: { orgId: string; attemptId: string },
+) {
+	const workAttempts = coreTable(db, d1WorkAttempts);
+	const [attempt] = await db
+		.select({
+			id: workAttempts.id,
+			workItemId: workAttempts.workItemId,
+			admissionId: workAttempts.admissionId,
+			metadata: workAttempts.metadata,
+		})
+		.from(workAttempts)
+		.where(
+			and(
+				eq(workAttempts.orgId, params.orgId),
+				eq(workAttempts.id, params.attemptId),
+			),
+		)
+		.limit(1);
+	return attempt ?? null;
+}
+
 /**
  * Persist the secret-free repository receipt under the same live Attempt
  * fence used by heartbeat and evidence writes. Artifacts repository state is

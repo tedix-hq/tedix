@@ -26,7 +26,7 @@ const workControlError = (code: string, message: string) =>
 
 const { mocks, partial } = vi.hoisted(() => ({
 	mocks: Object.fromEntries(
-		"access ownerAdmin activeMember external tediAccess start heartbeat admit releaseHolds replace readiness preview grant project appendSteps submitEvidence observer normalizeEvidence"
+		"access ownerAdmin activeMember external tediAccess start heartbeat admit releaseHolds replace readiness preview grant project appendSteps submitEvidence observer normalizeEvidence recordRepository"
 			.split(" ")
 			.map((name) => [name, vi.fn()]),
 	),
@@ -69,6 +69,10 @@ vi.mock(
 vi.mock(
 	"@tedix/db/queries/work-items/attempts",
 	partial({ startWorkItemAttempt: mocks.start }),
+);
+vi.mock(
+	"@tedix/db/queries/work-items/attempt-repository",
+	partial({ recordWorkAttemptRepository: mocks.recordRepository }),
 );
 vi.mock("@tedix/db/queries/work-items/attempt-heartbeat", () => ({
 	heartbeatWorkItemAttempt: mocks.heartbeat,
@@ -454,6 +458,128 @@ describe("startAttempt admission rejections", () => {
 		mocks.admit.mockRejectedValue(new TypeError("boom"));
 		await expect(start()).rejects.toBeInstanceOf(TypeError);
 	});
+});
+
+describe("startAttempt repository forks", () => {
+	it.each(["org-2", workItem.orgId])(
+		"scopes the source owned by %s",
+		async (sourceOrgId) => {
+			const sqlite = createMigratedSqlite({ foreignKeys: false });
+			const sourceWorkId = "33333333-3333-4333-8333-333333333333";
+			const sourceAttemptId = "44444444-4444-4444-8444-444444444444";
+			const sourceAdmissionId = "55555555-5555-4555-8555-555555555555";
+			const admissionId = "66666666-6666-4666-8666-666666666666";
+			const sourceName = `work-33333333-${sourceAttemptId}`;
+			const sourceInfo = {
+				id: "source-repo",
+				name: sourceName,
+				description: `tedix-work:${sourceWorkId};attempt:${sourceAttemptId};admission:${sourceAdmissionId}`,
+				defaultBranch: "main",
+				remote: "https://example.test/source.git",
+			};
+			const now = new Date().toISOString();
+			const expiresAt = new Date(Date.now() + 60_000).toISOString();
+			const receipt = {
+				version: 1,
+				provider: "cloudflare_artifacts",
+				status: "ready",
+				mode: "create",
+				repositoryName: sourceName,
+				repositoryId: sourceInfo.id,
+				remote: sourceInfo.remote,
+				defaultBranch: sourceInfo.defaultBranch,
+				sourceRepositoryName: null,
+				sourceRef: null,
+				baseRevision: null,
+				workItemId: sourceWorkId,
+				workItemVersion: 1,
+				admissionSpecRevision: "source-spec",
+				admissionId: sourceAdmissionId,
+				attemptId: sourceAttemptId,
+				observedAt: now,
+				reason: null,
+			};
+			try {
+				// Seed historical provenance; admission is mocked in this suite.
+				sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
+				sqlite
+					.prepare(`
+						INSERT INTO work_attempts
+							(id, admission_id, work_item_id, org_id, executor_type, executor_id,
+							 runtime_state, outcome, attempt_number, started_at, heartbeat_at, finished_at, metadata)
+						VALUES (?, ?, ?, ?, 'tedi', 'tedi-1', 'finished', 'succeeded', 1, ?, ?, ?, ?)
+					`)
+					.run(
+						sourceAttemptId,
+						sourceAdmissionId,
+						sourceWorkId,
+						sourceOrgId,
+						now,
+						now,
+						now,
+						JSON.stringify({ repository: receipt }),
+					);
+				mocks.admit.mockResolvedValue({ id: admissionId, expiresAt });
+				mocks.start.mockResolvedValue({ attempt: { id: attemptId } });
+				mocks.recordRepository.mockResolvedValue({ id: attemptId });
+				const hash = "a".repeat(40);
+				const fork = vi.fn().mockImplementation((name: string) => ({
+					id: "destination-repo",
+					name,
+					remote: "https://example.test/destination.git",
+					defaultBranch: "main",
+				}));
+				const get = vi.fn().mockImplementation(async (name: string) => {
+					if (name !== sourceName)
+						throw Object.assign(new Error("Missing"), { code: "NOT_FOUND" });
+					return {
+						info: async () => sourceInfo,
+						log: async () => [{ hash }],
+						fork,
+					};
+				});
+				const create = vi.fn();
+				const result = await call(
+					startAttemptProcedure,
+					{
+						repository: {
+							mode: "fork",
+							sourceRepositoryName: sourceName,
+							sourceRef: "HEAD",
+						},
+					},
+					{
+						db: createDbClient(createD1Facade(sqlite)),
+						env: { ARTIFACTS: { get, create } },
+						tediId: "tedi-1",
+					},
+				);
+				if (sourceOrgId === workItem.orgId) {
+					expect(result.repository).toMatchObject({
+						status: "ready",
+						repositoryId: "destination-repo",
+						baseRevision: hash,
+					});
+					expect(fork).toHaveBeenCalledOnce();
+				} else {
+					expect(result.repository).toMatchObject({
+						status: "unavailable",
+						repositoryId: null,
+						reason: "Source Work Attempt repository is unavailable",
+					});
+					expect(get).not.toHaveBeenCalled();
+					expect(fork).not.toHaveBeenCalled();
+				}
+				expect(create).not.toHaveBeenCalled();
+				expect(mocks.recordRepository).toHaveBeenCalledWith(
+					expect.anything(),
+					expect.objectContaining({ repository: result.repository }),
+				);
+			} finally {
+				sqlite.close();
+			}
+		},
+	);
 });
 
 describe("replaceAdmissionSpecification rejections", () => {

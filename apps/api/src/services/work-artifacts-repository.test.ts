@@ -1,5 +1,14 @@
+import { getWorkAttemptRepositorySource } from "@tedix/db/queries/work-items/attempt-repository";
+import type { DbQueryClient } from "@tedix/db/query-client";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { provisionWorkAttemptRepository } from "./work-artifacts-repository";
+import {
+	provisionWorkAttemptRepository,
+	workAttemptRepositoryDescriptionPrefix,
+} from "./work-artifacts-repository";
+
+vi.mock("@tedix/db/queries/work-items/attempt-repository", () => ({
+	getWorkAttemptRepositorySource: vi.fn(),
+}));
 
 const IDS = {
 	workItemId: "22222222-2222-4222-8222-222222222222",
@@ -7,8 +16,12 @@ const IDS = {
 	attemptId: "11111111-1111-4111-8111-111111111111",
 };
 
-function params(overrides: Record<string, unknown> = {}) {
+function params(
+	overrides: Partial<Parameters<typeof provisionWorkAttemptRepository>[0]> = {},
+) {
 	return {
+		db: {} as DbQueryClient,
+		orgId: "org-1",
 		artifacts: undefined,
 		enabled: true,
 		request: { mode: "create" as const },
@@ -86,10 +99,40 @@ describe("Work Attempt Artifacts repositories", () => {
 			reason: "Work Attempt Artifacts repositories are disabled",
 		});
 
+		const receipt = {
+			version: 1,
+			provider: "cloudflare_artifacts",
+			status: "ready",
+			mode: "create",
+			repositoryName: "work-22222222-44444444-4444-4444-8444-444444444444",
+			repositoryId: "repo-1",
+			remote: "https://example.com/git/source.git",
+			defaultBranch: "main",
+			sourceRepositoryName: null,
+			sourceRef: null,
+			baseRevision: null,
+			...IDS,
+			attemptId: "44444444-4444-4444-8444-444444444444",
+			workItemVersion: 4,
+			admissionSpecRevision: "spec-4",
+			observedAt: "2026-10-01T00:00:00.000Z",
+			reason: null,
+		};
+		vi.mocked(getWorkAttemptRepositorySource).mockResolvedValueOnce({
+			id: receipt.attemptId,
+			workItemId: receipt.workItemId,
+			admissionId: receipt.admissionId,
+			metadata: { repository: receipt },
+		});
 		const source = {
 			log: vi.fn().mockResolvedValue([{ hash: "b".repeat(40) }]),
 			fork: vi.fn(),
-			info: vi.fn().mockResolvedValue({ defaultBranch: "main" }),
+			info: vi.fn().mockResolvedValue({
+				id: receipt.repositoryId,
+				name: receipt.repositoryName,
+				description: workAttemptRepositoryDescriptionPrefix(receipt),
+				defaultBranch: "main",
+			}),
 		};
 		const moved = await provisionWorkAttemptRepository(
 			params({
@@ -97,12 +140,12 @@ describe("Work Attempt Artifacts repositories", () => {
 					create: vi.fn(),
 					get: vi
 						.fn()
-						.mockRejectedValueOnce({ code: "NOT_FOUND" })
-						.mockResolvedValueOnce(source),
+						.mockResolvedValueOnce(source)
+						.mockRejectedValueOnce({ code: "NOT_FOUND" }),
 				},
 				request: {
 					mode: "fork",
-					sourceRepositoryName: "tedix-main",
+					sourceRepositoryName: receipt.repositoryName,
 					sourceRef: "main",
 					expectedBaseRevision: "a".repeat(40),
 				},
