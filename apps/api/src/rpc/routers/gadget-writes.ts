@@ -1,3 +1,4 @@
+import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { validateAppSource } from "../../services/os-app-validation";
 import { appDraftCatchUpHooks } from "../../services/os-app-draft-lifecycle";
 import {
@@ -112,16 +113,25 @@ export const gadgetsRevise = authorOs.gadgets.revise.handler(
 				latest?.revision ?? null,
 			);
 		}
-		if (runtimeApp)
-			await catchUpOsAppDrafts(
-				db,
-				{
-					organizationId: gadget.organizationId,
-					workspaceId: gadget.workspaceId,
+		if (runtimeApp) {
+			try {
+				await catchUpOsAppDrafts(
+					db,
+					{
+						organizationId: gadget.organizationId,
+						workspaceId: gadget.workspaceId,
+						gadgetId: gadget.id,
+					},
+					appDraftCatchUpHooks(context.env),
+				);
+			} catch (error) {
+				console.warn("Could not catch up app drafts after saving a revision", {
 					gadgetId: gadget.id,
-				},
-				appDraftCatchUpHooks(context.env),
-			);
+					revisionId,
+					exception: safeExceptionTopology(error),
+				});
+			}
+		}
 		const advanced = await getOsGadget(db, {
 			organizationId: gadget.organizationId,
 			gadgetId: gadget.id,

@@ -14,6 +14,7 @@ import {
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import * as workspaceAccess from "@tedix/db/queries/os-workspace-access";
+import * as appDrafts from "@tedix/db/queries/os-workspaces/collaboration-catch-up";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 // The same digest the export path records, so a lineage assertion compares
@@ -1328,6 +1329,30 @@ describe("gadgets", () => {
 		await expect(
 			c.org2.gadgets.getCode({ workspaceId, gadgetId: gadget.id }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
+	});
+
+	it("returns the committed runtime app revision when draft catch-up fails", async () => {
+		const { gadget } = await c.org1.gadgets.create({
+			workspaceId,
+			name: "Opportunity cards",
+		});
+		const scope = { workspaceId, gadgetId: gadget.id };
+		using catchUp = vi
+			.spyOn(appDrafts, "catchUpOsAppDrafts")
+			.mockRejectedValueOnce(new Error("Draft storage unavailable"));
+
+		const saved = await c.org1.gadgets.revise({
+			...scope,
+			manifest: { entry: "tedix:runtime/v1", config: { version: 1 } },
+			files: { "server.js": "export class App {}", "client.js": "" },
+			expectedRevision: 0,
+		});
+
+		expect(catchUp).toHaveBeenCalledOnce();
+		expect(saved.revision.revision).toBe(1);
+		expect(saved.gadget.currentRevisionId).toBe(saved.revision.id);
+		const fetched = await c.org1.gadgets.get(scope);
+		expect(fetched.currentRevision).toEqual(saved.revision);
 	});
 });
 
