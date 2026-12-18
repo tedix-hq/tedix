@@ -1,6 +1,15 @@
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import type { ToolExecutionContext } from "./handler";
 
+const ORIGIN_UNREACHABLE_STATUSES = [521, 522, 523];
+const REPLAYABLE_UPSTREAM_STATUSES = [
+	...ORIGIN_UNREACHABLE_STATUSES,
+	502,
+	504,
+	520,
+	524,
+];
+
 export async function sendExternalTransportRequest(
 	{ url, fetchInit }: { url: string; fetchInit: RequestInit },
 	ctx: ToolExecutionContext<ToolConfig>,
@@ -10,12 +19,12 @@ export async function sendExternalTransportRequest(
 		console.log(`[external-handler] ${fetchInit.method} ${url}`);
 	}
 
-	// Retry eligible gateway failures at most twice. After a 504 or 524,
-	// the origin may already have processed the call, so retry only if
-	// the catalog declares the tool read-only or idempotent.
-	const RETRYABLE_UPSTREAM = new Set([502, 504, 520, 521, 522, 523, 524]);
-	const canRetryTimeout =
-		ctx.readOnlyHint === true || ctx.idempotentHint === true;
+	// If the origin may have processed the call, retry only if the catalog
+	// declares the tool read-only or idempotent.
+	const retryableStatuses =
+		ctx.readOnlyHint === true || ctx.idempotentHint === true
+			? REPLAYABLE_UPSTREAM_STATUSES
+			: ORIGIN_UNREACHABLE_STATUSES;
 	// A run's public egress (including approval replay) gets one attempt.
 	const singleFetch =
 		ctx.publicEgress === true &&
@@ -30,14 +39,9 @@ export async function sendExternalTransportRequest(
 	});
 	for (
 		let attempt = 0;
-		attempt < 2 && !singleFetch && RETRYABLE_UPSTREAM.has(response.status);
+		attempt < 2 && !singleFetch && retryableStatuses.includes(response.status);
 		attempt++
 	) {
-		if (
-			!canRetryTimeout &&
-			(response.status === 504 || response.status === 524)
-		)
-			break;
 		if (isDev) {
 			console.log(
 				`[external-handler] ${url} → ${response.status}, retry ${attempt + 1}/2`,

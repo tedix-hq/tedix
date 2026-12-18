@@ -27,16 +27,16 @@ function ctx(
 	};
 }
 
-describe("external gateway timeout retries", () => {
+describe("external gateway retries", () => {
 	afterEach(() => {
 		globalThis.fetch = originalFetch;
 	});
 
-	it.each([504, 524])(
+	it.each([502, 504, 520, 524])(
 		"returns a %i without replaying an undeclared POST",
 		async (status) => {
 			const providerFetch = vi.fn(async () =>
-				Response.json({ error: "timeout" }, { status }),
+				Response.json({ error: "upstream failure" }, { status }),
 			);
 			globalThis.fetch = providerFetch as typeof fetch;
 			const result = await new ToolHandler().execute(
@@ -55,12 +55,18 @@ describe("external gateway timeout retries", () => {
 	it.each([
 		{ status: 504, readOnlyHint: true },
 		{ status: 524, idempotentHint: true },
+		{ status: 520, idempotentHint: true },
+		{ status: 521 },
+		{ status: 522 },
+		{ status: 523 },
 	])(
-		"retries a $status for a replayable POST",
+		"retries a $status when the request can be sent again",
 		async ({ status, ...hints }) => {
 			const providerFetch = vi
 				.fn(async () => Response.json({ ok: true }))
-				.mockResolvedValueOnce(Response.json({ error: "timeout" }, { status }));
+				.mockResolvedValueOnce(
+					Response.json({ error: "upstream failure" }, { status }),
+				);
 			globalThis.fetch = providerFetch as typeof fetch;
 			const result = await new ToolHandler().execute(
 				{},
@@ -88,12 +94,15 @@ describe("external gateway timeout retries", () => {
 		globalThis.fetch = providerFetch as typeof fetch;
 		const result = await new ToolHandler().execute(
 			{},
-			ctx({
-				transport: "external",
-				method: "GET",
-				baseUrl: "https://provider.example",
-				endpoint: "messages",
-			}),
+			{
+				...ctx({
+					transport: "external",
+					method: "GET",
+					baseUrl: "https://provider.example",
+					endpoint: "messages",
+				}),
+				readOnlyHint: true,
+			},
 		);
 		expect(result.status).toBe(200);
 		expect(providerFetch).toHaveBeenCalledTimes(2);
