@@ -14,7 +14,7 @@ import {
 	useState,
 	useTransition,
 } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
 	ActivityFeedConfig,
 	ActivityFeedItem,
@@ -62,7 +62,7 @@ import {
 import { osLocale } from "@/lib/format";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
-import { projectListQueryOptions } from "@/lib/query-options/projects";
+import { projectDetailQueryOptions } from "@/lib/query-options/projects";
 import { userPreferencesQueryOptions } from "@/lib/query-options/admin";
 import {
 	approvalFeedItems,
@@ -144,10 +144,6 @@ export function FocusFeed({
 		id: crypto.randomUUID(),
 		openedAt: Date.now(),
 	}));
-	const projectList = useQuery(projectListQueryOptions(100));
-	const projectLabel = (id: string | null) =>
-		config.projects.find((p) => p.id === id)?.label ??
-		projectList.data?.data.find((p) => p.id === id)?.name;
 	const model = useQuery({
 		...osQuery.learningFeedback.model.queryOptions({ input: {} }),
 		...workRefreshOptions,
@@ -423,6 +419,23 @@ export function FocusFeed({
 					...(heldOpen ? waiting : []),
 					...(handledOpen ? handled : []),
 				];
+	const configuredProjectLabel = (id: string) =>
+		config.projects.find((project) => project.id === id)?.label;
+	const projectIds = new Set<string>();
+	for (const { projectId } of visible) {
+		if (projectId && configuredProjectLabel(projectId) === undefined)
+			projectIds.add(projectId);
+	}
+	const projectNameEntries = useQueries({
+		queries: Array.from(projectIds, projectDetailQueryOptions),
+		combine: (results) =>
+			results.flatMap(({ data }) =>
+				data ? [[data.id, data.name] as const] : [],
+			),
+	});
+	const projectNames = new Map(projectNameEntries);
+	const projectLabel = (id: string | null) =>
+		id ? (configuredProjectLabel(id) ?? projectNames.get(id)) : undefined;
 	const root = useRef<HTMLDivElement>(null);
 	const counters = useRef(new Set<string>());
 	async function saveFeed(change: (p: typeof prefs) => typeof prefs) {
