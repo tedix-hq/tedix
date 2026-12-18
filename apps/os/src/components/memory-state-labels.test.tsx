@@ -1,6 +1,7 @@
 import type { Fact } from "@tedix/api-contract/schemas/memory-graph";
 import { RATIONALE_OUTCOME_STATUSES } from "@tedix/api-contract/constants/enums";
 import type { RationaleRecord } from "@tedix/api-contract/schemas/rationale-records";
+import type { Rule } from "@tedix/api-contract/schemas/rules";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -9,6 +10,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { memorySearchSchema } from "@/lib/memory-browser";
 import { decisionRow, MemoryBrowser } from "./memory-browser";
 import { ObservationEvidence } from "./memory-observations";
+import { MemoryRuleActions } from "./memory-rule-editor";
 
 const { listRules, listLessons } = vi.hoisted(() => ({
 	listRules: vi.fn(),
@@ -189,6 +191,53 @@ it("retries a failed evidence lookup from the open rule details", async () => {
 		await act(async () => root.unmount());
 		client.clear();
 		host.remove();
+		vi.unstubAllGlobals();
+	}
+});
+
+it("opens the rule editor with the latest text after a prop update", async () => {
+	const rule: Rule = {
+		id: "rule-1",
+		text: "Keep decision records",
+		scope: "personal",
+		ownerUserId: null,
+		origin: "written",
+		state: "active",
+		reviewStatus: null,
+		revision: 1,
+		reason: null,
+		source: null,
+		createdAt: null,
+		updatedAt: null,
+		history: [],
+	};
+	const updatedRule = { ...rule, text: "Link decision records", revision: 2 };
+	const client = new QueryClient();
+	const host = document.createElement("div");
+	const root = createRoot(host);
+	const renderRule = (rule: Rule) =>
+		act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<MemoryRuleActions rule={rule} />
+				</QueryClientProvider>,
+			),
+		);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	try {
+		await renderRule(rule);
+		await renderRule(updatedRule);
+		await act(async () => {
+			const edit = [...host.querySelectorAll("button")].find(
+				(button) => button.textContent === "Edit",
+			);
+			expect(edit).toBeDefined();
+			edit?.click();
+		});
+		expect(host.querySelector("textarea")?.value).toBe(updatedRule.text);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
 		vi.unstubAllGlobals();
 	}
 });

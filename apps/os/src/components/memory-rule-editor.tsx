@@ -171,7 +171,10 @@ export function MemoryRuleActions({ rule }: { rule: Rule }) {
 							<Button
 								variant="secondary"
 								disabled={busy}
-								onClick={() => setEditing(true)}
+								onClick={() => {
+									setText(rule.text);
+									setEditing(true);
+								}}
 							>
 								Edit
 							</Button>
