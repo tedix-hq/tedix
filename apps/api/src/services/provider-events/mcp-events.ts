@@ -29,6 +29,7 @@ import { MCP_EVENTS_DEFAULT_MAX_WAKES_PER_HOUR } from "@tedix/api-contract/schem
 import { guardedFetch, validateUrl } from "@tedix/ssrf-guard";
 import type { BaseContext } from "../../rpc/orpc";
 import { requestMcpMethod } from "../../lib/mcp-client";
+import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { checkInDeliveryId, wakeOnceCheckInAt } from "./check-in";
 import {
 	callbackTokenHash,
@@ -652,11 +653,27 @@ export async function receiveMcpEventWebhook(
 	if (channel.status === "stopped" || !channel.signingSecretCiphertext)
 		return { status: 404 };
 	const { decryptSecret } = await import("@tedix/db/utils/secrets-encryption");
-	const secret = await decryptSecret(
-		context.env.SECRETS_MASTER_KEY,
-		row.organizationId,
-		channel.signingSecretCiphertext,
-	);
+	let secret: string;
+	try {
+		secret = await decryptSecret(
+			context.env.SECRETS_MASTER_KEY,
+			row.organizationId,
+			channel.signingSecretCiphertext,
+		);
+	} catch (error) {
+		console.warn("mcp_event_webhook_secret_decrypt_failed", {
+			subscriptionId: row.id,
+			channelId: channel.id,
+			exception: safeExceptionTopology(error),
+		});
+		await updateProviderEventSubscription(
+			context.db,
+			row.organizationId,
+			row.id,
+			{ lastError: "Could not decrypt the MCP webhook signing secret" },
+		);
+		return { status: 410 };
+	}
 	if (!constantEqual(await callbackTokenHash(secret), channel.tokenHash))
 		return { status: 403 };
 	const webhookId = request.headers.get("webhook-id") ?? "";

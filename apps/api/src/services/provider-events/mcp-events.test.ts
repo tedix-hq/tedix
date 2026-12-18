@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
 	emit: vi.fn(),
 	home: vi.fn(),
 	updateSubscription: vi.fn(),
+	decryptSecret: vi.fn(),
 	credential: vi.fn(),
 	wakeFault: vi.fn(),
 }));
@@ -165,7 +166,7 @@ vi.mock("../../lib/mcp-client", () => ({
 }));
 const SECRET = vi.hoisted(() => `whsec_${btoa("k".repeat(32))}`);
 vi.mock("@tedix/db/utils/secrets-encryption", () => ({
-	decryptSecret: async () => SECRET,
+	decryptSecret: mocks.decryptSecret,
 }));
 vi.mock("../agent-run-ended-notice", () => ({
 	enqueueHomeMessage: mocks.home,
@@ -260,6 +261,7 @@ const event = (eventId: string, data: unknown = { issue: eventId }) => ({
 });
 beforeEach(() => {
 	vi.clearAllMocks();
+	mocks.decryptSecret.mockReset().mockResolvedValue(SECRET);
 	state.deliveries.clear();
 	state.wakes.clear();
 	state.subscriptions.clear();
@@ -495,8 +497,8 @@ describe("mcp_events untrusted content", () => {
 });
 
 describe("mcp_events webhook receipt", () => {
-	it("admits a signed delivery once, rejects forgeries and replays nothing twice", async () => {
-		const channel = {
+	async function webhookChannel() {
+		return {
 			id: "channel",
 			subscriptionId: SUB,
 			organizationId: "org-a",
@@ -508,6 +510,27 @@ describe("mcp_events webhook receipt", () => {
 			expiresAt: new Date(Date.now() + 60_000).toISOString(),
 			createdAt: new Date().toISOString(),
 		};
+	}
+
+	it("returns Gone and records the failure when the stored secret is unreadable", async () => {
+		mocks.decryptSecret.mockRejectedValueOnce(
+			new Error("private decryption diagnostic"),
+		);
+		const result = await receiveMcpEventWebhook(
+			context,
+			row,
+			await webhookChannel(),
+			{ headers: new Headers(), body: JSON.stringify(event("evt-w")) },
+		);
+		expect(result).toEqual({ status: 410 });
+		expect(state.subscriptions.get(SUB)?.lastError).toBe(
+			"Could not decrypt the MCP webhook signing secret",
+		);
+		expect(state.deliveries.size).toBe(0);
+	});
+
+	it("admits a signed delivery once, rejects forgeries and replays nothing twice", async () => {
+		const channel = await webhookChannel();
 		const body = JSON.stringify(event("evt-w"));
 		const now = String(Math.floor(Date.now() / 1000));
 		const headers = async (sig?: string) =>
