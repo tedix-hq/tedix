@@ -11,10 +11,8 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
-import {
-	mcpPaymentsContractRouter,
-	requestBudgetOverrideForTedi,
-} from "./mcp-payments";
+import { mcpPaymentsContractRouter } from "./mcp-payments";
+import { requestBudgetOverrideForTedi } from "./mcp-payments-budget-override";
 
 const ORG = "00000000-0000-4000-8000-000000000001";
 const TEDI = "00000000-0000-4000-8000-000000000002";
