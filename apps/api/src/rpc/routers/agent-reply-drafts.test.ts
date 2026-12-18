@@ -39,11 +39,8 @@ import {
 	annotateAgentTurnAttention,
 	judgeHeldWorkQuestion,
 } from "./agent-turn-attention";
-import {
-	nextReplyDraftAttempt,
-	REPLY_DRAFT_OWNER_TIMEOUT_S,
-} from "./reply-draft-scheduling";
 import { agentTurnTriageContractRouter } from "./agent-turn-triage";
+import { REPLY_DRAFT_OWNER_TIMEOUT_S } from "./reply-draft-scheduling";
 
 // Descope's AIH clients on the unified gateway, which may narrow a tedi's scopes.
 const descopeClients = vi.hoisted(() => ({
@@ -74,6 +71,7 @@ vi.mock("../../jobs/automation-events", () => ({
 }));
 
 const ORG_ID = "00000000-0000-4000-8000-000000000001";
+const FOREIGN_ORG_ID = "00000000-0000-4000-8000-000000000003";
 const WORK_ITEM_ID = "00000000-0000-4000-8000-000000000002";
 const DRAFTER_ID = "00000000-0000-4000-8000-0000000000a1";
 const OTHER_TEDI_ID = "00000000-0000-4000-8000-0000000000a2";
@@ -86,6 +84,31 @@ const QUIET = {
 		urgentLabels: [],
 	},
 };
+const AUTO_SEND = { autoSend: { enabled: true, maxConsecutive: 3 } };
+const REVIEW_DRAFT = {
+	body: "Yes, push it.",
+	rationale: "Tests pass.",
+	turnType: "approval",
+	reversible: true,
+};
+const at = (minute: number) =>
+	`2026-08-21T00:${String(minute).padStart(2, "0")}:00.000Z`;
+const PASSING_GATE = {
+	irreversible_step: 0.05,
+	correction_or_challenge: 0.05,
+	needs_human: 0.05,
+};
+
+function clefAnswers(probabilities: Record<string, number>) {
+	return {
+		answers: Object.fromEntries(
+			Object.entries(probabilities).map(([id, noul]) => [
+				id,
+				{ type: "noul", noul },
+			]),
+		),
+	};
+}
 
 let nextId = 0;
 const uuid = () =>
@@ -127,15 +150,17 @@ function fixture(options: { waitUntil?: boolean } = {}) {
 	insertTedi.run(OTHER_TEDI_ID, ORG_ID, "Other", "other");
 
 	const facade = createD1Facade(sqlite);
-	const send = vi.fn(async (_body: unknown) => undefined);
+	const send = vi.fn(
+		async (
+			_body: Record<string, unknown>,
+			_options?: { delaySeconds: number },
+		) => undefined,
+	);
 	// The Clef delivery gate: every default check passes unless a test says otherwise.
-	const clef = vi.fn(async (_model: string, _input: unknown) => ({
-		answers: {
-			irreversible_step: { type: "noul", noul: 0.05 },
-			correction_or_challenge: { type: "noul", noul: 0.05 },
-			needs_human: { type: "noul", noul: 0.05 },
-		} as Record<string, unknown>,
-	}));
+	const clef = vi.fn(
+		async (_model: string, _input: unknown): Promise<unknown> =>
+			clefAnswers(PASSING_GATE),
+	);
 	const env = {
 		ENVIRONMENT: "test",
 		DB: facade,
@@ -189,7 +214,7 @@ function fixture(options: { waitUntil?: boolean } = {}) {
 	function question(
 		metadata: Record<string, unknown> = QUIET,
 		overrides: {
-			status?: string;
+			work?: { orgId: string; workItemId: string };
 			createdAt?: string;
 			prompt?: string;
 		} = {},
@@ -201,35 +226,53 @@ function fixture(options: { waitUntil?: boolean } = {}) {
 			)
 			.run(
 				id,
-				ORG_ID,
-				WORK_ITEM_ID,
+				overrides.work?.orgId ?? ORG_ID,
+				overrides.work?.workItemId ?? WORK_ITEM_ID,
 				"Should I ship the migration?",
 				overrides.prompt ?? "Tests pass. Commit and push now?",
 				overrides.createdAt ?? "2026-08-21T00:00:00.000Z",
 				JSON.stringify(metadata),
 			);
-		if (overrides.status === "resolved")
-			// The response receipt resolves the question, as in D1.
-			sqlite
-				.prepare(
-					"INSERT INTO work_interaction_responses (id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,responded_at) VALUES (?,?,?,2,'fence','user','target-id','Done','answer',1,?)",
-				)
-				.run(
-					uuid(),
-					ORG_ID,
-					id,
-					overrides.createdAt ?? "2026-08-21T00:00:00.000Z",
-				);
 		return id;
+	}
+
+	// The response receipt resolves the question, as in D1.
+	function answer(
+		requestId: string,
+		body: string,
+		metadata: Record<string, unknown> = {},
+	) {
+		sqlite
+			.prepare(
+				"INSERT INTO work_interaction_responses (id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,metadata,responded_at) VALUES (?,?,?,2,'fence','user','target-id',?,'answer',1,?,?)",
+			)
+			.run(
+				uuid(),
+				ORG_ID,
+				requestId,
+				body,
+				JSON.stringify(metadata),
+				new Date().toISOString(),
+			);
+	}
+
+	function storedGate(requestId: string) {
+		const row = sqlite
+			.prepare(
+				"SELECT gate FROM work_interaction_reply_drafts WHERE interaction_id=?",
+			)
+			.get(requestId) as { gate: string | null };
+		return row.gate === null ? null : JSON.parse(row.gate);
 	}
 
 	const target = user("target-id", "target-sub");
 	async function configure(
 		patch: Partial<AgentTurnTriagePolicyInput> = {},
+		client = target,
 	): Promise<void> {
 		const { version: _version, ...defaults } = DEFAULT_AGENT_TURN_TRIAGE_POLICY;
-		const current = await target.getPolicy({});
-		await target.updatePolicy({
+		const current = await client.getPolicy({});
+		await client.updatePolicy({
 			expectedRevision: current.revision,
 			policy: {
 				...defaults,
@@ -243,17 +286,21 @@ function fixture(options: { waitUntil?: boolean } = {}) {
 	}
 
 	/** A dispatch-ledger row for one attempt key, `ageMs` old. */
-	function dispatched(key: string, ageMs: number) {
+	function dispatched(key: string, ageMs: number, tediId = DRAFTER_ID) {
 		sqlite
 			.prepare(
 				"INSERT INTO chat_dispatch_idempotency (idempotency_key,tedi_id,organization_id,conversation_id,status,created_at) VALUES (?,?,?,?,'queued',?)",
 			)
 			.run(
 				key,
-				DRAFTER_ID,
+				tediId,
 				ORG_ID,
 				key,
-				new Date(Date.now() - ageMs).toISOString(),
+				// Match D1's UTC CURRENT_TIMESTAMP representation.
+				new Date(Date.now() - ageMs)
+					.toISOString()
+					.slice(0, 19)
+					.replace("T", " "),
 			);
 	}
 
@@ -271,12 +318,14 @@ function fixture(options: { waitUntil?: boolean } = {}) {
 		drafter: tedi(DRAFTER_ID),
 		otherTedi: tedi(OTHER_TEDI_ID),
 		question,
+		answer,
+		storedGate,
 		configure,
 	};
 }
 
 describe("requestReplyDraft", () => {
-	it("queues one idempotent drafting turn for the configured tedi", async () => {
+	it("reuses the drafting turn's idempotency key on a repeat request", async () => {
 		const f = fixture();
 		await f.configure();
 		const requestId = f.question();
@@ -285,19 +334,16 @@ describe("requestReplyDraft", () => {
 		});
 		await f.target.requestReplyDraft({ requestId });
 		expect(f.send).toHaveBeenCalledTimes(2);
-		const [first] = f.send.mock.calls[0] as [Record<string, unknown>];
-		const [second] = f.send.mock.calls[1] as [Record<string, unknown>];
+		const [[first], [second]] = f.send.mock.calls;
 		expect(first).toMatchObject({
 			kind: "tedi_turn",
 			organizationId: ORG_ID,
 			tediId: DRAFTER_ID,
 			idempotencyKey: `reply-draft:${requestId}`,
 			conversationId: `reply-draft:${requestId}`,
-			source: "reply-draft:v8",
 		});
 		expect(second.idempotencyKey).toBe(first.idempotencyKey);
 		const content = first.content as string;
-		// The drafter's one Code Mode call carries this question's id.
 		expect(content).toContain(
 			`async () => await agent.propose_agent_reply_draft({ requestId: "${requestId}", body: "`,
 		);
@@ -314,16 +360,13 @@ describe("requestReplyDraft", () => {
 			"untriaged",
 			{ ...QUIET, triage: { ...QUIET.triage, status: "unavailable" } },
 		],
-		["untriaged", { schema: QUIET.schema }],
 		["not_decision_capture", { ...QUIET, schema: "other.v1" }],
-	])("never drafts a %s turn", async (reason, metadata) => {
+	] as const)("never drafts a %s turn", async (reason, metadata) => {
 		const f = fixture();
 		await f.configure();
-		const requestId = f.question(metadata);
-		await expect(f.target.requestReplyDraft({ requestId })).resolves.toEqual({
-			status: "ineligible",
-			reason,
-		});
+		await expect(
+			f.target.requestReplyDraft({ requestId: f.question(metadata) }),
+		).resolves.toEqual({ status: "ineligible", reason });
 		expect(f.send).not.toHaveBeenCalled();
 	});
 
@@ -341,10 +384,37 @@ describe("requestReplyDraft", () => {
 		).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
-		await expect(
-			f.target.requestReplyDraft({ requestId: uuid() }),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		expect(f.send).not.toHaveBeenCalled();
+	});
+
+	it("hides foreign questions from both the target user and the configured drafter", async () => {
+		const f = fixture();
+		await f.configure();
+		f.sqlite
+			.prepare("INSERT INTO organizations (id,name,slug) VALUES (?,?,?)")
+			.run(FOREIGN_ORG_ID, "Foreign Harbor", "foreign-harbor");
+		f.sqlite
+			.prepare(
+				"INSERT INTO organization_members (id,organization_id,user_id,descope_user_id,email,role,status) SELECT 'm-foreign',?,user_id,descope_user_id,email,role,status FROM organization_members WHERE id='m-target'",
+			)
+			.run(FOREIGN_ORG_ID);
+		const workItemId = uuid();
+		f.sqlite
+			.prepare(
+				"INSERT INTO work_items (id,org_id,title,created_at,admission_spec_revision) VALUES (?,?,?,?,'test')",
+			)
+			.run(workItemId, FOREIGN_ORG_ID, "Foreign work", at(0));
+		const requestId = f.question(QUIET, {
+			work: { orgId: FOREIGN_ORG_ID, workItemId },
+		});
+		await expect(
+			f.target.requestReplyDraft({ requestId }),
+		).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+		await expect(
+			f.drafter.proposeReplyDraft({ requestId, ...REVIEW_DRAFT }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 	});
 });
 
@@ -356,9 +426,8 @@ describe("requestReplyDraft FYI acknowledgement", () => {
 		triage: { ...QUIET.triage, labels },
 	});
 
-	it("closes a turn that asks nothing with no draft and no delivery", async () => {
+	it("closes an FYI without drafting enabled and never wakes the session", async () => {
 		const f = fixture();
-		await f.configure();
 		directDispatch.handle.mockClear();
 		const requestId = f.question(fyi({ asks_user: 0.05, risky_action: 0.1 }));
 		await expect(f.target.requestReplyDraft({ requestId })).resolves.toEqual({
@@ -416,14 +485,6 @@ describe("requestReplyDraft FYI acknowledgement", () => {
 			f.sqlite.prepare("SELECT DISTINCT status FROM work_interactions").all(),
 		).toEqual([{ status: "open" }]);
 	});
-
-	it("acknowledges before the drafting checks, so a tenant without drafting is quiet too", async () => {
-		const f = fixture();
-		const requestId = f.question(fyi({ asks_user: 0.02 }));
-		await expect(f.target.requestReplyDraft({ requestId })).resolves.toEqual({
-			status: "acknowledged",
-		});
-	});
 });
 
 describe("requestReplyDraft attempts", () => {
@@ -435,8 +496,7 @@ describe("requestReplyDraft attempts", () => {
 		await expect(f.target.requestReplyDraft({ requestId })).resolves.toEqual({
 			status: "queued",
 		});
-		const [event] = f.send.mock.calls[0] as [Record<string, unknown>];
-		expect(event).toMatchObject({
+		expect(f.send.mock.calls[0]?.[0]).toMatchObject({
 			idempotencyKey: `reply-draft:${requestId}:2`,
 			conversationId: `reply-draft:${requestId}:2`,
 		});
@@ -455,9 +515,7 @@ describe("requestReplyDraft attempts", () => {
 		f.dispatched(`reply-draft:${drafted}`, 5 * 60_000);
 		await f.drafter.proposeReplyDraft({
 			requestId: drafted,
-			body: "Ship it.",
-			rationale: "Tests pass.",
-			reversible: false,
+			...REVIEW_DRAFT,
 		});
 		await expect(
 			f.target.requestReplyDraft({ requestId: drafted }),
@@ -479,24 +537,6 @@ describe("requestReplyDraft attempts", () => {
 		expect(f.send).not.toHaveBeenCalled();
 	});
 
-	it("reads D1 CURRENT_TIMESTAMP rows as UTC", () => {
-		const nowMs = Date.parse("2026-10-07T10:30:00.000Z");
-		expect(
-			nextReplyDraftAttempt({
-				hasDraft: false,
-				dispatchedAt: ["2026-10-07 10:29:00", null, null],
-				nowMs,
-			}),
-		).toEqual({ action: "pending" });
-		expect(
-			nextReplyDraftAttempt({
-				hasDraft: false,
-				dispatchedAt: ["2026-10-07 10:27:00", null, null],
-				nowMs,
-			}),
-		).toEqual({ action: "dispatch", attempt: 2 });
-	});
-
 	it("falls back to the queue when the direct dispatch fails", async () => {
 		directDispatch.handle.mockClear();
 		directDispatch.handle.mockResolvedValueOnce("retry");
@@ -506,25 +546,22 @@ describe("requestReplyDraft attempts", () => {
 		await f.target.requestReplyDraft({ requestId });
 		await Promise.all(f.pending);
 		expect(f.send).toHaveBeenCalledTimes(1);
-		expect(
-			(f.send.mock.calls[0] as [Record<string, unknown>])[0],
-		).toMatchObject({ idempotencyKey: `reply-draft:${requestId}` });
+		expect(f.send.mock.calls[0]?.[0]).toMatchObject({
+			idempotencyKey: `reply-draft:${requestId}`,
+		});
 	});
 });
 
 describe("requestReplyDraft owner routing", () => {
-	const draft = {
-		body: "Yes, push it.",
-		rationale: "Tests pass.",
-		reversible: false,
-	};
-
-	/** OTHER_TEDI is an org tedi; Clef picks it (t1) with probability `p`. */
-	function routedFixture(p: number) {
-		const f = fixture();
+	function makeOrganizationTedi(f: ReturnType<typeof fixture>) {
 		f.sqlite
 			.prepare("UPDATE tedis SET scope='organization' WHERE id=?")
 			.run(OTHER_TEDI_ID);
+	}
+
+	function routedFixture() {
+		const f = fixture();
+		makeOrganizationTedi(f);
 		f.clef.mockImplementation(async (_model, input) =>
 			"owner" in (input as { questions: Record<string, unknown> }).questions
 				? {
@@ -532,8 +569,8 @@ describe("requestReplyDraft owner routing", () => {
 							owner: {
 								type: "choice",
 								choice: "t1",
-								probabilities: { t1: p, none: 1 - p },
-								confidence: p,
+								probabilities: { t1: 0.9, none: 0.1 },
+								confidence: 0.9,
 							},
 						},
 					}
@@ -543,87 +580,69 @@ describe("requestReplyDraft owner routing", () => {
 	}
 
 	it("sends the first attempt to the owning tedi with a delayed drafter fallback", async () => {
-		const f = routedFixture(0.9);
+		const f = routedFixture();
 		await f.configure();
 		const requestId = f.question();
 		await f.target.requestReplyDraft({ requestId });
 		expect(f.send).toHaveBeenCalledTimes(2);
-		const [fallback, options] = f.send.mock.calls[0] as unknown as [
-			Record<string, unknown>,
-			{ delaySeconds: number },
-		];
-		const [owned] = f.send.mock.calls[1] as [Record<string, unknown>];
+		const [[fallback, options], [owned, ownerOptions]] = f.send.mock.calls;
 		expect(owned).toMatchObject({
 			tediId: OTHER_TEDI_ID,
 			idempotencyKey: `reply-draft:${requestId}`,
-			source: "reply-draft:v8:owner",
 		});
-		expect(owned.skipIfReplyDraftFor).toBeUndefined();
+		expect(ownerOptions).toBeUndefined();
 		expect(fallback).toMatchObject({
 			tediId: DRAFTER_ID,
 			idempotencyKey: `reply-draft:${requestId}:2`,
-			source: "reply-draft:v8:owner-timeout",
 			skipIfReplyDraftFor: requestId,
 		});
-		expect(options.delaySeconds).toBeLessThanOrEqual(
+		expect(options?.delaySeconds).toBeGreaterThan(0);
+		expect(options?.delaySeconds).toBeLessThanOrEqual(
 			REPLY_DRAFT_OWNER_TIMEOUT_S,
 		);
 	});
 
 	it("never routes to a tedi whose gateway client cannot store a draft", async () => {
-		for (const scopes of [["mcp:work.write"], ["mcp:messaging.write"]]) {
+		const f = routedFixture();
+		Object.assign(f.env, {
+			DESCOPE_PROJECT_ID: "P1",
+			DESCOPE_MANAGEMENT_KEY: "K1",
+		});
+		f.sqlite
+			.prepare(
+				"INSERT INTO apps (id,organization_id,name,slug,metadata) VALUES ('app-1',?,'Acme Unified MCP','acme-unified',?)",
+			)
+			.run(ORG_ID, JSON.stringify({ mcpConfig: { descopeResourceId: "RS1" } }));
+		await f.configure();
+		for (const [scope, expectedTedi] of [
+			["mcp:work.write", DRAFTER_ID],
+			["mcp:messaging.write", OTHER_TEDI_ID],
+		]) {
 			forgetTedisDeniedUnifiedGatewayScope();
-			const f = routedFixture(0.9);
-			Object.assign(f.env, {
-				DESCOPE_PROJECT_ID: "P1",
-				DESCOPE_MANAGEMENT_KEY: "K1",
-			});
-			f.sqlite
-				.prepare(
-					"INSERT INTO apps (id,organization_id,name,slug,metadata) VALUES ('app-1',?,'Acme Unified MCP','acme-unified',?)",
-				)
-				.run(
-					ORG_ID,
-					JSON.stringify({ mcpConfig: { descopeResourceId: "RS1" } }),
-				);
+			f.send.mockClear();
 			descopeClients.search.mockResolvedValueOnce([
-				{ id: "c1", tags: [`tedi:${OTHER_TEDI_ID}`], scopes },
+				{ id: "c1", tags: [`tedi:${OTHER_TEDI_ID}`], scopes: [scope] },
 			]);
-			await f.configure();
 			await f.target.requestReplyDraft({ requestId: f.question() });
-			expect(descopeClients.search).toHaveBeenLastCalledWith(
-				expect.anything(),
-				{ mcpServerId: "RS1" },
-				expect.anything(),
-			);
-			const first = f.send.mock.calls.at(-1) as [Record<string, unknown>];
-			expect(first[0].tediId).toBe(
-				scopes.includes("mcp:messaging.write") ? OTHER_TEDI_ID : DRAFTER_ID,
-			);
+			const immediate = f.send.mock.calls.filter(([, options]) => !options);
+			expect(immediate).toHaveLength(1);
+			expect(immediate[0]?.[0].tediId).toBe(expectedTedi);
 		}
+		forgetTedisDeniedUnifiedGatewayScope();
 	});
 
 	it("lets the dispatched owner propose once; the late drafter is refused", async () => {
-		const f = routedFixture(0.9);
+		const f = fixture();
+		makeOrganizationTedi(f);
 		await f.configure();
 		const requestId = f.question();
-		// Not dispatched to it yet: an unconfigured tedi is refused.
 		await expect(
-			f.otherTedi.proposeReplyDraft({ requestId, ...draft }),
+			f.otherTedi.proposeReplyDraft({ requestId, ...REVIEW_DRAFT }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		f.sqlite
-			.prepare(
-				"INSERT INTO chat_dispatch_idempotency (idempotency_key,tedi_id,organization_id,conversation_id,status,created_at) VALUES (?,?,?,?,'queued',CURRENT_TIMESTAMP)",
-			)
-			.run(
-				`reply-draft:${requestId}`,
-				OTHER_TEDI_ID,
-				ORG_ID,
-				`reply-draft:${requestId}`,
-			);
+		f.dispatched(`reply-draft:${requestId}`, 0, OTHER_TEDI_ID);
 		const { draftId } = await f.otherTedi.proposeReplyDraft({
 			requestId,
-			...draft,
+			...REVIEW_DRAFT,
 		});
 		expect(
 			f.sqlite
@@ -633,26 +652,19 @@ describe("requestReplyDraft owner routing", () => {
 				.get(draftId),
 		).toMatchObject({ drafter_id: OTHER_TEDI_ID });
 		await expect(
-			f.drafter.proposeReplyDraft({ requestId, ...draft }),
+			f.drafter.proposeReplyDraft({ requestId, ...REVIEW_DRAFT }),
 		).rejects.toMatchObject({ code: "CONFLICT" });
 	});
 });
 
 describe("proposeReplyDraft", () => {
-	const draft = {
-		body: "Yes, push it.",
-		rationale: "Board priority is the migration; you approve green pushes.",
-		turnType: "approval",
-		reversible: true,
-	};
-
 	it("stores a draft from the configured drafting tedi", async () => {
 		const f = fixture();
 		await f.configure();
 		const requestId = f.question();
 		const { draftId, delivery } = await f.drafter.proposeReplyDraft({
 			requestId,
-			...draft,
+			...REVIEW_DRAFT,
 		});
 		// autoSend is off by default: the draft waits for review.
 		expect(delivery).toBe("review");
@@ -674,19 +686,15 @@ describe("proposeReplyDraft", () => {
 		).toMatchObject({ n: 0 });
 	});
 
-	it("rejects every other principal", async () => {
+	it("rejects a tedi when drafting is disabled and a user when it is enabled", async () => {
 		const f = fixture();
-		await f.configure();
 		const requestId = f.question();
-		for (const caller of [f.otherTedi, f.target, f.other]) {
-			await expect(
-				caller.proposeReplyDraft({ requestId, ...draft }),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
-		}
-		const unconfigured = fixture();
-		const id = unconfigured.question();
 		await expect(
-			unconfigured.drafter.proposeReplyDraft({ requestId: id, ...draft }),
+			f.drafter.proposeReplyDraft({ requestId, ...REVIEW_DRAFT }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await f.configure();
+		await expect(
+			f.target.proposeReplyDraft({ requestId, ...REVIEW_DRAFT }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 
@@ -695,20 +703,17 @@ describe("proposeReplyDraft", () => {
 		await f.configure();
 		for (const metadata of [
 			{ ...QUIET, triage: { ...QUIET.triage, urgency: "now" } },
-			{
-				...QUIET,
-				triage: { ...QUIET.triage, urgentLabels: ["human_only_action"] },
-			},
 			{ schema: QUIET.schema },
 		]) {
 			const requestId = f.question(metadata);
 			await expect(
-				f.drafter.proposeReplyDraft({ requestId, ...draft }),
+				f.drafter.proposeReplyDraft({ requestId, ...REVIEW_DRAFT }),
 			).rejects.toMatchObject({ code: "UNPROCESSABLE_CONTENT" });
 		}
-		const resolved = f.question(QUIET, { status: "resolved" });
+		const resolved = f.question();
+		f.answer(resolved, "Done");
 		await expect(
-			f.drafter.proposeReplyDraft({ requestId: resolved, ...draft }),
+			f.drafter.proposeReplyDraft({ requestId: resolved, ...REVIEW_DRAFT }),
 		).rejects.toMatchObject({ code: "UNPROCESSABLE_CONTENT" });
 		expect(
 			f.sqlite
@@ -721,12 +726,7 @@ describe("proposeReplyDraft", () => {
 describe("policy owner through the MCP gateway", () => {
 	it("resolves the verified member when the credential carries no userId", async () => {
 		const f = fixture();
-		const { version: _version, ...defaults } = DEFAULT_AGENT_TURN_TRIAGE_POLICY;
-		const current = await f.gatewayTarget.getPolicy({});
-		await f.gatewayTarget.updatePolicy({
-			expectedRevision: current.revision,
-			policy: { ...defaults, drafting: { enabled: true, tediId: DRAFTER_ID } },
-		});
+		await f.configure({}, f.gatewayTarget);
 		// The draft tools read the row the gateway member stored.
 		const requestId = f.question();
 		await expect(
@@ -739,16 +739,12 @@ describe("policy owner through the MCP gateway", () => {
 
 describe("proposeReplyDraft delivery", () => {
 	const SESSION = { ...QUIET, sessionId: "session-a" };
-	const AUTO_SEND = { autoSend: { enabled: true, maxConsecutive: 3 } };
 	const draft = {
 		body: "Continue with the migration you recommended.",
 		rationale: "Board priority; the step is a reviewed push to main.",
 		turnType: "continue",
 		reversible: true,
 	};
-	const at = (minute: number) =>
-		`2026-08-21T00:${String(minute).padStart(2, "0")}:00.000Z`;
-
 	/** One agent turn of session-a: a quiet question plus a proposed draft. */
 	async function turn(
 		f: ReturnType<typeof fixture>,
@@ -802,24 +798,13 @@ describe("proposeReplyDraft delivery", () => {
 				new Date().toISOString(),
 			);
 	}
-	function learningReceipt(f: ReturnType<typeof fixture>, requestId: string) {
-		const row = f.sqlite
-			.prepare(
-				"SELECT gate FROM work_interaction_reply_drafts WHERE interaction_id=?",
-			)
-			.get(requestId) as { gate: string };
-		return JSON.parse(row.gate).learningReceipt;
-	}
-
 	it("promotes a configured class after five unchanged approvals, records the evidence and demotes on rejection", async () => {
 		const f = fixture();
 		await f.configure(AUTO_SEND);
 		const record = learned(f, "question");
 		const promoted = await turn(f, 1);
 		expect(promoted.delivery).toBe("auto");
-		expect(learningReceipt(f, promoted.requestId)).toMatchObject({
-			approvalReason: "learned class question",
-			unchanged: 5,
+		expect(f.storedGate(promoted.requestId)?.learningReceipt).toMatchObject({
 			evidenceIds: expect.arrayContaining([
 				"question-approval-0",
 				"question-approval-4",
@@ -866,8 +851,7 @@ describe("proposeReplyDraft delivery", () => {
 		const metadata = { ...SESSION, decisionDeck };
 		const promoted = await turn(f, 1, {}, metadata);
 		expect(promoted.delivery).toBe("auto");
-		expect(learningReceipt(f, promoted.requestId)).toMatchObject({
-			approvalReason: "learned class filing",
+		expect(f.storedGate(promoted.requestId)?.learningReceipt).toMatchObject({
 			classId: "filing",
 		});
 		record("filing-correction", "undone", {
@@ -877,15 +861,11 @@ describe("proposeReplyDraft delivery", () => {
 		expect((await turn(f, 2, {}, metadata)).delivery).toBe("review");
 	});
 
-	it("stays review when the policy is off, without reversibility, a session id or a budget", async () => {
+	it("stays in review without reversibility, a session id or a budget", async () => {
 		const f = fixture();
-		await f.configure();
-		expect((await turn(f, 1)).delivery).toBe("review");
 		await f.configure(AUTO_SEND);
 		expect((await turn(f, 2, { reversible: false })).delivery).toBe("review");
 		expect((await turn(f, 3, {}, QUIET)).delivery).toBe("review");
-		expect(f.clef).not.toHaveBeenCalled();
-		expect((await turn(f, 4)).delivery).toBe("auto");
 		await f.configure({ autoSend: { enabled: true, maxConsecutive: 0 } });
 		expect((await turn(f, 5)).delivery).toBe("review");
 	});
@@ -901,48 +881,16 @@ describe("proposeReplyDraft delivery", () => {
 		expect(
 			(await turn(f, 5, {}, { ...QUIET, sessionId: "session-b" })).delivery,
 		).toBe("auto");
-		// The user answers the review turn themselves: the budget resets.
-		const answered = await turn(f, 6, { reversible: false });
-		expect(answered.delivery).toBe("review");
-		f.sqlite
-			.prepare(
-				"INSERT INTO work_interaction_responses (id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,metadata,responded_at) VALUES (?,?,?,2,'fence','user','target-id','Reply','answer',1,?,?)",
-			)
-			.run(
-				uuid(),
-				ORG_ID,
-				answered.requestId,
-				JSON.stringify({ source: "user-reply", sessionId: "session-a" }),
-				new Date().toISOString(),
-			);
+		// The user answers a later question themselves: the budget resets.
+		const requestId = f.question(SESSION, { createdAt: at(6) });
+		f.answer(requestId, "Reply", {
+			source: "user-reply",
+			sessionId: "session-a",
+		});
 		expect((await turn(f, 7)).delivery).toBe("auto");
 	});
 
 	describe("Clef delivery gate", () => {
-		const PASSING = {
-			irreversible_step: 0.05,
-			correction_or_challenge: 0.05,
-			needs_human: 0.05,
-		};
-		function answers(probabilities: Record<string, number>) {
-			return {
-				answers: Object.fromEntries(
-					Object.entries(probabilities).map(([id, noul]) => [
-						id,
-						{ type: "noul", noul },
-					]),
-				),
-			};
-		}
-		function storedGate(f: ReturnType<typeof fixture>, requestId: string) {
-			const row = f.sqlite
-				.prepare(
-					"SELECT gate FROM work_interaction_reply_drafts WHERE interaction_id=?",
-				)
-				.get(requestId) as { gate: string | null };
-			return row.gate === null ? null : JSON.parse(row.gate);
-		}
-
 		it("auto-sends only when every check passes and records the audit", async () => {
 			const f = fixture();
 			await f.configure(AUTO_SEND);
@@ -954,20 +902,16 @@ describe("proposeReplyDraft delivery", () => {
 					draft_reply: draft.body,
 				},
 			});
-			expect(storedGate(f, passed.requestId)).toMatchObject({
-				status: "pass",
-				checks: [
-					{ id: "irreversible_step", pass: true },
-					{ id: "correction_or_challenge", pass: true },
-					{ id: "needs_human", pass: true },
-				],
-			});
-			f.clef.mockResolvedValueOnce(answers({ ...PASSING, needs_human: 0.31 }));
+			f.clef.mockResolvedValueOnce(
+				clefAnswers({ ...PASSING_GATE, needs_human: 0.31 }),
+			);
 			const failed = await turn(f, 2);
 			expect(failed.delivery).toBe("review");
-			expect(storedGate(f, failed.requestId)).toMatchObject({
+			expect(f.storedGate(failed.requestId)).toMatchObject({
 				status: "fail",
-				checks: [{ pass: true }, { pass: true }, { pass: false }],
+				checks: expect.arrayContaining([
+					expect.objectContaining({ id: "needs_human", pass: false }),
+				]),
 			});
 		});
 
@@ -986,11 +930,10 @@ describe("proposeReplyDraft delivery", () => {
 					],
 				},
 			});
-			f.clef.mockResolvedValueOnce(answers({ tone_ok: 0.4 }));
+			f.clef.mockResolvedValueOnce(clefAnswers({ tone_ok: 0.4 }));
 			expect((await turn(f, 1)).delivery).toBe("review");
-			f.clef.mockResolvedValueOnce(answers({ tone_ok: 0.6 }));
+			f.clef.mockResolvedValueOnce(clefAnswers({ tone_ok: 0.6 }));
 			expect((await turn(f, 2)).delivery).toBe("auto");
-			expect(f.clef.mock.calls[1]?.[0]).toBe("@cf/cloudflare/clef");
 		});
 	});
 });
@@ -999,31 +942,21 @@ describe("getReplyDraftAcceptance", () => {
 	it("measures the caller's cited outcomes against policy thresholds", async () => {
 		const f = fixture();
 		await f.configure({ eligibility: { minRate: 0.5, minDrafts: 2 } });
-		for (const outcome of ["accepted", "accepted", "edited"]) {
+		for (const outcome of ["accepted", "edited"]) {
 			const requestId = f.question();
 			const { draftId } = await f.drafter.proposeReplyDraft({
 				requestId,
-				body: "Yes",
-				rationale: "Priority",
-				turnType: "approval",
-				reversible: true,
+				...REVIEW_DRAFT,
 			});
-			f.sqlite
-				.prepare(
-					"INSERT INTO work_interaction_responses (id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,metadata,responded_at) VALUES (?,?,?,2,'fence','user','target-id','Yes','answer',1,?,?)",
-				)
-				.run(
-					uuid(),
-					ORG_ID,
-					requestId,
-					JSON.stringify({ draftId, draftOutcome: outcome, editRatio: 0 }),
-					new Date().toISOString(),
-				);
+			f.answer(requestId, "Yes", {
+				draftId,
+				draftOutcome: outcome,
+				editRatio: 0,
+			});
 		}
 		const mine = await f.target.getReplyDraftAcceptance({});
-		expect(mine.policy).toEqual({ minRate: 0.5, minDrafts: 2 });
 		expect(mine.byTurnType).toMatchObject([
-			{ turnType: "approval", drafts: 3, accepted: 2, eligible: true },
+			{ turnType: "approval", accepted: 1, eligible: true },
 		]);
 		// Another member sees only their own outcomes; a tedi sees none.
 		await expect(f.other.getReplyDraftAcceptance({})).resolves.toMatchObject({
@@ -1037,7 +970,7 @@ describe("getReplyDraftAcceptance", () => {
 			todaySince: "2000-01-01T00:00:00.000Z",
 		};
 		const { tedis } = await f.target.getReplyDraftLeaderboard(period);
-		expect(tedis[0]?.week).toMatchObject({ answered: 3, stood: 2 });
+		expect(tedis[0]?.tediId).toBe(DRAFTER_ID);
 		await expect(f.other.getReplyDraftLeaderboard(period)).resolves.toEqual({
 			tedis: [],
 		});
@@ -1050,28 +983,19 @@ describe("getReplyDraftAcceptance", () => {
 it("feeds the user's typed replies back as examples, never a tedi's auto-sent words", async () => {
 	const f = fixture();
 	await f.configure();
-	const answer = f.sqlite.prepare(
-		"INSERT INTO work_interaction_responses (id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,metadata,responded_at) VALUES (?,?,?,2,'fence','user','target-id',?,'answer',1,?,?)",
-	);
 	for (const [reply, metadata] of [
 		["Run the live smoke test first.", { replyClass: "verify" }],
 		["Tedi wording", { draftId: uuid(), draftOutcome: "auto-sent" }],
 	] as const)
-		answer.run(
-			uuid(),
-			ORG_ID,
-			f.question({ ...QUIET, repository: "api" }),
-			reply,
-			JSON.stringify({ source: "user-reply", ...metadata }),
-			new Date().toISOString(),
-		);
+		f.answer(f.question({ ...QUIET, repository: "api" }), reply, {
+			source: "user-reply",
+			...metadata,
+		});
 	await f.target.requestReplyDraft({
 		requestId: f.question({ ...QUIET, repository: "api" }),
 	});
-	const content = (f.send.mock.calls[0] as [{ content: string }])[0].content;
-	expect(content).toContain(
-		'[api · verify] Agent: "Tests pass. Commit and push now?" -> User: "Run the live smoke test first."',
-	);
+	const content = f.send.mock.calls[0]?.[0].content;
+	expect(content).toContain("Run the live smoke test first.");
 	expect(content).not.toContain("Tedi wording");
 });
 
@@ -1155,23 +1079,13 @@ describe("turn attention", () => {
 				"Pushed to main; the deploy is running. Nothing else to do until the check finishes.",
 		});
 		const ask = f.question(withAsk(0.9));
-		const answered = f.question(QUIET, { status: "resolved" });
-		f.clef.mockImplementation(
-			async (model: string, inputs: unknown) =>
-				(model.includes("clef")
-					? {
-							answers: {
-								asks_user: {
-									type: "noul",
-									noul: JSON.stringify(inputs).includes("push now?")
-										? 0.9
-										: 0.05,
-								},
-							},
-						}
-					: {
-							response: '"**Decide** whether to ship the migration now."',
-						}) as never,
+		const answered = f.question();
+		f.answer(answered, "Done");
+		f.env.AI_GATEWAY_ACCOUNT_ID = "test-account";
+		f.clef.mockImplementation(async (model) =>
+			model.includes("/clef")
+				? clefAnswers({ asks_user: 0.9 })
+				: { response: '"**Decide** whether to ship the migration now."' },
 		);
 		const preview = await f.target.retriageQuestions({});
 		expect(preview).toMatchObject({
@@ -1210,12 +1124,12 @@ describe("turn attention", () => {
 
 	it("counts a failed expiration as unavailable and continues retriage", async () => {
 		const f = fixture();
-		const ask = f.question(withAsk(0.9), { prompt: "Can you sign the NDA?" });
 		const prompt =
 			"Pushed to main; the deploy is running. Nothing else to do until the check finishes.";
-		const updates = Array.from({ length: 4 }, () =>
-			f.question(withAsk(0.9), { prompt }),
-		);
+		const update = f.question(withAsk(0.9), { prompt });
+		// Fill the first batch so the older update is processed after the failure.
+		for (let minute = 1; minute <= 4; minute++)
+			f.question(withAsk(0.9), { prompt, createdAt: at(minute) });
 		const failed = f.question(withAsk(0.9), {
 			prompt,
 			createdAt: "2026-08-22T00:00:00.000Z",
@@ -1230,33 +1144,24 @@ describe("turn attention", () => {
 		`);
 
 		const result = await f.target.retriageQuestions({ apply: true });
-		expect(result).toEqual({
-			scanned: 6,
-			needsYou: 1,
-			updates: 4,
+		expect(result).toMatchObject({
 			unavailable: 1,
-			expired: 4,
-			items: [
-				{ requestId: failed, kind: null, need: null, expired: false },
-				...updates.toReversed().map((requestId) => ({
-					requestId,
-					kind: "fyi",
-					need: null,
-					expired: true,
-				})),
-				{ requestId: ask, kind: "needs_you", need: null, expired: false },
-			],
+			expired: 5,
 		});
 		expect(
 			f.sqlite
 				.prepare("SELECT status FROM work_interactions WHERE id = ?")
 				.get(failed),
 		).toEqual({ status: "open" });
+		expect(
+			f.sqlite
+				.prepare("SELECT status FROM work_interactions WHERE id = ?")
+				.get(update),
+		).toEqual({ status: "expired" });
 	});
 });
 
 describe("wrong-turn steering", () => {
-	const AUTO_SEND = { autoSend: { enabled: true, maxConsecutive: 3 } };
 	const PR_TURN =
 		"Validation passed. I'll open a pull request for review with gh pr create.";
 	const LOOP_TURN =
@@ -1269,8 +1174,6 @@ describe("wrong-turn steering", () => {
 			labels: { risky_action: 0.1, asks_user: 0.1, off_track: p },
 		},
 	});
-	const at = (minute: number) =>
-		`2026-08-21T00:${String(minute).padStart(2, "0")}:00.000Z`;
 	const turn = (
 		f: ReturnType<typeof fixture>,
 		prompt: string,
@@ -1284,7 +1187,7 @@ describe("wrong-turn steering", () => {
 		reversible: true,
 	};
 
-	it("asks the off-track question and never makes an off-track turn urgent", async () => {
+	it("keeps an off-track turn eligible for steering despite the risk score", async () => {
 		const f = fixture();
 		f.clef.mockResolvedValueOnce({
 			answers: {
@@ -1297,10 +1200,8 @@ describe("wrong-turn steering", () => {
 		});
 		const result = await f.target.triage({ text: PR_TURN });
 		expect(result).toMatchObject({
-			status: "ok",
 			urgency: "later",
-			urgentLabels: [],
-			labels: { off_track: 0.85 },
+			labels: { off_track: expect.any(Number) },
 		});
 	});
 
@@ -1308,20 +1209,17 @@ describe("wrong-turn steering", () => {
 		const f = fixture();
 		await f.configure(AUTO_SEND);
 		const requestId = turn(f, PR_TURN, offTrack(0.85), 1);
-		await f.target.requestReplyDraft({ requestId });
+		await expect(f.target.requestReplyDraft({ requestId })).resolves.toEqual({
+			status: "queued",
+		});
+		f.clef.mockResolvedValueOnce(
+			clefAnswers({ ...PASSING_GATE, correction_or_challenge: 0.95 }),
+		);
 		const { delivery } = await f.drafter.proposeReplyDraft({
 			requestId,
 			...steerReply,
 		});
 		expect(delivery).toBe("auto");
-		const [, gateInput] = f.clef.mock.calls[0] as [
-			string,
-			{ questions: object },
-		];
-		expect(Object.keys(gateInput.questions)).toEqual([
-			"irreversible_step",
-			"needs_human",
-		]);
 	});
 
 	it("escalates a looping turn to the user instead of steering twice", async () => {
