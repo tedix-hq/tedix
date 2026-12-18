@@ -371,9 +371,11 @@ copy exists.
 
 Separately, each organization keeps its own copy of its audit trail: the
 daily steps of the `d1-retention` tick write every finished UTC day to
-`R2_BUCKET` as gzip JSON Lines, one object per hour
-(`audit-exports/v1/<org>/<YYYY-MM-DD>/<HH>.jsonl.gz`, the `audit.export`
-event shape), retries the last seven days, and keeps existing objects
+`R2_BUCKET` as gzip JSON Lines (the `audit.export` event shape). Each object
+holds up to 1,000 events: the first part uses
+`audit-exports/v1/<org>/<YYYY-MM-DD>/<HH>.jsonl.gz`, followed by
+`<HH>-2.jsonl.gz` and higher part numbers as needed. The tick resumes interrupted
+hours, retries the last seven days, and keeps existing objects
 indefinitely (`apps/api/src/services/audit-daily-export.ts`).
 
 A run that stops anywhere leaves the main rows in place; the next tick repeats

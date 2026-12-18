@@ -25,6 +25,9 @@ function store() {
 function stores() {
 	const main = store();
 	const logs = store();
+	logs.sqlite.exec(
+		"INSERT INTO log_partition VALUES ('open', 'active', '1970-01-01T00:00:00.000Z', NULL, '2026-01-01T00:00:00.000Z')",
+	);
 	configureLogStore(main.db, { LOGS_DB: logs.binding });
 	return { main, logs };
 }

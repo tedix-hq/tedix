@@ -36,6 +36,7 @@ import {
 	insertAuditEvent,
 	insertAuditEventsBatch,
 	moveRoutineAuditEventsToLogs,
+	readAuditDailyExportPage,
 	searchAuditEvents,
 } from "./audit";
 import {
@@ -1040,11 +1041,16 @@ it("queues Postgres audit writes on the outbox and drains them to LOGS_DB", asyn
 		configureLogStore(pg.db, bindings, [], postgresClientView(pg.db));
 		configureAuditDelivery(pg.db, bindings);
 		const change = { ...event, action: "organization.updated" };
-		await insertAuditEvent(pg.db, { ...change, id: "pending" });
+		await insertAuditEvent(pg.db, {
+			...change,
+			id: "pending",
+			occurredAt: new Date("2026-10-25T14:59:59.500Z"),
+		});
 		await insertAuditEvent(pg.db, {
 			...event,
 			id: "telemetry",
 			action: "mcp.tool.execute",
+			occurredAt: new Date("2026-10-25T14:59:59.000Z"),
 		});
 		await insertAuditEvent(pg.db, {
 			...event,
@@ -1078,7 +1084,27 @@ it("queues Postgres audit writes on the outbox and drains them to LOGS_DB", asyn
 			"policy",
 			"telemetry",
 		]);
+		const exportPage = {
+			organizationId: event.organizationId,
+			startDate: "2026-10-25T14:00:00.000Z",
+			endDate: "2026-10-25T14:59:59.999Z",
+			limit: 1,
+		};
+		const [first] = await readAuditDailyExportPage(pg.db, exportPage);
+		expect(first?.id).toBe("telemetry");
+		const nextPage = {
+			...exportPage,
+			cursor: { id: "telemetry", timestamp: "2026-10-25T14:59:59.000Z" },
+		};
+		expect((await readAuditDailyExportPage(pg.db, nextPage))[0]).toMatchObject({
+			id: "pending",
+			timestamp: new Date("2026-10-25T14:59:59.500Z"),
+		});
 		expect(await drainAuditDeliveryOutbox(pg.db, bindings)).toBe(2);
+		expect((await readAuditDailyExportPage(pg.db, nextPage))[0]).toMatchObject({
+			id: "pending",
+			timestamp: new Date("2026-10-25T14:59:59.000Z"),
+		});
 		expect(delivered.get("org-other")?.map((row) => row.id)).toEqual([
 			"batch-pending",
 		]);

@@ -2,31 +2,31 @@
  * Daily audit export to each organization's storage (decision 5c5512a5).
  *
  * Audit events stay 90 days in D1. Before they age out, daily D1 retention
- * writes every organization's events of each finished
- * UTC day to R2 as gzip JSON Lines, one object per hour so no day has to fit
- * in Worker memory:
+ * writes each finished UTC day to R2 as gzip JSON Lines, at most
+ * AUDIT_DAILY_EXPORT_PART_ROWS events per object:
  *
  *   audit-exports/v1/<organizationId>/<YYYY-MM-DD>/<HH>.jsonl.gz
+ *   audit-exports/v1/<organizationId>/<YYYY-MM-DD>/<HH>-2.jsonl.gz, etc.
  *
  * Each line is the event exactly as `GET /audit/export?format=jsonl` returns
  * it. Objects are kept indefinitely; this export never deletes history.
  *
- * Every step is idempotent: an hour whose object exists is skipped, so a tick
- * that ran out of time resumes the next night, and the last
+ * A part's metadata records the cursor for the next part, if any.
+ * Existing objects without a cursor finish the hour. Interrupted runs resume
+ * from the last stored part, and the last
  * `AUDIT_DAILY_EXPORT_BACKFILL_DAYS` days are retried each run.
  */
 
-import { searchAuditEvents } from "@tedix/db/queries/audit";
-import { fencedOrganizationBucket } from "./organization-storage-write";
-import { listOrganizations } from "@tedix/db/queries/organizations";
 import type { DbClient } from "@tedix/db/client";
+import { readAuditDailyExportPage } from "@tedix/db/queries/audit";
+import { listOrganizations } from "@tedix/db/queries/organizations";
 import { toAuditEventOutput } from "../lib/audit-event-output";
+import { fencedOrganizationBucket } from "./organization-storage-write";
 
 export const AUDIT_DAILY_EXPORT_PREFIX = "audit-exports/v1/";
 /** Finished days retried each run, so a missed night is filled in. */
 export const AUDIT_DAILY_EXPORT_BACKFILL_DAYS = 7;
-/** Rows per search page within one hour. */
-export const AUDIT_DAILY_EXPORT_PAGE_ROWS = 1000;
+export const AUDIT_DAILY_EXPORT_PART_ROWS = 1000;
 /** Organizations read per listing page. */
 const ORGANIZATION_PAGE = 50;
 
@@ -49,9 +49,11 @@ function utcDay(ms: number): string {
 export function auditDailyExportKey(
 	organizationId: string,
 	hourStartMs: number,
+	part = 1,
 ): string {
 	const iso = new Date(hourStartMs).toISOString();
-	return `${AUDIT_DAILY_EXPORT_PREFIX}${organizationId}/${iso.slice(0, 10)}/${iso.slice(11, 13)}.jsonl.gz`;
+	const suffix = part === 1 ? "" : `-${part}`;
+	return `${AUDIT_DAILY_EXPORT_PREFIX}${organizationId}/${iso.slice(0, 10)}/${iso.slice(11, 13)}${suffix}.jsonl.gz`;
 }
 
 async function gzipLines(lines: string[]): Promise<Uint8Array> {
@@ -61,70 +63,50 @@ async function gzipLines(lines: string[]): Promise<Uint8Array> {
 	return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
-/** All events of one organization-hour, newest first, as JSON Lines. */
-async function readHour(
-	db: DbClient,
-	organizationId: string,
-	hourStartMs: number,
-): Promise<string[]> {
-	const startDate = new Date(hourStartMs).toISOString();
-	// The search bound is inclusive and timestamps are whole seconds.
-	const endDate = new Date(hourStartMs + HOUR_MS - 1000).toISOString();
-	const lines: string[] = [];
-	const seen = new Set<string>();
-	for (let offset = 0; ;) {
-		const { data } = await searchAuditEvents(db, {
-			organizationId,
-			startDate,
-			endDate,
-			limit: AUDIT_DAILY_EXPORT_PAGE_ROWS,
-			offset,
-		});
-		for (const row of data) {
-			if (seen.has(row.id)) continue;
-			seen.add(row.id);
-			lines.push(`${JSON.stringify(toAuditEventOutput(row))}\n`);
-		}
-		offset += data.length;
-		if (data.length < AUDIT_DAILY_EXPORT_PAGE_ROWS) return lines;
-	}
-}
-
-/** Whether the organization has any event in the day window at all. */
-async function hasEvents(
-	db: DbClient,
-	organizationId: string,
-	dayStartMs: number,
-): Promise<boolean> {
-	const { data } = await searchAuditEvents(db, {
-		organizationId,
-		startDate: new Date(dayStartMs).toISOString(),
-		endDate: new Date(dayStartMs + DAY_MS - 1000).toISOString(),
-		limit: 1,
-	});
-	return data.length > 0;
-}
-
-async function exportOrganizationDay(params: {
+async function exportOrganizationHour(params: {
 	db: DbClient;
 	bucket: R2Bucket;
 	organizationId: string;
-	dayStartMs: number;
+	hourStartMs: number;
 	result: AuditDailyExportResult;
 	outOfTime: () => boolean;
 }): Promise<void> {
-	const { db, organizationId, dayStartMs, result } = params;
-	const bucket = fencedOrganizationBucket(params.bucket, organizationId);
-	if (!(await hasEvents(db, organizationId, dayStartMs))) return;
-	for (let hour = 0; hour < 24; hour += 1) {
-		if (params.outOfTime()) return;
-		const hourStartMs = dayStartMs + hour * HOUR_MS;
-		const key = auditDailyExportKey(organizationId, hourStartMs);
-		if (await bucket.head(key)) continue;
-		const lines = await readHour(db, organizationId, hourStartMs);
-		if (lines.length === 0) continue;
+	const { db, bucket, organizationId, hourStartMs, result } = params;
+	const startDate = new Date(hourStartMs).toISOString();
+	const endDate = new Date(hourStartMs + HOUR_MS - 1).toISOString();
+	let cursor: { timestamp: string; id: string } | undefined;
+	for (let part = 1; !params.outOfTime(); part += 1) {
+		const key = auditDailyExportKey(organizationId, hourStartMs, part);
+		const existing = await bucket.head(key);
+		if (existing) {
+			const { nextTimestamp, nextId } = existing.customMetadata ?? {};
+			if (nextTimestamp === undefined || nextId === undefined) return;
+			cursor = { timestamp: nextTimestamp, id: nextId };
+			continue;
+		}
+		const rows = await readAuditDailyExportPage(db, {
+			organizationId,
+			startDate,
+			endDate,
+			cursor,
+			limit: AUDIT_DAILY_EXPORT_PART_ROWS + 1,
+		});
+		if (rows.length === 0) return;
+		const hasMore = rows.length > AUDIT_DAILY_EXPORT_PART_ROWS;
+		if (hasMore) rows.pop();
+		const last = rows[rows.length - 1]!;
+		cursor = {
+			timestamp: new Date(
+				Math.floor(last.timestamp.getTime() / 1000) * 1000,
+			).toISOString(),
+			id: last.id,
+		};
+		const lines = rows.map(
+			(row) => `${JSON.stringify(toAuditEventOutput(row))}\n`,
+		);
 		const body = await gzipLines(lines);
 		const stored = await bucket.put(key, body, {
+			onlyIf: { etagDoesNotMatch: "*" },
 			httpMetadata: {
 				contentType: "application/x-ndjson",
 				contentEncoding: "gzip",
@@ -133,12 +115,14 @@ async function exportOrganizationDay(params: {
 				organizationId,
 				events: String(lines.length),
 				exportedAt: new Date().toISOString(),
+				...(hasMore && { nextTimestamp: cursor.timestamp, nextId: cursor.id }),
 			},
 		});
 		if (!stored || stored.size !== body.byteLength)
 			throw new Error(`audit export object not confirmed: ${key}`);
 		result.objectsWritten += 1;
 		result.eventsWritten += lines.length;
+		if (!hasMore) return;
 	}
 }
 
@@ -177,23 +161,41 @@ export async function runAuditDailyExport(params: {
 				return result;
 			}
 			result.organizations += 1;
+			const bucket = fencedOrganizationBucket(params.bucket, organization.id);
+			let dayStartMs = todayStartMs - AUDIT_DAILY_EXPORT_BACKFILL_DAYS * DAY_MS;
+			let hour: number | null = null;
 			try {
-				// Oldest first, so a day nearing the 90-day D1 floor is never last.
-				for (let back = AUDIT_DAILY_EXPORT_BACKFILL_DAYS; back >= 1; back -= 1)
-					await exportOrganizationDay({
-						db: params.db,
-						bucket: params.bucket,
+				for (
+					;
+					dayStartMs < todayStartMs && !outOfTime();
+					dayStartMs += DAY_MS
+				) {
+					hour = null;
+					const [first] = await readAuditDailyExportPage(params.db, {
 						organizationId: organization.id,
-						dayStartMs: todayStartMs - back * DAY_MS,
-						result,
-						outOfTime,
+						startDate: new Date(dayStartMs).toISOString(),
+						endDate: new Date(dayStartMs + DAY_MS - 1).toISOString(),
+						limit: 1,
 					});
+					if (!first) continue;
+					for (hour = 0; hour < 24 && !outOfTime(); hour += 1)
+						await exportOrganizationHour({
+							db: params.db,
+							bucket,
+							organizationId: organization.id,
+							hourStartMs: dayStartMs + hour * HOUR_MS,
+							result,
+							outOfTime,
+						});
+				}
 			} catch (error) {
 				result.errors += 1;
 				console.warn(
 					JSON.stringify({
 						event: "audit.daily_export.organization_failed",
 						organizationId: organization.id,
+						day: utcDay(dayStartMs),
+						hour,
 						error: error instanceof Error ? error.name : "unknown",
 					}),
 				);

@@ -3,9 +3,10 @@
  * CRUD operations for the audit_events table.
  */
 
+import { Buffer } from "node:buffer";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
-import { and, desc, eq, gte, inArray, lte, lt, or } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lte, lt, or, sql } from "drizzle-orm";
 import { anyIds, coreStore, jsonRead } from "../core-store/dialect";
 import { coreTable } from "../core-store/client";
 import { getLogStores, type DbClient } from "../client";
@@ -371,19 +372,44 @@ export function buildInsertAuditEventStatement(
 export async function searchAuditEvents(
 	db: DbClient,
 	options: SearchAuditEventsOptions,
+) {
+	return queryAuditEvents(db, options, false);
+}
+
+/** Recent audit rows, ordered at D1's timestamp precision across stores. */
+export async function readAuditDailyExportPage(
+	db: DbClient,
+	options: Pick<
+		SearchAuditEventsOptions,
+		"organizationId" | "startDate" | "endDate" | "cursor"
+	> & {
+		limit: number;
+	},
+) {
+	return (await queryAuditEvents(db, options, true)).data;
+}
+
+async function queryAuditEvents(
+	db: DbClient,
+	options: SearchAuditEventsOptions,
+	dailyExport: boolean,
 ): Promise<{ data: (typeof auditEvents.$inferSelect)[]; total: number }> {
 	const { organizationId, limit = 50, offset = 0 } = options;
 	const pages = await readAuditStores(
 		db,
 		(store) =>
-			searchAuditEvents(store, {
-				...options,
-				limit: limit + offset,
-				offset: 0,
-			}),
+			queryAuditEvents(
+				store,
+				{
+					...options,
+					limit: limit + offset,
+					offset: 0,
+				},
+				dailyExport,
+			),
 		{ from: options.startDate, to: options.endDate },
 	);
-	const archives = getLogStores(db)?.archives ?? [];
+	const archives = dailyExport ? [] : (getLogStores(db)?.archives ?? []);
 	if (pages) {
 		const archivePages = await Promise.all(
 			archives.map(async (source) => {
@@ -416,7 +442,16 @@ export async function searchAuditEvents(
 		return {
 			data: mergeLogStoreRows(
 				[...pages.map((page) => page.data), ...archivePages],
-				{ compare: compareTimestampId("desc"), limit, offset },
+				{
+					compare: dailyExport
+						? (a, b) =>
+								Math.floor(b.timestamp.getTime() / 1000) -
+									Math.floor(a.timestamp.getTime() / 1000) ||
+								Buffer.compare(Buffer.from(b.id), Buffer.from(a.id))
+						: compareTimestampId("desc"),
+					limit,
+					offset,
+				},
 			),
 			total:
 				pages.reduce((total, page) => total + page.total, 0) + archiveTotal,
@@ -442,14 +477,28 @@ export async function searchAuditEvents(
 
 	const whereClause = and(...conditions);
 	const cursor = options.cursor;
+	// Delivery can move a pending Postgres row to D1, truncating its timestamp.
+	// Page on whole seconds and use the same bytewise ID order in both stores.
+	const exportFromPostgres = dailyExport && coreStore(db) === "postgres";
+	const orderTimestamp = exportFromPostgres
+		? sql`date_trunc('second', ${auditEvents.timestamp})`
+		: auditEvents.timestamp;
+	const postgresOrderId = sql`${auditEvents.id} COLLATE "C"`;
 	const pageWhere = cursor
 		? and(
 				whereClause,
 				or(
 					lt(auditEvents.timestamp, new Date(cursor.timestamp)),
 					and(
-						eq(auditEvents.timestamp, new Date(cursor.timestamp)),
-						lt(auditEvents.id, cursor.id),
+						exportFromPostgres
+							? lt(
+									auditEvents.timestamp,
+									new Date(Date.parse(cursor.timestamp) + 1000),
+								)
+							: eq(auditEvents.timestamp, new Date(cursor.timestamp)),
+						exportFromPostgres
+							? lt(postgresOrderId, cursor.id)
+							: lt(auditEvents.id, cursor.id),
 					),
 				),
 			)
@@ -459,11 +508,14 @@ export async function searchAuditEvents(
 		.select(auditReadColumns(db))
 		.from(auditEvents)
 		.where(pageWhere)
-		.orderBy(desc(auditEvents.timestamp), desc(auditEvents.id))
+		.orderBy(
+			desc(orderTimestamp),
+			desc(exportFromPostgres ? postgresOrderId : auditEvents.id),
+		)
 		.limit(limit)
 		.offset(offset);
 
-	const total = await db.$count(auditEvents, whereClause);
+	const total = dailyExport ? 0 : await db.$count(auditEvents, whereClause);
 
 	return { data: await expandAuditMetadataRefs(db, data), total };
 }
