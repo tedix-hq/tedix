@@ -4,15 +4,15 @@ import { useEffect, useState } from "react";
 import type { ApprovalsView } from "@/lib/work-home-search";
 import { ActivityAutoApproval } from "@/components/activity-auto-approval";
 import { ActivityHistory } from "@/components/activity-history";
+import { useApprovalInbox } from "@/components/approval-inbox";
 import {
-	type ApprovalListItem,
 	type ApprovalFilter,
 	collapseIdenticalItems,
 	describeApprovalFilter,
 	filterApprovalItems,
 	isOpenDecision,
-	useApprovalInbox,
-} from "@/components/approval-inbox";
+} from "@/components/approval-inbox-filters";
+import type { ApprovalListItem } from "@/components/approval-inbox-items";
 import { ApprovalProvenanceHistory } from "@/components/approval-provenance";
 import { ProvisionalOutcomes } from "@/components/provisional-outcomes";
 import { Badge } from "@/components/kumo/badge";

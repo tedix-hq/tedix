@@ -21,11 +21,13 @@ import { MachineApprovalReview } from "@/components/machine-approval-review";
 import { McpApprovalReview } from "@/components/mcp-approval-review";
 import {
 	type ApprovalChoice,
-	type ApprovalListItem,
-	collapseIdenticalItems,
-	groupApprovalItems,
 	useApprovalInbox,
 } from "@/components/approval-inbox";
+import {
+	collapseIdenticalItems,
+	groupApprovalItems,
+} from "@/components/approval-inbox-filters";
+import type { ApprovalListItem } from "@/components/approval-inbox-items";
 import { resolutionNote } from "@/components/chat-approval-card";
 import { EntityAvatar } from "@/shared/entity-avatar";
 import { Badge } from "@/components/kumo/badge";

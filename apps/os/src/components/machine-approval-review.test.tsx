@@ -1,13 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
+import { collapseIdenticalItems } from "./approval-inbox-filters";
+import type { ApprovalListItem } from "./approval-inbox-items";
 import {
 	MachineApprovalReview,
 	redactMachineApproval,
 } from "./machine-approval-review";
-import {
-	collapseIdenticalItems,
-	type ApprovalListItem,
-} from "./approval-inbox";
 
 const payload = {
 	kind: "mcp_machine_tool_call",

@@ -3,15 +3,15 @@ import type { ApprovalRequest } from "@tedix/api-contract/contracts/tedi-approva
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
-import { collapseIdenticalItems, runtimeApprovalItem } from "./approval-inbox";
+import { collapseIdenticalItems } from "./approval-inbox-filters";
+import { runtimeApprovalItem } from "./approval-inbox-items";
 import { ApprovalNotifications } from "./approval-notifications";
 import { TooltipProvider } from "./kumo/tooltip";
 import { WorkApprovalsPage } from "./work-approvals";
 
 const decide = vi.hoisted(() => vi.fn(async () => null));
 
-vi.mock("./approval-inbox", async (original) => ({
-	...(await original<typeof import("./approval-inbox")>()),
+vi.mock("./approval-inbox", () => ({
 	useApprovalInbox: () => ({
 		items,
 		workStartPending: [],

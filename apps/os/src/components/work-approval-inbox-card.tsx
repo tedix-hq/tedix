@@ -1,7 +1,7 @@
 import { HOME_MACHINE_WRITE_ACTION } from "@tedix/api-contract/schemas/machines";
 import { ChatCircle, Check, Pulse, X } from "@phosphor-icons/react";
 import { useState } from "react";
-import type { ApprovalListItem } from "@/components/approval-inbox";
+import type { ApprovalListItem } from "@/components/approval-inbox-items";
 import { ApprovalManifestReview } from "@/components/approval-manifest";
 import { BrowserTakeoverLiveView } from "@/components/browser-takeover-live-view";
 import { resolutionNote } from "@/components/chat-approval-card";
