@@ -282,6 +282,21 @@ export async function listUndeliveredProposalHolds(
 		"proposalVerdict",
 		"digestAfter",
 	]);
+	const postgres = coreStore(db) === "postgres";
+	const delivered = db
+		.select({ id: interactions.id })
+		.from(interactions)
+		.where(
+			and(
+				eq(interactions.orgId, items.orgId),
+				isProposalDigest(db),
+				sql`coalesce(${interactions.resolutionFence}, '') NOT LIKE ${`${PROPOSAL_DIGEST_RETIREMENT_PREFIX}%`}`,
+				postgres
+					? sql`(${jsonRead(db, interactions.metadata, ["proposalVerdictIds"], "json")}) IS NOT NULL`
+					: undefined,
+				proposalDigestIncludes(db, "proposalVerdictIds", verdictId),
+			),
+		);
 	return db
 		.select({
 			id: items.id,
@@ -301,24 +316,15 @@ export async function listUndeliveredProposalHolds(
 				currentWorkEvent(db),
 				inTriageQueue(db, now),
 				organizationAllowsProposalTriage(db),
-				eq(events.eventType, "work.proposal_held"),
+				// Match the partial due-date index even in a generic plan.
+				sql`${events.eventType} = 'work.proposal_held'`,
 				lte(digestAfter, now),
-				notExists(
-					db
-						.select({ id: interactions.id })
-						.from(interactions)
-						.where(
-							and(
-								eq(interactions.orgId, items.orgId),
-								isProposalDigest(db),
-								sql`coalesce(${interactions.resolutionFence}, '') NOT LIKE ${`${PROPOSAL_DIGEST_RETIREMENT_PREFIX}%`}`,
-								proposalDigestIncludes(db, "proposalVerdictIds", verdictId),
-							),
-						),
-				),
+				postgres
+					? sql`not exists (${delivered.getSQL()} offset 0)`
+					: notExists(delivered),
 			),
 		)
-		.orderBy(asc(digestAfter), asc(items.id))
+		.orderBy(asc(digestAfter), asc(events.workItemId))
 		.limit(50);
 }
 

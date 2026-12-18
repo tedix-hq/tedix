@@ -1,0 +1,344 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "74f889b9-e132-49ae-9196-d0c5ecd27829",
+	"prevIds": ["cb93b312-96ae-466b-a629-2c1eaebaaa9a"],
+	"footprints": [
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"external_agent_attributions",
+				"idx_external_agent_attribution_org_principal_occurred"
+			],
+			"writes": [
+				"s|idx|public.idx_external_agent_attribution_org_principal_occurred",
+				"n|idx|public.idx_external_agent_attribution_org_principal_occurred",
+				"e|idx|public.idx_external_agent_attribution_org_principal_occurred",
+				"n|rel|public.idx_external_agent_attribution_org_principal_occurred"
+			],
+			"reads": [
+				"n|tbl|public.external_agent_attributions",
+				"n|sch|public",
+				"n|col|public.external_agent_attributions.organization_id",
+				"n|col|public.external_agent_attributions.principal_id",
+				"n|col|public.external_agent_attributions.occurred_at"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"tedi_call_costs",
+				"idx_call_costs_org_tedi_snapshot"
+			],
+			"writes": [
+				"s|idx|public.idx_call_costs_org_tedi_snapshot",
+				"n|idx|public.idx_call_costs_org_tedi_snapshot",
+				"e|idx|public.idx_call_costs_org_tedi_snapshot",
+				"n|rel|public.idx_call_costs_org_tedi_snapshot"
+			],
+			"reads": [
+				"n|tbl|public.tedi_call_costs",
+				"n|sch|public",
+				"n|col|public.tedi_call_costs.org_id",
+				"n|col|public.tedi_call_costs.tedi_id",
+				"n|col|public.tedi_call_costs.snapshot_at"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"work_attempt_outcomes",
+				"idx_work_attempt_outcome_org_kind_finished"
+			],
+			"writes": [
+				"s|idx|public.idx_work_attempt_outcome_org_kind_finished",
+				"n|idx|public.idx_work_attempt_outcome_org_kind_finished",
+				"e|idx|public.idx_work_attempt_outcome_org_kind_finished",
+				"n|rel|public.idx_work_attempt_outcome_org_kind_finished"
+			],
+			"reads": [
+				"n|tbl|public.work_attempt_outcomes",
+				"n|sch|public",
+				"n|col|public.work_attempt_outcomes.org_id",
+				"n|col|public.work_attempt_outcomes.work_kind",
+				"n|col|public.work_attempt_outcomes.finished_at"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"work_events",
+				"idx_work_events_item_type_occurred"
+			],
+			"writes": [
+				"s|idx|public.idx_work_events_item_type_occurred",
+				"n|idx|public.idx_work_events_item_type_occurred",
+				"e|idx|public.idx_work_events_item_type_occurred",
+				"n|rel|public.idx_work_events_item_type_occurred"
+			],
+			"reads": [
+				"n|tbl|public.work_events",
+				"n|sch|public",
+				"n|col|public.work_events.org_id",
+				"n|col|public.work_events.work_item_id",
+				"n|col|public.work_events.event_type",
+				"n|col|public.work_events.occurred_at"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"work_events",
+				"idx_work_events_held_digest_due"
+			],
+			"writes": [
+				"s|idx|public.idx_work_events_held_digest_due",
+				"n|idx|public.idx_work_events_held_digest_due",
+				"e|idx|public.idx_work_events_held_digest_due",
+				"n|rel|public.idx_work_events_held_digest_due"
+			],
+			"reads": [
+				"n|tbl|public.work_events",
+				"n|sch|public",
+				"n|col|public.work_events.work_item_id"
+			]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"work_interactions",
+				"idx_work_interactions_digest_verdict_ids"
+			],
+			"writes": [
+				"s|idx|public.idx_work_interactions_digest_verdict_ids",
+				"n|idx|public.idx_work_interactions_digest_verdict_ids",
+				"e|idx|public.idx_work_interactions_digest_verdict_ids",
+				"n|rel|public.idx_work_interactions_digest_verdict_ids"
+			],
+			"reads": ["n|tbl|public.work_interactions", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "external_agent_attributions",
+				"name": "idx_external_agent_attribution_org_principal_occurred",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "principal_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "occurred_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_call_costs",
+				"name": "idx_call_costs_org_tedi_snapshot",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "org_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "tedi_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "snapshot_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_outcomes",
+				"name": "idx_work_attempt_outcome_org_kind_finished",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "org_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "work_kind",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "finished_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_events",
+				"name": "idx_work_events_item_type_occurred",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "org_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "work_item_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "event_type",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "occurred_at",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_events",
+				"name": "idx_work_events_held_digest_due",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "(\"payload\" #>> '{proposalVerdict,digestAfter}'::text[])",
+						"isExpression": true,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "work_item_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": "\"event_type\" = 'work.proposal_held'",
+				"with": "",
+				"method": "btree",
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_interactions",
+				"name": "idx_work_interactions_digest_verdict_ids",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "(\"metadata\" #> '{proposalVerdictIds}'::text[])",
+						"isExpression": true,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": "(\"metadata\" #> '{proposalVerdictIds}'::text[]) IS NOT NULL",
+				"with": "",
+				"method": "gin",
+				"entityType": "indexes"
+			}
+		}
+	]
+}

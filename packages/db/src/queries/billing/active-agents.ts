@@ -133,20 +133,30 @@ async function activeTediIds(
 		.groupBy(skills.tediId);
 
 	const costs = coreTable(db, schemaTediCallCosts);
-	const costRows = await db
-		.select({
-			agentId: costs.tediId,
-			lastAt: sql<string | null>`MAX(${costs.snapshotAt})`.as("last_at"),
-		})
-		.from(costs)
-		.where(
-			and(
-				eq(costs.orgId, params.organizationId),
-				isNotNull(costs.tediId),
-				...inPeriod(db, sql`${costs.snapshotAt}`, params, false),
-			),
-		)
-		.groupBy(costs.tediId);
+	const costRows =
+		coreStore(db) === "postgres"
+			? await readLatestAgentActivity(
+					db,
+					params,
+					costs,
+					costs.orgId,
+					costs.tediId,
+					costs.snapshotAt,
+				)
+			: await db
+					.select({
+						agentId: costs.tediId,
+						lastAt: sql<string | null>`MAX(${costs.snapshotAt})`.as("last_at"),
+					})
+					.from(costs)
+					.where(
+						and(
+							eq(costs.orgId, params.organizationId),
+							isNotNull(costs.tediId),
+							...inPeriod(db, sql`${costs.snapshotAt}`, params, false),
+						),
+					)
+					.groupBy(costs.tediId);
 
 	return mergeActivity([...runRows, ...skillRows, ...costRows]);
 }
@@ -159,59 +169,84 @@ async function activeExternalPrincipalIds(
 	const attributions = coreTable(db, schemaExternalAgentAttributions);
 	// Read core first so a retention copy racing the query is visible in at
 	// least one store. MAX per principal also deduplicates overlapping copies.
-	const core = await db
-		.select({
-			agentId: attributions.principalId,
-			lastAt: sql<string | null>`MAX(${attributions.occurredAt})`.as("last_at"),
-		})
-		.from(attributions)
-		.where(
-			and(
-				eq(attributions.organizationId, params.organizationId),
-				...inPeriod(db, sql`${attributions.occurredAt}`, params, false),
-			),
-		)
-		.groupBy(attributions.principalId);
+	const core =
+		coreStore(db) === "postgres"
+			? await readLatestAgentActivity(
+					db,
+					params,
+					attributions,
+					attributions.organizationId,
+					attributions.principalId,
+					attributions.occurredAt,
+				)
+			: await db
+					.select({
+						agentId: attributions.principalId,
+						lastAt: sql<string | null>`MAX(${attributions.occurredAt})`.as(
+							"last_at",
+						),
+					})
+					.from(attributions)
+					.where(
+						and(
+							eq(attributions.organizationId, params.organizationId),
+							...inPeriod(db, sql`${attributions.occurredAt}`, params, false),
+						),
+					)
+					.groupBy(attributions.principalId);
 	const logs = await Promise.all(
 		(getLogStores(db)?.partitions ?? []).map(({ db: store }) =>
-			readLogsPrincipalActivity(store, params),
+			readLatestAgentActivity(
+				store,
+				params,
+				schemaExternalAgentAttributions,
+				schemaExternalAgentAttributions.organizationId,
+				schemaExternalAgentAttributions.principalId,
+				schemaExternalAgentAttributions.occurredAt,
+			),
 		),
 	);
 	return mergeActivity([...core, ...logs.flat()]);
 }
 
-function readLogsPrincipalActivity(
+function readLatestAgentActivity(
 	store: DbClient,
 	{ organizationId, periodStart, periodEnd }: ListActiveBillingAgentsParams,
+	table: typeof schemaExternalAgentAttributions | typeof schemaTediCallCosts,
+	orgColumn: { name: string },
+	agentColumn: { name: string },
+	timeColumn: { name: string },
 ) {
-	// Seek to the next principal, then seek to its last receipt in the period.
-	// Both lookups use the organization/principal/time index, so the work
-	// grows with the number of principals even when each has many receipts.
+	const org = sql.identifier(orgColumn.name);
+	const agent = sql.identifier(agentColumn.name);
+	const time = sql.identifier(timeColumn.name);
+	// Seek to each distinct agent and its last receipt in the period. Reading
+	// the IDs from receipts also preserves historical IDs absent from the directory.
 	return store.all<ActivityRow>(sql`
-		WITH RECURSIVE principals(principal_id) AS (
-			SELECT MIN(principal_id)
-			FROM ${schemaExternalAgentAttributions}
-			WHERE organization_id = ${organizationId}
+		WITH RECURSIVE agents(agent_id) AS (
+			SELECT MIN(${agent})
+			FROM ${table}
+			WHERE ${org} = ${organizationId}
 			UNION ALL
 			SELECT (
-				SELECT MIN(receipt.principal_id)
-				FROM ${schemaExternalAgentAttributions} AS receipt
-				WHERE receipt.organization_id = ${organizationId}
-					AND receipt.principal_id > principals.principal_id
+				SELECT MIN(receipt.${agent})
+				FROM ${table} AS receipt
+				WHERE receipt.${org} = ${organizationId}
+					AND receipt.${agent} > agents.agent_id
 			)
-			FROM principals
-			WHERE principal_id IS NOT NULL
+			FROM agents
+			WHERE agent_id IS NOT NULL
 		)
-		SELECT principals.principal_id AS "agentId", (
-			SELECT MAX(receipt.occurred_at)
-			FROM ${schemaExternalAgentAttributions} AS receipt
-			WHERE receipt.organization_id = ${organizationId}
-				AND receipt.principal_id = principals.principal_id
-				AND receipt.occurred_at >= ${periodStart}
-				AND receipt.occurred_at < ${periodEnd}
+		SELECT agents.agent_id AS "agentId", (
+			SELECT MAX(receipt.${time})
+			FROM ${table} AS receipt
+			WHERE receipt.${org} = ${organizationId}
+				AND receipt.${agent} = agents.agent_id
+				AND receipt.${time} >= ${periodStart}
+				AND receipt.${time} < ${periodEnd}
 		) AS "lastAt"
-		FROM principals
-		WHERE principal_id IS NOT NULL
+		FROM agents
+		WHERE agent_id IS NOT NULL
 	`);
 }
 

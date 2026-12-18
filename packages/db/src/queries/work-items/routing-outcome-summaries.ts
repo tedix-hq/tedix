@@ -198,20 +198,24 @@ export async function summarizeRoutingOutcomes(
 	const cost = observedCostMicros(db, outcomes);
 	const provider = jsonRead(db, outcomes.metadata, ["routing", "providerKey"]);
 	const events = coreTable(db, d1WorkEvents);
+	const postgres = coreStore(db) === "postgres";
 	// Correlated references name their table: without a join, Drizzle may
 	// render a bare "attempt_id", which inside the subquery means its own column.
 	const outer = (column: { name: string }) =>
 		sql`${sql.identifier(getTableName(outcomes))}.${sql.identifier(column.name)}`;
-	// `|| ''` keeps the planner on the per-item event index instead
-	// of walking the organization's events of that type or time range.
+	// D1 needs the per-item index. Postgres can seek by item, type and time;
+	// keep the probe correlated so it cannot pre-scan all events of that type.
+	const eventField = (name: "event_type" | "occurred_at") =>
+		sql`later_event.${sql.identifier(name)}${postgres ? sql`` : sql` || ''`}`;
 	const laterEvent = (type: string, extra?: SQL) =>
 		sql`exists (select 1 from ${events} later_event
 			where later_event.org_id = ${outer(outcomes.orgId)}
 				and later_event.work_item_id = ${outer(outcomes.workItemId)}
-				and later_event.event_type || '' = ${type}
-				and later_event.occurred_at || '' >= ${outer(outcomes.finishedAt)}
-				and later_event.occurred_at || '' <= ${params.until}
-				${extra ? sql`and ${extra}` : sql``})`;
+				and ${eventField("event_type")} = ${type}
+				and ${eventField("occurred_at")} >= ${outer(outcomes.finishedAt)}
+				and ${eventField("occurred_at")} <= ${params.until}
+				${extra ? sql`and ${extra}` : sql``}
+				${postgres ? sql`offset 0` : sql``})`;
 	// A landing is refuted when a person sent it back, a Check failed it or a
 	// later Attempt reworked it, and confirmed when its Work completed through
 	// a Check, review or approval. Until then it is only self-reported.
@@ -224,17 +228,17 @@ export async function summarizeRoutingOutcomes(
 		when exists (select 1 from ${events} sent_back
 			where sent_back.attempt_id = ${outer(outcomes.attemptId)}
 				and sent_back.event_type = 'work.hand_in_sent_back'
-				and sent_back.occurred_at <= ${params.until}) then 'failed'
+				and sent_back.occurred_at <= ${params.until}
+				${postgres ? sql`offset 0` : sql``}) then 'failed'
 		when ${laterEvent("work.review_failed")} then 'failed'
 		when ${laterEvent(
 			"work.completed",
 			sql`${jsonRead(db, sql`later_event.payload`, ["verification", "method"])} in ('check', 'review', 'approval')`,
 		)} then 'verified'
 		else 'self_reported' end)`;
-	const ageDays =
-		coreStore(db) === "postgres"
-			? sql`extract(epoch from (${params.until}::timestamptz - ${outcomes.finishedAt}::timestamptz))::double precision / 86400`
-			: sql`julianday(${params.until}) - julianday(${outcomes.finishedAt})`;
+	const ageDays = postgres
+		? sql`extract(epoch from (${params.until}::timestamptz - ${outcomes.finishedAt}::timestamptz))::double precision / 86400`
+		: sql`julianday(${params.until}) - julianday(${outcomes.finishedAt})`;
 	const weight = sql`pow(2, -(${ageDays}) / 7.0)`;
 	// Failures outside the model's control are counted beside the route's
 	// results, never in them. Grouped like the evidence, so it is read once.
@@ -248,14 +252,21 @@ export async function summarizeRoutingOutcomes(
 		eq(items.orgId, outcomes.orgId),
 		eq(items.id, outcomes.workItemId),
 	);
-	const reviewStep = sql`coalesce(${db
-		.select({
-			step: sql`${jsonRead(db, items.metadata, ["reviewStep"])}`.as(
-				"item_review_step",
-			),
-		})
+	const isCheck = sql`coalesce(${jsonRead(db, items.metadata, ["reviewStep"])}, '') = 'check'`;
+	const matchingItem = db
+		.select({ one: sql`1`.as("matching_item") })
 		.from(items)
-		.where(itemKey)}, '')`;
+		.where(
+			and(
+				itemKey,
+				viewerUserId ? personalWorkFeedPredicate(db, viewerUserId) : undefined,
+				checks === "only" ? isCheck : undefined,
+				checks === "exclude" && viewerUserId
+					? sql`not (${isCheck})`
+					: undefined,
+				checks === "exclude" && !viewerUserId ? isCheck : undefined,
+			),
+		);
 	const where = and(
 		eq(outcomes.orgId, params.orgId),
 		gte(outcomes.finishedAt, params.since),
@@ -263,15 +274,11 @@ export async function summarizeRoutingOutcomes(
 		notInArray(outcomes.outcome, ["cancelled", "expired"]),
 		params.workKind ? eq(outcomes.workKind, params.workKind) : undefined,
 		params.features ? taskFeatureMatch(db, params.features) : undefined,
-		checks === "only" ? sql`${reviewStep} = 'check'` : undefined,
-		checks === "exclude" ? sql`${reviewStep} <> 'check'` : undefined,
-		viewerUserId
-			? sql`${db
-					.select({ one: sql`1`.as("viewer_item") })
-					.from(items)
-					.where(and(itemKey, personalWorkFeedPredicate(db, viewerUserId)))
-					.limit(1)} is not null`
-			: undefined,
+		viewerUserId || checks === "only"
+			? sql`${matchingItem} is not null`
+			: checks === "exclude"
+				? sql`${matchingItem} is null`
+				: undefined,
 	);
 	const query = db
 		.select({

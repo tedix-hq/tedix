@@ -224,6 +224,8 @@ const pgOnlyIndexes: Record<
 	// Settlement reads max(sequence) and walks sequence ranges every tick.
 	tedi_call_costs: [
 		() => `index("idx_call_costs_sequence").on(t["sequence"]),`,
+		() =>
+			`index("idx_call_costs_org_tedi_snapshot").on(t["orgId"], t["tediId"], t["snapshotAt"]),`,
 	],
 	// countLinkableSameDomainFacts reads a domain's newest live facts. The D1
 	// index (..., archived_at, valid_to, created_at) cannot order by created_at
@@ -255,8 +257,19 @@ const pgOnlyIndexes: Record<
 	work_approval_decisions: [
 		() => `index("idx_work_approval_decisions_sequence").on(t["sequence"]),`,
 	],
-	// Dispatch readiness counts retry grants for each candidate and page row.
+	external_agent_attributions: [
+		() =>
+			`index("idx_external_agent_attribution_org_principal_occurred").on(t["organizationId"], t["principalId"], t["occurredAt"]),`,
+	],
+	work_attempt_outcomes: [
+		() =>
+			`index("idx_work_attempt_outcome_org_kind_finished").on(t["orgId"], t["workKind"], t["finishedAt"]),`,
+	],
 	work_events: [
+		() =>
+			`index("idx_work_events_item_type_occurred").on(t["orgId"], t["workItemId"], t["eventType"], t["occurredAt"]),`,
+		() =>
+			`index("idx_work_events_held_digest_due").on(sql\`(\${t["payload"]} #>> '{proposalVerdict,digestAfter}'::text[])\`, t["workItemId"]).where(sql\`\${t["eventType"]} = 'work.proposal_held'\`),`,
 		(keys) => {
 			const orgId = columnKey(keys, "work_events", "org_id");
 			const workItemId = columnKey(keys, "work_events", "work_item_id");
@@ -270,6 +283,10 @@ const pgOnlyIndexes: Record<
 			const id = columnKey(keys, "work_items", "id");
 			return `index("idx_work_items_org_id_prefix").on(t[${orgId}], sql\`\${t[${id}]} COLLATE "C"\`),`;
 		},
+	],
+	work_interactions: [
+		() =>
+			`index("idx_work_interactions_digest_verdict_ids").using("gin", sql\`(\${t["metadata"]} #> '{proposalVerdictIds}'::text[])\`).where(sql\`(\${t["metadata"]} #> '{proposalVerdictIds}'::text[]) IS NOT NULL\`),`,
 	],
 	work_interaction_responses: [
 		() => `index("idx_work_interaction_responses_sequence").on(t["sequence"]),`,

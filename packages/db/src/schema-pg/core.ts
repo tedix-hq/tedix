@@ -4008,6 +4008,11 @@ export const externalAgentAttributions = pgTable(
 			t["organizationId"],
 			t["workItemId"],
 		),
+		index("idx_external_agent_attribution_org_principal_occurred").on(
+			t["organizationId"],
+			t["principalId"],
+			t["occurredAt"],
+		),
 		foreignKey({
 			name: "external_agent_attributions_organization_id_organizations_id_fk",
 			columns: [t["organizationId"]],
@@ -10101,6 +10106,11 @@ export const tediCallCosts = pgTable(
 		index("idx_call_costs_execution").on(t["executionId"]),
 		uniqueIndex("idx_call_costs_gateway_log_id").on(t["gatewayLogId"]),
 		index("idx_call_costs_sequence").on(t["sequence"]),
+		index("idx_call_costs_org_tedi_snapshot").on(
+			t["orgId"],
+			t["tediId"],
+			t["snapshotAt"],
+		),
 		foreignKey({
 			name: "tedi_call_costs_tedi_id_tedis_id_fk",
 			columns: [t["tediId"]],
@@ -12826,6 +12836,11 @@ export const workAttemptOutcomes = pgTable(
 			t["finishedAt"],
 		),
 		index("idx_work_attempt_outcome_work_item").on(t["orgId"], t["workItemId"]),
+		index("idx_work_attempt_outcome_org_kind_finished").on(
+			t["orgId"],
+			t["workKind"],
+			t["finishedAt"],
+		),
 		foreignKey({
 			name: "work_attempt_outcomes_org_id_organizations_id_fk",
 			columns: [t["orgId"]],
@@ -13190,6 +13205,18 @@ export const workEvents = pgTable(
 			t["eventType"],
 			t["occurredAt"],
 		),
+		index("idx_work_events_item_type_occurred").on(
+			t["orgId"],
+			t["workItemId"],
+			t["eventType"],
+			t["occurredAt"],
+		),
+		index("idx_work_events_held_digest_due")
+			.on(
+				sql`(${t["payload"]} #>> '{proposalVerdict,digestAfter}'::text[])`,
+				t["workItemId"],
+			)
+			.where(sql`${t["eventType"]} = 'work.proposal_held'`),
 		index("idx_work_events_item_lane_grant")
 			.on(t["orgId"], t["workItemId"])
 			.where(sql`${t["eventType"]} = 'lane.attempt_granted'`),
@@ -13620,6 +13647,11 @@ export const workInteractions = pgTable(
 			t["createdAt"],
 			t["id"],
 		),
+		index("idx_work_interactions_digest_verdict_ids")
+			.using("gin", sql`(${t["metadata"]} #> '{proposalVerdictIds}'::text[])`)
+			.where(
+				sql`(${t["metadata"]} #> '{proposalVerdictIds}'::text[]) IS NOT NULL`,
+			),
 		foreignKey({
 			name: "work_interactions_org_id_organizations_id_fk",
 			columns: [t["orgId"]],
