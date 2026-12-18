@@ -163,6 +163,14 @@ export function CreateOpenApiAppView({ onClose }: { onClose: () => void }) {
 					disabled={create.isPending}
 				/>
 			</div>
+			{apps.isError && (
+				<LoadError
+					title="Couldn't load the app list"
+					error={apps.error}
+					onRetry={() => apps.refetch()}
+					retrying={apps.isFetching}
+				/>
+			)}
 			{apps.isSuccess && !gateway && (
 				<Text as="p" role="label" tone="secondary" className="m-0">
 					This organization has no gateway app to attach the new app to.

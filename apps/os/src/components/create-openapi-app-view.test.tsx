@@ -4,18 +4,22 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { CreateOpenApiAppView } from "./create-openapi-app-view";
 
-const { getTools } = vi.hoisted(() => ({ getTools: vi.fn() }));
+const { getTools, listApps, createOpenApiApp } = vi.hoisted(() => ({
+	getTools: vi.fn(),
+	listApps: vi.fn(),
+	createOpenApiApp: vi.fn(async () => ({
+		baseApp: { name: "Example", slug: "example" },
+		summary: "App created.",
+	})),
+}));
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		apps: {
-			list: async () => ({ data: [{ slug: "test-unified" }] }),
+			list: listApps,
 			getBySlugWithTools: getTools,
 		},
 		catalog: {
-			createTenantOpenApiMcpApp: async () => ({
-				baseApp: { name: "Example", slug: "example" },
-				summary: "App created.",
-			}),
+			createTenantOpenApiMcpApp: createOpenApiApp,
 		},
 	},
 }));
@@ -28,6 +32,8 @@ beforeEach(() => {
 	vi.useFakeTimers();
 	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 	getTools.mockReset().mockResolvedValue({ tools: [] });
+	listApps.mockReset().mockResolvedValue({ data: [{ slug: "test-unified" }] });
+	createOpenApiApp.mockClear();
 	host = document.body.appendChild(document.createElement("div"));
 	root = createRoot(host);
 	client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -43,7 +49,7 @@ afterEach(async () => {
 
 const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
-async function createApp() {
+async function fillForm() {
 	await act(async () =>
 		root.render(
 			<QueryClientProvider client={client}>
@@ -67,12 +73,38 @@ async function createApp() {
 			input.dispatchEvent(new Event("input", { bubbles: true }));
 		}
 	});
+}
+
+async function createApp() {
+	await fillForm();
 	await act(async () =>
 		host.querySelector<HTMLButtonElement>('button[type="submit"]')!.click(),
 	);
 	await advance(1);
 	await advance(1);
 }
+
+it("retries the app list without submitting the form or losing its fields", async () => {
+	listApps.mockRejectedValueOnce(new Error("Service unavailable"));
+	await fillForm();
+
+	const createButton = host.querySelector<HTMLButtonElement>(
+		'button[type="submit"]',
+	)!;
+	expect(createButton.disabled).toBe(true);
+	expect(host.textContent).toContain("Couldn't load the app list");
+	const retry = [...host.querySelectorAll("button")].find(
+		(button) => button.textContent === "Retry",
+	);
+	expect(retry).toBeDefined();
+	await act(async () => retry!.click());
+	await advance(1);
+
+	expect(listApps).toHaveBeenCalledTimes(2);
+	expect(createOpenApiApp).not.toHaveBeenCalled();
+	expect(host.textContent).not.toContain("Couldn't load the app list");
+	expect(createButton.disabled).toBe(false);
+});
 
 it("stops checking after two minutes and replaces the waiting message", async () => {
 	await createApp();
