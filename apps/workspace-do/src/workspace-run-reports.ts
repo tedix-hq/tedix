@@ -18,6 +18,7 @@ import {
 	isRunReportOverload,
 	RUN_OUTCOME_LINE,
 	runEndedNotice,
+	runEndedReportId,
 	runReportPrompt,
 } from "./run-report";
 import type { WorkspaceStorage } from "./runtime";
@@ -242,7 +243,7 @@ export function createWorkspaceRunReports(host: Host) {
 		const noticeId =
 			report.kind === "question"
 				? `agent-run-question:${report.attemptId}:${report.seq}`
-				: `agent-run-ended:${report.attemptId}`;
+				: runEndedReportId(report.attemptId);
 		if (startingReports.has(noticeId) || host.store.get(noticeId)) return null;
 		host.store.put("activity-scope", scope);
 		const notice = (event: Parameters<typeof postNotice>[2]) =>
@@ -282,6 +283,7 @@ export function createWorkspaceRunReports(host: Host) {
 			started = await host.sendTurn(
 				scope,
 				{
+					turnId: noticeId,
 					conversationId: report.conversationId,
 					actorId: source.actor_id,
 					actorKind: "user",

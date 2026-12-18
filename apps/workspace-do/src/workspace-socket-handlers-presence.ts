@@ -87,6 +87,8 @@ export function createPresenceHandlers(host: WorkspaceSocketHost) {
 		const { scope } = session;
 		host.bindScope(scope);
 		ws.serializeAttachment({ ...session, conversationId });
+		if (conversationId && session.scopes === null)
+			await host.reconcileConversationWork(scope, conversationId);
 		const viewerId = session.actorKind === "user" ? session.actorId : null;
 		// Read before the cursor below, so nothing lands in between.
 		const [approvalDefaults, localModels] = await Promise.all([

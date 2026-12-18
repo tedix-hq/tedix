@@ -44,6 +44,10 @@ export type AgentRunReport =
 
 type EndedReport = Extract<AgentRunReport, { kind: "ended" }>;
 
+export function runEndedReportId(attemptId: string): string {
+	return `agent-run-ended:${attemptId}`;
+}
+
 export function isRunReportOverload(error: string | null): boolean {
 	return /\bD1 DB is overloaded\b/i.test(error ?? "");
 }

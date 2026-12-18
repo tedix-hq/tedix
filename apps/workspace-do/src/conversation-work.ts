@@ -108,6 +108,13 @@ export async function readConversationWorkCard(
 	};
 }
 
+export function settledAttemptId(card: ConversationWorkCard) {
+	const attempt = card.attempt;
+	return attempt?.outcome && attempt.outcome !== "expired"
+		? attempt.id
+		: undefined;
+}
+
 export function conversationWorkReport(
 	events: WorkChange[],
 	previous: { card: ConversationWorkCard; details?: WorkReportDetails },
@@ -122,18 +129,14 @@ export function conversationWorkReport(
 		),
 	);
 	const { attemptSummary, checkFindings } = current.details;
-	const settled = events.some(
-		({ data }) =>
-			data.change === "attempt_settled" &&
-			data.attempt_id === current.card.attempt?.id,
-	);
+	const attemptId = settledAttemptId(current.card);
+	const settled = attemptId !== settledAttemptId(previous.card);
 	const checked = events.some((event) =>
 		["check_observed", "check_failed", "check_cannot_judge"].includes(
 			event.data.change,
 		),
 	);
-	const lessonAttemptId =
-		settled && attemptSummary ? current.card.attempt?.id : undefined;
+	const lessonAttemptId = settled && attemptSummary ? attemptId : undefined;
 	const message = [
 		"Give a brief update about only the new changes listed below. Explain a new Check verdict if new findings give a reason. Relay a newly opened or changed question. Never answer for the person, change Work, or start a run.",
 		...(lessonAttemptId ? [RUN_LESSON_INSTRUCTION] : []),
@@ -146,8 +149,9 @@ export function conversationWorkReport(
 				})),
 				changes,
 				...(attemptSummary &&
-				(changes.attempt || settled) &&
-				attemptSummary !== previous.details?.attemptSummary
+				(lessonAttemptId ||
+					(changes.attempt &&
+						attemptSummary !== previous.details?.attemptSummary))
 					? { attemptSummary }
 					: {}),
 				...(checkFindings &&

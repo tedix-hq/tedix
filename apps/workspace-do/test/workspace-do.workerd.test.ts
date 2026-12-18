@@ -3485,7 +3485,7 @@ test("a run notice can be posted again after its event write throws", async () =
 	]);
 });
 
-test("a structured background task starts once from fresh chat without calling a model", async () => {
+test("a structured background task starts once and recovers a missed settlement and lesson on reconnect", async () => {
 	const own = await newWorkspaceScope();
 	const projectId = crypto.randomUUID();
 	await privateTo(own, "u1");
@@ -3575,6 +3575,88 @@ test("a structured background task starts once from fresh chat without calling a
 		clientTurnId: refused,
 		message: "This chat is in Read only mode",
 	});
+
+	// Simulate a link saved before reconciliation existed and an Attempt that
+	// finished without a wake. The settlement event may also arrive late.
+	const linkKey = `work-link:${turnId}:${workItemId}`;
+	await runInDurableObject(ws, (_instance, { storage }) => {
+		const link = storage.kv.get<Record<string, unknown>>(linkKey)!;
+		delete link.reconcileAt;
+		storage.kv.put(linkKey, link);
+	});
+	const attemptId = crypto.randomUUID();
+	const now = new Date().toISOString();
+	const lesson = "Stop after processing the final cursor.";
+	await testEnv.DB.batch([
+		fixtureSql(
+			"UPDATE work_items SET disposition = 'completed' WHERE id = ?",
+			workItemId,
+		),
+		fixtureSql(
+			"INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id, runtime_state, outcome, summary, attempt_number, started_at, heartbeat_at, expires_at, finished_at) VALUES (?, ?, ?, 'external_agent', 'codex', 'finished', 'succeeded', ?, 1, ?5, ?5, ?5, ?5)",
+			attemptId,
+			workItemId,
+			own.organizationId,
+			lesson,
+			now,
+		),
+	]);
+	await ws.setMemoryMode(own, "u1", "automatic");
+	await ws.scriptModel(own, [
+		{ text: `The task finished.\n\nSuggested lesson: pagination: ${lesson}` },
+	]);
+	const reportTurns = async () =>
+		ofType(
+			await ws.readEvents(own, { conversationId: turnId }),
+			"turn.started",
+		).filter((event) => event.runReport);
+	// A shared workspace cannot read this run's unlinked project.
+	await fixtureSql(
+		"UPDATE os_workspaces SET visibility = 'org' WHERE id = ?",
+		own.workspaceId,
+	).run();
+	send({ type: "subscribe", conversationId: turnId, cursor: null });
+	await got({ type: "caught_up", conversationId: turnId });
+	await runDurableObjectAlarm(ws);
+	expect(await reportTurns()).toHaveLength(0);
+	expect(
+		ofType(
+			await ws.readEvents(own, { conversationId: turnId }),
+			"work.card",
+		).map(({ card }) => card.disposition),
+	).toEqual(["accepted"]);
+
+	await privateTo(own, "u1");
+	const resumed = await openWorkspaceSocket(ws, own);
+	onTestFinished(() => resumed.close());
+	const replay = collectFrames(resumed);
+	replay.send({ type: "subscribe", conversationId: turnId, cursor: null });
+	await replay.got({ type: "caught_up", conversationId: turnId });
+	await runDurableObjectAlarm(ws);
+	const [report] = await reportTurns();
+	expect(report).toMatchObject({
+		text: expect.stringContaining(lesson),
+		runReport: { workItemId, lessonAttemptId: attemptId },
+	});
+	await expectFinished(ws, own, report!.turnId);
+	expect(await ws.readBrief(own, "u1")).toMatchObject({
+		memoryDigest: [{ sourceId: attemptId, lesson }],
+	});
+	await fixtureSql(
+		"INSERT INTO work_events (id, org_id, work_item_id, attempt_id, event_type, actor_type, actor_id, occurred_at, payload) VALUES (?, ?, ?, ?, 'attempt.settled', 'user', 'u1', ?, ?)",
+		crypto.randomUUID(),
+		own.organizationId,
+		workItemId,
+		attemptId,
+		now,
+		JSON.stringify({ outcome: "succeeded" }),
+	).run();
+	const link = { ...own, conversationId: turnId, workItemId };
+	expect(await ws.deliverConversationWorkChanges(link)).toBe("linked");
+	expect(await ws.deliverConversationWorkChanges(link)).toBe("linked");
+	await runDurableObjectAlarm(ws);
+	expect(await reportTurns()).toHaveLength(1);
+	expect((await ws.readBrief(own, "u1")).memoryDigest).toHaveLength(1);
 });
 
 test("a builder starts a run in the linked project and its result notice retries once", async () => {

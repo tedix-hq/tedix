@@ -72,6 +72,10 @@ export interface WorkspaceSocketHost {
 		frame: Extract<ClientFrame, { type: "track_work" }>,
 		userId: string,
 	) => Promise<void>;
+	readonly reconcileConversationWork: (
+		scope: WorkspaceScope,
+		conversationId: string,
+	) => Promise<void>;
 	readonly cancelTurn: WorkspaceDO["cancelTurn"];
 	readonly queue: Pick<
 		ReturnType<typeof createWorkspaceMessageQueue>,

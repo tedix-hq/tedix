@@ -746,6 +746,7 @@ export function wireWorkspaceDo(
 		decideApprovals: host.decideApprovals.bind(host),
 		sendCommandRules,
 		trackWork: conversationWork.trackWork,
+		reconcileConversationWork: conversationWork.reconcileConversationWork,
 		cancelTurn: host.cancelTurn.bind(host),
 		queue,
 		runningTurnIn,

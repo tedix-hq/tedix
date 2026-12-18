@@ -11,6 +11,8 @@ import { unsavableTextError } from "./call-failure";
 import {
 	conversationWorkReport,
 	readConversationWorkCard,
+	settledAttemptId,
+	type WorkChange,
 	type WorkReportDetails,
 	workLinkKey,
 } from "./conversation-work";
@@ -18,6 +20,8 @@ import { withWorkspaceCoreStore } from "./core-store";
 import type { TenantDataPort } from "./data-port-tenant";
 import type { ActorKind, WorkspaceEnv, WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
+import { workspaceLog } from "./log";
+import { runEndedReportId } from "./run-report";
 import type { WorkspaceStorage } from "./runtime";
 import { workspaceSessionAccess } from "./session-access";
 import type { ClientFrame } from "./wire";
@@ -30,6 +34,7 @@ type StoredWorkLink = ConversationWorkLink & {
 	cursor: number;
 	card: ConversationWorkCard;
 	details?: WorkReportDetails;
+	reconcileAt?: number;
 };
 
 type PendingWorkReport = {
@@ -37,8 +42,15 @@ type PendingWorkReport = {
 	sourceTurnId: string;
 	message: string;
 	lessonAttemptId?: string;
+	deliveryId?: string;
 	card: ConversationWorkCard;
 };
+
+const WORK_RECONCILE_MS = 60_000;
+
+function unsettled(card: ConversationWorkCard) {
+	return card.disposition === "accepted" && !card.attempt?.outcome;
+}
 
 interface Host {
 	readonly env: WorkspaceEnv;
@@ -63,6 +75,41 @@ interface Host {
 
 /** Work Items linked to a conversation, and the updates their changes post there. */
 export function createWorkspaceConversationWork(host: Host) {
+	function queueWorkReport(
+		previous: StoredWorkLink,
+		card: ConversationWorkCard,
+		details: WorkReportDetails,
+		events: WorkChange[],
+		fromHere: boolean,
+	) {
+		const attemptId = settledAttemptId(card);
+		const report: PendingWorkReport = {
+			conversationId: previous.conversationId,
+			sourceTurnId: previous.turnId,
+			...conversationWorkReport(events, previous, { card, details }),
+			card,
+			deliveryId:
+				fromHere && attemptId && attemptId !== settledAttemptId(previous.card)
+					? runEndedReportId(attemptId)
+					: undefined,
+		};
+		const seq = String(host.events.latestSeq()).padStart(16, "0");
+		host.store.put(
+			`work-report:${previous.conversationId}:${seq}:${crypto.randomUUID()}`,
+			report,
+		);
+	}
+
+	function startedInConversation(
+		link: ConversationWorkLink,
+		sourceSessionKey: string | null,
+	) {
+		return (
+			sourceSessionKey ===
+			`workspace:${link.workspaceId}:${link.conversationId}`
+		);
+	}
+
 	async function linkConversationWork(
 		scope: WorkspaceScope,
 		turn: { conversationId: string; turnId: string },
@@ -96,14 +143,21 @@ export function createWorkspaceConversationWork(host: Host) {
 		);
 		host.conversationRow(link.conversationId);
 		if (!host.store.get(key)) {
+			const fromHere = startedInConversation(link, item.sourceSessionKey);
+			const stored: StoredWorkLink = {
+				...link,
+				turnId: turn.turnId,
+				cursor,
+				card,
+				details,
+				reconcileAt:
+					unsettled(card) && (fromHere || card.attempt)
+						? Date.now() + WORK_RECONCILE_MS
+						: undefined,
+			};
 			host.ctx.storage.transactionSync(() => {
-				host.store.put<StoredWorkLink>(key, {
-					...link,
-					turnId: turn.turnId,
-					cursor,
-					card,
-					details,
-				});
+				host.store.put("activity-scope", scope);
+				host.store.put(key, stored);
 				host.store.put(
 					`work-subscribe:${link.conversationId}:${workItemId}`,
 					link,
@@ -113,6 +167,15 @@ export function createWorkspaceConversationWork(host: Host) {
 					turnId: turn.turnId,
 					card,
 				});
+				// The run may have settled before the link captured its event cursor.
+				if (fromHere && settledAttemptId(card))
+					queueWorkReport(
+						{ ...stored, card: { ...card, attempt: null } },
+						card,
+						details,
+						[],
+						fromHere,
+					);
 			});
 		}
 		await host.scheduleAlarm(Date.now());
@@ -129,7 +192,10 @@ export function createWorkspaceConversationWork(host: Host) {
 			const stored = host.store.get<StoredWorkLink>(key);
 			if (!stored) return "gone";
 			const source = host.turn(stored.turnId);
-			if (!source || source.conversation_id !== link.conversationId)
+			if (
+				source?.actor_kind !== "user" ||
+				source.conversation_id !== link.conversationId
+			)
 				return "gone";
 			const session = {
 				scope: link,
@@ -175,38 +241,67 @@ export function createWorkspaceConversationWork(host: Host) {
 				JSON.stringify(current.card) !== JSON.stringify(stored.card)
 			)
 				return "more";
-			if (page.events.length || changed) {
-				const id = crypto.randomUUID();
-				const report: PendingWorkReport = {
-					conversationId: link.conversationId,
-					sourceTurnId: source.turn_id,
-					...conversationWorkReport(page.events, current, {
-						card,
-						details,
-					}),
-					card,
-				};
+			const fromHere = startedInConversation(link, item.sourceSessionKey);
+			const reconcileAt =
+				unsettled(card) && (fromHere || card.attempt)
+					? Date.now() + WORK_RECONCILE_MS
+					: undefined;
+			// The ledger can catch up after we already reported the saved outcome.
+			const previousAttemptId = settledAttemptId(stored.card);
+			const events = page.events.filter(
+				({ data }) =>
+					data.change !== "attempt_settled" ||
+					data.attempt_id !== previousAttemptId,
+			);
+			if (
+				page.events.length ||
+				changed ||
+				current.reconcileAt !== reconcileAt
+			) {
 				host.ctx.storage.transactionSync(() => {
 					host.store.put(key, {
 						...current,
 						cursor: page.afterSequence,
 						card,
 						details,
+						reconcileAt,
 					});
-					host.store.put(
-						`work-report:${link.conversationId}:${String(host.events.latestSeq()).padStart(16, "0")}:${id}`,
-						report,
-					);
-					host.events.append(link.conversationId, {
-						type: "work.card",
-						turnId: stored.turnId,
-						card,
-					});
+					if (events.length || changed) {
+						queueWorkReport(current, card, details, events, fromHere);
+						host.events.append(link.conversationId, {
+							type: "work.card",
+							turnId: stored.turnId,
+							card,
+						});
+					}
 				});
 			}
 			if (hasPendingWorkReports()) await host.scheduleAlarm(Date.now());
+			else if (reconcileAt !== undefined) await host.scheduleAlarm(reconcileAt);
 			return page.hasMore ? "more" : "linked";
 		});
+	}
+
+	async function reconcileConversationWork(
+		scope: WorkspaceScope,
+		conversationId: string,
+	) {
+		let pending = false;
+		for (const [key, link] of host.ctx.storage.kv.list<StoredWorkLink>({
+			prefix: `work-link:${conversationId}:`,
+		})) {
+			if (
+				link.card.disposition === "completed" ||
+				link.card.disposition === "cancelled"
+			)
+				continue;
+			host.store.put(key, { ...link, reconcileAt: Date.now() });
+			pending = true;
+		}
+		if (pending) {
+			host.store.put("activity-scope", scope);
+			await host.scheduleAlarm(Date.now());
+		}
 	}
 
 	function hasPendingWorkReports(conversationId?: string): boolean {
@@ -221,17 +316,49 @@ export function createWorkspaceConversationWork(host: Host) {
 
 	async function flushConversationWork(scope: WorkspaceScope) {
 		const storage = host.ctx.storage.kv;
-		for (const [key, link] of storage.list<ConversationWorkLink>({
-			prefix: "work-subscribe:",
+		let next = Infinity;
+		for (const [key, link] of storage.list<StoredWorkLink>({
+			prefix: "work-link:",
 		})) {
-			await host.subscribeConversationToWork(link);
-			storage.delete(key);
+			if (link.reconcileAt === undefined) continue;
+			if (link.reconcileAt > Date.now()) {
+				next = Math.min(next, link.reconcileAt);
+				continue;
+			}
+			const { conversationId, workItemId } = link;
+			const outcome = await deliverConversationWorkChanges({
+				...scope,
+				conversationId,
+				workItemId,
+			}).catch((error: unknown) => {
+				workspaceLog.warn("Work reconciliation is still queued", {
+					event: "workspace.work_reconciliation_pending",
+					error,
+				});
+				return "retry" as const;
+			});
+			const current = host.store.get<StoredWorkLink>(key);
+			if (!current) continue;
+			let { reconcileAt } = current;
+			if (outcome === "gone") reconcileAt = undefined;
+			if (outcome === "more") reconcileAt = Date.now();
+			if (outcome === "retry" && reconcileAt === link.reconcileAt)
+				reconcileAt = Date.now() + WORK_RECONCILE_MS;
+			if (reconcileAt !== current.reconcileAt)
+				host.store.put(key, { ...current, reconcileAt });
+			next = Math.min(next, reconcileAt ?? Infinity);
 		}
+		// Preserve the next reconciliation even if starting a queued turn fails.
+		if (Number.isFinite(next)) await host.scheduleAlarm(next);
 		for (const [key, report] of storage.list<PendingWorkReport>({
 			prefix: "work-report:",
 		})) {
 			const source = host.turn(report.sourceTurnId);
-			if (!source) {
+			if (
+				source?.actor_kind !== "user" ||
+				source.conversation_id !== report.conversationId ||
+				(report.deliveryId && host.store.get(report.deliveryId))
+			) {
 				storage.delete(key);
 				continue;
 			}
@@ -256,11 +383,23 @@ export function createWorkspaceConversationWork(host: Host) {
 						tediId,
 					)))
 			) {
+				const turn = {
+					turnId: source.turn_id,
+					conversationId: report.conversationId,
+				};
+				const privateChat = await host.onlyOpenableBy(scope, source.actor_id);
+				const port = host.tenantDataPort(scope, "user", turn, {
+					shared: !privateChat,
+				});
+				if (!(await port.workForChat(report.card.workItemId))) {
+					storage.delete(key);
+					continue;
+				}
 				try {
 					await host.sendTurn(
 						scope,
 						{
-							turnId: key,
+							turnId: report.deliveryId ?? key,
 							conversationId: report.conversationId,
 							actorId: source.actor_id,
 							actorKind: "user",
@@ -281,6 +420,25 @@ export function createWorkspaceConversationWork(host: Host) {
 			}
 			storage.delete(key);
 		}
+		for (const [key, link] of storage.list<ConversationWorkLink>({
+			prefix: "work-subscribe:",
+		})) {
+			if (!host.store.get(workLinkKey(link.conversationId, link.workItemId))) {
+				storage.delete(key);
+				continue;
+			}
+			try {
+				await host.subscribeConversationToWork(link);
+				storage.delete(key);
+			} catch (error) {
+				workspaceLog.warn("Work update subscription is still queued", {
+					event: "workspace.work_subscription_pending",
+					error,
+				});
+				next = Math.min(next, Date.now() + WORK_RECONCILE_MS);
+			}
+		}
+		if (Number.isFinite(next)) await host.scheduleAlarm(next);
 		return hasPendingWorkReports();
 	}
 
@@ -320,6 +478,7 @@ export function createWorkspaceConversationWork(host: Host) {
 	return {
 		linkConversationWork,
 		deliverConversationWorkChanges,
+		reconcileConversationWork,
 		hasPendingWorkReports,
 		flushConversationWork,
 		trackWork,
