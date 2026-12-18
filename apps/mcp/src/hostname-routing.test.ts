@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
 	resolveAppBySlug: vi.fn(),
 	handleMcpRequest: vi.fn(),
 	workspaceLookupStatus: vi.fn<() => Promise<number>>(),
+	handlePreviewRequest: vi.fn(async () => new Response("preview")),
 }));
 
 vi.mock("./lib/api-client", () => ({
@@ -15,6 +16,9 @@ vi.mock("./resolution", () => ({
 	resolveAppFromHostname: vi.fn(),
 }));
 vi.mock("./mcp-request", () => ({ handleMcpRequest: mocks.handleMcpRequest }));
+vi.mock("./preview", () => ({
+	handlePreviewRequest: mocks.handlePreviewRequest,
+}));
 vi.mock("./mcp-access", () => ({ enforceMcpAccess: async () => null }));
 vi.mock("./mcp-origin", () => ({ validateMcpOrigin: () => null }));
 vi.mock("./middleware/rate-limit", () => ({
@@ -111,6 +115,24 @@ describe("base-domain custom domain routing", () => {
 			error: "workspace_route_not_found",
 		});
 	});
+});
+
+it("refuses the widget preview outside development without running a tool", async () => {
+	const response = await route({}, "/_preview?tool=show_card&args=%7B%7D", {
+		isMcpPath: false,
+		hostnameInfo: { type: "subdomain", appSlug: "custom" },
+		earlyResolvedApp: {
+			app: {
+				...app,
+				organizationId: "org-1",
+				metadata: { mcpConfig: { authMode: "authenticated" } },
+			},
+			metadata: {},
+			tools: [],
+		},
+	});
+	expect(response.status).toBe(404);
+	expect(mocks.handlePreviewRequest).not.toHaveBeenCalled();
 });
 
 describe("workspace MCP route", () => {

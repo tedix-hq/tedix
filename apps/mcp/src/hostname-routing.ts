@@ -345,8 +345,11 @@ export async function routeByHostname({
 			logAuthAccessTiming();
 		}
 
-		// Headless widget preview (after auth + rate limiting)
+		// Headless widget preview runs a tool as the app with query-string
+		// arguments and none of the MCP access checks (sign-in, tool scopes,
+		// gateway guard, approvals). Serve it only in local development.
 		if (url.pathname === "/_preview") {
+			if (!isDev) return new Response(null, { status: 404 });
 			return handlePreviewRequest(request, url, app, env);
 		}
 

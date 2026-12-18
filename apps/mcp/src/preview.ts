@@ -6,6 +6,8 @@
  * Executes a real MCP tool, fetches the widget HTML, and injects a
  * non-executable tool data for standalone rendering. Any headless
  * browser can navigate to the URL and screenshot the fully rendered widget.
+ * Local development only: the router answers 404 elsewhere because this path
+ * skips the MCP access checks.
  *
  * Pattern: the existing tedix-tool-data hydration seam; no fake host or
  * client-side MCP connection is needed.
