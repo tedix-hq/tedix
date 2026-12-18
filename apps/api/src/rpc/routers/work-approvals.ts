@@ -144,20 +144,20 @@ function approvalListRowOutput(
 const proposeProcedure = requestOs.propose.handler(
 	async ({ input, context }) => {
 		const workItem = await assertWorkItemAccess(context, input.workItemId);
-		const requestedAt = new Date().toISOString();
-		if (input.expiresAt <= requestedAt) {
+		const requestedAt = Date.now();
+		const expiresAt = Date.parse(input.expiresAt);
+		if (expiresAt <= requestedAt) {
 			throw createError(
-				ErrorCodes.UNPROCESSABLE_CONTENT,
+				ErrorCodes.BAD_REQUEST,
 				"Work approval expiry must be in the future",
 			);
 		}
-		const latestExpiry = new Date(
-			Date.parse(requestedAt) + MAX_WORK_APPROVAL_EXPIRY_DAYS * 86_400_000,
-		).toISOString();
-		if (Date.parse(input.expiresAt) > Date.parse(latestExpiry)) {
+		const latestExpiry =
+			requestedAt + MAX_WORK_APPROVAL_EXPIRY_DAYS * 86_400_000;
+		if (expiresAt > latestExpiry) {
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
-				`Work approval expiry may be at most ${MAX_WORK_APPROVAL_EXPIRY_DAYS} days after the request (latest allowed: ${latestExpiry})`,
+				`Work approval expiry may be at most ${MAX_WORK_APPROVAL_EXPIRY_DAYS} days after the request (latest allowed: ${new Date(latestExpiry).toISOString()})`,
 			);
 		}
 		const actor = await verifiedActiveWorkActor(context, workItem.orgId);
@@ -181,7 +181,7 @@ const proposeProcedure = requestOs.propose.handler(
 				approverId: input.approverId,
 				rationale: input.requestRationale,
 				expiresAt: input.expiresAt,
-				now: requestedAt,
+				now: new Date(requestedAt).toISOString(),
 			});
 			if (proposal.approverType === "tedi" && proposal.expiresAt) {
 				const wake = import("../../jobs/work-approval-redrive")

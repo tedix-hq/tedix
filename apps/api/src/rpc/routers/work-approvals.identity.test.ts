@@ -308,7 +308,7 @@ describe("Work approval canonical principal identity", () => {
 		);
 	});
 
-	it("rejects an expiry beyond 30 days with the latest allowed time", async () => {
+	it("rejects expiries at request time or beyond 30 days with BAD_REQUEST", async () => {
 		const { client, sqlite } = fixture();
 		const propose = (expiresAt: string) =>
 			client.propose({
@@ -321,19 +321,29 @@ describe("Work approval canonical principal identity", () => {
 				requestRationale: "Request Work admission approval",
 				expiresAt,
 			});
-		const tooLate = propose(
-			new Date(Date.now() + 31 * 86_400_000).toISOString(),
-		);
-		await expect(tooLate).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		await expect(tooLate).rejects.toThrow(
-			/at most 30 days after the request \(latest allowed: \d{4}-\d{2}-\d{2}T/,
-		);
-		expect(
-			sqlite.prepare("SELECT count(*) AS n FROM work_approval_proposals").get(),
-		).toEqual({ n: 0 });
-		await expect(
-			propose(new Date(Date.now() + 7 * 86_400_000).toISOString()),
-		).resolves.toMatchObject({ status: "pending" });
+		vi.useFakeTimers({ toFake: ["Date"] });
+		try {
+			vi.setSystemTime(new Date("2026-12-18T04:00:00.000Z"));
+			await expect(propose("2026-12-18T04:00:00Z")).rejects.toMatchObject({
+				code: "BAD_REQUEST",
+				message: "Work approval expiry must be in the future",
+			});
+			await expect(propose("2027-01-17T04:00:00.001Z")).rejects.toMatchObject({
+				code: "BAD_REQUEST",
+				message:
+					"Work approval expiry may be at most 30 days after the request (latest allowed: 2027-01-17T04:00:00.000Z)",
+			});
+			expect(
+				sqlite
+					.prepare("SELECT count(*) AS n FROM work_approval_proposals")
+					.get(),
+			).toEqual({ n: 0 });
+			await expect(propose("2027-01-17T04:00:00.000Z")).resolves.toMatchObject({
+				status: "pending",
+			});
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("rejects a non-designated decision and lets the exact inbox actor decide", async () => {
