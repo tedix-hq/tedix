@@ -175,12 +175,18 @@ async function guestRequest<T>(path: string, body: unknown): Promise<T> {
 async function guestSave<T>(body: unknown): Promise<T> {
 	const response = await postGuestJson("/api/os-shared/app/save", body);
 	if (response.ok) return (await response.json()) as T;
-	if (response.status === 409 || response.status === 400)
-		throw (await response.json()) as {
-			code: string;
-			message: string;
-			data?: unknown;
-		};
+	if (response.status === 409 || response.status === 400) {
+		let refusal: unknown;
+		try {
+			refusal = await response.json();
+		} catch {
+			refusal = {
+				code: response.status === 409 ? "CONFLICT" : "BAD_REQUEST",
+				message: "This change could not be saved",
+			};
+		}
+		throw refusal;
+	}
 	throw new Error("This link no longer lets you save changes");
 }
 
