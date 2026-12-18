@@ -10,6 +10,7 @@ import {
 	filingObjectiveBriefs,
 	pendingFilingWork,
 	listUnfiledRequests,
+	deferRequestFiling,
 	filingWorkspaceBriefs,
 	filingRecentWork,
 	listRequestFilings,
@@ -52,16 +53,23 @@ export class RequestFilingRefusal extends Error {
 	override name = "RequestFilingRefusal";
 }
 
-/** Fixed messages of transient failures; any other thrown text stays out of logs. */
-const TRANSIENT_FILING_MESSAGES = new Set([
-	"Request filing chooser unavailable",
-	"Request filing choice unavailable",
-	"Request filing brief unavailable",
-]);
+/** Only fixed application messages and classified Jev reasons reach logs. */
+export class RequestFilingUnavailable extends Error {
+	override name = "RequestFilingUnavailable";
+
+	constructor(
+		message:
+			| "Request filing chooser unavailable"
+			| "Request filing choice unavailable"
+			| "Request filing brief unavailable",
+		readonly reason?: string,
+	) {
+		super(message);
+	}
+}
 
 function failureMessage(error: unknown) {
-	if (error instanceof Error && TRANSIENT_FILING_MESSAGES.has(error.message))
-		return error.message;
+	if (error instanceof RequestFilingUnavailable) return error.message;
 	return (
 		safeErrorClassification(error).messageClass?.join(", ") ?? "unclassified"
 	);
@@ -91,7 +99,7 @@ export async function autoFileRequests(
 		objectives,
 		sharedExamples,
 	] = await Promise.all([
-		listUnfiledRequests(db, owner),
+		listUnfiledRequests(db, owner, owner.now),
 		attentionProjectBriefs(db, owner.organizationId),
 		filingWorkspaceBriefs(db, owner),
 		filingRecentWork(db, owner.organizationId),
@@ -271,7 +279,7 @@ export async function autoFileRequests(
 				);
 		}
 		if (!model.chooseProject)
-			throw new Error("Request filing chooser unavailable");
+			throw new RequestFilingUnavailable("Request filing chooser unavailable");
 		const choice = await model.chooseProject({
 			context: prompt,
 			projectIds: candidates.map((p) => p.id),
@@ -308,7 +316,8 @@ export async function autoFileRequests(
 							? "Project match is ambiguous"
 							: "Live project choice",
 				});
-		if (!raw) throw new Error("Request filing brief unavailable");
+		if (!raw)
+			throw new RequestFilingUnavailable("Request filing brief unavailable");
 		const json = raw
 			.trim()
 			.replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/i, "$1");
@@ -398,13 +407,26 @@ export async function autoFileRequests(
 				});
 			}
 		} catch (error) {
-			failed++;
+			if (error instanceof RequestFilingUnavailable) {
+				const skipped = error.reason === "skipped_recent_timeout";
+				// Give genuinely failed rows a longer pause so rows skipped by
+				// Jev's 30-second cooldown can get their own turn sooner.
+				const retryAt = new Date(
+					Date.now() + (skipped ? 60_000 : 300_000),
+				).toISOString();
+				await deferRequestFiling(db, owner, row, retryAt);
+				if (skipped) continue;
+			} else {
+				failed++;
+			}
 			console.warn({
 				event: "request_auto_filing_row_failed",
 				organizationId: owner.organizationId,
 				requestId: row.id,
 				exception: safeExceptionTopology(error),
 				message: failureMessage(error),
+				reason:
+					error instanceof RequestFilingUnavailable ? error.reason : undefined,
 			});
 		}
 	}

@@ -60,6 +60,8 @@ export const agentSessionRequests = sqliteTable(
 		/** Repository name or working folder label, when known. */
 		repository: text("repository"),
 		projectId: text("project_id"),
+		/** Earliest time automatic filing may retry after a transient failure. */
+		filingRetryAt: text("filing_retry_at"),
 		kind: text("kind", { enum: AGENT_SESSION_REQUEST_KIND_VALUES }).notNull(),
 		/** The request in plain words. */
 		text: text("text").notNull(),

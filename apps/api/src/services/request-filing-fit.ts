@@ -2,7 +2,20 @@ import type { DbClient } from "@tedix/db/client";
 import { REQUEST_FILING_POLICY } from "@tedix/api-contract/schemas/request-filing-policy";
 import type { LedgerModel } from "./agent-session-request-ledger";
 import { executeJevJudgment } from "./jev-judgment";
-import { RequestFilingRefusal } from "./request-auto-filing";
+import {
+	RequestFilingRefusal,
+	RequestFilingUnavailable,
+} from "./request-auto-filing";
+
+// Jev emits a probability for every option. Short answer keys let it score the
+// full menu without generating a UUID for each probability.
+function filingOptions(ids: string[]) {
+	return {
+		...Object.fromEntries(ids.map((id, index) => [`c${index + 1}`, id])),
+		NONE: "NONE",
+		UNCLEAR: "UNCLEAR",
+	} as Record<string, string>;
+}
 
 export function requestFilingFitModel(
 	db: DbClient,
@@ -11,16 +24,17 @@ export function requestFilingFitModel(
 ): NonNullable<LedgerModel["chooseProject"]> {
 	return async ({ context, projectIds, workItemIds }) => {
 		const policy = REQUEST_FILING_POLICY.choice;
-		const projectOptions = [...projectIds, "NONE", "UNCLEAR"];
-		const workOptions = [...workItemIds, "NONE", "UNCLEAR"];
-		if (projectOptions.length > 255)
+		if (projectIds.length > 253)
 			throw new RequestFilingRefusal(
 				"Request filing portfolio exceeds choice options",
 			);
-		if (workOptions.length > 255)
+		if (workItemIds.length > 253)
 			throw new RequestFilingRefusal(
 				"Request filing work items exceed choice options",
 			);
+		const projectOptions = filingOptions(projectIds);
+		const workOptions = filingOptions(workItemIds);
+		let unavailableReason: string | undefined;
 		const result = await executeJevJudgment({
 			db,
 			env,
@@ -30,12 +44,12 @@ export function requestFilingFitModel(
 				project: {
 					type: "choice",
 					instructions: policy.instructions,
-					criteria: Object.fromEntries(projectOptions.map((id) => [id, id])),
+					criteria: projectOptions,
 				},
 				work: {
 					type: "choice",
 					instructions: policy.workInstructions,
-					criteria: Object.fromEntries(workOptions.map((id) => [id, id])),
+					criteria: workOptions,
 				},
 				actionable: { type: "noul", instructions: policy.actionInstructions },
 			},
@@ -45,8 +59,15 @@ export function requestFilingFitModel(
 			source: "system:request-filing-fit",
 			billingSource: "system",
 			sessionType: "kernel",
+			onUnavailable: (reason) => {
+				unavailableReason = reason;
+			},
 		});
-		if (!result) throw new Error("Request filing choice unavailable");
+		if (!result)
+			throw new RequestFilingUnavailable(
+				"Request filing choice unavailable",
+				unavailableReason,
+			);
 		const project = result.answers.project;
 		const work = result.answers.work;
 		const actionable = result.answers.actionable;
@@ -66,27 +87,28 @@ export function requestFilingFitModel(
 			answer.confidence >= 0 &&
 			answer.confidence <= 1;
 		if (
-			!validChoice(project, projectOptions) ||
-			!validChoice(work, workOptions) ||
+			!validChoice(project, Object.keys(projectOptions)) ||
+			!validChoice(work, Object.keys(workOptions)) ||
 			actionable?.type !== "noul" ||
 			!Number.isFinite(actionable.noul) ||
 			actionable.noul < 0 ||
 			actionable.noul > 1
 		)
 			throw new RequestFilingRefusal("Request filing model answer was invalid");
-		const tied = projectOptions.some(
+		const tied = Object.keys(projectOptions).some(
 			(id) =>
 				id !== project.choice &&
 				project.probabilities[id]! >= project.probabilities[project.choice]!,
 		);
 		return {
-			projectId: tied ? "UNCLEAR" : project.choice,
+			projectId: tied ? "UNCLEAR" : projectOptions[project.choice]!,
 			confidence: project.probabilities[project.choice]!,
 			workItemId:
-				workItemIds.includes(work.choice) &&
+				work.choice !== "NONE" &&
+				work.choice !== "UNCLEAR" &&
 				work.probabilities[work.choice]! >=
 					REQUEST_FILING_POLICY.autoApplyConfidence
-					? work.choice
+					? workOptions[work.choice]!
 					: null,
 			actionable: actionable.noul >= 0.5,
 		};

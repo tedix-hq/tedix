@@ -1433,6 +1433,7 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"session_key": "value",
 			"repository": "value",
 			"project_id": "value",
+			"filing_retry_at": "value",
 			"kind": "value",
 			"text": "value",
 			"status": "value",

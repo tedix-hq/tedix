@@ -1,0 +1,1 @@
+ALTER TABLE `agent_session_requests` ADD `filing_retry_at` text;

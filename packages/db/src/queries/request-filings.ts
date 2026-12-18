@@ -1,9 +1,14 @@
 import {
 	and,
+	asc,
 	desc,
 	eq,
 	exists,
+	gt,
 	isNull,
+	lt,
+	lte,
+	or,
 	sql,
 	type SQLWrapper,
 } from "drizzle-orm";
@@ -323,7 +328,11 @@ export async function recordRequestFiling(
 			.returning(),
 		db
 			.update(agentSessionRequests)
-			.set({ projectId: input.projectId, updatedAt: filingAt })
+			.set({
+				projectId: input.projectId,
+				updatedAt: filingAt,
+				filingRetryAt: null,
+			})
 			.where(and(match, filedHere))
 			.returning(),
 		...moveProposal,
@@ -382,15 +391,31 @@ function unfiledRequestPredicate(
 	);
 }
 
+function eligibleForFiling(
+	agentSessionRequests: ReturnType<typeof filingTables>["agentSessionRequests"],
+	now: string,
+) {
+	return or(
+		isNull(agentSessionRequests.filingRetryAt),
+		lte(agentSessionRequests.filingRetryAt, now),
+	);
+}
+
 export async function listUnfiledRequests(
 	db: DbQueryClient,
 	owner: AgentSessionRequestOwner & { learningOwnerId?: string },
+	now = new Date().toISOString(),
 ) {
 	const { agentSessionRequests } = filingTables(db);
 	return db
 		.select()
 		.from(agentSessionRequests)
-		.where(unfiledRequestPredicate(db, agentSessionRequests, owner))
+		.where(
+			and(
+				unfiledRequestPredicate(db, agentSessionRequests, owner),
+				eligibleForFiling(agentSessionRequests, now),
+			),
+		)
 		.orderBy(desc(agentSessionRequests.sourceAt))
 		.limit(200);
 }
@@ -398,14 +423,65 @@ export async function listUnfiledRequests(
 export async function hasUnfiledRequests(
 	db: DbQueryClient,
 	owner: AgentSessionRequestOwner & { learningOwnerId?: string },
+	now = new Date().toISOString(),
 ): Promise<boolean> {
 	const { agentSessionRequests } = filingTables(db);
 	const rows = await db
 		.select({ id: agentSessionRequests.id })
 		.from(agentSessionRequests)
-		.where(unfiledRequestPredicate(db, agentSessionRequests, owner))
+		.where(
+			and(
+				unfiledRequestPredicate(db, agentSessionRequests, owner),
+				eligibleForFiling(agentSessionRequests, now),
+			),
+		)
 		.limit(1);
 	return rows.length > 0;
+}
+
+export async function nextRequestFilingRetryAt(
+	db: DbQueryClient,
+	owner: AgentSessionRequestOwner,
+	now: string,
+) {
+	const { agentSessionRequests } = filingTables(db);
+	const [row] = await db
+		.select({ at: agentSessionRequests.filingRetryAt })
+		.from(agentSessionRequests)
+		.where(
+			and(
+				unfiledRequestPredicate(db, agentSessionRequests, owner),
+				gt(agentSessionRequests.filingRetryAt, now),
+			),
+		)
+		.orderBy(asc(agentSessionRequests.filingRetryAt))
+		.limit(1);
+	return row?.at ?? null;
+}
+
+export async function deferRequestFiling(
+	db: DbQueryClient,
+	owner: AgentSessionRequestOwner,
+	row: Pick<AgentSessionRequestRow, "id" | "updatedAt">,
+	retryAt: string,
+) {
+	const { agentSessionRequests } = filingTables(db);
+	await db
+		.update(agentSessionRequests)
+		.set({ filingRetryAt: retryAt })
+		.where(
+			and(
+				eq(agentSessionRequests.organizationId, owner.organizationId),
+				eq(agentSessionRequests.userId, owner.userId),
+				eq(agentSessionRequests.id, row.id),
+				eq(agentSessionRequests.updatedAt, row.updatedAt),
+				isNull(agentSessionRequests.projectId),
+				or(
+					isNull(agentSessionRequests.filingRetryAt),
+					lt(agentSessionRequests.filingRetryAt, retryAt),
+				),
+			),
+		);
 }
 
 /** Cohort rate: this week's auto-filings that were subsequently corrected. */

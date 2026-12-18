@@ -1,0 +1,42 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "1fac8a25-94a1-4adb-a381-8b6256edd49a",
+	"prevIds": ["f873ff04-ae21-4fae-b93c-3ec72ec7f98d"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"agent_session_requests",
+				"filing_retry_at"
+			],
+			"writes": [
+				"s|col|public.agent_session_requests.filing_retry_at",
+				"n|col|public.agent_session_requests.filing_retry_at",
+				"e|col|public.agent_session_requests.filing_retry_at"
+			],
+			"reads": ["n|tbl|public.agent_session_requests", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "agent_session_requests",
+				"name": "filing_retry_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

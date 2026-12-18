@@ -12,10 +12,14 @@ import {
 } from "@tedix/db/queries/agent-session-requests";
 import {
 	listRequestFilings,
+	nextRequestFilingRetryAt,
 	recordRequestFiling,
 } from "@tedix/db/queries/request-filings";
 import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
-import { autoFileRequests } from "./request-auto-filing";
+import {
+	autoFileRequests,
+	RequestFilingUnavailable,
+} from "./request-auto-filing";
 import type { LedgerModel } from "./agent-session-request-ledger";
 const owner = { organizationId: "org-example", userId: "user-ada" };
 const now = "2026-10-10T10:00:00.000Z";
@@ -89,6 +93,63 @@ describe("automatic filing", () => {
 			accountableOwnerId: owner.userId,
 		});
 	});
+	it("defers a timed-out row across passes while filing other eligible rows", async () => {
+		const { db, row, model } = await fixture();
+		const choose = vi.mocked(model.chooseProject!);
+		choose.mockRejectedValueOnce(
+			new RequestFilingUnavailable(
+				"Request filing choice unavailable",
+				"aborted_or_timeout",
+			),
+		);
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse(now));
+		try {
+			await autoFileRequests(db, model, { ...owner, now });
+			expect(await listRequestFilings(db, owner)).toHaveLength(0);
+			expect(await nextRequestFilingRetryAt(db, owner, now)).toBe(
+				"2026-10-10T10:05:00.000Z",
+			);
+			await recordAgentSessionRequests(db, {
+				...owner,
+				harness: "codex",
+				sessionKey: "session-example",
+				sourceKey: "another-prompt",
+				sourceAt: now,
+				now,
+				requests: [{ kind: "request", text: "Write the quickstart" }],
+			});
+			await autoFileRequests(db, model, {
+				...owner,
+				now: "2026-10-10T10:04:59.999Z",
+			});
+			expect(choose).toHaveBeenCalledTimes(2);
+			expect(
+				(await listAgentSessionRequests(db, owner)).find(
+					(r) => r.id === row.id,
+				),
+			).toMatchObject({
+				projectId: null,
+				status: "open",
+				filingRetryAt: "2026-10-10T10:05:00.000Z",
+			});
+			await autoFileRequests(db, model, {
+				...owner,
+				now: "2026-10-10T10:05:00.000Z",
+			});
+			expect(choose).toHaveBeenCalledTimes(3);
+			expect(
+				(await listAgentSessionRequests(db, owner)).find(
+					(r) => r.id === row.id,
+				),
+			).toMatchObject({ projectId: "project-docs", filingRetryAt: null });
+			expect(warn).toHaveBeenCalledOnce();
+		} finally {
+			warn.mockRestore();
+			clock.mockRestore();
+		}
+	});
+
 	it("leaves an invalid model reply pending once, files later requests and sweeps pending Work", async () => {
 		const { db, row, model } = await fixture();
 		const malformedRequest = "Propose a new container";

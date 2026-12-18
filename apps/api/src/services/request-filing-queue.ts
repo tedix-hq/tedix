@@ -10,6 +10,7 @@ import {
 import {
 	pendingFilingLessons,
 	hasUnfiledRequests,
+	nextRequestFilingRetryAt,
 	countUnfiledRequests,
 } from "@tedix/db/queries/request-filings";
 import {
@@ -30,15 +31,19 @@ export const RequestFilingQueueSchema = z.strictObject({
 export async function enqueueRequestFiling(
 	env: CloudflareEnv,
 	owner: { organizationId: string; userId: string; ownerSubject: string },
+	delaySeconds?: number,
 ) {
 	if (!env.AUTOMATION_EVENTS)
 		throw new Error("Request filing queue unavailable");
-	await env.AUTOMATION_EVENTS.send({
-		kind: "request_filing",
-		organizationId: owner.organizationId,
-		userId: owner.userId,
-		ownerSubject: owner.ownerSubject,
-	});
+	await env.AUTOMATION_EVENTS.send(
+		{
+			kind: "request_filing",
+			organizationId: owner.organizationId,
+			userId: owner.userId,
+			ownerSubject: owner.ownerSubject,
+		},
+		delaySeconds === undefined ? undefined : { delaySeconds },
+	);
 }
 export async function processRequestFilingQueue(
 	env: CloudflareEnv,
@@ -81,6 +86,7 @@ export async function processRequestFilingQueue(
 		}),
 		owner.organizationId,
 	);
+	const now = new Date().toISOString();
 	const { inventoryTruncated, failed } = await autoFileRequests(
 		db,
 		model,
@@ -88,20 +94,33 @@ export async function processRequestFilingQueue(
 			...owner,
 			learningOwnerId: owner.ownerSubject,
 			intakeProjectId: settings.intakeProjectId,
-			now: new Date().toISOString(),
+			now,
 		},
 		limit,
 	);
 	const { materializeFilingReviews } =
 		await import("./decision-filing-reviews");
 	await materializeFilingReviews(db, owner);
-	// A failed row stays unfiled; the next captured request retries it rather
-	// than this pass re-enqueueing itself in a tight loop.
 	if (
-		(!inventoryTruncated && !failed && (await hasUnfiledRequests(db, owner))) ||
+		(!inventoryTruncated &&
+			!failed &&
+			(await hasUnfiledRequests(db, owner, now))) ||
 		(await pendingFilingLessons(db, owner)).length
-	)
+	) {
 		await enqueueRequestFiling(env, owner);
+	} else if (!inventoryTruncated) {
+		// Wake the owner even when no further request is captured. Use the
+		// same snapshot time as the eligibility check so a retry can't fall
+		// between the two queries as its deadline passes.
+		const retryAt = await nextRequestFilingRetryAt(db, owner, now);
+		if (retryAt) {
+			const delaySeconds = Math.max(
+				1,
+				Math.ceil((Date.parse(retryAt) - Date.now()) / 1000),
+			);
+			await enqueueRequestFiling(env, owner, delaySeconds);
+		}
+	}
 	return {
 		state: "processed" as const,
 		pending: await countUnfiledRequests(db, owner),

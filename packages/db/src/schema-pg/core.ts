@@ -120,6 +120,7 @@ export const agentSessionRequests = pgTable(
 		sessionKey: text("session_key").notNull(),
 		repository: text("repository"),
 		projectId: text("project_id"),
+		filingRetryAt: text("filing_retry_at"),
 		kind: text("kind").notNull(),
 		text: text("text").notNull(),
 		status: text("status").notNull(),
