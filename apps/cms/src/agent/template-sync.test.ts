@@ -1,5 +1,5 @@
 import type { CmsSandbox as CmsSandbox } from "../sandbox";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { CMS_TEMPLATE_SLUGS, lockedFilesForTemplate } from "../template-policy";
 import {
 	TEMPLATE_SNAPSHOTS,
@@ -11,6 +11,8 @@ import {
 	resyncTemplate,
 	snapshotForTemplate,
 } from "./template-sync";
+import type { SiteBuilderToolContext } from "./tools-shared";
+import { registerTemplateSyncTools } from "./tools-template-sync";
 
 function createSandbox(initial: Record<string, string> = {}): {
 	sandbox: CmsSandbox;
@@ -37,6 +39,60 @@ function createSandbox(initial: Record<string, string> = {}): {
 		writes,
 	};
 }
+
+it("returns a tool error at the sandbox timeout if resync stalls", async () => {
+	const { sandbox } = createSandbox();
+	const writeFile = vi
+		.spyOn(sandbox, "writeFile")
+		.mockImplementation(() => new Promise(() => {}));
+	const registerTool =
+		vi.fn<
+			(
+				name: string,
+				config: unknown,
+				handler: (args: object) => Promise<unknown>,
+			) => void
+		>();
+	registerTemplateSyncTools(
+		{ registerTool } as unknown as Parameters<
+			typeof registerTemplateSyncTools
+		>[0],
+		{
+			sandbox,
+			orgSlug: "example",
+			templateSlug: "tedix",
+		} as SiteBuilderToolContext,
+	);
+	const registration = registerTool.mock.calls.find(
+		([name]) => name === "theme_resync_template",
+	);
+	expect(registration).toBeDefined();
+
+	vi.useFakeTimers();
+	try {
+		const onResult = vi.fn();
+		void registration![2]({}).then(onResult);
+
+		await vi.advanceTimersByTimeAsync(24_999);
+		expect(writeFile).toHaveBeenCalled();
+		expect(onResult).not.toHaveBeenCalled();
+
+		await vi.advanceTimersByTimeAsync(1);
+		expect(onResult).toHaveBeenCalledWith({
+			isError: true,
+			content: [
+				{
+					type: "text",
+					text: expect.stringContaining(
+						'[ERROR] CMS sandbox operation timed out after 25000ms for org "example" during theme_resync_template locked.',
+					),
+				},
+			],
+		});
+	} finally {
+		vi.useRealTimers();
+	}
+});
 
 describe("template-aware snapshot sync", () => {
 	it.each([

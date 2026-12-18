@@ -52,12 +52,16 @@ export function registerTemplateSyncTools(
 		},
 		async (args: any) => {
 			try {
-				const result = await resyncTemplate(ctx.sandbox, {
-					scope: args.scope,
-					paths: args.paths,
-					confirm: args.confirm,
-					templateSlug: ctx.templateSlug,
-				});
+				const result = await withSandboxTimeout(
+					ctx,
+					`theme_resync_template ${args.scope ?? "locked"}`,
+					resyncTemplate(ctx.sandbox, {
+						scope: args.scope,
+						paths: args.paths,
+						confirm: args.confirm,
+						templateSlug: ctx.templateSlug,
+					}),
+				);
 				return {
 					content: [
 						{
