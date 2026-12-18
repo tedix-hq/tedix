@@ -651,7 +651,7 @@ describe("operator route authorization before delegation resolution", () => {
 });
 
 describe("Home plan Work promotion", () => {
-	async function planFixture() {
+	async function planFixture(withProposedSibling = false) {
 		const f = await fixture();
 		const plan = {
 			id: "plan",
@@ -673,6 +673,9 @@ describe("Home plan Work promotion", () => {
 				},
 			],
 		};
+		if (withProposedSibling) {
+			plan.assignments.push({ ...plan.assignments[0]!, id: "sibling" });
+		}
 		f.sqlite
 			.prepare("UPDATE kernel_runtime_runs SET metadata = ?")
 			.run(JSON.stringify({ homePlan: plan }));
@@ -711,6 +714,28 @@ describe("Home plan Work promotion", () => {
 		]);
 		expect(effects.dispatch).not.toHaveBeenCalled();
 	});
+	it.each([true, false])(
+		"rejects an approved assignment ID without writing (proposed sibling: %s)",
+		async (withProposedSibling) => {
+			const f = await planFixture(withProposedSibling);
+			await approveHomePlanAssignmentsCore(f.context, {
+				organizationId: ORG,
+				homeRunId: f.run.id,
+				assignmentIds: ["assignment"],
+				dispatch: false,
+			});
+			f.writes.length = 0;
+
+			await expect(
+				f.client.respond({
+					runId: f.run.id,
+					decision: "reject",
+					assignmentIds: ["assignment"],
+				}),
+			).rejects.toMatchObject({ code: "CONFLICT" });
+			expect(f.writes).toEqual([]);
+		},
+	);
 	it("enforces the fan-out cap before promoting even one assignment", async () => {
 		const f = await planFixture();
 		effects.policy.mockResolvedValueOnce({ maxDelegationsPerTurn: 1 });

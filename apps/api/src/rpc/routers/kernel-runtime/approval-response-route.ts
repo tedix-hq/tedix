@@ -276,7 +276,9 @@ export const respondApprovalRoute = authed.respondApproval
 				(assignment) => assignment.status === "proposed",
 			),
 		);
-		if (homePlan && hasProposedAssignments) {
+		const rejectsExplicitAssignments =
+			!approval && input.decision === "reject" && input.assignmentIds?.length;
+		if (homePlan && (hasProposedAssignments || rejectsExplicitAssignments)) {
 			if (input.decision === "reject") {
 				const result = await rejectKernelPlanAssignmentsCore(context, {
 					organizationId,

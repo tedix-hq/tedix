@@ -45,19 +45,15 @@ export async function rejectKernelPlanAssignmentsCore(
 		throw createError(ErrorCodes.NOT_FOUND, "Home run not found");
 	}
 	const existingPlan = readKernelPlanFromRun(existingRun);
-	const selectedIds = new Set(
-		input.assignmentIds?.length
-			? input.assignmentIds
-			: existingPlan.assignments
-					.filter((assignment) => assignment.status === "proposed")
-					.map((assignment) => assignment.id),
-	);
-	const selectedAssignments = existingPlan.assignments.filter((assignment) =>
-		selectedIds.has(assignment.id),
+	const selectedIds = new Set(input.assignmentIds);
+	const selectedAssignments = existingPlan.assignments.filter(
+		(assignment) =>
+			assignment.status === "proposed" &&
+			(selectedIds.size === 0 || selectedIds.has(assignment.id)),
 	);
 	if (selectedAssignments.length === 0) {
 		throw createError(
-			ErrorCodes.BAD_REQUEST,
+			ErrorCodes.CONFLICT,
 			"No proposed Home plan assignments matched the rejection request",
 		);
 	}
