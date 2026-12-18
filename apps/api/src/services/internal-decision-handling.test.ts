@@ -231,6 +231,36 @@ it("supersedes the ask immutably, preserves zero human answers, and makes the re
 		sqlite.close();
 	}
 });
+it("returns BAD_REQUEST when an owning agent handles a decision without a create_owner_task effect", async () => {
+	const { sqlite, context, db } = fixture();
+	try {
+		const request = (await getWorkInteraction(db, {
+			orgId: org,
+			interactionId: card,
+		}))!;
+		const decision = DecisionEnvelopeSchema.parse(
+			request.metadata.decisionDeck,
+		);
+		const decisionDeck = DecisionEnvelopeSchema.parse({
+			...decision,
+			options: decision.options.map((option) => ({
+				...option,
+				effect: undefined,
+			})),
+		});
+
+		await expect(
+			handleInternalDecision(
+				context,
+				{ ...request, metadata: { ...request.metadata, decisionDeck } },
+				0,
+			),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect(executeInternalDecisionTask).not.toHaveBeenCalled();
+	} finally {
+		sqlite.close();
+	}
+});
 it("rejects stale request/revision and human execution before invoking the adapter", async () => {
 	const { sqlite, context, db } = fixture();
 	try {

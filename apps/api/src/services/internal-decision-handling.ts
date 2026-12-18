@@ -32,7 +32,7 @@ export async function handleInternalDecision(
 		effect.kind !== "create_owner_task"
 	)
 		throw createError(
-			ErrorCodes.FORBIDDEN,
+			ErrorCodes.BAD_REQUEST,
 			"A supported internal action is required",
 		);
 	const current = await getWorkInteraction(context.db, {
