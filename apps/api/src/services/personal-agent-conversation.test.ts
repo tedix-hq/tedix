@@ -243,11 +243,30 @@ describe("signed-out Company Agent service", () => {
 			text: "Alex here.",
 		});
 	});
-	it("leaves provider failure retryable without exposing submitted content", async () => {
-		fetcher.mockRejectedValue(Error("fictional-proof/private-error"));
-		expect(await call()).toEqual({
-			httpStatus: 503,
-			body: { error: "unavailable" },
-		});
+	it("logs one redacted provider failure and still returns 503", async () => {
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			fetcher.mockRejectedValue(
+				new Error("fictional-proof/private-error", {
+					cause: new TypeError("When do you open?"),
+				}),
+			);
+			expect(await call()).toEqual({
+				httpStatus: 503,
+				body: { error: "unavailable" },
+			});
+			expect(log.mock.calls).toEqual([
+				[
+					{
+						event: "personal_agent_conversation.failed",
+						organizationId: base.organizationId,
+						method: "POST",
+						exception: { type: "Error", cause: { type: "TypeError" } },
+					},
+				],
+			]);
+		} finally {
+			log.mockRestore();
+		}
 	});
 });

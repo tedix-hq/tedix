@@ -21,6 +21,7 @@ import {
 	PersonalAgentAttributionSchema,
 	POPPY_SCOPES,
 } from "@tedix/api-contract/schemas/personal-agent-session";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { verifySignedOutPersonalAgentSession } from "./personal-agent-session";
 
 function visitorTranscript(body: JsonValue) {
@@ -295,7 +296,13 @@ export async function personalAgentConversation(
 						: 201
 					: result.receipt.httpStatus,
 		};
-	} catch {
+	} catch (failure) {
+		console.error({
+			event: "personal_agent_conversation.failed",
+			organizationId: input.organizationId,
+			method: input.method,
+			exception: safeExceptionTopology(failure),
+		});
 		return error(503, "unavailable");
 	}
 }
