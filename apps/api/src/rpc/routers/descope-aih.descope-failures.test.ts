@@ -1,6 +1,7 @@
 import { createRouterClient } from "@orpc/server";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
+import { descopeAihContractRouter } from "./descope-aih";
 
 const mocks = vi.hoisted(() => ({
 	createDescopeMcpServerClient: vi.fn(),
@@ -17,11 +18,6 @@ vi.mock("@tedix/db/queries/apps", async (importOriginal) => ({
 	getAppBySlug: mocks.getAppBySlug,
 }));
 
-import {
-	createMcpClientProcedure,
-	issueCiMcpCredentialProcedure,
-} from "./descope-aih";
-
 function makeClient() {
 	const context = {
 		authType: "apikey",
@@ -37,13 +33,7 @@ function makeClient() {
 		apiKey: { id: "key-1", scopes: ["apps:write", "platform:admin"] },
 		waitUntil: () => {},
 	} as unknown as BaseContext;
-	return createRouterClient(
-		{
-			createMcpClient: createMcpClientProcedure,
-			issueCiMcpCredential: issueCiMcpCredentialProcedure,
-		},
-		{ context },
-	);
+	return createRouterClient(descopeAihContractRouter, { context });
 }
 
 async function rejection(promise: Promise<unknown>) {
