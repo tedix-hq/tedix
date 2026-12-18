@@ -1,14 +1,22 @@
 import type { CmsSandbox } from "../sandbox";
 import { getCmsDefaultLocale } from "./storage";
 
+const LOCALE_TAG = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
+
+/** Site config is tenant-editable; only a plain locale tag may reach build source. */
+export function safeCmsLocale(locale: string | null | undefined): string {
+	return locale && LOCALE_TAG.test(locale) ? locale : "en";
+}
+
 /** Use explicit locale routes instead of Astro's redirect fallback routes. */
 export function rewriteTenantLocaleConfig(
 	content: string,
 	locale: string,
 ): string {
+	const literal = JSON.stringify(safeCmsLocale(locale));
 	const withDefaultLocale = content.replace(
 		/^(\t+)defaultLocale:\s*["'][^"']+["']/m,
-		`$1defaultLocale: "${locale}"`,
+		(_match, indent: string) => `${indent}defaultLocale: ${literal}`,
 	);
 	return withDefaultLocale.replace(/fallback:\s*\{[^}]*\}/, "fallback: {}");
 }
@@ -28,7 +36,7 @@ export async function patchLocaleConfig(
 	orgSlug: string,
 	workspace: string,
 ): Promise<{ locale: string; patched: boolean }> {
-	const locale = (await getCmsDefaultLocale(db, orgSlug)) ?? "en";
+	const locale = safeCmsLocale(await getCmsDefaultLocale(db, orgSlug));
 
 	const astroConfigPath = `${workspace}/astro.config.mjs`;
 	const readResult = await sandbox.readFile(astroConfigPath);

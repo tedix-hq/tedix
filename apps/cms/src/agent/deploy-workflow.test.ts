@@ -613,6 +613,15 @@ i18n: {
 			expect(patched).toContain('// The template defaultLocale: "en"');
 		},
 	);
+
+	it.each(['en"; process.exit(1); "', "de\nx", "$&", "$1"])(
+		"falls back to en for the unsafe locale %j",
+		(locale) => {
+			const patched = rewriteTenantLocaleConfig(source, locale);
+			expect(patched).toContain('\tdefaultLocale: "en",\n');
+			expect(patched).not.toContain("process.exit");
+		},
+	);
 });
 
 describe("deployment health activation fence", () => {
