@@ -127,10 +127,15 @@ export async function resolveMcpEventsUpstream(
 			typeof auth.header === "string" ? auth.header : "Authorization";
 		const template =
 			typeof auth.template === "string" ? auth.template : "Bearer {token}";
-		const value = auth.encoding === "base64" ? btoa(token) : token;
+		const useBase64 = auth.encoding === "base64";
+		if (useBase64 && /[\u0100-\uffff]/.test(token))
+			throw new Error(
+				"Base64 connection tokens must contain only Latin-1 characters",
+			);
+		const value = useBase64 ? btoa(token) : token;
 		return {
 			url: config.mcpServerUrl,
-			headers: { [header]: template.replace("{token}", value) },
+			headers: { [header]: template.replace("{token}", () => value) },
 		};
 	}
 	throw new Error(

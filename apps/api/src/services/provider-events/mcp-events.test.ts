@@ -290,6 +290,46 @@ beforeEach(() => {
 	mocks.emit.mockResolvedValue({ queued: true });
 });
 
+describe("mcp_events upstream authentication", () => {
+	it("sends dollar signs literally in the default authorization header", async () => {
+		mocks.request.mockResolvedValueOnce({ events: [] });
+		await pollMcpEvents(context, row, "ab$&cd");
+		expect(mocks.request).toHaveBeenCalledWith(
+			"https://mcp.vendor.example/mcp",
+			"events/poll",
+			expect.anything(),
+			expect.objectContaining({ headers: { Authorization: "Bearer ab$&cd" } }),
+		);
+	});
+
+	it("preserves Latin-1 base64 credentials and clearly rejects other characters", async () => {
+		mocks.tools.mockResolvedValue([
+			{
+				enabled: true,
+				config: {
+					mcpServerUrl: "https://mcp.vendor.example/mcp",
+					auth: {
+						type: "connection",
+						connectionId: row.providerId,
+						template: "Basic {token}",
+						encoding: "base64",
+					},
+				},
+			},
+		]);
+		await expect(
+			resolveMcpEventsUpstream(context, row, "café"),
+		).resolves.toMatchObject({
+			headers: { Authorization: "Basic Y2Fm6Q==" },
+		});
+		await expect(
+			resolveMcpEventsUpstream(context, row, "café☕"),
+		).rejects.toThrow(
+			"Base64 connection tokens must contain only Latin-1 characters",
+		);
+	});
+});
+
 describe("mcp_events poll → wake", () => {
 	it("wakes the same Home conversation for two updates and the terminal event, then turns off", async () => {
 		row = subscription({
