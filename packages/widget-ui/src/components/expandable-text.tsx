@@ -43,32 +43,55 @@ export interface ExpandableTextProps {
 	onExpandedChange?: (expanded: boolean) => void;
 }
 
-interface SafeBrTextProps {
-	/**
-	 * Text content that may contain HTML <br> tags
-	 */
-	text: string;
-}
+const toggleClassName =
+	"inline border-0 bg-transparent p-0 font-medium text-foreground text-sm underline transition-opacity duration-200 hover:opacity-80 active:opacity-60";
+const collapsedSuffix = "... ";
 
-/**
- * SafeBrText - Safely renders text with <br> tags converted to actual line breaks.
- * Only processes <br>, <br/>, and <br /> tags (case-insensitive).
- * All other HTML is rendered as plain text.
- */
-function SafeBrText({ text }: SafeBrTextProps) {
-	// Split on <br> variants (case-insensitive), trimming spaces
-	const parts = text.split(/<br\s*\/?>/i);
+function measureTruncatedText(
+	element: HTMLDivElement,
+	text: string,
+	maxLines: number,
+	expandLabel: string,
+): string | null {
+	const styles = getComputedStyle(element);
+	const maxHeight = parseFloat(styles.lineHeight) * maxLines;
+	const probe = element.cloneNode(false) as HTMLDivElement;
+	probe.style.position = "absolute";
+	probe.style.visibility = "hidden";
+	probe.style.width = styles.width;
+	probe.textContent = text;
+	element.after(probe);
 
-	return (
-		<>
-			{parts.map((part, index) => (
-				<React.Fragment key={index}>
-					{part}
-					{index < parts.length - 1 && <br />}
-				</React.Fragment>
-			))}
-		</>
-	);
+	try {
+		const fits = () => parseFloat(getComputedStyle(probe).height) <= maxHeight;
+		if (fits()) return null;
+
+		// Include the actual button box and font in the line measurement.
+		const prefix = document.createTextNode("");
+		const button = document.createElement("button");
+		button.type = "button";
+		button.className = toggleClassName;
+		button.textContent = expandLabel;
+		probe.replaceChildren(prefix, button);
+
+		let low = 0;
+		let high = text.length;
+		let bestFit = "";
+		while (low <= high) {
+			const mid = Math.floor((low + high) / 2);
+			const candidate = text.slice(0, mid);
+			prefix.data = candidate + collapsedSuffix;
+			if (fits()) {
+				bestFit = candidate;
+				low = mid + 1;
+			} else {
+				high = mid - 1;
+			}
+		}
+		return bestFit;
+	} finally {
+		probe.remove();
+	}
 }
 
 /**
@@ -104,7 +127,7 @@ function SafeBrText({ text }: SafeBrTextProps) {
  * ```
  */
 function ExpandableText({
-	children: text,
+	children,
 	maxLines = 3,
 	expandLabel = "Show more",
 	collapseLabel = "Show less",
@@ -113,9 +136,9 @@ function ExpandableText({
 	onExpandedChange,
 }: ExpandableTextProps) {
 	const [internalExpanded, setInternalExpanded] = React.useState(false);
-	const [needsTruncation, setNeedsTruncation] = React.useState(false);
-	const [truncatedText, setTruncatedText] = React.useState(text);
+	const [truncatedText, setTruncatedText] = React.useState<string | null>(null);
 	const textRef = React.useRef<HTMLDivElement>(null);
+	const text = children.replace(/<br\s*\/?>/gi, "\n");
 
 	const isControlled = controlledExpanded !== undefined;
 	const expanded = isControlled ? controlledExpanded : internalExpanded;
@@ -125,126 +148,25 @@ function ExpandableText({
 		const element = textRef.current;
 		if (!element || expanded) return;
 
-		const checkAndTruncate = () => {
-			// Get line height
-			const styles = getComputedStyle(element);
-			const lineHeight = parseFloat(styles.lineHeight);
-			const maxHeight = lineHeight * maxLines;
-
-			// Create a temporary element to measure
-			const tempElement = element.cloneNode(true) as HTMLDivElement;
-			tempElement.style.position = "absolute";
-			tempElement.style.visibility = "hidden";
-			tempElement.style.width = `${element.offsetWidth}px`;
-			tempElement.style.whiteSpace = "pre-wrap";
-			tempElement.style.wordWrap = "break-word";
-			document.body.appendChild(tempElement);
-
-			// Check if full text fits
-			tempElement.innerHTML = "";
-			tempElement.appendChild(document.createTextNode(text));
-
-			if (tempElement.scrollHeight <= maxHeight) {
-				setNeedsTruncation(false);
-				setTruncatedText(text);
-				document.body.removeChild(tempElement);
-				return;
-			}
-
-			// Binary search for truncation point
-			let low = 0;
-			let high = text.length;
-			let bestFit = text.substring(0, 50); // Default fallback
-
-			while (low <= high) {
-				const mid = Math.floor((low + high) / 2);
-				const testText = text.substring(0, mid);
-
-				tempElement.innerHTML = "";
-				tempElement.textContent = `${testText}... ${expandLabel}`;
-
-				if (tempElement.scrollHeight <= maxHeight) {
-					bestFit = testText;
-					low = mid + 1;
-				} else {
-					high = mid - 1;
+		let frame: number;
+		const scheduleMeasurement = () => {
+			cancelAnimationFrame(frame);
+			frame = requestAnimationFrame(() => {
+				if (element.clientWidth > 0) {
+					setTruncatedText(
+						measureTruncatedText(element, text, maxLines, expandLabel),
+					);
 				}
-			}
-
-			document.body.removeChild(tempElement);
-			setTruncatedText(bestFit);
-			setNeedsTruncation(true);
+			});
 		};
 
-		// Double requestAnimationFrame for accurate DOM measurements
-		requestAnimationFrame(() => {
-			requestAnimationFrame(checkAndTruncate);
-		});
-	}, [text, maxLines, expanded, expandLabel]);
-
-	// Responsive - recalculate on resize
-	React.useEffect(() => {
-		const element = textRef.current;
-		if (!element) return;
-
-		const resizeObserver = new ResizeObserver(() => {
-			// Trigger truncation recalculation
-			if (!expanded) {
-				requestAnimationFrame(() => {
-					requestAnimationFrame(() => {
-						const styles = getComputedStyle(element);
-						const lineHeight = parseFloat(styles.lineHeight);
-						const maxHeight = lineHeight * maxLines;
-
-						const tempElement = element.cloneNode(true) as HTMLDivElement;
-						tempElement.style.position = "absolute";
-						tempElement.style.visibility = "hidden";
-						tempElement.style.width = `${element.offsetWidth}px`;
-						tempElement.style.whiteSpace = "pre-wrap";
-						tempElement.style.wordWrap = "break-word";
-						document.body.appendChild(tempElement);
-
-						tempElement.innerHTML = "";
-						tempElement.appendChild(document.createTextNode(text));
-
-						if (tempElement.scrollHeight <= maxHeight) {
-							setNeedsTruncation(false);
-							setTruncatedText(text);
-							document.body.removeChild(tempElement);
-							return;
-						}
-
-						let low = 0;
-						let high = text.length;
-						let bestFit = text.substring(0, 50);
-
-						while (low <= high) {
-							const mid = Math.floor((low + high) / 2);
-							const testText = text.substring(0, mid);
-
-							tempElement.innerHTML = "";
-							tempElement.textContent = `${testText}... ${expandLabel}`;
-
-							if (tempElement.scrollHeight <= maxHeight) {
-								bestFit = testText;
-								low = mid + 1;
-							} else {
-								high = mid - 1;
-							}
-						}
-
-						document.body.removeChild(tempElement);
-						setTruncatedText(bestFit);
-						setNeedsTruncation(true);
-					});
-				});
-			}
-		});
-
+		const resizeObserver = new ResizeObserver(scheduleMeasurement);
 		resizeObserver.observe(element);
+		scheduleMeasurement();
 
 		return () => {
 			resizeObserver.disconnect();
+			cancelAnimationFrame(frame);
 		};
 	}, [text, maxLines, expanded, expandLabel]);
 
@@ -263,12 +185,11 @@ function ExpandableText({
 				ref={textRef}
 				className="m-0 whitespace-pre-wrap break-words text-foreground text-sm leading-relaxed"
 			>
-				{!expanded && needsTruncation ? (
+				{!expanded && truncatedText !== null ? (
 					<>
-						<SafeBrText text={truncatedText} />
-						...{" "}
+						{truncatedText + collapsedSuffix}
 						<button
-							className="inline border-0 bg-transparent p-0 font-medium text-foreground text-sm underline transition-opacity duration-200 hover:opacity-80 active:opacity-60"
+							className={toggleClassName}
 							onClick={handleToggle}
 							type="button"
 							aria-expanded={expanded}
@@ -278,12 +199,12 @@ function ExpandableText({
 					</>
 				) : (
 					<>
-						<SafeBrText text={text} />
-						{needsTruncation && expanded && (
+						{text}
+						{truncatedText !== null && expanded && (
 							<>
 								{" "}
 								<button
-									className="inline border-0 bg-transparent p-0 font-medium text-foreground text-sm underline transition-opacity duration-200 hover:opacity-80 active:opacity-60"
+									className={toggleClassName}
 									onClick={handleToggle}
 									type="button"
 									aria-expanded={expanded}
