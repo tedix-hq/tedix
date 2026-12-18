@@ -8,6 +8,7 @@
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { createDbQueryClient } from "@tedix/db/query-client";
+import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import { env as workerEnv } from "cloudflare:workers";
 import { retainGadgetExecutionBodies } from "../../services/os-gadget-execution-body-store";
 import { recordRunArtifact } from "@tedix/db/queries/artifact-writes";
@@ -1280,6 +1281,57 @@ describe("governed gadget dispatch", () => {
 		expect(
 			await failOsGadgetApprovalDispatch(context, approval, "replay"),
 		).toBe(null);
+	});
+
+	it("leaves one pending approval for concurrent required runs with the same key", async () => {
+		const env = createEnv([tediApprovalRequests]);
+		const { createApprovalRequest } = await vi.importActual<
+			typeof import("@tedix/db/queries/approvals")
+		>("@tedix/db/queries/approvals");
+		mocks.createApprovalRequest.mockImplementation(createApprovalRequest);
+		const bothWorkflowsStarted = Promise.withResolvers<void>();
+		const workflowIds: string[] = [];
+		const create = vi.fn(async ({ id }: { id: string }) => {
+			workflowIds.push(id);
+			if (workflowIds.length === 2) bothWorkflowsStarted.resolve();
+			// Hold both calls here so neither can insert its receipt first.
+			await bothWorkflowsStarted.promise;
+		});
+		const terminate = vi.fn().mockResolvedValue(undefined);
+		const get = vi.fn().mockResolvedValue({ terminate });
+		(env as Record<string, unknown>).APPROVAL_WORKFLOW = { create, get };
+		const client = governedClient(env);
+		const seeded = await seedRunnableGadget(client);
+		const input = {
+			...seeded,
+			tediId: TEDI_ID,
+			approvalMode: "required" as const,
+			idempotencyKey: "concurrent-required",
+		};
+
+		const [first, duplicate] = await Promise.all([
+			client.gadgets.run(input),
+			client.gadgets.run(input),
+		]);
+
+		expect(duplicate.execution).toEqual(first.execution);
+		expect(first.execution.status).toBe("awaiting_approval");
+		const approvalRequestId = first.execution.lineage.approvalRequestId;
+		const { results } = await env.DB.prepare(
+			"SELECT id, status, workflow_id FROM tedi_approval_requests",
+		).all<{ id: string; status: string; workflow_id: string }>();
+		expect(results).toHaveLength(2);
+		expect(results.filter((row) => row.status === "pending")).toEqual([
+			{
+				id: approvalRequestId,
+				status: "pending",
+				workflow_id: `approval-${approvalRequestId}`,
+			},
+		]);
+		const cancelled = results.find((row) => row.status === "cancelled");
+		expect(cancelled).toBeDefined();
+		expect(get.mock.calls).toEqual([[cancelled?.workflow_id]]);
+		expect(terminate).toHaveBeenCalledOnce();
 	});
 
 	it("parks a policy-ready run when the caller explicitly requires approval", async () => {

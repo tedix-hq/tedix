@@ -22,6 +22,7 @@ import { getTediOrganizationId } from "@tedix/db/queries/tedi-reads";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
+import { cancelPendingApprovalRequest } from "@tedix/db/queries/owner-tool-approval-execution";
 import type {
 	NewOsGadgetExecutionRow,
 	OsGadgetExecutionRow,
@@ -113,7 +114,7 @@ async function parkGadgetApproval(
 		gadgetName: string;
 		skillSlug: string;
 	},
-): Promise<string> {
+): Promise<{ approvalRequestId: string; workflowId: string }> {
 	const id = crypto.randomUUID();
 	const now = new Date();
 	const ttlHours = 72;
@@ -150,7 +151,7 @@ async function parkGadgetApproval(
 			exception: safeExceptionTopology(error),
 		});
 	}
-	return id;
+	return { approvalRequestId: id, workflowId };
 }
 
 function parseStoredJson(value: string): unknown {
@@ -526,14 +527,17 @@ export const gadgetsRun = runOs.gadgets.run.handler(
 			preflight.status === "needs_approval" ||
 			input.approvalMode === "required"
 		) {
-			const approvalRequestId = await parkGadgetApproval(context, {
-				executionId,
-				orgId,
-				tediId: input.tediId,
-				gadgetId: gadget.id,
-				gadgetName: gadget.name,
-				skillSlug: executable.slug,
-			});
+			const { approvalRequestId, workflowId } = await parkGadgetApproval(
+				context,
+				{
+					executionId,
+					orgId,
+					tediId: input.tediId,
+					gadgetId: gadget.id,
+					gadgetName: gadget.name,
+					skillSlug: executable.slug,
+				},
+			);
 			const row = await persistReceipt({
 				...baseReceipt,
 				status: "awaiting_approval",
@@ -550,6 +554,24 @@ export const gadgetsRun = runOs.gadgets.run.handler(
 					decisions: preflight.decisions,
 				}),
 			});
+			if (row.approvalRequestId !== approvalRequestId) {
+				await cancelPendingApprovalRequest(context.db, {
+					id: approvalRequestId,
+					organizationId: orgId,
+					resolution: "A concurrent app run already recorded the receipt.",
+				});
+				try {
+					const workflow = await context.env.APPROVAL_WORKFLOW?.get(workflowId);
+					await workflow?.terminate();
+				} catch (error) {
+					console.error(
+						"Failed to terminate duplicate gadget approval workflow",
+						{
+							exception: safeExceptionTopology(error),
+						},
+					);
+				}
+			}
 			return { execution: mapGadgetExecution(row) };
 		}
 
