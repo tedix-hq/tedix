@@ -70,7 +70,9 @@ it.each(["person", "tedi"])("loads and retries the %s picker", async (kind) => {
 				.querySelector<HTMLElement>(`[aria-label="Choose a ${kind}"]`)!
 				.click(),
 		);
-		expect(document.body.textContent).toContain("Loading…");
+		expect(document.querySelector('[role="status"]')?.textContent).toBe(
+			"Loading options…",
+		);
 		await act(async () => {
 			initialRead.reject(new Error("Principal read failed"));
 		});
