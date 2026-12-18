@@ -166,11 +166,11 @@ async function checkOwnerApprovalCaller(
 			: SensitiveDataEgressApprovalSchema.parse(
 					input.target.sensitiveDataEgress,
 				);
+	const organization = await getOrganizationById(
+		context.db,
+		input.organizationId,
+	);
 	if (egress) {
-		const organization = await getOrganizationById(
-			context.db,
-			input.organizationId,
-		);
 		const state = await getRunSensitiveDataLatch(context.db, {
 			organizationId: input.organizationId,
 			runRef: egress.runRef,
@@ -209,10 +209,6 @@ async function checkOwnerApprovalCaller(
 				? "Tool approval requests require an active organization member"
 				: "Tool approval requests require an active organization owner or admin",
 		);
-	const organization = await getOrganizationById(
-		context.db,
-		input.organizationId,
-	);
 	const origin =
 		organization &&
 		buildSurfaceUrl("os", organization.slug, {

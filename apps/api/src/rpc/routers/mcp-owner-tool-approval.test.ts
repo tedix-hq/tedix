@@ -210,6 +210,7 @@ describe("exact fetch approvals", () => {
 	}
 	it("stores the URL and retained lock in the existing audited approval card", async () => {
 		const retry = await seed();
+		expect(getOrganizationById).toHaveBeenCalledTimes(1);
 		const stored = await card();
 		expect(stored.description).toContain("Fetch https://example.com/page once");
 		expect(stored.description).toContain("lock stays on");
