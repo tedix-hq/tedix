@@ -234,6 +234,18 @@ export async function joinWorkstationLease(
 	if (!existing) {
 		return { ok: false, reason: "lease_not_found", leaseId };
 	}
+	if (
+		options.expectedOrganizationId !== undefined &&
+		existing.workstationLease.orgId !== options.expectedOrganizationId
+	) {
+		return {
+			ok: false,
+			actualOrganizationId: existing.workstationLease.orgId,
+			expectedOrganizationId: options.expectedOrganizationId,
+			leaseId,
+			reason: "organization_mismatch",
+		};
+	}
 	const leadTediId =
 		existing.workstationLease.participants.find(
 			(participant) => participant.role === "lead",
@@ -247,18 +259,6 @@ export async function joinWorkstationLease(
 			leadTediId,
 			leaseId,
 			reason: "not_lease_lead",
-		};
-	}
-	if (
-		options.expectedOrganizationId !== undefined &&
-		existing.workstationLease.orgId !== options.expectedOrganizationId
-	) {
-		return {
-			ok: false,
-			actualOrganizationId: existing.workstationLease.orgId,
-			expectedOrganizationId: options.expectedOrganizationId,
-			leaseId,
-			reason: "organization_mismatch",
 		};
 	}
 	if (

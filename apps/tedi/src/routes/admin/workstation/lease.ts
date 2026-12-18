@@ -33,6 +33,7 @@ import {
 	ACTIVE_WORKSTATION_BINDING,
 	CHECKOUT_CLOSING_MARKER,
 	REPO_SYNC_OPTIONS,
+	WORKSTATION_LEASE_NOT_FOUND,
 } from "./constants";
 import {
 	workstationPreparation,
@@ -469,10 +470,11 @@ export async function readWorkstationStatus(c: Context<AppEnv>) {
 	});
 }
 
-// Append participant seats to an EXISTING persisted lease (multi-tedi
-// collaboration join). Pure D1 mutation — does not provision or touch the
-// workstation sandbox. A missing lease returns structured not-found evidence
-// rather than throwing.
+function workstationLeaseNotFound(c: Context<AppEnv>) {
+	return c.json({ ok: false, error: WORKSTATION_LEASE_NOT_FOUND }, 404);
+}
+
+// Append participant seats without provisioning or touching the sandbox.
 export async function joinWorkstation(c: Context<AppEnv>) {
 	const body = await parseJsonBody(c);
 	if (!body) return c.json({ ok: false, error: "Invalid JSON body" }, 400);
@@ -534,19 +536,6 @@ export async function joinWorkstation(c: Context<AppEnv>) {
 					403,
 				);
 			}
-			if (result.reason === "organization_mismatch") {
-				return c.json(
-					{
-						ok: false,
-						leaseId,
-						reason: result.reason,
-						error: `workstation lease ${leaseId} is not in this organization`,
-						expectedOrganizationId: result.expectedOrganizationId,
-						actualOrganizationId: result.actualOrganizationId,
-					},
-					403,
-				);
-			}
 			if (result.reason === "profile_mismatch") {
 				return c.json(
 					{
@@ -560,15 +549,7 @@ export async function joinWorkstation(c: Context<AppEnv>) {
 					400,
 				);
 			}
-			return c.json(
-				{
-					ok: false,
-					leaseId,
-					reason: result.reason,
-					error: `workstation lease not found: ${leaseId}`,
-				},
-				404,
-			);
+			return workstationLeaseNotFound(c);
 		}
 		return c.json({
 			ok: true,
@@ -620,10 +601,13 @@ export async function releaseWorkstation(c: Context<AppEnv>) {
 	const bundle = await getWorkstationLeaseBundle(coreDb(c.env), leaseId);
 	if (
 		!bundle ||
+		bundle.workstationLease.organizationId !== tediConfig.organizationId
+	)
+		return workstationLeaseNotFound(c);
+	if (
 		c.get("workstationRuntimeSelection")?.leaseId !== leaseId ||
 		c.get("workstationRuntimeSelection")?.workstationId !==
 			bundle.workstationLease.workstationId ||
-		bundle.workstationLease.organizationId !== tediConfig.organizationId ||
 		bundle.workstationLease.workItemId !==
 			(c.get("workstationRuntimeSelection")?.workItemId ?? null) ||
 		bundle.workstationLease.participants.find((p) => p.role === "lead")
@@ -704,7 +688,10 @@ export async function releaseWorkstation(c: Context<AppEnv>) {
 		const current = await getWorkstationLeaseBundle(coreDb(c.env), leaseId);
 		if (
 			!current ||
-			current.workstationLease.organizationId !== tediConfig.organizationId ||
+			current.workstationLease.organizationId !== tediConfig.organizationId
+		)
+			return workstationLeaseNotFound(c);
+		if (
 			current.workstationLease.workstationId !==
 				bundle.workstationLease.workstationId ||
 			current.workstationLease.workItemId !==
@@ -802,6 +789,9 @@ export async function releaseWorkstation(c: Context<AppEnv>) {
 			},
 		);
 		if (!result.ok) {
+			if (result.reason !== "not_lease_lead")
+				return workstationLeaseNotFound(c);
+
 			// A definite refusal is safe to reopen only with fresh unchanged authority.
 			const reopened = await startCheckoutOperation(c.get("sandbox"), {
 				command: `test "$(cat ${shellSingleQuote(CHECKOUT_CLOSING_MARKER)})" = ${shellSingleQuote(leaseId)} && rm -- ${shellSingleQuote(CHECKOUT_CLOSING_MARKER)}`,
@@ -816,37 +806,15 @@ export async function releaseWorkstation(c: Context<AppEnv>) {
 			if (reopenResult.exitCode !== 0)
 				throw new Error("Failed to reopen retained workstation");
 
-			if (result.reason === "not_lease_lead") {
-				return c.json(
-					{
-						error: "only the lead tedi may release the workstation lease",
-						leadTediId: result.leadTediId,
-						leaseId,
-						ok: false,
-						reason: result.reason,
-					},
-					403,
-				);
-			}
-			if (result.reason === "organization_mismatch") {
-				return c.json(
-					{
-						error: `workstation lease ${leaseId} is not in this organization`,
-						leaseId,
-						ok: false,
-						reason: result.reason,
-					},
-					403,
-				);
-			}
 			return c.json(
 				{
-					error: `workstation lease not found: ${leaseId}`,
+					error: "only the lead tedi may release the workstation lease",
+					leadTediId: result.leadTediId,
 					leaseId,
 					ok: false,
 					reason: result.reason,
 				},
-				404,
+				403,
 			);
 		}
 		return await finishRelease(result);

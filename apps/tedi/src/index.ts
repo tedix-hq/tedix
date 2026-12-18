@@ -33,6 +33,7 @@ import { getPlatformDomain } from "./platform";
 import { contentFreeTediException, createTediLogger } from "./log";
 import { resolveTedi } from "./resolve";
 import { admin } from "./routes/admin/index";
+import { WORKSTATION_LEASE_NOT_FOUND } from "./routes/admin/workstation/constants";
 import { isWorkstationRequest } from "./routes/admin/workstation/shared";
 import { canAccessInactiveWorkstation } from "./workstation/inactive-lease-access";
 import { health } from "./routes/health";
@@ -156,6 +157,15 @@ async function explicitWorkstationRuntimeSelection(
 		};
 	}
 	const bundle = await getWorkstationLeaseBundle(coreDb(c.env), leaseId);
+	const requestPath = new URL(c.req.url).pathname;
+	if (
+		(requestPath === "/api/admin/workstation/join" ||
+			requestPath === "/api/admin/workstation/release") &&
+		(!bundle ||
+			bundle.workstationLease.organizationId !== tediConfig.organizationId)
+	) {
+		return { ok: false, error: WORKSTATION_LEASE_NOT_FOUND, status: 404 };
+	}
 	if (!bundle) {
 		return {
 			ok: false,
@@ -203,7 +213,6 @@ async function explicitWorkstationRuntimeSelection(
 			status: 403,
 		};
 	}
-	const requestPath = new URL(c.req.url).pathname;
 	const isCleanupOrReceiptReplay = canAccessInactiveWorkstation({
 		path: requestPath,
 		leaseStatus: lease.status,

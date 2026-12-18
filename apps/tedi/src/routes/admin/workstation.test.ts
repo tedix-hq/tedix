@@ -1092,6 +1092,24 @@ describe("workstation release route", () => {
 		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(bundle);
 		return bundle;
 	}
+	it("hides a foreign lease without touching its checkout", async () => {
+		const f = createTestApp();
+		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(null);
+		const missing = await f.request("release", { leaseId: "missing-lease" });
+		const bundle = releaseBundle();
+		bundle.workstationLease.organizationId = "foreign-org";
+		bundle.workstationLease.attemptId = "foreign-attempt";
+		const foreign = await f.request("release", { leaseId: "test-lease" });
+
+		expect(missing).toEqual({
+			status: 404,
+			body: { ok: false, error: "workstation lease not found" },
+		});
+		expect(foreign).toEqual(missing);
+		expect(f.raw.exec).not.toHaveBeenCalled();
+		expectRetained(f);
+	});
+
 	it("releases a blocked repository-mode lease that never had a checkout", async () => {
 		const f = createTestApp();
 		const bundle = releaseBundle();
@@ -1457,7 +1475,6 @@ describe("workstation join route", () => {
 
 	it.each([
 		["not_lease_lead", 403],
-		["organization_mismatch", 403],
 		["profile_mismatch", 400],
 	])("refuses a join with %s", async (reason, status) => {
 		dbMocks.joinWorkstationLease.mockResolvedValue({
@@ -1467,6 +1484,33 @@ describe("workstation join route", () => {
 		});
 		const result = await createTestApp().request("join", { leaseId, seats });
 		expect(result).toMatchObject({ status, body: { ok: false, reason } });
+	});
+
+	it("hides a foreign lease if the join lookup refuses it", async () => {
+		const f = createTestApp();
+		dbMocks.joinWorkstationLease.mockResolvedValueOnce({
+			ok: false,
+			reason: "lease_not_found",
+			leaseId: "missing-lease",
+		});
+		const missing = await f.request("join", {
+			leaseId: "missing-lease",
+			seats,
+		});
+		dbMocks.joinWorkstationLease.mockResolvedValueOnce({
+			ok: false,
+			reason: "organization_mismatch",
+			leaseId,
+			expectedOrganizationId: "org_tedix",
+			actualOrganizationId: "foreign-org",
+		});
+		const foreign = await f.request("join", { leaseId, seats });
+
+		expect(missing).toEqual({
+			status: 404,
+			body: { ok: false, error: "workstation lease not found" },
+		});
+		expect(foreign).toEqual(missing);
 	});
 
 	it("rejects a join request with no valid seats before touching the db", async () => {

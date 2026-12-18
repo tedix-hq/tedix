@@ -85,6 +85,8 @@ export const MAX_PROCESS_TAIL_BYTES = 256_000;
 // inspectable through artifact:// instead of merely pointing at private R2.
 export const MAX_REVIEWER_OPENABLE_LOG_BYTES = 200_000;
 
+export const WORKSTATION_LEASE_NOT_FOUND = "workstation lease not found";
+
 export const WORKSTATION_PATHS = new Set([
 	"/api/admin/workstation/repository/inspect",
 	"/api/admin/workstation/wake",

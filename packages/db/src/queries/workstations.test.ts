@@ -9,7 +9,10 @@ import type {
 	WorkstationLeaseRow,
 	WorkstationParticipantRow,
 } from "../schema/workstations";
-import { appendParticipantsToLeaseBundle } from "@tedix/db/queries/workstation-participants";
+import {
+	appendParticipantsToLeaseBundle,
+	joinWorkstationLease,
+} from "@tedix/db/queries/workstation-participants";
 import {
 	bindWorkstationLeaseRepositoryAuthority,
 	getWorkstationInspectionAuthority,
@@ -198,6 +201,27 @@ describe("workstation lease owner fence", () => {
 		await expect(upsertWorkstationLeaseBundle(db, moved)).rejects.toThrow(
 			"owner authority changed",
 		);
+	});
+
+	it("checks the join organization before returning lead details", async () => {
+		const { db } = fkFixture();
+		const original = leaseBundle([leadParticipant()]);
+		await upsertWorkstationLeaseBundle(db, original);
+
+		const result = await joinWorkstationLease(
+			db,
+			original.workstationLease.id,
+			[{ tediId: "new-participant" }],
+			{
+				expectedOrganizationId: "foreign-org",
+				joinContext: { joinedByTediId: "foreign-tedi" },
+			},
+		);
+		expect(result).toMatchObject({
+			ok: false,
+			reason: "organization_mismatch",
+		});
+		expect(result).not.toHaveProperty("leadTediId");
 	});
 
 	it("binds a provisioning baseline once and exposes it only after activation", async () => {
