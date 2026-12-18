@@ -1,0 +1,8 @@
+import { Kbd } from "@/components/kumo/kbd";
+
+export function SearchShortcut() {
+	const isApple =
+		typeof navigator !== "undefined" &&
+		/Mac|iPhone|iPad/.test(navigator.userAgent);
+	return <Kbd className="ms-auto">{isApple ? "⌘K" : "Ctrl+K"}</Kbd>;
+}
