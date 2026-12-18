@@ -86,6 +86,7 @@ export interface RuntimeParentTurnsHost {
 	name: AgentTediDO["name"];
 	resolveIdentityFromD1: AgentTediDO["resolveIdentityFromD1"];
 	mcpRuntime: AgentTediDO["mcpRuntime"];
+	mcpRuntimeInit: AgentTediDO["mcpRuntimeInit"];
 	loadTelegramChannel: AgentTediDO["loadTelegramChannel"];
 	modelOverrideForSurface: AgentTediDO["modelOverrideForSurface"];
 	ensureModelPolicy: AgentTediDO["ensureModelPolicy"];

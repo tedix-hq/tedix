@@ -415,6 +415,7 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 	private retrievalCorpusWarmAttempted = false;
 	/** Cached MCP client runtime for assigned Tedix MCP servers. */
 	private mcpRuntime: AgentMcpRuntime | null = null;
+	private mcpRuntimeInit: Promise<AgentMcpRuntime> | null = null;
 
 	/**
 	 * Durable-first publication for cognitive-runtime ledger events. Observational

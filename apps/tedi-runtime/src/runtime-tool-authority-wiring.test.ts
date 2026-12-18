@@ -1,6 +1,54 @@
 import assert from "node:assert/strict";
 import { tediDo } from "../test/tedi-do";
 
+// A second cold caller joins the first while discovery is still running.
+{
+	const started = Promise.withResolvers<void>();
+	const discovery = Promise.withResolvers<void>();
+	let discoveryCalls = 0;
+	const agent = tediDo({
+		env: {
+			API_URL: "https://api.example.test",
+			API_SERVICE: {
+				async fetch() {
+					discoveryCalls++;
+					started.resolve();
+					await discovery.promise;
+					return Response.json({ json: { servers: [] } });
+				},
+			},
+		},
+	});
+	const first = agent.getMcpRuntime();
+	await started.promise;
+	const second = agent.getMcpRuntime();
+	discovery.resolve();
+
+	const [runtime, joinedRuntime] = await Promise.all([first, second]);
+	assert.ok(runtime);
+	assert.equal(joinedRuntime, runtime);
+	assert.equal(await agent.getMcpRuntime(), runtime);
+	assert.equal(discoveryCalls, 1);
+}
+
+// A failed construction does not leave a rejected promise in the cache.
+{
+	const agent = tediDo({});
+	const ctx = agent.ctx;
+	const failure = new Error("runtime setup failed");
+	agent.ctx = {
+		get storage() {
+			throw failure;
+		},
+	};
+	await Promise.all([
+		assert.rejects(agent.getMcpRuntime(true), failure),
+		assert.rejects(agent.getMcpRuntime(true), failure),
+	]);
+	agent.ctx = ctx;
+	assert.ok(await agent.getMcpRuntime(true));
+}
+
 {
 	const agent = tediDo({});
 	await assert.rejects(

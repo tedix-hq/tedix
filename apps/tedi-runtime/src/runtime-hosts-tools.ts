@@ -16,6 +16,12 @@ export function toolAuthorityHost(
 		set mcpRuntime(value) {
 			parent["mcpRuntime"] = value;
 		},
+		get mcpRuntimeInit() {
+			return parent["mcpRuntimeInit"];
+		},
+		set mcpRuntimeInit(value) {
+			parent["mcpRuntimeInit"] = value;
+		},
 		get state() {
 			return parent.state;
 		},

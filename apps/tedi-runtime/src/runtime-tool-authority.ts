@@ -28,6 +28,7 @@ type ActiveTurnBinding = NonNullable<AgentTediDO["activeTurnBinding"]>;
 
 export interface RuntimeToolAuthorityHost {
 	mcpRuntime: AgentTediDO["mcpRuntime"];
+	mcpRuntimeInit: AgentTediDO["mcpRuntimeInit"];
 	state: AgentTediDO["state"];
 	env: AgentTediDO["env"];
 	publishRuntimeObservation: AgentTediDO["publishRuntimeObservation"];
@@ -71,55 +72,65 @@ export interface RuntimeToolAuthorityHost {
 	objectStoreAiTools: AgentTediDO["objectStoreAiTools"];
 	r2SqlAiTool: AgentTediDO["r2SqlAiTool"];
 }
+async function initializeMcpRuntime(
+	host: RuntimeToolAuthorityHost,
+	tediId: string,
+	orgId: string | undefined,
+	skipInitialSync: boolean,
+): Promise<AgentMcpRuntime> {
+	const { AgentMcpRuntime } = await import("./mcp-client-runtime");
+	const runtime = new AgentMcpRuntime(
+		host.env,
+		tediId,
+		orgId,
+		(event) => host.publishRuntimeObservation(event),
+		(conversationId) =>
+			host.computerWorkspace({ kind: "conversation", key: conversationId })
+				.workspace,
+		undefined,
+		host.ctx.storage,
+	);
+	if (skipInitialSync) return runtime;
+
+	// Bound the initial wait without cancelling discovery. A failed sync leaves
+	// the runtime usable: the next tool access can retry on the same instance.
+	const sync = runtime.ensureSynced();
+	sync.catch((err) =>
+		console.warn(
+			"[isolate-mcp] runtime init sync failed (will retry on next tool access)",
+			{ exception: exceptionTopology(err) },
+		),
+	);
+	try {
+		await withTimeout(
+			sync,
+			COLD_MCP_SYNC_TIMEOUT_MS,
+			"mcp ensureSynced (cold-start guard)",
+		);
+	} catch {
+		// Reported above if the sync failed; otherwise it is still running.
+	}
+	return runtime;
+}
+
 export const runtimeToolAuthority = {
 	async getMcpRuntime(
 		this: RuntimeToolAuthorityHost,
 		skipInitialSync = false,
 	): Promise<AgentMcpRuntime | null> {
 		if (this.mcpRuntime) return this.mcpRuntime;
+		if (this.mcpRuntimeInit) return this.mcpRuntimeInit;
 		const { tediId, orgId } = this.state;
 		if (!tediId) return null;
-		const { AgentMcpRuntime } = await import("./mcp-client-runtime");
-		const runtime = new AgentMcpRuntime(
-			this.env,
-			tediId,
-			orgId,
-			(event) => this.publishRuntimeObservation(event),
-			(conversationId) =>
-				this.computerWorkspace({ kind: "conversation", key: conversationId })
-					.workspace,
-			undefined,
-			this.ctx.storage,
-		);
-		if (skipInitialSync) return (this.mcpRuntime = runtime);
-		// A failed first sync must NOT strand the turn tool-less. Cache the runtime
-		// anyway: downstream executeTool()/ensureSynced() calls retry (the failed
-		// sync did not advance lastSyncAt), so transient upstream blips self-heal
-		// within the same turn or on the next one. Report the sync's own failure
-		// whenever it settles. The guard below only bounds how long turn setup
-		// waits: the listServers call alone usually takes longer than it, and the
-		// sync keeps running for tool access to join, so the guard elapsing is
-		// not a failure (Work a2fd094c: logging it gave ~10 warnings an hour).
-		const sync = runtime.ensureSynced();
-		sync.catch((err) =>
-			console.warn(
-				"[isolate-mcp] runtime init sync failed (will retry on next tool access)",
-				{ exception: exceptionTopology(err) },
-			),
-		);
+		const init = initializeMcpRuntime(this, tediId, orgId, skipInitialSync);
+		this.mcpRuntimeInit = init;
 		try {
-			// ensureSynced() can HANG on a cold DO (a wedged upstream/AIH resolve),
-			// which would leave the facet turn setup pending at run.started.
-			await withTimeout(
-				sync,
-				COLD_MCP_SYNC_TIMEOUT_MS,
-				"mcp ensureSynced (cold-start guard)",
-			);
-		} catch {
-			// Reported above if the sync failed; otherwise it is still running.
+			const runtime = await init;
+			if (this.mcpRuntimeInit === init) this.mcpRuntime = runtime;
+			return runtime;
+		} finally {
+			if (this.mcpRuntimeInit === init) this.mcpRuntimeInit = null;
 		}
-		this.mcpRuntime = runtime;
-		return runtime;
 	},
 	async proposeCodemodeExecuteApproval(
 		this: RuntimeToolAuthorityHost,

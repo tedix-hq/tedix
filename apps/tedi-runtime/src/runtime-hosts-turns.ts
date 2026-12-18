@@ -84,6 +84,12 @@ export function parentTurnsHost(parent: AgentTediDO): RuntimeParentTurnsHost {
 		set mcpRuntime(value) {
 			parent["mcpRuntime"] = value;
 		},
+		get mcpRuntimeInit() {
+			return parent["mcpRuntimeInit"];
+		},
+		set mcpRuntimeInit(value) {
+			parent["mcpRuntimeInit"] = value;
+		},
 		loadTelegramChannel: (...args) => parent["loadTelegramChannel"](...args),
 		modelOverrideForSurface: (...args) =>
 			parent["modelOverrideForSurface"](...args),

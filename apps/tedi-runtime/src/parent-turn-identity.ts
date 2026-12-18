@@ -282,12 +282,15 @@ export const parentTurnIdentity = {
 		];
 		if (tediId !== cachedTediId || orgId !== cachedOrgId) {
 			this.platformClient = null;
-			this.mcpRuntime = null;
 		}
 		const telegramChannel = await this.loadTelegramChannel(tediId, orgId);
 		const governance = await this.loadTediGovernance(tediId);
 		if (configGeneration !== this.runtimeConfigCache.generation)
 			return this.ensureIdentity(hints);
+		if (tediId !== this.state.tediId || orgId !== this.state.orgId) {
+			this.mcpRuntime = null;
+			this.mcpRuntimeInit = null;
+		}
 		this.setState({
 			...this.state,
 			slug: resolvedSlug,
