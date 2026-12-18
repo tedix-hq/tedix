@@ -1,4 +1,4 @@
-import type { SyncCatalogAppInput } from "@tedix/db/queries/catalog/upsert-sync";
+import type { SyncCatalogAppInput } from "@tedix/db/queries/catalog/sync-input";
 import type {
 	AuthType,
 	ConnectorType,

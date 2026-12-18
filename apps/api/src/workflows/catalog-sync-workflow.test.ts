@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { NonRetryableError } from "cloudflare:workflows";
 import type { DbClient } from "@tedix/db/client";
-import type { SyncCatalogAppInput } from "@tedix/db/queries/catalog/upsert-sync";
+import type { SyncCatalogAppInput } from "@tedix/db/queries/catalog/sync-input";
 import { normalizeCatalogAssetsForInput } from "./catalog-assets";
 import { readR2Json } from "./catalog-sync-files";
 import {

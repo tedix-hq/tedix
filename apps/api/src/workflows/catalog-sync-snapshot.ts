@@ -6,12 +6,10 @@ import {
 	type CatalogSnapshotItem,
 } from "@tedix/api-contract/schemas/catalog-snapshot";
 import type { DbClient } from "@tedix/db/client";
+import { bulkSyncCatalogAppsFromStore } from "@tedix/db/queries/catalog/bulk-sync";
 import { markCatalogListingsSeen } from "@tedix/db/queries/catalog/store-listings";
+import type { SyncCatalogAppInput } from "@tedix/db/queries/catalog/sync-input";
 import { SNAPSHOT_FEED_MARKER } from "@tedix/db/queries/catalog/sync-logs";
-import {
-	bulkSyncCatalogAppsFromStore,
-	type SyncCatalogAppInput,
-} from "@tedix/db/queries/catalog/upsert-sync";
 import type { Source } from "@tedix/db/schema/catalog";
 import * as z from "zod";
 import { captureCatalogSnapshot } from "../lib/catalog-snapshot-capture";

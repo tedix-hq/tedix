@@ -2,13 +2,11 @@ import { NonRetryableError } from "cloudflare:workflows";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { DbClient } from "@tedix/db/client";
 import { coreDb } from "@tedix/db/core-store/scope";
+import { bulkSyncCatalogAppsFromStore } from "@tedix/db/queries/catalog/bulk-sync";
 import { syncCatalogMcpTools } from "@tedix/db/queries/catalog/catalog-tool-sync";
 import { getCatalogStoreListingBySourceId } from "@tedix/db/queries/catalog/store-listings";
+import type { SyncCatalogAppInput } from "@tedix/db/queries/catalog/sync-input";
 import { updateAppCatalogSyncLog } from "@tedix/db/queries/catalog/sync-logs";
-import {
-	bulkSyncCatalogAppsFromStore,
-	type SyncCatalogAppInput,
-} from "@tedix/db/queries/catalog/upsert-sync";
 import type { Source } from "@tedix/db/schema/catalog";
 import { isDurableObjectResetError } from "../lib/durable-object-reset";
 import {
