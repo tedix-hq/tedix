@@ -108,6 +108,8 @@ export function parseLauncherNextPath(
 ): string | null {
 	if (!value || !value.startsWith("/") || value === "/") return null;
 	if (value.startsWith("//") || value.includes("\\")) return null;
+	// oxlint-disable-next-line no-control-regex -- reject controls before URL normalization.
+	if (/[\x00-\x1f\x7f]/.test(value)) return null;
 	if (value.startsWith("/account/") || value.startsWith("/auth/")) return null;
 	return value;
 }

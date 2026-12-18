@@ -23,6 +23,11 @@ it.each([
 it.each([
 	"//evil.example/x",
 	"/\\evil.example",
+	"/\t/evil.example",
+	"/\n/evil.example",
+	"/\r/evil.example",
+	"/outputs/\x00",
+	"/outputs/\x7f",
 	"https://evil.example/",
 	"outputs/abc",
 	"/account/organizations",
