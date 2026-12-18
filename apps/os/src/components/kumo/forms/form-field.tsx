@@ -86,21 +86,15 @@ export type FormFieldProps = {
 	children: (field: AnyFieldApi, meta: FormFieldRenderMeta) => ReactNode;
 };
 
-/**
- * Reduces one TanStack Form error entry to a renderable string via Kumo's
- * `normalizeFieldError`, which accepts a string or a `{ message }` object.
- * Anything else (a Zod issue shape Kumo does not recognise, a thrown value) is
- * stringified rather than handed to React as an object.
- */
-function errorText(error: unknown): string | undefined {
-	if (!error) return undefined;
-	const normalized = normalizeFieldError(
-		error as Parameters<typeof normalizeFieldError>[0],
-	);
-	if (!normalized) return undefined;
-	return typeof normalized.message === "string"
-		? normalized.message
-		: String(error);
+function errorText(errors: readonly unknown[]): string {
+	for (const error of errors) {
+		const normalized = normalizeFieldError(
+			error as Parameters<typeof normalizeFieldError>[0],
+		);
+		const message = normalized?.message;
+		if (typeof message === "string" && message.trim()) return message;
+	}
+	return "Check this field";
 }
 
 export function FormField({
@@ -125,7 +119,7 @@ export function FormField({
 					errors.length > 0 &&
 					(field.state.meta.isTouched || form.state.isSubmitted);
 				const invalid = showErrors && errors.length > 0;
-				const message = errors.map(errorText).filter(Boolean).join("; ");
+				const message = showErrors ? errorText(errors) : undefined;
 				const errorId = showErrors && message ? `${fieldId}-error` : undefined;
 				const descriptionId =
 					description && !errorId ? `${fieldId}-description` : undefined;
