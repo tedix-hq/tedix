@@ -42,6 +42,8 @@ import {
 } from "@/lib/desktop-panel-agents";
 import { tasksToggleCommand } from "@/lib/desktop-panel-fixes";
 import { plainUsage } from "@/lib/desktop-panel-setup";
+import { ChatGptChatSteps } from "./desktop-chatgpt-chat-steps";
+import { ClaudeCoworkFallback } from "./desktop-claude-cowork-fallback";
 import {
 	FailNote,
 	PanelButton,
@@ -51,7 +53,6 @@ import {
 	runPanelCommand,
 	toneClass,
 } from "./desktop-settings-panel-parts";
-import { ChatGptChatSteps, ClaudeCoworkFallback } from "./desktop-this-mac";
 
 const TOOL_ICON: Record<string, React.ComponentType<{ size?: number }>> = {
 	claude: ChatCircle,

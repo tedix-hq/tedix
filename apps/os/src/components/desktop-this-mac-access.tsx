@@ -1,0 +1,170 @@
+import { SettingsRow } from "@/components/kumo/settings-row";
+import type { DesktopShellApi, PanelState } from "@/lib/desktop-shell";
+import { absoluteDate } from "@/lib/time";
+import {
+	PanelGroup,
+	PanelItem,
+	PanelToggle,
+	reportSettingFailure,
+} from "./desktop-settings-panel-parts";
+
+/** The Mac's device link: who sees it under Computers and may revoke it. */
+function LinkedMacItem({
+	state,
+	api,
+}: {
+	state: PanelState;
+	api: DesktopShellApi;
+}) {
+	const linked = state.setup.linkedMac;
+	const link = state.setup.steps["link-mac"];
+	return (
+		<PanelItem
+			api={api}
+			title={linked ? `Linked as ${linked.name}` : "Link this Mac"}
+			sub={
+				<span role="status">
+					{link?.working ??
+						link?.error ??
+						(linked
+							? `Linked on ${absoluteDate(linked.linkedAt)}. Revoke it under Computers in Tedix.`
+							: "Link this Mac to your organization so agents can use its tools. It appears under Computers, where you can revoke it.")}
+				</span>
+			}
+			tone={link?.error ? "warn" : undefined}
+			controls={
+				linked
+					? [
+							{
+								label: "Computers",
+								kind: "quiet",
+								command: { type: "openOs", path: "/computers" },
+								key: "linked-mac-computers",
+							},
+						]
+					: [
+							{
+								label: "Link this Mac",
+								kind: "plain",
+								command: { type: "setup", action: "link-mac" },
+								disabled: state.busy || Boolean(link?.working),
+								pending: "Linking…",
+								key: "link-mac",
+							},
+						]
+			}
+		/>
+	);
+}
+
+export function ThisMacAccess({
+	state,
+	api,
+}: {
+	state: PanelState;
+	api: DesktopShellApi;
+}) {
+	const signIn = state.setup.steps["sign-in"];
+	const organizations = state.setup.organizationProfiles;
+	const accessBusy =
+		state.busy ||
+		Object.values(state.setup.steps).some((step) => Boolean(step.working));
+	const showAccess = state.setup.signedIn && !state.app.localWorkspace;
+	if (!(
+		showAccess ||
+		(organizations && !state.app.localWorkspace) ||
+		state.openAtLogin !== undefined
+	))
+		return null;
+
+	return (
+		<PanelGroup title="Access and startup">
+			{organizations && !state.app.localWorkspace ? (
+				<PanelItem
+					api={api}
+					title="Organizations on this Mac"
+					sub={
+						<span role="status">
+							{signIn?.working ??
+								signIn?.error ??
+								(organizations.length
+									? organizations.map((org) => org.name).join(", ")
+									: "Sign in to an organization to enable its tasks.")}
+						</span>
+					}
+					tone={signIn?.error ? "warn" : undefined}
+					controls={[
+						{
+							label: "Add organization",
+							kind: "plain",
+							command: { type: "setup", action: "add-organization" },
+							disabled: accessBusy || !state.status.cliFound,
+							pending: "Waiting for browser…",
+							key: "add-organization",
+						},
+						...(showAccess
+							? [
+									{
+										label: "Change Tedix access",
+										kind: "quiet" as const,
+										command: {
+											type: "setup" as const,
+											action: "sign-in" as const,
+										},
+										disabled: accessBusy,
+										pending: "Waiting for browser…",
+										key: "change-tedix-access",
+									},
+								]
+							: []),
+					]}
+				/>
+			) : showAccess ? (
+				<PanelItem
+					api={api}
+					title="Tedix access on this Mac"
+					sub={
+						<span role="status">
+							{signIn?.working
+								? "Finish authorizing this Mac in your browser…"
+								: (signIn?.error ??
+									signIn?.done ??
+									"Choose which organizations and permissions this Mac can use.")}
+						</span>
+					}
+					tone={signIn?.error ? "warn" : undefined}
+					controls={[
+						{
+							label: "Change Tedix access",
+							kind: "plain",
+							command: { type: "setup", action: "sign-in" },
+							disabled: state.busy || Boolean(signIn?.working),
+							pending: "Waiting for browser…",
+							key: "change-tedix-access",
+						},
+					]}
+				/>
+			) : null}
+			{showAccess && state.setup.app.state === "in" ? (
+				<LinkedMacItem api={api} state={state} />
+			) : null}
+			{state.openAtLogin !== undefined ? (
+				<SettingsRow
+					description="Turned on when you enable tasks on this Mac."
+					title="Open at Login"
+				>
+					<PanelToggle
+						checked={state.openAtLogin}
+						label="Open at Login"
+						onChange={(on) =>
+							reportSettingFailure(
+								api.openAtLogin(on),
+								"Could not change Open at Login",
+							)
+						}
+					/>
+				</SettingsRow>
+			) : null}
+		</PanelGroup>
+	);
+}

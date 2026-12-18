@@ -12,12 +12,14 @@ import { myWorkspacesDirectoryQueryOptions } from "@/lib/query-options/admin";
 import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
 import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
+import { toast } from "@/components/kumo/toast";
 import {
 	type DesktopShellApi,
 	type PanelState,
 	desktopShell,
 } from "@/lib/desktop-shell";
 import type { PanelActionDesc, PanelCommand } from "@/lib/desktop-panel";
+import { errorMessage } from "@/lib/orpc-error";
 
 /* ------------------------------------------------------------------ */
 /* The bridge and one command runner.                                   */
@@ -106,6 +108,15 @@ export function withOrganizationNames(
 			})),
 		},
 	};
+}
+
+export function reportSettingFailure(
+	write: Promise<void> | undefined,
+	title: string,
+) {
+	void write?.catch((error: unknown) => {
+		toast.error(title, { description: errorMessage(error, "") });
+	});
 }
 
 export async function runPanelCommand(
