@@ -233,9 +233,26 @@ function getCellValue<T>(
 	if (typeof value === "string" || typeof value === "number") {
 		return value;
 	}
-	// For objects/arrays, stringify (or render if it's a ReactNode)
 	if (React.isValidElement(value)) {
 		return value;
+	}
+	if (typeof value === "object") {
+		const prototype = Object.getPrototypeOf(value);
+		if (
+			Array.isArray(value) ||
+			prototype === Object.prototype ||
+			prototype === null
+		) {
+			try {
+				const json = JSON.stringify(value);
+				if (json !== undefined) return json;
+			} catch {
+				// Circular references and other non-JSON values use the text fallback.
+			}
+			return prototype === null
+				? Object.prototype.toString.call(value)
+				: String(value);
+		}
 	}
 	return String(value);
 }
