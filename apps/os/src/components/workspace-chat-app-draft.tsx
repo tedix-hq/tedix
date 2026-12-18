@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ProposalDiff } from "@/components/canvas-proposals";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
@@ -172,10 +173,18 @@ export function WorkspaceChatAppDraft({
 					publishing.
 				</Text>
 			)}
-			{(cardError || proposalQuery.error) && (
+			{cardError && (
 				<Text as="p" role="caption" tone="error">
-					{errorMessage(cardError ?? proposalQuery.error)}
+					{errorMessage(cardError)}
 				</Text>
+			)}
+			{proposalQuery.isError && (
+				<LoadError
+					title="The draft couldn't be loaded"
+					error={proposalQuery.error}
+					onRetry={() => void proposalQuery.refetch()}
+					retrying={proposalQuery.isFetching}
+				/>
 			)}
 			{review &&
 				changes.map((change) => (
@@ -190,10 +199,13 @@ export function WorkspaceChatAppDraft({
 						/>
 					</div>
 				))}
-			{review && base.error && (
-				<Text as="p" role="caption" tone="error">
-					{errorMessage(base.error)}
-				</Text>
+			{review && base.isError && (
+				<LoadError
+					title="The base revision couldn't be loaded"
+					error={base.error}
+					onRetry={() => void base.refetch()}
+					retrying={base.isFetching}
+				/>
 			)}
 		</ChatCard>
 	);

@@ -142,3 +142,67 @@ it("discards only after the confirmation is accepted", async () => {
 		host.remove();
 	}
 });
+
+it("retries the failed proposal and base revision reads independently", async () => {
+	(
+		globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+	).IS_REACT_ACT_ENVIRONMENT = true;
+	const draft = {
+		appId: "app",
+		name: "Cards",
+		proposalId: "draft",
+		sequence: 7,
+		baseRevisionId: "base",
+		files: ["client.js"],
+	};
+	api.get.mockReset().mockRejectedValue(new Error("Proposal read failed"));
+	api.getCode.mockReset().mockRejectedValue(new Error("Base read failed"));
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const button = (label: string, scope: ParentNode = host) =>
+		[...scope.querySelectorAll("button")].find(
+			(item) => item.textContent === label,
+		);
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<WorkspaceChatAppDraft workspaceId="workspace" draft={draft} />
+				</QueryClientProvider>,
+			);
+		});
+		await vi.waitFor(() => expect(button("Retry")).toBeDefined());
+		expect(button("Accept and publish")).toBeUndefined();
+		expect(button("Discard")).toBeUndefined();
+
+		await act(async () => button("Review")!.click());
+		await vi.waitFor(() =>
+			expect(host.querySelectorAll('[data-slot="load-error"]')).toHaveLength(2),
+		);
+		const [proposalError, baseError] = host.querySelectorAll(
+			'[data-slot="load-error"]',
+		);
+		api.get.mockResolvedValue({
+			proposal: { id: "draft", sequence: 7, status: "open" },
+		});
+		await act(async () => button("Retry", proposalError)!.click());
+		await vi.waitFor(() => expect(button("Discard")).toBeDefined());
+		expect(button("Accept and publish")).toBeDefined();
+		expect(api.getCode).toHaveBeenCalledTimes(1);
+
+		const proposalReads = api.get.mock.calls.length;
+		api.getCode.mockResolvedValue({ code: { files: {} } });
+		await act(async () => button("Retry", baseError)!.click());
+		await vi.waitFor(() => expect(button("Retry")).toBeUndefined());
+		expect(api.getCode).toHaveBeenCalledTimes(2);
+		expect(api.get).toHaveBeenCalledTimes(proposalReads);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+	}
+});
