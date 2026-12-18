@@ -17,6 +17,7 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/kumo/tooltip";
+import { CHAT_FILE_LIMIT } from "./workspace-chat-attach";
 
 /** Workspace resources remain subject to their existing access rules. */
 export function WorkspaceChatResources({
@@ -68,8 +69,8 @@ export function WorkspaceChatResources({
 			>
 				<PopoverTitle>Add to your message</PopoverTitle>
 				<PopoverDescription>
-					Add up to 5 files per message. Uploads are saved in this workspace
-					chat.
+					Add up to {CHAT_FILE_LIMIT} files per message. Uploads are saved in
+					this workspace chat.
 				</PopoverDescription>
 				{outputs.isError ? (
 					<div className="flex items-center justify-between gap-2">
@@ -100,9 +101,7 @@ export function WorkspaceChatResources({
 								title={file.title}
 								size="sm"
 								variant="ghost"
-								disabled={
-									selectedIds.includes(file.id) || selectedIds.length >= 5
-								}
+								disabled={selectedIds.includes(file.id)}
 								onClick={() => {
 									onSelect({ outputId: file.id, title: file.title });
 									setOpen(false);
@@ -135,7 +134,7 @@ export function WorkspaceChatResources({
 					onClick={() => picker.current?.click()}
 					size="sm"
 					variant="outline"
-					disabled={selectedIds.length >= 5}
+					disabled={selectedIds.length >= CHAT_FILE_LIMIT}
 					icon={<UploadSimple size={14} aria-hidden />}
 				>
 					Upload files

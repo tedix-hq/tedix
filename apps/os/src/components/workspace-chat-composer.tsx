@@ -315,6 +315,7 @@ export function Composer({
 		historyPosition.current = null;
 		setDraft("");
 		setSelected(() => []);
+		uploads.setNotice(null);
 		// A mouse click on Send moved focus to the button; keep typing here. On
 		// a phone, drop the keyboard instead.
 		if (window.matchMedia?.("(pointer: coarse)").matches)

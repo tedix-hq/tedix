@@ -215,6 +215,7 @@ export function useWorkspaceChatUploads({
 	return {
 		uploads,
 		notice,
+		setNotice,
 		/** A file is still on its way; sending now would leave it behind. */
 		busy: uploads.some((item) => item.error === null),
 		full,

@@ -3,7 +3,10 @@ import { type RefObject, useRef } from "react";
 import { Button } from "@/components/kumo/button";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import { WorkspaceChatResources } from "./workspace-chat-resources";
-import { WorkspaceChatComposerFiles } from "./workspace-chat-attach";
+import {
+	CHAT_FILE_LIMIT,
+	WorkspaceChatComposerFiles,
+} from "./workspace-chat-attach";
 import type { useComposerAttachments } from "./composer-attachments";
 
 type Attachments = Pick<
@@ -24,11 +27,12 @@ export function ComposerAttachmentBar({
 			files={selected}
 			uploads={uploads.uploads}
 			notice={uploads.notice}
-			onRemove={(outputId) =>
+			onRemove={(outputId) => {
+				uploads.setNotice(null);
 				setSelected((files) =>
 					files.filter((item) => item.outputId !== outputId),
-				)
-			}
+				);
+			}}
 			onRemoveUpload={uploads.remove}
 		/>
 	);
@@ -56,12 +60,16 @@ export function ComposerAttachmentPicker({
 			selectedIds={selected.map((file) => file.outputId)}
 			onUploadFiles={uploads.addFiles}
 			onSelect={(file) =>
-				setSelected((files) =>
-					files.some((item) => item.outputId === file.outputId) ||
-					files.length >= 5
-						? files
-						: [...files, file],
-				)
+				setSelected((files) => {
+					if (files.some((item) => item.outputId === file.outputId))
+						return files;
+					if (files.length >= CHAT_FILE_LIMIT || uploads.full()) {
+						uploads.setNotice(`You can attach up to ${CHAT_FILE_LIMIT} files`);
+						return files;
+					}
+					uploads.setNotice(null);
+					return [...files, file];
+				})
 			}
 		/>
 	) : (
