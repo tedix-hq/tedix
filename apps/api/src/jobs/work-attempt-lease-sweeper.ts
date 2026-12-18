@@ -9,6 +9,7 @@ import { notifyStoppedLanes } from "@tedix/db/queries/work-items/lane-lifecycle"
 import { recoverStuckLaneWork } from "@tedix/db/queries/work-items/lane-recovery";
 import { runHourlyProductionVerification } from "@tedix/db/queries/work-items/production-verification";
 import { settleLapsedChecksInAllOrgs } from "@tedix/db/queries/work-items/lapsed-check-settlement";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 
 /**
  * Also bounds explicit on-demand calls. Scheduled calls receive the smaller
@@ -23,11 +24,11 @@ function staleDelegationSweepDue(scheduledTime: number): boolean {
 const MAX_INTERACTION_WRITES_PER_TICK = 100;
 /**
  * The obsolete-request sweep re-reads every open request of up to ten
- * organizations (~5.5k rows a call on 21 Nov 2026). Every fifth minute is
- * soon enough for requests that are already obsolete.
+ * organizations (~5.5k rows a call on 21 Nov 2026). Run it every ten minutes
+ * on the two-minute maintenance tick.
  */
 export function interactionExpirySweepDue(scheduledTime: number): boolean {
-	return new Date(scheduledTime).getUTCMinutes() % 5 === 0;
+	return new Date(scheduledTime).getUTCMinutes() % 10 === 0;
 }
 
 /**
@@ -82,50 +83,81 @@ export async function runWorkMaintenanceTick(
 	env: CloudflareEnv,
 	scheduledTime: number,
 ): Promise<Record<string, number>> {
-	await reconcileWorkInteractionConditions(coreQueryDb(env), {
-		now: new Date(scheduledTime).toISOString(),
-		limit: 25,
-	});
-	const interactions = interactionExpirySweepDue(scheduledTime)
-		? await sweepObsoleteWorkInteractions(coreQueryDb(env), {
-				now: new Date(scheduledTime).toISOString(),
-				limit: MAX_INTERACTION_WRITES_PER_TICK,
-			})
-		: { observed: 0, expired: 0, candidates: 0, writes: 0, dryRun: 0 };
-	const auditDb = coreDb(env);
-	configureLogStore(auditDb, env);
-	return {
-		// The hourly replay also catches notices made eligible by later Work edits.
-		lanesNotified: await notifyStoppedLanes(
-			coreQueryDb(env),
-			new Date(scheduledTime).toISOString(),
-			{ wholeLedger: staleDelegationSweepDue(scheduledTime) },
-		),
-		...(await recoverStuckLaneWork(
-			coreQueryDb(env),
-			new Date(scheduledTime).toISOString(),
-		)),
-		...(await flushWorkInteractionDigests(
-			coreQueryDb(env),
-			new Date(scheduledTime).toISOString(),
-		)),
-		interactionsExpired: interactions.expired,
-		interactionExpiryCandidates: interactions.candidates,
-		interactionExpiryWrites: interactions.writes,
-		interactionExpiryDryRuns: interactions.dryRun,
-		auditRowsMoved: await moveRoutineAuditEventsToLogs(auditDb),
-		...(staleDelegationSweepDue(scheduledTime)
-			? {
-					// A Check with no verdict by its deadline settles within the hour.
-					...(await settleLapsedChecksInAllOrgs(
-						coreQueryDb(env),
-						new Date(scheduledTime).toISOString(),
-					)),
-					...(await runHourlyProductionVerification(
-						coreQueryDb(env),
-						new Date(scheduledTime).toISOString(),
-					)),
-				}
-			: {}),
+	const now = new Date(scheduledTime).toISOString();
+	const hourly = staleDelegationSweepDue(scheduledTime);
+	const counts: Record<string, number> = {
+		interactionsExpired: 0,
+		interactionExpiryCandidates: 0,
+		interactionExpiryWrites: 0,
+		interactionExpiryDryRuns: 0,
 	};
+
+	async function runStep(
+		name: string,
+		run: () => Promise<Record<string, number> | void>,
+	): Promise<void> {
+		try {
+			Object.assign(counts, await run());
+		} catch (error) {
+			counts[`${name}Failed`] = 1;
+			console.warn(
+				JSON.stringify({
+					event: "work_maintenance.step_failed",
+					step: name,
+					exception: safeExceptionTopology(error),
+				}),
+			);
+		}
+	}
+
+	await runStep("interactionConditions", async () => {
+		await reconcileWorkInteractionConditions(coreQueryDb(env), {
+			now,
+			limit: 25,
+		});
+	});
+	if (interactionExpirySweepDue(scheduledTime)) {
+		await runStep("interactionExpiry", async () => {
+			const interactions = await sweepObsoleteWorkInteractions(
+				coreQueryDb(env),
+				{
+					now,
+					limit: MAX_INTERACTION_WRITES_PER_TICK,
+				},
+			);
+			return {
+				interactionsExpired: interactions.expired,
+				interactionExpiryCandidates: interactions.candidates,
+				interactionExpiryWrites: interactions.writes,
+				interactionExpiryDryRuns: interactions.dryRun,
+			};
+		});
+	}
+	// The hourly replay also catches notices made eligible by later Work edits.
+	await runStep("laneNotices", async () => ({
+		lanesNotified: await notifyStoppedLanes(coreQueryDb(env), now, {
+			wholeLedger: hourly,
+		}),
+	}));
+	await runStep("laneRecovery", () =>
+		recoverStuckLaneWork(coreQueryDb(env), now),
+	);
+	await runStep("interactionDigests", () =>
+		flushWorkInteractionDigests(coreQueryDb(env), now),
+	);
+	await runStep("auditMove", async () => {
+		const auditDb = coreDb(env);
+		configureLogStore(auditDb, env);
+		return { auditRowsMoved: await moveRoutineAuditEventsToLogs(auditDb) };
+	});
+	if (hourly) {
+		// A Check with no verdict by its deadline settles within the hour.
+		await runStep("lapsedCheckSettlement", () =>
+			settleLapsedChecksInAllOrgs(coreQueryDb(env), now),
+		);
+		await runStep("productionVerification", () =>
+			runHourlyProductionVerification(coreQueryDb(env), now),
+		);
+	}
+	return counts;
 }
