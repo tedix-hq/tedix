@@ -58,9 +58,9 @@ import {
 	listMineContract,
 	listAllMineContract,
 	listOsMineContract,
-	getMyOrganizationContract,
-	completeOsOnboardingContract,
 } from "./organizations-mine";
+import { getMyOrganizationContract } from "./organizations-bootstrap";
+import { completeOsOnboardingContract } from "./organizations-os-onboarding";
 import {
 	cancelOrganizationContract,
 	deleteOrganizationContract,

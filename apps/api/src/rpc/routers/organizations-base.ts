@@ -1,6 +1,4 @@
 /** Shared oRPC implementers and cross-cutting helpers for the organizations router modules. */
-import { safeExceptionTopology } from "../../lib/safe-log-metadata";
-import { getDescopeManagement } from "../../lib/descope-management";
 import { implement } from "@orpc/server";
 import { organizationsContract } from "@tedix/api-contract/contracts/organizations";
 import type { OrganizationPermission } from "@tedix/api-contract/schemas/user-settings";
@@ -55,51 +53,6 @@ export function gatewayUrl(
 // =============================================================================
 // HELPERS
 // =============================================================================
-
-/**
- * Cross-check D1 org memberships against the user's LIVE Descope tenant
- * grants — a defense against drift between D1 (Tedix's local membership
- * cache) and Descope (identity source of truth). Tedix JWTs only carry the
- * current tenant's claims, so this can no longer be answered from the token;
- * it queries the Descope Management API directly instead, which is also
- * strictly more correct than the old JWT-snapshot check (immune to the
- * "switched to org A, still see org B" stale-token class of bug).
- */
-export async function filterMembershipsByLiveDescopeTenants<
-	T extends {
-		organizationType: "personal" | "organization";
-		descopeTenantId: string | null;
-	},
->(memberships: T[], descopeUserId: string, env: CloudflareEnv): Promise<T[]> {
-	const personalTenantId = `personal_${descopeUserId}`;
-	const mgmt = getDescopeManagement(env);
-	let liveTenantIds: Set<string> | null = null;
-	if (mgmt) {
-		try {
-			const resp = await mgmt.management.user.loadByUserId(descopeUserId);
-			liveTenantIds = new Set(
-				(resp.data?.userTenants ?? []).map((t) => t.tenantId),
-			);
-		} catch (error) {
-			console.warn(
-				"[organizations.listMine] Failed to load live Descope tenants — trusting D1 membership instead",
-				{ exception: safeExceptionTopology(error) },
-			);
-		}
-	}
-
-	// No management key configured, or the live check errored: trust D1 alone
-	// rather than hiding every non-personal org on a transient failure.
-	if (!liveTenantIds) return memberships;
-
-	return memberships.filter((membership) => {
-		const tenantId = membership.descopeTenantId;
-		if (!tenantId) return false;
-		if (tenantId === personalTenantId) return true;
-		if (membership.organizationType === "personal") return false;
-		return liveTenantIds.has(tenantId);
-	});
-}
 
 /**
  * Map DB organization to contract shape.

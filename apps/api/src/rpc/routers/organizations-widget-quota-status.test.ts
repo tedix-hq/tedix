@@ -4,11 +4,13 @@ import type { BaseContext } from "../orpc";
 import { bindTestContexts } from "../test-context";
 
 const mocks = vi.hoisted(() => ({
+	getOrganizationById: vi.fn(),
 	listOrganizationWidgetQuotaStatus: vi.fn(),
 }));
 
 vi.mock("@tedix/db/queries/organizations", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/organizations")>()),
+	getOrganizationById: mocks.getOrganizationById,
 	listOrganizationWidgetQuotaStatus: mocks.listOrganizationWidgetQuotaStatus,
 }));
 
@@ -62,6 +64,9 @@ const ROWS = [
 describe("organizations.listWidgetQuotaStatus", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		mocks.getOrganizationById.mockImplementation(async (_db, id) =>
+			id === ORGANIZATION_ID ? { id } : null,
+		);
 		mocks.listOrganizationWidgetQuotaStatus.mockResolvedValue(ROWS);
 	});
 
