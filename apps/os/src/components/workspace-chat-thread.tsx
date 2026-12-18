@@ -25,9 +25,9 @@ import {
 	type ApproveAll,
 	type RetryTurn,
 	TurnView,
-	Working,
 	type StagedReview,
 } from "./workspace-chat-turn";
+import { Working } from "./workspace-chat-turn-status";
 import { launchedRuns } from "./workspace-chat-linked-work";
 import { ChatFindBar, useChatReadingMode } from "./chat-reading-controls";
 
