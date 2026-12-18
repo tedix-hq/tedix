@@ -295,7 +295,9 @@ export async function updateSkillEntry(
 			}
 		}
 	}
-	let writeWhere = scopedWhere;
+	let fenceWhere = scopedWhere;
+	let fencedFrom: NonNullable<SkillEntry["lifecycleState"]> | undefined;
+	let evalGate: ReturnType<typeof skillEvalGateCondition> | undefined;
 	if (
 		updates.lifecycleState != null ||
 		updates.paceLayer != null ||
@@ -353,7 +355,7 @@ export async function updateSkillEntry(
 						options?.force === true &&
 							options.forceAuthority?.kind === "operator",
 					);
-				if (!returning)
+				if (!returning) {
 					await assertSkillPaceLayerEval(
 						db,
 						current,
@@ -361,7 +363,10 @@ export async function updateSkillEntry(
 						!substantiveEdit,
 						updates.lifecycleState ?? undefined,
 					);
-				writeWhere = and(
+					evalGate = skillEvalGateCondition(db, layer, !substantiveEdit);
+				}
+				fencedFrom = current.lifecycleState ?? "draft";
+				fenceWhere = and(
 					scopedWhere,
 					eq(skillEntries.revision, current.revision),
 					eq(skillEntries.paceLayer, current.paceLayer),
@@ -371,9 +376,6 @@ export async function updateSkillEntry(
 					current.updatedAt === null
 						? isNull(skillEntries.updatedAt)
 						: eq(skillEntries.updatedAt, current.updatedAt),
-					returning
-						? undefined
-						: skillEvalGateCondition(db, layer, !substantiveEdit),
 				)!;
 			}
 		}
@@ -431,12 +433,13 @@ export async function updateSkillEntry(
 						},
 					}),
 		};
-		writeWhere = and(writeWhere, eq(skillEntries.revision, current.revision))!;
+		fencedFrom ??= current.lifecycleState ?? "draft";
+		fenceWhere = and(fenceWhere, eq(skillEntries.revision, current.revision))!;
 	}
 	const write = db
 		.update(skillEntries)
 		.set({ ...patch, updatedAt: now })
-		.where(writeWhere)
+		.where(evalGate ? and(fenceWhere, evalGate) : fenceWhere)
 		.returning({ id: skillEntries.id });
 	let applied;
 	if (updates.lifecycleState === "archived") {
@@ -460,16 +463,29 @@ export async function updateSkillEntry(
 	} else {
 		applied = await write;
 	}
-	if (writeWhere !== scopedWhere && applied.length === 0)
+	if (fencedFrom !== undefined && applied.length === 0) {
+		// With an eval gate, a matching snapshot isolates the gate as the blocker.
+		const evalBlocked =
+			evalGate !== undefined &&
+			(
+				await db
+					.select({ id: skillEntries.id })
+					.from(skillEntries)
+					.where(fenceWhere)
+					.limit(1)
+			).length > 0;
 		throw new SkillLifecycleTransitionError(
-			"Skill changed or its eval policy no longer admits promotion; re-read and evaluate the current revision",
+			evalBlocked
+				? "The skill's eval policy no longer admits promotion; re-read and evaluate the current revision"
+				: "A concurrent change prevented the skill update; re-read the skill and retry",
 			{
 				skillId: id,
-				from: "draft",
-				to: updates.lifecycleState ?? "draft",
-				rule: "pace_layer_requires_eval",
+				from: fencedFrom,
+				to: updates.lifecycleState ?? fencedFrom,
+				rule: evalBlocked ? "pace_layer_requires_eval" : "concurrent_change",
 			},
 		);
+	}
 }
 
 export async function deleteSkillEntry(

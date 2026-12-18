@@ -524,6 +524,28 @@ describe("skill creation and lifecycle updates", () => {
 		});
 	});
 
+	it("reports a concurrent revision change when archiving an active skill", async () => {
+		const setup = fixture({
+			onPrepare: (query) => {
+				if (query.startsWith('update "skill_entries"'))
+					setup.sqlite.exec(
+						"UPDATE skill_entries SET revision = 2 WHERE id = 'skill-1'",
+					);
+			},
+		});
+		setup.insertSkill({ id: "skill-1", lifecycleState: "active" });
+		await expect(
+			updateSkillEntry(setup.db, "skill-1", { lifecycleState: "archived" }),
+		).rejects.toMatchObject({
+			message: expect.stringMatching(/concurrent/i),
+			details: { from: "active", to: "archived", rule: "concurrent_change" },
+		});
+		expect(setup.skillRow("skill-1")).toMatchObject({
+			lifecycleState: "active",
+			revision: 2,
+		});
+	});
+
 	it("does not archive or pause a skill outside the requested organization", async () => {
 		const { db, sqlite, insertSkill, skillRow } = fixture();
 		insertSkill({ id: "skill-1", lifecycleState: "active" });
@@ -1103,6 +1125,28 @@ describe("eval promotion write predicate", () => {
 				operatorForce,
 			),
 		).rejects.toMatchObject({ details: { rule: "pace_layer_requires_eval" } });
+		expect(setup.skillRow("candidate").lifecycleState).toBe("draft");
+	});
+
+	it("reports a concurrent timestamp change even when promotion has an eval gate", async () => {
+		const setup = fixture({
+			onPrepare: (query) => {
+				if (query.startsWith('update "skill_entries"'))
+					setup.sqlite.exec(
+						"UPDATE skill_entries SET updated_at = '2026-07-02T00:00:00.000Z'",
+					);
+			},
+		});
+		setup.insertSkill({
+			id: "candidate",
+			lifecycleState: "draft",
+			files: null,
+		});
+		await expect(
+			updateSkillEntry(setup.db, "candidate", { lifecycleState: "active" }),
+		).rejects.toMatchObject({
+			details: { from: "draft", to: "active", rule: "concurrent_change" },
+		});
 		expect(setup.skillRow("candidate").lifecycleState).toBe("draft");
 	});
 
