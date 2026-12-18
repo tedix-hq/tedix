@@ -1,6 +1,7 @@
 import { MCP_REQUEST_BODY_MAX_BYTES } from "@tedix/api-contract/utils/os-output-limits";
 import { expect, it } from "vite-plus/test";
 import { isReadOnlyToolCall } from "./read-only-tool-call";
+import type { ResolvedApp } from "./resolution";
 
 const readCall = JSON.stringify({
 	jsonrpc: "2.0",
@@ -41,4 +42,35 @@ it("rejects an oversized streamed tool call before reading its whole body", asyn
 
 	expect(await isReadOnlyToolCall(request, null)).toBe(false);
 	expect(paddingChunksRead).toBeLessThan(totalPaddingChunks);
+});
+
+it("recognizes the built-in catalog only on a gateway that serves it", async () => {
+	const request = new Request("https://example.com/mcp", {
+		method: "POST",
+		body: readCall.replace("example__read_messages", "get_native_tool_schema"),
+	});
+	const mcpConfig = {
+		codeMode: true,
+		authMode: "authenticated",
+		capabilities: [],
+		enforcePolicies: false,
+	} as const satisfies NonNullable<
+		NonNullable<ResolvedApp["metadata"]>["mcpConfig"]
+	>;
+	const gateway: ResolvedApp = {
+		app: { id: "app", name: "Example", slug: "example-unified", domain: null },
+		metadata: { mcpConfig },
+		tools: [],
+	};
+
+	expect(await isReadOnlyToolCall(request, gateway)).toBe(true);
+	expect(
+		await isReadOnlyToolCall(request, {
+			...gateway,
+			app: { ...gateway.app, slug: "connect" },
+			metadata: {
+				mcpConfig: { ...mcpConfig, multiOrgConsent: true },
+			},
+		}),
+	).toBe(false);
 });

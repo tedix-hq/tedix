@@ -1,5 +1,9 @@
 import { readBoundedJson } from "@tedix/mcp-shared/transport-protocol";
 import { isReadOnlyTediToolId } from "./mcp/aggregate-tedis";
+import {
+	NATIVE_CATALOG_TOOLS,
+	servesNativeCatalog,
+} from "./mcp/native-catalog-tools";
 import type { ResolvedApp } from "./resolution";
 
 /**
@@ -26,5 +30,11 @@ export async function isReadOnlyToolCall(
 	if (call?.method !== "tools/call" || typeof name !== "string") return false;
 	const row = app?.tools.find((tool) => tool.toolId === name);
 	if (row) return row.writeCapability === "read";
+	if (
+		app &&
+		servesNativeCatalog(app.app.slug, app.metadata) &&
+		NATIVE_CATALOG_TOOLS.some((tool) => tool.toolId === name)
+	)
+		return true;
 	return isReadOnlyTediToolId(name);
 }

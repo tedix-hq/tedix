@@ -39,10 +39,14 @@ import { mcpToolsListResultTransform } from "./mcp-result-transform";
 import type { AggregateTediEntry } from "./mcp/aggregate-tedis";
 import {
 	isDirectHomeKernelCall,
+	shouldBypassCodeModeForCaller,
 	type CallerIdentity,
 } from "./mcp/caller-identity";
 import { removeProjectedKernelConversationLifecycleTools } from "./mcp/home-surface";
-import { withNativeCatalogTools } from "./mcp/native-catalog-tools";
+import {
+	isNativeCatalogTool,
+	withNativeCatalogTools,
+} from "./mcp/native-catalog-tools";
 import { ensurePlatformOperatorAggregateApps } from "./mcp/platform-operator-aggregation";
 import { withRetiredToolAliases } from "./mcp/retired-tool-aliases";
 import type { CachedAppData } from "./mcp/app-context-cache";
@@ -171,8 +175,23 @@ export async function prepareMcpRequestCatalog({
 		typeof widgetUri === "string" &&
 		widgetUri.startsWith(ownWidgetPrefix) &&
 		/^[a-z0-9-]+\.html$/.test(widgetUri.slice(ownWidgetPrefix.length));
+	// A gateway with a unique, eligible root catalog tool already knows
+	// native transport is available. Aggregate names are prefixed, so they
+	// cannot change either unprefixed catalog descriptor in get_info.
+	const rootNativeBootstrap =
+		requestedToolName === "get_info" &&
+		cachedData.tools.some(
+			(tool) =>
+				isNativeCatalogTool(tool) &&
+				shouldBypassCodeModeForCaller(
+					callerIdentity,
+					tool.toolId,
+					cachedData.tools,
+				),
+		);
 	const aggregateNamespaces =
 		ownWidgetRead ||
+		rootNativeBootstrap ||
 		(multiOrgResource &&
 			(requestedToolName === "get_info" || requestedToolName === undefined))
 			? new Set<string>()
@@ -292,9 +311,14 @@ export async function hydrateMcpRequestCatalog({
 				),
 				cachedData?.metadata?.mcpConfig ?? null,
 			);
+	const nativeDescribe =
+		requestedToolName === "get_native_tool_schema" &&
+		cachedData.tools.some(
+			(tool) => tool.toolId === requestedToolName && isNativeCatalogTool(tool),
+		);
 	const useGatewayIndex =
 		!multiOrgResource &&
-		requestedToolName === "code" &&
+		(requestedToolName === "code" || nativeDescribe) &&
 		cachedData.metadata?.mcpConfig?.codeMode === true &&
 		aggregateNamespaces?.size !== 0 &&
 		aggregateApps.length > 0;
@@ -305,9 +329,10 @@ export async function hydrateMcpRequestCatalog({
 			| Record<string, string>
 			| undefined,
 	).map((entry) =>
-		// Bootstrap and Code Mode need the registry first. Code Mode restores
-		// full definitions only for the tools it describes or executes.
-		requestedToolName === "get_info" || useGatewayIndex
+		// Native describe shares the compact registry and loads the selected
+		// definition through the same revision check as Code Mode.
+		requestedToolName === "get_info" ||
+		(useGatewayIndex && (!nativeDescribe || !entry.organizationId))
 			? { ...entry, projection: "contract" as const }
 			: entry,
 	);

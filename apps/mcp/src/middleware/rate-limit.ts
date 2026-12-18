@@ -130,10 +130,22 @@ export async function checkMcpRequestRateLimit(
 		limiter: RateLimiter | undefined,
 		key: string,
 		limit: typeof MCP_REQUEST_LIMIT,
-	) =>
-		(await checkRateLimit(limiter, key)).allowed
+	) => {
+		const scope = bucketScope(key);
+		const startedAt = performance.now();
+		const { allowed } = await checkRateLimit(limiter, key);
+		const durationMs = Math.round(performance.now() - startedAt);
+		if (durationMs >= 1_000) {
+			log.warn("Slow gateway rate-limit check", {
+				event: "rate_limit.slow",
+				durationMs,
+				step: scope,
+			});
+		}
+		return allowed
 			? ({ allowed: true } as const)
-			: ({ allowed: false, scope: bucketScope(key), ...limit } as const);
+			: ({ allowed: false, scope, ...limit } as const);
+	};
 	// One login runs every hook, dispatcher and agent session on its machine,
 	// and each CLI call is several requests. At 100 a minute a busy Mac was
 	// refused about every four minutes (20 Nov 2026); each refusal pauses every

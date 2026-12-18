@@ -492,6 +492,40 @@ it("keeps reviewed endpoint floors and denials identical in native discovery", a
 	}
 });
 
+it("returns the full native descriptor from a compact gateway row", async () => {
+	const full = tool({
+		toolId: "customer__list_widgets",
+		config: {
+			transport: "rpc",
+			endpoint: "customer/listWidgets",
+			_aggregateNamespace: "customer",
+		},
+		inputSchema: { type: "object", properties: { limit: { type: "number" } } },
+		outputSchema: { type: "object", properties: { count: { type: "number" } } },
+	});
+	const compact = {
+		...full,
+		config: { ...full.config, _discoveryShard: true },
+		gatewayIndexSource: { slug: "customer", toolId: "list_widgets" },
+		inputSchema: { type: "object", properties: {} },
+		outputSchema: null,
+	} satisfies AppTool;
+	const loadDiscoveryTool = vi.fn(async () => full);
+	const describe = (row: AppTool) =>
+		executeCatalogOperation(
+			{
+				loadedTools: new Map([[row.toolId, row]]),
+				callerIdentity: { authType: "service", scopes: ["platform:admin"] },
+				loadDiscoveryTool,
+			} as unknown as ServerContext,
+			{ transport: "catalog", endpoint: "catalog/describe" },
+			{ callable: "customer.list_widgets" },
+		);
+
+	expect(await describe(compact)).toEqual(await describe(full));
+	expect(loadDiscoveryTool).toHaveBeenCalledExactlyOnceWith(compact);
+});
+
 it("keeps platform-admin tools out of a tenant caller's discovery", async () => {
 	const loadedTools = new Map<string, AppTool>(
 		["grant_top_up_credits", "list_credits"].map((name) => [
