@@ -30,6 +30,7 @@ export function createSheetCharts(ctx: ChartsContext) {
 		chartLayer.replaceChildren();
 		if (!state.draft) return;
 		const current = sheet();
+		const editable = ctx.editable();
 		for (const chart of current.charts ?? []) {
 			const card = document.createElement("section");
 			card.className = "sheet-chart";
@@ -47,6 +48,7 @@ export function createSheetCharts(ctx: ChartsContext) {
 			title.textContent = chart.title || chart.range;
 			header.append(title);
 			const type = document.createElement("select");
+			type.disabled = !editable;
 			type.setAttribute("aria-label", "Chart type");
 			for (const [value, label] of [
 				["line", "Line"],
@@ -81,6 +83,7 @@ export function createSheetCharts(ctx: ChartsContext) {
 				}));
 			const remove = document.createElement("button");
 			remove.type = "button";
+			remove.disabled = !editable;
 			remove.textContent = "Remove";
 			remove.setAttribute("aria-label", "Remove chart");
 			remove.onclick = () =>

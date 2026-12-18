@@ -8,6 +8,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { SHEET_SERVER_SOURCE } from "@tedix/api-contract/assets/sheet-blueprint";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import { OsWorkbookChartSchema } from "@tedix/api-contract/schemas/os-output-workbook";
 import {
 	projectWorkbook,
 	workbookFromProjection,
@@ -25,7 +26,7 @@ afterEach(async () => {
 	vi.restoreAllMocks();
 });
 
-async function editor() {
+async function editor({ readOnly = false, withChart = false } = {}) {
 	document.body.innerHTML = '<div id="app"></div>';
 	const calculate = (
 		content: Omit<Sheet, "workbook"> & { workbook?: Sheet["workbook"] },
@@ -45,6 +46,14 @@ async function editor() {
 		fillColor: "#eeeeee",
 	};
 	sheet.columns[0]!.width = 180;
+	if (withChart)
+		sheet.charts = [
+			OsWorkbookChartSchema.parse({
+				id: "amount",
+				type: "line",
+				range: "A1:B1",
+			}),
+		];
 	saved.workbook!.sheets.push({
 		...structuredClone(sheet),
 		id: "archive",
@@ -107,10 +116,15 @@ async function editor() {
 	const answer = async (method: string, args?: Record<string, unknown>) => {
 		if (method === "context")
 			return {
-				role: "owner",
+				role: readOnly ? "view" : "owner",
 				workspaceId: "workspace",
 				grants: [
-					{ slot: "sheet", operations: ["outputs.read", "outputs.write"] },
+					{
+						slot: "sheet",
+						operations: readOnly
+							? ["outputs.read"]
+							: ["outputs.read", "outputs.write"],
+					},
 				],
 				settings: { slot: "sheet" },
 			};
@@ -334,6 +348,20 @@ async function saved() {
 }
 
 describe("Portable Sheet grid", () => {
+	it.each([true, false])(
+		"shows the chart and matches its controls to the sheet's read-only state (%s)",
+		async (readOnly) => {
+			await editor({ readOnly, withChart: true });
+			expect(q(".sheet-chart svg")).not.toBeNull();
+			expect(q<HTMLSelectElement>('[aria-label="Chart type"]').disabled).toBe(
+				readOnly,
+			);
+			expect(q<HTMLButtonElement>('[aria-label="Remove chart"]').disabled).toBe(
+				readOnly,
+			);
+		},
+	);
+
 	it("shows another person's save in place, and keeps the person's value when both changed one cell", async () => {
 		const app = await editor();
 		const first = cell("A1");
