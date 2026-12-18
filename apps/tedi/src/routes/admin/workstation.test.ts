@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import * as coreStore from "../../core-store";
 import type { AppEnv } from "../../types";
 import type {
 	WorkstationRuntimeBody,
@@ -1362,9 +1363,64 @@ describe("workstation request classification", () => {
 	});
 });
 
+describe("workstation provision route", () => {
+	it("returns a retryable 503 when provisioning throws before persistence", async () => {
+		const storeReady = vi.spyOn(coreStore, "coreStoreReady");
+		storeReady.mockImplementationOnce(() => {
+			throw new Error("unexpected binding failure");
+		});
+		try {
+			expect(await createTestApp().request("provision", {})).toMatchObject({
+				status: 503,
+				body: {
+					accepted: false,
+					ok: false,
+					error: "workstation provisioning is unavailable",
+					code: "workstation_provisioning_unavailable",
+					retryable: true,
+				},
+			});
+		} finally {
+			storeReady.mockRestore();
+		}
+	});
+
+	it("returns a retryable 503 when the lease cannot be persisted", async () => {
+		dbMocks.upsertWorkstationLeaseBundle.mockRejectedValueOnce(
+			new Error("store unavailable"),
+		);
+		expect(await createTestApp().request("provision", {})).toMatchObject({
+			status: 503,
+			body: {
+				accepted: false,
+				ok: false,
+				code: "workstation_provisioning_unavailable",
+				retryable: true,
+				workstationPersistence: { status: "failed" },
+			},
+		});
+	});
+});
+
 describe("workstation join route", () => {
 	const leaseId = "test-lease";
 	const seats = [{ tediId: "tedi-devops", role: "specialist" }];
+
+	it("returns a retryable 503 when persistence is unbound", async () => {
+		expect(
+			await nativeFixture().request("join", { leaseId, seats }),
+		).toMatchObject({
+			status: 503,
+			body: {
+				ok: false,
+				leaseId,
+				code: "workstation_persistence_unavailable",
+				retryable: true,
+				workstationPersistence: { status: "skipped" },
+			},
+		});
+		expect(dbMocks.joinWorkstationLease).not.toHaveBeenCalled();
+	});
 
 	it("scopes the seat mutation to the authenticated caller and sanitizes seats", async () => {
 		const bundle = createCodingLeaseBundleFixture();

@@ -263,30 +263,49 @@ export async function provisionWorkstation(c: Context<AppEnv>) {
 		body.preparation !== "repository"
 	)
 		return c.json({ ok: false, error: "Invalid preparation" }, 400);
-	const envelope = await persistentWorkstationEnvelope(
-		c,
-		null,
-		"provisioning",
-		"shell",
-		{
-			attemptId,
-			preparation: body.preparation === "shell" ? "shell" : "repository",
-			executionId:
-				typeof body.executionId === "string" ? body.executionId : null,
-			...workstationCorrelationFromBody(body),
-		},
-	);
-	const persisted = envelope.workstationPersistence.status === "persisted";
-	return c.json(
-		{
-			accepted: persisted,
-			ok: persisted,
-			ready: false,
-			status: "provisioning",
-			...envelope,
-		},
-		persisted ? 202 : 503,
-	);
+	const unavailable = {
+		code: "workstation_provisioning_unavailable",
+		retryable: true,
+	};
+	try {
+		const envelope = await persistentWorkstationEnvelope(
+			c,
+			null,
+			"provisioning",
+			"shell",
+			{
+				attemptId,
+				preparation: body.preparation === "shell" ? "shell" : "repository",
+				executionId:
+					typeof body.executionId === "string" ? body.executionId : null,
+				...workstationCorrelationFromBody(body),
+			},
+		);
+		const persisted = envelope.workstationPersistence.status === "persisted";
+		return c.json(
+			{
+				accepted: persisted,
+				ok: persisted,
+				ready: false,
+				status: "provisioning",
+				...envelope,
+				...(!persisted ? unavailable : {}),
+			},
+			persisted ? 202 : 503,
+		);
+	} catch (error) {
+		console.warn("[workstation] provisioning failed", errorMessage(error));
+		return c.json(
+			{
+				accepted: false,
+				ok: false,
+				ready: false,
+				error: "workstation provisioning is unavailable",
+				...unavailable,
+			},
+			503,
+		);
+	}
 }
 
 export async function wakeWorkstation(c: Context<AppEnv>) {
@@ -469,12 +488,17 @@ export async function joinWorkstation(c: Context<AppEnv>) {
 		);
 	}
 	if (!coreStoreReady(c.env)) {
-		return c.json({
-			ok: false,
-			leaseId,
-			workstationPersistence: { status: "skipped" },
-			error: "workstation persistence is not configured (DB unbound)",
-		});
+		return c.json(
+			{
+				ok: false,
+				leaseId,
+				workstationPersistence: { status: "skipped" },
+				error: "workstation persistence is not configured (DB unbound)",
+				code: "workstation_persistence_unavailable",
+				retryable: true,
+			},
+			503,
+		);
 	}
 	try {
 		const tediConfig = c.get("tediConfig");
