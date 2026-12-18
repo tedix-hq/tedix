@@ -233,7 +233,7 @@ template; installs need native `plugins:manage`. `registry_status` reports
 installs as unverified until a signed install on a disposable canary passes, so
 keep customer-site registry installs held. The supported subset adds only
 plugin-owned `ctx.kv` through the parent bridge
-(`apps/cms-runtime/src/tenant-plugin-executor.ts`).
+(`apps/cms-runtime/src/tenant-plugin-kv-bridge.ts`).
 
 ## Site lifecycle
 

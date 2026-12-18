@@ -50,10 +50,8 @@ export { CmsPitrSelfTestWorkflow } from "./cms-pitr-self-test-workflow";
 export { CmsSiteRestoreDrillWorkflow } from "./cms-site-restore-drill-workflow";
 export { CmsSiteRestoreWorkflow } from "./cms-site-restore-workflow";
 export { TenantAiSearch } from "./tenant-ai-search";
-export {
-	TenantPluginHost,
-	TenantPluginKvBridge,
-} from "./tenant-plugin-executor";
+export { TenantPluginHost } from "./tenant-plugin-executor";
+export { TenantPluginKvBridge } from "./tenant-plugin-kv-bridge";
 
 export {
 	ThemePreviewDatabase,

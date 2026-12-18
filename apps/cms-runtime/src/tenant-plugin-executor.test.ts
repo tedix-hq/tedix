@@ -11,7 +11,7 @@ import {
 } from "vite-plus/test";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { closeCmsRestoreFence } from "@tedix/db/queries/cms-restore-fences/fences";
-import { TenantPluginKvBridge } from "./tenant-plugin-executor";
+import { TenantPluginKvBridge } from "./tenant-plugin-kv-bridge";
 import type { EmDashDB, EmDashDBStub } from "./emdash-db";
 import { CmsRestoreFenceUnavailableError } from "./tenant-restore-fence";
 
