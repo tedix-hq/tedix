@@ -1,13 +1,13 @@
 import type { OsShareAccess } from "@tedix/api-contract/contracts/os-shares";
 import { isAppRuntimeManifest } from "@tedix/api-contract/utils/app-runtime";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { guestCopy } from "@/components/guest-app-copy";
+import { GuestAppScreen } from "@/components/guest-app-screen";
 import {
-	GuestAppScreen,
 	type GuestPageState,
 	type GuestShare,
-	guestCopy,
 	openGuestApp,
-} from "@/components/guest-app-page";
+} from "@/components/guest-app-state";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
