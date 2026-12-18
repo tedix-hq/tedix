@@ -308,6 +308,7 @@ export const CMS_PROXY_MEDIA_SCHEMAS = {
 				.number()
 				.int()
 				.positive()
+				.max(100)
 				.optional()
 				.describe("Max items returned by native Emdash media search"),
 			cursor: z.string().optional().describe("Pagination cursor"),
@@ -337,7 +338,7 @@ export const CMS_PROXY_MEDIA_SCHEMAS = {
 				.optional()
 				.describe("Search text (provider-defined search semantics)"),
 			mimeType: z.string().optional().describe("MIME prefix filter"),
-			limit: z.number().int().positive().optional(),
+			limit: z.number().int().positive().max(100).optional(),
 			cursor: z.string().optional(),
 		}),
 		output: ListResponseSchema(MediaProviderItemSchema),
