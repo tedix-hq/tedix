@@ -286,7 +286,7 @@ export const appsContract = oc
 				description: "List all configuration versions for an app",
 				mcp: { scope: "mcp:apps.read" },
 			})
-			.input(AppIdParamSchema)
+			.input(z.strictObject(AppIdParamSchema.shape))
 			.output(z.array(AppConfigVersionSchema)),
 
 		/**

@@ -80,7 +80,7 @@ export const adapterBindingsContract = oc
 				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(
-				z.object({
+				z.strictObject({
 					adapterId: z.string().min(1),
 				}),
 			)
@@ -103,7 +103,7 @@ export const adapterBindingsContract = oc
 				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(
-				z.object({
+				z.strictObject({
 					appId: z.uuid(),
 				}),
 			)
@@ -237,7 +237,7 @@ export const adapterBindingsContract = oc
 				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(
-				z.object({
+				z.strictObject({
 					secretId: z.uuid(),
 					secretScope: SecretScopeSchema,
 				}),

@@ -252,7 +252,7 @@ export const appSecretsContract = {
 			description: "List all secrets for an app (without decrypted values)",
 			mcp: { scope: "mcp:apps.read" },
 		})
-		.input(AppIdParamSchema)
+		.input(z.strictObject(AppIdParamSchema.shape))
 		.output(SecretsListResponseSchema),
 
 	/**
