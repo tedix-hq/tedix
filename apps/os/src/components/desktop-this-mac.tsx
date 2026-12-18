@@ -455,6 +455,12 @@ export function ThisMacBody({
 						tone={"tone" in tasksRow ? tasksRow.tone : undefined}
 					/>
 				)}
+				<p
+					className="type-tedix-body wrap-anywhere text-kumo-subtle empty:hidden"
+					role="status"
+				>
+					{state.lastOutput}
+				</p>
 				{state.taskNotificationMode && api.taskNotifications ? (
 					<SettingsRow
 						description="Choose which tasks alert you. Tedix shows requests in the app while you’re using it."

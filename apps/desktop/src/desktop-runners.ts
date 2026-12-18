@@ -54,13 +54,19 @@ export function createDesktopRunners({
 		if (process.platform === "darwin") {
 			notes.busy = true;
 			notes.lastOutput = "Running…";
-			await publish();
-			const result = await restartSupervisor();
-			notes.busy = false;
-			notes.lastOutput = result.ok
-				? "Runners restarted"
-				: lastLine(result.output) || "The runners did not start";
-			return refresh();
+			try {
+				await publish();
+				const result = await restartSupervisor();
+				notes.lastOutput = result.ok
+					? "Runners restarted"
+					: lastLine(result.output) || "The runners did not start";
+			} catch (error) {
+				notes.lastOutput = `Could not restart runners: ${error instanceof Error ? error.message : String(error)}`;
+			} finally {
+				notes.busy = false;
+				await refresh();
+			}
+			return;
 		}
 		notes.lastOutput = "Restart `tedix supervise` yourself on this system";
 		await publish();
@@ -69,8 +75,15 @@ export function createDesktopRunners({
 	/** Pauses the runners; asks first when that stops running tasks. */
 	async function pauseAsked(): Promise<void> {
 		if (!(await agreeToStop("Pause", panel.status?.activeRuns ?? 0))) return;
-		await pauseRunners();
-		await refresh();
+		try {
+			await pauseRunners();
+			notes.lastOutput = "";
+		} catch (error) {
+			notes.lastOutput = `Could not pause runners: ${error instanceof Error ? error.message : String(error)}`;
+		} finally {
+			notes.busy = false;
+			await refresh();
+		}
 	}
 
 	/**

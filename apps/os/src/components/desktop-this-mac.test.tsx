@@ -7,6 +7,25 @@ import { AgentsBody } from "./desktop-agents-body";
 import { SessionsPanel } from "./desktop-sessions-panel";
 import { ThisMacBody } from "./desktop-this-mac";
 
+test("This Mac shows the runner action output in the Tasks section", () => {
+	const state = {
+		lastOutput: "Could not pause runners: Permission denied",
+		status: { runners: [], activeTasks: [], activeRuns: 0 },
+		setup: {
+			cli: { kind: "included", version: "1.0.0" },
+			app: { state: "out" },
+			steps: {},
+			repo: "",
+		},
+		app: { version: "1.0.0", update: { kind: "idle", text: "" } },
+	} as unknown as PanelState;
+
+	const html = renderToStaticMarkup(
+		<ThisMacBody api={{} as DesktopShellApi} state={state} />,
+	);
+	expect(html).toContain(`role="status">${state.lastOutput}</p>`);
+});
+
 test("This Mac displays a failed recheck alongside the staged update action", () => {
 	const state = {
 		status: { runners: [], activeTasks: [], activeRuns: 0 },
