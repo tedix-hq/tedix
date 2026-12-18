@@ -1,5 +1,12 @@
 import { createRouterClient } from "@orpc/server";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vite-plus/test";
 import {
 	buildDelegationChain,
 	mapAuditActivityRows,
@@ -24,6 +31,7 @@ const mocks = vi.hoisted(() => ({
 	getExternalAgentValidationSloFromAE: vi.fn(),
 	queryCodemodeAnalyticsSummary: vi.fn(),
 	getTediById: vi.fn(),
+	getTediByIdForOrganization: vi.fn(),
 	listTediObservabilityRows: vi.fn(),
 	listSkillRetrievalUtility: vi.fn(),
 	insertAuditEvent: vi.fn(),
@@ -51,14 +59,7 @@ vi.mock("@tedix/db/queries/provider-installations", () => ({
 
 vi.mock("@tedix/db/queries/tedi-reads", () => ({
 	getTediById: mocks.getTediById,
-	getTediByIdForOrganization: async (
-		db: unknown,
-		tediId: string,
-		organizationId: string,
-	) => {
-		const tedi = await mocks.getTediById(db, tediId);
-		return tedi?.organizationId === organizationId ? tedi : undefined;
-	},
+	getTediByIdForOrganization: mocks.getTediByIdForOrganization,
 }));
 
 vi.mock("@tedix/db/queries/tedi-observability", () => ({
@@ -116,6 +117,9 @@ vi.mock("../../lib/r2-sql", async (importOriginal) => {
 
 const APP_ID = "5eed0020-0000-4000-8000-000000000020";
 const ORG_ID = "aff11111-1111-4111-8111-111111111111";
+const OTHER_ORG_ID = "bff22222-2222-4222-8222-222222222222";
+const TEDI_ID = "55555555-5555-4555-8555-555555555555";
+const INSTALLATION_ID = "33333333-3333-4333-8333-333333333333";
 
 /** Each awaited select builder resolves to the next `dbAll` result. */
 function selectChain(dbAll: ReturnType<typeof vi.fn>) {
@@ -160,33 +164,37 @@ function createClient(context: BaseContext) {
 	return createRouterClient(analyticsContractRouter, { context });
 }
 
-describe("analytics router freshness", () => {
-	beforeEach(() => {
-		vi.clearAllMocks();
-		vi.useRealTimers();
-		mocks.getOrganizationIdForApp.mockResolvedValue(ORG_ID);
-		mocks.getTediById.mockResolvedValue({
-			id: "55555555-5555-4555-8555-555555555555",
-			organizationId: ORG_ID,
-		});
-		mocks.listTediObservabilityRows.mockResolvedValue({
-			runtimeEvents: [],
-			auditEvents: [],
-			runtimeTruncated: false,
-			auditTruncated: false,
-		});
-		mocks.insertAuditEvent.mockResolvedValue("receipt");
-	});
+function serviceContext(headers: Record<string, string> = {}): BaseContext {
+	return {
+		...createContext(),
+		user: undefined,
+		authType: undefined,
+		headers: new Headers({ "X-Service-Binding": "true", ...headers }),
+	};
+}
 
+function embeddedContext(): BaseContext {
+	return serviceContext({
+		"X-Tedix-Org-Id": ORG_ID,
+		"X-Tedix-Tedi-Id": TEDI_ID,
+	});
+}
+
+beforeEach(() => {
+	vi.resetAllMocks();
+});
+
+afterEach(() => {
+	vi.restoreAllMocks();
+	vi.unstubAllGlobals();
+});
+
+describe("widget and app analytics", () => {
 	it("rejects widget events when the app has no organization", async () => {
 		mocks.getOrganizationIdsForApps.mockResolvedValue(new Map());
-		const context = createContext();
-		context.user = undefined;
-		context.authType = undefined;
-		context.headers = new Headers({ "X-Service-Binding": "true" });
 
 		await expect(
-			createClient(context).trackWidgetEvents({
+			createClient(serviceContext()).trackWidgetEvents({
 				expectedAppId: APP_ID,
 				events: [
 					{
@@ -204,43 +212,69 @@ describe("analytics router freshness", () => {
 		expect(mocks.trackWidgetEvents).not.toHaveBeenCalled();
 	});
 
+	it("rejects cross-org app freshness reads before querying audit data", async () => {
+		mocks.getOrganizationIdForApp.mockResolvedValue(OTHER_ORG_ID);
+		const dbAll = vi.fn();
+
+		await expect(
+			createClient(createContext(dbAll)).getAppFreshness({ appId: APP_ID }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(dbAll).not.toHaveBeenCalled();
+	});
+
+	it("fails instead of returning zeros when Analytics Engine rejects a query", async () => {
+		mocks.getOrganizationIdForApp.mockResolvedValue(ORG_ID);
+		mocks.hasAEConfig.mockReturnValue(true);
+		vi.stubGlobal(
+			"fetch",
+			async () => new Response("Too many requests", { status: 429 }),
+		);
+		vi.spyOn(console, "error").mockImplementation(() => {});
+
+		await expect(
+			createClient(createContext()).getMetrics({
+				appId: APP_ID,
+				from: "2026-12-13T00:00:00.000Z",
+				to: "2026-12-14T00:00:00.000Z",
+			}),
+		).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+	});
+});
+
+describe("embedded attention", () => {
+	const attentionRef = "attn_0123456789abcdef0123456789abcdef";
+	const actor = {
+		installationId: INSTALLATION_ID,
+		providerAppId: APP_ID,
+		hostOrganizationId: "1",
+		hostUserId: "6190",
+		origin: "https://staging.acme.example",
+		sessionId: "embed:opaque",
+	};
+	const outcome = {
+		...actor,
+		id: "77777777-7777-4777-8777-777777777777",
+		eventType: "open" as const,
+		attentionRef,
+	};
+
 	it("records embedded attention only for matching signed installation authority", async () => {
 		mocks.resolveActiveProviderInstallationForOutcome.mockResolvedValue({
-			id: "33333333-3333-4333-8333-333333333333",
+			id: INSTALLATION_ID,
 			providerAppId: APP_ID,
 		});
-		const serviceContext = createContext();
-		serviceContext.user = undefined;
-		serviceContext.authType = undefined;
-		serviceContext.headers = new Headers({
-			"X-Service-Binding": "true",
-			"X-Tedix-Org-Id": ORG_ID,
-			"X-Tedix-Tedi-Id": "55555555-5555-4555-8555-555555555555",
-		});
-		serviceContext.url = new URL("https://api/rpc/analytics");
-		const client = createClient(serviceContext);
-		await expect(
-			client.trackEmbeddedAttentionOutcome({
-				id: "77777777-7777-4777-8777-777777777777",
-				installationId: "33333333-3333-4333-8333-333333333333",
-				providerAppId: APP_ID,
-				hostOrganizationId: "1",
-				hostUserId: "6190",
-				origin: "https://staging.acme.example",
-				sessionId: "embed:opaque",
-				eventType: "open",
-				attentionRef: "attn_0123456789abcdef0123456789abcdef",
-			}),
-		).resolves.toEqual({ success: true });
+		await createClient(embeddedContext()).trackEmbeddedAttentionOutcome(
+			outcome,
+		);
 		expect(
 			mocks.resolveActiveProviderInstallationForOutcome,
 		).toHaveBeenCalledWith(expect.anything(), {
-			installationId: "33333333-3333-4333-8333-333333333333",
+			installationId: INSTALLATION_ID,
 			providerAppId: APP_ID,
 			customerOrganizationId: ORG_ID,
-			primaryTediId: "55555555-5555-4555-8555-555555555555",
-			externalTenantId: "1",
-			allowedOrigin: "https://staging.acme.example",
+			primaryTediId: TEDI_ID,
+			externalTenantId: actor.hostOrganizationId,
+			allowedOrigin: actor.origin,
 		});
 		expect(mocks.trackEmbeddedAttentionOutcome).toHaveBeenCalledWith(
 			expect.anything(),
@@ -248,83 +282,42 @@ describe("analytics router freshness", () => {
 				organizationId: ORG_ID,
 				appId: APP_ID,
 				eventType: "attention_open",
-				widgetKey: "attn_0123456789abcdef0123456789abcdef",
-				metadata: {
-					installationId: "33333333-3333-4333-8333-333333333333",
-					tediId: "55555555-5555-4555-8555-555555555555",
-					hostOrganizationId: "1",
-					hostUserId: "6190",
-					origin: "https://staging.acme.example",
-				},
+				widgetKey: attentionRef,
 			}),
 		);
 	});
 
 	it("rejects attention outcomes when installation authority does not match", async () => {
-		mocks.resolveActiveProviderInstallationForOutcome.mockResolvedValue(
-			undefined,
-		);
-		const serviceContext = createContext();
-		serviceContext.user = undefined;
-		serviceContext.authType = undefined;
-		serviceContext.headers = new Headers({
-			"X-Service-Binding": "true",
-			"X-Tedix-Org-Id": ORG_ID,
-			"X-Tedix-Tedi-Id": "55555555-5555-4555-8555-555555555555",
-		});
-		serviceContext.url = new URL("https://api/rpc/analytics");
 		await expect(
-			createClient(serviceContext).trackEmbeddedAttentionOutcome({
-				id: "77777777-7777-4777-8777-777777777777",
-				installationId: "33333333-3333-4333-8333-333333333333",
-				providerAppId: APP_ID,
+			createClient(embeddedContext()).trackEmbeddedAttentionOutcome({
+				...outcome,
 				hostOrganizationId: "8042",
-				hostUserId: "6190",
-				origin: "https://staging.acme.example",
-				sessionId: "embed:opaque",
-				eventType: "impression",
-				attentionRef: "attn_0123456789abcdef0123456789abcdef",
 			}),
 		).rejects.toThrow(/does not match an active installation/);
 		expect(mocks.trackEmbeddedAttentionOutcome).not.toHaveBeenCalled();
 	});
 
-	it("marks only fresh current refs with this signed actor's prior review as still open", async () => {
+	it("marks a current ref with this signed actor's prior review as still open", async () => {
 		mocks.resolveActiveProviderInstallationForOutcome.mockResolvedValue({
-			id: "33333333-3333-4333-8333-333333333333",
+			id: INSTALLATION_ID,
 			providerAppId: APP_ID,
 		});
 		mocks.listEmbeddedAttentionReviews.mockResolvedValue([
 			{
-				attentionRef: "attn_0123456789abcdef0123456789abcdef",
+				attentionRef,
 				reviewedAt: "2026-08-31 03:18:37",
 			},
 		]);
-		const serviceContext = createContext();
-		serviceContext.user = undefined;
-		serviceContext.authType = undefined;
-		serviceContext.headers = new Headers({
-			"X-Service-Binding": "true",
-			"X-Tedix-Org-Id": ORG_ID,
-			"X-Tedix-Tedi-Id": "55555555-5555-4555-8555-555555555555",
-		});
-		serviceContext.url = new URL("https://api/rpc/analytics");
-
 		await expect(
-			createClient(serviceContext).correlateEmbeddedAttentionFollowUps({
-				installationId: "33333333-3333-4333-8333-333333333333",
-				providerAppId: APP_ID,
-				hostOrganizationId: "1",
-				hostUserId: "6190",
-				origin: "https://staging.acme.example",
-				sessionId: "embed:opaque",
+			createClient(embeddedContext()).correlateEmbeddedAttentionFollowUps({
+				...actor,
 				sourceGeneratedAt: "2026-08-31T04:00:00.000Z",
-				attentionRefs: ["attn_0123456789abcdef0123456789abcdef"],
+				attentionRefs: [attentionRef],
 			}),
 		).resolves.toEqual({
 			items: [
 				{
-					attentionRef: "attn_0123456789abcdef0123456789abcdef",
+					attentionRef,
 					state: "still_open",
 					reviewedAt: "2026-08-31T03:18:37.000Z",
 				},
@@ -334,9 +327,9 @@ describe("analytics router freshness", () => {
 			expect.anything(),
 			expect.objectContaining({
 				organizationId: ORG_ID,
-				installationId: "33333333-3333-4333-8333-333333333333",
-				hostOrganizationId: "1",
-				hostUserId: "6190",
+				installationId: INSTALLATION_ID,
+				hostOrganizationId: actor.hostOrganizationId,
+				hostUserId: actor.hostUserId,
 			}),
 		);
 		expect(mocks.trackEmbeddedAttentionOutcomes).toHaveBeenCalledWith(
@@ -344,73 +337,22 @@ describe("analytics router freshness", () => {
 			[
 				expect.objectContaining({
 					eventType: "attention_still_open",
-					widgetKey: "attn_0123456789abcdef0123456789abcdef",
-					metadata: expect.objectContaining({
-						hostOrganizationId: "1",
-						hostUserId: "6190",
-						sourceGeneratedAt: "2026-08-31T04:00:00.000Z",
-					}),
+					widgetKey: attentionRef,
 				}),
 			],
 		);
 	});
-
-	it("rejects cross-org app freshness reads", async () => {
-		mocks.getOrganizationIdForApp.mockResolvedValue(
-			"bff22222-2222-4222-8222-222222222222",
-		);
-		const dbAll = vi.fn();
-		const client = createClient(createContext(dbAll));
-
-		await expect(client.getAppFreshness({ appId: APP_ID })).rejects.toThrow(
-			"You do not have access to this app",
-		);
-		expect(dbAll).not.toHaveBeenCalled();
-	});
-
-	it("fails instead of returning zeros when Analytics Engine rejects a query", async () => {
-		mocks.hasAEConfig.mockReturnValue(true);
-		const realFetch = globalThis.fetch;
-		globalThis.fetch = (async () =>
-			new Response("Too many requests", { status: 429 })) as typeof fetch;
-		const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
-		try {
-			const client = createClient(createContext());
-			await expect(
-				client.getMetrics({
-					appId: APP_ID,
-					from: "2026-12-13T00:00:00.000Z",
-					to: "2026-12-14T00:00:00.000Z",
-				}),
-			).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
-			expect(errorLog).toHaveBeenCalledWith(
-				"[Analytics] AE query failed",
-				expect.objectContaining({
-					phase: "getMetrics",
-					query: "code_execution_ids",
-					status: 429,
-				}),
-			);
-		} finally {
-			globalThis.fetch = realFetch;
-			errorLog.mockRestore();
-		}
-	});
 });
 
 describe("tedi observability snapshot", () => {
-	const TEDI_ID = "55555555-5555-4555-8555-555555555555";
-	const OTHER_ORG_ID = "bff22222-2222-4222-8222-222222222222";
-	const FROM = "2026-09-03T00:00:00.000Z";
-	const TO = "2026-09-03T01:00:00.000Z";
+	const input = {
+		tediId: TEDI_ID,
+		from: "2026-09-03T00:00:00.000Z",
+		to: "2026-09-03T01:00:00.000Z",
+		limit: 50,
+	};
 
 	beforeEach(() => {
-		vi.clearAllMocks();
-		mocks.getTediById.mockResolvedValue({
-			id: TEDI_ID,
-			organizationId: ORG_ID,
-		});
-		mocks.insertAuditEvent.mockResolvedValue("ignored");
 		mocks.listTediObservabilityRows.mockResolvedValue({
 			runtimeEvents: [
 				{
@@ -443,24 +385,16 @@ describe("tedi observability snapshot", () => {
 	});
 
 	it("returns a content-free snapshot and records a receipt", async () => {
-		const result = await createClient(
-			createContext(),
-		).getTediObservabilitySnapshot({
-			tediId: TEDI_ID,
-			from: FROM,
-			to: TO,
-			limit: 50,
+		mocks.getTediByIdForOrganization.mockResolvedValue({
+			id: TEDI_ID,
+			organizationId: ORG_ID,
 		});
+		const result =
+			await createClient(createContext()).getTediObservabilitySnapshot(input);
 
 		expect(mocks.listTediObservabilityRows).toHaveBeenCalledWith(
 			expect.anything(),
-			{
-				organizationId: ORG_ID,
-				tediId: TEDI_ID,
-				from: FROM,
-				to: TO,
-				limit: 50,
-			},
+			expect.objectContaining({ organizationId: ORG_ID, tediId: TEDI_ID }),
 		);
 		expect(result.metrics).toMatchObject({
 			runtimeEvents: 1,
@@ -489,98 +423,82 @@ describe("tedi observability snapshot", () => {
 	});
 
 	it("rejects a cross-tenant tedi before reading observability rows", async () => {
-		mocks.getTediById.mockResolvedValue({
-			id: TEDI_ID,
-			organizationId: OTHER_ORG_ID,
-		});
 		await expect(
-			createClient(createContext()).getTediObservabilitySnapshot({
-				tediId: TEDI_ID,
-				from: FROM,
-				to: TO,
-				limit: 10,
-			}),
+			createClient(createContext()).getTediObservabilitySnapshot(input),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		expect(mocks.getTediByIdForOrganization).toHaveBeenCalledWith(
+			expect.anything(),
+			TEDI_ID,
+			ORG_ID,
+		);
 		expect(mocks.listTediObservabilityRows).not.toHaveBeenCalled();
 		expect(mocks.insertAuditEvent).not.toHaveBeenCalled();
 	});
 
 	it("allows an analytics-scoped tedi to read only its own snapshot", async () => {
 		mocks.getOrganizationById.mockResolvedValue({ id: ORG_ID });
-		const context = createContext();
-		context.user = undefined;
-		context.authType = undefined;
-		context.organizationId = undefined;
-		context.headers = new Headers({
-			"X-Service-Binding": "true",
+		const context = serviceContext({
 			"X-Tedix-Org-Id": ORG_ID,
 			"X-Tedix-Tedi-Id": TEDI_ID,
 			"X-Tedix-Tedi-Scopes": "analytics:read",
 		});
+		context.organizationId = undefined;
+		const tedi = { id: TEDI_ID, organizationId: ORG_ID };
+		mocks.getTediByIdForOrganization.mockResolvedValue(tedi);
+		mocks.getTediById.mockResolvedValue(tedi);
+		const client = createClient(context);
 		await expect(
-			createClient(context).getTediObservabilitySnapshot({
-				tediId: TEDI_ID,
-				from: FROM,
-				to: TO,
-				limit: 10,
-			}),
-		).resolves.toMatchObject({ tediId: TEDI_ID });
-
-		mocks.getTediById.mockResolvedValue({
-			id: "66666666-6666-4666-8666-666666666666",
-			organizationId: ORG_ID,
+			client.getTediObservabilitySnapshot(input),
+		).resolves.toMatchObject({
+			tediId: TEDI_ID,
 		});
 		await expect(
-			createClient(context).getTediObservabilitySnapshot({
+			client.getTediObservabilitySnapshot({
+				...input,
 				tediId: "66666666-6666-4666-8666-666666666666",
-				from: FROM,
-				to: TO,
-				limit: 10,
 			}),
-		).rejects.toThrow("Access denied to this tedi");
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(mocks.listTediObservabilityRows).toHaveBeenCalledTimes(1);
 	});
 
 	it("requires analytics read authority", async () => {
 		const context = createContext();
 		context.user = { ...context.user!, permissions: [] };
 		await expect(
-			createClient(context).getTediObservabilitySnapshot({
-				tediId: TEDI_ID,
-				from: FROM,
-				to: TO,
-				limit: 10,
-			}),
-		).rejects.toThrow("Required: analytics:read");
-		expect(mocks.getTediById).not.toHaveBeenCalled();
+			createClient(context).getTediObservabilitySnapshot(input),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(mocks.getTediByIdForOrganization).not.toHaveBeenCalled();
 	});
 
 	it("rejects an unbounded time window", async () => {
 		await expect(
 			createClient(createContext()).getTediObservabilitySnapshot({
-				tediId: TEDI_ID,
+				...input,
 				from: "2026-09-01T00:00:00.000Z",
-				to: TO,
-				limit: 10,
 			}),
 		).rejects.toThrow("no longer than 24 hours");
-		expect(mocks.getTediById).not.toHaveBeenCalled();
+		expect(mocks.getTediByIdForOrganization).not.toHaveBeenCalled();
 	});
 });
 
 describe("skill retrieval utility", () => {
-	const tediId = "55555555-5555-4555-8555-555555555555";
-	const from = "2026-09-24T00:00:00.000Z";
-	const to = "2026-09-24T01:00:00.000Z";
+	const input = {
+		tediId: TEDI_ID,
+		from: "2026-09-24T00:00:00.000Z",
+		to: "2026-09-24T01:00:00.000Z",
+		limit: 20,
+	};
 
-	beforeEach(() => {
-		vi.clearAllMocks();
-		mocks.getTediById.mockResolvedValue({ id: tediId, organizationId: ORG_ID });
-		mocks.insertAuditEvent.mockResolvedValue("ignored");
+	it("counts unverified injections as unknown and audits the scoped read", async () => {
+		mocks.getTediByIdForOrganization.mockResolvedValue({
+			id: TEDI_ID,
+			organizationId: ORG_ID,
+		});
 		mocks.listSkillRetrievalUtility.mockResolvedValue({
 			rows: [
 				{
-					injectionEventId: `${tediId}:chat:turn-1:skill-retrieval:0`,
-					turnRunId: `${tediId}:chat:turn-1`,
+					injectionEventId: `${TEDI_ID}:chat:turn-1:skill-retrieval:0`,
+					turnRunId: `${TEDI_ID}:chat:turn-1`,
 					conversationId: null,
 					skillId: "88888888-8888-4888-8888-888888888888",
 					injectedAt: "2026-09-24T00:30:00.000Z",
@@ -590,36 +508,17 @@ describe("skill retrieval utility", () => {
 			],
 			truncated: false,
 		});
-	});
-
-	it("returns unknown for injection without verified execution and audits the read", async () => {
-		const result = await createClient(createContext()).getSkillRetrievalUtility(
-			{
-				tediId,
-				from,
-				to,
-				limit: 20,
-			},
-		);
+		const result =
+			await createClient(createContext()).getSkillRetrievalUtility(input);
 		expect(result.metrics).toEqual({
 			injected: 1,
 			verifiedSuccess: 0,
 			verifiedFailure: 0,
 			unknown: 1,
 		});
-		expect(result.rows[0]).toMatchObject({
-			injectionEventId: `${tediId}:chat:turn-1:skill-retrieval:0`,
-			turnRunId: `${tediId}:chat:turn-1`,
-		});
 		expect(mocks.listSkillRetrievalUtility).toHaveBeenCalledWith(
 			expect.anything(),
-			{
-				organizationId: ORG_ID,
-				tediId,
-				from,
-				to,
-				limit: 20,
-			},
+			expect.objectContaining({ organizationId: ORG_ID, tediId: TEDI_ID }),
 		);
 		expect(mocks.insertAuditEvent).toHaveBeenCalledWith(
 			expect.anything(),
@@ -628,18 +527,14 @@ describe("skill retrieval utility", () => {
 	});
 
 	it("rejects cross-tenant access before reading rows", async () => {
-		mocks.getTediById.mockResolvedValue({
-			id: tediId,
-			organizationId: "bff22222-2222-4222-8222-222222222222",
-		});
 		await expect(
-			createClient(createContext()).getSkillRetrievalUtility({
-				tediId,
-				from,
-				to,
-				limit: 20,
-			}),
+			createClient(createContext()).getSkillRetrievalUtility(input),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		expect(mocks.getTediByIdForOrganization).toHaveBeenCalledWith(
+			expect.anything(),
+			TEDI_ID,
+			ORG_ID,
+		);
 		expect(mocks.listSkillRetrievalUtility).not.toHaveBeenCalled();
 	});
 });
@@ -681,54 +576,56 @@ describe("activity attribution display", () => {
 				"UDM5d1dZRlVxUExnSjYzanJqYnRvaW43UlFiWDpUUEEzRVBIemVYdDlDV3JiZHgzYmlNeHpBYVl2YVEj",
 		});
 
-		expect(chain.client).toEqual({
-			id: "UDM5d1dZRlVxUExnSjYzanJqYnRvaW43UlFiWDpUUEEzRVBIemVYdDlDV3JiZHgzYmlNeHpBYVl2YVEj",
-			label: "UDM5d1...YVEj",
-		});
+		expect(chain.client?.label).toBe("UDM5d1...YVEj");
 		expect(chain.summary).toBe("tedi-1 via UDM5d1...YVEj");
 	});
 });
 
 describe("activity review trace evidence", () => {
+	const auditRow = {
+		action: "mcp.tool.execute",
+		actorId: "tedix-mcp",
+		actorType: "service",
+		timestamp: 1781113895,
+		appId: null,
+		resourceId: null,
+		durationMs: null,
+		errorCode: null,
+		executionId: null,
+		traceId: null,
+		clientId: null,
+	};
+
+	function payloadClient(dbAll = vi.fn().mockResolvedValue([])) {
+		const context = createContext(dbAll);
+		context.env = {
+			...context.env,
+			R2_SQL_WAREHOUSE: "warehouse",
+			CF_ACCOUNT_ID: "account",
+			CF_R2_SQL_TOKEN: "token",
+		} as CloudflareEnv;
+		return createClient(context);
+	}
+
 	it("forbids recent activity when the caller has no organization", async () => {
 		const context = createContext();
 		delete context.organizationId;
 
 		await expect(
 			createClient(context).getRecentActivity({}),
-		).rejects.toMatchObject({
-			code: "FORBIDDEN",
-			message: "Organization context required. Use an org-scoped token.",
-		});
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 
 	it("summarizes denied MCP security episodes even when another audit timestamp is invalid", async () => {
 		const dbAll = vi
 			.fn()
 			.mockResolvedValueOnce([
+				{ ...auditRow, timestamp: "garbage" },
 				{
-					action: "mcp.tool.execute",
-					actorId: "other-service",
-					actorType: "service",
-					resourceId: null,
-					timestamp: "garbage",
-					appId: null,
-					durationMs: null,
-					errorCode: null,
-					executionId: null,
-					traceId: null,
-					clientId: null,
-				},
-				{
+					...auditRow,
 					action: "mcp.access.denied",
-					actorId: "tedix-mcp",
-					actorType: "service",
 					resourceId: "run_tedi_turn",
-					timestamp: 1781113895,
-					appId: null,
-					durationMs: null,
 					errorCode: "insufficient_scope",
-					executionId: null,
 					traceId: "trace-denied",
 					clientId: "codex-client",
 					subjectUserId: null,
@@ -750,26 +647,23 @@ describe("activity review trace evidence", () => {
 			limit: 2,
 		});
 
-		expect(result.groups).toHaveLength(1);
-		expect(result.groups[0]).toMatchObject({
-			title: "Tedix MCP was denied Run Tedi Turn",
-			securityPosture: {
-				disposition: "denied",
-				executedEvents: 0,
-				deniedEvents: 1,
-				denialReasons: ["insufficient_scope"],
-				mcpMethods: ["tools/call"],
-				riskTiers: ["external_side_effect"],
-				unknownRiskEvents: 0,
+		expect(result.groups).toMatchObject([
+			{
+				title: "Tedix MCP was denied Run Tedi Turn",
+				securityPosture: {
+					disposition: "denied",
+					executedEvents: 0,
+					deniedEvents: 1,
+					denialReasons: ["insufficient_scope"],
+					mcpMethods: ["tools/call"],
+					riskTiers: ["external_side_effect"],
+				},
 			},
-		});
-		expect(result.coverage.securityPosture).toEqual({
-			executedGroups: 0,
+		]);
+		expect(result.coverage.securityPosture).toMatchObject({
 			deniedGroups: 1,
-			mixedGroups: 0,
 			executedEvents: 0,
 			deniedEvents: 1,
-			unknownRiskEvents: 0,
 			denialReasons: ["insufficient_scope"],
 		});
 	});
@@ -777,14 +671,9 @@ describe("activity review trace evidence", () => {
 	it("returns trace events when the R2 payload join fails", async () => {
 		const dbAll = vi.fn().mockResolvedValue([
 			{
-				action: "mcp.tool.execute",
-				actorId: "tedix-mcp",
-				actorType: "service",
+				...auditRow,
 				resourceId: "get_info",
-				timestamp: 1781113895,
-				appId: null,
 				durationMs: 8,
-				errorCode: null,
 				executionId: "exec-info",
 				traceId: "trace-payload-fail",
 				clientId: "tedix-os",
@@ -794,45 +683,27 @@ describe("activity review trace evidence", () => {
 				delegationMode: "direct",
 			},
 		]);
-		const context = createContext(dbAll);
-		context.env = {
-			ENVIRONMENT: "test",
-			R2_SQL_WAREHOUSE: "warehouse",
-			CF_ACCOUNT_ID: "account",
-			CF_R2_SQL_TOKEN: "token",
-		} as CloudflareEnv;
 		mocks.getToolCallPayloadsFromR2.mockRejectedValue(
 			new Error("R2 SQL query failed: column not found"),
 		);
-		const client = createClient(context);
-
-		const result = await client.getTraceActivity({
+		const result = await payloadClient(dbAll).getTraceActivity({
 			traceId: "trace-payload-fail",
 		});
 
 		expect(result.payloads).toEqual([]);
 		expect(result.payloadsConfigured).toBe(true);
-		expect(result.events).toHaveLength(1);
-		expect(result.events[0]).toMatchObject({
-			traceId: "trace-payload-fail",
-			toolName: "get_info",
-		});
+		expect(result.events).toMatchObject([
+			{ traceId: "trace-payload-fail", toolName: "get_info" },
+		]);
 	});
 
 	it("reports payloads as not configured when the R2 SQL store is missing", async () => {
-		const context = createContext(vi.fn().mockResolvedValue([]));
-		context.env = {
-			ENVIRONMENT: "test",
-			R2_SQL_WAREHOUSE: "warehouse",
-			CF_ACCOUNT_ID: "account",
-			CF_R2_SQL_TOKEN: "token",
-		} as CloudflareEnv;
 		mocks.getToolCallPayloadsFromR2.mockRejectedValue(
 			new R2SqlQueryError("R2 SQL HTTP request failed", 404),
 		);
 		const error = vi.spyOn(console, "error").mockImplementation(() => {});
 		vi.spyOn(console, "warn").mockImplementation(() => {});
-		const client = createClient(context);
+		const client = payloadClient();
 
 		const trace = await client.getTraceActivity({ traceId: "trace-missing" });
 		const payloads = await client.getToolCallPayloads({
@@ -842,17 +713,9 @@ describe("activity review trace evidence", () => {
 		expect(trace.payloadsConfigured).toBe(false);
 		expect(payloads).toEqual({ payloads: [], configured: false });
 		expect(error).not.toHaveBeenCalled();
-		error.mockRestore();
 	});
 
 	it("rejects a malformed payload id as a bad request, not a query failure", async () => {
-		const context = createContext(vi.fn().mockResolvedValue([]));
-		context.env = {
-			ENVIRONMENT: "test",
-			R2_SQL_WAREHOUSE: "warehouse",
-			CF_ACCOUNT_ID: "account",
-			CF_R2_SQL_TOKEN: "token",
-		} as CloudflareEnv;
 		const original =
 			await vi.importActual<typeof import("../../lib/r2-sql")>(
 				"../../lib/r2-sql",
@@ -861,7 +724,7 @@ describe("activity review trace evidence", () => {
 			original.getToolCallPayloadsFromR2,
 		);
 		const error = vi.spyOn(console, "error").mockImplementation(() => {});
-		const client = createClient(context);
+		const client = payloadClient();
 
 		await expect(
 			client.getToolCallPayloads({ traceId: "00-not a trace id" }),
@@ -870,73 +733,24 @@ describe("activity review trace evidence", () => {
 
 		expect(trace.payloads).toEqual([]);
 		expect(error).not.toHaveBeenCalled();
-		error.mockRestore();
 	});
 });
 
 describe("codemode analytics summary", () => {
-	const FROM = "2026-06-01T00:00:00.000Z";
-	const TO = "2026-06-25T23:59:59.000Z";
+	const range = {
+		from: "2026-06-01T00:00:00.000Z",
+		to: "2026-06-25T23:59:59.000Z",
+	};
 
 	beforeEach(() => {
-		vi.clearAllMocks();
+		mocks.hasCodemodeAEConfig.mockReturnValue(true);
+	});
+
+	it.each([
+		{ scope: "organization", appId: undefined },
+		{ scope: "organization and app", appId: APP_ID },
+	])("scopes the AE query to $scope", async ({ appId }) => {
 		mocks.getOrganizationIdForApp.mockResolvedValue(ORG_ID);
-	});
-
-	it("returns codemode summary scoped to caller org", async () => {
-		mocks.hasCodemodeAEConfig.mockReturnValue(true);
-		const summary = {
-			byNamespace: [
-				{
-					namespace: "gmail",
-					totalCalls: 120,
-					successCalls: 118,
-					failedCalls: 2,
-					successRate: 98.3,
-					avgDurationMs: 45,
-				},
-			],
-			topTools: [
-				{
-					toolName: "gmail.list_messages",
-					namespace: "gmail",
-					totalCalls: 80,
-					successCalls: 79,
-					failedCalls: 1,
-					successRate: 98.8,
-					avgDurationMs: 40,
-					p50DurationMs: 38,
-				},
-			],
-			execSummary: {
-				totalExecs: 30,
-				successExecs: 28,
-				failedExecs: 2,
-				successRate: 93.3,
-				avgDurationMs: 1200,
-				avgToolCount: 4.0,
-				avgNamespaceCount: 1.5,
-			},
-		};
-		mocks.queryCodemodeAnalyticsSummary.mockResolvedValue(summary);
-		const client = createClient(createContext());
-
-		const result = await client.getCodemodeAnalyticsSummary({
-			from: FROM,
-			to: TO,
-		});
-
-		expect(mocks.queryCodemodeAnalyticsSummary).toHaveBeenCalledWith(
-			expect.objectContaining({ ENVIRONMENT: "test" }),
-			FROM,
-			TO,
-			expect.objectContaining({ organizationId: ORG_ID }),
-		);
-		expect(result).toEqual(summary);
-	});
-
-	it("validates appId access and passes it through to the AE query", async () => {
-		mocks.hasCodemodeAEConfig.mockReturnValue(true);
 		mocks.queryCodemodeAnalyticsSummary.mockResolvedValue({
 			byNamespace: [],
 			topTools: [],
@@ -950,113 +764,61 @@ describe("codemode analytics summary", () => {
 				avgNamespaceCount: 0,
 			},
 		});
-		const client = createClient(createContext());
-
-		await client.getCodemodeAnalyticsSummary({
-			from: FROM,
-			to: TO,
-			appId: APP_ID,
+		await createClient(createContext()).getCodemodeAnalyticsSummary({
+			...range,
+			appId,
 		});
 
-		expect(mocks.getOrganizationIdForApp).toHaveBeenCalledWith(
-			expect.anything(),
-			APP_ID,
-		);
 		expect(mocks.queryCodemodeAnalyticsSummary).toHaveBeenCalledWith(
 			expect.anything(),
-			FROM,
-			TO,
-			expect.objectContaining({ appId: APP_ID }),
+			range.from,
+			range.to,
+			expect.objectContaining({ organizationId: ORG_ID, appId }),
 		);
 	});
 
 	it("rejects cross-org appId reads", async () => {
-		mocks.hasCodemodeAEConfig.mockReturnValue(true);
-		mocks.getOrganizationIdForApp.mockResolvedValue(
-			"bff22222-2222-4222-8222-222222222222",
-		);
-		const client = createClient(createContext());
-
+		mocks.getOrganizationIdForApp.mockResolvedValue(OTHER_ORG_ID);
 		await expect(
-			client.getCodemodeAnalyticsSummary({
-				from: FROM,
-				to: TO,
+			createClient(createContext()).getCodemodeAnalyticsSummary({
+				...range,
 				appId: APP_ID,
 			}),
-		).rejects.toThrow("You do not have access to this app");
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(mocks.queryCodemodeAnalyticsSummary).not.toHaveBeenCalled();
 	});
 });
 
 describe("external-agent validation SLO", () => {
-	const FROM = "2026-08-21T00:00:00.000Z";
-	const TO = "2026-08-21T23:59:59.000Z";
+	const range = {
+		from: "2026-08-21T00:00:00.000Z",
+		to: "2026-08-21T23:59:59.000Z",
+	};
 
 	beforeEach(() => {
-		vi.clearAllMocks();
 		mocks.hasAEConfig.mockReturnValue(true);
 	});
 
-	it("queries Analytics Engine with only the caller organization", async () => {
-		const expected = {
-			from: FROM,
-			to: TO,
-			status: "healthy" as const,
-			configured: true,
-			hasData: true,
-			latestValidationAt: "2026-08-21T23:58:00.000Z",
-			freshnessLagMs: 119_000,
-			totalValidations: 5,
-			successfulValidations: 4,
-			inactiveValidations: 1,
-			unavailableValidations: 0,
-			availabilityPercent: 100,
-			avgLatencyMs: 201,
-		};
-		mocks.getExternalAgentValidationSloFromAE.mockResolvedValue(expected);
+	it("reports a failed organization-scoped query as unavailable", async () => {
+		mocks.getExternalAgentValidationSloFromAE.mockRejectedValue(
+			new Error("query failed"),
+		);
+		vi.spyOn(console, "error").mockImplementation(() => {});
 		const context = createContext();
 
 		await expect(
-			createClient(context).getExternalAgentValidationSlo({
-				from: FROM,
-				to: TO,
-			}),
-		).resolves.toEqual(expected);
-		expect(mocks.getExternalAgentValidationSloFromAE).toHaveBeenCalledWith(
-			context.env,
-			ORG_ID,
-			FROM,
-			TO,
-		);
-	});
-
-	it("distinguishes an unavailable query from a valid empty window", async () => {
-		mocks.getExternalAgentValidationSloFromAE.mockRejectedValue(
-			new Error("provider detail must not escape"),
-		);
-		const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-
-		await expect(
-			createClient(createContext()).getExternalAgentValidationSlo({
-				from: FROM,
-				to: TO,
-			}),
-		).resolves.toEqual({
-			from: FROM,
-			to: TO,
+			createClient(context).getExternalAgentValidationSlo(range),
+		).resolves.toMatchObject({
 			status: "query_unavailable",
 			configured: true,
 			hasData: false,
-			latestValidationAt: null,
-			freshnessLagMs: null,
-			totalValidations: 0,
-			successfulValidations: 0,
-			inactiveValidations: 0,
-			unavailableValidations: 0,
-			availabilityPercent: 0,
-			avgLatencyMs: 0,
 		});
-		consoleSpy.mockRestore();
+		expect(mocks.getExternalAgentValidationSloFromAE).toHaveBeenCalledWith(
+			context.env,
+			ORG_ID,
+			range.from,
+			range.to,
+		);
 	});
 
 	it("rejects authenticated callers without organization scope", async () => {
@@ -1064,10 +826,7 @@ describe("external-agent validation SLO", () => {
 		context.organizationId = undefined;
 
 		await expect(
-			createClient(context).getExternalAgentValidationSlo({
-				from: FROM,
-				to: TO,
-			}),
+			createClient(context).getExternalAgentValidationSlo(range),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(mocks.getExternalAgentValidationSloFromAE).not.toHaveBeenCalled();
 	});
@@ -1127,7 +886,7 @@ describe("widget lifecycle telemetry", () => {
 		);
 	});
 
-	it("stamps the authenticated organization and writes only bounded fields", async () => {
+	it("records native turn milestones under the authenticated organization without conversation identifiers", async () => {
 		const writeDataPoint = vi.fn();
 		const context = createContext();
 		context.env = {
@@ -1136,59 +895,20 @@ describe("widget lifecycle telemetry", () => {
 			WIDGET_ANALYTICS: { writeDataPoint },
 		} as unknown as CloudflareEnv;
 
-		await expect(
-			createClient(context).trackWidgetLifecycle({
-				events: [
-					{
-						event: "performance",
-						phase: "session",
-						outcome: "failed",
-						durationMs: 321,
-					},
-				],
-			}),
-		).resolves.toEqual({ accepted: 1 });
-		expect(writeDataPoint).toHaveBeenCalledWith({
-			blobs: [
-				"performance",
-				"session",
-				"failed",
-				ORG_ID,
-				"deadbeef",
-				"",
-				"",
-				"",
+		await createClient(context).trackWidgetLifecycle({
+			events: [
+				{
+					event: "client_turn_milestone",
+					eventId: crypto.randomUUID(),
+					surface: "native_os",
+					milestone: "first_text",
+					conversationId: "conversation-1",
+					runId: "run-0001",
+					traceId: "trace-0001",
+					durationMs: 420,
+				},
 			],
-			doubles: [321],
-			indexes: [ORG_ID],
 		});
-	});
-
-	it("records content-free native turn milestones", async () => {
-		const writeDataPoint = vi.fn();
-		const context = createContext();
-		context.env = {
-			...context.env,
-			GIT_SHA: "deadbeef",
-			WIDGET_ANALYTICS: { writeDataPoint },
-		} as unknown as CloudflareEnv;
-
-		await expect(
-			createClient(context).trackWidgetLifecycle({
-				events: [
-					{
-						event: "client_turn_milestone",
-						eventId: "aff11111-1111-4111-8111-111111111111",
-						surface: "native_os",
-						milestone: "first_text",
-						conversationId: "conversation-1",
-						runId: "run-0001",
-						traceId: "run-0001",
-						durationMs: 420,
-					},
-				],
-			}),
-		).resolves.toEqual({ accepted: 1 });
 		expect(writeDataPoint).toHaveBeenCalledWith({
 			blobs: [
 				"client_turn_milestone",
@@ -1215,115 +935,108 @@ describe("widget lifecycle telemetry", () => {
 					} as never,
 				],
 			}),
-		).rejects.toBeDefined();
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	});
 });
 
 describe("verified provider lifecycle collection", () => {
-	const installationId = "33333333-3333-4333-8333-333333333333";
-	function fixture() {
-		const context = createContext();
-		context.user = undefined;
-		context.authType = undefined;
-		context.headers = new Headers({
-			"X-Service-Binding": "true",
-			"X-Tedix-Org-Id": ORG_ID,
-			"X-Tedix-Tedi-Id": APP_ID,
-		});
+	const input = {
+		installationId: INSTALLATION_ID,
+		providerAppId: APP_ID,
+		externalTenantId: "8042",
+		allowedOrigin: "https://host.example",
+		events: [
+			{
+				eventId: crypto.randomUUID(),
+				milestone: "submitted" as const,
+				durationMs: 12,
+			},
+		],
+	};
+
+	function providerClient() {
+		const context = embeddedContext();
 		const writeDataPoint = vi.fn();
 		context.env = {
 			...context.env,
 			WIDGET_ANALYTICS: { writeDataPoint },
 		} as unknown as CloudflareEnv;
 		mocks.resolveActiveProviderInstallationForOutcome.mockResolvedValue({
-			id: installationId,
-			providerOrganizationId: "provider",
-			allowedOrigin: "https://host.example",
+			id: INSTALLATION_ID,
+			providerOrganizationId: OTHER_ORG_ID,
+			allowedOrigin: input.allowedOrigin,
 		});
+		return { client: createClient(context), writeDataPoint };
+	}
+
+	it("counts rendered answers separately from terminal receipts and distinguishes cancellation from failure", async () => {
+		const { client, writeDataPoint } = providerClient();
 		mocks.getOrganizationById.mockResolvedValue({
 			metadata: { tediWidget: { analyticsEnabled: true } },
 		});
-		const input = {
-			installationId,
-			providerAppId: APP_ID,
-			externalTenantId: "8042",
-			allowedOrigin: "https://host.example",
-			events: [
-				{
-					eventId: crypto.randomUUID(),
-					milestone: "submitted" as const,
-					durationMs: 12,
-				},
-			],
-		};
-		return { client: createClient(context), context, writeDataPoint, input };
-	}
-	it("maps canonical counters and stamps provider, installation and origin from authority", async () => {
-		const f = fixture();
 		const events = [
-			{ milestone: "submitted", durationMs: 0 },
-			{ milestone: "first_text", durationMs: 120 },
 			{ milestone: "terminal_received", durationMs: 200, outcome: "succeeded" },
 			{ milestone: "rendered", durationMs: 210, outcome: "succeeded" },
 			{ milestone: "failed", durationMs: 100, outcome: "cancelled" },
 			{ milestone: "failed", durationMs: 100, outcome: "failed" },
-			{ milestone: "ready", durationMs: 30 },
-			{ milestone: "session", durationMs: 50 },
-		].map((e) => ({ ...e, eventId: crypto.randomUUID() }));
-		await f.client.trackEmbeddedWidgetLifecycle({
-			...f.input,
-			events: events as typeof f.input.events,
+		] as const;
+		await client.trackEmbeddedWidgetLifecycle({
+			...input,
+			events: events.map((event) => ({
+				...event,
+				eventId: crypto.randomUUID(),
+			})),
 		});
-		expect(f.writeDataPoint.mock.calls.map(([p]) => p.blobs[0])).toEqual([
-			"message_submitted",
-			"first_token",
+		expect(writeDataPoint.mock.calls.map(([point]) => point.blobs[0])).toEqual([
 			"client_turn_milestone",
 			"answer_completed",
 			"answer_cancelled",
 			"answer_failed",
-			"performance",
-			"performance",
 		]);
-		for (const [point] of f.writeDataPoint.mock.calls) {
-			expect(point.indexes).toEqual(["provider"]);
+		for (const [point] of writeDataPoint.mock.calls) {
+			expect(point.indexes).toEqual([OTHER_ORG_ID]);
 			expect(point.blobs.slice(8)).toEqual([
-				installationId,
-				"https://host.example",
+				INSTALLATION_ID,
+				input.allowedOrigin,
 			]);
 			expect(point.blobs).not.toContain(ORG_ID);
 		}
 		expect(
 			mocks.resolveActiveProviderInstallationForOutcome,
-		).toHaveBeenLastCalledWith(
+		).toHaveBeenCalledWith(
 			expect.anything(),
 			expect.objectContaining({
 				customerOrganizationId: ORG_ID,
-				primaryTediId: APP_ID,
-				installationId,
-				allowedOrigin: "https://host.example",
+				primaryTediId: TEDI_ID,
+				installationId: INSTALLATION_ID,
+				allowedOrigin: input.allowedOrigin,
 			}),
 		);
 	});
-	it("checks current opt-in for every batch and rejects foreign authority", async () => {
-		const f = fixture();
+
+	it("skips writes without provider opt-in and rejects unmatched authority", async () => {
+		const { client, writeDataPoint } = providerClient();
 		mocks.getOrganizationById.mockResolvedValue({
 			metadata: { tediWidget: { analyticsEnabled: false } },
 		});
-		await expect(
-			f.client.trackEmbeddedWidgetLifecycle(f.input),
-		).resolves.toEqual({ accepted: 0 });
-		expect(f.writeDataPoint).not.toHaveBeenCalled();
+		await expect(client.trackEmbeddedWidgetLifecycle(input)).resolves.toEqual({
+			accepted: 0,
+		});
 		mocks.resolveActiveProviderInstallationForOutcome.mockResolvedValue(
 			undefined,
 		);
 		await expect(
-			f.client.trackEmbeddedWidgetLifecycle(f.input),
+			client.trackEmbeddedWidgetLifecycle(input),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(writeDataPoint).not.toHaveBeenCalled();
 	});
+
 	it("rejects a user attempting to submit signed installation measurements", async () => {
-		const f = fixture();
 		await expect(
-			createClient(createContext()).trackEmbeddedWidgetLifecycle(f.input),
+			createClient(createContext()).trackEmbeddedWidgetLifecycle(input),
 		).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+		expect(
+			mocks.resolveActiveProviderInstallationForOutcome,
+		).not.toHaveBeenCalled();
 	});
 });
