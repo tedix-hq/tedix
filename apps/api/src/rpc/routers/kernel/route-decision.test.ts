@@ -4,7 +4,10 @@ import {
 	JevSettingsSchema,
 	parseJevSettings,
 } from "@tedix/api-contract/schemas/jev";
-import type { JevAnswer } from "@tedix/workers-ai/jev";
+import {
+	JEV_CONTEXT_BUDGET_BYTES,
+	type JevAnswer,
+} from "@tedix/workers-ai/jev";
 import type { DbClient } from "@tedix/db/client";
 import type { KernelContext } from "./context-assembly";
 import type { KernelEnv, SelectedKernelModel } from "./llm";
@@ -14,6 +17,8 @@ import {
 	resolveRouteChoice,
 	decideHomeRoute,
 	routeDecisionAttachments,
+	routeDecisionQuestions,
+	routeDecisionState,
 	type RouteDecisionObservation,
 	type RouteChoice,
 } from "./route-decision";
@@ -295,7 +300,36 @@ describe("route choice probabilities and policy", () => {
 			"attachments lists files",
 		);
 	});
+	it("keeps a long request and history within Clef's request budget", () => {
+		const long: KernelContext = {
+			...context,
+			history: Array.from({ length: 8 }, (_, i) => ({
+				role: i % 2 ? ("assistant" as const) : ("user" as const),
+				content: `turn ${i} ${"ü".repeat(6_000)}`,
+			})),
+		};
+		const questions = routeDecisionQuestions(long);
+		const request = `delegate this to Orion ${"log line\n".repeat(4_000)} thanks`;
+		const state = routeDecisionState(request, long, questions);
+		const body = JSON.stringify({ model: "clef-flash", state, questions });
+		expect(new TextEncoder().encode(body).byteLength).toBeLessThanOrEqual(
+			JEV_CONTEXT_BUDGET_BYTES,
+		);
+		const judged = JSON.parse(state.input) as {
+			request: string;
+			history: unknown[];
+			trimmed?: string;
+		};
+		expect(judged.request).toMatch(/^delegate this to Orion[\s\S]* thanks$/);
+		expect(judged.history.length).toBeGreaterThan(0);
+		expect(judged.trimmed).toBeDefined();
+		const short = JSON.parse(
+			routeDecisionState("hi", context, routeDecisionQuestions(context)).input,
+		) as { trimmed?: string };
+		expect(short.trimmed).toBeUndefined();
+	});
 });
+
 describe("two-step route integration", () => {
 	it("shadows without changing the old router's verdict", async () => {
 		const result = await planKernelRoute({

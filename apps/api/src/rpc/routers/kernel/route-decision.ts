@@ -4,7 +4,11 @@ import {
 } from "@tedix/api-contract/schemas/jev";
 import type { DbClient } from "@tedix/db/client";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
-import type { JevAnswer, JevQuestion } from "@tedix/workers-ai/jev";
+import {
+	JEV_CONTEXT_BUDGET_BYTES,
+	type JevAnswer,
+	type JevQuestion,
+} from "@tedix/workers-ai/jev";
 import { executeJevJudgment } from "../../../services/jev-judgment";
 import type { TediMessageAttachment } from "@tedix/api-contract/schemas/cognitive-runtime";
 import type { TediSessionMessage } from "@tedix/tedi-session/session-harness";
@@ -146,6 +150,83 @@ export function routeDecisionQuestions(
 	};
 }
 
+/**
+ * Progressively smaller views of the routing state. Clef rejects a request
+ * over its byte budget before dispatch, so a long pasted message or history
+ * would otherwise leave routine routing with no judgment at all.
+ */
+const ROUTE_STATE_LEVELS = [
+	{ history: 8, text: Infinity, list: Infinity },
+	{ history: 8, text: 4_000, list: 100 },
+	{ history: 6, text: 1_500, list: 50 },
+	{ history: 4, text: 500, list: 20 },
+	{ history: 2, text: 200, list: 10 },
+] as const;
+/** Room for the model name and the object wrapping state and questions. */
+const ROUTE_REQUEST_ENVELOPE_BYTES = 256;
+
+function clip(text: string, limit: number): string {
+	if (text.length <= limit) return text;
+	const head = Math.ceil(limit * 0.7);
+	const tail = limit - head;
+	return `${text.slice(0, head)} …[${text.length - limit} chars omitted]… ${tail ? text.slice(-tail) : ""}`;
+}
+
+const bytes = (value: unknown) =>
+	new TextEncoder().encode(JSON.stringify(value)).byteLength;
+
+/** The judge's state, trimmed until the whole request fits Clef's budget. */
+export function routeDecisionState(
+	content: string,
+	context: KernelContext,
+	questions: Record<string, JevQuestion>,
+	attachments?: readonly RouteDecisionAttachment[],
+): { input: string } {
+	const budget =
+		JEV_CONTEXT_BUDGET_BYTES - bytes(questions) - ROUTE_REQUEST_ENVELOPE_BYTES;
+	let state: { input: string } = { input: "" };
+	for (const [index, level] of ROUTE_STATE_LEVELS.entries()) {
+		const history = context.history.slice(-level.history);
+		const workflows = context.workflows.slice(0, level.list);
+		const referenced = context.referencedWorkItems?.slice(0, level.list);
+		state = {
+			input: JSON.stringify({
+				request: clip(content, level.text * 2),
+				history: history.map(({ role, content }) => ({
+					role,
+					content: clip(content, level.text),
+				})),
+				tedis: context.tedis.map(({ id, name, role, capability }) => ({
+					id,
+					name,
+					role,
+					apps: capability?.apps,
+				})),
+				apps: context.apps.slice(0, level.list * 2).map(({ slug }) => slug),
+				workflows,
+				...(referenced?.length
+					? {
+							referencedWorkItems: referenced.map(({ id, title, status }) => ({
+								id,
+								title: clip(title, level.text),
+								status,
+							})),
+						}
+					: {}),
+				...(attachments?.length ? { attachments } : {}),
+				...(index > 0
+					? {
+							trimmed:
+								"Older history, long text and long lists were shortened to fit; judge from what remains.",
+						}
+					: {}),
+			}),
+		};
+		if (bytes(state) <= budget) return state;
+	}
+	return state;
+}
+
 /** Require a complete distribution over exactly the live options; never trust confidence alone. */
 export function choiceProbability(
 	answer: JevAnswer | undefined,
@@ -285,6 +366,7 @@ export async function decideHomeRoute(input: {
 	// The provider's budget starts after governed admission, as in callJev.
 	// Admission remains awaited and separately bounded; it is never bypassed.
 	armTimeout(ROUTE_ADMISSION_TIMEOUT_MS, "admission");
+	const questions = routeDecisionQuestions(context);
 	const work = executeJevJudgment({
 		db: input.db,
 		env: input.env,
@@ -294,33 +376,13 @@ export async function decideHomeRoute(input: {
 		source: "kernel:route-decision",
 		billingSource: "kernel",
 		sessionType: "kernel",
-		state: {
-			input: JSON.stringify({
-				request: input.content,
-				history: context.history
-					.slice(-8)
-					.map(({ role, content }) => ({ role, content })),
-				tedis: context.tedis.map(({ id, name, role, capability }) => ({
-					id,
-					name,
-					role,
-					apps: capability?.apps,
-				})),
-				apps: context.apps.map(({ slug }) => slug),
-				workflows: context.workflows,
-				...(context.referencedWorkItems?.length
-					? {
-							referencedWorkItems: context.referencedWorkItems.map(
-								({ id, title, status }) => ({ id, title, status }),
-							),
-						}
-					: {}),
-				...(input.attachments?.length
-					? { attachments: input.attachments }
-					: {}),
-			}),
-		},
-		questions: routeDecisionQuestions(context),
+		state: routeDecisionState(
+			input.content,
+			context,
+			questions,
+			input.attachments,
+		),
+		questions,
 		timeoutMs: policy.timeoutMs,
 		holdUsagePersistence: input.hold,
 		signal,
