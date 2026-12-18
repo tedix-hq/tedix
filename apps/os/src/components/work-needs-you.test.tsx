@@ -1,8 +1,63 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { projectListQueryOptions } from "@/lib/query-options/projects";
 import { workHomeSearch } from "@/lib/work-home-search";
-import { WorkNeedsYou } from "./work-needs-you";
+import { useNeedsYouList, WorkNeedsYou } from "./work-needs-you";
+
+const getProject = vi.hoisted(() => vi.fn());
+const laterProjectId = "00000000-0000-4000-8000-000000000101";
+
+vi.mock("@/lib/api", async (original) => {
+	const actual = await original<typeof import("@/lib/api")>();
+	return {
+		...actual,
+		osApi: new Proxy(actual.osApi, {
+			get: (target, key) =>
+				key === "projects"
+					? { get: getProject, list: actual.osApi.projects.list }
+					: Reflect.get(target, key),
+		}),
+	};
+});
+
+vi.mock("@/lib/use-deck-count", () => ({
+	useDeckCount: () => ({
+		requests: [
+			{
+				request: {
+					id: "project-question",
+					kind: "question",
+					subject: "Which date works?",
+					metadata: {},
+					projectId: laterProjectId,
+				},
+				askedBy: "Morgan",
+			},
+		],
+		work: [
+			{
+				proposal: { id: "project-start" },
+				workItem: {
+					title: "Plan the launch",
+					projectId: laterProjectId,
+				},
+			},
+		],
+		approvals: {},
+		factoryCount: 0,
+	}),
+}));
+
+vi.mock("@/lib/use-os-preferences", () => ({
+	useOsOperationalContext: () => ({ data: { authority: { role: "member" } } }),
+}));
+
+vi.mock("@/lib/use-work-apps", async (original) => ({
+	...(await original<typeof import("@/lib/use-work-apps")>()),
+	useWorkApps: () => ({ apps: [], pending: false }),
+}));
 
 vi.mock("./work-approvals", () => ({
 	WorkApprovalsPage: ({ view }: { view?: string }) => (
@@ -13,6 +68,71 @@ vi.mock("./work-approvals", () => ({
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
+
+it("shows the project name for Needs you rows outside the first 100 projects", async () => {
+	const project = {
+		id: laterProjectId,
+		name: "Project 101",
+		orgId: "test-org",
+		key: "P101",
+		status: "active" as const,
+		description: null,
+		leadTediId: null,
+		ownerUserId: null,
+		objectiveId: null,
+		targetDate: null,
+		metadata: null,
+		createdAt: "2026-12-01T00:00:00Z",
+		updatedAt: null,
+		archivedAt: null,
+		archivedFromStatus: null,
+	};
+	getProject.mockResolvedValue({ ...project, objective: null });
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+	});
+	client.setQueryData(projectListQueryOptions(100).queryKey, {
+		data: Array.from({ length: 100 }, (_, index) => ({
+			...project,
+			id: `project-${index + 1}`,
+			key: `P${index + 1}`,
+			name: `Project ${index + 1}`,
+		})),
+		pagination: { limit: 100, offset: 0, total: 101, hasMore: true },
+	});
+	function NeedsYou() {
+		const search = workHomeSearch({ tab: "needs-you" });
+		const list = useNeedsYouList(search);
+		return <WorkNeedsYou list={list} search={search} navigate={() => {}} />;
+	}
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<NeedsYou />
+				</QueryClientProvider>,
+			);
+		});
+		await vi.waitFor(() => {
+			const details = Array.from(
+				host.querySelectorAll("tbody tr"),
+				(row) => row.querySelector("td p")?.textContent,
+			);
+			expect(details).toEqual([project.name, project.name]);
+		});
+		expect(getProject).toHaveBeenCalledExactlyOnceWith(
+			{ id: project.id },
+			expect.anything(),
+		);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+	}
+});
 
 it("links the Work held by each question and sorts by the number of items", async () => {
 	const host = document.createElement("div");

@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { DecisionDeckConfigSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { deckInteractionKind } from "@tedix/api-contract/utils/deck-projection";
 import { lazy, type ReactNode, Suspense, useMemo, useState } from "react";
@@ -23,7 +23,7 @@ import {
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { ListEmpty, ListState } from "@/components/list-state";
-import { projectListQueryOptions } from "@/lib/query-options/projects";
+import { projectDetailQueryOptions } from "@/lib/query-options/projects";
 import { workMapQueryOptions } from "@/lib/query-options/work-operations";
 import {
 	workItemListQueryOptions,
@@ -139,13 +139,29 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 	});
 	const proposedRows = scoped ? scopedProposed.data?.data : proposed.data?.data;
 	const proposalsQuery = scoped ? scopedProposed : proposed;
-	const projects = useQuery(projectListQueryOptions(100));
-	const projectNames = useMemo(
-		() => new Map((projects.data?.data ?? []).map((row) => [row.id, row.name])),
-		[projects.data],
-	);
+	const projectIds = new Set<string>();
+	for (const row of queue.requests) {
+		const id = row.workItem?.projectId ?? row.request.projectId;
+		if (id) projectIds.add(id);
+	}
+	for (const row of queue.work) {
+		if (row.workItem.projectId) projectIds.add(row.workItem.projectId);
+	}
+	if (mayDecideProposed) {
+		for (const row of proposedRows ?? []) {
+			if (row.projectId) projectIds.add(row.projectId);
+		}
+	}
+	const projectNameEntries = useQueries({
+		queries: Array.from(projectIds, projectDetailQueryOptions),
+		combine: (results) =>
+			results.flatMap(({ data }) =>
+				data ? [[data.id, data.name] as const] : [],
+			),
+	});
 	const rows = useMemo(() => {
 		const list: NeedsYouRow[] = [];
+		const projectNames = new Map(projectNameEntries);
 		const members = new Set(group.data?.items.map((item) => item.id));
 		for (const row of queue.requests) {
 			const blockers = search.group
@@ -269,7 +285,7 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 		title,
 		scoped,
 		mayDecideProposed,
-		projectNames,
+		projectNameEntries,
 	]);
 	// Without a project the queue lists unfiled proposals; every queue counts.
 	const proposedTotal = scoped
