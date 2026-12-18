@@ -3,7 +3,7 @@ import type { BaseContext } from "../../rpc/orpc";
 import type { Subscription } from "./types";
 
 const mocks = vi.hoisted(() => ({ ingest: vi.fn(), update: vi.fn() }));
-vi.mock("./mcp-events", () => ({ ingestProviderEvent: mocks.ingest }));
+vi.mock("./event-ingest", () => ({ ingestProviderEvent: mocks.ingest }));
 vi.mock("@tedix/db/queries/provider-events", () => ({
 	updateProviderEventSubscription: mocks.update,
 }));

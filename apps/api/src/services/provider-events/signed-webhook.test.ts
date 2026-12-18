@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
 	update: vi.fn(),
 	decrypt: vi.fn(),
 }));
-vi.mock("./mcp-events", () => ({ ingestProviderEvent: mocks.ingest }));
+vi.mock("./event-ingest", () => ({ ingestProviderEvent: mocks.ingest }));
 vi.mock("@tedix/db/utils/secrets-encryption", () => ({
 	decryptSecret: mocks.decrypt,
 }));

@@ -179,13 +179,15 @@ vi.mock("../../rpc/routers/kernel/runtime-shared", () => ({
 }));
 import {
 	ingestProviderEvent,
-	pollMcpEvents,
-	receiveMcpEventWebhook,
-	resolveMcpEventsUpstream,
-	verifyStandardWebhook,
 	wrapUntrustedProviderEvent,
 	UNTRUSTED_PROVIDER_EVENT_NOTICE,
-} from "./mcp-events";
+} from "./event-ingest";
+import { pollMcpEvents } from "./mcp-events-poll";
+import { resolveMcpEventsUpstream } from "./mcp-events-upstream";
+import {
+	receiveMcpEventWebhook,
+	verifyStandardWebhook,
+} from "./mcp-events-webhook";
 import { dispatchProviderEventDeliveries } from "./deliveries";
 import { callbackTokenHash } from "./types";
 

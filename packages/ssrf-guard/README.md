@@ -22,7 +22,7 @@ It is imported directly by these non-test source files, grouped by package:
   `src/rpc/routers/work-items/delegated-closeout.ts`,
   `src/services/aeo-agent-readiness.ts`, `src/services/cms-generation.ts`,
   `src/services/connection-access-check.ts`,
-  `src/services/provider-events/mcp-events.ts`,
+  `src/services/provider-events/mcp-events-upstream.ts`,
   `src/workflows/content-ingestion-browser.ts`
 - **`apps/cms`** — `src/agent/public-route-verification.ts`
 - **`apps/cms-runtime`** — `src/tenant-egress-policy.ts`

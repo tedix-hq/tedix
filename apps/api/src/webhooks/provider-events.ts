@@ -67,7 +67,7 @@ export async function handleProviderEventWebhook(
 		}
 		if (body === null) return c.text("Payload too large", 413);
 		const { receiveMcpEventWebhook } =
-			await import("../services/provider-events/mcp-events");
+			await import("../services/provider-events/mcp-events-webhook");
 		const result = await receiveMcpEventWebhook(context, row, channel, {
 			headers: c.req.raw.headers,
 			body,

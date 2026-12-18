@@ -12,8 +12,10 @@ import {
 	CONVERSATION_TRIGGER_WINDOW_MS,
 	mcpEventSettings,
 } from "../services/provider-events/types";
+import { queueWakeOnceCheckIn } from "../services/provider-events/check-in";
 import { resolveProviderEventCredential } from "../services/provider-events/credentials";
 import { dispatchProviderEventDeliveries } from "../services/provider-events/deliveries";
+import { MCP_EVENTS_RENEW_BEFORE_MS } from "../services/provider-events/mcp-events-webhook";
 import { queueReconciliation } from "../services/provider-events/reconciliation";
 import {
 	recordSubscriptionFailure,
@@ -90,19 +92,15 @@ export async function maintainProviderEvents(
 				continue;
 			}
 			if (row.adapter === "mcp_events") {
-				const {
-					pollMcpEvents,
-					queueWakeOnceCheckIn,
-					MCP_EVENTS_POLL_INTERVAL_MS,
-					MCP_EVENTS_RENEW_BEFORE_MS,
-				} = await import("../services/provider-events/mcp-events");
 				let clearError = consecutiveTimeouts(row.lastError) !== null;
-				let nextPollMs = MCP_EVENTS_POLL_INTERVAL_MS;
+				let nextReconcileMs = RECONCILE_INTERVAL_MS;
 				if (row.deliveryMode === "poll") {
+					const { pollMcpEvents } =
+						await import("../services/provider-events/mcp-events-poll");
 					const result = await pollMcpEvents(internal, row, token, leaseUntil);
 					polled += result.queued;
 					if (!result.queued) await queueWakeOnceCheckIn(internal, row);
-					nextPollMs = result.nextPollMs;
+					nextReconcileMs = result.nextPollMs;
 					// Keep a wake-budget or skipped-events notice visible for this tick.
 					clearError = result.rate_limited === 0 && !result.truncated;
 				} else if (
@@ -120,13 +118,7 @@ export async function maintainProviderEvents(
 						status: "active",
 						...(clearError ? { lastError: null } : {}),
 						nextReconcileAt: new Date(
-							Math.min(
-								Date.now() +
-									(row.deliveryMode === "poll"
-										? nextPollMs
-										: RECONCILE_INTERVAL_MS),
-								followExpiresAt,
-							),
+							Math.min(Date.now() + nextReconcileMs, followExpiresAt),
 						).toISOString(),
 						leaseUntil: null,
 					},

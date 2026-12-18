@@ -9,16 +9,10 @@ const mocks = vi.hoisted(() => ({
 	queue: vi.fn(),
 	dispatch: vi.fn(),
 	failure: vi.fn(),
-	poll: vi.fn(),
 	pollNative: vi.fn(),
 }));
 vi.mock("../services/provider-events/native-poll", () => ({
 	pollNativeProviderEvents: mocks.pollNative,
-}));
-vi.mock("../services/provider-events/mcp-events", () => ({
-	pollMcpEvents: mocks.poll,
-	MCP_EVENTS_POLL_INTERVAL_MS: 60_000,
-	MCP_EVENTS_RENEW_BEFORE_MS: 900_000,
 }));
 vi.mock("../rpc/orpc", () => ({ createContext: () => ({ db: {} }) }));
 vi.mock("../rpc/routers/kernel/runtime-shared", () => ({

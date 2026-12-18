@@ -15,7 +15,7 @@ import type { z } from "zod";
 import { createError, ErrorCodes, type BaseContext } from "../../rpc/orpc";
 import { adapterFor } from "./adapters";
 import { resolveProviderEventCredential } from "./credentials";
-import { generateWebhookSecret } from "./mcp-events";
+import { generateWebhookSecret } from "./mcp-events-webhook";
 import { queueReconciliation, usesEventPayload } from "./reconciliation";
 import { recordSubscriptionFailure } from "./subscription-failures";
 import { loadSubscription, statusProjection } from "./subscription-status";
@@ -128,7 +128,8 @@ export async function registerSubscription(
 		} else {
 			await adapterFor(context, row).validateResource(token, row);
 			if (row.adapter === "mcp_events" && row.deliveryMode === "poll") {
-				const { initializeMcpEventsPollCursor } = await import("./mcp-events");
+				const { initializeMcpEventsPollCursor } =
+					await import("./mcp-events-poll");
 				const position = await initializeMcpEventsPollCursor(
 					context,
 					row,

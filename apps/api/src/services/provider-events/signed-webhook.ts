@@ -6,7 +6,7 @@ import { z } from "zod";
 import type { BaseContext } from "../../rpc/orpc";
 import type { ProviderEventChannelRow } from "@tedix/db/schema/provider-events";
 import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
-import { ingestProviderEvent } from "./mcp-events";
+import { ingestProviderEvent } from "./event-ingest";
 import {
 	callbackTokenHash,
 	constantEqual,

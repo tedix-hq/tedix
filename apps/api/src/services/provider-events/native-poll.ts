@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { updateProviderEventSubscription } from "@tedix/db/queries/provider-events";
 import type { BaseContext } from "../../rpc/orpc";
-import { ingestProviderEvent } from "./mcp-events";
+import { ingestProviderEvent } from "./event-ingest";
 import {
 	requireProviderResponse,
 	slackHistoryFailure,
