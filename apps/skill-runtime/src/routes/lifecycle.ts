@@ -11,15 +11,17 @@ import {
 import { logRunEvent } from "../observability";
 import { workflowEngineErrorText } from "../workflow-engine-error";
 import { mapWorkflowEngineStatus } from "../workflow-engine-status";
+import { hasWorkflowExecutionEpochStarted } from "../workflow-execution-epoch";
 import {
 	abortAmbiguousWorkflowRestart,
+	retireUnstartedWorkflowRestart,
+} from "../workflow-restart";
+import {
 	bindWorkflowRestartExecutionEpoch,
 	claimWorkflowRestart,
 	finalizeWorkflowRestart,
-	hasWorkflowExecutionEpochStarted,
-	retireUnstartedWorkflowRestart,
 	WorkflowRestartConflictError,
-} from "../workflow-restart";
+} from "../workflow-restart-receipt";
 import {
 	ensureWorkflowRestartSubmissionAttempt,
 	settleAbortedWorkflowRestartSubmission,

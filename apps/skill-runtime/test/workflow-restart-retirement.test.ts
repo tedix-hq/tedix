@@ -10,12 +10,10 @@ import {
 import { Hono } from "hono";
 import { registerLifecycleRoutes } from "../src/routes/lifecycle";
 import type { AppEnv } from "../src/control-requests";
+import { recordWorkflowExecutionEpochStarted } from "../src/workflow-execution-epoch";
 import { encodeWorkflowArtifactPathSegment } from "../src/workflow-path";
-import {
-	claimWorkflowRestart,
-	recordWorkflowExecutionEpochStarted,
-	retireUnstartedWorkflowRestart,
-} from "../src/workflow-restart";
+import { retireUnstartedWorkflowRestart } from "../src/workflow-restart";
+import { claimWorkflowRestart } from "../src/workflow-restart-receipt";
 
 function fixture() {
 	const sqlite = new DatabaseSync(":memory:");

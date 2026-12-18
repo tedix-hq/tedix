@@ -70,7 +70,7 @@ import {
 	fingerprintWorkflowOutput,
 	recordWorkflowExecutionEpochOutcome,
 	recordWorkflowExecutionEpochStarted,
-} from "./workflow-restart";
+} from "./workflow-execution-epoch";
 import { assertWorkflowExecutionEpochRuntimePin } from "./workflow-runtime-pin";
 import {
 	buildOutboundProxyConfigVersion,

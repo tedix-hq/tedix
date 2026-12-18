@@ -59,18 +59,22 @@ import {
 	finalizeWorkflowApprovalDecision,
 } from "../src/workflow-approval";
 import {
-	abortAmbiguousWorkflowRestart,
-	bindWorkflowRestartExecutionEpoch,
-	claimWorkflowRestart,
-	finalizeWorkflowRestart,
 	getWorkflowExecutionEpochOutcome,
 	hasWorkflowExecutionEpochStarted,
 	recordWorkflowExecutionEpochOutcome,
 	recordWorkflowExecutionEpochStarted,
-	resolveAcceptedWorkflowRestart,
+} from "../src/workflow-execution-epoch";
+import { encodeWorkflowArtifactPathSegment } from "../src/workflow-path";
+import {
+	abortAmbiguousWorkflowRestart,
 	retireUnstartedWorkflowRestart,
 } from "../src/workflow-restart";
-import { encodeWorkflowArtifactPathSegment } from "../src/workflow-path";
+import {
+	bindWorkflowRestartExecutionEpoch,
+	claimWorkflowRestart,
+	finalizeWorkflowRestart,
+	resolveAcceptedWorkflowRestart,
+} from "../src/workflow-restart-receipt";
 
 let workflowFactory: (input: {
 	env: unknown;

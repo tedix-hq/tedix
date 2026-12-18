@@ -55,22 +55,26 @@ import {
 } from "../src/workflow-approval";
 import { fullyRefusedWorkflowStep } from "../src/workflow-call-outcome";
 import {
+	hasWorkflowExecutionEpochStarted,
+	recordWorkflowExecutionEpochOutcome,
+	recordWorkflowExecutionEpochStarted,
+} from "../src/workflow-execution-epoch";
+import {
 	buildWorkflowMcpCallIdentity,
 	isWorkflowMcpCallContext,
 } from "../src/workflow-identity";
 import { encodeWorkflowArtifactPathSegment } from "../src/workflow-path";
 import {
 	abortAmbiguousWorkflowRestart,
+	workflowRestartBarrierState,
+} from "../src/workflow-restart";
+import {
 	bindWorkflowRestartExecutionEpoch,
 	claimWorkflowRestart,
 	finalizeWorkflowRestart,
-	hasWorkflowExecutionEpochStarted,
-	recordWorkflowExecutionEpochOutcome,
-	recordWorkflowExecutionEpochStarted,
 	resolveAcceptedWorkflowRestart,
 	WorkflowRestartConflictError,
-	workflowRestartBarrierState,
-} from "../src/workflow-restart";
+} from "../src/workflow-restart-receipt";
 import { assertWorkflowExecutionEpochRuntimePin } from "../src/workflow-runtime-pin";
 import {
 	buildOutboundProxyConfigVersion,

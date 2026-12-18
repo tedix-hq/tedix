@@ -9,8 +9,8 @@ import {
 import {
 	fingerprintRawEmptyWorkflowError,
 	fingerprintWorkflowError,
-	workflowRestartBarrierState,
-} from "../src/workflow-restart";
+} from "../src/workflow-execution-epoch";
+import { workflowRestartBarrierState } from "../src/workflow-restart";
 
 // A Cloudflare Workflow instance exposes only `{ name, message }` for a failed
 // instance, so the thrown TYPE is the only signal separating a deliberate

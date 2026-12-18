@@ -21,7 +21,7 @@ import {
 	workflowEngineErrorText,
 } from "./workflow-engine-error";
 import { mapWorkflowEngineStatus } from "./workflow-engine-status";
-import { hasWorkflowExecutionEpochStarted } from "./workflow-restart";
+import { hasWorkflowExecutionEpochStarted } from "./workflow-execution-epoch";
 import { isWorkflowRetirementError } from "./workflow-retirement";
 import {
 	ensureWorkflowSubmissionStarted,

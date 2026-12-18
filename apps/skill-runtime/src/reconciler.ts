@@ -46,9 +46,9 @@ import {
 	fingerprintWorkflowOutput,
 	getWorkflowExecutionEpochOutcome,
 	hasWorkflowExecutionEpochStarted,
-	resolveAcceptedWorkflowRestart,
-	workflowRestartBarrierState,
-} from "./workflow-restart";
+} from "./workflow-execution-epoch";
+import { workflowRestartBarrierState } from "./workflow-restart";
+import { resolveAcceptedWorkflowRestart } from "./workflow-restart-receipt";
 import {
 	ensureWorkflowRestartSubmissionAttempt,
 	ensureWorkflowSubmissionStarted,
