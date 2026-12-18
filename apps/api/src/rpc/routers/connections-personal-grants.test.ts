@@ -302,7 +302,7 @@ describe("credential selection identity", () => {
 			return requests;
 		};
 
-		it("uses an owned account directly but requires a grant for an owner-host agent", async () => {
+		it("uses an owned account directly for the owner and an attributed owner-host session, while requiring a grant for external agents", async () => {
 			const f = fixture();
 			f.context.tediId = undefined;
 			f.context.serviceBindingPrincipal = "mcp-edge";
@@ -322,6 +322,17 @@ describe("credential selection identity", () => {
 				connectionInstanceId: instanceId,
 			});
 			f.context.ownerHostSessionId = "owner-host-session";
+			await expect(
+				resolveCredentialChain(f.context, args),
+			).resolves.toMatchObject({
+				selectedCredential: {
+					scope: "user",
+					userId: "owner-sub",
+					connectionInstanceId: instanceId,
+				},
+			});
+			f.context.ownerHostSessionId = undefined;
+			f.context.externalAgentPrincipalId = "external-agent-1";
 			await expect(
 				resolveCredentialChain(f.context, args),
 			).rejects.toMatchObject({
@@ -571,7 +582,9 @@ it("rolls back the approval if persisting the personal grant fails", async () =>
 	f.sqlite.exec(
 		"CREATE TEMP TRIGGER reject_grant BEFORE UPDATE OF metadata ON users BEGIN SELECT RAISE(ABORT,'storage failure'); END",
 	);
-	await expect(f.respond()).rejects.toThrow("storage failure");
+	await expect(f.respond()).rejects.toThrow(
+		"Could not save interaction response",
+	);
 	expect(await f.read()).toEqual(denied);
 	expect(f.cards()[0]!.status).toBe("open");
 	expect(

@@ -6,6 +6,9 @@ import {
 	resolveCodeModeOwnerHostSession,
 	verifyOwnerHostSession,
 } from "./owner-host-session";
+import { credentialDelegationHeaders } from "./credential-identity";
+import type { ToolExecutionContext } from "./handler";
+import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 
 const SESSION = "00000000-0000-4000-8000-000000000020";
 const ORG = "00000000-0000-4000-8000-000000000001";
@@ -122,4 +125,33 @@ describe("Code Mode agentSessionId", () => {
 		expect(api.requests).toHaveLength(1);
 		expect(api.requests[0]?.signal.aborted).toBe(true);
 	}, 7_000);
+
+	it("marks an attributed owner-host OAuth call as personal-owner without promoting external agents", () => {
+		const baseCtx = {
+			appId: "app-1",
+			toolId: "search_threads",
+			config: { transport: "mcp" },
+		} as unknown as ToolExecutionContext<ToolConfig>;
+		expect(
+			credentialDelegationHeaders({
+				...baseCtx,
+				callerIdentity: { ...HUMAN, ownerHostSessionId: SESSION },
+			}),
+		).toMatchObject({
+			"X-Tedix-End-User-Id": "descope-owner",
+			"X-Tedix-Caller-Type": "mcp-edge-personal-owner",
+		});
+		expect(
+			credentialDelegationHeaders({
+				...baseCtx,
+				callerIdentity: {
+					authType: "external_agent",
+					userId: "descope-owner",
+					externalAgentPrincipalId: "principal-1",
+					externalAgentSessionId: "session-1",
+					externalAgentClientRecordId: "client-1",
+				},
+			})["X-Tedix-Caller-Type"],
+		).toBe("mcp-edge-external-agent");
+	});
 });

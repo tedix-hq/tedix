@@ -82,7 +82,6 @@ export function credentialDelegationHeaders(
 			(caller?.authType === "oauth" || caller?.authType === "user") &&
 			!caller.tediId &&
 			!caller.externalAgentPrincipalId &&
-			!caller.ownerHostSessionId &&
 			!caller.skillRunId &&
 			!requestRunId
 		)

@@ -140,7 +140,7 @@ export function ConnectionConsumerGrantsEditor({
 				<p className="m-0 text-kumo-subtle type-tedix-label">
 					{mode === "all"
 						? "You always have access. Turn this off to choose which tedis and skill revisions can use the account."
-						: "You can always use this account yourself; other members and connected agents cannot. A skill keeps access only to the exact revision selected here. If nothing is selected, no tedi, skill or agent can use it."}
+						: "You can always use this account yourself, including from your signed-in chat and coding plugins; other members, tedis and enrolled agents cannot. A skill keeps access only to the exact revision selected here. If nothing is selected, no tedi, skill or enrolled agent can use it."}
 				</p>
 			) : (
 				<p className="m-0 text-kumo-subtle type-tedix-label">

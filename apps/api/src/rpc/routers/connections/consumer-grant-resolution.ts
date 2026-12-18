@@ -29,12 +29,12 @@ export async function enforceConnectionConsumerGrants(
 	},
 	ownerConsent?: "verified-owner-consent",
 ) {
-	// The owner's direct use does not make an agent a permitted consumer.
+	// The owner's direct use (including through their own verified owner-host
+	// plugin session) does not make an agent a permitted consumer.
 	if (
 		input.personalUserId &&
 		!context.tediId &&
 		!context.externalAgentPrincipalId &&
-		!context.ownerHostSessionId &&
 		((context.authType === "user" &&
 			(context.descopeUserId ?? context.user?.sub) === input.personalUserId) ||
 			(context.authType === "service-binding" &&

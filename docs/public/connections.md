@@ -52,7 +52,8 @@ Open the account row and find **Access → Who can use this account**.
 - On a personal account, **Tedis, skills and connected agents working for
   you** allows those tools to use your account on your behalf. Turn it off
   to pick specific tedis and skill revisions. You can still use the
-  account yourself, but connected agents cannot use it in this mode.
+  account yourself (including from your signed-in chat and coding apps),
+  while tedis and enrolled agents cannot use it in this mode.
 - On an organization account, **Everyone in the organization** allows use
   under the organization's access rules. An admin can turn it off and
   pick specific tedis and skill revisions. Connected agents cannot use
