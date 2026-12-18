@@ -6,7 +6,7 @@ import {
 } from "@tedix/api-contract/schemas/work-readiness";
 import type { WorkContext } from "./work";
 import { type BoardError, mutationCallable } from "./work-identity";
-import { resolveWorkItemId } from "./work-list-queries";
+import { resolveWorkItemId } from "./work-item-id";
 import { boardCall } from "./work-native";
 import { fail, ok } from "./work-output";
 

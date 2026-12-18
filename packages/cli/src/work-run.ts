@@ -7,7 +7,7 @@ import { workStart } from "./work-run-control";
 import { workComplete, workSettle } from "./work-settlement";
 import { boardCall } from "./work-native";
 import { nativeCommands } from "./work-native-catalog";
-import { resolveWorkItemId } from "./work-list-queries";
+import { resolveWorkItemId } from "./work-item-id";
 import { fail } from "./work-output";
 import type { WorkContext } from "./work";
 

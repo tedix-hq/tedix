@@ -2,7 +2,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { parseObjectArgument } from "./option-values";
 import type { WorkContext } from "./work";
 import { mutationCallable } from "./work-identity";
-import { projectArg } from "./work-list-queries";
+import { projectArg } from "./work-list-filters";
 import { boardCall } from "./work-native";
 import { itemsFromList } from "./work-list-rows";
 import { fail, ok } from "./work-output";

@@ -2,7 +2,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { WorkContext } from "./work";
 import { isUuid } from "./work-identity";
 import { getWorkItem } from "./work-item-read";
-import { projectArg } from "./work-list-queries";
+import { projectArg } from "./work-list-filters";
 
 /** The owning read enforces organization access; a child stays in its parent's project. */
 export async function workParentArgs(

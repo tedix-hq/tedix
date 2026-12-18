@@ -1,7 +1,7 @@
 import { green, yellow } from "./format-colors";
 import { postComment } from "./work-collaboration";
 import { oauthHarnessGuard, resolveAgentSession } from "./work-identity";
-import { resolveWorkItemId } from "./work-list-queries";
+import { resolveWorkItemId } from "./work-item-id";
 import { boardCall } from "./work-native";
 import { fail, ok } from "./work-output";
 import type { WorkContext } from "./work";

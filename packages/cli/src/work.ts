@@ -43,7 +43,8 @@ import {
 	workContext,
 } from "./work-queries";
 import { workHealth, workPortfolio } from "./work-portfolio";
-import { workFind, workList, WorkPrefixLookupError } from "./work-list-queries";
+import { WorkPrefixLookupError } from "./work-item-id";
+import { workFind, workList } from "./work-list-queries";
 import { fail, type WorkOutputContext } from "./work-output";
 import {
 	workEvidence,

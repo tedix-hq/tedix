@@ -8,14 +8,12 @@ import { WorkListReadinessCountsSchema } from "@tedix/api-contract/schemas/work-
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { dim } from "./format-colors";
 import type { WorkContext } from "./work";
+import { listWorkItems } from "./work-board-pages";
 import { relativeTimeToIso } from "./work-date";
+import { resolveWorkItemId } from "./work-item-id";
 import { getWorkItem, renderWorkItemReadError } from "./work-item-read";
 import { listLedgerPage } from "./work-ledger-queries";
-import {
-	listWorkItems,
-	projectArg,
-	resolveWorkItemId,
-} from "./work-list-queries";
+import { projectArg } from "./work-list-filters";
 import { boardCall } from "./work-native";
 import { contextBriefJson, renderContextBrief } from "./work-context-render";
 import { itemsFromList } from "./work-list-rows";

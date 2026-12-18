@@ -16,7 +16,7 @@ import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import { cyan, dim, green } from "./format-colors";
 import type { WorkContext } from "./work";
 import { boardCall } from "./work-native";
-import { resolveWorkItemId } from "./work-list-queries";
+import { resolveWorkItemId } from "./work-item-id";
 import { fail, ok } from "./work-output";
 
 const MAX_CHANGES = 500;

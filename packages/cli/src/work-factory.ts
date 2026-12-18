@@ -8,7 +8,7 @@ import {
 } from "./work-factory-verbs";
 import { mutationCallable } from "./work-identity";
 import { quoteArgument } from "./work-ledger-queries";
-import { resolveWorkItemId } from "./work-list-queries";
+import { resolveWorkItemId } from "./work-item-id";
 import { boardCall } from "./work-native";
 import { fail, ok } from "./work-output";
 import { renderWorkItemReadError } from "./work-item-read";

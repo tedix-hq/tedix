@@ -2,7 +2,7 @@ import { green } from "./format-colors";
 import { mutationCallable, ownerActionHint } from "./work-identity";
 import { boardCall } from "./work-native";
 import { fail, ok } from "./work-output";
-import { resolveWorkItemId } from "./work-list-queries";
+import { resolveWorkItemId } from "./work-item-id";
 import type { WorkContext } from "./work";
 
 export async function workDecideReview(

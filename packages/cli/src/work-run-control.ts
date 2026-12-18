@@ -21,7 +21,7 @@ import {
 } from "./lease-renewer";
 import { boardCall } from "./work-native";
 import { fail, ok } from "./work-output";
-import { resolveWorkItemId } from "./work-list-queries";
+import { resolveWorkItemId } from "./work-item-id";
 import { parseObjectArgument } from "./option-values";
 import type { WorkContext } from "./work";
 

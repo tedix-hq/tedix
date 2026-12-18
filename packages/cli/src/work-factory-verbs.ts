@@ -2,7 +2,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { WorkContext } from "./work";
 import { withSession } from "./work-identity";
 import { parseLedgerCursor } from "./work-ledger-queries";
-import { projectArg, workLimit } from "./work-list-queries";
+import { projectArg, workLimit } from "./work-list-filters";
 
 export interface StructuredFactoryVerb {
 	tool: string;

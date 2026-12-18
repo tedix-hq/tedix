@@ -9,7 +9,7 @@ import {
 	assertUnambiguousSession,
 	withSession,
 } from "./work-identity";
-import { resolveWorkItemId } from "./work-list-queries";
+import { resolveWorkItemId } from "./work-item-id";
 import { boardCall } from "./work-native";
 import { itemsFromList } from "./work-list-rows";
 import { fail, ok } from "./work-output";

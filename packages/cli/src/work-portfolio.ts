@@ -4,7 +4,8 @@ import { WorkGraphHealthReportSchema } from "@tedix/api-contract/schemas/work-gr
 import * as z from "zod";
 import { stripControlChars } from "./terminal";
 import type { WorkContext } from "./work";
-import { LIST_PAGE_SIZE, listBoardPage, projectArg } from "./work-list-queries";
+import { LIST_PAGE_SIZE, listBoardPage } from "./work-board-pages";
+import { projectArg } from "./work-list-filters";
 import { boardCall } from "./work-native";
 import { fail, ok } from "./work-output";
 

@@ -6,7 +6,7 @@ import { WorkItemRiskLevelSchema } from "@tedix/api-contract/schemas/work-item-f
 import { readFileSync } from "node:fs";
 import { green } from "./format-colors";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { parseWorkDate } from "./work-date";
+import { expiresToIso, parseWorkDate } from "./work-date";
 import {
 	mutationCallable,
 	ownerActionHint,
@@ -18,8 +18,7 @@ import {
 } from "./work-identity";
 import { boardCall } from "./work-native";
 import { fail, ok } from "./work-output";
-import { expiresToIso } from "./work-date";
-import { resolveWorkItemId } from "./work-list-queries";
+import { resolveWorkItemId } from "./work-item-id";
 import type { WorkContext } from "./work";
 
 export async function workParent(

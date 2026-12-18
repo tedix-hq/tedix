@@ -17,7 +17,8 @@ import {
 	buildAcceptanceContract,
 	resolveSettlementCommits,
 } from "./work-settlement";
-import { listWorkItems, resolveWorkItemId } from "./work-list-queries";
+import { listWorkItems } from "./work-board-pages";
+import { resolveWorkItemId } from "./work-item-id";
 import { boardCall } from "./work-native";
 import { assertCreateSelectors, workParentArgs } from "./work-create-args";
 import { expiresToIso } from "./work-date";

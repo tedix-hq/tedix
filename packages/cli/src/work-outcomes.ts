@@ -2,7 +2,7 @@ import { GetAttemptOutcomeSummaryResultSchema } from "@tedix/api-contract/schema
 import { WorkItemKindSchema } from "@tedix/api-contract/schemas/work-item-fields";
 import { stripControlChars } from "./terminal";
 import type { WorkContext } from "./work";
-import { projectArg } from "./work-list-queries";
+import { projectArg } from "./work-list-filters";
 import { boardCall } from "./work-native";
 import { relativeTimeToIso } from "./work-date";
 import { fail, ok } from "./work-output";

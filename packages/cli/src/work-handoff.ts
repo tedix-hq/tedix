@@ -5,7 +5,7 @@ import { isWorkHandoffHost, workHandoffHosts } from "./agent-traits";
 import { readDelegations, recordDelegation } from "./delegation-ledger";
 import { recordLocalSession } from "./hooks/decision-capture-state";
 import { UUID_RE } from "./work-identity";
-import { resolveWorkItemId } from "./work-list-queries";
+import { resolveWorkItemId } from "./work-item-id";
 import { boardCall } from "./work-native";
 import { getWorkItem } from "./work-item-read";
 import { truncate } from "./work-format";
