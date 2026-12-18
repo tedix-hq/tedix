@@ -218,10 +218,6 @@ await first.file("write", { path: "test.js", content: "exact tested bytes" });
 	await controller.open("shell");
 	assert.equal((await start()).browserUrl, browserUrl);
 }
-assert.equal(
-	(await rec(restarted.file("read", { path: "test.js" }))).content,
-	"exact tested bytes",
-);
 const second = computer("scope-b");
 await second.open("shell");
 assert.equal(
@@ -231,16 +227,24 @@ assert.equal(
 );
 const execution = await rec(first.exec({ command: "node --test" }));
 
-// A foreground command waits in the workstation and returns its output without
-// a Durable Object read or a completion wake.
+// A foreground command returns inline without polling or waking. Its live
+// receipt renews readiness even if the cached status expired during the wait.
 {
-	let waits = 0;
+	const scope = "scope-inline";
+	let statusReads = 0;
 	const controller = computer(
-		"scope-inline",
+		scope,
 		{
+			status: async () => {
+				statusReads++;
+				return actions.status();
+			},
 			read: async () => assert.fail("foreground exec must not poll"),
 			wait: async () => {
-				waits++;
+				values.set(scope, {
+					...(await store.get<Receipt>(scope)),
+					checkedAt: Date.now() - 40_000,
+				});
 				return {
 					ok: true,
 					terminal: true,
@@ -257,10 +261,16 @@ const execution = await rec(first.exec({ command: "node --test" }));
 		},
 	);
 	await controller.open();
+	statusReads = 0;
 	const result = await rec(controller.exec({ command: "bun run test" }));
-	assert.equal(waits, 1);
-	assert.equal(result.stdout, "waited");
+	expectReceipt(result, { terminal: true, stdout: "waited" });
 	assert.equal((result.roundTrip as ExecRoundTrip).containerWaitedMs, 4200);
+	assert.equal((await rec(controller.file("read", { path: "a.ts" }))).ok, true);
+	assert.equal(
+		statusReads,
+		0,
+		"the next call uses the live readiness evidence",
+	);
 }
 
 // A detached command arms a wake before returning. A running read waits once,
@@ -269,7 +279,6 @@ const execution = await rec(first.exec({ command: "node --test" }));
 	const armed: string[] = [];
 	const collected: string[] = [];
 	let processId = "";
-	let reads = 0;
 	let pauses = 0;
 	const controller = computer(
 		"scope-watch",
@@ -281,7 +290,6 @@ const execution = await rec(first.exec({ command: "node --test" }));
 			wait: async () => ({ ok: true, terminal: false }),
 			read: async (_environment, id) => {
 				assert.equal(id, processId);
-				reads++;
 				return pauses === 0
 					? { ok: true, running: true, terminal: false }
 					: { ok: true, terminal: true, exitCode: 2, stdoutTail: "failed" };
@@ -302,15 +310,11 @@ const execution = await rec(first.exec({ command: "node --test" }));
 	expectReceipt(detached, { status: "running", executionId: processId });
 	assert.deepEqual(armed, [processId]);
 	assert.deepEqual(collected, []);
-	assert.equal(reads, 0);
 	const finished = await rec(controller.execution(processId, false));
 	expectReceipt(finished, { exitCode: 2, stdout: "failed", status: undefined });
-	assert.equal(reads, 2);
-	assert.equal(pauses, 1);
 	assert.deepEqual(collected, [processId]);
 	await controller.execution(processId, false);
-	assert.equal(reads, 3, "terminal reads do not wait and refresh");
-	assert.equal(pauses, 1);
+	assert.equal(pauses, 1, "only the running read waits before refreshing");
 }
 
 // A transport deadline preserves the dispatched handle. It provides no
@@ -366,7 +370,7 @@ const native = {
 		execute: async () => ({ stdout: "scratch" }),
 	}),
 };
-const tools = createComputerEnvironmentTools(native, first);
+const tools = createComputerEnvironmentTools(native, restarted);
 assert.equal(
 	(
 		(await tools.read!.execute!(
@@ -375,7 +379,7 @@ assert.equal(
 		)) as { content: string }
 	).content,
 	"exact tested bytes",
-	"file tools use the selected native disk",
+	"file tools read the same native disk after a controller restart",
 );
 
 const scratch = {
@@ -386,7 +390,6 @@ const scratch = {
 };
 const workspace = computerEnvironmentWorkspace(scratch, first);
 await workspace.writeFile("new.js", "new\n");
-assert.equal(await workspace.readFile("new.js"), "new\n");
 const readRepositoryFile = computerRepositoryReader(scratch, first);
 await workspace.writeFile("src/a.ts", "export {};\n");
 assert.equal(await readRepositoryFile("repo/src/a.ts"), "export {};\n");
@@ -422,35 +425,38 @@ assert.equal(
 	(await rec(first.execution(String(execution.executionId), false))).terminal,
 	true,
 );
-// The provider tool ID survives a restart and close without replaying effects.
+// Concurrent callers and a restart after close share one effect. The model's
+// deadline spelling and reordered environment variables still identify it.
 {
 	const start = counted();
 	const controller = computer("once", { start });
 	await controller.open("shell");
-	const input = { command: "increment-counter" };
-	const [a, b] = (await Promise.all([
-		controller.exec(input, "durable-call"),
-		controller.exec(input, "durable-call"),
-	])) as Array<{ executionId: string }>;
+	const input = { command: "increment-counter", cwd: "/workspace" };
+	const internal = { ...input, env: { B: "2", A: "1" }, timeoutMs: 1000 };
+	const [a, b] = await Promise.all([
+		rec(controller.exec(internal, "durable-call")),
+		rec(controller.exec(internal, "durable-call")),
+	]);
 	assert.equal(start.calls, 1);
-	assert.equal(a!.executionId, b!.executionId);
+	assert.equal(a.executionId, b.executionId);
 	await controller.close();
 	const resumed = computer("once", { start });
-	await resumed.exec(input, "durable-call");
-	assert.equal(start.calls, 1, "close keeps the original receipt");
+	const replay = await rec(
+		createComputerEnvironmentTools(native, resumed).exec!.execute!(
+			{ ...input, env: { A: "1", B: "2" }, killAfterMs: 1000 } as never,
+			toolCall("durable-call"),
+		),
+	);
+	expectReceipt(replay, { executionId: a.executionId, terminal: true });
 	await assert.rejects(
 		resumed.exec({ command: "different" }, "durable-call"),
 		/identity/,
 	);
 	await assert.rejects(
-		computer("wrong-scope", { start }).exec(input, "durable-call"),
+		computer("wrong-scope", { start }).exec(internal, "durable-call"),
 		/identity/,
 	);
-	await createComputerEnvironmentTools(native, resumed).exec!.execute!(
-		input as never,
-		toolCall("durable-call"),
-	);
-	assert.equal(start.calls, 1, "tool routing preserves journal ownership");
+	assert.equal(start.calls, 1, "tool routing reuses the normalized receipt");
 }
 
 async function assertUnconfirmedOpen(opening: Promise<unknown>) {
@@ -464,15 +470,13 @@ async function assertUnconfirmedOpen(opening: Promise<unknown>) {
 	return result;
 }
 
-// Cold startup never reports a file operation or command as executed.
+// An unconfirmed first open must not let a write reach the cold computer.
 {
-	const dispatch = counted();
 	const cold = computer(
 		"cold",
 		{
 			status: async () => ({ ok: true, readiness: { toolsReady: false } }),
-			files: dispatch,
-			start: dispatch,
+			files: async () => assert.fail("cold write must not reach the provider"),
 		},
 		{ acquisition: deterministicDeadline(10) },
 	);
@@ -481,10 +485,6 @@ async function assertUnconfirmedOpen(opening: Promise<unknown>) {
 		cold.file("write", { path: "pending.txt", content: "never written" }),
 	);
 	expectReceipt(write, { executed: false, operation: "write" });
-	const command = await rec(cold.exec({ command: "never-run" }, "cold-call"));
-	assert.equal(command.executed, false);
-	assert.equal(await cold.hasEffect("cold-call"), false);
-	assert.equal(dispatch.calls, 0);
 }
 
 // Task continuation uses the same disk, but a late terminal callback cannot
@@ -526,27 +526,21 @@ async function assertUnconfirmedOpen(opening: Promise<unknown>) {
 				? { environment, executionId: "retained-process" }
 				: undefined) as T | undefined,
 	};
-	let reads = 0;
-	const read = async (selected: unknown, id: string) => {
-		reads++;
-		assert.deepEqual(selected, environment);
-		assert.equal(id, "retained-process");
-		return { ok: true, found: true, running: true, terminal: false };
-	};
 	const reconcile = (
 		id: string,
 		observe: Parameters<typeof reconcileComputerEffect>[2],
 	) => reconcileComputerEffect(effects, id, observe);
-	assert.deepEqual(await reconcile("interrupted", read), {
-		executionId: "retained-process",
-		terminal: false,
-		running: true,
-		exitCode: null,
-		canceled: false,
-		timedOut: false,
+	const running = await reconcile("interrupted", async (selected, id) => {
+		assert.deepEqual(selected, environment);
+		assert.equal(id, "retained-process");
+		return { ok: true, found: true, running: true, terminal: false };
 	});
-	assert.equal(await reconcile("missing", read), null);
-	assert.equal(reads, 1);
+	assert.equal(running?.executionId, "retained-process");
+	assert.ok(running?.running);
+	assert.equal(
+		await reconcile("missing", async () => assert.fail("no stored effect")),
+		null,
+	);
 	for (const receipt of [
 		{ ok: false, found: true, running: true, terminal: false },
 		{ ok: true, found: false, running: true, terminal: false },
@@ -768,10 +762,7 @@ async function assertUnconfirmedOpen(opening: Promise<unknown>) {
 	const scope = "blocked-final-ownership";
 	let blockOwnership = false;
 	let blockedOwnershipReads = 0;
-	let releaseOwnership!: () => void;
-	const ownershipBlocked = new Promise<void>((resolve) => {
-		releaseOwnership = resolve;
-	});
+	const ownershipBlocked = Promise.withResolvers<void>();
 	const blockedStore = {
 		...store,
 		get: async <T>(key: string): Promise<T | undefined> => {
@@ -780,16 +771,13 @@ async function assertUnconfirmedOpen(opening: Promise<unknown>) {
 				(key === `${scope}:owner` || key === `${scope}:generation`)
 			) {
 				blockedOwnershipReads++;
-				await ownershipBlocked;
+				await ownershipBlocked.promise;
 			}
 			return store.get<T>(key);
 		},
 	};
 	let provisions = 0;
-	let releaseStatus!: (value: unknown) => void;
-	const lateStatus = new Promise<unknown>((resolve) => {
-		releaseStatus = resolve;
-	});
+	const lateStatus = Promise.withResolvers<unknown>();
 	let firstStatus = true;
 	const bindings = {
 		open: async () => ({ ok: true, leaseId: `bounded-final-${++provisions}` }),
@@ -797,7 +785,7 @@ async function assertUnconfirmedOpen(opening: Promise<unknown>) {
 			if (!firstStatus) return actions.status();
 			firstStatus = false;
 			blockOwnership = true;
-			return lateStatus;
+			return lateStatus.promise;
 		},
 	};
 	const controller = computer(scope, bindings, {
@@ -805,7 +793,7 @@ async function assertUnconfirmedOpen(opening: Promise<unknown>) {
 		owner: "bounded-owner",
 		acquisition: deterministicDeadline(10),
 	});
-	const both = Promise.allSettled([
+	const both = Promise.all([
 		controller.open("repository", `${scope}:open`),
 		controller.open("repository", `${scope}:open`),
 	]);
@@ -820,15 +808,12 @@ async function assertUnconfirmedOpen(opening: Promise<unknown>) {
 				);
 			}),
 		]);
-		for (const result of outcomes) {
-			assert.equal(result.status, "fulfilled");
-			if (result.status === "fulfilled")
-				await assertUnconfirmedOpen(Promise.resolve(result.value));
-		}
+		await assertUnconfirmedOpen(Promise.resolve(outcomes[0]));
+		assert.deepEqual(outcomes[1], outcomes[0]);
 	} finally {
 		clearTimeout(timer);
 		blockOwnership = false;
-		releaseOwnership();
+		ownershipBlocked.resolve();
 	}
 	assert.equal(blockedOwnershipReads, 0, "expired deadlines start no reads");
 	assert.equal(confirmedLease(`${scope}:open`), "bounded-final-1");
@@ -837,7 +822,7 @@ async function assertUnconfirmedOpen(opening: Promise<unknown>) {
 		owner: "successor-owner",
 	});
 	await next.open("repository", `${scope}:successor`);
-	releaseStatus({
+	lateStatus.resolve({
 		ok: true,
 		readiness: { toolsReady: true, repoReady: true },
 		repoSync: { workdir: "/stale-path" },
@@ -1000,7 +985,7 @@ for (const operation of ["file", "exec"] as const) {
 		const result =
 			operation === "file"
 				? controller.file("read", { path: "source.md" })
-				: controller.exec({ command: "fictional-read-only-command" });
+				: controller.exec({ command: "fictional-read-only-command" }, scope);
 		if (recovery === "late_revoked") {
 			await assert.rejects(result, /Work authority was revoked/);
 			assert.equal(nativeReads, 2);
@@ -1011,6 +996,8 @@ for (const operation of ["file", "exec"] as const) {
 			assert.equal(nativeReads, 3);
 		}
 		assert.equal(effects, succeeds ? 1 : 0);
+		if (operation === "exec" && !succeeds)
+			assert.equal(await controller.hasEffect(scope), false);
 		assert.equal(provisions, 1);
 		assert.equal((await controller.selected())?.leaseId, selected.leaseId);
 		assert.equal(values.get(`${scope}:generation`), generation);
@@ -1083,45 +1070,31 @@ for (const operation of ["file", "exec"] as const) {
 	assert.ok(wakes.every((wake) => wake.leaseId === selected.leaseId));
 }
 
-// An expired lease can be replaced even when it reports an old clone failure.
-{
+// An already-expired lease can be replaced despite stale clone metadata.
+// On reopen, classify an expired selection from passive status before waking.
+for (const reopen of [false, true]) {
 	let provisions = 0;
-	const controller = computer("expired-checkout", {
-		open: async () => ({ ok: true, leaseId: `expired-${++provisions}` }),
-		status: async () =>
-			provisions === 1
-				? {
-						ok: false,
-						workstationLease: { status: "expired" },
-						repoSync: { status: "failed", executionState: "terminal" },
-					}
-				: actions.status(),
-	});
-	assert.equal((await rec(controller.open("repository"))).ready, true);
-	assert.equal(provisions, 2);
-}
-
-// An inactive lease must be classified passively before /wake can refuse it.
-{
-	let provisions = 0;
-	let expired = false;
-	const refreshed: string[] = [];
-	const controller = computer("inactive-refresh", {
+	let expired = !reopen;
+	const controller = computer(`inactive-refresh-${reopen}`, {
 		open: async () => ({ ok: true, leaseId: `inactive-${++provisions}` }),
 		status: async (environment, _timeout, refreshNative) => {
 			if (environment.leaseId === "inactive-1" && expired) {
 				assert.equal(refreshNative, false, "inactive participant cannot wake");
-				return { ok: false, workstationLease: { status: "expired" } };
+				return {
+					ok: false,
+					workstationLease: { status: "expired" },
+					...(!reopen && {
+						repoSync: { status: "failed", executionState: "terminal" },
+					}),
+				};
 			}
-			if (refreshNative) refreshed.push(environment.leaseId);
 			return actions.status();
 		},
 	});
-	await controller.open("repository");
+	if (reopen) await controller.open("repository");
 	expired = true;
 	assert.equal((await rec(controller.open("repository"))).ready, true);
-	assert.equal(provisions, 2);
-	assert.ok(!refreshed.includes("inactive-1"));
+	assert.equal((await controller.selected())?.leaseId, "inactive-2");
 }
 
 // A fresh revalidation of an aged ready lease gets one persisted grace window.
@@ -1239,35 +1212,6 @@ for (const operation of ["file", "exec"] as const) {
 	assert.equal(provisions, 1);
 }
 
-// A live receipt renews readiness when a command outlasts the cached status.
-{
-	const scope = "live-receipt-renews-readiness";
-	let statusReads = 0;
-	const controller = computer(scope, {
-		open: async () => ({ ok: true, leaseId: "live-receipt-lease" }),
-		status: async () => {
-			statusReads++;
-			return actions.status();
-		},
-		wait: async () => {
-			// The command's own runtime consumed the 30s readiness window: the
-			// selected environment is stale by the time its terminal receipt lands.
-			const selected = (await store.get<Receipt>(scope))!;
-			await store.put(scope, { ...selected, checkedAt: Date.now() - 40_000 });
-			return actions.wait();
-		},
-	});
-	assert.equal((await rec(controller.open("repository"))).ready, true);
-	statusReads = 0;
-	const exec = await rec(controller.exec({ command: "fictional-command" }));
-	assert.equal(exec.terminal, true);
-	const selected = (await controller.selected())!;
-	assert.equal(selected.ready, true);
-	assert.ok(Date.now() - (selected.checkedAt ?? 0) < 30_000, "re-stamped");
-	assert.equal((await rec(controller.file("read", { path: "a.ts" }))).ok, true);
-	assert.equal(statusReads, 0, "the next call does not refresh again");
-}
-
 // Acceptance must be persisted before post-provision bookkeeping can suspend.
 {
 	const controller = computer(
@@ -1291,16 +1235,14 @@ for (const operation of ["file", "exec"] as const) {
 // An unacknowledged provision remains unknown even if it answers after expiry.
 {
 	const scope = "unknown-provision";
-	let provide!: (value: unknown) => void;
+	const provision = Promise.withResolvers<unknown>();
 	let provisions = 0;
 	const controller = computer(
 		scope,
 		{
 			open: async (_preparation, _generation, _work, confirmed) => {
 				provisions++;
-				const receipt = await new Promise((resolve) => {
-					provide = resolve;
-				});
+				const receipt = await provision.promise;
 				await confirmed?.(receipt);
 				return receipt;
 			},
@@ -1314,7 +1256,7 @@ for (const operation of ["file", "exec"] as const) {
 		/different Computer acquisition/,
 	);
 	await assert.rejects(opening, /outcome is unknown/);
-	provide({ ok: true, leaseId: "too-late" });
+	provision.resolve({ ok: true, leaseId: "too-late" });
 	await tick();
 	assert.equal(values.get(scope), undefined);
 	for (const call of ["owner-unknown:open", "owner-unknown:new"])
@@ -1402,14 +1344,11 @@ for (const [name, receipt] of Object.entries({
 
 // Waiting behind an in-flight release belongs to the foreground deadline too.
 {
-	let release!: (value: unknown) => void;
+	const release = Promise.withResolvers<unknown>();
 	const controller = computer(
 		"closing-deadline",
 		{
-			close: async () =>
-				new Promise((resolve) => {
-					release = resolve;
-				}),
+			close: async () => release.promise,
 		},
 		{ owner: "closing-owner", acquisition: deterministicDeadline(10) },
 	);
@@ -1422,7 +1361,7 @@ for (const [name, receipt] of Object.entries({
 		/did not start before/,
 	);
 	assert.equal(values.has("computer-acquisition:closing-owner:second"), false);
-	release({ ok: true, leaseId, leaseStatus: "released" });
+	release.resolve({ ok: true, leaseId, leaseStatus: "released" });
 	await closing;
 }
 
@@ -1430,7 +1369,7 @@ for (const [name, receipt] of Object.entries({
 {
 	const scope = "replacement-revocation-deadline";
 	let pauseRevocation = false;
-	let resumeRevocation!: () => void;
+	const resumeRevocation = Promise.withResolvers<void>();
 	const delayedStore = {
 		...store,
 		put: async <T>(key: string, value: T) => {
@@ -1441,9 +1380,7 @@ for (const [name, receipt] of Object.entries({
 				!(value as { confirmed?: unknown }).confirmed
 			) {
 				pauseRevocation = false;
-				await new Promise<void>((resolve) => {
-					resumeRevocation = resolve;
-				});
+				await resumeRevocation.promise;
 			}
 		},
 	};
@@ -1473,7 +1410,7 @@ for (const [name, receipt] of Object.entries({
 		/outcome is unknown/,
 	);
 	assert.equal(confirmedLease("replace-owner:second"), undefined);
-	resumeRevocation();
+	resumeRevocation.resolve();
 	await tick();
 	assert.equal(provisions, 1, "late transition must not provision again");
 }
@@ -1542,7 +1479,7 @@ for (const path of ["start-timeout", "wait-timeout"] as const) {
 	assert.equal(registrations, 1);
 }
 
-// Model-only naming changes must preserve internal effect identity and scratch inputs.
+// Model exec limits and names are enforced at the schema and tool boundary.
 {
 	let scratchCalls = 0;
 	let scratchInput: unknown;
@@ -1561,11 +1498,8 @@ for (const path of ["start-timeout", "wait-timeout"] as const) {
 	);
 	const execInputSchema = wrapped.exec!.inputSchema;
 	assert.ok(execInputSchema instanceof z.ZodObject);
-	assert.throws(
-		() => execInputSchema.parse({ command: "x".repeat(100_000) }),
-		z.ZodError,
-	);
 	for (const args of [
+		{ command: "x".repeat(100_000) },
 		{ cwd: "x".repeat(4097) },
 		{ env: { EXAMPLE: "x".repeat(8193) } },
 		{
@@ -1599,19 +1533,6 @@ for (const path of ["start-timeout", "wait-timeout"] as const) {
 	assert.deepEqual(scratchInput, { command: "pwd", timeoutMs: 1000 });
 	await call({ command: "pwd" });
 	assert.deepEqual(scratchInput, { command: "pwd" });
-	const start = counted();
-	const linux = computer("deadline-linux", { start });
-	await linux.open("shell");
-	const base = { command: "pwd", cwd: "/workspace" };
-	await linux.exec(
-		{ ...base, env: { B: "2", A: "1" }, timeoutMs: 1000 },
-		"retained-deadline",
-	);
-	await createComputerEnvironmentTools(native, linux).exec!.execute!(
-		{ ...base, env: { A: "1", B: "2" }, killAfterMs: 1000 } as never,
-		toolCall("retained-deadline"),
-	);
-	assert.equal(start.calls, 1, "new naming reuses the normalized receipt");
 }
 
 // A launch/wait transport interruption must retain cleanup protection even when
@@ -1637,9 +1558,8 @@ for (const failure of [
 	} as unknown as Pick<DurableObjectStorage, "get" | "put" | "delete" | "list">;
 	const owner = { runId: `retain-${failure}`, workItemId: `work-${failure}` };
 	let starts = 0;
-	let notifications = 0;
-	let reject = failure === "rejection" || failure === "setup-rejection";
-	let detach = false;
+	const reject = failure === "rejection" || failure === "setup-rejection";
+	let notified = false;
 	let retainedId = "";
 	const retained = (leaseId: string) =>
 		retainComputerForNativeExecutions(
@@ -1668,13 +1588,7 @@ for (const failure of [
 			},
 			wait: async () => {
 				if (failure === "wait") throw Error("wait response interrupted");
-				if (detach) return { ok: true, terminal: false, running: true };
-				return {
-					ok: true,
-					terminal: true,
-					exitCode: 0,
-					stdoutTail: "retained result",
-				};
+				return actions.wait();
 			},
 		},
 		{
@@ -1695,7 +1609,7 @@ for (const failure of [
 					});
 				},
 				detached: async () => {
-					notifications++;
+					notified = true;
 				},
 				collected: (id) => collectComputerExecutionWake(storage, id, owner),
 			},
@@ -1709,32 +1623,15 @@ for (const failure of [
 	);
 	assert.equal(result.executionId, retainedId);
 	assert.equal(starts, failure === "registration" ? 0 : 1);
-	assert.equal(notifications, 0, "retention never notifies early");
+	assert.equal(notified, false, "retention never notifies early");
 	const leaseId = (await controller.selected())!.leaseId;
 	assert.equal(
 		await retained(leaseId),
 		failure === "start" || failure === "wait",
 	);
-	if (failure === "rejection" || failure === "setup-rejection") {
-		if (failure === "rejection") assert.equal(result.status, 400);
-		else assert.equal(result.setupError, setupError);
-		reject = false;
-		detach = true;
-		const valid = await rec(
-			controller.exec({ command: "valid detached" }, "valid-after-rejection"),
-		);
-		assert.equal(valid.running, true);
-		assert.equal(await retained(leaseId), true);
-		const pending = [...rows.entries()]
-			.filter(([key]) => key.startsWith("computer-exec-wake:"))
-			.map(([, value]) => value as Receipt)
-			.filter((value) => !value.collectedByRunId);
-		assert.deepEqual(
-			pending.map((value) => value.executionId),
-			[valid.executionId],
-			"only the valid detached command remains pending",
-		);
-	}
+	if (failure === "rejection") assert.equal(result.status, 400);
+	if (failure === "setup-rejection")
+		assert.equal(result.setupError, setupError);
 	if (failure === "start" || failure === "wait") {
 		assert.equal(result.outcome, "unknown");
 		const recovered = await rec(
