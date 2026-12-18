@@ -30,11 +30,12 @@ export function isPlatformOperatorMcpResource(slug: string): boolean {
 	return slug === "connect" || slug === "tedix" || slug === "tedix-unified";
 }
 
-function scopeName(scope: McpServerScope | string): string | null {
+function scopeName(scope: unknown): string | null {
 	if (typeof scope === "string") return scope.trim() || null;
-	return typeof scope.name === "string" && scope.name.trim()
-		? scope.name.trim()
-		: null;
+	if (scope === null || typeof scope !== "object" || !("name" in scope)) {
+		return null;
+	}
+	return typeof scope.name === "string" ? scope.name.trim() || null : null;
 }
 
 export function extractMcpApprovedScopeNames(
@@ -57,9 +58,9 @@ export function extractMcpDefaultGrantedScopeNames(
 	const names = new Set<string>();
 	for (const value of Object.values(approvedScopes ?? {})) {
 		if (!Array.isArray(value)) continue;
-		for (const entry of value as Array<McpServerScope | string>) {
+		for (const entry of value as Array<McpServerScope | string | null>) {
 			const name = scopeName(entry);
-			if (name && (typeof entry === "string" || entry.optional !== true)) {
+			if (name && (typeof entry === "string" || entry?.optional !== true)) {
 				names.add(name);
 			}
 		}
@@ -84,7 +85,7 @@ export function reconcileMcpPlatformScopes(
 			continue;
 		}
 		(current as Record<string, unknown>)[category] = value.flatMap(
-			(entry: McpServerScope | string) => {
+			(entry: McpServerScope | string | null) => {
 				const name = scopeName(entry);
 				if (
 					!name ||
