@@ -11,7 +11,9 @@ import {
 import { applyProviderApiKey } from "@tedix/workers-ai/gateway-transport";
 import type { z } from "zod";
 import { resolveBillingSettlementMode } from "../../../lib/billing-settlement-mode";
+import { walletRpc } from "../../../lib/wallet-rpc";
 import { authorizeRuntimeInference } from "../../../services/runtime-entitlement-admission";
+import { releaseInferenceReservation } from "../../../services/workspace-inference-admission";
 import type { KernelGatewayContext } from "./gateway-attribution";
 import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 
@@ -147,10 +149,40 @@ export function estimateKernelTokens(body: BodyInit | null | undefined): {
 	return { input: Math.max(1, Math.ceil(body.length / 3)), output };
 }
 
+/** A failed release still lets the rejection through; the hold then expires on its own. */
+async function releaseRejectedReservation(
+	env: { WALLET?: DurableObjectNamespace; MCP_SERVICE?: unknown },
+	organizationId: string,
+	reservationId: unknown,
+): Promise<void> {
+	if (typeof reservationId !== "string" || !reservationId) return;
+	try {
+		await releaseInferenceReservation({
+			wallet: walletRpc(env),
+			request: {
+				organizationId,
+				reservationId,
+				reason: "admission_rejected",
+			},
+		});
+	} catch (error) {
+		console.warn("[kernelRuntime] rejected admission release failed", {
+			organizationId,
+			reservationId,
+			error: error instanceof Error ? error.message : String(error),
+		});
+	}
+}
+
 export async function reserveKernelBilling(
 	env:
 		| CloudflareEnv
-		| { DB?: D1Database; TEDIX_BILLING_SETTLEMENT_MODE?: string },
+		| {
+				DB?: D1Database;
+				TEDIX_BILLING_SETTLEMENT_MODE?: string;
+				WALLET?: DurableObjectNamespace;
+				MCP_SERVICE?: unknown;
+		  },
 	input: {
 		context: KernelGatewayContext | string | undefined;
 		execution: ProviderExecutionIdentity;
@@ -223,11 +255,18 @@ export async function reserveKernelBilling(
 			message: `${BILLING_POLICY_DENIED_MESSAGE}${decision.code}${decision.message ? ` — ${decision.message}` : ""}`,
 		});
 	}
-	AuthorizeRuntimeInferenceResponseSchema.parse(decision);
+	const parsed = AuthorizeRuntimeInferenceResponseSchema.safeParse(decision);
 	if (
+		!parsed.success ||
 		decision.settlementMode !== settlementMode ||
 		Date.parse(decision.sendBefore) <= Date.now()
 	) {
+		await releaseRejectedReservation(
+			env,
+			context.organizationId,
+			decision.reservationId,
+		);
+		if (!parsed.success) throw parsed.error;
 		throw baseErrorConstructors.CONFLICT({
 			message: "Invalid or expired kernel execution admission",
 		});

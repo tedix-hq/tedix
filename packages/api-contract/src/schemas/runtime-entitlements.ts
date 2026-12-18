@@ -454,7 +454,11 @@ export type CheckTurnCreditsResponse = z.infer<
 export const ReleaseInferenceReservationInputSchema = z.strictObject({
 	organizationId: z.string().min(1),
 	reservationId: z.string().min(1).max(300),
-	reason: z.enum(["provider_request_not_sent", "provider_request_failed"]),
+	reason: z.enum([
+		"provider_request_not_sent",
+		"provider_request_failed",
+		"admission_rejected",
+	]),
 });
 export type ReleaseInferenceReservationInput = z.infer<
 	typeof ReleaseInferenceReservationInputSchema

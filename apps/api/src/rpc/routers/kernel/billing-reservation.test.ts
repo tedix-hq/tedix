@@ -18,12 +18,19 @@ import {
 } from "./billing-reservation";
 
 const authorizeRuntimeInference = vi.hoisted(() => vi.fn());
+const releaseInferenceReservation = vi.hoisted(() => vi.fn());
 
 vi.mock("@tedix/db/client", () => ({
 	createDbClient: () => ({}),
 }));
 vi.mock("../../../services/runtime-entitlement-admission", () => ({
 	authorizeRuntimeInference,
+}));
+vi.mock("../../../services/workspace-inference-admission", () => ({
+	releaseInferenceReservation,
+}));
+vi.mock("../../../lib/wallet-rpc", () => ({
+	walletRpc: () => ({ wallet: vi.fn() }),
 }));
 
 // Mirror of the exact marker billingPolicyDenialCode matches in
@@ -56,6 +63,7 @@ function input(overrides?: Record<string, unknown>) {
 
 beforeEach(() => {
 	authorizeRuntimeInference.mockReset();
+	releaseInferenceReservation.mockReset();
 });
 
 describe("reserveKernelBilling", () => {
@@ -184,6 +192,41 @@ describe("reserveKernelBilling", () => {
 				),
 			).rejects.toThrow();
 			expect(executionAttempts).toEqual([]);
+		},
+	);
+
+	it.each([
+		["succeeds", () => releaseInferenceReservation.mockResolvedValue({})],
+		[
+			"fails",
+			() => releaseInferenceReservation.mockRejectedValue(new Error("down")),
+		],
+	])(
+		"releases the reservation of an expired admission when the release %s",
+		async (_label, arrange) => {
+			arrange();
+			authorizeRuntimeInference.mockResolvedValue({
+				allowed: true,
+				settlementMode: "managed",
+				attributionVersion: 3,
+				executionId: "12345678-1234-4123-8123-123456789abc",
+				sendBefore: "2000-01-01T00:00:00.000Z",
+				expiresAt: "2099-01-01T00:00:00.000Z",
+				estimatedCredits: 1,
+				reservationId: "res-1",
+			});
+			await expect(reserveKernelBilling(env, input())).rejects.toMatchObject({
+				code: "CONFLICT",
+			});
+			expect(releaseInferenceReservation).toHaveBeenCalledWith(
+				expect.objectContaining({
+					request: {
+						organizationId: "org-1",
+						reservationId: "res-1",
+						reason: "admission_rejected",
+					},
+				}),
+			);
 		},
 	);
 
