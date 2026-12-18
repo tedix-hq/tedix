@@ -4,7 +4,7 @@ import {
 	toolToAccessLevel,
 	toolToCapabilityScope,
 } from "@tedix/api-contract/schemas/mcp-capability-scopes";
-import { CONTRACT_MCP_ROUTES } from "@tedix/api-contract/utils/contract-routers";
+import { CONTRACT_MCP_ROUTES } from "@tedix/api-contract/generated/contract-mcp-routes";
 import {
 	PLATFORM_AUDIENCE_ENDPOINTS,
 	REVIEWED_RPC_ENDPOINT_SCOPES,

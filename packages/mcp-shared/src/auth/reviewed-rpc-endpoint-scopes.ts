@@ -1,4 +1,4 @@
-import { CONTRACT_MCP_ROUTES } from "@tedix/api-contract/utils/contract-routers";
+import { CONTRACT_MCP_ROUTES } from "@tedix/api-contract/generated/contract-mcp-routes";
 
 /**
  * Reviewed MCP capability scopes for Tedix RPC endpoints, read from the

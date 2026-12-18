@@ -15,8 +15,8 @@ import {
 	withDerivedToolOperationalRiskPolicy,
 	operatorKindToAnnotations,
 } from "@tedix/api-contract/schemas/tool-policy-metadata";
+import { CONTRACT_MCP_ROUTES } from "@tedix/api-contract/generated/contract-mcp-routes";
 import {
-	CONTRACT_MCP_ROUTES,
 	listContractEndpoints,
 	type ResolvedContractEndpoint,
 } from "@tedix/api-contract/utils/contract-routers";

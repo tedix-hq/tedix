@@ -5,7 +5,7 @@ import {
 	CODEMODE_NAMESPACE,
 	projectedToolIdentity,
 } from "./codemode-catalog-entries";
-import { listContractMcpRoutes } from "@tedix/api-contract/utils/contract-routers";
+import { CONTRACT_MCP_ROUTES } from "@tedix/api-contract/generated/contract-mcp-routes";
 
 export function createExecutionRefs(): CodeModeExecutionRefs {
 	return {
@@ -46,7 +46,7 @@ export function createExecutionRefs(): CodeModeExecutionRefs {
 let creditExemptEndpoints: ReadonlySet<string> | undefined;
 function isCreditExemptEndpoint(endpoint: string): boolean {
 	creditExemptEndpoints ??= new Set(
-		[...listContractMcpRoutes()]
+		[...CONTRACT_MCP_ROUTES]
 			.filter(([, mcp]) => mcp.metered === false)
 			.map(([path]) => path),
 	);

@@ -3,7 +3,7 @@ import {
 	WORKFLOW_DEFINITIONS_WIDGET,
 	WORKFLOW_HEALTH_WIDGET,
 } from "@tedix/api-contract/contracts/workflows";
-import { CONTRACT_MCP_ROUTES } from "@tedix/api-contract/utils/contract-routers";
+import { CONTRACT_MCP_ROUTES } from "@tedix/api-contract/generated/contract-mcp-routes";
 
 /** The admin catalog and local workspace gateway opt into contract defaults. */
 export function contractProjectionOverrides(router?: string) {
