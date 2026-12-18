@@ -1,14 +1,6 @@
 import { verifyTenantMcpBinding } from "./tenant-mcp-binding";
-import { ORPCError } from "@orpc/server";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { syncDeclaredConnectionScopes } from "../../../services/connection-scope-sync";
-import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
-import type {
-	InstallTenantMcpAppsInput,
-	InstallTenantMcpAppsOutput,
-	UninstallTenantMcpAppInput,
-	UninstallTenantMcpAppOutput,
-} from "@tedix/api-contract/schemas/catalog-install";
 import type { McpConfig } from "@tedix/db/schema/apps";
 import { auditActor, emitAuditEvent } from "../../audit-helpers";
 import { episodeTraceId } from "../../episode-trace";
@@ -17,18 +9,14 @@ import {
 	getCatalogAppById,
 	getCatalogAppBySlug,
 } from "@tedix/db/queries/catalog/get-app";
-import { listCatalogApps } from "@tedix/db/queries/catalog/list-apps";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import { getTrustedMcpHostAppContext } from "../../mcp-host-context";
 import { installFromCatalog } from "@tedix/db/queries/catalog/install";
 import { purgeMcpAggregateCache } from "../../../lib/mcp-subscriptions";
 import { updateApp } from "@tedix/db/queries/app-records";
 import {
-	detachAggregateAppEntries,
 	mergeNamespaceToolScopes,
 	readAggregateApps,
-	readNamespaceToolScopes,
-	removeNamespaceToolScopes,
 	sanitizeNamespace,
 	upsertAggregateAppEntry,
 } from "./catalog-aggregate-apps";
@@ -38,13 +26,12 @@ import {
 	metadataRecord,
 } from "./catalog-installability";
 import {
-	TenantMcpInstallInput,
-	TenantMcpInstallResult,
+	type TenantMcpInstallInput,
+	type TenantMcpInstallResult,
 	getCatalogBaseApp,
 	isLocalCatalogOwner,
 } from "./policy-quality";
 import { tenantConnectionHandoffUrl } from "./tenant-install-handoff";
-import { resolveTenantMcpTargetAggregator } from "./tenant-openapi-install";
 
 export async function installTenantMcpAppFromCatalog(
 	context: BaseContext,
@@ -448,261 +435,5 @@ export async function installTenantMcpAppFromCatalog(
 		summary: dryRun
 			? `Dry run: would ${existingProxy ? "reuse" : "create"} proxy "${proxySummary.slug}" and ${attached ? "attach it to" : "refresh it in"} "${targetAggregator.slug}".`
 			: `${existingProxy ? "Reused" : "Created"} proxy "${proxySummary.slug}" and ${attached ? "attached it to" : "refreshed it in"} "${targetAggregator.slug}".`,
-	};
-}
-
-function catalogQuerySlug(query: string): string {
-	return query
-		.trim()
-		.toLowerCase()
-		.replace(/[^a-z0-9]+/g, "-")
-		.replace(/^-+|-+$/g, "");
-}
-
-type CatalogInstallCandidate = {
-	keywordsForDiscovery: string[] | null;
-	keywordsForTriggering: string[] | null;
-};
-
-/**
- * Prefer an operator-maintained exact catalog alias over broad prose matches.
- * A query such as "outlook" can occur incidentally in many descriptions; the
- * canonical Microsoft entry declares it as a discovery keyword and must win
- * even when the lexical SQL rank places a generic prose hit first.
- */
-function selectCatalogInstallCandidate<T extends CatalogInstallCandidate>(
-	query: string,
-	candidates: readonly T[],
-): T | null {
-	const normalizedQuery = query.trim().toLowerCase();
-	const exactAlias = candidates.find((candidate) =>
-		[
-			...(candidate.keywordsForDiscovery ?? []),
-			...(candidate.keywordsForTriggering ?? []),
-		].some((keyword) => keyword.trim().toLowerCase() === normalizedQuery),
-	);
-	return exactAlias ?? candidates[0] ?? null;
-}
-
-async function resolveCatalogInstallQuery(
-	db: BaseContext["db"],
-	query: string,
-) {
-	const exact = await getCatalogAppBySlug(db, catalogQuerySlug(query));
-	if (exact) return exact;
-	const { apps } = await listCatalogApps(db, {
-		search: query,
-		sortBy: "relevance",
-		limit: 25,
-		offset: 0,
-	});
-	return selectCatalogInstallCandidate(query, apps);
-}
-
-function installBlockReason(error: unknown): string {
-	if (error instanceof ORPCError && error.message.trim()) return error.message;
-	console.error("[catalog] Tenant MCP app installation failed", {
-		exception: safeExceptionTopology(error),
-	});
-	return "This catalog app could not be installed.";
-}
-
-/**
- * Resolve product-language catalog queries and install every prepared result.
- * Each entry is preflighted before its mutation so an unprepared app produces a
- * precise per-app blocker without preventing independent ready apps.
- */
-export async function installTenantMcpAppsFromCatalog(
-	context: BaseContext,
-	input: InstallTenantMcpAppsInput,
-): Promise<InstallTenantMcpAppsOutput> {
-	const queries = [
-		...new Map(
-			input.catalogAppQueries.map((query) => [
-				query.trim().toLowerCase(),
-				query,
-			]),
-		).values(),
-	];
-	const results: InstallTenantMcpAppsOutput["results"] = [];
-
-	for (const query of queries) {
-		const catalogApp = await resolveCatalogInstallQuery(context.db, query);
-		if (!catalogApp) {
-			results.push({
-				query,
-				status: "not_found",
-				catalogAppId: null,
-				catalogAppSlug: null,
-				catalogAppName: null,
-				proxySlug: null,
-				requiresConnection: false,
-				connectUrl: null,
-				reason: `No released catalog app matched "${query}".`,
-			});
-			continue;
-		}
-
-		try {
-			const result = await installTenantMcpAppFromCatalog(context, {
-				catalogAppId: catalogApp.id,
-				targetAggregatorSlug: input.targetAggregatorSlug,
-				visibility: "private",
-				toolScopes: ["mcp:content.write"],
-				dryRun: input.dryRun,
-			});
-			results.push({
-				query,
-				status: input.dryRun ? "would_install" : "installed",
-				catalogAppId: result.catalogApp.id,
-				catalogAppSlug: result.catalogApp.slug,
-				catalogAppName: result.catalogApp.name,
-				proxySlug: result.proxyApp.slug,
-				requiresConnection: result.requiresConnection ?? false,
-				connectUrl: result.connectUrl ?? null,
-				reason: result.connectionMessage ?? null,
-			});
-		} catch (error) {
-			results.push({
-				query,
-				status: "blocked",
-				catalogAppId: catalogApp.id,
-				catalogAppSlug: catalogApp.slug,
-				catalogAppName: catalogApp.name,
-				proxySlug: null,
-				requiresConnection: false,
-				connectUrl: null,
-				reason: installBlockReason(error),
-			});
-		}
-	}
-
-	const installedCount = results.filter((result) =>
-		input.dryRun
-			? result.status === "would_install"
-			: result.status === "installed",
-	).length;
-	const blockedCount = results.length - installedCount;
-	const action = input.dryRun ? "ready to install" : "installed";
-	return {
-		dryRun: input.dryRun,
-		installedCount,
-		blockedCount,
-		results,
-		summary: `${installedCount} catalog app${installedCount === 1 ? "" : "s"} ${action}; ${blockedCount} blocked or not found.`,
-	};
-}
-
-export async function uninstallTenantMcpAppFromAggregator(
-	context: BaseContext,
-	input: UninstallTenantMcpAppInput,
-): Promise<UninstallTenantMcpAppOutput> {
-	const { orgId, targetAggregator } = await resolveTenantMcpTargetAggregator(
-		context,
-		input.targetAggregatorSlug,
-	);
-	const slug = input.slug?.toLowerCase();
-	const metadata = metadataRecord(targetAggregator.metadata);
-	const mcpConfig = mcpConfigRecord(metadata);
-	// Entries link by id: resolve the slug to the org's app first. A slug that
-	// names no app detaches nothing.
-	const linkedApp = slug
-		? await getAppBySlugForOrg(context.db, slug, orgId)
-		: null;
-	const aggregateApps = readAggregateApps(mcpConfig);
-	const { aggregateEntry, remainingAggregateApps } =
-		slug && !linkedApp
-			? { aggregateEntry: null, remainingAggregateApps: aggregateApps }
-			: detachAggregateAppEntries(aggregateApps, {
-					appId: linkedApp?.id,
-					prefix: input.prefix,
-				});
-	const scopeKeys = aggregateEntry
-		? [
-				aggregateEntry.prefix,
-				input.prefix,
-				sanitizeNamespace(aggregateEntry.slug),
-				aggregateEntry.slug,
-			].filter((value): value is string => typeof value === "string")
-		: [];
-	const { toolScopes, removedKeys } =
-		input.removeToolScopes && aggregateEntry
-			? removeNamespaceToolScopes(mcpConfig, scopeKeys)
-			: {
-					toolScopes: readNamespaceToolScopes(mcpConfig),
-					removedKeys: [],
-				};
-	if (aggregateEntry && !input.dryRun) {
-		await updateApp(context.db, targetAggregator.id, {
-			metadata: {
-				...metadata,
-				mcpConfig: {
-					...mcpConfig,
-					aggregateApps: remainingAggregateApps,
-					toolScopes,
-				},
-			},
-			updatedAt: new Date().toISOString(),
-		});
-		await purgeMcpAggregateCache(context.env, "tenant-catalog-uninstall");
-		const serviceBindingTediId =
-			context.headers.get("X-Tedix-Tedi-Id") ??
-			context.headers.get("x-tedix-tedi-id");
-		const traceId = episodeTraceId(context.headers);
-		const mcpExecutionId =
-			context.headers.get("X-Tedix-Mcp-Execution-Id") ??
-			context.headers.get("x-tedix-mcp-execution-id");
-		const mcpToolId =
-			context.headers.get("X-Tedix-Mcp-Tool-Id") ??
-			context.headers.get("x-tedix-mcp-tool-id");
-		const actor =
-			context.authType === "service-binding"
-				? {
-						actorId: serviceBindingTediId ?? "service-binding",
-						actorType: serviceBindingTediId
-							? ("tedi" as const)
-							: ("service" as const),
-						actorMetadata: {
-							source: context.authType,
-							tediId: serviceBindingTediId,
-							delegatedBy: "service-binding",
-						},
-					}
-				: auditActor(context);
-		await emitAuditEvent(context.db, {
-			organizationId: orgId,
-			actorId: actor.actorId,
-			actorType: actor.actorType,
-			action: "catalog.tenant_mcp_app.uninstalled",
-			resourceType: "app",
-			resourceId: targetAggregator.id,
-			metadata: {
-				...actor.actorMetadata,
-				aggregateEntry,
-				removedToolScopeKeys: removedKeys,
-				traceId,
-				mcpExecutionId,
-				mcpToolId,
-			},
-			ipAddress: context.headers.get("CF-Connecting-IP"),
-			userAgent: context.headers.get("User-Agent"),
-		});
-	}
-	return {
-		dryRun: input.dryRun,
-		detached: Boolean(aggregateEntry),
-		targetAggregator: {
-			id: targetAggregator.id,
-			slug: targetAggregator.slug,
-			organizationId: targetAggregator.organizationId,
-		},
-		aggregateEntry,
-		removedToolScopeKeys: removedKeys,
-		remainingAggregateApps,
-		summary: aggregateEntry
-			? input.dryRun
-				? `Dry run: would detach "${aggregateEntry.slug}" from "${targetAggregator.slug}".`
-				: `Detached "${aggregateEntry.slug}" from "${targetAggregator.slug}".`
-			: `No matching aggregate app was installed on "${targetAggregator.slug}".`,
 	};
 }

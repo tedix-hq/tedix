@@ -24,11 +24,9 @@ import {
 	getCatalogBaseApp,
 } from "./policy-quality";
 import { calculateCatalogInstallability } from "./catalog-installability";
-import {
-	installTenantMcpAppFromCatalog,
-	installTenantMcpAppsFromCatalog,
-	uninstallTenantMcpAppFromAggregator,
-} from "./catalog-install";
+import { installTenantMcpAppFromCatalog } from "./catalog-install";
+import { installTenantMcpAppsFromCatalog } from "./catalog-batch-install";
+import { uninstallTenantMcpAppFromAggregator } from "./catalog-uninstall";
 import { verifyTenantMcpBinding } from "./tenant-mcp-binding";
 
 /**
