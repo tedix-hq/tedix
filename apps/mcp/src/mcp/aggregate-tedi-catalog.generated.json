@@ -10781,7 +10781,8 @@
 						"minimum": 0,
 						"maximum": 9007199254740991
 					}
-				}
+				},
+				"additionalProperties": false
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -12298,7 +12299,8 @@
 								"maximum": 100
 							}
 						},
-						"required": ["id"]
+						"required": ["id"],
+						"additionalProperties": false
 					},
 					{
 						"type": "object",
@@ -12788,7 +12790,8 @@
 						"maximum": 100
 					}
 				},
-				"required": ["id"]
+				"required": ["id"],
+				"additionalProperties": false
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -13010,7 +13013,8 @@
 						"maximum": 200
 					}
 				},
-				"required": ["id"]
+				"required": ["id"],
+				"additionalProperties": false
 			},
 			"annotations": {
 				"readOnlyHint": true
