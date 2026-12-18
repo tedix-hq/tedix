@@ -19,7 +19,7 @@ import {
 	assignedExecutor,
 } from "./lane-dispatch-skips";
 import { type RunnerDeps } from "./runner-deps";
-import { MIN_FREE_DISK_BYTES } from "./lane-worktree";
+import { MIN_FREE_DISK_BYTES } from "./lane-retention-disk";
 import { tryRunFolderLock } from "./lane-run-guard";
 import type { WorkRunner } from "./work-runner";
 

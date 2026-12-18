@@ -22,14 +22,6 @@ import {
 } from "./lane-worktree-registration";
 
 /**
- * Below this much free disk under the dispatcher directory no new Work is
- * admitted. Measured on 15 Dec 2026, a new run's checkout takes 1.1 GB of
- * tracked files; its dependency folders are APFS clones of a shared seed and
- * a type-check adds about 16 MB. 50 GB leaves room for dozens of new runs
- * plus macOS's own working space. Retention keeps a headroom above it.
- */
-export const MIN_FREE_DISK_BYTES = 50_000_000_000;
-/**
  * Retained checkouts under `runs/` stay below this ceiling once their runs
  * settle; `--checkout-cap-gb` or `TEDIX_LANE_CHECKOUT_CAP_GB` overrides it.
  */
