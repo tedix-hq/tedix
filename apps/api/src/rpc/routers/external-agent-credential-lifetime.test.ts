@@ -192,4 +192,50 @@ describe("session token exchange", () => {
 		});
 		expect(mocks.create).not.toHaveBeenCalled();
 	});
+	it("survives a failing exchange counter without a 500", async () => {
+		const grant = await issueExternalAgentWorkloadGrant({
+			secret: "fixture-grant-secret",
+			organizationId: ORG,
+			principalId: PRINCIPAL,
+			sessionId: SESSION,
+			exchangeId: "fixture-exchange",
+			scopes: INPUT.scopes,
+			expiresAt: Math.floor(Date.now() / 1_000) + 60,
+		});
+		const consume = vi.fn().mockRejectedValue(new Error("internal error"));
+		const counter = {
+			MACHINE_CONNECTIONS: {
+				getByName: () => ({ consumeExternalAgentExchange: consume }),
+			},
+		};
+		const issue = () =>
+			client(
+				{ "X-Tedix-External-Agent-Workload-Grant": grant },
+				counter,
+			).issueMcpCredential(INPUT);
+		const codeOf = (promise: Promise<unknown>) =>
+			promise.then(
+				() => "OK",
+				(error: { code?: string }) => error.code,
+			);
+		const limits = () =>
+			sqlite
+				.prepare(
+					"SELECT request_count AS n FROM external_agent_exchange_limits",
+				)
+				.get();
+
+		// Retried once, then charged to the shared table; issuance continues.
+		await issue().catch(() => undefined);
+		expect(mocks.load).toHaveBeenCalled();
+		expect(consume).toHaveBeenCalledTimes(2);
+		expect(limits()).toEqual({ n: 1 });
+
+		// A minute the counter already reserved stays closed.
+		sqlite.exec("UPDATE external_agent_exchange_limits SET request_count = 30");
+		expect(await codeOf(issue())).toBe("TOO_MANY_REQUESTS");
+
+		sqlite.exec("DROP TABLE external_agent_exchange_limits");
+		expect(await codeOf(issue())).toBe("SERVICE_UNAVAILABLE");
+	});
 });

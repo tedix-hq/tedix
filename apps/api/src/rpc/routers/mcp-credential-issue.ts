@@ -19,7 +19,12 @@ import {
 	consumeExternalAgentExchangeBudget,
 	resolveActiveExternalAgentSession,
 } from "@tedix/db/queries/external-agent-identity/sessions";
-import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import {
+	type BaseContext,
+	createError,
+	createUnavailableError,
+	ErrorCodes,
+} from "../orpc";
 import { requireAihEnv } from "./descope-aih-env";
 import { resolveExternalAgentIssuancePath } from "../../services/external-agent-token-exchange-canary";
 import {
@@ -182,31 +187,7 @@ export async function issueMcpCredentialForOrganization(
 	if (entryResult.status === "rejected") throw entryResult.reason;
 	const allowed = await measureMcpIssuancePhase(
 		"consumeExternalAgentExchangeBudget",
-		() => {
-			const nowMs = Date.now();
-			const namespace = (
-				context.env as {
-					MACHINE_CONNECTIONS?: DurableObjectNamespace<MachineConnectionDO>;
-				}
-			).MACHINE_CONNECTIONS;
-			if (!namespace) {
-				return consumeExternalAgentExchangeBudget(context.db, {
-					organizationId,
-					principalId: input.principalId,
-					nowMs,
-				});
-			}
-			const counter = durableObjectStubByName(
-				namespace,
-				context.env,
-				`external-agent-exchange:${JSON.stringify([organizationId, input.principalId])}`,
-			);
-			return counter.consumeExternalAgentExchange(
-				organizationId,
-				input.principalId,
-				Math.floor(nowMs / 60_000),
-			);
-		},
+		() => consumeExchangeBudget(context, organizationId, input.principalId),
 	);
 	if (!allowed) {
 		throw createError(
@@ -373,4 +354,58 @@ export async function issueMcpCredentialForOrganization(
 		expiresIn: exchanged.response.expires_in,
 		mcpServerUrl,
 	};
+}
+
+/**
+ * Spend one exchange from this minute's budget. A failed counter call is
+ * retried once on a fresh stub, then charged to the shared table directly:
+ * that table already holds any minute the counter reserved, so the fallback
+ * still fails closed. A store outage becomes a retryable 503, not a 500.
+ */
+async function consumeExchangeBudget(
+	context: BaseContext,
+	organizationId: string,
+	principalId: string,
+): Promise<boolean> {
+	const nowMs = Date.now();
+	const namespace = (
+		context.env as {
+			MACHINE_CONNECTIONS?: DurableObjectNamespace<MachineConnectionDO>;
+		}
+	).MACHINE_CONNECTIONS;
+	if (namespace) {
+		const name = `external-agent-exchange:${JSON.stringify([organizationId, principalId])}`;
+		for (let attempt = 1; attempt <= 2; attempt++) {
+			try {
+				return await durableObjectStubByName(
+					namespace,
+					context.env,
+					name,
+				).consumeExternalAgentExchange(
+					organizationId,
+					principalId,
+					Math.floor(nowMs / 60_000),
+				);
+			} catch {
+				console.warn({
+					event: "external_agent_exchange_counter_failed",
+					organizationId,
+					principalId,
+					attempt,
+				});
+			}
+		}
+	}
+	try {
+		return await consumeExternalAgentExchangeBudget(context.db, {
+			organizationId,
+			principalId,
+			nowMs,
+		});
+	} catch {
+		throw createUnavailableError(
+			"external_agent_exchange_budget_unavailable",
+			"The exchange rate limit is temporarily unavailable; retry shortly",
+		);
+	}
 }
