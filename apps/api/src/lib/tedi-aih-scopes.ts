@@ -145,10 +145,13 @@ function isTediMcpBridgeApp(app: { metadata?: unknown }): boolean {
 	}
 
 	try {
-		const hostname = new URL(upstreamMcpUrl).hostname;
+		const { protocol, hostname } = new URL(upstreamMcpUrl);
+		if (protocol !== "https:") return false;
+
 		return (
 			hostname === "tedi.tedix.dev" ||
 			hostname.endsWith(".tedi.tedix.dev") ||
+			hostname === "tedi.tedix.tech" ||
 			hostname.endsWith(".tedi.tedix.tech")
 		);
 	} catch {

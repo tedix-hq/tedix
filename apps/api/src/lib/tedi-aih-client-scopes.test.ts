@@ -56,6 +56,38 @@ describe("resolveTediAihClientScopesForApp", () => {
 		expect(observerScopes.every((scope) => scope.endsWith(".read"))).toBe(true);
 	});
 
+	it.each(["tedi.tedix.dev", "tedi.tedix.tech", "cto.tedi.tedix.tech"])(
+		"grants bridge operator scopes to https://%s",
+		(hostname) => {
+			const app = appWithMcpConfig({ upstreamMcpUrl: `https://${hostname}` });
+
+			expect(
+				resolveTediAihClientScopesForApp({
+					app,
+					role: "operator",
+					tedi: { mcpCapabilityProfile: "standard" },
+				}),
+			).toEqual([...resolveTediScopes("standard"), "tedi:admin"].sort());
+		},
+	);
+
+	it("limits HTTP upstreams to configured app scopes even on a tedi host", () => {
+		const app = appWithMcpConfig({
+			upstreamMcpUrl: "http://cto.tedi.tedix.dev/mcp",
+			toolScopes: { observe: ["mcp:observe.read"] },
+		});
+
+		const scopes = resolveTediAihClientScopesForApp({
+			app,
+			role: "operator",
+			tedi: { mcpCapabilityProfile: "standard" },
+		});
+		expect(scopes.filter((scope) => scope.startsWith("mcp:"))).toEqual([
+			"mcp:observe.read",
+		]);
+		expect(scopes).not.toContain("tedi:admin");
+	});
+
 	it("does not broaden aggregate Tedi observers to Work writes", () => {
 		const app = appWithMcpConfig({
 			descopeResourceId: "MS-acme",
