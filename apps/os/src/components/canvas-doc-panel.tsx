@@ -3,10 +3,8 @@ import {
 	WorkspaceAppRunsInfo,
 } from "@/components/workspace-app-renderer";
 import { createPortal } from "react-dom";
-import {
-	CanvasGadgetExecutions,
-	gadgetExecutionToolResult,
-} from "@/components/canvas-gadget-executions";
+import { gadgetExecutionToolResult } from "@/components/canvas-gadget-execution-result";
+import { CanvasGadgetExecutions } from "@/components/canvas-gadget-executions";
 import { CanvasDocumentRecovery } from "@/components/canvas-document-recovery";
 import { CanvasProposals } from "@/components/canvas-proposals";
 import {
