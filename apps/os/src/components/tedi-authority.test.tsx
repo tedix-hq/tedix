@@ -51,7 +51,8 @@ vi.mock("@/lib/use-os-preferences", async (importOriginal) => ({
 	}),
 }));
 
-import { formatMinorUnits, TediAuthority } from "./tedi-authority";
+import { formatMinorUnits } from "./delegation-yield-panel";
+import { TediAuthority } from "./tedi-authority";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
