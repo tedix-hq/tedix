@@ -71,6 +71,42 @@ describe("workspace views", () => {
 		},
 	);
 
+	test("duration columns stay numeric while date columns keep their format", () => {
+		const view = buildView(
+			{
+				title: "Run details",
+				data: [
+					{
+						timeoutMs: 3000,
+						runtimeMs: 2000,
+						uptime: 1000,
+						startDate: "2026-12-18",
+						startedAt: 1797552000000,
+						updated_at: 1797552000000,
+					},
+				],
+			},
+			"v",
+			"acme-unified",
+		);
+		expect(view.toolResult.layoutSpec).toMatchObject({
+			elements: {
+				table: {
+					props: {
+						columns: [
+							{ field: "timeoutMs", format: "number" },
+							{ field: "runtimeMs", format: "number" },
+							{ field: "uptime", format: "number" },
+							{ field: "startDate", format: "date" },
+							{ field: "startedAt", format: "date" },
+							{ field: "updated_at", format: "date" },
+						],
+					},
+				},
+			},
+		});
+	});
+
 	test("bad input is refused with a reason the model can act on", () => {
 		expect(() => buildView({ data: {} }, "v", "acme-unified")).toThrow("title");
 		expect(() =>

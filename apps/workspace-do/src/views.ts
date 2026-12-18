@@ -54,8 +54,20 @@ function columnFormat(key: string, rows: Array<Record<string, unknown>>) {
 	const lower = key.toLowerCase();
 	if (/(status|state|stage|priority|severity|disposition)/.test(lower))
 		return "badge";
-	if (/(date|time|created|updated|timestamp)/.test(lower)) return "date";
+	if (key.endsWith("At") || lower.endsWith("_at")) return "date";
 	if (rows.some((row) => typeof row[key] === "number")) return "number";
+	const words = key
+		.replace(/([A-Z])([A-Z][a-z])/g, "$1 $2")
+		.replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+		.toLowerCase()
+		.split(/[-_\s]+/);
+	if (
+		words.some((word) =>
+			/^(date|time|created|updated|timestamp)$/.test(word),
+		) &&
+		rows.some((row) => typeof row[key] === "string")
+	)
+		return "date";
 	return "text";
 }
 
