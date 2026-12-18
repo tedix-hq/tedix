@@ -2,6 +2,7 @@ import type { DbClient } from "@tedix/db/client";
 import type { App } from "@tedix/db/schema/apps";
 import { getAppsBySlugsWithTools } from "@tedix/db/queries/app-records";
 import { getPersonalRequestConsent } from "@tedix/db/queries/personal-request-consent";
+import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 
 /** Only the human-admitted Home run may read its caller's personal calendar. */
 export async function readPersonalCalendar(input: {
@@ -103,7 +104,12 @@ export async function readPersonalCalendar(input: {
 				result,
 			}).slice(0, 6000);
 		} catch (error) {
-			return `Calendar read unavailable: ${error instanceof Error ? error.message : "gateway read failed"}`;
+			console.warn({
+				component: "kernel.personal_calendar",
+				event: "read_failed",
+				exception: safeExceptionTopology(error),
+			});
+			return "Calendar read unavailable.";
 		}
 	}
 	return "Calendar not read: no reviewed personal event reader is available.";

@@ -105,10 +105,28 @@ describe("personal calendar context", () => {
 		);
 		expect(mocks.call).not.toHaveBeenCalled();
 	});
-	it("reports gateway denial without inventing calendar entries", async () => {
-		mocks.call.mockRejectedValue(new Error("No calendar connection granted"));
-		expect(await readPersonalCalendar(args)).toBe(
-			"Calendar read unavailable: No calendar connection granted",
+	it("returns a fixed gateway failure message and logs only exception topology", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		mocks.call.mockRejectedValue(
+			new Error("Gateway response contains internal details", {
+				cause: new TypeError("Internal gateway cause"),
+			}),
 		);
+		try {
+			expect(await readPersonalCalendar(args)).toBe(
+				"Calendar read unavailable.",
+			);
+			expect(warn.mock.calls).toEqual([
+				[
+					{
+						component: "kernel.personal_calendar",
+						event: "read_failed",
+						exception: { type: "Error", cause: { type: "TypeError" } },
+					},
+				],
+			]);
+		} finally {
+			warn.mockRestore();
+		}
 	});
 });
