@@ -64,7 +64,14 @@ export function cmsDoFetch(
 ): (url: string, init: RequestInit) => Promise<Response> {
 	return ctx.cmsDispatch
 		? (url, init) => ctx.cmsDispatch!.fetch(new Request(url, init))
-		: (url, init) => fetch(url, init);
+		: (url, init) => {
+				// Keep the public-network cap at least as long as native transfer steps.
+				const timeout = AbortSignal.timeout(120_000);
+				const signal = init.signal
+					? AbortSignal.any([init.signal, timeout])
+					: timeout;
+				return fetch(url, { ...init, signal });
+			};
 }
 
 export function safeJsonParse(text: string): unknown {

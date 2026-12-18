@@ -144,6 +144,7 @@ function cmsRestFetchErrorMessage(err: unknown, timeoutMs: number): string {
 		err && typeof err === "object" && "name" in err
 			? String((err as { name?: unknown }).name)
 			: "";
+	if (abortName === "TimeoutError") return "CMS REST request timed out";
 	if (abortName === "AbortError" || message.toLowerCase().includes("abort")) {
 		return `CMS REST request timed out after ${timeoutMs}ms`;
 	}
@@ -654,10 +655,7 @@ export async function callCmsRest(
 
 	const baseUrl = cmsApiBaseUrl(ctx);
 
-	const doFetch = ctx.cmsDispatch
-		? (url: string, init: RequestInit) =>
-				ctx.cmsDispatch!.fetch(new Request(url, init))
-		: (url: string, init: RequestInit) => fetch(url, init);
+	const doFetch = cmsDoFetch(ctx);
 
 	if (toolName === "list_calendar_entries") {
 		const parsed = calendarQuery.safeParse(args);

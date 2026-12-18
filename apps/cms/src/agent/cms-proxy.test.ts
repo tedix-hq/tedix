@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { callSandboxFreeCmsProxyTool } from "./cms-proxy";
-import { type CmsProxyContext, type ToolResult } from "./cms-proxy-runtime";
+import {
+	cmsDoFetch,
+	type CmsProxyContext,
+	type ToolResult,
+} from "./cms-proxy-runtime";
 import { callCmsRest } from "./cms-proxy-rest";
 import {
 	clearTenantMcpEras,
@@ -18,6 +22,41 @@ import {
 // Each test starts without a remembered tenant MCP era, so the first native
 // call pays the discover probe exactly as a cold isolate does.
 beforeEach(() => clearTenantMcpEras());
+
+describe("CMS public-network fetch", () => {
+	it.each(["no caller signal", "active caller signal", "caller cancels"])(
+		"bounds a stalled fetch with %s",
+		async (scenario) => {
+			const nativeTimeout = AbortSignal.timeout.bind(AbortSignal);
+			const timeout = vi
+				.spyOn(AbortSignal, "timeout")
+				.mockImplementation(() => nativeTimeout(10));
+			const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(
+				async (_url, init) =>
+					new Promise<Response>((_resolve, reject) => {
+						const signal = init?.signal;
+						signal?.addEventListener("abort", () => reject(signal.reason), {
+							once: true,
+						});
+					}),
+			);
+			try {
+				const caller = new AbortController();
+				const response = cmsDoFetch(baseContext)("https://cms.example.test", {
+					signal: scenario === "no caller signal" ? undefined : caller.signal,
+				});
+				if (scenario === "caller cancels") caller.abort();
+				await expect(response).rejects.toMatchObject({
+					name: scenario === "caller cancels" ? "AbortError" : "TimeoutError",
+				});
+				expect(timeout).toHaveBeenCalledWith(120_000);
+			} finally {
+				fetchMock.mockRestore();
+				timeout.mockRestore();
+			}
+		},
+	);
+});
 
 describe("native search configuration proxy", () => {
 	it("marks search configuration as destructive and rejects non-boolean enablement", () => {
