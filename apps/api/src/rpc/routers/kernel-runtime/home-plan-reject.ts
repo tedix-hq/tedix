@@ -8,7 +8,6 @@ import { updateKernelRuntimeRunForOrg } from "@tedix/db/queries/kernel-run-updat
 import { addWorkItemComment } from "@tedix/db/queries/work-items/comments";
 import { cancelWorkItem } from "@tedix/db/queries/work-items/work-item-cancel";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
-import { homeRunStatusFromPlanStatus } from "../kernel/home-plan";
 import { insertKernelRuntimeEvent } from "../kernel/kernel-event-writes";
 import { normalizeHomeRunRecord } from "../kernel/run-store-normalization";
 import {
@@ -18,9 +17,8 @@ import {
 } from "../kernel/runtime-shared";
 import { readKernelPlanFromRun } from "./policy-normalization";
 
-// Reject proposed Home plan assignments: cancel their Work Items + mark the
-// plan/run canceled. Shared by respondApproval (decision: "reject" on a plan
-// target).
+// Reject proposed Home plan assignments and cancel their Work Items. Close the
+// plan and run only when no live assignments remain.
 export type HomePlanAssignmentsCoreResult = {
 	run: HomeRun;
 	homePlan: HomePlan;
@@ -96,23 +94,23 @@ export async function rejectKernelPlanAssignmentsCore(
 			childConversationId: assignment.childConversationId ?? null,
 		});
 	}
+	const assignments: HomePlan["assignments"] = existingPlan.assignments.map(
+		(assignment) =>
+			rejectedIds.has(assignment.id)
+				? { ...assignment, status: "canceled", error: null }
+				: assignment,
+	);
+	const cancelPlan = assignments.every((assignment) =>
+		["completed", "failed", "canceled"].includes(assignment.status),
+	);
 	const nextPlan: HomePlan = {
 		...existingPlan,
-		assignments: existingPlan.assignments.map((assignment) =>
-			rejectedIds.has(assignment.id)
-				? {
-						...assignment,
-						status: "canceled",
-						error: null,
-					}
-				: assignment,
-		),
-		status: "canceled",
+		assignments,
+		status: cancelPlan ? "canceled" : existingPlan.status,
 	};
-	const nextRunStatus = homeRunStatusFromPlanStatus(nextPlan.status);
 	const nextProgress = homeRunProgress({
 		eventCount: assignmentResults.length,
-		status: nextRunStatus,
+		status: cancelPlan ? "canceled" : existingRun.status,
 	});
 	const existingMetadata = nonNullRecord(existingRun.metadata) ?? {};
 	const nextMetadata = {
@@ -126,14 +124,13 @@ export async function rejectKernelPlanAssignmentsCore(
 		id: input.homeRunId,
 		organizationId: input.organizationId,
 		patch: {
-			status: nextRunStatus,
+			...(cancelPlan && { status: "canceled", completedAt: rejectedAt }),
 			progressValue: nextProgress.current,
 			progressLabel: nextProgress.label,
 			progressDetail: nextProgress.detail,
 			latestEventKind: "decision.recorded",
 			latestEventAt: rejectedAt,
 			preview: `Rejected ${assignmentResults.length} Home plan assignment${assignmentResults.length === 1 ? "" : "s"}.`,
-			completedAt: rejectedAt,
 			updatedAt: rejectedAt,
 			metadata: nextMetadata,
 		},

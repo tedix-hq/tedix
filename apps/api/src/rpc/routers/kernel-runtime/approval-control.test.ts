@@ -714,6 +714,36 @@ describe("Home plan Work promotion", () => {
 		]);
 		expect(effects.dispatch).not.toHaveBeenCalled();
 	});
+	it("keeps the plan and run open until the last proposed assignment is rejected", async () => {
+		const f = await planFixture(true);
+		const first = await f.client.respond({
+			runId: f.run.id,
+			decision: "reject",
+			assignmentIds: ["assignment"],
+		});
+		expect(first.homePlan).toMatchObject({
+			status: "proposed",
+			assignments: [
+				{ id: "assignment", status: "canceled" },
+				{ id: "sibling", status: "proposed" },
+			],
+		});
+		expect(await f.read()).toMatchObject({
+			status: f.run.status,
+			completedAt: null,
+		});
+
+		const last = await f.client.respond({
+			runId: f.run.id,
+			decision: "reject",
+			assignmentIds: ["sibling"],
+		});
+		expect(last.homePlan?.status).toBe("canceled");
+		expect(await f.read()).toMatchObject({
+			status: "canceled",
+			completedAt: expect.any(String),
+		});
+	});
 	it.each([true, false])(
 		"rejects an approved assignment ID without writing (proposed sibling: %s)",
 		async (withProposedSibling) => {
