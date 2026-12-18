@@ -137,7 +137,7 @@ export function RoutingModeApp() {
 							<PinsSection
 								data={data}
 								busy={change.isPending}
-								onChange={(input) => change.mutate(input)}
+								onChange={change.mutate}
 							/>
 						</>
 					)}
@@ -263,7 +263,10 @@ function PinsSection({
 }: {
 	data: GetRoutingModeResult;
 	busy: boolean;
-	onChange: (input: SetRoutingModeInput) => void;
+	onChange: (
+		input: SetRoutingModeInput,
+		options?: { onSuccess: () => void },
+	) => void;
 }) {
 	const [scope, setScope] = useState<"project" | "work_item">("project");
 	const [scopeId, setScopeId] = useState("");
@@ -338,8 +341,15 @@ function PinsSection({
 							event.preventDefault();
 							const id = scopeId.trim();
 							if (!id || busy) return;
-							onChange({ scope, scopeId: id, mode });
-							setScopeId("");
+							onChange(
+								{ scope, scopeId: id, mode },
+								{
+									onSuccess: () =>
+										setScopeId((current) =>
+											current === scopeId ? "" : current,
+										),
+								},
+							);
 						}}
 					>
 						<SegmentedControl<"project" | "work_item">
