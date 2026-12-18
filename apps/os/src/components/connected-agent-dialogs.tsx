@@ -403,7 +403,10 @@ export function AgentDisableDialog({
 			open={agent !== null}
 			onOpenChange={(open) => {
 				onOpenChange(open);
-				if (!open) disable.reset();
+				if (!open) {
+					setReason("");
+					disable.reset();
+				}
 			}}
 			title={agent ? `Disable ${agent.displayName}?` : ""}
 			description="The agent and its credentials stop working right away. Its history stays visible."
