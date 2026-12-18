@@ -53,13 +53,20 @@ export function SetBudgetPolicyDialog({
 			void queryClient.invalidateQueries({
 				queryKey: osQueryKeys.mcpPaymentsPolicies(),
 			});
-			setAppSlug("");
-			setToolId("");
-			setMaxAmount("");
-			setBudget.reset();
-			onOpenChange(false);
+			closeDialog();
 		},
 	});
+
+	function closeDialog() {
+		setAppSlug("");
+		setToolId("");
+		setMaxAmount("");
+		setWindowSeconds("86400");
+		setMode("enforce");
+		setBudget.reset();
+		onOpenChange(false);
+	}
+
 	const amount = maxAmount.trim();
 	const amountValid = AMOUNT_PATTERN.test(amount);
 
@@ -67,7 +74,9 @@ export function SetBudgetPolicyDialog({
 		<Dialog
 			open={open}
 			onOpenChange={(next) => {
-				if (!setBudget.isPending) onOpenChange(next);
+				if (setBudget.isPending) return;
+				if (next) onOpenChange(true);
+				else closeDialog();
 			}}
 		>
 			<DialogContent showCloseButton={!setBudget.isPending}>
@@ -169,7 +178,7 @@ export function SetBudgetPolicyDialog({
 							type="button"
 							variant="outline"
 							disabled={setBudget.isPending}
-							onClick={() => onOpenChange(false)}
+							onClick={closeDialog}
 						>
 							Cancel
 						</Button>

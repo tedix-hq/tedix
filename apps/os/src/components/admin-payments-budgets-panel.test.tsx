@@ -8,24 +8,28 @@ import { BudgetPoliciesPanel } from "./admin-payments-budgets-panel";
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const mocks = vi.hoisted(() => ({ disablePolicy: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+	disablePolicy: vi.fn(),
+	setBudget: vi.fn(),
+}));
 
 vi.mock("@/lib/query-options/billing", () => ({
 	mcpPaymentsDisablePolicyMutationOptions: () => ({
 		mutationFn: mocks.disablePolicy,
 	}),
+	mcpPaymentsSetBudgetPolicyMutationOptions: () => ({
+		mutationFn: mocks.setBudget,
+	}),
 }));
 vi.mock("@/lib/os-query-options", () => ({
 	osQueryKeys: { mcpPaymentsPolicies: () => ["policies"] },
-}));
-vi.mock("@/components/set-budget-policy-dialog", () => ({
-	SetBudgetPolicyDialog: () => null,
 }));
 
 const button = (label: string, scope: ParentNode = document) =>
 	Array.from(scope.querySelectorAll("button")).find(
 		(b) => b.textContent?.trim() === label,
 	);
+const settle = () => act(() => new Promise((resolve) => setTimeout(resolve)));
 
 it("disables a budget only after confirmation and shows a plain failure", async () => {
 	mocks.disablePolicy.mockRejectedValue(new TypeError("Failed to fetch"));
@@ -33,7 +37,6 @@ it("disables a budget only after confirmation and shows a plain failure", async 
 	const host = document.createElement("div");
 	document.body.append(host);
 	const root = createRoot(host);
-	const settle = () => act(() => new Promise((resolve) => setTimeout(resolve)));
 	try {
 		await act(async () => {
 			root.render(
@@ -81,3 +84,70 @@ it("disables a budget only after confirmation and shows a plain failure", async 
 		host.remove();
 	}
 });
+
+it.each(["Cancel", "Close"])(
+	"clears the failed save and draft after %s and reopening",
+	async (dismissLabel) => {
+		mocks.setBudget.mockRejectedValue(new TypeError("Failed to fetch"));
+		const client = new QueryClient();
+		const host = document.createElement("div");
+		document.body.append(host);
+		const root = createRoot(host);
+		const fields = () =>
+			Array.from(
+				document.querySelectorAll<HTMLInputElement>(
+					'[role="dialog"] input[aria-label]',
+				),
+			);
+
+		try {
+			await act(async () => {
+				root.render(
+					<QueryClientProvider client={client}>
+						<BudgetPoliciesPanel
+							latestSettlement={undefined}
+							policies={[]}
+							canManage
+						/>
+					</QueryClientProvider>,
+				);
+			});
+			await act(async () => button("Set budget", host)?.click());
+
+			await act(async () => {
+				const setValue = Object.getOwnPropertyDescriptor(
+					HTMLInputElement.prototype,
+					"value",
+				)?.set;
+				for (const [index, input] of fields().entries()) {
+					setValue?.call(input, ["test-app", "test-tool", "5.00"][index]);
+					input.dispatchEvent(new Event("input", { bubbles: true }));
+				}
+			});
+			await act(async () => button("Save budget")?.click());
+			await settle();
+			expect(document.body.textContent).toContain("Budget not saved");
+			expect(
+				document.querySelector('[role="dialog"][data-open]'),
+			).not.toBeNull();
+
+			await act(async () => {
+				if (dismissLabel === "Close") {
+					document
+						.querySelector<HTMLButtonElement>('button[aria-label="Close"]')
+						?.click();
+				} else {
+					button("Cancel")?.click();
+				}
+			});
+			expect(document.querySelector('[role="dialog"][data-open]')).toBeNull();
+			await act(async () => button("Set budget", host)?.click());
+
+			expect(fields().map((input) => input.value)).toEqual(["", "", ""]);
+			expect(document.body.textContent).not.toContain("Budget not saved");
+		} finally {
+			act(() => root.unmount());
+			host.remove();
+		}
+	},
+);
