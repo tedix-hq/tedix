@@ -295,6 +295,61 @@ describe("OsSidebarWorkspaces", () => {
 });
 
 describe("WorkspaceLibraryPage", () => {
+	it("shows more loaded workspaces and waits for server search before declaring no match", async () => {
+		const loaded = Array.from({ length: 16 }, (_, index) =>
+			workspace({
+				id: `aaaaaaaa-aaaa-4aaa-8aaa-${String(index).padStart(12, "0")}`,
+				name: `Loaded workspace ${index + 1}`,
+			}),
+		);
+		const searchResult = Promise.withResolvers<{
+			items: OsWorkspace[];
+			truncated: boolean;
+		}>();
+		api.workspaces.list.mockImplementation(
+			async ({ search }: { search?: string }) =>
+				search ? searchResult.promise : { items: loaded, truncated: true },
+		);
+		const { container, root } = await renderPage();
+		try {
+			expect(container.textContent).toContain("Showing 15 of 16 workspaces");
+			const showMore = Array.from(container.querySelectorAll("button")).find(
+				(button) => button.textContent === "Show more",
+			);
+			if (!showMore) throw new Error("Show more button missing");
+			click(showMore);
+			expect(container.textContent).toContain("Showing 16 of 16 workspaces");
+
+			const search = container.querySelector<HTMLInputElement>(
+				'input[aria-label="Search workspaces"]',
+			);
+			if (!search) throw new Error("Workspace search missing");
+			vi.useFakeTimers();
+			try {
+				setFieldValue(search, "Remote team");
+				await act(() => vi.advanceTimersByTimeAsync(250));
+			} finally {
+				vi.useRealTimers();
+			}
+			expect(api.workspaces.list.mock.lastCall?.[0]).toMatchObject({
+				search: "Remote team",
+			});
+			expect(container.textContent).not.toContain("No matching workspaces");
+
+			searchResult.resolve({
+				items: [workspace({ id: SECOND_WORKSPACE_ID, name: "Remote team" })],
+				truncated: false,
+			});
+			await flush();
+			expect(
+				container.querySelector(`a[href="/workspace/${SECOND_WORKSPACE_ID}"]`)
+					?.textContent,
+			).toContain("Remote team");
+		} finally {
+			act(() => root.unmount());
+		}
+	});
+
 	async function openDelete(archivedWorkspace: OsWorkspace) {
 		api.workspaces.list.mockImplementation(async (input: { status?: string }) =>
 			input.status === "archived"
