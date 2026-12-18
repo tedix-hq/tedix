@@ -1,6 +1,8 @@
 import { verifyTenantMcpBinding } from "./tenant-mcp-binding";
+import { ORPCError } from "@orpc/server";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { syncDeclaredConnectionScopes } from "../../../services/connection-scope-sync";
+import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type {
 	InstallTenantMcpAppsInput,
 	InstallTenantMcpAppsOutput,
@@ -498,7 +500,10 @@ async function resolveCatalogInstallQuery(
 }
 
 function installBlockReason(error: unknown): string {
-	if (error instanceof Error && error.message.trim()) return error.message;
+	if (error instanceof ORPCError && error.message.trim()) return error.message;
+	console.error("[catalog] Tenant MCP app installation failed", {
+		exception: safeExceptionTopology(error),
+	});
 	return "This catalog app could not be installed.";
 }
 
