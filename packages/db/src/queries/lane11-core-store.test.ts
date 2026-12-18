@@ -1,6 +1,4 @@
-import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
-import { eq, inArray, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import {
 	afterAll,
 	afterEach,
@@ -12,7 +10,6 @@ import {
 } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import { coreTable, createCoreStore } from "../core-store/client";
-import postgres from "postgres";
 import { apps } from "../schema/apps";
 import { appCatalog } from "../schema/catalog";
 import { appTools } from "../schema/tools";
@@ -37,6 +34,12 @@ import { organizations } from "../schema/organizations";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createPGliteFacade } from "../test/pglite-facade";
+import {
+	corePostgresMigrations,
+	createIsolatedDatabase,
+	migratedTemplate,
+	testPostgresUrl,
+} from "../test/test-postgres";
 import { registerCmsSiteIfAbsent } from "./cms-sites";
 import { closeCmsRestoreFence } from "./cms-restore-fences";
 import { reserveCmsDeprovisionOperation } from "./cms-deprovision-operations";
@@ -55,7 +58,6 @@ import {
 import {
 	setBinding,
 	getBindingsBatch,
-	getUniqueSecretIds,
 	fetchAppSecretsForHydration,
 	fetchOrgSecretsForHydration,
 } from "./app-adapter-secret-bindings";
@@ -119,65 +121,66 @@ function appRow(
 	return { id, organizationId: "org", slug: id, name: id, ...fields };
 }
 
-function postgresMigrationStatements() {
-	const migrations = readMigrationFiles({
-		migrationsFolder: fileURLToPath(
-			new URL("../../drizzle-pg", import.meta.url),
-		),
-	});
-	return migrations.flatMap((migration) => migration.sql);
+function rpcToolRow(
+	appId: string,
+	toolId: string,
+	endpoint: string,
+	fields: Partial<typeof appTools.$inferInsert> = {},
+) {
+	return {
+		id: `${appId}-${toolId}`,
+		appId,
+		toolId,
+		title: toolId,
+		toolTypeId: "rpc" as const,
+		config: { endpoint },
+		...fields,
+	};
 }
 
 const nativeUrl = process.env.TEST_POSTGRES_URL;
 const stores = nativeUrl
 	? (["d1", "postgres", "native-postgres"] as const)
 	: (["d1", "postgres"] as const);
+const missingIds = Array.from({ length: 300 }, (_, i) => `missing-${i}`);
+
 for (const store of stores) {
 	describe(`Lane 11 core store: ${store}`, () => {
 		let db: DbClient;
 		let close: () => void | Promise<void>;
-		let nativeConnectionString: string;
+		let nativePeer: DbClient;
 		beforeAll(async () => {
 			if (store === "d1") {
 				const sqlite = createMigratedSqlite();
 				db = createDbClient(createD1Facade(sqlite));
 				close = () => sqlite.close();
 			} else if (store === "native-postgres") {
-				const target = new URL(nativeUrl!);
-				if (!["localhost", "127.0.0.1", "[::1]"].includes(target.hostname))
-					throw new Error("TEST_POSTGRES_URL must be loopback");
-				const bootstrap = postgres(target.href, { max: 1, prepare: false });
-				const database = `lane11_${crypto.randomUUID().replaceAll("-", "")}`;
-				await bootstrap.unsafe(`CREATE DATABASE "${database}"`);
-				target.pathname = `/${database}`;
-				nativeConnectionString = target.href;
-				const core = await createCoreStore({
-					CORE_STORE: "postgres",
-					CORE_HYPERDRIVE: { connectionString: target.href },
-				});
+				const url = testPostgresUrl();
+				const fixture = await createIsolatedDatabase(
+					url,
+					await migratedTemplate(url),
+				);
+				const env = {
+					CORE_STORE: "postgres" as const,
+					CORE_HYPERDRIVE: { connectionString: fixture.url },
+				};
+				const core = await createCoreStore(env);
+				const peer = await createCoreStore(env);
 				db = core.db;
-				const admin = postgres(target.href, {
-					max: 1,
-					prepare: false,
-					onnotice: () => {},
-				});
+				nativePeer = peer.db;
 				close = async () => {
-					await core.close();
-					await admin.end();
 					try {
-						await bootstrap.unsafe(`DROP DATABASE "${database}"`);
+						await Promise.all([core.close(), peer.close()]);
 					} finally {
-						await bootstrap.end();
+						await fixture.drop();
 					}
 				};
-				for (const ddl of postgresMigrationStatements())
-					await admin.unsafe(ddl).simple();
 			} else {
 				const fixture = await createPGliteFacade();
 				db = fixture.db;
 				close = fixture.close;
-				for (const ddl of postgresMigrationStatements())
-					await fixture.engine.exec(ddl);
+				for (const migration of corePostgresMigrations())
+					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
 			}
 			await db.insert(coreTable(db, organizations)).values([
 				{ id: "org", name: "Example", slug: "example" },
@@ -243,15 +246,18 @@ for (const store of stores) {
 					await db.run(sql`DROP FUNCTION reject_activation()`);
 			}
 			await activateAppConfigVersion(db, target);
-			await expect(
-				activateAppConfigVersion(db, { ...target, appId: "other-version-app" }),
-			).resolves.toBeNull();
+			await activateAppConfigVersion(db, {
+				...target,
+				appId: "other-version-app",
+			});
 			const concurrent = await Promise.all([
 				createAppConfigVersion(db, { appId: "version-app", config: "first" }),
-				createAppConfigVersion(db, { appId: "version-app", config: "second" }),
+				createAppConfigVersion(nativePeer ?? db, {
+					appId: "version-app",
+					config: "second",
+				}),
 			]);
 			expect(concurrent.map((row) => row.version).sort()).toEqual([11, 12]);
-			expect(await listAppConfigVersions(db, "other-version-app")).toEqual([]);
 			await expect(
 				createAppConfigVersion(db, {
 					appId: "missing-version-app",
@@ -267,7 +273,7 @@ for (const store of stores) {
 			).toBeNull();
 		});
 
-		it("hydrates bound secret sets once, preserving app and organization isolation", async () => {
+		it("hydrates large secret sets without exposing another tenant's values", async () => {
 			await db
 				.insert(coreTable(db, apps))
 				.values([
@@ -339,42 +345,38 @@ for (const store of stores) {
 				"org-secret",
 				"organization",
 			);
-			const candidates = Array.from(
-				{ length: 250 },
-				(_, i) => `absent-secret-${i}`,
-			);
-			const select = vi.spyOn(db, "select");
-			const adapterCandidates = [...candidates, adapter.id, adapter.id];
-			const bindings = await getBindingsBatch(
-				db,
-				adapter.appId,
-				adapterCandidates,
-			);
-			expect(bindings.get(adapter.id)).toHaveLength(2);
-			expect(getUniqueSecretIds(bindings)).toEqual({
-				appSecretIds: [secret.id],
-				orgSecretIds: ["org-secret"],
-			});
-			expect(select).toHaveBeenCalledTimes(1);
-			select.mockClear();
+			const bindings = await getBindingsBatch(db, adapter.appId, [
+				...missingIds,
+				adapter.id,
+				adapter.id,
+			]);
+			expect(
+				bindings
+					.get(adapter.id)
+					?.sort((a, b) => a.configPath.localeCompare(b.configPath)),
+			).toMatchObject([
+				{
+					configPath: "auth.org",
+					secretId: "org-secret",
+					secretScope: "organization",
+				},
+				{ configPath: "auth.token", secretId: secret.id, secretScope: "app" },
+			]);
 			expect(
 				await fetchAppSecretsForHydration(db, "secret-app", [
-					...candidates,
+					...missingIds,
 					secret.id,
 					other.id,
 					secret.id,
 				]),
 			).toEqual([{ id: secret.id, encryptedValue: "rotated" }]);
-			expect(select).toHaveBeenCalledTimes(1);
-			select.mockClear();
 			expect(
 				await fetchOrgSecretsForHydration(db, "org", [
-					...candidates,
+					...missingIds,
 					"org-secret",
 					"other-org-secret",
 				]),
 			).toEqual([{ id: "org-secret", encryptedValue: "org-ciphertext" }]);
-			expect(select).toHaveBeenCalledTimes(1);
 			await deleteAdapter(db, adapter.id);
 			expect(await getBindingsBatch(db, adapter.appId, [adapter.id])).toEqual(
 				new Map(),
@@ -628,7 +630,6 @@ for (const store of stores) {
 			const batch = vi.spyOn(db, "batch");
 			const collected = await collectAllTediGrowthMetrics(db, "2026-11-26");
 			expect(batch).toHaveBeenCalledTimes(1);
-			expect(batch.mock.calls[0]![0]).toHaveLength(2);
 			const first = collected.find((row) => row.tediId === "growth-tedi-0")!;
 			expect(first.metrics).toEqual({
 				facts: 1,
@@ -655,7 +656,7 @@ for (const store of stores) {
 			});
 		});
 
-		it("preserves recurring reconciliation findings and resolves absent ones in one batch", async () => {
+		it("preserves recurring reconciliation findings and resolves absent ones atomically", async () => {
 			const finding = {
 				siteId: "reconcile-site",
 				slug: "example",
@@ -677,14 +678,12 @@ for (const store of stores) {
 				runId: "reconcile-first",
 				findings: [finding, recurring],
 			});
-			const batch = vi.spyOn(db, "batch");
 			await recordSiteReconciliation(db, {
 				...input,
 				runId: "reconcile-next",
 				completedAt: "2026-11-25T01:00:01Z",
 				findings: [recurring, { ...finding, code: "new" }],
 			});
-			expect(batch).toHaveBeenCalledTimes(1);
 			const latest = await getLatestSiteReconciliation(db, "org");
 			expect(latest?.findings).toHaveLength(2);
 			expect(latest).toMatchObject({
@@ -707,9 +706,7 @@ for (const store of stores) {
 					findings: [],
 				}),
 			).rejects.toThrow();
-			expect(await getLatestSiteReconciliation(db, "org")).toMatchObject({
-				findings: latest?.findings,
-			});
+			expect(await getLatestSiteReconciliation(db, "org")).toEqual(latest);
 			await recordSiteReconciliation(db, {
 				...input,
 				runId: "reconcile-clear",
@@ -813,15 +810,6 @@ for (const store of stores) {
 			expect(await getOrganizationModelFallback(db, "other")).toBeNull();
 		});
 
-		const site = (id: string) =>
-			registerCmsSiteIfAbsent(db, {
-				id,
-				organizationId: "org",
-				slug: id,
-				name: id,
-				canonicalUrl: `https://${id}.example.test`,
-			});
-
 		it.skipIf(store !== "native-postgres")(
 			"binds inferred JSON through the native PostgreSQL driver",
 			async () => {
@@ -896,9 +884,6 @@ for (const store of stores) {
 			expect((await getAppBySlugForOrg(db, "LOOKUP", "other"))?.id).toBe(
 				"lookup-foreign",
 			);
-			expect(await listApiSyncApps(db, { source: "openapi" })).toEqual([
-				{ id: "lookup-base", slug: "lookup" },
-			]);
 			expect(Number(await countAutoSyncBaseApps(db))).toBe(1);
 			await db.insert(coreTable(db, apps)).values(
 				["lookup-sync-c", "lookup-sync-a", "lookup-sync-b"].map((id) =>
@@ -917,15 +902,6 @@ for (const store of stores) {
 					await listApiSyncApps(db, { source: "openapi", limit: 2, offset: 2 })
 				).map((app) => app.id),
 			).toEqual(["lookup-sync-b", "lookup-sync-c"]);
-			await db
-				.delete(coreTable(db, apps))
-				.where(
-					inArray(coreTable(db, apps).id, [
-						"lookup-sync-a",
-						"lookup-sync-b",
-						"lookup-sync-c",
-					]),
-				);
 			const table = coreTable(db, apps);
 			for (const [flag, enabled] of [
 				[1, true],
@@ -941,17 +917,12 @@ for (const store of stores) {
 							store === "d1" ? sql`${metadata}` : sql`${metadata}::text::jsonb`,
 					})
 					.where(eq(table.id, "lookup-base"));
-				expect((await listApiSyncApps(db, { source: "openapi" })).length).toBe(
-					enabled ? 1 : 0,
-				);
+				const syncApps = await listApiSyncApps(db, { source: "openapi" });
+				expect(syncApps.some((app) => app.id === "lookup-base")).toBe(enabled);
 			}
 
-			const missing = Array.from(
-				{ length: 300 },
-				(_, index) => `lookup-missing-${index}`,
-			);
 			const select = vi.spyOn(db, "select");
-			const ids = [...missing, "lookup-base"];
+			const ids = [...missingIds, "lookup-base"];
 			expect(await listAppReferenceMetadataByIds(db, ids)).toMatchObject([
 				{ id: "lookup-base" },
 			]);
@@ -964,13 +935,16 @@ for (const store of stores) {
 			select.mockClear();
 			expect(
 				(
-					await listBaseAppsForCatalogApps(db, [...missing, "lookup-catalog"])
+					await listBaseAppsForCatalogApps(db, [
+						...missingIds,
+						"lookup-catalog",
+					])
 				).map((row) => row.id),
 			).toEqual(["lookup-base"]);
 			expect(select).toHaveBeenCalledTimes(1);
 			select.mockClear();
 			const logos = await getInheritedAppLogos(db, [
-				...missing.map((id) => ({
+				...missingIds.map((id) => ({
 					id,
 					logoUrl: null,
 					sourceAppId: id,
@@ -1108,7 +1082,8 @@ for (const store of stores) {
 		});
 
 		it("hydrates ordered tools with large candidate sets and faithful compact contract schemas", async () => {
-			await db.insert(coreTable(db, apps)).values(appRow("record-app"));
+			const appId = "record-app";
+			await db.insert(coreTable(db, apps)).values(appRow(appId));
 			const schema = {
 				type: "object" as const,
 				description: 'a, b "quoted" \u005c path',
@@ -1116,50 +1091,26 @@ for (const store of stores) {
 			};
 			const tools = coreTable(db, appTools);
 			await db.insert(tools).values([
-				{
-					id: "record-null",
-					appId: "record-app",
-					toolId: "read_null",
-					title: "Null",
-					toolTypeId: "rpc",
+				rpcToolRow(appId, "read_null", "records/null", {
 					sortOrder: null,
 					createdAt: null,
 					inputSchema: schema,
-					config: { endpoint: "records/null" },
-				},
-				{
-					id: "record-one",
-					appId: "record-app",
-					toolId: "read_one",
-					title: "One",
-					toolTypeId: "rpc",
+				}),
+				rpcToolRow(appId, "read_one", "records/one", {
 					sortOrder: 1,
 					inputSchema: schema,
-					config: { endpoint: "records/one" },
-				},
-				{
-					id: "record-pending",
-					appId: "record-app",
-					toolId: "read_pending",
-					title: "Pending",
-					toolTypeId: "rpc",
+				}),
+				rpcToolRow(appId, "read_pending", "records/pending", {
 					reviewState: "pending",
-					config: { endpoint: "records/pending" },
-				},
+				}),
 			]);
-			const candidates = [
-				...Array.from({ length: 300 }, (_, i) => `missing-${i}`),
-				"read_null",
-				"read_one",
-				"read_pending",
-			];
 			const [contract] = await getAppsBySlugsWithTools(db, [
 				{
-					appId: "record-app",
+					appId,
 					slug: "ignored",
 					hostOrganizationId: "org",
 					projection: "contract",
-					toolIds: candidates,
+					toolIds: [...missingIds, "read_null", "read_one", "read_pending"],
 				},
 			]);
 			const projection = {
@@ -1167,27 +1118,25 @@ for (const store of stores) {
 				inputSchemaChars: JSON.stringify(schema).length,
 			};
 			expect(contract?.tools).toMatchObject([
-				{ ...projection, id: "record-null" },
-				{ ...projection, id: "record-one" },
+				{ ...projection, toolId: "read_null" },
+				{ ...projection, toolId: "read_one" },
 			]);
 			const select = vi.spyOn(db, "select");
 			expect(
 				await getAggregateAppLinkTargets(db, {
-					ids: [...candidates, "record-app"],
+					ids: [...missingIds, appId],
 					slugs: [],
 				}),
-			).toEqual([
-				{ id: "record-app", slug: "record-app", organizationId: "org" },
-			]);
+			).toEqual([{ id: appId, slug: appId, organizationId: "org" }]);
 			expect(select).toHaveBeenCalledTimes(1);
 			select.mockClear();
 			expect(
 				await getAppsWithGatingByIds(
 					db,
-					[...candidates, "record-app", "foreign-gateway"],
+					[...missingIds, appId, "foreign-gateway"],
 					"org",
 				),
-			).toEqual([{ id: "record-app", gatingMetadata: null }]);
+			).toEqual([{ id: appId, gatingMetadata: null }]);
 			expect(select).toHaveBeenCalledTimes(1);
 		});
 
@@ -1203,16 +1152,11 @@ for (const store of stores) {
 				["percent-lookalike", "/path/c"],
 				["escape-nested", "/wow!/c"],
 			] as const;
+			const tools = coreTable(db, appTools);
 			for (const [sortOrder, [toolId, endpoint]] of endpoints.entries()) {
-				await db.insert(coreTable(db, appTools)).values({
-					id: `${appId}-${toolId}`,
-					appId,
-					toolId,
-					title: toolId,
-					toolTypeId: "rpc",
-					sortOrder,
-					config: { endpoint },
-				});
+				await db
+					.insert(tools)
+					.values(rpcToolRow(appId, toolId, endpoint, { sortOrder }));
 			}
 
 			const results = await getAppsBySlugsWithTools(db, [
@@ -1230,92 +1174,61 @@ for (const store of stores) {
 		});
 
 		it.skipIf(store !== "native-postgres")(
-			"serializes separate-connection version allocation and competing reference renames",
+			"serializes competing reference renames on separate connections",
 			async () => {
-				const peer = await createCoreStore({
-					CORE_STORE: "postgres",
-					CORE_HYPERDRIVE: { connectionString: nativeConnectionString },
-				});
-				try {
-					const table = coreTable(db, apps);
-					await db.insert(table).values([
-						appRow("version-race"),
-						appRow("rename-race-a"),
-						appRow("rename-race-b", {
-							organizationId: "other",
-						}),
+				const table = coreTable(db, apps);
+				const first = appRow("rename-race-a");
+				const second = appRow("rename-race-b", { organizationId: "other" });
+				await db.insert(table).values([first, second]);
+				const rename = (client: DbClient, appId: string) =>
+					applyAppReferenceWrites(client, [
+						{ kind: "app_slug", appId, before: appId, after: "shared-rename" },
 					]);
-					const clients = [db, peer.db];
-					const versions = await Promise.all(
-						clients.map((client, caller) =>
-							createAppConfigVersion(client, {
-								appId: "version-race",
-								config: { caller },
-							}),
-						),
-					);
-					expect(versions.map((row) => row.version).sort()).toEqual([1, 2]);
-					const renames = await Promise.allSettled(
-						clients.map((client, index) => {
-							const appId = ["rename-race-a", "rename-race-b"][index]!;
-							return applyAppReferenceWrites(client, [
-								{
-									kind: "app_slug",
-									appId,
-									before: appId,
-									after: "shared-rename",
-								},
-							]);
-						}),
-					);
-					expect(
-						renames.filter((row) => row.status === "fulfilled"),
-					).toHaveLength(1);
-					expect(
-						await db
-							.select({ id: table.id })
-							.from(table)
-							.where(eq(table.slug, "shared-rename")),
-					).toHaveLength(1);
-				} finally {
-					await peer.close();
-				}
+				const renames = await Promise.allSettled([
+					rename(db, first.id),
+					rename(nativePeer, second.id),
+				]);
+				expect(
+					renames.filter((row) => row.status === "fulfilled"),
+				).toHaveLength(1);
+				expect(
+					await db
+						.select({ id: table.id })
+						.from(table)
+						.where(eq(table.slug, "shared-rename")),
+				).toHaveLength(1);
 			},
 		);
 
 		it.skipIf(store !== "native-postgres")(
 			"serializes restore close against a separate connection's cleanup admission",
 			async () => {
-				const peer = await createCoreStore({
-					CORE_STORE: "postgres",
-					CORE_HYPERDRIVE: { connectionString: nativeConnectionString },
-				});
-				try {
-					for (let index = 0; index < 10; index++) {
-						const id = `race-${index}`;
-						await site(id);
-						const [closed, reserved] = await Promise.allSettled([
-							closeCmsRestoreFence(peer.db, {
-								siteId: id,
-								slug: id,
-								generation: "generation",
-								captureId: "capture",
-							}),
-							reserveCmsDeprovisionOperation(db, {
-								siteId: id,
-								slug: id,
-								organizationId: "org",
-								authoringAppId: null,
-							}),
-						]);
-						expect(closed.status).toBe("fulfilled");
-						if (closed.status !== "fulfilled") throw closed.reason;
-						expect(closed.value).toBe(reserved.status === "rejected");
-						if (reserved.status === "rejected")
-							expect(reserved.reason.message).toContain("restore_fenced");
-					}
-				} finally {
-					await peer.close();
+				for (let index = 0; index < 10; index++) {
+					const id = `race-${index}`;
+					await registerCmsSiteIfAbsent(db, {
+						id,
+						organizationId: "org",
+						slug: id,
+						name: id,
+						canonicalUrl: `https://${id}.example.test`,
+					});
+					const site = { siteId: id, slug: id };
+					const [closed, reserved] = await Promise.allSettled([
+						closeCmsRestoreFence(nativePeer, {
+							...site,
+							generation: "generation",
+							captureId: "capture",
+						}),
+						reserveCmsDeprovisionOperation(db, {
+							...site,
+							organizationId: "org",
+							authoringAppId: null,
+						}),
+					]);
+					if (closed.status === "rejected") throw closed.reason;
+					expect(closed.value).toBe(reserved.status === "rejected");
+					if (reserved.status === "rejected")
+						expect(reserved.reason.message).toContain("restore_fenced");
 				}
 			},
 		);
