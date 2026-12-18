@@ -65,6 +65,7 @@ async function until(ready: () => boolean) {
 }
 
 async function setup() {
+	let listedVersions = versions;
 	api.history.mockImplementation(async (input: { revision?: number }) =>
 		input.revision
 			? {
@@ -77,17 +78,16 @@ async function setup() {
 					nextBeforeRevision: null,
 					pending: [],
 				}
-			: { revisions: versions, nextBeforeRevision: null, pending: [] },
+			: { revisions: listedVersions, nextBeforeRevision: null, pending: [] },
 	);
 	api.get.mockResolvedValue({
 		currentRevision: { ...version(3), content: content(3) },
 	});
 	const client = new QueryClient({
-		defaultOptions: { queries: { retry: false } },
+		defaultOptions: { queries: { retry: false, staleTime: 30_000 } },
 	});
-	const invalidate = vi
-		.spyOn(client, "invalidateQueries")
-		.mockResolvedValue(undefined);
+	const invalidate = vi.spyOn(client, "invalidateQueries");
+	const onClose = vi.fn();
 	const host = document.createElement("div");
 	document.body.append(host);
 	const root = createRoot(host);
@@ -97,7 +97,7 @@ async function setup() {
 				<OutputVersionHistoryDialog
 					outputId={outputId}
 					title="Plan"
-					onClose={() => {}}
+					onClose={onClose}
 				/>
 			</QueryClientProvider>,
 		),
@@ -115,7 +115,17 @@ async function setup() {
 		await act(async () => button!.click());
 		await settle();
 	};
-	return { click, invalidate };
+	return {
+		click,
+		invalidate,
+		onClose,
+		saveVersion: (revision: number) => {
+			listedVersions = [version(revision), ...listedVersions];
+			api.get.mockResolvedValue({
+				currentRevision: { ...version(revision), content: content(revision) },
+			});
+		},
+	};
 }
 
 it("restores a version as a new version after a confirmation", async () => {
@@ -139,13 +149,11 @@ it.each([
 	{ entry: "history list", fromPreview: false, displayed: 3 },
 	{ entry: "version preview", fromPreview: true, displayed: 4 },
 ])(
-	"shows a conflict after a concurrent save when restoring from the $entry",
+	"reloads history after a conflict when restoring from the $entry",
 	async ({ fromPreview, displayed }) => {
 		const view = await setup();
 		if (fromPreview) {
-			api.get.mockResolvedValue({
-				currentRevision: { ...version(4), content: content(4) },
-			});
+			view.saveVersion(4);
 			await view.click("View version 1");
 			await until(
 				() => document.querySelector("[data-version-changes]") !== null,
@@ -158,13 +166,13 @@ it.each([
 		await view.click(
 			fromPreview ? "Restore this version" : "Restore version 1",
 		);
-		const saved = { ...version(5), content: content(5) };
-		api.get.mockResolvedValue({ currentRevision: saved });
-		api.revise.mockImplementationOnce(async ({ expectedRevisionId }) => {
-			if (expectedRevisionId !== saved.id)
+		view.saveVersion(5);
+		api.revise.mockImplementation(async ({ expectedRevisionId }) => {
+			if (expectedRevisionId !== version(5).id)
 				throw Object.assign(new Error("Concurrent revision write"), {
 					code: "CONFLICT",
 				});
+			view.saveVersion(6);
 			return {};
 		});
 
@@ -179,7 +187,26 @@ it.each([
 		expect(
 			document.querySelector("[data-confirm-error]")?.textContent,
 		).toContain("This file changed");
-		expect(view.invalidate).not.toHaveBeenCalled();
+		await view.click("Back to version history");
+		expect(document.querySelector('[data-version="5"]')?.textContent).toContain(
+			"Current",
+		);
+		expect(
+			document.querySelector('[data-version="3"]')?.textContent,
+		).not.toContain("Current");
+		await view.click("Restore version 1");
+		await view.click("Restore");
+		await until(() => document.querySelector('[data-version="6"]') !== null);
+		expect(api.revise).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				expectedRevisionId: version(5).id,
+				expectedRevision: 5,
+			}),
+		);
+		expect(document.querySelector('[data-version="6"]')?.textContent).toContain(
+			"Current",
+		);
+		expect(view.onClose).not.toHaveBeenCalled();
 	},
 );
 

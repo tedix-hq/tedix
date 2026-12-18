@@ -257,6 +257,21 @@ export function OutputVersionHistoryDialog({
 	const currentRevision = versions[0];
 	const restore = useMutation({
 		mutationFn: (request: RestoreRequest) => restoreVersion(outputId, request),
+		onError: async (error) => {
+			if (!isConflictError(error)) return;
+			await Promise.all([
+				queryClient.invalidateQueries({
+					queryKey: osQuery.osWorkspaces.outputs.history.key({
+						input: { outputId },
+					}),
+				}),
+				queryClient.invalidateQueries({
+					queryKey: osQuery.osWorkspaces.outputs.get.key({
+						input: { outputId },
+					}),
+				}),
+			]);
+		},
 		onSuccess: async () => {
 			toast.success(`Restored a version of “${title}”`);
 			setConfirming(false);
@@ -388,17 +403,21 @@ export function OutputVersionHistoryDialog({
 					    not close it as a click outside would. */}
 				<ConfirmDialog
 					open={confirming}
-					onOpenChange={setConfirming}
+					onOpenChange={(open) => {
+						if (!open && conflict) setViewing(null);
+						setConfirming(open);
+					}}
 					title={`Restore version ${asked?.revision}?`}
 					description={`“${title}” goes back to what it was in version ${asked?.revision}, saved as a new version. Nothing is deleted: every version stays in the history, so you can return to today's version the same way.`}
 					confirmLabel="Restore"
 					retryLabel={conflict ? undefined : "Try again"}
+					cancelLabel={conflict ? "Back to version history" : undefined}
 					pendingLabel="Restoring…"
 					isPending={restore.isPending}
 					confirmDisabled={conflict}
 					error={
 						conflict
-							? "This file changed since you opened this view. Reopen version history to review the latest version before restoring."
+							? "This file changed before it could be restored. Review the latest version before trying again."
 							: restore.isError
 								? fileActionRefusal(restore.error, "restore this version")
 								: undefined
