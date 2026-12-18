@@ -17,8 +17,13 @@ import {
 	syncCatalogMcpPrompts,
 	syncCatalogMcpResourceTemplates,
 } from "@tedix/db/queries/catalog/catalog-surface-sync";
-import { syncCatalogMcpTools } from "@tedix/db/queries/catalog/catalog-tool-sync";
+import {
+	getCatalogMcpTools,
+	syncCatalogMcpTools,
+} from "@tedix/db/queries/catalog/catalog-tool-sync";
 import { listInstalledMcpCatalogApps } from "./catalog-health-apps";
+import { getLatestDriftReports, saveDriftReport } from "./drift-reports";
+import { checkUpstreamDrift } from "./upstream-drift";
 
 const CATALOG_APP_ID = "catalog-dataforseo";
 
@@ -72,6 +77,52 @@ it("pages through enabled upstream catalog entries once regardless of install co
 	expect(
 		(await listInstalledMcpCatalogApps(db, "a", 5)).map(({ id }) => id),
 	).toEqual(["c"]);
+});
+
+it("keeps active tools and the open drift report when upstream lists no tools", async () => {
+	const { db } = setup();
+	await db.insert(appCatalog).values({
+		id: CATALOG_APP_ID,
+		name: "Search",
+		slug: "search",
+		connectorType: "MCP",
+		toolSource: "upstream_mcp",
+		mcpEndpointNormalized: "https://example.test/mcp",
+		lastSyncedAt: "2026-09-20T00:00:00.000Z",
+	});
+	await syncCatalogMcpTools(db, CATALOG_APP_ID, [
+		{ name: "search_pages" },
+		{ name: "get_page" },
+	]);
+	await saveDriftReport(db, {
+		catalogAppId: CATALOG_APP_ID,
+		catalogAppName: "Search",
+		addedTools: 1,
+		removedTools: 0,
+		changedTools: 0,
+		drifts: [{ toolName: "get_page", driftType: "new_upstream" }],
+		summary: "A tool was added upstream",
+	});
+
+	const result = await checkUpstreamDrift(db, CATALOG_APP_ID, async () => ({
+		kind: "listed",
+		tools: [],
+	}));
+
+	const tools = await getCatalogMcpTools(db, CATALOG_APP_ID, {
+		includeRemoved: true,
+	});
+	expect(tools.map(({ removedAt }) => removedAt)).toEqual([null, null]);
+	const reports = await getLatestDriftReports(db, {
+		catalogAppId: CATALOG_APP_ID,
+	});
+	expect(reports).toMatchObject([{ resolvedAt: null }]);
+	expect(result).toEqual({
+		addedTools: 0,
+		removedTools: 0,
+		changedTools: 0,
+		drifts: [],
+	});
 });
 
 describe("syncCatalogMcpTools", () => {

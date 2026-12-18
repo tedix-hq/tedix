@@ -132,6 +132,16 @@ export async function checkUpstreamDrift(
 	const snapshot = await getCatalogMcpTools(db, catalogAppId, {
 		includeRemoved: true,
 	});
+	if (
+		liveTools.length === 0 &&
+		snapshot.some((tool) => tool.removedAt === null)
+	) {
+		console.warn(
+			`[checkUpstreamDrift] ${catalogApp.name}: upstream listed no tools despite an active snapshot, skipping`,
+		);
+		return empty;
+	}
+
 	const snapshotByName = new Map(snapshot.map((t) => [t.toolName, t]));
 	const liveToolsByName = new Map(liveTools.map((t) => [t.name, t]));
 	const now = new Date().toISOString();
