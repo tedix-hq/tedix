@@ -343,7 +343,16 @@ export function RunCostsSection({
 				title="Costs"
 				description="Recorded usage and costs linked to this run."
 			/>
-			{summary == null && rows.length === 0 ? (
+			{costs.isPending ? (
+				<Skeleton className="h-14" aria-label="Loading costs" />
+			) : costs.isError ? (
+				<LoadError
+					title="Costs could not be loaded"
+					error={costs.error}
+					onRetry={costs.refetch}
+					retrying={costs.isFetching}
+				/>
+			) : summary == null && rows.length === 0 ? (
 				<Empty appearance="inline" title="No cost was recorded for this run" />
 			) : (
 				<MetricGrid

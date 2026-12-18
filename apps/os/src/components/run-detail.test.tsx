@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const calls = vi.hoisted(() => [] as Array<{ path: string; input: unknown }>);
+const getCallCosts = vi.hoisted(() => vi.fn().mockResolvedValue({ costs: [] }));
 vi.mock("@/lib/use-os-preferences", () => ({
 	useOsOperationalContext: () => ({ data: { authority: { role: "member" } } }),
 }));
@@ -18,6 +19,7 @@ vi.mock("@/lib/api", () => {
 			(input: unknown) => {
 				const key = path.join(".");
 				calls.push({ path: key, input });
+				if (key === "tediUsage.getCallCosts") return getCallCosts();
 				// Refetches after an action must still see well-formed reads.
 				return Promise.resolve(
 					key === "skills.listWorkflowRetryCandidates"
@@ -72,6 +74,7 @@ const cleanups: Array<() => void> = [];
 afterEach(() => {
 	cleanups.splice(0).forEach((cleanup) => cleanup());
 	calls.length = 0;
+	getCallCosts.mockReset().mockResolvedValue({ costs: [] });
 	document.body.replaceChildren();
 });
 
@@ -119,6 +122,44 @@ async function mount(element: ReactNode, seed: (client: QueryClient) => void) {
 }
 
 describe("run recovery actions", () => {
+	it("shows a cost read failure with Retry before showing an empty result", async () => {
+		const firstRead = Promise.withResolvers<never>();
+		getCallCosts.mockReturnValueOnce(firstRead.promise);
+		const { click } = await mount(<RunDetailPage />, (client) =>
+			client.setQueryData(
+				runs.workflowRunInspectQueryOptions("run-1").queryKey,
+				{
+					run: {
+						id: "run-1",
+						status: "completed",
+						tediId: "tedi-1",
+						skillId: "skill-1",
+					},
+					revision: { skillSlug: "customer-export" },
+					steps: [],
+					toolCalls: [],
+					warnings: [],
+				} as never,
+			),
+		);
+		const empty = "No cost was recorded for this run";
+		expect(
+			document.querySelector('[aria-label="Loading costs"]'),
+		).not.toBeNull();
+		expect(document.body.textContent).not.toContain(empty);
+
+		await act(async () => {
+			firstRead.reject(new TypeError("Failed to fetch"));
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		});
+		expect(document.body.textContent).toContain("Costs could not be loaded");
+		expect(document.body.textContent).not.toContain(empty);
+
+		await click("Retry");
+		expect(getCallCosts).toHaveBeenCalledTimes(2);
+		expect(document.body.textContent).toContain(empty);
+	});
+
 	it("shows a readable version check error and retries the read", async () => {
 		const refetch = vi.fn();
 		const { click } = await mount(
