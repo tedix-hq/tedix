@@ -1,5 +1,5 @@
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
-import { authorizePersonalDerivedSource } from "./personal-resource-delegation-authority";
+import { authorizePersonalDerivedSource } from "./personal-resource-delegation-run";
 import {
 	type OsDerivedAccessEnvelope,
 	OsDerivedAccessEnvelopeSchema,

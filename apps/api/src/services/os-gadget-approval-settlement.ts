@@ -1,4 +1,4 @@
-import { validatePersonalRunSources } from "./personal-resource-delegation-authority";
+import { validatePersonalRunSources } from "./personal-resource-delegation-run";
 import type { BaseContext } from "../rpc/orpc";
 import { ExecutionCapabilitySchema } from "@tedix/api-contract/schemas/execution-evidence";
 import {

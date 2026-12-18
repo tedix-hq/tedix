@@ -120,10 +120,13 @@ export async function resolveCalendarAdapter(
 			throw new Error(
 				"Personal calendar background execution requires an explicit revocable delegation",
 			);
-		const {
-			authorizePersonalResourceDelegation,
-			validatePersonalDelegationToken,
-		} = await import("../personal-resource-delegation-authority");
+		const [
+			{ authorizePersonalResourceDelegation },
+			{ validatePersonalDelegationToken },
+		] = await Promise.all([
+			import("../personal-resource-delegation-run"),
+			import("../personal-resource-delegation-authority"),
+		]);
 		const toolId = context.headers.get("X-Tedix-Mcp-Tool-Id");
 		if (!toolId)
 			throw new Error(

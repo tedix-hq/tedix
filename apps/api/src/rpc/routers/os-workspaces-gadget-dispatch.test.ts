@@ -20,7 +20,7 @@ import { listApprovalRequests } from "@tedix/db/queries/approval-reads";
 import { recordRunArtifact } from "@tedix/db/queries/artifact-writes";
 import * as personalDelegations from "@tedix/db/queries/personal-resource-delegations";
 import * as osWorkspaceResources from "@tedix/db/queries/os-workspaces/resources";
-import * as delegationAuthority from "../../services/personal-resource-delegation-authority";
+import * as delegationRun from "../../services/personal-resource-delegation-run";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 // The same digest the export path records, so a lineage assertion compares
 // against the real producer rather than a hand-copied constant.
@@ -705,7 +705,7 @@ describe("governed gadget dispatch", () => {
 			.mockImplementation((async (_db: unknown, { id }: { id: string }) =>
 				rows.get(id)) as never);
 		const validateSpy = vi
-			.spyOn(delegationAuthority, "validatePersonalRunSources")
+			.spyOn(delegationRun, "validatePersonalRunSources")
 			.mockResolvedValue(undefined as never);
 
 		try {

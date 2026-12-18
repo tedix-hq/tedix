@@ -29,7 +29,7 @@ import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { recordTediSubmissionStarted } from "../kernel/runtime-submission-bridge";
 import { tediHost } from "../lib/platform-hosts";
 import { readRunsAt } from "./workspace-schedules";
-import { personalDelegationSource } from "./personal-resource-delegation-authority";
+import { personalDelegationSource } from "./personal-resource-delegation-source";
 
 function scheduledSkillWorkflowIdempotencyKey(
 	skillId: string,

@@ -7,7 +7,7 @@ import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-co
 import {
 	authorizePersonalResourceDelegation,
 	resolvePersonalResourceDelegatedCredential,
-} from "./personal-resource-delegation-authority";
+} from "./personal-resource-delegation-run";
 import { getManagementClient } from "@tedix/auth/client";
 import { getAssignedAppRoles } from "@tedix/auth/fga";
 import { listAppReferenceMetadataByOrganization } from "@tedix/db/queries/apps";

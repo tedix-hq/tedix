@@ -2,7 +2,7 @@ import { createRouterClient } from "@orpc/server";
 import * as runs from "@tedix/db/queries/skill-runs/reports";
 import * as activity from "@tedix/db/queries/agent-session-turn-reads";
 import * as requestLedger from "@tedix/db/queries/agent-session-requests";
-import * as delegation from "../../services/personal-resource-delegation-authority";
+import * as delegation from "../../services/personal-resource-delegation-run";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { workAgentSessionsContractRouter } from "./work-agent-sessions";
 import type { BaseContext } from "../orpc";

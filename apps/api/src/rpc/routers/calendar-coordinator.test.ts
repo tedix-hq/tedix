@@ -148,8 +148,10 @@ vi.mock("../../services/provider-events/subscription-status", () => ({
 	loadSubscription: mocks.subscription,
 	statusProjection: (row: unknown) => row,
 }));
-vi.mock("../../services/personal-resource-delegation-authority", () => ({
+vi.mock("../../services/personal-resource-delegation-run", () => ({
 	authorizePersonalResourceDelegation: mocks.delegation,
+}));
+vi.mock("../../services/personal-resource-delegation-authority", () => ({
 	validatePersonalDelegationToken: (
 		row: { accountSubject: string; requiredScopes: string[] },
 		token: { id?: string; tokenSub?: string; scopes?: string[] },

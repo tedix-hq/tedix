@@ -52,7 +52,7 @@ export async function loadSubscription(
 					"Provider subscription not found",
 				);
 			const { authorizePersonalResourceDelegation } =
-				await import("../personal-resource-delegation-authority");
+				await import("../personal-resource-delegation-run");
 			const grant = await authorizePersonalResourceDelegation(context, {
 				delegationId: row.delegationId,
 				tediId: row.tediId,

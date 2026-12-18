@@ -24,7 +24,7 @@ import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
-import { preparePersonalResourceDelegation } from "../../services/personal-resource-delegation-authority";
+import { preparePersonalResourceDelegation } from "../../services/personal-resource-delegation-consent";
 import { requireWorkspace } from "./workspace-guards";
 import { resolveCreator } from "./workspace-request-context";
 import { adoptDefaultPersonalConnection } from "./connections/connection-candidates";

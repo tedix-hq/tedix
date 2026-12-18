@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@tedix/db/queries/skill-runs/reports", () => ({
 	getSkillRun: mocks.skillRun,
 }));
-vi.mock("./personal-resource-delegation-authority", () => ({
+vi.mock("./personal-resource-delegation-run", () => ({
 	authorizePersonalResourceDelegation: mocks.delegation,
 	resolvePersonalResourceDelegatedCredential: mocks.delegation,
 }));

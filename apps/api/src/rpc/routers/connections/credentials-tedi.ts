@@ -21,7 +21,7 @@ import { getToolByAppAndToolIdForOrganization } from "@tedix/db/queries/tools";
 import {
 	authorizePersonalResourceDelegation,
 	resolvePersonalResourceDelegatedCredential,
-} from "../../../services/personal-resource-delegation-authority";
+} from "../../../services/personal-resource-delegation-run";
 import {
 	AUTHZ,
 	withAuthorization,

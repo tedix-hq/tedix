@@ -7,7 +7,7 @@ import {
 	settleTediSubmission,
 } from "../../../kernel/runtime-submission-bridge";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
-import { validatePersonalRunSources } from "../../../services/personal-resource-delegation-authority";
+import { validatePersonalRunSources } from "../../../services/personal-resource-delegation-run";
 import { callSkillRuntime } from "../../../services/skill-runtime-client";
 import { AUTHZ } from "../../orpc-authorization";
 import { withOrg } from "../../org-scope";

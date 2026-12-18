@@ -62,7 +62,7 @@ export async function resolveProviderEventCredential(
 	await assertProviderEventTarget(context, subscription);
 	if (subscription.connectionScope === "user") {
 		const { resolvePersonalSubscriptionCredential } =
-			await import("../personal-resource-delegation-authority");
+			await import("../personal-resource-delegation-subscription");
 		return (
 			await resolvePersonalSubscriptionCredential(context, {
 				subscriptionId: subscription.id,

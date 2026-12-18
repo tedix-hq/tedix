@@ -14,10 +14,8 @@ import * as providers from "@tedix/db/queries/connection-providers";
 import * as connectionAuth from "@tedix/auth/connections";
 import * as connectionTokenScopes from "@tedix/auth/connection-token-scopes";
 import * as vault from "./connections/connection-candidates";
-import {
-	personalConnectionGrantFingerprint,
-	personalDelegationSource,
-} from "../../services/personal-resource-delegation-authority";
+import { personalConnectionGrantFingerprint } from "../../services/personal-resource-delegation-authority";
+import { personalDelegationSource } from "../../services/personal-resource-delegation-source";
 import type { BaseContext } from "../orpc";
 import { connectionsContractRouter } from "./connections";
 const id = "10000000-0000-4000-8000-000000000001";

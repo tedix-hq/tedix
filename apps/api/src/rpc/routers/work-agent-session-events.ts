@@ -3,7 +3,7 @@ import { SESSION_ACTIVITY_RESOURCE } from "@tedix/api-contract/schemas/agent-ses
 import { OsDerivedAccessEnvelopeSchema } from "@tedix/api-contract/schemas/os-collaboration";
 import { scrubText } from "@tedix/context-core/trace-safety";
 import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
-import { authorizePersonalResourceDelegation } from "../../services/personal-resource-delegation-authority";
+import { authorizePersonalResourceDelegation } from "../../services/personal-resource-delegation-run";
 import { listAgentSessionRequests } from "@tedix/db/queries/agent-session-requests";
 import {
 	getAgentSessionActivitySnapshot,

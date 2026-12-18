@@ -16,15 +16,17 @@ import * as consents from "@tedix/db/queries/personal-resource-delegations";
 import * as vault from "../rpc/routers/connections/connection-candidates";
 import type { BaseContext } from "../rpc/orpc";
 import {
-	authorizePersonalResourceDelegation,
-	resolvePersonalSubscriptionCredential,
-	validatePersonalRunSources,
-	authorizePersonalDerivedSource,
 	personalConnectionGrantFingerprint,
-	preparePersonalResourceDelegation,
-	personalDelegationSource,
 	validatePersonalDelegationToken,
 } from "./personal-resource-delegation-authority";
+import { preparePersonalResourceDelegation } from "./personal-resource-delegation-consent";
+import {
+	authorizePersonalDerivedSource,
+	authorizePersonalResourceDelegation,
+	validatePersonalRunSources,
+} from "./personal-resource-delegation-run";
+import { personalDelegationSource } from "./personal-resource-delegation-source";
+import { resolvePersonalSubscriptionCredential } from "./personal-resource-delegation-subscription";
 const id = "10000000-0000-4000-8000-000000000001";
 const doc =
 	"---\ncapabilities:\n  mcp:\n    google: [list_events]\n---\nCalendar skill";

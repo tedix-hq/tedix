@@ -56,15 +56,15 @@ vi.mock("../../services/skill-runtime-client", () => ({
 vi.mock("../../lib/descope-management", () => ({
 	getDescopeManagement: () => ({}),
 }));
-vi.mock("../../services/personal-resource-delegation-authority", () => ({
+vi.mock("../../services/personal-resource-delegation-consent", () => ({
 	preparePersonalResourceDelegation: async (
 		context: BaseContext,
 		input: CreatePersonalResourceDelegation,
 	) => {
 		if (mocks.realConsent) {
 			const actual = await vi.importActual<
-				typeof import("../../services/personal-resource-delegation-authority")
-			>("../../services/personal-resource-delegation-authority");
+				typeof import("../../services/personal-resource-delegation-consent")
+			>("../../services/personal-resource-delegation-consent");
 			return actual.preparePersonalResourceDelegation(context, input);
 		}
 		return {
@@ -82,7 +82,11 @@ vi.mock("../../services/personal-resource-delegation-authority", () => ({
 			revokedAt: null,
 		};
 	},
+}));
+vi.mock("../../services/personal-resource-delegation-run", () => ({
 	validatePersonalRunSources: mocks.validate,
+}));
+vi.mock("../../services/personal-resource-delegation-source", () => ({
 	personalDelegationSource: (row: Record<string, unknown>) => ({
 		workspaceResourceId: row.resourceId,
 		workspaceId: row.workspaceId,

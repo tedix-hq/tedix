@@ -45,8 +45,10 @@ vi.mock("./google-calendar", () => ({
 		validateResource: mocks.validate,
 	}),
 }));
-vi.mock("../personal-resource-delegation-authority", () => ({
+vi.mock("../personal-resource-delegation-subscription", () => ({
 	resolvePersonalSubscriptionCredential: mocks.standing,
+}));
+vi.mock("../personal-resource-delegation-run", () => ({
 	authorizePersonalResourceDelegation: mocks.authorize,
 }));
 vi.mock("../../rpc/routers/cognitive-skill-runs/run-start", () => ({

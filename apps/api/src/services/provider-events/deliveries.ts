@@ -176,7 +176,7 @@ export async function dispatchProviderEventDeliveries(context: BaseContext) {
 			}
 			if (row.connectionScope === "user") {
 				const { resolvePersonalSubscriptionCredential } =
-					await import("../personal-resource-delegation-authority");
+					await import("../personal-resource-delegation-subscription");
 				const authorization = await resolvePersonalSubscriptionCredential(
 					dispatchContext,
 					{ subscriptionId: row.id, organizationId: row.organizationId },

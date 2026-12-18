@@ -6,10 +6,8 @@ import {
 	revokePersonalResourceDelegation,
 } from "@tedix/db/queries/personal-resource-delegations";
 import type { PersonalResourceDelegationRow } from "@tedix/db/schema/personal-resource-delegations";
-import {
-	preparePersonalResourceDelegation,
-	requirePersonalDelegationOwner,
-} from "../../services/personal-resource-delegation-authority";
+import { requirePersonalDelegationOwner } from "../../services/personal-resource-delegation-authority";
+import { preparePersonalResourceDelegation } from "../../services/personal-resource-delegation-consent";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { withAuthorization } from "../orpc-authorization";

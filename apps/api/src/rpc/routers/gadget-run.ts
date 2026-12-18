@@ -2,10 +2,8 @@ import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { canonicalDigest, canonicalJson } from "../../lib/blueprint-digest";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { getPersonalResourceDelegation } from "@tedix/db/queries/personal-resource-delegations";
-import {
-	personalDelegationSource,
-	validatePersonalRunSources,
-} from "../../services/personal-resource-delegation-authority";
+import { validatePersonalRunSources } from "../../services/personal-resource-delegation-run";
+import { personalDelegationSource } from "../../services/personal-resource-delegation-source";
 import {
 	type OsDerivedResourceAccess,
 	OsDerivedAccessEnvelopeSchema,
