@@ -1,5 +1,5 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { isWorkHandoffHost, workHandoffHosts } from "./agent-traits";
+import { isWorkHandoffHost, workHandoffHosts } from "./local-session-traits";
 import type { WorkContext } from "./work";
 import {
 	assertHandoffPolicy,

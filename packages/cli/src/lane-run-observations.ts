@@ -15,7 +15,7 @@ import type {
 	LoopbackOtlpServer,
 } from "./otel-lane-telemetry";
 import type { executionSettings } from "@tedix/api-contract/schemas/runner-routing";
-import type { AgentTraits } from "./agent-traits";
+import type { AgentTraits } from "./agent-trait-types";
 import type { SessionRunDeps } from "./session-run-options";
 import type { LaneObservation, laneTranscriptReader } from "./lane-telemetry";
 

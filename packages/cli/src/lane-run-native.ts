@@ -1,6 +1,6 @@
 import type { executionSettings } from "@tedix/api-contract/schemas/runner-routing";
 import type { acpAgentRow } from "./acp-agents";
-import type { AgentTraits } from "./agent-traits";
+import type { AgentTraits } from "./agent-trait-types";
 import { createAntigravityLaneThread } from "./antigravity-lane-thread";
 import { laneAgentExecutable, prepareLaneAgent } from "./lane-agent";
 import type { LaneObservation } from "./lane-telemetry";

@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import type { SessionRunDeps } from "./session-run-options";
 import type { LaneObservation, laneTranscriptReader } from "./lane-telemetry";
-import type { AgentTraits } from "./agent-traits";
+import type { AgentTraits } from "./agent-trait-types";
 import type { LaneLimitState } from "./lane-limits";
 
 export async function createLaneLimitUsage(

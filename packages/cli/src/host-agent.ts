@@ -7,7 +7,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { localSessionTraits } from "./agent-traits";
+import { localSessionTraits } from "./local-session-traits";
 import { readAuthStatus } from "./auth-resolve";
 import { pruneStatusFiles } from "./hooks/agent-status-files";
 import { codexQueuePath } from "./hooks/answer-delivery";

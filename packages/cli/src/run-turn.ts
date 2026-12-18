@@ -1,5 +1,5 @@
 import { rememberUsageTurn } from "./runner-usage-recovery";
-import type { OwnKeyCredential } from "./agent-traits";
+import type { OwnKeyCredential } from "./own-key-credential";
 import type { WorkItem } from "@tedix/api-contract/schemas/work-item-record";
 import type { WorkItemComment } from "@tedix/api-contract/schemas/work-item-comments";
 import { isRecord } from "@tedix/api-contract/utils/is-record";

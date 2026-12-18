@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { RelayCredential } from "./agent-traits";
+import type { RelayCredential } from "./own-key-credential";
 
 /**
  * A persistent model process opens its native thread before Tedix can admit it.

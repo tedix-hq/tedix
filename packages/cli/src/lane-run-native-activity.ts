@@ -2,7 +2,7 @@ import { closeSync, existsSync, openSync, readSync, statSync } from "node:fs";
 import type { StringDecoder } from "node:string_decoder";
 import { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 import type { NativeProviderActivity } from "@tedix/api-contract/schemas/dispatcher-health";
-import type { AgentTraits } from "./agent-traits";
+import type { AgentTraits } from "./agent-trait-types";
 import type { AgentStallMonitor } from "./agent-runtime";
 import { recordExecutorUsageSignal } from "./lane-budget";
 import { laneAgentSteps } from "./lane-steps";

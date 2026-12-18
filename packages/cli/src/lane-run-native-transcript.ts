@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
-import type { AgentTraits } from "./agent-traits";
+import type { AgentTraits } from "./agent-trait-types";
 import { laneAgentSteps } from "./lane-steps";
 import type { LaneObservation, laneTranscriptReader } from "./lane-telemetry";
 import type { SessionRunDeps } from "./session-run-options";

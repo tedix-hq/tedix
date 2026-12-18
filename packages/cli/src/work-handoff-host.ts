@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { type AgentContextResult, resolveAgentContext } from "./agent-context";
-import { workHandoffHosts } from "./agent-traits";
+import { workHandoffHosts } from "./local-session-traits";
 import { readDelegations, recordDelegation } from "./delegation-ledger";
 import { recordLocalSession } from "./hooks/decision-capture-state";
 import type { HandoffBundle } from "./work-handoff-context";

@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import type { AgentTraits } from "./agent-traits";
+import type { AgentTraits } from "./agent-trait-types";
 import { laneChildEnv } from "./lane-child-env";
 import type { prepareDevinLane } from "./lane-run-devin";
 import type { LaneObservation } from "./lane-telemetry";

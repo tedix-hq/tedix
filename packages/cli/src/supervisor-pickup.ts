@@ -1,4 +1,4 @@
-import { localSessionTraits } from "./agent-traits";
+import { localSessionTraits } from "./local-session-traits";
 import {
 	handoffDelivered,
 	pendingHandoffs,

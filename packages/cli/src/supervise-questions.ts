@@ -6,7 +6,7 @@ import {
 	isLocalSessionHost,
 	type LocalSessionHost,
 	localSessionTraits,
-} from "./agent-traits";
+} from "./local-session-traits";
 import { statusEnded } from "./hooks/agent-status-files";
 import {
 	autoDeliveryPath,
