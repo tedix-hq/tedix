@@ -400,15 +400,6 @@ export function latestIso(
 	);
 }
 
-export function nextCursor<T extends { createdAt: string }>(
-	rows: T[],
-	limit: number,
-): string | null {
-	return rows.length === limit
-		? (rows[rows.length - 1]?.createdAt ?? null)
-		: null;
-}
-
 export function resolveOrganizationId(
 	context: BaseContext,
 	requestedOrganizationId?: string,

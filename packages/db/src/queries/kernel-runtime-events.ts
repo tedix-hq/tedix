@@ -10,6 +10,7 @@ import {
 	inArray,
 	isNull,
 	lt,
+	lte,
 	or,
 	type SQL,
 	sql,
@@ -37,6 +38,7 @@ import {
 } from "../schema/cognitive-runtime";
 import {
 	compareCreatedAtId,
+	compareLogText,
 	mergeLogStoreRows,
 	readFilteredArchiveRows,
 	readLogStores,
@@ -201,6 +203,8 @@ export async function listKernelRuntimeEvents(
 		kind?: TediRuntimeEventKind;
 		kinds?: readonly TediRuntimeEventKind[];
 		createdBefore?: string;
+		/** Include ties at createdBefore only when their event ID is below this ID. */
+		createdBeforeId?: string;
 		order?: "asc" | "desc";
 		limit?: number;
 		offset?: number;
@@ -214,6 +218,13 @@ export async function listKernelRuntimeEvents(
 	)
 		throw new Error("Search up to 50 conversations per batch");
 	if (input.kinds?.length === 0) return [];
+	const { createdBefore, createdBeforeId } = input;
+	// Archive ranges have an exclusive upper bound on this text column.
+	// Include the boundary timestamp in the scan and filter ties by ID below.
+	const archiveTo =
+		createdBefore && createdBeforeId !== undefined
+			? `${createdBefore}\u0001`
+			: createdBefore;
 	// Rows older than the retention keep window live in the logs database or R2 archive.
 	// Each store applies the same filters; offset applies to the merged set.
 	const pages = await readLogStoresAndArchives(
@@ -228,7 +239,7 @@ export async function listKernelRuntimeEvents(
 				offset: undefined,
 			}),
 		{
-			to: input.createdBefore,
+			to: createdBefore,
 			readArchive: async (source) => {
 				if (!input.organizationId) return [];
 				const needle = input.messageSearch?.query.toLowerCase();
@@ -238,7 +249,7 @@ export async function listKernelRuntimeEvents(
 					{
 						table: "kernel_runtime_events",
 						ownerId: input.organizationId,
-						to: input.createdBefore,
+						to: archiveTo,
 						limit: input.id ? Math.min(archiveLimit, 1) : archiveLimit,
 						order: input.order ?? "desc",
 					},
@@ -254,7 +265,13 @@ export async function listKernelRuntimeEvents(
 						if (input.id && row.id !== input.id) return false;
 						if (input.kind && row.kind !== input.kind) return false;
 						if (input.kinds && !input.kinds.includes(row.kind)) return false;
-						if (input.createdBefore && row.createdAt >= input.createdBefore)
+						if (
+							createdBefore &&
+							(row.createdAt > createdBefore ||
+								(row.createdAt === createdBefore &&
+									(createdBeforeId === undefined ||
+										compareLogText(row.id, createdBeforeId) >= 0)))
+						)
 							return false;
 						if (input.messageSearch) {
 							if (
@@ -289,10 +306,17 @@ export async function listKernelRuntimeEvents(
 	);
 	if (pages)
 		return mergeLogStoreRows(pages, {
-			compare: input.order ? compareCreatedAtId(input.order) : undefined,
+			compare: input.order
+				? compareCreatedAtId(input.order, compareLogText)
+				: undefined,
 			limit: input.limit,
 			offset: input.offset,
 		});
+	// Match SQLite's binary ID ordering in Postgres and the archive.
+	const eventId =
+		coreStore(db) === "postgres"
+			? sql`${kernelRuntimeEvents.id} collate "C"`
+			: sql`${kernelRuntimeEvents.id}`;
 	const conditions = [
 		...(input.organizationId
 			? [eq(kernelRuntimeEvents.organizationId, input.organizationId)]
@@ -328,8 +352,19 @@ export async function listKernelRuntimeEvents(
 		...(input.kind ? [eq(kernelRuntimeEvents.kind, input.kind)] : []),
 		// bound-params: kinds is a subset of the closed TediRuntimeEventKind enum
 		...(input.kinds ? [inArray(kernelRuntimeEvents.kind, input.kinds)] : []),
-		...(input.createdBefore
-			? [lt(kernelRuntimeEvents.createdAt, input.createdBefore)]
+		...(createdBefore
+			? [
+					createdBeforeId === undefined
+						? lt(kernelRuntimeEvents.createdAt, createdBefore)
+						: and(
+								// Keep an indexable time bound even when there are ties.
+								lte(kernelRuntimeEvents.createdAt, createdBefore),
+								or(
+									lt(kernelRuntimeEvents.createdAt, createdBefore),
+									lt(eventId, createdBeforeId),
+								),
+							),
+				]
 			: []),
 	];
 	const order =
@@ -339,10 +374,7 @@ export async function listKernelRuntimeEvents(
 		.from(kernelRuntimeEvents)
 		.where(and(...conditions));
 	const query = order
-		? base.orderBy(
-				order(kernelRuntimeEvents.createdAt),
-				order(kernelRuntimeEvents.id),
-			)
+		? base.orderBy(order(kernelRuntimeEvents.createdAt), order(eventId))
 		: base;
 	if (input.limit !== undefined && input.offset) {
 		return query.limit(input.limit).offset(input.offset);

@@ -3,6 +3,7 @@ import { configureLogStore } from "@tedix/db/client";
 import { postgresClientView } from "@tedix/db/core-store/client";
 import { searchAuditEvents } from "@tedix/db/queries/audit";
 import { listPgRetentionPartitions } from "@tedix/db/queries/d1-retention-partitions";
+import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events";
 import {
 	auditDeliveryOutbox,
 	auditMetadataRefs,
@@ -162,6 +163,33 @@ describe("Postgres monthly partition retention + R2 Parquet archive & merged rea
 			await createPartitionedPgFixture();
 		const { bucket, store } = createMemoryR2();
 		try {
+			const createdAt = "2026-06-12T09:00:00.000Z";
+			await pg.engine.exec(`
+				INSERT INTO kernel_runtime_events (id, organization_id, conversation_id, kind, created_at)
+				VALUES ('msg-A', 'org-alpha', 'conv-tied', 'message.received', '${createdAt}'),
+					('msg-a', 'org-alpha', 'conv-tied', 'message.received', '${createdAt}'),
+					('msg-z', 'org-alpha', 'conv-tied', 'message.received', '${createdAt}');
+			`);
+			const tiedPage = {
+				organizationId: "org-alpha",
+				conversationId: "conv-tied",
+				order: "desc" as const,
+				limit: 2,
+			};
+			const nextTiedPage = {
+				...tiedPage,
+				createdBefore: createdAt,
+				createdBeforeId: "msg-a",
+			};
+			expect(
+				(await listKernelRuntimeEvents(pg.db, tiedPage)).map(({ id }) => id),
+			).toEqual(["msg-z", "msg-a"]);
+			expect(
+				(await listKernelRuntimeEvents(pg.db, nextTiedPage)).map(
+					({ id }) => id,
+				),
+			).toEqual(["msg-A"]);
+
 			const run = await runD1Retention({
 				db: pg.db,
 				bucket,
@@ -232,6 +260,14 @@ describe("Postgres monthly partition retention + R2 Parquet archive & merged rea
 			// Configure R2 Parquet archive source on Postgres client and verify merged readers!
 			const archiveSource = createR2ParquetLogArchiveSource(bucket);
 			configureLogStore(pg.db, {}, [archiveSource], postgresClientView(pg.db));
+			expect(
+				(await listKernelRuntimeEvents(pg.db, tiedPage)).map(({ id }) => id),
+			).toEqual(["msg-z", "msg-a"]);
+			expect(
+				(await listKernelRuntimeEvents(pg.db, nextTiedPage)).map(
+					({ id }) => id,
+				),
+			).toEqual(["msg-A"]);
 
 			// 1. Audit search merges live Postgres + dropped R2 Parquet, tenant-scoped
 			const auditSearch = await searchAuditEvents(pg.db, {

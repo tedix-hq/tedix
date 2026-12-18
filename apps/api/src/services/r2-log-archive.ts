@@ -40,6 +40,7 @@ import {
 	logArchiveRemovalBlocker,
 	readableLogArchivePartitions,
 } from "@tedix/db/utils/log-archive";
+import { compareLogText } from "@tedix/db/utils/log-store";
 import { decodeParquet, encodeParquet } from "@tedix/db/utils/parquet";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { fencedOrganizationBucket } from "./organization-storage-write";
@@ -319,6 +320,10 @@ export function createR2ParquetLogArchiveSource(
 
 			const parsedCursor = parseArchiveCursor(request.cursor);
 			const matched: Array<{ ts: string; id: string; hydrated: T }> = [];
+			const compareText =
+				request.table === "kernel_runtime_events"
+					? compareLogText
+					: (a: string, b: string) => a.localeCompare(b);
 
 			for (const part of orderedPartitions) {
 				const obj = await bucket.get(part.objectKey);
@@ -335,8 +340,8 @@ export function createR2ParquetLogArchiveSource(
 					if (toBound && ts > toBound) continue;
 					if (parsedCursor) {
 						const cmp =
-							ts.localeCompare(parsedCursor.timestamp) ||
-							id.localeCompare(parsedCursor.id);
+							compareText(ts, parsedCursor.timestamp) ||
+							compareText(id, parsedCursor.id);
 						if (request.order === "desc" ? cmp >= 0 : cmp <= 0) continue;
 					}
 					matched.push({
@@ -349,7 +354,7 @@ export function createR2ParquetLogArchiveSource(
 
 			const sign = request.order === "desc" ? -1 : 1;
 			matched.sort(
-				(a, b) => sign * (a.ts.localeCompare(b.ts) || a.id.localeCompare(b.id)),
+				(a, b) => sign * (compareText(a.ts, b.ts) || compareText(a.id, b.id)),
 			);
 
 			const limit = Math.max(0, request.limit);

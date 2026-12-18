@@ -7,7 +7,6 @@ import {
 	listKernelRuntimeEvents,
 } from "@tedix/db/queries/kernel-runtime-events";
 import {
-	nextCursor,
 	nonNullRecord,
 	resolveOrganizationId,
 	shouldFailSoftKernelRuntimeRead,
@@ -175,6 +174,25 @@ export const readConversationEventsRoute = authed.readConversationEvents
 		}
 	});
 
+function readMessageCursor(cursor: string | undefined) {
+	if (cursor?.startsWith("[")) {
+		try {
+			const key: unknown = JSON.parse(cursor);
+			if (
+				Array.isArray(key) &&
+				key.length === 2 &&
+				typeof key[0] === "string" &&
+				typeof key[1] === "string"
+			) {
+				return { createdBefore: key[0], createdBeforeId: key[1] };
+			}
+		} catch {
+			// Keep the timestamp-only behavior for old cursors.
+		}
+	}
+	return { createdBefore: cursor };
+}
+
 export const readMessagesRoute = authed.readMessages
 	.use(AUTHZ.tedisRead)
 	.handler(async ({ context, input }) => {
@@ -192,7 +210,7 @@ export const readMessagesRoute = authed.readMessages
 				organizationId,
 				conversationId: input.conversationId,
 				kinds: ["message.received", "message.completed", "run.completed"],
-				createdBefore: input.cursor,
+				...readMessageCursor(input.cursor),
 				order: "desc",
 				limit: rowReadLimit,
 			});
@@ -210,6 +228,7 @@ export const readMessagesRoute = authed.readMessages
 			}
 			throw error;
 		}
+		const scannedBoundary = rows.length === rowReadLimit ? rows.at(-1) : null;
 		rows = await excludeWithdrawnSteering(
 			context.db,
 			organizationId,
@@ -237,6 +256,10 @@ export const readMessagesRoute = authed.readMessages
 			homeRunsById,
 		);
 		const messageRowsDesc = rows.filter(isHomeMessageEvent).slice(0, limit);
+		const pageBoundary =
+			messageRowsDesc.length === limit
+				? messageRowsDesc.at(-1)
+				: scannedBoundary;
 		const messageRows = [...messageRowsDesc].reverse().sort((a, b) => {
 			// Completion events now carry their actual append time so offset-stream
 			// readers cannot miss a late insert. Preserve the transcript's invariant
@@ -295,9 +318,8 @@ export const readMessagesRoute = authed.readMessages
 				}
 				return [message];
 			}),
-			nextCursor:
-				messageRowsDesc.length >= limit
-					? (messageRowsDesc[messageRowsDesc.length - 1]?.createdAt ?? null)
-					: nextCursor(rows, rowReadLimit),
+			nextCursor: pageBoundary
+				? JSON.stringify([pageBoundary.createdAt, pageBoundary.id])
+				: null,
 		};
 	});

@@ -162,13 +162,23 @@ export function mergeLogStoreRows<T extends { id: string }>(
 		: rows.slice(start, start + options.limit);
 }
 
+/** UTF-8 binary text order, as used by SQLite and Postgres COLLATE "C". */
+export function compareLogText(a: string, b: string): number {
+	for (let index = 0; index < Math.min(a.length, b.length); index++) {
+		if (a[index] === b[index]) continue;
+		return a.codePointAt(index)! - b.codePointAt(index)!;
+	}
+	return a.length - b.length;
+}
+
 /** `(createdAt, id)` text ordering shared by the runtime event tables. */
 export function compareCreatedAtId<T extends { createdAt: string; id: string }>(
 	direction: "asc" | "desc",
+	compareText = (a: string, b: string) => a.localeCompare(b),
 ): (a: T, b: T) => number {
 	const sign = direction === "desc" ? -1 : 1;
 	return (a, b) =>
-		sign * (a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+		sign * (compareText(a.createdAt, b.createdAt) || compareText(a.id, b.id));
 }
 
 /** `(timestamp, id)` ordering of audit rows, newest first when `desc`. */

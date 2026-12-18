@@ -21,6 +21,40 @@ import {
 } from "./__tests__/kernel-runtime-db";
 
 describe("kernel runtime router: core", () => {
+	it("pages through Home messages sharing a timestamp without gaps or duplicates", async () => {
+		const db = createKernelRuntimeDb();
+		const client = createKernelRuntimeClient(createContext(db));
+		const conversationId = "home:tied-messages";
+		const createdAt = "2026-07-18T10:00:00.000Z";
+		await db.insert(kernelRuntimeEvents).values(
+			["message-b", "message-c", "message-a"].map((id) => ({
+				id,
+				organizationId: ORG_ID,
+				conversationId,
+				kind: "message.received" as const,
+				payload: { content: id },
+				createdAt,
+			})),
+		);
+
+		const input = { conversationId, limit: 2 };
+		const first = await client.readMessages(input);
+		expect(first.messages.map(({ id }) => id)).toEqual([
+			"message-b",
+			"message-c",
+		]);
+		expect(first.nextCursor).toBeTruthy();
+		const second = await client.readMessages({
+			...input,
+			cursor: first.nextCursor ?? undefined,
+		});
+		expect(second.messages.map(({ id }) => id)).toEqual(["message-a"]);
+		expect(second.nextCursor).toBeNull();
+
+		const legacy = await client.readMessages({ ...input, cursor: createdAt });
+		expect(legacy.messages).toEqual([]);
+	});
+
 	it("maps invalid causal event references to CONFLICT", async () => {
 		const db = createKernelRuntimeDb();
 		await expect(
