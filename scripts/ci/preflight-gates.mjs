@@ -743,8 +743,7 @@ const gates = [
 	},
 ];
 
-// CI runners discard /tmp logs; keep the full failure in the job log.
-const SHOWN_LINES = process.env.CI ? Infinity : 12;
+const SHOWN_LINES = 12;
 const isTerminal = Boolean(process.stderr.isTTY);
 const active = gates.filter(
 	(gate) => gate.when && gateInProfile(gate.name, profile),
@@ -980,14 +979,30 @@ const KIND_NOTE = {
 	main: "also fails on the push base without this change: wait for main to be fixed, then run the push again",
 };
 
+function localFailureExcerpt(lines) {
+	const failureLines = [];
+	const otherLines = [];
+	let inFailure = false;
+	for (const line of lines) {
+		if (/^\s*ok(?:\s|$)/.test(line)) {
+			inFailure = false;
+			continue;
+		}
+		if (/^\s*(?:FAIL\b|✗|error\b)/i.test(line)) inFailure = true;
+		(inFailure ? failureLines : otherLines).push(line);
+	}
+	return [...failureLines, ...otherLines].slice(0, SHOWN_LINES);
+}
+
 for (const { gate, output, ms, kind } of failures) {
 	const lines = output.split("\n");
-	const shown = lines.slice(0, SHOWN_LINES);
+	// CI runners discard /tmp logs; keep the full failure in the job log.
+	const shown = process.env.CI ? lines : localFailureExcerpt(lines);
 	console.error(`\n✗ ${gate.name} (${formatDuration(ms)})`);
 	for (const line of shown) console.error(`    ${line}`);
-	if (lines.length > SHOWN_LINES) {
+	if (lines.length > shown.length) {
 		console.error(
-			`    ... ${lines.length - SHOWN_LINES} more lines, full log: ${writeLog(gate, output)}`,
+			`    ... ${lines.length - shown.length} more lines, full log: ${writeLog(gate, output)}`,
 		);
 	}
 	const fix = typeof gate.fix === "function" ? gate.fix(output) : gate.fix;

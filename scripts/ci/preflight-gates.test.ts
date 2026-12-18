@@ -209,7 +209,12 @@ describe("procedure parity infrastructure retry", () => {
 const fs = require("node:fs");
 const args = process.argv.slice(2);
 if (args.includes("lint:repo") && process.env.PREFLIGHT_FAIL_LINT === "1") {
-  console.log("Architecture boundary violation");
+  console.log("Running repository lint");
+  for (let index = 0; index < 14; index++) {
+    console.log("ok   scripts/check-" + index + ".ts (0.1s)");
+  }
+  console.error("\\nFAIL scripts/lint-d1.ts (exit 1, 0.1s)");
+  console.error("  unbounded inArray() list: packages/db/src/queries/example.ts:118");
   process.exit(1);
 }
 if (!args.includes("apps/api")) process.exit(0);
@@ -243,8 +248,9 @@ if (outcome === "assertion") {
 					encoding: "utf8",
 					env: {
 						...process.env,
-						CI: "1",
+						CI: lintFailure ? "" : "1",
 						PATH: `${bin}:${dirname(realNode)}:${process.env.PATH}`,
+						TMPDIR: root,
 						PREFLIGHT_API_CALLS: calls,
 						PREFLIGHT_API_OUTCOMES: JSON.stringify(apiOutcomes),
 						PREFLIGHT_FAIL_LINT: lintFailure ? "1" : "0",
@@ -294,10 +300,15 @@ if (outcome === "assertion") {
 		expect(result.apiCalls).toBe(1);
 	});
 
-	test("a red train candidate records the failing gate and never starts parity", () => {
+	test("a red train candidate shows the failing lint check and finding first, then stops", () => {
 		const result = check(["pass"], true);
 		expect(result.status).toBe(1);
 		expect(result.apiCalls).toBe(0);
+		expect(result.stderr).toMatch(
+			/✗ lint:repo \(architecture boundaries\) \([^)]+\)\n    FAIL scripts\/lint-d1\.ts[^\n]*\n      unbounded inArray\(\) list: packages\/db\/src\/queries\/example\.ts:118/,
+		);
+		expect(result.stderr).not.toContain("ok   scripts/check-");
+		expect(result.stderr).toContain("... 14 more lines, full log:");
 		expect(result.stderr).toContain(
 			'pre-push-timing: {"name":"lint:repo (architecture boundaries)","outcome":"failed","ms":',
 		);
