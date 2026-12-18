@@ -95,19 +95,7 @@ export function runAgentLaunchHost(runner: WorkRunner) {
 			return runner.directory;
 		},
 		finishPreparation: runner.finishPreparation.bind(runner),
-		identityApproval: runner.identityApproval.bind(runner),
-		get identityApprovals() {
-			return runner.identityApprovals;
-		},
-		get identityRecheckAt() {
-			return runner.identityRecheckAt;
-		},
-		set identityRecheckAt(value) {
-			runner.identityRecheckAt = value;
-		},
-		get identityRegistration() {
-			return runner.identityRegistration;
-		},
+		registerSession: runner.registerSession,
 		leases: runner.leases,
 		log: runner.log,
 		offers: runner.offers,
@@ -122,9 +110,6 @@ export function runAgentLaunchHost(runner: WorkRunner) {
 		},
 		get ownerEnv() {
 			return runner.ownerEnv;
-		},
-		get policy() {
-			return runner.policy;
 		},
 		recordLimit: runner.recordLimit.bind(runner),
 		recordUnpushedCommits: runner.recordUnpushedCommits.bind(runner),

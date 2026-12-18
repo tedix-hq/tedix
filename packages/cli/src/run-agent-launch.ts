@@ -9,12 +9,10 @@ import {
 import { effectiveProviders } from "@tedix/api-contract/utils/runner-providers";
 import { join } from "node:path";
 import {
-	executorName,
 	resumeThenFresh,
 	isProviderAuthFailure,
 	LocalExecutorCapacityError,
 } from "./lane-routing";
-import { BOOTSTRAP_AWAITING_APPROVAL } from "./external-agent-gateway";
 import { laneAgentExecutable } from "./lane-agent";
 import { AgentUnavailable } from "./agent-unavailable";
 import { unavailableBackoff } from "./scheduler-pacing";
@@ -23,24 +21,19 @@ import { RUN_HEARTBEAT_FILE } from "./supervise-runner-process";
 import type { LaneObservation } from "./lane-telemetry";
 import { WorkAttemptRunnerSampleSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 import { CliReadError } from "./hooks/hook-io";
-import {
-	recordDispatcherIdentityApprovals,
-	recordDispatcherReliability,
-} from "./dispatcher-health-record";
+import { recordDispatcherReliability } from "./dispatcher-health-record";
 import {
 	RestartResumeFallback,
 	RestartSessionLost,
 } from "./lane-receipt-schema";
 import { receiptCostMicros } from "./lane-receipts";
 import { retainsInterruptedWork } from "./lane-retry-state";
-import { serialCalls } from "./lane-dispatch-calls";
 import { leaseWritesStopped } from "./runner-leases";
 import {
 	RunnerAdmission,
 	WorkRevisedDuringPreparationError,
 	RunnerStoppingError,
 } from "./runner-admission";
-import { RunnerIdentityApprovalError } from "./runner-identity-approval-error";
 import type { runAgentLaunchHost } from "./runner-run-hosts";
 import type { PreparedRunState } from "./runner-run";
 import { ModelPinMismatchError } from "./run-provider-route";
@@ -310,58 +303,16 @@ export async function launchRunAgent(
 			item.id,
 			`Retained ${executor} session ${previousSession} is gone; started a fresh session before admission`,
 		);
-	let queueIdentity = runner.identityRegistration.get(executor);
-	if (!queueIdentity) {
-		queueIdentity = serialCalls();
-		runner.identityRegistration.set(executor, queueIdentity);
-	}
 	const registerSession = () =>
-		queueIdentity(async () => {
-			const blocked = runner.identityApproval(executor);
-			if (blocked && !adopted) throw new RunnerIdentityApprovalError(blocked);
-			receipt.session = adopted?.session ?? `${executor}:${thread.thread.id}`;
-			if (!adopted)
-				receipt.oneOffSession =
-					!resumed || previousSession === heldThread
-						? receipt.session
-						: undefined;
-			const sessionHarness = receipt.session.split(":", 1)[0]!;
-			runner.save(path, receipt);
-			return runner
-				.call<{ principalKey: string }>(
-					[
-						"agent",
-						"start",
-						"--agent-harness",
-						sessionHarness,
-						"--agent-harness-version",
-						thread.thread.cliVersion,
-						"--model-provider",
-						thread.modelProvider,
-						"--model-id",
-						thread.model,
-						"--model-version",
-						`unpinned:${thread.model}@${sessionHarness}/${thread.thread.cliVersion}`,
-					],
-					receipt.session,
-				)
-				.catch((error: unknown) => {
-					if (
-						adopted ||
-						!(error instanceof CliReadError) ||
-						!error.message.includes(BOOTSTRAP_AWAITING_APPROVAL)
-					)
-						throw error;
-					const reason = `Approve runner identity for ${executorName(executor, runner.policy)}`;
-					runner.identityApprovals[executor] = reason;
-					runner.identityRecheckAt = Date.now() + 60_000;
-					recordDispatcherIdentityApprovals(
-						runner.directory,
-						runner.identityApprovals,
-					);
-					runner.log("runner-identity-blocked", undefined, reason);
-					throw new RunnerIdentityApprovalError(reason);
-				});
+		runner.registerSession({
+			executor,
+			thread,
+			receipt,
+			path,
+			adopted,
+			resumed,
+			previousSession,
+			heldThread,
 		});
 	const identity = devinTurnEndOnly
 		? { principalKey: adopted!.executorKey! }

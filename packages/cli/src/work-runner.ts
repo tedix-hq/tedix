@@ -39,6 +39,7 @@ import { type RunnerDeps, defaultDeps } from "./runner-deps";
 import { RunnerToolChoice } from "./runner-placement";
 import { RunnerOffers } from "./runner-offers";
 import { RunnerLeases } from "./runner-leases";
+import { createSessionRegistration } from "./runner-session-registration";
 import { RunnerSettlement } from "./runner-settlement";
 import { settlementKey } from "./runner-settlement-helpers";
 import { RunnerAdmission } from "./runner-admission";
@@ -80,7 +81,6 @@ export class WorkRunner {
 	private readonly lifecycle: ReturnType<typeof createLaneServeLifecycle>;
 	private lifecycleHost() {
 		return {
-			bridgedLeases: this.bridgedLeases,
 			running: this.running,
 			settlements: this.settlements,
 			leases: this.leases,
@@ -122,7 +122,7 @@ export class WorkRunner {
 			availability: this.availability,
 			preparing: this.preparing,
 			directory: this.directory,
-			refusedBridges: this.refusedBridges,
+			refusedBridges: this.leases.refusedBridges,
 			settlementChecked: this.settlementChecked,
 			queue: this.queue,
 			options: this.options,
@@ -176,10 +176,7 @@ export class WorkRunner {
 	readonly identityApprovals: Record<string, string>;
 	peerIdentityApprovals: Record<string, string> = {};
 	identityRecheckAt = 0;
-	readonly identityRegistration = new Map<
-		string,
-		ReturnType<typeof serialCalls>
-	>();
+	readonly registerSession: ReturnType<typeof createSessionRegistration>;
 	health: LocalDispatcherHealth[] = [];
 	healthCheckedAt = 0;
 	readonly takeoverOffset = new Map<LocalExecutor, number>();
@@ -230,9 +227,6 @@ export class WorkRunner {
 	private readonly execution: RunnerExecution;
 	readonly watchLease: RunnerExecution["watchLease"];
 	private readonly startedAt = Date.now();
-	/** Lease renewals for runs a previous runner left, by Attempt ID. */
-	private bridgedLeases = new Map<string, () => void>();
-	private refusedBridges = new Set<string>();
 	readonly sendSteps: RunnerExecution["sendSteps"];
 	readonly pollMessages: RunnerExecution["pollMessages"];
 	readonly reportInspection: RunnerExecution["reportInspection"];
@@ -314,6 +308,21 @@ export class WorkRunner {
 			this.log("antigravity-path-resolved", undefined, antigravity);
 		}
 		this.identityApprovals = readDispatcherIdentityApprovals(directory);
+		const runner = this;
+		this.registerSession = createSessionRegistration({
+			call: this.call,
+			directory,
+			identityApproval: this.identityApproval.bind(this),
+			identityApprovals: this.identityApprovals,
+			set identityRecheckAt(value: number) {
+				runner.identityRecheckAt = value;
+			},
+			log: this.log,
+			get policy() {
+				return runner.policy;
+			},
+			save: this.save.bind(this),
+		});
 		this.preflight = cachedExecutorPreflight(
 			options.repo,
 			(executor, reason) =>
@@ -352,7 +361,25 @@ export class WorkRunner {
 		this.offers = new RunnerOffers(this.offersHost());
 		this.availability.tedi = this.offers.tediStatus();
 		this.budgets = readBudgets(directory);
-		this.leases = new RunnerLeases(this.leasesHost());
+		this.leases = new RunnerLeases({
+			startedAt: this.startedAt,
+			directory,
+			receipts: this.receipts,
+			settlements: this.settlements,
+			settlementKey,
+			running: this.running,
+			preparing: this.preparing,
+			latestAttempt: this.execution.latestAttempt,
+			archiveEndedRun: (row, attempt) =>
+				this.recovery.archiveEndedRun(row, attempt),
+			reconcileUsage: (row) => this.recovery.reconcileUsage(row),
+			renewLease: this.execution.renewLease,
+			log: this.log,
+			save: this.save.bind(this),
+			path: this.path.bind(this),
+			maintenance: this.maintenance,
+			watchLease: this.watchLease,
+		});
 		this.settlement = new RunnerSettlement(this.settlementHost());
 		this.admission = new RunnerAdmission(this.admissionHost());
 		this.placement = new RunnerToolChoice(this.placementHost());
@@ -484,30 +511,6 @@ export class WorkRunner {
 		return this.storage.path(item);
 	}
 	readonly leases: RunnerLeases;
-	private leasesHost() {
-		return {
-			startedAt: this.startedAt,
-			directory: this.directory,
-			receipts: this.receipts,
-			refusedBridges: this.refusedBridges,
-			settlements: this.settlements,
-			settlementKey,
-			running: this.running,
-			preparing: this.preparing,
-			bridgedLeases: this.bridgedLeases,
-			latestAttempt: this.execution.latestAttempt,
-			archiveEndedRun: (
-				...args: Parameters<WorkRunner["recovery"]["archiveEndedRun"]>
-			) => this.recovery.archiveEndedRun(...args),
-			reconcileUsage: (row: Receipt) => this.recovery.reconcileUsage(row),
-			renewLease: this.execution.renewLease,
-			log: this.log,
-			save: this.save.bind(this),
-			path: this.path.bind(this),
-			maintenance: this.maintenance,
-			watchLease: this.watchLease,
-		};
-	}
 	scanReceipts() {
 		return this.storage.scanReceipts();
 	}

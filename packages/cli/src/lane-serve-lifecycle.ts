@@ -1,4 +1,4 @@
-import { parseServeOptions } from "./lane-serve-options";
+import { parseServeOptions, type ServeOptions } from "./lane-serve-options";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { homedir } from "node:os";
@@ -29,23 +29,33 @@ import { installLaneService } from "./lane-service";
 import { recordDispatcherNextCheck } from "./dispatcher-health-record";
 import { writeDispatcherHealthSource } from "./dispatcher-health-source";
 import { type RunnerDeps } from "./runner-deps";
-import type { WorkRunner } from "./work-runner";
+import type { RunMaintenance } from "./lane-run-maintenance";
+import type { RunnerLeases } from "./runner-leases";
+import type { RunnerLog } from "./runner-log";
+
+type LifecycleHost = {
+	running: ReadonlyMap<string, Promise<void>>;
+	settlements: ReadonlyMap<string, Promise<void>>;
+	leases: Pick<RunnerLeases, "bridgeLeftLeases" | "hasBridges" | "stopBridges">;
+	options: Pick<ServeOptions, "executor" | "scope">;
+	log: RunnerLog["log"];
+	deps: Pick<RunnerDeps, "gatewayCooldownUntil">;
+	identityReads: ReadonlySet<Promise<void>>;
+	maintenance: Pick<RunMaintenance, "keys" | "pending">;
+};
 
 /** Spreads dispatchers that wake on the same cooldown end. */
 const COOLDOWN_WAKE_JITTER_MS = 5_000;
 
 /** Leave time for the bounded stop and supervisor restart within five minutes. */
 const RESTART_GRACE_MS = 4 * 60_000;
-export function createLaneServeLifecycle(
-	host: ReturnType<WorkRunner["lifecycleHost"]>,
-) {
+export function createLaneServeLifecycle(host: LifecycleHost) {
 	let stopping = false;
 	let restartDeadline: number | undefined;
 
 	const stop = () => {
 		stopping = true;
-		for (const stop of host.bridgedLeases.values()) stop();
-		host.bridgedLeases.clear();
+		host.leases.stopBridges();
 	};
 
 	function admissionClosed() {
@@ -55,7 +65,7 @@ export function createLaneServeLifecycle(
 	function hasActiveRuns() {
 		return (
 			host.running.size > 0 ||
-			host.bridgedLeases.size > 0 ||
+			host.leases.hasBridges ||
 			host.settlements.size > 0
 		);
 	}
@@ -75,7 +85,7 @@ export function createLaneServeLifecycle(
 			restartDeadline = now + RESTART_GRACE_MS;
 			// A second update can arrive before the first recovery pass.
 			// Keep renewing inherited Attempts while the supervisor waits.
-			if (!host.bridgedLeases.size) void host.leases.bridgeLeftLeases();
+			if (!host.leases.hasBridges) void host.leases.bridgeLeftLeases();
 			if (hasActiveRuns()) {
 				const reason = version ? `CLI ${version}` : "a requested restart";
 				const message = `${host.options.executor} (pid ${process.pid}) paused new starts for ${reason}, waiting up to four minutes for active runs`;
@@ -172,8 +182,24 @@ function supervised(key: string): boolean {
 	}
 }
 
+type ServeRunner = {
+	stop(): void;
+	canRestart(version: string | undefined, requested: boolean): boolean;
+	readonly hasActiveRuns: boolean;
+	reportThroughput(signal: AbortSignal): void;
+	startRequested(workItemId: string): Promise<boolean>;
+	tick(): Promise<void>;
+	nextTickDelayMs(): number;
+	drain(deadlineMs?: number): Promise<boolean>;
+	inFlight(): string[];
+};
+
 export async function runServeLifecycle(
-	Runner: typeof WorkRunner,
+	Runner: new (
+		options: ServeOptions,
+		directory: string,
+		deps?: Partial<RunnerDeps>,
+	) => ServeRunner,
 	args: string[],
 	installedVersion: () => string | undefined | Promise<string | undefined>,
 	deps?: Partial<RunnerDeps>,
@@ -203,7 +229,7 @@ export async function runServeLifecycle(
 	const directory = join(configDirectory, "dispatchers", key);
 	mkdirSync(directory, { recursive: true, mode: 0o700 });
 	const locks: ReturnType<typeof beginFileLock>[] = [];
-	let dispatcher: WorkRunner | undefined;
+	let dispatcher: ServeRunner | undefined;
 	let stopping = false;
 	let abandoned = false;
 	let updating = false;

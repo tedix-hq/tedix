@@ -3,7 +3,11 @@ import { RUN_HEARTBEAT_FILE } from "./supervise-runner-process";
 import { isAttemptRefusal, isMissingAgentSession } from "./lease-renewer";
 import { type WorkAttemptRunnerSample } from "@tedix/api-contract/schemas/work-agent-sessions";
 import { readLaneReceipts } from "./lane-receipt-io";
-import { type Receipt, receiptCostMicros } from "./lane-receipts";
+import {
+	type Receipt,
+	type WorkAttempt,
+	receiptCostMicros,
+} from "./lane-receipts";
 import {
 	LEASE_BRIDGE_WINDOW_MS,
 	isSettlementOutcome,
@@ -12,14 +16,52 @@ import {
 } from "./lane-retry-state";
 import { alive } from "./lane-processes";
 import { withdrawLanePush } from "./lane-landing";
-import type { WorkRunner } from "./work-runner";
+import type { latestLeaseAttempt } from "./lane-dispatch-calls";
+import type { DispatchItem } from "./lane-dispatch-projection";
+import type { LeaseWatch } from "./lane-leases";
+import type { RunMaintenance } from "./lane-run-maintenance";
+import type { RunnerDeps } from "./runner-deps";
+import type { RunnerLog } from "./runner-log";
+
+type LeaseHost = {
+	startedAt: number;
+	directory: string;
+	receipts: Parameters<typeof readLaneReceipts>[1];
+	settlements: ReadonlyMap<string, Promise<void>>;
+	settlementKey: (receipt: Receipt) => string;
+	running: ReadonlyMap<string, Promise<void>>;
+	preparing: ReadonlySet<string>;
+	latestAttempt: ReturnType<typeof latestLeaseAttempt>;
+	archiveEndedRun: (receipt: Receipt, attempt: WorkAttempt) => Promise<void>;
+	reconcileUsage: (receipt: Receipt) => Promise<unknown>;
+	renewLease: ReturnType<RunnerDeps["createHeartbeat"]>;
+	log: RunnerLog["log"];
+	save: (path: string, receipt: Receipt) => void;
+	path: (item: Pick<DispatchItem, "id" | "version">) => string;
+	maintenance: Pick<RunMaintenance, "scheduleCleanup">;
+	watchLease: LeaseWatch;
+};
 
 export function leaseWritesStopped(receipt: Receipt) {
 	return receipt.leaseRejected || receipt.sessionRecovery === "pending";
 }
 
 export class RunnerLeases {
-	constructor(private readonly host: ReturnType<WorkRunner["leasesHost"]>) {}
+	/** Lease renewals for runs a previous runner left, by Attempt ID. */
+	private readonly bridgedLeases = new Map<string, () => void>();
+	private readonly refused = new Set<string>();
+	readonly refusedBridges: ReadonlySet<string> = this.refused;
+
+	constructor(private readonly host: LeaseHost) {}
+
+	get hasBridges(): boolean {
+		return this.bridgedLeases.size > 0;
+	}
+
+	stopBridges() {
+		for (const attemptId of this.bridgedLeases.keys())
+			this.stopBridge(attemptId);
+	}
 
 	/**
 	 * Renews the leases of runs a previous runner left until this runner takes
@@ -41,17 +83,17 @@ export class RunnerLeases {
 					!attemptId ||
 					!needsLeaseAfterRestart(row) ||
 					row.sessionRecovery === "pending" ||
-					this.host.refusedBridges.has(attemptId) ||
+					this.refused.has(attemptId) ||
 					this.host.settlements.has(this.host.settlementKey(row)) ||
 					this.host.running.has(row.itemId) ||
 					this.host.preparing.has(row.itemId)
 				)
 					continue;
 				wanted.add(attemptId);
-				if (this.host.bridgedLeases.has(attemptId)) continue;
+				if (this.bridgedLeases.has(attemptId)) continue;
 				checks.push(this.bridgeLease(row, attemptId));
 			}
-		for (const attemptId of this.host.bridgedLeases.keys())
+		for (const attemptId of this.bridgedLeases.keys())
 			if (!wanted.has(attemptId)) this.stopBridge(attemptId);
 		return Promise.all(checks);
 	}
@@ -61,10 +103,10 @@ export class RunnerLeases {
 		// batch. A handoff can cancel the check before it starts a watch.
 		let cancel: (() => void) | undefined;
 		const stop = () => cancel?.();
-		this.host.bridgedLeases.set(attemptId, stop);
+		this.bridgedLeases.set(attemptId, stop);
 		try {
 			const attempt = await this.host.latestAttempt(row.itemId);
-			if (this.host.bridgedLeases.get(attemptId) !== stop) return;
+			if (this.bridgedLeases.get(attemptId) !== stop) return;
 			// Full history resolves older or foreign Attempts in the orphan sweep.
 			if (
 				!attempt ||
@@ -74,7 +116,7 @@ export class RunnerLeases {
 				return this.stopBridge(attemptId);
 			if (attemptEnded(attempt)) {
 				this.stopBridge(attemptId);
-				this.host.refusedBridges.add(attemptId);
+				this.refused.add(attemptId);
 				if (!row.t3Turn && (!row.pid || !alive(row.pid)))
 					await this.host.archiveEndedRun(row, attempt);
 				return;
@@ -82,7 +124,7 @@ export class RunnerLeases {
 			if (!(Date.parse(attempt.expiresAt ?? "") > Date.now()))
 				return this.stopBridge(attemptId);
 			const lost = (missing = false) => {
-				if (this.host.bridgedLeases.get(attemptId) !== stop) return;
+				if (this.bridgedLeases.get(attemptId) !== stop) return;
 				if (missing) {
 					this.missingSession(row);
 					return;
@@ -90,7 +132,7 @@ export class RunnerLeases {
 				// The previous runner may have settled and lost the reply.
 				// Let recovery read the outcome before changing its receipt.
 				if (row.phase === "settling" && isSettlementOutcome(row.outcome)) {
-					this.host.refusedBridges.add(attemptId);
+					this.refused.add(attemptId);
 					this.stopBridge(attemptId);
 				} else this.rejectLease(row);
 			};
@@ -106,15 +148,15 @@ export class RunnerLeases {
 				`Renewing Attempt ${attemptId} until this runner continues ${row.session}`,
 			);
 		} catch (error) {
-			if (this.host.bridgedLeases.get(attemptId) === stop)
+			if (this.bridgedLeases.get(attemptId) === stop)
 				this.stopBridge(attemptId);
 			this.host.log("lease-bridge-check-failed", row.itemId, String(error));
 		}
 	}
 
 	stopBridge(attemptId: string) {
-		this.host.bridgedLeases.get(attemptId)?.();
-		this.host.bridgedLeases.delete(attemptId);
+		this.bridgedLeases.get(attemptId)?.();
+		this.bridgedLeases.delete(attemptId);
 	}
 
 	missingSession(receipt: Receipt) {
