@@ -38,12 +38,44 @@ const POSTGRES_UNAVAILABLE = new Set([
 	"canceling statement due to statement timeout",
 ]);
 
+/**
+ * A Postgres connection failed rather than the statement: SQLSTATE class 08
+ * (e.g. 08006 connection_failure), server shutdown (57P01-57P03) or
+ * Hyperdrive's own 58000. Checks the SQLSTATE of each error in the cause chain.
+ */
+export function isPostgresConnectionFailure(value: unknown): boolean {
+	try {
+		const seen = new Set<unknown>();
+		for (
+			let depth = 0;
+			value && typeof value === "object" && depth < 8 && !seen.has(value);
+			depth++
+		) {
+			seen.add(value);
+			const { code, cause } = value as { code?: unknown; cause?: unknown };
+			if (
+				typeof code === "string" &&
+				(/^08[0-9A-Z]{3}$/.test(code) ||
+					/^57P0[123]$/.test(code) ||
+					code === "58000")
+			)
+				return true;
+			value = cause;
+		}
+		return false;
+	} catch {
+		return false;
+	}
+}
+
 // A lost or unreachable Postgres connection, or a statement timeout. Match a
 // driver error in the cause chain, never a substring of Drizzle's SQL or parameters.
 export function isPostgresUnavailable(value: unknown): boolean {
 	try {
-		return errorMessages(value).some((message) =>
-			POSTGRES_UNAVAILABLE.has(message),
+		return (
+			errorMessages(value).some((message) =>
+				POSTGRES_UNAVAILABLE.has(message),
+			) || isPostgresConnectionFailure(value)
 		);
 	} catch {
 		return false;

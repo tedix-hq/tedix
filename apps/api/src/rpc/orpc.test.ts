@@ -908,12 +908,23 @@ describe("logProcedureCall", () => {
 	it.each([
 		["externalAgentIdentity.openSession", "D1_ERROR: Network connection lost"],
 		["apps.getBySlugWithTools", "Connection terminated unexpectedly"],
+		[
+			"externalAgentIdentity.issueMcpCredential",
+			Object.assign(new Error("Postgres error message omitted"), {
+				code: "08006",
+			}),
+		],
 	])(
 		"classifies a %s database outage as unavailable without exposing its query",
 		async (path, cause) => {
 			const log = vi.spyOn(console, "error").mockImplementation(() => {});
 			await expect(
-				fail(path, new Error("secret SQL", { cause: new Error(cause) })),
+				fail(
+					path,
+					new Error("secret SQL", {
+						cause: typeof cause === "string" ? new Error(cause) : cause,
+					}),
+				),
 			).rejects.toMatchObject({
 				code: "SERVICE_UNAVAILABLE",
 				message: "Database temporarily unavailable; retry shortly",

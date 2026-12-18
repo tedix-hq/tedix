@@ -16,6 +16,7 @@ import {
 import { noOutstandingProviderCleanup } from "./mcp-credential-reaping";
 import { ExternalAgentIdentityError } from "./principals";
 import { diagnoseMutableSession } from "./session-state";
+import { isPostgresUnavailable } from "../../utils/d1-retry";
 import { prefixedColumns } from "../../utils/select";
 
 export async function recordExternalAgentMcpCredential(
@@ -43,47 +44,56 @@ export async function recordExternalAgentMcpCredential(
 	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
 	const activeSession = alias(externalAgentSessions, "active_session");
 	const activePrincipal = alias(externalAgentPrincipals, "active_principal");
-	const inserted = await db
-		.insert(externalAgentMcpCredentials)
-		.select(
-			db
-				.select({
-					id: sql<string>`${input.id}`.as("id"),
-					organizationId: sql<string>`${input.organizationId}`.as(
-						"organization_id",
+	const insert = () =>
+		db
+			.insert(externalAgentMcpCredentials)
+			.select(
+				db
+					.select({
+						id: sql<string>`${input.id}`.as("id"),
+						organizationId: sql<string>`${input.organizationId}`.as(
+							"organization_id",
+						),
+						principalId: sql<string>`${input.principalId}`.as("principal_id"),
+						sessionId: sql<string>`${input.sessionId}`.as("session_id"),
+						clientRecordId: sql<string>`${input.clientRecordId}`.as(
+							"client_record_id",
+						),
+						clientId: sql<string | null>`${input.clientId ?? null}`.as(
+							"client_id",
+						),
+						scopes: sql<
+							string[] | null
+						>`${input.scopes ? jsonParameter(db, input.scopes) : null}`.as(
+							"scopes",
+						),
+						mcpServerId: sql<string>`${input.mcpServerId}`.as("mcp_server_id"),
+						mcpServerUrl: sql<string>`${input.mcpServerUrl}`.as(
+							"mcp_server_url",
+						),
+						status: sql<"active">`'active'`.as("status"),
+						issuedAt: sql<string>`${input.issuedAt}`.as("issued_at"),
+						expiresAt: sql<string>`${input.expiresAt}`.as("expires_at"),
+						revokedAt: sql<null>`NULL`.as("revoked_at"),
+					})
+					.from(activeSession)
+					.innerJoin(activePrincipal, joinActivePrincipal(db))
+					.where(
+						and(
+							activeSessionScope(db, input),
+							eq(activePrincipal.status, "active"),
+							activePrincipalKey(db, sql`${input.issuedAt}`),
+						),
 					),
-					principalId: sql<string>`${input.principalId}`.as("principal_id"),
-					sessionId: sql<string>`${input.sessionId}`.as("session_id"),
-					clientRecordId: sql<string>`${input.clientRecordId}`.as(
-						"client_record_id",
-					),
-					clientId: sql<string | null>`${input.clientId ?? null}`.as(
-						"client_id",
-					),
-					scopes: sql<
-						string[] | null
-					>`${input.scopes ? jsonParameter(db, input.scopes) : null}`.as(
-						"scopes",
-					),
-					mcpServerId: sql<string>`${input.mcpServerId}`.as("mcp_server_id"),
-					mcpServerUrl: sql<string>`${input.mcpServerUrl}`.as("mcp_server_url"),
-					status: sql<"active">`'active'`.as("status"),
-					issuedAt: sql<string>`${input.issuedAt}`.as("issued_at"),
-					expiresAt: sql<string>`${input.expiresAt}`.as("expires_at"),
-					revokedAt: sql<null>`NULL`.as("revoked_at"),
-				})
-				.from(activeSession)
-				.innerJoin(activePrincipal, joinActivePrincipal(db))
-				.where(
-					and(
-						activeSessionScope(db, input),
-						eq(activePrincipal.status, "active"),
-						activePrincipalKey(db, sql`${input.issuedAt}`),
-					),
-				),
-		)
-		.onConflictDoNothing()
-		.returning({ id: externalAgentMcpCredentials.id });
+			)
+			.onConflictDoNothing()
+			.returning({ id: externalAgentMcpCredentials.id });
+	// The insert is idempotent on clientRecordId: when a dropped connection
+	// hides whether it committed, the retry either inserts or finds the same row.
+	const inserted = await insert().catch((error: unknown) => {
+		if (!isPostgresUnavailable(error)) throw error;
+		return insert();
+	});
 	if (!inserted[0]) {
 		const existingRows = await db
 			.select()

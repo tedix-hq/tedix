@@ -800,6 +800,49 @@ describe("external-agent identity", () => {
 		expect(reads).toEqual({ recent: 1, old: 1 });
 	});
 
+	it("retries a credential insert once after a Postgres connection failure", async () => {
+		const failures = [
+			Object.assign(new Error("connection failure"), { code: "08006" }),
+			Object.assign(new Error("relation missing"), { code: "42P01" }),
+		];
+		let fail: Error | undefined;
+		const db = fixture((query) => {
+			if (
+				!fail ||
+				!/^insert into "external_agent_mcp_credentials"/i.test(query)
+			)
+				return;
+			const error = fail;
+			fail = undefined;
+			throw error;
+		});
+		await principal(db);
+		await session(db);
+		fail = failures[0];
+		const issued = await credential(db);
+		expect(fail).toBeUndefined();
+		expect(
+			await db
+				.select()
+				.from(externalAgentMcpCredentials)
+				.where(
+					eq(externalAgentMcpCredentials.clientRecordId, issued.clientRecordId),
+				),
+		).toHaveLength(1);
+		fail = failures[1];
+		await expect(
+			credential(db, { clientRecordId: "aih-client-record-2" }),
+		).rejects.toThrow();
+		expect(
+			await db
+				.select()
+				.from(externalAgentMcpCredentials)
+				.where(
+					eq(externalAgentMcpCredentials.clientRecordId, "aih-client-record-2"),
+				),
+		).toHaveLength(0);
+	});
+
 	it("revokes MCP authorization immediately but preserves historical execution proof", async () => {
 		const db = fixture();
 		await principal(db);
