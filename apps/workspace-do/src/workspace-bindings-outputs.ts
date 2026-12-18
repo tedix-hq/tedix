@@ -52,10 +52,16 @@ export function workspaceOutputBindingDeps(
 				file,
 			);
 			// The browser loads it through the same signed file route Files
-			// uses, so older uploads without a recorded type check show too.
+			// uses, so older uploads without a recorded type check show too,
+			// and so does a chat upload someone saved to Files.
 			if (
 				!manifest ||
-				manifest.chatOnly ||
+				(manifest.chatOnly &&
+					!(await isPublishedChatUpload(
+						data,
+						output.outputId,
+						file.resourceId,
+					))) ||
 				!(WORKSPACE_IMAGE_MIME_TYPES as readonly string[]).includes(
 					manifest.mimeType,
 				)
