@@ -155,6 +155,19 @@ try {
 				);
 		});
 		await useFixture(page);
+		const readPreferences = "**/api/rpc/userSettings/getPreferences*";
+		await page.route(readPreferences, (route) =>
+			route.fulfill({
+				status: 503,
+				json: {
+					json: {
+						defined: false,
+						code: "SERVICE_UNAVAILABLE",
+						message: "Preferences are temporarily unavailable.",
+					},
+				},
+			}),
+		);
 		const tab = (name: RegExp) =>
 			page
 				.getByRole("group", { name: "Show Work" })
@@ -232,8 +245,36 @@ try {
 		const viewName = `Launch receipts ${crypto.randomUUID().slice(-6)}`;
 		const savedView = page.getByRole("button", { name: viewName, exact: true });
 		await page.getByLabel("View name").fill(viewName);
-		await page.getByRole("button", { name: "Save current view" }).click();
+		const saveView = page.getByRole("button", { name: "Save current view" });
+		const loadError = "Saved views could not be loaded.";
+		await visible(loadError);
+		assert.ok(await saveView.isDisabled());
+		await page.unroute(readPreferences);
+		await page.getByRole("button", { name: "Retry", exact: true }).click();
+		await absent(loadError);
+		assert.ok(await saveView.isEnabled());
+
+		const saveError = "View preferences could not be written.";
+		await page.route(
+			"**/api/rpc/userSettings/updatePreferences",
+			(route) =>
+				route.fulfill({
+					status: 503,
+					json: {
+						json: {
+							defined: false,
+							code: "SERVICE_UNAVAILABLE",
+							message: saveError,
+						},
+					},
+				}),
+			{ times: 1 },
+		);
+		await saveView.click();
+		await visible(saveError);
+		await saveView.click();
 		await savedView.waitFor();
+		await absent(saveError);
 		await open(`${server.origin}${startPath}`);
 		await page.getByRole("button", { name: "Saved views" }).click();
 		await savedView.click();

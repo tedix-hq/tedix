@@ -9,6 +9,7 @@ import {
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { copyText } from "@/hooks/use-copy-text";
+import { errorMessage } from "@/lib/orpc-error";
 import { useOsPreferences } from "@/lib/use-os-preferences";
 import {
 	workHomeSearch,
@@ -156,11 +157,27 @@ export function WorkViewControls({
 					{views.length >= 30 ? (
 						<Text tone="secondary">Remove a saved view to make room.</Text>
 					) : null}
-					{query.isError || save.isError ? (
+					{query.isError ? (
+						<div className="flex items-center justify-between gap-2">
+							<Text role="caption" tone="secondary" aria-live="polite">
+								Saved views could not be loaded.
+							</Text>
+							<Button
+								variant="outline"
+								size="sm"
+								loading={query.isFetching}
+								onClick={() => void query.refetch()}
+							>
+								Retry
+							</Button>
+						</div>
+					) : null}
+					{save.isError ? (
 						<Text role="caption" tone="secondary" aria-live="polite">
-							{query.isError
-								? "Saved views could not be loaded."
-								: "The change could not be saved. Try again."}
+							{errorMessage(
+								save.error,
+								"The change could not be saved. Try again.",
+							)}
 						</Text>
 					) : null}
 				</PopoverContent>
