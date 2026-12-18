@@ -37,6 +37,25 @@ const organization = (tediWidget?: Record<string, unknown>) => ({
 const claimsOf = async (token: string) =>
 	verifyGatewayBrowserToken(token, { expectedTediId: TEDI, secret: SECRET });
 
+describe("embedded session key", () => {
+	it("preserves the boundary between host user and conversation IDs", async () => {
+		mocks.getOrganization.mockResolvedValue(organization());
+		const firstIdentity = { ...input, hostUserId: "a:b", conversationId: "c" };
+		const first = await issueEmbeddedSession(context, tedi, firstIdentity);
+		const second = await issueEmbeddedSession(context, tedi, {
+			...input,
+			hostUserId: "a",
+			conversationId: "b:c",
+		});
+		const repeated = await issueEmbeddedSession(context, tedi, firstIdentity);
+
+		expect(first.sessionKey).not.toBe(second.sessionKey);
+		expect(repeated.sessionKey).toBe(first.sessionKey);
+		expect((await claimsOf(first.token)).sessionKey).toBe(first.sessionKey);
+		expect((await claimsOf(second.token)).sessionKey).toBe(second.sessionKey);
+	});
+});
+
 describe("embedded session turn quota claims", () => {
 	it("signs the customer organization's widget config into the session", async () => {
 		mocks.getOrganization.mockResolvedValue(

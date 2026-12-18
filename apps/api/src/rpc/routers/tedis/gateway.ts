@@ -514,9 +514,16 @@ export async function issueEmbeddedSession(
 			"Tedi runtime route is not configured",
 		);
 	}
+	// Newly issued tokens use a different key from existing embedded
+	// conversations; the old delimiter-based keys cannot safely be reused.
 	const sessionKey = `embed:${await digestEmbeddedIdentity(
 		secret,
-		`${tedi.id}:${input.hostOrganizationId}:${input.hostUserId}:${input.conversationId}`,
+		JSON.stringify([
+			tedi.id,
+			input.hostOrganizationId,
+			input.hostUserId,
+			input.conversationId,
+		]),
 	)}`;
 	const actorCacheKey = await embeddedActorCacheKey(secret, {
 		allowedOrigin: input.allowedOrigin,
