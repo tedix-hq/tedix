@@ -12,7 +12,10 @@ import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
 import { Switch } from "@/components/kumo/switch";
 import { Textarea } from "@/components/kumo/textarea";
-import { localized } from "@/components/widget-experience-draft";
+import {
+	localized,
+	numberFieldValue,
+} from "@/components/widget-experience-draft";
 import {
 	Choice,
 	Group,
@@ -175,15 +178,13 @@ export function ExperienceContentSections({
 									id={`${ids}-${key}`}
 									type="number"
 									aria-label={label}
-									value={draft[key] ?? fallback}
-									onChange={(event) =>
-										edit(
-											key,
-											event.target.value === ""
-												? Number.NaN
-												: Number(event.target.value),
-										)
-									}
+									placeholder={String(fallback)}
+									value={numberFieldValue(draft[key])}
+									onChange={(event) => {
+										const { value, validity } = event.currentTarget;
+										if (validity.badInput) return;
+										edit(key, value === "" ? undefined : Number(value));
+									}}
 								/>
 							</div>
 						))}

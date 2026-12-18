@@ -3,7 +3,10 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { Organization } from "@tedix/api-contract/schemas/organization";
-import { defaultTediWidgetConfig } from "@/lib/tedi-widget-config";
+import {
+	defaultTediWidgetConfig,
+	resolveTediWidgetConfig,
+} from "@/lib/tedi-widget-config";
 const api = vi.hoisted(() => ({ get: vi.fn(), update: vi.fn() }));
 vi.mock("@/lib/api", () => ({ osApi: { organizations: api } }));
 vi.mock("@/lib/os-query-options", () => ({
@@ -163,6 +166,54 @@ it("ignores invalid quota edits and lets a cleared field go back to the default"
 
 	await change(label, "");
 	expect(button("Publish changes").disabled).toBe(true);
+});
+
+it("publishes cleared offsets and stacking order without numeric overrides", async () => {
+	const config = {
+		...base,
+		horizontalOffset: 30,
+		bottomOffset: 40,
+		zIndex: 60,
+	};
+	const current = { ...organization, metadata: { tediWidget: config } };
+	api.get.mockResolvedValue(current);
+	api.update.mockImplementation(async (input) => ({
+		...current,
+		metadata: input.metadata,
+	}));
+	const { host, render, change, button } = await mount(config);
+	const consoleError = vi.spyOn(console, "error");
+	await act(async () => button("Advanced appearance").click());
+
+	const fields = [
+		["Distance from side (px)", "30", "horizontalOffset"],
+		["Distance from bottom (px)", "40", "bottomOffset"],
+		["Stacking order", "60", "zIndex"],
+	] as const;
+	const field = (label: string) =>
+		host.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
+	for (const [label, value] of fields) {
+		expect(field(label).value).toBe(value);
+		await change(label, "");
+		expect(field(label).value).toBe("");
+		expect(button("Publish changes").disabled).toBe(false);
+	}
+
+	await act(async () => button("Publish changes").click());
+	await waitForRender(() => host.textContent?.includes("Published") === true);
+	const savedConfig = api.update.mock.calls.at(-1)?.[0].metadata.tediWidget;
+	expect(savedConfig).toBeDefined();
+	await render(
+		resolveTediWidgetConfig({
+			...current,
+			metadata: { tediWidget: savedConfig },
+		}),
+	);
+	for (const [label, , key] of fields) {
+		expect(savedConfig).not.toHaveProperty(key);
+		expect(field(label).value).toBe("");
+	}
+	expect(consoleError.mock.calls.flat().join(" ")).not.toContain("NaN");
 });
 
 it("preserves unrelated fresh fields and rejects observed same-field conflicts", () => {

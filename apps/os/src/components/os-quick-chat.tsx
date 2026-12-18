@@ -711,10 +711,16 @@ function OsQuickChatWidget() {
 					launcherIconUrlDark: config.launcherIconUrlDark,
 					themeMode: config.themeMode,
 					launcherPosition: config.launcherPosition,
-					horizontalOffset: config.horizontalOffset,
-					bottomOffset: config.bottomOffset,
+					horizontalOffset: config.horizontalOffset ?? 22,
+					bottomOffset: config.bottomOffset ?? 22,
 					// Published widget settings also serve external hosts; OS owns its layers.
-					zIndex: defaultTediWidgetConfig(organization).zIndex,
+					zIndex:
+						Number.parseInt(
+							getComputedStyle(document.documentElement).getPropertyValue(
+								"--tedix-layer-launcher",
+							),
+							10,
+						) || 50,
 					launcherMode: config.launcherMode,
 					startMode: config.startMode,
 					homeModules: config.homeModules,

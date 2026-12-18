@@ -2,7 +2,7 @@ import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
 import {
 	EMBEDDED_TURN_QUOTA_DEFAULTS,
-	quotaFieldValue,
+	numberFieldValue,
 	withQuotaField,
 } from "@/components/widget-experience-draft";
 import { Group, type EditDraft } from "@/components/widget-experience-fields";
@@ -45,7 +45,7 @@ export function ExperienceQuotaSection({
 						inputMode="numeric"
 						aria-label={label}
 						placeholder={String(fallback)}
-						value={quotaFieldValue(draft.turnQuota?.[key])}
+						value={numberFieldValue(draft.turnQuota?.[key])}
 						onChange={(event) => {
 							if (event.currentTarget.validity.badInput) return;
 							const next = withQuotaField(

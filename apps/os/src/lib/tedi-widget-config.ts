@@ -18,17 +18,6 @@ export function defaultTediWidgetConfig(
 		accentColorDark: "#7aa2ff",
 		themeMode: "host",
 		launcherPosition: "bottom-right",
-		horizontalOffset: 22,
-		bottomOffset: 22,
-		zIndex:
-			typeof document === "undefined"
-				? 50
-				: Number.parseInt(
-						getComputedStyle(document.documentElement).getPropertyValue(
-							"--tedix-layer-launcher",
-						),
-						10,
-					) || 50,
 		launcherMode: "default",
 		startMode: "home",
 		homeModules: ["welcome", "attention", "recent"],

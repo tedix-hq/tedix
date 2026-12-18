@@ -140,7 +140,7 @@ export const EMBEDDED_TURN_QUOTA_DEFAULTS = {
 export type TurnQuota = NonNullable<TediWidgetConfig["turnQuota"]>;
 
 /** A number input shows a draft value; an unset or invalid draft shows empty. */
-export function quotaFieldValue(value: number | undefined): string {
+export function numberFieldValue(value: number | undefined): string {
 	return value === undefined || Number.isNaN(value) ? "" : String(value);
 }
 
