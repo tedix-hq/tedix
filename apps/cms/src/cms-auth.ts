@@ -1,6 +1,7 @@
 import { checkUserTenantMembership } from "@tedix/auth/descope";
 import { decodeTokenUnsafe, validateToken } from "@tedix/auth/jwt";
 import { isPlatformPrincipal, type JWTPayload } from "@tedix/auth/types";
+import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import {
 	extractBearerToken,
 	secureEqual,
@@ -317,8 +318,11 @@ export async function authenticateRequest(
 					getJwtScopes(payload).includes("mcp:settings.admin")),
 		};
 	} catch (err) {
-		const msg = err instanceof Error ? err.message : String(err);
-		return { authenticated: false, error: `JWT validation failed: ${msg}` };
+		console.warn({
+			event: "cms.jwt_validation_failed",
+			exception: exceptionTopology(err),
+		});
+		return { authenticated: false, error: "Invalid token" };
 	}
 }
 

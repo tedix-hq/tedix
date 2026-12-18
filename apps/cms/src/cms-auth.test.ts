@@ -64,6 +64,32 @@ describe("CMS tedi platform delegation", () => {
 		jwt.validateToken.mockRejectedValue(new Error("Invalid token"));
 	});
 
+	it("returns a generic 401 for an invalid bearer token and logs only exception topology", async () => {
+		jwt.validateToken.mockRejectedValueOnce(
+			new Error("Validator details", { cause: new TypeError("Cause details") }),
+		);
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			const response = await app.request(
+				"https://builder.tedix.dev/api/image-generation/test-job",
+				{ headers: { Authorization: "Bearer invalid-token" } },
+				env,
+			);
+			expect(response.status).toBe(401);
+			expect(await response.json()).toEqual({ error: "Invalid token" });
+			expect(warn.mock.calls).toEqual([
+				[
+					{
+						event: "cms.jwt_validation_failed",
+						exception: { type: "Error", cause: { type: "TypeError" } },
+					},
+				],
+			]);
+		} finally {
+			warn.mockRestore();
+		}
+	});
+
 	it("accepts matching tedi profile authority only with the service credential", async () => {
 		expect(
 			await authenticateRequest(
