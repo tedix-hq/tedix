@@ -107,7 +107,7 @@ An area is a standing part of the work with one owner and a goal.
 - Keep organization-specific tools, widgets, permissions, policies, and
   schedules in D1 rows and versioned assets. TypeScript supplies the shared
   code that runs and checks them; do not hardcode per-tenant behavior.
-- Name MCP tools with a verb first in snake_case: `list_skills`, `get_skill`,
+- Name MCP tools with a verb first in snake_case: `list_skills`, `read_skill`,
   `run_skill_workflow`. A product prefix such as `gmail_send` is allowed to
   distinguish products. Internal oRPC keys keep their `{noun}.{verb}` shape.
 - Regenerate `worker-configuration.d.ts` with `bun run types:generate`; never
