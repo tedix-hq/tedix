@@ -16,6 +16,10 @@ import type { buildDiscoveryDescribe } from "./codemode-discovery-describe";
 import type { Catalog, MountedCatalog } from "./codemode-mounted-catalog";
 import { recordFrom } from "./codemode-ui-normalize";
 
+function namespaceTools(catalog: Catalog, namespace: string) {
+	return Object.hasOwn(catalog, namespace) ? catalog[namespace] : undefined;
+}
+
 export function buildNamespaceListing(
 	serverCtx: ServerContext,
 	{ catalog, quarantinedByNamespace }: MountedCatalog,
@@ -34,7 +38,10 @@ export function buildNamespaceListing(
 			];
 			if (options?.countsOnly === true) {
 				return Object.fromEntries(
-					listed.map((ns) => [ns, Object.keys(catalog[ns] ?? {}).length]),
+					listed.map((ns) => [
+						ns,
+						Object.keys(namespaceTools(catalog, ns) ?? {}).length,
+					]),
 				);
 			}
 			const includeTools =
@@ -50,7 +57,7 @@ export function buildNamespaceListing(
 				}
 			}
 			const skillCoverage = (ns: string) => {
-				const tools = Object.values(catalog[ns] ?? {});
+				const tools = Object.values(namespaceTools(catalog, ns) ?? {});
 				const uncovered = tools.filter(
 					(entry) => !coveredCallables.has(entry.callable),
 				);
@@ -60,22 +67,23 @@ export function buildNamespaceListing(
 				};
 			};
 			return Object.fromEntries(
-				listed.map((ns) => [
-					ns,
-					{
-						tools: Object.keys(catalog[ns] ?? {}).length,
-						governance: namespaceGovernanceFor(ns),
-						...(includeTools
-							? { toolNames: Object.keys(catalog[ns] ?? {}) }
-							: {}),
-						...(quarantinedByNamespace.has(ns)
-							? { quarantinedTools: quarantinedByNamespace.get(ns) }
-							: {}),
-						...(includeSkillCoverage
-							? { skillCoverage: skillCoverage(ns) }
-							: {}),
-					},
-				]),
+				listed.map((ns) => {
+					const toolNames = Object.keys(namespaceTools(catalog, ns) ?? {});
+					return [
+						ns,
+						{
+							tools: toolNames.length,
+							governance: namespaceGovernanceFor(ns),
+							...(includeTools ? { toolNames } : {}),
+							...(quarantinedByNamespace.has(ns)
+								? { quarantinedTools: quarantinedByNamespace.get(ns) }
+								: {}),
+							...(includeSkillCoverage
+								? { skillCoverage: skillCoverage(ns) }
+								: {}),
+						},
+					];
+				}),
 			);
 		},
 	};
@@ -153,7 +161,7 @@ export function buildFilesystemTools(
 					name: ns,
 					kind: "namespace" as const,
 					path: ns,
-					tools: Object.keys(catalog[ns] ?? {}).length,
+					tools: Object.keys(namespaceTools(catalog, ns) ?? {}).length,
 				}));
 				return {
 					path: "",
@@ -166,7 +174,7 @@ export function buildFilesystemTools(
 					`discover.ls takes a namespace path like "work", received ${JSON.stringify(raw)}. Use discover.read("namespace/tool") for one tool.`,
 				);
 			}
-			const tools = catalog[path];
+			const tools = namespaceTools(catalog, path);
 			if (!tools) {
 				throw new Error(
 					`Unknown namespace ${JSON.stringify(path)}. Nearest namespaces: ${

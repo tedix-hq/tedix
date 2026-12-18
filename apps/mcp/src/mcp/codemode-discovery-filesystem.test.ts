@@ -32,6 +32,15 @@ function documentedKeys() {
 }
 
 describe("discover.ls", () => {
+	it.each(["constructor", "toString"])(
+		"rejects the inherited namespace %s",
+		async (namespace) => {
+			await expect(ls.execute(namespace)).rejects.toThrow(
+				`Unknown namespace "${namespace}". Nearest namespaces:`,
+			);
+		},
+	);
+
 	it("returns exactly the keys its description documents", async () => {
 		const documented = documentedKeys();
 		const root = (await ls.execute("")) as Record<string, unknown> & {
