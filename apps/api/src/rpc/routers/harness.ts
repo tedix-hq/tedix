@@ -10,15 +10,12 @@
  * the tedi's current active version (or there is no active version yet).
  */
 
-import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { implement } from "@orpc/server";
 import { harnessContract } from "@tedix/api-contract/contracts/harness";
 import {
-	type JsonValue,
-	JsonValueSchema,
-} from "@tedix/api-contract/schemas/common";
-import type { HarnessVersion } from "@tedix/api-contract/schemas/harness-version";
-import { evalGateForCertification } from "@tedix/api-contract/schemas/harness-version";
+	evalGateForCertification,
+	type HarnessVersion,
+} from "@tedix/api-contract/schemas/harness-version";
 import {
 	canViewKernelTraces,
 	DEFAULT_KERNEL_TRACE_LIMIT,
@@ -30,10 +27,7 @@ import {
 	recordEvalResult,
 	recordEvalRun,
 } from "@tedix/db/queries/harness-version/evaluations";
-import {
-	promoteHarnessVersion,
-	updateHarnessVersionMetadata,
-} from "@tedix/db/queries/harness-version/promotion";
+import { promoteHarnessVersion } from "@tedix/db/queries/harness-version/promotion";
 import { kernelHarnessSubjectId } from "@tedix/db/queries/harness-version/subjects";
 import {
 	clearHarnessSubjectTraceBundleUri,
@@ -65,7 +59,16 @@ import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
-import { requireTediAccess, type TediAccessPolicy } from "../tedi-access";
+import { requireTediAccess } from "../tedi-access";
+import {
+	HARNESS_TEDI_ACCESS,
+	requireHarnessVersionAccess,
+	requireKernelHarnessSubject,
+} from "./harness-access";
+import {
+	stampHarnessEvalRecorder,
+	updateHarnessVersionAfterEvalRun,
+} from "./harness-eval";
 import {
 	KERNEL_TRACE_BUNDLE_FILE_NAMES,
 	kernelTraceBundlePrefix,
@@ -142,129 +145,6 @@ function nowIso() {
 	return new Date().toISOString();
 }
 
-type HarnessEvalRecorderType =
-	| "user"
-	| "api_key"
-	| "service"
-	| "tedi"
-	| "external_agent";
-
-/**
- * Stamp immutable server-derived recorder provenance onto a harness eval run.
- * Direct tedis and external agents may write their operational eval ledger, but
- * those rows are not certification sources for earned delegation.
- */
-export function stampHarnessEvalRecorder(
-	context: BaseContext,
-	metadata: unknown,
-): Record<string, JsonValue> {
-	let type: HarnessEvalRecorderType;
-	let id: string;
-	if (context.tediId) {
-		type = "tedi";
-		id = context.tediId;
-	} else if (context.externalAgentPrincipalId) {
-		type = "external_agent";
-		id = context.externalAgentPrincipalId;
-	} else if (context.authType === "user" && context.user?.sub) {
-		type = "user";
-		id = context.user.sub;
-	} else if (context.authType === "apikey" && context.apiKey?.id) {
-		type = "api_key";
-		id = context.apiKey.id;
-	} else if (
-		(context.authType === "service-binding" || context.authType === "m2m") &&
-		context.serviceAccount?.clientId
-	) {
-		type = "service";
-		id = context.serviceAccount.clientId;
-	} else {
-		throw createError(
-			ErrorCodes.FORBIDDEN,
-			"A stable eval-recorder principal is required",
-		);
-	}
-	const parsedMetadata = JsonValueSchema.safeParse(metadata ?? {});
-	if (
-		!parsedMetadata.success ||
-		parsedMetadata.data === null ||
-		typeof parsedMetadata.data !== "object" ||
-		Array.isArray(parsedMetadata.data)
-	) {
-		throw createError(
-			ErrorCodes.BAD_REQUEST,
-			"Harness eval metadata must be a JSON object",
-		);
-	}
-	return {
-		...parsedMetadata.data,
-		recordedByPrincipalType: type,
-		recordedByPrincipalId: id,
-		trustedForEarnedDelegation:
-			type === "user" || type === "api_key" || type === "service",
-	};
-}
-
-/**
- * A tedi JWT reaches only its own ledger; org-scoped scorers reach their
- * organization's tedis; platform principals record cross-org scorer evidence.
- */
-export const HARNESS_TEDI_ACCESS: TediAccessPolicy = {
-	scope: "principal",
-	tediIdentity: "exclusive",
-	platformAuthority: "platform-principal",
-};
-
-export function harnessVersionBelongsToTedi(
-	tedi: { id: string; organizationId: string },
-	version: { tediId: string; orgId?: string | null },
-): boolean {
-	return (
-		version.tediId === tedi.id &&
-		(version.orgId == null || version.orgId === tedi.organizationId)
-	);
-}
-
-async function requireHarnessVersionAccess(
-	context: BaseContext,
-	tediId: string,
-	harnessVersionId: string,
-) {
-	const tedi = await requireTediAccess(context, tediId, HARNESS_TEDI_ACCESS);
-	const version = await getHarnessVersionById(context.db, harnessVersionId);
-	if (!version) {
-		throw createError(ErrorCodes.NOT_FOUND, "Harness version not found");
-	}
-	if (!harnessVersionBelongsToTedi(tedi, version)) {
-		throw createError(
-			ErrorCodes.FORBIDDEN,
-			"Harness version does not belong to this tedi",
-		);
-	}
-	return { tedi, version };
-}
-
-export function canAccessHarnessKernelSubject(
-	context: BaseContext,
-): { subjectKind: "kernel"; subjectId: string } | null {
-	if (!context.organizationId) return null;
-	return {
-		subjectKind: "kernel",
-		subjectId: kernelHarnessSubjectId(context.organizationId),
-	};
-}
-
-function requireKernelHarnessSubject(context: BaseContext): {
-	subjectKind: "kernel";
-	subjectId: string;
-} {
-	const subject = canAccessHarnessKernelSubject(context);
-	if (!subject) {
-		throw createError(ErrorCodes.FORBIDDEN, "Organization context required");
-	}
-	return subject;
-}
-
 /**
  * Canonical, order-independent serialization of a component map for diffing.
  * Two component sets are equal iff this string is equal. Sorting the keys makes
@@ -325,23 +205,6 @@ function nextVersionString(current: string | null | undefined): string {
 	if (!current) return "1";
 	const n = Number.parseInt(current, 10);
 	return Number.isFinite(n) ? String(n + 1) : "1";
-}
-
-/**
- * Read a version's stamped `metadata.latestEval.meanScore`, or null when it has
- * none yet. The active version's stamped meanScore is the bar a candidate's
- * meanScore must STRICTLY exceed to be MARKED promotable (a mark only — promotion
- * to `active` is a separate runtime/operator step, never done here).
- */
-function stampedMeanScore(
-	metadata: Record<string, unknown> | null | undefined,
-): number | null {
-	const latest = metadata?.latestEval;
-	if (!latest || typeof latest !== "object" || Array.isArray(latest)) {
-		return null;
-	}
-	const score = (latest as Record<string, unknown>).meanScore;
-	return typeof score === "number" && Number.isFinite(score) ? score : null;
 }
 
 export const harnessContractRouter = harnessOs.router({
@@ -860,70 +723,7 @@ export const harnessContractRouter = harnessOs.router({
 				throw createError(ErrorCodes.FORBIDDEN, "Eval run ownership conflict");
 			}
 
-			// Post-write stamp (Slice B): roll this version's full eval ledger into a
-			// summary and MERGE a `latestEval` snapshot onto the version's metadata
-			// JSON (read-modify-write — never clobbers other keys, no schema change),
-			// then MARK whether this version is a promotion candidate. This is a
-			// MARK ONLY: it writes `metadata.promotable` and NEVER flips
-			// `promotion_status` to `active`. Best-effort: a stamp failure must not
-			// fail the durable run write the caller depends on.
-			try {
-				const summary = await getEvalSummaryForVersion(
-					context.db,
-					input.harnessVersionId,
-				);
-				const meanScore = summary.latestScore ?? run.meanScore;
-				// The active version is the bar a candidate must beat. When THIS row is
-				// the active version, there is nothing to promote past — it is not a
-				// candidate against itself.
-				const active = await getActiveHarnessVersion(context.db, input.tediId);
-				const activeMeanScore =
-					active && active.id !== input.harnessVersionId
-						? stampedMeanScore(active.metadata)
-						: null;
-				// Candidate iff this is NOT the active version AND its meanScore
-				// strictly exceeds the active version's stamped meanScore. A null
-				// active score (active never scored) is not a bar to beat → not yet
-				// promotable, so the live pointer stays read-only by default.
-				const promotable =
-					active !== null &&
-					active.id !== input.harnessVersionId &&
-					activeMeanScore !== null &&
-					meanScore > activeMeanScore;
-				await updateHarnessVersionMetadata(context.db, input.harnessVersionId, {
-					latestEval: {
-						evalRunId: run.id,
-						meanScore,
-						passed: run.eligible,
-						recordedAt: run.createdAt,
-					},
-					promotable,
-				});
-				// Autonomous promotion (eval-result → HarnessVersion promotion): advance
-				// a NON-active CANDIDATE up the ladder from its accumulated evals. Gated
-				// to candidates because production self-scoring always targets the active
-				// version, which decidePromotion treats as terminal anyway — this skips
-				// the redundant read on the hot self-scoring path while still climbing a
-				// candidate scored by the eval runner (validation → locked-test → canary →
-				// promoted). NEVER writes promotion_status=active: making a `promoted`
-				// version the live pointer stays a gated operator/runtime step (increment 3).
-				if (active && active.id !== input.harnessVersionId) {
-					const decision = await promoteHarnessVersion(
-						context.db,
-						input.harnessVersionId,
-					);
-					if (decision?.applied) {
-						console.log(
-							`[harness.recordEvalRun] promoted ${input.harnessVersionId} → ${decision.nextStatus}: ${decision.reasons.join("; ")}`,
-						);
-					}
-				}
-			} catch (err) {
-				console.warn(
-					`[harness.recordEvalRun] metadata stamp failed for ${input.harnessVersionId}`,
-					{ exception: safeExceptionTopology(err) },
-				);
-			}
+			await updateHarnessVersionAfterEvalRun(context.db, run);
 			return { run };
 		}),
 

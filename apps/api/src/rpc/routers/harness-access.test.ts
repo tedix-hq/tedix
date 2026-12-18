@@ -9,7 +9,7 @@ import {
 	tediAccessContext,
 } from "../tedi-access-test-cases";
 import { requireTediAccess } from "../tedi-access";
-import { HARNESS_TEDI_ACCESS } from "./harness";
+import { HARNESS_TEDI_ACCESS } from "./harness-access";
 
 vi.mock("@tedix/db/queries/tedi-reads", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/tedi-reads")>()),

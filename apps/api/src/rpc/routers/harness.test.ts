@@ -31,12 +31,12 @@ import { env } from "cloudflare:workers";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, onTestFinished, test, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
+import { harnessContractRouter } from "./harness";
 import {
 	canAccessHarnessKernelSubject,
-	harnessContractRouter,
 	harnessVersionBelongsToTedi,
-	stampHarnessEvalRecorder,
-} from "./harness";
+} from "./harness-access";
+import { stampHarnessEvalRecorder } from "./harness-eval";
 import { KERNEL_TRACE_BUNDLE_FILE_NAMES } from "./kernel/kernel-trace-bundle-writer";
 import { readOsGadgetCode } from "../../services/gadget-code-archive";
 import { deleteConversationHarnessSubjectTraceBundleArchives } from "../../services/harness-subject-trace-bundle-archive";
@@ -538,11 +538,11 @@ describe("harness RPC ownership effects", () => {
 				},
 			},
 		});
-		const scope = {
+		const listInput = {
 			bundleId: "terminal-fixture",
 			tediId: "tedi-target",
-			organizationId: "org-target",
 		};
+		const scope = { ...listInput, organizationId: "org-target" };
 		const fixture = {
 			id: scope.bundleId,
 			tediId: scope.tediId,
@@ -609,20 +609,20 @@ describe("harness RPC ownership effects", () => {
 		});
 
 		get.mockClear();
-		await expect(foreign.listTraceBundles(scope)).rejects.toMatchObject({
+		await expect(foreign.listTraceBundles(listInput)).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
 		await expect(
-			foreign.listTraceBundles({ ...scope, tediId: "tedi-other" }),
+			foreign.listTraceBundles({ ...listInput, tediId: "tedi-other" }),
 		).resolves.toEqual({ bundles: [] });
 		expect(get).not.toHaveBeenCalled();
-		await expect(owner.listTraceBundles(scope)).resolves.toMatchObject({
+		await expect(owner.listTraceBundles(listInput)).resolves.toMatchObject({
 			bundles: [fixture],
 		});
 		expect(get).not.toHaveBeenCalled();
 		const pilotEnv = userContext.env as { TRACE_BUNDLE_R2_PILOT?: string };
 		pilotEnv.TRACE_BUNDLE_R2_PILOT = "org-target";
-		const { bundles } = await owner.listTraceBundles(scope);
+		const { bundles } = await owner.listTraceBundles(listInput);
 		expect(get).toHaveBeenCalledExactlyOnceWith(key);
 		expect(bundles).toHaveLength(1);
 		expect(bundles[0]).toMatchObject(fixture);
@@ -642,7 +642,7 @@ describe("harness RPC ownership effects", () => {
 			archive_body_sha256: null,
 		});
 		get.mockClear();
-		await expect(owner.listTraceBundles(scope)).resolves.toMatchObject({
+		await expect(owner.listTraceBundles(listInput)).resolves.toMatchObject({
 			bundles: [
 				{ id: scope.bundleId, metadata: { ...fixture.metadata, late: true } },
 			],
@@ -1107,11 +1107,11 @@ describe("harness RPC ownership effects", () => {
 				},
 			},
 		});
-		const scope = {
+		const listInput = {
 			resultId: "eval-archive-fixture",
 			tediId: "tedi-target",
-			organizationId: "org-target",
 		};
+		const scope = { ...listInput, organizationId: "org-target" };
 		const fixture = {
 			id: scope.resultId,
 			tediId: scope.tediId,
@@ -1191,15 +1191,15 @@ describe("harness RPC ownership effects", () => {
 		});
 
 		get.mockClear();
-		await expect(foreign.listEvalResults(scope)).rejects.toMatchObject({
+		await expect(foreign.listEvalResults(listInput)).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
 		await expect(
-			foreign.listEvalResults({ ...scope, tediId: "tedi-other" }),
+			foreign.listEvalResults({ ...listInput, tediId: "tedi-other" }),
 		).resolves.toEqual({ results: [] });
 		expect(get).not.toHaveBeenCalled();
 
-		const { results } = await owner.listEvalResults(scope);
+		const { results } = await owner.listEvalResults(listInput);
 		expect(get).toHaveBeenCalledExactlyOnceWith(key);
 		expect(results).toHaveLength(1);
 		expect(results[0]).toMatchObject({
@@ -1236,7 +1236,7 @@ describe("harness RPC ownership effects", () => {
 
 		// Missing archived R2 object fails closed instead of reading inline DB columns.
 		objects.delete(key);
-		await expect(owner.listEvalResults(scope)).rejects.toThrow(
+		await expect(owner.listEvalResults(listInput)).rejects.toThrow(
 			"archive object is missing",
 		);
 	});
