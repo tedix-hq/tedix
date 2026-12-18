@@ -5,6 +5,7 @@ import {
 	type AutoLinkFact,
 } from "@tedix/db/queries/memory-graph/auto-linking";
 import { getEdgesForFacts } from "@tedix/db/queries/memory-graph/edges";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { executeJevJudgment } from "./jev-judgment";
 import { resolveMemoryJudgmentRoute } from "./jev-memory-policy";
 import {
@@ -125,9 +126,14 @@ export async function autoLinkFactsWithJev(
 				transport: route.transport,
 				timeoutMs: 5000,
 			});
-		} catch {
+		} catch (error) {
 			console.warn(
 				"[jev-graph-link] judgment unavailable; stopping bounded pass",
+				{
+					exception: safeExceptionTopology(error),
+					organizationId: input.scope.organizationId,
+					model: route.model,
+				},
 			);
 			break;
 		}
