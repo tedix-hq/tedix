@@ -39,6 +39,7 @@ import {
 	serveWorkspaceFile,
 } from "../../lib/workspace-file-routes";
 import {
+	streamWorkspaceFile,
 	workspaceFileSignature,
 	workspaceFileMimeMatches,
 	workspaceFileInlineMime,
@@ -797,6 +798,34 @@ describe("workspace file uploads", () => {
 });
 
 const ascii = (value: string) => new TextEncoder().encode(value);
+
+it("serves a cached workspace file rendition without reading the source body", async () => {
+	const key = "workspace/image.png";
+	const derivativeKey = `${key}.renditions/320w-original.webp`;
+	const cached = "cached rendition";
+	const head = vi.fn(async () => ({ etag: "original" }));
+	const get = vi.fn(async (objectKey: string) =>
+		objectKey === derivativeKey
+			? { body: new Response(cached).body, size: cached.length }
+			: null,
+	);
+	const env = {
+		SKILL_ARTIFACTS: { head, get } as unknown as R2Bucket,
+		IMAGES: {},
+	};
+	const response = await streamWorkspaceFile(
+		new Request("https://example.test/image.png?w=320"),
+		env,
+		{ key, size: 100, mimeType: "image/png", filename: "image.png" },
+	);
+
+	expect(response.status).toBe(200);
+	expect(response.headers.get("Content-Type")).toBe("image/webp");
+	expect(await response.text()).toBe(cached);
+	expect(head.mock.calls).toEqual([[key]]);
+	expect(get.mock.calls).toEqual([[derivativeKey]]);
+});
+
 const signatures = [
 	["application/pdf", ascii("%PDF-1.7")],
 	["image/png", new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])],

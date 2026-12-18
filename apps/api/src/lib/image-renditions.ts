@@ -129,7 +129,7 @@ export async function serveWorkspaceFileRendition(
 	if (!rendition || !isRenditionableRaster(file.mimeType)) return null;
 	const images = getImagesBinding(env);
 	if (!images) return null;
-	const source = await bucket.get(file.key);
+	const source = await bucket.head(file.key);
 	if (!source) return null;
 	const served = await getOrCreateRendition(
 		bucket,
@@ -137,7 +137,12 @@ export async function serveWorkspaceFileRendition(
 		file.key,
 		source.etag,
 		rendition,
-		async () => source.body,
+		async () => {
+			const object = await bucket.get(file.key, {
+				onlyIf: { etagMatches: source.etag },
+			});
+			return object && "body" in object ? object.body : null;
+		},
 	);
 	if (!served) return null;
 	return new Response(served.body, {
