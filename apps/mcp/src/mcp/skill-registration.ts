@@ -775,16 +775,23 @@ export async function registerAppSkills(agent: ServerContext): Promise<void> {
 			throw new Error("Skill directory URI must identify a directory");
 		}
 
-		let skillName = decodeURIComponent(segments[0] ?? "");
+		let decodedSegments: string[];
+		try {
+			decodedSegments = segments.map(decodeURIComponent);
+		} catch {
+			throw new Error("Invalid URI");
+		}
+
+		let skillName = decodedSegments[0] ?? "";
 		let appSlug: string | null = null;
-		let directoryPath = segments.slice(1).map(decodeURIComponent).join("/");
+		let directoryPath = decodedSegments.slice(1).join("/");
 		let skill = Array.from(skillIndex.values()).find(
 			(s) => (s.slug ?? s.id) === skillName,
 		);
 		if (!skill && segments.length >= 2) {
-			appSlug = decodeURIComponent(segments[0] ?? "");
-			skillName = decodeURIComponent(segments[1] ?? "");
-			directoryPath = segments.slice(2).map(decodeURIComponent).join("/");
+			appSlug = skillName;
+			skillName = decodedSegments[1] ?? "";
+			directoryPath = decodedSegments.slice(2).join("/");
 			skill = Array.from(skillIndex.values()).find(
 				(s) =>
 					(s.slug ?? s.id) === skillName &&

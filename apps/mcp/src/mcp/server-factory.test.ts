@@ -51,7 +51,10 @@ vi.mock("./code-run-admission", () => ({
 
 vi.mock("../lib/api-client", () => ({ getApiClient }));
 
-import { mountMcp } from "@tedix/mcp-shared/transport";
+import {
+	mountMcp,
+	type McpDirectoryReadHandler,
+} from "@tedix/mcp-shared/transport";
 import {
 	GetSkillResultSchema,
 	ListSkillsResultSchema,
@@ -440,6 +443,26 @@ describe("skill:// resource reads — unknown skill/file are protocol errors, no
 		},
 	);
 });
+
+it.each(["skill://a%E0/dir", "skill://deploy-widget/%E0"])(
+	"rejects malformed percent-encoding in directory URI %s",
+	async (uri) => {
+		listByApp.mockResolvedValue({ skills: [SKILL_ROW] });
+		const server = await buildMcpServer(
+			createCachedData(),
+			undefined,
+			createEnv(),
+			createExecutionContext(),
+		);
+		const { tedixSkillDirectoryReadHandler } = server as unknown as {
+			tedixSkillDirectoryReadHandler: McpDirectoryReadHandler;
+		};
+
+		expect(() => tedixSkillDirectoryReadHandler({ uri })).toThrow(
+			/^Invalid URI$/,
+		);
+	},
+);
 
 function catalogRow(
 	overrides: Partial<import("./server-context").AppTool> = {},
