@@ -11,6 +11,8 @@ const LOW_QUALITY_SKILL_REASON_CODES = [
 	"WEAK_DESCRIPTION",
 ] as const;
 
+const MAX_AUDIT_SCAN = 10_000;
+
 export type LowQualitySkillReasonCode =
 	(typeof LOW_QUALITY_SKILL_REASON_CODES)[number];
 export type SkillOwnershipFilter = "all" | "baseline" | "tedi-scoped";
@@ -164,8 +166,12 @@ export async function auditLowQualitySkills(
 		? options.lifecycleStates
 		: (["active"] satisfies SkillLifecycleState[]);
 	const ownership = options?.ownership ?? "all";
-	const limit = Math.min(Math.max(options?.limit ?? 50, 1), 200);
-	const offset = Math.max(options?.offset ?? 0, 0);
+	const limit =
+		Math.min(Math.max(Math.trunc(options?.limit ?? 50), 1), 200) || 50;
+	const offset = Math.min(
+		Math.max(Math.trunc(options?.offset ?? 0) || 0, 0),
+		MAX_AUDIT_SCAN,
+	);
 	const conditions = [
 		eq(skillEntries.organizationId, orgId),
 		// bound-params: subset of the closed SkillLifecycleState enum
@@ -186,7 +192,7 @@ export async function auditLowQualitySkills(
 		conditions.push(eq(skillEntries.appId, options.appId));
 	}
 
-	const scanLimit = Math.max(limit + offset, 1000);
+	const scanLimit = Math.min(Math.max(limit + offset, 1000), MAX_AUDIT_SCAN);
 	const rows = await db
 		.select()
 		.from(skillEntries)
