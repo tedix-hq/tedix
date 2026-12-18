@@ -1,8 +1,28 @@
 import { describe, expect, test } from "bun:test";
 import { TedixHomeClient } from "./home-client";
 import { resolveCliDestructiveElicitation } from "./home-elicitation";
+import { parseMcpResponsePayload } from "./home-payload";
 
 describe("@tedix/cli home client helpers", () => {
+	test.each([
+		{ format: "JSON", wrap: (payload: string) => payload },
+		{ format: "SSE", wrap: (payload: string) => `data: ${payload}\n\n` },
+	])("invalid $format responses name the MCP method", ({ wrap }) => {
+		const truncated = '{"result":';
+		expect(() =>
+			parseMcpResponsePayload(wrap(truncated), "tools/call"),
+		).toThrow(`MCP tools/call returned invalid JSON: ${truncated}`);
+
+		const longPayload = `${truncated}"${"a".repeat(120)}`;
+		expect(() =>
+			parseMcpResponsePayload(wrap(longPayload), "server/discover"),
+		).toThrow(
+			new Error(
+				`MCP server/discover returned invalid JSON: ${longPayload.slice(0, 120)}`,
+			),
+		);
+	});
+
 	test.each([
 		{ label: "a repeated cursor", pageLimit: 2, nextCursor: () => "same" },
 		{

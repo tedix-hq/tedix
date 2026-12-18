@@ -173,6 +173,19 @@ export const HOME_MESSAGES_PAGE = 10;
 
 export const HOME_RUN_SET_PAGE = 20;
 
+function parseMcpJson(
+	payload: string,
+	method: string,
+): { error?: unknown; result?: unknown } {
+	try {
+		return JSON.parse(payload) as { error?: unknown; result?: unknown };
+	} catch {
+		throw new Error(
+			`MCP ${method} returned invalid JSON: ${payload.slice(0, 120)}`,
+		);
+	}
+}
+
 export function parseMcpResponsePayload(
 	text: string,
 	method: string,
@@ -180,7 +193,7 @@ export function parseMcpResponsePayload(
 	const trimmed = text.trim();
 	if (!trimmed) throw new Error(`MCP ${method} returned an empty response`);
 	if (trimmed.startsWith("{")) {
-		return JSON.parse(trimmed) as { error?: unknown; result?: unknown };
+		return parseMcpJson(trimmed, method);
 	}
 	for (const event of trimmed.split(/\r?\n\r?\n/).reverse()) {
 		const data = event
@@ -190,7 +203,7 @@ export function parseMcpResponsePayload(
 			.join("\n")
 			.trim();
 		if (data && data !== "[DONE]" && data.startsWith("{")) {
-			return JSON.parse(data) as { error?: unknown; result?: unknown };
+			return parseMcpJson(data, method);
 		}
 	}
 	throw new Error(
