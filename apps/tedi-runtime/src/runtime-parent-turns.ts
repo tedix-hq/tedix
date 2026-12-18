@@ -74,7 +74,6 @@ export interface RuntimeParentTurnsHost {
 	streamChatTurn: AgentTediDO["streamChatTurn"];
 	activeTurnAborts: AgentTediDO["activeTurnAborts"];
 	liveWorkItemSlots: AgentTediDO["liveWorkItemSlots"];
-	clearFanoutSlot: AgentTediDO["clearFanoutSlot"];
 	runtimeConfigCache: AgentTediDO["runtimeConfigCache"];
 	activeTurnBinding: AgentTediDO["activeTurnBinding"];
 	assertChatTurnActive: AgentTediDO["assertChatTurnActive"];
@@ -190,16 +189,9 @@ export const runtimeParentTurns = {
 		return this.nativeTelegramInstance;
 	},
 	/**
-	 * Cascade a cancel from a parent run to its fan-out subtree (#6). BFS over the
-	 * durable `fanoutslot:` storage records (slot id = `${parentRunId}:fanout:
-	 * ${childRunId}`); each child's live workflow instance id is recovered from
-	 * the in-memory {@link liveWorkItemSlots} map, `terminate()`d, and its slot
-	 * cleared, then its `childRunId` becomes the next frontier — reaching
-	 * grandchildren. Bounded by depth + total-termination caps and a `visited`
-	 * set. Idempotent + fail-soft: already-terminal/absent workflows are swallowed
-	 * (same tolerance as the single-hop terminate), so a re-delivered cancel just
-	 * re-walks an empty slot set. Strictly reduces orphans vs. the prior one-hop
-	 * behavior; never throws into the cancel response.
+	 * Walk the durable fan-out slots breadth first. The stored workflow ID
+	 * lets cancellation terminate a child and remove its slot after a restart
+	 * clears the live map. Bound the walk by depth and successful terminations.
 	 */
 	async cascadeCancelFanout(
 		this: RuntimeParentTurnsHost,
@@ -234,7 +226,7 @@ export const runtimeParentTurns = {
 				const next: string[] = [];
 				for (const parentRunId of frontier) {
 					const slotPrefix = `${parentRunId}:fanout:`;
-					for (const [, record] of stored) {
+					for (const [slotKey, record] of stored) {
 						if (typeof record !== "object" || record === null) continue;
 						const slotId = typeof record.id === "string" ? record.id : "";
 						if (!slotId.startsWith(slotPrefix)) continue;
@@ -248,7 +240,11 @@ export const runtimeParentTurns = {
 						this.activeTurnAborts
 							.get(childRunId)
 							?.abort(new DOMException("parent run cancelled", "AbortError"));
-						const childInstanceId = this.liveWorkItemSlots.get(childRunId);
+						const childInstanceId =
+							this.liveWorkItemSlots.get(childRunId) ??
+							(typeof record.workflowInstanceId === "string"
+								? record.workflowInstanceId
+								: undefined);
 						if (childInstanceId && workflowBinding) {
 							try {
 								const childInstance =
@@ -271,7 +267,8 @@ export const runtimeParentTurns = {
 									);
 								}
 							}
-							await this.clearFanoutSlot(childInstanceId);
+							this.liveWorkItemSlots.delete(childRunId);
+							await this.ctx.storage.delete(slotKey).catch(() => {});
 						}
 					}
 					if (terminated.length >= maxTerminations) break;

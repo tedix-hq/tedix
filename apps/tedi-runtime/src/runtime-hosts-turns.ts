@@ -50,7 +50,6 @@ export function parentTurnsHost(parent: AgentTediDO): RuntimeParentTurnsHost {
 		get liveWorkItemSlots() {
 			return parent["liveWorkItemSlots"];
 		},
-		clearFanoutSlot: (...args) => parent["clearFanoutSlot"](...args),
 		get runtimeConfigCache() {
 			return parent["runtimeConfigCache"];
 		},

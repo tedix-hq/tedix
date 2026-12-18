@@ -958,6 +958,7 @@ export const runtimeWorkflow = {
 			requiresApproval: false,
 			status: "queued" as const,
 			childRunId,
+			workflowInstanceId,
 			childConversationId: conversationId,
 			dispatchedAt: new Date(userTs).toISOString(),
 		};
