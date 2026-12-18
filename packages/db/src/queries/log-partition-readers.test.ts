@@ -162,6 +162,7 @@ describe("partition-aware query callers", () => {
 			to: "2026-03-01",
 			limit: 2,
 		};
+		const prepare = vi.spyOn(main.binding, "prepare");
 		const rows = await listTediObservabilityRows(main.db, input);
 		expect(rows.runtimeEvents.map((row) => row.id)).toEqual(["new", "middle"]);
 		expect(rows.auditEvents.map((row) => row.id)).toEqual(["new", "middle"]);
@@ -173,6 +174,13 @@ describe("partition-aware query callers", () => {
 		});
 		expect(other.runtimeEvents).toEqual([]);
 		expect(other.auditEvents).toEqual([]);
+		// The merged search still reads historical audit rows on main.
+		expect(
+			prepare.mock.calls.filter(
+				([sql]) =>
+					sql.includes('"audit_events"') && sql.includes('join "tedis"'),
+			),
+		).toEqual([]);
 	});
 
 	it("keeps writers on LOGS_DB", async () => {

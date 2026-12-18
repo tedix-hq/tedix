@@ -42,11 +42,9 @@ export async function listTediObservabilityRows(
 	runtimeTruncated: boolean;
 	auditTruncated: boolean;
 }> {
-	const auditEvents = coreTable(db, schemaAuditEvents);
 	const tedis = coreTable(db, schemaTedis);
 	input = { ...input, ...normalizeTenantScope(input) };
 	const rowLimit = input.limit + 1;
-	const stores = getLogStores(db);
 	const readRuntimeRows = (store: DbClient) => {
 		const tediRuntimeEvents = coreTable(store, schemaTediRuntimeEvents);
 		return store
@@ -70,13 +68,34 @@ export async function listTediObservabilityRows(
 			.orderBy(desc(tediRuntimeEvents.createdAt), desc(tediRuntimeEvents.id))
 			.limit(rowLimit);
 	};
-	const [runtimePages, auditRows] = await Promise.all([
-		readLogStores(
-			db,
-			async (store) => await readRuntimeRows(store),
-			input,
-		).then((pages) => pages ?? readRuntimeRows(db).then((rows) => [rows])),
-		db
+	const readAuditRows = async (): Promise<TediObservabilityAuditRow[]> => {
+		if (getLogStores(db) || auditDeliveryBindings(db)) {
+			// Only main holds `tedis`; establish ownership before reading audit partitions.
+			const [owner] = await db
+				.select({ id: tedis.id })
+				.from(tedis)
+				.where(
+					and(
+						eq(tedis.id, input.tediId),
+						eq(tedis.organizationId, input.organizationId),
+					),
+				)
+				.limit(1);
+			if (!owner) return [];
+
+			const page = await searchAuditEvents(db, {
+				organizationId: input.organizationId,
+				actorId: input.tediId,
+				actorType: "tedi",
+				startDate: input.from,
+				endDate: input.to,
+				limit: rowLimit,
+			});
+			return page.data;
+		}
+
+		const auditEvents = coreTable(db, schemaAuditEvents);
+		return db
 			.select({
 				id: auditEvents.id,
 				action: auditEvents.action,
@@ -102,36 +121,20 @@ export async function listTediObservabilityRows(
 				),
 			)
 			.orderBy(desc(auditEvents.timestamp), desc(auditEvents.id))
-			.limit(rowLimit),
+			.limit(rowLimit);
+	};
+	const [runtimePages, auditRows] = await Promise.all([
+		readLogStores(
+			db,
+			async (store) => await readRuntimeRows(store),
+			input,
+		).then((pages) => pages ?? readRuntimeRows(db).then((rows) => [rows])),
+		readAuditRows(),
 	]);
 	const runtimeRows = mergeLogStoreRows(runtimePages, {
 		compare: compareCreatedAtId("desc"),
 		limit: rowLimit,
 	});
-	if (stores || auditDeliveryBindings(db)) {
-		// Only main holds `tedis`; establish ownership before reading audit partitions.
-		const [owner] = await db
-			.select({ id: tedis.id })
-			.from(tedis)
-			.where(
-				and(
-					eq(tedis.id, input.tediId),
-					eq(tedis.organizationId, input.organizationId),
-				),
-			)
-			.limit(1);
-		if (owner) {
-			const page = await searchAuditEvents(db, {
-				organizationId: input.organizationId,
-				actorId: input.tediId,
-				actorType: "tedi",
-				startDate: input.from,
-				endDate: input.to,
-				limit: rowLimit,
-			});
-			auditRows.splice(0, auditRows.length, ...page.data);
-		}
-	}
 	return {
 		runtimeEvents: runtimeRows.slice(0, input.limit),
 		auditEvents: auditRows.slice(0, input.limit),
