@@ -2,6 +2,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vite-plus/test";
+import { toast, Toaster } from "@/components/kumo/toast";
 import type { DesktopShellApi, PanelState } from "@/lib/desktop-shell";
 import { AgentsBody } from "./desktop-agents-body";
 import { SessionsPanel } from "./desktop-sessions-panel";
@@ -105,6 +106,70 @@ test("This Mac saves the name on blur only when it changes", async () => {
 		expect(set.mock.calls).toEqual([[0, "machineName", "Renamed Mac"]]);
 	} finally {
 		act(() => root.unmount());
+		host.remove();
+		vi.unstubAllGlobals();
+	}
+});
+
+test("This Mac shows the reason a file and command permission change was rejected", async () => {
+	const state = {
+		status: {
+			runners: [],
+			activeTasks: [],
+			activeRuns: 0,
+			servingIndex: 0,
+			machineName: "",
+			machineWrite: false,
+		},
+		setup: {
+			cli: { kind: "included", version: "1.0.0" },
+			app: { state: "out" },
+			steps: {},
+			repo: "",
+			tools: [],
+		},
+		app: { version: "1.0.0", update: { kind: "idle", text: "" } },
+	} as unknown as PanelState;
+	const reason = "The runner settings file is read-only.";
+	const set = vi
+		.fn<DesktopShellApi["set"]>()
+		.mockRejectedValue(new Error(reason));
+	const host = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(host);
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	try {
+		act(() =>
+			root.render(
+				<>
+					<ThisMacBody
+						api={{ set } as unknown as DesktopShellApi}
+						state={state}
+					/>
+					<Toaster />
+				</>,
+			),
+		);
+		const advanced = Array.from(host.querySelectorAll("button")).find(
+			(button) => button.textContent?.trim() === "Advanced",
+		)!;
+		await act(async () => advanced.click());
+		const toggle = host.querySelector<HTMLElement>(
+			'[role="switch"][aria-label="Let tedis edit files and run commands"]',
+		)!;
+		await act(async () => toggle.click());
+
+		expect(set).toHaveBeenCalledExactlyOnceWith(0, "machineWriteMode", "allow");
+		expect(toggle.getAttribute("aria-checked")).toBe("false");
+		expect(
+			document.querySelector(
+				"[data-os-toast-outlet] [data-kumo-part='content']",
+			)?.textContent,
+		).toBe(`Could not change file and command permissions${reason}`);
+	} finally {
+		act(() => {
+			toast.dismiss();
+			root.unmount();
+		});
 		host.remove();
 		vi.unstubAllGlobals();
 	}

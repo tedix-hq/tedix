@@ -8,7 +8,9 @@ import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import { KumoSelect } from "@/components/kumo/select";
 import { SettingsRow } from "@/components/kumo/settings-row";
+import { toast } from "@/components/kumo/toast";
 import type { DesktopShellApi, PanelState } from "@/lib/desktop-shell";
+import { errorMessage } from "@/lib/orpc-error";
 import { absoluteDate } from "@/lib/time";
 import {
 	EXECUTOR_NAMES,
@@ -182,6 +184,12 @@ function LinkedMacItem({
 			}
 		/>
 	);
+}
+
+function reportSettingFailure(write: Promise<void> | undefined, title: string) {
+	void write?.catch((error: unknown) => {
+		toast.error(title, { description: errorMessage(error, "") });
+	});
 }
 
 export function ThisMacBody({
@@ -399,7 +407,12 @@ export function ThisMacBody({
 							<PanelToggle
 								checked={state.openAtLogin}
 								label="Open at Login"
-								onChange={(on) => void api.openAtLogin(on).catch(() => {})}
+								onChange={(on) =>
+									reportSettingFailure(
+										api.openAtLogin(on),
+										"Could not change Open at Login",
+									)
+								}
 							/>
 						</SettingsRow>
 					) : null}
@@ -424,9 +437,10 @@ export function ThisMacBody({
 								const name = nameDraft?.trim();
 								if (name === undefined || name === status.machineName.trim())
 									return;
-								void api
-									.set(serving, "machineName", name || undefined)
-									.catch(() => {});
+								reportSettingFailure(
+									api.set(serving, "machineName", name || undefined),
+									"Could not change the Mac name",
+								);
 							}}
 							onChange={(event) => setNameDraft(event.target.value)}
 							placeholder="Mac name"
@@ -470,11 +484,12 @@ export function ThisMacBody({
 							value={state.taskNotificationMode}
 							onValueChange={(mode) => {
 								if (mode)
-									void api
-										.taskNotifications?.(
+									reportSettingFailure(
+										api.taskNotifications?.(
 											mode === "attention" ? mode : mode === "all",
-										)
-										.catch(() => {});
+										),
+										"Could not change task notifications",
+									);
 							}}
 						>
 							<KumoSelect.Option value="all">All task alerts</KumoSelect.Option>
@@ -493,7 +508,10 @@ export function ThisMacBody({
 							checked={state.taskNotifications}
 							label="Notify about tasks"
 							onChange={(on) =>
-								void api.taskNotifications?.(on).catch(() => {})
+								reportSettingFailure(
+									api.taskNotifications?.(on),
+									"Could not change task notifications",
+								)
 							}
 						/>
 					</SettingsRow>
@@ -609,9 +627,14 @@ export function ThisMacBody({
 									checked={status.machineWrite}
 									label="Let tedis edit files and run commands"
 									onChange={(on) =>
-										void api
-											.set(serving, "machineWriteMode", on ? "allow" : "off")
-											.catch(() => {})
+										reportSettingFailure(
+											api.set(
+												serving,
+												"machineWriteMode",
+												on ? "allow" : "off",
+											),
+											"Could not change file and command permissions",
+										)
 									}
 								/>
 							</SettingsRow>
@@ -705,7 +728,10 @@ export function ThisMacBody({
 					>
 						<Button
 							onClick={() =>
-								void api.openOs("/account/settings/routing").catch(() => {})
+								reportSettingFailure(
+									api.openOs("/account/settings/routing"),
+									"Could not open task assignment settings",
+								)
 							}
 							size="sm"
 							variant="outline"
