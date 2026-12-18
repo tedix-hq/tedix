@@ -153,17 +153,26 @@ async function recordOsAuditRows(
 		const userAgent = context.headers.get("User-Agent");
 		const webmcpAttribution = webMcpAttribution(context.headers);
 		for (const spec of specs) {
-			const resolved = spec.resourceId(frame);
+			let resolved: ReturnType<OsAuditSpec["resourceId"]>;
+			try {
+				resolved = spec.resourceId(frame);
+				if (resolved === undefined) {
+					console.error(
+						`[OsAudit] ${spec.action}: no ${spec.resourceType} id resolved; the event is recorded without one and is not retrievable by resource`,
+					);
+				}
+			} catch (error) {
+				console.error(
+					`[OsAudit] ${spec.action}: ${spec.resourceType} id lookup failed; recording without a resource id`,
+					{ exception: safeExceptionTopology(error) },
+				);
+				resolved = undefined;
+			}
 			const resourceIds =
 				typeof resolved === "string" || resolved === undefined
 					? [resolved]
 					: resolved;
 			for (const resourceId of resourceIds) {
-				if (resourceId === undefined) {
-					console.error(
-						`[OsAudit] ${spec.action}: no ${spec.resourceType} id resolved; the event is recorded without one and is not retrievable by resource`,
-					);
-				}
 				// Per-ROW, not per-call: `blueprints.instantiate` writes two rows
 				// (the new workspace and the source blueprint) and a single outer
 				// catch would drop the second because the first failed. Each row

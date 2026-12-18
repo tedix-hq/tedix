@@ -95,6 +95,61 @@ describe("settings audit emission", () => {
 				}
 			});
 		}
+	it("records both audit rows when the first resource ID lookup throws", async () => {
+		const { sqlite, db, context } = setup();
+		const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			const builder = procedure.$context<BaseContext>().use(
+				osAudit({
+					instantiate: [
+						{
+							action: "os.workspace.created",
+							resourceType: "workspace",
+							resourceId: () => {
+								throw new TypeError("PRIVATE-RESOLVER-DETAIL");
+							},
+						},
+						{
+							action: "os.blueprint.instantiated",
+							resourceType: "blueprint",
+							resourceId: () => "blueprint-a",
+						},
+					],
+				}),
+			);
+			const client = createRouterClient(
+				{ instantiate: builder.handler(() => output) },
+				{ context },
+			);
+			await expect(client.instantiate(input)).resolves.toEqual(output);
+
+			const rows = await db.select().from(auditEvents);
+			expect(rows).toHaveLength(2);
+			expect(rows).toEqual(
+				expect.arrayContaining([
+					expect.objectContaining({
+						action: "os.workspace.created",
+						resourceId: null,
+					}),
+					expect.objectContaining({
+						action: "os.blueprint.instantiated",
+						resourceId: "blueprint-a",
+					}),
+				]),
+			);
+			expect(errorLog).toHaveBeenCalledWith(
+				expect.stringContaining("os.workspace.created"),
+				{ exception: { type: "TypeError" } },
+			);
+			expect(JSON.stringify(errorLog.mock.calls)).not.toContain(
+				"PRIVATE-RESOLVER-DETAIL",
+			);
+		} finally {
+			errorLog.mockRestore();
+			sqlite.close();
+		}
+	});
+
 	it("records verified external agent attribution and the authorized cross-org key target", async () => {
 		const { sqlite, db, context } = setup();
 		try {
