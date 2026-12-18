@@ -45,6 +45,7 @@ function evidenceTables(db: DbQueryClient) {
 function evidenceEventInsert(
 	db: DbQueryClient,
 	params: {
+		orgId: string;
 		evidenceId: string;
 		expectedVersion: number;
 		disposition: WorkEvidenceDisposition;
@@ -76,6 +77,7 @@ function evidenceEventInsert(
 			.from(workEvidence)
 			.where(
 				and(
+					eq(workEvidence.orgId, params.orgId),
 					eq(workEvidence.id, params.evidenceId),
 					eq(workEvidence.version, params.expectedVersion),
 					eq(workEvidence.disposition, params.disposition),
@@ -237,6 +239,7 @@ export async function submitWorkItemEvidence(
 				)
 				.returning();
 	const submitEvent = evidenceEventInsert(db, {
+		orgId: params.orgId,
 		evidenceId,
 		expectedVersion: 1,
 		disposition: "pending",
@@ -513,6 +516,7 @@ export async function recordRepositoryCandidatePublicationObservation(
 	const [, events] = await db.batch([
 		insert,
 		evidenceEventInsert(db, {
+			orgId: d.organizationId,
 			evidenceId: id,
 			expectedVersion: 1,
 			disposition: "pending",
