@@ -307,7 +307,7 @@ describe("app runtime host", () => {
 			const pending = requestAppRuntimeExport(
 				proxy,
 				format,
-				"My app",
+				"../a/b",
 				controller.signal,
 			);
 			const { id, handler } = post.mock.calls[0]![0].params;
@@ -321,7 +321,29 @@ describe("app runtime host", () => {
 			expect(create.mock.calls[0]?.[0]).toMatchObject({
 				type: "text/csv;charset=utf-8",
 			});
-			expect(click.mock.contexts[0]).toMatchObject({ download: "My app.csv" });
+			expect(click.mock.contexts[0]).toMatchObject({ download: "ab.csv" });
+
+			for (const [appName, fileName] of [
+				["My app", "My app.csv"],
+				["", "export.csv"],
+				['../\\:*?"<>|\x00\x7f\x85 ', "export.csv"],
+			] as const) {
+				const deliver = vi.fn(async () => {});
+				const delivery = requestAppRuntimeExport(
+					proxy,
+					format,
+					appName,
+					controller.signal,
+					deliver,
+				);
+				reply(post.mock.lastCall![0].params.id, "value\n42");
+				await delivery;
+				expect(deliver).toHaveBeenCalledExactlyOnceWith({
+					fileName,
+					mimeType: "text/csv",
+					text: "value\n42",
+				});
+			}
 
 			expect(click).toHaveBeenCalledOnce();
 			await vi.runAllTimersAsync();

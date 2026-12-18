@@ -111,7 +111,11 @@ export async function requestAppRuntimeExport(
 	});
 	signal.throwIfAborted();
 	const extension = APP_RUNTIME_DOWNLOAD_EXTENSIONS[format.mimeType];
-	const fileName = `${appName.slice(0, 190)}.${extension}`;
+	const stem = appName
+		.replace(/[\\/:*?"<>|\p{Cc}]/gu, "")
+		.slice(0, 190)
+		.replace(/^[.\s]+|[.\s]+$/g, "");
+	const fileName = `${stem || "export"}.${extension}`;
 	if (deliver) await deliver({ fileName, mimeType: format.mimeType, text });
 	else downloadAppText(fileName, format.mimeType, text);
 }
