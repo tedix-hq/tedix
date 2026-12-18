@@ -532,6 +532,10 @@ interface Web {
  *   and for each workspace. Oversized output includes a local log path. Read it on the machine in
  *   bounded chunks, for example with tail -c +1 piped into head -c 8000.
  *   For a dev server, set background: true and run it without shell '&'.
+ *   For a delayed CLI task, set background: true, launch the CLI immediately in a mode that waits for
+ *   the final answer, and put the delay in the task prompt. Set timeoutSeconds to include startup and
+ *   execution time as well as the delay (for example, 300 for a two-minute delay and a short task).
+ *   Use the person's explicit timeout if they specified one.
  * - read_command_output and stop_command take the original command's {callId}. These calls read output
  *   while the command is running or stop the command and its process group.
  * - open_workspace makes a separate checkout of the connected repository and returns its id.
