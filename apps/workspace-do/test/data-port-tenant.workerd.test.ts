@@ -876,4 +876,76 @@ describe("workspace agent data storage", () => {
 			).results,
 		).toEqual([{ kind: "follow_up", body: "Please also update docs" }]);
 	});
+
+	test("limits step and message text returned by readRun", async () => {
+		const { DB } = env as unknown as WorkspaceEnv;
+		const workItemId = crypto.randomUUID();
+		const attemptId = crypto.randomUUID();
+		const userId = "run-reader";
+		const conversationId = "run-preview";
+		const now = new Date();
+		const at = now.getTime();
+		const prefix = "a".repeat(2_000);
+		const step = prefix + "b".repeat(100 * 1024 - prefix.length);
+		const message = prefix.slice(1) + "😀" + "more";
+
+		await DB.batch([
+			...[
+				organizationMembers,
+				osWorkspaces,
+				osWorkspaceCollaborators,
+				osWorkspaceAccessEdges,
+				osWorkspaceShareLinks,
+				workItems,
+				workAttempts,
+				workAttemptSteps,
+				workAttemptMessages,
+			].map((table) => DB.prepare(ddl(table))),
+			DB.prepare(
+				"INSERT INTO os_workspaces (id, organization_id, status, visibility, owner_user_id) VALUES (?, ?, 'active', 'private', ?)",
+			).bind(scope.workspaceId, scope.organizationId, userId),
+			DB.prepare(
+				"INSERT INTO work_items (id, org_id, executor_type, source_session_key) VALUES (?, ?, 'external_agent', ?)",
+			).bind(
+				workItemId,
+				scope.organizationId,
+				`workspace:${scope.workspaceId}:${conversationId}`,
+			),
+			DB.prepare(
+				"INSERT INTO work_attempts (id, work_item_id, org_id, runtime_state, attempt_number, expires_at) VALUES (?, ?, ?, 'running', 1, ?)",
+			).bind(
+				attemptId,
+				workItemId,
+				scope.organizationId,
+				new Date(at + 60_000).toISOString(),
+			),
+			DB.prepare(
+				"INSERT INTO work_attempt_steps (id, org_id, work_item_id, attempt_id, seq, at, kind, text) VALUES ('large-step', ?, ?, ?, 1, ?, 'progress', ?)",
+			).bind(scope.organizationId, workItemId, attemptId, at, step),
+			DB.prepare(
+				"INSERT INTO work_attempt_messages (id, org_id, work_item_id, attempt_id, kind, body, sender_type, sender_id, interrupt, created_at) VALUES ('large-message', ?, ?, ?, 'follow_up', ?, 'user', ?, 0, ?)",
+			).bind(
+				scope.organizationId,
+				workItemId,
+				attemptId,
+				message,
+				userId,
+				now.toISOString(),
+			),
+		]);
+
+		const data = port(new Proxy({} as TenantStoreDb, { get: unused }), true, {
+			core: createDbQueryClient(DB),
+			actingUserId: userId,
+			conversationId,
+			agentTurnId: "run-preview-turn",
+		});
+		const run = await data.readRun({ workItemId });
+		expect(run.steps.map(({ text }) => text)).toEqual([
+			`<<<external_agent_run>>>\n${prefix}\n<<<end_external_agent_run>>>`,
+		]);
+		expect(run.messages.map(({ body }) => body)).toEqual([
+			`<<<external_agent_run>>>\n${prefix.slice(1)}\n<<<end_external_agent_run>>>`,
+		]);
+	});
 });

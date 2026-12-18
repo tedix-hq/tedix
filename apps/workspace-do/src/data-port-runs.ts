@@ -318,6 +318,16 @@ async function visibleRun(host: RunHost, workItemId: string) {
 	return { item, actor, startedHere };
 }
 
+const RUN_TEXT_MAX_CHARS = 2_000;
+
+function wrapRunText(text: string) {
+	// Drop a trailing high surrogate if the limit splits a character.
+	const preview = text
+		.slice(0, RUN_TEXT_MAX_CHARS)
+		.replace(/[\uD800-\uDBFF]$/u, "");
+	return wrapUntrustedInput(preview, "agent_run");
+}
+
 export async function readRun(
 	host: RunHost,
 	input: { workItemId: string; afterSeq?: number },
@@ -351,7 +361,7 @@ export async function readRun(
 			seq,
 			at,
 			kind,
-			text: wrapUntrustedInput(text, "agent_run"),
+			text: wrapRunText(text),
 		})),
 		messages: page.messages.map(
 			({
@@ -367,7 +377,7 @@ export async function readRun(
 			}) => ({
 				id,
 				kind,
-				body: wrapUntrustedInput(body, "agent_run"),
+				body: wrapRunText(body),
 				senderType,
 				senderId,
 				interrupt,
