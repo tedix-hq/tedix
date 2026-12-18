@@ -434,6 +434,7 @@ describe("native Sandbox files", () => {
 		});
 		expect(await call({ operation: "ls" })).toEqual({
 			ok: false,
+			failureStatus: 502,
 			error: `File operation produced no JSON output (exit 23): ${diagnostic}`,
 		});
 	});
