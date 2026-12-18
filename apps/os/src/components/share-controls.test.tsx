@@ -244,6 +244,50 @@ describe("ShareControls", () => {
 		expect(container.textContent).not.toContain("Try again later.");
 	});
 
+	it("shows invitees loading, then lets the user retry a failed read", async () => {
+		const initial = Promise.withResolvers<never>();
+		const retry = Promise.withResolvers<{
+			items: { email: string; id: string }[];
+		}>();
+		sharesApi.list.mockResolvedValue({
+			items: [shareFixture({ access: "invited" })],
+		});
+		sharesApi.invitees.list
+			.mockReturnValueOnce(initial.promise)
+			.mockReturnValueOnce(retry.promise);
+		const container = await openDialog();
+		const section = container.querySelector("[data-share-invitees]")!;
+		expect(
+			section.querySelector(
+				'[role="status"][aria-label="Loading invited people"]',
+			),
+		).not.toBeNull();
+		expect(section.textContent).not.toContain("Nobody yet");
+
+		initial.reject(new Error("NetworkError"));
+		await flush();
+		expect(section.textContent).toContain("Couldn't load invited people");
+		expect(section.textContent).not.toContain("Nobody yet");
+		const button = findButton(section, "Retry");
+		expect(button.disabled).toBe(false);
+
+		click(button);
+		await flush();
+		expect(sharesApi.invitees.list).toHaveBeenCalledTimes(2);
+		expect(sharesApi.invitees.list).toHaveBeenLastCalledWith(
+			{ shareId: SHARE_ID },
+			expect.anything(),
+		);
+		expect(section.contains(button)).toBe(false);
+
+		retry.resolve({
+			items: [{ email: "invitee@example.test", id: "invitee" }],
+		});
+		await flush();
+		expect(section.textContent).toContain("invitee@example.test");
+		expect(section.textContent).not.toContain("Couldn't load invited people");
+	});
+
 	it("creates a new link for the organization, not anyone with the link, by default", async () => {
 		sharesApi.list.mockResolvedValue({ items: [] });
 		sharesApi.create.mockResolvedValue({

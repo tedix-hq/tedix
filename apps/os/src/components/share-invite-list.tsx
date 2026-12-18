@@ -4,9 +4,15 @@ import {
 	useUndoOffer,
 } from "./share-change-feedback";
 import { shareErrorText, type ShareImpact } from "./share-status";
-import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import {
+	Alert,
+	AlertDescription,
+	AlertTitle,
+	LoadError,
+} from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { shareInviteesQueryOptions } from "@/lib/query-options/workspaces";
@@ -126,6 +132,21 @@ export function InviteList(props: {
 				<Text role="label" tone="error" className="m-0" aria-live="polite">
 					{shareErrorText(add.error, "Couldn't add that person.")}
 				</Text>
+			) : null}
+			{invitees.isPending ? (
+				<Skeleton
+					className="h-4 w-32"
+					role="status"
+					aria-label="Loading invited people"
+				/>
+			) : null}
+			{invitees.isError ? (
+				<LoadError
+					title="Couldn't load invited people"
+					error={invitees.error}
+					onRetry={() => invitees.refetch()}
+					retrying={invitees.isFetching}
+				/>
 			) : null}
 			{invitees.isSuccess && items.length === 0 ? (
 				<Text role="label" tone="secondary" className="m-0">
