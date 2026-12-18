@@ -151,6 +151,41 @@ it("refuses cross-org relation removal and unrelated members; either endpoint st
 	).toEqual([{ event_type: "work.relation_removed", actor_id: "user" }]);
 });
 
+it("refuses relation adds by members who steward neither Work Item", async () => {
+	const { sqlite, add } = fixture();
+	sqlite.exec("UPDATE organization_members SET role='member'");
+	await expect(add()).rejects.toMatchObject({ code: "FORBIDDEN" });
+	expect(
+		sqlite.prepare("SELECT count(*) AS n FROM work_item_relations").get()?.n,
+	).toBe(0);
+});
+
+it.each([id, parent])(
+	"lets the steward of %s add the relation",
+	async (itemId) => {
+		const { sqlite, add } = fixture();
+		sqlite.exec("UPDATE organization_members SET role='member'");
+		sqlite
+			.prepare(
+				"UPDATE work_items SET steward_type='user', steward_id='user' WHERE id=?",
+			)
+			.run(itemId);
+		await expect(add()).resolves.toMatchObject({
+			fromWorkItemId: id,
+			toWorkItemId: parent,
+		});
+	},
+);
+
+it("lets an admin who stewards neither Work Item add the relation", async () => {
+	const { sqlite, add } = fixture();
+	sqlite.exec("UPDATE organization_members SET role='admin'");
+	await expect(add()).resolves.toMatchObject({
+		fromWorkItemId: id,
+		toWorkItemId: parent,
+	});
+});
+
 it("records one relation_added event with the actor; a repeated add records none", async () => {
 	const { sqlite, add } = fixture();
 	await add();
