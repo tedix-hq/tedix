@@ -1191,6 +1191,44 @@ for (const store of stores) {
 			expect(select).toHaveBeenCalledTimes(1);
 		});
 
+		it("matches literal endpoint prefixes and slash-delimited descendants", async () => {
+			const appId = "endpoint-prefix-app";
+			await db.insert(coreTable(db, apps)).values(appRow(appId));
+			const endpoints = [
+				["underscore-exact", "/a_b"],
+				["underscore-nested", "/A_B/c"],
+				["underscore-lookalike", "/axb/c"],
+				["outside-segment", "/a_bc/d"],
+				["percent-nested", "/p%/c"],
+				["percent-lookalike", "/path/c"],
+				["escape-nested", "/wow!/c"],
+			] as const;
+			for (const [sortOrder, [toolId, endpoint]] of endpoints.entries()) {
+				await db.insert(coreTable(db, appTools)).values({
+					id: `${appId}-${toolId}`,
+					appId,
+					toolId,
+					title: toolId,
+					toolTypeId: "rpc",
+					sortOrder,
+					config: { endpoint },
+				});
+			}
+
+			const results = await getAppsBySlugsWithTools(db, [
+				{ slug: appId, endpointPrefixes: ["/a_b"] },
+				{ slug: appId, endpointPrefixes: ["/p%"] },
+				{ slug: appId, endpointPrefixes: ["/wow!"] },
+			]);
+			expect(
+				results.map((result) => result?.tools.map((tool) => tool.toolId)),
+			).toEqual([
+				["underscore-exact", "underscore-nested"],
+				["percent-nested"],
+				["escape-nested"],
+			]);
+		});
+
 		it.skipIf(store !== "native-postgres")(
 			"serializes separate-connection version allocation and competing reference renames",
 			async () => {

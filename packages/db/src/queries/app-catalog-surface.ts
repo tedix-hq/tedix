@@ -204,10 +204,11 @@ function buildToolSelectionConditions(
 			coreStore(db) === "postgres"
 				? sql`jsonb_array_elements_text(${JSON.stringify(endpointPrefixes)}::text::jsonb) AS prefix(value)`
 				: sql`json_each(${JSON.stringify(endpointPrefixes)}) AS prefix`;
+		const nestedPattern = sql`replace(replace(replace(prefix.value, '!', '!!'), '%', '!%'), '_', '!_') || '/%'`;
 		const nested =
 			coreStore(db) === "postgres"
-				? sql`translate(${endpoint}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') LIKE translate(prefix.value || '/%', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') ESCAPE ''`
-				: sql`${endpoint} LIKE prefix.value || '/%'`;
+				? sql`translate(${endpoint}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') LIKE translate(${nestedPattern}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') ESCAPE '!'`
+				: sql`${endpoint} LIKE ${nestedPattern} ESCAPE '!'`;
 		conditions.push(
 			exists(
 				db
