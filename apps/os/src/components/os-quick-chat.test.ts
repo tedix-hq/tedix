@@ -56,7 +56,8 @@ vi.mock("@/shared/os-tenant", () => ({
 	resolveOsTenant: () => ({ kind: "tenant", slug: "acme" }),
 }));
 
-import { OsQuickChat, quickChatPreferenceKey } from "./os-quick-chat";
+import { OsQuickChat } from "./os-quick-chat";
+import { quickChatPreferenceKey } from "./os-quick-chat-preferences";
 
 describe("OsQuickChat mount", () => {
 	type Listener = (detail: Record<string, unknown>) => void;
