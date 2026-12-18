@@ -1,5 +1,7 @@
 import {
+	WORKSPACE_IMAGE_ASPECT_RATIOS,
 	WORKSPACE_IMAGE_MIME_TYPES,
+	type WorkspaceGenerateImage,
 	type WorkspaceSaveImage,
 	type WorkspaceSavedImage,
 } from "@tedix/api-contract/schemas/workspace-image";
@@ -178,7 +180,6 @@ export function buildOutputsBindings(deps: BindingDeps) {
 			prompt: string;
 			title: string;
 			aspectRatio?: string;
-			model?: string;
 		}) => {
 			if (!deps.generateImage)
 				throw new Error(
@@ -186,11 +187,15 @@ export function buildOutputsBindings(deps: BindingDeps) {
 				);
 			if (typeof input?.prompt !== "string" || !input.prompt.trim())
 				throw new Error("Describe the picture in prompt");
+			const aspectRatio = input.aspectRatio as WorkspaceGenerateImage["aspectRatio"];
+			if (aspectRatio && !WORKSPACE_IMAGE_ASPECT_RATIOS.includes(aspectRatio))
+				throw new Error(
+					`aspectRatio must be one of ${WORKSPACE_IMAGE_ASPECT_RATIOS.join(", ")}`,
+				);
 			const saved = await deps.generateImage({
 				title: requiredTitle(input.title),
 				prompt: input.prompt,
-				...(input.aspectRatio ? { aspectRatio: input.aspectRatio } : {}),
-				...(input.model ? { model: input.model } : {}),
+				...(aspectRatio ? { aspectRatio } : {}),
 			});
 			return { ...saved, shown: await showSaved(saved) };
 		},

@@ -105,3 +105,12 @@ export async function sendGoogleModel(
 /** The Vertex model collection of the configured media endpoint. */
 export const vertexModels = (props: OutboundProxyProps) =>
 	(props.vertexVideoEndpoint ?? "").replace(/\/models\/?$/, "/models");
+
+/** The same collection on Vertex's global location, where image models run. */
+export const vertexGlobalModels = (props: OutboundProxyProps) =>
+	vertexModels(props)
+		.replace(
+			"https://us-central1-aiplatform.googleapis.com",
+			"https://aiplatform.googleapis.com",
+		)
+		.replace("/locations/us-central1/", "/locations/global/");

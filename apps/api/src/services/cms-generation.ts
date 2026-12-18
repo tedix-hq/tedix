@@ -27,93 +27,32 @@ type GatewayResponse = {
 	}>;
 };
 
-/** Gateway model names that make pictures, such as a Gemini "flash-image" model. */
-const IMAGE_MODEL_NAME = /(^|[-/_.])image([-/_.]|$)/i;
-
-type InferenceEnv = Parameters<typeof authorizeRuntimeInference>[0]["env"];
-
-/** A text or image request for the organization's own gateways. */
-export type GatewayGeneration =
-	| { modality: "text"; system: string; prompt: string }
-	| {
-			modality: "image";
-			prompt: string;
-			aspectRatio: string;
-			/**
-			 * Model names or pinned `gateway/...` refs, tried in order. Empty
-			 * means any image model the organization lists on a gateway.
-			 */
-			models: string[];
-			runId?: string;
-	  };
-
 export async function generateCmsModel(
-	env: InferenceEnv,
+	env: Parameters<typeof authorizeRuntimeInference>[0]["env"],
 	raw: CmsGenerationInput,
 ): Promise<CmsGenerationResult> {
 	const input = CmsGenerationInputSchema.parse(raw);
-	const site = await getCmsTemplateOwner(coreDb(env), input.orgSlug);
-	if (!site) throw new Error("CMS generation requires an active site owner");
-	if (input.modality === "image" && !input.model)
-		throw new Error(
-			"Choose an image model on an organization gateway in the site defaults or in the image request.",
-		);
-	return generateOnOrganizationGateway(
-		env,
-		site.organizationId,
-		input.modality === "text"
-			? input
-			: {
-					modality: "image",
-					prompt: input.prompt,
-					aspectRatio: input.aspectRatio,
-					models: input.model ? [input.model] : [],
-					runId: input.jobId,
-				},
-		"CMS",
-	);
-}
-
-/**
- * Generate on one of the organization's own gateways, admitted and metered
- * like any tenant-paid call. Text uses the background model; an image uses the
- * first requested model an enabled gateway offers.
- */
-export async function generateOnOrganizationGateway(
-	env: InferenceEnv,
-	organizationId: string,
-	input: GatewayGeneration,
-	surface: string,
-): Promise<CmsGenerationResult> {
 	const db = coreDb(env);
+	const site = await getCmsTemplateOwner(db, input.orgSlug);
+	if (!site) throw new Error("CMS generation requires an active site owner");
+	const { organizationId } = site;
 	const policy = await getOrganizationRunnerPolicy(db, organizationId);
 	const providers = effectiveProviders(policy);
 	const requested =
-		input.modality === "text"
-			? policy?.backgroundModelRef
-				? [policy.backgroundModelRef]
-				: []
-			: input.models;
-	if (!requested.length && input.modality === "text")
+		input.modality === "text" ? policy?.backgroundModelRef : input.model;
+	if (!requested)
 		throw new Error(
-			"Choose a background model on an organization gateway in Settings > Providers.",
+			input.modality === "text"
+				? "Choose a background model on an organization gateway in Settings > Providers."
+				: "Choose an image model on an organization gateway in the site defaults or in the image request.",
 		);
-	const gateways = orderedProviders(providers, policy?.sourceOrder);
-	const refs = requested.length
-		? requested.flatMap((name) =>
-				name.startsWith("gateway/")
-					? [name]
-					: gateways.flatMap(([id]) => [
-							`${id}/${name}`,
-							`${id}/google/${name}`,
-						]),
-			)
-		: // The organization's own list says which of its models make pictures.
-			gateways.flatMap(([id, provider]) =>
-				Object.keys(provider.models)
-					.filter((name) => IMAGE_MODEL_NAME.test(name))
-					.map((name) => `${id}/${name}`),
-			);
+	const pinned = requested.startsWith("gateway/");
+	const refs = pinned
+		? [requested]
+		: orderedProviders(providers, policy?.sourceOrder).flatMap(([id]) => [
+				`${id}/${requested}`,
+				`${id}/google/${requested}`,
+			]);
 	const route = refs
 		.map((ref) => ({ ref, gateway: gatewayForModelRef(providers, ref) }))
 		.find(
@@ -122,9 +61,7 @@ export async function generateOnOrganizationGateway(
 		);
 	if (!route?.gateway) {
 		throw new Error(
-			requested.length
-				? `${surface} ${input.modality} generation could not find ${requested.join(" or ")} on an enabled organization gateway in Settings > Providers.`
-				: `${surface} generation found no image model on an enabled organization gateway. Add one whose name contains "image" in Settings > Providers.`,
+			`CMS ${input.modality} generation could not find ${requested} on an enabled organization gateway in Settings > Providers.`,
 		);
 	}
 	const { id, model, baseUrl, provider } = route.gateway;
@@ -158,7 +95,7 @@ export async function generateOnOrganizationGateway(
 	);
 	if (estimatedInputTokens > (limit?.input ?? Infinity) || output < 1)
 		throw new Error(
-			`${surface} generation prompt exceeds the configured model limits`,
+			"CMS generation prompt exceeds the configured model limits",
 		);
 
 	const body = JSON.stringify({
@@ -189,21 +126,19 @@ export async function generateOnOrganizationGateway(
 			source: "kernel",
 			workItemId: null,
 			execution: identity,
-			runId: input.modality === "image" ? input.runId : undefined,
+			runId: input.modality === "image" ? input.jobId : undefined,
 			estimatedInputTokens,
 			estimatedOutputTokens: output,
-			idempotencyKey: `${surface.toLowerCase()}-${input.modality}:${crypto.randomUUID()}`,
+			idempotencyKey: `cms-${input.modality}:${crypto.randomUUID()}`,
 			metadata: { residencyModality: input.modality },
 		},
 	});
 	if (!admitted.allowed)
 		throw new Error(`${admitted.code}: ${admitted.message}`);
 	if (!admitted.tenantPaid || !admitted.providerApiKey || !admitted.executionId)
-		throw new Error(
-			`${surface} generation requires an admitted organization gateway`,
-		);
+		throw new Error("CMS generation requires an admitted organization gateway");
 	if (!admitted.sendBefore || Date.parse(admitted.sendBefore) <= Date.now())
-		throw new Error(`${surface} model admission expired before dispatch`);
+		throw new Error("CMS model admission expired before dispatch");
 	const headers = new Headers(admitted.providerHeaders);
 	headers.set("authorization", `Bearer ${admitted.providerApiKey}`);
 	headers.set("content-type", "application/json");
@@ -262,7 +197,7 @@ export async function generateOnOrganizationGateway(
 			},
 			{ cmsModality: input.modality },
 		).catch(() => {
-			console.error(`${surface} generation usage could not be recorded`, {
+			console.error("CMS generation usage could not be recorded", {
 				executionId: admitted.executionId,
 			});
 		});

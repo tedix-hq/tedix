@@ -193,6 +193,57 @@ describe("OutboundProxy.fetch", () => {
 		]);
 	});
 
+	it("makes a workspace picture on the organization's own Google key and counts one image", async () => {
+		pending = [];
+		installFetch(() =>
+			Response.json({
+				candidates: [
+					{
+						content: {
+							parts: [
+								{ text: "Here it is" },
+								{ inlineData: { mimeType: "image/png", data: "iVBORw0KGgo=" } },
+							],
+						},
+					},
+				],
+				usageMetadata: { promptTokenCount: 12, candidatesTokenCount: 1290 },
+			}),
+		);
+		const { api, usage } = ownKeyApi();
+		const response = await proxy(
+			{ organizationId: "org_a", runId: "turn-1" },
+			{ API_SERVICE: api },
+		).fetch(
+			new Request("https://video-assets.tedix.internal/generate-workspace-image", {
+				method: "POST",
+				body: JSON.stringify({ prompt: "A red bicycle", aspectRatio: "16:9" }),
+			}),
+		);
+		await Promise.all(pending);
+		expect(await response.json()).toEqual({
+			mimeType: "image/png",
+			dataBase64: "iVBORw0KGgo=",
+			model: expect.any(String),
+		});
+		expect(calls).toHaveLength(1);
+		expect(calls[0]!.headers.get("x-goog-api-key")).toBe(OWN_KEY);
+		const sent = (await calls[0]!.json()) as {
+			generationConfig: { imageConfig: unknown };
+		};
+		expect(sent.generationConfig.imageConfig).toEqual({ aspectRatio: "16:9" });
+		expect(usage).toEqual([
+			expect.objectContaining({
+				organizationId: "org_a",
+				runId: "turn-1",
+				usageKind: "image_generation",
+				usageUnit: "images",
+				usageQuantity: 1,
+				success: true,
+			}),
+		]);
+	});
+
 	it("keeps a Veo operation on the own key it started on, from submit to poll", async () => {
 		pending = [];
 		const { api, admissions, usage } = ownKeyApi();

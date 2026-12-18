@@ -202,7 +202,7 @@ interface Outputs {
    * prompt describes the whole picture in detail; aspectRatio such as "16:9" (default "1:1"); model only when the person names one.
    * Runs in Auto, asks in the asking modes, refused in Read only. Each call is a paid model call: make one picture per request unless asked for more.
    */
-  generateImage(input: { prompt: string; title: string; aspectRatio?: string; model?: string }): Promise<{ outputId: string; title: string; mimeType: string; size: number; model?: string; shown: boolean }>;
+  generateImage(input: { prompt: string; title: string; aspectRatio?: "1:1" | "2:3" | "3:2" | "3:4" | "4:3" | "4:5" | "5:4" | "9:16" | "16:9" | "21:9" }): Promise<{ outputId: string; title: string; mimeType: string; size: number; model?: string; shown: boolean }>;
   /**
    * Read an uploaded file's text in parts by its output ID. Use this for text, Markdown, JSON, code, CSV, spreadsheets, Word, PowerPoint and PDFs. Read-only.
    * Returns whole lines from startLine (default 1): at most lineCount lines and about 28,000 characters a call.

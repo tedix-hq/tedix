@@ -30,18 +30,52 @@ export const WorkspaceSaveImageSchema = WorkspaceImageSenderSchema.extend({
 });
 export type WorkspaceSaveImage = z.infer<typeof WorkspaceSaveImageSchema>;
 
-/** A picture generated on the organization's gateway, then saved like saveImage. */
+/** Picture shapes the image model can make. */
+export const WORKSPACE_IMAGE_ASPECT_RATIOS = [
+	"1:1",
+	"2:3",
+	"3:2",
+	"3:4",
+	"4:3",
+	"4:5",
+	"5:4",
+	"9:16",
+	"16:9",
+	"21:9",
+] as const;
+
+const prompt = z.string().trim().min(1).max(4000);
+const aspectRatio = z.enum(WORKSPACE_IMAGE_ASPECT_RATIOS);
+
+/** A picture generated for the sender, then saved like saveImage. */
 export const WorkspaceGenerateImageSchema = WorkspaceImageSenderSchema.extend({
-	prompt: z.string().trim().min(1).max(4000),
-	aspectRatio: z
-		.string()
-		.regex(/^\d{1,2}:\d{1,2}$/)
-		.optional(),
-	model: z.string().trim().min(1).max(300).optional(),
+	prompt,
+	aspectRatio: aspectRatio.optional(),
 });
 export type WorkspaceGenerateImage = z.infer<
 	typeof WorkspaceGenerateImageSchema
 >;
+
+/**
+ * One picture asked of the skill runtime's Google media route, which decides
+ * who pays (the organization's Google key, else Tedix's Vertex project) and
+ * records the usage.
+ */
+export const WorkspaceImageGenerationSchema = z.strictObject({
+	organizationId: z.string().min(1),
+	runId: z.string().min(1),
+	prompt,
+	aspectRatio,
+});
+export type WorkspaceImageGeneration = z.infer<
+	typeof WorkspaceImageGenerationSchema
+>;
+
+export interface WorkspaceGeneratedImage {
+	mimeType: string;
+	dataBase64: string;
+	model: string;
+}
 
 export interface WorkspaceSavedImage {
 	outputId: string;

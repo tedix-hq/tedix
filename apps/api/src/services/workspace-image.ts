@@ -2,6 +2,9 @@ import { call } from "@orpc/server";
 import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
 import {
 	WORKSPACE_IMAGE_MAX_BYTES,
+	WORKSPACE_IMAGE_MIME_TYPES,
+	type WorkspaceGeneratedImage,
+	type WorkspaceImageGeneration,
 	type WorkspaceSaveImage,
 	type WorkspaceSavedImage,
 	WorkspaceGenerateImageSchema,
@@ -111,8 +114,9 @@ export async function saveWorkspaceImage(
 }
 
 /**
- * Generate a picture on one of the organization's gateways and save it as a
- * workspace image file. Access is checked before the model is paid for.
+ * Generate a picture through the skill runtime's Google media route and save
+ * it as a workspace image file. The organization's own Google key pays first,
+ * else Tedix's Vertex project. Access is checked before the model is paid for.
  */
 export async function generateWorkspaceImage(
 	env: CloudflareEnv,
@@ -124,28 +128,43 @@ export async function generateWorkspaceImage(
 		request,
 		"workspace-image",
 	);
-	const { generateOnOrganizationGateway } = await import("./cms-generation");
-	const result = await generateOnOrganizationGateway(
-		env,
-		request.organizationId,
+	const generation: WorkspaceImageGeneration = {
+		organizationId: request.organizationId,
+		runId: request.turnId,
+		prompt: request.prompt,
+		aspectRatio: request.aspectRatio ?? "1:1",
+	};
+	const headers: Record<string, string> = {
+		"content-type": "application/json",
+		"X-Service-Binding": "true",
+	};
+	if (env.PLATFORM_SERVICE_TOKEN)
+		headers.Authorization = `Bearer ${env.PLATFORM_SERVICE_TOKEN}`;
+	const response = await env.SKILL_RUNTIME.fetch(
+		"https://skill-runtime/workspace-image",
 		{
-			modality: "image",
-			prompt: request.prompt,
-			aspectRatio: request.aspectRatio ?? "1:1",
-			models: request.model ? [request.model] : [],
-			runId: request.turnId,
+			method: "POST",
+			headers,
+			body: JSON.stringify(generation),
+			signal: AbortSignal.timeout(120_000),
 		},
-		"Workspace image",
 	);
-	if (result.modality !== "image")
-		throw new Error("The image model returned no picture");
+	const body = (await response.json().catch(() => null)) as
+		| (Partial<WorkspaceGeneratedImage> & { error?: string; message?: string })
+		| null;
+	if (!response.ok || !body?.dataBase64 || !body.mimeType || !body.model)
+		throw new Error(
+			body?.message ??
+				body?.error ??
+				`Picture generation failed (${response.status}).`,
+		);
+	const mimeType = body.mimeType === "image/jpg" ? "image/jpeg" : body.mimeType;
+	if (!(WORKSPACE_IMAGE_MIME_TYPES as readonly string[]).includes(mimeType))
+		throw new Error(`The image model returned an unsupported ${mimeType}`);
 	const saved = await saveImage(
 		context,
-		{
-			...request,
-			mimeType: result.mimeType as WorkspaceSaveImage["mimeType"],
-		},
-		decodeBase64(result.dataBase64),
+		{ ...request, mimeType: mimeType as WorkspaceSaveImage["mimeType"] },
+		decodeBase64(body.dataBase64),
 	);
-	return { ...saved, model: result.model };
+	return { ...saved, model: body.model };
 }

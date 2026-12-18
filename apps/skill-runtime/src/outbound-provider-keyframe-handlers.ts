@@ -14,6 +14,7 @@ import {
 import { base64ToBytes } from "./outbound-helpers";
 import {
 	sendGoogleModel,
+	vertexGlobalModels,
 	vertexModels,
 	vertexReady,
 	vertexUnavailable,
@@ -142,12 +143,7 @@ export async function generateAndJudgeProductKeyframes(
 	if (route.payer === "tedix" && !vertexReady(props))
 		return vertexUnavailable();
 	const endpoint = vertexModels(props);
-	const globalEndpoint = endpoint
-		.replace(
-			"https://us-central1-aiplatform.googleapis.com",
-			"https://aiplatform.googleapis.com",
-		)
-		.replace("/locations/us-central1/", "/locations/global/");
+	const globalEndpoint = vertexGlobalModels(props);
 	const keyframes = [];
 	for (let index = 0; index < input.sampleCount; index++) {
 		const generation = await sendGoogleModel(

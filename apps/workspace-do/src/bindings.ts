@@ -1,4 +1,5 @@
 import type {
+	WorkspaceGenerateImage,
 	WorkspaceSaveImage,
 	WorkspaceSavedImage,
 } from "@tedix/api-contract/schemas/workspace-image";
@@ -75,12 +76,11 @@ export interface BindingDeps {
 		mimeType: WorkspaceSaveImage["mimeType"];
 		dataBase64: string;
 	}) => Promise<WorkspaceSavedImage>;
-	/** Generates a picture on the organization's gateway and saves it as a workspace file. */
+	/** Generates a picture on Google's image model and saves it as a workspace file. */
 	generateImage?: (input: {
 		title: string;
 		prompt: string;
-		aspectRatio?: string;
-		model?: string;
+		aspectRatio?: WorkspaceGenerateImage["aspectRatio"];
 	}) => Promise<WorkspaceSavedImage>;
 	screenshotLink?: (attachmentId: string) => Promise<string>;
 	runs?: WorkspaceRunPort;

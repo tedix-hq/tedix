@@ -43,6 +43,10 @@ import {
 	generateAndJudgeProductKeyframes,
 } from "./outbound-provider-keyframe-handlers";
 import {
+	generateWorkspaceImage,
+	WORKSPACE_IMAGE_PATH,
+} from "./outbound-provider-image-handlers";
+import {
 	submitVertexVeoBackground,
 	submitVertexVeoReferenceAssets,
 	submitVertexVeoKeyframes,
@@ -100,7 +104,7 @@ export interface OutboundProxyProps {
 	workItemId?: string | null;
 }
 
-const VIDEO_ASSET_IMPORT_ORIGIN = "https://video-assets.tedix.internal";
+export const VIDEO_ASSET_IMPORT_ORIGIN = "https://video-assets.tedix.internal";
 
 /** The apps/api InternalEntrypoint methods this proxy calls. */
 type ApiService = {
@@ -406,6 +410,14 @@ export class OutboundProxy extends WorkerEntrypoint<
 		} catch {
 			// Unparseable target — forward untouched and let fetch surface it.
 			return fetchHttpOnly(request);
+		}
+
+		if (
+			request.method === "POST" &&
+			url.origin === VIDEO_ASSET_IMPORT_ORIGIN &&
+			url.pathname === WORKSPACE_IMAGE_PATH
+		) {
+			return generateWorkspaceImage(provider, request);
 		}
 
 		if (
