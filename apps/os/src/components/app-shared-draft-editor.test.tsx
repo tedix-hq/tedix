@@ -153,6 +153,29 @@ describe("shared app draft save", () => {
 			proposal.baseRevisionId,
 		);
 	});
+	it.each([
+		["{", "manifest.json is not valid JSON"],
+		["{}", "manifest.json is missing required fields"],
+	])(
+		"shows one plain save error for manifest %s",
+		async (manifest, message) => {
+			const basis = harness.room.commitBasis()!;
+			harness.room.commitBasis = () => ({
+				...basis,
+				files: basis.files!.map(([path, text]) => [
+					path,
+					path === "manifest.json" ? manifest : text,
+				]),
+			});
+			render();
+			await act(async () => {
+				saveButton().click();
+				await new Promise((resolve) => setTimeout(resolve, 10));
+			});
+			expect([...host.querySelectorAll("p")].at(-1)?.textContent).toBe(message);
+			expect(harness.save).not.toHaveBeenCalled();
+		},
+	);
 	it.each(["unacknowledged", "recoveryRequired", "recoverableFiles"] as const)(
 		"blocks saving during %s",
 		(state) => {

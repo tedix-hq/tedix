@@ -74,10 +74,22 @@ export function AppSharedDraftEditor({
 				hasAppConflictMarkers(manifest ?? "")
 			)
 				throw new Error("Resolve all conflict markers before saving.");
-			const draft = OsAppDraftContentSchema.parse({
-				manifest: JSON.parse(manifest ?? ""),
+			let parsedManifest: unknown;
+			try {
+				parsedManifest = JSON.parse(manifest ?? "");
+			} catch {
+				throw new Error("manifest.json is not valid JSON");
+			}
+			const draft = OsAppDraftContentSchema.safeParse({
+				manifest: parsedManifest,
 				files,
 			});
+			if (!draft.success)
+				throw new Error(
+					draft.error.issues.some((issue) => issue.path[0] === "manifest")
+						? "manifest.json is missing required fields"
+						: "The draft’s source files are invalid.",
+				);
 			const saved = await osApi.osAppRuntime
 				.saveDraft({
 					workspaceId,
@@ -85,7 +97,7 @@ export function AppSharedDraftEditor({
 					proposalId: proposal.id,
 					expectedRevisionId: stamp.revisionId,
 					expectedSequence: stamp.revision,
-					content: draft,
+					content: draft.data,
 				})
 				.catch((error: unknown) => {
 					throw new Error(
