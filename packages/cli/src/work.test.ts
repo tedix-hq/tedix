@@ -1407,6 +1407,19 @@ describe("canonical work lifecycle", () => {
 		}
 	});
 
+	test.each([
+		["bogus", undefined, "work settle requires --outcome succeeded|"],
+		["succeeded", '{"complete":"yes"}', "--input complete must be a boolean"],
+	])(
+		"settle rejects invalid flags before looking up a short ID (%s, %s)",
+		async (outcome, input, message) => {
+			const { ctx, nativeCalls } = makeContext({ outcome, input });
+
+			await expect(runWork("settle 11111111", ctx)).rejects.toThrow(message);
+			expect(nativeCalls).toEqual([]);
+		},
+	);
+
 	test("heartbeat, evidence, and settlement preserve the fence established by start", async () => {
 		const { ctx, sources, attemptStore } = makeContext({
 			claimKey: "tests",
@@ -1424,10 +1437,12 @@ describe("canonical work lifecycle", () => {
 		expect(attemptStore.get(ATTEMPT_KEY)).toBe(ATTEMPT);
 		expect((await capture(`heartbeat ${ITEM}`, ctx)).code).toBe(0);
 		expect((await capture(`submit-evidence ${ITEM}`, ctx)).code).toBe(0);
+		ctx.work.input = '{"complete":false}';
 		expect((await capture(`settle ${ITEM}`, ctx)).code).toBe(0);
 		expect(sources[0]).toContain("work.heartbeat_work_attempt");
 		expect(sources[1]).toContain("work.submit_work_evidence");
 		expect(sources[2]).toContain("work.settle_work_attempt");
+		expect(sources[2]).toContain('"complete":false');
 		for (const source of sources)
 			expect(source).toContain(`"attemptId":"${ATTEMPT}"`);
 	});

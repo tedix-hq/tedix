@@ -134,8 +134,6 @@ export async function workSettle(
 	attemptId?: string,
 ): Promise<number> {
 	if (!id) throw new Error("work settle requires a work item id");
-	id = await resolveWorkItemId(ctx, id);
-	attemptId ??= cachedAttemptId(ctx, id) ?? undefined;
 	const outcome = ctx.work.outcome?.trim();
 	if (
 		!outcome ||
@@ -153,26 +151,20 @@ export async function workSettle(
 			"work settle requires --outcome succeeded|landed_unverified|waiting_on_user|failed|rejected|cancelled|expired",
 		);
 	}
-	if (!attemptId)
-		return fail(
-			ctx,
-			missingAttemptResult(id).error!,
-			`Could not settle ${id}: no attempt id is cached.`,
-		);
-	const as = ctx.work.as?.trim();
-	// Resolve BEFORE the board call: a fabricated sha must fail locally, not
-	// land as a settled pointer to nothing.
-	const input = ctx.work.input
-		? parseObjectArgument(ctx.work.input, "--input")
-		: {};
+	const input =
+		ctx.work.input === undefined
+			? {}
+			: parseObjectArgument(ctx.work.input, "--input");
+	const { complete, metadata } = input;
 	if (
 		Object.keys(input).some(
 			(key) => !["metadata", "settlement", "complete"].includes(key),
 		) ||
-		(input.metadata !== undefined && !isRecord(input.metadata))
+		(metadata !== undefined && !isRecord(metadata))
 	)
 		throw new Error("settle --input accepts metadata, settlement and complete");
-	const metadata = input.metadata;
+	if (complete !== undefined && typeof complete !== "boolean")
+		throw new Error("settle --input complete must be a boolean");
 	const commits = resolveSettlementCommits(ctx.work.commit);
 	if (commits && input.settlement !== undefined)
 		throw new Error("Use --commit or an input settlement, not both");
@@ -181,25 +173,35 @@ export async function workSettle(
 		: input.settlement === undefined
 			? undefined
 			: WorkAttemptSettlementSchema.parse(input.settlement);
+	const reviewPolicy =
+		ctx.work.reviewPolicy === undefined
+			? undefined
+			: parseFlagChoice(
+					"--review-policy",
+					WorkItemReviewPolicySchema,
+					ctx.work.reviewPolicy,
+				);
+	const callable = mutationCallable(ctx.work.as, "work.settle_work_attempt");
+
+	id = await resolveWorkItemId(ctx, id);
+	attemptId ??= cachedAttemptId(ctx, id) ?? undefined;
+	if (!attemptId)
+		return fail(
+			ctx,
+			missingAttemptResult(id).error!,
+			`Could not settle ${id}: no attempt id is cached.`,
+		);
 	const call = await boardCall(
 		ctx,
-		mutationCallable(as, "work.settle_work_attempt"),
+		callable,
 		withSession(ctx, {
 			id,
 			attemptId,
 			outcome,
-			...(ctx.work.reviewPolicy === undefined
-				? {}
-				: {
-						reviewPolicy: parseFlagChoice(
-							"--review-policy",
-							WorkItemReviewPolicySchema,
-							ctx.work.reviewPolicy,
-						),
-					}),
+			...(reviewPolicy === undefined ? {} : { reviewPolicy }),
 			...(ctx.work.note?.trim() ? { summary: ctx.work.note.trim() } : {}),
 			...(settlement ? { settlement } : {}),
-			...(input.complete !== undefined ? { complete: input.complete } : {}),
+			...(complete === undefined ? {} : { complete }),
 			...(metadata ? { metadata } : {}),
 		}),
 		undefined,
