@@ -22,6 +22,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { writeDispatcherHealthSource } from "./dispatcher-health-source";
 import { beginFileLock } from "./local-file-lock";
 import { parseServeOptions } from "./lane-serve-options";
+import { installLaneService } from "./lane-service";
 import { laneChildEnv } from "./lane-child-env";
 import { buildStatusReport, renderStatusReport } from "./status";
 import {
@@ -33,9 +34,11 @@ import { readDutyStatuses } from "./supervise-duty-status";
 import { MachineToolsDuty } from "./supervise-machine-tools";
 import {
 	hasRetainedRunners,
+	readRunnerDuties,
 	RUNNERS_FILE,
 	type RunnerDuty,
 	runnerKey,
+	writeRunnerDuty,
 } from "./supervise-runner-records";
 import {
 	type RunnerChild,
@@ -573,6 +576,48 @@ describe("running the dispatchers", () => {
 			setLaneProcessReaders();
 		}
 	});
+});
+
+test("reinstall prints the saved custom lane key", () => {
+	const env = { TEDIX_CONFIG_DIR: config };
+	const key = "1234567890abcdef";
+	writeRunnerDuty(env, runner({ key }));
+	const options = parseServeOptions(
+		[
+			"--install",
+			"--executor",
+			"codex",
+			"--workspace",
+			"fixture",
+			"--organization",
+			"org_fixture",
+			"--repo",
+			"/repo/updated",
+		],
+		env,
+	);
+	const output = spyOn(console, "log").mockImplementation(() => {});
+	try {
+		expect(installLaneService(options, env, false)).toBe(0);
+		const saved = readRunnerDuties(env);
+		expect(saved).toHaveLength(1);
+		expect(saved[0]).toMatchObject({ key, repo: "/repo/updated" });
+		expect(JSON.parse(output.mock.calls[0]![0])).toMatchObject({
+			replaced: true,
+			lane: key,
+			duty: saved[0],
+		});
+	} finally {
+		output.mockRestore();
+	}
+});
+
+test("replacing a duty with an undefined key keeps the saved key", () => {
+	const env = { TEDIX_CONFIG_DIR: config };
+	const key = "1234567890abcdef";
+	writeRunnerDuty(env, runner({ key }));
+	writeRunnerDuty(env, runner({ key: undefined }));
+	expect(readRunnerDuties(env)[0]?.key).toBe(key);
 });
 
 test("keeps the selected organization and workspace when dropping inherited identity", () => {

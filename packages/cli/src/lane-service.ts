@@ -29,8 +29,10 @@ export function installLaneService(
 	env: NodeJS.ProcessEnv = process.env,
 	loaded: boolean | undefined = supervisorLoaded(),
 ): number {
-	const duty = runnerDutyFromServeOptions(options);
-	const { replaced } = writeRunnerDuty(env, duty);
+	const { replaced, duty } = writeRunnerDuty(
+		env,
+		runnerDutyFromServeOptions(options),
+	);
 	const supervisor =
 		loaded === undefined
 			? "run tedix host-agent under your service manager"

@@ -225,7 +225,7 @@ export function withRunnersLock<T>(env: NodeJS.ProcessEnv, edit: () => T): T {
 export function writeRunnerDuty(
 	env: NodeJS.ProcessEnv,
 	runner: RunnerDuty,
-): { replaced: boolean } {
+): { replaced: boolean; duty: RunnerDuty } {
 	return withRunnersLock(env, () => {
 		const runners = readRunnerDuties(env);
 		const key = runnerKey(runner);
@@ -234,19 +234,24 @@ export function writeRunnerDuty(
 			(entry) =>
 				runnerKey(entry) === key || derivedRunnerKey(entry) === derived,
 		);
+		const existing = runners[index];
 		// Keep machine settings that are edited in this file across a reinstall.
-		if (index >= 0)
-			runners[index] = {
-				key: runners[index]!.key,
-				machineName: runners[index]!.machineName,
-				runnerMenuOverride: runners[index]!.runnerMenuOverride,
-				machineWriteMode: runners[index]!.machineWriteMode,
-				machineFolders: runners[index]!.machineFolders,
-				...runner,
-			};
-		else runners.push(runner);
+		const duty: RunnerDuty = existing
+			? {
+					...runner,
+					key: runner.key ?? existing.key,
+					machineName: runner.machineName ?? existing.machineName,
+					runnerMenuOverride:
+						runner.runnerMenuOverride ?? existing.runnerMenuOverride,
+					machineWriteMode:
+						runner.machineWriteMode ?? existing.machineWriteMode,
+					machineFolders: runner.machineFolders ?? existing.machineFolders,
+				}
+			: runner;
+		if (existing) runners[index] = duty;
+		else runners.push(duty);
 		writeRunnerDuties(env, runners);
-		return { replaced: index >= 0 };
+		return { replaced: existing !== undefined, duty };
 	});
 }
 
