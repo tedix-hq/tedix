@@ -70,7 +70,37 @@ export function localModelFetch(
 		if (apiKey) request.headers.set("authorization", `Bearer ${apiKey}`);
 		else request.headers.delete("authorization");
 		await beforeSend?.(request);
-		const response = await fetch(request, { redirect: "manual" });
+
+		const timeout = AbortSignal.timeout(120_000);
+		const signal = AbortSignal.any([request.signal, timeout]);
+		signal.throwIfAborted();
+
+		// Bound the wait even if fetch never settles after being aborted.
+		let onAbort!: () => void;
+		const aborted = new Promise<never>((_, reject) => {
+			onAbort = () => reject(signal.reason);
+			signal.addEventListener("abort", onAbort, { once: true });
+		});
+		let response: Response;
+		try {
+			response = await Promise.race([
+				fetch(request, { redirect: "manual", signal }),
+				aborted,
+			]);
+		} catch (error) {
+			if (timeout.aborted && signal.reason === timeout.reason) {
+				throw new Error(
+					"The local model server did not respond within 120 seconds",
+					{
+						cause: timeout.reason,
+					},
+				);
+			}
+			throw error;
+		} finally {
+			signal.removeEventListener("abort", onAbort);
+		}
+
 		if (response.status >= 300 && response.status < 400) {
 			await response.body?.cancel();
 			throw new Error("The local model server redirected the request");
