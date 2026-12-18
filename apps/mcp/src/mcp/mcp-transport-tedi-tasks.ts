@@ -54,5 +54,6 @@ export function namespaceAggregateTediTaskLinkage(
 }
 
 export function delegatedDocsScope(toolName: string): string | undefined {
+	if (!Object.hasOwn(DOCS_TOOL_SCOPES, toolName)) return undefined;
 	return DOCS_TOOL_SCOPES[toolName as DocsToolName];
 }
