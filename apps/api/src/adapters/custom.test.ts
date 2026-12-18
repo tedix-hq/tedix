@@ -7,14 +7,18 @@ import {
 
 const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
 
-function searchAdapter(baseUrl: string) {
+function customAdapter(baseUrl: string, detail?: string) {
 	return new CustomAdapter({
 		id: "adapter-1",
 		appId: "app-1",
 		name: "example",
 		displayName: null,
 		adapterType: "custom",
-		config: { baseUrl, endpoints: { search: "/search" }, itemsPath: "items" },
+		config: {
+			baseUrl,
+			endpoints: { search: "/search", detail },
+			itemsPath: "items",
+		},
 		fieldMappings: null,
 		verticals: null,
 		enabled: true,
@@ -36,7 +40,7 @@ describe("CustomAdapter", () => {
 	])("never fetches a tenant-set base URL on %s", async (baseUrl) => {
 		const fetcher = vi.fn().mockResolvedValue(Response.json({ items: [] }));
 		vi.stubGlobal("fetch", fetcher);
-		const adapter = searchAdapter(baseUrl);
+		const adapter = customAdapter(baseUrl);
 
 		const result = await adapter.search("example", {}, { env: {} });
 
@@ -58,7 +62,7 @@ describe("CustomAdapter", () => {
 				vi.fn().mockResolvedValue(new Response(body, { status })),
 			);
 
-			const adapter = searchAdapter("https://example.com");
+			const adapter = customAdapter("https://example.com");
 			await expect(
 				adapter.search("example", {}, { env: {} }),
 			).resolves.toMatchObject({
@@ -68,6 +72,43 @@ describe("CustomAdapter", () => {
 			});
 		},
 	);
+
+	it.each([
+		["/:id", "//evil.example/x", "/%2F%2Fevil.example%2Fx"],
+		[
+			"/{id}/:id/{id}/:id",
+			"../x?#",
+			"/..%2Fx%3F%23/..%2Fx%3F%23/..%2Fx%3F%23/..%2Fx%3F%23",
+		],
+	])("encodes detail IDs in %s", async (detail, id, expectedPath) => {
+		const fetcher = vi
+			.fn()
+			.mockResolvedValue(
+				Response.json({ items: { id: "item-1", title: "Example item" } }),
+			);
+		vi.stubGlobal("fetch", fetcher);
+		const adapter = customAdapter("https://example.com", detail);
+
+		await expect(adapter.getById(id, { env: {} })).resolves.toMatchObject({
+			id: "item-1",
+		});
+		expect(fetcher).toHaveBeenCalledExactlyOnceWith(
+			`https://example.com${expectedPath}`,
+			expect.objectContaining({ method: "GET" }),
+		);
+	});
+
+	it("rejects detail endpoints outside the configured origin", async () => {
+		const fetcher = vi.fn();
+		vi.stubGlobal("fetch", fetcher);
+		const adapter = customAdapter(
+			"https://example.com",
+			"https://other.example/{id}",
+		);
+
+		await expect(adapter.getById("item-1", { env: {} })).resolves.toBeNull();
+		expect(fetcher).not.toHaveBeenCalled();
+	});
 });
 
 describe("custom adapter response limit", () => {

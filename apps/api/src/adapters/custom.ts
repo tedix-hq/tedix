@@ -231,9 +231,15 @@ export class CustomAdapter extends BaseAdapter {
 		}
 
 		try {
-			// Build URL with ID placeholder replacement
-			const path = detailEndpoint.replace(":id", id).replace("{id}", id);
-			const url = new URL(path, this.customConfig.baseUrl);
+			const encodedId = encodeURIComponent(id);
+			const path = detailEndpoint
+				.replaceAll(":id", encodedId)
+				.replaceAll("{id}", encodedId);
+			const baseUrl = new URL(this.customConfig.baseUrl);
+			const url = new URL(path, baseUrl);
+			if (url.origin !== baseUrl.origin) {
+				return null;
+			}
 
 			const headers = await buildHeaders(this.customConfig, ctx);
 
