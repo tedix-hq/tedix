@@ -16,10 +16,8 @@ import {
 	putUserConfig,
 } from "@tedix/db/queries/user-configs";
 import { encryptSecret } from "@tedix/db/utils/secrets-encryption";
-import {
-	getPersonalAgentEmailDestination,
-	getPersonalAgentValue,
-} from "@tedix/db/queries/personal-agent-outbound";
+import { getPersonalAgentEmailDestination } from "@tedix/db/queries/personal-agent-outbound/email";
+import { getPersonalAgentValue } from "@tedix/db/queries/personal-agent-outbound/value";
 import { requireOrgId } from "../org-scope";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";

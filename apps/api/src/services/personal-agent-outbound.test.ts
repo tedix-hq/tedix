@@ -15,10 +15,10 @@ import { workInteractionResponses } from "@tedix/db/schema/work-factory";
 import { tediEmailAddresses } from "@tedix/db/schema/tedi-email";
 import {
 	listPersonalAgentOutcomes,
-	getPersonalAgentValue,
-	claimPersonalAgentEmail,
 	recordPersonalAgentOutcome,
-} from "@tedix/db/queries/personal-agent-outbound";
+} from "@tedix/db/queries/personal-agent-outbound/outcomes";
+import { claimPersonalAgentEmail } from "@tedix/db/queries/personal-agent-outbound/email";
+import { getPersonalAgentValue } from "@tedix/db/queries/personal-agent-outbound/value";
 import { PersonalAgentOutcomeSchema } from "@tedix/api-contract/schemas/personal-agent-inbound";
 import { personalAgentInboundContractRouter } from "../rpc/routers/personal-agent-inbound";
 import { personalAgentInboundRoutes } from "../personal-agent-inbound-routes";

@@ -4,15 +4,17 @@ import {
 	PersonalAgentOutcomeSchema,
 } from "@tedix/api-contract/schemas/personal-agent-inbound";
 import type { DbQueryClient } from "@tedix/db/query-client";
+import { listPersonalAgentOutcomeSources } from "@tedix/db/queries/personal-agent-outbound/sources";
 import {
-	listPersonalAgentOutcomeSources,
 	listPersonalAgentOutcomes,
 	recordPersonalAgentOutcome,
+} from "@tedix/db/queries/personal-agent-outbound/outcomes";
+import {
 	listPendingPersonalAgentEmails,
 	getPersonalAgentEmailDestination,
 	claimPersonalAgentEmail,
 	finishPersonalAgentEmail,
-} from "@tedix/db/queries/personal-agent-outbound";
+} from "@tedix/db/queries/personal-agent-outbound/email";
 import { sendTransactionalEmail } from "../lib/email";
 
 /** Bounded reconciliation rides the existing outcome-maintenance tick. */

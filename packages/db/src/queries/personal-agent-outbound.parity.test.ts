@@ -28,16 +28,18 @@ import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createPGliteFacade } from "../test/pglite-facade";
 import {
-	acknowledgePersonalAgentOutcome,
 	claimPersonalAgentEmail,
 	finishPersonalAgentEmail,
 	getPersonalAgentEmailDestination,
-	getPersonalAgentValue,
 	listPendingPersonalAgentEmails,
-	listPersonalAgentOutcomeSources,
+} from "./personal-agent-outbound/email";
+import {
+	acknowledgePersonalAgentOutcome,
 	listPersonalAgentOutcomes,
 	recordPersonalAgentOutcome,
-} from "./personal-agent-outbound";
+} from "./personal-agent-outbound/outcomes";
+import { listPersonalAgentOutcomeSources } from "./personal-agent-outbound/sources";
+import { getPersonalAgentValue } from "./personal-agent-outbound/value";
 
 const at = "2026-11-20T12:00:00.000Z";
 const enrollment: PersonalAgentEnrollment = {

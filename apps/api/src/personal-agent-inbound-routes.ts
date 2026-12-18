@@ -9,7 +9,7 @@ import { coreDb } from "@tedix/db/core-store/scope";
 import {
 	listPersonalAgentOutcomes,
 	acknowledgePersonalAgentOutcome,
-} from "@tedix/db/queries/personal-agent-outbound";
+} from "@tedix/db/queries/personal-agent-outbound/outcomes";
 import { PersonalAgentOutcomeSchema } from "@tedix/api-contract/schemas/personal-agent-inbound";
 import * as z from "zod";
 
