@@ -94,6 +94,23 @@ async function waitForRender(predicate: () => boolean) {
 
 it("preserves drafts across refresh and failed publish, then reports saved state", async () => {
 	const { host, render, change, button } = await mount();
+	await act(async () => button("Advanced appearance").click());
+	const contentInputs = [
+		"Assistant name",
+		"Brand color",
+		"Brand color picker",
+		"Assistant logo URL",
+		"Dark brand color picker",
+		"Distance from side (px)",
+		"Welcome heading",
+		"Welcome message",
+		"Suggested questions",
+	].map((label) =>
+		host.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+			`[aria-label="${label}"]`,
+		),
+	);
+	for (const input of contentInputs) expect(input?.disabled).toBe(false);
 	await change("Assistant name", "Helper");
 	await render({ ...base, analyticsEnabled: true });
 	expect(
@@ -113,7 +130,7 @@ it("preserves drafts across refresh and failed publish, then reports saved state
 	);
 	await act(async () => button("Publish changes").click());
 	await waitForRender(() => host.querySelector("fieldset")?.disabled === true);
-	expect(host.querySelector("fieldset")?.disabled).toBe(true);
+	for (const input of contentInputs) expect(input?.disabled).toBe(true);
 	await act(async () => {
 		reject(new Error("Malformed Orpc Error Response"));
 		await new Promise((resolve) => setTimeout(resolve, 0));
@@ -125,6 +142,7 @@ it("preserves drafts across refresh and failed publish, then reports saved state
 				?.textContent?.includes("Your draft is saved here. Try again.") ===
 			true,
 	);
+	for (const input of contentInputs) expect(input?.disabled).toBe(false);
 	expect(host.textContent).not.toContain("Malformed Orpc Error Response");
 	expect(
 		(host.querySelector('[aria-label="Assistant name"]') as HTMLInputElement)

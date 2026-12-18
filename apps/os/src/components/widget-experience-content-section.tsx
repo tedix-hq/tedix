@@ -76,6 +76,7 @@ export function ExperienceContentSections({
 			<Input
 				id={`${ids}-${key}`}
 				aria-label={label}
+				disabled={pending}
 				value={
 					(key === "title" || key === "subtitle" ? copy[key] : undefined) ??
 					draft[key] ??
@@ -103,6 +104,7 @@ export function ExperienceContentSections({
 					className="w-12"
 					type="color"
 					aria-label={`${label} picker`}
+					disabled={pending}
 					value={
 						/^#[0-9a-f]{6}$/i.test(draft[key] ?? "") ? draft[key] : "#2557d6"
 					}
@@ -111,6 +113,7 @@ export function ExperienceContentSections({
 				<Input
 					id={`${ids}-${key}`}
 					aria-label={label}
+					disabled={pending}
 					value={draft[key] ?? ""}
 					onChange={(event) => edit(key, event.target.value || undefined)}
 				/>
@@ -178,6 +181,7 @@ export function ExperienceContentSections({
 									id={`${ids}-${key}`}
 									type="number"
 									aria-label={label}
+									disabled={pending}
 									placeholder={String(fallback)}
 									value={numberFieldValue(draft[key])}
 									onChange={(event) => {
@@ -210,6 +214,7 @@ export function ExperienceContentSections({
 					<Input
 						id={`${ids}-welcomeHeading`}
 						aria-label="Welcome heading"
+						disabled={pending}
 						value={copy.welcomeHeading ?? ""}
 						placeholder={t("how_can_i_help_you_in", {
 							product: draft.product,
@@ -222,6 +227,7 @@ export function ExperienceContentSections({
 					<Textarea
 						id={`${ids}-welcomeBody`}
 						aria-label="Welcome message"
+						disabled={pending}
 						value={copy.welcomeBody ?? ""}
 						placeholder={t("i_m_connected_to_your_workspace", {
 							product: draft.product,
@@ -232,6 +238,7 @@ export function ExperienceContentSections({
 				<ExperienceStartersField
 					id={`${ids}-starters`}
 					value={starters}
+					disabled={pending}
 					onChange={onStartersChange}
 				/>
 			</Group>

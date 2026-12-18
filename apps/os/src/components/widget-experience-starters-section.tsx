@@ -4,10 +4,12 @@ import { Textarea } from "@/components/kumo/textarea";
 export function ExperienceStartersField({
 	id,
 	value,
+	disabled,
 	onChange,
 }: {
 	id: string;
 	value: string;
+	disabled: boolean;
 	onChange(value: string): void;
 }) {
 	return (
@@ -18,6 +20,7 @@ export function ExperienceStartersField({
 				aria-label="Suggested questions"
 				rows={4}
 				value={value}
+				disabled={disabled}
 				onChange={(event) => onChange(event.target.value)}
 			/>
 			<span className="font-normal text-kumo-subtle type-tedix-body">
