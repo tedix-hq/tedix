@@ -660,12 +660,18 @@ export async function registerAppSkills(agent: ServerContext): Promise<void> {
 					],
 				};
 			} catch (err) {
-				const message = err instanceof Error ? err.message : String(err);
-				resourceNotFound(uri, {
-					resourceType: "skill",
-					filePath,
-					detail: message,
-				});
+				if (
+					err &&
+					typeof err === "object" &&
+					"code" in err &&
+					err.code === "NOT_FOUND"
+				) {
+					resourceNotFound(uri, { resourceType: "skill", filePath });
+				}
+				throw new ProtocolError(
+					ProtocolErrorCode.InternalError,
+					"Failed to read skill run artifact",
+				);
 			}
 		}
 		if (!skill.files || !(filePath in skill.files)) {

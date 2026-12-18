@@ -1,7 +1,11 @@
 import { DynamicWorkerExecutor } from "@cloudflare/codemode";
 import { NATIVE_CATALOG_TOOLS } from "./native-catalog-tools";
 import type { McpServer } from "@modelcontextprotocol/server";
-import { InMemoryTransport } from "@modelcontextprotocol/server";
+import {
+	InMemoryTransport,
+	ProtocolErrorCode,
+} from "@modelcontextprotocol/server";
+import { ORPCError } from "@orpc/client";
 import {
 	afterEach,
 	beforeEach,
@@ -392,6 +396,49 @@ describe("skill:// resource reads — unknown skill/file are protocol errors, no
 		expect(response.error?.code).toBe(-32602);
 		expect(response.error?.data?.reason).toBe("resource_not_found");
 	});
+
+	it.each([
+		{
+			label: "missing artifact",
+			error: new ORPCError("NOT_FOUND", { message: "Private storage key" }),
+			code: ProtocolErrorCode.InvalidParams,
+			message: "Resource not found",
+			reason: "resource_not_found",
+		},
+		{
+			label: "upstream internal error",
+			error: new ORPCError("INTERNAL_SERVER_ERROR", {
+				message: "Private storage configuration",
+			}),
+			code: ProtocolErrorCode.InternalError,
+			message: "Failed to read skill run artifact",
+		},
+		{
+			label: "transport failure",
+			error: new Error("Private upstream address"),
+			code: ProtocolErrorCode.InternalError,
+			message: "Failed to read skill run artifact",
+		},
+	])(
+		"sanitizes a run artifact read failure: $label",
+		async ({ error, code, message, reason }) => {
+			const { request } = await buildServerWithSkill();
+			getRunArtifact.mockRejectedValueOnce(error);
+
+			const response = await request("resources/read", {
+				uri: "skill://tedix/deploy-widget/runs/run-1/output.txt",
+			});
+
+			expect(getRunArtifact).toHaveBeenCalledWith({
+				runId: "run-1",
+				path: "output.txt",
+				skillId: SKILL_ROW.id,
+			});
+			expect(response.error).toMatchObject({ code, message });
+			expect(response.error?.data?.reason).toBe(reason);
+			expect(JSON.stringify(response)).not.toContain(error.message);
+		},
+	);
 });
 
 function catalogRow(
