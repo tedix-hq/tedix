@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { configureLogStore } from "@tedix/db/client";
 import { postgresClientView } from "@tedix/db/core-store/client";
 import { searchAuditEvents } from "@tedix/db/queries/audit";
@@ -12,16 +12,23 @@ import {
 import {
 	getRetentionPartitionSpec,
 	retentionPartitionDdlOptions,
+	retentionPartitionMonth,
 	retentionPartitionOfStatement,
 } from "@tedix/db/schema-pg/retention-partitions";
 import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
 import { pgTableDdl } from "@tedix/db/test/pg-schema-ddl";
-import { decodeParquet } from "@tedix/db/utils/parquet";
+import {
+	LOG_ARCHIVE_FORMAT,
+	type LogArchivePartition,
+} from "@tedix/db/utils/log-archive";
+import { decodeParquet, encodeParquet } from "@tedix/db/utils/parquet";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { runD1Retention } from "./d1-retention-archive";
 import {
 	PG_ARCHIVE_PREFIX,
 	createR2ParquetLogArchiveSource,
+	pgArchiveObjectKey,
+	pgArchiveReceiptKey,
 } from "./r2-log-archive";
 
 interface StoredObject {
@@ -89,6 +96,88 @@ function createMemoryR2(options?: { failPut?: boolean }) {
 }
 
 const NOW = new Date("2026-11-28T12:00:00.000Z");
+
+describe("R2 Parquet archive pagination", () => {
+	it.each([
+		["asc", ["2026-06-05", "2026-06-06"], ["2026-06-07", "2026-07-05"]],
+		["desc", ["2026-08-07", "2026-08-06"], ["2026-08-05", "2026-07-07"]],
+	] as const)(
+		"only downloads the first Parquet object when it fills a %s page",
+		async (order, firstIds, nextIds) => {
+			const { bucket } = createMemoryR2();
+			const table = "kernel_runtime_events";
+			const ownerId = "org-alpha";
+			const objectKeys = new Map<string, string>();
+			for (const month of ["2026-06", "2026-07", "2026-08"]) {
+				const { from, to } = retentionPartitionMonth(month);
+				const id = `partition-${month}`;
+				const objectKey = pgArchiveObjectKey(table, ownerId, month, id);
+				objectKeys.set(month, objectKey);
+				const rows = ["07", "05", "06"].map((day) => ({
+					id: `${month}-${day}`,
+					created_at: `${month}-${day}T00:00:00.000Z`,
+				}));
+				const bytes = encodeParquet(
+					[
+						{ name: "id", type: "string" },
+						{ name: "created_at", type: "string" },
+					],
+					rows,
+				);
+				const identity = {
+					table,
+					ownerId,
+					month,
+					objectKey,
+					format: LOG_ARCHIVE_FORMAT,
+					rowCount: rows.length,
+				};
+				const verifiedAt = NOW.toISOString();
+				const partition: LogArchivePartition = {
+					...identity,
+					id,
+					from,
+					to,
+					createdAt: verifiedAt,
+					receipt: {
+						...identity,
+						id: `receipt-${id}`,
+						partitionId: id,
+						checksum: `sha256:${await sha256Hex(bytes)}`,
+						verifiedAt,
+					},
+				};
+				await bucket.put(objectKey, bytes);
+				await bucket.put(
+					pgArchiveReceiptKey(table, ownerId, month, id),
+					JSON.stringify(partition),
+				);
+			}
+
+			const get = vi.spyOn(bucket, "get");
+			const parquetGets = () =>
+				get.mock.calls
+					.map(([key]) => key)
+					.filter((key) => key.endsWith(".parquet"));
+			const archive = createR2ParquetLogArchiveSource(bucket);
+			const request = { table, ownerId, order, limit: 2 };
+			const first = await archive.readPage(request);
+			expect(first.rows.map(({ id }) => id)).toEqual(firstIds);
+			expect(first.hasMore).toBe(true);
+			expect(first.nextCursor).toBeDefined();
+			const firstObject = objectKeys.get(firstIds[0].slice(0, 7));
+			expect(parquetGets()).toEqual([firstObject]);
+
+			get.mockClear();
+			const next = await archive.readPage({
+				...request,
+				cursor: first.nextCursor,
+			});
+			expect(next.rows.map(({ id }) => id)).toEqual(nextIds);
+			expect(parquetGets()).toEqual([firstObject, objectKeys.get("2026-07")]);
+		},
+	);
+});
 
 async function createPartitionedPgFixture() {
 	const pg = await createPGliteFacade();

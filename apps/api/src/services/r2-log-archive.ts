@@ -319,13 +319,21 @@ export function createR2ParquetLogArchiveSource(
 			);
 
 			const parsedCursor = parseArchiveCursor(request.cursor);
+			const limit = Math.max(0, request.limit);
 			const matched: Array<{ ts: string; id: string; hydrated: T }> = [];
 			const compareText =
 				request.table === "kernel_runtime_events"
 					? compareLogText
 					: (a: string, b: string) => a.localeCompare(b);
 
-			for (const part of orderedPartitions) {
+			for (const [index, part] of orderedPartitions.entries()) {
+				// A later month in scan order cannot change a page that already has a lookahead row.
+				if (
+					matched.length > limit &&
+					part.month !== orderedPartitions[index - 1]?.month
+				)
+					break;
+
 				const obj = await bucket.get(part.objectKey);
 				if (!obj) continue;
 				const bytes = new Uint8Array(await obj.arrayBuffer());
@@ -357,7 +365,6 @@ export function createR2ParquetLogArchiveSource(
 				(a, b) => sign * (compareText(a.ts, b.ts) || compareText(a.id, b.id)),
 			);
 
-			const limit = Math.max(0, request.limit);
 			const hasMore = matched.length > limit;
 			const page = matched.slice(0, limit);
 			const last = page[page.length - 1];
