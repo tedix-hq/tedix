@@ -54,8 +54,10 @@ const workReadProjectionOs = authOs.use(
 export const listReadinessProjectionProcedure =
 	workReadProjectionOs.listReadinessProjection.handler(
 		async ({ input, context }) => {
+			const orgId = requireOrgId(context);
 			const page = await listWorkItemReadinessProjection(context.db, {
-				orgId: requireOrgId(context),
+				orgId,
+				excludeProjectId: await excludedAgentReviewProjectId(context, orgId),
 				projectId: input?.projectId,
 				workKind: input?.workKind,
 				workItemIds: input?.workItemIds,
@@ -104,8 +106,10 @@ export function boundAttemptProjectionSummary(
 
 export const listAttemptProjectionProcedure =
 	projectionOs.listAttemptProjection.handler(async ({ input, context }) => {
+		const orgId = requireOrgId(context);
 		const page = await listOrgWorkAttempts(context.db, {
-			orgId: requireOrgId(context),
+			orgId,
+			excludeProjectId: await excludedAgentReviewProjectId(context, orgId),
 			viewerUserId: context.authType === "user" ? context.user?.sub : undefined,
 			projectId: input.projectId,
 			workItemId: input.workItemId,
@@ -118,7 +122,6 @@ export const listAttemptProjectionProcedure =
 			limit: input.limit,
 		});
 		const now = new Date().toISOString();
-		const orgId = requireOrgId(context);
 		const laneStates =
 			input.includeLaneState === false
 				? undefined
@@ -247,10 +250,12 @@ export const getLeadTimeProcedure = authOs.getLeadTime
 
 export const listRecoveryProjectionProcedure =
 	projectionOs.listRecoveryProjection.handler(async ({ input, context }) => {
+		const orgId = requireOrgId(context);
 		const observedAt = new Date().toISOString();
 		return {
 			...(await listOrgWorkRecovery(context.db, {
-				orgId: requireOrgId(context),
+				orgId,
+				excludeProjectId: await excludedAgentReviewProjectId(context, orgId),
 				projectId: input.projectId,
 				workKind: input.workKind,
 				riskLevel: input.riskLevel,

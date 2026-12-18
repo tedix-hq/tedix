@@ -9,7 +9,9 @@ import {
 	desc,
 	eq,
 	inArray,
+	isNull,
 	lt,
+	ne,
 	or,
 	sql,
 	type SQL,
@@ -135,6 +137,7 @@ export async function listOrgWorkAttempts(
 		orgId: string;
 		viewerUserId?: string;
 		projectId?: string;
+		excludeProjectId?: string;
 		workItemId?: string;
 		runtimeStates?: WorkAttemptRuntimeState[];
 		outcomes?: WorkAttemptOutcome[];
@@ -174,6 +177,12 @@ export async function listOrgWorkAttempts(
 				eq(workAttempts.orgId, params.orgId),
 				params.viewerUserId
 					? personalWorkFeedPredicate(db, params.viewerUserId)
+					: undefined,
+				params.excludeProjectId
+					? or(
+							isNull(workItems.projectId),
+							ne(workItems.projectId, params.excludeProjectId),
+						)
 					: undefined,
 				params.projectId
 					? eq(workItems.projectId, params.projectId)
@@ -254,6 +263,7 @@ export async function listOrgWorkRecovery(
 	params: {
 		orgId: string;
 		projectId?: string;
+		excludeProjectId?: string;
 		workKind?: WorkItemKind;
 		riskLevel?: WorkItemRiskLevel;
 		priority?: WorkItemPriority;
@@ -371,6 +381,12 @@ export async function listOrgWorkRecovery(
 			and(
 				eq(workItems.orgId, params.orgId),
 				eq(workItems.disposition, "accepted"),
+				params.excludeProjectId
+					? or(
+							isNull(workItems.projectId),
+							ne(workItems.projectId, params.excludeProjectId),
+						)
+					: undefined,
 				params.projectId
 					? eq(workItems.projectId, params.projectId)
 					: undefined,

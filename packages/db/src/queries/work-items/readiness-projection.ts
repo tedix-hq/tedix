@@ -1,4 +1,15 @@
-import { and, desc, eq, inArray, lt, or, type SQL, sql } from "drizzle-orm";
+import {
+	and,
+	desc,
+	eq,
+	inArray,
+	isNull,
+	lt,
+	ne,
+	or,
+	type SQL,
+	sql,
+} from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { anyIds, coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
@@ -173,6 +184,7 @@ export async function listWorkItemReadinessProjection(
 	params: {
 		orgId: string;
 		projectId?: string;
+		excludeProjectId?: string;
 		workKind?: WorkItemKind;
 		cursor?: WorkItemReadinessProjectionCursor;
 		limit?: number;
@@ -266,6 +278,12 @@ export async function listWorkItemReadinessProjection(
 			and(
 				eq(workItems.orgId, params.orgId),
 				eq(workItems.disposition, "accepted"),
+				params.excludeProjectId
+					? or(
+							isNull(workItems.projectId),
+							ne(workItems.projectId, params.excludeProjectId),
+						)
+					: undefined,
 				params.projectId
 					? eq(workItems.projectId, params.projectId)
 					: undefined,
