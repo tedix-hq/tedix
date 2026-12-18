@@ -232,24 +232,24 @@ export async function fetchNamedConnection(
 		return "userId" in owner
 			? fetchAdoptedDefaultConnection(context, owner.userId, instance, scopes)
 			: null;
+	if (!token.id) return null;
 	// Vault presence is not activation: only ticket redemption may pin a new
 	// personal grant, including a reconnect with the same provider subject.
-	if ("userId" in owner && (!token.id || !instance.tokenIds.includes(token.id)))
-		return null;
+	if ("userId" in owner && !instance.tokenIds.includes(token.id)) return null;
 	if (instance.tokenSub && token.tokenSub !== instance.tokenSub)
 		throw createError(
 			ErrorCodes.CONFLICT,
 			"This account slot was reconnected as a different external identity. Reconnect the original account or add a new slot.",
 		);
 	if (
-		!instance.tokenIds.includes(token.id!) ||
+		!instance.tokenIds.includes(token.id) ||
 		(!instance.tokenSub && token.tokenSub)
 	) {
 		const recorded = await recordConnectionGrant(context.db, {
 			owner,
 			providerId,
 			id: instance.id,
-			tokenId: token.id!,
+			tokenId: token.id,
 			tokenSub: token.tokenSub,
 		});
 		if (!recorded.length)

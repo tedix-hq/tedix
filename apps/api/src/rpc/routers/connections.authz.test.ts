@@ -832,6 +832,12 @@ describe("named credential identity evidence", () => {
 					: { organizationId: "org-1", tenantId: "org_descope_1" };
 			const context = userContext({ permissions: ["integrations:manage"] });
 			try {
+				fetch.mockResolvedValueOnce({ accessToken: "opaque", scopes: [] });
+				await expect(
+					fetchNamedConnection(context, owner, "google-calendar", TEDI_ID),
+				).resolves.toBeNull();
+				expect(record).not.toHaveBeenCalled();
+
 				if (scope === "user") {
 					expect(
 						await fetchNamedConnection(
