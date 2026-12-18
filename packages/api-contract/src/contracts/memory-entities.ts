@@ -330,7 +330,7 @@ export const memoryEntitiesContract = oc
 				},
 			})
 			.input(
-				z.object({
+				z.strictObject({
 					surface: z.string().trim().min(1).max(1_000),
 					entityType: MemoryEntityTypeSchema.optional(),
 					limit: z.number().int().min(1).max(100).default(25),

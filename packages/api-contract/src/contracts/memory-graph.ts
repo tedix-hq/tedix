@@ -60,7 +60,7 @@ import { memoryGraphQueries } from "./memory-graph-queries";
 // ============================================================================
 
 export const MemoryGraphSearchInputSchema = z
-	.object({
+	.strictObject({
 		recordAccess: z
 			.literal(false)
 			.optional()
@@ -734,7 +734,7 @@ export const memoryGraphContract = base.router({
 				},
 			})
 			.input(
-				z.object({
+				z.strictObject({
 					domain: z.string().optional(),
 					severity: GapSeveritySchema.optional(),
 					tediId: z.string().optional(),
@@ -833,7 +833,7 @@ export const memoryGraphContract = base.router({
 			},
 		})
 		.input(
-			z.object({
+			z.strictObject({
 				factIds: z
 					.array(z.string())
 					.min(1)

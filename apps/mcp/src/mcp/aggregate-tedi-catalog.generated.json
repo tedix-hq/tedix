@@ -1037,7 +1037,8 @@
 						"description": "Include graph-anchor facts that are normally excluded from recall",
 						"type": "boolean"
 					}
-				}
+				},
+				"additionalProperties": false
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -15778,7 +15779,8 @@
 						"description": "Include graph-anchor facts that are normally excluded from recall",
 						"type": "boolean"
 					}
-				}
+				},
+				"additionalProperties": false
 			},
 			"annotations": {
 				"readOnlyHint": true

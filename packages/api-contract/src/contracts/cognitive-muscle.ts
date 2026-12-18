@@ -20,7 +20,7 @@ export const muscleContract = cognitiveRouter("muscle").router({
 			tags: ["cognitive"],
 		})
 		.input(
-			z.object({
+			z.strictObject({
 				tediId: z.string().optional(),
 				kind: MuscleMemoryKindSchema.optional(),
 				includeUnproven: z

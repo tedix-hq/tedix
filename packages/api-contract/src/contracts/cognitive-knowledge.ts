@@ -64,7 +64,7 @@ export const knowledgeContract = cognitiveRouter("knowledge").router({
 			mcp: { scope: "mcp:memory.read" },
 		})
 		.input(
-			z.object({
+			z.strictObject({
 				domain: z.string().optional(),
 				tediId: z.string().optional(),
 				entryType: KnowledgeEntryTypeSchema.optional(),
