@@ -4,6 +4,7 @@ import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { gzipSync, gunzipSync } from "node:zlib";
 import type { CmsBundle } from "@tedix/provisioning/cms-bundle";
+import type { McpServer } from "@tedix/mcp-shared/server";
 import { DatabaseSync } from "node:sqlite";
 import {
 	activateTenantBundleVersion,
@@ -25,6 +26,8 @@ import {
 	rollbackCmsTenantBundle,
 	setCmsHumanAuthActivation,
 } from "./storage";
+import type { SiteBuilderToolContext } from "./tools-shared";
+import { registerThemeTools } from "./tools-theme";
 
 function createD1Fixture(withRestorePermitSite = false) {
 	const sqlite = new DatabaseSync(":memory:");
@@ -260,7 +263,7 @@ function humanAuthModules(chunk = emittedHumanAuthChunk) {
 }
 
 function createHumanAuthFixture() {
-	const { db, sqlite } = createD1Fixture();
+	const { db, sqlite, beforeNextBatch } = createD1Fixture();
 	sqlite.exec(`CREATE TABLE organizations (id TEXT PRIMARY KEY, descope_tenant_id TEXT, metadata TEXT);
 		CREATE TABLE cms_sites (id TEXT PRIMARY KEY, organization_id TEXT, slug TEXT, status TEXT,
 			config TEXT, updated_at TEXT);
@@ -279,10 +282,59 @@ function createHumanAuthFixture() {
 		expectedBundleEtag: "etag-1",
 		expectedCurrentMarker: null,
 	};
-	return { db, sqlite, bucket, objects, expected };
+	return { db, sqlite, bucket, objects, expected, beforeNextBatch };
 }
 
 describe("CMS human auth activation", () => {
+	it("reports stale values as conflicts and storage failures as unavailable in the tool result", async () => {
+		const { db, sqlite, bucket, expected, beforeNextBatch } =
+			createHumanAuthFixture();
+		const { slug, ...expectedValues } = expected;
+		type SetActivation = (
+			args: Omit<Parameters<typeof setCmsHumanAuthActivation>[2], "slug">,
+		) => Promise<unknown>;
+		let setActivation: SetActivation | undefined;
+		const server = {
+			registerTool(name: string, _definition: unknown, call: SetActivation) {
+				if (name === "set_human_auth_activation") setActivation = call;
+			},
+		} as unknown as McpServer;
+		registerThemeTools(server, {
+			db,
+			bundlesBucket: bucket,
+			orgSlug: slug,
+			isPlatformAdmin: true,
+		} as SiteBuilderToolContext);
+		const args = { ...expectedValues, enabled: true };
+		const unavailable = {
+			isError: true,
+			content: [
+				{ type: "text", text: expect.stringMatching(/^\[UNAVAILABLE\]/) },
+			],
+		};
+		try {
+			await expect(
+				setActivation!({ ...args, expectedVersion: 2 }),
+			).resolves.toMatchObject({
+				isError: true,
+				content: [
+					{ type: "text", text: expect.stringMatching(/^\[CONFLICT\]/) },
+				],
+			});
+			vi.spyOn(bucket, "get").mockRejectedValueOnce(
+				new Error("R2 unavailable"),
+			);
+			await expect(setActivation!(args)).resolves.toMatchObject(unavailable);
+			beforeNextBatch(() => {
+				throw new Error("D1 unavailable");
+			});
+			await expect(setActivation!(args)).resolves.toMatchObject(unavailable);
+			expect(markerOf(sqlite) ?? null).toBeNull();
+		} finally {
+			sqlite.close();
+		}
+	});
+
 	it("refuses an oversized shared auth chunk inside the compressed pack", async () => {
 		const { db, sqlite, bucket, objects } = createHumanAuthFixture();
 		try {
@@ -359,7 +411,7 @@ describe("CMS human auth activation", () => {
 			});
 			await expect(
 				setCmsHumanAuthActivation(db, bucket, { ...expected, enabled: true }),
-			).rejects.toThrow("CAS conflict");
+			).rejects.toThrow("bundle_capability_unreadable");
 			seedPack(sqlite, objects, 1, humanAuthModules());
 			setModule(
 				objects,
@@ -394,7 +446,7 @@ describe("CMS human auth activation", () => {
 			});
 			await expect(
 				setCmsHumanAuthActivation(db, bucket, { ...expected, enabled: true }),
-			).rejects.toThrow("CAS conflict");
+			).rejects.toThrow("human_auth_module_incompatible");
 		} finally {
 			sqlite.close();
 		}
@@ -530,7 +582,7 @@ describe("CMS human auth activation", () => {
 			sqlite.exec("UPDATE cms_sites SET status = 'paused'");
 			await expect(
 				setCmsHumanAuthActivation(db, bucket, { ...expected, enabled: true }),
-			).rejects.toThrow("CAS conflict");
+			).rejects.toThrow("site_inactive_or_retired");
 			sqlite.exec("UPDATE cms_sites SET status = 'active'");
 			sqlite.exec(
 				'UPDATE organizations SET metadata = \'{"retiredAt":"now"}\'',

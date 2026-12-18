@@ -301,6 +301,12 @@ const REVOCABLE_CAPABILITY_REASONS = new Set([
 	"stale_activation_marker",
 ]);
 
+export class CmsHumanAuthActivationConflict extends Error {
+	constructor(message = "CMS human auth activation CAS conflict") {
+		super(message);
+	}
+}
+
 /** CAS the opt-in marker against both tenant authority and immutable active bundle. */
 export async function setCmsHumanAuthActivation(
 	db: CmsDatabase,
@@ -327,7 +333,7 @@ export async function setCmsHumanAuthActivation(
 		state.activeBundleEtag !== input.expectedBundleEtag ||
 		state.humanAssertionBundleEtag !== input.expectedCurrentMarker
 	)
-		throw new Error("CMS human auth activation CAS conflict");
+		throw new CmsHumanAuthActivationConflict();
 	const mayEnable =
 		state.status === "ready" ||
 		(state.reason === "stale_activation_marker" && state.compatible);
@@ -335,28 +341,34 @@ export async function setCmsHumanAuthActivation(
 		state.status === "ready" ||
 		(state.reason !== null && REVOCABLE_CAPABILITY_REASONS.has(state.reason));
 	if (input.enabled ? !mayEnable : !mayDisable)
-		throw new Error("CMS human auth activation CAS conflict");
+		throw new Error(`CMS human auth activation unavailable: ${state.reason}`);
 	const desiredMarker = input.enabled ? input.expectedBundleEtag : null;
 	const updated = await compareAndSetCmsHumanAuthMarker(cmsQueryDb(db), input);
-	if (!updated) throw new Error("CMS human auth activation CAS conflict");
+	if (!updated) throw new CmsHumanAuthActivationConflict();
 	const readback = await inspectCmsHumanAuthActivation(
 		db,
 		bundlesBucket,
 		input.slug,
 	);
 	if (
-		(input.enabled
-			? readback.status !== "ready"
-			: readback.status !== "ready" &&
-				(readback.reason === null ||
-					!REVOCABLE_CAPABILITY_REASONS.has(readback.reason))) ||
 		readback.siteId !== input.expectedSiteId ||
 		readback.tenantId !== input.expectedTenantId ||
 		readback.activeVersion !== input.expectedVersion ||
 		readback.humanAssertionBundleEtag !== desiredMarker ||
 		readback.activeBundleEtag !== input.expectedBundleEtag
 	)
-		throw new Error("CMS human auth activation changed after update");
+		throw new CmsHumanAuthActivationConflict(
+			"CMS human auth activation changed after update",
+		);
+	if (
+		readback.status !== "ready" &&
+		(input.enabled ||
+			readback.reason === null ||
+			!REVOCABLE_CAPABILITY_REASONS.has(readback.reason))
+	)
+		throw new Error(
+			`CMS human auth activation could not be verified: ${readback.reason}`,
+		);
 	return readback;
 }
 

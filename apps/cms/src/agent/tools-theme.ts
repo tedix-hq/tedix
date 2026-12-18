@@ -4,6 +4,7 @@ import * as z from "zod";
 import { isPathEditable, isPathLocked } from "./constraints";
 import { EDITABLE_DIRS } from "../template-policy";
 import {
+	CmsHumanAuthActivationConflict,
 	inspectCmsHumanAuthActivation,
 	setCmsHumanAuthActivation,
 } from "./storage";
@@ -109,7 +110,10 @@ export function registerThemeTools(
 					content: [
 						{
 							type: "text" as const,
-							text: `[CONFLICT] ${error instanceof Error ? error.message : "CMS human auth activation failed"}`,
+							text:
+								error instanceof CmsHumanAuthActivationConflict
+									? `[CONFLICT] ${error.message}`
+									: "[UNAVAILABLE] Could not confirm the CMS human auth activation change.",
 						},
 					],
 					isError: true,
