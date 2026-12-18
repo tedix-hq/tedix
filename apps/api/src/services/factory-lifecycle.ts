@@ -1,6 +1,16 @@
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
 import { parseDocument } from "yaml";
 
+function replaceFrontmatter(
+	content: string,
+	match: RegExpExecArray,
+	doc: ReturnType<typeof parseDocument>,
+): string {
+	const newline = match[1]!.includes("\r\n") ? "\r\n" : "\n";
+	const yaml = doc.toString().trimEnd().replace(/\n/g, newline);
+	return match[1] + yaml + match[3] + content.slice(match[0].length);
+}
+
 /**
  * Edit only the schedule policy inside frontmatter; keep workflow files and
  * the body intact.
@@ -16,9 +26,7 @@ function editFactorySchedule(
 		throw new Error("Factory lane has no valid schedule policy");
 	}
 	edit(doc);
-	const newline = match[1]!.includes("\r\n") ? "\r\n" : "\n";
-	const yaml = doc.toString().trimEnd().replace(/\n/g, newline);
-	return match[1] + yaml + match[3] + content.slice(match[0].length);
+	return replaceFrontmatter(content, match, doc);
 }
 
 /** Edit only the schedule policy; keep workflow files and the body intact. */
@@ -37,10 +45,8 @@ export function removeFactorySchedule(content: string): string {
 	if (!match) return content;
 	const doc = parseDocument(match[2]!);
 	if (doc.errors.length) throw new Error("Skill frontmatter is invalid");
-	if (!doc.hasIn(["capabilities", "schedule"])) return content;
-	return editFactorySchedule(content, (doc) => {
-		doc.deleteIn(["capabilities", "schedule"]);
-	});
+	if (!doc.deleteIn(["capabilities", "schedule"])) return content;
+	return replaceFrontmatter(content, match, doc);
 }
 
 /** Change only the cadence field of the schedule policy. Throws on a cron the scheduler could never fire. */

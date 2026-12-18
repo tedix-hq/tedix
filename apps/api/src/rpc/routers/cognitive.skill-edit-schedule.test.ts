@@ -190,26 +190,36 @@ const EDIT = {
 };
 
 describe("skills.improve keeps a scheduled skill running", () => {
-	it("removes the manifest schedule and its timer without rewriting the workflow", async () => {
-		useSkill(skillFixture({ files: RUN_FILES }));
-		const h = humanContext("owner");
-		const remove = () =>
-			skillsClient(h.context).removeSchedule({ id: "skill-1" });
-		expect(await remove()).toEqual({ skillId: "skill-1", removed: true });
-		const updated = await mocks.getSkillEntry();
-		expect(updated.files).toEqual(RUN_FILES);
-		expect(updated.revision).toBe(8);
-		expect(updated.content).not.toContain("schedule:");
-		expect(updated.content).toContain("Version 1.");
-		expect(mocks.deleteSkillSchedule).toHaveBeenCalledWith(
-			h.context.db,
-			"skill-1",
-			ORG_ID,
-		);
-		mocks.getSkillSchedule.mockResolvedValue(undefined);
-		expect(await remove()).toEqual({ skillId: "skill-1", removed: false });
-		expect((await mocks.getSkillEntry()).revision).toBe(8);
-	});
+	it.each([
+		["with cron", SCHEDULED_DOC],
+		[
+			"without cron",
+			SCHEDULED_DOC.replace('cron: "0 2 * * *"', "enabled: false"),
+		],
+	])(
+		"removes a manifest schedule %s and its timer without rewriting the workflow",
+		async (_label, content) => {
+			useSkill(skillFixture({ content, files: RUN_FILES }));
+			const h = humanContext("owner");
+			const remove = () =>
+				skillsClient(h.context).removeSchedule({ id: "skill-1" });
+			expect(await remove()).toEqual({ skillId: "skill-1", removed: true });
+			const updated = await mocks.getSkillEntry();
+			expect(updated.files).toEqual(RUN_FILES);
+			expect(updated.revision).toBe(8);
+			expect(updated.content).toBe(
+				"---\nname: nightly-ingest\ncapabilities: {}\n---\n# Nightly ingest\n\nVersion 1.",
+			);
+			expect(mocks.deleteSkillSchedule).toHaveBeenCalledWith(
+				h.context.db,
+				"skill-1",
+				ORG_ID,
+			);
+			mocks.getSkillSchedule.mockResolvedValue(undefined);
+			expect(await remove()).toEqual({ skillId: "skill-1", removed: false });
+			expect((await mocks.getSkillEntry()).revision).toBe(8);
+		},
+	);
 
 	it("refuses schedule removal by a member", async () => {
 		useSkill(skillFixture());
