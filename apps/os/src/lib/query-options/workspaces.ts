@@ -54,14 +54,18 @@ export const workspacePreferencesQueryOptions = () =>
 export const blueprintListQueryOptions = (limit: number) =>
 	osQuery.osWorkspaces.blueprints.list.queryOptions({ input: { limit } });
 
-export const activeOutputLibraryQueryOptions = () =>
+export const activeOutputLibraryQueryOptions = (search?: string) =>
 	osQuery.osWorkspaces.outputs.library.queryOptions({
-		input: ACTIVE_OUTPUT_LIBRARY_INPUT,
+		input: { ...ACTIVE_OUTPUT_LIBRARY_INPUT, ...(search ? { search } : {}) },
 	});
 
-export const archivedOutputLibraryQueryOptions = () =>
+export const archivedOutputLibraryQueryOptions = (search?: string) =>
 	osQuery.osWorkspaces.outputs.library.queryOptions({
-		input: { ...ACTIVE_OUTPUT_LIBRARY_INPUT, status: "archived" },
+		input: {
+			...ACTIVE_OUTPUT_LIBRARY_INPUT,
+			status: "archived",
+			...(search ? { search } : {}),
+		},
 	});
 
 export const canvasOutputLibraryQueryOptions = (workspaceId: string) =>

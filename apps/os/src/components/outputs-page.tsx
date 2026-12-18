@@ -82,6 +82,33 @@ export function OutputsPage() {
 		retry: false,
 	});
 	const outputs = kind === "archived" ? archivedOutputs : activeOutputs;
+	const trimmedQuery = query.trim();
+	const serverSearch =
+		outputs.data?.truncated && kind !== "app" && trimmedQuery.length <= 200
+			? trimmedQuery
+			: "";
+	const [debouncedSearch, setDebouncedSearch] = useState("");
+	useEffect(() => {
+		const timeout = window.setTimeout(
+			() => setDebouncedSearch(serverSearch),
+			250,
+		);
+		return () => window.clearTimeout(timeout);
+	}, [serverSearch]);
+	const searchReady = serverSearch !== "" && serverSearch === debouncedSearch;
+	const searchOptions =
+		kind === "archived"
+			? archivedOutputLibraryQueryOptions
+			: activeOutputLibraryQueryOptions;
+	const remoteSearch = useQuery({
+		...searchOptions(debouncedSearch),
+		enabled: searchReady,
+		retry: false,
+	});
+	const remoteResults = searchReady ? remoteSearch.data : undefined;
+	const searchPending =
+		serverSearch !== "" && (!searchReady || remoteSearch.isPending);
+	const searchFailed = searchReady && remoteSearch.isError;
 	const {
 		rename,
 		archive,
@@ -95,7 +122,7 @@ export function OutputsPage() {
 		deleteDependents,
 		setDeleteDependents,
 	} = useOutputLibraryMutations(outputLibraryOptions, archivedLibraryOptions);
-	const normalizedQuery = query.trim().toLocaleLowerCase();
+	const normalizedQuery = trimmedQuery.toLocaleLowerCase();
 	const matchesSearch = (item: OsOutputLibraryItem) =>
 		[
 			item.output.title,
@@ -120,10 +147,24 @@ export function OutputsPage() {
 	);
 	const visibleApps = kind === "all" || kind === "app" ? appsInScope : [];
 	const allItems = outputs.data?.items ?? [];
-	const searchResults = allItems.filter(matchesSearch);
-	const activeInScope = (activeOutputs.data?.items ?? []).filter(
-		(item) => matchesSearch(item) && matchesScope(item),
+	// Local matches include workspace and creator labels; the server also
+	// matches indexed content and can find files outside the loaded page.
+	const matchesById = new Map(
+		allItems.filter(matchesSearch).map((item) => [item.output.id, item]),
 	);
+	for (const item of remoteResults?.items ?? []) {
+		matchesById.set(item.output.id, item);
+	}
+	const searchResults = [...matchesById.values()];
+	const activeMatches =
+		kind === "archived"
+			? (activeOutputs.data?.items ?? []).filter(matchesSearch)
+			: searchResults;
+	const activeInScope = activeMatches.filter(matchesScope);
+	const archivedMatches =
+		kind === "archived"
+			? searchResults
+			: archivedOutputs.data?.items.filter(matchesSearch);
 	const inKind = searchResults.filter(matchesKind);
 	const visibleOutputs = inKind.filter(matchesScope);
 	useEffect(() => {
@@ -142,9 +183,7 @@ export function OutputsPage() {
 		KIND_FILTERS.map((filter) => [
 			filter,
 			filter === "archived"
-				? archivedOutputs.data?.items.filter(
-						(item) => matchesSearch(item) && matchesScope(item),
-					).length
+				? archivedMatches?.filter(matchesScope).length
 				: filter === "all"
 					? activeInScope.length + appsInScope.length
 					: filter === "app"
@@ -168,7 +207,7 @@ export function OutputsPage() {
 	const slideWorkspaceIds = canEdit
 		? [
 				...new Set(
-					allItems.flatMap((item) =>
+					displayedOutputs.flatMap((item) =>
 						item.output.kind === "presentation" &&
 						item.workspace?.status === "active"
 							? [item.workspace.id]
@@ -335,13 +374,26 @@ export function OutputsPage() {
 						full library.
 					</Text>
 				)}
+				{searchFailed && (
+					<LoadError
+						title="File search could not be completed"
+						error={remoteSearch.error}
+						onRetry={() => remoteSearch.refetch()}
+						retrying={remoteSearch.isFetching}
+					/>
+				)}
 				<ListState
-					query={outputs}
+					query={{
+						...outputs,
+						isPending:
+							outputs.isPending || (searchPending && visibleCount === 0),
+					}}
 					label="files"
 					isEmpty={
 						visibleOutputs.length === 0 &&
 						visibleApps.length === 0 &&
-						!apps.pending
+						!apps.pending &&
+						!searchFailed
 					}
 					empty={
 						<ListEmpty
@@ -448,9 +500,11 @@ export function OutputsPage() {
 						) : null}
 					</div>
 				) : null}
-				{outputs.data?.truncated ? (
+				{(serverSearch ? remoteResults?.truncated : outputs.data?.truncated) ? (
 					<Text role="label" tone="secondary" className="text-center">
-						Showing the 200 most recently updated files.
+						{serverSearch
+							? "More files match. Refine your search to narrow the results."
+							: "Showing the 200 most recently updated files."}
 					</Text>
 				) : null}
 			</ListLayout>
