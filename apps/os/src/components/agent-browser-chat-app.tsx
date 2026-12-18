@@ -7,6 +7,7 @@ import {
 } from "@tedix/api-contract/schemas/agent-browser-chat";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/kumo/button";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Textarea } from "@/components/kumo/textarea";
 import { Text } from "@/components/kumo/text";
 
@@ -46,21 +47,23 @@ export function AgentBrowserChatApp() {
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
 	const [deleted, setDeleted] = useState(false);
+	const [workspaceReadAttempt, setWorkspaceReadAttempt] = useState(0);
 	const workspaceId = workspace?.workspaceId;
 	const running = turn?.status === "running";
 
 	useEffect(() => {
 		const controller = new AbortController();
 		void chatRequest("GET", null, controller.signal)
-			.then((value) =>
-				setWorkspace(AgentBrowserChatReadResultSchema.parse(value)),
-			)
+			.then((value) => {
+				if (!controller.signal.aborted)
+					setWorkspace(AgentBrowserChatReadResultSchema.parse(value));
+			})
 			.catch(() => {
 				if (!controller.signal.aborted)
 					setError("The test workspace could not be opened.");
 			});
 		return () => controller.abort();
-	}, []);
+	}, [workspaceReadAttempt]);
 
 	useEffect(() => {
 		if (!workspaceId || !running) return;
@@ -74,12 +77,13 @@ export function AgentBrowserChatApp() {
 				if (!result.turn) throw new Error("Missing turn");
 				if (controller.signal.aborted) return;
 				setTurn(result.turn);
-				if (result.turn.status === "running")
-					timer = setTimeout(readReply, 2000);
+				setError("");
+				if (result.turn.status !== "running") return;
 			} catch {
-				if (!controller.signal.aborted)
-					setError("The reply could not be read.");
+				if (controller.signal.aborted) return;
+				setError("The reply could not be read. Retrying…");
 			}
+			timer = setTimeout(readReply, 2000);
 		};
 		timer = setTimeout(readReply, 2000);
 		return () => {
@@ -128,7 +132,33 @@ export function AgentBrowserChatApp() {
 				Chat
 			</Text>
 			{workspace && <Text tone="secondary">{workspace.workspaceName}</Text>}
-			{error && <p role="alert">{error}</p>}
+			{!workspace && !error && (
+				<div
+					role="status"
+					aria-label="Opening the test workspace"
+					className="flex flex-col gap-3"
+				>
+					<Skeleton className="h-5 w-40" aria-hidden />
+					<Skeleton className="h-24 w-full" aria-hidden />
+					<Skeleton className="h-9 w-20" aria-hidden />
+				</div>
+			)}
+			{error && (
+				<div className="flex flex-col items-start gap-2">
+					<p role="alert">{error}</p>
+					{!workspace && (
+						<Button
+							variant="outline"
+							onClick={() => {
+								setError("");
+								setWorkspaceReadAttempt((attempt) => attempt + 1);
+							}}
+						>
+							Retry
+						</Button>
+					)}
+				</div>
+			)}
 			{deleted && <p role="status">Chat deleted</p>}
 			{workspace && !turn && (
 				<form
