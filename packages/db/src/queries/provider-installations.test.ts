@@ -246,6 +246,35 @@ describe("provider installations", () => {
 			}),
 		]);
 	});
+
+	it("lists valid portable WebMCP revisions despite malformed stored history entries", async () => {
+		const db = fixture();
+		const profile = { version: 1, routes: [] };
+		const first = {
+			revision: 1,
+			profile,
+			changeSummary: "Initial profile",
+			publishedAt: "2026-01-01T00:00:00.000Z",
+			publishedBy: "user:owner",
+		};
+		const second = { ...first, revision: 2, changeSummary: "Updated profile" };
+		await provisionProviderInstallation(
+			db,
+			installation({
+				provenance: {
+					portableWebMcp: {
+						revision: 2,
+						profile,
+						history: [first, null, "invalid", second],
+					},
+				},
+			}),
+		);
+
+		await expect(
+			listProviderPortableWebMcpConfigurations(db, "acme-org"),
+		).resolves.toMatchObject([{ revision: 2, history: [first, second] }]);
+	});
 });
 
 describe("widget access persistence", () => {

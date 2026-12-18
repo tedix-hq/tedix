@@ -5,6 +5,7 @@ import {
 	readEmbeddedWidgetAccess,
 	type EmbeddedWidgetAccessPolicy,
 } from "@tedix/api-contract/schemas/embedded-widget-access";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import type { DbClient } from "../client";
 import type { DbQueryClient } from "../query-client";
@@ -69,6 +70,7 @@ function readPortableWebMcpConfiguration(
 	const history = Array.isArray(value?.history)
 		? (value.history as unknown as PortableWebMcpProfileRevision[]).filter(
 				(entry) =>
+					isRecord(entry) &&
 					Number.isSafeInteger(entry.revision) &&
 					entry.revision > 0 &&
 					Boolean(entry.profile),
