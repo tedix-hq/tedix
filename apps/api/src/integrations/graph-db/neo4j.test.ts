@@ -182,6 +182,38 @@ describe("Neo4j Query API transport", () => {
 		},
 	);
 
+	it("limits the preview and cancels a multi-megabyte HTTP error body", async () => {
+		const chunk = new TextEncoder().encode("<html>".padEnd(64 * 1024, "x"));
+		const totalChunks = 48;
+		let chunksSent = 0;
+		const cancel = vi.fn();
+		const body = new ReadableStream<Uint8Array>({
+			pull(controller) {
+				controller.enqueue(chunk);
+				if (++chunksSent === totalChunks) controller.close();
+			},
+			cancel,
+		});
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => new Response(body, { status: 502 })),
+		);
+
+		await expect(
+			runCypherWithParams(
+				{
+					uri: "neo4j+s://example.neo4j.io",
+					user: "neo4j",
+					password: "secret",
+				},
+				"RETURN 1 AS ok",
+				{},
+			),
+		).rejects.toThrow(/^Neo4j Query API 502: <html>x{1,472}…$/);
+		expect(cancel).toHaveBeenCalledOnce();
+		expect(chunksSent).toBeLessThan(totalChunks);
+	});
+
 	it("rejects malformed success envelopes instead of treating them as empty data", async () => {
 		vi.stubGlobal(
 			"fetch",

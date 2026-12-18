@@ -16,6 +16,30 @@ interface QueryApiError {
 	statusDescription?: string;
 }
 
+const MAX_ERROR_BODY_BYTES = 475;
+
+async function readErrorPreview(response: Response): Promise<string> {
+	const reader = response.body?.getReader();
+	if (!reader) return "";
+
+	const decoder = new TextDecoder();
+	let remaining = MAX_ERROR_BODY_BYTES;
+	let text = "";
+	try {
+		while (remaining > 0) {
+			const { done, value } = await reader.read();
+			if (done) return text + decoder.decode();
+			const prefix = value.subarray(0, remaining);
+			text += decoder.decode(prefix, { stream: true });
+			remaining -= prefix.byteLength;
+		}
+		return `${text}…`;
+	} finally {
+		void reader.cancel().catch(() => {});
+		reader.releaseLock();
+	}
+}
+
 function queryApiErrorMessage(value: unknown): string {
 	if (!isRecord(value)) return String(value);
 	const error = value as QueryApiError;
@@ -91,7 +115,7 @@ export async function runQuery(
 	});
 
 	if (!res.ok) {
-		const text = await res.text();
+		const text = await readErrorPreview(res);
 		throw new Error(`Neo4j Query API ${res.status}: ${text}`);
 	}
 
