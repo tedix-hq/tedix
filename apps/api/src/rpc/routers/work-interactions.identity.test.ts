@@ -862,17 +862,77 @@ describe("Work interaction canonical actor projections", () => {
 				subject,
 				`2026-12-03T03:27:5${second}.000Z`,
 			);
-		for (const page of [
-			await owner.listAudit({ limit: 50 }),
-			await owner.listInbox({ limit: 50 }),
-		])
-			expect(page.data.map((row) => row.request.id)).toEqual([
-				failing,
-				overdue,
-			]);
+		const page = await owner.listInbox({ limit: 50 });
+		expect(page.data.map((row) => row.request.id)).toEqual([failing, overdue]);
 		expect(await owner.get({ requestId: overdue })).toMatchObject({
 			request: { id: overdue },
 		});
+	});
+
+	it("keeps oversized legacy history in the audit and quietly skips requests without a recipient", async () => {
+		const { sqlite, owner } = fixture();
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			const insert = sqlite.prepare(`INSERT INTO work_interactions
+				(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at)
+				VALUES (?,?,?,'question',?,?,'system','tedix',?,?,?)`);
+			const valid = "00000000-0000-4000-8000-000000000091";
+			const oversized = "00000000-0000-4000-8000-000000000092";
+			const unaddressed = "00000000-0000-4000-8000-000000000093";
+			insert.run(
+				valid,
+				ORG_ID,
+				WORK_ITEM_ID,
+				"Review",
+				"Decide",
+				"user",
+				"owner-id",
+				"2026-12-03T03:27:55.000Z",
+			);
+			insert.run(
+				oversized,
+				ORG_ID,
+				WORK_ITEM_ID,
+				"s".repeat(301),
+				"p".repeat(20_001),
+				"user",
+				"owner-id",
+				"2026-12-03T03:27:56.000Z",
+			);
+			insert.run(
+				unaddressed,
+				ORG_ID,
+				WORK_ITEM_ID,
+				"Old request",
+				"Decide",
+				null,
+				null,
+				"2026-12-03T03:27:57.000Z",
+			);
+
+			const page = await owner.listAudit({ limit: 2 });
+			expect(page.data.map(({ request }) => request)).toMatchObject([
+				{
+					id: oversized,
+					subject: `${"s".repeat(299)}…`,
+					prompt: `${"p".repeat(19_999)}…`,
+					requestedFromId: "owner-id",
+				},
+			]);
+			expect(page.hasMore).toBe(true);
+			expect(page.nextCursor).toBeTruthy();
+			const next = await owner.listAudit({
+				limit: 2,
+				cursor: page.nextCursor!,
+			});
+			expect(next.data.map(({ request }) => request)).toMatchObject([
+				{ id: valid, subject: "Review", prompt: "Decide" },
+			]);
+			expect(warn).not.toHaveBeenCalled();
+		} finally {
+			warn.mockRestore();
+			sqlite.close();
+		}
 	});
 
 	it("refuses unrelated and cross-tenant readers while projecting participant actions", async () => {

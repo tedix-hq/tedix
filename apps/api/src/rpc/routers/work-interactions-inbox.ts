@@ -453,13 +453,25 @@ export const listCliInboxProjectionProcedure =
 		};
 	});
 
-/** Outbox and audit rows; an unreadable stored row is logged and skipped, never fails the page. */
+const auditText = WorkInteractionInboxRowSchema.shape.request.shape;
+
+function fitAuditText(value: string, limit: number | null): string {
+	const text = value.trim();
+	if (limit === null || text.length <= limit) return text;
+	const prefix = text.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, "");
+	return `${prefix.trimEnd()}…`;
+}
+
+/** Keep the page readable when a stored ledger row cannot be projected. */
 function ledgerRows(
 	rows: Awaited<ReturnType<typeof listWorkInteractionInbox>>["data"],
 	canCancel: (row: { effectiveState: string }) => boolean,
-	executorId?: string,
+	audit?: { executorId: string | undefined },
 ) {
+	const executorId = audit?.executorId;
 	return rows.flatMap((row) => {
+		// Historical requests could omit the recipient. There is no principal to display.
+		if (audit && (!row.request.targetType || !row.request.targetId)) return [];
 		let request: ReturnType<typeof requestOutput>;
 		try {
 			request = requestOutput(
@@ -477,7 +489,16 @@ function ledgerRows(
 		return validInboxRow(
 			WorkInteractionInboxRowSchema,
 			{
-				request,
+				request: audit
+					? {
+							...request,
+							subject: fitAuditText(
+								request.subject,
+								auditText.subject.maxLength,
+							),
+							prompt: fitAuditText(request.prompt, auditText.prompt.maxLength),
+						}
+					: request,
 				effectiveState: row.effectiveState,
 				canRespond:
 					executorId !== undefined &&
@@ -568,7 +589,7 @@ export const listAuditProcedure = readOs.listAudit.handler(
 			observedAt,
 		});
 		return {
-			data: ledgerRows(page.data, () => false, executor?.id),
+			data: ledgerRows(page.data, () => false, { executorId: executor?.id }),
 			nextCursor: page.nextCursor,
 			hasMore: page.hasMore,
 			observedAt,
