@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { Button } from "@/components/kumo/button";
 import { PopoverContent, PopoverRoot } from "@/components/kumo/popover";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { skillPickerTrigger } from "@/lib/chat-skill-picker";
 
 type CommandTrigger = {
@@ -232,8 +233,14 @@ export function WorkspaceChatCommandMenu({
 							</Button>
 						</div>
 					) : loading ? (
-						<div role="status" className="p-2">
-							Loading skills…
+						<div
+							role="status"
+							aria-label="Loading skills"
+							className="space-y-3 px-2 py-3"
+						>
+							<Skeleton aria-hidden="true" className="h-5 w-3/4" />
+							<Skeleton aria-hidden="true" className="h-5 w-2/3" />
+							<Skeleton aria-hidden="true" className="h-5 w-4/5" />
 						</div>
 					) : (
 						<div
