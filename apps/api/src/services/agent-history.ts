@@ -62,8 +62,11 @@ function runnerIdentity(
 	return { executor, model };
 }
 
-export function summarizeDailyRunnerScorecard(facts: Facts, now: number) {
-	const recent = facts.rows.filter((attempt) => {
+export function summarizeDailyRunnerScorecard(
+	facts: ScorecardFacts,
+	now: number,
+) {
+	const recent = facts.attempts.filter((attempt) => {
 		const started = Date.parse(attempt.startedAt);
 		return (
 			attempt.executorType === "external_agent" &&
@@ -75,8 +78,8 @@ export function summarizeDailyRunnerScorecard(facts: Facts, now: number) {
 		string,
 		{ runs: number; finished: number; failed: number; models: Set<string> }
 	>();
-	for (const attempt of scorecardAttempts(recent, now)) {
-		const metadata = isRecord(attempt.metadata) ? attempt.metadata : {};
+	for (const attempt of recent) {
+		const { metadata } = attempt;
 		const metrics = isRecord(metadata.runnerMetrics)
 			? metadata.runnerMetrics
 			: {};
@@ -103,7 +106,12 @@ export function summarizeDailyRunnerScorecard(facts: Facts, now: number) {
 	}));
 }
 
-export function summarizeAgentHistory(facts: Facts, now: number): History {
+export type ScorecardFacts = ReturnType<typeof prepareScorecardFacts>;
+
+export const commitKey = (repository: string, branch: string, sha: string) =>
+	JSON.stringify([repository, branch, sha]);
+
+export function prepareScorecardFacts(facts: Facts, now: number) {
 	const eventSchema = RepositoryEventSchema.pick({
 		kind: true,
 		repository: true,
@@ -131,10 +139,11 @@ export function summarizeAgentHistory(facts: Facts, now: number): History {
 	const pushes = new Map<string, Event[]>();
 	const checks = new Map<string, Event[]>();
 	const reversals = new Map<string, Event[]>();
-	const key = (repository: string, branch: string, sha: string) =>
-		JSON.stringify([repository, branch, sha]);
-	const add = (index: Map<string, Event[]>, id: string, event: Event) =>
-		index.set(id, [...(index.get(id) ?? []), event]);
+	const add = (index: Map<string, Event[]>, id: string, event: Event) => {
+		const group = index.get(id);
+		if (group) group.push(event);
+		else index.set(id, [event]);
+	};
 	for (const event of events) {
 		if (event.kind === "push") {
 			if (event.workItemId)
@@ -145,14 +154,26 @@ export function summarizeAgentHistory(facts: Facts, now: number): History {
 				if (commit.revertsSha)
 					add(
 						reversals,
-						key(event.repository, event.branch, commit.revertsSha),
+						commitKey(event.repository, event.branch, commit.revertsSha),
 						event,
 					);
 			}
 		} else if (event.kind === "ci_red" || event.kind === "ci_green")
-			add(checks, key(event.repository, event.branch, event.sha), event);
+			add(checks, commitKey(event.repository, event.branch, event.sha), event);
 	}
-	const attempts = scorecardAttempts(facts.rows, now);
+	return {
+		attempts: scorecardAttempts(facts.rows, now),
+		interactions: facts.interactions,
+		pushes,
+		checks,
+		reversals,
+	};
+}
+
+export function summarizeAgentHistory(
+	{ attempts, pushes, checks, reversals }: ScorecardFacts,
+	now: number,
+): History {
 	return {
 		observedAt: new Date(now).toISOString(),
 		windows: ([7, 30] as const).map((days) => {
@@ -173,7 +194,7 @@ export function summarizeAgentHistory(facts: Facts, now: number): History {
 				const started = Date.parse(attempt.startedAt);
 				if (!Number.isFinite(started) || started < since || started > now)
 					continue;
-				const metadata = isRecord(attempt.metadata) ? attempt.metadata : {};
+				const { metadata } = attempt;
 				const metrics = isRecord(metadata.runnerMetrics)
 					? metadata.runnerMetrics
 					: {};
@@ -308,7 +329,7 @@ export function summarizeAgentHistory(facts: Facts, now: number): History {
 				const observed = new Set<string>();
 				for (const [sha, workId] of group.commits) {
 					for (const push of pushes.get(JSON.stringify([sha, workId])) ?? []) {
-						const id = key(push.repository, push.branch, sha);
+						const id = commitKey(push.repository, push.branch, sha);
 						if (reversals.get(id)?.some((event) => event.at >= push.at))
 							reverted.add(sha);
 						const matching =

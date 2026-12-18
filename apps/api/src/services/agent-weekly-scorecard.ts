@@ -1,14 +1,12 @@
-import type { readAgentScorecardHistory } from "@tedix/db/queries/work-items/agent-scorecard";
+import { commitKey, type ScorecardFacts } from "./agent-history";
 import {
 	WorkAttemptSettlementSchema,
 	workSettlementCommits,
 } from "@tedix/api-contract/schemas/work-attempts";
-import { RepositoryEventSchema } from "@tedix/api-contract/schemas/repository-observer";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { AgentWeeklyScorecardSchema } from "@tedix/api-contract/schemas/work-agent-metrics";
 import type * as z from "zod";
 
-type Facts = Awaited<ReturnType<typeof readAgentScorecardHistory>>;
 type Weekly = z.infer<typeof AgentWeeklyScorecardSchema>;
 type Row = Weekly["rows"][number];
 const DAY = 86_400_000;
@@ -31,87 +29,17 @@ const asTags = (value: unknown): string[] =>
  * Rates divide by the items the agent attempted; null means unknown.
  */
 export function summarizeAgentWeeklyScorecard(
-	facts: Facts,
+	{ attempts, interactions, pushes, reversals }: ScorecardFacts,
 	now: number,
 ): Weekly {
 	const since = now - WEEK;
-	const eventSchema = RepositoryEventSchema.pick({
-		kind: true,
-		repository: true,
-		branch: true,
-		sha: true,
-		workItemId: true,
-		occurredAt: true,
-		commits: true,
-	});
-	const events = facts.observations
-		.flatMap((observation) => {
-			const { createdAt, ...data } = observation;
-			const event = eventSchema.safeParse({
-				...data,
-				workItemId: observation.workItemId ?? undefined,
-				occurredAt: observation.occurredAt ?? undefined,
-				commits: observation.commits ?? undefined,
-			}).data;
-			return event
-				? [{ ...event, at: Date.parse(event.occurredAt ?? createdAt) }]
-				: [];
-		})
-		.filter((event) => event.at <= now);
-	type Event = (typeof events)[number];
-	const pushes = new Map<string, Event[]>();
-	const reversals = new Map<string, Event[]>();
-	const key = (repository: string, branch: string, sha: string) =>
-		JSON.stringify([repository, branch, sha]);
-	const add = (index: Map<string, Event[]>, id: string, event: Event) =>
-		index.set(id, [...(index.get(id) ?? []), event]);
-	for (const event of events) {
-		if (event.kind !== "push") continue;
-		if (event.workItemId)
-			add(pushes, JSON.stringify([event.sha, event.workItemId]), event);
-		for (const commit of event.commits ?? []) {
-			if (commit.workItemId)
-				add(pushes, JSON.stringify([commit.sha, commit.workItemId]), event);
-			if (commit.revertsSha)
-				add(
-					reversals,
-					key(event.repository, event.branch, commit.revertsSha),
-					event,
-				);
-		}
-	}
 	// Human asks on each Work item inside the week, keyed for per-item counts.
 	const asksByItem = new Map<string, number>();
-	for (const ask of facts.interactions) {
+	for (const ask of interactions) {
 		if (!ask.workItemId) continue;
 		const at = Date.parse(ask.createdAt);
 		if (!Number.isFinite(at) || at < since || at > now) continue;
 		asksByItem.set(ask.workItemId, (asksByItem.get(ask.workItemId) ?? 0) + 1);
-	}
-	// Multiple reports of one host session must never multiply Attempts or usage.
-	const attempts = new Map<string, Facts["rows"][number]>();
-	for (const attempt of facts.rows) {
-		const telemetryAt =
-			typeof attempt.telemetryStartedAt === "string"
-				? Date.parse(attempt.telemetryStartedAt)
-				: NaN;
-		const matches =
-			telemetryAt >= Date.parse(attempt.startedAt) &&
-			telemetryAt <=
-				(attempt.finishedAt ? Date.parse(attempt.finishedAt) : now);
-		const candidate = matches
-			? attempt
-			: {
-					...attempt,
-					sessionId: null,
-					model: null,
-					costUsd: null,
-					inputTokens: null,
-					outputTokens: null,
-				};
-		const previous = attempts.get(attempt.id);
-		if (!previous || (!previous.sessionId && candidate.sessionId))
-			attempts.set(attempt.id, candidate);
 	}
 	const groups = new Map<
 		string,
@@ -126,10 +54,10 @@ export function summarizeAgentWeeklyScorecard(
 			tokens: number | null;
 		}
 	>();
-	for (const attempt of attempts.values()) {
+	for (const attempt of attempts) {
 		const started = Date.parse(attempt.startedAt);
 		if (!Number.isFinite(started) || started < since || started > now) continue;
-		const metadata = isRecord(attempt.metadata) ? attempt.metadata : {};
+		const { metadata } = attempt;
 		const metrics = isRecord(metadata.runnerMetrics)
 			? metadata.runnerMetrics
 			: {};
@@ -280,7 +208,7 @@ export function summarizeAgentWeeklyScorecard(
 			for (const sha of entry.commits) {
 				for (const push of pushes.get(JSON.stringify([sha, workItemId])) ??
 					[]) {
-					const id = key(push.repository, push.branch, sha);
+					const id = commitKey(push.repository, push.branch, sha);
 					if (
 						reversals
 							.get(id)

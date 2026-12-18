@@ -7,6 +7,7 @@ import {
 	readAgentScorecardHistory,
 } from "@tedix/db/queries/work-items/agent-scorecard";
 import {
+	prepareScorecardFacts,
 	summarizeAgentHistory,
 	summarizeDailyRunnerScorecard,
 } from "../../../services/agent-history";
@@ -284,11 +285,12 @@ export const getAgentScorecardProcedure =
 			...scope,
 			since: new Date(now - 24 * 60 * 60 * 1000).toISOString(),
 		});
-		const facts = await readAgentScorecardHistory(context.db, {
+		const history = await readAgentScorecardHistory(context.db, {
 			...scope,
 			since: new Date(now - 30 * 86_400_000).toISOString(),
 		});
 		const tedis = summarizeTediScorecard(activity, now);
+		const facts = prepareScorecardFacts(history, now);
 		const daily = [
 			...summarizeDailyRunnerScorecard(facts, now),
 			...tedis.map((row) => ({

@@ -234,6 +234,11 @@ for (const store of ["d1", "postgres"] as const)
 					startedAt: start,
 					heartbeatAt: start,
 					finishedAt: end,
+					metadata: {
+						runnerMetrics: { modelId: "runner-model", tokensIn: 0 },
+						settlement: { mode: "commit", commitShas: ["a".repeat(40)] },
+						runnerTelemetry: { finalMessage: "not a scorecard field" },
+					},
 				});
 			}
 			const session = (
@@ -283,6 +288,10 @@ for (const store of ["d1", "postgres"] as const)
 			const history = await readAgentScorecardHistory(db, {
 				...window,
 				qualityEvidence: false,
+			});
+			expect(history.rows[0]?.metadata).toEqual({
+				runnerMetrics: { modelId: "runner-model", tokensIn: 0 },
+				settlement: { mode: "commit", commitShas: ["a".repeat(40)] },
 			});
 			expect(
 				history.rows

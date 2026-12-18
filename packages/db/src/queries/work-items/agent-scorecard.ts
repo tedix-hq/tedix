@@ -3,6 +3,7 @@ import {
 	eq,
 	exists,
 	gte,
+	inArray,
 	lte,
 	or,
 	sql,
@@ -10,7 +11,12 @@ import {
 } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
-import { anyIds, jsonRead, unixTime } from "../../core-store/dialect";
+import {
+	anyIds,
+	coreStore,
+	jsonRead,
+	unixTime,
+} from "../../core-store/dialect";
 import { kernelRuntimeRuns as d1Home } from "../../schema/cognitive-runtime";
 import { skillRuns as d1Skills } from "../../schema/cognitive";
 import { machineToolCalls as d1Machines } from "../../schema/machines";
@@ -49,12 +55,14 @@ const epochSeconds = (value: unknown): number | null => {
 	return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
 };
 
-const SESSION_WORK_ID_CHUNK = 500;
+const SESSION_KEY_CHUNK = 500;
 
 /** The session read the scorecard pairs with one chunk of Attempts. */
 export function buildScorecardSessionsQuery(
 	db: DbQueryClient,
 	orgId: string,
+	harness: string,
+	sessionKeys: string[],
 	workItemIds: string[],
 ) {
 	const sessions = coreTable(db, d1Sessions);
@@ -89,34 +97,57 @@ export function buildScorecardSessionsQuery(
 		.where(
 			and(
 				eq(sessions.organizationId, orgId),
+				sql`${sessions.harness} = ${harness}`,
+				anyIds(db, sessions.sessionKey, sessionKeys),
 				anyIds(db, sessions.workItemId, workItemIds),
 			),
 		);
 }
 
 /**
- * Sessions of the given Work Items. Postgres plans an Attempt/session join on
- * an OR of key forms as a nested loop over every organization session, so the
- * scorecard reads both sides separately and pairs them in code.
+ * Look up only candidate sessions using the (organization, harness, session
+ * key) index. Work ID alone would scan the organization's sessions per chunk.
  */
 async function readSessionsForWork(
 	db: DbQueryClient,
 	orgId: string,
-	workItemIds: string[],
+	attempts: { workItemId: string; externalSessionKey: string | null }[],
 ) {
-	const ids = [...new Set(workItemIds)];
+	const keysByHarness = new Map<string, Map<string, Set<string>>>();
+	for (const { workItemId, externalSessionKey } of attempts) {
+		if (!externalSessionKey) continue;
+		const separator = externalSessionKey.indexOf(":");
+		if (separator < 1) continue;
+		const prefix = externalSessionKey.slice(0, separator);
+		const harness = prefix === "claude" ? "claude-code" : prefix;
+		const key = externalSessionKey.slice(separator + 1);
+		const keys = keysByHarness.get(harness) ?? new Map<string, Set<string>>();
+		const ids = keys.get(key) ?? new Set<string>();
+		ids.add(workItemId);
+		keys.set(key, ids);
+		keysByHarness.set(harness, keys);
+	}
 	const byWork = new Map<
 		string,
 		Awaited<ReturnType<typeof buildScorecardSessionsQuery>>
 	>();
-	for (let at = 0; at < ids.length; at += SESSION_WORK_ID_CHUNK) {
-		const chunk = ids.slice(at, at + SESSION_WORK_ID_CHUNK);
-		const sessions = await buildScorecardSessionsQuery(db, orgId, chunk);
-		for (const session of sessions) {
-			if (!session.workItemId) continue;
-			const list = byWork.get(session.workItemId) ?? [];
-			list.push(session);
-			byWork.set(session.workItemId, list);
+	for (const [harness, keys] of keysByHarness) {
+		const entries = [...keys];
+		for (let at = 0; at < entries.length; at += SESSION_KEY_CHUNK) {
+			const chunk = entries.slice(at, at + SESSION_KEY_CHUNK);
+			const sessions = await buildScorecardSessionsQuery(
+				db,
+				orgId,
+				harness,
+				chunk.map(([key]) => key),
+				[...new Set(chunk.flatMap(([, ids]) => [...ids]))],
+			);
+			for (const session of sessions) {
+				if (!session.workItemId) continue;
+				const list = byWork.get(session.workItemId) ?? [];
+				list.push(session);
+				byWork.set(session.workItemId, list);
+			}
 		}
 	}
 	return byWork;
@@ -166,6 +197,10 @@ export function buildScorecardHistoryAttemptsQuery(
 ) {
 	const attempts = coreTable(db, d1Attempts);
 	const work = coreTable(db, d1Work);
+	const jsonObject =
+		coreStore(db) === "postgres" ? sql`jsonb_build_object` : sql`json_object`;
+	const metrics = jsonRead(db, attempts.metadata, ["runnerMetrics"], "json");
+	const settlement = jsonRead(db, attempts.metadata, ["settlement"], "json");
 	const inWindow = (at: SQLWrapper) =>
 		and(
 			gte(at, input.since.slice(0, 10)),
@@ -183,7 +218,10 @@ export function buildScorecardHistoryAttemptsQuery(
 			startedAt: attempts.startedAt,
 			finishedAt: attempts.finishedAt,
 			outcome: attempts.outcome,
-			metadata: attempts.metadata,
+			metadata:
+				sql`${jsonObject}('runnerMetrics', ${metrics}, 'settlement', ${settlement})`
+					.mapWith(attempts.metadata)
+					.as("scorecard_metadata"),
 			workKind: work.workKind,
 			riskLevel: work.riskLevel,
 			size: jsonRead(db, work.metadata, ["size"]),
@@ -231,11 +269,12 @@ export async function readAgentScorecardHistory(
 			lte(unixTime(db, at), Math.floor(Date.parse(input.now) / 1000)),
 		);
 	const interactions = coreTable(db, d1Interactions);
+	const eventKind = jsonRead(db, work.metadata, ["event", "kind"]);
 	// Observers may belong to a different project than the commit's Work.
 	const observationQuery = db
 		.select({
 			createdAt: work.createdAt,
-			kind: jsonRead(db, work.metadata, ["event", "kind"]),
+			kind: eventKind,
 			repository: jsonRead(db, work.metadata, ["event", "repository"]),
 			branch: jsonRead(db, work.metadata, ["event", "branch"]),
 			sha: jsonRead(db, work.metadata, ["event", "sha"]),
@@ -254,6 +293,7 @@ export async function readAgentScorecardHistory(
 				eq(work.orgId, input.orgId),
 				eq(work.repositoryObserver, 1),
 				inWindow(work.createdAt),
+				inArray(eventKind, ["push", "ci_red", "ci_green"]),
 			),
 		);
 	// Human interventions: asks a person had to answer, counted per Work
@@ -283,11 +323,7 @@ export async function readAgentScorecardHistory(
 		buildScorecardHistoryAttemptsQuery(db, input)
 			// Read the sessions while the quality evidence reads are still running.
 			.then(async (attemptRows) => {
-				const byWork = await readSessionsForWork(
-					db,
-					input.orgId,
-					attemptRows.map((row) => row.workItemId),
-				);
+				const byWork = await readSessionsForWork(db, input.orgId, attemptRows);
 				return attemptRows.flatMap((attempt) => {
 					const matches = sessionsForAttempt(byWork, attempt, {
 						startedAt: attempt.startedAt,
@@ -526,11 +562,7 @@ export async function readAgentScorecardActivity(
 			),
 	]);
 	const localAttempts = await buildScorecardActivityAttemptsQuery(db, input);
-	const byWork = await readSessionsForWork(
-		db,
-		input.orgId,
-		localAttempts.map((attempt) => attempt.workItemId),
-	);
+	const byWork = await readSessionsForWork(db, input.orgId, localAttempts);
 	const localMetrics = localAttempts.flatMap((attempt) =>
 		sessionsForAttempt(byWork, attempt).map((session) => ({
 			attemptId: attempt.attemptId,

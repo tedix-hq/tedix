@@ -70,7 +70,13 @@ export async function explainAgentScorecardReads(
 		},
 		{
 			name: "scorecard_sessions_for_work_chunk",
-			query: buildScorecardSessionsQuery(db, input.orgId, workIds),
+			query: buildScorecardSessionsQuery(
+				db,
+				input.orgId,
+				"codex",
+				workIds,
+				workIds,
+			),
 		},
 	];
 	const plans: Array<{ name: string; plan: string[] }> = [];
