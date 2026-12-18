@@ -263,7 +263,12 @@ export async function updateStoredJobReceipt<T extends JobReceipt>(
 	let observed: T | undefined;
 	for (let attempt = 0; attempt < 5; attempt++) {
 		const object = await storage.get(key);
-		const previous = object ? await object.json<T>() : null;
+		const previous = object
+			? await object.json<T>().catch((error: unknown) => {
+					if (error instanceof SyntaxError) return null;
+					throw error;
+				})
+			: null;
 		if (previous && isTerminalReceipt(previous)) return previous;
 		// Observe (or cancel) at most once, including when another request wins the CAS.
 		observed ??= await observe(previous);

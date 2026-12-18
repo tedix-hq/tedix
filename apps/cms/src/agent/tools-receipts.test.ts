@@ -86,10 +86,13 @@ const stale = { ...running, startedAt: observed.startedAt };
 const done = { status: "complete", exitCode: 0, durationMs: 288 };
 
 function setup(
-	initial: Record<string, unknown> | null,
+	initial: Record<string, unknown> | string | null,
 	overrides: Partial<SiteBuilderToolContext> = {},
 ) {
-	let value = initial;
+	let value =
+		typeof initial === "string" || initial === null
+			? initial
+			: JSON.stringify(initial);
 	let revision = 1;
 	let race: (() => void) | undefined;
 	const put = vi.fn(
@@ -98,12 +101,12 @@ function setup(
 			race = undefined;
 			const condition = options.onlyIf as R2Conditional;
 			if (
-				value
+				value !== null
 					? condition.etagMatches !== String(revision)
 					: condition.etagDoesNotMatch !== "*"
 			)
 				return null;
-			value = JSON.parse(body);
+			value = body;
 			revision++;
 			return { etag: String(revision) };
 		},
@@ -112,7 +115,9 @@ function setup(
 		get: vi.fn(async () => {
 			const snapshot = value;
 			const etag = String(revision);
-			return snapshot ? { etag, json: async () => snapshot } : null;
+			return snapshot === null
+				? null
+				: { etag, json: async () => JSON.parse(snapshot) };
 		}),
 		put,
 	};
@@ -128,10 +133,11 @@ function setup(
 	return {
 		put,
 		artifactCommitSandbox,
-		stored: () => value,
+		stored: () =>
+			value === null ? null : (JSON.parse(value) as Record<string, unknown>),
 		raceWith: (winner: Record<string, unknown>) => {
 			race = () => {
-				value = winner;
+				value = JSON.stringify(winner);
 				revision++;
 			};
 		},
@@ -519,6 +525,20 @@ it("allows a native container cold start beyond the short probe timeout", async 
 	expect(settled).toBe(false);
 	await vi.advanceTimersByTimeAsync(4_999);
 	expect((await result).structuredContent.status).toBe("complete");
+});
+
+it("rewrites a corrupt preview command receipt with a fresh observation", async () => {
+	const f = setup("not JSON");
+	mocks.read.mockResolvedValue(observed);
+
+	const result = await mocks.handlers.get("theme_preview_exec_status")!({
+		jobId: observed.jobId,
+	});
+
+	expect(mocks.read).toHaveBeenCalledOnce();
+	expect(result.structuredContent).toMatchObject(done);
+	expect(f.put.mock.calls[0]![2].onlyIf).toEqual({ etagMatches: "1" });
+	expect(f.stored()).toEqual(result.structuredContent);
 });
 
 describe.each(["theme_preview_exec", "theme_build", "theme_artifact_seed"])(
