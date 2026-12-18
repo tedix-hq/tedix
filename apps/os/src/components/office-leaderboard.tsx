@@ -6,6 +6,7 @@ import type * as z from "zod";
 import { useState } from "react";
 import { EntityAvatar } from "@/shared/entity-avatar";
 import { Badge } from "@/components/kumo/badge";
+import { Button } from "@/components/kumo/button";
 import {
 	PageSection,
 	SectionDescription,
@@ -118,7 +119,7 @@ export function OfficeLeaderboard({ now = new Date() }: { now?: Date }) {
 	const profile = useQuery({ ...userProfileQueryOptions(), retry: false });
 
 	const since = period === "week" ? weekSince : todaySince;
-	const taught = (lessons.data?.lessons ?? []).filter(
+	const taught = lessons.data?.lessons.filter(
 		(lesson) =>
 			lesson.learnedFrom?.fromCaller &&
 			lesson.addedAt &&
@@ -268,9 +269,33 @@ export function OfficeLeaderboard({ now = new Date() }: { now?: Date }) {
 								</span>
 							</TableCell>
 							<TableCell colSpan={5} className="text-right">
-								<span className="font-semibold tabular-nums">{taught}</span>{" "}
-								{taught === 1 ? "lesson" : "lessons"} taught: corrections that
-								became notebook lines
+								{lessons.isError ? (
+									<div className="flex flex-wrap items-center justify-end gap-2">
+										<span role="alert">
+											<Text as="span" role="label" tone="error">
+												Lessons could not be loaded
+											</Text>
+										</span>
+										<Button
+											type="button"
+											variant="outline"
+											size="sm"
+											onClick={() => void lessons.refetch()}
+											disabled={lessons.isFetching}
+											aria-busy={lessons.isFetching}
+										>
+											{lessons.isFetching ? "Trying again…" : "Retry"}
+										</Button>
+									</div>
+								) : taught === undefined ? (
+									<span aria-label="Loading lessons">—</span>
+								) : (
+									<>
+										<span className="font-semibold tabular-nums">{taught}</span>{" "}
+										{taught === 1 ? "lesson" : "lessons"} taught: corrections
+										that became notebook lines
+									</>
+								)}
 							</TableCell>
 						</TableRow>
 					</TableBody>
