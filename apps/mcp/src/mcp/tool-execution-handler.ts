@@ -35,7 +35,6 @@ import {
 	sanitizeUntrustedText,
 	TOOL_TRUST_META_KEY,
 } from "@tedix/mcp-shared/content-sanitize";
-import { redactPersonalDataText } from "@tedix/mcp-shared/personal-data-redact";
 import { personalDataRedactionEnabled } from "./personal-data-redaction";
 import type { AppTool, ServerContext } from "./server-context";
 import type { OpenAiWidgetMeta } from "./types";
@@ -43,12 +42,16 @@ import { normalizeOpenApiExternalArgs } from "./utils/openapi-args";
 import { getWidgetVersion } from "./utils/register-widget";
 import { resolveToolWidgetRoute } from "./utils/render-widget";
 import { ToolOutputSchemaMismatchError } from "./utils/schema";
-import type { executeTool as executeToolEntry } from "./tool-execution";
 import { buildWidgetUiMeta } from "./tool-execution-preflight";
 import { deferToolIfEligible } from "./tool-deferral";
+import { startToolOutputTiming } from "./tool-output-timing";
 import {
-	OUTPUT_TIMING_ENDPOINTS,
+	maskResultText,
+	personalDataRedactionMeta,
+} from "./tool-result-masking";
+import {
 	shapeToolResult,
+	type ExecuteToolReadback,
 } from "./tool-result-shaping";
 import { PLATFORM_CHECK_TOOL } from "@tedix/api-contract/schemas/platform-check-verification";
 
@@ -90,7 +93,7 @@ const log = createMcpLogger("mcp.tool_execution");
  * ────────────────────────────────────────────────────────────
  */
 export async function executeWithHandler(
-	executeTool: typeof executeToolEntry,
+	executeTool: ExecuteToolReadback,
 	getReceiptOrigin: (env: ServerContext["env"]) => string,
 	agent: ServerContext,
 	tool: AppTool,
@@ -149,16 +152,11 @@ export async function executeWithHandler(
 		| "parallel_all"
 		| undefined;
 	const annotations = resolveToolAnnotations(tool);
-	// Stage laps for Output reads and saves, logged once per call as
-	// os_output_gateway_timing under the request's trace.
-	const saveTimings: Record<string, number> = {};
-	let saveMark = performance.now();
-	const saveLap = (stage: string) => {
-		if (!OUTPUT_TIMING_ENDPOINTS.has(String(toolConfig.endpoint))) return;
-		const now = performance.now();
-		saveTimings[stage] = Math.round(now - saveMark);
-		saveMark = now;
-	};
+	const { lap: saveLap, finish: finishTiming } = startToolOutputTiming(
+		tool.toolId,
+		toolConfig,
+		agent.traceId,
+	);
 
 	const ctx: ToolExecutionContext<ToolConfig> = {
 		signal,
@@ -243,7 +241,7 @@ export async function executeWithHandler(
 			responseFields,
 			genericTaskOrgId,
 			widgetVersion,
-			saveTimings,
+			finishTiming,
 			saveLap,
 			executeTool,
 			getReceiptOrigin,
@@ -325,7 +323,7 @@ function dispatchTool(
 	handler: ServerContext["toolHandler"],
 	ctx: ToolExecutionContext<ToolConfig>,
 	effectiveArgs: Record<string, unknown>,
-	executeTool: typeof executeToolEntry,
+	executeTool: ExecuteToolReadback,
 ) {
 	const { config: toolConfig, signal, executionId } = ctx;
 	const hookProjection =
@@ -444,9 +442,7 @@ function shapeToolError(
 	// Provider errors often quote the person ("contact jane@example.com
 	// already exists"); this text reaches the model, Code Mode failures,
 	// receipts and telemetry.
-	const safeMessage = personalDataRedacted
-		? redactPersonalDataText(cleanMessage)
-		: cleanMessage;
+	const safeMessage = maskResultText(cleanMessage, personalDataRedacted);
 	return {
 		content: [{ type: "text" as const, text: `Error: ${safeMessage}` }],
 		structuredContent: { error: safeMessage },
@@ -458,9 +454,7 @@ function shapeToolError(
 		_meta: {
 			...(errorDetail ? { "tedix/error": errorDetail } : {}),
 			[TOOL_TRUST_META_KEY]: trustLabel,
-			...(personalDataRedacted
-				? { "tedix/personalDataRedaction": { masked: true } }
-				: {}),
+			...personalDataRedactionMeta(personalDataRedacted),
 			"openai/outputTemplate": outputTemplate,
 			"openai/widgetAccessible": tool.widgetAccessible ?? true,
 			"openai/toolInvocation/invoking": `Processing ${tool.title}...`,

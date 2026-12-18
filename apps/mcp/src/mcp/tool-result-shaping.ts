@@ -1,15 +1,14 @@
-import { readResponseFields, selectResponseFields } from "./field-selection";
+import type { readResponseFields } from "./field-selection";
 import {
 	workReadProjection,
 	workReadSourceOutputSchema,
 } from "./work-read-detail";
 import { sanitizeToolName } from "@cloudflare/codemode";
 import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-scopes";
-import { isModernMcpRequest } from "@tedix/mcp-shared/protocol";
-import { CREDENTIAL_MISSING_META_KEY } from "@tedix/mcp-shared/tool-result";
 import { contentFreeMcpException, createMcpLogger } from "../log";
 import {
 	parseAdapterScope,
+	type AdapterScope,
 	type ResultStrategy,
 	type ToolConfig,
 } from "@tedix/api-contract/schemas/tool-adapter-config";
@@ -18,66 +17,38 @@ import { buildCompletionEvidence } from "@tedix/api-contract/schemas/execution-e
 import {
 	verifyAction,
 	renderActionReceipt,
-	ACTION_RECEIPT_META_KEY,
 } from "@tedix/api-contract/utils/action-receipt";
-import { CONNECTED_CREDENTIAL_META_KEY } from "./codemode-results";
 import { assertCodeModeInnerToolAuthorized } from "./codemode-auth";
 import {
 	mcpInventoryListChangedKinds,
 	publishMcpInventoryListChanged,
 } from "../subscription-publisher";
-import { type ToolExecutionContext } from "./handler";
-import {
-	READ_COLLECTION_META_KEY,
-	READ_OBSERVATION_META_KEY,
-} from "@tedix/mcp-shared/read-observation-receipt";
-import {
-	isUntrustedTransport,
-	resolveToolTrustLabel,
-	sanitizeUntrustedValue,
-	TOOL_TRUST_META_KEY,
-} from "@tedix/mcp-shared/content-sanitize";
-import {
-	redactPersonalDataText,
-	redactPersonalDataValue,
-} from "@tedix/mcp-shared/personal-data-redact";
+import type { RpcToolResult, ToolExecutionContext } from "./handler";
+import type { resolveToolTrustLabel } from "@tedix/mcp-shared/content-sanitize";
 import { homeQueuedAckText } from "./home-surface";
-import { recordSensitiveRead } from "./sensitive-data-latch";
-import {
-	OS_GADGET_RUN_ENDPOINT,
-	OS_GADGET_TASK_PREFIX,
-} from "./os-gadget-task";
 import { UPSTREAM_TASK_PREFIX } from "./upstream-task-ids";
 import type { AppTool, ServerContext } from "./server-context";
 import {
 	buildEnrichmentRequest,
 	invokeTediEnrichment,
 } from "./tedi-enrichment";
-import type { OpenAiWidgetMeta } from "./types";
-import { getJsonSize } from "./utils/analytics";
 import { normalizeOpenApiStructuredContent } from "./utils/openapi-output";
-import { resolveToolWidgetRoute } from "./utils/render-widget";
 import {
-	selectNativeStructuredContent,
 	validateStructuredContentAgainstOutputSchema,
 	withoutUndeclaredUpstreamFields,
 } from "./utils/schema";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import type { executeTool as executeToolEntry } from "./tool-execution";
+import { connectedCollectionRead } from "./tool-execution-preflight";
+import { buildToolResultEnvelope } from "./tool-result-envelope";
+import { maskResultText, maskResultValue } from "./tool-result-masking";
 import {
-	buildWidgetUiMeta,
-	connectedCollectionRead,
-} from "./tool-execution-preflight";
-
-export const OUTPUT_TIMING_ENDPOINTS: ReadonlySet<string> = new Set([
-	"osWorkspaces/outputs/get",
-	"osWorkspaces/outputs/patch",
-	"osWorkspaces/outputs/setSheetRange",
-]);
+	sanitizeToolResult,
+	withholdUnlatchedToolResult,
+} from "./tool-result-policy";
 
 const log = createMcpLogger("mcp.tool_execution");
 
-export type TediPolicy = {
+type TediPolicy = {
 	enabled?: boolean;
 	tediId?: string;
 	allowedTools?: string[];
@@ -86,22 +57,34 @@ export type TediPolicy = {
 	timeoutMs?: number;
 };
 
+export type ExecuteToolReadback = (
+	agent: ServerContext,
+	tool: AppTool,
+	args: Record<string, unknown>,
+	options: {
+		adapterScope: AdapterScope;
+		resultStrategy: ResultStrategy;
+		executionId?: string;
+		signal?: AbortSignal;
+	},
+) => Promise<{ structuredContent: unknown; isError?: boolean }>;
+
 export async function shapeToolResult(input: {
 	agent: ServerContext;
 	tool: AppTool;
 	handler: ServerContext["toolHandler"];
 	ctx: ToolExecutionContext<ToolConfig>;
 	args: Record<string, unknown>;
-	result: Awaited<ReturnType<ServerContext["toolHandler"]["execute"]>>;
+	result: RpcToolResult;
 	trustLabel: ReturnType<typeof resolveToolTrustLabel>;
 	tediPolicy: TediPolicy | undefined;
 	personalDataRedacted: boolean;
 	responseFields: ReturnType<typeof readResponseFields>;
 	genericTaskOrgId: string | undefined;
 	widgetVersion: string;
-	saveTimings: Record<string, number>;
+	finishTiming: () => void;
 	saveLap: (stage: string) => void;
-	executeTool: typeof executeToolEntry;
+	executeTool: ExecuteToolReadback;
 	getReceiptOrigin: (env: ServerContext["env"]) => string;
 }) {
 	const {
@@ -117,34 +100,15 @@ export async function shapeToolResult(input: {
 		responseFields,
 		genericTaskOrgId,
 		widgetVersion,
-		saveTimings,
+		finishTiming,
 		saveLap,
 		executeTool,
 		getReceiptOrigin,
 	} = input;
 	const { config: toolConfig, executionId, clientSupportsTasks, signal } = ctx;
-	// Code Mode uses CMS source as file data. Keep it out of the text
-	// projection and model enrichment, and retain the transport trust label.
-	const themeSource =
-		executionId &&
-		result.cmsThemeSource &&
-		!personalDataRedacted &&
-		isRecord(result.data) &&
-		typeof result.data.content === "string"
-			? result.data.content
-			: undefined;
-	if (isUntrustedTransport(toolConfig.transport)) {
-		result.data = sanitizeUntrustedValue(result.data);
-	}
-	// Per-organization personal-data redaction: a tool declared
-	// sensitive_data returns its result with emails, phone numbers and
-	// national identifiers masked — but only when the organization turned
-	// the setting on (organizations.metadata.personalDataRedaction). This
-	// early pass keeps real values out of the enrichment input; the final
-	// response is masked again below.
-	if (personalDataRedacted) {
-		result.data = redactPersonalDataValue(result.data);
-	}
+	const themeSource = sanitizeToolResult(result, ctx, personalDataRedacted);
+	// Mask before building the enrichment input; the final response is masked again.
+	if (personalDataRedacted) result.data = maskResultValue(result.data, true);
 	// An in-flight call may still hold the closed schema from before the API
 	// added task features. Reply in the shape this call advertised, without
 	// replaying the routing decision or relaxing validation of its other fields.
@@ -265,10 +229,10 @@ export async function shapeToolResult(input: {
 		// The enrichment tedi may use its own tools or memory, so its output
 		// can carry real values back; mask it like the provider result.
 		if (personalDataRedacted) {
-			structuredContent = redactPersonalDataValue(structuredContent);
-			textContent = redactPersonalDataText(textContent);
+			structuredContent = maskResultValue(structuredContent, true);
+			textContent = maskResultText(textContent, true);
 			if (tediLayoutSpec)
-				tediLayoutSpec = redactPersonalDataValue(tediLayoutSpec) as Record<
+				tediLayoutSpec = maskResultValue(tediLayoutSpec, true) as Record<
 					string,
 					unknown
 				>;
@@ -299,12 +263,6 @@ export async function shapeToolResult(input: {
 		}
 	}
 
-	// Widget-only metadata — not included in text content (model context)
-	const utmParams = agent.appCapabilities?.externalCta?.utmParams;
-	// Detail template URI for host modal views (requestModal({ template }))
-	const detailTemplateUri = agent.appSlug
-		? `ui://widgets/apps-sdk/${agent.appSlug}/r/item-detail.html`
-		: undefined;
 	// Detect upstream RPC failure (status >= 400) so the telemetry
 	// middleware records success: false. Without this, executeWithHandler's
 	// success path returns {content, structuredContent} with isError
@@ -413,38 +371,28 @@ export async function shapeToolResult(input: {
 			: null;
 	// The receipt is built from the caller's original arguments (its URL
 	// can quote them), so mask it before it reaches text, data or _meta.
-	const actionReceipt =
-		personalDataRedacted && verifiedReceipt
-			? (redactPersonalDataValue(verifiedReceipt) as typeof verifiedReceipt)
-			: verifiedReceipt;
+	const actionReceipt = verifiedReceipt
+		? (maskResultValue(
+				verifiedReceipt,
+				personalDataRedacted,
+			) as typeof verifiedReceipt)
+		: verifiedReceipt;
 	saveLap("readbackMs");
 	if (actionReceipt) textContent += `\n\n${renderActionReceipt(actionReceipt)}`;
 	const collectionRead = isErrorResult
 		? null
 		: connectedCollectionRead(agent, tool);
-	const untrustedRead =
-		!isErrorResult &&
-		isUntrustedTransport(toolConfig.transport) &&
-		annotations?.readOnlyHint === true;
-	if (
-		!isErrorResult &&
-		!(await recordSensitiveRead(agent, tool, collectionRead, {
-			untrustedRead,
-		}))
-	)
-		return {
-			content: [
-				{
-					type: "text" as const,
-					text: `The result of ${tool.toolId} was withheld: this run's sensitive-data lock could not be recorded. Retry; if it keeps failing, ask an owner or admin to check the run.`,
-				},
-			],
-			structuredContent: null,
-			isError: true as const,
-			_meta: {
-				[TOOL_TRUST_META_KEY]: trustLabel,
-			} as OpenAiWidgetMeta,
-		};
+	if (!isErrorResult) {
+		const withheld = await withholdUnlatchedToolResult({
+			agent,
+			tool,
+			toolConfig,
+			collectionRead,
+			readOnly: annotations?.readOnlyHint === true,
+			trustLabel,
+		});
+		if (withheld) return withheld;
+	}
 
 	// Honest ack on the Home soft-deadline shape (home-surface enqueue tools
 	// only, gated by `_emitTaskLinkage`): a queued turn returns no
@@ -460,10 +408,9 @@ export async function shapeToolResult(input: {
 						: undefined,
 				)
 			: null;
-	const homeAckText =
-		personalDataRedacted && rawHomeAckText
-			? redactPersonalDataText(rawHomeAckText)
-			: rawHomeAckText;
+	const homeAckText = rawHomeAckText
+		? maskResultText(rawHomeAckText, personalDataRedacted)
+		: rawHomeAckText;
 
 	if (!isErrorResult) {
 		if (!upstreamTaskMarker)
@@ -509,294 +456,27 @@ export async function shapeToolResult(input: {
 		}
 	}
 
-	const structuredMetadata = {
-		...(tediLayoutSpec ? { layoutSpec: tediLayoutSpec } : {}),
-		appCapabilities: agent.appCapabilities,
-		...(utmParams ? { _utmParams: utmParams } : {}),
-		...(detailTemplateUri ? { _detailTemplate: detailTemplateUri } : {}),
-	};
-	const projectedStructuredContent = tool.outputSchema
-		? structuredContent
-		: isRecord(structuredContent)
-			? {
-					...structuredContent,
-					...structuredMetadata,
-				}
-			: structuredContent;
-	const evidencedStructuredContent =
-		!tool.outputSchema &&
-		!isErrorResult &&
-		(annotations?.readOnlyHint !== true ||
-			annotations.destructiveHint === true) &&
-		result.providerConfirmation &&
-		isRecord(projectedStructuredContent)
-			? {
-					...projectedStructuredContent,
-					completionEvidence: buildCompletionEvidence({
-						operation: tool.toolId,
-						result: projectedStructuredContent,
-						retryKey: tool.toolId,
-						providerConfirmation: result.providerConfirmation,
-					}),
-				}
-			: projectedStructuredContent;
-	const fullStructuredContent =
-		!tool.outputSchema && actionReceipt && isRecord(evidencedStructuredContent)
-			? {
-					...evidencedStructuredContent,
-					actionReceipt,
-					completionEvidence: {
-						...outcome,
-						target: actionReceipt.url,
-						providerConfirmation: actionReceipt.verified
-							? `Read back at ${actionReceipt.checkedAt}`
-							: "unknown",
-						unsupportedClaims: actionReceipt.verified
-							? outcome.unsupportedClaims
-							: [
-									...outcome.unsupportedClaims,
-									"the requested effect is verified",
-								],
-						instruction:
-							"Use actionReceipt for the final receipt. Never claim a verified effect when verified is false.",
-					},
-				}
-			: evidencedStructuredContent;
-	const graphTaskMarker = (() => {
-		if (
-			isErrorResult ||
-			executionId ||
-			clientSupportsTasks !== true ||
-			toolConfig.endpoint !== "memoryGraph/graph/maintenance" ||
-			!isRecord(fullStructuredContent)
-		) {
-			return null;
-		}
-		const task = fullStructuredContent.task;
-		if (
-			!isRecord(task) ||
-			typeof task.id !== "string" ||
-			!task.id.startsWith("graph-gds-") ||
-			(task.status !== "queued" &&
-				task.status !== "running" &&
-				task.status !== "cancel_requested")
-		) {
-			return null;
-		}
-		return {
-			taskId: task.id,
-			status: "working",
-			createdAt:
-				typeof task.createdAt === "string" ? task.createdAt : undefined,
-			lastUpdatedAt:
-				typeof task.lastUpdatedAt === "string" ? task.lastUpdatedAt : undefined,
-			ttlMs: null,
-			pollIntervalMs:
-				typeof task.pollIntervalMs === "number" ? task.pollIntervalMs : 2_500,
-		};
-	})();
-	const aggregateTediTaskMarker = (() => {
-		const aggregateTediId = (toolConfig as unknown as Record<string, unknown>)
-			._aggregateTediId;
-		if (
-			isErrorResult ||
-			executionId ||
-			clientSupportsTasks !== true ||
-			typeof aggregateTediId !== "string" ||
-			!aggregateTediId ||
-			!isRecord(fullStructuredContent)
-		) {
-			return null;
-		}
-		const task = fullStructuredContent.task;
-		if (
-			!isRecord(task) ||
-			typeof task.id !== "string" ||
-			!task.id.startsWith(`tedi:${aggregateTediId}:`) ||
-			task.pollWith !== "tasks/get"
-		) {
-			return null;
-		}
-		return {
-			taskId: task.id,
-			status: "working",
-			createdAt:
-				typeof task.createdAt === "string" ? task.createdAt : undefined,
-			lastUpdatedAt:
-				typeof task.lastUpdatedAt === "string" ? task.lastUpdatedAt : undefined,
-			ttlMs: null,
-			pollIntervalMs:
-				typeof task.pollIntervalMs === "number" ? task.pollIntervalMs : 2_500,
-		};
-	})();
-	// Governed OS gadget dispatch: handler.ts persists the routing row and
-	// returns an internal marker beside (never inside) the API result. Surface
-	// it protocol-natively like the graph/tedi markers above. Receipts without
-	// a durable routing row stay synchronous by construction.
-	const osGadgetTaskMarker = (() => {
-		if (
-			isErrorResult ||
-			executionId ||
-			clientSupportsTasks !== true ||
-			toolConfig.endpoint !== OS_GADGET_RUN_ENDPOINT ||
-			!result.osGadgetTask
-		) {
-			return null;
-		}
-		const task = result.osGadgetTask;
-		if (!task.taskId.startsWith(OS_GADGET_TASK_PREFIX)) {
-			return null;
-		}
-		return task;
-	})();
-
-	const outputTemplate =
-		agent.toolOutputTemplates.get(tool.toolId) ??
-		(tool.outputTemplate
-			? `${tool.outputTemplate}?v=${widgetVersion}`
-			: undefined);
-	const resolvedWidgetRoute = resolveToolWidgetRoute(tool);
-	const widgetRoute = (
-		resolvedWidgetRoute ??
-		tool.widgetRoute ??
-		tool.toolId
-	).replace(/^\//, "");
-	// Resource URIs are version-agnostic (no ?v=) to avoid stale-hash mismatches
-	const mcpAppResourceUri = `ui://widgets/mcp-app/${agent.appSlug}/${widgetRoute}.html`;
-
-	// Final boundary: every piece above was masked at its source; one more
-	// pass keeps a future addition from slipping real values through.
-	const fullContent = personalDataRedacted
-		? redactPersonalDataValue(fullStructuredContent)
-		: fullStructuredContent;
-	let selectedContent = fullContent;
-	let fieldSelection:
-		| { responseBytesBefore: number; responseBytesAfter: number }
-		| undefined;
-	const modernNative = !executionId && isModernMcpRequest(agent.requestMeta);
-	if (!isErrorResult && (responseFields !== undefined || modernNative)) {
-		const projected =
-			responseFields === undefined
-				? fullContent
-				: selectResponseFields(fullContent, responseFields);
-		// Code Mode uses the validated result as the source for exact selection.
-		// Native MCP clients validate the selection itself against tools/list.
-		const { full, selected } = executionId
-			? { full: fullContent, selected: projected }
-			: selectNativeStructuredContent(
-					tool.outputSchema,
-					fullContent,
-					projected,
-					modernNative,
-				);
-		selectedContent = selected;
-		if (responseFields !== undefined) {
-			fieldSelection = {
-				responseBytesBefore: getJsonSize(full),
-				responseBytesAfter: getJsonSize(selected),
-			};
-		}
-		if (fieldSelection || selected !== fullContent)
-			textContent = JSON.stringify(
-				themeSource === undefined ? selected : sanitizeUntrustedValue(selected),
-			);
-	}
-	// Final boundary: the text the model, the preview and telemetry read
-	// includes the rendered receipt; mask it once more.
-	if (personalDataRedacted) textContent = redactPersonalDataText(textContent);
-	if (OUTPUT_TIMING_ENDPOINTS.has(String(toolConfig.endpoint))) {
-		saveLap("finishMs");
-		console.info({
-			event: "os_output_gateway_timing",
-			tool: tool.toolId,
-			endpoint: toolConfig.endpoint,
-			...(agent.traceId ? { traceId: agent.traceId } : {}),
-			...saveTimings,
-		});
-	}
-	const previewCodePoints: string[] = [];
-	for (const codePoint of textContent) {
-		previewCodePoints.push(codePoint);
-		if (previewCodePoints.length === 50) break;
-	}
-	return {
-		content: [
-			...(!fieldSelection && homeAckText
-				? [{ type: "text" as const, text: homeAckText }]
-				: []),
-			{ type: "text" as const, text: textContent },
-		],
-		structuredContent: selectedContent,
-		...(isErrorResult ? { isError: true as const } : {}),
-		_meta: {
-			...(fieldSelection ? { "tedix/fieldSelection": fieldSelection } : {}),
-			[TOOL_TRUST_META_KEY]: trustLabel,
-			...(personalDataRedacted
-				? { "tedix/personalDataRedaction": { masked: true } }
-				: {}),
-			"openai/outputTemplate": outputTemplate,
-			...(actionReceipt ? { [ACTION_RECEIPT_META_KEY]: actionReceipt } : {}),
-			"openai/widgetAccessible": tool.widgetAccessible ?? true,
-			"openai/toolInvocation/invoking": `Processing ${tool.title}...`,
-			"openai/toolInvocation/invoked": previewCodePoints.join(""),
-			...structuredMetadata,
-			...(result.credentialReceipt
-				? { [CONNECTED_CREDENTIAL_META_KEY]: result.credentialReceipt }
-				: {}),
-			...(ctx.secretEgressDecision
-				? { "com.tedix/security": ctx.secretEgressDecision }
-				: {}),
-			...(isErrorResult
-				? {
-						"tedix/error": {
-							code:
-								isRecord(result.data) && typeof result.data.code === "string"
-									? result.data.code
-									: undefined,
-							status: resultStatus,
-							retryable:
-								isRecord(result.data) &&
-								(result.data.retryable === false ||
-									(toolConfig.transport === "rpc" &&
-										isRecord(result.data.data) &&
-										result.data.data.retryable === false))
-									? false
-									: undefined,
-						},
-					}
-				: {}),
-			...(isErrorResult && result.cmsCredentialFailureBeforeDispatch
-				? { "tedix/cmsCredentialFailureBeforeDispatch": true }
-				: {}),
-			...(isErrorResult && result.connectionRecovery
-				? { "tedix/connectionRecovery": result.connectionRecovery }
-				: {}),
-			...(isErrorResult && result.credentialMissing
-				? { [CREDENTIAL_MISSING_META_KEY]: true }
-				: {}),
-			...(result.readObservation
-				? { [READ_OBSERVATION_META_KEY]: result.readObservation }
-				: {}),
-			...(collectionRead ? { [READ_COLLECTION_META_KEY]: collectionRead } : {}),
-			...(graphTaskMarker ||
-			aggregateTediTaskMarker ||
-			osGadgetTaskMarker ||
-			upstreamTaskMarker
-				? {
-						"tedix/genericTask":
-							graphTaskMarker ??
-							aggregateTediTaskMarker ??
-							osGadgetTaskMarker ??
-							upstreamTaskMarker,
-					}
-				: {}),
-			ui: {
-				...buildWidgetUiMeta(agent, mcpAppResourceUri),
-				toolPrefix: tool.toolId.includes("__")
-					? tool.toolId.slice(0, tool.toolId.lastIndexOf("__") + 2)
-					: "",
-			},
-		} as OpenAiWidgetMeta,
-		tokensUsed: result.tokensUsed,
-	};
+	return buildToolResultEnvelope({
+		agent,
+		tool,
+		ctx,
+		result,
+		resultStatus,
+		isErrorResult,
+		upstreamTaskMarker,
+		annotations,
+		outcome,
+		actionReceipt,
+		collectionRead,
+		homeAckText,
+		structuredContent,
+		textContent,
+		themeSource,
+		tediLayoutSpec,
+		trustLabel,
+		personalDataRedacted,
+		responseFields,
+		widgetVersion,
+		finishTiming,
+	});
 }
