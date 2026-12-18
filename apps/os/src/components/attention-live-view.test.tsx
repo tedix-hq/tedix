@@ -54,3 +54,31 @@ it("names the activity graphic with the same percentages as the source switches"
 	expect(container.textContent).toContain("Local · Codex · 75%");
 	expect(container.textContent).toContain("Tedi · 25%");
 });
+
+it.each([
+	{ enabled: true, count: 1, wording: "1 captured request is waiting" },
+	{ enabled: false, count: 2, wording: "2 captured requests are waiting" },
+])(
+	"shows $wording when automatic filing is enabled: $enabled",
+	({ enabled, count, wording }) => {
+		const container = document.createElement("div");
+		container.innerHTML = renderToStaticMarkup(
+			<AttentionBoard
+				data={{
+					cards: [],
+					projects: [],
+					unfiled: [],
+					truncated: false,
+					automaticFilingEnabled: enabled,
+					pendingFilingCount: count,
+				}}
+				file={() => {}}
+				layout={{ ...DEFAULT_ATTENTION_LAYOUT, widgets: ["unfiled"] }}
+			/>,
+		);
+
+		const message = container.querySelector("#attention-unfiled")?.textContent;
+		expect(message).toContain(`${wording} for a confident project match.`);
+		if (!enabled) expect(message).toContain("Automatic filing is paused.");
+	},
+);

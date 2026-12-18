@@ -22,6 +22,7 @@ export function RequestFilingReview({
 	const names = new Map(
 		data.projects.map((project) => [project.id, project.name]),
 	);
+	const waitingCount = data.pendingFilingCount ?? data.unfiled.length;
 	return (
 		<section
 			id="attention-unfiled"
@@ -34,14 +35,13 @@ export function RequestFilingReview({
 			{data.automaticFilingEnabled === false && (
 				<Text tone="secondary">Automatic filing is paused.</Text>
 			)}
-			{data.automaticFilingEnabled !== false &&
-				(data.pendingFilingCount ?? data.unfiled.length) > 0 && (
-					<Text tone="secondary">
-						{data.pendingFilingCount ?? data.unfiled.length} captured requests
-						are waiting for a confident project match.
-					</Text>
-				)}
-			{(data.pendingFilingCount ?? data.unfiled.length) === 0 && (
+			{waitingCount > 0 ? (
+				<Text tone="secondary">
+					{waitingCount} captured{" "}
+					{waitingCount === 1 ? "request is" : "requests are"} waiting for a
+					confident project match.
+				</Text>
+			) : (
 				<Text tone="secondary">All captured requests are filed.</Text>
 			)}
 			{data.filingDigest && (
