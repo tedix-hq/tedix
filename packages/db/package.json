@@ -16,6 +16,7 @@
 		"./queries/work-legacy-shapes-report": "./src/queries/work-legacy-shapes-report.ts",
 		"./queries/retired-plugin-tables-report": "./src/queries/retired-plugin-tables-report.ts",
 		"./queries/legacy-cleanup-preflight-reports": "./src/queries/legacy-cleanup-preflight-reports.ts",
+		"./queries/tedi-storage-census": "./src/queries/tedi-storage-census.ts",
 		"./queries/routing-calibration": "./src/queries/routing-calibration.ts",
 		"./core-store/client": "./src/core-store/client.ts",
 		"./core-store/cached": "./src/core-store/cached.ts",

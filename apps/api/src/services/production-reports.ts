@@ -6,6 +6,7 @@
  */
 
 import {
+	LEDGER_REPORT_CURSOR_LIMIT,
 	PRODUCTION_REPORT_ROW_LIMIT,
 	type ProductionReportId,
 	type ProductionReportRow,
@@ -24,6 +25,14 @@ import {
 } from "@tedix/db/queries/legacy-skill-display-reports";
 import { readWorkLegacyShapesReport } from "@tedix/db/queries/work-legacy-shapes-report";
 import { readRetiredPluginTablesReport } from "@tedix/db/queries/retired-plugin-tables-report";
+import {
+	countTedisWithoutRuntimeProfile,
+	readLedgerTimestampCensusPage,
+} from "@tedix/db/queries/tedi-storage-census";
+import {
+	decryptSecret,
+	encryptSecret,
+} from "@tedix/db/utils/secrets-encryption";
 import {
 	readColumnFixPreflight,
 	readIdentityPreflight,
@@ -96,6 +105,26 @@ export const PRODUCTION_REPORTS: Readonly<
 		source: "cloudflare_api",
 		timeLimitMs: 10_000,
 		pages: true,
+	},
+	legacy_ledger_timestamps: {
+		title: "Conversation history with unreadable timestamps",
+		description:
+			"Counts messages in the primary Postgres ledger whose timestamps the runtime cannot read. Also counts possible sources of timestamps for messages reconstructed from streamed text, separately. Run every page and add the counts; older copies in other stores are outside this report.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 9_000,
+		pages: true,
+		postgresOnly: true,
+	},
+	tedis_without_runtime_profile: {
+		title: "Tedis missing a runtime profile",
+		description:
+			"Counts tedi records in Postgres that have no saved runtime profile, including retired tedis.",
+		scope: "platform",
+		source: "core_store",
+		timeLimitMs: 9_000,
+		pages: false,
+		postgresOnly: true,
 	},
 	agent_scorecard_query_plan: {
 		title: "Agent scorecard query plans",
@@ -246,6 +275,8 @@ export function productionReportUnavailableReason(
 		!cloudflareReportCredentials(env)
 	)
 		return "The installation has no read-only Cloudflare report token (PRODUCTION_REPORT_CF_API_TOKEN) or account id.";
+	if (id === "legacy_ledger_timestamps" && !env.SECRETS_MASTER_KEY)
+		return "The installation has no key to protect the report cursor.";
 	return null;
 }
 
@@ -640,6 +671,53 @@ async function runDurableObjectInventory(
 	return incomplete();
 }
 
+async function runLedgerTimestampCensus(
+	input: RunInput,
+): Promise<ProductionReportRun> {
+	const { db, env } = input.context;
+	const cursorScope = `production-report:legacy_ledger_timestamps:${input.organizationId}`;
+	const afterId = input.cursor
+		? await decryptSecret(env.SECRETS_MASTER_KEY, cursorScope, input.cursor)
+		: undefined;
+	const result = await readLedgerTimestampCensusPage(
+		db,
+		afterId,
+		input.deadline - Date.now(),
+	);
+	const nextCursor =
+		result.afterId === null
+			? null
+			: await encryptSecret(
+					env.SECRETS_MASTER_KEY,
+					cursorScope,
+					result.afterId,
+				);
+	if (nextCursor && nextCursor.length > LEDGER_REPORT_CURSOR_LIMIT)
+		throw new Error("Ledger report cursor exceeds the production report limit");
+	return {
+		rows: [{ ...result.counts }],
+		complete: nextCursor === null,
+		nextCursor,
+		store: coreStore(db),
+	};
+}
+
+async function runTedisWithoutRuntimeProfile(
+	input: RunInput,
+): Promise<ProductionReportRun> {
+	const { db } = input.context;
+	const tedisWithoutRuntimeProfile = await countTedisWithoutRuntimeProfile(
+		db,
+		input.deadline - Date.now(),
+	);
+	return {
+		rows: [{ tedisWithoutRuntimeProfile }],
+		complete: true,
+		nextCursor: null,
+		store: coreStore(db),
+	};
+}
+
 const RUNNERS: Record<
 	ProductionReportId,
 	(input: RunInput) => Promise<ProductionReportRun>
@@ -647,6 +725,8 @@ const RUNNERS: Record<
 	retention_backlog: runRetentionBacklog,
 	legacy_guest_reminder_targets: runLegacyGuestReminders,
 	durable_object_inventory: runDurableObjectInventory,
+	legacy_ledger_timestamps: runLedgerTimestampCensus,
+	tedis_without_runtime_profile: runTedisWithoutRuntimeProfile,
 	agent_scorecard_query_plan: runScorecardQueryPlan,
 	legacy_app_metadata_shapes: runLegacyAppMetadataShapes,
 	legacy_skill_run_fallbacks: runLegacySkillRunFallbacks,
@@ -698,9 +778,13 @@ export function productionReportReceipt(input: {
 	cursor?: string;
 }): string {
 	const definition = PRODUCTION_REPORTS[input.id];
+	// A ledger cursor can be longer than the comment; keep it in metadata.
+	const includeCursors = input.id !== "legacy_ledger_timestamps";
+	const cursor = includeCursors ? input.cursor : undefined;
+	const nextCursor = includeCursors ? input.run.nextCursor : null;
 	const lines = [
 		`Production report receipt: \`${input.id}\` (${definition.title}), ran ${input.ranAt} in ${input.durationMs} ms.`,
-		`Scope ${definition.scope}; source ${definition.source}${input.run.store ? ` (${input.run.store})` : ""}; ${input.run.rows.length} row(s); ${input.run.complete ? "complete" : "incomplete"}${input.cursor ? `; resumed from cursor \`${input.cursor}\`` : ""}${input.run.nextCursor ? `; next cursor \`${input.run.nextCursor}\`` : ""}.`,
+		`Scope ${definition.scope}; source ${definition.source}${input.run.store ? ` (${input.run.store})` : ""}; ${input.run.rows.length} row(s); ${input.run.complete ? "complete" : "incomplete"}${cursor ? `; resumed from cursor \`${cursor}\`` : ""}${nextCursor ? `; next cursor \`${nextCursor}\`` : ""}.`,
 		"",
 	];
 	for (const row of input.run.rows) {

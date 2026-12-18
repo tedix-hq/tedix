@@ -9,6 +9,8 @@ export const PRODUCTION_REPORT_IDS = [
 	"retention_backlog",
 	"legacy_guest_reminder_targets",
 	"durable_object_inventory",
+	"legacy_ledger_timestamps",
+	"tedis_without_runtime_profile",
 	"agent_scorecard_query_plan",
 	"legacy_app_metadata_shapes",
 	"legacy_skill_run_fallbacks",
@@ -79,24 +81,40 @@ export const ListProductionReportsOutputSchema = z.object({
 	reports: z.array(ProductionReportCatalogEntrySchema),
 });
 
-export const RunProductionReportInputSchema = z.strictObject({
-	reportId: ProductionReportIdSchema.describe(
-		"A report id from list_production_reports. Any other value is refused.",
-	),
-	workItemId: z
-		.uuid()
-		.describe("The Work Item the report is for. Its receipt is posted there."),
-	attemptId: z
-		.uuid()
-		.describe("The caller's active admitted Attempt on workItemId."),
-	cursor: z
-		.string()
-		.trim()
-		.min(1)
-		.max(512)
-		.optional()
-		.describe("The nextCursor of an earlier call of the same paged report."),
-});
+/** The ledger cursor encrypts a Postgres text primary key, not a UUID. */
+export const LEDGER_REPORT_CURSOR_LIMIT = 4_096;
+const REPORT_CURSOR_LIMIT = 512;
+
+export const RunProductionReportInputSchema = z
+	.strictObject({
+		reportId: ProductionReportIdSchema.describe(
+			"A report id from list_production_reports. Any other value is refused.",
+		),
+		workItemId: z
+			.uuid()
+			.describe(
+				"The Work Item the report is for. Its receipt is posted there.",
+			),
+		attemptId: z
+			.uuid()
+			.describe("The caller's active admitted Attempt on workItemId."),
+		cursor: z
+			.string()
+			.trim()
+			.min(1)
+			.max(LEDGER_REPORT_CURSOR_LIMIT)
+			.optional()
+			.describe("The nextCursor of an earlier call of the same paged report."),
+	})
+	.refine(
+		({ reportId, cursor }) =>
+			reportId === "legacy_ledger_timestamps" ||
+			(cursor?.length ?? 0) <= REPORT_CURSOR_LIMIT,
+		{
+			path: ["cursor"],
+			message: `Cursor must be at most ${REPORT_CURSOR_LIMIT} characters`,
+		},
+	);
 
 const ReportCellSchema = z.union([
 	z.string().max(500),

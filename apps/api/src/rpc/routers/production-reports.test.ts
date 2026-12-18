@@ -1,4 +1,5 @@
 import { createRouterClient } from "@orpc/server";
+import { RunProductionReportInputSchema } from "@tedix/api-contract/schemas/production-reports";
 import { createDbClient } from "@tedix/db/client";
 import { eq } from "drizzle-orm";
 import { listWorkItemCommentPage } from "@tedix/db/queries/work-items/comments";
@@ -8,7 +9,9 @@ import { tediCallCosts } from "@tedix/db/schema/tedis";
 import { workAttempts, workItems } from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { runProductionReport } from "../../services/production-reports";
 import type { BaseContext } from "../orpc";
 import { productionReportsContractRouter } from "./production-reports";
 import * as admin from "./tedis/runtime-admin";
@@ -189,6 +192,92 @@ describe("production reports", () => {
 			eligibleRows: 0,
 			oldestDay: null,
 		});
+	});
+
+	it("counts unreadable Postgres ledger timestamps on both sides of an opaque page cursor", async () => {
+		const pg = await createPGliteFacade();
+		try {
+			await pg.engine.exec(`
+				CREATE TABLE tedi_runtime_events (
+					id text PRIMARY KEY, kind text NOT NULL, conversation_id text,
+					run_id text, created_at text NOT NULL
+				);
+				INSERT INTO tedi_runtime_events
+				SELECT 'source-' || lpad(i::text, 5, '0'), 'step.completed', 'chat',
+					null, 'ignore this timestamp'
+				FROM generate_series(1, 8194) AS i;
+				UPDATE tedi_runtime_events SET kind = 'message.received'
+				WHERE id = 'source-00001';
+				UPDATE tedi_runtime_events SET id = id || repeat('x', 600)
+				WHERE id = 'source-08192';
+				UPDATE tedi_runtime_events SET kind = 'message.delta', run_id = 'run'
+				WHERE id = 'source-08193';
+				UPDATE tedi_runtime_events SET kind = 'message.completed',
+					created_at = '2026-12-18 18:00:00'
+				WHERE id = 'source-08194';
+				CREATE TABLE tedis (runtime_profile_id text);
+				INSERT INTO tedis VALUES (NULL), ('profile');
+			`);
+			const input = {
+				context: {
+					db: pg.db,
+					env: { SECRETS_MASTER_KEY: btoa("x".repeat(32)) },
+				} as BaseContext,
+				organizationId: ORG_ID,
+				now: new Date(),
+			};
+			const first = await runProductionReport(
+				"legacy_ledger_timestamps",
+				input,
+			);
+			expect(first).toMatchObject({
+				store: "postgres",
+				complete: false,
+				rows: [
+					{
+						ledgerRowsScanned: 8192,
+						messageRows: 1,
+						unparseableMessageTimestamps: 1,
+						deltaSourceCandidates: 0,
+					},
+				],
+			});
+			expect(first.nextCursor!.length).toBeGreaterThan(512);
+			const { cursor } = RunProductionReportInputSchema.parse({
+				reportId: "legacy_ledger_timestamps",
+				workItemId: WORK_ID,
+				attemptId: ATTEMPT_ID,
+				cursor: first.nextCursor,
+			});
+			expect(JSON.stringify(first)).not.toContain("source-");
+			expect(JSON.stringify(first)).not.toContain("ignore this timestamp");
+
+			const second = await runProductionReport("legacy_ledger_timestamps", {
+				...input,
+				cursor,
+			});
+			expect(second).toMatchObject({
+				complete: true,
+				nextCursor: null,
+				rows: [
+					{
+						ledgerRowsScanned: 2,
+						messageRows: 1,
+						unparseableMessageTimestamps: 0,
+						deltaSourceCandidates: 1,
+						unparseableDeltaCandidateTimestamps: 1,
+					},
+				],
+			});
+			await expect(
+				runProductionReport("tedis_without_runtime_profile", input),
+			).resolves.toMatchObject({
+				complete: true,
+				rows: [{ tedisWithoutRuntimeProfile: 1 }],
+			});
+		} finally {
+			await pg.close();
+		}
 	});
 
 	it("does not certify an empty reminder inventory when a runtime reports a schedule error", async () => {
