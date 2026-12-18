@@ -67,14 +67,18 @@ export const { format: formatDateTime, parts: dateTimeParts } =
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
-const WEEK_MS = 7 * DAY_MS;
+const relativeUnits = [
+	{ unit: "minute", ms: MINUTE_MS, rollover: 60 },
+	{ unit: "hour", ms: HOUR_MS, rollover: 24 },
+	{ unit: "day", ms: DAY_MS, rollover: 7 },
+] as const;
 const relativeFormatters = new Map<string, Intl.RelativeTimeFormat>();
 
 function relativeLabel(
+	locale: string,
 	value: number,
 	unit: Intl.RelativeTimeFormatUnit,
 ): string {
-	const locale = osLocale();
 	let formatter = relativeFormatters.get(locale);
 	if (!formatter) {
 		formatter = new Intl.RelativeTimeFormat(locale, {
@@ -94,52 +98,29 @@ export function normalizeD1Timestamp(iso: string): string {
 /**
  * Compact relative timestamp with sensible cutoffs:
  * "just now" → "5m ago" → "3h ago" → "3d ago", then "Aug 6" (same year) and
- * "Aug 6, 2025" (cross-year). Future instants within a week read "in 5m",
- * "in 17h" or "in 3d". Empty string for unparseable input.
+ * "Aug 6, 2025" (cross-year). Future instants use the same rounded cutoffs
+ * and read "in 5m", "in 17h" or "in 3d". Empty string for unparseable input.
  */
 export function relativeTime(iso: string, now: Date = new Date()): string {
 	const then = Date.parse(iso);
 	if (Number.isNaN(then)) return "";
 	const delta = now.getTime() - then;
-	if (!osLocale().startsWith("en") && Math.abs(delta) < WEEK_MS) {
-		const elapsed = Math.abs(delta);
-		const unit =
-			elapsed < 45_000
-				? "second"
-				: elapsed < HOUR_MS
-					? "minute"
-					: elapsed < DAY_MS
-						? "hour"
-						: "day";
-		const divisor =
-			unit === "second"
-				? 1000
-				: unit === "minute"
-					? MINUTE_MS
-					: unit === "hour"
-						? HOUR_MS
-						: DAY_MS;
-		return relativeLabel(
-			elapsed < 45_000 ? 0 : -Math.round(delta / divisor),
-			unit,
-		);
+	const elapsed = Math.abs(delta);
+	const locale = osLocale();
+	const english = locale.startsWith("en");
+	if (elapsed < 45_000)
+		return english ? "just now" : relativeLabel(locale, 0, "second");
+
+	for (const { unit, ms, rollover } of relativeUnits) {
+		const rounded = Math.round(elapsed / ms);
+		if (rounded < rollover) {
+			if (!english)
+				return relativeLabel(locale, delta < 0 ? rounded : -rounded, unit);
+			const label = `${rounded}${unit[0]}`;
+			return delta < 0 ? `in ${label}` : `${label} ago`;
+		}
 	}
-	// A schedule's next fire is in the future: "in 5m", "in 17h", "in 3d".
-	if (delta <= -45_000 && -delta < WEEK_MS) {
-		const ahead = -delta;
-		if (ahead < HOUR_MS)
-			return `in ${Math.max(1, Math.round(ahead / MINUTE_MS))}m`;
-		if (ahead < DAY_MS) return `in ${Math.round(ahead / HOUR_MS)}h`;
-		return `in ${Math.round(ahead / DAY_MS)}d`;
-	}
-	if (Math.abs(delta) < 45_000) return "just now";
-	if (delta >= 0 && delta < HOUR_MS) {
-		return `${Math.max(1, Math.round(delta / MINUTE_MS))}m ago`;
-	}
-	if (delta >= 0 && delta < DAY_MS)
-		return `${Math.round(delta / HOUR_MS)}h ago`;
-	if (delta >= 0 && delta < WEEK_MS)
-		return `${Math.round(delta / DAY_MS)}d ago`;
+
 	const date = new Date(then);
 	const options: Intl.DateTimeFormatOptions = {
 		month: "short",
