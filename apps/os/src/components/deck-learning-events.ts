@@ -33,6 +33,19 @@ export interface DeckLearningCard {
 const refreshLearning = (client: QueryClient) =>
 	client.invalidateQueries({ queryKey: osQuery.learningFeedback.key() });
 
+export function recordDeckVisit(client: QueryClient, visitId: string) {
+	void osApi.learningFeedback
+		.recordInteraction({
+			clientEventId: `deck-visit:${visitId}`,
+			eventKind: "delivered",
+			signalClass: "lifecycle",
+			scope: { kind: "personal" },
+			surface: "decision_deck_visit",
+		})
+		.then(() => refreshLearning(client))
+		.catch(() => {});
+}
+
 /** A person's own past choices on decision cards, read from the learning record. */
 export function decisionLearningReceipts(
 	events: readonly LearningInteractionEvent[],

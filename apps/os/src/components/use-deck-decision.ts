@@ -1,10 +1,34 @@
-import { useRef, useState } from "react";
-import { matchQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { matchQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { removeOptimisticDeckCard } from "@/lib/optimistic-deck-decision";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { pendingApprovalsQueryOptions } from "@/lib/query-options/approvals";
+import { workInteractionDetailQueryOptions } from "@/lib/query-options/work-operations";
+import { workRefreshOptions } from "@/lib/work-refresh";
 import { toast } from "./kumo/toast";
+
+export function useReconcileDeckRequest(openRequestId: string | undefined) {
+	const client = useQueryClient();
+	const { data: checkedRequest } = useQuery({
+		...workInteractionDetailQueryOptions(openRequestId ?? ""),
+		...workRefreshOptions,
+		enabled: !!openRequestId,
+	});
+	useEffect(() => {
+		if (
+			!openRequestId ||
+			checkedRequest?.request.id !== openRequestId ||
+			checkedRequest.effectiveState === "open"
+		)
+			return;
+		removeOptimisticDeckCard(
+			client,
+			[osQuery.workInteractions.listInbox.key({ input: { states: ["open"] } })],
+			openRequestId,
+		);
+	}, [openRequestId, checkedRequest, client]);
+}
 
 export function useDeckDecision() {
 	const client = useQueryClient();

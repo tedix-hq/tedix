@@ -1,20 +1,15 @@
-import { useDeckDecision } from "./use-deck-decision";
+import { useDeckDecision, useReconcileDeckRequest } from "./use-deck-decision";
 import {
 	decisionLearningReceipts,
 	recordDeckLater,
+	recordDeckVisit,
 } from "./deck-learning-events";
 import { projectDecisionDeck } from "./decision-deck-projection";
+import { filterDecisionDeckQueue } from "./decision-deck-queue";
 import { useCardSourceFilter } from "./use-card-source-filter";
-import {
-	ALL_CARD_SOURCES,
-	matchesCardSource,
-	type CardOrigin,
-} from "@/lib/card-source-filter";
+import { useDecisionDeckCard } from "./use-decision-deck-card";
 import type { DeckBandFilter } from "@/components/deck-priority-bands";
 import { useCardSchedule } from "@/lib/use-card-schedule";
-import { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
-import { useOsPreferences } from "@/lib/use-os-preferences";
-import { removeOptimisticDeckCard } from "@/lib/optimistic-deck-decision";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import {
 	DECK_DETAIL_WINDOW,
@@ -22,7 +17,6 @@ import {
 } from "@/lib/deck-detail-prefetch";
 import { DecisionRailContext } from "@/components/decision-context-rail";
 import { useDeckProgress } from "@/lib/use-deck-progress";
-import { markCardDetails } from "@/lib/card-first-view";
 import { useDeckViewport } from "@/lib/use-deck-viewport";
 import { useDecisionInstrumentation } from "@/lib/use-decision-instrumentation";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -31,15 +25,10 @@ import {
 	DEFAULT_DECK_ROUTING,
 	type DecisionDeckConfig,
 } from "@tedix/api-contract/schemas/os-decision-deck";
-import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
 import { projectListQueryOptions } from "@/lib/query-options/projects";
 import { userProfileQueryOptions } from "@/lib/query-options/admin";
-import { workItemListQueryOptions } from "@/lib/query-options/work";
-import { workInteractionDetailQueryOptions } from "@/lib/query-options/work-operations";
 import {
-	decisionDeadlinePassed,
-	workIsUnowned,
 	classReadiness,
 	type DecisionLearningReceipt,
 } from "@/lib/decision-deck";
@@ -156,21 +145,7 @@ export function useDecisionDeck(
 	const { now, timeZone } = useCardSchedule();
 	const visitId = useRef(crypto.randomUUID());
 	useEffect(() => {
-		if (!profile.data?.id) return;
-		void osApi.learningFeedback
-			.recordInteraction({
-				clientEventId: `deck-visit:${visitId.current}`,
-				eventKind: "delivered",
-				signalClass: "lifecycle",
-				scope: { kind: "personal" },
-				surface: "decision_deck_visit",
-			})
-			.then(() =>
-				client.invalidateQueries({
-					queryKey: osQuery.learningFeedback.key(),
-				}),
-			)
-			.catch(() => {});
+		if (profile.data?.id) recordDeckVisit(client, visitId.current);
 	}, [profile.data?.id, client]);
 	const practiceMode = mode === "practice";
 	const waitingMode = mode === "waiting";
@@ -231,65 +206,25 @@ export function useDecisionDeck(
 				timeZone,
 			}).rows,
 		);
-	type FilterRow = {
-		origin?: CardOrigin;
-		askKind: string;
-		draftedNotSent: boolean;
-		project: string;
-		urgency: string;
-		label: string;
-		priority?: { band: string };
-	};
-	const matchesFilters = (row: FilterRow) =>
-		(mode !== "decide" || band === "all" || row.priority?.band === band) &&
-		matchesOtherFilters(row);
-	// Every filter but the band: the band header counts these.
-	const matchesOtherFilters = (row: FilterRow) =>
-		(kind === "all" ||
-			(kind === "drafted_not_sent"
-				? row.draftedNotSent
-				: row.askKind === kind)) &&
-		(mode !== "decide" || matchesCardSource(source, row.origin ?? null)) &&
-		(project === "all" || row.project === project) &&
-		(urgency === "all" || row.urgency === urgency) &&
-		row.label.toLowerCase().includes(search.toLowerCase());
-	// Keep visible cards in place as more sources arrive.
 	if (pinnedOrder.current.mode !== mode)
 		pinnedOrder.current = { mode, order: new Map() };
-	const pinned = pinnedOrder.current.order;
-	const rows = projectedRows.toSorted(compare);
-	if (mode === "decide") {
-		for (const row of rows)
-			if (!pinned.has(row.id)) pinned.set(row.id, pinned.size);
-		rows.sort((a, b) => pinned.get(a.id)! - pinned.get(b.id)!);
-	}
-	const ranked = rows.filter(
-		(row) =>
-			matchesFilters(row) &&
-			!optimisticIds.includes(row.id) &&
-			(mode !== "practice" || !skipped.includes(row.id)),
-	);
-
-	const available =
-		mode === "practice"
-			? rows.filter((row) => !skipped.includes(row.id))
-			: rows;
-	const filtered =
-		mode === "decide"
-			? ranked.filter((row) =>
-					available.some((candidate) => candidate.id === row.id),
-				)
-			: ranked;
-	const remaining = available.filter(
-		(row) => !optimisticIds.includes(row.id),
-	).length;
-	const filtersActive =
-		band !== "all" ||
-		kind !== "all" ||
-		source !== ALL_CARD_SOURCES ||
-		project !== "all" ||
-		urgency !== "all" ||
-		search !== "";
+	const {
+		rows,
+		available,
+		filtered,
+		remaining,
+		filtersActive,
+		matchesFilters,
+		matchesOtherFilters,
+	} = filterDecisionDeckQueue({
+		projectedRows,
+		compare,
+		mode,
+		filters: { band, kind, source, project, urgency, search },
+		pinned: pinnedOrder.current.order,
+		optimisticIds,
+		skipped,
+	});
 	const progress = useDeckProgress(
 		`${workspaceId}:${profile.data?.id}:${mode}`,
 		available,
@@ -322,55 +257,19 @@ export function useDecisionDeck(
 	const railOpenedBeforeDecision = selected
 		? (rail?.openedBefore(selected.id) ?? false)
 		: false;
-	const openRequestId =
-		mode === "decide" ? selected?.row?.request.id : undefined;
-	const currentRequest = useQuery({
-		...workInteractionDetailQueryOptions(openRequestId ?? ""),
-		...workRefreshOptions,
-		enabled: !!openRequestId,
+	useReconcileDeckRequest(
+		mode === "decide" ? selected?.row?.request.id : undefined,
+	);
+	const { selectedSourceVersion, ...cardState } = useDecisionDeckCard({
+		config,
+		mode,
+		selected,
+		userId: profile.data?.id,
+		railOpenedBeforeDecision,
+		now,
+		timeZone,
 	});
-	const checkedRequest = currentRequest.data;
-	useEffect(() => {
-		if (
-			!openRequestId ||
-			checkedRequest?.request.id !== openRequestId ||
-			checkedRequest.effectiveState === "open"
-		)
-			return;
-		removeOptimisticDeckCard(
-			client,
-			[osQuery.workInteractions.listInbox.key({ input: { states: ["open"] } })],
-			openRequestId,
-		);
-	}, [openRequestId, checkedRequest, client]);
-	const preparedCard = useQuery({
-		...workRefreshOptions,
-		...osQuery.attention.getDeckCard.queryOptions({
-			input: {
-				cardId: selected?.id ?? "",
-				projectId: config.projectId,
-				limit: 100,
-			},
-		}),
-		enabled: mode === "decide" && !!selected,
-		staleTime: 60000,
-		refetchInterval: 30000,
-	});
-	const cardPreferences = useOsPreferences();
-	const [cardSettingsOpen, setCardSettingsOpen] = useState(false);
-	const selectedSourceVersion =
-		selected?.row?.request.version ??
-		preparedCard.data?.factory?.revision ??
-		preparedCard.data?.workApproval?.proposal.version ??
-		null;
-	const selectedViewKey =
-		selected && profile.data?.id
-			? `${globalThis.location.host}:${profile.data.id}:${selected.id}:${selectedSourceVersion ?? "unversioned"}`
-			: null;
-	useEffect(() => {
-		if (mode === "decide" && selectedViewKey && railOpenedBeforeDecision)
-			markCardDetails(selectedViewKey);
-	}, [mode, selectedViewKey, railOpenedBeforeDecision]);
+	const { classId, current, selectedViewKey } = cardState;
 	const selectedProject = useQuery({
 		...osQuery.projects.get.queryOptions({
 			input: { id: selected?.project ?? "" },
@@ -395,40 +294,6 @@ export function useDecisionDeck(
 		if (mode !== "decide" || !prefetchIds) return;
 		return prefetchDeckDetails(client, prefetchIds.split(","));
 	}, [client, mode, prefetchIds]);
-	const linkedWorkId = selected?.row?.workItem?.id;
-	const selectedWork = useQuery({
-		...workItemListQueryOptions({ idPrefix: linkedWorkId ?? "", limit: 1 }),
-		enabled: Boolean(linkedWorkId) && mode === "decide",
-		staleTime: 0,
-		...workRefreshOptions,
-		retry: false,
-	});
-	const nobodyOn = workIsUnowned(
-		!selectedWork.isFetching && !selectedWork.isError
-			? selectedWork.data?.data.find((work) => work.id === linkedWorkId)
-			: undefined,
-	);
-	const expiresAt =
-		selected?.row?.request.expiresAt ?? selected?.decision?.expiresAt;
-	const pastDeadline =
-		!!selected?.row && decisionDeadlinePassed(selected.row.request, now);
-	const expired = !!expiresAt && Date.parse(expiresAt) <= now.getTime();
-	const current = selected?.decision
-		? {
-				...selected.decision,
-				expiresAt: expiresAt ?? undefined,
-				nobodyOn: practiceMode ? selected.decision.nobodyOn : nobodyOn,
-			}
-		: null;
-	const usesEnvelope = Boolean(
-		current &&
-		(practiceMode ||
-			current.kind === "approval" ||
-			current.kind === "adr" ||
-			current.kind === "decision" ||
-			current.options.some((option) => option.effect)),
-	);
-	const classId = current?.classId ?? selected?.kind;
 	const instrumentationClassId =
 		current?.classId ??
 		(typeof selected?.row?.request.metadata.decisionClass === "string"
@@ -468,7 +333,7 @@ export function useDecisionDeck(
 			reason:
 				row.id === selected?.id
 					? "shown"
-					: !ranked.some((candidate) => candidate.id === row.id)
+					: !filtered.some((candidate) => candidate.id === row.id)
 						? "filtered"
 						: !available.some((candidate) => candidate.id === row.id)
 							? "batched"
@@ -636,46 +501,6 @@ export function useDecisionDeck(
 		},
 	);
 
-	const preparedSourceMatches =
-		preparedCard.data?.id === selected?.id &&
-		(!selected?.row ||
-			preparedCard.data?.interaction?.request.version ===
-				selected.row.request.version);
-	// The list already carries the stored summary, so the card renders from it at once.
-	const listPresentation =
-		DecisionCardPresentationSchema.safeParse(
-			selected?.row?.request.metadata.cardPresentation,
-		).data ?? null;
-	const presentation =
-		(preparedSourceMatches ? preparedCard.data?.presentation : null) ??
-		listPresentation;
-	const storedPreferences = cardPreferences.query.data?.preferences;
-	const cardType = classId ?? "decision";
-	const faceState =
-		mode === "decide"
-			? {
-					presentation:
-						presentation && selected?.decision?.classId === "lane-delegation"
-							? { ...presentation, title: selected.decision.proposal }
-							: presentation,
-					confidence: selected?.decision?.confidence ?? null,
-					lastRelatedDecision: selected?.row?.lastRelatedDecision,
-					now,
-					timeZone,
-					dates: [
-						selected?.row?.request.dueAt,
-						selected?.decision?.expiresAt,
-					].filter((date): date is string => Boolean(date)),
-					// The "2 of 21" header line already carries the due date.
-					dueInHeader: true,
-					cardType,
-					preferences: {
-						density: config.cardLayout,
-						...storedPreferences?.decisionCards,
-					},
-					onOpenSettings: () => setCardSettingsOpen(true),
-				}
-			: null;
 	return {
 		deckRoot,
 		client,
@@ -730,15 +555,7 @@ export function useDecisionDeck(
 		countPartial,
 		selected,
 		focusedFactoryCard,
-		cardSettingsOpen,
-		setCardSettingsOpen,
-		selectedViewKey,
-		expiresAt,
-		pastDeadline,
-		expired,
-		current,
-		usesEnvelope,
-		classId,
+		...cardState,
 		instrumentationClassId,
 		learning,
 		clearFocusCard,
@@ -748,8 +565,6 @@ export function useDecisionDeck(
 		later,
 		show,
 		optimisticDecision,
-		cardType,
-		faceState,
 	};
 }
 
