@@ -112,11 +112,13 @@ export function WebPushSettings() {
 						description={
 							!supported
 								? "Push is unavailable in this browser. On iPhone, open Tedix from your Home Screen."
-								: status.data?.enabled
-									? "Enable notifications for this browser or installed app."
-									: status.isSuccess
-										? "Push is not configured for this installation."
-										: undefined
+								: subscribed
+									? "Notifications are on for this browser."
+									: status.data?.enabled
+										? "Enable notifications for this browser or installed app."
+										: status.isSuccess
+											? "Push is not configured for this installation."
+											: undefined
 						}
 					>
 						<Button

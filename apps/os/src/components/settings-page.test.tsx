@@ -107,7 +107,7 @@ function StubMembersLink({
 	);
 }
 
-function render(section?: "connected-agents"): HTMLElement {
+function render(section?: "connected-agents" | "notifications"): HTMLElement {
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
 	});
@@ -185,6 +185,41 @@ describe("SettingsPage", () => {
 
 	afterEach(() => {
 		while (cleanups.length > 0) cleanups.pop()?.();
+	});
+
+	it("shows that notifications are on next to the disable button for a subscribed browser", async () => {
+		vi.stubGlobal("PushManager", class {});
+		vi.stubGlobal("Notification", class {});
+		Object.defineProperty(navigator, "serviceWorker", {
+			configurable: true,
+			value: {
+				getRegistration: async () => ({
+					pushManager: { getSubscription: async () => ({}) },
+				}),
+			},
+		});
+		cleanups.push(() => {
+			Reflect.deleteProperty(navigator, "serviceWorker");
+			vi.unstubAllGlobals();
+		});
+
+		const container = render("notifications");
+		await flush();
+
+		const deviceRow = [
+			...container.querySelectorAll('[data-slot="setting-row"]'),
+		].find(
+			(row) =>
+				row.querySelector('[data-slot="setting-row-title"]')?.textContent ===
+				"This device",
+		);
+		expect(
+			deviceRow?.querySelector('[data-slot="setting-row-description"]')
+				?.textContent,
+		).toBe("Notifications are on for this browser.");
+		expect(deviceRow?.querySelector("button")?.textContent).toBe(
+			"Disable notifications",
+		);
 	});
 
 	it.each([
