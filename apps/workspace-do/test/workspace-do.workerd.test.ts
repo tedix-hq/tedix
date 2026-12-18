@@ -90,6 +90,10 @@ import { readOutputBody, storeOutputBody } from "../src/data-port-outputs";
 import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
 import { EVENT_PAGE_CHARS } from "../src/event-ledger";
 import {
+	readChatExport,
+	readChatImportConversation,
+} from "@tedix/api-contract/utils/chat-import";
+import {
 	getOsAppEditDraft,
 	proposeOsAppFileEdits,
 } from "@tedix/db/queries/os-workspaces/collaboration-app-edit";
@@ -4584,6 +4588,130 @@ test("a chat whose history is tens of megabytes replays in bounded pages", async
 	expect(earlier.events.at(-1)?.seq).toBe(shown[0]! - 1);
 	expect(earlier.hasMore).toBe(true);
 });
+
+test.each([
+	{
+		provider: "ChatGPT",
+		answer: "Juniper",
+		exported: {
+			title: "Fictional expedition",
+			current_node: "kept",
+			mapping: {
+				kept: {
+					parent: "question",
+					message: {
+						author: { role: "assistant" },
+						content: { content_type: "text", parts: ["Juniper"] },
+					},
+				},
+				other: {
+					parent: "question",
+					message: {
+						author: { role: "assistant" },
+						content: { content_type: "text", parts: ["Wrong branch"] },
+					},
+				},
+				question: {
+					parent: null,
+					message: {
+						author: { role: "user" },
+						content: {
+							content_type: "text",
+							parts: ["Choose a fictional code word."],
+						},
+					},
+				},
+			},
+		},
+	},
+	{
+		provider: "Claude",
+		answer: "Silver Fern",
+		exported: {
+			name: "Fictional garden",
+			chat_messages: [
+				{
+					sender: "human",
+					content: [{ type: "text", text: "Choose a fictional code word." }],
+				},
+				{
+					sender: "assistant",
+					content: [{ type: "text", text: "Silver Fern" }],
+				},
+			],
+		},
+	},
+])(
+	"imports only the selected $provider conversation and uses its reply in a follow-up",
+	async ({ provider, answer, exported }) => {
+		const selectedScope = await newWorkspaceScope();
+		const ws = workspace(selectedScope);
+		const [ignored, selected] = readChatExport(
+			JSON.stringify([
+				{
+					name: "Not selected",
+					chat_messages: [{ sender: "human", text: "Do not import this." }],
+				},
+				exported,
+			]),
+		);
+		expect(ignored?.title).toBe("Not selected");
+		const transcript = readChatImportConversation(selected!);
+		expect(transcript.messages).toEqual([
+			{ role: "user", text: "Choose a fictional code word." },
+			{ role: "assistant", text: answer },
+		]);
+		const importId = crypto.randomUUID();
+		const input = { importId, transcript };
+		expect(
+			await ws.importExternalConversation(selectedScope, "u1", input),
+		).toBe(false);
+		expect(await ws.listConversations(selectedScope)).toEqual([]);
+		await privateTo(selectedScope, "u1");
+		expect(
+			await ws.importExternalConversation(selectedScope, "someone-else", input),
+		).toBe(false);
+		expect(
+			await ws.importExternalConversation(selectedScope, "u1", input),
+		).toBe(true);
+		expect(
+			await ws.importExternalConversation(selectedScope, "u1", input),
+		).toBe(true);
+		expect(await ws.listConversations(selectedScope)).toMatchObject([
+			{ id: importId, title: transcript.title },
+		]);
+		const events = await conversationEvents(ws, selectedScope, importId);
+		expect(ofType(events, "turn.started")).toMatchObject([
+			{
+				importedFrom: transcript.provider,
+				text: "Choose a fictional code word.",
+			},
+			{ importedFrom: transcript.provider, text: "" },
+		]);
+		expect(ofType(events, "assistant.done")).toMatchObject([{ text: answer }]);
+		await ws.scriptModel(selectedScope, [
+			{
+				expectedPreviousReply: `[Reply from ${provider}]\n${answer}`,
+				text: `The code word is ${answer}.`,
+			},
+		]);
+		const followUp = await sendUserTurn(
+			ws,
+			selectedScope,
+			"What code word did you pick?",
+			{
+				conversationId: importId,
+				modelId: "faux",
+			},
+		);
+		await expectFinished(
+			ws,
+			selectedScope,
+			followUp.turnId,
+			`The code word is ${answer}.`,
+		);
+	},
+);
 
 test("compaction keeps the retained history for the next reply", async () => {
 	const ws = workspace();

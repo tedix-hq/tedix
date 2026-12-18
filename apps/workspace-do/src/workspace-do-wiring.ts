@@ -473,6 +473,7 @@ export function wireWorkspaceDo(
 		diagnostics,
 		runningTurnIn,
 		titleModelFor: (plan) => host.titleModelFor(plan),
+		onlyOpenableBy,
 		markPersonChats: (userIds) => personChats.markPersonChats(userIds),
 		flushPersonChatsSoon: () => personChats.flushPersonChatsSoon(),
 		afterPushes: (work) => {

@@ -15,7 +15,7 @@ import { WithTooltip } from "@/components/kumo/tooltip";
 import type { TediChatListRow } from "@/lib/chat-tedi-conversations";
 import { homeConversationsQueryKey } from "@/lib/query-options/home";
 import { DotsThree, Plus } from "@phosphor-icons/react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 /** Query key shared by every conversations read + mutation invalidation. */
 export const CHAT_CONVERSATIONS_QUERY_KEY = homeConversationsQueryKey();
@@ -26,7 +26,9 @@ export function ChatSidebar({
 	workspaceId,
 	extraConversations,
 	personalWorkspace,
+	importAction,
 }: {
+	importAction?: ReactNode;
 	/** Where new chats run; a search also finds its replies by their words. */
 	personalWorkspace?: { id: string; organizationId: string };
 	/** `null` means the synthetic "new conversation" state (no thread yet). */
@@ -132,6 +134,7 @@ export function ChatSidebar({
 								</DropdownMenuItem>
 							</DropdownMenuContent>
 						</DropdownMenu>
+						{importAction}
 						<Button
 							size="sm"
 							variant="ghost"

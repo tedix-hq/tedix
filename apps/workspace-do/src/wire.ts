@@ -85,6 +85,7 @@ export type WireEventBody =
 	| {
 			type: "turn.started";
 			turnId: string;
+			importedFrom?: import("@tedix/api-contract/schemas/chat-import").ChatImportProvider;
 			retryOfTurnId?: string;
 			continueOfTurnId?: string;
 			text: string;

@@ -75,8 +75,11 @@ export class SqlEventLedger {
 		storage.run(EVENT_LEDGER_SCHEMA);
 	}
 
-	append(conversationId: string, body: WireEventBody): WireEvent {
-		const at = this.now().toISOString();
+	append(
+		conversationId: string,
+		body: WireEventBody,
+		{ broadcast = true, at = this.now().toISOString() } = {},
+	): WireEvent {
 		const turnId = "turnId" in body ? body.turnId : null;
 		const [row] = this.storage.exec<EventRow>(
 			"INSERT INTO events (conversation_id, turn_id, at, type, body) VALUES (?, ?, ?, ?, ?) RETURNING *",
@@ -88,7 +91,7 @@ export class SqlEventLedger {
 		);
 		if (!row) throw new Error("event insert returned no row");
 		const event = rowToEvent(row);
-		this.push(event);
+		if (broadcast) this.push(event);
 		return event;
 	}
 

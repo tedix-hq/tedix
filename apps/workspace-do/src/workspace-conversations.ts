@@ -1,4 +1,10 @@
 import type { ConversationAddress } from "./conversation-transfer";
+import {
+	type ChatImportConfirmInput,
+	chatImportProviderName,
+} from "@tedix/api-contract/schemas/chat-import";
+import type { Message } from "@earendil-works/pi-ai";
+import { withWorkspaceCoreStore } from "./core-store";
 import type { WorkspaceEnv, WorkspaceScope } from "./env";
 import { sumUsageTotals, type SqlEventLedger } from "./event-ledger";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
@@ -63,6 +69,7 @@ interface Host {
 	diagnostics(): Partial<WorkspaceLogFields>;
 	runningTurnIn(conversationId: string): TurnRow | undefined;
 	titleModelFor(plan: TurnPlan): Promise<ModelPort | null>;
+	onlyOpenableBy(scope: WorkspaceScope, userId: string): Promise<boolean>;
 	markPersonChats(userIds: readonly string[]): void;
 	flushPersonChatsSoon(): void;
 	/** Run after the socket frames already on their way. */
@@ -235,6 +242,124 @@ export function createWorkspaceConversations(host: Host) {
 			tediId,
 		});
 		return id;
+	}
+
+	async function importExternalConversation(
+		scope: WorkspaceScope,
+		userId: string,
+		{ importId, transcript }: ChatImportConfirmInput,
+	): Promise<boolean> {
+		return withWorkspaceCoreStore(host.env, host.ctx, async () => {
+			if (!(await host.onlyOpenableBy(scope, userId))) return false;
+			host.bindScope(scope);
+			if (hasConversation(scope, importId)) return true;
+			const { provider, title, messages } = transcript;
+			const now = new Date();
+			const at = now.toISOString();
+			const event = host.ctx.storage.transactionSync(() => {
+				host.store.run(
+					"INSERT INTO conversations (id, title, created_at, updated_at, last_turn_at) VALUES (?, ?, ?, ?, ?)",
+					importId,
+					title,
+					at,
+					at,
+					at,
+				);
+				const append = (
+					body: Parameters<SqlEventLedger["append"]>[1],
+					at: string,
+				) => host.events.append(importId, body, { broadcast: false, at });
+				const updated = append(
+					{
+						type: "conversation.updated",
+						conversationId: importId,
+						title,
+						tediId: null,
+					},
+					at,
+				);
+				for (const [index, { role, text }] of messages.entries()) {
+					const turnId = crypto.randomUUID();
+					const timestamp = now.getTime() - messages.length + index;
+					const turnAt = new Date(timestamp).toISOString();
+					const started = append(
+						{
+							type: "turn.started",
+							turnId,
+							text: role === "user" ? text : "",
+							importedFrom: provider,
+							authorId: userId,
+							authorKind: "person",
+							respondingTediId: null,
+						},
+						turnAt,
+					);
+					const reply = role === "assistant" ? text : null;
+					if (reply !== null)
+						append(
+							{
+								type: "assistant.done",
+								turnId,
+								messageId: turnId,
+								text: reply,
+							},
+							turnAt,
+						);
+					append(
+						{ type: "turn.finished", turnId, status: "done", durationMs: 0 },
+						turnAt,
+					);
+					host.store.run(
+						"INSERT INTO turns (turn_id, conversation_id, started_at, finished_at, status, actor_id, actor_kind, text, first_seq) VALUES (?, ?, ?, ?, 'finished', ?, 'user', ?, ?)",
+						turnId,
+						importId,
+						turnAt,
+						turnAt,
+						userId,
+						reply,
+						started.seq,
+					);
+					const message: Message =
+						role === "user"
+							? { role, content: text, timestamp }
+							: {
+									role,
+									content: [{ type: "text", text }],
+									timestamp,
+									api: "openai-completions",
+									provider: "tedix-chat-import",
+									model: chatImportProviderName(provider),
+									stopReason: "stop",
+									usage: {
+										input: 0,
+										output: 0,
+										cacheRead: 0,
+										cacheWrite: 0,
+										totalTokens: 0,
+										cost: {
+											input: 0,
+											output: 0,
+											cacheRead: 0,
+											cacheWrite: 0,
+											total: 0,
+										},
+									},
+								};
+					host.store.run(
+						"INSERT INTO messages (conversation_id, turn_id, at, message) VALUES (?, ?, ?, ?)",
+						importId,
+						turnId,
+						turnAt,
+						JSON.stringify(message),
+					);
+				}
+				host.markPersonChats([userId]);
+				return updated;
+			});
+			announceConversation(event);
+			host.flushPersonChatsSoon();
+			return true;
+		});
 	}
 
 	/**
@@ -549,6 +674,7 @@ export function createWorkspaceConversations(host: Host) {
 		conversationRecipientTurn,
 		conversationTediId,
 		ensureConversation,
+		importExternalConversation,
 		announceConversation,
 		renameConversation,
 		nameConversation,

@@ -43,6 +43,7 @@ import {
 	conversationRedirect,
 	workspaceConversationCharges,
 } from "./os-workspace-conversations";
+import { confirmImport, previewImportLink } from "./os-chat-import";
 import {
 	gadgetsSearch,
 	gadgetsList,
@@ -337,6 +338,8 @@ export const osWorkspacesContractRouter = osWorkspacesOs.router({
 	conversations: {
 		...osAgentBrowserChatProcedures,
 		...osWorkspaceChatTurnProcedures,
+		confirmImport,
+		previewImportLink,
 		declineMove: conversationDeclineMove,
 		move: conversationMove,
 		moveTargets: conversationMoveTargets,

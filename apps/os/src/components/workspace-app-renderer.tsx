@@ -6,6 +6,7 @@ import {
 } from "@/components/browser-view-app";
 import { ASK_MEMORY_ENTRY } from "@tedix/api-contract/schemas/memory-graph";
 import { AGENT_BROWSER_CHAT_ENTRY } from "@tedix/api-contract/schemas/agent-browser-chat";
+import { CHAT_IMPORT_ENTRY } from "@tedix/api-contract/schemas/chat-import";
 import {
 	AGENT_USAGE_ENTRY,
 	AgentUsagePeriodSchema,
@@ -266,6 +267,10 @@ const AgentBrowserChatApp = lazy(() =>
 	})),
 );
 
+const ChatImportApp = lazy(() =>
+	import("./chat-import-app").then((m) => ({ default: m.ChatImportApp })),
+);
+
 const ProjectTodayTotalsApp = lazy(() =>
 	import("./project-today-totals-app").then((m) => ({
 		default: m.ProjectTodayTotalsApp,
@@ -300,6 +305,15 @@ export function WorkspaceAppRenderer({
 }) {
 	if (manifest.entry === BROWSER_VIEW_ENTRY && browserView)
 		return <BrowserViewApp view={browserView} />;
+	if (
+		manifest.entry === CHAT_IMPORT_ENTRY &&
+		typeof manifest.config?.organizationId === "string"
+	)
+		return (
+			<Suspense fallback={null}>
+				<ChatImportApp key={manifest.config.organizationId} />
+			</Suspense>
+		);
 	if (manifest.entry === PLANNED_WORK_ENTRY)
 		return (
 			<Suspense fallback={<WorkListSkeleton />}>

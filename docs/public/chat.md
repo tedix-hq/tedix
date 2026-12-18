@@ -41,6 +41,20 @@ Each new chat is saved in your private workspace, so only you can see it
 unless you move it. You can also start a chat from a workspace; see
 [Keep chats, files and apps together in a workspace](./workspaces.md).
 
+## Continue a ChatGPT or Claude conversation
+
+Choose **Import** beside **New** in the conversation list. Paste a public
+share link, or choose the conversations JSON file from your ChatGPT or Claude
+export. If the export is a ZIP, unzip it first. If it contains several
+conversations, select the one you want to preview. If a share link is private,
+expired, or can't be read by Tedix, use the JSON export.
+
+Check the speakers and messages in the preview, then choose **Import and
+open chat**. Tedix saves that conversation in your private Chats workspace.
+Imported replies are labelled ChatGPT or Claude; attachments and tool activity
+aren't imported. Choose an organization model and send a follow-up when
+you're ready. Tedix doesn't collect conversation history from your device.
+
 ## Pick a tedi or model
 
 - **Who answers:** Select the send-target button and choose **Home (picks for

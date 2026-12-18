@@ -359,7 +359,8 @@ export function markOtherReplies(
 ): Message[] {
 	return history.map(({ turnId, message }) => {
 		if (message.role !== "assistant") return message;
-		const name = author(turnId);
+		const name =
+			message.provider === "tedix-chat-import" ? message.model : author(turnId);
 		const first = message.content.findIndex((block) => block.type === "text");
 		if (!name || first < 0) return message;
 		return {

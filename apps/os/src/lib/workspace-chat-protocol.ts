@@ -1,5 +1,6 @@
 import type { WorkspaceCommandRule } from "@tedix/api-contract/schemas/workspace-machine";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
+import type { ChatImportProvider } from "@tedix/api-contract/schemas/chat-import";
 import type {
 	ConversationWorkCard,
 	StartWorkspaceRun,
@@ -314,6 +315,7 @@ export type WorkspaceChatLedgerEvent =
 	| (Stamped & {
 			type: "turn.started";
 			turnId: string;
+			importedFrom?: ChatImportProvider;
 			retryOfTurnId?: string;
 			displayText?: string;
 			attachments?: WorkspaceChatAttachment[];

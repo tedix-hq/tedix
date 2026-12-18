@@ -18,6 +18,12 @@ const WORKSPACE_UPDATE_FIELDS = [
 
 /** Shared by `os-workspaces.ts`, `os-workspace-library.ts` and `os-agent-browser-chat.ts`. */
 export const OS_WORKSPACES_AUDIT: OsAuditRegistry = {
+	"conversations.confirmImport": {
+		action: "os.conversation.imported",
+		resourceType: "os_workspace",
+		resourceId: ({ output }) => text(output.workspaceId),
+		metadata: ({ output }) => ({ conversationId: text(output.conversationId) }),
+	},
 	// The message text stays out of the trail; the turn id finds the chat.
 	"conversations.sendAgentBrowserMessage": {
 		action: "os.agent_browser_chat.message_sent",

@@ -62,6 +62,7 @@ export type ScriptStep =
 			tokensPerSecond?: number;
 			expectedImage?: string;
 			expectedImageRole?: "user" | "toolResult";
+			expectedPreviousReply?: string;
 	  };
 
 export function workSubscriptionKey(
@@ -563,6 +564,20 @@ function scriptedModel(script: ScriptStep[], modelId?: string): ModelPort {
 					)
 				)
 					throw new Error("The model did not receive the expected PNG");
+				if (step && "text" in step && step.expectedPreviousReply) {
+					const previous = context.messages.at(-2);
+					if (
+						previous?.role !== "assistant" ||
+						!previous.content.some(
+							(part) =>
+								part.type === "text" &&
+								part.text === step.expectedPreviousReply,
+						)
+					)
+						throw new Error(
+							"The model did not receive the imported reply before the follow-up",
+						);
+				}
 				return core.streamSimple(model, normalizeContext(context), {
 					signal: options?.signal,
 				});

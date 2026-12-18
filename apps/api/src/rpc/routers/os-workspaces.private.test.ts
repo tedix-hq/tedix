@@ -1253,6 +1253,59 @@ describe("workspace change record export", () => {
 });
 
 describe("a member's personal workspace", () => {
+	it("confirms an import only for an active member and routes it to that member's private Chats", async () => {
+		const env = createEnv();
+		const importExternalConversation = vi.fn(async () => true);
+		Object.assign(env, { WORKSPACE_RUNTIME: { importExternalConversation } });
+		const input = {
+			importId: crypto.randomUUID(),
+			transcript: {
+				provider: "claude" as const,
+				title: "Fictional chat",
+				messages: [{ role: "user" as const, text: "The chosen conversation." }],
+			},
+		};
+		await expect(
+			member(env, "member-gone").conversations.confirmImport(input),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(importExternalConversation).not.toHaveBeenCalled();
+
+		const owner = member(env, OWNER);
+		const { workspaceId, conversationId } =
+			await owner.conversations.confirmImport(input);
+		const { workspace } = await owner.workspaces.personal({
+			create: false,
+			defaultChats: true,
+		});
+		expect(workspace).toMatchObject({
+			id: workspaceId,
+			visibility: "private",
+			ownerUserId: OWNER,
+		});
+		expect(conversationId).toBe(input.importId);
+		expect(importExternalConversation).toHaveBeenCalledExactlyOnceWith(
+			{ organizationId: "org-1", workspaceId },
+			OWNER,
+			input,
+		);
+		const records = await createDbQueryClient(env.DB)
+			.select()
+			.from(auditEvents)
+			.where(eq(auditEvents.action, "os.conversation.imported"));
+		expect(records).toHaveLength(1);
+		expect(records[0]).toMatchObject({
+			actorId: OWNER,
+			resourceId: workspaceId,
+			metadata: expect.objectContaining({ conversationId }),
+		});
+		expect(JSON.stringify(records[0]?.metadata)).not.toContain(
+			input.transcript.title,
+		);
+		expect(JSON.stringify(records[0]?.metadata)).not.toContain(
+			input.transcript.messages[0]?.text,
+		);
+	});
+
 	it("lists current Work offer projects only when linked and the person can accept", async () => {
 		const env = createEnv();
 		const owner = member(env, OWNER);

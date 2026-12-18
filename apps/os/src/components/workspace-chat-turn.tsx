@@ -1,6 +1,7 @@
 import { WorkspaceConnectionLinkCard } from "@/components/workspace-chat-link-card";
 import { WorkspaceMoveProposalCard } from "@/components/workspace-chat-move-card";
 import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";
+import { chatImportSpeaker } from "@tedix/api-contract/schemas/chat-import";
 import { LoadingArea } from "@/components/loading-area";
 import { RegisteredAppSchedule } from "./workspace-app-connections";
 import { CaretRight } from "@phosphor-icons/react";
@@ -210,6 +211,25 @@ export function TurnView({
 		turn.authorKind === "person" &&
 		(turn.authorId === "" || turn.authorId === viewerId);
 	const thought = running ? null : thoughtMs(turn);
+	if (turn.importedFrom) {
+		const role = turn.text ? "user" : "assistant";
+		return (
+			<article
+				className="workspace-chat-turn"
+				data-chat-turn-id={turn.turnId}
+				data-chat-find-id={turn.turnId}
+				data-testid="workspace-chat-turn"
+			>
+				{unreadDivider}
+				<Text role="caption" tone="secondary">
+					{chatImportSpeaker(turn.importedFrom, role)} · Imported
+				</Text>
+				<p className="whitespace-pre-wrap break-words type-tedix-body">
+					{turn.text || turn.reply}
+				</p>
+			</article>
+		);
+	}
 	const sendAgain =
 		onRetry &&
 		(turn.text || turn.attachments?.length) &&

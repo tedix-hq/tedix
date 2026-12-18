@@ -1,5 +1,6 @@
 import type { WorkspaceCommandRule } from "@tedix/api-contract/schemas/workspace-machine";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
+import type { ChatImportProvider } from "@tedix/api-contract/schemas/chat-import";
 import type {
 	ConversationWorkCard,
 	TrackWorkDraft,
@@ -139,6 +140,7 @@ export type ChatQueuedMessage = {
 
 export type ChatTurn = {
 	retryOfTurnId?: string;
+	importedFrom?: ChatImportProvider;
 	turnId: string;
 	conversationId: string;
 	/** Set while the turn is only known locally (sent, not yet accepted). */

@@ -13,6 +13,11 @@ import {
 	WorkspaceChatTurnSchema,
 } from "../schemas/workspace-chat-turn";
 import { oc } from "@orpc/contract";
+import {
+	ChatImportConfirmInputSchema,
+	ChatImportLinkInputSchema,
+	ChatImportTranscriptSchema,
+} from "../schemas/chat-import";
 import * as z from "zod";
 import { baseErrors } from "../errors";
 import { JsonValueSchema } from "../schemas/common";
@@ -388,6 +393,13 @@ export const osWorkspacesContract = oc
 		}),
 		gadgets: gadgetsContract,
 		conversations: oc.router({
+			previewImportLink: oc
+				.input(ChatImportLinkInputSchema)
+				.output(ChatImportTranscriptSchema),
+			confirmImport: oc
+				.route({ method: "POST" })
+				.input(ChatImportConfirmInputSchema)
+				.output(OsConversationAddressSchema),
 			readChatTurn: oc
 				.route({
 					method: "GET",

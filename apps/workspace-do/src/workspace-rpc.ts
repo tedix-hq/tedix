@@ -1,5 +1,6 @@
 import type { MemoryRevision } from "@tedix/agent-governance/types";
 import type { AgentBrowserChatRuntime } from "@tedix/api-contract/schemas/agent-browser-chat";
+import type { ChatImportConfirmInput } from "@tedix/api-contract/schemas/chat-import";
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { WorkspaceFileUndo } from "@tedix/api-contract/schemas/workspace-file-action";
 import type {
@@ -237,6 +238,11 @@ export interface WorkspaceRpc
 	hasConversation(
 		scope: WorkspaceScope,
 		conversationId: string,
+	): Promise<boolean>;
+	importExternalConversation(
+		scope: WorkspaceScope,
+		userId: string,
+		input: ChatImportConfirmInput,
 	): Promise<boolean>;
 	recordPersonChats(
 		owner: PersonChatsOwner,

@@ -134,6 +134,8 @@ Start with the Work Item outcome. Choose the cheapest check that can show
 whether the changed behavior works: read the relevant code and contract,
 use the applicable static checks, or exercise the changed path directly.
 
+- In Vite+ workspaces, import test APIs from `"vite-plus/test"`, not `"vitest"`.
+  `scripts/check-package-exports.ts` enforces this in `lint:repo`.
 - Add a test only when you can name a consequential failure it would catch,
   why existing checks miss it, and why the recurring cost is justified.
   Use the smallest layer that can reproduce the failure. Unit, integration,

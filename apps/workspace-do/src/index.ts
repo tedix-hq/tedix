@@ -8,6 +8,7 @@ import type {
 	SkillCollaborationMoveReport,
 } from "./workspace-output-admin";
 import type { AgentBrowserChatOperation } from "@tedix/api-contract/schemas/agent-browser-chat";
+import type { ChatImportConfirmInput } from "@tedix/api-contract/schemas/chat-import";
 import {
 	copyGadgetExecutionBody,
 	readGadgetExecutionBody,
@@ -882,6 +883,17 @@ export class InternalEntrypoint
 	}
 	hasConversation(scope: WorkspaceScope, conversationId: string) {
 		return stubFor(this.env, scope).hasConversation(scope, conversationId);
+	}
+	importExternalConversation(
+		scope: WorkspaceScope,
+		userId: string,
+		input: ChatImportConfirmInput,
+	) {
+		return stubFor(this.env, scope).importExternalConversation(
+			scope,
+			userId,
+			input,
+		);
 	}
 	conversationRedirect(scope: WorkspaceScope, conversationId: string) {
 		return stubFor(this.env, scope).conversationRedirect(scope, conversationId);

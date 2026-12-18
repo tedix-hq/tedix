@@ -1,6 +1,7 @@
 import { ChatExecutionDetailsProvider } from "@/components/chat-execution-sheet";
 import { ArrowLeft, FolderPlus } from "@phosphor-icons/react";
 import { AGENT_BROWSER_CHAT_ENTRY } from "@tedix/api-contract/schemas/agent-browser-chat";
+import { CHAT_IMPORT_ENTRY } from "@tedix/api-contract/schemas/chat-import";
 import type { HomeConversation } from "@tedix/api-contract/schemas/kernel-conversations";
 import {
 	useInfiniteQuery,
@@ -214,9 +215,12 @@ function ChatConversations() {
 	const activeConversationId = selection
 		? selection.conversationId
 		: routeConversationId;
-	useEffect(() => setSelection(null), [routeConversationId]);
 	useChatWebMcpTools();
 	const [mobileListOpen, setMobileListOpen] = useState(false);
+	useEffect(() => {
+		setSelection(null);
+		setMobileListOpen(false);
+	}, [routeConversationId]);
 	const [desktopListOpen, setDesktopListOpen] = useState(true);
 	const [sideChat, setSideChat] = useState<SideChatSession | null>(null);
 	const [sideOpen, setSideOpen] = useState(false);
@@ -450,6 +454,19 @@ function ChatConversations() {
 						onSelect={selectConversation}
 						extraConversations={listRows}
 						personalWorkspace={personalWorkspace ?? undefined}
+						importAction={
+							personalWorkspace ? (
+								<WorkspaceAppRenderer
+									manifest={{
+										entry: CHAT_IMPORT_ENTRY,
+										capabilities: [],
+										config: {
+											organizationId: personalWorkspace.organizationId,
+										},
+									}}
+								/>
+							) : null
+						}
 					/>
 					{personalWorkspace &&
 					(!showTediChat || tediWorkspaceId !== personalWorkspace.id) ? (

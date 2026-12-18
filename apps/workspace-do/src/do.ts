@@ -43,6 +43,7 @@ import type { MachineService } from "./machine";
 import type { PersonService } from "./person";
 import type { ChatDestinationService } from "./chat";
 import type { TurnRequest, WorkspaceEnv, WorkspaceScope } from "./env";
+import type { ChatImportConfirmInput } from "@tedix/api-contract/schemas/chat-import";
 import type { ModelPort } from "./model";
 import type { BackgroundModelRoute } from "./model-catalog";
 import type { RunnerTurnPort } from "./runner-model";
@@ -204,6 +205,18 @@ export class WorkspaceDO extends WorkspaceDoPersonRpc {
 
 	hasConversation(scope: WorkspaceScope, conversationId: string): boolean {
 		return this.svc.conversations.hasConversation(scope, conversationId);
+	}
+
+	importExternalConversation(
+		scope: WorkspaceScope,
+		userId: string,
+		input: ChatImportConfirmInput,
+	) {
+		return this.svc.conversations.importExternalConversation(
+			scope,
+			userId,
+			input,
+		);
 	}
 
 	listConversationTurnIds(scope: WorkspaceScope, conversationId: string) {

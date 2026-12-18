@@ -15,6 +15,8 @@
 export const OS_AUDIT_NON_EMITTING: Readonly<Record<string, string>> = {
 	"osWorkspaces.blueprints.previewApply":
 		"read-only provisioning plan; creates no resources",
+	"osWorkspaces.conversations.previewImportLink":
+		"read-only external share preview; no conversation is saved until confirmation",
 	"osWorkspaces.inspections.start":
 		"the handler writes os.workspace.inspected itself and fails when it cannot: that row is the inspection",
 	"osWorkspaces.workspaces.previewArchivedCleanup":
