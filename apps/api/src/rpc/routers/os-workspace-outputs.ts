@@ -705,11 +705,7 @@ const outputsRevise = authorOs.outputs.revise.handler(
 			);
 		const base = await requireCurrentOutputRevision(context, output);
 		if (input.expectedRevisionId && input.expectedRevisionId !== base.id)
-			throw revisionConflict(
-				"Output",
-				input.expectedRevision ?? 0,
-				base.revision,
-			);
+			throw revisionConflict("Output", base.revision, base.revision);
 		let content = normalizeOutputBody(input.content);
 		if (content.kind !== output.kind) {
 			throw createError(
@@ -768,7 +764,7 @@ const outputsRevise = authorOs.outputs.revise.handler(
 			);
 			throw revisionConflict(
 				"Output",
-				input.expectedRevision ?? 0,
+				expectedRevision ?? base.revision,
 				latest?.revision ?? null,
 			);
 		}

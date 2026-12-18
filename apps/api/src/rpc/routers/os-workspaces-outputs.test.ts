@@ -751,6 +751,17 @@ describe("outputs", () => {
 		});
 		expect(second.revision).toMatchObject({ revision: 2, note: "added Q4" });
 
+		await expect(
+			c.org1.outputs.revise({
+				outputId: output.id,
+				content: { kind: "presentation", slides: [] },
+				expectedRevisionId: output.currentRevisionId,
+			}),
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			data: { expectedRevision: 2, currentRevision: 2 },
+		});
+
 		// Stale CAS surfaces the typed conflict.
 		await expect(
 			c.org1.outputs.revise({
