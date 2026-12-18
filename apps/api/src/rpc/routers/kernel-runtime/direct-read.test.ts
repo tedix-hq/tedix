@@ -10,15 +10,16 @@ import {
 } from "@tedix/mcp-shared/protocol";
 import { MCP_LIST_MAX_PAGES } from "@tedix/mcp-shared/bounded-list";
 import {
-	callDirectReadMcp,
 	directReadConnectionRequirement,
-	directReadFenceIsStale,
-	listLiveTools,
 	reconcileLiveReadOnlyTools,
+} from "./direct-read-catalog";
+import { callDirectReadMcp, listLiveTools } from "./direct-read-mcp";
+import {
+	directReadFenceIsStale,
+	ownedHomeReadObservation,
 	unwrapDirectReadToolResult,
 	widgetMetadata,
-	ownedHomeReadObservation,
-} from "./direct-read";
+} from "./direct-read-receipt";
 
 it("binds a trusted read observation to the canonical Home request owner", () => {
 	const receipt = {

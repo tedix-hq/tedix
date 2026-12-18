@@ -1,4 +1,3 @@
-import { baseErrorConstructors } from "@tedix/api-contract/errors";
 /**
  * Explicit operator MCP reads.
  *
@@ -8,7 +7,6 @@ import { baseErrorConstructors } from "@tedix/api-contract/errors";
  * connection credentials, and telemetry. We retain only a bounded durable
  * request/receipt in the Home transcript.
  */
-import type { HomeMessage } from "@tedix/api-contract/schemas/kernel-conversations";
 import type {
 	ExecuteHomeReadOnlyToolOutput,
 	HomeReadOnlyApp,
@@ -16,23 +14,9 @@ import type {
 import { homeRuntimeEventId } from "@tedix/api-contract/utils/runtime-events";
 import { getAppsBySlugsWithTools } from "@tedix/db/queries/app-records";
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
-import { getConnectionProviderById } from "@tedix/db/queries/connection-providers";
 import { getKernelRuntimeEventById } from "@tedix/db/queries/kernel-runtime-events";
-import { unwrapCallToolResult } from "@tedix/mcp-shared/tool-result";
-import {
-	READ_OBSERVATION_META_KEY,
-	parseDocsFileObservationReceipt,
-} from "@tedix/mcp-shared/read-observation-receipt";
+import type { BoundedMcpList } from "@tedix/mcp-shared/bounded-list";
 import { auditActor } from "../../audit-helpers";
-import {
-	FirstPartyMcpError,
-	requestFirstPartyMcp,
-} from "../../../lib/first-party-mcp";
-import {
-	type BoundedMcpList,
-	collectBoundedMcpList,
-} from "@tedix/mcp-shared/bounded-list";
-import { resolveConnectionAvailability } from "../../../services/connection-availability";
 import { retainKernelToolResult } from "../../../services/kernel-tool-result-retention";
 import { AUTHZ } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
@@ -42,176 +26,37 @@ import {
 	insertKernelRuntimeEventWithStatus,
 } from "../kernel/kernel-event-writes";
 import {
-	errorMessage,
 	nowIso,
 	offsetIso,
 	resolveOrganizationId,
 } from "../kernel/runtime-shared";
+import {
+	appConnectionState,
+	type DirectReadConnectionRequirement,
+	directReadConnectionRequirement,
+	reconcileLiveReadOnlyTools,
+	resolveDirectReadConnectionState,
+	storedReadOnly,
+	type ToolConnectionState,
+} from "./direct-read-catalog";
+import {
+	callDirectReadMcp,
+	listLiveTools,
+	type McpTool,
+	type McpToolResult,
+} from "./direct-read-mcp";
+import {
+	boundedStructured,
+	boundedText,
+	classifiedDirectReadFailure,
+	directReadFenceIsStale,
+	DirectReadFailure,
+	messageFromDirectReadEvent,
+	ownedHomeReadObservation,
+	unwrapDirectReadToolResult,
+	widgetMetadata,
+} from "./direct-read-receipt";
 import { authed } from "./policy-normalization";
-
-type McpTool = {
-	name?: unknown;
-	annotations?: { readOnlyHint?: unknown };
-};
-
-function storedReadOnly(annotations: unknown): boolean {
-	return Boolean(
-		annotations &&
-		typeof annotations === "object" &&
-		!Array.isArray(annotations) &&
-		(annotations as Record<string, unknown>).readOnlyHint === true,
-	);
-}
-
-type DirectReadConnectionRequirement = {
-	providerId: string;
-	tokenScope: "tenant" | "user" | "either";
-	scopes: string[];
-};
-
-function record(value: unknown): Record<string, unknown> | null {
-	return value && typeof value === "object" && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
-}
-
-/** Mirrors the aggregate MCP host's connection override: a tool must already
- * declare connection auth; the organization app may then replace its provider,
- * scope, and scope labels. */
-export function directReadConnectionRequirement(input: {
-	appMetadata: unknown;
-	toolConfig: unknown;
-}): DirectReadConnectionRequirement | null {
-	const config = record(input.toolConfig);
-	const auth = record(config?.auth);
-	if (auth?.type !== "connection") return null;
-	const metadata = record(input.appMetadata);
-	const mcpConfig = record(metadata?.mcpConfig);
-	const providerId = (
-		typeof mcpConfig?.connectionProviderId === "string"
-			? mcpConfig.connectionProviderId
-			: typeof auth.connectionId === "string"
-				? auth.connectionId
-				: ""
-	).trim();
-	if (!providerId) return null;
-	const rawScope =
-		mcpConfig?.connectionScope ?? auth.credentialScope ?? auth.scope;
-	const tokenScope =
-		rawScope === "user" ? "user" : rawScope === "hybrid" ? "either" : "tenant";
-	const rawScopes =
-		Array.isArray(mcpConfig?.connectionScopes) &&
-		mcpConfig.connectionScopes.length > 0
-			? mcpConfig.connectionScopes
-			: auth.scopes;
-	const scopes = Array.isArray(rawScopes)
-		? rawScopes.filter((value): value is string => typeof value === "string")
-		: [];
-	return { providerId, tokenScope, scopes };
-}
-
-type ToolConnectionState = Pick<
-	HomeReadOnlyApp["tools"][number],
-	"connectionState" | "connectionReason" | "connectProviderId"
->;
-
-export const DIRECT_READ_STALE_FENCE_MS = 120_000;
-
-export function directReadFenceIsStale(
-	createdAt: string,
-	now = Date.now(),
-): boolean {
-	const created = Date.parse(createdAt);
-	return (
-		Number.isFinite(created) && now - created >= DIRECT_READ_STALE_FENCE_MS
-	);
-}
-
-async function resolveDirectReadConnectionState(input: {
-	context: {
-		db: Parameters<typeof resolveConnectionAvailability>[0]["db"];
-		env: CloudflareEnv;
-	};
-	organizationId: string;
-	actingUserId: string | null;
-	requirement: DirectReadConnectionRequirement | null;
-}): Promise<ToolConnectionState> {
-	if (!input.requirement) {
-		return {
-			connectionState: "connected",
-			connectionReason: null,
-			connectProviderId: null,
-		};
-	}
-	const [availability, provider] = await Promise.all([
-		resolveConnectionAvailability({
-			db: input.context.db,
-			env: input.context.env,
-			organizationId: input.organizationId,
-			ownerUserId: input.actingUserId,
-			...input.requirement,
-		}),
-		getConnectionProviderById(input.context.db, input.requirement.providerId),
-	]);
-	return {
-		connectionState: availability.connected
-			? "connected"
-			: availability.cause === "no_token"
-				? "connection_required"
-				: "unavailable",
-		connectionReason: availability.connected ? null : availability.reason,
-		connectProviderId:
-			availability.cause === "no_token"
-				? (provider?.descopeAppId ?? null)
-				: null,
-	};
-}
-
-function appConnectionState(
-	tools: HomeReadOnlyApp["tools"],
-): HomeReadOnlyApp["connectionState"] {
-	if (tools.some((tool) => tool.connectionState === "connected"))
-		return "connected";
-	if (tools.some((tool) => tool.connectionState === "connection_required"))
-		return "connection_required";
-	return "unavailable";
-}
-
-/**
- * Reconcile stored read-only tools against the live catalog.
- *
- * `live.truncated` is load-bearing: a tool missing from a catalog that was cut
- * short by the pagination bound has NOT been shown to be missing or writeable,
- * so it is reported as unverified rather than as a catalog that declines to
- * declare it read-only. The distinction is the difference between an honest
- * "we could not check" and a false accusation against the provider.
- */
-export function reconcileLiveReadOnlyTools(
-	tools: HomeReadOnlyApp["tools"],
-	live: BoundedMcpList<McpTool> | null,
-): HomeReadOnlyApp["tools"] {
-	const liveReadOnlyNames = new Set(
-		(live?.items ?? [])
-			.filter((tool) => tool.annotations?.readOnlyHint === true)
-			.map((tool) => tool.name)
-			.filter((name): name is string => typeof name === "string"),
-	);
-	const reason = !live
-		? "The live MCP tool catalog could not be verified."
-		: live.truncated
-			? "The live MCP tool catalog was too large to verify completely."
-			: "The live MCP catalog does not declare this tool read-only.";
-	return tools.map((tool) =>
-		tool.connectionState !== "connected" || liveReadOnlyNames.has(tool.name)
-			? tool
-			: {
-					...tool,
-					connectionState: "unavailable" as const,
-					connectionReason: reason,
-					connectProviderId: null,
-				},
-	);
-}
 
 export const listReadOnlyToolsRoute = authed.listReadOnlyTools
 	.use(AUTHZ.appsRead)
@@ -303,252 +148,6 @@ export const listReadOnlyToolsRoute = authed.listReadOnlyTools
 				}) as HomeReadOnlyApp[],
 		};
 	});
-
-type McpToolResult = {
-	structuredContent?: unknown;
-	content?: unknown;
-	isError?: unknown;
-	_meta?: unknown;
-};
-
-export function ownedHomeReadObservation(
-	result: McpToolResult,
-	owner: {
-		organizationId: string;
-		conversationId: string;
-		requestEventId: string;
-		idempotencyKey: string;
-		actor: { type: string; id: string };
-		appSlug: string;
-		toolName: string;
-		siteId: unknown;
-		path: unknown;
-	},
-) {
-	const meta = record(result._meta);
-	const receipt = parseDocsFileObservationReceipt(
-		meta?.[READ_OBSERVATION_META_KEY],
-	);
-	return receipt &&
-		owner.appSlug === "tedix-docs" &&
-		owner.toolName === "get_docs_file" &&
-		receipt.resource.siteId === owner.siteId &&
-		receipt.resource.path === owner.path
-		? { owner, receipt }
-		: null;
-}
-
-function mcpHost(mcpUrl: string, appSlug: string): string {
-	return `${appSlug}.${new URL(mcpUrl).hostname}`;
-}
-
-export async function callDirectReadMcp(input: {
-	context: {
-		env: Partial<
-			Pick<CloudflareEnv, "MCP_SERVICE" | "MCP_URL" | "PLATFORM_SERVICE_TOKEN">
-		>;
-	};
-	organizationId: string;
-	appSlug: string;
-	actingUserId: string | undefined;
-	method: string;
-	params: Record<string, unknown>;
-	timeoutMs?: number;
-}): Promise<unknown> {
-	const { MCP_SERVICE, MCP_URL, PLATFORM_SERVICE_TOKEN } = input.context.env;
-	if (!MCP_SERVICE || !MCP_URL) {
-		throw createError(
-			ErrorCodes.SERVICE_UNAVAILABLE,
-			"MCP service is unavailable",
-		);
-	}
-	let result: Record<string, unknown>;
-	try {
-		result = await requestFirstPartyMcp(
-			{
-				url: `${MCP_URL}/mcp`,
-				fetch: (url, init) => MCP_SERVICE.fetch(url, init),
-				clientName: "tedix-home-direct-read",
-				timeoutMs: input.timeoutMs,
-				headers: {
-					"X-Service-Binding": "true",
-					"X-Tedix-Org-Id": input.organizationId,
-					"X-Tedix-Host": mcpHost(MCP_URL, input.appSlug),
-					// The MCP edge still resolves scopes and credentials. This marker is
-					// audit attribution only; it never expands the caller's scope.
-					"X-Tedix-Kernel": "true",
-					// The MCP edge grants this one narrow scope only after this route has
-					// verified the live tool is declared read-only. It is required solely
-					// to resolve the caller's own connected-app credential downstream.
-					"X-Tedix-Tedi-Scopes": "connections.execute",
-					...(input.actingUserId
-						? { "X-Tedix-Acting-User": input.actingUserId }
-						: {}),
-					...(PLATFORM_SERVICE_TOKEN
-						? { Authorization: `Bearer ${PLATFORM_SERVICE_TOKEN}` }
-						: {}),
-				},
-			},
-			input.method,
-			input.params,
-		);
-	} catch (error) {
-		if (!(error instanceof FirstPartyMcpError)) throw error;
-		throw createError(
-			ErrorCodes.BAD_GATEWAY,
-			error.kind === "http"
-				? `MCP ${input.method} failed (${error.status})`
-				: "MCP returned an invalid response",
-		);
-	}
-	return result;
-}
-
-/**
- * Read an app's full live tool catalog under the shared pagination bounds.
- * Tedix's own MCP edge mints a cursor at 200 entries, so a single `tools/list`
- * page is a partial catalog on every aggregate surface.
- */
-export function listLiveTools(input: {
-	context: { env: CloudflareEnv };
-	organizationId: string;
-	appSlug: string;
-	actingUserId: string | undefined;
-}): Promise<BoundedMcpList<McpTool>> {
-	return collectBoundedMcpList<McpTool>(async (cursor) => {
-		const listed = (await callDirectReadMcp({
-			...input,
-			method: "tools/list",
-			params: cursor === undefined ? {} : { cursor },
-		})) as { tools?: McpTool[]; nextCursor?: unknown } | null;
-		return { items: listed?.tools, nextCursor: listed?.nextCursor };
-	});
-}
-
-function boundedText(value: unknown): string {
-	try {
-		const text =
-			typeof value === "string" ? value : JSON.stringify(value ?? null);
-		return text.length > 4_000 ? `${text.slice(0, 3_999)}…` : text;
-	} catch {
-		return "[unserializable tool result]";
-	}
-}
-
-function boundedStructured(value: unknown): unknown | null {
-	if (!value || typeof value !== "object") return null;
-	try {
-		const text = JSON.stringify(value);
-		return text.length <= 12_000 ? JSON.parse(text) : null;
-	} catch {
-		return null;
-	}
-}
-
-export function unwrapDirectReadToolResult(
-	result: McpToolResult,
-	toolName: string,
-): unknown {
-	if (result.isError === true) {
-		throw baseErrorConstructors.BAD_GATEWAY({
-			message: boundedText(result.content ?? result),
-		});
-	}
-	return unwrapCallToolResult(result, toolName);
-}
-
-export function widgetMetadata(
-	result: McpToolResult,
-	input: {
-		appSlug: string;
-		toolName: string;
-		arguments: Record<string, unknown>;
-	},
-) {
-	const meta = result._meta;
-	if (!meta || typeof meta !== "object" || Array.isArray(meta)) return {};
-	const metaRecord = meta as Record<string, unknown>;
-	const ui = record(metaRecord.ui);
-	const resourceUri =
-		typeof ui?.resourceUri === "string"
-			? ui.resourceUri
-			: metaRecord.resourceUri;
-	if (typeof resourceUri !== "string") return {};
-	const normalized = unwrapCallToolResult(result, input.toolName);
-	return {
-		mcpWidget: {
-			resourceUri,
-			toolInput: input.arguments,
-			toolResult:
-				normalized &&
-				typeof normalized === "object" &&
-				!Array.isArray(normalized)
-					? normalized
-					: { result: normalized },
-		},
-	};
-}
-
-type DirectReadErrorKind =
-	| "connection_required"
-	| "connection_unavailable"
-	| "policy"
-	| "timeout"
-	| "upstream";
-
-class DirectReadFailure extends Error {
-	constructor(
-		message: string,
-		readonly kind: DirectReadErrorKind,
-		readonly retryable: boolean,
-		readonly connectProviderId: string | null = null,
-	) {
-		super(message);
-	}
-}
-
-function classifiedDirectReadFailure(error: unknown): DirectReadFailure {
-	if (error instanceof DirectReadFailure) return error;
-	const message = boundedText(errorMessage(error));
-	if (/timeout|timed out|deadline/i.test(message)) {
-		return new DirectReadFailure(message, "timeout", true);
-	}
-	if (/forbidden|not declared read-only|permission|scope/i.test(message)) {
-		return new DirectReadFailure(message, "policy", false);
-	}
-	return new DirectReadFailure(message, "upstream", true);
-}
-
-function messageFromDirectReadEvent(
-	event: {
-		organizationId: string;
-		conversationId: string;
-		runId?: string | null;
-		messageId?: string | null;
-		payload?: unknown;
-		createdAt: string;
-	},
-	role: "user" | "assistant",
-): HomeMessage {
-	const payload = record(event.payload) ?? {};
-	const metadata = record(payload.metadata);
-	const author = record(payload.author);
-	return {
-		id: event.messageId ?? "",
-		organizationId: event.organizationId,
-		conversationId: event.conversationId,
-		...(event.runId ? { runId: event.runId } : {}),
-		role,
-		status: "completed",
-		content: typeof payload.content === "string" ? payload.content : "",
-		createdAt: event.createdAt,
-		startedAt: event.createdAt,
-		completedAt: event.createdAt,
-		...(metadata || author
-			? { metadata: { ...metadata, ...(author ? { author } : {}) } }
-			: {}),
-	};
-}
 
 export const executeReadOnlyToolRoute = authed.executeReadOnlyTool
 	.use(AUTHZ.tedisWrite)

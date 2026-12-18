@@ -99,8 +99,11 @@ export async function readPersonalCalendar(input: {
 				tool.config?.mcpToolName === "list_events",
 		);
 		if (!tool) continue;
-		const { callDirectReadMcp, directReadConnectionRequirement } =
-			await import("../kernel-runtime/direct-read");
+		const [{ directReadConnectionRequirement }, { callDirectReadMcp }] =
+			await Promise.all([
+				import("../kernel-runtime/direct-read-catalog"),
+				import("../kernel-runtime/direct-read-mcp"),
+			]);
 		const requirement = directReadConnectionRequirement({
 			appMetadata: surface.app.metadata,
 			toolConfig: tool.config,

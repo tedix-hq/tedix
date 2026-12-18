@@ -13,9 +13,11 @@ vi.mock("@tedix/db/queries/personal-request-consent", () => ({
 vi.mock("@tedix/db/queries/app-records", () => ({
 	getAppsBySlugsWithTools: mocks.surfaces,
 }));
-vi.mock("../kernel-runtime/direct-read", () => ({
-	callDirectReadMcp: mocks.call,
+vi.mock("../kernel-runtime/direct-read-catalog", () => ({
 	directReadConnectionRequirement: mocks.requirement,
+}));
+vi.mock("../kernel-runtime/direct-read-mcp", () => ({
+	callDirectReadMcp: mocks.call,
 }));
 import { readPersonalCalendar } from "./personal-calendar";
 const now = Date.parse("2026-10-25T12:00:00Z");
