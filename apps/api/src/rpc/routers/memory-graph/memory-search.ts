@@ -24,7 +24,7 @@ import {
 	countActiveFactsUpTo,
 } from "@tedix/db/queries/memory-graph/fact-search";
 import { episodeTraceId } from "../../episode-trace";
-import { getOrCreateDomain } from "@tedix/db/queries/memory-graph/domains";
+import { getDomainByName } from "@tedix/db/queries/memory-graph/domains";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { insertRuntimeEvent } from "../cognitive-runtime/events-policy";
 import { resolveTediRuntimeBackend } from "../cognitive-runtime/runtime-event-normalize";
@@ -141,10 +141,11 @@ const searchProcedure = authed.search
 		let domainId: string | undefined;
 		if (domain) {
 			const d = await measureSearchPhase(timings, "domainMs", () =>
-				getOrCreateDomain(context.db, { organizationId: orgId }, domain),
+				getDomainByName(context.db, { organizationId: orgId }, domain),
 			);
-			domainId = d.id;
+			domainId = d?.id;
 		}
+		const unknownDomain = Boolean(domain && !domainId);
 
 		let results: Array<{
 			factId: string;
@@ -153,8 +154,8 @@ const searchProcedure = authed.search
 		}> = [];
 		let hybridResults: HybridRecallResult[] | undefined;
 		let retrievalBackend = "d1_topic";
-		let recallOutcome = "matched";
-		if (topicKey) {
+		let recallOutcome = unknownDomain ? "empty" : "matched";
+		if (!unknownDomain && topicKey) {
 			const topicFacts = await measureSearchPhase(timings, "topicKeyD1Ms", () =>
 				findCurrentFactsByTopicKey(
 					context.db,
@@ -164,7 +165,7 @@ const searchProcedure = authed.search
 			);
 			results = topicFacts.map((fact) => ({ factId: fact.id, score: 1 }));
 		}
-		if (results.length === 0 && query) {
+		if (!unknownDomain && results.length === 0 && query) {
 			retrievalBackend = "hybrid";
 			try {
 				hybridResults = await measureSearchPhase(timings, "hybridMs", () =>

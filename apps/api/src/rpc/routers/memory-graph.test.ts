@@ -32,6 +32,7 @@ import {
 } from "./memory-graph/review-lifecycle";
 import { link, opine } from "./memory-graph/review-reasoning";
 import { gapsDetect, gapsList, gapsResolve } from "./memory-graph/gaps-health";
+import { search } from "./memory-graph/memory-search";
 import { optimizeBacklog } from "./memory-graph/graph-optimize";
 import { describe, expect, it } from "vite-plus/test";
 import {
@@ -120,6 +121,29 @@ it("only links facts visible to the calling tedi", async () => {
 	).resolves.toMatchObject({
 		edges: [{ sourceFactId: "own-fact", targetFactId: "org-fact" }],
 	});
+});
+
+it("returns no memory search results or new domain rows for an unknown domain", async () => {
+	const sqlite = new DatabaseSync(":memory:");
+	onTestFinished(() => sqlite.close());
+	sqlite.exec(schemaDdl(memoryDomains, memoryFacts));
+	const db = createDbClient(createD1Facade(sqlite));
+	const client = createRouterClient(search, {
+		context: {
+			db,
+			organizationId: "00000000-0000-4000-8000-000000000502",
+			authType: "user",
+			user: { sub: "reader", permissions: ["tedis:read"] },
+			headers: new Headers(),
+			env: { ENVIRONMENT: "test" } as CloudflareEnv,
+			url: new URL("https://api.tedix.test/rpc/memoryGraph"),
+		} as BaseContext,
+	});
+
+	await expect(
+		client({ topicKey: "ops.rule", domain: "unknown" }),
+	).resolves.toMatchObject({ results: [], query: "ops.rule" });
+	expect(await db.select().from(memoryDomains)).toEqual([]);
 });
 
 it("validates list limits for memory gaps and the optimization backlog; readers cannot detect gaps", async () => {
