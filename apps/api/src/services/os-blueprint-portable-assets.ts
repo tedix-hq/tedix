@@ -68,7 +68,7 @@ async function installSteward(
 		if (chosen.problem || !chosen.tedi)
 			throw createError(
 				ErrorCodes.UNPROCESSABLE_CONTENT,
-				`The chosen steward cannot steward this blueprint: ${chosen.problem?.reason}`,
+				`The chosen steward cannot steward this blueprint: ${chosen.problem?.reason ?? "the tedi is no longer available"}`,
 			);
 		return { id: chosen.tedi.id, slug: chosen.tedi.slug, created: false };
 	}
