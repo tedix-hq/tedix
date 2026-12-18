@@ -590,9 +590,12 @@ function NoteRow({
 				<CollapsibleDefaultContent>
 					{note.isPending && <ListSkeleton rows={1} />}
 					{note.isError && (
-						<Text as="p" role="label" tone="error" className="m-0">
-							{errorMessage(note.error, "This note could not be read.")}
-						</Text>
+						<LoadError
+							title="This note could not be read."
+							error={note.error}
+							onRetry={() => void note.refetch()}
+							retrying={note.isFetching}
+						/>
 					)}
 					{note.data && (
 						<Text

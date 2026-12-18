@@ -155,3 +155,29 @@ it("keeps the draft and shows the plain reason when an edit is refused", async (
 	expect(project.textContent).toContain(`Not saved: ${reason}`);
 	expect(project.querySelector("textarea")?.value).toBe("token=sk-123");
 });
+
+it("lets a failed note read be retried without refetching its history", async () => {
+	api.readNote.mockRejectedValueOnce(new Error("Read failed"));
+	api.readNote.mockResolvedValueOnce({
+		name: "deploy-steps",
+		description: "How we ship",
+		content: "Check the release health endpoint.",
+		version: 1,
+		updatedAt: "2026-12-09T10:00:00.000Z",
+	});
+	await mount();
+	await click(buttons("deploy-steps · How we ship")[0]);
+
+	expect(host.textContent).toContain("This note could not be read.");
+	const revisionReads = api.listRevisions.mock.calls.length;
+	await click(buttons("Retry")[0]);
+
+	expect(api.readNote).toHaveBeenCalledTimes(2);
+	expect(api.readNote).toHaveBeenLastCalledWith(
+		{ tediId: TEDI_ID, name: "deploy-steps" },
+		expect.anything(),
+	);
+	expect(api.listRevisions).toHaveBeenCalledTimes(revisionReads);
+	expect(host.textContent).toContain("Check the release health endpoint.");
+	expect(buttons("Retry")).toHaveLength(0);
+});
