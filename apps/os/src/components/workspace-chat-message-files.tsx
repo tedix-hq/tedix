@@ -2,7 +2,6 @@ import type {
 	WorkspaceChatAttachment,
 	WorkspaceChatFileLocation,
 } from "@tedix/api-contract/schemas/workspace-files";
-import { imageRenditionUrl } from "@tedix/api-contract/utils/image-renditions";
 import {
 	useMutation,
 	useQueries,
@@ -12,10 +11,7 @@ import {
 import { useEffect, useEffectEvent, useState } from "react";
 import { CaretLeft, CaretRight, FileText } from "@phosphor-icons/react";
 import type { PendingChatFile as PendingFile } from "@/lib/workspace-chat-state";
-import {
-	ChatImageOpen,
-	ChatImagePreview,
-} from "@/components/chat-image-preview";
+import { ChatImagePreview } from "@/components/chat-image-preview";
 import { Button } from "@/components/kumo/button";
 import { CitedOutput } from "@/components/cited-output";
 import {
@@ -313,11 +309,6 @@ function ChatUpload({
 }) {
 	const client = useQueryClient();
 	const input = { workspaceId, resourceId: file.outputId, chat };
-	const metadata = useQuery({
-		...osQuery.osWorkspaces.resources.getFile.queryOptions({ input }),
-		refetchInterval: 240_000,
-		retry: false,
-	}).data;
 	const saved = useQuery({
 		...osQuery.osWorkspaces.resources.get.queryOptions({
 			input: { workspaceId, resourceId: file.outputId },
@@ -336,18 +327,13 @@ function ChatUpload({
 		save.data?.outputId ?? (saved?.status === "active" ? file.outputId : null);
 	return (
 		<>
-			{metadata && IMAGE_MIME_TYPES.includes(metadata.mimeType) ? (
-				<ChatImageOpen title={file.title} onOpen={onOpen}>
-					<img
-						src={imageRenditionUrl(metadata.url, 640)}
-						srcSet={`${imageRenditionUrl(metadata.url, 640)} 1x, ${imageRenditionUrl(metadata.url, 1280)} 2x`}
-						alt={file.title}
-						className="workspace-chat-image-preview"
-						data-size="message"
-						data-testid="chat-image-preview"
-					/>
-				</ChatImageOpen>
-			) : null}
+			<ChatImagePreview
+				workspaceId={workspaceId}
+				outputId={file.outputId}
+				chat={chat}
+				title={file.title}
+				onOpen={onOpen}
+			/>
 			<div className="flex flex-wrap items-center gap-2">
 				<Button variant="ghost" size="sm" onClick={onOpen}>
 					{file.title}

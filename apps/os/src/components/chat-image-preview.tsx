@@ -1,15 +1,14 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import type { WorkspaceChatFileLocation } from "@tedix/api-contract/schemas/workspace-files";
 import { Button } from "@/components/kumo/button";
 import { imageRenditionUrl } from "@tedix/api-contract/utils/image-renditions";
 import { osQuery } from "@/lib/os-query-options";
 import { IMAGE_MIME_TYPES } from "@/components/workspace-file-preview";
 
 /**
- * A small preview of an uploaded picture attached to a chat message. An
- * uploaded file's document shares its resource's id, so that resource says
- * whether the attachment is a picture. Any other attachment has no such
- * resource and shows nothing; the caller keeps its plain link.
+ * A small preview of an uploaded picture. Workspace uploads have a resource
+ * that identifies pictures; chat-only uploads get their type from the file.
  */
 export function ChatImagePreview({
 	workspaceId,
@@ -17,6 +16,7 @@ export function ChatImagePreview({
 	title,
 	size = "message",
 	onOpen,
+	chat,
 }: {
 	workspaceId: string;
 	outputId: string;
@@ -25,6 +25,7 @@ export function ChatImagePreview({
 	size?: "chip" | "message";
 	/** Tapping the picture opens it larger. */
 	onOpen?: () => void;
+	chat?: WorkspaceChatFileLocation;
 }) {
 	// Read the one resource: a workspace's file list is capped, so a new
 	// upload in a busy workspace may not be on it.
@@ -32,6 +33,7 @@ export function ChatImagePreview({
 		...osQuery.osWorkspaces.resources.get.queryOptions({
 			input: { workspaceId, resourceId: outputId },
 		}),
+		enabled: !chat,
 		retry: false,
 		staleTime: Infinity,
 	}).data?.resource;
@@ -39,19 +41,58 @@ export function ChatImagePreview({
 		resource?.resourceType === "file" ? resource.metadata.mimeType : undefined;
 	const isImage =
 		typeof mimeType === "string" && IMAGE_MIME_TYPES.includes(mimeType);
+	const input = {
+		workspaceId,
+		resourceId: outputId,
+		...(chat ? { chat } : {}),
+	};
 	const file = useQuery({
-		...osQuery.osWorkspaces.resources.getFile.queryOptions({
-			input: { workspaceId, resourceId: outputId },
-		}),
-		enabled: isImage,
-		// The signed link lasts five minutes; renew it before it lapses.
-		refetchInterval: 240_000,
+		...osQuery.osWorkspaces.resources.getFile.queryOptions({ input }),
+		enabled: Boolean(chat) || isImage,
+		...(chat ? { retry: false } : {}),
 	});
-	if (!isImage || !file.data) return null;
+	if (
+		!file.data ||
+		!(chat ? IMAGE_MIME_TYPES.includes(file.data.mimeType) : isImage)
+	)
+		return null;
+	const image = (
+		<ChatPreviewImage
+			key={JSON.stringify(input)}
+			title={title}
+			size={size}
+			fileUrl={file.data.url}
+			refresh={() => void file.refetch({ cancelRefetch: false })}
+		/>
+	);
+	return onOpen ? (
+		<ChatImageOpen title={title} onOpen={onOpen}>
+			{image}
+		</ChatImageOpen>
+	) : (
+		image
+	);
+}
+
+function ChatPreviewImage({
+	title,
+	size,
+	fileUrl,
+	refresh,
+}: {
+	title: string;
+	size: "chip" | "message";
+	fileUrl: string;
+	refresh: () => void;
+}) {
+	// A loaded image doesn't need a new signature, even if another reader
+	// refreshes the shared file query.
+	const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+	const retried = useRef(false);
+	const url = loadedUrl ?? fileUrl;
 	// Preset-width renditions: a 96px chip, a 640px message preview (1280 for
 	// dense screens). The API serves the original when renditions are off.
-	const url = file.data.url;
-	const image = (
+	return (
 		<img
 			alt={title}
 			className="workspace-chat-image-preview"
@@ -63,14 +104,17 @@ export function ChatImagePreview({
 					? undefined
 					: `${imageRenditionUrl(url, 640)} 1x, ${imageRenditionUrl(url, 1280)} 2x`
 			}
+			onLoad={() => {
+				setLoadedUrl(url);
+				retried.current = false;
+			}}
+			onError={() => {
+				if (retried.current) return;
+				retried.current = true;
+				setLoadedUrl(null);
+				if (url === fileUrl) refresh();
+			}}
 		/>
-	);
-	return onOpen ? (
-		<ChatImageOpen title={title} onOpen={onOpen}>
-			{image}
-		</ChatImageOpen>
-	) : (
-		image
 	);
 }
 

@@ -44,6 +44,7 @@ vi.mock("@/lib/use-chat-model-preference", async (original) => ({
 	}),
 }));
 import { WorkspaceChat, type WorkspaceChatProps } from "./workspace-chat";
+import { WorkspaceChatMessageFiles } from "./workspace-chat-message-files";
 import { WorkOfferCard } from "./workspace-chat-linked-work";
 import { modelCatalogQueryOptions } from "@/lib/query-options/tedis";
 import { operationalContextQueryOptions } from "@/lib/query-options/admin";
@@ -343,6 +344,103 @@ describe("WorkspaceChat", () => {
 			)!;
 			await act(async () => sent.click());
 			expect(document.querySelector('[role="dialog"] img')).not.toBeNull();
+		},
+	);
+
+	it.each([true, false])(
+		"keeps the loaded attachment URL past expiry and renews on error (chatOnly: %s)",
+		async (chatOnly) => {
+			vi.useFakeTimers();
+			onTestFinished(() => {
+				vi.useRealTimers();
+			});
+			const resource = { workspaceId: "ws-1", resourceId: "photo" };
+			const chat = { conversationId: "c1", seq: started.seq };
+			const input = chatOnly ? { ...resource, chat } : resource;
+			const { queryKey } = osQuery.osWorkspaces.resources.getFile.queryOptions({
+				input,
+			});
+			const file = {
+				mimeType: "image/png",
+				filename: "photo.png",
+				size: 1,
+				url: "https://example.com/photo.png?sig=first",
+				expiresAt: new Date(Date.now() + 300_000).toISOString(),
+			};
+			const renewed = {
+				...file,
+				url: "https://example.com/photo.png?sig=renewed",
+			};
+			const fetch = vi
+				.spyOn(globalThis, "fetch")
+				.mockImplementation(async () => Response.json({ json: renewed }));
+			onTestFinished(() => fetch.mockRestore());
+			queryClient.setQueryData(queryKey, file);
+			if (!chatOnly) {
+				queryClient.setQueryData<unknown>(
+					osQuery.osWorkspaces.resources.get.queryOptions({ input: resource })
+						.queryKey,
+					{
+						resource: {
+							resourceType: "file",
+							metadata: { mimeType: file.mimeType },
+						},
+					},
+				);
+			}
+			await act(async () => {
+				root.render(
+					<QueryClientProvider client={queryClient}>
+						<WorkspaceChatMessageFiles
+							workspaceId={resource.workspaceId}
+							chat={chat}
+							canSave={false}
+							files={[
+								{
+									outputId: resource.resourceId,
+									title: file.filename,
+									revision: 1,
+									revisionId: "r1",
+									...(chatOnly ? { chatOnly: true } : {}),
+								},
+							]}
+						/>
+					</QueryClientProvider>,
+				);
+			});
+			const image = host.querySelector<HTMLImageElement>("img")!;
+			const { src, srcset } = image;
+			act(() => image.dispatchEvent(new Event("load")));
+			await act(async () => vi.advanceTimersByTimeAsync(301_000));
+			expect(fetch).not.toHaveBeenCalled();
+			expect(image.src).toBe(src);
+			expect(image.srcset).toBe(srcset);
+
+			// A gallery or another file reader can refresh the same query.
+			await act(async () => {
+				queryClient.setQueryData(queryKey, renewed);
+				await vi.advanceTimersByTimeAsync(1);
+			});
+			expect(image.src).toBe(src);
+			expect(image.srcset).toBe(srcset);
+			act(() => image.dispatchEvent(new Event("error")));
+			expect(image.src).toContain("sig=renewed");
+			expect(fetch).not.toHaveBeenCalled();
+
+			// If the loaded URL is still the newest one, an error asks for a new one.
+			fetch.mockResolvedValueOnce(
+				Response.json({
+					json: { ...file, url: "https://example.com/photo.png?sig=recovered" },
+				}),
+			);
+			act(() => image.dispatchEvent(new Event("load")));
+			await act(async () => {
+				image.dispatchEvent(new Event("error"));
+				await vi.advanceTimersByTimeAsync(1);
+			});
+			expect(image.src).toContain("sig=recovered");
+			act(() => image.dispatchEvent(new Event("error")));
+			expect(fetch).toHaveBeenCalledTimes(1);
 		},
 	);
 
