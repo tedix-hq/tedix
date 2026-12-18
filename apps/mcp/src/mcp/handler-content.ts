@@ -214,6 +214,7 @@ export function buildTextContent(
 			endpoint ?? "",
 		);
 	return truncateTextContent(
-		JSON.stringify(result.data, null, compactWorkspaceResult ? undefined : 2),
+		JSON.stringify(result.data, null, compactWorkspaceResult ? undefined : 2) ??
+			"null",
 	);
 }

@@ -6,6 +6,15 @@ import {
 	recordWorkflowReturnedReferences,
 } from "./workflow-returned-references";
 
+it("renders a successful result without data as null text", () => {
+	const ctx = {
+		config: { transport: "code" },
+	} as ToolExecutionContext<ToolConfig>;
+	const result = { data: undefined, status: 200 };
+
+	expect(new ToolHandler().buildTextContent(result, ctx)).toBe("null");
+});
+
 describe("public-egress secret scanning", () => {
 	const context = (mode: "block" | "warn") => {
 		const catalogTransport = vi.fn(async () => ({ results: [] }));
