@@ -52,11 +52,14 @@ export const pauseAttemptProcedure = factoryOs.pauseAttempt.handler(
 					workItemId: workItem.id,
 					state: "running",
 				});
-		if (!target)
+		if (!target) {
+			if (input.attemptId)
+				throw createError(ErrorCodes.NOT_FOUND, "Attempt not found");
 			throw createError(
 				ErrorCodes.CONFLICT,
 				"No running Attempt on this Work Item to pause",
 			);
+		}
 		// The Attempt's own agent may pause it from any of its runner sessions
 		// (the machine's scheduler runs in another process); anyone else must
 		// be allowed to stop the run.

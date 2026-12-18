@@ -109,6 +109,7 @@ vi.mock(
 );
 
 import { heartbeatAttemptProcedure } from "./attempt-heartbeat-settle";
+import { pauseAttemptProcedure } from "./attempt-pause-resume";
 import { startAttemptProcedure } from "./attempt-start";
 import { grantLaneAttemptProcedure } from "./work-item-attempts";
 import { replaceAdmissionSpecificationProcedure } from "./factory-lifecycle";
@@ -196,6 +197,35 @@ beforeEach(() => {
 			detail: "Context-free readiness",
 		})),
 	});
+});
+
+describe("pauseAttempt", () => {
+	it.each([
+		{
+			input: { attemptId },
+			code: "NOT_FOUND",
+			message: "Attempt not found",
+		},
+		{
+			input: {},
+			code: "CONFLICT",
+			message: "No running Attempt on this Work Item to pause",
+		},
+	])(
+		"returns $code when no Attempt matches $input",
+		async ({ input, code, message }) => {
+			const sqlite = createMigratedSqlite();
+			try {
+				const db = createDbClient(createD1Facade(sqlite));
+				await rejectsAsClientError(
+					call(pauseAttemptProcedure, input, { db, env: {} }),
+					{ code, message },
+				);
+			} finally {
+				sqlite.close();
+			}
+		},
+	);
 });
 
 describe("heartbeatAttempt", () => {
