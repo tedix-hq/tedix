@@ -1,4 +1,5 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
+import { rememberWorkQueue } from "@/lib/work-queue-return";
 import { ListLayout, PageShell } from "@/components/kumo/page-shell";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import {
@@ -22,11 +23,7 @@ import {
 import { OS_COPY } from "@/shared/os-copy";
 import { ConfiguredApp } from "./configured-app";
 import { useInstalledApp } from "@/lib/use-work-apps";
-import {
-	inProgressHeadline,
-	useInProgress,
-	WorkInProgress,
-} from "./work-in-progress";
+import { useInProgress, WorkInProgress } from "./work-in-progress";
 import { WorkContinuityPanel } from "./work-continuity-panel";
 import { WorkViewControls } from "./work-view-controls";
 import { useNeedsYouList, WorkNeedsYou } from "./work-needs-you";
@@ -122,6 +119,9 @@ export function WorkPage({
 		tab === "planned" && !search.plan,
 	);
 	useDocumentTitle(tab ? `${TAB_LABELS[tab]} · Work` : "Work");
+	useEffect(() => {
+		if (tab) rememberWorkQueue({ ...search, tab });
+	}, [search, tab]);
 	const counts: Partial<Record<WorkTab, string>> = {
 		...(needsYou.ready && (scoped || needsYou.total > 0)
 			? { "needs-you": `${needsYou.total}${needsYou.more ? "+" : ""}` }
@@ -164,38 +164,34 @@ export function WorkPage({
 			}))}
 		/>
 	);
+	// One toolbar: the tabs, then the scope that every tab shares.
+	const viewControls = (
+		<WorkViewControls search={{ ...search, tab }} navigate={navigate} />
+	);
+	const lead = (
+		<div className="flex min-w-0 flex-wrap items-center gap-2">
+			{segments}
+			{viewControls}
+		</div>
+	);
 	const plannedLead = (
-		<div className="flex min-w-0 flex-wrap items-center gap-2 lg:flex-nowrap">
+		<div className="flex min-w-0 flex-wrap items-center gap-2">
 			{segments}
 			{plannedViewSelect(search, navigate)}
+			{viewControls}
 		</div>
 	);
 	return (
-		<PageShell
-			width="full"
-			className="max-sm:gap-4"
-			title="Work"
-			descriptionClassName="max-sm:hidden"
-			announceDescription
-			description={
-				progress.rows
-					? inProgressHeadline(
-							progress.rows,
-							needsYou.ready ? needsYou.total : null,
-						)
-					: "What needs you, what is moving, and what is planned."
-			}
-		>
-			<WorkViewControls search={{ ...search, tab }} navigate={navigate} />
+		<PageShell width="full" className="max-sm:gap-4" title="Work">
 			{tab === "needs-you" ? (
 				<WorkNeedsYou
 					list={needsYou}
 					search={search}
 					navigate={navigate}
-					toolbarLead={segments}
+					toolbarLead={lead}
 				/>
 			) : tab === "in-progress" ? (
-				<WorkInProgress progress={progress} toolbarLead={segments} />
+				<WorkInProgress progress={progress} toolbarLead={lead} />
 			) : tab === "planned" ? (
 				search.plan === undefined ? (
 					<Suspense fallback={<ListLoading />}>
@@ -236,7 +232,7 @@ export function WorkPage({
 					<WorkItemsView
 						done
 						sharedFilters
-						toolbarLead={segments}
+						toolbarLead={lead}
 						filters={search}
 						onFiltersChange={(filters) => navigate({ tab: "done", ...filters })}
 					/>

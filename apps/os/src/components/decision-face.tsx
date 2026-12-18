@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { DecisionCardView } from "@/components/decision-card-sections";
 import { FeedDeckDisclosure } from "@/components/feed-deck-primitives";
 import { Button } from "@/components/kumo/button";
@@ -36,12 +37,10 @@ export function DecisionFace({ view }: { view: DecisionCardView }) {
 		autoId,
 		autoSeconds,
 		actionLabel,
-		buttonLabel,
 		setAutoStopped,
 		detailsOpen,
 		setDetailsOpen,
 		stakes,
-		actions,
 	} = view;
 	return (
 		<>
@@ -90,6 +89,11 @@ export function DecisionFace({ view }: { view: DecisionCardView }) {
 								<InlineMarkdown text={face.recommendation} />
 							</Text>
 						)}
+					{stakes && (
+						<Text className="fd-stakes">
+							<InlineMarkdown text={stakes} />
+						</Text>
+					)}
 					{faceContent}
 					{!face && (
 						// No summary yet: the original ask, as written, right away.
@@ -98,10 +102,7 @@ export function DecisionFace({ view }: { view: DecisionCardView }) {
 						</div>
 					)}
 					{outcomes.length > 0 && (
-						<FeedDeckDisclosure
-							inline
-							title={decisionText("What each choice does")}
-						>
+						<DecisionOutcomes>
 							<dl
 								className="fd-outcomes"
 								aria-label={decisionText("What happens")}
@@ -127,7 +128,7 @@ export function DecisionFace({ view }: { view: DecisionCardView }) {
 									</div>
 								))}
 							</dl>
-						</FeedDeckDisclosure>
+						</DecisionOutcomes>
 					)}
 					{autoAction && autoId && (
 						<p role="status" className="fd-auto-decide">
@@ -151,11 +152,6 @@ export function DecisionFace({ view }: { view: DecisionCardView }) {
 						onOpenChange={setDetailsOpen}
 					>
 						<div className="grid min-w-0 gap-3 break-words">
-							{stakes && (
-								<Text className="fd-stakes">
-									<InlineMarkdown text={stakes} />
-								</Text>
-							)}
 							{faceState.lastRelatedDecision && (
 								<Text>
 									<strong>{decisionText("Last time:")}</strong>{" "}
@@ -177,28 +173,38 @@ export function DecisionFace({ view }: { view: DecisionCardView }) {
 					</FeedDeckDisclosure>
 				</div>
 			) : (
-				<>
+				<div className="grid gap-3">
 					{faceContent}
 					{content ?? (body ? <DecisionProposalBody body={body} /> : null)}
-					{actions.some((action) => action.description) && (
-						<FeedDeckDisclosure
-							inline
-							title={decisionText("What each choice does")}
-						>
-							<dl className="fd-outcomes">
-								{actions.map((action) =>
-									action.description ? (
-										<div key={action.id}>
-											<dt>{buttonLabel(action)}</dt>
-											<dd>{plainDecisionText(action.description)}</dd>
-										</div>
-									) : null,
-								)}
+					{outcomes.length > 0 && (
+						<DecisionOutcomes>
+							<dl
+								className="fd-outcomes"
+								aria-label={decisionText("What happens")}
+							>
+								{outcomes.map(([label, effect, actionId]) => (
+									<div key={actionId ?? label}>
+										<dt>{label}</dt>
+										<dd>
+											<InlineMarkdown text={effect} />
+										</dd>
+									</div>
+								))}
 							</dl>
-						</FeedDeckDisclosure>
+						</DecisionOutcomes>
 					)}
-				</>
+				</div>
 			)}
 		</>
+	);
+}
+
+/** What each choice does stays on the card, before the buttons that do it. */
+function DecisionOutcomes({ children }: { children: ReactNode }) {
+	return (
+		<div className="fd-outcomes-section grid gap-1.5">
+			<Text role="label">{decisionText("What each choice does")}</Text>
+			{children}
+		</div>
 	);
 }

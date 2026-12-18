@@ -8,7 +8,6 @@ import { useQuery } from "@tanstack/react-query";
 import { WorkInteractionDecisionCard } from "@/components/work-interaction-decision-card";
 import { Link } from "@/components/kumo/link";
 import {
-	CopyableId,
 	DetailFact,
 	DetailFacts,
 	DetailLayout,
@@ -19,7 +18,7 @@ import { workRefreshOptions } from "@/lib/work-refresh";
 import { PageBack } from "@/components/kumo/page";
 import { sentenceCase } from "@/lib/format";
 import { workInteractionDetailQueryOptions } from "@/lib/query-options/work-operations";
-import { workHref } from "@/lib/work-home-search";
+import { openedFromQueue, workQueueReturn } from "@/lib/work-queue-return";
 import { useDocumentTitle } from "@/lib/use-document-title";
 import { usePushConversation } from "@/lib/use-push-conversation";
 import { CopyRequestLink, requestStatus } from "@/components/request-rows";
@@ -29,10 +28,37 @@ import {
 	answerDeliveryLine,
 } from "./work-operations-shared";
 
-const questionsHref = workHref({ tab: "needs-you", type: "questions" });
-
+/**
+ * Back to the Work list the person came from, with its tab and filters. Opened
+ * straight from that list, it steps back in history so the list keeps its
+ * scroll position; opened from a shared link, it goes to Needs you.
+ */
 function RequestBack() {
-	return <PageBack render={<Link href={questionsHref} />}>Questions</PageBack>;
+	const queue = workQueueReturn();
+	return (
+		<PageBack
+			render={
+				<Link
+					href={queue.href}
+					onClick={(event) => {
+						if (
+							event.button !== 0 ||
+							event.metaKey ||
+							event.ctrlKey ||
+							event.shiftKey ||
+							event.altKey ||
+							!openedFromQueue(queue.index)
+						)
+							return;
+						event.preventDefault();
+						window.history.back();
+					}}
+				/>
+			}
+		>
+			{queue.label}
+		</PageBack>
+	);
 }
 
 function RequestSkeleton() {
@@ -84,7 +110,7 @@ export function WorkInteractionPage({ requestId }: { requestId: string }) {
 					notFound || !query.error ? (
 						<WorkEmpty
 							title="Request not found"
-							description="Go back to Questions to open another request."
+							description="Go back to Needs you to open another request."
 						/>
 					) : (
 						<WorkReadFailure
@@ -130,9 +156,6 @@ export function WorkInteractionPage({ requestId }: { requestId: string }) {
 								</Link>
 							</DetailFact>
 						) : null}
-						<DetailFact label="Request ID">
-							<CopyableId value={request.id} label="request ID" />
-						</DetailFact>
 					</DetailFacts>
 				) : query.isPending ? (
 					<Skeleton className="h-36 w-full" />

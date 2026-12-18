@@ -1,4 +1,4 @@
 {
 	"desk": ["queue"],
-	"card": ["heading", "actions", "request"]
+	"card": ["heading", "request", "actions"]
 }

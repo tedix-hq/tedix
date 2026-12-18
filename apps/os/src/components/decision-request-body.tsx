@@ -1,6 +1,5 @@
 import type { DecisionCardView } from "@/components/decision-card-sections";
 import { DecisionFace } from "@/components/decision-face";
-import { DecisionAgentDetails } from "@/components/decision-agent-details";
 import { CardRevisionPanel } from "@/components/card-revision-panel";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import {
@@ -260,7 +259,6 @@ export function DecisionRequestBody({ view }: { view: DecisionCardView }) {
 					{error}
 				</p>
 			) : null}
-			<DecisionAgentDetails view={view} />
 			{!rail && (why || learnedWhy) && (
 				<div data-why-target ref={setWhyTarget} />
 			)}

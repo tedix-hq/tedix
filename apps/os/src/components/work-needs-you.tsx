@@ -505,7 +505,7 @@ export function WorkNeedsYou({
 					>
 						<SelectTrigger
 							aria-label="Show"
-							className="w-full lg:ms-auto lg:w-52"
+							className="w-full lg:ms-auto lg:w-44"
 						>
 							<SelectValue />
 						</SelectTrigger>
@@ -555,7 +555,7 @@ export function WorkNeedsYou({
 								if (value) setSort(value);
 							}}
 						>
-							<SelectTrigger aria-label="Sort" className="w-full lg:w-48">
+							<SelectTrigger aria-label="Sort" className="w-full lg:w-40">
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent>

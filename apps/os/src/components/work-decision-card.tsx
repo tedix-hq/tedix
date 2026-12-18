@@ -1,4 +1,5 @@
 import { WorkLayoutRegion } from "./work-layout";
+import { DecisionAgentDetails } from "@/components/decision-agent-details";
 import { DecisionRailContext } from "@/components/decision-context-rail";
 import type {
 	WorkActorReference,
@@ -617,14 +618,17 @@ export function WorkDecisionCard({
 	const effectOf = (action: DecisionCardAction) =>
 		action.description
 			? plainDecisionText(action.description)
-			: action.intent === "approve" && kind === "question" && answer.trim()
+			: action.intent === "approve" &&
+				  kind === "question" &&
+				  (!face || answer.trim())
 				? decisionText(`Sends your answer to ${askerInText}.`)
 				: action.intent === "approve" && face
 					? plainDecisionText(withoutIfYes(face.body))
 					: undefined;
 	const outcomes: [string, string, string?][] =
-		faceState &&
-		(face || actions.some((action) => action.description)) &&
+		(face ||
+			actions.some((action) => action.description) ||
+			(!faceState && kind === "question")) &&
 		!compact &&
 		!saved
 			? actions.flatMap((action): [string, string, string][] => {
@@ -784,6 +788,10 @@ export function WorkDecisionCard({
 						actions: <DecisionFooter view={view} />,
 					}}
 				/>
+				{/* Technical context: one disclosure, always last on the card. */}
+				<CardContent className="fd-card-details empty:hidden">
+					<DecisionAgentDetails view={view} />
+				</CardContent>
 			</FeedDeckCard>
 		</section>
 	);

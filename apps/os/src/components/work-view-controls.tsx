@@ -62,36 +62,38 @@ export function WorkViewControls({
 		<div
 			aria-label="Work view controls"
 			role="group"
-			className="flex flex-wrap items-center gap-2"
+			className="flex min-w-0 flex-wrap items-center gap-2"
 		>
 			<WorkGroupSelect
 				value={search.group}
 				onChange={(group) => changeScope({ group })}
 			/>
-			<div className="w-full sm:w-52">
+			<div className="min-w-0 flex-1 sm:w-44 sm:flex-none">
 				<TitleSearch value={search.q} onChange={(q) => changeScope({ q })} />
 			</div>
-			<Button
-				variant="outline"
-				onClick={async () => {
-					if (
-						await copyText(
-							new URL(workHref(search), window.location.origin).href,
-						)
-					) {
-						toast.success("View link copied");
-					} else {
-						toast.warning("Copy the view link from the address bar");
-					}
-				}}
-			>
-				Copy view link
-			</Button>
 			<Popover open={open} onOpenChange={setOpen}>
 				<PopoverTrigger render={<Button variant="outline" />}>
-					Saved views
+					Views
 				</PopoverTrigger>
 				<PopoverContent align="start" className="grid w-80 gap-3 p-3">
+					<Button
+						variant="ghost"
+						className="justify-start"
+						onClick={async () => {
+							if (
+								await copyText(
+									new URL(workHref(search), window.location.origin).href,
+								)
+							) {
+								toast.success("View link copied");
+								setOpen(false);
+							} else {
+								toast.warning("Copy the view link from the address bar");
+							}
+						}}
+					>
+						Copy view link
+					</Button>
 					{views.length > 0 ? (
 						<ul className="grid max-h-64 gap-1 overflow-y-auto">
 							{views.map((view) => (

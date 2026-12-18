@@ -211,22 +211,6 @@ function inProgressRows(
 		});
 }
 
-/** "6 agents working · 2 ready to start · 11 tasks in progress · 9 need you" */
-export function inProgressHeadline(
-	rows: readonly InProgressRow[],
-	needsYou: number | null,
-): string {
-	const working = rows.filter((row) => row.group === "working").length;
-	const ready = rows.filter((row) => row.group === "ready").length;
-	const parts = [
-		`${working} ${working === 1 ? "agent" : "agents"} working`,
-		`${ready} ready to start`,
-		`${rows.length} ${rows.length === 1 ? "task" : "tasks"} in progress`,
-	];
-	if (needsYou !== null) parts.push(`${needsYou} need you`);
-	return parts.join(" · ");
-}
-
 export function useInProgress(search: WorkHomeSearch = {}) {
 	const titleContains = workTitleFilter(search.q);
 	const scoped = Boolean(search.group || titleContains || search.project);

@@ -49,7 +49,7 @@ export function WorkGroupSelect({
 				}
 			}}
 		>
-			<SelectTrigger aria-label="Work group" className="w-full sm:w-48">
+			<SelectTrigger aria-label="Work group" className="w-full sm:w-44">
 				<SelectValue />
 			</SelectTrigger>
 			<SelectContent>
