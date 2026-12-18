@@ -1168,15 +1168,6 @@ matching Clef choice. Clef choices are also saved as Work comments before a
 handoff, including the chosen route and the reason. A null choice means there
 is no recorded Clef decision for that Work revision.
 
-Local runners balance eligible tools with fresh capacity readings in proportion
-to their remaining weekly allowance or prepaid credits. Picks in the last
-24 hours count toward each tool's share, including handoffs that have not started
-yet. At least two measured tools are needed; otherwise the configured routing
-order decides. Missing readings stay unknown and do not block dispatch.
-The receipt keeps the capacity readings, shares, counts, task difficulty and
-reason alongside the decision model's recommendation. Picks made concurrently
-can briefly exceed a share; subsequent picks correct the difference.
-
 In a routing policy, each `tools.<executor>.menu` entry can name a
 `difficulty`: `mechanical`, `general` or `hard`. Large, high risk or complex
 tasks use the hard tier; small or routine tasks use mechanical; other tasks
@@ -1189,8 +1180,10 @@ is shown but cannot establish a proportional share. A zero backup credit
 balance does not exhaust an unused subscription allowance. Cost estimates
 are spending history, not a credit balance.
 
-Clef reserves hard-tier menu choices for hard Work. With recorded route or
-model-family results, it samples a route and can choose a route with a lower
+Clef reserves individual menu choices marked `hard` for hard Work. For example,
+marking Bedrock Opus `hard` keeps it out of general Work without excluding other
+Bedrock models. Without allowance pacing, Clef can sample a route from recorded
+route or model-family results and choose a route with a lower
 expected cost per landed Work whose estimated success is within five
 percentage points of that pick. Cost per landed Work is the average cost per
 run, failed runs included, divided by the estimated success, so a cheap route
@@ -1231,6 +1224,14 @@ this order:
 5. A metered route without a reported credit balance that covers the run.
 6. A subscription route that is exhausted, or whose reading is older than
    30 minutes or missing. None of these count as spare allowance.
+
+For general Work, this means Clef uses paced subscriptions first, then verified
+credits on eligible routes. If neither is available, it can still use spendable
+subscription allowance ahead of pace before falling back to a comparable metered
+route. For example, an eligible Azure Sol route can win with the reason
+“no comparable route has spendable subscription allowance or verified credits
+for this run.” Azure is an example of a metered fallback; the policy does not
+give a provider priority just because it is listed first.
 
 An escalation step applies the same order among the routes eligible at that
 step. Configured route order and share limits do not decide these picks.
