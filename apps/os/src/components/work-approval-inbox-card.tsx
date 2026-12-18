@@ -18,6 +18,7 @@ import { Link } from "@/components/kumo/link";
 import { SectionActions } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { MachineApprovalReview } from "@/components/machine-approval-review";
+import { McpApprovalReview } from "@/components/mcp-approval-review";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { EntityAvatar } from "@/shared/entity-avatar";
@@ -105,8 +106,9 @@ export function ApprovalCard({
 					) : null}
 					<div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-kumo-subtle type-tedix-label">
 						<span className="min-w-0 break-words">
-							Asked by {who}
-							{item.where ? ` in ${sanitizeUntrustedText(item.where)}` : ""}
+							{item.mcpReview
+								? item.where && `In ${sanitizeUntrustedText(item.where)}`
+								: `Asked by ${who}${item.where ? ` in ${sanitizeUntrustedText(item.where)}` : ""}`}
 						</span>
 						{item.requestedAt ? (
 							<time
@@ -119,6 +121,7 @@ export function ApprovalCard({
 					</div>
 				</div>
 			</div>
+			{item.mcpReview ? <McpApprovalReview context={item.mcpReview} /> : null}
 			<MachineApprovalReview
 				payload={
 					item.raw && typeof item.raw === "object" && !Array.isArray(item.raw)

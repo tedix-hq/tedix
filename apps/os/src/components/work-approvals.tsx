@@ -43,6 +43,7 @@ import {
 } from "@/components/work-surface-primitives";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
+import { MCP_TOOL_CALL } from "@/lib/mcp-approval-context";
 import { workItemsAwaitingMyApprovalQueryOptions } from "@/lib/query-options/work";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { usePushConversation } from "@/lib/use-push-conversation";
@@ -136,7 +137,10 @@ function NeedsYou({
 	const filterLabel = describeApprovalFilter(inbox.items, filter);
 	const rows = collapseIdenticalItems(filtered);
 	const recommended = filtered.filter(
-		(item) => item.recommendation === "approved" && isOpenDecision(item),
+		(item) =>
+			item.actionType !== MCP_TOOL_CALL &&
+			item.recommendation === "approved" &&
+			isOpenDecision(item),
 	);
 	const [confirmBulk, setConfirmBulk] = useState(false);
 	const handedIn = useQuery(workItemsAwaitingMyApprovalQueryOptions());

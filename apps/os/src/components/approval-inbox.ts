@@ -35,6 +35,12 @@ import {
 	stripRawUuids,
 } from "@/lib/approval-titles";
 import {
+	MCP_TOOL_CALL,
+	type McpApprovalContext,
+	mcpApprovalContext,
+	payloadText,
+} from "@/lib/mcp-approval-context";
+import {
 	clearableExpiredApprovalsQueryOptions,
 	focusedApprovalQueryOptions,
 	pendingApprovalsQueryOptions,
@@ -103,6 +109,7 @@ export type ApprovalListItem = {
 	conversationId: string | null;
 	/** The runtime action type; null for Home holds. */
 	actionType: string | null;
+	mcpReview?: McpApprovalContext;
 	target:
 		| { plane: "home"; runId: string }
 		| { plane: "runtime"; approvalId: string };
@@ -195,19 +202,19 @@ export function homeApprovalItem(approval: ApprovalCardData): ApprovalListItem {
 	};
 }
 
-function payloadText(payload: Record<string, unknown>, key: string) {
-	const value = payload[key];
-	return typeof value === "string" && value.trim() ? value : null;
-}
-
-function runtimeApprovalItem(
+export function runtimeApprovalItem(
 	approval: RuntimeApproval,
 	tediNames: Record<string, string>,
 ): ApprovalListItem {
 	const decision = approvalDecision(approval);
-	const name = tediNames[approval.tediId] ?? null;
 	const payload = approval.payload as Record<string, unknown>;
-	const toolCall = approval.actionType === "mcp.tool_call";
+	const toolCall = approval.actionType === MCP_TOOL_CALL;
+	const mcpReview = toolCall
+		? mcpApprovalContext(payload, tediNames)
+		: undefined;
+	// For MCP calls the queue's tedi can be the approver's anchor.
+	const tediId = toolCall ? mcpReview?.tediId : approval.tediId;
+	const name = tediId ? tediNames[tediId] : undefined;
 	const enrollment =
 		toolCall &&
 		isRecord(payload.target) &&
@@ -228,11 +235,9 @@ function runtimeApprovalItem(
 		key: approval.id,
 		title,
 		kind: enrollment ? "Runner enrollment" : "Action",
-		// An agent's request is filed under the approver's own tedi; naming
-		// that tedi would read as if the person asked themselves.
 		tedi:
-			name && !isRecord(payload.requestingAgent)
-				? { id: approval.tediId, name }
+			tediId && name && !isRecord(payload.requestingAgent)
+				? { id: tediId, name }
 				: null,
 		where: appLabel(payloadText(payload, "appSlug")),
 		requestedAt: approval.createdAt,
@@ -276,6 +281,7 @@ function runtimeApprovalItem(
 		},
 		conversationId: payloadText(payload, "conversationId"),
 		actionType: approval.actionType,
+		mcpReview,
 		target: { plane: "runtime", approvalId: approval.id },
 		resolution: null,
 	};
@@ -337,10 +343,8 @@ export function groupApprovalItems(
 }
 
 /**
- * Identical requests (same action, asked by the same tedi, for the same
- * reason) collapse into one row that is decided together. Old rows and rows
- * from both decision planes are covered, because this runs on what the OS
- * shows rather than on how the request was created.
+ * Collapse recurring display rows. An exact MCP call has its own approval
+ * even if its displayed title and details match another call.
  */
 export function collapseIdenticalItems(
 	items: readonly ApprovalListItem[],
@@ -351,7 +355,11 @@ export function collapseIdenticalItems(
 			item.raw && typeof item.raw === "object" && !Array.isArray(item.raw)
 				? (item.raw as Record<string, unknown>)
 				: null;
-		if (machineApprovalData(raw?.payload) || item.resolution) {
+		if (
+			item.actionType === MCP_TOOL_CALL ||
+			machineApprovalData(raw?.payload) ||
+			item.resolution
+		) {
 			rows.set(`single:${item.key}`, [item]);
 			continue;
 		}
@@ -678,6 +686,8 @@ export function useApprovalInbox({
 		choice: ApprovalChoice,
 	): Promise<ApprovalOutcome | null> {
 		if (row.length === 0) return null;
+		if (row.length > 1 && row.some((item) => item.actionType === MCP_TOOL_CALL))
+			return null;
 		const keys = row.map((item) => item.key);
 		setPendingKeys((current) => [...current, ...keys]);
 		setError(null);

@@ -18,6 +18,7 @@ import { UnreadList } from "@/components/unread-list";
 import { useUnreadTotal } from "@/lib/workspace-unread";
 import { needsYouLabel, useNeedsYou } from "@/lib/use-needs-you";
 import { MachineApprovalReview } from "@/components/machine-approval-review";
+import { McpApprovalReview } from "@/components/mcp-approval-review";
 import {
 	type ApprovalChoice,
 	type ApprovalListItem,
@@ -526,6 +527,18 @@ function ApprovalRow({
 					</Surface>
 				</CollapsibleContent>
 			</Collapsible>
+			{item.mcpReview ? (
+				<div className="grid min-w-0 gap-1 sm:pl-10">
+					<McpApprovalReview context={item.mcpReview} onNavigate={onNavigate} />
+					<Link
+						className="w-fit type-tedix-label"
+						href={`/work?tab=needs-you&type=approvals&approval=${encodeURIComponent(item.key)}`}
+						onClick={onNavigate}
+					>
+						Review full request
+					</Link>
+				</div>
+			) : null}
 			<MachineApprovalReview
 				payload={
 					item.raw && typeof item.raw === "object" && !Array.isArray(item.raw)

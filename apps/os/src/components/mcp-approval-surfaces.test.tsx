@@ -1,0 +1,166 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ApprovalRequest } from "@tedix/api-contract/contracts/tedi-approvals";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, it, vi } from "vite-plus/test";
+import { collapseIdenticalItems, runtimeApprovalItem } from "./approval-inbox";
+import { ApprovalNotifications } from "./approval-notifications";
+import { TooltipProvider } from "./kumo/tooltip";
+import { WorkApprovalsPage } from "./work-approvals";
+
+const decide = vi.hoisted(() => vi.fn(async () => null));
+
+vi.mock("./approval-inbox", async (original) => ({
+	...(await original<typeof import("./approval-inbox")>()),
+	useApprovalInbox: () => ({
+		items,
+		workStartPending: [],
+		expired: [],
+		tediNames: {},
+		count: items.length,
+		isPending: () => false,
+		decide,
+	}),
+}));
+vi.mock("@/lib/use-needs-you", async (original) => ({
+	...(await original<typeof import("@/lib/use-needs-you")>()),
+	useNeedsYou: () => ({ count: 2, ready: true, more: false }),
+}));
+vi.mock("@/lib/workspace-unread", async (original) => ({
+	...(await original<typeof import("@/lib/workspace-unread")>()),
+	useUnreadTotal: () => 0,
+}));
+vi.mock("@/components/kumo/toast", () => ({ toast: { error: vi.fn() } }));
+
+const sourceWork = "9267ea73-c374-4c50-8418-38cf342a4e9f";
+const agent = "ac88b261-21fa-4017-8648-f7659a0c93e8";
+const deletions = [
+	{
+		id: "c48c46b2-7db0-43ec-96ff-db99ca6c99f2",
+		work: "34026472-8f05-492e-8ee9-fbc9cb4ecbb5",
+		comment: "155e05e7-bf17-4c8a-969a-8b60d9f926be",
+	},
+	{
+		id: "68282e1a-df2f-43aa-bb7b-b5da12b87c1f",
+		work: "e19d75b2-a3a1-4bab-b5cc-2bed5b12ac45",
+		comment: "88e303b3-c562-4774-b2ac-bfe4e84b7906",
+	},
+];
+const items = deletions.map(({ id, work, comment }) => {
+	const description = `Delete comment — id: ${work}, commentId: ${comment}`;
+	const row: ApprovalRequest = {
+		id,
+		tediId: "anchor",
+		orgId: "org",
+		actionType: "mcp.tool_call",
+		description,
+		payload: {
+			kind: "mcp_tool_call",
+			appSlug: "work",
+			toolId: "delete_comment",
+			target: { transport: "rpc", endpoint: "workItems/deleteComment" },
+			args: { id: work, commentId: comment },
+			requestingAgent: { principalId: agent },
+			initiatedByUserId: "backing-user",
+			workItemId: sourceWork,
+		},
+		status: "pending",
+		createdAt: "2026-12-15T10:00:00Z",
+		expiresAt: "2026-12-16T10:00:00Z",
+		resolvedAt: null,
+		resolvedBy: null,
+		resolution: null,
+		workflowId: null,
+		review: {
+			intent: "tool_write",
+			state: "requires_decision",
+			decisionMode: "approve_or_reject",
+			outcome: null,
+			safetyDefault: "deny_on_timeout",
+			summary: description,
+			operatorQuestion: "",
+			timeout: {
+				expired: false,
+				terminalStatus: null,
+				defaultDecision: null,
+				reason: "",
+			},
+			evidenceRefs: [],
+			interaction: null,
+		},
+	};
+	return runtimeApprovalItem(row, { anchor: "Approver's tedi" });
+});
+
+it("keeps independently filed MCP approvals separate even for the same inputs", () => {
+	const [item] = items;
+	const another = { ...item!, key: "another-approval" };
+	expect(collapseIdenticalItems([item!, another])).toEqual([[item], [another]]);
+});
+
+it.each([
+	["Approvals page", <WorkApprovalsPage />],
+	["Activity popover", <ApprovalNotifications />],
+] as const)(
+	"%s shows and decides distinct comment deletions separately",
+	async (surface, view) => {
+		decide.mockClear();
+		expect(items[0]?.title).toBe(items[1]?.title);
+		expect(items[0]?.details).toEqual(items[1]?.details);
+		const host = document.body.appendChild(document.createElement("div"));
+		const root = createRoot(host);
+		const client = new QueryClient({
+			defaultOptions: { queries: { enabled: false } },
+		});
+		vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+		try {
+			await act(async () => {
+				root.render(
+					<QueryClientProvider client={client}>
+						<TooltipProvider>{view}</TooltipProvider>
+					</QueryClientProvider>,
+				);
+			});
+			if (surface === "Activity popover") {
+				await act(async () => host.querySelector("button")?.click());
+			}
+			const panel =
+				surface === "Activity popover"
+					? document.querySelector("[data-approvals-popover]")!
+					: host;
+			expect(panel.textContent).not.toMatch(
+				/identical|Approve all|Reject all|backing-user|Approver's tedi/,
+			);
+			for (const [index, request] of deletions.entries()) {
+				const row = Array.from(panel.querySelectorAll("li")).find((entry) =>
+					entry.textContent?.includes(`Comment ${request.comment}`),
+				)!;
+				expect(row.textContent).toContain(`External agent ${agent}`);
+				expect(row.textContent).toContain(`Source Work: ${sourceWork}`);
+				expect(row.textContent).toContain(`Target Work: ${request.work}`);
+				expect(row.textContent).toContain(
+					"Tedix paused this comment deletion for review.",
+				);
+				expect(row.textContent).toContain(
+					"Approval covers only this exact call with the submitted inputs.",
+				);
+				const label = index === 0 ? "Approve" : "Reject";
+				const button = Array.from(row.querySelectorAll("button")).find(
+					(entry) => entry.textContent === label,
+				)!;
+				await act(async () => button.click());
+				expect(decide).toHaveBeenNthCalledWith(
+					index + 1,
+					[items[index]],
+					index === 0 ? "approved" : "rejected",
+				);
+			}
+			expect(decide).toHaveBeenCalledTimes(2);
+		} finally {
+			await act(async () => root.unmount());
+			client.clear();
+			host.remove();
+			vi.unstubAllGlobals();
+		}
+	},
+);
