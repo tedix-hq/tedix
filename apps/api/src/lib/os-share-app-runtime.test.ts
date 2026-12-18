@@ -51,15 +51,14 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { userContext } from "../rpc/test-context";
 import { createOsAppRuntimeRouter } from "../rpc/routers/os-app-runtime";
 import { sharesUpdate } from "../rpc/routers/share-link-writes";
+import { handleGuestAppCall, handleGuestAppOpen } from "./os-share-app-runtime";
 import {
-	handleGuestAppCall,
 	handleGuestAppChanges,
 	handleGuestAppImage,
-	handleGuestAppOpen,
 	handleGuestAppRead,
 	handleGuestAppRevision,
 	handleGuestAppSave,
-} from "./os-share-app-runtime";
+} from "./os-share-app-outputs";
 import {
 	generateOsShareToken,
 	handleOsShareRedemption,

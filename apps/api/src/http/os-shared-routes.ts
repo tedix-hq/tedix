@@ -248,7 +248,7 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 	// authz: public — same share session token; reads only granted, sourceless Outputs.
 	app.post("/os-shared/app/read", async (c) => {
 		const [{ handleGuestAppRead }, { coreQueryDb }] = await Promise.all([
-			import("../lib/os-share-app-runtime"),
+			import("../lib/os-share-app-outputs"),
 			import("@tedix/db/core-store/scope"),
 		]);
 		return handleGuestAppRead(
@@ -260,7 +260,7 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 	// email-verified visitor of a link that lets its people edit.
 	app.post("/os-shared/app/save", async (c) => {
 		const [{ handleGuestAppSave }, { coreQueryDb }] = await Promise.all([
-			import("../lib/os-share-app-runtime"),
+			import("../lib/os-share-app-outputs"),
 			import("@tedix/db/core-store/scope"),
 		]);
 		return handleGuestAppSave(
@@ -271,7 +271,7 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 	// authz: public — same share session token; reads only granted, sourceless Outputs.
 	app.post("/os-shared/app/changes", async (c) => {
 		const [{ handleGuestAppChanges }, { coreQueryDb }] = await Promise.all([
-			import("../lib/os-share-app-runtime"),
+			import("../lib/os-share-app-outputs"),
 			import("@tedix/db/core-store/scope"),
 		]);
 		return handleGuestAppChanges(
@@ -282,7 +282,7 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 	// authz: public — same share session token; reads only granted, sourceless Outputs.
 	app.post("/os-shared/app/revision", async (c) => {
 		const [{ handleGuestAppRevision }, { coreQueryDb }] = await Promise.all([
-			import("../lib/os-share-app-runtime"),
+			import("../lib/os-share-app-outputs"),
 			import("@tedix/db/core-store/scope"),
 		]);
 		return handleGuestAppRevision(
@@ -293,7 +293,7 @@ export function registerOsSharedRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 	// authz: public — same share session token; reads only images stored with a granted, sourceless Output.
 	app.post("/os-shared/app/image", async (c) => {
 		const [{ handleGuestAppImage }, { coreQueryDb }] = await Promise.all([
-			import("../lib/os-share-app-runtime"),
+			import("../lib/os-share-app-outputs"),
 			import("@tedix/db/core-store/scope"),
 		]);
 		return handleGuestAppImage(

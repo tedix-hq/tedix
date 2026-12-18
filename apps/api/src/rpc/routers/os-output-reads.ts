@@ -24,7 +24,7 @@ import { osAudit } from "../os-audit";
 import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
 import { listOsShareSessionPeople } from "@tedix/db/queries/os-share-guests";
 import { listTedixPeople } from "@tedix/db/queries/os-collaborators";
-import { SHARE_SESSION_PRINCIPAL_KIND } from "../../lib/os-share-app-runtime";
+import { SHARE_SESSION_PRINCIPAL_KIND } from "../../lib/os-share-app-scope";
 import { resolveOsWorkspaceViewer } from "../../services/os-workspace-visibility";
 import { queryDb, resolveCreator } from "./workspace-request-context";
 import { requireOutput, requireWorkspace } from "./workspace-guards";

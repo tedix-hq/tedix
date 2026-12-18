@@ -1,6 +1,9 @@
 /** Who may open a Tedix OS share link: link state, roles and the guest boundary. */
 
-import type { OsShareRole } from "@tedix/api-contract/contracts/os-shares";
+import type {
+	OsShareGuestRefusal,
+	OsShareRole,
+} from "@tedix/api-contract/contracts/os-shares";
 import {
 	type OsDerivedAccessEnvelope,
 	OsDerivedAccessEnvelopeSchema,
@@ -255,6 +258,48 @@ export function activeWorkspaceResources(
 		status: "active",
 		limit: 200,
 	});
+}
+
+/**
+ * For the share dialog: why people without an account cannot open this app's
+ * current revision through a link, null when they can, undefined when it has
+ * no revision. An app that does not run its own code renders through Tedix
+ * skills and the builder's connected accounts, so it always needs sign-in.
+ */
+export async function guestAppRefusalForApp(
+	db: DbQueryClient,
+	app: {
+		id: string;
+		organizationId: string;
+		workspaceId: string;
+		currentRevisionId: string | null;
+	},
+	shareLinkIds: readonly string[] = [],
+): Promise<OsShareGuestRefusal | null | undefined> {
+	if (!app.currentRevisionId) return undefined;
+	const revision = await getOsGadgetRevision(db, {
+		organizationId: app.organizationId,
+		revisionId: app.currentRevisionId,
+	});
+	if (!revision || revision.gadgetId !== app.id) return undefined;
+	let manifest;
+	try {
+		manifest = OsGadgetManifestSchema.parse(JSON.parse(revision.manifest));
+	} catch {
+		return { reason: "not_runtime_app" };
+	}
+	if (!isAppRuntimeManifest(manifest)) return { reason: "not_runtime_app" };
+	for (const shareLinkId of shareLinkIds) {
+		if (
+			!(await guestAppRefusal(
+				db,
+				{ ...app, gadgetId: app.id, revisionId: revision.id, shareLinkId },
+				manifest.resourceGrants ?? [],
+			))
+		)
+			return null;
+	}
+	return guestAppRefusal(db, app, manifest.resourceGrants ?? []);
 }
 
 /**

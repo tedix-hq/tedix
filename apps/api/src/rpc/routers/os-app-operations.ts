@@ -36,11 +36,9 @@ import {
 	loadAppRuntimeDraft,
 	runAppRuntimeCall,
 } from "../../services/os-app-runtime-code";
-import {
-	readGuestAppSlot,
-	resolveGuestAppCapabilityScope,
-	SHARE_SESSION_PRINCIPAL_KIND,
-} from "../../lib/os-share-app-runtime";
+import { resolveGuestAppCapabilityScope } from "../../lib/os-share-app-capability";
+import { readGuestAppSlot } from "../../lib/os-share-app-outputs";
+import { SHARE_SESSION_PRINCIPAL_KIND } from "../../lib/os-share-app-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { hasRequiredScope } from "../orpc-authorization";
 import { queryDb } from "./workspace-request-context";

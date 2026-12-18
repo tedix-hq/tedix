@@ -12,6 +12,7 @@ import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import type { OsShareLinkRow } from "@tedix/db/schema/os-shares";
 import { shareAccessChange } from "../../lib/os-share-access-preview";
 import {
+	guestAppRefusalForApp,
 	isActive,
 	linkWorkspaceId,
 	stoppedByPrivateWorkspace,
@@ -101,8 +102,6 @@ export const sharesList = readOs.shares.list.handler(
 			!resource.workspaceId
 		)
 			return { items };
-		const { guestAppRefusalForApp } =
-			await import("../../lib/os-share-app-runtime");
 		const now = new Date().toISOString();
 		const primaryLink = rows.find(
 			(row) =>
