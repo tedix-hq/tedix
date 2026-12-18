@@ -198,12 +198,12 @@ export function assignRuleKeys(
 	return { rules: out as RuleCandidate[], revoked };
 }
 
-/** Newest first, at most REVOKED_HISTORY, each revocation once. */
+/** Newest first, undated last, at most REVOKED_HISTORY, each revocation once. */
 export function mergeRevoked(...lists: RevokedRule[][]): RevokedRule[] {
 	const seen = new Set<string>();
 	return lists
 		.flat()
-		.sort((a, b) => b.revokedAt.localeCompare(a.revokedAt))
+		.sort((a, b) => text(b.revokedAt).localeCompare(text(a.revokedAt)))
 		.filter((entry) => {
 			const id = `${entry.key}\u0000${entry.rule}`;
 			if (seen.has(id)) return false;

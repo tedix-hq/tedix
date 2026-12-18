@@ -1,6 +1,26 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { RuleCandidate } from "./lesson-map";
 import { lastingRules } from "./lesson-reduce";
+import { mergeRevoked, revokedRulesOf } from "./lesson-rules";
+
+it("keeps stored revocations without a timestamp after dated revocations", () => {
+	const undated = { key: "git.commit", rule: "Commit each fix separately" };
+	const dated = {
+		key: "git.stage",
+		rule: "Stage each fix separately",
+		revokedAt: "2026-10-01T00:00:00.000Z",
+	};
+	const malformed = {
+		key: "git.branch",
+		rule: "Use one branch per fix",
+		revokedAt: 10,
+	};
+	const history = revokedRulesOf({
+		learningFeed: { revokedRules: [undated, malformed, dated] },
+	});
+
+	expect(mergeRevoked(history)).toEqual([dated, undated, malformed]);
+});
 
 function candidate(over: Partial<RuleCandidate>): RuleCandidate {
 	return {
