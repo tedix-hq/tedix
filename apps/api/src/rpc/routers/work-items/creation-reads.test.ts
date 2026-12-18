@@ -152,6 +152,7 @@ it("reads live holders only for the page's Work Items, so a row outside the newe
 		},
 	);
 	const oldest = liveAttempts[249]!;
+	const review = liveAttempts[248]!;
 	const row = {
 		id: oldest.workItemId,
 		orgId,
@@ -189,6 +190,30 @@ it("reads live holders only for the page's Work Items, so a row outside the newe
 			agentSession: "session-249",
 			executorId: "gardener-249",
 		},
+	});
+
+	mocks.listPage.mockResolvedValue({
+		data: [{ ...row, projectId: null, reviewWorkItemId: review.workItemId }],
+		total: 250,
+	});
+	mocks.listLatest.mockResolvedValue(new Map());
+	const list = await listProcedure["~orpc"].handler!({
+		input: { limit: 50, offset: 0 },
+		context: { organizationId: orgId, env: {} } as BaseContext,
+		path: ["workItems", "list"],
+		procedure: listProcedure,
+		signal: undefined,
+		lastEventId: undefined,
+	});
+
+	expect(list.data[0]).toMatchObject({
+		id: oldest.workItemId,
+		activeAttempt: { attemptId: oldest.attemptId },
+		reviewExecutorId: review.executorId,
+	});
+	expect(mocks.listHolders).toHaveBeenLastCalledWith(undefined, {
+		orgId,
+		workItemIds: [oldest.workItemId, review.workItemId],
 	});
 });
 

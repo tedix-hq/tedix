@@ -116,11 +116,17 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 	// with no live Attempt gets an explicit null so "nobody holds this" is
 	// distinguishable from "this server does not report holders".
 	const workItemIds = data.map((item) => item.id);
+	const reviewWorkItemIds = data.flatMap((item) =>
+		item.reviewWorkItemId ? [item.reviewWorkItemId] : [],
+	);
 	const includeRelationships =
 		input?.includeRelationships && workItemIds.length > 0;
 	const [holders, latest, epicRows, blockerRows, runCosts, projectNames] =
 		await Promise.all([
-			listLiveWorkAttemptHolders(context.db, { orgId }),
+			listLiveWorkAttemptHolders(context.db, {
+				orgId,
+				workItemIds: [...workItemIds, ...reviewWorkItemIds],
+			}),
 			listLatestWorkAttemptSummaries(context.db, {
 				orgId,
 				workItemIds,
