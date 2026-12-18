@@ -7,7 +7,10 @@ import {
 	auditDeliveryOutbox,
 	auditEvents,
 } from "@tedix/db/schema/audit-events";
-import worker, { InternalEntrypoint } from "../src/index";
+import worker, {
+	InternalEntrypoint,
+	type WorkspaceOutputReadEntrypoint,
+} from "../src/index";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import {
@@ -17,6 +20,7 @@ import {
 	runDurableObjectAlarm,
 	runInDurableObject,
 } from "cloudflare:test";
+import { exports as workerExports } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import {
 	beforeEach,
@@ -251,6 +255,15 @@ test("public health reports the Ship SHA under both release receipt keys", async
 		expect(response.status).toBe(200);
 		expect(await response.json()).toMatchObject({ deployedSha: sha, sha });
 	}
+});
+
+test("the named internal binding exposes inherited organization RPC methods", async () => {
+	const { InternalEntrypoint: internal } = workerExports as unknown as {
+		InternalEntrypoint: Pick<InternalEntrypoint, "organizationLogGet">;
+	};
+	await expect(
+		internal.organizationLogGet(crypto.randomUUID(), "missing-record"),
+	).resolves.toEqual({ status: "live", value: null });
 });
 
 test("moves skill collaboration receipts once and fences revoked replay after eviction", async () => {
@@ -7802,6 +7815,19 @@ test("first creation requires a directory row, initializes the store and survive
 	await ws.outputQuery(fresh, create);
 	await evictDurableObject(ws);
 	expect((await readOutput(ws, fresh, outputId))?.id).toBe(outputId);
+	const { WorkspaceOutputReadEntrypoint: outputReader } =
+		workerExports as unknown as {
+			WorkspaceOutputReadEntrypoint: Service<WorkspaceOutputReadEntrypoint>;
+		};
+	const current = await outputReader.readCurrentOutput(fresh, outputId);
+	expect(current).toMatchObject({
+		output: { id: outputId },
+		revision: { id: revisionId },
+	});
+	expect(JSON.parse(current?.revision.content ?? "null")).toMatchObject({
+		kind: "document",
+		blocks: [],
+	});
 	await ws.refreshOutputProjection(fresh, outputId);
 	expect(
 		await getWorkspaceOutputIndexCurrent(createDbQueryClient(testEnv.DB), {

@@ -15,7 +15,9 @@ export default defineConfig({
 		cloudflareTest({
 			main: path.resolve(import.meta.dirname, "test/worker.ts"),
 			additionalExports: {
+				InternalEntrypoint: "WorkerEntrypoint",
 				TurnFacet: "DurableObject",
+				WorkspaceOutputReadEntrypoint: "WorkerEntrypoint",
 			},
 			miniflare: {
 				compatibilityDate: "2026-05-14",
