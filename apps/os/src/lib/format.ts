@@ -45,19 +45,37 @@ export function useOsFormattingPreferences() {
 	);
 }
 
-export function setOsFormattingPreferences(preferences: {
+export function setOsFormattingPreferences({
+	locale,
+	timezone,
+}: {
 	locale: string | null;
 	timezone: string | null;
 }): void {
+	if (locale !== null) {
+		try {
+			Intl.getCanonicalLocales(locale);
+		} catch {
+			locale = null;
+		}
+	}
+	if (timezone !== null) {
+		try {
+			new Intl.DateTimeFormat("en-US", { timeZone: timezone });
+		} catch {
+			timezone = null;
+		}
+	}
+
 	if (
-		formattingPreferences.locale === preferences.locale &&
-		formattingPreferences.timezone === preferences.timezone
+		formattingPreferences.locale === locale &&
+		formattingPreferences.timezone === timezone
 	)
 		return;
-	formattingPreferences = { ...preferences };
-	resolvedLocale = preferences.locale ?? "en-US";
-	preferredLocale = preferences.locale ?? undefined;
-	resolvedTimeZone = preferences.timezone ?? undefined;
+	formattingPreferences = { locale, timezone };
+	resolvedLocale = locale ?? "en-US";
+	preferredLocale = locale ?? undefined;
+	resolvedTimeZone = timezone ?? undefined;
 	setOsLocale(resolvedLocale);
 	formattingListeners.forEach((listener) => listener());
 }

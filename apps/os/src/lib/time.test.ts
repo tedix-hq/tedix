@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { setOsFormattingPreferences } from "@/lib/format";
+import { formatNumber, setOsFormattingPreferences } from "@/lib/format";
 import {
 	dayHeading,
 	relativeTime,
@@ -13,6 +13,14 @@ const hour = 60 * minute;
 const day = 24 * hour;
 
 afterEach(() => setOsFormattingPreferences({ locale: null, timezone: null }));
+
+it("uses default number and date formatting when saved preferences are invalid", () => {
+	const localNow = new Date(2026, 7, 6, 1);
+	setOsFormattingPreferences({ locale: "de-DE", timezone: "UTC" });
+	setOsFormattingPreferences({ locale: "en_US", timezone: "Bad/Zone" });
+	expect(formatNumber(1234)).toBe("1,234");
+	expect(startOfToday(localNow)).toBe(new Date(2026, 7, 6).toISOString());
+});
 
 it.each([
 	[59.4 * minute, "59m ago", "in 59m"],
