@@ -80,6 +80,32 @@ describe("private CMS media backup", () => {
 		);
 	});
 
+	it("rejects a stalled list request when its deadline expires", async () => {
+		const timeout = AbortSignal.timeout.bind(AbortSignal);
+		const deadline = vi
+			.spyOn(AbortSignal, "timeout")
+			.mockImplementation(() => timeout(10));
+		vi.stubGlobal(
+			"fetch",
+			vi.fn((_url: URL, { signal }: { signal: AbortSignal }) => {
+				expect(signal).toBeInstanceOf(AbortSignal);
+				return new Promise<Response>((_resolve, reject) => {
+					signal.addEventListener("abort", () => reject(signal.reason), {
+						once: true,
+					});
+				});
+			}),
+		);
+		try {
+			await expect(
+				listMediaPage({ accountId: "a", token: "t", slug: "site" }),
+			).rejects.toMatchObject({ name: "TimeoutError" });
+			expect(deadline).toHaveBeenCalledWith(25_000);
+		} finally {
+			deadline.mockRestore();
+		}
+	});
+
 	it("streams a media object larger than 1 MB and verifies all HTTP metadata", async () => {
 		const bytes = new Uint8Array(2 * 1024 * 1024 + 17);
 		for (let index = 0; index < bytes.length; index++)

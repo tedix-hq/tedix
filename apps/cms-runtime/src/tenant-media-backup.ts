@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import { r2RestHeaders } from "./r2-rest";
 
+const R2_REQUEST_TIMEOUT_MS = 25_000;
+const R2_TRANSFER_TIMEOUT_MS = 120_000;
+
 export interface MediaObject {
 	key: string;
 	size: number;
@@ -115,6 +118,7 @@ export async function deleteSourceMediaObject(args: {
 	const response = await fetch(sourceUrl(args.accountId, args.slug, args.key), {
 		method: "DELETE",
 		headers: r2RestHeaders(args.token, args.jurisdiction),
+		signal: AbortSignal.timeout(R2_REQUEST_TIMEOUT_MS),
 	});
 	if (!response.ok && response.status !== 404)
 		throw new Error(
@@ -181,14 +185,16 @@ export async function restoreSourceMediaObject(args: {
 	);
 	const fixedLength = new FixedLengthStream(args.record.size);
 	const abort = new AbortController();
-	const piping = checked.pipeTo(fixedLength.writable, {
-		signal: abort.signal,
-	});
+	const signal = AbortSignal.any([
+		abort.signal,
+		AbortSignal.timeout(R2_TRANSFER_TIMEOUT_MS),
+	]);
+	const piping = checked.pipeTo(fixedLength.writable, { signal });
 	const writing = fetch(sourceUrl(args.accountId, args.slug, args.record.key), {
 		method: "PUT",
 		headers,
 		body: fixedLength.readable,
-		signal: abort.signal,
+		signal,
 	}).then((response) => {
 		if (!response.ok)
 			throw new Error(
@@ -244,6 +250,7 @@ export async function listMediaPage(args: {
 	if (args.cursor) url.searchParams.set("cursor", args.cursor);
 	const response = await fetch(url, {
 		headers: r2RestHeaders(args.token, args.jurisdiction),
+		signal: AbortSignal.timeout(R2_REQUEST_TIMEOUT_MS),
 	});
 	if (!response.ok)
 		throw new Error(`CMS media inventory failed: ${response.status}`);
@@ -327,6 +334,7 @@ export async function copyAndVerifyMediaObject(args: {
 		sourceUrl(args.accountId, args.slug, args.object.key),
 		{
 			headers: r2RestHeaders(args.token, args.jurisdiction),
+			signal: AbortSignal.timeout(R2_TRANSFER_TIMEOUT_MS),
 		},
 	);
 	if (!response.ok || !response.body)
@@ -388,6 +396,7 @@ export async function digestSourceMediaObject(args: {
 }): Promise<{ sha256: string; bytes: number } & MediaHttpMetadata> {
 	const response = await fetch(sourceUrl(args.accountId, args.slug, args.key), {
 		headers: r2RestHeaders(args.token, args.jurisdiction),
+		signal: AbortSignal.timeout(R2_TRANSFER_TIMEOUT_MS),
 	});
 	if (!response.ok || !response.body)
 		throw new Error(`CMS media source reread failed: ${response.status}`);
