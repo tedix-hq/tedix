@@ -14,10 +14,8 @@ import { Hono } from "hono";
 import { ORPCError } from "@orpc/server";
 import { verifyGithubActionsWorkloadToken } from "@tedix/auth/workload-identity";
 import { registerCorsAndLimits } from "../http/cors-and-limits";
-import {
-	observerConfig,
-	observeRepositoryEvent,
-} from "../services/repository-observer";
+import { observeRepositoryEvent } from "../services/repository-observer";
+import { observerConfig } from "../services/repository-observer-config";
 vi.mock("@tedix/auth/workload-identity", () => ({
 	verifyGithubActionsWorkloadToken: vi.fn(),
 }));
@@ -31,8 +29,10 @@ vi.mock("../rpc/routers/kernel/runtime-shared", () => ({
 	) => ({ ...base, organizationId }),
 }));
 vi.mock("../services/repository-observer", () => ({
-	observerConfig: vi.fn(),
 	observeRepositoryEvent: vi.fn(),
+}));
+vi.mock("../services/repository-observer-config", () => ({
+	observerConfig: vi.fn(),
 }));
 import {
 	RepositoryObserverConfigSchema,

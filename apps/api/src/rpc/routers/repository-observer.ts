@@ -10,13 +10,13 @@ import { withAuthorization, AUTHZ } from "../orpc-authorization";
 import { type BaseContext } from "../orpc";
 import { withOrg } from "../org-scope";
 import { auditActor } from "../audit-helpers";
+import { observeRepositoryEvent } from "../../services/repository-observer";
 import {
 	observerConfig,
 	ownedObservation,
-	observeRepositoryEvent,
-	dispatchObserverRepair,
-	escalateObserver,
-} from "../../services/repository-observer";
+} from "../../services/repository-observer-config";
+import { escalateObserver } from "../../services/repository-observer-escalation";
+import { dispatchObserverRepair } from "../../services/repository-observer-repair";
 const authed = implement(repositoryObserverContract)
 	.$context<BaseContext>()
 	.use(withAuth);

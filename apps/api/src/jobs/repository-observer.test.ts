@@ -21,8 +21,10 @@ vi.mock("@tedix/db/queries/repository-observer-claims", () => ({
 		},
 	],
 }));
-vi.mock("../services/repository-observer", () => ({
+vi.mock("../services/repository-observer-config", () => ({
 	observerConfig: deps.config,
+}));
+vi.mock("../services/repository-observer-escalation", () => ({
 	escalateObserver: deps.escalate,
 }));
 import { maintainRepositoryObservers } from "./repository-observer";

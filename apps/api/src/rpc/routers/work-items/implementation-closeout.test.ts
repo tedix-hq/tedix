@@ -33,7 +33,7 @@ vi.mock("./attempt-completion-policy", () => ({
 vi.mock("./recovered-commit-custody", () => ({
 	hasRecoveredCommitCustody: () => true,
 }));
-vi.mock("../../../services/repository-observer", () => ({
+vi.mock("../../../services/repository-observer-config", () => ({
 	observerId: mocks.id,
 }));
 

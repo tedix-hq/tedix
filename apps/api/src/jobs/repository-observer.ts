@@ -5,10 +5,8 @@ import {
 import { settleAgedRepositoryPushObservations } from "@tedix/db/queries/repository-observer-settlement";
 import { createContext } from "../rpc/orpc";
 import { safeErrorMetadata } from "../lib/safe-log-metadata";
-import {
-	observerConfig,
-	escalateObserver,
-} from "../services/repository-observer";
+import { observerConfig } from "../services/repository-observer-config";
+import { escalateObserver } from "../services/repository-observer-escalation";
 
 /** The bounded platform tick exposes missed diagnoses even when the owner turn failed. */
 export async function maintainRepositoryObservers(

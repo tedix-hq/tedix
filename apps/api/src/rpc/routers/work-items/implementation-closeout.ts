@@ -9,6 +9,7 @@ import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
 import { findWorkImplementationPushes } from "@tedix/db/queries/repository-push-observations";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import type { WorkItem } from "@tedix/db/schema/work-items";
+import { observerId } from "../../../services/repository-observer-config";
 import type { BaseContext } from "../../orpc";
 import { verifiedActiveWorkActor } from "../work-items-principal";
 import { ownAttemptCompletionProblem } from "./attempt-completion-policy";
@@ -117,8 +118,6 @@ export async function verifiedImplementationCloseout(
 			observer.data.branch !== "main"
 		)
 			continue;
-		const { observerId } =
-			await import("../../../services/repository-observer");
 		const identity = await observerId(
 			`${item.orgId}:${row.projectId}:${event.data.repository}:${event.data.sha}:push:${event.data.surface}`,
 		);

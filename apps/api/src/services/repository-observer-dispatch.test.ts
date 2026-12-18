@@ -48,10 +48,8 @@ vi.mock("@tedix/db/queries/skill-schedules", () => ({
 vi.mock("./situational-recall", () => ({
 	triggersOf: () => ({ keywords: ["ship_red"] }),
 }));
-import {
-	observeRepositoryEvent,
-	ownedObservation,
-} from "./repository-observer";
+import { observeRepositoryEvent } from "./repository-observer";
+import { ownedObservation } from "./repository-observer-config";
 const context = { db: {}, tediId: "owner-tedi" } as unknown as BaseContext;
 const event = RepositoryEventSchema.parse({
 	projectId: "11111111-1111-4111-8111-111111111111",

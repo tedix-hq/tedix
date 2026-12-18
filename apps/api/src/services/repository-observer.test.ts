@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import {
-	observerId,
-	repairPathsAllowed,
-	observeRepositoryEvent,
-} from "./repository-observer";
+import { observeRepositoryEvent } from "./repository-observer";
+import { observerId } from "./repository-observer-config";
+import { repairPathsAllowed } from "./repository-observer-repair";
 describe("repository observer safety", () => {
 	it("keeps idempotency tenant-bound and stable across deliveries", async () => {
 		expect(await observerId("org-a:repo:sha:surface")).toBe(
