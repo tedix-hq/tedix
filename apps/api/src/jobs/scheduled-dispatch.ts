@@ -242,6 +242,23 @@ const dispatchScheduled = async (
 			);
 		}
 
+		if (cron === "*/2 * * * *") {
+			// Up to a minute of outcome aggregation; later paths need not wait.
+			const snapshots = trackPlatformCronPath(
+				env,
+				event,
+				"routing-outcome-snapshots",
+				async () => {
+					const { coreQueryDb } = await import("@tedix/db/core-store/scope");
+					const { refreshRoutingOutcomeSnapshots } =
+						await import("../rpc/routers/tool-choice-outcomes");
+					return refreshRoutingOutcomeSnapshots(coreQueryDb(env));
+				},
+			);
+			backgroundPaths.push(snapshots);
+			ctx.waitUntil(snapshots);
+		}
+
 		if (cron === "*/15 * * * *") {
 			// No AI: raises one attention item per organization while Work waits and
 			// neither an Attempt admission nor a request-tracker action is recent.

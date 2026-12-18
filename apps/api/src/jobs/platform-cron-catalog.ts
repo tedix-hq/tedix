@@ -81,6 +81,7 @@ export const PLATFORM_CRON_IDS = [
 	"capture-health-heartbeat",
 	"dispatcher-health-alarm",
 	"work-routing",
+	"routing-outcome-snapshots",
 ] as const;
 export type PlatformCronId = (typeof PLATFORM_CRON_IDS)[number];
 
@@ -120,6 +121,7 @@ const everyTwoMinuteIds = [
 	"kernel-request-reconcile",
 	"interaction-review-dispatch",
 	"output-revision-thinning",
+	"routing-outcome-snapshots",
 ] as const;
 const everyTwoMinutes = everyTwoMinuteIds.map((id) => ({
 	id,

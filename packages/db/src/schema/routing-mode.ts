@@ -202,8 +202,8 @@ export interface RoutingOutcomeSummary {
  * The 30-day routing outcome summary for one organization and filter, so a
  * tool choice reads one row instead of aggregating `work_attempt_outcomes`.
  * A choice that finds an Attempt settled after `source_finished_at`, or a
- * stale row, refreshes it in the background; `refreshing_until` lets one
- * refresh run at a time.
+ * stale row, clears `computed_at`; the routing-outcome-snapshots cron path
+ * recomputes such rows, and `refreshing_until` lets one refresh run at a time.
  */
 export const routingOutcomeSnapshots = sqliteTable(
 	"routing_outcome_snapshots",
@@ -217,6 +217,7 @@ export const routingOutcomeSnapshots = sqliteTable(
 		summary: text("summary", { mode: "json" }).$type<RoutingOutcomeSummary[]>(),
 		/** Latest settled Attempt's finish time the summary includes. */
 		sourceFinishedAt: text("source_finished_at"),
+		/** Null until a refresh finishes, and again once a choice requests one. */
 		computedAt: text("computed_at"),
 		refreshingUntil: text("refreshing_until"),
 	},

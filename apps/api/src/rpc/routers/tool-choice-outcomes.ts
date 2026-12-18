@@ -1,23 +1,38 @@
-import type { TaskFeatures } from "@tedix/api-contract/schemas/task-features";
-import type { WorkItemKind } from "@tedix/db/schema/work-items";
+import {
+	TASK_AREAS,
+	TASK_DIFFICULTIES,
+	TASK_SIZES,
+	type TaskFeatures,
+} from "@tedix/api-contract/schemas/task-features";
+import {
+	WORK_ITEM_KIND_VALUES,
+	type WorkItemKind,
+} from "@tedix/db/schema/work-items";
 import type { RoutingOutcomeSummary } from "@tedix/db/schema/routing-mode";
+import type { DbQueryClient } from "@tedix/db/query-client";
 import {
 	claimRoutingOutcomeSnapshotRefresh,
+	listRequestedRoutingOutcomeSnapshots,
+	readLatestRoutingOutcomeFinish,
 	readRoutingOutcomeSnapshot,
+	requestRoutingOutcomeSnapshotRefresh,
 	saveRoutingOutcomeSnapshot,
 } from "@tedix/db/queries/work-items/routing-outcome-snapshots";
 import { summarizeRoutingOutcomes } from "@tedix/db/queries/work-items/routing-outcome-summaries";
+import { z } from "zod";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import type { BaseContext } from "../orpc";
 
 const WINDOW_MS = 30 * 86_400_000;
 /** A summary this old is refreshed even with no newly settled Attempt. */
 const MAX_AGE_MS = 30 * 60_000;
-/** Cloudflare ends background work 30 s after the response. */
-const REFRESH_BUDGET_MS = 20_000;
-const LEASE_MS = 60_000;
-/** The stored summary is returned this long before the caller's deadline. */
-const STORED_MARGIN_MS = 100;
+/** One refresh's Postgres budget; it runs in the cron path, not a request. */
+const REFRESH_BUDGET_MS = 90_000;
+/** Longer than a refresh, so a failed one waits this long before its retry. */
+const LEASE_MS = 5 * 60_000;
+/** A tick starts no further refresh after this, leaving the rest to the next. */
+const TICK_MS = 60_000;
+const TICK_LIMIT = 20;
 
 export type RoutingOutcomeScope = {
 	orgId: string;
@@ -27,94 +42,142 @@ export type RoutingOutcomeScope = {
 	features?: TaskFeatures;
 };
 
+function scopeKeyOf(scope: RoutingOutcomeScope) {
+	return JSON.stringify([
+		scope.workKind ?? null,
+		scope.checks ?? null,
+		scope.viewerUserId ?? null,
+		scope.features
+			? [
+					scope.features.difficulty ?? null,
+					scope.features.area ?? null,
+					scope.features.size ?? null,
+				]
+			: null,
+	]);
+}
+
+const ScopeKeySchema = z.tuple([
+	z.enum(WORK_ITEM_KIND_VALUES).nullable(),
+	z.enum(["only", "exclude"]).nullable(),
+	z.string().nullable(),
+	z
+		.tuple([
+			z.enum(TASK_DIFFICULTIES).nullable(),
+			z.enum(TASK_AREAS).nullable(),
+			z.enum(TASK_SIZES).nullable(),
+		])
+		.nullable(),
+]);
+
+function scopeOf(orgId: string, scopeKey: string): RoutingOutcomeScope | null {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(scopeKey);
+	} catch {
+		return null;
+	}
+	const result = ScopeKeySchema.safeParse(parsed);
+	if (!result.success) return null;
+	const [workKind, checks, viewerUserId, features] = result.data;
+	return {
+		orgId,
+		workKind: workKind ?? undefined,
+		checks: checks ?? undefined,
+		viewerUserId: viewerUserId ?? undefined,
+		features: features
+			? { difficulty: features[0], area: features[1], size: features[2] }
+			: undefined,
+	};
+}
+
 /**
  * The 30-day routing outcome summary from its stored snapshot. Aggregating
- * `work_attempt_outcomes` on each choice hit the Postgres budget 169 times in
- * 2 h. A snapshot older than the latest settled Attempt, or than MAX_AGE_MS,
- * is refreshed with a longer budget; this choice uses the refresh if it ends
- * before `deadlineAt`, else the stored summary. A filter with no snapshot yet
- * waits for its first refresh; null means another request is computing it.
+ * `work_attempt_outcomes` hit the Postgres budget on choices, and later as a
+ * 20 s background refresh, so a choice never aggregates: a snapshot older
+ * than the latest settled Attempt, or than MAX_AGE_MS, is marked for
+ * refreshRoutingOutcomeSnapshots and served as stored. Null until a filter's
+ * first refresh finishes.
  */
 export async function readRoutingOutcomes(
-	context: Pick<BaseContext, "db" | "waitUntil">,
+	context: Pick<BaseContext, "db">,
 	scope: RoutingOutcomeScope,
-	{
-		now,
-		budgetMs,
-		deadlineAt,
-	}: { now: number; budgetMs: number; deadlineAt: number },
+	{ now, budgetMs }: { now: number; budgetMs: number },
 ): Promise<RoutingOutcomeSummary[] | null> {
 	const { db } = context;
-	const key = {
-		orgId: scope.orgId,
-		scopeKey: JSON.stringify([
-			scope.workKind ?? null,
-			scope.checks ?? null,
-			scope.viewerUserId ?? null,
-			scope.features
-				? [
-						scope.features.difficulty ?? null,
-						scope.features.area ?? null,
-						scope.features.size ?? null,
-					]
-				: null,
-		]),
-	};
+	const key = { orgId: scope.orgId, scopeKey: scopeKeyOf(scope) };
 	const { snapshot, latestFinishedAt } = await readRoutingOutcomeSnapshot(db, {
 		...key,
 		budgetMs,
 	});
-	const nowIso = new Date(now).toISOString();
-	const stored = snapshot?.computedAt ? (snapshot.summary ?? []) : null;
-	const age = snapshot?.computedAt
-		? now - Date.parse(snapshot.computedAt)
-		: Infinity;
-	const behind =
-		latestFinishedAt !== null &&
-		(!snapshot?.sourceFinishedAt ||
-			latestFinishedAt > snapshot.sourceFinishedAt);
-	if (stored && !behind && age < MAX_AGE_MS) return stored;
-	if (snapshot?.refreshingUntil && snapshot.refreshingUntil > nowIso)
-		return stored;
-	const claimed = await claimRoutingOutcomeSnapshotRefresh(db, {
-		...key,
-		now: nowIso,
-		leaseUntil: new Date(now + LEASE_MS).toISOString(),
-	});
-	if (!claimed) return stored;
-	const refresh = summarizeRoutingOutcomes(db, {
-		...scope,
-		since: new Date(now - WINDOW_MS).toISOString(),
-		until: nowIso,
-		budgetMs: REFRESH_BUDGET_MS,
-	}).then(async (summary) => {
-		await saveRoutingOutcomeSnapshot(db, {
-			...key,
-			summary,
-			sourceFinishedAt: latestFinishedAt,
-			computedAt: nowIso,
+	const stored = snapshot?.summary ?? null;
+	const fresh =
+		snapshot?.computedAt &&
+		now - Date.parse(snapshot.computedAt) < MAX_AGE_MS &&
+		!(
+			latestFinishedAt !== null &&
+			(!snapshot.sourceFinishedAt ||
+				latestFinishedAt > snapshot.sourceFinishedAt)
+		);
+	if (!fresh && (!snapshot || snapshot.computedAt))
+		await requestRoutingOutcomeSnapshotRefresh(db, key).catch((error) => {
+			console.warn(
+				"routing outcome snapshot refresh request failed",
+				safeExceptionTopology(error),
+			);
 		});
-		return summary;
+	return stored;
+}
+
+/**
+ * Recomputes the summaries choices asked for, one at a time with a long
+ * budget. Runs from the two-minute cron path, so no choice waits on it.
+ */
+export async function refreshRoutingOutcomeSnapshots(
+	db: DbQueryClient,
+	now: () => number = Date.now,
+): Promise<{ refreshed: number; failed: number }> {
+	const started = now();
+	const requested = await listRequestedRoutingOutcomeSnapshots(db, {
+		now: new Date(started).toISOString(),
+		limit: TICK_LIMIT,
 	});
-	// The caller's evidence deadline cuts a first summary's wait and keeps the
-	// read running, so it is stored instead of cancelled at the short budget.
-	if (!stored) return refresh;
-	context.waitUntil?.(
-		refresh.catch((error) => {
+	let refreshed = 0;
+	let failed = 0;
+	for (const key of requested) {
+		const at = now();
+		if (at - started >= TICK_MS) break;
+		const atIso = new Date(at).toISOString();
+		const claimed = await claimRoutingOutcomeSnapshotRefresh(db, {
+			...key,
+			now: atIso,
+			leaseUntil: new Date(at + LEASE_MS).toISOString(),
+		});
+		if (!claimed) continue;
+		const scope = scopeOf(key.orgId, key.scopeKey);
+		try {
+			if (!scope) throw new Error("Unreadable routing outcome scope key");
+			const latestFinishedAt = await readLatestRoutingOutcomeFinish(db, key);
+			const summary = await summarizeRoutingOutcomes(db, {
+				...scope,
+				since: new Date(at - WINDOW_MS).toISOString(),
+				until: atIso,
+				budgetMs: REFRESH_BUDGET_MS,
+			});
+			await saveRoutingOutcomeSnapshot(db, {
+				...key,
+				summary,
+				sourceFinishedAt: latestFinishedAt,
+				computedAt: atIso,
+			});
+			refreshed++;
+		} catch (error) {
+			failed++;
 			console.warn(
 				"routing outcome snapshot refresh failed",
 				safeExceptionTopology(error),
 			);
-		}),
-	);
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	return Promise.race([
-		refresh.catch(() => stored),
-		new Promise<RoutingOutcomeSummary[]>((resolve) => {
-			timer = setTimeout(
-				() => resolve(stored),
-				Math.max(0, deadlineAt - Date.now() - STORED_MARGIN_MS),
-			);
-		}),
-	]).finally(() => clearTimeout(timer));
+		}
+	}
+	return { refreshed, failed };
 }

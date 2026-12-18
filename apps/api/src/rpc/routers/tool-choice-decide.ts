@@ -290,7 +290,6 @@ export async function decideTool(
 			readRoutingOutcomes(context, scope, {
 				now,
 				budgetMs: evidenceBudgetMs(),
-				deadlineAt: evidenceBy,
 			}).catch(evidenceUnavailable("routing outcome summary", [])),
 			[],
 		)) ?? [];
@@ -306,7 +305,7 @@ export async function decideTool(
 					readRoutingOutcomes(
 						context,
 						{ ...scope, features },
-						{ now, budgetMs: evidenceBudgetMs(), deadlineAt: evidenceBy },
+						{ now, budgetMs: evidenceBudgetMs() },
 					).catch(evidenceUnavailable("matched routing outcomes", undefined)),
 					undefined,
 				)) ?? undefined)

@@ -1,4 +1,4 @@
-import { and, eq, isNull, lt, max, or, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, lt, max, or, sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { withinStatementBudget } from "../../core-store/statement-budget";
 import type { DbQueryClient } from "../../query-client";
@@ -16,8 +16,7 @@ export async function readRoutingOutcomeSnapshot(
 	params: SnapshotKey & { budgetMs?: number },
 ) {
 	const snapshots = coreTable(db, d1RoutingOutcomeSnapshots);
-	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
-	const [rows, latest] = await Promise.all([
+	const [rows, latestFinishedAt] = await Promise.all([
 		withinStatementBudget(
 			db,
 			db
@@ -37,19 +36,75 @@ export async function readRoutingOutcomeSnapshot(
 				.limit(1),
 			params.budgetMs,
 		),
-		withinStatementBudget(
-			db,
-			db
-				.select({ finishedAt: max(outcomes.finishedAt).as("latest_finished") })
-				.from(outcomes)
-				.where(eq(outcomes.orgId, params.orgId)),
-			params.budgetMs,
-		),
+		readLatestRoutingOutcomeFinish(db, params),
 	]);
-	return {
-		snapshot: rows[0] ?? null,
-		latestFinishedAt: latest[0]?.finishedAt ?? null,
-	};
+	return { snapshot: rows[0] ?? null, latestFinishedAt };
+}
+
+/** The latest settled Attempt's finish time in the organization (indexed). */
+export async function readLatestRoutingOutcomeFinish(
+	db: DbQueryClient,
+	params: { orgId: string; budgetMs?: number },
+): Promise<string | null> {
+	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
+	const [latest] = await withinStatementBudget(
+		db,
+		db
+			.select({ finishedAt: max(outcomes.finishedAt).as("latest_finished") })
+			.from(outcomes)
+			.where(eq(outcomes.orgId, params.orgId)),
+		params.budgetMs,
+	);
+	return latest?.finishedAt ?? null;
+}
+
+/**
+ * Asks the refresh job to recompute a filter's summary by clearing its
+ * `computed_at`; the stored summary stays readable meanwhile. A filter
+ * with no row gets an empty one.
+ */
+export async function requestRoutingOutcomeSnapshotRefresh(
+	db: DbQueryClient,
+	params: SnapshotKey,
+): Promise<void> {
+	const snapshots = coreTable(db, d1RoutingOutcomeSnapshots);
+	await db
+		.insert(snapshots)
+		.values({ organizationId: params.orgId, scopeKey: params.scopeKey })
+		.onConflictDoUpdate({
+			target: [snapshots.organizationId, snapshots.scopeKey],
+			set: { computedAt: null },
+			setWhere: isNotNull(snapshots.computedAt),
+		});
+}
+
+/** Filters whose refresh was requested and whose lease is free, least recently tried first. */
+export async function listRequestedRoutingOutcomeSnapshots(
+	db: DbQueryClient,
+	params: { now: string; limit: number },
+): Promise<SnapshotKey[]> {
+	const snapshots = coreTable(db, d1RoutingOutcomeSnapshots);
+	return db
+		.select({
+			orgId: snapshots.organizationId,
+			scopeKey: snapshots.scopeKey,
+		})
+		.from(snapshots)
+		.where(
+			and(
+				isNull(snapshots.computedAt),
+				or(
+					isNull(snapshots.refreshingUntil),
+					lt(snapshots.refreshingUntil, params.now),
+				),
+			),
+		)
+		.orderBy(
+			sql`coalesce(${snapshots.refreshingUntil}, '')`,
+			snapshots.organizationId,
+			snapshots.scopeKey,
+		)
+		.limit(params.limit);
 }
 
 /** Takes the refresh lease unless another refresh holds it; false when held. */

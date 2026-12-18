@@ -59,10 +59,7 @@ import {
 } from "@tedix/db/schema/work-items";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { organizations } from "@tedix/db/schema/organizations";
-import {
-	routingDecisions,
-	routingOutcomeSnapshots,
-} from "@tedix/db/schema/routing-mode";
+import { routingDecisions } from "@tedix/db/schema/routing-mode";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -71,6 +68,7 @@ import type { BaseContext } from "../orpc";
 import { executeJevJudgment } from "../../services/jev-judgment";
 import { extractWorkTaskFeatures } from "../../services/work-task-features";
 import { summarizeRoutingOutcomes } from "@tedix/db/queries/work-items/routing-outcome-summaries";
+import { refreshRoutingOutcomeSnapshots } from "./tool-choice-outcomes";
 import { readOrganizationProviders } from "../../services/lane-telemetry";
 import { JevOffMenuError } from "@tedix/workers-ai/jev";
 import {
@@ -148,6 +146,16 @@ function routingSetup() {
 	});
 	sqlite.exec("PRAGMA foreign_keys=OFF");
 	return { env, sqlite, context: apiKeyContext(env, ["mcp:messaging.read"]) };
+}
+
+/** A choice only reads stored summaries; the cron path computes the ones it asked for. */
+async function chooseRefreshed<T>(
+	context: BaseContext,
+	choose: () => Promise<T>,
+) {
+	await choose();
+	await refreshRoutingOutcomeSnapshots(context.db);
+	return choose();
 }
 
 type RoutingTool = Parameters<
@@ -590,6 +598,7 @@ it("asks Clef only on a cold start and records the decision and its evidence", a
 	await context.db
 		.insert(workAttemptOutcomes)
 		.values(outcome("cheap", "codex/example", "low", "succeeded"));
+	await refreshRoutingOutcomeSnapshots(context.db);
 	const measured = await choose();
 	expect(judge).toHaveBeenCalledTimes(2);
 	expect(measured).toMatchObject({
@@ -876,13 +885,8 @@ it.each([
 		const stalled = await choose();
 		expect(Date.now() - started).toBeLessThan(3_000);
 		// Production: the outcome summary stalled for 10.7 s while billing
-		// refused the judgment. The choice answers without those outcomes, and
-		// a slow provider policy read overlaps them instead of following them.
-		// Without a stored summary the choice waits for the read.
-		await context.db.delete(routingOutcomeSnapshots);
-		vi.mocked(summarizeRoutingOutcomes).mockImplementationOnce(
-			() => new Promise(() => {}),
-		);
+		// refused the judgment. A choice now only reads the stored summary, and
+		// a slow provider policy read overlaps the other reads.
 		const providersRead = vi.mocked(readOrganizationProviders);
 		const { readOrganizationProviders: readProviders } = await vi.importActual<
 			typeof import("../../services/lane-telemetry")
@@ -1019,6 +1023,7 @@ it("seeds a new route from its family and paces its shared subscription", async 
 			},
 		]);
 	}
+	await refreshRoutingOutcomeSnapshots(context.db);
 	// Family successes one and two weeks old weigh a half and a quarter.
 	const mass = 1 + 0.5 + 0.25;
 	const first = await choose(100);
@@ -1368,16 +1373,18 @@ it("prices a Bedrock route with no results of its own at Bedrock rates", async (
 		changeReason: "fixture",
 	});
 	const bedrock = "opencode/amazon-bedrock/us.anthropic.claude-haiku-5-5";
-	const result = await client(context).chooseTool({
-		title: "Fix a typo",
-		workKind: "coding",
-		tools: [
-			threadTool([
-				{ model: bedrock },
-				{ model: "claudeAgent/claude-haiku-5-5" },
-			]),
-		],
-	});
+	const result = await chooseRefreshed(context, () =>
+		client(context).chooseTool({
+			title: "Fix a typo",
+			workKind: "coding",
+			tools: [
+				threadTool([
+					{ model: bedrock },
+					{ model: "claudeAgent/claude-haiku-5-5" },
+				]),
+			],
+		}),
+	);
 	// 1,500 input * $1/M + 200 output * $5/M = $0.0025 per run.
 	expect(
 		result.scoring?.choices.find((choice) => choice.model === bedrock),
@@ -1411,42 +1418,9 @@ it("records the task features on the routing decision and falls back when no res
 	});
 });
 
-it("chooses without outcomes when Postgres cancels the summary at its budget", async () => {
-	// Production: Postgres cancelled the summary (57014) before the deadline
-	// cut, and the rejection failed chooseTool with a 500.
-	const { context } = routingSetup();
-	const cancelled = Object.assign(
-		new Error("canceling statement due to statement timeout"),
-		{ name: "PostgresError", code: "57014" },
-	);
-	vi.mocked(summarizeRoutingOutcomes)
-		.mockClear()
-		.mockRejectedValueOnce(cancelled)
-		.mockRejectedValueOnce(cancelled);
-	vi.mocked(extractWorkTaskFeatures).mockResolvedValueOnce({
-		difficulty: "hard",
-		area: "api",
-		size: "large",
-	});
-	const result = await client(context).chooseTool({
-		title: "Add an example route",
-		workKind: "coding",
-		tools: [
-			threadTool([
-				{ model: "codex/example", options: { reasoningEffort: "low" } },
-			]),
-		],
-	});
-	expect(vi.mocked(summarizeRoutingOutcomes)).toHaveBeenCalledTimes(2);
-	expect(result).toMatchObject({
-		status: "ok",
-		selectedModel: "codex/example",
-	});
-});
-
-it("keeps the stored outcome summary while a slow refresh runs", async () => {
-	// Production: the summary read stopped at its budget on every choice, so
-	// routing ran without outcome history.
+it("refreshes outcome summaries off the choice and keeps the stored one when a refresh fails", async () => {
+	// Production: the 20 s refresh during chooseTool stopped at its Postgres
+	// budget (57014), so routing ran without fresh outcomes.
 	const { context } = routingSetup();
 	await context.db
 		.insert(workAttemptOutcomes)
@@ -1461,15 +1435,33 @@ it("keeps the stored outcome summary while a slow refresh runs", async () => {
 				]),
 			],
 		});
-	vi.mocked(summarizeRoutingOutcomes).mockClear();
-	await choose();
+	const summarize = vi.mocked(summarizeRoutingOutcomes).mockClear();
+	expect((await choose()).scoring?.choices[0]).toMatchObject({ attempts: 0 });
+	expect(summarize).not.toHaveBeenCalled();
+	expect(await refreshRoutingOutcomeSnapshots(context.db)).toEqual({
+		refreshed: 1,
+		failed: 0,
+	});
+	expect((await choose()).scoring?.choices[0]).toMatchObject({ attempts: 1 });
 	await context.db
 		.insert(workAttemptOutcomes)
 		.values(outcome("later", "codex/example", "low", "succeeded"));
-	vi.mocked(summarizeRoutingOutcomes).mockImplementationOnce(
-		() => new Promise(() => {}),
+	expect((await choose()).scoring?.choices[0]).toMatchObject({ attempts: 1 });
+	expect(summarize).toHaveBeenCalledTimes(1);
+	summarize.mockRejectedValueOnce(
+		Object.assign(new Error("canceling statement due to statement timeout"), {
+			name: "PostgresError",
+			code: "57014",
+		}),
 	);
-	const result = await choose();
-	expect(vi.mocked(summarizeRoutingOutcomes)).toHaveBeenCalledTimes(2);
-	expect(result.scoring?.choices[0]).toMatchObject({ attempts: 1 });
+	expect(await refreshRoutingOutcomeSnapshots(context.db)).toEqual({
+		refreshed: 0,
+		failed: 1,
+	});
+	expect((await choose()).scoring?.choices[0]).toMatchObject({ attempts: 1 });
+	// The failed refresh keeps its lease, so the next tick does not retry it at once.
+	expect(await refreshRoutingOutcomeSnapshots(context.db)).toEqual({
+		refreshed: 0,
+		failed: 0,
+	});
 });
