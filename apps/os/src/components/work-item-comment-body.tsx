@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/kumo/button";
+import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
@@ -107,12 +108,14 @@ export function WorkItemCommentBody({
 		<>
 			{children}
 			{editedAt ? (
-				<span
-					className="text-sm text-kumo-subtle"
+				<Text
+					as="span"
+					role="caption"
+					tone="secondary"
 					title={`Edited ${absoluteTime(editedAt)}`}
 				>
 					(edited)
-				</span>
+				</Text>
 			) : null}
 			{error ? <p role="alert">{errorMessage(error)}</p> : null}
 			{own ? (

@@ -39,7 +39,7 @@ function FileContent({ file }: { file: WorkRepositoryReviewResult["head"] }) {
 			</Text>
 		);
 	return (
-		<pre className="m-0 max-h-96 overflow-auto whitespace-pre text-xs">
+		<pre className="m-0 max-h-96 overflow-auto whitespace-pre type-tedix-caption">
 			<code>{file.text}</code>
 		</pre>
 	);
