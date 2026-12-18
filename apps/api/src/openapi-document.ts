@@ -3,6 +3,8 @@ import {
 	type OpenAPIGeneratorGenerateOptions,
 } from "@orpc/openapi";
 import { ZodToJsonSchemaConverter } from "@orpc/zod";
+import { platformDomain } from "@tedix/worker-kit/platform-hosts";
+import { getApiDiscoveryUrls } from "./api-discovery";
 import { isPublicProcedure, PUBLIC_REST_TAG } from "./rpc/openapi-filter";
 
 /**
@@ -23,16 +25,8 @@ const OPENAPI_SPEC_BASE: OpenAPIGeneratorGenerateOptions<
 			"Multi-tenant AI app platform API. Build AI-powered apps by mapping your API endpoints to MCP tools with pre-built widget layouts.",
 		contact: {
 			name: "Tedix Support",
-			url: "https://tedix.dev",
+			url: `https://${platformDomain({ ENVIRONMENT: "production" })}`,
 		},
-	},
-	servers: [
-		{ url: "https://api.tedix.dev/v1", description: "Production" },
-		{ url: "http://localhost:8787/v1", description: "Local Development" },
-	],
-	externalDocs: {
-		description: "Tedix API reference",
-		url: "https://api.tedix.dev/docs",
 	},
 	security: [{ bearerAuth: [] }, { apiKey: [] }],
 	components: {
@@ -62,13 +56,25 @@ const OPENAPI_SPEC_BASE: OpenAPIGeneratorGenerateOptions<
 
 export async function generatePublicOpenApiDocument(
 	router: Parameters<OpenAPIGenerator["generate"]>[0],
+	apiUrl: string,
 ) {
+	const { origin, documentation } = getApiDiscoveryUrls(apiUrl);
+	const serverUrl = `${origin}/v1`;
+	const servers = [{ url: serverUrl, description: "Configured API" }];
+	const localServerUrl = "http://localhost:8787/v1";
+	if (serverUrl !== localServerUrl) {
+		servers.push({ url: localServerUrl, description: "Local Development" });
+	}
 	const generator = new OpenAPIGenerator({
 		converters: [new ZodToJsonSchemaConverter()],
 	});
 	const document = await generator.generate(router, {
 		version: OPENAPI_VERSION,
-		base: OPENAPI_SPEC_BASE,
+		base: {
+			...OPENAPI_SPEC_BASE,
+			servers,
+			externalDocs: { description: "Tedix API reference", url: documentation },
+		},
 		filter: isPublicProcedure,
 	});
 	// The REST tag controls publication and should not appear as a docs group.

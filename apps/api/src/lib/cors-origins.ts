@@ -21,22 +21,17 @@ import {
 	type CorsOriginPolicy,
 	resolveCorsOrigin as resolveOriginAgainstPolicy,
 } from "@tedix/worker-kit/cors";
+import { platformDomain } from "@tedix/worker-kit/platform-hosts";
 
+const cloudDomain = platformDomain({ ENVIRONMENT: "production" });
+const tunnelDomain = platformDomain({ ENVIRONMENT: "development" });
+const firstPartySurfaces = ["api", "mcp", "mcp-ui", "os", "gateway"];
 const FIRST_PARTY_ORIGINS = new Set([
-	// Production (tedix.dev)
-	"https://api.tedix.dev",
-	"https://mcp.tedix.dev",
-	"https://mcp-ui.tedix.dev",
-	"https://os.tedix.dev",
-	"https://gateway.tedix.dev",
-	"https://tedix.dev",
-	// Local (tedix.tech dev tunnel; apex tedix.tech is an external site)
-	"https://api.tedix.tech",
-	"https://mcp.tedix.tech",
-	"https://mcp-ui.tedix.tech",
-	"https://os.tedix.tech",
-	"https://gateway.tedix.tech",
-	"https://landing.tedix.tech",
+	...firstPartySurfaces.map((surface) => `https://${surface}.${cloudDomain}`),
+	`https://${cloudDomain}`,
+	...firstPartySurfaces.map((surface) => `https://${surface}.${tunnelDomain}`),
+	// The tunnel apex is an external site.
+	`https://landing.${tunnelDomain}`,
 	// Local development
 	"http://localhost:3000",
 	"http://localhost:3001",
@@ -142,8 +137,8 @@ function corsOriginPolicy(env: CorsOriginEnv): CorsOriginPolicy {
 		]),
 		httpsSubdomainSuffixes: [
 			...new Set([
-				"tedix.tech",
-				"os.tedix.dev",
+				tunnelDomain,
+				`os.${cloudDomain}`,
 				...installationSubdomainSuffixes(env),
 			]),
 		],

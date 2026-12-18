@@ -4,6 +4,7 @@ import {
 	type JsonValue,
 	JsonValueSchema,
 } from "@tedix/api-contract/schemas/common";
+import { SHARED_TEDI_EMAIL_DOMAIN } from "@tedix/api-contract/schemas/tedi-email";
 import {
 	createTediEmailAddress,
 	TediEmailAddressConflictError,
@@ -42,11 +43,10 @@ const authed = implement(tediEmailContract)
 	.$context<BaseContext>()
 	.use(withAuth);
 
-const SHARED_TEDI_EMAIL_DOMAIN = "tedix.tech";
 const PLUS_TAG_PATTERN = /^[a-z0-9-]{1,32}$/;
 
 /**
- * Primary and plus addresses on the shared `tedix.tech` domain are tenant
+ * Primary and plus addresses on the shared email domain are tenant
  * self-serve: the local part is derived from the tedi's own slug, so a tenant
  * admin cannot claim another tedi's mailbox. Alias and custom-domain rows
  * stay behind platform provisioning authority.

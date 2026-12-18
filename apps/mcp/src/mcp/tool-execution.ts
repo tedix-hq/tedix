@@ -1,4 +1,5 @@
 import { GMAIL_PRIVATE_READ_ENDPOINT } from "@tedix/api-contract/utils/personal-resource-tool-binding";
+import { platformDomain } from "@tedix/worker-kit/platform-hosts";
 import { countToolCall } from "../tool-call-counts";
 import type { OwnerHostSession } from "./owner-host-session";
 import { isDiscoveryShardTool } from "../aggregate-discovery-shards";
@@ -64,9 +65,7 @@ const log = createMcpLogger("mcp.tool_execution");
  */
 
 function getReceiptOrigin(env: ServerContext["env"]): string {
-	return env.ENVIRONMENT === "production"
-		? "https://os.tedix.dev"
-		: "https://os.tedix.tech";
+	return `https://os.${platformDomain(env)}`;
 }
 
 /**

@@ -1,11 +1,4 @@
 {
 	"//": "Existing public-quality debt, as path<TAB>rule. Remove an entry when you fix it; never add one to go green.",
-	"findings": [
-		"apps/api/src/lib/cors-origins.ts\tconfig-hardcoded-product-host",
-		"apps/api/src/lib/ops-alert-egress.ts\tconfig-hardcoded-email",
-		"apps/api/src/openapi-document.ts\tconfig-hardcoded-product-host",
-		"apps/api/src/rpc/routers/tedi-email-send.ts\tconfig-hardcoded-email",
-		"apps/mcp/src/mcp/aggregate-tedis-email.ts\tconfig-hardcoded-email",
-		"apps/mcp/src/mcp/tool-execution.ts\tconfig-hardcoded-product-host"
-	]
+	"findings": []
 }

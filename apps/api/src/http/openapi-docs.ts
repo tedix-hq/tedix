@@ -7,12 +7,12 @@ import { byIp, rateLimit } from "../middleware/rate-limit";
 // The public contract changes only with a new Worker version. Share generation
 // across concurrent requests, caching JSON rather than a consumable Response.
 let publicSpec: Promise<string> | undefined;
-async function renderPublicSpec() {
+async function renderPublicSpec(apiUrl: string) {
 	const [{ ROUTERS }, { generatePublicOpenApiDocument }] = await Promise.all([
 		import("@tedix/api-contract/utils/contract-routers"),
 		import("../openapi-document"),
 	]);
-	return JSON.stringify(await generatePublicOpenApiDocument(ROUTERS));
+	return JSON.stringify(await generatePublicOpenApiDocument(ROUTERS, apiUrl));
 }
 
 export function registerOpenApiDocs(app: Hono<{ Bindings: CloudflareEnv }>) {
@@ -29,7 +29,7 @@ export function registerOpenApiDocs(app: Hono<{ Bindings: CloudflareEnv }>) {
 	// authz: public — machine-readable public API contract and security scheme metadata.
 	app.get("/openapi.json", async (c) => {
 		try {
-			publicSpec ??= renderPublicSpec().catch((error) => {
+			publicSpec ??= renderPublicSpec(c.env.API_URL).catch((error) => {
 				publicSpec = undefined;
 				throw error;
 			});

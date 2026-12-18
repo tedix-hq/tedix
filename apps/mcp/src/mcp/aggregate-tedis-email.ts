@@ -1,4 +1,5 @@
 // Tedi mailbox and outbound email tool specs.
+import { SHARED_TEDI_EMAIL_DOMAIN } from "@tedix/api-contract/schemas/tedi-email";
 import type { ToolInputJsonSchema } from "@tedix/api-contract/schemas/tools";
 import {
 	MUTATING,
@@ -192,8 +193,7 @@ const EMAIL_ADDRESS_CREATE_SCHEMA: ToolInputJsonSchema = {
 		address: {
 			type: "string",
 			format: "email",
-			description:
-				"Mailbox to create for this tedi: {slug}@tedix.tech (kind primary) or {slug}+tag@tedix.tech (kind plus) activate immediately; alias and custom_domain addresses are reserved until a platform admin provisions them.",
+			description: `Mailbox to create for this tedi: {slug}@${SHARED_TEDI_EMAIL_DOMAIN} (kind primary) or {slug}+tag@${SHARED_TEDI_EMAIL_DOMAIN} (kind plus) activate immediately; alias and custom_domain addresses are reserved until a platform admin provisions them.`,
 		},
 		kind: {
 			type: "string",
@@ -327,7 +327,7 @@ export const EMAIL_TOOLS: TediToolSpec[] = [
 		name: "list_tedi_email_addresses",
 		remoteName: "list_tedi_email_addresses",
 		description:
-			"List this tedi's mailbox addresses ({slug}@tedix.tech, +tag aliases, custom domains) with status and routing policy. " +
+			`List this tedi's mailbox addresses ({slug}@${SHARED_TEDI_EMAIL_DOMAIN}, +tag aliases, custom domains) with status and routing policy. ` +
 			ROUTING_POLICY_KEYS_HINT,
 		inputSchema: EMAIL_ADDRESS_LIST_SCHEMA,
 		annotations: READ_ONLY,
@@ -337,7 +337,7 @@ export const EMAIL_TOOLS: TediToolSpec[] = [
 		name: "create_tedi_email_address",
 		remoteName: "create_tedi_email_address",
 		description:
-			"Create a mailbox for this tedi: {slug}@tedix.tech or {slug}+tag@tedix.tech with an optional inbound routing policy. " +
+			`Create a mailbox for this tedi: {slug}@${SHARED_TEDI_EMAIL_DOMAIN} or {slug}+tag@${SHARED_TEDI_EMAIL_DOMAIN} with an optional inbound routing policy. ` +
 			ROUTING_POLICY_KEYS_HINT,
 		inputSchema: EMAIL_ADDRESS_CREATE_SCHEMA,
 		annotations: MUTATING,

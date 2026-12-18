@@ -1,3 +1,4 @@
+import { SHARED_TEDI_EMAIL_DOMAIN } from "@tedix/api-contract/schemas/tedi-email";
 import { safeExceptionTopology } from "./safe-log-metadata";
 /**
  * Outbound Email
@@ -9,6 +10,8 @@ import { safeExceptionTopology } from "./safe-log-metadata";
  *   sendTransactionalEmail(env, params)      — sender used by
  *                                                tediEmail.sendEmail.
  */
+
+export const NO_REPLY_EMAIL = `noreply@${SHARED_TEDI_EMAIL_DOMAIN}`;
 
 interface EmailRecipient {
 	email: string;

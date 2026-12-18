@@ -5,6 +5,9 @@
 import * as z from "zod";
 import { normalizeTrustedRecipientAddress } from "../utils/email-trusted-recipients";
 
+/** Shared, provisioned domain for primary and plus tedi mailboxes. */
+export const SHARED_TEDI_EMAIL_DOMAIN = "tedix.tech";
+
 const EmailAuthVerdictSchema = z.enum(["pass", "fail", "none"]);
 /** Parsed from the Cloudflare `Authentication-Results` header by the runtime ingress. */
 export const EmailAuthResultsSchema = z.object({

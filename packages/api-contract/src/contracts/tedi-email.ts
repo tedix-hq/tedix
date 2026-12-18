@@ -22,6 +22,7 @@ import {
 	ResolveTrustedRecipientSendInputSchema,
 	ResolveTrustedRecipientSendOutputSchema,
 	RevokeEmailTrustedRecipientInputSchema,
+	SHARED_TEDI_EMAIL_DOMAIN,
 } from "../schemas/tedi-email";
 
 const EmailThreadStatusSchema = z.enum(["open", "archived", "spam", "all"]);
@@ -439,8 +440,7 @@ export const tediEmailContract = oc
 				method: "POST",
 				path: "/addresses",
 				summary: "Create or request a tedi email address",
-				description:
-					"A caller with tedis:update creates and activates `{slug}@tedix.tech` (primary) or `{slug}+{tag}@tedix.tech` (plus) for its own tedi; alias and custom-domain addresses are reserved until a platform admin provisions them. Tedi JWT callers always reserve.",
+				description: `A caller with tedis:update creates and activates \`{slug}@${SHARED_TEDI_EMAIL_DOMAIN}\` (primary) or \`{slug}+{tag}@${SHARED_TEDI_EMAIL_DOMAIN}\` (plus) for its own tedi; alias and custom-domain addresses are reserved until a platform admin provisions them. Tedi JWT callers always reserve.`,
 				mcp: { scope: "mcp:messaging.write" },
 			})
 			.input(
@@ -448,7 +448,7 @@ export const tediEmailContract = oc
 					tediId: z.string().uuid(),
 					address: z.string().email(),
 					kind: EmailAddressKindSchema,
-					/** Defaults to `active` for a self-serve tedix.tech address, otherwise `reserved`. */
+					/** Defaults to `active` for a self-serve shared-domain address, otherwise `reserved`. */
 					status: EmailAddressStatusSchema.optional(),
 					routingPolicy: EmailRoutingPolicySchema.optional(),
 				}),
@@ -460,8 +460,7 @@ export const tediEmailContract = oc
 				method: "POST",
 				path: "/addresses/{addressId}",
 				summary: "Update a tedi email address",
-				description:
-					"Tenant update (tedis:update) of status (active|paused) and routing policy for a primary or plus tedix.tech address; alias and custom-domain rows stay platform-admin.",
+				description: `Tenant update (tedis:update) of status (active|paused) and routing policy for a primary or plus ${SHARED_TEDI_EMAIL_DOMAIN} address; alias and custom-domain rows stay platform-admin.`,
 				mcp: { scope: "mcp:messaging.write" },
 			})
 			.input(

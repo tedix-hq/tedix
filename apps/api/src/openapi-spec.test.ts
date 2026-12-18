@@ -22,7 +22,12 @@ const HTTP_METHODS = new Set([
 describe("OpenAPI spec generation", () => {
 	it("generates exactly the operation-opt-in public contract", async () => {
 		// Check the served router against the same generator used for the contract.
-		const spec = await generatePublicOpenApiDocument(apiRouter);
+		const spec = await generatePublicOpenApiDocument(
+			apiRouter,
+			"https://api.example.test/",
+		);
+		expect(spec.servers?.[0]?.url).toBe("https://api.example.test/v1");
+		expect(spec.externalDocs?.url).toBe("https://api.example.test/docs");
 
 		const generatedOperations = Object.entries(spec.paths ?? {}).flatMap(
 			([path, pathItem]) =>

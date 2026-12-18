@@ -12,7 +12,7 @@
  * recipient-split + send logic the two digests previously duplicated inline.
  */
 
-import { sendTransactionalEmail } from "./email";
+import { NO_REPLY_EMAIL, sendTransactionalEmail } from "./email";
 import { safeExceptionTopology } from "./safe-log-metadata";
 
 export interface SendOpsAlertOptions {
@@ -56,7 +56,7 @@ export async function sendOpsAlert(
 		try {
 			const res = await sendTransactionalEmail(env, {
 				from: {
-					email: "noreply@tedix.tech",
+					email: NO_REPLY_EMAIL,
 					name: opts.fromName ?? "Tedix Platform Health",
 				},
 				to,

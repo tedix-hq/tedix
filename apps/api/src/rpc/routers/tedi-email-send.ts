@@ -1,10 +1,11 @@
 import { implement } from "@orpc/server";
 import { tediEmailContract } from "@tedix/api-contract/contracts/tedi-email";
+import { SHARED_TEDI_EMAIL_DOMAIN } from "@tedix/api-contract/schemas/tedi-email";
 import { getAppBySlug } from "@tedix/db/queries/apps";
 import { createOutboundTediEmailMessage } from "@tedix/db/queries/tedi-email/delivery";
 import { getTediEmailMessage } from "@tedix/db/queries/tedi-email/messages";
 import { getActiveTediSlugById } from "@tedix/db/queries/tedi-slug-lookups";
-import { sendTransactionalEmail } from "../../lib/email";
+import { NO_REPLY_EMAIL, sendTransactionalEmail } from "../../lib/email";
 import { withAuthorization } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
@@ -41,7 +42,7 @@ function buildReplySubject(subject: string): string {
 }
 
 function createMessageIdHeader(slug: string): string {
-	return `<${crypto.randomUUID()}@${slug}.tedix.tech>`;
+	return `<${crypto.randomUUID()}@${slug}.${SHARED_TEDI_EMAIL_DOMAIN}>`;
 }
 
 async function resolveSenderIdentity(
@@ -60,7 +61,7 @@ async function resolveSenderIdentity(
 		if (!tediSlug) return null;
 		return {
 			name: tedi.displayName ?? `${capitalise(tediSlug)} (Tedi)`,
-			email: `${tediSlug}@tedix.tech`,
+			email: `${tediSlug}@${SHARED_TEDI_EMAIL_DOMAIN}`,
 			slug: tediSlug,
 			organizationId: tedi.organizationId,
 			tediId: input.tediId,
@@ -72,7 +73,7 @@ async function resolveSenderIdentity(
 		assertOrganizationAccess(context, app.organizationId);
 		return {
 			name: app.name ?? capitalise(input.appSlug),
-			email: "noreply@tedix.tech",
+			email: NO_REPLY_EMAIL,
 			slug: input.appSlug,
 			organizationId: app.organizationId,
 		};
@@ -297,7 +298,7 @@ export const replyEmail = authed.replyEmail
 		}
 		assertOutboundEmailConfigured(context);
 
-		const fromAddr = `${senderSlug}@tedix.tech`;
+		const fromAddr = `${senderSlug}@${SHARED_TEDI_EMAIL_DOMAIN}`;
 		const messageIdHeader = createMessageIdHeader(senderSlug);
 		const subject = input.subject ?? buildReplySubject(original.subject);
 		const inReplyTo = original.messageIdHeader ?? null;
