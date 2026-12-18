@@ -61,8 +61,10 @@ const PLANNED_LABELS: Record<PlannedView | "work", string> = {
 /** Which tab a bare /work opens: Needs you when anything waits for you. */
 function defaultWorkTab(needsYou: {
 	ready: boolean;
+	failed: boolean;
 	total: number;
 }): WorkTab | undefined {
+	if (needsYou.failed) return "in-progress";
 	if (!needsYou.ready) return undefined;
 	return needsYou.total > 0 ? "needs-you" : "in-progress";
 }

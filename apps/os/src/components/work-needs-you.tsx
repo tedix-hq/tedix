@@ -111,7 +111,7 @@ function needsYouSortTime(at: NeedsYouRow["at"]): number {
  * sidebar badge) plus proposed work for those who may accept it.
  */
 export function useNeedsYouList(search: WorkHomeSearch = {}) {
-	const { apps, pending, failed, truncated } = useWorkApps();
+	const { apps, pending, failed, truncated, retry: retryApps } = useWorkApps();
 	const installed = apps.find((app) => app.role === "deck");
 	const config = DecisionDeckConfigSchema.safeParse(
 		installed
@@ -329,11 +329,13 @@ export function useNeedsYouList(search: WorkHomeSearch = {}) {
 			(!search.group || !group.isPending) &&
 			(!mayDecideProposed || !proposalsQuery.isPending),
 		failed:
+			(!pending && !config.success) ||
 			queue.queueFailed ||
 			(Boolean(search.group) && group.isError) ||
 			(mayDecideProposed && proposalsQuery.isError),
 		retry: () => {
-			void queue.refetch();
+			if (config.success) void queue.refetch();
+			else retryApps();
 			if (search.group) void group.refetch();
 			if (mayDecideProposed) void proposalsQuery.refetch();
 		},
@@ -358,7 +360,7 @@ function NeedsYouTable({
 	return (
 		<ListState
 			query={{
-				isPending: !list.ready && !rows.length,
+				isPending: !list.ready && !list.failed && !rows.length,
 				isError: list.failed,
 				error: undefined,
 				// A failed first read has nothing to show; a failed refresh keeps its rows.

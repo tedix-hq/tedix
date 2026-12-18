@@ -3,12 +3,16 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { projectListQueryOptions } from "@/lib/query-options/projects";
+import { workMapQueryOptions } from "@/lib/query-options/work-operations";
 import { workHomeSearch } from "@/lib/work-home-search";
+import { STALLED_AFTER_HOURS } from "./work-in-progress";
 import { useNeedsYouList, WorkNeedsYou } from "./work-needs-you";
+import { WorkPage } from "./work-page";
 
-const { getProject, useDeckCount } = vi.hoisted(() => ({
+const { getProject, useDeckCount, useWorkApps } = vi.hoisted(() => ({
 	getProject: vi.fn(),
 	useDeckCount: vi.fn(),
+	useWorkApps: vi.fn<() => unknown>(() => ({ apps: [], pending: false })),
 }));
 const laterProjectId = "00000000-0000-4000-8000-000000000101";
 
@@ -33,8 +37,10 @@ vi.mock("@/lib/use-os-preferences", () => ({
 
 vi.mock("@/lib/use-work-apps", async (original) => ({
 	...(await original<typeof import("@/lib/use-work-apps")>()),
-	useWorkApps: () => ({ apps: [], pending: false }),
+	useWorkApps,
 }));
+
+vi.mock("./work-view-controls", () => ({ WorkViewControls: () => null }));
 
 vi.mock("./work-approvals", () => ({
 	WorkApprovalsPage: ({ view }: { view?: string }) => (
@@ -45,6 +51,61 @@ vi.mock("./work-approvals", () => ({
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
+
+it.each([
+	{ name: "the installed deck config is invalid", invalid: true },
+	{ name: "the deck queue fails to load", invalid: false },
+])("opens In progress on bare /work when $name", async ({ invalid }) => {
+	useWorkApps.mockReturnValue({
+		apps: invalid
+			? [{ role: "deck", manifest: { config: { version: 2 } } }]
+			: [],
+		pending: false,
+	});
+	useDeckCount.mockReturnValue({
+		requests: [],
+		work: [],
+		approvals: {},
+		factoryCount: 0,
+		queuePending: true,
+		queueFailed: !invalid,
+	});
+	const client = new QueryClient({
+		defaultOptions: { queries: { enabled: false } },
+	});
+	client.setQueryData(workMapQueryOptions(STALLED_AFTER_HOURS).queryKey, {
+		organizationId: "",
+		readAt: "2026-12-01T00:00:00Z",
+		stalledAfterHours: STALLED_AFTER_HOURS,
+		truncated: false,
+		objectives: [],
+		projects: [],
+		epics: [],
+		items: [],
+		lanes: [],
+		notMoving: [],
+	});
+	const host = document.createElement("div");
+	const root = createRoot(host);
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<WorkPage search={workHomeSearch({})} navigate={() => {}} />
+				</QueryClientProvider>,
+			);
+		});
+		expect(
+			host.querySelector('[aria-label="In progress"][aria-pressed="true"]'),
+		).not.toBeNull();
+		expect(host.textContent).toContain("Nothing is in progress");
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		useWorkApps.mockReset();
+		useDeckCount.mockReset();
+	}
+});
 
 it("shows the project name for Needs you rows outside the first 100 projects", async () => {
 	useDeckCount.mockReturnValue({
