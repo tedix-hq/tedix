@@ -1,11 +1,12 @@
 /// <reference types="bun-types" />
 import { spyOn } from "bun:test";
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { readRunnerFile } from "./runners-file";
+import { readRunnerFile, setRunnerField } from "./runners-file";
 import * as shell from "./shell";
 import {
 	currentRunnerHealth,
@@ -103,6 +104,42 @@ test("the runner file reports read problems while allowing first-run and empty l
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+test("editing a missing runner file reports that it could not be read", () => {
+	const dir = mkdtempSync(join(tmpdir(), "tedix-runner-file-test-"));
+	const configDir = spyOn(shell, "configDir").mockReturnValue(dir);
+	try {
+		assert.throws(() => setRunnerField(0, "enabled", false), {
+			message: `Could not read ${join(dir, "supervisor-runners.json")}: The file does not exist.`,
+		});
+	} finally {
+		configDir.mockRestore();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+for (const operation of ["chmodSync", "renameSync"] as const) {
+	test(`editing a runner cleans up the temporary file if ${operation} fails`, () => {
+		const dir = mkdtempSync(join(tmpdir(), "tedix-runner-file-test-"));
+		const path = join(dir, "supervisor-runners.json");
+		const original = '{"runners":[{"enabled":true}]}\n';
+		const configDir = spyOn(shell, "configDir").mockReturnValue(dir);
+		const failure = new Error(`Forced ${operation} failure`);
+		const fail = spyOn(fs, operation).mockImplementation(() => {
+			throw failure;
+		});
+		try {
+			writeFileSync(path, original);
+			assert.throws(() => setRunnerField(0, "enabled", false), failure);
+			assert.equal(fs.readFileSync(path, "utf8"), original);
+			assert.deepEqual(fs.readdirSync(dir), ["supervisor-runners.json"]);
+		} finally {
+			fail.mockRestore();
+			configDir.mockRestore();
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+}
 
 test("readActiveRuns reads live task phase and start time from receipts and ignores dead or finished runs", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "tedix-status-test-"));

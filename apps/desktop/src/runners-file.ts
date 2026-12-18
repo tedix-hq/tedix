@@ -1,4 +1,11 @@
-import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import {
+	chmodSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { configDir } from "./shell";
 
@@ -20,6 +27,21 @@ export function runnersPath(): string {
 	return join(configDir(), "supervisor-runners.json");
 }
 
+function runnerFileReadProblem(path: string, code: string | undefined): string {
+	const prefix = `Could not read ${path}:`;
+	switch (code) {
+		case "ENOENT":
+			return `${prefix} The file does not exist.`;
+		case "EACCES":
+		case "EPERM":
+			return `${prefix} Permission denied.`;
+		case "EISDIR":
+			return `${prefix} The path is a folder.`;
+		default:
+			return `${prefix} The file could not be opened${code ? ` (${code})` : ""}.`;
+	}
+}
+
 export function readRunnerFile(path = runnersPath()): {
 	entries: RunnerEntry[];
 	problem?: string;
@@ -30,13 +52,7 @@ export function readRunnerFile(path = runnersPath()): {
 	} catch (error) {
 		const code = (error as NodeJS.ErrnoException).code;
 		if (code === "ENOENT") return { entries: [] };
-		const reason =
-			code === "EACCES" || code === "EPERM"
-				? "Permission denied."
-				: code === "EISDIR"
-					? "The path is a folder."
-					: `The file could not be opened${code ? ` (${code})` : ""}.`;
-		return { entries: [], problem: `Could not read ${path}: ${reason}` };
+		return { entries: [], problem: runnerFileReadProblem(path, code) };
 	}
 
 	let runners: unknown;
@@ -121,10 +137,29 @@ export function editRunners(
 /** Applies one change and replaces the file atomically; throws and leaves it alone otherwise. */
 export function setRunnerField(index: number, key: string, value: Json): void {
 	const path = runnersPath();
-	const edited = editRunners(readFileSync(path, "utf8"), index, key, value);
+	let text: string;
+	try {
+		text = readFileSync(path, "utf8");
+	} catch (error) {
+		throw new Error(
+			runnerFileReadProblem(path, (error as NodeJS.ErrnoException).code),
+			{ cause: error },
+		);
+	}
+	const edited = editRunners(text, index, key, value);
 	if (edited === undefined)
 		throw new Error(`Could not change ${path}. Edit it by hand.`);
-	writeFileSync(`${path}.tmp`, edited, { mode: 0o600 });
-	chmodSync(`${path}.tmp`, 0o600);
-	renameSync(`${path}.tmp`, path);
+	const temp = `${path}.${randomUUID()}.tmp`;
+	try {
+		writeFileSync(temp, edited, { mode: 0o600 });
+		chmodSync(temp, 0o600);
+		renameSync(temp, path);
+	} catch (error) {
+		try {
+			rmSync(temp, { force: true });
+		} catch {
+			// Preserve the save error if cleanup also fails.
+		}
+		throw error;
+	}
 }
