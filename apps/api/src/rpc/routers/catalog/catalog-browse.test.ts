@@ -1,10 +1,10 @@
 import { createRouterClient } from "@orpc/server";
-import { listCatalogBrowsePage } from "@tedix/db/queries/catalog/list-apps";
+import { listCatalogBrowsePage } from "@tedix/db/queries/catalog/browse-page";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
 import { listCatalog } from "./catalog-browse";
 
-vi.mock("@tedix/db/queries/catalog/list-apps", () => ({
+vi.mock("@tedix/db/queries/catalog/browse-page", () => ({
 	listCatalogBrowsePage: vi
 		.fn()
 		.mockResolvedValue({ apps: [], total: 0, roundTrips: 1 }),

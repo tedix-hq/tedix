@@ -24,7 +24,8 @@ import {
 	getCatalogCategories,
 	getCatalogStats,
 } from "./categories-stats";
-import { listCatalogApps, listCatalogBrowsePage } from "./list-apps";
+import { listCatalogBrowsePage } from "./browse-page";
+import { listCatalogApps } from "./list-apps";
 import {
 	refreshCatalogShadowedVariants,
 	refreshCatalogShadowedVariantsForApps,

@@ -6,7 +6,8 @@ import { appCatalog } from "../../schema/catalog";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
 import { checkCatalogBrowseTotals, getCatalogStats } from "./categories-stats";
-import { listCatalogApps, listPublicCatalogSitemapSlugs } from "./list-apps";
+import { listCatalogApps } from "./list-apps";
+import { listPublicCatalogSitemapSlugs } from "./sitemap-slugs";
 
 const migration = readFileSync(
 	new URL(

@@ -2,7 +2,7 @@ import { expect, it } from "vite-plus/test";
 import { createDbClient } from "../../client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { listPublicChatgptObservations } from "./list-apps";
+import { listPublicChatgptObservations } from "./chatgpt-observations";
 
 it("publishes native listing evidence for a disabled connector while respecting removals and private listings", async () => {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });

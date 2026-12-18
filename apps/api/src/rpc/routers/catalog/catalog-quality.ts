@@ -1,6 +1,6 @@
 import type { Source } from "@tedix/api-contract/schemas/catalog";
 import type { CatalogQuality } from "@tedix/api-contract/schemas/catalog-apps";
-import { canonicalCatalogCategory } from "@tedix/db/queries/catalog/list-apps";
+import { canonicalCatalogCategory } from "@tedix/db/queries/catalog/category-filters";
 import type { getCatalogAppBySlugWithRelations } from "@tedix/db/queries/catalog/list-with-relations";
 
 export type DiscoverabilityPriority = "high" | "medium" | "low";

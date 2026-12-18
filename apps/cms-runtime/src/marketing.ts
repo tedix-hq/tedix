@@ -1,10 +1,8 @@
 import { type CmsCoreStoreEnv, cmsDb } from "./core-store";
 import type { SiteRoutingPolicy } from "@tedix/api-contract/schemas/site-routing";
 import { runtimePermitOwnerId } from "./runtime-permit-owner";
-import {
-	listPublicCatalogSitemapSlugs,
-	listPublicChatgptObservations,
-} from "@tedix/db/queries/catalog/list-apps";
+import { listPublicChatgptObservations } from "@tedix/db/queries/catalog/chatgpt-observations";
+import { listPublicCatalogSitemapSlugs } from "@tedix/db/queries/catalog/sitemap-slugs";
 import { getSiteRoutingPolicy } from "@tedix/db/queries/site-routing";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import {
