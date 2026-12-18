@@ -532,8 +532,8 @@ async function deliverSubscription(
 		// 410 Gone: the receiver retired this endpoint.
 		if (status === 410) return fail(status, true);
 		if (status < 200 || status >= 300) return fail(status);
+		windowCount++;
 	}
-	windowCount += events.length;
 	return record(events.length ? "delivered" : "idle", {
 		cursor: page.cursor,
 		failures: 0,

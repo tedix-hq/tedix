@@ -386,6 +386,28 @@ describe("events/subscribe webhook delivery", () => {
 		warn.mockRestore();
 	});
 
+	it("counts acknowledged events toward the hourly cap when a batch fails", async () => {
+		const { cursor } = await subscribeEventWebhook(
+			env,
+			alice,
+			subscribeParams(),
+			f.dependencies,
+		);
+		for (let i = 0; i < 5; i++) f.change(ORG_A);
+		const send = vi
+			.spyOn(f.dependencies, "send")
+			.mockResolvedValueOnce(new Response(null, { status: 204 }))
+			.mockResolvedValueOnce(new Response(null, { status: 204 }))
+			.mockResolvedValueOnce(new Response(null, { status: 500 }));
+
+		expect(await f.deliver()).toMatchObject({ failed: 1 });
+		expect(send).toHaveBeenCalledTimes(3);
+		expect([...f.rows.values()][0]).toMatchObject({
+			cursor,
+			rateWindowCount: 2,
+		});
+	});
+
 	it("rechecks access at delivery and ends the lease once access is revoked", async () => {
 		await subscribeEventWebhook(
 			env,
