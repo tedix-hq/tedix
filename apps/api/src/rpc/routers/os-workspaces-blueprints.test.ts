@@ -2072,6 +2072,38 @@ describe("blueprint upgrade preview and decision", () => {
 });
 
 describe("save workspace as blueprint", () => {
+	it("names the slot with corrupt stored resource permissions and saves no blueprint", async () => {
+		const c = clients();
+		const { workspace } = await c.org1.workspaces.create({
+			name: "Broken resource",
+		});
+		await createDbQueryClient(c.env.DB).insert(osWorkspaceResources).values({
+			id: crypto.randomUUID(),
+			organizationId: "org-1",
+			workspaceId: workspace.id,
+			slot: "source",
+			providerId: "fictional-provider",
+			connectionScope: "tenant",
+			resourceType: "sheet",
+			providerResourceId: "source-sheet",
+			name: "Source sheet",
+			requiredScopes: "not JSON",
+			createdByKind: "user",
+			createdById: "user-1",
+		});
+
+		await expect(
+			c.org1.blueprints.saveWorkspace({
+				workspaceId: workspace.id,
+				name: "Broken blueprint",
+			}),
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: expect.stringContaining("Resource slot source"),
+		});
+		expect((await c.org1.blueprints.list({})).items).toEqual([]);
+	});
+
 	it("freezes committed runtime files and installs independent apps without workspace data", async () => {
 		mocks.resolveConnectionAvailability.mockResolvedValue({
 			connected: false,

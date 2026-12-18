@@ -8,6 +8,7 @@ import {
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
 import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-output-content";
 import { AppRuntimeFilesSchema } from "@tedix/api-contract/schemas/os-app-runtime";
+import { OsBlueprintResourceRequirementSchema } from "@tedix/api-contract/schemas/os-workspace-resources";
 import {
 	isWorkspaceLinkResource,
 	isWorkspaceSkillResource,
@@ -126,8 +127,10 @@ export const saveWorkspaceBlueprint = os
 						ErrorCodes.BAD_REQUEST,
 						`Commit a revision of ${app.name} before saving a blueprint`,
 					);
-				const manifest = OsGadgetManifestSchema.parse(
-					JSON.parse(revision.manifest),
+				const manifest = parseBlueprintSource(
+					revision.manifest,
+					OsGadgetManifestSchema,
+					`App ${app.name} has invalid saved settings. Repair and commit its revision before saving a blueprint.`,
 				);
 				if (!isAppRuntimeManifest(manifest))
 					return { name: app.name, manifest };
@@ -143,7 +146,11 @@ export const saveWorkspaceBlueprint = os
 				return {
 					name: app.name,
 					manifest,
-					files: AppRuntimeFilesSchema.parse(JSON.parse(code.files)),
+					files: parseBlueprintSource(
+						code.files,
+						AppRuntimeFilesSchema,
+						`App ${app.name} has invalid saved source files. Repair and commit its revision before saving a blueprint.`,
+					),
 				};
 			}),
 		);
@@ -165,7 +172,11 @@ export const saveWorkspaceBlueprint = os
 				slot: resource.slot,
 				providerId: resource.providerId,
 				tokenScope: resource.connectionScope,
-				scopes: JSON.parse(resource.requiredScopes ?? "[]"),
+				scopes: parseBlueprintSource(
+					resource.requiredScopes ?? "[]",
+					OsBlueprintResourceRequirementSchema.shape.scopes,
+					`Resource slot ${resource.slot} has invalid saved permissions. Update the slot before saving a blueprint.`,
+				),
 				resourceType: resource.resourceType,
 				label: resource.slot,
 			});
@@ -378,6 +389,18 @@ async function carrySheetShapes(
 			"Seeded sheet rows exceed the blueprint limit of 512 KB",
 		);
 	return carried;
+}
+
+function parseBlueprintSource<T>(
+	body: string,
+	schema: { parse(value: unknown): T },
+	message: string,
+): T {
+	try {
+		return schema.parse(JSON.parse(body));
+	} catch {
+		throw createError(ErrorCodes.BAD_REQUEST, message);
+	}
 }
 
 function parseSheetProjection(body: string) {
