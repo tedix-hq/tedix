@@ -65,6 +65,8 @@ function fixture(
 			DB: facade,
 			TEDI_R2_BUCKET: bodyBucket,
 			AI: extra.AI,
+			// Without a gateway account the binding is own-key only and never runs.
+			AI_GATEWAY_ACCOUNT_ID: "example-account",
 			AUTOMATION_EVENTS: {
 				send: async (body: unknown) => {
 					queued.push(body);

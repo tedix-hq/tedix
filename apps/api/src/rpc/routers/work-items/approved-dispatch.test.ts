@@ -121,7 +121,7 @@ it.each([
 	},
 );
 
-it("reads executor readiness with resource and budget checks in four D1 statements", async () => {
+it("reads executor readiness with resource and budget checks in five D1 statements", async () => {
 	const sqlite = createMigratedSqlite();
 	try {
 		sqlite.exec(`
@@ -168,7 +168,7 @@ it("reads executor readiness with resource and budget checks in four D1 statemen
 		expect(result.gates.every((gate) => gate.evaluation === "passed")).toBe(
 			true,
 		);
-		expect(statements).toHaveLength(4);
+		expect(statements).toHaveLength(5);
 	} finally {
 		sqlite.close();
 	}
