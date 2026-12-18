@@ -40,6 +40,7 @@ import { readIdentityRoutingCacheVersion } from "./queries/auth-context-cache";
 import {
 	beginOrganizationStorageDeletion,
 	createIdentityRoutingCacheKeyRegistrar,
+	delegateOrganizationStorageFenceChecks,
 	listIdentityRoutingCacheKeys,
 	pruneExpiredIdentityRoutingCacheKeys,
 	organizationStorageFenceDeadline,
@@ -366,6 +367,40 @@ it("lets a new isolate adopt a recent passing fence check without extending it",
 	expect(await organizationStorageFenceDeadline(isolate(), "org-one")).toBe(0);
 	expect(fenceReads()).toHaveLength(2);
 	expect(kv.put).toHaveBeenCalledTimes(1);
+});
+
+it("adopts a delegated fence deadline once per organization and never one past its own reuse window", async () => {
+	const { ledgerPrepare, newIsolateLedger } = await fixture("d1");
+	vi.setSystemTime(Date.now());
+	const fenceReads = () =>
+		ledgerPrepare.mock.calls.filter(([sql]) =>
+			sql.includes('from "organization_storage_deletions"'),
+		);
+	const shared = Date.now() + 3_000_000;
+	const source = vi.fn(async (organizationId: string) => {
+		if (organizationId === "org-one") return shared;
+		if (organizationId === "org-two") return Date.now() + 7_300_000;
+		throw new Error("API unavailable");
+	});
+	const isolate = newIsolateLedger();
+	delegateOrganizationStorageFenceChecks(isolate, source);
+
+	const [first, second] = await Promise.all([
+		organizationStorageFenceDeadline(isolate, "org-one"),
+		organizationStorageFenceDeadline(isolate, "org-one"),
+	]);
+	expect([first, second]).toEqual([shared, shared]);
+	expect(source).toHaveBeenCalledTimes(1);
+	expect(fenceReads()).toHaveLength(0);
+
+	// A deadline beyond the purge grace, or a failed call, uses the primary.
+	expect(await organizationStorageFenceDeadline(isolate, "org-two")).toBe(
+		Date.now() + 7_200_000,
+	);
+	expect(await organizationStorageFenceDeadline(isolate, "org-three")).toBe(
+		Date.now() + 7_200_000,
+	);
+	expect(fenceReads()).toHaveLength(2);
 });
 
 it("returns source results while one guarded fill runs through cleanup", async () => {

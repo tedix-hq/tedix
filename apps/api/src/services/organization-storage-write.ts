@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { createDbSession } from "@tedix/db/client";
 import {
+	organizationStorageFenceDeadline,
 	shareOrganizationStorageFenceChecks,
 	withOrganizationStorageWrite,
 } from "@tedix/db/queries/deletion-inventory";
@@ -15,15 +16,29 @@ export function storageBucketIdentity(bucket: object): object {
 }
 
 /** Use platform D1's primary, independent of request replicas and core placement. */
+function storageLedger() {
+	const ledger = createDbSession(env.DB, null, "first-primary").db;
+	if (env.IDENTITY_ROUTING_KV)
+		shareOrganizationStorageFenceChecks(ledger, env.IDENTITY_ROUTING_KV);
+	return ledger;
+}
+
 export function organizationStorageWrite<T>(
 	organizationId: string,
 	source: OrganizationStorageSource,
 	write: () => Promise<T>,
 ) {
-	const ledger = createDbSession(env.DB, null, "first-primary").db;
-	if (env.IDENTITY_ROUTING_KV)
-		shareOrganizationStorageFenceChecks(ledger, env.IDENTITY_ROUTING_KV);
-	return withOrganizationStorageWrite(ledger, organizationId, source, write);
+	return withOrganizationStorageWrite(
+		storageLedger(),
+		organizationId,
+		source,
+		write,
+	);
+}
+
+/** The shared fence deadline for Workers on the same ledger without the share KV. */
+export function organizationStorageWriteDeadline(organizationId: string) {
+	return organizationStorageFenceDeadline(storageLedger(), organizationId);
 }
 
 /** Preserve each bucket's narrower structural interface and native receiver. */

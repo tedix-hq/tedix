@@ -247,6 +247,13 @@ export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
 		)?.organizationWorkstationLeaseSync(input);
 	}
 
+	/** Lets tedi-runtime reuse this Worker's KV-shared organization storage fence. */
+	async organizationStorageWriteDeadline(organizationId: string) {
+		const { organizationStorageWriteDeadline } =
+			await import("./services/organization-storage-write");
+		return organizationStorageWriteDeadline(organizationId);
+	}
+
 	async announceCoreChanges(changes: CoreChange[]): Promise<void> {
 		announceCoreChanges(this.env, changes, (promise) =>
 			this.ctx.waitUntil(promise),

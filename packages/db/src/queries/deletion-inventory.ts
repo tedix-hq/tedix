@@ -164,6 +164,13 @@ export interface OrganizationStorageFenceShare {
 	): Promise<unknown>;
 }
 const fenceShares = new WeakMap<object, OrganizationStorageFenceShare>();
+/** Another Worker's fence deadline for the same D1 ledger (0 once fenced). */
+export type OrganizationStorageFenceSource = (
+	organizationId: string,
+) => Promise<number>;
+const fenceSources = new WeakMap<object, OrganizationStorageFenceSource>();
+// Concurrent callers in one isolate wait on one check per organization.
+const fenceReads = new WeakMap<object, Map<string, Promise<number>>>();
 const FENCE_SHARE_PREFIX = "organization-storage-fence:v1:";
 const FENCE_REFRESH_JITTER_MS = 600_000;
 
@@ -177,6 +184,18 @@ export function shareOrganizationStorageFenceChecks(
 	kv: OrganizationStorageFenceShare,
 ) {
 	fenceShares.set(getD1BindingKey(db.$client), kv);
+}
+
+/**
+ * Lets Workers without the fence-share KV adopt the deadline a Worker with it
+ * holds, instead of waiting on the primary. The deadline keeps the original
+ * pre-query anchor. A failed call falls back to the primary.
+ */
+export function delegateOrganizationStorageFenceChecks(
+	db: DbQueryClient,
+	source: OrganizationStorageFenceSource,
+) {
+	fenceSources.set(getD1BindingKey(db.$client), source);
 }
 
 async function readSharedFenceCheck(
@@ -206,12 +225,62 @@ function organizationStorageFenceChecks(db: DbQueryClient) {
 	return checks;
 }
 
-async function checkOrganizationStorageFence(
+function checkOrganizationStorageFence(
 	db: DbQueryClient,
 	checks: Map<string, FenceCheck>,
 	organizationId: string,
 ) {
-	const share = fenceShares.get(getD1BindingKey(db.$client));
+	const binding = getD1BindingKey(db.$client);
+	let reads = fenceReads.get(binding);
+	if (!reads) {
+		reads = new Map();
+		fenceReads.set(binding, reads);
+	}
+	let read = reads.get(organizationId);
+	if (!read) {
+		read = runOrganizationStorageFenceCheck(db, checks, organizationId);
+		reads.set(organizationId, read);
+		void read.finally(() => reads.delete(organizationId)).catch(() => {});
+	}
+	return read;
+}
+
+async function delegatedFenceDeadline(
+	source: OrganizationStorageFenceSource | undefined,
+	organizationId: string,
+) {
+	if (!source) return;
+	const deadline = await source(organizationId).catch(() => undefined);
+	const now = Date.now();
+	// Adopt only a deadline this isolate could have reached itself.
+	return typeof deadline === "number" &&
+		Number.isFinite(deadline) &&
+		(deadline === 0 ||
+			(deadline > now && deadline <= now + ORGANIZATION_STORAGE_FENCE_TTL_MS))
+		? deadline
+		: undefined;
+}
+
+async function runOrganizationStorageFenceCheck(
+	db: DbQueryClient,
+	checks: Map<string, FenceCheck>,
+	organizationId: string,
+) {
+	const binding = getD1BindingKey(db.$client);
+	const delegated = await delegatedFenceDeadline(
+		fenceSources.get(binding),
+		organizationId,
+	);
+	if (delegated !== undefined)
+		return recordFenceCheck(
+			checks,
+			organizationId,
+			delegated,
+			delegated === 0
+				? Date.now()
+				: delegated - ORGANIZATION_STORAGE_FENCE_TTL_MS,
+		);
+	const share = fenceShares.get(binding);
 	const shared = share
 		? await readSharedFenceCheck(share, organizationId).catch(() => undefined)
 		: undefined;
@@ -232,6 +301,17 @@ async function checkOrganizationStorageFence(
 				{ expiration: Math.ceil(deadline / 1000) },
 			)
 			.catch(() => {});
+	return recordFenceCheck(checks, organizationId, deadline, observedAt);
+}
+
+function recordFenceCheck(
+	checks: Map<string, FenceCheck>,
+	organizationId: string,
+	checkedDeadline: number,
+	observedAt: number,
+) {
+	const deadline =
+		checks.get(organizationId)?.deadline === 0 ? 0 : checkedDeadline;
 	checks.delete(organizationId);
 	checks.set(organizationId, {
 		deadline,

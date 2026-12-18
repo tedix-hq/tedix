@@ -1,7 +1,6 @@
 import { AgentTediDOTurns } from "./do-turns";
 import { withCoreStore } from "@tedix/db/core-store/scope";
-import { createDbSession } from "@tedix/db/client";
-import { withOrganizationStorageWrite } from "@tedix/db/queries/deletion-inventory";
+import { organizationStorageWrite } from "./organization-storage-write";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { createObjectStoreTools } from "./object-store-tools";
 import { createR2SqlTools } from "./r2-sql-tools";
@@ -104,12 +103,7 @@ export abstract class AgentTediDOToolGroups extends AgentTediDOTurns {
 			withWrite: (write) => {
 				const orgId = identityValue(this.state.orgId);
 				if (!orgId) throw new Error("Organization identity is not resolved");
-				return withOrganizationStorageWrite(
-					createDbSession(this.env.DB, null, "first-primary").db,
-					orgId,
-					"r2",
-					write,
-				);
+				return organizationStorageWrite(this.env, orgId, "r2", write);
 			},
 			bucket: this.env.TEDI_STORAGE,
 			bucketName: this.env.TEDI_STORAGE_BUCKET_NAME,
