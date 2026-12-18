@@ -1,6 +1,5 @@
 import type { RationaleOutcomeStatus } from "@tedix/api-contract/constants/enums";
 import {
-	DEFAULT_GATE_MIN_COMPLEXITY,
 	type GateConfig,
 	parseGateConfig,
 } from "@tedix/api-contract/contracts/tedi-objectives";
@@ -28,8 +27,7 @@ import {
 /**
  * @param complexityScore - Mechanical episode complexity (P5 scorecard
  *   discipline — Goodhart guard, DataRobot precedent). When provided, a
- *   success below `graduationCriteria.minComplexity` (default
- *   `DEFAULT_GATE_MIN_COMPLEXITY`) is graduation-inert: it neither advances
+ *   success below `graduationCriteria.minComplexity` is graduation-inert: it neither advances
  *   nor resets the streak, so a tedi cannot farm trivial tasks into
  *   autonomy. Failures always reset regardless of complexity. When absent
  *   (no episode signal derivable), falls back to streak-only behavior.
@@ -50,10 +48,7 @@ export function computeGateGraduation(
 	// no reset, no graduation). Checked before every success-counting branch
 	// so trivial successes are inert at every autonomy level.
 	if (outcomeStatus === "success" && complexityScore !== undefined) {
-		const minComplexity =
-			gateConfig.graduationCriteria.minComplexity ??
-			DEFAULT_GATE_MIN_COMPLEXITY;
-		if (complexityScore < minComplexity) {
+		if (complexityScore < gateConfig.graduationCriteria.minComplexity) {
 			return { newConfig: gateConfig, graduated: false };
 		}
 	}

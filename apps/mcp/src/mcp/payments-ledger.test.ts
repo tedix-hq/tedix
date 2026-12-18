@@ -30,7 +30,7 @@ const tool = { id: "tool-row", toolId: "read_report" } as AppTool;
 const policy: TedixToolPaymentPolicy = {
 	enabled: true,
 	amount: "0.40",
-	network: "solana-devnet",
+	network: "solana:devnet",
 	recipient: "fictional-recipient",
 };
 const sqlite = createMigratedSqlite();

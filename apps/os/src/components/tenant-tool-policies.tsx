@@ -30,15 +30,10 @@ import {
 import { Text } from "@/components/kumo/text";
 import { useLoadRemainingPages } from "@/hooks/use-load-remaining-pages";
 import { osApi } from "@/lib/api";
-import { absoluteTime } from "@/lib/time";
 import { installedAppsQueryOptions } from "@/lib/query-options/apps";
 import { osQuery } from "@/lib/os-query-options";
 import { machineInventoryKey } from "@/components/machine-inventory-picker";
-import {
-	descriptorMount,
-	editedRuleSubject,
-	reviewedSubjectIdentity,
-} from "@/components/tenant-tool-policy-descriptor";
+import { editedRuleSubject } from "@/components/tenant-tool-policy-descriptor";
 import {
 	buildExampleRule,
 	type FieldChoices,
@@ -49,10 +44,7 @@ import {
 	type ExampleField,
 } from "@/components/tenant-tool-policy-example-request";
 import { prepareTenantToolPolicy } from "@/components/tenant-tool-policy-prepare";
-import {
-	TenantToolPolicyReview,
-	type SubjectRevisionChoice,
-} from "@/components/tenant-tool-policy-review";
+import { TenantToolPolicyReview } from "@/components/tenant-tool-policy-review";
 import { TenantToolPolicyRuleList } from "@/components/tenant-tool-policy-rule-list";
 import {
 	TenantToolPolicySubjectPicker,
@@ -63,12 +55,6 @@ import {
 export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 	const client = useQueryClient();
 	const [editorOpen, setEditorOpen] = useState(false);
-	const policies = useQuery(
-		osQuery.mcpGovernance.listTenantToolPolicies.queryOptions(),
-	);
-	const deletedPolicies = useQuery(
-		osQuery.mcpGovernance.listDeletedTenantPolicyFences.queryOptions(),
-	);
 	const apps = useInfiniteQuery(installedAppsQueryOptions());
 	useLoadRemainingPages(apps);
 	const appOptions = apps.data?.pages.flatMap((page) => page.data) ?? [];
@@ -112,8 +98,6 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 	const [editingRevisionId, setEditingRevisionId] = useState("");
 	const [regrantRevoked, setRegrantRevoked] = useState(false);
 	const [recoverDeleted, setRecoverDeleted] = useState(false);
-	const [recoverUnknown, setRecoverUnknown] = useState(false);
-	const [unknownSubjectRevision, setUnknownSubjectRevision] = useState("");
 	const [editingSubject, setEditingSubject] = useState<string | null>(null);
 	const [fieldChoices, setFieldChoices] = useState<FieldChoices>({});
 	let example: unknown;
@@ -137,7 +121,6 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 	);
 	const [error, setError] = useState("");
 	const prepare = useMutation({
-		onMutate: () => setUnknownSubjectRevision(""),
 		mutationFn: () =>
 			prepareTenantToolPolicy({
 				rootAppId,
@@ -150,46 +133,6 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 				profileId,
 			}),
 	});
-	const preparedMount = prepare.data
-		? descriptorMount(prepare.data.descriptor)
-		: null;
-	const matchingSubjectRevisions: SubjectRevisionChoice[] =
-		recoverUnknown && preparedMount && prepare.data
-			? (() => {
-					const key = reviewedSubjectIdentity(prepare.data!.descriptor);
-					if (!key) return [];
-					const rules = (policies.data?.items ?? []).flatMap((rule) => {
-						const mount = descriptorMount(rule.mountDescriptor);
-						return reviewedSubjectIdentity(rule.mountDescriptor) === key &&
-							mount?.rootAppId === preparedMount.rootAppId &&
-							mount?.mountedToolId === preparedMount.mountedToolId
-							? [
-									{
-										id: rule.id,
-										mode: rule.revokedAt ? ("revoked" as const) : null,
-										label: `${rule.revokedAt ? "Revoked" : "Active"} revision from ${absoluteTime(rule.createdAt)}`,
-									},
-								]
-							: [];
-					});
-					const deleted = (deletedPolicies.data?.items ?? [])
-						.filter(
-							(item) =>
-								item.subjectKey === key &&
-								item.rootAppId === preparedMount.rootAppId &&
-								item.mountedToolId === preparedMount.mountedToolId,
-						)
-						.map((item) => ({
-							id: item.revisionId,
-							mode: "deleted" as const,
-							label: `Deleted revision ${item.revisionId}`,
-						}));
-					return [...rules, ...deleted];
-				})()
-			: [];
-	const selectedSubjectRevision = matchingSubjectRevisions.find(
-		(rule) => rule.id === unknownSubjectRevision,
-	);
 	const refresh = () =>
 		Promise.all([
 			client.invalidateQueries({
@@ -213,8 +156,6 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 			setEditingRevisionId("");
 			setRegrantRevoked(false);
 			setRecoverDeleted(false);
-			setRecoverUnknown(false);
-			setUnknownSubjectRevision("");
 			setEditingSubject(null);
 			await refresh();
 		},
@@ -268,17 +209,6 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 			}
 		}
 		if (
-			recoverUnknown &&
-			matchingSubjectRevisions.length > 0 &&
-			!unknownSubjectRevision
-		) {
-			setError(
-				"Choose the current rule for this account or machine before replacing the deleted rule.",
-			);
-			return;
-		}
-		if (
-			"kind" in prepare.data.descriptor &&
 			prepare.data.descriptor.kind === "machine" &&
 			(!machineConfirmationId || machineConfirmationId === machineProofId)
 		) {
@@ -288,20 +218,7 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 		create.mutate({
 			preparationId: prepare.data.preparationId,
 			expectedDescriptorDigest: prepare.data.descriptorDigest,
-			...(editingRevisionId && !recoverUnknown
-				? { expectedRevisionId: editingRevisionId }
-				: {}),
-			...(editingRevisionId && recoverUnknown
-				? { recoverUnknownRevisionId: editingRevisionId }
-				: {}),
-			...(recoverUnknown && selectedSubjectRevision
-				? {
-						expectedRevisionId: selectedSubjectRevision.id,
-						...(selectedSubjectRevision.mode
-							? { subjectRecoveryMode: selectedSubjectRevision.mode }
-							: {}),
-					}
-				: {}),
+			...(editingRevisionId ? { expectedRevisionId: editingRevisionId } : {}),
 			...(regrantRevoked ? { regrantRevoked: true } : {}),
 			...(recoverDeleted ? { recoverDeleted: true } : {}),
 			exampleArgs: PrepareTenantToolPolicyInputSchema.parse({
@@ -309,8 +226,7 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 				mountedToolId,
 				exampleArgs: JSON.parse(exampleArgs),
 			}).exampleArgs,
-			...("kind" in prepare.data.descriptor &&
-			prepare.data.descriptor.kind === "machine"
+			...(prepare.data.descriptor.kind === "machine"
 				? { machineConfirmationReceiptId: machineConfirmationId }
 				: {}),
 			policySet: parsed.data,
@@ -338,13 +254,11 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 			<TenantToolPolicyRuleList
 				canChange={canChange}
 				onChanged={refresh}
-				onEdit={(rule, mount) => {
+				onEdit={(rule) => {
 					const descriptor = rule.mountDescriptor;
+					const mount = descriptor.mount;
 					setRegrantRevoked(!!rule.revokedAt);
 					setRecoverDeleted(false);
-					setRecoverUnknown(
-						!!rule.revokedAt && (!descriptor || !("kind" in descriptor)),
-					);
 					setEditingSubject(editedRuleSubject(descriptor));
 					setEditingRevisionId(rule.id);
 					setRootAppId(mount.rootAppId);
@@ -356,17 +270,9 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 					setFieldChoices({});
 					setSchema(JSON.stringify(rule.policySet, null, 2));
 					setAdvanced(true);
-					setNativeRule(
-						!!descriptor &&
-							"kind" in descriptor &&
-							descriptor.kind === "native_rpc",
-					);
+					setNativeRule(descriptor.kind === "native_rpc");
 					setProfileId(
-						descriptor &&
-							"kind" in descriptor &&
-							(descriptor.kind === "profile" || descriptor.kind === "machine")
-							? descriptor.profileId
-							: "",
+						descriptor.kind === "native_rpc" ? "" : descriptor.profileId,
 					);
 					setMachineProofId("");
 					setMachineConfirmationId("");
@@ -378,8 +284,6 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 				onReviewDeleted={(fence) => {
 					setEditingRevisionId(fence.revisionId);
 					setRecoverDeleted(true);
-					setRecoverUnknown(fence.subjectKey === null);
-					setUnknownSubjectRevision("");
 					setRegrantRevoked(false);
 					setEditingSubject(null);
 					setRootAppId(fence.rootAppId);
@@ -408,8 +312,6 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 							setEditingRevisionId("");
 							setRegrantRevoked(false);
 							setRecoverDeleted(false);
-							setRecoverUnknown(false);
-							setUnknownSubjectRevision("");
 							setEditingSubject(null);
 							setRootAppId("");
 							setMountedToolId("");
@@ -460,8 +362,6 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 												setEditingRevisionId("");
 												setRegrantRevoked(false);
 												setRecoverDeleted(false);
-												setRecoverUnknown(false);
-												setUnknownSubjectRevision("");
 												setEditingSubject(null);
 												prepare.reset();
 											}}
@@ -575,10 +475,6 @@ export function TenantToolPolicies({ canChange }: { canChange: boolean }) {
 										machineProofId={machineProofId}
 										machineConfirmationId={machineConfirmationId}
 										setMachineConfirmationId={setMachineConfirmationId}
-										recoverUnknown={recoverUnknown}
-										matchingSubjectRevisions={matchingSubjectRevisions}
-										unknownSubjectRevision={unknownSubjectRevision}
-										setUnknownSubjectRevision={setUnknownSubjectRevision}
 										advanced={advanced}
 										setAdvanced={setAdvanced}
 										schema={schema}

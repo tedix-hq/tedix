@@ -51,13 +51,6 @@ export const TenantToolPolicySetSchema = z
 		"Rule IDs must be unique",
 	);
 export type TenantToolPolicySet = z.infer<typeof TenantToolPolicySetSchema>;
-const LegacyEffectSchema = z
-	.object({
-		riskTier: z.literal("bounded_write"),
-		blastRadius: z.literal("single_resource"),
-		autoApprove: z.boolean(),
-	})
-	.strict();
 export const TenantToolPolicyRawMountDescriptorSchema = z
 	.object({
 		version: z.literal(1),
@@ -151,12 +144,15 @@ export const TenantNativeRpcPolicyDescriptorSchema = z
 		reviewClientRecordId: z.string().min(1),
 	})
 	.strict();
-export const TenantToolPolicyBoundDescriptorSchema = z.union([
-	TenantToolPolicyMountDescriptorSchema,
-	TenantToolPolicyProfileDescriptorSchema,
-	TenantToolPolicyMachineDescriptorSchema,
-	TenantNativeRpcPolicyDescriptorSchema,
-]);
+/** A stored rule always names the reviewed person or agent it applies to. */
+export const TenantToolPolicyBoundDescriptorSchema = z.discriminatedUnion(
+	"kind",
+	[
+		TenantToolPolicyProfileDescriptorSchema,
+		TenantToolPolicyMachineDescriptorSchema,
+		TenantNativeRpcPolicyDescriptorSchema,
+	],
+);
 export type TenantToolPolicyRawMountDescriptor = z.infer<
 	typeof TenantToolPolicyRawMountDescriptorSchema
 >;
@@ -233,11 +229,11 @@ export const TenantToolPolicySchema = z.object({
 	toolRowId: z.string().nullable(),
 	toolDigest: z.string(),
 	ruleDigest: z.string(),
-	mountDescriptor: TenantToolPolicyBoundDescriptorSchema.nullable(),
+	mountDescriptor: TenantToolPolicyBoundDescriptorSchema,
 	mountDigest: z.string().nullable(),
 	predicate: TenantToolPolicyPredicateSchema,
-	effect: z.union([TenantToolPolicyEffectSchema, LegacyEffectSchema]),
-	policySet: TenantToolPolicySetSchema.nullable(),
+	effect: TenantToolPolicyEffectSchema,
+	policySet: TenantToolPolicySetSchema,
 	createdBy: z.string(),
 	createdAt: z.string(),
 	revokedAt: z.string().nullable(),
@@ -249,8 +245,6 @@ export const CreateTenantToolPolicyInputSchema = z
 		expectedRevisionId: z.string().min(1).optional(),
 		regrantRevoked: z.boolean().optional(),
 		recoverDeleted: z.boolean().optional(),
-		recoverUnknownRevisionId: z.string().min(1).optional(),
-		subjectRecoveryMode: z.enum(["revoked", "deleted"]).optional(),
 		exampleArgs: z.record(z.string(), JsonValueSchema),
 		machineConfirmationReceiptId: z.uuid().optional(),
 		policySet: TenantToolPolicySetSchema,
@@ -259,14 +253,8 @@ export const CreateTenantToolPolicyInputSchema = z
 	.refine(
 		(input) =>
 			(!(input.regrantRevoked || input.recoverDeleted) ||
-				!!input.expectedRevisionId ||
-				!!input.recoverUnknownRevisionId) &&
-			!(input.regrantRevoked && input.recoverDeleted) &&
-			(!input.recoverUnknownRevisionId ||
-				!!input.regrantRevoked ||
-				!!input.recoverDeleted) &&
-			(!input.subjectRecoveryMode ||
-				(!!input.recoverUnknownRevisionId && !!input.expectedRevisionId)),
+				!!input.expectedRevisionId) &&
+			!(input.regrantRevoked && input.recoverDeleted),
 	);
 export const DeletedTenantPolicyFencesSchema = z.object({
 	items: z.array(

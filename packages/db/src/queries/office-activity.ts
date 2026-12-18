@@ -106,6 +106,7 @@ export async function recordOfficeObservation(
 			id: crypto.randomUUID(),
 			...key,
 			value: { rows: [row] },
+			revision: 1,
 			createdAt: now,
 			updatedAt: now,
 		})
@@ -127,6 +128,7 @@ export async function recordOfficeObservation(
  ) WHERE position <= CASE WHEN source = 'supervisor' THEN ${OFFICE_SUPERVISOR_LIMIT} ELSE ${OFFICE_HOOK_LIMIT} END
  ORDER BY json_extract(value, '$.at') DESC, json_extract(value, '$.id') DESC
 ))))`,
+				revision: sql`${userConfigs.revision} + 1`,
 				updatedAt: now,
 			},
 		});

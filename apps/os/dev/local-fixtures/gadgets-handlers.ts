@@ -77,7 +77,7 @@ export const gadgetHandlers: Record<string, (input: never) => unknown> = {
 				manifest: {
 					entry: `tedix:app/${role === "feed" ? "activity-feed" : "decision-deck"}`,
 					capabilities: [],
-					navigation: { board: true, work: role, workDefault: role === "deck" },
+					navigation: { work: role, workDefault: role === "deck" },
 					config:
 						role === "feed"
 							? { version: 1, scope: "organization", projects: [] }
@@ -125,7 +125,6 @@ export const gadgetHandlers: Record<string, (input: never) => unknown> = {
 				manifest: {
 					entry: "tedix:app/office",
 					capabilities: [],
-					navigation: { board: true },
 					config: { version: 1 },
 				},
 				sourceArtifactRef: null,
@@ -150,7 +149,7 @@ export const gadgetHandlers: Record<string, (input: never) => unknown> = {
 				currentRevision &&
 				(input.entry
 					? currentRevision.manifest.entry === input.entry
-					: navigation?.work || navigation?.board) &&
+					: navigation?.work) &&
 				// A sidebar page looks up only the app placed on it.
 				(!input.sidebar || navigation?.sidebar === input.sidebar)
 				? [{ gadget, currentRevision }]

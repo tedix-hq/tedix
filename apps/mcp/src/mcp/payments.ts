@@ -88,6 +88,26 @@ export async function checkToolPayment(params: {
 		};
 	}
 	const policy = resolved.policy;
+	if (resolved.kind === "invalidNetwork") {
+		return {
+			paid: false,
+			result: {
+				isError: true,
+				content: [
+					{
+						type: "text",
+						text: `Payment rejected for tool "${params.tool.toolId}": its payment policy names network "${policy.network}", which is not a CAIP-2 network id such as "eip155:8453" or "solana:devnet". Paid calls fail closed until the tool's payment policy is fixed.`,
+					},
+				],
+				_meta: {
+					"x-tedix/paymentRejected": {
+						reason: "invalid_payment_network",
+						toolId: params.tool.toolId,
+					},
+				},
+			},
+		};
+	}
 
 	const requirementId = await buildRequirementId(
 		params.agent,

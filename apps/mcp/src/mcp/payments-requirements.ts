@@ -8,7 +8,6 @@ import type { AppTool, ServerContext } from "./server-context";
 import {
 	buildFacilitatorChallenge,
 	decodeFacilitatorPaymentToken,
-	X402_LEGACY_NETWORKS,
 } from "./x402-facilitator";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
@@ -56,11 +55,7 @@ function buildMockRequirements(params: {
 	const resource = `mcp://${params.agent.appSlug}/tools/${params.tool.toolId}#${params.requirementId}`;
 	const requirement: X402ExactPaymentRequirements = {
 		scheme: "exact",
-		network:
-			X402_LEGACY_NETWORKS[params.policy.network] ??
-			(params.policy.network.includes(":")
-				? params.policy.network
-				: `mock:${params.policy.network}`),
+		network: params.policy.network,
 		asset: params.policy.asset ?? params.policy.currency ?? "USDC",
 		amount: convertToTokenAmount(params.policy.amount, 6),
 		payTo: params.policy.recipient,

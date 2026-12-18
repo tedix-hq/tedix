@@ -41,6 +41,15 @@ const AutonomyLevelSchema = z.enum(["manual", "supervised", "autonomous"]);
 export type AutonomyLevel = z.infer<typeof AutonomyLevelSchema>;
 
 /**
+ * Graduation complexity floor for new gates. Conservative: with the mechanical complexity formula
+ * (`toolCallCount + workItemLink + durationPoints`), a floor of 2 means a
+ * streak-eligible success needs at least two tool calls, or one tool call
+ * plus a linked work item, or one tool call plus ≥1 minute of execution —
+ * zero-execution or single-trivial-call successes are graduation-inert.
+ */
+export const DEFAULT_GATE_MIN_COMPLEXITY = 2;
+
+/**
  * GateConfig — stored as JSON string in the `gate_config` TEXT column.
  *
  * Drives the autonomy dial: manual → supervised → autonomous.
@@ -71,12 +80,13 @@ export const GateConfigSchema = z.object({
 			 * Episode complexity is derived mechanically from execution links:
 			 * `toolCallCount + workItemLink(1) + durationPoints(0|1|2)` — see
 			 * `computeEpisodeComplexity()` in `apps/api/src/services/mission-os.ts`.
-			 * Optional for stored-config compatibility; absent means
-			 * `DEFAULT_GATE_MIN_COMPLEXITY` applies.
 			 */
-			minComplexity: z.number().min(0).max(100).optional(),
+			minComplexity: z.number().min(0).max(100),
 		})
-		.default({ consecutiveSuccesses: 5 }),
+		.default({
+			consecutiveSuccesses: 5,
+			minComplexity: DEFAULT_GATE_MIN_COMPLEXITY,
+		}),
 
 	/** Current streak of consecutive successes (reset on failure) */
 	currentStreak: z.number().min(0).default(0),
@@ -88,15 +98,22 @@ export const GateConfigSchema = z.object({
 export type GateConfig = z.infer<typeof GateConfigSchema>;
 
 /**
- * Default graduation complexity floor applied when
- * `graduationCriteria.minComplexity` is absent (legacy stored configs).
- * Conservative: with the mechanical complexity formula
- * (`toolCallCount + workItemLink + durationPoints`), a floor of 2 means a
- * streak-eligible success needs at least two tool calls, or one tool call
- * plus a linked work item, or one tool call plus ≥1 minute of execution —
- * zero-execution or single-trivial-call successes are graduation-inert.
+ * Gate config as written through the API. Keys outside the gate model (for
+ * example `continuity`) pass through; graduation criteria, when given, must
+ * be complete so stored gates always carry their complexity floor.
  */
-export const DEFAULT_GATE_MIN_COMPLEXITY = 2;
+const GateConfigInputSchema = BoundedJsonObjectSchema.refine(
+	(value) =>
+		value.graduationCriteria === undefined ||
+		GateConfigSchema.shape.graduationCriteria
+			.unwrap()
+			.safeParse(value.graduationCriteria).success,
+	{
+		message:
+			"graduationCriteria needs minComplexity (0-100) and a valid consecutiveSuccesses",
+		path: ["graduationCriteria"],
+	},
+);
 
 /**
  * Default gate auto-applied when a standing objective is created without a
@@ -214,7 +231,7 @@ export const tediObjectivesContract = oc
 					type: ObjectiveTypeSchema.default("standing"),
 					riskLevel: ObjectiveRiskLevelSchema.default("medium"),
 					priority: z.number().min(0).max(999).default(0),
-					gateConfig: BoundedJsonObjectSchema.optional(),
+					gateConfig: GateConfigInputSchema.optional(),
 					budgetConfig: ObjectiveBudgetConfigInputSchema.optional(),
 				}),
 			)
@@ -279,7 +296,7 @@ export const tediObjectivesContract = oc
 					status: ObjectiveStatusSchema.optional(),
 					riskLevel: ObjectiveRiskLevelSchema.optional(),
 					priority: z.number().min(0).max(999).optional(),
-					gateConfig: BoundedJsonObjectSchema.optional(),
+					gateConfig: GateConfigInputSchema.optional(),
 					budgetConfig: ObjectiveBudgetConfigInputSchema.optional(),
 					progress: BoundedJsonObjectSchema.optional(),
 				}),

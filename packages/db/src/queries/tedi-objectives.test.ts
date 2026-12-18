@@ -363,7 +363,7 @@ describe.each(["d1", "postgres"] as const)("tedi-objectives (%s)", (store) => {
 		const explicit = {
 			autonomyLevel: "manual",
 			gateType: "always",
-			graduationCriteria: { consecutiveSuccesses: 10 },
+			graduationCriteria: { consecutiveSuccesses: 10, minComplexity: 2 },
 			currentStreak: 0,
 			lastGraduatedAt: null,
 		};

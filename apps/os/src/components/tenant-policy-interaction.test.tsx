@@ -136,14 +136,6 @@ vi.mock("@/lib/os-query-options", () => {
 							sourceAppId: "source",
 							sourceToolId: "write",
 						},
-						{
-							rootAppId: "root",
-							mountedToolId: "write",
-							revisionId: "unknown-rule",
-							sourceAppId: "source",
-							sourceToolId: "write",
-							subjectKey: null,
-						},
 					],
 				}),
 				listTenantToolPolicies: query("rules", {

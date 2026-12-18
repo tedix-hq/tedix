@@ -46,11 +46,7 @@ export const defaultSidebarApps = {
 } satisfies Record<OsSidebarPage, OsGadgetManifest>;
 
 function workAppRole(manifest: OsGadgetManifest): "feed" | "deck" | null {
-	if (manifest.navigation?.work) return manifest.navigation.work;
-	if (!manifest.navigation?.board) return null;
-	if (manifest.entry === "tedix:app/activity-feed") return "feed";
-	if (manifest.entry === "tedix:app/decision-deck") return "deck";
-	return null;
+	return manifest.navigation?.work ?? null;
 }
 
 function workApp(data: {

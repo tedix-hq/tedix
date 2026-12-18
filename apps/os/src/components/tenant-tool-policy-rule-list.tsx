@@ -13,7 +13,6 @@ import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
-import { descriptorMount } from "@/components/tenant-tool-policy-descriptor";
 
 type TenantToolPolicyRule = Awaited<
 	ReturnType<typeof osApi.mcpGovernance.listTenantToolPolicies>
@@ -31,10 +30,7 @@ export function TenantToolPolicyRuleList({
 }: {
 	canChange: boolean;
 	onChanged: () => Promise<unknown>;
-	onEdit: (
-		rule: TenantToolPolicyRule,
-		mount: NonNullable<ReturnType<typeof descriptorMount>>,
-	) => void;
+	onEdit: (rule: TenantToolPolicyRule) => void;
 	onReviewDeleted: (fence: DeletedTenantPolicyFence) => void;
 }) {
 	const policies = useQuery(
@@ -80,39 +76,26 @@ export function TenantToolPolicyRuleList({
 			) : null}
 			<ul className="m-0 grid list-none gap-2 p-0">
 				{(policies.data?.items ?? []).map((rule) => {
-					const mount = descriptorMount(rule.mountDescriptor);
-					const toolLabel =
-						mount?.mountedToolId ?? rule.toolRowId ?? "this tool";
+					const descriptor = rule.mountDescriptor;
+					const mount = descriptor.mount;
+					const toolLabel = mount.mountedToolId;
 					return (
 						<li
 							key={rule.id}
 							className="grid gap-1 border-b border-kumo-hairline pb-2"
 						>
 							<span>
-								{mount?.mountedToolId ?? rule.toolRowId} ·{" "}
+								{mount.mountedToolId} ·{" "}
 								{rule.revokedAt
 									? "Revoked record"
 									: "Saved record · current status unknown"}
 							</span>
 							<Text as="span" role="label" tone="secondary">
-								{mount && "providerId" in mount
-									? mount.providerId
-									: "Internal action"}{" "}
-								·{" "}
-								{rule.policySet
-									? `${rule.policySet.rules.length} ${rule.policySet.rules.length === 1 ? "rule" : "rules"}`
-									: "Legacy rule"}
-								{rule.mountDescriptor &&
-								"kind" in rule.mountDescriptor &&
-								rule.mountDescriptor.kind === "profile"
+								{"providerId" in mount ? mount.providerId : "Internal action"} ·{" "}
+								{`${rule.policySet.rules.length} ${rule.policySet.rules.length === 1 ? "rule" : "rules"}`}
+								{descriptor.kind === "profile"
 									? " · Person"
-									: ""}
-								{rule.mountDescriptor &&
-								"kind" in rule.mountDescriptor &&
-								(rule.mountDescriptor.kind === "machine" ||
-									rule.mountDescriptor.kind === "native_rpc")
-									? ` · Agent${rule.mountDescriptor.subject.scope === "session" ? " · This session" : " · Verified sessions"}`
-									: ""}
+									: ` · Agent${descriptor.subject.scope === "session" ? " · This session" : " · Verified sessions"}`}
 							</Text>
 							<Collapsible>
 								<CollapsibleDefaultTrigger>
@@ -121,45 +104,30 @@ export function TenantToolPolicyRuleList({
 								<CollapsibleDefaultContent>
 									<Text as="p" role="label" tone="secondary">
 										Rule ID: {rule.id}. Reviewed identity:{" "}
-										{rule.mountDescriptor && "kind" in rule.mountDescriptor
-											? rule.mountDescriptor.kind === "profile"
-												? rule.mountDescriptor.actorUserId
-												: rule.mountDescriptor.subject.principalId
-											: "not recorded"}
+										{descriptor.kind === "profile"
+											? descriptor.actorUserId
+											: descriptor.subject.principalId}
 										.
 									</Text>
 									<Text as="p" role="label" tone="secondary">
 										Operation:{" "}
-										{mount &&
-											("upstreamOperation" in mount
-												? mount.upstreamOperation
-												: mount.endpoint)}
+										{"upstreamOperation" in mount
+											? mount.upstreamOperation
+											: mount.endpoint}
 										. Connection:{" "}
-										{mount && "connectionInstanceId" in mount
+										{"connectionInstanceId" in mount
 											? (mount.connectionInstanceId ?? "verified account")
 											: "Internal RPC"}
 										.
 									</Text>
 									<CodeBlock
-										code={JSON.stringify(
-											rule.policySet ?? rule.predicate,
-											null,
-											2,
-										)}
+										code={JSON.stringify(rule.policySet, null, 2)}
 										lang="json"
 									/>
 								</CollapsibleDefaultContent>
 							</Collapsible>
-							{canChange &&
-							rule.policySet &&
-							mount &&
-							(rule.revokedAt ||
-								(rule.mountDescriptor && "kind" in rule.mountDescriptor)) ? (
-								<Button
-									variant="ghost"
-									size="sm"
-									onClick={() => onEdit(rule, mount)}
-								>
+							{canChange ? (
+								<Button variant="ghost" size="sm" onClick={() => onEdit(rule)}>
 									{rule.revokedAt
 										? "Review new rule after revocation"
 										: "Edit rule"}
@@ -206,10 +174,7 @@ export function TenantToolPolicyRuleList({
 			{(deletedPolicies.data?.items ?? []).map((fence) => (
 				<div key={fence.revisionId}>
 					<Text as="p" role="label">
-						Deleted rule for {fence.mountedToolId}; no old approval is active.{" "}
-						{fence.subjectKey === null
-							? "The prior person or agent is unknown. A fresh review is needed to create a new rule."
-							: ""}
+						Deleted rule for {fence.mountedToolId}; no old approval is active.
 					</Text>
 					{canChange ? (
 						<Button

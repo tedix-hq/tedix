@@ -1,7 +1,8 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import type {
-	McpPaymentEvent,
-	McpPaymentPolicy,
+import {
+	type McpPaymentEvent,
+	type McpPaymentPolicy,
+	PAYMENT_NETWORK_PATTERN,
 } from "@tedix/api-contract/schemas/mcp-payments";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
 import { useState } from "react";
@@ -79,8 +80,9 @@ export function EffectiveBudgetLookup({
 		network: form.network.trim(),
 	};
 	const tediInvalid = draft.tediId !== "" && !UUID_TEXT.test(draft.tediId);
+	const networkInvalid = !PAYMENT_NETWORK_PATTERN.test(draft.network);
 	const valid =
-		Boolean(draft.appSlug && draft.toolId && draft.network) && !tediInvalid;
+		Boolean(draft.appSlug && draft.toolId) && !tediInvalid && !networkInvalid;
 	const [target, setTarget] = useState<EffectiveTarget | null>(() =>
 		valid ? toTarget(draft) : null,
 	);
@@ -126,6 +128,11 @@ export function EffectiveBudgetLookup({
 					{tediInvalid && (
 						<Text role="label" tone="warning">
 							Enter a full agent ID or leave it empty.
+						</Text>
+					)}
+					{draft.network !== "" && networkInvalid && (
+						<Text role="label" tone="warning">
+							Enter a network ID such as solana:devnet or eip155:8453.
 						</Text>
 					)}
 					<Button

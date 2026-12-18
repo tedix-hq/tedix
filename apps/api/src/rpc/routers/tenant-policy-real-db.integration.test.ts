@@ -350,8 +350,8 @@ describe("owner policy against a real local D1 facade", () => {
 				organizationId: "10000000-0000-4000-8000-000000000001",
 				rootAppId: candidate.rootAppId,
 				mountedToolId: candidate.mountedToolId,
-				policyId: "unknown-fixture",
-				subjectKey: null,
+				policyId: "deleted-fixture",
+				subjectKey: JSON.stringify(["user", candidate.actorUserId]),
 			});
 			expect(
 				(
@@ -370,7 +370,7 @@ describe("owner policy against a real local D1 facade", () => {
 				.prepare(
 					"DELETE FROM tenant_tool_policy_mount_revisions WHERE policy_id = ?",
 				)
-				.run("unknown-fixture");
+				.run("deleted-fixture");
 			expect(
 				(
 					await gateway.resolveTenantPolicyCandidate({

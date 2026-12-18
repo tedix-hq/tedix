@@ -393,8 +393,7 @@ function toGateSummary(objective: TediObjective): ObjectiveGateSummary {
 		autonomyLevel: gate.autonomyLevel,
 		currentStreak: gate.currentStreak,
 		consecutiveSuccessesRequired: gate.graduationCriteria.consecutiveSuccesses,
-		minComplexity:
-			gate.graduationCriteria.minComplexity ?? DEFAULT_GATE_MIN_COMPLEXITY,
+		minComplexity: gate.graduationCriteria.minComplexity,
 		lastGraduatedAt: gate.lastGraduatedAt,
 	};
 }

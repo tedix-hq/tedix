@@ -112,7 +112,7 @@ export async function joinWorkspaceChats(
 ): Promise<void> {
 	const now = new Date().toISOString();
 	const namespace = followNamespace(scope.organizationId, workspaceId);
-	// Seven bound values per row.
+	// Eight bound values per row.
 	for (const chunk of chunkForBoundParams([...new Set(conversationIds)], 12))
 		await db
 			.insert(userConfigs)
@@ -123,6 +123,7 @@ export async function joinWorkspaceChats(
 					namespace,
 					key: conversationId,
 					value: { state: "joined" },
+					revision: 1,
 					createdAt: now,
 					updatedAt: now,
 				})),

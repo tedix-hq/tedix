@@ -46,7 +46,7 @@ describe("managed MCP payment guardrails", () => {
 			appSlug: null,
 			toolId: null,
 			currency: "USDC",
-			network: "solana-devnet",
+			network: "solana:devnet",
 			enabled: true,
 			maxAmount: "10",
 			windowSeconds: 3600,
@@ -64,7 +64,7 @@ describe("managed MCP payment guardrails", () => {
 			appSlug: "paymesh-demo",
 			toolId: "premium_research_brief",
 			currency: "USDC",
-			network: "solana-devnet",
+			network: "solana:devnet",
 		};
 		await expect(
 			getEffectiveMcpPaymentPolicy(db, target),

@@ -139,7 +139,7 @@ describe("standing approval matching", () => {
 			),
 		).toBeUndefined();
 	});
-	it("does not revive legacy broad Home rules", () => {
+	it("fails closed on an enabled broad Home rule", () => {
 		expect(
 			matchingApprovalRule(approval, [{ ...rule, toolSlug: null, verb: null }]),
 		).toBeUndefined();

@@ -4,7 +4,8 @@ import { organizations } from "./organizations";
 
 /**
  * Organization approval rules for runtime actions and Work admission.
- * Legacy standing approvals retain runtime-only scope. Named requirements
+ * Standing approvals are runtime-only; an enabled one for Home writes names
+ * an exact tool and verb. Named requirements
  * add approval gates; they never replace either subject's minimum gates.
  * Every mutation advances the organization revision in the same batch.
  */

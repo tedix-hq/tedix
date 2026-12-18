@@ -1,6 +1,7 @@
 import { Plus } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { PAYMENT_NETWORK_PATTERN } from "@tedix/api-contract/schemas/mcp-payments";
 import {
 	PaymentList,
 	PaymentTediName,
@@ -116,7 +117,7 @@ const ACCOUNT_FIELDS = [
 const EMPTY_ACCOUNT_FORM = {
 	label: "",
 	publicAddress: "",
-	network: "solana-devnet",
+	network: "solana:devnet",
 	asset: "USDC",
 };
 
@@ -145,7 +146,9 @@ function RegisterPaymentAccountDialog({
 		network: form.network.trim(),
 		asset: form.asset.trim(),
 	};
-	const valid = Object.values(input).every(Boolean);
+	const valid =
+		Object.values(input).every(Boolean) &&
+		PAYMENT_NETWORK_PATTERN.test(input.network);
 
 	return (
 		<Dialog
@@ -191,6 +194,12 @@ function RegisterPaymentAccountDialog({
 							/>
 						</div>
 					))}
+					{input.network !== "" &&
+						!PAYMENT_NETWORK_PATTERN.test(input.network) && (
+							<Text role="label" tone="warning">
+								Enter a network ID such as solana:devnet or eip155:8453.
+							</Text>
+						)}
 					{registerAccount.isError && (
 						<Alert variant="destructive">
 							<AlertDescription>

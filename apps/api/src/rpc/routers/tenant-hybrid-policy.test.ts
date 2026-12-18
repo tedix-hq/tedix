@@ -78,7 +78,6 @@ vi.mock("@tedix/db/queries/tenant-tool-policy", async (load) => {
 		findTenantToolPolicyCandidatesBySource: mocks.sourceCandidates,
 		createTenantToolPolicyPreparation: mocks.prepare,
 		consumeTenantToolPolicyPreparation: mocks.consumePreparation,
-		createTenantToolPolicy: mocks.create,
 		replaceTenantToolPolicy: mocks.create,
 	};
 });

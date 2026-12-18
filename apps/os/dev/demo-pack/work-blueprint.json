@@ -4,7 +4,7 @@
 			"name": "Activity",
 			"manifest": {
 				"entry": "tedix:app/activity-feed",
-				"navigation": { "board": true, "work": "feed" },
+				"navigation": { "work": "feed" },
 				"capabilities": [],
 				"config": { "version": 1, "scope": "organization", "projects": [] }
 			}
@@ -13,7 +13,7 @@
 			"name": "Decisions",
 			"manifest": {
 				"entry": "tedix:app/decision-deck",
-				"navigation": { "board": true, "work": "deck", "workDefault": true },
+				"navigation": { "work": "deck", "workDefault": true },
 				"capabilities": [],
 				"config": {
 					"version": 1,

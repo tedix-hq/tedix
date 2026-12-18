@@ -124,19 +124,19 @@ describe("os approval rules", () => {
 	});
 });
 
-it("persists exact tool and verb scopes independently of legacy kind rules", async () => {
+it("keeps exact tool and verb scopes apart from kind-only rules", async () => {
 	const db = fixture();
 	const { findEnabledOsApprovalRuleByScope } =
 		await import("./os-approval-rules");
 	await createOsApprovalRule(
 		db,
-		rule({ id: "broad", actionKind: "home.tool_write" }),
+		rule({ id: "broad", actionKind: "connector.write" }),
 	);
 	const scoped = await createOsApprovalRule(
 		db,
 		rule({
 			id: "scoped",
-			actionKind: "home.tool_write",
+			actionKind: "connector.write",
 			toolSlug: "notes.update_note",
 			verb: "update",
 		}),
@@ -148,14 +148,14 @@ it("persists exact tool and verb scopes independently of legacy kind rules", asy
 	expect(
 		(
 			await findEnabledOsApprovalRuleByScope(db, "org-1", {
-				actionKind: "home.tool_write",
+				actionKind: "connector.write",
 			})
 		)?.id,
 	).toBe("broad");
 	expect(
 		(
 			await findEnabledOsApprovalRuleByScope(db, "org-1", {
-				actionKind: "home.tool_write",
+				actionKind: "connector.write",
 				toolSlug: "notes.update_note",
 				verb: "update",
 			})
@@ -163,7 +163,7 @@ it("persists exact tool and verb scopes independently of legacy kind rules", asy
 	).toBe("scoped");
 	expect(
 		await findEnabledOsApprovalRuleByScope(db, "org-2", {
-			actionKind: "home.tool_write",
+			actionKind: "connector.write",
 			toolSlug: "notes.update_note",
 			verb: "update",
 		}),

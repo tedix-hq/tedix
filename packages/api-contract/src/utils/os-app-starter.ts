@@ -35,10 +35,7 @@ export function isBuiltInAppSurface(manifest: OsGadgetManifest): boolean {
 	)
 		return true;
 	return Boolean(
-		manifest.navigation?.board ||
-		manifest.navigation?.work ||
-		settings.workConfig ||
-		settings.workView,
+		manifest.navigation?.work || settings.workConfig || settings.workView,
 	);
 }
 

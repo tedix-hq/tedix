@@ -26,6 +26,7 @@ import {
 	setOsApprovalRuleEnabled,
 } from "@tedix/db/queries/os-approval-rules";
 import { approvalRuleInForce } from "@tedix/api-contract/utils/organization-approval-policy";
+import { OrganizationApprovalRuleSchema } from "@tedix/api-contract/schemas/organization-approval-policy";
 
 import type { OsApprovalRuleRow } from "@tedix/db/schema/os-approval-rules";
 import { withOrg } from "../org-scope";
@@ -237,6 +238,15 @@ const setEnabledProcedure = manageRules.setEnabled
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
 				"Only a standing approval can expire",
+			);
+		if (
+			input.enabled &&
+			!OrganizationApprovalRuleSchema.safeParse({ ...existing, enabled: true })
+				.success
+		)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"This approval rule cannot be enabled as stored; create a rule with an exact tool and verb",
 			);
 		if (input.enabled && existing.decision === "require_approval")
 			await requireActivePrincipal(queryDb(context), {

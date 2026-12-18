@@ -77,7 +77,7 @@ export async function workAppInventory(context: BaseContext) {
 	return {
 		...apps,
 		spaces,
-		// Card review apps need no board navigation to contribute their sources.
+		// Card review apps need no Work navigation to contribute their sources.
 		reviewSources: sourceApps.flatMap(({ gadget, revision }) => {
 			if (!visible.has(gadget.workspaceId)) return [];
 			const binding = factorySourcesFromManifest(JSON.parse(revision.manifest));
@@ -129,12 +129,7 @@ export function appManifest(
 	const candidates = apps.items.filter(
 		({ gadget, currentRevision: { manifest } }) =>
 			(!gadgetId || gadget.id === gadgetId) &&
-			(manifest.navigation?.work === role ||
-				(manifest.navigation?.board &&
-					manifest.entry ===
-						(role === "deck"
-							? "tedix:app/decision-deck"
-							: "tedix:app/activity-feed"))),
+			manifest.navigation?.work === role,
 	);
 	const editable = candidates.filter(
 		(app) => workViewRole(app.currentRevision.manifest) === role,

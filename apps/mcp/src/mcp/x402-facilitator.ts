@@ -16,16 +16,6 @@ const FACILITATOR_TIMEOUT_MS = 30_000;
 const FACILITATOR_CACHE_TTL_MS = 5 * 60_000;
 const MAX_CACHED_FACILITATORS = 16;
 
-/** Short payment network names a policy may use, mapped to CAIP-2 ids. */
-export const X402_LEGACY_NETWORKS: Readonly<Record<string, string>> = {
-	base: "eip155:8453",
-	"base-sepolia": "eip155:84532",
-	ethereum: "eip155:1",
-	sepolia: "eip155:11155111",
-	"solana-devnet": "solana:devnet",
-	"solana-mainnet": "solana:mainnet",
-};
-
 const serverCache = new Map<
 	string,
 	{ server: Promise<x402ResourceServer>; expiresAt: number }
@@ -51,14 +41,13 @@ export interface VerifiedFacilitatorPayment {
 	verification: VerifyResponse;
 }
 
-function normalizeNetwork(network: string): `eip155:${string}` {
-	const normalized = X402_LEGACY_NETWORKS[network] ?? network;
-	if (!/^eip155:\d+$/.test(normalized)) {
+function evmNetwork(network: string): `eip155:${string}` {
+	if (!/^eip155:\d+$/.test(network)) {
 		throw new Error(
 			`Facilitator mode currently supports EVM CAIP-2 networks only, received ${network}`,
 		);
 	}
-	return normalized as `eip155:${string}`;
+	return network as `eip155:${string}`;
 }
 
 export function normalizeFacilitatorUrl(value: string): string {
@@ -142,7 +131,7 @@ export async function buildFacilitatorChallenge(
 		scheme: "exact",
 		payTo: params.recipient,
 		price: params.amount,
-		network: normalizeNetwork(params.network),
+		network: evmNetwork(params.network),
 		maxTimeoutSeconds: params.maxTimeoutSeconds,
 		extra: params.extra,
 	});

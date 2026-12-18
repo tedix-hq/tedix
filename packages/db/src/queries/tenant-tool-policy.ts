@@ -1,7 +1,6 @@
 import { anyIds, jsonParameter, coreStore } from "../core-store/dialect";
 import { coreTable } from "../core-store/client";
 import { and, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/sqlite-core";
 import type { DbQueryClient } from "../query-client";
 import {
 	type NewTenantToolPolicyRow,
@@ -269,47 +268,6 @@ export async function consumeTenantToolPolicyPreparation(
 	return row;
 }
 
-export async function createTenantToolPolicy(
-	db: DbQueryClient,
-	row: NewTenantToolPolicyRow,
-) {
-	const tenantToolPolicies = coreTable(db, d1TenantToolPolicies);
-	const tenantToolPolicyMountRevisions = coreTable(
-		db,
-		d1TenantToolPolicyMountRevisions,
-	);
-	if (!row.rootAppId || !row.mountedToolId)
-		throw new Error("Mount identity is required");
-	const descriptor = row.mountDescriptor as {
-		sourceToolId?: unknown;
-		mount?: { sourceToolId?: unknown };
-	} | null;
-	const sourceToolId =
-		descriptor?.mount?.sourceToolId ?? descriptor?.sourceToolId;
-	const [createdRows] = await db.batch([
-		db.insert(tenantToolPolicies).values(row).returning(),
-		db
-			.insert(tenantToolPolicyMountRevisions)
-			.values({
-				organizationId: row.organizationId,
-				rootAppId: row.rootAppId,
-				mountedToolId: row.mountedToolId,
-				policyId: row.id,
-				subjectKey: tenantPolicySubjectKey(row.mountDescriptor),
-				sourceAppId: row.appId,
-				sourceToolRowId: row.toolRowId,
-				sourceToolId:
-					typeof sourceToolId === "string" && sourceToolId
-						? sourceToolId
-						: null,
-			})
-			.returning(),
-	]);
-	const created = createdRows[0];
-	if (!created) throw new Error("Policy revision was not recorded");
-	return created;
-}
-
 /** Atomically create on an empty mount or replace the latest unrevoked revision. */
 export async function replaceTenantToolPolicy(
 	db: DbQueryClient,
@@ -317,8 +275,6 @@ export async function replaceTenantToolPolicy(
 	expectedRevisionId: string | null,
 	regrantRevoked = false,
 	recoverDeleted = false,
-	recoverUnknownRevisionId: string | null = null,
-	subjectRecoveryMode: "revoked" | "deleted" | null = null,
 ) {
 	const tenantToolPolicies = coreTable(db, d1TenantToolPolicies);
 	const tenantToolPolicyMountRevisions = coreTable(
@@ -327,42 +283,26 @@ export async function replaceTenantToolPolicy(
 	);
 	if (!row.rootAppId || !row.mountedToolId)
 		throw new Error("Mount identity is required");
-	if (
-		(regrantRevoked || recoverDeleted) &&
-		!expectedRevisionId &&
-		!recoverUnknownRevisionId
-	)
+	if ((regrantRevoked || recoverDeleted) && !expectedRevisionId)
 		throw new Error("Prior revision identity is required");
 	if (regrantRevoked && recoverDeleted)
 		throw new Error("Choose one recovery mode");
 	const descriptor = row.mountDescriptor as {
-		sourceToolId?: unknown;
 		mount?: { sourceToolId?: unknown };
 	} | null;
-	const sourceToolId =
-		descriptor?.mount?.sourceToolId ?? descriptor?.sourceToolId;
+	const sourceToolId = descriptor?.mount?.sourceToolId;
 	const subjectKey = tenantPolicySubjectKey(row.mountDescriptor);
 	if (!subjectKey) throw new Error("A verified subject is required");
-	if (recoverUnknownRevisionId && !regrantRevoked && !recoverDeleted)
-		throw new Error("Select a recovery mode");
-	const unknownRecovery = recoverUnknownRevisionId !== null;
 	const expectedId =
 		coreStore(db) === "postgres"
 			? sql`${expectedRevisionId}::text`
 			: sql`${expectedRevisionId}`;
-	const recoveryId =
-		coreStore(db) === "postgres"
-			? sql`${recoverUnknownRevisionId}::text`
-			: sql`${recoverUnknownRevisionId}`;
-	if (subjectRecoveryMode && (!unknownRecovery || !expectedRevisionId))
-		throw new Error("Subject recovery requires both reviewed revisions");
-	const unknown = alias(tenantToolPolicyMountRevisions, "u");
 	const [createdRows] = await db.batch([
 		db
 			.insert(tenantToolPolicies)
 			.select(
 				// Raw: a FROM-less SELECT gated only by EXISTS fences; Drizzle selects need a FROM.
-				sql`SELECT ${row.id}, ${row.organizationId}, ${row.appId}, ${row.rootAppId}, ${row.mountedToolId}, ${row.toolRowId}, ${row.toolDigest}, ${row.ruleDigest}, ${jsonParameter(db, row.mountDescriptor ?? null)}, ${row.mountDigest ?? null}, ${row.resourceGenerationDigest ?? null}, ${jsonParameter(db, row.predicate)}, ${jsonParameter(db, row.effect)}, ${jsonParameter(db, row.policySet ?? null)}, ${row.createdBy}, ${row.createdAt}, ${row.revokedAt ?? null} WHERE ((${!unknownRecovery} AND NOT EXISTS (SELECT 1 FROM tenant_tool_policy_mount_revisions AS unknown WHERE unknown.organization_id = ${row.organizationId} AND unknown.root_app_id = ${row.rootAppId} AND unknown.mounted_tool_id = ${row.mountedToolId} AND unknown.subject_key IS NULL AND unknown.sequence = (SELECT MAX(u2.sequence) FROM tenant_tool_policy_mount_revisions AS u2 WHERE u2.organization_id = unknown.organization_id AND u2.root_app_id = unknown.root_app_id AND u2.mounted_tool_id = unknown.mounted_tool_id AND u2.subject_key IS NULL) AND NOT EXISTS (SELECT 1 FROM tenant_tool_policy_mount_revisions AS retired WHERE retired.organization_id = unknown.organization_id AND retired.root_app_id = unknown.root_app_id AND retired.mounted_tool_id = unknown.mounted_tool_id AND retired.retired_unknown_sequence = unknown.sequence))) OR (${unknownRecovery} AND EXISTS (SELECT 1 FROM tenant_tool_policy_mount_revisions AS unknown LEFT JOIN tenant_tool_policies AS old ON old.id = unknown.policy_id AND old.organization_id = unknown.organization_id WHERE unknown.organization_id = ${row.organizationId} AND unknown.root_app_id = ${row.rootAppId} AND unknown.mounted_tool_id = ${row.mountedToolId} AND unknown.subject_key IS NULL AND unknown.policy_id = ${recoveryId} AND unknown.sequence = (SELECT MAX(u2.sequence) FROM tenant_tool_policy_mount_revisions AS u2 WHERE u2.organization_id = unknown.organization_id AND u2.root_app_id = unknown.root_app_id AND u2.mounted_tool_id = unknown.mounted_tool_id AND u2.subject_key IS NULL) AND ((old.id IS NULL AND ${recoverDeleted}) OR (old.id IS NOT NULL AND old.revoked_at IS NOT NULL AND ${regrantRevoked})) AND NOT EXISTS (SELECT 1 FROM tenant_tool_policy_mount_revisions AS retired WHERE retired.organization_id = unknown.organization_id AND retired.root_app_id = unknown.root_app_id AND retired.mounted_tool_id = unknown.mounted_tool_id AND retired.retired_unknown_sequence = unknown.sequence)))) AND ((${expectedId} IS NULL AND NOT EXISTS (SELECT 1 FROM tenant_tool_policy_mount_revisions AS existing WHERE existing.organization_id = ${row.organizationId} AND existing.root_app_id = ${row.rootAppId} AND existing.mounted_tool_id = ${row.mountedToolId} AND existing.subject_key ${coreStore(db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`} ${subjectKey})) OR (${expectedId} IS NOT NULL AND EXISTS (SELECT 1 FROM tenant_tool_policy_mount_revisions AS fence LEFT JOIN tenant_tool_policies AS previous ON previous.id = fence.policy_id AND previous.organization_id = fence.organization_id WHERE fence.organization_id = ${row.organizationId} AND fence.root_app_id = ${row.rootAppId} AND fence.mounted_tool_id = ${row.mountedToolId} AND fence.subject_key ${coreStore(db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`} ${subjectKey} AND fence.policy_id = ${expectedId} AND ((previous.id IS NOT NULL AND previous.revoked_at IS NULL AND ${unknownRecovery ? subjectRecoveryMode === null : !regrantRevoked && !recoverDeleted}) OR (previous.id IS NOT NULL AND previous.revoked_at IS NOT NULL AND ${unknownRecovery ? subjectRecoveryMode === "revoked" : regrantRevoked}) OR (previous.id IS NULL AND ${unknownRecovery ? subjectRecoveryMode === "deleted" : recoverDeleted})) AND fence.sequence = (SELECT MAX(newer.sequence) FROM tenant_tool_policy_mount_revisions AS newer WHERE newer.organization_id = fence.organization_id AND newer.root_app_id = fence.root_app_id AND newer.mounted_tool_id = fence.mounted_tool_id AND newer.subject_key ${coreStore(db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`} fence.subject_key))))`,
+				sql`SELECT ${row.id}, ${row.organizationId}, ${row.appId}, ${row.rootAppId}, ${row.mountedToolId}, ${row.toolRowId}, ${row.toolDigest}, ${row.ruleDigest}, ${jsonParameter(db, row.mountDescriptor ?? null)}, ${row.mountDigest ?? null}, ${row.resourceGenerationDigest ?? null}, ${jsonParameter(db, row.predicate)}, ${jsonParameter(db, row.effect)}, ${jsonParameter(db, row.policySet ?? null)}, ${row.createdBy}, ${row.createdAt}, ${row.revokedAt ?? null} WHERE (${expectedId} IS NULL AND NOT EXISTS (SELECT 1 FROM tenant_tool_policy_mount_revisions AS existing WHERE existing.organization_id = ${row.organizationId} AND existing.root_app_id = ${row.rootAppId} AND existing.mounted_tool_id = ${row.mountedToolId} AND existing.subject_key = ${subjectKey})) OR (${expectedId} IS NOT NULL AND EXISTS (SELECT 1 FROM tenant_tool_policy_mount_revisions AS fence LEFT JOIN tenant_tool_policies AS previous ON previous.id = fence.policy_id AND previous.organization_id = fence.organization_id WHERE fence.organization_id = ${row.organizationId} AND fence.root_app_id = ${row.rootAppId} AND fence.mounted_tool_id = ${row.mountedToolId} AND fence.subject_key = ${subjectKey} AND fence.policy_id = ${expectedId} AND ((previous.id IS NOT NULL AND previous.revoked_at IS NULL AND ${!regrantRevoked && !recoverDeleted}) OR (previous.id IS NOT NULL AND previous.revoked_at IS NOT NULL AND ${regrantRevoked}) OR (previous.id IS NULL AND ${recoverDeleted})) AND fence.sequence = (SELECT MAX(newer.sequence) FROM tenant_tool_policy_mount_revisions AS newer WHERE newer.organization_id = fence.organization_id AND newer.root_app_id = fence.root_app_id AND newer.mounted_tool_id = fence.mounted_tool_id AND newer.subject_key = fence.subject_key)))`,
 			)
 			.returning(),
 		db
@@ -388,21 +328,6 @@ export async function replaceTenantToolPolicy(
 							"source_tool_id",
 						),
 						subjectKey: sql<string>`${subjectKey}`.as("subject_key"),
-						retiredUnknownSequence: sql<number | null>`${db
-							.select({ sequence: unknown.sequence })
-							.from(unknown)
-							.where(
-								and(
-									sql`${recoveryId} IS NOT NULL`,
-									eq(unknown.organizationId, row.organizationId),
-									eq(unknown.rootAppId, row.rootAppId),
-									eq(unknown.mountedToolId, row.mountedToolId),
-									isNull(unknown.subjectKey),
-									sql`${unknown.policyId} = ${recoveryId}`,
-								),
-							)
-							.orderBy(desc(unknown.sequence))
-							.limit(1)}`.as("retired_unknown_sequence"),
 					})
 					.from(tenantToolPolicies)
 					.where(
@@ -462,7 +387,6 @@ export async function listDeletedTenantPolicyFences(
 			and(
 				eq(fence.organizationId, organizationId),
 				isNull(tenantToolPolicies.id),
-				sql`(${fence.subjectKey} IS NOT NULL OR NOT EXISTS (SELECT 1 FROM tenant_tool_policy_mount_revisions AS retired WHERE retired.organization_id = ${fence.organizationId} AND retired.root_app_id = ${fence.rootAppId} AND retired.mounted_tool_id = ${fence.mountedToolId} AND retired.retired_unknown_sequence = ${fence.sequence}))`,
 				sql`${fence.sequence} = (SELECT MAX(newer.sequence) FROM tenant_tool_policy_mount_revisions AS newer WHERE newer.organization_id = ${fence.organizationId} AND newer.root_app_id = ${fence.rootAppId} AND newer.mounted_tool_id = ${fence.mountedToolId} AND newer.subject_key ${coreStore(db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`} ${fence.subjectKey})`,
 			),
 		)
@@ -543,7 +467,6 @@ export async function findTenantToolPolicySubjectFences(
 				eq(fence.organizationId, scope.organizationId),
 				eq(fence.rootAppId, scope.rootAppId),
 				eq(fence.mountedToolId, scope.mountedToolId),
-				sql`(${fence.subjectKey} IS NOT NULL OR NOT EXISTS (SELECT 1 FROM tenant_tool_policy_mount_revisions AS retired WHERE retired.organization_id = ${fence.organizationId} AND retired.root_app_id = ${fence.rootAppId} AND retired.mounted_tool_id = ${fence.mountedToolId} AND retired.retired_unknown_sequence = ${fence.sequence}))`,
 				sql`${fence.sequence} = (SELECT MAX(other.sequence) FROM tenant_tool_policy_mount_revisions AS other WHERE other.organization_id = ${fence.organizationId} AND other.root_app_id = ${fence.rootAppId} AND other.mounted_tool_id = ${fence.mountedToolId} AND other.subject_key ${coreStore(db) === "postgres" ? sql`IS NOT DISTINCT FROM` : sql`IS`} ${fence.subjectKey})`,
 			),
 		)

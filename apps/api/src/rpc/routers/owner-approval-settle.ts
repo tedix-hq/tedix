@@ -244,9 +244,8 @@ async function assertPolicyBindingStillMatches(
 		);
 		if (
 			!descriptor.success ||
-			("kind" in descriptor.data &&
-				(descriptor.data.kind !== "profile" ||
-					descriptor.data.actorUserId !== input.userId)) ||
+			descriptor.data.kind !== "profile" ||
+			descriptor.data.actorUserId !== input.userId ||
 			typeof fields.descriptorDigest !== "string" ||
 			typeof fields.revisionId !== "string" ||
 			typeof fields.ruleDigest !== "string"

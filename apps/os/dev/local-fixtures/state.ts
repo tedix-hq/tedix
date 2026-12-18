@@ -91,7 +91,6 @@ export function installWorkViewFixtures(): void {
 				capabilities: [],
 				entry: `tedix:app/${entry}`,
 				...(index > 0 ? { config: { version: 1 } } : {}),
-				navigation: { board: true },
 			},
 			sourceArtifactRef: null,
 			createdByKind: "user",

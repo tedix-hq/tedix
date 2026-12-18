@@ -24,6 +24,12 @@ export const OrganizationApprovalRuleSchema = z
 			invalid("Work rules cannot select a tool or verb");
 		if (rule.decision === "approve") {
 			if (
+				rule.enabled &&
+				rule.actionKind === "home.tool_write" &&
+				!(rule.toolSlug && rule.verb)
+			)
+				invalid("A standing approval for Home writes needs a tool and verb");
+			if (
 				rule.subject !== "runtime" ||
 				rule.authorityKey ||
 				rule.approverId ||

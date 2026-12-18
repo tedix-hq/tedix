@@ -141,7 +141,11 @@ export const localPolicy = {
 	toolDigest: LOCAL_POLICY_DIGEST,
 	ruleDigest: LOCAL_POLICY_DIGEST,
 	mountDescriptor: {
-		...localRawMount,
+		kind: "profile" as const,
+		mount: localProfileMount,
+		profileId: LOCAL_POLICY_UUID,
+		profileDigest: LOCAL_POLICY_DIGEST,
+		actorUserId: "local-owner",
 		accountRevisionDigest: LOCAL_POLICY_DIGEST,
 	},
 	mountDigest: LOCAL_POLICY_DIGEST,

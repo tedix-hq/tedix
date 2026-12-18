@@ -98,7 +98,7 @@ function createAppWithToolsResponse() {
 						amount: "0.01",
 						currency: "USDC",
 						asset: "USDC",
-						network: "solana-devnet",
+						network: "solana:devnet",
 						recipient: "TedixPayMeshDemo111111111111111111111111111",
 						description:
 							"Pay 0.01 USDC on Solana devnet to call the Tedix PayMesh demo tool",
@@ -382,7 +382,7 @@ describe("payment-gated MCP tools", () => {
 						requirementId,
 						toolId: "premium_research_brief",
 						amount: "0.01",
-						network: "solana-devnet",
+						network: "solana:devnet",
 					},
 				},
 			},

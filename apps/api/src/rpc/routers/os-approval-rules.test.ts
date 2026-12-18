@@ -530,17 +530,18 @@ describe("apply sweep", () => {
 });
 
 describe("exact standing tool rules", () => {
-	it("does not reuse a broad Home rule and sweeps only the exact safe tool", async () => {
+	it("refuses a broad Home rule and sweeps only the exact safe tool", async () => {
 		const fixture = createFixture();
 		const c = clients(fixture);
-		const broad = await c.org1.create({ actionKind: "home.tool_write" });
+		await expect(
+			c.org1.create({ actionKind: "home.tool_write" }),
+		).rejects.toThrow();
 		const input = {
 			actionKind: "home.tool_write",
 			toolSlug: "notes.update_note",
 			verb: "update",
 		};
 		const scoped = await c.org1.create(input);
-		expect(scoped.rule.id).not.toBe(broad.rule.id);
 		expect((await c.org1.create(input)).rule.id).toBe(scoped.rule.id);
 		for (const [id, toolName, actionType] of [
 			[

@@ -62,7 +62,7 @@ function settledEvent(
 		status: "settled",
 		protocol: "x402",
 		mode: "mock",
-		network: "solana-devnet",
+		network: "solana:devnet",
 		asset: "USDC",
 		currency: "USDC",
 		amount: "0.40",
@@ -117,7 +117,7 @@ describe("insertSettledMcpPaymentEventWithinBudget", () => {
 					(id, requirement_id, event_type, status, network, currency, amount,
 					 recipient, app_slug, organization_id, tool_id, settled, created_at)
 				 VALUES ('old', 'req-old', 'payment_settled', 'settled',
-					 'solana-devnet', 'USDC', '99', 'recipient-1', 'paymesh-demo',
+					 'solana:devnet', 'USDC', '99', 'recipient-1', 'paymesh-demo',
 					 '${ORG}', 'premium_research_brief', 1, '2026-07-01 00:00:00')`,
 			)
 			.run();

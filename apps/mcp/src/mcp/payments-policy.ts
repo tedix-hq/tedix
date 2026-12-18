@@ -7,6 +7,7 @@ import { toJsonRecord } from "@tedix/db/utils/json";
 import type { AppTool, ServerContext } from "./server-context";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { contentFreeMcpException, createMcpLogger } from "../log";
+import { PAYMENT_NETWORK_PATTERN } from "@tedix/api-contract/schemas/mcp-payments";
 
 export const log = createMcpLogger("mcp.payments");
 
@@ -193,6 +194,7 @@ export function getToolPaymentPolicy(
 
 export type ResolvedToolPaymentPolicy =
 	| { kind: "unpriced" }
+	| { kind: "invalidNetwork"; policy: TedixToolPaymentPolicy }
 	| { kind: "resolved"; policy: TedixToolPaymentPolicy }
 	| { kind: "loadFailed"; policy: TedixToolPaymentPolicy; error: string };
 
@@ -202,6 +204,11 @@ export async function resolveToolPaymentPolicy(params: {
 }): Promise<ResolvedToolPaymentPolicy> {
 	const policy = getToolPaymentPolicy(params.tool);
 	if (!policy) return { kind: "unpriced" };
+	// A priced tool whose network is not a CAIP-2 id is still a paid tool: it
+	// must not run as unpriced, so the gate denies it instead.
+	if (!PAYMENT_NETWORK_PATTERN.test(policy.network)) {
+		return { kind: "invalidNetwork", policy };
+	}
 	if (!coreStoreReady(params.agent.env)) return { kind: "resolved", policy };
 
 	const orgId = paymentOrganizationId(params.agent);

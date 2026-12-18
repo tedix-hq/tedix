@@ -1046,7 +1046,6 @@ export function applyDemoPack(
 		manifest: {
 			entry: "tedix:app/office",
 			capabilities: [],
-			navigation: { board: true },
 			config: { version: 1 },
 		},
 	});

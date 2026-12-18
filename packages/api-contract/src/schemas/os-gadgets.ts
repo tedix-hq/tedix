@@ -117,7 +117,6 @@ export const OsGadgetManifestSchema = z
 			),
 		navigation: z
 			.strictObject({
-				board: z.boolean().optional(),
 				workspaceDefault: z
 					.boolean()
 					.optional()

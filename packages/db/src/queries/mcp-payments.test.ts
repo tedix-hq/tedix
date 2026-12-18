@@ -9,7 +9,7 @@ describe("sumSettledMcpPaymentAmount", () => {
 				organizationId: "",
 				appSlug: "tedix-unified",
 				currency: "USDC",
-				network: "solana-devnet",
+				network: "solana:devnet",
 				since: "2026-05-11 00:00:00",
 				tediId: "5eed0038-0000-4000-8000-000000000038",
 			}),

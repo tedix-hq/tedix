@@ -5893,7 +5893,8 @@
 										},
 										"graduationCriteria": {
 											"default": {
-												"consecutiveSuccesses": 5
+												"consecutiveSuccesses": 5,
+												"minComplexity": 2
 											},
 											"type": "object",
 											"properties": {
@@ -5908,7 +5909,8 @@
 													"minimum": 0,
 													"maximum": 100
 												}
-											}
+											},
+											"required": ["minComplexity"]
 										},
 										"currentStreak": {
 											"default": 0,
@@ -6039,7 +6041,8 @@
 										},
 										"graduationCriteria": {
 											"default": {
-												"consecutiveSuccesses": 5
+												"consecutiveSuccesses": 5,
+												"minComplexity": 2
 											},
 											"type": "object",
 											"properties": {
@@ -6054,7 +6057,8 @@
 													"minimum": 0,
 													"maximum": 100
 												}
-											}
+											},
+											"required": ["minComplexity"]
 										},
 										"currentStreak": {
 											"default": 0,

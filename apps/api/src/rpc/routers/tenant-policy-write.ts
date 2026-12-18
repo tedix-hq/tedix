@@ -6,15 +6,12 @@ import {
 	TenantToolPolicyMachineDescriptorSchema,
 	TenantNativeRpcPolicyDescriptorSchema,
 	TenantToolPolicyBoundDescriptorSchema,
-	TenantToolPolicyRawMountDescriptorSchema,
 	TenantToolPolicySchema,
 } from "@tedix/api-contract/schemas/tenant-tool-policy";
 import {
 	consumeTenantToolPolicyPreparation,
 	replaceTenantToolPolicy,
 	findTenantToolPolicyRevisions,
-	findTenantToolPolicySubjectFences,
-	tenantPolicySubjectKey,
 	findTenantToolPolicyCandidatesBySource,
 	hasTenantToolPolicyFenceForSource,
 	hasTenantToolPolicyFenceInOrganization,
@@ -38,7 +35,6 @@ import {
 } from "./tenant-policy-resolution";
 import {
 	currentProbeProfile,
-	ownerReviewedAccountDigest,
 	profileMount,
 	probeReviewedProviderIdentity,
 } from "./profile-mount-identity";
@@ -78,16 +74,16 @@ export const createTenantToolPolicy = authOs.createTenantToolPolicy
 				ErrorCodes.BAD_REQUEST,
 				"Example arguments changed; prepare the rule again",
 			);
-		const descriptor = TenantToolPolicyBoundDescriptorSchema.parse(
+		const reviewed = TenantToolPolicyBoundDescriptorSchema.safeParse(
 			preparation.descriptor,
 		);
-		if (!tenantPolicySubjectKey(descriptor))
+		if (!reviewed.success)
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
 				"Review a user or machine identity before saving this rule",
 			);
-		const isProfile = "kind" in descriptor;
-		const mount = isProfile ? descriptor.mount : descriptor;
+		const descriptor = reviewed.data;
+		const mount = descriptor.mount;
 		if (
 			mount.organizationId !== organizationId ||
 			(await canonicalDigest(descriptor)) !== preparation.descriptorDigest
@@ -114,7 +110,7 @@ export const createTenantToolPolicy = authOs.createTenantToolPolicy
 				ErrorCodes.BAD_REQUEST,
 				"Tool changed since review; prepare it again",
 			);
-		if (isProfile && descriptor.kind === "native_rpc") {
+		if (descriptor.kind === "native_rpc") {
 			if (
 				descriptor.ownerUserId !== context.userId ||
 				(await canonicalDigest(
@@ -148,7 +144,7 @@ export const createTenantToolPolicy = authOs.createTenantToolPolicy
 					ErrorCodes.FORBIDDEN,
 					"Reviewed machine session is no longer active",
 				);
-		} else if (isProfile && descriptor.kind === "machine") {
+		} else if (descriptor.kind === "machine") {
 			if (
 				descriptor.ownerUserId !== context.userId ||
 				!input.machineConfirmationReceiptId
@@ -228,7 +224,7 @@ export const createTenantToolPolicy = authOs.createTenantToolPolicy
 					ErrorCodes.BAD_REQUEST,
 					"Tool connection changed since review; prepare it again",
 				);
-		} else if (isProfile && descriptor.kind === "profile") {
+		} else {
 			if (descriptor.actorUserId !== context.userId)
 				throw createError(
 					ErrorCodes.FORBIDDEN,
@@ -253,58 +249,6 @@ export const createTenantToolPolicy = authOs.createTenantToolPolicy
 			if (
 				rechecked.profile.profileDigest !== descriptor.profileDigest ||
 				rechecked.accountRevisionDigest !== descriptor.accountRevisionDigest
-			)
-				throw createError(
-					ErrorCodes.BAD_REQUEST,
-					"Connection account changed since review; prepare it again",
-				);
-		} else {
-			const freshResponse = await context.env.MCP_SERVICE.fetch(
-				new Request(
-					"https://mcp.internal/_internal/tenant-tool-policy/prepare",
-					{
-						method: "POST",
-						headers: {
-							"Content-Type": "application/json",
-							"X-Service-Binding": "true",
-						},
-						body: JSON.stringify({
-							organizationId,
-							rootAppId: descriptor.rootAppId,
-							mountedToolId: descriptor.mountedToolId,
-						}),
-					},
-				),
-			);
-			if (!freshResponse.ok)
-				throw createError(
-					ErrorCodes.SERVICE_UNAVAILABLE,
-					"Tool could not be rechecked; prepare it again",
-				);
-			const fresh = (await freshResponse.json()) as {
-				descriptor?: unknown;
-				descriptorDigest?: unknown;
-			};
-			const verified = TenantToolPolicyRawMountDescriptorSchema.safeParse(
-				fresh.descriptor,
-			);
-			const { accountRevisionDigest, ...reviewedMount } = descriptor;
-			if (
-				!verified.success ||
-				(await canonicalDigest(verified.data)) !==
-					(await canonicalDigest(reviewedMount)) ||
-				fresh.descriptorDigest !== (await canonicalDigest(reviewedMount))
-			)
-				throw createError(
-					ErrorCodes.BAD_REQUEST,
-					"Tool connection changed since review; prepare it again",
-				);
-			if (
-				(await ownerReviewedAccountDigest(
-					context,
-					verified.data,
-					input.exampleArgs,
-				)) !== accountRevisionDigest
 			)
 				throw createError(
 					ErrorCodes.BAD_REQUEST,
@@ -355,8 +299,6 @@ export const createTenantToolPolicy = authOs.createTenantToolPolicy
 			input.expectedRevisionId ?? null,
 			input.regrantRevoked === true,
 			input.recoverDeleted === true,
-			input.recoverUnknownRevisionId ?? null,
-			input.subjectRecoveryMode ?? null,
 		);
 		if (!row)
 			throw createError(
@@ -670,12 +612,6 @@ export const resolveMachinePolicyDiscovery =
 export const resolveTenantPolicyDiscovery =
 	serviceOs.resolveTenantPolicyDiscovery.handler(async ({ input, context }) => {
 		await assertGatewayOrganization(context, input.organizationId);
-		const fences = await findTenantToolPolicySubjectFences(context.db, {
-			organizationId: input.organizationId,
-			rootAppId: input.rootAppId,
-			mountedToolId: input.mountedToolId,
-		});
-		if (fences.some((fence) => !fence.subjectKey)) return { potential: false };
 		const [row] = await findTenantToolPolicyRevisions(context.db, {
 			organizationId: input.organizationId,
 			rootAppId: input.rootAppId,

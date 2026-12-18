@@ -84,6 +84,7 @@ export function buildUpsertUserConfigStatement(
 			namespace: input.namespace,
 			key: input.key,
 			value: input.value,
+			revision: 1,
 			createdAt: now,
 			updatedAt: now,
 		})
@@ -91,6 +92,7 @@ export function buildUpsertUserConfigStatement(
 			target: [userConfigs.userId, userConfigs.namespace, userConfigs.key],
 			set: {
 				value: input.value,
+				revision: sql`${userConfigs.revision} + 1`,
 				updatedAt: now,
 			},
 		});
@@ -154,20 +156,12 @@ export async function putUserConfig(
 						createdAt: now,
 						updatedAt: now,
 					})
-					.onConflictDoUpdate({
+					.onConflictDoNothing({
 						target: [
 							userConfigs.userId,
 							userConfigs.namespace,
 							userConfigs.key,
 						],
-						set: {
-							value: input.value,
-							revision: sql`${userConfigs.revision} + 1`,
-							updatedAt: now,
-						},
-						// A row already at revision 0 is a pre-CAS legacy row; adopting
-						// it is the same "no stored revision" case the insert covers.
-						setWhere: eq(userConfigs.revision, 0),
 					})
 					.returning()
 			: await db

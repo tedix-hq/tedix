@@ -17,6 +17,17 @@ export const McpPaymentStatusSchema = z.enum([
 export type McpPaymentStatus = z.infer<typeof McpPaymentStatusSchema>;
 
 const JsonRecordSchema = z.record(z.string(), JsonValueSchema);
+/**
+ * x402 v2 network id: a CAIP-2 chain id such as "eip155:8453" or
+ * "solana:devnet". Same pattern as `NetworkSchemaV2` in `@x402/core`.
+ */
+export const PAYMENT_NETWORK_PATTERN = /^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$/;
+export const PaymentNetworkSchema = z
+	.string()
+	.regex(
+		PAYMENT_NETWORK_PATTERN,
+		'Use a CAIP-2 network id, for example "eip155:8453" or "solana:devnet"',
+	);
 const AmountStringSchema = z
 	.string()
 	.regex(/^(0|[1-9]\d*)(\.\d{1,18})?$/, "Must be a decimal amount string");
@@ -250,7 +261,7 @@ export const McpPaymentSetBudgetPolicyInputSchema = z.object({
 	appSlug: z.string().min(1).max(100).optional(),
 	toolId: z.string().min(1).max(200).optional(),
 	currency: z.string().min(1).max(32).default("USDC"),
-	network: z.string().min(1).max(100).default("solana-devnet"),
+	network: PaymentNetworkSchema.default("solana:devnet"),
 	enabled: z.boolean().default(true),
 	maxAmount: AmountStringSchema,
 	maxTransactionAmount: AmountStringSchema.nullable().optional(),
@@ -301,7 +312,7 @@ export const McpPaymentGetEffectivePolicyInputSchema = z.object({
 	appSlug: z.string().min(1).max(100),
 	toolId: z.string().min(1).max(200),
 	currency: z.string().min(1).max(32).default("USDC"),
-	network: z.string().min(1).max(100).default("solana-devnet"),
+	network: PaymentNetworkSchema.default("solana:devnet"),
 });
 export type McpPaymentGetEffectivePolicyInput = z.infer<
 	typeof McpPaymentGetEffectivePolicyInputSchema
@@ -379,7 +390,7 @@ export type McpPaymentAccount = z.infer<typeof McpPaymentAccountSchema>;
 export const McpPaymentListAccountsInputSchema = z.strictObject({
 	tediId: z.uuid().optional(),
 	appSlug: z.string().min(1).max(100).optional(),
-	network: z.string().min(1).max(100).optional(),
+	network: PaymentNetworkSchema.optional(),
 	asset: z.string().min(1).max(32).optional(),
 	status: McpPaymentAccountStatusSchema.optional(),
 	limit: z.coerce.number().int().min(1).max(500).default(100),
@@ -399,7 +410,7 @@ export const McpPaymentRegisterAccountInputSchema = z.object({
 	tediId: z.uuid().optional(),
 	appSlug: z.string().min(1).max(100).optional(),
 	label: z.string().min(1).max(120),
-	network: z.string().min(1).max(100).default("solana-devnet"),
+	network: PaymentNetworkSchema.default("solana:devnet"),
 	asset: z.string().min(1).max(32).default("USDC"),
 	publicAddress: z.string().min(1).max(200),
 	status: McpPaymentAccountStatusSchema.default("active"),

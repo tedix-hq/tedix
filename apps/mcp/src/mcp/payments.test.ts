@@ -32,7 +32,7 @@ function basePayment(
 		mode: "mock",
 		amount: "0.01",
 		currency: "USDC",
-		network: "solana-devnet",
+		network: "solana:devnet",
 		recipient: "TedixPayMeshDemo111111111111111111111111111",
 		...(budget ? { budget } : {}),
 	};
@@ -142,6 +142,20 @@ describe("checkToolPayment budget gate", () => {
 		const rejected = (outcome.result as { _meta?: Record<string, unknown> })
 			._meta?.["x-tedix/paymentRejected"] as { reason?: string } | undefined;
 		expect(rejected?.reason).toBe("budget_load_failed");
+	});
+
+	it("denies a priced tool whose network is not CAIP-2 instead of running it unpriced", async () => {
+		const tool = paidTool({ ...basePayment(), network: "solana-devnet" });
+		const outcome = await checkToolPayment({
+			agent: agentWithoutDb(),
+			tool,
+			args: { topic: "v1-network" },
+		});
+		expect(outcome.paid).toBe(false);
+		if (outcome.paid) throw new Error("unreachable");
+		const rejected = (outcome.result as { _meta?: Record<string, unknown> })
+			._meta?.["x-tedix/paymentRejected"] as { reason?: string } | undefined;
+		expect(rejected?.reason).toBe("invalid_payment_network");
 	});
 });
 

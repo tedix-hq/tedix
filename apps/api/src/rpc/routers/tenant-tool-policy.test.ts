@@ -28,7 +28,6 @@ vi.mock("@tedix/db/queries/tenant-tool-policy", async (load) => ({
 	findTenantToolPolicySubjectFences: mocks.fences,
 	getTenantToolPolicyResourceGenerations: mocks.generations,
 	consumeTenantToolPolicyPreparation: mocks.consume,
-	createTenantToolPolicy: mocks.create,
 	replaceTenantToolPolicy: mocks.create,
 	createTenantToolPolicyPreparation: mocks.prepare,
 }));
@@ -165,7 +164,7 @@ const nativeDescriptor = {
 };
 async function revision(
 	set: TenantToolPolicySet = policySet,
-	reviewed = descriptor as unknown,
+	reviewed: unknown = nativeDescriptor,
 ) {
 	const toolDigest = await canonicalDigest(tool);
 	const mountDigest = await canonicalDigest(reviewed);
@@ -287,7 +286,7 @@ describe("tenant tool policy draft", () => {
 		expect(
 			await serviceClient().resolveTenantToolPolicy({
 				organizationId: "org-1",
-				descriptor,
+				descriptor: nativeDescriptor,
 				descriptorDigest: "wrong",
 				args: {},
 			}),
@@ -297,7 +296,7 @@ describe("tenant tool policy draft", () => {
 		await expect(
 			serviceClient().resolveTenantToolPolicy({
 				organizationId: "org-2",
-				descriptor,
+				descriptor: nativeDescriptor,
 				descriptorDigest: "wrong",
 				args: {},
 			}),
@@ -411,43 +410,54 @@ describe("tenant tool policy draft", () => {
 		).toMatchObject({ matched: true, defaultAsk: true });
 	});
 	it("does not revive an older revision after a replacement is revoked", async () => {
-		const row = await revision();
-		mocks.revisions.mockResolvedValue([
-			{ ...row, id: "newer", revokedAt: "2026-10-30T12:00:00.000Z" },
-			row,
+		const row = await revision(policySet, nativeDescriptor);
+		const newer = {
+			...row,
+			id: "newer",
+			revokedAt: "2026-10-30T12:00:00.000Z",
+		};
+		mocks.revisions.mockResolvedValue([newer]);
+		mocks.fences.mockResolvedValue([
+			{
+				subjectKey: JSON.stringify(["machine-principal", "machine", "server"]),
+				sequence: 2,
+				policyId: newer.id,
+				policyRowId: newer.id,
+				revokedAt: newer.revokedAt,
+			},
 		]);
 		expect(
 			await serviceClient().resolveTenantToolPolicy({
 				organizationId: "org-1",
-				descriptor,
+				descriptor: nativeDescriptor,
 				descriptorDigest: row.mountDigest,
 				args: { action: "safe" },
 			}),
 		).toMatchObject({ matched: false });
 	});
 	it("rejects a changed source tool", async () => {
-		const row = await revision();
-		mocks.revisions.mockResolvedValue([row]);
+		const row = await revision(policySet, nativeDescriptor);
+		await useNativeRevision(row);
 		mocks.tool.mockResolvedValue({ ...tool, config: { method: "different" } });
 		expect(
 			await serviceClient().resolveTenantToolPolicy({
 				organizationId: "org-1",
-				descriptor,
+				descriptor: nativeDescriptor,
 				descriptorDigest: row.mountDigest,
 				args: { action: "safe" },
 			}),
 		).toMatchObject({ matched: false });
 	});
 	it("rejects a dependency generation change even if tool content was reverted", async () => {
-		const row = await revision();
-		mocks.revisions.mockResolvedValue([row]);
+		const row = await revision(policySet, nativeDescriptor);
+		await useNativeRevision(row);
 		mocks.generations.mockResolvedValue([
 			{ kind: "app", id: "root-1", generation: 2 },
 		]);
 		expect(
 			await serviceClient().resolveTenantToolPolicy({
 				organizationId: "org-1",
-				descriptor,
+				descriptor: nativeDescriptor,
 				descriptorDigest: row.mountDigest,
 				args: { action: "safe" },
 			}),

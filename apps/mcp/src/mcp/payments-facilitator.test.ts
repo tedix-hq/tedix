@@ -63,7 +63,7 @@ function facilitatorTool(): AppTool {
 				mode: "facilitator",
 				amount: "0.01",
 				currency: "USDC",
-				network: "base-sepolia",
+				network: "eip155:84532",
 				recipient: RECIPIENT,
 				facilitatorUrl: "https://facilitator.example",
 				budget: {

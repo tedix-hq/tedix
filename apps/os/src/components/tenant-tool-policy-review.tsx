@@ -20,14 +20,7 @@ import {
 	ExampleRuleFields,
 	type FieldChoices,
 } from "@/components/tenant-tool-policy-example-rule";
-import { descriptorMount } from "@/components/tenant-tool-policy-descriptor";
 import type { PreparedTenantToolPolicy } from "@/components/tenant-tool-policy-prepare";
-
-export type SubjectRevisionChoice = {
-	id: string;
-	mode: "revoked" | "deleted" | null;
-	label: string;
-};
 
 /** Shows a prepared review and collects the rule conditions and outcome to save. */
 export function TenantToolPolicyReview({
@@ -37,10 +30,6 @@ export function TenantToolPolicyReview({
 	machineProofId,
 	machineConfirmationId,
 	setMachineConfirmationId,
-	recoverUnknown,
-	matchingSubjectRevisions,
-	unknownSubjectRevision,
-	setUnknownSubjectRevision,
 	advanced,
 	setAdvanced,
 	schema,
@@ -67,10 +56,6 @@ export function TenantToolPolicyReview({
 	machineProofId: string;
 	machineConfirmationId: string;
 	setMachineConfirmationId: (id: string) => void;
-	recoverUnknown: boolean;
-	matchingSubjectRevisions: SubjectRevisionChoice[];
-	unknownSubjectRevision: string;
-	setUnknownSubjectRevision: (id: string) => void;
 	advanced: boolean;
 	setAdvanced: (advanced: boolean) => void;
 	schema: string;
@@ -86,39 +71,10 @@ export function TenantToolPolicyReview({
 	saving: boolean;
 }) {
 	const preparedMachine =
-		"kind" in prepared.descriptor && prepared.descriptor.kind === "machine"
-			? prepared.descriptor
-			: null;
-	const preparedMount = descriptorMount(prepared.descriptor);
+		prepared.descriptor.kind === "machine" ? prepared.descriptor : null;
+	const preparedMount = prepared.descriptor.mount;
 	return (
 		<div className="grid gap-2">
-			{recoverUnknown && matchingSubjectRevisions.length > 0 ? (
-				<>
-					<Label>Current rule for the reviewed subject</Label>
-					<Select
-						value={unknownSubjectRevision || "none"}
-						onValueChange={(value) =>
-							setUnknownSubjectRevision(value === "none" ? "" : (value ?? ""))
-						}
-					>
-						<SelectTrigger aria-label="Current rule for the reviewed subject">
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value="none">Choose the current revision</SelectItem>
-							{matchingSubjectRevisions.map((rule) => (
-								<SelectItem key={rule.id} value={rule.id}>
-									{rule.label}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-					<Text as="p" role="label" tone="secondary">
-						Choose the latest revision and review whether it is active, revoked
-						or deleted. Saving succeeds only if that status is still current.
-					</Text>
-				</>
-			) : null}
 			{preparedMachine ? (
 				<>
 					<Label>Second machine verification</Label>
@@ -157,15 +113,13 @@ export function TenantToolPolicyReview({
 				Review the action and account
 			</Text>
 			<Text as="p" role="label" tone="secondary">
-				Review: {preparedMount?.mountedToolId},{" "}
-				{preparedMount && "providerId" in preparedMount
+				Review: {preparedMount.mountedToolId},{" "}
+				{"providerId" in preparedMount
 					? `provider ${preparedMount.providerId}, operation ${preparedMount.upstreamOperation}, connection ${preparedMount.connectionInstanceId ?? "verified account"}`
-					: `internal operation ${preparedMount?.endpoint}`}
+					: `internal operation ${preparedMount.endpoint}`}
 				.
 			</Text>
-			{prepared.descriptor &&
-			"kind" in prepared.descriptor &&
-			prepared.descriptor.kind === "profile" ? (
+			{prepared.descriptor.kind === "profile" ? (
 				<Text as="p" role="label" tone="secondary">
 					{"credentialSummary" in prepared && prepared.credentialSummary
 						? prepared.credentialSummary.scope === "user"
@@ -180,9 +134,7 @@ export function TenantToolPolicyReview({
 					resource before saving.
 				</Text>
 			) : null}
-			{prepared.descriptor &&
-			"kind" in prepared.descriptor &&
-			prepared.descriptor.kind === "native_rpc" ? (
+			{prepared.descriptor.kind === "native_rpc" ? (
 				<Text as="p" role="label" tone="secondary">
 					Machine principal: {prepared.descriptor.subject.principalId}. Future
 					verified sessions for this machine can use this rule when their own

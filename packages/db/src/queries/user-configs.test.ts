@@ -71,6 +71,8 @@ describe("user configs", () => {
 			favorite: true,
 			lastOpenedAt: "2026-08-17T12:00:00.000Z",
 		});
+		// A later compare-and-swap must see these writes; 0 means no stored row.
+		expect(row?.revision).toBe(2);
 		expect(
 			await listUserConfigs(db, {
 				userId: input.userId,
@@ -189,24 +191,6 @@ describe("putUserConfig compare-and-swap", () => {
 			currentRevision: null,
 		});
 		expect(readRows(sqlite)).toHaveLength(0);
-	});
-
-	it("adopts a pre-CAS row still sitting at revision 0", async () => {
-		const { db, sqlite } = fixture();
-		sqlite
-			.prepare(
-				`INSERT INTO user_configs (id, user_id, namespace, key, value, revision)
-				 VALUES (?, ?, ?, ?, ?, 0)`,
-			)
-			.run("legacy-1", USER, NS, ORG_A, JSON.stringify({ theme: "system" }));
-
-		const result = await put(db, "dark", 0);
-		expect(result.ok).toBe(true);
-
-		const rows = readRows(sqlite);
-		expect(rows).toHaveLength(1);
-		expect(rows[0]?.revision).toBe(1);
-		expect(JSON.parse(rows[0]?.value ?? "null")).toEqual({ theme: "dark" });
 	});
 
 	it("keeps one user's two organization keys independent", async () => {

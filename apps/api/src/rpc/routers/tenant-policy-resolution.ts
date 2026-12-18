@@ -73,14 +73,13 @@ async function resolveSingleTenantToolPolicyForGateway(
 	await assertGatewayOrganization(context, input.organizationId);
 	const none = { matched: false, revisionId: null, ruleDigest: null };
 	const descriptor = input.descriptor;
-	const isProfile = "kind" in descriptor;
-	const mount = isProfile ? descriptor.mount : descriptor;
+	const mount = descriptor.mount;
 	if (
 		mount.organizationId !== input.organizationId ||
 		(await canonicalDigest(descriptor)) !== input.descriptorDigest
 	)
 		return none;
-	if (isProfile && descriptor.kind !== "native_rpc") {
+	if (descriptor.kind !== "native_rpc") {
 		const profile = await currentProbeProfile(
 			context,
 			input.organizationId,
@@ -141,7 +140,7 @@ async function resolveSingleTenantToolPolicyForGateway(
 				return none;
 		}
 	}
-	if (isProfile && descriptor.kind === "native_rpc") {
+	if (descriptor.kind === "native_rpc") {
 		const subject = descriptor.subject;
 		const sessionId = context.externalAgentSessionId,
 			clientRecordId = context.externalAgentClientRecordId;
@@ -261,7 +260,6 @@ export async function resolveTenantToolPolicyForGateway(
 	const subjectKey = tenantPolicySubjectKey(descriptor);
 	if (
 		!subjectKey ||
-		!("kind" in descriptor) ||
 		(await canonicalDigest(descriptor)) !== input.descriptorDigest
 	)
 		return none;
@@ -272,7 +270,6 @@ export async function resolveTenantToolPolicyForGateway(
 		mountedToolId: mount.mountedToolId,
 	};
 	const fences = await findTenantToolPolicySubjectFences(context.db, scope);
-	if (fences.some((item) => !item.subjectKey)) return none;
 	let keys = [subjectKey];
 	if (descriptor.kind === "machine" || descriptor.kind === "native_rpc") {
 		const subject = descriptor.subject;
@@ -323,7 +320,7 @@ export async function resolveTenantToolPolicyForGateway(
 		)
 			return none;
 		const other = parsed.data;
-		if (!("kind" in other) || other.kind !== descriptor.kind) return none;
+		if (other.kind !== descriptor.kind) return none;
 		if (
 			descriptor.kind === "machine" &&
 			(other.kind !== "machine" ||

@@ -111,8 +111,6 @@ export function decideAutoApproval(
 				rule.decision === "approve" &&
 				rule.organizationId === input.organizationId &&
 				rule.actionKind === input.actionType &&
-				(input.actionType !== "home.tool_write" ||
-					Boolean(rule.toolSlug && rule.verb)) &&
 				(rule.toolSlug == null || rule.toolSlug === input.toolSlug) &&
 				(rule.verb == null || rule.verb === input.verb),
 		);

@@ -2564,6 +2564,10 @@
 		{
 			"name": "20261218144332_provider-installation-list-index/migration.sql",
 			"sha256": "77efd2c9fcd86b59136bce247becd706f99412b84d77aaacd813321d84a01b69"
+		},
+		{
+			"name": "20261218181019_legacy-rows-cutover/migration.sql",
+			"sha256": "98e4c1fc5c5006499eaace2bf982e2029ac7ab5637b8b1d2993d13191c6eba16"
 		}
 	]
 }

@@ -1,4 +1,3 @@
-import { parseGateConfig } from "@tedix/api-contract/contracts/tedi-objectives";
 import { describe, expect, it } from "vite-plus/test";
 import { computeGateGraduation } from "./mission-os";
 
@@ -6,7 +5,7 @@ describe("computeGateGraduation", () => {
 	const baseConfig = {
 		autonomyLevel: "supervised" as const,
 		gateType: "first_n" as const,
-		graduationCriteria: { consecutiveSuccesses: 3 },
+		graduationCriteria: { consecutiveSuccesses: 3, minComplexity: 2 },
 		currentStreak: 0,
 		lastGraduatedAt: null as string | null,
 	};
@@ -47,26 +46,6 @@ describe("computeGateGraduation", () => {
 			);
 			expect(graduated).toBe(false);
 			expect(newConfig.currentStreak).toBe(0);
-		});
-
-		it("legacy gateConfig JSON without minComplexity gets the default floor", () => {
-			const legacy = parseGateConfig(
-				JSON.stringify({
-					autonomyLevel: "supervised",
-					gateType: "first_n",
-					graduationCriteria: { consecutiveSuccesses: 3 },
-					currentStreak: 2,
-					lastGraduatedAt: null,
-				}),
-			);
-			expect(legacy.graduationCriteria.minComplexity).toBeUndefined();
-			// complexity 1 < DEFAULT_GATE_MIN_COMPLEXITY (2) → frozen
-			const frozen = computeGateGraduation(legacy, "success", 1);
-			expect(frozen.graduated).toBe(false);
-			expect(frozen.newConfig.currentStreak).toBe(2);
-			// complexity 2 ≥ default floor → graduates
-			const advanced = computeGateGraduation(legacy, "success", 2);
-			expect(advanced.graduated).toBe(true);
 		});
 	});
 });
