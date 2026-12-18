@@ -321,7 +321,7 @@ export function azureChatHeaders(
  * Returns the raw `choices[0].message.content` string (or empty).
  */
 export interface ObserverCallOptions {
-	env: AzureChatEnv & { AZURE_OBSERVER_DEPLOYMENT: string };
+	env: AzureChatEnv & { AZURE_OBSERVER_DEPLOYMENT?: string };
 	messages: Array<{ role: "system" | "user" | "assistant"; content: string }>;
 	/** Image URLs (`data:` or https) appended to the last user message.
 	 * Cloudflare Auto Router and Workers AI observer paths reject them. */
@@ -334,13 +334,7 @@ export interface ObserverCallOptions {
 	metadata?: AigMetadata;
 	/** Private verified caller guard; never part of prompt or attribution. */
 	beforeDispatch?: ProviderBeforeDispatch;
-	/**
-	 * Azure deployment for this observer call. Omitted (the default and only
-	 * pre-existing path) → `env.AZURE_OBSERVER_DEPLOYMENT` verbatim. Set by the
-	 * runtime when the tedi's runtime profile carries an `observerModelRef`, so
-	 * background observation can run on a cheaper model than the chat turn it
-	 * observes.
-	 */
+	/** Azure deployment for this call, with an environment fallback for Azure. */
 	deployment?: string;
 }
 
@@ -385,6 +379,8 @@ export async function observerCompletion(
 	opts: ObserverCallOptions,
 ): Promise<string> {
 	const deployment = opts.deployment || opts.env.AZURE_OBSERVER_DEPLOYMENT;
+	if (!deployment)
+		throw new Error("Azure observer deployment is not configured");
 	const transport = azureGatewayTransport(opts.env);
 	const url = transport ? azureChatUrl(opts.env, deployment) : null;
 	const json = opts.responseFormat !== "text";

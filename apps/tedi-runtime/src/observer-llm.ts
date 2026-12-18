@@ -1,5 +1,9 @@
-import { getModelCatalogConfig } from "@tedix/db/queries/model-catalog";
-import { findCatalogEntry } from "@tedix/api-contract/schemas/model-catalog";
+import { getModelCatalogWithRunnerPolicy } from "@tedix/db/queries/model-catalog";
+import {
+	findCatalogEntry,
+	offeredInChat,
+	type ModelCatalogEntry,
+} from "@tedix/api-contract/schemas/model-catalog";
 import type { ModelCatalogConfig } from "@tedix/api-contract/schemas/model-catalog-config";
 /** Observer inference follows the configured provider and propagates failures. */
 
@@ -8,6 +12,7 @@ import {
 	CLOUDFLARE_AUTO_MODEL_REF,
 } from "@tedix/workers-ai/model-select";
 import { callWorkersAi } from "@tedix/workers-ai/transport";
+import { isVendorKeyModelProvider } from "@tedix/workers-ai/vendor-key";
 import {
 	aigMetadataRecord,
 	observerCompletion as azureObserverCompletion,
@@ -114,6 +119,29 @@ async function observerViaWorkersAi(
 	return result.text;
 }
 
+function catalogObserverDefault(
+	catalog: ModelCatalogConfig | undefined,
+	hasImages: boolean,
+): string | undefined {
+	if (!catalog) return undefined;
+	const eligible = (entry: ModelCatalogEntry) =>
+		offeredInChat(entry) &&
+		(!hasImages || entry.imageInput === "supported") &&
+		(entry.provider === "azure-openai" ||
+			entry.provider === "aws-bedrock" ||
+			entry.provider === "workers-ai" ||
+			entry.provider === "gateway" ||
+			isVendorKeyModelProvider(entry.provider));
+	return (
+		catalog.entries.find((entry) => entry.payer === "tenant" && eligible(entry))
+			?.ref ??
+		catalog.entries.find(
+			(entry) =>
+				entry.ref === catalog.defaults?.kernelRouteModelRef && eligible(entry),
+		)?.ref
+	);
+}
+
 export async function observerCompletion(
 	opts: ConfiguredObserverCallOptions,
 ): Promise<string> {
@@ -122,20 +150,28 @@ export async function observerCompletion(
 	const hasCoreStore = scope.isD1CoreStore(opts.env)
 		? opts.env.DB
 		: (opts.env.CORE_HYPERDRIVE ?? opts.env.CORE_DATABASE_URL);
-	const catalog =
-		opts.modelCatalog ??
-		(hasCoreStore
+	const providers =
+		!opts.modelCatalog && hasCoreStore
 			? await scope.withCoreStore(opts.env, () =>
-					getModelCatalogConfig(
+					getModelCatalogWithRunnerPolicy(
 						scope.coreDb(opts.env),
 						opts.metadata?.orgId ?? null,
 					),
 				)
-			: undefined);
+			: undefined;
+	const catalog = opts.modelCatalog ?? providers?.catalog;
 	const ref =
 		opts.modelRef ??
-		`azure-openai/${opts.deployment || opts.env.AZURE_OBSERVER_DEPLOYMENT}`;
-	const entry = findCatalogEntry(ref, catalog?.entries);
+		(opts.deployment
+			? `azure-openai/${opts.deployment}`
+			: (providers?.policy?.backgroundModelRef ??
+				catalogObserverDefault(catalog, Boolean(opts.images?.length))));
+	const legacyDeployment = opts.env.AZURE_OBSERVER_DEPLOYMENT;
+	const selectedRef =
+		ref ?? (legacyDeployment ? `azure-openai/${legacyDeployment}` : undefined);
+	const entry = selectedRef
+		? findCatalogEntry(selectedRef, catalog?.entries)
+		: undefined;
 	// The catalog lists only models the organization's enabled providers serve.
 	if (!entry)
 		throw new Error(
@@ -144,15 +180,13 @@ export async function observerCompletion(
 	if (entry.provider === "azure-openai")
 		opts = { ...opts, deployment: entry.modelId };
 	try {
-		// No ref = the observer's env default Azure deployment (the runtime's
-		// model policy resolves `cloudflare/auto` to no ref for this surface).
 		if (
 			opts.images?.length &&
-			(opts.modelRef === CLOUDFLARE_AUTO_MODEL_REF ||
+			(entry.ref === CLOUDFLARE_AUTO_MODEL_REF ||
 				entry.provider === "workers-ai")
 		)
 			throw new Error("Observer images need a model that accepts images");
-		if (opts.modelRef === CLOUDFLARE_AUTO_MODEL_REF)
+		if (entry.ref === CLOUDFLARE_AUTO_MODEL_REF)
 			return await observerViaLanguageModel(
 				opts,
 				cloudflareAutoRouterModel(

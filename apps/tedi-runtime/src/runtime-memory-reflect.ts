@@ -117,8 +117,8 @@ export async function runBridgeTurnInner(
 			);
 		signal.throwIfAborted();
 
-		// Observer surface: `observerModelRef` when the profile sets one, else
-		// exactly `env.AZURE_OBSERVER_DEPLOYMENT`. Resolve the policy first so
+		// An unset `observerModelRef` leaves model selection to observerCompletion.
+		// Resolve the profile policy first so
 		// this background bridge does not depend on a prior turn having cached
 		// it; `ensureModelPolicy` is itself fail-soft and a no-op once cached.
 		await this.ensureModelPolicy().catch(() => {});

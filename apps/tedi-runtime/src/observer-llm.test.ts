@@ -324,8 +324,8 @@ for (const route of [
 	}
 }
 
-// No model ref (the observer policy's "unset", including a resolved
-// `cloudflare/auto`) runs the env default Azure deployment, never the Auto Router.
+// Without a catalog default or an organization-owned model, an unset observer
+// ref uses the legacy Azure deployment.
 {
 	const savedFetch = globalThis.fetch;
 	const urls: string[] = [];
@@ -552,8 +552,8 @@ for (const providerRate of [
 	}
 }
 
-// A ref on the organization's own key or gateway runs its admitted route and
-// never reaches platform Azure; a provider with no route fails before any send.
+// A catalog on the organization's own key or gateway works without an Azure
+// deployment. An explicitly requested provider with no route fails before send.
 for (const [ref, expectedWire] of [
 	["anthropic/claude-fixture", "/anthropic/"],
 	["gateway/fixture-gw/fixture-model", "https://gateway.example.test/v1"],
@@ -572,7 +572,6 @@ for (const [ref, expectedWire] of [
 			env: {
 				AZURE_OPENAI_RESOURCE: "fixture",
 				AZURE_OPENAI_API_VERSION: "test",
-				AZURE_OBSERVER_DEPLOYMENT: "fixture-observer-default",
 				AI_GATEWAY_ACCOUNT_ID: "account",
 				AI_GATEWAY_LLM_ID: "gateway",
 				CF_AI_GATEWAY_TOKEN: "token",
@@ -600,9 +599,9 @@ for (const [ref, expectedWire] of [
 					},
 				},
 			} as never,
-			modelRef: ref,
+			modelRef: expectedWire === null ? ref : undefined,
 			modelCatalog: modelCatalogConfig([
-				modelCatalogEntry("azure-openai/fixture-observer-default"),
+				modelCatalogEntry("cloudflare/auto"),
 				modelCatalogEntry(ref, {
 					payer: "tenant",
 					...(ref.startsWith("gateway/")

@@ -20,20 +20,14 @@
  * | `chat`     | `chatModelRef` → env default                      |
  * | `synthesis` | `synthesisModelRef` → `chatModelRef` → env default |
  * | `cron`     | `cronModelRef` → `chatModelRef` → env default     |
- * | `observer` | `observerModelRef` → env default                  |
+ * | `observer` | `observerModelRef` → Providers default → env      |
  *
- * The observer deliberately does NOT fall through to `chatModelRef`. The
- * observer path has always had its OWN env default deployment
- * (`AZURE_OBSERVER_DEPLOYMENT`) which `chatModelRef` has never steered; routing
- * it through the chat ref would silently move every existing tedi that only
- * sets `chatModelRef` onto a different observer model. Backward compatibility
- * is the acceptance criterion, so the observer only moves when an operator sets
- * `observerModelRef` explicitly.
+ * The observer has its own model selection, independent of `chatModelRef`.
  *
  * The historical D1 backfill stored `cloudflare/auto`, and the Auto Router
  * cannot answer the observer's JSON-mode call inside the post-turn bridge
  * budget (every call timed out, so no facts were written). The observer treats
- * `cloudflare/auto` as unset → `AZURE_OBSERVER_DEPLOYMENT`.
+ * `cloudflare/auto` as unset and resolves the default at dispatch.
  * A missing policy selects Azure terra on every surface.
  * Chat and cron are unaffected.
  */
@@ -70,8 +64,8 @@ export interface TediModelPolicy {
 	/** Scheduled (cron / trusted-scheduler) turns. Falls back to chat. */
 	cronModelRef: string | null;
 	/**
-	 * Post-turn observer + reflector. Falls back to the observer env default;
-	 * `cloudflare/auto` here also resolves to that env default.
+	 * Post-turn observer and reflector. An unset ref or `cloudflare/auto` leaves
+	 * selection to the observer's default at dispatch.
 	 */
 	observerModelRef: string | null;
 }
@@ -115,7 +109,7 @@ export function normalizeModelPolicy(
 }
 
 /**
- * The model ref this surface should run on, or `null` for the env default.
+ * The model ref this surface should run on, or `null` to select its default.
  * See the table in the module docblock for the exact chain.
  */
 export function resolveSurfaceModelRef(
@@ -124,8 +118,7 @@ export function resolveSurfaceModelRef(
 ): string | null {
 	if (!policy) return PLATFORM_DEFAULT_MODEL_REF;
 	if (surface === "observer") {
-		// Observer-only by design, and never the Auto Router — see the module
-		// docblock. `null` selects the observer's env default deployment.
+		// The observer treats a stored Auto Router ref as unset.
 		const ref = policy.observerModelRef;
 		return ref === CLOUDFLARE_AUTO_MODEL_REF ? null : ref;
 	}

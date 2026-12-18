@@ -30,6 +30,14 @@ export async function getModelCatalogConfig(
 	db: DbQueryClient,
 	organizationId: string | null,
 ) {
+	return (await getModelCatalogWithRunnerPolicy(db, organizationId)).catalog;
+}
+
+/** Read the projected catalog and the policy that produced it together. */
+export async function getModelCatalogWithRunnerPolicy(
+	db: DbQueryClient,
+	organizationId: string | null,
+) {
 	const [catalog, policy] = await Promise.all([
 		getPublishedModelCatalog(db),
 		getOrganizationRunnerPolicy(db, organizationId),
@@ -37,7 +45,10 @@ export async function getModelCatalogConfig(
 	const providers = Object.fromEntries(
 		orderedProviders(effectiveProviders(policy), policy?.sourceOrder),
 	);
-	return organizationModelCatalog(catalog, providers, policy);
+	return {
+		catalog: organizationModelCatalog(catalog, providers, policy),
+		policy,
+	};
 }
 
 async function readOrganizationModelMetadata(
