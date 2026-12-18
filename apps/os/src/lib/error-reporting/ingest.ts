@@ -11,6 +11,7 @@
  * observability ingests. That keeps the whole feature dependency-free and
  * queryable with the recipes already used for the rest of this Worker.
  */
+import { readTextCapped } from "@tedix/worker-kit/capped-body";
 import {
 	normalizeOsClientErrorReport,
 	type OsClientErrorReportV1,
@@ -100,22 +101,13 @@ export function createOsClientErrorIngest(
 			) {
 				return refuse(415, "Client error reports are JSON.");
 			}
-			// Reject on the declared length first so an oversized body is refused
-			// before it is buffered at all.
-			const declared = Number(request.headers.get("Content-Length"));
-			if (Number.isFinite(declared) && declared > MAX_CLIENT_ERROR_BODY_BYTES) {
-				return refuse(413, "Client error report is too large.");
-			}
-			let raw: string;
+			let raw: string | null;
 			try {
-				raw = await request.text();
+				raw = await readTextCapped(request, MAX_CLIENT_ERROR_BODY_BYTES);
 			} catch {
 				return refuse(400, "Malformed client error report.");
 			}
-			// A chunked body carries no Content-Length, so the real size is only
-			// knowable here. UTF-16 code units over-count nothing that matters:
-			// the check is a ceiling, and a byte is never more than a code unit.
-			if (raw.length > MAX_CLIENT_ERROR_BODY_BYTES) {
+			if (raw === null) {
 				return refuse(413, "Client error report is too large.");
 			}
 			let parsed: unknown;
