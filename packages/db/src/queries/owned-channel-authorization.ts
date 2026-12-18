@@ -19,7 +19,7 @@ import {
 import { alias } from "drizzle-orm/sqlite-core";
 import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
-import { jsonRead, coreStore, anyIds } from "../core-store/dialect";
+import { anyIds, jsonRead, jsonType } from "../core-store/dialect";
 import { noteWorkItemChange } from "../core-store/work-change";
 import { apps as d1Apps } from "../schema/apps";
 import { organizations as d1Organizations } from "../schema/organizations";
@@ -53,39 +53,50 @@ export async function isOwnedChannelPublishRoute(
 ): Promise<boolean> {
 	const apps = coreTable(db, d1Apps);
 	const appTools = coreTable(db, d1AppTools);
-	const rows = await db
-		.select({
-			routes: sql<
-				string | null
-			>`${jsonRead(db, appTools.config, ["ownedChannelPublish", "routes"])} `.as(
-				"owned_channel_publish_routes",
-			),
-		})
-		.from(appTools)
-		.innerJoin(
-			apps,
-			and(eq(apps.id, appTools.appId), eq(apps.organizationId, organizationId)),
-		)
-		.where(
-			sql`${coreStore(db) === "postgres" ? sql`jsonb_typeof(${jsonRead(db, appTools.config, ["ownedChannelPublish", "routes"], "json")})` : sql`json_type(${appTools.config}, '$.ownedChannelPublish.routes')`} = 'array'`,
-		)
-		.limit(50);
+	const routesPath = ["ownedChannelPublish", "routes"];
 	const route = `${normalizeScopeSegment(appSlug)}:${normalizeScopeSegment(toolId)}`;
-	return rows.some((row) => {
-		const routes = typeof row.routes === "string" ? safeJson(row.routes) : null;
-		return (
-			Array.isArray(routes) &&
-			routes.some((declared) => {
-				if (typeof declared !== "string") return false;
-				const separator = declared.indexOf(":");
-				if (separator <= 0) return false;
-				return (
-					`${normalizeScopeSegment(declared.slice(0, separator))}:${normalizeScopeSegment(declared.slice(separator + 1))}` ===
-					route
-				);
+	const pageSize = 50;
+	let afterId: string | undefined;
+	while (true) {
+		const rows = await db
+			.select({
+				id: appTools.id,
+				routes: sql<string>`${jsonRead(db, appTools.config, routesPath)}`.as(
+					"owned_channel_publish_routes",
+				),
 			})
-		);
-	});
+			.from(appTools)
+			.innerJoin(apps, eq(apps.id, appTools.appId))
+			.where(
+				and(
+					eq(apps.organizationId, organizationId),
+					sql`${jsonType(db, appTools.config, routesPath)} = 'array'`,
+					afterId === undefined ? undefined : gt(appTools.id, afterId),
+				),
+			)
+			.orderBy(appTools.id)
+			.limit(pageSize);
+
+		for (const { id, routes } of rows) {
+			const declarations = safeJson(routes);
+			if (
+				Array.isArray(declarations) &&
+				declarations.some((declared) => {
+					if (typeof declared !== "string") return false;
+					const separator = declared.indexOf(":");
+					if (separator <= 0) return false;
+					return (
+						`${normalizeScopeSegment(declared.slice(0, separator))}:${normalizeScopeSegment(declared.slice(separator + 1))}` ===
+						route
+					);
+				})
+			) {
+				return true;
+			}
+			afterId = id;
+		}
+		if (rows.length < pageSize) return false;
+	}
 }
 
 function safeJson(value: string): unknown {

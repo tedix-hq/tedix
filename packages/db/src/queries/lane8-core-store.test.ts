@@ -66,6 +66,7 @@ import {
 	consumeGrant,
 } from "@tedix/db/queries/mcp-grants";
 import {
+	isOwnedChannelPublishRoute,
 	signOwnedChannelAuthorizationProof,
 	recordOwnedChannelAuthorizationEvent,
 	OWNED_CHANNEL_AUTHORIZATION_EVENT,
@@ -529,6 +530,32 @@ for (const store of ["d1", "postgres"] as const)
 						"UPDATE external_agent_sessions SET identity_source = 'derived' WHERE id = 'owner-session'",
 					))(),
 			).rejects.toThrow();
+		});
+
+		it("recognizes an owned-channel publish route on the 51st tool row", async () => {
+			await db.insert(coreTable(db, apps)).values({
+				id: "publish-app",
+				organizationId: "other",
+				name: "Publish App",
+				slug: "publish-app",
+			});
+			for (let index = 0; index <= 50; index++) {
+				const toolId = `route-${String(index).padStart(2, "0")}`;
+				await db.insert(coreTable(db, appTools)).values({
+					id: toolId,
+					appId: "publish-app",
+					toolId,
+					toolTypeId: "native",
+					title: toolId,
+					config: {
+						ownedChannelPublish: { routes: [` Gateway : ${toolId} `] },
+					},
+				});
+			}
+
+			await expect(
+				isOwnedChannelPublishRoute(db, "other", "gateway", "route-50"),
+			).resolves.toBe(true);
 		});
 
 		it("linearizes a signed inherited publishing receipt and rejects its later revocation", async () => {
