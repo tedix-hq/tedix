@@ -192,7 +192,11 @@ export function createWorkspaceChatClient(
 		newId: options.newId ?? (() => crypto.randomUUID()),
 		fetchFn:
 			options.fetchFn ??
-			((probeUrl) => fetch(probeUrl, { credentials: "include" })),
+			((probeUrl) =>
+				fetch(probeUrl, {
+					credentials: "include",
+					signal: AbortSignal.timeout(10_000),
+				})),
 		scheduleFrame:
 			options.scheduleFrame ??
 			(typeof requestAnimationFrame === "function"
