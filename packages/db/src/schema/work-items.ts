@@ -12,6 +12,7 @@ import type { TaskContractTerms } from "@tedix/api-contract/schemas/task-contrac
 import { getColumns, sql } from "drizzle-orm";
 import {
 	check,
+	customType,
 	foreignKey,
 	index,
 	integer,
@@ -111,6 +112,22 @@ export interface WorkItemAcceptanceContract {
 	/** Plain-language statement of the accepted outcome; the current shape. */
 	doneLooksLike?: string;
 }
+
+const acceptanceContractText = customType<{
+	data: WorkItemAcceptanceContract | null;
+	driverData: string;
+}>({
+	dataType: () => "text",
+	toDriver: (value) => JSON.stringify(value),
+	fromDriver(value) {
+		// A corrupt contract must not prevent Drizzle from decoding the row.
+		try {
+			return JSON.parse(value);
+		} catch {
+			return null;
+		}
+	},
+});
 
 export const WORK_ACTOR_TYPE_VALUES = [
 	...WORK_ITEM_ACCOUNTABILITY_PRINCIPAL_TYPE_VALUES,
@@ -250,9 +267,7 @@ export const workItems = sqliteTable(
 		reviewWorkItemId: text("review_work_item_id"),
 		reviewOfWorkItemId: text("review_of_work_item_id"),
 		reviewRound: integer("review_round").notNull().default(0),
-		acceptanceContract: text("acceptance_contract", {
-			mode: "json",
-		}).$type<WorkItemAcceptanceContract>(),
+		acceptanceContract: acceptanceContractText("acceptance_contract"),
 		requiredCapabilities: text("required_capabilities", { mode: "json" })
 			.$type<string[]>()
 			.notNull()

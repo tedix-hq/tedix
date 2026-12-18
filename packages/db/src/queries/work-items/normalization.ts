@@ -6,10 +6,18 @@ import type {
 function normalizeWorkItemAcceptanceContract(
 	value: unknown,
 ): WorkItemAcceptanceContract | null {
-	if (value === null || value === undefined) return null;
-	const parsed = typeof value === "string" ? JSON.parse(value) : value;
-	if (typeof parsed !== "object" || parsed === null) {
-		return parsed as WorkItemAcceptanceContract;
+	let parsed = value;
+	if (typeof value === "string") {
+		try {
+			parsed = JSON.parse(value);
+		} catch {
+			return null;
+		}
+	}
+	if (parsed === null || typeof parsed !== "object") return null;
+	const prototype = Object.getPrototypeOf(parsed);
+	if (prototype !== Object.prototype && prototype !== null) {
+		return null;
 	}
 	// Older accepted rows carry the retired `claims[]` shape; the
 	// contract is what done looks like, so the legacy key is dropped on read.

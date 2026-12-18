@@ -500,7 +500,12 @@ export async function generatePgSchemaSource(): Promise<{
 				SQLiteReal: `doublePrecision(${physical})`,
 				SQLiteTimestamp: `timestamp(${physical}, { withTimezone: true, mode: "date" })`,
 			};
-			let builder = builders[column.columnType];
+			let builder =
+				column.columnType === "SQLiteCustomColumn" &&
+				config.name === "work_items" &&
+				column.name === "acceptance_contract"
+					? `jsonb(${physical})`
+					: builders[column.columnType];
 			if (!builder)
 				throw new Error(`Unmapped column ${config.name}.${column.name}`);
 			if ((column as { autoIncrement?: boolean }).autoIncrement)

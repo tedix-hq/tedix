@@ -4,7 +4,10 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { listWorkItemsPage } from "@tedix/db/queries/work-items/work-item-reads";
+import {
+	getWorkItemById,
+	listWorkItemsPage,
+} from "@tedix/db/queries/work-items/work-item-reads";
 
 const ORG = "org-1";
 const OTHER_ORG = "org-2";
@@ -66,6 +69,41 @@ function idFor(index: number): string {
 beforeEach(() => {
 	sqlite = createMigratedSqlite({ foreignKeys: false });
 	db = createDbQueryClient(createD1Facade(sqlite));
+});
+
+it("reads valid Work alongside rows with malformed or non-object contracts", async () => {
+	const writeContract = sqlite.prepare(
+		"UPDATE work_items SET acceptance_contract = ? WHERE id = ?",
+	);
+	const invalidContracts = {
+		malformed: "{bad",
+		"encoded-malformed": JSON.stringify("{bad"),
+		scalar: "5",
+		array: "[1]",
+	};
+	for (const [id, contract] of Object.entries(invalidContracts)) {
+		insert({ id });
+		writeContract.run(contract, id);
+	}
+	const validContract = { version: 1, doneLooksLike: "Keep valid contracts" };
+	insert({ id: "valid" });
+	writeContract.run(JSON.stringify({ ...validContract, claims: [] }), "valid");
+
+	const page = await listWorkItemsPage(db, { orgId: ORG });
+	expect(
+		Object.fromEntries(
+			page.data.map(({ id, acceptanceContract }) => [id, acceptanceContract]),
+		),
+	).toEqual({
+		malformed: null,
+		"encoded-malformed": null,
+		scalar: null,
+		array: null,
+		valid: validContract,
+	});
+	expect(await getWorkItemById(db, "malformed", ORG)).toMatchObject({
+		acceptanceContract: null,
+	});
 });
 
 describe("listWorkItemsPage filters and counts in SQL", () => {
