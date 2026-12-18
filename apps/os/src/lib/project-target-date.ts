@@ -22,8 +22,8 @@ export function isProjectOverdue(
 ): boolean {
 	const value = project.targetDate?.trim();
 	if (project.status !== "active" || !value) return false;
-	const day = DAY.exec(value)?.[1];
-	const end = day ? Date.parse(`${day}T23:59:59.999Z`) : Date.parse(value);
+	const day = projectTargetDay(value);
+	const end = day ? day.setHours(23, 59, 59, 999) : Date.parse(value);
 	return !Number.isNaN(end) && end < now.getTime();
 }
 
@@ -33,8 +33,8 @@ export function projectTargetDay(
 ): Date | undefined {
 	const day = DAY.exec(targetDate?.trim() ?? "")?.[1];
 	if (!day) return undefined;
-	const [year, month, date] = day.split("-").map(Number);
-	return new Date(year!, month! - 1, date!);
+	const date = new Date(`${day}T00:00:00`);
+	return Number.isNaN(date.getTime()) ? undefined : date;
 }
 
 /** A picked local calendar day in the stored `YYYY-MM-DD` shape. */
