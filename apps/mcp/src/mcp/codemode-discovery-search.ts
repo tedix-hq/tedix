@@ -13,11 +13,11 @@ import {
 } from "./codemode-catalog-entries";
 import {
 	nearestCatalogNamespaces,
-	searchQueryTerms,
-	scoreCatalogSearch,
-	catalogSearchesSchemas,
 	suggestedCatalogQueries,
-} from "./codemode-catalog-search";
+} from "./codemode-catalog-hints";
+import { searchQueryTerms } from "./codemode-catalog-query";
+import { catalogSearchesSchemas } from "./codemode-catalog-schema-index";
+import { scoreCatalogSearch } from "./codemode-catalog-search";
 import {
 	SCHEMA_DISCOVERY_DEFAULT_LIMIT,
 	normalizeDiscoverySearchInput,

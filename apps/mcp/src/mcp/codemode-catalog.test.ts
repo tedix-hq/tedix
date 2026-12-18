@@ -25,8 +25,8 @@ import { catalogToolCallables } from "./codemode-catalog-authorization";
 import { buildCatalogProvider } from "./codemode-catalog-provider";
 import { createExecutionRefs } from "./codemode-credit-admission";
 import { resolveLazyCatalogProvider } from "./codemode-register-discovery";
-import { MAX_QUERY_TERMS, searchQueryTerms } from "./codemode-catalog-search";
-import * as catalogSearch from "./codemode-catalog-search";
+import * as catalogHints from "./codemode-catalog-hints";
+import { MAX_QUERY_TERMS, searchQueryTerms } from "./codemode-catalog-query";
 import { withRetiredToolAliases } from "./retired-tool-aliases";
 import { addPlatformAliasGroups } from "./codemode-namespace-aliases";
 import { platformCallableOwners } from "./codemode-connect-platform";
@@ -132,7 +132,7 @@ describe("discover.describe", () => {
 	};
 
 	it("rejects a 100,000-character callable before scoring suggestions", async () => {
-		const distance = vi.spyOn(catalogSearch, "editDistance").mockReturnValue(1);
+		const distance = vi.spyOn(catalogHints, "editDistance").mockReturnValue(1);
 		try {
 			await expect(
 				describeTool.execute({ callable: `work.${"x".repeat(99_995)}` }),

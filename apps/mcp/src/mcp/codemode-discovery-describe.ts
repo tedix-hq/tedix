@@ -18,9 +18,9 @@ import {
 import {
 	editDistance,
 	nearestCatalogNamespaces,
-	normalizeSearchTerms,
-	scoreCatalogSearch,
-} from "./codemode-catalog-search";
+} from "./codemode-catalog-hints";
+import { normalizeSearchTerms } from "./codemode-catalog-query";
+import { scoreCatalogSearch } from "./codemode-catalog-search";
 import {
 	CALLER_CATALOG_STATE,
 	type CallerCatalogEntry,

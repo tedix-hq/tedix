@@ -7,7 +7,7 @@ import {
 	createCodeModeResultStore,
 } from "./codemode-result-store";
 import { resolveCodeModeResultBudget } from "./codemode-results";
-import { nearestCatalogNamespaces } from "./codemode-catalog-search";
+import { nearestCatalogNamespaces } from "./codemode-catalog-hints";
 import {
 	getSkillDiscoveryRows,
 	resolveSkillTools,
