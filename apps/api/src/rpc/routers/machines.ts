@@ -438,6 +438,7 @@ const revokeDeviceProcedure = os.revokeDevice
 			!(await revokeMachineDevice(context.db, {
 				orgId,
 				deviceId: row.id,
+				deviceName: row.name,
 				revokedByUserId: person.userId,
 				at: revokedAt,
 			}))

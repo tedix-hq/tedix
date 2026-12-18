@@ -319,12 +319,14 @@ describe("machines", () => {
 		const f = fixture();
 		const member = f.person("member-subject");
 		const second = f.person("second-subject");
+		const owner = f.person("owner-subject");
 		const first = await member.machines.linkDevice({ name: "Studio" });
 		const other = await second.machines.linkDevice({ name: "studio" });
 		expect(
-			(await f.person("owner-subject").machines.listDevices()).devices.map(
-				(device) => [device.name, device.canRevoke],
-			),
+			(await owner.machines.listDevices()).devices.map((device) => [
+				device.name,
+				device.canRevoke,
+			]),
 		).toEqual([
 			["Studio", true],
 			["studio (2)", true],
@@ -346,7 +348,11 @@ describe("machines", () => {
 		await refuses(
 			member.machines.revokeDevice({ deviceId: other.device.deviceId }),
 		);
-		await member.machines.revokeDevice({ deviceId: device.id });
+		await owner.machines.revokeDevice({ deviceId: device.id });
+		await refuses(
+			owner.machines.revokeDevice({ deviceId: device.id }),
+			"NOT_FOUND",
+		);
 		for (const revoked of [{ ...claim, device }, claim])
 			await expect(member.machines.claimToolCalls(revoked)).rejects.toThrow(
 				/link was revoked/,
@@ -363,6 +369,34 @@ describe("machines", () => {
 			(await member.machines.list()).machines.map((m) => m.machineName),
 		).toEqual(["studio (2)"]);
 		await refuses(f.runtime("tedi-1").machines.linkDevice({ name: "Studio" }));
+		const events = f.sqlite
+			.prepare(
+				`SELECT organization_id, action, actor_id, actor_type, resource_id, metadata
+				FROM audit_events WHERE resource_type = 'machine_device'`,
+			)
+			.all();
+		expect(events).toHaveLength(3);
+		expect(events).toEqual(
+			expect.arrayContaining(
+				[
+					["machine_device.linked", "member", device.id, "Studio"],
+					[
+						"machine_device.linked",
+						"second",
+						other.device.deviceId,
+						"studio (2)",
+					],
+					["machine_device.revoked", "owner", device.id, "Studio"],
+				].map(([action, actor_id, resource_id, name]) => ({
+					organization_id: ORG,
+					action,
+					actor_id,
+					actor_type: "user",
+					resource_id,
+					metadata: JSON.stringify({ name }),
+				})),
+			),
+		);
 	});
 
 	it("pushes a call over the machine's open connection and stores the answer sent back on it", async () => {

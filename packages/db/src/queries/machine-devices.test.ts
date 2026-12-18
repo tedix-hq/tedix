@@ -1,5 +1,8 @@
 import { readFileSync } from "node:fs";
+import { getTableName, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it, vi } from "vite-plus/test";
+import { auditEvents } from "../schema-pg/core";
+import { pgTableDdl } from "../test/pg-schema-ddl";
 import { createPGliteFacade } from "../test/pglite-facade";
 import {
 	createMachineDevice,
@@ -23,6 +26,7 @@ beforeAll(async () => {
 		CREATE TABLE organizations (id text PRIMARY KEY);
 		INSERT INTO organizations (id) VALUES ('org');
 		${migrations.join("\n")}
+		${pgTableDdl(auditEvents).join(";\n")};
 	`);
 });
 
@@ -46,7 +50,11 @@ it("retries a Postgres active-name collision when two Macs link together", async
 	]);
 
 	// Two links need three INSERTs only when one initial name loses the race.
-	expect(insert).toHaveBeenCalledTimes(3);
+	expect(
+		insert.mock.calls.filter(
+			([table]) => getTableName(table) === "machine_devices",
+		),
+	).toHaveLength(3);
 	expect(linked.map((device) => device.name).sort()).toEqual([
 		"Studio",
 		"Studio (2)",
@@ -54,16 +62,39 @@ it("retries a Postgres active-name collision when two Macs link together", async
 	expect(await listMachineDevices(db, { orgId: "org" })).toEqual(linked);
 
 	const original = linked.find((device) => device.name === "Studio")!;
-	await revokeMachineDevice(db, {
+	const revocation = {
 		orgId: params.orgId,
 		deviceId: original.id,
-		revokedByUserId: params.linkedByUserId,
+		deviceName: original.name,
+		revokedByUserId: "admin",
 		at: params.linkedAt,
-	});
+	};
+	const revoked = await Promise.all([
+		revokeMachineDevice(db, revocation),
+		revokeMachineDevice(db, revocation),
+	]);
+	expect(revoked.sort()).toEqual([false, true]);
+	expect(
+		await db.all(sql`
+			SELECT actor_id, action, metadata FROM audit_events
+			WHERE resource_id = ${original.id} ORDER BY action`),
+	).toEqual([
+		{
+			actor_id: "member",
+			action: "machine_device.linked",
+			metadata: { name: "Studio" },
+		},
+		{
+			actor_id: "admin",
+			action: "machine_device.revoked",
+			metadata: { name: "Studio" },
+		},
+	]);
 	await expect(
 		createMachineDevice(db, { ...params, id: "mac-c", keyHash: "short" }),
 	).rejects.toMatchObject({
-		cause: { code: "23514", constraint: "chk_machine_devices_strings" },
+		code: "23514",
+		constraint: "chk_machine_devices_strings",
 	});
 	await expect(
 		createMachineDevice(db, { ...params, id: "mac-c" }),

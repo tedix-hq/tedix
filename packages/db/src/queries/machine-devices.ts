@@ -5,12 +5,16 @@
  */
 
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";
+import { coreStore, jsonParameter } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import {
 	machineDevices as schemaMachineDevices,
 	type MachineDeviceRow,
 } from "../schema/machines";
+import { buildInsertAuditEventStatement } from "./audit";
+import { auditWriteTable } from "./audit-delivery";
 
 const NAME_MAX = 100;
 
@@ -44,7 +48,7 @@ export interface CreateMachineDeviceParams {
  * same name meets the active-name unique index and tries the next name.
  */
 export async function createMachineDevice(
-	db: DbQueryClient,
+	db: DbClient,
 	params: CreateMachineDeviceParams,
 ): Promise<MachineDeviceRow> {
 	const machineDevices = coreTable(db, schemaMachineDevices);
@@ -77,7 +81,19 @@ export async function createMachineDevice(
 			revokedByUserId: null,
 		} satisfies MachineDeviceRow;
 		try {
-			await db.insert(machineDevices).values(row);
+			await db.batch([
+				db.insert(machineDevices).values(row),
+				buildInsertAuditEventStatement(db, {
+					organizationId: row.orgId,
+					actorId: row.linkedByUserId,
+					actorType: "user",
+					action: "machine_device.linked",
+					resourceType: "machine_device",
+					resourceId: row.id,
+					metadata: { name: row.name },
+					occurredAt: new Date(row.linkedAt),
+				}).statement,
+			]);
 			return row;
 		} catch (error) {
 			if (attempt >= 2 || !isActiveNameConflict(error)) throw error;
@@ -187,16 +203,17 @@ export async function findMachineDeviceForName(
 
 /** Revoke an active device; false when it is unknown or already revoked. */
 export async function revokeMachineDevice(
-	db: DbQueryClient,
+	db: DbClient,
 	params: {
 		orgId: string;
 		deviceId: string;
+		deviceName: string;
 		revokedByUserId: string;
 		at: string;
 	},
 ): Promise<boolean> {
 	const machineDevices = coreTable(db, schemaMachineDevices);
-	const rows = await db
+	const revoke = db
 		.update(machineDevices)
 		.set({ revokedAt: params.at, revokedByUserId: params.revokedByUserId })
 		.where(
@@ -207,6 +224,26 @@ export async function revokeMachineDevice(
 			),
 		)
 		.returning({ id: machineDevices.id });
+	const audit = sql`
+		INSERT INTO ${auditWriteTable(db)}
+			(id, organization_id, actor_id, actor_type, action, resource_type, resource_id, metadata, timestamp)
+		SELECT ${crypto.randomUUID()}, ${params.orgId}, ${params.revokedByUserId}, 'user',
+			'machine_device.revoked', 'machine_device', ${params.deviceId},
+			${jsonParameter(db, { name: params.deviceName })},`;
+	const seconds = Date.parse(params.at) / 1000;
+	if (coreStore(db) === "postgres") {
+		// Only the row returned by this update can produce the audit event.
+		const rows = await db.all<{ id: string }>(sql`
+			WITH revoked AS (${revoke.getSQL()})
+			${audit} to_timestamp(${seconds}) FROM revoked
+			RETURNING id`);
+		return rows.length > 0;
+	}
+	// In the D1 batch, changes() refers to the immediately preceding update.
+	const [rows] = await db.batch([
+		revoke,
+		db.run(sql`${audit} ${Math.floor(seconds)} WHERE changes() = 1`),
+	]);
 	return rows.length > 0;
 }
 
