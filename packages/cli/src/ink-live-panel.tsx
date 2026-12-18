@@ -152,7 +152,7 @@ function semanticRunActivity(
 		`Run ${clean(state.entry.label)}: ${status(summary?.status ?? "running")}.`,
 	];
 	if (summary?.targetTediLabel)
-		lines.push(`Worker: ${clean(summary.targetTediLabel)}.`);
+		lines.push(`Tedi: ${clean(summary.targetTediLabel)}.`);
 	const isFailure = (value: string) =>
 		/(failed|error|approval|unauthorized)/i.test(value);
 	const progress = summary?.progressDetail ?? summary?.progressLabel;
