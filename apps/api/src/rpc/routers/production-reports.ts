@@ -9,11 +9,11 @@ import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/at
 import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import {
-	PRODUCTION_REPORTS,
 	productionReportReceipt,
 	productionReportUnavailableReason,
 	runProductionReport,
 } from "../../services/production-reports";
+import { PRODUCTION_REPORTS } from "../../services/production-reports-catalog";
 import { withAuth } from "../orpc-forwarded-identity";
 import { withAuthorization } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";

@@ -1,0 +1,266 @@
+import {
+	LEDGER_REPORT_CURSOR_LIMIT,
+	type ProductionReportRow,
+} from "@tedix/api-contract/schemas/production-reports";
+import { coreStore } from "@tedix/db/core-store/dialect";
+import { explainAgentScorecardReads } from "@tedix/db/queries/report-explain";
+import { readRetentionBacklogReport } from "@tedix/db/queries/retention-backlog-report";
+import { readLegacyAppMetadataReport } from "@tedix/db/queries/legacy-app-billing-reports";
+import {
+	countLegacyDisplayStates,
+	readLegacySkillRunFallbacksReport,
+} from "@tedix/db/queries/legacy-skill-display-reports";
+import { readWorkLegacyShapesReport } from "@tedix/db/queries/work-legacy-shapes-report";
+import { readRetiredPluginTablesReport } from "@tedix/db/queries/retired-plugin-tables-report";
+import {
+	countTedisWithoutRuntimeProfile,
+	readLedgerTimestampCensusPage,
+} from "@tedix/db/queries/tedi-storage-census";
+import {
+	decryptSecret,
+	encryptSecret,
+} from "@tedix/db/utils/secrets-encryption";
+import {
+	readColumnFixPreflight,
+	readIdentityPreflight,
+	readMemoryPreflight,
+	readSettingsPolicyPreflight,
+} from "@tedix/db/queries/legacy-cleanup-preflight-reports";
+import { withCachedCoreRead } from "@tedix/db/core-store/cached";
+import {
+	listUnreservedTokenCallGroups,
+	listUnreservedTokenCallOrganizations,
+	readUnreservedTokenCallTotals,
+	WALLET_CUTOVER_DAY,
+} from "@tedix/db/queries/billing/unreserved-token-calls";
+import type { BaseContext } from "../rpc/context";
+import type {
+	ProductionReportRun,
+	ProductionReportRunInput,
+} from "./production-reports-types";
+
+export async function runRetentionBacklog(
+	input: ProductionReportRunInput,
+): Promise<ProductionReportRun> {
+	const db = input.context.db;
+	const report = await readRetentionBacklogReport(db, {
+		now: input.now,
+		deadline: input.deadline,
+	});
+	return {
+		rows: report.rows.map((row) => ({ ...row })),
+		complete: report.complete,
+		nextCursor: null,
+		store: coreStore(db),
+	};
+}
+
+export async function runScorecardQueryPlan(
+	input: ProductionReportRunInput,
+): Promise<ProductionReportRun> {
+	const db = input.context.db;
+	const plans = await explainAgentScorecardReads(db, {
+		orgId: input.organizationId,
+		now: input.now,
+	});
+	return {
+		// A report cell holds at most 200 lines of 500 characters; an id list
+		// in an index condition is longer.
+		rows: plans.map((plan) => ({
+			statement: plan.name,
+			plan: plan.plan
+				.slice(0, 200)
+				.map((line) => (line.length > 500 ? `${line.slice(0, 499)}…` : line)),
+		})),
+		complete: true,
+		nextCursor: null,
+		store: coreStore(db),
+	};
+}
+
+export async function runLegacyAppMetadataShapes(
+	input: ProductionReportRunInput,
+): Promise<ProductionReportRun> {
+	const db = input.context.db;
+	return {
+		rows: [{ ...(await readLegacyAppMetadataReport(db)) }],
+		complete: true,
+		nextCursor: null,
+		store: coreStore(db),
+	};
+}
+
+export async function runUnreservedTokenCalls(
+	input: ProductionReportRunInput,
+): Promise<ProductionReportRun> {
+	const db = input.context.db;
+	const window = { sinceInclusive: WALLET_CUTOVER_DAY };
+	const rows: ProductionReportRow[] = [];
+	const totals = await readUnreservedTokenCallTotals(db, window);
+	rows.push({ check: "totals", ...totals });
+	if (Date.now() >= input.deadline)
+		return { rows, complete: false, nextCursor: null, store: coreStore(db) };
+	const paths = await listUnreservedTokenCallGroups(db, window, {
+		limit: 120,
+	});
+	rows.push(...paths.groups.map((group) => ({ check: "by_path", ...group })));
+	if (Date.now() >= input.deadline)
+		return { rows, complete: false, nextCursor: null, store: coreStore(db) };
+	const orgs = await listUnreservedTokenCallOrganizations(db, window, {
+		limit: 60,
+	});
+	rows.push(
+		...orgs.organizations.map((org) => ({ check: "by_organization", ...org })),
+	);
+	return {
+		rows,
+		complete:
+			Date.now() < input.deadline &&
+			paths.totalGroups <= paths.groups.length &&
+			orgs.totalOrganizations <= orgs.organizations.length,
+		nextCursor: null,
+		store: coreStore(db),
+	};
+}
+
+export async function runLegacySkillRunFallbacks(
+	input: ProductionReportRunInput,
+): Promise<ProductionReportRun> {
+	const db = input.context.db;
+	return {
+		rows: [{ ...(await readLegacySkillRunFallbacksReport(db, input.now)) }],
+		complete: true,
+		nextCursor: null,
+		store: coreStore(db),
+	};
+}
+
+export async function runLegacyDisplayStates(
+	input: ProductionReportRunInput,
+): Promise<ProductionReportRun> {
+	const db = input.context.db;
+	const rows = await countLegacyDisplayStates(db);
+	return {
+		rows: rows.map((row) => ({ ...row })),
+		complete: true,
+		nextCursor: null,
+		store: coreStore(db),
+	};
+}
+
+export async function runWorkLegacyShapes(
+	input: ProductionReportRunInput,
+): Promise<ProductionReportRun> {
+	const db = input.context.db;
+	const report = await readWorkLegacyShapesReport(db, {
+		deadline: input.deadline,
+	});
+	return {
+		rows: report.rows.map((row) => ({ ...row })),
+		complete: report.complete,
+		nextCursor: null,
+		store: coreStore(db),
+	};
+}
+
+export async function runRetiredPluginTables(
+	input: ProductionReportRunInput,
+): Promise<ProductionReportRun> {
+	const db = input.context.db;
+	const report = await readRetiredPluginTablesReport(db, {
+		deadline: input.deadline,
+	});
+	return {
+		rows: report.rows.map((row) => ({ ...row })),
+		complete: report.complete,
+		nextCursor: null,
+		store: coreStore(db),
+	};
+}
+
+function preflightRunner(
+	label: string,
+	read: (
+		db: BaseContext["db"],
+		input: { deadline: number; now: Date },
+	) => Promise<{ rows: ProductionReportRow[]; complete: boolean }>,
+) {
+	return async (
+		input: ProductionReportRunInput,
+	): Promise<ProductionReportRun> => {
+		const { rows, complete, store } = await withCachedCoreRead(
+			input.context.env,
+			input.context.db,
+			`production_report.${label}`,
+			async (db) => ({
+				...(await read(db, { deadline: input.deadline, now: input.now })),
+				store: coreStore(db),
+			}),
+		);
+		return { rows, complete, nextCursor: null, store };
+	};
+}
+
+export async function runLedgerTimestampCensus(
+	input: ProductionReportRunInput,
+): Promise<ProductionReportRun> {
+	const { db, env } = input.context;
+	const cursorScope = `production-report:legacy_ledger_timestamps:${input.organizationId}`;
+	const afterId = input.cursor
+		? await decryptSecret(env.SECRETS_MASTER_KEY, cursorScope, input.cursor)
+		: undefined;
+	const result = await readLedgerTimestampCensusPage(
+		db,
+		afterId,
+		input.deadline - Date.now(),
+	);
+	const nextCursor =
+		result.afterId === null
+			? null
+			: await encryptSecret(
+					env.SECRETS_MASTER_KEY,
+					cursorScope,
+					result.afterId,
+				);
+	if (nextCursor && nextCursor.length > LEDGER_REPORT_CURSOR_LIMIT)
+		throw new Error("Ledger report cursor exceeds the production report limit");
+	return {
+		rows: [{ ...result.counts }],
+		complete: nextCursor === null,
+		nextCursor,
+		store: coreStore(db),
+	};
+}
+
+export async function runTedisWithoutRuntimeProfile(
+	input: ProductionReportRunInput,
+): Promise<ProductionReportRun> {
+	const { db } = input.context;
+	const tedisWithoutRuntimeProfile = await countTedisWithoutRuntimeProfile(
+		db,
+		input.deadline - Date.now(),
+	);
+	return {
+		rows: [{ tedisWithoutRuntimeProfile }],
+		complete: true,
+		nextCursor: null,
+		store: coreStore(db),
+	};
+}
+
+export const runSettingsPolicyPreflight = preflightRunner(
+	"legacy_settings_policy_preflight",
+	readSettingsPolicyPreflight,
+);
+export const runColumnFixPreflight = preflightRunner(
+	"legacy_column_fix_preflight",
+	readColumnFixPreflight,
+);
+export const runIdentityPreflight = preflightRunner(
+	"legacy_identity_preflight",
+	readIdentityPreflight,
+);
+export const runMemoryPreflight = preflightRunner(
+	"legacy_memory_preflight",
+	readMemoryPreflight,
+);
