@@ -298,11 +298,17 @@ export function isNumericString(value: unknown): value is string {
 }
 
 export function parseNumericString(value: string): number | null {
-	const normalized = value
-		.trim()
-		.replace(/[^\d,.-]/g, "")
-		.replace(/,(?=\d{3}\b)/g, "")
-		.replace(",", ".");
+	const stripped = value.replace(/[^\d,.-]/g, "");
+	const lastComma = stripped.lastIndexOf(",");
+	const lastPeriod = stripped.lastIndexOf(".");
+	let normalized: string;
+	if (lastComma === -1 || lastPeriod === -1) {
+		normalized = stripped.replace(/,(?=\d{3}\b)/g, "").replace(",", ".");
+	} else if (lastComma > lastPeriod) {
+		normalized = stripped.replaceAll(".", "").replace(",", ".");
+	} else {
+		normalized = stripped.replaceAll(",", "");
+	}
 	if (!normalized) return null;
 	const parsed = Number(normalized);
 	return Number.isFinite(parsed) ? parsed : null;
