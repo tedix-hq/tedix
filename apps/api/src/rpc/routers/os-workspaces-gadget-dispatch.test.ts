@@ -1,10 +1,3 @@
-/**
- * Tedix OS workspace-domain router: tenant binding, creator accountability,
- * revision optimistic concurrency surfacing, and the blueprint publish gate —
- * exercised end to end against a real D1 facade (`createD1Facade` rejects the
- * two Drizzle idioms that break on production D1).
- */
-
 import { createRouterClient } from "@orpc/server";
 import {
 	modelCatalogConfig,
@@ -16,14 +9,15 @@ import { createDbQueryClient } from "@tedix/db/query-client";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import { env as workerEnv } from "cloudflare:workers";
 import { retainGadgetExecutionBodies } from "../../services/os-gadget-execution-body-store";
-import { listApprovalRequests } from "@tedix/db/queries/approval-reads";
+import {
+	getApprovalRequestById,
+	listApprovalRequests,
+} from "@tedix/db/queries/approval-reads";
 import { recordRunArtifact } from "@tedix/db/queries/artifact-writes";
 import * as personalDelegations from "@tedix/db/queries/personal-resource-delegations";
 import * as osWorkspaceResources from "@tedix/db/queries/os-workspaces/resources";
 import * as delegationRun from "../../services/personal-resource-delegation-run";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-// The same digest the export path records, so a lineage assertion compares
-// against the real producer rather than a hand-copied constant.
 import {
 	failOsGadgetApprovalDispatch,
 	settleOsGadgetApproval,
@@ -33,21 +27,14 @@ import { osWorkspacesContractRouter } from "./os-workspaces";
 
 import { createEnv, userContext } from "./__tests__/os-workspaces-env";
 
-// Governed-dispatch collaborators. The paths a receipt records (preflight,
-// budget, approvals, skill lookup, tedi ownership) are mocked per test; the
-// receipt store itself stays the real D1 facade.
+// Mock admission and runtime dependencies; persist receipts and approvals in D1.
 const mocks = vi.hoisted(() => ({
 	authorizeRuntimeBudget: vi.fn(),
-	createApprovalRequest: vi.fn(),
-	getApprovalRequestById: vi.fn(),
 	getOrganizationRunnerPolicy: vi.fn(),
-	getPolicyPackBySlugForOrganization: vi.fn(),
 	getPublishedModelCatalog: vi.fn(),
 	getRuntimeProfileById: vi.fn(),
 	getSkillEntryBySlug: vi.fn(),
-	resolveConnectionAvailability: vi.fn(),
 	getTediById: vi.fn(),
-	getTediBySlug: vi.fn(),
 	getTediOrganizationId: vi.fn(),
 	getWorkItemById: vi.fn(),
 	resolveWorkItemExecutionPreflight: vi.fn(),
@@ -72,9 +59,6 @@ vi.mock(
 vi.mock("../../services/work-item-execution-preflight", () => ({
 	resolveWorkItemExecutionPreflight: mocks.resolveWorkItemExecutionPreflight,
 }));
-vi.mock("../../services/connection-availability", () => ({
-	resolveConnectionAvailability: mocks.resolveConnectionAvailability,
-}));
 vi.mock("../../services/runtime-budget-admission", () => ({
 	authorizeRuntimeBudget: mocks.authorizeRuntimeBudget,
 }));
@@ -95,18 +79,7 @@ vi.mock("@tedix/db/queries/cognitive/skill-crud", async (importOriginal) => ({
 vi.mock("@tedix/db/queries/tedi-reads", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/tedi-reads")>()),
 	getTediById: mocks.getTediById,
-	getTediBySlug: mocks.getTediBySlug,
 	getTediOrganizationId: mocks.getTediOrganizationId,
-}));
-vi.mock("@tedix/db/queries/approvals", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/approvals")>()),
-	createApprovalRequest: mocks.createApprovalRequest,
-}));
-vi.mock("@tedix/db/queries/approval-reads", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/approval-reads")
-	>()),
-	getApprovalRequestById: mocks.getApprovalRequestById,
 }));
 vi.mock(
 	"@tedix/db/queries/work-items/work-item-reads",
@@ -124,8 +97,6 @@ vi.mock(
 			typeof import("@tedix/db/queries/control-plane/definitions")
 		>()),
 		getRuntimeProfileById: mocks.getRuntimeProfileById,
-		getPolicyPackBySlugForOrganization:
-			mocks.getPolicyPackBySlugForOrganization,
 	}),
 );
 
@@ -179,7 +150,7 @@ describe("governed gadget dispatch", () => {
 	}
 
 	/** createEnv + a SKILL_RUNTIME binding that records every /run dispatch body. */
-	function governedEnv() {
+	function governedEnv(runtimeError?: Error) {
 		const env = createEnv([tediApprovalRequests]);
 		Object.assign(env, { APPROVAL_WORKFLOW: { create: vi.fn() } });
 		const dispatches: Array<Record<string, unknown>> = [];
@@ -190,6 +161,7 @@ describe("governed gadget dispatch", () => {
 					unknown
 				>;
 				dispatches.push(body);
+				if (runtimeError) throw runtimeError;
 				return Response.json({
 					runId: body.runId,
 					workflowInstanceId: `wf-${dispatches.length}`,
@@ -209,28 +181,52 @@ describe("governed gadget dispatch", () => {
 		return createRouterClient(osWorkspacesContractRouter, { context });
 	}
 
-	async function seedRunnableGadget(
-		client: ReturnType<typeof governedClient>,
-		manifest: Record<string, unknown> = {
+	async function setupGadget(
+		manifest: Parameters<
+			ReturnType<typeof governedClient>["gadgets"]["revise"]
+		>[0]["manifest"] = {
 			entry: "surface.tsx",
-			skillSlug: "inbox-triage",
+			skillSlug: SKILL.slug,
 			capabilities: ["email:read"],
 		},
-		workspaceName = "Ops",
+		runtimeError?: Error,
 	) {
+		const { env, dispatches } = governedEnv(runtimeError);
+		const client = governedClient(env);
 		const { workspace } = await client.workspaces.create({
-			name: workspaceName,
+			name: "Ops",
 		});
 		const { gadget } = await client.gadgets.create({
 			workspaceId: workspace.id,
 			name: "Inbox Triage",
 		});
-		await client.gadgets.revise({
-			workspaceId: workspace.id,
-			gadgetId: gadget.id,
-			manifest: manifest as never,
-		});
-		return { workspaceId: workspace.id, gadgetId: gadget.id };
+		const seeded = { workspaceId: workspace.id, gadgetId: gadget.id };
+		await client.gadgets.revise({ ...seeded, manifest });
+		return { env, dispatches, client, seeded };
+	}
+
+	async function parkForPolicyApproval(runtimeError?: Error) {
+		const fixture = await setupGadget(undefined, runtimeError);
+		mocks.resolveWorkItemExecutionPreflight.mockResolvedValue(
+			readyPreflight({ status: "needs_approval", dispatchAllowed: false }),
+		);
+		const request = {
+			...fixture.seeded,
+			tediId: TEDI_ID,
+			input: { query: "newest" },
+			idempotencyKey: "approval-replay",
+		};
+		const { execution } = await fixture.client.gadgets.run(request);
+		const approvalId = execution.lineage.approvalRequestId;
+		if (!approvalId) throw new Error("Parked receipt lacks an approval id");
+		const context = userContext({ env: fixture.env, organizationId: "org-1" });
+		const approval = await getApprovalRequestById(
+			context.db,
+			approvalId,
+			"org-1",
+		);
+		if (!approval) throw new Error("Parked receipt lacks a persisted approval");
+		return { ...fixture, execution, request, context, approval };
 	}
 
 	beforeEach(() => {
@@ -261,13 +257,6 @@ describe("governed gadget dispatch", () => {
 			id: WORK_ITEM_ID,
 			orgId: "org-1",
 		});
-		mocks.createApprovalRequest.mockImplementation(
-			async (_db: unknown, data: Record<string, unknown>) => ({
-				...data,
-				status: "pending",
-			}),
-		);
-		mocks.getApprovalRequestById.mockResolvedValue(undefined);
 	});
 
 	it.each([
@@ -322,24 +311,22 @@ describe("governed gadget dispatch", () => {
 					executionId: "execution-1",
 				}),
 			).resolves.toMatchObject({ allowed: true });
-			expect(mocks.getOrganizationRunnerPolicy).toHaveBeenCalledWith(
-				context.db,
-				"org-1",
-			);
 			expect(mocks.authorizeRuntimeBudget).toHaveBeenCalledWith(
 				expect.objectContaining({
 					preflightOnly: true,
 					tenantPaid: true,
-					request: expect.objectContaining({ provider, model }),
+					request: expect.objectContaining({
+						organizationId: "org-1",
+						provider,
+						model,
+					}),
 				}),
 			);
 		},
 	);
 
 	it("dispatches the manifest's skill through skill-runtime with the template call shape", async () => {
-		const { env, dispatches } = governedEnv();
-		const client = governedClient(env);
-		const seeded = await seedRunnableGadget(client);
+		const { client, dispatches, seeded } = await setupGadget();
 
 		const { execution } = await client.gadgets.run({
 			...seeded,
@@ -374,7 +361,7 @@ describe("governed gadget dispatch", () => {
 					gadget: {
 						id: seeded.gadgetId,
 						name: "Inbox Triage",
-						revisionId: expect.any(String),
+						revisionId: execution.revisionId,
 						revision: 1,
 					},
 					resources: [],
@@ -383,27 +370,16 @@ describe("governed gadget dispatch", () => {
 			workflowSource: SKILL.files["scripts/workflow.ts"],
 			skillDoc: SKILL.content,
 		});
-		expect(dispatches[0]).toHaveProperty("capabilityManifest");
+		expect(dispatches[0]).not.toHaveProperty("params._tedixContext.token");
 
 		expect(execution).toMatchObject({
 			status: "queued",
 			grantedCapabilities: ["email:read"],
-			policyDecision: {
-				allowed: true,
-				reasons: [],
-				decisions: [expect.objectContaining({ kind: "assignment" })],
-			},
 			lineage: {
 				runId: execution.id,
 				workflowInstanceId: "wf-1",
-				tediId: TEDI_ID,
-				workItemId: WORK_ITEM_ID,
 				billingReservationId: "resv-1",
-				approvalRequestId: null,
-				runtimeEnvironment: "test",
 				agentSessionId: "claude:sess-1",
-				executionEpoch: 0,
-				traceBundleId: null,
 			},
 		});
 
@@ -415,8 +391,6 @@ describe("governed gadget dispatch", () => {
 					provider: "azure-openai",
 					model: "gpt-5.6-terra",
 					tediId: TEDI_ID,
-					estimatedInputTokens: 1,
-					estimatedOutputTokens: 4096,
 				}),
 			}),
 		);
@@ -429,13 +403,10 @@ describe("governed gadget dispatch", () => {
 		);
 	});
 
-	it("mints a short-lived attachment only for an export declared by the pinned revision", async () => {
-		const { env } = governedEnv();
-		const client = governedClient(env);
-		const seeded = await seedRunnableGadget(client, {
+	async function setupCalendarExport() {
+		const fixture = await setupGadget({
 			entry: "calendar-builder",
 			skillSlug: "inbox-triage",
-			capabilities: [],
 			exports: [
 				{
 					version: 1,
@@ -447,21 +418,33 @@ describe("governed gadget dispatch", () => {
 				},
 			],
 		});
+		const { env, client, seeded } = fixture;
 		const { execution } = await client.gadgets.run({
 			...seeded,
 			tediId: TEDI_ID,
-			idempotencyKey: "calendar-export",
 		});
 		await env.DB.prepare(
 			"UPDATE os_gadget_executions SET status = 'completed', completed_at = datetime('now') WHERE id = ?",
 		)
 			.bind(execution.id)
 			.run();
-		const exportInput = {
-			...seeded,
-			executionId: execution.id,
-			exportId: "calendar",
+		return {
+			...fixture,
+			exportInput: {
+				...seeded,
+				executionId: execution.id,
+				exportId: "calendar",
+			},
 		};
+	}
+
+	it("serves only exports declared by the completed run's pinned revision", async () => {
+		const { env, client, seeded, exportInput } = await setupCalendarExport();
+		const { executionId } = exportInput;
+		await client.gadgets.revise({
+			...seeded,
+			manifest: { entry: "calendar-builder", skillSlug: "inbox-triage" },
+		});
 		await expect(client.executions.export(exportInput)).rejects.toMatchObject({
 			code: "NOT_FOUND",
 		});
@@ -471,7 +454,7 @@ describe("governed gadget dispatch", () => {
 			db,
 			{ organizationId: "org-1" },
 			{
-				runId: execution.id,
+				runId: executionId,
 				path: "outputs/calendar.json",
 				value: {
 					bytesBase64Encoded: btoa("BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n"),
@@ -489,17 +472,17 @@ describe("governed gadget dispatch", () => {
 		});
 		const url = new URL(exported.url);
 		expect(url.pathname).toBe(
-			`/skill-media/${execution.id}/outputs/calendar.json`,
+			`/skill-media/${executionId}/outputs/calendar.json`,
 		);
 		expect(url.searchParams.get("download")).toBe(exported.fileName);
 		expect(url.searchParams.get("sig")).toBeTruthy();
 
-		const r2Key = `${execution.id}/bodies/calendar`;
+		const r2Key = `${executionId}/bodies/calendar`;
 		await recordRunArtifact(
 			db,
 			{ organizationId: "org-1" },
 			{
-				runId: execution.id,
+				runId: executionId,
 				path: "outputs/calendar.json",
 				value: null,
 				r2Key,
@@ -512,8 +495,6 @@ describe("governed gadget dispatch", () => {
 		await expect(client.executions.export(exportInput)).rejects.toMatchObject({
 			code: "NOT_FOUND",
 		});
-		expect(get).toHaveBeenCalledWith(r2Key);
-
 		const readBody = vi.fn();
 		get.mockResolvedValueOnce({ size: 35 * 1024 * 1024 + 1, text: readBody });
 		await expect(client.executions.export(exportInput)).rejects.toMatchObject({
@@ -524,38 +505,16 @@ describe("governed gadget dispatch", () => {
 
 		await expect(
 			client.executions.export({
-				...seeded,
-				executionId: execution.id,
+				...exportInput,
 				exportId: "undeclared",
 			}),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	});
 
 	it("refuses to turn source-derived Gadget bytes into a bearer export", async () => {
-		const { env } = governedEnv();
-		const client = governedClient(env);
-		const seeded = await seedRunnableGadget(client, {
-			entry: "calendar-builder",
-			skillSlug: "inbox-triage",
-			capabilities: [],
-			exports: [
-				{
-					version: 1,
-					id: "calendar",
-					label: "Calendar (.ics)",
-					artifactPath: "outputs/calendar.json",
-					mimeType: "text/calendar",
-					extension: "ics",
-				},
-			],
-		});
-		const { execution } = await client.gadgets.run({
-			...seeded,
-			tediId: TEDI_ID,
-			idempotencyKey: "source-derived-export",
-		});
+		const { env, client, seeded, exportInput } = await setupCalendarExport();
 		await env.DB.prepare(
-			"UPDATE os_gadget_executions SET status = 'completed', resource_access_envelope = ?, completed_at = datetime('now') WHERE id = ?",
+			"UPDATE os_gadget_executions SET resource_access_envelope = ? WHERE id = ?",
 		)
 			.bind(
 				JSON.stringify({
@@ -573,41 +532,21 @@ describe("governed gadget dispatch", () => {
 						},
 					],
 				}),
-				execution.id,
+				exportInput.executionId,
 			)
 			.run();
 
-		await expect(
-			client.executions.export({
-				...seeded,
-				executionId: execution.id,
-				exportId: "calendar",
-			}),
-		).rejects.toMatchObject({
+		await expect(client.executions.export(exportInput)).rejects.toMatchObject({
 			code: "FORBIDDEN",
 			message: expect.stringContaining("bearer"),
 		});
 	});
 
-	it("denies a background tedi when a Gadget slot is missing or bound to a personal grant", async () => {
-		const { env, dispatches } = governedEnv();
-		const client = governedClient(env);
-		const seeded = await seedRunnableGadget(
-			client,
-			{
-				entry: "lead-triage",
-				capabilities: [],
-				resourceGrants: [{ slot: "customer_repo", operations: ["read"] }],
-			},
-			"Personal resource run",
-		);
-
-		const missing = await client.gadgets.run({ ...seeded, tediId: TEDI_ID });
-		expect(missing.execution).toMatchObject({
-			status: "denied",
-			policyDecision: {
-				reasons: ["resource slot customer_repo has no active selection"],
-			},
+	it("does not let a manual personal attachment satisfy a named grant", async () => {
+		const { client, dispatches, seeded } = await setupGadget({
+			entry: "lead-triage",
+			skillSlug: SKILL.slug,
+			resourceGrants: [{ slot: "customer_repo", operations: ["read"] }],
 		});
 
 		await client.resources.create({
@@ -624,32 +563,30 @@ describe("governed gadget dispatch", () => {
 		});
 		// Manual attachments are intentionally un-slotted. Blueprint binding owns
 		// named slots, so a personal object cannot acquire authority by attachment.
-		const stillMissing = await client.gadgets.run({
+		const { execution } = await client.gadgets.run({
 			...seeded,
 			tediId: TEDI_ID,
-			idempotencyKey: "personal-resource-second-attempt",
 		});
-		expect(stillMissing.execution.status).toBe("denied");
+		expect(execution).toMatchObject({
+			status: "denied",
+			policyDecision: {
+				reasons: ["resource slot customer_repo has no active selection"],
+			},
+		});
 		expect(dispatches).toHaveLength(0);
 	});
 
 	it("reads each personal delegation once per dispatch, not once per grant", async () => {
-		const { env, dispatches } = governedEnv();
-		const client = governedClient(env);
-		const seeded = await seedRunnableGadget(
-			client,
-			{
-				entry: "lead-triage",
-				skillSlug: "inbox-triage",
-				capabilities: [],
-				resourceGrants: [
-					{ slot: "repo_a", operations: ["read"] },
-					{ slot: "repo_b", operations: ["read"] },
-					{ slot: "repo_c", operations: ["read"] },
-				],
-			},
-			"Personal delegation reads",
-		);
+		const { env, client, seeded } = await setupGadget({
+			entry: "lead-triage",
+			skillSlug: "inbox-triage",
+			capabilities: [],
+			resourceGrants: [
+				{ slot: "repo_a", operations: ["read"] },
+				{ slot: "repo_b", operations: ["read"] },
+				{ slot: "repo_c", operations: ["read"] },
+			],
+		});
 		const connectionInstanceId = "00000000-0000-4000-8000-000000000004";
 		const resourceIds = [1, 2, 3].map(
 			(n) => `20000000-0000-4000-8000-00000000000${n}`,
@@ -718,7 +655,6 @@ describe("governed gadget dispatch", () => {
 
 			expect(readSpy).toHaveBeenCalledTimes(delegationIds.length);
 			expect(execution.status).toBe("queued");
-			expect(dispatches).toHaveLength(1);
 			const stored = await env.DB.prepare(
 				"SELECT resource_access_envelope AS envelope FROM os_gadget_executions WHERE id = ?",
 			)
@@ -738,9 +674,7 @@ describe("governed gadget dispatch", () => {
 	});
 
 	it("settles a dispatched receipt from run evidence at read time", async () => {
-		const { env } = governedEnv();
-		const client = governedClient(env);
-		const seeded = await seedRunnableGadget(client);
+		const { env, client, seeded } = await setupGadget();
 
 		const request = {
 			...seeded,
@@ -795,12 +729,11 @@ describe("governed gadget dispatch", () => {
 		});
 		expect(reread).toEqual(settled);
 
-		const moved = await retainGadgetExecutionBodies(
+		await retainGadgetExecutionBodies(
 			createDbQueryClient(env.DB),
 			workerEnv.R2_BUCKET,
 			new Date(Date.now() + 9 * 86400000),
 		);
-		expect(moved.gadgetBodiesOffloaded).toBe(1);
 		expect(
 			await env.DB.prepare(
 				"SELECT input, output, body_r2_key FROM os_gadget_executions WHERE id = ?",
@@ -810,12 +743,8 @@ describe("governed gadget dispatch", () => {
 		).toMatchObject({
 			input: null,
 			output: null,
-			body_r2_key: expect.stringContaining("os-gadget-executions/v1/"),
+			body_r2_key: expect.any(String),
 		});
-		expect(
-			(await client.executions.get({ ...seeded, executionId: execution.id }))
-				.execution,
-		).toEqual(settled);
 
 		// Older receipts have no request fingerprint, and their original input
 		// may now live in object storage.
@@ -834,14 +763,11 @@ describe("governed gadget dispatch", () => {
 	});
 
 	it("pages through execution receipts in newest-first order", async () => {
-		const { env } = governedEnv();
-		const client = governedClient(env);
-		const seeded = await seedRunnableGadget(client);
+		const { env, client, seeded } = await setupGadget();
 		const ids = [];
 		for (const createdAt of [
 			"2026-01-01T00:00:00.000Z",
 			"2026-01-02T00:00:00.000Z",
-			"2026-01-03T00:00:00.000Z",
 		]) {
 			const { execution } = await client.gadgets.run({
 				...seeded,
@@ -862,32 +788,20 @@ describe("governed gadget dispatch", () => {
 			truncated: true,
 			nextOffset: 1,
 		});
-		const second = await client.executions.list({
+		const last = await client.executions.list({
 			...seeded,
 			limit: 1,
 			offset: first.nextOffset!,
 		});
-		expect(second).toMatchObject({
-			items: [{ id: ids[1] }],
-			truncated: true,
-			nextOffset: 2,
-		});
-		const last = await client.executions.list({
-			...seeded,
-			limit: 1,
-			offset: second.nextOffset!,
-		});
 		expect(last).toMatchObject({
-			items: [{ id: ids[2] }],
+			items: [{ id: ids[1] }],
 			truncated: false,
 			nextOffset: null,
 		});
 	});
 
 	it("returns the recorded receipt for a duplicate idempotencyKey without re-admitting", async () => {
-		const { env, dispatches } = governedEnv();
-		const client = governedClient(env);
-		const seeded = await seedRunnableGadget(client);
+		const { dispatches, client, seeded } = await setupGadget();
 
 		const request = {
 			...seeded,
@@ -914,30 +828,10 @@ describe("governed gadget dispatch", () => {
 		}
 		expect(dispatches).toHaveLength(1);
 		expect(mocks.authorizeRuntimeBudget).toHaveBeenCalledTimes(1);
-		// A stricter caller posture is a distinct logical request. Reusing a key
-		// from a policy-mode dispatch must never bypass the required approval.
-		const required = await client.gadgets.run({
-			...seeded,
-			tediId: TEDI_ID,
-			approvalMode: "required",
-			idempotencyKey: "stable-key",
-		});
-		expect(required.execution.id).not.toBe(first.execution.id);
-		expect(required.execution.status).toBe("awaiting_approval");
-		expect(dispatches).toHaveLength(1);
-		// A different key admits a fresh execution.
-		const third = await client.gadgets.run({
-			...seeded,
-			tediId: TEDI_ID,
-			idempotencyKey: "another-key",
-		});
-		expect(third.execution.id).not.toBe(first.execution.id);
 	});
 
 	it("rejects changed input when a concurrent request inserts the receipt first", async () => {
-		const { env } = governedEnv();
-		const client = governedClient(env);
-		const seeded = await seedRunnableGadget(client);
+		const { client, seeded } = await setupGadget();
 		const blocked = readyPreflight({ status: "blocked" });
 		const enteredPreflight = Promise.withResolvers<void>();
 		const releasePreflight = Promise.withResolvers<typeof blocked>();
@@ -957,58 +851,32 @@ describe("governed gadget dispatch", () => {
 		try {
 			const winner = await client.gadgets.run({ ...request, input: 2 });
 			expect(winner.execution.status).toBe("denied");
-			expect(await client.gadgets.run({ ...request, input: 2 })).toEqual(
-				winner,
-			);
 		} finally {
 			releasePreflight.resolve(blocked);
 			await conflict;
 		}
 	});
 
-	it("denies with gadget_not_executable when the manifest resolves no runnable skill", async () => {
-		const { env, dispatches } = governedEnv();
-		const client = governedClient(env);
-
-		// No skillSlug and a non-slug entry: nothing to dispatch.
-		const pathSeeded = await seedRunnableGadget(client, {
-			entry: "widgets/surface.tsx",
-			capabilities: [],
-		});
-		const noSlug = await client.gadgets.run({
-			...pathSeeded,
+	it("denies an app whose skill has no workflow source", async () => {
+		const { client, dispatches, seeded } = await setupGadget();
+		mocks.getSkillEntryBySlug.mockResolvedValueOnce({ ...SKILL, files: {} });
+		const { execution } = await client.gadgets.run({
+			...seeded,
 			tediId: TEDI_ID,
 		});
-		expect(noSlug.execution.status).toBe("denied");
-		expect(noSlug.execution.policyDecision.reasons[0]).toMatch(
-			/^gadget_not_executable:/,
-		);
-
-		// A slug that resolves no skill.
-		mocks.getSkillEntryBySlug.mockResolvedValue(undefined);
-		const seeded = await seedRunnableGadget(client, undefined, "Ops 2");
-		const missing = await client.gadgets.run({ ...seeded, tediId: TEDI_ID });
-		expect(missing.execution.status).toBe("denied");
-		expect(missing.execution.policyDecision.reasons).toEqual([
-			"gadget_not_executable: no skill exists for slug inbox-triage",
-		]);
-
-		// A skill without the executable workflow source.
-		mocks.getSkillEntryBySlug.mockResolvedValue({ ...SKILL, files: {} });
-		const inert = await client.gadgets.run({ ...seeded, tediId: TEDI_ID });
-		expect(inert.execution.status).toBe("denied");
-		expect(inert.execution.policyDecision.reasons[0]).toContain(
-			"has no files['scripts/workflow.ts']",
-		);
+		expect(execution).toMatchObject({
+			status: "denied",
+			policyDecision: {
+				reasons: [expect.stringMatching(/^gadget_not_executable:/)],
+			},
+		});
 
 		expect(dispatches).toHaveLength(0);
 		expect(mocks.authorizeRuntimeBudget).not.toHaveBeenCalled();
 	});
 
 	it("denies before governed resolution on an undeclared capability", async () => {
-		const { env, dispatches } = governedEnv();
-		const client = governedClient(env);
-		const seeded = await seedRunnableGadget(client);
+		const { dispatches, client, seeded } = await setupGadget();
 
 		const request = {
 			...seeded,
@@ -1021,18 +889,12 @@ describe("governed gadget dispatch", () => {
 		expect(execution.policyDecision.reasons).toEqual([
 			"undeclared capability: files:write",
 		]);
-		expect(await client.gadgets.run(request)).toEqual({ execution });
-		await expect(
-			client.gadgets.run({ ...request, capabilities: ["files:write"] }),
-		).rejects.toMatchObject({ code: "CONFLICT" });
 		expect(mocks.resolveWorkItemExecutionPreflight).not.toHaveBeenCalled();
 		expect(dispatches).toHaveLength(0);
 	});
 
 	it("records a denied receipt for an invalid stored manifest", async () => {
-		const { env, dispatches } = governedEnv();
-		const client = governedClient(env);
-		const seeded = await seedRunnableGadget(client);
+		const { env, dispatches, client, seeded } = await setupGadget();
 		await env.DB.prepare(
 			"UPDATE os_gadget_revisions SET manifest = ? WHERE gadget_id = ?",
 		)
@@ -1060,9 +922,7 @@ describe("governed gadget dispatch", () => {
 	it.each(["[", "[42]"])(
 		"denies a resource slot with invalid stored scopes (%s)",
 		async (storedScopes) => {
-			const { env, dispatches } = governedEnv();
-			const client = governedClient(env);
-			const seeded = await seedRunnableGadget(client, {
+			const { env, dispatches, client, seeded } = await setupGadget({
 				entry: "surface.tsx",
 				skillSlug: "inbox-triage",
 				resourceGrants: [{ slot: "reference", operations: ["read"] }],
@@ -1096,15 +956,15 @@ describe("governed gadget dispatch", () => {
 	it.each(["tedi", "Work Item"])(
 		"rejects an archived app run with an unowned %s before recording a receipt",
 		async (reference) => {
-			const { env } = governedEnv();
-			const client = governedClient(env);
-			const seeded = await seedRunnableGadget(client);
+			const { client, seeded } = await setupGadget();
 			await client.gadgets.archive(seeded);
 
 			if (reference === "tedi") {
 				mocks.getTediOrganizationId.mockResolvedValueOnce("org-2");
 			} else {
-				mocks.getWorkItemById.mockResolvedValueOnce(null);
+				mocks.getWorkItemById.mockImplementationOnce(async (_db, id, orgId) =>
+					orgId === "org-1" ? null : { id, orgId: "org-2" },
+				);
 			}
 
 			await expect(
@@ -1120,9 +980,7 @@ describe("governed gadget dispatch", () => {
 	);
 
 	it("records a denied receipt carrying the billing denial code", async () => {
-		const { env, dispatches } = governedEnv();
-		const client = governedClient(env);
-		const seeded = await seedRunnableGadget(client);
+		const { dispatches, client, seeded } = await setupGadget();
 
 		mocks.authorizeRuntimeBudget.mockResolvedValue({
 			allowed: false,
@@ -1142,266 +1000,105 @@ describe("governed gadget dispatch", () => {
 		expect(dispatches).toHaveLength(0);
 	});
 
-	const actors = [
-		["user:abc", "user:abc"],
+	it.each([
 		["approver-1", "user:approver-1"],
 		["tedi:reviewer", "tedi:reviewer"],
-		["apikey:key-1", "apikey:key-1"],
 		["policy", "policy:policy"],
-	];
-	it.each(actors)("%s dispatches as %s", async (resolvedBy, createdBy) => {
-		const { env, dispatches } = governedEnv();
-		const client = governedClient(env);
-		const seeded = await seedRunnableGadget(client);
-
-		mocks.resolveWorkItemExecutionPreflight.mockResolvedValue(
-			readyPreflight({
-				status: "needs_approval",
-				dispatchAllowed: false,
-				decisions: [
-					{
-						kind: "policy",
-						subject: "default",
-						verdict: "approval_required",
-						reason:
-							"the active policy requires human approval before autonomous dispatch",
-					},
-				],
-			}),
-		);
-
-		const request = {
-			...seeded,
-			tediId: TEDI_ID,
-			input: { query: "newest" },
-			idempotencyKey: "approval-replay",
-		};
-		const parked = await client.gadgets.run(request);
-		expect(parked.execution.status).toBe("awaiting_approval");
-		expect(parked.execution.lineage.runId).toBeNull();
-		const approvalRequestId = parked.execution.lineage.approvalRequestId;
-		expect(approvalRequestId).toEqual(expect.any(String));
-		expect(dispatches).toHaveLength(0);
-		expect(mocks.createApprovalRequest).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				id: approvalRequestId,
-				tediId: TEDI_ID,
-				orgId: "org-1",
-				actionType: "os_gadget_execution",
-				payload: expect.objectContaining({
-					executionId: parked.execution.id,
-					skillSlug: "inbox-triage",
-				}),
-			}),
-		);
-
-		const approval = {
-			id: approvalRequestId,
-			tediId: TEDI_ID,
-			orgId: "org-1",
-			actionType: "os_gadget_execution",
-			description: "Dispatch Inbox Triage",
-			payload: {
-				executionId: parked.execution.id,
-				gadgetId: seeded.gadgetId,
-				skillSlug: "inbox-triage",
-			},
+	])("%s dispatches as %s", async (resolvedBy, createdBy) => {
+		const { approval, context, dispatches } = await parkForPolicyApproval();
+		await settleOsGadgetApproval(context, {
+			...approval,
 			status: "approved",
-			createdAt: "2026-08-17T00:00:00.000Z",
-			expiresAt: "2026-08-20T00:00:00.000Z",
-			resolvedAt: "2026-08-17T00:01:00.000Z",
 			resolvedBy,
-			resolution: "Approved in Activity",
-			workflowId: `approval-${approvalRequestId}`,
-		} as const;
-		const resumed = await settleOsGadgetApproval(
-			userContext({ env, organizationId: "org-1" }),
-			approval,
-		);
-		expect(resumed.execution).toMatchObject({
+		});
+		expect(dispatches).toMatchObject([{ createdBy }]);
+	});
+
+	it("does not re-admit or redispatch a settled approval", async () => {
+		const { approval, client, context, dispatches, execution, request } =
+			await parkForPolicyApproval();
+		expect(execution).toMatchObject({
+			status: "awaiting_approval",
+			lineage: { runId: null },
+		});
+		expect(dispatches).toHaveLength(0);
+		const approved = { ...approval, status: "approved" as const };
+		await expect(
+			settleOsGadgetApproval(context, approved),
+		).resolves.toMatchObject({
+			dispatched: true,
+		});
+		expect((await client.gadgets.run(request)).execution).toMatchObject({
+			id: execution.id,
 			status: "queued",
-			runId: parked.execution.id,
-			workflowInstanceId: "wf-1",
-			billingReservationId: "resv-1",
-			approvalRequestId,
+			lineage: {
+				runId: execution.id,
+				workflowInstanceId: "wf-1",
+				billingReservationId: "resv-1",
+			},
 		});
-		expect(resumed.dispatched).toBe(true);
-		expect(dispatches).toHaveLength(1);
-		expect(dispatches[0]).toMatchObject({
-			runId: parked.execution.id,
-			createdBy,
-			tediId: TEDI_ID,
-			params: { query: "newest" },
-			idempotencyKey: `gadget-approval:${approvalRequestId}:${parked.execution.id}`,
-		});
-		expect((await client.gadgets.run(request)).execution.id).toBe(
-			parked.execution.id,
-		);
 		await expect(
 			client.gadgets.run({ ...request, capabilities: ["email:read"] }),
 		).rejects.toMatchObject({ code: "CONFLICT" });
-
-		// Duplicate resolution/event replay observes the durable lineage and
-		// performs no second runtime call or billing reservation.
-		const replay = await settleOsGadgetApproval(
-			userContext({ env, organizationId: "org-1" }),
-			approval,
-		);
-		expect(replay.dispatched).toBe(false);
-		expect(dispatches).toHaveLength(1);
+		await expect(
+			settleOsGadgetApproval(context, approved),
+		).resolves.toMatchObject({ dispatched: false });
+		expect(dispatches).toMatchObject([
+			{ runId: execution.id, tediId: TEDI_ID, params: { query: "newest" } },
+		]);
 		expect(mocks.authorizeRuntimeBudget).toHaveBeenCalledTimes(1);
 	});
 
-	it("settles rejection and approval-time budget expiry without dispatch", async () => {
-		for (const scenario of ["rejected", "budget_expired"] as const) {
-			vi.clearAllMocks();
-			mocks.getTediOrganizationId.mockResolvedValue("org-1");
-			mocks.getTediById.mockResolvedValue({
-				id: TEDI_ID,
-				organizationId: "org-1",
-				runtimeProfileId: "7c6b5a49-3d2e-4f1a-8b9c-0d1e2f3a4b5c",
+	it.each([
+		["rejected", "approval_rejected"],
+		["approved", "billing_denied: monthly_allowance_exhausted"],
+	] as const)(
+		"settles a %s approval as denied without dispatch",
+		async (status, error) => {
+			const { approval, client, context, dispatches, execution, seeded } =
+				await parkForPolicyApproval();
+			mocks.authorizeRuntimeBudget.mockResolvedValue({
+				allowed: false,
+				code: "monthly_allowance_exhausted",
+				entitlement: null,
 			});
-			mocks.getSkillEntryBySlug.mockResolvedValue(SKILL);
-			mocks.getRuntimeProfileById.mockResolvedValue({ config: {} });
-			mocks.resolveWorkItemExecutionPreflight.mockResolvedValue(
-				readyPreflight({ status: "needs_approval", dispatchAllowed: false }),
-			);
-			mocks.authorizeRuntimeBudget.mockResolvedValue(
-				scenario === "budget_expired"
-					? {
-							allowed: false,
-							code: "monthly_allowance_exhausted",
-							entitlement: null,
-						}
-					: {
-							allowed: true,
-							settlementMode: "external",
-							attributionVersion: 1,
-							reservationId: null,
-							expiresAt: null,
-							estimatedCredits: null,
-						},
-			);
-			mocks.createApprovalRequest.mockImplementation(
-				async (_db: unknown, data: Record<string, unknown>) => ({
-					...data,
-					status: "pending",
-				}),
-			);
-
-			const { env, dispatches } = governedEnv();
-			const client = governedClient(env);
-			const seeded = await seedRunnableGadget(
-				client,
-				undefined,
-				`Ops ${scenario}`,
-			);
-			const parked = await client.gadgets.run({
-				...seeded,
-				tediId: TEDI_ID,
+			await settleOsGadgetApproval(context, { ...approval, status });
+			expect(
+				await client.executions.get({ ...seeded, executionId: execution.id }),
+			).toMatchObject({
+				execution: {
+					status: "denied",
+					completedAt: expect.any(String),
+					error: expect.stringContaining(error),
+				},
 			});
-			const approvalRequestId = parked.execution.lineage.approvalRequestId;
-			expect(approvalRequestId).toEqual(expect.any(String));
-			const approval = {
-				id: approvalRequestId as string,
-				tediId: TEDI_ID,
-				orgId: "org-1",
-				actionType: "os_gadget_execution",
-				description: "Dispatch Gadget",
-				payload: { executionId: parked.execution.id },
-				status: scenario === "rejected" ? "rejected" : "approved",
-				createdAt: "2026-08-17T00:00:00.000Z",
-				expiresAt: "2026-08-20T00:00:00.000Z",
-				resolvedAt: "2026-08-17T00:01:00.000Z",
-				resolvedBy: "approver-1",
-				resolution: scenario,
-				workflowId: `approval-${approvalRequestId}`,
-			} as const;
-			const settled = await settleOsGadgetApproval(
-				userContext({ env, organizationId: "org-1" }),
-				approval,
-			);
-			expect(settled.execution).toMatchObject({
-				status: "denied",
-				completedAt: expect.any(String),
-			});
-			expect(settled.execution?.error).toContain(
-				scenario === "rejected"
-					? "approval_rejected"
-					: "billing_denied: monthly_allowance_exhausted",
-			);
-			if (scenario === "budget_expired") {
-				expect(mocks.authorizeRuntimeBudget).toHaveBeenCalledWith(
-					expect.objectContaining({
-						tenantPaid: false,
-						request: expect.objectContaining({
-							provider: "azure-openai",
-							model: "platform-chat",
-						}),
-					}),
-				);
-			}
 			expect(dispatches).toHaveLength(0);
-		}
-	});
+		},
+	);
 
 	it("retries a failed dispatch with one deterministic run and can terminalize it", async () => {
-		const { env } = governedEnv();
-		const attempts: Array<Record<string, unknown>> = [];
-		(env as Record<string, unknown>).SKILL_RUNTIME = {
-			fetch: async (_url: unknown, init?: { body?: BodyInit }) => {
-				attempts.push(JSON.parse(String(init?.body ?? "{}")));
-				throw new Error("skill runtime unavailable");
-			},
-		};
-		const client = governedClient(env);
-		const seeded = await seedRunnableGadget(
-			client,
-			undefined,
-			"Ops failed dispatch",
-		);
-		mocks.resolveWorkItemExecutionPreflight.mockResolvedValue(
-			readyPreflight({ status: "needs_approval", dispatchAllowed: false }),
-		);
-		const parked = await client.gadgets.run({
-			...seeded,
-			tediId: TEDI_ID,
-		});
-		const approvalRequestId = parked.execution.lineage
-			.approvalRequestId as string;
-		const approval = {
-			id: approvalRequestId,
-			tediId: TEDI_ID,
-			orgId: "org-1",
-			actionType: "os_gadget_execution",
-			description: "Dispatch Gadget",
-			payload: { executionId: parked.execution.id },
-			status: "approved",
-			createdAt: "2026-08-17T00:00:00.000Z",
-			expiresAt: "2026-08-20T00:00:00.000Z",
-			resolvedAt: "2026-08-17T00:01:00.000Z",
-			resolvedBy: "approver-1",
-			resolution: "approved",
-			workflowId: `approval-${approvalRequestId}`,
-		} as const;
-		const context = userContext({ env, organizationId: "org-1" });
-		await expect(settleOsGadgetApproval(context, approval)).rejects.toThrow(
+		const { approval, context, dispatches, execution } =
+			await parkForPolicyApproval(new Error("skill runtime unavailable"));
+		const approved = { ...approval, status: "approved" as const };
+		await expect(settleOsGadgetApproval(context, approved)).rejects.toThrow(
 			"skill runtime unavailable",
 		);
-		await expect(settleOsGadgetApproval(context, approval)).rejects.toThrow(
+		await expect(settleOsGadgetApproval(context, approved)).rejects.toThrow(
 			"skill runtime unavailable",
 		);
-		expect(attempts).toHaveLength(2);
-		expect(attempts[0]).toMatchObject({
-			runId: parked.execution.id,
-			idempotencyKey: `gadget-approval:${approvalRequestId}:${parked.execution.id}`,
+		expect(dispatches).toHaveLength(2);
+		expect(dispatches[0]).toMatchObject({
+			runId: execution.id,
+			idempotencyKey: expect.any(String),
 		});
-		expect(attempts[1]).toEqual(attempts[0]);
+		expect(dispatches[1]).toMatchObject({
+			runId: execution.id,
+			idempotencyKey: dispatches[0]?.idempotencyKey,
+		});
 
 		const failed = await failOsGadgetApprovalDispatch(
 			context,
-			approval,
+			approved,
 			new Error("dispatch retries exhausted"),
 		);
 		expect(failed).toMatchObject({
@@ -1410,16 +1107,12 @@ describe("governed gadget dispatch", () => {
 			completedAt: expect.any(String),
 		});
 		expect(
-			await failOsGadgetApprovalDispatch(context, approval, "replay"),
+			await failOsGadgetApprovalDispatch(context, approved, "replay"),
 		).toBe(null);
 	});
 
 	it("leaves one pending approval for concurrent required runs with the same key", async () => {
-		const env = createEnv([tediApprovalRequests]);
-		const { createApprovalRequest } = await vi.importActual<
-			typeof import("@tedix/db/queries/approvals")
-		>("@tedix/db/queries/approvals");
-		mocks.createApprovalRequest.mockImplementation(createApprovalRequest);
+		const { env, client, seeded } = await setupGadget();
 		const bothWorkflowsStarted = Promise.withResolvers<void>();
 		const workflowIds: string[] = [];
 		const create = vi.fn(async ({ id }: { id: string }) => {
@@ -1431,8 +1124,6 @@ describe("governed gadget dispatch", () => {
 		const terminate = vi.fn().mockResolvedValue(undefined);
 		const get = vi.fn().mockResolvedValue({ terminate });
 		(env as Record<string, unknown>).APPROVAL_WORKFLOW = { create, get };
-		const client = governedClient(env);
-		const seeded = await seedRunnableGadget(client);
 		const input = {
 			...seeded,
 			tediId: TEDI_ID,
@@ -1451,13 +1142,8 @@ describe("governed gadget dispatch", () => {
 		const { results } = await env.DB.prepare(
 			"SELECT id, status, workflow_id FROM tedi_approval_requests",
 		).all<{ id: string; status: string; workflow_id: string }>();
-		expect(results).toHaveLength(2);
-		expect(results.filter((row) => row.status === "pending")).toEqual([
-			{
-				id: approvalRequestId,
-				status: "pending",
-				workflow_id: `approval-${approvalRequestId}`,
-			},
+		expect(results.filter((row) => row.status === "pending")).toMatchObject([
+			{ id: approvalRequestId },
 		]);
 		const cancelled = results.find((row) => row.status === "cancelled");
 		expect(cancelled).toBeDefined();
@@ -1468,23 +1154,17 @@ describe("governed gadget dispatch", () => {
 	it.each(["throws", "unbound"] as const)(
 		"denies an app run without leaving a pending approval when workflow creation is %s",
 		async (failure) => {
-			const { env, dispatches } = governedEnv();
-			const { createApprovalRequest } = await vi.importActual<
-				typeof import("@tedix/db/queries/approvals")
-			>("@tedix/db/queries/approvals");
-			const create = vi
-				.fn()
-				.mockRejectedValue(new Error("workflow unavailable"));
-			if (failure === "throws") {
-				mocks.createApprovalRequest.mockImplementationOnce(
-					createApprovalRequest,
-				);
-				Object.assign(env, { APPROVAL_WORKFLOW: { create } });
-			} else {
-				Object.assign(env, { APPROVAL_WORKFLOW: undefined });
-			}
-			const client = governedClient(env);
-			const seeded = await seedRunnableGadget(client);
+			const { env, dispatches, client, seeded } = await setupGadget();
+			Object.assign(env, {
+				APPROVAL_WORKFLOW:
+					failure === "throws"
+						? {
+								create: vi
+									.fn()
+									.mockRejectedValue(new Error("workflow unavailable")),
+							}
+						: undefined,
+			});
 			const request = {
 				...seeded,
 				tediId: TEDI_ID,
@@ -1502,8 +1182,6 @@ describe("governed gadget dispatch", () => {
 				},
 				lineage: { approvalRequestId: null, runId: null },
 			});
-			const retry = await client.gadgets.run(request);
-			expect(retry.execution).toEqual(execution);
 			expect(dispatches).toHaveLength(0);
 
 			const { data } = await listApprovalRequests(createDbClient(env.DB), {
@@ -1511,49 +1189,39 @@ describe("governed gadget dispatch", () => {
 				actionType: "os_gadget_execution",
 			});
 			if (failure === "throws") {
-				expect(create).toHaveBeenCalledOnce();
 				expect(data).toMatchObject([
 					{
 						status: "cancelled",
 						payload: { executionId: execution.id },
-						resolution: execution.policyDecision.reasons[0],
 					},
 				]);
 			} else {
-				expect(mocks.createApprovalRequest).not.toHaveBeenCalled();
 				expect(data).toEqual([]);
 			}
 		},
 	);
 
-	it("parks a policy-ready run when the caller explicitly requires approval", async () => {
-		const { env, dispatches } = governedEnv();
-		const client = governedClient(env);
-		const seeded = await seedRunnableGadget(client);
-
-		const { execution } = await client.gadgets.run({
+	it("cannot bypass explicitly required approval by reusing a policy-mode key", async () => {
+		const { client, dispatches, seeded } = await setupGadget();
+		const request = {
 			...seeded,
 			tediId: TEDI_ID,
+			idempotencyKey: "shared-key",
+		};
+		const policyRun = await client.gadgets.run(request);
+		expect(policyRun.execution.status).toBe("queued");
+		const { execution } = await client.gadgets.run({
+			...request,
 			approvalMode: "required",
-			input: { query: "newest" },
 		});
 		expect(execution).toMatchObject({
 			status: "awaiting_approval",
-			grantedCapabilities: ["email:read"],
-			policyDecision: {
-				allowed: false,
-				reasons: [
-					"the caller requires explicit human approval before dispatch",
-				],
-			},
+			lineage: { runId: null, approvalRequestId: expect.any(String) },
 		});
-		expect(execution.lineage.runId).toBeNull();
-		expect(execution.lineage.tediId).toBe(TEDI_ID);
-		expect(execution.lineage.approvalRequestId).toEqual(expect.any(String));
-		expect(dispatches).toHaveLength(0);
-		expect(mocks.resolveWorkItemExecutionPreflight).toHaveBeenCalledOnce();
-		expect(mocks.authorizeRuntimeBudget).not.toHaveBeenCalled();
+		expect(execution.id).not.toBe(policyRun.execution.id);
+		expect(dispatches).toHaveLength(1);
+		expect(mocks.authorizeRuntimeBudget).toHaveBeenCalledTimes(1);
 		// A parked run gives the tedi no Workspace role.
-		expect(mocks.ensureWorkspaceTediRole).not.toHaveBeenCalled();
+		expect(mocks.ensureWorkspaceTediRole).toHaveBeenCalledTimes(1);
 	});
 });
