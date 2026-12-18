@@ -150,6 +150,32 @@ describe("real registry and owning main", () => {
 });
 
 describe("diagnosable refusals", () => {
+	test("schema read retries only transient network failures, up to 3 times", async () => {
+		const FETCH_FAILED = JSON.stringify({ error: { text: "fetch failed" } });
+		const run = async (failures: number, out = FETCH_FAILED) => {
+			const f = fixture((c, _a, i) =>
+				i <= failures ? c.finish(out, "", 1) : c.finish(report([])),
+			);
+			const setTimer = f.io.setTimer;
+			// Backoff waits fire at once; the child deadline timer stays held.
+			f.io.setTimer = (cb, ms) =>
+				ms < 5_000 ? queueMicrotask(cb) : setTimer(cb, ms);
+			return { code: await main(["--check", "--only=x"], f.io), f };
+		};
+		const recovered = await run(2);
+		expect(recovered.code).toBe(0);
+		expect(recovered.f.commands).toHaveLength(4);
+		const exhausted = await run(9);
+		expect(exhausted.code).toBe(1);
+		expect(exhausted.f.commands).toHaveLength(5);
+		expect(exhausted.f.errors[0]).toBe(
+			"Schema reader refused: child status or incomplete streams.",
+		);
+		const sqlError = await run(9, '{"error":{"text":"no such table"}}');
+		expect(sqlError.code).toBe(1);
+		expect(sqlError.f.commands).toHaveLength(2);
+	});
+
 	test("redaction masks secret-named env values, keeps the tail", () => {
 		expect(
 			redactDiagnostic("a CF_DEPLOY_TOKEN=abcdefgh123 b", {

@@ -124,6 +124,21 @@ export class ReaderRefusal extends Error {
 	}
 }
 
+/** Read retries after a transient Cloudflare API network failure of the child. */
+export const READER_TRANSIENT_RETRIES = 3;
+export const READER_RETRY_BACKOFF_MS = [250, 500, 1_000] as const;
+const TRANSIENT_CHILD_FAILURE =
+	/\bfetch failed\b|\bECONNRESET\b|\bETIMEDOUT\b|\bEAI_AGAIN\b|\bsocket hang up\b|\b(?:HTTP|status)(?: code)?[ :]*5\d\d\b|\bInternal Server Error\b|\bBad Gateway\b|\bService Unavailable\b|\bGateway Timeout\b/i;
+/** A failed child whose output names a transient network error; not yet terminal. */
+class TransientChildFailure extends ReaderRefusal {
+	constructor(
+		readonly stage: string,
+		detail: string,
+	) {
+		super(stage, detail);
+	}
+}
+
 const ANSI_ESCAPE = new RegExp(
 	`${String.fromCharCode(27)}\\[[0-9;?]*[ -/]*[@-~]`,
 	"g",
@@ -375,6 +390,7 @@ function collectCommand(
 	argv: readonly string[],
 	scope: ReaderScope,
 	io: ReaderIo,
+	{ retryTransient = false }: { retryTransient?: boolean } = {},
 ): Promise<string> {
 	scope.check();
 	if (io.platform === "win32") throw scope.fail("unsupported process groups");
@@ -420,10 +436,12 @@ function collectCommand(
 			clearTimer(timer);
 			scope.signal?.removeEventListener("abort", onAbort);
 		};
-		const refuse = (stage: string, detail?: string) => {
+		const refuse = (stage: string, detail?: string, transient = false) => {
 			if (terminal) return;
 			terminal = true;
-			let error = scope.fail(stage, detail);
+			let error = transient
+				? new TransientChildFailure(stage, detail ?? "")
+				: scope.fail(stage, detail);
 			cleanup();
 			chunks.length = 0;
 			child.stdout.destroy();
@@ -439,11 +457,13 @@ function collectCommand(
 							confirmed = false;
 					}
 				}
-				if (!confirmed)
-					error = new ReaderRefusal(
-						"cancellation unconfirmed",
-						(error as ReaderRefusal).detail,
-					);
+				if (!confirmed) {
+					const cause = (error as ReaderRefusal).detail;
+					// A transient failure was never recorded, so this one is terminal.
+					error = transient
+						? scope.fail("cancellation unconfirmed", cause)
+						: new ReaderRefusal("cancellation unconfirmed", cause);
+				}
 			}
 			reject(error);
 		};
@@ -496,9 +516,16 @@ function collectCommand(
 			try {
 				scope.check();
 				if (code !== 0 || signal !== null || !stdoutEnd || !stderrEnd) {
+					const detail = exitDetail(code, signal);
 					refuse(
 						"child status or incomplete streams",
-						exitDetail(code, signal),
+						detail,
+						retryTransient &&
+							code !== 0 &&
+							code !== null &&
+							stdoutEnd &&
+							stderrEnd &&
+							TRANSIENT_CHILD_FAILURE.test(`${stderrTail}\n${chunks.join("")}`),
 					);
 					return;
 				}
@@ -537,23 +564,42 @@ export async function executeD1(
 	scope: ReaderScope,
 	io: ReaderIo,
 	tools: ReaderTools,
+	{ retryTransient = false }: { retryTransient?: boolean } = {},
 ): Promise<D1Report> {
 	scope.check();
-	const output = await collectCommand(
-		[
-			tools.node,
-			tools.wrangler,
-			...auditedRemoteD1ExecuteArgv({
-				database: D1_DB,
-				config: tools.config,
-				sql,
-				caller: "scripts/mcp/sync-tool-schemas.ts",
-				env: { ...process.env, ...io.env },
-			}),
-		],
-		scope,
-		io,
-	);
+	const argv = [
+		tools.node,
+		tools.wrangler,
+		...auditedRemoteD1ExecuteArgv({
+			database: D1_DB,
+			config: tools.config,
+			sql,
+			caller: "scripts/mcp/sync-tool-schemas.ts",
+			env: { ...process.env, ...io.env },
+		}),
+	];
+	let output: string;
+	for (let retry = 0; ; retry++) {
+		try {
+			output = await collectCommand(argv, scope, io, { retryTransient });
+			break;
+		} catch (failure) {
+			if (!(failure instanceof TransientChildFailure)) throw failure;
+			if (retry >= READER_TRANSIENT_RETRIES)
+				throw scope.fail(
+					failure.stage,
+					`${failure.detail}\n(after ${READER_TRANSIENT_RETRIES} retries)`,
+				);
+			const delay = Math.min(
+				READER_RETRY_BACKOFF_MS[retry]!,
+				scope.remaining(),
+			);
+			await new Promise<void>((resolveDelay) => {
+				io.setTimer(resolveDelay, delay);
+			});
+			scope.check();
+		}
+	}
 	scope.check();
 	try {
 		const parsed: unknown = JSON.parse(output);
@@ -616,7 +662,16 @@ async function fetchD1Page(
 	io: ReaderIo,
 	tools: ReaderTools,
 ): Promise<{ rows: D1ToolState[]; hasMore: boolean }> {
-	const parsed = await executeD1(toolSchemaPageSelect(after), scope, io, tools);
+	// Reads are safe to repeat; writes are not retried.
+	const parsed = await executeD1(
+		toolSchemaPageSelect(after),
+		scope,
+		io,
+		tools,
+		{
+			retryTransient: true,
+		},
+	);
 	scope.check();
 	let hasMore = false;
 	let previous = after;
