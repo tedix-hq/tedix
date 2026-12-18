@@ -54,7 +54,10 @@ export async function runProviderConnectionChecks(
 		const gateway = provider.gateway && gatewayEndpoint(provider.gateway);
 		const key = provider.apiKey;
 		const secretRef = gateway ? gateway.secretRef : key?.secretRef;
-		if (!secretRef) return;
+		if (!secretRef) {
+			await deferProviderConnectionCheck(db, candidate, checkedAt);
+			return;
+		}
 		const secret = await getOrgSecret(db, organizationId, secretRef);
 		if (
 			(secret?.id ?? null) !== candidate.secretId ||

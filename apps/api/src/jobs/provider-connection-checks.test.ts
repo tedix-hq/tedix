@@ -75,6 +75,34 @@ describe("scheduled Bedrock key check", () => {
 	});
 });
 
+it("defers a due provider without a secret reference", async () => {
+	mocks.defer.mockClear();
+	mocks.save.mockClear();
+	const withoutSecret = {
+		organizationId: "org-1",
+		providerId: "without-secret",
+		provider: { apiKey: { vendor: "openai" }, models: {} },
+		secretId: null,
+		secretUpdatedAt: null,
+		secretVersion: null,
+	};
+	mocks.due.mockResolvedValue([withoutSecret]);
+	const checkedAt = "2026-12-13T00:33:00.000Z";
+
+	expect(
+		await runProviderConnectionChecks(
+			{ SECRETS_MASTER_KEY: "m" } as CloudflareEnv,
+			Date.parse(checkedAt) + 10_000,
+		),
+	).toEqual({ working: 0, error: 0, changed: 1, refused: 0 });
+	expect(mocks.defer).toHaveBeenCalledExactlyOnceWith(
+		expect.anything(),
+		withoutSecret,
+		checkedAt,
+	);
+	expect(mocks.save).not.toHaveBeenCalled();
+});
+
 it("checks the next provider in the same tick after 48 refusals", async () => {
 	mocks.defer.mockClear();
 	mocks.save.mockClear();
