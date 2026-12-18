@@ -57,14 +57,10 @@ export function resolveFacetGeneration(
 			? model.model
 			: `${model.provider}/${model.model}`;
 	const catalog = findCatalogEntry(ref, entries);
-	const outputLimit =
-		catalog?.maxOutputTokens ?? FACET_GENERATION_SETTINGS.maxOutputTokens;
 	const defaultOutputTokens = FACET_GENERATION_SETTINGS.maxOutputTokens;
+	const outputLimit = catalog?.maxOutputTokens ?? defaultOutputTokens;
 	const maxOutputTokens =
-		requested.maxOutputTokens ??
-		(model.provider === "gateway"
-			? Math.min(defaultOutputTokens, outputLimit)
-			: defaultOutputTokens);
+		requested.maxOutputTokens ?? Math.min(defaultOutputTokens, outputLimit);
 	if (maxOutputTokens > outputLimit)
 		throw new Error(
 			`Output allowance exceeds the configured ${outputLimit}-token limit of ${model.provider}/${model.model}`,

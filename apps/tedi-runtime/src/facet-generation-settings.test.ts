@@ -90,6 +90,24 @@ assert.deepEqual(resolveFacetGeneration(terra).turnConfig, {
 	maxOutputTokens: 16_000,
 	providerOptions: { azure: { reasoningEffort: "medium" } },
 });
+const limitedAzureCatalog = [
+	modelCatalogEntry("azure-openai/gpt-5.6-terra", { maxOutputTokens: 8192 }),
+];
+assert.equal(
+	resolveFacetGeneration(terra, {}, {}, limitedAzureCatalog).turnConfig
+		.maxOutputTokens,
+	8192,
+);
+assert.throws(
+	() =>
+		resolveFacetGeneration(
+			terra,
+			{},
+			{ maxOutputTokens: 8193 },
+			limitedAzureCatalog,
+		),
+	/configured 8192-token limit/,
+);
 const policy = normalizeModelPolicy({
 	chatModelRef: "cloudflare/auto",
 	cronModelRef: "cloudflare/auto",
