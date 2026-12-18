@@ -25,8 +25,8 @@ const UUID_PATTERN =
 
 /**
  * Resolve a catalog-visible, published blueprint's landing page. Private,
- * unpublished, and missing ids all resolve to `undefined` — the query's
- * catalog predicate is the boundary, not the caller.
+ * unpublished, missing, and unreadable blueprints resolve to `undefined`.
+ * The query's catalog predicate is the visibility boundary.
  */
 export async function readGalleryBlueprintPage(
 	db: DbQueryClient,
@@ -40,7 +40,13 @@ export async function readGalleryBlueprintPage(
 		revisionId: source.blueprint.currentRevisionId,
 	});
 	if (!revision) return undefined;
-	const definition = parseStoredOsBlueprintDefinition(revision.definition);
+	let definition;
+	try {
+		definition = parseStoredOsBlueprintDefinition(revision.definition);
+	} catch {
+		console.warn("gallery_blueprint_definition_invalid", { blueprintId });
+		return undefined;
+	}
 	const requirements = definition.requirements;
 	return {
 		id: source.blueprint.id,
@@ -72,9 +78,14 @@ export async function readGalleryBlueprintPage(
 /** The signed-out projection: the gallery page minus the publisher's name. */
 function toPublicBlueprintPage(
 	page: OsBlueprintGalleryPage,
-): OsBlueprintPublicPage {
+): OsBlueprintPublicPage | undefined {
 	const { organizationName: _publisher, ...rest } = page;
-	return OsBlueprintPublicPageSchema.parse(rest);
+	try {
+		return OsBlueprintPublicPageSchema.parse(rest);
+	} catch {
+		console.warn("public_blueprint_page_invalid", { blueprintId: page.id });
+		return undefined;
+	}
 }
 
 const PUBLIC_HEADERS = {
@@ -89,14 +100,12 @@ export async function handlePublicBlueprintPage(
 	blueprintId: string,
 ): Promise<Response> {
 	const page = await readGalleryBlueprintPage(db, blueprintId);
-	if (!page) {
+	const blueprint = page && toPublicBlueprintPage(page);
+	if (!blueprint) {
 		return Response.json(
 			{ error: "Not found" },
 			{ status: 404, headers: PUBLIC_HEADERS },
 		);
 	}
-	return Response.json(
-		{ blueprint: toPublicBlueprintPage(page) },
-		{ headers: PUBLIC_HEADERS },
-	);
+	return Response.json({ blueprint }, { headers: PUBLIC_HEADERS });
 }

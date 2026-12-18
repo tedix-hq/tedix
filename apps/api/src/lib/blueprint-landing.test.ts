@@ -91,20 +91,23 @@ function fixture() {
 	});
 	return {
 		db,
-		async seed() {
+		async seed({
+			catalogId = CATALOG_ID,
+			storedDefinition = JSON.stringify(definition),
+		} = {}) {
 			await db
 				.insert(osBlueprints)
 				.values([
-					row(CATALOG_ID, "published", "catalog"),
+					row(catalogId, "published", "catalog"),
 					row(PRIVATE_ID, "published", "org"),
 					row(DRAFT_ID, "draft", "catalog"),
 				]);
 			await db.insert(osBlueprintRevisions).values({
 				id: REVISION_ID,
 				organizationId: ORG_ID,
-				blueprintId: CATALOG_ID,
+				blueprintId: catalogId,
 				revision: 3,
-				definition: JSON.stringify(definition),
+				definition: storedDefinition,
 				createdByKind: "user",
 				createdById: CREATOR_ID,
 				publishedAt: "2026-10-20T10:00:00.000Z",
@@ -169,5 +172,29 @@ describe("blueprint landing page", () => {
 			bodies.add(await response.text());
 		}
 		expect(bodies.size).toBe(1);
+	});
+
+	it.each([
+		{ reason: "malformed JSON", storedDefinition: "{" },
+		{
+			reason: "invalid definition",
+			storedDefinition: JSON.stringify({ gadgets: null }),
+		},
+		{
+			reason: "invalid public projection",
+			catalogId: "0d000000-0000-4000-7000-0000000000d1",
+		},
+	])("returns the public 404 with all headers for $reason", async (entry) => {
+		const { db, seed } = fixture();
+		await seed(entry);
+		const response = await handlePublicBlueprintPage(
+			db,
+			entry.catalogId ?? CATALOG_ID,
+		);
+		expect(response.status).toBe(404);
+		expect(await response.json()).toEqual({ error: "Not found" });
+		expect(response.headers.get("Cache-Control")).toBe("public, max-age=60");
+		expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+		expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");
 	});
 });
