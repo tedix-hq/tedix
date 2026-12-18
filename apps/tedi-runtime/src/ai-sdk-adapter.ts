@@ -511,7 +511,13 @@ export function tedixMcpAITools(
 					.describe(
 						"Search query, usually provider or capability names like cms_tedix, promptwatch, article search, list projects.",
 					),
-				limit: z.number().optional().describe("Maximum results to return."),
+				limit: z
+					.number()
+					.int()
+					.min(1)
+					.max(25)
+					.optional()
+					.describe("Maximum results to return."),
 				includeParameters: z
 					.boolean()
 					.optional()

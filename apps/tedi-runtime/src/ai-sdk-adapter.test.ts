@@ -8,7 +8,7 @@ import {
 	modelCatalogConfig,
 	modelCatalogEntry,
 } from "@tedix/api-contract/test/model-catalog";
-import { generateText } from "ai";
+import { asSchema, generateText } from "ai";
 import {
 	aiGatewayRequestSignal,
 	azureGatewayByokHeaders,
@@ -90,6 +90,21 @@ const callOptions = (toolCallId: string) => ({
 		selectAzureDeployment(env, { modelRef: "azure-openai/gpt-5.6-terra" }),
 		"gpt-5.6-terra",
 	);
+}
+
+// Reject invalid discovery limits before dispatch, while keeping the limit optional.
+{
+	const search = tedixMcpAITools({} as never).tedix_mcp_search_tools!;
+	const schema = asSchema(search.inputSchema);
+	const query = "list projects";
+	for (const limit of [-1, 2.5, 26, 10_000]) {
+		const result = await schema.validate?.({ query, limit });
+		assert.equal(result?.success, false, `limit ${limit} must be rejected`);
+	}
+	for (const input of [{ query }, { query, limit: 1 }, { query, limit: 25 }]) {
+		const result = await schema.validate?.(input);
+		assert.equal(result?.success, true);
+	}
 }
 
 // Budget cancellation reaches the MCP core transport.
