@@ -82,6 +82,38 @@ it("starts after the Gmail baseline and leaves a failed page available for retry
 	expect(url.searchParams.get("labelId")).toBe("INBOX");
 });
 
+it("resumes Gmail after expired history without queuing older messages", async () => {
+	const request = vi
+		.fn<typeof fetch>()
+		.mockResolvedValueOnce(new Response(null, { status: 404 }))
+		.mockResolvedValueOnce(Response.json({ historyId: "20" }));
+	const eventCursor = "10";
+	mocks.update.mockResolvedValueOnce([{ ...gmail, eventCursor: "20" }]);
+
+	await expect(
+		pollNativeProviderEvents(
+			context,
+			{ ...gmail, eventCursor },
+			"token",
+			"lease",
+			request,
+		),
+	).resolves.toEqual({ queued: 0, rateLimited: false });
+
+	expect(request.mock.calls.map(([url]) => String(url))).toEqual([
+		expect.stringContaining("/history?startHistoryId=10&"),
+		expect.stringContaining("/profile?fields=historyId"),
+	]);
+	expect(mocks.ingest).not.toHaveBeenCalled();
+	expect(mocks.update).toHaveBeenCalledExactlyOnceWith(
+		context.db,
+		gmail.organizationId,
+		gmail.id,
+		{ eventCursor: "20" },
+		"lease",
+	);
+});
+
 it("keeps the previous Slack boundary until all newer message pages are read", async () => {
 	const slack: Subscription = {
 		...gmail,

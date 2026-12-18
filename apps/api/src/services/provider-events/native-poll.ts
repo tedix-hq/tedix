@@ -53,18 +53,30 @@ const slackCursor = z.object({
 	latest: slackTimestamp.optional(),
 });
 
-async function get(request: ProviderFetch, url: URL, token: string) {
-	return (
-		await requireProviderResponse(
-			await request(url, {
-				headers: { Authorization: `Bearer ${token}` },
-				signal: AbortSignal.timeout(15_000),
-			}),
-		)
-	).json();
+function get(request: ProviderFetch, url: URL, token: string) {
+	return request(url, {
+		headers: { Authorization: `Bearer ${token}` },
+		signal: AbortSignal.timeout(15_000),
+	});
 }
 
-function readGmail(request: ProviderFetch, token: string, cursor: string) {
+async function readJson(response: Response) {
+	return (await requireProviderResponse(response)).json();
+}
+
+async function readGmailProfileCursor(request: ProviderFetch, token: string) {
+	const url = new URL("profile?fields=historyId", GMAIL);
+	const profile = z
+		.object({ historyId })
+		.parse(await readJson(await get(request, url, token)));
+	return profile.historyId;
+}
+
+function requestGmailHistory(
+	request: ProviderFetch,
+	token: string,
+	cursor: string,
+) {
 	const url = new URL("history", GMAIL);
 	url.search = new URLSearchParams({
 		startHistoryId: cursor,
@@ -74,10 +86,10 @@ function readGmail(request: ProviderFetch, token: string, cursor: string) {
 		fields:
 			"historyId,nextPageToken,history(id,messagesAdded(message(id,threadId)))",
 	}).toString();
-	return get(request, url, token).then((body) => gmailHistory.parse(body));
+	return get(request, url, token);
 }
 
-function readSlack(
+async function readSlack(
 	request: ProviderFetch,
 	row: Subscription,
 	token: string,
@@ -90,7 +102,7 @@ function readSlack(
 		...(cursor.latest ? { latest: cursor.latest } : {}),
 		limit: String(PAGE_SIZE),
 	}).toString();
-	return get(request, url, token).then((body) => slackHistory.parse(body));
+	return slackHistory.parse(await readJson(await get(request, url, token)));
 }
 
 /** Snapshot the point from which to watch and check access before creating a row. */
@@ -100,12 +112,10 @@ export async function initializeNativeProviderPoll(
 	request: ProviderFetch = fetch,
 ) {
 	if (row.adapter === "gmail_inbox") {
-		const url = new URL("profile?fields=historyId", GMAIL);
-		const profile = z
-			.object({ historyId })
-			.parse(await get(request, url, token));
-		await readGmail(request, token, profile.historyId);
-		return profile.historyId;
+		const cursor = await readGmailProfileCursor(request, token);
+		const response = await requestGmailHistory(request, token, cursor);
+		gmailHistory.parse(await readJson(response));
+		return cursor;
 	}
 	const cursor = { oldest: (Date.now() / 1000).toFixed(6) };
 	await readSlack(request, row, token, cursor);
@@ -117,11 +127,19 @@ async function readGmailPage(
 	token: string,
 	request: ProviderFetch,
 ) {
-	const page = await readGmail(
+	const response = await requestGmailHistory(
 		request,
 		token,
 		historyId.parse(row.eventCursor),
 	);
+	if (response.status === 404) {
+		return {
+			cursor: await readGmailProfileCursor(request, token),
+			events: [],
+			historyExpired: true,
+		};
+	}
+	const page = gmailHistory.parse(await readJson(response));
 	const cursor = page.nextPageToken ? page.history.at(-1)?.id : page.historyId;
 	if (!cursor) throw new Error("Gmail history did not advance");
 	return {
@@ -188,7 +206,7 @@ export async function pollNativeProviderEvents(
 		if (outcome === "queued") queued++;
 		if (outcome === "rate_limited") rateLimited = true;
 	}
-	await updateProviderEventSubscription(
+	const updated = await updateProviderEventSubscription(
 		context.db,
 		row.organizationId,
 		row.id,
@@ -200,5 +218,11 @@ export async function pollNativeProviderEvents(
 		},
 		leaseUntil,
 	);
+	if ("historyExpired" in page && page.historyExpired && updated.length) {
+		console.warn("gmail_history_expired_older_messages_skipped", {
+			organizationId: row.organizationId,
+			subscriptionId: row.id,
+		});
+	}
 	return { queued, rateLimited };
 }
