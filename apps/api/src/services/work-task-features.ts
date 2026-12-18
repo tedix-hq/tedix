@@ -7,7 +7,12 @@ import { type ClefAnswer, type ClefQuestion, runClef } from "../lib/clef";
 import { TASK_FEATURE_CLEF_MODEL } from "../lib/clef-model";
 import { organizationModelEnv } from "./unrouted-model-egress";
 
-const TASK_FEATURE_TIMEOUT_MS = 2_500;
+/**
+ * Routine classifications took about 2.6 s and aborted at 2.5 s. The route
+ * stops waiting at its evidence deadline either way; this only lets the call
+ * finish in the background instead of aborting.
+ */
+const TASK_FEATURE_TIMEOUT_MS = 5_000;
 /** A feature Clef is less sure of than this is left unknown. */
 const TASK_FEATURE_MIN_PROBABILITY = 0.5;
 const UNKNOWN = "unknown";
