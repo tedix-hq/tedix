@@ -8,7 +8,8 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vite-plus/test";
 import { memorySearchSchema } from "@/lib/memory-browser";
-import { decisionRow, MemoryBrowser } from "./memory-browser";
+import { MemoryBrowser } from "./memory-browser";
+import { decisionRow } from "./memory-browser-rows";
 import { ObservationEvidence } from "./memory-observations";
 import { MemoryRuleActions } from "./memory-rule-editor";
 

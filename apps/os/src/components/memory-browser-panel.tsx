@@ -1,0 +1,226 @@
+import type { UseQueryResult } from "@tanstack/react-query";
+import { formatPercent, useOsFormattingPreferences } from "@/lib/format";
+import {
+	MEMORY_PAGE_SIZE,
+	memoryText,
+	type MemorySearch,
+} from "@/lib/memory-browser";
+import { absoluteTime, relativeTime } from "@/lib/time";
+import { LoadError } from "./kumo/alert";
+import { Button } from "./kumo/button";
+import { Empty, EmptyHeader, EmptyTitle, EmptyDescription } from "./kumo/empty";
+import { Pagination } from "./kumo/pagination";
+import {
+	Sheet,
+	SheetContent,
+	SheetHeader,
+	SheetTitle,
+	SheetDescription,
+} from "./kumo/sheet";
+import {
+	Table,
+	TableHeader,
+	TableHead,
+	TableBody,
+	TableRow,
+	TableCell,
+} from "./kumo/table";
+import { Text } from "./kumo/text";
+import { ListSkeleton } from "./list-skeleton";
+import { memorySourceLabel, memorySourceText } from "./memory-browser-filters";
+import type { MemoryBrowserRow } from "./memory-browser-rows";
+
+export function MemoryBrowserPanel({
+	search,
+	label,
+	onSearch,
+	hasFilters,
+	pageRows,
+	totalCount,
+	hasNext,
+	activeQuery,
+	selected,
+	linkedDetail,
+}: {
+	search: MemorySearch;
+	label: string;
+	onSearch: (patch: Partial<MemorySearch>) => void;
+	hasFilters: boolean;
+	pageRows: MemoryBrowserRow[];
+	totalCount?: number;
+	hasNext: boolean;
+	activeQuery: Pick<
+		UseQueryResult,
+		"data" | "error" | "isError" | "isFetching" | "isPending" | "refetch"
+	>;
+	selected: MemoryBrowserRow | null;
+	linkedDetail: Pick<
+		UseQueryResult,
+		"error" | "isError" | "isPending" | "isSuccess" | "refetch"
+	> | null;
+}) {
+	useOsFormattingPreferences();
+	const sourceLabel = memorySourceLabel(search.tab);
+	const sourceText = (value: string) => memorySourceText(search.tab, value);
+	return (
+		<>
+			{activeQuery.isError && (
+				<LoadError
+					title={`${label} is unavailable`}
+					error={activeQuery.error}
+					onRetry={() => void activeQuery.refetch()}
+					retrying={activeQuery.isFetching}
+				/>
+			)}
+			{activeQuery.isPending ? (
+				<ListSkeleton rows={5} />
+			) : activeQuery.isError &&
+			  activeQuery.data === undefined ? null : pageRows.length === 0 ? (
+				<Empty appearance="quiet">
+					<EmptyHeader>
+						<EmptyTitle>No memories to show</EmptyTitle>
+						<EmptyDescription>
+							{hasFilters
+								? "Try another search or clear the filters."
+								: search.tab === "stale"
+									? "Every memory you can access was used in the last 60 days."
+									: "Memories appear here as your agents learn."}
+						</EmptyDescription>
+					</EmptyHeader>
+				</Empty>
+			) : (
+				<Table className="w-full table-fixed" aria-label={label}>
+					<TableHeader>
+						<TableRow>
+							<TableHead className="w-full sm:w-1/2">Memory</TableHead>
+							<TableHead className="hidden sm:table-cell">
+								{sourceLabel}
+							</TableHead>
+							<TableHead className="hidden sm:table-cell">Updated</TableHead>
+							<TableHead className="hidden text-right sm:table-cell">
+								Confidence
+							</TableHead>
+						</TableRow>
+					</TableHeader>
+					<TableBody>
+						{pageRows.map((row) => {
+							const line = memoryText(row.title, row.body).line;
+							return (
+								<TableRow key={row.id}>
+									<TableCell className="!whitespace-normal">
+										<Button
+											variant="ghost"
+											multiline
+											aria-label={`Open details: ${line}`}
+											className="w-full min-w-0 justify-start !p-0 text-left"
+											onClick={() => onSearch({ detail: row.id })}
+										>
+											<span className="min-w-0">
+												<span className="my-2 block line-clamp-2 wrap-anywhere">
+													{line}
+												</span>
+												<span className="block pb-2 wrap-anywhere text-kumo-subtle type-tedix-caption sm:hidden">
+													{sourceText(row.source)} ·{" "}
+													{row.updated
+														? relativeTime(row.updated)
+														: "Date unknown"}{" "}
+													·{" "}
+													{row.confidence === null
+														? "Confidence not recorded"
+														: formatPercent(row.confidence)}
+												</span>
+											</span>
+										</Button>
+									</TableCell>
+									<TableCell className="hidden !whitespace-normal text-kumo-subtle wrap-anywhere sm:table-cell">
+										{sourceText(row.source)}
+									</TableCell>
+									<TableCell className="hidden text-kumo-subtle sm:table-cell">
+										{row.updated ? (
+											<time
+												dateTime={row.updated}
+												title={absoluteTime(row.updated)}
+											>
+												{relativeTime(row.updated)}
+											</time>
+										) : (
+											"—"
+										)}
+									</TableCell>
+									<TableCell className="hidden text-right tabular-nums sm:table-cell">
+										{row.confidence === null
+											? "—"
+											: formatPercent(row.confidence)}
+									</TableCell>
+								</TableRow>
+							);
+						})}
+					</TableBody>
+				</Table>
+			)}
+			<Pagination
+				className="flex-wrap items-center justify-between gap-2"
+				page={search.page + 1}
+				perPage={MEMORY_PAGE_SIZE}
+				totalCount={totalCount}
+				hasNextPage={hasNext && !activeQuery.isFetching}
+				setPage={(page) => onSearch({ page: page - 1, detail: "" })}
+				labels={{ navigation: "Memory pages" }}
+			>
+				<Pagination.Info>
+					{() =>
+						`Page ${search.page + 1} · ${pageRows.length} memories${totalCount === undefined ? "" : ` of ${totalCount} in this recent window`}`
+					}
+				</Pagination.Info>
+				<Pagination.Controls controls="simple" />
+			</Pagination>
+			<Sheet
+				open={selected !== null || linkedDetail !== null}
+				onOpenChange={(open) => {
+					if (!open) onSearch({ detail: "" });
+				}}
+			>
+				<SheetContent size="lg">
+					<SheetHeader>
+						<SheetTitle>Memory details</SheetTitle>
+						<SheetDescription className="pr-8 wrap-anywhere">
+							{selected
+								? (memoryText(selected.title, selected.body).title ??
+									"Full text, supporting records and history")
+								: ""}
+						</SheetDescription>
+					</SheetHeader>
+					<div className="grid gap-4 px-4 pb-6 sm:px-6">
+						{selected && (
+							<Text tone="secondary" className="wrap-anywhere">
+								{sourceText(selected.source)} ·{" "}
+								{selected.updated
+									? absoluteTime(selected.updated)
+									: "Date not recorded"}
+								{selected.confidence !== null
+									? ` · ${formatPercent(selected.confidence)} confidence`
+									: ""}
+							</Text>
+						)}
+						{selected?.details}
+						{!selected && linkedDetail?.isPending && (
+							<div role="status" aria-label="Loading memory details">
+								<ListSkeleton rows={2} />
+							</div>
+						)}
+						{!selected && linkedDetail?.isError && (
+							<LoadError
+								title="Memory details are unavailable"
+								error={linkedDetail.error}
+								onRetry={() => void linkedDetail.refetch()}
+							/>
+						)}
+						{!selected && linkedDetail?.isSuccess && (
+							<Text tone="secondary">This memory is unavailable.</Text>
+						)}
+					</div>
+				</SheetContent>
+			</Sheet>
+		</>
+	);
+}
