@@ -11,5 +11,6 @@ export const Route = createFileRoute(
 	pendingComponent: WorkProjectPending,
 });
 function WorkProjectRoute() {
-	return <WorkProjectGoalsPage projectId={Route.useParams().projectId} />;
+	const { projectId } = Route.useParams();
+	return <WorkProjectGoalsPage key={projectId} projectId={projectId} />;
 }

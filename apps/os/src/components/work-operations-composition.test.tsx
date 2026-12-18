@@ -28,11 +28,14 @@ vi.mock("@/lib/api", () => {
 				const read = api.reads[key];
 				const result = typeof read === "function" ? read(input) : read;
 				if (result instanceof Error) return Promise.reject(result);
-				return Promise.resolve(
-					key in api.reads
-						? result
-						: { data: [], nextCursor: null, pagination: { total: 0 } },
-				);
+				if (key in api.reads) return Promise.resolve(result);
+				if (key === "agentTurnTriage.listLessons")
+					return Promise.resolve({ lessons: [] });
+				return Promise.resolve({
+					data: [],
+					nextCursor: null,
+					pagination: { total: 0 },
+				});
 			},
 			{
 				get: (_target, name) =>
@@ -63,6 +66,7 @@ vi.mock("./decision-deck-app", () => ({ DecisionDeckApp: () => null }));
 
 const { UsageBudgets } = await import("./usage-budgets");
 const { WorkDashboardApp } = await import("./work-dashboard-app");
+const { WorkProjectGoalsPage } = await import("./work-project-goals-page");
 const { AgentsApp } = await import("./work-agents-page");
 const { OfficeApp } = await import("./work-office-page");
 const { OfficeSummary, TodayTiles } = await import("./office-summary");
@@ -192,6 +196,75 @@ function ChatUsageWithSettlement() {
 		</>
 	);
 }
+
+it("shows the 101st project Work Item on the next page and can return", async () => {
+	viewport(false);
+	const projectId = "44444444-4444-4444-8444-444444444444";
+	api.reads["projects.get"] = {
+		id: projectId,
+		name: "Pagination project",
+		status: "active",
+		targetDate: null,
+		metadata: { showTodayTotals: false },
+	};
+	api.reads["projects.getRollup"] = { total: 101, byDisposition: {} };
+	api.reads["projects.listHealthJudgments"] = [];
+	api.reads["userSettings.getContext"] = { authority: { role: "member" } };
+	const items = Array.from({ length: 101 }, (_, index) => ({
+		id: `item-${index + 1}`,
+		title: `Outcome ${index + 1}`,
+		disposition: "accepted",
+		workKind: "coding",
+		createdAt: "2026-12-01T00:00:00Z",
+	}));
+	api.reads["workItems.list"] = ({
+		limit,
+		offset = 0,
+	}: {
+		limit: number;
+		offset?: number;
+	}) => ({
+		data: items.slice(offset, offset + limit),
+		pagination: {
+			limit,
+			offset,
+			total: items.length,
+			hasMore: offset + limit < items.length,
+		},
+	});
+
+	const { host, unmount } = await mount(
+		<WorkProjectGoalsPage projectId={projectId} />,
+	);
+	const itemLink = (number: number) =>
+		host.querySelector(`a[href="/work/items/item-${number}"]`);
+	const pageButton = (label: string) =>
+		host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+
+	try {
+		expect(itemLink(100)).not.toBeNull();
+		expect(itemLink(101)).toBeNull();
+		expect(pageButton("Next page")?.disabled).toBe(false);
+
+		await act(async () => pageButton("Next page")!.click());
+		await settle();
+		expect(mutations("workItems.list").at(-1)).toEqual({
+			projectId,
+			limit: 100,
+			offset: 100,
+		});
+		expect(itemLink(100)).toBeNull();
+		expect(itemLink(101)).not.toBeNull();
+		expect(pageButton("Next page")?.disabled).toBe(true);
+
+		await act(async () => pageButton("Previous page")!.click());
+		await settle();
+		expect(itemLink(100)).not.toBeNull();
+		expect(itemLink(101)).toBeNull();
+	} finally {
+		await unmount();
+	}
+});
 
 it.each([false, true])(
 	"gates private panel reads before calling the API (access=%s)",

@@ -29,8 +29,11 @@ import {
 import { workItemListQueryOptions } from "@/lib/query-options/work";
 import { sentenceCase } from "@/lib/format";
 import { useDocumentTitle } from "@/lib/use-document-title";
-import { useWorkPrincipalNames } from "./work-operations-shared";
+import { PageControls, useWorkPrincipalNames } from "./work-operations-shared";
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+
+const PROJECT_WORK_PAGE_SIZE = 100;
 
 function ProjectBack() {
 	return (
@@ -56,7 +59,14 @@ export function WorkProjectPending() {
 export function WorkProjectGoalsPage({ projectId }: { projectId: string }) {
 	const project = useQuery(projectDetailQueryOptions(projectId));
 	const rollup = useQuery(projectRollupQueryOptions(projectId));
-	const items = useQuery(workItemListQueryOptions({ projectId, limit: 100 }));
+	const [offset, setOffset] = useState(0);
+	const items = useQuery(
+		workItemListQueryOptions({
+			projectId,
+			limit: PROJECT_WORK_PAGE_SIZE,
+			offset,
+		}),
+	);
 	const principalNames = useWorkPrincipalNames(items.data?.data[0]?.orgId);
 	useDocumentTitle(
 		project.data ? `${project.data.name} · Projects` : "Project",
@@ -144,7 +154,7 @@ export function WorkProjectGoalsPage({ projectId }: { projectId: string }) {
 			<WorkProjectContributors projectId={projectId} />
 			<ProjectEpics projectId={projectId} />
 			<ListLayout
-				isEmpty={items.data?.data.length === 0}
+				isEmpty={offset === 0 && items.data?.data.length === 0}
 				empty={
 					<WorkEmpty
 						title="No Work Items in this project"
@@ -167,6 +177,13 @@ export function WorkProjectGoalsPage({ projectId }: { projectId: string }) {
 						retrying={items.isFetching}
 					/>
 				)}
+				<PageControls
+					hasPrevious={offset > 0}
+					hasNext={items.data?.pagination.hasMore ?? false}
+					onPrevious={() => setOffset(0)}
+					onBack={() => setOffset(offset - PROJECT_WORK_PAGE_SIZE)}
+					onNext={() => setOffset(offset + PROJECT_WORK_PAGE_SIZE)}
+				/>
 			</ListLayout>
 		</DetailLayout>
 	);
