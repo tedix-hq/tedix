@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { McpClientManager } from "../src/client-manager";
+import { discoveryDigest } from "../src/discovery-cache";
 import type { McpServerConfig } from "../src/types";
 
 const CONFIG: McpServerConfig = { url: "https://srv.example/mcp" };
@@ -53,6 +54,12 @@ function installFetch(versions: string[]): FetchCall[] {
 afterEach(() => {
 	vi.unstubAllGlobals();
 	vi.useRealTimers();
+});
+
+it("omits undefined object properties from the discovery digest", async () => {
+	const digest = await discoveryDigest({ a: 1 });
+	expect(await discoveryDigest({ a: 1, b: undefined })).toBe(digest);
+	expect(await discoveryDigest({ a: 1, b: null })).not.toBe(digest);
 });
 
 describe("mcp-client-core — 2026-07-28 stateless emission", () => {
