@@ -139,7 +139,7 @@ export function HumanActivityReviewSection({
 			<CardContent flush>
 				<div className="space-y-3 border-kumo-line border-t px-4 py-3">
 					<div>
-						<div className="mb-2 flex items-center justify-between gap-3 text-xs">
+						<div className="mb-2 flex items-center justify-between gap-3">
 							<Text as="span" role="label" tone="secondary">
 								Trace proof target{" "}
 								{formatPercent(traceCoverage.targetCoverageRate)}
@@ -162,7 +162,7 @@ export function HumanActivityReviewSection({
 						/>
 					</div>
 					<div>
-						<div className="mb-2 flex items-center justify-between gap-3 text-xs">
+						<div className="mb-2 flex items-center justify-between gap-3">
 							<Text as="span" role="label" tone="secondary">
 								Trace proof freshness target {"<= "}
 								{formatDurationMs(traceFreshness.targetMaxLagMs) ?? "—"}
@@ -247,7 +247,7 @@ function ActivityReviewRow({ group }: { group: ActivityReviewGroup }) {
 	const showCognition = cognition.summary !== "No cognitive evidence linked.";
 	const denied = group.securityPosture.deniedEvents > 0;
 	return (
-		<li className="space-y-2 px-4 py-3 text-xs">
+		<li className="space-y-2 px-4 py-3">
 			<div className="flex flex-wrap items-center gap-2">
 				<Text as="span" role="label" weight="medium">
 					{group.title}
@@ -281,7 +281,7 @@ function ActivityReviewRow({ group }: { group: ActivityReviewGroup }) {
 					{formatActivityTime(group.endedAt)}
 				</Text>
 			</div>
-			<div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-kumo-subtle">
+			<div className="type-tedix-caption flex flex-wrap items-center gap-x-2 gap-y-1 text-kumo-subtle">
 				<PrincipalName principal={group.subject ?? group.actor} muted />
 				{group.agent && (
 					<>
@@ -328,7 +328,7 @@ function ActivityReviewRow({ group }: { group: ActivityReviewGroup }) {
 			</div>
 			{showCognition && (
 				<div
-					className="flex flex-wrap items-center gap-x-2 gap-y-1 text-kumo-subtle"
+					className="type-tedix-caption flex flex-wrap items-center gap-x-2 gap-y-1 text-kumo-subtle"
 					title={cognitionEvidenceTitle(cognition)}
 				>
 					<Lightbulb size={14} aria-hidden className="text-kumo-link" />

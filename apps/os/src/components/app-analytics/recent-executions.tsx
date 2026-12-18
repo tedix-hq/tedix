@@ -182,16 +182,16 @@ function ExecutionDrilldownPanel({ executionId }: { executionId: string }) {
 
 	if (!data.execution && data.toolCalls.length === 0) {
 		return (
-			<div className="px-4 py-3 text-kumo-subtle text-xs">
+			<Text as="p" role="body" tone="secondary" className="m-0 px-4 py-3">
 				No data found for this execution.
-			</div>
+			</Text>
 		);
 	}
 
 	return (
 		<div className="space-y-2 px-4 py-3">
 			{(data.actor || data.clientId || data.source === "analytics_engine") && (
-				<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-kumo-subtle text-tedix-caption">
+				<div className="type-tedix-caption flex flex-wrap items-center gap-x-3 gap-y-1 text-kumo-subtle">
 					{data.attribution ? (
 						<span
 							className="min-w-0 max-w-full [overflow-wrap:anywhere]"
@@ -244,7 +244,7 @@ function ExecutionDrilldownPanel({ executionId }: { executionId: string }) {
 				</div>
 			)}
 			{data.execution && (
-				<div className="flex min-w-0 items-center gap-3 rounded-md bg-kumo-tint px-3 py-2 text-xs">
+				<div className="flex min-w-0 items-center gap-3 rounded-md bg-kumo-tint px-3 py-2">
 					<Code size={14} aria-hidden className="shrink-0 text-kumo-subtle" />
 					<Text
 						as="span"

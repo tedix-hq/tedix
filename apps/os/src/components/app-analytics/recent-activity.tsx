@@ -83,7 +83,7 @@ function ActivityRow({ item }: { item: ActivityItem }) {
 	const [open, setOpen] = useState(false);
 	return (
 		<Collapsible onOpenChange={setOpen} open={open}>
-			<div className="flex flex-wrap items-center gap-3 px-4 py-2 text-xs">
+			<div className="flex flex-wrap items-center gap-3 px-4 py-2">
 				<Text
 					as="span"
 					role="label"
@@ -98,12 +98,14 @@ function ActivityRow({ item }: { item: ActivityItem }) {
 				>
 					{item.success ? "OK" : (item.errorCode ?? "Error")}
 				</Badge>
-				<span
+				<Text
+					as="span"
+					role="label"
 					className="truncate"
 					title={item.tool?.toolName ?? item.toolName ?? item.action}
 				>
 					{item.tool?.label ?? item.toolName ?? item.action}
-				</span>
+				</Text>
 				<Text
 					as="span"
 					role="label"

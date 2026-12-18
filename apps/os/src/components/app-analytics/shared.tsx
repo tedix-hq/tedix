@@ -121,9 +121,9 @@ export function CallerTypesCard({ callerTypes }: { callerTypes: string[] }) {
 							No caller auth types
 						</Text>
 					)}
-					<div className="flex flex-wrap items-center gap-1.5 text-kumo-subtle text-xs">
-						<span>Caller auth types</span>
-					</div>
+					<Text as="p" role="caption" tone="secondary" className="m-0">
+						Caller auth types
+					</Text>
 				</div>
 			</CardContent>
 		</Card>
@@ -154,7 +154,7 @@ export function EventVolumeTable({
 						daily
 					</Badge>
 				</CardTitle>
-				<div className="flex items-center gap-3 text-kumo-subtle text-xs">
+				<div className="type-tedix-caption flex items-center gap-3 text-kumo-subtle">
 					<span className="flex items-center gap-1">
 						<span className="inline-block h-2 w-2 rounded-full bg-kumo-success" />
 						Success
@@ -289,7 +289,7 @@ export function ActivityFreshnessStrip({
 					</MetricGrid>
 				</div>
 				{latest?.executionId && (
-					<div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 border-kumo-line border-t pt-3 text-kumo-subtle text-xs">
+					<div className="type-tedix-caption mt-3 flex flex-wrap gap-x-4 gap-y-1 border-kumo-line border-t pt-3 text-kumo-subtle">
 						<span>
 							exec{" "}
 							<Text
