@@ -104,14 +104,20 @@ export function WorkItemSources({ itemId }: { itemId: string }) {
 							aria-label="Source URL"
 							placeholder="https://…"
 							value={url}
-							onChange={(event) => setUrl(event.target.value)}
+							onChange={(event) => {
+								setUrl(event.target.value);
+								attach.reset();
+							}}
 							disabled={attach.isPending}
 						/>
 						<Input
 							aria-label="Source title (optional)"
 							placeholder="Title (optional)"
 							value={title}
-							onChange={(event) => setTitle(event.target.value)}
+							onChange={(event) => {
+								setTitle(event.target.value);
+								attach.reset();
+							}}
 							disabled={attach.isPending}
 						/>
 						<Button

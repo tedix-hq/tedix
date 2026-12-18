@@ -3,12 +3,13 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
-const { listWorkItemSources } = vi.hoisted(() => ({
+const { listWorkItemSources, attachWorkItemSource } = vi.hoisted(() => ({
 	listWorkItemSources: vi.fn(),
+	attachWorkItemSource: vi.fn(),
 }));
 vi.mock("@/lib/api", () => ({
 	osApi: {
-		workItems: { listWorkItemSources, attachWorkItemSource: vi.fn() },
+		workItems: { listWorkItemSources, attachWorkItemSource },
 	},
 }));
 
@@ -107,5 +108,63 @@ it("shows skeleton rows while pending and a plain provider label for a source wi
 		await act(async () => root.unmount());
 		client.clear();
 		host.remove();
+	}
+});
+
+it("clears the attachment confirmation when either source field is edited", async () => {
+	listWorkItemSources.mockResolvedValue({
+		data: [],
+		pagination: { hasMore: false },
+	});
+	attachWorkItemSource.mockResolvedValue({});
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const client = new QueryClient();
+	const type = (label: string, value: string) =>
+		act(async () => {
+			const input = host.querySelector<HTMLInputElement>(
+				`input[aria-label="${label}"]`,
+			)!;
+			Object.getOwnPropertyDescriptor(
+				HTMLInputElement.prototype,
+				"value",
+			)!.set!.call(input, value);
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<WorkItemSources itemId="item-3" />
+				</QueryClientProvider>,
+			),
+		);
+		await act(async () => host.querySelector("button")!.click());
+		await type("Source URL", "https://example.com/first");
+		const submit = host.querySelector<HTMLButtonElement>(
+			'button[type="submit"]',
+		)!;
+		await act(async () => submit.click());
+		await vi.waitFor(() =>
+			expect(host.textContent).toContain("Source attached."),
+		);
+
+		await type("Source URL", "https://example.com/next");
+		expect(host.textContent).not.toContain("Source attached.");
+
+		await act(async () => submit.click());
+		await vi.waitFor(() =>
+			expect(host.textContent).toContain("Source attached."),
+		);
+
+		await type("Source title (optional)", "Next source");
+		expect(host.textContent).not.toContain("Source attached.");
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+		listWorkItemSources.mockReset();
+		attachWorkItemSource.mockReset();
 	}
 });
