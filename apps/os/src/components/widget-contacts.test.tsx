@@ -6,6 +6,7 @@ import type {
 	EmbeddedContactCompany,
 	EmbeddedContactUser,
 } from "@tedix/api-contract/schemas/embedded-contact";
+import { DEFAULT_EMBEDDED_WIDGET_ACCESS } from "@tedix/api-contract/schemas/embedded-widget-access";
 const calls = vi.hoisted(() => ({
 	list: vi.fn(),
 	detail: vi.fn(),
@@ -126,4 +127,51 @@ it("keeps identical host user IDs in different companies as distinct profiles", 
 		{ installationId: otherCompany.installationId, hostUserId: "6190" },
 		expect.anything(),
 	);
+});
+
+it("keeps customers visible and recovers access settings when Retry is clicked", async () => {
+	calls.list.mockResolvedValue({
+		people: [person],
+		companies: [company],
+		total: 1,
+		nextOffset: null,
+	});
+	calls.access.mockRejectedValueOnce(new Error("Access settings unavailable"));
+	calls.access.mockResolvedValue({
+		data: [
+			{
+				installationId: company.installationId,
+				externalTenantId: company.externalTenantId,
+				allowedOrigin: "https://example.com",
+				status: "active",
+				revision: 0,
+				policy: DEFAULT_EMBEDDED_WIDGET_ACCESS,
+				updatedAt: null,
+				updatedBy: null,
+			},
+		],
+	});
+
+	const container = await render(<WidgetContacts onAudience={vi.fn()} />);
+	await vi.waitFor(() => {
+		expect(container.textContent).toContain(
+			"Widget access settings could not be loaded",
+		);
+		expect(container.querySelector("table")?.textContent).toContain(
+			person.name,
+		);
+	});
+	await click("Companies");
+	await vi.waitFor(() =>
+		expect(container.querySelector("table")?.textContent).toContain(
+			company.name,
+		),
+	);
+	await click("Retry");
+	await vi.waitFor(() => {
+		expect(container.querySelector('[data-slot="load-error"]')).toBeNull();
+		expect(container.querySelector("tbody td:nth-child(2)")?.textContent).toBe(
+			"On",
+		);
+	});
 });

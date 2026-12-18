@@ -193,6 +193,16 @@ export function WidgetContacts({
 						/>
 					) : (
 						<>
+							{access.isError && (
+								<LoadError
+									title="Widget access settings could not be loaded"
+									error={access.error}
+									onRetry={() => {
+										void access.refetch();
+									}}
+									retrying={access.isFetching}
+								/>
+							)}
 							{kind === "people" ? (
 								<Table scrollLabel="Widget people">
 									<TableHeader>
