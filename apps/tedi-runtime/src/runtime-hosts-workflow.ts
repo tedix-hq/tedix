@@ -1,7 +1,7 @@
 import { type RuntimeCronHost } from "./runtime-cron";
 import { identityValue, unknownRecord } from "./facet-turn-context";
 import { workflowEvent } from "./runtime-facet-turns";
-import { type RuntimeWorkflowHost } from "./runtime-workflow";
+import { type RuntimeWorkflowHost } from "./runtime-workflow-host";
 import type { AgentTediDO } from "./do";
 
 // Each adapter exposes only the operations in its host contract. Indexed access

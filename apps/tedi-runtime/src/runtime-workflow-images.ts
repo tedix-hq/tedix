@@ -11,7 +11,7 @@ import {
 	persistWorkflowImages,
 	type WorkflowImageRef,
 } from "./workflow-image-handoff";
-import type { RuntimeWorkflowHost } from "./runtime-workflow";
+import type { RuntimeWorkflowHost } from "./runtime-workflow-host";
 
 /** Image preparation and cleanup for admitted chat workflows. */
 export const runtimeWorkflowImages = {

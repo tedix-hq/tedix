@@ -3,6 +3,8 @@ import { runtimeFacetTurns } from "./runtime-facet-turns";
 import { runtimeMemory } from "./runtime-memory";
 import { runtimeParentTurns } from "./runtime-parent-turns";
 import { runtimeWorkflow } from "./runtime-workflow";
+import { runtimeWorkflowDispatch } from "./runtime-workflow-dispatch";
+import { runtimeWorkflowFanout } from "./runtime-workflow-fanout";
 import { runtimeWorkflowImages } from "./runtime-workflow-images";
 import { RuntimeAdmissionDO } from "./runtime-admission-do";
 import { WorkflowImageCleanup } from "./workflow-image-cleanup";
@@ -361,9 +363,9 @@ export abstract class AgentTediDOTurnMethods extends AgentTediDOToolMethods {
 
 	protected async recordWorkflowDispatch(
 		workflowInstanceId: string,
-		ctx: Parameters<typeof runtimeWorkflow.recordWorkflowDispatch>[1],
+		ctx: Parameters<typeof runtimeWorkflowDispatch.recordWorkflowDispatch>[1],
 	) {
-		return runtimeWorkflow.recordWorkflowDispatch.call(
+		return runtimeWorkflowDispatch.recordWorkflowDispatch.call(
 			this.workflowHost(),
 			workflowInstanceId,
 			ctx,
@@ -374,7 +376,7 @@ export abstract class AgentTediDOTurnMethods extends AgentTediDOToolMethods {
 		runId: string,
 		reason?: string,
 	): Promise<void> {
-		return runtimeWorkflow.recordWorkflowCancellation.call(
+		return runtimeWorkflowDispatch.recordWorkflowCancellation.call(
 			this.workflowHost(),
 			runId,
 			reason,
@@ -382,7 +384,7 @@ export abstract class AgentTediDOTurnMethods extends AgentTediDOToolMethods {
 	}
 
 	protected async isWorkflowRunCanceled(runId: string): Promise<boolean> {
-		return runtimeWorkflow.isWorkflowRunCanceled.call(
+		return runtimeWorkflowDispatch.isWorkflowRunCanceled.call(
 			this.workflowHost(),
 			runId,
 		);
@@ -392,7 +394,7 @@ export abstract class AgentTediDOTurnMethods extends AgentTediDOToolMethods {
 		workflowInstanceId: string,
 		imageCleanup?: "terminal" | "cancelled",
 	): Promise<void> {
-		return runtimeWorkflow.clearWorkflowDispatch.call(
+		return runtimeWorkflowDispatch.clearWorkflowDispatch.call(
 			this.workflowHost(),
 			workflowInstanceId,
 			imageCleanup,
@@ -430,7 +432,7 @@ export abstract class AgentTediDOTurnMethods extends AgentTediDOToolMethods {
 	}
 
 	protected async clearFanoutSlot(workflowInstanceId: string): Promise<void> {
-		return runtimeWorkflow.clearFanoutSlot.call(
+		return runtimeWorkflowFanout.clearFanoutSlot.call(
 			this.workflowHost(),
 			workflowInstanceId,
 		);

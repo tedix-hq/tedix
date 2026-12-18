@@ -24,7 +24,7 @@ import {
 	type RuntimeToolAuthorityHost,
 } from "./runtime-tool-authority";
 import { type RuntimeTraceHost } from "./runtime-trace";
-import { type RuntimeWorkflowHost } from "./runtime-workflow";
+import { type RuntimeWorkflowHost } from "./runtime-workflow-host";
 import { type RuntimeWorkstationHost } from "./runtime-workstation";
 import { Agent } from "agents";
 import { PiTelegram } from "./pi-telegram";

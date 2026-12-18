@@ -13,6 +13,8 @@ import {
 import { runtimeFacetTurns } from "./runtime-facet-turns";
 import { runtimeParentTurns } from "./runtime-parent-turns";
 import { runtimeWorkflow } from "./runtime-workflow";
+import { runtimeWorkflowDispatch } from "./runtime-workflow-dispatch";
+import { runtimeWorkflowFanout } from "./runtime-workflow-fanout";
 import { runtimeWorkflowImages } from "./runtime-workflow-images";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import {
@@ -361,7 +363,7 @@ export abstract class AgentTediDOTurns extends AgentTediDOHostMethods {
 		return withCoreStore(
 			this.env,
 			() =>
-				runtimeWorkflow.markChatWorkflowStarted.call(
+				runtimeWorkflowDispatch.markChatWorkflowStarted.call(
 					this.workflowHost(),
 					workflowInstanceId,
 					runId,
@@ -371,12 +373,14 @@ export abstract class AgentTediDOTurns extends AgentTediDOHostMethods {
 	}
 
 	async reconcileChatWorkflowStart(
-		input: Parameters<typeof runtimeWorkflow.reconcileChatWorkflowStart>[0],
+		input: Parameters<
+			typeof runtimeWorkflowDispatch.reconcileChatWorkflowStart
+		>[0],
 	): Promise<void> {
 		return withCoreStore(
 			this.env,
 			() =>
-				runtimeWorkflow.reconcileChatWorkflowStart.call(
+				runtimeWorkflowDispatch.reconcileChatWorkflowStart.call(
 					this.workflowHost(),
 					input,
 				),
@@ -401,7 +405,9 @@ export abstract class AgentTediDOTurns extends AgentTediDOHostMethods {
 	}
 
 	async dispatchIndependentWorkItem(
-		item: Parameters<typeof runtimeWorkflow.dispatchIndependentWorkItem>[0],
+		item: Parameters<
+			typeof runtimeWorkflowFanout.dispatchIndependentWorkItem
+		>[0],
 	): Promise<{
 		dispatched: boolean;
 		childRunId?: string;
@@ -410,7 +416,7 @@ export abstract class AgentTediDOTurns extends AgentTediDOHostMethods {
 		return withCoreStore(
 			this.env,
 			() =>
-				runtimeWorkflow.dispatchIndependentWorkItem.call(
+				runtimeWorkflowFanout.dispatchIndependentWorkItem.call(
 					this.workflowHost(),
 					item,
 				),

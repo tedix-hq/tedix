@@ -8,7 +8,7 @@ import {
 	manageFanoutSlots,
 } from "../src/request-fanout";
 import { runtimeParentTurns } from "../src/runtime-parent-turns";
-import { runtimeWorkflow } from "../src/runtime-workflow";
+import { runtimeWorkflowFanout } from "../src/runtime-workflow-fanout";
 
 const namespace = (env as unknown as { PI_TEST: DurableObjectNamespace })
 	.PI_TEST;
@@ -17,7 +17,7 @@ const adminAuthorized = async () => true;
 it("terminates a fan-out child and removes its stored slot after the live map is lost", async () => {
 	const stub = namespace.get(namespace.idFromName(crypto.randomUUID()));
 	await runInDurableObject(stub, async (_agent, ctx) => {
-		const dispatch = runtimeWorkflow.dispatchIndependentWorkItem;
+		const dispatch = runtimeWorkflowFanout.dispatchIndependentWorkItem;
 		const clientRequestId = "fanout-request";
 		const parentRunId = "parent";
 		const { dispatched, childRunId } = await dispatch.call(
