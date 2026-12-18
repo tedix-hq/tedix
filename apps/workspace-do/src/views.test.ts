@@ -44,6 +44,33 @@ describe("workspace views", () => {
 		expect(view.toolResult.rows).toHaveLength(2);
 	});
 
+	test.each([
+		["a/b", "/a~1b"],
+		["a~/b", "/a~0~1b"],
+	])(
+		"binds the table to %s with a JSON Pointer, skipping metadata",
+		(key, path) => {
+			const rows = [{ x: 1 }];
+			const { toolResult } = buildView(
+				{
+					title: "Report",
+					summary: "One row",
+					data: { title: rows, summary: rows, layoutSpec: rows, [key]: rows },
+				},
+				"v",
+				"acme-unified",
+			);
+			expect(toolResult).toMatchObject({
+				title: "Report",
+				summary: "One row",
+				[key]: rows,
+				layoutSpec: {
+					elements: { table: { props: { data: { $state: path } } } },
+				},
+			});
+		},
+	);
+
 	test("bad input is refused with a reason the model can act on", () => {
 		expect(() => buildView({ data: {} }, "v", "acme-unified")).toThrow("title");
 		expect(() =>

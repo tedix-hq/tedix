@@ -63,6 +63,8 @@ function firstRecordArray(
 	data: Record<string, unknown>,
 ): { key: string; rows: Array<Record<string, unknown>> } | null {
 	for (const [key, value] of Object.entries(data)) {
+		// These keys are reserved for metadata in the tool result.
+		if (key === "title" || key === "summary" || key === "layoutSpec") continue;
 		if (Array.isArray(value) && value.length > 0 && value.every(isRecord))
 			return { key, rows: value };
 	}
@@ -111,7 +113,9 @@ export function defaultLayoutSpec(
 							format: columnFormat(key, table.rows),
 							sortable: true,
 						})),
-						data: { $state: `/${table.key}` },
+						data: {
+							$state: `/${table.key.replaceAll("~", "~0").replaceAll("/", "~1")}`,
+						},
 						pageSize: 10,
 						striped: true,
 						compact: true,
