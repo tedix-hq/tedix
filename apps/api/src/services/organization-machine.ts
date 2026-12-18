@@ -16,7 +16,7 @@ import {
 	readMachineToolCall,
 	stopPendingMachineCommand,
 	type CreateMachineToolCallParams,
-} from "@tedix/db/queries/machines";
+} from "@tedix/db/queries/machines/tool-calls";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { MachineToolCallRow } from "@tedix/db/schema/machines";
 import { createError, ErrorCodes } from "../rpc/orpc";

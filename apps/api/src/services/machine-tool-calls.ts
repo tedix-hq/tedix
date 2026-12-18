@@ -23,7 +23,7 @@ import {
 	findMachineDeviceForName,
 	listMachineDeviceNames,
 } from "@tedix/db/queries/machine-devices";
-import { listMachines } from "@tedix/db/queries/machines";
+import { listMachines } from "@tedix/db/queries/machines/reports";
 import { getMachineWritesOff } from "@tedix/db/queries/runner-policy";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type {

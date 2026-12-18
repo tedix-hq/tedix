@@ -1,4 +1,4 @@
-import { listMachineOwners } from "@tedix/db/queries/machines";
+import { listMachineOwners } from "@tedix/db/queries/machines/reports";
 import { getMemberByCanonicalUserId } from "@tedix/db/queries/member-reads";
 import type { BaseContext } from "../rpc/orpc";
 

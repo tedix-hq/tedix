@@ -6,7 +6,7 @@
  */
 
 import type { DbQueryClient } from "@tedix/db/query-client";
-import type { StoredMachineToolCallResult } from "@tedix/db/queries/machines";
+import type { StoredMachineToolCallResult } from "@tedix/db/queries/machines/claim-round";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { readStoredMachineToolInput } from "./machine-claim-round";
 import { readQueuedMachineCall } from "./organization-machine";

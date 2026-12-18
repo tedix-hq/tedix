@@ -14,7 +14,10 @@ import {
 	type RunnerChatTurnResult,
 } from "@tedix/api-contract/schemas/runner-chat-turn";
 import { coreDb } from "@tedix/db/core-store/scope";
-import { listMachines, listMachineOwners } from "@tedix/db/queries/machines";
+import {
+	listMachines,
+	listMachineOwners,
+} from "@tedix/db/queries/machines/reports";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { readWorkspaceSessionRole } from "@tedix/db/queries/os-workspace-access";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";

@@ -16,14 +16,13 @@ import { workItems, workItemRelations } from "../schema/work-items";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createPGliteFacade } from "../test/pglite-facade";
+import { claimMachineToolCalls } from "./machines/claim-round";
+import { isMachineReporter, listMachines } from "./machines/reports";
 import {
 	createMachineToolCall,
-	claimMachineToolCalls,
 	readMachineToolCall,
-	listMachines,
-	isMachineReporter,
 	listMachineToolCallsInRange,
-} from "./machines";
+} from "./machines/tool-calls";
 import {
 	insertOidcRecord,
 	consumeOidcLogin,

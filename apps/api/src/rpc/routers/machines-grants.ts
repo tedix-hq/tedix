@@ -6,7 +6,7 @@ import {
 	listMachineToolGrants,
 	revokeMachineToolGrant,
 } from "@tedix/db/queries/machine-grants";
-import { listMachines } from "@tedix/db/queries/machines";
+import { listMachines } from "@tedix/db/queries/machines/reports";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { toMachineToolGrant } from "../../services/machine-grants";
 import { machineOwner } from "../../services/machine-owner";

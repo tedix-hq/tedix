@@ -12,8 +12,8 @@ import type {
 import {
 	type ClaimMachineToolCallsParams,
 	claimMachineToolCalls,
-	recordMachineToolPoll,
-} from "@tedix/db/queries/machines";
+} from "@tedix/db/queries/machines/claim-round";
+import { recordMachineToolPoll } from "@tedix/db/queries/machines/polls";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { writeMachineToolResultRecords } from "./machine-change-records";
 import type { PushedMachineToolCall } from "./machine-connections";

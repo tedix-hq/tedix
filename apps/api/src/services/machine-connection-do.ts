@@ -151,7 +151,7 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 			const [{ coreDb, withCoreStore }, { acquireSharedMachineLease }] =
 				await Promise.all([
 					import("@tedix/db/core-store/scope"),
-					import("@tedix/db/queries/machines"),
+					import("@tedix/db/queries/machines/polls"),
 				]);
 			const current = await withCoreStore(this.#bindings, () =>
 				acquireSharedMachineLease(coreDb(this.#bindings), {

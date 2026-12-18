@@ -5,7 +5,7 @@ import {
 	MACHINES_USE_SCOPE,
 	MACHINES_WRITE_SCOPE,
 } from "@tedix/api-contract/schemas/machines";
-import { listMachineToolCallsInRange } from "@tedix/db/queries/machines";
+import { listMachineToolCallsInRange } from "@tedix/db/queries/machines/tool-calls";
 import { reviewHomeMachineWrite } from "../../services/home-machine-write";
 import { readStoredMachineToolInput } from "../../services/machine-claim-round";
 import {

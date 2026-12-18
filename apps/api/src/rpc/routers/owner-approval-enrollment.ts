@@ -8,7 +8,10 @@ import {
 	getApprovalAnchor,
 } from "@tedix/db/queries/owner-tool-approval-execution";
 import { listExternalAgentPrincipals } from "@tedix/db/queries/external-agent-identity/principal-reads";
-import { listMachineOwners, listMachines } from "@tedix/db/queries/machines";
+import {
+	listMachineOwners,
+	listMachines,
+} from "@tedix/db/queries/machines/reports";
 import { canonicalDigest } from "../../lib/blueprint-digest";
 import type { BaseContext } from "../orpc";
 import type {

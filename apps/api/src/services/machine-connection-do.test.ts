@@ -23,7 +23,7 @@ vi.mock("./machine-claim-round", () => ({
 vi.mock("./organization-machine", () => ({
 	organizationMachinePilot: () => undefined,
 }));
-vi.mock("@tedix/db/queries/machines", () => ({
+vi.mock("@tedix/db/queries/machines/polls", () => ({
 	acquireSharedMachineLease: async () => true,
 }));
 const { reserve } = vi.hoisted(() => ({ reserve: vi.fn(async () => 30) }));

@@ -1,4 +1,4 @@
-import { isMachineReporter } from "@tedix/db/queries/machines";
+import { isMachineReporter } from "@tedix/db/queries/machines/reports";
 import { runMachineClaimRound } from "../../services/machine-claim-round";
 import { mintMachineConnectionTicket } from "../../services/machine-connections";
 import { machineClaimRefusal } from "../../services/machine-devices";

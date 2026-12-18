@@ -11,7 +11,7 @@ import {
 } from "@tedix/api-contract/schemas/workspace-agent-access";
 import { workspaceOnlyOpenableBy } from "@tedix/api-contract/utils/os-collaborator-graph";
 import { coreDb } from "@tedix/db/core-store/scope";
-import { listMachineOwners } from "@tedix/db/queries/machines";
+import { listMachineOwners } from "@tedix/db/queries/machines/reports";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborators";
 import {

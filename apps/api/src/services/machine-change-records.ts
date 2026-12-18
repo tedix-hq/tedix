@@ -32,7 +32,7 @@ import {
 import { hashArguments, hashValue } from "@tedix/agent-governance/hash";
 import { CHANGE_RECORD_SCHEMA_VERSION } from "@tedix/agent-governance/types";
 import { appendChangeRecord as appendRecord } from "./organization-log";
-import type { StoredMachineToolCallResult } from "@tedix/db/queries/machines";
+import type { StoredMachineToolCallResult } from "@tedix/db/queries/machines/claim-round";
 import { safeErrorMetadata } from "../lib/safe-log-metadata";
 
 type Decision = GatewayChangeRecordBody["decision"];

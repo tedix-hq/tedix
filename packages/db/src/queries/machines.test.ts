@@ -6,15 +6,14 @@ import { schemaDdl } from "../test/schema-ddl";
 import { dispatcherHealthReports } from "../schema/dispatcher-health";
 import { machineToolCalls, machineToolPolls } from "../schema/machines";
 import { upsertDispatcherHealthReport } from "./work-items/dispatcher-health";
+import { claimMachineToolCalls } from "./machines/claim-round";
+import { acquireSharedMachineLease } from "./machines/polls";
+import { isMachineReporter, listMachines } from "./machines/reports";
 import {
-	acquireSharedMachineLease,
-	claimMachineToolCalls,
 	createMachineToolCall,
-	isMachineReporter,
-	listMachines,
 	MACHINE_TOOL_CALL_MAX_WAITING,
 	readMachineToolCall,
-} from "./machines";
+} from "./machines/tool-calls";
 
 const T0 = "2026-11-19T10:00:00.000Z";
 const after = (seconds: number) =>

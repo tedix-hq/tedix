@@ -66,7 +66,7 @@ vi.mock("@tedix/db/queries/tenant-tool-policy", async (load) => ({
 	getProviderIdentityProfile: mocks.policyProfile,
 	getTenantToolPolicyResourceGenerations: mocks.policyGenerations,
 }));
-vi.mock("@tedix/db/queries/machines", async (load) => ({
+vi.mock("@tedix/db/queries/machines/reports", async (load) => ({
 	...(await load<object>()),
 	listMachines: mocks.machines,
 	listMachineOwners: mocks.machineOwners,

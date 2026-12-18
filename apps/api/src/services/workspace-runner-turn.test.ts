@@ -29,7 +29,7 @@ vi.mock("@tedix/db/queries/os-workspace-access", () => ({
 vi.mock("@tedix/db/queries/os-workspaces/workspaces", () => ({
 	getOsWorkspace: async () => ({ status: "active" }),
 }));
-vi.mock("@tedix/db/queries/machines", () => ({
+vi.mock("@tedix/db/queries/machines/reports", () => ({
 	listMachines: mocks.listMachines,
 	listMachineOwners: mocks.listMachineOwners,
 }));
