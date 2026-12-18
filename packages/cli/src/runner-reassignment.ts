@@ -22,6 +22,7 @@ import {
 	HELD_ITEM_RECHECK_MS,
 	keepsItsTool,
 	unavailableDetail,
+	dispatchReadyRows,
 } from "./lane-dispatch-skips";
 import { RunnerIdentityApprovalError } from "./tick-admission";
 import type { WorkRunner } from "./work-runner";
@@ -200,7 +201,7 @@ export async function takeIdleWork(runner: WorkRunner) {
 			}),
 		]);
 		if (
-			!Array.isArray(page.data) ||
+			!dispatchReadyRows(page.data) ||
 			typeof page.pagination?.hasMore !== "boolean"
 		)
 			throw new Error("Malformed reassignment page");

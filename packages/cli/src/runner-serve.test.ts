@@ -1157,6 +1157,14 @@ describe("dispatcher admission", () => {
 		}
 	}, 15_000);
 
+	it("starts nothing from a dispatch page whose rows lack the grant count", async () => {
+		const { dispatcher, items, events } = fixture({ itemCount: 1 });
+		delete (items[0] as Partial<DispatchItem>).attemptGrantCount;
+		await dispatcher.tick().catch(() => undefined);
+		await dispatcher.drain();
+		expect(events.filter((event) => event.verb === "start")).toHaveLength(0);
+	});
+
 	it("shares poll projections and retains each fence when settlement fails", async () => {
 		const { dispatcher, releases, dir, events, control } = fixture({
 			itemCount: 3,

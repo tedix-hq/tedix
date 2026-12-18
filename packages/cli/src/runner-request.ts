@@ -6,6 +6,7 @@ import {
 	type DispatchItem,
 	coordinatorSkip,
 	dispatchSkip,
+	dispatchReadyRows,
 } from "./lane-dispatch-skips";
 import { REQUEST_READ_ATTEMPTS, requestedRun } from "./lane-dispatch-calls";
 import { alive } from "./lane-processes";
@@ -73,7 +74,10 @@ export async function startRequestedWork(
 			// One failed read on a slow gateway must not cost the early start.
 			for (let attempt = 1; !page; attempt++) {
 				try {
-					page = await readTarget(true);
+					const read = await readTarget(true);
+					if (!dispatchReadyRows(read.data))
+						throw new Error("Malformed dispatch page");
+					page = read;
 				} catch (error) {
 					if (leaving()) return false;
 					if (attempt === REQUEST_READ_ATTEMPTS) throw error;

@@ -45,6 +45,7 @@ import {
 	OWNER_HOLD,
 	OUTSIDE_RUNNER_PROJECT,
 	cancelledWithoutVerdict,
+	dispatchReadyRows,
 } from "./lane-dispatch-skips";
 import { alive } from "./lane-processes";
 import type { tickAdmissionHost } from "./runner-tick";
@@ -174,7 +175,7 @@ export async function admitListedWork(
 					});
 		if (!page) break;
 		if (
-			!Array.isArray(page.data) ||
+			!dispatchReadyRows(page.data) ||
 			typeof page.pagination?.hasMore !== "boolean"
 		) {
 			if (admissionPause) break;

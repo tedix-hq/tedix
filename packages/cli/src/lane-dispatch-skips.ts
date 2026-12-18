@@ -84,6 +84,22 @@ export type DispatchItem = Pick<
 	sourceSessionKey?: WorkItem["sourceSessionKey"];
 };
 
+/**
+ * A dispatch-ready page whose rows lack the grant count would pin every
+ * Attempt-limit hold, so an owner's granted retry would never start.
+ */
+export function dispatchReadyRows(data: unknown): data is DispatchItem[] {
+	return (
+		Array.isArray(data) &&
+		data.every(
+			(row) =>
+				isRecord(row) &&
+				Number.isInteger(row.attemptGrantCount) &&
+				(row.attemptGrantCount as number) >= 0,
+		)
+	);
+}
+
 export function dispatchPlan(item: DispatchItem) {
 	const stored = (item.metadata?.laneDispatch as
 		| { state?: WorkItem["dispatchState"]; reason?: unknown }

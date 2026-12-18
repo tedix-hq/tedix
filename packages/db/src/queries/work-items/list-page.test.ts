@@ -496,6 +496,7 @@ it("pages server-selected lanes and keeps held or malformed plans out of dispatc
 	// A missing plan is not ready; only the explicit ready state is.
 	expect(page.total).toBe(1);
 	expect(page.data.map((r) => r.id)).toEqual([idFor(1)]);
+	expect(page.data[0]?.attemptGrantCount).toBe(0);
 	const second = await listWorkItemsPage(db, {
 		orgId: ORG,
 		executor: "codex",
@@ -504,9 +505,12 @@ it("pages server-selected lanes and keeps held or malformed plans out of dispatc
 		offset: 1,
 	});
 	expect(second.data).toEqual([]);
-	expect(
-		(await listWorkItemsPage(db, { orgId: ORG, executor: "codex" })).total,
-	).toBe(5);
+	const ordinary = await listWorkItemsPage(db, {
+		orgId: ORG,
+		executor: "codex",
+	});
+	expect(ordinary.total).toBe(5);
+	expect(ordinary.data.some((row) => "attemptGrantCount" in row)).toBe(false);
 });
 
 it("lists accepted Work with no executor for the any-local lane, never held Work", async () => {
