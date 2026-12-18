@@ -29,6 +29,7 @@ import {
 	toInternalResolveResult,
 	internalToolCache,
 } from "./aggregate-internal-tools";
+import { discoverAggregateEntry } from "./aggregate-discover";
 import { loadGatewayToolDefinition } from "./aggregate-gateway-index";
 import { deferAggregateRevalidation } from "./aggregate-revalidation";
 import { aggregateAndPrefixTools } from "./aggregate-surface";
@@ -195,6 +196,32 @@ describe("aggregate snapshot memory", () => {
 	const settleBackground = async () => {
 		while (pending.length) await Promise.all(pending.splice(0));
 	};
+
+	it("does not report an entry timeout after upstream resolution rejects", async () => {
+		vi.useRealTimers();
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const writeDataPoint = vi.fn();
+		const failure = new Error("upstream resolution failed");
+		resolveUpstreamToolsInternally.mockRejectedValueOnce(failure);
+
+		await expect(
+			discoverAggregateEntry(
+				{ slug: "upstream" },
+				{ ...env, ANALYTICS: { writeDataPoint } },
+				activation.value,
+				true,
+				"root",
+				ctx,
+				[],
+			),
+		).rejects.toBe(failure);
+
+		await vi.advanceTimersByTimeAsync(12_000);
+
+		expect(writeDataPoint).not.toHaveBeenCalled();
+		expect(warn).not.toHaveBeenCalled();
+	});
 
 	it("warns and skips the R2 upload when the freshness probe times out", async () => {
 		vi.useRealTimers();

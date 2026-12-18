@@ -27,48 +27,50 @@ export async function discoverAggregateEntry(
 	// partial via the existing resolutionFailed path below, so it cannot hold
 	// the whole `Promise.all` open.
 	let entryTimer: ReturnType<typeof setTimeout> | undefined;
-	const resolved = await Promise.race([
-		resolveUpstreamToolsInternally(
-			entry,
-			env,
-			{
-				endpointPrefixes: entry.endpointPrefixes,
-				toolIds: entry.toolIds,
-				...(entry.projection ? { projection: entry.projection } : {}),
-			},
-			activationEpoch,
-			cacheable,
-			ctx,
-		).catch((error: unknown) => {
-			// Joiners time out before the owner's resolve budget. Degrade this
-			// entry just like the soft deadline instead of aborting discovery.
-			if (error instanceof StepBudgetExceededError) return null;
-			throw error;
-		}),
-		new Promise<null>((resolveTimeout) => {
-			entryTimer = setTimeout(() => {
-				console.warn(
-					JSON.stringify({
-						_cm: "aggregate",
-						event: "entry_timeout",
+	try {
+		return await Promise.race([
+			resolveUpstreamToolsInternally(
+				entry,
+				env,
+				{
+					endpointPrefixes: entry.endpointPrefixes,
+					toolIds: entry.toolIds,
+					...(entry.projection ? { projection: entry.projection } : {}),
+				},
+				activationEpoch,
+				cacheable,
+				ctx,
+			).catch((error: unknown) => {
+				// Joiners time out before the owner's resolve budget. Degrade this
+				// entry just like the soft deadline instead of aborting discovery.
+				if (error instanceof StepBudgetExceededError) return null;
+				throw error;
+			}),
+			new Promise<null>((resolveTimeout) => {
+				entryTimer = setTimeout(() => {
+					console.warn(
+						JSON.stringify({
+							_cm: "aggregate",
+							event: "entry_timeout",
+							slug: entry.slug,
+							timeoutMs: AGGREGATE_ENTRY_TIMEOUT_MS,
+						}),
+					);
+					emitAggregateCacheMetric(env, {
+						cacheEvent: "entry_timeout",
+						appSlug: rootSlug,
 						slug: entry.slug,
-						timeoutMs: AGGREGATE_ENTRY_TIMEOUT_MS,
-					}),
-				);
-				emitAggregateCacheMetric(env, {
-					cacheEvent: "entry_timeout",
-					appSlug: rootSlug,
-					slug: entry.slug,
-					totalMs: AGGREGATE_ENTRY_TIMEOUT_MS,
-				});
-				resolveTimeout(null);
-			}, AGGREGATE_ENTRY_TIMEOUT_MS);
-		}),
-	]);
-	if (entryTimer) clearTimeout(entryTimer);
-	entryTimings.push({
-		slug: entry.slug,
-		resolveMs: Date.now() - resolveStart,
-	});
-	return resolved;
+						totalMs: AGGREGATE_ENTRY_TIMEOUT_MS,
+					});
+					resolveTimeout(null);
+				}, AGGREGATE_ENTRY_TIMEOUT_MS);
+			}),
+		]);
+	} finally {
+		clearTimeout(entryTimer);
+		entryTimings.push({
+			slug: entry.slug,
+			resolveMs: Date.now() - resolveStart,
+		});
+	}
 }
