@@ -147,16 +147,21 @@ function forgetGuest(): void {
 	}
 }
 
-async function guestRequest<T>(path: string, body: unknown): Promise<T> {
-	const response = await fetch(path, {
+function postGuestJson(path: string, body: unknown): Promise<Response> {
+	const json = JSON.stringify(body);
+	return fetch(path, {
 		method: "POST",
 		credentials: "omit",
-		// An app saves on a click without waiting; a reload or a closed tab
-		// right after must not cancel the call that carries that save.
-		keepalive: true,
+		// Let small saves survive navigation. Larger bodies must use a normal
+		// fetch because browsers cap in-flight keepalive bodies at 64 KiB.
+		keepalive: new TextEncoder().encode(json).byteLength < 60 * 1024,
 		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify(body),
+		body: json,
 	});
+}
+
+async function guestRequest<T>(path: string, body: unknown): Promise<T> {
+	const response = await postGuestJson(path, body);
 	if (!response.ok) throw new Error("Share unavailable");
 	return (await response.json()) as T;
 }
@@ -168,13 +173,7 @@ async function guestRequest<T>(path: string, body: unknown): Promise<T> {
  * lets this visitor save.
  */
 async function guestSave<T>(body: unknown): Promise<T> {
-	const response = await fetch("/api/os-shared/app/save", {
-		method: "POST",
-		credentials: "omit",
-		keepalive: true,
-		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify(body),
-	});
+	const response = await postGuestJson("/api/os-shared/app/save", body);
 	if (response.ok) return (await response.json()) as T;
 	if (response.status === 409 || response.status === 400)
 		throw (await response.json()) as {
