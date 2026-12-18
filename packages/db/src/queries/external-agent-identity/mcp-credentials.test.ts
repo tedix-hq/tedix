@@ -4,7 +4,10 @@ import { createDbClient } from "../../client";
 import { externalAgentBindingCleanup } from "../../schema/external-agent-identity";
 import { createD1Facade } from "../../test/d1-facade";
 import { tableDdl } from "../../test/schema-ddl";
-import { listActiveExternalAgentMcpCredentialsForSession } from "./mcp-credential-reads";
+import {
+	listActiveExternalAgentMcpCredentials,
+	listActiveExternalAgentMcpCredentialsForSession,
+} from "./mcp-credential-reads";
 import {
 	listHeldExternalAgentSessionClients,
 	listReapableExternalAgentMcpCredentials,
@@ -127,6 +130,39 @@ describe("listActiveExternalAgentMcpCredentialsForSession", () => {
 			"target-old",
 		]);
 	});
+});
+
+it("bounds both active reads newest-first while retaining expired credentials", async () => {
+	const { sqlite, db } = fixture();
+	const target = {
+		organizationId: "org",
+		principalId: "prin",
+		sessionId: "sess",
+		mcpServerId: "srv-a",
+	};
+	const expiredAt = "2020-01-02T00:00:00.000Z";
+	const ids = Array.from({ length: 101 }, (_, index) =>
+		String(index).padStart(3, "0"),
+	);
+	for (const id of ids) {
+		insert(sqlite, {
+			id,
+			client: id,
+			server: target.mcpServerId,
+			status: "active",
+			issuedAt: "2020-01-01T00:00:00.000Z",
+			expiresAt: expiredAt,
+		});
+	}
+
+	const results = await Promise.all([
+		listActiveExternalAgentMcpCredentials(db, target),
+		listActiveExternalAgentMcpCredentialsForSession(db, target),
+	]);
+	const expectedIds = ids.slice(1).reverse();
+	for (const rows of results) {
+		expect(rows.map((row) => row.id)).toEqual(expectedIds);
+	}
 });
 
 const NOW = "2026-08-13T00:00:00.000Z";

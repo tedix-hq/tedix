@@ -6,6 +6,10 @@ import {
 	externalAgentMcpCredentials as d1ExternalAgentMcpCredentials,
 } from "../../schema/external-agent-identity";
 
+/**
+ * Includes expired rows because their verified provider clients can still be
+ * reused to issue a fresh token.
+ */
 export async function listActiveExternalAgentMcpCredentials(
 	db: DbClient,
 	params: {
@@ -34,7 +38,8 @@ export async function listActiveExternalAgentMcpCredentials(
 		.orderBy(
 			desc(externalAgentMcpCredentials.issuedAt),
 			desc(externalAgentMcpCredentials.id),
-		);
+		)
+		.limit(100);
 }
 
 /** Bounded inventory candidates; callers must independently verify each session. */
@@ -64,7 +69,10 @@ export async function listMachinePolicyInventoryCandidates(
 		.limit(100);
 }
 
-/** Tenant-scoped active credentials for governed retirement of one session. */
+/**
+ * Includes expired rows so retirement can still delete their provider clients.
+ * After the session ends, the reaper handles rows beyond this batch as they expire.
+ */
 export async function listActiveExternalAgentMcpCredentialsForSession(
 	db: DbClient,
 	params: {
@@ -91,5 +99,6 @@ export async function listActiveExternalAgentMcpCredentialsForSession(
 		.orderBy(
 			desc(externalAgentMcpCredentials.issuedAt),
 			desc(externalAgentMcpCredentials.id),
-		);
+		)
+		.limit(100);
 }
