@@ -211,11 +211,22 @@ export const runtimeParentTurns = {
 			}
 		).CHAT_TURN_WORKFLOW;
 		try {
-			// Single durable read of all slots — filter per frontier in memory.
-			const stored = await this.ctx.storage.list<Record<string, unknown>>({
-				prefix: "fanoutslot:",
-				limit: 200,
-			});
+			// Read all slots before cancellation starts clearing them.
+			const stored = new Map<string, Record<string, unknown>>();
+			const pageSize = 200;
+			let startAfter: string | undefined;
+			for (;;) {
+				const page = await this.ctx.storage.list<Record<string, unknown>>({
+					prefix: "fanoutslot:",
+					startAfter,
+					limit: pageSize,
+				});
+				for (const [key, record] of page) {
+					stored.set(key, record);
+					startAfter = key;
+				}
+				if (page.size < pageSize) break;
+			}
 			for (
 				let depth = 0;
 				depth < maxDepth &&

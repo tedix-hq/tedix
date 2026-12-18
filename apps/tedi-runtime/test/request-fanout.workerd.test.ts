@@ -106,6 +106,50 @@ it("finds a parent's slots after the first page and clamps negative limits", asy
 	});
 });
 
+it("cancels children past the 200th stored slot up to the termination cap", async () => {
+	const stub = namespace.get(namespace.idFromName(crypto.randomUUID()));
+	await runInDurableObject(stub, async (_agent, ctx) => {
+		const unrelatedSlots = Array.from({ length: 199 }, (_, index) => {
+			const childRunId = `a${String(index).padStart(3, "0")}`;
+			return [
+				`fanoutslot:${childRunId}`,
+				{ id: `other:fanout:${childRunId}`, childRunId },
+			];
+		});
+		const children = Array.from(
+			{ length: 51 },
+			(_, index) => `b${String(index).padStart(3, "0")}`,
+		);
+		await ctx.storage.put(Object.fromEntries(unrelatedSlots.slice(0, 100)));
+		await ctx.storage.put(Object.fromEntries(unrelatedSlots.slice(100)));
+		await ctx.storage.put(
+			Object.fromEntries(
+				children.map((childRunId) => [
+					`fanoutslot:${childRunId}`,
+					{ id: `parent:fanout:${childRunId}`, childRunId },
+				]),
+			),
+		);
+
+		const terminate = vi.fn(async () => {});
+		const get = vi.fn(async (_id: string) => ({ terminate }));
+		const cascade = runtimeParentTurns.cascadeCancelFanout;
+		const result = await cascade.call(
+			{
+				ctx,
+				env: { CHAT_TURN_WORKFLOW: { get } },
+				activeTurnAborts: new Map(),
+				liveWorkItemSlots: new Map(children.map((id) => [id, id])),
+			} as unknown as ThisParameterType<typeof cascade>,
+			"parent",
+		);
+		expect(result.terminated).toEqual(children.slice(0, 50));
+		expect(terminate).toHaveBeenCalledTimes(50);
+		expect(await ctx.storage.get("fanoutslot:b049")).toBeUndefined();
+		expect(await ctx.storage.get("fanoutslot:b050")).toBeDefined();
+	});
+});
+
 it("rejects non-object JSON before the POST handlers use the runtime host", async () => {
 	for (const body of ["null", "[]", "false"]) {
 		const cancelUrl = new URL("https://test.invalid/__internal/cancel");
