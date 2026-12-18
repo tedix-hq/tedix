@@ -5,10 +5,8 @@ import {
 } from "@tedix/db/queries/skill-runs/list";
 import { listSkillSchedulesPage } from "@tedix/db/queries/skill-schedules";
 import { excludedAgentReviewProjectId } from "../../../services/agent-review-access";
-import {
-	aggregateSkillWorkflowReliability,
-	parseSkillWorkflowRecordsByRun,
-} from "../../../services/skill-workflow-inspection";
+import { parseSkillWorkflowRecordsByRun } from "../../../services/skill-workflow-inspection";
+import { aggregateSkillWorkflowReliability } from "../../../services/skill-workflow-metrics";
 import { AUTHZ } from "../../orpc-authorization";
 import { createError, ErrorCodes } from "../../orpc";
 import { withOrg } from "../../org-scope";

@@ -17,10 +17,8 @@ import {
 	settleTediSubmission,
 } from "../../../kernel/runtime-submission-bridge";
 import { callSkillRuntime } from "../../../services/skill-runtime-client";
-import {
-	computeSkillRunCostSummary,
-	parseSkillWorkflowRecords,
-} from "../../../services/skill-workflow-inspection";
+import { parseSkillWorkflowRecords } from "../../../services/skill-workflow-inspection";
+import { computeSkillRunCostSummary } from "../../../services/skill-workflow-metrics";
 import { episodeTraceId } from "../../episode-trace";
 import type { BaseContext } from "../../orpc";
 import { insertRuntimeEvent } from "../cognitive-runtime/events-policy";

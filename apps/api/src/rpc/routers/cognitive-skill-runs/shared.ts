@@ -11,7 +11,7 @@ import { getTediOrganizationId } from "@tedix/db/queries/tedi-reads";
 import {
 	type ResolvedSkillRunArtifact,
 	resolveSkillRunArtifactContents,
-} from "../../../services/skill-workflow-inspection";
+} from "../../../services/skill-workflow-artifacts";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 
 // =============================================================================

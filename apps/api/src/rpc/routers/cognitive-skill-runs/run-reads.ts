@@ -1,10 +1,8 @@
 import { listWorkflowRunEpochEvidence } from "@tedix/db/queries/skill-run-epochs";
 import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import type { SkillRun } from "@tedix/db/schema/cognitive";
-import {
-	parseSkillWorkflowRecords,
-	summarizeSkillRunArtifact,
-} from "../../../services/skill-workflow-inspection";
+import { summarizeSkillRunArtifact } from "../../../services/skill-workflow-artifacts";
+import { parseSkillWorkflowRecords } from "../../../services/skill-workflow-inspection";
 import { AUTHZ } from "../../orpc-authorization";
 import { createError, ErrorCodes } from "../../orpc";
 import { withOrg } from "../../org-scope";

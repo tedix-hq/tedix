@@ -5,7 +5,7 @@ import type { BaseContext } from "../orpc";
 import {
 	resolveSkillRunArtifactContents,
 	type ResolvedSkillRunArtifact,
-} from "../../services/skill-workflow-inspection";
+} from "../../services/skill-workflow-artifacts";
 import { sha256Digest } from "./cognitive-shared";
 
 const MAX_RUNTIME_MANIFEST_BYTES = 256 * 1024;

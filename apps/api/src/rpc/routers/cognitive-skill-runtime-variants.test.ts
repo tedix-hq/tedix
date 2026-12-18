@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import type { ResolvedSkillRunArtifact } from "../../services/skill-workflow-inspection";
+import type { ResolvedSkillRunArtifact } from "../../services/skill-workflow-artifacts";
 import type { BaseContext } from "../orpc";
 import {
 	parseSkillWorkflowRuntimeVariants,
