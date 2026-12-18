@@ -54,6 +54,15 @@ describe("decision queries", () => {
 });
 
 describe("tenant-scoped graph visualizations", () => {
+	it("caps cross-tedi shared facts by confidence before expanding their edges", () => {
+		const { query, params } = crossTediFlow("org-1");
+
+		expect(params.maxFacts).toBe(200);
+		expect(query).toMatch(
+			/shared\.confidence >= \$minFactConfidence\s+WITH [^\n]+\s+ORDER BY shared\.confidence DESC[^\n]*\s+LIMIT \$maxFacts\s+OPTIONAL MATCH \(shared\)-\[:OWNED_BY\]/,
+		);
+	});
+
 	it("binds decision traces to the caller organization", () => {
 		const query = decisionTrace("decision-1", "org-1");
 		expect(query.params).toMatchObject({

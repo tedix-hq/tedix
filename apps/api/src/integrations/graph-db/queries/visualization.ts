@@ -276,6 +276,9 @@ export function crossTediFlow(orgId: string) {
 				AND shared.archivedAt IS NULL
 				AND shared.validTo IS NULL
 				AND shared.confidence >= $minFactConfidence
+			WITH tediNodes, domainNodes, rawExpertEdges, shared
+			ORDER BY shared.confidence DESC, shared.id
+			LIMIT $maxFacts
 			OPTIONAL MATCH (shared)-[:OWNED_BY]->(owner:Tedi {orgId: $orgId})
 			OPTIONAL MATCH (shared)-[:IN_DOMAIN]->(domain:Domain {orgId: $orgId})
 
@@ -314,6 +317,7 @@ export function crossTediFlow(orgId: string) {
 		`,
 		params: {
 			orgId,
+			maxFacts: 200,
 			minFactConfidence: MIN_EXPLANATION_FACT_CONFIDENCE,
 		},
 	};
