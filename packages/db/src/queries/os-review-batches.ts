@@ -181,7 +181,9 @@ export async function listOsReviewFeedback(
 				eq(osReviewFeedback.batchId, batchId),
 				reviewerId ? eq(osReviewFeedback.reviewerId, reviewerId) : undefined,
 			),
-		);
+		)
+		.orderBy(desc(osReviewFeedback.updatedAt), desc(osReviewFeedback.id))
+		.limit(1000);
 }
 /**
  * Who is writing: a share recipient proves a live redemption session; a

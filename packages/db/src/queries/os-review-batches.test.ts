@@ -197,6 +197,32 @@ for (const store of ["d1", "postgres"] as const) {
 				sourceRevisionId: "revision",
 			});
 		});
+		it("returns the latest 1000 feedback rows with ties ordered by ID", async () => {
+			const { db, batch, exec } = await fixture();
+			await createOsReviewBatch(db, batch, now);
+			await exec(`
+				WITH RECURSIVE reviewers(n) AS (
+					SELECT 1000
+					UNION ALL
+					SELECT n + 1 FROM reviewers WHERE n < 2000
+				)
+				INSERT INTO os_review_feedback
+					(id, organization_id, batch_id, card_id, reviewer_id, revision, decision, edited_reply, reason, updated_at)
+				SELECT CAST(n AS TEXT), 'org', 'batch', 'card', CAST(n AS TEXT), 1, 'skip', '', '',
+					CASE n
+						WHEN 1000 THEN '2026-10-06T13:00:00.000Z'
+						WHEN 2000 THEN '2026-10-06T11:00:00.000Z'
+						ELSE '2026-10-06T12:00:00.000Z'
+					END
+				FROM reviewers
+			`);
+			const ids = (await listOsReviewFeedback(db, "org", "batch")).map(
+				(row) => row.id,
+			);
+			expect(ids).toHaveLength(1000);
+			expect(ids.slice(0, 2)).toEqual(["1000", "1999"]);
+			expect(ids.at(-1)).toBe("1001");
+		});
 		for (const [name, mutation] of [
 			[
 				"revoked link",
