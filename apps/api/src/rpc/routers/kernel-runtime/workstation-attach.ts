@@ -42,15 +42,10 @@ export async function resolveKernelWorkstationAttachWorkOrder(
 	const approval = await getApprovalRequestById(
 		context.db,
 		input.approvalRequestId,
+		input.organizationId,
 	);
 	if (!approval) {
 		throw createError(ErrorCodes.NOT_FOUND, "Approval request not found");
-	}
-	if (approval.orgId !== input.organizationId) {
-		throw createError(
-			ErrorCodes.FORBIDDEN,
-			"Access denied to this Home work order",
-		);
 	}
 	if (approval.status !== input.status) {
 		throw createError(

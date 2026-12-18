@@ -771,6 +771,27 @@ describe("workstation admission runtime identity", () => {
 		};
 	}
 
+	it("returns the same not-found error for out-of-org and missing workstation approvals", async () => {
+		const f = fixture(false);
+		await f.enqueue("identity-approval-not-found");
+		expect(f.db.approvals).toHaveLength(1);
+		const approval = f.db.approvals[0]!;
+		approval.orgId = "org-other";
+		approval.status = "approved";
+
+		for (const approvalRequestId of [approval.id, crypto.randomUUID()]) {
+			await expect(
+				f.client.resolveDelegationWorkOrder({
+					approvalRequestId,
+					status: "approved",
+				}),
+			).rejects.toMatchObject({
+				code: "NOT_FOUND",
+				message: "Approval request not found",
+			});
+		}
+	});
+
 	it("automatic dispatch admits the canonical runtime run before sending the unchanged delivery key", async () => {
 		const f = fixture(true);
 		await f.enqueue("identity-auto");
