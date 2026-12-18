@@ -5,6 +5,7 @@ import {
 	safeErrorClassification,
 	safeErrorMetadata,
 	safeExceptionTopology,
+	safeIssuePaths,
 } from "./safe-log-metadata";
 
 describe("safeExceptionTopology", () => {
@@ -54,6 +55,18 @@ describe("safeErrorMetadata", () => {
 		const metadata = await safeErrorMetadata(result.error);
 		expect(metadata.fieldPaths).toEqual(["contract"]);
 		expect(JSON.stringify(metadata)).not.toContain("sk_live_abc");
+	});
+
+	it("normalizes every array index in validation paths", async () => {
+		const result = z
+			.object({ items: z.array(z.object({ tags: z.array(z.string()) })) })
+			.safeParse({ items: [{ tags: ["valid", 42] }] });
+		if (result.success) throw new Error("Expected the invalid tag to fail");
+
+		expect(safeIssuePaths(result.error.issues)).toEqual(["items[].tags[]"]);
+		expect((await safeErrorMetadata(result.error)).fieldPaths).toEqual([
+			"items[].tags[]",
+		]);
 	});
 });
 

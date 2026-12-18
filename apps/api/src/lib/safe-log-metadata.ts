@@ -67,7 +67,7 @@ export function safeIssuePaths(
 				return SAFE_ISSUE_SEGMENT.test(text) ? text : "*";
 			})
 			.join(".")
-			.replace(".[]", "[]");
+			.replaceAll(".[]", "[]");
 	});
 }
 
@@ -329,7 +329,7 @@ export async function safeErrorMetadata(
 							typeof part === "number" ? "[]" : (safeIdentifier(part) ?? "*"),
 						)
 						.join(".")
-						.replace(".[]", "[]"),
+						.replaceAll(".[]", "[]"),
 				];
 			})
 		: [];
