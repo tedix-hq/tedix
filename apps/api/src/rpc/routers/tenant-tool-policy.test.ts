@@ -54,11 +54,9 @@ vi.mock("./connections/policy-resolution", async (load) => ({
 	...(await load<object>()),
 	resolveCredentialChain: mocks.credential,
 }));
-import {
-	createTenantToolPolicy,
-	resolveTenantToolPolicy,
-} from "./tenant-policy-write";
+import { resolveTenantToolPolicy } from "./tenant-policy-candidates";
 import { prepareTenantToolPolicy } from "./tenant-policy-prepare";
+import { createTenantToolPolicy } from "./tenant-policy-write";
 
 const procedures = {
 	createTenantToolPolicy,

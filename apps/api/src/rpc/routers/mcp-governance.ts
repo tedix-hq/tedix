@@ -77,17 +77,23 @@ import {
 	prepareMachineTenantToolPolicy,
 } from "./tenant-policy-prepare";
 import {
-	createTenantToolPolicy,
-	revokeTenantToolPolicy,
-	resolveTenantToolPolicy,
-	resolveTenantPolicyCandidate,
-	resolveTenantPolicyOrganizationPresence,
-	resolveTenantPolicyPresence,
 	resolveMachinePolicyAnyRoot,
-	resolveNativeRpcPolicyCandidate,
 	resolveMachinePolicyCandidate,
+	resolveNativeRpcPolicyCandidate,
+	resolveTenantPolicyCandidate,
+	resolveTenantToolPolicy,
+} from "./tenant-policy-candidates";
+import {
 	resolveMachinePolicyDiscovery,
 	resolveTenantPolicyDiscovery,
+} from "./tenant-policy-discovery";
+import {
+	resolveTenantPolicyOrganizationPresence,
+	resolveTenantPolicyPresence,
+} from "./tenant-policy-presence";
+import {
+	createTenantToolPolicy,
+	revokeTenantToolPolicy,
 } from "./tenant-policy-write";
 import {
 	resolveHomeToolApproval,
