@@ -2,6 +2,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	ConnectionTokenLookupError,
 	connectionRefreshState,
+	isMissingToken,
 	readLookupErrorCode,
 	type ConnectionLookupKind,
 } from "./connection-token-errors.ts";
@@ -114,12 +115,14 @@ async function fetchNamedConnectionToken(
 			},
 			{ idempotent: true },
 		);
-		if (response.status === 404) return null;
-		if (!response.ok)
+		if (!response.ok) {
+			const upstreamCode = await readLookupErrorCode(response);
+			if (isMissingToken(response.status, upstreamCode)) return null;
 			throw new ConnectionTokenLookupError(response.status, {
 				lookupKind,
-				upstreamCode: await readLookupErrorCode(response),
+				upstreamCode,
 			});
+		}
 		const body: unknown = await response.json();
 		const token = isRecord(body) ? body.token : undefined;
 		if (

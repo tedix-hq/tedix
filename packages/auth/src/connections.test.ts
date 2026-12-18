@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { exchangeCimdAuthorizationCode } from "./connection-token-uploads.ts";
 import { fetchConnectionToken } from "./connections.ts";
-import { fetchPersonalConnectionToken } from "./named-connection-tokens.ts";
+import {
+	fetchNamedTenantConnectionToken,
+	fetchPersonalConnectionToken,
+} from "./named-connection-tokens.ts";
 import { fetchConnectionTokenByScopes } from "./connection-token-scopes.ts";
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -78,6 +81,26 @@ describe("native Descope personal account selection", () => {
 		await expect(fetchPersonalConnectionToken(env, selection)).rejects.toThrow(
 			"Connection credential lookup unavailable (upstream status 403, named_user_latest)",
 		);
+	});
+
+	it("treats a named tenant slot with no stored token as missing", async () => {
+		const tenantSelection = {
+			appId: "provider",
+			tenantId: "tenant",
+			externalIdentifier: "slot-a",
+		};
+		vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+			jsonResponse({ errorCode: "E151103" }, 401),
+		);
+		expect(
+			await fetchNamedTenantConnectionToken(env, tenantSelection),
+		).toBeNull();
+		vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+			jsonResponse({ errorCode: "E011003" }, 401),
+		);
+		await expect(
+			fetchNamedTenantConnectionToken(env, tenantSelection),
+		).rejects.toThrow("upstream status 401");
 	});
 });
 
