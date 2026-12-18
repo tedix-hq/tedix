@@ -650,7 +650,9 @@ export const tedisContract = oc
 					authorizedBy: z
 						.string()
 						.optional()
-						.describe("Actor label stored in the DO audit log"),
+						.describe(
+							"Deprecated and ignored. The audit log records the authenticated user or API key ID.",
+						),
 				}),
 			)
 			.output(

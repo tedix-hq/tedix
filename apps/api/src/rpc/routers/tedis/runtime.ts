@@ -193,21 +193,32 @@ export const authorizeCodingSessionProcedure =
 					"Tedi runtime route is not configured — cannot authorize coding session",
 				);
 			}
-			const actor = auditActor(context);
+			const actorId = context.user?.sub ?? context.apiKey?.id;
+			if (!actorId) {
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"A verified user or API key is required to authorize a coding session",
+				);
+			}
 			const result = await authorizeCodingSession(provConfig, {
 				sessionKey: input.sessionKey,
-				authorizedBy: input.authorizedBy ?? actor.actorId,
+				authorizedBy: actorId,
 			});
 			if (!result.ok) {
 				console.warn(
 					`[Tedis] authorizeCodingSession failed for ${input.tediId}: ${result.error}`,
 				);
 			}
-			emitCodingSessionAudit(context, tedi.organizationId, actor, {
-				action: "tedi.coding_session.authorize",
-				tediId: input.tediId,
-				ok: result.ok,
-			});
+			emitCodingSessionAudit(
+				context,
+				tedi.organizationId,
+				auditActor(context),
+				{
+					action: "tedi.coding_session.authorize",
+					tediId: input.tediId,
+					ok: result.ok,
+				},
+			);
 			return { ok: result.ok, error: result.error };
 		});
 

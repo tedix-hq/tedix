@@ -35,7 +35,7 @@ vi.mock("../../audit-helpers", async (importOriginal) => ({
 
 afterEach(() => vi.clearAllMocks());
 
-async function call(path: "authorize" | "revoke", json: object) {
+async function call(path: "authorize" | "revoke", json: object, identity = {}) {
 	const handler = new RPCHandler({
 		tedis: {
 			authorize: authorizeCodingSessionProcedure,
@@ -57,19 +57,23 @@ async function call(path: "authorize" | "revoke", json: object) {
 				organizationId: ORG_ID,
 				authType: "apikey",
 				apiKey: { id: "key-1", name: "ops", scopes: ["apps:write"] },
+				...identity,
 			} as never,
 		},
 	);
-	return (await response?.json()) as { json: { ok: boolean } };
+	return (await response?.json()) as {
+		json: { ok?: boolean; code?: string; message?: string };
+	};
 }
 
 describe("coding session audit", () => {
-	test("authorize writes one audit row with the calling key and result", async () => {
+	test("authorize records the calling key despite a legacy authorizer label", async () => {
 		vi.mocked(authorizeCodingSession).mockResolvedValueOnce({ ok: true });
 
 		const body = await call("authorize", {
 			tediId: TEDI_ID,
 			sessionKey: "sess_1",
+			authorizedBy: "someone-else",
 		});
 
 		expect(body.json.ok).toBe(true);
@@ -90,6 +94,51 @@ describe("coding session audit", () => {
 				metadata: expect.objectContaining({ ok: true }),
 			}),
 		);
+	});
+
+	test("authorize records the verified user despite a legacy authorizer label", async () => {
+		vi.mocked(authorizeCodingSession).mockResolvedValueOnce({ ok: true });
+
+		const body = await call(
+			"authorize",
+			{ tediId: TEDI_ID, sessionKey: "sess_1", authorizedBy: "someone-else" },
+			{
+				authType: "user",
+				apiKey: undefined,
+				userRole: "owner",
+				user: { sub: "user-1", roles: [], permissions: [] },
+			},
+		);
+
+		expect(body.json.ok).toBe(true);
+		expect(authorizeCodingSession).toHaveBeenCalledWith(PROV_CONFIG, {
+			sessionKey: "sess_1",
+			authorizedBy: "user-1",
+		});
+		expect(emitAuditEvent).toHaveBeenCalledWith(
+			{},
+			expect.objectContaining({ actorId: "user-1", actorType: "user" }),
+		);
+	});
+
+	test("authorize refuses callers without a verified user or key ID", async () => {
+		const body = await call(
+			"authorize",
+			{ tediId: TEDI_ID, sessionKey: "sess_1" },
+			{
+				authType: "m2m",
+				apiKey: undefined,
+				serviceAccount: { clientId: "machine-1", scope: "apps:write" },
+			},
+		);
+
+		expect(body.json).toMatchObject({
+			code: "FORBIDDEN",
+			message:
+				"A verified user or API key is required to authorize a coding session",
+		});
+		expect(authorizeCodingSession).not.toHaveBeenCalled();
+		expect(emitAuditEvent).not.toHaveBeenCalled();
 	});
 
 	test("a failed revoke is still audited with ok false", async () => {
