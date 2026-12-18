@@ -173,16 +173,18 @@ export function ToolRow({
 					<div className="flex min-w-0 items-center gap-3">
 						<div className="min-w-0 flex-1">
 							<div className="flex min-w-0 flex-wrap items-center gap-2">
-								<button
+								<Button
 									type="button"
-									className="inline-flex shrink-0 cursor-pointer items-center border-0 bg-transparent p-0"
+									variant="ghost"
+									size="icon-xs"
+									className="shrink-0"
 									aria-expanded={expanded}
 									aria-controls={expanded ? detailId : undefined}
 									aria-label={`${expanded ? "Hide" : "Show"} details for ${tool.title}`}
 									onClick={() => setExpanded((open) => !open)}
 								>
 									<Caret size={14} aria-hidden="true" />
-								</button>
+								</Button>
 								<Text
 									as="span"
 									role="body"

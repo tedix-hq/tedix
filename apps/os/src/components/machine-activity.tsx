@@ -544,12 +544,14 @@ function MachineToolCallHistory({
 				const detailsId = `${detailsIdPrefix}-${call.callId}`;
 				return (
 					<li key={call.callId} data-slot="machine-call" className="min-w-0">
-						<button
+						<Button
 							type="button"
+							variant="ghost"
+							size="sm"
 							aria-expanded={open}
 							aria-controls={open ? detailsId : undefined}
 							onClick={() => setOpenId(open ? null : call.callId)}
-							className="flex w-full min-w-0 items-center gap-2 px-1.5 py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-focus"
+							className="w-full min-w-0 justify-start gap-2 px-1.5 text-start focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-focus"
 						>
 							<Text as="span" weight="medium" className="shrink-0">
 								{call.tool}
@@ -581,7 +583,7 @@ function MachineToolCallHistory({
 							>
 								{absoluteTime(call.createdAt)}
 							</Text>
-						</button>
+						</Button>
 						{open ? (
 							<MachineActionDetail
 								id={detailsId}

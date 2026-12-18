@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { DecisionDeckConfigSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { useMemo } from "react";
 import { Badge } from "@/components/kumo/badge";
+import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 import { projectListQueryOptions } from "@/lib/query-options/projects";
 import { useDeckInbox } from "@/lib/shared-deck-inbox";
@@ -92,15 +93,17 @@ export function AreaDecisions({
 		<ul className="grid gap-1" data-area-decisions>
 			{counts.map(({ id, area, count }) => (
 				<li key={id}>
-					<button
+					<Button
 						type="button"
+						variant="ghost"
+						multiline
 						aria-pressed={selected === id}
 						onClick={() => onSelect(selected === id ? undefined : id)}
-						className="flex w-full items-center justify-between gap-2 rounded px-1 py-0.5 text-left hover:bg-kumo-tint aria-pressed:bg-kumo-tint"
+						className="w-full justify-between gap-2 px-2 text-start aria-pressed:bg-kumo-tint"
 					>
 						<Text>{area}</Text>
 						<Badge variant="warning">{count}</Badge>
-					</button>
+					</Button>
 				</li>
 			))}
 		</ul>

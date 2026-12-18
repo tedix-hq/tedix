@@ -12,7 +12,7 @@
  *    aggregate barrel. Each bridge loads Kumo styles and its Tedix tokens.
  * 3. TOKENS — see below.
  * 4. INTERACTIONS — OS dialogs manage visibility through `open`, and
- *    hover color changes are immediate.
+ *    hover color changes are immediate. Ordinary OS controls use the adapters.
  */
 /**
  * TOKENS: fail when the Tedix Kumo bridge (`packages/design-tokens/src/kumo.css`)
@@ -565,6 +565,59 @@ async function tokenFindings(): Promise<string[]> {
 
 const COLOR_TRANSITION_UTILITY = /(?:^|[\s:])!?transition-colors!?(?=\s|$)/;
 
+const OS_RAW_CONTROLS = new Map([
+	["button", "Button"],
+	["input", "Input"],
+	["select", "Select"],
+	["textarea", "Textarea"],
+	["table", "Table"],
+]);
+
+// These render document/markdown content, a sheet grid, or embedded widget HTML.
+const OS_CONTROL_RENDERERS = new Set([
+	"components/chat-markdown.tsx",
+	"components/output-content.tsx",
+	"components/sheet-read-view.tsx",
+	"components/widget-frame.tsx",
+	"components/widget-app-frame.tsx",
+]);
+
+export function scanOsRawControls(file: string, source: string): string[] {
+	const path = file.replace(/^apps\/os\/src\//, "");
+	if (
+		!path.endsWith(".tsx") ||
+		/^(?:components\/kumo|gadgets|runtime-apps)\//.test(path) ||
+		OS_CONTROL_RENDERERS.has(path)
+	) {
+		return [];
+	}
+
+	const findings: string[] = [];
+	walk(parseModule(file, source), (node) => {
+		if (node.type !== "JSXOpeningElement") return;
+		const name = node.name as AstNode;
+		if (name.type !== "JSXIdentifier" || typeof name.name !== "string") return;
+		const adapter = OS_RAW_CONTROLS.get(name.name);
+		if (!adapter) return;
+		if (
+			name.name === "input" &&
+			(node.attributes as AstNode[]).some((attribute) => {
+				if (attribute.type !== "JSXAttribute") return false;
+				const key = attribute.name as AstNode;
+				const value = attribute.value as AstNode | null;
+				// File inputs expose the browser's picker and use a separate trigger.
+				return key.name === "type" && value?.value === "file";
+			})
+		) {
+			return;
+		}
+		findings.push(
+			`${file}:${lineAt(source, node.start)}: Use the local Kumo ${adapter} adapter instead of <${name.name}>.`,
+		);
+	});
+	return findings;
+}
+
 export function scanOsInteractions(file: string, source: string): string[] {
 	const findings: string[] = [];
 	if (!source.includes("<Dialog") && !source.includes("transition-colors")) {
@@ -620,7 +673,10 @@ function sourceFindings(): string[] {
 		for (const file of listSourceFiles(root.dir, root)) {
 			const path = relative(REPO_ROOT, file);
 			const source = readFileSync(file, "utf8");
-			if (root.key === "os") findings.push(...scanOsInteractions(path, source));
+			if (root.key === "os") {
+				findings.push(...scanOsInteractions(path, source));
+				findings.push(...scanOsRawControls(path, source));
+			}
 			for (const finding of scanFile(source, validTokens)) {
 				const message =
 					finding.kind === "invalid-token"

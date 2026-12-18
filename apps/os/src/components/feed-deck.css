@@ -22,70 +22,6 @@
 .fd-feed .fd-preview {
 	background: var(--fd-surface);
 }
-.feed-deck
-	:is(
-		.fd-why > button,
-		.fd-card-why > button,
-		.fd-proposal-more,
-		.fd-context-section button.bg-inherit,
-		[data-kumo-component="Button"].bg-inherit:not(
-				[data-icon-only],
-				[data-decision-intent]
-			)
-	) {
-	height: auto;
-	min-height: 2.25rem;
-	padding: 0.5rem 0.75rem;
-	border-radius: var(--radius-md);
-	box-shadow: none;
-}
-.feed-deck
-	:is(
-		.fd-why > button,
-		.fd-card-why > button,
-		.fd-proposal-more,
-		.fd-context-section button.bg-inherit,
-		.fd-disclosure > button,
-		[data-kumo-component="Button"].bg-inherit:not(
-				[data-icon-only],
-				[data-decision-intent]
-			)
-	):is(:hover, :focus-visible) {
-	background: var(--color-kumo-tint);
-	color: var(--foreground);
-}
-.feed-deck
-	:is(
-		.fd-why > button,
-		.fd-card-why > button,
-		.fd-proposal-more,
-		.fd-context-section button.bg-inherit,
-		.fd-disclosure > button,
-		[data-kumo-component="Button"].bg-inherit:not(
-				[data-icon-only],
-				[data-decision-intent]
-			)
-	):not(:where([data-focus-ring="inset"]) *):focus-visible {
-	outline: 2px solid var(--color-kumo-brand);
-	outline-offset: 2px;
-}
-@media (max-width: 640px), (pointer: coarse) {
-	.feed-deck
-		:is(
-			.fd-why > button,
-			.fd-card-why > button,
-			.fd-proposal-more,
-			.fd-context-section button.bg-inherit,
-			.fd-disclosure > button,
-			[data-kumo-component="Button"].bg-inherit:not(
-					[data-icon-only],
-					[data-decision-intent]
-				)
-		) {
-		min-height: 2.75rem;
-	}
-}
-
 .feed-deck .fd-card[data-slot="card"] {
 	border: 1px solid var(--fd-line);
 	border-radius: var(--fd-radius);
@@ -504,10 +440,6 @@
 	-webkit-line-clamp: 2;
 	overflow: hidden;
 }
-.fd-proposal-more {
-	color: var(--fd-muted);
-}
-
 /* Keep actions visible; expanded details scroll inside the card. */
 .fd-deck {
 	grid-template-columns: minmax(0, 1fr) auto;
@@ -790,10 +722,6 @@
 	flex: none;
 	margin: 0;
 }
-.fd-context-section {
-	display: grid;
-	gap: 0.75rem;
-}
 .fd-context-section h3 {
 	font-weight: 500;
 }
@@ -826,13 +754,6 @@
 		0 0 0 1px var(--ring),
 		inset 0 0 0 1px var(--ring);
 }
-.feed-deck [data-decision-actions] > button {
-	background: transparent;
-	border: 0;
-	color: var(--fd-ink);
-	box-shadow: none;
-	border-radius: 0.75rem;
-}
 .feed-deck
 	[data-decision-actions]
 	> button:is([data-highlighted="true"], [data-decision-intent="approve"]) {
@@ -849,54 +770,10 @@
 	background: color-mix(in oklch, var(--primary) 92%, var(--foreground));
 }
 .feed-deck
-	[data-decision-actions]
-	> button:is(
-		[data-decision-intent="reject"],
-		[data-decision-option]:not([data-highlighted="true"]),
-		[data-card-change]
-	):not([data-highlighted="true"], [data-decision-intent="approve"]) {
-	background: var(--fd-surface);
-	border: 1px solid var(--border);
-	color: var(--card-foreground);
-}
-.feed-deck
-	[data-decision-actions]
-	> button:is(
-		[data-decision-intent="reject"],
-		[data-decision-option]:not([data-highlighted="true"]),
-		[data-card-change]
-	):not([data-highlighted="true"], [data-decision-intent="approve"]):hover:not(
-		:disabled
-	) {
-	background: var(--accent);
-}
-.feed-deck
 	[data-decision-actions][data-multi-option]
 	> button[data-decision-option] {
 	justify-content: flex-start;
 	text-align: left;
-}
-.feed-deck
-	[data-decision-actions]
-	> button:not(
-		[data-highlighted="true"],
-		[data-decision-intent="approve"],
-		[data-decision-intent="reject"],
-		[data-decision-option],
-		[data-card-change]
-	) {
-	color: var(--muted-foreground);
-}
-.feed-deck
-	[data-decision-actions]
-	> button:not(
-		[data-highlighted="true"],
-		[data-decision-intent="approve"],
-		[data-decision-intent="reject"],
-		[data-decision-option],
-		[data-card-change]
-	):hover:not(:disabled) {
-	background: var(--muted);
 }
 .feed-deck [data-decision-actions] > button > span[aria-hidden="true"] {
 	display: none;
@@ -1114,9 +991,6 @@
 	display: flex;
 	justify-content: flex-start;
 }
-.fd-card-why > button {
-	color: var(--fd-muted);
-}
 /* Shortcut tooltip: label, then the key chip, as Linear shows it. */
 .fd-shortcut-tip {
 	flex-direction: row;
@@ -1329,33 +1203,6 @@
 .fd-context-section[hidden] {
 	display: none;
 }
-/*
- * One action row: the primary, one outlined secondary, and every other
- * control (Later, Not useful, Why this) in the same quiet style and height.
- */
-.feed-deck
-	.fd-deck-current
-	[data-decision-actions]
-	> button:not(
-		[data-highlighted="true"],
-		[data-decision-intent="approve"],
-		[data-decision-intent="reject"],
-		[data-decision-option],
-		[data-card-change]
-	),
-.feed-deck
-	.fd-deck-current
-	[data-decision-actions]
-	> [data-deck-not-useful]
-	> button,
-.feed-deck .fd-deck-current [data-decision-actions] > .fd-card-why button {
-	min-height: 2.75rem;
-	padding: 0.5rem 0.75rem;
-	border-radius: 0.75rem;
-	font-size: 0.875rem;
-	font-weight: 500;
-	color: var(--muted-foreground);
-}
 .feed-deck
 	[data-decision-actions]
 	> [data-deck-not-useful]:has([role="group"], [role="status"]) {
@@ -1373,14 +1220,6 @@
 	[data-decision-actions][data-outcome-row]
 	> [data-deck-not-useful]:not(:has([role="group"])) {
 	display: none;
-}
-.feed-deck [data-decision-actions][data-outcome-row] > .fd-action-more {
-	display: inline-flex;
-	flex: none;
-	width: 2.75rem;
-	height: 2.75rem;
-	margin-left: auto;
-	color: var(--muted-foreground);
 }
 /*
  * "⋯" holds feedback and versions at every width. On phones Later, Not

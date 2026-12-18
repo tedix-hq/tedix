@@ -1,51 +1,14 @@
 import type { WorkLeadTimeSchema } from "@tedix/api-contract/schemas/os-work-dashboard";
 import type { WorkListReadinessCountsSchema } from "@tedix/api-contract/schemas/work-readiness";
 import type { z } from "zod";
-import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
-import { SectionTitle } from "@/components/kumo/page";
+import { PageSection, SectionTitle } from "@/components/kumo/page";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { formatCount } from "@/lib/format";
 import type { workDashboardReadyQueryOptions } from "@/lib/query-options/work";
-import { formatDateTime, formatDurationMs } from "@/lib/time";
+import { formatDurationMs } from "@/lib/time";
 import { workHref } from "@/lib/work-home-search";
-
-export function DashboardHeader({
-	scopeName,
-	lastReadAt,
-	refreshing,
-	refreshAll,
-}: {
-	scopeName: string;
-	lastReadAt: number;
-	refreshing: boolean;
-	refreshAll: () => Promise<unknown>;
-}) {
-	return (
-		<header className="grid gap-1">
-			<Text as="h2" role="title">
-				{scopeName}
-			</Text>
-			<div className="flex flex-wrap items-center gap-2">
-				<Text tone="secondary" role="caption">
-					Live Work, updated every 30 seconds.
-					{lastReadAt > 0
-						? ` Read at ${formatDateTime(new Date(lastReadAt), { hour: "2-digit", minute: "2-digit" })}.`
-						: ""}
-				</Text>
-				<Button
-					variant="secondary"
-					size="sm"
-					disabled={refreshing}
-					onClick={() => void refreshAll()}
-				>
-					{refreshing ? "Refreshing" : "Refresh"}
-				</Button>
-			</div>
-		</header>
-	);
-}
 
 export function DashboardSummary({
 	ready,
@@ -124,7 +87,7 @@ export function CapabilityBlockers({
 	now: number;
 }) {
 	return (
-		<section aria-labelledby="dash-capability-blockers" className="grid gap-2">
+		<PageSection aria-labelledby="dash-capability-blockers">
 			<SectionTitle id="dash-capability-blockers">
 				Capabilities blocking coding Work
 			</SectionTitle>
@@ -166,7 +129,7 @@ export function CapabilityBlockers({
 					))}
 				</ul>
 			)}
-		</section>
+		</PageSection>
 	);
 }
 

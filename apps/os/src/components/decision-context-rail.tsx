@@ -25,6 +25,7 @@ import {
 import { OS_COPY } from "@/shared/os-copy";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { PageSection } from "@/components/kumo/page";
 import { Toolbar } from "@/components/kumo/toolbar";
 import { Kbd } from "@/components/kumo/kbd";
 import {
@@ -498,7 +499,7 @@ export function DecisionContextSection({
 			{rail.target &&
 				show &&
 				createPortal(
-					<section
+					<PageSection
 						id={`${rail.railId}-${id}`}
 						data-context-section={id}
 						hidden={
@@ -538,7 +539,7 @@ export function DecisionContextSection({
 								{children}
 							</>
 						)}
-					</section>,
+					</PageSection>,
 					rail.target.querySelector(`[data-rail-slot="${slot}"]`)!,
 				)}
 		</>

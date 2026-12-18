@@ -5,6 +5,14 @@ import type {
 } from "@tedix/api-contract/contracts/governance";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@/components/kumo/table";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osQuery } from "@/lib/os-query-options";
@@ -23,7 +31,7 @@ const STATUS: Record<
 const listOrDash = (items: string[]) =>
 	items.length > 0 ? items.join(", ") : "—";
 
-const cell = "border-b border-kumo-hairline px-2 py-2 align-top text-left";
+const cell = "whitespace-normal align-top";
 
 /**
  * Read-only "Who decides what": the organization's decision-rights table,
@@ -72,70 +80,69 @@ function OverviewBody({ data }: { data: GovernanceOverviewData }) {
 					{data.doctrine}
 				</Text>
 			) : null}
-			<div className="overflow-x-auto">
-				<table
-					aria-label="Decision rights"
-					className="w-full border-collapse type-tedix-body"
-				>
-					<thead>
-						<tr className="text-kumo-subtle">
-							<th className={cell}>Area</th>
-							<th className={cell}>Covers</th>
-							<th className={cell}>Decides</th>
-							<th className={cell}>Proposes</th>
-							<th className={cell}>How it is enforced</th>
-							<th className={cell}>Enforced by</th>
-						</tr>
-					</thead>
-					<tbody>
-						{data.decisionRights.map((row) =>
-							row.controls.length === 0 ? (
-								<tr key={row.domain}>
-									<th scope="row" className={cell} title={row.question}>
-										{row.title}
-									</th>
-									<td className={cell} colSpan={5}>
-										No controls recorded.
-									</td>
-								</tr>
-							) : (
-								row.controls.map((control, index) => (
-									<tr key={`${row.domain}:${index}`}>
-										{index === 0 ? (
-											<th
-												scope="row"
-												rowSpan={row.controls.length}
-												className={cell}
-												title={row.question}
-											>
-												{row.title}
-											</th>
+			<Table aria-label="Decision rights" scrollLabel="Decision rights table">
+				<TableHeader>
+					<TableRow>
+						<TableHead>Area</TableHead>
+						<TableHead>Covers</TableHead>
+						<TableHead>Decides</TableHead>
+						<TableHead>Proposes</TableHead>
+						<TableHead>How it is enforced</TableHead>
+						<TableHead>Enforced by</TableHead>
+					</TableRow>
+				</TableHeader>
+				<TableBody>
+					{data.decisionRights.map((row) =>
+						row.controls.length === 0 ? (
+							<TableRow key={row.domain}>
+								<TableHead scope="row" className={cell} title={row.question}>
+									{row.title}
+								</TableHead>
+								<TableCell className={cell} colSpan={5}>
+									No controls recorded.
+								</TableCell>
+							</TableRow>
+						) : (
+							row.controls.map((control, index) => (
+								<TableRow key={`${row.domain}:${index}`}>
+									{index === 0 ? (
+										<TableHead
+											scope="row"
+											rowSpan={row.controls.length}
+											className={cell}
+											title={row.question}
+										>
+											{row.title}
+										</TableHead>
+									) : null}
+									<TableCell className={cell}>
+										{control.surface}
+										{control.notes ? (
+											<span className="block text-kumo-subtle">
+												{control.notes}
+											</span>
 										) : null}
-										<td className={cell}>
-											{control.surface}
-											{control.notes ? (
-												<span className="block text-kumo-subtle">
-													{control.notes}
-												</span>
-											) : null}
-										</td>
-										<td className={cell}>{listOrDash(control.decide)}</td>
-										<td className={cell}>{listOrDash(control.propose)}</td>
-										<td className={cell}>
-											<Badge variant={STATUS[control.status].variant}>
-												{STATUS[control.status].label}
-											</Badge>
-										</td>
-										<td className={`${cell} break-all font-mono`}>
-											{control.enforcedBy ?? "—"}
-										</td>
-									</tr>
-								))
-							),
-						)}
-					</tbody>
-				</table>
-			</div>
+									</TableCell>
+									<TableCell className={cell}>
+										{listOrDash(control.decide)}
+									</TableCell>
+									<TableCell className={cell}>
+										{listOrDash(control.propose)}
+									</TableCell>
+									<TableCell className={cell}>
+										<Badge variant={STATUS[control.status].variant}>
+											{STATUS[control.status].label}
+										</Badge>
+									</TableCell>
+									<TableCell className={`${cell} break-all font-mono`}>
+										{control.enforcedBy ?? "—"}
+									</TableCell>
+								</TableRow>
+							))
+						),
+					)}
+				</TableBody>
+			</Table>
 
 			<Text as="h4" role="label" weight="semibold" tone="strong">
 				Tedis

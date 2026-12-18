@@ -1,4 +1,12 @@
-import { SectionTitle } from "@/components/kumo/page";
+import { PageSection, SectionTitle } from "@/components/kumo/page";
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@/components/kumo/table";
 import { Text } from "@/components/kumo/text";
 import { workActorReference } from "@/lib/work-actor";
 import {
@@ -23,23 +31,23 @@ export function RunningWork({
 	now: number;
 }) {
 	return (
-		<section aria-labelledby="dash-running" className="grid gap-2">
+		<PageSection aria-labelledby="dash-running">
 			<SectionTitle id="dash-running">Running now</SectionTitle>
 			{runningRows.length === 0 ? (
 				<Text tone="secondary">Nothing is running here.</Text>
 			) : (
-				<table className="w-full text-left type-tedix-body">
-					<thead>
-						<tr className="text-kumo-subtle">
-							<th className="py-1 font-normal">Work</th>
-							<th className="py-1 font-normal">Who</th>
-							<th className="py-1 font-normal">Model</th>
-							<th className="py-1 text-right font-normal">Usage so far</th>
-							<th className="py-1 text-right font-normal">Minutes</th>
-							<th className="py-1 text-right font-normal">Typical</th>
-						</tr>
-					</thead>
-					<tbody>
+				<Table scrollLabel="Running Work table">
+					<TableHeader>
+						<TableRow>
+							<TableHead>Work</TableHead>
+							<TableHead>Who</TableHead>
+							<TableHead>Model</TableHead>
+							<TableHead className="text-right">Usage so far</TableHead>
+							<TableHead className="text-right">Minutes</TableHead>
+							<TableHead className="text-right">Typical</TableHead>
+						</TableRow>
+					</TableHeader>
+					<TableBody>
 						{runningRows
 							.slice(0, LIST_LIMIT * 2)
 							.map(({ attempt, workItem }) => {
@@ -52,43 +60,43 @@ export function RunningWork({
 								const minutes = minutesBetween(attempt.startedAt, now);
 								const usual = typical.get(workItem.workKind);
 								return (
-									<tr key={attempt.id} className="border-t border-kumo-line">
-										<td className="py-1 pr-2">
+									<TableRow key={attempt.id}>
+										<TableCell className="min-w-40 whitespace-normal">
 											<WorkLink id={workItem.id} title={workItem.title} />
-										</td>
-										<td className="py-1 pr-2">
+										</TableCell>
+										<TableCell>
 											{actor.harness ??
 												workPrincipalTooltip(
 													attempt.executorType,
 													attempt.executorId,
 													names,
 												)}
-										</td>
-										<td className="py-1 pr-2">
+										</TableCell>
+										<TableCell>
 											{attemptModel(attempt.metadata) ?? "—"}
-										</td>
-										<td className="py-1 pr-2 text-right">
+										</TableCell>
+										<TableCell className="text-right">
 											{attemptUsageSoFar(attempt.metadata) ?? ""}
-										</td>
-										<td
-											className={`py-1 text-right ${
+										</TableCell>
+										<TableCell
+											className={`text-right ${
 												usual !== undefined && minutes > usual * 2
 													? "text-kumo-warning"
 													: ""
 											}`}
 										>
 											{minutes}
-										</td>
-										<td className="py-1 text-right text-kumo-subtle">
+										</TableCell>
+										<TableCell className="text-right text-kumo-subtle">
 											{usual === undefined ? "—" : usual}
-										</td>
-									</tr>
+										</TableCell>
+									</TableRow>
 								);
 							})}
-					</tbody>
-				</table>
+					</TableBody>
+				</Table>
 			)}
-		</section>
+		</PageSection>
 	);
 }
 
@@ -102,7 +110,7 @@ export function LandedWork({
 	now: number;
 }) {
 	return (
-		<section aria-labelledby="dash-landed" className="grid gap-2">
+		<PageSection aria-labelledby="dash-landed">
 			<SectionTitle id="dash-landed">Landed, not yet checked</SectionTitle>
 			{shownLanded.length === 0 ? (
 				<Text tone="secondary">Nothing is waiting for a check.</Text>
@@ -126,7 +134,7 @@ export function LandedWork({
 					))}
 				</ul>
 			)}
-		</section>
+		</PageSection>
 	);
 }
 
@@ -138,7 +146,7 @@ export function EstimateAndActual({
 	typical: ReadonlyMap<string, number>;
 }) {
 	return (
-		<section aria-labelledby="dash-estimate" className="grid gap-2">
+		<PageSection aria-labelledby="dash-estimate">
 			<SectionTitle id="dash-estimate">Estimate and actual</SectionTitle>
 			<Text tone="secondary" role="caption">
 				The estimate is the median time of the last finished tries of the same
@@ -147,15 +155,15 @@ export function EstimateAndActual({
 			{finished.length === 0 ? (
 				<Text tone="secondary">No finished tries to compare yet.</Text>
 			) : (
-				<table className="w-full text-left type-tedix-body">
-					<thead>
-						<tr className="text-kumo-subtle">
-							<th className="py-1 font-normal">Work</th>
-							<th className="py-1 text-right font-normal">Estimate (min)</th>
-							<th className="py-1 text-right font-normal">Actual (min)</th>
-						</tr>
-					</thead>
-					<tbody>
+				<Table scrollLabel="Estimate and actual table">
+					<TableHeader>
+						<TableRow>
+							<TableHead>Work</TableHead>
+							<TableHead className="text-right">Estimate (min)</TableHead>
+							<TableHead className="text-right">Actual (min)</TableHead>
+						</TableRow>
+					</TableHeader>
+					<TableBody>
 						{finished.slice(0, LIST_LIMIT).map(({ attempt, workItem }) => {
 							const actual = minutesBetween(
 								attempt.startedAt,
@@ -163,24 +171,24 @@ export function EstimateAndActual({
 							);
 							const estimate = typical.get(workItem.workKind) ?? actual;
 							return (
-								<tr key={attempt.id} className="border-t border-kumo-line">
-									<td className="py-1 pr-2">
+								<TableRow key={attempt.id}>
+									<TableCell className="min-w-40 whitespace-normal">
 										<WorkLink id={workItem.id} title={workItem.title} />
-									</td>
-									<td className="py-1 text-right">{estimate}</td>
-									<td
-										className={`py-1 text-right ${
+									</TableCell>
+									<TableCell className="text-right">{estimate}</TableCell>
+									<TableCell
+										className={`text-right ${
 											actual > estimate * 2 ? "text-kumo-warning" : ""
 										}`}
 									>
 										{actual}
-									</td>
-								</tr>
+									</TableCell>
+								</TableRow>
 							);
 						})}
-					</tbody>
-				</table>
+					</TableBody>
+				</Table>
 			)}
-		</section>
+		</PageSection>
 	);
 }

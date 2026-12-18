@@ -5,6 +5,9 @@ import {
 	type WorkDashboardConfig,
 } from "@tedix/api-contract/schemas/os-work-dashboard";
 import { useEffect, useMemo, useState } from "react";
+import { Button } from "@/components/kumo/button";
+import { PageToolbar } from "@/components/kumo/page";
+import { PageShell } from "@/components/kumo/page-shell";
 import { KumoSelect } from "@/components/kumo/select";
 import { osQuery } from "@/lib/os-query-options";
 import {
@@ -12,6 +15,7 @@ import {
 	workItemsReadinessQueryOptions,
 } from "@/lib/query-options/work";
 import { workMapQueryOptions } from "@/lib/query-options/work-operations";
+import { formatDateTime } from "@/lib/time";
 import {
 	agentName,
 	attemptAgent,
@@ -39,7 +43,6 @@ import {
 import { NeedsYou } from "./work-dashboard-needs-you";
 import {
 	CapabilityBlockers,
-	DashboardHeader,
 	DashboardSummary,
 } from "./work-dashboard-overview";
 import { LIST_LIMIT, REFRESH_MS } from "./work-dashboard-shared";
@@ -388,13 +391,30 @@ export function WorkDashboardApp({
 	);
 
 	return (
-		<div className="grid min-w-0 gap-6 p-4" data-work-dashboard={scope.kind}>
-			<DashboardHeader
-				scopeName={scopeName}
-				lastReadAt={lastReadAt}
-				refreshing={refreshing}
-				refreshAll={refreshAll}
-			/>
+		<PageShell
+			width="full"
+			className="overflow-visible"
+			data-work-dashboard={scope.kind}
+			title={scopeName}
+			description={
+				<>
+					Live Work, updated every 30 seconds.
+					{lastReadAt > 0
+						? ` Read at ${formatDateTime(new Date(lastReadAt), { hour: "2-digit", minute: "2-digit" })}.`
+						: ""}
+				</>
+			}
+			actions={
+				<Button
+					variant="secondary"
+					size="sm"
+					disabled={refreshing}
+					onClick={() => void refreshAll()}
+				>
+					{refreshing ? "Refreshing" : "Refresh"}
+				</Button>
+			}
+		>
 			{failed && (
 				<WorkReadFailure
 					title="Part of this dashboard could not be read"
@@ -403,20 +423,22 @@ export function WorkDashboardApp({
 				/>
 			)}
 
-			<KumoSelect
-				label="Agent"
-				className="w-auto min-w-40"
-				size="sm"
-				value={agentChoice ?? ""}
-				items={[
-					{ value: "", label: "All agents" },
-					...agentOptions.map((key) => ({
-						value: key,
-						label: agentName(key),
-					})),
-				]}
-				onValueChange={(value) => chooseAgent(value || undefined)}
-			/>
+			<PageToolbar appearance="inline">
+				<KumoSelect
+					label="Agent"
+					className="w-auto min-w-40"
+					size="sm"
+					value={agentChoice ?? ""}
+					items={[
+						{ value: "", label: "All agents" },
+						...agentOptions.map((key) => ({
+							value: key,
+							label: agentName(key),
+						})),
+					]}
+					onValueChange={(value) => chooseAgent(value || undefined)}
+				/>
+			</PageToolbar>
 
 			<DashboardSummary
 				ready={ready.data}
@@ -487,6 +509,6 @@ export function WorkDashboardApp({
 			<FinishedThisWeek key={JSON.stringify(scope)} options={finishedOptions} />
 
 			<EstimateAndActual finished={finished} typical={typical} />
-		</div>
+		</PageShell>
 	);
 }

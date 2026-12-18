@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { WorkDashboardScope } from "@tedix/api-contract/schemas/os-work-dashboard";
 import { Link } from "@/components/kumo/link";
-import { SectionTitle } from "@/components/kumo/page";
+import { PageSection, SectionTitle } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { osQuery } from "@/lib/os-query-options";
 import { REFRESH_MS, WorkLink } from "./work-dashboard-shared";
@@ -38,7 +38,7 @@ export function FinishedThisWeek({
 }) {
 	const recent = useQuery({ ...options, placeholderData: keepPreviousData });
 	return (
-		<section aria-labelledby="dash-finished" className="grid gap-2">
+		<PageSection aria-labelledby="dash-finished">
 			<SectionTitle id="dash-finished">Finished this week</SectionTitle>
 			{recent.isPending ? (
 				<WorkListSkeleton rows={3} label="Reading completed Work" />
@@ -81,6 +81,6 @@ export function FinishedThisWeek({
 			) : (
 				<Text tone="secondary">No Work finished here in the last 7 days.</Text>
 			)}
-		</section>
+		</PageSection>
 	);
 }

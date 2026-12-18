@@ -2,7 +2,7 @@ import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
 import { Meter } from "@/components/kumo/meter";
-import { SectionTitle } from "@/components/kumo/page";
+import { PageSection, SectionTitle } from "@/components/kumo/page";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import type { osApi } from "@/lib/api";
@@ -31,7 +31,7 @@ export function WorkGroups({
 	now: number;
 }) {
 	return (
-		<section aria-labelledby="dash-epics" className="grid gap-2">
+		<PageSection aria-labelledby="dash-epics">
 			<SectionTitle id="dash-epics">Work groups</SectionTitle>
 			{ungroupedCount !== undefined && (
 				<Text tone="secondary">
@@ -112,6 +112,6 @@ export function WorkGroups({
 					</Button>
 				</div>
 			) : null}
-		</section>
+		</PageSection>
 	);
 }

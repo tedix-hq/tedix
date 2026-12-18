@@ -6,6 +6,14 @@ import {
 	SectionHeading,
 	SectionTitle,
 } from "@/components/kumo/page";
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@/components/kumo/table";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { Text } from "@/components/kumo/text";
 import {
@@ -101,37 +109,45 @@ export function TediLearning({ tediId }: { tediId: string }) {
 							{report.curves.map((curve) => (
 								<li
 									key={`${curve.cohort}-${curve.taskType}`}
-									className="grid gap-2 py-2 [overflow-wrap:anywhere]"
+									className="grid min-w-0 gap-2 py-2 [overflow-wrap:anywhere]"
 								>
 									<Text role="label" weight="semibold">
 										{curve.taskType} · {DIRECTION_LABELS[curve.direction]} ·{" "}
 										{formatCount(curve.totalEpisodes)} runs
 									</Text>
-									<table className="type-tedix-caption w-full text-left">
-										<thead className="text-kumo-subtle">
-											<tr>
-												<th scope="col">Period</th>
-												<th scope="col">Success</th>
-												<th scope="col">Steps</th>
-												<th scope="col">Duration</th>
-												<th scope="col">Tokens</th>
-											</tr>
-										</thead>
-										<tbody>
+									<Table scrollLabel={`${curve.taskType} learning history`}>
+										<TableHeader>
+											<TableRow>
+												<TableHead>Period</TableHead>
+												<TableHead>Success</TableHead>
+												<TableHead>Steps</TableHead>
+												<TableHead>Duration</TableHead>
+												<TableHead>Tokens</TableHead>
+											</TableRow>
+										</TableHeader>
+										<TableBody>
 											{curve.points.map((point) => (
-												<tr key={point.fromEpisode}>
-													<td>
+												<TableRow key={point.fromEpisode}>
+													<TableCell>
 														From run {formatCount(point.fromEpisode)} (
 														{formatCount(point.episodeCount)})
-													</td>
-													<td>{formatPercent(point.successRate, 0)}</td>
-													<td>{formatCount(Math.round(point.averageSteps))}</td>
-													<td>{seconds(point.averageDurationMs)}</td>
-													<td>{tokens(point.averageTokenCost)}</td>
-												</tr>
+													</TableCell>
+													<TableCell>
+														{formatPercent(point.successRate, 0)}
+													</TableCell>
+													<TableCell>
+														{formatCount(Math.round(point.averageSteps))}
+													</TableCell>
+													<TableCell>
+														{seconds(point.averageDurationMs)}
+													</TableCell>
+													<TableCell>
+														{tokens(point.averageTokenCost)}
+													</TableCell>
+												</TableRow>
 											))}
-										</tbody>
-									</table>
+										</TableBody>
+									</Table>
 								</li>
 							))}
 						</ul>

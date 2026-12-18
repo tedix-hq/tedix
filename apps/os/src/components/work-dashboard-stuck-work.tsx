@@ -1,6 +1,6 @@
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
-import { SectionTitle } from "@/components/kumo/page";
+import { PageSection, SectionTitle } from "@/components/kumo/page";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { ageLabel, type StuckWorkRow } from "@/lib/work-dashboard-metrics";
@@ -33,7 +33,7 @@ export function StuckWork({
 			)
 		: stuckRows;
 	return (
-		<section aria-labelledby="dash-stuck" className="grid gap-2">
+		<PageSection aria-labelledby="dash-stuck">
 			<SectionTitle id="dash-stuck">Stuck ({stuckRows.length})</SectionTitle>
 			{stuckReasons.length > 0 && (
 				<div
@@ -107,7 +107,7 @@ export function StuckWork({
 					{`Showing the ${LIST_LIMIT} stuck longest of ${filteredStuckRows.length}.`}
 				</Text>
 			)}
-		</section>
+		</PageSection>
 	);
 }
 

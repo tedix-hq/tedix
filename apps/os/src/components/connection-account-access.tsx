@@ -6,6 +6,14 @@ import { useQuery } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 import { CopyableId } from "@/components/kumo/page-shell";
 import { Switch } from "@/components/kumo/switch";
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@/components/kumo/table";
 import { ListEmpty, ListState } from "@/components/list-state";
 import { osQuery } from "@/lib/os-query-options";
 import { skillCatalogQueryOptions } from "@/lib/query-options/skills";
@@ -126,25 +134,25 @@ export function ConnectionAccountAccess({ now = new Date() }: { now?: Date }) {
 						shown with their IDs.
 					</p>
 				) : null}
-				<table className="w-full text-left" aria-label="Account access">
-					<thead>
-						<tr className="text-kumo-subtle type-tedix-label">
-							<th>Account</th>
-							<th>Allowed to use it</th>
-							<th>Last used</th>
-						</tr>
-					</thead>
-					<tbody>
+				<Table aria-label="Account access" scrollLabel="Account access table">
+					<TableHeader>
+						<TableRow>
+							<TableHead>Account</TableHead>
+							<TableHead>Allowed to use it</TableHead>
+							<TableHead>Last used</TableHead>
+						</TableRow>
+					</TableHeader>
+					<TableBody>
 						{rows.map((row) => (
-							<tr
+							<TableRow
 								key={`${row.providerId}:${row.accountId ?? "default"}`}
 								data-account-row={row.accountId ?? row.providerId}
 							>
-								<td>
+								<TableCell className="whitespace-normal">
 									{row.providerId}
 									{row.label ? ` · ${row.label}` : ""}
-								</td>
-								<td>
+								</TableCell>
+								<TableCell className="whitespace-normal">
 									{row.providerGrants
 										? policyLabel(row.providerGrants, tediName, skillName)
 										: null}
@@ -152,16 +160,16 @@ export function ConnectionAccountAccess({ now = new Date() }: { now?: Date }) {
 									{row.accountGrants
 										? policyLabel(row.accountGrants, tediName, skillName)
 										: null}
-								</td>
-								<td>
+								</TableCell>
+								<TableCell>
 									{row.lastUsedAt
 										? relativeTime(row.lastUsedAt, now)
 										: "No recorded use"}
-								</td>
-							</tr>
+								</TableCell>
+							</TableRow>
 						))}
-					</tbody>
-				</table>
+					</TableBody>
+				</Table>
 			</ListState>
 		</div>
 	);

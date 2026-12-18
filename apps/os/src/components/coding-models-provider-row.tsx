@@ -175,11 +175,13 @@ export function ProviderRow({
 			: `${formatUsd(spend?.costUsd ?? 0)} of ${formatUsd(limit)}`;
 	return (
 		<li className="flex items-center gap-1 border-kumo-hairline border-b pe-2 last:border-b-0 hover:bg-kumo-tint">
-			<button
+			<Button
 				type="button"
+				variant="ghost"
+				multiline
 				onClick={actions.onDetails}
 				aria-label={`${position}. ${provider.name}: details`}
-				className="flex min-w-0 flex-1 items-center gap-3 py-2.5 ps-3 text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-kumo-focus"
+				className="min-w-0 flex-1 gap-3 py-2.5 ps-3 text-start"
 			>
 				<Text
 					as="span"
@@ -224,7 +226,7 @@ export function ProviderRow({
 						)}
 					</span>
 				</span>
-			</button>
+			</Button>
 			{spendError && (
 				<Button
 					type="button"

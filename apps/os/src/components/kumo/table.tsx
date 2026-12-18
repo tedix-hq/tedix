@@ -156,23 +156,25 @@ function TableRow({
 
 function TableHead({
 	className,
+	scope = "col",
 	sticky,
 	...props
-}: React.ComponentProps<typeof KumoTable.Head> & {
-	scope?: React.ComponentProps<"th">["scope"];
-}) {
+}: React.ComponentProps<typeof KumoTable.Head> &
+	Pick<React.ComponentProps<"th">, "scope" | "colSpan" | "rowSpan">) {
+	const isRowHeader = scope === "row" || scope === "rowgroup";
 	return (
 		<KumoTable.Head
-			role="columnheader"
+			role={isRowHeader ? "rowheader" : "columnheader"}
 			data-slot="table-head"
 			data-sticky={sticky || undefined}
 			sticky={sticky}
 			className={cn(
 				"h-10 whitespace-nowrap text-left align-middle font-medium text-kumo-subtle type-tedix-body [&:has([role=checkbox])]:pr-0",
+				isRowHeader && "text-kumo-default",
 				sticky && STICKY_STACKED_RESET,
 				className,
 			)}
-			{...props}
+			{...{ scope, ...props }}
 		/>
 	);
 }

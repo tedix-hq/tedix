@@ -1,5 +1,5 @@
 import { Link } from "@/components/kumo/link";
-import { SectionTitle } from "@/components/kumo/page";
+import { PageSection, SectionTitle } from "@/components/kumo/page";
 import {
 	Table,
 	TableBody,
@@ -72,7 +72,7 @@ export function WorkDashboardAreas({
 		));
 
 	return (
-		<section aria-labelledby="dash-areas" className="grid min-w-0 gap-2">
+		<PageSection aria-labelledby="dash-areas">
 			<SectionTitle id="dash-areas">Areas</SectionTitle>
 			{areasTruncated && (
 				<Text role="caption" tone="secondary">
@@ -119,6 +119,6 @@ export function WorkDashboardAreas({
 					</TableFooter>
 				)}
 			</Table>
-		</section>
+		</PageSection>
 	);
 }

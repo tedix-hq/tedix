@@ -64,7 +64,6 @@ export function DecisionProposalBody({
 			)}
 			{!inline && (
 				<Button
-					className="fd-proposal-more"
 					variant="ghost"
 					size="sm"
 					aria-expanded={expanded}

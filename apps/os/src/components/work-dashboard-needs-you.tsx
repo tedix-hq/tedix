@@ -1,6 +1,6 @@
 import { DecisionDeckConfigSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { Button } from "@/components/kumo/button";
-import { SectionTitle } from "@/components/kumo/page";
+import { PageSection, SectionTitle } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { DecisionDeckApp } from "./decision-deck-app";
 import { AreaDecisions } from "./work-dashboard-area-decisions";
@@ -20,7 +20,7 @@ export function NeedsYou({
 	setArea: (area: string | undefined) => void;
 }) {
 	return (
-		<section aria-labelledby="dash-needs-you" className="grid gap-2">
+		<PageSection aria-labelledby="dash-needs-you">
 			<SectionTitle id="dash-needs-you">Needs you</SectionTitle>
 			<Text tone="secondary" role="caption">
 				Decisions only a person can make. Answer them here. These are not
@@ -58,6 +58,6 @@ export function NeedsYou({
 					limit: 20,
 				})}
 			/>
-		</section>
+		</PageSection>
 	);
 }
