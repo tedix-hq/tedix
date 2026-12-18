@@ -29,11 +29,19 @@ export async function readWorkspaceFileManifest(
 	workspace: string,
 	resource: string,
 ) {
-	const object = await env.SKILL_ARTIFACTS.get(
-		`${workspaceFileKey(org, workspace, resource)}.json`,
-	);
+	const key = `${workspaceFileKey(org, workspace, resource)}.json`;
+	const object = await env.SKILL_ARTIFACTS.get(key);
 	if (!object) return null;
-	const manifest = WorkspaceFileManifestSchema.parse(await object.json());
+	const stored = await object.json<unknown>().catch((error: unknown) => {
+		if (!(error instanceof SyntaxError)) throw error;
+		return undefined;
+	});
+	const parsed = WorkspaceFileManifestSchema.safeParse(stored);
+	if (!parsed.success) {
+		console.warn("Invalid workspace file manifest", { key });
+		return null;
+	}
+	const manifest = parsed.data;
 	if (
 		manifest.organizationId !== org ||
 		manifest.workspaceId !== workspace ||

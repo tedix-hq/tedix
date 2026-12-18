@@ -254,6 +254,24 @@ function fixture() {
 }
 
 describe("workspace file uploads", () => {
+	it.each(["{}", "null", "{"])(
+		"treats a manifest stored as %s as not found",
+		async (stored) => {
+			const f = fixture();
+			const { ticket, receipts } = await f.upload();
+			const key = `${workspaceFileKey("fictional-a", W, ticket.resourceId)}.json`;
+			f.objects.set(key, ascii(stored));
+
+			await expect(
+				f.confirm({
+					workspaceId: W,
+					resourceId: ticket.resourceId,
+					parts: receipts,
+				}),
+			).rejects.toMatchObject({ code: "NOT_FOUND" });
+		},
+	);
+
 	it("keeps chat uploads out of Files and publishes a sent attachment only when saved", async () => {
 		const f = fixture();
 		const bytes = new TextEncoder().encode("Hello");
