@@ -24,8 +24,9 @@ export function createSlidesMeasure(ctx: SlidesContext) {
 			if (!element.props?.autoHeight) return [];
 			const node = stageNodes.get(element.id)?.node;
 			const drawn = node ? Math.round(node.offsetHeight / scale) : 0;
-			return drawn > 0 && drawn !== element.height
-				? [{ ...element, height: Math.min(900, drawn) }]
+			const height = Math.min(900, drawn);
+			return height > 0 && height !== element.height
+				? [{ ...element, height }]
 				: [];
 		});
 		if (next.length) ctx.updateElements(next);
