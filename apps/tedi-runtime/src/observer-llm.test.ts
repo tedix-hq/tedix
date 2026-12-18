@@ -398,6 +398,24 @@ for (const route of [
 		});
 		assert.ok(cancelled, "truncated error body is cancelled");
 
+		// Azure's fast `server_error` 500 is repeated; a request error is not.
+		let sends = 0;
+		globalThis.fetch = async () =>
+			++sends === 1
+				? new Response('{"error":{"type":"server_error"}}', { status: 500 })
+				: Response.json({
+						choices: [{ message: { content: '{"observations":[]}' } }],
+					});
+		assert.equal(await observerCompletion(callOptions), '{"observations":[]}');
+		assert.equal(sends, 2, "transient Azure 500 is sent again");
+		sends = 0;
+		globalThis.fetch = async () => {
+			sends++;
+			return new Response("bad request", { status: 400 });
+		};
+		await assert.rejects(observerCompletion(callOptions), /: 400 /);
+		assert.equal(sends, 1, "a rejected request is not repeated");
+
 		globalThis.fetch = async (_input, init) => {
 			const signal = init?.signal;
 			assert.ok(signal, "observer supplies a deadline without a caller signal");

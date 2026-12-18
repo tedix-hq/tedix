@@ -142,6 +142,47 @@ function catalogObserverDefault(
 	);
 }
 
+/** Waits before each repeat send; Azure's fast `server_error` 500s clear within seconds. */
+const AZURE_OBSERVER_RETRY_DELAYS_MS = [400, 1200];
+
+function transientAzureStatus(error: unknown): boolean {
+	const status = (error as { status?: unknown } | null)?.status;
+	return status === 408 || (typeof status === "number" && status >= 500);
+}
+
+function abortableDelay(ms: number, signal?: AbortSignal): Promise<void> {
+	signal?.throwIfAborted();
+	return new Promise((resolve, reject) => {
+		const onAbort = () => {
+			clearTimeout(timer);
+			reject(signal!.reason);
+		};
+		const timer = setTimeout(() => {
+			signal?.removeEventListener("abort", onAbort);
+			resolve();
+		}, ms);
+		signal?.addEventListener("abort", onAbort, { once: true });
+	});
+}
+
+/**
+ * Repeats an Azure observer call after a transient provider error. Each repeat
+ * is a fresh admitted request; a cancellation or a refusal is never repeated.
+ */
+async function azureWithTransientRetry(
+	opts: ObserverCallOptions,
+): Promise<string> {
+	for (let attempt = 0; ; attempt++) {
+		try {
+			return await azureObserverCompletion(opts);
+		} catch (error) {
+			const delay = AZURE_OBSERVER_RETRY_DELAYS_MS[attempt];
+			if (delay === undefined || !transientAzureStatus(error)) throw error;
+			await abortableDelay(delay, opts.signal);
+		}
+	}
+}
+
 export async function observerCompletion(
 	opts: ConfiguredObserverCallOptions,
 ): Promise<string> {
@@ -203,7 +244,7 @@ export async function observerCompletion(
 			);
 		// Only an Azure catalog entry reaches platform Azure.
 		if (entry.provider === "azure-openai")
-			return await azureObserverCompletion(opts);
+			return await azureWithTransientRetry(opts);
 		// Every other ref runs the route and admission a chat turn on the model
 		// uses, so the catalog's payer (Tedix, or the organization's own key or
 		// gateway) pays for the call. A provider without a route fails here.
