@@ -1,5 +1,6 @@
 import { Buffer } from "node:buffer";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { outputAssetDigest } from "@tedix/api-contract/utils/os-output-assets";
 import {
 	deleteOutputAssets,
 	externalizeOutputAssets,
@@ -140,6 +141,31 @@ describe("images stored with a file", () => {
 			readOutputAsset({ ...file, outputId: "../out-1" }, reference, store),
 		).rejects.toThrow("Invalid output asset scope");
 	});
+
+	it.each(["oops", "{}", "[42]"])(
+		"rebuilds the quota when it contains %s",
+		async (contents) => {
+			const store = bucket();
+			const file = scope();
+			const existing = await storeOutputAsset(file, picture(1).dataUrl, store);
+			const quotaKey = `os-output-assets/v1/${file.organizationId}/${file.outputId}/quota`;
+			await store.put(quotaKey, new TextEncoder().encode(contents).buffer);
+			const corruptQuota = store.objects.get(quotaKey)!;
+			const put = vi.spyOn(store, "put");
+
+			const image = picture(2);
+			const uploaded = await storeOutputAsset(file, image.dataUrl, store);
+
+			expect(await readOutputAsset(file, uploaded, store)).toBe(image.dataUrl);
+			const repairedQuota = store.objects.get(quotaKey)!;
+			expect(JSON.parse(new TextDecoder().decode(repairedQuota.bytes))).toEqual(
+				[outputAssetDigest(existing), outputAssetDigest(uploaded)],
+			);
+			expect(put).toHaveBeenCalledWith(quotaKey, repairedQuota.bytes, {
+				onlyIf: { etagMatches: corruptQuota.etag },
+			});
+		},
+	);
 
 	it("removes a deleted file's images and no other file's", async () => {
 		const store = bucket();

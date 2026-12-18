@@ -83,7 +83,7 @@ type OutputAssetWriter = Pick<
 	"get" | "head" | "list" | "put"
 >;
 
-/** Count images that were stored before the quota existed, stopping at the cap. */
+/** Rebuild a missing or corrupt quota from stored images, stopping at the cap. */
 async function listExistingDigests(
 	bucket: Pick<OutputAssetBucket, "list">,
 	prefix: string,
@@ -107,6 +107,20 @@ async function listExistingDigests(
 	}
 }
 
+function parseQuota(bytes: ArrayBuffer): string[] | undefined {
+	let value: unknown;
+	try {
+		value = JSON.parse(quotaDecoder.decode(bytes));
+	} catch {
+		return undefined;
+	}
+	if (
+		Array.isArray(value) &&
+		value.every((digest) => typeof digest === "string")
+	)
+		return value;
+}
+
 /**
  * Reserve a digest before writing its bytes. The conditional quota update
  * prevents concurrent Workers from claiming the same last slot. If an image
@@ -120,9 +134,11 @@ async function reserveOutputImage(
 	const key = `${prefix}${IMAGE_QUOTA_KEY}`;
 	for (let attempt = 0; attempt < 12; attempt++) {
 		const quota = await bucket.get(key);
-		const digests: string[] = quota
-			? JSON.parse(quotaDecoder.decode(await quota.arrayBuffer()))
-			: await listExistingDigests(bucket, prefix, key);
+		const storedDigests = quota
+			? parseQuota(await quota.arrayBuffer())
+			: undefined;
+		const digests =
+			storedDigests ?? (await listExistingDigests(bucket, prefix, key));
 		if (digests.includes(digest)) return;
 		if (digests.length >= MAX_OUTPUT_IMAGES)
 			refuse(
