@@ -435,7 +435,7 @@ const SECRET_PAT = ["ghp", "SECRETPAT_MUST_NOT_LEAK_abcdefgh"].join("_");
 	});
 }
 
-// An unknown PR failure also returns a safe result
+// A PR failure preserves the published commit without returning thrown text.
 {
 	const result = await executeRepoCommitFromLedger({
 		deps: {
@@ -452,8 +452,9 @@ const SECRET_PAT = ["ghp", "SECRETPAT_MUST_NOT_LEAK_abcdefgh"].join("_");
 	});
 	assert.deepEqual(result, {
 		ok: false,
-		error: "Commit operation failed",
-		code: "repo_commit_failed",
+		error: "Commit published, but opening the pull request failed",
+		code: "pr_open_failed",
+		detail: { commitSha: "sha123", branchRef: "refs/heads/feat/work" },
 	});
 }
 

@@ -170,6 +170,7 @@ export const runtimeRepositoryCommits = {
 						})
 					: null;
 				let __r: RepoCommitExecuteResult;
+				let commitSha: string | undefined;
 				if (!verdict.authorized) {
 					console.warn(
 						`[repo_commit_fence] publish REFUSED row=${row.id} code=${verdict.code}`,
@@ -210,10 +211,11 @@ export const runtimeRepositoryCommits = {
 						},
 						row,
 					});
-					if (__r.ok) {
+					commitSha = __r.ok ? __r.commitSha : __r.detail?.commitSha;
+					if (commitSha) {
 						// Bind the declaration to the commit it actually produced.
 						try {
-							fenceStore.recordPublishedCommit(row.id, __r.commitSha);
+							fenceStore.recordPublishedCommit(row.id, commitSha);
 						} catch (err) {
 							console.warn("[repo_commit_fence] recordPublishedCommit failed", {
 								exception: exceptionTopology(err),
@@ -229,15 +231,17 @@ export const runtimeRepositoryCommits = {
 					// Full drain detail rides the recordRepoCommitDrainedEvent
 					// runtime-event channel, not this column.
 					const note = __r.ok
-						? `repo_commit committed: ${__r.commitSha ?? "(sha pending)"}`
-						: `repo_commit failed (${__r.code ?? "unknown"}): ${__r.error ?? "unrecoverable error"}`;
+						? `repo_commit committed: ${__r.commitSha}`
+						: commitSha
+							? `repo_commit committed: ${commitSha}; pull request creation failed (${__r.code})`
+							: `repo_commit failed (${__r.code}): ${__r.error}`;
 					await updateTediRuntimeApprovalResolution(
 						db,
 						row.approvalRequestId,
 						note.slice(0, 300),
 					).catch(() => {});
 				}
-				return __r;
+				return { ...__r, commitSha };
 			},
 		});
 	},

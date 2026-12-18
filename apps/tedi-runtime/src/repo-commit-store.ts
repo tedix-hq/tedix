@@ -184,7 +184,7 @@ export class RepoCommitStore {
 	 */
 	markCommitted(
 		id: string,
-		opts: { commitSha: string; prUrl?: string | null },
+		opts: { commitSha: string; prUrl?: string | null; error?: string },
 	): void {
 		this.ensureSchema();
 		const now = Date.now();
@@ -193,6 +193,7 @@ export class RepoCommitStore {
 			SET status = 'committed',
 			    commitSha = ${opts.commitSha},
 			    prUrl = ${opts.prUrl ?? null},
+			    error = ${opts.error ?? null},
 			    updatedAt = ${now}
 			WHERE id = ${id} AND status = 'committing'
 		`;

@@ -122,6 +122,28 @@ function makeStore(rows: RepoCommitRow[]): DrainRepoCommitStore & {
 	assert.equal(store.markedError.length, 0, "no errors");
 }
 
+// A failed PR request leaves the commit recorded with a PR error.
+{
+	const store = makeStore([makeRow()]);
+	await drainRepoCommits({
+		store,
+		tediId: "tedi-1",
+		getStatus: async () => ({ status: "approved" }),
+		executeRow: async () => ({
+			ok: false,
+			code: "pr_open_failed",
+			commitSha: "deadbeef",
+		}),
+	});
+	assert.deepEqual(store.markedCommitted, [
+		{
+			id: "row-1",
+			opts: { commitSha: "deadbeef", prUrl: null, error: "pr_open_failed" },
+		},
+	]);
+	assert.equal(store.markedError.length, 0);
+}
+
 // ── 2. execute fails → markError called ──────────────────────────────────────
 
 {

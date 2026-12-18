@@ -35,7 +35,7 @@ export interface DrainRepoCommitStore {
 	claimForExecution(id: string): RepoCommitRow | null;
 	markCommitted(
 		id: string,
-		opts: { commitSha: string; prUrl?: string | null },
+		opts: { commitSha: string; prUrl?: string | null; error?: string },
 	): void;
 	markError(id: string, message: string): void;
 	markAbandoned(id: string): void;
@@ -161,11 +161,15 @@ export async function drainRepoCommits(
 				continue;
 			}
 
-			if (execResult.ok && execResult.commitSha) {
+			if (
+				execResult.commitSha &&
+				(execResult.ok || execResult.code === "pr_open_failed")
+			) {
 				try {
 					store.markCommitted(row.id, {
 						commitSha: execResult.commitSha,
 						prUrl: execResult.prUrl ?? null,
+						...(!execResult.ok ? { error: execResult.code } : {}),
 					});
 				} catch (err) {
 					console.warn(

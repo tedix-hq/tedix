@@ -189,7 +189,7 @@ export type RepoCommitExecuteResult =
 			ok: false;
 			error: string;
 			code: string;
-			detail?: Record<string, unknown>;
+			detail?: Record<string, unknown> & { commitSha?: string };
 	  };
 
 /** Row shape from the DO-SQLite ledger (only what executeRepoCommitFromLedger needs). */
@@ -319,10 +319,15 @@ export async function executeRepoCommitFromLedger(args: {
 				prUrl: pr.url,
 			};
 		} catch (err) {
-			console.warn("[repo_commit_execute] error", {
+			console.warn("[repo_commit_execute] openPullRequest failed", {
 				exception: exceptionTopology(err),
 			});
-			return mapRepoError(err);
+			return {
+				ok: false,
+				error: "Commit published, but opening the pull request failed",
+				code: "pr_open_failed",
+				detail: commitResult,
+			};
 		}
 	}
 
