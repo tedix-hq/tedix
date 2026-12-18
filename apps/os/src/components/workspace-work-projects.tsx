@@ -23,9 +23,14 @@ import { Input } from "@/components/kumo/input";
 import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
 import { osApi } from "@/lib/api";
-import { projectListQueryOptions } from "@/lib/query-options/projects";
+import {
+	projectDetailQueryOptions,
+	projectListQueryOptions,
+} from "@/lib/query-options/projects";
 import { workspaceWorkProjectsQueryOptions } from "@/lib/query-options/workspaces";
 import { osQuery } from "@/lib/os-query-options";
+
+const LINKED_PROJECT_FALLBACK_LIMIT = 20;
 
 export function useWorkspaceWorkProjects(workspaceId: string) {
 	const links = useQuery(workspaceWorkProjectsQueryOptions(workspaceId));
@@ -41,15 +46,15 @@ export function useWorkspaceWorkProjects(workspaceId: string) {
 		enabled: manage,
 	});
 	const linked = links.data?.items ?? [];
+	const fallbackLinks = projects.isPending ? [] : linked;
 	const linkedProjectQueries = useQueries({
-		queries: linked
+		queries: fallbackLinks
 			.filter(
 				(link) =>
 					!projects.data?.data.some((project) => project.id === link.projectId),
 			)
-			.map((link) =>
-				osQuery.projects.get.queryOptions({ input: { id: link.projectId } }),
-			),
+			.slice(0, LINKED_PROJECT_FALLBACK_LIMIT)
+			.map((link) => projectDetailQueryOptions(link.projectId)),
 	});
 	const knownProjects = [
 		...(projects.data?.data ?? []),

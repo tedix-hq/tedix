@@ -5,36 +5,41 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import { osQuery } from "@/lib/os-query-options";
 import { WorkspaceWorkPanel } from "./workspace-work-panel";
+import { useWorkspaceWorkProjects } from "./workspace-work-projects";
 import { ScheduleDialog } from "./workspace-work-schedule-dialog";
 
-const { listProjects, getProject, listAttemptProjection, updateSpecification } =
-	vi.hoisted(() => ({
-		listProjects: vi.fn(),
-		getProject: vi.fn(),
-		listAttemptProjection: vi.fn(),
-		updateSpecification: vi.fn(),
-	}));
-
-listProjects.mockResolvedValue({
-	items: [{ projectId: "failed" }, { projectId: "truncated" }],
-});
+const {
+	listAttemptProjection,
+	updateSpecification,
+	listLinks,
+	listProjects,
+	getProject,
+} = vi.hoisted(() => ({
+	listAttemptProjection: vi.fn(),
+	updateSpecification: vi.fn(),
+	listLinks: vi.fn(async () => ({
+		items: [{ projectId: "failed" }, { projectId: "truncated" }],
+	})),
+	listProjects: vi.fn(async () => ({
+		data: [
+			{ id: "failed", name: "First project" },
+			{ id: "truncated", name: "Second project" },
+		],
+		pagination: { hasMore: false },
+	})),
+	getProject: vi.fn(async ({ id }: { id: string }) => ({ id, name: id })),
+}));
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		osWorkspaces: {
 			work: {
-				listProjects,
+				listProjects: listLinks,
 			},
 		},
 		projects: {
+			list: listProjects,
 			get: getProject,
-			list: async () => ({
-				data: [
-					{ id: "failed", name: "First project" },
-					{ id: "truncated", name: "Second project" },
-				],
-				pagination: { hasMore: false },
-			}),
 		},
 		workItems: {
 			list: async () => ({ data: [], pagination: { total: 0 } }),
@@ -48,6 +53,69 @@ vi.mock("@/lib/api", () => ({
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
+
+it("waits for the first project page and caps detail reads for 150 off-page links", async () => {
+	const projectPage =
+		Promise.withResolvers<Awaited<ReturnType<typeof listProjects>>>();
+	const offPageLinks = Array.from({ length: 150 }, (_, index) => ({
+		projectId: `off-page-${index}`,
+	}));
+	listLinks.mockResolvedValueOnce({
+		items: [{ projectId: "on-page" }, ...offPageLinks],
+	});
+	listProjects.mockReturnValueOnce(projectPage.promise);
+	getProject.mockClear();
+	const client = new QueryClient();
+	const host = document.createElement("div");
+	const root = createRoot(host);
+
+	function ProjectLabels() {
+		const { linked, projectName } = useWorkspaceWorkProjects("workspace-1");
+		return (
+			<div data-link-count={linked.length}>
+				{projectName("on-page")} / {projectName("off-page-0")} /{" "}
+				{projectName("off-page-149")}
+			</div>
+		);
+	}
+
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<ProjectLabels />
+				</QueryClientProvider>,
+			);
+		});
+		await vi.waitFor(async () => {
+			await act(async () => {});
+			expect(host.firstElementChild?.getAttribute("data-link-count")).toBe(
+				"151",
+			);
+		});
+		expect(getProject).not.toHaveBeenCalled();
+
+		await act(async () =>
+			projectPage.resolve({
+				data: [{ id: "on-page", name: "Listed project" }],
+				pagination: { hasMore: true },
+			}),
+		);
+		await vi.waitFor(async () => {
+			await act(async () => {});
+			expect(host.textContent).toBe(
+				"Listed project / off-page-0 / Linked project",
+			);
+		});
+		expect(getProject).toHaveBeenCalledTimes(20);
+		expect(getProject.mock.calls.map(([input]) => input.id)).not.toContain(
+			"on-page",
+		);
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+	}
+});
 
 it("retries only failed attempt reads and keeps Retry disabled until they finish", async () => {
 	const retryResponse = Promise.withResolvers<{ data: []; hasMore: false }>();
@@ -111,7 +179,7 @@ it("keeps the project ID out of Manage projects when its details cannot load", a
 	const projectQuery = osQuery.projects.get.queryOptions({
 		input: { id: projectId },
 	});
-	listProjects.mockResolvedValueOnce({ items: [{ projectId }] });
+	listLinks.mockResolvedValueOnce({ items: [{ projectId }] });
 	getProject.mockRejectedValueOnce(new Error("Project unavailable"));
 	listAttemptProjection.mockResolvedValueOnce({ data: [], hasMore: false });
 	const client = new QueryClient({
