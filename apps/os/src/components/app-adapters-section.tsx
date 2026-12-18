@@ -31,6 +31,12 @@ export function AppAdaptersSection({
 		staleTime: 30_000,
 	});
 	const adapterRows = adapters.data?.data ?? [];
+	const enabledCount = adapters.data
+		? adapterRows.filter((adapter) => adapter.enabled !== false).length
+		: undefined;
+	const adapterNextStep = canManage
+		? "Select Add adapter to get started."
+		: "Ask someone with the Update apps permission to add an adapter.";
 	return (
 		<PageSection aria-labelledby="app-adapters-title">
 			<AppTabHeader
@@ -40,10 +46,12 @@ export function AppAdaptersSection({
 				actions={
 					<>
 						<Badge variant="secondary">
-							{adapters.data
-								? adapterRows.filter((adapter) => adapter.enabled !== false)
-										.length
-								: "—"}
+							<span aria-hidden="true">{enabledCount ?? "—"}</span>
+							<span className="sr-only">
+								{enabledCount === undefined
+									? "Enabled adapter count unavailable"
+									: `${enabledCount} enabled ${enabledCount === 1 ? "adapter" : "adapters"}`}
+							</span>
 						</Badge>
 						<Button
 							size="sm"
@@ -71,7 +79,7 @@ export function AppAdaptersSection({
 				<AppTabEmpty
 					icon={<Plugs size={20} />}
 					title="No adapters configured"
-					description="No adapters configured for this app."
+					description={`Adapters tell Tedix where to send this app’s tool requests. ${adapterNextStep}`}
 				/>
 			)}
 			{adapterRows.length > 0 && (
