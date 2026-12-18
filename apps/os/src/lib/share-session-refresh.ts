@@ -35,9 +35,10 @@ export function pollShareSession<Result>(
 	const stop = () => {
 		stopped = true;
 		window.clearInterval(timer);
+		document.removeEventListener("visibilitychange", onVisibilityChange);
 	};
-	const timer = window.setInterval(async () => {
-		if (stopped || pending) return;
+	const tick = async () => {
+		if (stopped || pending || document.hidden) return;
 		pending = true;
 		try {
 			const result = await refresh();
@@ -58,6 +59,14 @@ export function pollShareSession<Result>(
 		} finally {
 			pending = false;
 		}
-	}, REFRESH_INTERVAL_MS);
+	};
+	const onVisibilityChange = () => {
+		if (document.hidden) return;
+		window.clearInterval(timer);
+		timer = window.setInterval(tick, REFRESH_INTERVAL_MS);
+		void tick();
+	};
+	let timer = window.setInterval(tick, REFRESH_INTERVAL_MS);
+	document.addEventListener("visibilitychange", onVisibilityChange);
 	return stop;
 }

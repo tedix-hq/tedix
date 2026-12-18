@@ -171,6 +171,37 @@ describe("SharedResourcePage", () => {
 		);
 	});
 
+	it("pauses refreshes while hidden and refreshes once on return", async () => {
+		vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+		const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+		vi.mocked(fetch).mockImplementation(async () => Response.json(payload()));
+		await renderPage();
+
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(8999);
+		});
+		expect(fetch).toHaveBeenCalledTimes(1);
+
+		await act(async () => {
+			hidden.mockReturnValue(false);
+			document.dispatchEvent(new Event("visibilitychange"));
+			await vi.advanceTimersByTimeAsync(1);
+		});
+		expect(fetch).toHaveBeenCalledTimes(2);
+		expect(fetch).toHaveBeenLastCalledWith(
+			"/api/os-shared/session",
+			expect.objectContaining({
+				body: JSON.stringify({ sessionToken: SESSION }),
+			}),
+		);
+
+		cleanups.pop()?.();
+		document.dispatchEvent(new Event("visibilitychange"));
+		await vi.advanceTimersByTimeAsync(3000);
+		expect(fetch).toHaveBeenCalledTimes(2);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
 	it("ignores a late response from the old share after a new fragment is opened", async () => {
 		let resolveOld: (response: Response) => void = () => {};
 		vi.mocked(fetch).mockImplementationOnce(
