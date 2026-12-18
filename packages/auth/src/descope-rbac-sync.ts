@@ -243,17 +243,12 @@ export function planRoleSync(
 export interface DescopeRbacDriftSummary {
 	inSync: boolean;
 	missingPermissions: string[];
-	excessPermissions: string[];
 	unusablePermissions: string[];
 	undescribedPermissions: string[];
 	missingRoles: string[];
 	rolesMissingPermissions: Array<{
 		role: string;
 		missingPermissions: string[];
-	}>;
-	rolesWithExcessPermissions: Array<{
-		role: string;
-		excessPermissions: string[];
 	}>;
 }
 
@@ -283,7 +278,6 @@ export function summarizeDescopeRbacDrift(
 		.filter((op) => op.kind === "describe-permission")
 		.map((op) => op.name)
 		.sort();
-	const excessPermissions: string[] = [];
 	const missingRoles = plan.roles
 		.filter((op) => op.kind === "create-role")
 		.map((op) => op.name)
@@ -295,10 +289,6 @@ export function summarizeDescopeRbacDrift(
 			missingPermissions: [...op.addedPermissions].sort(),
 		}))
 		.sort((left, right) => left.role.localeCompare(right.role));
-	const rolesWithExcessPermissions: Array<{
-		role: string;
-		excessPermissions: string[];
-	}> = [];
 
 	return {
 		// `unusablePermissions` is deliberately NOT part of this. No sync can
@@ -306,19 +296,15 @@ export function summarizeDescopeRbacDrift(
 		// about something it cannot ask anyone to fix.
 		inSync:
 			missingPermissions.length === 0 &&
-			excessPermissions.length === 0 &&
 			missingRoles.length === 0 &&
-			rolesMissingPermissions.length === 0 &&
-			rolesWithExcessPermissions.length === 0,
+			rolesMissingPermissions.length === 0,
 		missingPermissions,
-		excessPermissions,
 		unusablePermissions: findUnusableDescopePermissions(
 			(snapshot?.permissions ?? []).map((permission) => permission.name),
 		),
 		undescribedPermissions,
 		missingRoles,
 		rolesMissingPermissions,
-		rolesWithExcessPermissions,
 	};
 }
 
