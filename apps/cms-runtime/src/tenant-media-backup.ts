@@ -352,15 +352,20 @@ export async function copyAndVerifyMediaObject(args: {
 		}),
 	);
 	const fixedLength = new FixedLengthStream(args.object.size);
-	const piping = stream.pipeTo(fixedLength.writable);
-	const storing = args.destination.put(
-		args.destinationKey,
-		fixedLength.readable,
-		{
+	const abort = new AbortController();
+	const piping = stream.pipeTo(fixedLength.writable, { signal: abort.signal });
+	const storing = Promise.resolve().then(() =>
+		args.destination.put(args.destinationKey, fixedLength.readable, {
 			httpMetadata: metadata,
+		}),
+	);
+	const [written] = await Promise.all([storing, piping]).catch(
+		async (error) => {
+			abort.abort();
+			await Promise.allSettled([storing, piping]);
+			throw error;
 		},
 	);
-	const [written] = await Promise.all([storing, piping]);
 	if (
 		!written ||
 		sourceBytes !== args.object.size ||

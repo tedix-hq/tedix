@@ -352,6 +352,45 @@ describe("private CMS media backup", () => {
 		vi.unstubAllGlobals();
 	});
 
+	it("waits for the backup write to settle after the source stream fails", async () => {
+		const sourceError = new Error("source connection lost");
+		const source = new ReadableStream<Uint8Array>({
+			pull(controller) {
+				controller.error(sourceError);
+			},
+		});
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => new Response(source)),
+		);
+		let writeSettled = false;
+		const destination = {
+			put: vi.fn(async (_key: string, stream: ReadableStream<Uint8Array>) => {
+				try {
+					await new Response(stream).arrayBuffer();
+				} finally {
+					// Let the pipe reject before the destination finishes unwinding.
+					await new Promise((resolve) => setTimeout(resolve, 0));
+					writeSettled = true;
+				}
+			}),
+			get: vi.fn(),
+		};
+
+		await expect(
+			copyAndVerifyMediaObject({
+				accountId: "a",
+				token: "t",
+				slug: "site",
+				object: { key: "image.png", size: 3, etag: "one" },
+				destination: destination as unknown as R2Bucket,
+				destinationKey: "recovery/site/capture/media/image.png",
+			}),
+		).rejects.toBe(sourceError);
+		expect(writeSettled).toBe(true);
+		expect(destination.get).not.toHaveBeenCalled();
+	});
+
 	it("rejects a repeated cursor during full source parity", async () => {
 		vi.stubGlobal(
 			"fetch",
