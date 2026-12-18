@@ -183,6 +183,24 @@ function workspacePredicate(
 	);
 }
 
+const GRANT_PILOT_LIMIT = 250;
+const PROPOSAL_PILOT_LIMIT = 10;
+
+export class SkillCollaborationPilotLimitError extends Error {}
+
+function checkSkillCollaborationPilotLimit(
+	snapshot: WorkspaceSkillCollaborationSnapshot,
+) {
+	if (
+		snapshot.grantRows.length > GRANT_PILOT_LIMIT ||
+		snapshot.proposalRows.length > PROPOSAL_PILOT_LIMIT ||
+		snapshot.shareRows.length > GRANT_PILOT_LIMIT
+	)
+		throw new SkillCollaborationPilotLimitError(
+			"Workspace skill collaboration exceeds the pilot migration limit",
+		);
+}
+
 export async function readWorkspaceSkillCollaborationSource(
 	source: DbQueryClient,
 	scope: Scope,
@@ -196,27 +214,21 @@ export async function readWorkspaceSkillCollaborationSource(
 			.select()
 			.from(grants)
 			.where(workspacePredicate(grants, scope))
-			.limit(251),
+			.limit(GRANT_PILOT_LIMIT + 1),
 		source
 			.select()
 			.from(proposals)
 			.where(workspacePredicate(proposals, scope))
-			.limit(11),
+			.limit(PROPOSAL_PILOT_LIMIT + 1),
 		source
 			.select()
 			.from(shares)
 			.where(workspacePredicate(shares, scope))
-			.limit(251),
+			.limit(GRANT_PILOT_LIMIT + 1),
 	]);
-	if (
-		grantRows.length > 250 ||
-		proposalRows.length > 10 ||
-		shareRows.length > 250
-	)
-		throw new Error(
-			"Workspace skill collaboration exceeds the pilot migration limit",
-		);
-	return { grantRows, proposalRows, shareRows };
+	const snapshot = { grantRows, proposalRows, shareRows };
+	checkSkillCollaborationPilotLimit(snapshot);
+	return snapshot;
 }
 
 export type WorkspaceSkillCollaborationSnapshot = Awaited<
@@ -255,28 +267,31 @@ export function importWorkspaceSkillCollaboration(
 			.run();
 }
 
-/** Every owner-store row of this workspace's family, unbounded. */
+/** Reports are bounded; restore still reads the entire owner copy. */
 export function readWorkspaceSkillCollaborationOwner(
 	db: TenantStoreDb,
 	scope: Scope,
+	mode: "all" | "pilot-report" = "all",
 ): WorkspaceSkillCollaborationSnapshot {
-	return {
-		grantRows: db
+	function rows<
+		T extends
+			| typeof osWorkspaceSkillDraftGrants
+			| typeof osWorkspaceSkillDraftProposals
+			| typeof osShareSkillReadGrants,
+	>(table: T, limit: number) {
+		const query = db
 			.select()
-			.from(osWorkspaceSkillDraftGrants)
-			.where(workspacePredicate(osWorkspaceSkillDraftGrants, scope))
-			.all(),
-		proposalRows: db
-			.select()
-			.from(osWorkspaceSkillDraftProposals)
-			.where(workspacePredicate(osWorkspaceSkillDraftProposals, scope))
-			.all(),
-		shareRows: db
-			.select()
-			.from(osShareSkillReadGrants)
-			.where(workspacePredicate(osShareSkillReadGrants, scope))
-			.all(),
+			.from(table)
+			.where(workspacePredicate(table, scope));
+		return (mode === "pilot-report" ? query.limit(limit + 1) : query).all();
+	}
+	const snapshot = {
+		grantRows: rows(osWorkspaceSkillDraftGrants, GRANT_PILOT_LIMIT),
+		proposalRows: rows(osWorkspaceSkillDraftProposals, PROPOSAL_PILOT_LIMIT),
+		shareRows: rows(osShareSkillReadGrants, GRANT_PILOT_LIMIT),
 	};
+	if (mode === "pilot-report") checkSkillCollaborationPilotLimit(snapshot);
+	return snapshot;
 }
 
 /**
@@ -386,7 +401,9 @@ export async function listSkillCollaborationPilotWorkspaceIds(
 		.orderBy(asc(workspaces.id))
 		.limit(501);
 	if (rows.length > 500)
-		throw new Error("Organization exceeds the skill collaboration pilot limit");
+		throw new SkillCollaborationPilotLimitError(
+			"Organization exceeds the skill collaboration pilot limit",
+		);
 	return rows.map((row) => row.id);
 }
 

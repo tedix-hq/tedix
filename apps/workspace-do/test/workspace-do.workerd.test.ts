@@ -9,6 +9,7 @@ import {
 } from "@tedix/db/schema/audit-events";
 import worker, { InternalEntrypoint } from "../src/index";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import {
 	createExecutionContext,
 	env,
@@ -326,6 +327,49 @@ test("moves skill collaboration receipts once and fences revoked replay after ev
 			operation: "getShareGrant",
 			params: { ...shareTarget, slot: share.slot },
 		});
+	const internal = new InternalEntrypoint(createExecutionContext(), testEnv);
+	const parity = () =>
+		internal.reportWorkspaceSkillCollaborationParity(pilot, "operator");
+	const baseline = await parity();
+	const emptyHash = await sha256Hex("");
+	expect(baseline).toMatchObject({
+		status: "compared",
+		authority: "core",
+		parity: false,
+		tables: Array.from({ length: 3 }, () => ({
+			coreRows: 1,
+			ownerRows: 0,
+			ownerSha256: emptyHash,
+			match: false,
+		})),
+	});
+	expect(JSON.stringify(baseline)).not.toContain(proposal.content);
+	await runInDurableObject(ws, async (instance, state) => {
+		const snapshot = () => ({
+			sqlChanges: state.storage.sql.exec("SELECT total_changes() AS n").one().n,
+			kv: [...state.storage.kv.list()],
+		});
+		expect(
+			state.storage.sql.exec("SELECT * FROM tenant_store_identity").toArray(),
+		).toEqual([]);
+		expect(state.storage.kv.get("output-authority")).toBeUndefined();
+		const before = snapshot();
+		expect(() =>
+			(instance as WorkspaceDO).reportWorkspaceSkillCollaborationParity({
+				...pilot,
+				organizationId: "other-organization",
+			}),
+		).toThrow("TenantStore scope does not match this object");
+		expect(
+			await (instance as WorkspaceDO).reportWorkspaceSkillCollaborationParity(
+				pilot,
+			),
+		).toEqual(baseline);
+		expect(snapshot()).toEqual(before);
+	});
+	expect(await db.select().from(osWorkspaceSkillDraftProposals)).toMatchObject([
+		proposal,
+	]);
 	expect(await submit()).toMatchObject({ allowed: true, proposal });
 	expect(await get()).toMatchObject({ sourceRevision: 4, memberId });
 	expect(await get("other-contributor")).toBeUndefined();
@@ -361,6 +405,10 @@ test("moves skill collaboration receipts once and fences revoked replay after ev
 		ws.moveWorkspaceSkillCollaboration(pilot, action, "operator");
 	const stale = await move("parity");
 	expect(stale).toMatchObject({ authority: "owner", parity: false });
+	const report = await parity();
+	expect(report).toEqual({ status: "compared", ...stale });
+	expect(stale.tables[0]!.coreSha256).not.toBe(stale.tables[0]!.ownerSha256);
+	expect(stale.tables[1]!.match).toBe(true);
 	expect(stale.tables.map((t) => [t.table, t.coreRows, t.ownerRows])).toEqual([
 		["os_workspace_skill_draft_grants", 1, 1],
 		["os_workspace_skill_draft_proposals", 1, 1],
@@ -395,6 +443,117 @@ test("moves skill collaboration receipts once and fences revoked replay after ev
 			}),
 		).rejects.toThrow("permanently purged");
 	});
+});
+
+test("skill collaboration parity reports ordered scoped totals and incomplete coverage", async () => {
+	const organizationId = "parity-organization";
+	const first = { organizationId, workspaceId: "parity-first" };
+	const last = { organizationId, workspaceId: "parity-last" };
+	const overflow = { organizationId, workspaceId: "parity-overflow" };
+	const foreign = {
+		organizationId: "parity-foreign-organization",
+		workspaceId: "parity-foreign-workspace",
+	};
+	await seedWorkspaceRows([last, foreign, first, overflow]);
+	await testEnv.DB.batch(
+		[
+			osWorkspaceSkillDraftGrants,
+			osWorkspaceSkillDraftProposals,
+			osShareSkillReadGrants,
+		].map((table) => testEnv.DB.prepare(ddl(table))),
+	);
+	const db = createDbQueryClient(testEnv.DB);
+	const proposal = {
+		id: "last-proposal",
+		resourceId: "test-resource",
+		memberId: "test-member",
+		skillId: "test-skill",
+		sourceRevision: 1,
+		baseContent: "original instructions",
+		content: "private proposal text",
+		reason: "test the comparison",
+		payloadDigest: "private payload digest",
+		status: "pending" as const,
+		createdAt: "2026-11-01T00:00:00.000Z",
+	};
+	await db.batch([
+		db.insert(osWorkspaceSkillDraftProposals).values({ ...proposal, ...last }),
+		db.insert(osWorkspaceSkillDraftProposals).values({
+			...proposal,
+			...foreign,
+			id: "foreign-proposal",
+		}),
+		...Array.from({ length: 11 }, (_, n) =>
+			db.insert(osWorkspaceSkillDraftProposals).values({
+				...proposal,
+				...overflow,
+				id: `overflow-proposal-${n}`,
+			}),
+		),
+	]);
+	const internal = new InternalEntrypoint(createExecutionContext(), {
+		...testEnv,
+		WORKSPACE_SKILL_COLLABORATION_PILOT: undefined,
+	});
+	await expect(
+		internal.reportOrganizationSkillCollaborationParity(organizationId, " "),
+	).rejects.toThrow("names its operator");
+	const wrongScope = { organizationId, workspaceId: foreign.workspaceId };
+	expect(
+		await internal.reportWorkspaceSkillCollaborationParity(
+			wrongScope,
+			"operator",
+		),
+	).toEqual({ ...wrongScope, status: "workspace_missing" });
+	const result = await internal.reportOrganizationSkillCollaborationParity(
+		organizationId,
+		"operator",
+	);
+	expect(result).toMatchObject({
+		coverage: { inventory: "complete", complete: false, compared: 2 },
+		parity: false,
+		workspaces: [
+			{ ...first, status: "compared", parity: true },
+			{ ...last, status: "compared", parity: false },
+			{ ...overflow, status: "row_limit_exceeded" },
+		],
+	});
+	const [firstReport, lastReport] = result.workspaces;
+	if (firstReport?.status !== "compared" || lastReport?.status !== "compared")
+		throw new Error("Expected both in-limit workspaces to be compared");
+	expect(result.tables[1]).toEqual({
+		table: "os_workspace_skill_draft_proposals",
+		coreRows: 1,
+		ownerRows: 0,
+		coreSha256: await sha256Hex(
+			[
+				firstReport.tables[1]!.coreSha256,
+				lastReport.tables[1]!.coreSha256,
+			].join("\n"),
+		),
+		ownerSha256: await sha256Hex(
+			[
+				firstReport.tables[1]!.ownerSha256,
+				lastReport.tables[1]!.ownerSha256,
+			].join("\n"),
+		),
+		match: false,
+	});
+	const serialized = JSON.stringify(result);
+	for (const privateValue of [
+		foreign.workspaceId,
+		proposal.id,
+		proposal.content,
+		proposal.payloadDigest,
+	])
+		expect(serialized).not.toContain(privateValue);
+
+	await testEnv.DB.prepare(
+		"DROP TABLE os_workspace_skill_draft_proposals",
+	).run();
+	expect(
+		await internal.reportWorkspaceSkillCollaborationParity(last, "operator"),
+	).toEqual({ ...last, status: "unavailable" });
 });
 
 test("notification alarms survive failed delivery and eviction without keepalive postponement", async () => {

@@ -27,6 +27,7 @@ import type { WorkspaceSkillCollaborationRuntime } from "@tedix/db/queries/durab
 import type {
 	SkillCollaborationMoveAction,
 	SkillCollaborationMoveReport,
+	SkillCollaborationWorkspaceParity,
 } from "./workspace-output-admin";
 import type {
 	OutputQuery,
@@ -182,6 +183,9 @@ export interface WorkspaceRpc
 		action: SkillCollaborationMoveAction,
 		operatorId: string,
 	): Promise<SkillCollaborationMoveReport>;
+	reportWorkspaceSkillCollaborationParity(
+		scope: WorkspaceScope,
+	): Promise<SkillCollaborationWorkspaceParity>;
 	outputQuery<K extends OutputQuery["op"]>(
 		scope: WorkspaceScope,
 		query: OutputQuery<K>,

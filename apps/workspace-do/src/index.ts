@@ -6,6 +6,7 @@ import { withWorkspaceCoreStore } from "./core-store";
 import type {
 	SkillCollaborationMoveAction,
 	SkillCollaborationMoveReport,
+	SkillCollaborationWorkspaceParity,
 } from "./workspace-output-admin";
 import type { AgentBrowserChatOperation } from "@tedix/api-contract/schemas/agent-browser-chat";
 import type { ChatImportConfirmInput } from "@tedix/api-contract/schemas/chat-import";
@@ -45,7 +46,10 @@ import type {
 	OutputQueryResult,
 	WorkspaceOutputRuntime,
 } from "@tedix/db/queries/durable-sqlite/output-rpc";
-import { tenantStoreStub } from "@tedix/db/tenant-store/router";
+import {
+	requireWorkspaceScope,
+	tenantStoreStub,
+} from "@tedix/db/tenant-store/router";
 import {
 	durableObjectStubByName,
 	readDurableObjectJurisdiction,
@@ -130,6 +134,24 @@ export { OrganizationInteractionStore } from "./organization-interaction-store";
 
 function stubFor(env: WorkspaceEnv, scope: WorkspaceScope): WorkspaceRpc {
 	return tenantStoreStub(env.WORKSPACE, env, scope) as unknown as WorkspaceRpc;
+}
+
+function summarizeSkillCollaborationParity(
+	workspaces: readonly SkillCollaborationMoveReport[],
+) {
+	return Promise.all(
+		(workspaces[0]?.tables ?? []).map(async ({ table }, i) => {
+			const rows = workspaces.map((w) => w.tables[i]!);
+			return {
+				table,
+				coreRows: rows.reduce((n, t) => n + t.coreRows, 0),
+				ownerRows: rows.reduce((n, t) => n + t.ownerRows, 0),
+				coreSha256: await sha256Hex(rows.map((t) => t.coreSha256).join("\n")),
+				ownerSha256: await sha256Hex(rows.map((t) => t.ownerSha256).join("\n")),
+				match: rows.every((t) => t.match),
+			};
+		}),
+	);
 }
 
 function personChatsStub(
@@ -687,6 +709,80 @@ export class InternalEntrypoint
 			query,
 		);
 	}
+
+	/** Internal binding only. The caller must authorize and audit the operator and scope. */
+	async reportWorkspaceSkillCollaborationParity(
+		requested: WorkspaceScope,
+		operatorId: string,
+	): Promise<SkillCollaborationWorkspaceParity> {
+		if (!operatorId?.trim())
+			throw new Error("A skill collaboration parity report names its operator");
+		const scope = requireWorkspaceScope(requested);
+		try {
+			return await stubFor(
+				this.env,
+				scope,
+			).reportWorkspaceSkillCollaborationParity(scope);
+		} catch {
+			// Remote and database errors can carry row values or query arguments.
+			return { ...scope, status: "unavailable" };
+		}
+	}
+
+	/** Totals and digests cover only the workspaces successfully compared. */
+	async reportOrganizationSkillCollaborationParity(
+		organizationId: string,
+		operatorId: string,
+	) {
+		if (!operatorId?.trim())
+			throw new Error("A skill collaboration parity report names its operator");
+		if (!organizationId?.trim())
+			throw new Error(
+				"A skill collaboration parity report names one organization",
+			);
+		const {
+			listSkillCollaborationPilotWorkspaceIds,
+			SkillCollaborationPilotLimitError,
+		} =
+			await import("@tedix/db/queries/durable-sqlite/workspace-skill-collaboration");
+		let inventory: "complete" | "workspace_limit_exceeded" | "unavailable" =
+			"complete";
+		let workspaceIds: string[] = [];
+		try {
+			workspaceIds = await withWorkspaceCoreStore(this.env, this.ctx, () =>
+				listSkillCollaborationPilotWorkspaceIds(
+					coreQueryDb(this.env),
+					organizationId,
+				),
+			);
+		} catch (error) {
+			inventory =
+				error instanceof SkillCollaborationPilotLimitError
+					? "workspace_limit_exceeded"
+					: "unavailable";
+		}
+		const workspaces: SkillCollaborationWorkspaceParity[] = [];
+		const compared: SkillCollaborationMoveReport[] = [];
+		for (const workspaceId of workspaceIds) {
+			const report = await this.reportWorkspaceSkillCollaborationParity(
+				{ organizationId, workspaceId },
+				operatorId,
+			);
+			workspaces.push(report);
+			if (report.status === "compared") compared.push(report);
+		}
+		const complete =
+			inventory === "complete" && compared.length === workspaces.length;
+		return {
+			organizationId,
+			coverage: { inventory, complete, compared: compared.length },
+			parity:
+				complete && compared.length > 0 && compared.every((w) => w.parity),
+			tables: await summarizeSkillCollaborationParity(compared),
+			workspaces,
+		};
+	}
+
 	/**
 	 * Operator port for the skill collaboration pilot over every workspace of
 	 * one organization: per-workspace reports plus per-table totals and an
@@ -724,26 +820,11 @@ export class InternalEntrypoint
 				),
 			);
 		}
-		const tables = await Promise.all(
-			(workspaces[0]?.tables ?? []).map(async ({ table }, i) => {
-				const rows = workspaces.map((w) => w.tables[i]!);
-				return {
-					table,
-					coreRows: rows.reduce((n, t) => n + t.coreRows, 0),
-					ownerRows: rows.reduce((n, t) => n + t.ownerRows, 0),
-					coreSha256: await sha256Hex(rows.map((t) => t.coreSha256).join("\n")),
-					ownerSha256: await sha256Hex(
-						rows.map((t) => t.ownerSha256).join("\n"),
-					),
-					match: rows.every((t) => t.match),
-				};
-			}),
-		);
 		return {
 			organizationId,
 			action,
 			parity: workspaces.every((w) => w.parity),
-			tables,
+			tables: await summarizeSkillCollaborationParity(workspaces),
 			workspaces,
 		};
 	}

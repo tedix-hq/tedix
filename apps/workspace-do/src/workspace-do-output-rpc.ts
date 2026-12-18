@@ -2,6 +2,7 @@ import {
 	TenantStore,
 	type TenantStoreImportRow,
 } from "@tedix/db/tenant-store/store";
+import { requireWorkspaceScope } from "@tedix/db/tenant-store/router";
 import type {
 	DocumentTransfer,
 	DocumentTransferPackage,
@@ -20,6 +21,7 @@ import type { WorkspaceServices } from "./workspace-do-wiring";
 import type {
 	SkillCollaborationMoveAction,
 	SkillCollaborationMoveReport,
+	SkillCollaborationWorkspaceParity,
 } from "./workspace-output-admin";
 import type { WorkspaceRecoveryDrillPhase } from "./workspace-recovery-drill";
 
@@ -98,6 +100,14 @@ export abstract class WorkspaceDoOutputRpc extends TenantStore<WorkspaceEnv> {
 			action,
 			operatorId,
 		);
+	}
+
+	reportWorkspaceSkillCollaborationParity(
+		requested: WorkspaceScope,
+	): Promise<SkillCollaborationWorkspaceParity> {
+		const scope = requireWorkspaceScope(requested);
+		this.assertReadScope(scope);
+		return this.svc.outputAdmin.reportWorkspaceSkillCollaborationParity(scope);
 	}
 
 	outputQuery<K extends OutputQuery["op"]>(

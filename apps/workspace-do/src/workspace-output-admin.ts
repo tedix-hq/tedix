@@ -18,6 +18,7 @@ import {
 	importWorkspaceSkillCollaboration,
 	readWorkspaceSkillCollaborationOwner,
 	readWorkspaceSkillCollaborationSource,
+	SkillCollaborationPilotLimitError,
 	type SkillCollaborationOperation,
 	type SkillCollaborationQuery,
 	type SkillCollaborationResult,
@@ -55,6 +56,12 @@ export interface SkillCollaborationMoveReport extends WorkspaceScope {
 	parity: boolean;
 	tables: SkillCollaborationTableParity[];
 }
+
+export type SkillCollaborationWorkspaceParity =
+	| ({ status: "compared" } & SkillCollaborationMoveReport)
+	| (WorkspaceScope & {
+			status: "workspace_missing" | "row_limit_exceeded" | "unavailable";
+	  });
 
 /** The pilot names one `organization/workspace`, or one organization for all its workspaces. */
 export function skillCollaborationPilotSelected(
@@ -325,6 +332,50 @@ export class WorkspaceOutputAdmin {
 		);
 	}
 
+	#skillCollaborationAuthority(): SkillCollaborationMoveReport["authority"] {
+		const { store } = this.#d;
+		if (store.get(SKILL_COLLABORATION_OWNER)) return "owner";
+		return store.get(SKILL_COLLABORATION_RESTORED) ? "restored" : "core";
+	}
+
+	/** Scope was checked without binding by the object RPC. */
+	async reportWorkspaceSkillCollaborationParity(
+		scope: WorkspaceScope,
+	): Promise<SkillCollaborationWorkspaceParity> {
+		const { env, ctx, projection, db } = this.#d;
+		try {
+			return await withWorkspaceCoreStore(env, ctx, () =>
+				projection.serializeOutput<SkillCollaborationWorkspaceParity>(
+					async () => {
+						const source = coreQueryDb(env);
+						if (!(await getOsWorkspace(source, scope)))
+							return { ...scope, status: "workspace_missing" };
+						const tables = await compareWorkspaceSkillCollaboration(
+							await readWorkspaceSkillCollaborationSource(source, scope),
+							readWorkspaceSkillCollaborationOwner(db, scope, "pilot-report"),
+						);
+						return {
+							...scope,
+							status: "compared",
+							authority: this.#skillCollaborationAuthority(),
+							parity: tables.every((table) => table.match),
+							tables,
+						};
+					},
+				),
+			);
+		} catch (error) {
+			// Keep database errors, including query arguments, inside the store.
+			return {
+				...scope,
+				status:
+					error instanceof SkillCollaborationPilotLimitError
+						? "row_limit_exceeded"
+						: "unavailable",
+			};
+		}
+	}
+
 	/**
 	 * Operator port for the skill collaboration pilot. `parity` compares core
 	 * with the owner store per table; `import` copies core rows in and makes
@@ -349,12 +400,7 @@ export class WorkspaceOutputAdmin {
 					: projection.serializeOutput;
 			return run(async () => {
 				const source = coreQueryDb(env);
-				const authority = (): SkillCollaborationMoveReport["authority"] =>
-					store.get(SKILL_COLLABORATION_OWNER)
-						? "owner"
-						: store.get(SKILL_COLLABORATION_RESTORED)
-							? "restored"
-							: "core";
+				const authority = () => this.#skillCollaborationAuthority();
 				const report = async () => {
 					const tables = await compareWorkspaceSkillCollaboration(
 						await readWorkspaceSkillCollaborationSource(source, scope),

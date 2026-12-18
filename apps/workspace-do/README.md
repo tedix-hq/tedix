@@ -206,6 +206,22 @@ the image bytes are loaded for the model request.
   operatorId)` is the operator port: `import` (only for the organization named
   in `TEDI_MEMORY_OWNER_PILOT`), `abort` and `restore`. Each returns the
   parity report; see `packages/db/README.md`.
+  To compare the skill collaboration copies, authorized operators use
+  `reportOrganizationSkillCollaborationParity(organizationId, operatorId)` or
+  `reportWorkspaceSkillCollaborationParity(scope, operatorId)` through this
+  internal binding. The caller must authorize and audit the operator and
+  scope before invoking either method. Leave the pilot switch off for the
+  baseline. The report returns authority, row counts and content hashes for
+  each of the three tables, without returning rows or changing ownership.
+  Organization totals and hashes cover only the successfully compared
+  workspaces, in workspace ID order. Check `coverage.complete`, confirm the
+  workspace inventory independently, and check `parity` before relying on the
+  totals. An empty inventory cannot pass parity. A workspace that exceeds the
+  row limits, is missing, or cannot be read is listed without table data.
+  This is a series of reads, so use the approved traffic fence when comparing
+  receipts across a drill. Starting a workspace object can run its normal
+  startup maintenance; the report itself does not initialize, import or
+  change skill collaboration data.
   `moveOrganizationSkillCollaboration(organizationId, action, operatorId)`
   runs the skill drafts pilot (draft grants, draft proposals and share-skill
   read grants, which move as one family) over every workspace of one

@@ -3,8 +3,8 @@
  *
  * The object migrates its own database when it wakes, binds itself to the
  * first scope it serves, and rejects any other scope afterwards. Domain RPC
- * methods (outputs, runs, memory) are added by the tenant-port stories; each
- * one must start with `this.bindScope(scope)`.
+ * methods must validate scope before touching data. Use `bindScope` for normal
+ * operations and `assertReadScope` for inspection that must not create an identity.
  */
 import { DurableObject } from "cloudflare:workers";
 import { eq, getColumns } from "drizzle-orm";
@@ -312,14 +312,7 @@ export class TenantStore<Env = unknown> extends DurableObject<Env> {
 	 */
 	protected bindScope(scope: TenantScope): TenantStoreIdentity {
 		const requested = requireWorkspaceScope(scope);
-		const expectedName = this.ctx.id.name;
-		if (
-			expectedName !== undefined &&
-			expectedName !== tenantStoreName(requested)
-		) {
-			throw new Error("TenantStore scope does not match this object");
-		}
-		let identity = this.db.select().from(tenantStoreIdentity).get();
+		let identity = this.readIdentityForScope(requested);
 		if (!identity) {
 			identity = {
 				slot: 1,
@@ -328,17 +321,37 @@ export class TenantStore<Env = unknown> extends DurableObject<Env> {
 			};
 			this.db.insert(tenantStoreIdentity).values(identity).run();
 		}
-		if (
-			identity.organizationId !== requested.organizationId ||
-			identity.workspaceId !== requested.workspaceId
-		) {
-			throw new Error("TenantStore scope does not match this object");
-		}
 		return {
 			organizationId: identity.organizationId,
 			workspaceId: identity.workspaceId,
 			createdAt: identity.createdAt,
 		};
+	}
+
+	protected assertReadScope(scope: TenantScope): void {
+		const identity = this.readIdentityForScope(requireWorkspaceScope(scope));
+		if (!identity && this.ctx.id.name === undefined) {
+			throw new Error("TenantStore read requires a named or bound object");
+		}
+	}
+
+	private readIdentityForScope(requested: WorkspaceTenantScope) {
+		const expectedName = this.ctx.id.name;
+		if (
+			expectedName !== undefined &&
+			expectedName !== tenantStoreName(requested)
+		) {
+			throw new Error("TenantStore scope does not match this object");
+		}
+		const identity = this.db.select().from(tenantStoreIdentity).get();
+		if (
+			identity &&
+			(identity.organizationId !== requested.organizationId ||
+				identity.workspaceId !== requested.workspaceId)
+		) {
+			throw new Error("TenantStore scope does not match this object");
+		}
+		return identity;
 	}
 }
 
