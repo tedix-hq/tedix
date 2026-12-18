@@ -1243,8 +1243,11 @@ it("reads runner receipts on Postgres by each Attempt's exact receipt key", asyn
 			runs: 1,
 			costUsd: 0.5,
 		});
-		expect(statements.length).toBeGreaterThan(0);
-		for (const { sql, params } of statements) {
+		// JIT compiling these reports took seconds per statement in production.
+		const [settings, ...reads] = statements;
+		expect(settings?.sql).toContain("set_config('jit', 'off', true)");
+		expect(reads.length).toBeGreaterThan(0);
+		for (const { sql, params } of reads) {
 			const plan = await pg.engine.query<{ "QUERY PLAN": string }>(
 				`EXPLAIN (COSTS OFF) ${sql}`,
 				params,

@@ -15,8 +15,11 @@ import {
 	type SQLWrapper,
 } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
-import { jsonRead, jsonType } from "../../core-store/dialect";
-import { withinStatementBudget } from "../../core-store/statement-budget";
+import { coreStore, jsonRead, jsonType } from "../../core-store/dialect";
+import {
+	withinStatementBudget,
+	withoutJit,
+} from "../../core-store/statement-budget";
 import type { DbQueryClient } from "../../query-client";
 import { projects as d1Projects } from "../../schema/projects";
 import { tediCallCosts as d1TediCallCosts } from "../../schema/tedis";
@@ -454,17 +457,28 @@ export async function readRunnerUsage(
 	};
 	const [groups, unpriced, subscriptionRuns, projectGroups] =
 		deadline === undefined
-			? await db.batch([
-					groupQuery,
-					unpricedQuery,
-					subscriptionQuery,
-					projectQuery,
-				])
+			? coreStore(db) === "postgres"
+				? await db
+						.batch([
+							withoutJit(db),
+							groupQuery,
+							unpricedQuery,
+							subscriptionQuery,
+							projectQuery,
+						])
+						.then(([, ...rows]) => rows)
+				: await db.batch([
+						groupQuery,
+						unpricedQuery,
+						subscriptionQuery,
+						projectQuery,
+					])
 			: ([
 					await withinStatementBudget(
 						db,
 						groupQuery,
 						remainingBudget(deadline),
+						{ noJit: true },
 					),
 					[] as Awaited<typeof unpricedQuery>,
 					// Plan allocation scans the whole month and its quota history.
@@ -475,6 +489,7 @@ export async function readRunnerUsage(
 								db,
 								subscriptionQuery,
 								remainingBudget(deadline),
+								{ noJit: true },
 							),
 					[],
 				] as const);
