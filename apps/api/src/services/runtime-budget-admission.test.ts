@@ -192,6 +192,30 @@ describe("runtime entitlement inference admission", () => {
 		expect(mocks.wallet).not.toHaveBeenCalled();
 	});
 
+	it("preflights organization-paid inference without Tedix pricing or credits", async () => {
+		mocks.tedixCreditsOff.mockResolvedValue(true);
+		const result = await authorizeRuntimeBudget({
+			db: {} as never,
+			env: managedEnv,
+			request: {
+				...request("managed"),
+				provider: "gateway",
+				model: "team/chat",
+			},
+			preflightOnly: true,
+			tenantPaid: true,
+			nowMs,
+		});
+		expect(result).toMatchObject({
+			allowed: true,
+			reservationId: null,
+			estimatedCredits: 0,
+		});
+		expect(mocks.getCreditPoolSnapshot).not.toHaveBeenCalled();
+		expect(mocks.estimateAiCredits).not.toHaveBeenCalled();
+		expect(mocks.wallet).not.toHaveBeenCalled();
+	});
+
 	it.each([["a member started the turn", "user-1", "user-1"]] as const)(
 		"holds plan-priced credits for the tedi and member when %s",
 		async (_label, userId, expected) => {

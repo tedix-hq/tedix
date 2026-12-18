@@ -1,7 +1,10 @@
 import { validatePersonalRunSources } from "./personal-resource-delegation-authority";
 import type { BaseContext } from "../rpc/orpc";
 import { ExecutionCapabilitySchema } from "@tedix/api-contract/schemas/execution-evidence";
-import { parseModelRef } from "@tedix/api-contract/schemas/model-catalog";
+import {
+	offeredInChat,
+	parseModelRef,
+} from "@tedix/api-contract/schemas/model-catalog";
 import { type OsGadgetContextEnvelope } from "@tedix/api-contract/schemas/os-workspace-resources";
 import {
 	type OsDerivedResourceAccess,
@@ -15,10 +18,18 @@ import {
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { SkillRunStatus } from "@tedix/api-contract/schemas/skill-run-schemas";
 import { parseCapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
+import {
+	effectiveProviders,
+	gatewayForModelRef,
+	orderedProviders,
+	organizationModelCatalog,
+	tedixCreditsOff,
+} from "@tedix/api-contract/utils/runner-providers";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import type { DbClient } from "@tedix/db/client";
 import { getSkillEntryBySlug } from "@tedix/db/queries/cognitive/skill-crud";
 import { getRuntimeProfileById } from "@tedix/db/queries/control-plane/definitions";
+import { getPublishedModelCatalog } from "@tedix/db/queries/model-catalog";
 import {
 	claimApprovedOsGadgetExecution,
 	failClaimedOsGadgetExecution,
@@ -30,6 +41,7 @@ import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
 import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
+import { getOrganizationRunnerPolicy } from "@tedix/db/queries/runner-policy";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
 
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
@@ -177,6 +189,54 @@ async function dispatchGadgetSkillRun(
 	});
 }
 
+async function resolveGadgetFallbackModel(db: DbClient, orgId: string) {
+	const [published, policy] = await Promise.all([
+		getPublishedModelCatalog(db),
+		getOrganizationRunnerPolicy(db, orgId),
+	]);
+	const providers = effectiveProviders(policy);
+	const sources = orderedProviders(providers, policy?.sourceOrder);
+	const catalog = organizationModelCatalog(
+		published,
+		Object.fromEntries(sources),
+		policy,
+	);
+	const pinnedRef = policy?.backgroundModelRef;
+	const entries = catalog.entries.filter(
+		(entry) =>
+			offeredInChat(entry) &&
+			entry.governance.routingMode === "fixed" &&
+			(!pinnedRef || entry.ref === pinnedRef),
+	);
+
+	for (const [id, source] of sources) {
+		if (!source.enabled) continue;
+		const tedix = source.kind === "tedix_included";
+		if (tedix && tedixCreditsOff(policy)) continue;
+		const candidates = entries.filter((entry) => {
+			if (source.kind === "gateway") {
+				return gatewayForModelRef(providers, entry.ref)?.id === id;
+			}
+			return (
+				(tedix || source.kind === "api_key") &&
+				source.chatProviders?.includes(entry.provider)
+			);
+		});
+		const entry =
+			candidates.find(
+				(candidate) => candidate.ref === catalog.defaults?.kernelRouteModelRef,
+			) ?? candidates[0];
+		if (entry) {
+			return {
+				provider: entry.provider,
+				modelId: entry.modelId,
+				tenantPaid: !tedix,
+			};
+		}
+	}
+	return null;
+}
+
 export async function authorizeGadgetInference(
 	context: GadgetApprovalSettlementContext,
 	params: {
@@ -198,8 +258,14 @@ export async function authorizeGadgetInference(
 		typeof modelPolicy?.chatModelRef === "string"
 			? parseModelRef(modelPolicy.chatModelRef)
 			: null;
+	const fallback = ref
+		? null
+		: await resolveGadgetFallbackModel(context.db, params.orgId);
+	const model = ref ?? fallback;
+	if (!model) return { allowed: false, code: "model_route_unavailable" };
 	const decision = await authorizeRuntimeBudget({
 		preflightOnly: true,
+		tenantPaid: fallback?.tenantPaid,
 		db: context.db,
 		env: context.env,
 		request: {
@@ -207,8 +273,8 @@ export async function authorizeGadgetInference(
 			tediId: params.tediId,
 			settlementMode: resolveBillingSettlementMode(context.env),
 			source: "gadget",
-			provider: ref?.provider ?? "azure-openai",
-			model: ref?.modelId ?? context.env.AZURE_CHAT_DEPLOYMENT,
+			provider: model.provider,
+			model: model.modelId,
 			estimatedInputTokens: 1,
 			estimatedOutputTokens: 4_096,
 			runId: params.executionId,

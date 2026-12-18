@@ -255,6 +255,16 @@ async function decideRuntimeBudget(input: {
 	}
 
 	if (input.preflightOnly) {
+		if (input.tenantPaid) {
+			done("allowed_preflight");
+			return {
+				allowed: true,
+				settlementMode: mode,
+				reservationId: null,
+				expiresAt: null,
+				estimatedCredits: 0,
+			};
+		}
 		// Dispatch readiness only: the paid call still reserves its own credits.
 		const now = new Date(nowMs).toISOString();
 		const snapshot = await getCreditPoolSnapshot(input.db, {

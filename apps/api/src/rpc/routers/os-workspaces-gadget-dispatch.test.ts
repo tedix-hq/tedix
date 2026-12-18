@@ -6,6 +6,11 @@
  */
 
 import { createRouterClient } from "@orpc/server";
+import {
+	modelCatalogConfig,
+	modelCatalogEntry,
+} from "@tedix/api-contract/test/model-catalog";
+import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import { createDbClient } from "@tedix/db/client";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
@@ -20,6 +25,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 // The same digest the export path records, so a lineage assertion compares
 // against the real producer rather than a hand-copied constant.
 import {
+	authorizeGadgetInference,
 	failOsGadgetApprovalDispatch,
 	settleOsGadgetApproval,
 } from "../../services/os-gadget-approval-settlement";
@@ -34,7 +40,9 @@ const mocks = vi.hoisted(() => ({
 	authorizeRuntimeBudget: vi.fn(),
 	createApprovalRequest: vi.fn(),
 	getApprovalRequestById: vi.fn(),
+	getOrganizationRunnerPolicy: vi.fn(),
 	getPolicyPackBySlugForOrganization: vi.fn(),
+	getPublishedModelCatalog: vi.fn(),
 	getRuntimeProfileById: vi.fn(),
 	getSkillEntryBySlug: vi.fn(),
 	resolveConnectionAvailability: vi.fn(),
@@ -69,6 +77,14 @@ vi.mock("../../services/connection-availability", () => ({
 }));
 vi.mock("../../services/runtime-budget-admission", () => ({
 	authorizeRuntimeBudget: mocks.authorizeRuntimeBudget,
+}));
+vi.mock("@tedix/db/queries/model-catalog", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/model-catalog")>()),
+	getPublishedModelCatalog: mocks.getPublishedModelCatalog,
+}));
+vi.mock("@tedix/db/queries/runner-policy", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/runner-policy")>()),
+	getOrganizationRunnerPolicy: mocks.getOrganizationRunnerPolicy,
 }));
 vi.mock("@tedix/db/queries/cognitive/skill-crud", async (importOriginal) => ({
 	...(await importOriginal<
@@ -229,6 +245,9 @@ describe("governed gadget dispatch", () => {
 		mocks.getRuntimeProfileById.mockResolvedValue({
 			config: { modelPolicy: { chatModelRef: "azure-openai/gpt-5.6-terra" } },
 		});
+		mocks.getPublishedModelCatalog.mockResolvedValue(
+			modelCatalogConfig([modelCatalogEntry("azure-openai/platform-chat")]),
+		);
 		mocks.resolveWorkItemExecutionPreflight.mockResolvedValue(readyPreflight());
 		mocks.authorizeRuntimeBudget.mockResolvedValue({
 			allowed: true,
@@ -250,6 +269,72 @@ describe("governed gadget dispatch", () => {
 		);
 		mocks.getApprovalRequestById.mockResolvedValue(undefined);
 	});
+
+	it.each([
+		[null, "gateway", "team/vendor/chat"],
+		["profile-without-pin", "openai", "team-chat"],
+	])(
+		"uses the organization route with runtime profile %s",
+		async (runtimeProfileId, provider, model) => {
+			const { env } = governedEnv();
+			const platformRef = "azure-openai/platform-chat";
+			const providers = platformRunnerPolicy.providers;
+			if (runtimeProfileId) {
+				mocks.getRuntimeProfileById.mockResolvedValueOnce({ config: {} });
+			}
+			mocks.getPublishedModelCatalog.mockResolvedValueOnce(
+				modelCatalogConfig([modelCatalogEntry(platformRef)], {
+					defaults: { kernelRouteModelRef: platformRef },
+				}),
+			);
+			mocks.getOrganizationRunnerPolicy.mockResolvedValueOnce({
+				providers: {
+					...providers,
+					"gateway/team": {
+						enabled: true,
+						kind: "gateway",
+						name: "Team gateway",
+						gateway: {
+							baseUrl: "https://gateway.example.test/v1",
+							secretRef: "TEST_GATEWAY_KEY",
+						},
+						models: { "vendor/chat": {} },
+					},
+					"key/openai": {
+						enabled: true,
+						kind: "api_key",
+						name: "Team OpenAI",
+						apiKey: { vendor: "openai", secretRef: "TEST_OPENAI_KEY" },
+						chatProviders: ["openai"],
+						models: { "team-chat": {} },
+					},
+				},
+				sourceOrder: ["gateway/team", "key/openai"],
+				backgroundModelRef: runtimeProfileId ? "openai/team-chat" : undefined,
+			});
+			const context = userContext({ env, organizationId: "org-1" });
+
+			await expect(
+				authorizeGadgetInference(context, {
+					orgId: "org-1",
+					tediId: TEDI_ID,
+					runtimeProfileId,
+					executionId: "execution-1",
+				}),
+			).resolves.toMatchObject({ allowed: true });
+			expect(mocks.getOrganizationRunnerPolicy).toHaveBeenCalledWith(
+				context.db,
+				"org-1",
+			);
+			expect(mocks.authorizeRuntimeBudget).toHaveBeenCalledWith(
+				expect.objectContaining({
+					preflightOnly: true,
+					tenantPaid: true,
+					request: expect.objectContaining({ provider, model }),
+				}),
+			);
+		},
+	);
 
 	it("dispatches the manifest's skill through skill-runtime with the template call shape", async () => {
 		const { env, dispatches } = governedEnv();
@@ -1246,6 +1331,17 @@ describe("governed gadget dispatch", () => {
 					? "approval_rejected"
 					: "billing_denied: monthly_allowance_exhausted",
 			);
+			if (scenario === "budget_expired") {
+				expect(mocks.authorizeRuntimeBudget).toHaveBeenCalledWith(
+					expect.objectContaining({
+						tenantPaid: false,
+						request: expect.objectContaining({
+							provider: "azure-openai",
+							model: "platform-chat",
+						}),
+					}),
+				);
+			}
 			expect(dispatches).toHaveLength(0);
 		}
 	});
