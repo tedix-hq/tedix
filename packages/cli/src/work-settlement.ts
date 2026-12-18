@@ -419,17 +419,16 @@ export async function workTrailers(
 			].join("\n"),
 		);
 	}
+	const agentSession = session && !session.derived ? session.session : null;
 	const trailers = [
 		`Work-Item: ${resolvedId}`,
-		...(session && !session.derived
-			? [`Agent-Session: ${session.session}`]
-			: []),
+		...(agentSession ? [`Agent-Session: ${agentSession}`] : []),
 	];
 	if (ctx.json) {
 		console.log(
 			JSON.stringify({
 				workItemId: resolvedId,
-				agentSession: session?.session,
+				agentSession,
 				trailers,
 			}),
 		);
