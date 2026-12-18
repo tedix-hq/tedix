@@ -57,8 +57,22 @@ function write(path: string, text: string) {
 	writeFileSync(path, text);
 }
 
+const RUNTIME_TIMEOUT_MS = 120_000;
+
 function runtime(bin: string, args: string[]) {
-	return spawnSync(bin, args, { encoding: "utf8" });
+	const result = spawnSync(bin, args, {
+		encoding: "utf8",
+		timeout: RUNTIME_TIMEOUT_MS,
+		killSignal: "SIGKILL",
+	});
+	const command = [bin, ...args].join(" ");
+	if ((result.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT")
+		throw new Error(
+			`${command} timed out after ${RUNTIME_TIMEOUT_MS / 1000} s`,
+		);
+	if (result.error)
+		throw new Error(`${command} failed to start: ${result.error.message}`);
+	return result;
 }
 
 async function run() {
