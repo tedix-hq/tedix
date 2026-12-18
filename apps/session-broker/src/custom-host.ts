@@ -5,6 +5,13 @@ import {
 } from "@tedix/api-client/internal";
 import type { SessionBrokerIntent } from "@tedix/auth/session-broker";
 
+export class CustomHostMismatchError extends Error {
+	constructor() {
+		super("Custom OS host claim no longer matches");
+		this.name = "CustomHostMismatchError";
+	}
+}
+
 export async function assertFreshCustomHost(
 	api: FetcherLike,
 	intent: Pick<SessionBrokerIntent, "customHost" | "targetOrigin">,
@@ -32,5 +39,5 @@ export async function assertFreshCustomHost(
 		claim.organizationId !== intent.customHost.organizationId ||
 		claim.descopeTenantId !== intent.customHost.tenantId
 	)
-		throw new Error("Custom OS host claim no longer matches");
+		throw new CustomHostMismatchError();
 }

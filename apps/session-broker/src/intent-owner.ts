@@ -1,4 +1,4 @@
-import { assertFreshCustomHost } from "./custom-host";
+import { assertFreshCustomHost, CustomHostMismatchError } from "./custom-host";
 import { DurableObject } from "cloudflare:workers";
 import {
 	assertExchangeSessionBrokerCodeInput,
@@ -188,13 +188,20 @@ export class SessionIntentOwner extends DurableObject<Cloudflare.Env> {
 		now = Math.floor(Date.now() / 1000),
 	): Promise<SessionBrokerExchangeResult | null> {
 		assertExchangeSessionBrokerCodeInput(input, surface, this.osOrigin);
-		const pending = this.readRow();
-		if (!pending || pending.status !== "granted") return null;
+		const grant = this.readRow();
+		if (
+			!grant ||
+			grant.status !== "granted" ||
+			grant.codeHash !== codeHash ||
+			(grant.codeExpiresAt ?? 0) <= now
+		) {
+			return null;
+		}
 		try {
-			const boundIntent = parseIntent(pending, this.osOrigin, now);
+			const boundIntent = parseIntent(grant, this.osOrigin, now);
 			await assertFreshCustomHost(this.env.API_SERVICE, boundIntent);
-		} catch {
-			await this.fail();
+		} catch (error) {
+			if (error instanceof CustomHostMismatchError) await this.fail();
 			return null;
 		}
 		const result: SessionBrokerExchangeResult | null =

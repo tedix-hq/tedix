@@ -21,9 +21,7 @@ function api(claim: Record<string, unknown>) {
 			expect(await request.json()).toEqual({
 				json: { hostname: "share.example.com" },
 			});
-			return claim.unavailable
-				? new Response("Unavailable", { status: 503 })
-				: Response.json({ json: claim });
+			return Response.json({ json: claim });
 		}),
 	};
 }
@@ -75,19 +73,34 @@ describe("custom-host broker authorization", () => {
 	);
 
 	it.each([
-		active,
-		{ unavailable: true },
-		{ provisioned: false, organizationId: null, descopeTenantId: null },
-		{ ...active, organizationId: "org-other" },
-		{ ...active, descopeTenantId: "T-other" },
+		{ scenario: "matching claim", claim: active },
+		{ scenario: "timeout", claim: active, failure: "timeout" },
+		{ scenario: "service unavailable", claim: active, failure: "unavailable" },
+		{
+			scenario: "unprovisioned host",
+			claim: {
+				provisioned: false,
+				organizationId: null,
+				descopeTenantId: null,
+			},
+		},
+		{
+			scenario: "wrong organization",
+			claim: { ...active, organizationId: "org-other" },
+		},
+		{
+			scenario: "wrong tenant",
+			claim: { ...active, descopeTenantId: "T-other" },
+		},
 	])(
-		"rechecks the stored claim at exchange and consumes only a matching grant: %j",
-		async (claim) => {
+		"rechecks the stored claim at exchange: $scenario",
+		async ({ claim, failure }) => {
 			const { created } = await create();
 			const stub = env.SESSION_INTENTS.getByName(created.intentId);
+			const codeExpiresAt = Math.floor(Date.now() / 1000) + 30;
 			await stub.storeSessionGrant({
 				codeHash,
-				codeExpiresAt: Math.floor(Date.now() / 1000) + 30,
+				codeExpiresAt,
 				sessionExpiresAt: Math.floor(Date.now() / 1000) + 600,
 				sessionJwt: "secret-session",
 				subject: "user-acme",
@@ -106,7 +119,13 @@ describe("custom-host broker authorization", () => {
 						intentId: created.intentId,
 						code: "c".repeat(43),
 					};
-					if (claim === active) {
+					if (claim === active && !failure) {
+						expect(await instance.exchange(input, "os", stateHash)).toBeNull();
+						expect(
+							await instance.exchange(input, "os", codeHash, codeExpiresAt),
+						).toBeNull();
+						expect(service.fetch).not.toHaveBeenCalled();
+
 						for (const binding of [
 							{ ...customHost, organizationId: "org-other" },
 							{ ...customHost, tenantId: "T-other" },
@@ -121,16 +140,30 @@ describe("custom-host broker authorization", () => {
 						}
 						service.fetch.mockClear();
 					}
-					const result = await instance.exchange(input, "os", codeHash);
+					if (failure === "timeout") {
+						service.fetch.mockRejectedValueOnce(new Error("RPC timed out"));
+					} else if (failure === "unavailable") {
+						service.fetch.mockResolvedValueOnce(
+							new Response("Unavailable", { status: 503 }),
+						);
+					}
+					const session = expect.objectContaining({
+						kind: "session",
+						tenantId: customHost.tenantId,
+						sessionJwt: "secret-session",
+					});
+					expect(await instance.exchange(input, "os", codeHash)).toEqual(
+						claim === active && !failure ? session : null,
+					);
 					expect(service.fetch).toHaveBeenCalledTimes(1);
-					if (claim === active) {
-						expect(result).toMatchObject({
-							kind: "session",
-							tenantId: customHost.tenantId,
-							sessionJwt: "secret-session",
-						});
-					} else expect(result).toBeNull();
-					expect(await instance.exchange(input, "os", codeHash)).toBeNull();
+
+					// A healthy lookup can redeem a grant only if the first check
+					// failed temporarily. A mismatch must remain terminal.
+					service.fetch.mockImplementation(api(active).fetch);
+					expect(await instance.exchange(input, "os", codeHash)).toEqual(
+						failure ? session : null,
+					);
+					expect(service.fetch).toHaveBeenCalledTimes(failure ? 2 : 1);
 				} finally {
 					instance["env"].API_SERVICE = original;
 				}
