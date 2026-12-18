@@ -1,8 +1,9 @@
 import {
 	WorkspaceFileActionSchema,
 	type WorkspaceFileAction,
-	type WorkspaceFileActionResult,
+	type WorkspaceFileUndo,
 } from "@tedix/api-contract/schemas/workspace-file-action";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { UndoPlan } from "@tedix/agent-governance/types";
 
 const fileBindings = {
@@ -43,7 +44,7 @@ export function parseWorkspaceFileAction(
 	input: unknown,
 ): WorkspaceFileAction {
 	const { kind, id } = fileBindings[binding];
-	const fields = (input ?? {}) as Record<string, unknown>;
+	const fields = isRecord(input) ? input : {};
 	if (method === "setWorkspaceIcon")
 		return WorkspaceFileActionSchema.parse({
 			kind: "workspace",
@@ -65,7 +66,8 @@ export const fileActionWrite = {
 	riskTier: "bounded_write",
 	blastRadius: "single_resource",
 	undo: (_args: unknown[], value: unknown): UndoPlan | undefined => {
-		const undo = (value as WorkspaceFileActionResult).undo;
+		if (!isRecord(value)) return undefined;
+		const undo = value.undo as WorkspaceFileUndo | undefined;
 		if (undo)
 			return {
 				kind: "compensating_call",
