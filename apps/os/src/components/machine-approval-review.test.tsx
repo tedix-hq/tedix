@@ -45,6 +45,16 @@ describe("machine approval review", () => {
 			"abcdefghijklmnopqrstuvwxyz",
 		);
 	});
+	it("shows Unknown for missing Home machine and tool details", () => {
+		const markup = renderToStaticMarkup(
+			<MachineApprovalReview
+				payload={{ kind: "home_machine_write", call: { input: {} } }}
+			/>,
+		);
+		expect(markup).toContain("Machine: Unknown");
+		expect(markup).toContain("Tool: Unknown");
+		expect(markup).toContain("Operation: Unknown");
+	});
 	it("never combines distinct machine requests into one bulk approval", () => {
 		const item = {
 			key: "a",

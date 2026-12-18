@@ -36,10 +36,12 @@ export function machineApprovalData(payload: unknown) {
 		payload.kind === "home_machine_write" &&
 		isRecord(payload.call)
 	) {
+		const { machine, tool } = payload.call;
+		const toolName = typeof tool === "string" ? tool : "Unknown";
 		return {
-			principal: String(payload.call.machine),
-			tool: String(payload.call.tool),
-			operation: String(payload.call.tool).replaceAll("_", " "),
+			principal: typeof machine === "string" ? machine : "Unknown",
+			tool: toolName,
+			operation: toolName.replaceAll("_", " "),
 			risk: "machine write",
 			args: redactMachineApproval(payload.call.input),
 		};
