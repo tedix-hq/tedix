@@ -40,7 +40,7 @@ import type { RuntimeRequestHost } from "./runtime-request-host";
 import { type RuntimeToolAuthorityHost } from "./runtime-tool-authority";
 import type { RuntimeTraceHost } from "./runtime-trace-host";
 import { type RuntimeWorkflowHost } from "./runtime-workflow-host";
-import { type RuntimeWorkstationHost } from "./runtime-workstation";
+import type { RuntimeWorkstationHost } from "./runtime-workstation-host";
 import { ActionReceiptJournal } from "./action-receipts";
 import { FacetDispatchJournal } from "./facet-dispatch-journal";
 import { InertRuntimeDO, requiresInertReceiver } from "./inert-runtime-do";

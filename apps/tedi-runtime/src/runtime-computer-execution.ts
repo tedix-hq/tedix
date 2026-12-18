@@ -25,7 +25,7 @@ import {
 	logTediRuntimeFailure,
 	logTediRuntimeState,
 } from "./runtime-failure-log";
-import type { RuntimeWorkstationHost } from "./runtime-workstation";
+import type { RuntimeWorkstationHost } from "./runtime-workstation-host";
 import { operateComputerFiles, startWorkstationDevServer } from "./workstation";
 import {
 	withWorkstationTurnContext,

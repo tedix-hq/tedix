@@ -1,6 +1,6 @@
 import { type RuntimeRepositoryHost } from "./runtime-repository";
 import { type RuntimeToolAuthorityHost } from "./runtime-tool-authority";
-import { type RuntimeWorkstationHost } from "./runtime-workstation";
+import type { RuntimeWorkstationHost } from "./runtime-workstation-host";
 import type { AgentTediDO } from "./do";
 
 // Each adapter exposes only the operations in its host contract. Indexed access

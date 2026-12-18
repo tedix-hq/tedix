@@ -8,6 +8,7 @@ import { runtimeBrowserAuthority } from "./runtime-browser-authority";
 import { runtimeToolAuthority } from "./runtime-tool-authority";
 import { runtimeComputerExecution } from "./runtime-computer-execution";
 import { runtimeWorkstation } from "./runtime-workstation";
+import { runtimeWorkstationLease } from "./runtime-workstation-lease";
 import type { FiberInspection } from "agents";
 import { type ToolSet } from "ai";
 import type { HttpPlatformClient } from "./brain/platform-client";
@@ -48,10 +49,10 @@ export abstract class AgentTediDOToolMethods extends AgentTediDOCognitionMethods
 	protected async reconcileWorkstationUntilSettled(
 		input: WorkstationStatusInput | WorkstationProvisioningCheckpoint,
 		options: Parameters<
-			typeof runtimeWorkstation.reconcileWorkstationUntilSettled
+			typeof runtimeWorkstationLease.reconcileWorkstationUntilSettled
 		>[1],
 	) {
-		return runtimeWorkstation.reconcileWorkstationUntilSettled.call(
+		return runtimeWorkstationLease.reconcileWorkstationUntilSettled.call(
 			this.workstationHost(),
 			input,
 			options,
@@ -63,7 +64,7 @@ export abstract class AgentTediDOToolMethods extends AgentTediDOCognitionMethods
 		turnContext?: WorkstationTurnContext | null,
 		confirmed?: (receipt: unknown) => Promise<void>,
 	): Promise<unknown> {
-		return runtimeWorkstation.requestWorkstationTool.call(
+		return runtimeWorkstationLease.requestWorkstationTool.call(
 			this.workstationHost(),
 			input,
 			turnContext,
@@ -76,7 +77,7 @@ export abstract class AgentTediDOToolMethods extends AgentTediDOCognitionMethods
 		previous: FiberInspection | null,
 		refreshKey?: string,
 	) {
-		return runtimeWorkstation.startWorkstationProvisioningFiber.call(
+		return runtimeWorkstationLease.startWorkstationProvisioningFiber.call(
 			this.workstationHost(),
 			input,
 			previous,
@@ -87,7 +88,7 @@ export abstract class AgentTediDOToolMethods extends AgentTediDOCognitionMethods
 	protected async readLatestWorkstationProvisioningFiber(
 		leaseId: string,
 	): Promise<FiberInspection | null> {
-		return runtimeWorkstation.readLatestWorkstationProvisioningFiber.call(
+		return runtimeWorkstationLease.readLatestWorkstationProvisioningFiber.call(
 			this.workstationHost(),
 			leaseId,
 		);
@@ -99,7 +100,7 @@ export abstract class AgentTediDOToolMethods extends AgentTediDOCognitionMethods
 		timeoutMs?: number,
 		refreshId?: string,
 	): Promise<unknown> {
-		return runtimeWorkstation.readWorkstationStatusTool.call(
+		return runtimeWorkstationLease.readWorkstationStatusTool.call(
 			this.workstationHost(),
 			input,
 			turnContext,
@@ -112,7 +113,7 @@ export abstract class AgentTediDOToolMethods extends AgentTediDOCognitionMethods
 		input: WorkstationReleaseInput,
 		turnContext?: WorkstationTurnContext | null,
 	): Promise<unknown> {
-		return runtimeWorkstation.releaseWorkstationTool.call(
+		return runtimeWorkstationLease.releaseWorkstationTool.call(
 			this.workstationHost(),
 			input,
 			turnContext,

@@ -25,7 +25,7 @@ import {
 } from "./runtime-tool-authority";
 import type { RuntimeTraceHost } from "./runtime-trace-host";
 import { type RuntimeWorkflowHost } from "./runtime-workflow-host";
-import { type RuntimeWorkstationHost } from "./runtime-workstation";
+import type { RuntimeWorkstationHost } from "./runtime-workstation-host";
 import { Agent } from "agents";
 import { PiTelegram } from "./pi-telegram";
 import { type CompiledDirective } from "@tedix/context-core/compiler";
