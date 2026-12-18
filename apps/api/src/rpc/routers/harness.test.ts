@@ -323,6 +323,7 @@ describe("harness RPC ownership effects", () => {
 					id: "run-1",
 					harnessVersionId: "hv-peer",
 					tediId: "tedi-target",
+					orgId: "org-target",
 					lane: "validation",
 					taskSetId: "tasks-1",
 					total: 1,
@@ -335,6 +336,7 @@ describe("harness RPC ownership effects", () => {
 				recordTraceBundle: {
 					id: "bundle-1",
 					tediId: "tedi-target",
+					orgId: "org-target",
 					runId: "run-1",
 					harnessVersionId: "hv-peer",
 					createdAt: "2026-09-22T00:00:00.000Z",
@@ -432,6 +434,7 @@ describe("harness RPC ownership effects", () => {
 			id: "run-retry",
 			harnessVersionId: "hv-target",
 			tediId: "tedi-target",
+			orgId: "org-target",
 			lane: "validation",
 			taskSetId: "tasks-1",
 			total: 1,
@@ -467,6 +470,7 @@ describe("harness RPC ownership effects", () => {
 		await client.recordTraceBundle({
 			id: "shared-bundle",
 			tediId: "tedi-peer",
+			orgId: "org-target",
 			runId: "peer-run",
 			harnessVersionId: "hv-peer",
 			artifactIds: ["peer-artifact"],
@@ -476,6 +480,7 @@ describe("harness RPC ownership effects", () => {
 			client.recordTraceBundle({
 				id: "shared-bundle",
 				tediId: "tedi-target",
+				orgId: "org-target",
 				runId: "target-run",
 				harnessVersionId: "hv-target",
 				artifactIds: ["target-artifact"],
@@ -541,6 +546,7 @@ describe("harness RPC ownership effects", () => {
 		const fixture = {
 			id: scope.bundleId,
 			tediId: scope.tediId,
+			orgId: "org-target",
 			runId: "fixture-run",
 			harnessVersionId: "hv-target",
 			createdAt: "2026-09-22T00:00:00.000Z",
@@ -697,6 +703,7 @@ describe("harness RPC ownership effects", () => {
 		const bundle = (id: string) => ({
 			id,
 			tediId: "tedi-target",
+			orgId: "org-target",
 			runId: `run-${id}`,
 			harnessVersionId: "hv-target",
 			createdAt: "2026-09-22T00:00:00.000Z",
@@ -1078,6 +1085,7 @@ describe("harness RPC ownership effects", () => {
 		const fixture = {
 			id: scope.resultId,
 			tediId: scope.tediId,
+			orgId: "org-target",
 			harnessVersionId: "hv-target",
 			score: 0.94,
 			gates: { grounding: true, safety: true, tool_hygiene: false },

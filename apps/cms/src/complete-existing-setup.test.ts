@@ -2,14 +2,6 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRequire } from "node:module";
-// @ts-expect-error Pinned native repository chunks have no declarations.
-import { t as OptionsRepository } from "../templates/tedix/node_modules/emdash/dist/options-CMocxAku.mjs";
-// @ts-expect-error Pinned native completion chunk has no declarations.
-import { r as finalizeSetup } from "../templates/tedix/node_modules/emdash/dist/setup-complete-SPz-CP1I.mjs";
-// @ts-expect-error Pinned native repository chunks have no declarations.
-import { t as ContentRepository } from "../templates/tedix/node_modules/emdash/dist/content-BqMEkkI-.mjs";
-// @ts-expect-error Pinned native repository chunks have no declarations.
-import { n as SchemaRegistry } from "../templates/tedix/node_modules/emdash/dist/registry-CLOO6KrT.mjs";
 import { createDialect } from "emdash/db/sqlite";
 import { runMigrations } from "emdash/db";
 import {
@@ -20,6 +12,17 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
+import { importEmDashInternal } from "./emdash-internals";
+
+const [OptionsRepository, finalizeSetup, ContentRepository, SchemaRegistry] =
+	await Promise.all(
+		[
+			"OptionsRepository",
+			"finalizeSetup",
+			"ContentRepository",
+			"SchemaRegistry",
+		].map(importEmDashInternal),
+	);
 // Resolve the route's public package entry, regardless of nested/hoisted installs.
 const route = new URL(
 	"../templates/tedix/src/pages/_emdash/api/tedix/complete-existing-setup.ts",

@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { settingsUpdateBody } from "emdash/api/schemas";
 import { describe, expect, it } from "vite-plus/test";
 import { CMS_PROXY_SITE_SCHEMAS } from "./agent/cms-proxy-site-schemas";
@@ -97,13 +97,10 @@ describe("Native sitemap canonical overrides", () => {
 	});
 });
 
-// The bundler hashes this chunk's name, so locate it per EmDash release.
-const emdashDist = new URL("../node_modules/emdash/dist/", import.meta.url);
-const hreflangChunk = readdirSync(emdashDist).find((name) =>
-	/^hreflang-[\w-]+\.mjs$/.test(name),
+const hreflangSource = readFileSync(
+	new URL("../node_modules/emdash/dist/seo/hreflang.mjs", import.meta.url),
+	"utf8",
 );
-if (!hreflangChunk) throw new Error("EmDash hreflang chunk not found");
-const hreflangSource = readFileSync(new URL(hreflangChunk, emdashDist), "utf8");
 const loadHreflang = new Function(
 	"ContentRepository",
 	"getCollectionInfoWithDb",

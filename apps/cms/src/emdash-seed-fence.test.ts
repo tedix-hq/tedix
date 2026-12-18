@@ -38,8 +38,9 @@ vi.mock("virtual:emdash/seed", () => ({
 
 // The runtime is internal to Emdash; exercise the exact bundled file every
 // starter ships instead of its unbundled source dependencies.
-// @ts-expect-error Emdash does not publish declarations for its internal chunk.
-import { n as TedixEmDashRuntime } from "../templates/tedix/node_modules/emdash/dist/emdash-runtime-D3BkY6sR.mjs";
+import { importEmDashInternal } from "./emdash-internals";
+
+const TedixEmDashRuntime = await importEmDashInternal("EmDashRuntime");
 
 describe.each([["tedix", TedixEmDashRuntime]])(
 	"Emdash %s auto-seed during site transfer",

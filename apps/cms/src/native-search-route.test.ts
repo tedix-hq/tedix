@@ -18,7 +18,8 @@ vi.mock("emdash", () => ({
 vi.mock("astro:middleware", () => ({
 	defineMiddleware: (handler: unknown) => handler,
 }));
-vi.mock("virtual:emdash/build", () => ({ buildTime: null }));
+vi.mock("virtual:emdash/build", () => ({ devServer: false }));
+vi.mock("virtual:emdash/build-time", () => ({ buildTime: null }));
 vi.mock("virtual:emdash/config", () => ({
 	default: { database: {}, migrations: { runtime: "manual", dev: "manual" } },
 }));

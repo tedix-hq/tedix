@@ -25,8 +25,9 @@ vi.mock("virtual:emdash/seed", () => ({
 }));
 
 // Exercise the compiled runtime shipped in both tenant starters.
-// @ts-expect-error Emdash does not publish declarations for its internal chunk.
-import { n as TedixEmDashRuntime } from "../templates/tedix/node_modules/emdash/dist/emdash-runtime-D3BkY6sR.mjs";
+import { importEmDashInternal } from "./emdash-internals";
+
+const TedixEmDashRuntime = await importEmDashInternal("EmDashRuntime");
 describe("Emdash draft visibility", () => {
 	const EmDashRuntime = TedixEmDashRuntime;
 	type Runtime = InstanceType<typeof TedixEmDashRuntime>;

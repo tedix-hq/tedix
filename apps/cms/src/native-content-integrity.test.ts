@@ -11,10 +11,7 @@ import {
 	vi,
 } from "vite-plus/test";
 import { PUT as setMenuItems } from "../templates/tedix/node_modules/emdash/dist/astro/routes/api/menus/_name_/items.mjs";
-// @ts-expect-error The installed runtime chunk has no declarations.
-import { n as EmDashRuntime } from "../templates/tedix/node_modules/emdash/dist/emdash-runtime-D3BkY6sR.mjs";
-// @ts-expect-error The installed menu chunk has no declarations.
-import { d as menus } from "../templates/tedix/node_modules/emdash/dist/menus-Cdp7f4UT.mjs";
+import { importEmDashInternal } from "./emdash-internals";
 vi.mock("virtual:emdash/build", () => ({ devServer: false }));
 vi.mock("virtual:emdash/config", () => ({ default: {} }));
 vi.mock("virtual:emdash/seed", () => ({
@@ -72,6 +69,9 @@ vi.mock("virtual:emdash/seed", () => ({
 	},
 	userSeed: null,
 }));
+
+const EmDashRuntime = await importEmDashInternal("EmDashRuntime");
+const menus = await importEmDashInternal("menus_exports");
 let runtime: InstanceType<typeof EmDashRuntime>;
 let directory: string;
 let counter = 0;

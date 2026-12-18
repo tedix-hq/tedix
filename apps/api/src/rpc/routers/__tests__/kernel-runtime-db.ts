@@ -332,6 +332,7 @@ export function createKernelRuntimeDb(opts?: {
 				slug: `policy-pack-${index + 1}`,
 				organizationId: ORG_ID,
 				status: "active",
+				publishedAt: "2026-01-01T00:00:00.000Z",
 				...row,
 			})),
 		),
@@ -468,6 +469,11 @@ export function createContext(
 		db: db as BaseContext["db"],
 		env: {
 			ENVIRONMENT: "test",
+			// deleteConversation clears staged trace bundles from R2.
+			TEDI_R2_BUCKET: {
+				list: vi.fn(async () => ({ objects: [], truncated: false })),
+				delete: vi.fn(async () => {}),
+			},
 			...overrides?.env,
 		} as CloudflareEnv,
 		...(overrides?.userSub
