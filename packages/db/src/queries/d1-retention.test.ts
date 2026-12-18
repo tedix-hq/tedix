@@ -55,6 +55,7 @@ import {
 	buildD1LogsCopyStatements,
 	copyD1RetentionRowsToLogs,
 	D1_LOGS_COPY_STATEMENT_BYTES,
+	expandD1RetentionAuditRefs,
 	verifyD1LogsCopy,
 } from "./d1-retention-copy";
 
@@ -232,6 +233,20 @@ describe("d1 retention statements", () => {
 		);
 		expect(next.map((row) => row.__rowid)).toEqual(
 			Array.from({ length: 10 }, (_, i) => 51 + i),
+		);
+	});
+
+	it("names the row with malformed audit metadata in a retention page", async () => {
+		const { db, sqlite, seedAudit } = fixture();
+		seedAudit([100, 99]);
+		sqlite
+			.prepare("UPDATE audit_events SET metadata = ? WHERE id = ?")
+			.run("not JSON", "audit-1");
+		const table = audit();
+		const page = await readD1RetentionPage(db, table, null);
+
+		await expect(expandD1RetentionAuditRefs(db, table, page)).rejects.toThrow(
+			/^Invalid audit metadata JSON: audit-1$/,
 		);
 	});
 

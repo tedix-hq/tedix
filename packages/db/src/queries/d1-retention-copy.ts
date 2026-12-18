@@ -43,10 +43,12 @@ export async function expandD1RetentionAuditRefs(
 	if (tableSpec.tableName !== "audit_events") return rows;
 	const pending = rows.map((row) => {
 		if (typeof row.metadata !== "string") return null;
-		const metadata = JSON.parse(row.metadata) as Record<
-			string,
-			JsonValue
-		> | null;
+		let metadata: Record<string, JsonValue> | null;
+		try {
+			metadata = JSON.parse(row.metadata);
+		} catch {
+			throw new Error(`Invalid audit metadata JSON: ${row.id}`);
+		}
 		if (!metadata || metadata._r === undefined) return null;
 		const refs = metadata._r;
 		if (typeof refs !== "object" || refs === null || Array.isArray(refs))
