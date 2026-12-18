@@ -60,7 +60,7 @@ export function WorkspaceBlueprintDialog({
 							save.mutate();
 						}}
 					>
-						<Label className="grid gap-2 text-sm">
+						<Label className="grid gap-2">
 							Blueprint name
 							<Input
 								aria-label="Blueprint name"

@@ -151,7 +151,7 @@ export function SkillWorkflowDraftDialog({
 					</div>
 				) : (
 					<div className="grid max-h-[60vh] gap-3 overflow-y-auto">
-						<Label className="grid gap-1 text-sm">
+						<Label className="grid gap-1">
 							Instructions
 							<Textarea
 								aria-label="Draft skill instructions"
@@ -161,7 +161,7 @@ export function SkillWorkflowDraftDialog({
 								onChange={(event) => setContent(event.target.value)}
 							/>
 						</Label>
-						<Label className="grid gap-1 text-sm">
+						<Label className="grid gap-1">
 							Automation source
 							<Textarea
 								aria-label="Draft automation source"
@@ -171,7 +171,7 @@ export function SkillWorkflowDraftDialog({
 								onChange={(event) => setWorkflow(event.target.value)}
 							/>
 						</Label>
-						<Label className="grid gap-1 text-sm">
+						<Label className="grid gap-1">
 							Why this change
 							<Textarea
 								aria-label="Draft change reason"

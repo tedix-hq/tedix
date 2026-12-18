@@ -23,7 +23,7 @@ function DocumentPreview({
 						key={`${index}-${line}`}
 						className={
 							index === 0
-								? "truncate font-semibold text-kumo-strong text-xs"
+								? "truncate font-semibold text-kumo-strong type-tedix-label"
 								: "truncate text-[10px] text-kumo-subtle"
 						}
 					>
@@ -31,7 +31,9 @@ function DocumentPreview({
 					</div>
 				))
 			) : (
-				<div className="text-kumo-inactive text-xs">Empty document</div>
+				<div className="text-kumo-inactive type-tedix-caption">
+					Empty document
+				</div>
 			)}
 		</div>
 	);
