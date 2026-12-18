@@ -186,14 +186,14 @@ function PostDiscussion({
 											<time
 												dateTime={reply.createdAt}
 												title={absoluteTime(reply.createdAt)}
-												className="text-xs text-kumo-subtle"
+												className="text-kumo-subtle type-tedix-caption"
 											>
 												{relativeTime(reply.createdAt)}
 											</time>
 										</div>
-										<p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
+										<Text as="p" className="whitespace-pre-wrap break-words">
 											{reply.body}
-										</p>
+										</Text>
 									</div>
 								</div>
 							);

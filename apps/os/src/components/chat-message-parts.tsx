@@ -428,9 +428,15 @@ export function ChatStarterPrompts({
 							<span className="block truncate font-medium">
 								{starter.title}
 							</span>
-							<span className="block truncate text-xs text-kumo-subtle">
+							<Text
+								as="span"
+								role="caption"
+								tone="secondary"
+								className="block"
+								truncate
+							>
 								{starter.detail}
-							</span>
+							</Text>
 						</span>
 					</Button>
 				))}
@@ -490,7 +496,7 @@ export function ProvisionalUserBubble({
 					{decodeChatContext(send.content).content}
 				</Text>
 				<span
-					className="flex items-center justify-end gap-1.5 text-kumo-subtle text-xs"
+					className="flex items-center justify-end gap-1.5 text-kumo-subtle type-tedix-caption"
 					// Polite, not assertive: the send status is progress information,
 					// and an assertive region would interrupt the transcript log the
 					// operator is already reading.

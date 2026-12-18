@@ -144,7 +144,7 @@ export function ConversationUsageRing({
 			</Tooltip>
 			<PopoverContent side="top" align="end" className="w-56 p-3">
 				<div className="flex items-baseline justify-between gap-3">
-					<PopoverTitle className="text-sm font-medium">
+					<PopoverTitle className="font-medium type-tedix-body">
 						This conversation
 					</PopoverTitle>
 					<Text as="span" role="label" className="tabular-nums">
@@ -219,7 +219,9 @@ function MemberAllowanceDetails({ allowance }: { allowance: CreditAllowance }) {
 	const summary = creditAllowanceSummary(allowance);
 	return (
 		<>
-			<PopoverTitle className="text-sm font-medium">Your credits</PopoverTitle>
+			<PopoverTitle className="font-medium type-tedix-body">
+				Your credits
+			</PopoverTitle>
 			<Text as="p" role="label" className="mt-1 tabular-nums">
 				{summary}
 			</Text>
