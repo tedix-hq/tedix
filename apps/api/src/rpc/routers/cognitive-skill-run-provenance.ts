@@ -8,6 +8,8 @@ import {
 } from "../../services/skill-workflow-inspection";
 import { sha256Digest } from "./cognitive-shared";
 
+const MAX_RUNTIME_MANIFEST_BYTES = 256 * 1024;
+
 export interface SkillWorkflowRuntimeProvenance {
 	workerVersionId: string | null;
 	workerVersionTag: string | null;
@@ -184,7 +186,12 @@ export async function resolveArtifactText(
 	const env = context.env as { SKILL_ARTIFACTS?: R2Bucket };
 	if (!env.SKILL_ARTIFACTS) return null;
 	const object = await env.SKILL_ARTIFACTS.get(artifact.contentR2Key);
-	return object ? object.text() : null;
+	if (!object) return null;
+	if (object.size > MAX_RUNTIME_MANIFEST_BYTES) {
+		await object.body.cancel().catch(() => {});
+		return null;
+	}
+	return object.text();
 }
 
 export async function loadSkillWorkflowRuntimeProvenance(

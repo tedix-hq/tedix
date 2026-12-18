@@ -1,6 +1,33 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import type { ResolvedSkillRunArtifact } from "../../services/skill-workflow-inspection";
-import { parseSkillWorkflowRuntimeVariants } from "./cognitive-skill-run-provenance";
+import type { BaseContext } from "../orpc";
+import {
+	parseSkillWorkflowRuntimeVariants,
+	resolveArtifactText,
+} from "./cognitive-skill-run-provenance";
+
+describe("runtime manifest R2 reads", () => {
+	it.each([
+		{ size: 256 * 1024, oversized: false },
+		{ size: 256 * 1024 + 1, oversized: true },
+	])("handles a manifest of $size bytes", async ({ size, oversized }) => {
+		const text = vi.fn(async () => "{}");
+		const cancel = vi.fn();
+		const body = new ReadableStream({ cancel });
+		const context = {
+			env: { SKILL_ARTIFACTS: { get: async () => ({ size, body, text }) } },
+		} as unknown as BaseContext;
+
+		const result = await resolveArtifactText(context, {
+			contentInline: null,
+			contentR2Key: "manifest.json",
+		});
+
+		expect(result).toBe(oversized ? null : "{}");
+		expect(text).toHaveBeenCalledTimes(oversized ? 0 : 1);
+		expect(cancel).toHaveBeenCalledTimes(oversized ? 1 : 0);
+	});
+});
 
 function observation(
 	path: string,
