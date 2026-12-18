@@ -203,9 +203,12 @@ function SitemapsIndexingPanel({
 					<dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
 						<Fact
 							label="Verdict"
-							value={status.indexabilityVerdict ?? "Unknown"}
+							value={status.indexabilityVerdict ?? "No verdict reported"}
 						/>
-						<Fact label="Coverage" value={status.coverageState ?? "Unknown"} />
+						<Fact
+							label="Coverage"
+							value={status.coverageState ?? "No coverage reported"}
+						/>
 						<Fact label="Last crawl" value={status.lastCrawled ?? "Never"} />
 					</dl>
 				) : null}
