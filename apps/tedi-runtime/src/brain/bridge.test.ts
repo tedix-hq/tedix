@@ -263,7 +263,13 @@ describe("bridge metrics conservation", () => {
 	const logger = { log: vi.fn(), error: vi.fn() };
 
 	it("accounts for every observation and keeps graph writes separate", async () => {
+		const capture = { log: vi.fn<(message: string) => void>(), error: vi.fn() };
 		const duplicate = observation({ content: "Previously learned preference" });
+		const procedure = observation({});
+		const offTopic = observation({
+			priority: "medium",
+			content: "Unrelated bananas",
+		});
 		const dedup = makeDedupStore();
 		await dedup.add(observationHash(duplicate));
 		const onMetrics = vi.fn();
@@ -276,9 +282,9 @@ describe("bridge metrics conservation", () => {
 		await bridgeObservations({
 			observations: [
 				observation({ priority: "low", content: "Low priority" }),
-				observation({}),
+				procedure,
 				duplicate,
-				observation({ priority: "medium", content: "Unrelated bananas" }),
+				offTopic,
 				observation({
 					type: "preference",
 					content: "Use Spanish",
@@ -289,10 +295,17 @@ describe("bridge metrics conservation", () => {
 			minPriority: "medium",
 			platform,
 			dedup,
-			logger,
+			logger: capture,
 			onMetrics,
 			currentTask: "vehicle authorization",
 		});
+		const gatedLogs = capture.log.mock.calls
+			.map(([message]) => message)
+			.filter((message) => message.startsWith("[brain-bridge] gated "));
+		expect(gatedLogs).toEqual([
+			`[brain-bridge] gated turn-procedure observation: type=procedural priority=high hash=${observationHash(procedure)}`,
+			`[brain-bridge] gated off-topic observation: type=procedural priority=medium hash=${observationHash(offTopic)}`,
+		]);
 		expect(onMetrics).toHaveBeenCalledOnce();
 		const metrics: BridgeMetrics = onMetrics.mock.calls[0]![0];
 		expect(metrics).toEqual({

@@ -214,7 +214,7 @@ export async function bridgeObservations(
 			gatedCount++;
 			procedureSkipped++;
 			logger.log(
-				`[brain-bridge] gated turn-procedure observation: "${obs.content.slice(0, 50)}"`,
+				`[brain-bridge] gated turn-procedure observation: type=${obs.type} priority=${obs.priority} hash=${observationHash(obs)}`,
 			);
 			continue;
 		}
@@ -227,7 +227,7 @@ export async function bridgeObservations(
 			gatedCount++;
 			offTopicSkipped++;
 			logger.log(
-				`[brain-bridge] gated off-topic observation: "${obs.content.slice(0, 50)}"`,
+				`[brain-bridge] gated off-topic observation: type=${obs.type} priority=${obs.priority} hash=${hash}`,
 			);
 			continue;
 		}
