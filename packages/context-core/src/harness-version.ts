@@ -14,6 +14,7 @@
  */
 
 const HASH_PREFIX_LEN = 16;
+const MAX_STORED_LOOP_STEPS = 200;
 
 /**
  * Truncated SHA-256 hex of a string. Web Crypto first (Workers / Node ≥20 /
@@ -75,10 +76,9 @@ export function loopPolicyComponent(policy: HarnessLoopPolicy): string {
  * back into a {@link HarnessLoopPolicy} so the runtime can READ the policy from
  * the active `HarnessVersion` instead of a hardcoded constant — the read half
  * that makes a stamped policy a *promotable* variant. Pure + fail-soft: returns
- * `null` on any missing/malformed descriptor (and on a non-positive `maxSteps`),
- * so callers fall back to their built-in default and a turn can never break on a
- * bad/absent/old-row policy string. Byte-symmetric with the serializer above
- * (`finalStep` may itself contain a colon, e.g. `toolChoice:none`).
+ * `null` on missing or malformed descriptors, or when `maxSteps` is outside
+ * 1–200, so callers can fall back to their default. Rejecting oversized values
+ * keeps a bad stored policy from weakening the runaway guard.
  */
 export function parseLoopPolicyComponent(
 	value: string | null | undefined,
@@ -91,6 +91,7 @@ export function parseLoopPolicyComponent(
 	if (
 		!Number.isInteger(maxSteps) ||
 		maxSteps < 1 ||
+		maxSteps > MAX_STORED_LOOP_STEPS ||
 		finalStepStop.length === 0
 	) {
 		return null;

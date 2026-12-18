@@ -120,6 +120,11 @@ async function main() {
 		{ maxSteps: 24, finalStepStop: "toolChoice:none" },
 		"parse reads a promoted variant (finalStep keeps its colon)",
 	);
+	assert.deepEqual(
+		parseLoopPolicyComponent("maxSteps=200;finalStep=toolChoice:none"),
+		{ maxSteps: 200, finalStepStop: "toolChoice:none" },
+		"parse accepts the maximum stored step ceiling",
+	);
 	for (const bad of [
 		undefined,
 		null,
@@ -127,13 +132,15 @@ async function main() {
 		"garbage",
 		"maxSteps=;finalStep=toolChoice:none",
 		"maxSteps=0;finalStep=toolChoice:none",
+		"maxSteps=201;finalStep=toolChoice:none",
+		"maxSteps=100000;finalStep=toolChoice:none",
 		"maxSteps=40;finalStep=",
 		"finalStep=toolChoice:none",
 	]) {
 		assert.equal(
 			parseLoopPolicyComponent(bad),
 			null,
-			`parse is fail-soft on malformed input: ${JSON.stringify(bad)}`,
+			`parse is fail-soft on invalid input: ${JSON.stringify(bad)}`,
 		);
 	}
 
