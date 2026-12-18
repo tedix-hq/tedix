@@ -41,6 +41,7 @@ import {
 	listEmbeddedContacts,
 	resolveProviderContactInstallation,
 } from "../queries/embedded-contacts";
+import { listWorkspaceDependents } from "../queries/output-workspace-dependents";
 import { organizationMembers } from "../schema/organization-members";
 import { organizations } from "../schema/organizations";
 import { apps } from "../schema/apps";
@@ -239,6 +240,21 @@ for (const store of ["d1", "postgres"] as const)
 					firstSeenAt: now,
 					lastSeenAt: now,
 				});
+			});
+
+			it("lists a workspace installation only in its customer organization", async () => {
+				await expect(
+					listWorkspaceDependents(db, "ec-customer", "ec-ws"),
+				).resolves.toMatchObject([
+					{
+						key: `installation:${installationId}`,
+						kind: "installation",
+						blocksArchive: true,
+					},
+				]);
+				await expect(
+					listWorkspaceDependents(db, "ec-provider", "ec-ws"),
+				).resolves.toEqual([]);
 			});
 
 			it("resolves installations and reads company and user profiles", async () => {

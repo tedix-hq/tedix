@@ -158,7 +158,12 @@ export async function listWorkspaceDependents(
 				organizations,
 				eq(organizations.id, providerInstallations.customerOrganizationId),
 			)
-			.where(eq(providerInstallations.primaryWorkspaceId, workspaceId)),
+			.where(
+				and(
+					eq(providerInstallations.customerOrganizationId, orgId),
+					eq(providerInstallations.primaryWorkspaceId, workspaceId),
+				),
+			),
 		db
 			.select({
 				projectId: osWorkspaceProjects.projectId,
