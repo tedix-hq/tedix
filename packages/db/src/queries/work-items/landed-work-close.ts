@@ -148,10 +148,11 @@ export async function completeCheckedWork(
 	note = note.trim();
 	if (!note)
 		throw new WorkFactoryError(
-			"NOT_READY",
+			"INVALID_INPUT",
 			"Add a note to complete checked Work",
 		);
-	if (containsCardSecret(note)) throw new Error(CARD_SECRET_MESSAGE);
+	if (containsCardSecret(note))
+		throw new WorkFactoryError("INVALID_INPUT", CARD_SECRET_MESSAGE);
 	if (item.disposition === "completed" && item.metadata?.reviewCompletionId)
 		return item;
 	if (item.disposition !== "accepted")

@@ -260,6 +260,11 @@ describe("project member Work operators", () => {
 				{ ...context, authType: "apikey" },
 			),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		for (const note of ["   ", `Bearer ${"x".repeat(24)}`]) {
+			await expect(complete({ id, note })).rejects.toMatchObject({
+				code: "BAD_REQUEST",
+			});
+		}
 		await expect(
 			complete({ id, note: "I verified the result." }),
 		).resolves.toMatchObject({ disposition: "completed" });
