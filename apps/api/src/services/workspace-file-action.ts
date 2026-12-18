@@ -22,7 +22,13 @@ import {
 	requireWorkspace,
 } from "../rpc/routers/workspace-guards";
 import { queryDb } from "../rpc/routers/workspace-request-context";
-import { osOutputProcedures } from "../rpc/routers/os-workspace-outputs";
+import { outputsDuplicate } from "../rpc/routers/os-output-content-writes";
+import {
+	outputsArchive,
+	outputsMove,
+	outputsRename,
+	outputsRestore,
+} from "../rpc/routers/os-output-metadata";
 import {
 	osWorkspaceResourceProcedures,
 	requireResource,
@@ -313,30 +319,21 @@ export async function workspaceFileAction(
 			switch (action.method) {
 				case "rename":
 					item = outputState(
-						(
-							await call(
-								osOutputProcedures.rename,
-								{ ...args, title: action.title },
-								rpc,
-							)
-						).output,
+						(await call(outputsRename, { ...args, title: action.title }, rpc))
+							.output,
 					);
 					break;
 				case "archive":
-					item = outputState(
-						(await call(osOutputProcedures.archive, args, rpc)).output,
-					);
+					item = outputState((await call(outputsArchive, args, rpc)).output);
 					break;
 				case "restore":
-					item = outputState(
-						(await call(osOutputProcedures.restore, args, rpc)).output,
-					);
+					item = outputState((await call(outputsRestore, args, rpc)).output);
 					break;
 				case "move":
 					item = outputState(
 						(
 							await call(
-								osOutputProcedures.move,
+								outputsMove,
 								{ ...args, workspaceId: action.workspaceId },
 								rpc,
 							)
@@ -347,7 +344,7 @@ export async function workspaceFileAction(
 					item = outputState(
 						(
 							await call(
-								osOutputProcedures.duplicate,
+								outputsDuplicate,
 								{ ...args, title: action.title },
 								rpc,
 							)

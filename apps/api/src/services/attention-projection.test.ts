@@ -30,7 +30,7 @@ vi.mock("../rpc/routers/os-workspaces", () => ({
 		schedules: { list: "schedules", runNow: "runNow" },
 	},
 }));
-vi.mock("../rpc/routers/os-workspace-outputs", () => ({
+vi.mock("../rpc/routers/os-output-sheet-visibility", () => ({
 	listVisibleWorkspaceSheets: async (
 		_context: unknown,
 		workspaces: readonly { id: string }[],

@@ -516,7 +516,11 @@ export const capability = internal.capability.handler(
 				const patch = OsOutputPatchSchema.parse(input.args);
 				if (patch.kind !== output.kind)
 					throw createError(ErrorCodes.BAD_REQUEST, "Output kind mismatch");
-				const { osOutputProcedures } = await import("./os-workspace-outputs");
+				const {
+					outputsPatchDocument,
+					outputsPatchSlides,
+					outputsSetSheetRange,
+				} = await import("./os-output-edits");
 				const base = {
 					outputId: output.id,
 					expectedRevision: patch.expectedRevision,
@@ -524,18 +528,18 @@ export const capability = internal.capability.handler(
 				const patched =
 					patch.kind === "document"
 						? await callProcedure(
-								osOutputProcedures.patchDocument,
+								outputsPatchDocument,
 								{ ...base, ops: patch.ops },
 								{ context: acting },
 							)
 						: patch.kind === "presentation"
 							? await callProcedure(
-									osOutputProcedures.patchSlides,
+									outputsPatchSlides,
 									{ ...base, ops: patch.ops },
 									{ context: acting },
 								)
 							: await callProcedure(
-									osOutputProcedures.setSheetRange,
+									outputsSetSheetRange,
 									{
 										...base,
 										startRow: patch.startRow,

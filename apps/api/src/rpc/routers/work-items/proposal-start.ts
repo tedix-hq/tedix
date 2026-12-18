@@ -115,9 +115,9 @@ const defaultActions: ProposalStartActions = {
 		};
 	},
 	async createDocument(context, input) {
-		const { osOutputProcedures } = await import("../os-workspace-outputs");
+		const { outputsCreate } = await import("../os-output-content-writes");
 		const result = await call(
-			osOutputProcedures.create,
+			outputsCreate,
 			{
 				kind: "document",
 				title: input.title,

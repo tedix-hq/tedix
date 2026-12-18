@@ -1,0 +1,363 @@
+import { implement } from "@orpc/server";
+import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
+import { requireSavableText } from "../../lib/savable-text";
+import { normalizeOsOutputInput } from "@tedix/api-contract/utils/os-output-input";
+import {
+	type OsOutputContent,
+	type OsOutputContentInput,
+	type OsOutputKind,
+	OsOutputContentSchema,
+} from "@tedix/api-contract/schemas/os-output-content";
+import {
+	getOsOutput,
+	listOsOutputRevisions,
+} from "../../services/workspace-output-storage";
+import {
+	createOsOutput,
+	createOsOutputRevision,
+} from "../../services/os-workspace-outputs";
+import { parseOutputContentWithImages } from "../../services/os-output-assets";
+import { mergeOsOutputAccessEnvelopes } from "@tedix/db/utils/os-output-access-envelope";
+import {
+	mapOsOutputRevisionRow,
+	mapOsOutputRow,
+} from "../../services/os-output-library";
+import { attachOutputEditor } from "../../services/os-output-editor";
+import { requireOrgId } from "../org-scope";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
+import { osAudit } from "../os-audit";
+import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
+import {
+	queryDb,
+	resolveCreator,
+	resolveProducer,
+} from "./workspace-request-context";
+import { requireOutput, requireWorkspace } from "./workspace-guards";
+import { revisionConflict } from "./workspace-errors";
+import {
+	resolveAccessEnvelope,
+	resolveRevisionAccessEnvelope,
+} from "./os-output-access";
+import {
+	mergeStaleSave,
+	requireCurrentOutputRevision,
+} from "./os-output-edits";
+
+const os = implement(osWorkspacesContract).$context<BaseContext>();
+const authed = os.use(withAuth).use(osAudit(OS_WORKSPACES_AUDIT));
+const authorOs = authed.use(AUTHZ.osAuthor);
+
+/**
+ * The empty body for a kind, used when a caller creates an artifact without
+ * one.
+ *
+ * `content` used to be required, and that made the tool unusable from a chat
+ * turn: its schema is a four-way discriminated union of nested block unions,
+ * ~10KB projected, and a model asked to create a document would emit the
+ * scalars and drop the one field it could not hold. The platform then refused
+ * the whole call, so the commonest request a workspace gets -- "make me a
+ * doc" -- failed at the first step while the identical call with a hand-built
+ * body succeeded.
+ *
+ * An empty document, sheet, or presentation is a real artifact: it is what the
+ * product creates when a person clicks New, and the granular tools
+ * (patchDocument, setSheetRange) exist precisely to fill one. A VIDEO has no
+ * empty form -- without a renderId it names nothing -- so it keeps its body
+ * requirement and says why.
+ */
+function emptyOutputContent(kind: OsOutputKind): OsOutputContentInput {
+	switch (kind) {
+		case "document":
+			return { kind: "document", blocks: [] };
+		case "sheet":
+			return { kind: "sheet", columns: [], rows: [] };
+		case "presentation":
+			return { kind: "presentation", slides: [] };
+		case "video":
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"A video output needs an explicit content body naming its renderId; there is no empty video to create.",
+			);
+	}
+}
+
+function normalizeOutputBody(
+	input: OsOutputContentInput | string,
+): OsOutputContent {
+	const parsed = OsOutputContentSchema.safeParse(normalizeOsOutputInput(input));
+	if (!parsed.success) {
+		const issue = parsed.error.issues[0];
+		const field = ["content", ...(issue?.path ?? [])].join(".");
+		// Blocks are rebuilt from rich text or Markdown, so a block the caller
+		// never sent can be the one that does not fit. Name what they did send.
+		const source =
+			typeof input === "string"
+				? "content (Markdown)"
+				: input.kind === "document" && input.richText
+					? "content.richText"
+					: null;
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			source && issue?.path[0] === "blocks"
+				? `${source} cannot be saved: the block built from it at ${field} is not valid (${issue.message}).`
+				: `${field} is not valid: ${issue?.message ?? "it does not match the file format"}.`,
+		);
+	}
+	return parsed.data;
+}
+
+export const outputsCreate = authorOs.outputs.create.handler(
+	async ({ input, context }) => {
+		requireSavableText(input);
+		let mark = performance.now();
+		const lap = (name: string) => {
+			const now = performance.now();
+			context.serverTiming?.push(
+				`output-${name};dur=${(now - mark).toFixed(1)}`,
+			);
+			mark = now;
+		};
+		const organizationId = requireOrgId(context);
+		const content = normalizeOutputBody(
+			input.content ?? emptyOutputContent(input.kind),
+		);
+		if (content.kind !== input.kind) {
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				`Content body is ${content.kind} but the output is declared ${input.kind}`,
+			);
+		}
+		// Every file is kept by its workspace, so it must say which one.
+		if (!input.workspaceId)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"workspaceId is required: every output belongs to a workspace",
+			);
+		const workspace = await requireWorkspace(context, input.workspaceId);
+		lap("workspace");
+		const creator = resolveCreator(context);
+		const accessEnvelope = await resolveAccessEnvelope(context);
+		lap("envelope");
+		const now = new Date().toISOString();
+		const outputId = crypto.randomUUID();
+		const revisionId = crypto.randomUUID();
+		const accountability = {
+			organizationId,
+			createdByKind: creator.kind,
+			createdById: creator.id,
+			createdAt: now,
+		};
+		const created = await createOsOutput(
+			queryDb(context),
+			{
+				...accountability,
+				id: outputId,
+				workspaceId: input.workspaceId,
+				kind: input.kind,
+				title: input.title,
+				status: "active",
+				currentRevisionId: revisionId,
+				updatedAt: now,
+			},
+			{
+				...accountability,
+				id: revisionId,
+				outputId,
+				revision: 1,
+				content: JSON.stringify(content),
+				note: input.note ?? null,
+				...resolveProducer(context),
+				accessEnvelope,
+			},
+		);
+		// Every creator (people, agents, tedis, skills) lands here; the output
+		// opens in its reusable editor gadget from the first read.
+		lap("storage");
+		await attachOutputEditor(
+			context,
+			created.output,
+			workspace && {
+				workspace,
+				output: created.output,
+				revision: created.revision,
+			},
+		);
+		lap("editor");
+		return {
+			output: mapOsOutputRow(created.output),
+			revision: mapOsOutputRevisionRow(created.revision),
+		};
+	},
+);
+
+/** The title a copy gets when the caller names none, kept within the title limit. */
+function copyTitle(title: string): string {
+	const suffix = " copy";
+	return `${title.slice(0, 120 - suffix.length).trimEnd()}${suffix}`;
+}
+
+export const outputsDuplicate = authorOs.outputs.duplicate.handler(
+	async ({ input, context }) => {
+		requireSavableText(input);
+		const source = await requireOutput(context, input.outputId);
+		const workspace = source.workspaceId
+			? await requireWorkspace(context, source.workspaceId)
+			: undefined;
+		const current = await requireCurrentOutputRevision(context, source);
+		// A copy is new bytes of the same sources: it needs what the revision
+		// it was made from needs, plus whatever its author adds.
+		const sourceEnvelope = await resolveRevisionAccessEnvelope(
+			context,
+			current,
+		);
+		const accessEnvelope = mergeOsOutputAccessEnvelopes(
+			sourceEnvelope ? JSON.stringify(sourceEnvelope) : null,
+			await resolveAccessEnvelope(context),
+		);
+		// Stored images belong to one file. Embedding them here lets the copy
+		// store its own, so neither file depends on the other.
+		const content = await parseOutputContentWithImages(current);
+		const creator = resolveCreator(context);
+		const now = new Date().toISOString();
+		const outputId = crypto.randomUUID();
+		const revisionId = crypto.randomUUID();
+		const accountability = {
+			organizationId: source.organizationId,
+			createdByKind: creator.kind,
+			createdById: creator.id,
+			createdAt: now,
+		};
+		const created = await createOsOutput(
+			queryDb(context),
+			{
+				...accountability,
+				id: outputId,
+				workspaceId: source.workspaceId,
+				kind: source.kind,
+				title: input.title ?? copyTitle(source.title),
+				status: "active",
+				currentRevisionId: revisionId,
+				updatedAt: now,
+			},
+			{
+				...accountability,
+				id: revisionId,
+				outputId,
+				revision: 1,
+				content: JSON.stringify(content),
+				note: `Copy of “${source.title}”`,
+				...resolveProducer(context),
+				accessEnvelope,
+			},
+		);
+		await attachOutputEditor(
+			context,
+			created.output,
+			workspace && {
+				workspace,
+				output: created.output,
+				revision: created.revision,
+			},
+		);
+		return {
+			output: mapOsOutputRow(created.output),
+			revision: mapOsOutputRevisionRow(created.revision),
+		};
+	},
+);
+
+export const outputsRevise = authorOs.outputs.revise.handler(
+	async ({ input, context }) => {
+		requireSavableText(input);
+		const output = await requireOutput(context, input.outputId);
+		if (
+			input.expectedWorkspaceId !== undefined &&
+			input.expectedWorkspaceId !== output.workspaceId
+		)
+			throw createError(
+				ErrorCodes.CONFLICT,
+				"This file moved to another workspace. Reopen it before saving.",
+			);
+		const base = await requireCurrentOutputRevision(context, output);
+		if (input.expectedRevisionId && input.expectedRevisionId !== base.id)
+			throw revisionConflict("Output", base.revision, base.revision);
+		let content = normalizeOutputBody(input.content);
+		if (content.kind !== output.kind) {
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				`Content body is ${content.kind} but the output is ${output.kind}`,
+			);
+		}
+		const creator = resolveCreator(context);
+		const accessEnvelope = await resolveAccessEnvelope(context);
+		const db = queryDb(context);
+		let expectedRevision =
+			input.expectedRevision ??
+			(input.expectedRevisionId ? base.revision : undefined);
+		let note = input.note ?? null;
+		if (
+			expectedRevision !== undefined &&
+			expectedRevision < base.revision &&
+			!input.expectedRevisionId
+		) {
+			const merged = await mergeStaleSave(
+				context,
+				output,
+				base,
+				expectedRevision,
+				content,
+				accessEnvelope,
+			);
+			if (merged) {
+				content = merged;
+				note = `${note ?? "Saved"} · merged with revision ${base.revision}`;
+				expectedRevision = base.revision;
+			}
+		}
+		const revisionId = crypto.randomUUID();
+		const result = await createOsOutputRevision(db, {
+			id: revisionId,
+			organizationId: output.organizationId,
+			outputId: output.id,
+			expectedWorkspaceId: input.expectedWorkspaceId,
+			content: JSON.stringify(content),
+			note,
+			createdByKind: creator.kind,
+			createdById: creator.id,
+			...resolveProducer(context),
+			accessEnvelope,
+			expectedRevision,
+		});
+		if (!result.ok) {
+			if (result.reason === "output_not_found") {
+				throw createError(ErrorCodes.NOT_FOUND, "OS output not found");
+			}
+			const [latest] = await listOsOutputRevisions(
+				db,
+				{ organizationId: output.organizationId, outputId: output.id },
+				{ limit: 1 },
+			);
+			throw revisionConflict(
+				"Output",
+				expectedRevision ?? base.revision,
+				latest?.revision ?? null,
+			);
+		}
+		const advanced = await getOsOutput(db, {
+			organizationId: output.organizationId,
+			outputId: output.id,
+		});
+		return {
+			// The store keeps the current revision when the body equals it, and
+			// answers with that revision instead of the one asked for here.
+			status:
+				result.revision.id === revisionId
+					? ("saved" as const)
+					: ("unchanged" as const),
+			output: mapOsOutputRow(advanced ?? output),
+			revision: mapOsOutputRevisionRow(result.revision),
+		};
+	},
+);

@@ -37,7 +37,7 @@ import { stableAuditSample } from "@tedix/api-contract/utils/factory-class-auton
 import { factoryCardDelivery } from "@tedix/api-contract/utils/decision-class-policy";
 import { osWorkspacesContractRouter } from "../rpc/routers/os-workspaces";
 import { readVisibleOutputRevision } from "../rpc/routers/os-output-access";
-import { listVisibleWorkspaceSheets } from "../rpc/routers/os-workspace-outputs";
+import { listVisibleWorkspaceSheets } from "../rpc/routers/os-output-sheet-visibility";
 import { userSettingsContractRouter } from "../rpc/routers/user-settings";
 import { requireOrgId } from "../rpc/org-scope";
 import { getDecisionLearningAndSweep } from "@tedix/db/queries/decision-learning-config";

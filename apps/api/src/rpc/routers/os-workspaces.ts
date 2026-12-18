@@ -28,7 +28,7 @@ import * as workspaceResources from "./os-workspace-resources";
 import * as workspaceFiles from "./os-workspace-files";
 import * as workspaceSchedules from "./os-workspace-schedules";
 import * as workspaceWork from "./os-workspace-work";
-import * as outputProcedures from "./os-workspace-outputs";
+import { osOutputProcedures } from "./os-workspace-outputs";
 import * as resourceLifecycle from "./os-resource-lifecycle";
 import { mapGadget, mapGadgetRevision } from "./workspace-mappers";
 import { queryDb, resolveCreator } from "./workspace-request-context";
@@ -413,7 +413,7 @@ export const osWorkspacesContractRouter = osWorkspacesOs.router({
 	},
 	collaboration: collaborationProcedures.osCollaborationProcedures,
 	outputs: {
-		...outputProcedures.osOutputProcedures,
+		...osOutputProcedures,
 		...resourceLifecycle.osOutputLifecycleProcedures,
 	},
 	blueprints: {

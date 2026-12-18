@@ -1,0 +1,189 @@
+import { requireSavableText } from "../../lib/savable-text";
+import { implement, ORPCError } from "@orpc/server";
+import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
+import {
+	type MoveOsOutputResult,
+	moveOsOutput,
+	listOsOutputRevisions,
+	updateOsOutput,
+} from "../../services/workspace-output-storage";
+import type { OsOutputRow } from "@tedix/db/tenant-store/outputs-schema";
+import { mapOsOutputRow } from "../../services/os-output-library";
+import {
+	attachOutputEditor,
+	setOutputEditorArchived,
+} from "../../services/os-output-editor";
+import { assertRowDependentsClear } from "../row-dependents";
+import {
+	outputMetadataChange,
+	publishWorkspaceChangeSafely,
+} from "../../services/workspace-feed";
+import { AUTHZ } from "../orpc-authorization";
+import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
+import { osAudit } from "../os-audit";
+import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
+import { queryDb, resolveCreator } from "./workspace-request-context";
+import { requireOutput, requireWorkspace } from "./workspace-guards";
+
+const os = implement(osWorkspacesContract).$context<BaseContext>();
+const authed = os.use(withAuth).use(osAudit(OS_WORKSPACES_AUDIT));
+const authorOs = authed.use(AUTHZ.osAuthor);
+
+/** Publish a metadata-only change (rename, move, archive, restore) for the current revision. */
+async function publishOutputMetadataChange(
+	context: BaseContext,
+	row: OsOutputRow,
+): Promise<void> {
+	const db = queryDb(context);
+	const [current] = await listOsOutputRevisions(
+		db,
+		{ organizationId: row.organizationId, outputId: row.id },
+		{ limit: 1 },
+	);
+	if (!current) return;
+	// The file's own change time: the workspace store publishes the same change
+	// at that moment, and the activity list shows the two as one line.
+	await publishWorkspaceChangeSafely(
+		{ db, queue: context.env.AUTOMATION_EVENTS },
+		outputMetadataChange(row, current, resolveCreator(context), row.updatedAt),
+	);
+}
+
+export const outputsRename = authorOs.outputs.rename.handler(
+	async ({ input, context }) => {
+		requireSavableText(input);
+		const output = await requireOutput(context, input.outputId);
+		const row = await updateOsOutput(
+			queryDb(context),
+			{
+				organizationId: output.organizationId,
+				workspaceId: context.workspaceFileSourceId,
+				outputId: output.id,
+			},
+			{ title: input.title },
+		);
+		if (!row) throw createError(ErrorCodes.NOT_FOUND, "OS output not found");
+		await publishOutputMetadataChange(context, row);
+		return { output: mapOsOutputRow(row) };
+	},
+);
+
+/** Each reason a file was not moved, in words the caller can act on. */
+function moveRefusal(
+	reason: Extract<MoveOsOutputResult, { ok: false }>["reason"],
+) {
+	switch (reason) {
+		case "not_found":
+			return createError(
+				ErrorCodes.NOT_FOUND,
+				"The file is no longer in its workspace: it was deleted or already moved. Read it again to see where it is.",
+			);
+		case "conflict":
+			return createError(
+				ErrorCodes.CONFLICT,
+				"Another move of this file is still in progress. Wait for it to finish, then read the file to see which workspace it is in.",
+			);
+		case "source_not_ready":
+			return createError(
+				ErrorCodes.SERVICE_UNAVAILABLE,
+				"The file has no workspace, so it cannot be moved.",
+			);
+	}
+}
+
+export const outputsMove = authorOs.outputs.move.handler(
+	async ({ input, context }) => {
+		const output = await requireOutput(context, input.outputId);
+		const target = await requireWorkspace(context, input.workspaceId).catch(
+			(error: unknown) => {
+				// A missing workspace and one the caller cannot open answer alike,
+				// so the answer does not reveal which workspaces exist.
+				if (error instanceof ORPCError && error.code === ErrorCodes.NOT_FOUND)
+					throw createError(
+						ErrorCodes.NOT_FOUND,
+						"The target workspace was not found, or you cannot open it. The file was not moved.",
+					);
+				throw error;
+			},
+		);
+		if (output.workspaceId === target.id)
+			return { output: mapOsOutputRow(output), previousWorkspaceId: target.id };
+		let moved;
+		try {
+			moved = await moveOsOutput(queryDb(context), output, target.id);
+		} catch (error) {
+			// The store keeps a started move and finishes it on its own or on
+			// the next request, so the file may be in either workspace.
+			console.error("OS output move did not finish", error);
+			throw createError(
+				ErrorCodes.SERVICE_UNAVAILABLE,
+				"The move did not finish. Read the file to see which workspace it is in, then move it again if needed.",
+			);
+		}
+		if (!moved.ok) throw moveRefusal(moved.reason);
+		const row = moved.output;
+		await publishOutputMetadataChange(context, row);
+		// Editor bindings are per workspace; the target needs its own.
+		await attachOutputEditor(context, row);
+		return {
+			output: mapOsOutputRow(row),
+			previousWorkspaceId: output.workspaceId,
+		};
+	},
+);
+
+export const outputsArchive = authorOs.outputs.archive.handler(
+	async ({ input, context }) => {
+		const output = await requireOutput(context, input.outputId);
+		await assertRowDependentsClear(
+			context,
+			{
+				kind: "output",
+				id: output.id,
+				orgId: output.organizationId,
+				noun: "output",
+				action: "archived",
+			},
+			input.acknowledgeDependents,
+			queryDb(context),
+		);
+		const row = await updateOsOutput(
+			queryDb(context),
+			{
+				organizationId: output.organizationId,
+				workspaceId: context.workspaceFileSourceId,
+				outputId: output.id,
+			},
+			{ status: "archived" },
+		);
+		if (!row) {
+			throw createError(ErrorCodes.NOT_FOUND, "OS output not found");
+		}
+		await setOutputEditorArchived(context, row, true);
+		await publishOutputMetadataChange(context, row);
+		return { output: mapOsOutputRow(row) };
+	},
+);
+
+export const outputsRestore = authorOs.outputs.restore.handler(
+	async ({ input, context }) => {
+		const output = await requireOutput(context, input.outputId);
+		if (output.status === "active") return { output: mapOsOutputRow(output) };
+		const row = await updateOsOutput(
+			queryDb(context),
+			{
+				organizationId: output.organizationId,
+				workspaceId: context.workspaceFileSourceId,
+				outputId: output.id,
+			},
+			{ status: "active" },
+		);
+		if (!row) {
+			throw createError(ErrorCodes.NOT_FOUND, "OS output not found");
+		}
+		await setOutputEditorArchived(context, row, false);
+		await publishOutputMetadataChange(context, row);
+		return { output: mapOsOutputRow(row) };
+	},
+);

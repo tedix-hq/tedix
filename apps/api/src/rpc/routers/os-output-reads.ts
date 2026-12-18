@@ -1,0 +1,257 @@
+import { implement } from "@orpc/server";
+import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
+import { findKernelRuntimeRunForOutputRevision } from "@tedix/db/queries/kernel-run-lookups";
+import { resolveKernelConversationAccess } from "../../kernel/conversation-access";
+import {
+	listOsOutputRevisions,
+	listOsOutputs,
+} from "../../services/workspace-output-storage";
+import {
+	getOsOutputRevision,
+	getOsOutputRevisionByNumber,
+} from "../../services/os-workspace-outputs";
+import {
+	buildOsOutputLibrary,
+	mapOsOutputRevisionRow,
+	mapOsOutputRevisionMetadata,
+	mapOsOutputRow,
+} from "../../services/os-output-library";
+import { requireOrgId } from "../org-scope";
+import { AUTHZ, hasTedisReadAuthorization } from "../orpc-authorization";
+import type { BaseContext } from "../orpc";
+import { withAuth } from "../orpc-forwarded-identity";
+import { osAudit } from "../os-audit";
+import { OS_WORKSPACES_AUDIT } from "../os-audit-workspaces";
+import { listOsShareSessionPeople } from "@tedix/db/queries/os-share-guests";
+import { listTedixPeople } from "@tedix/db/queries/os-collaborators";
+import { SHARE_SESSION_PRINCIPAL_KIND } from "../../lib/os-share-app-runtime";
+import { resolveOsWorkspaceViewer } from "../../services/os-workspace-visibility";
+import { queryDb, resolveCreator } from "./workspace-request-context";
+import { requireOutput, requireWorkspace } from "./workspace-guards";
+import {
+	canReadDerivedRevision,
+	filterReadableListedOutputs,
+	requireDerivedRevisionsAccess,
+	readVisibleOutputRevision,
+} from "./os-output-access";
+
+const os = implement(osWorkspacesContract).$context<BaseContext>();
+const authed = os.use(withAuth).use(osAudit(OS_WORKSPACES_AUDIT));
+const readOs = authed.use(AUTHZ.osRead);
+
+export const outputsList = readOs.outputs.list.handler(
+	async ({ input, context }) => {
+		const organizationId = requireOrgId(context);
+		let mark = Date.now();
+		const lap = (name: string) => {
+			const now = Date.now();
+			context.serverTiming?.push(`${name};dur=${now - mark}`);
+			mark = now;
+		};
+		const workspace = input.workspaceId
+			? await requireWorkspace(context, input.workspaceId)
+			: undefined;
+		lap("workspace");
+		const viewer = await resolveOsWorkspaceViewer(context);
+		lap("viewer");
+		const rows = await listOsOutputs(
+			queryDb(context),
+			{ workspaceId: input.workspaceId, organizationId: organizationId },
+			viewer,
+			{
+				kind: input.kind,
+				status: input.status,
+				limit: input.limit + 1,
+				offset: input.offset,
+			},
+			workspace,
+		);
+		lap("query");
+		const readable = await filterReadableListedOutputs(
+			context,
+			organizationId,
+			rows.slice(0, input.limit),
+		);
+		lap("source-access");
+		const truncated = rows.length > input.limit;
+		return {
+			items: readable.map(mapOsOutputRow),
+			truncated,
+			nextOffset: truncated ? input.offset + input.limit : null,
+		};
+	},
+);
+
+export const outputsLibrary = readOs.outputs.library.handler(
+	async ({ input, context }) => {
+		const organizationId = requireOrgId(context);
+		return buildOsOutputLibrary(queryDb(context), {
+			organizationId,
+			viewer: await resolveOsWorkspaceViewer(context),
+			creator: resolveCreator(context),
+			workspaceId: input.workspaceId,
+			kind: input.kind,
+			status: input.status,
+			search: input.search,
+			limit: input.limit,
+			canReadRevision: (revision) => canReadDerivedRevision(context, revision),
+		});
+	},
+);
+
+/**
+ * The people behind versions saved through a share link, keyed by the
+ * version's `createdById`. Such a version is recorded under its share
+ * session, which holds the email the visitor confirmed.
+ */
+async function shareLinkSavers(
+	context: BaseContext,
+	organizationId: string,
+	revisions: readonly { createdByKind: string; createdById: string }[],
+) {
+	const prefix = `${SHARE_SESSION_PRINCIPAL_KIND}:`;
+	const ids = revisions
+		.filter(
+			(revision) =>
+				revision.createdByKind === "service" &&
+				revision.createdById.startsWith(prefix),
+		)
+		.map((revision) => revision.createdById.slice(prefix.length));
+	if (!ids.length)
+		return new Map<string, { email: string; name: string | null }>();
+	const people = await listOsShareSessionPeople(queryDb(context), {
+		organizationId,
+		sessionIds: ids,
+	});
+	return new Map(
+		[...people].map(([sessionId, person]) => [`${prefix}${sessionId}`, person]),
+	);
+}
+
+export const outputsHistory = readOs.outputs.history.handler(
+	async ({ input, context }) => {
+		const output = await requireOutput(context, input.outputId);
+		const scope = {
+			organizationId: output.organizationId,
+			outputId: output.id,
+		};
+		const selected = input.revisionId
+			? await getOsOutputRevision(queryDb(context), {
+					organizationId: output.organizationId,
+					workspaceId: output.workspaceId ?? undefined,
+					revisionId: input.revisionId,
+				})
+			: input.revision
+				? await getOsOutputRevisionByNumber(queryDb(context), {
+						...scope,
+						revision: input.revision,
+					})
+				: null;
+		const exact =
+			selected?.outputId === output.id &&
+			(!input.revision || input.revision === selected.revision)
+				? selected
+				: null;
+		const pinned = Boolean(input.revision || input.revisionId);
+		const rows = pinned
+			? exact
+				? [exact]
+				: []
+			: await listOsOutputRevisions(queryDb(context), scope, {
+					limit: 50,
+					beforeRevision: input.beforeRevision,
+				});
+		await requireDerivedRevisionsAccess(context, rows);
+		const { factoryCardRevisionRequests } =
+			await import("../../services/factory-card-revisions");
+		const newest =
+			output.kind === "sheet" && !pinned && !input.beforeRevision && rows[0]
+				? await getOsOutputRevision(queryDb(context), {
+						organizationId: output.organizationId,
+						revisionId: rows[0].id,
+					})
+				: null;
+		const pending = newest
+			? await factoryCardRevisionRequests(
+					context,
+					mapOsOutputRevisionRow(newest),
+				)
+			: [];
+		const people = await shareLinkSavers(context, output.organizationId, rows);
+		const authors = new Map(
+			(
+				await listTedixPeople(
+					queryDb(context),
+					rows
+						.filter((revision) => revision.createdByKind === "user")
+						.map((revision) => revision.createdById),
+				)
+			).map((person) => [person.userId, person.name?.trim() || person.email]),
+		);
+		const callerId =
+			context.authType === "user" ? context.user?.sub : undefined;
+		const named = <
+			Revision extends { createdByKind: string; createdById: string },
+		>(
+			revision: Revision,
+		) => {
+			const person = people.get(revision.createdById);
+			if (person)
+				return {
+					...revision,
+					savedBy: { through: "share_link" as const, ...person },
+				};
+			const name =
+				revision.createdByKind === "user"
+					? authors.get(revision.createdById)
+					: undefined;
+			return name
+				? {
+						...revision,
+						author: { name, self: revision.createdById === callerId },
+					}
+				: revision;
+		};
+		return {
+			revisions: exact
+				? [named(mapOsOutputRevisionRow(exact))]
+				: rows.map((row) => named(mapOsOutputRevisionMetadata(row))),
+			nextBeforeRevision:
+				!pinned && rows.length === 50 ? rows.at(-1)!.revision : null,
+			pending,
+		};
+	},
+);
+
+export const outputsGet = readOs.outputs.get.handler(
+	async ({ input, context }) => {
+		const output = await requireOutput(
+			context,
+			input.outputId,
+			"outputs.read",
+			input.workspaceId,
+		);
+		const currentRevision = await readVisibleOutputRevision(context, output);
+		const candidate = hasTedisReadAuthorization(context)
+			? await findKernelRuntimeRunForOutputRevision(queryDb(context), {
+					organizationId: output.organizationId,
+					outputId: output.id,
+					revisionId: currentRevision.id,
+				})
+			: null;
+		const access = candidate
+			? await resolveKernelConversationAccess(context.db, {
+					organizationId: output.organizationId,
+					conversationId: candidate.conversationId,
+					descopeUserId: context.descopeUserId ?? context.user?.sub ?? null,
+					required: "read",
+				})
+			: null;
+		return {
+			output: mapOsOutputRow(output),
+			currentRevision,
+			authoringHomeRun:
+				candidate && access?.allowed ? { runId: candidate.id } : null,
+		};
+	},
+);
