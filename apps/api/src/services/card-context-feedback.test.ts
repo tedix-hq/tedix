@@ -2,6 +2,7 @@ import { expect, it, vi } from "vite-plus/test";
 const mocks = vi.hoisted(() => ({
 	get: vi.fn(),
 	record: vi.fn(),
+	list: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/user-configs", () => ({
 	getUserConfig: mocks.get,
@@ -9,7 +10,7 @@ vi.mock("@tedix/db/queries/user-configs", () => ({
 }));
 vi.mock("@tedix/db/queries/learning-interactions", () => ({
 	recordLearningInteraction: mocks.record,
-	listLearningInteractions: vi.fn(),
+	listLearningInteractions: mocks.list,
 }));
 vi.mock("@tedix/db/queries/memory-graph/facts", () => ({
 	createFact: vi.fn(),
@@ -61,3 +62,48 @@ it("rejects feedback without a personal sampled question and refuses another org
 	).rejects.toThrow("no context question");
 	expect(mocks.record).not.toHaveBeenCalled();
 });
+
+it.each(["inline", "background"])(
+	"saves feedback and warns once when %s learning throws",
+	async (mode) => {
+		mocks.get.mockResolvedValue({
+			revision: 1,
+			value: {
+				sampled: { a: "relationship.followup" },
+				answered: ["a"],
+			},
+		});
+		mocks.list.mockImplementationOnce(() => {
+			throw new TypeError("private learning error");
+		});
+		const waitUntil = vi.fn<(learning: Promise<unknown>) => void>();
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			const requestContext =
+				mode === "background" ? { ...context, waitUntil } : context;
+			await expect(
+				recordCardContext(requestContext, "fictional-person", {
+					cardId: "a",
+					clientEventId: crypto.randomUUID(),
+					enough: false,
+					chip: "who",
+				}),
+			).resolves.toEqual({ saved: true });
+			if (mode === "background") {
+				expect(waitUntil).toHaveBeenCalledTimes(1);
+				await expect(waitUntil.mock.calls[0]![0]).resolves.toBeUndefined();
+			}
+			expect(warn.mock.calls).toEqual([
+				[
+					{
+						component: "card-context-feedback",
+						event: "card_context_learning_failed",
+						exception: { type: "TypeError" },
+					},
+				],
+			]);
+		} finally {
+			warn.mockRestore();
+		}
+	},
+);

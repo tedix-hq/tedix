@@ -27,6 +27,7 @@ import {
 	buildBrainWriteQualityEnvelope,
 	mergeBrainWriteMetadata,
 } from "./brain-write-quality";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { requireOrgId } from "../rpc/org-scope";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
 
@@ -184,7 +185,13 @@ export async function recordCardContext(
 			actorId,
 			classId,
 			input.chip,
-		).catch(() => {});
+		).catch((error: unknown) => {
+			console.warn({
+				component: "card-context-feedback",
+				event: "card_context_learning_failed",
+				exception: safeExceptionTopology(error),
+			});
+		});
 		if (context.waitUntil) context.waitUntil(learning);
 		else await learning;
 	}
