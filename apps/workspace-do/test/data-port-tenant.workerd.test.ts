@@ -7,6 +7,7 @@ import {
 	createDbQueryClient,
 	type DbQueryClient,
 } from "@tedix/db/query-client";
+import { apps } from "@tedix/db/schema/apps";
 import { connectionInstances } from "@tedix/db/schema/connection-instances";
 import { connectionProviders } from "@tedix/db/schema/connection-providers";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
@@ -28,6 +29,7 @@ import {
 } from "@tedix/db/schema/cognitive";
 import { projects } from "@tedix/db/schema/projects";
 import { tedis } from "@tedix/db/schema/tedis";
+import { appTools } from "@tedix/db/schema/tools";
 import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
 import {
 	workAttemptMessages,
@@ -36,6 +38,7 @@ import {
 	workItemComments,
 	workItems,
 } from "@tedix/db/schema/work-items";
+import { withD1Ledger } from "@tedix/db/slow-query";
 import { getTableColumns, getTableName } from "drizzle-orm";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
@@ -562,6 +565,119 @@ describe("workspace agent data storage", () => {
 			expect(shown).not.toContain('"ben"');
 			expect(shown).not.toContain("grant");
 			expect(shown).not.toContain("subject");
+		});
+	});
+
+	test("describes tools across candidate apps with bounded concurrent lookups", async () => {
+		const bindings = env as unknown as WorkspaceEnv;
+		const core = createDbQueryClient(bindings.DB);
+		const providerId = "fixture-drive";
+		const connectionInstanceId = "fixture-account";
+		const candidates = [
+			["a", "read_first", "read", connectionInstanceId],
+			["b", "write_first", "write", connectionInstanceId],
+			["c", "ambiguous", "read", connectionInstanceId],
+			["d", "ambiguous", "read", connectionInstanceId],
+			["e", "read_second", "read", connectionInstanceId],
+			["f", "write_second", "write", connectionInstanceId],
+			["g", "wrong_account", "read", "other-account"],
+		] as const;
+		await bindings.DB.batch([
+			bindings.DB.prepare(ddl(apps)),
+			bindings.DB.prepare(ddl(appTools)),
+			bindings.DB.prepare(
+				"CREATE TABLE app_tool_csp_domains (id TEXT, app_tool_id TEXT, domain_type TEXT, domain_url TEXT, active INTEGER, created_at TEXT)",
+			),
+		]);
+		const inputSchema = {
+			type: "object" as const,
+			properties: { folder: { type: "string" } },
+		};
+		const paths = [["folder"]];
+		for (const [appId, toolId, operation, account] of candidates) {
+			await core.batch([
+				core.insert(apps).values({
+					id: appId,
+					name: appId,
+					slug: appId,
+					organizationId: scope.organizationId,
+					metadata: {
+						mcpConfig: {
+							connectionProviderId: providerId,
+							connectionInstanceId: account,
+							connectionScope: "user",
+						},
+					},
+				}),
+				core.insert(appTools).values({
+					id: `tool-${appId}`,
+					appId,
+					toolId,
+					title: toolId,
+					toolTypeId: "rpc",
+					enabled: true,
+					inputSchema,
+					annotations: { readOnlyHint: operation === "read" },
+					config: {
+						endpoint: toolId,
+						transport: "external",
+						auth: {
+							type: "connection",
+							connectionId: providerId,
+							scopes: ["folder"],
+						},
+						connectionReadOnly: operation === "read",
+						personalResourceBinding: {
+							operation,
+							resourceType: "folder",
+							paths,
+						},
+					},
+				}),
+			]);
+		}
+		const ws = tenantStoreStub(bindings.WORKSPACE, bindings, scope);
+		await runInDurableObject(ws, async (_instance, state) => {
+			state.storage.sql.exec(
+				"INSERT INTO os_workspaces (id, organization_id, name, created_by_kind, created_by_id) VALUES (?, ?, 'Sources', 'user', 'fixture')",
+				scope.workspaceId,
+				scope.organizationId,
+			);
+			state.storage.sql.exec(
+				"INSERT INTO os_workspace_resources (id, organization_id, workspace_id, provider_id, connection_scope, connection_instance_id, provider_access, required_scopes, resource_type, provider_resource_id, name, status, created_by_kind, created_by_id) VALUES ('source', ?, ?, ?, 'user', ?, '{\"canRead\":true,\"canWrite\":true}', '[\"folder\"]', 'folder', 'folder-1', 'Source', 'active', 'user', 'fixture')",
+				scope.organizationId,
+				scope.workspaceId,
+				providerId,
+				connectionInstanceId,
+			);
+			const data = port(createTenantStoreDb(state.storage), true, { core });
+			let peakInFlight = 0;
+			const description = await withD1Ledger(
+				"describe-account",
+				() => data.describeAccount("source"),
+				{
+					analytics: {
+						worker: "fixture",
+						sink: {
+							writeDataPoint({ doubles }) {
+								// The ledger emits peak concurrency after its four query totals.
+								peakInFlight = doubles[4] ?? 0;
+							},
+						},
+					},
+				},
+			);
+			expect(peakInFlight).toBe(4);
+			const tool = (name: string) => ({
+				name,
+				inputSchema,
+				resourcePaths: paths,
+			});
+			expect(description).toEqual({
+				providerResourceId: "folder-1",
+				tools: [tool("read_first"), tool("read_second")],
+				writeTools: [tool("write_first"), tool("write_second")],
+			});
 		});
 	});
 

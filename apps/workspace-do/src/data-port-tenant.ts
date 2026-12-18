@@ -118,6 +118,21 @@ import {
 	stopRun,
 } from "./data-port-runs";
 
+async function mapAccountLookups<T, Result>(
+	items: T[],
+	load: (item: T) => Promise<Result>,
+): Promise<Result[]> {
+	// Leave room for other I/O within the Worker's connection limit.
+	const batchSize = 4;
+	const results: Result[] = [];
+	for (let offset = 0; offset < items.length; offset += batchSize) {
+		results.push(
+			...(await Promise.all(items.slice(offset, offset + batchSize).map(load))),
+		);
+	}
+	return results;
+}
+
 export interface TenantDataPortDeps {
 	organizationId: string;
 	workspaceId: string;
@@ -309,19 +324,25 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 			},
 		);
 		const scopes = new Set<string>(JSON.parse(resource.requiredScopes));
+		const surfaces = await mapAccountLookups(
+			candidates.filter(
+				(candidate) => candidate.connectionProviderId === providerId,
+			),
+			(candidate) =>
+				getAppByIdWithToolsForOrganization(core, candidate.id, organizationId),
+		);
 		const tools: Array<{
 			name: string;
 			inputSchema: unknown;
 			resourcePaths: string[][];
 		}> = [];
 		const writeTools: typeof tools = [];
-		for (const candidate of candidates) {
-			if (candidate.connectionProviderId !== providerId) continue;
-			const surface = await getAppByIdWithToolsForOrganization(
-				core,
-				candidate.id,
-				organizationId,
-			);
+		const eligibleTools: Array<{
+			appId: string;
+			writing: boolean;
+			tool: (typeof tools)[number];
+		}> = [];
+		for (const surface of surfaces) {
 			const routing = surface?.app.metadata?.mcpConfig;
 			if (
 				!surface ||
@@ -358,17 +379,29 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 					!("paths" in binding.data)
 				)
 					continue;
-				const resolved = await findWorkspaceConnectionTool(core, {
-					...route,
-					toolName: tool.toolId,
-				});
-				if (resolved?.appId === candidate.id)
-					(writing ? writeTools : tools).push({
+				eligibleTools.push({
+					appId: surface.app.id,
+					writing,
+					tool: {
 						name: tool.toolId,
 						inputSchema: tool.inputSchema,
 						resourcePaths: binding.data.paths,
-					});
+					},
+				});
 			}
+		}
+		const resolvedTools = await mapAccountLookups(
+			eligibleTools,
+			async (entry) => {
+				const resolved = await findWorkspaceConnectionTool(core, {
+					...route,
+					toolName: entry.tool.name,
+				});
+				return resolved?.appId === entry.appId ? entry : null;
+			},
+		);
+		for (const entry of resolvedTools) {
+			if (entry) (entry.writing ? writeTools : tools).push(entry.tool);
 		}
 		return {
 			providerResourceId: resource.providerResourceId,
