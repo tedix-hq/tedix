@@ -5,6 +5,7 @@ import {
 } from "@tedix/api-contract/schemas/workspace-chat-destinations";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { listWritableWorkspaceChatDestinations } from "@tedix/db/queries/os-workspace-access";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 
 /** What a private chat becomes visible to when it moves into a shared workspace. */
 export function chatMoveVisibility(
@@ -61,7 +62,12 @@ export async function listWorkspaceChatDestinations(
 					(a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id),
 				),
 		};
-	} catch {
+	} catch (error) {
+		console.error({
+			event: "workspace_chat_destinations.failed",
+			organizationId,
+			exception: safeExceptionTopology(error),
+		});
 		return {
 			status: "refused",
 			message: "Workspaces could not be listed. Try again.",

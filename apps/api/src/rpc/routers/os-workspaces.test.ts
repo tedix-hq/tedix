@@ -13,6 +13,7 @@ import {
 
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
+import * as workspaceAccess from "@tedix/db/queries/os-workspace-access";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 // The same digest the export path records, so a lineage assertion compares
@@ -192,6 +193,42 @@ describe("workspaces", () => {
 			destination,
 			visibilityNotice: targets.items[0]?.visibilityNotice,
 		});
+	});
+
+	it("logs only exception topology and refuses when the chat destinations query fails", async () => {
+		const organizationId = "org-1";
+		const query = vi
+			.spyOn(workspaceAccess, "listWritableWorkspaceChatDestinations")
+			.mockRejectedValueOnce(
+				new Error("private query text", {
+					cause: new TypeError("private parameter value"),
+				}),
+			);
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+		try {
+			await expect(
+				listWorkspaceChatDestinations(c.env, {
+					organizationId,
+					workspaceId: "workspace-1",
+					userId: "user-1",
+				}),
+			).resolves.toEqual({
+				status: "refused",
+				message: "Workspaces could not be listed. Try again.",
+			});
+			expect(log.mock.calls).toEqual([
+				[
+					{
+						event: "workspace_chat_destinations.failed",
+						organizationId,
+						exception: { type: "Error", cause: { type: "TypeError" } },
+					},
+				],
+			]);
+		} finally {
+			log.mockRestore();
+			query.mockRestore();
+		}
 	});
 
 	it("saves a chat as a workspace with the outputs it made, once", async () => {
