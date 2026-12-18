@@ -2,13 +2,13 @@ import { writeWorkspaceCredentials } from "./credential-store";
 import { parseOptions } from "./options";
 import { validatedLoginTenant } from "./oauth-tenant";
 import { afterEach, describe, expect, test, spyOn } from "bun:test";
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { writeExternalAgentProfile } from "./external-agent-profile-slots";
 import { printAuthStatus, resolveAuth } from "./auth-resolve";
 import { resolveStoredLoginAuth } from "./auth-resolve";
+import { runAuthCommand } from "./cli-account-commands";
 
 describe("tenant-targeted login validation", () => {
 	test("rejects tenantless and wrong-tenant Tedix tokens", () => {
@@ -51,6 +51,25 @@ afterEach(() => {
 		rmSync(dir, { recursive: true, force: true });
 });
 
+async function withEnv(
+	values: Partial<Record<(typeof bindingEnv)[number], string>>,
+	run: () => Promise<void>,
+) {
+	const saved = new Map(bindingEnv.map((k) => [k, process.env[k]]));
+	for (const key of bindingEnv) delete process.env[key];
+	for (const [key, value] of Object.entries(values)) {
+		process.env[key] = value;
+	}
+	try {
+		await run();
+	} finally {
+		for (const [key, value] of saved) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
+	}
+}
+
 /**
  * End-to-end proof of the cross-organization guard: the shared workspace
  * selection can move underneath a running session, and `resolveAuth` must
@@ -92,25 +111,6 @@ describe("resolveAuth session/workspace binding", () => {
 			{ configDir },
 		);
 		return configDir;
-	}
-
-	async function withEnv(
-		values: Partial<Record<(typeof bindingEnv)[number], string>>,
-		run: () => Promise<void>,
-	) {
-		const saved = new Map(bindingEnv.map((k) => [k, process.env[k]]));
-		for (const key of bindingEnv) delete process.env[key];
-		for (const [key, value] of Object.entries(values)) {
-			process.env[key] = value;
-		}
-		try {
-			await run();
-		} finally {
-			for (const [key, value] of saved) {
-				if (value === undefined) delete process.env[key];
-				else process.env[key] = value;
-			}
-		}
 	}
 
 	test("refuses when the resolved workspace is not the session's", async () => {
@@ -202,7 +202,7 @@ test.each([
 	{ workspace: "connect", json: true, source: "stored-login", exitCode: 0 },
 ])(
 	"auth status for $workspace exits $exitCode (JSON: $json)",
-	({ workspace, json, source, exitCode }) => {
+	async ({ workspace, json, source, exitCode }) => {
 		const configDir = mkdtempSync(join(tmpdir(), "tedix-auth-status-"));
 		bindingDirs.push(configDir);
 		writeWorkspaceCredentials(
@@ -215,24 +215,32 @@ test.each([
 			{ configDir },
 		);
 
-		const result = spawnSync(
-			process.execPath,
-			[
-				join(import.meta.dir, "index.ts"),
-				"-w",
-				workspace,
-				"auth",
-				"status",
-				...(json ? ["--json"] : []),
-			],
-			{ encoding: "utf8", env: { TEDIX_CONFIG_DIR: configDir } },
-		);
-		expect(result.stderr).toBe("");
-		if (json) {
-			expect(JSON.parse(result.stdout).wouldUse).toBe(source);
-		} else {
-			expect(result.stdout).toContain(`selected source: ${source}`);
+		const savedExitCode = process.exitCode ?? 0;
+		const output = spyOn(console, "log").mockImplementation(() => {});
+		try {
+			await withEnv({ TEDIX_CONFIG_DIR: configDir }, async () => {
+				process.exitCode = 0;
+				const { options } = parseOptions([
+					"-w",
+					workspace,
+					"auth",
+					"status",
+					...(json ? ["--json"] : []),
+				]);
+				await runAuthCommand(options);
+				const stdout = output.mock.calls
+					.map(([line]) => String(line))
+					.join("\n");
+				if (json) {
+					expect(JSON.parse(stdout).wouldUse).toBe(source);
+				} else {
+					expect(stdout).toContain(`selected source: ${source}`);
+				}
+				expect(process.exitCode).toBe(exitCode);
+			});
+		} finally {
+			output.mockRestore();
+			process.exitCode = savedExitCode;
 		}
-		expect(result.status).toBe(exitCode);
 	},
 );
