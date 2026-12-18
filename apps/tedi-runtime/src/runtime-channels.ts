@@ -19,7 +19,7 @@ import type { AgentTediDO } from "./do";
 import type { ActiveTurnBinding } from "./runtime-state";
 import { embeddedToolFitGuidance } from "./embedded-tool-fit";
 import { refuseOverEmbeddedTurnQuota } from "./embedded-turn-quota";
-import { buildRunId, isEphemeralSession } from "./ledger-mirror";
+import { buildRunId, isEphemeralSession } from "./ledger-turn-identity";
 import { createPageToolSet, PAGE_TOOLS_SYSTEM_NOTE } from "./page-tool-broker";
 import { cacheOrderedSystemPrompt } from "./prompt-cache";
 import { CODE_MODE_BATCHING_NOTE } from "./facet-turn-context";

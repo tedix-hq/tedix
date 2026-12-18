@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { deriveIdempotencyKey } from "@tedix/tedi-session/session-repo";
 import { nativeToolMarkers, tediDo } from "../test/tedi-do";
-import { buildRunId } from "./ledger-mirror";
+import { buildRunId } from "./ledger-turn-identity";
 
 const RAW = [
 	"From: sender@example.com",

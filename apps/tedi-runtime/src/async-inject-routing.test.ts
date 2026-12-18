@@ -4,7 +4,7 @@ import {
 	tediDo,
 	workflowImageBucketProbe,
 } from "../test/tedi-do";
-import { buildRunId, buildWorkflowInstanceId } from "./ledger-mirror";
+import { buildRunId, buildWorkflowInstanceId } from "./ledger-turn-identity";
 
 // Native Workflow IDs must be valid and distinct even for long shared prefixes.
 const colonId = "kern:req:abc-123";

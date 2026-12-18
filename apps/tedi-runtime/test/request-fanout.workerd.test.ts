@@ -1,7 +1,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { expect, it, vi } from "vite-plus/test";
-import { buildWorkflowInstanceId } from "../src/ledger-mirror";
+import { buildWorkflowInstanceId } from "../src/ledger-turn-identity";
 import {
 	cancelDelegatedTurn,
 	dispatchFanoutBatch,

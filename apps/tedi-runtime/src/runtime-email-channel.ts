@@ -21,7 +21,7 @@ import {
 	selectEmailTurnTools,
 } from "./email-turn-tools";
 import { CODE_MODE_BATCHING_NOTE } from "./facet-turn-context";
-import { buildRunId } from "./ledger-mirror";
+import { buildRunId } from "./ledger-turn-identity";
 import { createPoppyAgentAiTools } from "./poppy-agent-tools";
 import type { RuntimeChannelsHost } from "./runtime-channels";
 import { logTediRuntimeFailure } from "./runtime-failure-log";

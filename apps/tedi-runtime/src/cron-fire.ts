@@ -22,7 +22,7 @@ import {
 	formatScheduledTaskPrompt,
 	type ScheduledTaskRecurrence,
 } from "./scheduled-task-prompt";
-import { buildRunId, buildWorkflowInstanceId } from "./ledger-mirror";
+import { buildRunId, buildWorkflowInstanceId } from "./ledger-turn-identity";
 import { workflowDispatchDiagnostics } from "./durable-messages-send";
 import {
 	cronPacingKey,

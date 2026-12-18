@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { memoryStorage, tediDo } from "../test/tedi-do";
-import { buildRunId, buildWorkflowInstanceId } from "./ledger-mirror";
+import { buildRunId, buildWorkflowInstanceId } from "./ledger-turn-identity";
 
 const runId = buildRunId("tedi-1", "request-1", "mcp");
 const workflowId = buildWorkflowInstanceId("request-1");

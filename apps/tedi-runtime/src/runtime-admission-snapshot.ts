@@ -3,7 +3,7 @@ import {
 	findRuntimeAdmissionIdentity,
 	findRuntimeAdmissionReceipt,
 } from "@tedix/db/queries/durable-sqlite/runtime-admission";
-import { buildRunId } from "./ledger-mirror";
+import { buildRunId } from "./ledger-turn-identity";
 import {
 	assertStoredAgentToolDisposition,
 	assertStoredTelegramDisposition,

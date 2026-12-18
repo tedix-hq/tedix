@@ -26,7 +26,7 @@ import {
 	evaluationSessionKey,
 	type EvaluationAdmission,
 } from "./evaluation-context";
-import { buildRunId, buildWorkflowInstanceId } from "./ledger-mirror";
+import { buildRunId, buildWorkflowInstanceId } from "./ledger-turn-identity";
 import type { RuntimeFacetTurnsHost } from "./runtime-facet-turns";
 import { logTediRuntimeFailure } from "./runtime-failure-log";
 import {

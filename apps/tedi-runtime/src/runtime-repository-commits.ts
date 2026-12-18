@@ -6,7 +6,7 @@ import {
 	updateTediRuntimeApprovalResolution,
 } from "@tedix/db/queries/tedi-runtime-bootstrap";
 import { decryptTediSecret } from "@tedix/db/utils/secrets-encryption";
-import { buildRunId } from "./ledger-mirror";
+import { buildRunId } from "./ledger-turn-identity";
 import {
 	commitRepoChanges as repoApiCommitChanges,
 	openPullRequest as repoApiOpenPullRequest,

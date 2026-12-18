@@ -16,7 +16,7 @@ import {
 	EMBEDDED_TRANSCRIPT_LIMIT,
 	projectEmbeddedTranscript,
 } from "./embedded-transcript";
-import { buildRunId } from "./ledger-mirror";
+import { buildRunId } from "./ledger-turn-identity";
 import { fetchIsolateDo, type ResolvedTedi } from "./isolate-health";
 import {
 	type EmbeddedClaims,

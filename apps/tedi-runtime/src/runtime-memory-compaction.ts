@@ -10,7 +10,7 @@ import {
 } from "@tedix/tedi-session/session-repo";
 import { resolveMaxAiRequestBytes } from "./ai-request-guard";
 import { buildCompactionLedgerPayload } from "./compaction-ledger";
-import { sanitizeTurnKey } from "./ledger-mirror";
+import { sanitizeTurnKey } from "./ledger-turn-identity";
 import { ObserverProviderResponseError } from "./llm";
 import { observerCompletion } from "./observer-llm";
 import { summarizeContextEntries } from "./pi-compaction";

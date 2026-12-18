@@ -5,7 +5,7 @@ import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { type HarnessLoopPolicy } from "@tedix/context-core/harness-version";
 import type { ArtifactsPushReceipt } from "./artifacts-git";
 import type { AgentTediDO } from "./do";
-import { isEphemeralSession } from "./ledger-mirror";
+import { isEphemeralSession } from "./ledger-turn-identity";
 import {
 	type MaintenanceEffectReceipt,
 	type MaintenanceEffectResult,

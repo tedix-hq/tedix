@@ -34,7 +34,7 @@ import {
 import { personChatConversationForInject } from "./agent-run-tools";
 import { isHomeWorkOrderTurn } from "./cognitive-addenda";
 import { trustedInstructionOriginForInject } from "./inference-guardrails";
-import { buildRunId, buildWorkflowInstanceId } from "./ledger-mirror";
+import { buildRunId, buildWorkflowInstanceId } from "./ledger-turn-identity";
 import { actingMemberForRequest } from "./mcp-authorization";
 import { callerTrustTierForRequest } from "./mcp-caller-trust";
 import { turnModelForInject } from "./model-policy";

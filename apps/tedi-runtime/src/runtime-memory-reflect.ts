@@ -30,7 +30,7 @@ import {
 	createTurnLearningTelemetry,
 	type LearningTelemetry,
 } from "./learning-telemetry";
-import { isEphemeralSession, sanitizeTurnKey } from "./ledger-mirror";
+import { isEphemeralSession, sanitizeTurnKey } from "./ledger-turn-identity";
 import { resolveSurfaceModelRef } from "./model-policy";
 import {
 	buildMemorySourceEvidence,

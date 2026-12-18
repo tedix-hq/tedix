@@ -4,7 +4,7 @@ import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-ident
 import { DEFAULT_SESSION_KEY } from "@tedix/tedi-session/session-harness";
 import { OPERATOR_COMPUTER_SCOPE } from "./computer-workspace-scope";
 import { ConversationFacet } from "./conversation-facet";
-import { buildRunId, buildWorkflowInstanceId } from "./ledger-mirror";
+import { buildRunId, buildWorkflowInstanceId } from "./ledger-turn-identity";
 import { settledWorkflow, terminateWorkflow } from "./workflow-cancellation";
 import { type WorkflowDispatchContext } from "./workflow-start-watchdog";
 import type { RuntimeRequestHost } from "./runtime-request-host";

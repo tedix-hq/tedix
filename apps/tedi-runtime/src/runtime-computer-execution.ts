@@ -20,7 +20,7 @@ import { type ComputerWorkspaceScope } from "./computer-workspace-scope";
 import { ConversationFacet } from "./conversation-facet";
 import { isDuplicateWorkflowInstanceError } from "./durable-messages-send";
 import { unknownRecord } from "./facet-turn-context";
-import { buildRunId, buildWorkflowInstanceId } from "./ledger-mirror";
+import { buildRunId, buildWorkflowInstanceId } from "./ledger-turn-identity";
 import {
 	logTediRuntimeFailure,
 	logTediRuntimeState,

@@ -5,7 +5,7 @@ import {
 	buildRunId,
 	buildWorkflowInstanceId,
 	sanitizeTurnKey,
-} from "./ledger-mirror";
+} from "./ledger-turn-identity";
 import type { RuntimeWorkflowHost } from "./runtime-workflow-host";
 
 export const runtimeWorkflowFanout = {

@@ -6,13 +6,12 @@ import type { HttpPlatformClient } from "./brain/platform-client";
 import type { RecentTurn } from "./bridge-turn-input";
 import { type DurableCodePause } from "./durable-codemode-lifecycle";
 import {
-	isEphemeralSession,
-	ledgerMessageForRead,
 	type MirrorFailedTurnOpts,
 	mirrorFailedTurnToLedger,
 	mirrorTurnToLedger,
-	readLedgerConversation,
 } from "./ledger-mirror";
+import { ledgerMessageForRead, readLedgerConversation } from "./ledger-reader";
+import { isEphemeralSession } from "./ledger-turn-identity";
 import { LEDGER_OUTBOX_REDRIVE_SECONDS } from "./runtime-event-outbox-queue";
 import {
 	logTediRuntimeDiagnostic,

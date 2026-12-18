@@ -12,15 +12,14 @@
 import assert from "node:assert/strict";
 import type { TediRuntimeEvent } from "@tedix/api-contract/schemas/cognitive-runtime";
 import type { HttpPlatformClient } from "./brain/platform-client";
+import { mirrorFailedTurnToLedger, mirrorTurnToLedger } from "./ledger-mirror";
+import { ledgerMessageForRead } from "./ledger-reader";
 import {
 	buildRunId,
 	isEphemeralSession,
-	ledgerMessageForRead,
-	mirrorFailedTurnToLedger,
-	mirrorTurnToLedger,
 	parseRunSurface,
 	sanitizeTurnKey,
-} from "./ledger-mirror";
+} from "./ledger-turn-identity";
 
 const TEDI = "5eed0042-0000-4000-8000-000000000042"; // colonless UUID
 

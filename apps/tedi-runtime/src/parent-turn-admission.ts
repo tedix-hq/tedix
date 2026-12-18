@@ -13,7 +13,7 @@ import {
 	readNativeWorkflowStatus,
 } from "./workflow-status";
 import { type FacetWorkflowTurnInput } from "./delegated-work-lease";
-import { buildRunId } from "./ledger-mirror";
+import { buildRunId } from "./ledger-turn-identity";
 import {
 	maintenanceCompletionReceiptHash,
 	type MaintenanceEffectReceipt,

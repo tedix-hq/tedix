@@ -21,7 +21,7 @@ import { observerCompletion } from "./observer-llm";
 import type { ChatTurnParams } from "./chat-turn-input";
 import type { AgentTediDO } from "./do";
 import { type DurableCodePause } from "./durable-codemode-lifecycle";
-import { parseRunSurface } from "./ledger-mirror";
+import { parseRunSurface } from "./ledger-turn-identity";
 import { logTediRuntimeFailure } from "./runtime-failure-log";
 import { type FacetTurnUsage } from "./step-telemetry";
 import { facetJudgeSynthesis } from "./facet-judge-synthesis";

@@ -93,7 +93,8 @@ import {
 import { KeyedFacetTurnGate } from "./facet-turn-gate";
 import { FacetTurnAdmission } from "./facet-turn-admission";
 import { ArtifactContributionReceipts } from "./artifact-contribution-receipts";
-import { buildRunId, readDurableLedgerState } from "./ledger-mirror";
+import { readDurableLedgerState } from "./ledger-reader";
+import { buildRunId } from "./ledger-turn-identity";
 import { LedgerSequence } from "./ledger-sequence";
 import type { AgentMcpRuntime } from "./mcp-client-runtime";
 import { NativeToolLedger } from "./native-tool-ledger";

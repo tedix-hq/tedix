@@ -20,48 +20,22 @@
  * `runtimeEventId(...)` makes the mirror idempotent on retries.
  */
 
-import { callRpc } from "@tedix/api-client/internal";
 import type { BodyExecutionUsage } from "@tedix/api-contract/schemas/body-certification";
-import {
-	type TediMessage,
-	type TediRuntimeEvent,
-} from "@tedix/api-contract/schemas/cognitive-runtime";
+import type { TediRuntimeEvent } from "@tedix/api-contract/schemas/cognitive-runtime";
 import { type TediRuntimeEventKind } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
-import { type ReadMessagesOutput } from "@tedix/api-contract/schemas/cognitive-runtime-inputs";
-import { classifyRunTerminalReason } from "@tedix/api-contract/schemas/cognitive-runtime-terminal";
-import { buildTediTurnRuntimeEvent } from "@tedix/api-contract/utils/runtime-events";
-import { DescopeAccessKeyExchange } from "@tedix/auth/access-key-exchange";
-import {
-	buildRuntimeRunId,
-	buildRuntimeWorkflowInstanceId,
-	isEphemeralSessionKey,
-	parseRuntimeRunSurface,
-	sanitizeRuntimeTurnKey,
-} from "@tedix/api-contract/utils/runtime-identity";
 import type { HttpPlatformClient } from "./brain/platform-client";
-import type { TediSessionDurableState } from "@tedix/tedi-session/session-harness";
-import {
-	ledgerReadToDurableState,
-	type LedgerConversationRead,
-} from "./compaction-ledger";
 import type { DurableCodePause } from "./durable-codemode-lifecycle";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
-import { loadTediSecrets } from "./platform-client-factory";
-
-const RUNTIME_BACKEND = "cloudflare-agents" as const;
-
-interface TurnBlob {
-	content: string;
-	attachments?: LedgerAttachment[];
-	ts: number;
-}
-
-interface LedgerAttachment {
-	content: string;
-	fileName: string;
-	mimeType: string;
-	type: "audio" | "file" | "image";
-}
+import {
+	approvalRequestedPayload,
+	buildConversationCreatedEvent,
+	buildEvent,
+	failedAssistantMessagePayload,
+	messagePayload,
+	runCompletedPayload,
+	runFailedPayload,
+	type TurnBlob,
+} from "./ledger-turn-payloads";
 
 export interface MirrorTurnOpts {
 	platform: HttpPlatformClient;
@@ -118,58 +92,6 @@ export interface MirrorTurnOpts {
 
 function isoFromTs(ts: number): string {
 	return new Date(ts).toISOString();
-}
-
-/**
- * Build the deterministic per-turn runId: `${tediId}:${surface}:${turnKey}`.
- * `surface` is a body-neutral channel tag (`chat` | `mcp`), never a body name —
- * an isolate facet and a runtime body both emit `chat` for interactive turns.
- * `turnKey` is a STABLE, colon-free token derived from the inbound message's
- * client-generated id (sanitized via {@link sanitizeTurnKey}), never a
- * wall-clock or server-generated random.
- */
-export function buildRunId(
-	tediId: string,
-	turnKey: string,
-	surface: string = "chat",
-): string {
-	return buildRuntimeRunId({ tediId, turnKey, surface });
-}
-
-/**
- * Normalize a raw client-generated id into a colon-free, whitespace-collapsed
- * `turnKey` safe for the `${tediId}:${surface}:${turnKey}` runId scheme.
- *
- * - Strips surrounding `<>` (email Message-IDs are angle-bracketed).
- * - Replaces every `:` with `_` — a colon in the key would shift the
- *   second-to-last segment {@link parseRunSurface} reads, corrupting the
- *   surface tag and the `{runId}:{seq}` event-id dedup.
- * - Collapses internal whitespace runs to a single `_` and trims.
- *
- * Throws on an empty result: callers MUST pass a real inbound id. A fabricated
- * (clock/random) key is the bug this refactor removes, so we fail loudly rather
- * than invent one.
- */
-export function sanitizeTurnKey(raw: string): string {
-	return sanitizeRuntimeTurnKey(raw);
-}
-
-export function buildWorkflowInstanceId(raw: string): string {
-	return buildRuntimeWorkflowInstanceId(raw);
-}
-
-/**
- * Extract the surface segment from a runId, preserving whatever tag it already
- * carries (including the legacy body-name tag `isolate`) so reconstruction is
- * byte-stable: `buildRunId(t, parseRunSurface(r) === surface ? key : key, ...)`
- * round-trips — concretely `buildRunId(t, key, parseRunSurface(r)) === r` for
- * any `r = ${t}:${surface}:${key}` where `t` is a colonless UUID and `key` is a
- * colon-free turnKey (the only kind {@link buildRunId} ever produces). This is
- * what keeps the `{runId}:{seq}` event-id dedup from breaking on the deploy
- * boundary.
- */
-export function parseRunSurface(runId: string): string {
-	return parseRuntimeRunSurface(runId);
 }
 
 /**
@@ -277,91 +199,36 @@ async function safeRecord(
 	}
 }
 
-/**
- * Session-key convention for EPHEMERAL (test / validation) traffic.
- *
- * The DO builds `conversationId = "{slug}:{sessionKey}"` and durably mirrors
- * every turn to the cognitive ledger. Validation harnesses (codex/claude/val/
- * smoke/probe) that mint real chat turns would therefore leave permanent ledger
- * conversations. Any harness that prefixes its session key with `__throwaway:`
- * (or `__test:`) opts that traffic out of durable ledger mirroring + brain
- * bridging — the turn still runs and replies normally; it just isn't recorded.
- *
- * `sessionKey` here is the part AFTER the slug in the conversation id.
- */
-export function isEphemeralSession(sessionKey: string | undefined): boolean {
-	return isEphemeralSessionKey(sessionKey);
-}
-
-/**
- * Build a single canonical event blob.
- *
- * The API contract (`RecordRuntimeEventInputSchema`) accepts optional `id`
- * and `createdAt`, but the `HttpPlatformClient.recordRuntimeEvent(...)` type
- * is `TediRuntimeEvent` (strict). We populate both so the call type-checks
- * and the server still gets deterministic, replay-safe IDs.
- */
-function buildEvent(opts: {
-	tediId: string;
-	conversationId: string;
-	runId: string;
-	kind: TediRuntimeEventKind;
-	sequence: number;
-	createdAt: string;
-	idSuffix: number | "conv-created";
-	payload?: Record<string, unknown>;
-	traceId?: string;
-}): TediRuntimeEvent {
-	return buildTediTurnRuntimeEvent({
-		tediId: opts.tediId,
-		kind: opts.kind,
-		conversationId: opts.conversationId,
-		runId: opts.runId,
-		sequence: opts.sequence,
-		idSuffix: opts.idSuffix,
-		payload: opts.payload,
-		runtimeBackend: RUNTIME_BACKEND,
-		traceId: opts.traceId,
-		createdAt: opts.createdAt,
-	});
-}
-
-function messagePayload(turn: TurnBlob, role: "user" | "assistant") {
-	return {
-		role,
-		content: turn.content,
-		...(turn.attachments?.length ? { attachments: turn.attachments } : {}),
-	};
-}
-
-export async function mirrorTurnToLedger(opts: MirrorTurnOpts): Promise<void> {
+async function recordTurnStart(
+	opts: Pick<
+		MirrorTurnOpts,
+		| "platform"
+		| "tediId"
+		| "conversationId"
+		| "runId"
+		| "userTurn"
+		| "traceId"
+		| "emitConversationCreated"
+	>,
+	userIso: string,
+): Promise<void> {
 	const {
 		platform,
 		tediId,
 		conversationId,
 		runId,
 		userTurn,
-		assistantTurn,
 		traceId,
 		emitConversationCreated,
-		tokensUsed,
-		usage,
-		durableCodePause,
 	} = opts;
-
-	const userIso = isoFromTs(userTurn.ts);
-	const assistantIso = isoFromTs(assistantTurn.ts);
 
 	if (emitConversationCreated) {
 		await safeRecord(
 			platform,
-			buildTediTurnRuntimeEvent({
+			buildConversationCreatedEvent({
 				tediId,
-				kind: "conversation.created",
 				conversationId,
-				eventIdRunId: runId,
-				idSuffix: "conv-created",
-				runtimeBackend: RUNTIME_BACKEND,
+				runId,
 				traceId,
 				createdAt: userIso,
 			}),
@@ -401,6 +268,25 @@ export async function mirrorTurnToLedger(opts: MirrorTurnOpts): Promise<void> {
 		}),
 		"run.started",
 	);
+}
+
+export async function mirrorTurnToLedger(opts: MirrorTurnOpts): Promise<void> {
+	const {
+		platform,
+		tediId,
+		conversationId,
+		runId,
+		userTurn,
+		assistantTurn,
+		traceId,
+		tokensUsed,
+		usage,
+		durableCodePause,
+	} = opts;
+
+	const userIso = isoFromTs(userTurn.ts);
+	const assistantIso = isoFromTs(assistantTurn.ts);
+	await recordTurnStart(opts, userIso);
 
 	// seq 2 — message.completed (assistant turn; full text, no delta promotion)
 	await safeRecord(
@@ -431,28 +317,14 @@ export async function mirrorTurnToLedger(opts: MirrorTurnOpts): Promise<void> {
 				createdAt: assistantIso,
 				idSuffix: 3,
 				traceId,
-				payload: {
-					surface: "durable_codemode",
-					executionId: durableCodePause.executionId,
-					pending: durableCodePause.pending,
-				},
+				payload: approvalRequestedPayload(durableCodePause),
 			}),
 			"approval.requested",
 		);
 		return;
 	}
 
-	// seq 3 — run.completed (carry tokensUsed when present; absent = null-absent,
-	// never zero). Also carry the canonical `usage` breakdown under
-	// `payload.usage` so the ledger's typed `TediRuntimeEvent.usage` is populated
-	// on read — the SAME object stamped on this run's BodyExecutionResult.
-	const runCompletedPayload: Record<string, unknown> = {
-		...(tokensUsed != null ? { tokensUsed } : {}),
-		...(usage ? { usage } : {}),
-		...(["step_ceiling", "provider_error"].includes(opts.stopReason ?? "")
-			? { stopReason: opts.stopReason }
-			: {}),
-	};
+	// seq 3 — run.completed
 	await safeRecord(
 		platform,
 		buildEvent({
@@ -464,9 +336,7 @@ export async function mirrorTurnToLedger(opts: MirrorTurnOpts): Promise<void> {
 			createdAt: assistantIso,
 			idSuffix: 3,
 			traceId,
-			...(Object.keys(runCompletedPayload).length > 0
-				? { payload: runCompletedPayload }
-				: {}),
+			payload: runCompletedPayload(tokensUsed, usage, opts.stopReason),
 		}),
 		"run.completed",
 		opts.onTerminalDrop,
@@ -574,64 +444,16 @@ export async function mirrorFailedTurnToLedger(
 		traceId,
 		error,
 		recovery,
-		emitConversationCreated,
 	} = opts;
 
 	const userIso = isoFromTs(userTurn.ts);
 	const failedIso = isoFromTs(Date.now());
 	const assistantIso = assistantTurn ? isoFromTs(assistantTurn.ts) : failedIso;
 
-	if (emitConversationCreated) {
-		await safeRecord(
-			platform,
-			buildTediTurnRuntimeEvent({
-				tediId,
-				kind: "conversation.created",
-				conversationId,
-				eventIdRunId: runId,
-				idSuffix: "conv-created",
-				runtimeBackend: RUNTIME_BACKEND,
-				traceId,
-				createdAt: userIso,
-			}),
-			"conversation.created",
-		);
-	}
+	await recordTurnStart(opts, userIso);
 
-	// seq 0 — message.received (user turn)
-	await safeRecord(
-		platform,
-		buildEvent({
-			tediId,
-			conversationId,
-			runId,
-			kind: "message.received",
-			sequence: 0,
-			createdAt: userIso,
-			idSuffix: 0,
-			payload: messagePayload(userTurn, "user"),
-			traceId,
-		}),
-		"message.received",
-	);
-
-	// seq 1 — run.started
-	await safeRecord(
-		platform,
-		buildEvent({
-			tediId,
-			conversationId,
-			runId,
-			kind: "run.started",
-			sequence: 1,
-			createdAt: userIso,
-			idSuffix: 1,
-			traceId,
-		}),
-		"run.started",
-	);
-
-	if (assistantTurn?.content.trim()) {
+	const hasAssistantContent = Boolean(assistantTurn?.content.trim());
+	if (assistantTurn && hasAssistantContent) {
 		await safeRecord(
 			platform,
 			buildEvent({
@@ -642,27 +464,15 @@ export async function mirrorFailedTurnToLedger(
 				sequence: 2,
 				createdAt: assistantIso,
 				idSuffix: 2,
-				payload: {
-					role: "assistant",
-					content: assistantTurn.content,
-					error: error.slice(0, 2000),
-					status: "failed",
-				},
+				payload: failedAssistantMessagePayload(assistantTurn, error),
 				traceId,
 			}),
 			"message.completed",
 		);
 	}
 
-	// Classify the terminal cause from error text: absent prose alone does not
-	// distinguish an empty model response from a runtime or tool failure.
-	// Known observation failures retain their error without an unsupported reason.
-	const failureReason = classifyRunTerminalReason({
-		error,
-		hasAssistantContent: Boolean(assistantTurn?.content.trim()),
-		recovery: Boolean(recovery),
-	});
 	// seq 2/3 — run.failed (terminal failure boundary)
+	const sequence = hasAssistantContent ? 3 : 2;
 	await safeRecord(
 		platform,
 		buildEvent({
@@ -670,124 +480,13 @@ export async function mirrorFailedTurnToLedger(
 			conversationId,
 			runId,
 			kind: "run.failed",
-			sequence: assistantTurn?.content.trim() ? 3 : 2,
+			sequence,
 			createdAt: failedIso,
-			idSuffix: assistantTurn?.content.trim() ? 3 : 2,
-			payload: {
-				error: error.slice(0, 2000),
-				...(failureReason === undefined ? {} : { reason: failureReason }),
-				...(recovery ? { recovery } : {}),
-			},
+			idSuffix: sequence,
+			payload: runFailedPayload(error, hasAssistantContent, recovery),
 			traceId,
 		}),
 		"run.failed",
 		opts.onTerminalDrop,
-	);
-}
-
-// ── Reader: ledger-first messages_read fallback ──────────────────────────────
-
-/** Keep canonical outcome evidence when exposing the simpler MCP transcript. */
-export function ledgerMessageForRead(message: TediMessage) {
-	const ts = Date.parse(message.createdAt) || Date.now();
-	return {
-		role: message.role,
-		content: message.content,
-		text: message.content,
-		ts,
-		timestamp: ts,
-		...(message.runId ? { runId: message.runId } : {}),
-		status: message.status,
-		...(typeof message.metadata?.error === "string"
-			? { error: message.metadata.error.slice(0, 2000) }
-			: {}),
-	};
-}
-
-interface LedgerReaderExchange {
-	descopeAccessKey: string;
-	exchange: DescopeAccessKeyExchange;
-}
-
-// Module scope is per isolate, not per DO. Key by tedi so one tedi's JWT can
-// never be replayed with another tedi's identity header.
-const readerExchanges = new Map<string, LedgerReaderExchange>();
-
-async function getReaderJwt(
-	env: Cloudflare.Env,
-	tediId: string,
-): Promise<string | null> {
-	if (!env.DESCOPE_PROJECT_ID) return null;
-	const { descopeAccessKey } = await loadTediSecrets(env, tediId);
-	let reader = readerExchanges.get(tediId);
-	if (!reader || reader.descopeAccessKey !== descopeAccessKey) {
-		reader = {
-			descopeAccessKey,
-			exchange: new DescopeAccessKeyExchange({
-				descopeAccessKey,
-				descopeProjectId: env.DESCOPE_PROJECT_ID,
-				descopeBaseUrl: env.DESCOPE_BASE_URL || "https://auth.tedix.dev",
-			}),
-		};
-		readerExchanges.set(tediId, reader);
-	}
-	return reader.exchange.getToken();
-}
-
-/**
- * Read durable ledger messages for one conversation.
- * Returns null if the call fails (caller falls back to DO state). A successful
- * empty transcript still carries the typed nullable compaction field.
- */
-export async function readLedgerConversation(opts: {
-	env: Cloudflare.Env;
-	tediId: string;
-	conversationId: string;
-	limit?: number;
-}): Promise<LedgerConversationRead | null> {
-	if (!opts.env.API_URL) return null;
-	try {
-		const jwt = await getReaderJwt(opts.env, opts.tediId);
-		if (!jwt) return null;
-		const data = await callRpc<ReadMessagesOutput>(
-			"cognitiveRuntime/readMessages",
-			{
-				tediId: opts.tediId,
-				conversationId: opts.conversationId,
-				limit: opts.limit ?? 50,
-			},
-			{
-				apiUrl: opts.env.API_URL,
-				headers: {
-					Accept: "application/json",
-					"Accept-Encoding": "identity",
-					Authorization: `Bearer ${jwt}`,
-					"X-Tedix-Tedi-Id": opts.tediId,
-				},
-			},
-		);
-		return {
-			messages: data.messages,
-			compaction: data.compaction,
-		};
-	} catch (err) {
-		console.warn("[isolate-ledger-mirror] readMessages error", {
-			exception: exceptionTopology(err),
-		});
-		return null;
-	}
-}
-
-/** One-RPC canonical D1 read mapped into the body-neutral session port. */
-export async function readDurableLedgerState(opts: {
-	env: Cloudflare.Env;
-	tediId: string;
-	conversationId: string;
-	sessionKey: string;
-	limit?: number;
-}): Promise<TediSessionDurableState> {
-	return ledgerReadToDurableState(
-		opts.sessionKey,
-		await readLedgerConversation(opts),
 	);
 }

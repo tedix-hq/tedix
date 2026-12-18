@@ -26,7 +26,7 @@ import { auditRationaleCorpus } from "./brain/corpus-audit";
 import type { BridgeTurnInput, RecentTurn } from "./bridge-turn-input";
 import { logTediSourceFailure } from "./context-failure-log";
 import { createTurnLearningTelemetry } from "./learning-telemetry";
-import { isEphemeralSession } from "./ledger-mirror";
+import { isEphemeralSession } from "./ledger-turn-identity";
 import { type ObserverToolExecutionEvidence } from "./observer-execution-evidence";
 import { observerCompletion } from "./observer-llm";
 import {
