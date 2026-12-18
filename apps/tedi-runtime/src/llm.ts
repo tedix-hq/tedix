@@ -28,7 +28,11 @@ import {
 	type ProviderBeforeDispatch,
 	resolveAiGatewayTransport,
 } from "@tedix/workers-ai/gateway-transport";
-import { assertAiRequestSize } from "./ai-request-guard";
+import { readTextPrefix } from "@tedix/worker-kit/capped-body";
+import {
+	assertAiRequestSize,
+	resolveAiRequestTimeoutMs,
+} from "./ai-request-guard";
 import {
 	authorizeInferenceEntitlement,
 	recordProviderKeyUsage,
@@ -409,6 +413,11 @@ export async function observerCompletion(
 		...(json ? { response_format: { type: "json_object" } } : {}),
 	});
 	assertAiRequestSize(body, opts.env.TEDI_MAX_AI_REQUEST_BYTES);
+	const signal =
+		opts.signal ??
+		AbortSignal.timeout(
+			resolveAiRequestTimeoutMs(opts.env.TEDI_AI_REQUEST_TIMEOUT_MS),
+		);
 	const requestGuard = requestInferenceOriginGuard(opts.beforeDispatch);
 	const metadata = await authorizeInferenceEntitlement(opts.env, {
 		metadata: opts.metadata,
@@ -424,10 +433,10 @@ export async function observerCompletion(
 				: azureDirectExecutionIdentity(deployment, "azure-chat"),
 		body,
 		beforeDispatch: requestGuard,
-		signal: opts.signal,
+		signal,
 	});
 	const response = isDirectAzure(metadata.execution)
-		? await fetchAdmittedDirectAzure(opts.env, metadata, body, opts.signal)
+		? await fetchAdmittedDirectAzure(opts.env, metadata, body, signal)
 		: await fetchObserverThroughGateway();
 	async function fetchObserverThroughGateway() {
 		if (!url)
@@ -437,14 +446,14 @@ export async function observerCompletion(
 		);
 		metadata.applyProviderCredential(headers);
 		applyAiGatewayCustomCost(headers, metadata.receipt.providerRate);
-		opts.signal?.throwIfAborted();
+		signal.throwIfAborted();
 		return azureGatewayFetch(opts.env, metadata.beforeDispatch)(
 			metadata.restricted
 				? regionalAzureGatewayUrl(url, metadata.execution)
 				: url,
 			{
 				method: "POST",
-				signal: opts.signal,
+				signal,
 				headers,
 				...(metadata.restricted ? { redirect: "manual" as const } : {}),
 				body,
@@ -452,9 +461,12 @@ export async function observerCompletion(
 		);
 	}
 	if (!response.ok) {
-		const detail = await response.text().catch(() => "");
+		const detail = await readTextPrefix(response, 2000).catch(() => {
+			signal.throwIfAborted();
+			return "";
+		});
 		throw new Error(
-			`Azure OpenAI observer ${deployment}: ${response.status} ${response.statusText}${detail ? ` — ${detail.slice(0, 2000)}` : ""}`,
+			`Azure OpenAI observer ${deployment}: ${response.status} ${response.statusText}${detail ? ` — ${detail}` : ""}`,
 		);
 	}
 	const data = (await response.json()) as ChatCompletionResponse;

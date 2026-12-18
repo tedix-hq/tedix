@@ -2,6 +2,20 @@
  * well above this bound; normal ~65K-token turns remain below it. */
 export const DEFAULT_MAX_AI_REQUEST_BYTES = 750_000;
 
+const DEFAULT_AI_REQUEST_TIMEOUT_MS = 120_000;
+const MIN_AI_REQUEST_TIMEOUT_MS = 5_000;
+const MAX_AI_REQUEST_TIMEOUT_MS = 300_000;
+
+export function resolveAiRequestTimeoutMs(value: string | undefined): number {
+	if (!value) return DEFAULT_AI_REQUEST_TIMEOUT_MS;
+	const parsed = Number(value);
+	return Number.isFinite(parsed) &&
+		parsed >= MIN_AI_REQUEST_TIMEOUT_MS &&
+		parsed <= MAX_AI_REQUEST_TIMEOUT_MS
+		? Math.round(parsed)
+		: DEFAULT_AI_REQUEST_TIMEOUT_MS;
+}
+
 export class AiRequestTooLargeError extends Error {
 	constructor(
 		readonly bytes: number,

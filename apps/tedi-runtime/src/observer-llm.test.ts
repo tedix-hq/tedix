@@ -337,7 +337,7 @@ for (const route of [
 				choices: [{ message: { content: '{"observations":[]}' } }],
 			});
 		};
-		const result = await observerCompletion({
+		const callOptions = {
 			modelRef: null,
 			env: {
 				AZURE_OPENAI_RESOURCE: "fixture",
@@ -346,6 +346,7 @@ for (const route of [
 				AI_GATEWAY_ACCOUNT_ID: "account",
 				AI_GATEWAY_LLM_ID: "gateway",
 				CF_AI_GATEWAY_TOKEN: "token",
+				TEDI_AI_REQUEST_TIMEOUT_MS: "5000",
 				SECRETS_MASTER_KEY: "fixture-signing-secret",
 				TEDIX_BILLING_SETTLEMENT_MODE: "disabled",
 				AI: {
@@ -363,13 +364,61 @@ for (const route of [
 			beforeDispatch: privateCapturedGuard(() => {}, "fixture"),
 			metadata: { orgId: "fixture", tediId: "fixture-tedi" },
 			messages: [{ role: "user", content: "source" }],
-		} as never);
+		} as never;
+		const result = await observerCompletion(callOptions);
 		assert.equal(result, '{"observations":[]}');
 		assert.equal(workersCalls, 0, "no Workers AI / Auto Router call");
 		assert.ok(
 			urls.some((url) => url.includes("fixture-observer-default")),
 			`Azure env default deployment was called: ${urls.join(", ")}`,
 		);
+
+		const errorChunk = new TextEncoder().encode("x".repeat(3000));
+		let cancelled = false;
+		globalThis.fetch = async () =>
+			new Response(
+				new ReadableStream(
+					{
+						start(stream) {
+							stream.enqueue(errorChunk);
+						},
+						pull(stream) {
+							stream.close();
+						},
+						cancel() {
+							cancelled = true;
+						},
+					},
+					{ highWaterMark: 0 },
+				),
+				{ status: 503, statusText: "Unavailable" },
+			);
+		await assert.rejects(observerCompletion(callOptions), {
+			message: `Azure OpenAI observer fixture-observer-default: 503 Unavailable — ${"x".repeat(2000)}`,
+		});
+		assert.ok(cancelled, "truncated error body is cancelled");
+
+		globalThis.fetch = async (_input, init) => {
+			const signal = init?.signal;
+			assert.ok(signal, "observer supplies a deadline without a caller signal");
+			return new Promise((_, reject) => {
+				const watchdog = setTimeout(
+					() => reject(new Error("Configured observer deadline did not fire")),
+					6500,
+				);
+				signal.addEventListener(
+					"abort",
+					() => {
+						clearTimeout(watchdog);
+						reject(signal.reason);
+					},
+					{ once: true },
+				);
+			});
+		};
+		await assert.rejects(observerCompletion(callOptions), {
+			name: "TimeoutError",
+		});
 	} finally {
 		globalThis.fetch = savedFetch;
 	}

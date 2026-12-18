@@ -41,7 +41,10 @@ import {
 	tool,
 } from "ai";
 import * as z from "zod";
-import { assertAiRequestSize } from "./ai-request-guard";
+import {
+	assertAiRequestSize,
+	resolveAiRequestTimeoutMs,
+} from "./ai-request-guard";
 import { authorizeInferenceEntitlement } from "./billing-reservation-client";
 import type { ProviderBeforeDispatch } from "@tedix/workers-ai/gateway-transport";
 import type { AigMetadata, AzureChatEnv } from "./llm";
@@ -52,20 +55,6 @@ import {
 	fetchAdmittedDirectAzure,
 } from "./llm";
 import type { AgentMcpRuntime } from "./mcp-client-runtime";
-
-export const DEFAULT_AI_REQUEST_TIMEOUT_MS = 120_000;
-const MIN_AI_REQUEST_TIMEOUT_MS = 5_000;
-const MAX_AI_REQUEST_TIMEOUT_MS = 300_000;
-
-export function resolveAiRequestTimeoutMs(value: string | undefined): number {
-	if (!value) return DEFAULT_AI_REQUEST_TIMEOUT_MS;
-	const parsed = Number(value);
-	return Number.isFinite(parsed) &&
-		parsed >= MIN_AI_REQUEST_TIMEOUT_MS &&
-		parsed <= MAX_AI_REQUEST_TIMEOUT_MS
-		? Math.round(parsed)
-		: DEFAULT_AI_REQUEST_TIMEOUT_MS;
-}
 
 /** Stream timers share the existing absolute request ceiling across providers. */
 export function resolveAiStreamDeadlines(value: string | undefined) {
