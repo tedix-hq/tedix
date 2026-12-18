@@ -228,7 +228,11 @@ export function createSheetMenus(ctx: MenusContext) {
 					return;
 				}
 				command('Type "delete" to delete ' + s.name, "", (value) => {
-					if (value === "delete") apply((w) => deleteSheet(w, id));
+					if (value.trim().toLowerCase() === "delete") {
+						apply((w) => deleteSheet(w, id));
+					} else {
+						ctx.note('Type "delete" to delete the sheet.', true);
+					}
 				});
 				break;
 			case "move-left":

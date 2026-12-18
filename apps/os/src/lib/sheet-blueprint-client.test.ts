@@ -348,6 +348,31 @@ async function saved() {
 }
 
 describe("Portable Sheet grid", () => {
+	it("keeps the sheet and explains a mismatched confirmation, then accepts Delete with trailing space", async () => {
+		const app = await editor();
+		const archive = () => q('[role="tab"][data-sheet="archive"]');
+		const confirmDelete = (value: string) => {
+			archive().dispatchEvent(
+				new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+			);
+			click('[data-action="delete-sheet"]');
+			q<HTMLInputElement>("#command-value").value = value;
+			click("#command-apply");
+		};
+
+		confirmDelete("delet");
+		expect(archive()).not.toBeNull();
+		expect(state()).toBe("error");
+		expect(q(".status").textContent).toBe('Type "delete" to delete the sheet.');
+
+		confirmDelete("Delete ");
+		expect(archive()).toBeNull();
+		await saved();
+		expect(app.saved().workbook!.sheets.map((sheet) => sheet.id)).not.toContain(
+			"archive",
+		);
+	});
+
 	it.each([
 		{ action: "row-height", range: "20–600" },
 		{ action: "column-width", range: "36–640" },
