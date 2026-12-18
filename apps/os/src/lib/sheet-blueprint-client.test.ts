@@ -348,6 +348,30 @@ async function saved() {
 }
 
 describe("Portable Sheet grid", () => {
+	it.each([
+		{ action: "row-height", range: "20–600" },
+		{ action: "column-width", range: "36–640" },
+	])(
+		"keeps the current $action and shows the range for invalid entries",
+		async ({ action, range }) => {
+			await editor();
+			const openSize = () => {
+				click("#more");
+				click(`[data-action="${action}"]`);
+				return q<HTMLInputElement>("#command-value");
+			};
+			let input = openSize();
+			const originalSize = input.value;
+			for (const value of ["", "   ", "abc", "Infinity"]) {
+				input.value = value;
+				key("Enter", {}, input);
+				expect(q(".status").textContent).toContain(`${range} pixels`);
+				input = openSize();
+				expect(input.value).toBe(originalSize);
+			}
+		},
+	);
+
 	it.each([true, false])(
 		"shows the chart and matches its controls to the sheet's read-only state (%s)",
 		async (readOnly) => {

@@ -281,23 +281,25 @@ export function createSheetMenus(ctx: MenusContext) {
 				renameColumn(b.columnStart);
 				break;
 			case "row-height":
-			case "column-width":
+			case "column-width": {
+				const isRowHeight = action === "row-height";
+				const range = isRowHeight ? "20–600" : "36–640";
 				command(
-					action === "row-height"
-						? "Row height (20–600)"
-						: "Column width (36–640)",
+					`${isRowHeight ? "Row height" : "Column width"} (${range})`,
 					String(
-						action === "row-height"
+						isRowHeight
 							? rowHeight(s, b.rowStart)
 							: columnWidth(s, b.columnStart),
 					),
 					(value) => {
 						const size = Number(value);
-						if (!Number.isFinite(size)) return;
+						if (value.trim() === "" || !Number.isFinite(size)) {
+							ctx.note(`Enter a number from ${range} pixels.`, true);
+							return;
+						}
 						apply((w) => {
 							ctx.ensure(b.rowEnd, b.columnEnd);
-							if (action === "column-width")
-								return resizeColumn(w, id, b.columnStart, size);
+							if (!isRowHeight) return resizeColumn(w, id, b.columnStart, size);
 							// Rows without a height of their own keep the grid's default.
 							const current = sheet();
 							current.rowHeights = current.rows.map((_, i) =>
@@ -310,6 +312,7 @@ export function createSheetMenus(ctx: MenusContext) {
 					},
 				);
 				break;
+			}
 			case "freeze":
 				apply((w) => freezePanes(w, id, b.rowStart, b.columnStart));
 				break;
