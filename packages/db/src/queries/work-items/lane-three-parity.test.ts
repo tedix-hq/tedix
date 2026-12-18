@@ -1147,6 +1147,48 @@ for (const store of ["d1", "postgres"] as const)
 			});
 		});
 
+		it("clamps case item page limits to positive integers", async () => {
+			const epic = { orgId: "orchard", caseId: "pagination-epic" };
+			await createWorkCase(db, {
+				id: epic.caseId,
+				orgId: epic.orgId,
+				title: "Pagination",
+				kind: "delivery",
+				accountableOwnerType: "system",
+				accountableOwnerId: "tedix",
+				openedAt: at,
+				now: at,
+			});
+			const itemIds = ["pagination-a", "pagination-b", "pagination-c"];
+			for (const id of itemIds) {
+				await db.insert(coreTable(db, workItems)).values({
+					id,
+					orgId: epic.orgId,
+					title: id,
+					admissionSpecRevision: id,
+					createdAt: at,
+				});
+				await linkWorkItemToCase(db, {
+					...epic,
+					id,
+					workItemId: id,
+					discoveredAt: at,
+				});
+			}
+
+			for (const [limit, expectedSize] of [
+				[0, 1],
+				[-2, 1],
+				[2.5, 2],
+			] as const) {
+				const page = await listWorkCaseItems(db, { ...epic, limit });
+				expect(page.data.map((item) => item.id)).toEqual(
+					itemIds.slice(0, expectedSize),
+				);
+				expect(page.nextCursor).toBe(itemIds[expectedSize - 1]);
+			}
+		});
+
 		it("sums epic run costs across attachment pages and counts missing estimates", async () => {
 			const epic = { orgId: "orchard", caseId: "cost-epic" };
 			await createWorkCase(db, {

@@ -643,7 +643,7 @@ export async function listWorkCaseItems(
 	p: { orgId: string; caseId: string; cursor?: string; limit?: number },
 ) {
 	const workCaseItems = coreTable(db, d1WorkCaseItems);
-	const limit = Math.min(p.limit ?? 100, 500);
+	const limit = Math.min(Math.max(1, Math.trunc(p.limit ?? 100)), 500);
 	const rows = await db
 		.select()
 		.from(workCaseItems)
