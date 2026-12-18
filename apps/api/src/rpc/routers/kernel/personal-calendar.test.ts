@@ -70,7 +70,16 @@ beforeEach(() => {
 });
 describe("personal calendar context", () => {
 	it("reads a bounded dated slice through the existing gateway as the admitted caller", async () => {
-		expect(await readPersonalCalendar(args)).toContain("2026-10-24");
+		expect(JSON.parse(await readPersonalCalendar(args))).toEqual({
+			source: "connected_calendar",
+			app: "calendar",
+			observedAt: new Date(now).toISOString(),
+			result: {
+				events: [
+					{ summary: "Ada", start: { dateTime: "2026-10-24T12:00:00Z" } },
+				],
+			},
+		});
 		expect(mocks.call).toHaveBeenCalledWith(
 			expect.objectContaining({
 				actingUserId: "caller",
@@ -86,6 +95,31 @@ describe("personal calendar context", () => {
 				},
 			}),
 		);
+	});
+	it("keeps oversized calendar results parseable and signals truncation", async () => {
+		const start = { dateTime: "2026-10-24T12:00:00Z" };
+		const description = '"\\\n\u0000'.repeat(2000);
+		mocks.call.mockResolvedValue({
+			events: Array.from({ length: 25 }, () => ({
+				summary: "Ada",
+				start,
+				description,
+			})),
+		});
+
+		const output = await readPersonalCalendar(args);
+		expect(output.length).toBeLessThanOrEqual(6000);
+		expect(JSON.parse(output)).toMatchObject({
+			source: "connected_calendar",
+			app: "calendar",
+			observedAt: new Date(now).toISOString(),
+			truncated: true,
+			result: {
+				events: expect.arrayContaining([
+					{ summary: "Ada", start, description: expect.any(String) },
+				]),
+			},
+		});
 	});
 	it("does not read without human admission", async () => {
 		mocks.consent.mockResolvedValue(null);

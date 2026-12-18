@@ -4,6 +4,41 @@ import { getAppsBySlugsWithTools } from "@tedix/db/queries/app-records";
 import { getPersonalRequestConsent } from "@tedix/db/queries/personal-request-consent";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 
+const MAX_CALENDAR_CHARS = 6000;
+
+function serializeCalendarResult(app: string, now: number, result: unknown) {
+	const metadata = {
+		source: "connected_calendar",
+		app,
+		observedAt: new Date(now).toISOString(),
+	};
+	const full = JSON.stringify({ ...metadata, result });
+	if (full.length <= MAX_CALENDAR_CHARS) return full;
+
+	const payload = { ...metadata, truncated: true, result };
+	// Measure each candidate after escaping, which can inflate long text fields.
+	for (
+		let maxItems = 25, maxText = 1024;
+		maxItems > 0;
+		maxItems = Math.floor(maxItems / 2), maxText /= 2
+	) {
+		const partial = JSON.stringify(
+			payload,
+			function (this: unknown, key, value: unknown) {
+				if (this === payload && key !== "result") return value;
+				if (Array.isArray(value) && value.length > maxItems)
+					return value.slice(0, maxItems);
+				if (typeof value === "string" && value.length > maxText)
+					return value.slice(0, maxText);
+				return value;
+			},
+		);
+		if (partial.length <= MAX_CALENDAR_CHARS) return partial;
+	}
+
+	return JSON.stringify({ ...metadata, truncated: true, result: null });
+}
+
 /** Only the human-admitted Home run may read its caller's personal calendar. */
 export async function readPersonalCalendar(input: {
 	db: DbClient;
@@ -97,12 +132,7 @@ export async function readPersonalCalendar(input: {
 				},
 				timeoutMs: 10000,
 			});
-			return JSON.stringify({
-				source: "connected_calendar",
-				app: surface.app.slug,
-				observedAt: new Date(now).toISOString(),
-				result,
-			}).slice(0, 6000);
+			return serializeCalendarResult(surface.app.slug, now, result);
 		} catch (error) {
 			console.warn({
 				component: "kernel.personal_calendar",
