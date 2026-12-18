@@ -91,10 +91,10 @@ const CURRENCY_SYMBOLS: Record<CurrencyCode, string> = {
 };
 
 /**
- * Currencies that display symbol after the amount
+ * Currencies that display symbol after the amount (e.g., "1,234.56 kr").
+ * CHF leads with its code instead (e.g., "CHF 1,234.56").
  */
 const SYMBOL_AFTER_CURRENCIES: CurrencyCode[] = [
-	"CHF",
 	"SEK",
 	"NOK",
 	"DKK",
@@ -130,6 +130,7 @@ const NO_DECIMAL_CURRENCIES: CurrencyCode[] = [
  * formatPrice(1234.56, 'EUR')              // "€1,234.56"
  * formatPrice(1234.56, 'USD')              // "$1,234.56"
  * formatPrice(1234.56, 'CHF')              // "CHF 1,234.56"
+ * formatPrice(1234.56, 'SEK')              // "1,234.56 kr"
  * formatPrice(1234.56, 'JPY')              // "¥1,235" (no decimals)
  * formatPrice(1234.56, 'EUR', 'de-DE')     // "€1.234,56" (German formatting)
  * formatPrice(null, 'EUR')                 // "€0.00"
@@ -159,6 +160,11 @@ export function formatPrice(
 
 	// Position symbol before or after based on currency
 	if (SYMBOL_AFTER_CURRENCIES.includes(currency as CurrencyCode)) {
+		return `${formatted} ${symbol}`;
+	}
+
+	// Letter codes used as symbols (e.g., "CHF") need a space before the amount
+	if (symbol === currency) {
 		return `${symbol} ${formatted}`;
 	}
 
