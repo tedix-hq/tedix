@@ -656,7 +656,7 @@ describe("mediaUpload", () => {
 		);
 	});
 
-	it("falls back to the multipart REST route without a PAT and persists alt via media_update", async () => {
+	it("falls back to the multipart REST route without a PAT and forwards empty metadata", async () => {
 		const calls: unknown[] = [];
 		const ctx = ctxWith(
 			async (request) => {
@@ -671,7 +671,12 @@ describe("mediaUpload", () => {
 					return Response.json({
 						success: true,
 						data: {
-							item: { id: "media_1", filename: "cover.png", alt: "Cover" },
+							item: {
+								id: "media_1",
+								filename: "cover.png",
+								alt: "",
+								caption: "",
+							},
 						},
 					});
 				}
@@ -688,12 +693,18 @@ describe("mediaUpload", () => {
 			{ internalAuthToken: "internal_secret" },
 		);
 
-		const result = await mediaUpload(ctx, { ...pngUpload, alt: "Cover" });
+		const result = await mediaUpload(ctx, {
+			...pngUpload,
+			alt: "",
+			caption: "",
+		});
 
 		expect(result.isError).toBeUndefined();
 		expect(parsed(result)).toEqual({
 			success: true,
-			data: { item: { id: "media_1", filename: "cover.png", alt: "Cover" } },
+			data: {
+				item: { id: "media_1", filename: "cover.png", alt: "", caption: "" },
+			},
 		});
 		expect(calls).toEqual([
 			{
@@ -708,9 +719,29 @@ describe("mediaUpload", () => {
 				path: "/_emdash/api/media/media_1",
 				contentType: "application/json",
 				internalAuth: "internal_secret",
-				body: { alt: "Cover" },
+				body: { alt: "", caption: "" },
 			},
 		]);
+	});
+
+	it("reports a partial failure when a REST upload with alt returns no media id", async () => {
+		const methods: string[] = [];
+		const ctx = ctxWith(
+			(request) => {
+				methods.push(request.method);
+				return Response.json({
+					success: true,
+					data: { item: { filename: "cover.png" } },
+				});
+			},
+			{ internalAuthToken: "internal_secret" },
+		);
+
+		const result = await mediaUpload(ctx, { ...pngUpload, alt: "Cover" });
+
+		expect(result.isError).toBe(true);
+		expect(result.content[0]?.text).toContain("[CMS_PARTIAL_FAILURE]");
+		expect(methods).toEqual(["POST"]);
 	});
 
 	it("does not replay a rejected human media upload with internal authority", async () => {

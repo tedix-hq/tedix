@@ -235,26 +235,33 @@ async function mediaUploadViaRestMultipart(
 	// The REST POST /media route ignores alt/caption form fields, so chain
 	// media_update — otherwise both were silently dropped.
 	let data = apiData(result.json) ?? {};
-	if (alt || caption) {
+	if (alt !== undefined || caption !== undefined) {
 		const item = asRecord(data.item);
 		const id = typeof item?.id === "string" ? item.id : undefined;
-		if (id) {
-			const update = await executeCmsRestRequest(
-				authCandidates,
-				doFetch,
-				"PUT",
-				`${baseUrl}/media/${encodeURIComponent(id)}`,
-				{ ...(alt ? { alt } : {}), ...(caption ? { caption } : {}) },
+		if (!id) {
+			return tenantMcpError(
+				"CMS_PARTIAL_FAILURE",
+				"Media upload returned no item id for alt/caption update",
 			);
-			if (!update.ok) {
-				return tenantMcpError(
-					"CMS_PARTIAL_FAILURE",
-					`Media ${id} uploaded but alt/caption update failed (${update.status}, auth=${update.authSource}): ${update.text.slice(0, 400)}`,
-				);
-			}
-			const updatedItem = asRecord(apiData(update.json)?.item);
-			if (updatedItem) data = { ...data, item: updatedItem };
 		}
+		const update = await executeCmsRestRequest(
+			authCandidates,
+			doFetch,
+			"PUT",
+			`${baseUrl}/media/${encodeURIComponent(id)}`,
+			{
+				...(alt !== undefined ? { alt } : {}),
+				...(caption !== undefined ? { caption } : {}),
+			},
+		);
+		if (!update.ok) {
+			return tenantMcpError(
+				"CMS_PARTIAL_FAILURE",
+				`Media ${id} uploaded but alt/caption update failed (${update.status}, auth=${update.authSource}): ${update.text.slice(0, 400)}`,
+			);
+		}
+		const updatedItem = asRecord(apiData(update.json)?.item);
+		if (updatedItem) data = { ...data, item: updatedItem };
 	}
 
 	return {
