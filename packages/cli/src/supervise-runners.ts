@@ -7,9 +7,14 @@ import {
 	RunnerPolicyCache,
 } from "./runner-policy-client";
 import { laneChildEnv } from "./lane-child-env";
-import { fileLockOwnerPid } from "./local-file-lock";
-import { CLI_VERSION, selfCommand } from "./shared";
+import { selfCommand } from "./shared";
 import { alive, configDir, supervisorLog } from "./supervise-drivers";
+import { RunnerPredecessors } from "./supervise-runner-drain";
+import {
+	isPlannedRunnerRestart,
+	runnerRestartBackoff,
+	RUNNER_SETTLED_AFTER_MS,
+} from "./supervise-runner-restart";
 import {
 	readDutyStatuses,
 	recordDutyStatus,
@@ -30,13 +35,13 @@ import {
 	runnerChildRecordPath,
 	RUNNERS_FILE,
 	runnerKey,
+	runnerTag,
 	type RunnerDuty,
 	writeRunnerChildRecord,
 } from "./supervise-runner-records";
 import {
 	capRunnerLog,
 	lastRunnerErrorLine,
-	readRunnerLockWait,
 	killRunner,
 	runnerLogOwners,
 	runnerLogPath,
@@ -61,37 +66,11 @@ import {
  * reads the same way as before.
  */
 
-/**
- * A dispatcher that exits is restarted after this long, doubling per exit
- * within the exit window, up to RUNNER_RESTART_MAX_MS. Short: a stopped
- * runner's tasks wait for its replacement to continue them.
- */
-export const RUNNER_RESTART_BASE_MS = 5_000;
-/** A runner that has run this long counts as started cleanly. */
-export const RUNNER_SETTLED_AFTER_MS = 60_000;
-export const RUNNER_RESTART_MAX_MS = 15 * 60_000;
 /** How long an overdue runner must also be silent before we request a restart. */
-export const RUNNER_PASS_GRACE_MS = 3.5 * 60_000;
-/**
- * A runner exits with this code once its runs finish or the restart wait ends.
- * A settled runner skips the usual crash backoff.
- */
-export const RUNNER_UPDATE_EXIT_CODE = 75;
-/**
- * How long a stopping runner waits for its Work in progress before it exits.
- * Short: the next runner continues running tasks in the same session and
- * checkout, and no runner takes new Work while this one drains.
- * The replacement runner waits on the executor's lock meanwhile, so an
- * unbounded drain once froze the lane for a whole model turn (61 minutes).
- */
-export const RUNNER_STOP_DRAIN_MS = 10_000;
-/** A stopping runner still alive this long after its drain time is hung. */
-export const RUNNER_PREDECESSOR_GRACE_MS = 30_000;
+const RUNNER_PASS_GRACE_MS = 3.5 * 60_000;
 
 /** A longer gap between checks means this machine slept; passes restart from waking. */
 const CHECK_GAP_MS = 90_000;
-/** Exits older than this no longer lengthen the backoff. */
-export const EXIT_WINDOW_MS = 60 * 60_000;
 
 interface Running {
 	runner: RunnerDuty;
@@ -124,10 +103,7 @@ export interface RunnerDutiesDeps {
 /** Keeps the configured dispatchers running; one instance per supervisor. */
 export class RunnerDuties {
 	private readonly running = new Map<string, Running>();
-	private readonly retiring = new Map<
-		string,
-		Map<number, { identity: string; since: number }>
-	>();
+	private readonly predecessors: RunnerPredecessors;
 	/** Runners told to stop whose process may still be draining, until it exits. */
 	private stopping: Running[] = [];
 	private readonly exits = new Map<string, number[]>();
@@ -135,11 +111,19 @@ export class RunnerDuties {
 	private configError: string | undefined;
 	private readonly policyCache = new RunnerPolicyCache();
 	private readonly policyErrors = new Map<string, string>();
-	private readonly reported = new Set<string>();
+	private readonly reportedMenuOverrides = new Set<string>();
 	private checkedAt = 0;
 	private awakeAt = 0;
 
 	constructor(private readonly deps: RunnerDutiesDeps) {
+		this.predecessors = new RunnerPredecessors({
+			env: deps.env,
+			identity: (pid, runner) => this.identity(pid, runner),
+			runnerProcess: deps.runnerProcess ?? runnerProcess,
+			signal: (pid, signal) => this.signal(pid, signal),
+			kill: deps.kill ?? killRunner,
+			log: (line) => this.log(line),
+		});
 		try {
 			for (const row of readDutyStatuses(deps.env)) {
 				if (row.kind !== "service") continue;
@@ -171,7 +155,7 @@ export class RunnerDuties {
 				(line) => this.log(line),
 			);
 		} catch {
-			this.log(`${this.tag(runner)} duty status could not be saved`);
+			this.log(`${runnerTag(runner)} duty status could not be saved`);
 		}
 	}
 
@@ -236,12 +220,7 @@ export class RunnerDuties {
 			rmSync(runnerChildRecordPath(this.deps.env, entry.runner), {
 				force: true,
 			});
-		this.log(`${this.tag(entry.runner, entry.pid)} exited after stop request`);
-	}
-
-	/** Names a runner in a log line: executor, key and, when known, pid. */
-	private tag(runner: RunnerDuty, pid?: number) {
-		return `${runner.executor} ${runnerKey(runner)}${pid ? ` pid ${pid}` : ""}`;
+		this.log(`${runnerTag(entry.runner, entry.pid)} exited after stop request`);
 	}
 
 	/** Child exits are reported directly. Adopted and not-yet-adopted runners leave PID records. */
@@ -317,8 +296,8 @@ export class RunnerDuties {
 			if (wanted.has(key)) continue;
 			this.log(
 				enrolled.has(key)
-					? `${this.tag(entry.runner, entry.pid)} no longer enabled for this machine; stopping`
-					: `${this.tag(entry.runner, entry.pid)} removed from ${RUNNERS_FILE}; stopping`,
+					? `${runnerTag(entry.runner, entry.pid)} no longer enabled for this machine; stopping`
+					: `${runnerTag(entry.runner, entry.pid)} removed from ${RUNNERS_FILE}; stopping`,
 			);
 			this.stopOne(key, entry);
 		}
@@ -345,14 +324,11 @@ export class RunnerDuties {
 		);
 		for (const [key, runner] of wanted) {
 			const entry = this.running.get(key);
-			if (
-				runner.runnerMenuOverride &&
-				!this.reported.has(`menu-override:${key}`)
-			) {
+			if (runner.runnerMenuOverride && !this.reportedMenuOverrides.has(key)) {
 				this.log(
-					`${runner.organization} ${this.tag(runner)}: runner menu machine override`,
+					`${runner.organization} ${runnerTag(runner)}: runner menu machine override`,
 				);
-				this.reported.add(`menu-override:${key}`);
+				this.reportedMenuOverrides.add(key);
 			}
 			if (entry) {
 				if (
@@ -422,7 +398,7 @@ export class RunnerDuties {
 		);
 		if (entry.version)
 			this.log(
-				`runner ${this.tag(entry.runner, entry.pid)} now on ${entry.version}`,
+				`runner ${runnerTag(entry.runner, entry.pid)} now on ${entry.version}`,
 			);
 	}
 
@@ -433,110 +409,26 @@ export class RunnerDuties {
 		now: number,
 		logPids: number[],
 	): boolean {
-		const retained = readRunnerChildRecord(this.deps.env, runner);
-		const pending = this.retiring.get(key);
-		const predecessors = new Map<number, string>();
-		for (const [pid, previous] of pending ?? []) {
-			if (this.identity(pid, runner) === previous.identity)
-				predecessors.set(pid, previous.identity);
-		}
-		for (const pid of logPids) {
-			if (predecessors.has(pid)) continue;
-			if (!(this.deps.runnerProcess ?? runnerProcess)(pid)) continue;
-			const identity = this.identity(pid, runner);
-			if (identity) predecessors.set(pid, identity);
-		}
-		const pid = retained.pid;
-		const startedAt = retained.startedAt;
-		const liveRecord =
-			pid !== undefined && Number.isSafeInteger(pid) && pid > 1 && alive(pid);
-		const identity = liveRecord ? this.identity(pid, runner) : undefined;
-		const verified =
-			liveRecord &&
-			startedAt !== undefined &&
-			Number.isFinite(startedAt) &&
-			startedAt > 0 &&
-			identity &&
-			identity === retained.identity;
-		if (verified) {
-			const directory = join(configDir(this.deps.env), "dispatchers", key);
-			if (
-				!retained.stopRequestedAt &&
-				!pending &&
-				(predecessors.size === 0 ||
-					(predecessors.size === 1 && predecessors.has(pid))) &&
-				dispatcherCliVersion(directory, pid) === CLI_VERSION &&
-				fileLockOwnerPid(join(directory, "lock")) === pid
-			) {
-				this.running.set(key, { runner, pid, startedAt, identity });
-				this.record(
-					runner,
-					{
-						state: "running",
-						lastRunAt: new Date(startedAt).toISOString(),
-						lastExecutor: runner.executor,
-						retryAt: null,
-					},
-					now,
-				);
-				this.log(`${this.tag(runner, pid)} adopted`);
-				return true;
-			}
-			predecessors.set(pid, identity);
-		}
-		const retiring = new Map<number, { identity: string; since: number }>();
-		for (const [pid, identity] of predecessors) {
-			const previous = pending?.get(pid);
-			const stopRequestedAt =
-				verified && pid === retained.pid ? retained.stopRequestedAt : undefined;
-			const since =
-				previous?.identity === identity
-					? previous.since
-					: stopRequestedAt !== undefined &&
-						  Number.isFinite(stopRequestedAt) &&
-						  stopRequestedAt <= now
-						? stopRequestedAt
-						: undefined;
-			retiring.set(pid, { identity, since: since ?? now });
-			if (since === undefined) {
-				this.log(`${this.tag(runner, pid)} stopping earlier runner`);
-				this.signal(pid, "SIGTERM");
-			} else if (
-				now - since >=
-				RUNNER_STOP_DRAIN_MS + RUNNER_PREDECESSOR_GRACE_MS
-			) {
-				this.log(
-					`${this.tag(runner, pid)} earlier runner did not exit; sending SIGKILL`,
-				);
-				this.signal(pid, "SIGKILL");
-			}
-		}
-		if (retiring.size) {
-			this.retiring.set(key, retiring);
+		const result = this.predecessors.reconcile(runner, now, logPids);
+		if (!result) return false;
+		if (result.state === "adopted") {
+			const { pid, startedAt, identity } = result;
+			this.running.set(key, { runner, pid, startedAt, identity });
 			this.record(
 				runner,
 				{
-					state: "waiting",
-					lastProblem: "Waiting for earlier runner processes to exit",
+					state: "running",
+					lastRunAt: new Date(startedAt).toISOString(),
+					lastExecutor: runner.executor,
+					retryAt: null,
 				},
 				now,
 			);
-			return true;
+			this.log(`${runnerTag(runner, pid)} adopted`);
+		} else {
+			this.record(runner, result, now);
 		}
-		this.retiring.delete(key);
-		if (liveRecord) {
-			this.record(
-				runner,
-				{
-					state: "unknown",
-					lastProblem:
-						"A retained process is alive but its identity could not be verified; waiting for it to exit",
-				},
-				now,
-			);
-			return true;
-		}
-		return false;
+		return true;
 	}
 
 	private signal(pid: number, signal: NodeJS.Signals) {
@@ -567,13 +459,13 @@ export class RunnerDuties {
 		} catch (error) {
 			this.noteExit(key, runner, null, now);
 			this.log(
-				`${this.tag(runner)} could not start: ${(error as Error).message?.slice(0, 200)}`,
+				`${runnerTag(runner)} could not start: ${(error as Error).message?.slice(0, 200)}`,
 			);
 			return;
 		}
 		if (!child.pid) {
 			this.noteExit(key, runner, null, now);
-			this.log(`${this.tag(runner)} could not start: no pid`);
+			this.log(`${runnerTag(runner)} could not start: no pid`);
 			return;
 		}
 		const entry: Running = {
@@ -585,7 +477,7 @@ export class RunnerDuties {
 		};
 		this.running.set(key, entry);
 		this.writeChildRecord(entry);
-		this.log(`${this.tag(runner, child.pid)} started`);
+		this.log(`${runnerTag(runner, child.pid)} started`);
 		this.record(
 			runner,
 			{
@@ -606,13 +498,10 @@ export class RunnerDuties {
 			this.running.delete(key);
 			rmSync(runnerChildRecordPath(this.deps.env, runner), { force: true });
 			const at = this.now();
-			// A runner that asks again right after starting is not on the
-			// installed version; the ordinary backoff stops that loop.
-			if (
-				code === RUNNER_UPDATE_EXIT_CODE &&
-				at - entry.startedAt >= RUNNER_SETTLED_AFTER_MS
-			) {
-				this.log(`${this.tag(runner, entry.pid)} exited for a planned restart`);
+			if (isPlannedRunnerRestart(code, at - entry.startedAt)) {
+				this.log(
+					`${runnerTag(runner, entry.pid)} exited for a planned restart`,
+				);
 				this.record(runner, { state: "waiting", retryAt: null }, at);
 				return;
 			}
@@ -620,46 +509,14 @@ export class RunnerDuties {
 		});
 	}
 
-	/**
-	 * True while the runner waits for an earlier runner to exit: it has not
-	 * missed a pass, it has not been allowed to make one. An earlier runner
-	 * still alive past its drain time is hung, so it is the one killed;
-	 * restarting the waiting runner would only make the next one wait too.
-	 */
-	private waitingForPredecessor(
-		directory: string,
-		entry: Running,
-		now: number,
-	): boolean {
-		const blockers =
-			readRunnerLockWait(directory, entry.pid)?.waiting.filter((row) =>
-				alive(row.pid),
-			) ?? [];
-		for (const { pid, since } of blockers) {
-			if (now - since <= RUNNER_STOP_DRAIN_MS + RUNNER_PREDECESSOR_GRACE_MS)
-				continue;
-			const tag = `${entry.pid}:${pid}`;
-			if (!(this.deps.runnerProcess ?? runnerProcess)(pid)) {
-				if (!this.reported.has(tag))
-					this.log(
-						`${this.tag(entry.runner, entry.pid)} waits for pid ${pid}, which is not a runner; left alone`,
-					);
-				this.reported.add(tag);
-				continue;
-			}
-			this.log(
-				`${this.tag(entry.runner, entry.pid)} has waited ${Math.round((now - since) / 1000)}s for the earlier runner pid ${pid}, past its ${RUNNER_STOP_DRAIN_MS / 1000}s drain time; killing pid ${pid}`,
-			);
-			(this.deps.kill ?? killRunner)(pid);
-		}
-		return blockers.length > 0;
-	}
-
 	/** Ask once and keep tracking the runner until it exits, as for a CLI update. */
 	private restartIfHung(key: string, entry: Running, now: number): boolean {
 		if (entry.restartRequested) return true;
 		const directory = join(configDir(this.deps.env), "dispatchers", key);
-		if (this.waitingForPredecessor(directory, entry, now)) return false;
+		if (
+			this.predecessors.waitingForLock(directory, entry.runner, entry.pid, now)
+		)
+			return false;
 		const cutoff = now - RUNNER_PASS_GRACE_MS;
 		if (Math.max(entry.startedAt, this.awakeAt) >= cutoff) return false;
 		const due = dispatcherNextCheckAt(directory, entry.pid);
@@ -669,7 +526,7 @@ export class RunnerDuties {
 		const signal = dispatcherRestartSignal(directory, entry.pid);
 		if (!this.signal(entry.pid, signal)) return false;
 		entry.restartRequested = true;
-		const reason = `${this.tag(entry.runner, entry.pid)} overdue with no recent dispatcher log writes or run heartbeats; requested restart (${signal})`;
+		const reason = `${runnerTag(entry.runner, entry.pid)} overdue with no recent dispatcher log writes or run heartbeats; requested restart (${signal})`;
 		this.log(reason);
 		this.record(entry.runner, { lastProblem: reason }, now);
 		return true;
@@ -683,15 +540,11 @@ export class RunnerDuties {
 		signal: NodeJS.Signals | null = null,
 		pid?: number,
 	) {
-		const recent = (this.exits.get(key) ?? []).filter(
-			(at) => now - at < EXIT_WINDOW_MS,
+		const { exits, delay } = runnerRestartBackoff(
+			this.exits.get(key) ?? [],
+			now,
 		);
-		recent.push(now);
-		this.exits.set(key, recent);
-		const delay = Math.min(
-			RUNNER_RESTART_BASE_MS * 2 ** (recent.length - 1),
-			RUNNER_RESTART_MAX_MS,
-		);
+		this.exits.set(key, exits);
 		this.restartAt.set(key, now + delay);
 		this.record(
 			runner,
@@ -699,7 +552,7 @@ export class RunnerDuties {
 				state: "waiting",
 				lastExitAt: new Date(now).toISOString(),
 				lastExitCode: code,
-				exits: recent,
+				exits,
 				retryAt: new Date(now + delay).toISOString(),
 				lastExitStderr: signal
 					? lastRunnerErrorLine(runnerLogPath(this.deps.env, runner))
@@ -713,7 +566,7 @@ export class RunnerDuties {
 			now,
 		);
 		this.log(
-			`${this.tag(runner, pid)} exited (${signal ?? (code === null ? "no exit code" : `code ${code}`)}); restart in ${Math.round(delay / 1000)}s`,
+			`${runnerTag(runner, pid)} exited (${signal ?? (code === null ? "no exit code" : `code ${code}`)}); restart in ${Math.round(delay / 1000)}s`,
 		);
 	}
 
@@ -747,7 +600,7 @@ export class RunnerDuties {
 	stop(): void {
 		for (const [key, entry] of [...this.running]) {
 			this.log(
-				`${this.tag(entry.runner, entry.pid)} stopping with the supervisor`,
+				`${runnerTag(entry.runner, entry.pid)} stopping with the supervisor`,
 			);
 			this.stopOne(key, entry);
 		}

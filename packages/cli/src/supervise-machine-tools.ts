@@ -12,13 +12,10 @@ import {
 	spawnRunner,
 } from "./supervise-runner-process";
 import {
-	EXIT_WINDOW_MS,
-	RUNNER_RESTART_BASE_MS,
-	RUNNER_SETTLED_AFTER_MS,
-	RUNNER_RESTART_MAX_MS,
-	RUNNER_UPDATE_EXIT_CODE,
-	type RunnerDutiesDeps,
-} from "./supervise-runners";
+	isPlannedRunnerRestart,
+	runnerRestartBackoff,
+} from "./supervise-runner-restart";
+import type { RunnerDutiesDeps } from "./supervise-runners";
 
 export const MACHINE_TOOLS_LOG = "dev.tedix.machine-tools.log";
 const MACHINE_TOOLS_STOP_GRACE_MS = 10_000;
@@ -99,22 +96,15 @@ export class MachineToolsDuty {
 			}
 			const at = (this.deps.now ?? Date.now)();
 			// Left for changed settings or an updated CLI: start again at once.
-			if (
-				code === RUNNER_UPDATE_EXIT_CODE &&
-				at - entry.startedAt >= RUNNER_SETTLED_AFTER_MS
-			)
+			if (isPlannedRunnerRestart(code, at - entry.startedAt))
 				return this.log("left to restart on the current settings and CLI");
 			this.noteExit(code, at);
 		});
 	}
 
 	private noteExit(code: number | null, now: number) {
-		this.exits = this.exits.filter((at) => now - at < EXIT_WINDOW_MS);
-		this.exits.push(now);
-		const delay = Math.min(
-			RUNNER_RESTART_BASE_MS * 2 ** (this.exits.length - 1),
-			RUNNER_RESTART_MAX_MS,
-		);
+		const { exits, delay } = runnerRestartBackoff(this.exits, now);
+		this.exits = exits;
 		this.restartAt = now + delay;
 		this.log(
 			`exited (${code === null ? "no exit code" : `code ${code}`}); restart in ${Math.round(delay / 1000)}s`,

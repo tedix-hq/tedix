@@ -18,10 +18,8 @@ import {
 	readRunnerLockWait,
 	writeRunnerLockWait,
 } from "./supervise-runner-process";
-import {
-	RUNNER_STOP_DRAIN_MS,
-	RUNNER_UPDATE_EXIT_CODE,
-} from "./supervise-runners";
+import { RUNNER_STOP_DRAIN_MS } from "./supervise-runner-drain";
+import { RUNNER_UPDATE_EXIT_CODE } from "./supervise-runner-restart";
 import { supervisorLog } from "./supervise-drivers";
 import { serveMachineTools } from "./lane-machine-tools";
 import { CLI_VERSION } from "./shared";

@@ -113,6 +113,11 @@ export function runnerKey(
 	return runner.key ?? derivedRunnerKey(runner);
 }
 
+/** Names a runner in a log line: executor, key and, when known, pid. */
+export function runnerTag(runner: RunnerDuty, pid?: number) {
+	return `${runner.executor} ${runnerKey(runner)}${pid ? ` pid ${pid}` : ""}`;
+}
+
 export function enrolledRunnerKey(
 	env: NodeJS.ProcessEnv,
 	runner: Pick<RunnerDuty, "workspace" | "organization" | "executor"> &

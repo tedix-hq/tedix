@@ -28,7 +28,7 @@ import {
 	runnerDutyFromServeOptions,
 	runnerServeArgs,
 } from "./supervise-runner-process";
-import { RUNNER_UPDATE_EXIT_CODE } from "./supervise-runners";
+import { RUNNER_UPDATE_EXIT_CODE } from "./supervise-runner-restart";
 import { dispatchRequestsDirectory } from "./lane-dispatch-wake";
 import { dispatcherRestartSignal } from "./dispatcher-health-source";
 import { CliReadError } from "./hooks/hook-io";

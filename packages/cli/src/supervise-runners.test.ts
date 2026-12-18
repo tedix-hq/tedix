@@ -49,11 +49,8 @@ import {
 	runnerLogPath,
 	runnerServeArgs,
 } from "./supervise-runner-process";
-import {
-	RUNNER_UPDATE_EXIT_CODE,
-	RunnerDuties,
-	type RunnerDutiesDeps,
-} from "./supervise-runners";
+import { RUNNER_UPDATE_EXIT_CODE } from "./supervise-runner-restart";
+import { RunnerDuties, type RunnerDutiesDeps } from "./supervise-runners";
 const laneProcessIdentityFor = (pid: number, duty: RunnerDuty) =>
 	laneProcessIdentity(pid, duty.organization, homedir());
 

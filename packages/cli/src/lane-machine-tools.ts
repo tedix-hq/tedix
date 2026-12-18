@@ -30,7 +30,7 @@ import {
 	openMachineSocket,
 } from "./machine-tools-loop";
 import { readRunnerPolicy } from "./runner-policy-client";
-import { RUNNER_UPDATE_EXIT_CODE } from "./supervise-runners";
+import { RUNNER_UPDATE_EXIT_CODE } from "./supervise-runner-restart";
 
 const POLICY_RETRY_MS = 5_000;
 const POLICY_MAX_AGE_MS = 5 * 60_000;
