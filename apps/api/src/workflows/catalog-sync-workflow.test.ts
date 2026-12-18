@@ -136,3 +136,48 @@ it("reports normalized when all four selected screenshots are copied from six UR
 		screenshotCount: 4,
 	});
 });
+
+it.each([
+	{ contentLength: "50000000", expectedReads: 0 },
+	{ contentLength: "1000000", expectedReads: 9 },
+	{ contentLength: null, expectedReads: 9 },
+])(
+	"rejects a 50 MB logo with Content-Length $contentLength after $expectedReads reads",
+	async ({ contentLength, expectedReads }) => {
+		const chunk = new Uint8Array(1_000_000);
+		let reads = 0;
+		const cancel = vi.fn();
+		const body = new ReadableStream<Uint8Array>(
+			{
+				pull(controller) {
+					controller.enqueue(chunk);
+					if (++reads === 50) controller.close();
+				},
+				cancel,
+			},
+			{ highWaterMark: 0 },
+		);
+		const headers = new Headers({ "content-type": "image/png" });
+		if (contentLength !== null) headers.set("content-length", contentLength);
+		vi.stubGlobal("fetch", async () => new Response(body, { headers }));
+		const put = vi.fn();
+		const env = {
+			ASSETS_URL: "https://assets.example",
+			R2_BUCKET: { list: async () => ({ objects: [] }), put },
+		} as unknown as CloudflareEnv;
+
+		const result = await normalizeCatalogAssetsForInput(env, {
+			source: "claude",
+			sourceAppId: "example",
+			name: "Example",
+			connectorType: "mcp",
+			logoUrl: "https://source.example/logo.png",
+		});
+
+		expect(result.logoUrl).toBeNull();
+		expect(result.rawData?.quality).toMatchObject({ logoStatus: "invalid" });
+		expect(reads).toBe(expectedReads);
+		expect(cancel).toHaveBeenCalledOnce();
+		expect(put).not.toHaveBeenCalled();
+	},
+);

@@ -1,3 +1,4 @@
+import { readBytesCapped } from "@tedix/worker-kit/capped-body";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { isTedixCatalogAssetUrl } from "@tedix/db/queries/catalog/tool-source-policy";
 import type { SyncCatalogAppInput } from "@tedix/db/queries/catalog/upsert-sync";
@@ -6,6 +7,7 @@ import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { assetsBaseUrl as resolveAssetsBaseUrl } from "./assets-base-url";
 
 const CATALOG_ASSET_FETCH_TIMEOUT_MS = 10_000;
+const MAX_CATALOG_ASSET_BYTES = 8_000_000;
 
 type StoredCatalogAssets = {
 	copies: Map<string, { key: string; sourceUrl: string }>;
@@ -152,13 +154,14 @@ async function copyCatalogAssetToR2(
 			) {
 				return { url: null, normalized: false, status: "missing" };
 			}
+			const signal = AbortSignal.timeout(CATALOG_ASSET_FETCH_TIMEOUT_MS);
 			const response = await fetch(trimmed, {
 				headers: {
 					accept:
 						"image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
 					"user-agent": "TedixCatalogAssetSync/1.0",
 				},
-				signal: AbortSignal.timeout(CATALOG_ASSET_FETCH_TIMEOUT_MS),
+				signal,
 			});
 			if (!response.ok) {
 				await response.body?.cancel();
@@ -178,7 +181,17 @@ async function copyCatalogAssetToR2(
 				);
 				return { url: null, normalized: false, status: "fetch_failed" };
 			}
-			bytes = await response.arrayBuffer();
+			const body = await readBytesCapped(
+				response,
+				MAX_CATALOG_ASSET_BYTES,
+				signal,
+			);
+			if (body === null) {
+				if (!response.bodyUsed)
+					void response.body?.cancel().catch(() => undefined);
+				return { url: null, normalized: false, status: "invalid" };
+			}
+			bytes = body.buffer;
 			metadata = extensionFromContentType(
 				response.headers.get("content-type") ?? "",
 				trimmed,
@@ -187,7 +200,7 @@ async function copyCatalogAssetToR2(
 			return { url: null, normalized: false, status: "invalid" };
 		}
 
-		if (bytes.byteLength < 64 || bytes.byteLength > 8_000_000) {
+		if (bytes.byteLength < 64 || bytes.byteLength > MAX_CATALOG_ASSET_BYTES) {
 			return { url: null, normalized: false, status: "invalid" };
 		}
 
