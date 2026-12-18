@@ -167,6 +167,7 @@ async function fixture(deployedSha: string) {
 				name: "Example timer",
 				slug: "example",
 				status: "active",
+				publishedAt: ago(120),
 				definition: { kernelRequestCoordinator: activePolicy },
 			})
 			.onConflictDoUpdate({
