@@ -9,6 +9,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { editRunners } from "./runners-file";
+
+test("refuses to edit an array runner entry", () => {
+	expect(editRunners('{"runners":[[]]}', 0, "enabled", false)).toBeUndefined();
+});
 
 test("migrates the legacy pause file when the CLI config directory is missing", async () => {
 	const temp = mkdtempSync(join(tmpdir(), "tedix-runners-"));

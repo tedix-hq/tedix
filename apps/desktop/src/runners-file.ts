@@ -111,7 +111,8 @@ export function editRunners(
 		return undefined;
 	}
 	const runner = Array.isArray(file?.runners) ? file.runners[index] : undefined;
-	if (!runner || typeof runner !== "object") return undefined;
+	if (!runner || typeof runner !== "object" || Array.isArray(runner))
+		return undefined;
 	if (value === undefined) delete (runner as Record<string, unknown>)[key];
 	else (runner as Record<string, unknown>)[key] = value;
 	return `${JSON.stringify(file, null, "\t")}\n`;
