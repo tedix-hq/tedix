@@ -54,7 +54,7 @@ const EVENT_PAYLOAD_SUMMARY_LENGTH = 200;
 const eventPageSchema = contractInputSchema(workItemsContract.listEvents).pick({
 	afterSequence: true,
 });
-const attemptPageSchema = z
+const ledgerPageSchema = z
 	.object({ cursor: WorkFactoryProjectionCursorSchema.optional() })
 	.strict();
 
@@ -199,13 +199,24 @@ export function buildWorkItemWebMcpTools(
 		name: "list_current_work_evidence",
 		annotations: { readOnlyHint: true, untrustedContentHint: true },
 		description:
-			"List the evidence submitted against the acceptance claims of the work item currently open on this page.",
-		inputSchema: { type: "object", properties: {} },
-		execute: async (_args, executeOptions): Promise<WebMcpToolResult> => {
+			"List up to 50 evidence rows for the open work item's acceptance claims. When hasMore is true, pass nextCursor unchanged as cursor to fetch the next page.",
+		inputSchema: deriveToolSchema(ledgerPageSchema, {
+			pick: ["cursor"],
+			override: {
+				cursor: {
+					description:
+						"Opaque nextCursor from the preceding evidence result; omit for the newest page.",
+				},
+			},
+		}),
+		execute: async (args, executeOptions): Promise<WebMcpToolResult> => {
 			try {
+				const parsed = ledgerPageSchema.safeParse(args);
+				if (!parsed.success)
+					return webMcpError("Invalid evidence page cursor.");
 				const { api } = await loadRuntime();
 				const result = await api.osApi.workItems.listEvidence(
-					{ id: itemId, limit: 50 },
+					{ id: itemId, limit: 50, ...parsed.data },
 					...clientOptions(executeOptions),
 				);
 				return webMcpResult(
@@ -222,6 +233,8 @@ export function buildWorkItemWebMcpTools(
 							reviewedById: row.reviewedById,
 							reviewReason: row.reviewReason,
 						})),
+						nextCursor: result.nextCursor,
+						hasMore: result.nextCursor !== null,
 					},
 					deepLink,
 				);
@@ -272,7 +285,7 @@ export function buildWorkItemWebMcpTools(
 		annotations: { readOnlyHint: true, untrustedContentHint: true },
 		description:
 			"List up to 50 recorded attempts for the open work item to inspect executors, runtime states and outcomes; heartbeat and expiry describe recorded reservations. Pass nextCursor as cursor for an earlier page.",
-		inputSchema: deriveToolSchema(attemptPageSchema, {
+		inputSchema: deriveToolSchema(ledgerPageSchema, {
 			pick: ["cursor"],
 			override: {
 				cursor: {
@@ -294,7 +307,7 @@ export function buildWorkItemWebMcpTools(
 		}),
 		execute: async (args, executeOptions): Promise<WebMcpToolResult> => {
 			try {
-				const parsed = attemptPageSchema.safeParse(args);
+				const parsed = ledgerPageSchema.safeParse(args);
 				if (!parsed.success) return webMcpError("Invalid attempt page cursor.");
 				const { api } = await loadRuntime();
 				const result = await api.osApi.workItems.listAttempts(

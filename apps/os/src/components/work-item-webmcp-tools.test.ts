@@ -12,6 +12,7 @@ vi.mock("@/lib/api", () => ({
 			listEvents: vi.fn(),
 			getById: vi.fn(),
 			addComment: vi.fn(),
+			listEvidence: vi.fn(),
 			// Not called by the tools; present so the generated query-key
 			// utilities in os-query-options can wrap it for key derivation.
 			listReadinessProjection: vi.fn(),
@@ -21,6 +22,7 @@ vi.mock("@/lib/api", () => ({
 
 const workItemsApi = osApi.workItems as unknown as {
 	addComment: ReturnType<typeof vi.fn>;
+	listEvidence: ReturnType<typeof vi.fn>;
 };
 
 const ITEM_ID = "6f4d2f66-90f9-4a53-b6a4-a2b1c9d0e1f2";
@@ -119,6 +121,44 @@ describe("buildWorkItemWebMcpTools", () => {
 			expect(osApi.workItems.listEvents).not.toHaveBeenCalled();
 		},
 	);
+
+	it("flags a truncated evidence page and fetches the remaining rows with its cursor", async () => {
+		const rows = Array.from({ length: 51 }, (_, index) => ({
+			id: `f461a290-9715-4423-8aab-${String(index).padStart(12, "0")}`,
+		}));
+		const cursor = { at: "2026-12-18T03:00:00Z", id: rows[49]!.id };
+		workItemsApi.listEvidence
+			.mockResolvedValueOnce({ data: rows.slice(0, 50), nextCursor: cursor })
+			.mockResolvedValueOnce({ data: rows.slice(50), nextCursor: null });
+		const { byName } = tools();
+		const tool = byName.get("list_current_work_evidence")!;
+
+		const first = await tool.execute({});
+		expect(first.structuredContent).toMatchObject({
+			evidence: rows.slice(0, 50),
+			nextCursor: cursor,
+			hasMore: true,
+			deepLink: DEEP_LINK,
+		});
+
+		const second = await tool.execute({
+			cursor: first.structuredContent?.["nextCursor"],
+		});
+		expect(second.structuredContent).toMatchObject({
+			evidence: rows.slice(50),
+			nextCursor: null,
+			hasMore: false,
+		});
+		expect(workItemsApi.listEvidence).toHaveBeenNthCalledWith(1, {
+			id: ITEM_ID,
+			limit: 50,
+		});
+		expect(workItemsApi.listEvidence).toHaveBeenNthCalledWith(2, {
+			id: ITEM_ID,
+			limit: 50,
+			cursor,
+		});
+	});
 
 	it("comment_current_work_item posts to the bound item and invalidates its detail", async () => {
 		workItemsApi.addComment.mockResolvedValue({ id: "c9" });
