@@ -255,9 +255,14 @@ export async function verifyAction(input: {
 		state: "verification unavailable",
 		checkedAt: new Date().toISOString(),
 	};
+	// A full read-back of a large sheet repeats the whole save's storage reads
+	// (2.5–5.5 s per patch on 18 Dec 2026), so Output saves that return their
+	// committed revision pointer use it instead.
 	if (
 		input.useDocumentCommitReceipt &&
-		input.endpoint === "osWorkspaces/outputs/patchDocument"
+		(input.endpoint === "osWorkspaces/outputs/patchDocument" ||
+			input.endpoint === "osWorkspaces/outputs/patch" ||
+			input.endpoint === "osWorkspaces/outputs/setSheetRange")
 	) {
 		const data = asRecord(input.result);
 		const output = asRecord(data?.output);
@@ -266,8 +271,13 @@ export async function verifyAction(input: {
 		if (
 			typeof id === "string" &&
 			output?.id === id &&
-			output.kind === "document" &&
-			revision?.outputId === id &&
+			(input.endpoint !== "osWorkspaces/outputs/patchDocument" ||
+				output.kind === "document") &&
+			revision &&
+			// The patch answer names the revision without its outputId.
+			(revision.outputId === id ||
+				(input.endpoint === "osWorkspaces/outputs/patch" &&
+					revision.outputId === undefined)) &&
 			typeof revision.id === "string" &&
 			revision.id === output.currentRevisionId &&
 			typeof revision.revision === "number"

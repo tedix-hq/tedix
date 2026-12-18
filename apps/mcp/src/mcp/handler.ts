@@ -107,6 +107,8 @@ export interface ToolExecutionContext<TConfig = unknown> {
 	apiClient?: ApiClient;
 	/** Timing headers from the trusted API service binding only. */
 	onServerTiming?: (value: string) => void;
+	/** Marks the end of a dispatch stage for per-call timing logs. */
+	onStage?: (stage: string) => void;
 	/**
 	 * Trusted declaration from the app_tools row: an internal tool whose
 	 * transport forwards to the public internet. On external and upstream-MCP
@@ -483,6 +485,7 @@ export class ToolHandler {
 		);
 		if ("status" in request) return request;
 		const { params, headers, orgId } = request;
+		ctx.onStage?.("requestMs");
 		const baseUrl = "https://api";
 
 		if (ctx.expectedNativePolicyRevalidate) {
@@ -511,6 +514,7 @@ export class ToolHandler {
 				if (!refusal && JSON.stringify(params) !== boundParams)
 					refusal = { reason: "params_changed" };
 			}
+			ctx.onStage?.("revalidateMs");
 			if (refusal) {
 				log.warn("Native tool policy revalidation refused", {
 					event: "handler.native_policy_revalidate_refused",
@@ -577,6 +581,7 @@ export class ToolHandler {
 						? { retry: 1, retryStatusCodes: [0, 502, 503] }
 						: {}),
 				});
+				ctx.onStage?.("apiMs");
 				status = result.status;
 				// Keep existing responsePath configuration stable while the official
 				// client owns the transport envelope.

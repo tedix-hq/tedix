@@ -69,6 +69,12 @@ import {
 	connectedCollectionRead,
 } from "./tool-execution-preflight";
 
+export const OUTPUT_TIMING_ENDPOINTS: ReadonlySet<string> = new Set([
+	"osWorkspaces/outputs/get",
+	"osWorkspaces/outputs/patch",
+	"osWorkspaces/outputs/setSheetRange",
+]);
+
 const log = createMcpLogger("mcp.tool_execution");
 
 export type TediPolicy = {
@@ -698,10 +704,13 @@ export async function shapeToolResult(input: {
 	// Final boundary: the text the model, the preview and telemetry read
 	// includes the rendered receipt; mask it once more.
 	if (personalDataRedacted) textContent = redactPersonalDataText(textContent);
-	if (toolConfig.endpoint === "osWorkspaces/outputs/setSheetRange") {
+	if (OUTPUT_TIMING_ENDPOINTS.has(String(toolConfig.endpoint))) {
 		saveLap("finishMs");
 		console.info({
-			event: "sheet_save_gateway_timing",
+			event: "os_output_gateway_timing",
+			tool: tool.toolId,
+			endpoint: toolConfig.endpoint,
+			...(agent.traceId ? { traceId: agent.traceId } : {}),
 			...saveTimings,
 		});
 	}

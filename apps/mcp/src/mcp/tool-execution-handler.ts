@@ -46,7 +46,10 @@ import { ToolOutputSchemaMismatchError } from "./utils/schema";
 import type { executeTool as executeToolEntry } from "./tool-execution";
 import { buildWidgetUiMeta } from "./tool-execution-preflight";
 import { deferToolIfEligible } from "./tool-deferral";
-import { shapeToolResult } from "./tool-result-shaping";
+import {
+	OUTPUT_TIMING_ENDPOINTS,
+	shapeToolResult,
+} from "./tool-result-shaping";
 import { PLATFORM_CHECK_TOOL } from "@tedix/api-contract/schemas/platform-check-verification";
 
 const log = createMcpLogger("mcp.tool_execution");
@@ -146,6 +149,16 @@ export async function executeWithHandler(
 		| "parallel_all"
 		| undefined;
 	const annotations = resolveToolAnnotations(tool);
+	// Stage laps for Output reads and saves, logged once per call as
+	// os_output_gateway_timing under the request's trace.
+	const saveTimings: Record<string, number> = {};
+	let saveMark = performance.now();
+	const saveLap = (stage: string) => {
+		if (!OUTPUT_TIMING_ENDPOINTS.has(String(toolConfig.endpoint))) return;
+		const now = performance.now();
+		saveTimings[stage] = Math.round(now - saveMark);
+		saveMark = now;
+	};
 
 	const ctx: ToolExecutionContext<ToolConfig> = {
 		signal,
@@ -184,6 +197,7 @@ export async function executeWithHandler(
 		connectionLabel: agent.connectionLabel,
 		bearerToken: agent.bearerToken,
 		clientSupportsTasks,
+		onStage: saveLap,
 	};
 
 	// Per-organization personal-data masking for tools declared sensitive_data.
@@ -193,17 +207,10 @@ export async function executeWithHandler(
 	try {
 		const { effectiveArgs, responseFields, tediPolicy } =
 			prepareHandlerArguments(agent, tool, toolConfig, args, executionId);
-		const saveTimings: Record<string, number> = {};
-		let saveMark = performance.now();
-		const saveLap = (stage: string) => {
-			if (toolConfig.endpoint !== "osWorkspaces/outputs/setSheetRange") return;
-			const now = performance.now();
-			saveTimings[stage] = Math.round(now - saveMark);
-			saveMark = now;
-		};
 		personalDataRedacted =
 			tool.sensitiveData === true &&
 			(await personalDataRedactionEnabled(agent));
+		saveLap("redactionMs");
 		const result = await dispatchTool(
 			agent,
 			tool,

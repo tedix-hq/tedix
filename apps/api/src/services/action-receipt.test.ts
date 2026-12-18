@@ -127,6 +127,34 @@ describe("verified action receipts", () => {
 		});
 		expect(read).toHaveBeenCalledOnce();
 	});
+	it("reads a patched Output back unless the answer is its current revision", async () => {
+		const read = vi.fn(async () => ({
+			output: { id: "output-1", status: "active" },
+			currentRevision: { revision: 3 },
+		}));
+		const patch = (currentRevisionId: string) => ({
+			...input,
+			operation: "os.patch_os_output",
+			endpoint: "osWorkspaces/outputs/patch",
+			useDocumentCommitReceipt: true,
+			args: { outputId: "output-1" },
+			result: {
+				output: { id: "output-1", kind: "sheet", currentRevisionId },
+				revision: { id: "revision-2", revision: 2, createdAt: "t" },
+			},
+			read,
+		});
+		expect(await verifyAction(patch("revision-2"))).toMatchObject({
+			verified: false,
+			state: "saved revision 2; independent read-back not performed",
+		});
+		expect(read).not.toHaveBeenCalled();
+		expect(await verifyAction(patch("revision-3"))).toMatchObject({
+			verified: true,
+			state: "active, revision 3",
+		});
+		expect(read).toHaveBeenCalledOnce();
+	});
 	it.each([
 		async () => {
 			throw new Error("unavailable");
