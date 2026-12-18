@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -182,6 +182,27 @@ describe("subscription allowance forecast", () => {
 });
 
 describe("credit use while subscription headroom was available", () => {
+	it("drops future-dated rows from the state file when recording", () => {
+		const directory = mkdtempSync(join(tmpdir(), "credit-use-"));
+		try {
+			const pick = { windows: ["claudeAgent Weekly"], costUsd: 1.2 };
+			recordCreditUseWithHeadroom(directory, now - HOUR, pick);
+			recordCreditUseWithHeadroom(directory, now + HOUR, pick);
+			recordCreditUseWithHeadroom(directory, now, pick);
+
+			const state = readFileSync(
+				join(directory, "credit-headroom.state"),
+				"utf8",
+			);
+			expect(JSON.parse(state)).toEqual([
+				{ at: now - HOUR, ...pick },
+				{ at: now, ...pick },
+			]);
+		} finally {
+			rmSync(directory, { recursive: true, force: true });
+		}
+	});
+
 	it("keeps picks where only a weaker route had headroom apart from avoidable spend", () => {
 		const directory = mkdtempSync(join(tmpdir(), "credit-use-"));
 		try {

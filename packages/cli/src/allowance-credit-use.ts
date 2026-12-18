@@ -49,7 +49,9 @@ export function recordCreditUseWithHeadroom(
 		costUsd: number | null;
 	},
 ) {
-	const rows = read(directory).filter((row) => now - row.at < DAY_MS);
+	const rows = read(directory).filter(
+		(row) => row.at <= now && now - row.at < DAY_MS,
+	);
 	rows.push({
 		at: now,
 		windows: bounded(pick.windows),
