@@ -8,8 +8,6 @@ import {
 	realpath,
 	rm,
 	stat,
-	symlink,
-	utimes,
 	writeFile,
 } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -27,6 +25,7 @@ import {
 	refusedMachinePath,
 	refusedMachineProtectedPath,
 } from "./lane-machine-refused";
+import { machineWorkspaceLifecycle } from "./lane-machine-workspace-lifecycle";
 import { runShellCommand } from "./lane-shell-command";
 
 /**
@@ -55,66 +54,8 @@ type Handler = (
 	context?: MachineCommandContext,
 ) => Promise<string>;
 
-const IDLE_MS = 24 * 60 * 60_000;
+const COMMAND_LOG_IDLE_MS = 24 * 60 * 60_000;
 const MAX_COMMAND_SESSIONS = 1_000;
-/** Where the commits of a removed workspace stay reachable. */
-const RESCUE_REF = "refs/tedix/machine-workspaces";
-
-export async function adoptMachineWorkspace(
-	configDir: string,
-	checkout: string,
-	id = `lane-${randomBytes(12).toString("hex")}`,
-) {
-	if (!/^lane-[0-9a-f]{24}$/.test(id))
-		throw new Error("Invalid lane workspace ID");
-	const target = await realpath(checkout);
-	const directory = join(configDir, "machine-workspaces", id);
-	await mkdir(directory, { recursive: true, mode: 0o700 });
-	if (!(await lstat(directory)).isDirectory())
-		throw new Error("Lane workspace registration must be a directory");
-	const repo = join(directory, "repo");
-	try {
-		await symlink(target, repo, "dir");
-	} catch (error) {
-		if (
-			(error as NodeJS.ErrnoException).code !== "EEXIST" ||
-			!(await lstat(repo)).isSymbolicLink() ||
-			(await realpath(repo)) !== target
-		)
-			throw error;
-	}
-	return id;
-}
-
-/** Remove only the registration for a checkout owned by a lane. */
-export async function releaseMachineWorkspace(configDir: string, id: string) {
-	const directory = join(configDir, "machine-workspaces", id);
-	if (
-		!(
-			await lstat(join(directory, "repo")).catch(() => undefined)
-		)?.isSymbolicLink()
-	)
-		return false;
-	await rm(directory, { recursive: true, force: true });
-	return true;
-}
-
-/**
- * The folder a workspace id resolves to, or a throw when its registration or
- * checkout is gone. A lane checks this before it starts a tedi turn: the turn
- * is not sent until the workspace it names can answer.
- */
-export async function machineWorkspaceFolder(
-	configDir: string,
-	id: string,
-): Promise<string> {
-	const repo = join(configDir, "machine-workspaces", id, "repo");
-	if (!(await stat(repo).catch(() => undefined))?.isDirectory())
-		throw new Error(
-			`No open workspace ${id} on this machine; open one with open_workspace`,
-		);
-	return repo;
-}
 
 export interface MachineWorkspaces {
 	handlers: Record<Exclude<WriteToolName, "clean_storage">, Handler>;
@@ -137,7 +78,6 @@ export function machineWorkspaces(options: {
 	approvedFolders?: Readonly<Record<string, string>>;
 	env?: NodeJS.ProcessEnv;
 }): MachineWorkspaces {
-	const root = join(options.configDir, "machine-workspaces");
 	const logs = join(options.configDir, "machine-command-output");
 	const workingFolders = new Map<string, string>();
 	let lastLogCleanup = 0;
@@ -149,7 +89,7 @@ export function machineWorkspaces(options: {
 			if (!/^[a-f0-9]{24}\.log$/.test(name)) continue;
 			const path = join(logs, name);
 			const info = await stat(path).catch(() => undefined);
-			if (info && now - info.mtimeMs > IDLE_MS)
+			if (info && now - info.mtimeMs > COMMAND_LOG_IDLE_MS)
 				await rm(path, { force: true }).catch(() => {});
 		}
 	}
@@ -159,6 +99,7 @@ export function machineWorkspaces(options: {
 		return { path, fd: openSync(path, "wx", 0o600) };
 	}
 	const env = laneChildEnv(options.env ?? process.env);
+	const { folder, open, close } = machineWorkspaceLifecycle(options, env);
 	const editing = new Set<string>();
 	const editWorkspace =
 		(handler: Handler): Handler =>
@@ -191,20 +132,6 @@ export function machineWorkspaces(options: {
 			finished: Promise<string>;
 		}
 	>();
-	const git = (args: string[], timeout = 30_000) =>
-		laneCommand("git", ["-C", options.checkout, ...args], {
-			timeout,
-			env: { ...env, GIT_TERMINAL_PROMPT: "0" },
-		});
-
-	async function folder(id: string): Promise<string> {
-		const repo = await machineWorkspaceFolder(options.configDir, id);
-		// The folder's time says when the workspace was last used.
-		const now = new Date();
-		await utimes(join(root, id), now, now).catch(() => {});
-		return repo;
-	}
-
 	async function filePath(id: string, path: string): Promise<string> {
 		const repo = await realpath(await folder(id));
 		const { target, resolved } = await resolveFile(repo, path);
@@ -277,84 +204,23 @@ export function machineWorkspaces(options: {
 			: approvedFilePath(String(input.folder), path);
 	}
 
-	/** Keeps commits that exist nowhere else, then removes the checkout. */
-	async function remove(id: string): Promise<string> {
-		if (await releaseMachineWorkspace(options.configDir, id)) return "";
-		const repo = join(root, id, "repo");
-		let kept = "";
-		const head = await laneCommand("git", ["-C", repo, "rev-parse", "HEAD"], {
-			timeout: 10_000,
-			env,
-		});
-		const commit = head.stdout.trim();
-		if (head.status === 0 && commit) {
-			const onMain = await git([
-				"merge-base",
-				"--is-ancestor",
-				commit,
-				await options.mainCommit().catch(() => "refs/remotes/origin/main"),
-			]);
-			if (onMain.status !== 0) {
-				await git(["update-ref", `${RESCUE_REF}/${id}`, commit]);
-				kept = ` Its commits are kept as ${RESCUE_REF}/${id}.`;
-			}
-		}
-		await git(["worktree", "remove", "--force", repo], 60_000);
-		await rm(join(root, id), { recursive: true, force: true });
-		await git(["worktree", "prune"]);
-		return kept;
-	}
-
-	async function removeIdle(): Promise<void> {
-		for (const id of await readdir(root).catch(() => [] as string[])) {
-			const used = await stat(join(root, id)).catch(() => undefined);
-			if (used && Date.now() - used.mtimeMs > IDLE_MS)
-				await remove(id).catch(() => {});
-		}
-	}
-
 	return {
 		folder,
 		filePath,
 		approvedFilePath,
 		handlers: {
 			async open_workspace(input) {
-				await removeIdle();
-				const main = await options.mainCommit();
-				let commit = main;
-				if (input.base !== undefined) {
-					const found = await git([
-						"rev-parse",
-						"--verify",
-						"--quiet",
-						`${String(input.base)}^{commit}`,
-					]);
-					if (found.status !== 0 || !found.stdout.trim())
-						throw new Error(`This machine knows no commit ${input.base}`);
-					commit = found.stdout.trim();
-				}
-				const id = `${input.name ?? "workspace"}-${randomBytes(4).toString("hex")}`;
-				const repo = join(root, id, "repo");
-				await mkdir(join(root, id), { recursive: true, mode: 0o700 });
-				// A whole-repository checkout can take minutes.
-				const added = await git(
-					["worktree", "add", "--quiet", "--detach", repo, commit],
-					10 * 60_000,
+				const { id, commit } = await open(
+					String(input.name ?? "workspace"),
+					input.base === undefined ? undefined : String(input.base),
 				);
-				if (added.status !== 0) {
-					await rm(join(root, id), { recursive: true, force: true });
-					await git(["worktree", "prune"]);
-					throw new Error(
-						`The workspace was not created: ${(added.stderr || added.error?.message || "git worktree add failed").trim().slice(0, 300)}`,
-					);
-				}
 				return `workspace: ${id}\nA checkout of the repository at commit ${commit.slice(0, 9)}, with no branch checked out. Give this workspace id to the other workspace tools. Dependencies are not installed.`;
 			},
 
 			close_workspace: editWorkspace(async (input) => {
 				const id = String(input.workspace);
-				await folder(id);
-				return `Closed workspace ${id}.${await remove(id)}`;
+				const rescueRef = await close(id);
+				return `Closed workspace ${id}.${rescueRef ? ` Its commits are kept as ${rescueRef}.` : ""}`;
 			}),
 
 			write_file: editWorkspace(async (input) => {

@@ -5,7 +5,7 @@ import { basename, join } from "node:path";
 import {
 	adoptMachineWorkspace,
 	releaseMachineWorkspace,
-} from "./lane-machine-workspaces";
+} from "./lane-machine-workspace-lifecycle";
 import { selfCommand } from "./shared";
 import { type Receipt } from "./lane-receipts";
 import type { DispatchItem } from "./lane-dispatch-projection";

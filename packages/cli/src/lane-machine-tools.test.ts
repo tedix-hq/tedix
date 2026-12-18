@@ -12,6 +12,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createMachineWritePolicy } from "./lane-machine-tools";
+import { adoptMachineWorkspace } from "./lane-machine-workspace-lifecycle";
+import { machineWorkspaces } from "./lane-machine-workspaces";
 import { forgetLinkedMachineDevice } from "./machine-device";
 import { machineToolHandlers } from "./machine-tool-handlers";
 import {
@@ -293,6 +295,49 @@ test("the machine lists path changes after the base by ancestry, even when commi
 		result: "No commits",
 	});
 	expect(await list({ baseSha: "0000000000" })).toMatchObject({ ok: false });
+});
+
+test("closing a machine workspace preserves its commits or leaves an adopted checkout in place", async () => {
+	const root = mkdtempSync(join(tmpdir(), "tedix-machine-workspace-"));
+	roots.push(root);
+	const checkout = join(root, "source");
+	mkdirSync(checkout);
+	const git = (cwd: string, ...args: string[]) => {
+		const result = Bun.spawnSync(["git", "-C", cwd, ...args]);
+		if (!result.success) throw new Error(result.stderr.toString());
+		return result.stdout.toString().trim();
+	};
+	git(checkout, "init", "--quiet");
+	git(checkout, "config", "user.name", "Machine test");
+	git(checkout, "config", "user.email", "test@example.com");
+	git(checkout, "config", "commit.gpgsign", "false");
+	git(checkout, "commit", "--allow-empty", "-m", "Base");
+	const main = git(checkout, "rev-parse", "HEAD");
+	const { folder, handlers } = machineWorkspaces({
+		checkout,
+		configDir: root,
+		home: root,
+		mainCommit: async () => main,
+	});
+
+	const opened = await handlers.open_workspace({ name: "test" });
+	const id = opened.split("\n")[0]!.slice("workspace: ".length);
+	const repo = await folder(id);
+	expect(git(repo, "rev-parse", "HEAD")).toBe(main);
+	git(repo, "commit", "--allow-empty", "-m", "Workspace work");
+	const commit = git(repo, "rev-parse", "HEAD");
+	const rescueRef = `refs/tedix/machine-workspaces/${id}`;
+	expect(await handlers.close_workspace({ workspace: id })).toContain(
+		rescueRef,
+	);
+	expect(git(checkout, "rev-parse", rescueRef)).toBe(commit);
+	expect(existsSync(repo)).toBe(false);
+
+	const adopted = await adoptMachineWorkspace(root, checkout);
+	const registration = await folder(adopted);
+	await handlers.close_workspace({ workspace: adopted });
+	expect(existsSync(registration)).toBe(false);
+	expect(git(checkout, "rev-parse", "HEAD")).toBe(main);
 });
 
 test("a tedi reads the owner's folders but never credential locations or anything outside the home folder", async () => {

@@ -12,7 +12,7 @@ import { fileDiscoveryCache } from "./discovery-cache";
 import { TedixHomeClient } from "./home-client";
 import { boundLaneResultMessage } from "./lane-result-parse";
 import { machineWriteUnavailable } from "./machine-tools-identity";
-import { machineWorkspaceFolder } from "./lane-machine-workspaces";
+import { machineWorkspaceFolder } from "./lane-machine-workspace-lifecycle";
 import { parseOptions } from "./options";
 import {
 	cliTargetError,
