@@ -1,78 +1,25 @@
-import { Collection } from "@/components/kumo/page";
-import { WithTooltip } from "@/components/kumo/tooltip";
-import {
-	ArrowRight,
-	Browser,
-	Check,
-	type Icon,
-	MagnifyingGlass,
-	PlugsConnected,
-	Signpost,
-} from "@phosphor-icons/react";
-import { useMutation } from "@tanstack/react-query";
+import { Check } from "@phosphor-icons/react";
 import { useStore } from "@tanstack/react-form";
-import {
-	type KeyboardEvent,
-	useEffect,
-	useMemo,
-	useRef,
-	useState,
-} from "react";
+import { useMutation } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import * as z from "zod";
+import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import { Button } from "@/components/kumo/button";
+import { FormField } from "@/components/kumo/forms/form-field";
+import { useZodForm } from "@/components/kumo/forms/use-zod-form";
+import { Input } from "@/components/kumo/input";
+import { Link } from "@/components/kumo/link";
+import { Text } from "@/components/kumo/text";
+import { osApi } from "@/lib/api";
+import { resolveOsPlatformDomain } from "@/shared/os-tenant";
+import { OS_LOGOUT_PATH } from "@/shared/session-status";
+import { AccountFocusPanel } from "./account-frame";
 import {
 	buildLocalOsUrl,
 	buildTenantOsUrl,
-	type DirectorySurface,
-	type LauncherWorkspace,
+	displayHost,
 	suggestOsOrganizationSlug,
-} from "@/account/launcher-routing";
-import { resolveOsPlatformDomain } from "@/shared/os-tenant";
-import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
-import { EntityAvatar } from "@/shared/entity-avatar";
-import { Badge } from "@/components/kumo/badge";
-import { Button } from "@/components/kumo/button";
-import { InlineCopyText } from "@/components/kumo/clipboard-text";
-import {
-	Empty,
-	EmptyContent,
-	EmptyDescription,
-	EmptyHeader,
-	EmptyMedia,
-	EmptyTitle,
-} from "@/components/kumo/empty";
-import { Input } from "@/components/kumo/input";
-import { FormField } from "@/components/kumo/forms/form-field";
-import { useZodForm } from "@/components/kumo/forms/use-zod-form";
-import { Kbd } from "@/components/kumo/kbd";
-import { Link } from "@/components/kumo/link";
-import { SearchInput } from "@/components/kumo/search-input";
-import { Text } from "@/components/kumo/text";
-import { osApi } from "@/lib/api";
-import { OS_LOGOUT_PATH } from "@/shared/session-status";
-import { AccountFocusPanel } from "./account-frame";
-
-/** Divided-collection row rhythm, shared by the enabled and provisioning rows. */
-const WORKSPACE_ROW =
-	"group/row flex min-h-15 items-center gap-2 px-2 py-1.5 max-[460px]:min-h-17 max-[460px]:px-1";
-
-/**
- * Presentation metadata per surface. The directory owns provisioning and
- * canonical URLs; the launcher owns only how each surface is labeled and which
- * ones route out (os) versus copy (mcp).
- */
-const SURFACE_META: Record<
-	DirectorySurface,
-	{ label: string; description: string; Icon: Icon }
-> = {
-	os: { label: "OS", description: "Working interface", Icon: Browser },
-	mcp: {
-		label: "MCP gateway",
-		description: "Copy to connect your tools",
-		Icon: PlugsConnected,
-	},
-};
-
-const RECENT_WORKSPACES_KEY = "tedix:recent-workspaces";
+} from "./launcher-routing";
 
 /** Debounce before the pre-submit availability read fires while the user types. */
 const SLUG_AVAILABILITY_DEBOUNCE_MS = 350;
@@ -92,33 +39,14 @@ const organizationOnboardingSchema = z.object({
 		.regex(WELL_FORMED_SLUG, "Enter a valid organization URL."),
 });
 
-function readRecentWorkspaceIds(): string[] {
-	if (typeof window === "undefined") return [];
-	try {
-		const value = JSON.parse(
-			window.localStorage.getItem(RECENT_WORKSPACES_KEY) ?? "[]",
-		);
-		return Array.isArray(value)
-			? value.filter((entry): entry is string => typeof entry === "string")
-			: [];
-	} catch {
-		return [];
-	}
-}
-
-function displayHost(value: string): string {
-	try {
-		return new URL(value).host;
-	} catch {
-		return value;
-	}
-}
-
-export interface OnboardingOrganization {
+interface OnboardingOrganization {
 	id: string;
 	name: string;
 	slug: string;
 }
+
+/** Long enough to read "Your organization is ready", short enough to feel instant. */
+const ONBOARDING_SUCCESS_NAVIGATE_DELAY_MS = 1200;
 
 /**
  * Matches the typed oRPC CONFLICT error the API throws when the requested
@@ -126,9 +54,6 @@ export interface OnboardingOrganization {
  * non-atomic provisioning SERVICE_UNAVAILABLE — is a retry-the-same-submit
  * case, because the server reuses whatever it already provisioned.
  */
-/** Long enough to read "Your organization is ready", short enough to feel instant. */
-const ONBOARDING_SUCCESS_NAVIGATE_DELAY_MS = 1200;
-
 function isSlugConflictError(error: unknown): boolean {
 	return (
 		typeof error === "object" &&
@@ -514,367 +439,5 @@ export function OrganizationOnboardingForm({
 				complete.mutate(value);
 			}}
 		/>
-	);
-}
-
-/** Copy an MCP gateway endpoint; Kumo shows the confirmation. */
-function CopySurfaceEntry({ value }: { value: string }) {
-	const meta = SURFACE_META.mcp;
-	return (
-		<WithTooltip label={`${meta.label}: ${displayHost(value)}`}>
-			<InlineCopyText
-				value={value}
-				labels={{
-					copyAction: "Copy MCP gateway",
-					copied: "MCP gateway copied",
-				}}
-				className="h-8 min-w-8 justify-center rounded-md px-1.5 hover:bg-kumo-tint"
-			>
-				<meta.Icon size={16} aria-hidden="true" />
-			</InlineCopyText>
-		</WithTooltip>
-	);
-}
-
-/** A session route-out anchor: the tenant surface starts its own session on arrival. */
-function RouteSurfaceEntry({
-	surface,
-	href,
-}: {
-	surface: DirectorySurface;
-	href: string;
-}) {
-	const meta = SURFACE_META[surface];
-	return (
-		<WithTooltip label={`${meta.label}: ${displayHost(href)}`}>
-			<Button
-				aria-label={`Open ${meta.label}`}
-				render={<a href={href} />}
-				size="icon-sm"
-				variant="ghost"
-			>
-				<meta.Icon size={16} aria-hidden="true" />
-			</Button>
-		</WithTooltip>
-	);
-}
-
-function EnableOrganizationOs({ workspace }: { workspace: LauncherWorkspace }) {
-	const [openUrl, setOpenUrl] = useState<string | null>(null);
-	const enable = useMutation({
-		mutationFn: () =>
-			osApi.organizations.completeOsOnboarding({
-				organizationId: workspace.organizationId,
-				name: workspace.name,
-				slug: workspace.slug,
-			}),
-		onSuccess: (updated) => {
-			const target = buildTenantOsUrl(
-				updated.slug,
-				resolveOsPlatformDomain(window.location.hostname),
-			);
-			if (target) {
-				setOpenUrl(target);
-				window.location.assign(target);
-			}
-		},
-	});
-	return (
-		<div className="grid gap-2">
-			{openUrl ? (
-				<Button render={<a href={openUrl} />} size="sm">
-					Open in Tedix OS
-				</Button>
-			) : (
-				<Button
-					size="sm"
-					disabled={enable.isPending}
-					loading={enable.isPending}
-					onClick={() => enable.mutate()}
-				>
-					{enable.isPending ? "Opening…" : "Open in Tedix OS"}
-				</Button>
-			)}
-			{enable.isError ? (
-				<Text role="label" tone="secondary" aria-live="polite">
-					Could not enable Tedix OS. Please try again.
-				</Text>
-			) : null}
-		</div>
-	);
-}
-
-function WorkspaceRow({
-	workspace,
-	onOpen,
-}: {
-	workspace: LauncherWorkspace;
-	onOpen: (organizationId: string) => void;
-}) {
-	const disabled = !workspace.provisioned;
-	const osSurface = workspace.surfaces.find(
-		(entry) => entry.surface === "os" && entry.href,
-	);
-	const secondarySurfaces = workspace.surfaces.filter(
-		(entry) => entry.surface !== "os",
-	);
-	const identity = (
-		<>
-			<EntityAvatar
-				id={workspace.organizationId}
-				image={workspace.logoUrl}
-				name={workspace.name}
-				kind="workspace"
-				className="size-8 shrink-0 rounded-md"
-			/>
-			<span className="grid min-w-0 flex-1 gap-0.5 text-left">
-				<Text as="span" role="body" weight="medium" truncate>
-					{workspace.name}
-				</Text>
-				<Text as="span" role="label" tone="secondary" truncate>
-					{workspace.slug}
-				</Text>
-			</span>
-		</>
-	);
-	return (
-		<div
-			className={`${WORKSPACE_ROW} ${
-				disabled
-					? "bg-kumo-tint opacity-70 max-[460px]:flex-wrap"
-					: "bg-kumo-base focus-within:bg-kumo-tint hover:bg-kumo-tint"
-			}`}
-			aria-disabled={disabled || undefined}
-		>
-			{osSurface?.href ? (
-				<Button
-					className="min-w-0 flex-1 justify-start gap-3 self-stretch px-2 font-normal!"
-					multiline
-					render={
-						<a
-							data-workspace-link
-							href={osSurface.href}
-							onClick={() => onOpen(workspace.organizationId)}
-						/>
-					}
-					variant="ghost"
-				>
-					{identity}
-					<ArrowRight size={16} aria-hidden="true" />
-				</Button>
-			) : (
-				<div className="flex min-w-0 flex-1 items-center gap-3 px-2 py-1.5 max-[460px]:basis-full">
-					{identity}
-				</div>
-			)}
-			{disabled ? (
-				<div className="flex items-center gap-0.5">
-					<Badge variant="secondary">Provisioning</Badge>
-				</div>
-			) : secondarySurfaces.length > 0 ? (
-				<div className="flex items-center gap-0.5 transition-opacity motion-reduce:transition-none pointer-fine:opacity-0 pointer-fine:group-focus-within/row:opacity-100 pointer-fine:group-hover/row:opacity-100">
-					{secondarySurfaces.map((entry) =>
-						entry.surface === "mcp" && entry.copyValue ? (
-							<CopySurfaceEntry key={entry.surface} value={entry.copyValue} />
-						) : entry.href ? (
-							<RouteSurfaceEntry
-								key={entry.surface}
-								surface={entry.surface}
-								href={entry.href}
-							/>
-						) : null,
-					)}
-				</div>
-			) : null}
-			{!disabled && !osSurface && workspace.canEnableOs ? (
-				<EnableOrganizationOs workspace={workspace} />
-			) : null}
-			{disabled ? (
-				<Text role="label" tone="secondary" className="max-w-65 px-2">
-					This organization is still being set up.
-				</Text>
-			) : !osSurface &&
-			  !workspace.canEnableOs &&
-			  secondarySurfaces.length === 0 ? (
-				<Text role="label" tone="secondary" className="max-w-65 px-2">
-					Nothing to open yet.
-				</Text>
-			) : null}
-		</div>
-	);
-}
-
-export function OrganizationLauncherContent({
-	workspaces,
-	blockedReturnTarget = false,
-	localEvaluation = false,
-}: {
-	workspaces: readonly LauncherWorkspace[];
-	blockedReturnTarget?: boolean;
-	localEvaluation?: boolean;
-}) {
-	const [query, setQuery] = useState("");
-	const [recentWorkspaceIds, setRecentWorkspaceIds] = useState(
-		readRecentWorkspaceIds,
-	);
-	const searchRef = useRef<HTMLInputElement>(null);
-	const normalizedQuery = query.trim().toLocaleLowerCase();
-	const sortedWorkspaces = useMemo(() => {
-		const recency = new Map(
-			recentWorkspaceIds.map((organizationId, index) => [
-				organizationId,
-				index,
-			]),
-		);
-		return [...workspaces].sort((left, right) => {
-			const leftIndex = recency.get(left.organizationId);
-			const rightIndex = recency.get(right.organizationId);
-			if (leftIndex !== undefined || rightIndex !== undefined) {
-				if (leftIndex === undefined) return 1;
-				if (rightIndex === undefined) return -1;
-				return leftIndex - rightIndex;
-			}
-			return left.name.localeCompare(right.name);
-		});
-	}, [recentWorkspaceIds, workspaces]);
-	const visibleWorkspaces = useMemo(
-		() =>
-			normalizedQuery.length === 0
-				? sortedWorkspaces
-				: sortedWorkspaces.filter((workspace) =>
-						[workspace.name, workspace.slug]
-							.join("\n")
-							.toLocaleLowerCase()
-							.includes(normalizedQuery),
-					),
-		[normalizedQuery, sortedWorkspaces],
-	);
-	const workspaceCountLabel = `${visibleWorkspaces.length} ${
-		visibleWorkspaces.length === 1 ? "organization" : "organizations"
-	}`;
-	useEffect(() => {
-		const focusSearch = (event: globalThis.KeyboardEvent) => {
-			const target = event.target;
-			if (
-				event.key !== "/" ||
-				event.metaKey ||
-				event.ctrlKey ||
-				event.altKey ||
-				(target instanceof HTMLElement &&
-					(target.isContentEditable ||
-						/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)))
-			)
-				return;
-			event.preventDefault();
-			searchRef.current?.focus();
-		};
-		window.addEventListener("keydown", focusSearch);
-		return () => window.removeEventListener("keydown", focusSearch);
-	}, []);
-	const recordWorkspaceOpen = (organizationId: string) => {
-		const next = [
-			organizationId,
-			...recentWorkspaceIds.filter((id) => id !== organizationId),
-		].slice(0, 8);
-		setRecentWorkspaceIds(next);
-		try {
-			window.localStorage.setItem(RECENT_WORKSPACES_KEY, JSON.stringify(next));
-		} catch {
-			// A blocked storage API must never block navigation.
-		}
-	};
-	const moveWorkspaceFocus = (event: KeyboardEvent<HTMLUListElement>) => {
-		if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-		const links = Array.from(
-			event.currentTarget.querySelectorAll<HTMLAnchorElement>(
-				"[data-workspace-link]",
-			),
-		);
-		const current = links.indexOf(document.activeElement as HTMLAnchorElement);
-		if (current < 0) return;
-		event.preventDefault();
-		const offset = event.key === "ArrowDown" ? 1 : -1;
-		links[(current + offset + links.length) % links.length]?.focus();
-	};
-
-	return (
-		<>
-			{blockedReturnTarget ? (
-				<Alert variant="destructive">
-					<AlertTitle>That organization is not available</AlertTitle>
-					<AlertDescription>
-						Pick an organization you are a member of from the list below.
-					</AlertDescription>
-				</Alert>
-			) : null}
-			{workspaces.length > 0 ? (
-				<SearchInput
-					containerClassName="w-full"
-					ref={searchRef}
-					aria-label="Search organizations"
-					placeholder="Search organizations"
-					value={query}
-					onChange={(event) => setQuery(event.target.value)}
-					trailing={
-						<>
-							<Text
-								as="span"
-								role="label"
-								tone="secondary"
-								className="whitespace-nowrap tabular-nums max-[460px]:hidden"
-								aria-live="polite"
-							>
-								{workspaceCountLabel}
-							</Text>
-							<Kbd>/</Kbd>
-						</>
-					}
-				/>
-			) : null}
-			{workspaces.length === 0 ? (
-				<Empty appearance="quiet" className="min-h-55">
-					<EmptyHeader>
-						<EmptyMedia variant="icon">
-							<Signpost />
-						</EmptyMedia>
-						<EmptyTitle>No organization yet</EmptyTitle>
-						<EmptyDescription>
-							Ask an administrator for an invite or create an organization.
-						</EmptyDescription>
-					</EmptyHeader>
-				</Empty>
-			) : visibleWorkspaces.length === 0 ? (
-				<Empty appearance="quiet" className="min-h-55">
-					<EmptyHeader>
-						<EmptyMedia variant="icon">
-							<MagnifyingGlass />
-						</EmptyMedia>
-						<EmptyTitle>No matching organization</EmptyTitle>
-						<EmptyDescription>Try another name or slug.</EmptyDescription>
-					</EmptyHeader>
-					<EmptyContent>
-						<Button size="sm" variant="secondary" onClick={() => setQuery("")}>
-							Clear search
-						</Button>
-					</EmptyContent>
-				</Empty>
-			) : (
-				<Collection aria-label="Organizations" onKeyDown={moveWorkspaceFocus}>
-					{visibleWorkspaces.map((workspace) => (
-						<li key={workspace.organizationId}>
-							<WorkspaceRow
-								workspace={workspace}
-								onOpen={recordWorkspaceOpen}
-							/>
-						</li>
-					))}
-				</Collection>
-			)}
-			{localEvaluation ? (
-				<Text role="caption" tone="secondary" className="pt-1 text-center">
-					This local profile stays on your machine, separate from production.
-				</Text>
-			) : null}
-		</>
 	);
 }

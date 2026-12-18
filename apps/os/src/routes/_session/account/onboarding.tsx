@@ -3,7 +3,7 @@ import { Skeleton } from "@/components/kumo/skeleton";
 import { AccountFocusPanel } from "@/account/account-frame";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { resolveOsTenant } from "@/shared/os-tenant";
-import { OrganizationOnboardingForm } from "@/account/organization-launcher-page";
+import { OrganizationOnboardingForm } from "@/account/organization-onboarding-form";
 import { useOsOnboardingState } from "@/account/use-os-onboarding-state";
 import { useDocumentTitle } from "@/lib/use-document-title";
 import { useOsIdentity } from "@/lib/use-os-identity";

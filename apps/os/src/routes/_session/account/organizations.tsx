@@ -13,7 +13,7 @@ import {
 	isReturnTargetAuthorized,
 	withLauncherNextPath,
 } from "@/account/launcher-routing";
-import { OrganizationLauncherContent } from "@/account/organization-launcher-page";
+import { OrganizationLauncherContent } from "@/account/organization-launcher-content";
 import { useOsOnboardingState } from "@/account/use-os-onboarding-state";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";

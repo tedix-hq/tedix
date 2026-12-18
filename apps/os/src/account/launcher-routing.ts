@@ -202,6 +202,14 @@ export function buildTenantOsUrl(
 	return target?.toString() ?? null;
 }
 
+export function displayHost(value: string): string {
+	try {
+		return new URL(value).host;
+	} catch {
+		return value;
+	}
+}
+
 /**
  * Mirror the canonical tenant hostname boundary on loopback. The production
  * hostname parser remains the slug validator; localhost never invents a

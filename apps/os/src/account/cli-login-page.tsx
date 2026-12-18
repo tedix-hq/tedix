@@ -31,7 +31,7 @@ import { Input } from "@/components/kumo/input";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
-import { OrganizationOnboardingForm } from "@/account/organization-launcher-page";
+import { OrganizationOnboardingForm } from "@/account/organization-onboarding-form";
 import { cliWorkspacesDirectoryQueryOptions } from "@/account/query-options";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
