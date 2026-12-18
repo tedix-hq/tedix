@@ -3,6 +3,7 @@ import {
 	installWorkspaceApp,
 	linkWorkspaceOutputEditor,
 } from "./workspace-resource-storage";
+import { ORPCError } from "@orpc/server";
 import { AppRuntimeConfigSchema } from "@tedix/api-contract/schemas/os-app-runtime";
 import { buildDocBlueprint } from "@tedix/api-contract/assets/doc-blueprint";
 import { buildSheetBlueprint } from "@tedix/api-contract/assets/sheet-blueprint";
@@ -608,13 +609,26 @@ function editorManifestVersion(settings: unknown): number {
 }
 
 /**
+ * Typed refusals of an upgrade: a concurrent read already moved the editor
+ * (CONFLICT), the caller lacks the output's source access (FORBIDDEN), or the
+ * output is gone (NOT_FOUND). The read still answers; none is a failure.
+ */
+const REFUSALS = new Set<string>([
+	ErrorCodes.CONFLICT,
+	ErrorCodes.FORBIDDEN,
+	ErrorCodes.NOT_FOUND,
+]);
+
+/**
  * Serve-time upgrade of a reusable office editor gadget. When the revision a
  * gadget read is about to serve runs a Doc, Sheet or Slides manifest behind
  * the current blueprint version, the current version is installed before the
  * read answers — the server-side counterpart of the page-mounted upgrade the
  * old client ran. Nothing here blocks a read: a caller without the output's
  * source access, or a gadget whose file binding moved, is served the
- * revision it already had, exactly as before.
+ * revision it already had, exactly as before. Concurrent reads of one
+ * stale editor race on the revision compare-and-swap; the read that loses
+ * serves the revision the winner installed.
  */
 export async function upgradeStaleOutputEditor(
 	context: BaseContext,
@@ -649,15 +663,23 @@ export async function upgradeStaleOutputEditor(
 		);
 		if (!bound) return undefined;
 		// The install path holds the binding CAS and the stale-manifest
-		// upgrade; re-reading shows whether this gadget moved to it.
-		await installOutputEditor(
-			{
-				workspaceId: gadget.workspaceId,
-				outputId: bound.providerResourceId,
-				kind,
-			},
-			context,
-		);
+		// upgrade; re-reading shows whether this gadget moved to it, by this
+		// read or by a concurrent one that won the CAS.
+		let refusal: string | undefined;
+		try {
+			await installOutputEditor(
+				{
+					workspaceId: gadget.workspaceId,
+					outputId: bound.providerResourceId,
+					kind,
+				},
+				context,
+			);
+		} catch (error) {
+			if (!(error instanceof ORPCError) || !REFUSALS.has(error.code))
+				throw error;
+			refusal = error.code;
+		}
 		const upgraded = await getOsGadget(db, {
 			organizationId: gadget.organizationId,
 			gadgetId: gadget.id,
@@ -665,8 +687,18 @@ export async function upgradeStaleOutputEditor(
 		if (
 			!upgraded?.currentRevisionId ||
 			upgraded.currentRevisionId === revision.id
-		)
+		) {
+			if (refusal)
+				console.info(
+					JSON.stringify({
+						event: "output_editor_upgrade_refused",
+						organizationId: gadget.organizationId,
+						gadgetId: gadget.id,
+						code: refusal,
+					}),
+				);
 			return undefined;
+		}
 		const upgradedRevision = await getOsGadgetRevision(db, {
 			organizationId: gadget.organizationId,
 			revisionId: upgraded.currentRevisionId,

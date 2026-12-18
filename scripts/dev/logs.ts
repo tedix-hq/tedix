@@ -195,6 +195,17 @@ export function compactRow(event: LogEvent, error?: WorkerError) {
 					reason: source.reason,
 				}
 			: {}),
+		...(source.event === "output_editor_upgrade_failed" ||
+		source.event === "output_editor_upgrade_refused" ||
+		source.event === "output_editor_attach_failed"
+			? {
+					organizationId: source.organizationId,
+					gadgetId: source.gadgetId,
+					outputId: source.outputId,
+					code: source.code,
+					exception: source.exception,
+				}
+			: {}),
 		...(source.event === "tool_execution.handler_failed"
 			? { reason: source.reason }
 			: {}),
