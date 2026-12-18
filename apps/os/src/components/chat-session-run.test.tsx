@@ -15,21 +15,38 @@ const idle = vi.hoisted(() => () => ({
 	queryFn: () => new Promise<never>(() => {}),
 }));
 
-vi.mock("@/lib/os-query-options", () => ({ osQuery: {} }));
+vi.mock("@/lib/os-query-options", () => ({
+	osQuery: {
+		workItems: {
+			list: {
+				queryOptions: ({ input }: { input: object }) => ({
+					...idle(),
+					queryKey: ["list", input],
+				}),
+			},
+		},
+	},
+}));
 vi.mock("@/lib/api", () => ({ osApi: {} }));
 vi.mock("@/lib/query-options/admin", () => ({
-	userProfileQueryOptions: idle,
+	userProfileQueryOptions: () => ({ ...idle(), queryKey: ["viewer"] }),
 }));
-vi.mock("@/lib/query-options/work", () => ({
+vi.mock("@/lib/query-options/work", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/query-options/work")>()),
 	workItemAttemptsQueryOptions: () => ({
 		queryKey: ["attempts"],
 		queryFn: loadAttempts,
 		retry: false,
 	}),
-	workItemDetailQueryOptions: idle,
-	workItemListQueryOptions: idle,
-	workItemReadinessQueryOptions: idle,
-	workItemRunStepsQueryOptions: idle,
+	workItemDetailQueryOptions: (id: string) => ({
+		...idle(),
+		queryKey: ["detail", id],
+	}),
+	workItemReadinessQueryOptions: (id: string) => ({
+		...idle(),
+		queryKey: ["readiness", id],
+	}),
+	workItemRunStepsQueryOptions: () => ({ ...idle(), queryKey: ["run"] }),
 }));
 vi.mock("@/components/work-item-run-section", () => ({
 	WorkItemRunSection: ({ exactAttempt }: { exactAttempt: { id: string } }) => (
@@ -90,4 +107,68 @@ it("shows skeleton rows while loading and a Retry that refetches the run", async
 
 	act(() => root.unmount());
 	host.remove();
+});
+
+it("offers to queue a linked child outside the first project page", async () => {
+	const client = new QueryClient({
+		defaultOptions: { queries: { staleTime: Infinity } },
+	});
+	const parentId = "work-1";
+	const projectId = "project-1";
+	const child = {
+		id: "child-1",
+		title: "Linked child beyond the first page",
+		parentWorkItemId: parentId,
+		projectId,
+		disposition: "accepted",
+		accountableOwnerType: "user",
+		accountableOwnerId: "viewer-1",
+		dispatchState: "held",
+		version: 1,
+	};
+	client.setQueryData(["viewer"], { id: child.accountableOwnerId });
+	client.setQueryData(["attempts"], { data: [{ id: ATTEMPT_ID }] });
+	client.setQueryData(["run"], { live: true });
+	client.setQueryData(["detail", parentId], {
+		canComplete: true,
+		workItem: { projectId },
+	});
+	client.setQueryData(
+		["list", { disposition: "accepted", projectId, limit: 100, offset: 0 }],
+		{
+			data: Array.from({ length: 100 }, (_, index) => ({
+				id: `work-${index + 2}`,
+			})),
+		},
+	);
+	client.setQueryData(["list", { parentWorkItemId: parentId, limit: 50 }], {
+		data: [child],
+	});
+	client.setQueryData(["detail", child.id], { workItem: child });
+	client.setQueryData(["readiness", child.id], { state: "ready" });
+
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<ChatSessionRun
+						session={{ harness: "tedi", id: ATTEMPT_ID } as never}
+						workItemId={parentId}
+					/>
+				</QueryClientProvider>,
+			);
+		});
+		const linked = host.querySelector('[aria-label="Linked child Work"]');
+		expect(linked?.querySelector("a")?.textContent).toBe(child.title);
+		const queue = linked?.querySelector("button");
+		expect(queue?.textContent).toBe("Queue child Work");
+		expect(queue?.disabled).toBe(false);
+	} finally {
+		act(() => root.unmount());
+		host.remove();
+		client.clear();
+	}
 });

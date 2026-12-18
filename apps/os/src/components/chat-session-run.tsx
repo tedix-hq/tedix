@@ -12,8 +12,8 @@ import { osQuery } from "@/lib/os-query-options";
 import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import {
 	workItemAttemptsQueryOptions,
+	workItemChildrenQueryOptions,
 	workItemDetailQueryOptions,
-	workItemListQueryOptions,
 	workItemReadinessQueryOptions,
 	workItemRunStepsQueryOptions,
 } from "@/lib/query-options/work";
@@ -108,7 +108,6 @@ function SessionAttempt({
 }) {
 	const { data: viewer } = useQuery(userProfileQueryOptions());
 	const { data: detail } = useQuery(workItemDetailQueryOptions(workItemId));
-	const work = detail?.workItem;
 	const { data: attempts } = useQuery(workItemAttemptsQueryOptions(workItemId));
 	const { data: run } = useQuery(
 		workItemRunStepsQueryOptions(workItemId, attemptId),
@@ -138,37 +137,24 @@ function SessionAttempt({
 					delivery,
 				}}
 			/>
-			{current && isOperator && viewer && work?.projectId ? (
-				<LinkedWork
-					projectId={work.projectId}
-					parentId={workItemId}
-					viewerId={viewer.id}
-				/>
+			{current && isOperator && viewer ? (
+				<LinkedWork parentId={workItemId} viewerId={viewer.id} />
 			) : null}
 		</div>
 	);
 }
 
 function LinkedWork({
-	projectId,
 	parentId,
 	viewerId,
 }: {
-	projectId: string;
 	parentId: string;
 	viewerId: string;
 }) {
-	const work = useQuery(
-		workItemListQueryOptions({
-			disposition: "accepted",
-			projectId,
-			limit: 100,
-			offset: 0,
-		}),
-	);
+	const work = useQuery(workItemChildrenQueryOptions(parentId));
 	const children = work.data?.data.filter(
 		(item) =>
-			item.parentWorkItemId === parentId &&
+			item.disposition === "accepted" &&
 			item.accountableOwnerType === "user" &&
 			item.accountableOwnerId === viewerId &&
 			item.dispatchState !== null,
