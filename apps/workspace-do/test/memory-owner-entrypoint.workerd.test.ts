@@ -11,8 +11,23 @@ import { tedis } from "@tedix/db/schema/tedis";
 import { tableDdl } from "@tedix/db/test/schema-ddl";
 import { InternalEntrypoint } from "../src/index";
 import type { WorkspaceEnv } from "../src/env";
+import { createTediMemoryOwnerPort } from "../src/tedi-memory-move";
 
 describe("memory through the runtime service entrypoint", () => {
+	test("propagates an unrelated failure from the cross-organization move probe", async () => {
+		const failure = new Error("Temporary store failure");
+		const port = createTediMemoryOwnerPort(
+			env as unknown as WorkspaceEnv,
+			"fictional-org",
+			"operator:a",
+			async () => {
+				throw failure;
+			},
+		);
+
+		await expect(port.refusesOtherOrganization()).rejects.toBe(failure);
+	});
+
 	test("serves organization memory without requiring a project workspace", async () => {
 		const runtime = new InternalEntrypoint(
 			createExecutionContext(),

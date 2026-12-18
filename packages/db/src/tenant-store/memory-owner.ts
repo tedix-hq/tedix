@@ -10,6 +10,12 @@ export interface MemoryOwnerAccess {
 	workspaceIds: readonly string[];
 }
 
+export class MemoryOwnerOrganizationRefusal extends Error {
+	constructor() {
+		super("Memory owner is outside the authenticated organization");
+	}
+}
+
 /** Container access only; operation scopes and per-fact policy still apply. */
 export function authorizeMemoryOwner(
 	requested: MemoryOwnerScope,
@@ -20,7 +26,7 @@ export function authorizeMemoryOwner(
 		!access.principalId?.trim() ||
 		owner.organizationId !== access.organizationId
 	)
-		throw new Error("Memory owner is outside the authenticated organization");
+		throw new MemoryOwnerOrganizationRefusal();
 	if (owner.kind === "personal" && owner.principalId !== access.principalId)
 		throw new Error("Personal memory belongs to another principal");
 	if (

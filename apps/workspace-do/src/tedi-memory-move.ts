@@ -9,23 +9,22 @@ import {
 	queryTediMemoryMove,
 	type TediMemoryMoveOperation,
 } from "@tedix/db/queries/tedi-memory-owner";
+import { MemoryOwnerOrganizationRefusal } from "@tedix/db/tenant-store/memory-owner";
 import type { WorkspaceEnv } from "./env";
 
-/** Runs in the internal entrypoint, with the shared store and the owner objects. */
-export async function moveTediMemory(
+export function createTediMemoryOwnerPort(
 	env: WorkspaceEnv,
 	organizationId: string,
-	action: "import" | "abort" | "restore",
-	operatorId: string,
-) {
+	actor: string,
+	queryMove = queryTediMemoryMove,
+): TediMemoryOwnerPort {
 	const config = { namespace: env.WORKSPACE, env };
 	const owner = { kind: "organization", organizationId } as const;
-	const actor = `operator:${operatorId}`;
 	const access = { organizationId, principalId: actor, workspaceIds: [] };
 	// The port's types come from the operation; the RPC result is untyped.
 	const move = (operation: TediMemoryMoveOperation) =>
-		queryTediMemoryMove(config, owner, access, operation) as Promise<never>;
-	const port: TediMemoryOwnerPort = {
+		queryMove(config, owner, access, operation) as Promise<never>;
+	return {
 		state: () => move({ kind: "state" }),
 		setState: (state, claim) => move({ kind: "setState", state, claim }),
 		page: (afterId) => move({ kind: "page", afterId }),
@@ -34,18 +33,30 @@ export async function moveTediMemory(
 		read: (tediId, query) => move({ kind: "read", tediId, query }),
 		refusesOtherOrganization: async () => {
 			try {
-				await queryTediMemoryMove(
+				await queryMove(
 					config,
 					{ kind: "organization", organizationId: `${organizationId}:other` },
 					access,
 					{ kind: "state" },
 				);
 				return false;
-			} catch {
-				return true;
+			} catch (error) {
+				if (error instanceof MemoryOwnerOrganizationRefusal) return true;
+				throw error;
 			}
 		},
 	};
+}
+
+/** Runs in the internal entrypoint, with the shared store and the owner objects. */
+export async function moveTediMemory(
+	env: WorkspaceEnv,
+	organizationId: string,
+	action: "import" | "abort" | "restore",
+	operatorId: string,
+) {
+	const actor = `operator:${operatorId}`;
+	const port = createTediMemoryOwnerPort(env, organizationId, actor);
 	const core = await createCoreStore(env);
 	try {
 		const input = { organizationId, actor, shared: core.db, owner: port };
