@@ -13,6 +13,20 @@ export type ChildRunFinalAssistantResult = {
 	widgets: DelegatedWidgetProjection[];
 };
 
+/** Event rows are newest-first. Never borrow an older answer when the final is empty. */
+export function latestFinalAssistantContent(
+	rows: TediRuntimeEventRow[],
+): string | null {
+	const final = rows.find(
+		(row) =>
+			row.kind === "message.completed" &&
+			(nonNullRecord(row.payload)?.role === undefined ||
+				nonNullRecord(row.payload)?.role === "assistant"),
+	);
+	const content = nonNullRecord(final?.payload)?.content;
+	return typeof content === "string" ? content.trim() : null;
+}
+
 /** Promote the newest non-empty completed assistant message and the bounded MCP UI projection. */
 export function childRunFinalAssistantResultFromEvents(
 	rows: TediRuntimeEventRow[],

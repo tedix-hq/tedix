@@ -2,7 +2,7 @@ import { transcribeAudioAttachment } from "@tedix/voice/stt";
 import { runKernel } from "../kernel";
 import { planKernelWriteProposal } from "../kernel/write-proposal";
 import { setKernelWriteExecutorForTest } from "../kernel/write-executor-hooks";
-import { childRunPreviewFromEvents } from "../kernel/child-run-events";
+import { childRunPreviewFromEvents } from "../kernel/child-run-event-result";
 import { delegationRunnerTestHooks } from "./delegation-runners";
 import { setKernelTurnSoftDeadlineForTest } from "./operator-commands";
 

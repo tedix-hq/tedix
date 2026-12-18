@@ -28,11 +28,8 @@ import {
 	shouldFailSoftChildEvidenceRead,
 	stringFromPayload,
 } from "./runtime-shared";
-import {
-	isToolErrorString,
-	latestFinalAssistantContent,
-	summarizeChildRuntimeEvents,
-} from "./child-run-events";
+import { isToolErrorString } from "./child-run-event-result";
+import { summarizeChildRuntimeEvents } from "./child-run-events";
 import {
 	type ChildRunLiveness,
 	computeChildRunLiveness,
@@ -41,6 +38,7 @@ import {
 	type ChildRunFinalAssistantResult,
 	childRunFinalAssistantResultFromEvents,
 	FINAL_ASSISTANT_MESSAGE_CHAR_CAP,
+	latestFinalAssistantContent,
 } from "./child-run-assistant-result";
 
 export type ChildRunEvidenceRows = {

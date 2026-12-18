@@ -12,12 +12,10 @@ import type { BaseContext } from "../../orpc";
 import { childRunFinalAssistantResultFromEvents } from "./child-run-assistant-result";
 import { buildHomeChildRunTree } from "./child-run-tree";
 import { delegatedWidgetProjectionFromEvents } from "./child-run-widget-projection";
-import {
-	latestActivityLabelFromEvents,
-	summarizeChildRuntimeEvents,
-	workstationProcessOutcomeFromArtifactEvent,
-	workflowInspectionFromEvents,
-} from "./child-run-events";
+import { latestActivityLabelFromEvents } from "./child-run-activity";
+import { workflowInspectionFromEvents } from "./child-run-event-result";
+import { summarizeChildRuntimeEvents } from "./child-run-events";
+import { workstationProcessOutcomeFromArtifactEvent } from "./child-run-workstation";
 import { computeChildRunLiveness } from "./child-run-liveness";
 import {
 	readChildRunEvidenceRows,

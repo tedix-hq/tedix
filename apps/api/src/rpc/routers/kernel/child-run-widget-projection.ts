@@ -1,5 +1,8 @@
 import type { TediRuntimeEventRow } from "@tedix/db/queries/kernel-runtime-events";
-import { isToolErrorString, structuredResultValue } from "./child-run-events";
+import {
+	isToolErrorString,
+	structuredResultValue,
+} from "./child-run-event-result";
 import { nonNullRecord } from "./runtime-shared";
 
 /** Keep delegated MCP UI state small enough for one durable Home event row. */
