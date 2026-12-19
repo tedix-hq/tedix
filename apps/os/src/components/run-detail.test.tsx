@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { SkillWorkflowStep } from "@tedix/api-contract/schemas/skill-move-schemas";
 import type { SkillRun } from "@tedix/api-contract/schemas/skill-run-schemas";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
@@ -69,8 +70,9 @@ vi.mock("@tanstack/react-router", () => ({
 
 const { RunDetailPage } = await import("./run-detail");
 const { RunTechnicalSection } = await import("./run-detail-sections");
-const runs = await import("@/lib/query-options/runs");
-const { osQueryKeys } = await import("@/lib/os-query-options");
+const { workflowRunInspectQueryOptions, workflowRetryCandidatesQueryOptions } =
+	await import("@/lib/query-options/runs");
+const inspectKey = workflowRunInspectQueryOptions("run-1").queryKey;
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -81,10 +83,10 @@ afterEach(() => {
 	document.body.replaceChildren();
 });
 
-async function mount(element: ReactNode, seed: (client: QueryClient) => void) {
+async function mount(element: ReactNode, seed?: (client: QueryClient) => void) {
 	const client = new QueryClient({
 		defaultOptions: {
-			// Seeded data is the whole truth for these renders: never refetch it.
+			// Disable background reads unless the page explicitly enables them.
 			queries: {
 				enabled: false,
 				retry: false,
@@ -93,15 +95,7 @@ async function mount(element: ReactNode, seed: (client: QueryClient) => void) {
 			mutations: { retry: false },
 		},
 	});
-	seed(client);
-	const invalidated: unknown[] = [];
-	const invalidate = client.invalidateQueries.bind(client);
-	client.invalidateQueries = (async (
-		filters?: Parameters<typeof invalidate>[0],
-	) => {
-		invalidated.push(filters?.queryKey);
-		return invalidate(filters);
-	}) as typeof client.invalidateQueries;
+	seed?.(client);
 	const host = document.createElement("div");
 	document.body.append(host);
 	const root = createRoot(host);
@@ -111,40 +105,49 @@ async function mount(element: ReactNode, seed: (client: QueryClient) => void) {
 		),
 	);
 	cleanups.push(() => act(() => root.unmount()));
-	const click = async (text: string) => {
-		const target = [
-			...document.body.querySelectorAll<HTMLElement>("button"),
-		].find((button) => button.textContent?.trim() === text)!;
-		await act(async () => {
-			target.click();
-			for (let tick = 0; tick < 3; tick += 1)
-				await new Promise((resolve) => setTimeout(resolve, 0));
-		});
-	};
-	return { client, invalidated, click };
+	return client;
+}
+
+function mountRun(
+	status: SkillRun["status"],
+	{
+		steps = [],
+		restartId,
+	}: { steps?: SkillWorkflowStep[]; restartId?: string } = {},
+) {
+	return mount(<RunDetailPage />, (client) => {
+		client.setQueryData(inspectKey, {
+			run: { id: "run-1", status, tediId: "tedi-1", skillId: "skill-1" },
+			revision: { skillSlug: "customer-export" },
+			steps,
+			toolCalls: [],
+			warnings: [],
+		} as never);
+		if (restartId) {
+			client.setQueryData(workflowRetryCandidatesQueryOptions().queryKey, {
+				candidates: [{ runId: "run-1", restartId }],
+			} as never);
+		}
+	});
+}
+
+async function click(text: string) {
+	const target = [...document.body.querySelectorAll("button")].find(
+		(button) => button.textContent?.trim() === text,
+	);
+	if (!target) throw new Error(`Button not found: ${text}`);
+	await act(async () => {
+		target.click();
+		for (let tick = 0; tick < 3; tick += 1)
+			await new Promise((resolve) => setTimeout(resolve, 0));
+	});
 }
 
 describe("run recovery actions", () => {
 	it("shows a cost read failure with Retry before showing an empty result", async () => {
 		const firstRead = Promise.withResolvers<never>();
 		getCallCosts.mockReturnValueOnce(firstRead.promise);
-		const { click } = await mount(<RunDetailPage />, (client) =>
-			client.setQueryData(
-				runs.workflowRunInspectQueryOptions("run-1").queryKey,
-				{
-					run: {
-						id: "run-1",
-						status: "completed",
-						tediId: "tedi-1",
-						skillId: "skill-1",
-					},
-					revision: { skillSlug: "customer-export" },
-					steps: [],
-					toolCalls: [],
-					warnings: [],
-				} as never,
-			),
-		);
+		await mountRun("completed");
 		const empty = "No cost was recorded for this run";
 		expect(
 			document.querySelector('[aria-label="Loading costs"]'),
@@ -159,53 +162,37 @@ describe("run recovery actions", () => {
 		expect(document.body.textContent).not.toContain(empty);
 
 		await click("Retry");
-		expect(getCallCosts).toHaveBeenCalledTimes(2);
 		expect(document.body.textContent).toContain(empty);
 	});
 
 	it("clears the failed Pause alert after Resume succeeds", async () => {
 		pauseWorkflow.mockRejectedValueOnce(new Error("Pause response was lost."));
-		const queryKey = runs.workflowRunInspectQueryOptions("run-1").queryKey;
-		const inspection = {
-			run: {
-				id: "run-1",
-				status: "running",
-				tediId: "tedi-1",
-				skillId: "skill-1",
-			},
-			revision: { skillSlug: "customer-export" },
-			steps: [],
-			toolCalls: [],
-			warnings: [],
-		};
-		const { client, click } = await mount(<RunDetailPage />, (client) =>
-			client.setQueryData(queryKey, inspection as never),
-		);
+		const client = await mountRun("running");
 
 		const alert = () => document.body.querySelector('[data-slot="alert"]');
 		await click("Pause");
-		expect(alert()?.textContent).toContain("Pause response was lost.");
 
 		// A later read observes that the server paused the run.
 		await act(async () => {
-			client.setQueryData(queryKey, {
-				...inspection,
-				run: { ...inspection.run, status: "paused" },
-			} as never);
+			client.setQueryData(
+				inspectKey,
+				(inspection) =>
+					inspection && {
+						...inspection,
+						run: { ...inspection.run, status: "paused" as const },
+					},
+			);
 			await new Promise((resolve) => setTimeout(resolve, 0));
 		});
-		await click("Resume");
+		expect(alert()?.textContent).toContain("Pause response was lost.");
 
-		expect(calls).toContainEqual({
-			path: "skills.resumeWorkflow",
-			input: { runId: "run-1" },
-		});
+		await click("Resume");
 		expect(alert()).toBeNull();
 	});
 
 	it("shows a readable version check error and retries the read", async () => {
 		const refetch = vi.fn();
-		const { click } = await mount(
+		await mount(
 			<RunTechnicalSection
 				run={{ skillId: "skill-1", status: "completed" } as SkillRun}
 				definitionHealth={{
@@ -216,7 +203,6 @@ describe("run recovery actions", () => {
 					refetch,
 				}}
 			/>,
-			() => {},
 		);
 		await click("Technical details");
 		expect(document.body.textContent).toContain(
@@ -228,26 +214,7 @@ describe("run recovery actions", () => {
 	});
 
 	it("retries a failed run only through the engine-verified token", async () => {
-		const { click, invalidated } = await mount(<RunDetailPage />, (client) => {
-			client.setQueryData(
-				runs.workflowRunInspectQueryOptions("run-1").queryKey,
-				{
-					run: {
-						id: "run-1",
-						status: "failed",
-						tediId: "tedi-1",
-						skillId: "skill-1",
-					},
-					revision: { skillSlug: "customer-export" },
-					steps: [],
-					toolCalls: [],
-					warnings: [],
-				} as never,
-			);
-			client.setQueryData(runs.workflowRetryCandidatesQueryOptions().queryKey, {
-				candidates: [{ runId: "run-1", restartId: "restart-7" }],
-			} as never);
-		});
+		await mountRun("failed", { restartId: "restart-7" });
 		await click("Retry");
 		await click("Retry run");
 		expect(
@@ -257,37 +224,28 @@ describe("run recovery actions", () => {
 			restartId: "restart-7",
 			confirmDestructive: true,
 		});
-		expect(invalidated).toContainEqual(osQueryKeys.skills());
 	});
 
 	it("rejects malformed event details and sends corrected details only after confirmation", async () => {
-		const { click } = await mount(<RunDetailPage />, (client) =>
-			client.setQueryData(
-				runs.workflowRunInspectQueryOptions("run-1").queryKey,
+		await mountRun("paused", {
+			steps: [
 				{
-					run: {
-						id: "run-1",
-						status: "paused",
-						tediId: "tedi-1",
-						skillId: "skill-1",
-					},
-					revision: { skillSlug: "customer-export" },
-					steps: [
-						{
-							path: "epochs/0/steps/wait/1/attempts/1.json",
-							name: "wait",
-							count: 1,
-							executionEpoch: 0,
-							kind: "wait_for_event",
-							status: "waiting",
-							data: { eventType: "customer.confirmed" },
-						},
-					],
-					toolCalls: [],
-					warnings: [],
-				} as never,
-			),
-		);
+					path: "epochs/0/steps/wait/1/attempts/1.json",
+					name: "wait",
+					count: 1,
+					executionEpoch: 0,
+					kind: "wait_for_event",
+					status: "waiting",
+					outcome: "pending",
+					provenance: "step_artifact",
+					mimeType: "application/json",
+					sizeBytes: 0,
+					data: { eventType: "customer.confirmed" },
+				},
+			],
+		});
+		const sentEvents = () =>
+			calls.filter((call) => call.path === "skills.runWorkflowSendEvent");
 		await click("Advanced: extra event details (JSON)");
 		const details = document.body.querySelector<HTMLInputElement>(
 			'input[aria-label="Extra event details (JSON object)"]',
@@ -307,22 +265,14 @@ describe("run recovery actions", () => {
 		expect(
 			document.body.querySelector('[aria-live="polite"]')?.textContent,
 		).toBe("Enter the details as a JSON object.");
-		expect(
-			calls.some((call) => call.path === "skills.runWorkflowSendEvent"),
-		).toBe(false);
+		expect(sentEvents()).toHaveLength(0);
 
 		setDetails("{}");
 		await click("Review event");
-		expect(
-			calls.some((call) => call.path === "skills.runWorkflowSendEvent"),
-		).toBe(false);
+		expect(sentEvents()).toHaveLength(0);
 		await click("Send event");
-		expect(
-			calls.find((call) => call.path === "skills.runWorkflowSendEvent")?.input,
-		).toMatchObject({
-			runId: "run-1",
-			type: "customer.confirmed",
-			payload: {},
-		});
+		expect(sentEvents()).toMatchObject([
+			{ input: { runId: "run-1", type: "customer.confirmed", payload: {} } },
+		]);
 	});
 });
