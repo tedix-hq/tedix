@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	useInfiniteQuery,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { useState } from "react";
 import type { ProjectHealthJudgmentSchema } from "@tedix/api-contract/contracts/projects";
 import type { FactoryHealth } from "@tedix/api-contract/schemas/factories";
@@ -21,6 +26,7 @@ import { errorMessage } from "@/lib/orpc-error";
 import { PROJECT_HEALTH_LABELS } from "@/lib/project-health-labels";
 import {
 	factoryHealthQueryOptions,
+	PROJECT_HEALTH_PAGE_SIZE,
 	projectHealthJudgmentsQueryOptions,
 } from "@/lib/query-options/projects";
 import { osQueryKeys } from "@/lib/os-query-options";
@@ -142,9 +148,11 @@ export function ProjectHealth({
 	useOsFormattingPreferences();
 	const role = useOsOperationalContext().data?.authority.role;
 	const canRecord = role === "owner" || role === "admin";
-	const judgments = useQuery(projectHealthJudgmentsQueryOptions(projectId));
+	const judgments = useInfiniteQuery(
+		projectHealthJudgmentsQueryOptions(projectId),
+	);
 	const names = useWorkPrincipalNames(organizationId);
-	if (judgments.isError)
+	if (judgments.isError && !judgments.data)
 		return (
 			<WorkReadFailure
 				title="Health judgments unavailable"
@@ -154,15 +162,42 @@ export function ProjectHealth({
 				retrying={judgments.isFetching}
 			/>
 		);
-	const rows = [...(judgments.data ?? [])].sort((a, b) =>
-		b.observedAt.localeCompare(a.observedAt),
-	);
+	const rows =
+		judgments.data?.pages.flatMap((page) =>
+			page.slice(0, PROJECT_HEALTH_PAGE_SIZE),
+		) ?? [];
 	return (
 		<SectionCollection
 			title="Project health"
 			description="What people and agents have judged about how this project is going."
 			empty="No health judgments recorded yet."
-			footer={canRecord ? <RecordJudgment projectId={projectId} /> : null}
+			footer={
+				<>
+					{judgments.hasNextPage ? (
+						<div className="flex flex-wrap items-center gap-3 py-3">
+							<Button
+								type="button"
+								size="sm"
+								variant="outline"
+								disabled={judgments.isFetching}
+								onClick={() =>
+									void judgments.fetchNextPage({ cancelRefetch: false })
+								}
+							>
+								{judgments.isFetchingNextPage
+									? "Loading older judgments…"
+									: "Show older judgments"}
+							</Button>
+							{judgments.isFetchNextPageError ? (
+								<Text as="p" role="label" tone="error" className="m-0">
+									Older judgments could not be loaded. Try again.
+								</Text>
+							) : null}
+						</div>
+					) : null}
+					{canRecord ? <RecordJudgment projectId={projectId} /> : null}
+				</>
+			}
 		>
 			{judgments.isPending ? (
 				<li>

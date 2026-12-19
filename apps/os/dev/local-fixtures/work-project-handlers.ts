@@ -19,7 +19,11 @@ import {
 } from "./work";
 
 const LOCAL_HEALTH_JUDGMENTS: Array<
-	Record<string, unknown> & { projectId: string }
+	Record<string, unknown> & {
+		id: string;
+		projectId: string;
+		observedAt: string;
+	}
 > = [];
 
 export const projectHandlers: Record<string, (input: never) => unknown> = {
@@ -123,9 +127,25 @@ export const projectHandlers: Record<string, (input: never) => unknown> = {
 		],
 		since: "2026-10-01T00:00:00.000Z",
 	}),
-	"projects/listHealthJudgments": (input: { id: string }) => {
+	"projects/listHealthJudgments": (input: {
+		id: string;
+		limit?: number;
+		before?: { observedAt: string; id: string };
+	}) => {
 		localProject(input.id);
-		return LOCAL_HEALTH_JUDGMENTS.filter((row) => row.projectId === input.id);
+		const { before } = input;
+		return LOCAL_HEALTH_JUDGMENTS.filter(
+			(row) =>
+				row.projectId === input.id &&
+				(!before ||
+					row.observedAt < before.observedAt ||
+					(row.observedAt === before.observedAt && row.id < before.id)),
+		)
+			.sort(
+				(a, b) =>
+					b.observedAt.localeCompare(a.observedAt) || b.id.localeCompare(a.id),
+			)
+			.slice(0, input.limit ?? 50);
 	},
 	"projects/recordHealthJudgment": (input: {
 		id: string;

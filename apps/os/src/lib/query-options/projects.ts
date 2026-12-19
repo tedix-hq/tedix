@@ -32,10 +32,25 @@ export const factoryScoreboardQueryOptions = () =>
 		refetchOnWindowFocus: false,
 	});
 
+export const PROJECT_HEALTH_PAGE_SIZE = 20;
+
+type ProjectHealthCursor = { observedAt: string; id: string } | undefined;
+
 /** A project's recorded health judgments, newest first. */
 export const projectHealthJudgmentsQueryOptions = (id: string) =>
-	osQuery.projects.listHealthJudgments.queryOptions({
-		input: { id, limit: 20 },
+	osQuery.projects.listHealthJudgments.infiniteOptions({
+		// Read one extra row to determine whether there's another page.
+		input: (before: ProjectHealthCursor) => ({
+			id,
+			limit: PROJECT_HEALTH_PAGE_SIZE + 1,
+			...(before ? { before } : {}),
+		}),
+		initialPageParam: undefined as ProjectHealthCursor,
+		getNextPageParam: (page) => {
+			if (page.length <= PROJECT_HEALTH_PAGE_SIZE) return undefined;
+			const { observedAt, id } = page[PROJECT_HEALTH_PAGE_SIZE - 1]!;
+			return { observedAt, id };
+		},
 	});
 
 /** Every factory's verdict; callers keep the ones in their project. */

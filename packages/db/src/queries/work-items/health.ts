@@ -1,5 +1,5 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, lt, or } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import {
@@ -77,28 +77,29 @@ export async function listWorkProjectHealthJudgments(
 		orgId: string;
 		projectId: string;
 		limit?: number;
-		beforeObservedAt?: string;
+		before?: { observedAt: string; id: string };
 	},
 ) {
-	const workProjectHealthJudgments = coreTable(
-		db,
-		d1WorkProjectHealthJudgments,
-	);
+	const judgments = coreTable(db, d1WorkProjectHealthJudgments);
+	const { before } = p;
 	return db
 		.select()
-		.from(workProjectHealthJudgments)
+		.from(judgments)
 		.where(
 			and(
-				eq(workProjectHealthJudgments.orgId, p.orgId),
-				eq(workProjectHealthJudgments.projectId, p.projectId),
-				p.beforeObservedAt
-					? sql`${workProjectHealthJudgments.observedAt}<${p.beforeObservedAt}`
+				eq(judgments.orgId, p.orgId),
+				eq(judgments.projectId, p.projectId),
+				before
+					? or(
+							lt(judgments.observedAt, before.observedAt),
+							and(
+								eq(judgments.observedAt, before.observedAt),
+								lt(judgments.id, before.id),
+							),
+						)
 					: undefined,
 			),
 		)
-		.orderBy(
-			desc(workProjectHealthJudgments.observedAt),
-			desc(workProjectHealthJudgments.id),
-		)
+		.orderBy(desc(judgments.observedAt), desc(judgments.id))
 		.limit(Math.min(p.limit ?? 50, 200));
 }

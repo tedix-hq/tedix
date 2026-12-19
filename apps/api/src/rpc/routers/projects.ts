@@ -489,6 +489,7 @@ const listHealthJudgmentsProcedure = authOs.listHealthJudgments
 			orgId: project.orgId,
 			projectId: project.id,
 			limit: input.limit,
+			before: input.before,
 		});
 		return rows.map((row) =>
 			ProjectHealthJudgmentSchema.parse({

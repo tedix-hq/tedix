@@ -136,7 +136,6 @@ it("shows a failed factory-health read with Retry instead of hiding it", async (
 				},
 			],
 		} as never);
-
 	await act(async () =>
 		root.render(
 			<QueryClientProvider client={client}>
@@ -154,4 +153,53 @@ it("shows a failed factory-health read with Retry instead of hiding it", async (
 	await flush();
 	expect(host.textContent).toContain("Weekly report");
 	expect(host.textContent).not.toContain("Factory health unavailable");
+});
+
+it("shows the 21st judgment after retrying the next page", async () => {
+	const observedAt = "2026-12-01T00:00:00.000Z";
+	const judgments = Array.from({ length: 21 }, (_, index) => ({
+		...judgment(
+			`44444444-4444-4444-8444-${String(21 - index).padStart(12, "0")}`,
+			"on_track",
+			`Judgment ${index + 1}.`,
+		),
+		observedAt,
+	}));
+	api.listHealthJudgments
+		.mockResolvedValueOnce(judgments)
+		.mockRejectedValueOnce(new Error("Page unavailable"))
+		.mockResolvedValueOnce(judgments.slice(20));
+
+	await act(async () =>
+		root.render(
+			<QueryClientProvider client={client}>
+				<ProjectHealth projectId={PROJECT_ID} organizationId={ORG_ID} />
+			</QueryClientProvider>,
+		),
+	);
+	await flush();
+
+	const showOlder = () =>
+		[...host.querySelectorAll("button")].find(
+			(button) => button.textContent === "Show older judgments",
+		);
+	expect(host.querySelectorAll("[data-health-judgment]")).toHaveLength(20);
+	expect(host.textContent).not.toContain("Judgment 21.");
+	await act(async () => showOlder()!.click());
+	await flush();
+
+	expect(api.listHealthJudgments.mock.lastCall?.[0]).toEqual({
+		id: PROJECT_ID,
+		limit: 21,
+		before: { observedAt, id: judgments[19]!.id },
+	});
+	expect(host.textContent).toContain("Older judgments could not be loaded.");
+	expect(host.querySelectorAll("[data-health-judgment]")).toHaveLength(20);
+
+	await act(async () => showOlder()!.click());
+	await flush();
+	const rows = [...host.querySelectorAll("[data-health-judgment]")];
+	expect(rows).toHaveLength(21);
+	expect(rows[20]!.textContent).toContain("Judgment 21.");
+	expect(showOlder()).toBeUndefined();
 });

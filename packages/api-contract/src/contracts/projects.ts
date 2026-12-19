@@ -564,6 +564,11 @@ export const projectsContract = oc
 				z
 					.object({
 						id: z.uuid(),
+						before: z
+							.object({ observedAt: z.iso.datetime(), id: z.uuid() })
+							.strict()
+							.optional()
+							.describe("Return judgments older than this row."),
 						limit: z
 							.number()
 							.int()
