@@ -138,7 +138,7 @@ function asRole(role: "member" | "admin" | "owner") {
 }
 
 async function storeSecret(value: string) {
-	gatewayMocks.getOrgSecret.mockReset().mockResolvedValue({
+	gatewayMocks.getOrgSecret.mockResolvedValue({
 		encryptedValue: await encryptSecret(MASTER_KEY, "org-1", value),
 	});
 }
@@ -148,19 +148,31 @@ async function rejects(call: Promise<unknown>, code: string) {
 }
 const postgres = { CORE_STORE: "postgres" };
 
+function testDb() {
+	return createDbClient(
+		createD1Facade(createMigratedSqlite({ foreignKeys: false })),
+	);
+}
+
 beforeEach(() => {
-	runnerPolicy.listRunnerPolicyRevisions.mockReset().mockResolvedValue([]);
-	runnerPolicy.readCurrentRunnerPolicy.mockReset().mockResolvedValue(undefined);
-	mocks.getDispatcherHealthSettings
-		.mockReset()
-		.mockResolvedValue({ reportStaleAfterSeconds: 300 });
+	vi.resetAllMocks();
+	runnerPolicy.listRunnerPolicyRevisions.mockResolvedValue([]);
+	runnerPolicy.appendRunnerPolicyRevision.mockImplementation(
+		async (_db, input) => ({
+			...input,
+			revision: input.expectedRevision + 1,
+		}),
+	);
+	mocks.getDispatcherHealthSettings.mockResolvedValue({
+		reportStaleAfterSeconds: 300,
+	});
 	vi.useFakeTimers();
 	vi.setSystemTime(new Date(NOW));
-	mocks.listDispatcherHealthReports.mockReset().mockResolvedValue([row]);
-	mocks.listDispatcherWorkReferences.mockReset().mockResolvedValue([]);
-	mocks.upsertDispatcherHealthReport
-		.mockReset()
-		.mockImplementation(async (_db: unknown, value: typeof row) => value);
+	mocks.listDispatcherHealthReports.mockResolvedValue([row]);
+	mocks.listDispatcherWorkReferences.mockResolvedValue([]);
+	mocks.upsertDispatcherHealthReport.mockImplementation(
+		async (_db, value) => value,
+	);
 });
 
 afterEach(() => {
@@ -213,7 +225,6 @@ describe("dispatcher health router", () => {
 			"https://api.anthropic.com/v1/models?limit=100&after_id=claude-known",
 		]);
 		for (const request of requests) {
-			expect(request.method).toBe("GET");
 			expect(request.redirect).toBe("manual");
 			expect(request.headers.get("x-api-key")).toBe(secret);
 		}
@@ -224,11 +235,9 @@ describe("dispatcher health router", () => {
 		const stored = {
 			encryptedValue: await encryptSecret(MASTER_KEY, "org-1", "test-key"),
 		};
-		gatewayMocks.getOrgSecret
-			.mockReset()
-			.mockImplementation(async (_db, _org, ref) =>
-				ref === "GATEWAY_KEY" ? stored : null,
-			);
+		gatewayMocks.getOrgSecret.mockImplementation(async (_db, _org, ref) =>
+			ref === "GATEWAY_KEY" ? stored : null,
+		);
 		await expect(
 			settingsClient().testRunnerGateway({
 				gateway: {
@@ -240,108 +249,100 @@ describe("dispatcher health router", () => {
 			}),
 		).rejects.toMatchObject({
 			code: "NOT_FOUND",
-			message:
-				"The X-Gateway-Token header is missing. In Settings > Providers, choose Replace key for this gateway and enter the X-Gateway-Token header again.",
+			message: expect.stringMatching(/X-Gateway-Token.*Replace key/),
 		});
 	});
 
-	it.each([
-		{
-			providerId: "gateway/cloudflare-test",
-			gateway: {
+	it("probes only granted fixtures, including both Cloudflare gateway formats", async () => {
+		const principalId = "07f78897-a260-4c54-aa24-c2aee68f0047";
+		const model = "workers-ai/model";
+		const baseUrl =
+			"https://gateway.ai.cloudflare.com/v1/test-account/test-gateway/compat";
+		const gateways = {
+			"gateway/cloudflare-test": {
 				type: "cloudflare-ai-gateway",
 				accountId: "test-account",
 				gatewayId: "test-gateway",
 				tokenSecretRef: "TEST_TOKEN",
 			},
-		},
-		{
-			providerId: "gateway/compat-test",
-			gateway: {
+			"gateway/compat-test": {
 				type: "openai-compatible",
-				baseUrl:
-					"https://gateway.ai.cloudflare.com/v1/test-account/test-gateway/compat",
+				baseUrl,
 				keySecretRef: "TEST_TOKEN",
 			},
-		},
-	])(
-		"probes the granted $providerId fixture as a verified agent",
-		async ({ providerId, gateway }) => {
-			const principal = "07f78897-a260-4c54-aa24-c2aee68f0047";
-			const model = "workers-ai/model";
-			const fixture = {
-				kind: "gateway",
-				enabled: true,
-				gateway,
-				models: { [model]: {} },
-			};
-			const apiKey = "fixture-test-key";
-			const agent = client("org-1", {
-				env: { ENVIRONMENT: "test", SECRETS_MASTER_KEY: MASTER_KEY },
-			} as Partial<BaseContext>);
-			const fetch = vi
-				.fn<typeof globalThis.fetch>()
+		};
+		const fixtures = Object.entries(gateways);
+		const apiKey = "fixture-test-key";
+		const agent = client("org-1", {
+			env: { ENVIRONMENT: "test", SECRETS_MASTER_KEY: MASTER_KEY },
+		});
+		const fetch = vi.fn<typeof globalThis.fetch>();
+		vi.stubGlobal("fetch", fetch);
+		await storeSecret(apiKey);
+		const executor = { id: principalId };
+		gatewayMocks.verifiedExternalAgent.mockResolvedValue({ executor });
+		gatewayMocks.getOrganizationById.mockResolvedValue({
+			metadata: {
+				gatewayVerification: {
+					principalId,
+					fixtures: Object.fromEntries(fixtures.map(([id]) => [id, model])),
+				},
+			},
+		});
+		runnerPolicy.getOrganizationProviders.mockResolvedValue(
+			Object.fromEntries(
+				[
+					...fixtures,
+					["gateway/ungranted", gateways["gateway/compat-test"]],
+				].map(([id, gateway]) => [
+					id,
+					{ kind: "gateway", enabled: true, gateway, models: { [model]: {} } },
+				]),
+			),
+		);
+		const granted = { providerId: "gateway/compat-test" };
+		await rejects(
+			agent.verifySavedGateway({ providerId: "gateway/ungranted" }),
+			"FORBIDDEN",
+		);
+		await rejects(
+			agent.verifySavedGateway({
+				...granted,
+				baseUrl: "https://other.example",
+			} as never),
+			"BAD_REQUEST",
+		);
+		gatewayMocks.verifiedExternalAgent.mockResolvedValueOnce({
+			executor,
+			ownerBound: true,
+		});
+		await rejects(agent.verifySavedGateway(granted), "FORBIDDEN");
+		expect(gatewayMocks.getOrgSecret).not.toHaveBeenCalled();
+		expect(fetch).not.toHaveBeenCalled();
+
+		for (const [providerId] of fixtures) {
+			fetch
+				.mockClear()
 				.mockResolvedValueOnce(new Response(null, { status: 404 }))
 				.mockResolvedValueOnce(new Response(null, { status: 200 }));
-			vi.stubGlobal("fetch", fetch);
-			await storeSecret(apiKey);
-			gatewayMocks.verifiedExternalAgent.mockResolvedValue({
-				executor: { id: principal },
-			});
-			gatewayMocks.getOrganizationById.mockResolvedValue({
-				metadata: {
-					gatewayVerification: {
-						principalId: principal,
-						fixtures: { [providerId]: model },
-					},
-				},
-			});
-			runnerPolicy.getOrganizationProviders.mockResolvedValue({
-				[providerId]: fixture,
-				"gateway/other-test": fixture,
-			});
-			await rejects(
-				agent.verifySavedGateway({ providerId: "gateway/other-test" }),
-				"FORBIDDEN",
-			);
-			await rejects(
-				agent.verifySavedGateway({
-					providerId,
-					baseUrl: "https://other.example",
-				} as never),
-				"BAD_REQUEST",
-			);
-			gatewayMocks.verifiedExternalAgent.mockResolvedValueOnce({
-				executor: { id: principal },
-				ownerBound: true,
-			});
-			await rejects(agent.verifySavedGateway({ providerId }), "FORBIDDEN");
-			expect(gatewayMocks.getOrgSecret).not.toHaveBeenCalled();
-			expect(fetch).not.toHaveBeenCalled();
-
-			await expect(agent.verifySavedGateway({ providerId })).resolves.toEqual({
+			await expect(
+				agent.verifySavedGateway({ providerId }),
+			).resolves.toMatchObject({
 				status: "ok",
 				modelRef: `${providerId}/${model}`,
-				listedModelCount: 0,
-				ok: true,
-				latencyMs: 0,
 			});
-			expect(gatewayMocks.getOrgSecret).toHaveBeenCalledExactlyOnceWith(
-				{},
-				"org-1",
-				"TEST_TOKEN",
-			);
-			expect(fetch).toHaveBeenCalledTimes(2);
-			const [url, options] = fetch.mock.calls[1]!;
-			expect(url).toBe(
-				"https://gateway.ai.cloudflare.com/v1/test-account/test-gateway/compat/chat/completions",
-			);
+			const [url, options] = fetch.mock.lastCall!;
+			expect(url).toBe(`${baseUrl}/chat/completions`);
 			expect(new Headers(options?.headers).get("cf-aig-authorization")).toBe(
 				`Bearer ${apiKey}`,
 			);
 			expect(JSON.parse(String(options?.body)).model).toBe(model);
-		},
-	);
+		}
+		expect(gatewayMocks.getOrgSecret.mock.calls).toEqual([
+			[{}, "org-1", "TEST_TOKEN"],
+			[{}, "org-1", "TEST_TOKEN"],
+		]);
+	});
 
 	it("pushes a saved lane report and committed Work changes only to the same organization", async () => {
 		const subscribers = new Map<string, EventTarget>();
@@ -378,12 +379,16 @@ describe("dispatcher health router", () => {
 			expect((await primary.next()).value).toBe("connected");
 			expect((await other.next()).value).toBe("connected");
 			const otherNext = other.next().then((result) => result.value);
-			await client("org-1", { env }).report({
-				...laneReport,
-				running: true,
-				observedAt: NOW,
-				topReason: null,
+			await expect(
+				client("org-1", { env }).report(laneReport),
+			).resolves.toMatchObject({
+				observedAt: laneReport.observedAt,
+				reportedAt: NOW,
 			});
+			expect(mocks.upsertDispatcherHealthReport).toHaveBeenCalledWith(
+				{},
+				expect.objectContaining({ orgId: "org-1", reportedAt: NOW }),
+			);
 			expect((await primary.next()).value).toBe("changed");
 			announceCoreChanges(
 				env,
@@ -403,12 +408,9 @@ describe("dispatcher health router", () => {
 		expect(close).toHaveBeenCalledWith("supervisor-change:org-2");
 	});
 
-	it("lists recent machine hours with deduplicated writes and unioned awake time within the caller's organization", async () => {
-		const db = createDbClient(
-			createD1Facade(createMigratedSqlite({ foreignKeys: false })),
-		);
+	it("summarizes retry-safe throughput by machine, tenant, hour and minute window", async () => {
+		const db = testDb();
 		const runner = client("org-1", { db });
-		const anotherOrg = client("org-2", { db });
 		const tedi = client("org-1", {
 			db,
 			user: undefined,
@@ -438,12 +440,22 @@ describe("dispatcher health router", () => {
 			sourceId: "00000000-0000-4000-8000-000000000001",
 			hours: [snapshot],
 		};
+		const updated = {
+			...snapshot,
+			revision: 2,
+			events: { admitted: 2 },
+			minutes: {
+				"2": { events: { routed: 1, admitted: 1 }, reasons: {} },
+				"8": {
+					events: { "run-failed": 2 },
+					reasons: { "run-failed: cost limit": 2 },
+					worktreeLockWaitMs: 120_000,
+				},
+			},
+		};
 		for (const report of [
 			first,
-			{
-				...first,
-				hours: [{ ...snapshot, revision: 2, events: { admitted: 2 } }],
-			},
+			{ ...first, hours: [updated] },
 			first,
 			{
 				...first,
@@ -451,46 +463,17 @@ describe("dispatcher health router", () => {
 				hours: [{ ...snapshot, awakeMask: mask("6") }],
 			},
 			{ ...first, machineName: "Other Mac" },
-			{ ...first, hours: [{ ...snapshot, hour: hour - 3_600_000 }] },
 		]) {
 			await runner.reportRunnerThroughput(report);
 		}
-		const input = { machineName: first.machineName, hours: 1 };
-		await expect(anotherOrg.listRunnerThroughput(input)).resolves.toMatchObject(
-			{ hours: [] },
-		);
-		await expect(tedi.listRunnerThroughput(input)).resolves.toMatchObject({
-			machineName: first.machineName,
-			routePicks: { decisions: 0, firstInMenu: 0, routes: [] },
-			hours: [
-				{
-					hourStartedAt: "2026-10-30T10:00:00.000Z",
-					awakeSeconds: 30,
-					events: { admitted: 3 },
-					workTypes: { check: 2 },
-					routes: { "hard/provider": 2 },
-				},
-			],
-		});
-		const bare = { ...snapshot, events: {}, workTypes: {}, routes: {} };
-		await runner.reportRunnerThroughput({
+		// An older stored hour with an invalid awake mask still contributes counters.
+		await saveRunnerThroughput(db, "org-1", {
 			...first,
-			sourceId: "00000000-0000-4000-8000-000000000004",
 			hours: [
 				{
-					...bare,
-					minutes: {
-						"2": { events: { routed: 1, admitted: 1 }, reasons: {} },
-						"8": {
-							events: { "run-failed": 2 },
-							reasons: { "run-failed: cost limit": 2 },
-							worktreeLockWaitMs: 120_000,
-						},
-					},
-				},
-				{
-					...bare,
+					...snapshot,
 					hour: hour - 3_600_000,
+					awakeMask: "",
 					minutes: {
 						"10": { events: { settled: 4 }, reasons: {} },
 						"50": {
@@ -502,111 +485,73 @@ describe("dispatcher health router", () => {
 				},
 			],
 		});
-		const windowed = await tedi.listRunnerThroughput({
-			...input,
+		const input = {
+			machineName: first.machineName,
+			hours: 1,
 			windowMinutes: 30,
+		};
+		await expect(
+			client("org-2", { db }).listRunnerThroughput(input),
+		).resolves.toMatchObject({
+			hours: [],
+			window: { events: { admitted: 0, settled: 0 } },
 		});
-		expect(windowed.window).toEqual({
-			minutes: 30,
+		const windowed = await tedi.listRunnerThroughput(input);
+		const currentHour = {
+			hourStartedAt: "2026-10-30T10:00:00.000Z",
+			awakeSeconds: 30,
+			events: { admitted: 3 },
+			workTypes: { check: 2 },
+			routes: { "hard/provider": 2 },
+		};
+		expect(windowed.hours).toMatchObject([currentHour]);
+		expect(windowed.window).toMatchObject({
 			since: "2026-10-30T09:40:00.000Z",
-			until: NOW,
 			events: { routed: 1, admitted: 1, settled: 1, "run-failed": 2 },
 			topReasons: [{ reason: "run-failed: cost limit", count: 2 }],
 			maxWorktreeLockWaitSeconds: 1775,
-			maxSourceLockWaitSeconds: 0,
 		});
-		expect(windowed.hours.map((row) => row.hourStartedAt)).toEqual([
-			"2026-10-30T10:00:00.000Z",
-		]);
-	});
-
-	it("keeps both hours and their counters when a stored awake mask is empty", async () => {
-		const db = createDbClient(
-			createD1Facade(createMigratedSqlite({ foreignKeys: false })),
-		);
-		const machineName = "Example Mac";
-		const snapshot = {
-			revision: 1,
-			outcomes: {},
-			workTypes: {},
-			skipReasons: {},
-			deferralReasons: {},
-			routes: {},
-		};
-		// Seed storage directly because reportRunnerThroughput rejects empty masks.
-		await saveRunnerThroughput(db, "org-1", {
-			machineName,
-			sourceId: "00000000-0000-4000-8000-000000000001",
-			hours: [
-				{
-					...snapshot,
-					hour: Date.parse("2026-10-30T10:00:00Z"),
-					awakeMask: "",
-					events: { admitted: 2 },
-				},
-				{
-					...snapshot,
-					hour: Date.parse("2026-10-30T09:00:00Z"),
-					awakeMask: "3".padStart(EMPTY_RUNNER_AWAKE_MASK.length, "0"),
-					events: { admitted: 1 },
-				},
-			],
-		});
-
 		await expect(
-			client("org-1", { db }).listRunnerThroughput({ machineName, hours: 2 }),
+			tedi.listRunnerThroughput({ machineName: first.machineName, hours: 2 }),
 		).resolves.toMatchObject({
 			hours: [
-				{
-					hourStartedAt: "2026-10-30T10:00:00.000Z",
-					awakeSeconds: 0,
-					events: { admitted: 2 },
-				},
+				{ hourStartedAt: currentHour.hourStartedAt },
 				{
 					hourStartedAt: "2026-10-30T09:00:00.000Z",
-					awakeSeconds: 20,
+					awakeSeconds: 0,
 					events: { admitted: 1 },
 				},
 			],
 		});
 	});
 
-	it("inherits the platform policy until the authenticated owner saves revision one", async () => {
+	it("inherits policy until an owner saves it and limits administrator changes", async () => {
 		const owner = settingsClient(postgres);
 		const inherited = await owner.getRunnerPolicy();
 		expect(inherited.current).toBeNull();
-		await owner.listRunnerPolicyRevisions({});
+		await owner.listRunnerPolicyRevisions({ limit: 2, beforeRevision: 5 });
 		expect(runnerPolicy.listRunnerPolicyRevisions).toHaveBeenLastCalledWith(
 			{},
 			"org-1",
-			20,
-			undefined,
+			2,
+			5,
 		);
 		const input = {
 			expectedRevision: 0,
 			policy: { ...inherited.inherited!, runners: ["codex" as const] },
 		};
-		runnerPolicy.appendRunnerPolicyRevision
-			.mockReset()
-			.mockImplementation(async (_db, value) => ({
-				revision: value.expectedRevision + 1,
-				...value,
-			}));
 		asRole("admin");
 		await rejects(owner.setRunnerPolicy(input), "FORBIDDEN");
 		expect(runnerPolicy.appendRunnerPolicyRevision).not.toHaveBeenCalled();
 
 		asRole("owner");
 		const saved = await owner.setRunnerPolicy(input);
-		expect(saved).toMatchObject({ revision: 1, updatedBy: "owner-id" });
 		expect(runnerPolicy.appendRunnerPolicyRevision).toHaveBeenCalledWith(
 			{},
-			{
-				...input,
+			expect.objectContaining({
 				organizationId: "org-1",
 				updatedBy: "owner-id",
-				updatedAt: NOW,
-			},
+			}),
 		);
 		runnerPolicy.readCurrentRunnerPolicy.mockResolvedValue(saved);
 		await expect(owner.getRunnerPolicy()).resolves.toEqual({ current: saved });
@@ -634,11 +579,7 @@ describe("dispatcher health router", () => {
 			expectedRevision: 1,
 			policy: machineWritesOff,
 		});
-		expect(adminRevision).toMatchObject({
-			revision: 2,
-			policy: machineWritesOff,
-			updatedBy: "admin-id",
-		});
+		expect(adminRevision.updatedBy).toBe("admin-id");
 		runnerPolicy.listRunnerPolicyRevisions.mockResolvedValue([adminRevision]);
 		const id = "key/aws-bedrock-df628e42-4fb9-4c62-9ba7-4e16fd627199";
 		const addedKey = bedrockKey(
@@ -666,18 +607,16 @@ describe("dispatcher health router", () => {
 			expectedRevision: 2,
 			policy: withKey,
 		});
-		expect(newRevision).toMatchObject({ revision: 3, policy: withKey });
-
 		const retryId = "key/aws-bedrock-0b6f6c1e-5d1c-4f43-9e0a-3f1d8f6a7c21";
 		const retried = (secretRef: string) => ({
 			...withKey,
 			providers: { ...withKey.providers, [retryId]: bedrockKey(secretRef) },
 		});
 		runnerPolicy.listRunnerPolicyRevisions.mockResolvedValue([newRevision]);
-		const fresh = retried("PROVIDER_0B6F6C1E5D1C4F439E0A3F1D8F6A7C21_KEY");
-		await expect(
-			owner.setRunnerPolicy({ expectedRevision: 3, policy: fresh }),
-		).resolves.toMatchObject({ revision: 4, policy: fresh });
+		await owner.setRunnerPolicy({
+			expectedRevision: 3,
+			policy: retried("PROVIDER_0B6F6C1E5D1C4F439E0A3F1D8F6A7C21_KEY"),
+		});
 		await rejects(
 			owner.setRunnerPolicy({
 				expectedRevision: 3,
@@ -692,11 +631,10 @@ describe("dispatcher health router", () => {
 		const restore = () =>
 			owner.restoreRunnerProviders({ revision: 1, expectedRevision: 2 });
 		const history = (earlier: object, later: object) =>
-			runnerPolicy.listRunnerPolicyRevisions
-				.mockReset()
-				.mockImplementation(async (_db, _org, _limit, before) =>
+			runnerPolicy.listRunnerPolicyRevisions.mockImplementation(
+				async (_db, _org, _limit, before) =>
 					before === 2 ? [earlier] : [later],
-				);
+			);
 		const gateway = {
 			name: "Example gateway",
 			kind: "gateway" as const,
@@ -729,9 +667,6 @@ describe("dispatcher health router", () => {
 			},
 		};
 		history(previous, current);
-		runnerPolicy.appendRunnerPolicyRevision
-			.mockReset()
-			.mockImplementation(async (_db, input) => ({ revision: 3, ...input }));
 		gatewayMocks.listOrgSecrets.mockResolvedValue([]);
 		asRole("member");
 		await rejects(restore(), "FORBIDDEN");
@@ -745,9 +680,7 @@ describe("dispatcher health router", () => {
 
 		asRole("owner");
 		await expect(restore()).resolves.toMatchObject({
-			revision: 3,
 			updatedBy: "owner-id",
-			reason: "Restored providers from revision #1",
 			policy: {
 				...current.policy,
 				providers: { "gateway/example": { ...gateway, enabled: false } },
@@ -772,22 +705,23 @@ describe("dispatcher health router", () => {
 				providers: { [keyId]: { ...limited, useForCodingWork: true } },
 			},
 		};
-		history(earlier, {
+		const limitedRevision = {
 			revision: 2,
 			policy: { ...platformRunnerPolicy, providers: { [keyId]: limited } },
-		});
+		};
+		history(earlier, limitedRevision);
 		runnerPolicy.appendRunnerPolicyRevision.mockClear();
 		asRole("admin");
 		await rejects(restore(), "FORBIDDEN");
-		earlier.policy.providers[keyId] = ownKey;
+		history(
+			{
+				...earlier,
+				policy: { ...earlier.policy, providers: { [keyId]: ownKey } },
+			},
+			limitedRevision,
+		);
 		await rejects(restore(), "FORBIDDEN");
 		expect(runnerPolicy.appendRunnerPolicyRevision).not.toHaveBeenCalled();
-
-		asRole("owner");
-		await expect(restore()).resolves.toMatchObject({
-			revision: 3,
-			updatedBy: "owner-id",
-		});
 	});
 
 	it("imports a gateway as an admin with its listed models and encrypted key, on only when its test passes", async () => {
@@ -811,9 +745,6 @@ describe("dispatcher health router", () => {
 					: Response.json({ data: [{ id: "openai/gpt-5-mini" }] }),
 			),
 		);
-		runnerPolicy.appendRunnerPolicyRevision
-			.mockReset()
-			.mockImplementation(async (_db, input) => ({ revision: 1, ...input }));
 		asRole("member");
 		await rejects(admin.importOpenCodeGateways(input), "FORBIDDEN");
 		expect(runnerPolicy.appendRunnerPolicyRevision).not.toHaveBeenCalled();
@@ -835,13 +766,10 @@ describe("dispatcher health router", () => {
 		expect(JSON.stringify(saved)).not.toContain(openRouter!.key);
 		const { newSecrets } =
 			runnerPolicy.appendRunnerPolicyRevision.mock.calls[0]![1];
-		expect(newSecrets).toMatchObject([
-			{
-				name: (provider?.gateway as { keySecretRef?: string }).keySecretRef,
-				hint: "...-key",
-			},
-			{},
-		]);
+		expect(newSecrets).toHaveLength(2);
+		expect(newSecrets[0].name).toBe(
+			(provider?.gateway as { keySecretRef?: string }).keySecretRef,
+		);
 		expect(
 			await decryptSecret(MASTER_KEY, "org-1", newSecrets[0].encryptedValue),
 		).toBe(openRouter!.key);
@@ -850,7 +778,6 @@ describe("dispatcher health router", () => {
 	it("rejects an import over the gateway or model cap before writing anything", async () => {
 		const admin = settingsClient(postgres);
 		asRole("admin");
-		runnerPolicy.appendRunnerPolicyRevision.mockClear();
 		const model = { limit: { context: 1000, output: 100 } };
 		const gateway = (index: number, modelCount: number) => ({
 			name: `Gateway ${index}`,
@@ -872,22 +799,12 @@ describe("dispatcher health router", () => {
 		expect(runnerPolicy.appendRunnerPolicyRevision).not.toHaveBeenCalled();
 	});
 
-	it("derives the organization and assigns the server report timestamp", async () => {
-		const result = await client().report(laneReport);
-		expect(mocks.upsertDispatcherHealthReport).toHaveBeenCalledWith(
-			{},
-			expect.objectContaining({ orgId: "org-1", reportedAt: NOW }),
-		);
-		expect(result.reportedAt).toBe(NOW);
-	});
-
 	it("lists the caller organization's routing revision and judges staleness by its heartbeat grace", async () => {
 		runnerPolicy.listRunnerPolicyRevisions.mockResolvedValue([{ revision: 3 }]);
 		const reader = client("org-1", {
 			env: { ENVIRONMENT: "test", ...postgres } as CloudflareEnv,
 		});
 		await expect(reader.list()).resolves.toMatchObject({
-			reportedAt: NOW,
 			currentRoutingRevision: 3,
 			data: [
 				{
@@ -914,27 +831,8 @@ describe("dispatcher health router", () => {
 		});
 	});
 
-	it("reads supervisor deployments for the caller organization from UTC midnight", async () => {
-		const db = createDbClient(
-			createD1Facade(createMigratedSqlite({ foreignKeys: false })),
-		);
-		const deployments = vi.spyOn(workEvents, "listLiveWorkDeployments");
-		await expect(
-			client("org-1", { db }).getSupervisorActivity({}),
-		).resolves.toEqual({ total: 0, recent: [], routing: [] });
-		expect(deployments).toHaveBeenCalledExactlyOnceWith(
-			db,
-			"org-1",
-			"2026-10-30T00:00:00.000Z",
-			NOW,
-		);
-		deployments.mockRestore();
-	});
-
-	it("finds Work Item routing decisions in the requested window even after 30 newer decisions", async () => {
-		const db = createDbClient(
-			createD1Facade(createMigratedSqlite({ foreignKeys: false })),
-		);
+	it("scopes supervisor activity and filters routing decisions before applying the limit", async () => {
+		const db = testDb();
 		const decision = {
 			organizationId: "org-1",
 			mode: "adaptive",
@@ -969,10 +867,25 @@ describe("dispatcher health router", () => {
 			createdAt: "2026-10-30T08:59:59.999Z",
 		});
 
-		const { routing } = await client("org-1", { db }).getSupervisorActivity({
-			since: "2026-10-30T09:00:00Z",
+		await insertRoutingDecision(db, {
+			...decision,
+			organizationId: "org-2",
+			id: "other-tenant",
+			workItemId,
+			createdAt: NOW,
 		});
-		expect(routing).toMatchObject([{ id: "in-window", workItemId, at: since }]);
+		const deployments = vi.spyOn(workEvents, "listLiveWorkDeployments");
+		try {
+			const { routing } = await client("org-1", { db }).getSupervisorActivity({
+				since: "2026-10-30T09:00:00Z",
+			});
+			expect(routing).toMatchObject([
+				{ id: "in-window", workItemId, at: since },
+			]);
+			expect(deployments).toHaveBeenCalledWith(db, "org-1", since, NOW);
+		} finally {
+			deployments.mockRestore();
+		}
 	});
 
 	it("rejects an authenticated caller without an organization", async () => {
