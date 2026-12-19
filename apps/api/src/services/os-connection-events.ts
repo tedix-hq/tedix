@@ -26,6 +26,7 @@ import { getOsWorkspaceResource } from "@tedix/db/queries/os-workspaces/resource
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { appTriggerExecutionId, invokeAppTrigger } from "./os-app-triggers";
 
 const MAX_ATTEMPTS = 3;
@@ -283,17 +284,21 @@ export async function dispatchConnectionEvents(env: Env, now: Date) {
 	for (const subscription of await listConnectionPolls(db)) {
 		try {
 			await ingestPollResults(env, db, subscription, timestamp);
-		} catch {
+		} catch (error) {
 			console.warn("connection.poll.ingest_failed", {
 				subscriptionId: subscription.id,
+				exception: safeExceptionTopology(error),
 			});
 		}
 	}
 	for (const delivery of await listDueConnectionDeliveries(db, timestamp)) {
 		try {
 			await runDelivery(env, db, delivery, now);
-		} catch {
-			console.warn("connection.delivery.failed", { deliveryId: delivery.id });
+		} catch (error) {
+			console.warn("connection.delivery.failed", {
+				deliveryId: delivery.id,
+				exception: safeExceptionTopology(error),
+			});
 		}
 	}
 }
