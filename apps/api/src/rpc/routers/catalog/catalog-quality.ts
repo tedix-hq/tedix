@@ -158,20 +158,25 @@ export function calculateCatalogQuality(
 					? "aging"
 					: "stale";
 	let score = 0;
+	let missingField = false;
+	const flagMissing = (signal: string) => {
+		missingField = true;
+		signals.push(signal);
+	};
 	if (app.name && app.slug) score += 10;
-	else signals.push("Missing stable name or slug.");
+	else flagMissing("Missing stable name or slug.");
 	if (descriptionLength >= 120) score += 18;
 	else if (descriptionLength >= 60) score += 12;
 	else if (descriptionLength >= 24) score += 6;
 	else signals.push("Description is thin.");
 	if (app.category) score += 8;
-	else signals.push("Category missing.");
+	else flagMissing("Category missing.");
 	if (app.developer) score += 8;
-	else signals.push("Developer missing.");
+	else flagMissing("Developer missing.");
 	if (app.website) score += 8;
 	if (logoStatus === "normalized" || logoStatus === "inline_svg") score += 14;
 	else if (logoStatus === "external_url") score += 10;
-	else signals.push("Renderable logo missing.");
+	else flagMissing("Renderable logo missing.");
 	if ((app.mcpToolCount ?? 0) > 0 || app.connectorType !== "MCP") score += 14;
 	else signals.push("No MCP tools discovered yet.");
 	if (app.healthStatus === "healthy") score += 10;
@@ -201,7 +206,7 @@ export function calculateCatalogQuality(
 			? "quarantined"
 			: score < 50 || logoStatus === "missing"
 				? "thin"
-				: signals.some((signal) => signal.includes("missing"))
+				: missingField
 					? "needs_review"
 					: "publishable";
 	return {
