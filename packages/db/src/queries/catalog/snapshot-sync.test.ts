@@ -1,28 +1,26 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../../client";
-import { appCatalogStoreListings } from "../../schema/catalog";
-import { appCatalogSyncLogs } from "../../schema/catalog-sync";
-import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { coreTable } from "../../core-store/client";
+import { appCatalogStoreListings as schemaStoreListings } from "../../schema/catalog";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	ensureCatalogSnapshotSyncLog,
 	markStaleFeedStoreListingsAsRemoved,
 	markStoreListingsAsRemoved,
 	SNAPSHOT_FEED_MARKER,
 } from "./sync-logs";
-function realDb() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		"CREATE TABLE app_catalog (id TEXT PRIMARY KEY, status TEXT DEFAULT 'ENABLED'); INSERT INTO app_catalog (id) VALUES ('app'); INSERT INTO app_catalog VALUES ('hidden', 'SUPPRESSED');",
+async function realDb() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(
+		`INSERT INTO catalog.app_catalog (id, name, connector_type, last_synced_at, status) VALUES
+			('app', 'App', 'MCP', '2026-09-19T00:00:00Z', 'ENABLED'),
+			('hidden', 'Hidden', 'MCP', '2026-09-19T00:00:00Z', 'SUPPRESSED')`,
 	);
-	sqlite.exec(schemaDdl(appCatalogSyncLogs));
-	sqlite.exec(schemaDdl(appCatalogStoreListings));
-	return createDbClient(createD1Facade(sqlite));
+	return { db, appCatalogStoreListings: coreTable(db, schemaStoreListings) };
 }
 describe("catalog snapshot persistence", () => {
 	it("does not overwrite the owner or completion of an existing snapshot", async () => {
-		const db = realDb();
+		const { db } = await realDb();
 		const first = {
 			id: "snapshot",
 			syncType: "full",
@@ -40,7 +38,7 @@ describe("catalog snapshot persistence", () => {
 		expect(replay.details).toEqual(first.details);
 	});
 	it("removes only absent listings with matching feed object provenance", async () => {
-		const db = realDb();
+		const { db, appCatalogStoreListings } = await realDb();
 		await db.insert(appCatalogStoreListings).values([
 			{
 				id: "current",
@@ -98,7 +96,7 @@ describe("catalog snapshot persistence", () => {
 		).toBe(0);
 	});
 	it("keeps a snapshot feed's listings out of a registry sync's removals", async () => {
-		const db = realDb();
+		const { db, appCatalogStoreListings } = await realDb();
 		await db.insert(appCatalogStoreListings).values([
 			{
 				id: "registry-current",

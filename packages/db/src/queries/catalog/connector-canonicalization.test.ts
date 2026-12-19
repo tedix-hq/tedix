@@ -1,10 +1,10 @@
 import { eq } from "drizzle-orm";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../../client";
-import { apps } from "../../schema/apps";
+import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import type { DbClient } from "../../client";
+import { coreTable } from "../../core-store/client";
+import { apps as schemaApps } from "../../schema/apps";
 import { organizations } from "../../schema/organizations";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { checkCatalogIntegrity } from "./catalog-integrity";
 import { normalizeMcpEndpoint } from "./endpoint-normalization";
 import { getCatalogAppById } from "./get-app";
@@ -73,9 +73,11 @@ describe("normalizeMcpEndpoint", () => {
 
 describe("connector canonicalization", () => {
 	let db: DbClient;
-	beforeEach(() => {
-		db = createDbClient(createD1Facade(createMigratedSqlite()));
+	let close: () => Promise<void>;
+	beforeEach(async () => {
+		({ db, close } = await createMigratedPostgres());
 	});
+	afterEach(() => close());
 
 	it("attaches endpoint-less listings without replacing the runnable connector", async () => {
 		const canonical = (await syncCatalogAppFromStore(db, officialGitHub))!.app;
@@ -199,7 +201,8 @@ describe("connector canonicalization", () => {
 	it("moves the orphan's listing and app reference only when the merge is applied", async () => {
 		const orphan = (await syncCatalogAppFromStore(db, brokeredGitHub))!.app;
 		const canonical = (await syncCatalogAppFromStore(db, officialGitHub))!.app;
-		await db.insert(organizations).values({
+		const apps = coreTable(db, schemaApps);
+		await db.insert(coreTable(db, organizations)).values({
 			id: "org-fictional",
 			name: "Fictional Co",
 			slug: "fictional-co",

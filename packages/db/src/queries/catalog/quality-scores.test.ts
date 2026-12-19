@@ -52,6 +52,7 @@ function setup() {
 }
 
 describe("calculateAndUpdateScores", () => {
+	// D1-only: D1 batch results are object rows that collapse duplicate output names.
 	it("uses unique output column names in both reads for D1 batch safety", async () => {
 		const { db, seedApp, seedTool, queries } = setup();
 		await seedApp("app");

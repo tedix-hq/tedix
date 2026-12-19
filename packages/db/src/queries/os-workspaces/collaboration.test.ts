@@ -1,25 +1,15 @@
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it, vi } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
-import { organizations } from "../../schema/organizations";
-import { osBlueprintRevisions, osBlueprints } from "../../schema/os-blueprints";
-import { osCollaborationProposals } from "../../schema/os-collaboration-proposals";
-import { osGadgetExecutions } from "../../schema/os-gadget-executions";
-import {
-	osGadgetCode,
-	osGadgetCodeBlobs,
-	osGadgetRevisions,
-	osGadgets,
-} from "../../schema/os-gadgets";
-import { osWorkspaces } from "../../schema/os-workspaces";
-import { workspaceOutputIndex } from "../../schema/workspace-feed";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import {
 	osOutputRevisions,
 	osOutputs,
 } from "../../tenant-store/outputs-schema";
 import { schemaDdl } from "../../test/schema-ddl";
-import { createD1Facade } from "../../test/d1-facade";
+import {
+	createMigratedPostgres,
+	type PostgresTestEngine,
+} from "../../test/test-postgres";
 import { countOsAppDraftsFromElsewhere } from "./collaboration-app-edit";
 import {
 	createOsCollaborationProposal,
@@ -70,34 +60,14 @@ async function mergeOsCollaborationProposal(
 	);
 }
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			osWorkspaces,
-			osGadgets,
-			osGadgetRevisions,
-			osGadgetCode,
-			osGadgetCodeBlobs,
-			osGadgetExecutions,
-			osBlueprints,
-			osBlueprintRevisions,
-			osCollaborationProposals,
-			workspaceOutputIndex,
-			osOutputs,
-			osOutputRevisions,
-		),
-	);
-	sqlite.exec(`
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
 		INSERT INTO organizations (id, name, slug) VALUES
 			('org-1', 'First org', 'first'), ('org-2', 'Second org', 'second');
 		INSERT INTO os_workspaces (id, organization_id, name, created_by_kind, created_by_id, created_at, updated_at)
 		VALUES ('ws-1', 'org-1', 'Ops room', 'user', 'u-1', '${createdAt}', '${createdAt}');
-		INSERT INTO os_outputs (id, organization_id, workspace_id, kind, title, current_revision_id, created_by_kind, created_by_id, created_at, updated_at)
-		VALUES ('out-1', 'org-1', 'ws-1', 'document', 'Brief', 'out-rev-1', 'user', 'u-1', '${createdAt}', '${createdAt}');
-		INSERT INTO os_output_revisions (id, organization_id, output_id, revision, content, created_by_kind, created_by_id, created_at, access_envelope)
-		VALUES ('out-rev-1', 'org-1', 'out-1', 1, '{"kind":"document","blocks":[]}', 'user', 'u-1', '${createdAt}', '{"version":1,"sources":[]}');
 		INSERT INTO os_gadgets (id, organization_id, workspace_id, name, current_revision_id, created_by_kind, created_by_id, created_at, updated_at)
 		VALUES ('gadget-1', 'org-1', 'ws-1', 'Report', 'gadget-rev-1', 'user', 'u-1', '${createdAt}', '${createdAt}');
 		INSERT INTO os_gadget_revisions (id, organization_id, gadget_id, revision, manifest, created_by_kind, created_by_id, created_at)
@@ -105,12 +75,21 @@ function fixture() {
 		INSERT INTO workspace_output_index (id, organization_id, workspace_id, output_id, revision, revision_id, is_current, output_kind, title, status, output_created_by_kind, output_created_by_id, output_created_at, revision_created_by_kind, revision_created_by_id, revision_created_at, updated_at, access_envelope)
 		VALUES ('out-1:1', 'org-1', 'ws-1', 'out-1', 1, 'out-rev-1', 1, 'document', 'Brief', 'active', 'user', 'u-1', '2026-08-17', 'user', 'u-1', '2026-08-17', '2026-08-17', '{"version":1,"sources":[]}');
 	`);
-	const db = createDbQueryClient(createD1Facade(sqlite));
+	// The workspace object owns the document rows.
+	const sqlite = new DatabaseSync(":memory:");
+	sqlite.exec(schemaDdl(osOutputs, osOutputRevisions));
+	sqlite.exec(`
+		INSERT INTO os_outputs (id, organization_id, workspace_id, kind, title, current_revision_id, created_by_kind, created_by_id, created_at, updated_at)
+		VALUES ('out-1', 'org-1', 'ws-1', 'document', 'Brief', 'out-rev-1', 'user', 'u-1', '${createdAt}', '${createdAt}');
+		INSERT INTO os_output_revisions (id, organization_id, output_id, revision, content, created_by_kind, created_by_id, created_at, access_envelope)
+		VALUES ('out-rev-1', 'org-1', 'out-1', 1, '{"kind":"document","blocks":[]}', 'user', 'u-1', '${createdAt}', '{"version":1,"sources":[]}');
+	`);
+	onTestFinished(() => sqlite.close());
 	objectClients.set(
 		db,
 		createTenantStoreDb(createDurableSqliteFixture(sqlite)),
 	);
-	return { sqlite, db };
+	return { sqlite, db, engine };
 }
 
 const createdAt = "2026-08-17T10:05:00.000Z";
@@ -131,32 +110,31 @@ const baseSource = {
 	operations: ["read"],
 };
 
-function setBaseLineage(sqlite: DatabaseSync) {
-	sqlite
-		.prepare(
-			"UPDATE workspace_output_index SET access_envelope = ? WHERE revision_id = 'out-rev-1'",
-		)
-		.run(JSON.stringify({ version: 1, sources: [baseSource] }));
+async function setBaseLineage(engine: PostgresTestEngine) {
+	await engine.query(
+		"UPDATE workspace_output_index SET access_envelope = $1 WHERE revision_id = 'out-rev-1'",
+		[JSON.stringify({ version: 1, sources: [baseSource] })],
+	);
 }
 
-function recordRunReceipt(
-	sqlite: DatabaseSync,
+async function recordRunReceipt(
+	engine: PostgresTestEngine,
 	id: string,
 	organizationId: string,
 	envelope: string,
 ) {
-	sqlite
-		.prepare(`INSERT INTO os_gadget_executions (
+	await engine.query(
+		`INSERT INTO os_gadget_executions (
 			id, organization_id, run_id, resource_access_envelope, workspace_id, gadget_id,
 			status, granted_capabilities, policy_decision, created_by_kind, created_by_id, created_at
-		) VALUES (?, ?, ?, ?, 'ws-1', 'gadget-1', 'completed', '[]', '{"allowed":true}', 'user', 'u-1', ?)`)
-		.run(id, organizationId, runId, envelope, createdAt);
+		) VALUES ($1, $2, $3, $4, 'ws-1', 'gadget-1', 'completed', '[]', '{"allowed":true}', 'user', 'u-1', $5)`,
+		[id, organizationId, runId, envelope, createdAt],
+	);
 }
 
-async function seedProposal(
-	db: ReturnType<typeof fixture>["db"],
-	overrides: Record<string, unknown> = {},
-) {
+type Db = Awaited<ReturnType<typeof fixture>>["db"];
+
+async function seedProposal(db: Db, overrides: Record<string, unknown> = {}) {
 	return createOsCollaborationProposal(db, {
 		id: proposalScope.proposalId,
 		organizationId: proposalScope.organizationId,
@@ -179,10 +157,7 @@ async function seedProposal(
 	});
 }
 
-function seedAppProposal(
-	db: ReturnType<typeof fixture>["db"],
-	overrides: Record<string, unknown> = {},
-) {
+function seedAppProposal(db: Db, overrides: Record<string, unknown> = {}) {
 	return seedProposal(db, {
 		documentType: "gadget",
 		documentId: "gadget-1",
@@ -216,10 +191,7 @@ function mergeParams(overrides: Partial<MergeParams> = {}): MergeParams {
 	};
 }
 
-async function acceptAndMerge(
-	db: ReturnType<typeof fixture>["db"],
-	overrides: Partial<MergeParams> = {},
-) {
+async function acceptAndMerge(db: Db, overrides: Partial<MergeParams> = {}) {
 	const params = mergeParams(overrides);
 	await decideOsCollaborationProposal(db, {
 		...acceptance,
@@ -232,8 +204,8 @@ async function acceptAndMerge(
 
 describe("OS collaboration proposals", () => {
 	it("counts only pending app drafts in scope outside this chat, including an editor with the same source ID", async () => {
-		const { db, sqlite } = fixture();
-		sqlite.exec(`INSERT INTO os_workspaces (id, organization_id, name, created_by_kind, created_by_id, created_at, updated_at)
+		const { db, engine } = await fixture();
+		await engine.exec(`INSERT INTO os_workspaces (id, organization_id, name, created_by_kind, created_by_id, created_at, updated_at)
 			VALUES ('ws-2', 'org-1', 'Other room', 'user', 'u-1', '${createdAt}', '${createdAt}')`);
 		for (const [id, overrides] of [
 			["own", { sourceKind: "chat", sourceId: "chat-1" }],
@@ -275,9 +247,9 @@ describe("OS collaboration proposals", () => {
 	])(
 		"refuses an absent or mismatched indexed base without falling back: %s",
 		async (change) => {
-			const { db, sqlite } = fixture();
+			const { db, sqlite, engine } = await fixture();
 			await seedProposal(db, { status: "accepted" });
-			sqlite.exec(change);
+			await engine.exec(change);
 			expect(await mergeOsCollaborationProposal(db, mergeParams())).toEqual({
 				ok: false,
 				reason: "revision_conflict",
@@ -294,7 +266,7 @@ describe("OS collaboration proposals", () => {
 	);
 
 	it("streams sequence-CAS previews, freezes them on acceptance, and scopes reads", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await seedProposal(db);
 		const preview = {
 			...proposalScope,
@@ -340,7 +312,7 @@ describe("OS collaboration proposals", () => {
 	});
 
 	it("records a merge receipt for the committed output body", async () => {
-		const { db, sqlite } = fixture();
+		const { db, sqlite } = await fixture();
 		const proposal = await seedProposal(db);
 		const outputBody = {
 			content: proposal.content,
@@ -387,10 +359,10 @@ describe("OS collaboration proposals", () => {
 	])(
 		"makes $label lineage unshareable without a producer envelope",
 		async (source) => {
-			const { sqlite, db } = fixture();
-			setBaseLineage(sqlite);
-			recordRunReceipt(
-				sqlite,
+			const { db, engine } = await fixture();
+			await setBaseLineage(engine);
+			await recordRunReceipt(
+				engine,
 				"exec-legacy",
 				"org-1",
 				'{"version":1,"sources":[]}',
@@ -405,16 +377,21 @@ describe("OS collaboration proposals", () => {
 	);
 
 	it("merges base and producing-run access lineage without using foreign receipts", async () => {
-		const { sqlite, db } = fixture();
+		const { sqlite, db, engine } = await fixture();
 		const producerSource = {
 			...baseSource,
 			workspaceResourceId: "33333333-3333-4333-8333-333333333333",
 			providerResourceId: "doc-2",
 		};
-		setBaseLineage(sqlite);
-		recordRunReceipt(sqlite, "foreign", "org-2", "malformed-foreign-envelope");
-		recordRunReceipt(
-			sqlite,
+		await setBaseLineage(engine);
+		await recordRunReceipt(
+			engine,
+			"foreign",
+			"org-2",
+			"malformed-foreign-envelope",
+		);
+		await recordRunReceipt(
+			engine,
 			"exec-1",
 			"org-1",
 			JSON.stringify({ version: 1, sources: [producerSource] }),
@@ -442,10 +419,10 @@ describe("OS collaboration proposals", () => {
 	});
 
 	it("fails closed for duplicate same-org run receipts", async () => {
-		const { sqlite, db } = fixture();
+		const { db, engine } = await fixture();
 		const envelope = '{"version":1,"sources":[]}';
-		recordRunReceipt(sqlite, "duplicate-1", "org-1", envelope);
-		recordRunReceipt(sqlite, "duplicate-2", "org-1", envelope);
+		await recordRunReceipt(engine, "duplicate-1", "org-1", envelope);
+		await recordRunReceipt(engine, "duplicate-2", "org-1", envelope);
 		await seedProposal(db, { sourceKind: "run", sourceId: runId });
 		expect(await acceptAndMerge(db)).toMatchObject({
 			ok: true,
@@ -454,7 +431,7 @@ describe("OS collaboration proposals", () => {
 	});
 
 	it("publishes a bare gadget manifest without creating a code row", async () => {
-		const { db, sqlite } = fixture();
+		const { db, engine } = await fixture();
 		await seedAppProposal(db, {
 			content: '{"entry":"proposal.tsx","capabilities":[]}',
 		});
@@ -465,20 +442,22 @@ describe("OS collaboration proposals", () => {
 			proposal: { status: "merged", resultRevisionId: "gadget-rev-2" },
 		});
 		expect(
-			sqlite
-				.prepare(`SELECT r.id, r.manifest, c.revision_id AS code_revision_id
+			(
+				await engine.query(`SELECT r.id, r.manifest, c.revision_id AS code_revision_id
 					FROM os_gadgets g JOIN os_gadget_revisions r ON r.id = g.current_revision_id
 					LEFT JOIN os_gadget_code c ON c.revision_id = r.id WHERE g.id = 'gadget-1'`)
-				.get(),
-		).toEqual({
-			id: "gadget-rev-2",
-			manifest: '{"entry":"proposal.tsx","capabilities":[]}',
-			code_revision_id: null,
-		});
+			).rows,
+		).toEqual([
+			{
+				id: "gadget-rev-2",
+				manifest: '{"entry":"proposal.tsx","capabilities":[]}',
+				code_revision_id: null,
+			},
+		]);
 	});
 
 	it("merges a runtime app draft into a revision and a separate code row", async () => {
-		const { db, sqlite } = fixture();
+		const { db, engine } = await fixture();
 		const manifest = {
 			entry: "tedix:runtime/v1",
 			capabilities: [],
@@ -497,35 +476,41 @@ describe("OS collaboration proposals", () => {
 			revision: { id: "gadget-rev-2", revision: 2 },
 		});
 		expect(
-			sqlite
-				.prepare("SELECT manifest FROM os_gadget_revisions WHERE id = ?")
-				.get("gadget-rev-2"),
-		).toEqual({ manifest: JSON.stringify(manifest) });
+			(
+				await engine.query(
+					"SELECT manifest FROM os_gadget_revisions WHERE id = $1",
+					["gadget-rev-2"],
+				)
+			).rows,
+		).toEqual([{ manifest: JSON.stringify(manifest) }]);
 		expect(
-			sqlite
-				.prepare(
+			(
+				await engine.query(
 					"SELECT has_runtime_triggers FROM os_gadgets WHERE id = 'gadget-1'",
 				)
-				.get(),
-		).toEqual({ has_runtime_triggers: 1 });
+			).rows,
+		).toEqual([{ has_runtime_triggers: true }]);
 		expect(
-			sqlite
-				.prepare(
-					"SELECT c.gadget_id, c.files AS inline_files, b.files, c.code_length FROM os_gadget_code c JOIN os_gadget_code_blobs b ON b.organization_id = c.organization_id AND b.sha256 = c.files_sha256 WHERE c.revision_id = ?",
+			(
+				await engine.query(
+					"SELECT c.gadget_id, c.files AS inline_files, b.files, c.code_length::int AS code_length FROM os_gadget_code c JOIN os_gadget_code_blobs b ON b.organization_id = c.organization_id AND b.sha256 = c.files_sha256 WHERE c.revision_id = $1",
+					["gadget-rev-2"],
 				)
-				.get("gadget-rev-2"),
-		).toEqual({
-			gadget_id: "gadget-1",
-			inline_files: "",
-			files: JSON.stringify(files),
-			code_length: 27,
-		});
+			).rows,
+		).toEqual([
+			{
+				gadget_id: "gadget-1",
+				inline_files: "",
+				files: JSON.stringify(files),
+				code_length: 27,
+			},
+		]);
 	});
 
 	it("blocks client-set blueprint pins and preserves a newer pin on merge", async () => {
-		const { db, sqlite } = fixture();
+		const { db, engine } = await fixture();
 		const [older, pinned] = [crypto.randomUUID(), crypto.randomUUID()];
-		sqlite.exec(`
+		await engine.exec(`
 			INSERT INTO os_blueprints (id, organization_id, name, created_by_kind, created_by_id, created_at, updated_at)
 			VALUES ('bp-1', 'org-1', 'Blueprint', 'user', 'u-1', '${createdAt}', '${createdAt}');
 			INSERT INTO os_blueprint_revisions (id, organization_id, blueprint_id, revision, definition, created_by_kind, created_by_id, created_at, published_at) VALUES
@@ -553,22 +538,20 @@ describe("OS collaboration proposals", () => {
 		});
 		expect(JSON.parse(edited!.content)).toEqual({ manifest, files });
 		// A draft prepared from an older release applies but keeps the newer pin.
-		sqlite
-			.prepare("UPDATE os_collaboration_proposals SET content = ?")
-			.run(
-				JSON.stringify({ manifest, files, sourceBlueprintRevisionId: older }),
-			);
+		await engine.query("UPDATE os_collaboration_proposals SET content = $1", [
+			JSON.stringify({ manifest, files, sourceBlueprintRevisionId: older }),
+		]);
 		await acceptAndMerge(db, {
 			expectedSequence: 1,
 			revisionId: "gadget-rev-2",
 		});
 		expect(
-			sqlite
-				.prepare(
+			(
+				await engine.query(
 					"SELECT current_revision_id, source_blueprint_revision_id AS pin FROM os_gadgets",
 				)
-				.get(),
-		).toEqual({ current_revision_id: "gadget-rev-2", pin: pinned });
+			).rows,
+		).toEqual([{ current_revision_id: "gadget-rev-2", pin: pinned }]);
 	});
 });
 
@@ -583,48 +566,46 @@ const appFiles = {
 	"old.txt": "old",
 };
 
+/** Starts every statement before returning, so the session runs them in call order. */
 function recordAppRevision(
-	sqlite: DatabaseSync,
+	engine: PostgresTestEngine,
 	revision: number,
 	files: Record<string, string>,
 	manifest = appManifest,
 ) {
 	const id = `gadget-rev-${revision}`;
-	if (revision === 1) {
-		sqlite
-			.prepare("UPDATE os_gadget_revisions SET manifest = ? WHERE id = ?")
-			.run(JSON.stringify(manifest), id);
-	} else {
-		sqlite
-			.prepare(
-				"INSERT INTO os_gadget_revisions VALUES (?, 'org-1', 'gadget-1', ?, ?, NULL, 'user', 'u-1', '2026-11-16')",
-			)
-			.run(id, revision, JSON.stringify(manifest));
-	}
 	const text = JSON.stringify(files);
-	sqlite
-		.prepare(
-			"INSERT INTO os_gadget_code_blobs VALUES ('org-1', ?, ?, ?, '2026-11-16')",
-		)
-		.run(id, text, text.length);
-	sqlite
-		.prepare(
-			"INSERT INTO os_gadget_code VALUES (?, 'org-1', 'gadget-1', '', ?, '2026-11-16', ?)",
-		)
-		.run(id, text.length, id);
-	sqlite
-		.prepare(
-			"UPDATE os_gadgets SET current_revision_id = ? WHERE id = 'gadget-1'",
-		)
-		.run(id);
+	return Promise.all([
+		revision === 1
+			? engine.query(
+					"UPDATE os_gadget_revisions SET manifest = $1 WHERE id = $2",
+					[JSON.stringify(manifest), id],
+				)
+			: engine.query(
+					"INSERT INTO os_gadget_revisions (id, organization_id, gadget_id, revision, manifest, source_artifact_ref, created_by_kind, created_by_id, created_at) VALUES ($1, 'org-1', 'gadget-1', $2, $3, NULL, 'user', 'u-1', '2026-11-16')",
+					[id, revision, JSON.stringify(manifest)],
+				),
+		engine.query(
+			"INSERT INTO os_gadget_code_blobs (organization_id, sha256, files, code_length, created_at) VALUES ('org-1', $1, $2, $3, '2026-11-16')",
+			[id, text, text.length],
+		),
+		engine.query(
+			"INSERT INTO os_gadget_code (revision_id, organization_id, gadget_id, files, code_length, created_at, files_sha256) VALUES ($1, 'org-1', 'gadget-1', '', $2, '2026-11-16', $1)",
+			[id, text.length],
+		),
+		engine.query(
+			"UPDATE os_gadgets SET current_revision_id = $1 WHERE id = 'gadget-1'",
+			[id],
+		),
+	]);
 }
 
 describe("app proposal stale base", () => {
 	it.each(["changed", "added", "deleted", "reverted"])(
 		"refuses overlapping %s files without accepting or writing a revision",
 		async (change) => {
-			const { db, sqlite } = fixture();
-			recordAppRevision(sqlite, 1, appFiles);
+			const { db, engine } = await fixture();
+			await recordAppRevision(engine, 1, appFiles);
 			const files: Record<string, string> = { ...appFiles };
 			const newer: Record<string, string> = { ...appFiles };
 			if (change === "changed" || change === "reverted") {
@@ -639,8 +620,8 @@ describe("app proposal stale base", () => {
 				delete files["old.txt"];
 				newer["old.txt"] = "mainline";
 			}
-			recordAppRevision(sqlite, 2, newer);
-			if (change === "reverted") recordAppRevision(sqlite, 3, appFiles);
+			await recordAppRevision(engine, 2, newer);
+			if (change === "reverted") await recordAppRevision(engine, 3, appFiles);
 			const content = JSON.stringify({ manifest: appManifest, files });
 			await seedAppProposal(db, { content });
 			expect(await decideOsCollaborationProposal(db, acceptance)).toEqual({
@@ -655,20 +636,24 @@ describe("app proposal stale base", () => {
 				},
 			);
 			expect(
-				sqlite.prepare("SELECT count(*) AS n FROM os_gadget_revisions").get(),
-			).toEqual({ n: change === "reverted" ? 3 : 2 });
+				(
+					await engine.query(
+						"SELECT count(*)::int AS n FROM os_gadget_revisions",
+					)
+				).rows,
+			).toEqual([{ n: change === "reverted" ? 3 : 2 }]);
 		},
 	);
 
 	it("rebases disjoint edits, additions and deletions and preserves newer manifest and code on merge", async () => {
-		const { db, sqlite } = fixture();
-		recordAppRevision(sqlite, 1, appFiles);
+		const { db, engine } = await fixture();
+		await recordAppRevision(engine, 1, appFiles);
 		const newerManifest = {
 			...appManifest,
 			config: { version: 1, settings: { title: "Mainline" } },
 		};
-		recordAppRevision(
-			sqlite,
+		await recordAppRevision(
+			engine,
 			2,
 			{ ...appFiles, "server.js": "server-v2", "main.txt": "main" },
 			newerManifest,
@@ -690,19 +675,21 @@ describe("app proposal stale base", () => {
 		expect(
 			await acceptAndMerge(db, { revisionId: "gadget-rev-3" }),
 		).toMatchObject({ ok: true });
-		const published = sqlite
-			.prepare(`SELECT r.revision, r.manifest, b.files
+		const [published] = (
+			await engine.query<{ revision: number; manifest: string; files: string }>(
+				`SELECT r.revision::int AS revision, r.manifest, b.files
 				FROM os_gadget_revisions r JOIN os_gadget_code c ON c.revision_id = r.id
 				JOIN os_gadget_code_blobs b ON b.organization_id = c.organization_id AND b.sha256 = c.files_sha256
-				WHERE r.id = 'gadget-rev-3'`)
-			.get();
+				WHERE r.id = 'gadget-rev-3'`,
+			)
+		).rows;
 		expect(published?.revision).toBe(3);
 		expect(JSON.parse(String(published?.manifest))).toEqual(newerManifest);
 		expect(JSON.parse(String(published?.files))).toEqual(expectedFiles);
 	});
 
 	it("moves an approved change into one chat only at its sequence and never from that chat", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await seedAppProposal(db);
 		await decideOsCollaborationProposal(db, acceptance);
 		const takeOver = (expectedSequence: number) =>
@@ -728,8 +715,8 @@ describe("app proposal stale base", () => {
 	});
 
 	it("rebases an approved draft again when the app moved before it was published", async () => {
-		const { db, sqlite } = fixture();
-		recordAppRevision(sqlite, 1, appFiles);
+		const { db, engine } = await fixture();
+		await recordAppRevision(engine, 1, appFiles);
 		const files = { ...appFiles, "client.js": "draft" };
 		await seedAppProposal(db, {
 			content: JSON.stringify({ manifest: appManifest, files }),
@@ -738,16 +725,21 @@ describe("app proposal stale base", () => {
 		const merge = (revisionId: string) =>
 			mergeOsCollaborationProposal(db, mergeParams({ revisionId }));
 		expect(await accept()).toMatchObject({ status: "accepted" });
-		recordAppRevision(sqlite, 2, { ...appFiles, "server.js": "server-v2" });
+		await recordAppRevision(engine, 2, {
+			...appFiles,
+			"server.js": "server-v2",
+		});
 		expect(await merge("gadget-rev-x")).toEqual({
 			ok: false,
 			reason: "revision_conflict",
 		});
 		expect(
-			sqlite
-				.prepare("SELECT id FROM os_gadget_revisions WHERE id = 'gadget-rev-x'")
-				.get(),
-		).toBeUndefined();
+			(
+				await engine.query(
+					"SELECT id FROM os_gadget_revisions WHERE id = 'gadget-rev-x'",
+				)
+			).rows,
+		).toEqual([]);
 
 		expect(await accept()).toMatchObject({
 			status: "accepted",
@@ -757,7 +749,10 @@ describe("app proposal stale base", () => {
 		expect(merged).toMatchObject({ ok: true, revision: { revision: 3 } });
 
 		// An approved draft that overlaps the newer version stays as it was.
-		recordAppRevision(sqlite, 4, { ...appFiles, "client.js": "mainline" });
+		await recordAppRevision(engine, 4, {
+			...appFiles,
+			"client.js": "mainline",
+		});
 		await seedAppProposal(db, {
 			id: "proposal-2",
 			baseRevisionId: "gadget-rev-3",
@@ -780,9 +775,12 @@ describe("app proposal stale base", () => {
 	});
 
 	it("fences a mainline advance between reading and accepting a disjoint rebase", async () => {
-		const { db, sqlite } = fixture();
-		recordAppRevision(sqlite, 1, appFiles);
-		recordAppRevision(sqlite, 2, { ...appFiles, "server.js": "server-v2" });
+		const { db, engine } = await fixture();
+		await recordAppRevision(engine, 1, appFiles);
+		await recordAppRevision(engine, 2, {
+			...appFiles,
+			"server.js": "server-v2",
+		});
 		await seedAppProposal(db, {
 			content: JSON.stringify({
 				manifest: appManifest,
@@ -790,8 +788,9 @@ describe("app proposal stale base", () => {
 			}),
 		});
 		const update = db.update.bind(db);
+		let raced: Promise<unknown> | undefined;
 		const race = vi.spyOn(db, "update").mockImplementationOnce((...args) => {
-			recordAppRevision(sqlite, 3, {
+			raced = recordAppRevision(engine, 3, {
 				...appFiles,
 				"server.js": "server-v2",
 				"client.js": "racing",
@@ -802,6 +801,7 @@ describe("app proposal stale base", () => {
 			reason: "stale_base",
 		});
 		race.mockRestore();
+		await raced;
 		expect(await getOsCollaborationProposal(db, proposalScope)).toMatchObject({
 			status: "open",
 			baseRevisionId: "gadget-rev-1",

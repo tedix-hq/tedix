@@ -9,16 +9,9 @@ import {
 	osWorkspaceResources,
 	osWorkspaces,
 } from "../../schema/os-workspaces";
-import {
-	projects as pgProjects,
-	osWorkspaceProjects as pgWorkspaceProjects,
-	osWorkspaceResources as pgResources,
-	osWorkspaces as pgWorkspaces,
-} from "../../schema-pg/core";
 import { createD1Facade } from "../../test/d1-facade";
-import { createPGliteFacade } from "../../test/pglite-facade";
-import { pgTableDdl } from "../../test/pg-schema-ddl";
 import { schemaDdl } from "../../test/schema-ddl";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { batchNonEmpty } from "../../utils/batch";
 import {
 	buildBlueprintProvisioningStatements,
@@ -32,25 +25,20 @@ afterEach(async () => {
 	for (const close of closers.splice(0)) await close();
 });
 async function fixture(store: "d1" | "postgres"): Promise<DbQueryClient> {
-	const parents =
-		"CREATE TABLE organizations(id TEXT PRIMARY KEY); CREATE TABLE tedis(id TEXT PRIMARY KEY); CREATE TABLE tedi_objectives(id TEXT PRIMARY KEY); INSERT INTO organizations VALUES ('org'),('other')";
 	let db: DbQueryClient;
 	if (store === "postgres") {
-		const fixture = await createPGliteFacade();
+		const fixture = await createMigratedPostgres();
 		closers.push(fixture.close);
 		db = fixture.db;
-		await fixture.engine.exec(parents);
-		for (const table of [
-			pgProjects,
-			pgWorkspaces,
-			pgWorkspaceProjects,
-			pgResources,
-		])
-			for (const ddl of pgTableDdl(table)) await fixture.engine.exec(ddl);
+		await fixture.engine.exec(
+			"INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org'),('other','Other','other')",
+		);
 	} else {
 		const sqlite = new DatabaseSync(":memory:");
 		closers.push(() => sqlite.close());
-		sqlite.exec(`PRAGMA foreign_keys=ON; ${parents}`);
+		sqlite.exec(
+			"PRAGMA foreign_keys=ON; CREATE TABLE organizations(id TEXT PRIMARY KEY); CREATE TABLE tedis(id TEXT PRIMARY KEY); CREATE TABLE tedi_objectives(id TEXT PRIMARY KEY); INSERT INTO organizations VALUES ('org'),('other')",
+		);
 		sqlite.exec(
 			schemaDdl(
 				projects,

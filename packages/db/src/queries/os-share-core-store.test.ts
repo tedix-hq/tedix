@@ -1,5 +1,3 @@
-import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { coreTable } from "../core-store/client";
 import { createDbQueryClient, type DbQueryClient } from "../query-client";
@@ -10,8 +8,8 @@ import {
 	osShareSkillReadGrants,
 } from "../schema/os-shares";
 import { createD1Facade } from "../test/d1-facade";
-import { createPGliteFacade } from "../test/pglite-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	createOsApprovalRule,
 	findEnabledOsApprovalRuleByScope,
@@ -75,15 +73,9 @@ for (const store of ["d1", "postgres"] as const) {
 					createD1Facade(sqlite, { maxBoundParams: 100 }),
 				);
 			} else {
-				const fixture = await createPGliteFacade();
+				const fixture = await createMigratedPostgres();
 				db = fixture.db;
 				close = fixture.close;
-				for (const migration of readMigrationFiles({
-					migrationsFolder: fileURLToPath(
-						new URL("../../drizzle-pg", import.meta.url),
-					),
-				}))
-					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
 				await fixture.engine.exec(seedOrganizations);
 			}
 			await db.insert(coreTable(db, osWorkspaces)).values({

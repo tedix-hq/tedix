@@ -4,16 +4,8 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { coreTable } from "../../core-store/client";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade, type D1FacadeOptions } from "../../test/d1-facade";
-import { createPGliteFacade } from "../../test/pglite-facade";
-import { pgTableDdl } from "../../test/pg-schema-ddl";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { osGadgetCode, osGadgetCodeBlobs } from "../../schema/os-gadgets";
-import {
-	osWorkspaces as pgOsWorkspaces,
-	osGadgets as pgOsGadgets,
-	osGadgetRevisions as pgOsGadgetRevisions,
-	osGadgetCode as pgOsGadgetCode,
-	osGadgetCodeBlobs as pgOsGadgetCodeBlobs,
-} from "../../schema-pg/core";
 import { createOsGadget, getOsGadget } from "./gadgets";
 import {
 	createOsGadgetRevision,
@@ -34,22 +26,12 @@ async function fixture(
 	options: D1FacadeOptions = {},
 ) {
 	if (store === "postgres") {
-		const fixture = await createPGliteFacade();
+		const fixture = await createMigratedPostgres();
 		closers.push(fixture.close);
-		await fixture.engine.exec(
-			"CREATE TABLE organizations(id TEXT PRIMARY KEY); INSERT INTO organizations VALUES ('org-1'),('org-2')",
-		);
-		for (const table of [
-			pgOsWorkspaces,
-			pgOsGadgets,
-			pgOsGadgetRevisions,
-			pgOsGadgetCodeBlobs,
-			pgOsGadgetCode,
-		])
-			for (const ddl of pgTableDdl(table)) await fixture.engine.exec(ddl);
-		await fixture.engine.exec(
-			"INSERT INTO os_workspaces(id,organization_id,name,created_by_kind,created_by_id) VALUES ('ws-1','org-1','Operations','user','u-1')",
-		);
+		await fixture.engine.exec(`
+			INSERT INTO organizations(id, name, slug) VALUES ('org-1', 'Org 1', 'org-1'), ('org-2', 'Org 2', 'org-2');
+			INSERT INTO os_workspaces(id, organization_id, name, created_by_kind, created_by_id) VALUES ('ws-1', 'org-1', 'Operations', 'user', 'u-1');
+		`);
 		return { db: fixture.db };
 	}
 	const sqlite = new DatabaseSync(":memory:");

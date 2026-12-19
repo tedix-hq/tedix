@@ -1,11 +1,12 @@
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { osGadgets, osGadgetRevisions } from "../../schema/os-gadgets";
 import { osWorkspaces } from "../../schema/os-workspaces";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { createOsGadgetRevision } from "./gadget-revisions";
 import { listTriggeredRuntimeApps } from "./app-triggers";
 
@@ -54,9 +55,25 @@ function seed(
 		.run(`${id}-r1`, organization, id, manifest);
 }
 
+async function postgresFixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`INSERT INTO organizations(id, name, slug) VALUES ('org', 'Org', 'org');
+		INSERT INTO os_workspaces (id, organization_id, name, created_by_kind, created_by_id, created_at, updated_at)
+		VALUES ('ws', 'org', 'Apps', 'user', 'ada', '2026-11-23', '2026-11-23');
+		INSERT INTO os_gadgets
+		(id, organization_id, workspace_id, name, current_revision_id, has_runtime_triggers, created_by_kind, created_by_id, created_at, updated_at)
+		VALUES ('app', 'org', 'ws', 'app', 'app-r1', false, 'user', 'ada', '2026-11-23', '2026-11-23');
+		INSERT INTO os_gadget_revisions
+		(id, organization_id, gadget_id, revision, manifest, created_by_kind, created_by_id, created_at)
+		VALUES ('app-r1', 'org', 'app', 1, '{}', 'user', 'ada', '2026-11-23');`);
+	return { db, engine };
+}
+
 const TRIGGERED = '{"entry":"tedix:runtime/v1","config":{"triggers":[]}}';
 
 describe("runtime trigger candidates", () => {
+	// SQLite query plans: the D1 fallback's index choice, not a Postgres behavior.
 	it.each([false, true])(
 		"seeks trigger apps without scanning unrelated apps or revisions (analysed=%s)",
 		async (analysed) => {
@@ -99,53 +116,50 @@ describe("runtime trigger candidates", () => {
 	);
 
 	it("moves trigger membership with the current revision and leaves it intact on a stale save", async () => {
-		const { sqlite, db } = fixture();
-		try {
-			seed(sqlite, "app", "{}", false);
-			const revision = {
-				organizationId: "org",
-				gadgetId: "app",
-				createdByKind: "user" as const,
-				createdById: "ada",
-			};
-			expect(
-				await createOsGadgetRevision(db, {
-					...revision,
-					id: "r2",
-					expectedRevision: 1,
-					manifest: TRIGGERED,
-				}),
-			).toMatchObject({ ok: true });
-			expect(await listTriggeredRuntimeApps(db, { limit: 500 })).toHaveLength(
-				1,
-			);
-			expect(
-				await createOsGadgetRevision(db, {
-					...revision,
-					id: "stale",
-					expectedRevision: 1,
-					manifest: "{}",
-				}),
-			).toMatchObject({ ok: false });
-			expect(await listTriggeredRuntimeApps(db, { limit: 500 })).toHaveLength(
-				1,
-			);
-			expect(
-				await createOsGadgetRevision(db, {
-					...revision,
-					id: "r3",
-					expectedRevision: 2,
-					manifest: "{}",
-				}),
-			).toMatchObject({ ok: true });
-			expect(await listTriggeredRuntimeApps(db, { limit: 500 })).toHaveLength(
-				0,
-			);
-		} finally {
-			sqlite.close();
-		}
+		const { db, engine } = await postgresFixture();
+		const revision = {
+			organizationId: "org",
+			gadgetId: "app",
+			createdByKind: "user" as const,
+			createdById: "ada",
+		};
+		expect(
+			await createOsGadgetRevision(db, {
+				...revision,
+				id: "r2",
+				expectedRevision: 1,
+				manifest: TRIGGERED,
+			}),
+		).toMatchObject({ ok: true });
+		expect(await listTriggeredRuntimeApps(db, { limit: 500 })).toHaveLength(1);
+		expect(
+			await createOsGadgetRevision(db, {
+				...revision,
+				id: "stale",
+				expectedRevision: 1,
+				manifest: "{}",
+			}),
+		).toMatchObject({ ok: false });
+		expect(await listTriggeredRuntimeApps(db, { limit: 500 })).toHaveLength(1);
+		expect(
+			await createOsGadgetRevision(db, {
+				...revision,
+				id: "r3",
+				expectedRevision: 2,
+				manifest: "{}",
+			}),
+		).toMatchObject({ ok: true });
+		expect(await listTriggeredRuntimeApps(db, { limit: 500 })).toHaveLength(0);
+		expect(
+			(
+				await engine.query(
+					"SELECT current_revision_id, has_runtime_triggers FROM os_gadgets WHERE id = 'app'",
+				)
+			).rows,
+		).toEqual([{ current_revision_id: "r3", has_runtime_triggers: false }]);
 	});
 
+	// Replays the D1 backfill migration; Postgres core was created with the column.
 	it("backfills only current runtime trigger arrays in the same organization and app", () => {
 		const { sqlite } = fixture();
 		try {

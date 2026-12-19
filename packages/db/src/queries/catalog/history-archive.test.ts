@@ -1,17 +1,19 @@
 import { DatabaseSync } from "node:sqlite";
 import { lt } from "drizzle-orm";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { configureLogStore, createDbClient } from "../../client";
+import { coreTable, postgresClientView } from "../../core-store/client";
 import {
-	appCatalogHealthHistory,
-	appCatalogSyncLogs,
+	appCatalogHealthHistory as schemaHealthHistory,
+	appCatalogSyncLogs as schemaSyncLogs,
 } from "../../schema/catalog-sync";
 import {
 	archivedCatalogHealthHistory,
 	archivedCatalogSyncLogs,
 } from "../../schema/logs-db";
 import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl, tableDdl } from "../../test/schema-ddl";
+import { tableDdl } from "../../test/schema-ddl";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	CatalogHistoryCopyError,
 	copyCatalogHealthHistory,
@@ -32,15 +34,28 @@ function store(tables: Parameters<typeof tableDdl>[0][]) {
 	return { binding, db: createDbClient(binding) };
 }
 
-function stores() {
-	const core = store([appCatalogSyncLogs, appCatalogHealthHistory]);
+// Core history is on Postgres; the logs partitions stay D1 databases.
+async function stores() {
+	const { db: core, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(
+		"INSERT INTO catalog.app_catalog (id, name, connector_type, last_synced_at) VALUES ('app', 'App', 'MCP', '2026-01-01')",
+	);
 	const writer = store([archivedCatalogSyncLogs, archivedCatalogHealthHistory]);
 	const old = store([archivedCatalogSyncLogs, archivedCatalogHealthHistory]);
-	configureLogStore(core.db, {
-		LOGS_DB: writer.binding,
-		LOGS_DB_1: old.binding,
-	});
-	return { core: core.db, writer: writer.db, old: old.db };
+	configureLogStore(
+		core,
+		{ LOGS_DB: writer.binding, LOGS_DB_1: old.binding },
+		[],
+		postgresClientView(core),
+	);
+	return {
+		core,
+		writer: writer.db,
+		old: old.db,
+		appCatalogSyncLogs: coreTable(core, schemaSyncLogs),
+		appCatalogHealthHistory: coreTable(core, schemaHealthHistory),
+	};
 }
 
 const log = (id: string, startedAt: string, extra = {}) => ({
@@ -55,7 +70,7 @@ const log = (id: string, startedAt: string, extra = {}) => ({
 
 describe("catalog sync-log archive", () => {
 	it("copies only finished rows below the cutoff, pages by cursor and dedupes reads", async () => {
-		const { core, writer } = stores();
+		const { core, writer, appCatalogSyncLogs } = await stores();
 		await core.insert(appCatalogSyncLogs).values([
 			log("a", "2026-01-01T00:00:00.000Z"),
 			log("b", "2026-01-01T00:00:00.000Z"),
@@ -83,7 +98,7 @@ describe("catalog sync-log archive", () => {
 	});
 
 	it("serves archived rows after the source is gone and guards snapshot replay", async () => {
-		const { core, writer } = stores();
+		const { core, writer, appCatalogSyncLogs } = await stores();
 		await core
 			.insert(appCatalogSyncLogs)
 			.values(log("snap", "2026-01-01T00:00:00.000Z"));
@@ -104,7 +119,7 @@ describe("catalog sync-log archive", () => {
 	});
 
 	it("skips ids a historical partition already holds and rejects a differing copy", async () => {
-		const { core, writer, old } = stores();
+		const { core, writer, old, appCatalogSyncLogs } = await stores();
 		await core
 			.insert(appCatalogSyncLogs)
 			.values(log("x", "2026-01-01T00:00:00.000Z"));
@@ -133,7 +148,7 @@ describe("catalog health-history archive", () => {
 	});
 
 	it("counts uptime once across core and partitions", async () => {
-		const { core, writer } = stores();
+		const { core, writer, appCatalogHealthHistory } = await stores();
 		const now = Date.now();
 		const day = (n: number) => new Date(now - n * 86_400_000).toISOString();
 		await core
@@ -163,7 +178,7 @@ describe("catalog health-history archive", () => {
 	});
 
 	it("pages with a cursor", async () => {
-		const { core, writer } = stores();
+		const { core, writer, appCatalogHealthHistory } = await stores();
 		for (let i = 0; i < 101; i += 5)
 			await core
 				.insert(appCatalogHealthHistory)

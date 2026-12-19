@@ -1,10 +1,10 @@
 // @ts-nocheck - package test type dependencies are not part of the db tsconfig.
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../../client";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import type { DbClient } from "../../client";
+import { coreTable } from "../../core-store/client";
 import { apps } from "../../schema/apps";
 import { organizations } from "../../schema/organizations";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { getCatalogAppById, updateCatalogApp } from "./get-app";
 import { syncCatalogAppFromStore } from "./upsert-sync";
 import {
@@ -14,8 +14,14 @@ import {
 	rankVendorSiblings,
 } from "./vendor-siblings";
 
-function migratedDb(options?: Parameters<typeof createD1Facade>[1]): DbClient {
-	return createDbClient(createD1Facade(createMigratedSqlite(), options));
+async function migratedStore() {
+	const store = await createMigratedPostgres();
+	onTestFinished(store.close);
+	return store;
+}
+
+async function migratedDb(): Promise<DbClient> {
+	return (await migratedStore()).db;
 }
 
 const officialListing = {
@@ -85,7 +91,7 @@ describe("plain-slug reassignment", () => {
 	}
 
 	it("leaves the slug alone in a dry run and swaps it on apply", async () => {
-		const db = migratedDb();
+		const db = await migratedDb();
 		const { brokered, runnable } = await seedVendor(db);
 
 		const plan = await planCatalogPlainSlugReassignment(db, request);
@@ -103,7 +109,7 @@ describe("plain-slug reassignment", () => {
 	});
 
 	it("keeps the slug on a tie and never hands it to a template endpoint", async () => {
-		const db = migratedDb();
+		const db = await migratedDb();
 		const endpoint = "https://mcp.pipewise.example/openai";
 		await syncCatalogAppFromStore(db, {
 			...officialListing,
@@ -125,17 +131,17 @@ describe("plain-slug reassignment", () => {
 	});
 
 	it("blocks reassignment when an organization app is built from the holder", async () => {
-		const db = migratedDb();
+		const db = await migratedDb();
 		const { brokered } = await seedVendor(db);
 		const now = new Date().toISOString();
-		await db.insert(organizations).values({
+		await db.insert(coreTable(db, organizations)).values({
 			id: "org-fictional",
 			name: "Fictional Co",
 			slug: "fictional-co",
 			createdAt: now,
 			updatedAt: now,
 		});
-		await db.insert(apps).values({
+		await db.insert(coreTable(db, apps)).values({
 			id: "app-on-holder",
 			organizationId: "org-fictional",
 			name: "Pipewise",
@@ -149,21 +155,22 @@ describe("plain-slug reassignment", () => {
 	});
 
 	it("reports a contested claim instead of duplicating the slug", async () => {
-		let armed = false;
-		const db = migratedDb({
-			onPrepare(query, raw) {
-				if (!armed || !/not exists/i.test(query)) return;
-				armed = false;
-				// A rival takes the plain slug just before the winner claims it.
-				raw.exec(`
-					INSERT INTO app_catalog (id, slug, name, connector_type, last_synced_at, status)
-					VALUES ('rival', 'pipewise', 'Rival', 'MCP', '2026-01-01T00:00:00Z', 'ENABLED')
-				`);
-			},
-		});
+		const { db, engine } = await migratedStore();
+		// A rival takes the plain slug right after the holder is parked, just
+		// before the winner claims it.
+		await engine.exec(`
+			CREATE FUNCTION test_rival_claim() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN
+				INSERT INTO catalog.app_catalog (id, slug, name, connector_type, last_synced_at, status)
+				VALUES ('rival', 'pipewise', 'Rival', 'MCP', '2026-01-01T00:00:00Z', 'ENABLED');
+				RETURN NULL;
+			END$$;
+			CREATE TRIGGER test_rival_claim AFTER UPDATE OF slug ON catalog.app_catalog
+				FOR EACH ROW WHEN (NEW.slug LIKE 'pipewise-reassigning-%')
+				EXECUTE FUNCTION test_rival_claim();
+		`);
 		const { brokered, runnable } = await seedVendor(db);
 		const plan = await planCatalogPlainSlugReassignment(db, request);
-		armed = true;
 		await expect(applyCatalogPlainSlugReassignment(db, plan!)).rejects.toThrow(
 			/another row claimed it/,
 		);
@@ -181,7 +188,7 @@ describe("lookalike names", () => {
 	const lookalikeName = "Pip\u0435wise";
 
 	it("imports a mixed-script name hidden from browsing", async () => {
-		const db = migratedDb();
+		const db = await migratedDb();
 		const lookalike = await syncCatalogAppFromStore(db, {
 			...officialListing,
 			source: "chatgpt",
@@ -200,7 +207,7 @@ describe("lookalike names", () => {
 	});
 
 	it("keeps a clean name when a store sync sends a lookalike spelling", async () => {
-		const db = migratedDb();
+		const db = await migratedDb();
 		const first = await syncCatalogAppFromStore(db, officialListing);
 		await syncCatalogAppFromStore(db, {
 			...officialListing,

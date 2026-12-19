@@ -1,13 +1,11 @@
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { coreTable } from "../../core-store/client";
 import { createDbQueryClient, type DbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
-import { createPGliteFacade } from "../../test/pglite-facade";
 import { schemaDdl } from "../../test/schema-ddl";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	osGadgetState,
 	osGadgetStateMutations,
@@ -33,18 +31,10 @@ async function fixture(store: "d1" | "postgres") {
 	let db: DbQueryClient;
 	let exec: (statement: string) => Promise<void>;
 	if (store === "postgres") {
-		const fixture = await createPGliteFacade();
+		const fixture = await createMigratedPostgres();
 		db = fixture.db;
 		closers.push(fixture.close);
-		exec = async (statement) => {
-			await fixture.engine.exec(statement);
-		};
-		for (const migration of readMigrationFiles({
-			migrationsFolder: fileURLToPath(
-				new URL("../../../drizzle-pg", import.meta.url),
-			),
-		}))
-			for (const ddl of migration.sql) await exec(ddl);
+		exec = fixture.engine.exec;
 		await exec(`INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org');
 			INSERT INTO tedis(id,organization_id,name,slug) VALUES ('tedi','org','Tedi','tedi');
 			INSERT INTO skill_entries(id,organization_id,tedi_id,title,content) VALUES ('skill','org','tedi','Skill','# Skill')`);

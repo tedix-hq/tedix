@@ -1,14 +1,11 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../query-client";
-import { userConfigs } from "../schema/user-configs";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { coreTable } from "../core-store/client";
 import {
 	workspaceActivity,
 	workspaceFeedCursors,
 	workspaceFeedLedger,
 } from "../schema/workspace-feed";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	getWorkspaceReadMarker,
 	listWorkspaceFeedPositions,
@@ -20,22 +17,17 @@ import {
 	WORKSPACE_READ_MARKER_LIMIT,
 } from "./workspace-unread";
 
-function setup() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(
-		schemaDdl(
-			userConfigs,
-			workspaceActivity,
-			workspaceFeedCursors,
-			workspaceFeedLedger,
-		),
+async function setup() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(
+		"INSERT INTO organizations (id, name, slug) VALUES ('org-a', 'A', 'a'), ('org-b', 'B', 'b')",
 	);
-	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite)) };
+	return { engine, db };
 }
 
 async function event(
-	db: ReturnType<typeof setup>["db"],
+	db: Awaited<ReturnType<typeof setup>>["db"],
 	row: {
 		workspaceId?: string;
 		organizationId?: string;
@@ -58,12 +50,12 @@ async function event(
 		actorId: row.actorId,
 		changeRecordId: `record-${row.seq}`,
 	};
-	await db.insert(workspaceFeedLedger).values({
+	await db.insert(coreTable(db, workspaceFeedLedger)).values({
 		...shared,
 		summary: JSON.stringify({ marker: row.seq }),
 		at: "2026-11-12T10:00:00.000Z",
 	});
-	await db.insert(workspaceActivity).values({
+	await db.insert(coreTable(db, workspaceActivity)).values({
 		...shared,
 		title: `Title ${row.seq}`,
 		occurredAt: "2026-11-12T10:00:00.000Z",
@@ -73,7 +65,7 @@ async function event(
 
 describe("workspace read markers", () => {
 	it("keeps one marker per person, workspace and organization", async () => {
-		const { sqlite, db } = setup();
+		const { engine, db } = await setup();
 		const a = { organizationId: "org-a", userId: "person-a" };
 		await saveWorkspaceReadMarker(db, a, "ws-1", {
 			floor: 5,
@@ -111,16 +103,15 @@ describe("workspace read markers", () => {
 		).toBeNull();
 		expect(
 			(
-				sqlite.prepare("SELECT count(*) AS n FROM user_configs").get() as {
-					n: number;
-				}
-			).n,
+				await engine.query<{ n: number }>(
+					"SELECT count(*)::int AS n FROM user_configs",
+				)
+			).rows[0]?.n,
 		).toBe(2);
-		sqlite.close();
 	});
 
 	it("keeps the most recently read workspaces past the marker limit", async () => {
-		const { sqlite, db } = setup();
+		const { engine, db } = await setup();
 		const a = { organizationId: "org-a", userId: "person-a" };
 		const marker = { floor: 1, chat: 1, chats: {}, files: {} };
 		for (let i = 0; i < WORKSPACE_READ_MARKER_LIMIT; i++)
@@ -130,14 +121,13 @@ describe("workspace read markers", () => {
 				`ws-${String(i).padStart(3, "0")}`,
 				marker,
 			);
-		sqlite.exec(
+		await engine.exec(
 			"UPDATE user_configs SET updated_at = '2026-01-01T00:00:00.000Z'",
 		);
 		await saveWorkspaceReadMarker(db, a, "zz-read-today", marker);
 		const markers = await listWorkspaceReadMarkers(db, a);
 		expect(markers.size).toBe(WORKSPACE_READ_MARKER_LIMIT);
 		expect(markers.has("zz-read-today")).toBe(true);
-		sqlite.close();
 	});
 
 	it("reads damaged stored values as nothing read", () => {
@@ -155,7 +145,7 @@ describe("workspace read markers", () => {
 
 describe("workspace unread feed", () => {
 	it("returns other people's file and run rows above the marker, newest first, with run metadata only", async () => {
-		const { sqlite, db } = setup();
+		const { db } = await setup();
 		await event(db, { seq: 1, kind: "output", actorId: "person-b" });
 		await event(db, { seq: 2, kind: "run", actorId: "person-b" });
 		await event(db, { seq: 3, kind: "output", actorId: "person-a" });
@@ -195,12 +185,11 @@ describe("workspace unread feed", () => {
 				readerIds: [],
 			}),
 		).toEqual([]);
-		sqlite.close();
 	});
 
 	it("reads feed positions for the asked workspaces of one organization", async () => {
-		const { sqlite, db } = setup();
-		await db.insert(workspaceFeedCursors).values([
+		const { db } = await setup();
+		await db.insert(coreTable(db, workspaceFeedCursors)).values([
 			{
 				workspaceId: "ws-1",
 				organizationId: "org-a",
@@ -219,6 +208,5 @@ describe("workspace unread feed", () => {
 		expect(
 			await listWorkspaceFeedPositions(db, "org-a", ["ws-1", "ws-2", "ws-3"]),
 		).toEqual(new Map([["ws-1", 7]]));
-		sqlite.close();
 	});
 });

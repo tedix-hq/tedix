@@ -1,10 +1,18 @@
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
+import {
+	beforeEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+} from "vite-plus/test";
+import { coreTable } from "../../core-store/client";
+import { createDbQueryClient, type DbQueryClient } from "../../query-client";
 import { osOutputs } from "../../tenant-store/outputs-schema";
 import { workspaceOutputIndex } from "../../schema/workspace-feed";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { getWorkspaceOutputLocation } from "./read";
 
 const params = { organizationId: "org-1", outputId: "out-1" };
@@ -31,24 +39,28 @@ function indexRow(revision: number, workspaceId: string, isCurrent = 0) {
 }
 
 describe("getWorkspaceOutputLocation", () => {
-	let sqlite: DatabaseSync;
-	let db: ReturnType<typeof createDbQueryClient>;
+	let db: DbQueryClient;
 
-	beforeEach(() => {
-		sqlite = new DatabaseSync(":memory:");
-		sqlite.exec("PRAGMA foreign_keys = OFF");
-		sqlite.exec(schemaDdl(workspaceOutputIndex));
-		db = createDbQueryClient(createD1Facade(sqlite));
+	beforeEach(async () => {
+		const store = await createMigratedPostgres();
+		onTestFinished(store.close);
+		await store.engine.exec(
+			"INSERT INTO organizations(id,name,slug) VALUES ('org-1','Org','org-1'), ('org-2','Other','org-2')",
+		);
+		db = store.db;
 	});
-
-	afterEach(() => sqlite.close());
 
 	it("returns undefined for a missing index entry without a shared table", async () => {
 		expect(await getWorkspaceOutputLocation(db, params)).toBeUndefined();
 	});
 
+	// os_outputs is a workspace tenant-store table absent from Postgres core;
+	// only the D1 shared schema could hold it beside the index.
 	it("ignores a shared-only output", async () => {
-		sqlite.exec(schemaDdl(osOutputs));
+		const sqlite = new DatabaseSync(":memory:");
+		onTestFinished(() => sqlite.close());
+		sqlite.exec(schemaDdl(workspaceOutputIndex, osOutputs));
+		const db = createDbQueryClient(createD1Facade(sqlite));
 		await db.insert(osOutputs).values({
 			id: params.outputId,
 			organizationId: params.organizationId,
@@ -67,7 +79,7 @@ describe("getWorkspaceOutputLocation", () => {
 
 	it("prefers a current index entry over a higher retired revision", async () => {
 		await db
-			.insert(workspaceOutputIndex)
+			.insert(coreTable(db, workspaceOutputIndex))
 			.values([indexRow(1, "current-ws", 1), indexRow(2, "retired-ws")]);
 		expect(await getWorkspaceOutputLocation(db, params)).toEqual({
 			workspaceId: "current-ws",
@@ -76,7 +88,7 @@ describe("getWorkspaceOutputLocation", () => {
 
 	it("locates a retired output using its latest indexed revision", async () => {
 		await db
-			.insert(workspaceOutputIndex)
+			.insert(coreTable(db, workspaceOutputIndex))
 			.values([indexRow(1, "old-ws"), indexRow(2, "latest-ws")]);
 		expect(await getWorkspaceOutputLocation(db, params)).toEqual({
 			workspaceId: "latest-ws",
@@ -85,7 +97,7 @@ describe("getWorkspaceOutputLocation", () => {
 
 	it("does not locate another organization's output", async () => {
 		await db
-			.insert(workspaceOutputIndex)
+			.insert(coreTable(db, workspaceOutputIndex))
 			.values({ ...indexRow(1, "other-ws", 1), organizationId: "org-2" });
 		expect(await getWorkspaceOutputLocation(db, params)).toBeUndefined();
 	});

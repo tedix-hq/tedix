@@ -1,9 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../query-client";
-import { schemaDdl } from "../test/schema-ddl";
-import { createD1Facade } from "../test/d1-facade";
-import { osShareLinks, osShareSessions } from "../schema/os-shares";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { coreTable } from "../core-store/client";
+import { osShareSessions } from "../schema/os-shares";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	createOsShareSession,
 	createOsShareLink,
@@ -14,12 +12,13 @@ import {
 	revokeOsShareLink,
 } from "./os-shares";
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	// Org scope is bound into every predicate; FKs stay off like sibling suites.
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(schemaDdl(osShareLinks, osShareSessions));
-	return { db: createDbQueryClient(createD1Facade(sqlite)) };
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(
+		"INSERT INTO organizations(id,name,slug) VALUES ('org-1','Org 1','org-1'),('org-2','Org 2','org-2')",
+	);
+	return { db };
 }
 
 function link(id: string, overrides: Record<string, string | null> = {}) {
@@ -41,7 +40,7 @@ function link(id: string, overrides: Record<string, string | null> = {}) {
 
 describe("os share links", () => {
 	it("creates and lists per resource newest-first, org-scoped", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await createOsShareLink(db, link("s-1"));
 		await createOsShareLink(
 			db,
@@ -66,7 +65,7 @@ describe("os share links", () => {
 	});
 
 	it("rejects a duplicate token hash", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await createOsShareLink(db, link("s-1"));
 		// Drizzle wraps the driver error; the UNIQUE detail lives on the cause.
 		const failure: unknown = await createOsShareLink(
@@ -81,7 +80,7 @@ describe("os share links", () => {
 	});
 
 	it("revokes idempotently and only inside the organization", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await createOsShareLink(db, link("s-1"));
 		expect(
 			await revokeOsShareLink(db, {
@@ -105,7 +104,7 @@ describe("os share links", () => {
 	});
 
 	it("permanently deletes only inside the owning organization", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await createOsShareLink(
 			db,
 			link("s-1", { revokedAt: "2026-08-15T00:00:00.000Z" }),
@@ -126,7 +125,7 @@ describe("os share links", () => {
 	});
 
 	it("resolves by token hash regardless of state; caller decides", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await createOsShareLink(
 			db,
 			link("s-1", { revokedAt: "2026-08-14T11:00:00.000Z" }),
@@ -139,9 +138,9 @@ describe("os share links", () => {
 	});
 
 	it("keeps policy ceilings monotonic and revokes sessions only on tightening", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await createOsShareLink(db, link("s-1", { role: "build" }));
-		await db.insert(osShareSessions).values({
+		await db.insert(coreTable(db, osShareSessions)).values({
 			id: "session-1",
 			shareLinkId: "s-1",
 			sessionTokenHash: "session-hash-1",
@@ -163,7 +162,7 @@ describe("os share links", () => {
 			revokedSessionCount: 1,
 		});
 
-		await db.insert(osShareSessions).values({
+		await db.insert(coreTable(db, osShareSessions)).values({
 			id: "session-2",
 			shareLinkId: "s-1",
 			sessionTokenHash: "session-hash-2",
@@ -203,7 +202,7 @@ describe("os share links", () => {
 	});
 
 	it("refuses redemption when the authorized role was concurrently tightened", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await createOsShareLink(db, link("s-1", { role: "build" }));
 		await restrictOsShareLink(db, {
 			organizationId: "org-1",
@@ -226,7 +225,7 @@ describe("os share links", () => {
 	});
 
 	it("concurrent restrictions converge on the narrowest ceiling", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await createOsShareLink(db, link("s-1", { role: "build" }));
 		await Promise.all([
 			restrictOsShareLink(db, {

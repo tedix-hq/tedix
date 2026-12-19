@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { skillEntries, skillSchedules } from "../schema/cognitive";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import type { DbQueryClient } from "../query-client";
 import { createDbQueryClient } from "../query-client";
 import { oidcSessions } from "../schema/oidc-sessions";
 import { organizationMembers } from "../schema/organization-members";
@@ -15,6 +16,7 @@ import { osWorkspaceResources, osWorkspaces } from "../schema/os-workspaces";
 import { tedis } from "../schema/tedis";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { searchOrganizationPeople } from "./os-collaborators/people";
 import {
 	grantOsWorkspaceAccess,
@@ -35,7 +37,52 @@ const migration = (name: string) =>
 		"utf8",
 	);
 
-function fixture(visibility: "private" | "org" = "private") {
+const seed = (visibility: "private" | "org") => `
+  INSERT INTO os_workspaces (id, organization_id, name, visibility, owner_user_id, created_by_kind, created_by_id, created_at, updated_at) VALUES ('workspace', 'org', 'Planning', '${visibility}', 'owner', 'user', 'owner', '2026-01-01', '2026-01-01');
+  INSERT INTO organization_members (id, organization_id, descope_user_id, email, name, role, status) VALUES ('member', 'org', 'owner', 'owner@example.test', 'Robin', 'owner', 'active');
+  INSERT INTO tedis (id, organization_id, name, slug, status, scope, owner_user_id) VALUES
+   ('team', 'org', 'Research helper', 'research', 'active', 'organization', NULL),
+   ('personal', 'org', 'Personal helper', 'personal', 'active', 'personal', 'owner'),
+   ('foreign', 'other', 'Research helper', 'research-foreign', 'active', 'organization', NULL);
+ `;
+
+function helpers(db: DbQueryClient) {
+	const scope = { organizationId: "org", workspaceId: "workspace" };
+	const role = (actorId: string, actorKind = "tedi") =>
+		readWorkspaceRuntimeRole(db, scope, { actorId, actorKind });
+	const grant = (targetUserId: string, role: "use" | "build") =>
+		grantOsWorkspaceAccess(db, {
+			...scope,
+			now: "2026-01-01",
+			edges: [
+				{
+					kind: "tedi",
+					targetUserId,
+					targetEmail: null,
+					targetName: "Helper",
+					sharerUserId: "owner",
+					role,
+				},
+			],
+		});
+	return { db, scope, role, grant };
+}
+
+async function fixture(visibility: "private" | "org" = "private") {
+	const queries: string[] = [];
+	const { db, engine, close } = await createMigratedPostgres((sql) =>
+		queries.push(sql),
+	);
+	onTestFinished(close);
+	await engine.exec(
+		`INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org'),('other','Other','other');${seed(visibility)}`,
+	);
+	return { ...helpers(db), exec: engine.exec, queries };
+}
+
+// These cases replay D1 data migrations (the backfills have no Postgres
+// counterpart: the Postgres core schema starts after them), so they stay on D1.
+function d1Fixture(visibility: "private" | "org" = "private") {
 	const sqlite = new DatabaseSync(":memory:");
 	onTestFinished(() => sqlite.close());
 	sqlite.exec("PRAGMA foreign_keys = OFF;");
@@ -80,50 +127,15 @@ function fixture(visibility: "private" | "org" = "private") {
 	sqlite.exec(migration("20261119100738_auth_context_cache"));
 	sqlite.exec(migration("20261119182503_auth_cache_organization_fields"));
 	sqlite.exec(migration("20261120121558_workspace_access_role_fence"));
-	sqlite.exec(`
-  INSERT INTO os_workspaces (id, organization_id, name, visibility, owner_user_id, created_by_kind, created_by_id, created_at, updated_at) VALUES ('workspace', 'org', 'Planning', '${visibility}', 'owner', 'user', 'owner', '2026-01-01', '2026-01-01');
-  INSERT INTO organization_members (id, organization_id, descope_user_id, email, name, role, status) VALUES ('member', 'org', 'owner', 'owner@example.test', 'Robin', 'owner', 'active');
-  INSERT INTO tedis (id, organization_id, name, slug, status, scope, owner_user_id) VALUES
-   ('team', 'org', 'Research helper', 'research', 'active', 'organization', NULL),
-   ('personal', 'org', 'Personal helper', 'personal', 'active', 'personal', 'owner'),
-   ('foreign', 'other', 'Research helper', 'research-foreign', 'active', 'organization', NULL);
- `);
-	const queries: string[] = [];
-	const db = createDbQueryClient(
-		createD1Facade({
-			prepare: (sql) => {
-				queries.push(sql);
-				return sqlite.prepare(sql);
-			},
-			exec: (sql) => sqlite.exec(sql),
-		}),
-	);
-	const scope = { organizationId: "org", workspaceId: "workspace" };
-	const role = (actorId: string, actorKind = "tedi") =>
-		readWorkspaceRuntimeRole(db, scope, { actorId, actorKind });
-	const grant = (targetUserId: string, role: "use" | "build") =>
-		grantOsWorkspaceAccess(db, {
-			...scope,
-			now: "2026-01-01",
-			edges: [
-				{
-					kind: "tedi",
-					targetUserId,
-					targetEmail: null,
-					targetName: "Helper",
-					sharerUserId: "owner",
-					role,
-				},
-			],
-		});
-	return { sqlite, db, scope, role, grant, queries };
+	sqlite.exec(seed(visibility));
+	return { sqlite, ...helpers(createDbQueryClient(createD1Facade(sqlite))) };
 }
 
 describe("tedi workspace principals", () => {
 	it.each(["private", "org"] as const)(
 		"filters %s lists using the runtime role, including a personal override",
 		async (visibility) => {
-			const f = fixture(visibility);
+			const f = await fixture(visibility);
 			expect(await listWorkspaceTediBuildIds(f.db, "org", "team")).toEqual([]);
 			await f.grant("team", "build");
 			expect(await listWorkspaceTediBuildIds(f.db, "org", "team")).toEqual([
@@ -136,14 +148,14 @@ describe("tedi workspace principals", () => {
 			expect(await listWorkspaceTediBuildIds(f.db, "org", "personal")).toEqual(
 				[],
 			);
-			f.sqlite.exec("UPDATE tedis SET status = 'paused' WHERE id = 'team'");
+			await f.exec("UPDATE tedis SET status = 'paused' WHERE id = 'team'");
 			expect(await listWorkspaceTediBuildIds(f.db, "org", "team")).toEqual([]);
 		},
 	);
 	it.each(["private", "org"] as const)(
 		"backfills configured %s executors without restoring removed grants",
 		async (visibility) => {
-			const f = fixture(visibility);
+			const f = d1Fixture(visibility);
 			f.sqlite.exec(
 				`INSERT INTO os_workspace_resources (id, organization_id, workspace_id, provider_id, connection_scope, resource_type, provider_resource_id, name, created_by_kind, created_by_id, created_at, updated_at) VALUES ('resource', 'org', 'workspace', 'tedix', 'tenant', 'tedi', 'team', 'Research', 'user', 'owner', '2026-01-01', '2026-01-01');`,
 			);
@@ -162,7 +174,7 @@ describe("tedi workspace principals", () => {
 	);
 
 	it("backfills calendar, factory and scheduled executors from their stored workspace bindings", async () => {
-		const f = fixture("org");
+		const f = d1Fixture("org");
 		f.sqlite.exec(`
    INSERT INTO tedis (id, organization_id, name, slug, status, scope) VALUES ('calendar','org','Calendar','calendar','active','organization'), ('factory','org','Factory','factory','active','organization');
    INSERT INTO skill_entries (id, organization_id, tedi_id, title, content) VALUES ('scheduled-skill','org','team','Scheduled','Task'), ('factory-skill','org','factory','Factory','Task');
@@ -178,7 +190,7 @@ describe("tedi workspace principals", () => {
 	it.each(["private", "org"] as const)(
 		"backfills linked skill executors in a %s workspace",
 		async (visibility) => {
-			const f = fixture(visibility);
+			const f = d1Fixture(visibility);
 			f.sqlite.exec(`
    ALTER TABLE os_workspace_collaborators DROP COLUMN principal_kind;
    INSERT INTO skill_entries (id, organization_id, tedi_id, title, content) VALUES ('skill', 'org', 'team', 'Research', 'Research');
@@ -207,7 +219,7 @@ describe("tedi workspace principals", () => {
 	it.each(["private", "org"] as const)(
 		"requires a tedi edge in a %s workspace and observes its removal",
 		async (visibility) => {
-			const f = fixture(visibility);
+			const f = await fixture(visibility);
 			expect(await f.role("team")).toBeNull();
 			await f.grant("team", "use");
 			expect(await f.role("team")).toBe("use");
@@ -224,34 +236,34 @@ describe("tedi workspace principals", () => {
 		},
 	);
 	it("uses a personal tedi's own edge before its owner's role", async () => {
-		const f = fixture();
+		const f = await fixture();
 		expect(await f.role("personal")).toBe("build");
 		await f.grant("personal", "use");
 		expect(await f.role("personal")).toBe("use");
-		f.sqlite.exec(
+		await f.exec(
 			"UPDATE os_workspace_access_edges SET sharer_user_id = 'gone' WHERE target_user_id = 'personal'",
 		);
 		expect(await f.role("personal")).toBeNull();
 	});
 	it("does not lend a suspended owner's role, but honors the tedi's independent grant", async () => {
-		const f = fixture();
-		f.sqlite.exec("UPDATE organization_members SET status = 'deactivated'");
+		const f = await fixture();
+		await f.exec("UPDATE organization_members SET status = 'deactivated'");
 		expect(await f.role("personal")).toBeNull();
 		await f.grant("personal", "use");
 		expect(await f.role("personal")).toBe("use");
 	});
 	it("refuses inactive and foreign tedis even with stored edges", async () => {
-		const f = fixture();
+		const f = await fixture();
 		await f.grant("team", "build");
 		await f.grant("foreign", "build");
 		expect(await f.role("foreign")).toBeNull();
-		f.sqlite.exec("UPDATE tedis SET status = 'paused' WHERE id = 'team'");
+		await f.exec("UPDATE tedis SET status = 'paused' WHERE id = 'team'");
 		expect(await f.role("team")).toBeNull();
 		expect(await f.role("team", "service")).toBeNull();
 	});
 	it("reuses a role only until a workspace, link or member change", async () => {
-		const f = fixture("org");
-		f.sqlite.exec(
+		const f = await fixture("org");
+		await f.exec(
 			"INSERT INTO organization_members (id, organization_id, descope_user_id, email, name, role, status) VALUES ('m2', 'org', 'guest', 'guest@example.test', 'Sam', 'member', 'active')",
 		);
 		const session = () => readWorkspaceSessionRole(f.db, "workspace", "guest");
@@ -273,37 +285,37 @@ describe("tedi workspace principals", () => {
 			f.queries.some((sql) => sql.includes("os_workspace_collaborators")),
 		).toBe(false);
 
-		f.sqlite.exec("UPDATE os_workspaces SET visibility = 'private'");
+		await f.exec("UPDATE os_workspaces SET visibility = 'private'");
 		expect(await listedRole()).toBeNull();
 		expect(await session()).toBeNull();
 		expect(await f.role("guest", "user")).toBeNull();
 
-		f.sqlite.exec(`
+		await f.exec(`
    INSERT INTO os_workspace_share_links (id, organization_id, workspace_id, creator_user_id, role, created_at) VALUES ('link', 'org', 'workspace', 'owner', 'use', '2026-01-01');
    INSERT INTO os_workspace_access_edges (id, organization_id, workspace_id, target_user_id, kind, edge_key, link_id, created_at) VALUES ('edge', 'org', 'workspace', 'guest', 'link', 'link:link', 'link', '2026-01-01');
   `);
 		expect(await session()).toBe("use");
 		expect(await session()).toBe("use");
 		expect(await listedRole()).toBe("use");
-		f.sqlite.exec(
+		await f.exec(
 			"UPDATE os_workspace_share_links SET revoked_at = '2026-01-02' WHERE id = 'link'",
 		);
 		expect(await listedRole()).toBeNull();
 		expect(await session()).toBeNull();
 
-		f.sqlite.exec(
+		await f.exec(
 			"UPDATE os_workspace_share_links SET revoked_at = NULL WHERE id = 'link'",
 		);
 		expect(await listedRole()).toBe("use");
 		expect(await session()).toBe("use");
-		f.sqlite.exec(
+		await f.exec(
 			"UPDATE organization_members SET status = 'deactivated' WHERE descope_user_id = 'guest'",
 		);
 		expect(await listedRole()).toBeNull();
 		expect(await session()).toBeNull();
 	});
 	it("suggests active tedis only in the selected organization", async () => {
-		const f = fixture();
+		const f = await fixture();
 		expect(
 			await searchOrganizationPeople(f.db, {
 				organizationId: "org",

@@ -1,7 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { coreTable } from "../../core-store/client";
 import { createDbQueryClient, type DbQueryClient } from "../../query-client";
@@ -47,8 +45,8 @@ import { decideOsCollaborationProposal } from "./collaboration-decision";
 import { mergeOsCollaborationProposal } from "./collaboration-catch-up";
 import { userConfigs } from "../../schema/user-configs";
 import { createD1Facade } from "../../test/d1-facade";
-import { createPGliteFacade } from "../../test/pglite-facade";
 import { tableDdl } from "../../test/schema-ddl";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	countArchivedOsWorkspacePurgeCandidates,
 	listArchivedOsWorkspacePurgeCandidates,
@@ -119,15 +117,9 @@ for (const store of ["d1", "postgres"] as const) {
 				);
 				close = () => sqlite.close();
 			} else {
-				const fixture = await createPGliteFacade();
+				const fixture = await createMigratedPostgres();
 				db = fixture.db;
 				close = fixture.close;
-				for (const migration of readMigrationFiles({
-					migrationsFolder: fileURLToPath(
-						new URL("../../../drizzle-pg", import.meta.url),
-					),
-				}))
-					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
 				await fixture.engine.exec(
 					"INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org'),('other','Other','other')",
 				);

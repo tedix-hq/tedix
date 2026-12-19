@@ -1,9 +1,18 @@
 import { DatabaseSync } from "node:sqlite";
-import { expect, it } from "vite-plus/test";
-import { createDbClient } from "../../client";
-import { appCatalog, appCatalogStoreListings } from "../../schema/catalog";
+import { asc } from "drizzle-orm";
+import { expect, it, onTestFinished } from "vite-plus/test";
+import { createDbClient, type DbClient } from "../../client";
+import { coreTable } from "../../core-store/client";
+import {
+	appCatalog as schemaAppCatalog,
+	appCatalogStoreListings as schemaStoreListings,
+} from "../../schema/catalog";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
+import {
+	createMigratedPostgres,
+	type PostgresTestEngine,
+} from "../../test/test-postgres";
 import {
 	autoDelistStaleCatalogAppsWithStats,
 	autoHideUnhealthyCatalogApps,
@@ -14,18 +23,32 @@ import { markCatalogListingsSeen } from "./store-listings";
 
 const STALE = "2000-01-01T00:00:00.000Z";
 
-async function realDb(apps: (typeof appCatalog.$inferInsert)[]) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(schemaDdl(appCatalog, appCatalogStoreListings));
-	const db = createDbClient(createD1Facade(sqlite));
+type CatalogApp = typeof schemaAppCatalog.$inferInsert;
+
+async function realDb(
+	apps: CatalogApp[],
+	store: "d1" | "postgres" = "postgres",
+) {
+	let db: DbClient;
+	let engine: PostgresTestEngine | undefined;
+	if (store === "d1") {
+		const sqlite = new DatabaseSync(":memory:");
+		onTestFinished(() => sqlite.close());
+		sqlite.exec(schemaDdl(schemaAppCatalog, schemaStoreListings));
+		db = createDbClient(createD1Facade(sqlite));
+	} else {
+		const fixture = await createMigratedPostgres();
+		onTestFinished(fixture.close);
+		db = fixture.db;
+		engine = fixture.engine;
+	}
+	const appCatalog = coreTable(db, schemaAppCatalog);
+	const appCatalogStoreListings = coreTable(db, schemaStoreListings);
 	for (const app of apps) await db.insert(appCatalog).values(app);
-	return { db, sqlite };
+	return { db, engine: engine!, appCatalog, appCatalogStoreListings };
 }
 
-function catalogApp(
-	id: string,
-	overrides?: Partial<typeof appCatalog.$inferInsert>,
-): typeof appCatalog.$inferInsert {
+function catalogApp(id: string, overrides?: Partial<CatalogApp>): CatalogApp {
 	return {
 		id,
 		name: id,
@@ -37,7 +60,7 @@ function catalogApp(
 
 it("counts and hides only discoverable unhealthy apps with an old health check", async () => {
 	const oldCheck = { lastCheckedAt: STALE };
-	const { db, sqlite } = await realDb([
+	const { db, engine } = await realDb([
 		catalogApp("old", { healthStatus: "unhealthy", healthData: oldCheck }),
 		catalogApp("fresh", {
 			healthStatus: "unhealthy",
@@ -55,16 +78,16 @@ it("counts and hides only discoverable unhealthy apps with an old health check",
 	expect(await getStaleUnhealthyAppCount(db, 14)).toBe(1);
 	expect(await autoHideUnhealthyCatalogApps(db, 30)).toBe(1);
 	expect(
-		sqlite
-			.prepare(
-				"SELECT id FROM app_catalog WHERE is_discoverable = 1 ORDER BY id",
+		(
+			await engine.query(
+				"SELECT id FROM catalog.app_catalog WHERE is_discoverable ORDER BY id",
 			)
-			.all(),
+		).rows,
 	).toEqual([{ id: "fresh" }, { id: "healthy" }, { id: "unknown" }]);
 });
 
 it("pages enabled vector-sync apps by ID even when an earlier app is disabled", async () => {
-	const { db, sqlite } = await realDb([
+	const { db, engine } = await realDb([
 		catalogApp("c"),
 		catalogApp("a"),
 		catalogApp("b"),
@@ -74,9 +97,9 @@ it("pages enabled vector-sync apps by ID even when an earlier app is disabled", 
 	const first = await listEnabledCatalogAppsForVectorSync(db, { limit: 2 });
 	expect(first.map((app) => app.id)).toEqual(["a", "b"]);
 
-	sqlite
-		.prepare("UPDATE app_catalog SET status = 'DISABLED' WHERE id = 'a'")
-		.run();
+	await engine.exec(
+		"UPDATE catalog.app_catalog SET status = 'DISABLED' WHERE id = 'a'",
+	);
 	const next = await listEnabledCatalogAppsForVectorSync(db, {
 		limit: 2,
 		afterId: first.at(-1)?.id,
@@ -98,60 +121,78 @@ it("includes vector-sync apps written at the cutoff and excludes older writes", 
 	expect(changed.map((app) => app.id)).toEqual(["new"]);
 });
 
-it("refreshes only matching listings and apps above the D1 bind limit without changing updatedAt", async () => {
-	const updatedAt = "2026-11-01 00:00:00";
-	const { db, sqlite } = await realDb([
-		catalogApp("seen-app", { updatedAt }),
-		catalogApp("other-app", { updatedAt }),
-	]);
-	const insertListing = sqlite.prepare(
-		`INSERT INTO app_catalog_store_listings
-			(id, catalog_app_id, source, source_app_id, last_synced_at)
-		VALUES (?, ?, ?, ?, ?)`,
-	);
-	// The D1 facade rejects more than 100 bound variables per statement.
-	const sourceAppIds = Array.from(
-		{ length: 101 },
-		(_, index) => `id-${100 + index}`,
-	);
-	for (const id of sourceAppIds)
-		insertListing.run(id, "seen-app", "chatgpt", id, STALE);
-	insertListing.run("unseen", "other-app", "chatgpt", "unseen", STALE);
-	insertListing.run("wrong-store", "other-app", "claude", "id-100", STALE);
+// The D1 leg keeps the 100-bound-variable limit covered; the facade rejects more.
+it.each(["d1", "postgres"] as const)(
+	"refreshes only matching listings and apps above the D1 bind limit without changing updatedAt (%s)",
+	async (store) => {
+		const updatedAt = "2026-11-01 00:00:00";
+		const { db, appCatalog, appCatalogStoreListings } = await realDb(
+			[
+				catalogApp("seen-app", { updatedAt }),
+				catalogApp("other-app", { updatedAt }),
+			],
+			store,
+		);
+		const sourceAppIds = Array.from(
+			{ length: 101 },
+			(_, index) => `id-${100 + index}`,
+		);
+		const listing = (
+			id: string,
+			catalogAppId: string,
+			source: "chatgpt" | "claude",
+			sourceAppId: string,
+		) => ({ id, catalogAppId, source, sourceAppId, lastSyncedAt: STALE });
+		for (const id of sourceAppIds)
+			await db
+				.insert(appCatalogStoreListings)
+				.values(listing(id, "seen-app", "chatgpt", id));
+		await db
+			.insert(appCatalogStoreListings)
+			.values([
+				listing("unseen", "other-app", "chatgpt", "unseen"),
+				listing("wrong-store", "other-app", "claude", "id-100"),
+			]);
 
-	const seenAt = "2026-11-18T02:00:00.000Z";
-	await markCatalogListingsSeen(
-		db,
-		sourceAppIds.map((sourceAppId) => ({ source: "chatgpt", sourceAppId })),
-		seenAt,
-	);
+		const seenAt = "2026-11-18T02:00:00.000Z";
+		await markCatalogListingsSeen(
+			db,
+			sourceAppIds.map((sourceAppId) => ({ source: "chatgpt", sourceAppId })),
+			seenAt,
+		);
 
-	expect(
-		sqlite
-			.prepare(
-				"SELECT id, last_synced_at AS seen FROM app_catalog_store_listings ORDER BY id",
-			)
-			.all(),
-	).toEqual([
-		...sourceAppIds.map((id) => ({ id, seen: seenAt })),
-		{ id: "unseen", seen: STALE },
-		{ id: "wrong-store", seen: STALE },
-	]);
-	expect(
-		sqlite
-			.prepare(
-				"SELECT id, last_synced_at AS seen, updated_at AS updated FROM app_catalog ORDER BY id",
-			)
-			.all(),
-	).toEqual([
-		{ id: "other-app", seen: STALE, updated: updatedAt },
-		{ id: "seen-app", seen: seenAt, updated: updatedAt },
-	]);
-});
+		expect(
+			await db
+				.select({
+					id: appCatalogStoreListings.id,
+					seen: appCatalogStoreListings.lastSyncedAt,
+				})
+				.from(appCatalogStoreListings)
+				.orderBy(asc(appCatalogStoreListings.id)),
+		).toEqual([
+			...sourceAppIds.map((id) => ({ id, seen: seenAt })),
+			{ id: "unseen", seen: STALE },
+			{ id: "wrong-store", seen: STALE },
+		]);
+		expect(
+			await db
+				.select({
+					id: appCatalog.id,
+					seen: appCatalog.lastSyncedAt,
+					updated: appCatalog.updatedAt,
+				})
+				.from(appCatalog)
+				.orderBy(asc(appCatalog.id)),
+		).toEqual([
+			{ id: "other-app", seen: STALE, updated: updatedAt },
+			{ id: "seen-app", seen: seenAt, updated: updatedAt },
+		]);
+	},
+);
 
 it("delists stale enabled apps while honoring manual and auth protections unless disabled", async () => {
 	const fresh = new Date().toISOString();
-	const { db, sqlite } = await realDb([
+	const { db, engine, appCatalogStoreListings } = await realDb([
 		catalogApp("manual-stale"),
 		catalogApp("auth-stale", { healthStatus: "requires_auth" }),
 		catalogApp("oauth-stale", { authTypes: ["OAUTH"] }),
@@ -173,15 +214,19 @@ it("delists stale enabled apps while honoring manual and auth protections unless
 			lastSyncedAt: STALE,
 		})),
 	);
-	const delisted = sqlite.prepare(
-		"SELECT id FROM app_catalog WHERE status = 'DELISTED' ORDER BY id",
-	);
+	const withStatus = async (status: string) =>
+		(
+			await engine.query(
+				"SELECT id FROM catalog.app_catalog WHERE status = $1 ORDER BY id",
+				[status],
+			)
+		).rows;
 
 	expect(await autoDelistStaleCatalogAppsWithStats(db, 21)).toEqual({
 		delisted: 3,
 		skippedProtected: 3,
 	});
-	expect(delisted.all()).toEqual([
+	expect(await withStatus("DELISTED")).toEqual([
 		{ id: "none-stale" },
 		{ id: "oauth-with-credential" },
 		{ id: "unknown-health" },
@@ -193,11 +238,8 @@ it("delists stale enabled apps while honoring manual and auth protections unless
 			keepAuthGated: false,
 		}),
 	).toEqual({ delisted: 3, skippedProtected: 0 });
-	expect(
-		sqlite
-			.prepare(
-				"SELECT id FROM app_catalog WHERE status = 'ENABLED' ORDER BY id",
-			)
-			.all(),
-	).toEqual([{ id: "fresh-manual" }, { id: "fresh-none" }]);
+	expect(await withStatus("ENABLED")).toEqual([
+		{ id: "fresh-manual" },
+		{ id: "fresh-none" },
+	]);
 });

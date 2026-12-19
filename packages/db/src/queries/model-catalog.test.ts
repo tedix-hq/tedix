@@ -1,20 +1,17 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import {
 	modelCatalogConfig,
 	modelCatalogEntry,
 } from "@tedix/api-contract/test/model-catalog";
-import { createDbClient } from "../client";
+import { coreTable } from "../core-store/client";
 import { policyPacks } from "../schema/control-plane";
 import { organizations } from "../schema/organizations";
-import { createD1Facade } from "../test/d1-facade";
-import { schemaDdl } from "../test/schema-ddl";
+import { createMigratedPostgres } from "../test/test-postgres";
 import { getPublishedModelCatalog } from "./model-catalog";
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(schemaDdl(organizations, policyPacks));
-	const db = createDbClient(createD1Facade(sqlite));
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
 	const config = modelCatalogConfig([
 		modelCatalogEntry("azure-openai/example-custom"),
 	]);
@@ -23,7 +20,7 @@ function fixture() {
 		status = "active",
 		definition: unknown = { modelCatalog: config },
 	) => {
-		await db.insert(policyPacks).values({
+		await db.insert(coreTable(db, policyPacks)).values({
 			id: `catalog-${version}`,
 			name: "Example catalog",
 			slug: "model-catalog",
@@ -36,11 +33,11 @@ function fixture() {
 			definition: definition as never,
 		});
 	};
-	return { sqlite, db, config, publish };
+	return { engine, db, config, publish };
 }
 describe("published model registry", () => {
 	it("requires bootstrap and loads the published system snapshot", async () => {
-		const f = fixture();
+		const f = await fixture();
 		await expect(getPublishedModelCatalog(f.db)).rejects.toThrow();
 		await f.publish(1);
 		expect(await getPublishedModelCatalog(f.db)).toEqual(f.config);
@@ -48,27 +45,29 @@ describe("published model registry", () => {
 	it.each(["archived", "draft"])(
 		"does not restore older authority behind a %s newest head",
 		async (status) => {
-			const f = fixture();
+			const f = await fixture();
 			await f.publish(1);
 			await f.publish(2, status);
 			await expect(getPublishedModelCatalog(f.db)).rejects.toThrow();
 		},
 	);
 	it("rejects malformed newest configuration instead of using an older valid version", async () => {
-		const f = fixture();
+		const f = await fixture();
 		await f.publish(1);
 		await f.publish(2, "active", { modelCatalog: { version: 1, entries: [] } });
 		await expect(getPublishedModelCatalog(f.db)).rejects.toThrow();
 	});
 	it("rejects tenant-owned or unpublished rows", async () => {
-		const f = fixture();
+		const f = await fixture();
 		await f.publish(1);
 		await f.db
-			.insert(organizations)
+			.insert(coreTable(f.db, organizations))
 			.values({ id: "example-org", name: "Example", slug: "example" });
-		f.sqlite.exec("UPDATE policy_packs SET organization_id='example-org'");
+		await f.engine.exec(
+			"UPDATE policy_packs SET organization_id='example-org'",
+		);
 		await expect(getPublishedModelCatalog(f.db)).rejects.toThrow();
-		f.sqlite.exec(
+		await f.engine.exec(
 			"UPDATE policy_packs SET organization_id=NULL,published_by=NULL",
 		);
 		await expect(getPublishedModelCatalog(f.db)).rejects.toThrow();

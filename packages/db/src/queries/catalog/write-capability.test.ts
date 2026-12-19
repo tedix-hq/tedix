@@ -1,23 +1,22 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../../client";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import type { DbClient } from "../../client";
+import { coreTable } from "../../core-store/client";
 import { apps } from "../../schema/apps";
 import { appTools } from "../../schema/tools";
-import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { reportUnclassifiedWriteCapability } from "./write-capability";
 
-function setup() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(schemaDdl(apps, appTools));
-	return createDbClient(createD1Facade(sqlite));
+async function setup() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(
+		"INSERT INTO organizations(id,name,slug) VALUES ('org-1','Org','org-1')",
+	);
+	return db;
 }
 
-type Db = ReturnType<typeof setup>;
-
-async function seedApp(db: Db, id: string, slug: string) {
-	await db.insert(apps).values({
+async function seedApp(db: DbClient, id: string, slug: string) {
+	await db.insert(coreTable(db, apps)).values({
 		id,
 		organizationId: "org-1",
 		name: slug,
@@ -27,14 +26,14 @@ async function seedApp(db: Db, id: string, slug: string) {
 }
 
 async function seedTool(
-	db: Db,
+	db: DbClient,
 	values: Partial<typeof appTools.$inferInsert> & {
 		id: string;
 		appId: string;
 		toolId: string;
 	},
 ) {
-	await db.insert(appTools).values({
+	await db.insert(coreTable(db, appTools)).values({
 		title: values.toolId,
 		toolTypeId: "mcp",
 		enabled: true,
@@ -44,7 +43,7 @@ async function seedTool(
 
 describe("reportUnclassifiedWriteCapability", () => {
 	it("lists every undeclared tool with the app and the reason it is unclassified", async () => {
-		const db = setup();
+		const db = await setup();
 		await seedApp(db, "app-1", "atlassian");
 		await seedApp(db, "app-2", "cms");
 
@@ -124,7 +123,7 @@ describe("reportUnclassifiedWriteCapability", () => {
 	// is one re-enable away from being a live undeclared tool, and a backlog
 	// report that under-counts itself is the one failure it cannot have.
 	it("counts enabled and disabled undeclared tools in the summary", async () => {
-		const db = setup();
+		const db = await setup();
 		await seedApp(db, "app-1", "atlassian");
 		await seedTool(db, {
 			id: "t-off",

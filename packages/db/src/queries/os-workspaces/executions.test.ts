@@ -7,13 +7,8 @@ import { osGadgetExecutions } from "../../schema/os-gadget-executions";
 import type { NewOsGadgetExecutionRow } from "../../schema/os-gadget-executions";
 import { osWorkspaceEvents } from "../../schema/os-collaborators";
 import { createD1Facade } from "../../test/d1-facade";
-import { createPGliteFacade } from "../../test/pglite-facade";
-import { pgTableDdl } from "../../test/pg-schema-ddl";
 import { tableDdl } from "../../test/schema-ddl";
-import {
-	osGadgetExecutions as pgOsGadgetExecutions,
-	osWorkspaceEvents as pgOsWorkspaceEvents,
-} from "../../schema-pg/core";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	cutOverOsGadgetExecutionOutput,
 	listOsGadgetExecutionBodiesToOffload,
@@ -43,22 +38,23 @@ afterEach(async () => {
 	for (const close of closers.splice(0)) await close();
 });
 
-const PRELUDE = `CREATE TABLE organizations(id TEXT PRIMARY KEY);
-	INSERT INTO organizations VALUES ('org-1'),('org-2');
-	CREATE TABLE os_workspaces(id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, status TEXT NOT NULL, visibility TEXT NOT NULL)`;
+const workspaceColumns =
+	"os_workspaces (id, organization_id, status, visibility, name, created_by_kind, created_by_id)";
 
 async function fixture(store: "d1" | "postgres") {
 	if (store === "postgres") {
-		const { db, engine, close } = await createPGliteFacade();
+		const { db, engine, close } = await createMigratedPostgres();
 		closers.push(close);
-		await engine.exec(PRELUDE);
-		for (const table of [pgOsGadgetExecutions, pgOsWorkspaceEvents])
-			for (const ddl of pgTableDdl(table)) await engine.exec(ddl);
+		await engine.exec(
+			"INSERT INTO organizations(id,name,slug) VALUES ('org-1','Org','org-1'),('org-2','Other','org-2')",
+		);
 		return { db, exec: async (sql: string) => void (await engine.exec(sql)) };
 	}
 	const sqlite = new DatabaseSync(":memory:");
 	closers.push(() => sqlite.close());
-	sqlite.exec(PRELUDE);
+	sqlite.exec(`CREATE TABLE organizations(id TEXT PRIMARY KEY);
+	INSERT INTO organizations VALUES ('org-1'),('org-2');
+	CREATE TABLE os_workspaces(id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, status TEXT NOT NULL, visibility TEXT NOT NULL, name TEXT NOT NULL, created_by_kind TEXT NOT NULL, created_by_id TEXT NOT NULL)`);
 	for (const ddl of tableDdl(osGadgetExecutions)) sqlite.exec(ddl);
 	// tableDdl omits SQL defaults; the hint write relies on created_at's.
 	sqlite.exec(
@@ -359,9 +355,10 @@ for (const store of ["d1", "postgres"] as const) {
 		it("settles a large receipt set with one deduplicated hint write", async () => {
 			const { db, exec } = await fixture(store);
 			await exec(
-				`INSERT INTO os_workspaces VALUES ${Array.from(
+				`INSERT INTO ${workspaceColumns} VALUES ${Array.from(
 					{ length: 120 },
-					(_, index) => `('workspace-${index}', 'org-1', 'active', 'org')`,
+					(_, index) =>
+						`('workspace-${index}', 'org-1', 'active', 'org', 'Workspace ${index}', 'user', 'u-1')`,
 				).join(",")}`,
 			);
 			await db.batch(
@@ -436,7 +433,7 @@ for (const store of ["d1", "postgres"] as const) {
 	it(`archives detached output only while the workspace remains detached: ${store}`, async () => {
 		const { exec, db } = await fixture(store);
 		await exec(
-			"INSERT INTO os_workspaces VALUES ('ws-1', 'org-1', 'archived', 'private')",
+			`INSERT INTO ${workspaceColumns} VALUES ('ws-1', 'org-1', 'archived', 'private', 'Workspace', 'user', 'u-1')`,
 		);
 		const output = '{"private":true}';
 		const { snapshot, scope } = await completedRow(db, "detached", output, {

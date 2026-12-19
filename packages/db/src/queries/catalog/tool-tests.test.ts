@@ -1,13 +1,12 @@
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { createDbClient } from "../../client";
+import type { DbClient } from "../../client";
+import { coreTable } from "../../core-store/client";
 import { appCatalog } from "../../schema/catalog";
 import {
 	appCatalogMcpTools,
 	appCatalogToolTests,
 } from "../../schema/catalog-mcp";
-import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	getToolsNeedingTest,
 	getToolTestsForApp,
@@ -16,16 +15,14 @@ import {
 
 const STAMP = "2026-08-01T00:00:00.000Z";
 
-function realDb() {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec("PRAGMA foreign_keys = ON;");
-	sqlite.exec(schemaDdl(appCatalog, appCatalogMcpTools, appCatalogToolTests));
-	return createDbClient(createD1Facade(sqlite));
+async function realDb() {
+	const { db, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	return db;
 }
 
-async function seed(db: ReturnType<typeof realDb>) {
-	await db.insert(appCatalog).values([
+async function seed(db: DbClient) {
+	await db.insert(coreTable(db, appCatalog)).values([
 		{
 			id: "global-app",
 			name: "Global first",
@@ -43,7 +40,7 @@ async function seed(db: ReturnType<typeof realDb>) {
 			lastSyncedAt: STAMP,
 		},
 	]);
-	await db.insert(appCatalogMcpTools).values([
+	await db.insert(coreTable(db, appCatalogMcpTools)).values([
 		{
 			id: "global-never-tested",
 			catalogAppId: "global-app",
@@ -66,7 +63,7 @@ async function seed(db: ReturnType<typeof realDb>) {
 
 describe("getToolsNeedingTest", () => {
 	it("applies explicit app and tool filters before the global limit", async () => {
-		const db = realDb();
+		const db = await realDb();
 		await seed(db);
 
 		const unfiltered = await getToolsNeedingTest(db, { limit: 1 });
@@ -95,7 +92,7 @@ describe("getToolsNeedingTest", () => {
 });
 
 it("stores a bounded JSON preview only for oversized tool output", async () => {
-	const db = realDb();
+	const db = await realDb();
 	await seed(db);
 	const input = {
 		catalogAppId: "target-app",
@@ -122,7 +119,7 @@ it("stores a bounded JSON preview only for oversized tool output", async () => {
 });
 
 it("pages one app's tests for one tool past 1000 rows with a real total", async () => {
-	const db = realDb();
+	const db = await realDb();
 	await seed(db);
 	const rows = Array.from({ length: 1010 }, (_, index) => ({
 		id: `test-${index}`,
@@ -134,7 +131,9 @@ it("pages one app's tests for one tool past 1000 rows with a real total", async 
 		success: true,
 	}));
 	for (let start = 0; start < rows.length; start += 14) {
-		await db.insert(appCatalogToolTests).values(rows.slice(start, start + 14));
+		await db
+			.insert(coreTable(db, appCatalogToolTests))
+			.values(rows.slice(start, start + 14));
 	}
 
 	const page = await getToolTestsForApp(db, "target-app", {

@@ -1,10 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
-import { osWorkspaceResources, osWorkspaces } from "../../schema/os-workspaces";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { coreTable } from "../../core-store/client";
+import { osWorkspaces } from "../../schema/os-workspaces";
 import { workspaceOutputIndex } from "../../schema/workspace-feed";
-import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl, tableDdl } from "../../test/schema-ddl";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	createOsWorkspaceResource,
 	findOsWorkspaceTenantResource,
@@ -26,18 +24,12 @@ const creator = { createdByKind: "user", createdById: "u-1" } as const;
 const createdAt = "2026-08-20T00:00:00.000Z";
 
 async function seed() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(`
-		PRAGMA foreign_keys = ON;
-		CREATE TABLE organizations (id TEXT PRIMARY KEY NOT NULL);
-		INSERT INTO organizations (id) VALUES ('org-1'), ('org-2');
-	`);
-	sqlite.exec(schemaDdl(osWorkspaces, workspaceOutputIndex));
-	sqlite.exec(
-		tableDdl(osWorkspaceResources, { expressionIndexes: true }).join(";\n"),
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(
+		"INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'One', 'one'), ('org-2', 'Two', 'two')",
 	);
-	const db = createDbQueryClient(createD1Facade(sqlite));
-	await db.insert(osWorkspaces).values([
+	await db.insert(coreTable(db, osWorkspaces)).values([
 		{
 			...creator,
 			organizationId: scope.organizationId,
@@ -328,7 +320,7 @@ describe("OS Workspace resources", () => {
 		const { db, resource } = await seed();
 		// Each file's current status comes from the workspace feed's index.
 		const output = (id: string, status: "active" | "archived") =>
-			db.insert(workspaceOutputIndex).values({
+			db.insert(coreTable(db, workspaceOutputIndex)).values({
 				id: `${id}:1`,
 				...scope,
 				outputId: id,

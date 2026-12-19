@@ -1,10 +1,10 @@
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../../client";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import type { DbClient } from "../../client";
+import { coreTable } from "../../core-store/client";
 import { apps } from "../../schema/apps";
 import { appCatalog, type AppStatus } from "../../schema/catalog";
 import { organizations } from "../../schema/organizations";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	assignUniqueCatalogAppSlug,
 	claimCatalogAppSlug,
@@ -30,9 +30,10 @@ it("drops the domain separator when it lands at the slug length limit", () => {
  * tenant install and Code Mode namespace inherits. One row holds each slug,
  * and slug writes must claim atomically rather than check-then-insert.
  */
-function migratedDb() {
-	const sqlite = createMigratedSqlite();
-	return { db: createDbClient(createD1Facade(sqlite)), sqlite };
+async function migratedDb() {
+	const { db, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	return { db };
 }
 
 async function insertCatalogApp(
@@ -45,7 +46,7 @@ async function insertCatalogApp(
 		createdAt?: string | null;
 	},
 ) {
-	await db.insert(appCatalog).values({
+	await db.insert(coreTable(db, appCatalog)).values({
 		id: row.id,
 		slug: row.slug ?? null,
 		name: row.id,
@@ -59,7 +60,7 @@ async function insertCatalogApp(
 
 describe("getCatalogAppBySlug", () => {
 	it("rejects a second holder of a slug", async () => {
-		const { db } = migratedDb();
+		const { db } = await migratedDb();
 		await insertCatalogApp(db, { id: "first-claim", slug: "mailer" });
 		await expect(
 			insertCatalogApp(db, { id: "second-claim", slug: "mailer" }),
@@ -70,7 +71,7 @@ describe("getCatalogAppBySlug", () => {
 
 describe("claimCatalogAppSlug", () => {
 	it("fails the claim without touching the current holder", async () => {
-		const { db } = migratedDb();
+		const { db } = await migratedDb();
 		await insertCatalogApp(db, { id: "holder", slug: "mailer" });
 		await insertCatalogApp(db, { id: "ours" });
 		expect(await claimCatalogAppSlug(db, "ours", "mailer")).toBe(false);
@@ -81,7 +82,7 @@ describe("claimCatalogAppSlug", () => {
 
 describe("releaseRetiredCatalogSlug", () => {
 	it("moves a retired holder aside before reporting the slug free", async () => {
-		const { db } = migratedDb();
+		const { db } = await migratedDb();
 		await insertCatalogApp(db, {
 			id: "aaa-retired",
 			slug: "mailer",
@@ -95,7 +96,7 @@ describe("releaseRetiredCatalogSlug", () => {
 	});
 
 	it("releases nothing when the holder is live", async () => {
-		const { db } = migratedDb();
+		const { db } = await migratedDb();
 		await insertCatalogApp(db, { id: "live", slug: "mailer" });
 		expect(await releaseRetiredCatalogSlug(db, "mailer")).toBe(false);
 		expect((await getCatalogAppById(db, "live"))?.slug).toBe("mailer");
@@ -104,7 +105,7 @@ describe("releaseRetiredCatalogSlug", () => {
 
 describe("assignUniqueCatalogAppSlug", () => {
 	it("takes the plain slug from a disabled entry nothing was built from", async () => {
-		const { db } = migratedDb();
+		const { db } = await migratedDb();
 		await insertCatalogApp(db, {
 			id: "69b89e99-legacy",
 			slug: "mailer",
@@ -121,19 +122,19 @@ describe("assignUniqueCatalogAppSlug", () => {
 
 	it("numbers the slug when the holder is live or something was built from it", async () => {
 		for (const builtFrom of [false, true]) {
-			const { db } = migratedDb();
+			const { db } = await migratedDb();
 			await insertCatalogApp(db, {
 				id: "holder",
 				slug: "mailer",
 				status: builtFrom ? "DISABLED" : "ENABLED",
 			});
 			if (builtFrom) {
-				await db.insert(organizations).values({
+				await db.insert(coreTable(db, organizations)).values({
 					id: "org-fixture",
 					name: "Org Fixture",
 					slug: "org-fixture",
 				});
-				await db.insert(apps).values({
+				await db.insert(coreTable(db, apps)).values({
 					id: "app-fixture",
 					organizationId: "org-fixture",
 					name: "Fixture",
@@ -150,42 +151,30 @@ describe("assignUniqueCatalogAppSlug", () => {
 	});
 
 	it("concedes a contested claim instead of duplicating the slug", async () => {
-		// A rival writer lands the plain slug inside the check-then-claim window,
-		// injected by the D1 facade's onPrepare seam just before the claim
-		// statement is prepared.
-		const sqlite = createMigratedSqlite();
-		let injected = false;
-		const db = createDbClient(
-			createD1Facade(sqlite, {
-				onPrepare(query, raw) {
-					if (injected || !/^update "app_catalog" set/i.test(query)) return;
-					injected = true;
-					raw
-						.prepare(
-							`INSERT INTO app_catalog (id, slug, name, connector_type, last_synced_at, status)
-							 VALUES (?, ?, ?, ?, ?, ?)`,
-						)
-						.run(
-							"rival",
-							"mailer",
-							"Rival",
-							"MCP",
-							"2026-01-01T00:00:00Z",
-							"ENABLED",
-						);
-				},
-			}),
-		);
+		// A rival writer lands the plain slug inside the check-then-claim window:
+		// the query logger queues the rival insert on the same session just
+		// before the claim statement is sent.
+		let rival: Promise<unknown> | undefined;
+		const store = await createMigratedPostgres((query) => {
+			if (rival || !/^update "catalog"\."app_catalog" set/i.test(query)) return;
+			rival = store.engine.query(
+				`INSERT INTO catalog.app_catalog (id, slug, name, connector_type, last_synced_at, status)
+				 VALUES ($1, $2, $3, $4, $5, $6)`,
+				["rival", "mailer", "Rival", "MCP", "2026-01-01T00:00:00Z", "ENABLED"],
+			);
+		});
+		onTestFinished(store.close);
+		const { db } = store;
 		await insertCatalogApp(db, { id: "ours" });
 		expect(await assignUniqueCatalogAppSlug(db, "ours", "Mailer")).toBe(
 			"mailer-2",
 		);
-		expect(injected).toBe(true);
+		await expect(rival).resolves.toBeDefined();
 		expect((await getCatalogAppBySlug(db, "mailer"))?.id).toBe("rival");
 	});
 
 	it("qualifies with the domain only when the holder is a different vendor", async () => {
-		const { db } = migratedDb();
+		const { db } = await migratedDb();
 		await insertCatalogApp(db, {
 			id: "breeze-hr",
 			slug: "breeze",

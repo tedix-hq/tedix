@@ -1,8 +1,7 @@
 // @ts-nocheck - package test type dependencies are not part of the db tsconfig.
 import { beforeEach, describe, expect, it } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../../client";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import type { DbClient } from "../../client";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { getCatalogAppById, updateCatalogApp } from "./get-app";
 import { getCatalogStoreListings } from "./store-listings";
 import {
@@ -10,11 +9,6 @@ import {
 	markStoreListingsAsRemoved,
 } from "./sync-logs";
 import { syncCatalogAppFromStore } from "./upsert-sync";
-
-function migratedDb(): DbClient {
-	const sqlite = createMigratedSqlite();
-	return createDbClient(createD1Facade(sqlite));
-}
 
 // Fictional listing; a removal request names the person in `developer`.
 const listing = {
@@ -34,8 +28,10 @@ const feed = { feedKey: "feedx" };
 
 describe("catalog removal-request suppression", () => {
 	let db: DbClient;
-	beforeEach(() => {
-		db = migratedDb();
+	beforeEach(async () => {
+		const store = await createMigratedPostgres();
+		db = store.db;
+		return store.close;
 	});
 
 	it("refreshes the marketplace listing without re-enabling a health-disabled connector", async () => {

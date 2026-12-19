@@ -1,18 +1,17 @@
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import fc from "fast-check";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { eq } from "drizzle-orm";
-import { createDbQueryClient } from "../../query-client";
-import { osCollaborationProposals } from "../../schema/os-collaboration-proposals";
+import { coreTable } from "../../core-store/client";
 import {
 	osOutputs,
 	osOutputRevisions,
 } from "../../tenant-store/outputs-schema";
 import { workspaceOutputIndex } from "../../schema/workspace-feed";
-import { createD1Facade } from "../../test/d1-facade";
 import { createDurableSqliteFixture } from "../../test/durable-sqlite-fixture";
 import { schemaDdl } from "../../test/schema-ddl";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { mergeOsOutputProposal } from "../durable-sqlite/os-output-revisions";
 import { createTenantStoreDb } from "../durable-sqlite/tenant-store";
 import {
@@ -36,18 +35,14 @@ const actions = [
 type Action = (typeof actions)[number];
 const stamp = "2026-01-01T00:00:00.000Z";
 
-async function runSequence(sequence: Action[]) {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys=OFF");
-	sqlite.exec(
-		schemaDdl(
-			osCollaborationProposals,
-			osOutputs,
-			osOutputRevisions,
-			workspaceOutputIndex,
-		),
+type Core = Awaited<ReturnType<typeof createMigratedPostgres>>;
+
+async function runSequence({ db, engine }: Core, sequence: Action[]) {
+	await engine.exec(
+		"DELETE FROM os_collaboration_proposals; DELETE FROM workspace_output_index",
 	);
-	const db = createDbQueryClient(createD1Facade(sqlite));
+	const sqlite = new DatabaseSync(":memory:");
+	sqlite.exec(schemaDdl(osOutputs, osOutputRevisions));
 	// The workspace object owns the document rows; the shared database keeps
 	// the proposal and the index row that records the base lineage.
 	const object = createTenantStoreDb(createDurableSqliteFixture(sqlite));
@@ -71,25 +66,31 @@ async function runSequence(sequence: Action[]) {
 		revisions: 1,
 	};
 	try {
-		await db.insert(osOutputs).values({
-			id: "file",
-			organizationId: scope.organizationId,
-			workspaceId: "workspace",
-			kind: "document",
-			title: "Draft",
-			currentRevisionId: "base",
-			updatedAt: stamp,
-			...author,
-		});
-		await db.insert(osOutputRevisions).values({
-			id: "base",
-			organizationId: scope.organizationId,
-			outputId: "file",
-			revision: 1,
-			content: "original",
-			...author,
-		});
-		await db.insert(workspaceOutputIndex).values({
+		object
+			.insert(osOutputs)
+			.values({
+				id: "file",
+				organizationId: scope.organizationId,
+				workspaceId: "workspace",
+				kind: "document",
+				title: "Draft",
+				currentRevisionId: "base",
+				updatedAt: stamp,
+				...author,
+			})
+			.run();
+		object
+			.insert(osOutputRevisions)
+			.values({
+				id: "base",
+				organizationId: scope.organizationId,
+				outputId: "file",
+				revision: 1,
+				content: "original",
+				...author,
+			})
+			.run();
+		await db.insert(coreTable(db, workspaceOutputIndex)).values({
 			id: "file:1",
 			organizationId: scope.organizationId,
 			workspaceId: "workspace",
@@ -210,18 +211,22 @@ async function runSequence(sequence: Action[]) {
 				}
 			} else {
 				const revisionId = `human-${index}`;
-				await db.insert(osOutputRevisions).values({
-					id: revisionId,
-					organizationId: scope.organizationId,
-					outputId: "file",
-					revision: model.revisions + 1,
-					content: "human edit",
-					...author,
-				});
-				await db
+				object
+					.insert(osOutputRevisions)
+					.values({
+						id: revisionId,
+						organizationId: scope.organizationId,
+						outputId: "file",
+						revision: model.revisions + 1,
+						content: "human edit",
+						...author,
+					})
+					.run();
+				object
 					.update(osOutputs)
 					.set({ currentRevisionId: revisionId })
-					.where(eq(osOutputs.id, "file"));
+					.where(eq(osOutputs.id, "file"))
+					.run();
 				model.pointer = revisionId;
 				model.revisions++;
 			}
@@ -230,10 +235,10 @@ async function runSequence(sequence: Action[]) {
 				sequence: model.sequence,
 				content: model.content,
 			});
-			expect((await db.select().from(osOutputs))[0]?.currentRevisionId).toBe(
+			expect(object.select().from(osOutputs).all()[0]?.currentRevisionId).toBe(
 				model.pointer,
 			);
-			expect(await db.select().from(osOutputRevisions)).toHaveLength(
+			expect(object.select().from(osOutputRevisions).all()).toHaveLength(
 				model.revisions,
 			);
 		}
@@ -244,10 +249,18 @@ async function runSequence(sequence: Action[]) {
 
 describe("approval and write proposal sequences", () => {
 	it("never merges an unapproved/stale preview or overwrites a later human write", async () => {
+		// One database for every run; each run clears the rows it writes.
+		const core = await createMigratedPostgres();
+		onTestFinished(core.close);
+		await core.engine.exec(`
+			INSERT INTO organizations (id, name, slug) VALUES ('org-example', 'Example', 'example');
+			INSERT INTO os_workspaces (id, organization_id, name, created_by_kind, created_by_id)
+			VALUES ('workspace', 'org-example', 'Workspace', 'user', 'reviewer');
+		`);
 		await fc.assert(
 			fc.asyncProperty(
 				fc.array(fc.constantFrom(...actions), { minLength: 1, maxLength: 30 }),
-				runSequence,
+				(sequence) => runSequence(core, sequence),
 			),
 			{
 				seed: 20261113,

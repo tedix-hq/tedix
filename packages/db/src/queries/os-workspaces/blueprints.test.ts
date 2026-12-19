@@ -4,14 +4,9 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { coreTable } from "../../core-store/client";
 import { createDbQueryClient, type DbQueryClient } from "../../query-client";
 import { osBlueprintRevisions, osBlueprints } from "../../schema/os-blueprints";
-import {
-	osBlueprints as pgOsBlueprints,
-	osBlueprintRevisions as pgOsBlueprintRevisions,
-} from "../../schema-pg/core";
 import { createD1Facade } from "../../test/d1-facade";
-import { createPGliteFacade } from "../../test/pglite-facade";
-import { pgTableDdl } from "../../test/pg-schema-ddl";
 import { schemaDdl } from "../../test/schema-ddl";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	createOsBlueprint,
 	createOsBlueprintRevision,
@@ -36,13 +31,11 @@ afterEach(async () => {
 });
 async function fixture(store: "d1" | "postgres") {
 	if (store === "postgres") {
-		const fixture = await createPGliteFacade();
+		const fixture = await createMigratedPostgres();
 		closers.push(fixture.close);
 		await fixture.engine.exec(
-			"CREATE TABLE organizations(id TEXT PRIMARY KEY, name TEXT NOT NULL); INSERT INTO organizations VALUES ('org-1','First Org'),('org-2','Second Org')",
+			"INSERT INTO organizations(id,name,slug) VALUES ('org-1','First Org','org-1'),('org-2','Second Org','org-2')",
 		);
-		for (const table of [pgOsBlueprints, pgOsBlueprintRevisions])
-			for (const ddl of pgTableDdl(table)) await fixture.engine.exec(ddl);
 		return fixture.db;
 	}
 	const sqlite = new DatabaseSync(":memory:");

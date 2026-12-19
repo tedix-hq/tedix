@@ -1,51 +1,50 @@
-import { DatabaseSync } from "node:sqlite";
 import { eq } from "drizzle-orm";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../../client";
-import { appCatalog } from "../../schema/catalog";
-import { appCatalogMcpTools } from "../../schema/catalog-mcp";
-import { connectionProviders } from "../../schema/connection-providers";
-import { apps, appTools, skillEntries } from "../../schema/index";
-import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import type { DbClient } from "../../client";
+import { coreTable } from "../../core-store/client";
+import { appCatalog as schemaAppCatalog } from "../../schema/catalog";
+import { appCatalogMcpTools as schemaAppCatalogMcpTools } from "../../schema/catalog-mcp";
+import { connectionProviders as schemaConnectionProviders } from "../../schema/connection-providers";
+import {
+	apps as schemaApps,
+	appTools as schemaAppTools,
+} from "../../schema/index";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { batchNonEmpty } from "../../utils/batch";
 import { getEnabledToolIdsForApp } from "../app-gating";
 import { buildCatalogMcpConnectionAuth } from "./catalog-mcp-auth";
 import { createBaseAppFromCatalog } from "./create-base-app";
 import { syncCatalogToolsToApp } from "./sync-tools-to-app";
 
-function setup() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(
-		schemaDdl(
-			appCatalog,
-			appCatalogMcpTools,
-			apps,
-			appTools,
-			connectionProviders,
-			skillEntries,
-		),
+// The Postgres tables behind the D1 schema; setup() binds them.
+let appCatalog = schemaAppCatalog;
+let appCatalogMcpTools = schemaAppCatalogMcpTools;
+let apps = schemaApps;
+let appTools = schemaAppTools;
+let connectionProviders = schemaConnectionProviders;
+
+async function setup() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(
+		"INSERT INTO organizations(id,name,slug) VALUES ('platform-org','Platform','platform-org')",
 	);
-	const facade = createD1Facade(sqlite);
-	let batchCalls = 0;
-	const originalBatch = facade.batch.bind(facade);
-	facade.batch = ((statements) => {
-		batchCalls++;
-		return originalBatch(statements);
-	}) as D1Database["batch"];
+	appCatalog = coreTable(db, schemaAppCatalog);
+	appCatalogMcpTools = coreTable(db, schemaAppCatalogMcpTools);
+	apps = coreTable(db, schemaApps);
+	appTools = coreTable(db, schemaAppTools);
+	connectionProviders = coreTable(db, schemaConnectionProviders);
+	const batch = vi.spyOn(db, "batch");
 	return {
-		db: createDbClient(facade),
-		batchCalls: () => batchCalls,
-		resetBatchCalls: () => {
-			batchCalls = 0;
-		},
+		db,
+		batchCalls: () => batch.mock.calls.length,
+		resetBatchCalls: () => batch.mockClear(),
 	};
 }
 
-type Db = ReturnType<typeof setup>["db"];
-type CatalogRow = typeof appCatalog.$inferInsert;
-type AppRow = typeof apps.$inferInsert;
+type Db = DbClient;
+type CatalogRow = typeof schemaAppCatalog.$inferInsert;
+type AppRow = typeof schemaApps.$inferInsert;
 type SyncOptions = Parameters<typeof syncCatalogToolsToApp>[1];
 
 const AT = "2026-08-18T00:00:00.000Z";
@@ -170,7 +169,7 @@ describe("buildCatalogMcpConnectionAuth", () => {
 
 describe("syncCatalogToolsToApp", () => {
 	it("batches an 89-tool catalog into one base-app mutation round trip", async () => {
-		const { db, batchCalls, resetBatchCalls } = setup();
+		const { db, batchCalls, resetBatchCalls } = await setup();
 		await seed(db, {
 			app: {
 				visibility: "public",
@@ -264,7 +263,7 @@ describe("syncCatalogToolsToApp", () => {
 	});
 
 	it("holds a changed live MCP definition pending with its before and after diff", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		await seed(db);
 		await db.insert(appCatalogMcpTools).values({
 			...catalogTool("ct-review", "read_records", { readOnlyHint: true }),
@@ -316,7 +315,7 @@ describe("syncCatalogToolsToApp", () => {
 	});
 
 	it("takes over rows of a deleted catalog entry but not of a live one", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		await db.insert(appCatalog).values(catalogEntry("catalog-live"));
 		await seed(db, { app: { catalogAppId: null } });
 		for (const [toolName, owner] of [
@@ -349,7 +348,7 @@ describe("syncCatalogToolsToApp", () => {
 	});
 
 	it("adopts a named base app only when no live entry still uses it", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		for (const [id, isDiscoverable] of [
 			["catalog-official", true],
 			["catalog-hidden", false],
@@ -401,7 +400,7 @@ describe("syncCatalogToolsToApp", () => {
 	it.each(["https://builder.tedix.dev/mcp", "https://third-party.example/mcp"])(
 		"releases only first-party tools, including pending leftovers: %s",
 		async (endpoint) => {
-			const { db } = setup();
+			const { db } = await setup();
 			await seed(db, { catalog: { mcpEndpointNormalized: endpoint } });
 			await db
 				.insert(appCatalogMcpTools)
@@ -447,7 +446,7 @@ describe("syncCatalogToolsToApp write capability", () => {
 	it.each([false, true])(
 		"isolates invalid policies while staging valid schema changes (dryRun=%s)",
 		async (dryRun) => {
-			const { db } = setup();
+			const { db } = await setup();
 			await seed(db);
 			await db.insert(appCatalogMcpTools).values([
 				catalogTool("valid", "list_versions", { readOnlyHint: true }),
@@ -526,7 +525,7 @@ describe("syncCatalogToolsToApp write capability", () => {
 	);
 
 	it("retains sampled shapes across refreshes until upstream declares an output schema", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		await seed(db);
 		await db
 			.insert(appCatalogMcpTools)
@@ -547,7 +546,7 @@ describe("syncCatalogToolsToApp write capability", () => {
 	});
 
 	it("populates write_capability from upstream annotations", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		await seed(db);
 		await db
 			.insert(appCatalogMcpTools)
@@ -571,7 +570,7 @@ describe("syncCatalogToolsToApp write capability", () => {
 	// longer be born UNDECLARED — a sync names every tool that needs an
 	// explicit scope decision instead of silently gating it forever.
 	it("refuses to create an undeclared tool row, reporting it on a dry run", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		await seed(db);
 		await db
 			.insert(appCatalogMcpTools)
@@ -593,7 +592,7 @@ describe("syncCatalogToolsToApp write capability", () => {
 	});
 
 	it("imports valid tools while rejecting destructive tools missing risk metadata", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		await seed(db);
 		await db.insert(appCatalogMcpTools).values([
 			catalogTool("valid-read", "list_notes", { readOnlyHint: true }),
@@ -628,7 +627,7 @@ describe("syncCatalogToolsToApp write capability", () => {
 	});
 
 	it("reads undeclared upstream tools from mcpConfig.writeCapabilityOverrides", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		await seed(db, {
 			app: {
 				metadata: {
@@ -653,7 +652,7 @@ describe("syncCatalogToolsToApp write capability", () => {
 	// sync used to erase it, and at the apps/mcp destructive gate the swing was
 	// GATED -> UNGATED, not fail-safe.
 	it("creates undeclared tools through overrides and preserves a later operator declaration", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		await seed(db);
 		await db
 			.insert(appCatalogMcpTools)
@@ -676,7 +675,7 @@ describe("syncCatalogToolsToApp write capability", () => {
 		// Rows written before the column existed. Without a dedicated change
 		// check the sync would report "Already in sync" and they would stay
 		// unclassified forever.
-		const { db } = setup();
+		const { db } = await setup();
 		await seed(db);
 		await db
 			.insert(appCatalogMcpTools)
@@ -699,7 +698,7 @@ describe("syncCatalogToolsToApp write capability", () => {
 	])(
 		"keeps read review only for unchanged execution contracts: %s",
 		async (change) => {
-			const { db } = setup();
+			const { db } = await setup();
 			await seed(db);
 			await db
 				.insert(appCatalogMcpTools)

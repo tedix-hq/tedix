@@ -1,28 +1,26 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../../client";
-import { appCatalog } from "../../schema/catalog";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import type { DbClient } from "../../client";
+import { coreTable } from "../../core-store/client";
 import { appCatalogMcpSkills } from "../../schema/catalog-mcp";
-import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { syncCatalogMcpSkills } from "./mcp-skills";
 
-function realDb(): DbClient {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(schemaDdl(appCatalog, appCatalogMcpSkills));
-	sqlite.exec(`
-		INSERT INTO app_catalog (id, slug, name, connector_type, last_synced_at)
+async function realDb(): Promise<DbClient> {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO catalog.app_catalog (id, slug, name, connector_type, last_synced_at)
 		VALUES ('app-1', 'one', 'One', 'MCP', '2026-01-01T00:00:00Z'),
 		       ('app-2', 'two', 'Two', 'MCP', '2026-01-01T00:00:00Z');
 	`);
-	return createDbClient(createD1Facade(sqlite));
+	return db;
 }
 
 const sha256 = `sha256:${"a".repeat(64)}`;
 
 describe("syncCatalogMcpSkills", () => {
 	it("stores complete manifests with app-scoped URI identity", async () => {
-		const db = realDb();
+		const db = await realDb();
 		const skill = {
 			skillUri: "skill://refunds/SKILL.md",
 			frontmatter: { name: "refunds", description: "Process refunds" },
@@ -42,7 +40,7 @@ describe("syncCatalogMcpSkills", () => {
 			removed: 0,
 		});
 
-		const rows = await db.select().from(appCatalogMcpSkills);
+		const rows = await db.select().from(coreTable(db, appCatalogMcpSkills));
 		expect(rows).toHaveLength(2);
 		expect(rows.map((row) => row.catalogAppId).sort()).toEqual([
 			"app-1",
@@ -52,14 +50,15 @@ describe("syncCatalogMcpSkills", () => {
 	});
 
 	it("updates an observed manifest but leaves omitted skills intact", async () => {
-		const db = realDb();
+		const db = await realDb();
+		const skills = () => db.select().from(coreTable(db, appCatalogMcpSkills));
 		const original = {
 			skillUri: "skill://acme/refunds/SKILL.md",
 			frontmatter: { name: "refunds", description: "Old description" },
 			resources: "dynamic" as const,
 		};
 		await syncCatalogMcpSkills(db, "app-1", [original]);
-		const before = (await db.select().from(appCatalogMcpSkills))[0];
+		const before = (await skills())[0];
 
 		const updated = {
 			...original,
@@ -71,7 +70,7 @@ describe("syncCatalogMcpSkills", () => {
 			updated: 1,
 			removed: 0,
 		});
-		const after = (await db.select().from(appCatalogMcpSkills))[0];
+		const after = (await skills())[0];
 		expect(after?.detectedAt).toBe(before?.detectedAt);
 		expect(after?.frontmatter).toEqual(updated.frontmatter);
 		expect(after?.resources).toEqual(updated.resources);
@@ -82,6 +81,6 @@ describe("syncCatalogMcpSkills", () => {
 			updated: 0,
 			removed: 0,
 		});
-		expect(await db.select().from(appCatalogMcpSkills)).toHaveLength(1);
+		expect(await skills()).toHaveLength(1);
 	});
 });

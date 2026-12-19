@@ -1,10 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
-import { osOutputs } from "../../tenant-store/outputs-schema";
-import { workspaceOutputIndex } from "../../schema/workspace-feed";
-import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { coreTable } from "../../core-store/client";
+import { workspaceOutputIndex as d1WorkspaceOutputIndex } from "../../schema/workspace-feed";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	countArchivedOsOutputPurgeCandidates,
 	listArchivedOsOutputPurgeCandidateIds,
@@ -32,20 +29,22 @@ function indexed(outputId: string, revision = 1) {
 	};
 }
 
-describe("archived output purge candidates", () => {
-	let sqlite: DatabaseSync;
-	let db: ReturnType<typeof createDbQueryClient>;
-	beforeEach(() => {
-		sqlite = new DatabaseSync(":memory:");
-		sqlite.exec(
-			"CREATE TABLE organizations (id TEXT PRIMARY KEY); INSERT INTO organizations VALUES ('org-1'), ('org-2');",
-		);
-		sqlite.exec(schemaDdl(workspaceOutputIndex));
-		db = createDbQueryClient(createD1Facade(sqlite));
-	});
-	afterEach(() => sqlite.close());
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(
+		"INSERT INTO organizations(id, name, slug) VALUES ('org-1', 'Org 1', 'org-1'), ('org-2', 'Org 2', 'org-2')",
+	);
+	return {
+		db,
+		engine,
+		workspaceOutputIndex: coreTable(db, d1WorkspaceOutputIndex),
+	};
+}
 
+describe("archived output purge candidates", () => {
 	it("pages and counts current archived index rows without shared document tables", async () => {
+		const { db, workspaceOutputIndex } = await fixture();
 		for (const row of [
 			indexed("b"),
 			indexed("a"),
@@ -74,6 +73,7 @@ describe("archived output purge candidates", () => {
 	});
 
 	it("applies the same exclusive time cutoff to listing and counting", async () => {
+		const { db, workspaceOutputIndex } = await fixture();
 		await db
 			.insert(workspaceOutputIndex)
 			.values([
@@ -92,16 +92,11 @@ describe("archived output purge candidates", () => {
 	});
 
 	it("ignores shared-only rows and stale shared status, and deduplicates indexed ids", async () => {
-		sqlite.exec(schemaDdl(osOutputs));
-		await db.insert(osOutputs).values({
-			id: "shared-only",
-			organizationId: "org-1",
-			kind: "document",
-			title: "Legacy",
-			status: "archived",
-			createdByKind: "user",
-			createdById: "u-1",
-		});
+		const { db, engine, workspaceOutputIndex } = await fixture();
+		// Core Postgres has no shared os_outputs table, so these reads cannot consult it.
+		expect(
+			(await engine.query("SELECT to_regclass('os_outputs') AS t")).rows,
+		).toEqual([{ t: null }]);
 		await db
 			.insert(workspaceOutputIndex)
 			.values([

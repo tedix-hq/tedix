@@ -6,21 +6,27 @@ import {
 	describe,
 	expect,
 	it,
+	onTestFinished,
 	vi,
 } from "vite-plus/test";
-import { createDbClient } from "../../client";
-import { apps } from "../../schema/apps";
-import { appCatalog, appCatalogStoreListings } from "../../schema/catalog";
+import { createDbClient, type DbClient } from "../../client";
+import { coreTable } from "../../core-store/client";
+import { apps as schemaApps } from "../../schema/apps";
+import {
+	appCatalog as schemaAppCatalog,
+	appCatalogStoreListings as schemaStoreListings,
+} from "../../schema/catalog";
 import {
 	appCatalogMcpPrompts,
 	appCatalogMcpResources,
 	appCatalogMcpResourceTemplates,
-	appCatalogMcpTools,
+	appCatalogMcpTools as schemaMcpTools,
 } from "../../schema/catalog-mcp";
-import { upstreamDriftReports } from "../../schema/catalog-sync";
-import { appTools } from "../../schema/tools";
+import { upstreamDriftReports as schemaDriftReports } from "../../schema/catalog-sync";
+import { appTools as schemaAppTools } from "../../schema/tools";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	buildCatalogQualityReport,
 	runCatalogDriftDetection,
@@ -52,21 +58,51 @@ beforeEach(() => {
 	});
 });
 
-function setup() {
+async function setup() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	// Pin now() for SQL cutoffs; JavaScript fake timers do not affect SQL now.
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES ('org-fictional', 'Fictional', 'org-fictional');
+		CREATE SCHEMA test_clock;
+		CREATE FUNCTION test_clock.now() RETURNS timestamptz LANGUAGE sql STABLE
+			AS $$ SELECT '${NOW}'::timestamptz $$;
+		SET search_path = test_clock, pg_catalog, "$user", public;
+	`);
+	// A read-only session rejects any write the callback attempts.
+	const readOnly = async <T>(run: () => Promise<T>) => {
+		await engine.exec("SET default_transaction_read_only = on");
+		try {
+			return await run();
+		} finally {
+			await engine.exec("SET default_transaction_read_only = off");
+		}
+	};
+	const setMetadata = async (metadata: string, id?: string) => {
+		await engine.query(
+			`UPDATE apps SET metadata = $1::jsonb${id ? " WHERE id = $2" : ""}`,
+			id ? [metadata, id] : [metadata],
+		);
+	};
+	return { db, readOnly, setMetadata };
+}
+
+/** For cases that depend on D1 itself: its bound-parameter ceiling and malformed JSON text. */
+function d1Setup() {
 	const sqlite = new DatabaseSync(":memory:");
 	databases.push(sqlite);
 	sqlite.exec("PRAGMA foreign_keys = OFF");
 	sqlite.exec(
 		schemaDdl(
-			appCatalog,
-			appCatalogMcpTools,
+			schemaAppCatalog,
+			schemaMcpTools,
 			appCatalogMcpResources,
 			appCatalogMcpResourceTemplates,
 			appCatalogMcpPrompts,
-			appCatalogStoreListings,
-			apps,
-			appTools,
-			upstreamDriftReports,
+			schemaStoreListings,
+			schemaApps,
+			schemaAppTools,
+			schemaDriftReports,
 		),
 	);
 	// Pin SQLite's clock; JavaScript fake timers do not affect SQL now.
@@ -77,19 +113,26 @@ function setup() {
 		},
 		{ maxBoundParams: 100 },
 	);
-	const changes = () =>
-		sqlite.prepare("SELECT total_changes() AS changes").get();
-	return { sqlite, changes, db: createDbClient(d1) };
+	const setMetadata = async (metadata: string) => {
+		sqlite.prepare("UPDATE apps SET metadata = ?").run(metadata);
+	};
+	return { db: createDbClient(d1), setMetadata };
 }
 
-type Db = ReturnType<typeof setup>["db"];
+type Db = DbClient;
+const appCatalog = (db: Db) => coreTable(db, schemaAppCatalog);
+const appCatalogStoreListings = (db: Db) => coreTable(db, schemaStoreListings);
+const appCatalogMcpTools = (db: Db) => coreTable(db, schemaMcpTools);
+const apps = (db: Db) => coreTable(db, schemaApps);
+const appTools = (db: Db) => coreTable(db, schemaAppTools);
+const upstreamDriftReports = (db: Db) => coreTable(db, schemaDriftReports);
 
 async function seedCatalog(
 	db: Db,
 	id: string,
-	values: Partial<typeof appCatalog.$inferInsert> = {},
+	values: Partial<typeof schemaAppCatalog.$inferInsert> = {},
 ) {
-	await db.insert(appCatalog).values({
+	await db.insert(appCatalog(db)).values({
 		id,
 		name: id,
 		slug: id,
@@ -104,7 +147,7 @@ async function seedCatalog(
 		lastSyncedAt: NOW,
 		...values,
 	});
-	await db.insert(appCatalogStoreListings).values({
+	await db.insert(appCatalogStoreListings(db)).values({
 		id: `listing-${id}`,
 		catalogAppId: id,
 		source: "chatgpt",
@@ -120,7 +163,7 @@ function seedTool(
 	lastSeenAt = NOW,
 	removedAt: string | null = null,
 ) {
-	return db.insert(appCatalogMcpTools).values({
+	return db.insert(appCatalogMcpTools(db)).values({
 		id,
 		catalogAppId,
 		toolName: `list_entries-${id}`,
@@ -133,10 +176,10 @@ function seedTool(
 function seedApp(
 	db: Db,
 	id: string,
-	catalogAppId: string,
-	values: Partial<typeof apps.$inferInsert> = {},
+	catalogAppId: string | null,
+	values: Partial<typeof schemaApps.$inferInsert> = {},
 ) {
-	return db.insert(apps).values({
+	return db.insert(apps(db)).values({
 		id,
 		catalogAppId,
 		name: `Fictional ${id}`,
@@ -147,7 +190,7 @@ function seedApp(
 }
 
 function seedAppTool(db: Db, appId: string, id: string) {
-	return db.insert(appTools).values({
+	return db.insert(appTools(db)).values({
 		id,
 		appId,
 		toolId: "list_entries",
@@ -158,7 +201,7 @@ function seedAppTool(db: Db, appId: string, id: string) {
 
 describe("buildCatalogQualityReport", () => {
 	it("counts only active stale rows strictly older than the cutoff", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		await seedCatalog(db, "fictional-boundary");
 		for (const [id, lastSeenAt, removedAt] of [
 			["exact", "2026-10-06T12:00:00.000Z", null],
@@ -185,7 +228,7 @@ describe("buildCatalogQualityReport", () => {
 	});
 
 	it("reports every quality code once with exact severity and counts without writes", async () => {
-		const { db, changes } = setup();
+		const { db, readOnly } = await setup();
 		await seedCatalog(db, "missing-name", { name: "  " });
 		await seedCatalog(db, "missing-slug", { slug: " " });
 		await seedCatalog(db, "missing-logo", { logoUrl: null, richContent: null });
@@ -193,9 +236,9 @@ describe("buildCatalogQualityReport", () => {
 		await seedCatalog(db, "weak-description", { description: "Thin." });
 		await seedCatalog(db, "missing-source");
 		await db
-			.update(appCatalogStoreListings)
+			.update(appCatalogStoreListings(db))
 			.set({ sourceAppId: " " })
-			.where(eq(appCatalogStoreListings.catalogAppId, "missing-source"));
+			.where(eq(appCatalogStoreListings(db).catalogAppId, "missing-source"));
 		await seedCatalog(db, "leak", { baseUrl: "http://localhost/rpc/tools" });
 		await seedCatalog(db, "duplicate-a", { slug: "Fictional.Entry" });
 		await seedCatalog(db, "duplicate-b", { slug: "fictional_entry" });
@@ -208,9 +251,7 @@ describe("buildCatalogQualityReport", () => {
 			description: "",
 			logoUrl: null,
 		});
-		const before = changes();
-		const report = await buildCatalogQualityReport(db);
-		expect(changes()).toEqual(before);
+		const report = await readOnly(() => buildCatalogQualityReport(db));
 		expect(report).toMatchObject({
 			catalogAppId: null,
 			staleLastSeenDays: 14,
@@ -242,7 +283,7 @@ describe("buildCatalogQualityReport", () => {
 	});
 
 	it("scopes ordinary issues and duplicate groups to catalogAppId", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		await seedCatalog(db, "chosen", {
 			description: "Short",
 			slug: "same.slug",
@@ -271,9 +312,10 @@ describe("buildCatalogQualityReport", () => {
 	});
 
 	it("distinguishes missing listings from blank IDs and proxy tools from public proxies", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		await seedCatalog(db, "fictional-proxy");
-		await db.delete(appCatalogStoreListings);
+		await db.delete(appCatalogStoreListings(db));
+		await seedApp(db, "base", null);
 		await seedApp(db, "fictional-proxy", "fictional-proxy", {
 			sourceAppId: "base",
 			visibility: "public",
@@ -302,7 +344,7 @@ describe("buildCatalogQualityReport", () => {
 	] as const)(
 		"classifies logo %s with status %s",
 		async (logoUrl, logoStatus, expected) => {
-			const { db } = setup();
+			const { db } = await setup();
 			await seedCatalog(db, "fictional-asset", {
 				logoUrl,
 				rawData: { quality: { logoStatus } },
@@ -318,7 +360,7 @@ describe("buildCatalogQualityReport", () => {
 		[0, 1],
 		[400, 365],
 	] as const)("clamps staleLastSeenDays %s to %s", async (input, expected) => {
-		const { db } = setup();
+		const { db } = await setup();
 		await seedCatalog(db, "fictional-stale");
 		await seedTool(db, "fictional-stale", "old", "2020-01-01T00:00:00.000Z");
 		const report = await buildCatalogQualityReport(db, {
@@ -329,7 +371,8 @@ describe("buildCatalogQualityReport", () => {
 	});
 
 	it("caps quality results at 200 and scans over 100 apps within the D1 parameter ceiling", async () => {
-		const { db } = setup();
+		// Stays on D1: it asserts the D1 bound-parameter ceiling.
+		const { db } = d1Setup();
 		for (let index = 0; index < 205; index++)
 			await seedCatalog(db, `fictional-${index}`, { name: "" });
 		expect(await buildCatalogQualityReport(db)).toMatchObject({
@@ -344,14 +387,14 @@ describe("buildCatalogQualityReport", () => {
 
 describe("runCatalogIntegrityMaintenance", () => {
 	async function fixture() {
-		const state = setup();
+		const state = await setup();
 		await seedCatalog(state.db, "a-fictional-repair", {
 			mcpToolCount: 7,
 			baseUrl: "https://api.example.test/mcp",
 			description: "Short",
 		});
 		await seedCatalog(state.db, "b-fictional-other", { mcpToolCount: 9 });
-		await state.db.insert(appCatalogMcpTools).values({
+		await state.db.insert(appCatalogMcpTools(state.db)).values({
 			id: "repair-tool",
 			catalogAppId: "a-fictional-repair",
 			toolName: "list_entries",
@@ -365,16 +408,16 @@ describe("runCatalogIntegrityMaintenance", () => {
 		return state;
 	}
 	const catalogRows = (db: Db) =>
-		db.select().from(appCatalog).orderBy(appCatalog.id);
+		db.select().from(appCatalog(db)).orderBy(appCatalog(db).id);
 
 	it("apply:false writes nothing while composing integrity, quality and write-capability reports", async () => {
-		const { db, changes } = await fixture();
-		const before = changes();
-		const report = await runCatalogIntegrityMaintenance(db, {
-			apply: false,
-			catalogAppId: "a-fictional-repair",
-		});
-		expect(changes()).toEqual(before);
+		const { db, readOnly } = await fixture();
+		const report = await readOnly(() =>
+			runCatalogIntegrityMaintenance(db, {
+				apply: false,
+				catalogAppId: "a-fictional-repair",
+			}),
+		);
 		expect(report).toMatchObject({
 			apply: false,
 			checkedApps: 1,
@@ -394,9 +437,11 @@ describe("runCatalogIntegrityMaintenance", () => {
 		"apply:%s repairs only provenance and tool count, preserving advisory issues and other apps",
 		async (apply) => {
 			const { db } = await fixture();
-			const beforeTools = await db.select().from(appTools);
+			const beforeTools = await db.select().from(appTools(db));
 			const [beforeCatalog, beforeOther] = await catalogRows(db);
-			const [beforeSnapshot] = await db.select().from(appCatalogMcpTools);
+			const [beforeSnapshot] = await db.select().from(appCatalogMcpTools(db));
+			// CURRENT_TIMESTAMP stamps the repair; only now() is pinned.
+			const started = new Date().toISOString().replace("T", " ").slice(0, 19);
 			const report = await runCatalogIntegrityMaintenance(db, {
 				apply,
 				catalogAppId: "a-fictional-repair",
@@ -409,11 +454,19 @@ describe("runCatalogIntegrityMaintenance", () => {
 				qualityReport: { issueCount: 1 },
 				writeCapabilityReport: { totalTools: 1 },
 			});
-			expect(await catalogRows(db)).toEqual([
-				{ ...beforeCatalog, mcpToolCount: 1, updatedAt: "2026-10-20 12:00:00" },
+			const [repaired, other] = await catalogRows(db);
+			expect([repaired, other]).toEqual([
+				{
+					...beforeCatalog,
+					mcpToolCount: 1,
+					updatedAt: expect.stringMatching(
+						/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/,
+					),
+				},
 				beforeOther,
 			]);
-			expect(await db.select().from(appCatalogMcpTools)).toEqual([
+			expect(repaired!.updatedAt! >= started).toBe(true);
+			expect(await db.select().from(appCatalogMcpTools(db))).toEqual([
 				{
 					...beforeSnapshot,
 					schemaDialect: "json-schema-2020-12",
@@ -423,7 +476,7 @@ describe("runCatalogIntegrityMaintenance", () => {
 					schemaSyncedAt: expect.any(String),
 				},
 			]);
-			expect(await db.select().from(appTools)).toEqual(beforeTools);
+			expect(await db.select().from(appTools(db))).toEqual(beforeTools);
 			const repeated = await runCatalogIntegrityMaintenance(db, {
 				apply: true,
 				catalogAppId: "a-fictional-repair",
@@ -433,7 +486,7 @@ describe("runCatalogIntegrityMaintenance", () => {
 	);
 
 	it("limit narrows integrity scanning and count repairs", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		await seedCatalog(db, "a-fictional", { mcpToolCount: 3 });
 		await seedCatalog(db, "b-fictional", { mcpToolCount: 4 });
 		const report = await runCatalogIntegrityMaintenance(db, {
@@ -453,7 +506,7 @@ describe("runCatalogDriftDetection", () => {
 	async function seedCandidate(
 		db: Db,
 		id: string,
-		values: Partial<typeof appCatalog.$inferInsert> = {},
+		values: Partial<typeof schemaAppCatalog.$inferInsert> = {},
 	) {
 		await seedCatalog(db, id, {
 			mcpEndpointNormalized: `https://${id}.example.test/mcp`,
@@ -485,7 +538,7 @@ describe("runCatalogDriftDetection", () => {
 	] as const)(
 		"saves and resolves %s after syncing an eligible base app",
 		async (driftType) => {
-			const { db } = setup();
+			const { db } = await setup();
 			await seedCandidate(db, "fictional-drift");
 			await seedBase(db, "fictional-drift");
 			vi.mocked(checkUpstreamDrift).mockResolvedValue(drift(driftType));
@@ -503,7 +556,7 @@ describe("runCatalogDriftDetection", () => {
 				dryRun: false,
 				disableRemoved: true,
 			});
-			expect(await db.select().from(upstreamDriftReports)).toMatchObject([
+			expect(await db.select().from(upstreamDriftReports(db))).toMatchObject([
 				{
 					catalogAppId: "fictional-drift",
 					drifts: drift(driftType).drifts,
@@ -514,7 +567,7 @@ describe("runCatalogDriftDetection", () => {
 	);
 
 	it("keeps manual reports unresolved when autoSync is false or a drift type is unrecognized", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		await seedCandidate(db, "fictional-manual");
 		await seedBase(db, "fictional-manual");
 		vi.mocked(checkUpstreamDrift).mockResolvedValue(drift("schema_changed"));
@@ -528,22 +581,20 @@ describe("runCatalogDriftDetection", () => {
 		);
 		expect(await detect(db)).toMatchObject({ reportsSaved: 1, autoSyncs: 0 });
 		expect(syncCatalogToolsToApp).not.toHaveBeenCalled();
-		expect(await db.select().from(upstreamDriftReports)).toEqual([
+		expect(await db.select().from(upstreamDriftReports(db))).toEqual([
 			expect.objectContaining({ resolvedAt: null }),
 		]);
 	});
 
 	it("honors per-base-app opt-out and connection policy, excluding tenant proxies", async () => {
-		const { db, sqlite } = setup();
+		const { db, setMetadata } = await setup();
 		await seedCandidate(db, "fictional-policy");
 		await seedBase(db, "fictional-policy", "opted-out");
 		await seedBase(db, "fictional-policy", "opted-in");
-		const setMetadata = (id: string, mcpConfig: object) =>
-			sqlite
-				.prepare("UPDATE apps SET metadata = ? WHERE id = ?")
-				.run(JSON.stringify({ mcpConfig }), id);
-		setMetadata("opted-out", { autoSync: false });
-		setMetadata("opted-in", {
+		const setConfig = (id: string, mcpConfig: object) =>
+			setMetadata(JSON.stringify({ mcpConfig }), id);
+		await setConfig("opted-out", { autoSync: false });
+		await setConfig("opted-in", {
 			connectionProviderId: "fictional-provider",
 			connectionScope: "user",
 		});
@@ -563,10 +614,12 @@ describe("runCatalogDriftDetection", () => {
 	it.each(["{broken", "[]", "null", "42"])(
 		"defaults malformed or non-object metadata %s to tenant sync",
 		async (metadata) => {
-			const { db, sqlite } = setup();
+			// Postgres jsonb cannot hold malformed JSON, so that case stays on D1.
+			const { db, setMetadata } =
+				metadata === "{broken" ? d1Setup() : await setup();
 			await seedCandidate(db, "fictional-default");
 			await seedBase(db, "fictional-default");
-			sqlite.prepare("UPDATE apps SET metadata = ?").run(metadata);
+			await setMetadata(metadata);
 			vi.mocked(checkUpstreamDrift).mockResolvedValue(drift("new_upstream"));
 			expect(await detect(db)).toMatchObject({ autoSyncs: 1 });
 			expect(syncCatalogToolsToApp).toHaveBeenCalledWith(
@@ -580,7 +633,7 @@ describe("runCatalogDriftDetection", () => {
 	);
 
 	it("prioritizes base apps, applies limit and catalogAppId, and skips disabled, endpointless and auth-required upstreams", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		await seedCandidate(db, "a-without-base");
 		await seedCandidate(db, "z-with-base", { healthStatus: "degraded" });
 		await seedBase(db, "z-with-base");
@@ -605,11 +658,11 @@ describe("runCatalogDriftDetection", () => {
 			reportsSaved: 0,
 		});
 		expect(probed()).toHaveLength(2);
-		expect(await db.select().from(upstreamDriftReports)).toEqual([]);
+		expect(await db.select().from(upstreamDriftReports(db))).toEqual([]);
 	});
 
 	it("checks auth-required generated apps and leaves reports manual without a base app", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		await seedCandidate(db, "fictional-generated", {
 			healthStatus: "requires_auth",
 			toolSource: "openapi",
@@ -624,7 +677,7 @@ describe("runCatalogDriftDetection", () => {
 	});
 
 	it("records failures per app and continues, preserving an unresolved report after sync failure", async () => {
-		const { db } = setup();
+		const { db } = await setup();
 		await seedCandidate(db, "a-probe-failure");
 		await seedCandidate(db, "b-sync-failure");
 		await seedBase(db, "b-sync-failure");
@@ -644,7 +697,7 @@ describe("runCatalogDriftDetection", () => {
 				{ catalogAppId: "a-probe-failure", error: "Fictional probe failed" },
 			],
 		});
-		expect(await db.select().from(upstreamDriftReports)).toEqual([
+		expect(await db.select().from(upstreamDriftReports(db))).toEqual([
 			expect.objectContaining({
 				catalogAppId: "b-sync-failure",
 				resolvedAt: null,

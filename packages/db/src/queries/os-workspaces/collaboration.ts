@@ -151,14 +151,28 @@ export async function listOsIdsWithCollaborationProposals(
 function appDraftPreviewContent(db: DbQueryClient, content: string) {
 	const osCollaborationProposals = coreTable(db, d1OsCollaborationProposals);
 	if (coreStore(db) === "postgres") {
-		return sql<string>`case when pg_input_is_valid(${content}, 'jsonb') then
-			case when pg_input_is_valid(${osCollaborationProposals.content}, 'jsonb') then
-				case when jsonb_typeof(${osCollaborationProposals.content}::jsonb -> 'sourceBlueprintRevisionId') = 'string'
-					then jsonb_set(${content}::text::jsonb, '{sourceBlueprintRevisionId}',
-						${osCollaborationProposals.content}::jsonb -> 'sourceBlueprintRevisionId')::text
-					else (${content}::text::jsonb - 'sourceBlueprintRevisionId')::text end
-				else (${content}::text::jsonb - 'sourceBlueprintRevisionId')::text end
-			else ${content} end`;
+		// Postgres folds casts of bound values while planning, so parse the
+		// incoming draft here and keep its text as sent, as json_set does on D1.
+		let draft: unknown;
+		try {
+			draft = JSON.parse(content);
+		} catch {
+			return sql<string>`${content}`;
+		}
+		if (!draft || typeof draft !== "object" || Array.isArray(draft))
+			return sql<string>`${content}`;
+		const { sourceBlueprintRevisionId: _, ...rest } = draft as Record<
+			string,
+			unknown
+		>;
+		const unpinned = JSON.stringify(rest);
+		const head = unpinned === "{}" ? "{" : `${unpinned.slice(0, -1)},`;
+		const pin = sql`${osCollaborationProposals.content}::jsonb -> 'sourceBlueprintRevisionId'`;
+		return sql<string>`case when pg_input_is_valid(${osCollaborationProposals.content}, 'jsonb') then
+			case when jsonb_typeof(${pin}) = 'string'
+				then ${`${head}"sourceBlueprintRevisionId":`}::text || (${pin})::text || '}'
+				else ${unpinned}::text end
+			else ${unpinned}::text end`;
 	}
 	return sql<string>`case
 		when json_valid(${osCollaborationProposals.content}) and

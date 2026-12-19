@@ -1,7 +1,5 @@
-import { expect, it } from "vite-plus/test";
-import { createDbClient } from "../client";
-import { createD1Facade } from "../test/d1-facade";
-import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	findSiteUpgradeWork,
 	listSiteVersionProjects,
@@ -9,20 +7,22 @@ import {
 } from "./site-versions";
 
 it("scopes version reports to configured projects and preserves unrelated metadata", async () => {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite.exec(`INSERT INTO work_items (id, org_id, project_id, title, created_at, admission_spec_revision) VALUES
-		('other-upgrade', 'org-b', 'site-project', 'Upgrade emdash to 2.0.0', '2026-01-01', 'test'),
-		('own-upgrade', 'org-a', 'site-project', 'Upgrade emdash to 2.0.0', '2026-01-02', 'test');`);
-	const insert = sqlite.prepare(
-		"INSERT INTO projects (id, org_id, key, name, metadata, archived_at, created_at) VALUES (?, ?, ?, ?, ?, ?, '2026-01-01')",
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(
+		"INSERT INTO organizations (id, name, slug) VALUES ('org-a', 'A', 'org-a'), ('org-b', 'B', 'org-b')",
 	);
 	const project = (
 		id: string,
 		org: string,
 		metadata: string,
 		archivedAt: string | null = null,
-	) => insert.run(id, org, id, id, metadata, archivedAt);
-	project(
+	) =>
+		engine.query(
+			"INSERT INTO projects (id, org_id, key, name, metadata, archived_at, created_at) VALUES ($1, $2, $1, $1, $3::jsonb, $4, '2026-01-01')",
+			[id, org, metadata, archivedAt],
+		);
+	await project(
 		"site-project",
 		"org-a",
 		JSON.stringify({
@@ -30,19 +30,21 @@ it("scopes version reports to configured projects and preserves unrelated metada
 			other: { keep: true },
 		}),
 	);
-	project(
+	await project(
 		"other-project",
 		"org-b",
 		JSON.stringify({ siteVersionCheck: { enabled: true } }),
 	);
-	project("disabled", "org-a", "{}");
-	project(
+	await project("disabled", "org-a", "{}");
+	await project(
 		"archived",
 		"org-a",
 		JSON.stringify({ siteVersionCheck: { enabled: true } }),
 		"2026-01-01",
 	);
-	const db = createDbClient(createD1Facade(sqlite));
+	await engine.exec(`INSERT INTO work_items (id, org_id, project_id, title, created_at, admission_spec_revision) VALUES
+		('other-upgrade', 'org-b', 'site-project', 'Upgrade emdash to 2.0.0', '2026-01-01', 'test'),
+		('own-upgrade', 'org-a', 'site-project', 'Upgrade emdash to 2.0.0', '2026-01-02', 'test');`);
 	expect(
 		await findSiteUpgradeWork(
 			db,
@@ -68,22 +70,17 @@ it("scopes version reports to configured projects and preserves unrelated metada
 		sites: [],
 		alerts: [],
 	};
+	const metadata = async () =>
+		(
+			await engine.query<{ metadata: unknown }>(
+				"SELECT metadata FROM projects WHERE id = $1",
+				["site-project"],
+			)
+		).rows[0]!.metadata;
 	await saveSiteVersionReport(db, "site-project", "org-b", report);
-	expect(
-		JSON.parse(
-			sqlite
-				.prepare("SELECT metadata FROM projects WHERE id = ?")
-				.get("site-project")!.metadata as string,
-		),
-	).not.toHaveProperty("siteVersionReport");
+	expect(await metadata()).not.toHaveProperty("siteVersionReport");
 	await saveSiteVersionReport(db, "site-project", "org-a", report);
-	expect(
-		JSON.parse(
-			sqlite
-				.prepare("SELECT metadata FROM projects WHERE id = ?")
-				.get("site-project")!.metadata as string,
-		),
-	).toEqual({
+	expect(await metadata()).toEqual({
 		siteVersionCheck: { enabled: true },
 		other: { keep: true },
 		siteVersionReport: report,

@@ -1,17 +1,14 @@
-import { DatabaseSync } from "node:sqlite";
 import { and, eq, isNull } from "drizzle-orm";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbClient } from "../../client";
-import { appCatalog } from "../../schema/catalog";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { coreTable } from "../../core-store/client";
+import { appCatalog as schemaAppCatalog } from "../../schema/catalog";
 import {
-	appCatalogMcpPrompts,
-	appCatalogMcpResourceTemplates,
-	appCatalogMcpTools,
+	appCatalogMcpPrompts as schemaPrompts,
+	appCatalogMcpResourceTemplates as schemaResourceTemplates,
+	appCatalogMcpTools as schemaTools,
 } from "../../schema/catalog-mcp";
-import { upstreamDriftReports } from "../../schema/catalog-sync";
-import { apps } from "../../schema/apps";
-import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import { apps as schemaApps } from "../../schema/apps";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { checkCatalogIntegrity } from "@tedix/db/queries/catalog/catalog-integrity";
 import {
 	syncCatalogMcpPrompts,
@@ -27,31 +24,27 @@ import { checkUpstreamDrift } from "./upstream-drift";
 
 const CATALOG_APP_ID = "catalog-dataforseo";
 
-function setup() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = OFF;");
-	sqlite.exec(
-		schemaDdl(
-			appCatalog,
-			appCatalogMcpTools,
-			appCatalogMcpResourceTemplates,
-			appCatalogMcpPrompts,
-			upstreamDriftReports,
-			apps,
-		),
-	);
-	const facade = createD1Facade(sqlite);
-	let batchCalls = 0;
-	const originalBatch = facade.batch.bind(facade);
-	facade.batch = ((statements) => {
-		batchCalls++;
-		return originalBatch(statements);
-	}) as D1Database["batch"];
-	return { db: createDbClient(facade), batchCalls: () => batchCalls };
+async function setup() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	const batch = vi.spyOn(db, "batch");
+	return {
+		db,
+		engine,
+		batchCalls: () => batch.mock.calls.length,
+		appCatalog: coreTable(db, schemaAppCatalog),
+		appCatalogMcpTools: coreTable(db, schemaTools),
+		appCatalogMcpResourceTemplates: coreTable(db, schemaResourceTemplates),
+		appCatalogMcpPrompts: coreTable(db, schemaPrompts),
+		apps: coreTable(db, schemaApps),
+	};
 }
 
 it("pages through enabled upstream catalog entries once regardless of install count", async () => {
-	const { db } = setup();
+	const { db, engine, appCatalog, apps } = await setup();
+	await engine.exec(
+		"INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org')",
+	);
 	const catalog = {
 		name: "Example",
 		connectorType: "MCP" as const,
@@ -80,7 +73,7 @@ it("pages through enabled upstream catalog entries once regardless of install co
 });
 
 it("keeps active tools and the open drift report when upstream lists no tools", async () => {
-	const { db } = setup();
+	const { db, appCatalog } = await setup();
 	await db.insert(appCatalog).values({
 		id: CATALOG_APP_ID,
 		name: "Search",
@@ -127,7 +120,7 @@ it("keeps active tools and the open drift report when upstream lists no tools", 
 
 describe("syncCatalogMcpTools", () => {
 	it("persists output-only drift and reports it only when the schema changes", async () => {
-		const { db } = setup();
+		const { db, appCatalog, appCatalogMcpTools } = await setup();
 		await db.insert(appCatalog).values({
 			id: CATALOG_APP_ID,
 			name: "Search",
@@ -162,7 +155,7 @@ describe("syncCatalogMcpTools", () => {
 	});
 
 	it("reconciles write labels through full and partial inventories", async () => {
-		const { db } = setup();
+		const { db, appCatalog } = await setup();
 		await db.insert(appCatalog).values({
 			id: CATALOG_APP_ID,
 			name: "Docs",
@@ -189,7 +182,7 @@ describe("syncCatalogMcpTools", () => {
 	});
 
 	it("stores only ToolAnnotations keys and parks upstream extras in _meta", async () => {
-		const { db } = setup();
+		const { db, appCatalog, appCatalogMcpTools } = await setup();
 		await db.insert(appCatalog).values({
 			id: CATALOG_APP_ID,
 			name: "Slides",
@@ -229,7 +222,7 @@ describe("syncCatalogMcpTools", () => {
 	});
 
 	it("repairs a stale positive count with no snapshot rows, only in apply mode", async () => {
-		const { db } = setup();
+		const { db, appCatalog } = await setup();
 		await db.insert(appCatalog).values({
 			id: CATALOG_APP_ID,
 			name: "Empty snapshot",
@@ -267,8 +260,8 @@ describe("syncCatalogMcpTools", () => {
 				.toolCounts,
 		).toBe(0);
 	});
-	it("batches a large official MCP inventory into one D1 round trip", async () => {
-		const { db, batchCalls } = setup();
+	it("batches a large official MCP inventory into one round trip", async () => {
+		const { db, appCatalog, appCatalogMcpTools, batchCalls } = await setup();
 		await db.insert(appCatalog).values({
 			id: CATALOG_APP_ID,
 			name: "DataForSEO",
@@ -314,7 +307,12 @@ describe("syncCatalogMcpTools", () => {
 
 describe("catalog MCP metadata sync", () => {
 	it("preserves resource template metadata and prompt definition metadata", async () => {
-		const { db } = setup();
+		const {
+			db,
+			appCatalog,
+			appCatalogMcpResourceTemplates,
+			appCatalogMcpPrompts,
+		} = await setup();
 		await db.insert(appCatalog).values({
 			id: CATALOG_APP_ID,
 			name: "Docs",

@@ -104,6 +104,7 @@ function visibleEntries(catalogId: string) {
 	};
 }
 
+// D1-only: asserts D1's 100-parameter limit and dangling catalog references that Postgres foreign keys reject.
 it("isolates visible catalog entries above D1's 100-parameter limit", async () => {
 	const { sqlite, addApp, addCatalog, addEntries } = fixture();
 	const catalogIds = Array.from(

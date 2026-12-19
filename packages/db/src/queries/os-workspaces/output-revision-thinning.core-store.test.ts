@@ -20,7 +20,7 @@ import {
 } from "../../schema/workspace-feed";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import { createMigratedPGlite } from "../../test/pglite-facade";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	announceOsWorkspaceChange,
 	getLatestOsWorkspaceEventCursor,
@@ -43,7 +43,9 @@ const scope = { organizationId: "org-1", workspaceId: "ws-1" };
 for (const store of ["d1", "postgres"] as const) {
 	describe(`workspace core store: ${store}`, () => {
 		let sqlite: DatabaseSync | undefined;
-		let pglite: Awaited<ReturnType<typeof createMigratedPGlite>> | undefined;
+		let postgres:
+			| Awaited<ReturnType<typeof createMigratedPostgres>>
+			| undefined;
 		let db: DbQueryClient;
 
 		beforeAll(async () => {
@@ -51,8 +53,8 @@ for (const store of ["d1", "postgres"] as const) {
 				sqlite = createMigratedSqlite();
 				db = createDbQueryClient(createD1Facade(sqlite));
 			} else {
-				pglite = await createMigratedPGlite();
-				db = pglite.db;
+				postgres = await createMigratedPostgres();
+				db = postgres.db;
 			}
 			await db.insert(coreTable(db, organizations)).values({
 				id: scope.organizationId,
@@ -74,7 +76,7 @@ for (const store of ["d1", "postgres"] as const) {
 
 		afterAll(async () => {
 			sqlite?.close();
-			await pglite?.close();
+			await postgres?.close();
 		});
 
 		it("pages eligible auto-saves, rechecks late references, and keeps the current index row", async () => {

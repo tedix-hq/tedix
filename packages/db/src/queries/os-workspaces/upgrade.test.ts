@@ -1,10 +1,8 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
-import { osGadgetRevisions, osGadgets } from "../../schema/os-gadgets";
-import { osWorkspaces } from "../../schema/os-workspaces";
-import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import {
+	createMigratedPostgres,
+	type PostgresTestEngine,
+} from "../../test/test-postgres";
 import {
 	applyOsBlueprintUpgrade,
 	recordOsWorkspaceBlueprintDecision,
@@ -23,15 +21,11 @@ const DECISION = '{"version":1,"decision":"applied"}';
 const RUNTIME_MANIFEST =
 	'{"entry":"tedix:runtime/v1","config":{"triggers":[]}}';
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(`
-		PRAGMA foreign_keys = ON;
-		CREATE TABLE organizations (id TEXT PRIMARY KEY NOT NULL);
-		INSERT INTO organizations (id) VALUES ('org-1'), ('org-2');
-	`);
-	sqlite.exec(schemaDdl(osWorkspaces, osGadgets, osGadgetRevisions));
-	sqlite.exec(`
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES ('org-1', 'Org 1', 'org-1'), ('org-2', 'Org 2', 'org-2');
 		INSERT INTO os_workspaces (
 			id, organization_id, name, status,
 			source_blueprint_id, source_blueprint_revision_id,
@@ -64,7 +58,7 @@ function fixture() {
 			('gdrev-drop-1', 'org-1', 'gd-drop', 1, '{"entry":"drop.ts"}',
 				'user', 'u-0', '${SEEDED_AT}');
 	`);
-	return { db: createDbQueryClient(createD1Facade(sqlite)), sqlite };
+	return { db, engine };
 }
 
 const ACCOUNTABILITY = {
@@ -128,22 +122,24 @@ function plan(
 	};
 }
 
-function snapshot(sqlite: DatabaseSync) {
+async function snapshot(engine: PostgresTestEngine) {
 	return {
-		workspace: sqlite.prepare("SELECT * FROM os_workspaces").get(),
-		gadgets: sqlite.prepare("SELECT * FROM os_gadgets ORDER BY id").all(),
-		revisions: sqlite
-			.prepare("SELECT * FROM os_gadget_revisions ORDER BY gadget_id, revision")
-			.all(),
+		workspace: (await engine.query("SELECT * FROM os_workspaces")).rows[0],
+		gadgets: (await engine.query("SELECT * FROM os_gadgets ORDER BY id")).rows,
+		revisions: (
+			await engine.query(
+				"SELECT * FROM os_gadget_revisions ORDER BY gadget_id, revision",
+			)
+		).rows,
 	};
 }
 
 describe("os blueprint upgrade application", () => {
 	it("reconciles gadgets, preserves revision history, and retains the previous pin", async () => {
-		const { db, sqlite } = fixture();
+		const { db, engine } = await fixture();
 		const input = plan();
 		// An ordinary gadget edit took revision 2 after the plan was prepared.
-		sqlite.exec(`
+		await engine.exec(`
 			INSERT INTO os_gadget_revisions (
 				id, organization_id, gadget_id, revision, manifest,
 				created_by_kind, created_by_id, created_at
@@ -151,12 +147,12 @@ describe("os blueprint upgrade application", () => {
 				'user', 'u-9', '${SEEDED_AT}');
 			UPDATE os_gadgets SET current_revision_id = 'gdrev-keep-2' WHERE id = 'gd-keep';
 		`);
-		const { revisions: previousRevisions } = snapshot(sqlite);
+		const { revisions: previousRevisions } = await snapshot(engine);
 		await expect(applyOsBlueprintUpgrade(db, input)).resolves.toMatchObject({
 			ok: true,
 		});
 
-		const { workspace, gadgets, revisions } = snapshot(sqlite);
+		const { workspace, gadgets, revisions } = await snapshot(engine);
 		expect(workspace).toMatchObject({
 			source_blueprint_revision_id: CANDIDATE_REVISION,
 			source_blueprint_revision_number: 2,
@@ -175,13 +171,13 @@ describe("os blueprint upgrade application", () => {
 			{
 				id: "gd-keep",
 				current_revision_id: "gdrev-keep-upgrade",
-				has_runtime_triggers: 1,
+				has_runtime_triggers: true,
 				source_blueprint_revision_id: CANDIDATE_REVISION,
 			},
 			{
 				id: "gd-new",
 				current_revision_id: "gdrev-new-1",
-				has_runtime_triggers: 1,
+				has_runtime_triggers: true,
 				source_blueprint_revision_id: CANDIDATE_REVISION,
 				status: "active",
 			},
@@ -212,15 +208,16 @@ describe("os blueprint upgrade application", () => {
 	});
 
 	it("rolls back gadget writes when the workspace pin update fails", async () => {
-		const { db, sqlite } = fixture();
-		const before = snapshot(sqlite);
-		sqlite.exec(`
+		const { db, engine } = await fixture();
+		const before = await snapshot(engine);
+		await engine.exec(`
+			CREATE FUNCTION refuse_pin() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'pin update refused'; END $$;
 			CREATE TRIGGER refuse_pin BEFORE UPDATE OF source_blueprint_revision_id ON os_workspaces
-			BEGIN SELECT RAISE(ABORT, 'pin update refused'); END;
+			FOR EACH ROW EXECUTE FUNCTION refuse_pin();
 		`);
 
 		await expect(applyOsBlueprintUpgrade(db, plan())).rejects.toThrow();
-		expect(snapshot(sqlite)).toEqual(before);
+		expect(await snapshot(engine)).toEqual(before);
 	});
 
 	it.each([
@@ -229,15 +226,15 @@ describe("os blueprint upgrade application", () => {
 	] as const)(
 		"leaves all rows unchanged when applying with %s",
 		async (_case, overrides) => {
-			const { db, sqlite } = fixture();
-			const before = snapshot(sqlite);
+			const { db, engine } = await fixture();
+			const before = await snapshot(engine);
 			await expect(
 				applyOsBlueprintUpgrade(db, plan(overrides)),
 			).resolves.toEqual({
 				ok: false,
 				reason: "pin_moved",
 			});
-			expect(snapshot(sqlite)).toEqual(before);
+			expect(await snapshot(engine)).toEqual(before);
 		},
 	);
 });
@@ -252,12 +249,12 @@ describe("os workspace blueprint decision", () => {
 	};
 
 	it("changes only the decision and timestamp when staying pinned", async () => {
-		const { db, sqlite } = fixture();
-		const before = snapshot(sqlite);
+		const { db, engine } = await fixture();
+		const before = await snapshot(engine);
 		await expect(
 			recordOsWorkspaceBlueprintDecision(db, decision),
 		).resolves.toBeDefined();
-		expect(snapshot(sqlite)).toEqual({
+		expect(await snapshot(engine)).toEqual({
 			...before,
 			workspace: {
 				...before.workspace,
@@ -273,12 +270,12 @@ describe("os workspace blueprint decision", () => {
 	] as const)(
 		"leaves all rows unchanged when recording a decision with %s",
 		async (_case, overrides) => {
-			const { db, sqlite } = fixture();
-			const before = snapshot(sqlite);
+			const { db, engine } = await fixture();
+			const before = await snapshot(engine);
 			await expect(
 				recordOsWorkspaceBlueprintDecision(db, { ...decision, ...overrides }),
 			).resolves.toBeUndefined();
-			expect(snapshot(sqlite)).toEqual(before);
+			expect(await snapshot(engine)).toEqual(before);
 		},
 	);
 });

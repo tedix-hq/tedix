@@ -1,11 +1,12 @@
-import { DatabaseSync } from "node:sqlite";
 import { eq } from "drizzle-orm";
-import { afterEach, describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
-import { docsBuilds, docsReleases, docsSites } from "../../schema/docs-sites";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { coreTable } from "../../core-store/client";
+import {
+	docsBuilds as d1DocsBuilds,
+	docsSites as d1DocsSites,
+} from "../../schema/docs-sites";
 import { organizations } from "../../schema/organizations";
-import { createD1Facade } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	activateDocsBuild,
 	type ActivateDocsBuildParams,
@@ -18,19 +19,13 @@ const ACTOR = {
 	id: "agent-release-test",
 	sessionId: "session-release-test",
 };
-const databases: DatabaseSync[] = [];
-
-afterEach(() => {
-	for (const sqlite of databases.splice(0)) sqlite.close();
-});
 
 async function setup() {
-	const sqlite = new DatabaseSync(":memory:");
-	databases.push(sqlite);
-	sqlite.exec(schemaDdl(organizations, docsSites, docsBuilds, docsReleases));
-	sqlite.exec("PRAGMA foreign_keys = ON");
-	const db = createDbQueryClient(createD1Facade(sqlite));
-	await db.insert(organizations).values({
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	const docsSites = coreTable(db, d1DocsSites);
+	const docsBuilds = coreTable(db, d1DocsBuilds);
+	await db.insert(coreTable(db, organizations)).values({
 		id: "org-release-test",
 		name: "Release Test",
 		slug: "release-test",
@@ -60,12 +55,12 @@ async function setup() {
 		action: "publish",
 		actor: ACTOR,
 	};
-	return { db, sqlite, params };
+	return { db, engine, docsSites, docsBuilds, params };
 }
 
 describe("Docs activation and release receipt atomicity", () => {
 	it("keeps the live build and receipts intact if recording a rollback fails, then permits retry", async () => {
-		const { db, sqlite, params } = await setup();
+		const { db, engine, docsSites, params } = await setup();
 		const initial = await activateDocsBuild(db, params);
 		const replacement = await activateDocsBuild(db, {
 			...params,
@@ -87,21 +82,19 @@ describe("Docs activation and release receipt atomicity", () => {
 			.set({ updatedAt })
 			.where(eq(docsSites.id, params.siteId));
 
-		// ABORT cancels only the insert. The distinct error proves the site
-		// update ran first, so restoring it requires the D1 batch to roll back.
-		sqlite.exec(`
-			CREATE TRIGGER fail_release_receipt
-			BEFORE INSERT ON docs_releases
-			BEGIN
-				SELECT CASE WHEN
-					(SELECT active_build_id FROM docs_sites WHERE id = NEW.site_id) IS NEW.build_id
-				THEN RAISE(ABORT, 'injected receipt storage failure after site update')
-				ELSE RAISE(ABORT, 'receipt executed without successful site update') END;
-			END;
+		// The receipt insert reads the site update's RETURNING row, so reaching
+		// this trigger proves the update ran; restoring it requires a rollback.
+		await engine.exec(`
+			CREATE FUNCTION fail_release_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN RAISE EXCEPTION 'injected receipt storage failure after site update'; END $$;
+			CREATE TRIGGER fail_release_receipt BEFORE INSERT ON docs_releases
+			FOR EACH ROW EXECUTE FUNCTION fail_release_receipt();
 		`);
-		await expect(activateDocsBuild(db, rollback)).rejects.toThrow(
-			"injected receipt storage failure after site update",
-		);
+		await expect(activateDocsBuild(db, rollback)).rejects.toMatchObject({
+			cause: {
+				message: "injected receipt storage failure after site update",
+			},
+		});
 		expect(await getDocsSiteById(db, params.siteId)).toEqual({
 			...replacement.site,
 			updatedAt,
@@ -111,7 +104,9 @@ describe("Docs activation and release receipt atomicity", () => {
 			initial.release,
 		]);
 
-		sqlite.exec("DROP TRIGGER fail_release_receipt");
+		await engine.exec(
+			"DROP TRIGGER fail_release_receipt ON docs_releases; DROP FUNCTION fail_release_receipt()",
+		);
 		const retried = await activateDocsBuild(db, rollback);
 		expect(retried.site).toMatchObject({
 			activeBuildId: "build-complete",
@@ -156,7 +151,7 @@ describe("Docs activation and release receipt atomicity", () => {
 	});
 
 	it("requires the checked source and refuses to use a rollback receipt as a delegation baseline", async () => {
-		const { db, params } = await setup();
+		const { db, docsSites, docsBuilds, params } = await setup();
 		const baseline = await activateDocsBuild(db, {
 			...params,
 			buildId: "build-old",
@@ -248,12 +243,21 @@ describe("Docs activation and release receipt atomicity", () => {
 			error: /Completed documentation build not found/,
 		},
 	])("rejects $name without writes", async ({ override, error }) => {
-		const { db, sqlite, params } = await setup();
-		const changes = sqlite.prepare("SELECT total_changes() AS count");
-		const changesBefore = changes.get();
+		const { db, engine, params } = await setup();
+		// xmin changes on any rewrite, including an update to identical values.
+		const rows = async () =>
+			(
+				await engine.query(
+					`SELECT 'site' AS kind, xmin::text AS version, to_jsonb(t) AS row FROM docs_sites t
+					UNION ALL SELECT 'build', xmin::text, to_jsonb(t) FROM docs_builds t
+					UNION ALL SELECT 'release', xmin::text, to_jsonb(t) FROM docs_releases t
+					ORDER BY 1, 3`,
+				)
+			).rows;
+		const before = await rows();
 		await expect(
 			activateDocsBuild(db, { ...params, ...override }),
 		).rejects.toThrow(error);
-		expect(changes.get()).toEqual(changesBefore);
+		expect(await rows()).toEqual(before);
 	});
 });

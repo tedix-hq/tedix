@@ -160,10 +160,10 @@ export async function getCatalogStats(
 			.with(listingPage)
 			.select({
 				source: listingPage.source,
-				count:
-					sql<number>`count(${appCatalog.id}) FILTER (WHERE ${baseCondition ?? sql`1`})`.as(
-						"count",
-					),
+				count: (baseCondition
+					? sql<number>`count(${appCatalog.id}) FILTER (WHERE ${baseCondition})`
+					: sql<number>`count(${appCatalog.id})`
+				).as("count"),
 				cursor: sql<string>`max(max(${listingPage.id})) over ()`.as("cursor"),
 			})
 			.from(listingPage)

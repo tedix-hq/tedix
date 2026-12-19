@@ -1,7 +1,5 @@
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../query-client";
-import { createD1Facade } from "../test/d1-facade";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { createMigratedPostgres } from "../test/test-postgres";
 import {
 	activateCmsDomainClaim,
 	activateCmsWwwAliasClaim,
@@ -33,31 +31,19 @@ const aliasInput = {
 	hostname: "www.blog.example.com",
 };
 
-function fixture() {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec(`
-		CREATE TABLE cms_sites (
-			id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, slug TEXT NOT NULL,
-			status TEXT NOT NULL DEFAULT 'active', custom_domain TEXT UNIQUE,
-			canonical_url TEXT NOT NULL, updated_at TEXT NOT NULL
-		);
-		CREATE TABLE cms_domain_claims (
-			id TEXT PRIMARY KEY, organization_id TEXT NOT NULL, site_id TEXT NOT NULL,
-			hostname TEXT NOT NULL UNIQUE, kind TEXT NOT NULL DEFAULT 'primary',
-			verification_token TEXT NOT NULL,
-			provider_hostname_id TEXT UNIQUE, status TEXT NOT NULL DEFAULT 'pending',
-			expires_at TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-		);
-		CREATE UNIQUE INDEX cms_domain_claims_site_pending_unique
-			ON cms_domain_claims(site_id) WHERE status = 'pending';
-		INSERT INTO cms_sites VALUES
-			('site-a', 'org-a', 'alpha', 'active', NULL, 'https://alpha.cms.tedix.dev', '2026-01-01'),
-			('site-b', 'org-b', 'beta', 'active', 'existing.example.com', 'https://existing.example.com', '2026-01-01');
+async function fixture() {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id, name, slug) VALUES
+			('org-a', 'Org A', 'org-a'), ('org-b', 'Org B', 'org-b');
+		INSERT INTO cms_sites (id, organization_id, slug, name, status, custom_domain, canonical_url, updated_at) VALUES
+			('site-a', 'org-a', 'alpha', 'Alpha', 'active', NULL, 'https://alpha.cms.tedix.dev', '2026-01-01'),
+			('site-b', 'org-b', 'beta', 'Beta', 'active', 'existing.example.com', 'https://existing.example.com', '2026-01-01');
 	`);
-	const db = createDbQueryClient(createD1Facade(sqlite));
 	const expiresAt = new Date(Date.now() + 60 * 60_000).toISOString();
 	return {
-		sqlite,
+		engine,
 		db,
 		reserve(overrides: Partial<ReserveCmsDomainClaimParams> = {}) {
 			return reserveCmsDomainClaim(db, {
@@ -76,12 +62,12 @@ function fixture() {
 				provisioningStartedAt: lease!.updatedAt,
 			});
 		},
-		route() {
-			return sqlite
-				.prepare(
+		async route() {
+			return (
+				await engine.query(
 					"SELECT custom_domain, canonical_url FROM cms_sites WHERE id='site-a'",
 				)
-				.get();
+			).rows[0];
 		},
 	};
 }
@@ -95,9 +81,9 @@ const customRoute = {
 	canonical_url: "https://blog.example.com",
 };
 
-describe("CMS domain claims on D1", () => {
+describe("CMS domain claims", () => {
 	it("reserves a www alias only for a matching active, verified primary", async () => {
-		const { db, reserve, provision } = fixture();
+		const { db, reserve, provision } = await fixture();
 		expect(
 			await reserve({
 				...aliasInput,
@@ -115,35 +101,36 @@ describe("CMS domain claims on D1", () => {
 	});
 
 	it("rejects a stale www alias and keeps the primary route through alias activation and removal", async () => {
-		const { db, sqlite, reserve, provision, route } = fixture();
+		const { db, engine, reserve, provision, route } = await fixture();
 		await reserve();
 		await provision(key);
 		await activateCmsDomainClaim(db, key);
 		await reserve(aliasInput);
 		await provision(aliasInput);
-		const setDomain = sqlite.prepare(
-			"UPDATE cms_sites SET custom_domain=? WHERE id='site-a'",
-		);
-		setDomain.run("different.com");
+		const setDomain = (domain: string) =>
+			engine.query("UPDATE cms_sites SET custom_domain=$1 WHERE id='site-a'", [
+				domain,
+			]);
+		await setDomain("different.com");
 		expect(await activateCmsWwwAliasClaim(db, aliasInput)).toBeNull();
-		setDomain.run(customRoute.custom_domain);
+		await setDomain(customRoute.custom_domain);
 		expect(await activateCmsDomainClaim(db, aliasInput)).toBeNull();
 		expect(await activateCmsWwwAliasClaim(db, aliasInput)).toMatchObject({
 			status: "active",
 		});
-		expect(route()).toEqual(customRoute);
+		expect(await route()).toEqual(customRoute);
 		await beginRemovingCmsDomainClaim(db, aliasInput);
 		expect(await removeCmsDomainClaim(db, aliasInput)).toBe(true);
-		expect(route()).toEqual(customRoute);
+		expect(await route()).toEqual(customRoute);
 	});
 
 	it("reserves one pending claim per site without taking the hostname live", async () => {
-		const { reserve, route } = fixture();
+		const { reserve, route } = await fixture();
 		expect(await reserve({ hostname: "Blog.Example.com" })).toMatchObject({
 			hostname: "blog.example.com",
 			status: "pending",
 		});
-		expect(route()).toEqual(defaultRoute);
+		expect(await route()).toEqual(defaultRoute);
 		expect(await reserve(otherSite)).toBeNull();
 		expect(
 			await reserve({ id: "claim-other", hostname: "other.example.com" }),
@@ -151,7 +138,7 @@ describe("CMS domain claims on D1", () => {
 	});
 
 	it("allows only the routing site to reserve a hostname already in use", async () => {
-		const { reserve } = fixture();
+		const { reserve } = await fixture();
 		const hostname = "existing.example.com";
 		expect(await reserve({ hostname })).toBeNull();
 		expect(await reserve({ ...otherSite, hostname })).toMatchObject({
@@ -160,21 +147,21 @@ describe("CMS domain claims on D1", () => {
 	});
 
 	it("rejects reservations for foreign and paused sites", async () => {
-		const { sqlite, reserve } = fixture();
+		const { engine, reserve } = await fixture();
 		expect(await reserve({ organizationId: "org-b" })).toBeNull();
-		sqlite.exec("UPDATE cms_sites SET status='paused' WHERE id='site-a'");
+		await engine.exec("UPDATE cms_sites SET status='paused' WHERE id='site-a'");
 		expect(await reserve()).toBeNull();
 	});
 
 	it("fences provider creation and preserves the ID after a site pause", async () => {
-		const { db, sqlite, reserve } = fixture();
+		const { db, engine, reserve } = await fixture();
 		await reserve();
 		const lease = await beginCmsDomainProvisioning(db, key);
 		expect(await beginCmsDomainProvisioning(db, key)).toBeNull();
 		expect(
 			await reserve({ id: "second-claim", hostname: "other.example.com" }),
 		).toBeNull();
-		sqlite.exec("UPDATE cms_sites SET status='paused' WHERE id='site-a'");
+		await engine.exec("UPDATE cms_sites SET status='paused' WHERE id='site-a'");
 		expect(
 			await finishCmsDomainProvisioning(db, {
 				...key,
@@ -186,7 +173,7 @@ describe("CMS domain claims on D1", () => {
 	});
 
 	it("recovers a stale provisioning lease for removal", async () => {
-		const { db, reserve } = fixture();
+		const { db, reserve } = await fixture();
 		await reserve();
 		await beginCmsDomainProvisioning(db, key, new Date("2026-01-01T00:00:00Z"));
 		expect(
@@ -207,7 +194,7 @@ describe("CMS domain claims on D1", () => {
 	});
 
 	it("reclaims a stale provisioning lease without accepting the old provider ID", async () => {
-		const { db, reserve } = fixture();
+		const { db, reserve } = await fixture();
 		await reserve();
 		const oldLease = await beginCmsDomainProvisioning(
 			db,
@@ -236,32 +223,32 @@ describe("CMS domain claims on D1", () => {
 	});
 
 	it("cannot activate an expired claim even with a provider hostname", async () => {
-		const { db, reserve, provision, route } = fixture();
+		const { db, reserve, provision, route } = await fixture();
 		await reserve({ expiresAt: "2000-01-02T00:00:00.000Z" });
 		expect(
 			await provision(key, new Date("2000-01-01T00:00:00Z")),
 		).toMatchObject({ providerHostnameId: "provider-claim-a" });
 		expect(await activateCmsDomainClaim(db, key)).toBeNull();
-		expect(route()).toEqual(defaultRoute);
+		expect(await route()).toEqual(defaultRoute);
 	});
 
 	it("activates a provisioned primary and restores the site slug on removal", async () => {
-		const { db, reserve, provision, route } = fixture();
+		const { db, reserve, provision, route } = await fixture();
 		await reserve();
 		expect(await activateCmsDomainClaim(db, key)).toBeNull();
 		await provision(key);
 		expect(await activateCmsDomainClaim(db, key)).toMatchObject({
 			status: "active",
 		});
-		expect(route()).toEqual(customRoute);
+		expect(await route()).toEqual(customRoute);
 		await beginRemovingCmsDomainClaim(db, key);
-		expect(route()).toEqual(defaultRoute);
+		expect(await route()).toEqual(defaultRoute);
 		await removeCmsDomainClaim(db, key);
 		expect(await getCmsDomainClaimForSite(db, key)).toBeNull();
 	});
 
 	it("replacement cleanup cannot remove the currently routed hostname", async () => {
-		const { db, reserve, provision, route } = fixture();
+		const { db, reserve, provision, route } = await fixture();
 		await reserve();
 		await provision(key);
 		await activateCmsDomainClaim(db, key);
@@ -273,7 +260,7 @@ describe("CMS domain claims on D1", () => {
 		expect(await beginRemovingReplacedCmsDomainClaim(db, key)).toMatchObject({
 			status: "removing",
 		});
-		expect(route()).toEqual({
+		expect(await route()).toEqual({
 			custom_domain: "new.example.com",
 			canonical_url: "https://new.example.com",
 		});

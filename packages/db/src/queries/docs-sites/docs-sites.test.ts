@@ -1,10 +1,11 @@
-import { DatabaseSync } from "node:sqlite";
 import { expect, it, onTestFinished } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
-import { docsBuilds, docsReleases, docsSites } from "../../schema/docs-sites";
+import { coreTable } from "../../core-store/client";
+import { docsBuilds } from "../../schema/docs-sites";
 import { organizations } from "../../schema/organizations";
-import { createD1Facade, type D1FacadeOptions } from "../../test/d1-facade";
-import { schemaDdl } from "../../test/schema-ddl";
+import {
+	createMigratedPostgres,
+	type PostgresTestEngine,
+} from "../../test/test-postgres";
 import {
 	createDocsBuild,
 	getDocsBuild,
@@ -24,12 +25,17 @@ const ACTOR = {
 };
 const SITE_ID = "site-1";
 
-async function setup(options?: D1FacadeOptions) {
-	const sqlite = new DatabaseSync(":memory:");
-	onTestFinished(() => sqlite.close());
-	sqlite.exec(schemaDdl(organizations, docsSites, docsBuilds, docsReleases));
-	const db = createDbQueryClient(createD1Facade(sqlite, options));
-	await db.insert(organizations).values({
+async function setup(
+	onQuery?: (query: string, engine: PostgresTestEngine) => void,
+) {
+	let engine: PostgresTestEngine;
+	const store = await createMigratedPostgres(
+		onQuery && ((query) => onQuery(query, engine)),
+	);
+	onTestFinished(store.close);
+	const { db } = store;
+	engine = store.engine;
+	await db.insert(coreTable(db, organizations)).values({
 		id: "org-docs",
 		name: "Docs Org",
 		slug: "docs-org",
@@ -51,12 +57,12 @@ async function setup(options?: D1FacadeOptions) {
 		contentRoot: "docs",
 		accessMode: "organization",
 	});
-	return { db, site };
+	return { db, engine, site };
 }
 
 it("binds a docs domain's site slug to the owning identity-provider tenant", async () => {
 	const { db, site } = await setup();
-	await db.insert(organizations).values({
+	await db.insert(coreTable(db, organizations)).values({
 		id: "org-other",
 		name: "Other Org",
 		slug: "other-org",
@@ -105,20 +111,19 @@ it("allows a failed build to run again", async () => {
 });
 
 it("preserves the winning activation without recording a release for the loser", async () => {
-	const { db, site } = await setup({
-		onPrepare(query, sqlite) {
-			if (
-				query
-					.toLowerCase()
-					.startsWith('update "docs_sites" set "active_build_id"')
-			) {
-				sqlite
-					.prepare("UPDATE docs_sites SET active_build_id = ? WHERE id = ?")
-					.run("build-competing", SITE_ID);
-			}
-		},
+	let competing: Promise<{ affectedRows: number }> | undefined;
+	const { db, site } = await setup((query, engine) => {
+		// The shared session runs the competing write before the logged activation.
+		if (
+			!competing &&
+			query.includes('update "docs_sites" set "active_build_id"')
+		)
+			competing = engine.query(
+				"UPDATE docs_sites SET active_build_id = $1 WHERE id = $2",
+				["build-competing", SITE_ID],
+			);
 	});
-	await db.insert(docsBuilds).values(
+	await db.insert(coreTable(db, docsBuilds)).values(
 		["build-target", "build-competing"].map((id) => ({
 			id,
 			siteId: site.id,
@@ -136,6 +141,7 @@ it("preserves the winning activation without recording a release for the loser",
 			actor: ACTOR,
 		}),
 	).rejects.toThrow(/lost a concurrent activation race/);
+	expect((await competing)?.affectedRows).toBe(1);
 	expect(await getDocsSiteById(db, site.id)).toMatchObject({
 		activeBuildId: "build-competing",
 	});
