@@ -35,15 +35,15 @@ it("keeps another person's runtime approvals out of the personal Deck, even for 
 	] as const)
 		await engine.query(
 			"INSERT INTO tedi_approval_requests(id,tedi_id,org_id,action_type,description,payload,created_at,expires_at) VALUES($1,$2,'org','custom',$3,$4,$5,$6)",
-			[
-				id,
-				tediId,
-				id,
-				JSON.stringify(payload),
-				"2026-10-18T01:00:00Z",
-				"2026-10-19T01:00:00Z",
-			],
+			[id, tediId, id, payload, "2026-10-18T01:00:00Z", "2026-10-19T01:00:00Z"],
 		);
+	expect(
+		(
+			await engine.query(
+				"SELECT DISTINCT jsonb_typeof(payload) AS kind FROM tedi_approval_requests",
+			)
+		).rows,
+	).toEqual([{ kind: "object" }]);
 	try {
 		vi.useFakeTimers({ toFake: ["Date"] });
 		vi.setSystemTime(new Date("2026-10-18T12:00:00Z"));
