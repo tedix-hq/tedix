@@ -1,20 +1,6 @@
-import { fetchContentSource } from "../lib/content-source-fetch";
-import {
-	convertDocumentToMarkdown,
-	DocumentConversionFailed,
-	DocumentConversionRefusal,
-} from "../services/document-conversion";
 /**
- * ContentIngestionWorkflow - Cloudflare Workflow for ingesting content sources
- *
- * Handles ingestion for the content_sources table:
- * 1. Fetch source by ID from D1
- * 2. Based on sourceType: scrape webpage, parse sitemap, parse RSS
- * 3. Chunk content into ~500 token segments
- * 4. Persist content for Cloudflare AI Search indexing
- * 5. Update source status in D1
- *
- * @see https://developers.cloudflare.com/workflows/
+ * Discover URLs, scrape pages or extract PDFs, index the documents in AI
+ * Search, and record the ingestion result.
  */
 
 import {
@@ -25,13 +11,11 @@ import {
 import { NonRetryableError } from "cloudflare:workflows";
 
 import { coreDb } from "@tedix/db/core-store/scope";
-import { withCoreStoreSteps } from "./core-store-step";
 import { getAppById } from "@tedix/db/queries/app-records";
 import {
 	getContentSource,
 	updateContentSourceIngestStatus,
 } from "@tedix/db/queries/content-sources";
-import { extractLinks } from "../integrations/browser-run/client";
 import { indexContentDocument } from "../integrations/ai-search/content-index";
 import {
 	IngestionBrowserError,
@@ -39,11 +23,9 @@ import {
 	isKitesurfIngestionEligible,
 	scrapeIngestionPage,
 } from "./content-ingestion-browser";
-import { splitConvertedPdf } from "./content-ingestion-pdf";
-
-// ============================================================================
-// Types
-// ============================================================================
+import { discoverContentUrls } from "./content-ingestion-discovery";
+import { extractPdf } from "./content-ingestion-pdf-fetch";
+import { withCoreStoreSteps } from "./core-store-step";
 
 export interface ContentIngestionParams {
 	/** Content source ID (from content_sources table) */
@@ -57,148 +39,6 @@ interface ScrapedPage {
 	title: string;
 	content: string;
 }
-
-// ============================================================================
-// Helpers
-// ============================================================================
-
-/**
- * Download a PDF and convert it to markdown with Workers AI `toMarkdown`, on a
- * route the owning organization's Providers admit.
- *
- * `toMarkdown` does the extraction inside the runtime, so no PDF library ships
- * in the apps/api bundle (a Workers bundle is a single file: `await import()`
- * defers evaluation, not bytes, and apps/api cold start is a real cost). It
- * also marks page boundaries as `### Page N`.
- *
- * Caps at ~2 MB to avoid Worker subrequest body limits + isolate memory pressure.
- */
-async function extractPdf(
-	env: CloudflareEnv,
-	organizationId: string,
-	url: string,
-): Promise<ScrapedPage | null> {
-	const PDF_MAX_BYTES = 2 * 1024 * 1024;
-
-	const resp = await fetchContentSource(url, {
-		headers: {
-			"User-Agent": "Tedix-Content-Bot/1.0",
-			Accept: "application/pdf",
-		},
-	});
-	if (!resp.ok) {
-		throw new Error(`PDF fetch failed: HTTP ${resp.status}`);
-	}
-	const buf = await resp.arrayBuffer();
-	if (buf.byteLength > PDF_MAX_BYTES) {
-		throw new NonRetryableError(
-			`PDF too large: ${buf.byteLength} bytes (max ${PDF_MAX_BYTES})`,
-		);
-	}
-
-	const converted = await convertDocumentToMarkdown(
-		env,
-		{ organizationId, surface: "content-ingest" },
-		{
-			name: url.split("/").pop() || "document.pdf",
-			blob: new Blob([buf], { type: "application/pdf" }),
-		},
-	).catch((error: unknown) => {
-		// A refused route or a PDF that will not parse fails the retry too.
-		if (
-			error instanceof DocumentConversionRefusal ||
-			error instanceof DocumentConversionFailed
-		)
-			throw new NonRetryableError(error.message);
-		throw error;
-	});
-
-	const { title, body } = splitConvertedPdf(converted.data, url);
-	if (body.trim().length === 0) {
-		throw new NonRetryableError("PDF text extraction returned empty");
-	}
-
-	console.log(
-		`[ContentIngestion] PDF extracted: ${url} (${converted.tokens} tokens, ${body.length} chars)`,
-	);
-	return { url, title, content: body };
-}
-
-/**
- * Parse a sitemap XML and extract URLs
- */
-async function parseSitemap(sitemapUrl: string): Promise<string[]> {
-	const response = await fetchContentSource(sitemapUrl, {
-		headers: { "User-Agent": "Tedix-Content-Bot/1.0" },
-	});
-	if (!response.ok) return [];
-
-	const xml = await response.text();
-	const urls: string[] = [];
-	const locRegex = /<loc>([^<]+)<\/loc>/gi;
-	let match = locRegex.exec(xml);
-	while (match !== null) {
-		if (match[1]) urls.push(match[1].trim());
-		match = locRegex.exec(xml);
-	}
-
-	// If it's a sitemap index, recursively fetch nested sitemaps
-	if (xml.includes("<sitemapindex")) {
-		const nestedUrls: string[] = [];
-		for (const url of urls) {
-			if (url.endsWith(".xml")) {
-				const nested = await parseSitemap(url);
-				nestedUrls.push(...nested);
-			}
-		}
-		return nestedUrls;
-	}
-
-	return urls;
-}
-
-/**
- * Parse an RSS feed and extract article URLs
- */
-async function parseRssFeed(feedUrl: string): Promise<string[]> {
-	const response = await fetchContentSource(feedUrl, {
-		headers: { "User-Agent": "Tedix-Content-Bot/1.0" },
-	});
-	if (!response.ok) return [];
-
-	const xml = await response.text();
-	const urls: string[] = [];
-
-	// RSS 2.0: <link>url</link> inside <item>
-	const itemRegex = /<item[^>]*>([\s\S]*?)<\/item>/gi;
-	const linkRegex = /<link>([^<]+)<\/link>/i;
-	let match = itemRegex.exec(xml);
-	while (match !== null) {
-		const content = match[1] ?? "";
-		const linkMatch = linkRegex.exec(content);
-		if (linkMatch?.[1]) urls.push(linkMatch[1].trim());
-		match = itemRegex.exec(xml);
-	}
-
-	// Atom: <entry><link href="url"/></entry>
-	if (urls.length === 0) {
-		const entryRegex = /<entry[^>]*>([\s\S]*?)<\/entry>/gi;
-		const atomLinkRegex = /<link[^>]+href="([^"]+)"/i;
-		match = entryRegex.exec(xml);
-		while (match !== null) {
-			const content = match[1] ?? "";
-			const linkMatch = atomLinkRegex.exec(content);
-			if (linkMatch?.[1]) urls.push(linkMatch[1].trim());
-			match = entryRegex.exec(xml);
-		}
-	}
-
-	return urls;
-}
-
-// ============================================================================
-// Workflow
-// ============================================================================
 
 export class ContentIngestionWorkflow extends WorkflowEntrypoint<
 	CloudflareEnv,
@@ -267,61 +107,7 @@ export class ContentIngestionWorkflow extends WorkflowEntrypoint<
 				retries: { limit: 2, delay: "5 seconds", backoff: "exponential" },
 				timeout: "2 minutes",
 			},
-			async (): Promise<string[]> => {
-				switch (source.sourceType) {
-					case "webpage":
-						return [source.sourceUrl];
-
-					case "sitemap": {
-						let sitemapUrl = source.sourceUrl;
-						if (!sitemapUrl.endsWith(".xml")) {
-							sitemapUrl = sitemapUrl.replace(/\/?$/, "/sitemap.xml");
-						}
-						const urls = await parseSitemap(sitemapUrl);
-						// Apply config filters
-						return applyUrlFilters(
-							urls,
-							source.config as Record<string, unknown> | null,
-						);
-					}
-
-					case "rss": {
-						const urls = await parseRssFeed(source.sourceUrl);
-						return applyUrlFilters(
-							urls,
-							source.config as Record<string, unknown> | null,
-						);
-					}
-
-					case "website": {
-						const mappedLinks = await extractLinks(
-							this.env.BROWSER,
-							source.sourceUrl,
-							{
-								limit:
-									((source.config as Record<string, unknown> | null)
-										?.maxItems as number | undefined) ?? 200,
-								timeoutMs: 30_000,
-							},
-						);
-						return applyUrlFilters(
-							mappedLinks.links,
-							source.config as Record<string, unknown> | null,
-						);
-					}
-
-					case "manual":
-						// Manual sources have their content inline — just scrape the URL
-						return [source.sourceUrl];
-
-					case "pdf":
-						// Single-PDF source: passthrough URL, handled in scrape step
-						return [source.sourceUrl];
-
-					default:
-						throw new Error(`Unknown source type: ${source.sourceType}`);
-				}
-			},
+			() => discoverContentUrls(this.env.BROWSER, source),
 		);
 
 		const urls = urlsToScrape as string[];
@@ -526,43 +312,4 @@ export class ContentIngestionWorkflow extends WorkflowEntrypoint<
 			browser: browserSummary,
 		};
 	}
-}
-
-/**
- * Apply URL filters from source config (includePaths, excludePaths, maxItems)
- */
-function applyUrlFilters(
-	urls: string[],
-	config: Record<string, unknown> | null,
-): string[] {
-	if (!config) return urls.slice(0, 100);
-
-	let filtered = urls;
-
-	const includePaths = config.includePaths as string[] | undefined;
-	if (includePaths?.length) {
-		filtered = filtered.filter((url) => {
-			try {
-				const path = new URL(url).pathname;
-				return includePaths.some((p) => path.includes(p));
-			} catch {
-				return false;
-			}
-		});
-	}
-
-	const excludePaths = config.excludePaths as string[] | undefined;
-	if (excludePaths?.length) {
-		filtered = filtered.filter((url) => {
-			try {
-				const path = new URL(url).pathname;
-				return !excludePaths.some((p) => path.includes(p));
-			} catch {
-				return true;
-			}
-		});
-	}
-
-	const maxItems = (config.maxItems as number) ?? 100;
-	return filtered.slice(0, maxItems);
 }
