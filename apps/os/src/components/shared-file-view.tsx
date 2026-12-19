@@ -1,5 +1,8 @@
 import { formatBytes } from "@/lib/format";
-import type { OsSharedFile } from "@tedix/api-contract/schemas/os-share-open";
+import {
+	OsSharedFileSchema,
+	type OsSharedFile,
+} from "@tedix/api-contract/schemas/os-share-open";
 import { imageRenditionUrl } from "@tedix/api-contract/utils/image-renditions";
 import { useEffect, useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
@@ -106,30 +109,30 @@ export function SharedFileView({
 	const [state, setState] = useState<Loaded>({ status: "loading" });
 	const [attempt, setAttempt] = useState(0);
 	useEffect(() => {
-		let alive = true;
+		const controller = new AbortController();
 		setState({ status: "loading" });
 		fetch("/api/os-shared/file", {
 			method: "POST",
 			credentials: "include",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ sessionToken, outputId }),
+			signal: controller.signal,
 		})
 			.then((response) =>
 				response.ok
-					? (response.json() as Promise<OsSharedFile>)
+					? response.json()
 					: Promise.reject(new Error("This file is unavailable")),
 			)
+			.then((body) => OsSharedFileSchema.parse(body))
 			.then(
 				(file) => {
-					if (alive) setState({ status: "ready", file });
+					if (!controller.signal.aborted) setState({ status: "ready", file });
 				},
 				() => {
-					if (alive) setState({ status: "unavailable" });
+					if (!controller.signal.aborted) setState({ status: "unavailable" });
 				},
 			);
-		return () => {
-			alive = false;
-		};
+		return () => controller.abort();
 	}, [sessionToken, outputId, attempt]);
 	if (state.status === "loading") return <LoadingArea label="Loading file" />;
 	if (state.status === "unavailable")
