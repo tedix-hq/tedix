@@ -64,23 +64,30 @@ async function flushAggregatePrefetch(
 		offset += AGGREGATE_PREFETCH_CHUNK
 	) {
 		const chunk = requests.slice(offset, offset + AGGREGATE_PREFETCH_CHUNK);
-		const remaining = UPSTREAM_ATTEMPT_TIMEOUT_MS - (Date.now() - started);
 		const controller = new AbortController();
 		try {
+			const client = getApiClient({ serviceFetch });
+			const apps = chunk.map((item) => item.request);
+			const remaining = UPSTREAM_ATTEMPT_TIMEOUT_MS - (Date.now() - started);
 			if (remaining <= 0)
 				throw new StepBudgetExceededError(
 					"aggregate_prefetch_flush",
 					UPSTREAM_ATTEMPT_TIMEOUT_MS,
 				);
-			const client = getApiClient({ serviceFetch });
 			calls++;
 			const { results } = await withStepBudget(
 				"aggregate_prefetch_batch",
 				remaining,
-				client.apps.getBySlugsWithTools(
-					{ apps: chunk.map((item) => item.request) },
-					{ signal: controller.signal },
+				Promise.resolve().then(() =>
+					client.apps.getBySlugsWithTools(
+						{ apps },
+						{ signal: controller.signal },
+					),
 				),
+				undefined,
+				"warn",
+				{ phase: "upstream_timeout" },
+				"strict",
 			);
 			let incomplete = 0;
 			for (const [index, item] of chunk.entries()) {

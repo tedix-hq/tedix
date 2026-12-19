@@ -261,48 +261,85 @@ describe("aggregate entry resolution is batched", () => {
 		);
 	});
 
-	it("cancels a timed-out prefetch, logs its cause, and lets joiners share a fallback", async () => {
-		vi.useFakeTimers();
-		const slug = "timed-prefetch";
-		installFixtures([{ slug, tools: [tool(slug)] }]);
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		const env = createEnv();
-		const ctx = createExecutionContext();
-		getBySlugsWithTools.mockImplementationOnce(() => new Promise(() => {}));
-		const prefetch = prefetchAggregateEntries(
-			[{ slug }],
-			env,
-			new Set(),
-			"test-timeout",
-			ctx,
-		);
-		await vi.advanceTimersByTimeAsync(30);
-		const resolve = () =>
-			resolveUpstreamToolsInternally(
-				{ slug },
+	it.each([
+		{ phase: "upstream_timeout", skew: 0 },
+		{ phase: "isolate_busy", skew: 2_057 },
+	])(
+		"cancels prefetch on $phase and lets joiners share a fallback",
+		async ({ phase, skew }) => {
+			vi.useFakeTimers();
+			const fakeNow = Date.now.bind(Date);
+			let clockSkew = 0;
+			vi.spyOn(Date, "now").mockImplementation(() => fakeNow() + clockSkew);
+			const slug = `timed-prefetch-${phase}`;
+			installFixtures([{ slug, tools: [tool(slug)] }]);
+			const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+			const error = vi.spyOn(console, "error").mockImplementation(() => {});
+			const env = createEnv();
+			const ctx = createExecutionContext();
+			let startedAt = 0;
+			getBySlugsWithTools.mockImplementationOnce(
+				(_, { signal }: { signal: AbortSignal }) => {
+					startedAt = fakeNow();
+					return new Promise((_, reject) => {
+						signal.addEventListener("abort", () => reject(signal.reason), {
+							once: true,
+						});
+					});
+				},
+			);
+			const prefetch = prefetchAggregateEntries(
+				[{ slug }],
 				env,
-				undefined,
+				new Set(),
 				"test-timeout",
-				true,
 				ctx,
 			);
-		const sources = Promise.all([resolve(), resolve()]);
-		expect(getBySlugWithTools).not.toHaveBeenCalled();
-		await vi.advanceTimersByTimeAsync(UPSTREAM_ATTEMPT_TIMEOUT_MS);
-		await prefetch;
-		expect(
-			(await sources).map(({ tools }) => tools.map((t) => t.toolId)),
-		).toEqual([[slug], [slug]]);
-		expect(getBySlugWithTools).toHaveBeenCalledTimes(1);
-		expect(getBySlugsWithTools.mock.calls[0]?.[1].signal.aborted).toBe(true);
-		expect(warn).toHaveBeenCalledWith(
-			expect.objectContaining({
-				event: "aggregate.prefetch_failed",
-				reason: "upstream_timeout",
-				appCount: 1,
-			}),
-		);
-	});
+			await vi.advanceTimersByTimeAsync(30);
+			const resolve = () =>
+				resolveUpstreamToolsInternally(
+					{ slug },
+					env,
+					undefined,
+					"test-timeout",
+					true,
+					ctx,
+				);
+			const sources = Promise.all([resolve(), resolve()]);
+			expect(getBySlugWithTools).not.toHaveBeenCalled();
+			const signal = getBySlugsWithTools.mock.calls[0]?.[1]
+				.signal as AbortSignal;
+			const remaining = startedAt + UPSTREAM_ATTEMPT_TIMEOUT_MS - fakeNow();
+			await vi.advanceTimersByTimeAsync(remaining - 1);
+			expect(signal.aborted).toBe(false);
+			clockSkew = skew;
+			await vi.advanceTimersByTimeAsync(1);
+			expect(signal.aborted).toBe(true);
+			await prefetch;
+			expect(
+				(await sources).map(({ tools }) => tools.map((t) => t.toolId)),
+			).toEqual([[slug], [slug]]);
+			expect(getBySlugWithTools).toHaveBeenCalledTimes(1);
+			expect(error).not.toHaveBeenCalledWith(
+				expect.objectContaining({ event: "step_budget.exceeded" }),
+			);
+			expect(warn).toHaveBeenCalledWith(
+				expect.objectContaining({
+					event: "step_budget.exceeded",
+					step: "aggregate_prefetch_batch",
+					phase,
+					lateMs: skew || undefined,
+				}),
+			);
+			expect(warn).toHaveBeenCalledWith(
+				expect.objectContaining({
+					event: "aggregate.prefetch_failed",
+					reason: "upstream_timeout",
+					appCount: 1,
+				}),
+			);
+		},
+	);
 
 	it("resolves a large aggregate without overlapping full-schema prefetch batches", async () => {
 		const entries = Array.from({ length: 41 }, (_, i) => `batch-bound-${i}`);

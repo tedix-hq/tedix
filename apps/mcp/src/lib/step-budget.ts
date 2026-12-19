@@ -110,7 +110,9 @@ function reportStepBudgetExceeded(
  * Await `promise`, but never longer than `budgetMs`. On the budget tripping,
  * emit the structured diagnosis line and reject with
  * {@link StepBudgetExceededError}. The underlying promise keeps running; its
- * eventual settlement never surfaces as an unhandled rejection.
+ * eventual settlement never surfaces as an unhandled rejection. A strict
+ * deadline skips the extra event-loop turn for a late timer and discards results
+ * observed at or after the deadline.
  */
 export function withStepBudget<T>(
 	step: string,
@@ -119,8 +121,10 @@ export function withStepBudget<T>(
 	resource?: string,
 	timeoutLevel?: "warn" | "error",
 	detail?: StepBudgetPhase,
-	progress?: StepBudgetProgress,
+	policy?: StepBudgetProgress | "strict",
 ): Promise<T> {
+	const strict = policy === "strict";
+	const progress = strict ? undefined : policy;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const armedAt = Date.now();
 	let dueAt = armedAt + budgetMs;
@@ -131,7 +135,8 @@ export function withStepBudget<T>(
 			const lateMs = now - dueAt;
 			// Let I/O that finished while other code held the isolate settle
 			// before calling the step slow.
-			if (!late && lateMs >= LATE_TIMER_MS) {
+			const isolateBusy = late || lateMs >= LATE_TIMER_MS;
+			if (!strict && !late && isolateBusy) {
 				late = true;
 				timer = setTimeout(expire, 0);
 				return;
@@ -154,14 +159,18 @@ export function withStepBudget<T>(
 				budgetMs,
 				resource,
 				timeoutLevel,
-				late ? { ...detail, phase: "isolate_busy", lateMs } : detail,
+				isolateBusy ? { ...detail, phase: "isolate_busy", lateMs } : detail,
 			);
 			reject(new StepBudgetExceededError(step, budgetMs));
 		};
 		timer = setTimeout(expire, budgetMs);
 	});
-	promise.catch(() => {});
-	return Promise.race([promise, deadline]).finally(() => {
+	const result = strict
+		? promise.finally(() => {
+				if (Date.now() >= dueAt) return deadline;
+			})
+		: promise;
+	return Promise.race([result, deadline]).finally(() => {
 		if (timer) clearTimeout(timer);
 	});
 }
