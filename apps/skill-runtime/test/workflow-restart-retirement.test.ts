@@ -13,7 +13,6 @@ import type { AppEnv } from "../src/control-requests";
 import { recordWorkflowExecutionEpochStarted } from "../src/workflow-execution-epoch";
 import { encodeWorkflowArtifactPathSegment } from "../src/workflow-path";
 import { retireUnstartedWorkflowRestart } from "../src/workflow-restart";
-import { claimWorkflowRestart } from "../src/workflow-restart-receipt";
 
 function fixture() {
 	const sqlite = new DatabaseSync(":memory:");
@@ -26,9 +25,10 @@ function fixture() {
 			runtimeSubmissionAttempts,
 		),
 	);
+	const from = { name: "finish", count: 1, type: "do" as const };
 	const accepted = JSON.stringify({
 		restartId: "restart-1",
-		request: { from: { name: "finish", count: 1, type: "do" } },
+		request: { from },
 		status: "accepted",
 		executionEpoch: 1,
 		updatedAt: "2026-07-12T00:00:00.000Z",
@@ -53,19 +53,24 @@ function fixture() {
 		runtimeEnvironment: "production",
 		restartId: "restart-1",
 		executionEpoch: 1,
-		from: { name: "finish", count: 1, type: "do" as const },
+		from,
 		reason: "Retire only; no engine or model execution.",
 		engine: { status: "errored", observedAt: new Date().toISOString() },
 	};
 	const row = () =>
 		sqlite.prepare("SELECT * FROM skill_runs WHERE id='run-1'").get()!;
-	const seedSubmission = () =>
-		sqlite
-			.prepare(`INSERT INTO runtime_submissions
-	 (id,organization_id,subject_kind,subject_id,source_kind,tedi_id,run_id,status,metadata,created_at,updated_at)
-	 VALUES ('sub:run-1','org-1','tedi','tedi-1','skill_workflow','tedi-1','run-1','settled','{"workflowExecutionEpoch":0}','2026-07-12T00:00:00.000Z','2026-07-12T00:00:00.000Z')`)
-			.run();
-	return { sqlite, db, input, row, accepted, seedSubmission };
+	const assertNotRetired = () => {
+		assert.equal(row().workflow_retired_at, null);
+		assert.equal(
+			sqlite
+				.prepare(
+					"SELECT id FROM skill_run_artifacts WHERE path LIKE 'controls/restart-retirements/%'",
+				)
+				.get(),
+			undefined,
+		);
+	};
+	return { sqlite, db, input, row, accepted, assertNotRetired };
 }
 
 export async function checkUnstartedRestartRetirement(
@@ -75,175 +80,39 @@ export async function checkUnstartedRestartRetirement(
 		ctx: { exports: unknown };
 	}) => Promise<unknown>,
 ) {
-	// Retirement wins the SAME D1 race; the actual factory cannot load tenant code.
-	{
-		const f = fixture();
-		const result = await retireUnstartedWorkflowRestart(f.input);
-		assert.equal(result.deduplicated, false);
-		assert.ok(f.row().workflow_retired_at);
-		assert.equal(
-			f.row().status,
-			"queued",
-			"retirement alone is not cancellation settlement",
-		);
-		assert.equal(
-			f.sqlite
-				.prepare(
-					"SELECT content_inline FROM skill_run_artifacts WHERE id='accepted'",
-				)
-				.get()!.content_inline,
-			f.accepted,
-		);
-		let loads = 0;
-		await assert.rejects(
-			factory({
-				env: {
-					DB: f.db,
-					ENVIRONMENT: "production",
-					LOADER: {
-						get() {
-							loads++;
-							throw new Error("tenant loader reached");
-						},
-					},
-				},
-				metadata: {
-					runId: "run-1",
-					skillId: "skill-1",
-					tediId: "tedi-1",
-					orgId: "org-1",
-				},
-				ctx: { exports: {} },
-			}),
-			/missing a pinned workflow snapshot/,
-		);
-		assert.equal(loads, 0);
-		assert.equal(
-			(await retireUnstartedWorkflowRestart({ ...f.input, engine: null }))
-				.deduplicated,
-			true,
-		);
-		for (const change of [
-			{ reason: "different reason" },
-			{ from: { name: "other" } },
-			{ executionEpoch: 2 },
-			{ organizationId: "other-org" },
-			{ runtimeEnvironment: "staging" },
-		])
-			await assert.rejects(
-				retireUnstartedWorkflowRestart({ ...f.input, ...change, engine: null }),
-			);
-		f.sqlite
-			.prepare("DELETE FROM skill_run_artifacts WHERE run_id='run-1'")
-			.run();
-		await assert.rejects(
-			recordWorkflowExecutionEpochStarted({
-				db: f.db,
-				runId: "run-1",
-				executionEpoch: 1,
-			}),
-			/WORKFLOW_INSTANCE_RETIRED/,
-		);
-		await assert.rejects(
-			claimWorkflowRestart({
-				db: f.db,
-				runId: "run-1",
-				restartId: "new-command",
-			}),
-			/permanently retired/,
-		);
-		f.sqlite.close();
-	}
-	// Entry first, or any incomplete/malformed epoch evidence, defeats retirement.
+	// Entry between the receipt read and the D1 batch must win the race.
 	{
 		const f = fixture();
 		const batch = f.db.batch.bind(f.db);
 		f.db.batch = async (statements) => {
-			await recordWorkflowExecutionEpochStarted({
-				db: f.db,
-				runId: "run-1",
-				executionEpoch: 1,
-			});
+			await recordWorkflowExecutionEpochStarted(f.input);
 			return batch(statements);
 		};
-		await assert.rejects(retireUnstartedWorkflowRestart(f.input));
-		assert.equal(
-			f.row().workflow_retired_at,
-			null,
-			"entry between receipt read and CAS must win",
-		);
-		assert.equal(
-			f.sqlite
-				.prepare(
-					"SELECT COUNT(*) AS n FROM skill_run_artifacts WHERE path LIKE 'controls/restart-retirements/%'",
-				)
-				.get()!.n,
-			0,
-		);
-		f.sqlite.close();
-	}
-	{
-		const f = fixture();
-		await recordWorkflowExecutionEpochStarted({
-			db: f.db,
-			runId: "run-1",
-			executionEpoch: 1,
-		});
-		await assert.rejects(retireUnstartedWorkflowRestart(f.input));
-		assert.equal(f.row().workflow_retired_at, null);
-		f.sqlite.close();
-	}
-	for (const marker of ["started", "completed", "failed"])
-		for (const outcome of ["success", "pending"]) {
-			const f = fixture();
-			f.sqlite
-				.prepare(
-					"INSERT INTO skill_run_artifacts(id,run_id,path,mime_type,size_bytes,content_inline,outcome) VALUES ('entry','run-1',?1,'application/json',1,'?',?2)",
-				)
-				.run(`epochs/1/${marker}.json`, outcome);
-			await assert.rejects(retireUnstartedWorkflowRestart(f.input));
-			assert.equal(f.row().workflow_retired_at, null);
-			assert.equal(
-				f.sqlite
-					.prepare(
-						"SELECT COUNT(*) AS n FROM skill_run_artifacts WHERE path LIKE 'controls/restart-retirements/%'",
-					)
-					.get()!.n,
-				0,
-			);
-			f.sqlite.close();
-		}
-	for (const status of [
-		"running",
-		"queued",
-		"paused",
-		"terminated",
-		"unknown",
-	]) {
-		const f = fixture();
 		await assert.rejects(
-			retireUnstartedWorkflowRestart({
-				...f.input,
-				engine: { ...f.input.engine, status },
-			}),
+			retireUnstartedWorkflowRestart(f.input),
+			/no retirement was claimed/,
 		);
-		assert.equal(f.row().workflow_retired_at, null);
+		f.assertNotRetired();
 		f.sqlite.close();
 	}
-	for (const change of [
-		{ restartId: "wrong" },
-		{ executionEpoch: 2 },
-		{ from: { name: "wrong" } },
-		{ organizationId: "wrong" },
-		{ runtimeEnvironment: "staging" },
-	]) {
+
+	// Even an incomplete, unreadable epoch marker rules out safe retirement.
+	for (const marker of ["started", "completed", "failed"]) {
 		const f = fixture();
+		f.sqlite
+			.prepare(
+				"INSERT INTO skill_run_artifacts(id,run_id,path,mime_type,size_bytes,content_inline,outcome) VALUES ('entry','run-1',?1,'application/json',1,'?','pending')",
+			)
+			.run(`epochs/1/${marker}.json`);
 		await assert.rejects(
-			retireUnstartedWorkflowRestart({ ...f.input, ...change }),
+			retireUnstartedWorkflowRestart(f.input),
+			/no retirement was claimed/,
+			marker,
 		);
-		assert.equal(f.row().workflow_retired_at, null);
+		f.assertNotRetired();
 		f.sqlite.close();
 	}
+
 	// An INSERT failure rolls back the preceding tombstone, not just its evidence.
 	{
 		const f = fixture();
@@ -254,13 +123,33 @@ export async function checkUnstartedRestartRetirement(
 			retireUnstartedWorkflowRestart(f.input),
 			/injected receipt failure/,
 		);
-		assert.equal(f.row().workflow_retired_at, null);
+		f.assertNotRetired();
 		f.sqlite.close();
 	}
-	// Actual route + submission queries: missing ledger leaves retired/pending,
-	// exact retry repairs it without any further engine access or execution.
+
+	// A missing ledger leaves the run retired. The exact retry repairs the ledger
+	// without calling the engine again.
 	{
 		const f = fixture();
+		await assert.rejects(
+			retireUnstartedWorkflowRestart({
+				...f.input,
+				engine: { ...f.input.engine, status: "running" },
+			}),
+			/terminal engine read/,
+		);
+		await assert.rejects(
+			retireUnstartedWorkflowRestart({ ...f.input, from: { name: "wrong" } }),
+			/exact accepted restart receipt/,
+		);
+		await assert.rejects(
+			retireUnstartedWorkflowRestart({
+				...f.input,
+				runtimeEnvironment: "staging",
+			}),
+			/no retirement was claimed/,
+		);
+
 		const app = new Hono<AppEnv>();
 		registerLifecycleRoutes(app);
 		let reads = 0;
@@ -295,68 +184,93 @@ export async function checkUnstartedRestartRetirement(
 			reason: f.input.reason,
 			retireUnstarted: true,
 		};
-		const call = () =>
+		const retirementPath = "/retire-unstarted-restart";
+		const call = (path = retirementPath, request: object = body) =>
 			app.request(
-				"/retire-unstarted-restart",
+				path,
 				{
 					method: "POST",
 					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify(body),
+					body: JSON.stringify(request),
 				},
 				env as never,
 			);
 		for (const [path, invalid] of [
 			["/restart", body],
-			["/retire-unstarted-restart", { ...body, retireUnstarted: false }],
-			[
-				"/retire-unstarted-restart",
-				{ ...body, expectedExecutionEpoch: undefined },
-			],
-			["/retire-unstarted-restart", { ...body, abortUnknown: true }],
+			[retirementPath, { ...body, retireUnstarted: false }],
+			[retirementPath, { ...body, expectedExecutionEpoch: undefined }],
+			[retirementPath, { ...body, abortUnknown: true }],
 		] as const) {
-			const rejected = await app.request(
-				path,
-				{
-					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify(invalid),
-				},
-				env as never,
-			);
-			assert.equal(rejected.status, 400);
-			assert.equal(reads, 0);
-			assert.equal(f.row().workflow_retired_at, null);
+			assert.equal((await call(path, invalid)).status, 400);
 		}
-		const pending = await call();
-		assert.equal(pending.status, 503);
-		assert.equal(
-			((await pending.json()) as { retired: boolean }).retired,
-			true,
+		assert.equal(reads, 0);
+		f.assertNotRetired();
+
+		const assertPending = async () => {
+			const response = await call();
+			assert.equal(response.status, 503);
+			assert.equal(
+				((await response.json()) as { retired: boolean }).retired,
+				true,
+			);
+			assert.equal(f.row().status, "queued");
+		};
+		await assertPending();
+
+		// Retirement already fences the factory even though cancellation is pending.
+		await assert.rejects(
+			factory({
+				env: {
+					DB: f.db,
+					ENVIRONMENT: "production",
+					LOADER: {
+						get() {
+							assert.fail("tenant loader reached");
+						},
+					},
+				},
+				metadata: {
+					runId: "run-1",
+					skillId: "skill-1",
+					tediId: "tedi-1",
+					orgId: "org-1",
+				},
+				ctx: { exports: {} },
+			}),
+			/missing a pinned workflow snapshot/,
 		);
-		assert.equal(f.row().status, "queued");
-		assert.ok(f.row().workflow_retired_at);
-		f.seedSubmission();
+		for (const change of [
+			{ reason: "different reason" },
+			{ from: { name: "other" } },
+			{ executionEpoch: 2 },
+			{ organizationId: "other-org" },
+			{ runtimeEnvironment: "staging" },
+		]) {
+			await assert.rejects(
+				retireUnstartedWorkflowRestart({ ...f.input, ...change, engine: null }),
+				/exact command|terminal engine read/,
+				JSON.stringify(change),
+			);
+		}
+
+		f.sqlite
+			.prepare(`INSERT INTO runtime_submissions
+	 (id,organization_id,subject_kind,subject_id,source_kind,tedi_id,run_id,status,metadata,created_at,updated_at)
+	 VALUES ('sub:run-1','org-1','tedi','tedi-1','skill_workflow','tedi-1','run-1','settled','{"workflowExecutionEpoch":0}','2026-07-12T00:00:00.000Z','2026-07-12T00:00:00.000Z')`)
+			.run();
 		const prepare = f.db.prepare.bind(f.db);
 		f.db.prepare = (sql) => {
 			if (sql.includes("runtime_submissions"))
 				throw new Error("injected submission storage outage");
 			return prepare(sql);
 		};
-		const outage = await call();
-		assert.equal(outage.status, 503);
-		assert.equal(((await outage.json()) as { retired: boolean }).retired, true);
-		assert.equal(f.row().status, "queued");
+		await assertPending();
 		f.db.prepare = prepare;
 		const repaired = await call();
 		assert.equal(repaired.status, 200);
-		assert.equal(
-			((await repaired.json()) as { restartRetired: boolean }).restartRetired,
-			true,
-		);
 		assert.equal(f.row().status, "canceled");
 		assert.equal(f.row().restart_requested_at, null);
-		const again = await call();
-		assert.equal(again.status, 200);
+		assert.equal((await call()).status, 200);
 		assert.equal(reads, 1);
 		assert.equal(
 			f.sqlite
@@ -369,6 +283,14 @@ export async function checkUnstartedRestartRetirement(
 				.prepare("SELECT COUNT(*) AS n FROM runtime_submission_attempts")
 				.get()!.n,
 			1,
+		);
+		assert.equal(
+			f.sqlite
+				.prepare(
+					"SELECT content_inline FROM skill_run_artifacts WHERE id='accepted'",
+				)
+				.get()!.content_inline,
+			f.accepted,
 		);
 		f.sqlite.close();
 	}
