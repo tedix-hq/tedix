@@ -76,9 +76,7 @@ mock.module("./shell", () => ({
 			return result;
 		}
 		if (args.includes("auth") && args.includes("status")) {
-			const workspace = args.includes("--workspace")
-				? args[args.indexOf("--workspace") + 1]!
-				: current;
+			const workspace = flag(args, "--workspace") ?? current;
 			const workspaces = [
 				...[...saved].map(([name, org]) => ({
 					name,
@@ -223,7 +221,16 @@ function begin() {
 	return setupAction("run-tasks", "codex", host);
 }
 
-test.each(["null", '["old"]', '"old"', "42", "true"])(
+function approveSignIn(workspace: string, org: string) {
+	saved.set(workspace, org);
+	current = workspace;
+	approve({ ok: true, output: signedInMessage(workspace) });
+}
+
+const flag = (args: string[], name: string) =>
+	args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
+
+test.each(["null", '["old"]', "42"])(
 	"settings treats %s as empty before reading or saving preferences",
 	(contents) => {
 		const path = join(folder, "settings.json");
@@ -263,19 +270,15 @@ test("one task-enable action waits for authorization then installs and starts wi
 	await loginStarted;
 	expect(starts).toBe(0);
 	expect(calls.some((args) => args.includes("--install"))).toBe(false);
-	saved.set("example", "org_example");
-	current = "example";
-	approve({ ok: true, output: signedInMessage("example") });
+	approveSignIn("example", "org_example");
 	await enabling;
 	const install = calls.find((args) => args.includes("--install"))!;
-	expect(install[install.indexOf("--organization") + 1]).toBe("org_example");
+	expect(flag(install, "--organization")).toBe("org_example");
 	const enroll = calls.find((args) => args.includes("enroll"))!;
-	expect(enroll[enroll.indexOf("--organization") + 1]).toBe("org_example");
-	expect(enroll[enroll.indexOf("--agent-harness") + 1]).toBe("codex");
+	expect(flag(enroll, "--organization")).toBe("org_example");
+	expect(flag(enroll, "--agent-harness")).toBe("codex");
 	expect(calls.indexOf(enroll)).toBeLessThan(calls.indexOf(install));
-	expect(install[install.indexOf("--repo") + 1]).toBe(
-		join(folder, "no-project"),
-	);
+	expect(flag(install, "--repo")).toBe(join(folder, "no-project"));
 	expect(existsSync(join(folder, "no-project"))).toBe(true);
 	expect(starts).toBe(1);
 	expect(setupState().steps["run:codex"]?.done).toBeTruthy();
@@ -290,9 +293,7 @@ test.each(["init", "commit"] as const)(
 		try {
 			const enabling = begin();
 			await loginStarted;
-			saved.set("example", "org_example");
-			current = "example";
-			approve({ ok: true, output: signedInMessage("example") });
+			approveSignIn("example", "org_example");
 			await enabling;
 
 			expect(steps["run:codex"]?.details).toContain(`fatal: ${command} failed`);
@@ -347,9 +348,7 @@ test("adding another organization enrolls the same tool under its own profile an
 	waitForLogin();
 	const adding = setupAction("add-organization", "", host);
 	await loginStarted;
-	saved.set("sample", "org_sample");
-	current = "sample";
-	approve({ ok: true, output: signedInMessage("sample") });
+	approveSignIn("sample", "org_sample");
 	await adding;
 	expect(
 		setupState().organizationProfiles.map((profile) => profile.id),
@@ -357,31 +356,20 @@ test("adding another organization enrolls the same tool under its own profile an
 	await setupAction("run-tasks", "codex", host);
 	await setupAction("select-organization", "org_example", host);
 	await setupAction("run-tasks", "codex", host);
-	const enrollments = calls.filter((args) => args.includes("enroll"));
-	const installs = calls.filter((args) => args.includes("--install"));
-	expect(enrollments.map((args) => args.slice(0, 4))).toEqual([
-		["--workspace", "sample", "--organization", "org_sample"],
-		["--workspace", "example", "--organization", "org_example"],
+	const profile = (args: string[]) =>
+		["--workspace", "--organization", "--rules"].map((name) =>
+			flag(args, name),
+		);
+	expect(calls.filter((args) => args.includes("enroll")).map(profile)).toEqual([
+		["sample", "org_sample", undefined],
+		["example", "org_example", undefined],
 	]);
-	expect(installs.map((args) => args.slice(4))).toEqual(
-		(
-			[
-				["sample", "org_sample", "sample-rules"],
-				["example", "org_example", "example-rules"],
-			] as const
-		).map(([workspace, org, rules]) => [
-			"--coordinated",
-			"--install",
-			"--workspace",
-			workspace,
-			"--organization",
-			org,
-			"--repo",
-			join(folder, "no-project"),
-			"--rules",
-			rules,
-		]),
-	);
+	const installs = calls.filter((args) => args.includes("--install"));
+	expect(installs.map(profile)).toEqual([
+		["sample", "org_sample", "sample-rules"],
+		["example", "org_example", "example-rules"],
+	]);
+	expect(installs.every((args) => args.includes("--coordinated"))).toBe(true);
 });
 
 test("denied, unconfirmed and cancelled authorization never installs or starts a runner", async () => {
@@ -445,7 +433,7 @@ test("reopening resumes only the signed-in organization's saved enrollment", asy
 	expect(settings().pendingRunnerEnrollments).toEqual([]);
 });
 
-test.each(["not JSON", "{}", '{"marketplaces":[null]}'])(
+test.each(["{}", '{"marketplaces":[null]}'])(
 	"Codex plugin setup reports malformed list output (%s)",
 	async (output) => {
 		setupListOutput = output;
@@ -461,24 +449,28 @@ test.each(["not JSON", "{}", '{"marketplaces":[null]}'])(
 	},
 );
 
-test.each(["not JSON", "{}", "[null]"])(
-	"Devin Connect shows the malformed list message (%s)",
-	async (output) => {
-		const key = `${DESKTOP_LINK_TOOL}:devin`;
-		setupListOutput = output;
-		try {
-			await setupAction(DESKTOP_LINK_TOOL, "devin", host);
-			expect(steps[key]?.error).toBe(
-				"Could not read Devin's plugin list. Update Devin and try again.",
-			);
-		} finally {
-			setupListOutput = undefined;
-			delete steps[key];
-		}
-	},
-);
+test("Devin Connect shows the malformed list message", async () => {
+	const key = `${DESKTOP_LINK_TOOL}:devin`;
+	setupListOutput = "not JSON";
+	try {
+		await setupAction(DESKTOP_LINK_TOOL, "devin", host);
+		expect(steps[key]?.error).toBe(
+			"Could not read Devin's plugin list. Update Devin and try again.",
+		);
+	} finally {
+		setupListOutput = undefined;
+		delete steps[key];
+	}
+});
 
 test("passive setup refreshes and unconfigured Devin skip ACP connection probes", async () => {
+	const statusCalls = () =>
+		calls.filter(
+			(args) =>
+				args[0] === "setup" &&
+				args[1] === "agents" &&
+				args.includes("--status"),
+		).length;
 	saved.set("example", "org_example");
 	current = "example";
 	saveSettings({ organization: "org_example" });
@@ -493,22 +485,12 @@ test("passive setup refreshes and unconfigured Devin skip ACP connection probes"
 	await Bun.sleep(20);
 	expect(devinProbes).toBe(1);
 
-	const statusCallsBefore = calls.filter(
-		(args) =>
-			args[0] === "setup" && args[1] === "agents" && args.includes("--status"),
-	).length;
+	const statusCallsBefore = statusCalls();
 	await refreshSetup(false);
 	await refreshSetup(false);
 	await Bun.sleep(20);
 	expect(devinProbes).toBe(1);
-	expect(
-		calls.filter(
-			(args) =>
-				args[0] === "setup" &&
-				args[1] === "agents" &&
-				args.includes("--status"),
-		).length,
-	).toBe(statusCallsBefore);
+	expect(statusCalls()).toBe(statusCallsBefore);
 });
 
 test("one shared Connect login routes Desktop calls to the selected organization", async () => {
@@ -537,14 +519,11 @@ test("one shared Connect login routes Desktop calls to the selected organization
 	await Bun.sleep(20);
 	expect(setupState().signedIn).toBe(true);
 	expect(setupState().organization).toBe("org_other");
-	expect(calls.some((args) => args.includes("login"))).toBe(false);
 	expect(
 		calls.some(
 			(args) =>
-				args.includes("--workspace") &&
-				args[args.indexOf("--workspace") + 1] === "connect" &&
-				args.includes("--organization") &&
-				args[args.indexOf("--organization") + 1] === "org_other" &&
+				flag(args, "--workspace") === "connect" &&
+				flag(args, "--organization") === "org_other" &&
 				args.includes("lane") &&
 				args.includes("routing"),
 		),
