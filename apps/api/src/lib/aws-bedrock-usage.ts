@@ -74,6 +74,14 @@ const METRIC_NAMES = Object.keys(METRICS) as (keyof typeof METRICS)[];
 const MODELS_PER_REQUEST = Math.floor(500 / METRIC_NAMES.length);
 const MAX_PAGES = 20;
 
+/** A partial read would undercount, so a page left after the limit fails it. */
+function assertNoPageLeft(target: string, token: string | undefined): void {
+	if (token)
+		throw new Error(
+			`AWS ${target} still had more pages after ${MAX_PAGES}; refusing a partial result`,
+		);
+}
+
 export function emptyBucketUsage(): BedrockBucketUsage {
 	return {
 		inputTokens: 0,
@@ -200,6 +208,7 @@ export function createAwsBedrockUsageReader(credentials: {
 					typeof body.NextToken === "string" ? body.NextToken : undefined;
 				if (!nextToken) break;
 			}
+			assertNoPageLeft("ListMetrics", nextToken);
 			return [...models].sort();
 		},
 
@@ -259,6 +268,7 @@ export function createAwsBedrockUsageReader(credentials: {
 						typeof body.NextToken === "string" ? body.NextToken : undefined;
 					if (!nextToken) break;
 				}
+				assertNoPageLeft("GetMetricData", nextToken);
 			}
 			return usage;
 		},
@@ -317,6 +327,7 @@ export function createAwsBedrockUsageReader(credentials: {
 						: undefined;
 				if (!nextPageToken) break;
 			}
+			assertNoPageLeft("GetCostAndUsage", nextPageToken);
 			return days;
 		},
 
