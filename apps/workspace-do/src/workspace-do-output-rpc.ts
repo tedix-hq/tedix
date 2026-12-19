@@ -23,7 +23,7 @@ import type {
 	SkillCollaborationMoveReport,
 	SkillCollaborationWorkspaceParity,
 } from "./workspace-output-admin";
-import type { WorkspaceRecoveryDrillPhase } from "./workspace-recovery-drill";
+import type { WorkspaceRecoveryDrillPhase } from "./workspace-recovery-scope";
 
 export type OutputRpcServices = Pick<
 	WorkspaceServices,

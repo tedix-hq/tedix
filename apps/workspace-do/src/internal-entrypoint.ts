@@ -46,7 +46,10 @@ import {
 	type OrganizationMemoryOwner,
 	type TediMemoryQuery,
 } from "@tedix/db/queries/tedi-memory-store";
-import type { WorkspaceRecoveryPhase } from "./workspace-recovery-drill";
+import {
+	workspaceRecoveryScope,
+	type WorkspaceRecoveryPhase,
+} from "./workspace-recovery-scope";
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { AgentRunReport } from "./run-report";
 import type { TurnRequest, WorkspaceEnv, WorkspaceScope } from "./env";
@@ -126,8 +129,6 @@ export class InternalEntrypoint
 		drillId: string,
 		phase: WorkspaceRecoveryPhase,
 	) {
-		const { workspaceRecoveryScope } =
-			await import("./workspace-recovery-drill");
 		const scope = await workspaceRecoveryScope(
 			organizationId,
 			agentId,

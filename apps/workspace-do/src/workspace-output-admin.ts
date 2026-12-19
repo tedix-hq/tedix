@@ -5,7 +5,10 @@ import {
 	readGadgetExecutionBody,
 } from "./gadget-execution-archive";
 import { checkGadgetStatePilot } from "./gadget-state-pilot";
-import type { WorkspaceRecoveryDrillPhase } from "./workspace-recovery-drill";
+import {
+	workspaceRecoveryScope,
+	type WorkspaceRecoveryDrillPhase,
+} from "./workspace-recovery-scope";
 import {
 	readCurrentWorkspaceOutput,
 	type WorkspaceCurrentOutput,
@@ -181,7 +184,7 @@ export class WorkspaceOutputAdmin {
 	) {
 		const { env, ctx, events, projection, db } = this.#d;
 		return withWorkspaceCoreStore(env, ctx, async () => {
-			const { runWorkspaceRecoveryDrill, workspaceRecoveryScope } =
+			const { runWorkspaceRecoveryDrill } =
 				await import("./workspace-recovery-drill");
 			const fixture = await workspaceRecoveryScope(
 				scope.organizationId,
