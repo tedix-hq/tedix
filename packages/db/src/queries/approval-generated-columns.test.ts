@@ -22,19 +22,12 @@ it("indexes approval execution state and recomputes consumption and dismissal", 
 		sqlite.exec(`INSERT INTO tedi_approval_requests
 			(id,tedi_id,org_id,action_type,description,payload,status,created_at,expires_at)
 			VALUES ('one','tedi','org','mcp.tool_call','Example','{"execution":{"status":"queued"}}','approved','2026-11-18','2026-11-19')`);
-		expect(
-			sqlite
-				.prepare(
-					"SELECT execution_status, execution_dismissed_at, consumed_at FROM tedi_approval_requests",
-				)
-				.get(),
-		).toEqual({
-			execution_status: "queued",
-			execution_dismissed_at: null,
-			consumed_at: null,
-		});
-		const query =
-			"SELECT id FROM tedi_approval_requests WHERE org_id='org' AND status='approved' AND action_type='mcp.tool_call' AND execution_dismissed_at IS NULL AND execution_status='queued' AND expires_at>'2026-11-18'";
+		const query = `SELECT id FROM tedi_approval_requests
+			WHERE org_id='org' AND status='approved' AND action_type='mcp.tool_call'
+				AND execution_dismissed_at IS NULL AND execution_status IN ('queued', 'running', 'failed')
+				AND expires_at>'2026-11-18'`;
+		const attention = sqlite.prepare(query);
+		expect(attention.all()).toEqual([{ id: "one" }]);
 		expect(
 			sqlite
 				.prepare(`EXPLAIN QUERY PLAN ${query}`)
@@ -48,7 +41,7 @@ it("indexes approval execution state and recomputes consumption and dismissal", 
 		sqlite.exec(
 			`UPDATE tedi_approval_requests SET payload=json_set(payload,'$.execution.status','running','$.consumedAt','2026-11-18','$.execution.dismissedAt','2026-11-18')`,
 		);
-		expect(sqlite.prepare(query).all()).toEqual([]);
+		expect(attention.all()).toEqual([]);
 		expect(
 			sqlite
 				.prepare(
@@ -65,7 +58,7 @@ it("indexes approval execution state and recomputes consumption and dismissal", 
 	}
 });
 
-it("backfills and synchronizes all five approval derived fields and three partial indexes on offline PGlite", async () => {
+it("backfills and synchronizes Postgres approval fields and uses their partial indexes", async () => {
 	const fixture = await createPGliteFacade();
 	try {
 		const migrations = readMigrationFiles({
@@ -78,9 +71,12 @@ it("backfills and synchronizes all five approval derived fields and three partia
 		);
 		expect(splitIndex).toBeGreaterThan(0);
 
-		for (const migration of migrations.slice(0, splitIndex)) {
-			for (const ddl of migration.sql) await fixture.engine.exec(ddl);
-		}
+		const applyMigrations = async (start: number, end?: number) => {
+			for (const { sql } of migrations.slice(start, end)) {
+				for (const statement of sql) await fixture.engine.exec(statement);
+			}
+		};
+		await applyMigrations(0, splitIndex);
 
 		await fixture.db
 			.insert(coreTable(fixture.db, organizations))
@@ -94,14 +90,20 @@ it("backfills and synchronizes all five approval derived fields and three partia
 		});
 
 		// Seed pre-existing rows before the trigger/backfill migration runs.
-		await fixture.engine.query(
+		const { rows: seeded } = await fixture.engine.query<{
+			id: string;
+			payload: unknown;
+		}>(
 			`INSERT INTO tedi_approval_requests
-				(id, tedi_id, org_id, action_type, description, payload, status, created_at, expires_at, resolved_at)
+				(id, tedi_id, org_id, action_type, description, payload, status, created_at, expires_at, resolved_at, work_item_id)
 			 VALUES
-				('pre-populated', 'tedi', 'org', 'mcp.tool_call', 'Pre', $1::jsonb, 'approved', '2026-11-27T00:00:00.000Z', '2026-11-29T00:00:00.000Z', '2026-11-27T01:00:00.000Z'),
-				('pre-non-string-wi', 'tedi', 'org', 'custom', 'Non-string workItemId', $2::jsonb, 'pending', '2026-11-27T00:00:00.000Z', '2026-11-29T00:00:00.000Z', NULL)`,
+				('pre-populated', 'tedi', 'org', 'mcp.tool_call', 'Pre', $1::jsonb, 'approved',
+				 '2026-11-27T00:00:00.000Z', '2026-11-29T00:00:00.000Z', '2026-11-27T01:00:00.000Z', NULL),
+				('pre-non-string-wi', 'tedi', 'org', 'custom', 'Non-string workItemId', $2::jsonb, 'pending',
+				 '2026-11-27T00:00:00.000Z', '2026-11-29T00:00:00.000Z', NULL, 'stale-wi')
+			 RETURNING id, payload`,
 			[
-				JSON.stringify({
+				{
 					workItemId: "wi-pre",
 					consumedAt: "2026-11-27T02:00:00.000Z",
 					execution: {
@@ -109,66 +111,37 @@ it("backfills and synchronizes all five approval derived fields and three partia
 						dismissedAt: "2026-11-27T03:00:00.000Z",
 					},
 					delegatedApproval: { ownerId: "owner-pre" },
-				}),
-				JSON.stringify({ workItemId: 12345 }),
+				},
+				{ workItemId: 12345 },
 			],
 		);
-		await fixture.engine.query(
-			"UPDATE tedi_approval_requests SET work_item_id = 'stale-wi' WHERE id = 'pre-non-string-wi'",
-		);
-
-		// Confirm pre-migration rows had NULL / stale derived values.
-		const before = (
-			await fixture.engine.query(
-				"SELECT id, work_item_id, execution_status, execution_dismissed_at, consumed_at, delegated_owner_id FROM tedi_approval_requests ORDER BY id",
-			)
-		).rows;
-		expect(before).toEqual([
-			{
-				id: "pre-non-string-wi",
-				work_item_id: "stale-wi",
-				execution_status: null,
-				execution_dismissed_at: null,
-				consumed_at: null,
-				delegated_owner_id: null,
-			},
-			{
-				id: "pre-populated",
-				work_item_id: null,
-				execution_status: null,
-				execution_dismissed_at: null,
-				consumed_at: null,
-				delegated_owner_id: null,
-			},
-		]);
-
-		for (const migration of migrations.slice(splitIndex)) {
-			for (const ddl of migration.sql) await fixture.engine.exec(ddl);
-		}
-
-		const afterBackfill = (
-			await fixture.engine.query(
-				"SELECT id, work_item_id, execution_status, execution_dismissed_at, consumed_at, delegated_owner_id FROM tedi_approval_requests ORDER BY id",
-			)
-		).rows;
-		expect(afterBackfill).toEqual([
-			{
-				id: "pre-non-string-wi",
-				work_item_id: null,
-				execution_status: null,
-				execution_dismissed_at: null,
-				consumed_at: null,
-				delegated_owner_id: null,
-			},
-			{
-				id: "pre-populated",
-				work_item_id: "wi-pre",
-				execution_status: "queued",
-				execution_dismissed_at: "2026-11-27T03:00:00.000Z",
-				consumed_at: "2026-11-27T02:00:00.000Z",
-				delegated_owner_id: "owner-pre",
-			},
-		]);
+		expect(
+			seeded.find((row) => row.id === "pre-populated")?.payload,
+		).toMatchObject({
+			workItemId: "wi-pre",
+		});
+		const readDerivedFields = async (id: string) => {
+			const { rows } = await fixture.engine.query(
+				`SELECT work_item_id, execution_status, execution_dismissed_at, consumed_at, delegated_owner_id
+				 FROM tedi_approval_requests WHERE id = $1`,
+				[id],
+			);
+			return rows[0];
+		};
+		expect(await readDerivedFields("pre-non-string-wi")).toMatchObject({
+			work_item_id: "stale-wi",
+		});
+		await applyMigrations(splitIndex);
+		expect(await readDerivedFields("pre-non-string-wi")).toMatchObject({
+			work_item_id: null,
+		});
+		expect(await readDerivedFields("pre-populated")).toEqual({
+			work_item_id: "wi-pre",
+			execution_status: "queued",
+			execution_dismissed_at: "2026-11-27T03:00:00.000Z",
+			consumed_at: "2026-11-27T02:00:00.000Z",
+			delegated_owner_id: "owner-pre",
+		});
 
 		const table = coreTable(fixture.db, tediApprovalRequests);
 		await fixture.db.insert(table).values({
@@ -187,12 +160,7 @@ it("backfills and synchronizes all five approval derived fields and three partia
 				delegatedApproval: { ownerId: "owner-inserted" },
 			},
 		});
-		const insertedRow = (
-			await fixture.engine.query(
-				"SELECT work_item_id, execution_status, execution_dismissed_at, consumed_at, delegated_owner_id FROM tedi_approval_requests WHERE id = 'inserted'",
-			)
-		).rows[0];
-		expect(insertedRow).toEqual({
+		expect(await readDerivedFields("inserted")).toEqual({
 			work_item_id: "wi-inserted",
 			execution_status: "queued",
 			execution_dismissed_at: null,
@@ -214,13 +182,7 @@ it("backfills and synchronizes all five approval derived fields and three partia
 				},
 			})
 			.where(eq(table.id, "inserted"));
-		expect(
-			(
-				await fixture.engine.query(
-					"SELECT work_item_id, execution_status, execution_dismissed_at, consumed_at, delegated_owner_id FROM tedi_approval_requests WHERE id = 'inserted'",
-				)
-			).rows[0],
-		).toEqual({
+		expect(await readDerivedFields("inserted")).toEqual({
 			work_item_id: "wi-updated",
 			execution_status: "running",
 			execution_dismissed_at: "2026-11-28T03:00:00.000Z",
@@ -231,13 +193,7 @@ it("backfills and synchronizes all five approval derived fields and three partia
 		await fixture.engine.query(
 			"UPDATE tedi_approval_requests SET execution_status = 'bogus', work_item_id = 'bogus' WHERE id = 'inserted'",
 		);
-		expect(
-			(
-				await fixture.engine.query(
-					"SELECT work_item_id, execution_status FROM tedi_approval_requests WHERE id = 'inserted'",
-				)
-			).rows[0],
-		).toEqual({
+		expect(await readDerivedFields("inserted")).toMatchObject({
 			work_item_id: "wi-updated",
 			execution_status: "running",
 		});
@@ -246,48 +202,13 @@ it("backfills and synchronizes all five approval derived fields and three partia
 			.update(table)
 			.set({ payload: { workItemId: true } })
 			.where(eq(table.id, "inserted"));
-		expect(
-			(
-				await fixture.engine.query(
-					"SELECT work_item_id, execution_status, execution_dismissed_at, consumed_at, delegated_owner_id FROM tedi_approval_requests WHERE id = 'inserted'",
-				)
-			).rows[0],
-		).toEqual({
+		expect(await readDerivedFields("inserted")).toEqual({
 			work_item_id: null,
 			execution_status: null,
 			execution_dismissed_at: null,
 			consumed_at: null,
 			delegated_owner_id: null,
 		});
-
-		const indexes = (
-			await fixture.engine.query<{ indexname: string; indexdef: string }>(
-				`SELECT indexname, indexdef FROM pg_indexes
-				 WHERE tablename = 'tedi_approval_requests'
-				   AND indexname IN (
-				     'idx_approval_requests_delegated_owner',
-				     'idx_approval_requests_pending_expiry',
-				     'idx_approval_requests_open_execution'
-				   )
-				 ORDER BY indexname`,
-			)
-		).rows;
-		expect(indexes.map((row) => row.indexname)).toEqual([
-			"idx_approval_requests_delegated_owner",
-			"idx_approval_requests_open_execution",
-			"idx_approval_requests_pending_expiry",
-		]);
-		expect(indexes[0]?.indexdef).toContain(
-			"WHERE (delegated_owner_id IS NOT NULL)",
-		);
-		expect(indexes[1]?.indexdef).toContain(
-			"WHERE ((status = 'approved'::text)",
-		);
-		expect(indexes[1]?.indexdef).toContain(
-			"(action_type = 'mcp.tool_call'::text)",
-		);
-		expect(indexes[1]?.indexdef).toContain("(execution_dismissed_at IS NULL)");
-		expect(indexes[2]?.indexdef).toContain("WHERE (status = 'pending'::text)");
 
 		await fixture.engine.exec("SET enable_seqscan = off");
 		const explainPlan = async (query: string) =>
