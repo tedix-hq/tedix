@@ -3,7 +3,7 @@ import { isTrustedBrowserBridge } from "./auth-token";
 import {
 	extractDirectToolCallArguments,
 	extractRequestedCodeModeNamespaces,
-} from "./codemode-fast-paths";
+} from "./codemode-request-extractors";
 import { directToolCallNamespaces } from "./codemode-targeting";
 import type { MultiOrgMcpSelection } from "./human-mcp-grant";
 import type { McpRequestEnvelope } from "./mcp-request-trace";

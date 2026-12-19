@@ -1,9 +1,5 @@
-import { McpStructuredInvocationSchema } from "@tedix/api-contract/schemas/mcp-native-transport";
 import { sidebarAppConfig, sidebarAppToolMeta } from "./mcp/sidebar-app";
-import {
-	capServerInstructions,
-	codeModeInstructionParts,
-} from "./mcp/codemode-guidance";
+import { modernDiscoverInstructions } from "./mcp-discover-instructions";
 import { clientSupportsMcpApps } from "./mcp/client-apps-capability";
 import { resolveToolWidgetRoute } from "./mcp/utils/render-widget";
 import { isCodeModeNativeOptIn } from "./mcp/code-mode-native-tools";
@@ -41,7 +37,6 @@ import {
 } from "./mcp/native-catalog-tools";
 import {
 	accountProfileEnabled,
-	accountProfileResult,
 	accountProfileTool,
 } from "./mcp/registration/account-profile";
 import { extractCallerIdentity } from "./mcp/caller-identity-headers";
@@ -55,7 +50,6 @@ import {
 	decorateModernFastPathResult,
 	jsonRpcEnvelopeErrorResponse,
 	jsonRpcEnvelopeResponse,
-	readJsonRpcBody,
 	readJsonRpcEnvelope,
 	validateModernFastPathRequest,
 } from "./json-rpc-envelope";
@@ -119,113 +113,6 @@ function writeCodeModeListAnalytics(
 	});
 }
 
-/**
- * Code Mode fast paths the Worker answers before building a server: the
- * bootstrap tool call, the compact two-tool `tools/list` and `server/discover`
- * surface, and the request readers that pick Code Mode namespaces.
- */
-
-export async function extractRequestedCodeModeNamespaces(
-	request: Request,
-): Promise<Set<string> | null> {
-	const body = await readJsonRpcBody(request);
-	if (body?.method !== "tools/call") return null;
-	const params = isRecord(body.params) ? body.params : {};
-	if (params.name !== "code") return null;
-	const args = isRecord(params.arguments) ? params.arguments : {};
-	if (args.invocation !== undefined) {
-		const invocation = McpStructuredInvocationSchema.safeParse(args.invocation);
-		if (!invocation.success || args.code !== undefined) return new Set();
-		if (invocation.data.callable === "home.read_turn_context")
-			return new Set(["home", "os", "work", "agent"]);
-		if (invocation.data.callable === "home.read_work_boundary")
-			return new Set(["home", "work", "projects", "tedis"]);
-		const namespace = invocation.data.callable.split(".")[0]!;
-		return ["discover", "flow", "ui", "codemode"].includes(namespace)
-			? null
-			: new Set([namespace]);
-	}
-	const code = typeof args.code === "string" ? args.code : "";
-	if (!code) return new Set();
-	const { extractCodeModeProviderNamespacesFromCode } =
-		await import("./mcp/code-mode-namespaces");
-	const namespaces = extractCodeModeProviderNamespacesFromCode(code);
-	if (namespaces?.has("home")) {
-		if (/\bhome\.read_turn_context\s*\(/.test(code))
-			for (const namespace of ["os", "work", "agent"])
-				namespaces.add(namespace);
-		if (/\bhome\.read_work_boundary\s*\(/.test(code))
-			for (const namespace of ["work", "projects", "tedis"])
-				namespaces.add(namespace);
-	}
-	return namespaces;
-}
-
-/**
- * Namespaces a `code` call reaches directly: the structured invocation's own
- * namespace, or the undeclared names a program calls. Empty for anything else.
- */
-export async function extractDirectlyCalledCodeModeNamespaces(
-	request: Request,
-): Promise<Set<string>> {
-	const body = await readJsonRpcBody(request);
-	if (body?.method !== "tools/call") return new Set();
-	const params = isRecord(body.params) ? body.params : {};
-	if (params.name !== "code") return new Set();
-	const args = isRecord(params.arguments) ? params.arguments : {};
-	if (args.invocation !== undefined) {
-		const invocation = McpStructuredInvocationSchema.safeParse(args.invocation);
-		return invocation.success && args.code === undefined
-			? new Set([invocation.data.callable.split(".")[0]!])
-			: new Set();
-	}
-	if (typeof args.code !== "string" || !args.code) return new Set();
-	const { directlyCalledCodeModeNamespaces } =
-		await import("./mcp/code-mode-namespaces");
-	return directlyCalledCodeModeNamespaces(args.code);
-}
-
-export async function extractDirectToolCallArguments(
-	request: Request,
-): Promise<Record<string, unknown>> {
-	const body = await readJsonRpcBody(request);
-	const params = isRecord(body?.params) ? body.params : {};
-	return isRecord(params.arguments) ? params.arguments : {};
-}
-
-export async function maybeHandleBootstrapFastMcp(
-	request: Request,
-	resolvedApp: ResolvedApp,
-): Promise<Response | null> {
-	if (request.method !== "POST") return null;
-	const envelope = await readJsonRpcEnvelope(request);
-	if (envelope && "error" in envelope) return envelope.error;
-	if (!envelope) return null;
-	const modernError = validateModernFastPathRequest(request, envelope);
-	if (modernError) return modernError;
-	const body = envelope.body;
-	if (body?.method !== "tools/call") return null;
-	const params = isRecord(body.params) ? body.params : {};
-	if (
-		params.name === "get_profile" &&
-		accountProfileEnabled(resolvedApp.metadata?.mcpConfig)
-	) {
-		return jsonRpcEnvelopeResponse(
-			envelope,
-			decorateModernFastPathResult(envelope, resolvedApp, {
-				resultType: "complete",
-				...accountProfileResult(
-					extractCallerIdentity(request),
-					params.arguments ?? {},
-				),
-			}),
-		);
-	}
-	// get_info needs the same full authenticated registry as session bootstrap.
-	// Its no-loader response is built after selected-org routing and hydration.
-	return null;
-}
-
 function compactCodeModeToolDescription(resolvedApp: ResolvedApp): string {
 	const appName = resolvedApp.app.name ?? "Tedix";
 	return [
@@ -234,27 +121,6 @@ function compactCodeModeToolDescription(resolvedApp: ResolvedApp): string {
 		"Return a JSON result. Writes carry completionEvidence and may require approval.",
 		"`codemode.__runtime()` shows the organization and caller.",
 	].join(" ");
-}
-
-export function modernDiscoverInstructions(
-	resolvedApp: ResolvedApp,
-	connectionAppSlug: string,
-	defaultOrganization?: string,
-): string | undefined {
-	const mcpConfig = resolvedApp.metadata?.mcpConfig;
-	const configured =
-		typeof mcpConfig?.serverInstructions === "string"
-			? mcpConfig.serverInstructions.trim()
-			: "";
-	const codeMode =
-		mcpConfig?.codeMode === true
-			? codeModeInstructionParts(connectionAppSlug, defaultOrganization)
-			: [];
-	// Platform guidance first: the cap trims tenant text, not Code Mode rules.
-	return capServerInstructions(
-		[...codeMode, configured],
-		"see the code tool description",
-	).instructions;
 }
 
 // The stateless fast path advertises `code` (plus configured catalog rows and

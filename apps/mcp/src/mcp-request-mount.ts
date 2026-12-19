@@ -17,10 +17,8 @@ import {
 	AGGREGATE_SURFACE_CACHE_TTL_MS,
 	releaseAggregateSchemaCaches,
 } from "./aggregate-surface-cache";
-import {
-	compactCodeModeTools,
-	modernDiscoverInstructions,
-} from "./codemode-fast-paths";
+import { compactCodeModeTools } from "./codemode-fast-paths";
+import { modernDiscoverInstructions } from "./mcp-discover-instructions";
 import type { MultiOrgMcpSelection } from "./human-mcp-grant";
 import {
 	decorateModernFastPathResult,

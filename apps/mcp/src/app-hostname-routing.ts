@@ -29,7 +29,7 @@ import {
 } from "./poppy-hostname-routing";
 import { maybeHandleSubscriptionsListen } from "./mcp-subscription-listen-route";
 import { validateMcpOrigin } from "./mcp-origin";
-import { maybeHandleBootstrapFastMcp } from "./codemode-fast-paths";
+import { maybeHandleBootstrapFastMcp } from "./mcp-bootstrap-fast-path";
 import { enforceMcpAccess } from "./mcp-access";
 import { handleMcpRequest } from "./mcp-request";
 import { requestPhaseTimings } from "./mcp/phase-timings";

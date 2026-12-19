@@ -1,4 +1,4 @@
-import { extractDirectToolCallArguments } from "./codemode-fast-paths";
+import { extractDirectToolCallArguments } from "./codemode-request-extractors";
 import {
 	defaultConnectOrganization,
 	organizationScopedRequest,
