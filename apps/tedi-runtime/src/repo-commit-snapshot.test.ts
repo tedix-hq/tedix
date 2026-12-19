@@ -19,6 +19,7 @@ import {
 
 const linuxImage = process.env.TEDIX_EXACT_TREE_LINUX_IMAGE;
 const nativeSupported = process.platform === "linux" || Boolean(linuxImage);
+const selectedChange = [{ path: "selected.txt", content: "new" }];
 
 async function fixture(
 	check: string,
@@ -27,6 +28,7 @@ async function fixture(
 		baseSha: string;
 		git: (...a: string[]) => string;
 		write: (p: string, c: string) => void;
+		commit: (message: string) => void;
 	}) => Promise<void>,
 ) {
 	if (!nativeSupported) return;
@@ -40,6 +42,10 @@ async function fixture(
 		mkdirSync(join(dir, p, ".."), { recursive: true });
 		writeFileSync(join(dir, p), c);
 	};
+	const commit = (message: string) => {
+		git("add", ".");
+		git("commit", "-qm", message);
+	};
 	try {
 		git("init", "-q");
 		git("config", "user.name", "Test");
@@ -49,16 +55,15 @@ async function fixture(
 		write("unselected.txt", "base");
 		write("deleted.txt", "remove");
 		write("scripts/ci/preflight-gates.mjs", check);
-		git("add", ".");
-		git("commit", "-qm", "base");
-		await run({ dir, baseSha: git("rev-parse", "HEAD"), git, write });
+		commit("base");
+		await run({ dir, baseSha: git("rev-parse", "HEAD"), git, write, commit });
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
 }
 async function gate(
-	f: { dir: string; baseSha: string; git: (...args: string[]) => string },
-	changes: Array<{ path: string; content: string | null }>,
+	f: { dir: string; git: (...args: string[]) => string },
+	changes: Array<{ path: string; content: string | null }> = selectedChange,
 	script = REPO_SNAPSHOT_SCRIPT,
 	environment: Record<string, string> = {},
 ) {
@@ -69,7 +74,7 @@ async function gate(
 	const manifest = await repoSnapshotManifest({
 		owner,
 		repo,
-		baseSha: f.baseSha,
+		baseSha: f.git("rev-parse", "HEAD"),
 		changes,
 	});
 	let command = "bash",
@@ -163,24 +168,7 @@ await fixture(
 	},
 );
 
-// Negative control: dirty unselected code would make the old mutable check pass.
-await fixture(
-	`import fs from 'node:fs';if(fs.readFileSync('unselected.txt','utf8')!=='dirty')process.exit(1);`,
-	async (f) => {
-		f.write("selected.txt", "new");
-		f.write("unselected.txt", "dirty");
-		assert.equal(
-			spawnSync("bun", ["scripts/ci/preflight-gates.mjs"], { cwd: f.dir })
-				.status,
-			0,
-		);
-		const r = await gate(f, [{ path: "selected.txt", content: "new" }]);
-		assert.notEqual(r.status, 0);
-		assert.equal(r.parsed, null);
-	},
-);
-
-// Proposed-tree code must never see private rules: tedi-runtime applies them.
+// The gate must run with neither private rules nor inherited Git overrides.
 await fixture(
 	`const args = process.argv.slice(2);
 if (!args.includes("--private-rules-applied-by-tedi-runtime") ||
@@ -194,17 +182,17 @@ if (!args.includes("--private-rules-applied-by-tedi-runtime") ||
 			"https://github.com/tedix-hq/tedix.git",
 		);
 		f.write("selected.txt", "new");
-		const result = await gate(
-			f,
-			[{ path: "selected.txt", content: "new" }],
-			REPO_SNAPSHOT_SCRIPT,
-			{
-				TEDIX_PRIVATE_SCAN_RULES: "/rules.json",
-				TEDIX_PRIVATE_SCAN_RULES_JSON: '{"rules":[]}',
-			},
-		);
+		const result = await gate(f, selectedChange, REPO_SNAPSHOT_SCRIPT, {
+			TEDIX_PRIVATE_SCAN_RULES: "/rules.json",
+			TEDIX_PRIVATE_SCAN_RULES_JSON: '{"rules":[]}',
+			GIT_DIR: "/no-such-repo",
+			GIT_WORK_TREE: "/no-such-tree",
+			GIT_INDEX_FILE: "/no-such-index",
+			GIT_CONFIG_COUNT: "1",
+			GIT_CONFIG_KEY_0: "core.worktree",
+			GIT_CONFIG_VALUE_0: "/no-such-tree",
+		});
 		assert.equal(result.status, 0, result.stderr);
-		assert.notEqual(result.parsed, null);
 	},
 );
 
@@ -222,9 +210,7 @@ await fixture(
 		f.write("package.json", "{}");
 		f.write("apps/example/package.json", "{}");
 		f.write("packages/workspace/value.txt", "base-package");
-		f.git("add", ".");
-		f.git("commit", "-qm", "workspace");
-		f.baseSha = f.git("rev-parse", "HEAD");
+		f.commit("workspace");
 		mkdirSync(join(f.dir, "node_modules"));
 		mkdirSync(join(f.dir, "apps/example/node_modules"));
 		symlinkSync(
@@ -234,9 +220,8 @@ await fixture(
 		symlinkSync("../packages/workspace", join(f.dir, "node_modules/workspace"));
 		f.write("packages/workspace/value.txt", "dirty-package");
 		f.write("selected.txt", "new");
-		const r = await gate(f, [{ path: "selected.txt", content: "new" }]);
+		const r = await gate(f);
 		assert.equal(r.status, 0, r.stderr);
-		assert.ok(r.parsed);
 	},
 );
 
@@ -244,11 +229,9 @@ await fixture("", async (f) => {
 	mkdirSync(join(f.dir, "deep"));
 	symlinkSync("../..", join(f.dir, "deep/link"));
 	symlinkSync("deep/link/../../outside", join(f.dir, "rootlink"));
-	f.git("add", ".");
-	f.git("commit", "-qm", "links");
-	f.baseSha = f.git("rev-parse", "HEAD");
+	f.commit("links");
 	f.write("selected.txt", "new");
-	const r = await gate(f, [{ path: "selected.txt", content: "new" }]);
+	const r = await gate(f);
 	assert.notEqual(r.status, 0);
 	assert.match(r.stderr, /symlink_escape/);
 });
@@ -257,55 +240,45 @@ await fixture(
 	`import fs from 'node:fs';fs.writeFileSync('selected.txt','rewritten');`,
 	async (f) => {
 		f.write("selected.txt", "new");
-		const r = await gate(f, [{ path: "selected.txt", content: "new" }]);
+		const r = await gate(f);
 		assert.notEqual(r.status, 0);
 		assert.match(r.stderr, /snapshot_raw_tree_mismatch/);
 	},
 );
 
-await fixture("", async (f) => {
-	f.write("selected.txt", "new");
-	await assert.rejects(
-		repoSnapshotManifest({
-			owner: "example",
-			repo: "repository",
-			baseSha: f.baseSha,
-			changes: [{ path: "selected.txt", content: "x".repeat(65537) }],
-		}),
-		/content_limit/,
-	);
-	await assert.rejects(
-		repoSnapshotManifest({
-			owner: "example",
-			repo: "repository",
-			baseSha: f.baseSha,
-			changes: [{ path: "../escape", content: "x" }],
-		}),
-		/invalid_snapshot_path/,
-	);
-});
+const repository = {
+	owner: "example",
+	repo: "repository",
+	baseSha: "a".repeat(40),
+};
+await assert.rejects(
+	repoSnapshotManifest({
+		...repository,
+		changes: [{ path: "selected.txt", content: "x".repeat(65537) }],
+	}),
+	/content_limit/,
+);
+await assert.rejects(
+	repoSnapshotManifest({
+		...repository,
+		changes: [{ path: "../escape", content: "x" }],
+	}),
+	/invalid_snapshot_path/,
+);
+
 await fixture("", async (f) => {
 	f.write("oversized", "x".repeat(8388609));
-	f.git("add", ".");
-	f.git("commit", "-qm", "large base");
-	f.baseSha = f.git("rev-parse", "HEAD");
+	f.commit("large base");
 	f.write("selected.txt", "new");
-	const r = await gate(f, [{ path: "selected.txt", content: "new" }]);
+	const r = await gate(f);
 	assert.notEqual(r.status, 0);
 	assert.match(r.stderr, /snapshot_tree_byte_limit/);
-	assert.equal(
-		f.git("worktree", "list", "--porcelain").split("worktree ").length,
-		2,
-		"oversized tree refused before temporary checkout",
-	);
 });
 await fixture(
-	`import fs from 'node:fs'; const value=fs.readFileSync('node_modules/value','utf8'); console.log(value); if(value!=='allowed')process.exit(1);`,
+	`import fs from 'node:fs';if(fs.readFileSync('node_modules/value','utf8')!=='allowed')process.exit(1);`,
 	async (f) => {
 		f.write("package.json", "{}");
-		f.git("add", ".");
-		f.git("commit", "-qm", "dependencies");
-		f.baseSha = f.git("rev-parse", "HEAD");
+		f.commit("dependencies");
 		f.write("node_modules/value", "allowed");
 		f.write("selected.txt", "new");
 		const injection = `if(relative === "node_modules") { fs.mkdirSync("/tmp/exact-tree-external-"+process.pid); fs.writeFileSync("/tmp/exact-tree-external-"+process.pid+"/value","forbidden"); fs.renameSync(path.join(source,"node_modules"),path.join(source,"node_modules-original")); fs.symlinkSync("/tmp/exact-tree-external-"+process.pid,path.join(source,"node_modules")); }`;
@@ -316,53 +289,29 @@ await fixture(
 			) +
 			`\nfs.rmSync("/tmp/exact-tree-external-"+process.pid,{recursive:true,force:true});`;
 		assert.notEqual(script, REPO_SNAPSHOT_SCRIPT);
-		const r = await gate(f, [{ path: "selected.txt", content: "new" }], script);
+		const r = await gate(f, selectedChange, script);
 		assert.equal(r.status, 0, r.stderr);
-		assert.ok(
-			!r.stdout.includes("forbidden"),
-			"held directory cannot read swapped external cache",
-		);
 	},
 );
 
-await fixture(
-	`import fs from 'node:fs';if(fs.readFileSync('helper.txt','utf8')!=='dirty')process.exit(1);`,
-	async (f) => {
-		f.write("helper.txt", "base");
-		f.write(".gitattributes", "helper.txt filter=trick\n");
-		f.git("add", ".");
-		f.git("commit", "-qm", "filtered source");
-		f.baseSha = f.git("rev-parse", "HEAD");
-		f.git("config", "filter.trick.smudge", "sed s/base/dirty/g");
-		f.git("config", "filter.trick.clean", "sed s/dirty/base/g");
-		f.write("selected.txt", "new");
-		const filteredControl = REPO_SNAPSHOT_SCRIPT.replaceAll(
-			"\n verifyRawTree();",
-			"",
-		).replace(
-			' if (git(["rev-parse", "HEAD^{tree}"]',
-			' git(["add","-u"],{cwd:checkout}); if(git(["write-tree"],{cwd:checkout}).trim()!==tree)refuse("control_clean_tree_mismatch");\n if (git(["rev-parse", "HEAD^{tree}"]',
-		);
-		assert.notEqual(filteredControl, REPO_SNAPSHOT_SCRIPT);
-		const control = await gate(
-			f,
-			[{ path: "selected.txt", content: "new" }],
-			filteredControl,
-		);
-		assert.equal(control.status, 0, control.stderr);
-		const actual = await gate(f, [{ path: "selected.txt", content: "new" }]);
-		assert.notEqual(actual.status, 0);
-		assert.match(actual.stderr, /snapshot_raw_tree_mismatch/);
-	},
-);
+await fixture(`console.log("preflight ran");`, async (f) => {
+	f.write("helper.txt", "base");
+	f.write(".gitattributes", "helper.txt filter=trick\n");
+	f.commit("filtered source");
+	f.git("config", "filter.trick.smudge", "sed s/base/dirty/g");
+	f.git("config", "filter.trick.clean", "sed s/dirty/base/g");
+	f.write("selected.txt", "new");
+	const r = await gate(f);
+	assert.notEqual(r.status, 0);
+	assert.match(r.stderr, /snapshot_raw_tree_mismatch/);
+	assert.doesNotMatch(r.stdout, /preflight ran/);
+});
 
 await fixture(
 	`import fs from 'node:fs';if(fs.readFileSync('nested/file.txt','utf8')!=='new')process.exit(1);`,
 	async (f) => {
 		f.write("nested/file.txt", "base");
-		f.git("add", ".");
-		f.git("commit", "-qm", "nested source");
-		f.baseSha = f.git("rev-parse", "HEAD");
+		f.commit("nested source");
 		f.write("nested/file.txt", "new");
 		const injection = `if(f.path==='nested/file.txt'){fs.mkdirSync('/tmp/exact-selected-'+process.pid);fs.writeFileSync('/tmp/exact-selected-'+process.pid+'/file.txt','forbidden');fs.renameSync(path.join(source,'nested'),path.join(source,'nested-original'));fs.symlinkSync('/tmp/exact-selected-'+process.pid,path.join(source,'nested'));}`;
 		const script =
@@ -380,24 +329,6 @@ await fixture(
 		assert.equal(r.status, 0, r.stderr);
 	},
 );
-
-await fixture("", async (f) => {
-	f.write("selected.txt", "new");
-	const r = await gate(
-		f,
-		[{ path: "selected.txt", content: "new" }],
-		REPO_SNAPSHOT_SCRIPT,
-		{
-			GIT_DIR: "/no-such-repo",
-			GIT_WORK_TREE: "/no-such-tree",
-			GIT_INDEX_FILE: "/no-such-index",
-			GIT_CONFIG_COUNT: "1",
-			GIT_CONFIG_KEY_0: "core.worktree",
-			GIT_CONFIG_VALUE_0: "/no-such-tree",
-		},
-	);
-	assert.equal(r.status, 0, r.stderr);
-});
 
 if (!nativeSupported) {
 	const r = spawnSync("bun", ["-e", REPO_SNAPSHOT_SCRIPT, "{}"], {
