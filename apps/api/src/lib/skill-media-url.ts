@@ -35,7 +35,10 @@ async function hmac(secret: string, msg: string): Promise<string> {
 	return base64UrlEncode(await hmacSha256(key, msg));
 }
 
-const DOWNLOAD_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._ -]{0,159}$/;
+// Letters and digits in any script, so a name such as "報告書.pdf" can be
+// signed. Quotes, slashes, and control characters stay out; the serve route
+// still encodes the name before it reaches a header.
+const DOWNLOAD_NAME_PATTERN = /^[\p{L}\p{N}][\p{L}\p{M}\p{N}._ ()-]{0,159}$/u;
 
 /**
  * Header-safe media type — `type "/" subtype` plus optional `; name=value`

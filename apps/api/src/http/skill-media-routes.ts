@@ -15,6 +15,24 @@ import {
 const SESSION_BYTE_REDIRECT_TTL_SECONDS = 300;
 
 /**
+ * RFC 6266 attachment header: an ASCII `filename` for old clients and the
+ * exact UTF-8 name in `filename*`. A raw non-Latin-1 name would make the
+ * Response constructor throw, and a raw quote would end the parameter early.
+ */
+function attachmentDisposition(name: string): string {
+	const fallback =
+		name
+			.normalize("NFKD")
+			.replace(/[^\x20-\x7e]|["\\]/g, "_")
+			.trim() || "download";
+	const encoded = encodeURIComponent(name).replace(
+		/['()*]/g,
+		(char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+	);
+	return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
+}
+
+/**
  * A skill chooses its artifact's media type, and these bytes can be opened on a
  * signed-in origin. The declared type is never second-guessed by the browser,
  * and anything that can carry script (SVG, HTML, unknown types) opens in a
@@ -173,7 +191,7 @@ export function registerSkillMediaRoutes(
 				"Content-Length": String(body.byteLength),
 				"Cache-Control": "private, max-age=900",
 				"Content-Disposition": downloadName
-					? `attachment; filename="${downloadName}"`
+					? attachmentDisposition(downloadName)
 					: "inline",
 				...skillMediaSecurityHeaders(mimeType),
 			},

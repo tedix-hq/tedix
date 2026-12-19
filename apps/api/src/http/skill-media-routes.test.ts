@@ -120,6 +120,22 @@ describe("signed skill-media paths", () => {
 		expect(input).toHaveBeenCalledTimes(1);
 	});
 
+	it("serves a CJK download name as an RFC 6266 filename* header", async () => {
+		const { url } = await signMediaUrl({
+			baseUrl: "https://media.example.test",
+			secret: env.SECRETS_MASTER_KEY,
+			runId: "run-1",
+			path: "outputs/chart.json",
+			downloadName: "報告書 (2026).png",
+			nowMs: Date.now(),
+		});
+		const response = await app.request(url, undefined, env);
+		expect(response.status).toBe(200);
+		expect(response.headers.get("Content-Disposition")).toBe(
+			`attachment; filename="___ (2026).png"; filename*=UTF-8''%E5%A0%B1%E5%91%8A%E6%9B%B8%20%282026%29.png`,
+		);
+	});
+
 	it("rejects a changed filename before reading an artifact", async () => {
 		const { url } = await signMediaUrl({
 			baseUrl: "https://media.example.test",
