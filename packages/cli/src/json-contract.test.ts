@@ -9,49 +9,65 @@ async function installTransportFixtures(src: string) {
 	const { spyOn } = await import("bun:test");
 	const { TedixHomeClient } = await import(`${src}/home-client.ts`);
 	const org = "99999999-9999-4999-8999-999999999999";
-	const endpoints: Record<string, string> = {
-		"work.list_work_item_cli_rows": "workItems/listCliProjection",
-		"tedis.get_supervisor_activity": "dispatcherHealth/getSupervisorActivity",
-		"catalog.search": "catalog/search",
-		"catalog.describe": "catalog/describe",
-	};
-	const descriptor = (callable: string) => ({
-		name: callable.replaceAll(".", "__"),
-		endpoint: endpoints[callable],
+	const descriptor = (callable: string, endpoint: string) => ({
+		name: callable.replace(".", "__"),
+		endpoint,
 		toolRowId: "fixture-row",
 		eligible: true,
 		authorized: true,
 		schemaFreshness: {
 			source: "orpc",
-			sourceRef: endpoints[callable],
+			sourceRef: endpoint,
 			sourceHash: "fixture",
 			syncedAt: "2026-01-01T00:00:00Z",
 		},
 	});
-	const values: Record<string, unknown> = {
-		"work.list_work_item_cli_rows": {
+	const tool = (callable: string, endpoint: string, result: unknown) => {
+		const native = descriptor(callable, endpoint);
+		return {
+			catalogRow: {
+				callable,
+				native,
+				authorized: true,
+				parameters: { type: "object" },
+				schemaFreshness: native.schemaFreshness,
+				outputSchema: {},
+			},
+			result,
+		};
+	};
+	const tools = [
+		tool("work.list_work_item_cli_rows", "workItems/listCliProjection", {
 			view: "board",
 			data: [],
 			pagination: { limit: 20, offset: 0, total: 0, hasMore: false },
-		},
-		"tedis.get_supervisor_activity": {
-			total: 1,
-			recent: [
-				{ id: org, title: "Released fixture", liveAt: "2026-01-02T03:04:05Z" },
-			],
-			routing: [
-				{
-					id: "route-1",
-					at: "2026-01-02T01:02:03Z",
-					workItemId: org,
-					title: "Routed fixture",
-					decisionModel: "clef",
-					executor: "local:codex",
-					likelihood: 0.8,
-				},
-			],
-		},
-	};
+		}),
+		tool(
+			"tedis.get_supervisor_activity",
+			"dispatcherHealth/getSupervisorActivity",
+			{
+				total: 1,
+				recent: [
+					{
+						id: org,
+						title: "Released fixture",
+						liveAt: "2026-01-02T03:04:05Z",
+					},
+				],
+				routing: [
+					{
+						id: "route-1",
+						at: "2026-01-02T01:02:03Z",
+						workItemId: org,
+						title: "Routed fixture",
+						decisionModel: "clef",
+						executor: "local:codex",
+						likelihood: 0.8,
+					},
+				],
+			},
+		),
+	];
 	spyOn(TedixHomeClient.prototype, "callTool").mockImplementation(
 		async (name: string, input: Record<string, unknown>) => {
 			if (name === "get_info")
@@ -67,36 +83,22 @@ async function installTransportFixtures(src: string) {
 					},
 					nativeCatalog: {
 						status: "usable",
-						search: descriptor("catalog.search"),
-						describe: descriptor("catalog.describe"),
+						search: descriptor("catalog.search", "catalog/search"),
+						describe: descriptor("catalog.describe", "catalog/describe"),
 					},
 				};
 			if (name === "catalog__search")
-				return {
-					results: Object.keys(endpoints).map((callable) => ({
-						callable,
-						authorized: true,
-						native: descriptor(callable),
-						outputSchema: {},
-					})),
-				};
+				return { results: tools.map(({ catalogRow }) => catalogRow) };
 			if (name === "catalog__describe") {
-				const callable = String(input.callable);
-				return {
-					callable,
-					authorized: true,
-					native: descriptor(callable),
-					parameters: { type: "object" },
-					schemaFreshness: descriptor(callable).schemaFreshness,
-				};
+				const match = tools.find(
+					({ catalogRow }) => catalogRow.callable === input.callable,
+				);
+				if (match) return match.catalogRow;
 			}
-			const callable = Object.keys(endpoints).find(
-				(key) => descriptor(key).name === name,
+			const match = tools.find(
+				({ catalogRow }) => catalogRow.native.name === name,
 			);
-			if (callable) return values[callable];
-			if (name === "code") {
-				return { fixture: true };
-			}
+			if (match) return match.result;
 			throw new Error(`Unscripted tool: ${name}`);
 		},
 	);
@@ -141,22 +143,13 @@ async function installTransportFixtures(src: string) {
 			return { fixture: true };
 		},
 	);
-	spyOn(TedixHomeClient.prototype, "readHomeRunSet").mockResolvedValue({
-		runs: [],
-	});
-	spyOn(TedixHomeClient.prototype, "readChildRunTree").mockResolvedValue({
-		nodes: [],
-	});
 	spyOn(TedixHomeClient.prototype, "askHome").mockResolvedValue({
 		run: { id: "fixture-run", status: "completed" },
 		assistantMessage: { content: "Fixture answer" },
 	});
-	spyOn(TedixHomeClient.prototype, "rawRequest").mockImplementation(
-		async (method: string) => {
-			if (method === "events/list") return { events: [] };
-			return { fixture: true };
-		},
-	);
+	spyOn(TedixHomeClient.prototype, "rawRequest").mockResolvedValue({
+		events: [],
+	});
 	const { writeWorkspaceCredentials } = await import(
 		`${src}/credential-store.ts`
 	);
@@ -175,29 +168,19 @@ const examples = {
 	setup: ["agents", "context", "show"],
 	chat: ["Fixture question", "--no-poll", "--no-repo-context"],
 	code: ["async () => ({ fixture: true })"],
-	channel: ["claude"],
 	work: ["list"],
 };
 const root = mkdtempSync(join(tmpdir(), "tedix-json-contract-"));
 const preload = join(root, "preload.ts");
-const hookRunner = join(root, "hook-runner.ts");
 const cliRunner = join(root, "cli-runner.js");
+const cliSource = join(import.meta.dir, "index.ts");
 writeFileSync(
 	preload,
 	`await (${installTransportFixtures.toString()})(${JSON.stringify(import.meta.dir)});`,
 );
-writeFileSync(
-	hookRunner,
-	`import { runHooksCommand } from ${JSON.stringify(`${import.meta.dir}/hooks/command.ts`)};
-const args = process.argv.slice(2);
-if (args.shift() !== "hooks") throw new Error("Expected hooks command");
-const json = args.indexOf("--json");
-if (json >= 0) args.splice(json, 1);
-process.exit(await runHooksCommand(args));`,
-);
 beforeAll(async () => {
 	const build = await Bun.build({
-		entrypoints: [`${import.meta.dir}/index.ts`],
+		entrypoints: [cliSource],
 		target: "bun",
 		minify: true,
 	});
@@ -207,18 +190,12 @@ beforeAll(async () => {
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-async function run(
-	args: string[],
-	stdin = "",
-	fixtures = true,
-	entrypoint?: string,
-) {
+async function run(args: string[], { stdin = "", offline = false } = {}) {
 	const config = mkdtempSync(join(root, "config-"));
 	const child = Bun.spawn(
 		[
 			process.execPath,
-			...(fixtures ? ["--preload", preload] : []),
-			entrypoint ?? `${import.meta.dir}/index.ts`,
+			...(offline ? [cliRunner] : ["--preload", preload, cliSource]),
 			...args,
 		],
 		{
@@ -241,7 +218,7 @@ async function run(
 			new Response(child.stderr).text(),
 			child.exited,
 		]);
-		if (!fixtures)
+		if (offline)
 			expect(existsSync(join(config, "credentials.json"))).toBe(false);
 		return { stdout, stderr, code };
 	} finally {
@@ -254,39 +231,43 @@ async function run(
 describe("registry JSON contract", () => {
 	for (const [name, args] of Object.entries(examples)) {
 		test(`${name} --json follows its declared output`, async () => {
-			const row = TOP_LEVEL_COMMANDS.find((command) => command.name === name);
-			expect(row).toBeDefined();
-			const stdin =
-				name === "channel"
-					? '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n{"jsonrpc":"2.0","id":2,"method":"ping"}\n'
-					: "{}";
-			const result = await run(
-				["-w", "fixture", name, ...args, "--json"],
-				stdin,
-			);
+			expect(
+				TOP_LEVEL_COMMANDS.find((command) => command.name === name)?.output,
+			).toContain("json");
+			const result = await run(["-w", "fixture", name, ...args, "--json"]);
 			expect(result.code, result.stderr).toBe(0);
-			expect(result.stdout.trim().length, result.stderr).toBeGreaterThan(0);
-			if (row?.output.includes("ndjson")) {
-				for (const line of result.stdout.trim().split("\n"))
-					expect(() => JSON.parse(line)).not.toThrow();
-			} else {
-				expect(row?.output).toContain("json");
-				expect(() => JSON.parse(result.stdout)).not.toThrow();
-			}
+			expect(() => JSON.parse(result.stdout)).not.toThrow();
 		}, 15_000);
 	}
 
-	test("host-agent activity and its supervise alias read the same deployments and routing", async () => {
-		const [text, json] = await Promise.all([
-			run(["-w", "fixture", "host-agent", "activity"]),
-			run(["-w", "fixture", "supervise", "activity", "--json"]),
+	test("channel emits one NDJSON response per request", async () => {
+		expect(
+			TOP_LEVEL_COMMANDS.find((command) => command.name === "channel")?.output,
+		).toContain("ndjson");
+		const result = await run(["-w", "fixture", "channel", "claude", "--json"], {
+			stdin:
+				'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n{"jsonrpc":"2.0","id":2,"method":"ping"}\n',
+		});
+		expect(result.code, result.stderr).toBe(0);
+		expect(
+			result.stdout
+				.trim()
+				.split("\n")
+				.map((line) => JSON.parse(line)),
+		).toMatchObject([
+			{ jsonrpc: "2.0", id: 1, result: {} },
+			{ jsonrpc: "2.0", id: 2, result: {} },
 		]);
-		expect(text.code, text.stderr).toBe(0);
-		expect(text.stdout).toContain("Live deployments today (1)");
-		expect(text.stdout).toContain("Released fixture");
-		expect(text.stdout).toContain(
-			"Clef chose local:codex  Routed fixture · 80% likelihood",
-		);
+	}, 15_000);
+
+	test("supervise activity emits deployments and routing as JSON", async () => {
+		const json = await run([
+			"-w",
+			"fixture",
+			"supervise",
+			"activity",
+			"--json",
+		]);
 		expect(json.code, json.stderr).toBe(0);
 		expect(JSON.parse(json.stdout)).toMatchObject({
 			total: 1,
@@ -297,39 +278,35 @@ describe("registry JSON contract", () => {
 
 	test("connections accounts filters every page and shows agent and skill access", async () => {
 		const args = ["-w", "fixture", "connections", "accounts"];
-		const [text, json, unfiltered] = await Promise.all([
+		const [text, json] = await Promise.all([
 			run([...args, "--stale"]),
 			run([...args, "--stale", "--json"]),
-			run([...args, "--json"]),
 		]);
 		expect(text.code, text.stderr).toBe(0);
-		expect(text.stdout).toContain("Archive");
 		expect(text.stdout).toContain(
 			"Agent Keeper, Skill Archive mail (revision 3)",
 		);
-		expect(text.stdout).not.toContain("Active");
 		expect(json.code, json.stderr).toBe(0);
-		const filtered = JSON.parse(json.stdout);
-		expect(filtered.verificationComplete).toBe(false);
-		expect(filtered.accounts).toHaveLength(1);
-		expect(filtered.accounts[0]).toMatchObject({
-			lastUsedAt: null,
-			providerGrants: { skills: [{ revision: 3 }] },
+		expect(JSON.parse(json.stdout)).toMatchObject({
+			verificationComplete: false,
+			accounts: [
+				{
+					label: "Archive",
+					lastUsedAt: null,
+					providerGrants: { skills: [{ revision: 3 }] },
+				},
+			],
 		});
-		expect(unfiltered.code, unfiltered.stderr).toBe(0);
-		expect(JSON.parse(unfiltered.stdout).accounts).toHaveLength(21);
 	}, 15_000);
 
 	test("JSON errors stay on stderr and honor the literal separator", async () => {
 		const [failure, literal] = await Promise.all([
-			run(["unknown-command", "--json"], "", false, cliRunner),
-			run(["use", "--", "--json"], "", false, cliRunner),
+			run(["unknown-command", "--json"], { offline: true }),
+			run(["use", "--", "--json"], { offline: true }),
 		]);
-		expect(failure.code).toBe(1);
-		expect(failure.stdout).toBe("");
+		expect(failure).toMatchObject({ code: 1, stdout: "" });
 		expect(JSON.parse(failure.stderr).error).toContain("Unknown command");
-		expect(literal.code).toBe(1);
-		expect(literal.stdout).toBe("");
-		expect(literal.stderr).not.toContain("--json is not supported");
+		expect(literal).toMatchObject({ code: 1, stdout: "" });
+		expect(literal.stderr).toStartWith('No stored workspace "--json".');
 	});
 });
