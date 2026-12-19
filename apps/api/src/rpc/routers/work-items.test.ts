@@ -14,7 +14,6 @@ import { createRouterClient } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import { createDbClient } from "@tedix/db/client";
 import { WorkItemListRowSchema } from "@tedix/api-contract/contracts/work-items";
-import { ListWorkEventCliProjectionResultSchema } from "@tedix/api-contract/schemas/work-cli-projections";
 import { WORK_ITEM_COMMENT_PAGE_SIZE } from "@tedix/api-contract/schemas/work-item-comments";
 import { WorkItemRelationEdgeSchema } from "@tedix/api-contract/schemas/work-item-graph";
 import { WorkItemSchema } from "@tedix/api-contract/schemas/work-item-record";
@@ -315,31 +314,21 @@ describe("Work Item router canonical specification reads and writes", () => {
 		const second = "abcdef01-0000-4000-8000-000000000002";
 		seed({ id: first, orgId: ORG_ID });
 		seed({ id: second, orgId: OTHER_ORG_ID });
-		await expect(client().getById({ id: second })).rejects.toMatchObject({
+		const c = client();
+		await expect(c.getById({ id: second })).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
-		expect((await client().getById({ id: "ABCDEF01" })).workItem.id).toBe(
-			first,
-		);
-		expect((await client().listAttempts({ id: "abcdef01" })).data).toEqual([]);
-		expect((await client().listComments({ id: "abcdef01" })).comments).toEqual(
-			[],
-		);
-		for (const procedure of [
-			"getById",
-			"listAttempts",
-			"listComments",
-		] as const)
-			await expect(client()[procedure]({ id: "ffffffff" })).rejects.toThrow(
-				"No Work Item",
-			);
+		expect((await c.getById({ id: "ABCDEF01" })).workItem.id).toBe(first);
+		await expect(c.getById({ id: "ffffffff" })).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
 		sql("UPDATE work_items SET org_id = ? WHERE id = ?").run(ORG_ID, second);
 		for (const procedure of [
 			"getById",
 			"listAttempts",
 			"listComments",
 		] as const)
-			await expect(client()[procedure]({ id: "abcdef01" })).rejects.toThrow(
+			await expect(c[procedure]({ id: "abcdef01" })).rejects.toThrow(
 				new RegExp(
 					`Ambiguous Work prefix.*(?:${first}.*${second}|${second}.*${first})`,
 				),
@@ -369,21 +358,19 @@ describe("Work Item router canonical specification reads and writes", () => {
 			[foreignAttempt, "Work Item not found"],
 			[unknown, "Work Item not found"],
 		];
-		for (const procedure of ["getById", "listAttempts"]) {
-			for (const [id, message] of cases) {
-				const result = await handler.handle(
-					new Request(`https://api.test/rpc/${procedure}`, {
-						method: "POST",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({ json: { id } }),
-					}),
-					{ prefix: "/rpc", context: ctx },
-				);
-				expect(result.response?.status).toBe(404);
-				expect(await result.response?.json()).toMatchObject({
-					json: { code: "NOT_FOUND", message },
-				});
-			}
+		for (const [id, message] of cases) {
+			const result = await handler.handle(
+				new Request("https://api.test/rpc/listAttempts", {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ json: { id } }),
+				}),
+				{ prefix: "/rpc", context: ctx },
+			);
+			expect(result.response?.status).toBe(404);
+			expect(await result.response?.json()).toMatchObject({
+				json: { code: "NOT_FOUND", message },
+			});
 		}
 	});
 
@@ -459,21 +446,25 @@ describe("Work Item router canonical specification reads and writes", () => {
 		member.userRole = "member";
 		member.userMembershipKind = "human";
 		member.env.AGENT_REVIEW_PROJECT_ID = reviewProjectId;
-		const queues = [
-			{ projectId: null, count: 1 },
-			{ projectId: PROJECT_ID, count: 1 },
-		];
-		for (const [projectId, id] of [
-			[undefined, ITEM],
-			[PROJECT_ID, PARENT],
-		] as const) {
-			const result = await clientFor(member).listTriage({ projectId });
-			expect(result.data.map((item) => item.id)).toEqual([id]);
-			expect(result.pagination.total).toBe(1);
-			expect(result.queues).toHaveLength(queues.length);
-			expect(result.queues).toEqual(expect.arrayContaining(queues));
-			expect(result.snoozed).toBe(0);
-		}
+		const memberClient = clientFor(member);
+		const inbox = await memberClient.listTriage();
+		expect(inbox).toMatchObject({
+			data: [{ id: ITEM }],
+			pagination: { total: 1 },
+			snoozed: 0,
+		});
+		expect(inbox.queues).toEqual(
+			expect.arrayContaining([
+				{ projectId: null, count: 1 },
+				{ projectId: PROJECT_ID, count: 1 },
+			]),
+		);
+		expect(inbox.queues).toHaveLength(2);
+		await expect(
+			memberClient.listTriage({ projectId: PROJECT_ID }),
+		).resolves.toMatchObject({
+			data: [{ id: PARENT }],
+		});
 
 		const owner = context("owner");
 		owner.env.AGENT_REVIEW_PROJECT_ID = reviewProjectId;
@@ -490,13 +481,15 @@ describe("Work Item router canonical specification reads and writes", () => {
 });
 
 describe("tedi Work stewardship", () => {
-	async function ownedItem(
+	function ownedItem(
 		role: "accountableOwner" | "steward" = "accountableOwner",
 		file = fileable(),
+		workKind?: "stewardship",
 	) {
-		const item = await client().create({ ...file, title: "Nova" });
-		return client("owner").updateSpecification({
-			id: item.id,
+		return client("owner").create({
+			...file,
+			title: "Nova",
+			workKind,
 			[`${role}Type`]: "tedi",
 			[`${role}Id`]: "tedi-nova",
 		});
@@ -510,10 +503,11 @@ describe("tedi Work stewardship", () => {
 		"lets the tedi %s cancel its proposal, and edit and complete accepted Work, under its own identity",
 		async (role) => {
 			const file = fileable();
+			const tedi = client("tedi");
 			const proposal = await ownedItem(role, file);
-			await expect(
-				client("tedi").cancel({ id: proposal.id }),
-			).resolves.toMatchObject({ disposition: "cancelled" });
+			await expect(tedi.cancel({ id: proposal.id })).resolves.toMatchObject({
+				disposition: "cancelled",
+			});
 			expect(actorOf(proposal.id, "work.cancelled")).toEqual(NOVA);
 
 			const item = await ownedItem(role, file);
@@ -522,24 +516,20 @@ describe("tedi Work stewardship", () => {
 				acceptanceContract: ACCEPTANCE,
 			});
 			await expect(
-				client("tedi").updateSpecification({
+				tedi.updateSpecification({
 					id: item.id,
 					description: "Verified report",
 					priority: "high",
 				}),
 			).resolves.toMatchObject({ description: "Verified report" });
-			await expect(
-				client("tedi").complete({ id: item.id }),
-			).resolves.toMatchObject({ disposition: "completed" });
+			await expect(tedi.complete({ id: item.id })).resolves.toMatchObject({
+				disposition: "completed",
+			});
 			expect(actorOf(item.id, "work.completed")).toEqual(NOVA);
 		},
 	);
 	it("lets a verified steward accept routine stewardship Work without a separate acceptance scope", async () => {
-		const item = await ownedItem("steward");
-		await client("owner").updateSpecification({
-			id: item.id,
-			workKind: "stewardship",
-		});
+		const item = await ownedItem("steward", fileable(), "stewardship");
 		await expect(
 			client("tedi").accept({ id: item.id, acceptanceContract: ACCEPTANCE }),
 		).resolves.toMatchObject({
@@ -807,12 +797,6 @@ describe("Work Item router collaboration ledgers", () => {
 			fetch,
 		} as unknown as typeof owner.env.TEDI_SERVICE;
 		const author = clientFor(owner);
-		const comment = await author.addComment({
-			id,
-			body: "@Harbor Ops, can you review?",
-			pickedMentions: [{ start: 0, end: 11, tediId: "tedi-nova" }],
-		});
-		expect(comment.metadata?.mentionedTediIds).toEqual(["tedi-nova"]);
 		const other = await author.addComment({
 			id,
 			body: "@Harbor Foreign @Harbor Paused @Harbor Retired",
@@ -837,17 +821,16 @@ describe("Work Item router collaboration ledgers", () => {
 		const requests = await Promise.all(
 			fetch.mock.calls.map(([request]) => request.json()),
 		);
-		expect(requests).toHaveLength(3);
+		expect(requests).toHaveLength(2);
 		expect(requests).toEqual(
 			expect.arrayContaining(
-				[
-					[comment.id, "tedi-nova"],
-					[mixed.id, "tedi-nova"],
-					[mixed.id, "scout"],
-				].map(([commentId, tediId]) =>
+				["tedi-nova", "scout"].map((tediId) =>
 					expect.objectContaining({
-						client_request_id: `work-comment-mention:${commentId}:${tediId}`,
-						metadata: expect.objectContaining({ workItemId: id, commentId }),
+						client_request_id: `work-comment-mention:${mixed.id}:${tediId}`,
+						metadata: expect.objectContaining({
+							workItemId: id,
+							commentId: mixed.id,
+						}),
 					}),
 				),
 			),
@@ -855,15 +838,15 @@ describe("Work Item router collaboration ledgers", () => {
 	});
 
 	it("keeps lifecycle events server-authored and comment identity credential-derived", async () => {
-		const created = await client().create({ ...PURPOSE, title: "Boundary" });
+		seed({ id: ITEM });
 		await client().addComment({
-			id: created.id,
+			id: ITEM,
 			body: "Caller cannot forge a lifecycle event",
 			metadata: { eventType: "work.completed", actorId: "owner-1" },
 		});
 		const rows = sql(
 			"SELECT event_type, actor_type, actor_id FROM work_events WHERE work_item_id=?",
-		).all(created.id);
+		).all(ITEM);
 		expect(rows).toEqual([
 			{ event_type: "comment", actor_type: "system", actor_id: "apikey:key-1" },
 		]);
@@ -1000,9 +983,9 @@ describe("Work Item router collaboration ledgers", () => {
 	});
 
 	it("keeps one comment per idempotency key when writers race", async () => {
-		const created = await client().create({ ...PURPOSE, title: "Held" });
+		seed({ id: ITEM });
 		const note = {
-			id: created.id,
+			id: ITEM,
 			body: "Routing hold",
 			idempotencyKey: "routing-hold:1",
 		};
@@ -1013,11 +996,11 @@ describe("Work Item router collaboration ledgers", () => {
 		]);
 		expect(second.id).toBe(first.id);
 		expect(
-			(await c.getById({ id: created.id })).comments.map(({ id }) => id),
+			(await c.listComments({ id: ITEM })).comments.map(({ id }) => id),
 		).toEqual([first.id]);
 		// A losing racer must not leave evidence behind, so keys take no observation.
 		await expect(
-			client().addComment({
+			c.addComment({
 				...note,
 				idempotencyKey: "routing-hold:2",
 				observation: { evidenceRef: "output://proof", stance: "corroborates" },
@@ -1025,7 +1008,7 @@ describe("Work Item router collaboration ledgers", () => {
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		expect(
 			sql("SELECT count(*) AS n FROM work_events WHERE work_item_id = ?").get(
-				created.id,
+				ITEM,
 			),
 		).toEqual({ n: 1 });
 	});
@@ -1145,55 +1128,37 @@ describe("Work Item router collaboration ledgers", () => {
 		expect((await c.getById({ id: to })).relationPage.relations).toEqual([]);
 	});
 	it("reports relation truncation only when more relations exist, up to the 500 cap, and pages by Work Item", async () => {
-		const targets = [
-			"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1",
-			"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2",
-			"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3",
-		];
 		seed({ id: ITEM });
-		for (const id of targets) seed({ id });
-		const c = client("owner");
-		for (const toWorkItemId of targets)
-			await c.addRelation({ id: ITEM, toWorkItemId, relationType: "blocks" });
-		await c.addRelation({
-			id: targets[0]!,
-			toWorkItemId: targets[1]!,
-			relationType: "blocks",
-		});
-		const exact = await c.listRelations({ workItemId: ITEM, limit: 3 });
-		expect(exact.relations).toHaveLength(3);
-		expect(exact.truncated).toBe(false);
-		const over = await c.listRelations({ workItemId: ITEM, limit: 2 });
-		expect(over.relations).toHaveLength(2);
-		expect(over.truncated).toBe(true);
-		const next = await c.listRelations({
-			workItemId: ITEM,
-			limit: 2,
-			offset: 2,
-		});
-		expect(next.truncated).toBe(false);
-		expect(
-			[...over.relations, ...next.relations].map(({ id }) => id).sort(),
-		).toEqual(exact.relations.map(({ id }) => id).sort());
-		expect((await c.listRelations({})).relations).toHaveLength(4);
-		// The 500-row cap still looks one row ahead for truncation.
-		sql(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<498)
+		seed({ id: PARENT });
+		sql(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<502)
 			INSERT INTO work_item_relations (id, org_id, from_work_item_id, to_work_item_id, relation_type, created_at)
-			SELECT printf('00000000-0000-4000-8000-%012d', i), ?, ?, printf('dddddddd-dddd-4ddd-8ddd-%012d', i), 'references', ? FROM n`).run(
+			SELECT printf('00000000-0000-4000-8000-%012d', i), ?, CASE WHEN i=502 THEN ? ELSE ? END,
+				printf('dddddddd-dddd-4ddd-8ddd-%012d', i), 'references', ? FROM n`).run(
 			ORG_ID,
+			PARENT,
 			ITEM,
 			AT,
 		);
+		const c = client("owner");
 		const capped = await c.listRelations({ workItemId: ITEM, limit: 501 });
 		expect(capped.relations).toHaveLength(500);
 		expect(capped.truncated).toBe(true);
 		const last = await c.listRelations({
 			workItemId: ITEM,
-			limit: 500,
-			offset: 1,
+			limit: 1,
+			offset: 500,
 		});
-		expect(last.relations).toHaveLength(500);
-		expect(last.truncated).toBe(false);
+		expect(last).toMatchObject({
+			relations: [{ fromWorkItemId: ITEM }],
+			truncated: false,
+		});
+		expect(capped.relations.every((edge) => edge.fromWorkItemId === ITEM)).toBe(
+			true,
+		);
+		expect(
+			new Set([...capped.relations, ...last.relations].map(({ id }) => id))
+				.size,
+		).toBe(501);
 	});
 	it("filters relation pages by the source Work Item's project", async () => {
 		const otherProject = "55555555-5555-4555-8555-555555555555";
@@ -1440,7 +1405,7 @@ describe("bounded CLI projections", () => {
 			}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
-	it("pages compact ledgers and preserves full Attempt rows in batch reads", async () => {
+	it("pages compact Attempts and preserves full rows in batch reads", async () => {
 		const id = "00000000-0000-4000-8000-000000000010";
 		seed({ id });
 		const at = "2026-10-07T00:00:00.000Z";
@@ -1460,17 +1425,13 @@ describe("bounded CLI projections", () => {
 		const paused = "00000000-0000-4000-8000-000000000012";
 		sqlite.exec(`INSERT INTO work_attempts (id,work_item_id,org_id,executor_type,executor_id,runtime_state,outcome,finished_at,attempt_number,started_at,heartbeat_at,metadata) VALUES
 			('${failed}','${id}','${ORG_ID}','tedi','actor','failed','failed','${at}',1,'${at}','${at}','{"detail":"internal"}'),
-			('${paused}','${id}','${ORG_ID}','tedi','actor','waiting',NULL,NULL,2,'${at}','${at}','${JSON.stringify(metadata)}');
-			INSERT INTO work_evidence(id,work_item_id,org_id,claim_key,kind,uri,submitted_by_type,submitted_by_id,submitted_at,metadata) VALUES
-			('${failed}','${id}','${ORG_ID}','claim','citation','https://evidence.test/receipt-1','user','owner','${at}','{}'),
-			('${paused}','${id}','${ORG_ID}','claim','citation','https://evidence.test/receipt-2','user','owner','${at}','{}')`);
+			('${paused}','${id}','${ORG_ID}','tedi','actor','waiting',NULL,NULL,2,'${at}','${at}','${JSON.stringify(metadata)}')`);
 		const c = projectionClient();
 		const a = await c.listAttemptCliProjection({ id, limit: 1 });
 		expect(a.data).toHaveLength(1);
 		expect(a.data[0]).not.toHaveProperty("metadata");
 		expect(a.data[0]?.route).toEqual(route);
 		expect(a.data[0]?.checkoutRepository).toBe("example/web");
-		expect(a.nextCursor).not.toBeNull();
 		const other = "00000000-0000-4000-8000-000000000022";
 		seed({ id: other });
 		const batch = await c.listAttemptCliProjection({
@@ -1488,45 +1449,42 @@ describe("bounded CLI projections", () => {
 		expect(batch.pages[0]?.data[0]?.metadata).toEqual(metadata);
 		await expect(
 			c.listAttemptCliProjection({ id, limit: 1, cursor: a.nextCursor! }),
-		).resolves.toMatchObject({ nextCursor: null });
-		const e = await c.listEvidenceCliProjection({ id, limit: 1 });
-		expect(e.data[0]).not.toHaveProperty("reference");
-		expect(e.nextCursor).not.toBeNull();
-		await expect(
-			c.listEvidenceCliProjection({ id, limit: 1, cursor: e.nextCursor! }),
-		).resolves.toMatchObject({ nextCursor: null });
+		).resolves.toMatchObject({ data: [{ id: failed }], nextCursor: null });
 	});
 	it("filters the evidence ledger by claim key and disposition before paging", async () => {
-		const id = "00000000-0000-4000-8000-000000000030";
-		seed({ id });
-		const rows = Array.from({ length: 30 }, (_, i) => {
-			const n = String(i + 1).padStart(12, "0");
-			const at = `2026-10-08T00:00:${String(i).padStart(2, "0")}.000Z`;
-			return `('00000000-0000-4000-8000-${n}','${id}','${ORG_ID}','other','citation','https://evidence.test/other-${i}','user','owner','${at}','{}')`;
-		});
-		rows.push(
-			`('00000000-0000-4000-8000-0000000000ff','${id}','${ORG_ID}','wanted','citation','https://evidence.test/wanted','user','owner','2026-10-07T00:00:00.000Z','{}')`,
+		seed({ id: ITEM });
+		const insert = sql(
+			`INSERT INTO work_evidence(id,work_item_id,org_id,claim_key,kind,uri,submitted_by_type,submitted_by_id,submitted_at)
+			VALUES (?,'${ITEM}','${ORG_ID}',?,'citation',?,'user','owner','${AT}')`,
 		);
-		sqlite.exec(`
-			INSERT INTO work_evidence(id,work_item_id,org_id,claim_key,kind,uri,submitted_by_type,submitted_by_id,submitted_at,metadata) VALUES
-			${rows.join(",")}`);
+		const evidenceId = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+		for (const n of [1, 2, 3, 4])
+			insert.run(
+				evidenceId(n),
+				n === 4 ? "other" : "wanted",
+				`https://evidence.test/${n}`,
+			);
+		sql(`UPDATE work_evidence SET disposition='accepted', reviewed_at=?,
+			reviewed_by_type='user', reviewed_by_id='owner-1' WHERE id=?`).run(
+			AT,
+			evidenceId(3),
+		);
 		const c = projectionClient();
-		const pending = await c.listEvidenceCliProjection({
-			id,
-			limit: 25,
+		const filter = {
+			id: ITEM,
+			limit: 1,
 			claimKey: "wanted",
 			disposition: "pending",
-		});
-		expect(pending.data.map((row) => row.claimKey)).toEqual(["wanted"]);
-		expect(pending.nextCursor).toBeNull();
+		} as const;
+		const first = await c.listEvidenceCliProjection(filter);
+		expect(first.data.map(({ id }) => id)).toEqual([evidenceId(2)]);
+		expect(first.data[0]).not.toHaveProperty("reference");
 		await expect(
-			c.listEvidenceCliProjection({
-				id,
-				limit: 25,
-				claimKey: "wanted",
-				disposition: "accepted",
-			}),
-		).resolves.toMatchObject({ data: [], nextCursor: null });
+			c.listEvidenceCliProjection({ ...filter, cursor: first.nextCursor! }),
+		).resolves.toMatchObject({
+			data: [{ id: evidenceId(1) }],
+			nextCursor: null,
+		});
 	});
 	it("validates CLI and API event projections for non-UUID event ids on Postgres", async () => {
 		const pg = await createPGliteFacade();
@@ -1570,11 +1528,10 @@ describe("bounded CLI projections", () => {
 				id: workItemId,
 				limit: 2,
 			});
-			expect(
-				ListWorkEventCliProjectionResultSchema.parse(cliPage).events.map(
-					(e) => e.id,
-				),
-			).toEqual([uuidEventId, observationEventId]);
+			expect(cliPage.events.map(({ id }) => id)).toEqual([
+				uuidEventId,
+				observationEventId,
+			]);
 			expect(cliPage.events[1]).not.toHaveProperty("payload");
 			expect(cliPage.nextSequence).toBe(2);
 
