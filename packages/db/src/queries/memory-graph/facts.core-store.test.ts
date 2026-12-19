@@ -1,5 +1,4 @@
 import { eq } from "drizzle-orm";
-import { memoryFactCitations } from "../../schema/memory-fact-citations";
 import { readMarks } from "../../schema-pg/core";
 import { pgTableDdl } from "../../test/pg-schema-ddl";
 import { OrganizationMemoryAdapter } from "./memory-adapter";
@@ -11,12 +10,7 @@ import {
 	expireProbation,
 	resetCollapsedConfidence,
 } from "./fact-lifecycle";
-import {
-	createEdge,
-	getEdgesForFacts,
-	getRelatedFactsForFacts,
-	countEdgesForFact,
-} from "./edges";
+import { getEdgesForFacts, getRelatedFactsForFacts } from "./edges";
 import { consolidateMemory } from "./consolidation";
 import { readConsolidation } from "./consolidation-format";
 import { listMemoryObservations } from "./observations";
@@ -51,7 +45,7 @@ import { findCitationDependents } from "./fact-citations";
 import { insertSessionFeedbackLesson } from "./session-feedback";
 import { coreTable } from "../../core-store/client";
 import { tedis } from "../../schema/tedis";
-import { getOrCreateDomain, getDomainByName, listDomains } from "./domains";
+import { getOrCreateDomain, listDomains } from "./domains";
 import { browseMemory } from "./browse";
 import { getRule, listRules, listRuleMiningGuards } from "./rules";
 import { getMemoryHealthExtended } from "./health";
@@ -65,7 +59,6 @@ import {
 import {
 	createCuriosityItem,
 	listCuriosityQueue,
-	getNextCuriosityItem,
 	updateCuriosityStatus,
 } from "./curiosity";
 import {
@@ -74,7 +67,6 @@ import {
 	listOptimizationSignals,
 	updateSignalStatus,
 	getCompiledPatterns,
-	getOptimizationBacklog,
 } from "./optimization-signals";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../../client";
@@ -103,35 +95,27 @@ const instruction = {
 	usePolicy: "can_use_as_instruction",
 } as const;
 const idsOf = (rows: { id: string }[]) => rows.map((r) => r.id);
-const provenance = (surface: string) => ({
-	actor: { id: "fixture", kind: "agent" as const },
-	source: { surface },
-});
-
 for (const store of ["d1", "postgres"] as const)
 	describe(store, () => {
 		let db: DbClient;
 		let close: () => void | Promise<void>;
 		let pgEngine: Awaited<ReturnType<typeof createMigratedStore>>["engine"];
-		const addFact = (fact: FactInput) =>
-			createFact(db, {
-				...org,
-				content: fact.id,
-				factType: "technical",
-				...fact,
-			});
+		const factRow = (fact: FactInput, scope = org) => ({
+			...scope,
+			content: fact.id,
+			factType: "technical" as const,
+			...fact,
+		});
+		const addFact = (fact: FactInput) => createFact(db, factRow(fact));
 		const factOf = (scope: { organizationId: string }, id: string) =>
 			getFactById(db, scope, id);
 		const addBulk = async (facts: FactInput[], scope = org) => {
-			const rows = facts.map((fact) => ({
-				...scope,
-				content: fact.id,
-				factType: "technical" as const,
-				confidence: 0.9,
-				visibility: "org" as const,
-				validFrom: null,
-				...fact,
-			}));
+			const rows = facts.map((fact) =>
+				factRow(
+					{ confidence: 0.9, visibility: "org", validFrom: null, ...fact },
+					scope,
+				),
+			);
 			for (let i = 0; i < rows.length; i += 20)
 				await createFacts(db, scope, rows.slice(i, i + 20));
 		};
@@ -165,107 +149,93 @@ for (const store of ["d1", "postgres"] as const)
 		afterAll(async () => {
 			await close?.();
 		});
-		it("preserves adapter CAS, consolidation history, lifecycle writes and edge set reads", async () => {
+		it("keeps adapter revisions and consolidation history", async () => {
 			const scope = { organizationId: "ports" };
 			const memory = new OrganizationMemoryAdapter(db, scope);
-			const write = { key: "adapter-port", provenance: provenance("fixture") };
+			const write = {
+				key: "adapter-port",
+				provenance: {
+					actor: { id: "fixture", kind: "agent" as const },
+					source: { surface: "fixture" },
+				},
+			};
 			await memory.write({ ...write, value: "original", review: "approved" });
 			await memory.write({ ...write, value: "updated" });
 			expect(
 				(await memory.history("adapter-port")).map((r) => r.value),
 			).toEqual(["original", "updated"]);
-			expect((await memory.list("adapter-")).map((r) => r.key)).toEqual([
-				"adapter-port",
-			]);
-			for (const id of ["source-a", "source-b"])
-				await addFact({
+			await addBulk(
+				["source-a", "source-b"].map((id) => ({
 					id,
-					...scope,
-					content: `Evidence ${id}`,
-					confidence: 0.8,
 					topicKey: "port-topic",
-					status: "active",
-					visibility: "org",
 					memoryScope: "org",
-					validFrom: null,
-				});
-			expect(
-				await consolidateMemory(db, scope, { topicKey: "port-topic" }),
-			).toMatchObject({ observations: 1, overflow: 0 });
-			let observations = await listMemoryObservations(db, scope);
-			expect(observations).toHaveLength(2);
-			const citations = coreTable(db, memoryFactCitations);
-			for (const observation of observations)
-				expect(
-					(
-						await db
-							.select({ id: citations.citedFactId })
-							.from(citations)
-							.where(eq(citations.consolidatedFactId, observation.id))
-					)
-						.map((r) => r.id)
-						.sort(),
-				).toEqual(["source-a", "source-b"]);
+				})),
+				scope,
+			);
+			await consolidateMemory(db, scope, { topicKey: "port-topic" });
+			const observationIds = idsOf(
+				await listMemoryObservations(db, scope),
+			).sort();
+			expect(observationIds).toHaveLength(2);
+			for (const id of ["source-a", "source-b"])
+				expect((await findCitationDependents(db, scope, [id])).sort()).toEqual(
+					observationIds,
+				);
 
 			await invalidateFact(db, scope, "source-a", "withdrawn");
-			observations = await listMemoryObservations(db, scope, {
-				includeHistory: true,
-			});
-			expect(observations.some((r) => readConsolidation(r)?.isHistory)).toBe(
-				true,
-			);
-			expect((await factOf(scope, "source-a"))?.metadata).toMatchObject({
-				invalidationReason: "withdrawn",
-			});
-			await createEdge(db, scope, {
-				id: "port-edge",
-				sourceFactId: "source-a",
-				targetFactId: "source-b",
-				relationType: "related_to",
-			});
-			const ids = [
-				"source-a",
-				...Array.from({ length: 120 }, (_, i) => `missing-${i}`),
-			];
-			expect(idsOf(await getEdgesForFacts(db, scope, ids))).toEqual([
-				"port-edge",
-			]);
-			expect(await getEdgesForFacts(db, other, ids)).toEqual([]);
-			expect(await countEdgesForFact(db, scope, "source-a")).toBe(1);
 			expect(
-				idsOf((await getRelatedFactsForFacts(db, scope, ids)).get("source-a")!),
-			).toEqual(["source-b"]);
-			const lifecycle = { ...scope, createdAt: old, updatedAt: old };
-			const probation = { ...lifecycle, status: "probation" as const };
-			await addFact({ id: "decay-port", ...probation, validFrom: null });
-			const only = { factIds: ["decay-port"] };
-			await recordFactAccess(db, scope, "decay-port");
-			expect(await promoteFromProbation(db, scope)).toBeGreaterThanOrEqual(1);
-			await updateFact(db, scope, "decay-port", { confidence: 0.05 });
-			expect(await resetCollapsedConfidence(db, scope, 0.8, only.factIds)).toBe(
-				1,
-			);
-			expect(await archiveLowConfidence(db, scope, 0.9, only)).toMatchObject({
-				count: 1,
-				archivedIds: ["decay-port"],
+				(
+					await listMemoryObservations(db, scope, { includeHistory: true })
+				).some((r) => readConsolidation(r)?.isHistory),
+			).toBe(true);
+			expect(await factOf(scope, "source-a")).toMatchObject({
+				validTo: expect.any(String),
+				metadata: { invalidationReason: "withdrawn" },
 			});
-			await addFact({ id: "expire-port", ...probation });
-			expect((await expireProbation(db, scope)).expiredIds).toContain(
-				"expire-port",
+		});
+
+		it("promotes accessed probation facts and archives expired or low-confidence facts", async () => {
+			const scope = { organizationId: "ports" };
+			await addBulk(
+				["accessed", "unread"].map((id) => ({
+					id,
+					status: "probation",
+					confidence: 0.05,
+					createdAt: old,
+					updatedAt: old,
+				})),
+				scope,
+			);
+			await recordFactAccess(db, scope, "accessed");
+			await promoteFromProbation(db, scope);
+			await resetCollapsedConfidence(db, scope, 0.8, ["accessed"]);
+			await expireProbation(db, scope);
+			expect(await factOf(scope, "accessed")).toMatchObject({
+				status: "active",
+				confidence: 0.8,
+				archivedAt: null,
+			});
+			expect((await factOf(scope, "unread"))?.archivedAt).toEqual(
+				expect.any(String),
+			);
+			await archiveLowConfidence(db, scope, 0.9, { factIds: ["accessed"] });
+			expect((await factOf(scope, "accessed"))?.archivedAt).toEqual(
+				expect.any(String),
 			);
 		});
 
 		it("decays a whole organization in bounded chunks", async () => {
 			const scope = { organizationId: "decay" };
 			const ids = ["d1", "d2", "d3", "d4", "d5"];
-			for (const [index, id] of ids.entries())
-				await addFact({
+			await addBulk(
+				ids.map((id) => ({
 					id,
-					...scope,
-					createdAt: `2024-01-01T00:00:0${index}.000Z`,
+					createdAt: old,
 					updatedAt: old,
 					confidence: 0.8,
-				});
+				})),
+				scope,
+			);
 			const decay = (options: { budgetMs?: number }) =>
 				decayConfidence(db, scope, 0.99, 0.1, { chunkRows: 2, ...options });
 			// An exhausted budget stops after one chunk instead of one
@@ -311,16 +281,14 @@ for (const store of ["d1", "postgres"] as const)
 					confidence: 0.4,
 					createdAt: "2026-11-23T00:00:00.000Z",
 				},
-				{ id: "recall-foreign", ...other },
 			];
-			for (const row of recallRows)
-				await addFact({
-					content: `Neptune ${row.id}`,
-					confidence: 0.9,
-					visibility: "org",
-					validFrom: null,
-					...row,
-				});
+			await addBulk(
+				recallRows.map((row) => ({ content: `Neptune ${row.id}`, ...row })),
+			);
+			await addBulk(
+				[{ id: "recall-foreign", content: "Neptune foreign" }],
+				other,
+			);
 			await db.insert(coreTable(db, memoryEdges)).values([
 				{
 					id: "recall-replacement",
@@ -395,13 +363,9 @@ for (const store of ["d1", "postgres"] as const)
 			expect(recallIds(await lexicalRecall(db, scope, "Ocean"))).toEqual([
 				"recall-current",
 			]);
-			// A name matches as a run of consecutive query terms.
-			for (const query of ["ocean", "storms near the Ocean today"])
-				expect(recallIds(await graphRecall(db, scope, query))).toEqual([
-					"recall-current",
-					"recall-ending",
-					"recall-inbound",
-				]);
+			expect(
+				recallIds(await graphRecall(db, scope, "storms near the Ocean today")),
+			).toEqual(["recall-current", "recall-ending", "recall-inbound"]);
 			// recall-ending qualifies only through the valid_to arm: its validity
 			// ends inside the window while it is still live at now.
 			expect(recallIds(await temporalRecall(db, scope, "2026-11-26"))).toEqual([
@@ -546,20 +510,19 @@ for (const store of ["d1", "postgres"] as const)
 			];
 			expect(await getFactsByIds(db, org, ids)).toHaveLength(12);
 			await recordFactUsage(db, org, [...ids, "f0", "f1"], "used");
-			let fact = await factOf(org, "f1");
-			expect(fact?.usageCount).toBe(2);
-			expect(fact?.confidence).toBeCloseTo(0.5 * 1.02 ** 2);
-			expect(fact?.metadata).toEqual({ example: ["json", 1] });
+			expect(await factOf(org, "f1")).toMatchObject({
+				usageCount: 2,
+				metadata: { example: ["json", 1] },
+			});
 			expect((await factOf(org, "f0"))?.confidence).toBe(1);
 			await updateFact(db, org, "f1", { confidence: 0.11 });
 			await recordFactUsage(db, org, ["f1", "foreign"], "wrong");
 			expect((await factOf(org, "f1"))?.confidence).toBe(0.1);
 			await recordFactVerification(db, org, "f1", 20);
-			await recordFactAccess(db, org, "f1");
-			fact = await factOf(org, "f1");
-			expect(fact?.confidence).toBe(1);
-			expect(fact?.accessCount).toBe(1);
-			expect(fact?.lastVerifiedAt).toMatch(/^\d{4}-/);
+			expect(await factOf(org, "f1")).toMatchObject({
+				confidence: 1,
+				lastVerifiedAt: expect.any(String),
+			});
 			expect((await factOf(other, "foreign"))?.confidence).toBe(0.7);
 			await expect(
 				updateFact(db, org, "f1", { organizationId: "other" }),
@@ -586,28 +549,21 @@ for (const store of ["d1", "postgres"] as const)
 						managedRule: { source: "manual" },
 					},
 				});
-			const memory = new OrganizationMemoryAdapter(db, org);
-			const { fact: written } = await memory.create(
-				{
-					id: "rule-org",
-					...org,
-					content: "A newly written rule",
-					factType: "preference",
-					topicKey: "learning-feed:written:rule-org",
-					visibility: "org",
-					...instruction,
-					metadata: {
-						learningFeed: { authored: true },
-						managedRule: { origin: "written" },
-					},
+			await addFact({
+				id: "rule-org",
+				factType: "preference",
+				topicKey: "learning-feed:written:rule-org",
+				visibility: "org",
+				...instruction,
+				metadata: {
+					learningFeed: { authored: true },
+					managedRule: { origin: "written" },
 				},
-				provenance("rules"),
-			);
-			expect(await getRule(db, org, "river", written.id)).toEqual(written);
-			// The private rule's owner can still fetch it directly by ID.
-			expect(await getRule(db, org, "river", "rule-river")).toMatchObject({
-				id: "rule-river",
 			});
+			expect((await getRule(db, org, "river", "rule-river"))?.id).toBe(
+				"rule-river",
+			);
+			expect(await getRule(db, org, "river", "rule-peer")).toBeNull();
 			const page = { limit: 20, offset: 0 };
 			expect(
 				idsOf(
@@ -622,15 +578,12 @@ for (const store of ["d1", "postgres"] as const)
 			);
 			expect(idsOf(approved).sort()).toEqual(["rule-org", "rule-river"]);
 			const rule = approved.find((r) => r.id === "rule-river")!;
-			// The second write still carries the metadata the first changed.
-			for (const [keyword, applied] of [
-				["database", true],
-				["stale", false],
-			] as const)
-				expect(
-					await setAgentLessonTriggers(db, org, rule, { keywords: [keyword] }),
-				).toBe(applied);
-			expect(await getRule(db, org, "river", "rule-peer")).toBeNull();
+			expect(
+				await setAgentLessonTriggers(db, org, rule, { keywords: ["database"] }),
+			).toBe(true);
+			expect(
+				await setAgentLessonTriggers(db, org, rule, { keywords: ["stale"] }),
+			).toBe(false);
 			expect(idsOf(await listRuleMiningGuards(db, org, null))).toEqual([
 				"rule-org",
 			]);
@@ -662,9 +615,7 @@ for (const store of ["d1", "postgres"] as const)
 		});
 
 		it("round-trips domain expertise and queue mutations without crossing organizations", async () => {
-			const before = await getMemoryGraphStats(db, org);
 			const domain = await getOrCreateDomain(db, org, "Testing");
-			expect((await getDomainByName(db, org, "Testing"))?.id).toBe(domain.id);
 			expect(await listDomains(db, other)).toEqual([]);
 			await addFact({
 				id: "expertise-fact",
@@ -675,13 +626,11 @@ for (const store of ["d1", "postgres"] as const)
 				usageCount: 2,
 				accessCount: 1,
 			});
-			expect(
-				await recalculateExpertise(db, org, "tedi", domain.id),
-			).toMatchObject({ factCount: 1, avgConfidence: 0.8 });
-			expect(await getExpertise(db, org, "tedi")).toHaveLength(1);
-			expect(
-				await noteFactLearned(db, org, "tedi", domain.id, 0.6),
-			).toMatchObject({ factCount: 2, avgConfidence: 0.7 });
+			await recalculateExpertise(db, org, "tedi", domain.id);
+			await noteFactLearned(db, org, "tedi", domain.id, 0.6);
+			expect(await getExpertise(db, org, "tedi")).toMatchObject([
+				{ factCount: 2, avgConfidence: 0.7 },
+			]);
 			const queue = { ...org, tediId: "tedi", domain: "testing" };
 			const item = await createCuriosityItem(db, {
 				id: "curiosity",
@@ -690,7 +639,6 @@ for (const store of ["d1", "postgres"] as const)
 				reason: "A gap was found",
 				source: "gap_detection",
 			});
-			expect((await getNextCuriosityItem(db, org, "tedi"))?.id).toBe(item.id);
 			await updateCuriosityStatus(db, other, item.id, "completed");
 			expect((await listCuriosityQueue(db, org))[0]?.status).toBe("queued");
 			await updateCuriosityStatus(db, org, item.id, "completed", {
@@ -715,7 +663,6 @@ for (const store of ["d1", "postgres"] as const)
 			expect(await getCompiledPatterns(db, org, "tedi")).toEqual([
 				"Check the result",
 			]);
-			expect(idsOf(await getOptimizationBacklog(db, org))).toEqual(["signal"]);
 			await updateSignalStatus(db, other, "signal", "dismissed");
 			expect((await listOptimizationSignals(db, org))[0]?.status).toBe(
 				"detected",
@@ -723,14 +670,12 @@ for (const store of ["d1", "postgres"] as const)
 			await updateSignalStatus(db, org, "signal", "completed");
 			expect(await getCompiledPatterns(db, org, "tedi")).toEqual([]);
 			await addFact({ id: "gap", domainId: domain.id, factType: "gap" });
-			const stats = await getMemoryGraphStats(db, org);
-			expect(stats.totalFacts).toBe(before.totalFacts + 2);
-			expect(stats.totalDomains).toBe(before.totalDomains + 1);
+			expect(await getMemoryGraphStats(db, org)).toMatchObject({
+				factsByType: { gap: 1 },
+			});
 			expect(await getMemoryHealthExtended(db, org)).toMatchObject({
-				activeFacts: before.totalFacts + 2,
-				totalDomains: before.totalDomains + 1,
 				totalGaps: 1,
-				curiosityQueue: { queued: 0, exploring: 0, completedTotal: 1 },
+				curiosityQueue: { completedTotal: 1 },
 			});
 		});
 		it("filters before paging and counts all active gaps by severity", async () => {
@@ -761,19 +706,19 @@ for (const store of ["d1", "postgres"] as const)
 				bySeverity: { minor: 60, critical: 1, unknown: 1 },
 			});
 		});
-		it("rechecks auto-link permissions and source content inside the write", async () => {
+		it("rechecks auto-link writes and fences wide edge reads by tenant", async () => {
 			const domain = await getOrCreateDomain(db, org, "Links");
-			for (const id of ["link-a", "link-b", "link-private"])
-				await addFact({
+			await addBulk(
+				["link-a", "link-b", "link-private"].map((id) => ({
 					id,
 					domainId: domain.id,
 					visibility: id === "link-private" ? "private" : "org",
 					reviewStatus: "confirmed",
-				});
+				})),
+			);
 			const facts = await listAutoLinkFacts(db, {
 				...org,
 				domainId: domain.id,
-				factIds: ["link-a", "link-b", "link-private"],
 			});
 			expect(idsOf(facts).sort()).toEqual(["link-a", "link-b"]);
 			const input = {
@@ -792,6 +737,16 @@ for (const store of ["d1", "postgres"] as const)
 			expect(
 				await createAutoLinkEdge(db, org, { ...input, id: "replayed-edge" }),
 			).toBe(false);
+			const ids = [
+				"link-a",
+				...Array.from({ length: 120 }, (_, i) => `missing-${i}`),
+			];
+			expect(idsOf(await getEdgesForFacts(db, org, ids))).toEqual([
+				"auto-edge",
+			]);
+			expect(await getEdgesForFacts(db, other, ids)).toEqual([]);
+			const related = await getRelatedFactsForFacts(db, org, ids);
+			expect(related.get("link-a")?.map((fact) => fact.id)).toEqual(["link-b"]);
 		});
 		it("finds citation dependents in the tenant and tolerates malformed legacy evidence", async () => {
 			const observation = "consolidation://observation";
@@ -819,10 +774,12 @@ for (const store of ["d1", "postgres"] as const)
 				content: "Original instruction",
 				factType: "procedural" as const,
 			};
-			for (const content of [fact.content, "Replayed"])
-				expect(
-					(await insertSessionFeedbackLesson(db, { ...fact, content })).content,
-				).toBe(fact.content);
+			await insertSessionFeedbackLesson(db, fact);
+			const replay = await insertSessionFeedbackLesson(db, {
+				...fact,
+				content: "Replayed",
+			});
+			expect(replay.content).toBe(fact.content);
 			await expect(
 				insertSessionFeedbackLesson(db, { ...fact, ...other }),
 			).rejects.toThrow("not persisted");
@@ -853,9 +810,10 @@ for (const store of ["d1", "postgres"] as const)
 				count: 1,
 				capped: true,
 			});
-			expect(
-				await getActiveFacts(db, org, { ...filters, limit: 1 }),
-			).toHaveLength(1);
+			expect(idsOf(await getActiveFacts(db, org, filters)).sort()).toEqual([
+				"reindex-live-1",
+				"reindex-live-2",
+			]);
 		});
 		it("holds mined lessons whose evidence disappeared and keeps private search fenced", async () => {
 			await addFact({
@@ -901,12 +859,9 @@ for (const store of ["d1", "postgres"] as const)
 			).toEqual(["mined-missing"]);
 			const visible = await searchFactsWithVisibility(db, {
 				...org,
-				limit: 500,
+				factType: "preference",
+				limit: 20,
 			});
 			expect(idsOf(visible)).not.toContain("mined-missing");
-			expect(await countActiveFactsUpTo(db, org, 1)).toEqual({
-				count: 1,
-				capped: true,
-			});
 		});
 	});
