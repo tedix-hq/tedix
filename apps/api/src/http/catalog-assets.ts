@@ -4,6 +4,18 @@ import { safeExceptionTopology } from "../lib/safe-log-metadata";
 
 type StoredAsset = { object: R2Object | null; body: ReadableStream | null };
 
+const freshSeconds = 3600;
+const retentionSeconds = 24 * freshSeconds;
+const storedAtHeader = "X-Catalog-Stored-At";
+
+function cachedResponse(hit: Response, method: string, maxAge: number) {
+	const response = new Response(method === "HEAD" ? null : hit.body, hit);
+	response.headers.delete(storedAtHeader);
+	response.headers.delete("Age");
+	response.headers.set("Cache-Control", `public, max-age=${maxAge}`);
+	return response;
+}
+
 async function readAsset(
 	bucket: R2Bucket,
 	key: string,
@@ -63,15 +75,25 @@ export function registerCatalogAssets(app: Hono<{ Bindings: CloudflareEnv }>) {
 		const hit = edge
 			? await edge.cache.match(cacheKey).catch(() => undefined)
 			: undefined;
-		if (hit) return c.req.method === "HEAD" ? new Response(null, hit) : hit;
+		// Older entries have only the original one-hour edge TTL.
+		if (hit && !hit.headers.has(storedAtHeader))
+			return c.req.method === "HEAD" ? new Response(null, hit) : hit;
+		const storedAt = Number(hit?.headers.get(storedAtHeader));
+		const age = Math.max(0, Math.floor((Date.now() - storedAt) / 1000));
+		if (hit && age < freshSeconds)
+			return cachedResponse(hit, c.req.method, freshSeconds - age);
 		let asset: StoredAsset;
 		try {
 			asset = await readAsset(c.env.R2_BUCKET, key, c.req.method);
 		} catch {
-			// R2 reads fail transiently; one retry absorbs most of them.
+			await new Promise((resolve) =>
+				setTimeout(resolve, 50 + Math.floor(Math.random() * 101)),
+			);
 			try {
 				asset = await readAsset(c.env.R2_BUCKET, key, c.req.method);
 			} catch (error) {
+				if (hit && Date.now() - storedAt < retentionSeconds * 1000)
+					return cachedResponse(hit, c.req.method, 0);
 				console.error({
 					component: "catalog-assets",
 					event: "catalog_assets.storage_read_failed",
@@ -84,19 +106,30 @@ export function registerCatalogAssets(app: Hono<{ Bindings: CloudflareEnv }>) {
 			}
 		}
 		const { object, body } = asset;
-		if (!object) return c.text("Not found", 404);
+		if (!object) {
+			if (hit && edge)
+				edge.waitUntil(edge.cache.delete(cacheKey).catch(() => false));
+			return c.text("Not found", 404);
+		}
 		const headers = new Headers();
 		object.writeHttpMetadata(headers);
 		headers.set("ETag", object.httpEtag);
-		headers.set("Cache-Control", "public, max-age=3600");
+		headers.set("Cache-Control", `public, max-age=${freshSeconds}`);
 		headers.set("Content-Security-Policy", "default-src 'none'; sandbox");
 		headers.set("X-Content-Type-Options", "nosniff");
 		headers.set("Cross-Origin-Resource-Policy", "cross-origin");
 		const response = new Response(body, { headers });
-		if (edge && c.req.method === "GET")
-			edge.waitUntil(
-				edge.cache.put(cacheKey, response.clone()).catch(() => undefined),
+		if (edge && c.req.method === "GET") {
+			const cached = response.clone();
+			cached.headers.set(storedAtHeader, String(Date.now()));
+			cached.headers.set(
+				"Cache-Control",
+				`public, max-age=${retentionSeconds}`,
 			);
+			edge.waitUntil(edge.cache.put(cacheKey, cached).catch(() => undefined));
+		} else if (edge && hit && hit.headers.get("ETag") !== object.httpEtag) {
+			edge.waitUntil(edge.cache.delete(cacheKey).catch(() => false));
+		}
 		return response;
 	});
 }

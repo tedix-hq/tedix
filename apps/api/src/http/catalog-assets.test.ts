@@ -28,6 +28,7 @@ function stubEdgeCache() {
 	vi.stubGlobal("caches", {
 		default: {
 			match: async (key: Request) => stored.get(key.url)?.clone(),
+			delete: async (key: Request) => stored.delete(key.url),
 			put: async (key: Request, value: Response) => {
 				stored.set(key.url, value);
 			},
@@ -42,7 +43,10 @@ function stubEdgeCache() {
 	return { stored, ctx, settle: () => Promise.all(background) };
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+	vi.unstubAllGlobals();
+	vi.useRealTimers();
+});
 
 describe("public catalog assets", () => {
 	it("stores a GET in the edge cache and serves later reads without R2", async () => {
@@ -159,16 +163,49 @@ describe("public catalog assets", () => {
 		expect(await r.text()).toBe("logo");
 		warn.mockRestore();
 	});
-	it("retries one transient storage failure", async () => {
+	it("waits briefly before retrying one transient storage failure", async () => {
+		vi.useFakeTimers();
 		const { app, env, get } = setup();
 		get.mockRejectedValueOnce(new Error("R2 internal error"));
-		const r = await app.request(
+		const pending = app.request(
 			"/catalog-assets/app_catalog/logo.png",
 			{},
 			env,
 		);
+		await vi.advanceTimersByTimeAsync(49);
+		expect(get).toHaveBeenCalledTimes(1);
+		await vi.advanceTimersByTimeAsync(101);
+		const r = await pending;
 		expect(r.status).toBe(200);
 		expect(get).toHaveBeenCalledTimes(2);
+	});
+	it("serves stale GET and HEAD only on errors and forgets a confirmed deletion", async () => {
+		vi.useFakeTimers();
+		const { app, env, get, head } = setup();
+		const { ctx, settle } = stubEdgeCache();
+		const path = "/catalog-assets/app_catalog/logo.png";
+		await app.request(path, {}, env, ctx);
+		await settle();
+		vi.setSystemTime(Date.now() + 3600_000);
+		get.mockRejectedValue(new Error("R2 unavailable"));
+		head.mockRejectedValue(new Error("R2 unavailable"));
+		for (const method of ["GET", "HEAD"]) {
+			const pending = app.request(path, { method }, env, ctx);
+			await vi.advanceTimersByTimeAsync(150);
+			const response = await pending;
+			expect(response.status).toBe(200);
+			expect(response.headers.get("Cache-Control")).toBe("public, max-age=0");
+			expect(response.headers.get("ETag")).toBe('"asset-etag"');
+			expect(await response.text()).toBe(method === "GET" ? "logo" : "");
+		}
+		expect(get).toHaveBeenCalledTimes(3);
+		expect(head).toHaveBeenCalledTimes(2);
+		get.mockResolvedValueOnce(null);
+		expect((await app.request(path, {}, env, ctx)).status).toBe(404);
+		await settle();
+		const pending = app.request(path, {}, env, ctx);
+		await vi.advanceTimersByTimeAsync(150);
+		expect((await pending).status).toBe(503);
 	});
 	it.each(["GET", "HEAD"])(
 		"returns 503 when %s storage reads keep failing",
