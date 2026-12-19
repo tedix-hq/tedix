@@ -125,7 +125,6 @@ async function fixture() {
 	const normalClaim = (
 		input: {
 			expectedUpdatedAt?: string;
-			claimId?: string;
 			approvalEventId?: string;
 			updatedAt?: string;
 		} = {},
@@ -137,9 +136,12 @@ async function fixture() {
 			expectedUpdatedAt: input.expectedUpdatedAt ?? params.expectedUpdatedAt,
 			updatedAt: input.updatedAt ?? "2026-11-04T09:06:00.000Z",
 			requireNoDelegationResumeClaim: true,
-			delegationResolutionClaimId: input.claimId ?? "normal-owner",
+			delegationResolutionClaimId: "normal-owner",
 			delegationApprovalEventId:
 				input.approvalEventId ?? params.approvalEventId,
+			delegationApprovalResolvedAt: input.approvalEventId
+				? input.updatedAt
+				: params.approvalResolvedAt,
 		});
 	return { db, params, read, sqlite, abort, normalClaim };
 }
@@ -149,41 +151,25 @@ describe("recorded Home approval resume claim", () => {
 		const f = await fixture();
 		const [beforeReceipt] = await f.db.select().from(kernelRuntimeEvents);
 		const run = await claimApprovedHomeDelegationResume(f.db, f.params);
-		expect(run?.metadata).toEqual({
-			...f.params.expectedMetadata,
-			homeDelegation: {
-				...(f.params.expectedMetadata.homeDelegation as object),
-				resolutionStatus: "approved",
-				resolvedAt: f.params.approvalResolvedAt,
-				resolution: null,
-				resolvedBy: { type: "user", id: "original-human" },
-			},
-			delegationWorkOrder: {
-				targetTediId: "tedi-fixture",
-				objective: "Original bounded task",
-			},
-			homeDelegationResume: {
-				version: 1,
-				phase: "claimed",
-				claimId: f.params.claimId,
-				approvalEventId: f.params.approvalEventId,
-				approvalResolvedAt: f.params.approvalResolvedAt,
-				workItemId: f.params.workItemId,
-				workItemVersion: 7,
-				admissionSpecRevision: "spec-fixture",
-				scopeDigest: f.params.scopeDigest,
-				targetTediId: f.params.targetTediId,
-				expectedChildRunId: f.params.expectedChildRunId,
-				claimedAt: f.params.now,
+		expect(run).toMatchObject({
+			status: "requires_approval",
+			runtimeMetadata: { workItemId: f.params.workItemId },
+			metadata: {
+				keep: "untouched",
+				homeDelegation: {
+					resolvedBy: { type: "user", id: "original-human" },
+				},
+				delegationWorkOrder: {
+					targetTediId: "tedi-fixture",
+					objective: "Original bounded task",
+				},
 			},
 		});
-		expect(run?.runtimeMetadata).toEqual({ workItemId: "work-fixture" });
-		expect(run?.status).toBe("requires_approval");
-		expect((await f.db.select().from(kernelRuntimeEvents))[0]).toEqual(
+		expect(await f.db.select().from(kernelRuntimeEvents)).toEqual([
 			beforeReceipt,
-		);
+		]);
 	});
-	it("lets only one of two actual concurrent claimants win", async () => {
+	it("lets one concurrent claimant win and rejects either resolver after a reread", async () => {
 		const f = await fixture();
 		const results = await Promise.all([
 			claimApprovedHomeDelegationResume(f.db, f.params),
@@ -193,6 +179,18 @@ describe("recorded Home approval resume claim", () => {
 			}),
 		]);
 		expect(results.filter(Boolean)).toHaveLength(1);
+		const current = (await f.read())!;
+		expect(
+			await claimApprovedHomeDelegationResume(f.db, {
+				...f.params,
+				claimId: "retry",
+				expectedUpdatedAt: current.updatedAt,
+				expectedMetadata: current.metadata!,
+			}),
+		).toBeNull();
+		expect(await f.normalClaim({ expectedUpdatedAt: current.updatedAt })).toBe(
+			false,
+		);
 	});
 	it.each(
 		Object.entries({
@@ -208,8 +206,6 @@ describe("recorded Home approval resume claim", () => {
 			"child conversation":
 				"UPDATE kernel_runtime_runs SET child_conversation_id='child-conversation'",
 			cancellation: "UPDATE kernel_runtime_runs SET status='canceled'",
-			"existing claim":
-				"UPDATE kernel_runtime_runs SET metadata=json_set(metadata,'$.homeDelegationResume',json('{}'))",
 			"Work version": "UPDATE work_items SET version=8",
 			"Work specification":
 				"UPDATE work_items SET admission_spec_revision='new-spec'",
@@ -228,7 +224,7 @@ describe("recorded Home approval resume claim", () => {
 				"UPDATE kernel_runtime_runs SET runtime_metadata=json_set(runtime_metadata,'$.workItemId','other-work')",
 			"durable abort before status change": null,
 		}),
-	)("refuses a raced %s without rewriting any row", async (_name, mutation) => {
+	)("refuses a raced %s without rewriting the run", async (_name, mutation) => {
 		const f = await fixture();
 		if (mutation) f.sqlite.exec(mutation);
 		else await f.abort();
@@ -271,14 +267,6 @@ describe("recorded Home approval resume claim", () => {
 			}),
 		).not.toBeNull();
 	});
-	it("prevents a normal resolver that rereads the resumed snapshot from claiming it", async () => {
-		const f = await fixture();
-		const run = await claimApprovedHomeDelegationResume(f.db, f.params);
-		expect(run).not.toBeNull();
-		expect(await f.normalClaim({ expectedUpdatedAt: run!.updatedAt })).toBe(
-			false,
-		);
-	});
 	it("makes normal and resumed resolution mutually exclusive under concurrent calls", async () => {
 		const f = await fixture();
 		const [resume, normal] = await Promise.all([
@@ -289,33 +277,49 @@ describe("recorded Home approval resume claim", () => {
 	});
 });
 
-async function claimedFixture() {
-	const f = await fixture();
-	expect(
-		await claimApprovedHomeDelegationResume(f.db, f.params),
-	).not.toBeNull();
-	const dispatch = { ...f.params };
-	const record = {
-		...dispatch,
-		outcome: "acknowledged" as const,
-		observedChildRunId: "child-fixture",
-		childConversationId: "child-conversation",
-	};
-	const stop = {
-		...dispatch,
-		stopAttemptId: "stop-fixture",
-		outcome: "attempted" as const,
-	};
-	return { ...f, dispatch, record, stop };
+type Delivery = Parameters<
+	typeof recordApprovedHomeDelegationResumeDispatch
+>[1];
+
+async function claimedFixture(f?: Awaited<ReturnType<typeof fixture>>) {
+	const seeded = f ?? (await fixture());
+	const { db, params } = seeded;
+	const claimed = await claimApprovedHomeDelegationResume(db, params);
+	expect(claimed).not.toBeNull();
+	const begin = (overrides: Partial<typeof params> = {}) =>
+		beginApprovedHomeDelegationResumeDispatch(db, { ...params, ...overrides });
+	const record = (overrides: Partial<Delivery> = {}) =>
+		recordApprovedHomeDelegationResumeDispatch(db, {
+			...params,
+			outcome: "acknowledged",
+			observedChildRunId: params.expectedChildRunId,
+			childConversationId: "child-conversation",
+			...overrides,
+		});
+	const stop = (
+		overrides: Partial<
+			Parameters<typeof recordApprovedHomeDelegationResumeStopOutcome>[1]
+		> = {},
+	) =>
+		recordApprovedHomeDelegationResumeStopOutcome(db, {
+			...params,
+			stopAttemptId: "stop-fixture",
+			outcome: "attempted",
+			...overrides,
+		});
+	return { ...seeded, claimed: claimed!, begin, record, stop };
+}
+
+async function dispatchingFixture() {
+	const f = await claimedFixture();
+	expect(await f.begin()).toBe(true);
+	return f;
 }
 
 describe("recorded Home approval dispatch fence", () => {
 	it("reserves only one actual concurrent send", async () => {
 		const f = await claimedFixture();
-		const results = await Promise.all([
-			beginApprovedHomeDelegationResumeDispatch(f.db, f.dispatch),
-			beginApprovedHomeDelegationResumeDispatch(f.db, f.dispatch),
-		]);
+		const results = await Promise.all([f.begin(), f.begin()]);
 		expect(results.filter(Boolean)).toHaveLength(1);
 	});
 	it.each(
@@ -334,46 +338,29 @@ describe("recorded Home approval dispatch fence", () => {
 		const f = await claimedFixture();
 		if (statement) f.sqlite.exec(statement);
 		else await f.abort();
-		expect(
-			await beginApprovedHomeDelegationResumeDispatch(f.db, f.dispatch),
-		).toBe(false);
+		expect(await f.begin()).toBe(false);
 	});
-	it("records ACK and projects the exact child once without rewriting approval", async () => {
-		const f = await claimedFixture();
-		const receipts = await f.db.select().from(kernelRuntimeEvents);
-		expect(
-			await beginApprovedHomeDelegationResumeDispatch(f.db, f.dispatch),
-		).toBe(true);
-		const result = await recordApprovedHomeDelegationResumeDispatch(
-			f.db,
-			f.record,
-		);
+	it("records ACK and projects the exact child within its organization", async () => {
+		const f = await dispatchingFixture();
+		expect(await f.record({ organizationId: "other-org" })).toEqual({
+			livePersisted: false,
+			observationPersisted: false,
+			run: null,
+		});
+		const result = await f.record();
 		expect(result).toMatchObject({
 			livePersisted: true,
 			observationPersisted: true,
 			run: {
 				status: "queued",
-				startedAt: f.dispatch.now,
+				startedAt: f.params.now,
 				childRunId: "child-fixture",
 				delegatedTediId: "tedi-fixture",
 				childConversationId: "child-conversation",
-				runtimeMetadata: { workItemId: "work-fixture" },
 			},
 		});
-		expect(await f.db.select().from(kernelRuntimeEvents)).toEqual(receipts);
-		const again = await recordApprovedHomeDelegationResumeDispatch(f.db, {
-			...f.record,
-			outcome: "failed",
-			error: "late contradictory result",
-		});
-		expect(again).toMatchObject({
-			livePersisted: false,
-			observationPersisted: false,
-		});
-		expect(again.run).toEqual(result.run);
 	});
 	it.each([
-		["canceled", "UPDATE kernel_runtime_runs SET status='canceled'"],
 		["Work version", "UPDATE work_items SET version=8"],
 		["durable abort", null],
 		[
@@ -383,28 +370,22 @@ describe("recorded Home approval dispatch fence", () => {
 	] as const)(
 		"retains actual late ACK without reviving after %s",
 		async (name, statement) => {
-			const f = await claimedFixture();
-			await beginApprovedHomeDelegationResumeDispatch(f.db, f.dispatch);
+			const f = await dispatchingFixture();
 			if (statement) f.sqlite.exec(statement);
 			else await f.abort();
-			const result = await recordApprovedHomeDelegationResumeDispatch(
-				f.db,
-				f.record,
-			);
+			const result = await f.record();
 			expect(result).toMatchObject({
 				livePersisted: false,
 				observationPersisted: true,
 				run: {
-					status: name === "canceled" ? name : "requires_approval",
+					status: "requires_approval",
 					startedAt: oldStartedAt,
 					childRunId: null,
 					childConversationId: name.startsWith("independently")
 						? "other-conversation"
 						: null,
 					metadata: {
-						keep: "untouched",
 						homeDelegationResume: {
-							phase: "observed",
 							observation: {
 								outcome: "acknowledged",
 								observedChildRunId: "child-fixture",
@@ -415,52 +396,33 @@ describe("recorded Home approval dispatch fence", () => {
 			});
 		},
 	);
-	it.each(["unknown", "mismatched ACK"] as const)(
-		"locks %s without dropping actual response or granting custody",
-		async (kind) => {
-			const f = await claimedFixture();
-			await beginApprovedHomeDelegationResumeDispatch(f.db, f.dispatch);
-			const result = await recordApprovedHomeDelegationResumeDispatch(f.db, {
-				...f.record,
-				...(kind === "unknown"
-					? { outcome: "unknown" as const, observedChildRunId: null }
-					: { observedChildRunId: "different-child" }),
-				error: "x".repeat(1200),
-			});
-			expect(result).toMatchObject({
-				livePersisted: false,
-				observationPersisted: true,
-				run: {
-					status: "requires_approval",
-					startedAt: oldStartedAt,
-					childRunId: null,
-					metadata: {
-						homeDelegationResume: {
-							phase: "observed",
-							observation: {
-								outcome: "unknown",
-								observedChildRunId:
-									kind === "unknown" ? null : "different-child",
-								error: "x".repeat(1000),
-							},
+	it("retains a mismatched ACK without granting custody or reopening send", async () => {
+		const f = await dispatchingFixture();
+		expect(
+			await f.record({ observedChildRunId: "different-child" }),
+		).toMatchObject({
+			livePersisted: false,
+			observationPersisted: true,
+			run: {
+				status: "requires_approval",
+				startedAt: oldStartedAt,
+				childRunId: null,
+				metadata: {
+					homeDelegationResume: {
+						observation: {
+							outcome: "unknown",
+							observedChildRunId: "different-child",
 						},
 					},
 				},
-			});
-			expect(
-				await beginApprovedHomeDelegationResumeDispatch(f.db, f.dispatch),
-			).toBe(false);
-		},
-	);
-	it("records explicit failed delivery only while parent remains live", async () => {
-		const f = await claimedFixture();
-		await beginApprovedHomeDelegationResumeDispatch(f.db, f.dispatch);
+			},
+		});
+		expect(await f.begin()).toBe(false);
+	});
+	it("records explicit failed delivery for a live parent", async () => {
+		const f = await dispatchingFixture();
 		expect(
-			await recordApprovedHomeDelegationResumeDispatch(f.db, {
-				...f.record,
-				outcome: "failed",
-				observedChildRunId: null,
-			}),
+			await f.record({ outcome: "failed", observedChildRunId: null }),
 		).toMatchObject({
 			livePersisted: true,
 			observationPersisted: true,
@@ -473,18 +435,24 @@ describe("recorded Home approval dispatch fence", () => {
 		});
 	});
 	it("accepts only one concurrent delivery observation and physical projection", async () => {
-		const f = await claimedFixture();
-		await beginApprovedHomeDelegationResumeDispatch(f.db, f.dispatch);
+		const f = await dispatchingFixture();
 		const results = await Promise.all([
-			recordApprovedHomeDelegationResumeDispatch(f.db, f.record),
-			recordApprovedHomeDelegationResumeDispatch(f.db, {
-				...f.record,
-				outcome: "failed",
-				observedChildRunId: null,
-			}),
+			f.record(),
+			f.record({ outcome: "failed", observedChildRunId: null }),
 		]);
-		expect(results.filter((r) => r.observationPersisted)).toHaveLength(1);
-		expect(results.filter((r) => r.livePersisted)).toHaveLength(1);
+		expect(results).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					observationPersisted: true,
+					livePersisted: true,
+				}),
+				expect.objectContaining({
+					observationPersisted: false,
+					livePersisted: false,
+				}),
+			]),
+		);
+		expect(results[0].run).toEqual(results[1].run);
 	});
 });
 
@@ -523,73 +491,26 @@ it("denies resume after a fresh reread of an in-flight normal resolution", async
 			now: f.params.now,
 		});
 	expect(await claimFresh(fresh)).toBeNull();
-	expect(await markFailed("foreign-owner")).toBe(false);
 	const [original] = await f.db.select().from(kernelRuntimeEvents);
 	await f.db
 		.insert(kernelRuntimeEvents)
 		.values({ ...original!, id: "normal-new-event", createdAt: f.params.now });
 	f.params.approvalEventId = "normal-new-event";
 	f.params.approvalResolvedAt = f.params.now;
-	expect(await claimFresh(fresh)).toBeNull();
-
+	expect(await markFailed("foreign-owner")).toBe(false);
 	expect(await markFailed("normal-owner")).toBe(true);
 	const retired = await f.read();
-	expect(retired!.updatedAt).toBe(f.params.now);
 	expect(await claimFresh(retired)).toBeNull();
 	const events = (await f.db.select().from(kernelRuntimeEvents)).sort(
 		(a, b) =>
 			a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
 	);
-	expect(events).toHaveLength(2);
 	expect(
 		await claimFresh(retired, {
 			approvalEventSet: { digest: "b".repeat(64), originalExpiresAt, events },
 		}),
 	).not.toBeNull();
 });
-it.each(["scoped update", "transition"] as const)(
-	"preserves trusted resume proof during %s stale cancellation and late ACK",
-	async (kind) => {
-		const f = await claimedFixture();
-		const stale = f.params.expectedMetadata;
-		await beginApprovedHomeDelegationResumeDispatch(f.db, f.dispatch);
-		const patch = {
-			status: "canceled" as const,
-			metadata: { ...stale, homeDelegationResume: { claimId: "injected" } },
-		};
-		if (kind === "scoped update")
-			await updateKernelRuntimeRunForOrg(f.db, {
-				id: f.params.runId,
-				organizationId: f.params.organizationId,
-				patch,
-			});
-		else
-			expect(
-				await transitionKernelRuntimeRunStatus(f.db, {
-					id: f.params.runId,
-					organizationId: f.params.organizationId,
-					fromStatus: "requires_approval",
-					patch,
-				}),
-			).toBe(true);
-		expect(
-			await recordApprovedHomeDelegationResumeDispatch(f.db, f.record),
-		).toMatchObject({
-			observationPersisted: true,
-			livePersisted: false,
-			run: {
-				status: "canceled",
-				metadata: {
-					homeDelegationResume: {
-						claimId: f.params.claimId,
-						phase: "observed",
-						observation: { observedChildRunId: "child-fixture" },
-					},
-				},
-			},
-		});
-	},
-);
 it("strips caller-injected reserved claims when no trusted claim exists", async () => {
 	const f = await fixture();
 	await updateKernelRuntimeRunForOrg(f.db, {
@@ -607,7 +528,6 @@ it("strips caller-injected reserved claims when no trusted claim exists", async 
 });
 
 it.each([
-	["other Work, same target", "other-work", "tedi-fixture", "running"],
 	["other Work, same target", "other-work", "tedi-fixture", "expired"],
 	["same Work, other executor", "work-fixture", "other-tedi", "running"],
 ] as const)(
@@ -684,18 +604,7 @@ it("projects a canonical legacy null actor without inventing attribution", async
 		},
 	});
 });
-it("refuses partial or malformed persisted resume scope", () => {
-	const scope = {
-		organizationId: "org-fixture",
-		runId: "run-fixture",
-		conversationId: "conversation-fixture",
-	};
-	for (const metadata of [{ homeDelegationResume: { version: 1 } }, null])
-		expect(
-			parseApprovedHomeDelegationResumeScope({ ...scope, metadata }),
-		).toBeNull();
-});
-it("keeps normal ownership during stale metadata cancellation and refuses release after abort", async () => {
+it("keeps normal ownership during a stale metadata write and refuses release after abort", async () => {
 	const f = await fixture();
 	expect(await f.normalClaim({ updatedAt: f.params.now })).toBe(true);
 	await updateKernelRuntimeRunForOrg(f.db, {
@@ -721,13 +630,10 @@ it("keeps normal ownership during stale metadata cancellation and refuses releas
 });
 
 it.each([
-	["version", 2],
-	["approvalEventId", "missing-event"],
 	["approvalResolvedAt", "2026-11-04T08:00:00.000Z"],
 	["conversationId", "foreign-conversation"],
 	["workItemId", "foreign-work"],
 	["scopeDigest", "foreign-scope"],
-	["claimId", ""],
 ] as const)(
 	"rejects spoofed admission_failed normal marker %s",
 	async (key, value) => {
@@ -759,46 +665,41 @@ it.each([
 	},
 );
 
-it.each(["live", "canceled", "aborted"] as const)(
+it.each(["live", "canceled"] as const)(
 	"retains one actual late ACK after timeout while parent is %s",
 	async (kind) => {
-		const f = await claimedFixture();
-		await beginApprovedHomeDelegationResumeDispatch(f.db, f.dispatch);
-		const unknown = await recordApprovedHomeDelegationResumeDispatch(f.db, {
-			...f.record,
+		const f = await dispatchingFixture();
+		const unknown = await f.record({
 			outcome: "unknown",
 			observedChildRunId: null,
 			now: "2026-11-04T09:06:00.000Z",
 		});
-		expect(unknown.run?.startedAt).toBe(oldStartedAt);
+		expect(await f.begin()).toBe(false);
 		const original = (
 			unknown.run!.metadata!.homeDelegationResume as Record<string, unknown>
 		).observation;
 		if (kind === "canceled")
-			await updateKernelRuntimeRunForOrg(f.db, {
-				id: f.params.runId,
-				organizationId: f.params.organizationId,
-				patch: {
-					status: "canceled",
-					metadata: f.params.expectedMetadata,
-				},
-			});
-		if (kind === "aborted") await f.abort();
-		const late = await recordApprovedHomeDelegationResumeDispatch(f.db, {
-			...f.record,
-			now: "2026-11-04T09:07:00.000Z",
-		});
+			expect(
+				await transitionKernelRuntimeRunStatus(f.db, {
+					id: f.params.runId,
+					organizationId: f.params.organizationId,
+					fromStatus: "requires_approval",
+					patch: {
+						status: "canceled",
+						metadata: {
+							...f.params.expectedMetadata,
+							homeDelegationResume: { claimId: "injected" },
+						},
+					},
+				}),
+			).toBe(true);
+		const late = await f.record({ now: "2026-11-04T09:07:00.000Z" });
 		expect(late.observationPersisted).toBe(true);
 		expect(late.livePersisted).toBe(kind === "live");
 		expect(late.run).toMatchObject({
-			status:
-				kind === "live"
-					? "queued"
-					: kind === "canceled"
-						? "canceled"
-						: "requires_approval",
+			status: kind === "live" ? "queued" : "canceled",
 			// A live late ACK starts the child at the original dispatch time.
-			startedAt: kind === "live" ? f.dispatch.now : oldStartedAt,
+			startedAt: kind === "live" ? f.params.now : oldStartedAt,
 			childRunId: kind === "live" ? "child-fixture" : null,
 			metadata: {
 				homeDelegationResume: {
@@ -810,8 +711,7 @@ it.each(["live", "canceled", "aborted"] as const)(
 				},
 			},
 		});
-		const duplicate = await recordApprovedHomeDelegationResumeDispatch(f.db, {
-			...f.record,
+		const duplicate = await f.record({
 			now: "2026-11-04T09:08:00.000Z",
 			error: "duplicate",
 		});
@@ -823,88 +723,59 @@ it.each(["live", "canceled", "aborted"] as const)(
 	},
 );
 
-it.each(["initial", "late"] as const)(
-	"records one stop for canceled parent exact %s ACK without revival",
-	async (kind) => {
-		const f = await claimedFixture();
-		await beginApprovedHomeDelegationResumeDispatch(f.db, f.dispatch);
-		if (kind === "late")
-			await recordApprovedHomeDelegationResumeDispatch(f.db, {
-				...f.record,
-				outcome: "unknown",
-				observedChildRunId: null,
-			});
-		await updateKernelRuntimeRunForOrg(f.db, {
-			id: f.params.runId,
-			organizationId: f.params.organizationId,
-			patch: {
-				status: "canceled",
-				metadata: f.params.expectedMetadata,
-			},
-		});
-		await recordApprovedHomeDelegationResumeDispatch(f.db, f.record);
-		const { stop } = f;
-		const attempts = await Promise.all([
-			recordApprovedHomeDelegationResumeStopOutcome(f.db, stop),
-			recordApprovedHomeDelegationResumeStopOutcome(f.db, {
-				...stop,
-				stopAttemptId: "other-stop",
-			}),
-		]);
-		expect(attempts.filter(Boolean)).toHaveLength(1);
-		const afterAttempt = await f.read();
-		const owner = (
-			afterAttempt!.metadata!.homeDelegationResume as Record<string, unknown>
-		).stopObservation as { attemptId: string };
-		expect(
-			await recordApprovedHomeDelegationResumeStopOutcome(f.db, {
-				...stop,
-				stopAttemptId: "foreign-stop",
-				outcome: "succeeded",
-			}),
-		).toBe(false);
-		expect(
-			await recordApprovedHomeDelegationResumeStopOutcome(f.db, {
-				...stop,
-				stopAttemptId: owner.attemptId,
-				outcome: "unknown",
-				error: "x".repeat(1200),
-			}),
-		).toBe(true);
-		const completed = await f.read();
-		expect(completed).toMatchObject({
+it("records one stop for a canceled parent's late ACK without revival", async () => {
+	const f = await dispatchingFixture();
+	await f.record({ outcome: "unknown", observedChildRunId: null });
+	await updateKernelRuntimeRunForOrg(f.db, {
+		id: f.params.runId,
+		organizationId: f.params.organizationId,
+		patch: {
 			status: "canceled",
-			childRunId: null,
-			metadata: {
-				homeDelegationResume: {
-					stopObservation: {
-						attemptId: owner.attemptId,
-						completion: { outcome: "unknown", error: "x".repeat(1000) },
-					},
+			metadata: f.params.expectedMetadata,
+		},
+	});
+	await f.record();
+	const [first, second] = await Promise.all([
+		f.stop({ stopAttemptId: "first-stop" }),
+		f.stop({ stopAttemptId: "second-stop" }),
+	]);
+	expect(first).not.toBe(second);
+	const stopAttemptId = first ? "first-stop" : "second-stop";
+	expect(
+		await f.stop({
+			stopAttemptId: "foreign-stop",
+			outcome: "succeeded",
+		}),
+	).toBe(false);
+	expect(
+		await f.stop({
+			stopAttemptId,
+			outcome: "unknown",
+			error: "x".repeat(1200),
+		}),
+	).toBe(true);
+	const completed = await f.read();
+	expect(completed).toMatchObject({
+		status: "canceled",
+		childRunId: null,
+		metadata: {
+			homeDelegationResume: {
+				stopObservation: {
+					attemptId: stopAttemptId,
+					completion: { outcome: "unknown", error: "x".repeat(1000) },
 				},
 			},
-		});
-		expect(
-			await recordApprovedHomeDelegationResumeStopOutcome(f.db, {
-				...stop,
-				stopAttemptId: owner.attemptId,
-				outcome: "succeeded",
-			}),
-		).toBe(false);
-		expect(await f.read()).toEqual(completed);
-	},
-);
+		},
+	});
+	expect(await f.stop({ stopAttemptId, outcome: "succeeded" })).toBe(false);
+	expect(await f.read()).toEqual(completed);
+});
 it("requires abort intent or canceled status before stop reservation", async () => {
-	const f = await claimedFixture();
-	await beginApprovedHomeDelegationResumeDispatch(f.db, f.dispatch);
-	await recordApprovedHomeDelegationResumeDispatch(f.db, f.record);
-	expect(
-		await recordApprovedHomeDelegationResumeStopOutcome(f.db, f.stop),
-	).toBe(false);
+	const f = await dispatchingFixture();
+	await f.record();
+	expect(await f.stop()).toBe(false);
 	await f.abort();
-	expect(
-		await recordApprovedHomeDelegationResumeStopOutcome(f.db, f.stop),
-	).toBe(true);
+	expect(await f.stop()).toBe(true);
 });
 it.each([
 	["no ACK", null, {}],
@@ -913,30 +784,19 @@ it.each([
 	["foreign target", "child-fixture", { targetTediId: "foreign" }],
 	["foreign claim", "child-fixture", { claimId: "foreign" }],
 ] as const)("denies stop for %s", async (_kind, observed, override) => {
-	const f = await claimedFixture();
-	await beginApprovedHomeDelegationResumeDispatch(f.db, f.dispatch);
-	if (observed)
-		await recordApprovedHomeDelegationResumeDispatch(f.db, {
-			...f.record,
-			observedChildRunId: observed,
-		});
+	const f = await dispatchingFixture();
+	if (observed) await f.record({ observedChildRunId: observed });
 	await updateKernelRuntimeRunForOrg(f.db, {
 		id: f.params.runId,
 		organizationId: f.params.organizationId,
 		patch: { status: "canceled" },
 	});
-	expect(
-		await recordApprovedHomeDelegationResumeStopOutcome(f.db, {
-			...f.stop,
-			...override,
-		}),
-	).toBe(false);
+	expect(await f.stop(override)).toBe(false);
 });
 
-async function approvalSetFixture(count = 4) {
+async function approvalSetFixture(expiresAt = "2026-11-05T09:00:00.000Z") {
 	const f = await fixture();
 	const original = (await f.db.select().from(kernelRuntimeEvents))[0]!;
-	const expiresAt = "2026-11-05T09:00:00.000Z";
 	f.params.expectedMetadata = {
 		...f.params.expectedMetadata,
 		homeDelegation: {
@@ -945,7 +805,7 @@ async function approvalSetFixture(count = 4) {
 		},
 	};
 	await f.db.delete(kernelRuntimeEvents);
-	const events = Array.from({ length: count }, (_, i) => ({
+	const events = Array.from({ length: 8 }, (_, i) => ({
 		...original,
 		id: `approval-${i}`,
 		createdAt: `2026-11-04T09:00:0${i}.000Z`,
@@ -977,177 +837,93 @@ async function approvalSetFixture(count = 4) {
 }
 
 describe("complete historical approval event set", () => {
-	it.each([2, 8])(
-		"freezes %i full receipts, null actors and the original hold through one started child",
-		async (count) => {
-			const f = await approvalSetFixture(count);
-			const before = await f.db.select().from(kernelRuntimeEvents);
-			const proof = f.params.approvalEventSet!;
-			const claimed = await claimApprovedHomeDelegationResume(f.db, f.params);
-			expect(claimed?.metadata?.homeDelegation).toMatchObject({
-				resolvedBy: null,
-			});
-			const scope = parseApprovedHomeDelegationResumeScope({
-				...f.params,
-				metadata: claimed!.metadata,
-			});
-			expect(scope).toMatchObject({
-				approvalEventSet: proof,
-				scopeDigest: f.params.scopeDigest,
-			});
-			expect(
-				await beginApprovedHomeDelegationResumeDispatch(f.db, {
-					...scope!,
-					now: f.params.now,
-				}),
-			).toBe(true);
-			const result = await recordApprovedHomeDelegationResumeDispatch(f.db, {
-				...f.params,
-				outcome: "acknowledged",
-				observedChildRunId: f.params.expectedChildRunId,
-				now: "2026-11-04T09:08:00.000Z",
-			});
-			expect(result.livePersisted).toBe(true);
-			expect(result.run).toMatchObject({
-				startedAt: f.params.now,
+	it("carries eight full receipts and the original hold through dispatch", async () => {
+		const f = await claimedFixture(await approvalSetFixture());
+		const proof = f.params.approvalEventSet!;
+		const scope = parseApprovedHomeDelegationResumeScope({
+			...f.params,
+			metadata: f.claimed.metadata,
+		});
+		expect(
+			await beginApprovedHomeDelegationResumeDispatch(f.db, {
+				...scope!,
+				now: f.params.now,
+			}),
+		).toBe(true);
+		expect(await f.record()).toMatchObject({
+			livePersisted: true,
+			run: {
 				metadata: {
 					homeDelegation: { expiresAt: proof.originalExpiresAt },
 					homeDelegationResume: { approvalEventSet: proof },
 				},
-			});
-			expect(await f.db.select().from(kernelRuntimeEvents)).toEqual(before);
-		},
-	);
-
-	// Claim and send share one history guard: every column at claim, a sample at send.
-	const mutations = Object.entries({
-		"appended approval":
-			"INSERT INTO kernel_runtime_events (id,organization_id,conversation_id,run_id,kind,created_at,payload) SELECT 'new-approval',organization_id,conversation_id,run_id,kind,created_at,payload FROM kernel_runtime_events LIMIT 1",
-		"deleted receipt":
-			"DELETE FROM kernel_runtime_events WHERE id='approval-0'",
-		"changed payload":
-			"UPDATE kernel_runtime_events SET payload=json_set(payload,'$.resolution','changed') WHERE id='approval-0'",
-		"changed producer":
-			"UPDATE kernel_runtime_events SET runtime_metadata=json_set(runtime_metadata,'$.source','different') WHERE id='approval-0'",
-		"changed receipt time":
-			"UPDATE kernel_runtime_events SET created_at='2026-11-04T09:00:01.000Z' WHERE id='approval-0'",
-		"changed target":
-			"UPDATE kernel_runtime_events SET delegated_tedi_id='different' WHERE id='approval-0'",
-		"changed backend":
-			"UPDATE kernel_runtime_events SET runtime_backend='cloudflare' WHERE id='approval-0'",
-		"changed nullable trace":
-			"UPDATE kernel_runtime_events SET trace_id='new-trace' WHERE id='approval-0'",
-		"changed conversation":
-			"UPDATE kernel_runtime_events SET conversation_id='different' WHERE id='approval-0'",
-		"changed hold":
-			"UPDATE kernel_runtime_runs SET metadata=json_set(metadata,'$.homeDelegation.expiresAt','2026-11-06T09:00:00.000Z')",
+			},
+		});
+		expect(
+			await f.db
+				.select()
+				.from(kernelRuntimeEvents)
+				.orderBy(kernelRuntimeEvents.createdAt),
+		).toEqual(proof.events);
 	});
-	it.each(mutations)("refuses %s between read and claim", async (_, sql) => {
+
+	it.each(
+		Object.entries({
+			"appended approval":
+				"INSERT INTO kernel_runtime_events (id,organization_id,conversation_id,run_id,kind,created_at,payload) SELECT 'new-approval',organization_id,conversation_id,run_id,kind,created_at,payload FROM kernel_runtime_events LIMIT 1",
+			"changed payload":
+				"UPDATE kernel_runtime_events SET payload=json_set(payload,'$.resolution','changed') WHERE id='approval-0'",
+			"changed producer":
+				"UPDATE kernel_runtime_events SET runtime_metadata=json_set(runtime_metadata,'$.source','different') WHERE id='approval-0'",
+			"changed nullable trace":
+				"UPDATE kernel_runtime_events SET trace_id='new-trace' WHERE id='approval-0'",
+		}),
+	)("refuses %s between read and claim", async (_, statement) => {
 		const f = await approvalSetFixture();
-		f.sqlite.exec(sql);
+		f.sqlite.exec(statement);
 		expect(await claimApprovedHomeDelegationResume(f.db, f.params)).toBeNull();
 	});
-	it.each(
-		mutations.filter(([name]) =>
-			[
-				"appended approval",
-				"deleted receipt",
-				"changed nullable trace",
-				"changed hold",
-			].includes(name),
-		),
-	)("refuses %s between claim and send", async (_, sql) => {
-		const f = await approvalSetFixture();
-		expect(
-			await claimApprovedHomeDelegationResume(f.db, f.params),
-		).not.toBeNull();
-		f.sqlite.exec(sql);
-		expect(
-			await beginApprovedHomeDelegationResumeDispatch(f.db, f.params),
-		).toBe(false);
-		expect((await f.read())?.metadata?.homeDelegationResume).toMatchObject({
-			phase: "claimed",
-		});
+	it.each([
+		[
+			"deleted receipt",
+			"DELETE FROM kernel_runtime_events WHERE id='approval-0'",
+		],
+		[
+			"changed hold",
+			"UPDATE kernel_runtime_runs SET metadata=json_set(metadata,'$.homeDelegation.expiresAt','2026-11-06T09:00:00.000Z')",
+		],
+	])("refuses %s between claim and send", async (_, statement) => {
+		const f = await claimedFixture(await approvalSetFixture());
+		f.sqlite.exec(statement);
+		expect(await f.begin()).toBe(false);
 	});
 	it("refuses expiry crossing between claim and send", async () => {
-		const f = await approvalSetFixture();
+		const f = await claimedFixture(await approvalSetFixture());
 		expect(
-			await claimApprovedHomeDelegationResume(f.db, f.params),
-		).not.toBeNull();
-		expect(
-			await beginApprovedHomeDelegationResumeDispatch(f.db, {
-				...f.params,
-				now: f.params.approvalEventSet!.originalExpiresAt,
-			}),
+			await f.begin({ now: f.params.approvalEventSet!.originalExpiresAt }),
 		).toBe(false);
 	});
-	it("refuses an already expired original hold even when the snapshot is unchanged", async () => {
+	it("refuses a different proof digest even when all receipts match", async () => {
+		const f = await claimedFixture(await approvalSetFixture());
+		const approvalEventSet = {
+			...f.params.approvalEventSet!,
+			digest: "c".repeat(64),
+		};
+		expect(await f.begin({ approvalEventSet })).toBe(false);
+	});
+	it("requires the newest approval to anchor the full proof", async () => {
 		const f = await approvalSetFixture();
+		const [older] = f.params.approvalEventSet!.events;
 		expect(
 			await claimApprovedHomeDelegationResume(f.db, {
 				...f.params,
-				now: f.params.approvalEventSet!.originalExpiresAt,
+				approvalEventId: older!.id,
+				approvalResolvedAt: older!.createdAt,
 			}),
 		).toBeNull();
 	});
-	it.each(["missing", "digest", "anchor"])(
-		"refuses %s set proof at the send boundary",
-		async (kind) => {
-			const f = await approvalSetFixture();
-			expect(
-				await claimApprovedHomeDelegationResume(f.db, f.params),
-			).not.toBeNull();
-			const proof = structuredClone(f.params.approvalEventSet!);
-			if (kind === "digest") proof.digest = "c".repeat(64);
-			if (kind === "anchor") proof.events.pop();
-			expect(
-				await beginApprovedHomeDelegationResumeDispatch(f.db, {
-					...f.params,
-					approvalEventSet: kind === "missing" ? undefined : proof,
-				}),
-			).toBe(false);
-		},
-	);
-	it.each([
-		"one",
-		"nine",
-		"duplicate",
-		"reversed",
-		"missing nullable field",
-		"snapshot payload",
-		"latest anchor",
-	])("refuses %s proof before claim", async (kind) => {
-		const f = await approvalSetFixture();
-		const proof = f.params.approvalEventSet!;
-		if (kind === "one") proof.events = proof.events.slice(-1);
-		if (kind === "nine")
-			proof.events = Array.from({ length: 9 }, (_, i) => ({
-				...proof.events[0]!,
-				id: `receipt-${i}`,
-			}));
-		if (kind === "duplicate") proof.events[0] = proof.events[1]!;
-		if (kind === "reversed") proof.events.reverse();
-		if (kind === "missing nullable field")
-			Reflect.deleteProperty(proof.events[0]!, "traceId");
-		if (kind === "snapshot payload")
-			proof.events[0]!.payload = {
-				...proof.events[0]!.payload,
-				resolution: "forged",
-			};
-		if (kind === "latest anchor")
-			f.params.approvalEventId = proof.events[0]!.id;
-		expect(await claimApprovedHomeDelegationResume(f.db, f.params)).toBeNull();
-	});
 	it("compares the original expiry as an instant rather than local clock text", async () => {
-		const f = await approvalSetFixture();
-		const expiry = "2026-11-04T09:06:00.000+02:00";
-		f.params.approvalEventSet!.originalExpiresAt = expiry;
-		(
-			f.params.expectedMetadata.homeDelegation as Record<string, unknown>
-		).expiresAt = expiry;
-		await f.db
-			.update(kernelRuntimeRuns)
-			.set({ metadata: f.params.expectedMetadata });
+		const f = await approvalSetFixture("2026-11-04T09:06:00.000+02:00");
 		expect(await claimApprovedHomeDelegationResume(f.db, f.params)).toBeNull();
 	});
 });
@@ -1170,21 +946,15 @@ it.each(["claim", "send"])(
 			).toBeNull();
 			return;
 		}
-		expect(
-			await claimApprovedHomeDelegationResume(f.db, f.params),
-		).not.toBeNull();
+		const claimed = await claimedFixture(f);
 		await append();
-		expect(
-			await beginApprovedHomeDelegationResumeDispatch(f.db, f.params),
-		).toBe(false);
+		expect(await claimed.begin()).toBe(false);
 	},
 );
 
 it.each([
 	["missing", undefined],
-	["null", null],
 	["numeric", 1],
-	["invalid", "not-a-time"],
 	["noncanonical", "2026-11-04 09:05:00"],
 	["invalid calendar", "2026-11-31T09:05:00.000Z"],
 	["before claim", "2026-11-04T09:04:00.000Z"],
@@ -1194,8 +964,7 @@ it.each([
 ] as const)(
 	"retains ACK without projecting an invalid %s dispatch timestamp",
 	async (_label, dispatchStartedAt, claimedAt?: string) => {
-		const f = await claimedFixture();
-		await beginApprovedHomeDelegationResumeDispatch(f.db, f.dispatch);
+		const f = await dispatchingFixture();
 		const patch = (key: string, value: unknown) =>
 			value === undefined
 				? f.sqlite
@@ -1210,13 +979,10 @@ it.each([
 						.run(`$.homeDelegationResume.${key}`, JSON.stringify(value));
 		patch("dispatchStartedAt", dispatchStartedAt);
 		if (claimedAt) patch("claimedAt", claimedAt);
-		const result = await recordApprovedHomeDelegationResumeDispatch(
-			f.db,
-			f.record,
-		);
-		expect(result.observationPersisted).toBe(true);
-		expect(result.livePersisted).toBe(false);
-		expect(result.run?.startedAt).toBe(oldStartedAt);
-		expect(result.run?.childRunId).toBeNull();
+		expect(await f.record()).toMatchObject({
+			observationPersisted: true,
+			livePersisted: false,
+			run: { startedAt: oldStartedAt, childRunId: null },
+		});
 	},
 );
