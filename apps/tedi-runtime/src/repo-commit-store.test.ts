@@ -551,7 +551,7 @@ function makeParkInput(id: string) {
 			"[repo_commit_drain] approval read failed",
 			{
 				approvalRequestId,
-				exception: { type: "UnknownThrown", cause: { type: "Error" } },
+				exception: { type: "DrizzleQueryError", cause: { type: "Error" } },
 			},
 		],
 	);
