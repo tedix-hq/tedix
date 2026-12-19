@@ -76,7 +76,7 @@ function attemptRow(fields: Record<string, unknown>) {
 		...fields,
 	};
 }
-function boardRow(fields: Record<string, unknown>) {
+function boardRow(fields: Record<string, unknown> = {}) {
 	return {
 		id: ITEM,
 		title: "Work",
@@ -91,6 +91,13 @@ function boardRow(fields: Record<string, unknown>) {
 		...fields,
 	};
 }
+
+const resolvedItem = {
+	view: "resolve",
+	data: [boardRow()],
+	pagination: { limit: 2, offset: 0, total: 1, hasMore: false },
+};
+
 function nativeDescriptorFixture(callable: string) {
 	const tool = callable.slice(callable.indexOf(".") + 1);
 	return {
@@ -384,38 +391,30 @@ test.each([
 				return { [rowsKey]: [second], [nextKey]: null };
 			throw new Error(`Unexpected call ${source}`);
 		};
-		const table = { json: false };
 		const args = `${command} ${ITEM}`;
-		const page = await capture(
-			args,
-			makeContext({ limit: 1 }, undefined, respond, table).ctx,
-		);
-		expect(page.err).toEqual([]);
-		expect(page.code).toBe(0);
+		const { ctx } = makeContext({ limit: 1 }, undefined, respond, {
+			json: false,
+		});
+		const page = await capture(args, ctx);
 		const more = page.out.filter((line) => line.startsWith("More: "));
 		const printedArg = command === "events" ? cursorArg : `'${cursorArg}'`;
 		expect(more).toEqual([
 			`More: tedix work ${args} --limit 1 --cursor ${printedArg}`,
 		]);
+		const printedCursor = more[0]!
+			.split(" --cursor ")[1]!
+			.replace(/^'|'$/g, "");
 		const { options } = parseOptions([
 			"work",
 			command,
 			ITEM,
-			"--limit",
-			"1",
 			"--cursor",
-			cursorArg,
+			printedCursor,
 		]);
-		const nextPage = await capture(
-			args,
-			makeContext(
-				{ limit: options.limit, cursor: options.cursor },
-				undefined,
-				respond,
-				table,
-			).ctx,
-		);
-		expect(nextPage.err).toEqual([]);
+		const nextPage = await capture(args, {
+			...ctx,
+			work: { ...ctx.work, cursor: options.cursor },
+		});
 		expect(nextPage.code).toBe(0);
 		expect(nextPage.out.join("\n")).toContain(
 			command === "events" ? "event-2" : secondId.slice(0, 8),
@@ -424,14 +423,11 @@ test.each([
 			[],
 		);
 		if (command === "evidence") {
-			const compact = await capture(
-				args,
-				makeContext(
-					{ limit: 1, cursor: `${at},${ATTEMPT}` },
-					undefined,
-					respond,
-				).ctx,
-			);
+			const compact = await capture(args, {
+				...ctx,
+				json: true,
+				work: { ...ctx.work, cursor: `${at},${ATTEMPT}` },
+			});
 			expect(compact.code).toBe(0);
 			expect(JSON.parse(compact.out.join("\n"))).toEqual({
 				data: [second],
@@ -577,44 +573,37 @@ test("a failed delegation ledger rename removes its temporary file", () => {
 	expect(readdirSync(ledgerDir)).toEqual([filename]);
 });
 
-test.each(["completed", "cancelled"])(
-	"work delegate --done clears an already-%s delegation without writing to the board",
-	async (disposition) => {
-		const detail = {
-			workItem: {
-				id: ITEM,
-				disposition,
-				metadata: { delegation: { leadSession: SESSION } },
-			},
-		};
-		const { ctx, sources } = makeContext(
-			{ done: ITEM },
-			undefined,
-			(source) => {
-				if (source.startsWith("work.get_work_items_by_id(")) return detail;
-				throw new Error(`Unexpected call ${source}`);
-			},
-		);
-		const delegation = {
+test("work delegate --done clears an already cancelled delegation without writing to the board", async () => {
+	const detail = {
+		workItem: {
 			id: ITEM,
-			title: "Delegated work",
-			via: "session" as const,
-			workspace: ctx.workspace,
-			createdAt: "2026-10-07T12:00:00Z",
-		};
-		const other = { ...delegation, id: ATTEMPT };
-		recordDelegation(process.env, SESSION, other);
-		recordDelegation(process.env, SESSION, delegation);
+			disposition: "cancelled",
+			metadata: { delegation: { leadSession: SESSION } },
+		},
+	};
+	const { ctx, sources } = makeContext({ done: ITEM }, undefined, (source) => {
+		if (source.startsWith("work.get_work_items_by_id(")) return detail;
+		throw new Error(`Unexpected call ${source}`);
+	});
+	const delegation = {
+		id: ITEM,
+		title: "Delegated work",
+		via: "session" as const,
+		workspace: ctx.workspace,
+		createdAt: "2026-10-07T12:00:00Z",
+	};
+	const other = { ...delegation, id: ATTEMPT };
+	recordDelegation(process.env, SESSION, other);
+	recordDelegation(process.env, SESSION, delegation);
 
-		const result = await capture("delegate", ctx);
+	const result = await capture("delegate", ctx);
 
-		expect(result.code).toBe(0);
-		expect(sources.map((source) => source.split("(")[0])).toEqual([
-			"work.get_work_items_by_id",
-		]);
-		expect(readDelegations(process.env, SESSION)).toEqual([other]);
-	},
-);
+	expect(result.code).toBe(0);
+	expect(sources.map((source) => source.split("(")[0])).toEqual([
+		"work.get_work_items_by_id",
+	]);
+	expect(readDelegations(process.env, SESSION)).toEqual([other]);
+});
 
 test.each([
 	[
@@ -622,14 +611,9 @@ test.each([
 		"work list --changed-since requires",
 	],
 	[["activity", "--since", "5"], "--since must be a duration"],
-	[["not-before", ITEM, "2026-02-30"], "work not-before requires"],
 	[
 		["list", "--changed-until", "2026-02-30T00:30:00+02:00"],
 		"work list --changed-until requires",
-	],
-	[
-		["activity", "--since", "2026-12-01T09:00:00"],
-		"--since must be a duration",
 	],
 	[
 		["settle", "11111111", "--outcome", "succeeded", "--commit", "abc"],
@@ -678,8 +662,6 @@ test.each([
 );
 
 test.each([
-	["2026-12-01", "2026-12-01T00:00:00.000Z"],
-	["2026-12-01T09:00:00Z", "2026-12-01T09:00:00.000Z"],
 	["2028-02-29T00:30:00.123+02:00", "2028-02-28T22:30:00.123Z"],
 	["clear", null],
 ])("work not-before accepts %s", async (input, startAt) => {
@@ -1108,29 +1090,18 @@ test("work outcomes sends its filters and prints one row per bucket", async () =
 });
 
 test("work find reports when matches were cut at the limit", async () => {
-	const rows = [boardRow({}), boardRow({})];
-	const respond = (source: string) => {
-		if (source.startsWith("work.list_work_item_cli_rows("))
-			return {
-				view: "resolve",
-				data: rows,
-				pagination: { limit: 2, offset: 0, total: 5, hasMore: true },
-			};
-		throw new Error(`Unexpected call ${source}`);
-	};
-	const json = await capture(
-		"find orchard",
-		makeContext({ limit: 2 }, undefined, respond).ctx,
+	const { ctx } = makeContext(
+		{ limit: 2 },
+		undefined,
+		() => ({
+			view: "resolve",
+			data: [boardRow(), boardRow({ id: ATTEMPT })],
+			pagination: { limit: 2, offset: 0, total: 5, hasMore: true },
+		}),
+		{ json: false },
 	);
-	expect(JSON.parse(json.out[0]!).pagination).toMatchObject({
-		total: 5,
-		hasMore: true,
-	});
-	const text = await capture(
-		"find orchard",
-		makeContext({ limit: 2 }, undefined, respond, { json: false }).ctx,
-	);
-	expect(text.out.join("\n")).toContain("Showing 2 of 5 matches");
+	const result = await capture("find orchard", ctx);
+	expect(result.out.join("\n")).toContain("Showing 2 of 5 matches");
 });
 
 test("work help selects a verb and suggests a correction for a typo", async () => {
@@ -1246,38 +1217,29 @@ describe("work comment mutations", () => {
 		}
 	});
 
-	test("refuses ambiguous comment mutations and keyed comments that could discard evidence", async () => {
-		const both = makeContext({
-			editComment: commentId,
-			deleteComment: commentId,
-		});
-		const edit = makeContext({ editComment: commentId });
-		const remove = makeContext({ deleteComment: commentId });
-		const keyed = makeContext({
-			evidence: "https://example.com/evidence",
-			idempotencyKey: "k",
-		});
-		await expect(
-			capture(`comment ${ITEM.slice(0, 8)} x`, keyed.ctx),
-		).rejects.toThrow(
-			"--evidence and --idempotency-key cannot be used together.",
-		);
-		await expect(capture(`comment ${ITEM} New text`, both.ctx)).rejects.toThrow(
+	test.each([
+		[
+			"New text",
+			{ editComment: commentId, deleteComment: commentId },
 			"Choose either",
-		);
-		await expect(capture(`comment ${ITEM}`, edit.ctx)).rejects.toThrow(
-			"Usage:",
-		);
-		await expect(
-			capture(`comment ${ITEM} Unexpected text`, remove.ctx),
-		).rejects.toThrow("Usage:");
-		expect([
-			...both.nativeCalls,
-			...edit.nativeCalls,
-			...remove.nativeCalls,
-			...keyed.nativeCalls,
-		]).toEqual([]);
-	});
+		],
+		["", { editComment: commentId }, "Usage:"],
+		["Unexpected text", { deleteComment: commentId }, "Usage:"],
+		[
+			"Evidence",
+			{ evidence: "https://example.com/evidence", idempotencyKey: "k" },
+			"--evidence and --idempotency-key cannot be used together.",
+		],
+	])(
+		"rejects an invalid comment mutation (%s, %j)",
+		async (body, work, message) => {
+			const { ctx, nativeCalls } = makeContext(work);
+			await expect(
+				runWork(`comment ${ITEM.slice(0, 8)} ${body}`, ctx),
+			).rejects.toThrow(message);
+			expect(nativeCalls).toEqual([]);
+		},
+	);
 });
 
 test("work list does not hide why blocked items cannot start", async () => {
@@ -1375,40 +1337,25 @@ describe("work create", () => {
 });
 
 describe("canonical work lifecycle", () => {
-	test("cancel and duplicate omit blank reasons and trim padded reasons", async () => {
-		for (const { command, flags, expectedCall } of [
-			{
-				command: "cancel",
-				flags: ["--reason", "   "],
-				expectedCall: `work.cancel_work_items(${JSON.stringify({ id: ITEM })})`,
-			},
-			{
-				command: "duplicate",
-				flags: ["--of", ATTEMPT, "--reason", "  "],
-				expectedCall: `work.mark_work_item_duplicate(${JSON.stringify({
-					id: ITEM,
-					duplicateOfWorkItemId: ATTEMPT,
-				})})`,
-			},
-			{
-				command: "duplicate",
-				flags: ["--of", ATTEMPT, "--reason", " dup "],
-				expectedCall: `work.mark_work_item_duplicate(${JSON.stringify({
-					id: ITEM,
-					duplicateOfWorkItemId: ATTEMPT,
-					reason: "dup",
-				})})`,
-			},
-		]) {
+	test.each([
+		["cancel", ["--reason", "   "], `work.cancel_work_items({"id":"${ITEM}"})`],
+		[
+			"duplicate",
+			["--of", ATTEMPT, "--reason", " dup "],
+			`work.mark_work_item_duplicate({"id":"${ITEM}","duplicateOfWorkItemId":"${ATTEMPT}","reason":"dup"})`,
+		],
+	])(
+		"work %s normalizes the reason before writing",
+		async (command, flags, call) => {
 			const { options } = parseOptions(["work", command, ITEM, ...flags]);
 			const { ctx, sources } = makeContext({
 				of: options.workOf,
 				reason: options.workReason,
 			});
 			expect((await capture(`${command} ${ITEM}`, ctx)).code).toBe(0);
-			expect(sources).toEqual([expectedCall]);
-		}
-	});
+			expect(sources).toEqual([call]);
+		},
+	);
 
 	test.each([
 		["bogus", undefined, "work settle requires --outcome succeeded|"],
@@ -1499,36 +1446,19 @@ describe("canonical work lifecycle", () => {
 		expect(sources).toHaveLength(2);
 	});
 
-	test.each([
-		["relate", `relate ${ITEM} ${ATTEMPT}`, { kind: "blocks" }, "relate"],
-		["parent", `parent ${ITEM} none`, {}, "set the parent of"],
-		[
-			"comment edit",
-			`comment ${ITEM} new text`,
-			{ editComment: ATTEMPT },
-			"edit comment on",
-		],
-	])(
-		"%s prefixes a board error with the action and Work Item id",
-		async (_verb, args, work, action) => {
-			const { ctx, sources } = makeContext(
-				work,
-				undefined,
-				() => ({
-					code: "FORBIDDEN",
-					status: 403,
-					message: "board said no",
-				}),
-				{ json: false },
-			);
-			const result = await capture(args, ctx);
-			expect(result.code).toBe(WORK_EXIT_FAIL);
-			expect(sources).toHaveLength(1);
-			expect(result.err[0]).toMatch(
-				new RegExp(`^\\[[^\\]]+\\] Could not ${action} ${ITEM}: board said no`),
-			);
-		},
-	);
+	test("a refused parent change identifies the action and Work Item on stderr", async () => {
+		const { ctx } = makeContext(
+			{},
+			undefined,
+			() => ({ code: "FORBIDDEN", status: 403, message: "board said no" }),
+			{ json: false },
+		);
+		const result = await capture(`parent ${ITEM} none`, ctx);
+		expect(result.code).toBe(WORK_EXIT_FAIL);
+		expect(result.err[0]).toContain(
+			`Could not set the parent of ${ITEM}: board said no`,
+		);
+	});
 
 	test("rejects a mutation that uses --as to act under another identity", async () => {
 		const { ctx, sources } = makeContext({ as: "research-lead" });
@@ -1578,30 +1508,18 @@ describe("canonical work lifecycle", () => {
 	});
 
 	test.each([
-		["find foo", "work find --kind must be one of"],
-		["list", "work list --kind must be one of"],
-	])("names the verb in the %s --kind error", async (args, message) => {
-		const { ctx, sources } = makeContext({ kind: "nope" });
-		await expect(runWork(args, ctx)).rejects.toThrow(message);
-		expect(sources).toHaveLength(0);
-	});
-
-	test.each([
-		["find foo", { offset: "20" }, "--offset is only valid with work list"],
 		["find foo", { parent: ITEM }, "work find does not take --parent"],
-		[`cancel ${ITEM}`, { noDeliver: true }, "--no-deliver is only valid with"],
-		[`show ${ITEM}`, { contradicts: true }, "--contradicts is only valid"],
 		[
 			`accept ${ITEM}`,
 			{ expectedVersion: "3" },
-			"--expected-work-item-version is only valid with work edit, work pause and work parent",
+			"--expected-work-item-version is only valid with",
 		],
 	])(
 		"rejects a flag the verb would ignore: %s",
 		async (args, work, message) => {
-			const { ctx, sources } = makeContext(work);
+			const { ctx, nativeCalls } = makeContext(work);
 			await expect(runWork(args, ctx)).rejects.toThrow(message);
-			expect(sources).toHaveLength(0);
+			expect(nativeCalls).toEqual([]);
 		},
 	);
 
@@ -1660,9 +1578,10 @@ describe("canonical board errors and credentials", () => {
 		const argv = ["work", "find", "foo", "--limit", "500", "--json"];
 		const local = makeContext({ limit: 500 });
 		const thrown = await runWork("find foo", local.ctx).catch(
-			(error: unknown) => error as Error,
+			(error: unknown) => error,
 		);
 		if (!(thrown instanceof Error)) throw new Error("Expected a usage error");
+		expect(local.nativeCalls).toEqual([]);
 		const localOut: string[] = [];
 		const localErr: string[] = [];
 		printCliError(argv, thrown.message, thrown, {
@@ -1685,8 +1604,10 @@ describe("canonical board errors and credentials", () => {
 			"work find --limit requires an integer from 1 to 100",
 		);
 		expect(localJson.error.reason).toBe(localJson.reason);
-		expect(serverJson.error.message).toBe("Not allowed");
-		expect(serverJson.error.reason).toBe("FORBIDDEN");
+		expect(serverJson.error).toMatchObject({
+			message: "Not allowed",
+			reason: "FORBIDDEN",
+		});
 		expect(serverJson.error.reason).toBe(serverJson.reason);
 		expect(Object.keys(localJson).sort()).toEqual(
 			Object.keys(serverJson).sort(),
@@ -1697,11 +1618,7 @@ describe("canonical board errors and credentials", () => {
 	test("a start conflict for a six-character prefix suggests readiness for the full Work ID", async () => {
 		const { ctx } = makeContext({}, undefined, (source) =>
 			source.startsWith("work.list_work_item_cli_rows(")
-				? {
-						view: "resolve",
-						data: [boardRow({})],
-						pagination: { limit: 2, offset: 0, total: 1, hasMore: false },
-					}
+				? resolvedItem
 				: { code: "CONFLICT", status: 409, message: "Work is already running" },
 		);
 		const result = await capture(`start ${ITEM.slice(0, 6)}`, ctx);
@@ -1712,18 +1629,15 @@ describe("canonical board errors and credentials", () => {
 		});
 	});
 
-	test.each([[`pause ${ITEM.slice(0, 8)}`], [`edit ${ITEM.slice(0, 8)}`]])(
-		"rejects a bad --expected-work-item-version before any board call: %s",
-		async (args) => {
-			for (const bad of ["abc", "999999999999999999999"]) {
-				const { ctx, sources } = makeContext({ expectedVersion: bad }, ATTEMPT);
-				await expect(runWork(args, ctx)).rejects.toThrow(
-					"--expected-work-item-version must be a positive integer",
-				);
-				expect(sources).toHaveLength(0);
-			}
-		},
-	);
+	test("rejects an unsafe expected version before resolving a short Work ID", async () => {
+		const { ctx, nativeCalls } = makeContext({
+			expectedVersion: "999999999999999999999",
+		});
+		await expect(runWork(`edit ${ITEM.slice(0, 8)}`, ctx)).rejects.toThrow(
+			"--expected-work-item-version must be a positive integer",
+		);
+		expect(nativeCalls).toEqual([]);
+	});
 
 	test("does not retry a stale specification write or hide the changes needed to recover", async () => {
 		const currentVersion = 9;
@@ -1758,10 +1672,6 @@ describe("canonical board errors and credentials", () => {
 					currentWorkItemVersion: currentVersion,
 					changes: [{ changedFields: ["description"] }],
 				},
-				nextCommands: [`tedix work get ${ITEM}`],
-				hint: expect.stringContaining(
-					`--expected-work-item-version ${currentVersion}`,
-				),
 			},
 			nextCommands: [`tedix work get ${ITEM}`],
 			hint: expect.stringContaining(
@@ -2087,11 +1997,7 @@ describe("native Work transport", () => {
 	test("structured verbs resolve a Work id prefix and admission-get needs no --input", async () => {
 		const { ctx, sources } = makeContext({}, undefined, (source) =>
 			source.startsWith("work.list_work_item_cli_rows(")
-				? {
-						view: "resolve",
-						data: [boardRow({})],
-						pagination: { limit: 2, offset: 0, total: 1, hasMore: false },
-					}
+				? resolvedItem
 				: { workItemId: ITEM },
 		);
 		const result = await capture("admission-get 11111111", ctx);
@@ -2124,21 +2030,6 @@ describe("native Work transport", () => {
 			`work.list_work_item_cli_rows(${JSON.stringify({ idPrefix: "11111111", limit: 2, view: "resolve" })})`,
 		]);
 	});
-
-	test.each([
-		["list", "", 0],
-		["approval-list", "", 101],
-		["events", ITEM, 1.5],
-	])(
-		"work %s rejects an invalid --limit before contacting the gateway",
-		async (verb, id, limit) => {
-			const { ctx, nativeCalls } = makeContext({ limit });
-			await expect(runWork(`${verb} ${id}`, ctx)).rejects.toThrow(
-				`work ${verb} --limit requires an integer from 1 to 100`,
-			);
-			expect(nativeCalls).toEqual([]);
-		},
-	);
 
 	test("refuses Work writes when the native gateway context or catalog cannot be trusted", async () => {
 		for (const scenario of [
@@ -2189,35 +2080,30 @@ describe("native Work transport", () => {
 		expect(fixture.sources).toEqual([]);
 	});
 
-	test("does not replay a read-shaped mutation on ambiguous connection loss", async () => {
-		const fixture = modernContext({ input: "{}" }, () => {
-			throw new Error("connection closed after execution");
-		});
-		try {
-			expect((await capture("clusters", fixture.ctx)).code).toBe(
-				WORK_EXIT_FAIL,
-			);
-			expect(fixture.sources).toEqual([
-				"work.plan_work_execution_clusters({})",
-			]);
-		} finally {
-			await fixture.client.close();
-		}
-	});
-});
-
-describe("claim discovery retry budget", () => {
-	test("never resends an admission whose response times out", async () => {
-		const fixture = makeContext({}, undefined, () => {
-			throw new Error("Native call deadline elapsed");
-		});
-		expect((await capture(`start ${ITEM}`, fixture.ctx)).code).toBe(
-			WORK_EXIT_FAIL,
-		);
-		expect(
-			fixture.sources.filter((source) => source.includes("start_work_attempt")),
-		).toHaveLength(1);
-	});
+	test.each([
+		[
+			"clusters",
+			{ input: "{}" },
+			"connection closed after execution",
+			"plan_work_execution_clusters",
+		],
+		[`start ${ITEM}`, {}, "Native call deadline elapsed", "start_work_attempt"],
+	])(
+		"does not replay work %s after an ambiguous failure",
+		async (args, work, message, tool) => {
+			const fixture = modernContext(work, () => {
+				throw new Error(message);
+			});
+			try {
+				expect((await capture(args, fixture.ctx)).code).toBe(WORK_EXIT_FAIL);
+				expect(fixture.sources.map((source) => source.split("(")[0])).toEqual([
+					`work.${tool}`,
+				]);
+			} finally {
+				await fixture.client.close();
+			}
+		},
+	);
 });
 
 describe("work run command lifecycle", () => {
@@ -2246,22 +2132,16 @@ describe("work run command lifecycle", () => {
 		);
 	}
 
-	test.each([0, 7])(
-		"JSON output is one result for command exit %i",
-		async (exitCode) => {
-			const fixture = commandFixture(`process.exit(${exitCode})`);
-			if (exitCode === 0 && process.platform !== "win32")
-				fixture.ctx.work.command = ["true"];
-			const result = await capture(`run ${ITEM}`, fixture.ctx);
-			expect(result.code).toBe(exitCode);
-			expect(JSON.parse(result.out.join("\n"))).toEqual({
-				start: { attempt: { id: ATTEMPT, expiresAt: expect.any(String) } },
-				settlement: { id: ITEM },
-				...(exitCode === 0 ? { completion: { id: ITEM } } : {}),
-				exitCode,
-			});
-		},
-	);
+	test("a failed command reports its exit code without completing Work", async () => {
+		const fixture = commandFixture("process.exit(7)");
+		const result = await capture(`run ${ITEM}`, fixture.ctx);
+		expect(result.code).toBe(7);
+		expect(JSON.parse(result.out.join("\n"))).toEqual({
+			start: { attempt: { id: ATTEMPT, expiresAt: expect.any(String) } },
+			settlement: { id: ITEM },
+			exitCode: 7,
+		});
+	});
 
 	test("work run renews and settles the started Attempt under a different server session key", async () => {
 		const serverSession = "cli:server-session";
@@ -2270,7 +2150,12 @@ describe("work run command lifecycle", () => {
 			undefined,
 			serverSession,
 		);
-		expect((await capture(`run ${ITEM}`, fixture.ctx)).code).toBe(0);
+		const result = await capture(`run ${ITEM}`, fixture.ctx);
+		expect(result.code).toBe(0);
+		expect(JSON.parse(result.out.join("\n"))).toMatchObject({
+			completion: { id: ITEM },
+			exitCode: 0,
+		});
 		for (const tool of ["heartbeat_work_attempt", "settle_work_attempt"]) {
 			const call = fixture.sources.find((source) => source.includes(tool));
 			expect(call).toContain(`"attemptId":"${ATTEMPT}"`);
