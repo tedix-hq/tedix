@@ -1,6 +1,6 @@
 import { AUTHZ } from "../../orpc-authorization";
 import { skipOutputValidation } from "../../orpc";
-import { backfillCatalogToolProvenance } from "@tedix/db/queries/catalog/catalog-integrity";
+import { backfillCatalogToolProvenance } from "@tedix/db/queries/catalog/catalog-provenance-backfill";
 import { requireCatalogOperatorAccess } from "../catalog-operator-access";
 import { fleetCatalogOs } from "./policy-quality";
 import {

@@ -430,6 +430,7 @@
 		"./queries/catalog/catalog-auto-sync": "./src/queries/catalog/catalog-auto-sync.ts",
 		"./queries/catalog/catalog-integrity": "./src/queries/catalog/catalog-integrity.ts",
 		"./queries/catalog/catalog-mcp-auth": "./src/queries/catalog/catalog-mcp-auth.ts",
+		"./queries/catalog/catalog-provenance-backfill": "./src/queries/catalog/catalog-provenance-backfill.ts",
 		"./queries/catalog/catalog-quality-issues": "./src/queries/catalog/catalog-quality-issues.ts",
 		"./queries/catalog/catalog-surface-sync": "./src/queries/catalog/catalog-surface-sync.ts",
 		"./queries/catalog/catalog-tool-sync": "./src/queries/catalog/catalog-tool-sync.ts",
