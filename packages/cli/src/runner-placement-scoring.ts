@@ -13,12 +13,10 @@ import {
 	type RoutingPolicy,
 } from "./lane-routing";
 import type { ToolLoad } from "./lane-tool-load";
+import type { PlacementOffer } from "./runner-offer-routing";
 import type { RunnerOffers } from "./runner-offers";
 import { eligiblePlacementMenus } from "./runner-placement-filters";
-import {
-	routeMenuChoice,
-	type PlacementOffer,
-} from "./runner-placement-routes";
+import { routeMenuChoice } from "./runner-placement-routes";
 import type { ExecutorBudgets } from "./scheduler-budget";
 
 type MenuRoute = NonNullable<ReturnType<typeof routeMenuChoice>>;

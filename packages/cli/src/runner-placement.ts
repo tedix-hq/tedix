@@ -37,6 +37,10 @@ import {
 } from "./lane-dispatch-gateway";
 import { recordCreditUseWithHeadroom } from "./allowance-credit-use";
 import type { RunnerLog } from "./runner-log";
+import {
+	placementWorkLabels,
+	type PlacementOffer,
+} from "./runner-offer-routing";
 import type { RunnerOffers } from "./runner-offers";
 import type { ToolLoad } from "./lane-tool-load";
 import type { ExecutorBudgets } from "./scheduler-budget";
@@ -46,12 +50,7 @@ import {
 	type ProjectRunnerHost,
 } from "./runner-placement-filters";
 import { isMoveRefused, RoutingHolds } from "./runner-placement-holds";
-import {
-	placementWorkLabels,
-	routeForSavedPick,
-	routeMenuChoice,
-	type PlacementOffer,
-} from "./runner-placement-routes";
+import { routeForSavedPick, routeMenuChoice } from "./runner-placement-routes";
 import {
 	buildPlacementOffer,
 	comparePlacementOffers,

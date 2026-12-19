@@ -10,11 +10,10 @@ import {
 	type RoutingPolicy,
 } from "./lane-routing";
 import {
-	placementMenu,
-	placementRoutes,
 	placementWorkLabels,
 	type PlacementOffer,
-} from "./runner-placement-routes";
+} from "./runner-offer-routing";
+import { placementMenu, placementRoutes } from "./runner-placement-routes";
 import { backoffEta } from "./scheduler-backoff";
 import type { ExecutorBudgets } from "./scheduler-budget";
 import {

@@ -4,25 +4,14 @@ import {
 	type RunnerRoutingPick,
 } from "@tedix/api-contract/schemas/runner-routing";
 import { agentTraits } from "./agent-traits";
-import { routingLabels } from "./lane-dispatch-assignment";
 import type { DispatchItem } from "./lane-dispatch-projection";
 import { routePool, ruleFor } from "./lane-route-pool";
 import type { LocalExecutor, RoutingPolicy } from "./lane-routing";
+import {
+	placementWorkLabels,
+	type PlacementOffer,
+} from "./runner-offer-routing";
 import type { RunnerOffers } from "./runner-offers";
-
-export type PlacementOffer = ReturnType<RunnerOffers["liveOffer"]>;
-
-export function placementWorkLabels(item: DispatchItem) {
-	const { tags, size } = item.metadata ?? {};
-	return {
-		...routingLabels(item),
-		tags: Array.isArray(tags)
-			? tags.filter((tag): tag is string => typeof tag === "string")
-			: [],
-		size: typeof size === "string" ? size : undefined,
-		deadline: item.deadline ?? item.dueDate ?? undefined,
-	};
-}
 
 /** The routes a pick may come from: the matching rule's, or all. */
 export function placementRoutes(
