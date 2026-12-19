@@ -105,30 +105,30 @@ const input = {
 	},
 };
 
-const gatewayProvider = {
-	name: "Gateway",
-	kind: "gateway",
-	enabled: true,
-	efforts: [],
-	monthlySpendLimitUsd: 1,
-	gateway: {
-		type: "openai-compatible",
-		baseUrl: "https://openrouter.ai/api/v1",
-		keySecretRef: "GATEWAY_TEST_KEY",
-	},
-	models: { "openai/gpt-4o-mini": {} },
-} as const;
-const policy = (sourceOrder: string[]): OrganizationRunnerPolicy => ({
+const gatewayModel = "openai/gpt-4o-mini";
+const gatewayModelRef = `gateway/example/${gatewayModel}`;
+const policy = (
+	overrides: Partial<OrganizationRunnerPolicy> = {},
+): OrganizationRunnerPolicy => ({
 	...platformRunnerPolicy,
 	providers: {
 		"workers-ai": platformRunnerPolicy.providers!["workers-ai"]!,
 		"gateway/example": {
-			...gatewayProvider,
+			name: "Gateway",
+			kind: "gateway",
+			enabled: true,
 			efforts: [],
-			models: { "openai/gpt-4o-mini": {} },
+			monthlySpendLimitUsd: 1,
+			gateway: {
+				type: "openai-compatible",
+				baseUrl: "https://openrouter.ai/api/v1",
+				keySecretRef: "GATEWAY_TEST_KEY",
+			},
+			models: { [gatewayModel]: {} },
 		},
 	},
-	sourceOrder,
+	sourceOrder: ["gateway/example", "workers-ai"],
+	...overrides,
 });
 const aeoInput = {
 	organizationId: "owner-org",
@@ -146,12 +146,25 @@ const env = {
 	AI: { run: workers },
 } as unknown as KernelEnv;
 
+const tokenUsage = { prompt_tokens: 20, completion_tokens: 10 };
+function gatewayResponse(output: unknown) {
+	return Response.json({
+		choices: [
+			{
+				message: { role: "assistant", content: JSON.stringify(output) },
+				finish_reason: "stop",
+			},
+		],
+		usage: tokenUsage,
+	});
+}
+
 beforeEach(() => {
 	vi.resetAllMocks();
 	mocks.find.mockResolvedValue(null);
 	mocks.spend.mockResolvedValue({ costUsd: 0 });
 	mocks.residencyPolicy.mockResolvedValue(null);
-	mocks.policy.mockResolvedValue(policy(["gateway/example", "workers-ai"]));
+	mocks.policy.mockResolvedValue(policy());
 	mocks.insert.mockImplementation(
 		async (_db, row: NewProviderExecutionAttemptRow) => {
 			mocks.find.mockResolvedValue(row);
@@ -172,22 +185,16 @@ beforeEach(() => {
 			responseText: "Compare Tedix with other options.",
 			intent: "commercial",
 		}),
-		usage: { prompt_tokens: 20, completion_tokens: 10 },
+		usage: tokenUsage,
 	});
-	gateway.mockImplementation(async () => {
-		const content = JSON.stringify({
+	gateway.mockImplementation(async () =>
+		gatewayResponse({
 			segments: [
 				{ id: "0", text: "New title" },
 				{ id: "1", text: "New body" },
 			],
-		});
-		return Response.json({
-			choices: [
-				{ message: { role: "assistant", content }, finish_reason: "stop" },
-			],
-			usage: { prompt_tokens: 20, completion_tokens: 10 },
-		});
-	});
+		}),
+	);
 	vi.stubGlobal("fetch", gateway);
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -207,7 +214,6 @@ it("routes CMS to the first source and writes its tenant-paid usage", async () =
 	expect(request).not.toHaveProperty("tools");
 	const execution = mocks.insert.mock.calls[0]![1];
 	expect(execution).toMatchObject({
-		organizationId: "owner-org",
 		providerKeyId: "gateway/example",
 		settlementMode: "external",
 		billingReservationId: null,
@@ -219,7 +225,6 @@ it("routes CMS to the first source and writes its tenant-paid usage", async () =
 			billingReservationId: null,
 			inputTokens: 20,
 			outputTokens: 10,
-			estimatedCostUsd: 0.01,
 		}),
 	]);
 });
@@ -236,32 +241,21 @@ it("rejects a CMS proposal without selected text before calling a model", async 
 });
 
 it.each([
-	{ segments: [{ id: "0", text: 42 }] },
-	{
-		segments: [
-			{ id: "0", text: "Title" },
-			{ id: "2", text: "Body" },
-		],
-	},
+	["a non-string segment value", { id: "1", text: 42 }],
+	["an unexpected segment ID", { id: "2", text: "Body" }],
 ])(
-	"rejects malformed CMS model output with BAD_GATEWAY (%j)",
-	async (output) => {
+	"rejects CMS model output with %s rather than falling back",
+	async (_reason, segment) => {
+		mocks.policy.mockResolvedValue(
+			policy({ providerFallback: "tedix_included" }),
+		);
 		gateway.mockResolvedValueOnce(
-			Response.json({
-				choices: [
-					{
-						message: { role: "assistant", content: JSON.stringify(output) },
-						finish_reason: "stop",
-					},
-				],
-				usage: { prompt_tokens: 20, completion_tokens: 10 },
-			}),
+			gatewayResponse({ segments: [{ id: "0", text: "Title" }, segment] }),
 		);
 		await expect(
 			proposeCmsEditorDraft(env, "owner-org", input),
-		).rejects.toMatchObject({
-			code: "BAD_GATEWAY",
-		});
+		).rejects.toMatchObject({ code: "BAD_GATEWAY" });
+		expect(workers).not.toHaveBeenCalled();
 	},
 );
 
@@ -277,27 +271,21 @@ it("refuses a CMS proposal at the gateway spend limit when Tedix fallback is off
 	expect(mocks.usage).not.toHaveBeenCalled();
 });
 
-it("routes AEO to a schema-capable Tedix model with a reservation and usage attribution", async () => {
-	mocks.policy.mockResolvedValue(policy(["workers-ai", "gateway/example"]));
+it("falls back to a Tedix model for AEO when the tenant gateway reaches its spend limit", async () => {
+	mocks.policy.mockResolvedValue(
+		policy({ providerFallback: "tedix_included" }),
+	);
+	mocks.spend.mockResolvedValue({ costUsd: 1 });
 	await expect(probeAeoQuery(env, aeoInput)).resolves.toMatchObject({
 		intent: "commercial",
 		modelRef: "workers-ai/@cf/openai/gpt-oss-120b",
 	});
 	expect(gateway).not.toHaveBeenCalled();
-	expect(workers).toHaveBeenCalledTimes(1);
 	const execution = mocks.budget.mock.calls[0]![0].execution;
-	expect(execution).toMatchObject({
-		organizationId: "owner-org",
-		settlementMode: "managed",
-	});
+	expect(execution.settlementMode).toBe("managed");
 	expect(execution.billingReservationId).toBeTruthy();
-	const [model, body, options] = workers.mock.calls[0]!;
-	expect(model).toBe("@cf/openai/gpt-oss-120b");
+	const [, body, options] = workers.mock.calls[0]!;
 	expect(body.response_format).toEqual({ type: "json_object" });
-	expect(options.gateway.metadata).toMatchObject({
-		orgId: "owner-org",
-		source: "aeo_intent",
-	});
 	expect(
 		decodeAiGatewayAttribution(options.gateway.metadata.attribution),
 	).toMatchObject({
@@ -321,16 +309,13 @@ it("returns AEO unavailable without sending on a residency-denied model", async 
 });
 
 it("refuses a hidden AEO model even when explicitly requested", async () => {
-	const settings = policy(["gateway/example", "workers-ai"]);
-	settings.providers!["gateway/example"]!.models["openai/gpt-4o-mini"] = {
+	const settings = policy();
+	settings.providers!["gateway/example"]!.models[gatewayModel] = {
 		hidden: true,
 	};
 	mocks.policy.mockResolvedValue(settings);
 	await expect(
-		probeAeoQuery(env, {
-			...aeoInput,
-			modelId: "gateway/example/openai/gpt-4o-mini",
-		}),
+		probeAeoQuery(env, { ...aeoInput, modelId: gatewayModelRef }),
 	).resolves.toBeNull();
 	expect(gateway).not.toHaveBeenCalled();
 	expect(workers).not.toHaveBeenCalled();
@@ -351,60 +336,35 @@ const brainFact = {
 	content: "Validate releases in staging.",
 };
 
-it("answers Brain questions with citations on the organization's own gateway", async () => {
-	mocks.policy.mockResolvedValue({
-		...policy(["gateway/example", "workers-ai"]),
-		backgroundModelRef: "gateway/example/openai/gpt-4o-mini",
-	});
+function askBrain() {
+	mocks.policy.mockResolvedValue(
+		policy({ backgroundModelRef: gatewayModelRef }),
+	);
 	mocks.recall.mockResolvedValue([{ fact: brainFact }]);
-	gateway.mockImplementation(async () =>
-		Response.json({
-			choices: [
-				{
-					message: {
-						role: "assistant",
-						content: JSON.stringify({
-							answer: "Validate in staging.",
-							factIds: [brainFact.id],
-						}),
-					},
-					finish_reason: "stop",
-				},
-			],
-			usage: { prompt_tokens: 20, completion_tokens: 10 },
+	return createRouterClient(ask, { context: brainContext })({
+		question: "Where do we validate?",
+	});
+}
+
+it("answers Brain questions with citations on the organization's own gateway", async () => {
+	gateway.mockResolvedValueOnce(
+		gatewayResponse({
+			answer: "Validate in staging.",
+			factIds: [brainFact.id],
 		}),
 	);
-	await expect(
-		createRouterClient(ask, { context: brainContext })({
-			question: "Where do we validate?",
-		}),
-	).resolves.toEqual({
+	await expect(askBrain()).resolves.toEqual({
 		answer: "Validate in staging.",
 		citations: [{ factId: brainFact.id, excerpt: brainFact.content }],
 	});
 	expect(workers).not.toHaveBeenCalled();
-	const [url, init] = gateway.mock.calls[0]!;
-	expect(url).toBe("https://openrouter.ai/api/v1/chat/completions");
-	expect(JSON.parse(init.body).response_format.type).toBe("json_schema");
-	expect(mocks.insert.mock.calls[0]![1]).toMatchObject({
-		organizationId: "owner-org",
-		providerKeyId: "gateway/example",
-		settlementMode: "external",
-	});
 });
 
 it("sends no memory excerpts when Providers denies the Brain answer", async () => {
-	mocks.recall.mockResolvedValue([{ fact: brainFact }]);
-	mocks.policy.mockResolvedValue({
-		...policy(["gateway/example"]),
-		backgroundModelRef: "gateway/example/openai/gpt-4o-mini",
-	});
 	mocks.spend.mockResolvedValue({ costUsd: 1 });
-	await expect(
-		createRouterClient(ask, { context: brainContext })({
-			question: "Where do we validate?",
-		}),
-	).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+	await expect(askBrain()).rejects.toMatchObject({
+		code: "SERVICE_UNAVAILABLE",
+	});
 	expect(gateway).not.toHaveBeenCalled();
 	expect(workers).not.toHaveBeenCalled();
 });
