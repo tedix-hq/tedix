@@ -18,7 +18,8 @@ vi.mock("@tedix/db/queries/member-reads", () => ({
 	getMemberByUserId: member,
 }));
 import { saveRoutingProfile } from "@tedix/db/queries/routing-mode";
-import { resolveRoutingProfileFor, routingModeRouter } from "./routing-mode";
+import { routingModeRouter } from "./routing-mode";
+import { resolveRoutingProfileFor } from "./routing-profile-resolver";
 
 let sqlite: DatabaseSync;
 const context = () =>

@@ -11,20 +11,9 @@ import type { RoutingDecisionRow } from "@tedix/db/schema/routing-mode";
 import { routingModeContract } from "@tedix/api-contract/contracts/routing-mode";
 import type {
 	GetRoutingModeResult,
-	ResolvedRoutingMode,
-	RoutingKindOutcome,
 	RoutingMode,
-	RoutingOutcomeWindow,
 } from "@tedix/api-contract/schemas/routing-mode";
-import type {
-	RoutingProfileState,
-	RoutingProfileTarget,
-} from "@tedix/api-contract/schemas/routing-profile";
-import {
-	applyRoutingProfilePatch,
-	DEFAULT_ROUTING_PROFILE,
-	readStoredRoutingProfilePatch,
-} from "@tedix/api-contract/utils/routing-profile";
+import type { RoutingProfileTarget } from "@tedix/api-contract/schemas/routing-profile";
 import { resolveRoutingMode } from "@tedix/api-contract/utils/routing-mode";
 import {
 	explainRoutingDecision,
@@ -44,28 +33,19 @@ import {
 	listRoutingDecisionAttempts,
 	listRoutingHistory,
 	listRoutingModeSettings,
-	readRoutingProfileLayers,
-	routingProfileScopes,
 	saveRoutingProfile,
-	readRoutingModeScopes,
 	upsertRoutingModeSetting,
 } from "@tedix/db/queries/routing-mode";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
-import {
-	summarizeWorkAttemptOutcomes,
-	type WorkAttemptOutcomeSummaryRow,
-} from "@tedix/db/queries/work-items/attempt-outcomes";
-import {
-	summarizeRoutingWindowOutcomes,
-	type RoutingWindowCounts,
-} from "@tedix/db/queries/work-items/routing-outcome-summaries";
-import { summarizeTaskLabels } from "@tedix/db/queries/work-items/task-label-report";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { osAudit } from "../os-audit";
 import { requireOrgId } from "../org-scope";
 import { ROUTING_MODE_AUDIT } from "../settings-audit";
+import { resolveRoutingModeFor } from "./routing-mode-resolver";
+import { readRoutingOutcomes } from "./routing-outcomes";
+import { readRoutingProfile } from "./routing-profile-resolver";
 
 const os = implement(routingModeContract).$context<BaseContext>();
 const authed = os.use(withAuth).use(osAudit(ROUTING_MODE_AUDIT));
@@ -100,226 +80,6 @@ async function isOwner(context: BaseContext, organizationId: string) {
 	return member?.status === "active" && member.role === "owner";
 }
 
-/**
- * The mode for a Work Item (with its project) or a project in this
- * organization, with the stored Work's title, priority and risk.
- */
-export async function resolveRoutingModeFor(
-	db: BaseContext["db"],
-	params: {
-		organizationId: string;
-		workItemId?: string;
-		projectId?: string;
-		defaultOnSettingsError?: boolean;
-	},
-): Promise<
-	ResolvedRoutingMode & {
-		workTitle: string | null;
-		workVersion: number | null;
-		workLabels: { priority: string; risk: string } | null;
-		/** Whether the Work is a check of other Work; null without Work. */
-		workIsCheck: boolean | null;
-		profileProjectId: string | null;
-		profileOwnerId: string | null;
-	}
-> {
-	const item = params.workItemId
-		? await getWorkItemById(db, params.workItemId, params.organizationId)
-		: null;
-	const projectId = item?.projectId ?? params.projectId ?? null;
-	const rows = await readRoutingModeScopes(db, {
-		organizationId: params.organizationId,
-		projectId,
-		workItemId: item?.id ?? null,
-	}).catch((error: unknown) => {
-		if (!params.defaultOnSettingsError) throw error;
-		return [];
-	});
-	const find = (scope: string, id: string | null) =>
-		id
-			? rows.find((row) => row.scope === scope && row.scopeId === id)
-			: undefined;
-	const organization = find("organization", params.organizationId);
-	return {
-		...resolveRoutingMode({
-			organization: organization
-				? {
-						mode: organization.mode,
-						economySuccessFloor: organization.economySuccessFloor,
-					}
-				: undefined,
-			project: find("project", projectId)?.mode,
-			workItem: find("work_item", item?.id ?? null)?.mode,
-		}),
-		profileProjectId: projectId,
-		profileOwnerId:
-			item?.accountableOwnerType === "user" ? item.accountableOwnerId : null,
-		workTitle: item?.title?.slice(0, 200) ?? null,
-		workVersion: item?.version ?? null,
-		workLabels: item ? { priority: item.priority, risk: item.riskLevel } : null,
-		workIsCheck: item ? item.metadata?.reviewStep === "check" : null,
-	};
-}
-
-const DAY = 86_400_000;
-
-function kindWeek(
-	row: WorkAttemptOutcomeSummaryRow | undefined,
-): RoutingKindOutcome["thisWeek"] {
-	return {
-		attempts: row?.attempts ?? 0,
-		verifiedRate: row ? row.verified / row.attempts : null,
-		costPerSuccessUsd:
-			row?.costPerSuccessMicros == null
-				? null
-				: row.costPerSuccessMicros / 1_000_000,
-		roundsPerSuccess: row?.roundsPerSuccess ?? null,
-		timePerSuccessMs: row?.timePerSuccessMs ?? null,
-		personAskRate: row ? row.personAsks : null,
-	};
-}
-
-/** This week against the week before, per kind of Work and tool, model and effort. */
-async function outcomesByKind(
-	context: BaseContext,
-	organizationId: string,
-	now: number,
-): Promise<RoutingKindOutcome[]> {
-	const viewerUserId =
-		context.authType === "user" ? context.user?.sub : undefined;
-	const week = (from: number, to: number) =>
-		summarizeWorkAttemptOutcomes(context.db, {
-			orgId: organizationId,
-			viewerUserId,
-			since: new Date(from).toISOString(),
-			until: new Date(to).toISOString(),
-			limit: 200,
-		});
-	const [current, previous] = await Promise.all([
-		week(now - 7 * DAY, now),
-		week(now - 14 * DAY, now - 7 * DAY),
-	]);
-	const key = (row: WorkAttemptOutcomeSummaryRow) =>
-		JSON.stringify([row.workKind, row.tool, row.model, row.effort]);
-	const before = new Map(previous.rows.map((row) => [key(row), row]));
-	const seen = new Set<string>();
-	const rows: RoutingKindOutcome[] = [];
-	for (const row of [...current.rows, ...previous.rows]) {
-		const id = key(row);
-		if (seen.has(id)) continue;
-		seen.add(id);
-		const thisWeek = current.rows.find((other) => key(other) === id);
-		rows.push({
-			workKind: row.workKind,
-			tool: row.tool,
-			model: row.model,
-			effort: row.effort,
-			thisWeek: kindWeek(thisWeek),
-			previousWeek: kindWeek(before.get(id)),
-		});
-	}
-	return rows
-		.toSorted(
-			(a, b) =>
-				a.workKind.localeCompare(b.workKind) ||
-				b.thisWeek.attempts +
-					b.previousWeek.attempts -
-					(a.thisWeek.attempts + a.previousWeek.attempts),
-		)
-		.slice(0, 40);
-}
-
-async function outcomes(
-	context: BaseContext,
-	organizationId: string,
-	includeTaskLabels: boolean,
-): Promise<GetRoutingModeResult["outcomes"]> {
-	const now = Date.now();
-	const viewerUserId =
-		context.authType === "user" ? context.user?.sub : undefined;
-	const [groups, byKind, taskLabels] = await Promise.all([
-		summarizeRoutingWindowOutcomes(context.db, {
-			orgId: organizationId,
-			viewerUserId,
-			now,
-		}),
-		outcomesByKind(context, organizationId, now),
-		includeTaskLabels
-			? summarizeTaskLabels(context.db, {
-					orgId: organizationId,
-					viewerUserId,
-					now,
-				})
-			: undefined,
-	]);
-	// Spend per landed item, averaged over the groups whose spend is known.
-	const costPerLanded = (rows: RoutingWindowCounts[]) => {
-		let landed = 0;
-		let micros = 0;
-		for (const row of rows)
-			if (row.costMicros !== null && row.landedItems > 0) {
-				landed += row.landedItems;
-				micros += row.costMicros;
-			}
-		return landed ? micros / 1_000_000 / landed : null;
-	};
-	const windows: RoutingOutcomeWindow[] = (
-		[
-			[7, groups.map((group) => group.days7)],
-			[30, groups.map((group) => group.days30)],
-		] as const
-	).map(([days, rows]) => {
-		const attempts = rows.reduce((total, row) => total + row.attempts, 0);
-		const succeeded = rows.reduce((total, row) => total + row.succeeded, 0);
-		return {
-			days,
-			attempts,
-			succeeded,
-			landedItems: rows.reduce((total, row) => total + row.landedItems, 0),
-			successRate: attempts ? succeeded / attempts : null,
-			costPerSuccessUsd: costPerLanded(rows),
-		};
-	});
-	const week = windows.find((window) => window.days === 7);
-	const month = windows.find((window) => window.days === 30);
-	const compare = (
-		recent: number | null | undefined,
-		baseline: number | null | undefined,
-		tolerance: number,
-	) =>
-		recent == null || baseline == null
-			? "unknown"
-			: recent > baseline * (1 + tolerance)
-				? "up"
-				: recent < baseline * (1 - tolerance)
-					? "down"
-					: "steady";
-	const cost = compare(week?.costPerSuccessUsd, month?.costPerSuccessUsd, 0.1);
-	const success = compare(week?.successRate, month?.successRate, 0.05);
-	return {
-		windows,
-		trend: {
-			costPerSuccess:
-				cost === "up" ? "higher" : cost === "down" ? "lower" : cost,
-			successRate:
-				success === "up" ? "higher" : success === "down" ? "lower" : success,
-		},
-		agents: groups
-			.filter((group) => group.days30.attempts > 0)
-			.toSorted((a, b) => b.days30.attempts - a.days30.attempts)
-			.slice(0, 12)
-			.map((group) => ({
-				executor: group.tool === "claude" ? "claude-code" : group.tool,
-				model: group.model,
-				attempts: group.days30.attempts,
-				successRate: group.days30.succeeded / group.days30.attempts,
-				costPerSuccessUsd: costPerLanded([group.days30]),
-			})),
-		byKind,
-		...(taskLabels && { taskLabels }),
-	};
-}
-
 async function readState(
 	context: BaseContext,
 	organizationId: string,
@@ -328,7 +88,7 @@ async function readState(
 	const [settings, decisions, measured, canEdit] = await Promise.all([
 		listRoutingModeSettings(context.db, organizationId),
 		listRecentRoutingDecisions(context.db, { organizationId, limit: 20 }),
-		outcomes(context, organizationId, includeTaskLabels),
+		readRoutingOutcomes(context, organizationId, includeTaskLabels),
 		isOwner(context, organizationId),
 	]);
 	const organization = settings.find(
@@ -544,39 +304,6 @@ const set = authed.set
 		return readState(context, organizationId);
 	});
 
-type ProfileLayer = Awaited<
-	ReturnType<typeof readRoutingProfileLayers>
->[number];
-
-function applyProfileLayer(
-	profile: typeof DEFAULT_ROUTING_PROFILE,
-	layer: ProfileLayer,
-) {
-	const patch = readStoredRoutingProfilePatch(layer.patch);
-	return patch ? applyRoutingProfilePatch(profile, patch) : profile;
-}
-
-/** The default route and route preferences for Work in this project and owner. */
-export async function resolveRoutingProfileFor(
-	db: BaseContext["db"],
-	organizationId: string,
-	projectId: string | null,
-	ownerId: string | null,
-) {
-	const [organization, ...layers] = await readRoutingProfileLayers(
-		db,
-		organizationId,
-		routingProfileScopes(organizationId, projectId, ownerId),
-	);
-	const organizationProfile = organization
-		? applyProfileLayer(DEFAULT_ROUTING_PROFILE, organization)
-		: DEFAULT_ROUTING_PROFILE;
-	return {
-		profile: layers.reduce(applyProfileLayer, organizationProfile),
-		organizationProfile,
-	};
-}
-
 async function scopeForProfile(
 	context: BaseContext,
 	organizationId: string,
@@ -606,33 +333,6 @@ async function scopeForProfile(
 	return { scope: target.scope, scopeId: target.scopeId };
 }
 
-async function readProfile(
-	context: BaseContext,
-	organizationId: string,
-	scope: Awaited<ReturnType<typeof scopeForProfile>>,
-	canEdit: boolean,
-): Promise<RoutingProfileState> {
-	const scopes = routingProfileScopes(
-		organizationId,
-		scope.scope === "project" ? scope.scopeId : null,
-		scope.scope === "owner" ? scope.scopeId : null,
-	);
-	const layers = await readRoutingProfileLayers(
-		context.db,
-		organizationId,
-		scopes,
-	);
-	const layer = layers.pop()!;
-	const inherited = layers.reduce(applyProfileLayer, DEFAULT_ROUTING_PROFILE);
-	const effective = applyProfileLayer(inherited, layer);
-	return {
-		inherited,
-		effective,
-		patch: readStoredRoutingProfilePatch(layer.patch),
-		canEdit,
-	};
-}
-
 const getProfile = authed.getProfile
 	.use(AUTHZ.settingsRead)
 	.handler(async ({ context, input }) => {
@@ -641,7 +341,7 @@ const getProfile = authed.getProfile
 			scopeForProfile(context, organizationId, input),
 			isOwner(context, organizationId),
 		]);
-		return readProfile(context, organizationId, scope, canEdit);
+		return readRoutingProfile(context.db, organizationId, scope, canEdit);
 	});
 
 const setProfile = authed.setProfile
@@ -660,7 +360,7 @@ const setProfile = authed.setProfile
 			input.patch,
 			new Date().toISOString(),
 		);
-		return readProfile(context, organizationId, scope, true);
+		return readRoutingProfile(context.db, organizationId, scope, true);
 	});
 
 export const routingModeRouter = os.router({

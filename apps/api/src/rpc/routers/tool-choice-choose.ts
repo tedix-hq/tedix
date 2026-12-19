@@ -6,10 +6,8 @@ import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { insertRoutingDecision } from "@tedix/db/queries/routing-mode";
 import type { RoutingDecisionDetail } from "@tedix/api-contract/schemas/routing-mode";
 import { LaneExecutionPolicySchema } from "@tedix/api-contract/schemas/lane-execution";
-import {
-	resolveRoutingModeFor,
-	resolveRoutingProfileFor,
-} from "./routing-mode";
+import { resolveRoutingModeFor } from "./routing-mode-resolver";
+import { resolveRoutingProfileFor } from "./routing-profile-resolver";
 import type { RouteReason } from "@tedix/api-contract/schemas/work-tool-choice";
 import { runnerCapabilitiesSchema } from "@tedix/api-contract/schemas/runner-routing";
 import { taskDifficulty } from "@tedix/api-contract/utils/runner-task-difficulty";
