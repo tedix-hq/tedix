@@ -1,7 +1,6 @@
 import { implement } from "@orpc/server";
 import { graphRetrievalBenchmarksContract } from "@tedix/api-contract/contracts/graph-retrieval-benchmarks";
 import { isPlatformPrincipal } from "@tedix/auth/types";
-import { type AuditActorType, insertAuditEvent } from "@tedix/db/queries/audit";
 import {
 	getGraphRetrievalBenchmarkSuite,
 	listGraphRetrievalBenchmarkCases,
@@ -9,11 +8,15 @@ import {
 import { completeGraphRetrievalBenchmarkRun } from "@tedix/db/queries/graph-retrieval-benchmarks";
 import { getGraphRetrievalGraduationEvaluation } from "@tedix/db/queries/graph-retrieval-evidence-archive";
 import { getLatestGraphRetrievalPairEvaluation } from "@tedix/db/queries/graph-retrieval-runtime";
-import { getRequestOrganizationMembership } from "../org-membership";
-import { getTediById } from "@tedix/db/queries/tedi-reads";
-import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
+import { AUTHZ } from "../orpc-authorization";
 import { withAuth } from "../orpc-forwarded-identity";
+import {
+	requireGraphBenchmarkGovernanceActor,
+	resolveGraphBenchmarkActor,
+	resolveGraphBenchmarkOrganizationId,
+} from "./graph-retrieval-benchmark-access";
+import { recordBenchmarkAudit } from "./graph-retrieval-benchmark-audit";
 
 const graphBenchmarkOs = implement(
 	graphRetrievalBenchmarksContract,
@@ -31,134 +34,6 @@ const loadGraphBenchmarkHarness = () =>
 	import("../../services/graph-retrieval-benchmark-harness");
 const loadGraphEvidenceArchive = () =>
 	import("../../services/graph-retrieval-evidence-archive");
-
-type BenchmarkActor = {
-	type: Exclude<AuditActorType, "anonymous" | "kernel" | "m2m">;
-	id: string;
-};
-
-export function resolveGraphBenchmarkActor(
-	context: BaseContext,
-): BenchmarkActor {
-	if (context.externalAgentPrincipalId) {
-		return { type: "external_agent", id: context.externalAgentPrincipalId };
-	}
-	if (context.tediId) {
-		return { type: "tedi", id: context.tediId };
-	}
-	if (context.authType === "user" && context.user?.sub) {
-		return { type: "user", id: context.user.sub };
-	}
-	if (context.authType === "apikey" && context.apiKey?.id) {
-		return { type: "api_key", id: context.apiKey.id };
-	}
-	if (context.serviceAccount?.clientId) {
-		return { type: "service", id: context.serviceAccount.clientId };
-	}
-	throw createError(
-		ErrorCodes.FORBIDDEN,
-		"A stable accountable principal is required for benchmark writes",
-	);
-}
-
-export function resolveGraphBenchmarkOrganizationId(
-	context: BaseContext,
-	requestedOrganizationId?: string,
-): string {
-	const scopedOrganizationId =
-		context.organizationId ?? context.apiKey?.organizationId;
-	if (
-		requestedOrganizationId &&
-		scopedOrganizationId &&
-		requestedOrganizationId !== scopedOrganizationId
-	) {
-		const crossOrgPlatformPrincipal =
-			!context.externalAgentPrincipalId &&
-			!context.tediId &&
-			isPlatformPrincipal(context);
-		if (!crossOrgPlatformPrincipal) {
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"Benchmark access cannot cross the authenticated organization scope",
-			);
-		}
-		return requestedOrganizationId;
-	}
-	const resolved = requestedOrganizationId ?? scopedOrganizationId;
-	if (!resolved) {
-		throw createError(
-			ErrorCodes.UNAUTHORIZED,
-			"Organization scope is required for graph benchmarks",
-		);
-	}
-	return resolved;
-}
-
-async function requireGraphBenchmarkGovernanceActor(
-	context: BaseContext,
-	organizationId: string,
-): Promise<BenchmarkActor> {
-	const actor = resolveGraphBenchmarkActor(context);
-	if (actor.type === "user") {
-		if (isPlatformPrincipal(context)) return actor;
-		const membership = await getRequestOrganizationMembership(
-			context,
-			organizationId,
-			actor.id,
-		);
-		if (
-			membership?.status === "active" &&
-			(membership.role === "owner" || membership.role === "admin")
-		) {
-			return actor;
-		}
-	}
-	if (actor.type === "tedi" && isPlatformPrincipal(context)) {
-		const tedi = await getTediById(context.db, actor.id);
-		if (tedi?.organizationId === organizationId && tedi.status === "active") {
-			return actor;
-		}
-	}
-	if (
-		(actor.type === "api_key" || actor.type === "service") &&
-		isPlatformPrincipal(context)
-	) {
-		return actor;
-	}
-	throw createError(
-		ErrorCodes.FORBIDDEN,
-		"Locking or graduating a graph benchmark requires an owner/admin, platform authority, or active admin-scoped tedi",
-	);
-}
-
-async function recordBenchmarkAudit(
-	context: BaseContext,
-	input: {
-		organizationId: string;
-		actor: BenchmarkActor;
-		action: string;
-		resourceType: string;
-		resourceId: string;
-		metadata?: Record<string, unknown>;
-	},
-): Promise<void> {
-	const { GRAPH_RETRIEVAL_HARNESS_MODE } = await loadGraphBenchmarkHarness();
-	await insertAuditEvent(context.db, {
-		organizationId: input.organizationId,
-		actorType: input.actor.type,
-		actorId: input.actor.id,
-		action: input.action,
-		resourceType: input.resourceType,
-		resourceId: input.resourceId,
-		metadata: {
-			...input.metadata,
-			externalAgentSessionId: context.externalAgentSessionId ?? null,
-			harnessMode: GRAPH_RETRIEVAL_HARNESS_MODE,
-		},
-		ipAddress: context.headers.get("CF-Connecting-IP"),
-		userAgent: context.headers.get("User-Agent"),
-	});
-}
 
 function rethrowGraphBenchmarkError(error: unknown): never {
 	if (
