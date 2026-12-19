@@ -150,6 +150,7 @@ export async function queryCodemodeAnalyticsSummary(
 				AND ${baseWhere}
 			GROUP BY ${MCP_ANALYTICS_BLOB.toolName}, ${MCP_CODEMODE_ANALYTICS_DOUBLE.success}
 			ORDER BY calls DESC`,
+			"codemode_rpc_by_tool",
 		),
 
 		// Exec summary (blob1 = "exec")
@@ -171,6 +172,7 @@ export async function queryCodemodeAnalyticsSummary(
 			WHERE ${MCP_ANALYTICS_BLOB.eventType} = 'exec'
 				AND ${baseWhere}
 			GROUP BY ${MCP_CODEMODE_ANALYTICS_DOUBLE.success}`,
+			"codemode_exec_summary",
 		),
 	]);
 
