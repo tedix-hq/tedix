@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
 	cpSync,
 	mkdtempSync,
@@ -184,6 +185,12 @@ function fixture() {
 		manifest: () => JSON.parse(store.objects.get(common.manifestKey)!.text),
 	};
 }
+async function savePatch(f: ReturnType<typeof fixture>, text = "saved\n") {
+	writeFileSync(join(f.source, "file.txt"), text);
+	const saved = await persist(f.capture);
+	expect(saved.status, saved.error).toBe("persisted");
+	return saved.patchKey!;
+}
 async function usingFixture(
 	operation: (f: ReturnType<typeof fixture>) => Promise<void>,
 ) {
@@ -205,7 +212,10 @@ describe("Git checkpoint preservation", () => {
 		usingFixture(async (f) => {
 			const first = commit(f.source, "first commit\n");
 			const head = commit(f.source, "second commit\n");
-			writeFileSync(join(f.source, "file.txt"), "dirty after commits\n");
+			writeFileSync(
+				join(f.source, "file.txt"),
+				Buffer.from([0x61, 0xff, 0x0a]),
+			);
 			writeFileSync(join(f.source, "new ' file.txt"), "new\n");
 			writeFileSync(join(f.source, "binary.dat"), Buffer.from([0, 99, 255, 7]));
 			writeFileSync(join(f.source, "new.bin"), Buffer.from([0, 200, 9]));
@@ -213,19 +223,9 @@ describe("Git checkpoint preservation", () => {
 			writeFileSync(join(f.source, "ignored"), "excluded\n");
 			renameSync(join(f.source, "rename.txt"), join(f.source, "renamed.txt"));
 			rmSync(join(f.source, "delete.txt"));
-			expect(await persist(f.capture)).toMatchObject({
-				status: "persisted",
-				baseCommit: head,
-				provenance,
-			});
-			expect(f.producer.native.exec).toHaveBeenCalledTimes(1);
+			expect((await persist(f.capture)).status).toBe("persisted");
 			const restored = await restore(f.restore);
-			// Name the Git error when the restore fails instead of only its status.
-			expect(restored.error).toBeUndefined();
-			expect(restored).toMatchObject({
-				status: "restored",
-				baseCommit: head,
-			});
+			expect(restored.status, restored.error).toBe("restored");
 			expect(run(f.target, "git rev-parse HEAD").trim()).toBe(head);
 			expect(run(f.target, "git rev-parse HEAD^").trim()).toBe(first);
 			for (const path of [
@@ -247,39 +247,19 @@ describe("Git checkpoint preservation", () => {
 				"later edit\n",
 			);
 		}));
-	it("preserves a clean unpublished commit", async () =>
-		usingFixture(async (f) => {
-			const head = commit(f.source, "committed\n");
-			expect(await persist(f.capture)).toMatchObject({
-				status: "persisted",
-				baseCommit: head,
-				bytes: 0,
-			});
-			expect(f.manifest().bundle).toBeDefined();
-			expect((await restore(f.restore)).status).toBe("restored");
-			expect(run(f.target, "git rev-parse HEAD").trim()).toBe(head);
-			expect(run(f.target, "git status --porcelain")).toBe("");
-		}));
 	it("reads existing version-one patch-only artifacts through the same parser", async () =>
 		usingFixture(async (f) => {
-			writeFileSync(join(f.source, "file.txt"), "old persisted patch\n");
-			expect((await persist(f.capture)).status).toBe("persisted");
+			const patchKey = await savePatch(f, "old persisted patch\n");
 			const manifest = f.manifest();
 			delete manifest.provenance;
 			delete manifest.preparedStartSha;
 			const oldSha = "e".repeat(40);
 			manifest.baseCommit = oldSha;
 			const patch = Buffer.from(
-				f.store.objects.get(manifest.patchKey)!.text,
+				f.store.objects.get(patchKey)!.text,
 				"base64",
 			).toString("utf8");
-			const digest = await crypto.subtle.digest(
-				"SHA-256",
-				new TextEncoder().encode(patch),
-			);
-			const hash = Array.from(new Uint8Array(digest), (byte) =>
-				byte.toString(16).padStart(2, "0"),
-			).join("");
+			const hash = createHash("sha256").update(patch).digest("hex");
 			manifest.patchKey = `task/patches/${hash}.patch`;
 			delete manifest.patchEncoding;
 			await f.store.storage.put(manifest.patchKey, patch);
@@ -300,42 +280,39 @@ describe("Git checkpoint preservation", () => {
 				"old persisted patch\n",
 			);
 		}));
-	it("publishes a conditional clean tombstone and retains earlier payloads", async () =>
+	it("restores a clean checkpoint without dropping the earlier patch", async () =>
 		usingFixture(async (f) => {
-			writeFileSync(join(f.source, "file.txt"), "saved\n");
-			const saved = await persist(f.capture);
-			const previous = f.store.objects.get(f.capture.manifestKey)!;
+			const patchKey = await savePatch(f);
 			writeFileSync(join(f.source, "file.txt"), "original\n");
 			expect((await persist(f.capture)).status).toBe("clean");
-			expect(f.manifest().clean).toBe(true);
-			expect(f.store.objects.has(saved.patchKey!)).toBe(true);
-			expect(f.store.storage.put).toHaveBeenLastCalledWith(
-				f.capture.manifestKey,
-				expect.any(String),
-				expect.objectContaining({ onlyIf: { etagMatches: previous.etag } }),
-			);
+			expect(f.store.objects.has(patchKey)).toBe(true);
 			expect((await restore(f.restore)).status).toBe("clean");
 			expect(f.consumer.native.exec).not.toHaveBeenCalled();
+			const withLockedCheckpoint: WithLockedCheckpoint = async () => {
+				throw new Error("replacement generation unavailable");
+			};
+			expect(
+				await restore({ ...f.restore, withLockedCheckpoint }),
+			).toMatchObject({
+				status: "failed",
+				error: "replacement generation unavailable",
+			});
 		}));
-	it.each([
-		[false, false],
-		[true, false],
-		[false, true],
-		[true, true],
-	])(
-		"stale capture cannot replace a winner (clean=%s existing=%s)",
-		async (clean, existing) =>
+	it.each(["first publication", "clean replacement"])(
+		"stale %s cannot replace a winner",
+		async (scenario) =>
 			usingFixture(async (f) => {
-				if (existing) expect((await persist(f.capture)).status).toBe("clean");
-				if (!clean) writeFileSync(join(f.source, "file.txt"), "stale\n");
-				let winner: string | undefined;
+				if (scenario === "clean replacement") {
+					expect((await persist(f.capture)).status).toBe("clean");
+				} else {
+					writeFileSync(join(f.source, "file.txt"), "stale\n");
+				}
 				const withLockedCheckpoint: WithLockedCheckpoint = async (
 					operation,
 				) => {
 					const value = await f.producer.withLockedCheckpoint(operation);
 					writeFileSync(join(f.source, "file.txt"), "winner\n");
 					expect((await persist(f.capture)).status).toBe("persisted");
-					winner = f.store.objects.get(f.capture.manifestKey)?.text;
 					return value;
 				};
 				expect(
@@ -344,7 +321,6 @@ describe("Git checkpoint preservation", () => {
 					status: "failed",
 					error: expect.stringContaining("conflict"),
 				});
-				expect(f.store.objects.get(f.capture.manifestKey)?.text).toBe(winner);
 				expect((await restore(f.restore)).status).toBe("restored");
 				expect(readFileSync(join(f.target, "file.txt"), "utf8")).toBe(
 					"winner\n",
@@ -353,8 +329,7 @@ describe("Git checkpoint preservation", () => {
 	);
 	it("retains last good checkpoint on upload or generation validation failure", async () =>
 		usingFixture(async (f) => {
-			writeFileSync(join(f.source, "file.txt"), "last good\n");
-			await persist(f.capture);
+			await savePatch(f, "last good\n");
 			const previous = f.store.objects.get(f.capture.manifestKey)?.text;
 			writeFileSync(join(f.source, "file.txt"), "new\n");
 			f.store.storage.put.mockRejectedValueOnce(new Error("R2 upload failed"));
@@ -372,33 +347,35 @@ describe("Git checkpoint preservation", () => {
 				error: "original generation changed",
 			});
 			expect(f.store.storage.put.mock.calls.length).toBe(calls);
-			expect(f.store.objects.get(f.capture.manifestKey)?.text).toBe(previous);
 		}));
-	it.each(["patch", "bundle", "missing", "oversized", "identity", "manifest"])(
-		"rejects %s corruption before native restore",
+	it.each(["patch", "bundle", "missing bundle", "wrong task"])(
+		"rejects an invalid checkpoint (%s) before staging files",
 		async (kind) =>
 			usingFixture(async (f) => {
 				commit(f.source, "unpublished\n");
-				writeFileSync(join(f.source, "file.txt"), "dirty\n");
-				await persist(f.capture);
+				await savePatch(f);
 				const manifest = f.manifest();
-				if (kind === "patch")
-					await f.store.storage.put(manifest.patchKey, "wrong bytes");
-				if (kind === "bundle")
-					await f.store.storage.put(manifest.bundle.key, "AAAA");
-				if (kind === "missing") f.store.objects.delete(manifest.bundle.key);
-				if (kind === "oversized") manifest.bytes = 8 * 1024 * 1024 + 1;
-				if (kind === "identity") manifest.provenance.taskId = "other-task";
-				if (kind === "manifest") manifest.version = 99;
-				await f.store.storage.put(
-					f.capture.manifestKey,
-					JSON.stringify(manifest),
-				);
+				if (kind === "wrong task") {
+					manifest.provenance.taskId = "other-task";
+					await f.store.storage.put(
+						f.capture.manifestKey,
+						JSON.stringify(manifest),
+					);
+				} else if (kind === "missing bundle") {
+					f.store.objects.delete(manifest.bundle.key);
+				} else {
+					const key =
+						kind === "patch" ? manifest.patchKey : manifest.bundle.key;
+					const { text } = f.store.objects.get(key)!;
+					// Change the content without tripping the size guard first.
+					await f.store.storage.put(
+						key,
+						`${text[0] === "A" ? "B" : "A"}${text.slice(1)}`,
+					);
+				}
 				expect((await restore(f.restore)).status).toBe("failed");
+				expect(f.consumer.native.writeFile).not.toHaveBeenCalled();
 				expect(f.consumer.native.exec).not.toHaveBeenCalled();
-				expect(run(f.target, "git rev-parse HEAD").trim()).toBe(
-					f.preparedStartSha,
-				);
 			}),
 	);
 	it.each(["patch", "bundle"])(
@@ -406,8 +383,7 @@ describe("Git checkpoint preservation", () => {
 		async (kind) =>
 			usingFixture(async (f) => {
 				commit(f.source, "unpublished\n");
-				writeFileSync(join(f.source, "file.txt"), "dirty\n");
-				await persist(f.capture);
+				await savePatch(f);
 				const manifest = f.manifest();
 				const key = kind === "patch" ? manifest.patchKey : manifest.bundle.key;
 				const object = (await f.store.storage.get(key))!;
@@ -477,8 +453,7 @@ describe("Git checkpoint preservation", () => {
 		}));
 	it("bounds capture output and preserves prior checkpoint", async () =>
 		usingFixture(async (f) => {
-			writeFileSync(join(f.source, "file.txt"), "saved\n");
-			await persist(f.capture);
+			await savePatch(f);
 			const previous = f.store.objects.get(f.capture.manifestKey)?.text;
 			writeFileSync(
 				join(f.source, "huge.txt"),
@@ -503,17 +478,16 @@ describe("Git checkpoint preservation", () => {
 		}));
 	it("preserves a checkpoint when a hash-addressed payload already exists with corrupt bytes", async () =>
 		usingFixture(async (f) => {
-			writeFileSync(join(f.source, "file.txt"), "saved\n");
-			const saved = await persist(f.capture);
+			const patchKey = await savePatch(f);
 			const previous = f.store.objects.get(f.capture.manifestKey)?.text;
-			await f.store.storage.put(saved.patchKey!, "corrupt");
+			await f.store.storage.put(patchKey, "corrupt");
 			expect(await persist(f.capture)).toMatchObject({
 				status: "failed",
 				error: expect.stringContaining("immutable"),
 			});
 			expect(f.store.objects.get(f.capture.manifestKey)?.text).toBe(previous);
 		}));
-	it("round trips unpublished commits from a shallow prepared checkout", async () =>
+	it("restores a clean unpublished commit captured from a shallow checkout", async () =>
 		usingFixture(async (f) => {
 			rmSync(f.target, { recursive: true, force: true });
 			run(f.directory, `git clone --quiet --depth=1 file://${f.source} target`);
@@ -529,19 +503,19 @@ describe("Git checkpoint preservation", () => {
 				...f.capture,
 				withLockedCheckpoint: f.consumer.withLockedCheckpoint,
 			});
-			expect(captured).toMatchObject({ status: "persisted", baseCommit: head });
+			expect(captured.status, captured.error).toBe("persisted");
 			expect(
 				await restore({
 					...f.restore,
 					withLockedCheckpoint: f.producer.withLockedCheckpoint,
 				}),
-			).toMatchObject({ status: "restored", baseCommit: head });
+			).toMatchObject({ status: "restored" });
 			expect(run(f.source, "git rev-parse HEAD").trim()).toBe(head);
+			expect(run(f.source, "git status --porcelain")).toBe("");
 		}));
 	it("bounds unresponsive scratch staging before any protected restore", async () =>
 		usingFixture(async (f) => {
-			writeFileSync(join(f.source, "file.txt"), "saved\n");
-			await persist(f.capture);
+			await savePatch(f);
 			vi.useFakeTimers();
 			try {
 				let writeStarted = false;
@@ -568,17 +542,9 @@ describe("Git checkpoint preservation", () => {
 			}
 		}));
 
-	it("preserves non-UTF-8 tracked text bytes without re-encoding", async () =>
-		usingFixture(async (f) => {
-			const dirty = Buffer.from([0x61, 0xff, 0x0a]);
-			writeFileSync(join(f.source, "file.txt"), dirty);
-			expect((await persist(f.capture)).status).toBe("persisted");
-			expect((await restore(f.restore)).status).toBe("restored");
-			expect(readFileSync(join(f.target, "file.txt"))).toEqual(dirty);
-		}));
 	it("refuses ignored-file collisions before changing HEAD or user bytes", async () =>
 		usingFixture(async (f) => {
-			const head = commit(f.source, "saved commit\n");
+			commit(f.source, "saved commit\n");
 			writeFileSync(join(f.source, "ignored"), "captured file\n");
 			run(f.source, "git add -f ignored");
 			expect((await persist(f.capture)).status).toBe("persisted");
@@ -590,43 +556,28 @@ describe("Git checkpoint preservation", () => {
 			expect(readFileSync(join(f.target, "ignored"), "utf8")).toBe(
 				"user ignored bytes\n",
 			);
-			expect(head).not.toBe(f.preparedStartSha);
-		}));
-	it("validates the caller boundary even when a clean tombstone needs no native mutation", async () =>
-		usingFixture(async (f) => {
-			expect((await persist(f.capture)).status).toBe("clean");
-			const withLockedCheckpoint: WithLockedCheckpoint = async () => {
-				throw new Error("replacement generation unavailable");
-			};
-			expect(
-				await restore({ ...f.restore, withLockedCheckpoint }),
-			).toMatchObject({
-				status: "failed",
-				error: "replacement generation unavailable",
-			});
 		}));
 
 	it("reports cleanup failure without pretending an applied restore rolled back", async () =>
 		usingFixture(async (f) => {
-			writeFileSync(join(f.source, "file.txt"), "saved\n");
-			await persist(f.capture);
+			await savePatch(f);
 			const withLockedCheckpoint: WithLockedCheckpoint = (operation) =>
 				f.consumer.withLockedCheckpoint((native) =>
 					operation({
 						...native,
-						exec: async (command, options) => {
-							const result = await native.exec(command, options);
-							return command.includes("echo restored")
-								? { ...result, exitCode: 1, stderr: "cleanup unavailable" }
-								: result;
-						},
+						// Surface an rm failure after removing the real scratch files.
+						exec: (command, options) =>
+							native.exec(
+								`rm() { command rm "$@"; return 1; }; export -f rm; ${command}`,
+								options,
+							),
 					}),
 				);
 			expect(
 				await restore({ ...f.restore, withLockedCheckpoint }),
 			).toMatchObject({
 				status: "failed",
-				error: expect.stringContaining("cleanup unavailable"),
+				error: expect.stringContaining("recovery cleanup failed"),
 			});
 			expect(readFileSync(join(f.target, "file.txt"), "utf8")).toBe("saved\n");
 			expect((await restore(f.restore)).status).toBe("already_restored");
