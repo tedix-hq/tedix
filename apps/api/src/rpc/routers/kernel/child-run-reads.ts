@@ -24,7 +24,6 @@ import {
 	isStructuredDelegatedStopReason,
 } from "./delegated-stop";
 import {
-	errorMessage,
 	isRemoteD1TransportError,
 	nonNullRecord,
 	shouldFailSoftChildEvidenceRead,
@@ -92,7 +91,7 @@ async function readMappedWorkstationRunIds(
 		// runs. Non-transient errors propagate.
 		if (!shouldFailSoftChildEvidenceRead(error)) throw error;
 		console.warn("[kernelRuntime] workstation run-id mapping read failed", {
-			error: errorMessage(error),
+			exception: safeExceptionTopology(error),
 			runId: ref.runId,
 			tediId: ref.tediId,
 		});
@@ -182,7 +181,7 @@ export async function readChildRunEvidenceRows(
 			if (!shouldFailSoftChildEvidenceRead(error)) throw error;
 			eventReadAvailable = false;
 			console.warn("[kernelRuntime] child runtime event evidence read failed", {
-				error: errorMessage(error),
+				exception: safeExceptionTopology(error),
 				organizationId: input.organizationId ?? requireOrgId(context),
 				runIds: observedRunIds,
 				tediId: input.tediId,
@@ -216,7 +215,7 @@ export async function readChildRunEvidenceRows(
 					console.warn(
 						"[kernelRuntime] workstation egress event evidence read failed",
 						{
-							error: errorMessage(error),
+							exception: safeExceptionTopology(error),
 							kernelRunId,
 							organizationId: input.organizationId ?? requireOrgId(context),
 							tediId: input.tediId,
@@ -242,7 +241,7 @@ export async function readChildRunEvidenceRows(
 						console.warn(
 							"[kernelRuntime] child artifact evidence read failed",
 							{
-								error: errorMessage(error),
+								exception: safeExceptionTopology(error),
 								organizationId: input.organizationId ?? requireOrgId(context),
 								runIds: observedRunIds,
 								tediId: input.tediId,
@@ -539,7 +538,7 @@ export async function readChildRunResultAndLiveness(
 		};
 	} catch (error) {
 		console.warn("[kernelRuntime] readChildRunResultAndLiveness failed", {
-			error: errorMessage(error),
+			exception: safeExceptionTopology(error),
 			tediId: input.tediId,
 			runId: input.runId,
 		});
@@ -585,7 +584,7 @@ export async function readChildRunFinalAssistantResult(
 		return childRunFinalAssistantResultFromEvents(eventRows);
 	} catch (error) {
 		console.warn("[kernelRuntime] readChildRunFinalAssistantResult failed", {
-			error: errorMessage(error),
+			exception: safeExceptionTopology(error),
 			tediId: input.tediId,
 			runId: input.runId,
 		});
