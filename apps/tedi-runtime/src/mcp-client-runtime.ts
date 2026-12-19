@@ -1,7 +1,7 @@
 import type { FetchFunction } from "@tedix/api-client/client";
 import { callRpc, serviceBindingFetch } from "@tedix/api-client/internal";
 import type { HttpPlatformClient } from "./brain/platform-client";
-import { buildMcpDiscoveryCacheAnalyticsDataPoint } from "@tedix/api-contract/schemas/mcp-analytics";
+import { buildMcpDiscoveryCacheAnalyticsDataPoint } from "@tedix/api-contract/schemas/mcp-discovery-cache-analytics";
 import type { TediRuntimeEvent } from "@tedix/api-contract/schemas/cognitive-runtime";
 import type { McpDiscoveryCacheEvent } from "@tedix/mcp-client-core/client-manager";
 import {

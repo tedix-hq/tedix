@@ -1,7 +1,7 @@
 import {
 	MCP_ANALYTICS_BLOB,
 	MCP_CODEMODE_ANALYTICS_DOUBLE,
-} from "@tedix/api-contract/schemas/mcp-analytics";
+} from "@tedix/api-contract/schemas/mcp-analytics-fields";
 import { escapeSql, queryAE, toAEDatetime } from "./analytics-engine-query";
 
 // =============================================================================

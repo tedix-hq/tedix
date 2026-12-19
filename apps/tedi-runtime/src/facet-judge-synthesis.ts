@@ -8,7 +8,7 @@ import {
 	buildFacetTurnAnalyticsDataPoint,
 	type FacetTurnAnalyticsDataPointEvent,
 	hashAnalyticsLabel,
-} from "@tedix/api-contract/schemas/mcp-analytics";
+} from "@tedix/api-contract/schemas/facet-turn-analytics";
 import { type TediSessionModelIdentity } from "@tedix/tedi-session/session-harness";
 import { inferenceSource } from "./inference-guardrails";
 import { JudgeSessionFacet } from "./judge-session-facet";

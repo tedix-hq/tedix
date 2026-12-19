@@ -22,7 +22,7 @@ import {
 	type ParentServiceAdmissionHost,
 	type ParentServiceOperation,
 } from "./pi-parent-service-admission";
-import { type FacetTurnAnalyticsDataPointEvent } from "@tedix/api-contract/schemas/mcp-analytics";
+import { type FacetTurnAnalyticsDataPointEvent } from "@tedix/api-contract/schemas/facet-turn-analytics";
 import { type HarnessLoopPolicy } from "@tedix/context-core/harness-version";
 import { type AudioAttachment, type TurnImagePart } from "@tedix/voice/stt";
 import type { ComputerContinuationReadDeps } from "./computer-workflow-observation";

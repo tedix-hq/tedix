@@ -1,4 +1,4 @@
-import { hashAnalyticsLabel } from "@tedix/api-contract/schemas/mcp-analytics";
+import { hashAnalyticsLabel } from "@tedix/api-contract/schemas/facet-turn-analytics";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import { executeRuntimeAdapterTurn } from "@tedix/context-core/runtime-adapter";
 import type { TediSessionModelIdentity } from "@tedix/tedi-session/session-harness";

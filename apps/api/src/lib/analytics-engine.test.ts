@@ -1,4 +1,4 @@
-import { MCP_ANALYTICS_BLOB } from "@tedix/api-contract/schemas/mcp-analytics";
+import { MCP_ANALYTICS_BLOB } from "@tedix/api-contract/schemas/mcp-analytics-fields";
 import { afterEach, describe, expect, test } from "vite-plus/test";
 import { getAppMetricsFromAE } from "./analytics-engine";
 import { getExecutionDrilldownFromAE } from "./analytics-engine-executions";

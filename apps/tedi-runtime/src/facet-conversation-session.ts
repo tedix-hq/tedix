@@ -1,7 +1,7 @@
 import {
 	buildDanglingTurnAnalyticsDataPoint,
 	hashAnalyticsLabel,
-} from "@tedix/api-contract/schemas/mcp-analytics";
+} from "@tedix/api-contract/schemas/facet-turn-analytics";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import type { CallerTrustTier } from "@tedix/mcp-shared/auth/caller-trust";
 import type { TediSessionModelIdentity } from "@tedix/tedi-session/session-harness";

@@ -5,7 +5,7 @@
  * AE is the sole source of truth for MCP tool call metrics.
  *
  * Inbound MCP data point schema (written by apps/mcp trackMcpEvent).
- * Slot constants live in @tedix/api-contract/schemas/mcp-analytics; use
+ * Slot constants live in @tedix/api-contract/schemas/mcp-analytics-fields; use
  * MCP_ANALYTICS_BLOB below instead of hardcoding MCP blob positions.
  *
  *   blobs:   [eventType, appId, appSlug, orgId, toolName, errorCode, sessionId, userId, tediId, authType, executionId, traceId, registrationMethod]
@@ -25,7 +25,7 @@
 import {
 	MCP_ANALYTICS_BLOB,
 	MCP_ANALYTICS_DOUBLE,
-} from "@tedix/api-contract/schemas/mcp-analytics";
+} from "@tedix/api-contract/schemas/mcp-analytics-fields";
 import { getCorrelatedToolWheres } from "./analytics-engine-app-scope";
 import { buildDirectAppWhere, MCP_EVENT } from "./analytics-engine-app-sql";
 import {

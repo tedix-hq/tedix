@@ -1,7 +1,7 @@
 import {
 	buildMcpAggregateCacheDataPoint,
 	type McpAggregateCacheDataPointEvent,
-} from "@tedix/api-contract/schemas/mcp-analytics";
+} from "@tedix/api-contract/schemas/mcp-aggregate-cache-analytics";
 import { createTelemetryWriter } from "@tedix/worker-kit/telemetry";
 
 // Emit a cache-effectiveness datapoint to Analytics Engine (isolated by blob1

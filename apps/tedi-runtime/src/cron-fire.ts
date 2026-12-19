@@ -1,6 +1,6 @@
 import { releaseOnExit } from "./rpc-lifetime";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
-import { buildCronGovernanceAnalyticsDataPoint } from "@tedix/api-contract/schemas/mcp-analytics";
+import { buildCronGovernanceAnalyticsDataPoint } from "@tedix/api-contract/schemas/cron-governance-analytics";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import { DEFAULT_SESSION_KEY } from "@tedix/tedi-session/session-harness";
 import { ConversationFacet } from "./conversation-facet";

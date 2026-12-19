@@ -2,7 +2,7 @@ import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { serializeException } from "@tedix/worker-kit/logger";
 import { encodeAiGatewayAttribution } from "@tedix/api-contract/schemas/ai-gateway-attribution";
-import { hashAnalyticsLabel } from "@tedix/api-contract/schemas/mcp-analytics";
+import { hashAnalyticsLabel } from "@tedix/api-contract/schemas/facet-turn-analytics";
 import {
 	type BrowserHostnamePolicy,
 	BrowserHostnamePolicySchema,

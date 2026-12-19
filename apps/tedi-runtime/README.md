@@ -267,7 +267,7 @@ Facet turn observability writes to the `RUNTIME_ANALYTICS` binding
 (the Analytics Engine dataset declared in the installation manifest), because the co-located
 `[conversation-facet]`/`[judge-facet]`/`[dangling-turn]` console lines are
 request-context logs that Workers Logs samples away under load. Builders and slot orders live in
-`@tedix/api-contract/schemas/mcp-analytics` (`FACET_TURN_ANALYTICS_*`,
+`@tedix/api-contract/schemas/facet-turn-analytics` (`FACET_TURN_ANALYTICS_*`,
 `DANGLING_TURN_ANALYTICS_*`).
 
 - `facet_turn` (blob1): blob2=surface (`mcp|sse|email|judge`), blob3=tediId,

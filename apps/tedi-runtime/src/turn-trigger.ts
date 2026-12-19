@@ -1,4 +1,4 @@
-import { hashAnalyticsLabel } from "@tedix/api-contract/schemas/mcp-analytics";
+import { hashAnalyticsLabel } from "@tedix/api-contract/schemas/facet-turn-analytics";
 import { isStateChangeSession } from "./cognitive-addenda";
 import type { TrustedInstructionOrigin } from "./inference-guardrails";
 

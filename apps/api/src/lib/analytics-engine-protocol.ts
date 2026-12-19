@@ -1,7 +1,7 @@
 import {
 	MCP_ANALYTICS_BLOB,
 	MCP_ANALYTICS_DOUBLE,
-} from "@tedix/api-contract/schemas/mcp-analytics";
+} from "@tedix/api-contract/schemas/mcp-analytics-fields";
 import {
 	escapeSql,
 	normalizeAEDatetime,
