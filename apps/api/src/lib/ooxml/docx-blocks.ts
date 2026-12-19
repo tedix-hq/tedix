@@ -1,0 +1,151 @@
+import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
+import { imageRunXml } from "./docx-images";
+import { checkboxXml, inlineRuns, runXml } from "./docx-inline";
+import type { DocumentAssets } from "./docx-package-types";
+import { BULLET_NUM_ID, headingStyle, ORDERED_NUM_ID } from "./docx-styles";
+
+interface ParagraphOptions {
+	style?: string;
+	numId?: number;
+	level?: number;
+	alignment?: string;
+	/** Block indent level outside lists; 40 CSS px (600 twips) per level. */
+	indent?: number;
+}
+
+export function paragraphXml(
+	runs: string,
+	options: ParagraphOptions = {},
+): string {
+	const properties = [
+		options.style ? `<w:pStyle w:val="${options.style}"/>` : "",
+		options.numId
+			? `<w:numPr><w:ilvl w:val="${options.level ?? 0}"/><w:numId w:val="${options.numId}"/></w:numPr>`
+			: "",
+		options.indent
+			? `<w:ind w:left="${Math.min(8, Math.trunc(options.indent)) * 600}"/>`
+			: "",
+		options.alignment
+			? `<w:jc w:val="${options.alignment === "justify" ? "both" : options.alignment}"/>`
+			: "",
+	].join("");
+	return `<w:p>${properties ? `<w:pPr>${properties}</w:pPr>` : ""}${runs}</w:p>`;
+}
+
+/** Flatten a Tiptap block node into Word body XML. */
+export function richTextParagraphs(
+	node: OsRichTextNode,
+	assets: DocumentAssets,
+	inherited: ParagraphOptions = {},
+): string[] {
+	const alignment = node.attrs?.textAlign;
+	if (
+		typeof alignment === "string" &&
+		["left", "center", "right", "justify"].includes(alignment)
+	)
+		inherited = { ...inherited, alignment };
+	const indent = Number(node.attrs?.indent);
+	if (indent > 0) inherited = { ...inherited, indent };
+	switch (node.type) {
+		case "table": {
+			const rows = (node.content ?? [])
+				.map(
+					(row) =>
+						`<w:tr>${(row.content ?? []).some((cell) => cell.type === "tableHeader") ? "<w:trPr><w:tblHeader/></w:trPr>" : ""}${(
+							row.content ?? []
+						)
+							.map((cell) => {
+								const width = Array.isArray(cell.attrs?.colwidth)
+									? Number(cell.attrs.colwidth[0])
+									: 0;
+								const span = Math.max(
+									1,
+									Math.min(64, Number(cell.attrs?.colspan) || 1),
+								);
+								const body = (cell.content ?? []).flatMap((child) =>
+									richTextParagraphs(child, assets),
+								);
+								return `<w:tc><w:tcPr>${width >= 40 && width <= 2000 ? `<w:tcW w:w="${Math.round(width * 15)}" w:type="dxa"/>` : ""}${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ""}${cell.type === "tableHeader" ? '<w:shd w:fill="EEEEEE"/>' : ""}</w:tcPr>${body.join("") || "<w:p/>"}</w:tc>`;
+							})
+							.join("")}</w:tr>`,
+				)
+				.join("");
+			return [
+				`<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${["top", "left", "bottom", "right", "insideH", "insideV"].map((edge) => `<w:${edge} w:val="single" w:sz="4" w:color="888888"/>`).join("")}</w:tblBorders></w:tblPr>${rows}</w:tbl>`,
+			];
+		}
+		case "taskList":
+			return (node.content ?? []).flatMap((item) =>
+				(item.content ?? []).flatMap((child, index) =>
+					child.type === "paragraph" && index === 0
+						? [
+								paragraphXml(
+									checkboxXml(
+										++assets.checkboxCount,
+										item.attrs?.checked === true,
+									) + inlineRuns(child.content, assets),
+									inherited,
+								),
+							]
+						: richTextParagraphs(child, assets, inherited),
+				),
+			);
+		case "heading": {
+			const level = Number(node.attrs?.level ?? 1);
+			return [
+				paragraphXml(inlineRuns(node.content, assets), {
+					...inherited,
+					style:
+						level === 1 && node.attrs?.variant === "title"
+							? "Title"
+							: headingStyle(Number.isFinite(level) ? level : 1),
+				}),
+			];
+		}
+		case "paragraph":
+			return [paragraphXml(inlineRuns(node.content, assets), inherited)];
+		case "blockquote":
+			return (node.content ?? []).flatMap((child) =>
+				richTextParagraphs(child, assets, { ...inherited, style: "Quote" }),
+			);
+		case "codeBlock":
+			return (node.content ?? [])
+				.flatMap((child) => (child.text ?? "").split("\n"))
+				.map((line) =>
+					paragraphXml(runXml(line, { code: true }), {
+						style: "CodeBlock",
+						...(inherited.indent ? { indent: inherited.indent } : {}),
+					}),
+				);
+		case "bulletList":
+		case "orderedList": {
+			const numId =
+				node.type === "orderedList" ? ORDERED_NUM_ID : BULLET_NUM_ID;
+			const level = (inherited.level ?? -1) + 1;
+			return (node.content ?? []).flatMap((item) =>
+				(item.content ?? []).flatMap((child) =>
+					richTextParagraphs(child, assets, {
+						style: "ListParagraph",
+						numId,
+						level: Math.min(level, 8),
+					}),
+				),
+			);
+		}
+		case "image":
+			return [paragraphXml(imageRunXml(node, assets), inherited)];
+		case "horizontalRule":
+			return [paragraphXml("", { style: "HorizontalRule" })];
+		default: {
+			if (typeof node.text === "string") {
+				return [paragraphXml(runXml(node.text), inherited)];
+			}
+			if (node.content) {
+				return node.content.flatMap((child) =>
+					richTextParagraphs(child, assets, inherited),
+				);
+			}
+			return [];
+		}
+	}
+}

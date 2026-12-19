@@ -293,6 +293,68 @@ describe("xlsx export", () => {
 });
 
 describe("document rich formatting and images", () => {
+	it("connects rich text and embedded images to their Word package parts", async () => {
+		const href = "https://example.com/books?a=1&b=2";
+		const gif = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+		const file = await buildOsOutputOfficeExport(
+			"docx",
+			{
+				kind: "document",
+				blocks: [],
+				richText: {
+					type: "doc",
+					content: [
+						{
+							type: "paragraph",
+							content: [
+								{
+									type: "text",
+									text: "Books",
+									marks: [{ type: "bold" }, { type: "link", attrs: { href } }],
+								},
+							],
+						},
+						{
+							type: "image",
+							attrs: { src: `data:image/gif;base64,${gif}` },
+						},
+					],
+				},
+			},
+			"Library",
+		);
+
+		expectDeclaredPartsExist(file);
+		expectRelationshipsResolve(file);
+		const [, paragraph, image] = readPart(file, "word/document.xml")[
+			"w:document"
+		]["w:body"]["w:p"];
+		const link = paragraph["w:hyperlink"];
+		const [run] = link["w:r"];
+		expect(run["w:rPr"]).toHaveProperty("w:b");
+		expect(textOf(run["w:t"][0])).toBe("Books");
+
+		const { Relationship: relationships } = readPart(
+			file,
+			"word/_rels/document.xml.rels",
+		).Relationships;
+		expect(relationships).toContainEqual(
+			expect.objectContaining({
+				"@Id": link["@r:id"],
+				"@Target": href,
+				"@TargetMode": "External",
+			}),
+		);
+		const drawing = image["w:r"][0]["w:drawing"]["wp:inline"];
+		const picture = drawing["a:graphic"]["a:graphicData"]["pic:pic"];
+		const imageId = picture["pic:blipFill"]["a:blip"]["@r:embed"];
+		const imageRelationship = relationships.find(
+			(relationship: XmlNode) => relationship["@Id"] === imageId,
+		);
+		const media = unzipSync(file)[`word/${imageRelationship?.["@Target"]}`];
+		expect(media).toEqual(Uint8Array.from(atob(gif), (c) => c.charCodeAt(0)));
+	});
+
 	it("reports unsupported images instead of exporting a successful-looking incomplete document", async () => {
 		await expect(
 			buildOsOutputOfficeExport(

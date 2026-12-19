@@ -1,0 +1,76 @@
+import { type DocumentContent, WORD_NS } from "./docx-package-types";
+import { xmlEscape } from "./zip";
+
+/** Bullet list `numId`, then the ordered one. Both defined in numbering.xml. */
+export const BULLET_NUM_ID = 1;
+export const ORDERED_NUM_ID = 2;
+
+export function headingStyle(level: number): string {
+	return `Heading${Math.min(Math.max(Math.trunc(level), 1), 4)}`;
+}
+
+export function stylesXml(content: DocumentContent): string {
+	const typeface = content.appearance?.typeface ?? "sans";
+	const [font, size, spacing] = {
+		sans: ["Calibri", 24, 396],
+		serif: ["Georgia", 27, 432],
+		mono: ["Consolas", 22, 374],
+	}[typeface];
+	return (
+		`<w:styles xmlns:w="${WORD_NS}">` +
+		`<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${font}" w:hAnsi="${font}" w:cs="${font}"/><w:sz w:val="${size}"/></w:rPr></w:rPrDefault>` +
+		`<w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="${spacing}" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>` +
+		'<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>' +
+		[1, 2, 3, 4]
+			.map(
+				(level) =>
+					`<w:style w:type="paragraph" w:styleId="Heading${level}"><w:name w:val="heading ${level}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/>` +
+					`<w:pPr><w:outlineLvl w:val="${level - 1}"/><w:spacing w:before="${
+						360 - level * 40
+					}" w:after="120"/></w:pPr>` +
+					`<w:rPr><w:b/><w:sz w:val="${36 - level * 4}"/></w:rPr></w:style>`,
+			)
+			.join("") +
+		'<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/>' +
+		'<w:pPr><w:outlineLvl w:val="0"/><w:spacing w:after="120"/></w:pPr><w:rPr><w:b/><w:sz w:val="45"/></w:rPr></w:style>' +
+		'<w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:qFormat/>' +
+		'<w:pPr><w:ind w:left="720"/></w:pPr><w:rPr><w:i/></w:rPr></w:style>' +
+		'<w:style w:type="paragraph" w:styleId="CodeBlock"><w:name w:val="Code Block"/><w:basedOn w:val="Normal"/><w:qFormat/>' +
+		'<w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/><w:ind w:left="360"/></w:pPr>' +
+		'<w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/><w:sz w:val="20"/></w:rPr></w:style>' +
+		'<w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:qFormat/>' +
+		'<w:pPr><w:spacing w:after="60"/><w:ind w:left="720"/><w:contextualSpacing/></w:pPr></w:style>' +
+		'<w:style w:type="paragraph" w:styleId="HorizontalRule"><w:name w:val="Horizontal Rule"/><w:basedOn w:val="Normal"/>' +
+		'<w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr></w:pPr></w:style>' +
+		"</w:styles>"
+	);
+}
+
+const ORDERED_FORMATS = ["decimal", "lowerLetter", "lowerRoman"] as const;
+// Plain Unicode marks, deliberately not the Symbol-font `F0B7` trick: the
+// glyph then survives in readers that never resolve the Symbol typeface.
+const BULLET_MARKS = ["•", "◦", "▪"] as const;
+
+function abstractNum(id: number, ordered: boolean): string {
+	const levels = Array.from({ length: 9 }, (_unused, level) => {
+		const format = ordered ? ORDERED_FORMATS[level % 3]! : "bullet";
+		const text = ordered
+			? `%${level + 1}.`
+			: BULLET_MARKS[level % BULLET_MARKS.length]!;
+		return (
+			`<w:lvl w:ilvl="${level}"><w:start w:val="1"/><w:numFmt w:val="${format}"/>` +
+			`<w:lvlText w:val="${xmlEscape(text)}"/><w:lvlJc w:val="left"/>` +
+			`<w:pPr><w:ind w:left="${720 * (level + 1)}" w:hanging="360"/></w:pPr>` +
+			"</w:lvl>"
+		);
+	}).join("");
+	return `<w:abstractNum w:abstractNumId="${id}"><w:multiLevelType w:val="hybridMultilevel"/>${levels}</w:abstractNum>`;
+}
+
+export const NUMBERING_XML =
+	`<w:numbering xmlns:w="${WORD_NS}">` +
+	abstractNum(0, false) +
+	abstractNum(1, true) +
+	`<w:num w:numId="${BULLET_NUM_ID}"><w:abstractNumId w:val="0"/></w:num>` +
+	`<w:num w:numId="${ORDERED_NUM_ID}"><w:abstractNumId w:val="1"/></w:num>` +
+	"</w:numbering>";

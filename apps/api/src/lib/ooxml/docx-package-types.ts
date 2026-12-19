@@ -1,0 +1,16 @@
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
+import type { relationships, ZipEntry } from "./zip";
+
+export type DocumentContent = Extract<OsOutputContent, { kind: "document" }>;
+
+/** State collected while rendering the body for the document and its ZIP parts. */
+export interface DocumentAssets {
+	checkboxCount: number;
+	links: Parameters<typeof relationships>[0];
+	images: ZipEntry[];
+}
+
+export const WORD_NS =
+	"http://schemas.openxmlformats.org/wordprocessingml/2006/main" as const;
+export const REL_NS =
+	"http://schemas.openxmlformats.org/officeDocument/2006/relationships" as const;

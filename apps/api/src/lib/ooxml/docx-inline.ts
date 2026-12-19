@@ -1,0 +1,139 @@
+import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
+import { type DocumentAssets, REL_NS } from "./docx-package-types";
+import { xmlEscape } from "./zip";
+
+interface RunFormat {
+	bold?: boolean;
+	italic?: boolean;
+	underline?: boolean;
+	strike?: boolean;
+	code?: boolean;
+	fontSize?: number;
+	fontFamily?: string;
+	color?: string;
+	highlight?: string;
+}
+
+export function runXml(text: string, format: RunFormat = {}): string {
+	if (text.length === 0) return "";
+	const fontFamily = format.code ? "Consolas" : format.fontFamily;
+	const properties = [
+		fontFamily
+			? `<w:rFonts w:ascii="${xmlEscape(fontFamily)}" w:hAnsi="${xmlEscape(fontFamily)}"/>`
+			: "",
+		format.bold ? "<w:b/>" : "",
+		format.italic ? "<w:i/>" : "",
+		format.strike ? "<w:strike/>" : "",
+		format.color ? `<w:color w:val="${format.color}"/>` : "",
+		format.fontSize &&
+		Number.isFinite(format.fontSize) &&
+		format.fontSize > 0 &&
+		format.fontSize <= 512
+			? `<w:sz w:val="${Math.round(format.fontSize * 1.5)}"/>`
+			: "",
+		format.underline ? '<w:u w:val="single"/>' : "",
+		format.highlight
+			? `<w:shd w:val="clear" w:fill="${format.highlight}"/>`
+			: "",
+	].join("");
+	// A hard break inside a run is how Word keeps a multi-line value in one
+	// paragraph; splitting on it keeps line structure without inventing
+	// paragraphs the author never made.
+	const body = text
+		.split("\n")
+		.map((line) => `<w:t xml:space="preserve">${xmlEscape(line)}</w:t>`)
+		.join("<w:br/>");
+	return `<w:r>${properties ? `<w:rPr>${properties}</w:rPr>` : ""}${body}</w:r>`;
+}
+
+function hexColor(value: unknown): string | undefined {
+	if (
+		typeof value !== "string" ||
+		!/^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/i.test(value)
+	)
+		return undefined;
+	const hex = value.slice(1);
+	return hex.length === 3 ? [...hex].map((c) => c + c).join("") : hex;
+}
+
+function wordFont(stack: string): string {
+	const family = stack
+		.split(",")[0]!
+		.trim()
+		.replace(/^["']|["']$/g, "");
+	return (
+		(
+			{
+				"ui-monospace": "Consolas",
+				monospace: "Consolas",
+				"sans-serif": "Calibri",
+				serif: "Georgia",
+			} as Record<string, string>
+		)[family] ?? family
+	);
+}
+
+/** Collect the inline runs of a Tiptap node's children. */
+export function inlineRuns(
+	nodes: OsRichTextNode[] | undefined,
+	assets: DocumentAssets,
+): string {
+	if (!nodes) return "";
+	return nodes
+		.map((node) => {
+			if (node.type === "hardBreak") return "<w:r><w:br/></w:r>";
+			if (typeof node.text === "string") {
+				const marks = new Set((node.marks ?? []).map((mark) => mark.type));
+				const style = node.marks?.find(
+					(mark) => mark.type === "textStyle",
+				)?.attrs;
+				const size =
+					typeof style?.fontSize === "string" &&
+					/^\d+(?:\.\d+)?px$/.test(style.fontSize)
+						? Number.parseFloat(style.fontSize)
+						: undefined;
+				const run = runXml(node.text, {
+					fontSize: size,
+					fontFamily:
+						typeof style?.fontFamily === "string"
+							? wordFont(style.fontFamily)
+							: undefined,
+					color: hexColor(style?.color),
+					highlight: hexColor(
+						node.marks?.find((mark) => mark.type === "highlight")?.attrs?.color,
+					),
+					bold: marks.has("bold") || marks.has("strong"),
+					italic: marks.has("italic") || marks.has("em"),
+					underline: marks.has("underline"),
+					strike: marks.has("strike") || marks.has("strikethrough"),
+					code: marks.has("code"),
+				});
+				const href = node.marks?.find((mark) => mark.type === "link")?.attrs
+					?.href;
+				if (typeof href === "string" && /^(https?:\/\/|mailto:)/i.test(href)) {
+					const id = `link${assets.links.length + 1}`;
+					assets.links.push({
+						id,
+						type: `${REL_NS}/hyperlink`,
+						target: href,
+						mode: "External",
+					});
+					return `<w:hyperlink r:id="${id}">${run}</w:hyperlink>`;
+				}
+				return run;
+			}
+			// An unexpected inline wrapper still contributes its text.
+			return inlineRuns(node.content, assets);
+		})
+		.join("");
+}
+
+// Word stores interactive checkboxes as inline content controls with distinct IDs.
+export function checkboxXml(id: number, checked: boolean): string {
+	return (
+		`<w:sdt><w:sdtPr><w:id w:val="${id}"/><w14:checkbox><w14:checked w14:val="${checked ? 1 : 0}"/>` +
+		'<w14:checkedState w14:val="2611" w14:font="Segoe UI Symbol"/><w14:uncheckedState w14:val="2610" w14:font="Segoe UI Symbol"/>' +
+		`</w14:checkbox></w:sdtPr><w:sdtContent>${runXml(checked ? "☑" : "☐", { fontFamily: "Segoe UI Symbol" })}</w:sdtContent></w:sdt>` +
+		runXml(" ")
+	);
+}
