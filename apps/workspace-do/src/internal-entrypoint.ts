@@ -6,10 +6,7 @@ import type {
 } from "./workspace-output-admin";
 import type { AgentBrowserChatOperation } from "@tedix/api-contract/schemas/agent-browser-chat";
 import type { ChatImportConfirmInput } from "@tedix/api-contract/schemas/chat-import";
-import {
-	copyGadgetExecutionBody,
-	readGadgetExecutionBody,
-} from "./gadget-execution-archive";
+import { archiveDetachedGadgetExecutionOutput } from "./gadget-execution-archive";
 import type {
 	OsWorkspaceChangeRecordsQuery,
 	OsWorkspaceChangeRecordsExport,
@@ -26,7 +23,6 @@ import type {
 	OutputOperation,
 	OutputQuery,
 	OutputQueryResult,
-	WorkspaceOutputRuntime,
 } from "@tedix/db/queries/durable-sqlite/output-rpc";
 import type {
 	PersonalHomeOwner,
@@ -35,29 +31,35 @@ import type {
 } from "@tedix/db/queries/durable-sqlite/personal-home-rpc";
 import type { MemoryOwnerScope } from "@tedix/api-contract/schemas/memory-graph";
 import type { MemoryOwnerAccess } from "@tedix/db/tenant-store/memory-owner";
-import {
-	queryOwnedMemory,
-	type MemoryOperation,
-	type MemoryQuery,
-	type MemoryQueryResult,
+import type {
+	MemoryOperation,
+	MemoryQuery,
+	MemoryQueryResult,
 } from "@tedix/db/queries/memory-graph/tenant-rpc";
-import {
-	queryOwnedTediMemory,
-	type OrganizationMemoryOwner,
-	type TediMemoryQuery,
+import type {
+	OrganizationMemoryOwner,
+	TediMemoryQuery,
 } from "@tedix/db/queries/tedi-memory-store";
-import {
-	workspaceRecoveryScope,
-	type WorkspaceRecoveryPhase,
-} from "./workspace-recovery-scope";
+import type { WorkspaceRecoveryPhase } from "./workspace-recovery-scope";
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { AgentRunReport } from "./run-report";
-import type { TurnRequest, WorkspaceEnv, WorkspaceScope } from "./env";
-import { readDurableObjectJurisdiction } from "@tedix/worker-kit/durable-objects";
+import type { TurnRequest, WorkspaceScope } from "./env";
 import type { PersonChatsOwner } from "./person-chats";
 import type { WorkspaceRpc } from "./workspace-rpc";
 import { OrganizationServiceRpc } from "./organization-service-rpc";
 import { fetchInternalWorkspace } from "./workspace-http";
+import {
+	moveTediMemory,
+	ownedMemory,
+	ownedTediMemory,
+} from "./workspace-memory-rpc";
+import { outputQuery } from "./workspace-output-rpc";
+import {
+	readKernelConversationProjection,
+	syncCalendarOwnerStore,
+	syncFeedOwnerStore,
+} from "./workspace-projection-rpc";
+import { rehearseStorageRecovery } from "./workspace-recovery-rpc";
 import { personChatsStub, workspaceStub } from "./workspace-service-stubs";
 import {
 	moveOrganizationSkillCollaboration,
@@ -89,66 +91,30 @@ export class InternalEntrypoint
 	}
 
 	syncFeedOwnerStore(scope: WorkspaceScope) {
-		if (
-			this.env.WORKSPACE_FEED_PILOT !==
-			JSON.stringify([scope.organizationId, scope.workspaceId])
-		)
-			return "disabled" as const;
-		return workspaceStub(this.env, scope).syncFeedOwnerStore(scope);
+		return syncFeedOwnerStore(this.env, scope);
 	}
 	syncCalendarOwnerStore(scope: WorkspaceScope) {
-		if (
-			this.env.WORKSPACE_CALENDAR_PILOT !==
-			JSON.stringify([scope.organizationId, scope.workspaceId])
-		)
-			return "disabled" as const;
-		return workspaceStub(this.env, scope).syncCalendarOwnerStore(scope);
+		return syncCalendarOwnerStore(this.env, scope);
 	}
 	readKernelConversationProjection(
 		scope: WorkspaceScope,
-		input: {
-			conversationId: string;
-			userId: string;
-			includePins: boolean;
-			includePolicy?: boolean;
-		},
+		input: Parameters<WorkspaceRpc["readKernelConversationProjection"]>[1],
 	) {
-		if (
-			this.env.WORKSPACE_CONVERSATION_PILOT !==
-			JSON.stringify([scope.organizationId, scope.workspaceId])
-		)
-			return "disabled" as const;
-		return workspaceStub(this.env, scope).readKernelConversationProjection(
-			scope,
-			input,
-		);
+		return readKernelConversationProjection(this.env, scope, input);
 	}
-	async rehearseStorageRecovery(
+	rehearseStorageRecovery(
 		organizationId: string,
 		agentId: string,
 		drillId: string,
 		phase: WorkspaceRecoveryPhase,
 	) {
-		const scope = await workspaceRecoveryScope(
+		return rehearseStorageRecovery(
+			this.env,
 			organizationId,
 			agentId,
 			drillId,
-		);
-		const stub = workspaceStub(this.env, scope);
-		const result = await stub.rehearseStorageRecovery(
-			scope,
 			phase,
-			agentId,
-			drillId,
 		);
-		if (result.state === "restarting") {
-			try {
-				await stub.rehearseStorageRecovery(scope, "restart", agentId, drillId);
-			} catch {
-				// ctx.abort() disconnects the RPC; the verify phase is the proof.
-			}
-		}
-		return result;
 	}
 	readGadgetExecutionOutput(
 		scope: WorkspaceScope,
@@ -172,22 +138,19 @@ export class InternalEntrypoint
 			output,
 		);
 	}
-	async archiveDetachedGadgetExecutionOutput(
+	archiveDetachedGadgetExecutionOutput(
 		scope: WorkspaceScope,
 		executionId: string,
 		output: string | null,
 		sha256: string,
 	) {
-		const bucket = this.env.R2_BUCKET;
-		if (output === null) {
-			await readGadgetExecutionBody(bucket, scope, executionId, sha256);
-		} else if (
-			(await copyGadgetExecutionBody(bucket, scope, executionId, output))
-				.sha256 !== sha256
-		) {
-			throw new Error("Workspace execution output digest changed");
-		}
-		return sha256;
+		return archiveDetachedGadgetExecutionOutput(
+			this.env.R2_BUCKET,
+			scope,
+			executionId,
+			output,
+			sha256,
+		);
 	}
 	prepareDocumentTransfer(scope: WorkspaceScope, transfer: DocumentTransfer) {
 		return workspaceStub(this.env, scope).prepareDocumentTransfer(
@@ -231,9 +194,10 @@ export class InternalEntrypoint
 		scope: WorkspaceScope,
 		outputId: string,
 	): Promise<void> {
-		return (
-			workspaceStub(this.env, scope) as WorkspaceRpc & WorkspaceOutputRuntime
-		).refreshOutputProjection(scope, outputId);
+		return workspaceStub(this.env, scope).refreshOutputProjection(
+			scope,
+			outputId,
+		);
 	}
 	workspaceSkillCollaboration<K extends SkillCollaborationOperation>(
 		scope: WorkspaceScope,
@@ -287,18 +251,7 @@ export class InternalEntrypoint
 		scope: WorkspaceScope,
 		query: OutputQuery<K>,
 	): Promise<OutputQueryResult<K>> {
-		// A local run has no jurisdiction; everywhere else a new store must be in the EU.
-		if (
-			query.op === "initialize" &&
-			this.env.ENVIRONMENT !== "development" &&
-			readDurableObjectJurisdiction(this.env) !== "eu"
-		)
-			throw new Error(
-				"Empty workspace initialization requires EU jurisdiction",
-			);
-		return (
-			workspaceStub(this.env, scope) as WorkspaceRpc & WorkspaceOutputRuntime
-		).outputQuery(scope, query);
+		return outputQuery(this.env, scope, query);
 	}
 	/** Storage port; the gateway retains operation and per-fact authorization. */
 	ownedMemory<K extends MemoryOperation>(
@@ -306,16 +259,7 @@ export class InternalEntrypoint
 		access: MemoryOwnerAccess,
 		query: MemoryQuery<K>,
 	): Promise<MemoryQueryResult<K>> {
-		return queryOwnedMemory(
-			{
-				plane: "do-local-sqlite",
-				namespace: this.env.WORKSPACE,
-				env: this.env,
-			},
-			owner,
-			access,
-			query,
-		);
+		return ownedMemory(this.env, owner, access, query);
 	}
 
 	/** Tedi memory port; the gateway authorizes the tedi before calling. */
@@ -325,13 +269,7 @@ export class InternalEntrypoint
 		tediId: string,
 		query: TediMemoryQuery,
 	): Promise<unknown> {
-		return queryOwnedTediMemory(
-			{ namespace: this.env.WORKSPACE, env: this.env },
-			owner,
-			access,
-			tediId,
-			query,
-		);
+		return ownedTediMemory(this.env, owner, access, tediId, query);
 	}
 
 	/**
@@ -339,21 +277,11 @@ export class InternalEntrypoint
 	 * shared rows into its owner store and switches when parity passes,
 	 * `abort` stops an unfinished import, `restore` copies back and switches.
 	 */
-	async moveTediMemory(
+	moveTediMemory(
 		organizationId: string,
 		action: "import" | "abort" | "restore",
 		operatorId: string,
 	) {
-		if (!operatorId.trim())
-			throw new Error("A tedi memory move names its operator");
-		if (
-			action === "import" &&
-			this.env.TEDI_MEMORY_OWNER_PILOT !== organizationId
-		)
-			throw new Error(
-				"This organization is not selected for the tedi memory owner store",
-			);
-		const { moveTediMemory } = await import("./tedi-memory-move");
 		return moveTediMemory(this.env, organizationId, action, operatorId);
 	}
 

@@ -53,6 +53,24 @@ export async function copyGadgetExecutionBody(
 	return { sha256, bytes: body.byteLength };
 }
 
+export async function archiveDetachedGadgetExecutionOutput(
+	bucket: R2Bucket,
+	scope: WorkspaceScope,
+	executionId: string,
+	output: string | null,
+	sha256: string,
+) {
+	if (output === null) {
+		await readGadgetExecutionBody(bucket, scope, executionId, sha256);
+	} else if (
+		(await copyGadgetExecutionBody(bucket, scope, executionId, output))
+			.sha256 !== sha256
+	) {
+		throw new Error("Workspace execution output digest changed");
+	}
+	return sha256;
+}
+
 export const gadgetExecutionReceiptPrefix = "gadget-execution-receipt:";
 
 export async function checkGadgetExecutionReceiptPilot(input: {
