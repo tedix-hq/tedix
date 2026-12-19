@@ -5,11 +5,8 @@ import { resolve } from "node:path";
 import { workspaceInstallationManifest } from "./workspace-example";
 import type { InstallationManifest } from "./schema";
 import { readWorkerSourceConfig } from "./worker-source-config";
-import {
-	createWranglerOverlay,
-	renderWranglerSecretNames,
-	type WranglerOverlayMode,
-} from "./wrangler-overlay";
+import { createWranglerOverlay } from "./wrangler-overlay";
+import { renderWranglerSecretNames } from "./wrangler-overlay-config";
 
 function option(args: string[], name: string): string | undefined {
 	const index = args.indexOf(name);
@@ -88,7 +85,7 @@ async function run(): Promise<void> {
 	const sourcePath = workerSourcePath(manifest, workerId);
 	const result = createWranglerOverlay({
 		manifest,
-		mode: modeValue as WranglerOverlayMode,
+		mode: modeValue,
 		sourceConfig: await readWorkerSourceConfig(resolve(sourcePath)),
 		workerId,
 	});
