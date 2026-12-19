@@ -263,6 +263,8 @@ export function AddResourceDialog({
 										<SelectValue placeholder="Choose a resource type" />
 									</SelectTrigger>
 									<SelectContent>
+										<SelectItem value="file">Drive file</SelectItem>
+										<SelectItem value="folder">Drive folder</SelectItem>
 										<SelectItem value="document">Document</SelectItem>
 										<SelectItem value="spreadsheet">Spreadsheet</SelectItem>
 										<SelectItem value="repository">Code repository</SelectItem>
