@@ -1,7 +1,7 @@
 /** Scheduled run reconciliation sweep. */
 import { kernelErrorMessage } from "./kernel-execution";
 import type { BaseContext } from "../rpc/context";
-import type { KernelTurnWorkInput } from "../rpc/routers/kernel/turn-work-context";
+import type { KernelTurnWorkInput } from "../rpc/routers/kernel/turn-work-contracts";
 import { resolveApprovalTtlHours } from "@tedix/api-contract/utils/kernel-write-approval";
 import {
 	type LedgerApprovalRow,

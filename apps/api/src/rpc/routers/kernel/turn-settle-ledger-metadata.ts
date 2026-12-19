@@ -4,7 +4,7 @@ import type {
 } from "./turn-settle-evidence";
 import type { TurnSettlementUsage } from "./turn-settle-usage";
 import type { TurnSettlementOptions } from "./turn-terminal-metadata";
-import type { KernelTurnWorkInput } from "./turn-work-context";
+import type { KernelTurnWorkInput } from "./turn-work-contracts";
 import { kernelWriteSummary } from "./write-card";
 
 export function buildTurnLedgerMetadata(

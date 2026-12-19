@@ -19,7 +19,7 @@ import { type HomeInventorySnapshot } from "./inventory-snapshot";
 
 import type { BaseContext } from "../rpc/context";
 import type { KernelTurnWorkResult } from "../rpc/routers/kernel/turn-work";
-import type { KernelTurnWorkInput } from "../rpc/routers/kernel/turn-work-context";
+import type { KernelTurnWorkInput } from "../rpc/routers/kernel/turn-work-contracts";
 import { ensureKernelWakeSchedule } from "./kernel-wake-schedule";
 
 import { recoverPendingInboxWake } from "./inbox-wake-recovery";

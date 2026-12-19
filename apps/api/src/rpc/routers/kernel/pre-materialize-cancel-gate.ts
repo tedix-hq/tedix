@@ -1,8 +1,6 @@
-import {
-	KERNEL_RUNTIME_BACKEND,
-	emitProgress,
-	type KernelTurnWorkDeps,
-} from "./turn-work-context";
+import { KERNEL_RUNTIME_BACKEND } from "../../../kernel/kernel-runtime-backend";
+import type { KernelTurnWorkDeps } from "./turn-work-contracts";
+import { emitProgress } from "./turn-work-progress";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import type { HomePlan } from "@tedix/api-contract/schemas/kernel-runtime";

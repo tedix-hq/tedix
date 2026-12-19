@@ -2,7 +2,7 @@ import { nonNullRecord } from "./runtime-shared";
 import type {
 	KernelTurnWorkDeps,
 	KernelTurnWorkInput,
-} from "./turn-work-context";
+} from "./turn-work-contracts";
 
 type ReconciledWake = Awaited<
 	ReturnType<NonNullable<KernelTurnWorkDeps["reconcileInboxWakeRuns"]>>

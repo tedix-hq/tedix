@@ -7,7 +7,7 @@ import { recordDelegationFyi } from "@tedix/db/queries/work-items/delegation-aut
 import type {
 	KernelTurnWorkDeps,
 	KernelTurnWorkInput,
-} from "../kernel/turn-work-context";
+} from "../kernel/turn-work-contracts";
 import {
 	homeToolWriteApprovalRequestId,
 	resolveKernelFallbackTediId,

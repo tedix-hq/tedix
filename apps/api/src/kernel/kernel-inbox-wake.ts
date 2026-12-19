@@ -1,6 +1,6 @@
 import { isDurableObjectMemoryLimitReset } from "agents";
 import type { BaseContext } from "../rpc/context";
-import type { KernelTurnWorkInput } from "../rpc/routers/kernel/turn-work-context";
+import type { KernelTurnWorkInput } from "../rpc/routers/kernel/turn-work-contracts";
 import { resolveInboxWakeDelayMs } from "./inbox-wake-recovery";
 import { loadKernelTurnDelegation } from "./kernel-lazy";
 import type { KernelWakeCursor } from "@tedix/db/queries/kernel-do-storage";

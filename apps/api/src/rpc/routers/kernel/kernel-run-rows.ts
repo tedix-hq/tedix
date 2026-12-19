@@ -15,10 +15,8 @@ import type { RuntimeSubmission } from "@tedix/db/queries/runtime-submissions/re
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { recordKernelSubmissionStarted } from "../../../kernel/runtime-submission-bridge";
 import type { BaseContext } from "../../orpc";
-import {
-	KERNEL_RUNTIME_BACKEND,
-	type KernelRuntimeEventInsertInput,
-} from "./kernel-event-rows";
+import type { KernelRuntimeEventInsertInput } from "./kernel-event-rows";
+import { KERNEL_RUNTIME_BACKEND } from "../../../kernel/kernel-runtime-backend";
 import { homeRunProgress, nowIso } from "./runtime-shared";
 
 export interface KernelRuntimeRunInsertInput {

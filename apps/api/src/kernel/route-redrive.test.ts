@@ -7,7 +7,7 @@ import { organizations } from "@tedix/db/schema/organizations";
 import { tedis } from "@tedix/db/schema/tedis";
 import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
-import type { KernelTurnWorkInput } from "../rpc/routers/kernel/turn-work-context";
+import type { KernelTurnWorkInput } from "../rpc/routers/kernel/turn-work-contracts";
 
 vi.mock("@cloudflare/ai-chat", () => ({ AIChatAgent: class {} }));
 vi.mock("agents", () => ({ isDurableObjectMemoryLimitReset: () => false }));

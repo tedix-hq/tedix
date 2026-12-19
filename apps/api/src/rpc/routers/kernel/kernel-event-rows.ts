@@ -33,8 +33,7 @@ import {
 	resolveKernelConversationOrigin,
 } from "./conversation-origin";
 import { nonNullRecord, nowIso } from "./runtime-shared";
-
-export const KERNEL_RUNTIME_BACKEND = "custom";
+import { KERNEL_RUNTIME_BACKEND } from "../../../kernel/kernel-runtime-backend";
 
 export function normalizeRuntime(row: KernelRuntimeEventRow) {
 	return {

@@ -1,6 +1,7 @@
 /** Status-guarded ledger actions and delegation-parent backstops. */
 import { kernelErrorMessage } from "./kernel-execution";
 import type { BaseContext } from "../rpc/context";
+import { KERNEL_RUNTIME_BACKEND } from "./kernel-runtime-backend";
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import {
 	loadRuntimeSubmissionBridge,
@@ -12,9 +13,6 @@ import {
 	type LedgerAction,
 } from "./progress-ledger";
 import type { RunReconcileHost } from "./kernel-run-reconcile";
-
-/** Matches `KERNEL_RUNTIME_BACKEND` in kernel-runtime.ts. */
-const KERNEL_RUNTIME_BACKEND = "custom";
 
 /**
  * Delegation-parent reconcile backstop (run-level analog of reconcileStaleSubmissions). planRunReconciliation

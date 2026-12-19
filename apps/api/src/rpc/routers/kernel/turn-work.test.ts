@@ -57,11 +57,11 @@ vi.mock("./organization-gateway-app", () => ({
 
 import { HomeAnswerIncompleteError } from "./route-streams";
 import { runKernelTurnWork } from "./turn-work";
-import {
-	type HomeTurnRuntimeEventInput,
-	type KernelTurnWorkDeps,
-	type KernelTurnWorkInput,
-} from "./turn-work-context";
+import type {
+	HomeTurnRuntimeEventInput,
+	KernelTurnWorkDeps,
+	KernelTurnWorkInput,
+} from "./turn-work-contracts";
 
 /**
  * Chainable db proxy: every await resolves `[{}]`, except SELECT chains, which

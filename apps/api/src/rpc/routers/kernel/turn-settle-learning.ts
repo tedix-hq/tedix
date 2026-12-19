@@ -3,7 +3,7 @@ import type { TurnSettlementOptions } from "./turn-terminal-metadata";
 import type {
 	KernelTurnWorkDeps,
 	KernelTurnWorkInput,
-} from "./turn-work-context";
+} from "./turn-work-contracts";
 
 export function startTurnSettlementLearning(
 	deps: KernelTurnWorkDeps,

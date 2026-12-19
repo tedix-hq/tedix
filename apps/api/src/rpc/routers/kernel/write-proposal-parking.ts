@@ -1,9 +1,9 @@
 import { findApprovalRule } from "../approval-rule-matcher";
-import {
-	emitProgress,
-	type KernelTurnWorkDeps,
-	type KernelTurnWorkInput,
-} from "./turn-work-context";
+import type {
+	KernelTurnWorkDeps,
+	KernelTurnWorkInput,
+} from "./turn-work-contracts";
+import { emitProgress } from "./turn-work-progress";
 import { kernelWriteSummary } from "./write-card";
 import type { DirectKernelWriteInput } from "./write-direct";
 import { type KernelExecutionAttempt } from "./gateway-attribution";

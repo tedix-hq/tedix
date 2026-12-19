@@ -21,7 +21,6 @@
  *    module, so a value import back would create a cycle.
  */
 
-import { StewardCloseoutTargetsSchema } from "@tedix/api-contract/schemas/steward-closeout";
 import {
 	billingPolicyDenialDetail,
 	runtimeInferenceDenialMessage,
@@ -30,12 +29,12 @@ import { runWorkflowConfirmIntercept } from "./turn-work-intercepts";
 import type { KernelRouteAttempt } from "./route-planner-types";
 import { isHomeAnswerIncompleteError } from "./route-streams";
 import { runInboxWakeIntercept } from "./turn-work-inbox";
-import {
-	emitProgress,
-	emitProgressEvent,
-	type KernelTurnWorkDeps,
-	type KernelTurnWorkInput,
-} from "./turn-work-context";
+import { buildKernelTurnContext } from "./turn-work-context";
+import type {
+	KernelTurnWorkDeps,
+	KernelTurnWorkInput,
+} from "./turn-work-contracts";
+import { emitProgress, emitProgressEvent } from "./turn-work-progress";
 import { type KernelExecutionAttempt } from "./gateway-attribution";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import {
@@ -49,7 +48,6 @@ import {
 	billingPolicyDenialCode,
 } from "./billing-reservation";
 import { renderHeldDelegationLine } from "./delegation-approver";
-import type { KernelEnv } from "./llm";
 import type { KernelWriteProposalDeclined } from "./write-proposal";
 import { renderWriteDeclined } from "./write-proposal-declines";
 import { correctWriteRoute } from "./write-tool-intent";
@@ -58,17 +56,6 @@ import { runTurnDelegationPhase } from "./turn-delegation-phase";
 import { prepareTurnTerminalEvidence } from "./turn-terminal-evidence";
 import { settleKernelTurn } from "./turn-terminal-metadata";
 import { planAndParkKernelWriteProposal } from "./write-proposal-parking";
-
-/** Explicit or run-stamped parent tedi of a nested delegation. */
-function readParentTediId(...sources: Array<unknown>): string | null {
-	for (const source of sources) {
-		if (source && typeof source === "object") {
-			const value = (source as { parentTediId?: unknown }).parentTediId;
-			if (typeof value === "string" && value.trim()) return value.trim();
-		}
-	}
-	return null;
-}
 
 /**
  * The model started answering and stopped before it finished. Never leave the
@@ -128,10 +115,8 @@ export async function runKernelTurnWork(
 		organizationId,
 		conversationId,
 		runId,
-		userMessageId,
 		assistantMessageId,
 		content,
-		modelRef,
 		createdAt,
 		runRowMetadata,
 		runtimeMetadata,
@@ -219,102 +204,25 @@ export async function runKernelTurnWork(
 	// The answer began but did not finish (output or step limit).
 	let answerIncomplete = false;
 	let kernelResult = await deps
-		.kernel({
-			...(runtimeMetadata.stewardCloseoutTargets !== undefined
-				? {
-						stewardCloseoutTargets: StewardCloseoutTargetsSchema.parse(
-							runtimeMetadata.stewardCloseoutTargets,
-						),
-					}
-				: {}),
-			holdDecisionWork: deps.holdAfterSettle,
-			onExecutionAttempts: (attempts) => executionAttempts.push(...attempts),
-			onRouteAttempts: (attempts) => routeAttempts.push(...attempts),
-			attachments: input.attachments,
-			...(deps.previousHistoryCheckpoint
-				? {
-						previousHistoryCheckpoint: deps.previousHistoryCheckpoint,
-					}
-				: {}),
-			...(deps.onHistoryCheckpoint
-				? { onHistoryCheckpoint: deps.onHistoryCheckpoint }
-				: {}),
-			...(deps.previousInventorySnapshot
-				? {
-						previousInventorySnapshot: deps.previousInventorySnapshot,
-					}
-				: {}),
-			...(deps.onInventorySnapshot
-				? { onInventorySnapshot: deps.onInventorySnapshot }
-				: {}),
-			...(typeof input.runRowMetadata.promptTokenBudget === "number"
-				? {
-						promptTokenBudget: input.runRowMetadata.promptTokenBudget,
-					}
-				: {}),
-			...(typeof input.runRowMetadata.rankingBudgetMs === "number"
-				? {
-						rankingBudgetMs: input.runRowMetadata.rankingBudgetMs,
-					}
-				: {}),
-			...(deps.contextCache ? { contextCache: deps.contextCache } : {}),
-			db: deps.db,
-			env: deps.env as unknown as KernelEnv,
-			organizationId,
-			// Advisory mid-turn progress is re-wrapped through emitProgress so
-			// planner emissions inherit the same fail-soft guarantee as milestones.
-			// Stage marks piggyback on the same seam: the first planner emission
-			// (in practice the post-context-assembly "thinking" milestone) splits
-			// context assembly from the LLM call, and the first answerDelta is the
-			// turn's first streamed token. mark() is first-occurrence-only.
-			onProgress: (progress) => {
-				stageTimings.mark("plannerFirstProgress");
-				if (progress.answerDelta) stageTimings.mark("firstAnswerDelta");
-				emitProgressEvent(
-					deps,
-					observeOnly && progress.answerDelta
-						? { ...progress, answerDelta: undefined }
-						: progress,
-				);
-			},
-			// Acting user used for org context and authority assembly.
-			descopeUserId: input.descopeUserId,
-			externalAgentPrincipalId: input.externalAgentPrincipalId,
-			canReadWorkItems: input.canReadWorkItems,
-			content,
-			modelRef,
-			modelRefIsDefault: input.modelRefIsDefault,
-			runId,
-			planRequest,
-			workItemId:
-				typeof runtimeMetadata.workItemId === "string"
-					? runtimeMetadata.workItemId
-					: undefined,
-			inferenceSource:
-				typeof runtimeMetadata.source === "string"
-					? `kernel:${runtimeMetadata.source}`
-					: "kernel:route",
-			// Kernel conversational memory: the conversation id scopes the
-			// bounded history read; the user message id excludes this turn's
-			// already-persisted `message.received` row (persist-first ordering
-			// above) so it is not duplicated alongside `content`.
-			conversationId,
-			currentUserMessageId: userMessageId,
-			// Per-turn operator abort (docs/engineering/cognition/kernel-execution-model.md
-			// "Operator cancel"): absent on the inline turn-work path. When
-			// present (KernelDO), combined by planKernelRoute with its own
-			// internal timeout/idle signals so a cancel actually stops the
-			// in-flight LLM call.
-			abortSignal: deps.plannerAbortSignal,
-			readSteering: deps.readSteering,
-			// Read side: surface this run's chain depth (stamped on the run
-			// metadata by kernelDelegateRunner as parent+1) so the kernel's own
-			// delegate decision enforces MAX_DELEGATION_DEPTH end-to-end. Read from
-			// runRowMetadata first, then runtimeMetadata; absent ⇒ 0 (top-level).
-			delegationDepth: currentDelegationDepth,
-			parentTediId: readParentTediId(runRowMetadata, runtimeMetadata),
-			requesterTediId: deps.requesterTediId ?? null,
-		})
+		.kernel(
+			buildKernelTurnContext(deps, input, {
+				delegationDepth: currentDelegationDepth,
+				planRequest,
+				onExecutionAttempts: (attempts) => executionAttempts.push(...attempts),
+				onRouteAttempts: (attempts) => routeAttempts.push(...attempts),
+				// The first planner emission marks the end of context assembly.
+				onProgress: (progress) => {
+					stageTimings.mark("plannerFirstProgress");
+					if (progress.answerDelta) stageTimings.mark("firstAnswerDelta");
+					emitProgressEvent(
+						deps,
+						observeOnly && progress.answerDelta
+							? { ...progress, answerDelta: undefined }
+							: progress,
+					);
+				},
+			}),
+		)
 		.catch((e) => {
 			answerIncomplete = isHomeAnswerIncompleteError(e);
 			billingDenialCode = billingPolicyDenialCode(e);

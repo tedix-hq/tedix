@@ -1,10 +1,10 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { UuidParamSchema } from "@tedix/api-contract/schemas/common";
-import {
-	emitProgress,
-	type KernelTurnWorkDeps,
-	type KernelTurnWorkInput,
-} from "./turn-work-context";
+import type {
+	KernelTurnWorkDeps,
+	KernelTurnWorkInput,
+} from "./turn-work-contracts";
+import { emitProgress } from "./turn-work-progress";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import {
 	resolveApprovalTtlHours,

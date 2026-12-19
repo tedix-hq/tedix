@@ -7,7 +7,7 @@ import { aggregateTurnUsage } from "./turn-usage";
 import type {
 	KernelTurnWorkDeps,
 	KernelTurnWorkInput,
-} from "./turn-work-context";
+} from "./turn-work-contracts";
 
 export function readTurnSettlementInputs(
 	deps: KernelTurnWorkDeps,

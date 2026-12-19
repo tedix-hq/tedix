@@ -867,7 +867,7 @@ describe("kernel runtime router: core", () => {
 		const { buildKernelTurnWorkDeps } =
 			await import("./kernel-runtime/turn-delegation");
 		const saved =
-			scheduled[0] as import("./kernel/turn-work-context").KernelTurnWorkInput;
+			scheduled[0] as import("./kernel/turn-work-contracts").KernelTurnWorkInput;
 		const exhausted = await runKernelTurnWork(
 			buildKernelTurnWorkDeps(context),
 			{

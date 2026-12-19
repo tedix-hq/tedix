@@ -21,7 +21,7 @@ import {
 	loadTediHelpers,
 } from "./kernel-lazy";
 import type { RunReconcileHost } from "./kernel-run-reconcile";
-import type { KernelTurnWorkInput } from "../rpc/routers/kernel/turn-work-context";
+import type { KernelTurnWorkInput } from "../rpc/routers/kernel/turn-work-contracts";
 import { isCapacityDeferredDelegation } from "./delegation-deferral";
 
 /**

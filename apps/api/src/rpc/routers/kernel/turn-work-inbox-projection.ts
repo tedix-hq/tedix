@@ -5,7 +5,7 @@ import { DELEGATION_SYNTHESIS_SYSTEM_PROMPT } from "./runtime-shared";
 import type {
 	KernelTurnWorkDeps,
 	KernelTurnWorkInput,
-} from "./turn-work-context";
+} from "./turn-work-contracts";
 
 const SYNTHESIS_FALLBACK_BRANCH_CHARS = 800;
 

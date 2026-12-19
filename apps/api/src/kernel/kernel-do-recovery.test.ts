@@ -7,7 +7,7 @@ import {
 	vi,
 } from "vite-plus/test";
 import type { KernelWakeCursor } from "@tedix/db/queries/kernel-do-storage";
-import type { KernelTurnWorkInput } from "../rpc/routers/kernel/turn-work-context";
+import type { KernelTurnWorkInput } from "../rpc/routers/kernel/turn-work-contracts";
 import { HomeRunSteering } from "./run-steering";
 
 const { body, startKernelTurn, wakeStorage, readPersonalHomePage } = vi.hoisted(

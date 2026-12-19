@@ -1,4 +1,4 @@
-import { KERNEL_RUNTIME_BACKEND } from "../kernel/kernel-event-rows";
+import { KERNEL_RUNTIME_BACKEND } from "../../../kernel/kernel-runtime-backend";
 import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import { recordWorkstationAttachKernelTraceBundle } from "../kernel/workstation-attach";
 import { homeRunProgress } from "../kernel/runtime-shared";

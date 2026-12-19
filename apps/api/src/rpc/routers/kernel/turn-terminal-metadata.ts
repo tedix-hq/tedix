@@ -28,11 +28,11 @@ import {
 	summarizeTurnSettlementUsage,
 } from "./turn-settle-usage";
 import type { prepareTurnTerminalEvidence } from "./turn-terminal-evidence";
-import {
-	KERNEL_RUNTIME_BACKEND,
-	type KernelTurnWorkDeps,
-	type KernelTurnWorkInput,
-} from "./turn-work-context";
+import { KERNEL_RUNTIME_BACKEND } from "../../../kernel/kernel-runtime-backend";
+import type {
+	KernelTurnWorkDeps,
+	KernelTurnWorkInput,
+} from "./turn-work-contracts";
 import { recordOrNull } from "./turn-work-intercepts";
 import type { DirectKernelWriteInput } from "./write-direct";
 import type {

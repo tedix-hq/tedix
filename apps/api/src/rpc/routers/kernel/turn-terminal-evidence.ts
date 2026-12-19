@@ -4,7 +4,7 @@ import type { KernelResult } from "./kernel-types";
 import type {
 	KernelTurnWorkDeps,
 	KernelTurnWorkInput,
-} from "./turn-work-context";
+} from "./turn-work-contracts";
 
 export function durationMs(startedAt: string, endedAt: string): number | null {
 	const started = Date.parse(startedAt);

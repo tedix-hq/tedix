@@ -1,9 +1,9 @@
-import {
-	emitProgress,
-	type KernelTurnWorkDeps,
-	type KernelTurnWorkInput,
-	KERNEL_RUNTIME_BACKEND,
-} from "./turn-work-context";
+import { KERNEL_RUNTIME_BACKEND } from "../../../kernel/kernel-runtime-backend";
+import type {
+	KernelTurnWorkDeps,
+	KernelTurnWorkInput,
+} from "./turn-work-contracts";
+import { emitProgress } from "./turn-work-progress";
 import {
 	matchInboxWake,
 	matchInboxWakeDelivery,

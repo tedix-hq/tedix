@@ -36,7 +36,7 @@ import {
 } from "../kernel/delegation-request-context";
 import { requiredProofKindForExecution } from "../kernel/delegation-work-item";
 import { delegationWorkItemTitle } from "../kernel/delegation-work-item-title";
-import type { HomeDelegationAgentReviewRequest } from "../kernel/turn-work-context";
+import type { HomeDelegationAgentReviewRequest } from "../kernel/turn-work-contracts";
 
 /** Requester of every Home delegation review: the platform, never the approver. */
 const HOME_REVIEW_REQUESTER = { type: "system", id: "tedix" } as const;

@@ -1,12 +1,12 @@
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { callerCanReadWorkItems } from "../../orpc-authorization";
-import { KERNEL_RUNTIME_BACKEND } from "../kernel/kernel-event-rows";
+import { KERNEL_RUNTIME_BACKEND } from "../../../kernel/kernel-runtime-backend";
 import { recordDetachedKernelFailure } from "../kernel/detached-turn-failure";
 import {
 	type KernelTurnWorkResult,
 	runKernelTurnWork,
 } from "../kernel/turn-work";
-import type { KernelTurnWorkInput } from "../kernel/turn-work-context";
+import type { KernelTurnWorkInput } from "../kernel/turn-work-contracts";
 import { errorMessage, homeRunProgress } from "../kernel/runtime-shared";
 import { remainingKernelTurnBudgetMs } from "./operator-commands";
 import { ensureKernelHarnessStampOnResult } from "./kernel-harness-stamp";

@@ -12,12 +12,12 @@ import type { TurnSettlementEvidence } from "./turn-settle-evidence";
 import type { buildTurnLedgerMetadata } from "./turn-settle-ledger-metadata";
 import type { TurnSettlementUsage } from "./turn-settle-usage";
 import type { TurnSettlementOptions } from "./turn-terminal-metadata";
-import {
-	emitProgress,
-	type HomeTurnRuntimeEventInput,
-	type KernelTurnWorkDeps,
-	type KernelTurnWorkInput,
-} from "./turn-work-context";
+import type {
+	HomeTurnRuntimeEventInput,
+	KernelTurnWorkDeps,
+	KernelTurnWorkInput,
+} from "./turn-work-contracts";
+import { emitProgress } from "./turn-work-progress";
 import type { executeDirectKernelWrite } from "./write-direct";
 import { standingRulesAllowed } from "./write-proposal-parking";
 

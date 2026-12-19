@@ -1,6 +1,6 @@
 /** Kernel DO recovery methods: route redrive and reconciliation scheduling. */
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
-import type { KernelTurnWorkInput } from "../rpc/routers/kernel/turn-work-context";
+import type { KernelTurnWorkInput } from "../rpc/routers/kernel/turn-work-contracts";
 import type { KernelDO } from "./kernel-do";
 import { withStore } from "./kernel-execution";
 import {
