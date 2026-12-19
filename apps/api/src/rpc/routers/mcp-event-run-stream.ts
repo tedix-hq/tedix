@@ -1,6 +1,9 @@
-import { ORPCError } from "@orpc/server";
 import { MACHINE_COMMAND_START } from "@tedix/api-contract/schemas/mcp-events";
-import { MACHINE_REQUEST_BUSY } from "@tedix/api-contract/schemas/workspace-machine";
+import {
+	MACHINE_COMMAND_NOT_FOUND,
+	MACHINE_COMMAND_RECOVERY_INELIGIBLE,
+	MACHINE_REQUEST_BUSY,
+} from "@tedix/api-contract/schemas/workspace-machine";
 import {
 	getLatestFailedSkillRunPosition,
 	listFailedSkillRunEvents,
@@ -39,14 +42,19 @@ export const pollMachineCommandEndedProcedure =
 				op: "pollCommandEnded",
 			});
 			if (result.status !== "commandEvent") {
-				if (
-					result.status === "refused" &&
-					result.message === MACHINE_REQUEST_BUSY
-				)
-					throw new ORPCError("SERVICE_UNAVAILABLE");
+				const message =
+					result.status === "refused"
+						? result.message
+						: MACHINE_COMMAND_NOT_FOUND;
 				throw createError(
-					ErrorCodes.FORBIDDEN,
-					"Machine command not found for this conversation",
+					message === MACHINE_COMMAND_NOT_FOUND
+						? ErrorCodes.NOT_FOUND
+						: message === MACHINE_COMMAND_RECOVERY_INELIGIBLE
+							? ErrorCodes.CONFLICT
+							: message === MACHINE_REQUEST_BUSY
+								? ErrorCodes.SERVICE_UNAVAILABLE
+								: ErrorCodes.FORBIDDEN,
+					message,
 				);
 			}
 			const event = result.terminal?.event;

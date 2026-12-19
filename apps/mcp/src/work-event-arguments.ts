@@ -281,7 +281,7 @@ export function assertEventCursor(name: PollableEventName, cursor: string) {
 		);
 }
 
-/** Map a failed feed read to a forbidden or retryable event error. */
+/** Map a failed feed read to a forbidden, invalid or retryable event error. */
 export function feedError(
 	error: unknown,
 	unavailableMessage: string,
@@ -291,5 +291,12 @@ export function feedError(
 		isRecord(error) && typeof error.code === "string" ? error.code : "";
 	if (code === "FORBIDDEN" || code === "UNAUTHORIZED")
 		return InteractionEventError.forbidden("Forbidden");
+	// An unknown id or a settled state does not change on retry; keep the API's words.
+	if (
+		(code === "NOT_FOUND" || code === "CONFLICT") &&
+		isRecord(error) &&
+		typeof error.message === "string"
+	)
+		return InteractionEventError.invalidParams(error.message);
 	return new InteractionEventError(-32603, unavailableMessage);
 }

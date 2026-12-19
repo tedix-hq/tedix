@@ -1,5 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import {
+	MACHINE_COMMAND_NOT_FOUND,
+	MACHINE_COMMAND_RECOVERY_INELIGIBLE,
 	MACHINE_REQUEST_BUSY,
 	WorkspaceMachineInputSchema,
 	type WorkspaceMachineResult,
@@ -222,7 +224,7 @@ export async function useWorkspaceMachine(
 						(await commandOrigin(request)) ||
 					(shared && !yours(row.machineName))
 				)
-					return refused("Machine command not found for this conversation.");
+					return refused(MACHINE_COMMAND_NOT_FOUND);
 				const recovery =
 					request.allowRecovery && !shared ? commandRecoveryWindow(row) : null;
 				if (recovery) {
@@ -244,9 +246,7 @@ export async function useWorkspaceMachine(
 								),
 						)
 					)
-						return refused(
-							"This machine command is no longer eligible for recovery.",
-						);
+						return refused(MACHINE_COMMAND_RECOVERY_INELIGIBLE);
 					const reconnected =
 						Date.parse(device.lastSeenAt ?? "") > recovery.firstExpiry ||
 						(await machineConnectionStub(env, machine)?.deviceReconnectedAfter(
@@ -265,10 +265,7 @@ export async function useWorkspaceMachine(
 						if (recovered) await pushMachineToolCalls(env, machine);
 						// Stop, another poll, or the machine may have changed the original row.
 						row = await readQueuedMachineCall(deps, lookup);
-						if (!row)
-							return refused(
-								"Machine command not found for this conversation.",
-							);
+						if (!row) return refused(MACHINE_COMMAND_NOT_FOUND);
 					}
 				}
 				const { status, finishedAt } = row;

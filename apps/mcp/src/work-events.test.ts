@@ -210,6 +210,25 @@ it("polls a machine event only with the exact chat and call filters", async () =
 		callId: ITEM,
 		after: { at: "", id: "" },
 	});
+	const missing = fakeApi(ORG_A);
+	missing.mcpEvents.pollMachineCommandEnded.mockRejectedValueOnce(
+		Object.assign(
+			new Error("Machine command not found for this conversation."),
+			{ code: "NOT_FOUND" },
+		),
+	);
+	authorize.mockResolvedValueOnce({
+		client: missing,
+		organizationId: ORG_A,
+		owner: "human",
+		expiresAt: Date.now() + 60_000,
+	});
+	await expect(
+		poll({ name: "machine.command.ended", arguments: args }),
+	).rejects.toMatchObject({
+		code: -32602,
+		message: "Machine command not found for this conversation.",
+	});
 });
 
 describe("events/poll over the Work ledger", () => {

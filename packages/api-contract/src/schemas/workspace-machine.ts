@@ -20,6 +20,10 @@ import { MACHINE_TOOL_INPUT_SCHEMAS } from "./machine-tool-inputs";
 
 export const MACHINE_REQUEST_BUSY =
 	"The machine request could not be completed. Try again.";
+export const MACHINE_COMMAND_NOT_FOUND =
+	"Machine command not found for this conversation.";
+export const MACHINE_COMMAND_RECOVERY_INELIGIBLE =
+	"This machine command is no longer eligible for recovery.";
 
 const WorkspaceMachineRequestBase = {
 	organizationId: z.string().min(1),
