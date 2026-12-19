@@ -15,9 +15,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import {
 	persistWorkstationRecoveryCheckpoint as persist,
 	restoreWorkstationRecoveryCheckpoint as restore,
-	type WithLockedCheckpoint,
-	type LockedCheckpointNative,
 } from "./recovery-checkpoint";
+import type {
+	WithLockedCheckpoint,
+	LockedCheckpointNative,
+} from "./recovery-checkpoint-lock";
 
 // The real deadline helper also imports the Worker-only Sandbox SDK. These
 // tests execute Git locally and do not invoke the native process wait boundary.

@@ -2,42 +2,25 @@ import {
 	WorkstationDispatchUnknownError,
 	withWorkstationObservationDeadline,
 } from "./computer-body";
+import {
+	execCheckpointCommand,
+	quote,
+	type WithLockedCheckpoint,
+} from "./recovery-checkpoint-lock";
+import {
+	byteLength,
+	CHECKPOINT_COMMIT,
+	MAX_CHECKPOINT_BYTES,
+	parseCheckpointManifest,
+	RECOVERY_CHECKPOINT_VERSION,
+	validateCheckpointIdentity,
+	type BundleDescriptor,
+	type RecoveryCheckpointManifest,
+	type RecoveryCheckpointProvenance,
+} from "./recovery-checkpoint-manifest";
 
-const RECOVERY_CHECKPOINT_VERSION = 1;
-const COMMAND_TIMEOUT_MS = 10_000;
 // Preserve the command budget plus the former 15-second transport grace.
 const OBSERVATION_TIMEOUT_MS = 60_000;
-const MAX_BYTES = 8 * 1024 * 1024;
-const COMMIT = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
-const HASH = /^[a-f0-9]{64}$/;
-
-export type CheckpointExecResult = {
-	exitCode: number;
-	stdout: string;
-	stderr: string;
-};
-
-export type LockedCheckpointNative = {
-	exec(
-		command: string,
-		options?: { timeout?: number },
-	): Promise<CheckpointExecResult>;
-	writeFile(path: string, content: string): Promise<void>;
-};
-
-/** exec owns the native checkout lock for its complete finite transaction and
- * revalidates authority after acquisition. writeFile only stages unique scratch
- * inputs outside the checkout; it never grants authority to modify repository files. */
-export type WithLockedCheckpoint = <T>(
-	operation: (native: LockedCheckpointNative) => Promise<T>,
-) => Promise<T>;
-
-export type RecoveryCheckpointProvenance = {
-	taskId: string;
-	workstationId: string;
-	leaseId: string;
-	containerPlacementId: string;
-};
 
 type CheckpointStorage = {
 	get(
@@ -51,27 +34,6 @@ type CheckpointStorage = {
 			onlyIf?: { etagMatches?: string; etagDoesNotMatch?: string };
 		},
 	): Promise<{ etag: string } | null>;
-};
-
-type BundleDescriptor = {
-	key: string;
-	bytes: number;
-	sha256: string;
-	prerequisite: string;
-};
-type RecoveryCheckpointManifest = {
-	version: typeof RECOVERY_CHECKPOINT_VERSION;
-	baseCommit: string;
-	bytes: number;
-	createdAt: string;
-	patchKey: string;
-	patchEncoding?: "base64";
-	reason: string;
-	workdir: string;
-	provenance?: RecoveryCheckpointProvenance;
-	preparedStartSha?: string;
-	bundle?: BundleDescriptor;
-	clean?: true;
 };
 
 export type WorkstationRecoveryCheckpointResult = {
@@ -104,9 +66,6 @@ type CheckpointInput = {
 	withLockedCheckpoint: WithLockedCheckpoint;
 };
 
-function quote(value: string): string {
-	return `'${value.replace(/'/g, `'"'"'`)}'`;
-}
 function fail(error: unknown): WorkstationRecoveryCheckpointResult {
 	return {
 		status: "failed",
@@ -115,9 +74,6 @@ function fail(error: unknown): WorkstationRecoveryCheckpointResult {
 			: {}),
 		error: error instanceof Error ? error.message : String(error),
 	};
-}
-function byteLength(value: string): number {
-	return new TextEncoder().encode(value).byteLength;
 }
 function base64Length(bytes: number): number {
 	return 4 * Math.ceil(bytes / 3);
@@ -131,92 +87,6 @@ async function sha256(value: string): Promise<string> {
 		byte.toString(16).padStart(2, "0"),
 	).join("");
 }
-function validProvenance(value: RecoveryCheckpointProvenance): boolean {
-	return (
-		!!value &&
-		[
-			value.taskId,
-			value.workstationId,
-			value.leaseId,
-			value.containerPlacementId,
-		].every(
-			(part) =>
-				typeof part === "string" && part.length > 0 && part.length <= 256,
-		)
-	);
-}
-function validateInput(input: CheckpointInput): void {
-	if (
-		!COMMIT.test(input.preparedStartSha) ||
-		!validProvenance(input.provenance) ||
-		!input.workdir.startsWith("/")
-	) {
-		throw new Error("invalid checkpoint repository identity");
-	}
-}
-function parseManifest(text: string): RecoveryCheckpointManifest {
-	if (byteLength(text) > 16_384)
-		throw new Error("recovery manifest is oversized");
-	const value = JSON.parse(text) as RecoveryCheckpointManifest;
-	if (
-		!value ||
-		value.version !== RECOVERY_CHECKPOINT_VERSION ||
-		!COMMIT.test(value.baseCommit) ||
-		!Number.isSafeInteger(value.bytes) ||
-		value.bytes < 0 ||
-		value.bytes > MAX_BYTES ||
-		typeof value.createdAt !== "string" ||
-		typeof value.reason !== "string" ||
-		typeof value.workdir !== "string" ||
-		(value.patchEncoding !== undefined && value.patchEncoding !== "base64") ||
-		typeof value.patchKey !== "string" ||
-		!/[a-f0-9]{64}\.patch$/.test(value.patchKey) ||
-		(value.provenance !== undefined && !validProvenance(value.provenance)) ||
-		(value.preparedStartSha !== undefined &&
-			!COMMIT.test(value.preparedStartSha)) ||
-		(value.clean !== undefined && value.clean !== true)
-	)
-		throw new Error("invalid recovery checkpoint manifest");
-	if (
-		value.bundle !== undefined &&
-		(!value.bundle ||
-			!value.provenance ||
-			!value.preparedStartSha ||
-			value.bundle.prerequisite !== value.preparedStartSha ||
-			!HASH.test(value.bundle.sha256) ||
-			typeof value.bundle.key !== "string" ||
-			!value.bundle.key.endsWith(`/${value.bundle.sha256}.bundle`) ||
-			!COMMIT.test(value.bundle.prerequisite) ||
-			!Number.isSafeInteger(value.bundle.bytes) ||
-			value.bundle.bytes <= 0 ||
-			value.bundle.bytes + value.bytes > MAX_BYTES)
-	) {
-		throw new Error("invalid recovery bundle descriptor");
-	}
-	if (
-		value.clean &&
-		(value.bytes !== 0 ||
-			value.bundle ||
-			!value.provenance ||
-			value.baseCommit !== value.preparedStartSha)
-	)
-		throw new Error("invalid clean checkpoint");
-	return value;
-}
-async function exec(
-	native: LockedCheckpointNative,
-	command: string,
-): Promise<string> {
-	const result = await native.exec(`bash -c ${quote(command)}`, {
-		timeout: COMMAND_TIMEOUT_MS,
-	});
-	if (result.exitCode !== 0)
-		throw new Error(
-			result.stderr || `checkpoint command exited ${result.exitCode}`,
-		);
-	return result.stdout;
-}
-
 // One native invocation observes HEAD, objects and the dirty patch under the caller's
 // writer lock. Bound files before emitting their encoded contents over transport.
 function captureCommand(preparedStartSha: string): string {
@@ -230,7 +100,7 @@ function captureCommand(preparedStartSha: string): string {
 		`if [ "$head" != ${quote(preparedStartSha)} ]; then rm "$tmp/bundle"; git bundle create "$tmp/bundle" HEAD ^${quote(preparedStartSha)}; fi`,
 		'git diff --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ --binary --full-index HEAD > "$tmp/patch"',
 		'while IFS= read -r -d "" path; do code=0; git diff --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ --binary --no-index -- /dev/null "$path" >> "$tmp/patch" || code=$?; if [ "$code" -ne 0 ] && [ "$code" -ne 1 ]; then exit "$code"; fi; done < <(git ls-files --others --exclude-standard -z)',
-		`bytes=$(( $(wc -c < "$tmp/patch") + $(wc -c < "$tmp/bundle") )); [ "$bytes" -le ${MAX_BYTES} ] || { echo 'recovery checkpoint exceeds ${MAX_BYTES} bytes' >&2; exit 1; }`,
+		`bytes=$(( $(wc -c < "$tmp/patch") + $(wc -c < "$tmp/bundle") )); [ "$bytes" -le ${MAX_CHECKPOINT_BYTES} ] || { echo 'recovery checkpoint exceeds ${MAX_CHECKPOINT_BYTES} bytes' >&2; exit 1; }`,
 		`if [ ! -s "$tmp/patch" ] && [ -n "$(git status --porcelain=v1)" ]; then echo 'dirty repository produced no recoverable patch' >&2; exit 1; fi`,
 		'printf "%s\\n" "$head"; base64 < "$tmp/bundle" | tr -d "\\r\\n"; printf "\\n"; base64 < "$tmp/patch" | tr -d "\\r\\n"; printf "\\n"',
 	].join("\n");
@@ -238,13 +108,13 @@ function captureCommand(preparedStartSha: string): string {
 
 function decode(value: string): string {
 	if (
-		value.length > Math.ceil(MAX_BYTES / 3) * 4 ||
+		value.length > Math.ceil(MAX_CHECKPOINT_BYTES / 3) * 4 ||
 		/[^A-Za-z0-9+/=]/.test(value)
 	) {
 		throw new Error("invalid or oversized checkpoint transport payload");
 	}
 	const decoded = atob(value);
-	if (decoded.length > MAX_BYTES)
+	if (decoded.length > MAX_CHECKPOINT_BYTES)
 		throw new Error("oversized checkpoint transport payload");
 	return decoded;
 }
@@ -285,16 +155,16 @@ export async function persistWorkstationRecoveryCheckpoint(
 ): Promise<WorkstationRecoveryCheckpointResult> {
 	if (!input.storage) return { status: "unavailable" };
 	try {
-		validateInput(input);
+		validateCheckpointIdentity(input);
 		const previous = await input.storage.get(input.manifestKey);
-		if (previous) parseManifest(await previous.text());
+		if (previous) parseCheckpointManifest(await previous.text());
 		const captured = await input.withLockedCheckpoint((native) =>
-			exec(native, captureCommand(input.preparedStartSha)),
+			execCheckpointCommand(native, captureCommand(input.preparedStartSha)),
 		);
 		const [baseCommit, bundleBase64, patchBase64, extra] = captured.split("\n");
 		if (
 			!baseCommit ||
-			!COMMIT.test(baseCommit) ||
+			!CHECKPOINT_COMMIT.test(baseCommit) ||
 			bundleBase64 === undefined ||
 			patchBase64 === undefined ||
 			extra !== "" ||
@@ -306,7 +176,7 @@ export async function persistWorkstationRecoveryCheckpoint(
 		const patch = patchBase64;
 		const bytes = decode(patchBase64).length;
 		if (
-			bytes + bundleBytes > MAX_BYTES ||
+			bytes + bundleBytes > MAX_CHECKPOINT_BYTES ||
 			(baseCommit !== input.preparedStartSha && !bundleBytes)
 		)
 			throw new Error("invalid or oversized checkpoint capture");
@@ -378,10 +248,10 @@ export async function restoreWorkstationRecoveryCheckpoint(
 ): Promise<WorkstationRecoveryCheckpointResult> {
 	if (!input.storage) return { status: "unavailable" };
 	try {
-		validateInput(input);
+		validateCheckpointIdentity(input);
 		const object = await input.storage.get(input.manifestKey);
 		if (!object) return { status: "missing" };
-		const storedManifest = parseManifest(await object.text());
+		const storedManifest = parseCheckpointManifest(await object.text());
 		const manifest = input.canonicalCommit
 			? {
 					...storedManifest,
@@ -471,7 +341,7 @@ export async function restoreWorkstationRecoveryCheckpoint(
 						},
 					);
 				restoredState = (
-					await exec(
+					await execCheckpointCommand(
 						native,
 						[
 							"set -euo pipefail",

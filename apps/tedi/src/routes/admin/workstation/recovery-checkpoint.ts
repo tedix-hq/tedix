@@ -11,9 +11,9 @@ import {
 	type WorkstationExecResult,
 	WorkstationDispatchUnknownError,
 } from "../../../workstation/computer-body";
+import { type LockedCheckpointNative } from "../../../workstation/recovery-checkpoint-lock";
+import type { RecoveryCheckpointProvenance } from "../../../workstation/recovery-checkpoint-manifest";
 import {
-	type LockedCheckpointNative,
-	type RecoveryCheckpointProvenance,
 	type WorkstationRecoveryCheckpointResult,
 	restoreWorkstationRecoveryCheckpoint,
 } from "../../../workstation/recovery-checkpoint";
