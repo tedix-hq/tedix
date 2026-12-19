@@ -1,4 +1,7 @@
 import { AgentTediDOLifecycle } from "./do-lifecycle";
+import { recoverParentFiber, scheduleStartupRecovery } from "./do-recovery";
+import { createTurnSessionRepo } from "./do-turn-session";
+import { guardTurnEffectPort } from "./admitted-turn-effect-port";
 import { runtimeCognitiveStores } from "./runtime-cognitive-stores";
 import { guestTurnHost, runtimeGuestTurns } from "./runtime-guest-turns";
 import { facetTurnsHost, parentTurnsHost } from "./runtime-hosts-turns";
@@ -55,11 +58,9 @@ import {
 import { PiTelegram } from "./pi-telegram";
 import { RuntimeConfigCache } from "./runtime-config-cache";
 import type { TediRuntimeEvent } from "@tedix/api-contract/schemas/cognitive-runtime";
-import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import { type CompiledDirective } from "@tedix/context-core/compiler";
 import { type RetrievableSkill } from "@tedix/context-core/skill-retrieval";
 import { SessionHarness } from "@tedix/tedi-session/session-harness";
-import { TediSessionRepo } from "@tedix/tedi-session/session-repo";
 import type {
 	Connection,
 	ConnectionContext,
@@ -93,7 +94,6 @@ import {
 import { KeyedFacetTurnGate } from "./facet-turn-gate";
 import { FacetTurnAdmission } from "./facet-turn-admission";
 import { ArtifactContributionReceipts } from "./artifact-contribution-receipts";
-import { readDurableLedgerState } from "./ledger-reader";
 import { buildRunId } from "./ledger-turn-identity";
 import { LedgerSequence } from "./ledger-sequence";
 import type { AgentMcpRuntime } from "./mcp-client-runtime";
@@ -108,8 +108,6 @@ import {
 import { DoSkillRetrievalCorpusStore } from "./skill-retrieval-corpus-store-do";
 import type { DoWorkItemPromotionStore } from "./work-item-promotion-store-do";
 import { logStorageResetsAtEntries } from "./storage-reset-log";
-import { workstationProvisioningRecoveryInput } from "./workstation-provisioning";
-import { WORKSTATION_PROVISION_FIBER_NAME } from "./workstation-provisioning-attempt";
 
 export class AgentTediDO extends AgentTediDOLifecycle {
 	protected parentTurnsHost(): RuntimeParentTurnsHost {
@@ -212,23 +210,13 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 			() => this.ensureIdentity(),
 			(promise) => this.ctx.waitUntil(promise),
 		);
-		// The Agents startup gate blocks all incoming RPCs. Recovery can wait
-		// on storage and scheduling, but it is not needed to serve a turn.
-		this.ctx.waitUntil(
-			withCoreStore(
-				this.env,
-				async () => {
-					if (await this.maintenance.ensure())
-						this.ctx.waitUntil(this.eventOutbox.ensureRedrive());
-					const telegram = await this.nativeTelegram();
-					if (telegram) this.ctx.waitUntil(telegram.recoverPending());
-					await this.poppy.recover();
-				},
-				(promise) => this.ctx.waitUntil(promise),
-			).catch((error) =>
-				logTediRuntimeFailure("tedi.runtime.startup_recovery_failed", error),
-			),
-		);
+		scheduleStartupRecovery(this.env, {
+			waitUntil: (promise) => this.ctx.waitUntil(promise),
+			ensureMaintenance: () => this.maintenance.ensure(),
+			ensureLedgerRedrive: () => this.eventOutbox.ensureRedrive(),
+			nativeTelegram: () => this.nativeTelegram(),
+			recoverPoppy: () => this.poppy.recover(),
+		});
 	}
 	private readonly acpChannel = new NativeAcpChannel({
 		storage: this.ctx.storage,
@@ -289,35 +277,21 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 	): Promise<FiberRecoveryResult | undefined> {
 		return withCoreStore(
 			this.env,
-			async () => {
-				if (
-					ctx.name !== WORKSTATION_PROVISION_FIBER_NAME &&
-					!ctx.name.startsWith(`${WORKSTATION_PROVISION_FIBER_NAME}:`)
-				) {
-					const telegram = await this.nativeTelegram();
-					return (
-						(await telegram?.onFiberRecovered(ctx)) ??
-						(await super.onFiberRecovered(ctx)) ??
-						undefined
-					);
-				}
-				const input = workstationProvisioningRecoveryInput(ctx);
-				if (!input) {
-					return {
-						error:
-							"Workstation provisioning fiber has no persisted lease receipt",
-						status: "error",
-					};
-				}
-				try {
-					const snapshot = await this.reconcileWorkstationUntilSettled(input, {
-						checkpoint: () => undefined,
-					});
-					return { snapshot, status: "completed" };
-				} catch (error) {
-					return { error, snapshot: input, status: "error" };
-				}
-			},
+			() =>
+				recoverParentFiber(ctx, {
+					reconcileWorkstation: (input) =>
+						this.reconcileWorkstationUntilSettled(input, {
+							checkpoint: () => undefined,
+						}),
+					recoverOtherFiber: async () => {
+						const telegram = await this.nativeTelegram();
+						return (
+							(await telegram?.onFiberRecovered(ctx)) ??
+							(await super.onFiberRecovered(ctx)) ??
+							undefined
+						);
+					},
+				}),
 			(promise) => this.ctx.waitUntil(promise),
 		);
 	}
@@ -712,33 +686,11 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 		this.ctx.storage,
 	);
 
-	/**
-	 * Append-only session store (`TediSessionRepo`, DO-SQLite `session_entries`)
-	 * behind the body-neutral `TediSessionHarness` contract. The bounded recent
-	 * window (`listTurns`/`appendTurn`) is now a DURABLE append-only store with
-	 * deterministic idempotency (`INSERT OR IGNORE` on a per-turn id, mirroring the
-	 * ledger's conflict-do-nothing — so workflow resume / mesh redelivery dedups);
-	 * `readMessages` is the canonical D1 ledger. The old `state.recentTurns` array
-	 * is retired. Compaction / branches extend this store behind the same port,
-	 * not in callers. The recent window is read via `this.sessionRepo.listTurns()`.
-	 */
-	private readonly sessionRepo = new TediSessionRepo({
-		storage: this.ctx.storage,
-		readDurable: (sessionKey: string, limit?: number) => {
-			const tediId = this.state.tediId;
-			if (!tediId) return Promise.resolve({ entries: [], compaction: null });
-			return readDurableLedgerState({
-				env: this.env,
-				tediId,
-				conversationId: buildTediConversationId({
-					tediRef: this.state.slug || tediId,
-					sessionKey,
-				}),
-				sessionKey,
-				limit: limit ?? 50,
-			});
-		},
-	});
+	private readonly sessionRepo = createTurnSessionRepo(
+		this.ctx.storage,
+		this.env,
+		() => this.state,
+	);
 	private readonly sessionHarness = new SessionHarness(this.sessionRepo);
 
 	// Workflow step timeout can leave its original RPC alive while a retry arrives.
@@ -748,19 +700,9 @@ export class AgentTediDO extends AgentTediDOLifecycle {
 	private workflowTerminalReconciliations = new Map<string, Promise<boolean>>();
 	private workflowImageCleanup?: WorkflowImageCleanup;
 	private admittedEffectPort<T extends object>(port: T, runId: string): T {
-		return new Proxy(port, {
-			get: (target, key) => {
-				const value = Reflect.get(target, key, target);
-				if (typeof value !== "function") return value;
-				if (key === "forRequest")
-					return (...args: unknown[]) =>
-						this.admittedEffectPort(Reflect.apply(value, target, args), runId);
-				return async (...args: unknown[]) => {
-					await this.runtimeAdmission()?.assertAcceptedTurn({ runId });
-					return Reflect.apply(value, target, args);
-				};
-			},
-		});
+		return guardTurnEffectPort(port, () =>
+			this.runtimeAdmission()?.assertAcceptedTurn({ runId }),
+		);
 	}
 
 	private sessionObjectivePilotInstanceId?: string;
