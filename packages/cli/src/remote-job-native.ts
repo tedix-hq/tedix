@@ -152,7 +152,7 @@ export async function runNativeRemoteJob(
 	if (
 		member.id !== memberId ||
 		member.organizationId !== job.organizationId ||
-		member.email !== job.recipient ||
+		member.email.toLowerCase() !== job.recipient.toLowerCase() ||
 		member.representedUserId !== job.senderUserId
 	)
 		throw new Error("Test mailbox is not the represented organization member");

@@ -226,6 +226,17 @@ function fixture() {
 			runNativeRemoteJob(operation, input, read, env),
 	};
 }
+it("sends and accepts a verified reply when member email addresses differ only in case", async () => {
+	const f = fixture();
+	f.input.job.recipient = "Member@example.test";
+	await f.run("send");
+	expect(f.sent[0]).toMatchObject({ to: [{ email: "Member@example.test" }] });
+	f.reply("result", 1000);
+	f.messages[0]!.fromAddr = "MEMBER@EXAMPLE.TEST";
+	const record = await f.run("receive");
+	expect(record).toMatchObject({ result: { outcome: "succeeded" } });
+});
+
 it("rejects cross-organization threads and messages, untrusted mail and forged From before result publication", async () => {
 	for (const change of ["thread", "message", "trust", "from"] as const) {
 		const f = fixture();

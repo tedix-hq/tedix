@@ -34,15 +34,16 @@ export function createInstinctEmailTransport(
 ) {
 	z.uuid().parse(binding.organizationId);
 	z.string().trim().min(1).parse(binding.memberId);
-	const memberEmail = z.email().parse(binding.memberEmail);
+	const memberEmail = z.email().parse(binding.memberEmail).toLowerCase();
 	const mailbox = z.email().parse(binding.testMailbox);
+	const mailboxEmail = mailbox.toLowerCase();
 	const transport: RemoteJobTransport = {
 		async sendJob(job: RemoteJob) {
 			if (
 				job.adapter !== "instinct-email" ||
 				job.organizationId !== binding.organizationId ||
-				job.recipient !== mailbox ||
-				mailbox !== memberEmail
+				job.recipient.toLowerCase() !== mailboxEmail ||
+				mailboxEmail !== memberEmail
 			) {
 				throw new Error(
 					"A verified organization member test mailbox is required",
@@ -67,7 +68,7 @@ export function createInstinctEmailTransport(
 			const message = await mail.read(
 				z.string().trim().min(1).parse(messageId),
 			);
-			if (!message.senderVerified || message.from !== memberEmail)
+			if (!message.senderVerified || message.from.toLowerCase() !== memberEmail)
 				throw new Error("Unverified member email sender");
 			if (message.messageId !== messageId)
 				throw new Error("Email correlation mismatch");
