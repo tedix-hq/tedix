@@ -23,7 +23,7 @@ import {
 	CLEANUP_RETRY_MS,
 	RUN_CHECKOUT_NAME,
 } from "./lane-worktree";
-import { staleFolder } from "./lane-worktree-folder";
+import { INTERRUPTED_REMOVAL, staleFolder } from "./lane-worktree-folder";
 import type { RunnerDeps } from "./runner-deps";
 import type { RunnerLog } from "./runner-log";
 
@@ -265,22 +265,18 @@ export class RunCheckoutCleanup {
 		this.cleanupAfter.delete(`completed:${run}`);
 		this.log("run-archived", itemId, run);
 	}
-	/**
-	 * `provisionLaneWorktree` moves a folder Git does not know out of the
-	 * checkout path into `repo.orphan-*` beside it. They are not Git worktrees, so
-	 * no cleanup could ever remove them and their run folder never archived.
-	 */
+	/** Finish deletions interrupted after checkout cleanup saved unique work. */
 	async removeStaleRecoveries(run: string, itemId: string) {
 		for (const name of readdirSync(run)) {
 			if (this.hasActiveRun(itemId)) return;
 			const recovery = join(run, name);
-			if (!/^repo\.orphan-removed-\d+$/.test(name) || !staleFolder(recovery))
-				continue;
+			if (!INTERRUPTED_REMOVAL.test(name) || !staleFolder(recovery)) continue;
 			// Only this suffix comes from an interrupted removal of a checkout
 			// whose unique work was already saved.
 			if (!runFolderSettled(run) && !checkoutSettlementTimedOut(recovery))
 				continue;
-			await rm(recovery, { recursive: true, force: true });
+			if (await pathInUse(recovery)) continue;
+			await rm(recovery, { recursive: true, force: true, maxRetries: 3 });
 			this.log("recovery-removed", itemId, recovery);
 		}
 	}

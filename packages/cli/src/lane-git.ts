@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { detachedGitEnv } from "../../../scripts/oss/git-env";
 
 export const LANE_MAIN_REF = "refs/remotes/origin/main";
 export const isCommitObjectId = (value: string) =>
@@ -12,6 +13,7 @@ export async function gitOutput(repo: string, args: string[]): Promise<string> {
 		encoding: "utf8",
 		timeout: 30_000,
 		maxBuffer: 16 * 1024 * 1024,
+		env: detachedGitEnv(),
 	});
 	return args.includes("-z") ? result.stdout : result.stdout.trim();
 }
@@ -128,6 +130,7 @@ export async function gitSucceeds(
 			encoding: "utf8",
 			timeout: 10_000,
 			maxBuffer: 16 * 1024 * 1024,
+			env: detachedGitEnv(),
 		});
 		return true;
 	} catch {

@@ -313,7 +313,7 @@ export async function cleanupLaneWorktree(
 		// Deleting a checkout file by file takes minutes, and a runner restart in
 		// that time left a half-deleted checkout that Git could no longer read.
 		// One rename takes it out of the checkout path at once; a folder left by
-		// an interrupted delete is a `repo.orphan-*` the run sweep removes.
+		// an interrupted delete is a `repo.orphan-removed-*` the sweep removes.
 		const removing = join(
 			dirname(destination),
 			`repo.orphan-removed-${Date.now()}`,

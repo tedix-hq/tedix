@@ -250,6 +250,11 @@ export async function runRetention({
 			progress("rotating logs");
 			countRotations(rotateLogs(configDir, SERVICE_LOG, config, apply));
 		}
-		await pruner.pruneLandedRefs(config.restoreKeepMs, outOfTime, progress);
+		await pruner.pruneSourceRepositories(
+			config.restoreKeepMs,
+			outOfTime,
+			progress,
+			reportEntryError,
+		);
 	}
 }

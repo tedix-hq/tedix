@@ -69,7 +69,9 @@ export async function pruneLaneWorktrees(source: string): Promise<void> {
 		.filter((path) => path && !existsSync(path));
 	for (const path of orphaned)
 		await gitSucceeds(source, ["worktree", "unlock", path]);
-	await gitOutput(source, ["worktree", "prune"]);
+	// Git's default grace period leaves recently broken pointers registered.
+	// Live staging checkouts and foreign locks remain protected by Git.
+	await gitOutput(source, ["worktree", "prune", "--expire=now"]);
 }
 
 export function lockLaneWorktreeArgs(destination: string): string[] {

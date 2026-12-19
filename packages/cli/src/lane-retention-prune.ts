@@ -37,6 +37,9 @@ import {
 	RUN_CHECKOUT,
 } from "./lane-retention-runs";
 import { runFolderSettled, runRecordOpen } from "./lane-run-guard";
+import { withLaneWorktreeLock } from "./lane-git-locks";
+import { INTERRUPTED_REMOVAL } from "./lane-worktree-folder";
+import { pruneLaneWorktrees } from "./lane-worktree-registration";
 
 interface PruningOptions {
 	apply: boolean;
@@ -64,6 +67,31 @@ export function createRetentionPruner({
 	const sources = new Set(
 		runnerSources(configDir).map((repo) => resolve(repo)),
 	);
+	const previewedRemovals = new Set<string>();
+
+	async function compactInterruptedRemovals(
+		runDir: string,
+		dirs: string[],
+		planned: Set<string>,
+		pressure = false,
+	) {
+		for (const child of dirs) {
+			if (!INTERRUPTED_REMOVAL.test(child)) continue;
+			const path = join(runDir, child);
+			if (planned.has(path) || !existsSync(path)) continue;
+			if (previewedRemovals.has(path)) {
+				planned.add(path);
+				continue;
+			}
+			if (!runFolderSettled(runDir, pressure, endedTime) || !takeItem()) return;
+			report.compactedBytes += await disk.reclaim(path, () =>
+				rm(path, { recursive: true, force: true, maxRetries: 3 }),
+			);
+			report.compactedDirs++;
+			if (!apply) previewedRemovals.add(path);
+			planned.add(path);
+		}
+	}
 
 	async function compactRun(runDir: string, dirs: string[]) {
 		const plannedCompaction = new Set<string>();
@@ -76,7 +104,11 @@ export function createRetentionPruner({
 		}
 		for (const child of dirs) {
 			const checkout = join(runDir, child);
-			if (!RUN_CHECKOUT.test(child) || !existsSync(join(checkout, ".git")))
+			if (
+				!RUN_CHECKOUT.test(child) ||
+				INTERRUPTED_REMOVAL.test(child) ||
+				!existsSync(join(checkout, ".git"))
+			)
 				continue;
 			if (await dirtyCheckout(checkout)) continue;
 			for await (const path of regenerableDirs(checkout, deadline)) {
@@ -125,11 +157,16 @@ export function createRetentionPruner({
 		};
 		if (!settled()) return unconfirmed;
 		const skip = new Set(plannedCompaction);
+		await compactInterruptedRemovals(runDir, dirs, skip, pressure);
 		const checkouts: { path: string; source: string }[] = [];
 		const stash: string[] = [];
 		for (const child of dirs) {
 			if (!RUN_CHECKOUT.test(child)) continue;
 			const checkout = join(runDir, child);
+			if (INTERRUPTED_REMOVAL.test(child)) {
+				if (skip.has(checkout) || !existsSync(checkout)) continue;
+				return { kept: `${child}: interrupted removal deferred` };
+			}
 			if (existsSync(join(checkout, ".git"))) {
 				const source = await worktreeSource(checkout);
 				if (!source || !(await git(checkout, ["rev-parse", "HEAD"])).ok)
@@ -308,10 +345,11 @@ export function createRetentionPruner({
 		}
 	}
 
-	async function pruneLandedRefs(
+	async function pruneSourceRepositories(
 		keepMs: number,
 		outOfTime: () => boolean,
 		progress: (step: string) => void,
+		reportEntryError: (name: string, error: unknown) => void,
 	) {
 		const repos = new Set<string>();
 		for (const source of sources) {
@@ -321,6 +359,16 @@ export function createRetentionPruner({
 		}
 		for (const source of repos) {
 			if (outOfTime()) continue;
+			if (apply) {
+				progress(`pruning worktree metadata in ${source}`);
+				try {
+					await withLaneWorktreeLock(source, "worktree prune", () =>
+						pruneLaneWorktrees(source),
+					);
+				} catch (error) {
+					reportEntryError(source, error);
+				}
+			}
 			progress(`evicted refs ${source}`);
 			report.evictedRefsPruned += await pruneEvictedRefs(
 				source,
@@ -332,11 +380,12 @@ export function createRetentionPruner({
 	}
 
 	return {
+		compactInterruptedRemovals,
 		compactRun,
 		expireRun,
 		pruneExpiredFolder,
 		compactRestorePoints,
-		pruneLandedRefs,
+		pruneSourceRepositories,
 	};
 }
 

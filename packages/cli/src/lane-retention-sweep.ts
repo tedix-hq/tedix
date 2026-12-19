@@ -29,6 +29,7 @@ import {
 	tryRunFolderLock,
 } from "./lane-run-guard";
 import { UUID_RE } from "./work-identity";
+import { INTERRUPTED_REMOVAL } from "./lane-worktree-folder";
 
 interface SweepOptions {
 	runners: string[];
@@ -57,7 +58,12 @@ export async function sweepRunFolders({
 	deadline,
 	apply,
 	disk: { reclaim },
-	pruner: { compactRun, expireRun, pruneExpiredFolder },
+	pruner: {
+		compactInterruptedRemovals,
+		compactRun,
+		expireRun,
+		pruneExpiredFolder,
+	},
 	report,
 	outOfTime,
 	takeItem,
@@ -246,7 +252,11 @@ export async function sweepRunFolders({
 					settledAt !== undefined
 						? now - settledAt >= config.expireAfterMs
 						: now - activity >= config.idleMs;
-				if (compact || expire) {
+				const dirs = runDirectories(runDir);
+				const interrupted = dirs.some((child) =>
+					INTERRUPTED_REMOVAL.test(child),
+				);
+				if (compact || expire || interrupted) {
 					if (
 						apply &&
 						!(lock = tryRunFolderLock(dispatcherDir, name.slice(0, 36)))
@@ -258,10 +268,11 @@ export async function sweepRunFolders({
 						continue;
 					}
 				}
-				const dirs = runDirectories(runDir);
 				const plannedCompaction = compact
 					? await compactRun(runDir, dirs)
 					: new Set<string>();
+				if (interrupted)
+					await compactInterruptedRemovals(runDir, dirs, plannedCompaction);
 				if (expire) {
 					if (takeItem())
 						await expireRun(

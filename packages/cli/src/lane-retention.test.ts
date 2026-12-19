@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { cleanupLaneWorktree } from "./lane-worktree-cleanup";
+import { LANE_WORKTREE_LOCK_REASON } from "./lane-worktree-registration";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import { runRetention } from "./lane-retention";
 import { capServiceLogs } from "./lane-retention-logs";
@@ -80,8 +81,6 @@ function fixture({ worktree = true } = {}) {
 		writeFileSync(receipt, JSON.stringify({ repo, ...fields }));
 	mkdirSync(runsDir, { recursive: true });
 	if (worktree) {
-		const remote = join(configDir, "remote.git");
-		git(configDir, ["init", "--bare", remote]);
 		git(configDir, ["init", "-b", "main", source]);
 		git(source, ["config", "user.name", "Tedix Test"]);
 		git(source, ["config", "user.email", "test@tedix.dev"]);
@@ -89,8 +88,7 @@ function fixture({ worktree = true } = {}) {
 		writeFileSync(join(source, "README.md"), "fixture\n");
 		git(source, ["add", "."]);
 		git(source, ["commit", "-m", "fixture"]);
-		git(source, ["remote", "add", "origin", remote]);
-		git(source, ["push", "-u", "origin", "main"]);
+		git(source, ["update-ref", "refs/remotes/origin/main", "HEAD"]);
 		git(source, ["worktree", "add", repo, "-b", "lane/test"]);
 		writeReceipt({ phase: "settled" });
 	}
@@ -338,9 +336,75 @@ describe("runRetention evicted refs", () => {
 });
 
 describe("runRetention expiry", () => {
+	test("reclaims interrupted removals and prunes stale Git metadata before the next checkout", async () => {
+		const f = fixture();
+		writeFileSync(
+			join(f.configDir, "supervisor-runners.json"),
+			JSON.stringify({ version: 1, runners: [{ repo: f.source }] }),
+		);
+		const interrupted = join(f.runDir, "repo.orphan-removed-1");
+		mkdirSync(interrupted);
+		writeFileSync(join(interrupted, ".git"), "gitdir: /missing/admin\n");
+		writeFileSync(join(interrupted, "leftover"), Buffer.alloc(8192, 1));
+		const recovery = join(f.runDir, "repo.orphan-123");
+		mkdirSync(recovery);
+		writeFileSync(join(recovery, "unconfirmed"), "keep this work");
+		writeFileSync(join(f.repo, "README.md"), "uncommitted work\n");
+		const options = {
+			env: envOf(f),
+			freeDiskBytes: () => (existsSync(interrupted) ? 0 : 1_000_000),
+		};
+		const admin = (path: string) => join(f.source, ".git", "worktrees", path);
+		const staleRegistration = (name: string, lock?: string) => {
+			const path = admin(name);
+			mkdirSync(path);
+			writeFileSync(
+				join(path, "gitdir"),
+				join(f.configDir, name, ".git") + "\n",
+			);
+			writeFileSync(join(path, "HEAD"), "ref: refs/heads/main\n");
+			writeFileSync(join(path, "commondir"), "../..\n");
+			if (lock) writeFileSync(join(path, "locked"), lock + "\n");
+		};
+		mkdirSync(join(f.configDir, "broken"));
+		staleRegistration("broken");
+		staleRegistration("dispatcher-locked", LANE_WORKTREE_LOCK_REASON);
+		staleRegistration("foreign-locked", "external owner");
+		const preview = await runRetention({ ...options, apply: false });
+		expect(preview.errors).toEqual([]);
+		expect(preview.compactedDirs).toBe(1);
+		expect(preview.compactedBytes).toBeGreaterThan(0);
+		expect(existsSync(interrupted)).toBe(true);
+		expect(existsSync(admin("broken"))).toBe(true);
+
+		const applied = await runRetention(options);
+		expect(applied.errors).toEqual([]);
+		expect(applied.compactedDirs).toBe(1);
+		expect(applied.compactedBytes).toBe(1_000_000);
+		expect(existsSync(interrupted)).toBe(false);
+		expect(readFileSync(join(recovery, "unconfirmed"), "utf8")).toBe(
+			"keep this work",
+		);
+		expect(readFileSync(join(f.repo, "README.md"), "utf8")).toBe(
+			"uncommitted work\n",
+		);
+		expect(existsSync(admin("broken"))).toBe(false);
+		expect(existsSync(admin("dispatcher-locked"))).toBe(false);
+		expect(existsSync(admin("foreign-locked"))).toBe(true);
+		expect((await runRetention(options)).compactedDirs).toBe(0);
+
+		const destination = join(f.configDir, "dispatcher-locked");
+		git(f.source, ["worktree", "add", "--detach", destination, "origin/main"]);
+		expect(readFileSync(join(destination, "README.md"), "utf8")).toBe(
+			"fixture\n",
+		);
+	});
+
 	test("keeps a checkout claimed by a retry before it replaces the settled receipt", async () => {
 		const f = fixture();
 		const lock = tryRunFolderLock(f.dispatcherDir, ITEM)!;
+		const interrupted = join(f.runDir, "repo.orphan-removed-1");
+		mkdirSync(interrupted);
 		// A run folder without a receipt is held as well, and named.
 		mkdirSync(join(f.runsDir, `${ITEM}-9`, "task"), { recursive: true });
 		try {
@@ -348,6 +412,7 @@ describe("runRetention expiry", () => {
 				env: envOf(f),
 				freeDiskBytes: lowDisk,
 			});
+			expect(existsSync(interrupted)).toBe(true);
 			// The supervisor logs what keeps the disk short instead of only
 			// "expired 0" again.
 			expect(
@@ -705,7 +770,7 @@ describe("runRetention expiry", () => {
 			`${git(repo, ["rev-parse", "HEAD"])} HEAD`,
 		);
 
-		git(repo, ["push", "origin", "HEAD:main"]);
+		git(repo, ["update-ref", "refs/remotes/origin/main", "HEAD"]);
 		const options = { configDir, mode: "cache-only" as const };
 		expect(git(source, ["rev-parse", "origin/main"])).toBe(
 			git(repo, ["rev-parse", "HEAD"]),
