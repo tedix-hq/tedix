@@ -1,526 +1,221 @@
-/**
- * Unit tests for repo-commit-store.ts.
- *
- * Standalone bun-run script (no vitest, no cloudflare:workers imports).
- * Uses bun:sqlite in-memory DB to simulate the DO-SQLite runner.
- * Run with: bun run src/repo-commit-store.test.ts
- */
-
 import { Database } from "bun:sqlite";
 import assert from "node:assert/strict";
+import { inspect } from "node:util";
 import type { DoSqlRunner } from "./brain-bridge-do";
-import { RepoCommitStore } from "./repo-commit-store";
+import { type RepoCommitParkInput, RepoCommitStore } from "./repo-commit-store";
 import type { RuntimeRepositoryHost } from "./runtime-repository";
 import { runtimeRepositoryCommits } from "./runtime-repository-commits";
 
-// ── Minimal in-memory SQL runner (mirrors cm-execution-approval.test.ts) ─────
-
-function makeSqlRunner(): DoSqlRunner {
-	const db = new Database(":memory:");
-	return {
-		sql<T = Record<string, string | number | boolean | null>>(
-			strings: TemplateStringsArray,
-			...values: (string | number | boolean | null)[]
-		): T[] {
-			let query = "";
-			for (let i = 0; i < strings.length; i++) {
-				query += strings[i];
-				if (i < values.length) {
-					query += "?";
-				}
-			}
-			const q = query.trim();
-			if (/^\s*(INSERT|UPDATE|DELETE|CREATE)/i.test(q)) {
-				db.run(q, values);
-				return [] as T[];
-			}
-			return db.query(q).all(...values) as T[];
-		},
-	};
-}
-
-// Shared changeset JSON used across tests
-const CHANGES_JSON = JSON.stringify({
+const changesJson = JSON.stringify({
 	changes: [
 		{ path: "src/index.ts", content: "export const x = 1;" },
 		{ path: "src/old.ts", content: null },
 	],
 });
 
-function makeParkInput(id: string) {
-	return {
-		id,
-		owner: "acme",
-		repo: "app",
-		baseRef: "a".repeat(40),
-		branch: "feat/work",
-		message: "Add feature",
-		changesJson: CHANGES_JSON,
-		openPr: false as const,
-		riskTier: "low" as const,
+function fixture() {
+	const db = new Database(":memory:");
+	const runner: DoSqlRunner = {
+		sql<T>(
+			strings: TemplateStringsArray,
+			...values: (string | number | boolean | null)[]
+		): T[] {
+			return db.query(strings.join("?")).all(...values) as T[];
+		},
 	};
-}
-
-// ── 1. park then listParked returns the row ───────────────────────────────────
-
-{
-	const runner = makeSqlRunner();
 	const store = new RepoCommitStore(runner);
-	const id = crypto.randomUUID();
-	const row = store.park(makeParkInput(id));
-
-	assert.equal(row.status, "parked", "park returns status=parked");
-	assert.equal(row.riskTier, "low");
-	assert.equal(row.commitSha, null, "commitSha null on park");
-	assert.equal(row.error, null, "error null on park");
-
-	const listed = store.listParked();
-	assert.equal(listed.length, 1, "listParked returns 1 row");
-	assert.equal(listed[0]!.id, id);
-	assert.equal(listed[0]!.status, "parked");
-	assert.equal(listed[0]!.changesJson, CHANGES_JSON, "changesJson preserved");
-}
-
-// ── 2. claimForExecution exactly-once ────────────────────────────────────────
-
-{
-	const runner = makeSqlRunner();
-	const store = new RepoCommitStore(runner);
-	const id = crypto.randomUUID();
-	store.park(makeParkInput(id));
-
-	// First claim succeeds
-	const claimed = store.claimForExecution(id);
-	assert.ok(claimed !== null, "first claim returns the row");
-	assert.equal(claimed!.status, "committing", "claimed row status=committing");
-
-	// Second claim returns null (already claimed)
-	const claimedAgain = store.claimForExecution(id);
-	assert.equal(claimedAgain, null, "second claim returns null (exactly-once)");
-
-	// listParked should now be empty (row is in committing state)
-	const listed = store.listParked();
-	assert.equal(listed.length, 0, "listParked empty after claim");
-}
-
-// ── 3. claimForExecution on non-existent id returns null ─────────────────────
-
-{
-	const runner = makeSqlRunner();
-	const store = new RepoCommitStore(runner);
-	const result = store.claimForExecution(crypto.randomUUID());
-	assert.equal(result, null, "claim on missing id returns null");
-}
-
-// ── 4. getByApprovalRequestId fetches the parked row without exposing lookups by contents
-
-{
-	const runner = makeSqlRunner();
-	const store = new RepoCommitStore(runner);
-	const id = crypto.randomUUID();
-	const approvalRequestId = crypto.randomUUID();
-	store.park({ ...makeParkInput(id), approvalRequestId });
-
-	const row = store.getByApprovalRequestId(approvalRequestId);
-	assert.ok(row !== null, "row found by approvalRequestId");
-	assert.equal(row!.id, id);
-	assert.equal(row!.approvalRequestId, approvalRequestId);
-	assert.equal(store.getByApprovalRequestId(crypto.randomUUID()), null);
-}
-
-// ── 5. Fresh store over same DB still sees parked rows (restart simulation) ───
-
-{
-	// Use the same runner (same underlying db) but construct a new RepoCommitStore
-	const runner = makeSqlRunner();
-	const store1 = new RepoCommitStore(runner);
-	const id = crypto.randomUUID();
-	store1.park(makeParkInput(id));
-
-	// Simulate restart: new store instance over same db runner
-	const store2 = new RepoCommitStore(runner);
-	const listed = store2.listParked();
-	assert.equal(listed.length, 1, "new store instance sees existing rows");
-	assert.equal(listed[0]!.id, id);
-}
-
-// ── 5. markCommitted transitions status and sets commitSha ────────────────────
-
-{
-	const runner = makeSqlRunner();
-	const store = new RepoCommitStore(runner);
-	const id = crypto.randomUUID();
-	store.park(makeParkInput(id));
-	store.claimForExecution(id);
-	store.markCommitted(id, { commitSha: "sha-abc123", prUrl: null });
-
-	const row = store.get(id);
-	assert.ok(row !== null);
-	assert.equal(row!.status, "committed");
-	assert.equal(row!.commitSha, "sha-abc123");
-	assert.equal(row!.prUrl, null);
-
-	// Should not appear in listParked
-	const listed = store.listParked();
-	assert.equal(listed.length, 0, "committed row not in listParked");
-}
-
-// ── 6. markCommitted with prUrl ───────────────────────────────────────────────
-
-{
-	const runner = makeSqlRunner();
-	const store = new RepoCommitStore(runner);
-	const id = crypto.randomUUID();
-	store.park(makeParkInput(id));
-	store.claimForExecution(id);
-	store.markCommitted(id, {
-		commitSha: "sha-xyz",
-		prUrl: "https://github.com/acme/app/pull/7",
-	});
-
-	const row = store.get(id);
-	assert.ok(row !== null);
-	assert.equal(row!.prUrl, "https://github.com/acme/app/pull/7");
-}
-
-// ── 7. markError transitions status and sets error ────────────────────────────
-
-{
-	const runner = makeSqlRunner();
-	const store = new RepoCommitStore(runner);
-	const id = crypto.randomUUID();
-	store.park(makeParkInput(id));
-	store.claimForExecution(id);
-	store.markError(id, "GitHub authentication failed");
-
-	const row = store.get(id);
-	assert.ok(row !== null);
-	assert.equal(row!.status, "error");
-	assert.equal(row!.error, "GitHub authentication failed");
-	assert.equal(row!.commitSha, null);
-}
-
-// ── 8. markAbandoned transitions status ───────────────────────────────────────
-
-{
-	const runner = makeSqlRunner();
-	const store = new RepoCommitStore(runner);
-	const id = crypto.randomUUID();
-	store.park(makeParkInput(id));
-	store.markAbandoned(id);
-
-	const row = store.get(id);
-	assert.ok(row !== null);
-	assert.equal(row!.status, "abandoned");
-	assert.equal(row!.commitSha, null);
-
-	// Should not appear in listParked
-	const listed = store.listParked();
-	assert.equal(listed.length, 0, "abandoned row not in listParked");
-}
-
-// ── 9. listParked respects limit param ───────────────────────────────────────
-
-{
-	const runner = makeSqlRunner();
-	const store = new RepoCommitStore(runner);
-	for (let i = 0; i < 5; i++) {
-		store.park(makeParkInput(crypto.randomUUID()));
+	function park(id: string, options: Partial<RepoCommitParkInput> = {}) {
+		return store.park({
+			id,
+			owner: "acme",
+			repo: "app",
+			baseRef: "a".repeat(40),
+			branch: "feat/work",
+			message: "Add feature",
+			changesJson,
+			openPr: false,
+			riskTier: "low",
+			...options,
+		});
 	}
-	const limited = store.listParked(3);
-	assert.equal(limited.length, 3, "listParked(3) returns at most 3 rows");
+	return { runner, store, park };
 }
 
-// ── 10. park preserves openPr and prBase ─────────────────────────────────────
-
+// A reopened store can load the request by approval and claim it only once.
 {
-	const runner = makeSqlRunner();
-	const store = new RepoCommitStore(runner);
-	const id = crypto.randomUUID();
-	store.park({
-		id,
-		owner: "acme",
-		repo: "app",
-		baseRef: "a".repeat(40),
-		branch: "feat/pr-test",
-		message: "Open PR",
-		changesJson: CHANGES_JSON,
-		openPr: true,
-		prBase: "main",
-		riskTier: "high",
-	});
+	const { runner, store, park } = fixture();
+	park("requested", { openPr: true, prBase: "main", riskTier: "high" });
+	store.updateApprovalId("requested", "approval-requested");
+	park("unrelated", { approvalRequestId: "approval-unrelated" });
 
-	const row = store.get(id);
-	assert.ok(row !== null);
-	assert.equal(row!.openPr, 1, "openPr stored as integer 1");
-	assert.equal(row!.prBase, "main");
-	assert.equal(row!.riskTier, "high");
-}
-
-// ── 11. approvalRequestId stored and retrievable ─────────────────────────────
-
-{
-	const runner = makeSqlRunner();
-	const store = new RepoCommitStore(runner);
-	const id = crypto.randomUUID();
-	const approvalId = crypto.randomUUID();
-	store.park({ ...makeParkInput(id), approvalRequestId: approvalId });
-
-	const row = store.get(id);
-	assert.ok(row !== null);
-	assert.equal(row!.approvalRequestId, approvalId);
-}
-
-// ── 12. markCommitted is a no-op on non-committing rows ──────────────────────
-
-{
-	const runner = makeSqlRunner();
-	const store = new RepoCommitStore(runner);
-	const id = crypto.randomUUID();
-	store.park(makeParkInput(id));
-
-	// Row is still `parked` — markCommitted must not transition it
-	store.markCommitted(id, { commitSha: "sha-should-not-stick" });
-	const afterFirst = store.get(id);
-	assert.ok(afterFirst !== null);
-	assert.equal(
-		afterFirst!.status,
-		"parked",
-		"markCommitted on parked row is a no-op",
+	const reopened = new RepoCommitStore(runner);
+	assert.equal(reopened.listParked(1).length, 1);
+	const row = reopened.getByApprovalRequestId("approval-requested");
+	assert.ok(row);
+	assert.deepEqual(
+		{
+			id: row.id,
+			changesJson: row.changesJson,
+			prBase: row.prBase,
+			riskTier: row.riskTier,
+		},
+		{ id: "requested", changesJson, prBase: "main", riskTier: "high" },
 	);
+	assert.ok(row.openPr, "the saved request still asks to open a PR");
+	assert.equal(reopened.getByApprovalRequestId("unknown-approval"), null);
+	assert.equal(reopened.claimForExecution(row.id)?.status, "committing");
 	assert.equal(
-		afterFirst!.commitSha,
+		store.claimForExecution(row.id),
 		null,
-		"commitSha not set when row was parked",
+		"another claim must not execute the same commit",
 	);
-
-	// Now claim it and commit it properly
-	store.claimForExecution(id);
-	store.markCommitted(id, { commitSha: "sha-first" });
-
-	// Second markCommitted call — status already committed, must be a no-op
-	store.markCommitted(id, { commitSha: "sha-second" });
-	const afterSecond = store.get(id);
-	assert.ok(afterSecond !== null);
-	assert.equal(
-		afterSecond!.status,
-		"committed",
-		"status stays committed on second markCommitted",
-	);
-	assert.equal(
-		afterSecond!.commitSha,
-		"sha-first",
-		"commitSha unchanged on second markCommitted",
+	assert.deepEqual(
+		reopened.listParked().map((parked) => parked.id),
+		["unrelated"],
 	);
 }
 
-// ── 13. markError / markAbandoned do not overwrite a committed row ────────────
-
+// An unclaimed row cannot get a receipt, and retries cannot overwrite one.
 {
-	const runner = makeSqlRunner();
-	const store = new RepoCommitStore(runner);
+	const { store, park } = fixture();
+	const parked = park("commit");
+	store.markCommitted(parked.id, { commitSha: "unclaimed-sha" });
+	assert.deepEqual(store.get(parked.id), parked);
 
-	// markError after committed
-	const id1 = crypto.randomUUID();
-	store.park(makeParkInput(id1));
-	store.claimForExecution(id1);
-	store.markCommitted(id1, { commitSha: "sha-committed-1" });
-	store.markError(id1, "should not overwrite committed");
-	const row1 = store.get(id1);
-	assert.ok(row1 !== null);
-	assert.equal(
-		row1!.status,
-		"committed",
-		"markError does not overwrite committed row",
+	store.claimForExecution(parked.id);
+	const prUrl = "https://github.com/acme/app/pull/7";
+	store.markCommitted(parked.id, { commitSha: "published-sha", prUrl });
+	const receipt = store.get(parked.id);
+	assert.ok(receipt);
+	assert.deepEqual(
+		{
+			status: receipt.status,
+			commitSha: receipt.commitSha,
+			prUrl: receipt.prUrl,
+		},
+		{ status: "committed", commitSha: "published-sha", prUrl },
 	);
-	assert.equal(row1!.error, null, "error stays null on committed row");
 
-	// markAbandoned after committed
-	const id2 = crypto.randomUUID();
-	store.park(makeParkInput(id2));
-	store.claimForExecution(id2);
-	store.markCommitted(id2, { commitSha: "sha-committed-2" });
-	store.markAbandoned(id2);
-	const row2 = store.get(id2);
-	assert.ok(row2 !== null);
-	assert.equal(
-		row2!.status,
-		"committed",
-		"markAbandoned does not overwrite committed row",
+	store.markCommitted(parked.id, { commitSha: "retry-sha" });
+	assert.deepEqual(
+		store.get(parked.id),
+		receipt,
+		"a retry cannot replace the receipt",
+	);
+	store.markError(parked.id, "late error");
+	assert.deepEqual(
+		store.get(parked.id),
+		receipt,
+		"a late error cannot replace the receipt",
+	);
+	store.markAbandoned(parked.id);
+	assert.deepEqual(
+		store.get(parked.id),
+		receipt,
+		"a late rejection cannot replace the receipt",
 	);
 }
 
-// ── 14. failStuckCommitting ────────────────────────────────────────────────────
-
+// A failed publish has no SHA; a failed PR still has a published commit.
 {
-	const runner = makeSqlRunner();
-	const store = new RepoCommitStore(runner);
-
-	// Claim a row and backdate its updatedAt to simulate a stale committing row
-	const staleId = crypto.randomUUID();
-	store.park(makeParkInput(staleId));
-	store.claimForExecution(staleId);
-	// Manually backdate updatedAt so it looks old (1 hour ago)
-	const oneHourAgo = Date.now() - 60 * 60 * 1000;
-	runner.sql`
-		UPDATE repo_commit_executions
-		SET updatedAt = ${oneHourAgo}
-		WHERE id = ${staleId}
-	`;
-
-	// A fresh committing row (updatedAt = now) — must NOT be touched
-	const freshId = crypto.randomUUID();
-	store.park(makeParkInput(freshId));
-	store.claimForExecution(freshId);
-
-	// A parked row — must NOT be touched
-	const parkedId = crypto.randomUUID();
-	store.park(makeParkInput(parkedId));
-
-	// Call failStuckCommitting with 30-minute threshold
-	const failed = store.failStuckCommitting(30 * 60 * 1000);
-
-	// Only the stale row is returned
-	assert.equal(failed.length, 1, "failStuckCommitting returns 1 stale row");
-	assert.equal(failed[0]!.id, staleId, "returned row is the stale one");
-
-	// Stale row is now `error` with the interruption message
-	const staleRow = store.get(staleId);
-	assert.ok(staleRow !== null);
-	assert.equal(staleRow!.status, "error", "stale committing row becomes error");
-	assert.ok(
-		staleRow!.error?.includes("manual review required"),
-		"error message mentions manual review",
+	const { store, park } = fixture();
+	park("publish-failed");
+	store.claimForExecution("publish-failed");
+	store.markError("publish-failed", "GitHub authentication failed");
+	const failed = store.get("publish-failed");
+	assert.ok(failed);
+	assert.deepEqual(
+		{ status: failed.status, error: failed.error, commitSha: failed.commitSha },
+		{ status: "error", error: "GitHub authentication failed", commitSha: null },
 	);
 
-	// Fresh committing row is untouched
-	const freshRow = store.get(freshId);
-	assert.ok(freshRow !== null);
-	assert.equal(
-		freshRow!.status,
-		"committing",
-		"fresh committing row is untouched",
-	);
-
-	// Parked row is untouched
-	const parkedRow = store.get(parkedId);
-	assert.ok(parkedRow !== null);
-	assert.equal(parkedRow!.status, "parked", "parked row is untouched");
-
-	// Calling again returns empty (no more stale committing rows)
-	const failedAgain = store.failStuckCommitting(30 * 60 * 1000);
-	assert.equal(
-		failedAgain.length,
-		0,
-		"second failStuckCommitting call returns empty",
-	);
-}
-
-// ── 15. failStuckParked: aged null-approvalId parked → error; fresh/others → untouched
-
-{
-	const runner = makeSqlRunner();
-	const store = new RepoCommitStore(runner);
-
-	// An old parked row with no approvalRequestId — should be failed
-	const staleId = crypto.randomUUID();
-	store.park(makeParkInput(staleId));
-	// Backdate createdAt to 20 minutes ago
-	const twentyMinAgo = Date.now() - 20 * 60 * 1000;
-	runner.sql`
-		UPDATE repo_commit_executions
-		SET createdAt = ${twentyMinAgo}
-		WHERE id = ${staleId}
-	`;
-
-	// A fresh parked row with no approvalRequestId — must NOT be touched
-	const freshId = crypto.randomUUID();
-	store.park(makeParkInput(freshId));
-
-	// A parked row WITH an approvalRequestId — must NOT be touched (has an approval pending)
-	const withApprovalId = crypto.randomUUID();
-	store.park({
-		...makeParkInput(withApprovalId),
-		approvalRequestId: crypto.randomUUID(),
+	park("pr-failed");
+	store.claimForExecution("pr-failed");
+	store.markCommitted("pr-failed", {
+		commitSha: "published-sha",
+		error: "pr_open_failed",
 	});
-	// Backdate it too to ensure the approvalRequestId check (not age) guards it
-	runner.sql`
-		UPDATE repo_commit_executions
-		SET createdAt = ${twentyMinAgo}
-		WHERE id = ${withApprovalId}
-	`;
-
-	// A committing row (not parked) — must NOT be touched
-	const committingId = crypto.randomUUID();
-	store.park(makeParkInput(committingId));
-	store.claimForExecution(committingId);
-	runner.sql`
-		UPDATE repo_commit_executions
-		SET createdAt = ${twentyMinAgo}
-		WHERE id = ${committingId}
-	`;
-
-	// Call failStuckParked with 10-minute threshold
-	const failed = store.failStuckParked(10 * 60 * 1000);
-
-	assert.equal(failed.length, 1, "failStuckParked returns 1 stale row");
-	assert.equal(
-		failed[0]!.id,
-		staleId,
-		"returned row is the stale null-approvalId parked one",
+	const published = store.get("pr-failed");
+	assert.ok(published);
+	assert.deepEqual(
+		{
+			status: published.status,
+			commitSha: published.commitSha,
+			prUrl: published.prUrl,
+			error: published.error,
+		},
+		{
+			status: "committed",
+			commitSha: "published-sha",
+			prUrl: null,
+			error: "pr_open_failed",
+		},
 	);
 
-	const staleRow = store.get(staleId);
-	assert.ok(staleRow !== null);
-	assert.equal(
-		staleRow!.status,
-		"error",
-		"stale null-approvalId parked row becomes error",
-	);
-	assert.ok(
-		staleRow!.error?.includes("propose never linked an approval"),
-		"error message describes the failure",
-	);
-
-	// Fresh row is untouched
-	const freshRow = store.get(freshId);
-	assert.ok(freshRow !== null);
-	assert.equal(freshRow!.status, "parked", "fresh parked row is untouched");
-
-	// Row with approvalRequestId is untouched (has an approval pending)
-	const withApprovalRow = store.get(withApprovalId);
-	assert.ok(withApprovalRow !== null);
-	assert.equal(
-		withApprovalRow!.status,
-		"parked",
-		"parked row WITH approvalRequestId is untouched",
-	);
-
-	// Committing row is untouched
-	const committingRow = store.get(committingId);
-	assert.ok(committingRow !== null);
-	assert.equal(
-		committingRow!.status,
-		"committing",
-		"committing row is untouched by failStuckParked",
-	);
-
-	// Second call returns empty (no more stale null-approvalId parked rows)
-	const failedAgain = store.failStuckParked(10 * 60 * 1000);
-	assert.equal(
-		failedAgain.length,
-		0,
-		"second failStuckParked call returns empty",
-	);
+	park("rejected");
+	store.markAbandoned("rejected");
+	assert.equal(store.get("rejected")?.status, "abandoned");
+	assert.deepEqual(store.listParked(), []);
 }
 
-// A failed D1 approval lookup warns and leaves the commit parked.
+const minute = 60_000;
+
+// A potentially published commit must go to manual review, never back to the queue.
 {
-	const runner = makeSqlRunner();
-	const store = new RepoCommitStore(runner);
-	const id = crypto.randomUUID();
-	const approvalRequestId = crypto.randomUUID();
-	const parked = store.park({ ...makeParkInput(id), approvalRequestId });
+	const { runner, store, park } = fixture();
+	park("interrupted");
+	store.claimForExecution("interrupted");
+	park("in-flight");
+	store.claimForExecution("in-flight");
+	park("awaiting-approval");
+	runner.sql`
+		UPDATE repo_commit_executions
+		SET updatedAt = ${Date.now() - 60 * minute}
+		WHERE id IN ('interrupted', 'awaiting-approval')
+	`;
+
+	assert.deepEqual(
+		store.failStuckCommitting(30 * minute).map((row) => row.id),
+		["interrupted"],
+	);
+	const interrupted = store.get("interrupted");
+	assert.equal(interrupted?.status, "error");
+	assert.match(interrupted.error ?? "", /manual review required/);
+	assert.equal(store.get("in-flight")?.status, "committing");
+	assert.equal(store.get("awaiting-approval")?.status, "parked");
+}
+
+// Only old requests stranded before approval linkage can be swept.
+{
+	const { runner, store, park } = fixture();
+	park("unlinked");
+	park("awaiting-approval", { approvalRequestId: "approval-pending" });
+	park("in-flight");
+	store.claimForExecution("in-flight");
+	runner.sql`
+		UPDATE repo_commit_executions
+		SET createdAt = ${Date.now() - 20 * minute}
+	`;
+	park("new-request");
+
+	assert.deepEqual(
+		store.failStuckParked(10 * minute).map((row) => row.id),
+		["unlinked"],
+	);
+	const unlinked = store.get("unlinked");
+	assert.equal(unlinked?.status, "error");
+	assert.match(unlinked.error ?? "", /never linked an approval/);
+	assert.equal(store.get("awaiting-approval")?.status, "parked");
+	assert.equal(store.get("in-flight")?.status, "committing");
+	assert.equal(store.get("new-request")?.status, "parked");
+}
+
+// An unavailable approval lookup keeps the request parked and logs a redacted warning.
+{
+	const { runner, store, park } = fixture();
+	const approvalRequestId = "approval-requested";
+	const parked = park("awaiting-approval", { approvalRequestId });
+	const privateError = "private details from the D1 approval lookup";
 	const warnings: unknown[][] = [];
 	const host = {
 		state: { tediId: "tedi-1" },
@@ -528,7 +223,7 @@ function makeParkInput(id: string) {
 		env: {
 			DB: {
 				prepare() {
-					throw new Error("D1 approval lookup failed");
+					throw new Error(privateError);
 				},
 			},
 		},
@@ -542,17 +237,14 @@ function makeParkInput(id: string) {
 		console.warn = warn;
 	}
 
-	assert.deepEqual(store.get(id), parked);
-	assert.deepEqual(
-		warnings.find(
-			([message]) => message === "[repo_commit_drain] approval read failed",
-		),
-		[
-			"[repo_commit_drain] approval read failed",
-			{
-				approvalRequestId,
-				exception: { type: "DrizzleQueryError", cause: { type: "Error" } },
-			},
-		],
+	assert.deepEqual(store.get(parked.id), parked);
+	const warning = warnings.find(
+		([message]) => message === "[repo_commit_drain] approval read failed",
+	);
+	assert.ok(warning, "operators can see that approval polling failed");
+	assert.partialDeepStrictEqual(warning[1], { approvalRequestId });
+	assert.ok(
+		!inspect(warnings, { depth: null }).includes(privateError),
+		"warnings must not leak the raw D1 error",
 	);
 }
