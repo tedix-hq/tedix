@@ -23,20 +23,14 @@ import { tedis as d1Tedis } from "../../schema/tedis";
 import { workAttempts as d1WorkAttempts } from "../../schema/work-attempts";
 import { workItems as d1WorkItems } from "../../schema/work-items";
 import {
+	continuityPgTime,
+	continuityPgTimestamp,
+} from "./continuity-time-postgres";
+import {
 	type ContinuityScopeSlice,
 	type ContinuitySliceParams,
 	stallAlias,
 } from "./stall-recovery";
-
-export function continuityPgTime(value: SQL): SQL {
-	return sql`CASE WHEN pg_input_is_valid(${value}::text, 'timestamp with time zone') THEN
- CASE WHEN ${value}::text ~ '(Z|[+-][0-9]{2}:[0-9]{2})$' THEN ${value}::timestamptz ELSE ${value}::timestamp AT TIME ZONE 'UTC' END END`;
-}
-export function continuityPgTimestamp(value: SQL) {
-	return sql<
-		string | null
-	>`to_char(${value} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
-}
 
 export function readContinuityScopeSlicePostgres(
 	db: DbQueryClient,

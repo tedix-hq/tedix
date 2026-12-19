@@ -25,11 +25,11 @@ import {
 	anyWorkAgentSessionReport,
 	workAgentSessions as d1WorkAgentSessions,
 } from "../../schema/work-agent-sessions";
+import { readContinuityScopeSlicePostgres } from "./continuity-slice-postgres";
 import {
 	continuityPgTime,
 	continuityPgTimestamp,
-	readContinuityScopeSlicePostgres,
-} from "./continuity-history-postgres";
+} from "./continuity-time-postgres";
 import {
 	CONTINUITY_SCOPE_BATCH_SIZE,
 	CONTINUITY_SCOPES_PER_STATEMENT,
