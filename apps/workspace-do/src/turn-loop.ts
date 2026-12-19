@@ -8,11 +8,9 @@ import {
 	type Message,
 	type Tool,
 	type ToolCall,
-	type ToolResultMessage,
 	type Usage,
 } from "@earendil-works/pi-ai";
 import { obj, str } from "@earendil-works/pi-schema";
-import { CallRefusedError } from "@tedix/agent-governance/wrap-binding";
 import { callFailureText } from "./call-failure";
 import { describeBinding } from "./declarations";
 import type { ModelPort } from "./model";
@@ -29,12 +27,10 @@ import {
 	RUN_CODE_TOOL,
 } from "./prompt";
 import type { SandboxRunResult, WorkspaceEventInput } from "./runtime";
+import { closeOpenToolCalls, compactionCut } from "./turn-compaction";
+import { renderRun, stepDetail, toolResult } from "./turn-tool-results";
 
-export const MAX_STEPS = 24;
-export const MAX_TOOL_RESULT_CHARS = 32 * 1024;
-export const COMPACTION_TRIGGER_RATIO = 0.85;
-/** The most characters of a step's code or result that go to the chat. */
-export const STEP_DETAIL_CHARS = 4_000;
+const MAX_STEPS = 24;
 
 export interface TurnPorts {
 	model: ModelPort;
@@ -154,43 +150,6 @@ export const TURN_TOOLS: Tool[] = [
 	},
 ];
 
-export function estimateTokens(messages: Message[], systemPrompt = ""): number {
-	return Math.ceil(estimateContextChars(messages, systemPrompt) / 4);
-}
-
-function estimateContextChars(messages: Message[], systemPrompt = ""): number {
-	let chars = systemPrompt.length;
-	for (const message of messages) {
-		chars += JSON.stringify(message).length;
-	}
-	return chars;
-}
-
-function clip(text: string): string {
-	return text.length > MAX_TOOL_RESULT_CHARS
-		? `${text.slice(0, MAX_TOOL_RESULT_CHARS)}\n…[truncated ${text.length - MAX_TOOL_RESULT_CHARS} chars]`
-		: text;
-}
-
-function detail(text: string): string {
-	return text.length > STEP_DETAIL_CHARS
-		? `${text.slice(0, STEP_DETAIL_CHARS)}\n… ${text.length - STEP_DETAIL_CHARS} more characters not shown`
-		: text;
-}
-
-function renderRun(result: SandboxRunResult): string {
-	const parts: string[] = [];
-	if (result.logs.length) parts.push(`console:\n${result.logs.join("\n")}`);
-	if (result.ok) {
-		parts.push(
-			`return value:\n${result.result === undefined ? "(undefined)" : JSON.stringify(result.result, null, 1)}`,
-		);
-	} else {
-		parts.push(`error: ${result.error ?? "unknown"}`);
-	}
-	return clip(parts.join("\n\n"));
-}
-
 function assistantText(message: AssistantMessage): string {
 	return message.content
 		.filter(
@@ -206,83 +165,6 @@ const NO_ANSWER_PREFIX = "model returned no answer";
 function noAnswerReason(message: AssistantMessage): string {
 	const thinking = message.content.some((block) => block.type === "thinking");
 	return `${NO_ANSWER_PREFIX}: ${message.model} stopped with "${message.stopReason}" after ${message.usage.output} output tokens${thinking ? ", all of them reasoning" : ""}`;
-}
-
-function toolResult(
-	call: ToolCall,
-	text: string,
-	isError: boolean,
-	now: number,
-): ToolResultMessage {
-	return {
-		role: "toolResult",
-		toolCallId: call.id,
-		toolName: call.name,
-		content: [{ type: "text", text }],
-		isError,
-		timestamp: now,
-	};
-}
-
-/**
- * Give every tool call in `history` a result. A turn that stopped between a
- * model message and its tool results left calls open, and providers reject a
- * call without a result. Discard results whose calls were lost by older
- * compaction cuts; providers reject those too.
- */
-export function closeOpenToolCalls(history: Message[]): Message[] {
-	const closed: Message[] = [];
-	let open: ToolCall[] = [];
-	const close = () => {
-		for (const call of open)
-			closed.push(
-				toolResult(
-					call,
-					"No result: the turn stopped before this call returned. Check whether it took effect before repeating it.",
-					true,
-					0,
-				),
-			);
-		open = [];
-	};
-	for (const message of history) {
-		if (message.role === "toolResult") {
-			if (!open.some((call) => call.id === message.toolCallId)) continue;
-			open = open.filter((call) => call.id !== message.toolCallId);
-		} else {
-			close();
-			if (message.role === "assistant")
-				open = message.content.filter(
-					(block): block is ToolCall => block.type === "toolCall",
-				);
-		}
-		closed.push(message);
-	}
-	close();
-	return closed;
-}
-
-function findCompactionBoundary(history: Message[], retainedChars: number) {
-	const maxRows = Math.max(2, Math.floor(history.length * 0.3));
-	const earliestCut = Math.max(1, history.length - maxRows);
-	let cut = history.length;
-	while (cut > earliestCut) {
-		// A user or assistant message starts a group. Keep that message and
-		// its following tool results together, including any synthetic results.
-		let start = cut - 1;
-		while (start >= earliestCut && history[start]?.role === "toolResult")
-			start -= 1;
-		if (start < earliestCut) break;
-
-		retainedChars -= estimateContextChars(
-			closeOpenToolCalls(history.slice(start, cut)),
-		);
-		// An oversized newest group goes into the summary in full. In that
-		// case there is no raw history before the new user message.
-		if (retainedChars < 0) break;
-		cut = start;
-	}
-	return cut;
 }
 
 export async function runTurn(
@@ -349,26 +231,21 @@ export async function runTurn(
 					: {}),
 				timestamp: now(),
 			};
-	const inputBudget = ports.model.contextWindow - ports.model.maxOutputTokens;
-	const budget = Math.floor(inputBudget * COMPACTION_TRIGGER_RATIO);
-	if (
-		userMessage &&
-		history.length > 0 &&
-		estimateTokens([...history, userMessage], systemPrompt) > budget
-	) {
+	const compactionMessageCount = userMessage
+		? compactionCut({
+				history,
+				userMessage,
+				systemPrompt,
+				baseSystemPrompt: input.systemPrompt,
+				model: ports.model,
+			})
+		: 0;
+	if (compactionMessageCount > 0) {
 		await ports.emit({
 			type: "compacting",
 			data: { messages: history.length },
 		});
-		// Reserve room for the fresh user message and the replacement summary
-		// as well as the model's answer.
-		const summaryWrapper = priorConversation(" ").length - 1;
-		const retainedChars =
-			Math.min(budget, inputBudget - ports.model.maxOutputTokens) * 4 -
-			estimateContextChars([userMessage], input.systemPrompt) -
-			summaryWrapper;
-		const cut = findCompactionBoundary(history, retainedChars);
-		const dropped = history.slice(0, cut);
+		const dropped = history.slice(0, compactionMessageCount);
 		const summarized = await ports.summarize(
 			closeOpenToolCalls(dropped),
 			input.priorSummary,
@@ -376,7 +253,7 @@ export async function runTurn(
 		await recordUsage(summarized.usage);
 		const summary = summarized.summary.trim();
 		if (summary) {
-			history = history.slice(cut);
+			history = history.slice(compactionMessageCount);
 			compaction = {
 				summary,
 				droppedMessages: dropped.length,
@@ -578,7 +455,7 @@ export async function runTurn(
 					step: steps,
 					toolCallId: call.id,
 					chars: code.length,
-					code: detail(code),
+					code: stepDetail(code),
 				},
 			});
 			const started = now();
@@ -605,7 +482,7 @@ export async function runTurn(
 					ok: run.ok,
 					durationMs: now() - started,
 					...(run.error ? { error: run.error } : {}),
-					result: detail(rendered),
+					result: stepDetail(rendered),
 				},
 			});
 			const result: WorkspaceToolResultMessage = toolResult(

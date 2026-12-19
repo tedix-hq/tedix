@@ -15,14 +15,14 @@ import type { ModelPort } from "./model";
 import { RUN_CODE_TOOL } from "./prompt";
 import type { SandboxRunResult } from "./runtime";
 import { sandboxTimeoutError } from "./sandbox";
+import { closeOpenToolCalls } from "./turn-compaction";
 import {
-	closeOpenToolCalls,
 	runTurn,
-	STEP_DETAIL_CHARS,
 	type TurnInput,
 	type TurnPorts,
 	type TurnProgress,
 } from "./turn-loop";
+import { STEP_DETAIL_CHARS } from "./turn-tool-results";
 
 function fauxModel(...responses: AssistantMessage[]) {
 	const core = createFauxCore({ tokensPerSecond: 0 });

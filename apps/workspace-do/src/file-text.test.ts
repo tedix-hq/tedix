@@ -15,7 +15,7 @@ import {
 	searchTextLines,
 } from "./file-text";
 import type { WorkspaceStorage } from "./runtime";
-import { MAX_TOOL_RESULT_CHARS } from "./turn-loop";
+import { MAX_TOOL_RESULT_CHARS } from "./turn-tool-results";
 
 describe("reading a file's text in parts", () => {
 	test("a final line break does not start another line", () => {

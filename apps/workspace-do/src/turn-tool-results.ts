@@ -1,0 +1,44 @@
+import type { ToolCall, ToolResultMessage } from "@earendil-works/pi-ai";
+import type { SandboxRunResult } from "./runtime";
+
+export const MAX_TOOL_RESULT_CHARS = 32 * 1024;
+/** The most characters of a step's code or result that go to the chat. */
+export const STEP_DETAIL_CHARS = 4_000;
+
+export function stepDetail(text: string): string {
+	return text.length > STEP_DETAIL_CHARS
+		? `${text.slice(0, STEP_DETAIL_CHARS)}\n… ${text.length - STEP_DETAIL_CHARS} more characters not shown`
+		: text;
+}
+
+export function renderRun(result: SandboxRunResult): string {
+	const parts: string[] = [];
+	if (result.logs.length) parts.push(`console:\n${result.logs.join("\n")}`);
+	if (result.ok) {
+		parts.push(
+			`return value:\n${result.result === undefined ? "(undefined)" : JSON.stringify(result.result, null, 1)}`,
+		);
+	} else {
+		parts.push(`error: ${result.error ?? "unknown"}`);
+	}
+	const text = parts.join("\n\n");
+	return text.length > MAX_TOOL_RESULT_CHARS
+		? `${text.slice(0, MAX_TOOL_RESULT_CHARS)}\n…[truncated ${text.length - MAX_TOOL_RESULT_CHARS} chars]`
+		: text;
+}
+
+export function toolResult(
+	call: ToolCall,
+	text: string,
+	isError: boolean,
+	now: number,
+): ToolResultMessage {
+	return {
+		role: "toolResult",
+		toolCallId: call.id,
+		toolName: call.name,
+		content: [{ type: "text", text }],
+		isError,
+		timestamp: now,
+	};
+}

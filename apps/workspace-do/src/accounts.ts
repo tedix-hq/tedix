@@ -11,7 +11,7 @@ import type {
 } from "@tedix/api-contract/schemas/os-workspace-resources";
 import type { TenantDataPort } from "./data-port-tenant";
 import { boundedEventText } from "./event-ledger";
-import { MAX_TOOL_RESULT_CHARS } from "./turn-loop";
+import { MAX_TOOL_RESULT_CHARS } from "./turn-tool-results";
 import type { WorkspaceScope } from "./env";
 import type { ConnectionRequest } from "./bindings";
 
