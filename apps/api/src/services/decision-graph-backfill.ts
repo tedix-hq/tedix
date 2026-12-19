@@ -6,11 +6,11 @@ import {
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { upsertDecisionEdges } from "@tedix/db/queries/decision-edges";
 import {
-	planDecisionGraphBackfillPage,
-	getDecisionGraphBackfillCheckpoint,
 	advanceDecisionGraphBackfillCheckpoint,
+	getDecisionGraphBackfillCheckpoint,
 	nextDecisionGraphBackfillOrganization,
-} from "@tedix/db/queries/decision-graph-backfill";
+} from "@tedix/db/queries/decision-graph-backfill/checkpoints";
+import { planDecisionGraphBackfillPage } from "@tedix/db/queries/decision-graph-backfill/planner";
 
 export async function runDecisionGraphBackfillPage(
 	db: DbQueryClient,

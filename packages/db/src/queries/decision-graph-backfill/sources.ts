@@ -1,7 +1,5 @@
-/** Bounded historical sources and durable progress for the decision maintenance tick. */
 import {
 	and,
-	asc,
 	eq,
 	gt,
 	inArray,
@@ -12,45 +10,29 @@ import {
 } from "drizzle-orm";
 import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
 import { alias as pgAlias } from "drizzle-orm/pg-core";
-import { coreTable } from "../core-store/client";
-import { booleanValue, coreStore, jsonRead } from "../core-store/dialect";
-import {
-	DECISION_GRAPH_BACKFILL_PHASES,
-	DecisionGraphBackfillCursorSchema,
-	type DecisionGraphBackfillCursor,
-} from "@tedix/api-contract/schemas/decision-graph-backfill";
-import type { DbQueryClient } from "../query-client";
-import { advancePlatformCronCheckpoint } from "./platform-cron-executions";
-import { organizations } from "../schema/organizations";
-import { platformCronCheckpoints } from "../schema/platform-cron-executions";
-import { tediApprovalRequests } from "../schema/approvals";
-import { memoryFacts } from "../schema/memory-facts";
-import { workspaceOutputIndex } from "../schema/workspace-feed";
-import { tediRationaleRecords } from "../schema/rationale-records";
+import type { DecisionGraphBackfillCursor } from "@tedix/api-contract/schemas/decision-graph-backfill";
+import { coreTable } from "../../core-store/client";
+import { booleanValue, coreStore, jsonRead } from "../../core-store/dialect";
+import type { DbQueryClient } from "../../query-client";
+import { tediApprovalRequests } from "../../schema/approvals";
+import { memoryFacts } from "../../schema/memory-facts";
+import { workspaceOutputIndex } from "../../schema/workspace-feed";
+import { tediRationaleRecords } from "../../schema/rationale-records";
 import {
 	workApprovalDecisions,
 	workApprovalProposals,
-} from "../schema/work-approvals";
+} from "../../schema/work-approvals";
 import {
 	workInteractionResponses,
 	workInteractions,
-} from "../schema/work-interactions";
-import { workEvidence } from "../schema/work-evidence";
+} from "../../schema/work-interactions";
+import { workEvidence } from "../../schema/work-evidence";
 import {
 	workItemComments,
 	workItemRelations,
 	workItems,
-} from "../schema/work-items";
-import type { DecisionEdgeInput } from "./decision-edges";
+} from "../../schema/work-items";
 
-type Source = {
-	id: string;
-	at: string;
-	subjectId: string | null;
-	targetId: string | null;
-	extraId: string | null;
-	data: string | null;
-};
 const NULL_SOURCE_FIELD = sql`NULL`;
 
 /** Every phase projects the same raw, uniquely named Source columns. */
@@ -75,25 +57,13 @@ function sourceFields(fields: {
 		data: sql<string | null>`${fields.data ?? NULL_SOURCE_FIELD}`.as("data"),
 	};
 }
-const CHECKPOINT = "decision-graph-backfill:v1:";
-const DECISION_GRAPH_BACKFILL_BATCH_SIZE = 50;
 
 /** These scans use the existing tenant indexes and a stable primary-key cursor. */
-export async function planDecisionGraphBackfillPage(
+export async function readBackfillSources(
 	db: DbQueryClient,
-	organizationId: string,
-	input: { cursor?: DecisionGraphBackfillCursor | null; limit?: number },
+	{ organizationId: org, phase, afterId: after }: DecisionGraphBackfillCursor,
+	limit: number,
 ) {
-	const cursor = input.cursor
-		? DecisionGraphBackfillCursorSchema.parse(input.cursor)
-		: { organizationId, phase: "cards" as const, afterId: "" };
-	if (cursor.organizationId !== organizationId)
-		throw new Error("Backfill cursor belongs to another organization");
-	const limit = input.limit ?? DECISION_GRAPH_BACKFILL_BATCH_SIZE;
-	if (!Number.isInteger(limit) || limit < 1 || limit > 50)
-		throw new Error("Backfill page limit must be within 1..50");
-	const org = organizationId;
-	const after = cursor.afterId;
 	// Each statement selects unique output names and binds at most nine values.
 	const alias =
 		coreStore(db) === "postgres"
@@ -367,247 +337,27 @@ export async function planDecisionGraphBackfillPage(
 				.limit(limit);
 		},
 	};
-	const rows: Source[] = await queries[cursor.phase]();
-	const edges: DecisionEdgeInput[] = [];
-	const add = (
-		row: Source,
-		kind: DecisionEdgeInput["kind"],
-		fromKind: DecisionEdgeInput["from"]["kind"],
-		fromId: string | null,
-		toKind: DecisionEdgeInput["to"]["kind"],
-		toId: string | null,
-		note: string,
-	) => {
-		if (!fromId || !toId || (fromKind === toKind && fromId === toId)) return;
-		edges.push({
-			kind,
-			from: { kind: fromKind, id: fromId },
-			to: { kind: toKind, id: toId },
-			source: "backfill",
-			confidence: 1,
-			evidenceRef: `${cursor.phase}:${row.id}`,
-			note,
-			occurredAt: row.at,
-		});
-	};
-	// Resolve curation successors in one tenant-fenced, <=50-id lookup.
-	const successors = new Map<string, { id: string; duplicate: boolean }>();
-	if (cursor.phase === "cards") {
-		for (const row of rows) {
-			let metadata;
-			try {
-				metadata = row.data ? JSON.parse(row.data) : {};
-			} catch {
-				metadata = {};
-			}
-			const curation = metadata?.curation;
-			if (typeof curation?.successorId === "string" && curation.successorId)
-				successors.set(row.id, {
-					id: curation.successorId,
-					duplicate: curation.retirement?.reason === "duplicate",
-				});
-		}
-	}
-	const ids = [...new Set([...successors.values()].map((s) => s.id))];
-	const validSuccessors = new Set(
-		ids.length
-			? (
-					await db
-						.select({ id: interactions.id })
-						.from(interactions)
-						.where(
-							and(eq(interactions.orgId, org), inArray(interactions.id, ids)),
-						)
-						.limit(50)
-				).map((r) => r.id)
-			: [],
-	);
-	for (const row of rows) {
-		switch (cursor.phase) {
-			case "cards": {
-				add(
-					row,
-					"card_from_work",
-					"deck_card",
-					row.subjectId,
-					"work_item",
-					row.targetId,
-					"Source Work item",
-				);
-				add(
-					row,
-					"involves",
-					"deck_card",
-					row.subjectId,
-					"person",
-					row.extraId,
-					"Asked person",
-				);
-				const next = successors.get(row.id);
-				if (next && validSuccessors.has(next.id)) {
-					add(
-						row,
-						"supersedes",
-						"deck_card",
-						next.id,
-						"deck_card",
-						row.id,
-						"Replacement card",
-					);
-					if (next.duplicate)
-						add(
-							row,
-							"same_as",
-							"deck_card",
-							row.id,
-							"deck_card",
-							next.id,
-							"Merged duplicate",
-						);
-				}
-				break;
-			}
-			case "responses":
-			case "approvals":
-			case "tedi_approvals": {
-				const cardId =
-					cursor.phase === "approvals"
-						? `work-approval:${row.subjectId}`
-						: cursor.phase === "tedi_approvals"
-							? `approval:${row.subjectId}`
-							: row.subjectId;
-				add(
-					row,
-					"card_answers",
-					"deck_card",
-					cardId,
-					"decision",
-					row.id,
-					"Recorded answer",
-				);
-				add(
-					row,
-					"decided_by",
-					"work_item",
-					row.targetId,
-					"decision",
-					row.id,
-					"Recorded decision",
-				);
-				break;
-			}
-			case "decisions":
-				add(
-					row,
-					"decided_by",
-					"work_item",
-					row.subjectId,
-					"decision",
-					row.id,
-					"Recorded decision",
-				);
-				break;
-			case "work_items":
-			case "comments":
-				add(
-					row,
-					"involves",
-					"work_item",
-					row.subjectId,
-					"person",
-					row.targetId,
-					"Work participant",
-				);
-				break;
-			case "relations":
-				add(
-					row,
-					"blocks",
-					"work_item",
-					row.subjectId,
-					"work_item",
-					row.targetId,
-					"Blocked Work item",
-				);
-				break;
-			case "instructions":
-				add(
-					row,
-					"decided_by",
-					"work_item",
-					row.subjectId,
-					row.targetId === "decision" ? "decision" : "owner_instruction",
-					row.id,
-					"Captured owner instruction",
-				);
-				break;
-			case "evidence":
-				add(
-					row,
-					"evidence",
-					"work_item",
-					row.subjectId,
-					row.extraId === "output" ? "output" : "work_item",
-					row.targetId,
-					"Linked evidence",
-				);
-				break;
-		}
-	}
-	const unique = [
-		...new Map(
-			edges.map((e) => [JSON.stringify([e.from, e.kind, e.to]), e]),
-		).values(),
-	];
-	const nextPhase =
-		DECISION_GRAPH_BACKFILL_PHASES[
-			DECISION_GRAPH_BACKFILL_PHASES.indexOf(cursor.phase) + 1
-		];
-	const nextCursor: DecisionGraphBackfillCursor | null =
-		rows.length === limit
-			? { ...cursor, afterId: rows.at(-1)!.id }
-			: nextPhase
-				? { organizationId, phase: nextPhase, afterId: "" }
-				: null;
-	return { scanned: rows.length, edges: unique, nextCursor };
+	return queries[phase]();
 }
 
-export async function getDecisionGraphBackfillCheckpoint(
+/** Resolve curation successors in one tenant-fenced lookup for a backfill page. */
+export async function readBackfillSuccessorIds(
 	db: DbQueryClient,
-	key: string,
+	organizationId: string,
+	ids: string[],
 ) {
-	const checkpoints = coreTable(db, platformCronCheckpoints);
-	const [row] = await db
-		.select()
-		.from(checkpoints)
-		.where(eq(checkpoints.scheduleId, CHECKPOINT + key))
-		.limit(1);
-	return row?.through ?? null;
-}
-/** Compare-and-set progress; a delayed duplicate tick cannot rewind a newer cursor. */
-export async function advanceDecisionGraphBackfillCheckpoint(
-	db: DbQueryClient,
-	key: string,
-	previous: string | null,
-	next: string,
-) {
-	await advancePlatformCronCheckpoint(db, {
-		scheduleId: CHECKPOINT + key,
-		through: next,
-		mode: "cas",
-		previous,
-	});
-}
-export async function nextDecisionGraphBackfillOrganization(
-	db: DbQueryClient,
-	afterId: string,
-) {
-	const orgs = coreTable(db, organizations);
-	const [row] = await db
-		.select({ id: orgs.id })
-		.from(orgs)
-		.where(gt(orgs.id, afterId))
-		.orderBy(asc(orgs.id))
-		.limit(1);
-	return row?.id ?? null;
+	if (!ids.length) return new Set<string>();
+	const interactions = coreTable(db, workInteractions);
+	const rows = await db
+		.select({ id: interactions.id })
+		.from(interactions)
+		.where(
+			and(
+				eq(interactions.orgId, organizationId),
+				// bound-params: The planner collects at most one successor ID per row of a page capped at 50.
+				inArray(interactions.id, ids),
+			),
+		)
+		.limit(50);
+	return new Set(rows.map((row) => row.id));
 }

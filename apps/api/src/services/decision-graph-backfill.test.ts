@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { planDecisionGraphBackfillPage } from "@tedix/db/queries/decision-graph-backfill";
+import { planDecisionGraphBackfillPage } from "@tedix/db/queries/decision-graph-backfill/planner";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
