@@ -131,23 +131,30 @@ export function toNumber(value: unknown): number {
  */
 export function parseEvidenceFactIds(evidence: string): string[] {
 	try {
-		const parsed = JSON.parse(evidence);
-		if (Array.isArray(parsed))
-			return parsed.filter((x) => typeof x === "string");
-		if (typeof parsed === "object" && parsed !== null) {
-			if (Array.isArray(parsed.factIds)) return parsed.factIds;
-			if (Array.isArray(parsed.facts))
-				return parsed.facts.map((f: { id?: string }) => f.id).filter(Boolean);
-			if (Array.isArray(parsed.retrievedFacts)) {
-				return parsed.retrievedFacts
-					.map((f: { id?: string; factId?: string }) => f.id ?? f.factId)
-					.filter(Boolean);
-			}
-		}
+		const parsed: unknown = JSON.parse(evidence);
+		if (Array.isArray(parsed)) return parsed.filter(isFactId);
+		if (typeof parsed !== "object" || parsed === null) return [];
+		const record = parsed as Record<string, unknown>;
+		if (Array.isArray(record.factIds)) return record.factIds.filter(isFactId);
+		if (Array.isArray(record.facts))
+			return record.facts.map((f) => factField(f, "id")).filter(isFactId);
+		if (Array.isArray(record.retrievedFacts))
+			return record.retrievedFacts
+				.map((f) => factField(f, "id") ?? factField(f, "factId"))
+				.filter(isFactId);
 		return [];
 	} catch {
 		return [];
 	}
+}
+
+function isFactId(value: unknown): value is string {
+	return typeof value === "string" && value.length > 0;
+}
+
+function factField(fact: unknown, key: "id" | "factId"): unknown {
+	if (typeof fact !== "object" || fact === null) return undefined;
+	return (fact as Record<string, unknown>)[key];
 }
 
 export type AdoptUnownedLegacyNodes = (
