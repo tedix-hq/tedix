@@ -4,10 +4,10 @@
  * `bun scripts/run-tests.ts` runs these lanes in order
  * (standalone scripts run with cores minus one workers):
  *
- * 1. every `src/*.test.ts` as its own `bun run` process — they are node:assert
- *    scripts, not bun:test suites, and each wants a fresh module registry;
+ * 1. standalone `src/*.test.ts` scripts, each in its own `bun run` process
+ *    for a fresh module registry;
  * 2. the bun:test suites under `src/brain/`;
- * 3. the email ingress and embedded approval tests under vitest;
+ * 3. the tests that need Vitest, including module mocks;
  * 4. the provider submission test under the workers config;
  * 5. the isolated fetch redirect compatibility tests under workerd.
  *
@@ -30,6 +30,7 @@ const vp = join(workspace, "..", "..", "node_modules", ".bin", "vp");
 /** Needs workerd for its provider SDK imports; `test:provider` runs it. */
 const EXCLUDED = new Set(["src/model-generation.test.ts"]);
 const VITEST_TESTS = [
+	"src/embedded-capability-adapter.test.ts",
 	"test/email-ingress.test.ts",
 	"test/email-header-parsing.test.ts",
 	"test/email-sender-policy.test.ts",
@@ -46,7 +47,7 @@ function scriptTests(): string[] {
 	return readdirSync(join(workspace, "src"))
 		.filter((name) => name.endsWith(".test.ts"))
 		.map((name) => `src/${name}`)
-		.filter((file) => !EXCLUDED.has(file))
+		.filter((file) => !EXCLUDED.has(file) && !VITEST_TESTS.includes(file))
 		.sort();
 }
 
