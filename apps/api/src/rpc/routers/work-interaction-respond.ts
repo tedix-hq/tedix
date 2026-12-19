@@ -319,7 +319,7 @@ export async function saveInteractionResponse(
 			}
 		}
 		const { executeDecisionCardEffect } =
-			await import("../../services/decision-card-effects");
+			await import("../../services/decision-card-effect-execution");
 		const decisionResponse = await executeDecisionCardEffect(context, {
 			orgId,
 			interactionId: input.requestId,

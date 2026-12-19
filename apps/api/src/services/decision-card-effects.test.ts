@@ -12,7 +12,7 @@ import {
 } from "@tedix/api-contract/schemas/os-decision-deck";
 import { describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../rpc/orpc";
-import { executeDecisionCardEffect } from "./decision-card-effects";
+import { executeDecisionCardEffect } from "./decision-card-effect-execution";
 
 const org = "00000000-0000-4000-8000-000000000001";
 const work = "00000000-0000-4000-8000-000000000002";
