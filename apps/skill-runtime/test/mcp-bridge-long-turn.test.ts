@@ -7,7 +7,8 @@ import {
 } from "@tedix/api-contract/schemas/skill-move-schemas";
 import { buildRuntimeRunId } from "@tedix/api-contract/utils/runtime-identity";
 import { deriveHkdfHmacKey, hmacSha256 } from "@tedix/worker-kit/crypto";
-import type { McpBridgeProps, McpCallRequest } from "../src/mcp-bridge";
+import type { McpCallRequest } from "../src/mcp-bridge";
+import type { McpBridgeProps } from "../src/mcp-bridge-types";
 
 mock.module("cloudflare:workers", () => ({
 	WorkerEntrypoint: class {},

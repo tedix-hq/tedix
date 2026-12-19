@@ -13,10 +13,7 @@ import {
 	type SkillWorkflowTediTaskReference,
 } from "@tedix/api-contract/schemas/skill-move-schemas";
 import { deriveHkdfHmacKey, hmacSha256 } from "@tedix/worker-kit/crypto";
-import {
-	type CapabilityManifest,
-	isMethodAllowed,
-} from "@tedix/api-contract/utils/skill-manifest";
+import { isMethodAllowed } from "@tedix/api-contract/utils/skill-manifest";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	McpConnectionRequiredError,
@@ -39,10 +36,12 @@ import {
 	rememberCodeModeRoute,
 	rememberReachedTool,
 } from "./mcp-bridge-run-state";
-import {
-	createMcpBridgeTransport,
-	type McpToolCallParams,
-} from "./mcp-bridge-transport";
+import { createMcpBridgeTransport } from "./mcp-bridge-transport";
+import type {
+	McpBridgeEnv,
+	McpBridgeProps,
+	McpToolCallParams,
+} from "./mcp-bridge-types";
 import {
 	AGGREGATE_NAMESPACES,
 	codeModeAppNamespaces,
@@ -106,37 +105,6 @@ const RETIRED_TEDI_TOOL_NAMES = new Map([
 	["work_items_list", "list_work_items"],
 ]);
 
-/** Props attached to a tenant-specific {@link McpBridge} stub. */
-export interface McpBridgeProps {
-	manifest: CapabilityManifest;
-	tediId: string;
-	/** Owning organization's Code Mode aggregate app slug. */
-	aggregateMcpSlug: string;
-	/** Owning tedi's configured namespace within that aggregate. */
-	tediNamespace?: string | null;
-	orgId: string;
-	skillId: string;
-	runId: string;
-	executionEpoch: number;
-	namespaceToSlug: Record<string, string>;
-	mcpBaseHost: string;
-	/**
-	 * Service token / scope to authenticate against apps/mcp. This is the
-	 * platform service token — apps/mcp checks `X-Service-Binding` and uses
-	 * the supplied tediId/orgId to scope calls.
-	 */
-	serviceToken: string;
-	/**
-	 * Run-starter provenance from the admission row. Host-side
-	 * props, so tenant workflow code can neither read nor forge it; the
-	 * gateway turns "user:*" values into an operator-consent attestation on
-	 * tedi-bound dispatches.
-	 */
-	startedBy?: string | null;
-	/** Canonical Work Item admitted with the run; host-owned provenance. */
-	workItemId?: string | null;
-}
-
 export interface McpCallRequest {
 	namespace: string;
 	method: string;
@@ -150,10 +118,6 @@ export interface McpCallRequest {
 	sensitiveOutput?: boolean;
 	receiptStepCount?: number;
 	connectionBinding?: ConnectionRecovery;
-}
-
-export interface McpBridgeEnv {
-	MCP_SERVICE: Fetcher;
 }
 
 /**

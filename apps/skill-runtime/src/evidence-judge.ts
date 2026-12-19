@@ -25,7 +25,8 @@ import {
 	JUDGE_PROMPT_VERSION,
 	sealedVerdict,
 } from "./evidence-entailment";
-import { callMcpTool, type McpBridgeProps } from "./mcp-bridge";
+import { callMcpTool } from "./mcp-bridge";
+import type { McpBridgeProps } from "./mcp-bridge-types";
 import type { WorkflowMcpCallContext } from "./workflow-identity";
 
 /** Recorded on every sealed verdict so a run says which judge decided it. */

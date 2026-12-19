@@ -11,7 +11,7 @@
 
 import { WORKFLOW_SYNTH_SESSION_PREFIX } from "@tedix/api-contract/utils/runtime-identity";
 import type { CapabilityManifest } from "@tedix/api-contract/utils/skill-manifest";
-import type { McpBridgeProps } from "./mcp-bridge";
+import type { McpBridgeProps } from "./mcp-bridge-types";
 import * as z from "zod";
 import { extractPendingTediTaskId } from "./mcp-bridge-utils";
 import type { WorkflowMcpCallContext } from "./workflow-identity";

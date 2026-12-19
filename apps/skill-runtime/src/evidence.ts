@@ -62,7 +62,8 @@ import {
 	CalibrateRequestSchema,
 	VerifyRequestSchema,
 } from "./evidence-requests";
-import { callMcpTool, type McpBridgeProps } from "./mcp-bridge";
+import { callMcpTool } from "./mcp-bridge";
+import type { McpBridgeProps } from "./mcp-bridge-types";
 import type { WorkflowMcpCallContext } from "./workflow-identity";
 
 const SCRAPE_CONCURRENCY = 4;

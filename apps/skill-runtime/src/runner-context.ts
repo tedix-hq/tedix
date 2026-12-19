@@ -4,7 +4,8 @@ import type { ArtifactBridge, ArtifactBridgeProps } from "./artifacts";
 import type { EvidenceBridge, EvidenceBridgeProps } from "./evidence";
 import type { ReasonBridge } from "./reason";
 import type { ReasonBridgeProps } from "./reason-core";
-import type { McpBridge, McpBridgeProps } from "./mcp-bridge";
+import type { McpBridge } from "./mcp-bridge";
+import type { McpBridgeProps } from "./mcp-bridge-types";
 import type { RationaleBridge } from "./rationale";
 
 export interface LoadSkillRuntimeInput {
