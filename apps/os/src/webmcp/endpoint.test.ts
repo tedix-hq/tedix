@@ -1,378 +1,265 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import type { WidgetServiceIdentity } from "../widgets/proxy";
 import { handleOsPortableCall, handleWebMcpEndpoint } from "./endpoint";
 
-interface UpstreamCall {
-	url: string;
-	headers: Record<string, string>;
-	body: Record<string, unknown>;
-}
-
-/** Mocks the modern stateless cycle: discovery, then the configured call. */
-function mockUpstream(result: unknown = { ok: true }): UpstreamCall[] {
-	const calls: UpstreamCall[] = [];
+function mockUpstream(result: unknown = {}) {
+	const calls: {
+		url: string;
+		headers: Record<string, string>;
+		body: unknown;
+	}[] = [];
 	vi.stubGlobal(
 		"fetch",
 		async (input: RequestInfo | URL, init?: RequestInit) => {
-			const headers: Record<string, string> = {};
-			new Headers(init?.headers).forEach((value, key) => {
-				headers[key] = value;
-			});
 			const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+			const headers = Object.fromEntries(new Headers(init?.headers));
 			calls.push({ url: String(input), headers, body });
-			if (body.method === "server/discover") {
-				return new Response(
-					JSON.stringify({
-						jsonrpc: "2.0",
-						id: body.id,
-						result: { supportedVersions: ["2026-07-28"] },
-					}),
-					{ headers: { "Content-Type": "application/json" } },
-				);
-			}
-			return new Response(
-				JSON.stringify({ jsonrpc: "2.0", id: body.id, result }),
-				{ headers: { "Content-Type": "application/json" } },
-			);
+			return Response.json({
+				jsonrpc: "2.0",
+				id: body.id,
+				result:
+					body.method === "server/discover"
+						? { supportedVersions: ["2026-07-28"] }
+						: result,
+			});
 		},
 	);
 	return calls;
 }
 
-function post(body: unknown, init: RequestInit = {}): [Request, URL] {
-	const url = new URL("https://acme.os.tedix.dev/mcp");
-	const request = new Request(url, {
-		...init,
+function post(url: URL, body: unknown, headers: Record<string, string>) {
+	return new Request(url, {
 		method: "POST",
-		body: JSON.stringify(body),
-		headers: {
-			Cookie: "DS=session-jwt",
-			"Content-Type": "application/json",
-			...init.headers,
-		},
-	});
-	return [request, url];
+		headers: { "Content-Type": "application/json", ...headers },
+		body: body instanceof ReadableStream ? body : JSON.stringify(body),
+		duplex: "half",
+	} as RequestInit);
 }
 
 afterEach(() => {
 	vi.unstubAllGlobals();
+	vi.restoreAllMocks();
 });
 
 describe("signed OS portable relay", () => {
+	const url = new URL("https://tedix.os.tedix.dev/_tedix/webmcp/portable-call");
 	const identity = {
 		sessionToken: "signed-user",
 		tenantId: "org_tedix",
 		browserMcpScopes: ["mcp:apps.read"],
 	};
+	const valid = {
+		token: "signed-route",
+		routeId: "workspaces",
+		callable: "os.list_os_workspaces",
+		args: { limit: 2 },
+	};
 	function portable(
-		body: unknown,
-		referer = "https://tedix.os.tedix.dev/workspaces",
+		authorize: () => Promise<boolean>,
+		body: unknown = valid,
+		headers: Record<string, string> = {},
 	) {
-		const url = new URL(
-			"https://tedix.os.tedix.dev/_tedix/webmcp/portable-call",
-		);
-		return [
-			new Request(url, {
-				method: "POST",
-				headers: {
-					Origin: url.origin,
-					Referer: referer,
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify(body),
-			}),
-			url,
-		] as const;
+		const request = post(url, body, {
+			Origin: url.origin,
+			Referer: `${url.origin}/workspaces`,
+			...headers,
+		});
+		return handleOsPortableCall(request, url, "tedix", identity, authorize);
 	}
-	it("verifies route before invoking the exact callable under the human MCP session", async () => {
-		const calls = mockUpstream({
-			structuredContent: { executionId: "one", result: { data: [] } },
-		});
+
+	it("routes the authorized callable and arguments under the verified session", async () => {
+		const calls = mockUpstream();
 		const authorize = vi.fn(async () => true);
-		const [request, url] = portable({
-			token: "signed-route",
-			routeId: "workspaces",
-			callable: "os.list_os_workspaces",
-			args: { limit: 2 },
-		});
-		const response = await handleOsPortableCall(
-			request,
-			url,
-			"tedix",
-			identity,
-			authorize,
-		);
-		expect(response.status).toBe(200);
+		expect((await portable(authorize)).status).toBe(200);
 		expect(authorize).toHaveBeenCalledWith({
-			token: "signed-route",
-			routeId: "workspaces",
-			callable: "os.list_os_workspaces",
-			args: { limit: 2 },
+			...valid,
 			origin: url.origin,
 			refererPathname: "/workspaces",
 		});
-		expect(calls.at(-1)?.body).toMatchObject({
-			method: "tools/call",
-			params: {
-				name: "code",
-				arguments: {
-					code: 'async () => await os.list_os_workspaces({"limit":2})',
+		expect(calls.at(-1)).toMatchObject({
+			headers: { authorization: "Bearer signed-user" },
+			body: {
+				method: "tools/call",
+				params: {
+					name: "code",
+					arguments: {
+						code: 'async () => await os.list_os_workspaces({"limit":2})',
+					},
 				},
 			},
 		});
 	});
-	it("refuses a stale page, invalid callable or denied token before MCP", async () => {
+
+	it("rejects foreign pages and invalid callables locally and honors route denial", async () => {
 		const calls = mockUpstream();
 		const deny = vi.fn(async () => false);
-		const valid = {
-			token: "signed-route",
-			routeId: "workspaces",
-			callable: "os.list_os_workspaces",
-			args: {},
-		};
-		for (const [request, url] of [
-			portable(valid, "https://other.os.tedix.dev/workspaces"),
-			portable({ ...valid, callable: "os.list();evil" }),
-			portable(valid, "https://tedix.os.tedix.dev/skills"),
-		]) {
-			const response = await handleOsPortableCall(
-				request,
-				url,
-				"tedix",
-				identity,
-				deny,
-			);
-			expect(response.status).toBeGreaterThanOrEqual(400);
-		}
+		const foreign = await portable(deny, valid, {
+			Referer: "https://other.os.tedix.dev/workspaces",
+		});
+		const invalid = await portable(deny, {
+			...valid,
+			callable: "os.list();evil",
+		});
+		expect(foreign.status).toBe(403);
+		expect(invalid.status).toBe(400);
+		expect(deny).not.toHaveBeenCalled();
+
+		const stale = await portable(deny, valid, {
+			Referer: `${url.origin}/skills`,
+		});
+		expect(stale.status).toBe(403);
+		expect(deny).toHaveBeenCalledWith(
+			expect.objectContaining({ refererPathname: "/skills" }),
+		);
 		expect(calls).toHaveLength(0);
 	});
-	it("refuses an oversized call by bytes, and by Content-Length before reading", async () => {
+
+	it("enforces the byte limit before authorization and skips declared oversized bodies", async () => {
 		const authorize = vi.fn(async () => true);
-		const valid = {
-			token: "signed-route",
-			routeId: "workspaces",
-			callable: "os.list_os_workspaces",
-		};
-		// 16,000 two-byte characters: under 32,000 UTF-16 units, over 32,000 bytes.
-		const [multibyte, url] = portable({
+		const multibyte = await portable(authorize, {
 			...valid,
 			args: { q: "é".repeat(16_000) },
 		});
-		const response = await handleOsPortableCall(
-			multibyte,
-			url,
-			"tedix",
-			identity,
-			authorize,
-		);
-		expect(response.status).toBe(413);
+		expect(multibyte.status).toBe(413);
 
 		const pull = vi.fn();
-		const declared = new Request(url, {
-			method: "POST",
-			headers: {
-				Origin: url.origin,
-				Referer: "https://tedix.os.tedix.dev/workspaces",
-				"Content-Type": "application/json",
-				"Content-Length": "32001",
-			},
-			body: new ReadableStream({ pull }, { highWaterMark: 0 }),
-			duplex: "half",
-		} as RequestInit);
-		const early = await handleOsPortableCall(
-			declared,
-			url,
-			"tedix",
-			identity,
-			authorize,
-		);
-		expect(early.status).toBe(413);
+		const stream = new ReadableStream({ pull }, { highWaterMark: 0 });
+		const declared = await portable(authorize, stream, {
+			"Content-Length": "32001",
+		});
+		expect(declared.status).toBe(413);
 		expect(pull).not.toHaveBeenCalled();
 		expect(authorize).not.toHaveBeenCalled();
 	});
 });
 
 describe("handleWebMcpEndpoint", () => {
-	it("cancels a chunked body without Content-Length once it passes 256 KiB", async () => {
+	const url = new URL("https://acme.os.tedix.dev/mcp");
+	function rpc(
+		method: string,
+		params?: object,
+		headers: Record<string, string> = {},
+	) {
+		return post(
+			url,
+			{ jsonrpc: "2.0", id: 7, method, params },
+			{ Cookie: "DS=session-jwt", ...headers },
+		);
+	}
+	function relay(request: Request, identity?: WidgetServiceIdentity) {
+		return handleWebMcpEndpoint(request, url, "acme", fetch, identity);
+	}
+
+	it("cancels an oversized chunked body before consuming the full stream", async () => {
 		const calls = mockUpstream();
-		const chunk = new Uint8Array(64 * 1024).fill(0x20);
+		const chunk = new Uint8Array(64 * 1024);
 		let pulled = 0;
-		let cancelled = false;
-		const body = new ReadableStream<Uint8Array>({
+		const cancel = vi.fn();
+		const body = new ReadableStream({
 			pull(controller) {
 				if (pulled >= 1024 * 1024) return controller.close();
 				pulled += chunk.byteLength;
 				controller.enqueue(chunk);
 			},
-			cancel() {
-				cancelled = true;
-			},
+			cancel,
 		});
-		const url = new URL("https://acme.os.tedix.dev/mcp");
-		const request = new Request(url, {
-			method: "POST",
-			body,
-			duplex: "half",
-			headers: { "Content-Type": "application/json" },
-		} as RequestInit);
-		expect(request.headers.get("Content-Length")).toBeNull();
-		const response = await handleWebMcpEndpoint(request, url, "acme");
+		const response = await relay(post(url, body, {}));
 		expect(response.status).toBe(413);
-		expect(cancelled).toBe(true);
+		expect(cancel).toHaveBeenCalled();
 		expect(pulled).toBeLessThan(1024 * 1024);
 		expect(calls).toHaveLength(0);
 	});
 
-	it("answers initialize locally without an upstream call", async () => {
+	it("answers legacy initialization locally", async () => {
 		const calls = mockUpstream();
-		const [request, url] = post({
-			jsonrpc: "2.0",
+		const response = await relay(
+			rpc("initialize", { protocolVersion: "2025-06-18" }),
+		);
+		expect(await response.json()).toMatchObject({
 			id: 7,
-			method: "initialize",
-			params: { protocolVersion: "2025-06-18" },
+			result: { protocolVersion: "2025-06-18" },
 		});
-		const response = await handleWebMcpEndpoint(request, url, "acme");
-		expect(response.status).toBe(200);
-		const body = (await response.json()) as {
-			id: number;
-			result: { protocolVersion: string; serverInfo: { name: string } };
-		};
-		expect(body.id).toBe(7);
-		expect(body.result.protocolVersion).toBe("2025-06-18");
-		expect(body.result.serverInfo.name).toBe("tedix-os-webmcp");
 		expect(calls).toHaveLength(0);
 	});
 
-	it("relays tools/list to the tenant's unified gateway by default", async () => {
-		const calls = mockUpstream({ tools: [{ name: "code" }] });
-		const [request, url] = post({
-			jsonrpc: "2.0",
-			id: 1,
-			method: "tools/list",
+	it("relays tools/list to the tenant gateway with the browser session", async () => {
+		const result = { tools: [{ name: "code" }] };
+		const calls = mockUpstream(result);
+		const response = await relay(rpc("tools/list"));
+		expect(await response.json()).toMatchObject({ id: 7, result });
+		expect(calls.at(-1)).toMatchObject({
+			url: "https://acme-unified.mcp.tedix.dev/mcp",
+			headers: { authorization: "Bearer session-jwt" },
+			body: { method: "tools/list" },
 		});
-		const response = await handleWebMcpEndpoint(request, url, "acme");
-		expect(response.status).toBe(200);
-		const body = (await response.json()) as {
-			id: number;
-			result: { tools: Array<{ name: string }> };
-		};
-		expect(body.id).toBe(1);
-		expect(body.result.tools[0]?.name).toBe("code");
-		expect(calls[0]?.url).toBe("https://acme-unified.mcp.tedix.dev/mcp");
-		// The browser session cookie is promoted to the upstream bearer.
-		expect(calls[0]?.headers.authorization).toBe("Bearer session-jwt");
 	});
 
-	it("forwards the verified service identity across the binding", async () => {
+	it("uses verified binding identity and scopes instead of the cookie", async () => {
 		const calls = mockUpstream();
-		const [request, url] = post({
-			jsonrpc: "2.0",
-			id: 3,
-			method: "tools/list",
-		});
-		await handleWebMcpEndpoint(request, url, "acme", fetch, {
+		await relay(rpc("tools/list"), {
 			sessionToken: "verified-jwt",
 			tenantId: "T1",
 			browserMcpScopes: ["mcp:apps.read", "mcp:work.read"],
 		});
-		expect(calls[0]?.headers.authorization).toBe("Bearer verified-jwt");
-		expect(calls[0]?.headers["x-service-binding"]).toBe("true");
-		expect(calls[0]?.headers["x-tedix-tenant-id"]).toBe("T1");
-		expect(calls[0]?.headers["x-tedix-browser-scopes"]).toBe(
-			"mcp:apps.read mcp:work.read",
-		);
+		expect(calls.at(-1)?.headers).toMatchObject({
+			authorization: "Bearer verified-jwt",
+			"x-service-binding": "true",
+			"x-tedix-tenant-id": "T1",
+			"x-tedix-browser-scopes": "mcp:apps.read mcp:work.read",
+		});
 	});
 
-	it("refuses methods outside the relay allowlist", async () => {
+	it("blocks unsupported methods and cross-origin requests before relay", async () => {
 		const calls = mockUpstream();
-		const [request, url] = post({
-			jsonrpc: "2.0",
-			id: 4,
-			method: "prompts/get",
-			params: { name: "x" },
-		});
-		const response = await handleWebMcpEndpoint(request, url, "acme");
-		const body = (await response.json()) as { error: { code: number } };
-		expect(body.error.code).toBe(-32601);
+		const unsupported = await relay(rpc("prompts/get", { name: "x" }));
+		expect(await unsupported.json()).toMatchObject({ error: { code: -32601 } });
+		const foreign = await relay(
+			rpc("tools/list", {}, { Origin: "https://evil.example" }),
+		);
+		expect(foreign.status).toBe(403);
 		expect(calls).toHaveLength(0);
 	});
 
-	it("refuses a cross-origin caller", async () => {
+	it("omits resource URIs and caller arguments from relay logs", async () => {
+		const log = vi.spyOn(console, "log").mockImplementation(() => {});
 		mockUpstream();
-		const [request, url] = post(
-			{ jsonrpc: "2.0", id: 5, method: "tools/list" },
-			{ headers: { Origin: "https://evil.example" } },
+		await relay(
+			rpc("skills/get", {
+				uri: "skill://acme/private-customer-token",
+				secretArgument: "hidden",
+			}),
 		);
-		const response = await handleWebMcpEndpoint(request, url, "acme");
-		expect(response.status).toBe(403);
+		expect(log).toHaveBeenCalledWith(
+			"webmcp.relay",
+			expect.objectContaining({ method: "skills/get", outcome: "ok" }),
+		);
+		expect(JSON.stringify(log.mock.calls)).not.toMatch(
+			/private-customer-token|hidden/,
+		);
 	});
 
-	describe("relay telemetry log line", () => {
-		function spyLog() {
-			return vi.spyOn(console, "log").mockImplementation(() => {});
-		}
-
-		it("omits caller-controlled resource URIs and params from relay logs", async () => {
-			const log = spyLog();
-			mockUpstream();
-			const longUri = "skill://acme/private-customer-token";
-			const [request, url] = post({
-				jsonrpc: "2.0",
-				id: 7,
-				method: "skills/get",
-				params: { uri: longUri, secretArgument: "hidden" },
-			});
-			await handleWebMcpEndpoint(request, url, "acme");
-			expect(log).toHaveBeenCalledTimes(1);
-			const [prefix, line] = log.mock.calls[0] as [
-				string,
-				Record<string, unknown>,
-			];
-			expect(prefix).toBe("webmcp.relay");
-			expect(line).toEqual({
-				method: "skills/get",
-				app: "acme-unified",
-				outcome: "ok",
-				durationMs: expect.any(Number),
-				status: 200,
-			});
-			// A bounded URI can still contain credentials or private content.
-			expect(JSON.stringify(line)).not.toContain(longUri);
-			expect(JSON.stringify(line)).not.toContain("hidden");
-			log.mockRestore();
-		});
-
-		it("keeps nested upstream exception content out of durable logs", async () => {
-			const failure = new Error("private request URI", {
+	it("keeps nested upstream exception content out of durable logs", async () => {
+		vi.stubGlobal("fetch", async () => {
+			throw new Error("private request URI", {
 				cause: new TypeError("secret bearer"),
 			});
-			vi.stubGlobal("fetch", async () => {
-				throw failure;
-			});
-			const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
-			const relayLog = spyLog();
-			const [request, url] = post({
-				jsonrpc: "2.0",
-				id: 9,
-				method: "tools/list",
-			});
-			const response = await handleWebMcpEndpoint(request, url, "acme");
-			expect(response.status).toBe(502);
-			expect(errorLog).toHaveBeenCalledWith({
-				component: "os.webmcp.relay",
-				event: "webmcp.endpoint.upstream_failed",
-				failure: { name: "Error", cause: { name: "TypeError" } },
-				message: "WebMCP endpoint upstream failed",
-			});
-			expect(JSON.stringify(errorLog.mock.calls)).not.toContain(
-				"private request URI",
-			);
-			expect(JSON.stringify(errorLog.mock.calls)).not.toContain(
-				"secret bearer",
-			);
-			expect(relayLog).toHaveBeenCalledTimes(1);
-			errorLog.mockRestore();
-			relayLog.mockRestore();
 		});
+		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+		const log = vi.spyOn(console, "log").mockImplementation(() => {});
+		const response = await relay(rpc("tools/list"));
+		expect(response.status).toBe(502);
+		expect(error).toHaveBeenCalledWith(
+			expect.objectContaining({
+				failure: { name: "Error", cause: { name: "TypeError" } },
+			}),
+		);
+		expect(log).toHaveBeenCalledWith(
+			"webmcp.relay",
+			expect.objectContaining({ outcome: "upstream_error" }),
+		);
+		expect(JSON.stringify([error.mock.calls, log.mock.calls])).not.toMatch(
+			/private request URI|secret bearer/,
+		);
 	});
 });
