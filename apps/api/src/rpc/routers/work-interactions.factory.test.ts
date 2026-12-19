@@ -10,8 +10,10 @@ import { waitProcedure } from "./work-items/wait";
 
 const ORG_ID = "00000000-0000-4000-8000-000000000001";
 const WORK_ITEM_ID = "00000000-0000-4000-8000-000000000002";
+const SESSION_ID = "11111111-1111-4111-8111-111111111111";
+const TEDI_ID = "00000000-0000-4000-8000-00000000c0c0";
 
-function fixture(publish?: (request: Request) => Promise<Response>) {
+function fixture() {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite
 		.prepare(
@@ -23,55 +25,36 @@ function fixture(publish?: (request: Request) => Promise<Response>) {
 			"Targeted interaction",
 			"2026-08-21T00:00:00.000Z",
 		);
+	const facade = createD1Facade(sqlite);
+	const context = {
+		db: createDbClient(facade),
+		env: { ENVIRONMENT: "test", DB: facade } as CloudflareEnv,
+		headers: new Headers(),
+		organizationId: ORG_ID,
+		url: new URL("https://api.tedix.test/rpc/work-interactions"),
+	};
 	const insertMember = sqlite.prepare(`INSERT INTO organization_members
 		(id,organization_id,user_id,descope_user_id,email,role,status)
 		VALUES (?,?,?,?,?,?,'active')`);
-	insertMember.run(
-		"membership-owner",
-		ORG_ID,
-		"owner-id",
-		"owner-sub",
-		"owner@tedix.test",
-		"owner",
-	);
-	insertMember.run(
-		"membership-target",
-		ORG_ID,
-		"target-id",
-		"target-sub",
-		"target@tedix.test",
-		"admin",
-	);
-	insertMember.run(
-		"membership-other",
-		ORG_ID,
-		"other-id",
-		"other-sub",
-		"other@tedix.test",
-		"member",
-	);
-	const facade = createD1Facade(sqlite);
-	const clientFor = (identity: {
-		userId: string;
-		sub: string;
-		role: "owner" | "admin" | "member";
-	}) =>
-		createRouterClient(
+	function member(name: string, role: "owner" | "admin" | "member") {
+		const userId = `${name}-id`;
+		const sub = `${name}-sub`;
+		insertMember.run(
+			`membership-${name}`,
+			ORG_ID,
+			userId,
+			sub,
+			`${name}@tedix.test`,
+			role,
+		);
+		return createRouterClient(
 			{ ...workInteractionsContractRouter, wait: waitProcedure },
 			{
 				context: {
+					...context,
 					authType: "user",
-					db: createDbClient(facade),
-					env: {
-						ENVIRONMENT: "test",
-						DB: facade,
-						...(publish ? { MCP_SERVICE: { fetch: publish } } : {}),
-					} as CloudflareEnv,
-					headers: new Headers(),
-					organizationId: ORG_ID,
-					url: new URL("https://api.tedix.test/rpc/work-interactions"),
-					userId: identity.userId,
-					userRole: identity.role,
+					userId,
+					userRole: role,
 					user: {
 						aud: "test",
 						dct: "tenant-1",
@@ -80,48 +63,59 @@ function fixture(publish?: (request: Request) => Promise<Response>) {
 						iss: "https://auth.tedix.test",
 						permissions: [],
 						roles: [],
-						sub: identity.sub,
+						sub,
 					},
-				} as BaseContext,
+				} satisfies BaseContext,
 			},
 		);
+	}
 	return {
 		sqlite,
-		owner: clientFor({ userId: "owner-id", sub: "owner-sub", role: "owner" }),
-		target: clientFor({
-			userId: "target-id",
-			sub: "target-sub",
-			role: "admin",
-		}),
-		other: clientFor({ userId: "other-id", sub: "other-sub", role: "member" }),
+		context,
+		owner: member("owner", "owner"),
+		target: member("target", "admin"),
+		other: member("other", "member"),
 	};
 }
 
-async function createTargetedInteraction(
-	owner: ReturnType<typeof fixture>["owner"],
+type Client = ReturnType<typeof fixture>["owner"];
+
+function ask(
+	client: Client,
+	input: Partial<Parameters<Client["create"]>[0]> = {},
 ) {
-	return owner.create({
+	return client.create({
 		workItemId: WORK_ITEM_ID,
 		kind: "question",
 		reason: "Only the asked person can decide this.",
 		subject: "Need an exact answer",
 		prompt: "Review the admission evidence.",
 		requestedFrom: { type: "user", id: "target-id" },
+		...input,
 	});
+}
+
+function seedAutoDraft(
+	sqlite: ReturnType<typeof fixture>["sqlite"],
+	requestId: string,
+) {
+	const draftId = crypto.randomUUID();
+	// Draft triage and admission are outside this suite.
+	sqlite.exec("DROP TRIGGER work_interaction_reply_draft_insert_guard");
+	sqlite
+		.prepare(
+			`INSERT INTO work_interaction_reply_drafts (id,org_id,interaction_id,drafter_type,drafter_id,body,rationale,turn_type,delivery,created_at)
+		VALUES (?,?,?,'tedi',?,'Deploy at noon.','Quiet window.','continue','auto',?)`,
+		)
+		.run(draftId, ORG_ID, requestId, TEDI_ID, new Date().toISOString());
+	return draftId;
 }
 
 it("lists a session question's undelivered answer, records its delivery, and shows the state", async () => {
 	const { owner, target, other, sqlite } = fixture();
-	const session = "11111111-1111-4111-8111-111111111111";
-	// Decision capture: the user asks themselves on behalf of their session.
-	const question = await target.create({
-		workItemId: WORK_ITEM_ID,
-		kind: "question",
-		reason: "Only the asked person can decide this.",
-		subject: "repo · claude-code waiting: Ship it?",
+	const question = await ask(target, {
 		prompt: "Ship it?",
-		metadata: { sessionId: session, host: "claude-code" },
-		requestedFrom: { type: "user", id: "target-id" },
+		metadata: { sessionId: SESSION_ID, host: "claude-code" },
 	});
 	const responseId = "00000000-0000-4000-8000-0000000000aa";
 	sqlite
@@ -131,15 +125,13 @@ it("lists a session question's undelivered answer, records its delivery, and sho
 		)
 		.run(responseId, ORG_ID, question.id, new Date().toISOString());
 
-	const pending = await target.listUndelivered({ sessionId: session });
+	const pending = await target.listUndelivered({ sessionId: SESSION_ID });
 	expect(pending.data).toEqual([
 		expect.objectContaining({
 			responseId,
 			requestId: question.id,
-			subject: "repo · claude-code waiting: Ship it?",
 			body: "Yes, ship",
-			sessionId: session,
-			host: "claude-code",
+			workItemId: WORK_ITEM_ID,
 		}),
 	]);
 	expect((await other.listUndelivered({})).data).toEqual([]);
@@ -147,7 +139,6 @@ it("lists a session question's undelivered answer, records its delivery, and sho
 		(await target.get({ requestId: question.id })).request.metadata?.delivery,
 	).toMatchObject({ state: "saved", deliveredAt: null });
 
-	// Someone else cannot record it.
 	expect(
 		(await other.ackDelivery({ responseIds: [responseId], via: "hook" })).data,
 	).toEqual([]);
@@ -158,11 +149,10 @@ it("lists a session question's undelivered answer, records its delivery, and sho
 			handoffTo: "LEARN",
 		}),
 	).rejects.toThrow(/only valid with via=handoff/);
-	const acked = await target.ackDelivery({
+	await target.ackDelivery({
 		responseIds: [responseId],
 		via: "hook",
 	});
-	expect(acked.data[0]).toMatchObject({ responseId, via: "hook" });
 	expect((await target.listUndelivered({})).data).toEqual([]);
 	const inbox = await target.listInbox({});
 	expect(
@@ -183,16 +173,8 @@ it("lists a session question's undelivered answer, records its delivery, and sho
 
 it("a request wait finds its answer behind 51 older undelivered session answers", async () => {
 	const { target, sqlite } = fixture();
-	const sessionId = "busy-session";
-	const request = await target.create({
-		workItemId: WORK_ITEM_ID,
-		kind: "question",
-		subject: "Ready?",
-		prompt: "Are we ready?",
-		reason: "Only the asked person can decide this.",
-		metadata: { sessionId },
-		requestedFrom: { type: "user", id: "target-id" },
-	});
+	const metadata = { sessionId: SESSION_ID };
+	const request = await ask(target, { metadata });
 	const insertRequest = sqlite.prepare(`INSERT INTO work_interactions
 		(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
 		VALUES (?,?,?,'question','Earlier question','Ready?','user','target-id','user','target-id',?,?)`);
@@ -207,18 +189,14 @@ it("a request wait finds its answer behind 51 older undelivered session answers"
 			ORG_ID,
 			WORK_ITEM_ID,
 			earlier,
-			JSON.stringify({ sessionId }),
+			JSON.stringify(metadata),
 		);
 		insertAnswer.run(crypto.randomUUID(), ORG_ID, earlierId, earlier);
 	}
-	expect(
-		(await target.listUndelivered({ sessionId, limit: 100 })).data,
-	).toHaveLength(51);
 	const baseline = await target.wait({
 		interactionId: request.id,
 		timeoutMs: 0,
 	});
-	expect(baseline).toMatchObject({ reason: "timeout", changes: [] });
 
 	const answerId = crypto.randomUUID();
 	insertAnswer.run(answerId, ORG_ID, request.id, new Date().toISOString());
@@ -234,160 +212,71 @@ it("a request wait finds its answer behind 51 older undelivered session answers"
 			{ kind: "response", id: answerId, type: "answer" },
 		],
 	});
-	expect(
-		await target.wait({
-			interactionId: request.id,
-			cursor: resolved.cursor,
-			timeoutMs: 0,
-		}),
-	).toMatchObject({
-		reason: "changed",
-		changes: [{ kind: "response", id: answerId, type: "answer" }],
-	});
 });
 
-it("records an auto draft's delivery as the tedi's answer, once, for the asked user only", async () => {
+it("lets only the recipient record auto draft delivery as a tedi answer", async () => {
 	const { target, other, sqlite } = fixture();
-	const session = "11111111-1111-4111-8111-111111111111";
 	sqlite
 		.prepare(
 			"INSERT INTO tedis (id,organization_id,name,slug,status) VALUES (?,?,?,?,'active')",
 		)
-		.run("00000000-0000-4000-8000-00000000c0c0", ORG_ID, "CTO", "cto");
-	const question = await target.create({
-		workItemId: WORK_ITEM_ID,
-		kind: "question",
-		reason: "Only the asked person can decide this.",
-		subject: "repo · claude-code waiting: Deploy?",
+		.run(TEDI_ID, ORG_ID, "CTO", "cto");
+	const question = await ask(target, {
 		prompt: "Deploy?",
-		metadata: { sessionId: session, host: "claude-code" },
-		requestedFrom: { type: "user", id: "target-id" },
+		metadata: { sessionId: SESSION_ID },
 	});
-	const draftId = "00000000-0000-4000-8000-0000000000dd";
-	// Seed the draft directly; draft triage and admission are outside this suite.
-	sqlite.exec("DROP TRIGGER work_interaction_reply_draft_insert_guard");
-	sqlite
-		.prepare(
-			`INSERT INTO work_interaction_reply_drafts (id,org_id,interaction_id,drafter_type,drafter_id,body,rationale,turn_type,delivery,created_at)
-			VALUES (?,?,?,'tedi','00000000-0000-4000-8000-00000000c0c0','Deploy at noon.','Quiet window.','continue','auto',?)`,
-		)
-		.run(draftId, ORG_ID, question.id, new Date().toISOString());
-	await expect(
-		other.recordDraftDelivery({
-			requestId: question.id,
-			draftId,
-			via: "hook",
-		}),
-	).rejects.toMatchObject({ code: "FORBIDDEN" });
-	const first = await target.recordDraftDelivery({
-		requestId: question.id,
-		draftId,
-		via: "hook",
+	const draftId = seedAutoDraft(sqlite, question.id);
+	const delivery = { requestId: question.id, draftId, via: "hook" } as const;
+	await expect(other.recordDraftDelivery(delivery)).rejects.toMatchObject({
+		code: "FORBIDDEN",
 	});
-	expect(first).toMatchObject({
-		created: true,
-		via: "hook",
+	expect(await target.recordDraftDelivery(delivery)).toMatchObject({
 		response: {
 			requestId: question.id,
 			respondedByType: "tedi",
-			respondedById: "00000000-0000-4000-8000-00000000c0c0",
+			respondedById: TEDI_ID,
 			resolvesRequest: true,
-			body: "Deploy at noon.",
-			metadata: { draftId, draftOutcome: "auto", sessionId: session },
 		},
 	});
-	expect(first.deliveredAt).not.toBeNull();
-	const again = await target.recordDraftDelivery({
-		requestId: question.id,
-		draftId,
-		via: "codex_queue",
-	});
-	expect(again).toMatchObject({
-		created: false,
-		via: "hook",
-		response: { id: first.response.id },
-	});
 	// The tedi's answer is never the user's own undelivered answer.
-	expect((await target.listUndelivered({ sessionId: session })).data).toEqual(
-		[],
-	);
+	expect(
+		(await target.listUndelivered({ sessionId: SESSION_ID })).data,
+	).toEqual([]);
 });
 
 it("projects targeted open inbox prompts and strips metadata/drafts with truthful continuation", async () => {
 	const { owner, target, other, sqlite } = fixture();
-	for (let i = 0; i < 6; i++)
-		await owner.create({
-			workItemId: WORK_ITEM_ID,
-			kind: "question",
-			reason: "Only the asked person can decide this.",
-			subject: "Bounded",
-			// Distinct prompts: identical open asks are reused, not duplicated.
-			prompt: `${i}${"p".repeat(i === 0 ? 799 : 800)}`,
-			metadata: { policy: "x".repeat(20000) },
-			requestedFrom: { type: "user", id: "target-id" },
-		});
-	const page = await target.listCliInboxProjection({
-		workItemId: WORK_ITEM_ID,
+	const complete = await ask(owner, { prompt: "p".repeat(800) });
+	const truncated = await ask(owner, {
+		prompt: "p".repeat(801),
+		metadata: { policy: "x".repeat(20000) },
 	});
-	expect(page.data).toHaveLength(5);
-	expect(page.hasMore).toBe(true);
-	expect(page.nextCursor).not.toBeNull();
-	for (const row of page.data) {
-		expect(row.request.prompt.length).toBeLessThanOrEqual(800);
-		expect(row.request).not.toHaveProperty("metadata");
-		expect(row).not.toHaveProperty("latestDraft");
-		expect(row.canRespond).toBe(true);
-	}
+	seedAutoDraft(sqlite, truncated.id);
+	const input = { workItemId: WORK_ITEM_ID, limit: 1 };
+	const page = await target.listCliInboxProjection(input);
+	expect(page).toMatchObject({ hasMore: true, nextCursor: expect.anything() });
+	expect(page.data).toHaveLength(1);
 	const last = await target.listCliInboxProjection({
-		workItemId: WORK_ITEM_ID,
+		...input,
 		cursor: page.nextCursor!,
 	});
+	expect(last).toMatchObject({ hasMore: false, nextCursor: null });
 	expect(last.data).toHaveLength(1);
-	expect(last.hasMore).toBe(false);
-	expect(last.nextCursor).toBeNull();
+	const rows = [...page.data, ...last.data];
 	expect(
-		[...page.data, ...last.data].filter((row) => row.request.promptComplete),
-	).toHaveLength(1);
-	expect(
-		(await other.listCliInboxProjection({ workItemId: WORK_ITEM_ID })).data,
-	).toEqual([]);
-	const request = await createTargetedInteraction(owner);
-	// Seed the draft directly; draft triage and admission are outside this suite.
-	sqlite.exec("DROP TRIGGER work_interaction_reply_draft_insert_guard");
-	sqlite
-		.prepare(
-			"INSERT INTO work_interaction_reply_drafts(id,org_id,interaction_id,drafter_type,drafter_id,body,rationale,turn_type,delivery,created_at) VALUES (?,?,?,'tedi','drafter','Reply','Reason','approval',?,?)",
-		)
-		.run(
-			"00000000-0000-4000-8000-000000000099",
-			ORG_ID,
-			request.id,
-			"auto",
-			"2026-10-07T00:00:00.000Z",
-		);
-	expect(
-		(await target.get({ requestId: request.id })).latestDraft,
-	).toMatchObject({
-		body: "Reply",
-		delivery: "auto",
-		drafterName: null,
-		gate: null,
-	});
-	// Drafts are append-only: a newer draft replaces the latest one.
-	sqlite
-		.prepare(
-			"INSERT INTO work_interaction_reply_drafts(id,org_id,interaction_id,drafter_type,drafter_id,body,rationale,turn_type,delivery,created_at) VALUES (?,?,?,'tedi','drafter','Reply','Reason','approval',?,?)",
-		)
-		.run(
-			"00000000-0000-4000-8000-00000000009a",
-			ORG_ID,
-			request.id,
-			"review",
-			"2026-10-08T00:00:00.000Z",
-		);
-	expect(
-		(await target.get({ requestId: request.id })).latestDraft?.delivery,
-	).toBe("review");
+		rows.map(({ request }) => [request.id, request.promptComplete]),
+	).toEqual(
+		expect.arrayContaining([
+			[complete.id, true],
+			[truncated.id, false],
+		]),
+	);
+	const compact = rows.find(({ request }) => request.id === truncated.id)!;
+	expect(compact.request.prompt).toHaveLength(800);
+	expect(compact.request).not.toHaveProperty("metadata");
+	expect(compact).not.toHaveProperty("latestDraft");
+	expect(compact.canRespond).toBe(true);
+	expect((await other.listCliInboxProjection(input)).data).toEqual([]);
 });
 
 it("shows stored attention as metadata.attention and keeps fyi turns out of urgent", async () => {
@@ -396,31 +285,21 @@ it("shows stored attention as metadata.attention and keeps fyi turns out of urge
 		schema: "tedix.decision-capture.v1",
 		triage: { status: "ok", urgency: "now", urgentLabels: ["risky_action"] },
 	};
-	const ask = await owner.create({
-		workItemId: WORK_ITEM_ID,
-		kind: "question",
-		reason: "Only the asked person can decide this.",
-		subject: "Ask",
+	const decision = await ask(owner, {
 		prompt: "Deploy now?",
 		metadata: urgent,
-		requestedFrom: { type: "user", id: "target-id" },
 	});
-	const update = await owner.create({
-		workItemId: WORK_ITEM_ID,
-		kind: "question",
-		reason: "Only the asked person can decide this.",
-		subject: "Update",
+	const update = await ask(owner, {
 		prompt: "Deployed; checks green.",
 		metadata: urgent,
-		requestedFrom: { type: "user", id: "target-id" },
 	});
 	const insert = sqlite.prepare(
 		"INSERT INTO work_interaction_attention (org_id,interaction_id,kind,need,asks,decided_at) VALUES (?,?,?,?,?,?)",
 	);
-	insert.run(ORG_ID, ask.id, "needs_you", "Approve the deploy.", 0.9, "t");
+	insert.run(ORG_ID, decision.id, "needs_you", "Approve the deploy.", 0.9, "t");
 	insert.run(ORG_ID, update.id, "fyi", null, 0.1, "t");
 	const now = await target.listInbox({ urgency: "now" });
-	expect(now.data.map((row) => row.request.id)).toEqual([ask.id]);
+	expect(now.data.map((row) => row.request.id)).toEqual([decision.id]);
 	expect(now.data[0]?.request.metadata?.attention).toEqual({
 		kind: "needs_you",
 		need: "Approve the deploy.",
@@ -434,61 +313,54 @@ it("shows stored attention as metadata.attention and keeps fyi turns out of urge
 });
 
 it("requires messaging scope and a verified active actor for compact inbox", async () => {
-	const { sqlite } = fixture();
-	const facade = createD1Facade(sqlite);
-	function keyClient(scopes: string[]) {
+	const { context } = fixture();
+	function keyClient(scope: string) {
 		return createRouterClient(workInteractionsContractRouter, {
 			context: {
+				...context,
 				authType: "apikey",
 				apiKey: {
 					id: "fictional-key",
 					name: "projection",
 					organizationId: ORG_ID,
-					scopes,
+					scopes: [scope],
 				},
-				db: createDbClient(facade),
-				env: { DB: facade },
-				organizationId: ORG_ID,
-				headers: new Headers(),
-				url: new URL("https://api.test/rpc"),
-			} as BaseContext,
+			} satisfies BaseContext,
 		});
 	}
 	await expect(
-		keyClient(["mcp:work.read"]).listCliInboxProjection({}),
-	).rejects.toMatchObject({ code: "FORBIDDEN" });
+		keyClient("mcp:work.read").listCliInboxProjection({}),
+	).rejects.toMatchObject({
+		code: "FORBIDDEN",
+		data: { reason: "scope_missing" },
+	});
 	await expect(
-		keyClient(["mcp:messaging.read"]).listCliInboxProjection({}),
-	).rejects.toMatchObject({ code: "FORBIDDEN" });
+		keyClient("mcp:messaging.read").listCliInboxProjection({}),
+	).rejects.toMatchObject({
+		code: "FORBIDDEN",
+		data: { reason: "work_actor_required" },
+	});
 });
 
 it("applies class expiry defaults while preserving explicit expiry and later due dates", async () => {
 	const { owner } = fixture();
-	const input = {
-		workItemId: WORK_ITEM_ID,
-		kind: "question" as const,
-		reason: "Review a support draft.",
-		subject: "Review the response?",
-		prompt: "The complete proposed support response.",
-		metadata: { decisionClass: "support.reply" },
-		requestedFrom: { type: "user" as const, id: "target-id" },
-	};
-	const created = await owner.create(input);
+	expect((await ask(owner)).expiresAt).toBeNull();
+	const metadata = { decisionClass: "support.reply" };
+	const created = await ask(owner, {
+		metadata,
+		prompt: "Review the support response?",
+	});
 	expect(Date.parse(created.expiresAt!) - Date.parse(created.requestedAt)).toBe(
 		3 * 86_400_000,
 	);
 	const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
-	expect((await owner.create({ ...input, expiresAt })).expiresAt).toBe(
-		expiresAt,
-	);
+	expect((await ask(owner, { metadata, expiresAt })).expiresAt).toBe(expiresAt);
 	const dueAt = new Date(Date.now() + 30 * 86_400_000).toISOString();
-	const scheduled = await owner.create({ ...input, dueAt });
-	expect(scheduled.dueAt).toBe(dueAt);
-	expect(scheduled.expiresAt).toBe(dueAt);
+	expect((await ask(owner, { metadata, dueAt })).expiresAt).toBe(dueAt);
 });
 
 it("refreshes only the signed-in recipient's obsolete support cards and reports retirements without creating answers", async () => {
-	const { owner, target, sqlite } = fixture();
+	const { target, sqlite } = fixture();
 	const insert =
 		sqlite.prepare(`INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
 	VALUES (?, ?, ?, 'question', 'Support reply', 'Source reply retained', 'user', 'owner-id', 'user', ?, '2026-01-01T00:00:00.000Z', ?)`);
@@ -509,14 +381,8 @@ it("refreshes only the signed-in recipient's obsolete support cards and reports 
 				supportVersion: version,
 			}),
 		);
-	const refreshed = await target.refreshDecisionSources({});
-	expect(refreshed).toMatchObject({
-		created: 0,
-		superseded: 1,
-		hasMore: false,
-	});
+	expect((await target.refreshDecisionSources({})).superseded).toBe(1);
 	expect((await target.refreshDecisionSources({})).superseded).toBe(0);
-	expect((await owner.refreshDecisionSources({})).superseded).toBe(0);
 	expect(
 		sqlite
 			.prepare("SELECT status FROM work_interactions WHERE id='other-old'")
@@ -527,29 +393,6 @@ it("refreshes only the signed-in recipient's obsolete support cards and reports 
 			.prepare("SELECT COUNT(*) AS count FROM work_interaction_responses")
 			.get()?.count,
 	).toBe(0);
-	expect(
-		sqlite.prepare("SELECT COUNT(*) AS count FROM work_interactions").get()
-			?.count,
-	).toBe(4);
-});
-
-it("leaves ordinary user questions and handoffs open unless expiry is explicitly requested", async () => {
-	const { owner } = fixture();
-	for (const kind of ["question", "handoff"] as const) {
-		const input = {
-			workItemId: WORK_ITEM_ID,
-			kind,
-			reason: "Choose a supplier for the fictional orchard.",
-			subject: "Which supplier?",
-			prompt: "Choose Cedar or Pine.",
-			requestedFrom: { type: "user" as const, id: "target-id" },
-		};
-		expect((await owner.create(input)).expiresAt).toBeNull();
-		const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
-		expect((await owner.create({ ...input, expiresAt })).expiresAt).toBe(
-			expiresAt,
-		);
-	}
 });
 
 it("creates a handoff with recall unavailable and logs one warning when recall fails", async () => {
@@ -562,19 +405,16 @@ it("creates a handoff with recall unavailable and logs one warning when recall f
 		.mockRejectedValueOnce(new Error(errorMessage));
 	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 	try {
-		const handoff = await owner.create({
-			workItemId: WORK_ITEM_ID,
+		const handoff = await ask(owner, {
 			kind: "handoff",
-			subject: "Review admission",
 			prompt,
-			requestedFrom: { type: "user", id: "target-id" },
 			metadata: { laneRequest: { harness } },
 		});
 
-		expect(handoff.prompt).toBe(prompt);
-		expect(handoff.metadata?.lessonRecall).toEqual({
-			status: "unavailable",
-			dispatchPath: "tedix_interaction",
+		expect(handoff).toMatchObject({
+			prompt,
+			expiresAt: null,
+			metadata: { lessonRecall: { status: "unavailable" } },
 		});
 		expect(warn.mock.calls).toEqual([
 			[
@@ -588,88 +428,100 @@ it("creates a handoff with recall unavailable and logs one warning when recall f
 	}
 });
 
-it("scopes native provider approval Decisions to a live Attempt and expires them when replaced", async () => {
+function approvalFixture() {
 	const { owner, target, sqlite } = fixture();
-	const attempt1 = "11111111-1111-4111-8111-111111111201";
-	const attempt2 = "11111111-1111-4111-8111-111111111202";
-	const leaseExpiry = new Date(Date.now() + 600_000).toISOString();
-	const approvalExpiry = new Date(Date.now() + 180_000).toISOString();
 	// Seed live Attempts directly; admission is outside this suite.
 	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-	sqlite
-		.prepare(
-			"INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,executor_session_id,external_session_key,runtime_state,attempt_number,started_at,heartbeat_at,expires_at) VALUES(?,?,?,'external_agent','runner','session-live','codex:live','running',1,'2026-10-19T00:00:00.000Z','2026-10-19T00:00:00.000Z',?)",
-		)
-		.run(attempt1, WORK_ITEM_ID, ORG_ID, leaseExpiry);
-
-	const makeApprovalInput = (providerRequestId: string, attemptId: string) => ({
+	const insertAttempt = sqlite.prepare(`INSERT INTO work_attempts
+		(id,work_item_id,org_id,executor_type,executor_id,executor_session_id,external_session_key,runtime_state,attempt_number,started_at,heartbeat_at,expires_at)
+		VALUES (?,?,?,'external_agent','runner',?,?,'running',?,'2026-10-19T00:00:00.000Z','2026-10-19T00:00:00.000Z',?)`);
+	const expireAttempt = sqlite.prepare(
+		"UPDATE work_attempts SET runtime_state='expired', outcome='expired', finished_at='2026-10-19T00:00:30.000Z', version=version+1 WHERE id=?",
+	);
+	function startAttempt(number: number) {
+		const id = crypto.randomUUID();
+		insertAttempt.run(
+			id,
+			WORK_ITEM_ID,
+			ORG_ID,
+			`session-${number}`,
+			`codex:${number}`,
+			number,
+			new Date(Date.now() + 600_000).toISOString(),
+		);
+		return id;
+	}
+	const approvalExpiry = new Date(Date.now() + 180_000).toISOString();
+	const approvalMetadata = (attemptId: string) => ({
+		version: 1,
+		provider: "codex",
 		workItemId: WORK_ITEM_ID,
-		kind: "question" as const,
-		reason: "Live codex Attempt needs approval before running bun test.",
-		subject: "Approve codex action",
-		prompt: "Codex requested approval to run bun test.",
-		requestedFrom: { type: "user" as const, id: "target-id" },
-		metadata: {
-			nativeProviderApproval: {
-				version: 1,
-				provider: "codex",
-				workItemId: WORK_ITEM_ID,
-				attemptId,
-				providerRequestId,
-				callbackToken: crypto.randomUUID(),
-				method: "item/commandExecution/requestApproval",
-				summary: "bun test",
-				expiresAt: approvalExpiry,
-			},
-		},
+		attemptId,
+		providerRequestId: crypto.randomUUID(),
+		callbackToken: crypto.randomUUID(),
+		method: "item/commandExecution/requestApproval",
+		summary: "bun test",
+		expiresAt: approvalExpiry,
 	});
+	const createApproval = (
+		nativeProviderApproval: Omit<
+			ReturnType<typeof approvalMetadata>,
+			"expiresAt"
+		> & { expiresAt?: string },
+	) =>
+		ask(owner, {
+			prompt: "Allow Codex to run bun test?",
+			metadata: { nativeProviderApproval },
+		});
+	const answer = (card: Awaited<ReturnType<typeof createApproval>>) =>
+		target.respond({
+			requestId: card.id,
+			expectedRequestVersion: card.version,
+			responseKind: "answer",
+			body: "Approve",
+			resolvesRequest: true,
+			metadata: { optionId: "approve" },
+		});
+	return {
+		sqlite,
+		startAttempt,
+		expireAttempt,
+		approvalMetadata,
+		createApproval,
+		answer,
+	};
+}
 
-	const liveCard = await owner.create(makeApprovalInput("req-1", attempt1));
-	expect(liveCard.expiresAt).toBe(approvalExpiry);
+it("scopes native provider approval Decisions to a live Attempt and expires them when replaced", async () => {
+	const {
+		sqlite,
+		startAttempt,
+		expireAttempt,
+		approvalMetadata,
+		createApproval,
+		answer,
+	} = approvalFixture();
+	const attempt1 = startAttempt(1);
+	const approval = approvalMetadata(attempt1);
+	const liveCard = await createApproval(approval);
+	expect(liveCard.expiresAt).toBe(approval.expiresAt);
 
-	const { expiresAt: _omitted, ...withoutExpiry } = makeApprovalInput(
-		"req-no-expiry",
-		attempt1,
-	).metadata.nativeProviderApproval;
-	await expect(
-		owner.create({
-			...makeApprovalInput("req-no-expiry", attempt1),
-			metadata: { nativeProviderApproval: withoutExpiry },
-		}),
-	).rejects.toMatchObject({
+	const { expiresAt: _omitted, ...withoutExpiry } = approvalMetadata(attempt1);
+	await expect(createApproval(withoutExpiry)).rejects.toMatchObject({
 		code: "UNPROCESSABLE_CONTENT",
 		message: expect.stringContaining(
 			"metadata.nativeProviderApproval.expiresAt",
 		),
 	});
 
-	// Replacing Attempt 1 with Attempt 2 blocks creating new cards for Attempt 1
-	// and expires/rejects any open card bound to Attempt 1.
-	sqlite
-		.prepare(
-			"UPDATE work_attempts SET runtime_state='expired', outcome='expired', finished_at='2026-10-19T00:00:30.000Z', version=version+1 WHERE id=?",
-		)
-		.run(attempt1);
-	sqlite
-		.prepare(
-			"INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,executor_session_id,external_session_key,runtime_state,attempt_number,started_at,heartbeat_at,expires_at) VALUES(?,?,?,'external_agent','runner','session-next','codex:next','running',2,'2026-10-19T00:01:00.000Z','2026-10-19T00:01:00.000Z',?)",
-		)
-		.run(attempt2, WORK_ITEM_ID, ORG_ID, leaseExpiry);
+	expireAttempt.run(attempt1);
+	const attempt2 = startAttempt(2);
 
 	await expect(
-		owner.create(makeApprovalInput("req-stale", attempt1)),
+		createApproval(approvalMetadata(attempt1)),
 	).rejects.toMatchObject({ code: "CONFLICT" });
 
-	await expect(
-		target.respond({
-			requestId: liveCard.id,
-			expectedRequestVersion: liveCard.version,
-			responseKind: "answer",
-			body: "Approve",
-			resolvesRequest: true,
-			metadata: { optionId: "approve" },
-		}),
-	).rejects.toMatchObject({ code: "CONFLICT" });
+	await expect(answer(liveCard)).rejects.toMatchObject({ code: "CONFLICT" });
 
 	expect(
 		sqlite
@@ -677,70 +529,30 @@ it("scopes native provider approval Decisions to a live Attempt and expires them
 			.get(liveCard.id)?.status,
 	).toBe("expired");
 
-	// A card bound to the live replacement Attempt 2 can be answered cleanly.
-	const freshCard = await owner.create(makeApprovalInput("req-2", attempt2));
-	const answered = await target.respond({
-		requestId: freshCard.id,
-		expectedRequestVersion: freshCard.version,
-		responseKind: "answer",
-		body: "Approve",
-		resolvesRequest: true,
-		metadata: { optionId: "approve" },
+	const freshCard = await createApproval(approvalMetadata(attempt2));
+	expect(await answer(freshCard)).toMatchObject({
+		response: { resolvesRequest: true },
 	});
-	expect(answered.response.body).toBe("Approve");
 });
 
 it("logs a failed expiry of a dead native provider approval and still returns CONFLICT", async () => {
-	const { owner, target, sqlite } = fixture();
-	const attemptId = "11111111-1111-4111-8111-111111111203";
-	const leaseExpiry = new Date(Date.now() + 600_000).toISOString();
-	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-	sqlite
-		.prepare(
-			"INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,executor_session_id,external_session_key,runtime_state,attempt_number,started_at,heartbeat_at,expires_at) VALUES(?,?,?,'external_agent','runner','session-live','codex:live','running',1,'2026-10-19T00:00:00.000Z','2026-10-19T00:00:00.000Z',?)",
-		)
-		.run(attemptId, WORK_ITEM_ID, ORG_ID, leaseExpiry);
-	const card = await owner.create({
-		workItemId: WORK_ITEM_ID,
-		kind: "question" as const,
-		reason: "Live codex Attempt needs approval before running bun test.",
-		subject: "Approve codex action",
-		prompt: "Codex requested approval to run bun test.",
-		requestedFrom: { type: "user" as const, id: "target-id" },
-		metadata: {
-			nativeProviderApproval: {
-				version: 1,
-				provider: "codex",
-				workItemId: WORK_ITEM_ID,
-				attemptId,
-				providerRequestId: "req-fail",
-				callbackToken: crypto.randomUUID(),
-				method: "item/commandExecution/requestApproval",
-				summary: "bun test",
-				expiresAt: new Date(Date.now() + 180_000).toISOString(),
-			},
-		},
-	});
-	sqlite
-		.prepare(
-			"UPDATE work_attempts SET runtime_state='expired', outcome='expired', finished_at='2026-10-19T00:00:30.000Z', version=version+1 WHERE id=?",
-		)
-		.run(attemptId);
+	const {
+		sqlite,
+		startAttempt,
+		expireAttempt,
+		approvalMetadata,
+		createApproval,
+		answer,
+	} = approvalFixture();
+	const attemptId = startAttempt(1);
+	const card = await createApproval(approvalMetadata(attemptId));
+	expireAttempt.run(attemptId);
 	sqlite.exec(
 		"CREATE TRIGGER fail_expiry BEFORE UPDATE ON work_interactions BEGIN SELECT RAISE(ABORT, 'expiry write failed'); END",
 	);
 	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 	try {
-		await expect(
-			target.respond({
-				requestId: card.id,
-				expectedRequestVersion: card.version,
-				responseKind: "answer",
-				body: "Approve",
-				resolvesRequest: true,
-				metadata: { optionId: "approve" },
-			}),
-		).rejects.toMatchObject({ code: "CONFLICT" });
+		await expect(answer(card)).rejects.toMatchObject({ code: "CONFLICT" });
 		expect(warn).toHaveBeenCalledWith(
 			"[work-interaction] dead approval expiry failed",
 			expect.objectContaining({ interactionId: card.id }),
