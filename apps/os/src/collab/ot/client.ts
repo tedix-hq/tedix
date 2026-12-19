@@ -33,121 +33,29 @@
  */
 
 import {
+	getNextInflightAck,
+	type InflightSubmission,
+	isSubmissionEcho,
+} from "./client-ack";
+import type {
+	OtBaseSnapshot,
+	OtBlockedState,
+	OtClientDelegate,
+} from "./client-delegate";
+import { HeldRows } from "./client-frames";
+import {
 	applyCodeChange,
 	type CodeChange,
 	type CodeContent,
 	composeCodeChange,
-	type FileChange,
 	transformCodeChange,
 } from "./code-change";
-import {
-	type CodeChangeRow,
-	type CodeChangeSubmission,
-	selectUnappliedRows,
-	type StreamPosition,
-} from "./wire";
 import type { CodeChangeSubmitResult } from "./ot-authority-types";
-
-// =======================================================================================
-// Delegate
-
-/** A base snapshot: the content the row stream is replayed on top of, and where it sits. */
-interface OtBaseSnapshot {
-	position: StreamPosition;
-	content: CodeContent;
-}
-
-/** A remote content change to one file, for an open editor to apply as a remote transaction. */
-export interface RemoteFileEvent {
-	path: string;
-	change: FileChange;
-}
-
-/**
- * Why local editing is blocked in a way the user must act on.
- *
- * Only `capacity` today, and in normal operation it is unreachable: `./authority` materializes
- * inside its accept span, which holds the live window near `MATERIALIZE_THRESHOLD_ROWS`, so
- * `MAX_STREAM_ROWS` is a fail-safe against a regression in that file (materialization made
- * conditional, deferred to an alarm, or allowed to throw) rather than a product limit a user can
- * reach by editing. Handle it anyway: an unreachable state that is silently unhandled becomes an
- * invisible stall the day it stops being unreachable. It must reach the product surface rather than
- * presenting as a submission that never lands.
- *
- * It is not actionable by the user, and the message must not pretend otherwise. The only action a
- * document surface offers is Commit, and a client with an unacknowledged submission -- which is
- * exactly what this state describes -- has no stream position to commit from, so the surface has
- * already disabled it. `CAPACITY_MESSAGE` in `./ot-submission` therefore says what this really is: a
- * server-side fault that holds the edits and clears itself. Local edits are not discarded: they are
- * valid and merely unacceptable for now, so the client keeps retrying and clears the state the
- * moment one is accepted.
- */
-export interface OtBlockedState {
-	code: "capacity";
-	message: string;
-}
-
-/**
- * How the client reaches the world. Every callback may be invoked from an async continuation, and
- * none of them may throw.
- */
-export interface OtClientDelegate {
-	/**
-	 * Read the room's base snapshot: the content the client rebuilds `#applied` from, stamped with
-	 * the stream position it reflects (`OtAuthority.content()` plus `head()` across the transport).
-	 */
-	fetchBase(): Promise<OtBaseSnapshot>;
-
-	/**
-	 * Submit one change. Resolves with the authority's own result -- an acceptance carries where the
-	 * change landed, a refusal carries the `CodeChangeRejection` code that drives the failure ladder
-	 * in `#sendInflight`. Rejects only on transport failure, which `isTransientError` classifies.
-	 */
-	submit(submission: CodeChangeSubmission): Promise<CodeChangeSubmitResult>;
-
-	/** True for transport-level failures a retry or reconnect is expected to cure. */
-	isTransientError(error: unknown): boolean;
-
-	/**
-	 * Deliver rows to `pushRows`; returns an unsubscribe called from `dispose()`. Optional because a
-	 * caller may pump rows in by hand (`pushRow`/`pushRows`) from a socket it already owns.
-	 */
-	subscribe?(deliver: (rows: readonly CodeChangeRow[]) => void): () => void;
-
-	/**
-	 * Remote content changed. `events` carries per-file deltas for open editors; an empty array means
-	 * the change is coarse (a rebuild) and open editors must reload from the client wholesale.
-	 * Notifications that would change nothing an editor displays -- our own submission's echo, a
-	 * doubly-transformed no-op remote row -- are not delivered at all, so empty never means "no-op".
-	 * A spurious coarse signal needlessly rebuilds editors, dropping focus and selection.
-	 */
-	onRemoteChange(events: RemoteFileEvent[]): void;
-
-	/** Queued local edits were discarded (a hard rejection or an unbridgeable generation change). */
-	onLocalEditsDiscarded(): void;
-
-	/** Whether unacknowledged local edits are stuck behind a failing submission. */
-	onDirtyState(hasUnsyncedEdits: boolean): void;
-
-	/**
-	 * Whether this client holds edits the server has not agreed to yet -- `hasLocalEdits()`, pushed.
-	 *
-	 * DISTINCT from `onDirtyState`, which fires only once a submission is failing. This one is true
-	 * from the keystroke until its acknowledgement, on the happy path too, and a product surface
-	 * must gate a commit on it: while it is true the displayed text is `#applied` plus buffers the
-	 * server has not agreed to, so no stream position describes it and a commit taken now has no
-	 * basis to re-ground the room with afterwards. It is self-clearing -- every ack sets it false,
-	 * and everything typed since the last one rides a single composed submission -- so a surface
-	 * that waits on it waits at most one round trip, however fast the user types.
-	 */
-	onUnacknowledgedEdits(unacknowledged: boolean): void;
-
-	/** Editing is blocked in a way the user must act on, or unblocked (`null`). */
-	onBlocked(blocked: OtBlockedState | null): void;
-
-	/** Unrecoverable failure (the base fetch failed); the surface should show an error. */
-	onFatalError(error: unknown): void;
-}
+import type {
+	CodeChangeRow,
+	CodeChangeSubmission,
+	StreamPosition,
+} from "./wire";
 
 // =======================================================================================
 // Tunables
@@ -181,29 +89,8 @@ export class OtClient {
 	#appliedRevision = 0;
 
 	// ---- local (unacknowledged) state ----
-	/**
-	 * At most one submission in flight -- the authority's seq rule makes that a checked invariant,
-	 * not an assumption (a pipelined second submission is rejected with `sequence`).
-	 *
-	 * `wire` is the payload as first sent and a retry must resend it BYTE-identically: the server
-	 * dedupes on a digest, and `digestInput` in `./authority` covers the claimed `generation` and
-	 * `revision` as well as the change. A retry that renumbered its seq, re-composed newer edits in,
-	 * or re-based itself onto a newer revision is therefore different content under a used seq, which
-	 * the authority rejects as `sequence` -- discarding the user's work over a transport hiccup.
-	 *
-	 * `change` is that same change transformed over every remote row since, which is what `#display`
-	 * and the rebase chain need. The two diverge the instant a remote row lands while the RPC is out,
-	 * so they are separate fields and must not be collapsed into one.
-	 *
-	 * `accepted` is where the RPC response said the submission landed. Normally the echo row has
-	 * already cleared this whole record by the time it is set (the server broadcasts before it
-	 * responds), so it only matters as the lost-echo backstop -- see `#tryApplyInflightAck`.
-	 */
-	#inflight: {
-		wire: CodeChangeSubmission;
-		change: CodeChange;
-		accepted?: StreamPosition;
-	} | null = null;
+	/** The authority rejects a second submission until the first has landed. */
+	#inflight: InflightSubmission | null = null;
 
 	#pending: CodeChange = EMPTY_CHANGE;
 
@@ -216,13 +103,7 @@ export class OtClient {
 	#clientId = crypto.randomUUID();
 	#seq = 0;
 
-	/**
-	 * Rows received but not yet applicable, keyed `generation -> revision -> row`. HELD, not dropped:
-	 * a row that runs ahead of the applied position is the stream's next-but-one step and dropping it
-	 * would wedge the stream at the gap forever. Keying by `(generation, revision)` also makes
-	 * duplicate delivery free -- the first copy of a revision wins.
-	 */
-	#heldRows = new Map<number, Map<number, CodeChangeRow>>();
+	readonly #heldRows = new HeldRows();
 
 	#blocked: OtBlockedState | null = null;
 	/** The last `hasLocalEdits()` value pushed to the delegate, so only transitions are reported. */
@@ -285,7 +166,7 @@ export class OtClient {
 		return this.#inflight !== null || !isEmptyChange(this.#pending);
 	}
 
-	/** The actionable block, if any. See `OtBlockedState`. */
+	/** The submission block, if any. See `OtBlockedState`. */
 	getBlocked(): OtBlockedState | null {
 		return this.#blocked;
 	}
@@ -306,34 +187,13 @@ export class OtClient {
 	/**
 	 * Feed a batch of rows: a live broadcast, or the replay a reconnect asks for. Safe to deliver
 	 * redundantly and out of order.
-	 *
-	 * `selectUnappliedRows` (in `./wire`) owns the reconnect dedupe by `(generation, revision)`, and
-	 * is used here rather than reimplemented. It returns `null` when the batch cannot be applied at
-	 * the current position at all -- a foreign generation, or a gap between the applied revision and
-	 * the batch's first row. Neither is fatal here the way it is for a subscriber with no buffer: the
-	 * rows go into `#heldRows` and the drain decides, because a gap can close from a later delivery
-	 * (a replay racing a live broadcast) and a foreign generation is `#handleForeignGeneration`'s
-	 * call, not this method's.
 	 */
 	pushRows(rows: readonly CodeChangeRow[]): void {
 		if (rows.length === 0 || this.#disposed) return;
 		this.#enqueue(async () => {
-			const unapplied = selectUnappliedRows(this.getPosition(), rows) ?? rows;
-			for (const row of unapplied) this.#hold(row);
+			this.#heldRows.hold(this.getPosition(), rows);
 			await this.#drainHeldRows();
 		});
-	}
-
-	#hold(row: CodeChangeRow): void {
-		let generationRows = this.#heldRows.get(row.generation);
-		if (generationRows === undefined) {
-			generationRows = new Map();
-			this.#heldRows.set(row.generation, generationRows);
-		}
-		// First copy of a revision wins: a duplicate must never re-apply (OT, unlike a CRDT, does not
-		// tolerate double application) and a later copy carries no information the first lacked.
-		if (!generationRows.has(row.revision))
-			generationRows.set(row.revision, row);
 	}
 
 	/**
@@ -343,22 +203,7 @@ export class OtClient {
 	async #drainHeldRows(): Promise<void> {
 		if (!this.#ready || this.#fatal || this.#disposed) return;
 		for (;;) {
-			// Prune what can never apply again: generations left behind, and revisions already folded
-			// into `#applied` (a duplicate arriving after its original was applied). Deleting the key
-			// currently being visited is well-defined for a Map iterator, so these need no copy.
-			for (const generation of this.#heldRows.keys()) {
-				if (generation < this.#generation) this.#heldRows.delete(generation);
-			}
-			const generationRows = this.#heldRows.get(this.#generation);
-			if (generationRows !== undefined) {
-				for (const revision of generationRows.keys()) {
-					if (revision <= this.#appliedRevision) {
-						generationRows.delete(revision);
-					}
-				}
-			}
-
-			const next = generationRows?.get(this.#appliedRevision + 1);
+			const next = this.#heldRows.next(this.getPosition());
 			if (next !== undefined) {
 				this.#applyRow(next);
 				continue;
@@ -366,19 +211,12 @@ export class OtClient {
 			// No next row: our own accepted-but-unechoed change may be exactly what sits there.
 			if (this.#tryApplyInflightAck()) continue;
 			// Still stuck, and a later generation is waiting: that is a stream boundary, not a gap.
-			if (this.#hasFutureGeneration()) {
+			if (this.#heldRows.hasFutureGeneration(this.#generation)) {
 				await this.#handleForeignGeneration();
 				return;
 			}
 			return; // A gap, or nothing to do. The rows stay held until it closes.
 		}
-	}
-
-	#hasFutureGeneration(): boolean {
-		for (const [generation, rows] of this.#heldRows) {
-			if (generation > this.#generation && rows.size > 0) return true;
-		}
-		return false;
 	}
 
 	/**
@@ -389,11 +227,7 @@ export class OtClient {
 	 * yield and the buffers cannot move underneath it.
 	 */
 	#applyRow(row: CodeChangeRow): void {
-		const own =
-			row.submission !== undefined &&
-			row.submission.clientId === this.#clientId &&
-			this.#inflight !== null &&
-			row.submission.seq === this.#inflight.wire.seq;
+		const own = isSubmissionEcho(row, this.#inflight);
 
 		this.#applied = applyCodeChange(this.#applied, row.change);
 		this.#appliedRevision = row.revision;
@@ -406,11 +240,7 @@ export class OtClient {
 			// what `#inflight.change` contributed. Editors are therefore notified of nothing. An empty
 			// call would read as a coarse reset (see `OtClientDelegate.onRemoteChange`) and rebuild
 			// every open editor after every acknowledged keystroke, dropping focus and selection.
-			this.#inflight = null;
-			this.#submitBackoffMs = SUBMIT_RETRY_BASE_MS;
-			this.#delegate.onDirtyState(false);
-			this.#notifyUnacknowledgedEdits();
-			this.#scheduleSubmit();
+			this.#retireInflight();
 			return;
 		}
 
@@ -450,23 +280,22 @@ export class OtClient {
 	 * the own-echo path in `#applyRow`). Notifies editors of nothing, for the same reason.
 	 */
 	#tryApplyInflightAck(): boolean {
-		const accepted = this.#inflight?.accepted;
-		if (
-			accepted === undefined ||
-			accepted.generation !== this.#generation ||
-			accepted.revision !== this.#appliedRevision + 1
-		) {
-			return false;
-		}
-		const inflight = this.#inflight!;
+		const inflight = this.#inflight;
+		if (inflight === null) return false;
+		const accepted = getNextInflightAck(this.getPosition(), inflight);
+		if (accepted === undefined) return false;
 		this.#applied = applyCodeChange(this.#applied, inflight.change);
 		this.#appliedRevision = accepted.revision;
+		this.#retireInflight();
+		return true;
+	}
+
+	#retireInflight(): void {
 		this.#inflight = null;
 		this.#submitBackoffMs = SUBMIT_RETRY_BASE_MS;
 		this.#delegate.onDirtyState(false);
 		this.#notifyUnacknowledgedEdits();
 		this.#scheduleSubmit();
-		return true;
 	}
 
 	// =====================================================================================
@@ -632,8 +461,7 @@ export class OtClient {
 	 * The failure ladder:
 	 *   transport error the delegate calls transient  -> resend `wire`, backoff;
 	 *   `busy` (the authority's prefetch kept going stale) -> resend `wire`, backoff;
-	 *   `capacity` (the row window is full) -> surface `OtBlockedState` and keep resending, because a
-	 *       commit reseeds the room and the very next attempt then succeeds;
+	 *   `capacity` (the row window is full) -> surface `OtBlockedState` and keep resending;
 	 *   `malformed` / `sequence` / `stream-gone` -> hard: discard local work, rebuild under a fresh
 	 *       clientId and seq 0.
 	 * Every retry resends `wire` untouched. If the previous attempt was in fact accepted and only its

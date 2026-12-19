@@ -15,12 +15,12 @@ import type {
 } from "./ot-authority-types";
 import { CAPACITY_MESSAGE } from "./ot-submission";
 import type { CodeChangeRow, CodeChangeSubmission } from "./wire";
-import {
-	OtClient,
-	type OtBlockedState,
-	type OtClientDelegate,
-	type RemoteFileEvent,
-} from "./client";
+import { OtClient } from "./client";
+import type {
+	OtBlockedState,
+	OtClientDelegate,
+	RemoteFileEvent,
+} from "./client-delegate";
 
 // Two harnesses, deliberately:
 //
@@ -292,6 +292,25 @@ describe("OtClient: rebasing", () => {
 		await flush();
 		expect(h.remoteEvents).toEqual([]);
 		expect(h.text()).toBe("XabcYP");
+	});
+
+	it("fills a missing echo only after the preceding row and then drains held rows", async () => {
+		const h = await new TestHarness().started();
+		h.submitResult = async () => ACCEPTED(2);
+
+		h.client.applyLocalChange(edit("abc", "Xabc"));
+		h.client.pushRow(row(0, 3, edit("XabcY", "XabcYZ")));
+		await flush();
+
+		expect(h.client.getPosition()).toEqual({ generation: 0, revision: 0 });
+		expect(h.client.hasLocalEdits()).toBe(true);
+
+		h.client.pushRow(row(0, 1, edit("abc", "abcY")));
+		await settle([h.client]);
+
+		expect(h.client.getPosition()).toEqual({ generation: 0, revision: 3 });
+		expect(h.text()).toBe("XabcYZ");
+		expect(h.remoteEvents).toHaveLength(2);
 	});
 });
 

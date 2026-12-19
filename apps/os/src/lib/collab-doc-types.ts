@@ -1,4 +1,4 @@
-import type { OtBlockedState } from "@/collab/ot/client";
+import type { OtBlockedState } from "@/collab/ot/client-delegate";
 import type { OtEditSession } from "@/collab/ot/edit-session";
 import type { StreamPosition } from "@/collab/ot/wire";
 import type {

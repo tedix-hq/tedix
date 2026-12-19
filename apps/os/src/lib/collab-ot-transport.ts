@@ -1,4 +1,4 @@
-import type { OtClientDelegate } from "@/collab/ot/client";
+import type { OtClientDelegate } from "@/collab/ot/client-delegate";
 import type { CollabCanonicalStamp } from "@/collab/protocol";
 import { canonicalFiles } from "./collab-doc-helpers";
 import type { CollabDocCanonical } from "./collab-doc-types";

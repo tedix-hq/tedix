@@ -21,7 +21,8 @@
  */
 
 import type { WorkspaceOutputRevisionNotice } from "@tedix/api-contract/utils/workspace-room";
-import { OtClient, type OtBlockedState } from "@/collab/ot/client";
+import { OtClient } from "@/collab/ot/client";
+import type { OtBlockedState } from "@/collab/ot/client-delegate";
 import {
 	type CodeChange,
 	type CodeContent,

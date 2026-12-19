@@ -1,6 +1,6 @@
 import type { WorkspaceOutputRevisionNotice } from "@tedix/api-contract/utils/workspace-room";
 import { useCallback, useEffect, useState } from "react";
-import type { OtBlockedState } from "@/collab/ot/client";
+import type { OtBlockedState } from "@/collab/ot/client-delegate";
 import { MAX_FILE_TEXT_LENGTH } from "@/collab/ot/code-change";
 import type { CollabParticipant, CollabSelection } from "@/collab/presence";
 import { COLLAB_DOC_PATH, type CollabCanonicalStamp } from "@/collab/protocol";
