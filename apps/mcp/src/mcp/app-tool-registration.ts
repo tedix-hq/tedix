@@ -4,7 +4,7 @@ import { resolveToolWidgetRoute } from "./utils/render-widget";
 import { registerGenUiAuthoringTools } from "./genui-tool-registration";
 import { registerDynamicTool } from "./widget-tool-registration";
 import { registerDetailResource } from "./detail-resource-registration";
-import { retiredAliasOf } from "./retired-tool-aliases";
+import { retiredAliasOf } from "./retired-tool-alias-marker";
 const log = createMcpLogger("mcp.tool_registration");
 
 /** Bootstrap tool IDs */

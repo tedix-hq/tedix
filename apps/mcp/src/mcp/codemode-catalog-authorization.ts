@@ -13,7 +13,7 @@ import { recordFrom } from "./codemode-ui-normalize";
 import { hasPlatformMcpScope } from "./handler-caller-scope";
 import { hasNoFundsRestriction, isNoFundsToolDenied } from "./no-funds-policy";
 import type { createNativeDescriptorLookup } from "./registration/bootstrap";
-import { retiredAliasOf } from "./retired-tool-aliases";
+import { retiredAliasOf } from "./retired-tool-alias-marker";
 import type { ServerContext } from "./server-context";
 
 /**

@@ -1,4 +1,4 @@
-import { retiredAliasOf } from "./retired-tool-aliases";
+import { retiredAliasOf } from "./retired-tool-alias-marker";
 import type { ServerContext } from "./server-context";
 import { registerSkillProtocolCatalog } from "./skill-protocol-catalog";
 import { loadCachedSkillSnapshot } from "./skill-registration-snapshot";

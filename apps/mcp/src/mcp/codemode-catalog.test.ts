@@ -4,7 +4,7 @@ import { buildCatalogProvider } from "./codemode-catalog-provider";
 import { createExecutionRefs } from "./codemode-credit-admission";
 import { resolveLazyCatalogProvider } from "./codemode-register-discovery";
 import * as catalogHints from "./codemode-catalog-hints";
-import { withRetiredToolAliases } from "./retired-tool-aliases";
+import { withRetiredToolAliases } from "./with-retired-tool-aliases";
 import { addPlatformAliasGroups } from "./codemode-namespace-aliases";
 import { platformCallableOwners } from "./codemode-connect-platform";
 import type { DiscoveryRanker } from "./jev-discovery-ranking";

@@ -16,7 +16,7 @@ import {
 	isNativeCatalogTool,
 	withNativeCatalogTools,
 } from "./mcp/native-catalog-tools";
-import { withRetiredToolAliases } from "./mcp/retired-tool-aliases";
+import { withRetiredToolAliases } from "./mcp/with-retired-tool-aliases";
 import { getAppContext } from "./mcp/server-factory";
 import type { ResolvedApp } from "./resolution-types";
 

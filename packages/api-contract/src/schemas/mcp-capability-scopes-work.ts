@@ -235,7 +235,7 @@ export const WORK_ACCESS_LEVEL_OVERRIDES: Record<string, ToolAccessLevel> = {
 	// enforcement for reviewEvidence lives there, not in the scope tier).
 	// The Attempt verbs use the `*_work_attempt` names above; their old
 	// `*_work_item_attempt` names stay classified while the MCP gateway keeps
-	// them as hidden aliases (apps/mcp/src/mcp/retired-tool-aliases.ts).
+	// them as hidden aliases (apps/mcp/src/mcp/retired-work-tool-aliases.ts).
 	start_work_item_attempt: "write",
 	heartbeat_work_item_attempt: "write",
 	issue_work_attempt_provider_credential: "write",

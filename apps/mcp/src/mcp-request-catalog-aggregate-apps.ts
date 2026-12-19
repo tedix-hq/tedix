@@ -24,7 +24,7 @@ import type { McpRequestEnvelope } from "./mcp-request-trace";
 import type { CachedAppData } from "./mcp/app-context-cache";
 import { isNativeCatalogTool } from "./mcp/native-catalog-tools";
 import { ensurePlatformOperatorAggregateApps } from "./mcp/platform-operator-aggregation";
-import { withRetiredToolAliases } from "./mcp/retired-tool-aliases";
+import { withRetiredToolAliases } from "./mcp/with-retired-tool-aliases";
 import type { ResolvedApp } from "./resolution-types";
 
 // A targeted Code Mode request hydrates only the namespace its program names.

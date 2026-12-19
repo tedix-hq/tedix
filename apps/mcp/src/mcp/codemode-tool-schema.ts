@@ -3,7 +3,7 @@ import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { withFieldSelectionSchema } from "@tedix/api-contract/utils/tool-field-selection-schema";
 import { withConnectorAccountSchema } from "./connector-account";
 import { withDestructiveApprovalSchema } from "./destructive-approval-schema";
-import { retiredAliasOf } from "./retired-tool-aliases";
+import { retiredAliasOf } from "./retired-tool-alias-marker";
 import type { AppTool } from "./server-context";
 import { resolveWireAnnotations } from "./tool-registration-policy";
 
