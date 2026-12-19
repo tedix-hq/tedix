@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { DEFAULT_SESSION_KEY } from "@tedix/tedi-session/session-harness";
 import { CHAT_MESSAGE_TYPES as TYPES } from "agents/chat";
-import {
-	NativeAcpChannel,
-	type NativeAcpHost,
-	type AcpConnection,
-	type NativeAcpTurnInput,
-} from "./acp-channel";
+import { NativeAcpChannel } from "./acp-channel";
+import type {
+	AcpConnection,
+	NativeAcpHost,
+	NativeAcpTurnInput,
+} from "./acp-connection";
 
 function probe() {
 	const data = new Map<string, unknown>();

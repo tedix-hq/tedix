@@ -11,7 +11,7 @@ import type {
 import type { AudioAttachment, TurnImagePart } from "@tedix/voice/stt";
 import type { Agent } from "agents";
 import type { ToolSet } from "ai";
-import type { NativeAcpTurnInput } from "./acp-channel";
+import type { NativeAcpTurnInput } from "./acp-connection";
 import type { AdaptiveLearningMode } from "./adaptive-learning";
 import type { ArtifactsPushReceipt } from "./artifacts-git";
 import type { DoSqlRunner } from "./brain-bridge-do";

@@ -2,7 +2,7 @@ import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import { deriveIdempotencyKey } from "@tedix/tedi-session/session-turns";
 import type { ToolSet } from "ai";
-import { type NativeAcpTurnInput } from "./acp-channel";
+import type { NativeAcpTurnInput } from "./acp-connection";
 import { billingPolicyDeniedWorkflowResult } from "./billing-reservation-client";
 import { adaptiveLearningModeForTurn } from "./adaptive-learning";
 import { preparedTedixMcpAITools } from "./mcp-ai-tools";

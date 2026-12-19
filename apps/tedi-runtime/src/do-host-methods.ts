@@ -1,9 +1,7 @@
 import { AgentTediDOTurnMethods } from "./do-host-turns";
 import { runtimeChannels } from "./runtime-channels";
 import { runtimeEmailChannel } from "./runtime-email-channel";
-import {
-	isOrphanedIsolateForCron,
-} from "./orphan-schedules";
+import { isOrphanedIsolateForCron } from "./orphan-schedules";
 import { cronTool } from "./cron-tool";
 import { stampCronExecution } from "./cron-fire";
 import { runtimeMemory } from "./runtime-memory";
@@ -12,7 +10,7 @@ import { runtimeTrace } from "./runtime-trace";
 import { runtimeTraceBuffer } from "./runtime-trace-buffer";
 import type { BridgeTurnInput } from "./bridge-turn-input";
 import { type LearningTelemetry } from "./learning-telemetry";
-import { type NativeAcpTurnInput } from "./acp-channel";
+import type { NativeAcpTurnInput } from "./acp-connection";
 import type { TediRuntimeEvent } from "@tedix/api-contract/schemas/cognitive-runtime";
 import type { HttpPlatformClient } from "./brain/platform-client";
 import { type FrameSink } from "./chat-stream-hub";
