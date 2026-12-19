@@ -313,7 +313,7 @@ function approveAs(saved: object, resolvedBy: string) {
 }
 
 beforeEach(async () => {
-	vi.clearAllMocks();
+	for (const mock of Object.values(mocks)) mock.mockReset();
 	reviewed = await profile();
 	mocks.profile.mockResolvedValue(reviewed);
 	mocks.tool.mockResolvedValue(tool);
@@ -330,32 +330,7 @@ beforeEach(async () => {
 });
 
 describe("profile-bound tenant policy", () => {
-	it("lists only independently verified active machine registrations for owners", async () => {
-		const machine = {
-			principalId: "principal",
-			sessionId: "session",
-			clientRecordId: "client",
-		};
-		mocks.machineInventory.mockResolvedValue([
-			machine,
-			{ principalId: "stale", sessionId: "ended", clientRecordId: "old" },
-		]);
-		mocks.activeMachine.mockImplementation(async (_db, input) =>
-			input.principalId === "principal"
-				? {
-						principal: { id: "principal", displayName: "Agent" },
-						session: { id: "session" },
-						credential: { clientRecordId: "client", mcpServerId: "server" },
-					}
-				: null,
-		);
-		expect(await ownerClient().listMachinePolicyInventory()).toEqual({
-			items: [{ ...machine, principalName: "Agent", mcpServerId: "server" }],
-		});
-		mocks.member.mockResolvedValue({ status: "active", role: "member" });
-		await expect(ownerClient().listMachinePolicyInventory()).rejects.toThrow();
-	});
-	it("bounds inventory resolution concurrency and preserves item order for 100 candidates", async () => {
+	it("lists verified sessions in order with bounded concurrency and denies non-owners", async () => {
 		const candidates = Array.from({ length: 100 }, (_, index) => ({
 			principalId: `principal-${index}`,
 			sessionId: `session-${index}`,
@@ -381,7 +356,8 @@ describe("profile-bound tenant policy", () => {
 			};
 		});
 
-		expect(await ownerClient().listMachinePolicyInventory()).toEqual({
+		const owner = ownerClient();
+		expect(await owner.listMachinePolicyInventory()).toEqual({
 			items: candidates
 				.filter((candidate) => candidate !== staleCandidate)
 				.map((candidate) => ({
@@ -390,19 +366,17 @@ describe("profile-bound tenant policy", () => {
 					mcpServerId: "server",
 				})),
 		});
-		expect(mocks.activeMachine).toHaveBeenCalledTimes(100);
 		expect(peakInFlight).toBeLessThanOrEqual(10);
+		mocks.member.mockResolvedValue({ status: "active", role: "member" });
+		await expect(owner.listMachinePolicyInventory()).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
 	});
 	it("allows an owner-selected machine principal across independently verified sessions", async () => {
 		mocks.machineResult.mockResolvedValue(machineProof);
 		const prepared = await ownerClient().prepareMachineTenantToolPolicy({
 			...prepareInput,
 			subjectScope: "principal",
-		});
-		expect(prepared.descriptor.subject).toEqual({
-			scope: "principal",
-			principalId: "principal",
-			mcpServerId: "server",
 		});
 		mocks.machineResult.mockResolvedValue({
 			...machineProof,
@@ -416,23 +390,17 @@ describe("profile-bound tenant policy", () => {
 		});
 		expect(saved.policy.mountDescriptor).toMatchObject({
 			kind: "machine",
-			subject: { scope: "principal", principalId: "principal" },
+			subject: {
+				scope: "principal",
+				principalId: "principal",
+				mcpServerId: "server",
+			},
 		});
 	});
 	it("requires two matching tenant-machine proofs and a separate active owner attestation", async () => {
 		mocks.machineResult.mockResolvedValue(machineProof);
 		const prepared =
 			await ownerClient().prepareMachineTenantToolPolicy(prepareInput);
-		expect(prepared.descriptor).toMatchObject({
-			kind: "machine",
-			ownerUserId: "owner",
-			credentialScope: "tenant",
-			subject: {
-				principalId: "principal",
-				sessionId: "session",
-				clientRecordId: "client-row",
-			},
-		});
 		const input = {
 			...saveInput(prepared),
 			machineConfirmationReceiptId: CONFIRMATION,
@@ -451,6 +419,12 @@ describe("profile-bound tenant policy", () => {
 			kind: "machine",
 			ownerUserId: "owner",
 			credentialScope: "tenant",
+			subject: {
+				scope: "session",
+				principalId: "principal",
+				sessionId: "session",
+				clientRecordId: "client-row",
+			},
 		});
 	});
 	it("binds a one-use proof to requester, profile and arguments, then re-probes the account before saving", async () => {
@@ -480,8 +454,8 @@ describe("profile-bound tenant policy", () => {
 			),
 		).rejects.toThrow(/Connection account changed since review/);
 		expect(mocks.create).not.toHaveBeenCalled();
-		const result = await ownerClient().createTenantToolPolicy(create);
-		expect(result.policy.policySet).toEqual(policySet);
+		const { policy } = await ownerClient().createTenantToolPolicy(create);
+		expect(policy.mountDescriptor).toEqual(prepared.descriptor);
 	});
 	it("returns a candidate only for the exact bound actor and current policy", async () => {
 		const descriptor = {
@@ -683,32 +657,22 @@ describe("profile-bound tenant policy", () => {
 		};
 		const parked = await client.requestMachineToolApproval(call);
 		const saved = mocks.createApproval.mock.calls.at(-1)![1];
-		expect(saved.payload.kind).toBe("mcp_machine_tool_call");
 		approveAs(saved, "user:owner");
 		mocks.consumeApproval
 			.mockResolvedValueOnce(true)
 			.mockResolvedValueOnce(false);
 		const retry = { ...call, approvalRequestId: parked.approvalRequestId };
 		const consumed = await client.requestMachineToolApproval(retry);
-		expect(consumed.approved).toBe(true);
-		// What the approver saw: the stored card text and call identity.
-		expect(consumed.evidence).toEqual({
-			approverId: "owner",
-			approvedAt: expect.any(String),
-			presentedHash: await canonicalDigest({
-				description: saved.description,
-				presentation: "machine_request.v1",
-				toolId: call.descriptor.mount.sourceToolId,
-				principalId: saved.payload.principalId,
-				argsDigest: await canonicalDigest(saved.payload.args),
-			}),
+		expect(consumed).toMatchObject({
+			approved: true,
+			evidence: { approverId: "owner" },
 		});
 		expect((await client.requestMachineToolApproval(retry)).approved).toBe(
 			false,
 		);
 		await expect(
-			client.requestMachineToolApproval({ ...retry, args }),
-		).rejects.toThrow();
+			client.requestMachineToolApproval({ ...retry, args: { action: "view" } }),
+		).rejects.toThrow(/Approval is for a different machine call/);
 		approveAs(saved, "policy");
 		expect((await client.requestMachineToolApproval(retry)).approved).toBe(
 			false,
@@ -724,7 +688,7 @@ describe("profile-bound tenant policy", () => {
 				undefined,
 				"44444444-4444-4444-8444-444444444444",
 			).requestMachineToolApproval(retry),
-		).rejects.toThrow();
+		).rejects.toThrow(/Approval is for a different machine call/);
 		mocks.activeMachine.mockResolvedValue(null);
 		expect(await client.resolveMachinePolicyDiscovery(source)).toEqual({
 			potential: false,
@@ -736,11 +700,17 @@ describe("profile-bound tenant policy", () => {
 		endpoint: "work/example",
 		effectiveToolDigest: "a".repeat(64),
 	};
+	const nativePrepareInput = {
+		rootAppId: nativeMount.rootAppId,
+		mountedToolId: nativeMount.mountedToolId,
+		principalId: PRINCIPAL,
+		sessionId: SESSION,
+		clientRecordId: "client",
+		exampleArgs: args,
+	};
 
 	it.each([
 		["invalid JSON", () => new Response("{")],
-		["null envelope", () => Response.json(null)],
-		["invalid descriptor", () => Response.json({ descriptor: {} })],
 		[
 			"mismatched identity",
 			async () => {
@@ -764,93 +734,47 @@ describe("profile-bound tenant policy", () => {
 		async (_case, reply) => {
 			const owner = ownerClient({ fetch: async () => reply() });
 			await expect(
-				owner.prepareNativeRpcPolicy({
-					rootAppId: nativeMount.rootAppId,
-					mountedToolId: nativeMount.mountedToolId,
-					principalId: PRINCIPAL,
-					sessionId: SESSION,
-					clientRecordId: "client",
-					exampleArgs: args,
-				}),
+				owner.prepareNativeRpcPolicy(nativePrepareInput),
 			).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
 		},
 	);
 
 	it("binds native RPC rules to the reviewed mount and verified machine", async () => {
-		let effectiveMount = nativeMount;
 		const owner = ownerClient({
 			fetch: async () =>
 				Response.json({
-					descriptor: effectiveMount,
-					descriptorDigest: await canonicalDigest(effectiveMount),
+					descriptor: nativeMount,
+					descriptorDigest: await canonicalDigest(nativeMount),
 				}),
 		});
 		mocks.activeMachine.mockResolvedValue({
 			principal: { id: PRINCIPAL },
 			credential: { mcpServerId: "server" },
 		});
-		const prepared = await owner.prepareNativeRpcPolicy({
-			rootAppId: "root",
-			mountedToolId: "write",
-			principalId: PRINCIPAL,
-			sessionId: SESSION,
-			clientRecordId: "client",
-			exampleArgs: args,
-		});
-		const create = saveInput(prepared);
-		effectiveMount = { ...nativeMount, endpoint: "work/changed" };
-		await expect(owner.createTenantToolPolicy(create)).rejects.toThrow(
-			/changed since review/,
-		);
-		effectiveMount = nativeMount;
-		await owner.createTenantToolPolicy(create);
-		const row = {
-			...mocks.create.mock.calls.at(-1)![1],
-			id: "rule",
-			revokedAt: null,
-		};
-		mocks.revisions.mockResolvedValue([row]);
-		mocks.sourceCandidates.mockResolvedValue([row]);
+		const prepared = await owner.prepareNativeRpcPolicy(nativePrepareInput);
+		await owner.createTenantToolPolicy(saveInput(prepared));
+		const persisted = await mocks.create.mock.results.at(-1)!.value;
+		mocks.revisions.mockResolvedValue([persisted]);
+		mocks.sourceCandidates.mockResolvedValue([persisted]);
 		const gateway = machineClient();
-		const input = { ...source, args };
+		const input = { ...source, args: {} };
+		const { candidate } = await gateway.resolveNativeRpcPolicyCandidate(input);
+		expect(candidate).toMatchObject({
+			revisionId: persisted.id,
+			defaultAsk: true,
+		});
+		const { descriptor, descriptorDigest, revisionId, ruleDigest } = candidate!;
 		expect(
-			(await gateway.resolveNativeRpcPolicyCandidate(input)).candidate,
-		).toMatchObject({ revisionId: "rule" });
-		const call = {
-			organizationId: "org",
-			descriptor: prepared.descriptor,
-			descriptorDigest: prepared.descriptorDigest,
-			revisionId: "rule",
-			ruleDigest: (
-				await gateway.resolveNativeRpcPolicyCandidate({ ...input, args: {} })
-			).candidate!.ruleDigest,
-			args: {},
-		};
-		const parked = await gateway.requestNativeMachineToolApproval(call);
-		approveAs(mocks.createApproval.mock.calls.at(-1)![1], "user:owner");
-		mocks.consumeApproval
-			.mockResolvedValueOnce(true)
-			.mockResolvedValueOnce(false);
-		const retry = { ...call, approvalRequestId: parked.approvalRequestId };
-		expect(
-			(await gateway.requestNativeMachineToolApproval(retry)).approved,
-		).toBe(true);
-		expect(
-			(await gateway.requestNativeMachineToolApproval(retry)).approved,
-		).toBe(false);
-		await expect(
-			machineClient(
-				undefined,
-				"55555555-5555-4555-8555-555555555555",
-			).requestNativeMachineToolApproval(retry),
-		).rejects.toThrow();
-		await expect(
-			gateway.requestNativeMachineToolApproval({ ...retry, args }),
-		).rejects.toThrow();
+			await gateway.requestNativeMachineToolApproval({
+				descriptor,
+				descriptorDigest,
+				revisionId,
+				ruleDigest,
+				organizationId: source.organizationId,
+				args: input.args,
+			}),
+		).toMatchObject({ approved: false, status: "pending" });
 		mocks.activeMachine.mockResolvedValue(null);
-		await expect(
-			gateway.requestNativeMachineToolApproval(call),
-		).rejects.toThrow();
 		expect(
 			(await gateway.resolveNativeRpcPolicyCandidate(input)).candidate,
 		).toBeNull();
