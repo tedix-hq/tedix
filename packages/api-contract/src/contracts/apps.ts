@@ -18,8 +18,24 @@ import {
 	CreateAppInputSchema,
 	UpdateAppInputSchema,
 } from "@tedix/api-contract/schemas/app";
-import { AppBrandingSchema } from "@tedix/api-contract/schemas/app-content-config";
-import { McpConfigSchema } from "@tedix/api-contract/schemas/app-mcp-config";
+import {
+	AppGatewayMembershipOutputSchema,
+	AppGatewayMembershipsOutputSchema,
+	AppIntegrationsOutputSchema,
+	AppScopeManifestOutputSchema,
+	RefreshAppBrandingInputSchema,
+	RefreshAppBrandingOutputSchema,
+} from "../schemas/app-operational-metadata";
+import {
+	ProvisionAppInputSchema,
+	ProvisionAppOutputSchema,
+} from "../schemas/app-provisioning";
+import {
+	AppsWithToolsBySlugsInputSchema,
+	AppsWithToolsBySlugsOutputSchema,
+	AppWithToolsByIdInputSchema,
+	AppWithToolsBySlugInputSchema,
+} from "../schemas/app-tool-lookup";
 import {
 	AppByDomainSchema,
 	AppWithToolsSchema,
@@ -161,48 +177,8 @@ export const appsContract = oc
 				successStatus: 201,
 				mcp: { nameScopes: { provision_app: "mcp:settings" } },
 			})
-			.input(
-				z.object({
-					organizationId: z.uuid().optional(),
-					slug: z
-						.string()
-						.min(1)
-						.max(63)
-						.regex(/^[a-z0-9-]+$/, "lowercase letters, digits, hyphens"),
-					name: z.string().min(1).max(100),
-					description: z.string().max(500).nullable().optional(),
-					pattern: z
-						.enum(["materialized", "customer", "aggregator"])
-						.optional()
-						.default("customer"),
-					mcpConfig: McpConfigSchema.partial().optional(),
-					aggregateApps: z
-						.array(
-							z.object({
-								slug: z.string(),
-								appId: z
-									.string()
-									.uuid()
-									.describe("Stable app id this entry links to."),
-								prefix: z.string().optional(),
-								connectionLabel: z.string().optional(),
-								connectionProviderId: z.string().optional(),
-								connectionScope: z
-									.enum(["tenant", "user", "hybrid"])
-									.optional(),
-								connectionScopes: z.array(z.string()).optional(),
-							}),
-						)
-						.optional(),
-					registerDescopeAih: z.boolean().optional().default(false),
-				}),
-			)
-			.output(
-				z.object({
-					app: AppSchema,
-					descopeResourceId: z.string().nullable(),
-				}),
-			),
+			.input(ProvisionAppInputSchema)
+			.output(ProvisionAppOutputSchema),
 
 		getGatewayMembership: oc
 			.route({
@@ -212,21 +188,7 @@ export const appsContract = oc
 				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(AppIdParamSchema)
-			.output(
-				z.object({
-					gateway: z
-						.object({ id: z.uuid(), name: z.string(), slug: z.string() })
-						.nullable()
-						.describe("Null when the organization has no unified gateway."),
-					enabled: z.boolean(),
-					unavailableReason: z
-						.string()
-						.nullable()
-						.describe(
-							"Null when this installed app can be added to the gateway.",
-						),
-				}),
-			),
+			.output(AppGatewayMembershipOutputSchema),
 
 		listGatewayMemberships: oc
 			.route({
@@ -235,19 +197,7 @@ export const appsContract = oc
 				summary: "List installed app gateway availability",
 				mcp: { scope: "mcp:apps.read" },
 			})
-			.output(
-				z.object({
-					gateway: z
-						.object({ id: z.uuid(), name: z.string(), slug: z.string() })
-						.nullable()
-						.describe(
-							"Null until this organization provisions a unified gateway.",
-						),
-					memberships: z.array(
-						z.object({ appId: z.uuid(), enabled: z.boolean() }),
-					),
-				}),
-			),
+			.output(AppGatewayMembershipsOutputSchema),
 
 		setGatewayMembership: oc
 			.route({
@@ -408,22 +358,7 @@ export const appsContract = oc
 					"Get app data with enabled tools. Internal callers may narrow tools by endpoint prefix or tool ID to avoid loading unrelated schemas.",
 				mcp: { scope: "mcp:apps.read" },
 			})
-			.input(
-				SlugParamSchema.extend({
-					projection: z.enum(["definition", "contract"]).optional(),
-					hostOrganizationId: z.string().min(1).optional(),
-					endpointPrefixes: z
-						.array(z.string().min(1))
-						.optional()
-						.describe(
-							"Optional config.endpoint prefix allowlist, e.g. catalog or toolSchemaSync.",
-						),
-					toolIds: z
-						.array(z.string().min(1))
-						.optional()
-						.describe("Optional app_tools.tool_id allowlist."),
-				}),
-			)
+			.input(AppWithToolsBySlugInputSchema)
 			.output(AppWithToolsSchema),
 
 		/**
@@ -458,53 +393,8 @@ export const appsContract = oc
 					"Batched app+tool resolution for aggregate MCP surfaces. Returns one result per requested entry, in request order.",
 				mcp: { scope: "mcp:apps.read" },
 			})
-			.input(
-				z.object({
-					apps: z
-						.array(
-							z.object({
-								slug: z.string().min(1),
-								projection: z.enum(["definition", "contract"]).optional(),
-								appId: z
-									.string()
-									.uuid()
-									.optional()
-									.describe(
-										"Stable app id; when present the entry resolves by id and slug is only echoed.",
-									),
-								hostOrganizationId: z
-									.string()
-									.min(1)
-									.optional()
-									.describe(
-										"Organization of the app that holds this entry; required for an id entry to resolve.",
-									),
-								endpointPrefixes: z
-									.array(z.string().min(1))
-									.optional()
-									.describe(
-										"Optional config.endpoint prefix allowlist for this entry.",
-									),
-								toolIds: z
-									.array(z.string().min(1))
-									.optional()
-									.describe("Optional app_tools.tool_id allowlist."),
-							}),
-						)
-						.min(1)
-						.max(50),
-				}),
-			)
-			.output(
-				z.object({
-					results: z.array(
-						AppWithToolsSchema.extend({
-							/** Echoed request slug, so a caller can assert alignment. */
-							slug: z.string(),
-						}),
-					),
-				}),
-			),
+			.input(AppsWithToolsBySlugsInputSchema)
+			.output(AppsWithToolsBySlugsOutputSchema),
 
 		getPolicyMountMetadata: oc
 			.route({
@@ -532,11 +422,7 @@ export const appsContract = oc
 					"Get app data with enabled tools, optionally narrowed by tool ID",
 				mcp: { scope: "mcp:apps.read" },
 			})
-			.input(
-				AppIdParamSchema.extend({
-					toolIds: z.array(z.string().min(1)).min(1).max(50).optional(),
-				}),
-			)
+			.input(AppWithToolsByIdInputSchema)
 			.output(AppWithToolsSchema),
 
 		/**
@@ -552,20 +438,8 @@ export const appsContract = oc
 				description: "Scrape homepage branding and update app metadata",
 				mcp: { scope: "mcp:apps.write" },
 			})
-			.input(
-				AppIdParamSchema.extend({
-					url: z.url().optional(),
-					proxy: z.enum(["basic", "stealth", "auto"]).optional(),
-				}),
-			)
-			.output(
-				z.object({
-					success: z.literal(true),
-					app: AppSchema,
-					branding: AppBrandingSchema.nullable(),
-					brandingExtractedAt: z.string().datetime().nullable(),
-				}),
-			),
+			.input(RefreshAppBrandingInputSchema)
+			.output(RefreshAppBrandingOutputSchema),
 
 		/**
 		 * Generate scope manifest for an app's MCP server
@@ -582,24 +456,7 @@ export const appsContract = oc
 				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(AppIdParamSchema)
-			.output(
-				z.object({
-					serverUrl: z.string(),
-					descopeResourceId: z.string(),
-					toolScopes: z.array(
-						z.object({
-							scope: z.string(),
-							description: z.string(),
-							toolName: z.string(),
-							requiresConsent: z.boolean(),
-						}),
-					),
-					platformScopes: z.array(z.string()),
-					complete: z.boolean(),
-					unclassifiedTools: z.array(z.string()),
-					generatedAt: z.string(),
-				}),
-			),
+			.output(AppScopeManifestOutputSchema),
 
 		/**
 		 * Get app by ID or slug (MCP/Code Mode friendly)
@@ -654,50 +511,7 @@ export const appsContract = oc
 				mcp: { scope: "mcp:apps.read" },
 			})
 			.input(AppIdParamSchema)
-			.output(
-				z.object({
-					tools: z.array(
-						z.object({
-							id: z.string(),
-							toolId: z.string(),
-							title: z.string(),
-							description: z.string().nullable(),
-							enabled: z.boolean(),
-							widgetKey: z.string().nullable(),
-							sortOrder: z.number(),
-						}),
-					),
-					adapters: z.array(
-						z.object({
-							id: z.string(),
-							name: z.string(),
-							adapterType: z.string(),
-							enabled: z.boolean(),
-							priority: z.number(),
-						}),
-					),
-					secrets: z.array(
-						z.object({
-							id: z.string(),
-							name: z.string(),
-							hint: z.string().nullable(),
-							createdAt: z.string().datetime(),
-						}),
-					),
-					capabilities: z
-						.object({
-							searchListings: z.boolean().optional(),
-							searchContent: z.boolean().optional(),
-							cartManagement: z.boolean().optional(),
-							wishlistManagement: z.boolean().optional(),
-							productRecommendations: z.boolean().optional(),
-							storeLocator: z.boolean().optional(),
-							orderTracking: z.boolean().optional(),
-						})
-						.passthrough()
-						.nullable(),
-				}),
-			),
+			.output(AppIntegrationsOutputSchema),
 
 		/**
 		 * Platform-admin: rename an app's slug in any organization and rewrite
