@@ -222,6 +222,8 @@ it.each(["images", "files"] as const)(
 	"permanent delete rejects and keeps the workspace index when R2 rejects deleting %s",
 	async (failed) => {
 		const f = await workspaceFixture();
+		const expectNeighbor = await f.seedR2(`${workspaceId}-other`);
+		const expectForeign = await f.seedR2(workspaceId, "org-2");
 		const bucket = failed === "images" ? workerEnv.R2_BUCKET : f.fileBucket;
 		const remove = vi
 			.spyOn(bucket, "delete")
@@ -230,10 +232,14 @@ it.each(["images", "files"] as const)(
 		await expect(f.remove()).rejects.toThrow();
 		expect(await f.db.select().from(osWorkspaces)).toHaveLength(1);
 		expect(await f.db.select().from(workspaceOutputIndex)).toHaveLength(1);
-		expect(f.fileObjects.size).toBe(1);
+		expect(
+			f.fileObjects.has(workspaceFileKey("org-1", workspaceId, "upload")),
+		).toBe(true);
 		await expect(f.remove()).resolves.toEqual({ deleted: true });
 		await f.expectDocuments();
-		expect(f.fileObjects.size).toBe(0);
+		await f.expectAssets(false);
+		await expectNeighbor(true);
+		await expectForeign(true);
 	},
 );
 

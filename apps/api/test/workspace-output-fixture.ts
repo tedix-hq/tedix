@@ -10,6 +10,7 @@ import { createDbQueryClient } from "@tedix/db/query-client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createDurableSqliteFixture } from "@tedix/db/test/durable-sqlite-fixture";
 import { createTenantStoreDb } from "@tedix/db/queries/durable-sqlite/tenant-store";
+import { purgeWorkspaceDocuments } from "@tedix/db/queries/durable-sqlite/os-output-revisions";
 import {
 	executeOutputQuery,
 	type WorkspaceOutputRuntime,
@@ -58,7 +59,8 @@ export function workspaceOutputFixture(
 	objectSql.exec(
 		schemaDdl(osWorkspaces, osOutputs, osOutputRevisions, osWorkspaceResources),
 	);
-	const tenant = createTenantStoreDb(createDurableSqliteFixture(objectSql));
+	const objectStorage = createDurableSqliteFixture(objectSql);
+	const tenant = createTenantStoreDb(objectStorage);
 	const core = createDbQueryClient(createD1Facade(coreSql));
 	const state = { active: true };
 	const owns = async (scope: { organizationId: string; workspaceId: string }) =>
@@ -84,6 +86,7 @@ export function workspaceOutputFixture(
 	const plans = new Map<string, DocumentTransfer[]>();
 	const excerpts = new Map<string, string>();
 	const transfers = new Map<string, DocumentTransferPackage>();
+	const purgeReceipts = new Map<string, string[]>();
 	const runtime: WorkspaceOutputRuntime &
 		DocumentTransferRuntime &
 		WorkspaceSkillCollaborationRuntime = {
@@ -200,6 +203,18 @@ export function workspaceOutputFixture(
 			}
 			if (query.op === "initialize")
 				return "object" as OutputQueryResult<typeof query.op>;
+			if (query.op === "purge") {
+				const key = JSON.stringify([scope.organizationId, scope.workspaceId]);
+				let outputIds = purgeReceipts.get(key);
+				if (!outputIds) {
+					// Like the workspace object, keep the IDs after deleting the rows.
+					outputIds = objectStorage.transactionSync(() =>
+						purgeWorkspaceDocuments(tenant, scope),
+					);
+					purgeReceipts.set(key, outputIds);
+				}
+				return [...outputIds] as OutputQueryResult<typeof query.op>;
+			}
 			if (query.op === "placementPlan") {
 				const key = `${scope.organizationId}:${scope.workspaceId}:${query.planId}`;
 				const documents = [...(plans.get(key) ?? [])];
