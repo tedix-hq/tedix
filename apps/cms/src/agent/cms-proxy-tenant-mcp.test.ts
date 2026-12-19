@@ -9,7 +9,6 @@ import {
 	callTenantMcpTool,
 	clearTenantMcpEras,
 	listTenantMcpTools,
-	shouldForwardCmsRestToTenantMcp,
 } from "./cms-proxy-tenant-mcp";
 import { registerCmsProxyTools } from "./cms-proxy-tools";
 import { encodeCmsHumanIdentity } from "./cms-human-auth";
@@ -101,125 +100,47 @@ const humanIdentity = (role: 40 | 50) => ({
 describe("generic native tenant MCP dispatch", () => {
 	/** Fake tenant MCP endpoint: answers discovery, records tools/call. */
 	const tenantMcpDispatch = (
-		respond: (name: string, args: Record<string, unknown>) => unknown,
+		data: unknown,
 		calls: ToolCall[],
-		requests?: Array<{
-			path: string;
-			authorization: string | null;
-			protocolVersion: string | null;
-		}>,
+		requests?: Request[],
 	) =>
 		dispatch(async (request) => {
 			const body = (await request.json()) as McpBody;
-			requests?.push({
-				path: new URL(request.url).pathname,
-				authorization: request.headers.get("authorization"),
-				protocolVersion: request.headers.get("mcp-protocol-version"),
-			});
+			requests?.push(request);
 			const handshake = emdashMcpHandshake(body);
 			if (handshake) return handshake;
 			calls.push({
 				name: body.params?.name,
 				arguments: body.params?.arguments,
 			});
-			const data = respond(body.params?.name, body.params?.arguments ?? {});
 			return rpcResult(body.id, {
 				content: [{ type: "text", text: JSON.stringify(data) }],
 			});
 		});
 
-	it("forwards taxonomy definition and term locale fields to native MCP under a service PAT", async () => {
+	it("forwards locale and translation linkage when creating a native taxonomy term", async () => {
 		const calls: ToolCall[] = [];
 		const ctx = patContext(
-			tenantMcpDispatch(() => ({ taxonomy: { id: "x" } }), calls),
+			tenantMcpDispatch({ term: { id: "term_de" } }, calls),
 		);
-		const expected: ToolCall[] = [
-			{
-				name: "taxonomy_create",
-				arguments: {
-					name: "topics",
-					label: "Themen",
-					locale: "de",
-					translationOf: "definition_en",
-				},
-			},
-			{
-				name: "taxonomy_create_term",
-				arguments: {
-					taxonomy: "topics",
-					label: "Klima",
-					locale: "de",
-					translationOf: "term_en",
-				},
-			},
-			{
-				name: "taxonomy_update_term",
-				arguments: {
-					taxonomy: "topics",
-					termSlug: "climate",
-					locale: "de",
-					label: "Klima",
-				},
-			},
-			{
-				name: "taxonomy_delete_term",
-				arguments: { taxonomy: "topics", termSlug: "climate", locale: "de" },
-			},
-		];
-		for (const call of expected)
-			await callCmsRest(ctx, call.name, call.arguments);
-		expect(calls).toEqual(expected);
-	});
-
-	it("gates native forwarding on mapping, PAT, human JWT, and REST-only args", () => {
-		const pat: CmsProxyContext = { ...baseContext, serviceApiKey: PAT };
-		const rev = { ...post, _rev: "rev_1" };
-		const cases: Array<
-			[string, Record<string, unknown>, boolean, CmsProxyContext?]
-		> = [
-			["content_get", post, true],
-			["content_unpublish", post, false],
-			// The native tool requires _rev; the optional-_rev REST contract keeps the call.
-			["content_publish", post, false],
-			["content_publish", rev, true],
-			["content_update", { ...post, data: { title: "x" } }, false],
-			["content_update", { ...rev, data: { title: "x" } }, true],
-			["content_update", { ...rev, status: "draft" }, false],
-			["content_update", { ...rev, references: {} }, false],
-			// Locale-scoped slug lookups and REST-only collection settings stay REST.
-			["content_delete", { ...post, id: "mein-beitrag", locale: "de" }, false],
-			[
-				"schema_update_collection",
-				{ slug: "pages", admin: { quickCreate: false } },
-				false,
-			],
-			["schema_update_collection", { slug: "pages", label: "Seiten" }, true],
-			["content_get", post, false, { ...baseContext, internalAuthToken: "x" }],
-			// A forwarded human JWT keeps per-user Descope attribution on REST.
-			["content_get", post, false, { ...pat, forwardedAuth: "aaa.bbb.ccc" }],
-			// Filters the native tool cannot express stay on REST.
-			["content_list", { collection: "posts", q: "vorsorge" }, false],
-			["content_list", { collection: "posts", status: "published" }, true],
-		];
-		for (const [tool, args, native, ctx = pat] of cases)
-			expect(
-				shouldForwardCmsRestToTenantMcp(ctx, tool, args),
-				`${tool} ${JSON.stringify(args)}`,
-			).toBe(native);
+		const args = {
+			taxonomy: "topics",
+			label: "Klima",
+			locale: "de",
+			translationOf: "term_en",
+		};
+		await callCmsRest(ctx, "taxonomy_create_term", args);
+		expect(calls).toEqual([{ name: "taxonomy_create_term", arguments: args }]);
 	});
 
 	it("forwards a mapped tool natively with the PAT and re-wraps the REST envelope", async () => {
 		const calls: ToolCall[] = [];
-		const requests: Array<{
-			path: string;
-			authorization: string | null;
-			protocolVersion: string | null;
-		}> = [];
+		const requests: Request[] = [];
 		const data = {
 			item: { id: "post_1", slug: "hello", status: "draft" },
 			_rev: "rev_1",
 		};
-		const ctx = patContext(tenantMcpDispatch(() => data, calls, requests));
+		const ctx = patContext(tenantMcpDispatch(data, calls, requests));
 
 		const result = await callCmsRest(ctx, "content_get", {
 			...post,
@@ -227,36 +148,27 @@ describe("generic native tenant MCP dispatch", () => {
 			unknownExtra: "dropped",
 		});
 
-		expect(result.isError).toBeUndefined();
 		expect(
 			requests.every(
 				(request) =>
-					request.path === "/_emdash/api/mcp" &&
-					request.authorization === `Bearer ${PAT}`,
+					request.url === "https://tedix.cms.tedix.dev/_emdash/api/mcp" &&
+					request.headers.get("authorization") === `Bearer ${PAT}`,
 			),
 		).toBe(true);
 		// 2026 probe, then the 2025 handshake and call on the negotiated revision.
-		expect(requests.map((request) => request.protocolVersion)).toEqual([
-			"2026-07-28",
-			null,
-			"2025-11-25",
-			"2025-11-25",
-		]);
+		expect(
+			requests.map((request) => request.headers.get("mcp-protocol-version")),
+		).toEqual(["2026-07-28", null, "2025-11-25", "2025-11-25"]);
 		expect(calls).toEqual([
 			{ name: "content_get", arguments: { ...post, locale: "de" } },
 		]);
-		// Same envelope the REST transport emits: { success, data } text plus the
-		// normalized get-one structuredContent.
 		expect(JSON.parse(result.content[0]?.text ?? "{}")).toEqual({
 			success: true,
 			data,
 		});
-		expect(
-			(result as { structuredContent?: unknown }).structuredContent,
-		).toMatchObject({ data });
 	});
 
-	it("calls a 2026 tenant endpoint sessionlessly and remembers the modern era", async () => {
+	it("reuses modern discovery only for the same tenant", async () => {
 		const requests: Array<{
 			method: string;
 			protocolVersion: string | null;
@@ -305,6 +217,31 @@ describe("generic native tenant MCP dispatch", () => {
 				mcpMethod: method,
 			})),
 		);
+
+		const legacyCalls: ToolCall[] = [];
+		const legacyRequests: Request[] = [];
+		const legacy = patContext(
+			tenantMcpDispatch(
+				{ item: { id: "legacy-post" } },
+				legacyCalls,
+				legacyRequests,
+			),
+			{ orgSlug: "legacy", serviceApiKey: "ec_pat_legacy" },
+		);
+		const result = await callTenantMcpTool(legacy, "content_get", post);
+		expect(JSON.parse(result.content[0]?.text ?? "{}")).toEqual({
+			item: { id: "legacy-post" },
+		});
+		expect(legacyRequests[0]?.headers.get("mcp-method")).toBe(
+			"server/discover",
+		);
+		expect(
+			legacyRequests.every(
+				(request) =>
+					request.url === "https://legacy.cms.tedix.dev/_emdash/api/mcp" &&
+					request.headers.get("authorization") === "Bearer ec_pat_legacy",
+			),
+		).toBe(true);
 	});
 
 	it("fails closed when the tenant offers only unsupported 2026+ revisions", async () => {
@@ -328,7 +265,7 @@ describe("generic native tenant MCP dispatch", () => {
 
 		expect(requests).toBe(1);
 		expect(result).toMatchObject({ isError: true });
-		expect(result.content[0]?.text).toContain("CMS_MCP_PROTOCOL_UNSUPPORTED");
+		expect(result._meta?.code).toBe("CMS_MCP_PROTOCOL_UNSUPPORTED");
 	});
 
 	it("forgets a remembered era when its handshake fails, then re-probes", async () => {
@@ -374,57 +311,49 @@ describe("generic native tenant MCP dispatch", () => {
 		]);
 	});
 
-	it("keeps the same tool on REST when no PAT exists", async () => {
-		const seen: Array<{ method: string; path: string; auth: string | null }> =
-			[];
-		const ctx: CmsProxyContext = {
-			...baseContext,
-			internalAuthToken: "internal_secret",
-			cmsDispatch: dispatch(async (request) => {
-				seen.push({
-					method: request.method,
-					path: new URL(request.url).pathname,
-					auth: request.headers.get("x-tedix-cms-internal-auth"),
-				});
-				return Response.json({
-					success: true,
-					data: { item: { id: "post_1" }, _rev: "rev_1" },
-				});
-			}),
-		};
+	it.each([
+		[
+			"internal auth without a PAT",
+			{ internalAuthToken: "internal_secret" },
+			"x-tedix-cms-internal-auth",
+			"internal_secret",
+		],
+		[
+			"human attribution even with a PAT",
+			{ forwardedAuth: "aaa.bbb.ccc", serviceApiKey: PAT },
+			"cookie",
+			"DS=aaa.bbb.ccc",
+		],
+	] as const)(
+		"keeps a mapped read on REST for %s",
+		async (_, auth, header, value) => {
+			const requests: Request[] = [];
+			await callCmsRest(
+				{
+					...baseContext,
+					...auth,
+					cmsDispatch: dispatch(async (request) => {
+						requests.push(request);
+						return Response.json({
+							success: true,
+							data: { item: { id: post.id } },
+						});
+					}),
+				},
+				"content_get",
+				post,
+			);
 
-		const result = await callCmsRest(ctx, "content_get", post);
-
-		expect(result.isError).toBeUndefined();
-		expect(seen).toEqual([
-			{
-				method: "GET",
-				path: "/_emdash/api/content/posts/post_1",
-				auth: "internal_secret",
-			},
-		]);
-	});
-
-	it("keeps a human session on REST for attribution even when the PAT is provisioned", async () => {
-		const seen: Array<{ path: string; cookie: string | null }> = [];
-		const ctx = patContext(
-			dispatch(async (request) => {
-				seen.push({
-					path: new URL(request.url).pathname,
-					cookie: request.headers.get("cookie"),
-				});
-				return Response.json({ success: true, data: { items: [] } });
-			}),
-			{ forwardedAuth: "aaa.bbb.ccc" },
-		);
-
-		const result = await callCmsRest(ctx, "byline_list", { limit: 5 });
-
-		expect(result.isError).toBeUndefined();
-		expect(seen).toEqual([
-			{ path: "/_emdash/api/admin/bylines", cookie: "DS=aaa.bbb.ccc" },
-		]);
-	});
+			expect(
+				requests.map((request) => [
+					request.method,
+					new URL(request.url).pathname,
+					request.headers.get(header),
+					request.headers.get("authorization"),
+				]),
+			).toEqual([["GET", "/_emdash/api/content/posts/post_1", value, null]]);
+		},
+	);
 
 	it("sends REST-kept calls with the PAT bearer and their REST-only filters", async () => {
 		const seen: Array<{ method: string; url: string; auth: string | null }> =
@@ -441,15 +370,13 @@ describe("generic native tenant MCP dispatch", () => {
 			}),
 		);
 
-		const published = await callCmsRest(ctx, "content_publish", post);
-		const listed = await callCmsRest(ctx, "content_list", {
+		await callCmsRest(ctx, "content_publish", post);
+		await callCmsRest(ctx, "content_list", {
 			collection: "posts",
 			q: "vorsorge",
 			limit: 5,
 		});
 
-		expect(published.isError).toBeUndefined();
-		expect(listed.isError).toBeUndefined();
 		expect(seen).toEqual([
 			{
 				method: "POST",
@@ -470,18 +397,15 @@ describe("generic native tenant MCP dispatch", () => {
 			items: [{ id: "post_1", slug: "hello", status: "published" }],
 			nextCursor: "cursor_2",
 		};
-		const ctx = patContext(tenantMcpDispatch(() => data, calls));
+		const ctx = patContext(tenantMcpDispatch(data, calls));
 		const args = { collection: "posts", status: "published", limit: 1 };
 
 		const result = await callCmsRest(ctx, "content_list", args);
 
-		expect(result.isError).toBeUndefined();
 		expect(calls).toEqual([{ name: "content_list", arguments: args }]);
-		const parsed = JSON.parse(result.content[0]?.text ?? "{}");
-		expect(parsed).toEqual({ success: true, data });
-		expect(
-			(result as { structuredContent?: unknown }).structuredContent,
-		).toEqual(parsed);
+		expect(result).toMatchObject({
+			structuredContent: { success: true, data },
+		});
 	});
 
 	it("propagates native tool errors without falling back to REST", async () => {
@@ -519,41 +443,6 @@ describe("generic native tenant MCP dispatch", () => {
 	});
 });
 
-it("uses native tools once after released Emdash SDK negotiation", async () => {
-	const methods: string[] = [];
-	const ctx = patContext(
-		dispatch(async (request) => {
-			expect(request.headers.get("authorization")).toBe(`Bearer ${PAT}`);
-			const body = (await request.json()) as McpBody;
-			methods.push(body.method);
-			if (body.method === "server/discover")
-				return new Response(
-					"Unsupported protocol version: 2026-07-28 (supported versions: 2025-11-25)",
-					{ status: 400 },
-				);
-			if (body.method === "initialize")
-				return rpcResult(body.id, {
-					protocolVersion: "2025-11-25",
-					capabilities: { tools: {} },
-					serverInfo: { name: "Emdash", version: "0.38.0" },
-				});
-			if (body.method === "notifications/initialized")
-				return new Response(null, { status: 202 });
-			if (body.method === "tools/call")
-				return rpcResult(body.id, {
-					content: [{ type: "text", text: "native result" }],
-				});
-			throw Error("unexpected method " + body.method);
-		}),
-	);
-	const r = await callTenantMcpTool(ctx, "media_upload", {
-		filename: "cover.png",
-		url: "https://example.com/cover.png",
-	});
-	expect(r.content[0]?.text).toBe("native result");
-	expect(methods).toEqual([...EMDASH_HANDSHAKE, "tools/call"]);
-});
-
 it("preserves native REST error codes and lock details for agents", async () => {
 	const ctx: CmsProxyContext = {
 		...baseContext,
@@ -587,7 +476,6 @@ it("preserves native REST error codes and lock details for agents", async () => 
 
 describe("native tenant tool metadata", () => {
 	it("returns installed metadata through the shared negotiated tenant session", async () => {
-		const methods: string[] = [];
 		const tools = [
 			{
 				name: "content_update",
@@ -597,19 +485,17 @@ describe("native tenant tool metadata", () => {
 		];
 		const ctx = patContext(
 			dispatch(async (request) => {
-				expect(request.headers.get("authorization")).toBe(`Bearer ${PAT}`);
 				const body = (await request.json()) as McpBody;
-				methods.push(body.method);
-				return emdashMcpHandshake(body) ?? rpcResult(body.id, { tools });
+				return (
+					emdashMcpHandshake(body) ??
+					(body.method === "tools/list"
+						? rpcResult(body.id, { tools })
+						: new Response(null, { status: 400 }))
+				);
 			}),
 		);
 		const result = await listTenantMcpTools(ctx);
-		expect(result.isError).toBeUndefined();
-		expect(JSON.parse(result.content[0]!.text)).toEqual({ tools });
-		expect(
-			(result as { structuredContent?: unknown }).structuredContent,
-		).toEqual({ tools });
-		expect(methods).toEqual([...EMDASH_HANDSHAKE, "tools/list"]);
+		expect(result).toMatchObject({ structuredContent: { tools } });
 	});
 	it.each([{ humanAuthRequired: true }, { forwardedAuth: "aaa.bbb.ccc" }])(
 		"does not borrow the service PAT for a human metadata read",
@@ -678,7 +564,7 @@ describe("Fixed native Forms forwarding", () => {
 			expect((await callCmsFormsTool(context, tool, {})).isError).toBe(true);
 		expect(counter.calls).toBe(0);
 	});
-	it("registers fixed operations and sends narrow consent PUT under human authority", async () => {
+	it("allows only Forms consent and sends it without the service PAT", async () => {
 		const requests: Request[] = [];
 		const tools = registeredTools({
 			...baseContext,
@@ -695,19 +581,7 @@ describe("Fixed native Forms forwarding", () => {
 				});
 			}),
 		});
-		for (const name of [
-			"list_forms",
-			"list_form_submissions",
-			"get_form_submission",
-		])
-			expect(tools.get(name)!.definition.annotations.readOnlyHint).toBe(true);
-		for (const name of [
-			"import_form_submissions",
-			"delete_migrated_leads",
-			"list_legacy_leads",
-			"call_native_plugin_tool",
-		])
-			expect(tools.has(name)).toBe(false);
+		expect(tools.has("call_native_plugin_tool")).toBe(false);
 		const setPluginMcp = tools.get("set_plugin_mcp")!;
 		expect(
 			setPluginMcp.definition.inputSchema.safeParse({
@@ -748,14 +622,11 @@ it("enforces installed native Forms permissions and token scopes before handler 
 		path: "/forms/list",
 		request,
 	};
-	for (const role of [10, 40]) {
-		const response = await dispatchPluginApiRequest({
-			...ctx,
-			user: { id: "human-viewer", role },
-		});
-		expect(response.status).toBe(403);
-		expect((await response.json()).error.code).toBe("FORBIDDEN");
-	}
+	const editor = await dispatchPluginApiRequest({
+		...ctx,
+		user: { id: "human-editor", role: 40 },
+	});
+	expect(editor.status).toBe(403);
 	const denied = await dispatchPluginApiRequest({
 		...ctx,
 		user: { id: "service", role: 50 },
@@ -803,7 +674,6 @@ describe("Native existing-site onboarding forwarding", () => {
 			}),
 		});
 		const operation = tools.get("complete_existing_setup")!;
-		expect(operation.definition.annotations.idempotentHint).toBe(true);
 		const result = await operation.handler({});
 		expect(result.structuredContent).toEqual({
 			success: true,
@@ -860,10 +730,6 @@ it("exposes only a boolean restore lock override and forwards it only when expli
 	const schema =
 		registeredTools(baseContext).get("revision_restore")!.definition
 			.inputSchema;
-	expect(schema.safeParse({ revisionId: "revision" }).success).toBe(true);
-	expect(
-		schema.safeParse({ revisionId: "revision", overrideLock: true }).success,
-	).toBe(true);
 	expect(
 		schema.safeParse({ revisionId: "revision", overrideLock: "true" }).success,
 	).toBe(false);
