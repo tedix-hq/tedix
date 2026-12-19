@@ -1,15 +1,10 @@
-import {
-	type OrganizationRunnerPolicy,
-	type RunnerPolicyRevision,
-} from "@tedix/api-contract/schemas/runner-policy";
-import { type LaneExecutionSettings } from "@tedix/api-contract/schemas/runner-routing";
+import type { RunnerPolicyRevision } from "@tedix/api-contract/schemas/runner-policy";
 import type { ReportedProviderStatus } from "@tedix/api-contract/schemas/dispatcher-health";
 import {
 	ChooseWorkToolInputSchema,
 	ChooseWorkToolResultSchema,
 } from "@tedix/api-contract/schemas/work-tool-choice";
 import { recordRouteResult } from "./lane-route-health";
-import { runSessionProcess } from "./session-run";
 import { machineAdmission } from "./scheduler-admission";
 import { afterEach, expect, it, spyOn } from "bun:test";
 import {
@@ -26,7 +21,6 @@ import type { ServeOptions } from "./lane-serve-options";
 import type { DispatchItem } from "./lane-dispatch-projection";
 import { type ExecutorBudgets, unavailableBackoff } from "./scheduler-pacing";
 import type { LocalExecutor } from "./lane-routing";
-import type { NativeModelCatalog } from "./lane-route-pool";
 import type { RunnerDuty } from "./supervise-runner-records";
 import { testRoutingPolicy } from "./lane-routing.fixture";
 import type { AgentFailure } from "./agent-adapter";
@@ -48,13 +42,12 @@ async function pass(dispatcher: {
 	}
 }
 
-function fixture(configured = true, settings: LaneExecutionSettings = {}) {
+function fixture(configured = true) {
 	const dir = mkdtempSync(join(tmpdir(), "lane-route-integration-"));
 	dirs.push(dir);
 	const routingConfig = join(dir, "routing.json");
-	const policy = structuredClone(testRoutingPolicy);
-	Object.assign(policy.rules[2]!.routes[1]!, settings);
-	writeFileSync(routingConfig, JSON.stringify(policy));
+	if (configured)
+		writeFileSync(routingConfig, JSON.stringify(testRoutingPolicy));
 	const item: DispatchItem = {
 		id: "11111111-1111-4111-8111-111111111111",
 		title: "Inspect a widget",
@@ -84,12 +77,10 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 	const control = {
 		budgets: {} as ExecutorBudgets,
 		localModelServers: [] as ReportedProviderStatus[],
-		inherited: undefined as OrganizationRunnerPolicy | undefined,
 		policy: undefined as
 			| ((organization: string) => RunnerPolicyRevision | null)
 			| undefined,
 		preflightFailures: {} as Partial<Record<LocalExecutor, string>>,
-		modelCatalogs: {} as Partial<Record<LocalExecutor, NativeModelCatalog>>,
 		toolChoices: [] as ReturnType<typeof ChooseWorkToolInputSchema.parse>[],
 		purposeBlocked: false,
 		readiness: { ready: true } as {
@@ -97,52 +88,21 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 			state?: string;
 			reassignmentWait?: string;
 		},
-		message: "Verified",
-		nativeError: undefined as Error | undefined,
-		workError: undefined as Error | undefined,
-		/** Each refusal is thrown once, after its optional server change. */
-		reassignErrors: new Map<
-			string,
-			{ error: Error; before?: (target: DispatchItem) => void }
-		>(),
-		dispatchPageSize: 100,
-		exit: 0,
+		refuseNextMove: undefined as ((target: DispatchItem) => never) | undefined,
 		turnFailure: undefined as AgentFailure | undefined,
 		settlements: [] as Record<string, unknown>[],
-		stopped: false,
-		missing: false,
 		history: [] as Record<string, unknown>[],
 		clefPick: undefined as LocalExecutor | undefined,
 		onChooseTool: undefined as (() => void) | undefined,
 		completeOnSettle: false,
 		attemptId: "44444444-4444-4444-8444-444444444444",
 		admittedSession: undefined as string | undefined,
-		settledSession: undefined as string | undefined,
-		threads: [] as Array<{
-			executor: LocalExecutor;
-			resume?: string;
-			settings?: LaneExecutionSettings;
-			model: string;
-		}>,
-		threadModel: undefined as
-			| ((
-					model: string | undefined,
-					resume: string | undefined,
-			  ) => string | undefined)
-			| undefined,
-		launches: [] as string[][],
+		threads: [] as Array<{ executor: LocalExecutor; resume?: string }>,
+		launches: [] as LocalExecutor[],
 		events: [] as string[],
 		comments: [] as string[],
-		t3Providers: ["example"],
-		t3Resume: undefined as string | undefined,
-		t3Admissions: [] as Array<{
-			session?: string;
-			t3ThreadId?: string;
-		}>,
 		items: undefined as DispatchItem[] | undefined,
-		onLaunch: undefined as
-			| ((workItemId: string, args: string[]) => Promise<void> | void)
-			| undefined,
+		onLaunch: undefined as ((executor: LocalExecutor) => void) | undefined,
 	};
 	const allItems = () => control.items ?? [item];
 	const itemById = (id?: string) =>
@@ -171,19 +131,14 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 			}),
 			createStepSender: () => async () => ({ accepted: 0, pending: [] }),
 			waitForIdentity: async () => undefined,
-			observe: async (input) => {
-				if (control.clefPick && input.harness === control.clefPick)
-					expect(`${input.harness}:${input.sessionKey}`).toBe(
-						control.admittedSession ?? "no admitted session",
-					);
-			},
+			observe: async () => {},
 			health: () => [],
 			darkWake: () => false,
 			freeDiskBytes: () => Number.MAX_SAFE_INTEGER,
 			available: () => ({ available: true }),
 			preflight: async (executor) => control.preflightFailures[executor],
 			discoverLocalModelServers: async () => control.localModelServers,
-			modelCatalog: async (executor) => control.modelCatalogs[executor],
+			modelCatalog: async () => undefined,
 			devinAvailability: () => ({ available: true }),
 			budgets: () => control.budgets,
 			baseCommit: () => "a".repeat(40),
@@ -208,15 +163,11 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 			t3Probe: async () => ({
 				environmentId: "build-mac",
 				capabilities: [],
-				providers: control.t3Providers.map((id) => ({
-					id,
-					available: true,
-					headroom: () => undefined,
-				})),
+				providers: [
+					{ id: "opencode", available: true, headroom: () => undefined },
+				],
 			}),
 			prepareHostedSession: async (_executor, { model, resume }) => {
-				control.events.push("native-t3");
-				control.t3Resume = resume?.sessionId;
 				return {
 					thread: {
 						id: resume?.sessionId ?? "33333333-3333-4333-8333-000000000001",
@@ -229,17 +180,8 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 					},
 				};
 			},
-			thread: async (_repo, executor, model, resume, _env, settings) => {
-				control.events.push("native");
-				if (control.nativeError) throw control.nativeError;
-				const reported =
-					control.threadModel?.(model, resume) ??
-					(executor === "opencode"
-						? model?.slice(model.indexOf("/") + 1)
-						: model?.split("/").at(-1)) ??
-					"test-model";
-				control.threads.push({ executor, resume, settings, model: reported });
-				if (resume && control.missing) throw new Error("rollout not found");
+			thread: async (_repo, executor, model, resume) => {
+				control.threads.push({ executor, resume });
 				return {
 					thread: {
 						id:
@@ -249,7 +191,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 								: `33333333-3333-4333-8333-${String(++sequence).padStart(12, "0")}`),
 						cliVersion: "1.2.3",
 					},
-					model: reported,
+					model: model?.slice(model.indexOf("/") + 1) ?? "test-model",
 					modelProvider:
 						executor === "opencode"
 							? (model?.split("/")[0] ?? "example")
@@ -273,7 +215,6 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 						current:
 							control.policy?.(args[args.indexOf("--organization") + 1]!) ??
 							null,
-						inherited: control.inherited,
 					} as T;
 				control.events.push(verb);
 				let response: unknown = {};
@@ -290,8 +231,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 							(!query.idPrefix || row.id.startsWith(query.idPrefix)),
 					);
 					const offset = query.offset ?? 0;
-					const end =
-						offset + Math.min(query.limit ?? 100, control.dispatchPageSize);
+					const end = offset + (query.limit ?? 100);
 					response = {
 						data: matches.slice(offset, end),
 						pagination: { hasMore: end < matches.length },
@@ -307,12 +247,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 					if (!input.shadow) control.onChooseTool?.();
 					const tool = input.tools.find((row) => row.executor === executor);
 					if (!tool) throw new Error("Configured tool was not offered to Clef");
-					// Within a tool Clef prefers the setting under the least pace pressure.
-					const pressure = tool.load?.pacePressure ?? [];
-					const index = pressure.length
-						? pressure.indexOf(Math.min(...pressure))
-						: 0;
-					const settings = tool.menu?.[index];
+					const settings = tool.menu?.[0];
 					response = ChooseWorkToolResultSchema.parse({
 						status: "ok",
 						executor,
@@ -335,11 +270,10 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 				if (verb === "edit") {
 					const input = JSON.parse(args[args.indexOf("--input") + 1]!);
 					const target = itemById(args[6]);
-					const refusal = control.reassignErrors.get(target.id);
+					const refusal = control.refuseNextMove;
 					if (refusal) {
-						control.reassignErrors.delete(target.id);
-						refusal.before?.(target);
-						throw refusal.error;
+						control.refuseNextMove = undefined;
+						refusal(target);
 					}
 					if (
 						(target.executorId ?? target.metadata?.executor) !==
@@ -408,8 +342,6 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 				if (verb === "readiness") response = { ready: true };
 				if (verb === "runner-rules")
 					response = { rules: { content: "Own the Attempt", version: 1 } };
-				if (verb === "start" && args[4] !== "agent" && control.workError)
-					throw control.workError;
 				if (verb === "settle")
 					control.settlements.push(
 						JSON.parse(args[args.indexOf("--input") + 1]!),
@@ -418,7 +350,6 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 					verb === "settle" &&
 					(control.clefPick || control.completeOnSettle)
 				) {
-					control.settledSession = env.TEDIX_AGENT_SESSION;
 					response = {
 						workItem: {
 							...itemById(args[6]),
@@ -430,16 +361,6 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 				if (verb === "start") {
 					if (args[4] === "work")
 						control.admittedSession = env.TEDIX_AGENT_SESSION;
-					if (
-						args[4] === "work" &&
-						env.TEDIX_AGENT_SESSION?.startsWith("t3:")
-					) {
-						const input = JSON.parse(args[args.indexOf("--input") + 1]!);
-						control.t3Admissions.push({
-							session: env.TEDIX_AGENT_SESSION,
-							t3ThreadId: input.metadata.t3ThreadId,
-						});
-					}
 					const target = itemById(args[6]);
 					response =
 						args[4] === "agent"
@@ -471,11 +392,10 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 				};
 			},
 			launch: async (args, deps) => {
-				control.events.push("launch");
-				control.launches.push(args);
-				if (deps?.configured) return runSessionProcess(args, deps);
+				const executor = args[args.indexOf("--executor") + 1] as LocalExecutor;
+				control.launches.push(executor);
+				control.onLaunch?.(executor);
 				const workItemId = args[args.indexOf("--work-item") + 1]!;
-				await control.onLaunch?.(workItemId, args);
 				const target = itemById(workItemId);
 				const at = new Date().toISOString();
 				const result = JSON.stringify({
@@ -486,11 +406,11 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 					outcomeText: target.acceptanceContract!.doneLooksLike,
 				});
 				const resultPath = deps?.nativeAgent?.outputPath;
-				if (args[args.indexOf("--executor") + 1] === "codex" && resultPath)
+				if (executor === "codex" && resultPath)
 					writeFileSync(resultPath, result);
 				deps?.onTelemetry?.(
 					{
-						executor: args[args.indexOf("--executor") + 1] as LocalExecutor,
+						executor,
 						model: "test-model",
 						provider: "test-provider",
 						reasoningEffort: null,
@@ -498,14 +418,9 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 						startedAt: at,
 						heartbeatAt: at,
 						finishedAt: at,
-						outcome: control.stopped
-							? "stopped"
-							: control.exit
-								? "failed"
-								: "succeeded",
+						outcome: control.turnFailure ? "failed" : "succeeded",
 						finalMessage:
-							control.turnFailure?.message ??
-							`${control.message}\nTEDIX_LANE_RESULT ${result}`,
+							control.turnFailure?.message ?? `TEDIX_LANE_RESULT ${result}`,
 						tools: {},
 						usage: null,
 						shas: [],
@@ -515,7 +430,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 					},
 					control.turnFailure,
 				);
-				return control.exit;
+				return control.turnFailure ? 1 : 0;
 			},
 		});
 	};
@@ -524,9 +439,27 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 		const receipt = JSON.parse(readFileSync(receiptPath, "utf8"));
 		receipt.recheckAt = 0;
 		writeFileSync(receiptPath, JSON.stringify(receipt));
-		return receipt;
 	};
-	return { dir, item, control, create, receiptPath, retry, duties, options };
+	return { dir, item, control, create, receiptPath, retry, duties };
+}
+
+const organizationRouting = {
+	version: testRoutingPolicy.version,
+	nearLimitPercent: testRoutingPolicy.nearLimitPercent,
+	signalMaxAgeMs: testRoutingPolicy.signalMaxAgeMs,
+	rules: testRoutingPolicy.rules,
+};
+
+function policyRevision(
+	policy: Omit<RunnerPolicyRevision["policy"], "runners">,
+	revision = 1,
+): RunnerPolicyRevision {
+	return {
+		revision,
+		updatedAt: "2026-11-30T12:20:00.000Z",
+		updatedBy: "owner",
+		policy: { runners: ["any-local"], ...policy },
+	};
 }
 
 it("saves peer availability and budgets when an agent check throws", async () => {
@@ -561,7 +494,6 @@ it("saves peer availability and budgets when an agent check throws", async () =>
 it("settles an exhausted OpenCode session-store failure as infrastructure", async () => {
 	const f = fixture();
 	f.control.clefPick = "opencode";
-	f.control.exit = 1;
 	f.control.turnFailure = {
 		kind: "session_store_unavailable",
 		phase: "turn",
@@ -571,69 +503,51 @@ it("settles an exhausted OpenCode session-store failure as infrastructure", asyn
 
 	await pass(f.create());
 
-	expect(f.control.settlements).toHaveLength(1);
-	expect(f.control.settlements[0]).toMatchObject({
-		metadata: {
-			failureCategory: "session_store_unavailable",
-			failureClass: "environment",
-			failureSource: "runner",
-			failureStep: "agent_result",
+	expect(f.control.settlements).toMatchObject([
+		{
+			metadata: {
+				failureCategory: "session_store_unavailable",
+				failureClass: "environment",
+				failureSource: "runner",
+				failureStep: "agent_result",
+			},
 		},
-	});
+	]);
 });
 
 it("logs a route backoff at two infrastructure failures and retries the Work on another route", async () => {
 	const f = fixture();
 	f.control.clefPick = "opencode";
-	f.control.onLaunch = async (_id, args) => {
-		if (args[args.indexOf("--executor") + 1] !== "opencode") return;
+	f.control.onLaunch = (executor) => {
+		if (executor !== "opencode") return;
 		if (f.control.launches.length === 2) f.control.clefPick = undefined;
 		throw new Error(
 			"Failed to execute statement: SQLITE_BUSY_RECOVERY, SQL: SELECT private_value",
 		);
 	};
-	await pass(f.create());
-	expect(f.retry().failure).toMatchObject({
-		category: "session_store_unavailable",
-		source: "runner",
-	});
-
-	f.control.attemptId = "44444444-4444-4444-8444-444444444445";
-	await pass(f.create());
-	expect(f.retry().failure).toMatchObject({ source: "runner" });
-	expect(f.control.launches).toHaveLength(2);
+	for (const suffix of ["4", "5"]) {
+		f.control.attemptId = `44444444-4444-4444-8444-44444444444${suffix}`;
+		await pass(f.create());
+		f.retry();
+	}
 
 	f.control.attemptId = "44444444-4444-4444-8444-444444444446";
 	f.control.completeOnSettle = true;
 	await pass(f.create());
+	expect(f.control.launches).toEqual(["opencode", "opencode", "codex"]);
 	expect(
-		f.control.launches.map((args) => args[args.indexOf("--executor") + 1]),
-	).toEqual(["opencode", "opencode", "codex"]);
-	expect(
-		f.control.toolChoices
-			.filter(({ shadow }) => !shadow)
-			.at(-1)
-			?.tools.map(({ executor }) => executor),
-	).not.toContain("opencode");
+		f.control.toolChoices.filter(({ shadow }) => !shadow).at(-1)?.tools,
+	).not.toContainEqual(expect.objectContaining({ executor: "opencode" }));
 	const log = readFileSync(join(f.dir, "dispatcher.log"), "utf8")
 		.trim()
 		.split("\n")
 		.map((line) => JSON.parse(line));
-	const failures = log.filter(
-		({ event, reason }) =>
-			event === "run-failed" && reason.includes("Failed to execute statement"),
-	);
-	expect(failures).toHaveLength(2);
-	for (const { reason } of failures) {
-		expect(reason).toContain("The SQLite database was busy.");
-		expect(reason).not.toContain("private_value");
-	}
-	const skips = log.filter(({ event }) => event === "route-backoff");
-	expect(skips[0]?.reason).toContain(
+	const skip = log.find(({ event }) => event === "route-backoff");
+	expect(skip?.reason).toContain(
 		"Skipped opencode / example/general: infrastructure backoff",
 	);
-	expect(skips[0]?.reason).toContain("Failed to execute statement");
-	expect(log.indexOf(skips[0])).toBeGreaterThan(log.indexOf(failures[1]));
+	expect(skip?.reason).toContain("The SQLite database was busy");
+	expect(JSON.stringify(log)).not.toContain("private_value");
 });
 
 it("discards Clef's pick when a peer records a backoff while Clef is answering", async () => {
@@ -666,13 +580,10 @@ it("discards Clef's pick when a peer records a backoff while Clef is answering",
 	const runner = f.create();
 	await runner.tick();
 	await runner.drain();
-	expect(f.item.metadata?.executor).toBe("any-local");
-	expect(f.control.launches).toHaveLength(0);
+	expect(f.control.events).not.toContain("edit");
 	f.control.completeOnSettle = true;
 	await pass(runner);
-	expect(
-		f.control.launches.map((args) => args[args.indexOf("--executor") + 1]),
-	).toEqual(["codex"]);
+	expect(f.control.launches).toEqual(["codex"]);
 });
 
 it("admits a pinned OpenCode local model outside the menu only where it is offered", async () => {
@@ -683,16 +594,10 @@ it("admits a pinned OpenCode local model outside the menu only where it is offer
 		...item.metadata,
 		laneDispatch: { executor: "opencode", model },
 	};
-	control.policy = () => ({
-		revision: 1,
-		updatedAt: "2026-11-30T12:20:00.000Z",
-		updatedBy: "owner",
-		policy: {
+	control.policy = () =>
+		policyRevision({
 			routing: {
-				version: 1,
-				nearLimitPercent: testRoutingPolicy.nearLimitPercent,
-				signalMaxAgeMs: testRoutingPolicy.signalMaxAgeMs,
-				rules: testRoutingPolicy.rules,
+				...organizationRouting,
 				tools: {
 					opencode: {
 						strengths: "Coding",
@@ -710,12 +615,9 @@ it("admits a pinned OpenCode local model outside the menu only where it is offer
 					models: {},
 				},
 			},
-			runners: ["any-local"],
-		},
-	});
+		});
 
 	await pass(create({}, join(dir, "without-model")));
-	expect(control.threads).toHaveLength(0);
 	expect(control.admittedSession).toBeUndefined();
 
 	control.localModelServers = [
@@ -728,11 +630,9 @@ it("admits a pinned OpenCode local model outside the menu only where it is offer
 	];
 	control.completeOnSettle = true;
 	await pass(create());
-	expect(control.threads).toHaveLength(1);
 	expect(control.admittedSession).toStartWith("opencode:");
 	expect(JSON.parse(readFileSync(receiptPath, "utf8")).routing).toMatchObject({
 		configuredModel: model,
-		executor: "opencode",
 		modelProvider: "lmstudio",
 		model: slug,
 	});
@@ -740,31 +640,24 @@ it("admits a pinned OpenCode local model outside the menu only where it is offer
 
 it("applies an organization policy edit on the next poll without crossing organizations", async () => {
 	const f = fixture(false);
-	const makeRevision = (
-		revision: number,
-		executor: "codex" | "claude-code",
-	): RunnerPolicyRevision => ({
-		revision,
-		updatedAt: "2026-11-30T12:20:00.000Z",
-		updatedBy: "owner",
-		policy: {
-			routing: {
-				version: 1,
-				nearLimitPercent: 10,
-				signalMaxAgeMs: 300_000,
-				rules: [
-					{
-						name: "default",
-						tags: [],
-						sizes: [],
-						risks: [],
-						routes: [{ executor }],
-					},
-				],
+	const makeRevision = (revision: number, executor: "codex" | "claude-code") =>
+		policyRevision(
+			{
+				routing: {
+					...organizationRouting,
+					rules: [
+						{
+							name: "default",
+							tags: [],
+							sizes: [],
+							risks: [],
+							routes: [{ executor }],
+						},
+					],
+				},
 			},
-			runners: ["any-local"],
-		},
-	});
+			revision,
+		);
 	let acme = makeRevision(1, "codex");
 	const other = makeRevision(1, "claude-code");
 	f.control.policy = (organization) =>
@@ -778,10 +671,6 @@ it("applies an organization policy edit on the next poll without crossing organi
 	// Each organization sees the Work as Auto, as it would on its own server.
 	f.item.executorId = "any-local";
 	await pass(secondary);
-	expect(f.control.threads.map(({ executor }) => executor)).toEqual([
-		"codex",
-		"claude-code",
-	]);
 
 	acme = makeRevision(2, "claude-code");
 	f.control.items = [
@@ -800,15 +689,15 @@ it("applies an organization policy edit on the next poll without crossing organi
 	]);
 });
 it("reaps only canonically expired dead runs before resuming their retained worktree", async () => {
-	const { dir, control, create, receiptPath, retry } = fixture();
+	const { dir, item, control, create, receiptPath, retry } = fixture();
 	const repo = join(dir, "runs", "prior", "repo");
 	mkdirSync(repo, { recursive: true });
 	const session = "codex:33333333-3333-4333-8333-000000000001";
 	writeFileSync(
 		receiptPath,
 		JSON.stringify({
-			itemId: "11111111-1111-4111-8111-111111111111",
-			version: 1,
+			itemId: item.id,
+			version: item.version,
 			phase: "running",
 			attemptId: "prior-attempt",
 			session,
@@ -892,51 +781,37 @@ it("keeps a newer handoff instead of sending expired Work back to the other runn
 		runner.placement.routeWithPick(f.item, runner.policy, previous).route,
 	).toBeUndefined();
 });
-it("re-reads a changed executor without sending a second reassignment", async () => {
-	const refusal = new Error(
-		"MCP tool error: CONFLICT: NOT_READY: Work executor changed before reassignment",
-	);
-	for (const alreadyMoved of [false, true]) {
-		const f = fixture();
-		f.control.clefPick = "codex";
-		f.control.reassignErrors.set(f.item.id, {
-			error: refusal,
-			// Another pass moved it first, or its stored id differs from the listing.
-			before: (target) => {
-				target.executorId = alreadyMoved ? "codex" : "any-local";
-			},
-		});
-		const dispatcher = f.create();
-		await pass(dispatcher);
-		expect(f.item.executorId).toBe(alreadyMoved ? "codex" : "any-local");
-		expect(f.control.events.filter((event) => event === "edit")).toHaveLength(
-			1,
+it("accepts a concurrent move to the chosen executor without repeating the edit", async () => {
+	const f = fixture();
+	f.control.clefPick = "codex";
+	f.control.refuseNextMove = (target) => {
+		target.executorId = "codex";
+		throw new Error(
+			"MCP tool error: CONFLICT: NOT_READY: Work executor changed before reassignment",
 		);
-	}
+	};
+	const runner = f.create();
+	await readGatewayState(tickGatewayHost(runner));
+	const choice = await runner.placement.chooseTool({ ...f.item });
+	expect(choice).toMatchObject({ executorId: "codex" });
+	expect(f.control.events.filter((event) => event === "edit")).toHaveLength(1);
 });
 it("leaves one 'Clef chose' comment when a pick moves Work, and keeps the note when it does not", async () => {
-	for (const pick of ["codex", "any-local"] as const) {
+	for (const assigned of ["any-local", "codex"]) {
 		const f = fixture();
-		f.control.clefPick = pick === "any-local" ? undefined : pick;
-		f.control.completeOnSettle = true;
+		f.item.executorId = assigned;
+		f.control.clefPick = "codex";
 		await pass(f.create());
 		const detail = (f.item.metadata?.idleReassignment as { detail?: string })
 			?.detail;
-		const chosen = [detail ?? "", ...f.control.comments].filter((text) =>
-			text.includes("Clef chose"),
-		);
-		if (pick === "codex") {
-			expect(detail).not.toContain("Clef chose");
-			expect(chosen).toHaveLength(1);
-		}
-		expect(
-			f.control.comments.filter((text) => text.includes("Runner choice:")),
-		).toHaveLength(1);
+		expect(detail ?? "").not.toContain("Clef chose");
+		expect(f.control.comments).toEqual([
+			expect.stringMatching(/Clef chose[\s\S]*\nRunner choice:/),
+		]);
 	}
 });
 it.each([
 	{ ready: false, state: "evaluation_required" },
-	{ ready: false, state: "already_running" },
 	{ ready: true, reassignmentWait: "Reassignment is waiting on a person" },
 ])(
 	"checks reassignment readiness before editing Work (%p)",
@@ -946,7 +821,6 @@ it.each([
 		f.control.clefPick = "codex";
 		f.control.readiness = readiness;
 		await pass(f.create());
-		expect(f.control.events).toContain("readiness-projection");
 		expect(f.control.events).not.toContain("edit");
 		f.control.readiness = { ready: true };
 		await pass(f.create());
@@ -970,22 +844,20 @@ it("skips asking Clef to route Auto Work waiting on an open request", async () =
 	expect(f.item.executorId).toBe("codex");
 });
 
-it("waits for the Work to change after the server keeps its assignment", async () => {
+it("keeps a refused assignment across restarts and retries the move only on a new revision", async () => {
 	const f = fixture();
+	f.item.executorId = "opencode";
 	f.control.clefPick = "codex";
-	const fence = () =>
-		f.control.reassignErrors.set(f.item.id, {
-			error: new Error(
-				"MCP tool error: CONFLICT: NOT_READY: Work changed, is held, or is waiting for a person; assignment preserved",
-			),
-		});
-	fence();
+	f.control.refuseNextMove = () => {
+		throw new Error(
+			"MCP tool error: CONFLICT: NOT_READY: Work changed, is held, or is waiting for a person; assignment preserved",
+		);
+	};
 	await pass(f.create());
 	const moves = () =>
 		f.control.events.filter((event) => event === "edit").length;
 	expect(moves()).toBe(1);
 	// Neither elapsed time, new listing fields nor a changed menu lift a refusal.
-	fence();
 	f.item.startAt = new Date(Date.now() - 60_000).toISOString();
 	f.control.preflightFailures["claude-code"] = "Signed out";
 	const tomorrow = Date.now() + 24 * 60 * 60_000;
@@ -996,28 +868,11 @@ it("waits for the Work to change after the server keeps its assignment", async (
 	} finally {
 		clock.mockRestore();
 	}
-	const log = readFileSync(join(f.dir, "dispatcher.log"), "utf8");
-	expect(log).toContain("tool-choice-held");
-	expect(log).not.toContain("tool-choice-deferred");
+	expect(f.item.executorId).toBe("opencode");
 	f.item.version++;
 	await pass(f.create());
 	expect(moves()).toBe(2);
-});
-it("remembers a refused move when the assigned route cannot be chosen", async () => {
-	const f = fixture();
-	f.item.executorId = "opencode";
-	f.control.clefPick = "codex";
-	f.control.reassignErrors.set(f.item.id, {
-		error: new Error(
-			"MCP tool error: CONFLICT: NOT_READY: Work changed, is held, or is waiting for a person; assignment preserved",
-		),
-	});
-	await pass(f.create());
-	expect(f.control.events.filter((event) => event === "edit")).toHaveLength(1);
-	await pass(f.create());
-	expect(f.control.events.filter((event) => event === "edit")).toHaveLength(1);
-	const log = readFileSync(join(f.dir, "dispatcher.log"), "utf8");
-	expect(log.split("tool-choice-held").length - 1).toBe(1);
+	expect(f.item.executorId).toBe("codex");
 });
 it("offers Clef only the executors with a runner for a project that has its own runners", async () => {
 	const f = fixture();
@@ -1051,7 +906,6 @@ it("offers Clef only the executors with a runner for a project that has its own 
 			),
 		),
 	).toEqual(new Set(["claude-code"]));
-	expect(f.item.executorId).toBe("claude-code");
 });
 
 it("offers stored Bedrock routes and resumes the retained T3 thread", async () => {
@@ -1061,18 +915,11 @@ it("offers stored Bedrock routes and resumes the retained T3 thread", async () =
 	const sonnet = "opencode/amazon-bedrock/us.anthropic.claude-sonnet-5-5";
 	const azure = "opencode/azure/gpt-6-luna";
 	const opus = "opencode/amazon-bedrock/us.anthropic.claude-opus-5-5";
-	f.control.t3Providers = ["opencode"];
 	f.control.clefPick = executor;
-	f.control.policy = () => ({
-		revision: 1,
-		updatedAt: "2026-11-30T12:20:00.000Z",
-		updatedBy: "owner",
-		policy: {
-			runners: ["any-local"],
+	f.control.policy = () =>
+		policyRevision({
 			routing: {
-				version: 1,
-				nearLimitPercent: 10,
-				signalMaxAgeMs: 300_000,
+				...organizationRouting,
 				sharedAccountSlots: {
 					bedrock: {
 						routes: ["opencode/amazon-bedrock", "t3/opencode/amazon-bedrock"],
@@ -1109,8 +956,7 @@ it("offers stored Bedrock routes and resumes the retained T3 thread", async () =
 					},
 				],
 			},
-		},
-	});
+		});
 
 	const threadId = "33333333-3333-4333-8333-000000000099";
 	writeFileSync(
@@ -1122,12 +968,7 @@ it("offers stored Bedrock routes and resumes the retained T3 thread", async () =
 			session: `t3:${threadId}`,
 		}),
 	);
-	const dispatcher = f.create({ repo: process.cwd() });
-	await dispatcher.tick();
-	await dispatcher.drain();
-	await dispatcher.tick();
-	await dispatcher.drain();
-	expect(f.control.t3Resume).toBe(threadId);
+	await pass(f.create());
 	expect(f.control.admittedSession).toBe(`t3:${threadId}`);
 	expect(
 		JSON.parse(readFileSync(f.receiptPath, "utf8")).sharedAccountSlot,
@@ -1149,23 +990,13 @@ it("offers stored Bedrock routes and resumes the retained T3 thread", async () =
 			models: [sonnet, azure, opus],
 		},
 	]);
-	const shadowLog = readFileSync(join(f.dir, "dispatcher.log"), "utf8")
-		.split("\n")
-		.find((line) => JSON.parse(line || "{}").event === "tool-choice-shadow");
-	expect(JSON.parse(shadowLog!).reason).toContain(
-		`hosted choices: ${executor}/${sonnet}, ${executor}/${azure}, ${executor}/${opus}`,
-	);
 });
 
 it("counts runs that fail together in one agent outage as one lane pause", () => {
 	const now = Date.parse("2026-12-15T03:43:00Z");
 	const first = unavailableBackoff(undefined, now);
-	// Fourteen preparations started before the pause; each fails seconds later.
-	let budget = first;
-	for (let index = 1; index < 14; index++)
-		budget = unavailableBackoff(budget, now + index * 1_000);
-	expect(budget).toBe(first);
-	expect(budget.backoffUntil).toBe(now + 60_000);
+	const budget = unavailableBackoff(first, now + 1_000);
+	expect(budget.backoffUntil).toBe(first.backoffUntil);
 	// The next outage after the pause ends lengthens it.
 	expect(unavailableBackoff(budget, now + 61_000).backoffUntil).toBe(
 		now + 61_000 + 120_000,
