@@ -5,7 +5,8 @@ import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { projects } from "../schema/projects";
 import { workItems } from "../schema/work-items";
-import * as support from "./support";
+import * as support from "./support/tickets";
+import { repairSupportWorkPurpose } from "./support/work-purpose";
 import { hasActivePurposeContext } from "./work-items/purpose";
 
 const now = "2026-10-17T10:00:00.000Z";
@@ -221,15 +222,13 @@ describe("Support bridge D1 persistence", () => {
 		sqlite.exec(
 			"CREATE TRIGGER reject_purpose_event BEFORE INSERT ON work_events BEGIN SELECT RAISE(ABORT,'test failure'); END",
 		);
-		await expect(
-			support.repairSupportWorkPurpose(db, row, repair),
-		).rejects.toThrow();
+		await expect(repairSupportWorkPurpose(db, row, repair)).rejects.toThrow();
 		expect(
 			(await works()).every((work) => !hasActivePurposeContext(work, now)),
 		).toBe(true);
 		sqlite.exec("DROP TRIGGER reject_purpose_event");
-		await support.repairSupportWorkPurpose(db, row, repair);
-		await support.repairSupportWorkPurpose(db, row, repair);
+		await repairSupportWorkPurpose(db, row, repair);
+		await repairSupportWorkPurpose(db, row, repair);
 		expect(await works()).toEqual(expected);
 		expect(sqlite.prepare("SELECT count(*) n FROM work_events").get()).toEqual({
 			n: 3,

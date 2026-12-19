@@ -1,25 +1,21 @@
 import { and, asc, eq, exists, notInArray, sql } from "drizzle-orm";
-import type { DbQueryClient } from "../query-client";
-import { coreTable } from "../core-store/client";
-import { coreStore, jsonParameter } from "../core-store/dialect";
+import type { DbQueryClient } from "../../query-client";
+import { coreTable } from "../../core-store/client";
+import { coreStore, jsonParameter } from "../../core-store/dialect";
 import {
-	supportConfiguration as schemaSupportConfiguration,
 	supportTickets as schemaSupportTickets,
 	type SupportTicketRow,
-} from "../schema/support";
-import { projects as schemaProjects } from "../schema/projects";
-import { workEvents as schemaWorkEvents } from "../schema/work-events";
+} from "../../schema/support";
+import { projects as schemaProjects } from "../../schema/projects";
+import { workEvents as schemaWorkEvents } from "../../schema/work-events";
 import {
 	workItems as schemaWorkItems,
-	workItemStoredColumns,
 	workItemComments as schemaWorkItemComments,
-} from "../schema/work-items";
-import type { SupportConfiguration } from "@tedix/api-contract/schemas/support";
-import { workItemPurposeFor } from "./work-items/purpose";
-import { resolveWorkItemSteward } from "./work-items/stewardship";
-import { noteWorkItemChange } from "../core-store/work-change";
-
-export class SupportStateError extends Error {}
+} from "../../schema/work-items";
+import { resolveWorkItemSteward } from "../work-items/stewardship";
+import { noteWorkItemChange } from "../../core-store/work-change";
+import { SupportStateError } from "./errors";
+import { supportWorkPurpose } from "./work-purpose";
 
 /** A fresh admission spec revision, 32 lowercase hex characters on both stores. */
 function freshSpecRevision(db: DbQueryClient) {
@@ -28,155 +24,6 @@ function freshSpecRevision(db: DbQueryClient) {
 		: sql`lower(hex(randomblob(16)))`;
 }
 
-async function supportWorkPurpose(
-	db: DbQueryClient,
-	orgId: string,
-	projectId: string,
-	now: string,
-) {
-	const projects = coreTable(db, schemaProjects);
-	const [project] = await db
-		.select({ objectiveId: projects.objectiveId })
-		.from(projects)
-		.where(and(eq(projects.orgId, orgId), eq(projects.id, projectId)))
-		.limit(1);
-	if (project?.objectiveId)
-		return {
-			objectiveId: project.objectiveId,
-			workClass: "objective" as const,
-			purposeExceptionExpiresAt: null,
-		};
-	return {
-		objectiveId: null,
-		...workItemPurposeFor({ workClass: "maintenance", now: new Date(now) }),
-	};
-}
-
-/** Repair only the incomplete purpose emitted by the original Support intake. */
-export async function repairSupportWorkPurpose(
-	db: DbQueryClient,
-	ticket: SupportTicketRow,
-	p: { sourceEventId: string; mirrorEventId: string; now: string },
-) {
-	const workItems = coreTable(db, schemaWorkItems);
-	const workEvents = coreTable(db, schemaWorkEvents);
-	for (const target of [
-		{
-			orgId: ticket.orgId,
-			id: ticket.workItemId,
-			eventId: p.sourceEventId,
-			intent: `support:${ticket.id}`,
-		},
-		{
-			orgId: ticket.platformOrgId,
-			id: ticket.mirrorWorkItemId,
-			eventId: p.mirrorEventId,
-			intent: `support-mirror:${ticket.id}`,
-		},
-	]) {
-		const [work] = await db
-			.select(workItemStoredColumns)
-			.from(workItems)
-			.where(
-				and(
-					eq(workItems.orgId, target.orgId),
-					eq(workItems.id, target.id),
-					eq(workItems.sourceIntentId, target.intent),
-				),
-			)
-			.limit(1);
-		if (
-			!work ||
-			work.workClass !== "maintenance" ||
-			work.objectiveId ||
-			work.purposeExceptionExpiresAt ||
-			work.disposition === "completed" ||
-			work.disposition === "cancelled" ||
-			!work.projectId
-		)
-			continue;
-		const purpose = await supportWorkPurpose(
-			db,
-			target.orgId,
-			work.projectId,
-			p.now,
-		);
-		noteWorkItemChange(target.orgId, target.id);
-		await db.batch([
-			db
-				.update(workItems)
-				.set({
-					...purpose,
-					admissionSpecRevision: target.eventId,
-					updatedAt: p.now,
-					version: sql`${workItems.version} + 1`,
-				})
-				.where(
-					and(
-						eq(workItems.orgId, target.orgId),
-						eq(workItems.id, target.id),
-						eq(workItems.version, work.version),
-					),
-				),
-			db
-				.insert(workEvents)
-				.select(
-					db
-						.select({
-							id: sql<string>`${target.eventId}`.as("id"),
-							orgId: sql<string>`${target.orgId}`.as("org_id"),
-							workItemId: sql<string>`${target.id}`.as("work_item_id"),
-							attemptId: sql<null>`NULL`.as("attempt_id"),
-							eventType: sql<string>`'work.specification_updated'`.as(
-								"event_type",
-							),
-							actorType: sql<"system">`'system'`.as("actor_type"),
-							actorId: sql<string>`'support-intake'`.as("actor_id"),
-							actorSessionId: sql<null>`NULL`.as("actor_session_id"),
-							payload: sql`${jsonParameter(db, {})}`.as("payload"),
-							occurredAt: sql<string>`${p.now}`.as("occurred_at"),
-						})
-						.from(workItems)
-						.where(
-							and(
-								eq(workItems.orgId, target.orgId),
-								eq(workItems.id, target.id),
-								eq(workItems.admissionSpecRevision, target.eventId),
-							),
-						),
-				)
-				.onConflictDoNothing(),
-		]);
-	}
-}
-
-/** Installation singleton, read only by the reviewed support bridge handlers. */
-export async function getSupportConfiguration(db: DbQueryClient) {
-	const supportConfiguration = coreTable(db, schemaSupportConfiguration);
-	return (
-		(
-			await db
-				.select()
-				.from(supportConfiguration)
-				.where(eq(supportConfiguration.id, "default"))
-				.limit(1)
-		)[0]?.configuration ?? null
-	);
-}
-export async function putSupportConfiguration(
-	db: DbQueryClient,
-	configuration: SupportConfiguration,
-	now: string,
-) {
-	const supportConfiguration = coreTable(db, schemaSupportConfiguration);
-	await db
-		.insert(supportConfiguration)
-		.values({ id: "default", configuration, updatedAt: now })
-		.onConflictDoUpdate({
-			target: supportConfiguration.id,
-			set: { configuration, updatedAt: now },
-		});
-}
 export async function ensureSupportProject(
 	db: DbQueryClient,
 	p: {

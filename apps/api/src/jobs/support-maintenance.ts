@@ -1,8 +1,6 @@
 import { coreDb } from "@tedix/db/core-store/scope";
-import {
-	getSupportConfiguration,
-	listPendingSupportMirrors,
-} from "@tedix/db/queries/support";
+import { getSupportConfiguration } from "@tedix/db/queries/support/configuration";
+import { listPendingSupportMirrors } from "@tedix/db/queries/support/tickets";
 import { deliverSupportTicket } from "../services/support";
 
 export async function maintainSupport(

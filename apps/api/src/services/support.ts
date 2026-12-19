@@ -1,13 +1,15 @@
 import { SupportConfigurationSchema } from "@tedix/api-contract/schemas/support";
 import { supportObjectId } from "@tedix/api-contract/utils/support-report";
-import * as tickets from "@tedix/db/queries/support";
+import { getSupportConfiguration } from "@tedix/db/queries/support/configuration";
+import * as tickets from "@tedix/db/queries/support/tickets";
+import { repairSupportWorkPurpose } from "@tedix/db/queries/support/work-purpose";
 import type { SupportTicketRow } from "@tedix/db/schema/support";
 import type { BaseContext } from "../rpc/context";
 import { createError, ErrorCodes } from "../rpc/orpc";
 import { requireOrgId } from "../rpc/org-scope";
 
 export async function supportConfig(context: Pick<BaseContext, "db">) {
-	const value = await tickets.getSupportConfiguration(context.db);
+	const value = await getSupportConfiguration(context.db);
 	if (!value?.enabled)
 		throw createError(
 			ErrorCodes.SERVICE_UNAVAILABLE,
@@ -108,7 +110,7 @@ export async function repairSupportTicketPurpose(
 	context: Pick<BaseContext, "db">,
 	row: SupportTicketRow,
 ) {
-	await tickets.repairSupportWorkPurpose(context.db, row, {
+	await repairSupportWorkPurpose(context.db, row, {
 		sourceEventId: await supportObjectId(`support-purpose-source:${row.id}`),
 		mirrorEventId: await supportObjectId(`support-purpose-mirror:${row.id}`),
 		now: new Date().toISOString(),

@@ -7,7 +7,12 @@ import {
 	supportObjectId,
 	supportPayloadDigest,
 } from "@tedix/api-contract/utils/support-report";
-import * as tickets from "@tedix/db/queries/support";
+import {
+	getSupportConfiguration,
+	putSupportConfiguration,
+} from "@tedix/db/queries/support/configuration";
+import { SupportStateError } from "@tedix/db/queries/support/errors";
+import * as tickets from "@tedix/db/queries/support/tickets";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import {
 	getWorkItemBySourceIntentId,
@@ -44,7 +49,7 @@ const authed = implement(supportContract)
 		try {
 			return await next();
 		} catch (error) {
-			if (error instanceof tickets.SupportStateError)
+			if (error instanceof SupportStateError)
 				throw createError(ErrorCodes.CONFLICT, error.message);
 			throw error;
 		}
@@ -213,7 +218,7 @@ export const supportContractRouter = {
 					ErrorCodes.BAD_REQUEST,
 					"Engineering project must belong to the destination organization",
 				);
-			const prior = await tickets.getSupportConfiguration(context.db);
+			const prior = await getSupportConfiguration(context.db);
 			if (
 				prior &&
 				(prior.platformOrgId !== input.platformOrgId ||
@@ -234,7 +239,7 @@ export const supportContractRouter = {
 					"Support reviewTimezone must be a valid timezone",
 				);
 			}
-			await tickets.putSupportConfiguration(
+			await putSupportConfiguration(
 				context.db,
 				input,
 				new Date().toISOString(),

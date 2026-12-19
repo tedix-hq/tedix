@@ -1,7 +1,5 @@
-import {
-	getSupportConfiguration,
-	ensureSupportProject,
-} from "@tedix/db/queries/support";
+import { getSupportConfiguration } from "@tedix/db/queries/support/configuration";
+import { ensureSupportProject } from "@tedix/db/queries/support/tickets";
 import { createWorkItem } from "@tedix/db/queries/work-items/work-item-create";
 import { getWorkItemBySourceIntentId } from "@tedix/db/queries/work-items/work-item-reads";
 import {

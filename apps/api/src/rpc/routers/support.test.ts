@@ -13,7 +13,7 @@ import {
 	redactSupportReport,
 	supportPayloadDigest,
 } from "@tedix/api-contract/utils/support-report";
-import { putSupportConfiguration } from "@tedix/db/queries/support";
+import { putSupportConfiguration } from "@tedix/db/queries/support/configuration";
 import { supportContractRouter } from "./support";
 import {
 	supportReplyPublishVersion,

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import { putSupportConfiguration } from "@tedix/db/queries/support";
+import { putSupportConfiguration } from "@tedix/db/queries/support/configuration";
 import { SupportConfigurationSchema } from "@tedix/api-contract/schemas/support";
 import { stageSupportEmail } from "./support-email";
 describe("support email mapping stub", () => {

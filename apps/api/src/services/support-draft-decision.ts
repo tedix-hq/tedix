@@ -9,7 +9,7 @@ import {
 	redactSupportText,
 	supportObjectId,
 } from "@tedix/api-contract/utils/support-report";
-import { getStaffSupportTicket } from "@tedix/db/queries/support";
+import { getStaffSupportTicket } from "@tedix/db/queries/support/tickets";
 import { defaultDecisionExpiry } from "@tedix/api-contract/utils/decision-expiry";
 import {
 	createWorkInteraction,
