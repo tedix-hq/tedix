@@ -126,7 +126,9 @@ export class AcpLaneSession {
 	}
 
 	cancel() {
-		return this.session ? this.session.interrupt?.() : this.adapter.shutdown();
+		return this.session?.interrupt
+			? this.session.interrupt()
+			: this.adapter.shutdown();
 	}
 	private async closeConnection() {
 		await this.adapter.shutdown();
