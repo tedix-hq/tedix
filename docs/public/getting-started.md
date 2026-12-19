@@ -17,7 +17,7 @@ visibility: public
 **On a Mac**, [download Tedix](./desktop-app.md) and choose **On this Mac**.
 You can [post a task to yourself](./desktop-app.md#work-on-a-folder-on-this-mac)
 and check that it stays in your folder's workspace. You need no Tedix
-account, terminal or AI model.
+account, terminal, Docker or AI model.
 
 **Joining a team?** Tedix Cloud is available by invitation. Follow the
 [chat setup guide](./learning-paths/first-plugin.md) or

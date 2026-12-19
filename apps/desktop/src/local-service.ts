@@ -259,6 +259,11 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 				TMPDIR: process.env.TMPDIR,
 				PATH: `${join(runtime, "bin")}:/usr/bin:/bin:/usr/sbin:/sbin`,
 				TEDIX_LOCAL_PERSIST_TO: join(state, "workspace"),
+				// Keep the core store in the state directory's local D1, where the
+				// app has always kept it. `bun run-local` defaults to Postgres in
+				// Docker, which a Mac without developer tools does not have and
+				// which this PATH cannot reach, so no app data lives there.
+				TEDIX_LOCAL_CORE_STORE: "d1",
 				TEDIX_BUILD_SHA: sourceSha,
 				...(local
 					? {
