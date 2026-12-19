@@ -24,10 +24,29 @@ const MIN_STAGE_BUDGET_MS = 500;
 export const TRACE_BUNDLE_RESERVE_MS = 2_000;
 
 /**
- * Per-stage caps. The essential observer -> fact bridge is bounded only by
- * the stage deadline, so its writes stop before the outer cap aborts the
- * pass. The optional projections run after it, each also capped by what
- * remains. Rationale gets the most: a memory search, then its record writes.
+ * The essential bridge stops this long before the stage deadline so the
+ * optional projections after it (and the trace bundle) still get time to run.
+ */
+export const PROJECTION_RESERVE_MS = TRACE_BUNDLE_RESERVE_MS + 4_000;
+
+/**
+ * Deadline for the bridge stage: what remains less the projection reserve,
+ * but never less than half of what remains, so a late pass still writes facts.
+ */
+export function bridgeStageDeadline(
+	deadlineAt: number,
+	now = performance.now(),
+): number {
+	const remaining = deadlineAt - now;
+	return now + Math.max(remaining - PROJECTION_RESERVE_MS, remaining / 2);
+}
+
+/**
+ * Per-stage caps. The essential observer -> fact bridge is bounded by
+ * `bridgeStageDeadline`, so its writes stop before the outer cap aborts the
+ * pass and before the projections lose their time. The optional projections
+ * run after it, each also capped by what remains. Rationale gets the most: a
+ * memory search, then its record writes.
  */
 export const LEARNING_STAGE_BUDGET_MS = {
 	bridge: LEARNING_BRIDGE_TIMEOUT_MS,

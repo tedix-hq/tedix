@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import { bridgeObservations } from "./brain/bridge";
 import type { PlatformClient } from "./brain/platform-client";
 import {
+	bridgeStageDeadline,
 	learningPassStatus,
 	LEARNING_STAGE_BUDGET_MS,
+	PROJECTION_RESERVE_MS,
 	runLearningStage,
+	TRACE_BUNDLE_RESERVE_MS,
 } from "./learning-stages";
 import {
 	createLearningTelemetry,
@@ -235,6 +238,19 @@ const hangUntilAborted = (signal: AbortSignal, honorSignal: boolean) =>
 	const event = events.at(-1);
 	assert.equal(event?.status, "completed");
 	assert.equal(event?.stages.bridge?.status, "timed_out");
+}
+
+// 8. A bridge that uses its whole budget still leaves the projections time
+//    to start; a late pass still gives the bridge half of what remains.
+{
+	const deadlineAt = 16_000;
+	const bridgeEnd = bridgeStageDeadline(deadlineAt, 0);
+	assert.equal(deadlineAt - bridgeEnd, PROJECTION_RESERVE_MS);
+	assert.ok(
+		deadlineAt - TRACE_BUNDLE_RESERVE_MS - bridgeEnd >= 4_000,
+		"parallel projections keep their time after a slow bridge",
+	);
+	assert.equal(bridgeStageDeadline(4_000, 0), 2_000);
 }
 
 assert.equal(

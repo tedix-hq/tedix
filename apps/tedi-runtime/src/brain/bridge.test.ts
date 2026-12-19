@@ -6,6 +6,7 @@ import type {
 import { describe, expect, it, vi } from "bun:test";
 import {
 	bridgeObservations,
+	MAX_CONCURRENT_LEARNS,
 	observationHash,
 	type BridgeMetrics,
 } from "./bridge";
@@ -77,22 +78,51 @@ describe("bridgeObservations", () => {
 				learningBudgetSignal: budget.signal,
 			});
 
-			expect(bridged).toBe(1);
+			expect(bridged).toBe(0);
 			expect(error.mock.calls.map(([line]) => line)).toEqual([
 				"[brain-bridge] observation write error: RpcCallError: memory learn RPC returned HTTP 403 (Forbidden); budgetStop=false",
 				"[brain-bridge] observation write error: Error: memory learn RPC timed out; budgetStop=false",
 			]);
 			// A write stopped by the stage deadline is expected, not an error,
-			// and no entity write starts after the deadline.
+			// and no observation or entity write starts after the deadline.
 			expect(log.mock.calls.map(([line]) => line)).toContain(
-				"[brain-bridge] 1/4 observation writes stopped at the bridge stage deadline",
+				"[brain-bridge] 2/4 observation writes stopped at the bridge stage deadline",
 			);
-			expect(memoryLearn).toHaveBeenCalledTimes(4);
+			expect(memoryLearn).toHaveBeenCalledTimes(3);
 			expect(JSON.stringify(error.mock.calls)).not.toContain("private");
 		} finally {
 			error.mockRestore();
 			log.mockRestore();
 		}
+	});
+
+	it("keeps at most two learn writes in flight across observation and entity writes", async () => {
+		let inFlight = 0;
+		let peak = 0;
+		const memoryLearn = vi.fn(async () => {
+			peak = Math.max(peak, ++inFlight);
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			inFlight--;
+			return {};
+		});
+
+		const bridged = await bridgeObservations({
+			observations: Array.from({ length: 5 }, (_, index) =>
+				observation({
+					type: "decision",
+					content: `Fictional Co decision ${index}`,
+					entities: [{ type: "organization", name: `Fictional Co ${index}` }],
+				}),
+			),
+			minPriority: "medium",
+			platform: { memoryLearn } as unknown as PlatformClient,
+			dedup: makeDedupStore(),
+			logger: { log: vi.fn(), error: vi.fn() },
+		});
+
+		expect(bridged).toBe(5);
+		expect(memoryLearn).toHaveBeenCalledTimes(10);
+		expect(peak).toBe(MAX_CONCURRENT_LEARNS);
 	});
 
 	it("forwards the turn evidence beside, not inside, each fact's metadata", async () => {

@@ -36,6 +36,12 @@ const TYPE_TO_FACT_TYPE: Record<string, string> = {
 
 const MAX_OBSERVATION_LEARNS_PER_CYCLE = 5;
 const MAX_ENTITY_LEARNS_PER_CYCLE = 5;
+/**
+ * memory_learn writes in flight at once. Each write runs its D1 reads, an
+ * inline quality judgment and the insert against one D1 primary, so a wider
+ * fan-out only queues there until every write times out together.
+ */
+export const MAX_CONCURRENT_LEARNS = 2;
 
 const ENTITY_TYPE_TO_DOMAIN: Record<EntityType, string> = {
 	person: "people",
@@ -176,6 +182,38 @@ function describeLearnFailure(error: unknown): string {
 }
 
 /**
+ * Settle `run` for each item with at most MAX_CONCURRENT_LEARNS in flight.
+ * Items not yet started when the budget signal aborts settle as rejected
+ * with its reason, so no write starts after the stage deadline.
+ */
+async function settleLearns<T, R>(
+	items: readonly T[],
+	budgetSignal: AbortSignal | undefined,
+	run: (item: T) => Promise<R>,
+): Promise<PromiseSettledResult<R>[]> {
+	const results = new Array<PromiseSettledResult<R>>(items.length);
+	let next = 0;
+	const lane = async () => {
+		while (next < items.length) {
+			const index = next++;
+			try {
+				budgetSignal?.throwIfAborted();
+				results[index] = {
+					status: "fulfilled",
+					value: await run(items[index]!),
+				};
+			} catch (reason) {
+				results[index] = { status: "rejected", reason };
+			}
+		}
+	};
+	await Promise.all(
+		Array.from({ length: Math.min(MAX_CONCURRENT_LEARNS, items.length) }, lane),
+	);
+	return results;
+}
+
+/**
  * Bridge observations to the platform brain.
  * Uses content hashing to prevent cross-session duplicate bridging.
  * Returns the number of observations successfully bridged.
@@ -262,8 +300,10 @@ export async function bridgeObservations(
 	const selected = eligible.slice(0, MAX_OBSERVATION_LEARNS_PER_CYCLE);
 	const capSkipped = eligible.length - selected.length;
 
-	const results = await Promise.allSettled(
-		selected.map(({ obs, sourceIndex }) => {
+	const results = await settleLearns(
+		selected,
+		learningBudgetSignal,
+		({ obs, sourceIndex }) => {
 			const summary = obs.content;
 			const content =
 				obs.details.length > 0
@@ -292,7 +332,7 @@ export async function bridgeObservations(
 				},
 				...(sourceEvidence ? { sourceEvidence } : {}),
 			});
-		}),
+		},
 	);
 
 	let bridged = 0;
@@ -431,8 +471,10 @@ async function bridgeEntities(args: BridgeEntitiesArgs): Promise<number> {
 
 	if (newEntities.length === 0) return 0;
 
-	const entityResults = await Promise.allSettled(
-		newEntities.map((entity) => {
+	const entityResults = await settleLearns(
+		newEntities,
+		learningBudgetSignal,
+		(entity) => {
 			const count = entity.observationSummaries.length;
 			const domain =
 				ENTITY_TYPE_TO_DOMAIN[entity.type] === "__dynamic__"
@@ -468,7 +510,7 @@ async function bridgeEntities(args: BridgeEntitiesArgs): Promise<number> {
 					entityMentionCount: count,
 				},
 			});
-		}),
+		},
 	);
 
 	let learned = 0;

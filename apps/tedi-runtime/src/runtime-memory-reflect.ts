@@ -20,6 +20,7 @@ import { promoteWorkItems } from "./brain/task-bridge";
 import type { BridgeTurnInput } from "./bridge-turn-input";
 import { logTediSourceFailure } from "./context-failure-log";
 import {
+	bridgeStageDeadline,
 	LEARNING_BRIDGE_TIMEOUT_MS,
 	learningPassStatus,
 	learningStageDeadline,
@@ -253,9 +254,9 @@ export async function runBridgeTurnInner(
 		telemetry.reflector.outputObservations = bridgeObservationsSet.length;
 
 		// Essential path: the canonical fact write runs first, before any
-		// optional projection starts. It gets the pass's remaining time up to
-		// the stage deadline, so slow writes stop as a `timed_out` bridge stage
-		// instead of running into the outer cap and failing the whole pass.
+		// optional projection starts. It stops before the stage deadline less
+		// the projections' reserve, so slow writes end as a `timed_out` bridge
+		// stage instead of failing the pass or starving the projections.
 		const stageContext = {
 			signal,
 			deadlineAt,
@@ -263,23 +264,26 @@ export async function runBridgeTurnInner(
 			telemetry,
 		};
 		const bridged =
-			(await runLearningStage(stageContext, "bridge", (stageSignal) =>
-				bridgeObservations({
-					observations: bridgeObservationsSet,
-					minPriority: "medium",
-					platform: platformFor(stageSignal),
-					dedup: this.getDedupStore(),
-					learningBudgetSignal: stageSignal,
-					currentTask: parsed.currentTasks?.[0],
-					sourceEvidence: buildMemorySourceEvidence(
-						observerUser,
-						payload.assistant,
-						payload.executionEvidence,
-					),
-					onMetrics: (metrics) => {
-						telemetry.bridge = metrics;
-					},
-				}),
+			(await runLearningStage(
+				{ ...stageContext, deadlineAt: bridgeStageDeadline(deadlineAt) },
+				"bridge",
+				(stageSignal) =>
+					bridgeObservations({
+						observations: bridgeObservationsSet,
+						minPriority: "medium",
+						platform: platformFor(stageSignal),
+						dedup: this.getDedupStore(),
+						learningBudgetSignal: stageSignal,
+						currentTask: parsed.currentTasks?.[0],
+						sourceEvidence: buildMemorySourceEvidence(
+							observerUser,
+							payload.assistant,
+							payload.executionEvidence,
+						),
+						onMetrics: (metrics) => {
+							telemetry.bridge = metrics;
+						},
+					}),
 			)) ?? 0;
 		console.log(
 			`[isolate-brain-bridge] observerModel=${observerDeployment} observed=${parsed.observations.length} bridgeInput=${bridgeObservationsSet.length} bridged=${bridged} tedi=${this.state.slug}`,
