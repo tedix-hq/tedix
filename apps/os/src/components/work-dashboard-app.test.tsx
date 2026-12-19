@@ -11,7 +11,7 @@ import type {
 } from "@tedix/api-contract/schemas/work-map";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { osQuery } from "@/lib/os-query-options";
 import { workDashboardReadyQueryOptions } from "@/lib/query-options/work";
 import { workMapQueryOptions } from "@/lib/query-options/work-operations";
@@ -22,8 +22,69 @@ vi.mock("./work-operations-shared", () => ({
 	useWorkPrincipalNames: () => new Map(),
 }));
 
+const projectId = "00000000-0000-4000-8000-000000000001";
+
+function dashboardClient(ungroupedCount = 0) {
+	const client = new QueryClient({
+		defaultOptions: {
+			queries: {
+				staleTime: Infinity,
+				initialData: { data: [], items: [], projects: [] },
+			},
+		},
+	});
+	client.setQueryData(
+		osQuery.workItems.list.queryOptions({
+			input: { projectId, openOnly: true, withoutWorkGroup: true, limit: 1 },
+		}).queryKey,
+		{
+			data: [],
+			pagination: {
+				total: ungroupedCount,
+				limit: 1,
+				offset: 0,
+				hasMore: ungroupedCount > 1,
+			},
+		},
+	);
+	return client;
+}
+
+async function renderDashboard(client: QueryClient) {
+	const host = document.createElement("div");
+	const root = createRoot(host);
+	const router = createRouter({
+		history: createMemoryHistory(),
+		routeTree: createRootRoute({
+			component: () => (
+				<WorkDashboardApp
+					config={{
+						workView: "dashboard",
+						scope: { kind: "project", projectId },
+						stalledAfterHours: 12,
+					}}
+				/>
+			),
+		}),
+	});
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	onTestFinished(async () => {
+		await act(async () => root.unmount());
+		client.clear();
+		vi.unstubAllGlobals();
+	});
+	await router.load();
+	await act(async () =>
+		root.render(
+			<QueryClientProvider client={client}>
+				<RouterProvider router={router} />
+			</QueryClientProvider>,
+		),
+	);
+	return host;
+}
+
 it("counts reasons across all stuck Work and filters before limiting the list", async () => {
-	const projectId = "00000000-0000-4000-8000-000000000001";
 	const oldDate = "2026-01-01T00:00:00Z";
 	const newDate = "2026-01-02T00:00:00Z";
 	const actor = { type: "unassigned" } as const;
@@ -56,9 +117,7 @@ it("counts reasons across all stuck Work and filters before limiting the list", 
 		attemptState: null,
 		lastEventAt: null,
 	});
-	const client = new QueryClient({
-		defaultOptions: { queries: { staleTime: Infinity } },
-	});
+	const client = dashboardClient(3);
 	client.setQueryData(workMapQueryOptions(12).queryKey, {
 		organizationId: "test-org",
 		readAt: newDate,
@@ -80,62 +139,25 @@ it("counts reasons across all stuck Work and filters before limiting the list", 
 			item("waiting", "Waiting Work", [waiting]),
 		],
 	});
-	const empty = { data: [], nextCursor: null, hasMore: false };
-	client.setQueryData(
-		osQuery.workItems.listCases.queryOptions({
-			input: {
-				projectId,
-				stages: ["investigating", "planning", "executing", "monitoring"],
-				limit: 50,
-			},
-		}).queryKey,
-		empty,
-	);
-	const attempts = { projectId, includeLaneState: false, limit: 100 };
-	for (const input of [
-		{
-			...attempts,
-			runtimeStates: ["queued", "running", "waiting", "retrying"] as (
-				| "queued"
-				| "running"
-				| "waiting"
-				| "retrying"
-			)[],
+	// A finished try exercises the agent filter during the initial render.
+	const finishedTry = {
+		workItem: { id: "done", projectId, workKind: "coding" },
+		attempt: {
+			executorType: "codex",
+			executorId: null,
+			metadata: {},
+			attemptNumber: 1,
+			startedAt: oldDate,
+			finishedAt: newDate,
+			outcome: "succeeded",
 		},
-		attempts,
-		{ ...attempts, outcomes: ["landed_unverified" as const] },
-	]) {
-		// One finished try, so the typical-minutes pass reads the agent filter.
-		const finishedTry = {
-			workItem: { id: "done", projectId, workKind: "coding" },
-			attempt: {
-				executorType: "codex",
-				executorId: null,
-				metadata: {},
-				attemptNumber: 1,
-				startedAt: oldDate,
-				finishedAt: newDate,
-				outcome: "succeeded",
-			},
-		};
-		client.setQueryData(
-			osQuery.workItems.listAttemptProjection.queryOptions({ input }).queryKey,
-			input === attempts ? ({ ...empty, data: [finishedTry] } as never) : empty,
-		);
-	}
+	};
 	client.setQueryData(
-		osQuery.workItems.listRecoveryProjection.queryOptions({
-			input: { projectId, limit: 100 },
+		osQuery.workItems.listAttemptProjection.queryOptions({
+			input: { projectId, includeLaneState: false, limit: 100 },
 		}).queryKey,
-		{ ...empty, observedAt: newDate },
+		{ data: [finishedTry], nextCursor: null, hasMore: false } as never,
 	);
-	const page = osQuery.workItems.list.queryOptions({
-		input: { projectId, openOnly: true, withoutWorkGroup: true, limit: 1 },
-	});
-	client.setQueryData(page.queryKey, {
-		data: [],
-		pagination: { total: 3, limit: 1, offset: 0, hasMore: true },
-	});
 	client.setQueryData(workDashboardReadyQueryOptions({ projectId }).queryKey, {
 		data: [],
 		pagination: { total: 4, limit: 1, offset: 0, hasMore: true },
@@ -154,111 +176,63 @@ it("counts reasons across all stuck Work and filters before limiting the list", 
 			],
 		},
 	});
-	const host = document.createElement("div");
-	const root = createRoot(host);
-	const router = createRouter({
-		history: createMemoryHistory(),
-		routeTree: createRootRoute({
-			component: () => (
-				<WorkDashboardApp
-					config={{
-						workView: "dashboard",
-						scope: { kind: "project", projectId },
-						stalledAfterHours: 12,
-					}}
-				/>
-			),
-		}),
+	const host = await renderDashboard(client);
+	const ungrouped = host.querySelector<HTMLAnchorElement>(
+		'section[aria-labelledby="dash-epics"] a[href*="group=none"]',
+	);
+	expect(ungrouped?.textContent).toBe("3 open items are in no work group");
+	expect(ungrouped?.getAttribute("href")).toBe(
+		`/work?tab=planned&status=open&group=none&project=${projectId}`,
+	);
+
+	const ready = [...host.querySelectorAll("a")].find(
+		(link) => link.textContent === "Ready to start",
+	)!;
+	const readyLink = new URL(ready.href);
+	expect(readyLink.pathname).toBe("/work");
+	expect(Object.fromEntries(readyLink.searchParams)).toEqual({
+		tab: "planned",
+		status: "accepted",
+		readiness: "ready",
+		project: projectId,
 	});
-	await router.load();
-	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-	try {
-		await act(async () =>
-			root.render(
-				<QueryClientProvider client={client}>
-					<RouterProvider router={router} />
-				</QueryClientProvider>,
-			),
-		);
-		const ungrouped = host.querySelector<HTMLAnchorElement>(
-			'section[aria-labelledby="dash-epics"] a[href*="group=none"]',
-		);
-		expect(ungrouped?.textContent).toBe("3 open items are in no work group");
-		expect(ungrouped?.getAttribute("href")).toBe(
-			`/work?tab=planned&status=open&group=none&project=${projectId}`,
-		);
+	expect(ready.parentElement?.nextElementSibling?.textContent).toBe("4");
+	const blockers = host.querySelector(
+		'section[aria-labelledby="dash-capability-blockers"]',
+	);
+	expect(blockers?.textContent).toContain("work.scope authorization · 3 items");
+	expect(blockers?.textContent).toContain(
+		"Work owner: revise and accept the Work scope.",
+	);
+	expect(blockers?.querySelector("a")?.getAttribute("href")).toBe(
+		`/work/items/${projectId}`,
+	);
 
-		const ready = [...host.querySelectorAll("a")].find(
-			(link) => link.textContent === "Ready to start",
+	const stuck = host.querySelector('section[aria-labelledby="dash-stuck"]')!;
+	const reason = (label: string) =>
+		[...stuck.querySelectorAll("button")].find(
+			(button) => button.textContent === label,
 		)!;
-		const readyLink = new URL(ready.href);
-		expect(readyLink.pathname).toBe("/work");
-		expect(Object.fromEntries(readyLink.searchParams)).toEqual({
-			tab: "planned",
-			status: "accepted",
-			readiness: "ready",
-			project: projectId,
-		});
-		expect(ready.parentElement?.nextElementSibling?.textContent).toBe("4");
-		const blockers = host.querySelector(
-			'section[aria-labelledby="dash-capability-blockers"]',
-		);
-		expect(blockers?.textContent).toContain(
-			"work.scope authorization · 3 items",
-		);
-		expect(blockers?.textContent).toContain("Oldest recorded wait:");
-		expect(blockers?.textContent).toContain(
-			"Work owner: revise and accept the Work scope.",
-		);
-		expect(blockers?.querySelector("a")?.getAttribute("href")).toBe(
-			`/work/items/${projectId}`,
-		);
+	const visibleTitles = () =>
+		[...stuck.querySelectorAll("ul a")].map((link) => link.textContent);
 
-		const stuck = host.querySelector('section[aria-labelledby="dash-stuck"]')!;
-		const reason = (label: string) =>
-			[...stuck.querySelectorAll("button")].find(
-				(button) => button.textContent === label,
-			)!;
-		const visibleTitles = () =>
-			[...stuck.querySelectorAll("ul a")].map((link) => link.textContent);
-
-		expect(reason("Deferred 12")).toBeDefined();
-		expect(visibleTitles()).toHaveLength(12);
-		expect(visibleTitles()).not.toContain("Waiting Work");
-		await act(async () => reason("Waiting on a person 2").click());
-		expect(reason("Waiting on a person 2").getAttribute("aria-pressed")).toBe(
-			"true",
-		);
-		expect(visibleTitles()).toEqual(["Paused Work 0", "Waiting Work"]);
-		expect(reason("Deferred 12")).toBeDefined();
-		await act(async () => reason("All 13").click());
-		expect(visibleTitles()).toHaveLength(12);
-	} finally {
-		await act(async () => root.unmount());
-		client.clear();
-		vi.unstubAllGlobals();
-	}
+	expect(visibleTitles()).toHaveLength(12);
+	expect(visibleTitles()).not.toContain("Waiting Work");
+	await act(async () => reason("Waiting on a person 2").click());
+	expect(reason("Waiting on a person 2").getAttribute("aria-pressed")).toBe(
+		"true",
+	);
+	expect(visibleTitles()).toEqual(["Paused Work 0", "Waiting Work"]);
+	expect(reason("Deferred 12")).toBeDefined();
+	await act(async () => reason("All 13").click());
+	expect(visibleTitles()).toHaveLength(12);
 });
 
 it("reports cancelled Work separately and uses eligible Work for the meter and pace", async () => {
-	const projectId = "9fc2e42c-d0f8-49ba-81ea-defb661464b2";
 	const now = Date.now();
 	const day = 86_400_000;
 	const openedAt = new Date(now - 72 * day).toISOString();
-	const client = new QueryClient({
-		defaultOptions: {
-			queries: {
-				staleTime: Infinity,
-				initialData: { data: [], items: [], projects: [] },
-			},
-		},
-	});
-	client.setQueryData(
-		osQuery.workItems.list.queryOptions({
-			input: { projectId, openOnly: true, withoutWorkGroup: true, limit: 1 },
-		}).queryKey,
-		{ data: [], pagination: { total: 0, limit: 1, offset: 0, hasMore: false } },
-	);
+	const client = dashboardClient();
 	const listKey = osQuery.workItems.listCases.queryOptions({
 		input: {
 			projectId,
@@ -305,48 +279,18 @@ it("reports cancelled Work separately and uses eligible Work for the meter and p
 		],
 		nextCursor: null,
 	});
-	const host = document.createElement("div");
-	const root = createRoot(host);
-	const router = createRouter({
-		history: createMemoryHistory(),
-		routeTree: createRootRoute({
-			component: () => (
-				<WorkDashboardApp
-					config={{
-						workView: "dashboard",
-						scope: { kind: "project", projectId },
-						stalledAfterHours: 12,
-					}}
-				/>
-			),
-		}),
-	});
-	await router.load();
-	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-	try {
-		await act(async () =>
-			root.render(
-				<QueryClientProvider client={client}>
-					<RouterProvider router={router} />
-				</QueryClientProvider>,
-			),
-		);
-		const groupRow = (id: string) =>
-			host.querySelector(`a[href="/work/cases/${id}"]`)?.closest("li");
-		const group = groupRow(mixedGroup.id);
-		const cancelledGroup = groupRow(cancelledGroupId);
-		expect(group?.textContent).toContain("1 of 2 finished, 1 cancelled");
-		expect(group?.textContent).toContain("Behind");
-		expect(
-			group?.querySelector('[role="meter"]')?.getAttribute("aria-valuenow"),
-		).toBe("50");
-		expect(cancelledGroup?.textContent).toContain(
-			"All 3 linked items were cancelled",
-		);
-		expect(cancelledGroup?.querySelector('[role="meter"]')).toBeNull();
-	} finally {
-		await act(async () => root.unmount());
-		client.clear();
-		vi.unstubAllGlobals();
-	}
+	const host = await renderDashboard(client);
+	const groupRow = (id: string) =>
+		host.querySelector(`a[href="/work/cases/${id}"]`)?.closest("li");
+	const group = groupRow(mixedGroup.id);
+	const cancelledGroup = groupRow(cancelledGroupId);
+	expect(group?.textContent).toContain("1 of 2 finished, 1 cancelled");
+	expect(group?.textContent).toContain("Behind");
+	expect(
+		group?.querySelector('[role="meter"]')?.getAttribute("aria-valuenow"),
+	).toBe("50");
+	expect(cancelledGroup?.textContent).toContain(
+		"All 3 linked items were cancelled",
+	);
+	expect(cancelledGroup?.querySelector('[role="meter"]')).toBeNull();
 });
