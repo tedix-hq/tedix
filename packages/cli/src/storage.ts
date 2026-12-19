@@ -299,7 +299,7 @@ export async function runStorageCommand(args: string[]): Promise<number> {
 }
 
 function summaryLine(report: RetentionReport): string {
-	return `free ${formatBytes(report.freeBefore)} -> ${formatBytes(report.freeAfter)}; ${report.compactedDirs} run folders compacted, ${report.restoreDependenciesCompacted} backup dependency folders compacted, ${report.dependencyCachePruned} cache entries pruned, ${report.expiredRuns} runs expired, ${report.rotatedFiles} logs rotated${report.evictedRefsPruned ? `, ${report.evictedRefsPruned} evicted refs pruned` : ""}${report.deferred ? `; ${report.deferred} left for the next pass` : ""}${report.errors.length ? `; ${report.errors.length} errors` : ""}`;
+	return `free ${formatBytes(report.freeBefore)} -> ${formatBytes(report.freeAfter)}; ${report.compactedDirs} run folders compacted, ${report.restoreDependenciesCompacted} backup dependency folders compacted, ${report.restorePointsPruned} restore points pruned, ${report.dependencyCachePruned} cache entries pruned, ${report.expiredRuns} runs expired, ${report.rotatedFiles} logs rotated${report.evictedRefsPruned ? `, ${report.evictedRefsPruned} evicted refs pruned` : ""}${report.deferred ? `; ${report.deferred} left for the next pass` : ""}${report.errors.length ? `; ${report.errors.length} errors` : ""}`;
 }
 
 /** `tedix storage clean` stops starting new work after this long. */
@@ -356,6 +356,7 @@ async function runRetentionQuietly(
 				report.rotatedFiles ||
 				report.archivesDeleted ||
 				report.restoreDependenciesCompacted ||
+				report.restorePointsPruned ||
 				report.dependencyCachePruned ||
 				report.evictedRefsPruned ||
 				report.deferred ||

@@ -17,6 +17,7 @@ import {
 import { readRunnerDuties, runnerKey } from "./supervise-runner-records";
 
 export interface RetentionReaders {
+	restoreWork?: (id: string) => Promise<boolean>;
 	attempt?: (
 		id: string,
 		attemptId: string,

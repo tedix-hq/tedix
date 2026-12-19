@@ -26,6 +26,7 @@ export interface RetentionReport {
 	expiredRuns: number;
 	expiredBytes: number;
 	restorePoints: number;
+	restorePointsPruned: number;
 	rotatedFiles: number;
 	/** Allocated bytes freed by rotation. */
 	rotatedBytes: number;

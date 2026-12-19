@@ -25,10 +25,10 @@ import type {
 import {
 	createRestorePoint,
 	removeExpiredCheckout,
-	restorePointsDir,
 	stashRunFolder,
 	worktreeSource,
 } from "./lane-retention-restore";
+import { restorePointsDir } from "./lane-restore-store";
 import {
 	type EndedReceiptTime,
 	pathInUse,
@@ -182,7 +182,7 @@ export function createRetentionPruner({
 			}
 			if (!settled()) return unconfirmed;
 			for (const path of stash) {
-				stashRunFolder(path, name, configDir, now);
+				await stashRunFolder(path, name, configDir, now);
 				report.restorePoints++;
 			}
 			if (!settled()) return unconfirmed;

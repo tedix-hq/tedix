@@ -18,6 +18,7 @@ import type {
 } from "./lane-retention-report";
 import { runDirectories, RUN_CHECKOUT } from "./lane-retention-runs";
 import { sweepRunFolders } from "./lane-retention-sweep";
+import { pruneRestorePoints } from "./lane-restore-retention";
 
 /**
  * One retention pass over `~/.tedix`: compact regenerable folders, expire
@@ -48,6 +49,7 @@ export async function runRetention({
 		expiredRuns: 0,
 		expiredBytes: 0,
 		restorePoints: 0,
+		restorePointsPruned: 0,
 		rotatedFiles: 0,
 		rotatedBytes: 0,
 		archivesDeleted: 0,
@@ -165,6 +167,21 @@ export async function runRetention({
 		await cachePass(mode === "preflight" ? "preflight" : "caches");
 		if (outOfTime() || mode === "preflight") return;
 
+		try {
+			progress("pruning restore points");
+			const pruned = await pruneRestorePoints({
+				configDir,
+				env: { ...env, TEDIX_CONFIG_DIR: configDir },
+				apply,
+				deadline,
+				readWork: readers?.restoreWork,
+			});
+			report.restorePointsPruned = pruned.count;
+			report.restorePointsBytes += pruned.bytes;
+		} catch (error) {
+			reportEntryError("restore points", error);
+		}
+		if (outOfTime()) return;
 		const dispatchersDir = join(configDir, "dispatchers");
 		const runners =
 			mode === "cache-only"

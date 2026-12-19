@@ -20,6 +20,11 @@ import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import { runRetention } from "./lane-retention";
 import { capServiceLogs } from "./lane-retention-logs";
 import { createRestorePoint } from "./lane-retention-restore";
+import {
+	removeRestorePoint,
+	restoreStoreEntries,
+	trimRestoreStore,
+} from "./lane-restore-store";
 import { readLaneReceipts } from "./lane-receipt-io";
 import { RunMaintenance } from "./lane-run-maintenance";
 import { tryRunFolderLock } from "./lane-run-guard";
@@ -673,6 +678,85 @@ describe("runRetention expiry", () => {
 		expect(removed).toBe(false);
 		expect(git(repo, ["rev-parse", "HEAD"])).toBe(head);
 		expect(existsSync(join(points, `${RUN}-repo.json`))).toBe(false);
+	});
+
+	test("reuses the bundle on concurrent retries and replaces it when HEAD changes", async () => {
+		const { configDir, repo, source } = fixture();
+		const points = join(configDir, "restore-points");
+		const write = () => createRestorePoint(repo, RUN, configDir);
+		git(repo, ["commit", "--allow-empty", "-m", "First checkpoint"]);
+		const [first, retry] = await Promise.all([write(), write()]);
+		expect(retry).toBe(first);
+		const original = join(points, `${RUN}-repo.bundle`);
+		const inode = lstatSync(original).ino;
+		writeFileSync(join(repo, "scratch"), "untracked");
+		await write();
+		const reused = readdirSync(points).filter((name) =>
+			name.endsWith(".bundle"),
+		);
+		expect(reused).toHaveLength(1);
+		expect(lstatSync(join(points, reused[0]!)).ino).toBe(inode);
+		git(repo, ["add", "scratch"]);
+		git(repo, ["commit", "-m", "Second checkpoint"]);
+		await write();
+		const [point] = await restoreStoreEntries(points);
+		expect(await restoreStoreEntries(points)).toHaveLength(1);
+		expect(git(repo, ["bundle", "list-heads", point!.bundle!, "HEAD"])).toBe(
+			`${git(repo, ["rev-parse", "HEAD"])} HEAD`,
+		);
+
+		git(repo, ["push", "origin", "HEAD:main"]);
+		const options = { configDir, mode: "cache-only" as const };
+		expect(git(source, ["rev-parse", "origin/main"])).toBe(
+			git(repo, ["rev-parse", "HEAD"]),
+		);
+		expect(
+			(await runRetention({ ...options, apply: false })).restorePointsPruned,
+		).toBe(1);
+		expect(existsSync(point!.bundle!)).toBe(true);
+		expect((await runRetention(options)).restorePointsPruned).toBe(1);
+		expect(readdirSync(points)).toEqual([]);
+	});
+
+	test("keeps unlanded checkpoints without settlement proof, then prunes settled Work", async () => {
+		const { configDir, repo } = fixture();
+		git(repo, ["commit", "--allow-empty", "-m", "Unlanded checkpoint"]);
+		const point = (await createRestorePoint(repo, RUN, configDir))!;
+		const options = { configDir, mode: "cache-only" as const };
+		const unavailable = async () => {
+			throw new Error("Work unavailable");
+		};
+		expect(
+			(
+				await runRetention({
+					...options,
+					readers: { restoreWork: unavailable },
+				})
+			).restorePointsPruned,
+		).toBe(0);
+		expect(existsSync(point)).toBe(true);
+		const settled = async (id: string) => id === ITEM;
+		expect(
+			(await runRetention({ ...options, readers: { restoreWork: settled } }))
+				.restorePointsPruned,
+		).toBe(1);
+		expect(existsSync(point)).toBe(false);
+	});
+
+	test("the restore cap evicts whole points oldest first, including stashed folders", async () => {
+		const configDir = configFixture();
+		const points = join(configDir, "restore-points");
+		const old = join(points, `${RUN}-task`);
+		mkdirSync(old, { recursive: true });
+		writeFileSync(join(old, "notes"), "old task contents");
+		utimesSync(old, new Date(0), new Date(0));
+		const newer = join(points, `${RUN}-repo.bundle`);
+		writeFileSync(newer, "newer bundle");
+		writeFileSync(`${newer.slice(0, -".bundle".length)}.json`, "{}");
+		const entries = await restoreStoreEntries(points);
+		await trimRestoreStore(entries, entries[1]!.bytes, removeRestorePoint);
+		expect(existsSync(old)).toBe(false);
+		expect(readdirSync(points)).toHaveLength(2);
 	});
 
 	test("keeps a dirty worktree and copies a nested checkout without reproducible dependencies", async () => {
