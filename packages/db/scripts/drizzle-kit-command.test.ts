@@ -18,7 +18,6 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	DrizzleKitCommandError,
 	assertMatchingExitCode,
-	expectedExitCode,
 	parseDrizzleKitResponse,
 	requireOk,
 	requireNoChanges,
@@ -26,25 +25,21 @@ import {
 import { finishMigrationGeneration } from "./generate-migration";
 
 describe("Drizzle Kit machine-readable commands", () => {
-	it("parses all RC4 response statuses and exit codes", () => {
-		const responses = [
-			'{"status":"ok","dialect":"sqlite","migration_path":"drizzle/0001_add/migration.sql"}',
-			'{"status":"no_changes","dialect":"sqlite"}',
-			'{"status":"missing_hints","unresolved":[]}',
-			'{"status":"error","error":{"code":"check_error","kind":"conflicts"}}',
-		];
+	const noChanges = parseDrizzleKitResponse(
+		'{"status":"no_changes","dialect":"sqlite"}',
+	);
 
-		expect(
-			responses.map((payload) => {
-				const response = parseDrizzleKitResponse(payload);
-				return [response.status, expectedExitCode(response)];
-			}),
-		).toEqual([
-			["ok", 0],
-			["no_changes", 0],
-			["missing_hints", 2],
-			["error", 1],
-		]);
+	it.each([
+		['{"status":"ok","dialect":"sqlite"}', 0],
+		['{"status":"no_changes","dialect":"sqlite"}', 0],
+		['{"status":"missing_hints","unresolved":[]}', 2],
+		['{"status":"error","error":{"code":"check_error","kind":"conflicts"}}', 1],
+	])("requires the Drizzle Kit exit code for %s", (payload, exitCode) => {
+		const response = parseDrizzleKitResponse(payload);
+		expect(() => assertMatchingExitCode(response, exitCode)).not.toThrow();
+		expect(() =>
+			assertMatchingExitCode(response, exitCode === 0 ? 1 : 0),
+		).toThrow(DrizzleKitCommandError);
 	});
 
 	it.each(["", "not-json", "{}", '{"status":"future"}'])(
@@ -56,161 +51,39 @@ describe("Drizzle Kit machine-readable commands", () => {
 		},
 	);
 
-	it("treats explain ok as drift even though Drizzle exits zero", () => {
+	it("reports explain drift with readable SQL and structured details", () => {
 		const response = parseDrizzleKitResponse(
-			'{"status":"ok","dialect":"sqlite","statements":["ALTER TABLE users ADD COLUMN handle text;"],"hints":[]}',
+			'{"status":"ok","dialect":"sqlite","statements":["ALTER TABLE users ADD COLUMN handle text;",{"sql":"DROP TABLE work_item_sources;"},{"kind":"recreate_table"}]}',
 		);
 
 		expect(() => requireNoChanges(response, "Schema check")).toThrow(
-			"Schema check detected 1 pending SQL statement(s)",
+			'Schema check detected 3 pending SQL statement(s).\nALTER TABLE users ADD COLUMN handle text;\nDROP TABLE work_item_sources;\n{"kind":"recreate_table"}',
 		);
-	});
-
-	// Drizzle Kit returns statement OBJECTS, not strings. `String(statement)`
-	// rendered a live drift report as N lines of `[object Object]` — the report
-	// fired, and named nothing an operator could act on.
-	it("names the SQL when a drift statement is an object", () => {
-		const response = parseDrizzleKitResponse(
-			'{"status":"ok","dialect":"sqlite","statements":[{"sql":"DROP TABLE work_item_sources;"}],"hints":[]}',
-		);
-
-		expect(() =>
-			requireNoChanges(response, "Live D1 schema drift check"),
-		).toThrow("DROP TABLE work_item_sources;");
-	});
-
-	it("falls back to the whole object when no sql field is recognisable", () => {
-		const response = parseDrizzleKitResponse(
-			'{"status":"ok","dialect":"sqlite","statements":[{"kind":"recreate_table"}],"hints":[]}',
-		);
-
-		expect(() => requireNoChanges(response, "Schema check")).toThrow(
-			'{"kind":"recreate_table"}',
-		);
-	});
-
-	it("fails closed when the process exit contradicts the envelope", () => {
-		const response = parseDrizzleKitResponse(
-			'{"status":"no_changes","dialect":"sqlite"}',
-		);
-
-		expect(() => assertMatchingExitCode(response, 1)).toThrow(
-			"status no_changes requires exit 0, received 1",
-		);
-	});
-
-	it("accepts only the explicit no_changes drift result", () => {
-		const response = parseDrizzleKitResponse(
-			'{"status":"no_changes","dialect":"sqlite"}',
-		);
-		expect(() => requireNoChanges(response, "Schema check")).not.toThrow();
 	});
 
 	it("accepts only the explicit ok migration-history result", () => {
 		const ok = parseDrizzleKitResponse('{"status":"ok","dialect":"sqlite"}');
-		const noChanges = parseDrizzleKitResponse(
-			'{"status":"no_changes","dialect":"sqlite"}',
-		);
 		expect(() => requireOk(ok, "History check")).not.toThrow();
 		expect(() => requireOk(noChanges, "History check")).toThrow(
-			"required ok status",
+			DrizzleKitCommandError,
 		);
 	});
 
-	it("applies the same no_changes-only policy to a schema-snapshot check", () => {
-		const noChanges = parseDrizzleKitResponse(
-			'{"status":"no_changes","dialect":"sqlite"}',
-		);
-		const drift = parseDrizzleKitResponse(
-			'{"status":"ok","dialect":"sqlite","statements":["CREATE TABLE drifted (id text);"],"hints":[]}',
-		);
-
-		expect(() =>
-			requireNoChanges(noChanges, "Drizzle schema snapshot check"),
-		).not.toThrow();
-		expect(() =>
-			requireNoChanges(drift, "Drizzle schema snapshot check"),
-		).toThrow(
-			"Drizzle schema snapshot check detected 1 pending SQL statement(s)",
-		);
-	});
-
-	it("leaves successful generation and no_changes outcomes unrecorded", () => {
-		const sync = vi.fn(() => ({
-			version: 1 as const,
-			migrations: [{ name: "0000/migration.sql", sha256: "a".repeat(64) }],
-		}));
-		const ok = parseDrizzleKitResponse(
-			'{"status":"ok","dialect":"sqlite","migration_path":"drizzle/0001_add/migration.sql"}',
-		);
-		const noChanges = parseDrizzleKitResponse(
-			'{"status":"no_changes","dialect":"sqlite"}',
-		);
-
-		expect(finishMigrationGeneration(ok, "generate", sync)).toEqual([
-			"0000/migration.sql",
-		]);
-		expect(finishMigrationGeneration(noChanges, "generate", sync)).toEqual([
-			"0000/migration.sql",
-		]);
-		expect(sync).toHaveBeenNthCalledWith(1, "draft");
-		expect(sync).toHaveBeenNthCalledWith(2, "draft");
-	});
-
-	it("never records migrations after missing hints or errors", () => {
-		const sync = vi.fn(() => ({ version: 1 as const, migrations: [] }));
-		const missing = parseDrizzleKitResponse(
-			'{"status":"missing_hints","unresolved":[{"type":"rename_or_create"}]}',
-		);
-		const error = parseDrizzleKitResponse(
-			'{"status":"error","error":{"code":"internal_error","message":"boom"}}',
-		);
-
-		expect(() => finishMigrationGeneration(missing, "generate", sync)).toThrow(
-			"needs hints",
-		);
-		expect(() => finishMigrationGeneration(error, "generate", sync)).toThrow(
-			"internal_error",
-		);
-		expect(sync).not.toHaveBeenCalled();
-	});
-
-	it("defers integrity recording while a custom migration is edited", () => {
-		const sync = vi.fn(() => ({ version: 1 as const, migrations: [] }));
-		const ok = parseDrizzleKitResponse(
-			'{"status":"ok","dialect":"sqlite","migration_path":"drizzle/0001_custom/migration.sql"}',
-		);
-
-		expect(finishMigrationGeneration(ok, "generate", sync)).toEqual([]);
-		expect(sync).toHaveBeenCalledWith("draft");
-	});
-
-	it("refuses ok without a migration path before draft validation", () => {
-		const sync = vi.fn(() => ({ version: 1 as const, migrations: [] }));
-		expect(() =>
-			finishMigrationGeneration(
-				parseDrizzleKitResponse('{"status":"ok","dialect":"sqlite"}'),
-				"generate",
-				sync,
-			),
-		).toThrow("without a migration_path");
-		expect(sync).not.toHaveBeenCalled();
-	});
-
-	it("checks migration integrity after a zero-diff explain", () => {
-		const sync = vi.fn(() => ({
-			version: 1 as const,
-			migrations: [{ name: "0000/migration.sql", sha256: "a".repeat(64) }],
-		}));
-		const response = parseDrizzleKitResponse(
-			'{"status":"no_changes","dialect":"sqlite"}',
-		);
-
-		expect(finishMigrationGeneration(response, "check", sync)).toEqual([
-			"0000/migration.sql",
-		]);
-		expect(sync).toHaveBeenCalledWith("check");
-	});
+	it.each([
+		['{"status":"missing_hints","unresolved":[]}', "needs hints"],
+		['{"status":"error","error":{"code":"internal_error"}}', "internal_error"],
+		['{"status":"ok","dialect":"sqlite"}', "without a migration_path"],
+	])(
+		"stops generation without syncing integrity for %s",
+		(payload, message) => {
+			const sync = vi.fn(() => ({ version: 1 as const, migrations: [] }));
+			const response = parseDrizzleKitResponse(payload);
+			expect(() =>
+				finishMigrationGeneration(response, "generate", sync),
+			).toThrow(message);
+			expect(sync).not.toHaveBeenCalled();
+		},
+	);
 });
 
 describe("installed generator CLI review before recording", () => {
@@ -224,26 +97,26 @@ describe("installed generator CLI review before recording", () => {
 		);
 		const fixture = mkdtempSync(path.join(tmpdir(), "tedix-generator-review-"));
 		const root = path.join(fixture, "packages/db");
-		const out: {
-			error?: unknown;
-			initial?: { status: number | null; stdout: string; stderr: string };
-			manifest?: string;
-			generated?: { status: number | null; stdout: string; stderr: string };
-			manifestAfterGenerate?: string;
-			unchanged?: { status: number | null; stdout: string; stderr: string };
-			manifestAfterUnchanged?: string;
-			check?: { status: number | null; stdout: string; stderr: string };
-			record?: { status: number | null; stdout: string; stderr: string };
-			migrationsAfterRecord?: { name: string }[];
-			final?: { status: number | null; stdout: string; stderr: string };
-			custom?: { status: number | null; stdout: string; stderr: string };
-			recordedBytes?: string;
-			drizzleBeforeDenied?: string[];
-			denied?: { status: number | null; stdout: string; stderr: string };
-			drizzleAfterDenied?: string[];
-			missing?: { status: number | null; stdout: string; stderr: string };
-			drizzleAfterMissing?: string[];
-		} = {};
+		const drizzle = path.join(root, "drizzle");
+		const manifestPath = path.join(root, "migration-integrity.json");
+		const manifestBytes = () => readFileSync(manifestPath, "utf8");
+		const migrationDirs = () =>
+			readdirSync(drizzle)
+				.filter((name) => name !== "meta")
+				.sort();
+		const run = (args: string[], expectedStatus = 0) => {
+			const result = spawnSync("bun", args, { cwd: root, encoding: "utf8" });
+			if (result.error) throw result.error;
+			if (result.status !== expectedStatus) {
+				throw new Error(
+					`bun ${args.join(" ")}: expected exit ${expectedStatus}, got ${result.status}\n${result.stderr}${result.stdout}`,
+				);
+			}
+			return result;
+		};
+		const generate = (...args: string[]) => run(["review-sqlite.ts", ...args]);
+		const baseline = "20000101000000_initial";
+		const draft = "20000101000001_review";
 		try {
 			mkdirSync(path.join(root, "scripts"), { recursive: true });
 			for (const name of [
@@ -294,19 +167,8 @@ try {
 				`import {sqliteTable,text} from "drizzle-orm/sqlite-core"; export const sample=sqliteTable("sample",{id:text().primaryKey()});`,
 			);
 			// Seed an actual generated and reviewed prefix before exercising the wrapper.
-			const run = (script: string, args: string[] = []) => {
-				const result = spawnSync("bun", [script, ...args], {
-					cwd: root,
-					encoding: "utf8",
-					env: process.env,
-				});
-				return {
-					status: result.status,
-					stdout: result.stdout ?? "",
-					stderr: result.stderr ?? "",
-				};
-			};
-			out.initial = run("run", [
+			run([
+				"run",
 				"--silent",
 				"drizzle-kit",
 				"--",
@@ -316,129 +178,97 @@ try {
 				"--output",
 				"json",
 			]);
-			const generatedBaseline = readdirSync(path.join(root, "drizzle")).filter(
-				(name) => name !== "meta",
-			)[0]!;
+			const [generatedBaseline] = migrationDirs();
 			// Distinct fixture-local names replace wall-clock sleeps without changing
 			// the generated SQL or snapshot identity chain.
-			const baseline = "20000101000000_initial";
 			renameSync(
-				path.join(root, "drizzle", generatedBaseline),
-				path.join(root, "drizzle", baseline),
+				path.join(drizzle, generatedBaseline!),
+				path.join(drizzle, baseline),
 			);
+			const baselineSql = `${baseline}/migration.sql`;
 			const manifest = JSON.stringify({
 				version: 1,
 				migrations: [
 					{
-						name: baseline + "/migration.sql",
+						name: baselineSql,
 						sha256: createHash("sha256")
-							.update(
-								readFileSync(
-									path.join(root, "drizzle", baseline, "migration.sql"),
-								),
-							)
+							.update(readFileSync(path.join(drizzle, baselineSql)))
 							.digest("hex"),
 					},
 				],
 			});
-			out.manifest = manifest;
-			writeFileSync(path.join(root, "migration-integrity.json"), manifest);
+			writeFileSync(manifestPath, manifest);
 			writeFileSync(
 				path.join(root, "schema.ts"),
 				`import {sqliteTable,text,integer} from "drizzle-orm/sqlite-core"; export const sample=sqliteTable("sample",{id:text().primaryKey(),count:integer()});`,
 			);
-			out.generated = run("review-sqlite.ts", ["--name", "review"]);
-			const generatedReview = readdirSync(path.join(root, "drizzle")).find(
-				(name) => name !== "meta" && name !== baseline,
+			generate("--name", "review");
+			const generatedReview = migrationDirs().find((name) =>
+				name.endsWith("_review"),
 			);
-			if (generatedReview) {
-				renameSync(
-					path.join(root, "drizzle", generatedReview),
-					path.join(root, "drizzle", "20000101000001_review"),
-				);
-			}
-			out.manifestAfterGenerate = readFileSync(
-				path.join(root, "migration-integrity.json"),
-				"utf8",
+			if (!generatedReview)
+				throw new Error("Drizzle did not generate a review draft");
+			renameSync(
+				path.join(drizzle, generatedReview),
+				path.join(drizzle, draft),
 			);
-			out.unchanged = run("review-sqlite.ts");
-			out.manifestAfterUnchanged = readFileSync(
-				path.join(root, "migration-integrity.json"),
-				"utf8",
-			);
-			out.check = run("review-sqlite.ts", ["--check"]);
-			out.record = run("scripts/migration-integrity.ts", ["--write"]);
-			out.migrationsAfterRecord = JSON.parse(
-				readFileSync(path.join(root, "migration-integrity.json"), "utf8"),
-			).migrations;
-			out.final = run("review-sqlite.ts", ["--check"]);
-			out.custom = run("review-sqlite.ts", [
-				"--custom",
-				"--name",
-				"custom_review",
-			]);
-			out.recordedBytes = readFileSync(
-				path.join(root, "migration-integrity.json"),
-				"utf8",
-			);
-			// Missing/corrupt history refuses before the installed generator can write.
-			writeFileSync(path.join(root, "migration-integrity.json"), "invalid");
-			out.drizzleBeforeDenied = readdirSync(path.join(root, "drizzle"));
-			out.denied = run("review-sqlite.ts", ["--custom", "--name", "denied"]);
-			out.drizzleAfterDenied = readdirSync(path.join(root, "drizzle"));
-			rmSync(path.join(root, "migration-integrity.json"));
-			out.missing = run("review-sqlite.ts", ["--custom", "--name", "missing"]);
-			out.drizzleAfterMissing = readdirSync(path.join(root, "drizzle"));
-		} catch (error) {
-			out.error = error;
+			const manifestAfterGenerate = manifestBytes();
+
+			const unchanged = generate().stdout;
+			const manifestAfterUnchanged = manifestBytes();
+			const unrecorded = run(["review-sqlite.ts", "--check"], 1).stderr;
+			run(["scripts/migration-integrity.ts", "--write"]);
+			const recorded = manifestBytes();
+			generate("--check");
+
+			generate("--custom", "--name", "custom_review");
+			const manifestAfterCustom = manifestBytes();
+			const dirsAfterCustom = migrationDirs();
+			const refusedDirs = ["invalid", null].map((contents) => {
+				if (contents === null) rmSync(manifestPath);
+				else writeFileSync(manifestPath, contents);
+				run(["review-sqlite.ts", "--custom", "--name", "denied"], 1);
+				return migrationDirs();
+			});
+			return {
+				manifest,
+				manifestAfterGenerate,
+				unchanged,
+				manifestAfterUnchanged,
+				unrecorded,
+				recorded,
+				baselineSql,
+				draftSql: `${draft}/migration.sql`,
+				manifestAfterCustom,
+				dirsAfterCustom,
+				refusedDirs,
+			};
 		} finally {
 			rmSync(fixture, { recursive: true, force: true });
 		}
-		return out;
 	})();
 
-	it("isolates actual generation, no_changes, explicit recording and strict check", () => {
-		expect(
-			review.initial?.status,
-			(review.initial?.stderr ?? "") + (review.initial?.stdout ?? ""),
-		).toBe(0);
-		expect(
-			review.generated?.status,
-			(review.generated?.stderr ?? "") + (review.generated?.stdout ?? ""),
-		).toBe(0);
-		expect(review.generated?.stdout).toContain("unrecorded draft");
+	it("records a generated draft only on explicit write", () => {
 		expect(review.manifestAfterGenerate).toBe(review.manifest);
-		expect(
-			review.unchanged?.status,
-			(review.unchanged?.stderr ?? "") + (review.unchanged?.stdout ?? ""),
-		).toBe(0);
-		expect(review.unchanged?.stdout).toContain(
-			"Pending drafts remain unrecorded",
-		);
+		expect(review.unchanged).toContain("No Drizzle schema changes");
 		expect(review.manifestAfterUnchanged).toBe(review.manifest);
-		expect(review.check?.status).not.toBe(0);
-		expect(review.check?.stderr).toContain("unrecorded");
+		expect(review.unrecorded).toContain("unrecorded migration(s)");
 		expect(
-			review.record?.status,
-			(review.record?.stderr ?? "") + (review.record?.stdout ?? ""),
-		).toBe(0);
-		expect(review.migrationsAfterRecord).toHaveLength(2);
-		expect(
-			review.final?.status,
-			(review.final?.stderr ?? "") + (review.final?.stdout ?? ""),
-		).toBe(0);
-		expect(
-			review.custom?.status,
-			(review.custom?.stderr ?? "") + (review.custom?.stdout ?? ""),
-		).toBe(0);
-		expect(review.custom?.stdout).toContain("unrecorded draft");
-		expect(JSON.parse(review.recordedBytes ?? "null").migrations).toHaveLength(
-			2,
+			JSON.parse(review.recorded).migrations.map(
+				({ name }: { name: string }) => name,
+			),
+		).toEqual([review.baselineSql, review.draftSql]);
+	});
+
+	it("leaves an explicit custom draft unrecorded", () => {
+		expect(review.dirsAfterCustom).toContainEqual(
+			expect.stringMatching(/_custom_review$/),
 		);
-		expect(review.denied?.status).not.toBe(0);
-		expect(review.drizzleAfterDenied).toEqual(review.drizzleBeforeDenied);
-		expect(review.missing?.status).not.toBe(0);
-		expect(review.drizzleAfterMissing).toEqual(review.drizzleBeforeDenied);
-		if (review.error) throw review.error;
-	}, 30000);
+		expect(review.manifestAfterCustom).toBe(review.recorded);
+	});
+
+	it("refuses to generate drafts with corrupt or missing history", () => {
+		for (const dirs of review.refusedDirs)
+			expect(dirs).toEqual(review.dirsAfterCustom);
+	});
 });
