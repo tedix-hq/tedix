@@ -2,7 +2,7 @@
 import { and, eq } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import { workInteractionAttention as d1WorkInteractionAttention } from "../../schema/work-factory";
+import { workInteractionAttention as d1WorkInteractionAttention } from "../../schema/work-interactions";
 
 export type WorkInteractionAttentionRow =
 	typeof d1WorkInteractionAttention.$inferSelect;

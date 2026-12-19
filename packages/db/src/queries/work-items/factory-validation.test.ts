@@ -19,7 +19,7 @@ import { organizationMembers } from "../../schema/organization-members";
 import { organizations } from "../../schema/organizations";
 import { projects } from "../../schema/projects";
 import { tedis } from "../../schema/tedis";
-import { workCases } from "../../schema/work-factory";
+import { workCases } from "../../schema/work-cases";
 import { workItems } from "../../schema/work-items";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";

@@ -4,7 +4,7 @@ import { organizationMembers } from "@tedix/db/schema/organization-members";
 import {
 	workInteractionResponses,
 	workInteractions,
-} from "@tedix/db/schema/work-factory";
+} from "@tedix/db/schema/work-interactions";
 import { workItems } from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";

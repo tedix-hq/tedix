@@ -5,7 +5,7 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	workInteractionResponses,
 	workInteractions,
-} from "../../schema/work-factory";
+} from "../../schema/work-interactions";
 import { workEvents as d1WorkEvents, workItems } from "../../schema/work-items";
 import { directUserAnswer, jsonRead, outboundAlias } from "./predicates";
 

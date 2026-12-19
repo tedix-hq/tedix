@@ -19,11 +19,11 @@ import {
 	workItemComments,
 	workAttemptMessages,
 } from "../../schema/work-items";
+import { workAdmissions } from "../../schema/work-factory";
 import {
-	workAdmissions,
 	workApprovalProposals,
 	workApprovalDecisions,
-} from "../../schema/work-factory";
+} from "../../schema/work-approvals";
 import {
 	workAttemptLimitAvailable,
 	laneDispatchHasNoSettledResult,

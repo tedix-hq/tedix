@@ -23,7 +23,7 @@ import {
 import {
 	workInteractions,
 	workInteractionResponses,
-} from "../schema/work-factory";
+} from "../schema/work-interactions";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createPGliteFacade } from "../test/pglite-facade";

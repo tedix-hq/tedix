@@ -8,8 +8,8 @@ import {
 import {
 	workInteractions,
 	workInteractionStoredColumns,
-	workApprovalProposals,
-} from "../schema/work-factory";
+} from "../schema/work-interactions";
+import { workApprovalProposals } from "../schema/work-approvals";
 import { workItems, workItemStoredColumns } from "../schema/work-items";
 import {
 	tediApprovalRequests,

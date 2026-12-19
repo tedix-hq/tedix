@@ -22,7 +22,7 @@ import { tedis as d1Tedis } from "../../schema/tedis";
 import {
 	workApprovalDecisions as d1WorkApprovalDecisions,
 	workApprovalProposals as d1WorkApprovalProposals,
-} from "../../schema/work-factory";
+} from "../../schema/work-approvals";
 import {
 	type WorkItem,
 	workItems as d1WorkItems,

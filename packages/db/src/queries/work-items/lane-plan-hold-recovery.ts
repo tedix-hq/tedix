@@ -21,7 +21,7 @@ import type { DbQueryClient } from "../../query-client";
 import { externalAgentSessions as d1ExternalAgentSessions } from "../../schema/external-agent-identity";
 import { organizations as d1Organizations } from "../../schema/organizations";
 import { workAgentSessions as d1WorkAgentSessions } from "../../schema/work-agent-sessions";
-import { workInteractions as d1WorkInteractions } from "../../schema/work-factory";
+import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
 import {
 	workAttempts as d1WorkAttempts,
 	workEvents as d1WorkEvents,

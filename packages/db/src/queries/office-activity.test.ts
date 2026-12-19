@@ -18,11 +18,11 @@ import {
 	externalAgentPrincipals,
 	externalAgentSessions,
 } from "../schema/external-agent-identity";
+import { workAdmissions } from "../schema/work-factory";
 import {
-	workAdmissions,
 	workInteractions,
 	workInteractionResponses,
-} from "../schema/work-factory";
+} from "../schema/work-interactions";
 import { userConfigs } from "../schema/user-configs";
 import { createD1Facade } from "../test/d1-facade";
 

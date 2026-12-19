@@ -18,11 +18,11 @@ import {
 	workItemComments,
 	workItemRelations,
 } from "../../schema/work-items";
+import { workAdmissions } from "../../schema/work-factory";
 import {
-	workAdmissions,
 	workInteractions,
 	workInteractionResponses,
-} from "../../schema/work-factory";
+} from "../../schema/work-interactions";
 import {
 	listWorkInteractionInbox,
 	listWorkInteractionInboxEnrichment,

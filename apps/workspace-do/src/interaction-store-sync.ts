@@ -4,7 +4,7 @@ import type { WorkInteractionDeliveryRow } from "@tedix/db/queries/work-items/in
 import type {
 	WorkInteraction,
 	WorkInteractionResponse,
-} from "@tedix/db/schema/work-factory";
+} from "@tedix/db/schema/work-interactions";
 import {
 	INTERACTION_HISTORY_PAGE_LIMIT,
 	isCoordinationPilotRequest,

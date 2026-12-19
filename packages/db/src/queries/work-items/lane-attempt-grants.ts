@@ -14,7 +14,7 @@ import { alias } from "drizzle-orm/sqlite-core";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import { coreStore, jsonRead, jsonType } from "../../core-store/dialect";
-import { workInteractions as d1WorkInteractions } from "../../schema/work-factory";
+import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
 import {
 	workAttempts as d1WorkAttempts,
 	workEvents as d1WorkEvents,

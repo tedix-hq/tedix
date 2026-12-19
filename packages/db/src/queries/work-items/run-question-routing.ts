@@ -6,7 +6,7 @@ import { coreTable } from "../../core-store/client";
 import { jsonRead, jsonWrite } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import { workItems } from "../../schema/work-items";
-import { workInteractions } from "../../schema/work-factory";
+import { workInteractions } from "../../schema/work-interactions";
 import { checkPrerequisiteSubject } from "./run-block";
 import { buildBlockInteraction } from "./run-block-statements";
 import {

@@ -13,7 +13,7 @@ import {
 	workItems as d1WorkItems,
 	workItemStoredColumns,
 } from "../../schema/work-items";
-import { workCases as d1WorkCases } from "../../schema/work-factory";
+import { workCases as d1WorkCases } from "../../schema/work-cases";
 
 export class WorkControlError extends Error {
 	constructor(

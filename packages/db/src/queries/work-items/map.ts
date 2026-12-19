@@ -24,10 +24,8 @@ import type { DbQueryClient } from "../../query-client";
 import { dispatcherHealthReports as d1DispatcherHealthReports } from "../../schema/dispatcher-health";
 import { projects as d1Projects } from "../../schema/projects";
 import { tediObjectives as d1TediObjectives } from "../../schema/tedi-objectives";
-import {
-	workInteractions as d1WorkInteractions,
-	workResourceReservations as d1WorkResourceReservations,
-} from "../../schema/work-factory";
+import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
+import { workResourceReservations as d1WorkResourceReservations } from "../../schema/work-factory";
 import {
 	workAttempts as d1WorkAttempts,
 	workEvents as d1WorkEvents,

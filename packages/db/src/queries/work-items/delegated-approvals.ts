@@ -23,7 +23,7 @@ import {
 	workInteractions as d1WorkInteractions,
 	workInteractionResponses as d1WorkInteractionResponses,
 	type WorkInteraction,
-} from "../../schema/work-factory";
+} from "../../schema/work-interactions";
 import {
 	interactionAuditTime,
 	interactionColumns,

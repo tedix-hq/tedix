@@ -9,7 +9,7 @@ import { createD1Facade } from "../../test/d1-facade";
 import { createPGliteFacade } from "../../test/pglite-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { workAttempts, workEvents, workItems } from "../../schema/work-items";
-import { workInteractions } from "../../schema/work-factory";
+import { workInteractions } from "../../schema/work-interactions";
 import { externalAgentPrincipals } from "../../schema/external-agent-identity";
 import { laneRetryBackoff, workAttemptLimitAvailable } from "./attempt-limit";
 import {

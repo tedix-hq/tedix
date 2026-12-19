@@ -4,7 +4,7 @@ import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
 import { coreTable } from "../../core-store/client";
 import { coreStore, jsonRead as coreJsonRead } from "../../core-store/dialect";
 import { userConfigs } from "../../schema/user-configs";
-import { workInteractionResponses } from "../../schema/work-factory";
+import { workInteractionResponses } from "../../schema/work-interactions";
 
 export const ENROLLMENT_NAMESPACE = "personal-agent-inbound.v1";
 export function outboundAlias<T extends Parameters<typeof sqliteAlias>[0]>(

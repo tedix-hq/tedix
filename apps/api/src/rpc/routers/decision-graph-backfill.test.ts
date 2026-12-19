@@ -3,7 +3,7 @@ import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { organizations } from "@tedix/db/schema/organizations";
-import { workInteractions } from "@tedix/db/schema/work-factory";
+import { workInteractions } from "@tedix/db/schema/work-interactions";
 import { describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { decisionGraphContractRouter } from "./decision-graph";

@@ -24,7 +24,7 @@ import { learningInteractionEvents } from "../schema/learning-feedback";
 import {
 	workInteractions,
 	workInteractionCardRevisions,
-} from "../schema/work-factory";
+} from "../schema/work-interactions";
 
 /** Documents read back as JSON text on both stores; Postgres holds them as jsonb. */
 function sources(db: DbQueryClient) {

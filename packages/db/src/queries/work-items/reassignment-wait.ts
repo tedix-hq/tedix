@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { booleanValue, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workInteractions } from "../../schema/work-factory";
+import { workInteractions } from "../../schema/work-interactions";
 import { workItems } from "../../schema/work-items";
 import { isReviewWork } from "./human-wait";
 import { isProposalDigest } from "./proposal-digests";

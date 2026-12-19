@@ -1,7 +1,7 @@
 import { and, eq, inArray, notExists, sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import { workCaseItems } from "../../schema/work-factory";
+import { workCaseItems } from "../../schema/work-cases";
 import { workItems } from "../../schema/work-items";
 
 /** Scope by explicit Work group membership, independent of the item's project. */

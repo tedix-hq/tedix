@@ -15,7 +15,7 @@ import {
 import {
 	workApprovalProposals as d1WorkApprovalProposals,
 	workApprovalDecisions as d1WorkApprovalDecisions,
-} from "../../schema/work-factory";
+} from "../../schema/work-approvals";
 
 type ApprovalWork = Pick<
 	WorkItem,

@@ -25,8 +25,8 @@ import {
 	workCaseItems as d1WorkCaseItems,
 	workCases as d1WorkCases,
 	type WorkCase,
-	type WorkCaseStage,
-} from "../../schema/work-factory";
+} from "../../schema/work-cases";
+import { type WorkCaseStage } from "../../schema/work-case-status";
 import {
 	WorkControlError,
 	requireActivePrincipal,

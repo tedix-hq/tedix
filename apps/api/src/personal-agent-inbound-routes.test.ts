@@ -1,4 +1,4 @@
-import { workInteractions } from "@tedix/db/schema/work-factory";
+import { workInteractions } from "@tedix/db/schema/work-interactions";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { createRouterClient } from "@orpc/server";
 import { PersonalAgentReceiptSchema } from "@tedix/api-contract/schemas/personal-agent-inbound";

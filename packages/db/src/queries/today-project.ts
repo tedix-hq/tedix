@@ -13,10 +13,8 @@ import { coreTable } from "../core-store/client";
 import { coreStore } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import { osWorkspaceProjects, osWorkspaces } from "../schema/os-workspaces";
-import {
-	workApprovalProposals,
-	workInteractions,
-} from "../schema/work-factory";
+import { workApprovalProposals } from "../schema/work-approvals";
+import { workInteractions } from "../schema/work-interactions";
 import { workspaceOutputIndex } from "../schema/workspace-feed";
 import { workItems } from "../schema/work-items";
 

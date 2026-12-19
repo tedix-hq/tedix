@@ -5,7 +5,7 @@ import { organizationMembers } from "../../schema/organization-members";
 import {
 	workInteractions as d1WorkInteractions,
 	workInteractionStoredColumns,
-} from "../../schema/work-factory";
+} from "../../schema/work-interactions";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { selectedStoredColumns } from "./factory-state";
 import { requireWorkItem, WorkControlError } from "./factory-validation";

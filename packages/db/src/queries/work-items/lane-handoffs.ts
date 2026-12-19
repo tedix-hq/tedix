@@ -2,7 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import { coreStore, jsonParameter, jsonRead } from "../../core-store/dialect";
-import { workInteractions as d1WorkInteractions } from "../../schema/work-factory";
+import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
 import { interactionJsonType } from "./interaction-store";
 /** Once a reminder's original ask leaves open, the reminder is cancelled; metadata stays fenced. */
 export async function withdrawStaleLaneNudges(db: DbQueryClient, now: string) {

@@ -9,7 +9,7 @@ import {
 import {
 	workInteractionAttention as d1WorkInteractionAttention,
 	workInteractions as d1WorkInteractions,
-} from "../../schema/work-factory";
+} from "../../schema/work-interactions";
 import { workItems as d1WorkItems } from "../../schema/work-items";
 import { type ContinuityScope, stallAlias } from "./stall-recovery";
 

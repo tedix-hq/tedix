@@ -44,7 +44,8 @@ import {
 } from "../schema/billing-usage";
 import { tediApprovalRequests } from "../schema/approvals";
 import { workAttempts, workEvents, workItems } from "../schema/work-items";
-import { workAdmissions, workInteractions } from "../schema/work-factory";
+import { workAdmissions } from "../schema/work-factory";
+import { workInteractions } from "../schema/work-interactions";
 import type { DbClient } from "../client";
 import { createMigratedStore } from "./migrated-stores";
 import { organizationMembers } from "../schema/organization-members";

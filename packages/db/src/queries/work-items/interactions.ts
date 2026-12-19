@@ -21,7 +21,7 @@ import {
 	type WorkInteraction,
 	type WorkInteractionKind,
 	type WorkInteractionTargetType,
-} from "../../schema/work-factory";
+} from "../../schema/work-interactions";
 import {
 	WorkControlError,
 	requireActivePrincipal,

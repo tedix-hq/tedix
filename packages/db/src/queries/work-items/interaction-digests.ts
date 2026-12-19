@@ -12,7 +12,7 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	workInteractions as d1WorkInteractions,
 	type WorkInteraction,
-} from "../../schema/work-factory";
+} from "../../schema/work-interactions";
 import { WorkControlError } from "./factory-validation";
 import { workItems as d1WorkItems } from "../../schema/work-items";
 import { nudgeLaneHandoffs } from "./lane-handoffs";

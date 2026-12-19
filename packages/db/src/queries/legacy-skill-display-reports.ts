@@ -28,7 +28,7 @@ import { tediCronExecutions as schemaTediCronExecutions } from "../schema/cron-e
 import { platformCronCheckpoints as schemaPlatformCronCheckpoints } from "../schema/platform-cron-executions";
 import { runtimeSubmissions as schemaRuntimeSubmissions } from "../schema/runtime-submissions";
 import { tediCallCosts as schemaTediCallCosts } from "../schema/tedis";
-import { workInteractions as schemaWorkInteractions } from "../schema/work-factory";
+import { workInteractions as schemaWorkInteractions } from "../schema/work-interactions";
 import { workAttempts as schemaWorkAttempts } from "../schema/work-items";
 import type {
 	LegacyDisplayStateRow,

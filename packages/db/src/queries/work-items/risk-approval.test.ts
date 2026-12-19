@@ -3,7 +3,7 @@ import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { workItems } from "../../schema/work-items";
-import { workApprovalProposals } from "../../schema/work-factory";
+import { workApprovalProposals } from "../../schema/work-approvals";
 import { organizationMembers } from "../../schema/organization-members";
 import { tedis } from "../../schema/tedis";
 import { policyPacks } from "../../schema/control-plane";

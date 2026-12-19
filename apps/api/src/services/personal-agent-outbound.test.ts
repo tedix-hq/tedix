@@ -11,7 +11,7 @@ import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
-import { workInteractionResponses } from "@tedix/db/schema/work-factory";
+import { workInteractionResponses } from "@tedix/db/schema/work-interactions";
 import { tediEmailAddresses } from "@tedix/db/schema/tedi-email";
 import {
 	listPersonalAgentOutcomes,

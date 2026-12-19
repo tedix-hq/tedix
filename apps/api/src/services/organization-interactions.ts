@@ -2,7 +2,7 @@ import {
 	isCoordinationPilotRequest,
 	type OrganizationInteractionRuntime,
 } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
-import type { WorkInteraction } from "@tedix/db/schema/work-factory";
+import type { WorkInteraction } from "@tedix/db/schema/work-interactions";
 import type { OrganizationApprovalRuntime } from "@tedix/db/queries/durable-sqlite/organization-approval-rpc";
 import type { OrganizationWorkStateRuntime } from "@tedix/db/queries/durable-sqlite/organization-work-state-rpc";
 import type {

@@ -3,15 +3,14 @@ import { and, asc, desc, eq, gt, gte, inArray, sql } from "drizzle-orm";
 import { coreTable } from "../core-store/client";
 import { coreStore, jsonRead } from "../core-store/dialect";
 import { decisionExposures } from "../schema/learning-feedback";
+import { workInteractionResponses } from "../schema/work-interactions";
 import {
-	workInteractionResponses,
 	workApprovalProposals,
 	workApprovalDecisions,
-} from "../schema/work-factory";
+} from "../schema/work-approvals";
 import { tediApprovalRequests } from "../schema/approvals";
 import type { DbQueryClient } from "../query-client";
 import { platformCronCheckpoints } from "../schema/platform-cron-executions";
-
 
 const LABEL_SCAN_CHECKPOINT = "decision-outcome-labeller:";
 export type DecisionLabelScanSource = "responses" | "approvals";

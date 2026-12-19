@@ -1,7 +1,7 @@
 import type {
 	WorkInteraction,
 	WorkInteractionResponse,
-} from "../../schema/work-factory";
+} from "../../schema/work-interactions";
 import type { WorkInteractionDeliveryRow } from "../work-items/interaction-deliveries";
 
 export type InteractionSnapshot = {

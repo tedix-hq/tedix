@@ -11,12 +11,14 @@ import {
 import { ACTIVE_ATTEMPT_STATES } from "./factory-state";
 import {
 	CREDIT_BUDGET_CURRENCY,
-	workBudgetEnvelopes as d1WorkBudgetEnvelopes,
-	workCaseItems as d1WorkCaseItems,
-	type WorkBudgetEnvelope,
 	type WorkBudgetMode,
 	type WorkBudgetScope,
+} from "../../schema/work-budget";
+import {
+	workBudgetEnvelopes as d1WorkBudgetEnvelopes,
+	type WorkBudgetEnvelope,
 } from "../../schema/work-factory";
+import { workCaseItems as d1WorkCaseItems } from "../../schema/work-cases";
 import {
 	WorkControlError,
 	requireProject,

@@ -11,7 +11,7 @@ import { and, asc, eq, gt, sql, type SQL } from "drizzle-orm";
 import { isFactsChangedReview } from "@tedix/api-contract/utils/deck-action-boundary";
 import type { DbQueryClient } from "../../query-client";
 
-import { workInteractions as d1WorkInteractions } from "../../schema/work-factory";
+import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
 
 /** Also follows the original card's Work link for project-filed legacy reviews. */
 export async function retireDecisionReviews(

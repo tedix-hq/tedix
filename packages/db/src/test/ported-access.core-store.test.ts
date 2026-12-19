@@ -51,7 +51,7 @@ import {
 	embeddedContactUsers,
 	providerInstallations,
 } from "../schema/provider-installations";
-import { workInteractionResponses } from "../schema/work-factory";
+import { workInteractionResponses } from "../schema/work-interactions";
 import type { DbClient } from "../client";
 import { createMigratedStore } from "./migrated-stores";
 

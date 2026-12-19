@@ -15,7 +15,7 @@ import {
 	osWorkspaces as d1OsWorkspaces,
 } from "../schema/os-workspaces";
 import { tediObjectives as d1TediObjectives } from "../schema/tedi-objectives";
-import { workInteractions as d1WorkInteractions } from "../schema/work-factory";
+import { workInteractions as d1WorkInteractions } from "../schema/work-interactions";
 
 export async function attentionProjectBriefs(db: DbQueryClient, orgId: string) {
 	const projects = coreTable(db, d1Projects);

@@ -16,7 +16,7 @@ import {
 	workInteractionStoredColumns,
 	workInteractionResponses,
 	type WorkInteraction,
-} from "../schema/work-factory";
+} from "../schema/work-interactions";
 import {
 	workItemComments,
 	workItems,

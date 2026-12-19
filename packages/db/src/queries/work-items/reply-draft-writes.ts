@@ -13,7 +13,7 @@ import {
 	workInteractionResponses as responsesTable,
 	workInteractions as interactionsTable,
 	workInteractionStoredColumns,
-} from "../../schema/work-factory";
+} from "../../schema/work-interactions";
 import { recordPersistedCardResolutionEdges } from "../decision-graph-writers";
 import {
 	decisionSourcesCurrent,

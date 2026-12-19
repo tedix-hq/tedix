@@ -2,7 +2,7 @@ import { and, eq, exists, isNull, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import { workInteractions } from "../../schema/work-factory";
+import { workInteractions } from "../../schema/work-interactions";
 import { workItems } from "../../schema/work-items";
 
 /** Person-owned work belongs to its owner or a requested recipient; team work is shared. */

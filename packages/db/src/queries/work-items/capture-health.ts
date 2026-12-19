@@ -33,7 +33,7 @@ import { learningInteractionEvents } from "../../schema/learning-feedback";
 import {
 	workInteractionReplyDrafts,
 	workInteractions as d1WorkInteractions,
-} from "../../schema/work-factory";
+} from "../../schema/work-interactions";
 
 const DECISION_CAPTURE_SCHEMA = "tedix.decision-capture.v1";
 /** `metadata.schema` of the "capture may be broken" item. */

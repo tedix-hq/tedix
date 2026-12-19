@@ -44,7 +44,7 @@ import {
 	type WorkInteractionResponse,
 	type WorkInteractionResponseKind,
 	type WorkInteractionTargetType,
-} from "../../schema/work-factory";
+} from "../../schema/work-interactions";
 import { WorkControlError } from "./factory-validation";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import {

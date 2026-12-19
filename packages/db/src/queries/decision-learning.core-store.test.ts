@@ -21,7 +21,7 @@ import { tediApprovalRequests } from "../schema/approvals";
 import {
 	workInteractions,
 	workInteractionResponses,
-} from "../schema/work-factory";
+} from "../schema/work-interactions";
 import {
 	listDeckSourceObjectivesAndWorkFacts,
 	recordDeckSweepReceipt,

@@ -20,7 +20,7 @@
 
 import type { LearningInteractionKind } from "@tedix/api-contract/schemas/learning-feedback";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
-import type { WorkInteractionReplyDraft } from "@tedix/db/schema/work-factory";
+import type { WorkInteractionReplyDraft } from "@tedix/db/schema/work-interactions";
 import {
 	AUTO_REPLY_FOLLOW_CLASSES,
 	AUTO_REPLY_NEUTRAL_CLASSES,

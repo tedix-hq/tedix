@@ -23,7 +23,7 @@ import {
 	workEvents as d1WorkEvents,
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
-import { workCaseItems } from "../../schema/work-factory";
+import { workCaseItems } from "../../schema/work-cases";
 import { noteWorkItemChange } from "../../core-store/work-change";
 import { excludeWorkItemProject } from "./project-access";
 

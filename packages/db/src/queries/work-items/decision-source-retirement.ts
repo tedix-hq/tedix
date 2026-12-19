@@ -2,7 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { jsonParameter } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workInteractions as d1WorkInteractions } from "../../schema/work-factory";
+import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
 import { auditWriteTable } from "../audit-delivery";
 import { interactionAuditTime } from "./interaction-store";
 

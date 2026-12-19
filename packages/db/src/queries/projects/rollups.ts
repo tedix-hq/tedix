@@ -12,7 +12,7 @@ import {
 	anyWorkAgentSessionReport,
 	workAgentSessions as schemaWorkAgentSessions,
 } from "../../schema/work-agent-sessions";
-import { workProjectHealthJudgments as schemaWorkProjectHealthJudgments } from "../../schema/work-factory";
+import { workProjectHealthJudgments as schemaWorkProjectHealthJudgments } from "../../schema/work-cases";
 import {
 	type WorkItemDisposition,
 	type WorkItemKind,

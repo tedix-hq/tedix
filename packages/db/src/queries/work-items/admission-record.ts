@@ -11,12 +11,14 @@ import { noteWorkItemChange } from "../../core-store/work-change";
 import { workEvents as d1WorkEvents } from "../../schema/work-items";
 import {
 	workAdmissions as d1WorkAdmissions,
-	workApprovalDecisions as d1WorkApprovalDecisions,
-	workApprovalProposals as d1WorkApprovalProposals,
 	workBudgetReservations as d1WorkBudgetReservations,
 	workResourceReservations as d1WorkResourceReservations,
 	type WorkAdmission,
 } from "../../schema/work-factory";
+import {
+	workApprovalDecisions as d1WorkApprovalDecisions,
+	workApprovalProposals as d1WorkApprovalProposals,
+} from "../../schema/work-approvals";
 import { approvalPolicyRevisionFence } from "../os-approval-rules";
 import { buildActivePrincipalStatement } from "./factory-validation";
 import { ownerWorkApprovalStatements } from "./planning-approval";

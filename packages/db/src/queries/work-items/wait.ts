@@ -10,7 +10,7 @@ import {
 import {
 	workInteractions as d1WorkInteractions,
 	workInteractionResponses as d1WorkInteractionResponses,
-} from "../../schema/work-factory";
+} from "../../schema/work-interactions";
 
 /** Read insertion positions so equal timestamps and concurrent writers do not lose replies. */
 export async function readWorkWaitPage(

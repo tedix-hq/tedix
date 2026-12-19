@@ -30,11 +30,8 @@ import {
 	unixTime,
 } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import {
-	workCaseItems,
-	workCases,
-	workInteractions,
-} from "../../schema/work-factory";
+import { workCaseItems, workCases } from "../../schema/work-cases";
+import { workInteractions } from "../../schema/work-interactions";
 import {
 	workEvents,
 	workItemRelations,

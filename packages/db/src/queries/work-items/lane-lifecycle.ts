@@ -22,7 +22,7 @@ import {
 	workEvents as d1WorkEvents,
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
-import { workInteractions as d1WorkInteractions } from "../../schema/work-factory";
+import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
 import { tedis as d1Tedis } from "../../schema/tedis";
 import { externalAgentPrincipals as d1ExternalAgentPrincipals } from "../../schema/external-agent-identity";
 import { platformCronCheckpoints as d1PlatformCronCheckpoints } from "../../schema/platform-cron-executions";

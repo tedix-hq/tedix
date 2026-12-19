@@ -19,7 +19,7 @@ import {
 	workInteractions as d1WorkInteractions,
 	type WorkInteraction,
 	type WorkInteractionTargetType,
-} from "../../schema/work-factory";
+} from "../../schema/work-interactions";
 import { platformCronCheckpoints as d1PlatformCronCheckpoints } from "../../schema/platform-cron-executions";
 import { organizations as d1Organizations } from "../../schema/organizations";
 

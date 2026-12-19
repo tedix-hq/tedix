@@ -27,9 +27,9 @@ import {
 } from "../../schema/work-items";
 import {
 	workAdmissions,
-	workCaseItems,
 	workResourceRequirements,
 } from "../../schema/work-factory";
+import { workCaseItems } from "../../schema/work-cases";
 import { organizations } from "../../schema/organizations";
 import { getWorkItemsByIds } from "@tedix/db/queries/work-items/work-item-reads";
 import { workAssignmentPayload } from "@tedix/db/queries/work-items/work-item-lifecycle-statements";

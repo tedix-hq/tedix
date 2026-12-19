@@ -19,7 +19,7 @@ import { booleanValue, coreStore, jsonRead } from "../../core-store/dialect";
 import { memoryFacts } from "../../schema/memory-facts";
 import { organizationMembers } from "../../schema/organization-members";
 import { tedis } from "../../schema/tedis";
-import { workInteractions } from "../../schema/work-factory";
+import { workInteractions } from "../../schema/work-interactions";
 import {
 	workAttempts,
 	workItems,

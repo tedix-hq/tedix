@@ -36,12 +36,14 @@ import {
 import {
 	workApprovalDecisions as d1WorkApprovalDecisions,
 	workApprovalProposals as d1WorkApprovalProposals,
+} from "../../schema/work-approvals";
+import {
 	workBudgetEnvelopes as d1WorkBudgetEnvelopes,
-	workCaseItems as d1WorkCaseItems,
 	workResourcePools as d1WorkResourcePools,
 	workResourceRequirements as d1WorkResourceRequirements,
-	CREDIT_BUDGET_CURRENCY,
 } from "../../schema/work-factory";
+import { workCaseItems as d1WorkCaseItems } from "../../schema/work-cases";
+import { CREDIT_BUDGET_CURRENCY } from "../../schema/work-budget";
 import { selectedStoredColumns } from "./factory-state";
 import {
 	WorkControlError,

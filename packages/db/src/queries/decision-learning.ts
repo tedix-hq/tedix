@@ -9,7 +9,7 @@ import {
 import {
 	workInteractions,
 	workInteractionResponses,
-} from "../schema/work-factory";
+} from "../schema/work-interactions";
 import { workItems } from "../schema/work-items";
 import { memoryFacts } from "../schema/memory-facts";
 import type { DbQueryClient } from "../query-client";

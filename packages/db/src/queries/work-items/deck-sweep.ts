@@ -23,7 +23,7 @@ import { projects as d1Projects } from "../../schema/projects";
 import { tediObjectives as d1TediObjectives } from "../../schema/tedi-objectives";
 import type { ServedObjective } from "@tedix/api-contract/schemas/organization-purpose";
 import type { DeckSourceWorkFacts } from "@tedix/api-contract/schemas/deck-priority";
-import { workInteractions as d1WorkInteractions } from "../../schema/work-factory";
+import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
 import {
 	workItems as d1WorkItems,
 	workAttempts as d1WorkAttempts,

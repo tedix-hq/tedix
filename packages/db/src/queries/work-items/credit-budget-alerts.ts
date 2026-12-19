@@ -15,10 +15,8 @@ import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import { projects as d1Projects } from "../../schema/projects";
 import { tediObjectives as d1TediObjectives } from "../../schema/tedi-objectives";
-import {
-	workCases as d1WorkCases,
-	type WorkBudgetEnvelope,
-} from "../../schema/work-factory";
+import { workCases as d1WorkCases } from "../../schema/work-cases";
+import { type WorkBudgetEnvelope } from "../../schema/work-factory";
 import { workItems as d1WorkItems } from "../../schema/work-items";
 import {
 	creditNoticeCardId,

@@ -24,10 +24,8 @@ import {
 	workItemRelations,
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
-import {
-	workAdmissions as d1WorkAdmissions,
-	workApprovalProposals,
-} from "../../schema/work-factory";
+import { workAdmissions as d1WorkAdmissions } from "../../schema/work-factory";
+import { workApprovalProposals } from "../../schema/work-approvals";
 import { tediApprovalRequests as d1TediApprovalRequests } from "../../schema/approvals";
 
 /** From this many failed Attempts in a row, the task waits before the next one. */

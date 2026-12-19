@@ -23,7 +23,7 @@ import { machineToolCalls as d1Machines } from "../../schema/machines";
 import { tedis as d1Tedis, tediCallCosts as d1Costs } from "../../schema/tedis";
 import { billingUsageCharges as d1Charges } from "../../schema/billing-usage";
 import { workAgentSessions as d1Sessions } from "../../schema/work-agent-sessions";
-import { workInteractions as d1Interactions } from "../../schema/work-factory";
+import { workInteractions as d1Interactions } from "../../schema/work-interactions";
 import {
 	workAttempts as d1Attempts,
 	workItems as d1Work,

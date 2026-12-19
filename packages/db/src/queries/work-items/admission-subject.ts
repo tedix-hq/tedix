@@ -35,10 +35,12 @@ import {
 import {
 	workApprovalDecisions as d1WorkApprovalDecisions,
 	workApprovalProposals as d1WorkApprovalProposals,
+} from "../../schema/work-approvals";
+import {
 	workBudgetEnvelopes as d1WorkBudgetEnvelopes,
 	workResourcePools as d1WorkResourcePools,
-	CREDIT_BUDGET_CURRENCY,
 } from "../../schema/work-factory";
+import { CREDIT_BUDGET_CURRENCY } from "../../schema/work-budget";
 import {
 	WorkControlError,
 	buildActivePrincipalStatement,

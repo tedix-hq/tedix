@@ -9,7 +9,7 @@ import {
 	workInteractions as schemaWorkInteractions,
 	workInteractionResponses as schemaWorkInteractionResponses,
 	workInteractionDeliveries as schemaWorkInteractionDeliveries,
-} from "../schema/work-factory";
+} from "../schema/work-interactions";
 import { workAgentSessions as schemaWorkAgentSessions } from "../schema/work-agent-sessions";
 import {
 	workEvents as schemaWorkEvents,

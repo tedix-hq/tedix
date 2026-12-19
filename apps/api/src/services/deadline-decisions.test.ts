@@ -2,7 +2,7 @@ import { createDbQueryClient } from "@tedix/db/query-client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { workItems } from "@tedix/db/schema/work-items";
-import { workInteractions } from "@tedix/db/schema/work-factory";
+import { workInteractions } from "@tedix/db/schema/work-interactions";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { describe, expect, it } from "vite-plus/test";
 import { materializeDeadlineDecisions } from "./deadline-decisions";

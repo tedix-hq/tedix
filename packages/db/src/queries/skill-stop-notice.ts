@@ -24,7 +24,7 @@ import {
 import { organizationMembers as d1OrganizationMembers } from "../schema/organization-members";
 import { projects as d1Projects } from "../schema/projects";
 import { tedis as d1Tedis } from "../schema/tedis";
-import { workInteractions as d1WorkInteractions } from "../schema/work-factory";
+import { workInteractions as d1WorkInteractions } from "../schema/work-interactions";
 import { workItems as d1WorkItems } from "../schema/work-items";
 import { createWorkInteraction } from "./work-items/interactions";
 

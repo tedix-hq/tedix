@@ -27,7 +27,7 @@ import {
 	workAttemptOutcomes as d1WorkAttemptOutcomes,
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
-import { workInteractions as d1WorkInteractions } from "../../schema/work-factory";
+import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
 import { outcomeFailureAttribution } from "./attempt-failure-attribution";
 import { personalWorkFeedPredicate } from "./personal-feed";
 

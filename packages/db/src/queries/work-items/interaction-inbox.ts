@@ -48,7 +48,7 @@ import {
 	workInteractions as d1WorkInteractions,
 	type WorkInteractionKind,
 	type WorkInteractionTargetType,
-} from "../../schema/work-factory";
+} from "../../schema/work-interactions";
 import { prefixedColumns } from "../../utils/select";
 import { type InteractionActor } from "@tedix/db/queries/work-items/interactions";
 import { type WorkInteractionAttentionRow } from "@tedix/db/queries/work-items/interaction-attention";

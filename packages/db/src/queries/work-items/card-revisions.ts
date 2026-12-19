@@ -15,7 +15,7 @@ import {
 	workInteractionStoredColumns,
 	workInteractionResponses as responsesTable,
 	workInteractionCardPresentations as presentationsTable,
-} from "../../schema/work-factory";
+} from "../../schema/work-interactions";
 import {
 	CARD_SECRET_MESSAGE,
 	containsCardSecret,

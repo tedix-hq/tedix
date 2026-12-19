@@ -30,9 +30,11 @@ import { tediRationaleRecords } from "../schema/rationale-records";
 import {
 	workApprovalDecisions,
 	workApprovalProposals,
+} from "../schema/work-approvals";
+import {
 	workInteractionResponses,
 	workInteractions,
-} from "../schema/work-factory";
+} from "../schema/work-interactions";
 import {
 	workEvidence,
 	workItemComments,

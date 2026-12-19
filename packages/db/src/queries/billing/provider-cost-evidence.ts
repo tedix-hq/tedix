@@ -27,6 +27,8 @@ import { tediCallCosts } from "../../schema/tedis";
 import {
 	workApprovalDecisions,
 	workApprovalProposals,
+} from "../../schema/work-approvals";
+import {
 	workAdmissions,
 	workResourceRequirements,
 	workResourceReservations,

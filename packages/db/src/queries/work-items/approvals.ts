@@ -27,7 +27,7 @@ import {
 	workApprovalProposals as d1WorkApprovalProposals,
 	type WorkApprovalDecision,
 	type WorkApprovalProposal,
-} from "../../schema/work-factory";
+} from "../../schema/work-approvals";
 import {
 	WorkControlError,
 	requireActivePrincipal,

@@ -43,7 +43,7 @@ import {
 	workInteractionResponses,
 	workInteractionDecisionHistory,
 	WORK_INTERACTION_DECISION_HISTORY_TRIGGERS,
-} from "../schema/work-factory";
+} from "../schema/work-interactions";
 
 let indexDialect: SQLiteDialect | undefined;
 

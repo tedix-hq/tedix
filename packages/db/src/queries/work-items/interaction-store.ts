@@ -2,7 +2,7 @@ import { getColumns, sql, type SQLWrapper } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import { coreStore, jsonRead, pgTextArray } from "../../core-store/dialect";
-import { workInteractions } from "../../schema/work-factory";
+import { workInteractions } from "../../schema/work-interactions";
 
 export function interactionColumns(db: DbQueryClient) {
 	const {

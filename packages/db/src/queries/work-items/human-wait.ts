@@ -20,7 +20,7 @@ import {
 } from "../../schema/work-items";
 import { dependencyBlocks } from "./dependency-readiness";
 import { LANE_FAILURE_DECISION_SOURCE } from "./lane-attempt-grants";
-import { workInteractions as d1WorkInteractions } from "../../schema/work-factory";
+import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
 
 export function isReviewWork(db: object) {
 	const workItems = coreTable(db, d1WorkItems);

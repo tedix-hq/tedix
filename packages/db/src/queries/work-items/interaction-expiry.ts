@@ -32,7 +32,7 @@ import {
 	workInteractionResponses as d1WorkInteractionResponses,
 	workInteractions as d1WorkInteractions,
 	type WorkInteraction,
-} from "../../schema/work-factory";
+} from "../../schema/work-interactions";
 import { policyPacks as d1PolicyPacks } from "../../schema/control-plane";
 import {
 	COORDINATION_TTL_DEFAULT_HOURS,

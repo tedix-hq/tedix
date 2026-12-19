@@ -32,7 +32,7 @@ import {
 	workInteractions as interactionsTable,
 	workInteractionResponses as responsesTable,
 	workInteractionCardRevisions,
-} from "../../schema/work-factory";
+} from "../../schema/work-interactions";
 import { containsCardSecret } from "@tedix/api-contract/utils/card-secrets";
 import {
 	buildCardRevisionLearningStatement,

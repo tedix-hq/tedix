@@ -11,11 +11,11 @@ import { anyIds } from "../../core-store/dialect";
 import { workItems as d1WorkItems } from "../../schema/work-items";
 import {
 	workBudgetEnvelopes as d1WorkBudgetEnvelopes,
-	workCaseItems as d1WorkCaseItems,
 	workResourcePools as d1WorkResourcePools,
 	workResourceRequirements as d1WorkResourceRequirements,
-	CREDIT_BUDGET_CURRENCY,
 } from "../../schema/work-factory";
+import { workCaseItems as d1WorkCaseItems } from "../../schema/work-cases";
+import { CREDIT_BUDGET_CURRENCY } from "../../schema/work-budget";
 import {
 	WORK_ADMISSION_BUDGET_ENVELOPE_CAP,
 	WORK_ADMISSION_RESOURCE_REQUIREMENT_CAP,

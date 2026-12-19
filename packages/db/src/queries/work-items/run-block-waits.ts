@@ -8,11 +8,11 @@ import {
 	workItems,
 	type WorkItem,
 } from "../../schema/work-items";
+import { workApprovalProposals } from "../../schema/work-approvals";
 import {
-	workApprovalProposals,
 	workInteractions,
 	workInteractionResponses,
-} from "../../schema/work-factory";
+} from "../../schema/work-interactions";
 import { tedis } from "../../schema/tedis";
 import { preferredVerificationDelegate } from "./delegated-approvals";
 import {

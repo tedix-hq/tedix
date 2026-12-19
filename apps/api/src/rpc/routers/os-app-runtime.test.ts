@@ -49,7 +49,7 @@ import {
 	workItemRelations,
 	workItems,
 } from "@tedix/db/schema/work-items";
-import { workCaseItems, workCases } from "@tedix/db/schema/work-factory";
+import { workCaseItems, workCases } from "@tedix/db/schema/work-cases";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import {
 	osWorkspaceAccessEdges,
@@ -837,15 +837,13 @@ describe("workspace app runtime API admission", () => {
 			.update(osGadgetRevisions)
 			.set({ revision: 4 })
 			.where(eq(osGadgetRevisions.id, revisionId));
-		await db
-			.insert(osGadgetExecutions)
-			.values(
-				[1, 3, 4].map((revision) => ({
-					...receipt!,
-					id: crypto.randomUUID(),
-					revision,
-				})),
-			);
+		await db.insert(osGadgetExecutions).values(
+			[1, 3, 4].map((revision) => ({
+				...receipt!,
+				id: crypto.randomUUID(),
+				revision,
+			})),
+		);
 		expect(await reader.clientErrorStatus(scope)).toMatchObject({
 			failingSinceRevision: 3,
 		});

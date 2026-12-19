@@ -20,9 +20,11 @@ import {
 	workAdmissions,
 	workBudgetReservations,
 	workResourceReservations,
+} from "../../schema/work-factory";
+import {
 	workInteractions,
 	workInteractionResponses,
-} from "../../schema/work-factory";
+} from "../../schema/work-interactions";
 import { addWorkItemComment } from "./comments";
 import {
 	hasWorkAttemptReadGrant,

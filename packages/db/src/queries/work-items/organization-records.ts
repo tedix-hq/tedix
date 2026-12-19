@@ -8,7 +8,8 @@ import {
 } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import { projects } from "../../schema/projects";
-import { workAdmissions, workInteractions } from "../../schema/work-factory";
+import { workAdmissions } from "../../schema/work-factory";
+import { workInteractions } from "../../schema/work-interactions";
 import { workItemSources } from "../../schema/work-item-sources";
 import {
 	commitmentWakeOutbox,

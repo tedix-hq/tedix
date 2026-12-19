@@ -9,10 +9,8 @@ import {
 	type WorkAttempt,
 	type WorkItem,
 } from "../../schema/work-items";
-import {
-	workApprovalProposals,
-	workInteractions,
-} from "../../schema/work-factory";
+import { workApprovalProposals } from "../../schema/work-approvals";
+import { workInteractions } from "../../schema/work-interactions";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { OwnerOnlyAskClass } from "@tedix/api-contract/utils/human-only-ask";
 import { WorkFactoryError } from "./factory-state";

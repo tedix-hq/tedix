@@ -18,7 +18,7 @@ import {
 	workInteractions as d1WorkInteractions,
 	type WorkInteractionDeliveryVia,
 	type WorkInteractionTargetType,
-} from "../../schema/work-factory";
+} from "../../schema/work-interactions";
 
 export type WorkInteractionDeliveryRow =
 	typeof d1WorkInteractionDeliveries.$inferSelect;

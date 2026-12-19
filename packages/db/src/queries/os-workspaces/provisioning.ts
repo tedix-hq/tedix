@@ -5,7 +5,7 @@ import { coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import { projects } from "../../schema/projects";
 import { workItems, workItemRelations } from "../../schema/work-items";
-import { workCaseItems, workCases } from "../../schema/work-factory";
+import { workCaseItems, workCases } from "../../schema/work-cases";
 import { skillSchedules } from "../../schema/cognitive";
 import {
 	osWorkspaceProjects,

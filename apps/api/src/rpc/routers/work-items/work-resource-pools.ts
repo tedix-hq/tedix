@@ -1,4 +1,4 @@
-import { CREDIT_BUDGET_CURRENCY } from "@tedix/db/schema/work-factory";
+import { CREDIT_BUDGET_CURRENCY } from "@tedix/db/schema/work-budget";
 import { walletRpc } from "../../../lib/wallet-rpc";
 import {
 	createWorkResourcePool,

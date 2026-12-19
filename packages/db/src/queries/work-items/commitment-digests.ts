@@ -19,7 +19,7 @@ import { jsonRead, jsonWrite } from "../../core-store/dialect";
 import { chunkForBoundParams } from "../../utils/batch";
 import { organizationMembers } from "../../schema/organization-members";
 import { tedis } from "../../schema/tedis";
-import { workInteractions } from "../../schema/work-factory";
+import { workInteractions } from "../../schema/work-interactions";
 import { workAttempts, workItems } from "../../schema/work-items";
 import { type CommitmentChange } from "./commitment-changes";
 

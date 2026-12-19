@@ -7,7 +7,7 @@ import {
 	COMMITMENT_REMINDER_SOURCE,
 } from "@tedix/api-contract/utils/commitment-reminder";
 import type { DbQueryClient } from "../../query-client";
-import { workInteractions } from "../../schema/work-factory";
+import { workInteractions } from "../../schema/work-interactions";
 import { workEvents, workItems } from "../../schema/work-items";
 import { tedis } from "../../schema/tedis";
 import { chunkForBoundParams } from "../../utils/batch";

@@ -4,9 +4,9 @@ import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import {
 	workProjectHealthJudgments as d1WorkProjectHealthJudgments,
-	type WorkHealthStatus,
 	type WorkProjectHealthJudgment,
-} from "../../schema/work-factory";
+} from "../../schema/work-cases";
+import { type WorkHealthStatus } from "../../schema/work-case-status";
 import {
 	requireActivePrincipal,
 	requireExternalSession,

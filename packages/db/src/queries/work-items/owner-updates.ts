@@ -12,7 +12,7 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	workInteractions as d1Interactions,
 	workInteractionResponses as d1Responses,
-} from "../../schema/work-factory";
+} from "../../schema/work-interactions";
 import {
 	workAttempts as d1Attempts,
 	workItems as d1Items,

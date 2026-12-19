@@ -2,7 +2,8 @@ import { readMigrationFiles } from "drizzle-orm/migrator";
 import { fileURLToPath } from "node:url";
 import { coreTable } from "../core-store/client";
 import { createPGliteFacade } from "../test/pglite-facade";
-import { workAdmissions, workInteractions } from "../schema/work-factory";
+import { workAdmissions } from "../schema/work-factory";
+import { workInteractions } from "../schema/work-interactions";
 import {
 	externalAgentPrincipals,
 	externalAgentSessions,

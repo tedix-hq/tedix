@@ -18,11 +18,13 @@ import { createPGliteFacade } from "../../test/pglite-facade";
 import { workItems, workAttempts } from "../../schema/work-items";
 import {
 	workAdmissions,
-	workApprovalProposals,
-	workApprovalDecisions,
 	workResourceRequirements,
 	workResourceReservations,
 } from "../../schema/work-factory";
+import {
+	workApprovalProposals,
+	workApprovalDecisions,
+} from "../../schema/work-approvals";
 import {
 	externalAgentPrincipals,
 	externalAgentSessions,

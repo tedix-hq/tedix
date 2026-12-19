@@ -55,9 +55,8 @@ import {
 	workAdmissions,
 	workResourcePools,
 	workResourceRequirements,
-	workCases,
-	workCaseItems,
 } from "../../schema/work-factory";
+import { workCases, workCaseItems } from "../../schema/work-cases";
 import { createWorkItem } from "./work-item-create";
 import { acceptWorkItem } from "./work-item-accept";
 import { completeWorkItem } from "./work-item-complete";

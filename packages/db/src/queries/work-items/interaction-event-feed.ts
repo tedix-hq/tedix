@@ -9,7 +9,7 @@ import {
 	type WorkInteraction,
 	type WorkInteractionKind,
 	type WorkInteractionTargetType,
-} from "../../schema/work-factory";
+} from "../../schema/work-interactions";
 import { excludeWorkItemProject } from "./project-access";
 
 function excludeInteractionProject(

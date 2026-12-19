@@ -3,7 +3,7 @@ import { coreTable } from "../../core-store/client";
 import { coreStore, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import { organizations } from "../../schema/organizations";
-import { workInteractions } from "../../schema/work-factory";
+import { workInteractions } from "../../schema/work-interactions";
 import { workItems } from "../../schema/work-items";
 
 export const PROPOSAL_DIGEST_SCHEMA = "tedix.work-proposal-digest.v1";

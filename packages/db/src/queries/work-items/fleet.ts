@@ -8,12 +8,12 @@ import {
 } from "../../schema/work-items";
 import {
 	workAdmissions as d1WorkAdmissions,
-	workApprovalProposals as d1WorkApprovalProposals,
 	workBudgetEnvelopes as d1WorkBudgetEnvelopes,
-	workInteractions as d1WorkInteractions,
 	workResourcePools as d1WorkResourcePools,
-	CREDIT_BUDGET_CURRENCY,
 } from "../../schema/work-factory";
+import { workApprovalProposals as d1WorkApprovalProposals } from "../../schema/work-approvals";
+import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
+import { CREDIT_BUDGET_CURRENCY } from "../../schema/work-budget";
 
 // Postgres returns COUNT/SUM as bigint/numeric text; mapWith(Number) keeps numbers.
 type CountRow = { key: string; count: number };

@@ -3,9 +3,9 @@ import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import type { DbClient } from "../../client";
 import { createPGliteFacade } from "../../test/pglite-facade";
-import { workInteractionStoredColumns } from "../../schema/work-factory";
+import { workInteractionStoredColumns } from "../../schema/work-interactions";
 import { workItems, workItemStoredColumns } from "../../schema/work-items";
-import { workInteractions } from "../../schema/work-factory";
+import { workInteractions } from "../../schema/work-interactions";
 import { getScopedWorkItem, selectedStoredColumns } from "./factory-state";
 import { requireActivePrincipal } from "./factory-validation";
 import {

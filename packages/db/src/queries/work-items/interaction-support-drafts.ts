@@ -5,7 +5,7 @@ import { and, asc, desc, eq, exists, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { DbQueryClient } from "../../query-client";
 import { workItems as d1WorkItems } from "../../schema/work-items";
-import { workInteractions as d1WorkInteractions } from "../../schema/work-factory";
+import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
 
 function supportDraftCandidateSource(db: DbQueryClient) {
 	const workInteractions = coreTable(db, d1WorkInteractions);

@@ -1,6 +1,6 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import type { DurableObject } from "cloudflare:workers";
-import type { WorkInteraction } from "@tedix/db/schema/work-factory";
+import type { WorkInteraction } from "@tedix/db/schema/work-interactions";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { beforeEach, expect, test } from "vite-plus/test";
 import type { OrganizationInteractionStore } from "../src/organization-interaction-store";
@@ -37,13 +37,17 @@ import {
 	workBudgetReservations,
 	workResourceReservations,
 	workResourcePools,
+} from "@tedix/db/schema/work-factory";
+import {
 	workApprovalDecisions,
 	workApprovalProposals,
+} from "@tedix/db/schema/work-approvals";
+import {
 	workInteractions,
 	workInteractionResponses,
 	workInteractionDeliveries,
 	workInteractionReplyDrafts,
-} from "@tedix/db/schema/work-factory";
+} from "@tedix/db/schema/work-interactions";
 import { cancelWorkInteraction } from "@tedix/db/queries/work-items/interaction-transitions";
 import {
 	listWorkInteractionResponses,

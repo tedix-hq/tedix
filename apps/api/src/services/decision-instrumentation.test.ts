@@ -6,7 +6,7 @@ import { organizations } from "@tedix/db/schema/organizations";
 import {
 	workInteractions,
 	workInteractionResponses,
-} from "@tedix/db/schema/work-factory";
+} from "@tedix/db/schema/work-interactions";
 import { DecisionExposureInputSchema } from "@tedix/api-contract/schemas/decision-learning";
 import {
 	recordDecisionExposure,

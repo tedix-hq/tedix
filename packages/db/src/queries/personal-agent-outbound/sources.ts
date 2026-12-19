@@ -5,7 +5,7 @@ import { userConfigs } from "../../schema/user-configs";
 import {
 	workInteractionResponses,
 	workInteractions,
-} from "../../schema/work-factory";
+} from "../../schema/work-interactions";
 import { workEvents, workEvidence, workItems } from "../../schema/work-items";
 import {
 	currentConfirmationEvent,

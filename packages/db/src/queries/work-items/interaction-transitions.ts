@@ -7,7 +7,7 @@ import { and, eq, exists, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { DbQueryClient } from "../../query-client";
 import { workItems as d1WorkItems } from "../../schema/work-items";
-import { workInteractions as d1WorkInteractions } from "../../schema/work-factory";
+import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
 import { tedis as d1Tedis } from "../../schema/tedis";
 import { WorkControlError, requireActivePrincipal } from "./factory-validation";
 import { noteWorkItemChange } from "../../core-store/work-change";

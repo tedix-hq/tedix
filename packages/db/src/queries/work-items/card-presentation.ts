@@ -13,7 +13,7 @@ import type { DecisionCardPresentation } from "@tedix/api-contract/schemas/decis
 import {
 	workInteractionCardPresentations as presentationsTable,
 	workInteractions as interactionsTable,
-} from "../../schema/work-factory";
+} from "../../schema/work-interactions";
 
 /** The new display copy with `copyHistory` set to `history` (a JSON array). */
 function withCopyHistory(

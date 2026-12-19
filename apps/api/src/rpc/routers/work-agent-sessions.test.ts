@@ -1,5 +1,5 @@
 import { agentSessionEventBodies } from "../../services/agent-session-event-bodies";
-import { workInteractionDeliveries } from "@tedix/db/schema/work-factory";
+import { workInteractionDeliveries } from "@tedix/db/schema/work-interactions";
 import { projects } from "@tedix/db/schema/projects";
 import { workItems } from "@tedix/db/schema/work-items";
 import { agentSessionEvents } from "@tedix/db/schema/agent-session-requests";

@@ -7,7 +7,7 @@ import {
 	workInteractionResponses as d1WorkInteractionResponses,
 	workInteractions as d1WorkInteractions,
 	type WorkInteractionResponse,
-} from "../../schema/work-factory";
+} from "../../schema/work-interactions";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import {
 	sameCoordinationResponse,

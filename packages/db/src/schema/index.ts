@@ -124,7 +124,12 @@ export * from "./work-agent-sessions";
 export * from "./agent-session-requests";
 export * from "./work-item-sources";
 export * from "./work-items";
+export * from "./work-approvals";
+export * from "./work-budget";
+export * from "./work-case-status";
+export * from "./work-cases";
 export * from "./work-factory";
+export * from "./work-interactions";
 export * from "./workstations";
 
 // App eligibility cache

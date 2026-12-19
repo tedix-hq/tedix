@@ -7,7 +7,7 @@ import {
 	workApprovalDecisions as d1WorkApprovalDecisions,
 	workApprovalProposals as d1WorkApprovalProposals,
 	type WorkApprovalProposal,
-} from "../../schema/work-factory";
+} from "../../schema/work-approvals";
 import { workItems as d1WorkItems } from "../../schema/work-items";
 import { chunkForBoundParams } from "../../utils/batch";
 import { prefixedColumns } from "../../utils/select";

@@ -19,7 +19,7 @@ import { coreStore, jsonRead } from "../../core-store/dialect";
 import {
 	workInteractionResponses,
 	workInteractions as interactionsTable,
-} from "../../schema/work-factory";
+} from "../../schema/work-interactions";
 
 const DECISION_CAPTURE_SCHEMA = "tedix.decision-capture.v1";
 /** Answer sources whose body the target user wrote or chose. */

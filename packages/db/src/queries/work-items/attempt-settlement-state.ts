@@ -5,7 +5,7 @@ import { validateTaskReturnedValue } from "@tedix/api-contract/utils/task-contra
 import { and, eq } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
-import { workInteractions as d1WorkInteractions } from "../../schema/work-factory";
+import { workInteractions as d1WorkInteractions } from "../../schema/work-interactions";
 import type {
 	WorkAttempt,
 	WorkAttemptOutcome,

@@ -5,7 +5,7 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	workInteractions as d1WorkInteractions,
 	workInteractionStoredColumns,
-} from "../../schema/work-factory";
+} from "../../schema/work-interactions";
 import {
 	workItemComments as d1WorkItemComments,
 	workItems as d1WorkItems,

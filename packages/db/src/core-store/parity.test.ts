@@ -19,7 +19,7 @@ import {
 	coreStore,
 } from "./dialect";
 import { workItems, workItemComments } from "../schema/work-items";
-import { workCases, workCaseItems } from "../schema/work-factory";
+import { workCases, workCaseItems } from "../schema/work-cases";
 import { workDue } from "../schema/work-due";
 import { claimWorkDue, WORK_DUE_CLAIM_LIMIT } from "../queries/work-due";
 import {

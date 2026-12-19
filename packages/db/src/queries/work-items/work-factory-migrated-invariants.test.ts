@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
-import type { WorkBudgetScope } from "../../schema/work-factory";
+import type { WorkBudgetScope } from "../../schema/work-budget";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite as migrated } from "../../test/migrated-sqlite";

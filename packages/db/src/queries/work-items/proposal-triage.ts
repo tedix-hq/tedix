@@ -21,7 +21,7 @@ import { coreStore, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import { organizations as d1Organizations } from "../../schema/organizations";
 import { projects as d1Projects } from "../../schema/projects";
-import { workInteractions as d1Interactions } from "../../schema/work-factory";
+import { workInteractions as d1Interactions } from "../../schema/work-interactions";
 import {
 	type WorkItem,
 	workAttempts,

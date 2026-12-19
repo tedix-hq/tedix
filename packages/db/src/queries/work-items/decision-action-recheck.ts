@@ -11,7 +11,7 @@ import {
 import {
 	workInteractionResponses as d1WorkInteractionResponses,
 	workInteractions as d1WorkInteractions,
-} from "../../schema/work-factory";
+} from "../../schema/work-interactions";
 import { creditBudgetCardCurrent } from "./budgets";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { decisionRelevantWorkComment } from "./comments";

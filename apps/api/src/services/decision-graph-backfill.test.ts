@@ -13,9 +13,11 @@ import {
 import {
 	workInteractions,
 	workInteractionResponses,
+} from "@tedix/db/schema/work-interactions";
+import {
 	workApprovalProposals,
 	workApprovalDecisions,
-} from "@tedix/db/schema/work-factory";
+} from "@tedix/db/schema/work-approvals";
 import { memoryFacts } from "@tedix/db/schema/memory-facts";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import { tediRationaleRecords } from "@tedix/db/schema/rationale-records";

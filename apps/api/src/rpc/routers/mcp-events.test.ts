@@ -5,7 +5,7 @@ import { setConnectionConsumerGrants } from "@tedix/db/queries/organizations";
 import { mcpEventSubscriptions } from "@tedix/db/schema/mcp-event-subscriptions";
 import { upsertMcpEventSubscription } from "@tedix/db/queries/mcp-event-subscriptions";
 import { RecordMcpEventWebhookDeliveryInputSchema } from "@tedix/api-contract/schemas/mcp-events";
-import { workInteractions } from "@tedix/db/schema/work-factory";
+import { workInteractions } from "@tedix/db/schema/work-interactions";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { projects } from "@tedix/db/schema/projects";
 import { workItemComments, workItems } from "@tedix/db/schema/work-items";

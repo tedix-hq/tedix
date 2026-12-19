@@ -9,7 +9,7 @@ import {
 	workInteractionReplyDrafts as draftsTable,
 	workInteractionResponses as responsesTable,
 	workInteractions as interactionsTable,
-} from "../../schema/work-factory";
+} from "../../schema/work-interactions";
 import { DECISION_CAPTURE_SCHEMA, USER_REPLY_SOURCE } from "./reply-drafts";
 
 export interface GetLatestReplyDraftParams {

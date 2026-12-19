@@ -5,7 +5,7 @@ import {
 	createCoreStore,
 	type CoreStoreEnv,
 } from "@tedix/db/core-store/client";
-import type { WorkInteraction } from "@tedix/db/schema/work-factory";
+import type { WorkInteraction } from "@tedix/db/schema/work-interactions";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import {
 	sameCoordinationResponse,

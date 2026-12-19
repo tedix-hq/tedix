@@ -22,7 +22,7 @@ import { skillEntries as d1SkillEntries } from "../schema/cognitive";
 import {
 	workInteractionResponses as d1WorkInteractionResponses,
 	type WorkInteraction,
-} from "../schema/work-factory";
+} from "../schema/work-interactions";
 import { createWorkItem } from "./work-items/work-item-create";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import {

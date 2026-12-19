@@ -18,7 +18,7 @@ import { coreTable } from "../../core-store/client";
 import { coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import { projects } from "../../schema/projects";
-import { workCaseItems, workCases } from "../../schema/work-factory";
+import { workCaseItems, workCases } from "../../schema/work-cases";
 import {
 	workAttempts,
 	workEvents,
