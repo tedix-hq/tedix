@@ -20,7 +20,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/kumo/select";
-import { WORK_EXECUTOR_LABELS } from "@/components/work-dispatch-app";
+import { WORK_EXECUTOR_LABELS } from "@/components/work-executor-labels";
 import {
 	PRIORITY_LABELS,
 	WAIT_LABELS,

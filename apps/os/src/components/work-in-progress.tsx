@@ -26,7 +26,7 @@ import {
 	TableRow,
 } from "@/components/kumo/table";
 import { Text } from "@/components/kumo/text";
-import { workExecutorLabel } from "@/components/work-dispatch-app";
+import { workExecutorLabel } from "@/components/work-executor-labels";
 import { useWorkPrincipalNames } from "@/components/work-operations-shared";
 import {
 	WorkEmpty,

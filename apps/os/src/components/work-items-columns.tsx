@@ -9,7 +9,7 @@ import { Badge } from "@/components/kumo/badge";
 import { type TableColumn } from "@/components/kumo/data-table";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
-import { workExecutorLabel } from "@/components/work-dispatch-app";
+import { workExecutorLabel } from "@/components/work-executor-labels";
 import {
 	dispositionVariant,
 	workOwnerName,

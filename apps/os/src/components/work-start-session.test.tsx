@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { osQuery } from "@/lib/os-query-options";
 import { userProfileQueryOptions } from "@/lib/query-options/admin";
 import { workItemReadinessQueryOptions } from "@/lib/query-options/work";
-import { WorkExecutorChoice } from "./work-dispatch-app";
+import { WorkExecutorChoice } from "./work-executor-choice";
 
 const mocks = vi.hoisted(() => ({
 	updateSpecification: vi.fn(),

@@ -13,7 +13,7 @@ import {
 import type { osApi } from "@/lib/api";
 import type { WorkChecklistUpdate } from "@/lib/work-detail";
 import { OS_COPY } from "@/shared/os-copy";
-import { WorkExecutorChoice } from "./work-dispatch-app";
+import { WorkExecutorChoice } from "./work-executor-choice";
 import { WorkRecordedOutcome } from "./work-item-attempts";
 import { WorkItemDescription } from "./work-item-description";
 import { WorkItemEscalatedReviewDecision } from "./work-item-escalated-review";
