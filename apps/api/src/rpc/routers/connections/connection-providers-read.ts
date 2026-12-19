@@ -221,20 +221,10 @@ export const auditProviderSettings = authedOs.auditProviderSettings
 			const { byDescopeAppId: providerMap } =
 				buildConnectionProviderMaps(providers);
 			if (!appsResponse.ok || !appsResponse.data) {
-				return {
-					checkedAt: new Date().toISOString(),
-					summary: {
-						total: 0,
-						oauth: 0,
-						apiKey: 0,
-						critical: 0,
-						warning: 0,
-						info: 0,
-						ok: 0,
-					},
-					issues: [],
-					apps: [],
-				};
+				throw createError(
+					ErrorCodes.SERVICE_UNAVAILABLE,
+					"Connection providers could not be verified",
+				);
 			}
 			const checkDiscovery = input?.checkDiscovery ?? true;
 			const includeUnreferenced = input?.includeUnreferenced ?? true;
