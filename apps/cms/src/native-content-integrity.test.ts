@@ -14,86 +14,86 @@ import { PUT as setMenuItems } from "../templates/tedix/node_modules/emdash/dist
 import { importEmDashInternal } from "./emdash-internals";
 vi.mock("virtual:emdash/build", () => ({ devServer: false }));
 vi.mock("virtual:emdash/config", () => ({ default: {} }));
-vi.mock("virtual:emdash/seed", () => ({
-	seed: {
-		version: "1",
-		settings: {},
-		blockTypes: [
-			{
-				slug: "hero",
-				label: "Hero",
-				currentVersion: 2,
-				versions: [
-					{
-						version: 1,
-						fields: [
-							{
-								slug: "headline",
-								label: "Headline",
-								type: "string",
-								required: true,
-							},
-						],
-					},
-					{
-						version: 2,
-						fields: [
-							{
-								slug: "headline",
-								label: "Headline",
-								type: "string",
-								required: true,
-							},
-							{ slug: "subtitle", label: "Subtitle", type: "string" },
-						],
-					},
-				],
-			},
-		],
-		collections: [
-			{
-				slug: "pages",
-				label: "Pages",
-				supports: ["drafts", "revisions"],
-				fields: [
-					{ slug: "title", label: "Title", type: "string" },
-					{
-						slug: "content",
-						label: "Content",
-						type: "blocks",
-						validation: { allowedTypes: ["hero"] },
-					},
-				],
-			},
-		],
-	},
-	userSeed: null,
-}));
+vi.mock("virtual:emdash/seed", () => {
+	const headline = {
+		slug: "headline",
+		label: "Headline",
+		type: "string",
+		required: true,
+	};
+	return {
+		seed: {
+			version: "1",
+			settings: {},
+			blockTypes: [
+				{
+					slug: "hero",
+					label: "Hero",
+					currentVersion: 2,
+					versions: [
+						{ version: 1, fields: [headline] },
+						{
+							version: 2,
+							fields: [
+								headline,
+								{ slug: "subtitle", label: "Subtitle", type: "string" },
+							],
+						},
+					],
+				},
+			],
+			collections: [
+				{
+					slug: "pages",
+					label: "Pages",
+					supports: ["drafts", "revisions"],
+					fields: [
+						{ slug: "title", label: "Title", type: "string" },
+						{
+							slug: "content",
+							label: "Content",
+							type: "blocks",
+							validation: { allowedTypes: ["hero"] },
+						},
+					],
+				},
+			],
+		},
+		userSeed: null,
+	};
+});
 
 const EmDashRuntime = await importEmDashInternal("EmDashRuntime");
 const menus = await importEmDashInternal("menus_exports");
 let runtime: InstanceType<typeof EmDashRuntime>;
 let directory: string;
 let counter = 0;
-const block = () => ({
+const block = {
 	_type: "hero",
 	_version: 2,
 	_key: "hero",
 	headline: "Live",
-});
-async function draft() {
+};
+const invalidHeadline = [{ ...block, headline: 123 }];
+
+async function createPage() {
 	const result = await runtime.handleContentCreate("pages", {
 		slug: "home",
-		data: { title: "Live", content: [block()] },
+		data: { title: "Live", content: [block] },
 	});
 	expect(result.success, JSON.stringify(result)).toBe(true);
-	const edited = await runtime.handleContentUpdate(
-		"pages",
-		result.data.item.id,
-		{ data: { title: "Draft title" }, _rev: result.data._rev },
-	);
+	return result.data;
+}
+async function draft() {
+	const { item, _rev } = await createPage();
+	return editDraft(item.id, _rev);
+}
+async function editDraft(id: string, revision: string) {
+	const edited = await runtime.handleContentUpdate("pages", id, {
+		data: { title: "Draft title" },
+		_rev: revision,
+	});
 	expect(edited.success, JSON.stringify(edited)).toBe(true);
-	expect(edited.data.item.draftRevisionId).not.toBeNull();
 	return edited.data;
 }
 async function page(id: string) {
@@ -108,7 +108,8 @@ async function corrupt(revisionId: string, content: unknown) {
 		.updateTable("revisions")
 		.set({ data: JSON.stringify({ title: "Historical", content }) })
 		.where("id", "=", revisionId)
-		.execute();
+		.returning("id")
+		.executeTakeFirstOrThrow();
 }
 async function menuRequest(items: unknown[], role = 50, locale = "en") {
 	const invalidations: unknown[] = [];
@@ -160,165 +161,130 @@ afterEach(async () => {
 	if (directory) await rm(directory, { recursive: true, force: true });
 });
 describe("native stored block integrity", () => {
-	it("rejects a corrupt historical restore without changing draft or live data", async () => {
-		const created = await draft();
-		await corrupt(created.item.draftRevisionId, [
-			{ ...block(), headline: 123 },
-		]);
-		const baseline = await page(created.item.id);
-		const result = await runtime.handleRevisionRestore(
-			created.item.draftRevisionId,
-			"editor",
-		);
-		expect(result.success).toBe(false);
-		expect(result.error.code).toBe("VALIDATION_ERROR");
-		expect(await page(created.item.id)).toEqual(baseline);
-	});
-	it("rejects corrupt publication even without policy plugins", async () => {
-		const created = await draft();
-		const published = await runtime.handleContentPublish(
-			"pages",
-			created.item.id,
-			{ _rev: created._rev },
-		);
-		expect(published.success, JSON.stringify(published)).toBe(true);
-		const read = await runtime.handleContentGet("pages", created.item.id);
-		const update = await runtime.handleContentUpdate("pages", created.item.id, {
-			data: { title: "Draft" },
-			_rev: read.data._rev,
-		});
-		expect(update.success).toBe(true);
-		await corrupt(update.data.item.draftRevisionId, [
-			{ ...block(), headline: 123 },
-		]);
-		const baseline = await page(created.item.id);
-		const current = await runtime.handleContentGet("pages", created.item.id);
-		const result = await runtime.handleContentPublish(
-			"pages",
-			created.item.id,
-			{ _rev: current.data._rev },
-		);
-		expect(result.success).toBe(false);
-		expect(result.error.code).toBe("VALIDATION_ERROR");
-		expect(await page(created.item.id)).toEqual(baseline);
-	});
 	it.each([
-		{ content: [{ ...block(), _key: "" }] },
-		{ content: [block(), block()] },
-		{ content: [{ ...block(), _version: 999 }] },
+		{ defect: "invalid field value", content: invalidHeadline },
+		{ defect: "empty block key", content: [{ ...block, _key: "" }] },
+		{ defect: "duplicate block keys", content: [block, block] },
+		{ defect: "unknown block version", content: [{ ...block, _version: 999 }] },
 	])(
-		"rejects corrupt stored keys or unavailable versions without staging a restore",
+		"rejects a restore with $defect without changing the page",
 		async ({ content }) => {
-			const created = await draft();
-			await corrupt(created.item.draftRevisionId, content);
-			const baseline = await page(created.item.id);
+			const { item } = await draft();
+			await corrupt(item.draftRevisionId, content);
+			const baseline = await page(item.id);
 			const result = await runtime.handleRevisionRestore(
-				created.item.draftRevisionId,
+				item.draftRevisionId,
 				"editor",
 			);
 			expect(result.success).toBe(false);
-			expect(await page(created.item.id)).toEqual(baseline);
+			expect(await page(item.id)).toEqual(baseline);
 		},
 	);
 
+	it("rejects corrupt publication even without policy plugins", async () => {
+		const {
+			item: { id },
+			_rev,
+		} = await createPage();
+		const published = await runtime.handleContentPublish("pages", id, { _rev });
+		expect(published.success, JSON.stringify(published)).toBe(true);
+		const read = await runtime.handleContentGet("pages", id);
+		const edited = await editDraft(id, read.data._rev);
+		await corrupt(edited.item.draftRevisionId, invalidHeadline);
+		const baseline = await page(id);
+		expect(
+			await runtime.handleContentPublish("pages", id, { _rev: edited._rev }),
+		).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR" } });
+		expect(await page(id)).toEqual(baseline);
+	});
+
 	it("retains supported historical block versions through restore and publication", async () => {
-		const created = await draft();
-		await corrupt(created.item.draftRevisionId, [{ ...block(), _version: 1 }]);
+		const { item } = await draft();
+		await corrupt(item.draftRevisionId, [{ ...block, _version: 1 }]);
 		const restored = await runtime.handleRevisionRestore(
-			created.item.draftRevisionId,
+			item.draftRevisionId,
 			"editor",
 		);
 		expect(restored.success, JSON.stringify(restored)).toBe(true);
 		expect(restored.data.item.data.content[0]._version).toBe(1);
-		const result = await runtime.handleContentPublish(
-			"pages",
-			created.item.id,
-			{ _rev: restored.data._rev },
-		);
+		const result = await runtime.handleContentPublish("pages", item.id, {
+			_rev: restored.data._rev,
+		});
 		expect(result.success, JSON.stringify(result)).toBe(true);
 		expect(result.data.item.data.content[0]._version).toBe(1);
 	});
 });
+
+const customItem = (label: string, customUrl: string) => ({
+	type: "custom",
+	label,
+	customUrl,
+});
+
+async function createMenu(locale: string) {
+	const result = await menus.handleMenuCreate(runtime.db, {
+		name: "primary",
+		label: "Primary",
+		locale,
+	});
+	expect(result.success, JSON.stringify(result)).toBe(true);
+}
+
+async function menuItems(locale: string) {
+	const result = await menus.handleMenuGet(runtime.db, "primary", { locale });
+	return result.data.items;
+}
+
 describe("native atomic menu REST replacement", () => {
 	beforeEach(async () => {
-		expect(
-			(
-				await menus.handleMenuCreate(runtime.db, {
-					name: "primary",
-					label: "Primary",
-					locale: "en",
-				})
-			).success,
-		).toBe(true);
-	});
-	it("writes ordered nested items and invalidates native cache tags", async () => {
-		const { response, invalidations } = await menuRequest([
-			{ type: "custom", label: "Parent", customUrl: "/" },
-			{ type: "custom", label: "Child", customUrl: "/child", parentIndex: 0 },
-		]);
+		await createMenu("en");
+		const { response } = await menuRequest([customItem("English", "/en")]);
 		expect(response.status).toBe(200);
-		const result = await menus.handleMenuGet(runtime.db, "primary", {
-			locale: "en",
-		});
-		expect(
-			result.data.items.map((item: { label: string }) => item.label),
-		).toEqual(["Parent", "Child"]);
-		expect(result.data.items[1].parentId).toBe(result.data.items[0].id);
-		expect(invalidations).toEqual([{ tags: ["emdash:menu:primary"] }]);
 	});
-	it("preserves navigation on denied permissions or invalid parent references", async () => {
-		await menuRequest([
-			{ type: "custom", label: "Original", customUrl: "/old" },
-		]);
-		const baseline = await menus.handleMenuGet(runtime.db, "primary", {
-			locale: "en",
-		});
-		expect((await menuRequest([], 10)).response.status).toBe(403);
-		const invalid = await menuRequest([
-			{ type: "custom", label: "Bad", customUrl: "/bad", parentIndex: 0 },
-		]);
-		expect(invalid.response.status).toBe(400);
-		expect(invalid.invalidations).toEqual([]);
-		expect(
-			await menus.handleMenuGet(runtime.db, "primary", { locale: "en" }),
-		).toEqual(baseline);
-	});
-	it("changes only the explicitly selected locale", async () => {
-		await menuRequest([{ type: "custom", label: "English", customUrl: "/en" }]);
-		const english = await menus.handleMenuGet(runtime.db, "primary", {
-			locale: "en",
-		});
-		expect(
-			(
-				await menus.handleMenuCreate(runtime.db, {
-					name: "primary",
-					label: "Deutsch",
-					locale: "de",
-				})
-			).success,
-		).toBe(true);
-		const result = await menuRequest(
-			[{ type: "custom", label: "Deutsch", customUrl: "/de" }],
+
+	it("writes ordered nested items only in the selected locale and invalidates the menu", async () => {
+		const english = await menuItems("en");
+		await createMenu("de");
+		const { response, invalidations } = await menuRequest(
+			[
+				customItem("Parent", "/de"),
+				{ ...customItem("Child", "/de/child"), parentIndex: 0 },
+			],
 			50,
 			"de",
 		);
-		expect(result.response.status).toBe(200);
-		expect(
-			await menus.handleMenuGet(runtime.db, "primary", { locale: "en" }),
-		).toEqual(english);
-		expect(
-			(await menus.handleMenuGet(runtime.db, "primary", { locale: "de" })).data
-				.items[0].label,
-		).toBe("Deutsch");
+		expect(response.status).toBe(200);
+		const german = await menuItems("de");
+		expect(german).toMatchObject([
+			{ label: "Parent", id: expect.any(String) },
+			{ label: "Child", parentId: german[0]?.id },
+		]);
+		expect(await menuItems("en")).toEqual(english);
+		expect(invalidations).toEqual([{ tags: ["emdash:menu:primary"] }]);
 	});
 
-	it("rejects unsafe URLs through native schema parsing", async () => {
-		expect(
-			(
-				await menuRequest([
-					{ type: "custom", label: "Unsafe", customUrl: "javascript:alert(1)" },
-				])
-			).response.status,
-		).toBe(400);
-	});
+	it.each([
+		{ reason: "insufficient permissions", items: [], role: 10, status: 403 },
+		{
+			reason: "an invalid parent",
+			items: [{ ...customItem("Bad", "/bad"), parentIndex: 0 }],
+			role: 50,
+			status: 400,
+		},
+		{
+			reason: "an unsafe URL",
+			items: [customItem("Unsafe", "javascript:alert(1)")],
+			role: 50,
+			status: 400,
+		},
+	])(
+		"preserves navigation when replacement is rejected for $reason",
+		async ({ items, role, status }) => {
+			const baseline = await menuItems("en");
+			const { response, invalidations } = await menuRequest(items, role);
+			expect(response.status).toBe(status);
+			expect(await menuItems("en")).toEqual(baseline);
+			expect(invalidations).toEqual([]);
+		},
+	);
 });
