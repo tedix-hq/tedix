@@ -1,0 +1,85 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, it, vi } from "vite-plus/test";
+import { AppStorePage } from "./app-store-page";
+
+const catalog = vi.hoisted(() => ({
+	list: vi.fn(),
+	getCategories: vi.fn(),
+	getStats: vi.fn(),
+	getHealthSummary: vi.fn(),
+}));
+
+vi.mock("@/lib/api", () => ({ osApi: { catalog } }));
+vi.mock("@/lib/local-inference", () => ({ isLocalSession: () => false }));
+vi.mock("./catalog-admin-activity", () => ({
+	CatalogAdminActivity: () => null,
+}));
+
+(
+	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+it.each([
+	{ label: "categories", failed: [catalog.getCategories] },
+	{ label: "stats", failed: [catalog.getStats] },
+	{ label: "health summary", failed: [catalog.getHealthSummary] },
+	{
+		label: "both diagnostics reads",
+		failed: [catalog.getStats, catalog.getHealthSummary],
+	},
+])("retries only the failed reads: $label", async ({ failed }) => {
+	for (const read of Object.values(catalog)) read.mockReset();
+	catalog.list.mockResolvedValue({
+		apps: [],
+		total: 0,
+		pagination: { hasMore: false },
+	});
+	catalog.getCategories.mockResolvedValue([]);
+	catalog.getStats.mockResolvedValue({
+		total: 0,
+		mcp: 0,
+		withInteractive: 0,
+		withWrites: 0,
+	});
+	catalog.getHealthSummary.mockResolvedValue({});
+	for (const read of failed)
+		read.mockRejectedValueOnce(new Error("Network down"));
+
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const host = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(host);
+	const findButton = (label: string) =>
+		Array.from(host.querySelectorAll("button")).find(
+			(button) => button.textContent?.trim() === label,
+		);
+
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<AppStorePage search={{ offset: 0 }} updateSearch={vi.fn()} />
+				</QueryClientProvider>,
+			);
+		});
+		await act(async () => findButton("Catalog diagnostics")?.click());
+		await vi.waitFor(() => expect(findButton("Retry")).toBeDefined());
+
+		await act(async () => findButton("Retry")?.click());
+		await vi.waitFor(() => {
+			expect(host.querySelector('[data-slot="load-error"]')).toBeNull();
+			expect(host.textContent).toContain("Catalog overview");
+		});
+
+		for (const read of Object.values(catalog)) {
+			expect(read).toHaveBeenCalledTimes(failed.includes(read) ? 2 : 1);
+		}
+	} finally {
+		act(() => root.unmount());
+		host.remove();
+		client.clear();
+	}
+});

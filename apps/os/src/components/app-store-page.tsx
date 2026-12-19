@@ -1,4 +1,5 @@
 import { CatalogAdminActivity } from "@/components/catalog-admin-activity";
+import { LoadError } from "@/components/kumo/alert";
 import { formatCount } from "@/lib/format";
 import { LoadingArea } from "@/components/loading-area";
 import { ListLayout, PageShell } from "@/components/kumo/page-shell";
@@ -338,9 +339,13 @@ export function AppStorePage({
 				}
 			>
 				{categoriesQuery.isError ? (
-					<Text as="p" role="label" tone="secondary">
-						Category filters are unavailable. Search and browsing still work.
-					</Text>
+					<LoadError
+						title="Category filters are unavailable"
+						help="You can still search and browse apps."
+						error={categoriesQuery.error}
+						onRetry={() => void categoriesQuery.refetch()}
+						retrying={categoriesQuery.isFetching}
+					/>
 				) : null}
 				{moreFilters && (
 					<div
@@ -523,11 +528,20 @@ export function AppStorePage({
 function CatalogDiagnostics() {
 	const statsQuery = useQuery(catalogStatsQueryOptions());
 	const healthQuery = useQuery(catalogHealthSummaryQueryOptions());
-	if (statsQuery.isError || healthQuery.isError)
+	const failedQueries = [statsQuery, healthQuery].filter(
+		(query) => query.isError,
+	);
+	if (failedQueries.length)
 		return (
-			<Text>
-				Catalog diagnostics are unavailable. You can still browse apps.
-			</Text>
+			<LoadError
+				title="Catalog diagnostics are unavailable"
+				help="You can still browse apps."
+				error={failedQueries[0]?.error}
+				onRetry={() => {
+					for (const query of failedQueries) void query.refetch();
+				}}
+				retrying={failedQueries.some((query) => query.isFetching)}
+			/>
 		);
 	if (!statsQuery.data || !healthQuery.data)
 		return <LoadingArea label="Loading catalog diagnostics" />;
