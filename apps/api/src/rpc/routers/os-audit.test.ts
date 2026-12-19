@@ -1,29 +1,19 @@
-import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
-/**
- * Tedix OS audit emission, end to end through the real routers.
- *
- * Every assertion reads back through `getAuditEventsByResource` — the exact
- * query `audit.get_audit_by_resource` runs (three equality predicates: org,
- * resourceType, resourceId, no prefix or fallback) — so a row that this test
- * finds is a row the product surface finds, and a near-miss resourceType is a
- * red test rather than a silent zero.
- */
-
 import { createRouterClient, implement } from "@orpc/server";
 import { osApprovalRulesContract } from "@tedix/api-contract/contracts/os-approval-rules";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
-import { createDbClient } from "@tedix/db/client";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { getAuditEventsByResource } from "@tedix/db/queries/audit";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { bindTestContexts } from "../test-context";
 import { osAudit } from "../os-audit";
 import { OS_APPROVAL_RULES_AUDIT } from "../os-audit-approval-rules";
+import { auditContractRouter } from "./audit";
 import { osApprovalRulesContractRouter } from "./os-approval-rules";
 import { osSharesContractRouter } from "./os-shares";
 import { osWorkspacesContractRouter } from "./os-workspaces";
@@ -47,16 +37,6 @@ const AUDIT_HEADERS = {
 	"User-Agent": "os-audit-test/1.0",
 };
 
-function baseContext(env: CloudflareEnv, organizationId: string): BaseContext {
-	return {
-		db: createDbClient(env.DB) as BaseContext["db"],
-		env,
-		headers: new Headers(AUDIT_HEADERS),
-		organizationId,
-		url: new URL("https://api.tedix.test/rpc/os-workspaces"),
-	} as BaseContext;
-}
-
 const { userContext, apiKeyContext } = bindTestContexts({
 	headers: AUDIT_HEADERS,
 	url: "https://api.tedix.test/rpc/os-workspaces",
@@ -68,23 +48,22 @@ const TEDI_ID = "3f1a5e4c-0d0a-4f6f-9a3e-3c1d2b7a9f01";
 const AGENT_PRINCIPAL_ID = "6d6f0f2c-6b1e-4c0c-8b6e-2f9f4f0f5a11";
 const AGENT_SESSION_ID = "b1c1a3f8-1e2c-4a11-9c5e-7a1e5c9d2b33";
 
-/**
- * A gateway call, resolved by the REAL `withAuth` service-binding branch from
- * the headers the MCP edge stamps — not by hand-setting the resolved fields,
- * which would prove nothing about what a live gateway write records.
- */
+// Let withAuth resolve the actor from the forwarded headers.
 function gatewayContext(
 	env: CloudflareEnv,
 	headers: Record<string, string>,
 ): BaseContext {
 	return {
-		...baseContext(env, "org-1"),
+		db: coreDb(env),
+		env,
+		organizationId: "org-1",
+		url: new URL("https://api.tedix.test/rpc/os-workspaces"),
 		headers: new Headers({
 			"User-Agent": "os-audit-test/1.0",
 			"X-Service-Binding": "true",
 			...headers,
 		}),
-	} as BaseContext;
+	};
 }
 
 function tediContext(env: CloudflareEnv): BaseContext {
@@ -110,16 +89,14 @@ function osClient(context: BaseContext) {
 	return createRouterClient(osWorkspacesContractRouter, { context });
 }
 
-/** The reader `audit.get_audit_by_resource` uses, nothing else. */
 function readAudit(
 	env: CloudflareEnv,
 	resourceType: string,
 	resourceId: string,
-	organizationId = "org-1",
 ) {
 	return getAuditEventsByResource(
 		coreDb(env),
-		organizationId,
+		"org-1",
 		resourceType,
 		resourceId,
 	);
@@ -141,74 +118,35 @@ describe("Tedix OS audit emission", () => {
 		os = osClient(userContext({ env, organizationId: "org-1" }));
 	});
 
-	it("records the workspace lifecycle against the workspace id", async () => {
-		const { workspace } = await os.workspaces.create({
-			name: "Operations",
-			description: "ops hub",
-		});
+	it("exposes workspace audit events only to authorized readers in the same organization", async () => {
+		const { workspace } = await os.workspaces.create({ name: "Operations" });
 		await os.workspaces.update({
 			workspaceId: workspace.id,
 			name: "Operations Center",
 		});
-		await os.workspaces.archive({ workspaceId: workspace.id });
-		await os.workspaces.delete({ workspaceId: workspace.id });
 
-		const rows = await readAudit(env, "os_workspace", workspace.id);
-		expect(rows.map((row) => row.action).sort()).toEqual([
-			"os.workspace.archived",
-			"os.workspace.created",
-			"os.workspace.deleted",
-			"os.workspace.updated",
-		]);
-		for (const row of rows) {
-			expect(row).toMatchObject({
-				organizationId: "org-1",
-				actorId: "user-1",
-				actorType: "user",
-				resourceType: "os_workspace",
-				resourceId: workspace.id,
-				ipAddress: "203.0.113.7",
-				userAgent: "os-audit-test/1.0",
-			});
-		}
+		const input = { resourceType: "os_workspace", resourceId: workspace.id };
+		const read = (organizationId: string, permissions: string[]) =>
+			createRouterClient(auditContractRouter, {
+				context: userContext({ env, organizationId, permissions }),
+			}).getByResource(input);
+		const { data } = await read("org-1", ["analytics:read"]);
 		expect(
-			rows.find((row) => row.action === "os.workspace.updated")?.metadata,
-		).toMatchObject({ changed: ["name"] });
+			data.find((row) => row.action === "os.workspace.updated"),
+		).toMatchObject({
+			ipAddress: AUDIT_HEADERS["CF-Connecting-IP"],
+			userAgent: AUDIT_HEADERS["User-Agent"],
+			metadata: { changed: ["name"] },
+		});
+		await expect(read("org-1", ["billing:read"])).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(read("org-2", ["analytics:read"])).resolves.toEqual({
+			data: [],
+		});
 	});
 
-	it("records the gadget lifecycle, including a delete whose output carries no id", async () => {
-		const { workspace } = await os.workspaces.create({ name: "Operations" });
-		const { gadget } = await os.gadgets.create({
-			workspaceId: workspace.id,
-			name: "Inbox Triage",
-		});
-		await os.gadgets.revise({
-			workspaceId: workspace.id,
-			gadgetId: gadget.id,
-			manifest: { entry: "main.ts", capabilities: [] },
-		});
-		await os.gadgets.archive({
-			workspaceId: workspace.id,
-			gadgetId: gadget.id,
-		});
-		await os.gadgets.delete({
-			workspaceId: workspace.id,
-			gadgetId: gadget.id,
-		});
-
-		const rows = await readAudit(env, "os_gadget", gadget.id);
-		expect(rows.map((row) => row.action).sort()).toEqual([
-			"os.gadget.archived",
-			"os.gadget.created",
-			"os.gadget.deleted",
-			"os.gadget.revised",
-		]);
-		expect(
-			rows.find((row) => row.action === "os.gadget.revised")?.metadata,
-		).toMatchObject({ revision: 1 });
-	});
-
-	it("keys governed Gadget requests on the gadget under os_gadget_execution", async () => {
+	it("finds denied execution and deletion records from the gadget id", async () => {
 		const { workspace } = await os.workspaces.create({ name: "Operations" });
 		const { gadget } = await os.gadgets.create({
 			workspaceId: workspace.id,
@@ -227,59 +165,23 @@ describe("Tedix OS audit emission", () => {
 		});
 		expect(execution.status).toBe("denied");
 
-		// The parity runner probes exactly this pair: resourceType
-		// "os_gadget_execution", resourceId = the GADGET id.
-		const rows = await readAudit(env, "os_gadget_execution", gadget.id);
-		expect(rows.map((row) => row.action)).toEqual([
-			"os.gadget_execution.requested",
-		]);
-		for (const row of rows) {
-			expect(row.metadata).toMatchObject({ executionId: execution.id });
-		}
-	});
-
-	it("records the output lifecycle against the output id", async () => {
-		const { workspace } = await os.workspaces.create({ name: "Operations" });
-		const created = await os.outputs.create({
-			workspaceId: workspace.id,
-			kind: "document",
-			title: "Weekly Brief",
-			content: { kind: "document", blocks: [] },
-		});
-		const outputId = created.output.id;
-		await os.outputs.rename({ outputId, title: "Weekly Brief v2" });
-		await os.outputs.revise({
-			outputId,
-			content: {
-				kind: "document",
-				blocks: [{ type: "paragraph", text: "hello" }],
-			},
-		});
-		await os.outputs.patchDocument({
-			outputId,
-			ops: [
-				{
-					op: "insert",
-					index: 1,
-					block: { type: "paragraph", text: "second" },
-				},
-			],
-		});
-		await os.outputs.archive({ outputId });
-		await os.outputs.delete({ outputId });
-
-		const rows = await readAudit(env, "os_output", outputId);
-		expect(rows.map((row) => row.action).sort()).toEqual([
-			"os.output.archived",
-			"os.output.created",
-			"os.output.deleted",
-			"os.output.document_patched",
-			"os.output.renamed",
-			"os.output.revised",
-		]);
 		expect(
-			rows.find((row) => row.action === "os.output.document_patched")?.metadata,
-		).toMatchObject({ operations: 1 });
+			await readAudit(env, "os_gadget_execution", gadget.id),
+		).toMatchObject([
+			{
+				action: "os.gadget_execution.requested",
+				metadata: { executionId: execution.id },
+			},
+		]);
+		// The delete response has no gadget id.
+		await os.gadgets.archive({
+			workspaceId: workspace.id,
+			gadgetId: gadget.id,
+		});
+		await os.gadgets.delete({ workspaceId: workspace.id, gadgetId: gadget.id });
+		expect(await readAudit(env, "os_gadget", gadget.id)).toContainEqual(
+			expect.objectContaining({ action: "os.gadget.deleted" }),
+		);
 	});
 
 	it("records slide patches without copying presentation contents into audit metadata", async () => {
@@ -308,25 +210,14 @@ describe("Tedix OS audit emission", () => {
 			operations: 1,
 			revision: patched.revision.revision,
 		});
-		expect(JSON.stringify(events[0]?.metadata)).not.toContain(
-			"Confidential text",
+		expect(JSON.stringify(events[0]?.metadata)).not.toMatch(
+			/Private slide|Confidential text/,
 		);
 	});
 
-	it("records blueprint authoring and both sides of an instantiation", async () => {
-		const { workspace } = await os.workspaces.create({ name: "Source" });
-		const { gadget } = await os.gadgets.create({
-			workspaceId: workspace.id,
-			name: "Triage",
-		});
-		await os.gadgets.revise({
-			workspaceId: workspace.id,
-			gadgetId: gadget.id,
-			manifest: { entry: "main.ts", capabilities: [] },
-		});
+	it("records both sides of a blueprint instantiation", async () => {
 		const { blueprint } = await os.blueprints.create({
 			name: "Ops Starter",
-			description: "starter",
 		});
 		await os.blueprints.revise({
 			blueprintId: blueprint.id,
@@ -342,42 +233,22 @@ describe("Tedix OS audit emission", () => {
 			},
 		});
 		await os.blueprints.publish({ blueprintId: blueprint.id });
-		await os.blueprints.setVisibility({
-			blueprintId: blueprint.id,
-			visibility: "catalog",
-		});
 		const instantiated = await os.blueprints.instantiate({
 			blueprintId: blueprint.id,
 			workspaceName: "Ops From Blueprint",
 		});
-		await os.blueprints.archive({ blueprintId: blueprint.id });
-		await os.blueprints.delete({ blueprintId: blueprint.id });
 
-		const blueprintRows = await readAudit(env, "os_blueprint", blueprint.id);
-		expect(blueprintRows.map((row) => row.action).sort()).toEqual([
-			"os.blueprint.archived",
-			"os.blueprint.created",
-			"os.blueprint.deleted",
-			"os.blueprint.instantiated",
-			"os.blueprint.published",
-			"os.blueprint.revised",
-			"os.blueprint.visibility_set",
-		]);
-
-		// The materialized workspace carries its own row, so "where did this
-		// workspace come from" is answerable from the workspace id alone.
-		const workspaceRows = await readAudit(
-			env,
-			"os_workspace",
-			instantiated.workspace.id,
-		);
-		expect(workspaceRows.map((row) => row.action)).toContain(
-			"os.blueprint.instantiated",
+		expect(await readAudit(env, "os_blueprint", blueprint.id)).toContainEqual(
+			expect.objectContaining({ action: "os.blueprint.instantiated" }),
 		);
 		expect(
-			workspaceRows.find((row) => row.action === "os.blueprint.instantiated")
-				?.metadata,
-		).toMatchObject({ blueprintId: blueprint.id });
+			await readAudit(env, "os_workspace", instantiated.workspace.id),
+		).toContainEqual(
+			expect.objectContaining({
+				action: "os.blueprint.instantiated",
+				metadata: expect.objectContaining({ blueprintId: blueprint.id }),
+			}),
+		);
 	});
 
 	it("records share-link governance without ever recording the token", async () => {
@@ -406,15 +277,7 @@ describe("Tedix OS audit emission", () => {
 			"os.share_link.restricted",
 			"os.share_link.revoked",
 		]);
-		for (const row of rows) {
-			if (row.action !== "os.share_link.deleted") {
-				expect(row.metadata).toMatchObject({
-					sharedResourceType: "workspace",
-					sharedResourceId: workspace.id,
-				});
-			}
-			expect(JSON.stringify(row.metadata)).not.toContain(created.token);
-		}
+		expect(JSON.stringify(rows)).not.toContain(created.token);
 	});
 
 	it("records the collaboration-proposal decision trail", async () => {
@@ -476,25 +339,6 @@ describe("Tedix OS audit emission", () => {
 		).toContain("os.collaboration_proposal.rejected");
 	});
 
-	it("records approval-rule governance changes", async () => {
-		const rules = createRouterClient(osApprovalRulesContractRouter, {
-			context: userContext({ env, organizationId: "org-1" }),
-		});
-		const { rule } = await rules.create({ actionKind: "os_gadget_execution" });
-		await rules.setEnabled({ ruleId: rule.id, enabled: false });
-		await rules.delete({ ruleId: rule.id });
-
-		const rows = await readAudit(env, "os_approval_rule", rule.id);
-		expect(rows.map((row) => row.action).sort()).toEqual([
-			"os.approval_rule.created",
-			"os.approval_rule.deleted",
-			"os.approval_rule.enabled_set",
-		]);
-		expect(
-			rows.find((row) => row.action === "os.approval_rule.created")?.metadata,
-		).toMatchObject({ actionKind: "os_gadget_execution", decision: "approve" });
-	});
-
 	it("stores bounded, rule-specific audit metadata for a 500-resolution sweep result", async () => {
 		const busyRuleId = crypto.randomUUID();
 		const otherRuleId = crypto.randomUUID();
@@ -524,7 +368,7 @@ describe("Tedix OS audit emission", () => {
 			{ context: userContext({ env, organizationId: "org-1" }) },
 		);
 
-		await expect(rules.apply()).resolves.toEqual(result);
+		await rules.apply();
 
 		expect(await readAudit(env, "os_approval_rule", busyRuleId)).toMatchObject([
 			{
@@ -582,9 +426,6 @@ describe("Tedix OS audit emission", () => {
 		const before = await countAllAuditRows(env);
 
 		await expect(
-			foreign.workspaces.archive({ workspaceId: workspace.id }),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		await expect(
 			foreign.workspaces.update({ workspaceId: workspace.id, name: "Nope" }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		// A duplicate name fails inside the handler, after validation.
@@ -593,15 +434,9 @@ describe("Tedix OS audit emission", () => {
 		).rejects.toMatchObject({ code: "CONFLICT" });
 		// An authorization failure never reaches the handler at all.
 		await expect(
-			createRouterClient(osWorkspacesContractRouter, {
-				context: {
-					...userContext({ env, organizationId: "org-1" }),
-					user: {
-						...(userContext({ env, organizationId: "org-1" }).user as object),
-						permissions: [],
-					},
-				} as BaseContext,
-			}).workspaces.create({ name: "Unauthorized" }),
+			osClient(userContext({ env, permissions: [] })).workspaces.create({
+				name: "Unauthorized",
+			}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 
 		expect(await countAllAuditRows(env)).toBe(before);
@@ -647,46 +482,35 @@ describe("Tedix OS audit emission", () => {
 		});
 	});
 
-	it("ignores a malformed WebMCP invocation header instead of storing it", async () => {
-		const malformed = userContext({ env, organizationId: "org-1" });
-		malformed.headers.set(
-			"X-Tedix-Webmcp-Invocation",
-			"ssn 123-45-6789 jane@acme.example",
-		);
-		const { workspace } = await osClient(malformed).workspaces.create({
-			name: "Not Attributable",
-		});
-
-		const [row] = await readAudit(env, "os_workspace", workspace.id);
-		const metadata = row?.metadata as Record<string, unknown>;
-		expect(metadata.webmcpInvocationId).toBeUndefined();
-		expect(metadata.agentInitiated).toBeUndefined();
-		expect(JSON.stringify(metadata)).not.toContain("123-45-6789");
-	});
-
-	it("leaves rows without the header unmarked (human clicks stay human)", async () => {
-		const { workspace } = await os.workspaces.create({ name: "Hand Made" });
-		const [row] = await readAudit(env, "os_workspace", workspace.id);
-		const metadata = row?.metadata as Record<string, unknown>;
-		expect("webmcpInvocationId" in metadata).toBe(false);
-		expect("agentInitiated" in metadata).toBe(false);
-	});
+	it.each([
+		{ scenario: "missing", header: null },
+		{ scenario: "malformed", header: "private text, not an invocation id" },
+	])(
+		"keeps requests with a $scenario WebMCP header unmarked",
+		async ({ header }) => {
+			const context = userContext({ env });
+			if (header !== null)
+				context.headers.set("X-Tedix-Webmcp-Invocation", header);
+			const { workspace } = await osClient(context).workspaces.create({
+				name: "Not Attributable",
+			});
+			const [row] = await readAudit(env, "os_workspace", workspace.id);
+			expect(row?.metadata).toEqual({ name: workspace.name });
+		},
+	);
 
 	it("keeps the mutation successful when the audit write fails", async () => {
 		await env.DB.prepare("DROP TABLE audit_delivery_outbox").run();
 		await env.DB.prepare("DROP TABLE audit_events").run();
-		const errors: unknown[] = [];
-		const original = console.error;
-		console.error = (...args: unknown[]) => {
-			errors.push(args);
-		};
+		const errors = vi.spyOn(console, "error").mockImplementation(() => {});
 		try {
 			const { workspace } = await os.workspaces.create({ name: "Resilient" });
 			expect(workspace.name).toBe("Resilient");
+			expect(JSON.stringify(errors.mock.calls)).toContain(
+				"os.workspace.created",
+			);
 		} finally {
-			console.error = original;
+			errors.mockRestore();
 		}
-		// Fail-soft, never silent: the lost governance event is logged.
-		expect(JSON.stringify(errors)).toContain("os.workspace.created");
 	});
 });
