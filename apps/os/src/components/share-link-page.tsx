@@ -1,23 +1,27 @@
-import type { OsShareAccess } from "@tedix/api-contract/schemas/os-share-links";
-import { isAppRuntimeManifest } from "@tedix/api-contract/utils/app-runtime";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { guestCopy } from "@/components/guest-app-copy";
 import { GuestAppScreen } from "@/components/guest-app-screen";
 import {
 	type GuestPageState,
-	type GuestShare,
 	openGuestApp,
 } from "@/components/guest-app-state";
-import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
-import { Button } from "@/components/kumo/button";
-import { Input } from "@/components/kumo/input";
-import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
+import { ShareEmailForm } from "@/components/share-email-form";
+import {
+	keepShownContent,
+	type Opened,
+	type OpenedPage,
+	type OpenedShare,
+	openSharePage,
+	subtitle,
+} from "@/components/share-link-open";
+import {
+	ShareOpeningScreen,
+	SharePreviewUnavailable,
+	ShareUnavailableScreen,
+} from "@/components/share-link-status";
 import { followDeviceTheme } from "@/lib/theme";
-import type { SharePayload } from "@/components/shared-resource-page";
 import {
 	isShareLinkId,
-	readShareLinkSession,
 	shareLinkPath,
 	storeShareLinkSession,
 } from "@/lib/share-link-session";
@@ -29,17 +33,6 @@ const SharedResourceView = lazy(() =>
 		default: module.SharedResourceView,
 	})),
 );
-
-type OpenedShare = SharePayload &
-	GuestShare & {
-		access?: OsShareAccess;
-		/** The link is for signed-in people and this visitor is not signed in. */
-		needsSignIn?: boolean;
-		needsEmailCode?: boolean;
-	};
-
-type Opened = { payload: OpenedShare; sessionToken: string };
-type OpenedPage = Opened & { guest?: GuestPageState; from?: string };
 
 type PageState =
 	| { status: "loading" }
@@ -56,117 +49,6 @@ type PageState =
 
 /** Back from sign-in: the page must not send the visitor round again. */
 const SIGN_IN_PARAM = "sign-in";
-
-/**
- * A refresh that says the file is `unchanged` carries no body: the page keeps
- * the one it already shows. Anything else is taken as sent.
- */
-function keepShownContent(
-	payload: OpenedShare,
-	shown: SharePayload["resource"] | undefined,
-): OpenedShare {
-	const resource = payload.resource as SharePayload["resource"] & {
-		revision?: { id?: string; unchanged?: boolean };
-	};
-	if (
-		resource?.type !== "output" ||
-		!resource.revision?.unchanged ||
-		shown?.type !== "output" ||
-		shown.revision.id !== resource.revision.id
-	)
-		return payload;
-	return {
-		...payload,
-		resource: {
-			...resource,
-			revision: {
-				...shown.revision,
-				...resource.revision,
-				content: shown.revision.content,
-			},
-		},
-	};
-}
-
-/** A runtime app shared to use or edit runs in the guest sandbox, with or without an account. */
-function opensAsGuestApp(payload: SharePayload): boolean {
-	const resource = payload.resource;
-	return (
-		resource.type === "gadget" &&
-		(payload.share.effectiveRole === "use" ||
-			payload.share.effectiveRole === "edit") &&
-		isAppRuntimeManifest(
-			resource.revision.manifest.entry
-				? { entry: resource.revision.manifest.entry }
-				: null,
-		)
-	);
-}
-
-function subtitle(access: OsShareAccess | undefined): string {
-	if (access === "anyone_with_link")
-		return "Shared with you · no sign-in needed";
-	if (access === "invited") return "Shared with you · invited by email";
-	if (access) return "Shared with you · opened with your Tedix sign-in";
-	return "Shared with you";
-}
-
-/**
- * Resume this tab's session for the link, or open the link afresh. A stored
- * session the server refuses is dropped and the link is opened again, so a
- * bookmark keeps working after the session ends.
- */
-async function openShareLink(
-	id: string,
-): Promise<Opened | "sign-in" | "email"> {
-	const stored = readShareLinkSession(id);
-	if (stored) {
-		try {
-			const payload = await shareRequest<OpenedShare>(
-				"/api/os-shared/session",
-				{
-					sessionToken: stored,
-				},
-			);
-			return { payload, sessionToken: stored };
-		} catch {
-			storeShareLinkSession(id, null);
-		}
-	}
-	const payload = await shareRequest<OpenedShare>("/api/os-shared/open", {
-		id,
-	});
-	if (payload.needsEmailCode) return "email";
-	if (payload.needsSignIn) return "sign-in";
-	if (!payload.sessionToken) throw new Error("Share unavailable");
-	storeShareLinkSession(id, payload.sessionToken);
-	return { payload, sessionToken: payload.sessionToken };
-}
-
-async function openSharePage(
-	id: string,
-	preview: boolean,
-): Promise<OpenedPage | "sign-in" | "email"> {
-	const opened = await openShareLink(id);
-	if (typeof opened === "string") return opened;
-	if (preview) opened.payload.canManage = false;
-	const { payload, sessionToken } = opened;
-	if (opensAsGuestApp(payload))
-		return { ...opened, guest: await openGuestApp(payload, sessionToken) };
-	const resource = payload.resource;
-	if (resource.type !== "workspace") return opened;
-	const guestApps = resource.gadgets.filter((app) => app.opensWithoutSignIn);
-	const firstApp =
-		guestApps.find(
-			(app) => app.revision?.manifest.navigation?.workspaceDefault,
-		) ?? guestApps[0];
-	if (!firstApp) return opened;
-	return {
-		...opened,
-		guest: await openGuestApp(payload, sessionToken, firstApp.id),
-		from: resource.workspace.name,
-	};
-}
 
 /**
  * `/s/<id>` on the organization's own host: one permanent address for a
@@ -337,47 +219,11 @@ export function ShareLinkPage({
 		(preview && state.status === "unavailable")
 	)
 		return (
-			<Alert variant="warning" data-share-preview-unavailable>
-				<AlertTitle>
-					{state.status === "not-invited"
-						? "Only invited people can open this link"
-						: "This link can't be opened right now"}
-				</AlertTitle>
-				<AlertDescription>
-					{state.status === "not-invited"
-						? "Add your own email to the invite list to see what they see."
-						: "People who open it are told it is unavailable."}
-				</AlertDescription>
-			</Alert>
+			<SharePreviewUnavailable notInvited={state.status === "not-invited"} />
 		);
-	// Before the link opens, the organization is unknown: the guest's own
-	// browser language picks the words.
-	if (state.status === "loading" || state.status === "unavailable") {
-		const { t } = guestCopy();
-		if (state.status === "loading")
-			return (
-				<main
-					className="mx-auto grid min-h-dvh w-full max-w-5xl place-items-center p-4"
-					aria-busy
-				>
-					<Text as="p" role="body" tone="secondary" className="m-0">
-						{t("share_opening_link")}
-					</Text>
-				</main>
-			);
-		return (
-			<main className="mx-auto grid min-h-dvh w-full max-w-xl place-items-center p-4">
-				<Alert variant="destructive" data-share-unavailable>
-					<AlertTitle>{t("share_link_unavailable")}</AlertTitle>
-					<AlertDescription>
-						{state.signedIn
-							? t("share_no_access_hint")
-							: t("share_link_unavailable_hint")}
-					</AlertDescription>
-				</Alert>
-			</main>
-		);
-	}
+	if (state.status === "loading") return <ShareOpeningScreen />;
+	if (state.status === "unavailable")
+		return <ShareUnavailableScreen signedIn={state.signedIn} />;
 	if (state.status === "guest") {
 		const appView = (
 			<GuestAppScreen
@@ -429,127 +275,5 @@ export function ShareLinkPage({
 				embedded={preview}
 			/>
 		</Suspense>
-	);
-}
-
-function ShareEmailForm({
-	id,
-	onVerified,
-}: {
-	id: string;
-	onVerified: () => void;
-}) {
-	const [email, setEmail] = useState("");
-	const [code, setCode] = useState("");
-	const [sent, setSent] = useState(false);
-	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState("");
-	const sendCode = async () => {
-		setBusy(true);
-		setError("");
-		try {
-			await shareRequest("/api/os-shared/email/request", { id, email });
-			setSent(true);
-		} catch {
-			setError("Couldn't request a code. Please try again.");
-		} finally {
-			setBusy(false);
-		}
-	};
-	return (
-		<main className="mx-auto grid min-h-dvh w-full max-w-sm content-center gap-4 p-4">
-			<Text as="h1" role="title">
-				Enter your email
-			</Text>
-			<Text as="p" tone="secondary">
-				Open this invitation with an email code. You need no Tedix account.
-			</Text>
-			<form
-				className="grid gap-3"
-				onSubmit={async (event) => {
-					event.preventDefault();
-					if (!sent) {
-						await sendCode();
-						return;
-					}
-					setBusy(true);
-					setError("");
-					try {
-						const result = await shareRequest<OpenedShare>(
-							"/api/os-shared/email/verify",
-							{
-								id,
-								email,
-								code,
-							},
-						);
-						if (!result.sessionToken) {
-							setError(
-								"Code invalid or expired. Check the code or request a new one.",
-							);
-							return;
-						}
-						storeShareLinkSession(id, result.sessionToken);
-						onVerified();
-					} catch {
-						setError(
-							"Code invalid or expired. Check the code or request a new one.",
-						);
-					} finally {
-						setBusy(false);
-					}
-				}}
-			>
-				<Input
-					aria-label="Email"
-					type="email"
-					autoComplete="email"
-					required
-					maxLength={254}
-					value={email}
-					disabled={busy}
-					onChange={(event) => {
-						setEmail(event.target.value);
-						setSent(false);
-						setCode("");
-					}}
-				/>
-				{sent ? (
-					<>
-						<Text as="p" role="body" aria-live="polite">
-							If this email is invited, we sent a code
-						</Text>
-						<Input
-							aria-label="6-digit code"
-							inputMode="numeric"
-							autoComplete="one-time-code"
-							pattern="[0-9]{6}"
-							maxLength={6}
-							required
-							value={code}
-							onChange={(event) => setCode(event.target.value)}
-						/>
-					</>
-				) : null}
-				{error ? (
-					<Text as="p" tone="error" aria-live="polite">
-						{error}
-					</Text>
-				) : null}
-				<Button type="submit" disabled={busy}>
-					{sent ? "Open shared link" : "Send code"}
-				</Button>
-				{sent ? (
-					<Button
-						type="button"
-						variant="ghost"
-						disabled={busy}
-						onClick={() => void sendCode()}
-					>
-						Send another code
-					</Button>
-				) : null}
-			</form>
-		</main>
 	);
 }

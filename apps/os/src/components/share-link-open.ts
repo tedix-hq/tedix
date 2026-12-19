@@ -1,0 +1,135 @@
+import type { OsShareAccess } from "@tedix/api-contract/schemas/os-share-links";
+import { isAppRuntimeManifest } from "@tedix/api-contract/utils/app-runtime";
+import {
+	type GuestPageState,
+	type GuestShare,
+	openGuestApp,
+} from "@/components/guest-app-state";
+import type { SharePayload } from "@/components/shared-resource-page";
+import {
+	readShareLinkSession,
+	storeShareLinkSession,
+} from "@/lib/share-link-session";
+import { shareRequest } from "@/lib/share-session-refresh";
+
+export type OpenedShare = SharePayload &
+	GuestShare & {
+		access?: OsShareAccess;
+		/** The link is for signed-in people and this visitor is not signed in. */
+		needsSignIn?: boolean;
+		needsEmailCode?: boolean;
+	};
+
+export type Opened = { payload: OpenedShare; sessionToken: string };
+export type OpenedPage = Opened & { guest?: GuestPageState; from?: string };
+
+/**
+ * A refresh that says the file is `unchanged` carries no body: the page keeps
+ * the one it already shows. Anything else is taken as sent.
+ */
+export function keepShownContent(
+	payload: OpenedShare,
+	shown: SharePayload["resource"] | undefined,
+): OpenedShare {
+	const resource = payload.resource as SharePayload["resource"] & {
+		revision?: { id?: string; unchanged?: boolean };
+	};
+	if (
+		resource?.type !== "output" ||
+		!resource.revision?.unchanged ||
+		shown?.type !== "output" ||
+		shown.revision.id !== resource.revision.id
+	)
+		return payload;
+	return {
+		...payload,
+		resource: {
+			...resource,
+			revision: {
+				...shown.revision,
+				...resource.revision,
+				content: shown.revision.content,
+			},
+		},
+	};
+}
+
+/** A runtime app shared to use or edit runs in the guest sandbox, with or without an account. */
+export function opensAsGuestApp(payload: SharePayload): boolean {
+	const resource = payload.resource;
+	return (
+		resource.type === "gadget" &&
+		(payload.share.effectiveRole === "use" ||
+			payload.share.effectiveRole === "edit") &&
+		isAppRuntimeManifest(
+			resource.revision.manifest.entry
+				? { entry: resource.revision.manifest.entry }
+				: null,
+		)
+	);
+}
+
+export function subtitle(access: OsShareAccess | undefined): string {
+	if (access === "anyone_with_link")
+		return "Shared with you · no sign-in needed";
+	if (access === "invited") return "Shared with you · invited by email";
+	if (access) return "Shared with you · opened with your Tedix sign-in";
+	return "Shared with you";
+}
+
+/**
+ * Resume this tab's session for the link, or open the link afresh. A stored
+ * session the server refuses is dropped and the link is opened again, so a
+ * bookmark keeps working after the session ends.
+ */
+async function openShareLink(
+	id: string,
+): Promise<Opened | "sign-in" | "email"> {
+	const stored = readShareLinkSession(id);
+	if (stored) {
+		try {
+			const payload = await shareRequest<OpenedShare>(
+				"/api/os-shared/session",
+				{
+					sessionToken: stored,
+				},
+			);
+			return { payload, sessionToken: stored };
+		} catch {
+			storeShareLinkSession(id, null);
+		}
+	}
+	const payload = await shareRequest<OpenedShare>("/api/os-shared/open", {
+		id,
+	});
+	if (payload.needsEmailCode) return "email";
+	if (payload.needsSignIn) return "sign-in";
+	if (!payload.sessionToken) throw new Error("Share unavailable");
+	storeShareLinkSession(id, payload.sessionToken);
+	return { payload, sessionToken: payload.sessionToken };
+}
+
+export async function openSharePage(
+	id: string,
+	preview: boolean,
+): Promise<OpenedPage | "sign-in" | "email"> {
+	const opened = await openShareLink(id);
+	if (typeof opened === "string") return opened;
+	if (preview) opened.payload.canManage = false;
+	const { payload, sessionToken } = opened;
+	if (opensAsGuestApp(payload))
+		return { ...opened, guest: await openGuestApp(payload, sessionToken) };
+	const resource = payload.resource;
+	if (resource.type !== "workspace") return opened;
+	const guestApps = resource.gadgets.filter((app) => app.opensWithoutSignIn);
+	const firstApp =
+		guestApps.find(
+			(app) => app.revision?.manifest.navigation?.workspaceDefault,
+		) ?? guestApps[0];
+	if (!firstApp) return opened;
+	return {
+		...opened,
+		guest: await openGuestApp(payload, sessionToken, firstApp.id),
+		from: resource.workspace.name,
+	};
+}
