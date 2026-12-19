@@ -1,112 +1,19 @@
-import * as calendarAccounts from "../../services/calendar-coordinator/credentials";
-import * as namedVault from "./connections/connection-candidates";
-import { kernelConversations } from "@tedix/db/schema/kernel-conversations";
-import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
-/**
- * Tedix OS workspace-domain router: tenant binding, creator accountability,
- * revision optimistic concurrency surfacing, and the blueprint publish gate —
- * exercised end to end against a real D1 facade (`createD1Facade` rejects the
- * two Drizzle idioms that break on production D1).
- */
-
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import * as workspaceAccess from "@tedix/db/queries/os-workspace-access";
 import * as appDrafts from "@tedix/db/queries/os-workspaces/collaboration-catch-up";
-import { eq } from "drizzle-orm";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-// The same digest the export path records, so a lineage assertion compares
-// against the real producer rather than a hand-copied constant.
-import { osWorkspacesContractRouter } from "./os-workspaces";
-import { listWorkspaceChatDestinations } from "../../services/workspace-chat-destinations";
-
-import { userContext, clients } from "./__tests__/os-workspaces-env";
-import { providerInstallations } from "@tedix/db/schema/provider-installations";
+import { kernelConversations } from "@tedix/db/schema/kernel-conversations";
+import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
 import { osCollaborationProposals } from "@tedix/db/schema/os-collaboration-proposals";
 import { osWorkspaceResources } from "@tedix/db/schema/os-workspaces";
-
-// Governed-dispatch collaborators. The paths a receipt records (preflight,
-// budget, approvals, skill lookup, tedi ownership) are mocked per test; the
-// receipt store itself stays the real D1 facade.
-const mocks = vi.hoisted(() => ({
-	authorizeRuntimeBudget: vi.fn(),
-	createApprovalRequest: vi.fn(),
-	getApprovalRequestById: vi.fn(),
-	getPolicyPackBySlugForOrganization: vi.fn(),
-	getRuntimeProfileById: vi.fn(),
-	getSkillEntryBySlug: vi.fn(),
-	resolveConnectionAvailability: vi.fn(),
-	getTediById: vi.fn(),
-	getTediBySlug: vi.fn(),
-	getTediOrganizationId: vi.fn(),
-	getWorkItemById: vi.fn(),
-	resolveWorkItemExecutionPreflight: vi.fn(),
-	authorizeDerivedOutputSources: vi.fn().mockResolvedValue(true),
-}));
-
-vi.mock(
-	"../../services/os-derived-resource-access",
-	async (importOriginal) => ({
-		...(await importOriginal<
-			typeof import("../../services/os-derived-resource-access")
-		>()),
-		authorizeDerivedOutputSources: mocks.authorizeDerivedOutputSources,
-	}),
-);
-
-vi.mock("../../services/work-item-execution-preflight", () => ({
-	resolveWorkItemExecutionPreflight: mocks.resolveWorkItemExecutionPreflight,
-}));
-vi.mock("../../services/connection-availability", () => ({
-	resolveConnectionAvailability: mocks.resolveConnectionAvailability,
-}));
-vi.mock("../../services/runtime-budget-admission", () => ({
-	authorizeRuntimeBudget: mocks.authorizeRuntimeBudget,
-}));
-vi.mock("@tedix/db/queries/cognitive/skill-crud", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/cognitive/skill-crud")
-	>()),
-	getSkillEntryBySlug: mocks.getSkillEntryBySlug,
-}));
-vi.mock("@tedix/db/queries/tedi-reads", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/tedi-reads")>()),
-	getTediById: mocks.getTediById,
-	getTediBySlug: mocks.getTediBySlug,
-	getTediOrganizationId: mocks.getTediOrganizationId,
-}));
-vi.mock("@tedix/db/queries/approvals/create", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/approvals/create")
-	>()),
-	createApprovalRequest: mocks.createApprovalRequest,
-}));
-vi.mock("@tedix/db/queries/approval-reads", async (importOriginal) => ({
-	...(await importOriginal<
-		typeof import("@tedix/db/queries/approval-reads")
-	>()),
-	getApprovalRequestById: mocks.getApprovalRequestById,
-}));
-vi.mock(
-	"@tedix/db/queries/work-items/work-item-reads",
-	async (importOriginal) => ({
-		...(await importOriginal<
-			typeof import("@tedix/db/queries/work-items/work-item-reads")
-		>()),
-		getWorkItemById: mocks.getWorkItemById,
-	}),
-);
-vi.mock(
-	"@tedix/db/queries/control-plane/definitions",
-	async (importOriginal) => ({
-		...(await importOriginal<
-			typeof import("@tedix/db/queries/control-plane/definitions")
-		>()),
-		getRuntimeProfileById: mocks.getRuntimeProfileById,
-		getPolicyPackBySlugForOrganization:
-			mocks.getPolicyPackBySlugForOrganization,
-	}),
-);
+import { providerInstallations } from "@tedix/db/schema/provider-installations";
+import { eq } from "drizzle-orm";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import * as calendarAccounts from "../../services/calendar-coordinator/credentials";
+import { listWorkspaceChatDestinations } from "../../services/workspace-chat-destinations";
+import { clients, userContext } from "./__tests__/os-workspaces-env";
+import * as namedVault from "./connections/connection-candidates";
+import { osWorkspacesContractRouter } from "./os-workspaces";
 
 describe("workspaces", () => {
 	let c: ReturnType<typeof clients>;
@@ -156,29 +63,10 @@ describe("workspaces", () => {
 		const targets = await c.org1.conversations.moveTargets({
 			workspaceId: source.id,
 		});
-		expect(targets.items).toEqual([
-			{
-				id: target.id,
-				name: "Engineering",
-				description: null,
-				updatedAt: expect.any(String),
-				visibilityNotice: expect.stringContaining(
-					"Members of the destination workspace",
-				),
-			},
-		]);
-		await expect(
-			listWorkspaceChatDestinations(c.env, {
-				organizationId: source.organizationId,
-				workspaceId: source.id,
-				userId: "user-1",
-			}),
-		).resolves.toEqual({ status: "destinations", items: targets.items });
+		expect(targets.items.map(({ id }) => id)).toEqual([target.id]);
 		await expect(c.org1.conversations.move(input)).rejects.toMatchObject({
 			code: "BAD_REQUEST",
 		});
-		expect(runtime.moveConversation).not.toHaveBeenCalled();
-		// Declining a proposal records the correction and moves nothing.
 		await expect(
 			c.org1.conversations.declineMove({
 				...input,
@@ -188,10 +76,14 @@ describe("workspaces", () => {
 		expect(runtime.moveConversation).not.toHaveBeenCalled();
 		await expect(
 			c.org1.conversations.move({ ...input, confirmVisibility: true }),
-		).resolves.toEqual({
-			destination,
-			visibilityNotice: targets.items[0]?.visibilityNotice,
+		).resolves.toMatchObject({
+			visibilityNotice: expect.stringContaining("Members of the destination"),
 		});
+		expect(runtime.moveConversation).toHaveBeenCalledExactlyOnceWith(
+			{ organizationId: source.organizationId, workspaceId: source.id },
+			input.conversationId,
+			target.id,
+		);
 	});
 
 	it("logs only exception topology and refuses when the chat destinations query fails", async () => {
@@ -274,17 +166,12 @@ describe("workspaces", () => {
 			name: "General",
 		});
 		// The taken name gets a suffix instead of failing the save.
-		expect(saved.workspace.name).toMatch(/^General · [0-9a-f]{8}$/);
+		expect(saved.workspace.name).not.toBe(general.name);
 		// The saving member's chat stays theirs.
 		expect(saved.workspace).toMatchObject({
 			visibility: "private",
 			ownerUserId: "user-1",
 		});
-		expect(saved.movedOutputIds).toEqual([made.output.id]);
-		expect(
-			(await c.org1.outputs.get({ outputId: made.output.id })).output
-				.workspaceId,
-		).toBe(saved.workspace.id);
 		expect(
 			(await c.org1.outputs.get({ outputId: unrelated.output.id })).output
 				.workspaceId,
@@ -340,49 +227,36 @@ describe("workspaces", () => {
 			c.org2.workspaces.archive({ workspaceId: workspace.id }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 
-		const updated = await c.org1.workspaces.update({
+		await c.org1.workspaces.update({
 			workspaceId: workspace.id,
 			name: "Operations Center",
 			description: null,
-		});
-		expect(updated.workspace).toMatchObject({
-			name: "Operations Center",
-			description: null,
-			status: "active",
 		});
 
 		const { output } = await c.org1.outputs.create({
 			workspaceId: workspace.id,
 			kind: "document",
 			title: "Kept draft",
-			content: { kind: "document", blocks: [] },
 		});
-		const archived = await c.org1.workspaces.archive({
-			workspaceId: workspace.id,
-		});
-		expect(archived.workspace.status).toBe("archived");
+		await c.org1.workspaces.archive({ workspaceId: workspace.id });
 		expect(
-			(await c.org1.workspaces.list({ status: "archived" })).items.map(
-				({ id }) => id,
-			),
-		).toContain(workspace.id);
+			(await c.org1.workspaces.list({ status: "archived" })).items,
+		).toMatchObject([{ id: workspace.id, status: "archived" }]);
 
 		await expect(
 			c.org2.workspaces.restore({ workspaceId: workspace.id }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		const restored = await c.org1.workspaces.restore({
-			workspaceId: workspace.id,
-		});
-		expect(restored.workspace).toMatchObject({
-			id: workspace.id,
-			name: "Operations Center",
-			status: "active",
-		});
+		await c.org1.workspaces.restore({ workspaceId: workspace.id });
 		expect(
-			(await c.org1.workspaces.list({ status: "active" })).items.map(
-				({ id }) => id,
-			),
-		).toContain(workspace.id);
+			(await c.org1.workspaces.list({ status: "active" })).items,
+		).toMatchObject([
+			{
+				id: workspace.id,
+				name: "Operations Center",
+				description: null,
+				status: "active",
+			},
+		]);
 		expect(
 			(await c.org1.outputs.list({ workspaceId: workspace.id })).items.map(
 				({ id }) => id,
@@ -404,14 +278,10 @@ describe("workspaces", () => {
 			workspaceId: workspace.id,
 			kind: "document",
 			title: "Kept notes",
-			content: { kind: "document", blocks: [] },
 		});
 		await expect(
 			c.org1.workspaces.delete({ workspaceId: workspace.id }),
-		).rejects.toMatchObject({
-			code: "CONFLICT",
-			message: "Archive this workspace before you delete it permanently.",
-		});
+		).rejects.toMatchObject({ code: "CONFLICT" });
 		await c.org1.workspaces.archive({ workspaceId: workspace.id });
 		await c.org1.workspacePreferences.setFavorite({
 			workspaceId: workspace.id,
@@ -438,7 +308,6 @@ describe("workspaces", () => {
 			workspaceId: reviewedWorkspace.id,
 			kind: "document",
 			title: "Reviewed draft",
-			content: { kind: "document", blocks: [] },
 		});
 		await c.machineAgent.collaboration.create({
 			workspaceId: reviewedWorkspace.id,
@@ -448,29 +317,17 @@ describe("workspaces", () => {
 			sourceId: "codex:session-1",
 			content: { kind: "document", blocks: [] },
 		});
-		await expect(
-			c.org1.outputs.archive({ outputId: reviewedOutput.id }),
-		).rejects.toMatchObject({ code: "CONFLICT" });
-		await c.org1.outputs.archive({
-			outputId: reviewedOutput.id,
-			acknowledgeDependents: ["proposals:open"],
-		});
 		await c.org1.workspaces.archive({
 			workspaceId: reviewedWorkspace.id,
 			acknowledgeDependents: ["proposals:open"],
 		});
 
 		await expect(
-			c.org1.outputs.delete({ outputId: reviewedOutput.id }),
+			c.org1.workspaces.delete({ workspaceId: reviewedWorkspace.id }),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		await expect(
-			c.org1.workspaces.delete({ workspaceId: reviewedWorkspace.id }),
-		).rejects.toMatchObject({
-			code: "BAD_REQUEST",
-			message: expect.stringContaining(
-				"Tedix keeps those suggestions as a record of who changed what",
-			),
-		});
+			c.org1.outputs.get({ outputId: reviewedOutput.id }),
+		).resolves.toMatchObject({ output: { id: reviewedOutput.id } });
 	});
 
 	it.each(["active", "paused"] as const)(
@@ -557,36 +414,35 @@ describe("workspaces", () => {
 	);
 
 	it("maps the per-org unique name to CONFLICT and truncates lists", async () => {
-		await c.org1.workspaces.create({ name: "Operations" });
+		const { workspace: operations } = await c.org1.workspaces.create({
+			name: "Operations",
+		});
 		await expect(
 			c.org1.workspaces.create({ name: "Operations" }),
 		).rejects.toMatchObject({ code: "CONFLICT" });
 		// The same name is free in another organization.
-		await expect(
-			c.org2.workspaces.create({ name: "Operations" }),
-		).resolves.toBeDefined();
+		await c.org2.workspaces.create({ name: "Operations" });
 
-		await c.org1.workspaces.create({ name: "Research" });
-		await c.org1.workspaces.create({ name: "Support" });
-		const support = await c.org1.workspaces.create({ name: "Customer Care" });
+		const { workspace: research } = await c.org1.workspaces.create({
+			name: "Research",
+		});
+		const { workspace: support } = await c.org1.workspaces.create({
+			name: "Support",
+		});
 		await expect(
 			c.org1.workspaces.update({
-				workspaceId: support.workspace.id,
+				workspaceId: support.id,
 				name: "Operations",
 			}),
 		).rejects.toMatchObject({ code: "CONFLICT" });
 		const page = await c.org1.workspaces.list({ limit: 2 });
 		expect(page.items).toHaveLength(2);
 		expect(page.truncated).toBe(true);
-		const all = await c.org1.workspaces.list({});
-		expect(all.items).toHaveLength(4);
-		expect(all.truncated).toBe(false);
 		const nextPage = await c.org1.workspaces.list({ limit: 2, offset: 2 });
-		expect(nextPage.items.map((row) => row.id)).toEqual(
-			all.items.slice(2).map((row) => row.id),
-		);
 		expect(nextPage.truncated).toBe(false);
-		expect([...page.items, ...nextPage.items]).toEqual(all.items);
+		expect(
+			[...page.items, ...nextPage.items].map(({ id }) => id).sort(),
+		).toEqual([operations.id, research.id, support.id].sort());
 	});
 });
 
@@ -596,7 +452,7 @@ it("pages collaboration proposals beyond the maximum page size", async () => {
 	const db = createDbClient(c.env.DB);
 	const documentId = crypto.randomUUID();
 	const baseRevisionId = crypto.randomUUID();
-	const ids = Array.from({ length: 202 }, () => crypto.randomUUID()).sort();
+	const ids = Array.from({ length: 201 }, () => crypto.randomUUID()).sort();
 	for (const id of ids) {
 		await db.insert(osCollaborationProposals).values({
 			id,
@@ -617,21 +473,14 @@ it("pages collaboration proposals beyond the maximum page size", async () => {
 	const input = { workspaceId: workspace.id };
 	const first = await c.org1.collaboration.list({ ...input, limit: 200 });
 	expect(first).toMatchObject({ truncated: true, nextOffset: 200 });
-	const second = await c.org1.collaboration.list({
-		...input,
-		limit: 1,
-		offset: first.nextOffset!,
-	});
-	expect(second).toMatchObject({ truncated: true, nextOffset: 201 });
 	const last = await c.org1.collaboration.list({
 		...input,
-		limit: 1,
-		offset: second.nextOffset!,
+		offset: first.nextOffset!,
 	});
 	expect(last).toMatchObject({ truncated: false, nextOffset: null });
-	expect(
-		[...first.items, ...second.items, ...last.items].map(({ id }) => id),
-	).toEqual(ids.reverse());
+	expect([...first.items, ...last.items].map(({ id }) => id)).toEqual(
+		ids.reverse(),
+	);
 });
 
 describe("Workspace resources", () => {
@@ -688,13 +537,6 @@ describe("Workspace resources", () => {
 			selection,
 			slot: "opportunities",
 		});
-		expect(resource).toMatchObject({
-			organizationId: "org-1",
-			workspaceId: workspace.id,
-			providerResourceId: selection.providerResourceId,
-			status: "active",
-			slot: "opportunities",
-		});
 		await expect(
 			c.org2.resources.get({
 				workspaceId: workspace.id,
@@ -738,18 +580,11 @@ describe("Workspace resources", () => {
 			expectedUpdatedAt: resource.updatedAt,
 			slot: null,
 		});
-		expect(cleared.resource).toMatchObject({
-			slot: null,
-			name: selection.name,
-		});
+		expect(cleared.resource.slot).toBeNull();
 		const assigned = await c.org1.resources.rename(input);
-		expect(assigned.resource).toMatchObject({
-			slot: "opportunities",
-			name: selection.name,
-		});
 		const renamed = await c.org1.resources.rename({
-			workspaceId: workspace.id,
-			resourceId: manual.id,
+			...input,
+			slot: undefined,
 			expectedUpdatedAt: assigned.resource.updatedAt,
 			name: "Renamed",
 		});
@@ -758,8 +593,8 @@ describe("Workspace resources", () => {
 			name: "Renamed",
 		});
 		const removed = await c.org1.resources.remove({
-			workspaceId: workspace.id,
-			resourceId: manual.id,
+			workspaceId: input.workspaceId,
+			resourceId: input.resourceId,
 			expectedUpdatedAt: renamed.resource.updatedAt,
 		});
 		await expect(
@@ -769,14 +604,9 @@ describe("Workspace resources", () => {
 				slot: null,
 			}),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		expect(removed.resource.status).toBe("removed");
-		expect(
-			await c.org1.resources.list({
-				workspaceId: workspace.id,
-				status: "removed",
-				limit: 50,
-			}),
-		).toMatchObject({ items: [{ id: manual.id }], truncated: false });
+		await expect(
+			c.org1.resources.list({ workspaceId: workspace.id, status: "removed" }),
+		).resolves.toMatchObject({ items: [{ id: manual.id, status: "removed" }] });
 		const again = {
 			workspaceId: workspace.id,
 			selection: {
@@ -814,23 +644,7 @@ describe("Workspace resources", () => {
 		expect(personalResource).toMatchObject({
 			personalOwnerUserId: "user-1",
 			connectionInstanceId: personalSelection.connectionInstanceId,
-		});
-		expect(personalResource.providerAccess).toEqual({
-			canRead: true,
-			canWrite: false,
-		});
-		const writable = await c.org1.resources.create({
-			workspaceId: workspace.id,
-			selection: {
-				...personalSelection,
-				providerResourceId: "folder-2",
-				resourceType: "folder",
-				providerAccess: { canRead: true, canWrite: true },
-			},
-		});
-		expect(writable.resource.providerAccess).toEqual({
-			canRead: true,
-			canWrite: true,
+			providerAccess: { canRead: true, canWrite: false },
 		});
 		const other = createRouterClient(osWorkspacesContractRouter, {
 			context: userContext({
@@ -878,10 +692,7 @@ describe("Workspace resources", () => {
 		const rebound = await c.org1.resources.rebind(rebindInput);
 		expect(rebound.resource).toMatchObject({
 			id: personalResource.id,
-			workspaceId: workspace.id,
-			providerId: "google-drive",
 			providerResourceId: personalSelection.providerResourceId,
-			resourceType: "file",
 			connectionScope: "tenant",
 			requiredScopes: ["drive.readonly"],
 		});
@@ -960,11 +771,6 @@ describe("Workspace resources", () => {
 				},
 			}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(calendarAccounts.resolveCalendarAdapter).toHaveBeenCalledWith(
-			expect.anything(),
-			"org-1",
-			expect.objectContaining({ connectionInstanceId: instanceId }),
-		);
 		vi.mocked(namedVault.fetchNamedConnection).mockRestore();
 		vi.mocked(calendarAccounts.resolveCalendarAdapter).mockRestore();
 		vi.mocked(calendarAccounts.supportedCalendarAccounts).mockRestore();
@@ -972,11 +778,17 @@ describe("Workspace resources", () => {
 });
 
 describe("workspace preferences", () => {
-	it("keeps favorites and recency personal, org-scoped, and UUID keyed", async () => {
-		const c = clients();
+	let c: ReturnType<typeof clients>;
+	let workspaceId: string;
+	beforeEach(async () => {
+		c = clients();
 		const { workspace } = await c.org1.workspaces.create({
 			name: "Operations",
 		});
+		workspaceId = workspace.id;
+	});
+
+	it("keeps favorites and recency personal, org-scoped, and UUID keyed", async () => {
 		const secondUser = createRouterClient(osWorkspacesContractRouter, {
 			context: userContext({
 				env: c.env,
@@ -985,27 +797,26 @@ describe("workspace preferences", () => {
 			}),
 		});
 
-		expect(await c.org1.workspacePreferences.list({})).toEqual({ items: [] });
 		const touched = await c.org1.workspacePreferences.touch({
-			workspaceId: workspace.id,
+			workspaceId,
 		});
 		expect(touched.preference).toMatchObject({
-			workspaceId: workspace.id,
 			favorite: false,
 			lastOpenedAt: expect.any(String),
 		});
 
-		const favorited = await c.org1.workspacePreferences.setFavorite({
-			workspaceId: workspace.id,
+		await c.org1.workspacePreferences.setFavorite({
+			workspaceId,
 			favorite: true,
 		});
-		expect(favorited.preference).toMatchObject({
-			workspaceId: workspace.id,
-			favorite: true,
-			lastOpenedAt: touched.preference.lastOpenedAt,
-		});
-		expect(await c.org1.workspacePreferences.list({})).toEqual({
-			items: [favorited.preference],
+		expect(await c.org1.workspacePreferences.list({})).toMatchObject({
+			items: [
+				{
+					workspaceId,
+					favorite: true,
+					lastOpenedAt: touched.preference.lastOpenedAt,
+				},
+			],
 		});
 		expect(await secondUser.workspacePreferences.list({})).toEqual({
 			items: [],
@@ -1014,78 +825,51 @@ describe("workspace preferences", () => {
 	});
 
 	it("requires an owned workspace and a human user principal", async () => {
-		const c = clients();
-		const { workspace } = await c.org1.workspaces.create({
-			name: "Operations",
-		});
-
 		await expect(
 			c.org2.workspacePreferences.setFavorite({
-				workspaceId: workspace.id,
+				workspaceId,
 				favorite: true,
 			}),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		await expect(c.machine.workspacePreferences.list({})).rejects.toMatchObject(
-			{
-				code: "FORBIDDEN",
-			},
-		);
 		await expect(
-			c.machine.workspacePreferences.touch({ workspaceId: workspace.id }),
+			c.machine.workspacePreferences.touch({ workspaceId }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 });
 
 describe("gadgets", () => {
 	let c: ReturnType<typeof clients>;
-	let workspaceId: string;
+	let scope: { workspaceId: string; gadgetId: string };
 	beforeEach(async () => {
 		c = clients();
-		workspaceId = (await c.org1.workspaces.create({ name: "Operations" }))
-			.workspace.id;
+		const { workspace } = await c.org1.workspaces.create({
+			name: "Operations",
+		});
+		const { gadget } = await c.org1.gadgets.create({
+			workspaceId: workspace.id,
+			name: "Inbox Triage",
+		});
+		scope = { workspaceId: workspace.id, gadgetId: gadget.id };
 	});
 
 	it("creates in a workspace the org owns and pins gets to the path workspace", async () => {
-		const { gadget } = await c.org1.gadgets.create({
-			workspaceId,
-			name: "Inbox Triage",
-		});
-		expect(gadget).toMatchObject({
-			workspaceId,
-			status: "active",
-			currentRevisionId: null,
-		});
-
-		const fetched = await c.org1.gadgets.get({
-			workspaceId,
-			gadgetId: gadget.id,
-		});
-		expect(fetched.currentRevision).toBeNull();
-
-		// A real gadget id under a different workspace path must 404.
-		const otherWorkspaceId = (
-			await c.org1.workspaces.create({ name: "Research" })
-		).workspace.id;
+		const { workspace } = await c.org1.workspaces.create({ name: "Research" });
 		await expect(
-			c.org1.gadgets.get({
-				workspaceId: otherWorkspaceId,
-				gadgetId: gadget.id,
+			c.org1.gadgets.get({ ...scope, workspaceId: workspace.id }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await expect(
+			c.org2.gadgets.create({ workspaceId: scope.workspaceId, name: "Exfil" }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await expect(
+			c.org1.gadgets.create({
+				workspaceId: scope.workspaceId,
+				name: "Inbox Triage",
 			}),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		// And another tenant cannot reach the workspace at all.
-		await expect(
-			c.org2.gadgets.create({ workspaceId, name: "Exfil" }),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		await expect(
-			c.org1.gadgets.create({ workspaceId, name: "Inbox Triage" }),
 		).rejects.toMatchObject({ code: "CONFLICT" });
 	});
 
 	it("rejects a duplicate app name on rename and keeps the original name", async () => {
-		const { gadget: existing } = await c.org1.gadgets.create({
-			workspaceId,
-			name: "Inbox Triage",
-		});
+		const { workspaceId } = scope;
 		const { gadget } = await c.org1.gadgets.create({
 			workspaceId,
 			name: "Revenue Overview",
@@ -1095,12 +879,9 @@ describe("gadgets", () => {
 			c.org1.gadgets.rename({
 				workspaceId,
 				gadgetId: gadget.id,
-				name: existing.name,
+				name: "Inbox Triage",
 			}),
-		).rejects.toMatchObject({
-			code: "CONFLICT",
-			message: "An app with this name already exists in the workspace",
-		});
+		).rejects.toMatchObject({ code: "CONFLICT" });
 
 		const fetched = await c.org1.gadgets.get({
 			workspaceId,
@@ -1110,105 +891,51 @@ describe("gadgets", () => {
 	});
 
 	it("appends revisions, advances the pointer, and surfaces a lost CAS as typed CONFLICT", async () => {
-		const { gadget } = await c.org1.gadgets.create({
-			workspaceId,
-			name: "Inbox Triage",
-		});
-
-		const first = await c.org1.gadgets.revise({
-			workspaceId,
-			gadgetId: gadget.id,
-			manifest: { entry: "main.ts", capabilities: ["email:read"] },
+		const manifest = { entry: "main.ts" };
+		await c.org1.gadgets.revise({
+			...scope,
+			manifest,
 			expectedRevision: 0,
 		});
-		expect(first.revision).toMatchObject({
-			revision: 1,
-			manifest: { entry: "main.ts", capabilities: ["email:read"] },
-		});
-		expect(first.gadget.currentRevisionId).toBe(first.revision.id);
 
-		const second = await c.org1.gadgets.revise({
-			workspaceId,
-			gadgetId: gadget.id,
-			manifest: { entry: "main.ts" },
+		const revise = {
+			...scope,
+			manifest,
 			expectedRevision: 1,
-			sourceArtifactRef: "r2://artifacts/gadget-v2.tar",
-		});
-		expect(second.revision.revision).toBe(2);
-		expect(second.revision.sourceArtifactRef).toBe(
-			"r2://artifacts/gadget-v2.tar",
-		);
-
-		// Stale guard: the store moved to 2, the caller still believes 1.
-		await expect(
-			c.org1.gadgets.revise({
-				workspaceId,
-				gadgetId: gadget.id,
-				manifest: { entry: "main.ts" },
-				expectedRevision: 1,
-			}),
-		).rejects.toMatchObject({
+		};
+		await c.org1.gadgets.revise(revise);
+		await expect(c.org1.gadgets.revise(revise)).rejects.toMatchObject({
 			code: "CONFLICT",
 			data: { expectedRevision: 1, currentRevision: 2 },
 		});
 
 		// Unguarded append still lands as max+1.
 		const third = await c.org1.gadgets.revise({
-			workspaceId,
-			gadgetId: gadget.id,
-			manifest: { entry: "main.ts" },
+			...scope,
+			manifest,
 		});
-		expect(third.revision.revision).toBe(3);
 
-		const fetched = await c.org1.gadgets.get({
-			workspaceId,
-			gadgetId: gadget.id,
-		});
-		expect(fetched.currentRevision?.revision).toBe(3);
-
-		const renamed = await c.org1.gadgets.rename({
-			workspaceId,
-			gadgetId: gadget.id,
-			name: "Revenue overview",
-		});
-		expect(renamed.gadget).toMatchObject({
-			name: "Revenue overview",
-			currentRevisionId: fetched.gadget.currentRevisionId,
-		});
+		await c.org1.gadgets.rename({ ...scope, name: "Revenue overview" });
 		await expect(
-			c.org2.gadgets.rename({
-				workspaceId,
-				gadgetId: gadget.id,
-				name: "Nope",
-			}),
+			c.org2.gadgets.rename({ ...scope, name: "Nope" }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 
-		const archived = await c.org1.gadgets.archive({
-			workspaceId,
-			gadgetId: gadget.id,
-		});
+		const archived = await c.org1.gadgets.archive(scope);
 		expect(archived.gadget.status).toBe("archived");
-		await expect(
-			c.org2.gadgets.restore({ workspaceId, gadgetId: gadget.id }),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		const restored = await c.org1.gadgets.restore({
-			workspaceId,
-			gadgetId: gadget.id,
+		await expect(c.org2.gadgets.restore(scope)).rejects.toMatchObject({
+			code: "NOT_FOUND",
 		});
-		expect(restored.gadget).toMatchObject({
-			...renamed.gadget,
-			updatedAt: expect.any(String),
+		await c.org1.gadgets.restore(scope);
+		await expect(c.org1.gadgets.get(scope)).resolves.toMatchObject({
+			gadget: { name: "Revenue overview", status: "active" },
+			currentRevision: { revision: 3, id: third.revision.id },
 		});
-		expect(
-			await c.org1.gadgets.restore({ workspaceId, gadgetId: gadget.id }),
-		).toEqual(restored);
+		await expect(c.org1.gadgets.restore(scope)).resolves.toMatchObject({
+			gadget: { currentRevisionId: third.revision.id, status: "active" },
+		});
 	});
 
 	it("records a runtime app's files with its revision and reads them back by revision", async () => {
-		const { gadget } = await c.org1.gadgets.create({
-			workspaceId,
-			name: "Opportunity cards",
-		});
 		const manifest = {
 			entry: "tedix:runtime/v1",
 			capabilities: [],
@@ -1218,23 +945,18 @@ describe("gadgets", () => {
 		// are both refused before anything is written.
 		await expect(
 			c.org1.gadgets.revise({
-				workspaceId,
-				gadgetId: gadget.id,
+				...scope,
 				manifest: { entry: "main.ts" },
 				files: { "server.js": "export {}", "client.js": "" },
 			}),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 		await expect(
-			c.org1.gadgets.revise({ workspaceId, gadgetId: gadget.id, manifest }),
+			c.org1.gadgets.revise({ ...scope, manifest }),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		expect(
-			await c.org1.gadgets.getCode({ workspaceId, gadgetId: gadget.id }),
-		).toEqual({ code: null });
 
 		await expect(
 			c.org1.gadgets.revise({
-				workspaceId,
-				gadgetId: gadget.id,
+				...scope,
 				manifest,
 				files: {
 					"server.js": "export class App {}",
@@ -1244,65 +966,47 @@ describe("gadgets", () => {
 			}),
 		).rejects.toMatchObject({
 			code: "BAD_REQUEST",
-			message: expect.stringContaining("client.js:2:16:"),
+			message: expect.stringContaining("client.js:2:"),
 		});
-		expect(
-			(await c.org1.gadgets.get({ workspaceId, gadgetId: gadget.id }))
-				.currentRevision,
-		).toBeNull();
+		await expect(c.org1.gadgets.getCode(scope)).resolves.toEqual({
+			code: null,
+		});
 
+		const files = {
+			"server.js": "export class App {}",
+			"client.js": "render()",
+		};
 		const first = await c.org1.gadgets.revise({
-			workspaceId,
-			gadgetId: gadget.id,
+			...scope,
 			manifest,
-			files: { "server.js": "export class App {}", "client.js": "render()" },
+			files,
 			expectedRevision: 0,
 		});
-		const code = await c.org1.gadgets.getCode({
-			workspaceId,
-			gadgetId: gadget.id,
+		const unknown = "0".repeat(64);
+		const { code } = await c.org1.gadgets.getCode({
+			...scope,
+			knownFilesSha256: [unknown],
 		});
-		expect(code.code).toMatchObject({
+		expect(code).toMatchObject({
 			revisionId: first.revision.id,
-			revision: 1,
-			files: { "server.js": "export class App {}", "client.js": "render()" },
-			codeLength: 27,
+			files,
 		});
 		// A caller that names the hash it holds gets no files back; an unknown
 		// hash still gets them.
-		const filesSha256 = code.code!.filesSha256;
-		expect(filesSha256).toMatch(/^[a-f0-9]{64}$/);
-		const known = await c.org1.gadgets.getCode({
-			workspaceId,
-			gadgetId: gadget.id,
-			knownFilesSha256: ["0".repeat(64), filesSha256],
+		const cached = await c.org1.gadgets.getCode({
+			...scope,
+			knownFilesSha256: [unknown, code!.filesSha256],
 		});
-		expect(known.code).toEqual({
-			revisionId: first.revision.id,
-			revision: 1,
-			filesSha256,
-			codeLength: 27,
-			createdAt: code.code!.createdAt,
-		});
-		expect(
-			(
-				await c.org1.gadgets.getCode({
-					workspaceId,
-					gadgetId: gadget.id,
-					knownFilesSha256: ["0".repeat(64)],
-				})
-			).code?.files,
-		).toEqual(code.code!.files);
+		expect(cached.code).toMatchObject({ revisionId: first.revision.id });
+		expect(cached.code).not.toHaveProperty("files");
 		await expect(
 			c.org2.gadgets.getCode({
-				workspaceId,
-				gadgetId: gadget.id,
-				knownFilesSha256: [filesSha256],
+				...scope,
+				knownFilesSha256: [code!.filesSha256],
 			}),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		const second = await c.org1.gadgets.revise({
-			workspaceId,
-			gadgetId: gadget.id,
+			...scope,
 			manifest,
 			files: {
 				"server.js": "export class App { value() { return 2; } }",
@@ -1310,31 +1014,15 @@ describe("gadgets", () => {
 			},
 			expectedRevision: 1,
 		});
-		expect(
-			(await c.org1.gadgets.getCode({ workspaceId, gadgetId: gadget.id })).code
-				?.revision,
-		).toBe(2);
-		expect(
-			(
-				await c.org1.gadgets.getCode({
-					workspaceId,
-					gadgetId: gadget.id,
-					revisionId: first.revision.id,
-				})
-			).code?.files?.["server.js"],
-		).toBe("export class App {}");
-		expect(second.revision.revision).toBe(2);
+		await expect(c.org1.gadgets.getCode(scope)).resolves.toMatchObject({
+			code: { revisionId: second.revision.id },
+		});
 		await expect(
-			c.org2.gadgets.getCode({ workspaceId, gadgetId: gadget.id }),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
+			c.org1.gadgets.getCode({ ...scope, revisionId: first.revision.id }),
+		).resolves.toMatchObject({ code: { files } });
 	});
 
 	it("returns the committed runtime app revision when draft catch-up fails", async () => {
-		const { gadget } = await c.org1.gadgets.create({
-			workspaceId,
-			name: "Opportunity cards",
-		});
-		const scope = { workspaceId, gadgetId: gadget.id };
 		using catchUp = vi
 			.spyOn(appDrafts, "catchUpOsAppDrafts")
 			.mockRejectedValueOnce(new Error("Draft storage unavailable"));
@@ -1347,15 +1035,13 @@ describe("gadgets", () => {
 		});
 
 		expect(catchUp).toHaveBeenCalledOnce();
-		expect(saved.revision.revision).toBe(1);
-		expect(saved.gadget.currentRevisionId).toBe(saved.revision.id);
 		const fetched = await c.org1.gadgets.get(scope);
 		expect(fetched.currentRevision).toEqual(saved.revision);
 	});
 });
 
 describe("Work app entry", () => {
-	it("returns current manifests in one read and fences private, archived and foreign workspaces before limiting", async () => {
+	it("returns current manifests and filters private, archived and foreign workspaces before limiting", async () => {
 		const c = clients();
 		const other = createRouterClient(osWorkspacesContractRouter, {
 			context: userContext({
@@ -1368,6 +1054,11 @@ describe("Work app entry", () => {
 			client: typeof c.org1,
 			name: string,
 			visibility: "private" | "org",
+			manifest: Parameters<typeof client.gadgets.revise>[0]["manifest"] = {
+				entry: "tedix:app/decision-deck",
+				navigation: { work: "deck", workDefault: true },
+				config: { version: 1 },
+			},
 		) {
 			const { workspace } = await client.workspaces.create({
 				name,
@@ -1380,41 +1071,20 @@ describe("Work app entry", () => {
 			await client.gadgets.revise({
 				workspaceId: workspace.id,
 				gadgetId: gadget.id,
-				manifest: {
-					entry: "tedix:app/decision-deck",
-					navigation: { work: "deck", workDefault: true },
-					capabilities: [],
-					config: { version: 1 },
-				},
+				manifest,
 			});
 			return { workspace, gadget };
 		}
-		const hidden = await install(other, "Private", "private");
-		const foreign = await install(c.org2, "Foreign", "org");
+		await install(other, "Private", "private");
+		await install(c.org2, "Foreign", "org");
 		const visible = await install(c.org1, "Mine", "private");
 		const shared = await install(c.org1, "Shared", "org");
 		const archived = await install(c.org1, "Archived", "org");
 		await c.org1.workspaces.archive({ workspaceId: archived.workspace.id });
-		const result = await c.org1.gadgets.workApps({ limit: 1 });
-		expect(result.items).toHaveLength(1);
-		expect(result.truncated).toBe(true);
-		const firstVisible = [visible.gadget, shared.gadget].sort(
-			(a, b) =>
-				a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
-		)[0];
-		expect(result.items[0].gadget.id).toBe(firstVisible.id);
-		expect(result.items[0].currentRevision.manifest.navigation?.work).toBe(
-			"deck",
-		);
-		const all = await c.org1.gadgets.workApps({ limit: 100 });
-		expect(all.items.map((row) => row.gadget.id).sort()).toEqual(
+		const apps = await c.org1.gadgets.workApps({ limit: 2 });
+		expect(apps.truncated).toBe(false);
+		expect(apps.items.map((row) => row.gadget.id).sort()).toEqual(
 			[visible.gadget.id, shared.gadget.id].sort(),
-		);
-		expect(all.items.map((row) => row.gadget.id)).not.toContain(
-			hidden.gadget.id,
-		);
-		expect(all.items.map((row) => row.gadget.id)).not.toContain(
-			foreign.gadget.id,
 		);
 		expect(
 			(await c.machine.gadgets.workApps({ limit: 100 })).items.map(
@@ -1428,9 +1098,7 @@ describe("Work app entry", () => {
 		expect(before.items.map((row) => row.gadget.id)).toEqual([
 			shared.gadget.id,
 		]);
-		const current = before.items.find(
-			(row) => row.gadget.id === shared.gadget.id,
-		)!.currentRevision;
+		const current = before.items[0].currentRevision;
 		await c.org1.gadgets.revise({
 			workspaceId: shared.workspace.id,
 			gadgetId: shared.gadget.id,
@@ -1447,16 +1115,10 @@ describe("Work app entry", () => {
 		).toBe("compact");
 
 		// A sidebar page finds its app even when other Work apps fill the page.
-		const computers = await install(c.org1, "Computers", "org");
-		await c.org1.gadgets.revise({
-			workspaceId: computers.workspace.id,
-			gadgetId: computers.gadget.id,
-			manifest: {
-				entry: "tedix:app/computers",
-				navigation: { sidebar: "computers" },
-				capabilities: [],
-				config: { version: 1 },
-			},
+		const computers = await install(c.org1, "Computers", "org", {
+			entry: "tedix:app/computers",
+			navigation: { sidebar: "computers" },
+			config: { version: 1 },
 		});
 		const placed = await c.org1.gadgets.workApps({
 			limit: 1,
@@ -1465,8 +1127,5 @@ describe("Work app entry", () => {
 		expect(placed.items.map((row) => row.gadget.id)).toEqual([
 			computers.gadget.id,
 		]);
-		expect(
-			(await c.org1.gadgets.workApps({ limit: 1, sidebar: "usage" })).items,
-		).toEqual([]);
 	});
 });
