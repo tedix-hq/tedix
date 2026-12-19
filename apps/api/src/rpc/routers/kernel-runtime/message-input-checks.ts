@@ -1,7 +1,7 @@
 import { getKernelRuntimeRunOrganizationId } from "@tedix/db/queries/kernel-run-reads";
 import { createVoiceBilling } from "../../../services/voice-billing";
 import { isLocalDemoProject } from "@tedix/auth/local-demo";
-import { captureHomeKernelRequest } from "../../../kernel/request-home-source";
+import { captureHomeKernelRequest } from "../../../kernel/request-home-capture";
 import { resolveHomeAttachments } from "./attachment-storage";
 import { userHoldsPermission } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";

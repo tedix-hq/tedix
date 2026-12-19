@@ -2,7 +2,8 @@ import "./__tests__/kernel-runtime-work-mocks";
 import * as kernelRequestQueries from "@tedix/db/queries/kernel-requests/home";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { receivedKernelRequest } from "../../kernel/request-coordinator";
-import * as kernelRequestSource from "../../kernel/request-home-source";
+import * as homeRequestReconciliation from "../../kernel/request-home-reconcile";
+import * as kernelRequestPolicy from "../../kernel/request-policy";
 import {
 	ORG_ID,
 	childRuntimeEvent,
@@ -253,7 +254,7 @@ describe("kernel runtime router: run-sets", () => {
 				request,
 			);
 			vi.spyOn(
-				kernelRequestSource,
+				kernelRequestPolicy,
 				"readKernelRequestPolicy",
 			).mockResolvedValue(
 				enabled
@@ -277,7 +278,7 @@ describe("kernel runtime router: run-sets", () => {
 			const content = "Echo checked the data and found no discrepancies.";
 			let replyAtReconciliation: ReturnType<typeof reply>;
 			const reconcile = vi
-				.spyOn(kernelRequestSource, "reconcileHomeKernelRequest")
+				.spyOn(homeRequestReconciliation, "reconcileHomeKernelRequest")
 				.mockImplementation(async () => {
 					replyAtReconciliation = reply();
 					return request;

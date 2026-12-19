@@ -19,7 +19,7 @@ import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import { applyKernelRequestEvent, driveKernelRequest } from "./request-driver";
 import { receivedKernelRequest, kernelWorkOrder } from "./request-coordinator";
-import { readKernelRequestPolicy } from "./request-home-source";
+import { readKernelRequestPolicy } from "./request-policy";
 import { kernelAcceptanceReader } from "./request-target-readers";
 
 async function capture(

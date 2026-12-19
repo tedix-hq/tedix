@@ -17,7 +17,7 @@ import {
 	listOpenWorkDeployBlockCommits,
 	releaseWorkDeployBlocks,
 } from "@tedix/db/queries/work-items/deploy-blocks";
-import { readKernelRequestPolicy } from "../kernel/request-home-source";
+import { readKernelRequestPolicy } from "../kernel/request-policy";
 import { repositoryTargetGithubToken } from "../kernel/request-target-readers";
 import type { BaseContext } from "../rpc/orpc";
 

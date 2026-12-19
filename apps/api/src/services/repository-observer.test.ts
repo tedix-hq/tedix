@@ -90,7 +90,7 @@ vi.mock("@tedix/db/queries/git-commit-aliases", () => ({
 		canonicalCommit: async (sha: string) => sha,
 	}),
 }));
-vi.mock("../kernel/request-home-source", () => ({
+vi.mock("../kernel/request-policy", () => ({
 	readKernelRequestPolicy: recoveryDeps.policy,
 }));
 vi.mock("../kernel/request-target-readers", () => ({

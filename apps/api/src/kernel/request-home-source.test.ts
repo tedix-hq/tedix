@@ -13,14 +13,9 @@ import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
 import { getHomeKernelRequest } from "@tedix/db/queries/kernel-requests/home";
 import type { BaseContext } from "../rpc/orpc";
-import {
-	captureHomeKernelRequest,
-	readKernelRequestPolicy,
-	reconcileHomeKernelRequest,
-} from "./request-home-source";
-vi.mock("./request-local-source", () => ({
-	reconcileLocalKernelRequest: vi.fn(),
-}));
+import { captureHomeKernelRequest } from "./request-home-capture";
+import { reconcileHomeKernelRequest } from "./request-home-reconcile";
+import { readKernelRequestPolicy } from "./request-policy";
 const config = vi.hoisted(() => ({
 	value: {
 		version: 1,

@@ -1,5 +1,6 @@
 import * as kernelRequestQueries from "@tedix/db/queries/kernel-requests/home";
-import * as kernelRequestSource from "../../../kernel/request-home-source";
+import * as homeRequestReconciliation from "../../../kernel/request-home-reconcile";
+import * as kernelRequestPolicy from "../../../kernel/request-policy";
 import { afterEach, vi } from "vite-plus/test";
 import { kernelRuntimeTestHooks } from ".././kernel-runtime/kernel-test-hooks";
 import { setKernelToolResultRetainerForTest } from ".././kernel/write-executor-hooks";
@@ -216,8 +217,10 @@ vi.mock(
 
 afterEach(() => {
 	vi.mocked(kernelRequestQueries.getHomeKernelRequest).mockRestore?.();
-	vi.mocked(kernelRequestSource.readKernelRequestPolicy).mockRestore?.();
-	vi.mocked(kernelRequestSource.reconcileHomeKernelRequest).mockRestore?.();
+	vi.mocked(kernelRequestPolicy.readKernelRequestPolicy).mockRestore?.();
+	vi.mocked(
+		homeRequestReconciliation.reconcileHomeKernelRequest,
+	).mockRestore?.();
 	kernelRuntimeTestHooks.setDelegateRunnerForTest(null);
 	kernelRuntimeTestHooks.setChildSteerForwarderForTest(null);
 	kernelRuntimeTestHooks.setChildStopperForTest(null);

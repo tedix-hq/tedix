@@ -69,8 +69,11 @@ export async function recordHomeDelegationCompletionMessage(
 			throw baseErrorConstructors.CONFLICT({
 				message: "Durable request ownership unavailable",
 			});
-		const { readKernelRequestPolicy, reconcileHomeKernelRequest } =
-			await import("../../../kernel/request-home-source");
+		const [{ readKernelRequestPolicy }, { reconcileHomeKernelRequest }] =
+			await Promise.all([
+				import("../../../kernel/request-policy"),
+				import("../../../kernel/request-home-reconcile"),
+			]);
 		const policy = await readKernelRequestPolicy(context, row.organizationId);
 		if (policy)
 			reconcileRequest = () =>
