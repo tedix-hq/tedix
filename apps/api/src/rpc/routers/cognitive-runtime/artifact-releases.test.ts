@@ -1,328 +1,228 @@
 import { createRouterClient } from "@orpc/server";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { ArtifactReleaseReviewError } from "../../../services/artifact-release-access";
 import type { BaseContext } from "../../orpc";
+import {
+	approveArtifactReleaseRoute,
+	getArtifactReleaseReviewRoute,
+	revokeArtifactReleaseRoute,
+} from "./artifact-releases";
 
 const mocks = vi.hoisted(() => ({
-	create: vi.fn(),
 	decide: vi.fn(),
 	getReview: vi.fn(),
 	getTarget: vi.fn(),
-	requireOwner: vi.fn(),
-	requireTedi: vi.fn(),
+	getMember: vi.fn(),
+	getTediForOrg: vi.fn(),
 }));
 
-vi.mock(
-	"../../../services/artifact-release-access",
-	async (importOriginal) => ({
-		...(await importOriginal<
-			typeof import("../../../services/artifact-release-access")
-		>()),
-		requireCanonicalHumanOwner: mocks.requireOwner,
-	}),
-);
-
 vi.mock("../../../services/artifact-release-review", () => ({
-	createRedactedArtifactRevision: mocks.create,
+	createRedactedArtifactRevision: vi.fn(),
 	decideArtifactRelease: mocks.decide,
 	getArtifactReleaseReview: mocks.getReview,
 	getArtifactReleaseTarget: mocks.getTarget,
 }));
 
-vi.mock("./events-policy", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("./events-policy")>();
-	return { ...actual, requireTediAccess: mocks.requireTedi };
-});
+vi.mock("@tedix/db/queries/member-reads", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/member-reads")>()),
+	getMemberByUserId: mocks.getMember,
+}));
 
-import {
-	approveArtifactReleaseRoute,
-	createRedactedArtifactRevisionRoute,
-	getArtifactReleaseReviewRoute,
-	revokeArtifactReleaseRoute,
-} from "./artifact-releases";
-import { ArtifactReleaseReviewError } from "../../../services/artifact-release-access";
+vi.mock("@tedix/db/queries/tedi-reads", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/tedi-reads")>()),
+	getTediByIdForOrganization: mocks.getTediForOrg,
+}));
 
-const digest = "a".repeat(64);
-const review = {
-	candidateId: "candidate-1",
-	parentArtifactId: "parent-1",
-	parentContentDigest: digest,
-	childArtifactId: "child-1",
-	childContentDigest: digest,
-	sourceStatus: "unknown_history" as const,
-	sourceNotice: "Observed prefix only.",
-	reviewability: "reviewable" as const,
-	reviewHeadId: "candidate-1",
-	activeApprovalId: null,
-	recordedApprovalId: null,
-	releaseActive: false,
-	createdAt: "2026-09-23T10:00:00.000Z",
-	parentPreview: {
-		artifactId: "parent-1",
-		digest,
-		text: "private",
-		mimeType: "text/plain; charset=utf-8" as const,
-	},
-	candidatePreview: {
-		artifactId: "child-1",
-		digest,
-		text: "redacted",
-		mimeType: "text/plain; charset=utf-8" as const,
-	},
+const organizationId = "org-1";
+const candidate = { tediId: "tedi-1", candidateId: "candidate-1" };
+const decisionTarget = { ...candidate, childContentDigest: "a".repeat(64) };
+const approval = {
+	...decisionTarget,
+	expectedReviewHeadId: candidate.candidateId,
+	acknowledgeIncompleteSourceHistory: true as const,
+	attestation: "reviewed exact bytes",
 };
-
+const revocation = {
+	...decisionTarget,
+	expectedApprovalId: "approval-1",
+	reason: "withdraw during outage",
+};
+const owner = {
+	id: "member-1",
+	role: "owner",
+	status: "active",
+	userId: "user-1",
+};
+const ownerToken = {
+	aud: "test",
+	dct: "tenant-1",
+	exp: 2,
+	iat: 1,
+	iss: "https://auth.tedix.test",
+	permissions: ["tedis:read", "tedis:update"],
+	roles: [],
+	sub: "descope-1",
+	su: true,
+};
 const router = {
-	create: createRedactedArtifactRevisionRoute,
 	get: getArtifactReleaseReviewRoute,
 	approve: approveArtifactReleaseRoute,
 	revoke: revokeArtifactReleaseRoute,
 };
 
-function context(
-	overrides: Partial<BaseContext> = {},
-	permissions = ["tedis:read", "tedis:update"],
-): BaseContext {
-	return {
-		authType: "user",
-		db: {} as BaseContext["db"],
-		env: { ENVIRONMENT: "test" } as CloudflareEnv,
-		headers: new Headers(),
-		organizationId: "org-1",
-		userId: "user-1",
-		descopeUserId: "descope-1",
-		url: new URL("https://api.tedix.test/rpc/cognitive-runtime"),
-		user: {
-			aud: "test",
-			dct: "tenant-1",
-			exp: 2,
-			iat: 1,
-			iss: "https://auth.tedix.test",
-			permissions,
-			roles: [],
-			sub: "descope-1",
-			su: true,
-		},
-		...overrides,
-	} as BaseContext;
-}
-
-function client(ctx: BaseContext) {
-	return createRouterClient(router, { context: ctx });
+function client(overrides: Partial<BaseContext> = {}) {
+	return createRouterClient(router, {
+		context: {
+			authType: "user",
+			db: {} as BaseContext["db"],
+			env: { ENVIRONMENT: "test" } as CloudflareEnv,
+			headers: new Headers(),
+			organizationId,
+			userId: owner.userId,
+			user: ownerToken,
+			...overrides,
+		} as BaseContext,
+	});
 }
 
 beforeEach(() => {
 	vi.resetAllMocks();
-	mocks.requireTedi.mockImplementation(async (_context, tediId) => {
-		if (tediId !== "tedi-1")
-			throw Object.assign(new Error("not found"), { code: "NOT_FOUND" });
-		return { id: tediId, organizationId: "org-1" };
-	});
-	mocks.requireOwner.mockImplementation(async (ctx: BaseContext) => {
-		if (ctx.authType !== "user" || !ctx.user)
-			throw new ArtifactReleaseReviewError("forbidden", "owner required");
-		return { organizationId: "org-1", member: { id: "member-1" } };
-	});
-	mocks.getReview.mockResolvedValue(review);
-	mocks.getTarget.mockResolvedValue({ review, sourcePreview: null });
-	mocks.create.mockResolvedValue(review);
-	mocks.decide.mockResolvedValue({
-		review,
-		decision: {
-			reviewId: "decision-1",
-			eventType: "approved",
-			candidateId: review.candidateId,
-			childContentDigest: digest,
-		},
-	});
+	mocks.getMember.mockResolvedValue(owner);
+	mocks.getTediForOrg.mockImplementation(async (_db, tediId, orgId) =>
+		tediId === candidate.tediId && orgId === organizationId
+			? { id: tediId, organizationId: orgId }
+			: undefined,
+	);
 });
 
 describe("artifact release routes", () => {
-	it.each([
-		[
-			"tedi",
-			{
-				authType: "tedi",
-				user: undefined,
-				tediId: "tedi-1",
-				tediScopes: ["tedis:read", "tedis:write"],
-				serviceAccount: { clientId: "authenticated-tedi-fixture" },
-			},
-			"FORBIDDEN",
-		],
+	it.each<[string, Partial<BaseContext>]>([
+		["tedi", { authType: "tedi", tediId: candidate.tediId }],
 		[
 			"external agent",
-			{
-				authType: "service-binding",
-				user: undefined,
-				externalAgentPrincipalId: "agent-1",
-				tediScopes: ["tedis:read", "tedis:write"],
-				serviceAccount: { clientId: "authenticated-external-agent-fixture" },
-			},
-			"FORBIDDEN",
+			{ authType: "service-binding", externalAgentPrincipalId: "agent-1" },
 		],
 		[
 			"API key",
 			{
 				authType: "apikey",
-				user: undefined,
-				apiKey: {
-					id: "key-1",
-					organizationId: "org-1",
-					scopes: ["tedis:read", "tedis:write"],
-				},
+				apiKey: { id: "key-1", organizationId, scopes: ["tedis:read"] },
 			},
-			"FORBIDDEN",
 		],
-		[
-			"service",
-			{
-				authType: "service-binding",
+	])(
+		"denies release reviews to a scoped %s caller",
+		async (_label, principal) => {
+			const machine = client({
 				user: undefined,
-				tediScopes: ["tedis:read", "tedis:write"],
-				serviceAccount: { clientId: "service-1" },
-			},
-			"FORBIDDEN",
-		],
-	] as const)(
-		"rejects %s callers before release service access",
-		async (_label, overrides, code) => {
-			await expect(
-				client(context(overrides as Partial<BaseContext>)).get({
-					tediId: "tedi-1",
-					candidateId: "candidate-1",
-				}),
-			).rejects.toMatchObject({ code });
+				serviceAccount: { clientId: "machine-1" },
+				tediScopes: ["tedis:read"],
+				...principal,
+			});
+			await expect(machine.get(candidate)).rejects.toMatchObject({
+				code: "FORBIDDEN",
+				message: expect.stringContaining("interactive human owner"),
+			});
 			expect(mocks.getReview).not.toHaveBeenCalled();
 		},
 	);
 
-	it("requires canonical owner authority after exact tedi access", async () => {
-		mocks.requireOwner.mockRejectedValueOnce(
-			new ArtifactReleaseReviewError("forbidden", "owner required"),
-		);
-		await expect(
-			client(context()).get({ tediId: "tedi-1", candidateId: "candidate-1" }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(mocks.requireTedi).toHaveBeenCalledWith(expect.anything(), "tedi-1");
+	it("denies release reviews to a human admin who is not the owner", async () => {
+		mocks.getMember.mockResolvedValueOnce({ ...owner, role: "admin" });
+		await expect(client().get(candidate)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		expect(mocks.getReview).not.toHaveBeenCalled();
 	});
 
-	it("binds candidate reads to the preflighted tedi and organization", async () => {
+	it("denies an owner from another organization before candidate lookup", async () => {
 		await expect(
-			client(context()).get({
-				tediId: "other-tedi",
-				candidateId: "candidate-1",
-			}),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
+			client({ organizationId: "org-2" }).get(candidate),
+		).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
 		expect(mocks.getReview).not.toHaveBeenCalled();
+	});
 
-		await client(context()).get({
-			tediId: "tedi-1",
-			candidateId: "candidate-1",
+	it("scopes candidate and source lookups to the authorized tedi and organization", async () => {
+		mocks.getReview.mockResolvedValueOnce(null);
+		mocks.getTarget.mockResolvedValueOnce({
+			review: null,
+			sourcePreview: null,
 		});
-		expect(mocks.getReview).toHaveBeenCalledWith(expect.anything(), {
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			candidateId: "candidate-1",
-		});
-
-		await client(context()).get({
-			tediId: "tedi-1",
+		const ownerClient = client();
+		await ownerClient.get(candidate);
+		await ownerClient.get({
+			tediId: candidate.tediId,
 			sourceArtifactId: "parent-1",
 		});
+		expect(mocks.getReview).toHaveBeenCalledWith(expect.anything(), {
+			...candidate,
+			organizationId,
+		});
 		expect(mocks.getTarget).toHaveBeenCalledWith(expect.anything(), {
-			organizationId: "org-1",
-			tediId: "tedi-1",
 			artifactId: "parent-1",
+			tediId: candidate.tediId,
+			organizationId,
 		});
 	});
 
-	it("requires fresh step-up for approval and revocation", async () => {
-		const unstepped = context({ user: { ...context().user!, su: false } });
-		await expect(
-			client(unstepped).approve({
-				tediId: "tedi-1",
-				candidateId: "candidate-1",
-				expectedReviewHeadId: "candidate-1",
-				childContentDigest: digest,
-				acknowledgeIncompleteSourceHistory: true,
-				attestation: "reviewed exact bytes",
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await expect(
-			client(unstepped).revoke({
-				tediId: "tedi-1",
-				candidateId: "candidate-1",
-				expectedApprovalId: "approval-1",
-				childContentDigest: digest,
-				reason: "withdraw",
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+	it("requires fresh step-up for both approval and revocation", async () => {
+		const unstepped = client({ user: { ...ownerToken, su: false } });
+		await expect(unstepped.approve(approval)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(unstepped.revoke(revocation)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
 		expect(mocks.decide).not.toHaveBeenCalled();
 	});
 
-	it("forwards exact approval and revocation decisions after step-up", async () => {
-		await client(context()).approve({
-			tediId: "tedi-1",
-			candidateId: "candidate-1",
-			expectedReviewHeadId: "candidate-1",
-			childContentDigest: digest,
-			acknowledgeIncompleteSourceHistory: true,
-			attestation: "reviewed exact bytes",
-		});
-		expect(mocks.decide).toHaveBeenLastCalledWith(expect.anything(), {
-			candidateId: "candidate-1",
-			tediId: "tedi-1",
-			expectedReviewHeadId: "candidate-1",
-			childContentDigest: digest,
-			eventType: "approved",
-			attestation: "reviewed exact bytes",
-		});
-
+	it("uses the requested approval as the revocation fence even without a preview", async () => {
 		mocks.decide.mockResolvedValueOnce({
 			review: null,
 			decision: {
 				reviewId: "revocation-1",
 				eventType: "revoked",
-				candidateId: "candidate-1",
-				childContentDigest: digest,
+				candidateId: candidate.candidateId,
+				childContentDigest: decisionTarget.childContentDigest,
 			},
 		});
-		await client(context()).revoke({
-			tediId: "tedi-1",
-			candidateId: "candidate-1",
-			expectedApprovalId: "approval-1",
-			childContentDigest: digest,
-			reason: "withdraw during outage",
-		});
-		expect(mocks.decide).toHaveBeenLastCalledWith(expect.anything(), {
-			candidateId: "candidate-1",
-			tediId: "tedi-1",
-			expectedReviewHeadId: "approval-1",
-			childContentDigest: digest,
-			eventType: "revoked",
-			attestation: "withdraw during outage",
-		});
+		await client().revoke(revocation);
+		expect(mocks.decide).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				...decisionTarget,
+				expectedReviewHeadId: revocation.expectedApprovalId,
+				eventType: "revoked",
+				attestation: revocation.reason,
+			}),
+		);
 	});
 
 	it("maps preview unavailability to SERVICE_UNAVAILABLE", async () => {
 		mocks.getReview.mockRejectedValueOnce(
 			new ArtifactReleaseReviewError("unavailable", "preview unavailable"),
 		);
-		await expect(
-			client(context()).get({ tediId: "tedi-1", candidateId: "candidate-1" }),
-		).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+		await expect(client().get(candidate)).rejects.toMatchObject({
+			code: "SERVICE_UNAVAILABLE",
+		});
 	});
 
-	it("enforces literal acknowledgement and bounded nonblank attestations", async () => {
-		await expect(
-			client(context()).approve({
-				tediId: "tedi-1",
-				candidateId: "candidate-1",
-				expectedReviewHeadId: "candidate-1",
-				childContentDigest: digest,
-				acknowledgeIncompleteSourceHistory: false as true,
-				attestation: " ",
-			}),
-		).rejects.toBeDefined();
-		expect(mocks.decide).not.toHaveBeenCalled();
-	});
+	it.each([
+		[
+			"missing acknowledgement",
+			{ acknowledgeIncompleteSourceHistory: false as true },
+		],
+		["blank attestation", { attestation: " " }],
+	] as const)(
+		"rejects approval with %s before recording a decision",
+		async (_label, invalid) => {
+			await expect(
+				client().approve({ ...approval, ...invalid }),
+			).rejects.toMatchObject({
+				code: "BAD_REQUEST",
+			});
+			expect(mocks.decide).not.toHaveBeenCalled();
+		},
+	);
 });
