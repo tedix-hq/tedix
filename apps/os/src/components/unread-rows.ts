@@ -26,21 +26,23 @@ export type UnreadRow = {
 
 /**
  * One row per conversation and per file, newest first. Chat items that name
- * no conversation stay separate rows.
+ * no conversation, and file items with no output, stay separate rows.
  */
 export function unreadRows(items: readonly WorkspaceUnreadItem[]): UnreadRow[] {
 	const rows: UnreadRow[] = [];
-	const byConversation = new Map<string, UnreadRow>();
+	const byKey = new Map<string, UnreadRow>();
 	for (const item of items) {
-		const conversationId =
-			item.kind === "file" ? undefined : item.conversationId;
-		const known = conversationId && byConversation.get(conversationId);
+		const key =
+			item.kind === "file"
+				? item.outputId && `file:${item.outputId}`
+				: item.conversationId;
+		const known = key && byKey.get(key);
 		if (known) {
 			known.count += 1;
 			continue;
 		}
 		const row = { item, count: 1 };
-		if (conversationId) byConversation.set(conversationId, row);
+		if (key) byKey.set(key, row);
 		rows.push(row);
 	}
 	return rows;
