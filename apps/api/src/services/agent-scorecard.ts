@@ -49,15 +49,17 @@ export function summarizeTediScorecard(activity: Activity, now: number) {
 			run.status === "cancelled"
 		)
 			row.finished++;
-		if (run.startedAt && row.durationMs !== null) {
-			const duration =
-				(run.finishedAt ? Date.parse(run.finishedAt) : now) -
-				Date.parse(run.startedAt);
-			row.durationMs =
-				Number.isFinite(duration) && duration >= 0
-					? row.durationMs + duration
-					: null;
-		} else row.durationMs = null;
+		// A queued run has not used any time yet; only a finished run without a
+		// start, or with unreadable times, makes the total unknown.
+		if (row.durationMs === null || (!run.startedAt && !run.finishedAt)) return;
+		const duration = run.startedAt
+			? (run.finishedAt ? Date.parse(run.finishedAt) : now) -
+				Date.parse(run.startedAt)
+			: Number.NaN;
+		row.durationMs =
+			Number.isFinite(duration) && duration >= 0
+				? row.durationMs + duration
+				: null;
 	};
 	// A Home delegation represents its child once, even when several mirrors name it.
 	const children = new Set<string>();
