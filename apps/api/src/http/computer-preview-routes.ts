@@ -14,6 +14,9 @@ const cookieName = "__Secure-tedix-preview";
 const pathPattern =
 	/^\/computer-preview\/(open|view)\/([a-zA-Z0-9_-]{1,128})\/([a-zA-Z0-9_-]{1,128})\/([a-zA-Z0-9_-]{1,200})\/([a-f0-9-]{36})(\/.*)?$/;
 
+// A hung preview server must not hold the browser request open until the platform limit.
+const upstreamTimeoutMs = 30_000;
+
 const noStore = {
 	"Cache-Control": "private, no-store",
 	"Cross-Origin-Opener-Policy": "same-origin",
@@ -223,20 +226,33 @@ async function handleComputerPreview(c: PreviewContext) {
 	if (!tedi?.slug || !c.env.TEDI_SERVICE)
 		return refuse(404, "Preview not found");
 	const path = subpath + url.search;
-	const upstream = await c.env.TEDI_SERVICE.fetch(
-		new Request("https://tedi/api/admin/workstation/preview/browse", {
-			method: "POST",
-			headers: {
-				"Content-Type": "application/json",
-				"X-Service-Binding": "true",
-				"X-Tedix-Host": tediHost(c.env, tedi.slug),
-				"X-Tedix-Org-Id": orgId!,
-				"X-Tedix-Tedi-Id": tedi.id,
-				"X-Tedix-Workstation": "true",
-			},
-			body: JSON.stringify({ leaseId, previewId, path, method: c.req.method }),
-		}),
-	);
+	let upstream: Response;
+	try {
+		upstream = await c.env.TEDI_SERVICE.fetch(
+			new Request("https://tedi/api/admin/workstation/preview/browse", {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					"X-Service-Binding": "true",
+					"X-Tedix-Host": tediHost(c.env, tedi.slug),
+					"X-Tedix-Org-Id": orgId!,
+					"X-Tedix-Tedi-Id": tedi.id,
+					"X-Tedix-Workstation": "true",
+				},
+				body: JSON.stringify({
+					leaseId,
+					previewId,
+					path,
+					method: c.req.method,
+				}),
+				signal: AbortSignal.timeout(upstreamTimeoutMs),
+			}),
+		);
+	} catch (error) {
+		if (error instanceof Error && error.name === "TimeoutError")
+			return refuse(504, "Preview server is not responding");
+		throw error;
+	}
 	if (upstream.headers.get("X-Tedix-Computer-Preview") !== "true") {
 		await upstream.body?.cancel();
 		return upstream.status === 404
