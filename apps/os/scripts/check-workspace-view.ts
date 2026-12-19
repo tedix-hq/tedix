@@ -3,10 +3,8 @@ import { join } from "node:path";
 import { chromium } from "playwright";
 import * as z from "zod";
 import type { AgentBrowserGateway } from "../src/auth/agent-browser-gateway";
-import {
-	checkBilling,
-	checkSidebarPages,
-} from "./workspace-view/account-pages";
+import { checkBilling } from "./workspace-view/billing-page";
+import { checkSidebarPages } from "./workspace-view/sidebar-pages";
 import { resolveAgentSession } from "./workspace-view/agent-session";
 import {
 	checkAppBindings,
