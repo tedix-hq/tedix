@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vite-plus/test";
-import type { LiveNode } from "@tedix/api-contract/utils/live-document";
+import type { LiveNode } from "@tedix/api-contract/utils/live-document-types";
 import { CollabRoom } from "@/collab/room";
 import type { CollabRoomState, CollabSocket } from "@/collab/collab-access";
 import {

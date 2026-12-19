@@ -26,21 +26,23 @@
  */
 
 import type { WorkspaceOutputRevisionNotice } from "@tedix/api-contract/utils/workspace-room";
+import type {
+	LiveChange,
+	LiveDocumentView,
+	LiveNode,
+	LiveOp,
+	LiveOpResult,
+	LiveRecovery,
+} from "@tedix/api-contract/utils/live-document-types";
 import {
 	isLiveId,
-	type LiveChange,
-	type LiveDocumentView,
-	type LiveNode,
-	type LiveOp,
-	type LiveOpResult,
-	type LiveRecovery,
 	LIVE_MAX_OPS_PER_FRAME,
 	parseLiveChange,
 	parseLiveDocumentView,
 	parseLiveOp,
 	parseLiveOpResult,
 	parseLiveRecovery,
-} from "@tedix/api-contract/utils/live-document";
+} from "@tedix/api-contract/utils/live-document-wire";
 import type { CodeContent } from "./ot/code-change";
 import {
 	type CodeChangeRow,

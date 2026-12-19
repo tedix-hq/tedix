@@ -1,17 +1,21 @@
 import {
 	applyLiveOp,
-	LIVE_MAX_BLOCK_BYTES,
-	LIVE_MAX_BLOCKS,
-	type LiveBlock,
-	type LiveChange,
-	type LiveDocumentState,
-	type LiveDocumentView,
-	type LiveNode,
-	type LiveOp,
-	type LiveOpResult,
-	type LiveRecovery,
 	seedLiveDocument,
 } from "@tedix/api-contract/utils/live-document";
+import {
+	LIVE_MAX_BLOCK_BYTES,
+	LIVE_MAX_BLOCKS,
+} from "@tedix/api-contract/utils/live-document-blocks";
+import type {
+	LiveBlock,
+	LiveChange,
+	LiveDocumentState,
+	LiveDocumentView,
+	LiveNode,
+	LiveOp,
+	LiveOpResult,
+	LiveRecovery,
+} from "@tedix/api-contract/utils/live-document-types";
 import type { OtAuthorityStorage } from "./ot/ot-authority-types";
 
 /**

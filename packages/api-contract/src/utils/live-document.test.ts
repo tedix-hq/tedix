@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-	alignLiveBlocks,
-	applyLiveOp,
-	type LiveNode,
-	type LiveOp,
-	seedLiveDocument,
-} from "./live-document";
+import { alignLiveBlocks } from "./live-document-blocks";
+import type { LiveNode, LiveOp } from "./live-document-types";
+import { applyLiveOp, seedLiveDocument } from "./live-document";
 
 const p = (text: string, marks?: LiveNode["marks"]): LiveNode => ({
 	type: "paragraph",

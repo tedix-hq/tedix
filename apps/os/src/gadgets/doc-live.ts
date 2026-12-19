@@ -1,18 +1,20 @@
+import { mergeLiveNodes } from "@tedix/api-contract/utils/live-document";
 import {
 	alignLiveBlocks,
-	type LiveBlock,
-	type LiveChange,
-	type LiveDocumentView,
-	type LiveNode,
-	type LiveOp,
-	type LiveOpResult,
-	type LiveRecovery,
 	liveNodeKey,
-	mergeLiveNodes,
 	newLiveBlockId,
 	sameLiveNode,
 	seedLiveBlockIds,
-} from "@tedix/api-contract/utils/live-document";
+} from "@tedix/api-contract/utils/live-document-blocks";
+import type {
+	LiveBlock,
+	LiveChange,
+	LiveDocumentView,
+	LiveNode,
+	LiveOp,
+	LiveOpResult,
+	LiveRecovery,
+} from "@tedix/api-contract/utils/live-document-types";
 import { mergeRichTextBlock } from "@tedix/api-contract/utils/output-merge";
 
 /**

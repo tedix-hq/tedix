@@ -5,7 +5,7 @@ import type {
 	LiveOp,
 	LiveOpResult,
 	LiveRecovery,
-} from "@tedix/api-contract/utils/live-document";
+} from "@tedix/api-contract/utils/live-document-types";
 import type { DocClientBridge, DocumentContent } from "./doc-client-types";
 import { LiveDocSync, type LiveTransport } from "./doc-live";
 import type { createDocSessionCommands } from "./doc-session-commands";

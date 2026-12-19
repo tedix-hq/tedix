@@ -1,10 +1,22 @@
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
-import type { OsRichTextNode } from "@tedix/api-contract/schemas/os-output-document";
 import {
 	mergeOutputContent,
 	mergeRichTextBlock,
 	type OutputMergePreference,
 } from "@tedix/api-contract/utils/output-merge";
+import {
+	LIVE_MAX_BLOCKS,
+	sameLiveNode,
+	seedLiveBlockIds,
+} from "./live-document-blocks";
+import type {
+	LiveChange,
+	LiveDocumentState,
+	LiveNode,
+	LiveOp,
+	LiveOpResult,
+	LiveOpStatus,
+} from "./live-document-types";
 
 /**
  * Live editing of one document by several people at once.
@@ -32,118 +44,8 @@ import {
  * the editor (which builds them and lines blocks up with what it shows).
  */
 
-export type LiveNode = OsRichTextNode;
-
-export interface LiveBlock {
-	id: string;
-	version: number;
-	node: LiveNode;
-}
-
-/** An edit the room kept aside instead of applying. */
-export interface LiveRecovery {
-	id: string;
-	blockId: string;
-	/** The edit that did not land; `null` when it was a deletion. */
-	node: LiveNode | null;
-	/** The block it followed when it was written, to restore it near there. */
-	after: string | null;
-	author: string;
-	at: number;
-}
-
-export type LiveOp =
-	| {
-			opId: string;
-			kind: "put";
-			blockId: string;
-			/** The block before it; only used when the block is new. */
-			after: string | null;
-			/** The block version the edit was made on; `null` for a new block. */
-			base: number | null;
-			/** The block as it was at `base`, so a stale edit can still merge. */
-			from?: LiveNode;
-			node: LiveNode;
-			/** Restoring a recovery: the recovery is cleared as this lands. */
-			resolves?: string;
-	  }
-	| { opId: string; kind: "delete"; blockId: string; base: number }
-	/** Keep an edit aside for recovery without changing the document. */
-	| {
-			opId: string;
-			kind: "retain";
-			blockId: string;
-			after: string | null;
-			node: LiveNode | null;
-	  }
-	| { opId: string; kind: "dismiss"; recoveryId: string };
-
-export type LiveOpStatus = "applied" | "merged" | "conflict" | "duplicate";
-
-export interface LiveOpResult {
-	opId: string;
-	status: LiveOpStatus;
-	blockId: string | null;
-	/** The block as the room now has it: `null` when it is not in the document. */
-	block: LiveBlock | null;
-	/** The block before it in the document. */
-	after: string | null;
-}
-
-/** One block as the room changed it, as every subscribed tab is told. */
-export interface LiveChange {
-	opId: string | null;
-	blockId: string;
-	/** `null` when the block was removed. */
-	block: LiveBlock | null;
-	after: string | null;
-}
-
-export interface LiveDocumentState {
-	/** Bumped for every accepted change; a block's version is the seq it changed at. */
-	seq: number;
-	/** The newest saved revision the room's content is known to include. */
-	revision: number;
-	revisionId: string | null;
-	/** The highest seq a tab reported as saved. */
-	savedSeq: number;
-	blocks: LiveBlock[];
-	recoveries: LiveRecovery[];
-	/** Recently applied op ids, oldest first, so a resent op is not applied twice. */
-	applied: string[];
-}
-
 export const LIVE_APPLIED_MEMORY = 512;
 export const LIVE_RECOVERY_LIMIT = 50;
-export const LIVE_MAX_OPS_PER_FRAME = 64;
-export const LIVE_MAX_BLOCKS = 2_000;
-/**
- * A block bigger than this, or a document with more blocks than
- * `LIVE_MAX_BLOCKS`, is not shared live; it travels with the normal save only.
- * Both keep each stored record of the room under its per-value limit.
- */
-export const LIVE_MAX_BLOCK_BYTES = 96 * 1024;
-
-const ID = /^[A-Za-z0-9:_-]{1,40}$/;
-
-export function isLiveId(value: unknown): value is string {
-	return typeof value === "string" && ID.test(value);
-}
-
-/** A new random block id. */
-export function newLiveBlockId(): string {
-	return crypto.randomUUID().replaceAll("-", "").slice(0, 16);
-}
-
-/**
- * The ids of a document read from a saved revision, before any room knew it.
- * Two tabs that open the same revision give its blocks the same ids, so the
- * first to reach the room and the second agree on what each block is.
- */
-export function seedLiveBlockIds(revisionId: string, count: number): string[] {
-	const prefix = revisionId.replaceAll("-", "").slice(0, 12);
-	return Array.from({ length: count }, (_, index) => `r${prefix}-${index}`);
-}
 
 export function emptyLiveDocument(): LiveDocumentState {
 	return {
@@ -155,17 +57,6 @@ export function emptyLiveDocument(): LiveDocumentState {
 		recoveries: [],
 		applied: [],
 	};
-}
-
-export function liveNodeKey(node: LiveNode | null | undefined): string {
-	return node == null ? "" : JSON.stringify(node);
-}
-
-export function sameLiveNode(
-	a: LiveNode | null | undefined,
-	b: LiveNode | null | undefined,
-): boolean {
-	return a === b || liveNodeKey(a) === liveNodeKey(b);
 }
 
 /** Start a room's copy of a document from a saved revision. */
@@ -380,259 +271,6 @@ export function applyLiveOp(
 		result: describe(status, op.blockId),
 		changes: [changed(op.blockId)],
 		recoveriesChanged,
-	};
-}
-
-/**
- * Line up the blocks a tab shows with the blocks it last knew, so each shown
- * block gets the id of the block it came from. Unchanged blocks keep their
- * ids; between two unchanged blocks, changed ones are paired in order; what is
- * left over is new (a fresh id) or was removed.
- */
-export function alignLiveBlocks(
-	known: readonly { id: string; node: LiveNode }[],
-	shown: readonly LiveNode[],
-	newId: (index: number) => string = newLiveBlockId,
-): string[] {
-	const ids: (string | undefined)[] = Array.from({ length: shown.length });
-	const a = known.map((block) => liveNodeKey(block.node));
-	const b = shown.map((node) => liveNodeKey(node));
-	let start = 0;
-	while (start < a.length && start < b.length && a[start] === b[start]) {
-		ids[start] = known[start]!.id;
-		start++;
-	}
-	let endA = a.length;
-	let endB = b.length;
-	while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
-		ids[endB - 1] = known[endA - 1]!.id;
-		endA--;
-		endB--;
-	}
-	// The middle, where things changed: match equal blocks, then pair the rest.
-	const pairs: [number, number][] = [];
-	const rows = endA - start;
-	const cols = endB - start;
-	if (rows > 0 && cols > 0 && rows * cols <= 250_000) {
-		const table = Array.from(
-			{ length: rows + 1 },
-			() => new Uint32Array(cols + 1),
-		);
-		for (let i = rows - 1; i >= 0; i--)
-			for (let j = cols - 1; j >= 0; j--)
-				table[i]![j] =
-					a[start + i] === b[start + j]
-						? table[i + 1]![j + 1]! + 1
-						: Math.max(table[i + 1]![j]!, table[i]![j + 1]!);
-		let i = 0;
-		let j = 0;
-		while (i < rows && j < cols) {
-			if (a[start + i] === b[start + j]) {
-				pairs.push([start + i, start + j]);
-				i++;
-				j++;
-			} else if (table[i + 1]![j]! >= table[i]![j + 1]!) i++;
-			else j++;
-		}
-	}
-	pairs.push([endA, endB]);
-	let fromA = start;
-	let fromB = start;
-	for (const [matchA, matchB] of pairs) {
-		const gap = Math.min(matchA - fromA, matchB - fromB);
-		for (let k = 0; k < gap; k++) ids[fromB + k] = known[fromA + k]!.id;
-		if (matchA < endA) ids[matchB] = known[matchA]!.id;
-		fromA = matchA + 1;
-		fromB = matchB + 1;
-	}
-	const used = new Set<string>();
-	return ids.map((id, index) => {
-		const value = id && !used.has(id) ? id : newId(index);
-		used.add(value);
-		return value;
-	});
-}
-
-// =======================================================================================
-// Wire decoding. Structure only; the room applies the rules above.
-
-function record(value: unknown): Record<string, unknown> | null {
-	return typeof value === "object" && value !== null && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: null;
-}
-
-function isNode(value: unknown): value is LiveNode {
-	const node = record(value);
-	return (
-		!!node &&
-		typeof node.type === "string" &&
-		node.type.length > 0 &&
-		node.type.length <= 80 &&
-		(node.content === undefined || Array.isArray(node.content)) &&
-		(node.text === undefined || typeof node.text === "string")
-	);
-}
-
-function version(value: unknown): number | null {
-	return Number.isSafeInteger(value) && (value as number) >= 0
-		? (value as number)
-		: null;
-}
-
-export function parseLiveOp(value: unknown): LiveOp | null {
-	const input = record(value);
-	if (!input || !isLiveId(input.opId)) return null;
-	const opId = input.opId;
-	if (input.kind === "dismiss")
-		return isLiveId(input.recoveryId)
-			? { opId, kind: "dismiss", recoveryId: input.recoveryId }
-			: null;
-	if (!isLiveId(input.blockId)) return null;
-	const blockId = input.blockId;
-	const after =
-		input.after === null || input.after === undefined
-			? null
-			: isLiveId(input.after)
-				? input.after
-				: undefined;
-	if (input.kind === "delete") {
-		const base = version(input.base);
-		return base === null ? null : { opId, kind: "delete", blockId, base };
-	}
-	if (input.kind === "retain") {
-		if (after === undefined) return null;
-		if (input.node !== null && !isNode(input.node)) return null;
-		return {
-			opId,
-			kind: "retain",
-			blockId,
-			after,
-			node: input.node as LiveNode | null,
-		};
-	}
-	if (input.kind !== "put" || after === undefined || !isNode(input.node))
-		return null;
-	const base = input.base === null ? null : version(input.base);
-	if (base === null && input.base !== null) return null;
-	if (input.from !== undefined && !isNode(input.from)) return null;
-	if (input.resolves !== undefined && !isLiveId(input.resolves)) return null;
-	return {
-		opId,
-		kind: "put",
-		blockId,
-		after,
-		base,
-		node: input.node,
-		...(input.from !== undefined ? { from: input.from as LiveNode } : {}),
-		...(input.resolves !== undefined
-			? { resolves: input.resolves as string }
-			: {}),
-	};
-}
-
-export function parseLiveBlock(value: unknown): LiveBlock | null {
-	const input = record(value);
-	const v = version(input?.version);
-	return input && isLiveId(input.id) && v !== null && isNode(input.node)
-		? { id: input.id, version: v, node: input.node }
-		: null;
-}
-
-export function parseLiveChange(value: unknown): LiveChange | null {
-	const input = record(value);
-	if (!input || !isLiveId(input.blockId)) return null;
-	const block = input.block === null ? null : parseLiveBlock(input.block);
-	if (input.block !== null && !block) return null;
-	if (input.after !== null && !isLiveId(input.after)) return null;
-	if (input.opId !== null && !isLiveId(input.opId)) return null;
-	return {
-		opId: input.opId as string | null,
-		blockId: input.blockId,
-		block,
-		after: input.after as string | null,
-	};
-}
-
-export function parseLiveOpResult(value: unknown): LiveOpResult | null {
-	const input = record(value);
-	if (
-		!input ||
-		!isLiveId(input.opId) ||
-		!["applied", "merged", "conflict", "duplicate"].includes(
-			String(input.status),
-		) ||
-		(input.blockId !== null && !isLiveId(input.blockId)) ||
-		(input.after !== null && !isLiveId(input.after))
-	)
-		return null;
-	const block = input.block === null ? null : parseLiveBlock(input.block);
-	if (input.block !== null && !block) return null;
-	return {
-		opId: input.opId,
-		status: input.status as LiveOpStatus,
-		blockId: input.blockId as string | null,
-		block,
-		after: input.after as string | null,
-	};
-}
-
-export function parseLiveRecovery(value: unknown): LiveRecovery | null {
-	const input = record(value);
-	if (
-		!input ||
-		!isLiveId(input.id) ||
-		!isLiveId(input.blockId) ||
-		(input.node !== null && !isNode(input.node)) ||
-		(input.after !== null && !isLiveId(input.after)) ||
-		typeof input.author !== "string" ||
-		!Number.isFinite(input.at)
-	)
-		return null;
-	return {
-		id: input.id,
-		blockId: input.blockId,
-		node: input.node as LiveNode | null,
-		after: input.after as string | null,
-		author: input.author,
-		at: Number(input.at),
-	};
-}
-
-/** The part of the room's copy a tab is sent when it subscribes. */
-export interface LiveDocumentView {
-	seq: number;
-	revision: number;
-	revisionId: string | null;
-	savedSeq: number;
-	blocks: LiveBlock[];
-	recoveries: LiveRecovery[];
-}
-
-export function parseLiveDocumentView(value: unknown): LiveDocumentView | null {
-	const input = record(value);
-	if (
-		!input ||
-		!Array.isArray(input.blocks) ||
-		!Array.isArray(input.recoveries)
-	)
-		return null;
-	const seq = version(input.seq);
-	const revision = version(input.revision);
-	const savedSeq = version(input.savedSeq);
-	if (seq === null || revision === null || savedSeq === null) return null;
-	if (input.revisionId !== null && typeof input.revisionId !== "string")
-		return null;
-	const blocks = input.blocks.map(parseLiveBlock);
-	const recoveries = input.recoveries.map(parseLiveRecovery);
-	if (blocks.some((b) => !b) || recoveries.some((r) => !r)) return null;
-	return {
-		seq,
-		revision,
-		revisionId: input.revisionId as string | null,
-		savedSeq,
-		blocks: blocks as LiveBlock[],
-		recoveries: recoveries as LiveRecovery[],
 	};
 }
 
