@@ -39,6 +39,7 @@ import {
 	listLimitSchema,
 	nameSchema,
 	outputIdInput,
+	outputReviseConflictErrors,
 } from "@tedix/api-contract/schemas/os-workspace-procedure-schemas";
 
 export const outputsContract = oc.router({
@@ -401,7 +402,7 @@ export const outputsContract = oc.router({
 			}),
 		),
 	revise: oc
-		.errors(revisionConflictErrors)
+		.errors(outputReviseConflictErrors)
 		.route({
 			mcp: {
 				tool: "revise_os_output",

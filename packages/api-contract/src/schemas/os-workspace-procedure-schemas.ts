@@ -1,23 +1,42 @@
 import * as z from "zod";
 import { OsBlueprintPreflightSchema } from "@tedix/api-contract/schemas/os-blueprint-definition";
 
+const revisionConflictData = z.object({
+	expectedRevision: z.number().int(),
+	currentRevision: z
+		.number()
+		.int()
+		.nullable()
+		.describe(
+			"Latest persisted revision at conflict time; null when no revision exists yet",
+		),
+});
+
 export const revisionConflictErrors = {
 	CONFLICT: {
 		message: "Revision conflict",
-		data: z
-			.object({
-				expectedRevision: z.number().int(),
-				currentRevision: z
-					.number()
-					.int()
+		data: revisionConflictData
+			.optional()
+			.describe(
+				"Present when an expectedRevision compare-and-swap lost against a concurrent revision write",
+			),
+	},
+} as const;
+
+export const outputReviseConflictErrors = {
+	CONFLICT: {
+		...revisionConflictErrors.CONFLICT,
+		data: revisionConflictData
+			.extend({
+				expectedRevision: revisionConflictData.shape.expectedRevision
 					.nullable()
 					.describe(
-						"Latest persisted revision at conflict time; null when no revision exists yet",
+						"Null when the expected revision ID cannot be resolved for this output",
 					),
 			})
 			.optional()
 			.describe(
-				"Present when an expectedRevision compare-and-swap lost against a concurrent revision write",
+				"Present when the expected revision no longer matches the output",
 			),
 	},
 } as const;

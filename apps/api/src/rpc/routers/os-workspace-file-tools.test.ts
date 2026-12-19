@@ -62,6 +62,36 @@ describe("revise_os_output", () => {
 		});
 	});
 
+	it("reports the caller's stale revision ID and the current revision", async () => {
+		const outputId = await draftId();
+		const save = (version: number) =>
+			c.machine.outputs.revise({ outputId, content: `Draft ${version}` });
+		await save(2);
+		const { revision: stale } = await save(3);
+		await save(4);
+		const { revision: latest } = await save(5);
+
+		const revise = (expectedRevisionId: string) =>
+			c.machine.outputs.revise({
+				outputId,
+				content: "Stale draft",
+				expectedRevisionId,
+			});
+		await expect(revise(stale.id)).rejects.toMatchObject({
+			code: "CONFLICT",
+			data: { expectedRevision: 3, currentRevision: 5 },
+		});
+
+		const other = await currentRevision(await draftId());
+		for (const id of [crypto.randomUUID(), other.id]) {
+			await expect(revise(id)).rejects.toMatchObject({
+				code: "CONFLICT",
+				data: { expectedRevision: null, currentRevision: 5 },
+			});
+		}
+		expect((await currentRevision(outputId)).id).toBe(latest.id);
+	});
+
 	it("returns the normalized revision and leaves it current on an identical retry", async () => {
 		const outputId = await draftId();
 		const input = {

@@ -10,6 +10,7 @@ import {
 } from "@tedix/api-contract/schemas/os-output-content";
 import {
 	getOsOutput,
+	getOsOutputRevision,
 	listOsOutputRevisions,
 } from "../../services/workspace-output-storage-reads";
 import {
@@ -37,6 +38,7 @@ import {
 import { requireOutput, requireWorkspace } from "./workspace-guards";
 import { revisionConflict } from "./workspace-errors";
 import {
+	canReadDerivedRevision,
 	resolveAccessEnvelope,
 	resolveRevisionAccessEnvelope,
 } from "./os-output-access";
@@ -281,8 +283,20 @@ export const outputsRevise = authorOs.outputs.revise.handler(
 				"This file moved to another workspace. Reopen it before saving.",
 			);
 		const base = await requireCurrentOutputRevision(context, output);
-		if (input.expectedRevisionId && input.expectedRevisionId !== base.id)
-			throw revisionConflict("Output", base.revision, base.revision);
+		const db = queryDb(context);
+		if (input.expectedRevisionId && input.expectedRevisionId !== base.id) {
+			const expected = await getOsOutputRevision(db, {
+				organizationId: output.organizationId,
+				workspaceId: output.workspaceId ?? undefined,
+				revisionId: input.expectedRevisionId,
+			});
+			const expectedRevision =
+				expected?.outputId === output.id &&
+				(await canReadDerivedRevision(context, expected))
+					? expected.revision
+					: null;
+			throw revisionConflict("Output", expectedRevision, base.revision);
+		}
 		let content = normalizeOutputBody(input.content);
 		if (content.kind !== output.kind) {
 			throw createError(
@@ -292,7 +306,6 @@ export const outputsRevise = authorOs.outputs.revise.handler(
 		}
 		const creator = resolveCreator(context);
 		const accessEnvelope = await resolveAccessEnvelope(context);
-		const db = queryDb(context);
 		let expectedRevision =
 			input.expectedRevision ??
 			(input.expectedRevisionId ? base.revision : undefined);

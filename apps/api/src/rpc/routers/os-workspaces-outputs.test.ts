@@ -766,7 +766,7 @@ describe("outputs", () => {
 			}),
 		).rejects.toMatchObject({
 			code: "CONFLICT",
-			data: { expectedRevision: 2, currentRevision: 2 },
+			data: { expectedRevision: 1, currentRevision: 2 },
 		});
 
 		// Stale CAS surfaces the typed conflict.

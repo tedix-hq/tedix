@@ -61,11 +61,11 @@ export function rethrowNameConflict(error: unknown, message: string): never {
 
 export function revisionConflict(
 	subject: "Gadget" | "Blueprint" | "Output",
-	expectedRevision: number,
+	expectedRevision: number | null,
 	currentRevision: number | null,
 ): ORPCError<
 	"CONFLICT",
-	{ expectedRevision: number; currentRevision: number | null }
+	{ expectedRevision: number | null; currentRevision: number | null }
 > {
 	return createErrorWithData(
 		ErrorCodes.CONFLICT,
