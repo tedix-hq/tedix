@@ -1,33 +1,29 @@
 /**
  * Brand Theme Utilities
  *
- * Compiles brand color tokens for OS palettes and standalone widget profiles.
+ * Compiles brand color tokens for standalone widget profiles.
  *
  * Two guarantees this module owns:
  *
  *  1. A tenant supplies each color ONCE. Every `*ColorDark` input is optional
- *     and is derived from its light seed when absent (see DARK DERIVATIONS
- *     below). Supplying a dark value explicitly still wins — derivation is a
- *     floor, never an override of a deliberate choice.
+ *     and is derived from its light seed when absent. Supplying a dark value
+ *     explicitly still wins.
  *  2. Colors that would ship below the WCAG AA floor are CORRECTED, not warned
- *     about (see CONTRAST CORRECTION below).
+ *     about for semantic tokens used as normal text against the canvas.
  */
 
 import {
-	getContrastColor,
-	getContrastRatio,
-	getRelativeLuminance,
-	isValidHexColor,
-} from "./color-contrast";
+	type ContrastSubstitution,
+	correctBrandColorContrast,
+} from "./brand-color-contrast";
+import { getContrastColor, isValidHexColor } from "./color-contrast";
 import {
 	type DarkDerivation,
 	deriveOklch,
 	formatOklch,
 	hexToOklch,
-	mixHexInOklch,
 	type Oklch,
 	oklchToHex,
-	solveContrastLightness,
 } from "./oklch";
 
 /**
@@ -159,43 +155,6 @@ const DARK_TEXT: DarkDerivation = { lightness: 0.93, chromaScale: 0.5 };
 const DARK_MUTED_TEXT: DarkDerivation = { lightness: 0.72, chromaScale: 0.5 };
 const DARK_LINK: DarkDerivation = { lightness: 0.76 };
 
-/*
- * CONTRAST CORRECTION
- * ===================
- *
- * This module used to compute a contrast ratio, `console.warn` when it failed,
- * and then ship the failing color anyway — a message in a production console
- * nobody reads, in a widget embedded in someone else's page. It could only warn
- * because its only lever was `getContrastColor`, which returns black or white
- * and therefore cannot express "the tenant's blue, darker". With an OKLCH
- * lightness handle the failure is solvable, so it is now solved: the emitted
- * color is the one nearest the tenant's that clears the floor
- * (`solveContrastLightness`).
- *
- * THE BINDING CONSTRAINT is the 4.5:1 normal-text floor, not the 3:1 non-text
- * UI floor. `--primary` looks like a fill token but is consumed BOTH ways in
- * this package — `bg-primary` on controls (3:1 would do) and `text-primary` on
- * icons and labels (needs 4.5:1). The stricter consumption binds, and 4.5 is
- * also the threshold the previous warning already judged against, so nothing
- * here tightens the product rule; it only makes the existing rule effective.
- *
- * WHAT IS AND IS NOT CORRECTED, and why:
- *   - `--primary`, `--foreground`, `--link` ARE corrected. All three are read as
- *     text against a canvas we know.
- *   - `--brand-primary`, `--brand-foreground`, `--brand-*` are NOT. Those are
- *     the brand of record — the color a mark or a swatch is drawn in, where the
- *     tenant's exact value is the point. Correcting the semantic token while
- *     preserving the brand token is what lets accessibility and brand fidelity
- *     both hold.
- *   - `--muted-foreground` is NOT, deliberately. Forcing muted text to 4.5:1
- *     against the same canvas as `--foreground` erases the only thing the token
- *     encodes. That one is a design decision for the tenant, not a substitution
- *     we can make on their behalf.
- *   - `--background` is NOT: it is the canvas everything else is measured
- *     against.
- */
-const WCAG_AA_NORMAL_TEXT = 4.5;
-
 /** Canvas assumed when the tenant supplies no background. */
 const DEFAULT_LIGHT_CANVAS = "#FFFFFF";
 /**
@@ -247,6 +206,9 @@ interface BrandSlot {
 	correct?: readonly string[];
 }
 
+// Correct only semantic text tokens on a known canvas. This includes --primary,
+// which serves as both a fill and text. Preserve exact brand swatches, the
+// tenant's muted text choice, and the canvas itself.
 const BRAND_SLOTS: readonly BrandSlot[] = [
 	{
 		lightKey: "primaryColor",
@@ -328,25 +290,6 @@ const BRAND_SLOTS: readonly BrandSlot[] = [
 		dark: DARK_FILL,
 	},
 ];
-
-/** A contrast substitution that was actually made, with the ratio it achieved. */
-export interface ContrastSubstitution {
-	/** CSS custom property whose value was substituted. */
-	token: string;
-	mode: "light" | "dark";
-	/** Color the tenant asked for (or that was derived for them). */
-	requested: string;
-	/** Color emitted instead. */
-	emitted: string;
-	/** Canvas the ratio was measured against. */
-	background: string;
-	/** Ratio the requested color would have shipped at. */
-	requestedRatio: number;
-	/** Ratio the emitted color ships at. */
-	ratio: number;
-	/** False when the canvas itself makes the floor unreachable. */
-	meetsTarget: boolean;
-}
 
 function validHex(value: string | undefined): string | null {
 	return value && isValidHexColor(value) ? value : null;
@@ -433,25 +376,9 @@ export function buildBrandColorVariables(branding: BrandColorProfile) {
 			mode: "light" | "dark",
 			background: string,
 		): Oklch => {
-			if (!slot.correct?.includes(name)) return seed;
-			const solved = solveContrastLightness(
-				seed,
-				background,
-				WCAG_AA_NORMAL_TEXT,
-			);
-			if (solved.adjusted) {
-				substitutions.push({
-					token: name,
-					mode,
-					requested: oklchToHex(seed),
-					emitted: solved.hex,
-					background,
-					requestedRatio: solved.seedRatio,
-					ratio: solved.ratio,
-					meetsTarget: solved.meetsTarget,
-				});
-			}
-			return solved.color;
+			return slot.correct?.includes(name)
+				? correctBrandColorContrast(seed, name, mode, background, substitutions)
+				: seed;
 		};
 
 		/*
@@ -511,121 +438,4 @@ export function buildBrandColorVariables(branding: BrandColorProfile) {
 	}
 
 	return { baseVars, lightVars, darkVars, substitutions };
-}
-
-export interface OrganizationColorPalette {
-	accent: string;
-	background: string;
-	foreground: string;
-	contrast: number;
-}
-
-/** Determine both the surface ladder and the palette's CSS color scheme. */
-export function paletteIsDark(palette: OrganizationColorPalette): boolean {
-	return getRelativeLuminance(palette.background) < 0.18;
-}
-
-// The OS surface ladder follows the Console's spacing, scaled by palette
-// contrast. Dark surfaces rise toward foreground; light surfaces lift to white.
-const DARK_LADDER = {
-	elevated: 2,
-	recessed: 6,
-	surface: 8,
-	control: 12,
-	tint: 19,
-	border: 19,
-	input: 31,
-	muted: 70,
-};
-const LIGHT_LADDER = {
-	elevated: 1,
-	recessed: 3,
-	surface: 0,
-	control: 0,
-	tint: 2,
-	border: 7,
-	input: 15,
-	muted: 55,
-};
-const LIGHT_SURFACE_LIFT = 90;
-
-// Keep these floors in step with the OS's untenanted high-contrast stylesheet.
-const HIGH_CONTRAST_FLOOR = { border: 34, input: 45, muted: 78 };
-
-export function organizationColorVariables(
-	palette: OrganizationColorPalette,
-	highContrast = false,
-): Record<string, string> {
-	const { background, foreground, accent } = palette;
-	const dark = paletteIsDark(palette);
-	const ladder = dark ? DARK_LADDER : LIGHT_LADDER;
-	const scale = 1 + (palette.contrast - 50) / 100;
-	const step = (anchor: number, floor = 0) =>
-		Math.max(
-			highContrast ? floor : 0,
-			Math.min(100, Math.round(anchor * scale)),
-		);
-	const mix = (color: string, strength: number) =>
-		`color-mix(in oklch, ${color} ${strength}%, ${background})`;
-	const surfaces = [background];
-	// A valid palette can sit exactly at AA. Keep the ladder from erasing
-	// the foreground contrast that the published palette validated.
-	const minimum = Math.min(4.6, getContrastRatio(foreground, background));
-	const surfaceColor = (color: string, strength: number) => {
-		let sample = mixHexInOklch(color, background, strength);
-		while (strength > 0 && getContrastRatio(foreground, sample) < minimum) {
-			sample = mixHexInOklch(color, background, --strength);
-		}
-		surfaces.push(sample);
-		return mix(color, strength);
-	};
-	const elevated = surfaceColor(foreground, step(ladder.elevated));
-	const recessed = surfaceColor(foreground, step(ladder.recessed));
-	const surface = dark
-		? surfaceColor(foreground, step(ladder.surface))
-		: surfaceColor("#ffffff", step(LIGHT_SURFACE_LIFT));
-	const control = dark
-		? surfaceColor(foreground, step(ladder.control))
-		: surface;
-	const tint = surfaceColor(foreground, step(ladder.tint));
-	const fill = surfaceColor(foreground, dark ? 19 : 9);
-	const fillHover = surfaceColor(foreground, dark ? 31 : 3);
-	const readableText = (strength: number) => {
-		let color = mixHexInOklch(foreground, background, strength);
-		while (
-			strength < 100 &&
-			surfaces.some((surface) => getContrastRatio(color, surface) < 4.6)
-		) {
-			color = mixHexInOklch(foreground, background, ++strength);
-		}
-		return color;
-	};
-	return {
-		"--background": background,
-		"--foreground": foreground,
-		"--background-lighter": elevated,
-		"--background-base": recessed,
-		"--card": surface,
-		"--card-foreground": foreground,
-		"--popover": dark ? tint : background,
-		"--popover-foreground": foreground,
-		"--primary": accent,
-		"--primary-foreground": getContrastColor(accent, "#030303", "#ffffff"),
-		"--secondary": control,
-		"--secondary-foreground": highContrast ? foreground : readableText(90),
-		"--muted": tint,
-		"--muted-foreground": readableText(
-			step(ladder.muted, HIGH_CONTRAST_FLOOR.muted),
-		),
-		"--accent": tint,
-		"--accent-foreground": foreground,
-		"--border": mix(
-			foreground,
-			step(ladder.border, HIGH_CONTRAST_FLOOR.border),
-		),
-		"--input": mix(foreground, step(ladder.input, HIGH_CONTRAST_FLOOR.input)),
-		"--ring": accent,
-		"--tedix-fill": fill,
-		"--tedix-fill-hover": fillHover,
-	};
 }

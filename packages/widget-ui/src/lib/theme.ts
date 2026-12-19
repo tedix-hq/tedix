@@ -1,7 +1,7 @@
+import type { ContrastSubstitution as BrandContrastSubstitution } from "@tedix/design-tokens/brand-color-contrast";
 import {
 	type BrandColorProfile,
 	buildBrandColorVariables,
-	type ContrastSubstitution as BrandContrastSubstitution,
 } from "@tedix/design-tokens/brand-colors";
 
 export type BrandColor = NonNullable<BrandColorProfile["colors"]>[number];

@@ -5,7 +5,7 @@ import type {
 import {
 	organizationColorVariables,
 	paletteIsDark,
-} from "@tedix/design-tokens/brand-colors";
+} from "@tedix/design-tokens/organization-color-palette";
 import type { OsThemeMode } from "@/lib/theme";
 
 const UI_FONTS = {

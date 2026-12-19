@@ -9,11 +9,13 @@
 		"**/*.css"
 	],
 	"exports": {
+		"./brand-color-contrast": "./src/brand-color-contrast.ts",
 		"./brand-colors": "./src/brand-colors.ts",
 		"./color-contrast": "./src/color-contrast.ts",
 		"./feed-deck.css": "./src/feed-deck.css",
 		"./kumo.css": "./src/kumo.css",
 		"./oklch": "./src/oklch.ts",
+		"./organization-color-palette": "./src/organization-color-palette.ts",
 		"./public-page": "./src/public-page.ts",
 		"./public.css": "./src/public.css",
 		"./theme-preference": "./src/theme-preference.ts",
