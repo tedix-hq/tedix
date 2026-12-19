@@ -1,10 +1,10 @@
 import type { KernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
+import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { BaseContext } from "../../orpc";
 import type { ChildRunLiveness } from "./child-run-liveness";
 import { readChildRunResultAndLiveness } from "./child-run-reads";
 import {
 	delegatedChildSteerRunId,
-	errorMessage,
 	nonNullRecord,
 	stringFromPayload,
 } from "./runtime-shared";
@@ -180,7 +180,7 @@ export async function readDelegatedChildSteeringProof(
 	} catch (error) {
 		console.warn("[kernelRuntime] read delegated steering proof failed", {
 			childRunId: steerRunId,
-			error: errorMessage(error),
+			error: safeExceptionTopology(error),
 		});
 	}
 	const proof = extractDelegationProofRefs({
