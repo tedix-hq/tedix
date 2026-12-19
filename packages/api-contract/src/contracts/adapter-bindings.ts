@@ -12,7 +12,7 @@ import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import { baseErrors } from "../errors";
 import * as z from "zod";
-import { SecretScopeSchema } from "../schemas/adapter-bindings";
+import { SecretScopeSchema } from "../schemas/adapter-binding-slots";
 
 // =============================================================================
 // SCHEMAS

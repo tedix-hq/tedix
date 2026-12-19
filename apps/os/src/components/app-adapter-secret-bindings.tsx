@@ -14,12 +14,12 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-	ADAPTER_TYPE_SPECS,
-	type AdapterType,
-	type BindingSlot,
-	type SecretScope,
-} from "@tedix/api-contract/schemas/adapter-bindings";
+import type {
+	BindingSlot,
+	SecretScope,
+} from "@tedix/api-contract/schemas/adapter-binding-slots";
+import { ADAPTER_TYPE_SPECS } from "@tedix/api-contract/schemas/adapter-bindings";
+import type { AdapterType } from "@tedix/api-contract/schemas/adapters";
 import {
 	Alert,
 	AlertDescription,

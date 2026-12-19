@@ -8,11 +8,11 @@
 
 import { implement } from "@orpc/server";
 import { appAdaptersContract } from "@tedix/api-contract/contracts/app-adapters";
+import { validateBindings } from "@tedix/api-contract/schemas/adapter-bindings";
 import {
 	type AdapterType,
 	AdapterTypeSchema,
-	validateBindings,
-} from "@tedix/api-contract/schemas/adapter-bindings";
+} from "@tedix/api-contract/schemas/adapters";
 import {
 	deleteAdapter,
 	getAdapterByIdForApp,

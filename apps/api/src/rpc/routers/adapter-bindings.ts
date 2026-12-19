@@ -15,11 +15,11 @@
 
 import { implement } from "@orpc/server";
 import { adapterBindingsContract } from "@tedix/api-contract/contracts/adapter-bindings";
-import type { AdapterType } from "@tedix/api-contract/schemas/adapter-bindings";
 import {
 	getBindingByConfigKey,
 	validateBindings,
 } from "@tedix/api-contract/schemas/adapter-bindings";
+import type { AdapterType } from "@tedix/api-contract/schemas/adapters";
 import { getAdapterById } from "@tedix/db/queries/adapters";
 import {
 	deleteBinding,

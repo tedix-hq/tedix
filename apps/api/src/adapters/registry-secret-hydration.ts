@@ -3,7 +3,7 @@ import {
 	setByPath,
 	validateBindings,
 } from "@tedix/api-contract/schemas/adapter-bindings";
-import type { AdapterType } from "@tedix/api-contract/schemas/adapter-bindings";
+import type { AdapterType } from "@tedix/api-contract/schemas/adapters";
 import type { DbClient } from "@tedix/db/client";
 import { getAppById } from "@tedix/db/queries/app-records";
 import {
