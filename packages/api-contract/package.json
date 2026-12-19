@@ -305,6 +305,8 @@
 		"./contracts/docs-tool-scopes": "./src/contracts/docs-tool-scopes.ts",
 		"./contracts/earned-delegation": "./src/contracts/earned-delegation.ts",
 		"./contracts/external-agent-identity": "./src/contracts/external-agent-identity.ts",
+		"./contracts/external-agent-session-schemas": "./src/contracts/external-agent-session-schemas.ts",
+		"./contracts/external-agent-credential-schemas": "./src/contracts/external-agent-credential-schemas.ts",
 		"./contracts/flywheel-health": "./src/contracts/flywheel-health.ts",
 		"./contracts/governance": "./src/contracts/governance.ts",
 		"./contracts/graph-retrieval-benchmarks": "./src/contracts/graph-retrieval-benchmarks.ts",

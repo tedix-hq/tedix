@@ -1,6 +1,6 @@
 import { deriveHkdfHmacKey, hmacSha256 } from "@tedix/worker-kit/crypto";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { OWNER_HOST_SESSION_HEADER } from "@tedix/api-contract/contracts/external-agent-identity";
+import { OWNER_HOST_SESSION_HEADER } from "@tedix/api-contract/contracts/external-agent-session-schemas";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import {
 	forbiddenPersonalToolArguments,

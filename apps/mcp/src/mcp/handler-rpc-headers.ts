@@ -1,5 +1,5 @@
 import { outboundTraceMeta } from "@tedix/mcp-shared/trace-context";
-import { OWNER_HOST_SESSION_HEADER } from "@tedix/api-contract/contracts/external-agent-identity";
+import { OWNER_HOST_SESSION_HEADER } from "@tedix/api-contract/contracts/external-agent-session-schemas";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { delegatedMachineScopes } from "@tedix/mcp-shared/auth/scopes";
 import type { ToolExecutionContext } from "./handler-types";

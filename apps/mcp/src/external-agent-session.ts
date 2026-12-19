@@ -5,11 +5,13 @@ import {
 } from "@tedix/api-client/internal";
 import {
 	EXTERNAL_AGENT_SESSION_BEARER_HEADER,
-	EXTERNAL_AGENT_WORKLOAD_EXCHANGE_CALLER,
 	ExternalAgentCredentialAudienceInputSchema,
+} from "@tedix/api-contract/contracts/external-agent-credential-schemas";
+import {
+	EXTERNAL_AGENT_WORKLOAD_EXCHANGE_CALLER,
 	ExternalAgentSessionExchangeInputSchema,
 	ExternalAgentSessionExchangeOutputSchema,
-} from "@tedix/api-contract/contracts/external-agent-identity";
+} from "@tedix/api-contract/contracts/external-agent-session-schemas";
 import { decodeTokenUnsafe } from "@tedix/auth/jwt";
 import { readBoundedRequestBody } from "@tedix/mcp-shared/transport-body";
 

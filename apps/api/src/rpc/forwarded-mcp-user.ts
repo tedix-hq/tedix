@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import {
 	EXTERNAL_AGENT_WORKLOAD_EXCHANGE_CALLER,
 	OWNER_HOST_SESSION_HEADER,
-} from "@tedix/api-contract/contracts/external-agent-identity";
+} from "@tedix/api-contract/contracts/external-agent-session-schemas";
 import { decodeTokenUnsafe, isUserToken } from "@tedix/auth/jwt";
 import { resolveLocalDemoUser } from "@tedix/auth/local-demo";
 import { extractJwtScopes } from "@tedix/auth/types";

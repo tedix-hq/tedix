@@ -1,4 +1,4 @@
-import type { ExternalAgentSessionExchangeOutput } from "@tedix/api-contract/contracts/external-agent-identity";
+import type { ExternalAgentSessionExchangeOutput } from "@tedix/api-contract/contracts/external-agent-session-schemas";
 import {
 	readWorkspaceCredentials,
 	type WorkspaceCredential,

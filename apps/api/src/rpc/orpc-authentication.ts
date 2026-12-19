@@ -1,4 +1,4 @@
-import { OWNER_HOST_SESSION_HEADER } from "@tedix/api-contract/contracts/external-agent-identity";
+import { OWNER_HOST_SESSION_HEADER } from "@tedix/api-contract/contracts/external-agent-session-schemas";
 import { resolveOwnerHostSession } from "@tedix/db/queries/external-agent-identity/owner-host-sessions";
 import { withTransientD1ReadRetry } from "@tedix/db/utils/d1-retry";
 import { ORPCError } from "@orpc/server";

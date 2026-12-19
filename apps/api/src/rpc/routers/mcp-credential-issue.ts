@@ -32,7 +32,7 @@ import {
 	verifyExchangedToken,
 } from "@tedix/auth/token-exchange";
 import { parseTedixMcpAudience } from "@tedix/auth/aih-audiences";
-import { EXTERNAL_AGENT_SESSION_BEARER_HEADER } from "@tedix/api-contract/contracts/external-agent-identity";
+import { EXTERNAL_AGENT_SESSION_BEARER_HEADER } from "@tedix/api-contract/contracts/external-agent-credential-schemas";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import type { MachineConnectionDO } from "../../services/machine-connection-do";
 import {

@@ -2,7 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import {
 	type ExternalAgentSessionExchangeOutput,
 	ExternalAgentSessionExchangeOutputSchema,
-} from "@tedix/api-contract/contracts/external-agent-identity";
+} from "@tedix/api-contract/contracts/external-agent-session-schemas";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	ExchangeSlotUnavailableError,

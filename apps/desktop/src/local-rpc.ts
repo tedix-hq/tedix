@@ -1,4 +1,4 @@
-import { OWNER_HOST_SESSION_HEADER } from "@tedix/api-contract/contracts/external-agent-identity";
+import { OWNER_HOST_SESSION_HEADER } from "@tedix/api-contract/contracts/external-agent-session-schemas";
 import { LOCAL_DEMO_TOKEN } from "@tedix/auth/local-demo";
 
 const API = "http://localhost:8790/rpc";
