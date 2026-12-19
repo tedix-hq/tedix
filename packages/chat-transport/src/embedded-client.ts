@@ -1,12 +1,8 @@
 import {
 	EMBEDDED_STREAM_CURSOR_REJECTED,
 	EMBEDDED_STREAM_NOT_STARTED_EXPIRED,
-} from "./embedded-contract";
-import { newWebSocketRpcSession } from "capnweb";
-import type {
-	EmbeddedRootApi,
-	EmbeddedSessionStub,
-	EmbeddedTurnInput,
+	type EmbeddedSessionStub,
+	type EmbeddedTurnInput,
 } from "./embedded-contract";
 import { createSessionHub, type SessionLeaseHandle } from "./session-hub";
 import type { RuntimeFrame } from "./runtime-frames";
@@ -15,17 +11,15 @@ import {
 	stableProjectionRevision,
 } from "./canonical-projection";
 import {
-	createResumeWatermarkStore,
-	type ResumeWatermarkStore,
-} from "./resume-watermark";
-
-export interface EmbeddedSessionCredentials {
-	streamUrl: string;
-	token: string;
-}
-export type EmbeddedSessionConnector = (
-	credentials: EmbeddedSessionCredentials,
-) => Promise<EmbeddedSessionStub>;
+	connectEmbeddedWebSocket,
+	type EmbeddedSessionConnector,
+	type EmbeddedSessionCredentials,
+} from "./embedded-session-connector";
+import {
+	embeddedResumeWatermarkKey,
+	type EmbeddedResumeOptions,
+} from "./embedded-resume-watermark";
+import { createResumeWatermarkStore } from "./resume-watermark";
 
 export interface EmbeddedClientObserver {
 	onConnect?: () => void;
@@ -66,119 +60,9 @@ function waitForReconnect(
 	});
 }
 
-export async function authenticateEmbeddedSocket(
-	socket: string | WebSocket,
-	token: string,
-): Promise<EmbeddedSessionStub> {
-	const root = newWebSocketRpcSession<EmbeddedRootApi>(socket);
-	try {
-		const session = await root.authenticate(token);
-		return {
-			ping: () => session.ping(),
-			readTranscript: () => session.readTranscript(),
-			readCompletedTurn: (id) => session.readCompletedTurn(id),
-			stream: (input, subscriber) => session.stream(input, subscriber),
-			cancel: (id) => session.cancel(id),
-			resolvePageTool: (input) => session.resolvePageTool(input),
-			listApprovals: () => session.listApprovals(),
-			requestApproval: (description) => session.requestApproval(description),
-			resolveApproval: (id, approved) => session.resolveApproval(id, approved),
-			pin: (summary, page) => session.pin(summary, page),
-			callPortableTool: (input) => session.callPortableTool(input),
-			rankPortableTools: (input) => session.rankPortableTools(input),
-			listConversationCapabilities: () =>
-				session.listConversationCapabilities(),
-			attachConversationCapability: (input) =>
-				session.attachConversationCapability(input),
-			detachConversationCapability: (referenceId) =>
-				session.detachConversationCapability(referenceId),
-			listConversationArtifactPins: () =>
-				session.listConversationArtifactPins(),
-			attachConversationArtifactPin: (input) =>
-				session.attachConversationArtifactPin(input),
-			detachConversationArtifactPin: (pinId) =>
-				session.detachConversationArtifactPin(pinId),
-			metrics: (input) => session.metrics(input),
-			onRpcBroken: (callback) => root.onRpcBroken(callback),
-			[Symbol.dispose]: () => {
-				session[Symbol.dispose]();
-				root[Symbol.dispose]();
-			},
-		};
-	} catch (error) {
-		root[Symbol.dispose]();
-		throw error;
-	}
-}
-
-async function connectWebSocket(
-	config: EmbeddedSessionCredentials,
-): Promise<EmbeddedSessionStub> {
-	const url = new URL(config.streamUrl);
-	url.pathname = "/chat/capn";
-	url.protocol = "wss:";
-	return authenticateEmbeddedSocket(url.href, config.token);
-}
-
-/**
- * The exact watermark key. The separator is NUL, which cannot occur in a scope
- * or a client request id, so no pair of `(scope, clientRequestId)` values can
- * produce the same key as a different pair.
- */
-export function embeddedResumeWatermarkKey(
-	scope: string,
-	clientRequestId: string,
-): string {
-	return `${scope}\u0000${clientRequestId}`;
-}
-
-/**
- * Cross-invocation resume for the embedded lane.
- *
- * `stream()` already resumes across a dead socket WITHIN one turn: it holds the
- * last frame id the server issued and re-dials with it. What it could not do is
- * survive its own return — the retry loop's `cursor` is a local, so a second
- * `stream()` for the same turn (the widget re-entering a turn after the retry
- * budget ran out, after a teardown, or after the host remounted the thread)
- * re-opened COLD and the server honestly re-served the run from the beginning.
- *
- * The cursor is parked in the shared {@link createResumeWatermarkStore}, which
- * owns the clean-settle rule for both lanes and never interprets a position —
- * the embedded lane's opaque frame-id string fits it unchanged.
- *
- * ---------------------------------------------------------------------------
- * THE KEY
- * ---------------------------------------------------------------------------
- * A watermark is keyed by `scope \0 clientRequestId`, and the DEFAULT store is
- * created per `createEmbeddedClient` call. That default cannot collide across
- * tenants or conversations because it is never shared: one client instance is
- * bound to one `credentials()` closure, hence one embedded session — one
- * tenant, one subject, one conversation. `clientRequestId` is the only
- * remaining axis, and it is exactly the axis the server resolves a run id from
- * (`runId(scopedTurnKey(authority, clientRequestId))`), so a key that isolates
- * turns isolates every cursor the server would accept.
- *
- * A caller that WANTS one store across clients must name a `resumeScope`; the
- * option type refuses a shared store without one. The separator is NUL, which
- * cannot occur in a scope or a request id, so `"a" + "b:c"` can never collide
- * with `"a:b" + "c"`.
- *
- * Belt and braces: even a key collision could not deliver another tenant's
- * frames, because {@link EMBEDDED_STREAM_CURSOR_REJECTED} makes the capability
- * refuse any cursor outside the run it derived from ITS OWN authority. A
- * foreign cursor is rejected server-side; the client drops it and opens cold.
- */
-export type EmbeddedResumeOptions =
-	| {
-			/** Share one store across clients. Requires an explicit scope. */
-			resumeWatermarks: ResumeWatermarkStore<string>;
-			resumeScope: string;
-	  }
-	| { resumeWatermarks?: undefined; resumeScope?: undefined };
-
 export function createEmbeddedClient(
 	credentials: () => Promise<EmbeddedSessionCredentials>,
-	connect: EmbeddedSessionConnector = connectWebSocket,
+	connect: EmbeddedSessionConnector = connectEmbeddedWebSocket,
 	observer: EmbeddedClientObserver = {},
 	resumeOptions: EmbeddedResumeOptions = {},
 ) {

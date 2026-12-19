@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-	authenticateEmbeddedSocket,
-	createEmbeddedClient,
-} from "@tedix/chat-transport/embedded-client";
+import { createEmbeddedClient } from "@tedix/chat-transport/embedded-client";
+import { authenticateEmbeddedSocket } from "@tedix/chat-transport/embedded-session-connector";
 import {
 	scopedTurnKey,
 	type EmbeddedCapabilityAdapter,

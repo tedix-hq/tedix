@@ -10,6 +10,8 @@ The package owns socket sharing, explicit capability disposal, embedded-session 
 
 - `session-hub` shares one live capability while consumers hold leases.
 - `embedded-client` provides the browser transport and reconnects with the last fully delivered event ID without re-submitting a turn.
+- `embedded-session-connector` opens and authenticates embedded WebSocket sessions.
+- `embedded-resume-watermark` defines how embedded clients scope and share replay cursors.
 - `canonical-projection` provides canonical-read convergence, delivery-committed revisions, coalesced wake hints, and active/idle reconciliation cadence.
 - `embedded-capability` exposes a bounded session rooted in verified tenant, origin, user, and conversation claims.
 - `embedded-mount` mounts the WebSocket-only Cap'n Web root.

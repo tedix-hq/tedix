@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import {
-	createEmbeddedClient,
-	embeddedResumeWatermarkKey,
-} from "./embedded-client";
+import { createEmbeddedClient } from "./embedded-client";
+import { embeddedResumeWatermarkKey } from "./embedded-resume-watermark";
 import { createResumeWatermarkStore } from "./resume-watermark";
 import type {
 	EmbeddedSessionStub,

@@ -13,6 +13,8 @@
 		"./embedded-capability": "./src/embedded-capability.ts",
 		"./embedded-mount": "./src/embedded-mount.ts",
 		"./embedded-client": "./src/embedded-client.ts",
+		"./embedded-session-connector": "./src/embedded-session-connector.ts",
+		"./embedded-resume-watermark": "./src/embedded-resume-watermark.ts",
 		"./voice-composer": "./src/voice-composer.ts",
 		"./runtime-frames": "./src/runtime-frames.ts",
 		"./page-tools": "./src/page-tools.ts",
