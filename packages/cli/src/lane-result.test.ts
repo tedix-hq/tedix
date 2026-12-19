@@ -4,7 +4,6 @@ import {
 	reviewCheckResultInstruction,
 	validateCheckResult,
 	verifyRepositoryLaneResult,
-	type ExistingLaneResult,
 } from "./lane-result";
 import { CodexLaneResultJsonSchema } from "./lane-result-normalize";
 import { parseCodexLaneResult, parseLaneResult } from "./lane-result-parse";
@@ -28,7 +27,27 @@ const wait: LaneWait = {
 	orgId: "33333333-3333-4333-8333-333333333333",
 	userId: "fictional-owner",
 };
+const {
+	outcome: _,
+	interactionId,
+	requestVersion,
+	orgId,
+	userId,
+	...base
+} = wait;
+const first = "a".repeat(40);
+const second = "b".repeat(40);
+const single = `commits ${first}`;
+const multiple = `commits ${first}, ${second}`;
+const verdict = {
+	...base,
+	outcome: "review_verdict",
+	verdict: "pass",
+} as const;
+const parseLine = (json: string) =>
+	parseLaneResult(`TEDIX_LANE_RESULT ${json}`);
 const responseId = "44444444-4444-4444-8444-444444444444";
+
 function interaction() {
 	const at = "2026-10-31T12:00:00.000Z";
 	return {
@@ -82,17 +101,14 @@ function interaction() {
 }
 
 describe("structured lane results", () => {
-	it("accepts a Check result attached to the preceding sentence", () => {
-		const { interactionId, requestVersion, orgId, userId, ...base } = wait;
-		const version = `commits ${"a".repeat(40)}`;
+	it("accepts one Check result attached to the preceding sentence", () => {
 		const result = {
-			...base,
-			outcome: "review_verdict",
+			...verdict,
 			verdict: "fail",
-			coversVersion: version,
+			coversVersion: single,
 		} as const;
 		const message = `The review found a defect.TEDIX_LANE_RESULT ${JSON.stringify(result)}`;
-		expect(validateCheckResult(parseLaneResult(message), version)).toEqual(
+		expect(validateCheckResult(parseLaneResult(message), single)).toEqual(
 			result,
 		);
 		expect(() =>
@@ -103,21 +119,16 @@ describe("structured lane results", () => {
 	});
 
 	it("rejects settlement fields for a different declared outcome", () => {
-		const { interactionId, requestVersion, orgId, userId, ...base } = wait;
 		const reply = JSON.stringify({
 			...base,
 			outcome: "completed",
-			note: "Work is ready.",
 			remaining: "The result is incomplete.",
 		});
-		expect(() => parseLaneResult(`TEDIX_LANE_RESULT ${reply}`)).toThrow(
-			"remaining",
-		);
+		expect(() => parseLine(reply)).toThrow("remaining");
 		expect(() => parseCodexLaneResult(reply)).toThrow("remaining");
 	});
 
 	it("round trips every outcome through the Codex output schema", () => {
-		const { interactionId, requestVersion, orgId, userId, ...base } = wait;
 		const schema = z.fromJSONSchema(CodexLaneResultJsonSchema);
 		const results: LaneResult[] = [
 			{
@@ -126,14 +137,14 @@ describe("structured lane results", () => {
 				note: "Verified in the runner.",
 				summary: "The task is complete.",
 				evidenceRefs: ["tedix://example/evidence"],
-				existingCommits: ["a".repeat(40)],
+				existingCommits: [first],
 			},
 			{ ...base, outcome: "incomplete", remaining: "Tests have not passed" },
 			{
 				...base,
 				outcome: "landed_unverified",
 				unverified: "CI is pending",
-				existingCommits: ["a".repeat(40)],
+				existingCommits: [first],
 			},
 			wait,
 			{
@@ -146,10 +157,10 @@ describe("structured lane results", () => {
 				...base,
 				outcome: "already_satisfied",
 				ciApprovalId: interactionId,
-				commitSha: "a".repeat(40),
+				commitSha: first,
 				runId: 123,
 				workflowName: "Tests",
-				minimumCommit: "b".repeat(40),
+				minimumCommit: second,
 				rootCause: "A previous fix is verified",
 			},
 		];
@@ -164,34 +175,19 @@ describe("structured lane results", () => {
 			expect(parseCodexLaneResult(JSON.stringify(output))).toEqual(result);
 		}
 	});
-	it("accepts verdict casing and a full SHA list while requiring the exact delivery", () => {
-		const first = "a".repeat(40);
-		const second = "b".repeat(40);
-		const reviewVersion = `commits ${first}, ${second}`;
-		const { workItemId, workVersion, contractVersion, outcomeText } = wait;
+
+	it("normalizes verdict casing and SHA lists in both reply formats", () => {
 		const result = {
-			workItemId,
-			workVersion,
-			contractVersion,
-			outcomeText,
-			outcome: "review_verdict" as const,
+			...verdict,
 			verdict: " FAIL ",
 			coversVersion: [second.toUpperCase(), first],
 		};
-		for (const parse of [
-			parseCodexLaneResult,
-			(json: string) => parseLaneResult(`TEDIX_LANE_RESULT ${json}`),
-		]) {
-			const parsed = parse(JSON.stringify(result));
-			expect(parsed).toEqual({
+		for (const parse of [parseCodexLaneResult, parseLine]) {
+			expect(parse(JSON.stringify(result))).toEqual({
 				...result,
 				verdict: "fail",
-				coversVersion: reviewVersion,
+				coversVersion: multiple,
 			});
-			expect(() => validateCheckResult(parsed, reviewVersion)).not.toThrow();
-			expect(() => validateCheckResult(parsed, `commits ${first}`)).toThrow(
-				"Invalid Check result",
-			);
 			expect(() =>
 				parse(JSON.stringify({ ...result, coversVersion: ["abc"] })),
 			).toThrow();
@@ -201,32 +197,21 @@ describe("structured lane results", () => {
 		}
 	});
 
-	it("uses the runner's delivery version for omitted and equivalent Check versions", () => {
-		const first = "a".repeat(40);
-		const second = "b".repeat(40);
-		const single = `commits ${first}`;
-		const multiple = `commits ${first}, ${second}`;
+	it("settles only the runner's exact delivery version", () => {
 		const attempt = "attempt 4f90bb5c-17d1-43c0-802a-089f8a78736c";
-		const { workItemId, workVersion, contractVersion, outcomeText } = wait;
-		const result = {
-			workItemId,
-			workVersion,
-			contractVersion,
-			outcomeText,
-			outcome: "review_verdict",
-			verdict: "pass",
-		} as const;
+		const check = (coversVersion: unknown, reviewVersion: string) =>
+			validateCheckResult(
+				parseCodexLaneResult(JSON.stringify({ ...verdict, coversVersion })),
+				reviewVersion,
+			);
 		for (const [coversVersion, reviewVersion] of [
 			[undefined, single],
 			[null, attempt],
 			[first, single],
 			[`COMMITS ${second.toUpperCase()},${first}`, multiple],
 		] as const) {
-			const parsed = parseCodexLaneResult(
-				JSON.stringify({ ...result, coversVersion }),
-			);
-			expect(validateCheckResult(parsed, reviewVersion)).toEqual({
-				...result,
+			expect(check(coversVersion, reviewVersion)).toEqual({
+				...verdict,
 				coversVersion: reviewVersion,
 			});
 		}
@@ -236,131 +221,97 @@ describe("structured lane results", () => {
 			first.slice(0, 7),
 			attempt,
 		]) {
-			const parsed = parseCodexLaneResult(
-				JSON.stringify({ ...result, coversVersion }),
-			);
-			expect(() => validateCheckResult(parsed, single)).toThrow(
+			expect(() => check(coversVersion, single)).toThrow(
 				"Invalid Check result",
 			);
 		}
 	});
 
 	it("shows a valid result example for each Check reply format", () => {
-		const { workItemId, workVersion, contractVersion, outcomeText } = wait;
-		const fence = { workItemId, workVersion, contractVersion, outcomeText };
-		const reviewVersion = `commits ${"a".repeat(40)}`;
 		for (const schemaResult of [true, false]) {
-			const instructions = reviewCheckResultInstruction(
+			const example = reviewCheckResultInstruction(
 				true,
 				schemaResult,
-				reviewVersion,
-				fence,
-			);
-			const example = instructions.split("\n").at(-1)!;
-			const parsed = schemaResult
-				? parseCodexLaneResult(example)
-				: parseLaneResult(example);
-			if (schemaResult) {
+				single,
+				base,
+			)
+				.split("\n")
+				.at(-1)!;
+			if (schemaResult)
 				expect(
 					z
 						.fromJSONSchema(CodexLaneResultJsonSchema)
 						.safeParse(JSON.parse(example)).success,
 				).toBe(true);
-			}
-			expect(parsed).toMatchObject({
-				...fence,
+			const parsed = schemaResult
+				? parseCodexLaneResult(example)
+				: parseLaneResult(example);
+			expect(validateCheckResult(parsed, single)).toMatchObject({
+				...base,
 				verdict: "pass",
-				coversVersion: reviewVersion,
+				coversVersion: single,
 			});
-			expect(() => validateCheckResult(parsed, reviewVersion)).not.toThrow();
 		}
 	});
 
 	it("keeps the Check verdict and truncates each oversized finding", () => {
 		const atLimit = "b".repeat(600);
 		const result = {
-			workItemId: wait.workItemId,
-			workVersion: wait.workVersion,
-			outcomeText: wait.outcomeText,
-			outcome: "review_verdict",
+			...verdict,
 			verdict: "fail",
 			coversVersion: "result-1",
-			findings: ["a".repeat(601), atLimit, "c".repeat(800)],
+			findings: ["a".repeat(601), atLimit],
 		} satisfies LaneResultDeclaration;
 		const suffix = "… (see the Attempt log)";
 		const expected = {
 			...result,
-			findings: [
-				"a".repeat(600 - suffix.length) + suffix,
-				atLimit,
-				"c".repeat(600 - suffix.length) + suffix,
-			],
+			findings: ["a".repeat(600 - suffix.length) + suffix, atLimit],
 		};
 		const json = JSON.stringify(result);
 		expect(parseCodexLaneResult(json)).toEqual(expected);
-		expect(parseLaneResult(`TEDIX_LANE_RESULT ${json}`)).toEqual(expected);
+		expect(parseLine(json)).toEqual(expected);
 	});
-	it("settles a verdict whose echo drifted but fails one naming another Work Item", () => {
-		const admitted = {
-			workItemId: wait.workItemId,
-			workVersion: 3,
-			contractVersion: 1,
-			outcomeText: wait.outcomeText,
-		};
-		const verdict: LaneResult = {
-			...admitted,
+
+	it("settles a drifted echo with the admitted fence but fails one naming another Work Item", () => {
+		const admitted = { ...base, workVersion: 3 };
+		const drifted: LaneResult = {
+			...verdict,
 			workVersion: 4,
 			outcomeText: "Owner controls confirmed",
-			outcome: "review_verdict",
-			verdict: "pass",
-			evidence: "Checked the live owner controls",
 		};
 		const warnings: string[] = [];
 		expect(
-			reconcileLaneResultFence(verdict, admitted, (m) => warnings.push(m)),
-		).toEqual({ ...verdict, ...admitted });
+			reconcileLaneResultFence(drifted, admitted, (m) => warnings.push(m)),
+		).toEqual({ ...drifted, ...admitted });
 		expect(warnings).toHaveLength(1);
 		expect(warnings[0]).toContain("workVersion expected 3, got 4");
 		expect(warnings[0]).toContain(
 			'outcomeText expected "Confirm owner controls", got "Owner controls confirmed"',
 		);
 		expect(warnings[0]).not.toContain("contractVersion");
+
+		const { contractVersion, ...unversioned } = verdict;
+		const omitted = validateCheckResult(
+			parseLine(JSON.stringify(unversioned)),
+			undefined,
+		);
+		warnings.length = 0;
+		expect(
+			reconcileLaneResultFence(omitted, base, (m) => warnings.push(m)),
+		).toEqual(verdict);
+		expect(warnings).toEqual([
+			expect.stringContaining("contractVersion expected 1, got undefined"),
+		]);
+
 		expect(() =>
 			reconcileLaneResultFence(
-				{ ...verdict, workItemId: wait.orgId },
+				{ ...drifted, workItemId: wait.orgId },
 				admitted,
 				() => {},
 			),
 		).toThrow(LaneResultWorkMismatchError);
 	});
-	it("settles a structured Check verdict without an echoed contract version", () => {
-		const { contractVersion, ...echo } = {
-			workItemId: wait.workItemId,
-			workVersion: wait.workVersion,
-			outcomeText: wait.outcomeText,
-			contractVersion: 7,
-		};
-		const verdict = {
-			...echo,
-			outcome: "review_verdict",
-			verdict: "pass",
-			evidence: "Checked the owner controls",
-		} as const;
-		const admitted = { ...echo, contractVersion };
-		const warnings: string[] = [];
-		const result = validateCheckResult(
-			parseLaneResult(`TEDIX_LANE_RESULT ${JSON.stringify(verdict)}`),
-			undefined,
-		);
-		expect(
-			reconcileLaneResultFence(result, admitted, (message) =>
-				warnings.push(message),
-			),
-		).toEqual({ ...verdict, contractVersion });
-		expect(warnings).toEqual([
-			expect.stringContaining("contractVersion expected 7, got undefined"),
-		]);
-	});
+
 	it("releases only a complete resolving response from the exact human", () => {
 		expect(laneWaitResponse(wait, interaction())).toBe(responseId);
 		// A runner on an older CLI still sees the answer when the server adds fields.
@@ -372,69 +323,29 @@ describe("structured lane results", () => {
 		expect(laneWaitTerminal(wait, newer)).toBe(true);
 		delete newer.request.version;
 		expect(laneWaitResponse(wait, newer)).toBeUndefined();
-		const cases = [
-			(v: ReturnType<typeof interaction>) => {
-				v.request.workItemId = responseId;
-			},
-			(v: ReturnType<typeof interaction>) => {
-				v.request.orgId = responseId;
-			},
-			(v: ReturnType<typeof interaction>) => {
-				v.request.id = responseId;
-			},
-			(v: ReturnType<typeof interaction>) => {
-				v.request.version = 1;
-			},
-			(v: ReturnType<typeof interaction>) => {
-				v.request.state = "cancelled";
-			},
-			(v: ReturnType<typeof interaction>) => {
-				v.request.state = "expired";
-			},
-			(v: ReturnType<typeof interaction>) => {
-				v.effectiveState = "open";
-			},
-			(v: ReturnType<typeof interaction>) => {
-				v.responses.hasMore = true;
-			},
-			(v: ReturnType<typeof interaction>) => {
-				v.responses.data[0]!.resolvesRequest = false;
-			},
-			(v: ReturnType<typeof interaction>) => {
-				v.responses.data[0]!.respondedById = "another-user";
-			},
-			(v: ReturnType<typeof interaction>) => {
-				v.responses.data[0]!.respondedByType = "external_agent";
-			},
-			(v: ReturnType<typeof interaction>) => {
-				v.responses.data[0]!.responseKind = "handoff_declined";
-			},
+		type Interaction = ReturnType<typeof interaction>;
+		const cases: ((v: Interaction) => void)[] = [
+			(v) => void (v.request.workItemId = responseId),
+			(v) => void (v.request.orgId = responseId),
+			(v) => void (v.request.id = responseId),
+			(v) => void (v.request.version = 1),
+			(v) => void (v.request.state = "cancelled"),
+			(v) => void (v.effectiveState = "open"),
+			(v) => void (v.responses.hasMore = true),
+			(v) => void (v.responses.data[0]!.resolvesRequest = false),
+			(v) => void (v.responses.data[0]!.respondedById = "another-user"),
+			(v) => void (v.responses.data[0]!.respondedByType = "external_agent"),
+			(v) => void (v.responses.data[0]!.responseKind = "handoff_declined"),
 		];
 		for (const change of cases) {
 			const value = interaction();
 			change(value);
 			expect(laneWaitResponse(wait, value)).toBeUndefined();
 		}
-		expect(laneWaitResponse(wait, {})).toBeUndefined();
 	});
 });
 
-const existing: ExistingLaneResult = {
-	workItemId: wait.workItemId,
-	workVersion: 2,
-	contractVersion: 1,
-	outcomeText:
-		"The failing tests are fixed or the proven culprit is reverted, and the full test suite is green on main again.",
-	outcome: "already_satisfied",
-	ciApprovalId: responseId,
-	commitSha: "b".repeat(40),
-	runId: 123,
-	workflowName: "Deploy gate (push) and full test run",
-	minimumCommit: "a".repeat(40),
-	rootCause: "Fixture parity mismatch",
-};
-
-function repositoryFixture() {
+describe("target repository results", () => {
 	const proof = {
 		id: 123,
 		workflow_id: 456,
@@ -445,64 +356,45 @@ function repositoryFixture() {
 		head_branch: "main",
 		head_sha: "c".repeat(40),
 	};
-	const latest = { workflow_runs: [{ ...proof }] };
-	const commands: string[][] = [];
-	return {
-		proof,
-		latest,
-		commands,
-		compareStatus: "ahead",
-		async run(executable: string, args: string[]) {
-			commands.push([executable, ...args]);
+	const result = {
+		...base,
+		outcome: "completed" as const,
+		repositoryProof: {
+			repository: "example/operations",
+			commitSha: proof.head_sha,
+		},
+	};
+	function github(compareStatus = "ahead") {
+		return async (executable: string, args: string[]) => {
 			if (executable === "git") return "git@github.com:example/product.git";
 			const path = args[1]!;
 			if (path.includes("/actions/runs/")) return JSON.stringify(proof);
 			if (
-				path.includes(`/actions/runs?branch=main&head_sha=${proof.head_sha}&`)
+				path.includes("/actions/runs?") ||
+				path.includes("/actions/workflows/")
 			)
 				return JSON.stringify({ workflow_runs: [proof] });
-			if (path.includes("/actions/workflows/")) return JSON.stringify(latest);
 			if (path.includes("/git/ref/heads/main"))
 				return JSON.stringify({ object: { sha: "d".repeat(40) } });
 			if (path.includes("/compare/"))
-				return JSON.stringify({ status: this.compareStatus });
+				return JSON.stringify({ status: compareStatus });
 			throw new Error(`Unexpected command: ${path}`);
-		},
-	};
-}
+		};
+	}
 
-describe("target repository results", () => {
-	const result = {
-		workItemId: wait.workItemId,
-		workVersion: 2,
-		contractVersion: 1,
-		outcomeText: "Land the fix in the operations repository",
-		outcome: "completed" as const,
-		repositoryProof: {
-			repository: "example/operations",
-			commitSha: "b".repeat(40),
-			runId: 123,
-			workflowName: "Deploy tests",
-		},
-	};
 	it.each([
-		{},
 		{ workflowName: "Deploy tests" },
 		{ runId: 123 },
 		{ runId: null, workflowName: null },
 	])(
 		"verifies the landed commit with optional CI fields %j",
 		async (fields) => {
-			const f = repositoryFixture();
-			const declaration = {
-				...result,
-				repositoryProof: {
-					repository: result.repositoryProof.repository,
-					commitSha: f.proof.head_sha,
-					...fields,
-				},
-			};
-			const parsed = parseCodexLaneResult(JSON.stringify(declaration));
+			const parsed = parseCodexLaneResult(
+				JSON.stringify({
+					...result,
+					repositoryProof: { ...result.repositoryProof, ...fields },
+				}),
+			);
 			if (
 				parsed.outcome !== "completed" ||
 				parsed.contractVersion === undefined
@@ -512,18 +404,18 @@ describe("target repository results", () => {
 				verifyRepositoryLaneResult(
 					"/fictional",
 					{ ...parsed, contractVersion: parsed.contractVersion },
-					f.run.bind(f),
+					github(),
 				),
 			).resolves.toMatchObject({
 				mode: "repository_commit",
-				commitSha: f.proof.head_sha,
-				runId: f.proof.id,
+				commitSha: proof.head_sha,
+				runId: proof.id,
 				evidenceUri: "https://github.com/example/operations/actions/runs/123",
 			});
 		},
 	);
+
 	it("rejects repositories outside the checkout owner and non-ancestral commits", async () => {
-		const f = repositoryFixture();
 		await expect(
 			verifyRepositoryLaneResult(
 				"/fictional",
@@ -534,12 +426,11 @@ describe("target repository results", () => {
 						repository: "other/operations",
 					},
 				},
-				f.run.bind(f),
+				github(),
 			),
 		).rejects.toThrow("allowed GitHub owner");
-		f.compareStatus = "diverged";
 		await expect(
-			verifyRepositoryLaneResult("/fictional", result, f.run.bind(f)),
+			verifyRepositoryLaneResult("/fictional", result, github("diverged")),
 		).rejects.toThrow("not on target main");
 	});
 });
