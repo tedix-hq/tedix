@@ -27,7 +27,7 @@ export interface RuntimeLegacyShapes {
 	outboxEntriesWithoutClass: number;
 	/** tedi-20: daily-log entries still in Agent state. */
 	pendingDailyEntries: number;
-	/** tedi-20: a pending daily push without keys or larger than one batch. */
+	/** tedi-20: a pending daily push with an invalid snapshot, missing keys, or too many entries. */
 	legacyPendingPush: number;
 	/** db-47: admission tables created before the migration chain. */
 	runtimeAdmissionPredatesChain: number;
@@ -74,7 +74,7 @@ export async function readRuntimeLegacyShapes(
 		}
 		if (page.size < 256) break;
 	}
-	const pendingPush = storage.kv.get<{ snapshot: unknown[]; keys?: unknown }>(
+	const pendingPush = storage.kv.get<{ snapshot?: unknown; keys?: unknown }>(
 		PENDING_PUSH,
 	);
 	return {
@@ -83,8 +83,10 @@ export async function readRuntimeLegacyShapes(
 		outboxEntriesWithoutClass,
 		pendingDailyEntries: host.state.pendingDailyEntries?.length ?? 0,
 		legacyPendingPush:
-			pendingPush &&
-			(!pendingPush.keys || pendingPush.snapshot.length > DAILY_LOG_FLUSH_BATCH)
+			pendingPush !== undefined &&
+			(!Array.isArray(pendingPush?.snapshot) ||
+				!pendingPush.keys ||
+				pendingPush.snapshot.length > DAILY_LOG_FLUSH_BATCH)
 				? 1
 				: 0,
 		runtimeAdmissionPredatesChain: runtimeAdmissionPredatesChain(storage)

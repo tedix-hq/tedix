@@ -51,74 +51,89 @@ function host(options: {
 
 // An object holding only current shapes reports zero everywhere.
 {
-		const { host: current, storage } = host({
-			kv: {
-				"ledger-outbox:a": { class: "terminal", event: {} },
-				"runtime-admission-artifacts-pending": {
-					snapshot: [{}],
-					keys: ["k"],
+	const { host: current, storage } = host({
+		kv: {
+			"ledger-outbox:a": { class: "terminal", event: {} },
+			"runtime-admission-artifacts-pending": {
+				snapshot: [{}],
+				keys: ["k"],
+			},
+		},
+		schedules: [
+			{
+				id: "s1",
+				callback: "onCronFire",
+				type: "scheduled",
+				payload: {
+					sessionKey: "workspace-reminder:x",
+					guestReminder: { userId: "u", text: "t" },
 				},
 			},
-			schedules: [
-				{
-					id: "s1",
-					callback: "onCronFire",
-					type: "scheduled",
-					payload: {
-						sessionKey: "workspace-reminder:x",
-						guestReminder: { userId: "u", text: "t" },
-					},
-				},
-			],
-		});
-		ensureRuntimeAdmissionTables(storage);
-		ensureSessionEntriesTables(openSessionEntriesStore(storage));
-		assert.deepEqual(await readRuntimeLegacyShapes(current), {
-			guestRemindersWithoutOwner: 0,
-			subAgentRowsNotPathV2: 0,
-			outboxEntriesWithoutClass: 0,
-			pendingDailyEntries: 0,
-			legacyPendingPush: 0,
-			runtimeAdmissionPredatesChain: 0,
-			sessionEntriesPredateChain: 0,
-		});
+		],
+	});
+	ensureRuntimeAdmissionTables(storage);
+	ensureSessionEntriesTables(openSessionEntriesStore(storage));
+	assert.deepEqual(await readRuntimeLegacyShapes(current), {
+		guestRemindersWithoutOwner: 0,
+		subAgentRowsNotPathV2: 0,
+		outboxEntriesWithoutClass: 0,
+		pendingDailyEntries: 0,
+		legacyPendingPush: 0,
+		runtimeAdmissionPredatesChain: 0,
+		sessionEntriesPredateChain: 0,
+	});
 }
 
 // Every older shape the runtime still reads is counted.
 {
-		const { host: legacy } = host({
-			setup: (db) => {
-				db.run(
-					"CREATE TABLE cf_agents_sub_agents (class TEXT, name TEXT, identity_version TEXT, identity_name TEXT)",
-				);
-				db.run(
-					"INSERT INTO cf_agents_sub_agents VALUES ('ConversationFacet','a',NULL,NULL),('ConversationFacet','b','legacy',NULL),('ConversationFacet','c','path-v2','c')",
-				);
-				db.run("CREATE TABLE runtime_admission (id INTEGER PRIMARY KEY)");
-				db.run("CREATE TABLE session_entries (id TEXT PRIMARY KEY)");
+	const { host: legacy } = host({
+		setup: (db) => {
+			db.run(
+				"CREATE TABLE cf_agents_sub_agents (class TEXT, name TEXT, identity_version TEXT, identity_name TEXT)",
+			);
+			db.run(
+				"INSERT INTO cf_agents_sub_agents VALUES ('ConversationFacet','a',NULL,NULL),('ConversationFacet','b','legacy',NULL),('ConversationFacet','c','path-v2','c')",
+			);
+			db.run("CREATE TABLE runtime_admission (id INTEGER PRIMARY KEY)");
+			db.run("CREATE TABLE session_entries (id TEXT PRIMARY KEY)");
+		},
+		kv: {
+			"ledger-outbox:a": { event: {} },
+			"ledger-outbox:b": { class: "observational", event: {} },
+			"runtime-admission-artifacts-pending": { snapshot: [{}] },
+		},
+		schedules: [
+			{
+				id: "s1",
+				callback: "onCronFire",
+				type: "scheduled",
+				payload: { sessionKey: "workspace-reminder:x" },
 			},
-			kv: {
-				"ledger-outbox:a": { event: {} },
-				"ledger-outbox:b": { class: "observational", event: {} },
-				"runtime-admission-artifacts-pending": { snapshot: [{}] },
-			},
-			schedules: [
-				{
-					id: "s1",
-					callback: "onCronFire",
-					type: "scheduled",
-					payload: { sessionKey: "workspace-reminder:x" },
-				},
-			],
-			pendingDailyEntries: [{}, {}],
-		});
-		assert.deepEqual(await readRuntimeLegacyShapes(legacy), {
-			guestRemindersWithoutOwner: 1,
-			subAgentRowsNotPathV2: 2,
-			outboxEntriesWithoutClass: 1,
-			pendingDailyEntries: 2,
-			legacyPendingPush: 1,
-			runtimeAdmissionPredatesChain: 1,
-			sessionEntriesPredateChain: 1,
-		});
+		],
+		pendingDailyEntries: [{}, {}],
+	});
+	assert.deepEqual(await readRuntimeLegacyShapes(legacy), {
+		guestRemindersWithoutOwner: 1,
+		subAgentRowsNotPathV2: 2,
+		outboxEntriesWithoutClass: 1,
+		pendingDailyEntries: 2,
+		legacyPendingPush: 1,
+		runtimeAdmissionPredatesChain: 1,
+		sessionEntriesPredateChain: 1,
+	});
+}
+
+// A pending push with keys but no snapshot must not abort the census.
+{
+	const { db, host: malformed } = host({
+		kv: { "runtime-admission-artifacts-pending": { keys: ["k"] } },
+	});
+	try {
+		assert.equal(
+			(await readRuntimeLegacyShapes(malformed)).legacyPendingPush,
+			1,
+		);
+	} finally {
+		db.close();
+	}
 }
