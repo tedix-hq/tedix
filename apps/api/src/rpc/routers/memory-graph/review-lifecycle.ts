@@ -23,7 +23,7 @@ import {
 	searchFacts,
 } from "@tedix/db/queries/memory-graph/fact-search";
 import { getDomainByName } from "@tedix/db/queries/memory-graph/domains";
-import { getTediById } from "@tedix/db/queries/tedi-reads";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { withOrg } from "../../org-scope";
 import { resolveMemoryFactReviewUpdates } from "./memory-fact-review";
 import { authed } from "./policy-operations";
@@ -49,8 +49,6 @@ const promote = authed.promote
 			input.factId,
 		);
 		if (!fact) throw createError(ErrorCodes.NOT_FOUND, "Fact not found");
-		if (fact.organizationId !== orgId)
-			throw createError(ErrorCodes.UNAUTHORIZED, "Not your fact");
 		const now = new Date().toISOString();
 		const targetPriority = input.priority ?? fact.priority ?? "active";
 		if (input.visibility === "org" && fact.tediId) {
@@ -245,17 +243,14 @@ const review = authed.review
 			input.factId,
 		);
 		if (!fact) throw createError(ErrorCodes.NOT_FOUND, "Fact not found");
-		if (fact.organizationId !== orgId)
-			throw createError(ErrorCodes.UNAUTHORIZED, "Not your fact");
 		const reviewerTediId = input.tediId ?? context.tediId ?? null;
 		if (reviewerTediId) {
-			const reviewer = await getTediById(context.db, reviewerTediId);
-			if (!reviewer || reviewer.organizationId !== orgId) {
-				throw createError(
-					ErrorCodes.FORBIDDEN,
-					"Reviewer tedi does not belong to this organization",
-				);
-			}
+			const reviewer = await getTediByIdForOrganization(
+				context.db,
+				reviewerTediId,
+				orgId,
+			);
+			if (!reviewer) throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
 		}
 		const now = new Date().toISOString();
 		const updates = resolveMemoryFactReviewUpdates(input, {

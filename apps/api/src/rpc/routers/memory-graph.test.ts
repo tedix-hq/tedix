@@ -10,6 +10,7 @@ import { memoryEdges } from "@tedix/db/schema/memory-edges";
 import { tediCuriosityQueue } from "@tedix/db/schema/tedi-curiosity-queue";
 import { tediOptimizationSignals } from "@tedix/db/schema/tedi-optimization-signals";
 import { memoryFactCitations } from "@tedix/db/schema/memory-fact-citations";
+import { tedis } from "@tedix/db/schema/tedis";
 import { OrganizationMemoryAdapter } from "@tedix/db/queries/memory-graph/memory-adapter";
 import {
 	getChangeRecord,
@@ -374,10 +375,16 @@ it("records a fact review as a new organization memory revision with a readable 
 	const sqlite = new DatabaseSync(":memory:");
 	onTestFinished(() => sqlite.close());
 	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(schemaDdl(memoryFacts, memoryFactCitations));
+	sqlite.exec(schemaDdl(memoryFacts, memoryFactCitations, tedis));
 	installOrganizationLogFixture();
 	const organizationId = "00000000-0000-4000-8000-000000000501";
 	const db = createDbClient(createD1Facade(sqlite));
+	await db.insert(tedis).values({
+		id: "foreign-tedi",
+		organizationId: "other-org",
+		name: "Foreign tedi",
+		slug: "foreign-tedi",
+	});
 	await db.insert(memoryFacts).values({
 		id: "reviewed-fact",
 		organizationId,
@@ -403,6 +410,22 @@ it("records a fact review as a new organization memory revision with a readable 
 			} as BaseContext,
 		},
 	);
+	// A foreign tedi must look exactly like a missing one, or callers can probe tedi ids.
+	const probes = await Promise.all(
+		["foreign-tedi", "missing-tedi"].map((tediId) =>
+			client
+				.review({ factId: "reviewed-fact", tediId, reviewStatus: "confirmed" })
+				.then(
+					() => null,
+					(error: { code: string; message: string }) => ({
+						code: error.code,
+						message: error.message,
+					}),
+				),
+		),
+	);
+	expect(probes[0]).toEqual({ code: "NOT_FOUND", message: "Tedi not found" });
+	expect(probes[1]).toEqual(probes[0]);
 	const { fact } = await client.review({
 		factId: "reviewed-fact",
 		reviewStatus: "evidence_only",
