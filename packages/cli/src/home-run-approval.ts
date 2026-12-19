@@ -47,22 +47,40 @@ export function writeDeclinedFromMetadata(metadata: Record<string, unknown>): {
 	return { writeDeclined: { stage, ...(detail ? { detail } : {}) } };
 }
 
+function selectDelegationWorkOrder(
+	metadata: Record<string, unknown>,
+	homeDelegation: Record<string, unknown>,
+): { workOrder?: Record<string, unknown>; status?: string } {
+	const homeWorkOrder = isRecord(homeDelegation.workOrder)
+		? homeDelegation.workOrder
+		: undefined;
+	const resolutionStatus = stringValue(homeDelegation.resolutionStatus);
+	// Home records the operator's decision without replacing the direct work order.
+	if (homeWorkOrder || resolutionStatus) {
+		return {
+			workOrder: homeWorkOrder,
+			status: resolutionStatus ?? stringValue(homeWorkOrder?.status),
+		};
+	}
+	const workOrder = isRecord(metadata.delegationWorkOrder)
+		? metadata.delegationWorkOrder
+		: undefined;
+	return { workOrder, status: stringValue(workOrder?.status) };
+}
+
 export function approvedDelegationWorkOrderFromMetadata(
 	metadata: Record<string, unknown>,
 	homeDelegation: Record<string, unknown>,
 ): ApprovedDelegationWorkOrder | undefined {
-	const directWorkOrder = isRecord(metadata.delegationWorkOrder)
-		? metadata.delegationWorkOrder
-		: undefined;
-	const homeWorkOrder = isRecord(homeDelegation.workOrder)
-		? homeDelegation.workOrder
-		: undefined;
-	const workOrder = directWorkOrder ?? homeWorkOrder;
-	if (!workOrder || stringValue(workOrder.status) !== "approved") {
+	const { workOrder, status } = selectDelegationWorkOrder(
+		metadata,
+		homeDelegation,
+	);
+	if (!workOrder || status !== "approved") {
 		return undefined;
 	}
 	return {
-		status: stringValue(workOrder.status),
+		status,
 		objective: stringValue(workOrder.objective),
 		outputContract: stringValue(workOrder.outputContract),
 		sourceContent: stringValue(workOrder.sourceContent),
@@ -73,25 +91,12 @@ export function delegationStatusFromMetadata(
 	metadata: Record<string, unknown>,
 	homeDelegation: Record<string, unknown>,
 ): string | undefined {
-	const directWorkOrder = isRecord(metadata.delegationWorkOrder)
-		? metadata.delegationWorkOrder
-		: undefined;
-	const homeWorkOrder = isRecord(homeDelegation.workOrder)
-		? homeDelegation.workOrder
-		: undefined;
-	return (
-		stringValue(homeDelegation.resolutionStatus) ??
-		stringValue(homeWorkOrder?.status) ??
-		stringValue(directWorkOrder?.status)
-	);
+	return selectDelegationWorkOrder(metadata, homeDelegation).status;
 }
 
 export function delegationWorkOrderFromMetadata(
 	metadata: Record<string, unknown>,
 	homeDelegation: Record<string, unknown>,
 ): Record<string, unknown> {
-	if (isRecord(metadata.delegationWorkOrder)) {
-		return metadata.delegationWorkOrder;
-	}
-	return isRecord(homeDelegation.workOrder) ? homeDelegation.workOrder : {};
+	return selectDelegationWorkOrder(metadata, homeDelegation).workOrder ?? {};
 }

@@ -1,9 +1,32 @@
 import { describe, expect, test } from "bun:test";
 import { TedixHomeClient } from "./home-client";
 import { resolveCliDestructiveElicitation } from "./home-elicitation";
-import { parseMcpResponsePayload } from "./home-payload";
+import { parseMcpResponsePayload, summarizeHomePayload } from "./home-payload";
 
 describe("@tedix/cli home client helpers", () => {
+	test("summarizes the Home rejection when a direct work order says approved", () => {
+		const summary = summarizeHomePayload({
+			run: {
+				id: "home-run-1",
+				status: "canceled",
+				metadata: {
+					delegationWorkOrder: {
+						status: "approved",
+						objective: "Direct objective",
+					},
+					homeDelegation: {
+						resolutionStatus: "rejected",
+						workOrder: { status: "rejected", objective: "Home objective" },
+					},
+				},
+			},
+		});
+
+		expect(summary?.delegationStatus).toBe("rejected");
+		expect(summary?.delegationObjective).toBe("Home objective");
+		expect(summary?.approvedDelegationWorkOrder).toBeUndefined();
+	});
+
 	test("event streams discover the protocol and send the trace in headers and metadata", async () => {
 		const event = {
 			eventId: "event-1",
