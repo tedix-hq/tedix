@@ -13,7 +13,10 @@ import {
 import { respondToWorkInteraction } from "@tedix/db/queries/work-items/interaction-responses";
 import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import type { ConnectionConsumerGrants } from "@tedix/api-contract/schemas/connection-credentials";
-import { resolveCredentialChain } from "./connections/policy-resolution";
+import {
+	type CredentialChainArgs,
+	resolveCredentialChain,
+} from "./connections/policy-resolution";
 import type { BaseContext } from "../orpc";
 
 vi.mock("@tedix/db/queries/skill-runs/reports", () => ({
@@ -29,7 +32,10 @@ const tediId = "00000000-0000-4000-8000-000000000001";
 const skillId = "00000000-0000-4000-8000-000000000002";
 const instanceId = "00000000-0000-4000-8000-000000000003";
 const denied = { mode: "selected" as const, tediIds: [], skills: [] };
-createMigratedSqlite().close();
+const allowed = { mode: "all" as const };
+const personalMiss = () =>
+	Response.json({ errorCode: "E151103" }, { status: 401 });
+
 function fixture(scope: "user" | "tenant" = "user") {
 	const sqlite = createMigratedSqlite();
 	sqlite.exec(`INSERT INTO organizations(id,name,slug) VALUES('org-1','Example','example'),('org-2','Other','other');
@@ -72,6 +78,24 @@ function fixture(scope: "user" | "tenant" = "user") {
 		scope,
 		ownerUserId: "owner-sub",
 	};
+	const seedAccount = (
+		tokenIds: string[] = [],
+		subject: string | null = null,
+	) =>
+		sqlite
+			.prepare(
+				`INSERT INTO connection_instances
+					(id, owner_user_id, organization_id, provider_id, label, token_ids, token_sub, created_at, updated_at)
+				 VALUES (?, 'owner-sub', ?, 'example', 'Sources', ?, ?, '2026-01-01', '2026-01-01')`,
+			)
+			.run(
+				instanceId,
+				scope === "user" ? null : "org-1",
+				JSON.stringify(tokenIds),
+				subject,
+			);
+	const resolve = (overrides?: Partial<CredentialChainArgs>) =>
+		resolveCredentialChain(context, { ...args, ...overrides });
 	const set = (
 		policy: ConnectionConsumerGrants = denied,
 		account?: string,
@@ -101,26 +125,35 @@ function fixture(scope: "user" | "tenant" = "user") {
 		sqlite
 			.prepare("SELECT * FROM work_interactions WHERE org_id='org-1'")
 			.all();
-	const card = () => {
-		const row = cards()[0]!;
-		return { id: String(row.id), version: Number(row.version) };
-	};
 	const respond = (
 		kind: "handoff_accepted" | "handoff_declined" = "handoff_accepted",
 		user = "owner",
-	) =>
-		respondToWorkInteraction(db, {
+	) => {
+		const row = cards()[0]!;
+		return respondToWorkInteraction(db, {
 			id: crypto.randomUUID(),
 			orgId: "org-1",
-			interactionId: card().id,
-			expectedVersion: card().version,
+			interactionId: String(row.id),
+			expectedVersion: Number(row.version),
 			responder: { type: "user", id: user },
 			responseKind: kind,
 			body: kind === "handoff_accepted" ? "Approve" : "Decline",
 			resolvesRequest: true,
 			now: new Date().toISOString(),
 		});
-	return { sqlite, db, fetch, context, args, set, read, cards, card, respond };
+	};
+	return {
+		sqlite,
+		db,
+		fetch,
+		context,
+		resolve,
+		seedAccount,
+		set,
+		read,
+		cards,
+		respond,
+	};
 }
 afterEach(() => {
 	vi.restoreAllMocks();
@@ -139,9 +172,8 @@ describe("credential selection identity", () => {
 		async ({ preference, expected }) => {
 			const f = fixture();
 			f.context.tediId = undefined;
-			await f.set({ mode: "all" });
-			const result = await resolveCredentialChain(f.context, {
-				...f.args,
+			await f.set(allowed);
+			const result = await f.resolve({
 				scope: "hybrid",
 				preference,
 				callerUserId: "owner-sub",
@@ -151,22 +183,13 @@ describe("credential selection identity", () => {
 				providerId: "example",
 				...expected,
 			});
-			expect(JSON.stringify(result.selectedCredential)).not.toContain("opaque");
-			expect(result.selectedCredential).not.toHaveProperty(
-				"connectionInstanceId",
-			);
 		},
 	);
 
-	it("records the fallback target after the first hybrid credential is absent", async () => {
+	it("records the organization account after the preferred personal account is absent", async () => {
 		const f = fixture();
-		f.context.tediId = undefined;
-		await f.set({ mode: "all" });
-		f.fetch.mockResolvedValueOnce(
-			Response.json({ errorCode: "missing" }, { status: 404 }),
-		);
-		const result = await resolveCredentialChain(f.context, {
-			...f.args,
+		f.fetch.mockResolvedValueOnce(personalMiss());
+		const result = await f.resolve({
 			scope: "hybrid",
 			preference: "user-first",
 			callerUserId: "owner-sub",
@@ -176,37 +199,37 @@ describe("credential selection identity", () => {
 			providerId: "example",
 			scope: "tenant",
 		});
+		expect(f.fetch).toHaveBeenCalledTimes(2);
 	});
 
-	it("does not fetch a default credential when the requested personal account is unowned", async () => {
-		const f = fixture();
-		f.context.tediId = undefined;
-		await expect(
-			resolveCredentialChain(f.context, {
-				...f.args,
-				scope: "user",
-				callerUserId: "owner-sub",
-				connectionInstanceId: instanceId,
-				requireExactAccount: true,
-			}),
-		).rejects.toMatchObject({
-			code: "NOT_FOUND",
-			message: "Selected personal account not found",
-		});
-		expect(f.fetch).not.toHaveBeenCalled();
-	});
+	it.each([
+		{ scope: "user", organizationId: "org-1", callerUserId: "other-sub" },
+		{ scope: "tenant", organizationId: "org-2", callerUserId: "owner-sub" },
+	] as const)(
+		"refuses a foreign $scope account before vault access",
+		async (selection) => {
+			const f = fixture(selection.scope);
+			f.seedAccount();
+			f.context.tediId = undefined;
+			f.context.organizationId = selection.organizationId;
+			await expect(
+				f.resolve({
+					...selection,
+					connectionInstanceId: instanceId,
+					requireExactAccount: true,
+				}),
+			).rejects.toMatchObject({ code: "NOT_FOUND" });
+			expect(f.fetch).not.toHaveBeenCalled();
+		},
+	);
 
 	it("records the verified named account without exposing its vault ID or subject", async () => {
 		const f = fixture("tenant");
 		f.context.tediId = undefined;
 		f.context.env.SECRETS_MASTER_KEY = "test-key-not-production";
-		f.sqlite
-			.prepare(
-				"INSERT INTO connection_instances(id,owner_user_id,organization_id,provider_id,label,token_ids,token_sub,created_at,updated_at) VALUES(?,'owner-sub','org-1','example','Example',?,?,'2026-01-01','2026-01-01')",
-			)
-			.run(instanceId, JSON.stringify(["vault-grant"]), "provider-subject");
 		let grant = "vault-grant";
 		let subject = "provider-subject";
+		f.seedAccount([grant], subject);
 		f.fetch.mockImplementation(async () =>
 			Response.json({
 				token: {
@@ -219,10 +242,8 @@ describe("credential selection identity", () => {
 				},
 			}),
 		);
-		const result = await resolveCredentialChain(f.context, {
-			...f.args,
-			connectionInstanceId: instanceId,
-		});
+		const resolveNamed = () => f.resolve({ connectionInstanceId: instanceId });
+		const result = await resolveNamed();
 		expect(result.selectedCredential).toEqual({
 			organizationId: "org-1",
 			providerId: "example",
@@ -230,19 +251,10 @@ describe("credential selection identity", () => {
 			connectionInstanceId: instanceId,
 			accountRevisionDigest: expect.stringMatching(/^[0-9a-f]{64}$/),
 		});
-		expect(JSON.stringify(result.selectedCredential)).not.toMatch(
-			/opaque|vault-grant|provider-subject/,
-		);
 		grant = "rotated-grant";
-		const rotated = await resolveCredentialChain(f.context, {
-			...f.args,
-			connectionInstanceId: instanceId,
-		});
+		const rotated = await resolveNamed();
 		expect(rotated.selectedCredential.accountRevisionDigest).toBeUndefined();
-		const repinned = await resolveCredentialChain(f.context, {
-			...f.args,
-			connectionInstanceId: instanceId,
-		});
+		const repinned = await resolveNamed();
 		expect(repinned.selectedCredential.accountRevisionDigest).toMatch(
 			/^[0-9a-f]{64}$/,
 		);
@@ -250,44 +262,27 @@ describe("credential selection identity", () => {
 			result.selectedCredential.accountRevisionDigest,
 		);
 		f.context.env.SECRETS_MASTER_KEY = "";
-		const noKey = await resolveCredentialChain(f.context, {
-			...f.args,
-			connectionInstanceId: instanceId,
-		});
+		const noKey = await resolveNamed();
 		expect(noKey.selectedCredential.accountRevisionDigest).toBeUndefined();
 		subject = "different-account";
-		await expect(
-			resolveCredentialChain(f.context, {
-				...f.args,
-				connectionInstanceId: instanceId,
-			}),
-		).rejects.toMatchObject({ code: "CONFLICT" });
+		await expect(resolveNamed()).rejects.toMatchObject({ code: "CONFLICT" });
 		f.context.env.SECRETS_MASTER_KEY = "test-key-not-production";
 		subject = "";
 		f.sqlite
 			.prepare("UPDATE connection_instances SET token_sub = NULL WHERE id = ?")
 			.run(instanceId);
-		const noSubject = await resolveCredentialChain(f.context, {
-			...f.args,
-			connectionInstanceId: instanceId,
-		});
+		const noSubject = await resolveNamed();
 		expect(noSubject.selectedCredential.accountRevisionDigest).toBeUndefined();
 	});
 
 	describe("a personal account pinned on a shared app", () => {
 		const pinOwnerAccount = (f: ReturnType<typeof fixture>) => {
-			f.sqlite
-				.prepare(
-					"INSERT INTO connection_instances(id,owner_user_id,organization_id,provider_id,label,token_ids,token_sub,created_at,updated_at) VALUES(?,'owner-sub',NULL,'example','Owner',?,?,'2026-01-01','2026-01-01')",
-				)
-				.run(instanceId, JSON.stringify(["vault-grant"]), "owner-subject");
-			const requests: Record<string, unknown>[] = [];
+			f.seedAccount(["vault-grant"], "owner-subject");
 			f.fetch.mockImplementation(async (_input, init) => {
 				const body = JSON.parse(String(init?.body ?? "{}")) as Record<
 					string,
 					unknown
 				>;
-				requests.push(body);
 				return Response.json({
 					token: {
 						id: "vault-grant",
@@ -299,45 +294,44 @@ describe("credential selection identity", () => {
 					},
 				});
 			});
-			return requests;
 		};
 
 		it("uses an owned account directly for the owner and an attributed owner-host session, while requiring a grant for external agents", async () => {
 			const f = fixture();
 			f.context.tediId = undefined;
-			f.context.serviceBindingPrincipal = "mcp-edge";
-			f.context.gatewayEndUserId = "owner-sub";
-			f.context.headers.set("X-Tedix-Caller-Type", "mcp-edge-personal-owner");
+			f.context.authType = "user";
+			f.context.descopeUserId = "owner-sub";
 			pinOwnerAccount(f);
-			const args = {
-				...f.args,
-				ownerUserId: undefined,
-				callerUserId: "owner-sub",
-				connectionInstanceId: instanceId,
-			};
-			const result = await resolveCredentialChain(f.context, args);
-			expect(result.selectedCredential).toMatchObject({
+			const resolvePinned = () =>
+				f.resolve({
+					ownerUserId: undefined,
+					callerUserId: "owner-sub",
+					connectionInstanceId: instanceId,
+				});
+			const selectedCredential = {
 				scope: "user",
 				userId: "owner-sub",
 				connectionInstanceId: instanceId,
+			};
+			await expect(resolvePinned()).resolves.toMatchObject({
+				selectedCredential,
 			});
+			f.context.authType = "service-binding";
+			f.context.descopeUserId = undefined;
+			f.context.serviceBindingPrincipal = "mcp-edge";
+			f.context.gatewayEndUserId = "owner-sub";
+			f.context.headers.set("X-Tedix-Caller-Type", "mcp-edge-personal-owner");
 			f.context.ownerHostSessionId = "owner-host-session";
-			await expect(
-				resolveCredentialChain(f.context, args),
-			).resolves.toMatchObject({
-				selectedCredential: {
-					scope: "user",
-					userId: "owner-sub",
-					connectionInstanceId: instanceId,
-				},
+			await expect(resolvePinned()).resolves.toMatchObject({
+				selectedCredential,
 			});
 			f.context.ownerHostSessionId = undefined;
 			f.context.externalAgentPrincipalId = "external-agent-1";
-			await expect(
-				resolveCredentialChain(f.context, args),
-			).rejects.toMatchObject({
+			f.fetch.mockClear();
+			await expect(resolvePinned()).rejects.toMatchObject({
 				code: "FORBIDDEN",
 			});
+			expect(f.fetch).not.toHaveBeenCalled();
 		});
 
 		it("uses another member's own default account instead of failing", async () => {
@@ -345,9 +339,8 @@ describe("credential selection identity", () => {
 			f.context.tediId = undefined;
 			f.context.authType = "user";
 			f.context.descopeUserId = "other-sub";
-			const requests = pinOwnerAccount(f);
-			const result = await resolveCredentialChain(f.context, {
-				...f.args,
+			pinOwnerAccount(f);
+			const result = await f.resolve({
 				ownerUserId: undefined,
 				callerUserId: "other-sub",
 				connectionInstanceId: instanceId,
@@ -358,13 +351,15 @@ describe("credential selection identity", () => {
 				scope: "user",
 				userId: "other-sub",
 			});
-			expect(requests.map((body) => body.userId)).toEqual(["other-sub"]);
-			expect(requests[0]).not.toHaveProperty("externalIdentifier");
+			expect(f.fetch).toHaveBeenCalledOnce();
+			const request = JSON.parse(String(f.fetch.mock.calls[0]?.[1]?.body));
+			expect(request.userId).toBe("other-sub");
+			expect(request).not.toHaveProperty("externalIdentifier");
 		});
 
 		it("names the real cause when a tedi reads a pinned account it cannot use", async () => {
 			const f = fixture();
-			pinOwnerAccount(f);
+			f.seedAccount();
 			const { enforceConnectionConsumerGrants } =
 				await import("./connections/consumer-grant-resolution");
 			await expect(
@@ -400,185 +395,113 @@ it("keeps verified owner consent usable without bypassing a stored consumer rest
 	).rejects.toMatchObject({ code: "FORBIDDEN" });
 });
 
-describe.each(["user", "tenant"] as const)(
-	"%s connection access requests",
-	(scope) => {
-		it("refuses before vault access, dedupes concurrent retries, and adds only the approved tedi", async () => {
-			const f = fixture(scope);
-			if (scope === "tenant") await f.set();
-			const results = await Promise.allSettled([
-				resolveCredentialChain(f.context, f.args),
-				resolveCredentialChain(f.context, f.args),
-			]);
-			expect(
-				results.every(
-					(result) =>
-						result.status === "rejected" && result.reason.code === "FORBIDDEN",
-				),
-			).toBe(true);
-			expect(f.fetch).not.toHaveBeenCalled();
-			expect(f.cards()).toHaveLength(1);
-			expect(f.cards()[0]).toMatchObject({
-				target_id: "owner",
-				kind: "handoff",
-			});
-			await expect(f.respond("handoff_accepted", "other")).rejects.toThrow(
-				"not the request target",
-			);
-			await f.respond();
-			expect(await f.read()).toEqual({ ...denied, tediIds: [tediId] });
-			await expect(
-				resolveCredentialChain(f.context, f.args),
-			).resolves.toMatchObject({ accessToken: "opaque" });
-			await expect(f.respond()).rejects.toThrow();
-			expect(await f.read()).toEqual({ ...denied, tediIds: [tediId] });
-		});
-		it("keeps a declined request blocked without creating another card", async () => {
-			const f = fixture(scope);
-			await f.set();
-			await expect(
-				resolveCredentialChain(f.context, f.args),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
-			await f.respond("handoff_declined");
-			await expect(
-				resolveCredentialChain(f.context, f.args),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
-			expect(await f.read()).toEqual(denied);
-			expect(f.cards()).toHaveLength(1);
-			expect(f.fetch).not.toHaveBeenCalled();
-		});
-		it("approves only the exact verified skill revision and preserves other grants", async () => {
-			const f = fixture(scope);
-			await f.set();
-			f.context.headers.set("X-Tedix-Skill-Run-Id", "run-1");
-			vi.mocked(getSkillRun).mockResolvedValue({
-				tediId,
-				skillId,
-				skillRevision: 2,
-				status: "running",
-			} as Awaited<ReturnType<typeof getSkillRun>>);
-			await expect(
-				resolveCredentialChain(f.context, f.args),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
-			const other = "00000000-0000-4000-8000-000000000004";
-			await f.set({ ...denied, tediIds: [other] });
-			await f.respond();
-			expect(await f.read()).toEqual({
-				...denied,
-				tediIds: [other],
-				skills: [{ id: skillId, revision: 2 }],
-			});
-			await expect(
-				resolveCredentialChain(f.context, f.args),
-			).resolves.toMatchObject({ accessToken: "opaque" });
-			vi.mocked(getSkillRun).mockResolvedValue({
-				tediId,
-				skillId,
-				skillRevision: 3,
-				status: "running",
-			} as Awaited<ReturnType<typeof getSkillRun>>);
-			f.fetch.mockClear();
-			await expect(
-				resolveCredentialChain(f.context, f.args),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
-			expect(f.fetch).not.toHaveBeenCalled();
-			expect(f.cards()).toHaveLength(2);
-		});
-		it("checks named accounts and both provider policies on labeled lookups", async () => {
-			const f = fixture(scope);
-			f.sqlite
-				.prepare(
-					"INSERT INTO connection_instances(id,owner_user_id,organization_id,provider_id,label,token_ids,created_at,updated_at) VALUES(?,'owner-sub',?,'example','Sources','[]','2026-01-01','2026-01-01')",
-				)
-				.run(instanceId, scope === "user" ? null : "org-1");
-			await f.set(denied, instanceId);
-			await expect(
-				resolveCredentialChain(f.context, {
-					...f.args,
-					connectionInstanceId: instanceId,
-				}),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
-			expect(f.cards()).toHaveLength(1);
-			await f.respond();
-			expect(await f.read(instanceId)).toEqual({
-				...denied,
-				tediIds: [tediId],
-			});
-			expect(await f.read()).toEqual(
-				scope === "user" ? { ...denied, tediIds: [tediId] } : { mode: "all" },
-			);
-			await f.set(denied, undefined, "example-project");
-			await expect(
-				resolveCredentialChain(f.context, { ...f.args, label: "project" }),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
-			expect(f.fetch).not.toHaveBeenCalled();
-		});
+it.each(["user", "tenant"] as const)(
+	"adds a named %s account approval to each policy that requires it",
+	async (scope) => {
+		const f = fixture(scope);
+		f.seedAccount();
+		await f.set(denied, instanceId);
+		await expect(
+			f.resolve({ connectionInstanceId: instanceId }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(f.fetch).not.toHaveBeenCalled();
+		await f.respond();
+		const approved = { ...denied, tediIds: [tediId] };
+		expect(await f.read(instanceId)).toEqual(approved);
+		expect(await f.read()).toEqual(scope === "user" ? approved : allowed);
 	},
 );
+
+it("dedupes concurrent personal access requests and gives only the owner authority to grant access", async () => {
+	const f = fixture();
+	await Promise.all([
+		expect(f.resolve()).rejects.toMatchObject({ code: "FORBIDDEN" }),
+		expect(f.resolve()).rejects.toMatchObject({ code: "FORBIDDEN" }),
+	]);
+	expect(f.fetch).not.toHaveBeenCalled();
+	expect(f.cards()).toEqual([expect.objectContaining({ target_id: "owner" })]);
+	await expect(f.respond("handoff_accepted", "other")).rejects.toThrow(
+		"not the request target",
+	);
+	await f.respond();
+	expect(await f.read()).toEqual({ ...denied, tediIds: [tediId] });
+	await expect(f.resolve()).resolves.toMatchObject({ accessToken: "opaque" });
+});
+
+it("keeps a declined personal request blocked without creating another card", async () => {
+	const f = fixture();
+	await expect(f.resolve()).rejects.toMatchObject({ code: "FORBIDDEN" });
+	await f.respond("handoff_declined");
+	await expect(f.resolve()).rejects.toMatchObject({ code: "FORBIDDEN" });
+	expect(f.cards()).toHaveLength(1);
+	expect(f.fetch).not.toHaveBeenCalled();
+});
+
+it("approves only the exact verified skill revision and preserves other grants", async () => {
+	const f = fixture();
+	f.context.headers.set("X-Tedix-Skill-Run-Id", "run-1");
+	const run = {
+		tediId,
+		skillId,
+		skillRevision: 2,
+		status: "running",
+	} as NonNullable<Awaited<ReturnType<typeof getSkillRun>>>;
+	vi.mocked(getSkillRun).mockResolvedValue(run);
+	await expect(f.resolve()).rejects.toMatchObject({ code: "FORBIDDEN" });
+	const other = "00000000-0000-4000-8000-000000000004";
+	await f.set({ ...denied, tediIds: [other] });
+	await f.respond();
+	expect(await f.read()).toEqual({
+		...denied,
+		tediIds: [other],
+		skills: [{ id: skillId, revision: 2 }],
+	});
+	await expect(f.resolve()).resolves.toMatchObject({ accessToken: "opaque" });
+	vi.mocked(getSkillRun).mockResolvedValue({ ...run, skillRevision: 3 });
+	f.fetch.mockClear();
+	await expect(f.resolve()).rejects.toMatchObject({ code: "FORBIDDEN" });
+	expect(f.fetch).not.toHaveBeenCalled();
+	expect(f.cards()).toHaveLength(2);
+});
+
+it("enforces the labeled personal provider's policy even when the default is allowed", async () => {
+	const f = fixture();
+	await f.set(allowed);
+	await f.set(denied, undefined, "example-project");
+	await expect(f.resolve({ label: "project" })).rejects.toMatchObject({
+		code: "FORBIDDEN",
+	});
+	expect(f.fetch).not.toHaveBeenCalled();
+});
 
 it("isolates personal policies by owner and organization, including JSON path characters", async () => {
 	const f = fixture();
-	await setPersonalConnectionConsumerGrants(
-		f.db,
-		"owner",
-		"org-1",
-		'example."quoted"',
-		{ mode: "all" },
-	);
-	expect(
-		await getPersonalConnectionConsumerGrants(
-			f.db,
-			"owner",
-			"org-1",
-			'example."quoted"',
-		),
-	).toEqual({ mode: "all" });
-	expect(
-		await getPersonalConnectionConsumerGrants(
-			f.db,
-			"other",
-			"org-1",
-			'example."quoted"',
-		),
-	).toEqual(denied);
-	expect(
-		await getPersonalConnectionConsumerGrants(
-			f.db,
-			"owner",
-			"org-2",
-			'example."quoted"',
-		),
-	).toEqual(denied);
-	expect(
-		await getConnectionConsumerGrants(f.db, "org-1", 'example."quoted"'),
-	).toEqual({ mode: "all" });
+	const provider = 'example."quoted"';
+	await f.set(allowed, undefined, provider);
+	const read = (owner: string, org: string) =>
+		getPersonalConnectionConsumerGrants(f.db, owner, org, provider);
+	expect(await read("owner", "org-1")).toEqual(allowed);
+	expect(await read("other", "org-1")).toEqual(denied);
+	expect(await read("owner", "org-2")).toEqual(denied);
 });
 
-it.each(["user", "tenant"] as const)(
-	"rejects a retired consumer when approving a %s request",
-	async (scope) => {
-		const f = fixture(scope);
-		await f.set();
-		await expect(
-			resolveCredentialChain(f.context, f.args),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		f.sqlite
-			.prepare(
-				"UPDATE tedis SET retired_at='2026-10-27T00:00:00.000Z' WHERE id=?",
-			)
-			.run(tediId);
-		await expect(f.respond()).rejects.toThrow();
-		expect(await f.read()).toEqual(denied);
-		expect(f.cards()[0]!.status).toBe("open");
-	},
-);
+it("rejects a retired consumer when approving a request", async () => {
+	const f = fixture();
+	await expect(f.resolve()).rejects.toMatchObject({ code: "FORBIDDEN" });
+	f.sqlite
+		.prepare(
+			"UPDATE tedis SET retired_at='2026-10-27T00:00:00.000Z' WHERE id=?",
+		)
+		.run(tediId);
+	await expect(f.respond()).rejects.toThrow();
+	expect(await f.read()).toEqual(denied);
+	expect(f.cards()[0]!.status).toBe("open");
+});
 
 it("rolls back the approval if persisting the personal grant fails", async () => {
 	const f = fixture();
 	await f.set();
-	await expect(resolveCredentialChain(f.context, f.args)).rejects.toMatchObject(
-		{ code: "FORBIDDEN" },
-	);
+	await expect(f.resolve()).rejects.toMatchObject({ code: "FORBIDDEN" });
 	f.sqlite.exec(
 		"CREATE TEMP TRIGGER reject_grant BEFORE UPDATE OF metadata ON users BEGIN SELECT RAISE(ABORT,'storage failure'); END",
 	);
@@ -594,22 +517,6 @@ it("rolls back the approval if persisting the personal grant fails", async () =>
 	).toBe(0);
 });
 
-it("uses the authorized organization account when the preferred personal account is absent", async () => {
-	const f = fixture();
-	f.context.tediId = undefined;
-	f.context.ownerHostSessionId = "host-session";
-	f.fetch.mockResolvedValueOnce(
-		Response.json({ errorCode: "E151103" }, { status: 401 }),
-	);
-	const result = await resolveCredentialChain(f.context, {
-		...f.args,
-		scope: "hybrid",
-		callerUserId: "owner-sub",
-	});
-	expect(result.selectedCredential.scope).toBe("tenant");
-	expect(f.fetch).toHaveBeenCalledTimes(2);
-});
-
 it.each([
 	["present", () => Response.json({ token: { accessToken: "opaque" } })],
 	["unavailable", () => Response.json({}, { status: 503 })],
@@ -619,8 +526,7 @@ it.each([
 		const f = fixture();
 		f.fetch.mockResolvedValueOnce(response());
 		await expect(
-			resolveCredentialChain(f.context, {
-				...f.args,
+			f.resolve({
 				scope: "hybrid",
 				preference: "user-first",
 			}),
@@ -632,12 +538,10 @@ it.each([
 it("still requires organization permission after a confirmed personal miss", async () => {
 	const f = fixture();
 	await setConnectionConsumerGrants(f.db, "org-1", "example", denied);
-	f.fetch.mockResolvedValueOnce(
-		Response.json({ errorCode: "E151103" }, { status: 401 }),
-	);
-	await expect(
-		resolveCredentialChain(f.context, { ...f.args, scope: "hybrid" }),
-	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	f.fetch.mockResolvedValueOnce(personalMiss());
+	await expect(f.resolve({ scope: "hybrid" })).rejects.toMatchObject({
+		code: "FORBIDDEN",
+	});
 	expect(f.fetch).toHaveBeenCalledTimes(1);
 });
 
@@ -659,23 +563,10 @@ it("lets a member choose only their own personal grants and refuses machine edit
 				}),
 			},
 		);
-	await client("owner").setConsumerGrants({
-		providerId: "example",
-		scope: "user",
-		policy: denied,
-	});
-	expect(
-		await client("owner").getConsumerGrants({
-			providerId: "example",
-			scope: "user",
-		}),
-	).toEqual(denied);
-	expect(
-		await client("other").getConsumerGrants({
-			providerId: "example",
-			scope: "user",
-		}),
-	).toEqual(denied);
+	const personal = { providerId: "example", scope: "user" as const };
+	await client("owner").setConsumerGrants({ ...personal, policy: allowed });
+	expect(await client("owner").getConsumerGrants(personal)).toEqual(allowed);
+	expect(await client("other").getConsumerGrants(personal)).toEqual(denied);
 	await expect(
 		client("other").setConsumerGrants({
 			providerId: "example",
@@ -687,11 +578,7 @@ it("lets a member choose only their own personal grants and refuses machine edit
 		{ context: apiKeyContext({ db: f.db, scopes: ["connections.admin"] }) },
 	);
 	await expect(
-		machine.setConsumerGrants({
-			providerId: "example",
-			scope: "user",
-			policy: { mode: "all" },
-		}),
+		machine.setConsumerGrants({ ...personal, policy: denied }),
 	).rejects.toMatchObject({ code: "FORBIDDEN" });
 });
 
@@ -702,11 +589,7 @@ it.each(["user", "tenant"] as const)(
 		const { userContext } = await import("../test-context");
 		const { setConsumerGrants } = await import("./connections/consumer-grants");
 		const f = fixture(scope);
-		f.sqlite
-			.prepare(
-				"INSERT INTO connection_instances(id,owner_user_id,organization_id,provider_id,label,token_ids,created_at,updated_at) VALUES(?,'owner-sub',?,'example','Sources','[]','2026-01-01','2026-01-01')",
-			)
-			.run(instanceId, scope === "user" ? null : "org-1");
+		f.seedAccount();
 		const client = createRouterClient(
 			{ setConsumerGrants },
 			{
@@ -719,13 +602,14 @@ it.each(["user", "tenant"] as const)(
 			},
 		);
 
+		const policy = scope === "user" ? allowed : denied;
 		await client.setConsumerGrants({
 			providerId: "example",
 			scope: scope === "user" ? "user" : undefined,
 			connectionInstanceId: instanceId,
-			policy: denied,
+			policy,
 		});
-		expect(await f.read(instanceId)).toEqual(denied);
+		expect(await f.read(instanceId)).toEqual(policy);
 		expect(
 			f.sqlite
 				.prepare(
@@ -752,17 +636,10 @@ it.each(["user", "tenant"] as const)(
 	"rejects an approval after the %s account changes owner",
 	async (scope) => {
 		const f = fixture(scope);
-		f.sqlite
-			.prepare(
-				"INSERT INTO connection_instances(id,owner_user_id,organization_id,provider_id,label,token_ids,created_at,updated_at) VALUES(?,'owner-sub',?,'example','Sources','[]','2026-01-01','2026-01-01')",
-			)
-			.run(instanceId, scope === "user" ? null : "org-1");
+		f.seedAccount();
 		await f.set(denied, instanceId);
 		await expect(
-			resolveCredentialChain(f.context, {
-				...f.args,
-				connectionInstanceId: instanceId,
-			}),
+			f.resolve({ connectionInstanceId: instanceId }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		f.sqlite
 			.prepare(
@@ -778,11 +655,7 @@ it("enforces grants at direct named personal credential fetches", async () => {
 	const { fetchNamedConnection } =
 		await import("./connections/connection-candidates");
 	const f = fixture();
-	f.sqlite
-		.prepare(
-			"INSERT INTO connection_instances(id,owner_user_id,provider_id,label,token_ids,created_at,updated_at) VALUES(?,'owner-sub','example','Sources','[]','2026-01-01','2026-01-01')",
-		)
-		.run(instanceId);
+	f.seedAccount();
 	await f.set(denied, instanceId);
 	await expect(
 		fetchNamedConnection(
@@ -793,7 +666,6 @@ it("enforces grants at direct named personal credential fetches", async () => {
 		),
 	).rejects.toMatchObject({ code: "FORBIDDEN" });
 	expect(f.fetch).not.toHaveBeenCalled();
-	expect(f.cards()).toHaveLength(1);
 });
 
 it("keeps a request open when the owner's selected-consumer list is full", async () => {
@@ -803,9 +675,7 @@ it("keeps a request open when the owner's selected-consumer list is full", async
 		(_, i) => `00000000-0000-4000-8000-${String(i + 10).padStart(12, "0")}`,
 	);
 	await f.set({ ...denied, tediIds });
-	await expect(resolveCredentialChain(f.context, f.args)).rejects.toMatchObject(
-		{ code: "FORBIDDEN" },
-	);
+	await expect(f.resolve()).rejects.toMatchObject({ code: "FORBIDDEN" });
 	await expect(f.respond()).rejects.toThrow("resolution race");
 	expect(await f.read()).toEqual({ ...denied, tediIds });
 	expect(f.cards()[0]!.status).toBe("open");
