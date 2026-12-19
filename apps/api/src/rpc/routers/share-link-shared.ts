@@ -3,7 +3,7 @@ import { osSharesContract } from "@tedix/api-contract/contracts/os-shares";
 import type { OsShareLink } from "@tedix/api-contract/schemas/os-share-links";
 import { osShareTitleSlug } from "@tedix/api-contract/utils/share-slug";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
-import { getOrganizationProfile } from "@tedix/db/queries/organizations";
+import { getOrganizationProfile } from "@tedix/db/queries/organizations/records";
 import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import type { OsShareLinkRow } from "@tedix/db/schema/os-shares";

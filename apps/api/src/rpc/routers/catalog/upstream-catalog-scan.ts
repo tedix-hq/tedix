@@ -3,7 +3,7 @@ import { verifyFirstPartyToolRelease } from "../../../services/first-party-tool-
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { ConnectionTokenLookupError } from "@tedix/auth/connection-token-errors";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { propagateTools } from "@tedix/db/queries/catalog/fork-propagation";
 import { publishMcpCatalogInventoryEvents } from "../../../lib/mcp-subscriptions";
 import {
@@ -80,7 +80,7 @@ export async function resolveCatalogScanHeaders(
 			const { getMembersByOrganization } =
 				await import("@tedix/db/queries/member-memberships");
 			const { getOrganizationById } =
-				await import("@tedix/db/queries/organizations");
+				await import("@tedix/db/queries/organizations/records");
 			const descopeClient = getManagementClient({
 				DESCOPE_PROJECT_ID: context.env.DESCOPE_PROJECT_ID,
 				DESCOPE_MANAGEMENT_KEY: context.env.DESCOPE_MANAGEMENT_KEY,

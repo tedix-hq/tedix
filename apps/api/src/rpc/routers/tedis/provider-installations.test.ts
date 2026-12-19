@@ -39,7 +39,7 @@ vi.mock("@tedix/db/queries/app-gating", () => ({
 vi.mock("@tedix/db/queries/analytics", () => ({
 	trackWidgetEvent: mocks.trackWidgetEvent,
 }));
-vi.mock("@tedix/db/queries/organizations", () => ({
+vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationById: mocks.getOrganization,
 }));
 vi.mock("@tedix/db/queries/provider-installations", () => ({

@@ -66,8 +66,10 @@ vi.mock("@tedix/db/queries/billing/cost-rollups", async (original) => {
 		},
 	};
 });
-vi.mock("@tedix/db/queries/organizations", async (original) => ({
-	...(await original<typeof import("@tedix/db/queries/organizations")>()),
+vi.mock("@tedix/db/queries/organizations/records", async (original) => ({
+	...(await original<
+		typeof import("@tedix/db/queries/organizations/records")
+	>()),
 	getOrganizationById: async (_db: unknown, id: string) => ({
 		id,
 		name: "Rollup Org",

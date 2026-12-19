@@ -10,7 +10,7 @@ import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import {
 	getOrganizationByDescopeId,
 	getOrganizationById,
-} from "@tedix/db/queries/organizations";
+} from "@tedix/db/queries/organizations/records";
 import { extractBearerToken } from "@tedix/worker-kit/request-auth";
 import { measureMiningPhase } from "../lib/mining-phase-timing";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";

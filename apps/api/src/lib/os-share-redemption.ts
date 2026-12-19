@@ -3,7 +3,7 @@
 import {
 	getOrganizationGuestProfile,
 	getOrganizationProfile,
-} from "@tedix/db/queries/organizations";
+} from "@tedix/db/queries/organizations/records";
 import { OS_SHARE_PUBLIC_ID_PATTERN } from "@tedix/api-contract/schemas/os-share-links";
 import type {
 	OsShareOpenResult,

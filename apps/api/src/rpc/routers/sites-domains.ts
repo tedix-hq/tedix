@@ -16,10 +16,8 @@ import {
 	updateCmsSiteDomain,
 	getCmsSiteByIdForOrganization,
 } from "@tedix/db/queries/cms-sites";
-import {
-	getOrganizationById,
-	getOrganizationFeatures,
-} from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
+import { getOrganizationFeatures } from "@tedix/db/queries/organizations/features";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuthorization } from "../orpc-authorization";

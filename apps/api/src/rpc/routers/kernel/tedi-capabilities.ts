@@ -15,7 +15,7 @@ import { listSkillLabelsByTediIds } from "@tedix/db/queries/cognitive/skill-cata
 import { getPolicyPackDefinitionsByIds } from "@tedix/db/queries/control-plane/definitions";
 import { markRowsRead } from "@tedix/db/queries/read-marks";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { resolveWebSearchAccess } from "@tedix/api-contract/schemas/web-search";
 import {
 	getWorkstationReadinessByTedi,

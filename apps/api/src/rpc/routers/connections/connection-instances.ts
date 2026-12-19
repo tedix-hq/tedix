@@ -7,7 +7,7 @@ import { getConnectionProviderByDescopeAppId } from "@tedix/db/queries/connectio
 import {
 	getOrganizationById,
 	updateOrganizationMetadata,
-} from "@tedix/db/queries/organizations";
+} from "@tedix/db/queries/organizations/records";
 import { resolveConnectionAccessCheck } from "../../../services/connection-access-check";
 import { requireOrgId } from "../../org-scope";
 import {

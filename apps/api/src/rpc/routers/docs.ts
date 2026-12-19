@@ -11,7 +11,7 @@ import {
 import { getConnectionProviderById } from "@tedix/db/queries/connection-providers";
 import { resolveConnectionAccessCheck } from "../../services/connection-access-check";
 import { resolveCredentialChain } from "./connections/policy-resolution";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { withAuthorization } from "../orpc-authorization";
 import {
 	type BaseContext,

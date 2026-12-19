@@ -9,7 +9,7 @@ import {
 	getCatalogAppBySlug,
 	updateCatalogApp,
 } from "@tedix/db/queries/catalog/get-app";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import {
 	previewOpenApiToolImport,

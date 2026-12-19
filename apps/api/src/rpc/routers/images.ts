@@ -21,10 +21,8 @@ import {
 	updateEntityImageUrlForPlatform,
 } from "@tedix/db/queries/entity-images";
 import { getRequestOrganizationMembership } from "../org-membership";
-import {
-	getOrganizationById,
-	isOrganizationOffboarding,
-} from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
+import { isOrganizationOffboarding } from "@tedix/db/queries/organizations/policy";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { hasScope } from "@tedix/mcp-shared/auth/scopes";
 import {

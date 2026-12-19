@@ -11,8 +11,10 @@ const mocks = vi.hoisted(() => ({
 	attachCapability: vi.fn(),
 	pinArtifact: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/organizations", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/organizations")>()),
+vi.mock("@tedix/db/queries/organizations/records", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/organizations/records")
+	>()),
 	getOrganizationById: mocks.getOrganization,
 	getOrganizationByDescopeId: mocks.getOrganization,
 }));

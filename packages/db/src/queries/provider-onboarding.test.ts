@@ -7,7 +7,7 @@ import {
 } from "../schema/organizations";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
-import { setProviderOnboardingConfiguration } from "./organizations";
+import { setProviderOnboardingConfiguration } from "./organizations/provider-settings";
 const config: NonNullable<OrganizationMetadata["providerOnboarding"]> = {
 	enabled: true,
 	providerAppId: "app",

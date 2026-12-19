@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@tedix/db/client", () => ({
 	createDbClient: () => mocks.fakeDb,
 }));
-vi.mock("@tedix/db/queries/organizations", () => ({
+vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationById: mocks.getOrganization,
 }));
 vi.mock("@tedix/db/queries/tedi-reads", () => ({

@@ -36,7 +36,7 @@ export async function runCostAnomalyCheck(
 		const { getDailySpendRate } =
 			await import("@tedix/db/queries/tedi-usage-spend");
 		const { listOrganizations } =
-			await import("@tedix/db/queries/organizations");
+			await import("@tedix/db/queries/organizations/records");
 		const { getTedisByOrganization } =
 			await import("@tedix/db/queries/tedi-roster");
 		const { hasAEConfig } = await import("../lib/analytics-engine-query");

@@ -18,7 +18,7 @@ vi.mock("@tedix/auth/jwt", async (original) => ({
 }));
 vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));
 vi.mock("@tedix/db/query-client", () => ({ createDbQueryClient: () => ({}) }));
-vi.mock("@tedix/db/queries/organizations", () => ({
+vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationByDescopeId: async () => ({ id: "local-org" }),
 }));
 vi.mock("@tedix/db/queries/member-reads", () => ({

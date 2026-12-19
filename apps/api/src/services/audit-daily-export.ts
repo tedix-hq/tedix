@@ -19,7 +19,7 @@
 
 import type { DbClient } from "@tedix/db/client";
 import { readAuditDailyExportPage } from "@tedix/db/queries/audit";
-import { listOrganizations } from "@tedix/db/queries/organizations";
+import { listOrganizations } from "@tedix/db/queries/organizations/records";
 import { toAuditEventOutput } from "../lib/audit-event-output";
 import { fencedOrganizationBucket } from "./organization-storage-write";
 

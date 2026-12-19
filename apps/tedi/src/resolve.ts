@@ -12,7 +12,7 @@ import { type DbClient } from "@tedix/db/client";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { getRuntimeProfileById } from "@tedix/db/queries/control-plane/definitions";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { getAllTediSecrets } from "@tedix/db/queries/tedi-secrets";
 import { type RuntimeProfileConfig } from "@tedix/db/schema/control-plane";
 import type { Tedi } from "@tedix/db/schema/tedis";

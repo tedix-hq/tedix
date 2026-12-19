@@ -28,7 +28,7 @@ import {
 	getOrganizationByDescopeId,
 	getOrganizationByExternalIdentity,
 	getPersonalOrganization,
-} from "./organizations";
+} from "./organizations/records";
 import { upsertUserForExternalIdentity } from "./users";
 import { isUniqueConstraintError } from "../utils/unique-constraint";
 

@@ -45,7 +45,7 @@ export async function resolveMediaRouteOrgId(
 	);
 	if (!tenantId) return undefined;
 	const { getOrganizationByDescopeId } =
-		await import("@tedix/db/queries/organizations");
+		await import("@tedix/db/queries/organizations/records");
 	const org = await getOrganizationByDescopeId(db, tenantId);
 	if (!org) return undefined;
 	if (isCrossTenantOverride) {

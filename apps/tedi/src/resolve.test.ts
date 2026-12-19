@@ -18,7 +18,7 @@ vi.mock("@tedix/db/queries/control-plane/definitions", () => ({
 	getRuntimeProfileById: mocks.getRuntimeProfileById,
 }));
 
-vi.mock("@tedix/db/queries/organizations", () => ({
+vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationById: mocks.getOrganizationById,
 }));
 

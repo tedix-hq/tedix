@@ -1,7 +1,7 @@
 import type { DbClient } from "@tedix/db/client";
 import { getCatalogBaseApp } from "@tedix/db/queries/apps";
 import { listCmsSitesByOrganization } from "@tedix/db/queries/cms-sites";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { SURFACE_SLUG_PATTERN } from "@tedix/tenant-directory";
 import {
 	hostSetting,

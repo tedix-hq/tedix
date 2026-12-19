@@ -1,5 +1,5 @@
 import type { DbClient } from "@tedix/db/client";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 
 type GcBucket = Pick<R2Bucket, "list" | "delete">;
 

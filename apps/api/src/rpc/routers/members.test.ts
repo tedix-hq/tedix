@@ -18,8 +18,10 @@ const ORG_ID = "00000000-0000-4000-8000-000000000001";
 const OTHER_ORG_ID = "00000000-0000-4000-8000-000000000002";
 
 const mocks = vi.hoisted(() => ({ getOrganizationById: vi.fn() }));
-vi.mock("@tedix/db/queries/organizations", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/organizations")>()),
+vi.mock("@tedix/db/queries/organizations/records", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/organizations/records")
+	>()),
 	getOrganizationById: mocks.getOrganizationById,
 }));
 

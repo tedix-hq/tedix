@@ -3,7 +3,7 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { TOP_UP_VALID_MONTHS } from "@tedix/api-contract/utils/credit-pricing";
 import { assignInternalPlan } from "@tedix/db/queries/billing/internal-plan";
-import { getOrganizationFeatures } from "@tedix/db/queries/organizations";
+import { getOrganizationFeatures } from "@tedix/db/queries/organizations/features";
 import {
 	getRuntimeEntitlement,
 	runtimeEntitlementIsActive,

@@ -1,6 +1,6 @@
 import type { DbClient } from "@tedix/db/client";
 import { getAppBySlugForOrg } from "@tedix/db/queries/apps";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { organizationGatewaySlug } from "../../../lib/organization-mcp-gateway";
 
 /** The organization's Code Mode gateway, which carries the Workspace tools. */

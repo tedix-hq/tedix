@@ -13,7 +13,7 @@ import type { DbQueryClient } from "../../query-client";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { getMemberByCanonicalUserId } from "../member-reads";
-import { getOrganizationById } from "../organizations";
+import { getOrganizationById } from "../organizations/records";
 import { prefixedColumns } from "../../utils/select";
 import { coreStore, jsonParameter, jsonRead } from "../../core-store/dialect";
 import { organizations as d1Organizations } from "../../schema/organizations";

@@ -11,7 +11,7 @@ import { listMcpInboundClientAttempts } from "@tedix/db/queries/mcp-inbound-clie
 import {
 	getOrganizationById,
 	getOrganizationBySlug,
-} from "@tedix/db/queries/organizations";
+} from "@tedix/db/queries/organizations/records";
 import {
 	isClientIdMetadataDocumentUrl,
 	McpInboundClientPolicySchema,

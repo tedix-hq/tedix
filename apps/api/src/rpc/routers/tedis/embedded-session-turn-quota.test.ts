@@ -3,7 +3,7 @@ import { verifyGatewayBrowserToken } from "@tedix/auth/gateway-browser-token";
 import type { BaseContext } from "../../orpc";
 
 const mocks = vi.hoisted(() => ({ getOrganization: vi.fn() }));
-vi.mock("@tedix/db/queries/organizations", () => ({
+vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationById: mocks.getOrganization,
 	getOrganizationByDescopeId: vi.fn(),
 }));

@@ -16,7 +16,7 @@ import {
 	listPolicyPacks,
 } from "@tedix/db/queries/control-plane/definitions";
 import { listPolicyPackRevisions } from "@tedix/db/queries/control-plane/revisions";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { bindPrincipalIdentity } from "@tedix/db/queries/principal-identities";
 import { createTedi, updateTedi } from "@tedix/db/queries/tedis";
 import { getTediBySlug } from "@tedix/db/queries/tedi-reads";

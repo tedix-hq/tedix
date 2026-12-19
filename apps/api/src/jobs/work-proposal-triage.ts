@@ -9,7 +9,7 @@ import type { DbClient } from "@tedix/db/client";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { getMemberByCanonicalUserId } from "@tedix/db/queries/member-reads";
 import { getMembersByOrganization } from "@tedix/db/queries/member-memberships";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects/crud";
 import { getObjectiveById } from "@tedix/db/queries/tedi-objectives";
 import {

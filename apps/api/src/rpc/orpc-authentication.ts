@@ -31,7 +31,7 @@ import {
 	getOrganizationByDescopeId,
 	getOrganizationByExternalIdentity,
 	getPersonalOrganization,
-} from "@tedix/db/queries/organizations";
+} from "@tedix/db/queries/organizations/records";
 import { resolvePrincipalIdentity } from "@tedix/db/queries/principal-identities";
 import {
 	IDENTITY_READ_BUDGET,

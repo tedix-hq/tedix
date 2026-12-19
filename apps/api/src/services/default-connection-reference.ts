@@ -8,7 +8,7 @@ import { fetchTenantConnectionToken } from "@tedix/auth/connections";
 import { isNamedConnectionExternalIdentifier } from "@tedix/auth/connection-token-errors";
 import { getConnectionProviderByDescopeAppId } from "@tedix/db/queries/connection-providers";
 import { getOrganizationConnectionAllowedResources } from "@tedix/db/queries/connection-instances";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { deriveHkdfHmacKey, hmacSha256 } from "@tedix/worker-kit/crypto";
 import { getDescopeManagement } from "../lib/descope-management";
 import type { BaseContext } from "../rpc/orpc";

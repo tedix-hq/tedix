@@ -5,7 +5,7 @@ import { PLATFORM_APPROVAL_TRANSPORT } from "@tedix/api-contract/schemas/work-pl
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { findAgentApprovalWork } from "@tedix/db/queries/work-items/attempt-reads";
 import { getScopedWorkItem } from "@tedix/db/queries/work-items/factory-state";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { getRunSensitiveDataLatch } from "@tedix/db/queries/sensitive-data-latch";
 import { canonicalDigest } from "../../lib/blueprint-digest";
 import { buildSurfaceUrl } from "@tedix/tenant-directory";

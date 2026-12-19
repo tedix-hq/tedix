@@ -8,10 +8,8 @@ import {
 	listCmsSitesByOrganization,
 } from "@tedix/db/queries/cms-sites";
 import { listDocsSites } from "@tedix/db/queries/docs-sites/sites";
-import {
-	getOrganizationById,
-	getOrganizationFeatures,
-} from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
+import { getOrganizationFeatures } from "@tedix/db/queries/organizations/features";
 import { getTenantBundleSummary } from "@tedix/db/queries/tenant-bundles";
 import { buildSurfaceUrl } from "@tedix/tenant-directory";
 import { platformDomain as platformDomainOf } from "@tedix/worker-kit/platform-hosts";

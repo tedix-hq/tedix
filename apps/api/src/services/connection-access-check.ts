@@ -3,7 +3,7 @@ import { resourceCapabilityProfile } from "@tedix/api-contract/utils/provider-ca
 import type { OrganizationMetadata } from "@tedix/db/schema/organizations";
 import { listConnectionInstances } from "@tedix/db/queries/connection-instances";
 import { getConnectionProviderByDescopeAppId } from "@tedix/db/queries/connection-providers";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import type { OsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";
 import { guardedFetch } from "@tedix/ssrf-guard";
 import { type BaseContext, ErrorCodes, createError } from "../rpc/orpc";

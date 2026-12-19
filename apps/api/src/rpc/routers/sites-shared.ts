@@ -14,7 +14,7 @@ import { getDocsSiteById } from "@tedix/db/queries/docs-sites/sites";
 import { getOrganizationAggregatorGateways } from "@tedix/db/queries/member-memberships";
 import { purgeMcpAggregateCache } from "../../lib/mcp-subscriptions";
 import { purgeMcpDiscoveryCache } from "./app-discovery-cache";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import type { AppMetadata } from "@tedix/db/schema/apps";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";

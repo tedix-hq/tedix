@@ -39,7 +39,7 @@ import {
 	isSlugAvailable,
 	listOrganizations,
 	retireOrganization,
-} from "./organizations";
+} from "./organizations/records";
 import {
 	bindPrincipalIdentity,
 	PrincipalIdentityConflictError,

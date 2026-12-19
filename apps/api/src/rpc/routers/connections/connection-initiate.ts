@@ -29,7 +29,7 @@ import {
 } from "@tedix/auth/connections";
 import { listUserConnectedAppIds } from "@tedix/auth/connection-token-uploads";
 import { getAdaptiveConnectUrl } from "@tedix/auth/connection-adaptive-connect";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { requireOrgId } from "../../org-scope";
 import { assertConnectReturnUrl } from "./outbound-oauth-settle";
 import { authedOs } from "./policy-resolution";

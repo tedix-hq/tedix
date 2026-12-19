@@ -1,5 +1,5 @@
 import { verifyTediConsoleSession } from "@tedix/auth/tedi-console-session";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { getTediConsoleGrant } from "@tedix/db/queries/tedi-console";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { createError, ErrorCodes, type BaseContext } from "./orpc";

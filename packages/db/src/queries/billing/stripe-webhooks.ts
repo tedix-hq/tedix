@@ -11,7 +11,7 @@ import {
 	type StripeWebhookEvent,
 	stripeWebhookEvents as schemaStripeWebhookEvents,
 } from "../../schema/billing";
-import { buildApplyOrganizationPlanFeaturesStatement } from "../organizations";
+import { buildApplyOrganizationPlanFeaturesStatement } from "../organizations/features";
 import {
 	buildUpdateStripeBillingAccountStatement,
 	requireActiveBillingPlan,

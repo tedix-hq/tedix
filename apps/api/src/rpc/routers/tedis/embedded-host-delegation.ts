@@ -2,7 +2,7 @@ import { providerWidgetAllowsTedi } from "@tedix/api-contract/schemas/embedded-w
 import { getConnectionProviderByDescopeAppId } from "@tedix/db/queries/connection-providers";
 import { verifyGatewayBrowserToken } from "@tedix/auth/gateway-browser-token";
 import { getAppById, getAppMetadataJson } from "@tedix/db/queries/app-records";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { getProviderInstallationById } from "@tedix/db/queries/provider-installations";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { tedisOs, withServiceAuth, createError, ErrorCodes } from "./helpers";

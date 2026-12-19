@@ -35,7 +35,7 @@ vi.mock("../rpc/routers/tedis/create", () => ({
 vi.mock("../rpc/routers/tedis/identity-provisioning", () => ({
 	materializeManagedAppAssignments: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/organizations", () => ({
+vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationByDescopeId: mocks.org,
 }));
 vi.mock("@tedix/db/queries/billing/plans", () => ({

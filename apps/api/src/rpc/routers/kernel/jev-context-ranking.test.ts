@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
 	price: vi.fn(),
 	insert: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/organizations", () => ({
+vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationById: mocks.org,
 }));
 vi.mock("@tedix/db/queries/tedi-usage", () => ({

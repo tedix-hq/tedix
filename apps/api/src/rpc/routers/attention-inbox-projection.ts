@@ -1,5 +1,5 @@
 import { getOrganizationDomain } from "@tedix/db/queries/organization-domains";
-import { getOrganizationProfile } from "@tedix/db/queries/organizations";
+import { getOrganizationProfile } from "@tedix/db/queries/organizations/records";
 import type { ViewInput } from "../../services/attention-projection";
 import { requireOrgId } from "../org-scope";
 import type { BaseContext } from "../orpc";

@@ -3,7 +3,7 @@ import {
 	parseCapabilityManifest,
 } from "@tedix/api-contract/utils/skill-manifest";
 import { getRunArtifact } from "@tedix/db/queries/artifact-reads";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import {
 	isPendingSkillWorkflowAdmission,

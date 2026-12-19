@@ -1,4 +1,4 @@
-import { getOrganizationProfile } from "@tedix/db/queries/organizations";
+import { getOrganizationProfile } from "@tedix/db/queries/organizations/records";
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";
 import { type OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";

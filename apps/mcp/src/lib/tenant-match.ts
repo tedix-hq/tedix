@@ -21,7 +21,7 @@ import { createDbSession } from "@tedix/db/client";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 import { coreStoreReady } from "./core-store";
-import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations";
+import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations/records";
 import { getApiClient } from "./api-client";
 import { setBoundedCacheEntry } from "./bounded-cache";
 

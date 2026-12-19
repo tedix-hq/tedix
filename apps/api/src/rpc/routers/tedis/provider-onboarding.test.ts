@@ -9,8 +9,10 @@ const mocks = vi.hoisted(() => ({
 	audit: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/audit", () => ({ insertAuditEvent: mocks.audit }));
-vi.mock("@tedix/db/queries/organizations", () => ({
+vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationById: mocks.organization,
+}));
+vi.mock("@tedix/db/queries/organizations/provider-settings", () => ({
 	setProviderOnboardingConfiguration: mocks.configure,
 }));
 vi.mock("./provider-installations", () => ({

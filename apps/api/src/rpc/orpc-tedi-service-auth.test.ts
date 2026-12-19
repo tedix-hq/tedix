@@ -9,8 +9,10 @@ const organizations = vi.hoisted(() => ({
 	byId: vi.fn(),
 	byDescopeId: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/organizations", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/organizations")>()),
+vi.mock("@tedix/db/queries/organizations/records", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/organizations/records")
+	>()),
 	getOrganizationById: organizations.byId,
 	getOrganizationByDescopeId: organizations.byDescopeId,
 }));

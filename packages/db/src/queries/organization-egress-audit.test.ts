@@ -5,7 +5,7 @@ import { organizations } from "../schema/organizations";
 import { auditEvents } from "../schema/audit-events";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
-import { updateOrganization } from "./organizations";
+import { updateOrganization } from "./organizations/records";
 
 describe("organization setting and audit atomicity", () => {
 	it.each([false, true])(

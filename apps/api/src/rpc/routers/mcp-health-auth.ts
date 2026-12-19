@@ -9,7 +9,7 @@ import {
 	getAppBySlugForOrg,
 	getAppsByOrganization,
 } from "@tedix/db/queries/apps";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import {
 	getTediById,
 	getTediByIdForOrganization,

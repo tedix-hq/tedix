@@ -1,8 +1,6 @@
 import { ProviderOnboardingSchema } from "@tedix/api-contract/schemas/organization-metadata";
-import {
-	getOrganizationById,
-	setProviderOnboardingConfiguration,
-} from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
+import { setProviderOnboardingConfiguration } from "@tedix/db/queries/organizations/provider-settings";
 import { auditActor, emitAuditEvent } from "../../audit-helpers";
 import { requireOrgId } from "../../org-scope";
 import {

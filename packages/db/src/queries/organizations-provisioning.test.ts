@@ -20,7 +20,7 @@ import { principalIdentities } from "../schema/principal-identities";
 import { users } from "../schema/users";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
-import { createOrganization } from "./organizations";
+import { createOrganization } from "./organizations/records";
 import { ensureOrgAndMember } from "./organization-sync";
 
 const NOW = "2026-07-29T00:00:00.000Z";

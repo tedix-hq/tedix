@@ -2,10 +2,8 @@ import { getAppByIdForOrganization } from "@tedix/db/queries/app-records";
 import { McpConfigSchema } from "@tedix/api-contract/schemas/app-mcp-config";
 import { PoppyProviderToolConfigSchema } from "@tedix/api-contract/schemas/poppy-connection-token";
 import { getToolByAppAndToolIdForOrganization } from "@tedix/db/queries/tools/app-tools";
-import {
-	getOrganizationById,
-	isOrganizationOffboarding,
-} from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
+import { isOrganizationOffboarding } from "@tedix/db/queries/organizations/policy";
 import { createError, ErrorCodes } from "../../orpc";
 import { withServiceAuth } from "../../orpc-forwarded-identity";
 import { connectionsOs, resolveCredentialChain } from "./policy-resolution";

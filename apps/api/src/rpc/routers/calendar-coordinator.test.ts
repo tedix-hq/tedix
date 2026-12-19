@@ -137,7 +137,7 @@ vi.mock("@tedix/auth/named-connection-tokens", () => ({
 	fetchPersonalConnectionToken: mocks.personal,
 	fetchNamedTenantConnectionToken: mocks.tenant,
 }));
-vi.mock("@tedix/db/queries/organizations", () => ({
+vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationDescopeTenantId: async () => "tenant",
 }));
 vi.mock("../../services/provider-events/subscriptions", () => ({

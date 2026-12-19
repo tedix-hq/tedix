@@ -68,7 +68,7 @@ vi.mock("@tedix/db/queries/tedi-reads", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/tedi-reads")>()),
 	getTediById: async () => ({ id: "tedi-1", organizationId: "org-1" }),
 }));
-vi.mock("@tedix/db/queries/organizations", async (importOriginal) => ({
+vi.mock("@tedix/db/queries/organizations/records", async (importOriginal) => ({
 	...(await importOriginal<Record<string, unknown>>()),
 	getOrganizationByDescopeId: async () => ({ id: "org-1" }),
 }));

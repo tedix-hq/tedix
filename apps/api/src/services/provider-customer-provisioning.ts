@@ -5,7 +5,7 @@ import {
 	getBillingEntitlement,
 	requireActiveBillingPlan,
 } from "@tedix/db/queries/billing/plans";
-import { getOrganizationByDescopeId } from "@tedix/db/queries/organizations";
+import { getOrganizationByDescopeId } from "@tedix/db/queries/organizations/records";
 import {
 	createOsWorkspace,
 	getOsWorkspace,

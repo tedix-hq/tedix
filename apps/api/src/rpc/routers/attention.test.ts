@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
 	organization: vi.fn(),
 	domain: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/organizations", () => ({
+vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationProfile: mocks.organization,
 }));
 vi.mock("@tedix/db/queries/organization-domains", () => ({

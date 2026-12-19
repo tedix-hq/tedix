@@ -3,7 +3,7 @@ import { listGovernanceAuditEvents } from "./governance-overview";
 import { listHomeOperatorDecisionAuditEvents } from "./home-reflection";
 import { coreDb, withCoreStore } from "../core-store/scope";
 import { organizations } from "../schema/organizations";
-import { updateOrganization } from "./organizations";
+import { updateOrganization } from "./organizations/records";
 import {
 	drainAuditDeliveryOutbox,
 	readAuditDrainPage,

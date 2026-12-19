@@ -13,7 +13,7 @@ import {
 } from "@tedix/db/queries/owner-tool-approvals/lookup";
 import { findAgentApprovalWork } from "@tedix/db/queries/work-items/attempt-reads";
 import { getScopedWorkItem } from "@tedix/db/queries/work-items/factory-state";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import { buildSurfaceUrl } from "@tedix/tenant-directory";
 import { platformDomain } from "@tedix/worker-kit/platform-hosts";

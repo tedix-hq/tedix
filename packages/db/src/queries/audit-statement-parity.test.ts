@@ -9,7 +9,7 @@ import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createPGliteFacade } from "../test/pglite-facade";
 import { organizations } from "../schema/organizations";
 import { auditEvents } from "../schema/audit-events";
-import { updateOrganization } from "./organizations";
+import { updateOrganization } from "./organizations/records";
 
 const occurredAt = new Date("2026-11-01T00:00:00.000Z");
 const metadata = { previousValue: "Example", enabled: true, nested: { n: 2 } };

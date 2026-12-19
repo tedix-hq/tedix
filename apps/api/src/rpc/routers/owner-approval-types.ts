@@ -6,7 +6,7 @@ import type {
 } from "@tedix/api-contract/schemas/mcp-governance";
 import type { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import type { getMemberByUserId } from "@tedix/db/queries/member-reads";
-import type { getOrganizationById } from "@tedix/db/queries/organizations";
+import type { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import type { BaseContext } from "../orpc";
 
 export type OwnerApprovalInput = z.infer<

@@ -1,71 +1,38 @@
-import { readIdentityRoutingValue } from "../identity-routing-cache";
-import {
-	jsonRead,
-	jsonWrite,
-	coreStore,
-	anyIds,
-	jsonParameter,
-} from "../core-store/dialect";
-import { coreTable } from "../core-store/client";
-import {
-	isOrganizationOffboarding as organizationIsOffboarding,
-	projectOrganizationWidgetQuota as organizationWidgetQuota,
-} from "../utils/organizations";
-
-export const isOrganizationOffboarding = organizationIsOffboarding;
-export const projectOrganizationWidgetQuota = organizationWidgetQuota;
-import {
-	ConnectionConsumerGrantsSchema,
-	type ConnectionConsumerGrants,
-} from "@tedix/api-contract/schemas/connection-credentials";
-/**
- * Organization Query Helpers
- * Database queries for organization management
- *
- * Organizations are the top-level tenant/team entity that own multiple AI apps.
- * Each organization has:
- * - Explicit feature overrides
- * - Descope integration for SSO
- */
-
-import { and, count, desc, eq, isNull, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
-import {
-	buildInsertAuditEventStatement,
-	type InsertAuditEventParams,
-} from "./audit";
 import type {
 	BillingSettlementMode,
 	RuntimeEntitlementGrant,
 } from "@tedix/api-contract/schemas/runtime-entitlements";
-import type { DbClient } from "../client";
-import { createDbQueryClient, type DbQueryClient } from "../query-client";
-import { apiKeys as d1ApiKeys } from "../schema/api-keys";
-import { apps as d1Apps } from "../schema/apps";
-import { organizationMembers as d1OrganizationMembers } from "../schema/organization-members";
-import { projects as d1Projects } from "../schema/projects";
-import type {
-	NewOrganization,
-	Organization,
-	OrganizationFeatures,
-	OrganizationMetadata,
-	OrganizationFeaturePlanKey,
-} from "../schema/organizations";
+import { and, count, desc, eq, isNull, sql } from "drizzle-orm";
+import type { DbClient } from "../../client";
+import { coreTable } from "../../core-store/client";
+import { anyIds, coreStore, jsonRead } from "../../core-store/dialect";
+import { readIdentityRoutingValue } from "../../identity-routing-cache";
+import { createDbQueryClient, type DbQueryClient } from "../../query-client";
+import { apiKeys as d1ApiKeys } from "../../schema/api-keys";
+import { apps as d1Apps } from "../../schema/apps";
+import { organizationMembers as d1OrganizationMembers } from "../../schema/organization-members";
 import {
 	DEFAULT_ORGANIZATION_FEATURES_BY_PLAN,
+	type NewOrganization,
+	type Organization,
+	type OrganizationFeatures,
+	type OrganizationMetadata,
 	organizations as d1Organizations,
-} from "../schema/organizations";
-import { tedis as d1Tedis } from "../schema/tedis";
+} from "../../schema/organizations";
+import { tedis as d1Tedis } from "../../schema/tedis";
+import {
+	buildInsertAuditEventStatement,
+	type InsertAuditEventParams,
+} from "../audit";
 import {
 	buildProvisionBillingAccountStatement,
-	getBillingEntitlement,
 	requireActiveBillingPlan,
-} from "./billing/plans";
-import type { ExternalIdentity } from "./principal-identities";
+} from "../billing/plans";
 import {
 	bindPrincipalIdentity,
+	type ExternalIdentity,
 	resolvePrincipalIdentity,
-} from "./principal-identities";
+} from "../principal-identities";
 
 // ============================================================================
 // Read Operations
@@ -90,74 +57,6 @@ export async function getOrganizationById(
 	return readIdentityRoutingValue(db, ["organization-id", id], async () => {
 		return db.query.organizations.findFirst({ where: { id } });
 	});
-}
-
-async function getOrganizationRoutingMetadata(db: DbQueryClient, id: string) {
-	return readIdentityRoutingValue(
-		db,
-		["organization-metadata", id],
-		async () => {
-			const organizations = coreTable(db, d1Organizations);
-			const [row] = await db
-				.select({ metadata: organizations.metadata })
-				.from(organizations)
-				.where(eq(organizations.id, id))
-				.limit(1);
-			return row?.metadata;
-		},
-	);
-}
-
-export async function getOrganizationSecretEgressMode(
-	db: DbQueryClient,
-	id: string,
-): Promise<"block" | "warn"> {
-	const metadata = await getOrganizationRoutingMetadata(db, id);
-	return metadata?.secretEgressMode === "warn" ? "warn" : "block";
-}
-
-/**
- * Whether the organization turned personal-data redaction on for tool results.
- * Absent or malformed metadata resolves to off.
- */
-export async function getOrganizationPersonalDataRedaction(
-	db: DbQueryClient,
-	id: string,
-): Promise<boolean> {
-	const metadata = await getOrganizationRoutingMetadata(db, id);
-	return metadata?.personalDataRedaction?.enabled === true;
-}
-
-/**
- * The organization's workspace chat settings, unchecked: its own list of
- * read-only command shapes and its default approval mode; each undefined
- * when it keeps none.
- */
-export async function getOrganizationAgentDefaults(
-	db: DbQueryClient,
-	id: string,
-): Promise<{ readOnlyCommands: unknown; defaultApprovalMode: unknown }> {
-	const metadata = await getOrganizationRoutingMetadata(db, id);
-	return {
-		readOnlyCommands: metadata?.readOnlyCommands,
-		defaultApprovalMode: metadata?.defaultApprovalMode,
-	};
-}
-
-export async function getOrganizationSessionProjectBindings(
-	db: DbQueryClient,
-	id: string,
-) {
-	const projects = coreTable(db, d1Projects);
-	const metadata = await getOrganizationRoutingMetadata(db, id);
-	const bindings = metadata?.sessionProjectBindings ?? [];
-	const ids = [...new Set(bindings.map((binding) => binding.projectId))];
-	const targets = await db
-		.select({ id: projects.id })
-		.from(projects)
-		.where(and(eq(projects.orgId, id), anyIds(db, projects.id, ids)));
-	const valid = new Set(targets.map((target) => target.id));
-	return bindings.filter((binding) => valid.has(binding.projectId));
 }
 
 /** Narrow identity-edge lookup that avoids hydrating an organization's relations. */
@@ -428,40 +327,6 @@ export async function countOrganizations(db: DbClient): Promise<number> {
 	return Number(row?.total ?? 0);
 }
 
-export interface OrganizationWidgetQuotaStatus {
-	id: string;
-	slug: string;
-	name: string;
-	visitorTurnsPerHour: number | null;
-	originTurnsPerHour: number | null;
-}
-
-/**
- * Platform-operator drift read: every active (non-retired) organization with
- * only its embedded widget turn quota. No other metadata leaves this query.
- */
-export async function listOrganizationWidgetQuotaStatus(
-	db: DbClient,
-): Promise<OrganizationWidgetQuotaStatus[]> {
-	const organizations = coreTable(db, d1Organizations);
-	const rows = await db
-		.select({
-			id: organizations.id,
-			slug: organizations.slug,
-			name: organizations.name,
-			metadata: organizations.metadata,
-		})
-		.from(organizations)
-		.where(sql`${jsonRead(db, organizations.metadata, ["retiredAt"])} IS NULL`)
-		.orderBy(organizations.slug);
-	return rows.map((row) => ({
-		id: row.id,
-		slug: row.slug,
-		name: row.name,
-		...projectOrganizationWidgetQuota(row.metadata),
-	}));
-}
-
 /**
  * Get a user's personal organization
  * Joins through organization_members to find the org with type = "personal"
@@ -723,110 +588,6 @@ export async function retireOrganization(
 }
 
 // ============================================================================
-// Plan Feature Management
-// ============================================================================
-
-export function buildApplyOrganizationPlanFeaturesStatement(
-	db: DbClient,
-	id: string,
-	tier: OrganizationFeaturePlanKey,
-	now: string,
-	guard?: SQL,
-) {
-	const organizations = coreTable(db, d1Organizations);
-	return db
-		.update(organizations)
-		.set({
-			// OS provisioning is an explicit lifecycle setting, not a plan
-			// entitlement. Preserve it atomically so a Stripe plan update cannot
-			// make an existing tenant hostname disappear.
-			features:
-				coreStore(db) === "postgres"
-					? sql`${jsonParameter(db, DEFAULT_ORGANIZATION_FEATURES_BY_PLAN[tier])} || jsonb_build_object('os', ${organizations.features} -> 'os')`
-					: sql`json_patch(${JSON.stringify(DEFAULT_ORGANIZATION_FEATURES_BY_PLAN[tier])}, json_object('os', json(${organizations.features} -> '$.os')))`,
-			updatedAt: now,
-		})
-		.where(and(eq(organizations.id, id), guard));
-}
-
-// ============================================================================
-// Feature Management
-// ============================================================================
-
-/**
- * Get organization features
- * Returns the full features object with tier defaults merged
- *
- * @param db - Database client
- * @param id - Organization ID
- */
-export async function getOrganizationFeatures(
-	db: DbClient,
-	id: string,
-): Promise<OrganizationFeatures | null> {
-	const org = await getOrganizationById(db, id);
-	if (!org) return null;
-
-	const entitlement = await getBillingEntitlement(db, id);
-	if (!entitlement) return null;
-	const tierDefaults =
-		DEFAULT_ORGANIZATION_FEATURES_BY_PLAN[entitlement.plan.planKey];
-	return {
-		...tierDefaults,
-		...org.features,
-	};
-}
-
-/**
- * Check if organization can create more apps
- *
- * @param db - Database client
- * @param id - Organization ID
- */
-export async function canCreateApp(
-	db: DbClient,
-	id: string,
-): Promise<{ allowed: boolean; reason?: string }> {
-	const org = await getOrganizationById(db, id);
-	if (!org) {
-		return { allowed: false, reason: "Organization not found" };
-	}
-
-	const entitlement = await getBillingEntitlement(db, id);
-	if (!entitlement) {
-		return { allowed: false, reason: "Billing account not found" };
-	}
-
-	if (!["active", "trial"].includes(entitlement.account.status)) {
-		return {
-			allowed: false,
-			reason: `Subscription is ${entitlement.account.status}`,
-		};
-	}
-
-	if (
-		entitlement.account.status === "trial" &&
-		new Date(entitlement.account.periodEnd) < new Date()
-	) {
-		return { allowed: false, reason: "Trial has expired" };
-	}
-
-	// Check app limit
-	const features = await getOrganizationFeatures(db, id);
-	const maxApps = features?.maxApps ?? 1;
-
-	const currentCount = org.appsCount ?? 0;
-	if (currentCount >= maxApps) {
-		return {
-			allowed: false,
-			reason: `App limit reached (${currentCount}/${maxApps}). Upgrade to create more apps.`,
-		};
-	}
-
-	return { allowed: true };
-}
-
-// ============================================================================
 // Metadata Management
 // ============================================================================
 
@@ -916,80 +677,4 @@ export async function generateUniqueSlug(
 		candidates.find((candidate) => !taken.has(candidate)) ??
 		`${baseSlug}-${crypto.randomUUID().substring(0, 8)}`
 	);
-}
-
-/** Replace only platform-owned onboarding defaults without overwriting other metadata. */
-export async function setProviderOnboardingConfiguration(
-	db: DbClient,
-	organizationId: string,
-	config: NonNullable<OrganizationMetadata["providerOnboarding"]>,
-) {
-	const organizations = coreTable(db, d1Organizations);
-	const [row] = await db
-		.update(organizations)
-		.set({
-			metadata: jsonWrite(
-				db,
-				organizations.metadata,
-				["providerOnboarding"],
-				config,
-			),
-			updatedAt: new Date().toISOString(),
-		})
-		.where(eq(organizations.id, organizationId))
-		.returning({ id: organizations.id });
-	return row ?? null;
-}
-
-function connectionConsumerGrantsPath(providerId: string, instanceId?: string) {
-	const key = `${encodeURIComponent(providerId)}:${encodeURIComponent(instanceId ?? "")}`;
-	return ["connectionConsumerGrants", key];
-}
-
-export async function getConnectionConsumerGrants(
-	db: DbQueryClient,
-	organizationId: string,
-	providerId: string,
-	instanceId?: string,
-): Promise<ConnectionConsumerGrants> {
-	const organizations = coreTable(db, d1Organizations);
-	const [row] = await db
-		.select({
-			policy: sql<
-				string | null
-			>`${jsonRead(db, organizations.metadata, connectionConsumerGrantsPath(providerId, instanceId))}`,
-		})
-		.from(organizations)
-		.where(eq(organizations.id, organizationId))
-		.limit(1);
-	if (!row)
-		throw new Error("Organization not found while resolving connection grants");
-	return row.policy === null
-		? { mode: "all" }
-		: ConnectionConsumerGrantsSchema.parse(JSON.parse(row.policy));
-}
-
-export async function setConnectionConsumerGrants(
-	db: DbQueryClient,
-	organizationId: string,
-	providerId: string,
-	policy: ConnectionConsumerGrants,
-	instanceId?: string,
-) {
-	const organizations = coreTable(db, d1Organizations);
-	const validated = ConnectionConsumerGrantsSchema.parse(policy);
-	const [row] = await db
-		.update(organizations)
-		.set({
-			metadata: jsonWrite(
-				db,
-				organizations.metadata,
-				connectionConsumerGrantsPath(providerId, instanceId),
-				validated,
-			),
-			updatedAt: new Date().toISOString(),
-		})
-		.where(eq(organizations.id, organizationId))
-		.returning({ id: organizations.id });
-	return row ?? null;
 }

@@ -28,8 +28,10 @@ vi.mock("@tedix/db/queries/organization-members", async (importOriginal) => ({
 	updateMemberRole: mocks.updateMemberRole,
 }));
 
-vi.mock("@tedix/db/queries/organizations", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/organizations")>()),
+vi.mock("@tedix/db/queries/organizations/records", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/organizations/records")
+	>()),
 	getOrganizationById: mocks.getOrganizationById,
 }));
 

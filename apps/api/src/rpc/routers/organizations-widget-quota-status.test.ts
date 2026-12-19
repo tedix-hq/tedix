@@ -8,9 +8,13 @@ const mocks = vi.hoisted(() => ({
 	listOrganizationWidgetQuotaStatus: vi.fn(),
 }));
 
-vi.mock("@tedix/db/queries/organizations", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/organizations")>()),
+vi.mock("@tedix/db/queries/organizations/records", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/organizations/records")
+	>()),
 	getOrganizationById: mocks.getOrganizationById,
+}));
+vi.mock("@tedix/db/queries/organizations/widget-quota", () => ({
 	listOrganizationWidgetQuotaStatus: mocks.listOrganizationWidgetQuotaStatus,
 }));
 

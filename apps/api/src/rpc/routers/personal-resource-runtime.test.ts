@@ -8,7 +8,8 @@ import * as tedis from "@tedix/db/queries/tedi-reads";
 import * as skills from "@tedix/db/queries/cognitive/skill-crud";
 import * as runs from "@tedix/db/queries/skill-runs/reports";
 import * as consents from "@tedix/db/queries/personal-resource-delegations";
-import * as organizations from "@tedix/db/queries/organizations";
+import * as providerSettings from "@tedix/db/queries/organizations/provider-settings";
+import * as organizations from "@tedix/db/queries/organizations/records";
 import * as tools from "@tedix/db/queries/tools/app-tools";
 import * as providers from "@tedix/db/queries/connection-providers";
 import * as connectionAuth from "@tedix/auth/connections";
@@ -260,9 +261,11 @@ describe("hybrid credentials in a tedi run without personal consent", () => {
 			accounts,
 			"getOrganizationConnectionAllowedResources",
 		).mockResolvedValue(null);
-		vi.spyOn(organizations, "getConnectionConsumerGrants").mockResolvedValue({
-			mode: "all",
-		});
+		vi.spyOn(providerSettings, "getConnectionConsumerGrants").mockResolvedValue(
+			{
+				mode: "all",
+			},
+		);
 		vi.mocked(tedis.getTediByIdForOrganization).mockResolvedValue({
 			id,
 			ownerUserId: "alice",
@@ -300,7 +303,7 @@ describe("hybrid credentials in a tedi run without personal consent", () => {
 		).not.toHaveBeenCalled();
 	});
 	it("refuses an ungranted organization credential without personal fallback", async () => {
-		vi.mocked(organizations.getConnectionConsumerGrants).mockResolvedValue({
+		vi.mocked(providerSettings.getConnectionConsumerGrants).mockResolvedValue({
 			mode: "selected",
 			tediIds: [],
 			skills: [],

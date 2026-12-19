@@ -38,8 +38,8 @@ vi.mock("@tedix/db/queries/work-items/work-item-reads", async (load) => ({
 	>()),
 	getWorkItemById: mocks.getWorkItemById,
 }));
-vi.mock("@tedix/db/queries/organizations", async (load) => ({
-	...(await load<typeof import("@tedix/db/queries/organizations")>()),
+vi.mock("@tedix/db/queries/organizations/records", async (load) => ({
+	...(await load<typeof import("@tedix/db/queries/organizations/records")>()),
 	getOrganizationById: mocks.getOrganizationById,
 }));
 vi.mock("./work-items-principal", async (load) => ({

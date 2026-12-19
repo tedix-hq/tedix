@@ -2,7 +2,7 @@ import { call } from "@orpc/server";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import * as apps from "@tedix/db/queries/app-records";
 import * as tools from "@tedix/db/queries/tools/app-tools";
-import * as organizations from "@tedix/db/queries/organizations";
+import * as organizations from "@tedix/db/queries/organizations/records";
 import * as credentials from "./policy-resolution";
 import type { BaseContext } from "../../orpc";
 import { fetchPoppyToken } from "./poppy-credentials";

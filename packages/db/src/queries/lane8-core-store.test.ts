@@ -55,7 +55,7 @@ import {
 import {
 	setConnectionConsumerGrants,
 	getConnectionConsumerGrants,
-} from "./organizations";
+} from "./organizations/provider-settings";
 import {
 	readAuthContextCacheVersion,
 	invalidateAuthContextCache,

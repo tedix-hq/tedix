@@ -21,8 +21,10 @@ vi.mock("@tedix/db/queries/tedi-roster", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/tedi-roster")>()),
 	getTedisByOrganization: mocks.getTedis,
 }));
-vi.mock("@tedix/db/queries/organizations", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/organizations")>()),
+vi.mock("@tedix/db/queries/organizations/records", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/organizations/records")
+	>()),
 	getOrganizationById: mocks.getOrganization,
 }));
 vi.mock("../../../services/model-catalog-projection", () => ({

@@ -1,4 +1,4 @@
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { parseJevSettings } from "@tedix/api-contract/schemas/jev";
 import {
 	listSkillRunEffectObservations,

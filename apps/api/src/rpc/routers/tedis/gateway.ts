@@ -24,7 +24,7 @@ import {
 import {
 	getOrganizationByDescopeId,
 	getOrganizationById,
-} from "@tedix/db/queries/organizations";
+} from "@tedix/db/queries/organizations/records";
 import { validateToken } from "@tedix/auth/jwt";
 import { resolveProductSession } from "@tedix/auth/product-session-broker";
 import { requireWorkspace } from "../workspace-guards";

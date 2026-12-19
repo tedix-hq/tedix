@@ -9,7 +9,7 @@ import {
 	isSlugAvailable as checkSlugAvailable,
 	getOrganizationById,
 	updateOrganization,
-} from "@tedix/db/queries/organizations";
+} from "@tedix/db/queries/organizations/records";
 import {
 	ensureOrganizationUnifiedGateway,
 	OrganizationGatewaySlugConflictError,

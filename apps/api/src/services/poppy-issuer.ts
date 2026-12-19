@@ -12,10 +12,8 @@ import {
 	type PersonalAgentIssuer,
 } from "@tedix/auth/personal-agent-issuer";
 import { coreDb } from "@tedix/db/core-store/scope";
-import {
-	getOrganizationById,
-	isOrganizationOffboarding,
-} from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
+import { isOrganizationOffboarding } from "@tedix/db/queries/organizations/policy";
 import {
 	claimPersonalAgentOAuthProof,
 	revokePersonalAgentRefreshGrant,

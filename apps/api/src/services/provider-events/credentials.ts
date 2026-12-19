@@ -6,10 +6,8 @@ import {
 	getOrganizationConnectionAllowedResources,
 	recordConnectionGrant,
 } from "@tedix/db/queries/connection-instances";
-import {
-	getConnectionConsumerGrants,
-	getOrganizationDescopeTenantId,
-} from "@tedix/db/queries/organizations";
+import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations/records";
+import { getConnectionConsumerGrants } from "@tedix/db/queries/organizations/provider-settings";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { getSkillEntry } from "@tedix/db/queries/cognitive/skill-crud";
 import type { BaseContext } from "../../rpc/orpc";

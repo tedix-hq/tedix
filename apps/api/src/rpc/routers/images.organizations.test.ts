@@ -17,8 +17,8 @@ vi.mock("@tedix/db/queries/member-reads", () => ({
 	getMemberByUserId: mocks.member,
 	getMemberByCanonicalUserId: mocks.canonicalMember,
 }));
-vi.mock("@tedix/db/queries/organizations", async (load) => ({
-	...(await load<typeof import("@tedix/db/queries/organizations")>()),
+vi.mock("@tedix/db/queries/organizations/records", async (load) => ({
+	...(await load<typeof import("@tedix/db/queries/organizations/records")>()),
 	getOrganizationById: mocks.organization,
 }));
 vi.mock("@tedix/db/queries/entity-images", () => ({

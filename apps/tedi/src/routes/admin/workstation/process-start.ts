@@ -49,7 +49,7 @@ import { parseCwd, readBootstrapReadiness } from "./bootstrap-readiness";
 import { startCheckoutOperation } from "../../../workstation/checkout-lock";
 import { errorMessage } from "@tedix/worker-kit/error-message";
 import { coreDb } from "@tedix/db/core-store/scope";
-import { getOrganizationProfile } from "@tedix/db/queries/organizations";
+import { getOrganizationProfile } from "@tedix/db/queries/organizations/records";
 import { getOrganizationDomain } from "@tedix/db/queries/organization-domains";
 import { workstationWaitForPort } from "../../../workstation/computer-body";
 import {

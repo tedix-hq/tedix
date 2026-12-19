@@ -13,7 +13,7 @@ import {
 import { settleBillingServiceCreditUsage } from "@tedix/db/queries/billing-service-credits/settlement";
 import type { BillingServiceCreditDenialCode } from "@tedix/db/queries/billing-service-credits/snapshot";
 import { creditRenewalSentence } from "@tedix/api-contract/schemas/runtime-entitlements";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
 import { callCostAnalyticsEvent } from "@tedix/api-contract/schemas/call-cost-analytics";

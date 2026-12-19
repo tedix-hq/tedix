@@ -1,7 +1,7 @@
 import {
 	getConnectionConsumerGrants,
 	setConnectionConsumerGrants,
-} from "@tedix/db/queries/organizations";
+} from "@tedix/db/queries/organizations/provider-settings";
 import { getConnectionInstance } from "@tedix/db/queries/connection-instances";
 import {
 	getPersonalConnectionConsumerGrants,

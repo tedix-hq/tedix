@@ -5,7 +5,7 @@ import {
 	uploadTenantApiKeyToken,
 	uploadUserApiKeyToken,
 } from "@tedix/auth/connection-token-uploads";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { type OrgContext, withOrg } from "../../org-scope";
 import { requireUserId } from "./connection-tenant-resolution";
 import { authedOs } from "./policy-resolution";

@@ -37,8 +37,10 @@ vi.mock("@tedix/db/queries/connection-providers", async (importOriginal) => ({
 	getConnectionProviderById: async () => null,
 }));
 
-vi.mock("@tedix/db/queries/organizations", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/organizations")>()),
+vi.mock("@tedix/db/queries/organizations/records", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/organizations/records")
+	>()),
 	getOrganizationById: mocks.getOrganizationById,
 }));
 

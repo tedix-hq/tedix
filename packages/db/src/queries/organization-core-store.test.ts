@@ -35,7 +35,7 @@ import * as domains from "./organization-domains";
 import * as purpose from "./organization-purpose";
 import * as secrets from "./organization-secrets";
 import { ensureOrgAndMember, ensurePersonalOrg } from "./organization-sync";
-import * as organizationQueries from "./organizations";
+import * as organizationQueries from "./organizations/records";
 
 async function expectUniqueViolation(write: PromiseLike<unknown>) {
 	let error: unknown;

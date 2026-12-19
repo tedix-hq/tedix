@@ -1,5 +1,5 @@
 import { createWorkspaceDocumentOwner } from "../../services/workspace-document-owner";
-import { getOrganizationProfile } from "@tedix/db/queries/organizations";
+import { getOrganizationProfile } from "@tedix/db/queries/organizations/records";
 import { buildSurfaceUrl } from "@tedix/tenant-directory";
 import { platformDomain } from "@tedix/worker-kit/platform-hosts";
 import {

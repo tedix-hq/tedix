@@ -9,7 +9,7 @@ vi.mock("@tedix/db/core-store/scope", () => ({
 	coreDb: () => ({}),
 	withCoreStore: (_env: unknown, run: () => unknown) => run(),
 }));
-vi.mock("@tedix/db/queries/organizations", () => ({
+vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationById: vi.fn(),
 	listOrganizations: mocks.listOrganizations,
 }));

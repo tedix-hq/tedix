@@ -49,8 +49,10 @@ vi.mock("@tedix/db/queries/organization-secrets", () => ({
 	getOrgSecret: gatewayMocks.getOrgSecret,
 	listOrgSecrets: gatewayMocks.listOrgSecrets,
 }));
-vi.mock("@tedix/db/queries/organizations", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/organizations")>()),
+vi.mock("@tedix/db/queries/organizations/records", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/organizations/records")
+	>()),
 	getOrganizationById: gatewayMocks.getOrganizationById,
 }));
 vi.mock("./work-items-principal", async (importOriginal) => ({

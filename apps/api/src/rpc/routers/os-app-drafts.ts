@@ -1,6 +1,6 @@
 import { validateAppSource } from "../../services/os-app-validation";
 import { requestAppDraftRoom } from "../../services/os-app-draft-room";
-import { getOrganizationProfile } from "@tedix/db/queries/organizations";
+import { getOrganizationProfile } from "@tedix/db/queries/organizations/records";
 import { buildSurfaceUrl } from "@tedix/tenant-directory";
 import { platformDomain } from "@tedix/worker-kit/platform-hosts";
 import type {

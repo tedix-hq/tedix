@@ -1,7 +1,7 @@
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import { setConnectionConsumerGrants } from "@tedix/db/queries/organizations";
+import { setConnectionConsumerGrants } from "@tedix/db/queries/organizations/provider-settings";
 import { mcpEventSubscriptions } from "@tedix/db/schema/mcp-event-subscriptions";
 import { upsertMcpEventSubscription } from "@tedix/db/queries/mcp-event-subscriptions";
 import { RecordMcpEventWebhookDeliveryInputSchema } from "@tedix/api-contract/schemas/mcp-events";

@@ -3,7 +3,8 @@ import * as providerEvents from "@tedix/db/queries/provider-events";
 import * as appRecords from "@tedix/db/queries/app-records";
 import * as audit from "@tedix/db/queries/audit";
 import * as definitions from "@tedix/db/queries/control-plane/definitions";
-import * as organizations from "@tedix/db/queries/organizations";
+import * as providerSettings from "@tedix/db/queries/organizations/provider-settings";
+import * as organizations from "@tedix/db/queries/organizations/records";
 import * as tedis from "@tedix/db/queries/tedi-reads";
 import * as connectionProviders from "@tedix/db/queries/connection-providers";
 import { createRouterClient } from "@orpc/server";
@@ -106,7 +107,7 @@ describe("connections authorization-plane composition", () => {
 		() => apiKeyContext({ scopes: ["connections.admin"] }),
 	])("allows connection administrators to set grants", async (makeContext) => {
 		const write = vi
-			.spyOn(organizations, "setConnectionConsumerGrants")
+			.spyOn(providerSettings, "setConnectionConsumerGrants")
 			.mockResolvedValue({ id: "org-1" });
 		vi.spyOn(audit, "insertAuditEvent").mockResolvedValue("audit-1");
 		await expect(
@@ -124,7 +125,7 @@ describe("connections authorization-plane composition", () => {
 		const lookup = vi
 			.spyOn(instanceQueries, "getConnectionInstance")
 			.mockResolvedValue(undefined);
-		const write = vi.spyOn(organizations, "setConnectionConsumerGrants");
+		const write = vi.spyOn(providerSettings, "setConnectionConsumerGrants");
 		const client = connectionClient(
 			userContext({ permissions: ["integrations:manage"] }),
 		);

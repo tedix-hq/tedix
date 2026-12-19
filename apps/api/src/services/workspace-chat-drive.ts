@@ -7,7 +7,7 @@ import {
 	getConnectionInstance,
 	listConnectionInstances,
 } from "@tedix/db/queries/connection-instances";
-import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations";
+import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations/records";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import type { OsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";
 import { createContext } from "../rpc/context";

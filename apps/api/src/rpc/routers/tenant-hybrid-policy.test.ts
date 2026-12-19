@@ -40,7 +40,7 @@ vi.mock("@tedix/db/queries/owner-tool-approvals/lookup", async (load) => ({
 	findPendingOwnerToolApproval: vi.fn().mockResolvedValue(undefined),
 	getApprovalAnchor: vi.fn().mockResolvedValue({ id: "anchor" }),
 }));
-vi.mock("@tedix/db/queries/organizations", async (load) => ({
+vi.mock("@tedix/db/queries/organizations/records", async (load) => ({
 	...(await load<object>()),
 	getOrganizationById: vi
 		.fn()

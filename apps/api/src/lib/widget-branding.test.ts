@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import type { DbClient } from "@tedix/db/client";
 
 const getOrganizationBySlug = vi.fn();
-vi.mock("@tedix/db/queries/organizations", () => ({
+vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationBySlug: (...args: unknown[]) => getOrganizationBySlug(...args),
 }));
 vi.mock("@tedix/db/queries/tools/discovery", () => ({

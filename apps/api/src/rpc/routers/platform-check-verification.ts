@@ -2,7 +2,7 @@ import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { PlatformCheckGrantSchema } from "@tedix/api-contract/schemas/platform-check-verification";
 import { resolveToolAnnotations } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { listToolsForSchemaSyncScoped } from "@tedix/db/queries/tools/schema-sync";
 import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";

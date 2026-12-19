@@ -4,7 +4,7 @@ import {
 	gatewayForModelRef,
 	gatewayProviderId,
 } from "@tedix/api-contract/utils/runner-providers";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import {
 	encryptSecret,
 	generateSecretHint,

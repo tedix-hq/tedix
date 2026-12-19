@@ -5,7 +5,7 @@ import { getPolicyPackById } from "@tedix/db/queries/control-plane/definitions";
 import {
 	getOrganizationByDescopeId,
 	getOrganizationById,
-} from "@tedix/db/queries/organizations";
+} from "@tedix/db/queries/organizations/records";
 import {
 	TOOL_GATEWAY_DEFINITION_KEY,
 	TOOL_GATEWAY_POLICY_SLUG,

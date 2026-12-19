@@ -35,7 +35,7 @@ vi.mock("@tedix/db/queries/connection-providers", () => ({
 	getConnectionProviderByDescopeAppId: registry.byAppId,
 	getConnectionProviderOwnershipForOrganization: registry.ownership,
 }));
-vi.mock("@tedix/db/queries/organizations", () => ({
+vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationDescopeTenantId: async () => "tenant",
 }));
 const input = {

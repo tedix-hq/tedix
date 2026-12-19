@@ -3,7 +3,7 @@ import type { TurnRow } from "./workspace-chat-rows";
 import { coreDb, coreQueryDb } from "@tedix/db/core-store/scope";
 import { withWorkspaceCoreStore } from "./core-store";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
-import { getOrganizationAgentDefaults } from "@tedix/db/queries/organizations";
+import { getOrganizationAgentDefaults } from "@tedix/db/queries/organizations/policy";
 import { loadOsWorkspacePermissionRows } from "@tedix/db/queries/os-collaborators/permission-graph";
 import { guestMayUseMemory } from "./guest-memory";
 import { workspaceOnlyOpenableBy } from "@tedix/api-contract/utils/os-collaborator-graph";

@@ -1,4 +1,4 @@
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import {
 	organizationInteractionPilot,
 	organizationInteractionPilotEnabled,

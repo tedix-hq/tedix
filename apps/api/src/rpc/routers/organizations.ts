@@ -20,7 +20,7 @@ import { getBillingEntitlement } from "@tedix/db/queries/billing/plans";
 import {
 	getOrganizationById,
 	updateOrganization,
-} from "@tedix/db/queries/organizations";
+} from "@tedix/db/queries/organizations/records";
 import { DEFAULT_ORGANIZATION_FEATURES_BY_PLAN } from "@tedix/db/schema/organizations";
 import { AUTHZ, withAuthorization } from "../orpc-authorization";
 import { createError, ErrorCodes } from "../orpc";

@@ -7,10 +7,8 @@ import { getManagementClient } from "@tedix/auth/client";
 import type { DbClient } from "@tedix/db/client";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getOrganizationAggregatorGateways } from "@tedix/db/queries/member-memberships";
-import {
-	getOrganizationByDescopeId,
-	isOrganizationOffboarding,
-} from "@tedix/db/queries/organizations";
+import { getOrganizationByDescopeId } from "@tedix/db/queries/organizations/records";
+import { isOrganizationOffboarding } from "@tedix/db/queries/organizations/policy";
 import {
 	isMcpConsentAppInUse,
 	listMcpConsentGrants,

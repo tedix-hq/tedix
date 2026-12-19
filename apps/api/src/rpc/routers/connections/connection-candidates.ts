@@ -8,7 +8,7 @@ import {
 	getConnectionInstance,
 	recordConnectionGrant,
 } from "@tedix/db/queries/connection-instances";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { getDescopeManagement } from "../../../lib/descope-management";
 import { assertConnectionResourceArguments } from "../../../services/connection-resource-policy";
 import { assertOwnAccessForToolCall } from "../../../services/connection-access-check";

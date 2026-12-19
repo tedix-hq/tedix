@@ -7,8 +7,8 @@ import { osTenantContract } from "@tedix/api-contract/contracts/os-tenant";
 import {
 	getOrganizationById,
 	getOrganizationBySlug,
-	isOrganizationOffboarding,
-} from "@tedix/db/queries/organizations";
+} from "@tedix/db/queries/organizations/records";
+import { isOrganizationOffboarding } from "@tedix/db/queries/organizations/policy";
 import { PersonalAgentDiscoveryConfigSchema } from "@tedix/api-contract/schemas/organization-discovery";
 import { type BaseContext } from "../orpc";
 import { withServiceAuth } from "../orpc-forwarded-identity";

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import * as instances from "@tedix/db/queries/connection-instances";
-import * as organizations from "@tedix/db/queries/organizations";
+import * as organizations from "@tedix/db/queries/organizations/records";
 import * as providers from "@tedix/db/queries/connection-providers";
 import * as tools from "@tedix/db/queries/tools/app-tools";
 import * as vault from "@tedix/auth/named-connection-tokens";

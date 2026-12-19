@@ -21,8 +21,10 @@ vi.mock("@tedix/auth/personal-agent-session", async (original) => ({
 vi.mock("@tedix/db/queries/app-records", () => ({
 	getAppByIdForOrganization: mocks.app,
 }));
-vi.mock("@tedix/db/queries/organizations", () => ({
+vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationById: mocks.organization,
+}));
+vi.mock("@tedix/db/queries/organizations/policy", () => ({
 	isOrganizationOffboarding: (metadata: Record<string, unknown>) =>
 		Boolean(metadata.retiredAt),
 }));

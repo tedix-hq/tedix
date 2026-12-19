@@ -30,7 +30,7 @@ vi.mock("@tedix/db/queries/app-records", () => ({
 	updateApp: vi.fn(),
 }));
 
-vi.mock("@tedix/db/queries/organizations", () => ({
+vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationById: mocks.getOrganizationById,
 }));
 

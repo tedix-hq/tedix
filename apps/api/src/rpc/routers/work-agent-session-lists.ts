@@ -1,4 +1,4 @@
-import { getOrganizationSessionProjectBindings } from "@tedix/db/queries/organizations";
+import { getOrganizationSessionProjectBindings } from "@tedix/db/queries/organizations/policy";
 import { sessionProjectBinding } from "../../services/session-project-binding";
 import { listAgentSessionRequests } from "@tedix/db/queries/agent-session-requests";
 import type { AgentSessionRequestRow } from "@tedix/db/schema/agent-session-requests";

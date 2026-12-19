@@ -22,7 +22,7 @@ import {
 } from "cloudflare:workers";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { withCoreStoreSteps } from "./core-store-step";
-import { getOrganizationBySlug } from "@tedix/db/queries/organizations";
+import { getOrganizationBySlug } from "@tedix/db/queries/organizations/records";
 import { executeJevJudgment } from "../services/jev-judgment";
 import {
 	scoreOutputQuality,

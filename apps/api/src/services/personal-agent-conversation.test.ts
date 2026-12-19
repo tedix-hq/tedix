@@ -23,7 +23,7 @@ const mocks = vi.hoisted(() => ({
 	responses: vi.fn(),
 	cancel: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/organizations", () => ({
+vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationById: mocks.organization,
 }));
 vi.mock("@tedix/db/queries/tedi-reads", () => ({

@@ -16,7 +16,7 @@ import {
 	organizations as schemaOrganizations,
 	type OrganizationFeaturePlanKey,
 } from "../../schema/organizations";
-import { getOrganizationById } from "../organizations";
+import { getOrganizationById } from "../organizations/records";
 import { BillingConflictError } from "./credit-top-ups";
 import { getBillingEntitlement, requireActiveBillingPlan } from "./plans";
 

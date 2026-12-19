@@ -1,7 +1,7 @@
 import {
 	getOrganizationProfile,
 	getOrganizationOsTheme,
-} from "@tedix/db/queries/organizations";
+} from "@tedix/db/queries/organizations/records";
 import type { PresentationAppearance } from "@tedix/api-contract/utils/presentation-style";
 import { implement } from "@orpc/server";
 import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspaces";

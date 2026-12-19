@@ -3,7 +3,7 @@ import {
 	type RankDiscoveryInput,
 	type RankDiscoveryOutput,
 } from "@tedix/api-contract/schemas/jev";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import {
 	CLEF_FLASH_MODEL,
 	JEV_MODEL,

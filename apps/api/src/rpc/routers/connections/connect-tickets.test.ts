@@ -28,7 +28,7 @@ vi.mock("@tedix/db/queries/connection-instances", async (load) => ({
 	getConnectionInstance: mocks.instance,
 	recordConnectionGrant: mocks.record,
 }));
-vi.mock("@tedix/db/queries/organizations", async (load) => ({
+vi.mock("@tedix/db/queries/organizations/records", async (load) => ({
 	...(await load<object>()),
 	getOrganizationById: mocks.organization,
 }));

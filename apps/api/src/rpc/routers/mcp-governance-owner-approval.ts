@@ -11,7 +11,7 @@ import {
 	getApprovalAnchor,
 } from "@tedix/db/queries/owner-tool-approvals/lookup";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import {
 	approvingUserId,

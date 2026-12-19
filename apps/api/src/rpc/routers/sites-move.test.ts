@@ -47,8 +47,10 @@ vi.mock("@tedix/db/queries/apps", () => ({
 	getAppBySlug: mocks.getAppBySlug,
 	getAppsByOrganization: mocks.getAppsByOrganization,
 }));
-vi.mock("@tedix/db/queries/organizations", () => ({
+vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationById: mocks.getOrganizationById,
+}));
+vi.mock("@tedix/db/queries/organizations/features", () => ({
 	getOrganizationFeatures: mocks.getOrganizationFeatures,
 }));
 vi.mock("@tedix/db/queries/member-memberships", () => ({

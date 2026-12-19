@@ -38,7 +38,7 @@ const mocks = vi.hoisted(() => ({
 	getToolCallPayloadsFromR2: vi.fn(),
 }));
 
-vi.mock("@tedix/db/queries/organizations", () => ({
+vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationById: mocks.getOrganizationById,
 }));
 

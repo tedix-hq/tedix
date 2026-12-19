@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
 	verify: vi.fn(),
 	intake: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/organizations", () => ({
+vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationById: mocks.organization,
 }));
 vi.mock("./personal-agent-session", () => ({

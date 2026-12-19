@@ -1,14 +1,14 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { getManagementClient } from "@tedix/auth/client";
 import { fetchConnectionTokenByScopes } from "@tedix/auth/connection-token-scopes";
-import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations";
+import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations/records";
 import type { OsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";
 import type { BaseContext } from "../rpc/orpc";
 import { readWorkspaceDrivePdf } from "./os-workspace-drive-pdf-read";
 
 vi.mock("@tedix/auth/client", { spy: true });
 vi.mock("@tedix/auth/connection-token-scopes", { spy: true });
-vi.mock("@tedix/db/queries/organizations", { spy: true });
+vi.mock("@tedix/db/queries/organizations/records", { spy: true });
 
 const resource = {
 	id: "11111111-1111-4111-8111-111111111111",

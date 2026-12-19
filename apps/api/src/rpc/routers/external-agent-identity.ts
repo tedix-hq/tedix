@@ -42,7 +42,7 @@ import {
 } from "@tedix/db/queries/external-agent-identity/workload-tokens";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { getOrganizationAggregatorGateways } from "@tedix/db/queries/member-memberships";
-import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations";
+import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations/records";
 import { hasTenantToolPolicyFenceInOrganization } from "@tedix/db/queries/tenant-tool-policy";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { warmAgentSessionEntry } from "../../services/organization-interactions";

@@ -21,7 +21,7 @@ import { getAppBySlug, getAppsByOrganization } from "@tedix/db/queries/apps";
 import {
 	getOrganizationById,
 	listOrganizations,
-} from "@tedix/db/queries/organizations";
+} from "@tedix/db/queries/organizations/records";
 import { getTediById } from "@tedix/db/queries/tedi-reads";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import {

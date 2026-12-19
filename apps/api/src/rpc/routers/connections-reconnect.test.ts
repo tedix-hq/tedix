@@ -1,7 +1,7 @@
 import { createRouterClient } from "@orpc/server";
 import * as authClient from "@tedix/auth/client";
 import * as providers from "@tedix/db/queries/connection-providers";
-import * as organizations from "@tedix/db/queries/organizations";
+import * as organizations from "@tedix/db/queries/organizations/records";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { connectionsContractRouter } from "./connections";

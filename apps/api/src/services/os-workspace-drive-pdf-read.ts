@@ -8,7 +8,7 @@ import {
 	fetchTenantConnectionTokenByScopes,
 } from "@tedix/auth/connection-token-scopes";
 import type { OsWorkspacePdfRead } from "@tedix/api-contract/schemas/os-workspace-resources";
-import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations";
+import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations/records";
 import type { OsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { BaseContext } from "../rpc/orpc";

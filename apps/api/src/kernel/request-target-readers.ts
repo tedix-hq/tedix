@@ -4,7 +4,7 @@ import type { KernelRequestPolicy } from "@tedix/api-contract/schemas/kernel-req
 import { fetchNamedTenantConnectionToken } from "@tedix/auth/named-connection-tokens";
 import { getConnectionInstance } from "@tedix/db/queries/connection-instances";
 import { getConnectionProviderById } from "@tedix/db/queries/connection-providers";
-import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations";
+import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations/records";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { findKernelRunAssistantReply } from "@tedix/db/queries/kernel-runtime-events/reads";

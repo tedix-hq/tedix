@@ -1,7 +1,7 @@
 /** Cost drilldown view: totals and breakdowns for one usage window. */
 
 import { getCreditPoolSnapshot } from "@tedix/db/queries/billing/credit-pool";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { AUTHZ } from "../../orpc-authorization";
 import { createError, ErrorCodes } from "../../orpc";
 import { mergeCostDrilldowns } from "./drilldown";

@@ -9,9 +9,11 @@ import { getOrganizationApprovalPolicy } from "@tedix/db/queries/os-approval-rul
 import {
 	getOrganizationById,
 	getOrganizationByDescopeId,
+} from "@tedix/db/queries/organizations/records";
+import {
 	getOrganizationPersonalDataRedaction,
 	getOrganizationSecretEgressMode,
-} from "@tedix/db/queries/organizations";
+} from "@tedix/db/queries/organizations/policy";
 import {
 	getRunSensitiveDataLatch,
 	isConnectionProviderRestricted,

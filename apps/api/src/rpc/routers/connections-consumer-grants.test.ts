@@ -8,7 +8,7 @@ import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import {
 	getConnectionConsumerGrants,
 	setConnectionConsumerGrants,
-} from "@tedix/db/queries/organizations";
+} from "@tedix/db/queries/organizations/provider-settings";
 import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { resolveCredentialChain } from "./connections/policy-resolution";
 import type { BaseContext } from "../orpc";

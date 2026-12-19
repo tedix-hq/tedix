@@ -11,7 +11,7 @@ import {
 } from "@tedix/db/queries/work-items/comments";
 import { listCmsSitesByOrganization } from "@tedix/db/queries/cms-sites";
 import { listDocsSites } from "@tedix/db/queries/docs-sites/sites";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import {
 	findSiteUpgradeWork,
 	listSiteVersionProjects,

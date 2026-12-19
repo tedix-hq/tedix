@@ -2,7 +2,7 @@ import { implement } from "@orpc/server";
 import { membersContract } from "@tedix/api-contract/contracts/members";
 import type { OrganizationPermission } from "@tedix/api-contract/schemas/user-settings";
 import { isTenantGrantablePermission } from "@tedix/auth/rbac";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 

@@ -32,7 +32,7 @@ import { fetchConnectionTokenByScopes } from "@tedix/auth/connection-token-scope
 import {
 	getOrganizationByDescopeId,
 	getOrganizationById,
-} from "@tedix/db/queries/organizations";
+} from "@tedix/db/queries/organizations/records";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { requireOrgId } from "../../org-scope";
 import {

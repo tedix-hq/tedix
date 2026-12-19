@@ -16,10 +16,8 @@ import {
 	restoreCmsSiteUnlessDeprovisioning,
 } from "@tedix/db/queries/cms-sites";
 import { setDocsSiteStatus } from "@tedix/db/queries/docs-sites/sites";
-import {
-	getOrganizationById,
-	getOrganizationFeatures,
-} from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
+import { getOrganizationFeatures } from "@tedix/db/queries/organizations/features";
 import { getTenantBundleSummary } from "@tedix/db/queries/tenant-bundles";
 import { DEFAULT_ORGANIZATION_FEATURES_BY_PLAN } from "@tedix/db/schema/organizations";
 import { isPlatformHostname } from "../../services/cms-custom-hostnames";

@@ -147,7 +147,8 @@ async function enrichMemory(
 	runId: string,
 ): Promise<Record<string, number>> {
 	console.log(`[Scheduled] Starting MemoryReflectionWorkflow (${runId})`);
-	const { listOrganizations } = await import("@tedix/db/queries/organizations");
+	const { listOrganizations } =
+		await import("@tedix/db/queries/organizations/records");
 	const { pruneExpiredFactRecall } =
 		await import("@tedix/db/queries/memory-graph/hybrid-recall");
 	const db = coreDb(env);

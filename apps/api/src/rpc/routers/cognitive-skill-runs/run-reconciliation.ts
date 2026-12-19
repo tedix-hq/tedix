@@ -1,5 +1,5 @@
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
 import { type SkillRun } from "@tedix/db/schema/cognitive";
 import { setSkillRunCostSummary } from "@tedix/db/queries/skill-runs/lifecycle";

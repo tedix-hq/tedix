@@ -4,7 +4,7 @@ import {
 	repairTediIdentity,
 	TEDI_DEFAULT_ROLE,
 } from "@tedix/auth/tedi-identity";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { getAllTediSecrets } from "@tedix/db/queries/tedi-secrets";
 import { updateTedi } from "@tedix/db/queries/tedis";
 import { TEDI_RUNTIME_ACCESS_TOKEN_SECRET_NAME } from "@tedix/db/schema/tedi-secrets";

@@ -1,13 +1,15 @@
 import {
-	canCreateApp as canCreateAppDb,
 	countOrganizations as countOrganizationsDb,
 	isSlugAvailable as checkSlugAvailable,
 	getOrganizationById,
 	getOrganizationBySlug,
-	getOrganizationFeatures,
 	listOrganizations as listOrganizationsDb,
-	listOrganizationWidgetQuotaStatus as listOrganizationWidgetQuotaStatusDb,
-} from "@tedix/db/queries/organizations";
+} from "@tedix/db/queries/organizations/records";
+import {
+	canCreateApp as canCreateAppDb,
+	getOrganizationFeatures,
+} from "@tedix/db/queries/organizations/features";
+import { listOrganizationWidgetQuotaStatus as listOrganizationWidgetQuotaStatusDb } from "@tedix/db/queries/organizations/widget-quota";
 import { AUTHZ, withAuthorization } from "../orpc-authorization";
 import { createError, ErrorCodes } from "../orpc";
 import {

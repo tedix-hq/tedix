@@ -24,7 +24,7 @@ vi.mock("@tedix/db/queries/billing-service-credits/reservations", () => ({
 vi.mock("@tedix/db/queries/billing-service-credits/settlement", () => ({
 	settleBillingServiceCreditUsage: mocks.settle,
 }));
-vi.mock("@tedix/db/queries/organizations", () => ({
+vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationById: mocks.organization,
 }));
 vi.mock("@tedix/db/queries/tedi-reads", () => ({

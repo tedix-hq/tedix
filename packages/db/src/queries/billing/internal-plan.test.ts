@@ -22,7 +22,7 @@ import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedPGlite } from "../../test/pglite-facade";
 import { schemaDdl } from "../../test/schema-ddl";
 import { configureAuditDelivery } from "../audit-delivery-context";
-import { getOrganizationFeatures } from "../organizations";
+import { getOrganizationFeatures } from "../organizations/features";
 import {
 	getRuntimeEntitlement,
 	runtimeEntitlementIsActive,

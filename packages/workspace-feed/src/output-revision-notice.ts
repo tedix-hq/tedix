@@ -3,7 +3,7 @@ import {
 	workspaceRoomName,
 	type WorkspaceOutputRevisionNotice,
 } from "@tedix/api-contract/utils/workspace-room";
-import { getOrganizationProfile } from "@tedix/db/queries/organizations";
+import { getOrganizationProfile } from "@tedix/db/queries/organizations/records";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 

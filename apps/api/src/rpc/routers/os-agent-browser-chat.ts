@@ -6,7 +6,7 @@ import {
 	type AgentBrowserChatOperation,
 	type AgentBrowserChatRuntime,
 } from "@tedix/api-contract/schemas/agent-browser-chat";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { requireOrgId } from "../org-scope";
 import { osAudit } from "../os-audit";

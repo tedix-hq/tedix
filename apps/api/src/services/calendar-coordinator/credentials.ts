@@ -7,7 +7,7 @@ import {
 	listConnectionInstances,
 } from "@tedix/db/queries/connection-instances";
 import { listConnectionProviders } from "@tedix/db/queries/connection-providers";
-import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations";
+import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations/records";
 import { createError, ErrorCodes, type BaseContext } from "../../rpc/orpc";
 import { googleCalendarAdapter } from "./google";
 import { microsoftCalendarAdapter } from "./microsoft";

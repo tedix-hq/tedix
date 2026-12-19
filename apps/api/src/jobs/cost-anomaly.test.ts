@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@tedix/db/core-store/scope", () => ({ coreDb: () => ({}) }));
-vi.mock("@tedix/db/queries/organizations", () => ({
+vi.mock("@tedix/db/queries/organizations/records", () => ({
 	listOrganizations: mocks.listOrganizations,
 }));
 vi.mock("@tedix/db/queries/tedi-roster", () => ({

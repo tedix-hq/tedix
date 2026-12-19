@@ -2,7 +2,7 @@
 
 import { previousUtcDay } from "@tedix/db/queries/billing/cost-rollups";
 import { getCreditPoolSnapshot } from "@tedix/db/queries/billing/credit-pool";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { listOrgCallCostLedger } from "@tedix/db/queries/usage-ledger";
 import { AUTHZ } from "../../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";

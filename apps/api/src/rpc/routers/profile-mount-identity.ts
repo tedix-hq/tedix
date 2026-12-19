@@ -1,5 +1,5 @@
 import { ProviderCredentialSummarySchema } from "@tedix/api-contract/schemas/provider-probe-receipt";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { canonicalDigest } from "../../lib/blueprint-digest";
 import { createError, ErrorCodes } from "../orpc";
 import {

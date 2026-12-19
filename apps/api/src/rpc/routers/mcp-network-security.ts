@@ -9,7 +9,7 @@ import { getConnectionProviderById } from "@tedix/db/queries/connection-provider
 import {
 	getOrganizationById,
 	updateOrganizationMetadata,
-} from "@tedix/db/queries/organizations";
+} from "@tedix/db/queries/organizations/records";
 import { listSetupToolsForOrganization } from "@tedix/db/queries/tools/discovery";
 import {
 	applyMcpPortalOnlyRule,

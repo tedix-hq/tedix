@@ -9,10 +9,8 @@ import {
 	listOrganizationAccountAccessFacts,
 } from "@tedix/db/queries/connection-account-access";
 import { getConnectionInstance } from "@tedix/db/queries/connection-instances";
-import {
-	getConnectionConsumerGrants,
-	getOrganizationById,
-} from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
+import { getConnectionConsumerGrants } from "@tedix/db/queries/organizations/provider-settings";
 import { readPersonalConnectionConsumerPolicy } from "@tedix/db/queries/personal-connection-grants";
 import { listPersonalResourceDelegations } from "@tedix/db/queries/personal-resource-delegations";
 import { getDescopeManagement } from "../../../lib/descope-management";

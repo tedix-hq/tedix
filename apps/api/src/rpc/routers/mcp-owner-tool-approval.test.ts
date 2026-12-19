@@ -1,6 +1,6 @@
 import { createRouterClient } from "@orpc/server";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { organizations } from "@tedix/db/schema/organizations";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { canonicalDigest } from "../../lib/blueprint-digest";
@@ -43,7 +43,7 @@ vi.mock("@tedix/db/queries/member-reads", async (load) => ({
 	...(await load<object>()),
 	getMemberByUserId: mocks.member,
 }));
-vi.mock("@tedix/db/queries/organizations", { spy: true });
+vi.mock("@tedix/db/queries/organizations/records", { spy: true });
 // Approval cards are created, found, decided and consumed in real migrated
 // SQL; only the anchor tedi lookup is arranged.
 vi.mock("@tedix/db/queries/owner-tool-approvals/lookup", async (load) => ({

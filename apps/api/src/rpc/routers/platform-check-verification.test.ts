@@ -23,7 +23,7 @@ vi.mock("@tedix/db/queries/work-items/work-item-reads", () => ({
 vi.mock("@tedix/db/queries/work-items/attempt-authority", () => ({
 	getAuthoritativeWorkItemAttempt: mocks.attempt,
 }));
-vi.mock("@tedix/db/queries/organizations", () => ({
+vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationById: mocks.organization,
 }));
 vi.mock("../../services/tool-projection-sync", () => ({

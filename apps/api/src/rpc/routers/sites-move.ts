@@ -7,10 +7,8 @@ import {
 	moveCmsSiteToOrganization,
 	setCmsSiteAuthoringApp,
 } from "@tedix/db/queries/cms-sites";
-import {
-	getOrganizationById,
-	getOrganizationFeatures,
-} from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
+import { getOrganizationFeatures } from "@tedix/db/queries/organizations/features";
 import { DEFAULT_ORGANIZATION_FEATURES_BY_PLAN } from "@tedix/db/schema/organizations";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
 import { requireOrgId } from "../org-scope";

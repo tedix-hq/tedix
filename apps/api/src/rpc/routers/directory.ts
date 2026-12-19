@@ -6,10 +6,8 @@ import {
 	getOrganizationAggregatorGateways,
 	getUserOrganizationMemberships,
 } from "@tedix/db/queries/member-memberships";
-import {
-	getOrganizationById,
-	isOrganizationOffboarding,
-} from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
+import { isOrganizationOffboarding } from "@tedix/db/queries/organizations/policy";
 import { getOrganizationSurfaceSignals } from "@tedix/db/queries/tenant-directory";
 import { buildSurfaceUrl, isSurfaceSlug } from "@tedix/tenant-directory";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";

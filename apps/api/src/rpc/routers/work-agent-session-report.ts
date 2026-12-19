@@ -11,7 +11,7 @@ import {
 	pruneOfficeObservations,
 	OFFICE_HISTORY_MS,
 } from "@tedix/db/queries/office-activity";
-import { getOrganizationSessionProjectBindings } from "@tedix/db/queries/organizations";
+import { getOrganizationSessionProjectBindings } from "@tedix/db/queries/organizations/policy";
 import { scrubText } from "@tedix/context-core/trace-safety";
 import { sessionProjectBinding } from "../../services/session-project-binding";
 import { readAttentionLayout } from "../../services/attention-layout";

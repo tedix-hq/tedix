@@ -9,7 +9,7 @@ vi.mock("@tedix/auth/connections", async (importOriginal) => ({
 	fetchTenantConnectionToken: vi.fn(),
 	fetchConnectionToken: vi.fn(),
 }));
-vi.mock("@tedix/db/queries/organizations", () => ({
+vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationById: async () => ({ descopeTenantId: "tenant" }),
 }));
 vi.mock("@tedix/db/queries/member-memberships", () => ({

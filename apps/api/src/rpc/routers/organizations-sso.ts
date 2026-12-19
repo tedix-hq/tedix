@@ -1,6 +1,6 @@
 /** Organization SSO status, configuration and setup-link procedures. */
 import { getDescopeManagement } from "../../lib/descope-management";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuthorization } from "../orpc-authorization";
 import { osAudit } from "../os-audit";

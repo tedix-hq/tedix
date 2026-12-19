@@ -601,7 +601,7 @@ async function resolveVaultToken(
 		const { fetchConnectionToken, fetchTenantConnectionToken } =
 			await import("@tedix/auth/connections");
 		const { getOrganizationById } =
-			await import("@tedix/db/queries/organizations");
+			await import("@tedix/db/queries/organizations/records");
 		const { getMembersByOrganization } =
 			await import("@tedix/db/queries/member-memberships");
 

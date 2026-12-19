@@ -9,7 +9,7 @@ import {
 } from "@tedix/worker-kit/request-auth";
 
 import { coreDb } from "@tedix/db/core-store/scope";
-import { getOrganizationByDescopeId } from "@tedix/db/queries/organizations";
+import { getOrganizationByDescopeId } from "@tedix/db/queries/organizations/records";
 import { verifyKernelWsToken } from "./ws-token";
 import { hasActiveVoiceMembership } from "./voice-membership";
 

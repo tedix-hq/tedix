@@ -92,8 +92,10 @@ vi.mock("@tedix/db/queries/git-commit-aliases", () => ({
 	createCommitResolver: () => ({ canonicalCommit: async (sha: string) => sha }),
 }));
 vi.mock("@tedix/db/client", () => ({ createDbClient: () => fakeDb }));
-vi.mock("@tedix/db/queries/organizations", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/db/queries/organizations")>()),
+vi.mock("@tedix/db/queries/organizations/records", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/organizations/records")
+	>()),
 	getOrganizationProfile: dbMocks.getOrganizationProfile,
 }));
 vi.mock("@tedix/db/queries/organization-domains", async (importOriginal) => ({

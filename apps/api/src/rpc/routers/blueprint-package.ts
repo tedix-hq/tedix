@@ -20,7 +20,7 @@ import {
 	type OsBlueprintUpgradeGadgetSync,
 	recordOsWorkspaceBlueprintDecision,
 } from "@tedix/db/queries/os-workspaces/upgrade";
-import { getOrganizationDisplayName } from "@tedix/db/queries/organizations";
+import { getOrganizationDisplayName } from "@tedix/db/queries/organizations/records";
 import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { listOsGadgets } from "@tedix/db/queries/os-workspaces/gadgets";
 import type {

@@ -3,7 +3,7 @@ import {
 	buildConnectionProviderMaps,
 	listConnectionProviders,
 } from "@tedix/db/queries/connection-providers";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { getTediOrganizationId } from "@tedix/db/queries/tedi-reads";
 import {
 	type BaseContext,

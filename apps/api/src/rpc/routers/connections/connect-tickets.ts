@@ -12,7 +12,7 @@ import {
 	getConnectionInstance,
 	recordConnectionGrant,
 } from "@tedix/db/queries/connection-instances";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { AUTHZ, userHoldsPermission } from "../../orpc-authorization";
 import {

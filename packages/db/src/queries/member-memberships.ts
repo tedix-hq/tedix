@@ -6,7 +6,7 @@ import { apps as d1Apps } from "../schema/apps";
 import { organizationMembers as d1OrganizationMembers } from "../schema/organization-members";
 import { tedis as d1Tedis } from "../schema/tedis";
 import { chunkForBoundParams } from "../utils/batch";
-import { isOrganizationOffboarding } from "./organizations";
+import { isOrganizationOffboarding } from "./organizations/policy";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type {
 	MemberRole,

@@ -1,4 +1,4 @@
-import { getConnectionConsumerGrants } from "@tedix/db/queries/organizations";
+import { getConnectionConsumerGrants } from "@tedix/db/queries/organizations/provider-settings";
 import {
 	getPersonalConnectionConsumerGrants,
 	readPersonalConnectionConsumerPolicy,

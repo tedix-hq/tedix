@@ -177,7 +177,7 @@ export const createFromEndpointCatalog = fleetCatalogOs.createFromEndpoint
 				const { fetchConnectionToken, fetchTenantConnectionToken } =
 					await import("@tedix/auth/connections");
 				const { getOrganizationById } =
-					await import("@tedix/db/queries/organizations");
+					await import("@tedix/db/queries/organizations/records");
 				const descopeClient = getManagementClient({
 					DESCOPE_PROJECT_ID: context.env.DESCOPE_PROJECT_ID,
 					DESCOPE_MANAGEMENT_KEY: context.env.DESCOPE_MANAGEMENT_KEY,

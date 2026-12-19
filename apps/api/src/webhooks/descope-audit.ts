@@ -24,7 +24,7 @@ import {
 import type { DbClient } from "@tedix/db/client";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
-import { getOrganizationByDescopeId } from "@tedix/db/queries/organizations";
+import { getOrganizationByDescopeId } from "@tedix/db/queries/organizations/records";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import type { Context } from "hono";
 import { timingSafeEqual } from "@tedix/worker-kit/crypto";

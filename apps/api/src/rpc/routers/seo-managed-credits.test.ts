@@ -37,7 +37,7 @@ vi.mock("@tedix/db/queries/billing-service-credits/settlement", () => ({
 vi.mock("@tedix/db/queries/organization-secrets", () => ({
 	getOrgSecret: mocks.getOrgSecret,
 }));
-vi.mock("@tedix/db/queries/organizations", () => ({
+vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationById: mocks.getOrganizationById,
 }));
 

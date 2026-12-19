@@ -3,7 +3,7 @@ import {
 	type MemoryJudgmentPolicy,
 } from "@tedix/api-contract/schemas/jev";
 import type { DbClient } from "@tedix/db/client";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 
 export interface MemoryJudgmentRoute extends MemoryJudgmentPolicy {
 	transport: "cloudflare" | "direct";

@@ -19,7 +19,7 @@ vi.mock("@tedix/auth/jwt", async (importOriginal) => ({
 }));
 vi.mock("@tedix/auth/types", () => ({ getTenantId: mocks.tenant }));
 vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));
-vi.mock("@tedix/db/queries/organizations", () => ({
+vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationByDescopeId: mocks.org,
 }));
 vi.mock("@tedix/db/queries/member-reads", () => ({

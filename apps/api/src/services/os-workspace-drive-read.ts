@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { getManagementClient } from "@tedix/auth/client";
 import { fetchTenantConnectionTokenByScopes } from "@tedix/auth/connection-token-scopes";
-import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations";
+import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations/records";
 import type { OsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";
 import {
 	OsWorkspaceDriveFileSchema,

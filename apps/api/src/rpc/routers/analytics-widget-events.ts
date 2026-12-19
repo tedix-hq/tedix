@@ -4,7 +4,7 @@ import {
 	getOrganizationIdsForApps,
 	trackWidgetEvents,
 } from "@tedix/db/queries/analytics";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { resolveActiveProviderInstallationForOutcome } from "@tedix/db/queries/provider-installations";
 import type { NewWidgetEvent } from "@tedix/db/schema/analytics";
 import { toJsonRecord } from "@tedix/db/utils/json";

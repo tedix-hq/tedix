@@ -27,7 +27,7 @@ vi.mock("@tedix/db/queries/connection-instances", () => ({
 	getConnectionInstance: mocks.instance,
 	recordConnectionGrant: mocks.recordGrant,
 }));
-vi.mock("@tedix/db/queries/organizations", () => ({
+vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationDescopeTenantId: mocks.tenant,
 }));
 vi.mock("@tedix/db/queries/tedi-reads", () => ({

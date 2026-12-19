@@ -16,8 +16,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@tedix/db/queries/connection-providers", () => ({
 	getConnectionProviderByDescopeAppId: mocks.provider,
 }));
-vi.mock("@tedix/db/queries/organizations", () => ({
+vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationById: mocks.org,
+}));
+vi.mock("@tedix/db/queries/organizations/provider-settings", () => ({
 	getConnectionConsumerGrants: mocks.grants,
 }));
 vi.mock("@tedix/db/queries/connection-instances", () => ({

@@ -1,7 +1,7 @@
 import { ConnectionTokenLookupError } from "@tedix/auth/connection-token-errors";
 import { fetchTenantConnectionToken } from "@tedix/auth/connections";
 import { DESCOPE_DEFAULT_BASE_URL } from "@tedix/auth/types";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { getDescopeManagement } from "../../lib/descope-management";
 import {
 	type BaseContext,

@@ -15,7 +15,7 @@ import {
 import { describeOfferedRoute } from "@tedix/api-contract/utils/routing-route";
 import { executeJevJudgment } from "../../services/jev-judgment";
 import { parseJevSettings } from "@tedix/api-contract/schemas/jev";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { CLEF_FLASH_MODEL, JevOffMenuError } from "@tedix/workers-ai/jev";
 import type {
 	ChooseWorkToolInput,

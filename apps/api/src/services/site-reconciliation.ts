@@ -3,7 +3,7 @@ import { getAppsByOrganization } from "@tedix/db/queries/apps";
 import { listCmsSitesByOrganization } from "@tedix/db/queries/cms-sites";
 import { listDocsBuilds } from "@tedix/db/queries/docs-sites/builds";
 import { listDocsSites } from "@tedix/db/queries/docs-sites/sites";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import {
 	recordSiteReconciliation,
 	type SiteFindingInput,

@@ -32,7 +32,7 @@ import {
 	getOrganizationById,
 	retireOrganization,
 	updateOrganization,
-} from "@tedix/db/queries/organizations";
+} from "@tedix/db/queries/organizations/records";
 import { upsertUserForExternalIdentity } from "@tedix/db/queries/users";
 import {
 	resolveBillingSettlementMode,

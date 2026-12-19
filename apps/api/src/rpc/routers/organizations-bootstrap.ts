@@ -12,7 +12,7 @@ import {
 	ensureOrgAndMember,
 	ensurePersonalOrg,
 } from "@tedix/db/queries/organization-sync";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import {
 	resolveBillingSettlementMode,
 	resolveInstallationEntitlementGrants,

@@ -15,7 +15,7 @@ import { createTediIdentity } from "@tedix/auth/tedi-identity";
 import type { DbClient } from "@tedix/db/client";
 import { getAppMetadataJson } from "@tedix/db/queries/app-records";
 import { getAppsByOrganization } from "@tedix/db/queries/apps";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { bindPrincipalIdentity } from "@tedix/db/queries/principal-identities";
 import { upsertTediSecret } from "@tedix/db/queries/tedi-secrets";
 import { createTedi, updateTedi } from "@tedix/db/queries/tedis";

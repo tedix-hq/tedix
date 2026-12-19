@@ -43,7 +43,7 @@ import { getActivePurposeCharter } from "@tedix/db/queries/organization-purpose"
 import {
 	getOrganizationOsTheme,
 	getOrganizationProfile,
-} from "@tedix/db/queries/organizations";
+} from "@tedix/db/queries/organizations/records";
 import { getUserConfig, putUserConfig } from "@tedix/db/queries/user-configs";
 import { withOrg } from "../org-scope";
 import {

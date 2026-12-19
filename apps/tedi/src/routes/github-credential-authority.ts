@@ -1,5 +1,5 @@
 import { coreDb } from "@tedix/db/core-store/scope";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { getAuthoritativeWorkItemAttempt } from "@tedix/db/queries/work-items/attempt-authority";
 import { getWorkstationLeaseBundle } from "@tedix/db/queries/workstation-lease-bundle";

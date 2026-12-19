@@ -10,7 +10,7 @@ import type {
 	ConnectionInventoryRow,
 } from "@tedix/api-contract/schemas/connection-inventory";
 import { createError, ErrorCodes, type BaseContext } from "../../orpc";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import {
 	buildConnectionProviderMaps,
 	listConnectionProviders,

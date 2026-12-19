@@ -43,7 +43,7 @@ vi.mock("./provider-key-usage", () => ({
 vi.mock("./provider-key-admission", () => ({
 	recordProviderTransitions: mocks.transitions,
 }));
-vi.mock("@tedix/db/queries/organizations", () => ({
+vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationById: mocks.org,
 }));
 vi.mock("@tedix/db/queries/tedi-usage", async (importOriginal) => {

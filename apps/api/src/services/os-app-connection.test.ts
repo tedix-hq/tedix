@@ -97,7 +97,7 @@ vi.mock("@tedix/db/queries/member-reads", async (load) => ({
 	getMemberByUserId: mocks.member,
 	getMemberAccessByUserId: mocks.membership,
 }));
-vi.mock("@tedix/db/queries/organizations", async (load) => ({
+vi.mock("@tedix/db/queries/organizations/records", async (load) => ({
 	...(await load<object>()),
 	getOrganizationById: mocks.organization,
 }));

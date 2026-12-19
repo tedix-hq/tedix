@@ -152,10 +152,7 @@ vi.mock("@tedix/auth/aih-mcp-server", () => ({
 	loadDescopeMcpServer: mocks.loadDescopeMcpServer,
 }));
 
-vi.mock("@tedix/db/queries/organizations", async (importOriginal) => ({
-	isOrganizationOffboarding: (
-		await importOriginal<typeof import("@tedix/db/queries/organizations")>()
-	).isOrganizationOffboarding,
+vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationByDescopeId: mocks.getOrganizationByDescopeId,
 }));
 vi.mock("@tedix/db/queries/member-reads", () => ({

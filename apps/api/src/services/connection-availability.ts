@@ -13,7 +13,7 @@ import {
 	getConnectionProviderByDescopeAppId,
 	getConnectionProviderOwnershipForOrganization,
 } from "@tedix/db/queries/connection-providers";
-import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations";
+import { getOrganizationDescopeTenantId } from "@tedix/db/queries/organizations/records";
 
 /** Why a connection did not resolve. Only `no_token` is repairable through
  * operator consent; the other causes identify configuration/platform gaps. */

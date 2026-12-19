@@ -1,6 +1,6 @@
 import { parseJevSettings } from "@tedix/api-contract/schemas/jev";
 import type { DbClient } from "@tedix/db/client";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import type { KernelContextCache } from "../../../kernel/context-cache";
 import { executeJevJudgment } from "../../../services/jev-judgment";
 import type {

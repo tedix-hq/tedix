@@ -34,7 +34,7 @@ vi.mock("@tedix/db/queries/provider-installations", () => ({
 	getProviderInstallationById: mocks.get,
 	resolveActiveProviderInstallationForOutcome: mocks.resolve,
 }));
-vi.mock("@tedix/db/queries/organizations", () => ({
+vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationById: mocks.organization,
 }));
 const router = tedisOs.router({

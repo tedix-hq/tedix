@@ -41,7 +41,7 @@ vi.mock("../../../lib/descope-management", async (original) => {
 					},
 	};
 });
-vi.mock("@tedix/db/queries/organizations", () => ({
+vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationById: vi.fn(async () => ({ descopeTenantId: "tenant-1" })),
 }));
 vi.mock("@tedix/db/queries/connection-providers", async (original) => ({

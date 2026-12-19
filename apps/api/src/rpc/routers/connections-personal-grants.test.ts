@@ -5,7 +5,7 @@ import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import {
 	getConnectionConsumerGrants,
 	setConnectionConsumerGrants,
-} from "@tedix/db/queries/organizations";
+} from "@tedix/db/queries/organizations/provider-settings";
 import {
 	getPersonalConnectionConsumerGrants,
 	setPersonalConnectionConsumerGrants,

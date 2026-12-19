@@ -20,7 +20,7 @@ import {
 import { isAggregateSourceAllowed } from "@tedix/db/queries/app-aggregate-sources";
 import { getAppBySlug } from "@tedix/db/queries/apps";
 import { invalidateKernelContextCache } from "../../kernel/context-cache";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import type { AppMetadata } from "@tedix/db/schema/apps";
 import { generateAppSlug, isReservedAppSlug } from "../../utils/app";
 import { getDomain } from "../../utils/url-processing";

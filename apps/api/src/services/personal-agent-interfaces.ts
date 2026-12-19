@@ -6,7 +6,7 @@ import {
 	type PersonalAgentInterfacesRequestSchema,
 } from "@tedix/api-contract/schemas/personal-agent-session";
 import type { DbClient } from "@tedix/db/client";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { HTTPException } from "hono/http-exception";
 import type * as z from "zod";
 import { filePersonalAgentFeedback } from "./agent-review";

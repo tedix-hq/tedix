@@ -13,10 +13,8 @@ import type * as z from "zod";
 import type { DbClient } from "@tedix/db/client";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { getAppByIdForOrganization } from "@tedix/db/queries/app-records";
-import {
-	getOrganizationById,
-	isOrganizationOffboarding,
-} from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
+import { isOrganizationOffboarding } from "@tedix/db/queries/organizations/policy";
 import {
 	consumePersonalAgentClientRate,
 	continuePersonalAgentSession,

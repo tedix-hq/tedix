@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from "vite-plus/test";
 import { rankDiscoveryCandidates } from "./jev-discovery";
 
 const mocks = vi.hoisted(() => ({ organization: vi.fn(), judge: vi.fn() }));
-vi.mock("@tedix/db/queries/organizations", () => ({
+vi.mock("@tedix/db/queries/organizations/records", () => ({
 	getOrganizationById: mocks.organization,
 }));
 vi.mock("../../../services/jev-judgment", () => ({

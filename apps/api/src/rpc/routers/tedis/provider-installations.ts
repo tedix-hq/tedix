@@ -16,7 +16,7 @@ import { getApiKeyAuthorityById } from "@tedix/db/queries/api-keys";
 import type { PortableWebMcpProfile } from "@tedix/api-contract/schemas/portable-webmcp";
 import { getPortableWebMcpToolAdmissions } from "@tedix/db/queries/app-gating";
 import { getAppByIdForOrganization } from "@tedix/db/queries/app-records";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { trackWidgetEvent } from "@tedix/db/queries/analytics";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import {

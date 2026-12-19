@@ -9,7 +9,7 @@ import {
 	getCatalogAppById,
 	getCatalogAppBySlug,
 } from "@tedix/db/queries/catalog/get-app";
-import { getOrganizationById } from "@tedix/db/queries/organizations";
+import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { getTrustedMcpHostAppContext } from "../../mcp-host-context";
 import { installFromCatalog } from "@tedix/db/queries/catalog/install";
 import { purgeMcpAggregateCache } from "../../../lib/mcp-subscriptions";
