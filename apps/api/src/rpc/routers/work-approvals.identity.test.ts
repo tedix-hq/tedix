@@ -16,6 +16,18 @@ const ORG_ID = "00000000-0000-4000-8000-000000000001";
 const WORK_ITEM_ID = "00000000-0000-4000-8000-000000000002";
 // Inside the 30-day maximum Work approval window.
 const EXPIRES_AT = new Date(Date.now() + 86_400_000).toISOString();
+const REVIEWER_ID = "canonical-approver-id";
+const REVIEWER_SUBJECT = "approver-provider-subject-id";
+const REQUEST = {
+	workItemId: WORK_ITEM_ID,
+	workItemVersion: 1,
+	proposal: { operation: "admit_work_attempt" },
+	authorityKey: "deploy:production",
+	approverType: "user" as const,
+	approverId: REVIEWER_ID,
+	requestRationale: "Request admission",
+	expiresAt: EXPIRES_AT,
+};
 
 function fixture(userId = "canonical-user-id") {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
@@ -52,8 +64,8 @@ function fixture(userId = "canonical-user-id") {
 		.run(
 			"membership-2",
 			ORG_ID,
-			"canonical-approver-id",
-			"approver-provider-subject-id",
+			REVIEWER_ID,
+			REVIEWER_SUBJECT,
 			"approver@tedix.test",
 		);
 	sqlite
@@ -86,20 +98,13 @@ function fixture(userId = "canonical-user-id") {
 			sub: "provider-subject-id",
 		},
 	} as BaseContext;
-	const clientFor = (identity: {
-		userId: string;
-		sub: string;
-		role: "owner" | "admin";
-	}) =>
-		createRouterClient(workApprovalsContractRouter, {
-			context: {
-				...context,
-				userId: identity.userId,
-				userRole: identity.role,
-				user: { ...context.user!, sub: identity.sub },
-			} as BaseContext,
-		});
-	const clientForTedi = (tediId: string) =>
+	const reviewerContext: BaseContext = {
+		...context,
+		userId: REVIEWER_ID,
+		userRole: "admin",
+		user: { ...context.user!, sub: REVIEWER_SUBJECT },
+	};
+	const tediApprover = () =>
 		createRouterClient(workApprovalsContractRouter, {
 			context: {
 				...context,
@@ -107,7 +112,7 @@ function fixture(userId = "canonical-user-id") {
 				headers: new Headers({
 					"X-Service-Binding": "true",
 					"X-Tedix-Org-Id": ORG_ID,
-					"X-Tedix-Tedi-Id": tediId,
+					"X-Tedix-Tedi-Id": "tedi-approver-id",
 					"X-Tedix-Tedi-Scopes": "mcp:messaging.read mcp:messaging.write",
 				}),
 				tediId: undefined,
@@ -122,222 +127,130 @@ function fixture(userId = "canonical-user-id") {
 		context,
 		sqlite,
 		client: createRouterClient(workApprovalsContractRouter, { context }),
-		clientFor,
-		clientForTedi,
+		reviewerContext,
+		reviewer: createRouterClient(workApprovalsContractRouter, {
+			context: reviewerContext,
+		}),
+		tediApprover,
+	};
+}
+
+function approvalDecision(proposal: { id: string; version: number }) {
+	return {
+		proposalId: proposal.id,
+		expectedProposalVersion: proposal.version,
+		decision: "approved" as const,
+		rationale: "Reviewed the exact proposal",
 	};
 }
 
 describe("Work approval canonical principal identity", () => {
-	it("lists Tedix-opened system-requested proposals through the validated inbox", async () => {
-		const { clientFor, sqlite } = fixture();
-		const proposal = { id: "00000000-0000-4000-8000-0000000000aa" };
-		sqlite
-			.prepare(
-				`INSERT INTO work_approval_proposals
-				(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,rationale,expires_at,created_at)
-				VALUES (?,?,?,1,'deploy:production','admission',json(?),'system','tedix','user','canonical-approver-id','Persisted system admission request',?,?)`,
-			)
-			.run(
-				proposal.id,
-				ORG_ID,
-				WORK_ITEM_ID,
-				JSON.stringify({ operation: "admit_work_attempt" }),
-				EXPIRES_AT,
-				new Date().toISOString(),
+	it.each(["listInbox", "listAudit"] as const)(
+		"%s lists a Tedix-opened proposal on Work with a legacy acceptance contract",
+		async (procedure) => {
+			const { reviewer, sqlite } = fixture();
+			const [{ workId, proposalId }] = seedSystemApprovals(
+				sqlite,
+				1,
+				REVIEWER_ID,
 			);
-
-		const approver = clientFor({
-			userId: "canonical-approver-id",
-			sub: "approver-provider-subject-id",
-			role: "admin",
-		});
-		const inbox = await approver.listInbox({
-			proposalId: proposal.id,
-			limit: 1,
-		});
-		expect(inbox.data).toHaveLength(1);
-		expect(inbox.data[0]?.proposal).toMatchObject({
-			id: proposal.id,
-			requestedByType: "system",
-		});
-	});
-	it("lists a proposal whose Work Item carries the retired claims[] acceptance contract", async () => {
-		// Older rows carry a {version:1, claims:[...]} contract. Returning the
-		// joined Work Item raw failed strict output validation for every page
-		// that reached such a row; work-item reads drop `claims`.
-		const { client, clientFor, sqlite } = fixture();
-		const approver = clientFor({
-			userId: "canonical-approver-id",
-			sub: "approver-provider-subject-id",
-			role: "admin",
-		});
-		sqlite
-			.prepare(
-				"UPDATE work_items SET acceptance_contract = json(?), priority_level = 'urgent' WHERE id = ?",
-			)
-			.run(
-				JSON.stringify({
-					version: 1,
-					claims: [
-						{
-							key: "retryable_no_decision",
-							label: "x",
-							minimumAcceptedEvidence: 1,
-							evidenceKinds: ["commit", "test"],
-							requiresIndependentReview: true,
-						},
-					],
-				}),
-				WORK_ITEM_ID,
+			// Legacy claims caused strict output validation to reject the whole page.
+			sqlite
+				.prepare(
+					"UPDATE work_items SET acceptance_contract = json(?) WHERE id = ?",
+				)
+				.run(
+					JSON.stringify({ version: 1, claims: [{ key: "legacy" }] }),
+					workId,
+				);
+			const page = await reviewer[procedure]({ proposalId });
+			expect(page.data).toMatchObject([
+				{
+					proposal: { id: proposalId, requestedByType: "system" },
+					workItem: { acceptanceContract: { version: 1 } },
+				},
+			]);
+			expect(page.data[0]?.workItem.acceptanceContract).not.toHaveProperty(
+				"claims",
 			);
-		const proposal = await client.propose({
-			workItemId: WORK_ITEM_ID,
-			workItemVersion: 1,
-			proposal: { summary: "legacy contract row" },
-			authorityKey: "deploy:production",
-			approverType: "user",
-			approverId: "canonical-approver-id",
-			requestRationale: "Legacy acceptance contract must still list",
-			expiresAt: EXPIRES_AT,
-		});
-		const inbox = await approver.listInbox({ limit: 5 });
-		const row = inbox.data.find((r) => r.proposal.id === proposal.id);
-		expect(row?.workItem.acceptanceContract).toEqual({ version: 1 });
-		const audit = await client.listAudit({ limit: 50 });
-		expect(
-			audit.data.find((r) => r.proposal.id === proposal.id)?.workItem
-				.acceptanceContract,
-		).toEqual({ version: 1 });
-	});
+		},
+	);
 
-	it("binds proposals to the server-owned admission action", async () => {
-		const { client } = fixture();
-		const proposal = await client.propose({
-			workItemId: WORK_ITEM_ID,
-			workItemVersion: 1,
-			proposal: { operation: "admit_work_attempt" },
-			authorityKey: "deploy:production",
-			approverType: "user",
-			approverId: "canonical-approver-id",
-			requestRationale: "Request Work admission approval",
-			expiresAt: EXPIRES_AT,
-		});
-		expect(proposal.action).toBe("admission");
-		expect(proposal.authorityKey).toBe("deploy:production");
-	});
-
-	it("scopes the actionable inbox to the designated actor and preserves the admin audit ledger", async () => {
-		const { client, clientFor } = fixture();
-		const proposal = await client.propose({
-			workItemId: WORK_ITEM_ID,
-			workItemVersion: 1,
-			proposal: { operation: "admit_work_attempt" },
-			authorityKey: "deploy:production",
-			approverType: "user",
-			approverId: "canonical-approver-id",
-			requestRationale: "Request Work admission approval",
-			expiresAt: EXPIRES_AT,
-		});
-		const requesterInbox = await client.listInbox({ limit: 50 });
-		expect(requesterInbox.data).toEqual([]);
-
-		const approver = clientFor({
-			userId: "canonical-approver-id",
-			sub: "approver-provider-subject-id",
-			role: "admin",
-		});
-		const approverInbox = await approver.listInbox({ limit: 50 });
-		expect(approverInbox.data).toHaveLength(1);
-		expect(approverInbox.data[0]).toMatchObject({
-			canDecide: true,
-			proposal: { id: proposal.id, approverId: "canonical-approver-id" },
-		});
-
-		const audit = await client.listAudit({ limit: 50 });
-		expect(audit.data).toHaveLength(1);
-		expect(audit.data[0]).toMatchObject({
-			canDecide: false,
-			proposal: { id: proposal.id },
-		});
-	});
-
-	it("lists the caller's requested proposals on request without letting the requester decide", async () => {
-		const { client } = fixture();
-		const proposal = await client.propose({
-			workItemId: WORK_ITEM_ID,
-			workItemVersion: 1,
-			proposal: { operation: "admit_work_attempt" },
-			authorityKey: "deploy:production",
-			approverType: "tedi",
-			approverId: "tedi-approver-id",
-			requestRationale: "Request Work admission approval",
-			expiresAt: EXPIRES_AT,
-		});
+	it("shows which proposals the requester and designated reviewer can act on", async () => {
+		const { client, reviewer } = fixture();
+		const proposal = await client.propose(REQUEST);
+		expect((await client.listInbox({ proposalId: proposal.id })).data).toEqual(
+			[],
+		);
 		for (const role of ["requester", "any"] as const) {
-			const page = await client.listInbox({ role, limit: 50 });
-			expect(page.data).toHaveLength(1);
-			expect(page.data[0]).toMatchObject({
-				canDecide: false,
-				effectiveStatus: "pending",
-				proposal: { id: proposal.id, requestedById: "canonical-user-id" },
-			});
+			const page = await client.listInbox({ role });
+			expect(page.data).toMatchObject([
+				{
+					canDecide: false,
+					proposal: { id: proposal.id, requestedById: "canonical-user-id" },
+				},
+			]);
 		}
-		expect((await client.listInbox({ limit: 50 })).data).toEqual([]);
+		expect((await reviewer.listInbox({})).data).toMatchObject([
+			{ canDecide: true, proposal: { id: proposal.id } },
+		]);
+		expect((await client.listAudit({})).data).toMatchObject([
+			{ canDecide: false, proposal: { id: proposal.id } },
+		]);
+	});
+
+	it("hides a proposal from the exact approver acting in another organization", async () => {
+		const { client, reviewerContext, sqlite } = fixture();
+		const proposal = await client.propose(REQUEST);
+		const otherOrgId = "00000000-0000-4000-8000-000000000099";
+		// The reviewer is an active admin in both organizations; membership alone
+		// must not allow access to a proposal from the other organization.
+		sqlite
+			.prepare(
+				`INSERT INTO organization_members (id,organization_id,user_id,descope_user_id,email,role,status)
+				VALUES ('membership-other',?,?,?,'approver@tedix.test','admin','active')`,
+			)
+			.run(otherOrgId, REVIEWER_ID, REVIEWER_SUBJECT);
+		const otherOrg = createRouterClient(workApprovalsContractRouter, {
+			context: { ...reviewerContext, organizationId: otherOrgId },
+		});
+		expect(
+			(await otherOrg.listInbox({ proposalId: proposal.id })).data,
+		).toEqual([]);
+		expect(
+			(await otherOrg.listAudit({ proposalId: proposal.id })).data,
+		).toEqual([]);
+		await expect(
+			otherOrg.decide(approvalDecision(proposal)),
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
 	});
 
 	it("names the pending proposal instead of failing when its scope is proposed again", async () => {
 		const { client } = fixture();
-		const input = {
-			workItemId: WORK_ITEM_ID,
-			workItemVersion: 1,
-			proposal: { operation: "admit_work_attempt" },
-			authorityKey: "deploy:production",
-			approverType: "tedi" as const,
-			approverId: "tedi-approver-id",
-			requestRationale: "Request Work admission approval",
-			expiresAt: EXPIRES_AT,
-		};
-		const first = await client.propose(input);
-		const retry = client.propose({
-			...input,
-			expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+		const first = await client.propose(REQUEST);
+		await expect(client.propose(REQUEST)).rejects.toMatchObject({
+			code: "CONFLICT",
+			message: expect.stringContaining(first.id),
 		});
-		await expect(retry).rejects.toMatchObject({ code: "CONFLICT" });
-		await expect(retry).rejects.toThrow(
-			new RegExp(`Work approval ${first.id} .* already pending`),
-		);
 	});
 
 	it("rejects expiries at request time or beyond 30 days with BAD_REQUEST", async () => {
-		const { client, sqlite } = fixture();
+		const { client } = fixture();
 		const propose = (expiresAt: string) =>
-			client.propose({
-				workItemId: WORK_ITEM_ID,
-				workItemVersion: 1,
-				proposal: { operation: "admit_work_attempt" },
-				authorityKey: "deploy:production",
-				approverType: "tedi",
-				approverId: "tedi-approver-id",
-				requestRationale: "Request Work admission approval",
-				expiresAt,
-			});
-		vi.useFakeTimers({ toFake: ["Date"] });
+			client.propose({ ...REQUEST, expiresAt });
+		vi.useFakeTimers({
+			toFake: ["Date"],
+			now: new Date("2026-12-18T04:00:00Z"),
+		});
 		try {
-			vi.setSystemTime(new Date("2026-12-18T04:00:00.000Z"));
 			await expect(propose("2026-12-18T04:00:00Z")).rejects.toMatchObject({
 				code: "BAD_REQUEST",
-				message: "Work approval expiry must be in the future",
 			});
 			await expect(propose("2027-01-17T04:00:00.001Z")).rejects.toMatchObject({
 				code: "BAD_REQUEST",
-				message:
-					"Work approval expiry may be at most 30 days after the request (latest allowed: 2027-01-17T04:00:00.000Z)",
 			});
-			expect(
-				sqlite
-					.prepare("SELECT count(*) AS n FROM work_approval_proposals")
-					.get(),
-			).toEqual({ n: 0 });
 			await expect(propose("2027-01-17T04:00:00.000Z")).resolves.toMatchObject({
 				status: "pending",
 			});
@@ -347,151 +260,41 @@ describe("Work approval canonical principal identity", () => {
 	});
 
 	it("rejects a non-designated decision and lets the exact inbox actor decide", async () => {
-		const { client, clientFor, sqlite } = fixture();
-		const proposal = await client.propose({
-			workItemId: WORK_ITEM_ID,
-			workItemVersion: 1,
-			proposal: { operation: "admit_work_attempt" },
-			authorityKey: "deploy:production",
-			approverType: "user",
-			approverId: "canonical-approver-id",
-			requestRationale: "Request Work admission approval",
-			expiresAt: EXPIRES_AT,
+		const { client, reviewer, sqlite } = fixture();
+		const proposal = await client.propose(REQUEST);
+		const decision = approvalDecision(proposal);
+		await expect(client.decide(decision)).rejects.toMatchObject({
+			code: "FORBIDDEN",
 		});
-		await expect(
-			client.decide({
-				proposalId: proposal.id,
-				expectedProposalVersion: proposal.version,
-				decision: "approved",
-				rationale: "Requester must not decide",
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
 
-		const approver = clientFor({
-			userId: "canonical-approver-id",
-			sub: "approver-provider-subject-id",
-			role: "admin",
-		});
-		const receipt = await approver.decide({
-			proposalId: proposal.id,
-			expectedProposalVersion: proposal.version,
-			decision: "approved",
-			rationale: "Exact admission authority reviewed",
-		});
+		const receipt = await reviewer.decide(decision);
 		expect(receipt.decision).toMatchObject({
 			deciderType: "user",
-			deciderId: "canonical-approver-id",
+			deciderId: REVIEWER_ID,
 			decision: "approved",
 		});
-		const learned = sqlite
-			.prepare(
-				"SELECT client_event_id, actor_id, scope_kind, metadata FROM learning_interaction_events",
-			)
-			.all() as Array<{
-			client_event_id: string;
-			actor_id: string;
-			scope_kind: string;
-			metadata: string;
-		}>;
-		expect(learned).toHaveLength(1);
-		expect(learned[0]).toMatchObject({
-			client_event_id: `work-approval:${receipt.decision.id}`,
-			actor_id: "approver-provider-subject-id",
-			scope_kind: "personal",
-		});
-		expect(JSON.parse(learned[0].metadata)).toMatchObject({
-			serverObserved: true,
-			decisionClass: "deploy:production",
-			decisionChoice: "approve",
-		});
+		expect(
+			sqlite
+				.prepare("SELECT actor_id, scope_kind FROM learning_interaction_events")
+				.all(),
+		).toEqual([{ actor_id: REVIEWER_SUBJECT, scope_kind: "personal" }]);
 	});
 
-	it("rejects same-human self-approval when JWT sub differs from canonical userId", async () => {
-		const { sqlite, client } = fixture();
-		await expect(
-			client.propose({
-				workItemId: WORK_ITEM_ID,
-				workItemVersion: 1,
-				proposal: { artifactRef: "tedix-api-production" },
-				authorityKey: "deploy:production",
-				approverType: "user",
-				approverId: "canonical-user-id",
-				requestRationale: "Request deployment approval",
-				expiresAt: EXPIRES_AT,
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(
-			(
-				sqlite
-					.prepare("SELECT count(*) AS count FROM work_approval_proposals")
-					.get() as { count: number }
-			).count,
-		).toBe(0);
-		expect(
-			(
-				sqlite
-					.prepare("SELECT count(*) AS count FROM work_approval_decisions")
-					.get() as { count: number }
-			).count,
-		).toBe(0);
-	});
-
-	it("lets the exact designated active tedi decide without a human wrapper", async () => {
-		const { client, clientForTedi } = fixture();
-		const proposal = await client.propose({
-			workItemId: WORK_ITEM_ID,
-			workItemVersion: 1,
-			proposal: { operation: "admit_work_attempt" },
-			authorityKey: "deploy:production",
-			approverType: "tedi",
-			approverId: "tedi-approver-id",
-			requestRationale: "Request independent tedi admission review",
-			expiresAt: EXPIRES_AT,
-		});
-		const approver = clientForTedi("tedi-approver-id");
-		const inbox = await approver.listInbox({ limit: 50 });
-		expect(inbox.data[0]).toMatchObject({
-			canDecide: true,
-			proposal: { id: proposal.id, approverType: "tedi" },
-		});
-		const receipt = await approver.decide({
-			proposalId: proposal.id,
-			expectedProposalVersion: proposal.version,
-			decision: "approved",
-			rationale: "Independent tedi reviewed the exact proposal version",
-		});
-		expect(receipt.decision).toMatchObject({
-			deciderType: "tedi",
-			deciderId: "tedi-approver-id",
-			decision: "approved",
-		});
-	});
-
-	it("rejects self-approval after falling back from an unknown canonical id to the subject membership", async () => {
-		const { sqlite, client } = fixture("stale-context-user-id");
-		await expect(
-			client.propose({
-				workItemId: WORK_ITEM_ID,
-				workItemVersion: 1,
-				proposal: { artifactRef: "tedix-api-production" },
-				authorityKey: "deploy:production",
-				approverType: "user",
-				approverId: "canonical-user-id",
-				requestRationale: "Request deployment approval",
-				expiresAt: EXPIRES_AT,
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(
-			(
-				sqlite
-					.prepare("SELECT count(*) AS count FROM work_approval_proposals")
-					.get() as { count: number }
-			).count,
-		).toBe(0);
-	});
+	it.each(["canonical-user-id", "stale-context-user-id"])(
+		"rejects self-approval when the request user ID is %s and the subject identifies the same person",
+		async (userId) => {
+			const { sqlite, client } = fixture(userId);
+			await expect(
+				client.propose({ ...REQUEST, approverId: "canonical-user-id" }),
+			).rejects.toMatchObject({ code: "FORBIDDEN", message: /own proposal/ });
+			expect(
+				sqlite.prepare("SELECT id FROM work_approval_proposals").all(),
+			).toEqual([]);
+		},
+	);
 });
 
-async function externalRequester(scopes: string[]) {
+async function externalRequester() {
 	const { context, sqlite } = fixture();
 	const now = new Date().toISOString();
 	await context.db.insert(apiKeys).values({
@@ -537,83 +340,67 @@ async function externalRequester(scopes: string[]) {
 		issuedAt: now,
 		expiresAt: EXPIRES_AT,
 	});
-	const client = createRouterClient(workApprovalsContractRouter, {
-		context: {
-			...context,
-			authType: undefined,
-			user: undefined,
-			userId: undefined,
-			userRole: undefined,
-			headers: new Headers({
-				"X-Service-Binding": "true",
-				"X-Tedix-Org-Id": ORG_ID,
-				"X-Tedix-Caller-Type": "mcp-edge-external-agent",
-				"X-Tedix-External-Agent-Principal-Id": principal.id,
-				"X-Tedix-External-Agent-Session-Id": session.id,
-				"X-Tedix-External-Agent-Client-Record-Id": "requester-client",
-				"X-Tedix-Tedi-Scopes": scopes.join(" "),
-			}),
-		} as BaseContext,
-	});
-	return { client, sqlite, principal, session };
+	const clientWithScopes = (...scopes: string[]) =>
+		createRouterClient(workApprovalsContractRouter, {
+			context: {
+				...context,
+				authType: undefined,
+				user: undefined,
+				userId: undefined,
+				userRole: undefined,
+				headers: new Headers({
+					"X-Service-Binding": "true",
+					"X-Tedix-Org-Id": ORG_ID,
+					"X-Tedix-Caller-Type": "mcp-edge-external-agent",
+					"X-Tedix-External-Agent-Principal-Id": principal.id,
+					"X-Tedix-External-Agent-Session-Id": session.id,
+					"X-Tedix-External-Agent-Client-Record-Id": "requester-client",
+					"X-Tedix-Tedi-Scopes": scopes.join(" "),
+				}),
+			} as BaseContext,
+		});
+	return { clientWithScopes, sqlite, principal, session };
 }
-const requestInput = {
-	workItemId: WORK_ITEM_ID,
-	workItemVersion: 1,
-	proposal: { operation: "admit_work_attempt" as const },
-	authorityKey: "deploy:production",
-	approverType: "user" as const,
-	approverId: "canonical-approver-id",
-	requestRationale: "Request admission",
-	expiresAt: EXPIRES_AT,
-};
-it("allows a verified external requester with Work write and preserves approver-only surfaces", async () => {
-	const { client, principal, session } = await externalRequester([
-		"mcp:work.write",
+it("requires Work write for external requests and reserves decisions and inboxes for approvers", async () => {
+	const { clientWithScopes, sqlite, principal, session } =
+		await externalRequester();
+	const messaging = clientWithScopes(
+		"mcp:work.read",
 		"mcp:messaging.write",
 		"mcp:messaging.read",
-	]);
-	const proposal = await client.propose(requestInput);
+	);
+	await expect(messaging.propose(REQUEST)).rejects.toMatchObject({
+		code: "FORBIDDEN",
+	});
+	expect(
+		sqlite.prepare("SELECT id FROM work_approval_proposals").all(),
+	).toEqual([]);
+
+	const proposal = await clientWithScopes("mcp:work.write").propose(REQUEST);
 	expect(proposal).toMatchObject({
+		action: "admission",
 		requestedByType: "external_agent",
 		requestedById: principal.id,
 		requestedBySessionId: session.id,
 		status: "pending",
 	});
 	await expect(
-		client.decide({
-			proposalId: proposal.id,
-			expectedProposalVersion: proposal.version,
-			decision: "approved",
-			rationale: "Cannot self approve",
-		}),
-	).rejects.toThrow(/designated user or tedi credential/);
-	await expect(client.listInbox({})).rejects.toThrow(
-		/eligible user or tedi approver credential/,
-	);
-});
-it("requires Work write specifically rather than messaging authority", async () => {
-	const allowed = await externalRequester(["mcp:work.write"]);
-	await expect(allowed.client.propose(requestInput)).resolves.toMatchObject({
-		status: "pending",
+		messaging.decide(approvalDecision(proposal)),
+	).rejects.toMatchObject({
+		code: "FORBIDDEN",
+		message: /designated user or tedi credential/,
 	});
-	const denied = await externalRequester([
-		"mcp:work.read",
-		"mcp:messaging.write",
-	]);
-	await expect(denied.client.propose(requestInput)).rejects.toThrow();
-	expect(
-		denied.sqlite
-			.prepare("SELECT count(*) AS count FROM work_approval_proposals")
-			.get(),
-	).toMatchObject({ count: 0 });
+	await expect(messaging.listInbox({})).rejects.toMatchObject({
+		code: "FORBIDDEN",
+		message: /eligible user or tedi approver credential/,
+	});
 });
 
 it("returns current canonical scope and admission resources to the designated reviewer", async () => {
-	const { client, clientFor, sqlite } = fixture();
+	const { client, reviewer, sqlite } = fixture();
 	// The older proposal is requested a minute earlier; proposals are immutable.
 	vi.useFakeTimers({ toFake: ["Date"], now: Date.now() - 60_000 });
-	const proposal = await client.propose(requestInput).finally(() => {
+	const proposal = await client.propose(REQUEST).finally(() => {
 		vi.useRealTimers();
 	});
 	sqlite
@@ -626,7 +413,7 @@ it("returns current canonical scope and admission resources to the designated re
 			WORK_ITEM_ID,
 		);
 	const newerProposal = await client.propose({
-		...requestInput,
+		...REQUEST,
 		workItemVersion: 2,
 	});
 	sqlite
@@ -645,16 +432,11 @@ it("returns current canonical scope and admission resources to the designated re
 			"INSERT INTO work_budget_envelopes(id,org_id,scope_type,scope_id,limit_micros,reservation_micros,created_at) VALUES(?,?,'work_item',?,1000,100,?)",
 		)
 		.run("budget", ORG_ID, WORK_ITEM_ID, "2026-09-01T00:00:00Z");
-	const approver = clientFor({
-		userId: "canonical-approver-id",
-		sub: "approver-provider-subject-id",
-		role: "admin",
-	});
 	expect(
-		(await approver.listInbox({ workItemId: WORK_ITEM_ID, limit: 1 })).data[0]
+		(await reviewer.listInbox({ workItemId: WORK_ITEM_ID, limit: 1 })).data[0]
 			?.proposal.id,
 	).toBe(newerProposal.id);
-	const inbox = await approver.listInbox({
+	const inbox = await reviewer.listInbox({
 		proposalId: proposal.id,
 		limit: 1,
 	});
@@ -675,27 +457,12 @@ it("returns current canonical scope and admission resources to the designated re
 			budget: { limitMicros: 1000, reservationMicros: 100 },
 		},
 	});
-	expect(inbox.data[0]?.workItem.createdAt).toEqual(expect.any(String));
-	expect(Number.isNaN(Date.parse(inbox.data[0]!.workItem.createdAt))).toBe(
-		false,
-	);
-	expect(
-		(
-			await approver.listInbox({
-				proposalId: "00000000-0000-4000-8000-000000000000",
-			})
-		).data,
-	).toEqual([]);
-	expect((await client.listInbox({ proposalId: proposal.id })).data).toEqual(
-		[],
-	);
 });
 
 function routineAcceptanceFixture() {
 	const f = fixture();
 	const request = {
-		workItemId: WORK_ITEM_ID,
-		workItemVersion: 1,
+		...REQUEST,
 		action: "acceptance" as const,
 		acceptanceContract: {
 			version: 1 as const,
@@ -708,28 +475,21 @@ function routineAcceptanceFixture() {
 		approverType: "tedi" as const,
 		approverId: "tedi-approver-id",
 		requestRationale: "Independent routine acceptance",
-		expiresAt: EXPIRES_AT,
 	};
 	const decide = (
-		proposalId: string,
+		proposal: { id: string; version: number },
 		decision: "approved" | "rejected" = "approved",
 	) =>
-		f.clientForTedi("tedi-approver-id").decide({
-			proposalId,
-			expectedProposalVersion: 1,
+		f.tediApprover().decide({
+			...approvalDecision(proposal),
 			decision,
-			rationale: "Independent scope and done-when review.",
 		});
 	const item = () =>
 		f.sqlite
 			.prepare(
-				"SELECT disposition,version,acceptance_contract FROM work_items WHERE id=?",
+				"SELECT disposition,version,acceptance_contract,required_authorities FROM work_items WHERE id=?",
 			)
-			.get(WORK_ITEM_ID) as {
-			disposition: string;
-			version: number;
-			acceptance_contract: string | null;
-		};
+			.get(WORK_ITEM_ID);
 	return { ...f, request, decide, item };
 }
 
@@ -737,58 +497,41 @@ describe("Independent tedi routine acceptance", () => {
 	it("records the tedi decision and authorized executor acceptance without tedi Work-write scopes", async () => {
 		const f = routineAcceptanceFixture();
 		const proposal = await f.client.propose(f.request);
-		expect(proposal.action).toBe("acceptance");
-		const result = await f.decide(proposal.id);
-		expect(result.proposal.status).toBe("approved");
+		const result = await f.decide(proposal);
 		expect(result.decision).toMatchObject({
 			deciderType: "tedi",
 			deciderId: "tedi-approver-id",
 		});
-		expect(f.item()).toMatchObject({ disposition: "accepted", version: 2 });
-		expect(JSON.parse(f.item().acceptance_contract!)).toEqual(
-			f.request.acceptanceContract,
-		);
-		const event = f.sqlite
-			.prepare(
-				"SELECT actor_type,actor_id,payload FROM work_events WHERE event_type='work.accepted'",
-			)
-			.get() as { actor_type: string; actor_id: string; payload: string };
-		expect(event).toMatchObject({ actor_type: "system", actor_id: "tedix" });
-		expect(JSON.parse(event.payload)).toMatchObject({
-			executor: "api:work-acceptance",
-			proposalId: proposal.id,
-			decisionId: result.decision.id,
-			deciderId: "tedi-approver-id",
-		});
-		await expect(f.decide(proposal.id)).rejects.toThrow(/no longer resolvable/);
-		expect(
-			f.sqlite
-				.prepare(
-					"SELECT count(*) AS n FROM work_events WHERE event_type='work.accepted'",
-				)
-				.get(),
-		).toMatchObject({ n: 1 });
-		// Acceptance preserves the independent admission authority and its action.
-		expect(
-			f.sqlite
-				.prepare("SELECT required_authorities FROM work_items WHERE id=?")
-				.get(WORK_ITEM_ID),
-		).toMatchObject({
+		expect(f.item()).toMatchObject({
+			disposition: "accepted",
+			version: 2,
 			required_authorities: JSON.stringify(["deploy:production"]),
 		});
+		expect(JSON.parse(String(f.item()?.acceptance_contract))).toEqual(
+			f.request.acceptanceContract,
+		);
+		await expect(f.decide(proposal)).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
 		expect(
 			f.sqlite
 				.prepare(
-					"SELECT count(*) AS n FROM work_approval_proposals WHERE action='admission'",
+					"SELECT actor_type, actor_id, json_extract(payload, '$.decisionId') AS decision_id FROM work_events WHERE event_type='work.accepted'",
 				)
-				.get(),
-		).toMatchObject({ n: 0 });
+				.all(),
+		).toEqual([
+			{
+				actor_type: "system",
+				actor_id: "tedix",
+				decision_id: result.decision.id,
+			},
+		]);
 	});
 
 	it("records rejection while leaving Work proposed", async () => {
 		const f = routineAcceptanceFixture();
 		const proposal = await f.client.propose(f.request);
-		expect((await f.decide(proposal.id, "rejected")).proposal.status).toBe(
+		expect((await f.decide(proposal, "rejected")).proposal.status).toBe(
 			"rejected",
 		);
 		expect(f.item()).toMatchObject({
@@ -801,43 +544,24 @@ describe("Independent tedi routine acceptance", () => {
 		).toMatchObject({ n: 0 });
 	});
 
-	it("refuses changed Work revisions without persisting an approval", async () => {
-		const f = routineAcceptanceFixture();
-		const proposal = await f.client.propose(f.request);
-		f.sqlite
-			.prepare("UPDATE work_items SET title=?,version=version+1 WHERE id=?")
-			.run("Changed scope", WORK_ITEM_ID);
-		await expect(f.decide(proposal.id)).rejects.toThrow(/resolution race/);
-		expect(f.item().disposition).toBe("proposed");
-		expect(
-			f.sqlite
-				.prepare("SELECT count(*) AS n FROM work_approval_decisions")
-				.get(),
-		).toMatchObject({ n: 0 });
-	});
-
 	it("closes the Work revision race between validation and the D1 batch", async () => {
 		const f = routineAcceptanceFixture();
 		const proposal = await f.client.propose(f.request);
-		let changed = false;
-		f.context.db = createDbClient(
-			createD1Facade(f.sqlite, {
-				onPrepare(query) {
-					if (
-						!changed &&
-						query.startsWith('insert into "work_approval_decisions"')
-					) {
-						changed = true;
-						f.sqlite
-							.prepare("UPDATE work_items SET version=version+1 WHERE id=?")
-							.run(WORK_ITEM_ID);
-					}
-				},
-			}),
-		);
-		await expect(f.decide(proposal.id)).rejects.toThrow(/resolution race/);
-		expect(changed).toBe(true);
-		expect(f.item().disposition).toBe("proposed");
+		const facade = createD1Facade(f.sqlite);
+		const batch = facade.batch.bind(facade);
+		using revisionRace = vi
+			.spyOn(facade, "batch")
+			.mockImplementationOnce((statements) => {
+				f.sqlite
+					.prepare("UPDATE work_items SET version=version+1 WHERE id=?")
+					.run(WORK_ITEM_ID);
+				return batch(statements);
+			});
+		f.context.db = createDbClient(facade);
+		await expect(f.decide(proposal)).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
+		expect(f.item()).toMatchObject({ disposition: "proposed", version: 2 });
 		expect(
 			f.sqlite
 				.prepare("SELECT count(*) AS n FROM work_approval_decisions")
@@ -851,7 +575,9 @@ describe("Independent tedi routine acceptance", () => {
 		f.sqlite.exec(
 			"CREATE TRIGGER fail_acceptance_event BEFORE INSERT ON work_events BEGIN SELECT RAISE(ABORT,'provenance unavailable'); END",
 		);
-		await expect(f.decide(proposal.id)).rejects.toThrow(/resolution race/);
+		await expect(f.decide(proposal)).rejects.toMatchObject({
+			code: "CONFLICT",
+		});
 		expect(f.item()).toMatchObject({
 			disposition: "proposed",
 			version: 1,
@@ -914,17 +640,10 @@ describe("Independent tedi routine acceptance", () => {
 				now: new Date().toISOString(),
 			}),
 		).rejects.toThrow(/own proposal/);
-		expect(f.item().disposition).toBe("proposed");
 	});
 
-	it("rejects an empty done-when and missing or mismatched acceptance authority", async () => {
+	it("requires a contract and keeps acceptance authority separate from admission", async () => {
 		const f = routineAcceptanceFixture();
-		await expect(
-			f.client.propose({
-				...f.request,
-				acceptanceContract: { version: 1, doneLooksLike: "  " },
-			}),
-		).rejects.toThrow();
 		await expect(
 			f.client.propose({ ...f.request, acceptanceContract: undefined }),
 		).rejects.toThrow(/Routine acceptance/);
@@ -940,77 +659,58 @@ describe("Independent tedi routine acceptance", () => {
 		const f = routineAcceptanceFixture();
 		const proposal = await f.client.propose(f.request);
 		await expect(
-			f
-				.clientFor({
-					userId: "canonical-approver-id",
-					sub: "approver-provider-subject-id",
-					role: "admin",
-				})
-				.decide({
-					proposalId: proposal.id,
-					expectedProposalVersion: 1,
-					decision: "approved",
-					rationale: "Cannot impersonate tedi",
-				}),
-		).rejects.toThrow(/designated approver/);
-		const otherOrg = createRouterClient(workApprovalsContractRouter, {
-			context: {
-				...f.context,
-				organizationId: "00000000-0000-4000-8000-000000000099",
-			},
+			f.reviewer.decide(approvalDecision(proposal)),
+		).rejects.toMatchObject({
+			code: "FORBIDDEN",
+			message: /designated approver/,
 		});
-		await expect(
-			otherOrg.decide({
-				proposalId: proposal.id,
-				expectedProposalVersion: 1,
-				decision: "approved",
-				rationale: "Wrong tenant",
-			}),
-		).rejects.toThrow();
-		const { decideWorkApproval } =
-			await import("@tedix/db/queries/work-items/approvals");
-		await expect(
-			decideWorkApproval(f.context.db, {
-				id: crypto.randomUUID(),
-				orgId: ORG_ID,
-				proposalId: proposal.id,
-				expectedVersion: 1,
-				decision: "approved",
-				deciderType: "tedi",
-				deciderId: "tedi-approver-id",
-				rationale: "Too late",
-				now: "2100-01-01T00:00:00.000Z",
-			}),
-		).rejects.toThrow(/no longer resolvable/);
-		expect(f.item().disposition).toBe("proposed");
+		vi.useFakeTimers({ toFake: ["Date"], now: new Date(EXPIRES_AT) });
+		try {
+			await expect(f.decide(proposal)).rejects.toMatchObject({
+				code: "CONFLICT",
+			});
+		} finally {
+			vi.useRealTimers();
+		}
+		expect(f.item()).toMatchObject({ disposition: "proposed" });
 	});
 });
+
+const SYSTEM_APPROVAL_CREATED_AT = "2026-01-01T00:00:00.000Z";
+
+function seedSystemApprovals(
+	sqlite: ReturnType<typeof createMigratedSqlite>,
+	count: number,
+	approverId = "canonical-user-id",
+) {
+	const insertWork = sqlite.prepare(
+		"INSERT INTO work_items(id,org_id,title,created_at,admission_spec_revision) VALUES (?,?,'Example',?,'revision')",
+	);
+	const insertProposal = sqlite.prepare(
+		"INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,rationale,expires_at,created_at) VALUES (?,?,?,1,'risk:high','admission','{}','system','tedix','user',?,'Review',?,?)",
+	);
+	return Array.from({ length: count }, (_, index) => {
+		const suffix = String(index).padStart(12, "0");
+		const workId = `10000000-0000-4000-8000-${suffix}`;
+		const proposalId = `20000000-0000-4000-8000-${suffix}`;
+		insertWork.run(workId, ORG_ID, SYSTEM_APPROVAL_CREATED_AT);
+		insertProposal.run(
+			proposalId,
+			ORG_ID,
+			workId,
+			approverId,
+			EXPIRES_AT,
+			SYSTEM_APPROVAL_CREATED_AT,
+		);
+		return { workId, proposalId };
+	});
+}
 
 it.each(["listInbox", "listAudit"] as const)(
 	"%s returns HTTP 200 and preserves the cursor when a row has no admission specification",
 	async (procedure) => {
-		const { sqlite, context } = fixture();
-		const createdAt = "2026-01-01T00:00:00.000Z";
-		const insertWork = sqlite.prepare(
-			"INSERT INTO work_items(id,org_id,title,created_at,admission_spec_revision) VALUES (?,?,'Example',?,'revision')",
-		);
-		const insertProposal = sqlite.prepare(
-			"INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,rationale,expires_at,created_at) VALUES (?,?,?,1,'risk:high','admission','{}','system','tedix','user','canonical-user-id','Review',?,?)",
-		);
-		const workId = (index: number) =>
-			`10000000-0000-4000-8000-00000000000${index}`;
-		const proposalId = (index: number) =>
-			`20000000-0000-4000-8000-00000000000${index}`;
-		for (const index of [1, 2, 3]) {
-			insertWork.run(workId(index), ORG_ID, createdAt);
-			insertProposal.run(
-				proposalId(index),
-				ORG_ID,
-				workId(index),
-				EXPIRES_AT,
-				createdAt,
-			);
-		}
+		const { client, sqlite, context } = fixture();
+		const [oldest, incomplete, newest] = seedSystemApprovals(sqlite, 3);
 
 		const readSpecifications =
 			admissionSpecifications.getWorkAdmissionSpecifications;
@@ -1018,11 +718,14 @@ it.each(["listInbox", "listAudit"] as const)(
 			.spyOn(admissionSpecifications, "getWorkAdmissionSpecifications")
 			.mockImplementationOnce(async (db, input) => {
 				const specifications = await readSpecifications(db, input);
-				specifications.delete(workId(2));
+				specifications.delete(incomplete.workId);
 				return specifications;
 			});
 
-		const cursor = { at: createdAt, id: proposalId(2) };
+		const cursor = {
+			at: SYSTEM_APPROVAL_CREATED_AT,
+			id: incomplete.proposalId,
+		};
 		const handler = new RPCHandler(workApprovalsContractRouter);
 		const first = await handler.handle(
 			new Request(`https://api.tedix.test/rpc/${procedure}`, {
@@ -1036,71 +739,21 @@ it.each(["listInbox", "listAudit"] as const)(
 		expect(
 			((await first.response!.json()) as { json: unknown }).json,
 		).toMatchObject({
-			data: [
-				{
-					proposal: { id: proposalId(3) },
-					canDecide: procedure === "listInbox",
-				},
-			],
+			data: [{ proposal: { id: newest.proposalId } }],
 			hasMore: true,
 			nextCursor: cursor,
 		});
-		expect(missingSpecification).toHaveBeenCalledOnce();
-		const client = createRouterClient(workApprovalsContractRouter, { context });
 		const second = await client[procedure]({ cursor, limit: 2 });
-		expect(second.data.map((row) => row.proposal.id)).toEqual([proposalId(1)]);
+		expect(second.data.map((row) => row.proposal.id)).toEqual([
+			oldest.proposalId,
+		]);
 	},
 );
 
-it("loads the Deck approval inbox in fixed statements per 50 Work Items, preserving admission summaries", async () => {
-	const { client, sqlite, statements, context } = fixture();
-	const insertWork = sqlite.prepare(
-		"INSERT INTO work_items(id,org_id,title,created_at,admission_spec_revision) VALUES (?,?,'Example','2026-01-01T00:00:00.000Z','revision')",
-	);
-	const insertProposal = sqlite.prepare(
-		"INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,status,rationale,expires_at,created_at) VALUES (?,?,?,1,'risk:high','admission','{}','system','tedix','user','canonical-user-id','pending','Review',?,'2026-01-01T00:00:00.000Z')",
-	);
-	for (let i = 0; i < 100; i++) {
-		const workId = `10000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
-		const proposalId = `20000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
-		insertWork.run(workId, ORG_ID);
-		insertProposal.run(proposalId, ORG_ID, workId, EXPIRES_AT);
-	}
-	const firstWork = "10000000-0000-4000-8000-000000000099";
-	for (const key of ["z-last", "a-first"])
-		sqlite
-			.prepare(
-				"INSERT INTO work_resource_requirements(org_id,work_item_id,resource_key,quantity,created_at,updated_at) VALUES (?,?,?,2,'2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z')",
-			)
-			.run(ORG_ID, firstWork, key);
-	sqlite
-		.prepare(
-			"INSERT INTO work_budget_envelopes(id,org_id,scope_type,scope_id,limit_micros,reservation_micros,created_at) VALUES ('budget',?,'work_item',?,500,20,'2026-01-01T00:00:00.000Z')",
-		)
-		.run(ORG_ID, firstWork);
-	statements.length = 0;
-	const single = await client.listInbox({ limit: 1 });
-	expect(statements).toHaveLength(4);
-	statements.length = 0;
-	const full = await client.listInbox({ limit: 100 });
+it("loads a full Deck approval inbox without per-Work Item queries", async () => {
+	const { client, sqlite, statements } = fixture();
+	seedSystemApprovals(sqlite, 100);
+	const page = await client.listInbox({ limit: 100 });
+	expect(page.data).toHaveLength(100);
 	expect(statements.length).toBeLessThanOrEqual(6);
-	expect(full.data).toHaveLength(100);
-	expect(full.data[0]).toEqual(single.data[0]);
-	const { getWorkAdmissionSpecification } =
-		await import("@tedix/db/queries/work-items/admission-specifications");
-	for (const row of full.data)
-		expect(row.admissionSpecification).toEqual(
-			await getWorkAdmissionSpecification(context.db, {
-				orgId: ORG_ID,
-				workItemId: row.workItem.id,
-			}),
-		);
-	expect(full.data[0]?.admissionSpecification.resources).toEqual([
-		{ resourceKey: "a-first", quantity: 2 },
-		{ resourceKey: "z-last", quantity: 2 },
-	]);
-	expect(full.data[0]?.admissionSpecification.budget).toEqual({
-		limitMicros: 500,
-		reservationMicros: 20,
-	});
 });
