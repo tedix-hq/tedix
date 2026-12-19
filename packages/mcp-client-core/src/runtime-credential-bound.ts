@@ -117,9 +117,7 @@ export async function discoverCredentialBoundReviewCallables(
 			}
 		} catch (error) {
 			lastError = error;
-			host.sync.logger.warn(
-				`[mcp-client-core] review gateway ${server.serverId} unavailable; trying fallback`,
-			);
+			logReviewConnectFailed(host, "discover", server.serverId, error);
 		}
 	}
 	if (bestCallables.length === 0) {
@@ -159,8 +157,23 @@ export async function ensureCredentialBoundReviewServer(
 				return server.serverId;
 		} catch (error) {
 			lastError = error;
+			logReviewConnectFailed(host, "ensure", server.serverId, error);
 		}
 	}
 	if (lastError) throw lastError;
 	throw new Error("No assigned credential-bound Work review gateway");
+}
+
+function logReviewConnectFailed(
+	host: RuntimeCredentialBoundHost,
+	phase: "discover" | "ensure",
+	serverId: string,
+	error: unknown,
+): void {
+	host.sync.logger.warn({
+		event: "mcp_client.review_connect_failed",
+		phase,
+		serverId,
+		errorName: error instanceof Error ? error.name : "UnknownError",
+	});
 }
