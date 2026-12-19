@@ -1,3 +1,4 @@
+import { auditActor, emitAuditEvent } from "../../audit-helpers";
 import { AUTHZ } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
 import { getGraphClient } from "../../../integrations/graph-db/client";
@@ -70,6 +71,17 @@ export const graphMaintenance = authed.graph.maintenance
 						},
 					);
 					orphansRemoved = toNumber(result[0]?.removed);
+					if (orphansRemoved > 0) {
+						const { actorId, actorType } = auditActor(context);
+						await emitAuditEvent(context.db, {
+							organizationId: orgId,
+							actorId,
+							actorType,
+							action: "graph.orphan_cleanup",
+							resourceType: "memory_graph",
+							metadata: { orphansRemoved },
+						});
+					}
 					break;
 				}
 				case "dedup_detection": {

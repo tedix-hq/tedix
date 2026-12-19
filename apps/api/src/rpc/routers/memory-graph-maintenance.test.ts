@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
+import { auditEvents } from "@tedix/db/schema/audit-events";
 import {
 	graphProjectionConsumers,
 	type GraphProjectionMaintenanceRun,
@@ -10,6 +11,7 @@ import {
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { runCypherWithParams } from "../../integrations/graph-db/client";
 import { repairGraphProjectionCore } from "../../services/graph-projection-repair";
 import type { BaseContext } from "../orpc";
 import {
@@ -17,12 +19,14 @@ import {
 	graphGdsTaskId,
 	validateGraphGdsMaintenanceRequest,
 } from "./memory-graph/graph-gds-tasks";
+import { graphMaintenance } from "./memory-graph/graph-maintenance";
 import { graphSync } from "./memory-graph/graph-sync";
 import { requireGraphMaintenanceAuthority } from "./memory-graph/policy-operations";
 
 vi.mock("../../integrations/graph-db/client", () => ({
 	createGraphWriter: () => ({}),
 	getGraphClient: () => ({ isHealthy: async () => true }),
+	runCypherWithParams: vi.fn(),
 }));
 
 vi.mock(
@@ -40,6 +44,52 @@ vi.mock(
 		repairGraphProjectionCore: vi.fn(),
 	}),
 );
+
+it("persists the actor, organization and removal count only when orphan cleanup deletes facts", async () => {
+	const sqlite = new DatabaseSync(":memory:");
+	onTestFinished(() => sqlite.close());
+	sqlite.exec(schemaDdl(auditEvents));
+	const db = createDbClient(createD1Facade(sqlite));
+	const organizationId = "00000000-0000-4000-8000-000000000501";
+	const client = createRouterClient(
+		{ graph: { maintenance: graphMaintenance } },
+		{
+			context: {
+				db,
+				organizationId,
+				authType: "user",
+				userRole: "owner",
+				userId: "owner",
+				user: { sub: "owner", permissions: ["tedis:update"] },
+				headers: new Headers(),
+				env: { ENVIRONMENT: "test" } as CloudflareEnv,
+				url: new URL(
+					"https://api.tedix.test/rpc/memoryGraph/graph/maintenance",
+				),
+			} as BaseContext,
+		},
+	);
+	vi.mocked(runCypherWithParams)
+		.mockResolvedValueOnce([{ removed: 3 }])
+		.mockResolvedValueOnce([{ removed: 0 }]);
+
+	await expect(
+		client.graph.maintenance({ operations: ["orphan_cleanup"] }),
+	).resolves.toMatchObject({ orphansRemoved: 3 });
+	await expect(
+		client.graph.maintenance({ operations: ["orphan_cleanup"] }),
+	).resolves.toMatchObject({ orphansRemoved: 0 });
+	expect(await db.select().from(auditEvents)).toEqual([
+		expect.objectContaining({
+			organizationId,
+			actorId: "owner",
+			actorType: "user",
+			action: "graph.orphan_cleanup",
+			resourceType: "memory_graph",
+			metadata: { orphansRemoved: 3 },
+		}),
+	]);
+});
 
 it("returns CONFLICT when a second repair runs for the same organization", async () => {
 	const sqlite = new DatabaseSync(":memory:");
