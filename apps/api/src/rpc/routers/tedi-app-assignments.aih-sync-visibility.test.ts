@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
 	validateTediAihClientForApp: vi.fn(),
 	getManagementClient: vi.fn(() => ({}) as never),
 	getAssignedAppRoles: vi.fn(),
+	getAssignedAppRolesOrThrow: vi.fn(),
 	getAppRoleStateForMutation: vi.fn(),
 	grantAppOperator: vi.fn(async () => undefined),
 	grantAppObserver: vi.fn(async () => undefined),
@@ -63,6 +64,7 @@ vi.mock("@tedix/auth/fga", async (importOriginal) => {
 	return {
 		...actual,
 		getAssignedAppRoles: mocks.getAssignedAppRoles,
+		getAssignedAppRolesOrThrow: mocks.getAssignedAppRolesOrThrow,
 		getAppRoleStateForMutation: mocks.getAppRoleStateForMutation,
 		grantAppOperator: mocks.grantAppOperator,
 		grantAppObserver: mocks.grantAppObserver,
@@ -179,7 +181,9 @@ it("returns a fixed batch repair error and logs only safe exception metadata", a
 		checkedAt: "2026-01-01T00:00:00Z",
 	};
 	mocks.attestTediDescopeSubject.mockResolvedValueOnce(identity);
-	mocks.getAssignedAppRoles.mockResolvedValueOnce({ [APP_ID]: "observer" });
+	mocks.getAssignedAppRolesOrThrow.mockResolvedValueOnce({
+		[APP_ID]: "observer",
+	});
 	mocks.validateTediAihClientForApp.mockResolvedValueOnce({
 		status: "invalid",
 		ok: false,
