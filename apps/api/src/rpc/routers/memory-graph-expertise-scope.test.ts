@@ -3,6 +3,7 @@
  *
  * The router resolves an explicit tedi inside the caller's organization, so a
  * tedi from another organization gets the same NOT_FOUND as a missing id.
+ * The read never creates a domain for an unknown domain name.
  */
 
 import { createRouterClient } from "@orpc/server";
@@ -25,6 +26,8 @@ const mocks = vi.hoisted(() => ({
 			TEDIS.find((t) => t.id === id && t.organizationId === organizationId),
 	),
 	getExpertise: vi.fn(),
+	getDomainByName: vi.fn(async () => undefined),
+	getOrCreateDomain: vi.fn(),
 }));
 
 vi.mock("@tedix/db/queries/tedi-reads", async (importOriginal) => ({
@@ -38,18 +41,26 @@ vi.mock("@tedix/db/queries/memory-graph/expertise", async (importOriginal) => ({
 	getExpertise: mocks.getExpertise,
 }));
 
+vi.mock("@tedix/db/queries/memory-graph/domains", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/memory-graph/domains")
+	>()),
+	getDomainByName: mocks.getDomainByName,
+	getOrCreateDomain: mocks.getOrCreateDomain,
+}));
+
 const { userContext } = bindTestContexts({
 	organizationId: CALLER_ORG,
 	url: "https://api.tedix.test/rpc/memory-graph",
 	user: { permissions: ["tedis:read"] },
 });
 
-async function callExpertise(tediId: string) {
+async function callExpertise(tediId: string, domain?: string) {
 	const { memoryGraphContractRouter } = await import("./memory-graph");
 	const client = createRouterClient(memoryGraphContractRouter, {
 		context: userContext(),
 	});
-	return client.expertise({ tediId });
+	return client.expertise({ tediId, domain });
 }
 
 describe("memoryGraph.expertise tenant scope", () => {
@@ -78,5 +89,15 @@ describe("memoryGraph.expertise tenant scope", () => {
 
 		await expect(callExpertise(OWN_TEDI)).resolves.toEqual({ expertise: [] });
 		expect(mocks.getExpertise).toHaveBeenCalled();
+	});
+
+	it("answers an unknown domain with no expertise and creates no domain", async () => {
+		mocks.getExpertise.mockClear();
+
+		await expect(callExpertise(OWN_TEDI, "unknown-domain")).resolves.toEqual({
+			expertise: [],
+		});
+		expect(mocks.getOrCreateDomain).not.toHaveBeenCalled();
+		expect(mocks.getExpertise).not.toHaveBeenCalled();
 	});
 });

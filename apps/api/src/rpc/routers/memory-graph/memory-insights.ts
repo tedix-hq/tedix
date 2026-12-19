@@ -4,7 +4,7 @@ import { assembleContext } from "../../../services/memory-graph-context-assembly
 import { getExpertise } from "@tedix/db/queries/memory-graph/expertise";
 import { getMemoryGraphStats } from "@tedix/db/queries/memory-graph/stats";
 import {
-	getOrCreateDomain,
+	getDomainByName,
 	listDomains,
 } from "@tedix/db/queries/memory-graph/domains";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
@@ -90,13 +90,15 @@ const expertiseProcedure = authed.expertise
 			);
 			if (!tedi) throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
 		}
+		// A read must not create domains: an unknown domain has no expertise.
 		let domainId: string | undefined;
 		if (input.domain) {
-			const d = await getOrCreateDomain(
+			const d = await getDomainByName(
 				context.db,
 				{ organizationId: orgId },
 				input.domain,
 			);
+			if (!d) return { expertise: [] };
 			domainId = d.id;
 		}
 		const results = await getExpertise(
