@@ -208,7 +208,17 @@ export function ProjectFactoryHealth({ projectId }: { projectId: string }) {
 	const factories = (health.data?.data ?? []).filter(
 		(factory) => factory.projectId === projectId,
 	);
-	if (health.isError || !factories.length) return null;
+	if (health.isError)
+		return (
+			<WorkReadFailure
+				title="Factory health unavailable"
+				fallback="This project's factory health could not be loaded. Try again."
+				error={health.error}
+				onRetry={() => health.refetch({ cancelRefetch: false })}
+				retrying={health.isFetching}
+			/>
+		);
+	if (!factories.length) return null;
 	return (
 		<SectionCollection
 			title="Factories"

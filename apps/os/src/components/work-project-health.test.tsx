@@ -3,13 +3,14 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { osApi } from "@/lib/api";
-import { ProjectHealth } from "./work-project-health";
+import { ProjectFactoryHealth, ProjectHealth } from "./work-project-health";
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		projects: {
 			listHealthJudgments: vi.fn(),
 			recordHealthJudgment: vi.fn(),
+			inspectFactoryHealth: vi.fn(),
 		},
 	},
 }));
@@ -119,4 +120,38 @@ it("records a judgment and shows it in the list", async () => {
 		"on_track",
 	]);
 	expect(rows[0]!.textContent).toContain("Review is the bottleneck.");
+});
+
+it("shows a failed factory-health read with Retry instead of hiding it", async () => {
+	api.inspectFactoryHealth
+		.mockRejectedValueOnce(new Error("network down"))
+		.mockResolvedValue({
+			data: [
+				{
+					skillId: "skill-1",
+					projectId: PROJECT_ID,
+					name: "Weekly report",
+					verdict: "healthy",
+					reason: "Delivered on schedule.",
+				},
+			],
+		} as never);
+
+	await act(async () =>
+		root.render(
+			<QueryClientProvider client={client}>
+				<ProjectFactoryHealth projectId={PROJECT_ID} />
+			</QueryClientProvider>,
+		),
+	);
+	await flush();
+	expect(host.textContent).toContain("Factory health unavailable");
+
+	const retry = [...host.querySelectorAll("button")].find(
+		(button) => button.textContent === "Retry",
+	)!;
+	await act(async () => retry.click());
+	await flush();
+	expect(host.textContent).toContain("Weekly report");
+	expect(host.textContent).not.toContain("Factory health unavailable");
 });
