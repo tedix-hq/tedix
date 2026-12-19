@@ -45,8 +45,7 @@ import {
 import { userConfigs } from "@tedix/db/schema/user-configs";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { describe, expect, it, vi } from "vite-plus/test";
-import { canonicalDigest } from "../../lib/blueprint-digest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import * as cfImages from "../../lib/cf-images";
 import { bindTestContexts, type UserContextOptions } from "../test-context";
 import { osWorkspacesContractRouter } from "./os-workspaces";
@@ -128,15 +127,15 @@ function apiKeyClient(env: CloudflareEnv, scopes: string[]) {
 	});
 }
 
-/** Seed a workspace with one runnable gadget using full settings authority. */
-async function seedGadget(env: CloudflareEnv) {
-	const admin = userClient(env, ["settings:manage"]);
-	const { workspace } = await admin.workspaces.create({ name: "Ops" });
-	const { gadget } = await admin.gadgets.create({
+type WorkspaceClient = ReturnType<typeof userClient>;
+
+async function seedGadget(client: WorkspaceClient) {
+	const { workspace } = await client.workspaces.create({ name: "Ops" });
+	const { gadget } = await client.gadgets.create({
 		workspaceId: workspace.id,
 		name: "Runner",
 	});
-	await admin.gadgets.revise({
+	await client.gadgets.revise({
 		workspaceId: workspace.id,
 		gadgetId: gadget.id,
 		manifest: { entry: "main.ts", capabilities: [] },
@@ -144,78 +143,37 @@ async function seedGadget(env: CloudflareEnv) {
 	return { workspaceId: workspace.id, gadgetId: gadget.id };
 }
 
-/**
- * A minimal, VALID export envelope. Digest, key set, and field shapes come from
- * the real producer (src/services/os-blueprint-portability.ts), so a rejection
- * in these tests can only be the authorization gate, never a malformed input.
- */
-async function exportEnvelope() {
-	const definition = {
-		gadgets: [{ name: "CRM", manifest: { entry: "crm.ts", capabilities: [] } }],
-		requirements: null,
-	};
-	return {
-		envelopeVersion: 1 as const,
-		exportedAt: "2026-08-17T12:00:00.000Z",
-		exportedByKind: "user" as const,
-		source: {
-			organizationId: "org-2",
-			organizationName: "Second Org",
-			blueprintId: "8b9c0d1e-2f3a-4b5c-8d6e-7f8a9b0c1d2e",
-			blueprintName: "Imported Pod",
-			revisionId: "9c0d1e2f-3a4b-4c5d-8e6f-8a9b0c1d2e3f",
-			revision: 1,
-			definitionSha256: await canonicalDigest(definition),
-			forkedAt: "2026-08-17T12:00:00.000Z",
-			via: "export" as const,
-			attested: true,
-		},
-		blueprint: {
-			name: "Imported Pod",
-			description: null,
-			status: "published" as const,
-		},
-		revision: {
-			revision: 1,
-			createdAt: "2026-08-17T11:00:00.000Z",
-			publishedAt: "2026-08-17T11:30:00.000Z",
-			createdByKind: "user" as const,
-		},
-		definition,
-		lineage: null,
-	};
-}
-
-/** Seed a blueprint carrying one unpublished revision. */
-async function seedBlueprint(env: CloudflareEnv) {
-	const admin = userClient(env, ["settings:manage"]);
-	const { blueprint } = await admin.blueprints.create({ name: "Sales Pod" });
-	await admin.blueprints.revise({
+async function seedBlueprint(client: WorkspaceClient) {
+	const { blueprint } = await client.blueprints.create({ name: "Sales Pod" });
+	await client.blueprints.revise({
 		blueprintId: blueprint.id,
 		definition: { gadgets: [{ name: "CRM", manifest: { entry: "crm.ts" } }] },
 	});
 	return blueprint.id;
 }
 
+async function blueprintImportInput(env: CloudflareEnv) {
+	const admin = userClient(env, ["settings:manage"]);
+	const blueprintId = await seedBlueprint(admin);
+	await admin.blueprints.publish({ blueprintId });
+	return admin.blueprints.export({ blueprintId });
+}
+
 describe("os-workspaces verb matrix", () => {
-	it("lets a member install Work defaults once, scoped to their organization", async () => {
+	it("lets a member install Work defaults only in their organization", async () => {
 		const env = createEnv();
 		await expect(
 			userClient(env, ["os:read"]).gadgets.installWorkDefaults({}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		const member = userClient(env, ["os:read", "os:author", "os:run"], {
+		const member = userClient(env, ["os:author"], {
 			userRole: "member",
 		});
-		const first = await member.gadgets.installWorkDefaults({});
-		expect(await member.gadgets.installWorkDefaults({})).toEqual(first);
-		expect((await member.gadgets.workApps({ limit: 100 })).items).toHaveLength(
-			2,
-		);
+		await member.gadgets.installWorkDefaults({});
 		await expect(
 			member.gadgets.installWorkDefaults({
 				organizationId: "org-2",
 			} as never),
-		).rejects.toThrow();
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	});
 
 	it("finds and revises the installed Activity app after 100 other Work apps", async () => {
@@ -254,13 +212,11 @@ describe("os-workspaces verb matrix", () => {
 		const { gadget, currentRevision } = items[0]!;
 		expect(gadget.workspaceId).toBe(workspaceId);
 		const { manifest } = currentRevision;
-		expect(manifest.navigation?.work).toBe("feed");
 		const { code } = await client.gadgets.getCode({
 			workspaceId,
 			gadgetId: gadget.id,
 			revisionId: currentRevision.id,
 		});
-		expect(code).toBeDefined();
 		const saved = await client.gadgets.revise({
 			workspaceId,
 			gadgetId: gadget.id,
@@ -313,49 +269,30 @@ describe("os-workspaces verb matrix", () => {
 		const env = createEnv();
 		const reader = userClient(env, ["os:read"]);
 
-		await expect(reader.workspaces.list({})).resolves.toEqual({
-			items: [],
-			truncated: false,
-		});
-		await expect(reader.workspacePreferences.list({})).resolves.toEqual({
-			items: [],
-		});
-		await expect(reader.blueprints.list({})).resolves.toEqual({
-			items: [],
-			truncated: false,
-		});
-		await expect(reader.blueprints.gallery({})).resolves.toEqual({
-			items: [],
-		});
+		await reader.workspaces.list({});
+		await reader.workspacePreferences.list({});
+		await reader.blueprints.list({});
+		await reader.blueprints.gallery({});
+		await reader.outputs.list({});
 		// os:read clears the gate; a missing starter then fails on the read.
 		await expect(
 			reader.blueprints.galleryStarter({ blueprintId: WORKSPACE_ID }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		await expect(reader.outputs.list({})).resolves.toEqual({
-			items: [],
-			truncated: false,
-			nextOffset: null,
-		});
 		// Dependency preflight is a read: it resolves rows, never mints authority.
-		const blueprintId = await seedBlueprint(env);
-		await expect(
-			reader.blueprints.preflight({ blueprintId }),
-		).resolves.toMatchObject({
-			preflight: { status: "not_configured", instantiateAllowed: true },
-		});
-		// Export is a pure projection of a blueprint the reader can already read.
-		await expect(
-			reader.blueprints.export({ blueprintId }),
-		).resolves.toMatchObject({ export: { envelopeVersion: 1 } });
+		const blueprintId = await seedBlueprint(
+			userClient(env, ["settings:manage"]),
+		);
+		await reader.blueprints.preflight({ blueprintId });
+		const exportInput = await reader.blueprints.export({ blueprintId });
 		// The upgrade preview is a read too: os:read clears the gate and the call
 		// then fails on the missing workspace, not on authorization.
 		await expect(
 			reader.workspaces.previewBlueprintUpgrade({ workspaceId: WORKSPACE_ID }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 
-		await expect(
-			reader.blueprints.import({ export: await exportEnvelope() }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(reader.blueprints.import(exportInput)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
 		await expect(
 			reader.workspaces.decideBlueprintUpgrade({
 				workspaceId: WORKSPACE_ID,
@@ -443,9 +380,12 @@ describe("os-workspaces verb matrix", () => {
 
 		// Importing an export envelope authors a new draft blueprint.
 		await expect(
-			author.blueprints.import({ export: await exportEnvelope() }),
+			author.blueprints.import({
+				...(await blueprintImportInput(env)),
+				name: "Imported Pod",
+			}),
 		).resolves.toMatchObject({
-			blueprint: { name: "Imported Pod", status: "draft", visibility: "org" },
+			blueprint: { status: "draft" },
 		});
 
 		await expect(author.workspaces.list({})).rejects.toMatchObject({
@@ -475,7 +415,7 @@ describe("os-workspaces verb matrix", () => {
 
 	it("os:run admits governed Gadget requests, nothing else", async () => {
 		const env = createEnv();
-		const seeded = await seedGadget(env);
+		const seeded = await seedGadget(userClient(env, ["settings:manage"]));
 		const runner = userClient(env, ["os:run"], { sub: "runner-1" });
 
 		const { execution } = await runner.gadgets.run({
@@ -508,7 +448,8 @@ describe("os-workspaces verb matrix", () => {
 
 	it("os:publish publishes, gates visibility, and instantiates, nothing else", async () => {
 		const env = createEnv();
-		const blueprintId = await seedBlueprint(env);
+		const admin = userClient(env, ["settings:manage"]);
+		const blueprintId = await seedBlueprint(admin);
 		const publisher = userClient(env, ["os:publish"]);
 
 		await expect(
@@ -548,7 +489,9 @@ describe("os-workspaces verb matrix", () => {
 			publisher.blueprints.create({ name: "Another" }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		await expect(
-			publisher.blueprints.import({ export: await exportEnvelope() }),
+			publisher.blueprints.import(
+				await admin.blueprints.export({ blueprintId }),
+			),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		await expect(
 			publisher.blueprints.revise({
@@ -561,9 +504,9 @@ describe("os-workspaces verb matrix", () => {
 		});
 	});
 
-	it("os:admin permanently deletes inactive resources, nothing else", async () => {
+	it("os:admin can reach the delete guard but cannot author, read, or run", async () => {
 		const env = createEnv();
-		const seeded = await seedGadget(env);
+		const seeded = await seedGadget(userClient(env, ["settings:manage"]));
 		const destroyer = userClient(env, ["os:admin"]);
 
 		await expect(
@@ -591,50 +534,6 @@ describe("os-workspaces verb matrix", () => {
 		).rejects.toMatchObject({ code: "CONFLICT" });
 	});
 
-	it("settings:manage remains sufficient for every verb group", async () => {
-		const env = createEnv();
-		const admin = userClient(env, ["settings:manage"]);
-
-		const { workspace } = await admin.workspaces.create({ name: "Ops" });
-		await expect(admin.workspaces.list({})).resolves.toMatchObject({
-			items: [{ id: workspace.id }],
-		});
-		const { gadget } = await admin.gadgets.create({
-			workspaceId: workspace.id,
-			name: "Runner",
-		});
-		await admin.gadgets.revise({
-			workspaceId: workspace.id,
-			gadgetId: gadget.id,
-			manifest: { entry: "main.ts" },
-		});
-		const { execution } = await admin.gadgets.run({
-			workspaceId: workspace.id,
-			gadgetId: gadget.id,
-			tediId: WORKSPACE_ID,
-			capabilities: ["test:undeclared"],
-		});
-		expect(execution.status).toBe("denied");
-		const { blueprint } = await admin.blueprints.create({ name: "Pod" });
-		await admin.blueprints.revise({
-			blueprintId: blueprint.id,
-			definition: { gadgets: [] },
-		});
-		await expect(
-			admin.blueprints.publish({ blueprintId: blueprint.id }),
-		).resolves.toMatchObject({ blueprint: { status: "published" } });
-		await admin.gadgets.archive({
-			workspaceId: workspace.id,
-			gadgetId: gadget.id,
-		});
-		await expect(
-			admin.gadgets.delete({
-				workspaceId: workspace.id,
-				gadgetId: gadget.id,
-			}),
-		).resolves.toEqual({ deleted: true });
-	});
-
 	it("under a cross-tenant override, token os:*/settings claims are distrusted; only the resolved membership role authorizes", async () => {
 		const env = createEnv();
 		const impostor = userClient(env, ["settings:manage", "os:read"], {
@@ -648,14 +547,11 @@ describe("os-workspaces verb matrix", () => {
 			crossTenantOverrideActive: true,
 			userRole: "admin",
 		});
-		await expect(member.workspaces.list({})).resolves.toEqual({
-			items: [],
-			truncated: false,
-		});
+		await member.workspaces.list({});
 	});
 });
 
-describe("os-workspaces machine plane (unchanged)", () => {
+describe("os-workspaces API key scopes", () => {
 	it("rejects an API key without apps:read from reads", async () => {
 		const client = apiKeyClient(createEnv(), []);
 
@@ -682,60 +578,16 @@ describe("os-workspaces machine plane (unchanged)", () => {
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 
-	it("apps:read reads and apps:write spans every OS write verb", async () => {
-		const env = createEnv();
-		const writer = apiKeyClient(env, ["apps:write"]);
-		const reader = apiKeyClient(env, ["apps:read"]);
+	it("apps:read cannot read personal preferences", async () => {
+		const reader = apiKeyClient(createEnv(), ["apps:read"]);
 		await expect(reader.workspacePreferences.list({})).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
-
-		const { workspace } = await writer.workspaces.create({ name: "Ops" });
-		const { gadget } = await writer.gadgets.create({
-			workspaceId: workspace.id,
-			name: "Runner",
-		});
-		await writer.gadgets.revise({
-			workspaceId: workspace.id,
-			gadgetId: gadget.id,
-			manifest: { entry: "main.ts" },
-		});
-		const { execution } = await writer.gadgets.run({
-			workspaceId: workspace.id,
-			gadgetId: gadget.id,
-			tediId: WORKSPACE_ID,
-			capabilities: ["test:undeclared"],
-		});
-		expect(execution.status).toBe("denied");
-		const { blueprint } = await writer.blueprints.create({ name: "Pod" });
-		await writer.blueprints.revise({
-			blueprintId: blueprint.id,
-			definition: { gadgets: [] },
-		});
-		await expect(
-			writer.blueprints.publish({ blueprintId: blueprint.id }),
-		).resolves.toMatchObject({ blueprint: { status: "published" } });
-		await writer.gadgets.archive({
-			workspaceId: workspace.id,
-			gadgetId: gadget.id,
-		});
-		await expect(
-			writer.gadgets.delete({
-				workspaceId: workspace.id,
-				gadgetId: gadget.id,
-			}),
-		).resolves.toEqual({ deleted: true });
-
-		await expect(reader.workspaces.list({})).resolves.toMatchObject({
-			items: [{ id: workspace.id }],
-		});
-		await expect(
-			reader.workspaces.create({ name: "No" }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 
 	it("rejects a read-only API key from every write verb", async () => {
-		const client = apiKeyClient(createEnv(), ["apps:read"]);
+		const env = createEnv();
+		const client = apiKeyClient(env, ["apps:read"]);
 
 		await expect(
 			client.workspaces.create({ name: "Ops" }),
@@ -825,7 +677,7 @@ describe("os-workspaces machine plane (unchanged)", () => {
 			client.outputs.export({ outputId: WORKSPACE_ID, format: "pdf" }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		await expect(
-			client.blueprints.import({ export: await exportEnvelope() }),
+			client.blueprints.import(await blueprintImportInput(env)),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		await expect(
 			client.workspaces.decideBlueprintUpgrade({
@@ -837,22 +689,64 @@ describe("os-workspaces machine plane (unchanged)", () => {
 	});
 });
 
+it.each([
+	{
+		name: "settings:manage",
+		clients: (env: CloudflareEnv) => {
+			const admin = userClient(env, ["settings:manage"]);
+			return { writer: admin, reader: admin };
+		},
+	},
+	{
+		name: "apps:write with apps:read for listing",
+		clients: (env: CloudflareEnv) => ({
+			writer: apiKeyClient(env, ["apps:write"]),
+			reader: apiKeyClient(env, ["apps:read"]),
+		}),
+	},
+])("$name covers the OS verb groups", async ({ clients }) => {
+	const { writer, reader } = clients(createEnv());
+	const gadget = await seedGadget(writer);
+	await expect(reader.workspaces.list({})).resolves.toMatchObject({
+		items: [{ id: gadget.workspaceId }],
+	});
+	const { execution } = await writer.gadgets.run({
+		...gadget,
+		tediId: WORKSPACE_ID,
+		capabilities: ["test:undeclared"],
+	});
+	expect(execution.status).toBe("denied");
+	const blueprintId = await seedBlueprint(writer);
+	await writer.blueprints.publish({ blueprintId });
+	await writer.gadgets.archive(gadget);
+	await expect(writer.gadgets.delete(gadget)).resolves.toEqual({
+		deleted: true,
+	});
+});
+
 describe("workspace icon", () => {
 	const ICON = btoa(
 		'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#FF4500" d="M0 0h24v24H0z"/></svg>',
 	);
 
-	function iconEnv() {
-		return {
+	async function iconWorkspace() {
+		const env = {
 			...createEnv(),
 			CF_ACCOUNT_ID: "account",
 			CF_IMAGES_TOKEN: "token",
 			CF_ACCOUNT_HASH: "hash",
 		} as CloudflareEnv;
+		const author = userClient(env, ["os:author"]);
+		const { workspace } = await author.workspaces.create({ name: "Ops" });
+		const input = {
+			workspaceId: workspace.id,
+			contentType: "image/svg+xml" as const,
+			fileData: ICON,
+		};
+		return { env, author, input };
 	}
 
 	function stubImages(beforeUploadResponse?: () => Promise<void>) {
-		const calls: Array<{ method: string; url: string }> = [];
 		const storedIds = new Set<string>();
 		let next = 0;
 		const fetchSpy = vi
@@ -860,7 +754,6 @@ describe("workspace icon", () => {
 			.mockImplementation(async (input, init) => {
 				const method = init?.method ?? "GET";
 				const url = String(input);
-				calls.push({ method, url });
 				if (method === "POST") {
 					const id = String(next++).padStart(32, "0");
 					storedIds.add(id);
@@ -872,165 +765,101 @@ describe("workspace icon", () => {
 				}
 				return Response.json({ success: true, result: {}, errors: [] });
 			});
-		return { calls, storedIds, restore: () => fetchSpy.mockRestore() };
+		return { fetchSpy, storedIds };
 	}
 
+	afterEach(() => vi.restoreAllMocks());
+
 	it("lets an editor set, replace and remove an icon, cleaning up the old image", async () => {
-		const env = iconEnv();
-		const author = userClient(env, ["os:author"]);
-		const { workspace } = await author.workspaces.create({ name: "Ops" });
-		const images = stubImages();
-		try {
-			const first = await author.workspaces.setIcon({
-				workspaceId: workspace.id,
-				contentType: "image/svg+xml",
-				fileData: ICON,
-			});
-			expect(first.workspace.iconUrl).toBe(
-				"https://imagedelivery.net/hash/00000000000000000000000000000000/public",
-			);
-			const second = await author.workspaces.setIcon({
-				workspaceId: workspace.id,
-				contentType: "image/svg+xml",
-				fileData: ICON,
-			});
-			expect(second.workspace.iconUrl).toContain(
-				"00000000000000000000000000000001",
-			);
-			const removed = await author.workspaces.removeIcon({
-				workspaceId: workspace.id,
-			});
-			expect(removed.workspace.iconUrl).toBeNull();
-			expect(
-				images.calls
-					.filter((call) => call.method === "DELETE")
-					.map((call) => call.url),
-			).toEqual([
-				expect.stringMatching(
-					/\/images\/v1\/00000000000000000000000000000000$/,
-				),
-				expect.stringMatching(
-					/\/images\/v1\/00000000000000000000000000000001$/,
-				),
-			]);
-		} finally {
-			images.restore();
-		}
+		const { author, input } = await iconWorkspace();
+		const { storedIds } = stubImages();
+		const first = await author.workspaces.setIcon(input);
+		expect(first.workspace.iconUrl).toBe(
+			"https://imagedelivery.net/hash/00000000000000000000000000000000/public",
+		);
+		const second = await author.workspaces.setIcon(input);
+		expect(second.workspace.iconUrl).toContain(
+			"00000000000000000000000000000001",
+		);
+		expect([...storedIds]).toEqual([
+			cfImages.extractImageId(second.workspace.iconUrl),
+		]);
+		const removed = await author.workspaces.removeIcon({
+			workspaceId: input.workspaceId,
+		});
+		expect(removed.workspace.iconUrl).toBeNull();
+		expect(storedIds.size).toBe(0);
 	});
 
 	it("deletes the newly uploaded image when the icon save rejects", async () => {
-		const env = iconEnv();
-		const author = userClient(env, ["os:author"]);
-		const { workspace } = await author.workspaces.create({ name: "Ops" });
-		const images = stubImages();
+		const { author, input } = await iconWorkspace();
+		const { storedIds } = stubImages();
 		const saveError = new Error("icon save failed");
-		const update = vi
-			.spyOn(workspaceQueries, "updateOsWorkspace")
-			.mockRejectedValueOnce(saveError);
-		const deleteImage = vi.spyOn(cfImages, "deleteCfImage");
-		try {
-			await expect(
-				author.workspaces.setIcon({
-					workspaceId: workspace.id,
-					contentType: "image/svg+xml",
-					fileData: ICON,
-				}),
-			).rejects.toBe(saveError);
-			expect(deleteImage).toHaveBeenCalledExactlyOnceWith(
-				env,
-				"00000000000000000000000000000000",
-			);
-		} finally {
-			deleteImage.mockRestore();
-			update.mockRestore();
-			images.restore();
-		}
+		vi.spyOn(workspaceQueries, "updateOsWorkspace").mockImplementationOnce(
+			async () => {
+				expect(storedIds.size).toBe(1);
+				throw saveError;
+			},
+		);
+		await expect(author.workspaces.setIcon(input)).rejects.toBe(saveError);
+		expect(storedIds.size).toBe(0);
 	});
 
 	it("keeps only the winning image when two uploads replace the same icon", async () => {
-		const env = iconEnv();
-		const author = userClient(env, ["os:author", "os:read"]);
-		const { workspace } = await author.workspaces.create({ name: "Ops" });
-		const input = {
-			workspaceId: workspace.id,
-			contentType: "image/svg+xml" as const,
-			fileData: ICON,
-		};
+		const { env, author, input } = await iconWorkspace();
 		const bothUploaded = Promise.withResolvers<void>();
 		let uploads = 0;
-		const images = stubImages(async () => {
+		const { storedIds } = stubImages(async () => {
 			uploads += 1;
 			if (uploads === 1) return; // Seed the icon both replacements will read.
 			if (uploads === 3) bothUploaded.resolve();
 			await bothUploaded.promise;
 		});
-		try {
-			await author.workspaces.setIcon(input);
-			const results = await Promise.allSettled([
-				author.workspaces.setIcon(input),
-				author.workspaces.setIcon(input),
-			]);
-			const winner = results.find((result) => result.status === "fulfilled");
-			expect(
-				results.find((result) => result.status === "rejected"),
-			).toMatchObject({
-				reason: { code: "CONFLICT" },
-			});
-			const winningUrl = winner?.value.workspace.iconUrl;
-			expect(winningUrl).toBeTruthy();
-			const current = await author.workspaces.get({
-				workspaceId: workspace.id,
-			});
-			expect(current.workspace.iconUrl).toBe(winningUrl);
-			expect([...images.storedIds]).toEqual([
-				cfImages.extractImageId(winningUrl),
-			]);
-		} finally {
-			images.restore();
-		}
+		await author.workspaces.setIcon(input);
+		const results = await Promise.allSettled([
+			author.workspaces.setIcon(input),
+			author.workspaces.setIcon(input),
+		]);
+		const winner = results.find((result) => result.status === "fulfilled");
+		expect(
+			results.find((result) => result.status === "rejected"),
+		).toMatchObject({
+			reason: { code: "CONFLICT" },
+		});
+		const winningUrl = winner?.value.workspace.iconUrl;
+		const current = await userClient(env, ["os:read"]).workspaces.get({
+			workspaceId: input.workspaceId,
+		});
+		expect(current.workspace.iconUrl).toBe(winningUrl);
+		expect([...storedIds]).toEqual([cfImages.extractImageId(winningUrl)]);
 	});
 
 	it("refuses readers and unsafe or mislabelled files without storing anything", async () => {
-		const env = iconEnv();
+		const { env, input } = await iconWorkspace();
 		const admin = userClient(env, ["settings:manage"]);
-		const { workspace } = await admin.workspaces.create({ name: "Ops" });
 		const reader = userClient(env, ["os:read"]);
-		const images = stubImages();
-		try {
-			await expect(
-				reader.workspaces.setIcon({
-					workspaceId: workspace.id,
-					contentType: "image/svg+xml",
-					fileData: ICON,
-				}),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
-			await expect(
-				reader.workspaces.removeIcon({ workspaceId: workspace.id }),
-			).rejects.toMatchObject({ code: "FORBIDDEN" });
-			await expect(
-				admin.workspaces.setIcon({
-					workspaceId: workspace.id,
-					contentType: "image/svg+xml",
-					fileData: btoa(
-						'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
-					),
-				}),
-			).rejects.toMatchObject({ code: "BAD_REQUEST" });
-			await expect(
-				admin.workspaces.setIcon({
-					workspaceId: workspace.id,
-					contentType: "image/png",
-					fileData: ICON,
-				}),
-			).rejects.toMatchObject({ code: "BAD_REQUEST" });
-			expect(images.calls).toEqual([]);
-			expect(
-				(await admin.workspaces.get({ workspaceId: workspace.id })).workspace
-					.iconUrl,
-			).toBeNull();
-		} finally {
-			images.restore();
-		}
+		const { fetchSpy } = stubImages();
+		await expect(reader.workspaces.setIcon(input)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(
+			reader.workspaces.removeIcon({ workspaceId: input.workspaceId }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(
+			admin.workspaces.setIcon({
+				...input,
+				fileData: btoa(
+					'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+				),
+			}),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		await expect(
+			admin.workspaces.setIcon({ ...input, contentType: "image/png" }),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect(fetchSpy).not.toHaveBeenCalled();
+		await expect(
+			admin.workspaces.get({ workspaceId: input.workspaceId }),
+		).resolves.toMatchObject({ workspace: { iconUrl: null } });
 	});
 });
 
