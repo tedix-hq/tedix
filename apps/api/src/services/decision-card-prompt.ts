@@ -30,9 +30,7 @@ export type DecisionCardRequest = {
 };
 
 const MAX_WRITING_CONTEXT_CHARS = 3000;
-// Production first drafts on gpt-oss-120b timed out above about 7,000 prompt
-// characters. The compact instructions are about 2,600 of them, so the
-// compact source keeps the request, preferences and decision short.
+// Keep the source bounded alongside the compact writer instructions.
 const COMPACT_WRITING_CONTEXT_CHARS = 600;
 const COMPACT_PROMPT_CHARS = 1000;
 const RAW_IDENTIFIER = new RegExp(copySpec.rawIdentifierPattern, "i");

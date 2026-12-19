@@ -134,8 +134,8 @@ it("bounds the compact prompt and turns a prose-wrapped draft into readable copy
 		body: "The gmail send step would send the summary again.",
 	});
 	const [, source, { system }] = mocks.model.mock.calls[0]!;
-	// Production drafts timed out above about 7,000 prompt characters.
-	expect(source.length + system.length).toBeLessThan(5500);
+	// Include JSON escaping, as in the provider input and promptChars logs.
+	expect(JSON.stringify({ source }).length + system.length).toBeLessThan(4000);
 	expect(JSON.parse(source).prompt).toMatch(/^The test conversation needs/);
 });
 

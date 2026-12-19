@@ -55,7 +55,16 @@ function words(text: string) {
 
 /** Dice similarity catches shared phrasing while allowing necessary subject names. */
 function cardCopyOverlap(copy: CardCopy) {
-	const fields = [copy.title, copy.body, copy.recommendation].map(words);
+	// An explicit answer can name the offered action verbatim. Compare the
+	// reason after that action; a recommendation without one is checked whole.
+	const reason = recommendationAction.test(copy.recommendation)
+		? copy.recommendation.match(/(?:\s+because\s+|\s+[—–]\s+)(.+)$/i)?.[1]
+		: undefined;
+	const fields = [
+		copy.title,
+		copy.body,
+		reason && words(reason).size >= 2 ? reason : copy.recommendation,
+	].map(words);
 	return fields.some((left, i) =>
 		fields.slice(i + 1).some((right) => {
 			const shared = [...left].filter((word) => right.has(word)).length;
