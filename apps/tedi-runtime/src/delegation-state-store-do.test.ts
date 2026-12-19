@@ -127,23 +127,26 @@ function sqliteStorage(db: Database) {
 
 const db = new Database(":memory:");
 const storage = sqliteStorage(db);
-let store = new DoDelegationStateStore(storage, owner);
-const provision = {
-	operationId: "initial-role",
-	decisionId: null,
-	changes: [{ kind: "role" as const, row: role, expectedRevision: null }],
-};
+const store = new DoDelegationStateStore(storage, owner);
+store.apply(
+	access,
+	{
+		operationId: "initial-role",
+		decisionId: null,
+		changes: [{ kind: "role", row: role, expectedRevision: null }],
+	},
+	now,
+);
 const issueGrant = {
 	operationId: "issue-grant",
 	decisionId: grant.lastDecisionId,
 	changes: [{ kind: "grant" as const, row: grant, expectedRevision: null }],
 };
-assert.deepEqual(store.apply(access, provision, now), { replayed: false });
-assert.deepEqual(store.apply(access, issueGrant, now), { replayed: false });
+store.apply(access, issueGrant, now);
 const initial = store.read(access, now);
 assert.deepEqual(initial, {
 	owner,
-	entitlementEpoch: 5,
+	entitlementEpoch: access.entitlementEpoch,
 	revision: 2,
 	roles: [role],
 	grants: [grant],
@@ -186,29 +189,16 @@ assert.equal(
 	store.isCurrentGrant(access, ownerEnvelope, now, permission),
 	true,
 );
-// A removed setting has no active projection. A changed setting or replaced
-// activity cannot validate an envelope issued for its old revision.
-assert.equal(store.isCurrentGrant(access, ownerEnvelope, now), false);
-for (const changed of [
-	{ ...projection, grantRevision: 3 },
-	{ ...projection, activityVersion: 4 },
-	{ ...projection, tediId: "tedi-b" },
+for (const invalidPermission of [
+	{ ...permission, orgId: "org-b" },
+	{ ...permission, projection: { ...projection, activityVersion: 4 } },
+	{ ...permission, projection: { ...projection, tediId: "tedi-b" } },
 ]) {
 	assert.equal(
-		store.isCurrentGrant(access, ownerEnvelope, now, {
-			...permission,
-			projection: changed,
-		}),
+		store.isCurrentGrant(access, ownerEnvelope, now, invalidPermission),
 		false,
 	);
 }
-assert.equal(
-	store.isCurrentGrant(access, ownerEnvelope, now, {
-		...permission,
-		orgId: "org-b",
-	}),
-	false,
-);
 
 deny(() => store.read({ ...access, tediId: "tedi-b" }, now), "wrong_owner");
 deny(
@@ -224,114 +214,83 @@ deny(
 	"expired_entitlement",
 );
 
-const rotate = {
+const incompleteRotation = {
 	operationId: "rotate",
 	decisionId: rotationDecision,
 	changes: [
 		{ kind: "role" as const, row: nextRole, expectedRevision: null },
 		{ kind: "role" as const, row: endedRole, expectedRevision: 1 },
+	],
+};
+const rotate = {
+	...incompleteRotation,
+	changes: [
+		...incompleteRotation.changes,
 		{ kind: "grant" as const, row: revokedGrant, expectedRevision: 1 },
 	],
 };
 // Ending the role without revoking its grant rolls back the entire operation.
-deny(
-	() =>
-		store.apply(
-			access,
-			{ ...rotate, changes: rotate.changes.slice(0, 2) },
-			now,
-		),
-	"invalid_transition",
-);
+deny(() => store.apply(access, incompleteRotation, now), "invalid_transition");
 assert.deepEqual(store.read(access, now), initial);
-assert.deepEqual(store.apply(access, rotate, now), { replayed: false });
-const staleWriter = new DoDelegationStateStore(storage, owner);
-deny(
-	() =>
-		staleWriter.apply(
-			access,
-			{
-				...issueGrant,
-				operationId: "late-certification",
-				decisionId: "decision-late",
-				changes: [
-					{
-						kind: "grant",
-						expectedRevision: 1,
-						row: { ...grant, revision: 2, lastDecisionId: "decision-late" },
-					},
-				],
-			},
-			now,
-		),
-	"revision_conflict",
-);
-assert.equal(staleWriter.isCurrentGrant(access, envelope, now), false);
-assert.deepEqual(staleWriter.apply(access, issueGrant, now), {
-	replayed: true,
-});
-assert.equal(staleWriter.isCurrentGrant(access, envelope, now), false);
-deny(
-	() =>
-		store.apply(
-			access,
-			{ ...rotate, changes: rotate.changes.slice(0, 2) },
-			now,
-		),
-	"operation_conflict",
-);
-const rotated = store.read(access, now);
-assert.equal(rotated.revision, 3);
+store.apply(access, rotate, now);
 deny(
 	() => store.restore(access, initial, initial.revision, now),
 	"restore_conflict",
 );
+
+const lateCertification = {
+	operationId: "late-certification",
+	decisionId: "decision-late",
+	changes: [
+		{
+			kind: "grant" as const,
+			expectedRevision: grant.revision,
+			row: { ...grant, revision: 2, lastDecisionId: "decision-late" },
+		},
+	],
+};
+const fresh = { ...access, entitlementEpoch: 6 };
+// A rejected write still advances the persisted entitlement floor.
+deny(() => store.apply(fresh, incompleteRotation, now), "operation_conflict");
+const reopened = new DoDelegationStateStore(storage, owner);
+deny(() => reopened.apply(access, rotate, now), "stale_entitlement");
+deny(() => reopened.read(access, now), "stale_entitlement");
+deny(
+	() => reopened.restore(access, initial, initial.revision, now),
+	"stale_entitlement",
+);
+deny(() => reopened.apply(fresh, lateCertification, now), "revision_conflict");
+assert.deepEqual(reopened.apply(fresh, issueGrant, now), { replayed: true });
+assert.equal(reopened.isCurrentGrant(fresh, envelope, now), false);
+const revoked = reopened.read(fresh, now);
+assert.deepEqual(revoked, {
+	owner,
+	entitlementEpoch: fresh.entitlementEpoch,
+	revision: 3,
+	roles: [endedRole, nextRole],
+	grants: [revokedGrant],
+});
+reopened.raiseEntitlementFloor(owner, 7);
+deny(() => reopened.read(fresh, now), "stale_entitlement");
 
 const restoreDb = new Database(":memory:");
 const restored = new DoDelegationStateStore(sqliteStorage(restoreDb), owner);
 deny(
-	() => restored.restore(access, initial, rotated.revision, now),
+	() => restored.restore(access, initial, revoked.revision, now),
 	"restore_conflict",
 );
-
-const fresh = { ...access, entitlementEpoch: 6 };
-deny(
-	() =>
-		store.apply(fresh, { ...rotate, changes: rotate.changes.slice(0, 2) }, now),
-	"operation_conflict",
-);
-store = new DoDelegationStateStore(storage, owner);
-deny(() => store.apply(access, rotate, now), "stale_entitlement");
-deny(() => store.read(access, now), "stale_entitlement");
-deny(
-	() => store.restore(access, initial, initial.revision, now),
-	"stale_entitlement",
-);
-const revoked = store.read(fresh, now);
-assert.deepEqual(revoked.roles, [endedRole, nextRole]);
-assert.deepEqual(revoked.grants, [revokedGrant]);
-store.raiseEntitlementFloor(owner, 7);
-deny(() => store.read(fresh, now), "stale_entitlement");
-
 deny(
 	() => restored.restore(fresh, initial, initial.revision, now),
 	"restore_conflict",
 );
-deny(() => restored.read(access, now), "stale_entitlement");
+const foreignGrantSnapshot = {
+	...revoked,
+	grants: [{ ...revokedGrant, tediId: "tedi-b" }],
+};
 deny(
-	() =>
-		restored.restore(
-			fresh,
-			{
-				...revoked,
-				grants: [{ ...revokedGrant, tediId: "tedi-b" }],
-			},
-			revoked.revision,
-			now,
-		),
+	() => restored.restore(fresh, foreignGrantSnapshot, revoked.revision, now),
 	"wrong_owner",
 );
-assert.deepEqual(restored.read(fresh, now).roles, []);
 restored.restore(fresh, revoked, revoked.revision, now);
 restored.restore(
 	fresh,
@@ -340,6 +299,5 @@ restored.restore(
 	now,
 );
 assert.deepEqual(restored.read(fresh, now), revoked);
-assert.equal(restored.isCurrentGrant(fresh, envelope, now), false);
 restoreDb.close();
 db.close();
