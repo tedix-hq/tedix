@@ -63,7 +63,9 @@ export const AWS_CREDIT_LAG_MS = 48 * HOUR_MS;
 const MAX_APPEND_ATTEMPTS = 3;
 
 type Balance = NonNullable<ProviderCreditPool["balance"]>;
-type BalanceRead = { balance: Balance } | { failure: string };
+type BalanceRead =
+	| { balance: Balance }
+	| { failure: string; exception?: ReturnType<typeof safeExceptionTopology> };
 
 export interface CreditRefreshCounts extends Record<string, number> {
 	refreshed: number;
@@ -210,7 +212,8 @@ async function refreshOrganization(
 						pool,
 						nowMs,
 					}).catch((error: unknown) => ({
-						failure: error instanceof Error ? error.message : String(error),
+						failure: "the credit balance read threw",
+						exception: safeExceptionTopology(error),
 					}))
 				: { failure: "the read-only AWS meter key is not configured" };
 			if ("balance" in read) {
@@ -223,7 +226,8 @@ async function refreshOrganization(
 					event: "provider_credit_refresh.failed",
 					organizationId,
 					provider: id,
-					reason: read.failure.slice(0, 300),
+					reason: read.failure,
+					...(read.exception ? { exception: read.exception } : {}),
 					balanceAsOf: pool.balance?.asOf ?? null,
 				}),
 			);

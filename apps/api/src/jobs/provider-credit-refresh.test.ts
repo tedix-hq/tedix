@@ -210,9 +210,18 @@ describe("refreshProviderCreditBalances", () => {
 					);
 				},
 			});
+			const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 			await expect(
 				refreshProviderCreditBalances(db, env, NOW, { reader: failing }),
 			).rejects.toThrow("last balances kept");
+			const logged = warn.mock.calls.map(([line]) => String(line));
+			warn.mockRestore();
+			expect(logged.join("\n")).not.toContain("AccessDenied");
+			expect(JSON.parse(logged[0]!)).toMatchObject({
+				event: "provider_credit_refresh.failed",
+				reason: "the credit balance read threw",
+				exception: { type: "Error" },
+			});
 			const [latest] = await listRunnerPolicyRevisions(db, "org", 1);
 			expect(latest!.revision).toBe(1);
 		} finally {
