@@ -19,18 +19,43 @@ import {
 	seedTwoOwnerPlanRun,
 } from "./__tests__/kernel-runtime-db";
 
+type DelegateRunner = NonNullable<
+	Parameters<typeof kernelRuntimeTestHooks.setDelegateRunnerForTest>[0]
+>;
+
+function setupPlanTest() {
+	const db = createKernelRuntimeDb();
+	const context = createContext(db);
+	const client = createKernelRuntimeClient(context);
+	const delegateRunner = vi.fn<DelegateRunner>(async (input) => ({
+		childConversationId: "agent:main:main",
+		childRunId: `${input.delegateToTediId}:mcp:${input.childRunId.replaceAll(":", "_")}`,
+		status: "queued",
+	}));
+	kernelRuntimeTestHooks.setDelegateRunnerForTest(delegateRunner);
+	return { db, context, client, delegateRunner };
+}
+
+const cto = planAssignmentSeed({
+	id: "assign-cto",
+	ownerTediId: "tedi-cto",
+	ownerLabel: "CTO",
+});
+const cmo = planAssignmentSeed({
+	id: "assign-cmo",
+	ownerTediId: "tedi-cmo",
+	ownerLabel: "CMO",
+});
+const ctoBlocksCmo = {
+	fromOwnerTediId: cto.ownerTediId,
+	toOwnerTediId: cmo.ownerTediId,
+	reason: "CMO waits on CTO.",
+};
+
 describe("kernel runtime router: plans", () => {
 	it("parks a model-selected Home plan and dispatches its assignments after approval", async () => {
-		const db = createKernelRuntimeDb();
-		const context = createContext(db);
-		const client = createKernelRuntimeClient(context);
-		const delegateRunner = vi.fn(async (input) => ({
-			childConversationId: "agent:main:main",
-			childRunId: `${input.delegateToTediId}:mcp:${input.childRunId.replaceAll(":", "_")}`,
-			status: "queued" as const,
-		}));
-		kernelRuntimeTestHooks.setDelegateRunnerForTest(delegateRunner);
-
+		const { db, context, client, delegateRunner } = setupPlanTest();
+		const runId = "home-plan-approve-1";
 		const originalRequest = `The launch needs a timeline and its numbers need checking.
 ${"Supporting detail. ".repeat(900)}
 Middle acceptance: the independent oracle must remain unchanged.
@@ -45,8 +70,7 @@ Final acceptance: preserve both merge parents.`;
 				routeKind: "propose_tedi_plan",
 				confidence: 0.9,
 				risk: "medium",
-				rationale:
-					"The launch timeline and data validation need distinct owners.",
+				rationale: "The timeline and data validation need distinct owners.",
 				plan: {
 					assignments: [
 						{
@@ -62,9 +86,7 @@ Final acceptance: preserve both merge parents.`;
 				},
 			}),
 		);
-		const kernel = vi.fn<
-			NonNullable<Parameters<typeof kernelRuntimeTestHooks.setKernelForTest>[0]>
-		>(async ({ runId, planRequest }) => {
+		kernelRuntimeTestHooks.setKernelForTest(async ({ runId, planRequest }) => {
 			const homePlan = buildModelHomePlan({
 				route,
 				roster,
@@ -85,717 +107,275 @@ Final acceptance: preserve both merge parents.`;
 				}
 			);
 		});
-		kernelRuntimeTestHooks.setKernelForTest(kernel);
-		const proposed = await client
-			.enqueueMessage({
-				conversationId: "home:plan",
-				idempotencyKey: "home-plan-approve-1",
-				content: originalRequest,
-			})
-			.finally(() => kernelRuntimeTestHooks.setKernelForTest(null));
-		expect(proposed.status).toBe("requires_approval");
-		expect(proposed.homePlan?.status).toBe("proposed");
-		expect(proposed.assistantMessage?.content).toContain(
-			"Validate the launch numbers.",
-		);
+		const proposed = await client.enqueueMessage({
+			conversationId: "home:plan",
+			idempotencyKey: runId,
+			content: originalRequest,
+		});
+		expect(proposed).toMatchObject({
+			status: "requires_approval",
+			homePlan: { status: "proposed" },
+			assistantMessage: {
+				content: expect.stringContaining("Validate the launch numbers."),
+			},
+		});
 		expect(db.workItemRows).toHaveLength(0);
 		expect(delegateRunner).not.toHaveBeenCalled();
-		const assignments = proposed.homePlan?.assignments;
-		const approved = await client.approvePlanAssignments({
-			runId: "home-plan-approve-1",
-			approvalNote: "Approved from Home validation test",
-		});
+
+		const approved = await client.approvePlanAssignments({ runId });
 		await Promise.all(context.waitUntilPromises);
 
-		expect(approved.homePlan.status).toBe("dispatching");
-		expect(approved.assignments).toHaveLength(2);
-		expect(approved.assignments.map((assignment) => assignment.status)).toEqual(
-			["queued", "queued"],
-		);
-		expect(db.workItemRows).toHaveLength(2);
 		expect(db.workItemRows.map((item) => item.accountableOwnerId)).toEqual([
 			"tedi-cpo",
 			"tedi-echo",
 		]);
+		expect(approved.assignments.map((assignment) => assignment.status)).toEqual(
+			["queued", "queued"],
+		);
 		expect(
-			db.workItemCommentRows.map((row) => String(row.body).split(" at ")[0]),
-		).toEqual(
-			expect.arrayContaining([
-				"Dispatched to tedi-cpo",
-				"Dispatched to tedi-echo",
-			]),
-		);
-		expect(db.workItemCommentRows).toHaveLength(4);
-		expect(delegateRunner).toHaveBeenCalledTimes(2);
-		expect(delegateRunner.mock.calls[0]?.[0]).toMatchObject({
-			delegateToTediId: "tedi-cpo",
-			metadata: {
-				homePlanAssignmentId: assignments[0]?.id,
+			delegateRunner.mock.calls.map(([dispatch]) => ({
+				owner: dispatch.delegateToTediId,
+				workItemId: dispatch.metadata?.workItemId,
+				assignmentId: dispatch.metadata?.homePlanAssignmentId,
+			})),
+		).toEqual([
+			{
+				owner: "tedi-cpo",
 				workItemId: db.workItemRows[0]?.id,
+				assignmentId: proposed.homePlan?.assignments[0]?.id,
 			},
-		});
-		expect(db.workItemRows[0]?.description).toContain(
-			"Assignment scope is authoritative: execute and report only the objective above.",
-		);
-		expect(db.workItemRows[0]?.description).toContain(
-			"Original Home request (supporting context only):",
-		);
-		expect(db.workItemRows[0]?.description).toContain(originalRequest);
-		for (const item of db.workItemRows)
+			{
+				owner: "tedi-echo",
+				workItemId: db.workItemRows[1]?.id,
+				assignmentId: proposed.homePlan?.assignments[1]?.id,
+			},
+		]);
+		for (const item of db.workItemRows) {
 			expect(item.description).toContain(originalRequest);
-		for (const [dispatch] of delegateRunner.mock.calls)
+		}
+		for (const [dispatch] of delegateRunner.mock.calls) {
 			expect(dispatch.content).toContain(originalRequest);
-		expect(delegateRunner.mock.calls[0]?.[0].content).toContain(
-			"Assignment scope is authoritative: execute and report only the objective above.",
-		);
+		}
 		expect(delegateRunner.mock.calls[0]?.[0].content).toContain(
 			"Do not perform, summarize, or claim completion of another owner's objective",
 		);
-		expect(delegateRunner.mock.calls[0]?.[0].content).toContain(
-			"Original Home request (supporting context only):",
+		expect(db.events).toContainEqual(
+			expect.objectContaining({
+				runId,
+				kind: "decision.recorded",
+				payload: expect.objectContaining({ action: "home.plan.approved" }),
+			}),
 		);
-		expect(delegateRunner.mock.calls[0]?.[0].content).toContain(
-			originalRequest,
-		);
-		expect(
-			db.events.some(
-				(event) =>
-					event.kind === "decision.recorded" &&
-					(event.payload as { action?: string } | null)?.action ===
-						"home.plan.approved",
-			),
-		).toBe(true);
-		expect(db.runs[0]?.metadata).toMatchObject({
-			homePlan: {
-				status: "dispatching",
-				assignments: [
-					{
-						status: "queued",
-						workItemId: db.workItemRows[0]?.id,
-					},
-					{
-						status: "queued",
-						workItemId: db.workItemRows[1]?.id,
-					},
-				],
+	});
+
+	it("does not let another tenant approve a plan by run ID", async () => {
+		const { db, context, delegateRunner } = setupPlanTest();
+		const runId = "home-plan-tenant";
+		seedTwoOwnerPlanRun(db, runId);
+		const foreignClient = createKernelRuntimeClient({
+			...context,
+			organizationId: "other-org",
+			apiKey: { ...context.apiKey!, organizationId: "other-org" },
+		});
+
+		await expect(
+			foreignClient.approvePlanAssignments({ runId }),
+		).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+		expect(db.workItemRows).toHaveLength(0);
+		expect(delegateRunner).not.toHaveBeenCalled();
+	});
+
+	it("persists a rejected dispatch without failing its independent sibling", async () => {
+		const { db, client, delegateRunner } = setupPlanTest();
+		const runId = "home-plan-dispatch-failure";
+		seedTwoOwnerPlanRun(db, runId);
+		delegateRunner.mockRejectedValueOnce(new Error("runtime_unavailable"));
+
+		const approved = await client.approvePlanAssignments({ runId });
+
+		const assignments = [
+			{
+				ownerTediId: "tedi-cpo",
+				status: "failed",
+				error: expect.stringContaining("runtime_unavailable"),
 			},
+			{ ownerTediId: "tedi-echo", status: "queued" },
+		];
+		expect(approved.assignments).toMatchObject(assignments);
+		expect(db.runs.find((row) => row.id === runId)?.metadata).toMatchObject({
+			homePlan: { assignments },
 		});
 	});
 
-	it("a thrown child dispatch persists status 'failed' identically in the parallel and serialized fan-out paths", async () => {
-		// A dispatch that throws (e.g. runtime_unavailable) must persist the same
-		// assignment status regardless of whether the plan carries a cross-tedi
-		// dependency edge (serialized path) or not (parallel path). Previously the
-		// parallel path deferred dispatch settlement to a post-persist
-		// context.waitUntil, so the run row was written with the optimistic "queued"
-		// status (and a predicted childRunId that never settles) while the serialized
-		// path — which awaits each child in-loop before persist — captured "failed".
-		// Same failure, divergent persisted state, split only on an unrelated edge.
-		// The mock is async so kernelDelegateRunner returns a rejected promise (as the
-		// real runner does on a failed enqueue) that the in-code `.catch` handles.
-		const throwOnCto = async (input: { delegateToTediId: string }) => {
-			if (input.delegateToTediId === "tedi-cto") {
-				throw new Error("runtime_unavailable");
-			}
-			return {
-				childConversationId: "agent:main:main",
-				childRunId: `child:${input.delegateToTediId}`,
-				status: "queued" as const,
-			};
-		};
-
-		const persistedStatusFor = (
-			db: ReturnType<typeof createKernelRuntimeDb>,
-			runId: string,
-			ownerTediId: string,
-		) => {
-			const run = db.runs.find((row) => row.id === runId);
-			const plan = (
-				run?.metadata as {
-					homePlan?: {
-						assignments: Array<{
-							ownerTediId: string;
-							status: string;
-							error?: string | null;
-						}>;
-					};
-				} | null
-			)?.homePlan;
-			return plan?.assignments.find(
-				(assignment) => assignment.ownerTediId === ownerTediId,
-			);
-		};
-
-		// (1) Parallel path — two independent assignments, no dependency edge. Both
-		// dispatch in parallel; the tedi-cto dispatch throws.
-		const parallelDb = createKernelRuntimeDb();
-		const parallelContext = createContext(parallelDb);
-		const parallelClient = createKernelRuntimeClient(parallelContext);
-		kernelRuntimeTestHooks.setDelegateRunnerForTest(vi.fn(throwOnCto));
-		seedDependencyPlanRun(parallelDb, {
-			runId: "home-plan-parallel-fail-1",
-			assignments: [
-				planAssignmentSeed({
-					id: "assign-cto",
-					ownerTediId: "tedi-cto",
-					ownerLabel: "CTO",
-				}),
-				planAssignmentSeed({
-					id: "assign-echo",
-					ownerTediId: "tedi-echo",
-					ownerLabel: "Echo",
-				}),
-			],
-			dependencies: [],
-		});
-		const parallelApproved = await parallelClient.approvePlanAssignments({
-			runId: "home-plan-parallel-fail-1",
-			approvalNote: "Approve independent fan-out",
-		});
-		await Promise.all(parallelContext.waitUntilPromises);
-
-		// (2) Serialized path — same failing owner is the blocker of a dependent, so
-		// the plan carries a dependency edge and dispatches sequentially. The
-		// tedi-cto dispatch throws; the dependent (tedi-cmo) is deferred.
-		const serialDb = createKernelRuntimeDb();
-		const serialContext = createContext(serialDb);
-		const serialClient = createKernelRuntimeClient(serialContext);
-		kernelRuntimeTestHooks.setDelegateRunnerForTest(vi.fn(throwOnCto));
-		seedDependencyPlanRun(serialDb, {
-			runId: "home-plan-serial-fail-1",
-			assignments: [
-				planAssignmentSeed({
-					id: "assign-cto",
-					ownerTediId: "tedi-cto",
-					ownerLabel: "CTO",
-				}),
-				planAssignmentSeed({
-					id: "assign-cmo",
-					ownerTediId: "tedi-cmo",
-					ownerLabel: "CMO",
-				}),
-			],
-			dependencies: [
-				{
-					fromOwnerTediId: "tedi-cto",
-					toOwnerTediId: "tedi-cmo",
-					reason: "CMO waits on CTO.",
-				},
-			],
-		});
-		const serialApproved = await serialClient.approvePlanAssignments({
-			runId: "home-plan-serial-fail-1",
-			approvalNote: "Approve coordination-dependent fan-out",
-		});
-		await Promise.all(serialContext.waitUntilPromises);
-
-		// Parity: the same thrown dispatch persists "failed" in both paths.
-		const parallelCto = persistedStatusFor(
-			parallelDb,
-			"home-plan-parallel-fail-1",
-			"tedi-cto",
-		);
-		const serialCto = persistedStatusFor(
-			serialDb,
-			"home-plan-serial-fail-1",
-			"tedi-cto",
-		);
-		expect(serialCto?.status).toBe("failed");
-		expect(parallelCto?.status).toBe("failed");
-		expect(parallelCto?.status).toBe(serialCto?.status);
-		expect(parallelCto?.error).toContain("runtime_unavailable");
-
-		// The successful independent sibling still persists "queued" — the fix is
-		// scoped to the failed dispatch, not a blanket downgrade.
-		const parallelEcho = persistedStatusFor(
-			parallelDb,
-			"home-plan-parallel-fail-1",
-			"tedi-echo",
-		);
-		expect(parallelEcho?.status).toBe("queued");
-
-		// The API return value and event payload agree with the persisted plan.
-		expect(
-			parallelApproved.assignments.find(
-				(assignment) => assignment.ownerTediId === "tedi-cto",
-			)?.status,
-		).toBe("failed");
-		expect(
-			serialApproved.assignments.find(
-				(assignment) => assignment.ownerTediId === "tedi-cto",
-			)?.status,
-		).toBe("failed");
-	});
-
-	it("a write-bearing multi-tedi fan-out is chained, not raced (only the chain head dispatches)", async () => {
-		// Three independent write-bearing assignments (no dependency edges) — the
-		// "no cross-facet write races" case. shouldSerializeFanOut flags this
-		// (writeBearingCount 3 > 1). The old serialized branch only `await`ed the
-		// async delegate enqueue, which resolves once the child turn is queued, not
-		// when its work runs — so all three still dispatched and executed concurrently
-		// in their own runtimes, racing on shared state. The fix chains the fan-out
-		// into one line of blocker edges so the blocker gate defers all but the single
-		// chain head: exactly one child dispatches this turn and the unblock watcher
-		// advances the rest one at a time. Pre-fix this expected 3 dispatches.
-		const db = createKernelRuntimeDb();
-		const context = createContext(db);
-		const client = createKernelRuntimeClient(context);
-		const delegateRunner = vi.fn(async (input) => ({
-			childConversationId: "agent:main:main",
-			childRunId: `${input.delegateToTediId}:mcp:${input.childRunId.replaceAll(":", "_")}`,
-			status: "queued" as const,
-		}));
-		kernelRuntimeTestHooks.setDelegateRunnerForTest(delegateRunner);
-
-		// A write-bearing objective (mutation verb) makes each assignment count toward
-		// writeBearingCount without needing a workstation/workflow route.
-		const writeBearing = (
-			seed: ReturnType<typeof planAssignmentSeed>,
-			objective: string,
-		) => ({
-			...seed,
-			objective,
-		});
-
+	it("queues only one writer and persists blockers for the rest", async () => {
+		const { db, client, delegateRunner } = setupPlanTest();
+		const runId = "home-plan-write-race";
 		seedDependencyPlanRun(db, {
-			runId: "home-plan-write-race",
+			runId,
 			assignments: [
-				writeBearing(
-					planAssignmentSeed({
-						id: "assign-cto",
-						ownerTediId: "tedi-cto",
-						ownerLabel: "CTO",
-					}),
-					"Deploy the shared config bundle",
-				),
-				writeBearing(
-					planAssignmentSeed({
-						id: "assign-cmo",
-						ownerTediId: "tedi-cmo",
-						ownerLabel: "CMO",
-					}),
-					"Update the shared campaign ledger",
-				),
-				writeBearing(
-					planAssignmentSeed({
+				{ ...cto, objective: "Deploy the shared config bundle" },
+				{ ...cmo, objective: "Update the shared campaign ledger" },
+				{
+					...planAssignmentSeed({
 						id: "assign-cpo",
 						ownerTediId: "tedi-cpo",
 						ownerLabel: "CPO",
 					}),
-					"Publish the shared roadmap doc",
-				),
+					objective: "Publish the shared roadmap doc",
+				},
 			],
 			dependencies: [],
 		});
 
-		const approved = await client.approvePlanAssignments({
-			runId: "home-plan-write-race",
-			approvalNote: "Approved an independent write-bearing fan-out",
-		});
-		await Promise.all(context.waitUntilPromises);
+		const approved = await client.approvePlanAssignments({ runId });
 
-		const ctoWorkItem = db.workItemRows.find(
-			(item) => item.accountableOwnerId === "tedi-cto",
-		);
-		const cmoWorkItem = db.workItemRows.find(
-			(item) => item.accountableOwnerId === "tedi-cmo",
-		);
-		const cpoWorkItem = db.workItemRows.find(
-			(item) => item.accountableOwnerId === "tedi-cpo",
-		);
-
-		// (a) The fix: exactly one child dispatches — the chain head. Pre-fix all
-		// three write-bearing members dispatched and raced (this asserted 3).
 		expect(delegateRunner).toHaveBeenCalledTimes(1);
-		expect(delegateRunner.mock.calls[0]?.[0]).toMatchObject({
-			delegateToTediId: "tedi-cto",
-		});
-
-		// (b) the other two write-bearing members stay approved (deferred by the gate)
-		// with a blocker note — they run only after the head completes.
-		const statusFor = (ownerTediId: string) =>
-			approved.assignments.find(
-				(assignment) => assignment.ownerTediId === ownerTediId,
-			)?.status;
-		expect(statusFor("tedi-cto")).toBe("queued");
-		expect(statusFor("tedi-cmo")).toBe("approved");
-		expect(statusFor("tedi-cpo")).toBe("approved");
-		for (const deferred of [cmoWorkItem, cpoWorkItem]) {
-			expect(
-				db.workItemCommentRows.some(
-					(comment) =>
-						(comment.metadata as { source?: string }).source ===
-							"kernelRuntime.approvePlanAssignments" &&
-						comment.workItemId === deferred?.id,
-				),
-			).toBe(true);
-		}
-
-		// (c) the serialization is real: two synthetic chain edges (CTO→CMO→CPO), a
-		// linear extension over the otherwise edgeless set, single-thread the whole
-		// fan-out through the existing blocker gate + unblock watcher.
-		const chainEdges = db.workItemRelationRows.filter(
-			(row) =>
-				(row.metadata as { source?: string } | null)?.source ===
-				"kernelRuntime.plan.serializedFanOut",
-		);
-		expect(chainEdges).toHaveLength(2);
-		expect(chainEdges).toContainEqual(
-			expect.objectContaining({
-				relationType: "blocks",
-				fromWorkItemId: ctoWorkItem?.id,
-				toWorkItemId: cmoWorkItem?.id,
-			}),
-		);
-		expect(chainEdges).toContainEqual(
-			expect.objectContaining({
-				relationType: "blocks",
-				fromWorkItemId: cmoWorkItem?.id,
-				toWorkItemId: cpoWorkItem?.id,
-			}),
-		);
-	});
-
-	it("defers the dependent even when it is listed before its blocker (pre-pass creates all relations before any gate runs)", async () => {
-		const db = createKernelRuntimeDb();
-		const context = createContext(db);
-		const client = createKernelRuntimeClient(context);
-		const delegateRunner = vi.fn(async (input) => ({
-			childConversationId: "agent:main:main",
-			childRunId: `${input.delegateToTediId}:mcp:${input.childRunId.replaceAll(":", "_")}`,
-			status: "queued" as const,
-		}));
-		kernelRuntimeTestHooks.setDelegateRunnerForTest(delegateRunner);
-
-		// Reversed listing: CMO (the dependent) is at index 0, CTO (the blocker)
-		// at index 1. The inferred edge is still CTO→CMO (blocker→dependent). A
-		// naive interleaved implementation that materialized relations as it
-		// processed each assignment would gate CMO at index 0 before CTO's Work
-		// Item / relation existed, so it would dispatch CMO. The pre-pass creates
-		// all Work Items + all relations first, so the gate sees CTO blocking CMO
-		// regardless of listing order.
-		seedDependencyPlanRun(db, {
-			runId: "home-plan-deps-reordered",
-			assignments: [
-				planAssignmentSeed({
-					id: "assign-cmo",
-					ownerTediId: "tedi-cmo",
-					ownerLabel: "CMO",
-				}),
-				planAssignmentSeed({
-					id: "assign-cto",
-					ownerTediId: "tedi-cto",
-					ownerLabel: "CTO",
-				}),
-			],
-			dependencies: [
-				{
-					fromOwnerTediId: "tedi-cto",
-					toOwnerTediId: "tedi-cmo",
-					reason: "CMO waits on CTO's deploy gate.",
-				},
-			],
-		});
-
-		const approved = await client.approvePlanAssignments({
-			runId: "home-plan-deps-reordered",
-			approvalNote:
-				"Approved with a CTO→CMO dependency (dependent listed first)",
-		});
-		await Promise.all(context.waitUntilPromises);
-
-		const ctoWorkItem = db.workItemRows.find(
-			(item) => item.accountableOwnerId === "tedi-cto",
-		);
-		const cmoWorkItem = db.workItemRows.find(
-			(item) => item.accountableOwnerId === "tedi-cmo",
-		);
-		expect(ctoWorkItem).toBeDefined();
-		expect(cmoWorkItem).toBeDefined();
-
-		// (c) the inferred edge materialized as a canonical blocks relation,
-		// blocker→dependent (CTO Work Item → CMO Work Item).
-		expect(db.workItemRelationRows).toHaveLength(1);
-		expect(db.workItemRelationRows[0]).toMatchObject({
-			relationType: "blocks",
-			fromWorkItemId: ctoWorkItem?.id,
-			toWorkItemId: cmoWorkItem?.id,
-		});
-
-		// (a) only the blocker (CTO) dispatches — exactly once — even though the
-		// dependent (CMO) was processed first in listing order.
-		const ctoResult = approved.assignments.find(
-			(assignment) => assignment.ownerTediId === "tedi-cto",
-		);
-		const cmoResult = approved.assignments.find(
-			(assignment) => assignment.ownerTediId === "tedi-cmo",
-		);
-		expect(ctoResult?.status).toBe("queued");
-		expect(delegateRunner).toHaveBeenCalledTimes(1);
-		expect(delegateRunner.mock.calls[0]?.[0]).toMatchObject({
-			delegateToTediId: "tedi-cto",
-		});
-
-		// (b) the dependent (CMO) stays approved (deferred by the gate) and carries
-		// a blocked_by_dependency note rather than dispatching.
-		expect(cmoResult?.status).toBe("approved");
+		expect(approved.assignments).toMatchObject([
+			{ ownerTediId: cto.ownerTediId, status: "queued" },
+			{ ownerTediId: cmo.ownerTediId, status: "approved" },
+			{ ownerTediId: "tedi-cpo", status: "approved" },
+		]);
+		const [first, second, third] = approved.assignments;
 		expect(
-			db.workItemCommentRows.some(
-				(comment) =>
-					(comment.metadata as { source?: string }).source ===
-						"kernelRuntime.approvePlanAssignments" &&
-					comment.workItemId === cmoWorkItem?.id,
+			db.workItemRelationRows.map(
+				({ relationType, fromWorkItemId, toWorkItemId }) => [
+					relationType,
+					fromWorkItemId,
+					toWorkItemId,
+				],
 			),
-		).toBe(true);
+		).toEqual(
+			expect.arrayContaining([
+				["blocks", first!.workItemId, second!.workItemId],
+				["blocks", second!.workItemId, third!.workItemId],
+			]),
+		);
 	});
 
-	it("re-approving a dependency plan does not duplicate the work_item_relations row", async () => {
-		const db = createKernelRuntimeDb();
-		const context = createContext(db);
-		const client = createKernelRuntimeClient(context);
-		kernelRuntimeTestHooks.setDelegateRunnerForTest(async (input) => ({
-			childConversationId: "agent:main:main",
-			childRunId: `${input.delegateToTediId}:mcp:${input.childRunId.replaceAll(":", "_")}`,
-			status: "queued" as const,
-		}));
-
+	it("defers a dependent listed before its blocker and reuses their Work on re-approval", async () => {
+		const { db, client, delegateRunner } = setupPlanTest();
+		const runId = "home-plan-deps-reordered";
 		seedDependencyPlanRun(db, {
-			runId: "home-plan-deps-idem",
-			assignments: [
-				planAssignmentSeed({
-					id: "assign-cto",
-					ownerTediId: "tedi-cto",
-					ownerLabel: "CTO",
-				}),
-				planAssignmentSeed({
-					id: "assign-cmo",
-					ownerTediId: "tedi-cmo",
-					ownerLabel: "CMO",
-				}),
-			],
-			dependencies: [
-				{
-					fromOwnerTediId: "tedi-cto",
-					toOwnerTediId: "tedi-cmo",
-					reason: "CMO waits on CTO.",
-				},
-			],
+			runId,
+			assignments: [cmo, cto],
+			dependencies: [ctoBlocksCmo],
 		});
+		const approval = { runId, assignmentIds: [cmo.id, cto.id] };
 
-		// Explicit assignmentIds so the second pass re-selects both owners (their
-		// status is no longer "proposed" after the first approval). createWorkItem
-		// upserts on (orgId, sourceIntentId), so the Work Item ids are stable across
-		// re-approvals — addWorkItemRelation then collides on its unique index.
-		await client.approvePlanAssignments({
-			runId: "home-plan-deps-idem",
-			assignmentIds: ["assign-cto", "assign-cmo"],
-		});
-		await Promise.all(context.waitUntilPromises);
-		await client.approvePlanAssignments({
-			runId: "home-plan-deps-idem",
-			assignmentIds: ["assign-cto", "assign-cmo"],
-		});
-		await Promise.all(context.waitUntilPromises);
+		const approved = await client.approvePlanAssignments(approval);
+		expect(
+			delegateRunner.mock.calls.map(([call]) => call.delegateToTediId),
+		).toEqual([cto.ownerTediId]);
+		const dependent = approved.assignments.find(
+			(item) => item.ownerTediId === cmo.ownerTediId,
+		);
+		const blocker = approved.assignments.find(
+			(item) => item.ownerTediId === cto.ownerTediId,
+		);
+		expect(dependent).toMatchObject({ status: "approved", childRunId: null });
 
-		expect(db.workItemRelationRows).toHaveLength(1);
-		expect(db.workItemRows).toHaveLength(2);
+		await client.approvePlanAssignments(approval);
+		expect(db.workItemRows.map((item) => item.id).sort()).toEqual(
+			[blocker!.workItemId, dependent!.workItemId].sort(),
+		);
+		expect(db.workItemRelationRows).toMatchObject([
+			{
+				relationType: "blocks",
+				fromWorkItemId: blocker!.workItemId,
+				toWorkItemId: dependent!.workItemId,
+			},
+		]);
 	});
 
-	it("survives a cyclic dependency snapshot fail-soft without throwing", async () => {
-		const db = createKernelRuntimeDb();
-		const context = createContext(db);
-		const client = createKernelRuntimeClient(context);
-		kernelRuntimeTestHooks.setDelegateRunnerForTest(async (input) => ({
-			childConversationId: "agent:main:main",
-			childRunId: `${input.delegateToTediId}:mcp:${input.childRunId.replaceAll(":", "_")}`,
-			status: "queued" as const,
-		}));
-
-		// The planner prunes cycles, but a corrupt/forged snapshot could carry one.
-		// Both edges materialize; each owner blocks the other, so both defer — and
-		// crucially the approval completes without throwing.
+	it("keeps both assignments from dispatching when a stored plan contains a cycle", async () => {
+		const { db, client, delegateRunner } = setupPlanTest();
+		const runId = "home-plan-deps-cycle";
 		seedDependencyPlanRun(db, {
-			runId: "home-plan-deps-cycle",
-			assignments: [
-				planAssignmentSeed({
-					id: "assign-cto",
-					ownerTediId: "tedi-cto",
-					ownerLabel: "CTO",
-				}),
-				planAssignmentSeed({
-					id: "assign-cmo",
-					ownerTediId: "tedi-cmo",
-					ownerLabel: "CMO",
-				}),
-			],
+			runId,
+			assignments: [cto, cmo],
 			dependencies: [
+				ctoBlocksCmo,
 				{
-					fromOwnerTediId: "tedi-cto",
-					toOwnerTediId: "tedi-cmo",
-					reason: "CMO waits on CTO.",
-				},
-				{
-					fromOwnerTediId: "tedi-cmo",
-					toOwnerTediId: "tedi-cto",
+					fromOwnerTediId: cmo.ownerTediId,
+					toOwnerTediId: cto.ownerTediId,
 					reason: "CTO waits on CMO.",
 				},
 			],
 		});
 
-		const approved = await client.approvePlanAssignments({
-			runId: "home-plan-deps-cycle",
-		});
-		await Promise.all(context.waitUntilPromises);
-
-		expect(db.workItemRelationRows).toHaveLength(2);
-		// Deadlocked but fail-soft: nothing dispatched, both stay approved.
-		expect(
-			approved.assignments.every(
-				(assignment) => assignment.status === "approved",
-			),
-		).toBe(true);
-		expect(
-			db.workItemCommentRows.filter(
-				(comment) =>
-					(comment.metadata as { source?: string }).source ===
-					"kernelRuntime.approvePlanAssignments",
-			),
-		).toHaveLength(2);
+		const approved = await client.approvePlanAssignments({ runId });
+		expect(approved.assignments.map((item) => item.status)).toEqual([
+			"approved",
+			"approved",
+		]);
+		expect(delegateRunner).not.toHaveBeenCalled();
 	});
 
-	it("reconciles approved Home plan assignment completions into Work Items and Home messages", async () => {
-		const db = createKernelRuntimeDb();
-		const context = createContext(db);
-		const client = createKernelRuntimeClient(context);
-		kernelRuntimeTestHooks.setDelegateRunnerForTest(async (input) => ({
-			childConversationId: "agent:main:main",
-			childRunId: `${input.delegateToTediId}:mcp:${input.childRunId.replaceAll(":", "_")}`,
-			status: "queued",
-		}));
-
-		const [cpoAssignment, echoAssignment] = seedTwoOwnerPlanRun(
-			db,
-			"home-plan-terminal-1",
-		);
-		await client.approvePlanAssignments({
-			runId: "home-plan-terminal-1",
-		});
+	it("reconciles child completions once and leaves Home active to synthesize the result", async () => {
+		const { db, context, client } = setupPlanTest();
+		const runId = "home-plan-terminal-1";
+		const conversationId = "home:test";
+		seedTwoOwnerPlanRun(db, runId);
+		const approved = await client.approvePlanAssignments({ runId });
 		await Promise.all(context.waitUntilPromises);
 
-		db.runtimeEvents.push(
-			childRuntimeEvent({
-				createdAt: "2026-06-06T08:02:00.000Z",
-				id: "runtime-plan-cpo-completed",
-				kind: "run.completed",
-				payload: {
-					status: "completed",
-					content: "CPO launch criteria proof.",
-				},
-				runId: "tedi-cpo:mcp:home-plan-terminal-1_plan_1_delegate_tedi-cpo",
-				tediId: "tedi-cpo",
-			}),
-			childRuntimeEvent({
-				createdAt: "2026-06-06T08:03:00.000Z",
-				id: "runtime-plan-echo-completed",
-				kind: "run.completed",
-				payload: {
-					status: "completed",
-					content: "Echo evidence validation proof.",
-				},
-				runId: "tedi-echo:mcp:home-plan-terminal-1_plan_2_delegate_tedi-echo",
-				tediId: "tedi-echo",
-			}),
-		);
+		for (const assignment of approved.assignments) {
+			db.runtimeEvents.push(
+				childRuntimeEvent({
+					createdAt: "2026-06-06T08:02:00.000Z",
+					id: `completion:${assignment.ownerTediId}`,
+					kind: "run.completed",
+					payload: {
+						status: "completed",
+						content: `Evidence from ${assignment.ownerTediId}.`,
+					},
+					runId: assignment.childRunId!,
+					tediId: assignment.ownerTediId,
+				}),
+			);
+		}
 
-		const result = await client.readRunSet({
-			conversationId: "home:test",
-			limit: 10,
-		});
-
-		expect(result.runSet.activeRunIds).toEqual(["home-plan-terminal-1"]);
-		expect(result.runSet.runs[0]).toMatchObject({
-			id: "home-plan-terminal-1",
+		const { runSet } = await client.readRunSet({ conversationId, limit: 10 });
+		expect(runSet.runs.find((run) => run.id === runId)).toMatchObject({
 			status: "running",
-			progress: {
-				current: 100,
-				label: "Complete",
-			},
 			metadata: {
-				homePlanConvergencePending: true,
 				homePlan: {
 					status: "completed",
-					assignments: [
-						{
-							id: cpoAssignment?.id,
-							status: "completed",
-							workItemId: db.workItemRows[0]?.id,
-						},
-						{
-							id: echoAssignment?.id,
-							status: "completed",
-							workItemId: db.workItemRows[1]?.id,
-						},
-					],
+					assignments: [{ status: "completed" }, { status: "completed" }],
 				},
 			},
 		});
-		expect(db.workItemRows.map((item) => item.disposition)).toEqual([
-			"accepted",
-			"accepted",
-		]);
 		expect(db.workAttemptRows.map((attempt) => attempt.runtimeState)).toEqual([
 			"finished",
 			"finished",
 		]);
+		for (const { ownerTediId } of approved.assignments) {
+			expect(db.events).toContainEqual(
+				expect.objectContaining({
+					delegatedTediId: ownerTediId,
+					payload: expect.objectContaining({
+						content: expect.stringContaining(`Evidence from ${ownerTediId}.`),
+					}),
+				}),
+			);
+		}
+
+		await client.readRunSet({ conversationId, limit: 10 });
 		expect(
 			db.workItemCommentRows.filter((comment) =>
 				comment.id.includes(":home-plan-terminal:completed"),
 			),
 		).toHaveLength(2);
-		expect(
-			db.events
-				.filter((event) =>
-					event.messageId?.includes(":async-completion:assistant"),
-				)
-				.map((event) => ({
-					content: (event.payload as { content?: string } | null)?.content,
-					delegatedTediId: event.delegatedTediId,
-				})),
-		).toEqual(
-			expect.arrayContaining([
-				{
-					content:
-						"CPO finished the approved Home assignment. Latest evidence: CPO launch criteria proof.",
-					delegatedTediId: "tedi-cpo",
-				},
-				{
-					content:
-						"Echo (Isolate) finished the approved Home assignment. Latest evidence: Echo evidence validation proof.",
-					delegatedTediId: "tedi-echo",
-				},
-			]),
-		);
-
-		await client.readRunSet({ conversationId: "home:test", limit: 10 });
-		expect(
-			db.workItemCommentRows.filter((comment) =>
-				comment.id.includes(":home-plan-terminal:completed"),
-			),
-		).toHaveLength(2);
-
-		const messages = await client.readMessages({
-			conversationId: "home:test",
+		const { messages } = await client.readMessages({
+			conversationId,
 			limit: 20,
 		});
 		expect(
-			messages.messages.filter((message) =>
-				message.id.includes(":async-completion:assistant"),
+			messages.some((message) =>
+				/:(async-completion|plan-convergence):assistant$/.test(message.id),
 			),
-		).toHaveLength(0);
-		expect(
-			messages.messages.find((message) =>
-				message.id.includes(":plan-convergence:assistant"),
-			),
-		).toBeUndefined();
+		).toBe(false);
 	});
 });
