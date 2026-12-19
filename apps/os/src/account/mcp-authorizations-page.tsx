@@ -8,7 +8,7 @@ import {
 } from "@/components/kumo/collapsible";
 import { createTanstackQueryUtils } from "@orpc/tanstack-query";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { osApi } from "@/lib/api";
 import { allMyOrganizationsQueryOptions } from "./query-options";
 import { AccountFrame } from "./account-frame";
@@ -287,6 +287,13 @@ export function McpAuthorizationsPage() {
 			]);
 		},
 	});
+	const emptyPage = query.data?.items.length === 0;
+	const shouldStepBack =
+		offset > 0 && emptyPage && query.isSuccess && query.fetchStatus === "idle";
+	useEffect(() => {
+		if (shouldStepBack) setOffset(offset - PAGE_SIZE);
+	}, [offset, shouldStepBack]);
+
 	return (
 		<AccountFrame
 			activePath="/account/authorizations"
@@ -323,7 +330,7 @@ export function McpAuthorizationsPage() {
 						retrying={query.isFetching}
 					/>
 				) : null}
-				{query.data?.items.length === 0 ? (
+				{offset === 0 && emptyPage ? (
 					<Text tone="secondary">No app has asked for access yet.</Text>
 				) : null}
 				{query.data?.items.length ? (

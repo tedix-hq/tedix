@@ -57,23 +57,23 @@ async function click(name: string) {
 	await flush();
 }
 
+const application = {
+	mcpServerId: "server-1",
+	clientId: "client-1",
+	clientName: "ChatGPT",
+	revision: 1,
+	status: "active",
+	providerStatus: "present",
+	selectedTenantIds: [],
+	approvedScopes: [],
+	updatedAt: "2026-12-01T00:00:00.000Z",
+};
+
 beforeEach(() => {
 	vi.clearAllMocks();
 	organizations.listAllMine.mockResolvedValue({ data: [] });
 	organizations.listMcpAuthorizations.mockResolvedValue({
-		items: [
-			{
-				mcpServerId: "server-1",
-				clientId: "client-1",
-				clientName: "ChatGPT",
-				revision: 1,
-				status: "active",
-				providerStatus: "present",
-				selectedTenantIds: [],
-				approvedScopes: [],
-				updatedAt: "2026-12-01T00:00:00.000Z",
-			},
-		],
+		items: [application],
 		hasMore: false,
 	});
 	organizations.listMcpSignIns.mockResolvedValue({
@@ -95,10 +95,13 @@ beforeEach(() => {
 	organizations.revokeMcpSignIn.mockResolvedValue({});
 	container = document.createElement("div");
 	document.body.append(container);
+	root = createRoot(container);
+});
+
+async function renderPage() {
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
 	});
-	root = createRoot(container);
 	act(() =>
 		root.render(
 			<QueryClientProvider client={client}>
@@ -106,7 +109,8 @@ beforeEach(() => {
 			</QueryClientProvider>,
 		),
 	);
-});
+	await flush();
+}
 
 afterEach(() => {
 	act(() => root.unmount());
@@ -115,7 +119,7 @@ afterEach(() => {
 
 describe("McpAuthorizationsPage", () => {
 	it("confirms a disabled app with a toast naming it", async () => {
-		await flush();
+		await renderPage();
 		await click("Disable Tedix access for ChatGPT");
 		await click("Disable access");
 		expect(organizations.disableMcpAuthorization).toHaveBeenCalled();
@@ -124,8 +128,44 @@ describe("McpAuthorizationsPage", () => {
 		);
 	});
 
+	it("returns to the first page when disabling the last app on page two", async () => {
+		organizations.listMcpAuthorizations.mockImplementation(
+			async ({ offset }: { offset: number }) => {
+				const disabled =
+					organizations.disableMcpAuthorization.mock.calls.length > 0;
+				if (offset === 0) return { items: [application], hasMore: !disabled };
+				return {
+					items: disabled
+						? []
+						: [
+								{
+									...application,
+									clientId: "client-3",
+									clientName: "Last app",
+								},
+							],
+					hasMore: false,
+				};
+			},
+		);
+
+		await renderPage();
+		await click("Next");
+		expect(organizations.listMcpAuthorizations).toHaveBeenLastCalledWith(
+			{ limit: 20, offset: 20 },
+			expect.anything(),
+		);
+		await click("Disable Tedix access for Last app");
+		await click("Disable access");
+
+		expect(container.textContent).toContain("ChatGPT");
+		expect(container.textContent).not.toContain(
+			"No app has asked for access yet.",
+		);
+	});
+
 	it("confirms an ended sign-in with a toast naming the agent", async () => {
-		await flush();
+		await renderPage();
 		await click("End this Claude Code sign-in");
 		await click("End sign-in");
 		expect(organizations.revokeMcpSignIn).toHaveBeenCalled();
