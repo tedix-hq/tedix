@@ -124,13 +124,11 @@ function layoutKnowledgeGraph(
 	edges: readonly KnowledgeEdgeInput[],
 ): KnowledgeLayout {
 	const byId = new Map(nodes.map((node) => [node.id, node]));
-	const resolved = edges.filter(
-		(edge) =>
-			edge.source !== edge.target &&
-			byId.has(edge.source) &&
-			byId.has(edge.target),
+	const inSubgraph = edges.filter(
+		(edge) => byId.has(edge.source) && byId.has(edge.target),
 	);
-	const unresolvedEdgeCount = edges.length - resolved.length;
+	const resolved = inSubgraph.filter((edge) => edge.source !== edge.target);
+	const unresolvedEdgeCount = edges.length - inSubgraph.length;
 
 	const degree = new Map<string, number>();
 	for (const edge of resolved) {
