@@ -72,7 +72,7 @@ import {
 	findCurrentFactsByTopicKey,
 	findFactBySourceHash,
 } from "@tedix/db/queries/memory-graph/facts";
-import { FactChangeBudgetExceeded } from "@tedix/db/queries/memory-graph/memory-adapter";
+import { FactChangeBudgetExceeded } from "@tedix/db/queries/memory-graph/fact-change-recorder";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { listWorkActivity } from "@tedix/db/queries/work-items/activity";
 import type { Tedi } from "@tedix/db/schema/tedis";

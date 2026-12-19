@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
-import { FactChangeBudgetExceeded } from "@tedix/db/queries/memory-graph/memory-adapter";
+import { FactChangeBudgetExceeded } from "@tedix/db/queries/memory-graph/fact-change-recorder";
 
 const mocks = vi.hoisted(() => ({
 	get: vi.fn(),

@@ -10,7 +10,7 @@ import { refreshConsolidatedForFact } from "./consolidation";
 import { and, asc, eq, isNull, sql, type SQL } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { memoryFacts as d1MemoryFacts } from "../../schema/memory-facts";
-import type { FactChangeRecorder } from "./memory-adapter";
+import type { FactChangeRecorder } from "./fact-change-recorder";
 import { freshReadMarkExists } from "../read-marks";
 
 /**

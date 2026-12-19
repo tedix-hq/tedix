@@ -33,7 +33,7 @@ import {
 import {
 	FactChangeBudgetExceeded,
 	type FactChangeRecorder,
-} from "./memory-adapter";
+} from "./fact-change-recorder";
 import { batchNonEmpty } from "../../utils/batch";
 
 export type {

@@ -17,7 +17,7 @@ import {
 	createFact,
 	findCurrentFactsByTopicKey,
 } from "@tedix/db/queries/memory-graph/facts";
-import { FactChangeBudgetExceeded } from "@tedix/db/queries/memory-graph/memory-adapter";
+import { FactChangeBudgetExceeded } from "@tedix/db/queries/memory-graph/fact-change-recorder";
 import { decisionLessonEvidence } from "@tedix/db/queries/memory-graph/agent-lesson-evidence";
 import { listArchivedLearningFeedLessons } from "@tedix/db/queries/memory-graph/learning-feed-lessons";
 import { toJsonRecord } from "@tedix/db/utils/json";

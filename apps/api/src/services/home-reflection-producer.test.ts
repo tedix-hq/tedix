@@ -4,7 +4,7 @@ import {
 	listHomePlanDecisionEvents,
 } from "@tedix/db/queries/home-reflection";
 import { createFact } from "@tedix/db/queries/memory-graph/facts";
-import { FactChangeBudgetExceeded } from "@tedix/db/queries/memory-graph/memory-adapter";
+import { FactChangeBudgetExceeded } from "@tedix/db/queries/memory-graph/fact-change-recorder";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import { mineHomeOperatorDecisions } from "./home-reflection-producer";
 

@@ -4,7 +4,7 @@ import { getOrCreateDomain } from "@tedix/db/queries/memory-graph/domains";
 import { createEdge } from "@tedix/db/queries/memory-graph/edges";
 import { invalidateFact } from "@tedix/db/queries/memory-graph/fact-lifecycle";
 import { createFact, updateFact } from "@tedix/db/queries/memory-graph/facts";
-import { FactChangeBudgetExceeded } from "@tedix/db/queries/memory-graph/memory-adapter";
+import { FactChangeBudgetExceeded } from "@tedix/db/queries/memory-graph/fact-change-recorder";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { isReplaceableLesson } from "./learning-feed-lessons";
 import {

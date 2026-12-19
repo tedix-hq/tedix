@@ -82,6 +82,8 @@
 		"./queries/memory-graph/consolidation": "./src/queries/memory-graph/consolidation.ts",
 		"./queries/memory-graph/observations": "./src/queries/memory-graph/observations.ts",
 		"./queries/memory-graph/memory-adapter": "./src/queries/memory-graph/memory-adapter.ts",
+		"./queries/memory-graph/memory-revisions": "./src/queries/memory-graph/memory-revisions.ts",
+		"./queries/memory-graph/fact-change-recorder": "./src/queries/memory-graph/fact-change-recorder.ts",
 		"./queries/memory-graph/browse": "./src/queries/memory-graph/browse.ts",
 		"./queries/today-project": "./src/queries/today-project.ts",
 		"./queries/os-workspaces/provisioning": "./src/queries/os-workspaces/provisioning.ts",

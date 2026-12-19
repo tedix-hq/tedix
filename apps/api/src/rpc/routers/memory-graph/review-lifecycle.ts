@@ -2,9 +2,9 @@ import { auditActor } from "../../audit-helpers";
 import {
 	OrganizationMemoryAdapter,
 	OrganizationMemoryRevisionError,
-	listRecentOrganizationMemoryRevisions,
 	type FactMutationUpdates,
 } from "@tedix/db/queries/memory-graph/memory-adapter";
+import { listRecentOrganizationMemoryRevisions } from "@tedix/db/queries/memory-graph/memory-revisions";
 import {
 	organizationMemoryWriter,
 	rollbackOrganizationMemoryRevision,
