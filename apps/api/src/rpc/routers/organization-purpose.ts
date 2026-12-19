@@ -5,9 +5,9 @@ import { organizationPurposeContract } from "@tedix/api-contract/contracts/organ
 import {
 	createPurposeCharterRevision,
 	getActivePurposeCharter,
-	getOrganizationOwnerBrief,
 	listPurposeCharterRevisions,
-} from "@tedix/db/queries/organization-purpose";
+} from "@tedix/db/queries/organization-purpose/charter-revisions";
+import { getOrganizationOwnerBrief } from "@tedix/db/queries/organization-purpose/owner-brief";
 import { requireOrgId } from "../org-scope";
 import { AUTHZ, withAuthorization } from "../orpc-authorization";
 import { type BaseContext } from "../orpc";

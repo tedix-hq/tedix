@@ -39,7 +39,7 @@ import {
 } from "@tedix/auth/browser-mcp-scopes";
 import { ALL_PERMISSIONS } from "@tedix/auth/rbac";
 import { isPlatformPrincipal } from "@tedix/auth/types";
-import { getActivePurposeCharter } from "@tedix/db/queries/organization-purpose";
+import { getActivePurposeCharter } from "@tedix/db/queries/organization-purpose/charter-revisions";
 import {
 	getOrganizationOsTheme,
 	getOrganizationProfile,

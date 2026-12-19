@@ -19,7 +19,7 @@ vi.mock("@tedix/db/queries/member-reads", async (original) => ({
 	getMemberByUserId: mocks.getMemberByUserId,
 }));
 
-vi.mock("@tedix/db/queries/organization-purpose", () => ({
+vi.mock("@tedix/db/queries/organization-purpose/charter-revisions", () => ({
 	getPurposeCharterById: mocks.getPurposeCharterById,
 }));
 

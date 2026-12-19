@@ -6,9 +6,9 @@ import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
 	createPurposeCharterRevision,
-	getOrganizationOwnerBrief,
 	listPurposeCharterRevisions,
-} from "./organization-purpose";
+} from "./organization-purpose/charter-revisions";
+import { getOrganizationOwnerBrief } from "./organization-purpose/owner-brief";
 import { createObjective } from "./tedi-objectives";
 import { createWorkItem } from "./work-items/work-item-create";
 

@@ -27,7 +27,12 @@ import {
 	getOrganizationAggregatorGateways,
 } from "./member-memberships";
 import * as domains from "./organization-domains";
-import * as purpose from "./organization-purpose";
+import {
+	createPurposeCharterRevision,
+	getPurposeCharterById,
+	listPurposeCharterRevisions,
+} from "./organization-purpose/charter-revisions";
+import { getOrganizationOwnerBrief } from "./organization-purpose/owner-brief";
 import * as secrets from "./organization-secrets";
 import { ensureOrgAndMember, ensurePersonalOrg } from "./organization-sync";
 import * as organizationQueries from "./organizations/records";
@@ -281,17 +286,15 @@ for (const store of ["d1", "postgres"] as const) {
 				revisionReason: "Initial",
 				createdAt: now,
 			};
-			await purpose.createPurposeCharterRevision(db, charter);
-			await purpose.createPurposeCharterRevision(db, {
+			await createPurposeCharterRevision(db, charter);
+			await createPurposeCharterRevision(db, {
 				...charter,
 				id: "charter-2",
 				purpose: "Second",
 			});
-			await expectUniqueViolation(
-				purpose.createPurposeCharterRevision(db, charter),
-			);
+			await expectUniqueViolation(createPurposeCharterRevision(db, charter));
 			expect(
-				(await purpose.listPurposeCharterRevisions(db, "org-a")).map((row) => [
+				(await listPurposeCharterRevisions(db, "org-a")).map((row) => [
 					row.version,
 					row.status,
 				]),
@@ -300,11 +303,10 @@ for (const store of ["d1", "postgres"] as const) {
 				[1, "superseded"],
 			]);
 			expect(
-				(await purpose.getPurposeCharterById(db, "charter-1", "org-a"))
-					?.principles,
+				(await getPurposeCharterById(db, "charter-1", "org-a"))?.principles,
 			).toEqual(["Keep evidence"]);
 			expect(
-				await purpose.getPurposeCharterById(db, "charter-1", "org-b"),
+				await getPurposeCharterById(db, "charter-1", "org-b"),
 			).toBeUndefined();
 			const charterTable = coreTable(db, organizationPurposeCharters);
 			const next = { ...charter, activatedAt: now, version: 3 };
@@ -333,7 +335,7 @@ for (const store of ["d1", "postgres"] as const) {
 				{ ...work, id: "work-b", orgId: "org-b", title: "Beta work" },
 			]);
 			expect(
-				await purpose.getOrganizationOwnerBrief(db, { orgId: "org-a", now }),
+				await getOrganizationOwnerBrief(db, { orgId: "org-a", now }),
 			).toMatchObject({
 				purposeCharter: { id: "charter-2" },
 				drift: { openWorkCount: 1, unlinkedOpenWorkCount: 1 },
