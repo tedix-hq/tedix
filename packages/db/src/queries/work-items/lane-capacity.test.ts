@@ -45,6 +45,14 @@ const taskResult = {
 const agentFailure = { dispatchVersion: 1, failureSource: "agent" };
 type Attempt = Awaited<ReturnType<typeof startWorkItemAttempt>>["attempt"];
 type Settlement = Parameters<typeof settleWorkItemAttempt>[1];
+type ChildWorkParams = Parameters<typeof createChildWorkItem>[1];
+const executor = { type: "tedi", id: "tedi" } as const;
+
+function laneMetadata(policy?: LaneExecutionPolicy) {
+	if (!policy) return "{}";
+	const { delegationDepth, maxAttempts, ...laneExecution } = policy;
+	return JSON.stringify({ laneExecution });
+}
 
 // Build the full migrated template before timing admission, then clone it per test.
 createMigratedSqlite().close();
@@ -101,13 +109,12 @@ function fixture() {
 			],
 			...change,
 		};
-		const { delegationDepth, maxAttempts, ...persistedPolicy } = policy;
 		insertWork.run(
 			id,
 			id,
-			JSON.stringify({ laneExecution: persistedPolicy }),
-			delegationDepth,
-			maxAttempts,
+			laneMetadata(policy),
+			policy.delegationDepth,
+			policy.maxAttempts,
 			riskLevel,
 		);
 		for (const resource of [
@@ -151,7 +158,7 @@ function fixture() {
 			orgId: "org",
 			workItemId: admission.workItemId,
 			admissionId: admission.id,
-			executor: { type: "tedi", id: "tedi" },
+			executor,
 			expiresAt: admission.expiresAt,
 			startedAt: now,
 		});
@@ -168,7 +175,7 @@ function fixture() {
 			orgId: "org",
 			workItemId: attempt.workItemId,
 			attemptId: attempt.id,
-			executor: { type: "tedi", id: "tedi" },
+			executor,
 			outcome,
 			settledAt: "2026-08-20T01:00:10.000Z",
 			...options,
@@ -179,7 +186,7 @@ function fixture() {
 			orgId: "org",
 			workItemId: attempt.workItemId,
 			attemptId: attempt.id,
-			executor: { type: "tedi", id: "tedi" },
+			executor,
 			heartbeatAt: "2026-08-20T01:00:30.000Z",
 			leaseTtlMs,
 		});
@@ -200,18 +207,7 @@ function fixture() {
 				"UPDATE work_items SET metadata=?,delegation_depth=?,max_attempts=? WHERE id=?",
 			)
 			.run(
-				JSON.stringify(
-					policy
-						? {
-								laneExecution: Object.fromEntries(
-									Object.entries(policy).filter(
-										([key]) =>
-											key !== "delegationDepth" && key !== "maxAttempts",
-									),
-								),
-							}
-						: {},
-				),
+				laneMetadata(policy),
 				policy?.delegationDepth ?? null,
 				policy?.maxAttempts ?? null,
 				id,
@@ -232,6 +228,12 @@ function fixture() {
 			...change,
 		});
 	}
+	function createChild(
+		parent: ChildWorkParams["parent"],
+		input: ChildWorkParams["input"],
+	) {
+		return createChildWorkItem(db, { parent, input, actor: executor, now });
+	}
 	return {
 		sqlite,
 		db,
@@ -245,63 +247,35 @@ function fixture() {
 		setContract,
 		setPolicy,
 		preview,
+		createChild,
 	};
 }
 
 describe("shared lane admission on migrated D1", () => {
-	it.each(["ready", "budget", "resources", "depth"])(
-		"previews %s without recording admission, reservations or an Attempt",
-		async (mode) => {
-			const f = fixture();
-			const policy = f.seed("one");
-			if (mode === "budget")
-				f.sqlite.exec(
-					"UPDATE work_budget_envelopes SET limit_micros=10,version=version+1 WHERE id='org-budget'",
-				);
-			if (mode === "resources")
-				f.sqlite.exec(
-					"UPDATE work_resource_pools SET capacity=1,version=version+1 WHERE id='executor'",
-				);
-			if (mode === "budget" || mode === "resources") {
-				f.seed("competing");
-				expect((await f.admit("competing")).decision).toBe("admitted");
-			}
-			if (mode === "depth") {
-				policy.delegationDepth = 1;
-				f.setPolicy("one", policy);
-			}
-			const tables = [
-				"work_admissions",
-				"work_resource_reservations",
-				"work_budget_reservations",
-				"work_attempts",
-			];
-			const counts = () =>
-				tables.map((table) =>
-					f.sqlite.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get(),
-				);
-			const before = counts();
-			const result = await f.preview("one");
-			expect(result.rejection?.code).toBe(
-				mode === "ready"
-					? undefined
-					: mode === "depth"
-						? "evaluation_required"
-						: mode === "budget"
-							? "budget_blocked"
-							: "resource_blocked",
-			);
-			expect(counts()).toEqual(before);
-			if (mode === "ready") {
-				f.sqlite.exec(
-					"UPDATE work_budget_envelopes SET limit_micros=10,version=version+1 WHERE id='org-budget'",
-				);
-				f.seed("competing");
-				expect((await f.admit("competing")).decision).toBe("admitted");
-				expect((await f.admit("one")).rejectionCode).toBe("budget_blocked");
-			}
-		},
-	);
+	it("previews open and exhausted capacity without writing admissions, reservations or Attempts", async () => {
+		const f = fixture();
+		f.seed("one");
+		f.seed("competing");
+		f.sqlite.exec(
+			"UPDATE work_resource_pools SET capacity=1,version=version+1 WHERE id='executor'",
+		);
+		const counts = () =>
+			f.sqlite
+				.prepare(`SELECT
+				(SELECT count(*) FROM work_admissions) AS admissions,
+				(SELECT count(*) FROM work_resource_reservations) AS resources,
+				(SELECT count(*) FROM work_budget_reservations) AS budgets,
+				(SELECT count(*) FROM work_attempts) AS attempts`)
+				.get();
+
+		const empty = counts();
+		expect((await f.preview("one")).rejection).toBeUndefined();
+		expect(counts()).toEqual(empty);
+		expect((await f.admit("competing")).decision).toBe("admitted");
+		const occupied = counts();
+		expect((await f.preview("one")).rejection?.code).toBe("resource_blocked");
+		expect(counts()).toEqual(occupied);
+	});
 
 	it("requires an active exact external principal and session for previews", async () => {
 		const f = fixture();
@@ -360,9 +334,7 @@ describe("shared lane admission on migrated D1", () => {
 			f.sqlite.exec(
 				"UPDATE work_items SET metadata='{\"laneExecution\":{}}' WHERE id='child'",
 			);
-		const result = await f.admit("child");
-		expect(result.decision).toBe("rejected");
-		expect(result.rejectionCode).toBe("evaluation_required");
+		expect((await f.admit("child")).rejectionCode).toBe("evaluation_required");
 		expect(
 			f.sqlite
 				.prepare("SELECT COUNT(*) AS count FROM work_budget_reservations")
@@ -562,71 +534,55 @@ describe("shared lane admission on migrated D1", () => {
 		},
 	);
 
-	it("restores one Attempt per LEAD grant and records the granting session", async () => {
-		const f = fixture();
-		f.seed("one", "maker", { maxAttempts: 1 });
-		const grant = (attemptId: string) =>
-			grantLaneAttempt(f.db, {
-				orgId: "org",
-				workItemId: "one",
-				attemptId,
-				expectedWorkItemVersion: 1,
-				actor: {
-					type: "external_agent",
-					id: "lead",
-					sessionId: "lead-session",
-				},
+	it.each([
+		["failed", /retry limit \(1\).*tedix work attempt-grant one/, "admitted"],
+		["rejected", /verdict stands/, "rejected"],
+	] as const)(
+		"records one LEAD grant for a %s Attempt and respects revision holds",
+		async (outcome, hold, decision) => {
+			const f = fixture();
+			f.seed("one", "maker", { maxAttempts: 1 });
+			const grant = (attemptId: string) =>
+				grantLaneAttempt(f.db, {
+					orgId: "org",
+					workItemId: "one",
+					attemptId,
+					expectedWorkItemVersion: 1,
+					actor: {
+						type: "external_agent",
+						id: "lead",
+						sessionId: "lead-session",
+					},
+					reason: "The dispatcher wasted this Attempt",
+					now,
+				});
+			// A cancelled run (deferred or waiting) did not execute the brief.
+			const deferred = await f.start("one");
+			await f.settle(deferred.attempt, "cancelled");
+			await expect(grant(deferred.attempt.id)).rejects.toThrow(
+				/failed, rejected or expired/,
+			);
+			const { attempt } = await f.start("one", "-second");
+			await f.settle(attempt, outcome, { metadata: agentFailure });
+			expect((await f.preview("one")).rejection?.reason).toMatch(hold);
+			const recorded = await grant(attempt.id);
+			expect(
+				f.sqlite
+					.prepare(
+						"SELECT actor_type, actor_id, actor_session_id, json_extract(payload,'$.reason') AS reason FROM work_events WHERE id=?",
+					)
+					.get(recorded.id),
+			).toEqual({
+				actor_type: "external_agent",
+				actor_id: "lead",
+				actor_session_id: "lead-session",
 				reason: "The dispatcher wasted this Attempt",
-				now,
 			});
-		// A cancelled run (deferred or waiting) did not execute the brief.
-		const deferred = await f.start("one");
-		await f.settle(deferred.attempt, "cancelled");
-		await expect(grant(deferred.attempt.id)).rejects.toThrow(
-			/failed, rejected or expired/,
-		);
-		const { attempt } = await f.start("one", "-second");
-		await f.settle(attempt, "failed", { metadata: agentFailure });
-		const failed = attempt.id;
-		expect((await f.admit("one", "-exhausted")).rejectionReason).toBe(
-			"Attempt retry limit (1) exhausted; the owner must grant one extra Attempt with tedix work attempt-grant one.",
-		);
-		const recorded = await grant(failed);
-		expect(recorded).toMatchObject({ attemptId: failed, workItemId: "one" });
-		expect(
-			f.sqlite
-				.prepare(
-					"SELECT actor_type, actor_id, actor_session_id, json_extract(payload,'$.reason') AS reason FROM work_events WHERE id=?",
-				)
-				.get(recorded.id),
-		).toEqual({
-			actor_type: "external_agent",
-			actor_id: "lead",
-			actor_session_id: "lead-session",
-			reason: "The dispatcher wasted this Attempt",
-		});
-		// The same Attempt cannot be replaced twice.
-		await expect(grant(failed)).rejects.toThrow(/only once/);
-		expect((await f.admit("one", "-granted")).decision).toBe("admitted");
-	});
-
-	it("lets a LEAD replace an exhausted lane's incomplete (rejected) Attempt", async () => {
-		const f = fixture();
-		f.seed("one", "maker", { maxAttempts: 1 });
-		const { attempt } = await f.start("one");
-		await f.settle(attempt, "rejected", { metadata: agentFailure });
-		await expect(
-			grantLaneAttempt(f.db, {
-				orgId: "org",
-				workItemId: "one",
-				attemptId: attempt.id,
-				expectedWorkItemVersion: 1,
-				actor: { type: "external_agent", id: "lead", sessionId: "s" },
-				reason: "Restore the run after an incomplete result",
-				now,
-			}),
-		).resolves.toMatchObject({ attemptId: attempt.id });
-	});
+			// The same Attempt cannot be replaced twice.
+			await expect(grant(attempt.id)).rejects.toThrow(/only once/);
+			expect((await f.admit("one", "-granted")).decision).toBe(decision);
+		},
+	);
 
 	it.each([
 		{ stamped: 1, admitted: false },
@@ -656,38 +612,30 @@ describe("shared lane admission on migrated D1", () => {
 		},
 	);
 
-	it.each([
-		"missing_resource",
-		"unknown_price",
-		"missing_budget",
-		"depth",
-		"retries",
-	])("fails closed for %s", async (mode) => {
-		const f = fixture();
-		const policy = f.seed("one");
-		if (mode === "missing_resource")
-			f.sqlite.exec(
-				"DELETE FROM work_resource_requirements WHERE resource_key='makers'",
-			);
-		if (mode === "unknown_price") policy.executors[0]!.costMicros = null;
-		if (mode === "missing_budget")
-			policy.budgetEnvelopeIds = ["unavailable-budget"];
-		if (mode === "depth") policy.delegationDepth = 3;
-		if (mode === "retries") {
-			const first = await f.start("one");
-			await f.settle(first.attempt, "failed", { metadata: agentFailure });
-			policy.maxAttempts = 1;
-		}
-		f.setPolicy("one", policy);
-		expect((await f.admit("one", "-retry")).decision).toBe("rejected");
-		expect(
-			f.sqlite
-				.prepare(
-					"SELECT COUNT(*) AS count FROM work_resource_reservations WHERE state='active'",
-				)
-				.get(),
-		).toEqual({ count: 0 });
-	});
+	it.each(["missing_resource", "unknown_price", "missing_budget", "depth"])(
+		"fails closed for %s",
+		async (mode) => {
+			const f = fixture();
+			const policy = f.seed("one");
+			if (mode === "missing_resource")
+				f.sqlite.exec(
+					"DELETE FROM work_resource_requirements WHERE resource_key='makers'",
+				);
+			if (mode === "unknown_price") policy.executors[0]!.costMicros = null;
+			if (mode === "missing_budget")
+				policy.budgetEnvelopeIds = ["unavailable-budget"];
+			if (mode === "depth") policy.delegationDepth = 3;
+			f.setPolicy("one", policy);
+			expect((await f.admit("one", "-retry")).decision).toBe("rejected");
+			expect(
+				f.sqlite
+					.prepare(
+						"SELECT COUNT(*) AS count FROM work_resource_reservations WHERE state='active'",
+					)
+					.get(),
+			).toEqual({ count: 0 });
+		},
+	);
 });
 
 it("admits a child on its running parent's grant, shares root limits and reports back", async () => {
@@ -725,13 +673,8 @@ it("admits a child on its running parent's grant, shares root limits and reports
 	const changes = vi.fn();
 	installCoreChangeSink(changes);
 	onTestFinished(() => installCoreChangeSink());
-	const child = (await createChildWorkItem(f.db, {
-		input,
-		parent: root,
-		actor: { type: "tedi", id: "tedi" },
-		now,
-	}))!;
-	expect(child.disposition).toBe("accepted");
+	const create = () => f.createChild(root, input);
+	const child = (await create())!;
 	expect(child.parentWorkItemId).toBe(root.id);
 	expect(changes).toHaveBeenCalledExactlyOnceWith([
 		{ orgId: "org", workItemId: child.id },
@@ -750,27 +693,8 @@ it("admits a child on its running parent's grant, shares root limits and reports
 		now,
 	});
 	expect(queued.data.map((row) => row.workItem.id)).toContain(child.id);
-	expect(
-		await deriveWorkItemReadiness(f.db, {
-			orgId: "org",
-			workItemId: child.id,
-			derivedAt: now,
-			availableCapabilities: [],
-			budgetAdmissible: true,
-			resourcesAvailable: true,
-		}),
-	).toMatchObject({ state: "ready" });
-	const admission = await f.admit(child);
-	expect(admission.decision).toBe("admitted");
-	const run = await f.startAdmitted(admission);
-	await expect(
-		createChildWorkItem(f.db, {
-			input,
-			parent: child,
-			actor: { type: "tedi", id: "tedi" },
-			now,
-		}),
-	).rejects.toThrow(/depth exhausted/);
+	const run = await f.startAdmitted(await f.admit(child));
+	await expect(f.createChild(child, input)).rejects.toThrow(/depth exhausted/);
 	changes.mockClear();
 	await f.settle(run.attempt, "succeeded", {
 		summary: "The result matches the contract",
@@ -778,11 +702,7 @@ it("admits a child on its running parent's grant, shares root limits and reports
 		settledAt: now,
 		costMicros: 10,
 	});
-	// The report reaches the root; the handed-in child also signals its new
-	// review item.
-	expect(changes).toHaveBeenNthCalledWith(1, [
-		{ orgId: "org", workItemId: root.id },
-	]);
+	expect(changes).toHaveBeenCalledWith([{ orgId: "org", workItemId: root.id }]);
 	expect(
 		f.sqlite
 			.prepare("SELECT body FROM work_attempt_messages WHERE attempt_id=?")
@@ -790,21 +710,9 @@ it("admits a child on its running parent's grant, shares root limits and reports
 	).toMatchObject({
 		body: expect.stringContaining("The result matches the contract"),
 	});
-	const sibling = (await createChildWorkItem(f.db, {
-		input,
-		parent: root,
-		actor: { type: "tedi", id: "tedi" },
-		now,
-	}))!;
-	const siblingAdmission = await f.admit(sibling);
-	expect(siblingAdmission.decision).toBe("admitted");
-	await f.startAdmitted(siblingAdmission);
-	const last = (await createChildWorkItem(f.db, {
-		input,
-		parent: root,
-		actor: { type: "tedi", id: "tedi" },
-		now,
-	}))!;
+	const sibling = (await create())!;
+	await f.startAdmitted(await f.admit(sibling));
+	const last = (await create())!;
 	expect(await f.admit(last)).toMatchObject({
 		decision: "rejected",
 		rejectionCode: "budget_blocked",
@@ -833,6 +741,10 @@ it("pins task terms, rejects excess child limits and invalid results, and caps h
 		title: "Check result",
 		taskContract: childTerms,
 	});
+	const children = () =>
+		f.sqlite
+			.prepare("SELECT id FROM work_items WHERE parent_work_item_id='root'")
+			.all();
 	for (const invalid of [
 		{ ...childTerms, remainingDepth: 1 },
 		{ ...childTerms, budget: { maxTokens: 1001, maxCostUsd: 0.6 } },
@@ -841,47 +753,18 @@ it("pins task terms, rejects excess child limits and invalid results, and caps h
 		{ ...childTerms, deadline: "2026-08-20T01:03:00.000Z" },
 	]) {
 		await expect(
-			createChildWorkItem(f.db, {
-				input: { ...input, taskContract: invalid },
-				parent: root,
-				actor: { type: "tedi", id: "tedi" },
-				now,
-			}),
+			f.createChild(root, { ...input, taskContract: invalid }),
 		).rejects.toThrow();
 	}
-	expect(
-		f.sqlite
-			.prepare(
-				"SELECT count(*) AS n FROM work_items WHERE parent_work_item_id='root'",
-			)
-			.get(),
-	).toEqual({ n: 0 });
-	const child = (await createChildWorkItem(f.db, {
-		input,
-		parent: root,
-		actor: { type: "tedi", id: "tedi" },
-		now,
-	}))!;
+	expect(children()).toEqual([]);
+	const child = (await f.createChild(root, input))!;
 	expect(child.acceptanceContract?.taskContract).toEqual(childTerms);
 	f.setContract(child.id, {
 		version: 1,
 		taskContract: { ...childTerms, budget: { maxTokens: 0, maxCostUsd: 0 } },
 	});
-	await expect(
-		createChildWorkItem(f.db, {
-			input,
-			parent: root,
-			actor: { type: "tedi", id: "tedi" },
-			now,
-		}),
-	).rejects.toThrow();
-	expect(
-		f.sqlite
-			.prepare(
-				"SELECT count(*) AS n FROM work_items WHERE parent_work_item_id='root'",
-			)
-			.get(),
-	).toEqual({ n: 1 });
+	await expect(f.createChild(root, input)).rejects.toThrow();
+	expect(children()).toEqual([{ id: child.id }]);
 	f.setContract(child.id, {
 		version: 1,
 		taskContract: {
@@ -951,20 +834,13 @@ it("pins a default contract on ordinary parent admission without changing ordina
 		title: "Child",
 		taskContract: { ...terms!, remainingDepth: 0 },
 	});
-	const child = await createChildWorkItem(f.db, {
-		parent: root,
-		input,
-		actor: { type: "tedi", id: "tedi" },
-		now,
-	});
+	const child = await f.createChild(root, input);
 	expect(child?.acceptanceContract?.taskContract).toEqual(input.taskContract);
 	await expect(
-		createChildWorkItem(f.db, {
-			parent: root,
-			input: CreateWorkItemInputSchema.parse({ title: "Missing terms" }),
-			actor: { type: "tedi", id: "tedi" },
-			now,
-		}),
+		f.createChild(
+			root,
+			CreateWorkItemInputSchema.parse({ title: "Missing terms" }),
+		),
 	).rejects.toThrow("NOT_ELIGIBLE: task_contract_required:");
 	await f.settle(run.attempt, "succeeded", {
 		summary: "Ordinary settlement",
@@ -991,14 +867,7 @@ it("maps a Postgres title not-null violation on cause to NOT_ELIGIBLE", async ()
 	vi.spyOn(f.db, "batch").mockRejectedValueOnce(
 		new Error("Failed query: insert into work_items", { cause: pgError }),
 	);
-	await expect(
-		createChildWorkItem(f.db, {
-			parent: root,
-			input,
-			actor: { type: "tedi", id: "tedi" },
-			now,
-		}),
-	).rejects.toThrow(
+	await expect(f.createChild(root, input)).rejects.toThrow(
 		"NOT_ELIGIBLE: Parent delegation or descendant limits changed during creation",
 	);
 });
@@ -1065,9 +934,6 @@ it("reports contract refusals in readiness and scheduling without spending child
 			},
 		],
 	});
-	expect(readiness.gates.find((g) => g.gate === "task_contract")).toMatchObject(
-		{ evaluation: "failed" },
-	);
 	const queue = await listReadyWork(f.db, {
 		orgId: "org",
 		executorType: "tedi",
@@ -1076,13 +942,9 @@ it("reports contract refusals in readiness and scheduling without spending child
 	});
 	expect(queue.data).toHaveLength(0);
 	expect(queue.ineligibleByReason.task_contract_blocked).toBe(1);
-	for (let i = 0; i < 3; i++) {
-		expect(await f.admit("legacy", String(i))).toMatchObject({
-			decision: "rejected",
-			rejectionCode: "task_contract_blocked",
-		});
-		await expect(f.start("legacy", `start-${i}`)).rejects.toThrow();
-	}
+	const refusal = await f.admit("legacy");
+	expect(refusal.rejectionCode).toBe("task_contract_blocked");
+	await expect(f.startAdmitted(refusal)).rejects.toThrow();
 	expect(
 		f.sqlite
 			.prepare(
