@@ -144,15 +144,23 @@ function enumContains(allowed: unknown[], value: unknown): boolean {
  */
 function walk(
 	value: unknown,
-	schema: MinimalSchema,
+	schema: unknown,
 	path: string,
 	errors: string[],
 ): void {
+	// Output schemas arrive as an unchecked record, so nested schemas may be
+	// any JSON value. Report a malformed schema instead of throwing.
+	if (!isPlainObject(schema)) {
+		errors.push(`${path}: invalid schema`);
+		return;
+	}
 	if (schema.type !== undefined) {
 		const allowedTypes = Array.isArray(schema.type)
 			? schema.type
 			: [schema.type];
-		const ok = allowedTypes.some((type) => matchesType(value, type));
+		const ok = allowedTypes.some((type) =>
+			matchesType(value, type as MinimalSchemaType),
+		);
 		if (!ok) {
 			errors.push(
 				`${path}: expected type ${allowedTypes.join(" | ")}, got ${describeActualType(value)}`,
@@ -160,7 +168,7 @@ function walk(
 		}
 	}
 
-	if (schema.enum !== undefined) {
+	if (Array.isArray(schema.enum)) {
 		if (!enumContains(schema.enum, value)) {
 			errors.push(
 				`${path}: value ${JSON.stringify(value)} is not one of the allowed enum values [${schema.enum
@@ -175,14 +183,14 @@ function walk(
 	// how much of the contract we can still evaluate against a malformed
 	// value instead of stopping at the first mismatch.
 	if (isPlainObject(value)) {
-		if (schema.required) {
+		if (Array.isArray(schema.required)) {
 			for (const key of schema.required) {
 				if (!Object.hasOwn(value, key)) {
 					errors.push(`${path}.${key}: required property is missing`);
 				}
 			}
 		}
-		if (schema.properties) {
+		if (isPlainObject(schema.properties)) {
 			for (const [key, subSchema] of Object.entries(schema.properties)) {
 				if (Object.hasOwn(value, key)) {
 					walk(value[key], subSchema, `${path}.${key}`, errors);
@@ -193,9 +201,9 @@ function walk(
 		}
 	}
 
-	if (Array.isArray(value) && schema.items) {
+	if (Array.isArray(value) && schema.items !== undefined) {
 		value.forEach((item, index) => {
-			walk(item, schema.items as MinimalSchema, `${path}[${index}]`, errors);
+			walk(item, schema.items, `${path}[${index}]`, errors);
 		});
 	}
 }
