@@ -55,10 +55,13 @@ export async function resolveEmbeddedTediSelection(
 		selection.allowedTediIds.includes(row.id),
 	);
 	const tedi = rows.find((row) => row.id === id);
+	// A listed tedi that is retired, paused or gone stays unavailable until an
+	// admin edits the widget, so retrying cannot help.
 	if (!tedi)
-		throw new ORPCError("SERVICE_UNAVAILABLE", {
-			message: "The selected tedi is unavailable",
-			data: { reason: "worker_unavailable", retryable: true },
+		throw new ORPCError("CONFLICT", {
+			message:
+				"The selected tedi is no longer active. Ask an admin to update the widget's selectable tedis",
+			data: { reason: "tedi_unavailable", retryable: false },
 		});
 	return {
 		tedi,

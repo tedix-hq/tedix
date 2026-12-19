@@ -58,7 +58,10 @@ it.each(["missing", "retired", "inactive"])(
 		);
 		await expect(
 			resolveEmbeddedTediSelection(ctx, "customer", policy, two),
-		).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			data: { reason: "tedi_unavailable", retryable: false },
+		});
 		await expect(
 			validateEmbeddedTediSelection(ctx, "customer", policy),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
