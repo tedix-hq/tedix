@@ -119,6 +119,22 @@ describe("mailbox-scoped email marking", () => {
 		});
 	});
 
+	it.each([
+		{ flags: { archived: true, spam: false }, status: "archived" },
+		{ flags: { spam: true, archived: false }, status: "spam" },
+	])(
+		"keeps the thread status when archive and spam flags are combined: $status",
+		async ({ flags, status }) => {
+			const { db, sqlite } = fixture();
+			await markTediEmail(db, { ...SCOPE, threadId: "own", ...flags });
+			expect(
+				sqlite
+					.prepare("SELECT status FROM tedi_email_threads WHERE id = 'own'")
+					.get(),
+			).toEqual({ status });
+		},
+	);
+
 	it("resolves a message's thread and supports read and unread marking", async () => {
 		const { db, sqlite } = fixture();
 		expect(

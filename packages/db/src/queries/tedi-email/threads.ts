@@ -367,12 +367,16 @@ export async function markTediEmail(
 			);
 	}
 
+	const threadStatus =
+		input.spam === true
+			? ("spam" as const)
+			: input.archived === true
+				? ("archived" as const)
+				: input.archived === false || input.spam === false
+					? ("open" as const)
+					: undefined;
 	const threadPatch = {
-		...(input.spam === true ? { status: "spam" as const } : {}),
-		...(input.archived === true ? { status: "archived" as const } : {}),
-		...(input.archived === false || input.spam === false
-			? { status: "open" as const }
-			: {}),
+		...(threadStatus ? { status: threadStatus } : {}),
 		updatedAt: sql`(CURRENT_TIMESTAMP)`,
 	};
 	if (Object.keys(threadPatch).length > 1) {
