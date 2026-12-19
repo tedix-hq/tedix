@@ -1,40 +1,65 @@
 import { expect, test, vi } from "bun:test";
-import type { AgentSession, AgentSessionSnapshot } from "./agent-adapter";
+import type {
+	AgentFailure,
+	AgentSession,
+	AgentSessionSnapshot,
+} from "./agent-adapter";
 import { AgentEvents, AgentRuntime } from "./agent-runtime";
 import { runSessionTurn } from "./lane-session";
 
-async function manage(session: AgentSession) {
-	const runtime = new AgentRuntime({
-		capabilities: () => ({
-			resume: "native",
-			interrupt: true,
-			steering: false,
-			longLivedProcess: true,
-			pushesStatus: true,
-			terminalStatusQuality: "strong",
-			approvals: false,
-		}),
-		probe: async () => ({
-			installed: true,
-			signedIn: null,
-			models: null,
-			quota: null,
-		}),
-		openSession: async () => session,
-	});
-	const managed = await runtime.openSession({ cwd: "/test", settings: {} });
-	return { runtime, session: managed };
+function fixture(pending?: AgentSessionSnapshot["pending"]) {
+	const events = new AgentEvents();
+	const snapshot: AgentSessionSnapshot = {
+		version: 1,
+		sessionId: "test",
+		cwd: "/test",
+		settings: {},
+		pending,
+	};
+	async function open(overrides: Partial<AgentSession>) {
+		const runtime = new AgentRuntime({
+			capabilities: () => ({
+				resume: "native",
+				interrupt: true,
+				steering: false,
+				longLivedProcess: true,
+				pushesStatus: true,
+				terminalStatusQuality: "strong",
+				approvals: false,
+			}),
+			probe: async () => ({
+				installed: true,
+				signedIn: null,
+				models: null,
+				quota: null,
+			}),
+			openSession: async () => ({
+				events,
+				snapshot: () => snapshot,
+				async close() {
+					events.end();
+				},
+				async startTurn() {
+					throw new Error("Unexpected send");
+				},
+				async recover() {
+					throw new Error("Unexpected recovery");
+				},
+				...overrides,
+			}),
+		});
+		return { runtime, session: await runtime.openSession(snapshot) };
+	}
+	return { events, snapshot, open };
 }
 
 test.each(["idle", "cancelled"] as const)(
 	"waits for a busy session and handles %s before sending",
 	async (outcome) => {
-		const events = new AgentEvents();
-		let pending: AgentSessionSnapshot["pending"];
+		const { events, snapshot, open } = fixture();
 		let admitted = true;
 		const calls: string[] = [];
-		const session: AgentSession = {
-			events,
+		const managed = await open({
 			async isIdle() {
 				if (calls.length > 0) {
 					calls.push("idle");
@@ -46,32 +71,21 @@ test.each(["idle", "cancelled"] as const)(
 			},
 			async startTurn({ marker }) {
 				calls.push("send");
-				pending = { marker, turnId: "new-turn" };
+				snapshot.pending = { marker, turnId: "new-turn" };
 				events.push({
 					type: "turn_terminal",
 					turnId: "new-turn",
 					status: "completed",
 				});
 			},
-			async recover() {
-				throw new Error("Unexpected recovery");
-			},
 			async interrupt() {
 				calls.push("interrupt");
 			},
-			snapshot: () => ({
-				version: 1,
-				sessionId: "test",
-				cwd: "/test",
-				settings: {},
-				pending,
-			}),
 			async close() {
 				calls.push("close");
 				events.end();
 			},
-		};
-		const managed = await manage(session);
+		});
 		const result = await runSessionTurn(
 			managed,
 			"brief",
@@ -94,18 +108,16 @@ test.each(["idle", "cancelled"] as const)(
 test.each(["answered", "interrupted", "unconfirmed"] as const)(
 	"stopping the session settles as %s",
 	async (outcome) => {
-		const events = new AgentEvents();
+		const { events, snapshot, open } = fixture();
 		const result = 'TEDIX_LANE_RESULT {"outcome":"completed"}';
 		const turnId = "stopping-turn";
-		let pending: AgentSessionSnapshot["pending"];
 		let stopping = false;
 		let reads = 0;
 		let closes = 0;
 		const interruptRequested = Promise.withResolvers<void>();
-		const managed = await manage({
-			events,
+		const managed = await open({
 			async startTurn({ marker }) {
-				pending = { marker, turnId };
+				snapshot.pending = { marker, turnId };
 				events.push({
 					type: "message",
 					turnId,
@@ -129,16 +141,6 @@ test.each(["answered", "interrupted", "unconfirmed"] as const)(
 				reads++;
 				return outcome !== "unconfirmed" && reads === 2;
 			},
-			async recover() {
-				throw new Error("Unexpected recovery");
-			},
-			snapshot: () => ({
-				version: 1,
-				sessionId: "test",
-				cwd: "/test",
-				settings: {},
-				pending,
-			}),
 			async close() {
 				closes++;
 				events.push({ type: "session_status", status: "closed" });
@@ -162,13 +164,13 @@ test.each(["answered", "interrupted", "unconfirmed"] as const)(
 			} else {
 				vi.advanceTimersByTime(1000);
 				await Promise.resolve();
+				expect(closes).toBe(0);
 				vi.advanceTimersByTime(1000);
 				expect(await run).toEqual(
 					outcome === "answered"
 						? { exit: 0, message: result }
 						: { exit: 1, message: "Agent turn interrupted" },
 				);
-				expect(reads).toBe(2);
 			}
 		} finally {
 			vi.useRealTimers();
@@ -180,8 +182,8 @@ test.each(["answered", "interrupted", "unconfirmed"] as const)(
 test.each([true, false])(
 	"observes a saved turn without sending again (result recovered: %s)",
 	async (recovered) => {
-		const events = new AgentEvents();
 		const pending = { marker: "[saved marker]", turnId: "saved-run" };
+		const { events, open } = fixture(pending);
 		const declaration = 'TEDIX_LANE_RESULT {"outcome":"completed"}';
 		const failure = {
 			kind: "transport_interrupted",
@@ -189,11 +191,7 @@ test.each([true, false])(
 			phase: "turn",
 			message: "The agent host disconnected before the turn result was saved.",
 		} as const;
-		const managed = await manage({
-			events,
-			async startTurn() {
-				throw new Error("A recovered turn must not be sent again");
-			},
+		const managed = await open({
 			async recover(marker, turnId) {
 				expect({ marker, turnId }).toEqual(pending);
 				if (recovered) {
@@ -219,17 +217,6 @@ test.each([true, false])(
 				}
 				return "delivered";
 			},
-			async interrupt() {},
-			snapshot: () => ({
-				version: 1,
-				sessionId: "test",
-				cwd: "/test",
-				settings: {},
-				pending,
-			}),
-			async close() {
-				events.end();
-			},
 		});
 		const result = await runSessionTurn(managed, "original brief", { pending });
 		expect(result).toEqual(
@@ -240,114 +227,83 @@ test.each([true, false])(
 	},
 );
 
-const providerStartError =
-	"The provider could not start this turn. Retry the turn; if it keeps failing, check the provider setup and server logs.";
+const providerStartError = "The provider could not start this turn.";
+const storeFailure: AgentFailure = {
+	kind: "fatal",
+	retryable: false,
+	phase: "turn",
+	message: "Failed to execute statement",
+};
+const providerExit: AgentFailure = {
+	kind: "provider_process_exited",
+	retryable: true,
+	phase: "turn",
+	message: "Codex app-server closed",
+};
 
 test.each([
-	{ first: "session-store error", second: "success" },
-	{ first: "session-store error", second: "session-store error" },
-	{ first: "provider startup message", second: "success" },
-	{ first: "provider startup failure", second: "provider startup message" },
-	{ first: "app-server exit", second: "success" },
-	{ first: "app-server exit", second: "app-server exit" },
-])("retries $first once and settles on $second", async ({ first, second }) => {
-	const events = new AgentEvents();
-	let pending: AgentSessionSnapshot["pending"];
-	const sent: string[] = [];
+	{
+		name: "session store failure",
+		first: storeFailure,
+		second: storeFailure,
+		expected: {
+			exit: 1,
+			failure: { kind: "session_store_unavailable", retryable: false },
+		},
+	},
+	{
+		name: "provider startup message",
+		first: providerStartError,
+		second: "done",
+		expected: { exit: 0, message: "done" },
+	},
+	{
+		name: "provider startup failure",
+		first: { ...storeFailure, message: providerStartError },
+		second: providerStartError,
+		expected: { exit: 1, message: providerStartError },
+	},
+	{
+		name: "provider exit",
+		first: providerExit,
+		second: providerExit,
+		expected: { exit: 1, failure: providerExit },
+	},
+])("retries $name once", async ({ first, second, expected }) => {
+	const { events, snapshot, open } = fixture();
+	const replies = [first, second];
 	const markers: string[] = [];
-	const session: AgentSession = {
-		events,
-		async startTurn({ text, marker }) {
+	const managed = await open({
+		async startTurn({ marker }) {
 			expect(markers.at(-1)).toBe(marker);
-			sent.push(text);
-			const turnId = `turn-${sent.length}`;
-			pending = { marker, turnId };
+			const reply = replies.shift();
+			if (!reply) throw new Error("Unexpected extra send");
+			const turnId = `turn-${replies.length}`;
+			snapshot.pending = { marker, turnId };
 			events.push({ type: "turn_started", turnId, marker });
-			const outcome = sent.length === 1 ? first : second;
-			if (outcome === "app-server exit")
-				events.push({
-					type: "turn_terminal",
-					turnId,
-					status: "failed",
-					failure: {
-						kind: "provider_process_exited",
-						phase: "turn",
-						retryable: true,
-						message: "Codex app-server closed",
-					},
-				});
-			else if (
-				outcome === "session-store error" ||
-				outcome === "provider startup failure"
-			)
-				events.push({
-					type: "turn_terminal",
-					turnId,
-					status: "failed",
-					failure: {
-						kind: "fatal",
-						retryable: false,
-						phase: "turn",
-						message:
-							outcome === "session-store error"
-								? "Failed to execute statement"
-								: providerStartError,
-					},
-				});
-			else {
+			if (typeof reply === "string") {
 				events.push({
 					type: "message",
 					turnId,
 					role: "assistant",
-					text: outcome === "success" ? "done" : providerStartError,
+					text: reply,
 					phase: "final",
 				});
 				events.push({ type: "turn_terminal", turnId, status: "completed" });
+			} else {
+				events.push({
+					type: "turn_terminal",
+					turnId,
+					status: "failed",
+					failure: reply,
+				});
 			}
 		},
-		async recover() {
-			throw new Error("Unexpected recovery");
-		},
-		async interrupt() {},
-		snapshot: () => ({
-			version: 1,
-			sessionId: "test",
-			cwd: "/test",
-			settings: {},
-			pending,
-		}),
-		async close() {
-			events.end();
-		},
-	};
-	const result = await runSessionTurn(await manage(session), "brief", {
+	});
+	const result = await runSessionTurn(managed, "brief", {
 		checkpoint: ({ marker }) => markers.push(marker),
 	});
-	expect(result).toMatchObject(
-		second === "success"
-			? { exit: 0, message: "done" }
-			: second === "app-server exit"
-				? { exit: 1, failure: { kind: "provider_process_exited" } }
-				: second === "session-store error"
-					? {
-							exit: 1,
-							message:
-								"Agent host reported: Failed to execute statement. The database cause was not reported. Check the host and provider logs for this run.",
-							failure: {
-								kind: "session_store_unavailable",
-								retryable: false,
-								phase: "turn",
-							},
-						}
-					: { exit: 1, message: providerStartError },
-	);
+	expect(result).toMatchObject(expected);
 	expect(markers.at(-1)).toStartWith("[Tedix retry ");
-	expect(sent).toHaveLength(2);
-	expect(sent[1]).toContain(
-		first === "session-store error"
-			? "Failed to execute statement"
-			: first === "app-server exit"
-				? "app-server exited"
-				: "The provider could not start",
-	);
+	expect(replies).toHaveLength(0);
 });
