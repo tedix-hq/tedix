@@ -2,7 +2,6 @@ import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
 	closeSync,
-	fstatSync,
 	mkdirSync,
 	openSync,
 	readFileSync,
@@ -21,8 +20,10 @@ import { agentProcess } from "./agent-process";
 import { AgentEvents } from "./agent-runtime";
 import { AgentUnavailable } from "./agent-unavailable";
 import { createClaudeLaneThread } from "./claude-lane-thread";
+import { readClaudeStreamLine } from "./claude-stream";
 import { claudeConfigDirectory, claudeTranscript } from "./claude-transcript";
-import { UUID, isObject } from "./hooks/hook-io";
+import { claudeExitFailure, readClaudeExit } from "./claude-turn-exit";
+import { UUID } from "./hooks/hook-io";
 import { laneChildEnv } from "./lane-child-env";
 import {
 	agentExecutionSettings,
@@ -45,102 +46,6 @@ export interface ClaudeAdapterOptions {
 	/** Setup checks and turn confirmation wait this long before reporting unavailable. */
 	requestTimeoutMs?: number;
 	pollMs?: number;
-}
-
-type ClaudeExit = { code: number | null; signal: NodeJS.Signals | null };
-
-function readExit(path: string): ClaudeExit | undefined {
-	try {
-		const exit = JSON.parse(readFileSync(path, "utf8"));
-		return isObject(exit)
-			? {
-					code: typeof exit.code === "number" ? exit.code : null,
-					signal:
-						typeof exit.signal === "string"
-							? (exit.signal as NodeJS.Signals)
-							: null,
-				}
-			: undefined;
-	} catch {
-		return undefined;
-	}
-}
-
-/** The last non-empty line of a turn's stderr file, without terminal colors. */
-function lastStderrLine(path: string): string | undefined {
-	let fd: number;
-	try {
-		fd = openSync(path, "r");
-	} catch {
-		return undefined;
-	}
-	try {
-		const tail = Buffer.alloc(4096);
-		const size = fstatSync(fd).size;
-		const read = readSync(
-			fd,
-			tail,
-			0,
-			tail.length,
-			Math.max(0, size - tail.length),
-		);
-		return tail
-			.subarray(0, read)
-			.toString("utf8")
-			.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "")
-			.split(/\r?\n/)
-			.map((line) => line.trim())
-			.filter(Boolean)
-			.pop()
-			?.slice(0, 300);
-	} finally {
-		closeSync(fd);
-	}
-}
-
-/**
- * Names why a `claude -p` process ended without a result line, from its exit
- * status and last stderr line. The kind says whether running it again can help.
- */
-function claudeExitFailure(
-	exit: ClaudeExit | undefined,
-	stderr: string | undefined,
-) {
-	const status = !exit
-		? "exit status unknown"
-		: exit.signal
-			? `signal ${exit.signal}`
-			: `exit code ${exit.code}`;
-	const [cause, kind] =
-		/heap out of memory|out of memory|ENOMEM|allocation failed/i.test(
-			stderr ?? "",
-		)
-			? ["ran out of memory", "transient"]
-			: /prompt is too long|context (?:window|length)|maximum context|exceeds? the context/i.test(
-						stderr ?? "",
-				  )
-				? ["context exhausted", "invalid"]
-				: exit?.signal === "SIGKILL" || exit?.code === 137
-					? [
-							"killed with SIGKILL, usually by the system for memory",
-							"transient",
-						]
-					: exit?.signal
-						? [`stopped by ${exit.signal}`, "transient"]
-						: exit && exit.code !== 0
-							? ["Claude Code crashed", "fatal"]
-							: exit
-								? ["Claude Code ended without writing a result", "fatal"]
-								: ["the process ended unobserved", "fatal"];
-	return agentFailure(
-		Object.assign(
-			new Error(
-				`Claude exited without a result: ${cause} (${status}); last stderr: ${stderr ?? "none"}`,
-			),
-			{ kind },
-		),
-		"turn",
-	);
 }
 
 function alive(pid: number) {
@@ -313,22 +218,15 @@ function claudeSession(
 	};
 	const line = (turn: NonNullable<typeof active>, text: string) => {
 		context.options.onLine?.(text);
-		let message;
-		try {
-			message = JSON.parse(text);
-		} catch {
-			return;
-		}
-		if (!isObject(message)) return;
-		const { turnId } = turn;
-		if (message.type === "stream_event" || message.type === "assistant")
-			events.push({ type: "activity", turnId });
-		if (message.type === "system" && message.subtype === "init") {
-			if (message.session_id !== sessionId) {
+		const result = readClaudeStreamLine(text, turn, (event) =>
+			events.push(event),
+		);
+		if (result?.type === "init") {
+			if (result.sessionId !== sessionId) {
 				signal(turn, "SIGTERM");
 				end(turn, {
 					type: "turn_terminal",
-					turnId,
+					turnId: turn.turnId,
 					status: "failed",
 					failure: agentFailure(
 						new Error("Claude started a different native session"),
@@ -339,85 +237,9 @@ function claudeSession(
 			}
 			turn.initialized = true;
 			events.push({ type: "session_status", status: "running" });
+		} else if (result) {
+			end(turn, result);
 		}
-		if (message.type === "system" && typeof message.task_id === "string") {
-			if (
-				message.subtype === "task_started" ||
-				message.subtype === "task_notification"
-			)
-				events.push({
-					type: "subagent",
-					turnId,
-					id: message.task_id,
-					status: message.subtype === "task_started" ? "open" : "closed",
-				});
-		}
-		const content =
-			isObject(message.message) && Array.isArray(message.message.content)
-				? (message.message.content as unknown[])
-				: [];
-		for (const part of content) {
-			if (!isObject(part)) continue;
-			// A recovered turn's text is replayed from its output file; it is
-			// the final answer only if the result line follows.
-			if (message.type === "assistant" && part.type === "text")
-				events.push({
-					type: "message",
-					turnId,
-					role: "assistant",
-					text: String(part.text),
-					...(turn.recovered && { phase: "commentary" }),
-				});
-			if (message.type === "assistant" && part.type === "tool_use")
-				events.push({
-					type: "tool",
-					turnId,
-					id: String(part.id),
-					status: "open",
-					name: String(part.name),
-				});
-			if (message.type === "user" && part.type === "tool_result")
-				events.push({
-					type: "tool",
-					turnId,
-					id: String(part.tool_use_id),
-					status: "closed",
-					name: "tool_result",
-				});
-		}
-		if (message.type !== "result") return;
-		if (
-			turn.recovered &&
-			message.subtype === "success" &&
-			typeof message.result === "string"
-		)
-			events.push({
-				type: "message",
-				turnId,
-				role: "assistant",
-				text: message.result,
-			});
-		if (isObject(message.usage))
-			events.push({
-				type: "usage",
-				turnId,
-				inputTokens: Number(message.usage.input_tokens) || 0,
-				outputTokens: Number(message.usage.output_tokens) || 0,
-			});
-		end(
-			turn,
-			message.is_error || message.subtype !== "success"
-				? {
-						type: "turn_terminal",
-						turnId,
-						status: "failed",
-						failure: agentFailure(
-							new Error(String(message.result ?? message.subtype)),
-							"turn",
-						),
-					}
-				: { type: "turn_terminal", turnId, status: "completed" },
-		);
 	};
 	const read = (turn: NonNullable<typeof active>) => {
 		const fd = openSync(turn.output, "r");
@@ -484,7 +306,7 @@ function claudeSession(
 				const running = alive(pid);
 				read(turn);
 				if (active !== turn || running) return;
-				const exit = readExit(turn.exitFile);
+				const exit = readClaudeExit(turn.exitFile);
 				end(
 					turn,
 					turn.interrupted
@@ -502,7 +324,7 @@ function claudeSession(
 									type: "turn_terminal",
 									turnId,
 									status: "failed",
-									failure: claudeExitFailure(exit, lastStderrLine(turn.stderr)),
+									failure: claudeExitFailure(exit, turn.stderr),
 								},
 				);
 			}, context.pollMs),
