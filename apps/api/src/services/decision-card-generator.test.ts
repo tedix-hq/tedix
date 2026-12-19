@@ -139,6 +139,27 @@ it("bounds the compact prompt and turns a prose-wrapped draft into readable copy
 	expect(JSON.parse(source).prompt).toMatch(/^The test conversation needs/);
 });
 
+it.each([
+	{ effectStatus: " Known ", expected: "known" },
+	{ effectStatus: "UNKNOWN", expected: "unknown" },
+	{ effectStatus: "not known yet", expected: "unknown" },
+	{ effectStatus: true, expected: "unknown" },
+])(
+	"accepts decision copy with effectStatus $effectStatus on the first draft",
+	async ({ effectStatus, expected }) => {
+		mocks.model.mockResolvedValue(
+			JSON.stringify({ ...roomDraft, effectStatus }),
+		);
+		const onFailure = vi.fn();
+		const result = await generateDecisionCard(context, roomRequest, onFailure, {
+			compactPrompt: true,
+			skipRepair: true,
+		});
+		expect(result?.effectStatus).toBe(expected);
+		expect(onFailure).not.toHaveBeenCalled();
+	},
+);
+
 it("resolves relative and shortened dates and keeps the complete fields of a cut-off draft", async () => {
 	const draft = JSON.stringify({
 		...copy,

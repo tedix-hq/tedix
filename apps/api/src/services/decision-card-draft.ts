@@ -101,6 +101,14 @@ export function validateDecisionCardDraft(
 		]) {
 			if (draft[field] === null) delete draft[field];
 		}
+		if (draft.effectStatus !== undefined) {
+			// An unrecognized status must keep the unknown-effect human review boundary.
+			draft.effectStatus =
+				typeof draft.effectStatus === "string" &&
+				draft.effectStatus.trim().toLowerCase() === "known"
+					? "known"
+					: "unknown";
+		}
 		if (
 			draft.recommendedIntent !== "approve" &&
 			draft.recommendedIntent !== "reject"
