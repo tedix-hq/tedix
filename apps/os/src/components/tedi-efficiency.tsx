@@ -22,7 +22,7 @@ import {
 import { KumoTabs } from "@/components/kumo/tabs";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
-import { TelemetryStat } from "@/components/tool-telemetry";
+import { TelemetryStat } from "@/components/telemetry-stat";
 import {
 	formatCount,
 	formatPercent,
