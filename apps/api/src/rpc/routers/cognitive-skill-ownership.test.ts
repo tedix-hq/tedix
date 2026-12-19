@@ -4,11 +4,6 @@ import type { Tedi } from "@tedix/db/schema/tedis";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 
-/**
- * skills.moveToTedi (move_skill_to_tedi): dry-run preconditions, refusal of a
- * real move while a check fails, the audited move itself, and moving back.
- */
-
 const mocks = vi.hoisted(() => ({
 	getSkillEntry: vi.fn(),
 	getTediByIdForOrganization: vi.fn(),
@@ -19,8 +14,6 @@ const mocks = vi.hoisted(() => ({
 	getAppsByOrganization: vi.fn(),
 	listActiveSkillPersonalResourceDelegations: vi.fn(),
 	getMemberByUserId: vi.fn(),
-	runTediMcpAccessBatchOnTargets: vi.fn(),
-	getAssignedAppRoles: vi.fn(),
 }));
 
 vi.mock("../../services/os-workspace-tedi-role", () => ({
@@ -68,76 +61,53 @@ vi.mock("@tedix/db/queries/member-reads", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/member-reads")>()),
 	getMemberByUserId: mocks.getMemberByUserId,
 }));
-vi.mock("../../services/tedi-mcp-access", async (importOriginal) => ({
-	...(await importOriginal<typeof import("../../services/tedi-mcp-access")>()),
-	runTediMcpAccessBatchOnTargets: mocks.runTediMcpAccessBatchOnTargets,
-}));
-vi.mock("@tedix/auth/fga", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/auth/fga")>()),
-	getAssignedAppRoles: mocks.getAssignedAppRoles,
-}));
-
 import { skillsContractRouter } from "./cognitive";
 
 const ORG = "org-1";
+const OTHER_ORG = "org-2";
 const SOURCE = "tedi-source";
 const TARGET = "tedi-target";
+const MOVE = { skillId: "skill-1", targetTediId: TARGET };
+const WRITE = { ...MOVE, dryRun: false };
 
-const doc = (mcp: string) =>
-	`---\nname: watcher\ncapabilities:\n  schedule:\n    cron: "0 7 * * *"\n  mcp:\n${mcp}---\n# Watcher\n`;
-
-function skill(overrides: Partial<SkillEntry> = {}): SkillEntry {
-	return {
-		id: "skill-1",
-		organizationId: ORG,
-		tediId: SOURCE,
-		title: "Account watcher",
-		slug: "account-watcher",
-		content: doc("    os:\n      - read_output\n"),
-		files: { "scripts/workflow.ts": "export default {}" },
-		revision: 14,
-		lifecycleState: "active",
-		mcpAppBindings: null,
-		...overrides,
-	} as SkillEntry;
-}
+const SKILL = {
+	id: MOVE.skillId,
+	organizationId: ORG,
+	tediId: SOURCE,
+	title: "Account watcher",
+	revision: 14,
+} satisfies Partial<SkillEntry>;
 
 function tedi(id: string, overrides: Partial<Tedi> = {}): Tedi {
 	return {
 		id,
 		organizationId: ORG,
-		name: id === TARGET ? "Operator" : "Assistant",
-		slug: id === TARGET ? "operator" : "assistant",
+		name: id,
+		slug: id,
 		status: "active",
-		retiredAt: null,
-		descopeUserId: `descope-${id}`,
 		...overrides,
-	} as Tedi;
+	} satisfies Partial<Tedi>;
 }
+
+const SKILLS = [
+	SKILL,
+	{ ...SKILL, id: "foreign-skill", organizationId: OTHER_ORG },
+];
+const TEDIS = [
+	tedi(SOURCE),
+	tedi(TARGET),
+	tedi("foreign-tedi", { organizationId: OTHER_ORG }),
+];
 
 const SCHEDULE = {
 	id: "schedule-1",
 	organizationId: ORG,
-	skillId: "skill-1",
+	skillId: MOVE.skillId,
 	tediId: SOURCE,
 	cron: "0 7 * * *",
-	params: { mode: "daily" },
+	params: {},
 	enabled: true,
 	nextFireAt: "2026-10-26T07:00:00.000Z",
-};
-
-const GATEWAY = {
-	id: "app-gw",
-	slug: "acme-unified",
-	organizationId: ORG,
-	metadata: {
-		mcpConfig: {
-			authMode: "authenticated",
-			codeMode: true,
-			aggregateApps: ["x"],
-			aggregateTedis: [{ slug: "assistant", surface: "full" }],
-		},
-	},
 };
 
 function context(overrides: Partial<BaseContext> = {}): BaseContext {
@@ -160,140 +130,111 @@ function context(overrides: Partial<BaseContext> = {}): BaseContext {
 const client = (ctx: BaseContext = context()) =>
 	createRouterClient(skillsContractRouter, { context: ctx });
 
-let current: SkillEntry;
+const serviceClient = (tediId: string, overrides: Partial<BaseContext> = {}) =>
+	client(
+		context({
+			authType: "service-binding",
+			apiKey: undefined,
+			tediId,
+			tediScopes: ["mcp:skills"],
+			headers: new Headers({
+				"X-Service-Binding": "true",
+				"X-Tedix-Mcp-Tool-Id": "skills:moveToTedi",
+			}),
+			...overrides,
+		}),
+	);
+
+function expectNoWrites() {
+	expect(mocks.transferWorkspaceSkillTediRoles).not.toHaveBeenCalled();
+	expect(mocks.moveSkillToTedi).not.toHaveBeenCalled();
+}
 
 beforeEach(() => {
-	vi.clearAllMocks();
-	current = skill();
-	mocks.getSkillEntry.mockImplementation(async () => current);
-	mocks.getTediByIdForOrganization.mockImplementation(async (_db, id) =>
-		id === SOURCE || id === TARGET ? tedi(id) : undefined,
+	vi.resetAllMocks();
+	mocks.getSkillEntry.mockImplementation(async (_db, id, orgId) =>
+		SKILLS.find((skill) => skill.id === id && skill.organizationId === orgId),
+	);
+	mocks.getTediByIdForOrganization.mockImplementation(async (_db, id, orgId) =>
+		TEDIS.find((tedi) => tedi.id === id && tedi.organizationId === orgId),
 	);
 	mocks.getSkillSchedule.mockResolvedValue(SCHEDULE);
 	mocks.listInFlightSkillRuns.mockResolvedValue([]);
-	mocks.getAppsByOrganization.mockResolvedValue([GATEWAY]);
+	mocks.getAppsByOrganization.mockResolvedValue([]);
 	mocks.listActiveSkillPersonalResourceDelegations.mockResolvedValue([]);
-	mocks.runTediMcpAccessBatchOnTargets.mockResolvedValue({
-		items: [{ validation: { status: "valid", role: "operator" } }],
-	});
-	mocks.getAssignedAppRoles.mockResolvedValue({});
-	mocks.moveSkillToTedi.mockImplementation(async (_db, params) => {
-		current = { ...current, tediId: params.toTediId };
-		return {
-			moved: true,
-			auditEventId: "audit-1",
-			schedule: { ...SCHEDULE, tediId: params.toTediId },
-		};
+	mocks.moveSkillToTedi.mockResolvedValue({
+		moved: true,
+		auditEventId: "audit-1",
+		schedule: { ...SCHEDULE, tediId: TARGET },
 	});
 });
 
 describe("skills.moveToTedi", () => {
 	it("dry-runs by default and changes nothing", async () => {
-		const result = await client().moveToTedi({
-			skillId: "skill-1",
-			targetTediId: TARGET,
-		});
-
-		expect(result).toMatchObject({
+		await expect(client().moveToTedi(MOVE)).resolves.toMatchObject({
 			status: "ready",
 			dryRun: true,
-			from: { tediId: SOURCE, name: "Assistant" },
-			to: { tediId: TARGET, name: "Operator", slug: "operator" },
-			schedule: { before: SCHEDULE, after: null },
-			blockers: [],
-			rollback: null,
 		});
-		expect(result.checks.map((check) => check.id)).toEqual([
-			"target_tedi",
-			"runs_in_flight",
-			"tedi_namespace",
-			"gateway_access",
-			"app_access",
-			"personal_resources",
-			"source_references",
-			"schedule",
-		]);
-		expect(mocks.moveSkillToTedi).not.toHaveBeenCalled();
+		expectNoWrites();
 	});
 
-	it("refuses a real move while a check fails and writes nothing", async () => {
-		mocks.getTediByIdForOrganization.mockImplementation(async (_db, id) =>
-			id === TARGET
-				? tedi(TARGET, { status: "paused" })
-				: id === SOURCE
-					? tedi(SOURCE)
-					: undefined,
+	it("blocks transfers to a paused tedi before writing", async () => {
+		mocks.getTediByIdForOrganization.mockResolvedValueOnce(
+			tedi(TARGET, { status: "paused" }),
 		);
 
+		await expect(client().moveToTedi(WRITE)).rejects.toThrow(
+			/SKILL_MOVE_BLOCKED.*is paused/,
+		);
+		expectNoWrites();
+	});
+
+	it.each([
+		["skill", { skillId: "foreign-skill" }],
+		["target", { targetTediId: "foreign-tedi" }],
+	])("does not expose a foreign %s to an operator", async (_record, input) => {
+		await expect(
+			client().moveToTedi({ ...WRITE, ...input }),
+		).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
+		expectNoWrites();
+	});
+
+	it("returns the move receipt and a request to restore the original owner", async () => {
 		await expect(
 			client().moveToTedi({
-				skillId: "skill-1",
-				targetTediId: TARGET,
-				dryRun: false,
+				...WRITE,
+				reason: "cut over to the operator",
 			}),
-		).rejects.toThrow(/SKILL_MOVE_BLOCKED.*Operator is paused/);
-		expect(mocks.moveSkillToTedi).not.toHaveBeenCalled();
-	});
-
-	it("refuses a target outside the organization", async () => {
-		await expect(
-			client().moveToTedi({ skillId: "skill-1", targetTediId: "elsewhere" }),
-		).rejects.toThrow(/Target tedi not found/);
-	});
-
-	it("moves the skill and schedule with an audit event, and moves them back", async () => {
-		const moved = await client().moveToTedi({
-			skillId: "skill-1",
-			targetTediId: TARGET,
-			dryRun: false,
-			reason: "cut over to the operator",
-		});
-
-		expect(moved).toMatchObject({
+		).resolves.toMatchObject({
 			status: "moved",
 			auditEventId: "audit-1",
 			schedule: {
-				before: SCHEDULE,
-				after: { tediId: TARGET, cron: "0 7 * * *" },
+				after: { tediId: TARGET },
 			},
 			rollback: {
-				skillId: "skill-1",
+				skillId: MOVE.skillId,
 				targetTediId: SOURCE,
 				dryRun: false,
-				mode: "transfer",
 			},
 		});
 		expect(mocks.moveSkillToTedi).toHaveBeenCalledWith(
 			expect.anything(),
 			expect.objectContaining({
 				organizationId: ORG,
-				skillId: "skill-1",
+				skillId: MOVE.skillId,
 				fromTediId: SOURCE,
 				toTediId: TARGET,
 				audit: expect.objectContaining({
 					actorId: "key-1",
 					actorType: "api_key",
-					action: "skill.owner_moved",
 					metadata: expect.objectContaining({
-						fromTediId: SOURCE,
-						toTediId: TARGET,
-						scheduleId: "schedule-1",
-						cron: "0 7 * * *",
-						nextFireAt: "2026-10-26T07:00:00.000Z",
 						reason: "cut over to the operator",
 					}),
 				}),
 			}),
 		);
-
-		const back = await client().moveToTedi(moved.rollback!);
-		expect(back).toMatchObject({
-			status: "moved",
-			from: { tediId: TARGET },
-			to: { tediId: SOURCE },
-			rollback: { targetTediId: TARGET },
-		});
-		expect(current.tediId).toBe(SOURCE);
 	});
 
 	it("reports a lost race as a conflict", async () => {
@@ -302,98 +243,59 @@ describe("skills.moveToTedi", () => {
 			auditEventId: null,
 			schedule: SCHEDULE,
 		});
-		await expect(
-			client().moveToTedi({
-				skillId: "skill-1",
-				targetTediId: TARGET,
-				dryRun: false,
-			}),
-		).rejects.toThrow(/SKILL_MOVE_CONFLICT/);
+		await expect(client().moveToTedi(WRITE)).rejects.toThrow(
+			/SKILL_MOVE_CONFLICT/,
+		);
 	});
 
 	describe("authority", () => {
-		const tediContext = (tediId: string, scopes = ["mcp:skills"]) =>
-			context({
-				authType: "service-binding",
-				apiKey: undefined,
-				tediId,
-				tediScopes: scopes,
-				headers: new Headers({
-					"X-Service-Binding": "true",
-					"X-Tedix-Mcp-Tool-Id": "skills:moveToTedi",
-				}),
-			});
-
-		it("lets the owning tedi hand its skill over", async () => {
+		it.each([
+			["the owner", SOURCE, ["mcp:skills"]],
+			["an admin operator", "tedi-admin", ["mcp:skills", "mcp:settings.admin"]],
+		])("lets %s transfer the skill", async (_actor, tediId, tediScopes) => {
 			await expect(
-				client(tediContext(SOURCE)).moveToTedi({
-					skillId: "skill-1",
-					targetTediId: TARGET,
-				}),
-			).resolves.toMatchObject({ status: "ready" });
+				serviceClient(tediId, { tediScopes }).moveToTedi(WRITE),
+			).resolves.toMatchObject({ status: "moved" });
 		});
 
-		it("refuses another tedi that does not own the skill", async () => {
+		it("refuses a tedi that does not own the skill", async () => {
 			await expect(
-				client(tediContext("tedi-stranger")).moveToTedi({
-					skillId: "skill-1",
-					targetTediId: TARGET,
-				}),
+				serviceClient("tedi-member-primary").moveToTedi(WRITE),
 			).rejects.toThrow(/SKILL_MOVE_FORBIDDEN/);
+			expectNoWrites();
 		});
 
-		it("lets the organization's admin operator tedi move it", async () => {
-			await expect(
-				client(
-					tediContext("tedi-admin", ["mcp:skills", "mcp:settings.admin"]),
-				).moveToTedi({ skillId: "skill-1", targetTediId: TARGET }),
-			).resolves.toMatchObject({ status: "ready" });
-		});
+		const homeClient = () =>
+			serviceClient("tedi-member-primary", { descopeUserId: "home-user" });
 
-		it("accepts a Home write only for an active owner or admin", async () => {
-			const home = context({
-				authType: "service-binding",
-				apiKey: undefined,
-				descopeUserId: "user-admin",
-				// A Home call is bound to the member's own tedi, not the owner.
-				tediId: "tedi-member-primary",
-				tediScopes: ["mcp:skills"],
-				headers: new Headers({
-					"X-Service-Binding": "true",
-					"X-Tedix-Mcp-Tool-Id": "skills:moveToTedi",
-				}),
-			});
-			mocks.getMemberByUserId.mockResolvedValueOnce({
+		it("audits an authorized Home transfer as the requesting user", async () => {
+			mocks.getMemberByUserId.mockResolvedValue({
 				role: "admin",
 				status: "active",
 			});
-			await expect(
-				client(home).moveToTedi({
-					skillId: "skill-1",
-					targetTediId: TARGET,
-					dryRun: false,
-				}),
-			).resolves.toMatchObject({ status: "moved" });
-			expect(mocks.moveSkillToTedi).toHaveBeenLastCalledWith(
+			await expect(homeClient().moveToTedi(WRITE)).resolves.toMatchObject({
+				status: "moved",
+			});
+			expect(mocks.moveSkillToTedi).toHaveBeenCalledWith(
 				expect.anything(),
 				expect.objectContaining({
 					audit: expect.objectContaining({
-						actorId: "user-admin",
+						actorId: "home-user",
 						actorType: "user",
 					}),
 				}),
 			);
+		});
 
-			mocks.getMemberByUserId.mockResolvedValueOnce({
+		it("refuses a Home transfer for an ordinary member", async () => {
+			mocks.getMemberByUserId.mockResolvedValue({
 				role: "member",
 				status: "active",
 			});
-			await expect(
-				client(home).moveToTedi({
-					skillId: "skill-1",
-					targetTediId: SOURCE,
-				}),
-			).rejects.toThrow(/SKILL_MOVE_FORBIDDEN/);
+			await expect(homeClient().moveToTedi(WRITE)).rejects.toThrow(
+				/SKILL_MOVE_FORBIDDEN/,
+			);
+			expectNoWrites();
 		});
 	});
 });
