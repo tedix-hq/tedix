@@ -104,7 +104,14 @@ interface Choice {
 
 export interface Screen {
 	/** Centred: a mark, an optional pill, a headline and up to two lines. */
-	centre?: { mark: Child; pill?: Child; lines: Child[]; choices?: Choice[] };
+	centre?: {
+		mark: Child;
+		pill?: Child;
+		lines: Child[];
+		choices?: Choice[];
+		/** A quiet link under the choices. */
+		aside?: Child;
+	};
 	/** Split: a headline and one sentence on the left, rows on the right. */
 	sentence?: Child;
 	rows?: Child[];

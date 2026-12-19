@@ -35,14 +35,15 @@ to install software from identified developers.
 1. Open the downloaded disk image. In **Tedix Installer**, drag **Tedix** onto **Applications**, wait for the copy to finish, then eject the disk image.
 2. Open **Tedix** from Applications. If macOS shows its standard first-open
    confirmation for an app downloaded from the internet, choose **Open**.
-3. Choose **On this Mac** to try a folder, or **Sign in** to
-   [use Tedix Cloud](#use-tedix-cloud).
+3. Choose **Try on this Mac** to work in a folder, or **Sign in to your
+   team** to [use Tedix Cloud](#use-tedix-cloud).
 
 ## Work on a folder on this Mac
 
-1. Choose **Open Tedix on this Mac**, then **Choose a folder**. For a first
-   try, create an empty folder called **Supplier review**, select it and
-   click **Use folder**. The first launch can take a few minutes.
+1. Choose **Try on this Mac**. The folder picker opens. For a first try,
+   create an empty folder called **Supplier review**, select it and click
+   **Use folder**. Choose **Cancel** to go back. The first launch can take a
+   few minutes. You need no account, AI app or API key.
 2. In the **Tasks** app, enter “Check the delivery date before we order again.”
    Under **Run with**, choose **Me**, then **Post task**.
 3. Look for your task under the form. Choose **Change folder** and open the
@@ -86,7 +87,8 @@ folder to see the new choices.
 
 - **Chat on this Mac** opens a separate chat with a model running in Ollama
   or LM Studio.
-- In **On this Mac**, choose **Connect** next to **Claude Code** to give
+- In **AI options for this Mac** on the welcome screen, choose **Connect**
+  next to **Claude Code** to give
   your own Claude Code sessions access to local workspace tools, including
   tools that can change files. Keep Tedix open and start a new Claude Code
   session to use the connection. Choose **Remove** on the same screen to

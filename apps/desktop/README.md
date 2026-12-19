@@ -94,12 +94,13 @@ commands. The shared shell CLI and background runners are managed by Tedix.
   The app waits 30 minutes for this, also across a restart. If the sign-in
   cannot finish, the app says why and offers to start again. Once you are
   signed in, the menu shows who is signed in instead.
-- **First run.** Choose **On this Mac** to try Tedix with no account, or **Sign in**
-  to use a Tedix account. The On this Mac screen lists the AI models found on
-  this Mac (Ollama, LM Studio, another OpenAI-compatible server such as LLM
-  Gateway), the agent apps found on this Mac, and the optional Cloudflare
-  connection (Workers AI, AI Gateway). **Open Tedix on this Mac** opens the
-  bundled sample workspace. After sign-in, the guide goes straight to your
+- **First run.** Choose **Try on this Mac** to open the native folder picker
+  and start with no account, or **Sign in to your team** to use a Tedix
+  account. Cancel in the picker returns to the welcome screen. The optional
+  **AI options for this Mac** link lists the AI models found on this Mac
+  (Ollama, LM Studio, another OpenAI-compatible server such as LLM Gateway),
+  the agent apps found on this Mac, and the optional Cloudflare connection
+  (Workers AI, AI Gateway); a missing model is normal. After sign-in, the guide goes straight to your
   apps, each with its own icon, and looks for apps again in full when you
   come back to it (at most every 15 seconds). The setup guide is also in
   **Settings → This Mac**.

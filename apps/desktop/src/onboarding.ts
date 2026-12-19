@@ -54,16 +54,24 @@ function screenFor(id: StepId, now: PanelState): Screen {
 				),
 			);
 		const signIn = {
-			title: app.state === "in" ? "Connect apps" : "Sign in",
+			title: app.state === "in" ? "Connect apps" : "Sign in to your team",
 			sub:
 				app.state === "in"
 					? "Choose which apps to use with Tedix Cloud."
-					: "Use Tedix Cloud with your team. You’ll need an invitation.",
+					: "Use Tedix Cloud with your organization. You’ll need an invitation.",
 			click: () => {
 				go(app.state === "in" ? "tools" : "mac");
 				if (app.state !== "in") void act("app-sign-in");
 			},
 		};
+		if (now.app.localWorkspace)
+			lines.unshift(
+				el(
+					"p",
+					"",
+					"Keep tasks, files and results in one place, for you and the AI agents you choose.",
+				),
+			);
 		return {
 			headline: "Welcome to Tedix",
 			centre: {
@@ -71,16 +79,19 @@ function screenFor(id: StepId, now: PanelState): Screen {
 				lines,
 				choices: now.app.localWorkspace
 					? [
-							signIn,
 							{
-								title: "On this Mac",
-								sub: "Keep tasks in a folder. No Tedix account or AI subscription needed.",
-								click: () => {
-									void tedixShell.action("check-local-models");
-									go("local");
-								},
+								title: "Try on this Mac",
+								sub: "Choose a folder and add a first task for yourself. No account or AI needed.",
+								click: () => void tedixShell.action("start-local-workspace"),
 							},
+							signIn,
 						]
+					: undefined,
+				aside: now.app.localWorkspace
+					? button("AI options for this Mac", "link", () => {
+							void tedixShell.action("check-local-models");
+							go("local");
+						})
 					: undefined,
 			},
 			primary: now.app.localWorkspace
@@ -179,6 +190,7 @@ function draw(): void {
 							return node;
 						}),
 					),
+				view.centre.aside,
 			)
 		: el(
 				"div",
@@ -206,7 +218,11 @@ function draw(): void {
 	const at = position(id);
 	backButton.hidden = at === 0;
 	dashes.forEach((dash, index) => {
-		dash.hidden = id === "local" || (signedIn && STEPS[index]?.[0] === "mac");
+		// Welcome and the Mac path have no steps to count.
+		dash.hidden =
+			id === "welcome" ||
+			id === "local" ||
+			(signedIn && STEPS[index]?.[0] === "mac");
 		dash.disabled = !signedIn && STEPS[index]?.[0] === "tools";
 		if (index === at) dash.setAttribute("aria-current", "step");
 		else dash.removeAttribute("aria-current");

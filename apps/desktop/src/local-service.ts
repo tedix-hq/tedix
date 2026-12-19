@@ -176,8 +176,15 @@ export async function signInToCloudflare(): Promise<void> {
 
 export const demoInference = () => activeInference;
 
-/** A start failure whose message names the cause, for the "Couldn't open" page. */
-export class LocalStartError extends Error {}
+/** A short reason for people, with the technical part kept for Details. */
+export class LocalStartError extends Error {
+	constructor(
+		message: string,
+		readonly details?: string,
+	) {
+		super(message);
+	}
+}
 
 /**
  * Picks the line that explains why the local runtime stopped: a fatal runtime
@@ -291,7 +298,8 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 			stop(child);
 			finish(
 				new LocalStartError(
-					`Tedix on this Mac didn’t finish starting within 10 minutes. The full log is in ${join(state, "startup.log")}.`,
+					"Tedix on this Mac took too long to start. Try again, or restart your Mac first.",
+					`Startup didn’t finish within 10 minutes. The full log is in ${join(state, "startup.log")}.`,
 				),
 			);
 		}, 600_000);
@@ -358,6 +366,7 @@ async function start(progress: DemoProgress, inference?: DemoInference | null) {
 		child.once("close", () =>
 			finish(
 				new LocalStartError(
+					"Tedix on this Mac stopped while starting. Try again in a moment.",
 					`${startupFailureReason(output)} The full log is in ${join(state, "startup.log")}.`,
 				),
 			),

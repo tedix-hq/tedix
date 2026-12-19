@@ -76,9 +76,10 @@ function showProgress(message: string, detail?: string) {
 function showError(
 	message: string,
 	retry: "start" | "reload" | "folder" | "cloudflare",
+	details?: string,
 ) {
 	hideWorkspace();
-	showPage(errorPage(message, retry));
+	showPage(errorPage(message, retry, details));
 }
 
 function hideWorkspace() {
@@ -148,37 +149,50 @@ async function saveKey(provider: ApiKeyProvider, key: string) {
 	);
 }
 
-async function chooseFolder(): Promise<boolean> {
-	const owner = window;
-	if (!owner) return false;
+/**
+ * The native folder picker, over the given window. Saves the chosen folder.
+ * Undefined when the picker didn't open.
+ */
+export async function pickLocalFolder(
+	owner: BaseWindow,
+): Promise<"chosen" | "cancelled" | undefined> {
 	const current = settings().localFolder;
 	// macOS shows the message, not the title, and would start in Downloads.
 	const result = await dialog
 		.showOpenDialog(owner, {
 			title: "Choose a folder for Tedix on this Mac",
 			message:
-				"Choose the folder or repository that agents on this Mac work on. Its workspace and tasks stay on this Mac.",
+				"Choose a folder to keep your tasks in. An empty folder is fine for a first try. Its workspace and tasks stay on this Mac.",
 			buttonLabel: "Use folder",
 			properties: ["openDirectory", "createDirectory"],
 			defaultPath: current ?? app.getPath("home"),
 		})
 		.catch(() => undefined);
+	if (owner.isDestroyed()) return "cancelled";
+	if (!result) return undefined;
+	const folder = result.filePaths[0];
+	if (result.canceled || !folder) return "cancelled";
+	if (folder !== current) {
+		stopFolderTasks();
+		workspacePath = undefined;
+		saveSettings({ localFolder: folder });
+	}
+	return "chosen";
+}
+
+async function chooseFolder(): Promise<boolean> {
+	const owner = window;
+	if (!owner) return false;
+	const picked = await pickLocalFolder(owner);
 	if (window !== owner) return false;
-	if (!result) {
+	if (!picked) {
 		showError(
 			"The folder picker didn’t open. Try choosing a folder again.",
 			"folder",
 		);
 		return false;
 	}
-	const folder = result.filePaths[0];
-	if (result.canceled || !folder) return false;
-	if (folder !== current) {
-		stopFolderTasks();
-		workspacePath = undefined;
-		saveSettings({ localFolder: folder });
-	}
-	return true;
+	return picked === "chosen";
 }
 
 async function loadCloudflare(signIn = false) {
@@ -231,7 +245,6 @@ async function openWorkspace(cloudflare: DemoCloudflare | null) {
 	if (busy) return;
 	const folder = settings().localFolder;
 	if (!folder) {
-		// The first open asks for a folder on its own page, not a bare file panel.
 		if (!cloudflare) return void showHome();
 		if (await chooseFolder()) void openWorkspace(cloudflare);
 		return;
@@ -255,8 +268,13 @@ async function openWorkspace(cloudflare: DemoCloudflare | null) {
 					? error.message
 					: cloudflare
 						? "Check that your Cloudflare account has Workers AI access and the gateway name is correct, then try again."
-						: "Check that the folder is still available. You can also choose another folder in Folder options.",
+						: "Check that the folder is still available, or choose another folder in Options.",
 				cloudflare ? "cloudflare" : "start",
+				error instanceof LocalStartError
+					? error.details
+					: error instanceof Error
+						? error.message
+						: undefined,
 			);
 	} finally {
 		busy = false;

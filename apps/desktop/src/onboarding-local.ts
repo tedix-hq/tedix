@@ -23,10 +23,10 @@ export function localScreen(now: PanelState): Screen {
 			icon: "laptop",
 			title: server.label,
 			sub: server.models
-				? `${plural(server.models, "model")} ready on port ${server.port}.`
+				? `${plural(server.models, "model")} ready.`
 				: server.reachable
-					? "The server is running. Load a chat model, then check again."
-					: `Can’t reach port ${server.port}. Start the server or check its port in Chat on this Mac.`,
+					? "Running. Load a chat model, then check again."
+					: "Not running. Start it if you want to use it.",
 			control: server.models ? done("Found") : undefined,
 		}),
 	);
@@ -80,9 +80,9 @@ export function localScreen(now: PanelState): Screen {
 			});
 		});
 	return {
-		headline: "Tedix on this Mac",
+		headline: "AI on this Mac",
 		sentence:
-			"Choose a folder next. You can save tasks for yourself or pick AI under Run with. Agent apps can edit files and send their contents to a provider.",
+			"Optional. Tasks for Me need no AI. Pick AI later under Run with in Tasks. Agent apps can edit files in your folder and send their contents to a provider, which may charge you.",
 		rows: [
 			heading("AI models on this Mac"),
 			...models,
@@ -122,7 +122,7 @@ export function localScreen(now: PanelState): Screen {
 			}),
 		],
 		primary: {
-			label: "Open Tedix on this Mac",
+			label: "Choose a folder",
 			click: () => void tedixShell.action("start-local-workspace"),
 		},
 	};

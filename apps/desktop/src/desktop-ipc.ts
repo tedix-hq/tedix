@@ -20,7 +20,7 @@ import { tell, windowState } from "./desktop-window-state";
 import type { createDesktopWindows } from "./desktop-windows";
 import { desktopAppPath } from "./harness-target";
 import { configureLocalClaude, prepareLocalAgentGateway } from "./local-agent";
-import { openLocalTedix } from "./local-mode";
+import { openLocalTedix, pickLocalFolder } from "./local-mode";
 import { scanLocalModels } from "./local-model-scan";
 import { openLocalModelChat } from "./local-model-window";
 import { bundledLocalAvailable, startBundledLocal } from "./local-service";
@@ -280,8 +280,22 @@ export function registerDesktopIpc({
 				!bundledLocalAvailable()
 			)
 				return;
-			// Trying it on this Mac: the Cloud window waits until asked for,
-			// at this start and the next ones.
+			// Trying it on this Mac goes straight to the folder picker, over
+			// this window. Cancel keeps the person where they were.
+			if (name === "start-local-workspace") {
+				const setup = windowState.setupWindow;
+				const picked = await pickLocalFolder(setup);
+				if (picked === "cancelled" || setup !== windowState.setupWindow) return;
+				if (!picked) {
+					await dialog.showMessageBox(setup, {
+						message:
+							"The folder picker didn’t open. Try choosing a folder again.",
+					});
+					return;
+				}
+			}
+			// The Cloud window waits until asked for, at this start and the
+			// next ones.
 			windowState.localChosen = true;
 			saveSettings({ onThisMac: true });
 			openLocalTedix(

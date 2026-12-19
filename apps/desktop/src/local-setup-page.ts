@@ -22,53 +22,71 @@ export function setupPageUrl(body: string) {
 		<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action tedix-local:">
 		<meta name="viewport" content="width=device-width, initial-scale=1">
 		<title>Tedix on this Mac</title><style>
-		:root{color-scheme:light dark}
-		body{margin:0;font:15px/1.5 system-ui;color:CanvasText;background:Canvas}
-		main{max-width:38rem;margin:10vh auto;padding:0 1.5rem;overflow-wrap:anywhere}
-		h1{font-size:2rem;line-height:1.17;letter-spacing:-.03em;margin:0 0 .6rem}
-		p{margin:.5rem 0 1.15rem}
-		a,button{display:inline-block;padding:.5rem .8rem;border:1px solid color-mix(in srgb,CanvasText 24%,Canvas);border-radius:.6rem;text-decoration:none;color:CanvasText;background:Canvas;font:inherit;font-weight:600;cursor:pointer}
-		a.primary,button.primary{color:white;background:#3c50c9;border-color:#3c50c9}
-		a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #5267ea;outline-offset:3px}
+		:root{color-scheme:light dark;--bg:light-dark(#fbfbfb,#030303);--text:light-dark(#171717,#f5f5f5);--muted:light-dark(#606060,#b0b0b0);--line:light-dark(#e9e9e9,#262626);--brand:light-dark(#7c3aed,#a68bff);--on-brand:light-dark(#fff,#030303)}
+		body{margin:0;font:14px/1.5 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;color:var(--text);background:var(--bg)}
+		main{max-width:34rem;margin:12vh auto;padding:0 1.5rem;overflow-wrap:anywhere}
+		h1{font-size:28px;font-weight:500;line-height:1.15;letter-spacing:-.02em;margin:0 0 .75rem}
+		h2{font-size:13px;font-weight:600;color:var(--muted);margin:1.75rem 0 .5rem}
+		p{margin:.5rem 0 1rem;color:var(--muted)} p strong{color:var(--text)}
+		a,button{display:inline-block;padding:.45rem .8rem;border:1px solid var(--line);border-radius:8px;text-decoration:none;color:var(--text);background:transparent;font:inherit;font-weight:550;cursor:pointer}
+		a.primary,button.primary{color:var(--on-brand);background:var(--brand);border-color:var(--brand)}
+		a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--brand);outline-offset:3px}
+		details{margin:0 0 1rem;color:var(--muted)} summary{cursor:pointer;width:max-content} details p{font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap;user-select:text}
 		nav,.actions{display:flex;gap:.55rem;align-items:center;flex-wrap:wrap}
-		nav{height:${toolbarHeight}px;box-sizing:border-box;padding:0 12px;border-bottom:1px solid color-mix(in srgb,CanvasText 20%,Canvas)}
+		nav{height:${toolbarHeight}px;box-sizing:border-box;padding:0 12px;border-bottom:1px solid var(--line)}
 		nav{flex-wrap:nowrap}
 		nav span{margin-right:auto;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} nav a{padding:.26rem .6rem;flex:none}
 		label{display:grid;gap:.25rem;margin:.75rem 0}
-		input,select{padding:.45rem;font:inherit;background:Canvas;color:CanvasText;border:1px solid color-mix(in srgb,CanvasText 35%,Canvas);border-radius:.4rem}
-		.track{height:5px;border-radius:8px;overflow:hidden;background:color-mix(in srgb,#5368ec 24%,Canvas);margin:1.25rem 0}
-		.track::before{content:"";display:block;width:35%;height:100%;background:#5368ec;border-radius:8px;animation:sweep 1.65s ease-in-out infinite alternate}
+		input,select{padding:.45rem;font:inherit;background:transparent;color:var(--text);border:1px solid var(--line);border-radius:8px}
+		.track{height:5px;border-radius:8px;overflow:hidden;background:color-mix(in srgb,var(--brand) 20%,var(--bg));margin:1.25rem 0}
+		.track::before{content:"";display:block;width:35%;height:100%;background:var(--brand);border-radius:8px;animation:sweep 1.65s ease-in-out infinite alternate}
 		@keyframes sweep{to{transform:translateX(186%)}}
 		@media(prefers-reduced-motion:reduce){.track::before{animation:none}}
 		</style>${body}`;
 	return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
 
+/** While the folder opens: what is happening, and a first task to try. */
 export function progressPage(
 	message: string,
-	detail = "Tedix on this Mac can take a few minutes to open the first time.",
+	detail = "The first start can take a few minutes.",
 ) {
-	return `<main><h1>Opening Tedix on this Mac</h1><div role="status"><p>${escape(message)}…</p><div class="track" aria-hidden="true"></div><p>${escape(detail)}</p></div>${action("back", "Back to setup")}</main>`;
+	return `<main><h1>Opening your folder</h1><div role="status"><p>${escape(message)}…</p><div class="track" aria-hidden="true"></div><p>${escape(detail)}</p></div><p>When it opens, try a first task in <strong>Tasks</strong>, such as “Draft a checklist for my next trip”. Keep <strong>Run with</strong> set to <strong>Me</strong> to save it for yourself. No AI is needed.</p>${action("back", "Cancel")}</main>`;
 }
 
+/** A short reason, with the technical part folded away. */
 export function errorPage(
 	message: string,
 	retry: "start" | "reload" | "folder" | "cloudflare",
+	details?: string,
 ) {
-	return `<main><h1>Couldn’t open Tedix on this Mac</h1><p>${escape(message)}</p><div class="actions">${action(retry, "Try again", true)}${action("choose", "Folder options")}${action("back", "Back to setup")}</div></main>`;
+	const more = details
+		? `<details><summary>Details</summary><p>${escape(details)}</p></details>`
+		: "";
+	return `<main><h1>Couldn’t open your folder</h1><p>${escape(message)}</p>${more}<div class="actions">${action(retry, "Try again", true)}${action("choose", "Options")}${action("back", "Back to setup")}</div></main>`;
 }
 
+/**
+ * The folder and the optional AI choices. The first open goes straight to
+ * the folder picker, so this page is only reached from Options or an error.
+ */
 export function folderOptionsPage(
 	folder: string | undefined,
 	message: string,
 	keychainAvailable: boolean,
 ) {
-	return `<main><h1>${folder ? "Folder options" : "Choose a folder"}</h1>
-		<p>Each folder has its own workspace on this Mac. For a first try, create an empty folder in the next window.</p>
-		<p>In <strong>Tasks</strong>, try “Draft a checklist for my next trip.” Under <strong>Run with</strong>, keep <strong>Me</strong> to save it for yourself or choose an agent. Choose <strong>Post task</strong>, then <strong>Accept task</strong> to start the agent.</p>
-		<p>${folder ? `Folder: <strong>${escape(folder)}</strong>` : "No folder chosen yet."}</p>
+	const open = folder
+		? action("start", `Open ${escape(basename(folder) || folder)}`, true)
+		: "";
+	return `<main><h1>${folder ? "Options" : "Choose a folder"}</h1>
+		<p>Each folder has its own workspace and tasks, kept on this Mac.${folder ? ` Folder: <strong>${escape(folder)}</strong>` : ""}</p>
+		<div class="actions">${open}${action("folder", folder ? "Choose another folder" : "Choose a folder", !folder)}</div>
+		<h2>AI (optional)</h2>
+		<p>Tasks for Me need no AI. To let AI work on tasks, use a model on this Mac or your own API key. Agents can edit files in the folder and send their contents to a provider, which may charge you.</p>
 		<p role="status">${escape(message)}</p>
-		<div class="actions">${folder ? action("start", `Open ${escape(basename(folder) || folder)}`, true) : ""}${action("folder", folder ? "Choose another folder" : "Choose a folder", !folder)}${action("models", "Chat on this Mac")}${keychainAvailable ? action("keys", "API keys") : ""}${action("choose", "Check again")}${action("cloudflare", "Connect Cloudflare")}${action("back", "Back to setup")}</div></main>`;
+		<div class="actions">${action("models", "Chat on this Mac")}${keychainAvailable ? action("keys", "API keys") : ""}${action("cloudflare", "Connect Cloudflare")}</div>
+		<h2>Setup</h2>
+		<div class="actions">${action("back", "Back to setup")}</div></main>`;
 }
 
 const KEY_PROVIDERS: ApiKeyProvider[] = ["anthropic", "openai"];

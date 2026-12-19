@@ -21,7 +21,7 @@ rules.
 ## Choose your path
 
 - **Try Tedix without an account.** [Install the Mac app](./desktop-app.md)
-  and choose **On this Mac**. Post a task to yourself in a folder and
+  and choose **Try on this Mac**. Post a task to yourself in a folder and
   reopen it. You can try this without a terminal or an AI model.
 - **Work with your team.** If you have a Cloud invitation,
   [connect ChatGPT, Codex or Claude](./learning-paths/first-plugin.md).

@@ -14,7 +14,7 @@ visibility: public
 
 # Getting started
 
-**On a Mac**, [download Tedix](./desktop-app.md) and choose **On this Mac**.
+**On a Mac**, [download Tedix](./desktop-app.md) and choose **Try on this Mac**.
 You can [post a task to yourself](./desktop-app.md#work-on-a-folder-on-this-mac)
 and check that it stays in your folder's workspace. You need no Tedix
 account, terminal, Docker or AI model.
@@ -134,7 +134,7 @@ Use commas to list several model IDs for the same server. The first is the
 default. Set `TEDIX_LOCAL_MODEL_API_KEY` in your environment if the server
 requires a bearer key. This mode needs no Tedix or Cloudflare account.
 
-In Tedix Desktop, **Open Tedix on this Mac** uses a chat model it finds on a
+In Tedix Desktop, **Try on this Mac** uses a chat model it finds on a
 running local server. If you chose a model in **Chat on this Mac**, Desktop
 prefers it when it is available.
 
