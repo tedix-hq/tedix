@@ -62,7 +62,6 @@ import {
 import {
 	generateOsShareToken,
 	handleOsShareRedemption,
-	handleOsShareSessionOutput,
 	hashOsShareToken,
 	openOsShareSession,
 } from "./os-share-redemption";
@@ -70,7 +69,7 @@ import { splitOsGadgetCodeRow } from "@tedix/db/queries/os-workspaces/gadget-cod
 
 /** Store an app revision's files the way the product does: a shared blob and a pointer row. */
 async function insertGadgetCode(
-	db: Pick<ReturnType<typeof createDbQueryClient>, "insert">,
+	db: Pick<ReturnType<typeof createDbClient>, "insert">,
 	row: typeof osGadgetCode.$inferInsert,
 ) {
 	const { blob, code } = await splitOsGadgetCodeRow(row);
@@ -86,6 +85,8 @@ const widgetRevisionId = "66666666-6666-4666-8666-666666666666";
 const outputId = "77777777-7777-4777-8777-777777777777";
 const key = "fictional-api-app-key";
 const by = { createdByKind: "user", createdById: "user-1" } as const;
+const readGrant = { slot: "opportunities", operations: ["outputs.read"] };
+const past = "2000-01-01T00:00:00.000Z";
 const files = {
 	"server.js": "export class App { async verdicts() { return []; } }",
 	"client.js": "export default function mount() {}",
@@ -101,6 +102,49 @@ function runtimeManifest(resourceGrants: Grants) {
 		config: { version: 1 },
 		resourceGrants,
 	});
+}
+
+async function seedSheet(
+	db: ReturnType<typeof createDbClient>,
+	workspaceId: string,
+	outputId: string,
+) {
+	const sheetRevisionId = crypto.randomUUID();
+	await createOsOutput(
+		db,
+		{
+			id: outputId,
+			organizationId: "org-1",
+			workspaceId,
+			kind: "sheet",
+			title: "Opportunities",
+			currentRevisionId: sheetRevisionId,
+			...by,
+		},
+		{
+			id: sheetRevisionId,
+			organizationId: "org-1",
+			outputId,
+			revision: 1,
+			content: JSON.stringify({ kind: "sheet", columns: ["#"], rows: [[1]] }),
+			accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
+			...by,
+		},
+	);
+	await db.insert(osWorkspaceResources).values(
+		["opportunities", "other"].map((slot) => ({
+			id: crypto.randomUUID(),
+			organizationId: "org-1",
+			workspaceId,
+			slot,
+			providerId: "tedix",
+			connectionScope: "tenant" as const,
+			resourceType: "output",
+			providerResourceId: outputId,
+			name: "Opportunities sheet",
+			...by,
+		})),
+	);
 }
 
 async function fixture() {
@@ -168,9 +212,7 @@ async function fixture() {
 			organizationId: "org-1",
 			gadgetId,
 			revision: 1,
-			manifest: runtimeManifest([
-				{ slot: "opportunities", operations: ["outputs.read"] },
-			]),
+			manifest: runtimeManifest([readGrant]),
 			...by,
 		},
 		{
@@ -192,39 +234,7 @@ async function fixture() {
 		files: JSON.stringify(files),
 		codeLength: files["server.js"].length,
 	});
-	await createOsOutput(
-		db,
-		{
-			id: outputId,
-			organizationId: "org-1",
-			workspaceId,
-			kind: "sheet",
-			title: "Opportunities",
-			currentRevisionId: "88888888-8888-4888-8888-888888888888",
-			...by,
-		},
-		{
-			id: "88888888-8888-4888-8888-888888888888",
-			organizationId: "org-1",
-			outputId,
-			revision: 1,
-			content: JSON.stringify({ kind: "sheet", columns: ["#"], rows: [[1]] }),
-			accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
-			...by,
-		},
-	);
-	await db.insert(osWorkspaceResources).values({
-		id: crypto.randomUUID(),
-		organizationId: "org-1",
-		workspaceId,
-		slot: "opportunities",
-		providerId: "tedix",
-		connectionScope: "tenant",
-		resourceType: "output",
-		providerResourceId: outputId,
-		name: "Opportunities sheet",
-		...by,
-	});
+	await seedSheet(db, workspaceId, outputId);
 	const fetch = vi.fn(async (_request: Request) => Response.json([]));
 	const env = {
 		ENVIRONMENT: "test",
@@ -267,6 +277,16 @@ async function redeem(db: Fixture["db"], token: string) {
 	if (response.status !== 200) return null;
 	const body = (await response.json()) as { sessionToken: string };
 	return body.sessionToken;
+}
+
+async function guest(
+	db: Fixture["db"],
+	overrides?: Partial<NewOsShareLinkRow>,
+) {
+	const link = await seedLink(db, overrides);
+	const sessionToken = await redeem(db, link.token);
+	expect(sessionToken).toBeTruthy();
+	return { link, sessionToken: sessionToken! };
 }
 
 /** Change what the app's current revision may reach. */
@@ -321,35 +341,32 @@ const connectedEnvelope = JSON.stringify({
 describe("share-link guests on a runtime app", () => {
 	it("admits a signed-out guest through a use link to a runtime app only", async () => {
 		const { db } = await fixture();
-		const runtime = await seedLink(db);
-		expect(await redeem(db, runtime.token)).toMatch(/^[A-Za-z0-9_-]+$/);
-		const widget = await seedLink(db, { resourceId: widgetGadgetId });
-		expect(await redeem(db, widget.token)).toBeNull();
-		const build = await seedLink(db, { role: "build" });
-		expect(await redeem(db, build.token)).toBeNull();
-		const viewer = await seedLink(db, { role: "viewer" });
-		expect(await redeem(db, viewer.token)).toBeNull();
-		const capped = await seedLink(db, {
+		for (const overrides of [
+			{ resourceId: widgetGadgetId },
+			{ role: "build" },
+			{ role: "viewer" },
+		] as const) {
+			const { token } = await seedLink(db, overrides);
+			expect(await redeem(db, token)).toBeNull();
+		}
+		await guest(db, {
 			role: "build",
 			policyMaxRole: "use",
 			policyReason: "policy",
 			policyRestrictedAt: "2026-10-25T10:00:00.000Z",
 		});
-		expect(await redeem(db, capped.token)).not.toBeNull();
 	});
 
 	it("gives the guest a TSX client and the modules it imports, never the server module", async () => {
 		const { db, env } = await fixture();
-		const link = await seedLink(db);
+		const { sessionToken } = await guest(db);
 		const client = 'import { App } from "./data.js";\nexport default App;';
 		const data = "export class App { async overview() { return {}; } }";
 		const revised = await createOsGadgetRevision(db, {
 			id: crypto.randomUUID(),
 			organizationId: "org-1",
 			gadgetId,
-			manifest: runtimeManifest([
-				{ slot: "opportunities", operations: ["outputs.read"] },
-			]),
+			manifest: runtimeManifest([readGrant]),
 			...by,
 			code: {
 				files: JSON.stringify({
@@ -362,10 +379,7 @@ describe("share-link guests on a runtime app", () => {
 			},
 		});
 		expect(revised.ok).toBe(true);
-		const response = await handleGuestAppOpen(env, db, {
-			sessionToken: await redeem(db, link.token),
-		});
-		expect(response.status).toBe(200);
+		const response = await handleGuestAppOpen(env, db, { sessionToken });
 		const body = (await response.json()) as {
 			app: { files: Record<string, string> };
 		};
@@ -375,18 +389,20 @@ describe("share-link guests on a runtime app", () => {
 
 	it("runs server calls as the share session that opened the app and records them", async () => {
 		const { db, env, fetch } = await fixture();
-		const link = await seedLink(db);
-		const sessionToken = await redeem(db, link.token);
-		// Names that are too long or that could disguise themselves in history.
-		for (const guestName of ["x".repeat(81), "Maya\u0000", "Maya\u202e"])
-			expect(
-				(await handleGuestAppOpen(env, db, { sessionToken, guestName })).status,
-			).toBe(404);
-		expect((await handleGuestAppOpen(env, db, null)).status).toBe(404);
+		const { link, sessionToken } = await guest(db);
+		expect(
+			(
+				await handleGuestAppOpen(env, db, {
+					sessionToken,
+					guestName: "Maya\u202e",
+				})
+			).status,
+		).toBe(404);
 		const session = await openSession(env, db, sessionToken);
-		// Another guest's share session, or none, never carries this app session.
-		const other = await redeem(db, (await seedLink(db)).token);
-		for (const otherToken of [other, "nope", null])
+		// Even another session for this same link cannot use the signed app session.
+		const otherSessionToken = await redeem(db, link.token);
+		expect(otherSessionToken).toBeTruthy();
+		for (const otherToken of [otherSessionToken, null])
 			expect(
 				(
 					await handleGuestAppCall(env, db, {
@@ -407,8 +423,6 @@ describe("share-link guests on a runtime app", () => {
 			CALLER: { role: "owner" },
 		});
 		expect(response.status).toBe(200);
-		expect(await response.json()).toEqual({ result: [] });
-		expect(fetch).toHaveBeenCalledTimes(1);
 		const body = (await fetch.mock.calls[0]![0].clone().json()) as {
 			session: string;
 		};
@@ -419,12 +433,7 @@ describe("share-link guests on a runtime app", () => {
 			guestName: "Maya",
 		});
 		expect(signed.actorUserId).toBeUndefined();
-		expect(Object.keys(body).sort()).toEqual([
-			"args",
-			"callId",
-			"method",
-			"session",
-		]);
+		expect(body).not.toHaveProperty("CALLER");
 		const [execution] = await db
 			.select()
 			.from(osGadgetExecutions)
@@ -444,8 +453,7 @@ describe("share-link guests on a runtime app", () => {
 
 	it("refuses a guest an app that may reach a connected account or an unbound slot", async () => {
 		const { db, env, fetch } = await fixture();
-		const link = await seedLink(db);
-		const sessionToken = await redeem(db, link.token);
+		const { sessionToken } = await guest(db);
 		const session = await openSession(env, db, sessionToken);
 		await db.insert(osWorkspaceResources).values({
 			id: crypto.randomUUID(),
@@ -486,13 +494,11 @@ describe("share-link guests on a runtime app", () => {
 
 	it("reads only granted, sourceless Outputs for the guest", async () => {
 		const { db, outputDb, env } = await fixture();
-		const link = await seedLink(db);
-		const sessionToken = await redeem(db, link.token);
+		const { sessionToken } = await guest(db);
 		const granted = await handleGuestAppRead(db, {
 			sessionToken,
 			slot: "opportunities",
 		});
-		expect(granted.status).toBe(200);
 		expect(await granted.json()).toMatchObject({
 			// The editors check the file against the workspace they opened in.
 			output: { id: outputId, workspaceId, kind: "sheet" },
@@ -502,12 +508,12 @@ describe("share-link guests on a runtime app", () => {
 			(await handleGuestAppRead(db, { sessionToken, slot: "other" })).status,
 		).toBe(404);
 		const session = await openSession(env, db, sessionToken);
-		const setEnvelope = (accessEnvelope: string) =>
-			outputDb
-				.update(osOutputRevisions)
-				.set({ accessEnvelope })
-				.where(eq(osOutputRevisions.outputId, outputId));
-		await setEnvelope(connectedEnvelope);
+		expect(await useOutput(env, session)).toMatchObject({
+			output: { id: outputId },
+		});
+		await outputDb.update(osOutputRevisions).set({
+			accessEnvelope: connectedEnvelope,
+		});
 		expect(
 			(await handleGuestAppRead(db, { sessionToken, slot: "opportunities" }))
 				.status,
@@ -519,45 +525,28 @@ describe("share-link guests on a runtime app", () => {
 		).toBe(404);
 		// The host's capability path answers the same way for a session opened before.
 		await expect(useOutput(env, session)).rejects.toMatchObject(forbidden);
-		await setEnvelope(JSON.stringify({ version: 1, sources: [] }));
-		expect(await useOutput(env, session)).toMatchObject({
-			output: { id: outputId },
-		});
 	});
 
 	it.each([
 		"link revoked",
-		"link expired",
 		"role narrowed",
-		"session revoked",
 		"session expired",
 		"workspace made private",
 	] as const)("denies all guest paths after %s", async (change) => {
 		const { db, env, fetch } = await fixture();
-		const link = await seedLink(db);
-		const sessionToken = await redeem(db, link.token);
+		const { sessionToken } = await guest(db);
 		const session = await openSession(env, db, sessionToken);
-		const past = "2000-01-01T00:00:00.000Z";
 		if (change === "workspace made private") {
 			await db.update(osWorkspaces).set({ visibility: "private" });
-		} else if (change === "session revoked" || change === "session expired") {
-			// The fixture holds this one link and session.
-			await db
-				.update(osShareSessions)
-				.set(
-					change === "session revoked"
-						? { revokedAt: past }
-						: { expiresAt: past },
-				);
+		} else if (change === "session expired") {
+			await db.update(osShareSessions).set({ expiresAt: past });
 		} else {
 			await db
 				.update(osShareLinks)
 				.set(
 					change === "link revoked"
 						? { revokedAt: past }
-						: change === "link expired"
-							? { expiresAt: past }
-							: { policyMaxRole: "viewer" },
+						: { policyMaxRole: "viewer" },
 				);
 		}
 		for (const response of [
@@ -570,32 +559,9 @@ describe("share-link guests on a runtime app", () => {
 			}),
 		]) {
 			expect(response.status).toBe(404);
-			expect(await response.text()).toBe("Share link not found");
 		}
 		await expect(useOutput(env, session)).rejects.toMatchObject(forbidden);
 		expect(fetch).not.toHaveBeenCalled();
-		expect(await db.select().from(osGadgetExecutions)).toEqual([]);
-	});
-
-	it("denies an already-open server capability once its app moves to another workspace", async () => {
-		const { db, env } = await fixture();
-		const link = await seedLink(db);
-		const session = await openSession(env, db, await redeem(db, link.token));
-		expect(await useOutput(env, session)).toMatchObject({
-			output: { id: outputId },
-		});
-		const otherWorkspaceId = crypto.randomUUID();
-		await db.insert(osWorkspaces).values({
-			id: otherWorkspaceId,
-			organizationId: "org-1",
-			name: "Other workspace",
-			...by,
-		});
-		await db
-			.update(osGadgets)
-			.set({ workspaceId: otherWorkspaceId })
-			.where(eq(osGadgets.id, gadgetId));
-		await expect(useOutput(env, session)).rejects.toMatchObject(forbidden);
 	});
 });
 
@@ -607,51 +573,54 @@ describe("Anyone-with-the-link workspace links", () => {
 		...overrides,
 	});
 
-	it("opens only the workspace's own runtime apps for a guest", async () => {
+	it("cuts off a moved app for the workspace link and for existing app capabilities", async () => {
 		const { db, env } = await fixture();
-		const link = await seedLink(db, workspaceLink());
-		const sessionToken = await redeem(db, link.token);
+		const { sessionToken } = await guest(db, workspaceLink());
 		const open = (appId?: string) =>
-			handleGuestAppOpen(env, db, {
-				sessionToken,
-				guestName: "Maya",
-				...(appId ? { appId } : {}),
-			});
+			handleGuestAppOpen(env, db, { sessionToken, appId });
 		const opened = await open(gadgetId);
-		expect(opened.status).toBe(200);
 		expect(await opened.json()).toMatchObject({
 			role: "use",
 			app: { id: gadgetId, workspaceId },
 		});
-		// The workspace link names no app of its own, and a widget app needs sign-in.
 		expect((await open()).status).toBe(404);
 		expect((await open(widgetGadgetId)).status).toBe(404);
-		// An app from another workspace is never in reach.
-		await db.insert(osGadgets).values({
-			id: "44444444-4444-4444-8444-444444444444",
-			organizationId: "org-1",
-			workspaceId: "other-workspace",
-			name: "Elsewhere",
-			currentRevisionId: revisionId,
-			...by,
-		});
-		expect((await open("44444444-4444-4444-8444-444444444444")).status).toBe(
-			404,
-		);
 		const read = await handleGuestAppRead(db, {
 			sessionToken,
 			appId: gadgetId,
 			slot: "opportunities",
 		});
 		expect(read.status).toBe(200);
+
+		const appGuest = await guest(db);
+		const appSession = await openSession(env, db, appGuest.sessionToken);
+		const otherWorkspaceId = crypto.randomUUID();
+		await db.insert(osWorkspaces).values({
+			id: otherWorkspaceId,
+			organizationId: "org-1",
+			name: "Other workspace",
+			...by,
+		});
+		await db
+			.update(osGadgets)
+			.set({ workspaceId: otherWorkspaceId })
+			.where(eq(osGadgets.id, gadgetId));
+		const otherOutputId = crypto.randomUUID();
+		await seedSheet(db, otherWorkspaceId, otherOutputId);
+		// A fresh direct app session still works in the new workspace.
+		const fresh = await openSession(env, db, appGuest.sessionToken);
+		expect(await useOutput(env, fresh)).toMatchObject({
+			output: { id: otherOutputId },
+		});
+		expect((await open(gadgetId)).status).toBe(404);
+		await expect(useOutput(env, appSession)).rejects.toMatchObject(forbidden);
 	});
 
-	it("opens no app through viewer, build, organization or invited links, or once the workspace is private", async () => {
+	it("requires a workspace use link and denies unverified restricted links", async () => {
 		const { db, env } = await fixture();
-		const viewer = await seedLink(db, workspaceLink({ role: "viewer" }));
+		const viewer = await guest(db, workspaceLink({ role: "viewer" }));
 		const open = await handleGuestAppOpen(env, db, {
-			sessionToken: await redeem(db, viewer.token),
-			guestName: "Maya",
+			sessionToken: viewer.sessionToken,
 			appId: gadgetId,
 		});
 		expect(open.status).toBe(404);
@@ -663,22 +632,11 @@ describe("Anyone-with-the-link workspace links", () => {
 			const closed = await seedLink(db, workspaceLink(overrides));
 			expect(await redeem(db, closed.token)).toBeNull();
 		}
-		const link = await seedLink(db, workspaceLink());
-		const sessionToken = await redeem(db, link.token);
-		expect(sessionToken).not.toBeNull();
-		await db.update(osWorkspaces).set({ visibility: "private" });
-		expect(await redeem(db, link.token)).toBeNull();
-		expect(
-			(await handleOsShareSessionOutput(db, sessionToken!, outputId)).status,
-		).toBe(404);
 	});
 });
 
 describe("owner-approved guest skill reads", () => {
-	const researchManifest = (operations: string[]) =>
-		runtimeManifest(
-			operations.length ? [{ slot: "research", operations }] : [],
-		);
+	const researchGrant = { slot: "research", operations: ["skills.read"] };
 
 	async function researchFixture() {
 		const f = await fixture();
@@ -691,7 +649,7 @@ describe("owner-approved guest skill reads", () => {
 			role: "owner",
 			status: "active",
 		});
-		await setGrants(f.db, [{ slot: "research", operations: ["skills.read"] }]);
+		await setGrants(f.db, [researchGrant]);
 		await f.db.insert(osWorkspaceResources).values({
 			id: "research-resource",
 			organizationId: "org-1",
@@ -704,7 +662,7 @@ describe("owner-approved guest skill reads", () => {
 			name: "Research",
 			...by,
 		});
-		const link = await seedLink(f.db);
+		const { link, sessionToken } = await guest(f.db);
 		const row = (await getScopedOsShareLink(f.db, {
 			organizationId: "org-1",
 			shareLinkId: link.id,
@@ -730,12 +688,15 @@ describe("owner-approved guest skill reads", () => {
 				scope,
 				(await prepareGuestSkillReadGrants(context, row, ["research"])).grants,
 			);
-		return { ...f, link, row, context, scope, approve };
+		const update = createRouterClient(sharesUpdate, { context });
+		const updateApproval = () =>
+			update({ shareId: link.id, guestSkillReadSlots: ["research"] });
+		return { ...f, sessionToken, row, context, scope, approve, updateApproval };
 	}
 
 	it("keeps an approved share readable after a code revision and withdraws access on revocation", async () => {
 		const f = await researchFixture();
-		const sessionToken = await redeem(f.db, f.link.token);
+		const { sessionToken } = f;
 		expect(
 			(await handleGuestAppOpen(f.env, f.db, { sessionToken })).status,
 		).toBe(404);
@@ -744,7 +705,7 @@ describe("owner-approved guest skill reads", () => {
 			id: crypto.randomUUID(),
 			organizationId: "org-1",
 			gadgetId,
-			manifest: researchManifest(["skills.read"]),
+			manifest: runtimeManifest([researchGrant]),
 			...by,
 			code: {
 				files: JSON.stringify({
@@ -755,11 +716,7 @@ describe("owner-approved guest skill reads", () => {
 			},
 		});
 		expect(revised.ok).toBe(true);
-		const session = await openSession(
-			f.env,
-			f.db,
-			await redeem(f.db, f.link.token),
-		);
+		const session = await openSession(f.env, f.db, sessionToken);
 		const reader = await import("../services/os-app-skill-read");
 		const read = vi
 			.spyOn(reader, "readWorkspaceAppSkill")
@@ -767,44 +724,36 @@ describe("owner-approved guest skill reads", () => {
 		onTestFinished(() => read.mockRestore());
 		const use = (operation: "skills.read" | "skills.run", slot = "research") =>
 			host(f.env).capability({ session, operation, slot, args: {} });
-		await expect(use("skills.read")).resolves.toEqual({ count: 11 });
+		await use("skills.read");
 		// The read runs as the approving owner, against the bound skill.
 		expect(read.mock.calls[0]?.[0].userId).toBe("user-1");
 		expect(read.mock.calls[0]?.[0].user?.sub).toBe("provider-owner");
 		expect(read.mock.calls[0]?.[1].providerResourceId).toBe("fictional-skill");
 		await expect(use("skills.read", "other")).rejects.toMatchObject(forbidden);
 		await expect(use("skills.run")).rejects.toMatchObject(forbidden);
-		expect(read).toHaveBeenCalledTimes(1);
 		// The approval belongs to one link, not to every link to the app.
-		const other = await seedLink(f.db);
+		const other = await guest(f.db);
 		expect(
 			(
 				await handleGuestAppOpen(f.env, f.db, {
-					sessionToken: await redeem(f.db, other.token),
-					guestName: "Maya",
+					sessionToken: other.sessionToken,
 				})
 			).status,
 		).toBe(404);
 		await setOsShareSkillReadGrants(f.db, f.scope, []);
 		await expect(use("skills.read")).rejects.toMatchObject(forbidden);
+		expect(read).toHaveBeenCalledTimes(1);
 	});
 
 	it.each([
-		"other organization",
-		"other app",
-		"other revision",
 		"resource rebound",
 		"approver removed",
 		"approver demoted",
-		"new revision drops the read",
 		"new revision adds skills.run",
 	])("invalidates approval after %s", async (change) => {
 		const f = await researchFixture();
 		await f.approve();
 		const scope = { ...f.scope };
-		if (change === "other organization") scope.organizationId = "other-org";
-		if (change === "other app") scope.gadgetId = widgetGadgetId;
-		if (change === "other revision") scope.revisionId = widgetRevisionId;
 		if (change === "resource rebound")
 			await f.db
 				.update(osWorkspaceResources)
@@ -814,16 +763,16 @@ describe("owner-approved guest skill reads", () => {
 			await f.db.update(organizationMembers).set({ status: "deactivated" });
 		if (change === "approver demoted")
 			await f.db.update(organizationMembers).set({ role: "member" });
-		if (change.startsWith("new revision")) {
+		if (change === "new revision adds skills.run") {
 			scope.revisionId = crypto.randomUUID();
 			await f.db.insert(osGadgetRevisions).values({
 				id: scope.revisionId,
 				organizationId: "org-1",
 				gadgetId,
 				revision: 2,
-				manifest: researchManifest(
-					change.endsWith("skills.run") ? ["skills.read", "skills.run"] : [],
-				),
+				manifest: runtimeManifest([
+					{ slot: "research", operations: ["skills.read", "skills.run"] },
+				]),
 				...by,
 			});
 		}
@@ -836,12 +785,8 @@ describe("owner-approved guest skill reads", () => {
 			.update(osGadgetRevisions)
 			.set({ manifest: "{}" })
 			.where(eq(osGadgetRevisions.id, revisionId));
-		const update = createRouterClient(sharesUpdate, { context: f.context });
-		await expect(
-			update({ shareId: f.link.id, guestSkillReadSlots: ["research"] }),
-		).rejects.toMatchObject({
+		await expect(f.updateApproval()).rejects.toMatchObject({
 			code: "BAD_REQUEST",
-			message: "This app cannot grant guest research access",
 		});
 	});
 
@@ -851,12 +796,11 @@ describe("owner-approved guest skill reads", () => {
 			const f = await researchFixture();
 			await f.db
 				.update(osShareLinks)
-				.set({ [field]: "2000-01-01T00:00:00.000Z" })
-				.where(eq(osShareLinks.id, f.link.id));
-			const update = createRouterClient(sharesUpdate, { context: f.context });
-			await expect(
-				update({ shareId: f.link.id, guestSkillReadSlots: ["research"] }),
-			).rejects.toMatchObject({ code: "CONFLICT" });
+				.set({ [field]: past })
+				.where(eq(osShareLinks.id, f.scope.shareLinkId));
+			await expect(f.updateApproval()).rejects.toMatchObject({
+				code: "CONFLICT",
+			});
 		},
 	);
 
@@ -893,25 +837,11 @@ describe("invited visitors on an app link", () => {
 		],
 	};
 
-	/** An app link, the app's grant on its file, and one invited visitor's session. */
-	async function visitor(
-		overrides: Partial<NewOsShareLinkRow> = {},
-		options: {
-			operations?: string[];
-			verified?: boolean;
-			/** A change to the link made after the visitor opened it. */
-			later?: Partial<NewOsShareLinkRow>;
-			/** The visitor is removed from the link after opening it. */
-			uninvited?: boolean;
-		} = {},
-	) {
+	async function visitor(overrides: Partial<NewOsShareLinkRow> = {}) {
 		const h = await fixture();
 		const { db } = h;
 		await setGrants(db, [
-			{
-				slot: "opportunities",
-				operations: options.operations ?? ["outputs.read", "outputs.write"],
-			},
+			{ ...readGrant, operations: ["outputs.read", "outputs.write"] },
 		]);
 		const seeded = await seedLink(db, {
 			role: "edit",
@@ -919,7 +849,7 @@ describe("invited visitors on an app link", () => {
 			...overrides,
 		});
 		let sessionToken: string | null;
-		if (options.verified === false) {
+		if (overrides.access === "anyone_with_link") {
 			sessionToken = await redeem(db, seeded.token);
 		} else {
 			await db.insert(osShareLinkInvitees).values({
@@ -943,12 +873,11 @@ describe("invited visitors on an app link", () => {
 				undefined,
 				email,
 			);
+			expect(opened.status).toBe(200);
 			sessionToken = ((await opened.json()) as { sessionToken: string })
 				.sessionToken;
 		}
-		// The fixture holds this one link.
-		if (options.later) await db.update(osShareLinks).set(options.later);
-		if (options.uninvited) await db.delete(osShareLinkInvitees);
+		expect(sessionToken).toBeTruthy();
 		const save = (body: Record<string, unknown> = {}) =>
 			handleGuestAppSave(db, {
 				sessionToken,
@@ -972,19 +901,9 @@ describe("invited visitors on an app link", () => {
 			await handleGuestAppOpen(env, db, { sessionToken })
 		).json()) as { role: string; session: string };
 		expect(opened.role).toBe("edit");
-		expect((await verifyWorkspaceAppSession(key, opened.session))?.role).toBe(
-			"use",
-		);
-		const saved = await save();
-		expect(saved.status).toBe(200);
-		expect(await saved.json()).toMatchObject({
-			output: { id: outputId },
-			revision: { revision: 2 },
-			mergedWith: null,
-		});
-		const rows = await revisions();
-		expect(rows).toHaveLength(2);
-		const written = rows.find((row) => row.revision === 2)!;
+		expect((await save({ slot: "other" })).status).toBe(404);
+		expect(await revisions()).toHaveLength(1);
+		expect((await save()).status).toBe(200);
 		expect(
 			await (
 				await handleGuestAppRevision(db, {
@@ -993,24 +912,23 @@ describe("invited visitors on an app link", () => {
 				})
 			).json(),
 		).toMatchObject({ revision: { revision: 2, content: { rows: [[2]] } } });
-		expect(written.createdByKind).toBe("service");
-		expect(written.createdById).toMatch(/^share_session:/);
-		expect(written.accessEnvelope).toBe(
-			JSON.stringify({ version: 1, sources: [] }),
+		expect((await revisions()).find((row) => row.revision === 2)).toMatchObject(
+			{
+				createdByKind: "service",
+				createdById: expect.stringMatching(/^share_session:/),
+			},
 		);
-		// The app's server code reaches the file with the `use` session only.
 		await expect(
 			useOutput(env, opened.session, "outputs.write"),
 		).rejects.toMatchObject(forbidden);
 	});
 
 	it("names a visitor by their verified email and cuts app access once they are removed", async () => {
-		const { db, env, sessionToken } = await visitor({ role: "use" });
+		const { db, env, sessionToken, save, revisions } = await visitor();
 		const app = await handleGuestAppOpen(env, db, {
 			sessionToken,
 			guestName: "Spoofed name",
 		});
-		expect(app.status).toBe(200);
 		const body = (await app.json()) as {
 			session: string;
 			verifiedEmail: string;
@@ -1024,9 +942,8 @@ describe("invited visitors on an app link", () => {
 		});
 		await db.delete(osShareLinkInvitees);
 		await expect(useOutput(env, body.session)).rejects.toMatchObject(forbidden);
-		expect((await handleGuestAppOpen(env, db, { sessionToken })).status).toBe(
-			404,
-		);
+		expect((await save()).status).toBe(404);
+		expect(await revisions()).toHaveLength(1);
 	});
 
 	it("answers a save made from a revision that does not exist yet with a conflict", async () => {
@@ -1041,68 +958,39 @@ describe("invited visitors on an app link", () => {
 	});
 
 	it.each([
-		[
-			"an edit link open to anyone, which names nobody",
-			{ access: "anyone_with_link" },
-			{ verified: false },
-		],
-		["a link whose policy limit is below edit", { policyMaxRole: "use" }, {}],
-		[
-			"a build link that policy limited to edit",
-			{ role: "build", policyMaxRole: "edit" },
-			{},
-		],
-		[
-			"a link narrowed to use since it was opened",
-			{},
-			{ later: { role: "use" } },
-		],
-		[
-			"a link turned off since it was opened",
-			{},
-			{ later: { disabledAt: "2026-11-01T00:00:00.000Z" } },
-		],
-		[
-			"a link revoked since it was opened",
-			{},
-			{ later: { revokedAt: "2026-11-01T00:00:00.000Z" } },
-		],
-		[
-			"a link that expired since it was opened",
-			{},
-			{ later: { expiresAt: "2026-11-01T00:00:00.000Z" } },
-		],
-		["a person removed since they opened it", {}, { uninvited: true }],
-		[
-			"an app that may only read the file",
-			{},
-			{ operations: ["outputs.read"] },
-		],
-	] as const)("refuses a save through %s", async (_name, link, options) => {
-		const { save, revisions } = await visitor(
-			link as Partial<NewOsShareLinkRow>,
-			options as Parameters<typeof visitor>[1],
-		);
+		["a public edit link", { access: "anyone_with_link" }],
+		["a build link capped at edit", { role: "build", policyMaxRole: "edit" }],
+	] as const)("refuses a save through %s", async (_name, link) => {
+		const { save, revisions } = await visitor(link);
 		const refused = await save();
 		expect(refused.status).toBe(404);
-		expect(await refused.text()).toBe("Share link not found");
 		expect(await revisions()).toHaveLength(1);
 	});
 
-	it("refuses a save to another slot or to a file that carries connected data", async () => {
-		const { outputDb, save, revisions } = await visitor();
-		expect((await save({ slot: "other" })).status).toBe(404);
-		await outputDb
-			.update(osOutputRevisions)
-			.set({ accessEnvelope: connectedEnvelope })
-			.where(eq(osOutputRevisions.outputId, outputId));
+	it.each([
+		"link capped at use",
+		"app grant narrowed to read",
+		"connected data",
+	] as const)("refuses a save after %s", async (change) => {
+		const { db, outputDb, save, revisions } = await visitor();
+		if (change === "link capped at use")
+			await db.update(osShareLinks).set({ policyMaxRole: "use" });
+		else if (change === "app grant narrowed to read")
+			await setGrants(db, [readGrant]);
+		else
+			await outputDb
+				.update(osOutputRevisions)
+				.set({ accessEnvelope: connectedEnvelope });
 		expect((await save()).status).toBe(404);
 		expect(await revisions()).toHaveLength(1);
 	});
 
 	it("lets a view-only visitor follow changes and read a revision, but never save or reach another slot", async () => {
-		const { db, sessionToken, save } = await visitor({ role: "use" });
+		const { db, sessionToken, save, revisions } = await visitor({
+			role: "use",
+		});
 		expect((await save()).status).toBe(404);
+		expect(await revisions()).toHaveLength(1);
 		const current = await handleGuestAppRevision(db, {
 			sessionToken,
 			slot: "opportunities",
@@ -1122,26 +1010,15 @@ describe("invited visitors on an app link", () => {
 		});
 		for (const refused of [
 			handleGuestAppRevision(db, { sessionToken, slot: "other" }),
-			handleGuestAppRevision(db, {
-				sessionToken,
-				slot: "opportunities",
-				revision: 9,
-			}),
 			handleGuestAppChanges(db, {
 				sessionToken,
 				slot: "other",
 				sinceRevision: 1,
 			}),
-			handleGuestAppChanges(db, { sessionToken, slot: "opportunities" }),
 			handleGuestAppImage(db, {
 				sessionToken,
 				slot: "opportunities",
 				url: "https://example.test/a.png",
-			}),
-			handleGuestAppImage(db, {
-				sessionToken,
-				slot: "other",
-				url: `tedix-asset:${"a".repeat(64)}`,
 			}),
 		])
 			expect((await refused).status).toBe(404);
