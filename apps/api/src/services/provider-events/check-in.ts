@@ -43,6 +43,14 @@ export async function queueWakeOnceCheckIn(
 	const now = new Date();
 	const checkInAt = wakeOnceCheckInAt(row);
 	if (checkInAt === null || checkInAt > now.getTime()) return false;
+	const eventArguments = JSON.stringify(row.eventArguments ?? {});
+	const argumentBytes = new TextEncoder().encode(eventArguments);
+	const maxArgumentBytes = 1_000;
+	// Streaming decode omits any partial UTF-8 character at the cutoff.
+	const argumentPreview =
+		argumentBytes.length > maxArgumentBytes
+			? `${new TextDecoder().decode(argumentBytes.subarray(0, maxArgumentBytes), { stream: true })}…`
+			: eventArguments;
 	const inserted = await addProviderEventDelivery(context.db, {
 		id: await checkInDeliveryId(row),
 		organizationId: row.organizationId,
@@ -52,7 +60,7 @@ export async function queueWakeOnceCheckIn(
 		createdAt: now.toISOString(),
 		payload: {
 			checkIn: true,
-			notice: `No ${row.resourceKey} event arrived within an hour of creating this trigger, so it is now off. Read the resource it followed (${JSON.stringify(row.eventArguments ?? {})}) with your own tools. If it finished, report the result; if it is still running, create a new trigger for it.`,
+			notice: `No ${row.resourceKey} event arrived within an hour of creating this trigger, so it is now off. Read the resource it followed (${argumentPreview}) with your own tools. If it finished, report the result; if it is still running, create a new trigger for it.`,
 		},
 	});
 	return inserted.length > 0;

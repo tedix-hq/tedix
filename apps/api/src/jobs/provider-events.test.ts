@@ -10,9 +10,14 @@ const mocks = vi.hoisted(() => ({
 	dispatch: vi.fn(),
 	failure: vi.fn(),
 	pollNative: vi.fn(),
+	pollMcp: vi.fn(),
+	addDelivery: vi.fn(),
 }));
 vi.mock("../services/provider-events/native-poll", () => ({
 	pollNativeProviderEvents: mocks.pollNative,
+}));
+vi.mock("../services/provider-events/mcp-events-poll", () => ({
+	pollMcpEvents: mocks.pollMcp,
 }));
 vi.mock("../rpc/orpc", () => ({ createContext: () => ({ db: {} }) }));
 vi.mock("../rpc/routers/kernel/runtime-shared", () => ({
@@ -26,6 +31,7 @@ vi.mock("@tedix/db/queries/provider-events", () => ({
 	dueProviderEventSubscriptions: mocks.due,
 	claimProviderEventSubscription: mocks.claim,
 	updateProviderEventSubscription: mocks.update,
+	addProviderEventDelivery: mocks.addDelivery,
 }));
 vi.mock("../services/provider-events/credentials", () => ({
 	resolveProviderEventCredential: mocks.credential,
@@ -67,6 +73,32 @@ beforeEach(() => {
 	mocks.dispatch.mockResolvedValue(1);
 });
 describe("provider notification maintenance", () => {
+	it("queues a compact wake-once check-in when tool arguments are 50 KB", async () => {
+		mocks.due.mockResolvedValue([
+			{
+				...row,
+				adapter: "mcp_events",
+				deliveryMode: "poll",
+				resourceKey: "job",
+				wakeOnce: true,
+				wakeConversationId: "conversation",
+				createdAt: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+				eventArguments: { id: "job-123", details: "🚀".repeat(12_500) },
+			},
+		]);
+		mocks.pollMcp.mockResolvedValue({ queued: 0, nextPollMs: 60_000 });
+		mocks.addDelivery.mockResolvedValue([{ id: "check-in" }]);
+
+		await maintainProviderEvents({} as CloudflareEnv);
+
+		expect(mocks.addDelivery).toHaveBeenCalledOnce();
+		const { notice } = mocks.addDelivery.mock.calls[0][1].payload;
+		expect(new TextEncoder().encode(notice).byteLength).toBeLessThan(1_500);
+		expect(notice).toContain('"id":"job-123"');
+		expect(notice).toContain("🚀…) with your own tools");
+		expect(notice).not.toContain("\uFFFD");
+	});
+
 	it("cannot create parallel renewal under a lost D1 claim", async () => {
 		mocks.claim.mockResolvedValue(false);
 		await maintainProviderEvents({} as CloudflareEnv);
