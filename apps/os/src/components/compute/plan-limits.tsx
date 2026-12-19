@@ -197,7 +197,9 @@ export function PlanLimits({ usage }: { usage: AgentUsage }) {
 													>
 														<div
 															className="h-full rounded-full bg-kumo-brand"
-															style={{ width: `${usedPercent}%` }}
+															style={{
+																width: `${Math.max(0, Math.min(100, usedPercent))}%`,
+															}}
 														/>
 														{pace !== null && (
 															<span
