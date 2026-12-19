@@ -1,18 +1,20 @@
-// Collaboration-surface tool specs (ask/messaging/learning/memory reads)
-// plus the session messaging, approvals, and cron specs shared with the
-// full surface.
-import { learningFeedbackContract } from "@tedix/api-contract/contracts/learning-feedback";
-import { TurnExecutionRestrictionSchema } from "@tedix/api-contract/schemas/turn-execution-restriction";
-import { EvaluationRequestSchema } from "@tedix/api-contract/schemas/evaluation-context";
 import {
-	AnalyzeRecurringLearningIssuesInputSchema,
-	ListLearningImprovementProposalsInputSchema,
-	ListLearningInteractionsInputSchema,
-	RecordLearningInteractionInputSchema,
-} from "@tedix/api-contract/schemas/learning-feedback";
-import type { ToolInputJsonSchema } from "@tedix/api-contract/schemas/tools";
-import { procedureInputSchema } from "@tedix/api-contract/utils/procedure-schemas";
-import { zodToToolInputJsonSchema } from "@tedix/api-contract/utils/tool-json-schema";
+	ANALYZE_RECURRING_LEARNING_ISSUES_SCHEMA,
+	ASK_SCHEMA,
+	ATTRIBUTE_LEARNING_FEEDBACK_SCHEMA,
+	CONVERSATIONS_LIST_SCHEMA,
+	EMPTY_SCHEMA,
+	EVALUATE_LEARNING_IMPROVEMENT_SCHEMA,
+	EXECUTE_SCHEMA,
+	GET_LEARNING_FEEDBACK_SUMMARY_SCHEMA,
+	LIST_LEARNING_IMPROVEMENTS_SCHEMA,
+	LIST_LEARNING_INTERACTIONS_SCHEMA,
+	PROPOSE_LEARNING_IMPROVEMENT_SCHEMA,
+	RECORD_LEARNING_INTERACTION_SCHEMA,
+	RECORD_LEARNING_MEASUREMENT_SCHEMA,
+	SESSION_READ_SCHEMA,
+	SYNTHESIZE_SPOKEN_REPLY_SCHEMA,
+} from "./aggregate-tedis-collaboration-schemas";
 import {
 	LIST_ENTITY_RESOLUTION_PROPOSALS_SCHEMA,
 	LIST_MEMORY_ENTITIES_SCHEMA,
@@ -28,170 +30,6 @@ import {
 	READ_ONLY,
 	type TediToolSpec,
 } from "./aggregate-tedis-shared";
-import {
-	LIST_SKILLS_SCHEMA,
-	READ_RESOURCE_SCHEMA,
-	READ_SKILL_SCHEMA,
-} from "./skill-read-schemas";
-
-const EMPTY_SCHEMA: ToolInputJsonSchema = {
-	type: "object",
-	properties: {},
-	additionalProperties: false,
-};
-
-const RECORD_LEARNING_INTERACTION_SCHEMA = zodToToolInputJsonSchema(
-	RecordLearningInteractionInputSchema.omit({ tediId: true }),
-);
-const LIST_LEARNING_INTERACTIONS_SCHEMA = zodToToolInputJsonSchema(
-	ListLearningInteractionsInputSchema.omit({ tediId: true }),
-);
-const ATTRIBUTE_LEARNING_FEEDBACK_SCHEMA = zodToToolInputJsonSchema(
-	procedureInputSchema(learningFeedbackContract.attributeFeedback),
-);
-const RECORD_LEARNING_MEASUREMENT_SCHEMA = zodToToolInputJsonSchema(
-	procedureInputSchema(learningFeedbackContract.recordMeasurement),
-);
-const GET_LEARNING_FEEDBACK_SUMMARY_SCHEMA = zodToToolInputJsonSchema(
-	procedureInputSchema(learningFeedbackContract.getSummary),
-);
-const ANALYZE_RECURRING_LEARNING_ISSUES_SCHEMA = zodToToolInputJsonSchema(
-	AnalyzeRecurringLearningIssuesInputSchema.omit({
-		tediId: true,
-	}),
-);
-const PROPOSE_LEARNING_IMPROVEMENT_SCHEMA = zodToToolInputJsonSchema(
-	procedureInputSchema(learningFeedbackContract.proposeImprovement),
-);
-const LIST_LEARNING_IMPROVEMENTS_SCHEMA = zodToToolInputJsonSchema(
-	ListLearningImprovementProposalsInputSchema.omit({
-		tediId: true,
-	}),
-);
-const EVALUATE_LEARNING_IMPROVEMENT_SCHEMA = zodToToolInputJsonSchema(
-	procedureInputSchema(learningFeedbackContract.evaluateImprovement),
-);
-
-const ASK_SCHEMA: ToolInputJsonSchema = {
-	type: "object",
-	properties: {
-		message: {
-			type: "string",
-			description: "Message to send to the tedi's main agent session.",
-		},
-	},
-	required: ["message"],
-	additionalProperties: false,
-};
-
-export const CONVERSATIONS_LIST_SCHEMA: ToolInputJsonSchema = {
-	type: "object",
-	properties: {
-		limit: { type: "integer", minimum: 1, maximum: 100 },
-		search: { type: "string" },
-		channel: { type: "string" },
-		includeDerivedTitles: { type: "boolean" },
-		includeLastMessage: { type: "boolean" },
-	},
-	additionalProperties: false,
-};
-
-const SESSION_READ_SCHEMA: ToolInputJsonSchema = {
-	type: "object",
-	properties: {
-		session_key: { type: "string" },
-		limit: { type: "integer", minimum: 1, maximum: 100 },
-	},
-	required: ["session_key"],
-	additionalProperties: false,
-};
-
-const MESSAGE_ATTACHMENT_SCHEMA: ToolInputJsonSchema = {
-	type: "object",
-	properties: {
-		content: { type: "string", minLength: 1 },
-		durationMs: {
-			type: "number",
-			minimum: 1,
-			description: "Optional audio duration in milliseconds.",
-		},
-		fileName: { type: "string" },
-		mimeType: { type: "string" },
-		size: {
-			type: "integer",
-			minimum: 0,
-			description: "Optional attachment size in bytes.",
-		},
-		type: { type: "string", enum: ["audio", "file", "image"] },
-	},
-	required: ["content", "fileName", "mimeType", "type"],
-	additionalProperties: false,
-};
-
-const MESSAGES_SEND_SCHEMA: ToolInputJsonSchema = {
-	type: "object",
-	properties: {
-		evaluation: zodToToolInputJsonSchema(EvaluationRequestSchema),
-		executionRestriction: zodToToolInputJsonSchema(
-			TurnExecutionRestrictionSchema,
-		),
-		session_key: { type: "string" },
-		text: { type: "string" },
-		client_request_id: { type: "string" },
-		attachments: {
-			type: "array",
-			items: MESSAGE_ATTACHMENT_SCHEMA,
-			maxItems: 8,
-		},
-	},
-	required: ["session_key"],
-	additionalProperties: false,
-};
-
-const SYNTHESIZE_SPOKEN_REPLY_SCHEMA: ToolInputJsonSchema = {
-	type: "object",
-	properties: {
-		text: {
-			type: "string",
-			minLength: 1,
-			maxLength: 8192,
-			description:
-				"Assistant text to synthesize into a real spoken audio reply.",
-		},
-		voice: {
-			type: "string",
-			minLength: 1,
-			maxLength: 128,
-			description: "Optional provider voice name.",
-		},
-	},
-	required: ["text"],
-	additionalProperties: false,
-};
-
-const EVENTS_SCHEMA: ToolInputJsonSchema = {
-	type: "object",
-	properties: {
-		after_cursor: { type: "number" },
-		session_key: { type: "string" },
-		limit: { type: "number" },
-		timeout_ms: { type: "number" },
-	},
-	additionalProperties: false,
-};
-
-const EXECUTE_SCHEMA: ToolInputJsonSchema = {
-	type: "object",
-	properties: {
-		code: {
-			type: "string",
-			description:
-				"JavaScript async arrow function to run in this tedi's network-isolated JavaScript sandbox, e.g. `async () => { await state.writeFile({ path: '/out.txt', content: 'hi' }); return await state.readFile({ path: '/out.txt' }); }`. `state.*` is wired to the tedi's durable workspace; there is no network.",
-		},
-	},
-	required: ["code"],
-	additionalProperties: false,
-};
 
 export const COLLABORATION_TOOLS: TediToolSpec[] = [
 	{
@@ -436,40 +274,5 @@ export const COLLABORATION_TOOLS: TediToolSpec[] = [
 		inputSchema: EMPTY_SCHEMA,
 		annotations: READ_ONLY,
 		rpcEndpoint: "cognitiveRuntime/getStatus",
-	},
-];
-
-export const MESSAGING_TOOLS: TediToolSpec[] = [
-	{
-		name: "run_tedi_turn",
-		remoteName: "run_tedi_turn",
-		// `run_tedi_turn` is registered directly on the outer per-tedi MCP server.
-		// Its durable turn must not be nested inside stateless Code Mode: that
-		// duplicates the tool catalog and WorkerLoader executor for the lifetime of
-		// the turn and has caused production do memory resets across every role.
-		directMcpTool: true,
-		description:
-			"Start a durable tedi turn with a message or voice attachment. Returns a task or pending run receipt; use read_messages for its reply and reuse client_request_id on retries.",
-		inputSchema: MESSAGES_SEND_SCHEMA,
-		annotations: MUTATING,
-	},
-	{
-		name: "manage_cron_jobs",
-		remoteName: "cron",
-		description:
-			"Manage this tedi's cron jobs through the Agent runtime durable scheduler.",
-		inputSchema: {
-			type: "object",
-			properties: {
-				action: { type: "string" },
-				includeDisabled: { type: "boolean" },
-				job: { type: "object", additionalProperties: true },
-				jobId: { type: "string" },
-				id: { type: "string" },
-			},
-			required: ["action"],
-			additionalProperties: false,
-		},
-		annotations: MUTATING,
 	},
 ];

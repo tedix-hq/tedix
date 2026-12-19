@@ -2,16 +2,14 @@
 import { getToolIdNamingViolation } from "@tedix/api-contract/schemas/tool-id-naming";
 import { BROWSER_TOOLS } from "./aggregate-tedis-browser";
 import { CAPABILITY_MAP_TOOLS } from "./aggregate-tedis-capabilities";
-import {
-	COLLABORATION_TOOLS,
-	CONVERSATIONS_LIST_SCHEMA,
-	MESSAGING_TOOLS,
-} from "./aggregate-tedis-collaboration";
+import { COLLABORATION_TOOLS } from "./aggregate-tedis-collaboration";
+import { CONVERSATIONS_LIST_SCHEMA } from "./aggregate-tedis-collaboration-schemas";
 import { EMAIL_TOOLS } from "./aggregate-tedis-email";
 import { GOVERNANCE_TOOLS } from "./aggregate-tedis-governance";
 import { HARNESS_TOOLS } from "./aggregate-tedis-harness";
 import { KERNEL_RUNTIME_TOOLS } from "./aggregate-tedis-kernel-runtime";
 import { MEMORY_TOOLS, RATIONALE_MUSCLE_TOOLS } from "./aggregate-tedis-memory";
+import { MESSAGING_TOOLS } from "./aggregate-tedis-messaging";
 import { PAYMENT_TOOLS } from "./aggregate-tedis-payments";
 import { PROJECT_TOOLS } from "./aggregate-tedis-projects";
 import { ROLE_TEMPLATE_TOOLS } from "./aggregate-tedis-role-templates";
