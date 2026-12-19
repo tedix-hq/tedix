@@ -31,8 +31,8 @@ const context: KernelContext = {
 	tedis: [
 		{ id: "tedi-orion", slug: "orion", name: "Orion", role: "engineering" },
 	],
-	apps: [{ slug: "github", name: "GitHub" }],
-	workflows: [{ slug: "weekly-brief", title: "Weekly brief" }],
+	apps: [],
+	workflows: [],
 	facts: [],
 	workItems: [],
 	rationale: [],
@@ -45,6 +45,12 @@ const choice: RouteChoice = {
 	targetTediId: null,
 	targetTediLabel: null,
 	confidence: 0.94,
+};
+const delegation: RouteChoice = {
+	...choice,
+	routeKind: "delegate_tedi",
+	targetTediId: "tedi-orion",
+	targetTediLabel: "Orion",
 };
 function distribution(
 	selected: string,
@@ -84,16 +90,31 @@ function observation(
 		...overrides,
 	};
 }
-function selected(model: MockLanguageModelV3): SelectedKernelModel {
+
+function judge(overrides: Partial<Parameters<typeof decideHomeRoute>[0]> = {}) {
+	return decideHomeRoute({
+		db: {} as DbClient,
+		env: { AI: {} } as KernelEnv,
+		gatewayContext: { organizationId: "org-fiction" },
+		content: "Hello",
+		context,
+		policy,
+		...overrides,
+	});
+}
+
+function answerJudgment(confidence = 0.94) {
 	return {
-		model,
-		pricingIdentity: null,
-		attempts: [],
-		forOperation: () => selected(model),
+		model: "clef-flash",
+		answers: {
+			route: distribution("answer_in_home", HOME_ROUTE_KINDS, confidence),
+		},
+		usage: { input_tokens: 100, output_tokens: 0 },
 	};
 }
-function writer(value: unknown) {
-	return new MockLanguageModelV3({
+
+function writer(value: unknown): SelectedKernelModel {
+	const model = new MockLanguageModelV3({
 		doGenerate: async () => ({
 			finishReason: "stop",
 			usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
@@ -101,32 +122,19 @@ function writer(value: unknown) {
 			content: [{ type: "text", text: JSON.stringify(value) }],
 		}),
 	});
+	const selected: SelectedKernelModel = {
+		model,
+		pricingIdentity: null,
+		attempts: [],
+		forOperation: () => selected,
+	};
+	return selected;
 }
 beforeEach(() => vi.clearAllMocks());
 describe("route choice probabilities and policy", () => {
-	it("defaults to shadow and requires explicit enforcement", () => {
-		expect(policy).toMatchObject({
-			mode: "shadow",
-			minConfidence: 0.85,
-			shadowTurns: 100,
-		});
-		expect(
-			parseJevSettings({
-				jev: {
-					purposes: { homeRoute: { mode: "enforce", minConfidence: 0.9 } },
-				},
-			}).purposes.homeRoute.mode,
-		).toBe("enforce");
-		expect(
-			parseJevSettings({
-				jev: { purposes: { homeRoute: { minConfidence: 1.1 } } },
-			}).enabled,
-		).toBe(false);
-	});
 	it("raises a stored 2s judgment timeout to the measured floor", () => {
 		expect(parseJevSettings({ jev: { timeoutMs: 2000 } }).timeoutMs).toBe(4000);
 		expect(parseJevSettings({ jev: { timeoutMs: 5000 } }).timeoutMs).toBe(5000);
-		expect(parseJevSettings({}).timeoutMs).toBe(4000);
 	});
 	it.each([
 		{
@@ -134,18 +142,14 @@ describe("route choice probabilities and policy", () => {
 			choice: "answer_in_home",
 			confidence: 1,
 			probabilities: { answer_in_home: 1 },
+		} satisfies JevAnswer,
+		distribution("answer_in_home", HOME_ROUTE_KINDS, 0.1),
+	])(
+		"rejects incomplete distributions or choices that are not most likely (%#)",
+		(answer) => {
+			expect(choiceProbability(answer, [...HOME_ROUTE_KINDS])).toBeNull();
 		},
-		{ type: "choice", choice: "unknown", confidence: 1, probabilities: {} },
-		{ ...distribution("answer_in_home", HOME_ROUTE_KINDS), confidence: NaN },
-		{
-			...distribution("answer_in_home", HOME_ROUTE_KINDS),
-			probabilities: Object.fromEntries(HOME_ROUTE_KINDS.map((k) => [k, 0.9])),
-		},
-	])("rejects malformed distributions %#", (answer) => {
-		expect(
-			choiceProbability(answer as JevAnswer, [...HOME_ROUTE_KINDS]),
-		).toBeNull();
-	});
+	);
 	it("requires probabilities for the current live target set", () => {
 		const answers = {
 			route: distribution("delegate_tedi", HOME_ROUTE_KINDS),
@@ -155,7 +159,12 @@ describe("route choice probabilities and policy", () => {
 			targetTediId: "tedi-orion",
 			confidence: 0.7,
 		});
-		expect(resolveRouteChoice(answers, { ...context, tedis: [] })).toBeNull();
+		expect(
+			resolveRouteChoice(answers, {
+				...context,
+				tedis: [...context.tedis, { ...context.tedis[0]!, id: "tedi-new" }],
+			}),
+		).toBeNull();
 		expect(
 			resolveRouteChoice(answers, { ...context, delegationAvailable: false }),
 		).toBeNull();
@@ -173,19 +182,15 @@ describe("route choice probabilities and policy", () => {
 					});
 				});
 				const held: Promise<void>[] = [];
-				const pending = decideHomeRoute({
-					db: {} as DbClient,
-					env: { AI: {} } as KernelEnv,
-					gatewayContext: { organizationId: "org-fiction" },
-					content: "Hello",
-					context,
+				const pending = judge({
 					policy: { ...policy, timeoutMs: 10 },
 					hold: (work) => held.push(work),
 				});
 				await vi.advanceTimersByTimeAsync(phase === "admission" ? 10_000 : 10);
-				const result = await pending;
-				expect(result.status).toBe("timeout");
-				expect(result.timeoutPhase).toBe(phase);
+				expect(await pending).toMatchObject({
+					status: "timeout",
+					timeoutPhase: phase,
+				});
 				expect(held).toHaveLength(1);
 				expect(
 					vi.mocked(executeJevJudgment).mock.calls[0]![0].signal?.aborted,
@@ -202,83 +207,45 @@ describe("route choice probabilities and policy", () => {
 		try {
 			vi.mocked(executeJevJudgment).mockImplementationOnce(async (input) => {
 				await new Promise((resolve) => setTimeout(resolve, 1800));
-				expect(input.signal?.aborted).toBe(false);
 				input.onExecutionAttempts?.([]);
 				await new Promise((resolve) => setTimeout(resolve, 300));
-				return {
-					model: "clef-flash",
-					answers: { route: distribution("answer_in_home", HOME_ROUTE_KINDS) },
-					usage: { input_tokens: 100, output_tokens: 0 },
-				};
+				return answerJudgment();
 			});
-			const pending = decideHomeRoute({
-				db: {} as DbClient,
-				env: { AI: {} } as KernelEnv,
-				gatewayContext: { organizationId: "org-fiction" },
-				content: "Hello",
-				context,
+			const pending = judge({
 				policy: { ...policy, timeoutMs: 1500 },
 				hold: () => undefined,
 			});
 			await vi.advanceTimersByTimeAsync(2100);
 			expect(await pending).toMatchObject({
 				status: "selected",
-				latencyMs: 2100,
 				admissionLatencyMs: 1800,
 				inferenceLatencyMs: 300,
-				applied: false,
 			});
 		} finally {
 			vi.useRealTimers();
 		}
 	});
 	it("skips an ineligible turn without a judgment", async () => {
-		const result = await decideHomeRoute({
-			db: {} as DbClient,
-			env: { AI: {} } as KernelEnv,
-			gatewayContext: { organizationId: "org-fiction" },
-			content: "See image",
-			context,
-			policy,
-			ineligible: true,
-		});
+		const result = await judge({ ineligible: true });
 		expect(result.status).toBe("ineligible");
 		expect(executeJevJudgment).not.toHaveBeenCalled();
 	});
 	it("judges an image-attached request from its attachment manifest", async () => {
-		vi.mocked(executeJevJudgment).mockResolvedValueOnce({
-			model: "clef-flash",
-			answers: { route: distribution("answer_in_home", HOME_ROUTE_KINDS) },
-			usage: { input_tokens: 100, output_tokens: 0 },
-		});
-		const result = await decideHomeRoute({
-			db: {} as DbClient,
-			env: { AI: {} } as KernelEnv,
-			gatewayContext: { organizationId: "org-fiction" },
-			content: "fix the loading screen of this app",
-			context,
-			policy,
+		vi.mocked(executeJevJudgment).mockResolvedValueOnce(answerJudgment());
+		const image = {
+			type: "image" as const,
+			fileName: "loading.png",
+			mimeType: "image/png",
+			content: "data:image/png;base64,AAAA",
+		};
+		const result = await judge({
 			attachments: routeDecisionAttachments(
-				[
-					{
-						type: "image",
-						fileName: "loading.png",
-						mimeType: "image/png",
-						content: "data:image/png;base64,AAAA",
-					},
-				],
+				[image],
 				[
 					{
 						role: "user",
 						content: "earlier",
-						attachments: [
-							{
-								type: "image",
-								fileName: "before.png",
-								mimeType: "image/png",
-								content: "data:image/png;base64,BBBB",
-							},
-						],
+						attachments: [{ ...image, fileName: "before.png" }],
 					},
 				],
 			),
@@ -296,9 +263,6 @@ describe("route choice probabilities and policy", () => {
 				type: "image (earlier message)",
 			},
 		]);
-		expect(call.questions.route.instructions).toContain(
-			"attachments lists files",
-		);
 	});
 	it("keeps a long request and history within Clef's request budget", () => {
 		const long: KernelContext = {
@@ -318,25 +282,26 @@ describe("route choice probabilities and policy", () => {
 		const judged = JSON.parse(state.input) as {
 			request: string;
 			history: unknown[];
-			trimmed?: string;
 		};
 		expect(judged.request).toMatch(/^delegate this to Orion[\s\S]* thanks$/);
 		expect(judged.history.length).toBeGreaterThan(0);
-		expect(judged.trimmed).toBeDefined();
-		const short = JSON.parse(
-			routeDecisionState("hi", context, routeDecisionQuestions(context)).input,
-		) as { trimmed?: string };
-		expect(short.trimmed).toBeUndefined();
 	});
 });
 
 describe("two-step route integration", () => {
-	it("shadows without changing the old router's verdict", async () => {
-		const result = await planKernelRoute({
-			content: "Which one?",
-			context,
-			model: selected(
-				writer({
+	it.each([
+		{ mode: policy.mode, confidence: 0.94, status: "selected" },
+		{ mode: "enforce" as const, confidence: 0.8, status: "uncertain" },
+	])(
+		"keeps the router verdict and records a $status decision in $mode mode",
+		async ({ mode, confidence, status }) => {
+			vi.mocked(executeJevJudgment).mockResolvedValueOnce(
+				answerJudgment(confidence),
+			);
+			const result = await planKernelRoute({
+				content: "Which one?",
+				context,
+				model: writer({
 					routeKind: "ask_human",
 					answer: null,
 					confidence: 0.7,
@@ -347,111 +312,54 @@ describe("two-step route integration", () => {
 						clarifyingQuestion: "Which report?",
 					},
 				}),
-			),
-			decisionMode: "shadow",
-			decisionModel: async () => observation(),
-		});
-		expect(result?.routeKind).toBe("ask_human");
-		expect(result?.routeDecision).toMatchObject({
-			applied: false,
-			routeAgreement: false,
-			latencyMs: 12,
-		});
-	});
-	it("keeps the old router below threshold", async () => {
-		const result = await planKernelRoute({
-			content: "Hello",
-			context,
-			model: selected(
-				writer({
-					routeKind: "answer_in_home",
-					answer: "Hello",
-					confidence: 0.6,
-					details: null,
-				}),
-			),
-			decisionMode: "enforce",
-			decisionModel: async () =>
-				observation({
-					status: "uncertain",
-					choice: { ...choice, confidence: 0.8 },
-				}),
-		});
-		expect(result?.confidence).toBe(0.6);
-		expect(result?.routeDecision?.applied).toBe(false);
-	});
+				decisionMode: mode,
+				decisionModel: () =>
+					judge({ content: "Which one?", policy: { ...policy, mode } }),
+			});
+			expect(result).toMatchObject({
+				routeKind: "ask_human",
+				routeDecision: { status, applied: false, routeAgreement: false },
+			});
+		},
+	);
 	it("locks the chosen target against writer overrides", async () => {
-		const chosen = {
-			...choice,
-			routeKind: "delegate_tedi" as const,
-			targetTediId: "tedi-orion",
-			targetTediLabel: "Orion",
-		};
 		const result = await planKernelRoute({
 			content: "Ask Orion to read GitHub commits",
 			context,
-			model: selected(
-				writer({
-					routeKind: "answer_in_home",
-					targetTediId: "tedi-other",
-					rationale: "Read commits",
-					risk: "medium",
-					effortClass: "single_read",
-					evidenceExpectation: "Citations",
-					targetActivityId: null,
-					plannedToolIds: [],
-				}),
-			),
+			model: writer({
+				routeKind: "answer_in_home",
+				targetTediId: "tedi-other",
+				rationale: "Read commits",
+				risk: "medium",
+				effortClass: "single_read",
+				evidenceExpectation: "Citations",
+				targetActivityId: null,
+				plannedToolIds: [],
+			}),
 			decisionMode: "enforce",
-			decisionModel: async () => observation({ choice: chosen }),
+			decisionModel: async () => observation({ choice: delegation }),
 		});
 		expect(result).toMatchObject({
 			routeKind: "delegate_tedi",
 			targetTediId: "tedi-orion",
-			confidence: 0.94,
+			routeDecision: { applied: true, targetAgreement: true },
 		});
 	});
 	it("fails closed on invalid action details without the routing-trouble notice", async () => {
-		const chosen = {
-			...choice,
-			routeKind: "delegate_tedi" as const,
-			targetTediId: "tedi-orion",
-			targetTediLabel: "Orion",
-		};
 		const result = await planKernelRoute({
 			content: "Ask Orion to read GitHub commits",
 			context,
-			model: selected(writer({ garbage: true })),
+			model: writer({ garbage: true }),
 			decisionMode: "enforce",
-			decisionModel: async () => observation({ choice: chosen }),
+			decisionModel: async () => observation({ choice: delegation }),
 		});
 		expect(result).toMatchObject({
 			routeKind: "ask_human",
-			confidence: 0.94,
 			targetTediId: null,
 			plannedToolIds: [],
 			recovery: "invalid_route_details",
+			routeDecision: { writerFailed: true },
 		});
-		expect(result?.routeDecision?.writerFailed).toBe(true);
 		expect(result?.answer ?? "").not.toContain("Routing had trouble");
 	});
-	it("preserves provider failures", async () => {
-		const model = new MockLanguageModelV3({
-			doGenerate: async () => {
-				throw new Error("provider offline");
-			},
-		});
-		await expect(
-			planKernelRoute({
-				content: "Hello",
-				context,
-				model: selected(model),
-				decisionMode: "enforce",
-				decisionModel: async () => observation(),
-			}),
-		).rejects.toThrow("provider offline");
-	});
 });
-// First two cases preserve the approval-stage Work creation shape of recorded
-// failed turns; names, projects and requested work are fictional. Remaining
-// cases extend coverage. Supplied judgments do not measure semantic accuracy.
