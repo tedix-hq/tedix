@@ -12,6 +12,7 @@ import {
 	or,
 	sql,
 } from "drizzle-orm";
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { coreTable } from "../../core-store/client";
 import { anyIds, coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
@@ -629,6 +630,19 @@ export async function listOsGadgetExecutionsByIds(
 		);
 }
 
+function parseClientErrorReceiptOutput(
+	output: string | null,
+): Record<string, JsonValue> {
+	try {
+		const parsed: unknown = JSON.parse(output ?? "{}");
+		if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+			return parsed as Record<string, JsonValue>;
+	} catch {
+		// Unparseable output is treated as no prior receipt state.
+	}
+	return {};
+}
+
 /**
  * Adds `occurrences` to the receipt with this id, or creates it. Pass
  * `known` when the caller already loaded the row. A concurrent first report
@@ -660,7 +674,7 @@ export async function recordOsAppClientErrorReceipt(
 		if (!existing) return "counted";
 	}
 	const osGadgetExecutions = coreTable(db, d1OsGadgetExecutions);
-	const previous = JSON.parse(existing.output ?? "{}") as { count?: number };
+	const previous = parseClientErrorReceiptOutput(existing.output);
 	const next = {
 		...previous,
 		count:

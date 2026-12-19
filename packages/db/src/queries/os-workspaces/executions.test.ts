@@ -4,6 +4,7 @@ import { coreTable } from "../../core-store/client";
 import { createDbQueryClient, type DbQueryClient } from "../../query-client";
 import { batchNonEmpty } from "../../utils/batch";
 import { osGadgetExecutions } from "../../schema/os-gadget-executions";
+import type { NewOsGadgetExecutionRow } from "../../schema/os-gadget-executions";
 import { osWorkspaceEvents } from "../../schema/os-collaborators";
 import { createD1Facade } from "../../test/d1-facade";
 import { createPGliteFacade } from "../../test/pglite-facade";
@@ -24,6 +25,7 @@ import {
 	listOsGadgetExecutions,
 	listOsGadgetExecutionBodiesToOffload,
 	offloadOsGadgetExecutionBody,
+	recordOsAppClientErrorReceipt,
 	recordOsGadgetDispatch,
 	settleAwaitingApprovalOsGadgetExecution,
 	settleOsGadgetExecutionFromRun,
@@ -537,5 +539,37 @@ for (const store of ["d1", "postgres"] as const) {
 				revisionId: "rev-7",
 			}),
 		).toEqual([{ revision: 7, receipts: 20 }]);
+	});
+
+	it(`counts browser error receipts whose output is not an object: ${store}`, async () => {
+		const { db, exec } = await fixture(store);
+		const outputs = ["not json", "null", "[1]"];
+		await exec(
+			`INSERT INTO os_gadget_executions (id, organization_id, workspace_id, gadget_id, revision_id, revision, status, granted_capabilities, policy_decision, created_by_kind, created_by_id, output, created_at) VALUES ${outputs
+				.map(
+					(output, i) =>
+						`('bad-${i}', 'org-1', 'ws-1', 'gd-1', 'rev-1', 1, 'failed', '[]', '{}', 'service', 'workspace-app-client', '${output}', '2026-08-13')`,
+				)
+				.join(",")}`,
+		);
+		for (const id of outputs.map((_, i) => `bad-${i}`)) {
+			const row = await getOsGadgetExecution(db, {
+				organizationId: "org-1",
+				executionId: id,
+			});
+			expect(
+				await recordOsAppClientErrorReceipt(
+					db,
+					row as unknown as NewOsGadgetExecutionRow,
+					2,
+					row,
+				),
+			).toBe("counted");
+			const after = await getOsGadgetExecution(db, {
+				organizationId: "org-1",
+				executionId: id,
+			});
+			expect(JSON.parse(after?.output ?? "{}")).toMatchObject({ count: 3 });
+		}
 	});
 }
