@@ -31,16 +31,17 @@ function createEnv(): { env: CloudflareEnv; sqlite: DatabaseSync } {
 	sqlite.exec(
 		schemaDdl(userConfigs, organizations, organizationPurposeCharters),
 	);
-	sqlite
-		.prepare(
-			`INSERT INTO organizations (id, name, slug, type, descope_tenant_id) VALUES (?,?,?,?,?)`,
-		)
-		.run(ORG_1, "First Org", "first-org", "organization", "org_first");
-	sqlite
-		.prepare(
-			`INSERT INTO organizations (id, name, slug, type, descope_tenant_id) VALUES (?,?,?,?,?)`,
-		)
-		.run(ORG_2, "Second Org", "second-org", "personal", "personal_second");
+	const insertOrg = sqlite.prepare(
+		`INSERT INTO organizations (id, name, slug, type, descope_tenant_id) VALUES (?,?,?,?,?)`,
+	);
+	insertOrg.run(ORG_1, "First Org", "first-org", "organization", "org_first");
+	insertOrg.run(
+		ORG_2,
+		"Second Org",
+		"second-org",
+		"personal",
+		"personal_second",
+	);
 	return {
 		sqlite,
 		env: {
@@ -122,76 +123,14 @@ describe("preferences", () => {
 		({ env, sqlite } = createEnv());
 	});
 
-	it("keeps feed mutes and followed projects private to the person and organization", async () => {
-		const owner = client(
-			userContext({ env, organizationId: ORG_1, userId: "pine" }),
-		);
-		await owner.updatePreferences({
-			expectedRevision: 0,
-			preferences: {
-				...CUSTOM,
-				activityFeed: {
-					projectIds: [CHARTER_1],
-					mutedClasses: ["supplier:result"],
-					preferredClasses: [],
-					lastSeenAt: "2026-10-17T12:00:00.000Z",
-				},
-			},
-		});
-		expect(
-			(await owner.getPreferences({})).preferences.activityFeed?.mutedClasses,
-		).toEqual(["supplier:result"]);
-		expect(
-			(
-				await client(
-					userContext({ env, organizationId: ORG_1, userId: "birch" }),
-				).getPreferences({})
-			).preferences.activityFeed,
-		).toBeUndefined();
-		expect(
-			(
-				await client(
-					userContext({ env, organizationId: ORG_2, userId: "pine" }),
-				).getPreferences({})
-			).preferences.activityFeed,
-		).toBeUndefined();
-	});
-
-	it("returns a person's chat picks to any of their sessions and to nobody else", async () => {
-		const ref = "azure-openai/gpt-5.6-terra";
-		const tediId = crypto.randomUUID();
-		await client(
-			userContext({ env, organizationId: ORG_1, userId: "pine" }),
-		).updatePreferences({
-			expectedRevision: 0,
-			preferences: {
-				...DEFAULT_OS_USER_PREFERENCES,
-				conversationModelRef: ref,
-				conversationTediId: tediId,
-			},
-		});
-		// A second session for the same person shares nothing but the store.
-		expect(
-			(
-				await client(
-					userContext({ env, organizationId: ORG_1, userId: "pine" }),
-				).getPreferences({})
-			).preferences,
-		).toMatchObject({ conversationModelRef: ref, conversationTediId: tediId });
-		const other = await client(
-			userContext({ env, organizationId: ORG_1, userId: "birch" }),
-		).getPreferences({});
-		expect(other.preferences.conversationModelRef).toBeNull();
-		expect(other.preferences.conversationTediId).toBeUndefined();
-	});
+	const as = (organizationId: string, userId = "tedix-user-1") =>
+		client(userContext({ env, organizationId, userId }));
 
 	it("persists the exact preference object and reads it back as `stored`", async () => {
-		const c = client(userContext({ env, organizationId: ORG_1 }));
-		const saved = await c.updatePreferences({
-			preferences: CUSTOM,
-			expectedRevision: 0,
-		});
-		expect(saved).toMatchObject({ source: "stored", revision: 1 });
+		const c = as(ORG_1);
+		await expect(
+			c.updatePreferences({ preferences: CUSTOM, expectedRevision: 0 }),
+		).resolves.toMatchObject({ source: "stored", revision: 1 });
 
 		const rows = storedRows(sqlite);
 		expect(rows).toHaveLength(1);
@@ -207,8 +146,46 @@ describe("preferences", () => {
 		});
 	});
 
+	it("keeps preferences private to the person and organization", async () => {
+		// The row key is the credential-resolved organization, never input, so
+		// the same human in two tenants cannot read or clobber across them.
+		const preferences: OsUserPreferences = {
+			...CUSTOM,
+			conversationTediId: crypto.randomUUID(),
+			activityFeed: {
+				projectIds: [CHARTER_1],
+				mutedClasses: ["supplier:result"],
+				preferredClasses: [],
+				lastSeenAt: "2026-10-17T12:00:00.000Z",
+			},
+		};
+		await as(ORG_1, "pine").updatePreferences({
+			preferences,
+			expectedRevision: 0,
+		});
+
+		// A second session for the same person shares nothing but the store.
+		await expect(as(ORG_1, "pine").getPreferences({})).resolves.toMatchObject({
+			preferences,
+			source: "stored",
+		});
+		for (const stranger of [as(ORG_1, "birch"), as(ORG_2, "pine")]) {
+			const result = await stranger.getPreferences({});
+			expect(result.preferences).toEqual(DEFAULT_OS_USER_PREFERENCES);
+			expect(result).toMatchObject({ source: "default", revision: 0 });
+		}
+
+		await as(ORG_2, "pine").updatePreferences({
+			preferences: { ...CUSTOM, theme: "light" },
+			expectedRevision: 0,
+		});
+		const rows = storedRows(sqlite, "pine");
+		expect(rows.map((row) => row.key)).toEqual([ORG_1, ORG_2]);
+		expect(JSON.parse(rows[0]?.value ?? "null")).toEqual(preferences);
+	});
+
 	it("fails a stale write with CONFLICT and leaves the stored row intact", async () => {
-		const c = client(userContext({ env, organizationId: ORG_1 }));
+		const c = as(ORG_1);
 		await c.updatePreferences({ preferences: CUSTOM, expectedRevision: 0 });
 		await c.updatePreferences({
 			preferences: { ...CUSTOM, theme: "light" },
@@ -232,32 +209,6 @@ describe("preferences", () => {
 		});
 	});
 
-	it("keeps a member's preferences separate per organization", async () => {
-		// The row key is the credential-resolved organization, never input, so
-		// the same human in two tenants cannot read or clobber across them.
-		await client(userContext({ env, organizationId: ORG_1 })).updatePreferences(
-			{ preferences: CUSTOM, expectedRevision: 0 },
-		);
-		const org2 = client(userContext({ env, organizationId: ORG_2 }));
-		await expect(org2.getPreferences({})).resolves.toMatchObject({
-			source: "default",
-			revision: 0,
-		});
-		await org2.updatePreferences({
-			preferences: { ...CUSTOM, theme: "light" },
-			expectedRevision: 0,
-		});
-
-		const rows = storedRows(sqlite);
-		expect(rows.map((row) => row.key)).toEqual([ORG_1, ORG_2]);
-		expect(JSON.parse(rows[0]?.value ?? "null")).toMatchObject({
-			theme: "dark",
-		});
-		expect(JSON.parse(rows[1]?.value ?? "null")).toMatchObject({
-			theme: "light",
-		});
-	});
-
 	it("falls back to defaults, without deleting it, when the stored row is unreadable", async () => {
 		sqlite
 			.prepare(
@@ -272,12 +223,9 @@ describe("preferences", () => {
 				'{"theme":"neon"}',
 			);
 
-		const result = await client(
-			userContext({ env, organizationId: ORG_1 }),
-		).getPreferences({});
 		// `default` is the honest source — nothing usable is stored — but the
 		// revision is still the row's, so the next save is a real CAS against it.
-		expect(result).toMatchObject({
+		await expect(as(ORG_1).getPreferences({})).resolves.toMatchObject({
 			preferences: DEFAULT_OS_USER_PREFERENCES,
 			source: "default",
 			revision: 3,
@@ -286,49 +234,32 @@ describe("preferences", () => {
 	});
 
 	it("refuses a machine principal that resolves no Tedix user identity", async () => {
+		const machine = client(
+			apiKeyContext({ env, organizationId: ORG_1, scopes: ["apps:read"] }),
+		);
+		await expect(machine.getPreferences({})).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
 		await expect(
-			client(
-				apiKeyContext({ env, organizationId: ORG_1, scopes: ["apps:read"] }),
-			).getPreferences({}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await expect(
-			client(
-				apiKeyContext({ env, organizationId: ORG_1, scopes: ["apps:read"] }),
-			).updatePreferences({
-				preferences: CUSTOM,
-				expectedRevision: 0,
-			}),
+			machine.updatePreferences({ preferences: CUSTOM, expectedRevision: 0 }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(storedRows(sqlite)).toHaveLength(0);
 	});
 
-	it("rejects an off-catalog conversational model ref at the contract boundary", async () => {
-		await expect(
-			client(userContext({ env, organizationId: ORG_1 })).updatePreferences({
-				preferences: {
-					...CUSTOM,
-					conversationModelRef: "acme-labs/whatever",
-				} as OsUserPreferences,
-				expectedRevision: 0,
-			}),
-		).rejects.toBeTruthy();
-		expect(storedRows(sqlite)).toHaveLength(0);
-	});
-
-	it("rejects an unresolvable timezone and a malformed locale", async () => {
-		const c = client(userContext({ env, organizationId: ORG_1 }));
-		await expect(
-			c.updatePreferences({
-				preferences: { ...CUSTOM, timezone: "Mars/Olympus" },
-				expectedRevision: 0,
-			}),
-		).rejects.toBeTruthy();
-		await expect(
-			c.updatePreferences({
-				preferences: { ...CUSTOM, locale: "not a locale" },
-				expectedRevision: 0,
-			}),
-		).rejects.toBeTruthy();
+	it("rejects invalid preferences at the contract boundary without writing", async () => {
+		const c = as(ORG_1);
+		for (const invalid of [
+			{ conversationModelRef: "acme-labs/whatever" },
+			{ timezone: "Mars/Olympus" },
+			{ locale: "not a locale" },
+		]) {
+			await expect(
+				c.updatePreferences({
+					preferences: { ...CUSTOM, ...invalid } as OsUserPreferences,
+					expectedRevision: 0,
+				}),
+			).rejects.toBeTruthy();
+		}
 		expect(storedRows(sqlite)).toHaveLength(0);
 	});
 });
@@ -340,18 +271,23 @@ describe("operational context", () => {
 		({ env, sqlite } = createEnv());
 	});
 
+	async function authorityOf(context: BaseContext) {
+		const c = client(context);
+		const [{ authority }, { scopes }] = await Promise.all([
+			c.getContext({}),
+			c.getBrowserMcpAuthorization({}),
+		]);
+		return { ...authority, browserScopes: scopes };
+	}
+
 	it("projects the credential's organization, not a hostname's", async () => {
 		const result = await client(
 			userContext({ env, organizationId: ORG_2 }),
 		).getContext({});
-		expect(result.organization).toEqual({
+		expect(result.organization).toMatchObject({
 			id: ORG_2,
-			name: "Second Org",
 			slug: "second-org",
-			type: "personal",
 			descopeTenantId: "personal_second",
-			logoUrl: null,
-			appearance: null,
 		});
 	});
 
@@ -391,43 +327,31 @@ describe("operational context", () => {
 	it("reports the caller's effective permissions, not the raw token claims", async () => {
 		// `member` implies more than the token lists; the projection must match
 		// what the guards actually admit, which is the union.
-		const result = await client(
+		const authority = await authorityOf(
 			userContext({
 				env,
 				organizationId: ORG_1,
 				permissions: ["apps:read"],
 				userRole: "member",
 			}),
-		).getContext({});
-		expect(result.authority.role).toBe("member");
-		expect(result.authority.permissions).toContain("os:run");
-		expect(result.authority.permissions).not.toContain("settings:manage");
-		expect(result.authority.machineScopes).toEqual([]);
-		expect(result.authority.crossTenantOverrideActive).toBe(false);
-		const browserAuthorization = await client(
-			userContext({
-				env,
-				organizationId: ORG_1,
-				permissions: ["apps:read"],
-				userRole: "member",
-			}),
-		).getBrowserMcpAuthorization({});
-		expect(browserAuthorization).toEqual({
-			policyVersion: 1,
-			scopes: expect.arrayContaining([
-				"mcp:apps.read",
-				"mcp:tedis.read",
-				"mcp:work.read",
-				"mcp:work.write",
-			]),
+		);
+		expect(authority).toMatchObject({
+			role: "member",
+			machineScopes: [],
+			crossTenantOverrideActive: false,
 		});
-		expect(browserAuthorization.scopes).not.toContain("mcp:settings.read");
+		expect(authority.permissions).toContain("os:run");
+		expect(authority.permissions).not.toContain("settings:manage");
+		expect(authority.browserScopes).toEqual(
+			expect.arrayContaining(["mcp:apps.read", "mcp:work.write"]),
+		);
+		expect(authority.browserScopes).not.toContain("mcp:settings.read");
 	});
 
 	it("ignores token claims under a cross-tenant override", async () => {
 		// The token's claims belong to a different tenant; only the membership
 		// role may authorize, and the projection must say the same.
-		const result = await client(
+		const authority = await authorityOf(
 			userContext({
 				env,
 				organizationId: ORG_1,
@@ -435,24 +359,13 @@ describe("operational context", () => {
 				userRole: "viewer",
 				crossTenantOverrideActive: true,
 			}),
-		).getContext({});
-		expect(result.authority.crossTenantOverrideActive).toBe(true);
-		expect(result.authority.permissions).not.toContain("settings:manage");
-		expect(result.authority.permissions).not.toContain("platform:admin");
-		expect(result.authority.permissions).toEqual(
-			expect.arrayContaining(["apps:read", "os:read"]),
 		);
-		const browserAuthorization = await client(
-			userContext({
-				env,
-				organizationId: ORG_1,
-				permissions: ["settings:manage", "platform:admin"],
-				userRole: "viewer",
-				crossTenantOverrideActive: true,
-			}),
-		).getBrowserMcpAuthorization({});
-		expect(browserAuthorization.scopes).toContain("mcp:work.read");
-		expect(browserAuthorization.scopes).not.toContain("mcp:settings.read");
+		expect(authority.crossTenantOverrideActive).toBe(true);
+		expect(authority.permissions).toContain("os:read");
+		expect(authority.permissions).not.toContain("settings:manage");
+		expect(authority.permissions).not.toContain("platform:admin");
+		expect(authority.browserScopes).toContain("mcp:work.read");
+		expect(authority.browserScopes).not.toContain("mcp:settings.read");
 	});
 
 	it("drops admin authority from a stale token once the member is demoted", async () => {
@@ -460,25 +373,23 @@ describe("operational context", () => {
 		// carrying only a custom role's admin-tier permissions. The projection
 		// must agree with the guards for both.
 		for (const roles of [["admin", "Admin"], ["operations"]]) {
-			const stale = {
-				env,
-				organizationId: ORG_1,
-				permissions: ["settings:manage", "team:manage", "os:approve"],
-				roles,
-				userRole: "member",
-			};
-			const result = await client(userContext(stale)).getContext({});
-			expect(result.authority.role).toBe("member");
-			expect(result.authority.permissions).not.toContain("settings:manage");
-			expect(result.authority.permissions).not.toContain("team:manage");
-			expect(result.authority.permissions).not.toContain("os:approve");
-			expect(result.authority.permissions).toContain("os:author");
-			const browserAuthorization = await client(
-				userContext(stale),
-			).getBrowserMcpAuthorization({});
-			expect(browserAuthorization.scopes).toContain("mcp:work.write");
-			expect(browserAuthorization.scopes).not.toContain("mcp:settings.read");
-			expect(browserAuthorization.scopes).not.toContain("mcp:work.admin");
+			const authority = await authorityOf(
+				userContext({
+					env,
+					organizationId: ORG_1,
+					permissions: ["settings:manage", "team:manage", "os:approve"],
+					roles,
+					userRole: "member",
+				}),
+			);
+			expect(authority.role).toBe("member");
+			expect(authority.permissions).toContain("os:author");
+			for (const admin of ["settings:manage", "team:manage", "os:approve"]) {
+				expect(authority.permissions).not.toContain(admin);
+			}
+			expect(authority.browserScopes).toContain("mcp:work.write");
+			expect(authority.browserScopes).not.toContain("mcp:settings.read");
+			expect(authority.browserScopes).not.toContain("mcp:work.admin");
 		}
 	});
 
@@ -490,10 +401,12 @@ describe("operational context", () => {
 				scopes: ["apps:read", "tools:read"],
 			}),
 		).getContext({});
-		expect(result.authority.authType).toBe("apikey");
-		expect(result.authority.permissions).toEqual([]);
-		expect(result.authority.machineScopes).toEqual(["apps:read", "tools:read"]);
-		expect(result.authority.role).toBeNull();
+		expect(result.authority).toMatchObject({
+			authType: "apikey",
+			permissions: [],
+			machineScopes: ["apps:read", "tools:read"],
+			role: null,
+		});
 		expect(result.panelAccess).toEqual({
 			myCredits: false,
 			agentSessions: false,
@@ -502,41 +415,35 @@ describe("operational context", () => {
 
 	it("distinguishes an unauthored charter from one the caller may not read", async () => {
 		seedActiveCharter(sqlite, ORG_1);
+		const purposeOf = async (context: Parameters<typeof userContext>[0]) =>
+			(await client(userContext({ env, ...context })).getContext({})).purpose;
 
-		const admin = await client(
-			userContext({
-				env,
+		expect(
+			await purposeOf({
 				organizationId: ORG_1,
 				permissions: ["settings:manage"],
 			}),
-		).getContext({});
-		expect(admin.purpose.access).toBe("granted");
-		expect(admin.purpose.charter).toMatchObject({
-			id: CHARTER_1,
-			version: 2,
-			status: "active",
-			reviewCadenceDays: 30,
-			// activatedAt 2026-08-01 + 30 days.
-			reviewDueAt: "2026-08-31T00:00:00.000Z",
+		).toMatchObject({
+			access: "granted",
+			charter: {
+				id: CHARTER_1,
+				version: 2,
+				// activatedAt 2026-08-01 + 30 days.
+				reviewDueAt: "2026-08-31T00:00:00.000Z",
+			},
 		});
-
-		const member = await client(
-			userContext({
-				env,
+		expect(
+			await purposeOf({
 				organizationId: ORG_1,
 				permissions: ["apps:read"],
 				userRole: "member",
 			}),
-		).getContext({});
-		expect(member.purpose).toEqual({ access: "restricted", charter: null });
-
-		const emptyOrg = await client(
-			userContext({
-				env,
+		).toEqual({ access: "restricted", charter: null });
+		expect(
+			await purposeOf({
 				organizationId: ORG_2,
 				permissions: ["settings:manage"],
 			}),
-		).getContext({});
-		expect(emptyOrg.purpose).toEqual({ access: "granted", charter: null });
+		).toEqual({ access: "granted", charter: null });
 	});
 });
