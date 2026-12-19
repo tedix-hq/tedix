@@ -115,7 +115,12 @@ export function reportSettingFailure(
 	title: string,
 ) {
 	void write?.catch((error: unknown) => {
-		toast.error(title, { description: errorMessage(error, "") });
+		toast.error(title, {
+			description: errorMessage(
+				error,
+				"The desktop app did not accept the change. Try again.",
+			),
+		});
 	});
 }
 
