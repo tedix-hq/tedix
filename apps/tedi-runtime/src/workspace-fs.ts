@@ -9,6 +9,8 @@ import {
 	toVfsPath,
 } from "./workspace-paths";
 
+export const WORKSPACE_FILE_READ_MAX_BYTES = 8 * 1024 * 1024;
+
 function isEnoent(err: unknown): boolean {
 	const code = (err as { code?: string } | null)?.code;
 	return (
@@ -17,16 +19,32 @@ function isEnoent(err: unknown): boolean {
 	);
 }
 
-async function drain(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {
+async function drain(
+	stream: ReadableStream<Uint8Array>,
+	maxBytes: number,
+): Promise<Uint8Array> {
 	const chunks: Uint8Array[] = [];
-	const reader = stream.getReader();
-	for (;;) {
-		const { done, value } = await reader.read();
-		if (done) break;
-		if (value) chunks.push(value);
-	}
 	let total = 0;
-	for (const c of chunks) total += c.byteLength;
+	const reader = stream.getReader();
+	try {
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			if (!value.byteLength) continue;
+			total += value.byteLength;
+			if (total > maxBytes) {
+				const error = Object.assign(
+					new Error(`EFBIG: workspace file exceeds ${maxBytes} bytes`),
+					{ code: "EFBIG" },
+				);
+				await reader.cancel(error).catch(() => {});
+				throw error;
+			}
+			chunks.push(value);
+		}
+	} finally {
+		reader.releaseLock();
+	}
 	const out = new Uint8Array(total);
 	let offset = 0;
 	for (const c of chunks) {
@@ -206,7 +224,7 @@ export function adaptVfsToWorkspaceFs(
 		async readFileBytes(path: string): Promise<Uint8Array | null> {
 			try {
 				const stream = await fs.readFile(toVfsPath(path));
-				return await drain(stream);
+				return await drain(stream, WORKSPACE_FILE_READ_MAX_BYTES);
 			} catch (err) {
 				if (isEnoent(err)) return null;
 				throw err;

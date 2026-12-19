@@ -38,6 +38,7 @@ import {
 	type WorkspaceVfsStorage,
 } from "./computer-workspace-vfs";
 import {
+	WORKSPACE_FILE_READ_MAX_BYTES,
 	adaptVfsToWorkspaceFs,
 	writeReversibleWorkspaceFile,
 	restoreWorkspaceFile,
@@ -133,25 +134,76 @@ const bytes = new Uint8Array([0, 1, 2, 250, 255]);
 await ws.writeFileBytes("repo/.git/objects/blob", bytes);
 assert.deepEqual(await ws.readFileBytes("repo/.git/objects/blob"), bytes);
 
-// Chunked writes preserve binary bytes above the former repository load cap.
+// Chunked writes preserve binary bytes through the exact buffered read limit.
 const largeChunk = new Uint8Array(64 * 1024).fill(255);
 let streamChunks = 0;
 await ws.writeFileStream(
 	"repo/large.bin",
 	new ReadableStream<Uint8Array>({
 		pull(controller) {
-			if (streamChunks++ === 80) controller.close();
+			if (streamChunks++ === WORKSPACE_FILE_READ_MAX_BYTES / largeChunk.length)
+				controller.close();
 			else controller.enqueue(largeChunk);
 		},
 	}),
 );
 assert.equal(
 	(await ws.stat("repo/large.bin"))?.size,
-	80 * largeChunk.byteLength,
+	WORKSPACE_FILE_READ_MAX_BYTES,
 );
-assert.ok(
-	(await ws.readFileBytes("repo/large.bin"))?.every((byte) => byte === 255),
-);
+const largeBytes = await ws.readFileBytes("repo/large.bin");
+assert.equal(largeBytes?.byteLength, WORKSPACE_FILE_READ_MAX_BYTES);
+assert.ok(largeBytes.every((byte) => byte === 255));
+
+// Stop pulling at the first chunk that crosses the cap, before any write.
+for (const operation of ["readFileBytes", "appendFile", "cp"] as const) {
+	let pulls = 0;
+	let cancelReason: unknown;
+	const stream = new ReadableStream<Uint8Array>(
+		{
+			pull(controller) {
+				pulls++;
+				controller.enqueue(largeChunk);
+			},
+			cancel(reason) {
+				cancelReason = reason;
+				throw new Error("source cancellation failed");
+			},
+		},
+		{ highWaterMark: 0 },
+	);
+	const adapter = adaptVfsToWorkspaceFs({
+		fs: {
+			readFile: async () => stream,
+			writeFile: async () => assert.fail("oversized file must not be written"),
+		},
+	} as never);
+	await assert.rejects(adapter[operation]("large.bin", "copy.bin"), {
+		code: "EFBIG",
+		message: /workspace file exceeds/,
+	});
+	assert.equal(pulls, WORKSPACE_FILE_READ_MAX_BYTES / largeChunk.length + 1);
+	assert.ok(cancelReason instanceof Error);
+	assert.equal(stream.locked, false);
+}
+
+// A failed read propagates the storage error and releases its stream lock.
+{
+	const failure = new Error("file storage unavailable");
+	const stream = new ReadableStream<Uint8Array>({
+		pull(controller) {
+			controller.error(failure);
+		},
+	});
+	const adapter = adaptVfsToWorkspaceFs({
+		fs: { readFile: async () => stream },
+	} as never);
+	await assert.rejects(
+		adapter.readFileBytes("broken.bin"),
+		(err) => err === failure,
+	);
+	assert.equal(stream.locked, false);
+}
 
 // A failed stream must leave the previous complete file intact.
 await ws.writeFile("scratch/atomic.bin", "previous");
@@ -415,7 +467,7 @@ await replaceRepoFallbackSnapshot(ws, [
 assert.equal(await ws.readFile("repo/src/fresh.ts"), "fresh\n");
 assert.equal(
 	(await ws.stat("repo/large.bin"))?.size,
-	80 * largeChunk.byteLength,
+	WORKSPACE_FILE_READ_MAX_BYTES,
 );
 assert.equal(await ws.readFile("repo/stale/turn-work.test.ts"), null);
 assert.equal(await ws.readFile("repo/.git/config"), null);
