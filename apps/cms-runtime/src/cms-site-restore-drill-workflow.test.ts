@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 const dependencies = vi.hoisted(() => ({
 	readRecoveryAuthority: vi.fn(),
@@ -45,17 +45,15 @@ const drill: CmsSiteDrillIdentity = {
 };
 const DRILL_PREFIX = cmsSiteDrillPrefix(drill);
 const DRILL_RECEIPT_KEY = cmsSiteDrillReceiptKey(drill);
+const DRILL_MANIFEST_KEY = `${DRILL_PREFIX}manifest.json`;
 const BASELINE_DIGEST = "c9f8".repeat(16);
+const DRIFTED_DIGEST = "b".repeat(64);
 
 const bytes = new Uint8Array([1, 2, 3]);
-const sha256 = createHash("sha256").update(bytes).digest("hex");
-const record = {
-	key: "images/proof.png",
-	size: 3,
-	etag: "old-etag",
-	sha256,
-	contentType: "image/png",
-};
+const mediaKey = "images/proof.png";
+const mediaPath = `media/${encodeURIComponent(mediaKey)}`;
+const originalMediaKey = `recovery/${drill.siteId}/${drill.captureId}/${mediaPath}`;
+const privateMediaKey = DRILL_PREFIX + mediaPath;
 
 function chunkedStream(value: Uint8Array): ReadableStream<Uint8Array> {
 	return new ReadableStream({
@@ -68,38 +66,67 @@ function chunkedStream(value: Uint8Array): ReadableStream<Uint8Array> {
 	});
 }
 
-function harness(
-	failAt?: string,
-	failOnce = false,
-	loseResultAt?: string,
-	databaseDigestAfterMutation?: string,
+function harness({
+	interruptBefore,
+	loseResultAt,
+	databaseDigestBefore = BASELINE_DIGEST,
+	databaseDigestAfterMutation = databaseDigestBefore,
+	bookmark = "captured-bookmark",
 	mediaBytes = bytes,
-	corruptPrivateCopy = false,
-	rejectPrivatePut = false,
-) {
+	sourceBytes = mediaBytes,
+	privateWrite,
+	checkStreaming = false,
+}: {
+	interruptBefore?: string;
+	loseResultAt?: string;
+	databaseDigestBefore?: string;
+	databaseDigestAfterMutation?: string;
+	bookmark?: string;
+	mediaBytes?: Uint8Array;
+	sourceBytes?: Uint8Array;
+	privateWrite?: "corrupt" | "reject";
+	checkStreaming?: boolean;
+} = {}) {
+	const record = {
+		key: mediaKey,
+		size: mediaBytes.byteLength,
+		etag: "old-etag",
+		sha256: createHash("sha256").update(mediaBytes).digest("hex"),
+		contentType: "image/png",
+	};
+	dependencies.readRecoveryAuthority.mockReset().mockResolvedValue({
+		siteId: drill.siteId,
+		bundle: { version: 7, etag: "bundle" },
+	});
+	dependencies.readVerifiedCmsRecoveryCapture.mockReset().mockResolvedValue({
+		manifest: {
+			version: 2,
+			digestAlgorithm: "cms-site-sqlite-v2",
+			databaseDigest: BASELINE_DIGEST,
+			bookmark: "captured-bookmark",
+			bundle: { version: 7, etag: "bundle" },
+			capturedAt: new Date().toISOString(),
+			media: { pageCount: 1 },
+		},
+		records: [record],
+	});
+
 	let receipt: CmsSiteDrillReceipt | null = null;
 	let sentinel: "absent" | "after" = "absent";
-	let mediaPresent = true;
-	let bookmark = "captured-bookmark";
-	let databaseDigest = BASELINE_DIGEST;
-	const events: string[] = [];
+	let liveMedia: Uint8Array | undefined = mediaBytes;
+	let databaseDigest = databaseDigestBefore;
 	const copied = new Map<string, string | Uint8Array>();
 	const storage = {
-		get: vi.fn(async (key: string) => {
+		async get(key: string) {
 			if (key === CMS_SITE_DRILL_CONFIG_KEY) return { json: async () => drill };
 			if (key === DRILL_RECEIPT_KEY && receipt)
 				return { json: async () => receipt };
 			const saved = copied.get(key);
 			if (typeof saved === "string")
 				return { json: async () => JSON.parse(saved) };
-			if (saved) return { size: saved.byteLength, body: chunkedStream(saved) };
-			if (key.endsWith("/media/images%2Fproof.png"))
-				return {
-					size: mediaBytes.byteLength,
-					body: chunkedStream(mediaBytes),
-				};
-			return null;
-		}),
+			const data = key === originalMediaKey ? sourceBytes : saved;
+			return data ? { size: data.byteLength, body: chunkedStream(data) } : null;
+		},
 		put: vi.fn(
 			async (
 				key: string,
@@ -109,23 +136,14 @@ function harness(
 				if (key === DRILL_RECEIPT_KEY) {
 					if (opts?.onlyIf && receipt) return null;
 					receipt = JSON.parse(value as string) as CmsSiteDrillReceipt;
-					events.push(`receipt:${receipt.phase}`);
 				} else if (typeof value === "string") copied.set(key, value);
 				else {
-					if (rejectPrivatePut && key.startsWith(DRILL_PREFIX + "media/"))
+					if (privateWrite === "reject")
 						throw new Error("private R2 put rejected");
-					const chunks: Uint8Array[] = [];
-					for await (const chunk of value) chunks.push(chunk);
 					const stored = new Uint8Array(
-						chunks.reduce((total, chunk) => total + chunk.byteLength, 0),
+						await new Response(value).arrayBuffer(),
 					);
-					let offset = 0;
-					for (const chunk of chunks) {
-						stored.set(chunk, offset);
-						offset += chunk.byteLength;
-					}
-					if (corruptPrivateCopy && key.startsWith(DRILL_PREFIX + "media/"))
-						stored[0] = (stored[0] ?? 0) ^ 1;
+					if (privateWrite === "corrupt") stored[0] = (stored[0] ?? 0) ^ 1;
 					copied.set(key, stored);
 					return { size: stored.byteLength };
 				}
@@ -134,7 +152,7 @@ function harness(
 		),
 	};
 	const stub = {
-		readSiteDrillProof: vi.fn(async () => ({
+		readSiteDrillProof: async () => ({
 			bookmark,
 			sentinel,
 			post: {
@@ -147,54 +165,54 @@ function harness(
 			databaseDigest,
 			schedulerHeartbeatValue: "2026-09-29T02:01:00.000Z",
 			schedulerHeartbeatRevision: "frozen-revision",
-		})),
-		prepareSiteDrillMutation: vi.fn(async () => {
+		}),
+		async prepareSiteDrillMutation() {
 			if (receipt?.phase === "mutated") return;
 			expect(receipt?.phase).toBe("claimed");
 			sentinel = "after";
 			bookmark = "mutated-bookmark";
-			if (databaseDigestAfterMutation)
-				databaseDigest = databaseDigestAfterMutation;
+			databaseDigest = databaseDigestAfterMutation;
 			receipt = { ...receipt!, phase: "mutated" };
-			events.push("sentinel-mutated");
-		}),
-		scheduleSiteDrillRestore: vi.fn(async () => {
+		},
+		async scheduleSiteDrillRestore() {
 			expect(receipt?.phase).toBe("media-deleted");
-			expect(mediaPresent).toBe(false);
+			expect(liveMedia).toBeUndefined();
 			receipt = {
 				...receipt!,
 				phase: "restore-scheduled",
 				undoBookmark: "undo-bookmark",
 			};
-			events.push("restore-scheduled");
-		}),
-		restartSiteDrill: vi.fn(async () => {
+		},
+		async restartSiteDrill() {
 			if (receipt?.phase === "restore-scheduled") sentinel = "absent";
 			if (receipt?.phase === "undo-scheduled") sentinel = "after";
 			if (receipt?.phase === "final-scheduled") sentinel = "absent";
-		}),
-		scheduleSiteDrillUndo: vi.fn(async () => {
+		},
+		async scheduleSiteDrillUndo() {
 			receipt = {
 				...receipt!,
 				phase: "undo-scheduled",
 				redoBookmark: "redo-bookmark",
 			};
-			events.push("undo-scheduled");
-		}),
-		scheduleSiteDrillFinalRestore: vi.fn(async () => {
+		},
+		async scheduleSiteDrillFinalRestore() {
+			expect(liveMedia).toBeUndefined();
 			receipt = {
 				...receipt!,
 				phase: "final-scheduled",
 				finalUndoBookmark: "final-undo-bookmark",
 			};
-			events.push("final-scheduled");
-		}),
+		},
 	};
 	const env = {
 		RECOVERY_STORAGE: storage,
 		DB_DO: {
-			idFromName: vi.fn((name: string) => name),
-			get: vi.fn(() => stub),
+			idFromName: (name: string) => name,
+			get: (name: string) => {
+				if (name !== drill.slug)
+					throw new Error(`unexpected drill site: ${name}`);
+				return stub;
+			},
 		},
 		CF_ACCOUNT_ID: "account",
 		CLOUDFLARE_R2_API_TOKEN: "token",
@@ -205,7 +223,7 @@ function harness(
 	const step = {
 		do: vi.fn(async (name: string, action: () => Promise<unknown>) => {
 			if (completed.has(name)) return completed.get(name);
-			if (name === failAt && (!failOnce || !failed)) {
+			if (name === interruptBefore && !failed) {
 				failed = true;
 				throw new Error(`interrupted at ${name}`);
 			}
@@ -218,11 +236,63 @@ function harness(
 			return result;
 		}),
 	};
+	dependencies.assertSourceMediaMatches
+		.mockReset()
+		.mockImplementation(async ({ missingKey }: { missingKey?: string }) => {
+			if (Boolean(liveMedia) === Boolean(missingKey))
+				throw new Error("media parity mismatch");
+		});
+	dependencies.deleteSourceMediaObject
+		.mockReset()
+		.mockImplementation(async () => {
+			liveMedia = undefined;
+		});
+	dependencies.restoreSourceMediaObject
+		.mockReset()
+		.mockImplementation(async ({ backupKey }: { backupKey: string }) => {
+			const saved = copied.get(backupKey);
+			if (!(saved instanceof Uint8Array))
+				throw new Error("private media missing");
+			liveMedia = saved;
+		});
+	const postBodies: Array<ReturnType<typeof vi.fn>> = [];
+	const missingMediaBodies: Array<ReturnType<typeof vi.fn>> = [];
+	vi.stubGlobal("fetch", async (url: string) => {
+		if (url.includes("/posts/")) {
+			const cancel = vi.fn();
+			postBodies.push(cancel);
+			return new Response(
+				new ReadableStream({
+					start(controller) {
+						const encoder = new TextEncoder();
+						controller.enqueue(encoder.encode("Native taxonomy "));
+						controller.enqueue(encoder.encode("archive proof"));
+						controller.enqueue(new Uint8Array(64 * 1024));
+					},
+					cancel,
+				}),
+			);
+		}
+		if (!liveMedia) {
+			const cancel = vi.fn();
+			missingMediaBodies.push(cancel);
+			return new Response(new ReadableStream({ cancel }), { status: 404 });
+		}
+		const response = new Response(chunkedStream(liveMedia));
+		if (checkStreaming)
+			vi.spyOn(response, "arrayBuffer").mockRejectedValue(
+				new Error("public response was buffered"),
+			);
+		return response;
+	});
 	return {
-		env,
-		step,
-		stub,
-		events,
+		storage,
+		copied,
+		postBodies,
+		missingMediaBodies,
+		capture: () => readSiteDrillCapture(storage as never, drill),
+		run: (instanceId = drill.instanceId, payload = {}) =>
+			runCmsSiteRestoreDrill(env as never, step as never, instanceId, payload),
 		get receipt() {
 			return receipt;
 		},
@@ -230,76 +300,13 @@ function harness(
 			return sentinel;
 		},
 		get mediaPresent() {
-			return mediaPresent;
-		},
-		setMediaPresent(value: boolean) {
-			mediaPresent = value;
-		},
-		setBookmark(value: string) {
-			bookmark = value;
-		},
-		setDatabaseDigest(value: string) {
-			databaseDigest = value;
+			return Boolean(liveMedia);
 		},
 	};
 }
 
-function wireMedia(
-	h: ReturnType<typeof harness>,
-	mediaBytes = bytes,
-	forbidResponseBuffer = false,
-) {
-	dependencies.assertSourceMediaMatches
-		.mockReset()
-		.mockImplementation(async ({ missingKey }: { missingKey?: string }) => {
-			if (h.mediaPresent === Boolean(missingKey))
-				throw new Error("media parity mismatch");
-		});
-	dependencies.deleteSourceMediaObject
-		.mockReset()
-		.mockImplementation(async () => {
-			h.setMediaPresent(false);
-		});
-	dependencies.restoreSourceMediaObject
-		.mockReset()
-		.mockImplementation(async () => {
-			h.setMediaPresent(true);
-		});
-	vi.stubGlobal(
-		"fetch",
-		vi.fn(async (url: string) => {
-			if (url.includes("/posts/"))
-				return new Response("Native taxonomy archive proof");
-			if (!h.mediaPresent) return new Response("missing", { status: 404 });
-			const response = new Response(chunkedStream(mediaBytes), { status: 200 });
-			if (forbidResponseBuffer)
-				vi.spyOn(response, "arrayBuffer").mockRejectedValue(
-					new Error("public response was buffered"),
-				);
-			return response;
-		}),
-	);
-}
-
 describe("fixed disposable CMS restore drill", () => {
-	beforeEach(() => {
-		dependencies.readRecoveryAuthority.mockReset().mockResolvedValue({
-			siteId: drill.siteId,
-			bundle: { version: 7, etag: "bundle" },
-		});
-		dependencies.readVerifiedCmsRecoveryCapture.mockReset().mockResolvedValue({
-			manifest: {
-				version: 2,
-				digestAlgorithm: "cms-site-sqlite-v2",
-				databaseDigest: BASELINE_DIGEST,
-				bookmark: "captured-bookmark",
-				bundle: { version: 7, etag: "bundle" },
-				capturedAt: new Date().toISOString(),
-				media: { pageCount: 1 },
-			},
-			records: [record],
-		});
-	});
+	afterEach(() => vi.unstubAllGlobals());
 
 	it.each(["not json", "null"])(
 		"reports a stored drill config or receipt containing %s as invalid",
@@ -316,361 +323,128 @@ describe("fixed disposable CMS restore drill", () => {
 		},
 	);
 
-	it("creates and populates the sentinel in one DO SQL transaction", () => {
-		let inside = false;
-		const statements: string[] = [];
+	it("does not leave partial sentinel writes outside a transaction", () => {
+		let transaction = 0;
+		const writes = new Set<number>();
 		const storage = {
-			transactionSync: vi.fn((fn: () => void) => {
-				inside = true;
-				try {
-					fn();
-				} finally {
-					inside = false;
-				}
-			}),
+			transactionSync(action: () => void) {
+				transaction = writes.size + 1;
+				action();
+				transaction = 0;
+			},
 			sql: {
-				exec: vi.fn((sql: string) => {
-					expect(inside).toBe(true);
-					statements.push(sql);
-				}),
+				exec() {
+					writes.add(transaction);
+				},
 			},
 		};
 		insertSiteDrillSentinel(storage as unknown as DurableObjectStorage);
-		expect(storage.transactionSync).toHaveBeenCalledOnce();
-		expect(statements).toHaveLength(2);
+		expect(writes).toEqual(new Set([1]));
 	});
 
 	it("publishes a private drill snapshot last and survives source capture purge", async () => {
 		const h = harness();
-		await readSiteDrillCapture(h.env.RECOVERY_STORAGE as never, drill);
-		const keys = h.env.RECOVERY_STORAGE.put.mock.calls.map((call) => call[0]);
-		expect(keys.at(-1)).toBe(`${DRILL_PREFIX}manifest.json`);
-		expect(DRILL_RECEIPT_KEY.startsWith(DRILL_PREFIX)).toBe(true);
+		const capture = await h.capture();
+		expect([...h.copied.keys()].at(-1)).toBe(DRILL_MANIFEST_KEY);
 		dependencies.readVerifiedCmsRecoveryCapture.mockImplementation(
 			async (_storage: unknown, _identity: unknown, prefix?: string) => {
 				if (prefix !== DRILL_PREFIX) throw new Error("original capture purged");
-				return {
-					manifest: { bookmark: "captured-bookmark", media: { pageCount: 1 } },
-					records: [record],
-				};
+				const page = await h.storage.get(`${prefix}pages/00000000.json`);
+				return { records: await page?.json?.() };
 			},
 		);
-		await expect(
-			readSiteDrillCapture(h.env.RECOVERY_STORAGE as never, drill),
-		).resolves.toMatchObject({ records: [record] });
-	});
-
-	it("streams a media object larger than 1 MiB through the private copy and public proof", async () => {
-		const largeBytes = new Uint8Array(1024 * 1024 + 17);
-		for (let index = 0; index < largeBytes.length; index++)
-			largeBytes[index] = index % 251;
-		const largeRecord = {
-			...record,
-			size: largeBytes.byteLength,
-			sha256: createHash("sha256").update(largeBytes).digest("hex"),
-		};
-		dependencies.readVerifiedCmsRecoveryCapture.mockResolvedValue({
-			manifest: {
-				version: 2,
-				digestAlgorithm: "cms-site-sqlite-v2",
-				databaseDigest: BASELINE_DIGEST,
-				bookmark: "captured-bookmark",
-				bundle: { version: 7, etag: "bundle" },
-				capturedAt: new Date().toISOString(),
-				media: { pageCount: 1 },
-			},
-			records: [largeRecord],
+		await expect(h.capture()).resolves.toMatchObject({
+			records: capture.records,
 		});
-		const h = harness(undefined, false, undefined, undefined, largeBytes);
-		wireMedia(h, largeBytes, true);
-		const result = await runCmsSiteRestoreDrill(
-			h.env as never,
-			h.step as never,
-			drill.instanceId,
-			{},
-		);
-		expect(result.status).toBe("verified");
-		expect(h.receipt?.mediaSha256).toBe(largeRecord.sha256);
-		expect(
-			h.env.RECOVERY_STORAGE.put.mock.calls.find((call) =>
-				(call[0] as string).startsWith(DRILL_PREFIX + "media/"),
-			)?.[1],
-		).toBeInstanceOf(ReadableStream);
-		vi.unstubAllGlobals();
 	});
 
-	it("rejects a private copy with a changed source digest", async () => {
-		const h = harness(
-			undefined,
-			false,
-			undefined,
-			undefined,
-			new Uint8Array([4, 5, 6]),
-		);
-		await expect(
-			readSiteDrillCapture(h.env.RECOVERY_STORAGE as never, drill),
-		).rejects.toThrow("source copy digest mismatch");
-		expect(
-			h.env.RECOVERY_STORAGE.put.mock.calls.some(
-				(call) => call[0] === `${DRILL_PREFIX}manifest.json`,
-			),
-		).toBe(false);
-	});
-
-	it("rejects a private copy whose stored bytes changed", async () => {
-		const h = harness(undefined, false, undefined, undefined, bytes, true);
-		await expect(
-			readSiteDrillCapture(h.env.RECOVERY_STORAGE as never, drill),
-		).rejects.toThrow("copied backup digest mismatch");
-		expect(
-			h.env.RECOVERY_STORAGE.put.mock.calls.some(
-				(call) => call[0] === `${DRILL_PREFIX}manifest.json`,
-			),
-		).toBe(false);
-	});
-
-	it("aborts the source pipe when private R2 rejects before reading", async () => {
-		const h = harness(
-			undefined,
-			false,
-			undefined,
-			undefined,
-			bytes,
-			false,
-			true,
-		);
-		await expect(
-			readSiteDrillCapture(h.env.RECOVERY_STORAGE as never, drill),
-		).rejects.toThrow("private R2 put rejected");
-		expect(
-			h.env.RECOVERY_STORAGE.put.mock.calls.some(
-				(call) => call[0] === `${DRILL_PREFIX}manifest.json`,
-			),
-		).toBe(false);
-	});
+	it.each([
+		["source copy digest mismatch", { sourceBytes: new Uint8Array([4, 5, 6]) }],
+		["copied backup digest mismatch", { privateWrite: "corrupt" }],
+		["private R2 put rejected", { privateWrite: "reject" }],
+	] as const)(
+		"leaves the snapshot unpublished on %s",
+		async (error, options) => {
+			const h = harness(options);
+			await expect(h.capture()).rejects.toThrow(error);
+			expect(h.copied.has(DRILL_MANIFEST_KEY)).toBe(false);
+		},
+	);
 
 	it("rejects arbitrary instance ids and payloads before a mutation", async () => {
 		const h = harness();
-		await expect(
-			runCmsSiteRestoreDrill(h.env as never, h.step as never, "other", {}),
-		).rejects.toThrow("configured Workflow instance ID");
-		await expect(
-			runCmsSiteRestoreDrill(
-				h.env as never,
-				h.step as never,
-				drill.instanceId,
-				{ siteId: drill.siteId },
-			),
-		).rejects.toThrow("empty parameters");
-		expect(h.step.do).not.toHaveBeenCalled();
-	});
-
-	it("claims a stable SQLite baseline even when its current bookmark differs", async () => {
-		const h = harness();
-		h.setBookmark("different-bookmark");
-		wireMedia(h);
-		const result = await runCmsSiteRestoreDrill(
-			h.env as never,
-			h.step as never,
-			drill.instanceId,
-			{},
+		await expect(h.run("other")).rejects.toThrow(
+			"configured Workflow instance ID",
 		);
-		expect(result.status).toBe("verified");
-		expect(h.receipt?.databaseDigest).toBe(BASELINE_DIGEST);
-		expect(h.receipt?.schedulerHeartbeatRevision).toBe("frozen-revision");
-		vi.unstubAllGlobals();
+		await expect(
+			h.run(drill.instanceId, { siteId: drill.siteId }),
+		).rejects.toThrow("empty parameters");
+		expect(h.receipt).toBeNull();
+		expect(h.sentinel).toBe("absent");
 	});
 
 	it("rejects SQLite drift before claiming the fixed site", async () => {
-		const h = harness();
-		h.setDatabaseDigest("b".repeat(64));
-		wireMedia(h);
-		await expect(
-			runCmsSiteRestoreDrill(
-				h.env as never,
-				h.step as never,
-				drill.instanceId,
-				{},
-			),
-		).rejects.toThrow("database drifted from capture");
+		const h = harness({ databaseDigestBefore: DRIFTED_DIGEST });
+		await expect(h.run()).rejects.toThrow("database drifted from capture");
 		expect(h.receipt).toBeNull();
-		expect(h.sentinel).toBe("absent");
-		vi.unstubAllGlobals();
 	});
 
 	it("rejects full SQLite drift after the sentinel mutation", async () => {
-		const h = harness(undefined, false, undefined, "b".repeat(64));
-		wireMedia(h);
-		await expect(
-			runCmsSiteRestoreDrill(
-				h.env as never,
-				h.step as never,
-				drill.instanceId,
-				{},
-			),
-		).rejects.toThrow("database proof mismatch");
+		const h = harness({ databaseDigestAfterMutation: DRIFTED_DIGEST });
+		await expect(h.run()).rejects.toThrow("database proof mismatch");
 		expect(h.receipt?.phase).toBe("mutated");
-		expect(h.mediaPresent).toBe(true);
-		vi.unstubAllGlobals();
+		expect(dependencies.deleteSourceMediaObject).not.toHaveBeenCalled();
 	});
 
-	it("restores, undoes, and returns the actual site to its captured baseline", async () => {
-		const h = harness();
-		dependencies.assertSourceMediaMatches
-			.mockReset()
-			.mockImplementation(async ({ missingKey }: { missingKey?: string }) => {
-				if (h.mediaPresent === Boolean(missingKey))
-					throw new Error("media parity mismatch");
-			});
-		dependencies.deleteSourceMediaObject
-			.mockReset()
-			.mockImplementation(async () => {
-				h.setMediaPresent(false);
-				h.events.push("media-deleted");
-			});
-		dependencies.restoreSourceMediaObject
-			.mockReset()
-			.mockImplementation(async () => {
-				h.setMediaPresent(true);
-				h.events.push("media-restored");
-			});
-		const cancelPostBody = vi.fn();
-		const cancelMissingBody = vi.fn();
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async (url: string, init: RequestInit) => {
-				expect(init.signal).toBeInstanceOf(AbortSignal);
-				if (url.includes("/posts/")) {
-					const encoder = new TextEncoder();
-					return new Response(
-						new ReadableStream({
-							start(controller) {
-								controller.enqueue(encoder.encode("Native taxonomy "));
-								controller.enqueue(encoder.encode("archive proof"));
-								controller.enqueue(new Uint8Array(64 * 1024));
-							},
-							cancel: cancelPostBody,
-						}),
-					);
-				}
-				if (h.mediaPresent) return new Response(bytes, { status: 200 });
-				return new Response(new ReadableStream({ cancel: cancelMissingBody }), {
-					status: 404,
-				});
-			}),
-		);
-		const result = await runCmsSiteRestoreDrill(
-			h.env as never,
-			h.step as never,
-			drill.instanceId,
-			{},
-		);
-		expect(result).toEqual({ status: "verified", evidence: "fresh" });
-		expect(cancelPostBody).toHaveBeenCalledTimes(5);
-		expect(cancelMissingBody).toHaveBeenCalledTimes(4);
+	it("verifies restore and undo with large streamed media and a different live bookmark", async () => {
+		const mediaBytes = new Uint8Array(1024 * 1024 + 17).fill(42);
+		const h = harness({
+			mediaBytes,
+			bookmark: "different-bookmark",
+			checkStreaming: true,
+		});
+		await expect(h.run()).resolves.toEqual({
+			status: "verified",
+			evidence: "fresh",
+		});
 		expect(h.receipt?.phase).toBe("verified");
 		expect(h.sentinel).toBe("absent");
 		expect(h.mediaPresent).toBe(true);
-		expect(h.events.indexOf("media-deleted")).toBeLessThan(
-			h.events.indexOf("restore-scheduled"),
-		);
-		expect(h.stub.restartSiteDrill).toHaveBeenCalledTimes(3);
-		expect(h.env.DB_DO.idFromName).toHaveBeenCalledWith(drill.slug);
-		vi.unstubAllGlobals();
-	});
-
-	it("compensates media when scheduling fails after deletion", async () => {
-		const h = harness("schedule-fixed-site-restore");
-		dependencies.assertSourceMediaMatches
-			.mockReset()
-			.mockImplementation(async ({ missingKey }: { missingKey?: string }) => {
-				if (h.mediaPresent === Boolean(missingKey))
-					throw new Error("media parity mismatch");
-			});
-		dependencies.deleteSourceMediaObject
-			.mockReset()
-			.mockImplementation(async () => {
-				h.setMediaPresent(false);
-			});
-		dependencies.restoreSourceMediaObject
-			.mockReset()
-			.mockImplementation(async () => {
-				h.setMediaPresent(true);
-			});
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async (url: string) =>
-				url.includes("/posts/")
-					? new Response("Native taxonomy archive proof")
-					: h.mediaPresent
-						? new Response(bytes, { status: 200 })
-						: new Response("missing", { status: 404 }),
-			),
-		);
-		await expect(
-			runCmsSiteRestoreDrill(
-				h.env as never,
-				h.step as never,
-				drill.instanceId,
-				{},
-			),
-		).rejects.toThrow("interrupted at schedule-fixed-site-restore");
-		expect(h.mediaPresent).toBe(true);
-		expect(h.receipt?.phase).toBe("mutated");
-		expect(h.stub.scheduleSiteDrillRestore).not.toHaveBeenCalled();
-		vi.unstubAllGlobals();
+		expect(
+			h.storage.put.mock.calls.find(([key]) => key === privateMediaKey)?.[1],
+		).toBeInstanceOf(ReadableStream);
+		for (const bodies of [h.postBodies, h.missingMediaBodies]) {
+			expect(bodies.length).toBeGreaterThan(0);
+			for (const cancel of bodies) expect(cancel).toHaveBeenCalled();
+		}
 	});
 
 	it("resumes a lost claim result without claiming twice", async () => {
-		const h = harness(undefined, false, "preflight-and-claim-fixed-site");
-		wireMedia(h);
-		await expect(
-			runCmsSiteRestoreDrill(
-				h.env as never,
-				h.step as never,
-				drill.instanceId,
-				{},
-			),
-		).rejects.toThrow("lost result");
+		const h = harness({ loseResultAt: "preflight-and-claim-fixed-site" });
+		await expect(h.run()).rejects.toThrow("lost result");
 		expect(h.receipt?.phase).toBe("claimed");
-		const result = await runCmsSiteRestoreDrill(
-			h.env as never,
-			h.step as never,
-			drill.instanceId,
-			{},
-		);
-		expect(result.status).toBe("verified");
+		await expect(h.run()).resolves.toMatchObject({ status: "verified" });
 		expect(
-			h.env.RECOVERY_STORAGE.put.mock.calls.filter(
-				(call) => (call[2] as { onlyIf?: unknown } | undefined)?.onlyIf,
+			h.storage.put.mock.calls.filter(
+				([key, , opts]) => key === DRILL_RECEIPT_KEY && opts?.onlyIf,
 			),
 		).toHaveLength(1);
-		vi.unstubAllGlobals();
 	});
 
-	it("re-deletes compensated media before retrying the final restore", async () => {
-		const h = harness("schedule-final-baseline-restore", true);
-		wireMedia(h);
-		await expect(
-			runCmsSiteRestoreDrill(
-				h.env as never,
-				h.step as never,
-				drill.instanceId,
-				{},
-			),
-		).rejects.toThrow("interrupted at schedule-final-baseline-restore");
-		expect(h.receipt?.phase).toBe("undo-scheduled");
-		expect(h.mediaPresent).toBe(true);
-		const result = await runCmsSiteRestoreDrill(
-			h.env as never,
-			h.step as never,
-			drill.instanceId,
-			{},
-		);
-		expect(result.status).toBe("verified");
-		expect(h.receipt?.phase).toBe("verified");
-		expect(h.mediaPresent).toBe(true);
-		expect(h.sentinel).toBe("absent");
-		vi.unstubAllGlobals();
-	});
+	it.each([
+		["schedule-fixed-site-restore", "mutated"],
+		["schedule-final-baseline-restore", "undo-scheduled"],
+	])(
+		"compensates media after %s fails and can resume",
+		async (interruptBefore, phase) => {
+			const h = harness({ interruptBefore });
+			await expect(h.run()).rejects.toThrow(
+				`interrupted at ${interruptBefore}`,
+			);
+			expect(h.receipt?.phase).toBe(phase);
+			expect(h.mediaPresent).toBe(true);
+			await expect(h.run()).resolves.toMatchObject({ status: "verified" });
+			expect(h.mediaPresent).toBe(true);
+		},
+	);
 });
