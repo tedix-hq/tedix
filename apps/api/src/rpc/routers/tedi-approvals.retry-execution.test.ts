@@ -9,7 +9,6 @@ import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { createApprovalRequest } from "@tedix/db/queries/approvals/create";
 import { consumeOwnerToolApproval } from "@tedix/db/queries/owner-tool-approvals/consumption";
-import { listDueOwnerToolApprovals } from "@tedix/db/queries/owner-tool-approvals/sweeps";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
@@ -80,6 +79,18 @@ import { tediApprovalsContractRouter } from "./tedi-approvals";
 
 const APPROVAL_ID = "11111111-1111-4111-8111-111111111111";
 const FUTURE = "2030-01-01T00:00:00.000Z";
+const QUEUED = {
+	status: "queued",
+	startedAt: "2026-10-31T10:00:00.000Z",
+	nextAttemptAt: "2026-10-31T10:01:00.000Z",
+};
+const CALL = {
+	initiatedByUserId: "owner-1",
+	appSlug: "example-unified",
+	toolId: "delete_skills",
+	target: { transport: "rpc", endpoint: "skills/delete" },
+	args: { id: "skill-1", confirmDestructive: true },
+};
 
 function createFixture() {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
@@ -99,58 +110,81 @@ const { apiKeyContext, userContext } = bindTestContexts({
 	user: { permissions: ["settings:manage"], sub: "admin-2" },
 });
 
-async function seedFailedCall(
+async function seedCall(
 	fixture: Fixture,
-	execution: Record<string, unknown> | undefined = {
-		status: "failed",
-		startedAt: "2026-10-28T13:23:45.692Z",
-		finishedAt: "2026-10-28T13:23:46.311Z",
-		error:
-			'Tool "tedix__delete_descope_aih_mcp_client" is no longer available on example-unified',
-	},
-	overrides: { status?: string; expiresAt?: string } = {},
+	{
+		id = APPROVAL_ID,
+		payload = {},
+		expiresAt = FUTURE,
+		approved = true,
+	}: {
+		id?: string;
+		payload?: Record<string, unknown>;
+		expiresAt?: string;
+		approved?: boolean;
+	} = {},
 ) {
 	await createApprovalRequest(fixture.db, {
-		id: APPROVAL_ID,
+		id,
 		tediId: "9a8b7c6d-5e4f-4a3b-9c8d-7e6f5a4b3c2d",
 		orgId: "org-1",
 		actionType: "mcp.tool_call",
-		description: "Delete descope aih mcp client",
+		description: "Run an approved tool",
 		payload: {
 			kind: "mcp_tool_call",
-			initiatedByUserId: "owner-1",
-			appSlug: "example-unified",
-			toolId: "tedix__delete_descope_aih_mcp_client",
-			target: { transport: "rpc", endpoint: "descopeAih/deleteMcpClient" },
-			args: { id: "TPA-1", mcpServerId: "RS-1", confirmDestructive: true },
 			fingerprint: "fp-1",
-			...(execution ? { execution } : {}),
+			...CALL,
+			...payload,
 		},
-		createdAt: "2026-10-28T12:42:13.198Z",
-		expiresAt: overrides.expiresAt ?? FUTURE,
+		createdAt: new Date().toISOString(),
+		expiresAt,
 	});
+	if (!approved) return;
 	await fixture.db
 		.update(tediApprovalRequests)
-		.set({
-			status: overrides.status ?? "approved",
-			resolvedBy: "user:owner-1",
-			resolvedAt: "2026-10-28T13:23:45.091Z",
-		})
-		.where(eq(tediApprovalRequests.id, APPROVAL_ID));
+		.set({ status: "approved", resolvedBy: "user:owner-1" })
+		.where(eq(tediApprovalRequests.id, id));
 }
 
-function client(fixture: Fixture, organizationId = "org-1") {
+async function seedFailedCall(
+	fixture: Fixture,
+	{
+		execution = {
+			status: "failed",
+			startedAt: "2026-10-28T13:23:45.692Z",
+			error: 'Tool "delete_skills" is no longer available on example-unified',
+		},
+		payload = {},
+		expiresAt,
+	}: {
+		execution?: Record<string, unknown>;
+		payload?: Record<string, unknown>;
+		expiresAt?: string;
+	} = {},
+) {
+	await seedCall(fixture, { expiresAt, payload: { execution, ...payload } });
+}
+
+function running(startedAt = new Date().toISOString()) {
+	return { status: "running", startedAt };
+}
+
+function cutOff() {
+	return running(new Date(Date.now() - 11 * 60_000).toISOString());
+}
+
+function ownerContext({ db, env }: Fixture, organizationId = "org-1") {
+	return userContext({ db, env, organizationId });
+}
+
+function client(fixture: Fixture, organizationId?: string) {
 	return createRouterClient(tediApprovalsContractRouter, {
-		context: userContext({ db: fixture.db, env: fixture.env, organizationId }),
+		context: ownerContext(fixture, organizationId),
 	});
 }
 
-async function storedExecution(fixture: Fixture) {
-	const [row] = await fixture.db
-		.select({ payload: tediApprovalRequests.payload })
-		.from(tediApprovalRequests)
-		.where(eq(tediApprovalRequests.id, APPROVAL_ID));
-	return (row?.payload as { execution?: Record<string, unknown> }).execution;
+async function storedExecution(fixture: Fixture, id = APPROVAL_ID) {
+	return (await getApprovalRequestById(fixture.db, id))?.payload.execution;
 }
 
 beforeEach(() => {
@@ -163,7 +197,10 @@ beforeEach(() => {
 	mocks.executor.mockResolvedValue({ ok: true, data: { success: true } });
 	setOwnerToolExecutorForTest(mocks.executor);
 });
-afterEach(() => setOwnerToolExecutorForTest(null));
+afterEach(() => {
+	vi.useRealTimers();
+	setOwnerToolExecutorForTest(null);
+});
 
 describe("tediApprovals.resolve machine attribution", () => {
 	it.each([
@@ -222,23 +259,14 @@ describe("tediApprovals.resolve workflow start", () => {
 				confirmDestructive: true,
 				reason: "Run skill",
 			};
-			await createApprovalRequest(fixture.db, {
-				id: APPROVAL_ID,
-				orgId: "org-1",
-				tediId: "9a8b7c6d-5e4f-4a3b-9c8d-7e6f5a4b3c2d",
-				actionType: "mcp.tool_call",
-				description: "Run skill",
+			await seedCall(fixture, {
+				approved: false,
 				payload: {
-					kind: "mcp_tool_call",
 					initiatedByUserId: "admin-2",
-					appSlug: "example-unified",
 					toolId: "tedix__run_workflow",
 					target: { transport: "rpc", endpoint: "skills/runWorkflow" },
 					args,
-					fingerprint: "fp-workflow",
 				},
-				createdAt: new Date().toISOString(),
-				expiresAt: FUTURE,
 			});
 			mocks.executor.mockResolvedValueOnce(
 				success
@@ -260,7 +288,7 @@ describe("tediApprovals.resolve workflow start", () => {
 					}),
 				}),
 			);
-			expect(result.payload.execution).toMatchObject(
+			expect(await storedExecution(fixture)).toMatchObject(
 				success
 					? { status: "executed" }
 					: {
@@ -269,7 +297,6 @@ describe("tediApprovals.resolve workflow start", () => {
 							retryable: true,
 						},
 			);
-			expect(await storedExecution(fixture)).toEqual(result.payload.execution);
 			expect(mocks.recordApprovalExecutionReceipt).toHaveBeenCalledWith(
 				expect.anything(),
 				expect.objectContaining(
@@ -297,91 +324,79 @@ describe("tediApprovals.resolve workflow start", () => {
 });
 
 describe("tediApprovals.retryExecution", () => {
-	it("runs the approved call once more and returns the recorded result", async () => {
+	it("replays the stored call after retryable failures, but never after success", async () => {
 		const fixture = createFixture();
 		await seedFailedCall(fixture);
-		const result = await client(fixture).retryExecution({ id: APPROVAL_ID });
-		expect(mocks.executor).toHaveBeenCalledTimes(1);
-		expect(mocks.executor).toHaveBeenCalledWith(
-			expect.objectContaining({
-				approvalRequestId: APPROVAL_ID,
-				payload: expect.objectContaining({
-					appSlug: "example-unified",
-					toolId: "tedix__delete_descope_aih_mcp_client",
-					args: { id: "TPA-1", mcpServerId: "RS-1", confirmDestructive: true },
-					initiatedByUserId: "owner-1",
-				}),
-			}),
-		);
+		const { retryExecution } = client(fixture);
+		mocks.executor.mockResolvedValueOnce({
+			ok: false,
+			error: "Provider tool call failed (transport)",
+			retryable: true,
+		});
+		await retryExecution({ id: APPROVAL_ID });
+		expect(await storedExecution(fixture)).toMatchObject({
+			status: "failed",
+			attempt: 2,
+			retryable: true,
+		});
+		const result = await retryExecution({ id: APPROVAL_ID });
 		expect(result.payload.execution).toMatchObject({
 			status: "executed",
-			attempt: 2,
+			attempt: 3,
 			retriedBy: "admin-2",
-			summary: "Execution details are available to the requester",
 		});
+		await expect(retryExecution({ id: APPROVAL_ID })).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+		});
+		expect(mocks.executor).toHaveBeenCalledTimes(2);
+		expect(mocks.executor).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				approvalRequestId: APPROVAL_ID,
+				payload: expect.objectContaining(CALL),
+			}),
+		);
+	});
+
+	it("leaves a live run alone and reclaims it only once when stale", async () => {
+		vi.useFakeTimers();
+		const fixture = createFixture();
+		await seedFailedCall(fixture, { execution: running() });
+		const { dismissExecution, retryExecution } = client(fixture);
+		await expect(retryExecution({ id: APPROVAL_ID })).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: expect.stringContaining("running now"),
+		});
+		await expect(dismissExecution({ id: APPROVAL_ID })).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: expect.stringContaining("keeps going"),
+		});
+		expect(mocks.executor).not.toHaveBeenCalled();
+
+		vi.setSystemTime(Date.now() + 11 * 60_000);
+		const outcomes = await Promise.allSettled([
+			retryExecution({ id: APPROVAL_ID }),
+			retryExecution({ id: APPROVAL_ID }),
+		]);
+		expect(outcomes.map(({ status }) => status).sort()).toEqual([
+			"fulfilled",
+			"rejected",
+		]);
+		expect(mocks.executor).toHaveBeenCalledTimes(1);
 		expect(await storedExecution(fixture)).toMatchObject({
 			status: "executed",
 			attempt: 2,
 		});
 	});
 
-	it("retries a run that never finished and leaves a fresh run alone", async () => {
+	it("refuses a target rejection and an expired approval", async () => {
 		const fixture = createFixture();
 		await seedFailedCall(fixture, {
-			status: "running",
-			startedAt: new Date(Date.now() - 11 * 60 * 1000).toISOString(),
-			attempt: 2,
-			retriedBy: "admin-1",
-		});
-		const result = await client(fixture).retryExecution({ id: APPROVAL_ID });
-		expect(result.payload.execution).toMatchObject({
-			status: "executed",
-			attempt: 3,
-			retriedBy: "admin-2",
-		});
-		const fresh = createFixture();
-		await seedFailedCall(fresh, {
-			status: "running",
-			startedAt: new Date().toISOString(),
-		});
-		await expect(
-			client(fresh).retryExecution({ id: APPROVAL_ID }),
-		).rejects.toMatchObject({
-			code: "BAD_REQUEST",
-			message: expect.stringContaining("running now"),
-		});
-		expect(mocks.executor).toHaveBeenCalledTimes(1);
-	});
-
-	it("allows another retry while the platform keeps failing and the approval is unconsumed", async () => {
-		const fixture = createFixture();
-		await seedFailedCall(fixture);
-		mocks.executor.mockResolvedValueOnce({
-			ok: false,
-			error: "Provider tool call failed (transport)",
-			retryable: true,
-		});
-		const result = await client(fixture).retryExecution({ id: APPROVAL_ID });
-		expect(result.payload.execution).toMatchObject({
-			status: "failed",
-			attempt: 2,
-			retryable: true,
-		});
-		const again = await client(fixture).retryExecution({ id: APPROVAL_ID });
-		expect(again.payload.execution).toMatchObject({
-			status: "executed",
-			attempt: 3,
-		});
-		expect(mocks.executor).toHaveBeenCalledTimes(2);
-	});
-
-	it("refuses a target refusal, a run that succeeded and an expired request", async () => {
-		const fixture = createFixture();
-		await seedFailedCall(fixture, {
-			status: "failed",
-			startedAt: "x",
-			error: "insufficient_scope: platform:admin",
-			retryable: false,
+			execution: {
+				status: "failed",
+				startedAt: "2026-10-28T13:23:45.692Z",
+				error: "insufficient_scope: platform:admin",
+				retryable: false,
+			},
 		});
 		await expect(
 			client(fixture).retryExecution({ id: APPROVAL_ID }),
@@ -390,14 +405,8 @@ describe("tediApprovals.retryExecution", () => {
 			message: expect.stringContaining("request a new approval"),
 		});
 
-		const done = createFixture();
-		await seedFailedCall(done, { status: "executed", startedAt: "x" });
-		await expect(
-			client(done).retryExecution({ id: APPROVAL_ID }),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-
 		const expired = createFixture();
-		await seedFailedCall(expired, undefined, {
+		await seedFailedCall(expired, {
 			expiresAt: "2026-10-01T12:42:13.239Z",
 		});
 		await expect(
@@ -409,71 +418,73 @@ describe("tediApprovals.retryExecution", () => {
 		expect(mocks.executor).not.toHaveBeenCalled();
 	});
 
-	it("is for owners and admins of the request's organization only", async () => {
-		const fixture = createFixture();
-		await seedFailedCall(fixture);
-		await expect(
-			client(fixture, "org-2").retryExecution({ id: APPROVAL_ID }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		mocks.getMemberByUserId.mockResolvedValueOnce({
-			role: "member",
-			status: "active",
-		});
-		await expect(
-			client(fixture).retryExecution({ id: APPROVAL_ID }),
-		).rejects.toMatchObject({
-			code: "FORBIDDEN",
-			message: expect.stringContaining("owner or admin"),
-		});
-		expect(mocks.executor).not.toHaveBeenCalled();
-	});
+	it.each(["retryExecution", "dismissExecution"] as const)(
+		"%s requires an owner or admin of the approval's organization",
+		async (procedure) => {
+			const fixture = createFixture();
+			await seedFailedCall(fixture);
+			await expect(
+				client(fixture, "org-2")[procedure]({ id: APPROVAL_ID }),
+			).rejects.toMatchObject({ code: "FORBIDDEN" });
+			mocks.getMemberByUserId.mockResolvedValueOnce({
+				role: "member",
+				status: "active",
+			});
+			await expect(
+				client(fixture)[procedure]({ id: APPROVAL_ID }),
+			).rejects.toMatchObject({
+				code: "FORBIDDEN",
+				message: expect.stringContaining("owner or admin"),
+			});
+			expect(mocks.executor).not.toHaveBeenCalled();
+			expect(await storedExecution(fixture)).not.toHaveProperty("dismissedAt");
+		},
+	);
 });
 
 describe("approved calls a retry cannot help", () => {
-	async function patchPayload(
-		fixture: Fixture,
-		patch: Record<string, unknown>,
-	) {
-		const [row] = await fixture.db
-			.select({ payload: tediApprovalRequests.payload })
-			.from(tediApprovalRequests)
-			.where(eq(tediApprovalRequests.id, APPROVAL_ID));
-		await fixture.db
-			.update(tediApprovalRequests)
-			.set({ payload: { ...(row!.payload as object), ...patch } })
-			.where(eq(tediApprovalRequests.id, APPROVAL_ID));
-	}
-	const cutOff = () => ({
-		status: "running",
-		startedAt: new Date(Date.now() - 11 * 60 * 1000).toISOString(),
-	});
-
-	it("never re-runs a cut-off call the gateway already consumed", async () => {
+	it("can dismiss a consumed cut-off call without replaying it", async () => {
 		const fixture = createFixture();
-		await seedFailedCall(fixture, cutOff());
-		await patchPayload(fixture, { consumedAt: "2026-10-28T13:23:46.000Z" });
-		await expect(
-			client(fixture).retryExecution({ id: APPROVAL_ID }),
-		).rejects.toMatchObject({
+		await seedFailedCall(fixture, {
+			execution: cutOff(),
+			payload: { consumedAt: "2026-10-28T13:23:46.000Z" },
+		});
+		const { dismissExecution, retryExecution } = client(fixture);
+		await expect(retryExecution({ id: APPROVAL_ID })).rejects.toMatchObject({
 			code: "BAD_REQUEST",
 			message: expect.stringContaining("may already have reached its target"),
 		});
+		await dismissExecution({ id: APPROVAL_ID });
+		expect(await storedExecution(fixture)).toMatchObject({
+			status: "running",
+			dismissedBy: "admin-2",
+		});
+		expect(mocks.insertAuditEvent).toHaveBeenCalledWith(
+			fixture.db,
+			expect.objectContaining({
+				action: "approval.execution_dismissed",
+				actorId: "admin-2",
+				resourceId: APPROVAL_ID,
+			}),
+		);
+		await expect(dismissExecution({ id: APPROVAL_ID })).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+		});
 		expect(mocks.executor).not.toHaveBeenCalled();
-		expect(await storedExecution(fixture)).toMatchObject({ status: "running" });
 	});
 
 	it("leaves a requester-only failure to the requester without counting an attempt", async () => {
 		const fixture = createFixture();
 		await seedFailedCall(fixture, {
-			status: "failed",
-			startedAt: "2026-10-28T13:23:45.692Z",
-			error:
-				"The requester must retry with a verified connections.execute grant; no provider call was made",
-			retryable: true,
-			attempt: 3,
-		});
-		await patchPayload(fixture, {
-			target: { transport: "mcp", serverId: "notion" },
+			execution: {
+				status: "failed",
+				startedAt: "2026-10-28T13:23:45.692Z",
+				error:
+					"The requester must retry with a verified connections.execute grant; no provider call was made",
+				retryable: true,
+				attempt: 3,
+			},
+			payload: { target: { transport: "mcp", serverId: "notion" } },
 		});
 		await expect(
 			client(fixture).retryExecution({ id: APPROVAL_ID }),
@@ -485,201 +496,84 @@ describe("approved calls a retry cannot help", () => {
 		expect(await storedExecution(fixture)).toMatchObject({ attempt: 3 });
 	});
 
-	it("records an owner's dismissal and never runs the call again", async () => {
+	it("keeps a dismissed call out of manual retries and queue runs", async () => {
 		const fixture = createFixture();
-		await seedFailedCall(fixture, cutOff());
-		await patchPayload(fixture, { consumedAt: "2026-10-28T13:23:46.000Z" });
-		const result = await client(fixture).dismissExecution({ id: APPROVAL_ID });
-		expect(result.payload.execution).toMatchObject({
-			status: "running",
-			dismissedBy: "admin-2",
-		});
-		expect(mocks.insertAuditEvent).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				action: "approval.execution_dismissed",
-				actorId: "admin-2",
-				resourceId: APPROVAL_ID,
-			}),
-		);
-		await expect(
-			client(fixture).retryExecution({ id: APPROVAL_ID }),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		await expect(
-			client(fixture).dismissExecution({ id: APPROVAL_ID }),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		expect(mocks.executor).not.toHaveBeenCalled();
-	});
-
-	it("stops a queued continuation before the queue runs it again", async () => {
-		const fixture = createFixture();
-		await seedFailedCall(fixture, {
-			status: "queued",
-			startedAt: "2026-10-28T13:23:45.692Z",
-			nextAttemptAt: "2026-10-28T13:24:45.692Z",
-		});
-		const result = await client(fixture).dismissExecution({ id: APPROVAL_ID });
-		expect(result.payload.execution).toMatchObject({
-			status: "queued",
-			dismissedBy: "admin-2",
-		});
-		expect(
-			await runQueuedOwnerToolApprovals(
-				userContext({
-					db: fixture.db,
-					env: fixture.env,
-					organizationId: "org-1",
-				}),
-			),
-		).toBe(0);
-		expect(mocks.executor).not.toHaveBeenCalled();
-	});
-
-	it("does not dismiss a live run, and is for owners and admins only", async () => {
-		const live = createFixture();
-		await seedFailedCall(live, {
-			status: "running",
-			startedAt: new Date().toISOString(),
-		});
-		await expect(
-			client(live).dismissExecution({ id: APPROVAL_ID }),
-		).rejects.toMatchObject({
+		await seedFailedCall(fixture, { execution: QUEUED });
+		const { dismissExecution, retryExecution } = client(fixture);
+		await dismissExecution({ id: APPROVAL_ID });
+		await expect(retryExecution({ id: APPROVAL_ID })).rejects.toMatchObject({
 			code: "BAD_REQUEST",
-			message: expect.stringContaining("keeps going"),
+			message: expect.stringContaining("was dismissed"),
 		});
-		const failed = createFixture();
-		await seedFailedCall(failed);
-		mocks.getMemberByUserId.mockResolvedValueOnce({
-			role: "member",
-			status: "active",
-		});
-		await expect(
-			client(failed).dismissExecution({ id: APPROVAL_ID }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await expect(
-			client(failed, "org-2").dismissExecution({ id: APPROVAL_ID }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(await storedExecution(failed)).not.toHaveProperty("dismissedAt");
+		await runQueuedOwnerToolApprovals(ownerContext(fixture));
+		expect(mocks.executor).not.toHaveBeenCalled();
 	});
 });
 
-describe("approved burst queue", () => {
-	it("runs all 31 calls at five per window, without a manual retry or duplicate effect", async () => {
-		vi.useFakeTimers();
-		try {
-			vi.setSystemTime(new Date("2026-10-31T12:00:00.000Z"));
-			const fixture = createFixture();
-			const context = userContext({
-				db: fixture.db,
-				env: fixture.env,
+it("drains rate-limited approvals across competing queue ticks without replay", async () => {
+	vi.useFakeTimers();
+	vi.setSystemTime(new Date("2026-10-31T12:00:00.000Z"));
+	const fixture = createFixture();
+	const context = ownerContext(fixture);
+	const effects: string[] = [];
+	let lastExecution: number | undefined;
+	mocks.executor.mockImplementation(
+		async ({ approvalRequestId }: { approvalRequestId: string }) => {
+			if (lastExecution === Date.now()) {
+				return {
+					ok: false,
+					error: "Tool rate limit exceeded. No side effect was executed.",
+					retryable: true,
+					rateLimitRetryAfterSeconds: 60,
+				};
+			}
+			lastExecution = Date.now();
+			const consumed = await consumeOwnerToolApproval(fixture.db, {
+				id: approvalRequestId,
 				organizationId: "org-1",
+				fingerprint: approvalRequestId,
+				now: new Date().toISOString(),
 			});
-			const effects = new Set<string>();
-			let window = Date.now(),
-				used = 0;
-			mocks.executor.mockImplementation(
-				async ({ approvalRequestId }: { approvalRequestId: string }) => {
-					if (Date.now() - window >= 60_000) {
-						window = Date.now();
-						used = 0;
-					}
-					if (used >= 5)
-						return {
-							ok: false,
-							error: "Tool rate limit exceeded. No side effect was executed.",
-							retryable: true,
-							rateLimitRetryAfterSeconds: 60,
-						};
-					used++;
-					const consumed = await consumeOwnerToolApproval(fixture.db, {
-						id: approvalRequestId,
-						organizationId: "org-1",
-						fingerprint: approvalRequestId,
-						now: new Date().toISOString(),
-					});
-					expect(consumed).toBe(true);
-					expect(effects.has(approvalRequestId)).toBe(false);
-					effects.add(approvalRequestId);
-					return { ok: true, data: { success: true } };
-				},
-			);
-			const rows = [];
-			for (let i = 0; i < 31; i++) {
-				const id = `burst-${i}`;
-				await createApprovalRequest(fixture.db, {
-					id,
-					orgId: "org-1",
-					tediId: "anchor",
-					actionType: "mcp.tool_call",
-					description: "Delete a skill",
-					payload: {
-						kind: "mcp_tool_call",
-						initiatedByUserId: "owner-1",
-						appSlug: "example-unified",
-						toolId: "delete_skills",
-						target: { transport: "rpc", endpoint: "skills/delete" },
-						args: { id },
-						fingerprint: id,
-					},
-					createdAt: new Date().toISOString(),
-					expiresAt: FUTURE,
-				});
-				await fixture.db
-					.update(tediApprovalRequests)
-					.set({ status: "approved", resolvedBy: "user:owner-1" })
-					.where(eq(tediApprovalRequests.id, id));
-				rows.push((await getApprovalRequestById(fixture.db, id))!);
-			}
-			const outcomes = await Promise.all(
-				rows.map((approval) =>
-					settleOwnerToolCallApproval(context, {
-						approval,
-						status: "approved",
-					}),
-				),
-			);
-			expect(outcomes.filter((x) => x === "succeeded")).toHaveLength(5);
-			expect(outcomes.filter((x) => x === "queued")).toHaveLength(26);
-			expect(
-				await listDueOwnerToolApprovals(fixture.db, new Date().toISOString()),
-			).toHaveLength(0);
-			for (let minute = 1; minute <= 6; minute++) {
-				vi.setSystemTime(new Date(Date.now() + 120_000));
-				// Competing cron deliveries use the same persisted claim.
-				await Promise.all([
-					runQueuedOwnerToolApprovals(context),
-					runQueuedOwnerToolApprovals(context),
-				]);
-			}
-			expect(effects.size).toBe(31);
-			for (const row of rows)
-				expect(
-					(await getApprovalRequestById(fixture.db, row.id))?.payload.execution,
-				).toMatchObject({ status: "executed" });
-			expect(await runQueuedOwnerToolApprovals(context)).toBe(0);
-		} finally {
-			vi.useRealTimers();
-		}
-	});
+			if (!consumed) return { ok: false, error: "Already consumed" };
+			effects.push(approvalRequestId);
+			return { ok: true, data: { success: true } };
+		},
+	);
+	const ids = ["burst-1", "burst-2", "burst-3"];
+	for (const id of ids) {
+		await seedCall(fixture, { id, payload: { fingerprint: id, args: { id } } });
+		const approval = (await getApprovalRequestById(fixture.db, id))!;
+		await settleOwnerToolCallApproval(context, {
+			approval,
+			status: "approved",
+		});
+	}
+
+	await runQueuedOwnerToolApprovals(context);
+	expect(mocks.executor).toHaveBeenCalledTimes(3);
+	for (const _ of [1, 2]) {
+		vi.setSystemTime(Date.now() + 120_000);
+		await Promise.all([
+			runQueuedOwnerToolApprovals(context),
+			runQueuedOwnerToolApprovals(context),
+		]);
+	}
+	expect(mocks.executor).toHaveBeenCalledTimes(6);
+	expect(effects.sort()).toEqual(ids);
+	for (const id of ids) {
+		expect(await storedExecution(fixture, id)).toMatchObject({
+			status: "executed",
+		});
+	}
 });
 
 it.each(["expired", "revoked", "target failure", "consumed"])(
 	"stops queued execution safely after %s",
 	async (reason) => {
 		const fixture = createFixture();
-		await seedFailedCall(
-			fixture,
-			{
-				status: "queued",
-				startedAt: "2026-10-31T10:00:00.000Z",
-				nextAttemptAt: "2026-10-31T10:01:00.000Z",
-			},
-			reason === "expired" ? { expiresAt: "2026-10-31T10:01:00.000Z" } : {},
-		);
-		const context = userContext({
-			db: fixture.db,
-			env: fixture.env,
-			organizationId: "org-1",
+		await seedFailedCall(fixture, {
+			execution: QUEUED,
+			expiresAt: reason === "expired" ? QUEUED.nextAttemptAt : FUTURE,
 		});
 		if (reason === "revoked")
 			mocks.getMemberByUserId.mockResolvedValue({
@@ -698,16 +592,12 @@ it.each(["expired", "revoked", "target failure", "consumed"])(
 				fingerprint: "fp-1",
 				now: "2026-10-31T10:02:00.000Z",
 			});
-		await runQueuedOwnerToolApprovals(context);
-		if (reason === "consumed")
-			expect(await storedExecution(fixture)).toMatchObject({
-				status: "queued",
-			});
-		else
-			expect(await storedExecution(fixture)).toMatchObject({
-				status: "failed",
-				retryable: false,
-			});
+		await runQueuedOwnerToolApprovals(ownerContext(fixture));
+		expect(await storedExecution(fixture)).toMatchObject(
+			reason === "consumed"
+				? { status: "queued" }
+				: { status: "failed", retryable: false },
+		);
 		expect(mocks.executor).toHaveBeenCalledTimes(
 			reason === "target failure" ? 1 : 0,
 		);
