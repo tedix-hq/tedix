@@ -13,7 +13,8 @@ import { aiGatewayRequestSignal } from "./ai-request-guard";
 import { azureModel } from "./ai-sdk-adapter";
 import { selectAzureDeployment } from "./azure-deployment-selection";
 import { azureGatewayRequest } from "./azure-gateway-request";
-import { preparedTedixMcpAITools, tedixMcpAITools } from "./mcp-ai-tools";
+import { tedixMcpAITools } from "./mcp-ai-tools";
+import { preparedTedixMcpAITools } from "./prepared-mcp-ai-tools";
 import { privateInferenceOriginGuard } from "./runtime-inference-origin";
 import { modelForRoute, resolveModelRoute } from "./model-route";
 

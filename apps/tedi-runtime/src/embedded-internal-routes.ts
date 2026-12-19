@@ -27,7 +27,7 @@ import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import type { AgentMcpRuntime } from "./mcp-client-runtime";
-import { preparedTedixMcpAITools } from "./mcp-ai-tools";
+import { preparedTedixMcpAITools } from "./prepared-mcp-ai-tools";
 
 /** The tenant binding a signed embedded session carries, as sent by the edge. */
 export interface EmbeddedWarmPayload {

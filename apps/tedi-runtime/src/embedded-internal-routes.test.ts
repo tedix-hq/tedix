@@ -23,10 +23,8 @@
 import assert from "node:assert/strict";
 import { chatTurnProbe, tediDo } from "../test/tedi-do";
 import { embedded, embeddedToken } from "../test/embedded-edge";
-import {
-	embeddedSchemaCacheKey,
-	preparedTedixMcpAITools,
-} from "./mcp-ai-tools";
+import { embeddedSchemaCacheKey } from "./embedded-tool-schema-cache";
+import { preparedTedixMcpAITools } from "./prepared-mcp-ai-tools";
 
 const bound = {
 	hostTenantArgument: "company_id",
