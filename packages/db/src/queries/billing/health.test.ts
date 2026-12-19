@@ -16,10 +16,8 @@ import {
 	billingUsageQuarantines,
 } from "../../schema/billing-usage";
 import { getBillingSettlementHealth } from "./health";
-import {
-	getRecentProviderAttributionHealth,
-	getRecentProviderPricingHealth,
-} from "./provider-health";
+import { getRecentProviderAttributionHealth } from "./provider-attribution-health";
+import { getRecentProviderPricingHealth } from "./provider-pricing-health";
 
 const window = {
 	sinceInclusive: "2026-09-19T08:00:00.000Z",

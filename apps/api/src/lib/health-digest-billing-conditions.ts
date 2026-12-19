@@ -1,9 +1,7 @@
 /** Billing and Cloudflare cost conditions for the platform-health digest. */
 
-import type {
-	getRecentProviderAttributionHealth,
-	getRecentProviderPricingHealth,
-} from "@tedix/db/queries/billing/provider-health";
+import type { getRecentProviderAttributionHealth } from "@tedix/db/queries/billing/provider-attribution-health";
+import type { getRecentProviderPricingHealth } from "@tedix/db/queries/billing/provider-pricing-health";
 import type {
 	listUnreservedTokenCallGroups,
 	readUnreservedTokenCallTotals,

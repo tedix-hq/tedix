@@ -26,8 +26,10 @@ vi.mock(
 		listCloudflareDailyCosts: async () => [],
 	}),
 );
-vi.mock("@tedix/db/queries/billing/provider-health", () => ({
+vi.mock("@tedix/db/queries/billing/provider-pricing-health", () => ({
 	getRecentProviderPricingHealth: async () => ({ affectedRows: 0 }),
+}));
+vi.mock("@tedix/db/queries/billing/provider-attribution-health", () => ({
 	getRecentProviderAttributionHealth: async () => ({
 		unattributedRows: 0,
 		relationshipUnprovenRows: 0,
