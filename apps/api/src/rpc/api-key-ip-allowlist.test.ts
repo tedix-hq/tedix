@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "./orpc";
 import { authenticateApiKey } from "./orpc-authentication";
 
-vi.mock("@tedix/db/queries/api-keys", () => ({
+vi.mock("@tedix/db/queries/api-keys/reads", () => ({
 	getApiKeyByHash: vi.fn(async () => ({
 		id: "key-example",
 		organizationId: "org-example",

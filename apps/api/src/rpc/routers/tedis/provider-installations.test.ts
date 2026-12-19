@@ -26,7 +26,7 @@ vi.mock("../../../services/provider-installation-gateway", () => ({
 vi.mock("@tedix/db/queries/app-records", () => ({
 	getAppByIdForOrganization: mocks.providerApp,
 }));
-vi.mock("@tedix/db/queries/api-keys", () => ({
+vi.mock("@tedix/db/queries/api-keys/reads", () => ({
 	getApiKeyAuthorityById: mocks.providerKey,
 }));
 vi.mock("../../../services/provider-customer-provisioning", () => ({

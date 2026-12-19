@@ -35,8 +35,8 @@ import {
 import {
 	getApiKeyByHash,
 	getApiKeyByPreviousHash,
-	recordApiKeyUsageBatch,
-} from "./queries/api-keys";
+} from "./queries/api-keys/reads";
+import { recordApiKeyUsageBatch } from "./queries/api-keys/usage";
 import { getOrganizationById } from "./queries/organizations/records";
 import { getMemberByUserId } from "./queries/member-reads";
 import { getAppBySlugForOrg } from "./queries/apps";

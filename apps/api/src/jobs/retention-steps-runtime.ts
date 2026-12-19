@@ -15,7 +15,7 @@ export function runtimeRetentionSteps({
 			id: "api-key-usage-receipts",
 			run: async ({ deadlineMs }) => {
 				const { pruneApiKeyUsageReceipts } =
-					await import("@tedix/db/queries/api-keys");
+					await import("@tedix/db/queries/api-keys/usage");
 				let deleted = 0;
 				while (Date.now() < deadlineMs) {
 					const count = await pruneApiKeyUsageReceipts(db, scheduledDate);

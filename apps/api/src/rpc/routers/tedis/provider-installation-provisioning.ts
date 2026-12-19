@@ -1,7 +1,7 @@
 import type { tedisContract } from "@tedix/api-contract/contracts/tedis";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { RouterContractClient } from "@tedix/api-contract/types";
-import { getApiKeyAuthorityById } from "@tedix/db/queries/api-keys";
+import { getApiKeyAuthorityById } from "@tedix/db/queries/api-keys/reads";
 import { getAppByIdForOrganization } from "@tedix/db/queries/app-records";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";

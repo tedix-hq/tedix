@@ -18,16 +18,20 @@ import {
 import { coreTable } from "../core-store/client";
 import {
 	createApiKey,
+	revokeApiKey,
+	rotateApiKey,
+} from "../queries/api-keys/lifecycle";
+import {
 	getApiKeyAuthorityById,
 	getApiKeyByHash,
 	getApiKeyById,
 	getApiKeyByPreviousHash,
 	listApiKeysPage,
+} from "../queries/api-keys/reads";
+import {
 	recordApiKeyUsageBatch,
 	pruneApiKeyUsageReceipts,
-	revokeApiKey,
-	rotateApiKey,
-} from "../queries/api-keys";
+} from "../queries/api-keys/usage";
 import { apiKeys, hashApiKey } from "../schema/api-keys";
 import {
 	getConnectionAccessOwner,

@@ -4,14 +4,12 @@ import { createDbClient } from "../client";
 import { apiKeys } from "../schema/api-keys";
 import { createD1Facade } from "../test/d1-facade";
 import { tableDdl } from "../test/schema-ddl";
+import { createApiKey, revokeApiKey, rotateApiKey } from "./api-keys/lifecycle";
 import {
-	createApiKey,
 	getApiKeyByHash,
 	getApiKeyByPreviousHash,
 	listApiKeysPage,
-	revokeApiKey,
-	rotateApiKey,
-} from "./api-keys";
+} from "./api-keys/reads";
 
 const ORG = "00000000-0000-4000-8000-000000000001";
 let sqlite: DatabaseSync;

@@ -18,7 +18,7 @@ import { extractTokenFromCookie } from "@tedix/auth/utils";
 import {
 	getApiKeyByHash,
 	getApiKeyByPreviousHash,
-} from "@tedix/db/queries/api-keys";
+} from "@tedix/db/queries/api-keys/reads";
 import { enqueueApiKeyUsage } from "../services/request-write-queue";
 import { hashApiKey, matchesIpOrCidr } from "@tedix/db/schema/api-keys";
 import { getMemberByUserId } from "@tedix/db/queries/member-reads";

@@ -3,7 +3,7 @@ import { call, os } from "@orpc/server";
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
-import { createApiKey } from "@tedix/db/queries/api-keys";
+import { createApiKey } from "@tedix/db/queries/api-keys/lifecycle";
 import { apiKeys } from "@tedix/db/schema/api-keys";
 import * as agentTables from "@tedix/db/schema/external-agent-identity";
 import { createD1Facade } from "@tedix/db/test/d1-facade";

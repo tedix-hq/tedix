@@ -7,12 +7,14 @@ import { isPlatformPrincipal } from "@tedix/auth/types";
 import {
 	createApiKey as createApiKeyDb,
 	deleteApiKey as deleteApiKeyDb,
+	revokeApiKey as revokeApiKeyDb,
+	rotateApiKey as rotateApiKeyDb,
+} from "@tedix/db/queries/api-keys/lifecycle";
+import {
 	getApiKeyById,
 	getExpiringKeys as getExpiringKeysDb,
 	listApiKeysPage,
-	revokeApiKey as revokeApiKeyDb,
-	rotateApiKey as rotateApiKeyDb,
-} from "@tedix/db/queries/api-keys";
+} from "@tedix/db/queries/api-keys/reads";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";

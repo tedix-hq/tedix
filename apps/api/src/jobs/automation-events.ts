@@ -21,7 +21,7 @@ async function consumeApiKeyUsage(
 		await Promise.all([
 			import("../services/request-write-queue"),
 			import("@tedix/db/core-store/scope"),
-			import("@tedix/db/queries/api-keys"),
+			import("@tedix/db/queries/api-keys/usage"),
 		]);
 	const consumerRevision = resolveWorkerRevision(env);
 	type Usage = typeof ApiKeyUsageMessageSchema._output;

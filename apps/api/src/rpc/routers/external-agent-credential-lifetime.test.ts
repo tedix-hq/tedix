@@ -9,7 +9,7 @@ import {
 	vi,
 } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
-import { createApiKey } from "@tedix/db/queries/api-keys";
+import { createApiKey } from "@tedix/db/queries/api-keys/lifecycle";
 import { apiKeys } from "@tedix/db/schema/api-keys";
 import * as agentTables from "@tedix/db/schema/external-agent-identity";
 import { principalIdentities } from "@tedix/db/schema/principal-identities";
