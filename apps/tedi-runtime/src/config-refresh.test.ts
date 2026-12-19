@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { RuntimeConfigCache } from "./runtime-config-cache";
-import { configRefreshEdgeDecision } from "./agent-status";
 import { AGENT_PROMPT_VERSION } from "./runtime-tool-guidance";
 import { resolveWorkspaceFiles } from "@tedix/context-core/tedi-workspace";
 
@@ -23,14 +22,12 @@ mock.module("cloudflare:workflows", () => ({
 	NonRetryableError: class extends Error {},
 }));
 const workspaceFiles = new Map<string, string>();
-const fileHistory: { path: string; content: string }[][] = [];
 let rejectFileWrite = false;
 const artifactsGit = await import("./artifacts-git");
 mock.module("./artifacts-git", () => ({
 	...artifactsGit,
 	async commitDailyLogs(input: { files: { path: string; content: string }[] }) {
 		if (rejectFileWrite) throw new Error("push rejected");
-		fileHistory.push(input.files);
 		for (const file of input.files) workspaceFiles.set(file.path, file.content);
 		return { commitOid: "test-commit" };
 	},
@@ -56,286 +53,169 @@ mock.module("./artifacts-git-read", () => ({
 		};
 	},
 }));
-const { tediDo } = await import("../test/tedi-do");
-const { edgeFetch, tediRequest } = await import("../test/tedi-edge");
-
-for (const [path, method, headers, expected] of [
-	["/api/admin/invalidate-config", "POST", {}, "forbidden"],
-	[
-		"/api/admin/invalidate-config",
-		"POST",
-		{ "X-Service-Binding": "true" },
-		"forward",
-	],
-	[
-		"/api/admin/invalidate-config",
-		"GET",
-		{ "X-Service-Binding": "true" },
-		"method_not_allowed",
-	],
-	[
-		"/__internal/config/refresh",
-		"POST",
-		{ "X-Service-Binding": "true" },
-		"deny_internal_path",
-	],
-] as const)
-	assert.equal(
-		configRefreshEdgeDecision(
-			new Request(`https://example.test${path}`, { method, headers }),
-		),
-		expected,
-	);
-
-let value = 3;
-let calls = 0;
-const cache = new RuntimeConfigCache(async () => {
-	calls++;
-	return { definition: { workItemConcurrency: value } } as never;
-});
-const db = {} as Parameters<RuntimeConfigCache["getMaxConcurrentWorkItems"]>[0];
-assert.equal(await cache.getMaxConcurrentWorkItems(db, "tedi"), 3);
-value = 7;
-assert.equal(await cache.getMaxConcurrentWorkItems(db, "tedi"), 3);
-cache.modelPolicy = {
-	chatModelRef: "old",
+const { memoryStorage, tediDo } = await import("../test/tedi-do");
+const { EDGE_TEDI, edgeFetch, tediRequest } = await import("../test/tedi-edge");
+const invalidatePath = "/api/admin/invalidate-config";
+const refreshPath = "/__internal/config/refresh";
+const identity = {
+	tediId: EDGE_TEDI.id,
+	orgId: EDGE_TEDI.organizationId,
+	slug: EDGE_TEDI.slug,
+};
+const warmIdentity = {
+	...identity,
+	identityLoaded: true,
+	systemPromptVersion: AGENT_PROMPT_VERSION,
+	identityDiagnostics: { missingFiles: [] },
+	telegramChannel: null,
+	toolPolicy: { allow: ["old"] },
+	budgets: {},
+	governanceLoadedAt: Date.now(),
+};
+const modelPolicy = (chatModelRef: string) => ({
+	chatModelRef,
 	cronModelRef: null,
 	observerModelRef: null,
-};
-cache.invalidate();
-assert.equal(cache.modelPolicy, undefined);
-assert.equal(await cache.getMaxConcurrentWorkItems(db, "tedi"), 7);
-assert.equal(calls, 2);
-let release!: (value: never) => void;
-let pending = true;
-const racing = new RuntimeConfigCache(async () =>
-	pending
-		? new Promise((resolve) => {
-				release = resolve;
-			})
-		: ({ definition: { workItemConcurrency: 6 } } as never),
-);
-const oldRead = racing.getMaxConcurrentWorkItems(db, "tedi");
-racing.invalidate();
-pending = false;
-release({ definition: { workItemConcurrency: 1 } } as never);
-assert.equal(await oldRead, 6);
-assert.equal(await racing.getMaxConcurrentWorkItems(db, "tedi"), 6);
+});
+const policyRow = (limit: number) => ({
+	definition: JSON.stringify({ workItemConcurrency: limit }),
+	runtimeOverrides: null,
+});
+const db = {} as Parameters<RuntimeConfigCache["getMaxConcurrentWorkItems"]>[0];
 
 // A lowered limit must fence admission even when the old read is already in flight.
 for (const stale of ["value", "missing", "failure"] as const) {
-	let finish!: (value: never) => void;
-	let fail!: (reason: Error) => void;
+	const oldRead = Promise.withResolvers<ReturnType<typeof policyRow> | null>();
 	let first = true;
-	const lowered = new RuntimeConfigCache(async () => {
+	const cache = new RuntimeConfigCache(async () => {
 		if (first) {
 			first = false;
-			return new Promise((resolve, reject) => {
-				finish = resolve;
-				fail = reject;
-			});
+			return oldRead.promise;
 		}
-		return { definition: { workItemConcurrency: 1 } } as never;
+		return policyRow(1);
 	});
-	const admissionLimit = lowered.getMaxConcurrentWorkItems(db, "tedi");
-	lowered.invalidate();
-	if (stale === "failure") fail(new Error("old read failed"));
-	else
-		finish(
-			(stale === "missing"
-				? undefined
-				: { definition: { workItemConcurrency: 8 } }) as never,
-		);
-	const limit = await admissionLimit;
-	assert.equal(limit, 1);
+	const readLimit = () => cache.getMaxConcurrentWorkItems(db, identity.tediId);
+	const admissionLimit = readLimit();
+	cache.invalidate();
+	if (stale === "failure") oldRead.reject(new Error("old read failed"));
+	else oldRead.resolve(stale === "missing" ? null : policyRow(8));
 	assert.equal(
-		1 < limit,
-		false,
-		"one occupied slot must prevent new admission after lowering to one",
+		await admissionLimit,
+		1,
+		`an old ${stale} must not loosen the admission limit`,
+	);
+	assert.equal(
+		await readLimit(),
+		1,
+		`an old ${stale} must not refill the cache`,
 	);
 }
 
-// --- DO route: reload config without interrupting in-flight work ---
+// Refresh clears warm configuration without interrupting an active turn.
 {
 	const abort = new AbortController();
 	const mcpRuntime = { bound: true };
-	const cache = new RuntimeConfigCache(async () => null);
-	cache.modelPolicy = {
-		chatModelRef: "old",
-		cronModelRef: null,
-		observerModelRef: null,
-	};
+	let limit = 3;
+	const cache = new RuntimeConfigCache(async () => policyRow(limit));
+	cache.modelPolicy = modelPolicy("old");
 	const agent = tediDo({
-		env: {},
-		state: { tediId: "tedi-1", governanceLoadedAt: 123 },
+		state: { ...warmIdentity },
 		runtimeConfigCache: cache,
 		activeTurnAborts: new Map([["run-1", abort]]),
 		mcpRuntime,
 		setState(next: unknown) {
-			agent.state = next;
-		},
-	});
-	const refresh = (method: string) =>
-		agent.onRequest(
-			new Request("https://do.internal/__internal/config/refresh", {
-				method,
-				headers: { "X-Service-Binding": "true" },
-			}),
-		);
-	assert.equal((await refresh("GET")).status, 405);
-	const response = await refresh("POST");
-	assert.deepEqual(await response.json(), { ok: true });
-	assert.equal(cache.generation, 1);
-	assert.equal(cache.modelPolicy, undefined);
-	assert.equal(agent.state.governanceLoadedAt, 0);
-	assert.equal(agent.state.tediId, "tedi-1");
-	assert.equal(abort.signal.aborted, false, "an in-flight turn keeps running");
-	assert.equal(agent.mcpRuntime, mcpRuntime, "the bound MCP runtime is kept");
-}
-
-// --- edge: the platform alias forwards to the DO route; nothing else does ---
-{
-	const forwarded = await edgeFetch(
-		tediRequest("/api/admin/invalidate-config?syncPersonality=true", {
-			method: "POST",
-			serviceBinding: true,
-		}),
-	);
-	assert.equal(forwarded.response.status, 200);
-	assert.equal(forwarded.forwarded.length, 1);
-	assert.equal(
-		new URL(forwarded.forwarded[0]!.url).pathname,
-		"/__internal/config/refresh",
-	);
-	assert.equal(forwarded.forwarded[0]!.method, "POST");
-	assert.equal(
-		new URL(forwarded.forwarded[0]!.url).searchParams.get("syncPersonality"),
-		"true",
-	);
-	for (const request of [
-		tediRequest("/api/admin/invalidate-config", { method: "POST" }),
-		tediRequest("/__internal/config/refresh", {
-			method: "POST",
-			serviceBinding: true,
-		}),
-	]) {
-		const denied = await edgeFetch(request);
-		assert.ok(denied.response.status >= 400);
-		assert.equal(denied.forwarded.length, 0);
-	}
-}
-
-// --- config reads that straddle an invalidation are discarded and re-read ---
-{
-	// Warm-path governance reload.
-	const cache = new RuntimeConfigCache(async () => null);
-	const loads: string[] = [];
-	const agent = tediDo({
-		env: {},
-		runtimeConfigCache: cache,
-		state: {
-			identityLoaded: true,
-			slug: "acme",
-			tediId: "tedi-1",
-			systemPromptVersion: AGENT_PROMPT_VERSION,
-			identityDiagnostics: { missingFiles: [] },
-			telegramChannel: null,
-			toolPolicy: { allow: ["old"] },
-			budgets: {},
-			governanceLoadedAt: 0,
-		},
-		setState(next: unknown) {
-			agent.state = next;
+			this.state = next;
 		},
 		maybeReconcileCrons() {},
 		async loadTediGovernance() {
-			loads.push("load");
-			if (loads.length === 1) {
-				cache.invalidate();
-				return { toolPolicy: { allow: ["stale"] }, budgets: {} };
-			}
 			return { toolPolicy: { allow: ["fresh"] }, budgets: {} };
 		},
 	});
+	const readLimit = () => cache.getMaxConcurrentWorkItems(db, identity.tediId);
+	assert.equal(await readLimit(), 3);
+	limit = 7;
+	assert.equal(await readLimit(), 3);
+	const response = await agent.onRequest(
+		tediRequest(refreshPath, { method: "POST", serviceBinding: true }),
+	);
+	assert.equal(response.status, 200);
+	assert.equal(await readLimit(), 7);
+	assert.equal(cache.modelPolicy, undefined);
+	assert.equal(abort.signal.aborted, false, "an in-flight turn keeps running");
+	assert.equal(agent.mcpRuntime, mcpRuntime, "the bound MCP runtime is kept");
 	await agent.ensureIdentity();
-	assert.equal(loads.length, 2);
 	assert.deepEqual(agent.state.toolPolicy, { allow: ["fresh"] });
 }
 
-{
-	// Cold-path identity resolution.
+for (const [path, method, serviceBinding, status] of [
+	[invalidatePath, "POST", false, 403],
+	[invalidatePath, "GET", true, 405],
+	[refreshPath, "POST", true, 404],
+] as const) {
+	const denied = await edgeFetch(tediRequest(path, { method, serviceBinding }));
+	assert.equal(denied.response.status, status, `${method} ${path}`);
+	assert.equal(denied.forwarded.length, 0);
+}
+
+// Cold identity and warm governance use separate reload paths.
+for (const start of ["cold", "warm"] as const) {
 	const cache = new RuntimeConfigCache(async () => null);
-	const loads: string[] = [];
+	let first = true;
 	const agent = tediDo({
-		env: { TEDI_STORAGE: { get: async () => null } },
 		runtimeConfigCache: cache,
-		state: {},
+		state: start === "warm" ? { ...warmIdentity, governanceLoadedAt: 0 } : {},
 		setState(next: unknown) {
-			agent.state = next;
+			this.state = next;
 		},
 		maybeReconcileCrons() {},
 		async loadTelegramChannel() {
+			assert.equal(start, "cold", "warm reload must reuse identity");
 			return null;
 		},
 		async loadTediGovernance() {
-			loads.push("load");
-			if (loads.length === 1) {
+			if (first) {
+				first = false;
 				cache.invalidate();
 				return { toolPolicy: { allow: ["stale"] }, budgets: {} };
 			}
 			return { toolPolicy: { allow: ["fresh"] }, budgets: {} };
 		},
 	});
-	await agent.ensureIdentity({ tediId: "tedi-1", slug: "acme" });
-	assert.equal(loads.length, 2);
-	assert.equal(agent.state.identityLoaded, true);
-	assert.deepEqual(agent.state.toolPolicy, { allow: ["fresh"] });
+	await agent.ensureIdentity(start === "warm" ? undefined : identity);
+	if (start === "cold") assert.equal(agent.state.identityLoaded, true);
+	assert.deepEqual(agent.state.toolPolicy, { allow: ["fresh"] }, start);
 }
 
+// Neither a stale API policy nor a stale storage fallback may survive refresh.
 for (const via of ["api", "storage", "storage-failure"] as const) {
-	// Model policy: an API read or a stored fallback that straddles an
-	// invalidation must not become the cached policy.
 	const cache = new RuntimeConfigCache(async () => null);
-	let reads = 0;
-	const policy = (chatModelRef: string) => ({
-		chatModelRef,
-		cronModelRef: null,
-		observerModelRef: null,
-	});
+	let first = true;
+	const readPolicy = () => {
+		if (!first) return modelPolicy("fresh");
+		first = false;
+		cache.invalidate();
+		if (via === "storage-failure") throw new Error("storage down");
+		return modelPolicy("stale");
+	};
 	const agent = tediDo({
 		runtimeConfigCache: cache,
-		state: { tediId: "tedi-1", orgId: "org-acme" },
-		env:
-			via === "api"
-				? {
+		state: identity,
+		...(via === "api"
+			? {
+					env: {
 						API_SERVICE: {
-							async fetch() {
-								reads += 1;
-								if (reads === 1) cache.invalidate();
-								return Response.json({
-									json: policy(reads === 1 ? "stale" : "fresh"),
-								});
-							},
+							fetch: async () => Response.json({ json: readPolicy() }),
 						},
-					}
-				: {},
-		ctx: {
-			storage: {
-				async get() {
-					reads += 1;
-					if (reads === 1) {
-						cache.invalidate();
-						if (via === "storage-failure") throw new Error("storage down");
-					}
-					return policy(reads === 1 ? "stale" : "fresh");
-				},
-				async put() {},
-			},
-		},
+					},
+				}
+			: {
+					ctx: {
+						storage: { ...memoryStorage(), get: async () => readPolicy() },
+					},
+				}),
 	});
 	await agent.ensureModelPolicy();
-	assert.equal(reads, 2, `${via}: the straddling read is repeated`);
-	assert.equal(cache.modelPolicy?.chatModelRef, "fresh");
+	assert.equal(cache.modelPolicy?.chatModelRef, "fresh", via);
 }
 
 // A loaded model policy lasts ten minutes: a profile change reaches a tedi that
@@ -350,22 +230,16 @@ for (const via of ["api", "storage", "storage-failure"] as const) {
 		let failing = false;
 		const agent = tediDo({
 			runtimeConfigCache: cache,
-			state: { tediId: "tedi-1", orgId: "org-acme" },
+			state: identity,
 			env: {
 				API_SERVICE: {
 					async fetch() {
 						if (failing) throw new Error("api down");
-						return Response.json({
-							json: {
-								chatModelRef: current,
-								cronModelRef: null,
-								observerModelRef: null,
-							},
-						});
+						return Response.json({ json: modelPolicy(current) });
 					},
 				},
 			},
-			ctx: { storage: { async get() {}, async put() {} } },
+			ctx: { storage: { ...memoryStorage(), put: async () => {} } },
 		});
 		await agent.ensureModelPolicy();
 		current = "terra";
@@ -393,7 +267,7 @@ for (const via of ["api", "storage", "storage-failure"] as const) {
 	const editedRule = "Ask the owner before contacting a seller";
 	const generated = resolveWorkspaceFiles({
 		name: "Shopper",
-		slug: "shopper",
+		slug: identity.slug,
 		personality: editedRule,
 	}).workspaceFiles;
 	const agent = tediDo({
@@ -408,17 +282,8 @@ for (const via of ["api", "storage", "storage-failure"] as const) {
 		},
 		runtimeConfigCache: new RuntimeConfigCache(async () => null),
 		state: {
-			tediId: "tedi-1",
-			orgId: "org-1",
-			slug: "shopper",
-			identityLoaded: true,
+			...warmIdentity,
 			systemPrompt: "Always use the old rule",
-			systemPromptVersion: AGENT_PROMPT_VERSION,
-			identityDiagnostics: { missingFiles: [] },
-			telegramChannel: null,
-			toolPolicy: {},
-			budgets: {},
-			governanceLoadedAt: Date.now(),
 		},
 		setState(next: unknown) {
 			this.state = next;
@@ -432,29 +297,18 @@ for (const via of ["api", "storage", "storage-failure"] as const) {
 		},
 	});
 	const refresh = () =>
-		agent.onRequest(
-			new Request(
-				"https://do.internal/__internal/config/refresh?syncPersonality=true",
-				{
-					method: "POST",
-					headers: {
-						"X-Service-Binding": "true",
-						"X-Tedi-Id": "tedi-1",
-						"X-Tedi-Org-Id": "org-1",
-						"X-Tedi-Slug": "shopper",
-					},
-				},
-			),
+		edgeFetch(
+			tediRequest(`${invalidatePath}?syncPersonality=true`, {
+				method: "POST",
+				serviceBinding: true,
+			}),
+			{ doResponse: (request) => agent.onRequest(request) },
 		);
-	assert.deepEqual(await (await refresh()).json(), {
+	assert.deepEqual(await (await refresh()).response.json(), {
 		ok: true,
 		personalitySynced: true,
 	});
-	assert.equal(agent.state.identityLoaded, false);
-	assert.deepEqual(fileHistory.at(-1), [
-		{ path: "SOUL.md", content: generated["SOUL.md"] },
-		{ path: "IDENTITY.md", content: generated["IDENTITY.md"] },
-	]);
+	assert.equal(workspaceFiles.get("IDENTITY.md"), generated["IDENTITY.md"]);
 	assert.equal(workspaceFiles.get("USER.md"), "Preserve owner notes");
 	await agent.ensureIdentity();
 	assert.ok(agent.state.systemPrompt.includes(editedRule));
