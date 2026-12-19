@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DESKTOP_LINK_TOOL } from "@tedix/api-contract/utils/desktop-shell";
-import type { SetupHost } from "./setup-actions";
+import type { SetupHost } from "./setup-action-types";
 import type { RunOptions, RunResult } from "./shell";
 import { CONNECT_URL } from "./cli-profiles";
 

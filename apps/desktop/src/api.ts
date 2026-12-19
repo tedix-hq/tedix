@@ -1,7 +1,7 @@
 import type { CliState } from "./cli";
 import type { LocalClaudeConnection } from "./local-agent";
 import type { LocalModelFound } from "./local-model-scan";
-import type { SetupAction } from "./setup-actions";
+import type { SetupAction } from "./setup-action-types";
 import type { SetupState } from "./setup-state";
 import type { Status } from "./status";
 
