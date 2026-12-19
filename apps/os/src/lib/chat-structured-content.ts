@@ -24,29 +24,78 @@ export type ChatTextSegment =
 	| { kind: "mcp_text"; raw: string; text: string };
 
 /**
- * Index just past the bracket that closes the one at `start`, or -1 when the
- * text ends first. String-aware, so a brace inside a JSON string does not
- * count.
+ * Index valid JSON values from right to left, so each container can reuse the
+ * ends of its children and each item can reuse the rest of its list. Starting
+ * at every offset lets us still find a complete payload inside broken prose
+ * or unfinished JSON, without rescanning the same suffix.
  */
-function matchingBracketEnd(text: string, start: number): number {
-	const stack: string[] = [];
-	let inString = false;
-	for (let index = start; index < text.length; index += 1) {
+function jsonValueEnds(text: string): Uint32Array {
+	const valueEnds = new Uint32Array(text.length);
+	const listEnds = new Uint32Array(text.length);
+	const stringEnds = new Uint32Array(text.length + 1);
+	const nextToken = new Uint32Array(text.length + 1);
+	nextToken[text.length] = text.length;
+	const escape = /\\(?:["\\/bfnrt]|u[\da-fA-F]{4})/y;
+	const primitive =
+		/(?:true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)/y;
+
+	for (let index = text.length - 1; index >= 0; index -= 1) {
 		const char = text[index]!;
-		if (inString) {
-			if (char === "\\") index += 1;
-			else if (char === '"') inString = false;
-			continue;
+		const after = nextToken[index + 1]!;
+		nextToken[index] =
+			char === " " || char === "\t" || char === "\r" || char === "\n"
+				? after
+				: index;
+
+		// String contents may be reached from different opening quotes in
+		// malformed text. Cache their ends too, including escaped quotes.
+		if (char === '"') stringEnds[index] = index + 1;
+		else if (char === "\\") {
+			escape.lastIndex = index;
+			if (escape.test(text)) stringEnds[index] = stringEnds[escape.lastIndex]!;
+		} else if (char.charCodeAt(0) >= 32) {
+			stringEnds[index] = stringEnds[index + 1]!;
 		}
-		if (char === '"') inString = true;
-		else if (char === "{") stack.push("}");
-		else if (char === "[") stack.push("]");
-		else if (char === "}" || char === "]") {
-			if (stack.pop() !== char) return -1;
-			if (stack.length === 0) return index + 1;
+
+		let end = 0;
+		if (char === '"') {
+			end = stringEnds[index + 1]!;
+		} else if (char === "{" || char === "[") {
+			const close = char === "{" ? "}" : "]";
+			const listEnd = listEnds[after];
+			if (text[after] === close) end = after + 1;
+			else if (listEnd && text[listEnd - 1] === close) end = listEnd;
+		} else if (
+			(char === "-" ||
+				(char >= "0" && char <= "9") ||
+				char === "t" ||
+				char === "f" ||
+				char === "n") &&
+			/[[,:\t\n\r ]/.test(text[index - 1] ?? "")
+		) {
+			// Only scan numbers where a value can begin, never at every
+			// digit in a run. The separator check below rejects partial tokens.
+			primitive.lastIndex = index;
+			if (primitive.test(text)) end = primitive.lastIndex;
+		}
+		if (!end) continue;
+		valueEnds[index] = end;
+
+		let separator = nextToken[end]!;
+		let close = "]";
+		if (char === '"' && text[separator] === ":") {
+			const memberValueEnd = valueEnds[nextToken[separator + 1]!];
+			if (!memberValueEnd) continue;
+			separator = nextToken[memberValueEnd]!;
+			close = "}";
+		}
+		if (text[separator] === close) listEnds[index] = separator + 1;
+		else if (text[separator] === ",") {
+			const rest = listEnds[nextToken[separator + 1]!];
+			if (rest && text[rest - 1] === close) listEnds[index] = rest;
 		}
 	}
-	return -1;
+	return valueEnds;
 }
 
 /** Ranges of fenced (```) and inline (`) code, which stay markdown. */
@@ -115,8 +164,12 @@ export function splitJsonSegments(
 	text: string,
 	minLength: number = INLINE_JSON_MIN_LENGTH,
 ): ChatTextSegment[] {
+	if (!/[[{]/.test(text)) return [{ kind: "text", text }];
+
 	const segments: ChatTextSegment[] = [];
 	const code = codeRanges(text);
+	const valueEnds = jsonValueEnds(text);
+	let codeIndex = 0;
 	let cursor = 0;
 	let index = 0;
 	while (index < text.length) {
@@ -125,24 +178,19 @@ export function splitJsonSegments(
 			index += 1;
 			continue;
 		}
-		const fence = code.find(([from, to]) => index >= from && index < to);
-		if (fence) {
+		while (code[codeIndex] && code[codeIndex]![1] <= index) codeIndex += 1;
+		const fence = code[codeIndex];
+		if (fence && index >= fence[0]) {
 			index = fence[1];
 			continue;
 		}
-		const end = matchingBracketEnd(text, index);
-		if (end === -1 || end - index < minLength) {
+		const end = valueEnds[index]!;
+		if (!end || end - index < minLength) {
 			index += 1;
 			continue;
 		}
 		const raw = text.slice(index, end);
-		let value: unknown;
-		try {
-			value = JSON.parse(raw);
-		} catch {
-			index += 1;
-			continue;
-		}
+		const value: unknown = JSON.parse(raw);
 		if (index > cursor) {
 			segments.push({ kind: "text", text: text.slice(cursor, index) });
 		}
