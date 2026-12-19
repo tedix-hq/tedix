@@ -13,7 +13,7 @@ import {
 	PrivateDelegationCheckRuntimeReceiptSchema,
 	type PrivateDelegationCheckRuntimeRequestSchema,
 } from "@tedix/api-contract/schemas/tedi-runtime-diagnostics";
-import { ownerGrantProjection } from "@tedix/db/queries/earned-delegation/entrustments";
+import { ownerGrantProjection } from "@tedix/db/queries/earned-delegation/entrustment-projections";
 import { getOwnerGrantableActivity } from "@tedix/db/queries/earned-delegation/owner-permissions";
 import type * as z from "zod";
 import {

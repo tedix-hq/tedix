@@ -2,7 +2,7 @@ import type { DbClient } from "@tedix/db/client";
 import {
 	type ActiveDelegationEntrustmentProjection,
 	getActiveDelegationEntrustmentProjections,
-} from "@tedix/db/queries/earned-delegation/entrustments";
+} from "@tedix/db/queries/earned-delegation/entrustment-projections";
 
 export type DelegationEntrustmentProjection = Omit<
 	ActiveDelegationEntrustmentProjection,

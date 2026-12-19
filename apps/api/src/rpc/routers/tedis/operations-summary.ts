@@ -1,7 +1,7 @@
 import { resolveEnabledGovernedLearningCronNames } from "@tedix/api-contract/utils/governed-learning";
 import { listMuscleMemory } from "@tedix/db/queries/cognitive/muscle-memory";
 import { getPolicyPackById } from "@tedix/db/queries/control-plane/definitions";
-import { getDelegationProfile } from "@tedix/db/queries/earned-delegation/entrustments";
+import { getDelegationProfile } from "@tedix/db/queries/earned-delegation/delegation-profile";
 import {
 	buildCronFlywheelHealth,
 	getCronExecutionCounts,

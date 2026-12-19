@@ -1,6 +1,6 @@
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
-import { getDelegationProfile } from "@tedix/db/queries/earned-delegation/entrustments";
+import { getDelegationProfile } from "@tedix/db/queries/earned-delegation/delegation-profile";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
@@ -9,7 +9,7 @@ import { userContext } from "../../test-context";
 import { listOperationsSummariesProcedure } from "./operations-summary";
 
 vi.mock(
-	import("@tedix/db/queries/earned-delegation/entrustments"),
+	import("@tedix/db/queries/earned-delegation/delegation-profile"),
 	async (original) => {
 		const module = await original();
 		return {

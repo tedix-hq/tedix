@@ -12,7 +12,7 @@ import { attestCompetencyObservation } from "@tedix/db/queries/earned-delegation
 import { EarnedDelegationError } from "@tedix/db/queries/earned-delegation/authority-policy";
 import { certifyCompetencyObservation } from "@tedix/db/queries/earned-delegation/certification";
 import { decidePromotionProposal } from "@tedix/db/queries/earned-delegation/decision-settlement";
-import { getDelegationProfile } from "@tedix/db/queries/earned-delegation/entrustments";
+import { getDelegationProfile } from "@tedix/db/queries/earned-delegation/delegation-profile";
 import { recordCompetencyObservation } from "@tedix/db/queries/earned-delegation/observations";
 import {
 	listTediPermissions,

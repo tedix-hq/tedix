@@ -8,10 +8,8 @@ import { attestCompetencyObservation } from "./earned-delegation/attestations";
 import { hashSnapshot } from "./earned-delegation/authority-policy";
 import { certifyCompetencyObservation } from "./earned-delegation/certification";
 import { decidePromotionProposal } from "./earned-delegation/decision-settlement";
-import {
-	getActiveDelegationEntrustmentProjections,
-	getDelegationProfile,
-} from "./earned-delegation/entrustments";
+import { getDelegationProfile } from "./earned-delegation/delegation-profile";
+import { getActiveDelegationEntrustmentProjections } from "./earned-delegation/entrustment-projections";
 import { recordCompetencyObservation } from "./earned-delegation/observations";
 import {
 	listTediPermissions,
