@@ -63,13 +63,14 @@ export function createOutputSync<
 	let known: Saved | undefined;
 	const remember = (saved: Saved) => (known = saved);
 	const withRevision = (
+		from: Saved,
 		answer: { output: { id: string }; revision: { revision: number } },
 		content: Content,
 	) =>
 		({
-			...known!,
-			output: { ...known!.output, ...answer.output },
-			revision: { ...known!.revision, ...answer.revision, content },
+			...from,
+			output: { ...from.output, ...answer.output },
+			revision: { ...from.revision, ...answer.revision, content },
 		}) as Saved;
 
 	return {
@@ -108,7 +109,7 @@ export function createOutputSync<
 				(answer.patch
 					? applyOutputPatch(from.revision.content, answer.patch, projections)
 					: from.revision.content);
-			return remember(withRevision(answer, content));
+			return remember(withRevision(from, answer, content));
 		},
 		/**
 		 * Save `content`, which was edited from revision `basis`, by sending
@@ -127,11 +128,14 @@ export function createOutputSync<
 			explicit = false,
 		): Promise<Saved> {
 			if (!known) remember(await readFull());
+			// `forget()` may run while this save awaits the server, so work from
+			// the copy captured here rather than the shared `known`.
+			const from = known!;
 			// Unsaved changes restored from an earlier visit were made against
 			// an older revision: compare with that one, and let the server merge.
 			const base =
-				known!.revision.revision === basis
-					? known!.revision.content
+				from.revision.revision === basis
+					? from.revision.content
 					: (
 							await bridge.call<Saved>("outputs.readRevision", {
 								slot,
@@ -140,7 +144,7 @@ export function createOutputSync<
 						).revision.content;
 			const patch = diffOutputContent(base, content);
 			if (!patch) {
-				if (known!.revision.revision === basis) return known!;
+				if (from.revision.revision === basis) return from;
 				return this.latest(readFull);
 			}
 			const answer = await bridge.call<PatchAnswer>("outputs.patch", {
@@ -152,7 +156,9 @@ export function createOutputSync<
 			const stored = answer.catchUp
 				? applyOutputPatch(content, answer.catchUp, projections)
 				: projectOutputContent(content, projections);
-			return remember(withRevision(answer, stored));
+			const saved = withRevision(from, answer, stored);
+			// Keep it only if no one forgot or replaced the copy meanwhile.
+			return known === from ? remember(saved) : saved;
 		},
 	};
 }

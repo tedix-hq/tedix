@@ -223,4 +223,21 @@ describe("editor file sync", () => {
 			},
 		});
 	});
+
+	it("resolves a save when the copy is forgotten while the patch is in flight", async () => {
+		const host = server(sheet("a", "b"));
+		let sync!: ReturnType<typeof createOutputSync<Sheet, Saved>>;
+		const bridge = {
+			call: async (method: string, args?: unknown) => {
+				const answer = await host.call(method, args);
+				if (method === "outputs.patch") sync.forget();
+				return answer;
+			},
+		} as unknown as OutputSyncBridge;
+		sync = createOutputSync<Sheet, Saved>(bridge, "slot");
+		sync.remember(await host.readFull());
+		const saved = await sync.save(sheet("a", "B"), 1, host.readFull);
+		expect(saved.revision).toEqual({ revision: 2, content: sheet("a", "B") });
+		expect(saved.output).toEqual({ id: "file", title: "Budget" });
+	});
 });
