@@ -22,7 +22,7 @@ import {
 	autoHideUnhealthyCatalogApps,
 	getStaleUnhealthyAppCount,
 } from "@tedix/db/queries/catalog/scheduled-maintenance";
-import { getPlatformCronCheckpoint } from "@tedix/db/queries/platform-cron-executions";
+import { getPlatformCronCheckpoint } from "@tedix/db/queries/platform-cron-executions/checkpoints";
 import { listOrgIdsWithOpenWorkItems } from "@tedix/db/queries/work-graph-steward";
 import { settleLapsedChecks } from "@tedix/db/queries/work-items/lapsed-check-settlement";
 import {
@@ -54,8 +54,10 @@ vi.mock("@tedix/db/queries/catalog/maintenance", async (importOriginal) => {
 vi.mock("@tedix/db/queries/tedi-runtime-records", () => ({
 	cleanupOldSnapshots: vi.fn().mockResolvedValue(0),
 }));
-vi.mock("@tedix/db/queries/platform-cron-executions", () => ({
+vi.mock("@tedix/db/queries/platform-cron-executions/executions", () => ({
 	terminalizeAbandonedPlatformCronExecutions: vi.fn().mockResolvedValue(0),
+}));
+vi.mock("@tedix/db/queries/platform-cron-executions/checkpoints", () => ({
 	getPlatformCronCheckpoint: vi.fn().mockResolvedValue(null),
 	putPlatformCronCheckpoint: vi.fn().mockResolvedValue(undefined),
 }));

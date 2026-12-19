@@ -181,7 +181,7 @@ export function workRetentionSteps({
 				const { listOrgIdsWithOpenWorkItems, runWorkGraphSteward } =
 					await import("@tedix/db/queries/work-graph-steward");
 				const { getPlatformCronCheckpoint, putPlatformCronCheckpoint } =
-					await import("@tedix/db/queries/platform-cron-executions");
+					await import("@tedix/db/queries/platform-cron-executions/checkpoints");
 				const { recordOverdueWorkReviews } =
 					await import("@tedix/db/queries/work-items/hand-in");
 				const { settleLapsedChecks } =

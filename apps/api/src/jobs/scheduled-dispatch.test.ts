@@ -1,6 +1,6 @@
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
 import { pruneExpiredIdentityRoutingCacheKeys } from "@tedix/db/queries/deletion-inventory/identity-routing-cache-keys";
-import { recordPlatformCronExecutionFinish } from "@tedix/db/queries/platform-cron-executions";
+import { recordPlatformCronExecutionFinish } from "@tedix/db/queries/platform-cron-executions/executions";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { runBillingAndGatewayCostTick } from "./billing-cron";
 import { runProviderConnectionChecks } from "./provider-connection-checks";
@@ -12,7 +12,7 @@ import {
 import { runWorkstationComputeMeteringTick } from "./workstation-compute-metering";
 import { runWorkstationLeaseReaperTick } from "./workstation-lease-reaper";
 
-vi.mock("@tedix/db/queries/platform-cron-executions", () => ({
+vi.mock("@tedix/db/queries/platform-cron-executions/executions", () => ({
 	recordPlatformCronExecutionStart: vi.fn().mockResolvedValue(true),
 	recordPlatformCronExecutionFinish: vi.fn(),
 }));

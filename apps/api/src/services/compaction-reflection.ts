@@ -27,7 +27,7 @@ import { searchFacts } from "@tedix/db/queries/memory-graph/fact-search";
 import {
 	advancePlatformCronCheckpoint,
 	getPlatformCronCheckpoint,
-} from "@tedix/db/queries/platform-cron-executions";
+} from "@tedix/db/queries/platform-cron-executions/checkpoints";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export const RECENT_REFLECTION_FACT_LIMIT = 100;

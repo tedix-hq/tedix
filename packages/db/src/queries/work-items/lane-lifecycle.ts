@@ -1,4 +1,4 @@
-import { advancePlatformCronCheckpoint } from "../platform-cron-executions";
+import { advancePlatformCronCheckpoint } from "../platform-cron-executions/checkpoints";
 import {
 	and,
 	asc,

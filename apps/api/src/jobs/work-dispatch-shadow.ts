@@ -2,7 +2,7 @@ import { coreDb } from "@tedix/db/core-store/scope";
 import {
 	advancePlatformCronCheckpoint,
 	getPlatformCronCheckpoint,
-} from "@tedix/db/queries/platform-cron-executions";
+} from "@tedix/db/queries/platform-cron-executions/checkpoints";
 import {
 	dispatchShadowOrganizations,
 	type DispatchShadowSummary,

@@ -1,4 +1,4 @@
-import type { PlatformCronExecutionFinish } from "@tedix/db/queries/platform-cron-executions";
+import type { PlatformCronExecutionFinish } from "@tedix/db/queries/platform-cron-executions/types";
 import { isTransientD1ReadError } from "@tedix/db/utils/d1-retry";
 import { sleep } from "@tedix/worker-kit/sleep";
 import {
@@ -49,7 +49,7 @@ export async function withPlatformCronReceipts<T>(
 ): Promise<T> {
 	const { coreDb } = await import("@tedix/db/core-store/scope");
 	const { withPlatformCronWriteBatch } =
-		await import("@tedix/db/queries/platform-cron-executions");
+		await import("@tedix/db/queries/platform-cron-executions/write-batch");
 	return withPlatformCronWriteBatch(coreDb(env), run, async (write) => {
 		for (let attempt = 0; ; attempt++) {
 			try {
@@ -89,7 +89,7 @@ export async function runPlatformCronPath(
 	const {
 		recordPlatformCronExecutionFinish,
 		recordPlatformCronExecutionStart,
-	} = await import("@tedix/db/queries/platform-cron-executions");
+	} = await import("@tedix/db/queries/platform-cron-executions/executions");
 	const db = coreDb(env);
 	const base = { id, scheduleId, cron: event.cron, scheduledAt, startedAt };
 

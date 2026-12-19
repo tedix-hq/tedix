@@ -6,7 +6,7 @@ import {
 	interactionColumns,
 	interactionJsonType,
 } from "./interaction-store";
-import { advancePlatformCronCheckpoint } from "../platform-cron-executions";
+import { advancePlatformCronCheckpoint } from "../platform-cron-executions/checkpoints";
 import { WorkInteractionConditionSchema } from "@tedix/api-contract/schemas/work-interactions";
 import { retireDecisionReviews } from "./decision-review-retirement";
 import { and, asc, eq, inArray, type SQLWrapper, sql } from "drizzle-orm";

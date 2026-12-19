@@ -3,7 +3,7 @@ import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import { organizations } from "../../schema/organizations";
 import { platformCronCheckpoints } from "../../schema/platform-cron-executions";
-import { advancePlatformCronCheckpoint } from "../platform-cron-executions";
+import { advancePlatformCronCheckpoint } from "../platform-cron-executions/checkpoints";
 
 const CHECKPOINT = "decision-graph-backfill:v1:";
 

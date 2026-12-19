@@ -6,7 +6,7 @@ import {
 	withPlatformCronReceipts,
 } from "./platform-cron-receipts";
 import { createDbQueryClient } from "@tedix/db/query-client";
-import { advancePlatformCronCheckpoint } from "@tedix/db/queries/platform-cron-executions";
+import { advancePlatformCronCheckpoint } from "@tedix/db/queries/platform-cron-executions/checkpoints";
 
 function fixture() {
 	const sqlite = new DatabaseSync(":memory:");

@@ -69,7 +69,7 @@ export function runtimeRetentionSteps({
 		id: "platform-cron-abandoned",
 		run: async () => {
 			const { terminalizeAbandonedPlatformCronExecutions } =
-				await import("@tedix/db/queries/platform-cron-executions");
+				await import("@tedix/db/queries/platform-cron-executions/executions");
 			return {
 				platformCronExecutionsAbandoned:
 					await terminalizeAbandonedPlatformCronExecutions(

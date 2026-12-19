@@ -1,4 +1,4 @@
-import { advancePlatformCronCheckpoint } from "./platform-cron-executions";
+import { advancePlatformCronCheckpoint } from "./platform-cron-executions/checkpoints";
 import { and, asc, desc, eq, gt, gte, inArray, sql } from "drizzle-orm";
 import { coreTable } from "../core-store/client";
 import { coreStore, jsonRead } from "../core-store/dialect";

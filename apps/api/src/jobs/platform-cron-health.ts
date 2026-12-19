@@ -1,6 +1,6 @@
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
 import { dispatchShadowOrganizations } from "@tedix/db/queries/durable-sqlite/organization-dispatch-shadow-rpc";
-import type { PlatformCronExecutionSummary } from "@tedix/db/queries/platform-cron-executions";
+import type { PlatformCronExecutionSummary } from "@tedix/db/queries/platform-cron-executions/types";
 import {
 	PLATFORM_CRON_DEFINITIONS,
 	type PlatformCronId,

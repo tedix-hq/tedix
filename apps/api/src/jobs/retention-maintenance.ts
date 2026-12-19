@@ -184,7 +184,7 @@ export async function runRetentionMaintenance(
 	const db = coreDb(env);
 	const scheduledDate = new Date(event.scheduledTime);
 	const checkpoints =
-		await import("@tedix/db/queries/platform-cron-executions");
+		await import("@tedix/db/queries/platform-cron-executions/checkpoints");
 
 	let firstStepId: string | null = null;
 	try {
