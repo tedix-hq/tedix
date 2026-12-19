@@ -267,8 +267,13 @@ export async function sweepOrganizationDeck(
 							protected: false,
 						});
 					}
-				} catch {
+				} catch (error) {
 					receipt.errors += 1;
+					console.warn("deck sweep hiding skipped", {
+						orgId,
+						cardId: card.id,
+						exception: safeExceptionTopology(error),
+					});
 				}
 			}
 			hidingClasses = nextClasses;
