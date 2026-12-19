@@ -1,9 +1,7 @@
 /// <reference types="node" />
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
 import { DYNAMIC_WORKER_PROVIDER } from "@tedix/api-contract/utils/credit-pricing";
 import { sql } from "drizzle-orm";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import {
 	afterAll,
 	beforeAll,
@@ -20,15 +18,18 @@ import {
 	billingUsageReservations,
 } from "../../schema/billing-usage";
 import { createD1Facade } from "../../test/d1-facade";
-import {
-	createMigratedPGlite,
-	createPGliteFacade,
-} from "../../test/pglite-facade";
+import { createMigratedPGlite } from "../../test/pglite-facade";
 import { schemaDdl } from "../../test/schema-ddl";
 import { sumRunCredits, sumRunCreditsByRun } from "./spending";
 
 const from = "2026-10-01T00:00:00.000Z";
 const to = "2026-11-01T00:00:00.000Z";
+const pgSeed = `
+	INSERT INTO organizations(id,name,slug) VALUES ('own','Own','own'),('other','Other','other');
+	INSERT INTO billing_plan_versions(id,plan_key,version,name,max_tedis,max_cron_jobs_per_tedi,max_iterations_per_task,effective_at)
+	 VALUES ('plan','starter',1,'Starter',10,10,10,'${from}');
+	INSERT INTO billing_usage_periods(id,organization_id,plan_version_id,period_start,period_end)
+	 VALUES ('period','own','plan','${from}','${to}'),('other-period','other','plan','${from}','${to}');`;
 
 function d1Fixture(onPrepare?: (query: string) => void) {
 	const sqlite = new DatabaseSync(":memory:");
@@ -59,27 +60,10 @@ for (const store of ["d1", "pglite"] as const) {
 				db = f.db;
 				close = f.close;
 			} else {
-				const f = await createPGliteFacade();
+				const f = await createMigratedPGlite();
 				db = f.db;
 				close = f.close;
-				for (const migration of readMigrationFiles({
-					migrationsFolder: fileURLToPath(
-						new URL("../../../drizzle-pg", import.meta.url),
-					),
-				})) {
-					for (const ddl of migration.sql) await f.engine.exec(ddl);
-				}
-				await db.run(
-					sql`INSERT INTO organizations(id,name,slug) VALUES ('own','Own','own'),('other','Other','other')`,
-				);
-				await db.run(
-					sql`INSERT INTO billing_plan_versions(id,plan_key,version,name,max_tedis,max_cron_jobs_per_tedi,max_iterations_per_task,effective_at)
-					 VALUES ('plan','starter',1,'Starter',10,10,10,${from})`,
-				);
-				await db.run(
-					sql`INSERT INTO billing_usage_periods(id,organization_id,plan_version_id,period_start,period_end)
-					 VALUES ('period','own','plan',${from},${to}),('other-period','other','plan',${from},${to})`,
-				);
+				await f.engine.exec(pgSeed);
 			}
 		}, 60000);
 
@@ -184,7 +168,7 @@ for (const store of ["d1", "pglite"] as const) {
 			});
 		});
 
-		it("sums AI credits per run from pre-wallet and wallet charges and leaves runs without any out", async () => {
+		it("sums AI credits per run from pre-wallet and wallet charges, scoped to the organization", async () => {
 			// The reservation's run wins over conflicting charge metadata.
 			await charge("first", 3, { metadata: { runId: "second-run" } });
 			await charge("second", 4);
@@ -204,6 +188,7 @@ for (const store of ["d1", "pglite"] as const) {
 				hold: null,
 				metadata: { runId: "own-run" },
 			});
+			await charge("orphan", 5, { hold: null });
 			const byRun = await sumRunCreditsByRun(db, {
 				organizationId: "own",
 				runIds: ["own-run", "second-run", "other-run", "no-such-run"],
@@ -212,39 +197,17 @@ for (const store of ["d1", "pglite"] as const) {
 				"own-run": { credits: 7, chargeCount: 2 },
 				"second-run": { credits: 13, chargeCount: 2 },
 			});
-			for (const total of byRun.values()) {
-				expect(typeof total.credits).toBe("number");
-				expect(typeof total.chargeCount).toBe("number");
-			}
 			expect(
 				(await sumRunCreditsByRun(db, { organizationId: "own", runIds: [] }))
 					.size,
 			).toBe(0);
-		});
-
-		it("sums a conversation's credits across runs, scoped to the organization", async () => {
-			await charge("first", 3);
-			await charge("second", 4);
-			await charge("foreign", 11, { org: "other", hold: "foreign-hold" });
-			await charge("orphan", 5, { hold: null });
-			expect(
-				await sumRunCredits(db, {
-					organizationId: "own",
-					runIds: ["own-run", "other-run", "own-run"],
-				}),
-			).toEqual({ credits: 7, chargeCount: 2 });
-			expect(
-				await sumRunCredits(db, {
-					organizationId: "own",
-					runIds: ["no-such-run"],
-				}),
-			).toEqual({ credits: 0, chargeCount: 0 });
-			// More run ids than one statement may bind still sums once.
+			// Duplicate run ids, and more than one statement may bind, sum once.
 			expect(
 				await sumRunCredits(db, {
 					organizationId: "own",
 					runIds: [
 						...Array.from({ length: 150 }, (_, index) => `run-${index}`),
+						"own-run",
 						"own-run",
 					],
 				}),
@@ -263,12 +226,7 @@ describe("credits per run (postgres plan)", () => {
 				seen.push([text, params]);
 				return query(text, params);
 			}) as typeof f.engine.query;
-			await f.engine.exec(`
-				INSERT INTO organizations(id,name,slug) VALUES ('own','Own','own');
-				INSERT INTO billing_plan_versions(id,plan_key,version,name,max_tedis,max_cron_jobs_per_tedi,max_iterations_per_task,effective_at)
-				 VALUES ('plan','starter',1,'Starter',10,10,10,'${from}');
-				INSERT INTO billing_usage_periods(id,organization_id,plan_version_id,period_start,period_end)
-				 VALUES ('period','own','plan','${from}','${to}');
+			await f.engine.exec(`${pgSeed}
 				INSERT INTO billing_usage_charges(id,organization_id,usage_period_id,provider,model,source,credits,occurred_at,metadata)
 				 SELECT 'c' || i,'own','period','fictional','fictional-model','kernel',1,'${from}',
 				  jsonb_build_object('runId','run-' || i,'reservation',jsonb_build_object('source','workspace_chat','workspaceId','workspace'))
