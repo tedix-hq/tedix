@@ -11,24 +11,22 @@ const mocks = vi.hoisted(() => ({
 	requireTedi: vi.fn(),
 }));
 
-vi.mock("../../../services/artifact-release-review", () => {
-	class ArtifactReleaseReviewError extends Error {
-		constructor(
-			readonly reason: "forbidden" | "not_found" | "conflict" | "unavailable",
-			message: string,
-		) {
-			super(message);
-		}
-	}
-	return {
-		ArtifactReleaseReviewError,
-		createRedactedArtifactRevision: mocks.create,
-		decideArtifactRelease: mocks.decide,
-		getArtifactReleaseReview: mocks.getReview,
-		getArtifactReleaseTarget: mocks.getTarget,
+vi.mock(
+	"../../../services/artifact-release-access",
+	async (importOriginal) => ({
+		...(await importOriginal<
+			typeof import("../../../services/artifact-release-access")
+		>()),
 		requireCanonicalHumanOwner: mocks.requireOwner,
-	};
-});
+	}),
+);
+
+vi.mock("../../../services/artifact-release-review", () => ({
+	createRedactedArtifactRevision: mocks.create,
+	decideArtifactRelease: mocks.decide,
+	getArtifactReleaseReview: mocks.getReview,
+	getArtifactReleaseTarget: mocks.getTarget,
+}));
 
 vi.mock("./events-policy", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("./events-policy")>();
@@ -41,7 +39,7 @@ import {
 	getArtifactReleaseReviewRoute,
 	revokeArtifactReleaseRoute,
 } from "./artifact-releases";
-import { ArtifactReleaseReviewError } from "../../../services/artifact-release-review";
+import { ArtifactReleaseReviewError } from "../../../services/artifact-release-access";
 
 const digest = "a".repeat(64);
 const review = {

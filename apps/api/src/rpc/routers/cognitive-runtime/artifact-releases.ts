@@ -3,11 +3,13 @@ import { ErrorCodes, createError } from "../../orpc";
 import { requireStepUp } from "../../step-up";
 import {
 	ArtifactReleaseReviewError,
+	requireCanonicalHumanOwner,
+} from "../../../services/artifact-release-access";
+import {
 	createRedactedArtifactRevision,
 	decideArtifactRelease,
 	getArtifactReleaseReview,
 	getArtifactReleaseTarget,
-	requireCanonicalHumanOwner,
 } from "../../../services/artifact-release-review";
 import { authed, requireTediAccess } from "./events-policy";
 

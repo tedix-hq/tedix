@@ -2,12 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../rpc/orpc";
 import {
 	ArtifactReleaseReviewError,
+	requireCanonicalHumanOwner,
+} from "./artifact-release-access";
+import {
 	createRedactedArtifactRevision,
 	decideArtifactRelease,
 	getArtifactReleaseReview,
-	getArtifactReleaseSourcePreview,
-	requireCanonicalHumanOwner,
 } from "./artifact-release-review";
+import { getArtifactReleaseSourcePreview } from "./artifact-release-source";
 
 const mocks = vi.hoisted(() => ({
 	appendReview: vi.fn(),
