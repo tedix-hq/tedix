@@ -9,8 +9,8 @@ import {
 	getHarnessSubjectTraceBundleForArchive,
 	listOrganizationHarnessSubjectTraceBundleBodies,
 	publishHarnessSubjectTraceBundleArchive,
-	type TraceBundleBodyPlane,
-} from "@tedix/db/queries/harness-version/trace-bundles";
+} from "@tedix/db/queries/harness-version/trace-bundle-archive";
+import type { TraceBundleBodyPlane } from "@tedix/db/queries/harness-version/trace-bundles";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { HarnessSubjectTraceBundleRow } from "@tedix/db/schema/harness-versions";
 import { sha256Hex } from "@tedix/worker-kit/crypto";

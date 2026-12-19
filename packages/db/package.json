@@ -568,6 +568,7 @@
 		"./queries/harness-version/evaluations": "./src/queries/harness-version/evaluations.ts",
 		"./queries/harness-version/promotion": "./src/queries/harness-version/promotion.ts",
 		"./queries/harness-version/subjects": "./src/queries/harness-version/subjects.ts",
+		"./queries/harness-version/trace-bundle-archive": "./src/queries/harness-version/trace-bundle-archive.ts",
 		"./queries/harness-version/trace-bundles": "./src/queries/harness-version/trace-bundles.ts",
 		"./queries/harness-version/versions": "./src/queries/harness-version/versions.ts",
 		"./queries/growth-snapshots": "./src/queries/growth-snapshots.ts",

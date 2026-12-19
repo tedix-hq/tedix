@@ -41,9 +41,9 @@ import {
 } from "./harness-version/subjects";
 import {
 	mergeTraceBundleMetadata,
-	recordTraceBundle,
 	unionTraceBundleIds,
-} from "./harness-version/trace-bundles";
+} from "./harness-version/trace-bundle-metadata";
+import { recordTraceBundle } from "./harness-version/trace-bundles";
 import {
 	harnessComponentsEqual,
 	nextHarnessVersionString,
