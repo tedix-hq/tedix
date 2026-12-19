@@ -86,6 +86,7 @@ const CATALOG_APP_ID = "6f0a49a2-8c5f-4d0b-a2e6-1f2d3c4b5a69";
 const TARGET_APP_ID = "0b90b0e2-14da-4a34-bd35-a416ab604f25";
 const FORK_APP_ID = "9c1de3f4-5a6b-4c7d-8e9f-0a1b2c3d4e5f";
 const OTHER_FORK_APP_ID = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+const SCHEMA_SYNC_PURGE = "catalog.reconcile_app schema sync";
 
 const ALL_INVENTORY_METHODS = [
 	"notifications/tools/list_changed",
@@ -93,12 +94,10 @@ const ALL_INVENTORY_METHODS = [
 	"notifications/resources/list_changed",
 ];
 
+type Published = { appIds?: string[]; method: string };
+
 function makeHarness() {
-	const published: Array<{
-		appId?: string;
-		appIds?: string[];
-		method: string;
-	}> = [];
+	const published: Published[] = [];
 	const purges: string[] = [];
 	const pending: Promise<unknown>[] = [];
 	const env = {
@@ -114,13 +113,7 @@ function makeHarness() {
 					purges.push(((await req.json()) as { reason: string }).reason);
 					return Response.json({ ok: true });
 				}
-				published.push(
-					(await req.json()) as {
-						appId?: string;
-						appIds?: string[];
-						method: string;
-					},
-				);
+				published.push((await req.json()) as Published);
 				return new Response(null, { status: 200 });
 			},
 		},
@@ -152,69 +145,61 @@ function makeHarness() {
 	return { client, flush, published, purges };
 }
 
+const syncInput = (dryRun: boolean) => ({
+	catalogAppId: CATALOG_APP_ID,
+	appId: TARGET_APP_ID,
+	mcpServerUrl: "https://api.peec.ai/mcp",
+	dryRun,
+});
+
 beforeEach(() => {
 	vi.clearAllMocks();
 });
 
-describe("catalog proxy app targets", () => {
-	const message = "Proxy apps inherit tools through aggregateApps.";
-
-	it("rejects a proxy sync target with PRECONDITION_FAILED", async () => {
+it.each([
+	["sync", () => mocks.syncCatalogToolsToApp, "syncCatalogToolsToApp"],
+	["propagation", () => mocks.propagateTools, "propagateTools"],
+] as const)(
+	"rejects a proxy %s target with PRECONDITION_FAILED",
+	async (_label, mock, procedure) => {
+		const message = "Proxy apps inherit tools through aggregateApps.";
+		mock().mockRejectedValueOnce(new CatalogProxyAppToolMutationError(message));
 		const { client } = makeHarness();
-		mocks.syncCatalogToolsToApp.mockRejectedValueOnce(
-			new CatalogProxyAppToolMutationError(message),
-		);
+		const call =
+			procedure === "syncCatalogToolsToApp"
+				? client.syncCatalogToolsToApp(syncInput(false))
+				: client.propagateTools({
+						sourceAppId: TARGET_APP_ID,
+						appIds: [FORK_APP_ID],
+						dryRun: false,
+					});
+		await expect(call).rejects.toMatchObject({
+			code: "PRECONDITION_FAILED",
+			message,
+		});
+	},
+);
 
-		await expect(
-			client.syncCatalogToolsToApp({
-				catalogAppId: CATALOG_APP_ID,
-				appId: TARGET_APP_ID,
-				mcpServerUrl: "https://api.peec.ai/mcp",
-				dryRun: false,
-			}),
-		).rejects.toMatchObject({ code: "PRECONDITION_FAILED", message });
-	});
-
-	it("rejects a proxy propagation target with PRECONDITION_FAILED", async () => {
-		const { client } = makeHarness();
-		mocks.propagateTools.mockRejectedValueOnce(
-			new CatalogProxyAppToolMutationError(message),
-		);
-
-		await expect(
-			client.propagateTools({
-				sourceAppId: TARGET_APP_ID,
-				appIds: [FORK_APP_ID],
-				dryRun: false,
-			}),
-		).rejects.toMatchObject({ code: "PRECONDITION_FAILED", message });
-	});
-});
-
-describe("catalog syncCatalogToolsToApp subscription publishes", () => {
-	it("publishes tools + prompts + resources list_changed to the target app after a non-dry-run sync", async () => {
+describe("catalog tool rewrite subscription publishes", () => {
+	it("publishes list_changed to the target app and refreshes its reviews after a sync", async () => {
 		const { client, flush, published } = makeHarness();
 		mocks.syncCatalogToolsToApp.mockResolvedValue({
-			catalogAppId: CATALOG_APP_ID,
+			...syncInput(false),
 			catalogAppName: "Peec",
-			appId: TARGET_APP_ID,
 			appName: "Peec base",
 			organizationId: "org-base",
-			mcpServerUrl: "https://api.peec.ai/mcp",
-			dryRun: false,
 			results: [{ toolName: "list_things", action: "updated" }],
 			summary: "1 updated",
 		});
 
-		await client.syncCatalogToolsToApp({
-			catalogAppId: CATALOG_APP_ID,
-			appId: TARGET_APP_ID,
-			mcpServerUrl: "https://api.peec.ai/mcp",
-			dryRun: false,
-		});
+		await client.syncCatalogToolsToApp(syncInput(false));
 		await flush();
 
-		expect(published.map((p) => p.method)).toEqual(ALL_INVENTORY_METHODS);
+		expect(published).toEqual(
+			ALL_INVENTORY_METHODS.map((method) =>
+				expect.objectContaining({ method, appIds: [TARGET_APP_ID] }),
+			),
+		);
 		expect(mocks.ensurePendingToolReviewApprovals).toHaveBeenCalledWith(
 			{},
 			{
@@ -223,64 +208,41 @@ describe("catalog syncCatalogToolsToApp subscription publishes", () => {
 				appName: "Peec base",
 			},
 		);
-		for (const event of published) {
-			expect(event.appIds).toEqual([TARGET_APP_ID]);
-		}
 	});
 
 	it("publishes nothing for a dry-run sync", async () => {
 		const { client, flush, published } = makeHarness();
 		mocks.syncCatalogToolsToApp.mockResolvedValue({
-			catalogAppId: CATALOG_APP_ID,
+			...syncInput(true),
 			catalogAppName: "Peec",
-			appId: TARGET_APP_ID,
 			appName: "Peec base",
-			mcpServerUrl: "https://api.peec.ai/mcp",
-			dryRun: true,
 			results: [{ toolName: "list_things", action: "would_update" }],
 			summary: "1 would update",
 		});
 
-		await client.syncCatalogToolsToApp({
-			catalogAppId: CATALOG_APP_ID,
-			appId: TARGET_APP_ID,
-			mcpServerUrl: "https://api.peec.ai/mcp",
-			dryRun: true,
-		});
+		await client.syncCatalogToolsToApp(syncInput(true));
 		await flush();
 
 		expect(published).toHaveLength(0);
 		expect(mocks.ensurePendingToolReviewApprovals).not.toHaveBeenCalled();
 	});
-});
 
-describe("catalog propagateTools subscription publishes", () => {
-	it("publishes all three list_changed methods to only the mutated fork apps", async () => {
+	it("notifies only fork apps that received propagated changes", async () => {
 		const { client, flush, published } = makeHarness();
+		const fork = (targetAppId: string, action: string) => ({
+			targetAppId,
+			targetAppName: targetAppId,
+			toolName: "list_things",
+			action,
+		});
 		mocks.propagateTools.mockResolvedValue({
 			sourceAppId: TARGET_APP_ID,
 			sourceAppName: "Peec base",
 			dryRun: false,
 			results: [
-				{
-					targetAppId: FORK_APP_ID,
-					targetAppName: "Fork A",
-					toolName: "list_things",
-					action: "updated_schema",
-				},
-				{
-					targetAppId: FORK_APP_ID,
-					targetAppName: "Fork A",
-					toolName: "get_thing",
-					action: "created",
-				},
-				{
-					targetAppId: OTHER_FORK_APP_ID,
-					targetAppName: "Fork B",
-					toolName: "list_things",
-					action: "skipped",
-					reason: "in sync",
-				},
+				fork(FORK_APP_ID, "updated_schema"),
+				fork(FORK_APP_ID, "created"),
+				fork(OTHER_FORK_APP_ID, "skipped"),
 			],
 			summary: "2 applied, 1 skipped",
 		});
@@ -292,15 +254,27 @@ describe("catalog propagateTools subscription publishes", () => {
 		});
 		await flush();
 
-		expect(published.map((p) => p.method)).toEqual(ALL_INVENTORY_METHODS);
-		// Only the fork with applied changes is notified; the skipped fork is not.
-		for (const event of published) {
-			expect(event.appIds).toEqual([FORK_APP_ID]);
-		}
+		expect(published).toEqual(
+			ALL_INVENTORY_METHODS.map((method) =>
+				expect.objectContaining({ method, appIds: [FORK_APP_ID] }),
+			),
+		);
 	});
 });
 
 describe("catalog reconcile aggregate cache activation", () => {
+	const reconcile = (
+		client: ReturnType<typeof makeHarness>["client"],
+		input: { dryRun: boolean; reviewOnly?: boolean; forks?: string[] },
+	) =>
+		client.reconcileApp({
+			catalogAppId: CATALOG_APP_ID,
+			baseAppId: TARGET_APP_ID,
+			reviewOnly: input.reviewOnly,
+			dryRun: input.dryRun,
+			customForkAppIds: input.forks ?? [],
+		});
+
 	beforeEach(() => {
 		mocks.getCatalogAppById.mockResolvedValue({
 			id: CATALOG_APP_ID,
@@ -330,17 +304,11 @@ describe("catalog reconcile aggregate cache activation", () => {
 			errors: [],
 			summary: "1 updated",
 		});
-		mocks.resolveDriftReport.mockResolvedValue(undefined);
 	});
+
 	it("refreshes only review cards without scanning or changing stored tool definitions", async () => {
 		const { client, purges } = makeHarness();
-		await client.reconcileApp({
-			catalogAppId: CATALOG_APP_ID,
-			baseAppId: TARGET_APP_ID,
-			reviewOnly: true,
-			dryRun: false,
-			customForkAppIds: [],
-		});
+		await reconcile(client, { reviewOnly: true, dryRun: false });
 		expect(mocks.ensurePendingToolReviewApprovals).toHaveBeenCalledWith(
 			{},
 			{ organizationId: "org-base", appId: TARGET_APP_ID, appName: "CMS" },
@@ -350,47 +318,46 @@ describe("catalog reconcile aggregate cache activation", () => {
 		expect(mocks.propagateTools).not.toHaveBeenCalled();
 		expect(purges).toEqual([]);
 	});
-	it("keeps a review-only preview read-only", async () => {
-		const { client } = makeHarness();
-		await client.reconcileApp({
-			catalogAppId: CATALOG_APP_ID,
-			baseAppId: TARGET_APP_ID,
-			reviewOnly: true,
-			dryRun: true,
-			customForkAppIds: [],
-		});
-		expect(mocks.ensurePendingToolReviewApprovals).not.toHaveBeenCalled();
-		expect(mocks.syncCatalogToolsToApp).not.toHaveBeenCalled();
-	});
+
 	it("refuses fork changes in review-only mode", async () => {
 		const { client } = makeHarness();
 		await expect(
-			client.reconcileApp({
-				catalogAppId: CATALOG_APP_ID,
-				baseAppId: TARGET_APP_ID,
+			reconcile(client, {
 				reviewOnly: true,
 				dryRun: false,
-				customForkAppIds: [OTHER_FORK_APP_ID],
+				forks: [OTHER_FORK_APP_ID],
 			}),
 		).rejects.toThrow("no custom forks");
 		expect(mocks.ensurePendingToolReviewApprovals).not.toHaveBeenCalled();
 		expect(mocks.propagateTools).not.toHaveBeenCalled();
 	});
-	it("activates refreshed schemas before returning a successful reconciliation", async () => {
+
+	it.each([
+		["review-only", true],
+		["full", false],
+	])("keeps a %s dry run read-only", async (_label, reviewOnly) => {
+		const { client, purges } = makeHarness();
+		await reconcile(client, { reviewOnly, dryRun: true });
+		expect(mocks.ensurePendingToolReviewApprovals).not.toHaveBeenCalled();
+		expect(mocks.scanUpstreamCatalogAppNow).not.toHaveBeenCalled();
+		for (const [, args] of mocks.syncCatalogToolsToApp.mock.calls) {
+			expect(args).toMatchObject({ dryRun: true });
+		}
+		expect(mocks.resolveDriftReport).not.toHaveBeenCalled();
+		expect(purges).toEqual([]);
+	});
+
+	it("activates refreshed schemas and resolves drift before returning", async () => {
 		const { client, flush, purges } = makeHarness();
-		await client.reconcileApp({
-			catalogAppId: CATALOG_APP_ID,
-			baseAppId: TARGET_APP_ID,
-			dryRun: false,
-			customForkAppIds: [],
-		});
-		expect(purges).toContain("catalog.reconcile_app schema sync");
+		await reconcile(client, { dryRun: false });
+		expect(purges).toContain(SCHEMA_SYNC_PURGE);
 		expect(mocks.resolveDriftReport).toHaveBeenCalledExactlyOnceWith(
 			{},
 			CATALOG_APP_ID,
 		);
 		await flush();
 	});
+
 	it("keeps drift open and returns per-tool rejections after syncing the remaining tools", async () => {
 		const reason =
 			'Tool delete_notes has no risk tier: set riskTier and blastRadius under _meta["com.tedix/policy"].';
@@ -416,33 +383,19 @@ describe("catalog reconcile aggregate cache activation", () => {
 			{ toolName: "delete_notes", action: "skipped", reason },
 		]);
 		expect(mocks.resolveDriftReport).not.toHaveBeenCalled();
-		expect(purges).toContain("catalog.reconcile_app schema sync");
+		expect(purges).toContain(SCHEMA_SYNC_PURGE);
 		await flush();
 	});
-	it("does not invalidate caches for a dry-run reconciliation", async () => {
-		const { client, purges } = makeHarness();
-		await client.reconcileApp({
-			catalogAppId: CATALOG_APP_ID,
-			baseAppId: TARGET_APP_ID,
-			dryRun: true,
-			customForkAppIds: [],
-		});
-		expect(purges).toEqual([]);
-		expect(mocks.scanUpstreamCatalogAppNow).not.toHaveBeenCalled();
-	});
+
 	it("does not claim activation when the schema write fails", async () => {
 		mocks.syncCatalogToolsToApp.mockRejectedValueOnce(
 			new Error("schema write failed"),
 		);
 		const { client, purges } = makeHarness();
-		await expect(
-			client.reconcileApp({
-				catalogAppId: CATALOG_APP_ID,
-				baseAppId: TARGET_APP_ID,
-				dryRun: false,
-				customForkAppIds: [],
-			}),
-		).rejects.toThrow("schema write failed");
+		await expect(reconcile(client, { dryRun: false })).rejects.toThrow(
+			"schema write failed",
+		);
 		expect(purges).toEqual([]);
+		expect(mocks.resolveDriftReport).not.toHaveBeenCalled();
 	});
 });
