@@ -48,7 +48,10 @@ export function getByPath(obj: unknown, path: string): unknown {
 			}
 			current = current[Number.parseInt(segment, 10)];
 		} else {
-			// Handle object property
+			// Read only own properties so __proto__ or constructor never resolve
+			if (isUnsafePathSegment(segment) || !Object.hasOwn(current, segment)) {
+				return undefined;
+			}
 			current = (current as Record<string, unknown>)[segment];
 		}
 	}

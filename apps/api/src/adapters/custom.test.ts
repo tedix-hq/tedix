@@ -233,4 +233,11 @@ describe("custom adapter paths", () => {
 		expect(obj).toEqual({ a: { items: [{ name: "x" }] } });
 		expect(getByPath(obj, "a.items[0].name")).toBe("x");
 	});
+
+	it("getByPath reads only own properties", () => {
+		expect(getByPath({}, "__proto__")).toBeUndefined();
+		expect(getByPath({}, "constructor")).toBeUndefined();
+		expect(getByPath({ a: { toString: 1 } }, "a.toString")).toBe(1);
+		expect(getByPath({ a: {} }, "a.toString")).toBeUndefined();
+	});
 });
