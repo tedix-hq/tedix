@@ -1,3 +1,4 @@
+import type { ZodType } from "zod";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { OsAppDraftContentSchema } from "@tedix/api-contract/schemas/os-blueprint-export-upgrade";
 import { OsGadgetManifestSchema } from "@tedix/api-contract/schemas/os-gadgets";
@@ -9,6 +10,17 @@ import { requireSavableText } from "../../lib/savable-text";
 import { validateAppSource } from "../../services/os-app-validation";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { requireGadget, requireOutput } from "./workspace-guards";
+
+function parseProposalBody<T>(schema: ZodType<T>, content: unknown): T {
+	const result = schema.safeParse(content);
+	if (result.success) return result.data;
+	const issue = result.error.issues[0];
+	const path = issue?.path.join(".");
+	throw createError(
+		ErrorCodes.BAD_REQUEST,
+		`Invalid proposal body${path ? ` at ${path}` : ""}: ${issue?.message ?? "does not match the expected shape"}`,
+	);
+}
 
 export async function validateProposalContent(
 	context: BaseContext,
@@ -30,8 +42,11 @@ export async function validateProposalContent(
 			"manifest" in content &&
 			"files" in content;
 		const draft = isDraft
-			? OsAppDraftContentSchema.parse(content)
-			: { manifest: OsGadgetManifestSchema.parse(content), files: undefined };
+			? parseProposalBody(OsAppDraftContentSchema, content)
+			: {
+					manifest: parseProposalBody(OsGadgetManifestSchema, content),
+					files: undefined,
+				};
 		// The blueprint release pin is set only by createBlueprintAppUpdate,
 		// never taken from client content.
 		if ("sourceBlueprintRevisionId" in draft)
@@ -59,7 +74,7 @@ export async function validateProposalContent(
 	}
 	// Proposal bodies are drafts; they take the stored shape when a proposal
 	// is accepted into a revision.
-	const parsed = OsOutputContentInputSchema.parse(content);
+	const parsed = parseProposalBody(OsOutputContentInputSchema, content);
 	if (parsed.kind !== output.kind) {
 		throw createError(
 			ErrorCodes.BAD_REQUEST,

@@ -1991,6 +1991,13 @@ describe("owner-host app collaboration provenance", () => {
 			collaboration: createRouterClient(osCollaborationProcedures, { context }),
 		};
 	}
+	it("rejects a malformed gadget proposal body as BAD_REQUEST", async () => {
+		const f = await ownerHostFixture();
+		await expectErrorCode(
+			f.collaboration.create({ ...f.attested, content: { foo: 1 } }),
+			"BAD_REQUEST",
+		);
+	});
 	it("records the verified session as producer while keeping user accountability", async () => {
 		const f = await ownerHostFixture();
 		const input = f.attested;
