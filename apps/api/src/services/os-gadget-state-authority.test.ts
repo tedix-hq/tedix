@@ -97,6 +97,12 @@ describe("Gadget state authority", () => {
 			),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
+	it("reports an archived app as a state conflict, not a permission denial", async () => {
+		mocks.gadget.mockResolvedValue({ id: "gadget", status: "archived" });
+		await expect(
+			authorizeGadgetState(context, input, false),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+	});
 	it("denies stale epoch and undeclared operation", async () => {
 		await expect(
 			authorizeGadgetState(

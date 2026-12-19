@@ -50,7 +50,7 @@ export async function authorizeGadgetState(
 		input.gadgetId,
 	);
 	if (workspace.status !== "active" || gadget.status !== "active")
-		throw createError(ErrorCodes.FORBIDDEN, "Workspace app is inactive");
+		throw createError(ErrorCodes.CONFLICT, "Workspace app is inactive");
 	const scope = {
 		organizationId,
 		workspaceId: workspace.id,
