@@ -19,7 +19,7 @@ import { asyncCompletionAssistantMessageId } from "./kernel-event-rows";
 import { recordHomeDelegationCompletionMessage } from "./run-store-completion";
 import { homeDelegationCompletionEventId } from "./run-store-delegation-events";
 import { normalizeHomeRunRecord } from "./run-store-normalization";
-import { kernelUnblockEnqueue } from "./run-store-plan";
+import { kernelUnblockEnqueue } from "./run-store-unblock-enqueue";
 import { errorMessage, nonNullRecord } from "./runtime-shared";
 
 export async function repairTerminalHomeRunCompletion(

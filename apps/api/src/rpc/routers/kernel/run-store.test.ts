@@ -9,7 +9,7 @@ import * as runUpdates from "@tedix/db/queries/kernel-run-updates";
 import type { BaseContext } from "../../orpc";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { asyncCompletionAssistantMessageId } from "./kernel-event-rows";
-import { reconcileHomePlanWithChildStatuses } from "./run-store-plan";
+import { reconcileHomePlanWithChildStatuses } from "./run-store-plan-assignments";
 import { reconcileHomeRunRowsFromChildStatus } from "./run-store-reconciliation";
 import {
 	homeDelegationCompletionContent,

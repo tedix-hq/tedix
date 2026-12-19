@@ -9,6 +9,7 @@
 import type { KernelRuntimeRun } from "@tedix/db/schema/kernel-runtime-runs";
 import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import type { HomeChildRunEvidence } from "@tedix/api-contract/schemas/kernel-child-runs";
+import type { HomePlanAssignment } from "@tedix/api-contract/schemas/kernel-runtime";
 import {
 	buildRuntimeRunId,
 	sanitizeRuntimeTurnKey,
@@ -381,6 +382,13 @@ export function homeRunProgress(input: {
 
 export function childRunStatusKey(tediId: string, runId: string): string {
 	return `${tediId}:${runId}`;
+}
+
+export function childRunStatusKeyForAssignment(
+	assignment: HomePlanAssignment,
+): string | null {
+	if (!assignment.ownerTediId || !assignment.childRunId) return null;
+	return childRunStatusKey(assignment.ownerTediId, assignment.childRunId);
 }
 
 export function delegatedChildSteerRunId(row: KernelRuntimeRun): string | null {

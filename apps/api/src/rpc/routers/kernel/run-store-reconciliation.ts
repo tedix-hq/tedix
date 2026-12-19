@@ -21,10 +21,8 @@ import {
 	shouldFailSoftHomeRunSetRead,
 } from "./runtime-shared";
 import { normalizeHomeRunRecord } from "./run-store-normalization";
-import {
-	reconcileHomePlanRunRowFromChildStatus,
-	kernelUnblockEnqueue,
-} from "./run-store-plan";
+import { reconcileHomePlanRunRowFromChildStatus } from "./run-store-plan";
+import { kernelUnblockEnqueue } from "./run-store-unblock-enqueue";
 import { asyncCompletionAssistantMessageId } from "./kernel-event-rows";
 import { stopCanceledParentChildIfLive } from "./run-store-child-stop";
 import { reconcileStaleDelegationDispatch } from "./run-store-stale-dispatch";
