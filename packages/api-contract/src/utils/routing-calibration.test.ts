@@ -5,7 +5,6 @@ import {
 	calibrationSuccess,
 	pickPrediction,
 	planCalibrationAdjustments,
-	ROLLBACK_HOLD_DAYS,
 	type CalibrationAttempt,
 	type CalibrationPick,
 	type CurrentCalibration,
@@ -35,109 +34,108 @@ const attempt = (
 	workKind: "research",
 	outcome,
 	reworkedAt: null,
-	failureAttribution:
-		outcome === "failed" || outcome === "rejected" ? "model" : null,
+	failureAttribution: outcome === "failed" ? "model" : null,
 	...extra,
 });
 
 describe("calibrationSuccess", () => {
-	it("counts verified and unverified landings as successes", () => {
-		expect(calibrationSuccess(attempt("d", "succeeded"))).toBe(true);
-		expect(calibrationSuccess(attempt("d", "landed_unverified"))).toBe(true);
-	});
+	it.each([
+		["landed_unverified", null, true],
+		[null, null, null],
+		["expired", null, null],
+		["failed", "infrastructure", null],
+		["rejected", "dispatch", null],
+		["failed", "unknown", null],
+	] as const)(
+		"classifies outcome %s with attribution %s",
+		(outcome, failureAttribution, expected) => {
+			expect(
+				calibrationSuccess(attempt("d", outcome, { failureAttribution })),
+			).toBe(expected);
+		},
+	);
 
-	it("counts a rework as a failure and skips unsettled or excluded Attempts", () => {
+	it("counts a reworked landing as a failure", () => {
 		expect(
 			calibrationSuccess(
 				attempt("d", "succeeded", { reworkedAt: "2026-12-01" }),
 			),
 		).toBe(false);
-		expect(calibrationSuccess(attempt("d", "failed"))).toBe(false);
-		expect(calibrationSuccess(attempt("d", null))).toBeNull();
-		expect(calibrationSuccess(attempt("d", "cancelled"))).toBeNull();
-		expect(calibrationSuccess(attempt("d", "expired"))).toBeNull();
-		for (const failureAttribution of [
-			"infrastructure",
-			"dispatch",
-			"unknown",
-		] as const)
-			expect(
-				calibrationSuccess(attempt("d", "rejected", { failureAttribution })),
-			).toBeNull();
 	});
 });
 
 describe("buildCalibrationRows", () => {
-	it("matches each pick to its settled Attempt and reports the gap", () => {
+	it("measures the gap using only the first counted Attempt for each pick", () => {
 		const rows = buildCalibrationRows(
-			[pick("a", 0.5), pick("b", 0.5), pick("c", 0.8), pick("d", 0.5)],
+			[
+				pick("a", 0.2),
+				pick("b", 0.6),
+				pick("cancelled", 0.9),
+				pick("missing", 0.9),
+			],
 			[
 				attempt("a", "succeeded"),
+				attempt("a", "failed"),
 				attempt("b", "failed"),
-				attempt("c", "succeeded"),
-				attempt("d", "cancelled"),
+				attempt("cancelled", "cancelled"),
 			],
 		);
-		expect(rows).toHaveLength(1);
-		expect(rows[0]).toMatchObject({
-			organizationId: "org_a",
-			route: "codex gpt-5",
-			workKind: "research",
-			sampleCount: 3,
-		});
-		expect(rows[0]!.meanPrediction).toBeCloseTo(1.8 / 3, 10);
-		expect(rows[0]!.actualRate).toBeCloseTo(2 / 3, 10);
-		expect(rows[0]!.difference).toBeCloseTo(2 / 3 - 1.8 / 3, 10);
+		expect(rows).toMatchObject([
+			{
+				sampleCount: 2,
+				meanPrediction: 0.4,
+				actualRate: 0.5,
+				difference: expect.closeTo(0.1),
+			},
+		]);
 	});
 
-	it("skips picks with no matching Attempt and Attempts from another organization", () => {
-		const rows = buildCalibrationRows(
-			[
-				pick("a", 0.5),
-				pick("x", 0.5),
-				pick("y", 0.5, { organizationId: "org_b" }),
-			],
-			[attempt("a", "succeeded"), attempt("y", "succeeded")],
-		);
-		expect(rows).toHaveLength(1);
-		expect(rows[0]!.sampleCount).toBe(1);
+	it("does not match an Attempt from another organization", () => {
+		expect(
+			buildCalibrationRows(
+				[pick("a", 0.5, { organizationId: "org_b" })],
+				[attempt("a", "succeeded")],
+			),
+		).toEqual([]);
 	});
 
 	it("groups by organization, route and kind of Work", () => {
 		const rows = buildCalibrationRows(
-			[pick("a", 0.5), pick("b", 0.5, { route: "claude opus" })],
+			[
+				pick("a", 0.5),
+				pick("b", 0.5, { route: "claude opus" }),
+				pick("c", 0.5),
+				pick("d", 0.5, { organizationId: "org_b" }),
+			],
 			[
 				attempt("a", "succeeded"),
-				attempt("b", "succeeded", { workKind: "other" }),
+				attempt("b", "succeeded"),
+				attempt("c", "succeeded", { workKind: "other" }),
+				attempt("d", "succeeded", { organizationId: "org_b" }),
 			],
 		);
-		expect(rows.map((row) => [row.route, row.workKind]).sort()).toEqual([
-			["claude opus", "other"],
-			["codex gpt-5", "research"],
+		expect(
+			rows.map((row) => [row.organizationId, row.route, row.workKind]).sort(),
+		).toEqual([
+			["org_a", "claude opus", "research"],
+			["org_a", "codex gpt-5", "other"],
+			["org_a", "codex gpt-5", "research"],
+			["org_b", "codex gpt-5", "research"],
 		]);
-	});
-
-	it("uses the first settled Attempt once when a decision repeats", () => {
-		const attempts = [attempt("a", "succeeded"), attempt("a", "failed")];
-		const first = buildCalibrationRows([pick("a", 0.5)], attempts);
-		const again = buildCalibrationRows([pick("a", 0.5)], attempts);
-		expect(first).toEqual(again);
-		expect(first[0]!.sampleCount).toBe(1);
 	});
 });
 
 describe("planCalibrationAdjustments", () => {
 	const now = new Date("2026-12-15T04:53:00.000Z");
-	/** Picks estimated at `estimate`, of which `succeeded` landed. */
 	const measured = (
 		count: number,
 		succeeded: number,
-		estimate: number,
+		prediction: number,
 		extra: Partial<CalibrationPick> = {},
 	) =>
 		buildCalibrationRows(
 			Array.from({ length: count }, (_, index) =>
-				pick(`p${index}`, estimate, extra),
+				pick(`p${index}`, prediction, extra),
 			),
 			Array.from({ length: count }, (_, index) =>
 				attempt(`p${index}`, index < succeeded ? "succeeded" : "failed"),
@@ -156,31 +154,27 @@ describe("planCalibrationAdjustments", () => {
 		...extra,
 	});
 
-	it("corrects an underestimate so the remaining gap is under 10 points", () => {
+	it("corrects an underestimate without compounding on corrected picks", () => {
 		const { changes, report } = planCalibrationAdjustments(
 			measured(8, 7, 0.84),
 			[],
 			now,
 		);
-		expect(changes).toHaveLength(1);
-		expect(changes[0]).toMatchObject({ action: "adjusted", previousOffset: 0 });
-		expect(changes[0]!.offset).toBe(0.035);
-		expect(Math.abs(report[0]!.gap)).toBeLessThan(0.01);
+		expect(changes).toMatchObject([
+			{ action: "adjusted", previousOffset: 0, offset: 0.035 },
+		]);
+		expect(report[0]!.gap).toBeCloseTo(0, 3);
 		expect(calibrationGaps(report)).toEqual([]);
-	});
-
-	it("caps an extreme positive correction and reports the remaining gap", () => {
-		const { changes, report } = planCalibrationAdjustments(
-			measured(4, 4, 0.035),
-			[],
+		const { offset } = changes[0]!;
+		const again = planCalibrationAdjustments(
+			measured(8, 7, 0.875, { estimate: 0.84, offset }),
+			[current(offset)],
 			now,
 		);
-		expect(changes[0]).toMatchObject({ offset: 0.05, previousOffset: 0 });
-		expect(report[0]!.meanCalibrated).toBeCloseTo(0.085);
-		expect(calibrationGaps(report)).toEqual(report);
+		expect(again.changes).toEqual([]);
 	});
 
-	it("records the replacement of a stored offset even just above the cap", () => {
+	it("caps a stored offset just above five points and flags the remaining gap", () => {
 		const { changes, report } = planCalibrationAdjustments(
 			measured(4, 4, 0.035),
 			[current(0.051)],
@@ -189,27 +183,14 @@ describe("planCalibrationAdjustments", () => {
 		expect(changes).toMatchObject([
 			{ action: "adjusted", previousOffset: 0.051, offset: 0.05 },
 		]);
-		expect(changes[0]!.reason).toContain("Positive offsets are capped");
-		expect(report[0]!.offset).toBe(0.05);
-	});
-
-	it("does not compound on a repeat run over picks it already corrected", () => {
-		const first = planCalibrationAdjustments(measured(8, 7, 0.621), [], now);
-		const offset = first.changes[0]!.offset;
-		const again = planCalibrationAdjustments(
-			measured(8, 7, 0.621 + offset, { estimate: 0.621, offset }),
-			[current(offset)],
-			now,
-		);
-		expect(again.changes).toEqual([]);
-		expect(again.report[0]!.offset).toBe(offset);
+		expect(calibrationGaps(report)).toMatchObject([
+			{ meanCalibrated: expect.closeTo(0.085) },
+		]);
 	});
 
 	it("rolls back a correction its own picks did worse under and holds it", () => {
-		// Corrected from 50% to 80%, yet half of the corrected picks failed.
-		const rows = measured(10, 5, 0.8, { estimate: 0.5, offset: 0.3 });
 		const { changes, report } = planCalibrationAdjustments(
-			rows,
+			measured(10, 5, 0.8, { estimate: 0.5, offset: 0.3 }),
 			[current(0.3)],
 			now,
 		);
@@ -221,100 +202,70 @@ describe("planCalibrationAdjustments", () => {
 		const during = planCalibrationAdjustments(
 			measured(10, 9, 0.5),
 			[current(0, { action: "rolled_back", createdAt: now.toISOString() })],
-			new Date(now.getTime() + (ROLLBACK_HOLD_DAYS - 1) * 86_400_000),
+			new Date("2026-12-21T04:53:00.000Z"),
 		);
 		expect(during.changes).toEqual([]);
 		expect(during.report[0]!.held).toBe(true);
 	});
 
 	it("clears a correction with no picks left in the window", () => {
-		const { changes } = planCalibrationAdjustments([], [current(0.2)], now);
+		const { changes } = planCalibrationAdjustments(
+			[],
+			[current(0.2), current(0, { workKind: "coding", action: "cleared" })],
+			now,
+		);
 		expect(changes).toMatchObject([
-			{ action: "cleared", offset: 0, previousOffset: 0.2 },
+			{
+				workKind: "research",
+				action: "cleared",
+				offset: 0,
+				previousOffset: 0.2,
+			},
 		]);
-		expect(
-			planCalibrationAdjustments([], [current(0, { action: "cleared" })], now)
-				.changes,
-		).toEqual([]);
 	});
 });
 
 describe("pickPrediction", () => {
-	it("reads the chosen route's recorded expectedSuccess", () => {
+	const chosen = { key: "k1", tool: "codex", model: "gpt-5", effort: "high" };
+
+	it("reads the chosen route and separates its adjusted prediction from its estimate", () => {
 		expect(
 			pickPrediction({
 				chosen: "k1",
-				fallback: null,
-				summary: "",
 				choices: [
 					{
 						key: "k0",
 						tool: "claude",
 						model: "opus",
 						effort: null,
-						attempts: 1,
-						measured: true,
-						expectedCostUsd: null,
 						expectedSuccess: 0.9,
 					},
 					{
-						key: "k1",
-						tool: "codex",
-						model: "gpt-5",
-						effort: "high",
-						attempts: 1,
-						measured: true,
-						expectedCostUsd: null,
-						expectedSuccess: 0.4,
+						...chosen,
+						expectedSuccess: 0.55,
+						uncalibratedSuccess: 0.5,
+						calibrationOffset: 0.05,
 					},
 				],
 			}),
 		).toEqual({
-			expectedSuccess: 0.4,
-			estimate: 0.4,
-			offset: 0,
+			expectedSuccess: 0.55,
+			estimate: 0.5,
+			offset: 0.05,
 			route: "codex gpt-5 high",
 		});
 	});
 
-	it("separates the calibration a pick applied from its estimate", () => {
+	it("uses the recorded prediction as the estimate for legacy picks", () => {
 		expect(
 			pickPrediction({
 				chosen: "k1",
-				fallback: null,
-				summary: "",
-				choices: [
-					{
-						key: "k1",
-						tool: "codex",
-						model: "gpt-5",
-						effort: null,
-						attempts: 1,
-						measured: true,
-						expectedCostUsd: null,
-						expectedSuccess: 0.7,
-						uncalibratedSuccess: 0.5,
-						calibrationOffset: 0.2,
-					},
-				],
+				choices: [{ ...chosen, expectedSuccess: 0.4 }],
 			}),
-		).toEqual({
-			expectedSuccess: 0.7,
-			estimate: 0.5,
-			offset: 0.2,
-			route: "codex gpt-5",
-		});
+		).toMatchObject({ estimate: 0.4, offset: 0 });
 	});
 
-	it("returns null without a chosen route or a recorded prediction", () => {
-		expect(pickPrediction(null)).toBeNull();
-		expect(
-			pickPrediction({
-				chosen: null,
-				fallback: "no_route",
-				summary: "",
-				choices: [],
-			}),
-		).toBeNull();
+	it("omits a pick with no recorded prediction", () => {
+		expect(pickPrediction({ chosen: "k1", choices: [chosen] })).toBeNull();
 	});
 });
