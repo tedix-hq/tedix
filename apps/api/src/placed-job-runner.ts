@@ -84,24 +84,15 @@ export class PlacedJobRunner extends DurableObject<CloudflareEnv> {
 		minimumExpiry: number,
 		leaseExpiry: number,
 	) {
-		if (!this.#registerIdentityRoutingCacheKeys) {
-			const [
-				{ createDbQueryClient },
-				{ createIdentityRoutingCacheKeyRegistrar },
-			] = await Promise.all([
-				import("@tedix/db/query-client"),
+		const [{ withDeletionLedger }, { createIdentityRoutingCacheKeyRegistrar }] =
+			await Promise.all([
+				import("@tedix/db/core-store/deletion-ledger"),
 				import("@tedix/db/queries/deletion-inventory/identity-routing-cache-keys"),
 			]);
-			this.#registerIdentityRoutingCacheKeys ??=
-				createIdentityRoutingCacheKeyRegistrar(
-					createDbQueryClient(this.env.DB),
-				);
-		}
-		return this.#registerIdentityRoutingCacheKeys(
-			owners,
-			key,
-			minimumExpiry,
-			leaseExpiry,
+		const register = (this.#registerIdentityRoutingCacheKeys ??=
+			createIdentityRoutingCacheKeyRegistrar());
+		return withDeletionLedger(this.env, (ledger) =>
+			register(ledger, owners, key, minimumExpiry, leaseExpiry),
 		);
 	}
 

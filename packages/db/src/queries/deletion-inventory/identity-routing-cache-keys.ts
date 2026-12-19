@@ -1,6 +1,8 @@
-import { and, eq, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import { coreTable } from "../../core-store/client";
+import { coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { identityRoutingCacheKeys as cacheKeys } from "../../schema/deletion-inventory";
+import { identityRoutingCacheKeys } from "../../schema/deletion-inventory";
 
 export async function registerIdentityRoutingCacheKeys(
 	db: DbQueryClient,
@@ -8,6 +10,7 @@ export async function registerIdentityRoutingCacheKeys(
 	key: string,
 	expiresAt: string,
 ) {
+	const cacheKeys = coreTable(db, identityRoutingCacheKeys);
 	// Three parameters per row plus two for the upsert, below D1's limit of 100.
 	const batchSize = 32;
 	for (let offset = 0; offset < organizationIds.length; offset += batchSize) {
@@ -26,12 +29,16 @@ export async function registerIdentityRoutingCacheKeys(
 	}
 }
 
-/** Reuse durable registrations after the Worker or coordinator restarts. */
-export function createIdentityRoutingCacheKeyRegistrar(db: DbQueryClient) {
+/**
+ * Reuse durable registrations after the Worker or coordinator restarts.
+ * The ledger client is passed per call: a Postgres client lives for one scope.
+ */
+export function createIdentityRoutingCacheKeyRegistrar() {
 	// Each coordinator shard admits one optional fill at a time. Never queue
-	// more D1 operations on behalf of callers that already have a source result.
+	// more ledger operations on behalf of callers that already have a source result.
 	let active = false;
 	return async (
+		db: DbQueryClient,
 		organizationIds: readonly string[],
 		key: string,
 		minimumExpiry: number,
@@ -40,6 +47,7 @@ export function createIdentityRoutingCacheKeyRegistrar(db: DbQueryClient) {
 		if (active) return 0;
 		active = true;
 		try {
+			const cacheKeys = coreTable(db, identityRoutingCacheKeys);
 			let confirmedExpiry = leaseExpiry;
 			const batchSize = 32;
 			for (
@@ -48,26 +56,37 @@ export function createIdentityRoutingCacheKeyRegistrar(db: DbQueryClient) {
 				offset += batchSize
 			) {
 				const owners = organizationIds.slice(offset, offset + batchSize);
+				const columns = {
+					owner: cacheKeys.organizationId,
+					expiry: cacheKeys.expiresAt,
+				};
+				const rows =
+					coreStore(db) === "postgres"
+						? await db
+								.select(columns)
+								.from(cacheKeys)
+								.where(
+									and(
+										eq(cacheKeys.key, key),
+										inArray(cacheKeys.organizationId, owners),
+									),
+								)
+						: await db
+								.select(columns)
+								// Drive the join from the bounded input list. D1 can choose
+								// a directory scan for an IN list at the full batch size.
+								.from(
+									sql`json_each(${JSON.stringify(owners)}) as requested_owners`,
+								)
+								.crossJoin(cacheKeys)
+								.where(
+									and(
+										eq(cacheKeys.key, key),
+										eq(cacheKeys.organizationId, sql`requested_owners.value`),
+									),
+								);
 				const existing = new Map(
-					(
-						await db
-							.select({
-								owner: cacheKeys.organizationId,
-								expiry: cacheKeys.expiresAt,
-							})
-							// Drive the join from the bounded input list. D1 can choose
-							// a directory scan for an IN list at the full batch size.
-							.from(
-								sql`json_each(${JSON.stringify(owners)}) as requested_owners`,
-							)
-							.crossJoin(cacheKeys)
-							.where(
-								and(
-									eq(cacheKeys.key, key),
-									eq(cacheKeys.organizationId, sql`requested_owners.value`),
-								),
-							)
-					).map(({ owner, expiry }) => [owner, Date.parse(expiry)]),
+					rows.map(({ owner, expiry }) => [owner, Date.parse(expiry)]),
 				);
 				const renew = owners.filter((owner) => {
 					const expiry = existing.get(owner);
@@ -94,13 +113,26 @@ export function createIdentityRoutingCacheKeyRegistrar(db: DbQueryClient) {
 	};
 }
 
-/** The cache key directory lives on D1, even when core data is on Postgres. */
+/** The cache key directory sits on the deletion ledger's store (DELETION_LEDGER_STORE). */
 export async function pruneExpiredIdentityRoutingCacheKeys(
 	db: DbQueryClient,
 	scheduledTime: number,
 ) {
 	// Allow for older writers whose KV TTL started after registration.
 	const cutoff = new Date(scheduledTime - 60_000).toISOString();
+	const cacheKeys = coreTable(db, identityRoutingCacheKeys);
+	if (coreStore(db) === "postgres") {
+		const pruned = await db
+			.delete(cacheKeys)
+			.where(sql`(${cacheKeys.organizationId}, ${cacheKeys.key}) IN (
+			SELECT ${cacheKeys.organizationId}, ${cacheKeys.key} FROM ${cacheKeys}
+			WHERE ${cacheKeys.expiresAt} < ${cutoff}
+			ORDER BY ${cacheKeys.expiresAt}
+			LIMIT 1000
+		)`)
+			.returning({ key: cacheKeys.key });
+		return pruned.length;
+	}
 	const result = await db
 		.delete(cacheKeys)
 		.where(sql`rowid IN (
@@ -117,6 +149,7 @@ export async function listIdentityRoutingCacheKeys(
 	db: DbQueryClient,
 	organizationId: string,
 ) {
+	const cacheKeys = coreTable(db, identityRoutingCacheKeys);
 	return db
 		.select({ key: cacheKeys.key })
 		.from(cacheKeys)

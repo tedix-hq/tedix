@@ -1,9 +1,11 @@
 import { eq, sql } from "drizzle-orm";
+import { coreTable } from "../../core-store/client";
+import { coreStore } from "../../core-store/dialect";
 import { getD1BindingKey } from "../../d1-binding-key";
 import type { DbQueryClient } from "../../query-client";
 import {
-	organizationStorageDeletions as deletions,
-	organizationStorageWrites as writes,
+	organizationStorageDeletions,
+	organizationStorageWrites,
 	type OrganizationStorageSource,
 } from "../../schema/deletion-inventory";
 
@@ -11,13 +13,17 @@ export async function beginOrganizationStorageDeletion(
 	db: DbQueryClient,
 	organizationId: string,
 ) {
+	const deletions = coreTable(db, organizationStorageDeletions);
 	await db
 		.insert(deletions)
 		.values({
 			organizationId,
 			operationId: crypto.randomUUID(),
-			// Start the purge grace when D1 fences writes, even if admission queued.
-			startedAt: sql`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
+			// Start the purge grace when the ledger fences writes, even if admission queued.
+			startedAt:
+				coreStore(db) === "postgres"
+					? sql`to_char(statement_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`
+					: sql`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
 		})
 		.onConflictDoNothing();
 	return (
@@ -32,6 +38,7 @@ export async function isOrganizationStorageDeleted(
 	db: DbQueryClient,
 	organizationId: string,
 ) {
+	const deletions = coreTable(db, organizationStorageDeletions);
 	return (
 		(
 			await db
@@ -62,7 +69,7 @@ const LONG_WRITE_MS = 30_000;
 export const ORGANIZATION_STORAGE_WRITE_GRACE_MS = 7_320_000;
 const MAX_FENCE_ENTRIES = 1_024;
 type FenceCheck = { deadline: number; refreshAt: number };
-// Sessions are request-scoped; share only plain state per stable D1 binding.
+// Sessions are request-scoped; share only plain state per stable ledger binding.
 const fenceChecks = new WeakMap<object, Map<string, FenceCheck>>();
 /** KV that holds only the start time of another isolate's passing primary check. */
 export interface OrganizationStorageFenceShare {
@@ -305,6 +312,7 @@ export async function withOrganizationStorageWrite<T>(
 	clearTimeout(timer);
 	if (!outlived) return pending;
 	// Registered inside the grace, so the purge's drain check sees it.
+	const writes = coreTable(db, organizationStorageWrites);
 	const id = crypto.randomUUID();
 	await db.insert(writes).values({ id, organizationId, source });
 	try {
@@ -318,6 +326,7 @@ export async function assertOrganizationStorageDrained(
 	db: DbQueryClient,
 	organizationId: string,
 ) {
+	const writes = coreTable(db, organizationStorageWrites);
 	const active = await db
 		.select({ id: writes.id })
 		.from(writes)

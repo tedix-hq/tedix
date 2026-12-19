@@ -8,7 +8,8 @@ import { agentMemoryProfileName } from "@tedix/api-contract/utils/agent-memory";
 import { D1_RETENTION_TABLES } from "@tedix/db/queries/d1-retention";
 import { D1_ARCHIVE_RECEIPT_FAMILY } from "./d1-retention-archive-receipts";
 import { agentMemoryOrgProfileName } from "../integrations/cloudflare/agent-memory";
-import { createDbSession, getLogStores } from "@tedix/db/client";
+import { getLogStores } from "@tedix/db/client";
+import { withDeletionLedger } from "@tedix/db/core-store/deletion-ledger";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import {
 	readWorkspaceDeletionReceipts,
@@ -248,11 +249,20 @@ async function workspaceInventory(
 	return { targets };
 }
 
-export async function deleteOrganizationWorkspaceDocuments(
+export function deleteOrganizationWorkspaceDocuments(
 	env: BaseContext["env"],
 	organizationId: string,
 ) {
-	const ledger = createDbSession(env.DB, null, "first-primary").db;
+	return withDeletionLedger(env, (ledger) =>
+		deleteWorkspaceDocumentsWithLedger(env, organizationId, ledger),
+	);
+}
+
+async function deleteWorkspaceDocumentsWithLedger(
+	env: BaseContext["env"],
+	organizationId: string,
+	ledger: DbQueryClient,
+) {
 	const core = coreQueryDb(env);
 	// Refresh the directory on retry to pick up workspaces created since an
 	// earlier pass. Per-workspace receipts survive the new inventory snapshot.
@@ -304,8 +314,19 @@ export function inventoryOwnerDeletion(
 	operationId: string,
 	tedi?: TediOwner,
 ) {
-	// The ledger stays in platform D1 even when reads of the underlying owners use the core store.
-	const ledger = createDbSession(context.env.DB, null, "first-primary").db;
+	// The ledger's store is DELETION_LEDGER_STORE, independent of where the owners are read.
+	return withDeletionLedger(context.env, (ledger) =>
+		inventoryWithLedger(context, owner, operationId, ledger, tedi),
+	);
+}
+
+function inventoryWithLedger(
+	context: BaseContext,
+	owner: DeletionInventoryOwner,
+	operationId: string,
+	ledger: DbQueryClient,
+	tedi?: TediOwner,
+) {
 	const shared: Sources = {
 		"logs-db": () => logsInventory(context.db, owner),
 		kv: () => ({

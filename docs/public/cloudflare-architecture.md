@@ -67,6 +67,12 @@ these services: simple Home answers need no delegation or MCP tool call.
 - **D1 (`DB`):** tables that their Workers write directly, outside the core
   store. Today these are `mcp_tasks` (`apps/mcp`) and, when that Worker joins
   the core set, `skill_run_admission_dedup` (`apps/skill-runtime`).
+- **Deletion ledger:** the organization deletion records, storage fence and
+  identity cache key directory. They stay on D1 (`DB`) until the Worker
+  variable `DELETION_LEDGER_STORE` is `postgres`, which moves them to the core
+  Postgres store. Copy and check the ledger rows first, and set the same value
+  on the API, tedi-runtime and workspace-do Workers: a deletion fence written
+  to one store is not seen by Workers reading the other.
 - **D1 (`LOGS_DB`):** append-only audit, telemetry, and runtime-event history,
   trimmed by retention jobs in `apps/api/src/jobs/d1-retention.ts`. See
   `docs/engineering/d1-log-storage.md`.

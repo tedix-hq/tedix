@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { createDbSession } from "@tedix/db/client";
+import { withDeletionLedger } from "@tedix/db/core-store/deletion-ledger";
 import { withOrganizationStorageWrite } from "@tedix/db/queries/deletion-inventory/storage-fence";
 import type { OutputBodyBucket } from "./data-port-outputs";
 
@@ -14,11 +14,10 @@ export function fencedOutputBodyBucket(
 	const fenced: OutputBodyBucket = {
 		get: bucket.get.bind(bucket),
 		put: (...args) =>
-			withOrganizationStorageWrite(
-				createDbSession(env.DB, null, "first-primary").db,
-				organizationId,
-				"r2",
-				() => bucket.put(...args),
+			withDeletionLedger(env, (ledger) =>
+				withOrganizationStorageWrite(ledger, organizationId, "r2", () =>
+					bucket.put(...args),
+				),
 			),
 	};
 	owners.set(fenced, organizationId);

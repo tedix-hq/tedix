@@ -6,7 +6,7 @@ import type {
 import { coreTable } from "../../core-store/client";
 import type { DbQueryClient } from "../../query-client";
 import { skillRuns } from "../../schema/cognitive";
-import { deletionInventorySources as sources } from "../../schema/deletion-inventory";
+import { deletionInventorySources } from "../../schema/deletion-inventory";
 
 interface InventoryOperation {
 	owner: DeletionInventoryOwner;
@@ -29,6 +29,7 @@ export async function readDeletionInventorySources(
 	operation: InventoryOperation,
 ) {
 	const key = operationKey(operation);
+	const sources = coreTable(db, deletionInventorySources);
 	const rows = await db
 		.select({ result: sources.result })
 		.from(sources)
@@ -49,6 +50,7 @@ export async function recordDeletionInventorySource(
 	operation: InventoryOperation,
 	result: DeletionInventorySourceResult,
 ) {
+	const sources = coreTable(db, deletionInventorySources);
 	await db
 		.insert(sources)
 		.values({

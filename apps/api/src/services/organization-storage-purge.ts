@@ -1,4 +1,6 @@
-import { createDbSession, getLogStores } from "@tedix/db/client";
+import { getLogStores } from "@tedix/db/client";
+import { withDeletionLedger } from "@tedix/db/core-store/deletion-ledger";
+import type { DbQueryClient } from "@tedix/db/query-client";
 import { listIdentityRoutingCacheKeys } from "@tedix/db/queries/deletion-inventory/identity-routing-cache-keys";
 import {
 	readOrganizationStorageReceipts,
@@ -24,11 +26,20 @@ import {
 } from "./deletion-inventory";
 
 /** Caller must authorize the irreversible purge. Ordinary retirement retains memory. */
-export async function purgeOrganizationStorage(
+export function purgeOrganizationStorage(
 	context: BaseContext,
 	organizationId: string,
 ) {
-	const ledger = createDbSession(context.env.DB, null, "first-primary").db;
+	return withDeletionLedger(context.env, (ledger) =>
+		purgeWithLedger(context, organizationId, ledger),
+	);
+}
+
+async function purgeWithLedger(
+	context: BaseContext,
+	organizationId: string,
+	ledger: DbQueryClient,
+) {
 	const fence = await beginOrganizationStorageDeletion(ledger, organizationId);
 	const inventory = await inventoryOwnerDeletion(
 		context,

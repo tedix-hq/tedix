@@ -12,7 +12,9 @@ import {
 } from "vite-plus/test";
 import { createDbClient, type DbClient } from "./client";
 import { createD1Facade } from "./test/d1-facade";
-import { createPGliteFacade } from "./test/pglite-facade";
+import { createMigratedPGlite, createPGliteFacade } from "./test/pglite-facade";
+import { eq } from "drizzle-orm";
+import { coreTable } from "./core-store/client";
 import { schemaDdl } from "./test/schema-ddl";
 import { apiKeys, apiKeyUsageReceipts } from "./schema/api-keys";
 import { apps } from "./schema/apps";
@@ -23,9 +25,12 @@ import { users } from "./schema/users";
 import { appCatalog } from "./schema/catalog";
 import { authContextCacheState } from "./schema/auth-context-cache";
 import {
+	deletionInventorySources,
 	organizationStorageDeletions,
+	organizationStorageReceipts,
 	organizationStorageWrites,
 	identityRoutingCacheKeys,
+	workspaceDeletionReceipts,
 } from "./schema/deletion-inventory";
 import {
 	getApiKeyByHash,
@@ -44,12 +49,25 @@ import {
 	registerIdentityRoutingCacheKeys,
 } from "./queries/deletion-inventory/identity-routing-cache-keys";
 import {
+	assertOrganizationStorageDrained,
 	beginOrganizationStorageDeletion,
 	delegateOrganizationStorageFenceChecks,
+	isOrganizationStorageDeleted,
 	organizationStorageFenceDeadline,
 	readOrganizationStorageFence,
 	shareOrganizationStorageFenceChecks,
+	withOrganizationStorageWrite,
 } from "./queries/deletion-inventory/storage-fence";
+import {
+	readOrganizationStorageReceipts,
+	readWorkspaceDeletionReceipts,
+	recordOrganizationStorageReceipt,
+	recordWorkspaceDeletionReceipt,
+} from "./queries/deletion-inventory/receipts";
+import {
+	readDeletionInventorySources,
+	recordDeletionInventorySource,
+} from "./queries/deletion-inventory/sources";
 import {
 	configureIdentityRoutingCache,
 	readIdentityRoutingValue,
@@ -70,6 +88,9 @@ function ledgerFixture() {
 		schemaDdl(
 			organizationStorageDeletions,
 			organizationStorageWrites,
+			organizationStorageReceipts,
+			workspaceDeletionReceipts,
+			deletionInventorySources,
 			identityRoutingCacheKeys,
 		),
 	);
@@ -197,73 +218,232 @@ async function fixture(store: "d1" | "postgres") {
 	};
 }
 
-it("keeps live directory entries and prunes the oldest expired keys in bounded batches", async () => {
-	const { ledger, ledgerSqlite, changes } = ledgerFixture();
-	const now = Date.parse("2026-12-11T20:00:00Z");
-	const register = (key: string, offset: number) =>
-		registerIdentityRoutingCacheKeys(
-			ledger,
-			["org-one"],
-			key,
-			new Date(now + offset).toISOString(),
-		);
-	await register("prunable", -120_000);
-	await register("refresh", 240_000);
-	const before = changes();
-	await register("refresh", 240_000);
-	await register("refresh", -120_000);
-	expect(changes()).toBe(before);
-	await register("grace", -30_000);
-	ledgerSqlite.exec(`
-		WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n + 1 FROM seq WHERE n < 1000)
-		INSERT INTO identity_routing_cache_keys
-		SELECT 'org-two', CAST(n AS TEXT), '2026-12-11T19:57:00.000Z' FROM seq
-	`);
-	expect(await pruneExpiredIdentityRoutingCacheKeys(ledger, now)).toBe(1000);
-	expect(await listIdentityRoutingCacheKeys(ledger, "org-two")).toEqual([]);
-	expect(await pruneExpiredIdentityRoutingCacheKeys(ledger, now)).toBe(1);
-	expect(await listIdentityRoutingCacheKeys(ledger, "org-one")).toEqual([
-		{ key: "grace" },
-		{ key: "refresh" },
-	]);
-});
-
-it("coalesces concurrent directory registrations and uses stored expiry after a restart", async () => {
-	const { ledger, changes, directoryWrites, newIsolateLedger } =
-		ledgerFixture();
-	const register = createIdentityRoutingCacheKeyRegistrar(ledger);
-	const key = "shared-key";
-	const now = Date.now();
-	const minimum = now + 360_000;
-	const lease = now + 3_600_000;
-	const owners = ["org-one", "org-two"];
-	expect(
-		await Promise.all([
-			register(owners, key, minimum, lease),
-			register(owners, key, minimum, lease),
-		]),
-	).toEqual([lease, 0]);
-
-	const restarted = createIdentityRoutingCacheKeyRegistrar(newIsolateLedger());
-	expect(await restarted(owners, key, minimum + 60_000, lease + 60_000)).toBe(
-		lease,
+/** The ledger queries on D1, or on the migrated core Postgres schema (DELETION_LEDGER_STORE=postgres). */
+async function ledgerStoreFixture(store: "d1" | "postgres") {
+	if (store === "d1") {
+		const d1 = ledgerFixture();
+		return {
+			...d1,
+			execute: (text: string) => d1.ledgerSqlite.exec(text),
+			newIsolateLedger: d1.newIsolateLedger,
+		};
+	}
+	const pg = await createMigratedPGlite();
+	cleanups.push(pg.close);
+	const statements: string[] = [];
+	const query = pg.engine.query.bind(pg.engine);
+	vi.spyOn(pg.engine, "query").mockImplementation(
+		(...args: Parameters<typeof query>) => {
+			statements.push(args[0]);
+			return query(...args);
+		},
 	);
-	expect(directoryWrites()).toBe(1);
+	return {
+		ledger: pg.db as unknown as DbClient,
+		execute: (text: string) => pg.engine.exec(text),
+		changes: undefined,
+		// One engine stands in for every isolate; registrars keep their own state.
+		newIsolateLedger: () => pg.db as unknown as DbClient,
+		directoryWrites: () =>
+			statements.filter((sql) =>
+				sql.startsWith('insert into "identity_routing_cache_keys"'),
+			).length,
+	};
+}
 
-	// Only the owner whose row no longer covers the fill should be renewed.
-	const laterLease = lease + 3_600_000;
-	await registerIdentityRoutingCacheKeys(
-		ledger,
-		["org-two"],
-		key,
-		new Date(laterLease).toISOString(),
-	);
-	const before = changes();
-	expect(await restarted(owners, key, lease + 60_000, laterLease)).toBe(
-		laterLease,
-	);
-	expect(changes() - before).toBe(1);
-});
+async function storedExpiry(ledger: DbClient, key: string) {
+	const keys = coreTable(ledger, identityRoutingCacheKeys);
+	return (
+		await ledger
+			.select({ expiresAt: keys.expiresAt })
+			.from(keys)
+			.where(eq(keys.key, key))
+	).map(({ expiresAt }) => expiresAt);
+}
+
+for (const store of ["d1", "postgres"] as const)
+	describe(`${store} deletion ledger`, () => {
+		it("keeps live directory entries and prunes the oldest expired keys in bounded batches", async () => {
+			const { ledger, execute } = await ledgerStoreFixture(store);
+			const now = Date.parse("2026-12-11T20:00:00Z");
+			const register = (key: string, offset: number) =>
+				registerIdentityRoutingCacheKeys(
+					ledger,
+					["org-one"],
+					key,
+					new Date(now + offset).toISOString(),
+				);
+			await register("prunable", -120_000);
+			await register("refresh", 240_000);
+			await register("refresh", -120_000);
+			// A registration never shortens a live row.
+			expect(await storedExpiry(ledger, "refresh")).toEqual([
+				new Date(now + 240_000).toISOString(),
+			]);
+			await register("grace", -30_000);
+			await execute(`
+				WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n + 1 FROM seq WHERE n < 1000)
+				INSERT INTO identity_routing_cache_keys
+				SELECT 'org-two', CAST(n AS TEXT), '2026-12-11T19:57:00.000Z' FROM seq
+			`);
+			expect(await pruneExpiredIdentityRoutingCacheKeys(ledger, now)).toBe(
+				1000,
+			);
+			expect(await listIdentityRoutingCacheKeys(ledger, "org-two")).toEqual([]);
+			expect(await pruneExpiredIdentityRoutingCacheKeys(ledger, now)).toBe(1);
+			expect(
+				(await listIdentityRoutingCacheKeys(ledger, "org-one"))
+					.map(({ key }) => key)
+					.sort(),
+			).toEqual(["grace", "refresh"]);
+		});
+
+		it("coalesces concurrent directory registrations and uses stored expiry after a restart", async () => {
+			const { ledger, changes, directoryWrites, newIsolateLedger } =
+				await ledgerStoreFixture(store);
+			const register = createIdentityRoutingCacheKeyRegistrar();
+			const key = "shared-key";
+			const now = Date.now();
+			const minimum = now + 360_000;
+			const lease = now + 3_600_000;
+			const owners = ["org-one", "org-two"];
+			expect(
+				await Promise.all([
+					register(ledger, owners, key, minimum, lease),
+					register(ledger, owners, key, minimum, lease),
+				]),
+			).toEqual([lease, 0]);
+
+			const restarted = createIdentityRoutingCacheKeyRegistrar();
+			const isolate = newIsolateLedger();
+			expect(
+				await restarted(isolate, owners, key, minimum + 60_000, lease + 60_000),
+			).toBe(lease);
+			expect(directoryWrites()).toBe(1);
+
+			// Only the owner whose row no longer covers the fill should be renewed.
+			const laterLease = lease + 3_600_000;
+			await registerIdentityRoutingCacheKeys(
+				ledger,
+				["org-two"],
+				key,
+				new Date(laterLease).toISOString(),
+			);
+			const before = changes?.();
+			expect(
+				await restarted(isolate, owners, key, lease + 60_000, laterLease),
+			).toBe(laterLease);
+			if (changes) expect(changes() - before!).toBe(1);
+			expect(await storedExpiry(ledger, key)).toEqual([
+				new Date(laterLease).toISOString(),
+				new Date(laterLease).toISOString(),
+			]);
+		});
+
+		it("fences storage writes, holds long writes for the drain check and keeps receipts once", async () => {
+			const { ledger } = await ledgerStoreFixture(store);
+			const organizationId = `org-fenced-${store}`;
+			expect(
+				await organizationStorageFenceDeadline(ledger, organizationId),
+			).toBeGreaterThan(Date.now());
+			vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+			let finish!: () => void;
+			const write = withOrganizationStorageWrite(
+				ledger,
+				organizationId,
+				"r2",
+				() => new Promise<void>((resolve) => (finish = resolve)),
+			);
+			await vi.advanceTimersByTimeAsync(30_000);
+			vi.useRealTimers();
+			await vi.waitFor(() =>
+				expect(
+					assertOrganizationStorageDrained(ledger, organizationId),
+				).rejects.toThrow("still in flight"),
+			);
+			finish();
+			await write;
+			await assertOrganizationStorageDrained(ledger, organizationId);
+
+			const fence = await beginOrganizationStorageDeletion(
+				ledger,
+				organizationId,
+			);
+			expect(fence.startedAt).toMatch(
+				/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/,
+			);
+			expect(
+				await beginOrganizationStorageDeletion(ledger, organizationId),
+			).toEqual(fence);
+			expect(await isOrganizationStorageDeleted(ledger, organizationId)).toBe(
+				true,
+			);
+
+			for (let i = 0; i < 2; i++) {
+				await recordOrganizationStorageReceipt(
+					ledger,
+					organizationId,
+					"kv",
+					"IDENTITY_ROUTING_KV",
+				);
+				await recordWorkspaceDeletionReceipt(ledger, {
+					organizationId,
+					workspaceId: "workspace-one",
+					operationId: fence.operationId,
+					completedAt: `2026-12-1${i}T00:00:00.000Z`,
+				});
+			}
+			expect(
+				(await readOrganizationStorageReceipts(ledger, organizationId)).map(
+					({ source, target }) => [source, target],
+				),
+			).toEqual([["kv", "IDENTITY_ROUTING_KV"]]);
+			expect(
+				await readWorkspaceDeletionReceipts(ledger, organizationId),
+			).toEqual([
+				{
+					organizationId,
+					workspaceId: "workspace-one",
+					operationId: fence.operationId,
+					completedAt: "2026-12-10T00:00:00.000Z",
+				},
+			]);
+		});
+
+		it("replaces a retryable inventory source once and keeps a recorded one", async () => {
+			const { ledger } = await ledgerStoreFixture(store);
+			const operation = {
+				owner: { kind: "organization", organizationId: "org-one" },
+				operationId: "operation-one",
+				version: 1,
+			} as const;
+			const result = (status: "recorded" | "retryable", profileName: string) =>
+				({
+					source: "kv",
+					status,
+					targets: [{ kind: "agent-memory", profileName }],
+					unresolved: [],
+				}) as unknown as Parameters<typeof recordDeletionInventorySource>[2];
+			await recordDeletionInventorySource(
+				ledger,
+				operation,
+				result("retryable", "first"),
+			);
+			await recordDeletionInventorySource(
+				ledger,
+				operation,
+				result("recorded", "second"),
+			);
+			await recordDeletionInventorySource(
+				ledger,
+				operation,
+				result("recorded", "third"),
+			);
+			expect(await readDeletionInventorySources(ledger, operation)).toEqual([
+				result("recorded", "second"),
+			]);
+		});
+	});
 
 it("refreshes primary storage reads off the request path and rejects KV hits once the purge fence is visible", async () => {
 	const {
