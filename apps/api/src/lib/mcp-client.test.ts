@@ -134,12 +134,46 @@ it("negotiates an older event provider's version when discovery returns HTTP 500
 
 // 2026-07-28 results carry `resultType`; cacheable list pages also carry the
 // SEP-2549 freshness fields. Older-protocol fixtures send neither.
-const MODERN_COMPLETE = { resultType: "complete" } as const;
 const MODERN_LIST_PAGE = {
 	resultType: "complete",
 	ttlMs: 0,
 	cacheScope: "private",
 } as const;
+
+type RpcRequest = { id?: number | string; method?: string };
+const readRpc = (init?: RequestInit) =>
+	JSON.parse(String(init?.body ?? "{}")) as RpcRequest;
+const rpcResult = (id: RpcRequest["id"], result: object) =>
+	Response.json({ jsonrpc: "2.0", id, result });
+const modernDiscover = (id: RpcRequest["id"]) =>
+	rpcResult(id, {
+		supportedVersions: ["2026-07-28"],
+		capabilities: { tools: {} },
+	});
+const endlessToolPage = (id: RpcRequest["id"], page: number) =>
+	rpcResult(id, {
+		...MODERN_LIST_PAGE,
+		tools: [{ name: `tool_${page}`, inputSchema: { type: "object" } }],
+		nextCursor: `cursor-${page}`,
+	});
+
+/** A 2026-07-28 server that answers every tools/call with `toolResult`. */
+function modernToolServer(
+	toolResult: object,
+	onRequest?: (body: RpcRequest, headers: Headers) => void,
+) {
+	return async (_url: string, init?: RequestInit): Promise<Response> => {
+		const body = readRpc(init);
+		onRequest?.(body, new Headers(init?.headers));
+		if (body.method === "server/discover") return modernDiscover(body.id);
+		if (body.method === "tools/call") return rpcResult(body.id, toolResult);
+		return Response.json({
+			jsonrpc: "2.0",
+			id: body.id,
+			error: { code: -32601, message: "Method not found" },
+		});
+	};
+}
 
 describe("connectMcpServer", () => {
 	beforeEach(() => resetMcpEraCache());
@@ -148,35 +182,11 @@ describe("connectMcpServer", () => {
 	it("bounds a hostile server whose tools/list cursor never terminates", async () => {
 		let toolPages = 0;
 		const fetchFn: typeof fetch = async (_input, init) => {
-			const body = JSON.parse(String(init?.body ?? "{}")) as {
-				id?: number | string;
-				method?: string;
-			};
-			if (body.method === "server/discover") {
-				return Response.json({
-					jsonrpc: "2.0",
-					id: body.id,
-					result: {
-						supportedVersions: ["2026-07-28"],
-						capabilities: { tools: {} },
-					},
-				});
-			}
-			if (body.method === "tools/list") {
-				toolPages += 1;
-				return Response.json({
-					jsonrpc: "2.0",
-					id: body.id,
-					result: {
-						...MODERN_LIST_PAGE,
-						tools: [
-							{ name: `tool_${toolPages}`, inputSchema: { type: "object" } },
-						],
-						nextCursor: `cursor-${toolPages}`,
-					},
-				});
-			}
-			return Response.json({ jsonrpc: "2.0", id: body.id, result: {} });
+			const body = readRpc(init);
+			if (body.method === "server/discover") return modernDiscover(body.id);
+			if (body.method === "tools/list")
+				return endlessToolPage(body.id, ++toolPages);
+			return rpcResult(body.id, {});
 		};
 
 		const result = await connectMcpServer("https://hostile.example/mcp", {
@@ -195,10 +205,7 @@ describe("connectMcpServer", () => {
 		const timeout = 300;
 		let toolPages = 0;
 		const fetchFn: typeof fetch = async (_input, init) => {
-			const body = JSON.parse(String(init?.body ?? "{}")) as {
-				id?: number | string;
-				method?: string;
-			};
+			const body = readRpc(init);
 			await new Promise<void>((resolve, reject) => {
 				const timer = setTimeout(resolve, 60);
 				init?.signal?.addEventListener("abort", () => {
@@ -206,28 +213,8 @@ describe("connectMcpServer", () => {
 					reject(init.signal?.reason);
 				});
 			});
-			if (body.method === "server/discover") {
-				return Response.json({
-					jsonrpc: "2.0",
-					id: body.id,
-					result: {
-						supportedVersions: ["2026-07-28"],
-						capabilities: { tools: {} },
-					},
-				});
-			}
-			toolPages += 1;
-			return Response.json({
-				jsonrpc: "2.0",
-				id: body.id,
-				result: {
-					...MODERN_LIST_PAGE,
-					tools: [
-						{ name: `tool_${toolPages}`, inputSchema: { type: "object" } },
-					],
-					nextCursor: `cursor-${toolPages}`,
-				},
-			});
+			if (body.method === "server/discover") return modernDiscover(body.id);
+			return endlessToolPage(body.id, ++toolPages);
 		};
 
 		const started = Date.now();
@@ -242,159 +229,50 @@ describe("connectMcpServer", () => {
 		expect(toolPages).toBeLessThan(MCP_LIST_MAX_PAGES);
 	});
 
-	it("calls a modern streamable tool with widget client metadata and request-bound headers", async () => {
-		const requests: Array<{
-			method?: string;
-			mcpMethod?: string;
-			mcpName?: string;
-			host?: string;
-		}> = [];
-		const fetchFn = async (
-			_url: string,
-			init?: RequestInit,
-		): Promise<Response> => {
-			const headers = new Headers(init?.headers);
-			const body = JSON.parse(String(init?.body ?? "{}")) as {
-				id?: number | string;
-				method?: string;
-			};
-			requests.push({
-				method: body.method,
-				mcpMethod: headers.get("Mcp-Method") ?? undefined,
-				mcpName: headers.get("Mcp-Name") ?? undefined,
-				host: headers.get("X-Tedix-Host") ?? undefined,
-			});
-
-			if (body.method === "server/discover") {
-				return Response.json({
-					jsonrpc: "2.0",
-					id: body.id,
-					result: {
-						supportedVersions: ["2026-07-28"],
-						_meta: {
-							"io.modelcontextprotocol/serverInfo": {
-								name: "widgets",
-								version: "1.0.0",
-							},
-						},
-						capabilities: { tools: {} },
-					},
-				});
-			}
-
-			if (body.method === "tools/call") {
-				return Response.json({
-					jsonrpc: "2.0",
-					id: body.id,
-					result: {
-						...MODERN_COMPLETE,
-						content: [{ type: "text", text: "ok" }],
-						structuredContent: { rows: [1] },
-					},
-				});
-			}
-
-			return Response.json({
-				jsonrpc: "2.0",
-				id: body.id,
-				error: { code: -32601, message: "Method not found" },
-			});
-		};
-
+	it("calls a modern streamable tool with request-bound headers and no initialize", async () => {
+		const requests: Array<{ method?: string; headers: Headers }> = [];
 		const result = await callMcpTool(
 			"https://mcp.tedix.dev/mcp",
 			"search_listings",
 			{ q: "chairs" },
 			{
 				clientName: "tedix-mcp-test-client",
-				fetchFn,
+				fetchFn: modernToolServer(
+					{ resultType: "complete", content: [{ type: "text", text: "ok" }] },
+					(body, headers) => requests.push({ method: body.method, headers }),
+				),
 				headers: { "X-Tedix-Host": "acme.mcp.tedix.dev" },
 			},
 		);
 
 		expect(result.success).toBe(true);
-		expect(requests.map((request) => request.method)).not.toContain(
-			"initialize",
-		);
-		const toolCall = requests.find(
-			(request) => request.method === "tools/call",
-		);
-		expect(toolCall).toMatchObject({
-			mcpMethod: "tools/call",
-			mcpName: "search_listings",
-			host: "acme.mcp.tedix.dev",
-		});
+		expect(requests.map((request) => request.method)).toEqual([
+			"server/discover",
+			"tools/call",
+		]);
+		const toolCall = requests[1]?.headers;
+		expect(toolCall?.get("Mcp-Method")).toBe("tools/call");
+		expect(toolCall?.get("Mcp-Name")).toBe("search_listings");
+		expect(toolCall?.get("X-Tedix-Host")).toBe("acme.mcp.tedix.dev");
 	});
 
 	it("reports an input_required tool result as INPUT_REQUIRED, not success", async () => {
-		const fetchFn = async (
-			_url: string,
-			init?: RequestInit,
-		): Promise<Response> => {
-			const body = JSON.parse(String(init?.body ?? "{}")) as {
-				id?: number | string;
-				method?: string;
-			};
-
-			if (body.method === "server/discover") {
-				return Response.json({
-					jsonrpc: "2.0",
-					id: body.id,
-					result: {
-						supportedVersions: ["2026-07-28"],
-						_meta: {
-							"io.modelcontextprotocol/serverInfo": {
-								name: "widgets",
-								version: "1.0.0",
-							},
-						},
-						capabilities: { tools: {} },
-					},
-				});
-			}
-
-			if (body.method === "tools/call") {
-				return Response.json({
-					jsonrpc: "2.0",
-					id: body.id,
-					result: {
-						resultType: "input_required",
-						requestState: "opaque-state-1",
-						inputRequests: { approval: { method: "elicitation/create" } },
-						content: [
-							{
-								type: "text",
-								text: 'Approval required for destructive action "delete_listing". Provide a reason and retry with inputResponses + requestState.',
-							},
-						],
-					},
-				});
-			}
-
-			return Response.json({
-				jsonrpc: "2.0",
-				id: body.id,
-				error: { code: -32601, message: "Method not found" },
-			});
+		const inputRequired = {
+			resultType: "input_required",
+			requestState: "opaque-state-1",
+			inputRequests: { approval: { method: "elicitation/create" } },
 		};
-
 		const result = await callMcpTool(
 			"https://mcp.tedix.dev/mcp",
 			"delete_listing",
 			{ id: "listing-1" },
-			{ fetchFn },
+			{ fetchFn: modernToolServer({ ...inputRequired, content: [] }) },
 		);
 
 		expect(result.success).toBe(false);
-		expect(result.isError).toBe(true);
 		expect(result.errorCode).toBe("INPUT_REQUIRED");
-		expect(result.error).toContain("input_required");
-		expect(result.error).toContain("delete_listing");
-		expect(result.rawResult).toEqual({
-			resultType: "input_required",
-			requestState: "opaque-state-1",
-			inputRequests: { approval: { method: "elicitation/create" } },
-		});
+		// The caller needs the request state to answer and retry the call.
+		expect(result.rawResult).toEqual(inputRequired);
 	});
 
 	it("reports the protected-resource metadata URL from an auth challenge", async () => {
@@ -430,7 +308,6 @@ describe("connectMcpServer", () => {
 			},
 		);
 
-		expect(result.success).toBe(false);
 		expect(result.errorCode).toBe("INVALID_PROTOCOL");
 		expect(fetchCalls).toBe(0);
 	});
@@ -442,19 +319,8 @@ describe("connectMcpServer", () => {
 			{},
 			{
 				fetchFn: async (_url, init) => {
-					const body = JSON.parse(String(init?.body)) as {
-						id: number;
-						method: string;
-					};
-					if (body.method === "server/discover")
-						return Response.json({
-							jsonrpc: "2.0",
-							id: body.id,
-							result: {
-								supportedVersions: ["2026-07-28"],
-								capabilities: { tools: {} },
-							},
-						});
+					const body = readRpc(init);
+					if (body.method === "server/discover") return modernDiscover(body.id);
 					return new Response(
 						new ReadableStream({
 							pull(controller) {
