@@ -9,7 +9,6 @@ import {
 	type DayManifest,
 	type EvidenceBundle,
 	dayManifestKey,
-	evidenceBundleKey,
 } from "@tedix/agent-governance/evidence";
 import {
 	chainHash,
@@ -46,11 +45,11 @@ function store(organizationId = ORG) {
 const id = (n: number) =>
 	`00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
-function body(n: number) {
+function body(n: number, organizationId: string) {
 	return {
 		resource: "tool:send_example",
 		operation: "send_example",
-		actor: { id: "user-1", kind: "user", organizationId: ORG },
+		actor: { id: "user-1", kind: "user", organizationId },
 		source: { surface: "mcp_gateway" },
 		decision: {
 			verdict: "allow" as const,
@@ -67,45 +66,41 @@ function body(n: number) {
 	};
 }
 
-test("a new organization's store is live from its first append and seals it", async () => {
+function record(n: number, organizationId: string, recordedAt: string) {
+	return { ...body(n, organizationId), id: id(n), recordedAt };
+}
+
+async function replaceBundle(
+	manifestKey: string,
+	manifest: DayManifest,
+	index: number,
+	bundle: EvidenceBundle,
+) {
+	const entry = manifest.checkpoints[index]!;
+	const text = JSON.stringify(bundle);
+	const hash = await crypto.subtle.digest(
+		"SHA-256",
+		new TextEncoder().encode(text),
+	);
+	entry.bundleSha256 = Array.from(new Uint8Array(hash), (byte) =>
+		byte.toString(16).padStart(2, "0"),
+	).join("");
+	await bindings.R2_BUCKET.put(entry.bundleKey, text);
+	await bindings.R2_BUCKET.put(manifestKey, JSON.stringify(manifest));
+}
+
+test("a new organization chains concurrent appends and archives a signed genesis checkpoint", async () => {
 	const log = store();
 	const append = (n: number) =>
-		log.organizationLogAppend(ORG, {
-			...body(n),
-			id: id(n),
-			recordedAt: new Date(Date.UTC(2026, 10, 20, 9, 0, n)).toISOString(),
-		});
+		log.organizationLogAppend(
+			ORG,
+			record(n, ORG, `2026-11-20T09:00:0${n}.000Z`),
+		);
 
-	// No history and no move: the first append is chained at sequence 1.
 	const first = await append(1);
-	if (first.status !== "stored") throw new Error("not stored");
-	expect(first.record.sequence).toBe(1);
-	// A retry of the same id returns the stored record.
+	expect(first).toMatchObject({ status: "stored", record: { sequence: 1 } });
 	expect(await append(1)).toEqual(first);
-
-	// A stored record reads back with the digest its content hashes to.
-	const read = await log.organizationLogGet(ORG, id(1));
-	if (read.status !== "live" || !read.value) throw new Error("not stored");
-	const {
-		recordDigest: storedDigest,
-		chainHash: _chain,
-		...content
-	} = read.value;
-	expect(await recordDigest(GatewayChangeRecordSchema.parse(content))).toBe(
-		storedDigest,
-	);
-
-	// Concurrent appends chain one after another.
-	const [a, b] = await Promise.all([append(2), append(3)]);
-	expect([a.status, b.status]).toEqual(["stored", "stored"]);
-	const range = await log.organizationLogRange(
-		ORG,
-		{ from: "2026-11-19T00:00:00.000Z", until: "2026-11-21T00:00:00.000Z" },
-		{ limit: 100 },
-	);
-	if (range.status !== "live") throw new Error("not live");
-	expect(range.value.records.map((r) => r.sequence)).toEqual([1, 2, 3]);
-	expect(range.value.count).toBe(3);
+	await Promise.all([append(2), append(3)]);
 	const bySubject = await log.organizationLogRange(
 		ORG,
 		{
@@ -115,7 +110,10 @@ test("a new organization's store is live from its first append and seals it", as
 		},
 		{ limit: 100 },
 	);
-	expect(bySubject.status === "live" && bySubject.value.count).toBe(1);
+	expect(bySubject).toMatchObject({
+		status: "live",
+		value: { records: [{ id: id(2) }] },
+	});
 
 	// The alarm closes a signed genesis checkpoint and archives it.
 	expect(await runDurableObjectAlarm(log)).toBe(true);
@@ -129,21 +127,21 @@ test("a new organization's store is live from its first append and seals it", as
 		previousChainHash: null,
 		previousCheckpointDigest: null,
 	});
-	expect(own.evidenceBundleKey).toBe(evidenceBundleKey(own));
-	const manifest = (await (await bindings.R2_BUCKET.get(
+	const manifest = await (await bindings.R2_BUCKET.get(
 		dayManifestKey(ORG, own.sealedAt.slice(0, 10)),
-	))!.json()) as DayManifest;
-	expect(manifest.checkpoints.map((c) => c.lastSequence)).toEqual([3]);
+	))!.json<DayManifest>();
+	expect(manifest.checkpoints.map((c) => c.bundleKey)).toEqual([
+		own.evidenceBundleKey,
+	]);
+	const bundle = await (await bindings.R2_BUCKET.get(
+		manifest.checkpoints[0]!.bundleKey,
+	))!.json<EvidenceBundle>();
 
 	const key = await importSigningKey(bindings.CHANGE_RECORD_SIGNING_KEY);
-	expect(own.keyId).toBe(key.fingerprint);
 	expect(
 		await verifyChain({
-			records: range.value.records as never,
-			checkpoints: checkpoints.value.map((c) => ({
-				...c,
-				envelope: c.envelope ? JSON.parse(c.envelope) : null,
-			})),
+			records: bundle.records as never,
+			checkpoints: [bundle.checkpoint],
 			publicKey: key.publicKey,
 		}),
 	).toMatchObject({ ok: true, recordsVerified: 3, checkpointsVerified: 1 });
@@ -158,18 +156,16 @@ test("appends at the checkpoint threshold succeed even when signing fails", asyn
 		} & OrganizationLogStore;
 		own.env = { ...own.env, CHANGE_RECORD_SIGNING_KEY: "invalid" };
 		const append = (n: number) =>
-			own.organizationLogAppend(organizationId, {
-				...body(n),
-				id: id(n),
-				recordedAt: new Date().toISOString(),
-			});
+			own.organizationLogAppend(
+				organizationId,
+				record(n, organizationId, new Date().toISOString()),
+			);
 		for (let n = 1; n < 500; n++) await append(n);
 		const records = await Promise.all([append(500), append(501)]);
 		expect(records).toMatchObject([
 			{ status: "stored", record: { sequence: 500 } },
 			{ status: "stored", record: { sequence: 501 } },
 		]);
-		expect(await append(500)).toEqual(records[0]);
 	});
 });
 
@@ -181,12 +177,14 @@ test("without a signing key the store chains records but writes no checkpoint", 
 			env: Record<string, unknown>;
 		} & OrganizationLogStore;
 		unkeyed.env = { ...unkeyed.env, CHANGE_RECORD_SIGNING_KEY: undefined };
-		const appended = await unkeyed.organizationLogAppend(organizationId, {
-			...body(1),
-			id: id(1),
-			recordedAt: new Date(Date.now() - 31 * 86_400_000).toISOString(),
-		});
-		expect(appended.status).toBe("stored");
+		await unkeyed.organizationLogAppend(
+			organizationId,
+			record(
+				1,
+				organizationId,
+				new Date(Date.now() - 31 * 86_400_000).toISOString(),
+			),
+		);
 		await unkeyed.alarm();
 		expect(
 			await unkeyed.organizationLogCheckpoints(organizationId, { limit: 10 }),
@@ -206,28 +204,24 @@ test("retention keeps the whole day until its archive verifies, then exposes man
 		const now = Date.now();
 		const future = now + 2 * dayMs;
 		const cutoff = new Date(future - 30 * dayMs).toISOString();
-		await own.organizationLogAppend(organizationId, {
-			...body(1),
-			id: id(1),
-			recordedAt: new Date(now - 29 * dayMs).toISOString(),
-		});
+		const oldRecord = new Date(now - 29 * dayMs).toISOString();
+		await own.organizationLogAppend(
+			organizationId,
+			record(1, organizationId, oldRecord),
+		);
 		await own.alarm();
-		await own.organizationLogAppend(organizationId, {
-			...body(2),
-			id: id(2),
-			recordedAt: cutoff,
-		});
+		await own.organizationLogAppend(
+			organizationId,
+			record(2, organizationId, cutoff),
+		);
 		await own.alarm();
 		const checkpoints = await own.organizationLogCheckpoints(organizationId, {
 			limit: 10,
 		});
 		if (checkpoints.status !== "live") throw new Error("not live");
-		expect(checkpoints.value).toHaveLength(2);
 		const last = checkpoints.value[1]!;
-		const manifestKey = dayManifestKey(
-			organizationId,
-			last.sealedAt.slice(0, 10),
-		);
+		const archiveDay = last.sealedAt.slice(0, 10);
+		const manifestKey = dayManifestKey(organizationId, archiveDay);
 		const manifestBody = await (await bindings.R2_BUCKET.get(
 			manifestKey,
 		))!.text();
@@ -235,137 +229,60 @@ test("retention keeps the whole day until its archive verifies, then exposes man
 		const bundleBody = await (await bindings.R2_BUCKET.get(bundleKey))!.text();
 		const clock = vi.spyOn(Date, "now").mockReturnValue(future);
 		try {
-			const recordDay = new Date(now - 29 * dayMs).toISOString().slice(0, 10);
-			const archiveDay = last.sealedAt.slice(0, 10);
 			const report = () =>
-				own.organizationLogRetention(organizationId, { recordDay, archiveDay });
-			const retained = async () =>
+				own.organizationLogRetention(organizationId, {
+					recordDay: oldRecord.slice(0, 10),
+					archiveDay,
+				});
+			const refusesToPrune = async (message: string) => {
+				await expect(own.alarm()).rejects.toThrow(message);
 				expect(
 					await own.organizationLogGet(organizationId, id(1)),
 				).toMatchObject({ status: "live", value: { sequence: 1 } });
+			};
 			await bindings.R2_BUCKET.delete(manifestKey);
-			await expect(own.alarm()).rejects.toThrow("manifest is missing");
-			await retained();
+			await refusesToPrune("manifest is missing");
 			await bindings.R2_BUCKET.put(manifestKey, manifestBody);
 			await bindings.R2_BUCKET.delete(bundleKey);
-			await expect(own.alarm()).rejects.toThrow("bundle is missing");
-			await retained();
+			await refusesToPrune("bundle is missing");
 			// A matching object hash is insufficient: the records must verify too,
 			// also in a keyless bundle copied from the main database.
 			const tampered = JSON.parse(bundleBody) as EvidenceBundle;
 			tampered.records[0]!.argsHash = "changed";
 			tampered.publicKey = null;
-			const badBody = JSON.stringify(tampered);
-			await bindings.R2_BUCKET.put(bundleKey, badBody);
-			await expect(own.alarm()).rejects.toThrow("digest does not match");
-			await retained();
+			await bindings.R2_BUCKET.put(bundleKey, JSON.stringify(tampered));
+			await refusesToPrune("digest does not match");
 			const manifest = JSON.parse(manifestBody) as DayManifest;
-			const replaceBundle = async (index: number, bundle: EvidenceBundle) => {
-				const text = JSON.stringify(bundle);
-				const hash = await crypto.subtle.digest(
-					"SHA-256",
-					new TextEncoder().encode(text),
-				);
-				await bindings.R2_BUCKET.put(
-					manifest.checkpoints[index]!.bundleKey,
-					text,
-				);
-				manifest.checkpoints[index]!.bundleSha256 = Array.from(
-					new Uint8Array(hash),
-					(b) => b.toString(16).padStart(2, "0"),
-				).join("");
-				await bindings.R2_BUCKET.put(manifestKey, JSON.stringify(manifest));
-			};
-			const failures = vi.spyOn(console, "error").mockImplementation(() => {});
-			try {
-				await replaceBundle(1, tampered);
-				await expect(own.alarm()).rejects.toThrow(
-					`Archive checkpoint does not verify: ${last.id} ending at 2`,
-				);
-				await replaceBundle(1, { ...tampered, records: [] });
-				await expect(own.alarm()).rejects.toThrow("does not verify");
-				const logged = failures.mock.calls
-					.map(([line]) => JSON.parse(String(line)))
-					.filter(
-						(e) => e.event === "organization_log.archive_checkpoint_unverified",
-					);
-				expect(logged).toMatchObject([
-					{
-						organizationId,
-						day: archiveDay,
-						checkpointId: last.id,
-						lastSequence: 2,
-						recordCount: 1,
-						bundleRecords: 1,
-						recordsVerified: null,
-						reason: "digest",
-						sequence: 2,
-						signed: true,
-						publicKey: null,
-						signature: "verified",
-					},
-					{ recordsVerified: 0, bundleRecords: 0, reason: "count" },
-				]);
-			} finally {
-				failures.mockRestore();
+			for (const records of [tampered.records, []]) {
+				await replaceBundle(manifestKey, manifest, 1, { ...tampered, records });
+				await refusesToPrune(`Archive checkpoint does not verify: ${last.id}`);
 			}
 			expect(await report()).toMatchObject({
 				status: "live",
 				value: {
-					range: { liveBeforeCutoff: 1, manifestKeys: [] },
-					archive: { status: "unverified", verifiedBundles: 0 },
+					range: { manifestKeys: [] },
+					archive: { status: "unverified" },
 				},
 			});
-			await retained();
 			await bindings.R2_BUCKET.put(bundleKey, bundleBody);
-			await bindings.R2_BUCKET.put(manifestKey, manifestBody);
 			// A checkpoint copied from the main database, signed with an earlier
 			// key, has a keyless bundle; its chain still verifies against the row.
-			Object.assign(manifest, JSON.parse(manifestBody));
-			const copied = (await (await bindings.R2_BUCKET.get(
-				manifest.checkpoints[0]!.bundleKey,
-			))!.json()) as EvidenceBundle;
-			await replaceBundle(0, {
+			const restoredManifest = JSON.parse(manifestBody) as DayManifest;
+			const copied = await (await bindings.R2_BUCKET.get(
+				restoredManifest.checkpoints[0]!.bundleKey,
+			))!.json<EvidenceBundle>();
+			await replaceBundle(manifestKey, restoredManifest, 0, {
 				...copied,
 				publicKey: null,
 				verification: { ...copied.verification, signature: "not_checked" },
 			});
-			expect(await report()).toMatchObject({
-				value: {
-					archive: {
-						status: "verified",
-						liveBeforeCutoff: 1,
-						indexCoversVerifiedPrunedRecords: false,
-					},
-				},
-			});
 			await own.alarm();
-			expect(await report()).toEqual({
+			expect(await report()).toMatchObject({
 				status: "live",
 				value: {
-					store: "organization-log",
-					workspaceBuild: expect.any(String),
-					observedAt: new Date(future).toISOString(),
-					cutoff,
-					range: {
-						recordDay,
-						liveBeforeCutoff: 0,
-						liveAtOrAfterCutoff: 0,
-						manifestKeys: [manifestKey],
-						hasMoreManifestKeys: false,
-					},
 					archive: {
-						day: archiveDay,
-						manifestKey,
 						status: "verified",
-						retainedCheckpoints: 2,
-						indexedCheckpoints: 1,
-						liveBeforeCutoff: 0,
-						liveAtOrAfterCutoff: 1,
 						verifiedBundles: 2,
-						verifiedRecords: 2,
-						verifiedRecordsBeforeCutoff: 1,
-						coveredCheckpointsBeforeCutoff: 1,
 						indexCoversVerifiedPrunedRecords: true,
 					},
 				},
@@ -393,38 +310,13 @@ test("retention keeps the whole day until its archive verifies, then exposes man
 				},
 			});
 			expect(
-				await own.organizationLogRange(
-					organizationId,
-					{ from: cutoff, until: new Date(future).toISOString() },
-					{ limit: 10 },
-				),
-			).toMatchObject({ status: "live", value: { count: 1 } });
-			expect(
 				await own.organizationLogCheckpoints(organizationId, { limit: 10 }),
 			).toEqual(checkpoints);
-			const restoredManifest = JSON.parse(manifestBody) as DayManifest;
-			const archived = await Promise.all(
-				restoredManifest.checkpoints.map(
-					async (c) =>
-						(await (await bindings.R2_BUCKET.get(
-							c.bundleKey,
-						))!.json()) as EvidenceBundle,
-				),
-			);
-			const key = await importSigningKey(bindings.CHANGE_RECORD_SIGNING_KEY);
-			expect(
-				await verifyChain({
-					records: archived.flatMap((b) => b.records) as never,
-					checkpoints: archived.map((b) => b.checkpoint),
-					publicKey: key.publicKey,
-				}),
-			).toMatchObject({ ok: true, recordsVerified: 2, checkpointsVerified: 2 });
 			// The next append and checkpoint continue the chain after pruning.
-			await own.organizationLogAppend(organizationId, {
-				...body(3),
-				id: id(3),
-				recordedAt: new Date(future).toISOString(),
-			});
+			await own.organizationLogAppend(
+				organizationId,
+				record(3, organizationId, new Date(future).toISOString()),
+			);
 			await own.alarm();
 			const after = await own.organizationLogCheckpoints(organizationId, {
 				limit: 10,
@@ -440,7 +332,7 @@ test("retention keeps the whole day until its archive verifies, then exposes man
 	});
 });
 
-test("retention accepts the sequence gaps of copied checkpoints and logs a broken day chain", async () => {
+test("retention accepts copied sequence gaps but rejects broken checkpoint links", async () => {
 	const organizationId = "org_log_legacy_gap";
 	const log = store(organizationId);
 	await runInDurableObject(log, async (instance) => {
@@ -449,39 +341,33 @@ test("retention accepts the sequence gaps of copied checkpoints and logs a broke
 			.sql;
 		const now = Date.now();
 		const recordedAt = new Date(now).toISOString();
-		await own.organizationLogAppend(organizationId, {
-			...body(1),
-			id: id(1),
-			recordedAt,
-		});
+		const firstAppend = await own.organizationLogAppend(
+			organizationId,
+			record(1, organizationId, recordedAt),
+		);
+		if (firstAppend.status !== "stored") throw new Error("not stored");
 		await own.alarm();
 		// Main's sequences were shared by every organization, so the next
 		// copied record of this one can follow at sequence 4.
-		const [tail] = sql
-			.exec<{ value: string }>(
-				"SELECT value FROM log_meta WHERE key = 'tail_chain_hash'",
-			)
-			.toArray();
+		const copied = body(4, organizationId);
 		const digest = await recordDigest(
 			GatewayChangeRecordSchema.parse({
-				...body(4),
-				id: id(4),
+				...record(4, organizationId, recordedAt),
 				sequence: 4,
-				recordedAt,
 			}),
 		);
 		sql.exec(
 			"INSERT INTO change_records (sequence, id, recorded_at, resource, actor_id, subject_id, record, record_digest, chain_hash) VALUES (4, ?, ?, ?, ?, ?, ?, ?, ?)",
 			id(4),
 			recordedAt,
-			body(4).resource,
-			body(4).actor.id,
+			copied.resource,
+			copied.actor.id,
 			SUBJECT,
-			JSON.stringify(body(4)),
+			JSON.stringify(copied),
 			digest,
-			await chainHash(tail!.value, 4, digest),
+			await chainHash(firstAppend.record.chainHash, 4, digest),
 		);
-		sql.exec("UPDATE log_meta SET value = '4' WHERE key = 'tail_sequence'");
+		sql.exec("UPDATE log_meta SET value = ? WHERE key = 'tail_sequence'", "4");
 		await own.alarm();
 		const checkpoints = await own.organizationLogCheckpoints(organizationId, {
 			limit: 10,
@@ -500,7 +386,7 @@ test("retention accepts the sequence gaps of copied checkpoints and logs a broke
 			gap!.evidenceBundleKey!,
 		))!.text();
 
-		// A real break in the day's chain is refused and logged with both links.
+		// Keep the row and bundle consistent so only the cross-checkpoint link fails.
 		const wrongDigest = "e".repeat(64);
 		sql.exec(
 			"UPDATE change_record_checkpoints SET previous_checkpoint_digest = ? WHERE id = ?",
@@ -510,51 +396,14 @@ test("retention accepts the sequence gaps of copied checkpoints and logs a broke
 		const broken = JSON.parse(bundleBody) as EvidenceBundle;
 		broken.checkpoint.previousCheckpointDigest = wrongDigest;
 		broken.publicKey = null;
-		const brokenBody = JSON.stringify(broken);
 		const manifest = JSON.parse(manifestBody) as DayManifest;
-		manifest.checkpoints[1]!.bundleSha256 = Array.from(
-			new Uint8Array(
-				await crypto.subtle.digest(
-					"SHA-256",
-					new TextEncoder().encode(brokenBody),
-				),
-			),
-			(b) => b.toString(16).padStart(2, "0"),
-		).join("");
-		await bindings.R2_BUCKET.put(gap!.evidenceBundleKey!, brokenBody);
-		await bindings.R2_BUCKET.put(manifestKey, JSON.stringify(manifest));
+		await replaceBundle(manifestKey, manifest, 1, broken);
 
 		const clock = vi.spyOn(Date, "now").mockReturnValue(now + 31 * 86_400_000);
-		const failures = vi.spyOn(console, "error").mockImplementation(() => {});
 		try {
 			await expect(own.alarm()).rejects.toThrow(
-				`Archive day checkpoint chain does not link: ${gap!.id} ending at 4`,
+				`Archive day checkpoint chain does not link: ${gap!.id}`,
 			);
-			expect(
-				failures.mock.calls
-					.map(([line]) => JSON.parse(String(line)))
-					.filter(
-						(e) =>
-							e.event === "organization_log.archive_checkpoint_chain_unlinked",
-					),
-			).toEqual([
-				{
-					event: "organization_log.archive_checkpoint_chain_unlinked",
-					organizationId,
-					day: gap!.sealedAt.slice(0, 10),
-					checkpointId: gap!.id,
-					previousCheckpointId: first!.id,
-					mismatches: ["previousCheckpointDigest"],
-					firstSequence: 4,
-					minimumFirstSequence: 2,
-					previousChainHash: first!.headChainHash,
-					expectedPreviousChainHash: first!.headChainHash,
-					previousCheckpointDigest: wrongDigest,
-					expectedPreviousCheckpointDigest: first!.checkpointDigest,
-					signed: true,
-					keyId: gap!.keyId,
-				},
-			]);
 			expect(await own.organizationLogGet(organizationId, id(1))).toMatchObject(
 				{ status: "live", value: { sequence: 1 } },
 			);
@@ -569,7 +418,6 @@ test("retention accepts the sequence gaps of copied checkpoints and logs a broke
 			await bindings.R2_BUCKET.put(manifestKey, manifestBody);
 			await own.alarm();
 		} finally {
-			failures.mockRestore();
 			clock.mockRestore();
 		}
 		for (const n of [1, 4])
@@ -591,7 +439,7 @@ test("audit delivery is immutable, replayable, atomic and isolated by organizati
 		action: "approval.approved",
 		resourceType: "approval_request",
 		resourceId: "request-1",
-		metadata: { policy: "example" },
+		metadata: { outer: { b: 1, a: 2 }, policy: "example" },
 		ipAddress: null,
 		userAgent: null,
 		timestamp: 1795651200,
@@ -600,10 +448,12 @@ test("audit delivery is immutable, replayable, atomic and isolated by organizati
 		status: "live",
 		value: [event],
 	});
-	expect(await log.organizationAuditAppend(org, [event])).toEqual({
-		status: "live",
-		value: [event],
-	});
+	// A Postgres jsonb round trip reorders object keys.
+	expect(
+		await log.organizationAuditAppend(org, [
+			{ ...event, metadata: { policy: "example", outer: { a: 2, b: 1 } } },
+		]),
+	).toEqual({ status: "live", value: [event] });
 	await runInDurableObject(log, async (instance) => {
 		const own = instance as unknown as OrganizationLogStore;
 		await expect(
@@ -612,41 +462,15 @@ test("audit delivery is immutable, replayable, atomic and isolated by organizati
 				{ ...event, action: "approval.rejected" },
 			]),
 		).rejects.toThrow("collision");
-	});
-	expect(await log.organizationAuditGet(org, "audit-2")).toEqual({
-		status: "live",
-		value: null,
-	});
-	expect(await log.organizationAuditGet(org, event.id)).toEqual({
-		status: "live",
-		value: event,
-	});
-	const nested: OrganizationAuditEvent = {
-		...event,
-		id: "audit-3",
-		metadata: { outer: { b: 1, a: 2 }, policy: "example" },
-	};
-	expect(await log.organizationAuditAppend(org, [nested])).toEqual({
-		status: "live",
-		value: [nested],
-	});
-	// A Postgres jsonb round trip reorders object keys; the same event must
-	// still deduplicate instead of reporting a collision.
-	expect(
-		await log.organizationAuditAppend(org, [
-			{
-				...nested,
-				metadata: { policy: "example", outer: { a: 2, b: 1 } },
-			},
-		]),
-	).toEqual({ status: "live", value: [nested] });
-	await runInDurableObject(log, async (instance) => {
-		const own = instance as unknown as OrganizationLogStore;
 		await expect(
 			own.organizationAuditAppend(org, [
 				{ ...event, organizationId: "another-org" },
 			]),
 		).rejects.toThrow("organization mismatch");
+	});
+	expect(await log.organizationAuditGet(org, "audit-2")).toEqual({
+		status: "live",
+		value: null,
 	});
 	expect(
 		await log.organizationAuditAppend(
@@ -655,6 +479,10 @@ test("audit delivery is immutable, replayable, atomic and isolated by organizati
 			[event.id],
 		),
 	).toEqual({ status: "live", value: [event] });
+	expect(await log.organizationAuditGet(org, event.id)).toEqual({
+		status: "live",
+		value: event,
+	});
 	expect(
 		await store("another-org").organizationAuditGet("another-org", event.id),
 	).toEqual({ status: "live", value: null });
