@@ -1,5 +1,5 @@
 import { writeAggregateActivationEpoch } from "./aggregate-activation-epoch";
-import { internalToolCache } from "./aggregate-internal-tools";
+import { internalToolCache } from "./aggregate-internal-tool-cache";
 import {
 	aggregateSurfaceCache,
 	releaseAggregateSchemaCaches,

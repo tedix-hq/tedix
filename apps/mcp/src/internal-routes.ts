@@ -1,4 +1,4 @@
-import { invalidateToolDefinitionsByScope } from "./aggregate-internal-tools";
+import { invalidateToolDefinitionsByScope } from "./aggregate-internal-tool-cache";
 import { invalidateOrgSkillDiscovery } from "./mcp/skill-discovery-cache";
 import { toolCallCountStub } from "./tool-call-counts";
 import { purgeAggregateSurfaceCaches } from "./aggregate-surface-cache-purge";

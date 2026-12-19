@@ -52,6 +52,16 @@ export type AggregateAppEntry = {
 	forwardedQueryParams?: Record<string, string>;
 };
 
+export type AggregateSourceRef = Pick<
+	AggregateAppEntry,
+	"slug" | "appId" | "hostOrganizationId"
+>;
+
+export type InternalToolSelection = Pick<
+	AggregateAppEntry,
+	"endpointPrefixes" | "toolIds" | "projection"
+>;
+
 export interface InternalResolveResult {
 	tools: InternalAppTool[];
 	/** Source app opted into provider-owned host delegation (embedded widget only). */

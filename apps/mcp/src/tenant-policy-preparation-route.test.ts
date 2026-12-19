@@ -13,7 +13,7 @@ const {
 	invalidateDefinitions: vi.fn(),
 	invalidateScopes: vi.fn(),
 }));
-vi.mock(import("./aggregate-internal-tools"), async (importOriginal) => ({
+vi.mock(import("./aggregate-internal-tool-cache"), async (importOriginal) => ({
 	...(await importOriginal()),
 	invalidateToolDefinitionsByScope: invalidateDefinitions,
 }));

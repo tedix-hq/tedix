@@ -5,10 +5,10 @@ import { UPSTREAM_ATTEMPT_TIMEOUT_MS } from "./upstream";
 import {
 	internalToolCacheKey,
 	internalToolInFlight,
-	isAggregateSourceVisited,
 	loadInternalTools,
-	type UpstreamAppWithTools,
-} from "./aggregate-internal-tools";
+} from "./aggregate-internal-tool-cache";
+import type { UpstreamAppWithTools } from "./aggregate-internal-tool-hydration";
+import { isAggregateSourceVisited } from "./aggregate-internal-tools";
 import { contentFreeMcpException, createMcpLogger } from "./log";
 const log = createMcpLogger("mcp.router");
 

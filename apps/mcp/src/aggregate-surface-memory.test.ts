@@ -25,10 +25,8 @@ vi.mock("./aggregate-prefetch", () => ({
 	prefetchAggregateEntries: vi.fn(async () => undefined),
 }));
 
-import {
-	toInternalResolveResult,
-	internalToolCache,
-} from "./aggregate-internal-tools";
+import { internalToolCache } from "./aggregate-internal-tool-cache";
+import { toInternalResolveResult } from "./aggregate-internal-tool-hydration";
 import { discoverAggregateEntry } from "./aggregate-discover";
 import { loadGatewayToolDefinition } from "./aggregate-gateway-index";
 import {

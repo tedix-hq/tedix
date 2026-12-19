@@ -3,7 +3,7 @@ import {
 	rememberAggregateSurface,
 } from "../../src/aggregate-surface-cache";
 import { discoveryShardR2Key } from "../../src/aggregate-discovery-shard-storage";
-import { internalToolCache } from "../../src/aggregate-internal-tools";
+import { internalToolCache } from "../../src/aggregate-internal-tool-cache";
 import { hydrateRequestAggregateApps } from "../../src/mcp-request-catalog-aggregate-apps";
 import type { CachedAppData } from "../../src/mcp/app-context-cache";
 import { buildMcpServer } from "../../src/mcp/server-factory";

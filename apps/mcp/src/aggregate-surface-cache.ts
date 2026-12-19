@@ -1,4 +1,4 @@
-import { internalToolCache } from "./aggregate-internal-tools";
+import { internalToolCache } from "./aggregate-internal-tool-cache";
 import type { AggregatedMcpSurface } from "./aggregate-types";
 
 export type AggregateSurfaceCacheEntry = {
