@@ -358,8 +358,13 @@ export async function runTediMcpAccessBatchOnTargets(params: {
 					}
 				} catch (error) {
 					failed += 1;
-					item.error =
-						error instanceof Error ? error.message : "AIH repair failed";
+					item.error = "AIH repair failed";
+					console.warn({
+						event: "tedi_mcp_access_repair_failed",
+						tediId: tedi.id,
+						appId: app.id,
+						exception: safeExceptionTopology(error),
+					});
 				}
 			}
 

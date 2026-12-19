@@ -19,7 +19,9 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 
 const mocks = vi.hoisted(() => ({
+	attestTediDescopeSubject: vi.fn(),
 	ensureTediAihClientForApp: vi.fn(),
+	validateTediAihClientForApp: vi.fn(),
 	getManagementClient: vi.fn(() => ({}) as never),
 	getAssignedAppRoles: vi.fn(),
 	getAppRoleStateForMutation: vi.fn(),
@@ -45,7 +47,9 @@ vi.mock("../../lib/tedi-aih-client-sync", async (importOriginal) => {
 	const actual = await importOriginal<Record<string, unknown>>();
 	return {
 		...actual,
+		attestTediDescopeSubject: mocks.attestTediDescopeSubject,
 		ensureTediAihClientForApp: mocks.ensureTediAihClientForApp,
+		validateTediAihClientForApp: mocks.validateTediAihClientForApp,
 	};
 });
 
@@ -160,6 +164,68 @@ beforeEach(() => {
 		observer: false,
 	});
 	mocks.getAppsByOrganization.mockResolvedValue([]);
+});
+
+it("returns a fixed batch repair error and logs only safe exception metadata", async () => {
+	const identity = {
+		source: "descope_management_api",
+		subjectId: "descope-user-1",
+		subjectIdMatches: true,
+		expectedLoginId: "test-tedi",
+		loginIdPresent: true,
+		entityTypeMatches: true,
+		tediIdMatches: true,
+		verified: true,
+		checkedAt: "2026-01-01T00:00:00Z",
+	};
+	mocks.attestTediDescopeSubject.mockResolvedValueOnce(identity);
+	mocks.getAssignedAppRoles.mockResolvedValueOnce({ [APP_ID]: "observer" });
+	mocks.validateTediAihClientForApp.mockResolvedValueOnce({
+		status: "invalid",
+		ok: false,
+		appId: APP_ID,
+		appSlug: "test-app",
+		tediId: TEDI_ID,
+		role: "observer",
+		clientName: "test-client",
+		expectedScopes: ["mcp:catalog"],
+		clientScopes: [],
+		missingScopes: ["mcp:catalog"],
+		extraScopes: [],
+		secrets: {
+			appClientId: false,
+			appClientSecret: false,
+			resourceClientId: false,
+			resourceClientSecret: false,
+		},
+		identity,
+		evidenceRefs: [],
+	});
+	const providerMessage = "Descope rejected test provider credential";
+	mocks.ensureTediAihClientForApp.mockRejectedValueOnce(
+		new Error(providerMessage, { cause: new TypeError("provider payload") }),
+	);
+	const client = createRouterClient(tediAppAssignmentsContractRouter, {
+		context: context(),
+	});
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	try {
+		const result = await client.repairMcpAccessBatch({
+			appId: APP_ID,
+			tediId: TEDI_ID,
+		});
+
+		expect(result.failed).toBe(1);
+		expect(result.items[0]?.error).toBe("AIH repair failed");
+		expect(warn).toHaveBeenCalledWith({
+			event: "tedi_mcp_access_repair_failed",
+			tediId: TEDI_ID,
+			appId: APP_ID,
+			exception: { type: "Error", cause: { type: "TypeError" } },
+		});
+	} finally {
+		warn.mockRestore();
+	}
 });
 
 it.each(["validateMcpAccess", "validateMcpAccessBatch"] as const)(
