@@ -1,9 +1,4 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import * as z from "zod";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
 import { readWorkspaceCredentials } from "./credential-store";
 import { resolveCliSelectors } from "./organization-target";
 import { parseOptions } from "./options";
@@ -13,230 +8,24 @@ import { checkoutRepository, mainLaneCommits } from "./lane-landing";
 import {
 	ghApiBytes,
 	readCertifiedShipPlan,
-	ShipPlanLagSchema,
 	shipReceiptsRepository,
-	ShipRunSchema,
 	shipWorkflowId,
 } from "./ship-plan";
-
-const FullSha = z.string().regex(/^[0-9a-f]{40}$/);
-export const DeploymentSchema = z.object({ url: z.url(), sha: FullSha });
-
-const ghApiJson = async (path: string): Promise<unknown> =>
-	JSON.parse(
-		(
-			await promisify(execFile)("gh", ["api", path], {
-				encoding: "utf8",
-				timeout: 30_000,
-				maxBuffer: 16 * 1024 * 1024,
-			})
-		).stdout,
-	);
-
-const CompareSchema = z.object({
-	status: z.enum(["ahead", "identical", "behind", "diverged"]),
-});
-
-async function assertOnTargetMain(
-	api: (path: string) => Promise<unknown>,
-	target: string,
-	ancestor: string,
-	descendant: string,
-) {
-	const { status } = CompareSchema.parse(
-		await api(`repos/${target}/compare/${ancestor}...${descendant}`),
-	);
-	if (status !== "ahead" && status !== "identical")
-		throw new Error(`${ancestor} is not on ${target} main`);
-}
-
-/**
- * Deploy proof for a repository whose changes ship through Ship workflow
- * runs instead of a deployed service's health revision: the commits must be
- * on its main and inside the head of its latest successful main Ship run.
- */
-async function shipDeployments(
-	target: string,
-	commits: string[],
-	workflowId: number,
-	api: (path: string) => Promise<unknown>,
-): Promise<z.infer<typeof DeploymentSchema>[]> {
-	const main = z
-		.object({ object: z.object({ sha: FullSha }) })
-		.parse(await api(`repos/${target}/git/ref/heads/main`)).object.sha;
-	for (const commit of commits)
-		await assertOnTargetMain(api, target, commit, main);
-	const { workflow_runs } = z
-		.object({ workflow_runs: z.array(ShipRunSchema) })
-		.parse(
-			await api(
-				`repos/${target}/actions/workflows/${workflowId}/runs?branch=main&status=success&per_page=1`,
-			),
-		);
-	const run = workflow_runs[0];
-	if (
-		!run ||
-		run.status !== "completed" ||
-		run.conclusion !== "success" ||
-		run.head_branch !== "main"
-	)
-		throw new Error(`${target} has no successful Ship run on main`);
-	await assertOnTargetMain(api, target, run.head_sha, main);
-	for (const commit of commits)
-		await assertOnTargetMain(api, target, commit, run.head_sha);
-	return [
-		{
-			url: `https://github.com/${target}/actions/runs/${run.id}`,
-			sha: run.head_sha,
-		},
-	];
-}
-
-const deployedApps = {
-	api: "apps/api",
-	os: "apps/os",
-	builder: "apps/cms",
-	mcp: "apps/mcp",
-	tedi: "apps/tedi-runtime",
-	cms: "apps/cms",
-	desktop: "apps/desktop",
-	cli: "packages/cli",
-} as const;
-
-type DeployedApp = keyof typeof deployedApps;
-
-const shipSurfaceNames: Partial<Record<DeployedApp, string>> = {
-	api: "api",
-	os: "os",
-	builder: "cms",
-	mcp: "mcp",
-	tedi: "tedi-runtime",
-	cms: "cms-runtime",
-};
-
-// Released apps (desktop, cli) owe a new publication only for changes to
-// their own source. Shared packages and root dependency markers adopt into
-// the next release instead, and Ship's certified plan names only Worker
-// surfaces, so an inferred release target could never be exempted.
-const releaseSurfaces = new Set(
-	(Object.keys(deployedApps) as DeployedApp[]).filter(
-		(service) => !shipSurfaceNames[service],
-	),
-);
-
-async function isSurfaceCertifiedNotOwed(
-	repo: string,
-	planHead: string,
-	lag: z.infer<typeof ShipPlanLagSchema>,
-	liveSha: string,
-): Promise<boolean> {
-	if (
-		lag.unreadable != null ||
-		lag.commitsBehind !== 0 ||
-		(lag.contractsBehind?.length ?? 0) > 0 ||
-		(lag.owed?.length ?? 0) > 0
-	)
-		return false;
-	const baseline = FullSha.safeParse(lag.deployedSha);
-	if (!baseline.success) return false;
-	if (
-		!(await gitSucceeds(repo, [
-			"cat-file",
-			"-e",
-			`${baseline.data}^{commit}`,
-		])) ||
-		!(await gitSucceeds(repo, [
-			"merge-base",
-			"--is-ancestor",
-			baseline.data,
-			"refs/remotes/origin/main",
-		])) ||
-		!(await gitSucceeds(repo, [
-			"merge-base",
-			"--is-ancestor",
-			baseline.data,
-			planHead,
-		])) ||
-		!(await gitSucceeds(repo, [
-			"merge-base",
-			"--is-ancestor",
-			liveSha,
-			"refs/remotes/origin/main",
-		])) ||
-		!(await gitSucceeds(repo, [
-			"merge-base",
-			"--is-ancestor",
-			baseline.data,
-			liveSha,
-		]))
-	)
-		return false;
-	return true;
-}
-
-function planOwesCommits(
-	lag: z.infer<typeof ShipPlanLagSchema>,
-	commits: string[],
-): boolean {
-	if (lag.unreadable != null) return true;
-	if ((lag.contractsBehind?.length ?? 0) > 0) return true;
-	if (lag.owed?.some((item) => commits.includes(item.sha))) return true;
-	if (
-		typeof lag.commitsBehind === "number" &&
-		lag.commitsBehind > 0 &&
-		(!lag.owed || lag.owed.length < lag.commitsBehind)
-	)
-		return true;
-	return false;
-}
-
-function serviceProbePath(service: DeployedApp): string {
-	return service === "desktop"
-		? "/desktop/latest.json"
-		: service === "cli"
-			? "/latest.json"
-			: service === "cms"
-				? "/health/"
-				: "/health";
-}
-
-function deploymentPaths(repo: string): Map<string, Set<string>> {
-	const manifests = new Map<string, { path: string; dependencies: string[] }>();
-	for (const parent of ["apps", "packages"]) {
-		if (!existsSync(join(repo, parent))) continue;
-		for (const entry of readdirSync(join(repo, parent))) {
-			const path = `${parent}/${entry}`;
-			const file = join(repo, path, "package.json");
-			if (!existsSync(file)) continue;
-			const manifest = JSON.parse(readFileSync(file, "utf8"));
-			manifests.set(manifest.name, {
-				path,
-				dependencies: Object.keys({
-					...manifest.dependencies,
-					...manifest.devDependencies,
-				}),
-			});
-		}
-	}
-	return new Map(
-		Object.entries(deployedApps).map(([service, app]) => {
-			const paths = new Set([`${app}/`]);
-			const visited = new Set<string>();
-			const visit = (name: string) => {
-				if (visited.has(name)) return;
-				visited.add(name);
-				const manifest = manifests.get(name);
-				if (!manifest) return;
-				const path = `${manifest.path}/`;
-				paths.add(path);
-				for (const dependency of manifest.dependencies) visit(dependency);
-			};
-			for (const [name, manifest] of manifests)
-				if (manifest.path === app) visit(name);
-			return [service, paths];
-		}),
-	);
-}
+import { FullSha, type Deployment } from "./lane-deployment-schema";
+import {
+	deployedApps,
+	deploymentPaths,
+	releaseSurfaces,
+	serviceProbePath,
+	shipSurfaceNames,
+	type DeployedApp,
+} from "./lane-deployed-apps";
+import {
+	ghApiJson,
+	isSurfaceCertifiedNotOwed,
+	planOwesCommits,
+	shipDeployments,
+} from "./lane-ship-deployments";
 
 export async function landedDeployments(
 	repo: string,
@@ -246,7 +35,7 @@ export async function landedDeployments(
 	readHealth: (url: string, options: RequestInit) => Promise<Response> = fetch,
 	api: (path: string) => Promise<unknown> = ghApiJson,
 	readApiBytes: (path: string) => Promise<Uint8Array> = ghApiBytes,
-): Promise<z.infer<typeof DeploymentSchema>[]> {
+): Promise<Deployment[]> {
 	// Commits named for another repository under the same GitHub owner are
 	// proven there: target-main ancestry plus its latest successful Ship run,
 	// never the product checkout or the product health revision.
@@ -461,7 +250,7 @@ export async function landedDeployments(
 	// Ensure no other Ship-managed surface that Ship marked as owed for these
 	// commits was missed by package-dependency inference.
 	const checkedServices = new Set(checked.flatMap((item) => item.services));
-	const extraDeployments: z.infer<typeof DeploymentSchema>[] = [];
+	const extraDeployments: Deployment[] = [];
 	for (const service of Object.keys(deployedApps) as DeployedApp[]) {
 		if (checkedServices.has(service)) continue;
 		const surfaceName = shipSurfaceNames[service];
