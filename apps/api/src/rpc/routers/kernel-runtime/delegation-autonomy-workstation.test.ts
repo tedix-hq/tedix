@@ -55,7 +55,7 @@ vi.mock("@tedix/db/queries/work-items/delegation-autonomy", () => ({
 vi.mock("../kernel/delegation-work-item", () => ({
 	createDelegationWorkItem: mocks.admit,
 }));
-vi.mock("../kernel/workstation-dispatch", () => ({
+vi.mock("../kernel/workstation-dispatch-identity", () => ({
 	workstationDispatchIdentity: vi.fn(() => ({ runtimeRunId: "child" })),
 }));
 vi.mock("./run-reads-streams", () => ({

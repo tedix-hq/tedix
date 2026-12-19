@@ -7,7 +7,7 @@ import { kernelRuntimeEvents } from "@tedix/db/schema/runtime-event-ledgers";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { eq } from "drizzle-orm";
 import * as runQueries from "@tedix/db/queries/kernel-home-delegation-resume-dispatch";
-import { workstationDispatchIdentity } from "../kernel/workstation-dispatch";
+import { workstationDispatchIdentity } from "../kernel/workstation-dispatch-identity";
 import { predictAgentRunId } from "../kernel/runtime-shared";
 import { workAttempts } from "@tedix/db/schema/work-attempts";
 import { workItems } from "@tedix/db/schema/work-items";

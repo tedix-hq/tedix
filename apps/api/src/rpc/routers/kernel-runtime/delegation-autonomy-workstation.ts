@@ -4,7 +4,7 @@ import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { recordDelegationFyi } from "@tedix/db/queries/work-items/delegation-autonomy";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 import { createDelegationWorkItem } from "../kernel/delegation-work-item";
-import { workstationDispatchIdentity } from "../kernel/workstation-dispatch";
+import { workstationDispatchIdentity } from "../kernel/workstation-dispatch-identity";
 import {
 	nonNullRecord,
 	nowIso,

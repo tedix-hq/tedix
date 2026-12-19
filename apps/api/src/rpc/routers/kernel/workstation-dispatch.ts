@@ -1,4 +1,3 @@
-import { baseErrorConstructors } from "@tedix/api-contract/errors";
 /**
  * Kernel — certified workstation adapter dispatch.
  *
@@ -21,9 +20,7 @@ import { baseErrorConstructors } from "@tedix/api-contract/errors";
  */
 
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
-import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { createError, ErrorCodes } from "../../orpc";
-import { predictAgentRunId } from "./runtime-shared";
 import {
 	parseApprovedHomeDelegationResumeScope,
 	beginApprovedHomeDelegationResumeDispatch,
@@ -31,90 +28,17 @@ import {
 } from "@tedix/db/queries/kernel-home-delegation-resume-dispatch";
 import { updateKernelRuntimeRunForOrg } from "@tedix/db/queries/kernel-run-updates";
 import { toJsonRecord } from "@tedix/db/utils/json";
-import type { BaseContext } from "../../orpc";
 import { renderDelegationWorkOrderMessage } from "./delegation-request";
-
-export type WorkstationDispatchTrigger =
-	| "policy-auto-approval"
-	| "agent-approval"
-	| "human-approval";
-
-export type WorkstationDispatchEnqueue = (input: {
-	childRunId: string;
-	content: string;
-	delegateToTediId: string;
-	metadata: Record<string, unknown>;
-}) => Promise<{
-	childRunId: string;
-	childConversationId?: string;
-	error?: string;
-	status: "queued" | "failed";
-}>;
-
-export type WorkstationDispatchFailureRecorder = (input: {
-	childConversationId?: string | null;
-	childRunId: string;
-	conversationId: string;
-	delegatedTediId: string;
-	error: string;
-	existingMetadata?: Record<string, unknown> | null;
-	organizationId: string;
-	runId: string;
-}) => Promise<void>;
-
-export interface WorkstationDispatchDeps {
-	db: BaseContext["db"];
-	enqueue: WorkstationDispatchEnqueue;
-	recordDispatchFailure: WorkstationDispatchFailureRecorder;
-	now?: () => string;
-}
-
-export interface WorkstationDispatchInput {
-	/** Verbatim operator request (source content for the work-order block). */
-	content: string;
-	/** Home conversation the work card lives in. */
-	conversationId: string;
-	existingMetadata?: Record<string, unknown> | null;
-	existingRuntimeMetadata?: Record<string, unknown> | null;
-	organizationId: string;
-	/** Home run id (= work-card id = approval request id). */
-	runId: string;
-	targetTediId: string;
-	trigger: WorkstationDispatchTrigger;
-	/** Home `message.received` id that carries the original request. */
-	userMessageId: string;
-	/** Work Item supervising this workstation child run, when one is available. */
-	workItemId?: string | null;
-	/** The persisted workstation work order (metadata.delegationWorkOrder). */
-	workOrder: Record<string, unknown> | null;
-}
-
-export interface WorkstationDispatchResult {
-	childConversationId?: string;
-	childRunId: string;
-	error?: string;
-	status: "dispatched" | "failed";
-}
-
-/**
- * Mirror of runtime-shared.ts `sanitizeAgentTurnKey` — the minted child run id
- * doubles as the cognitive-runtime idempotencyKey, so each segment must be
- * colon/whitespace-free the same way isolate client request ids are.
- */
-function sanitizeWorkstationRunKeySegment(value: string): string {
-	const cleaned = value
-		.trim()
-		.replace(/^<+|>+$/g, "")
-		.replace(/:/g, "_")
-		.replace(/\s+/g, "_")
-		.trim();
-	if (!cleaned) {
-		throw baseErrorConstructors.BAD_REQUEST({
-			message: "Workstation child run id requires a stable home run id",
-		});
-	}
-	return cleaned;
-}
+import {
+	mintWorkstationChildRunId,
+	workstationDispatchIdentity,
+} from "./workstation-dispatch-identity";
+import type {
+	WorkstationDispatchDeps,
+	WorkstationDispatchEnqueue,
+	WorkstationDispatchInput,
+	WorkstationDispatchResult,
+} from "./workstation-dispatch-types";
 
 function stringRecordValue(
 	record: Record<string, unknown> | null | undefined,
@@ -143,92 +67,7 @@ function resolveWorkItemId(input: WorkstationDispatchInput): string | null {
 	return ids.values().next().value ?? null;
 }
 
-/**
- * Deterministic workstation child run id: `{homeRunId}:workstation:{tediId}` with
- * each variable segment sanitized like `predictAgentRunId` sanitizes its
- * client request id. Deterministic so an idempotent re-dispatch reuses the
- * same cognitive-runtime idempotencyKey (the enqueue pre-writes
- * `tedi_runtime_events` rows keyed on it).
- */
-export function mintWorkstationChildRunId(input: {
-	homeRunId: string;
-	tediId: string;
-}): string {
-	return `${sanitizeWorkstationRunKeySegment(input.homeRunId)}:workstation:${sanitizeWorkstationRunKeySegment(input.tediId)}`;
-}
-
-/** Delivery keys are enqueue idempotency keys; Attempt authority uses the runtime ID. */
-export function workstationDispatchIdentity(input: {
-	homeRunId: string;
-	target: { id: string };
-}): { deliveryKey: string; runtimeRunId: string } {
-	const deliveryKey = mintWorkstationChildRunId({
-		homeRunId: input.homeRunId,
-		tediId: input.target.id,
-	});
-	return {
-		deliveryKey,
-		runtimeRunId: predictAgentRunId({
-			clientRequestId: deliveryKey,
-			// The runtime resolves its identity from the Tedi row's primary key.
-			// isolateAgentId and slug route to the DO; rebinding never changes run identity.
-			tediId: input.target.id,
-		}),
-	};
-}
-
-/** Never reinterpret existing execution authority when delivery and runtime IDs differ. */
-export async function inspectWorkstationDispatchAdmission(
-	context: BaseContext,
-	input: {
-		organizationId: string;
-		workItemId: string;
-		targetTediId: string;
-		runtimeRunId: string;
-		now: string;
-	},
-): Promise<boolean> {
-	const page = await listWorkItemAttempts(context.db, {
-		orgId: input.organizationId,
-		workItemId: input.workItemId,
-		limit: 100,
-	});
-	const active = page.data.filter((attempt) => {
-		if (
-			!["queued", "running", "waiting", "retrying"].includes(
-				attempt.runtimeState,
-			)
-		)
-			return false;
-		// A missing/malformed expiry is ambiguous authority, not an absent Attempt.
-		// startWorkItemAttempt can reuse legacy null-expiry rows; never skip their fence.
-		const expiry =
-			attempt.expiresAt === null ? NaN : Date.parse(attempt.expiresAt);
-		return !Number.isFinite(expiry) || expiry > Date.parse(input.now);
-	});
-	if (active.length === 0) return false;
-	const attempt = active[0]!;
-	if (
-		active.length !== 1 ||
-		attempt.expiresAt === null ||
-		!Number.isFinite(Date.parse(attempt.expiresAt)) ||
-		attempt.admissionId === null ||
-		attempt.orgId !== input.organizationId ||
-		attempt.workItemId !== input.workItemId ||
-		attempt.executorType !== "tedi" ||
-		attempt.executorId !== input.targetTediId ||
-		attempt.runId !== input.runtimeRunId ||
-		attempt.runtimeState !== "running"
-	) {
-		throw createError(
-			ErrorCodes.CONFLICT,
-			"Workstation dispatch requires the exact admitted runtime run and tedi executor",
-		);
-	}
-	return true;
-}
-
-export function composeWorkstationWorkOrderMessage(input: {
+function composeWorkstationWorkOrderMessage(input: {
 	content: string;
 	homeRunId: string;
 	workOrder: Record<string, unknown> | null;

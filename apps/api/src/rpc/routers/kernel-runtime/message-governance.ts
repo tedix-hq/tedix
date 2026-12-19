@@ -1,7 +1,5 @@
-import {
-	workstationDispatchIdentity,
-	inspectWorkstationDispatchAdmission,
-} from "../kernel/workstation-dispatch";
+import { inspectWorkstationDispatchAdmission } from "../kernel/workstation-dispatch-admission";
+import { workstationDispatchIdentity } from "../kernel/workstation-dispatch-identity";
 import { ErrorCodes, createError } from "../../orpc";
 import { decideAutonomousAction } from "@tedix/api-contract/utils/delegation-autonomy-policy";
 import { PLATFORM_DEFAULT_AUTONOMY } from "@tedix/api-contract/utils/kernel-write-approval";

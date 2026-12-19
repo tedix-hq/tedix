@@ -1,8 +1,6 @@
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
-import {
-	workstationDispatchIdentity,
-	inspectWorkstationDispatchAdmission,
-} from "../kernel/workstation-dispatch";
+import { inspectWorkstationDispatchAdmission } from "../kernel/workstation-dispatch-admission";
+import { workstationDispatchIdentity } from "../kernel/workstation-dispatch-identity";
 import { reviewWorkstationDelegationAutonomy } from "./delegation-autonomy-workstation-policy";
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";

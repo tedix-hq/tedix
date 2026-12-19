@@ -1,8 +1,6 @@
 import type { BaseContext } from "../../orpc";
-import {
-	type WorkstationDispatchTrigger,
-	dispatchWorkstationWorkOrder,
-} from "../kernel/workstation-dispatch";
+import { dispatchWorkstationWorkOrder } from "../kernel/workstation-dispatch";
+import type { WorkstationDispatchTrigger } from "../kernel/workstation-dispatch-types";
 import { recordHomeDelegationDispatchFailure } from "../kernel/run-store-dispatch-failure";
 import { kernelDelegateRunner } from "./delegation-runners";
 

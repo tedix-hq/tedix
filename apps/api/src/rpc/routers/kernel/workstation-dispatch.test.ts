@@ -1,12 +1,12 @@
 import { kernelRuntimeRuns } from "@tedix/db/schema";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../../orpc";
+import { dispatchWorkstationWorkOrder } from "./workstation-dispatch";
 import {
-	type WorkstationDispatchDeps,
-	dispatchWorkstationWorkOrder,
 	mintWorkstationChildRunId,
 	workstationDispatchIdentity,
-} from "./workstation-dispatch";
+} from "./workstation-dispatch-identity";
+import type { WorkstationDispatchDeps } from "./workstation-dispatch-types";
 
 const resumeEffects = vi.hoisted(() => ({ begin: vi.fn(), record: vi.fn() }));
 vi.mock(

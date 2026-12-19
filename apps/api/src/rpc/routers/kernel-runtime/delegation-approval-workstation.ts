@@ -1,7 +1,5 @@
-import {
-	workstationDispatchIdentity,
-	inspectWorkstationDispatchAdmission,
-} from "../kernel/workstation-dispatch";
+import { inspectWorkstationDispatchAdmission } from "../kernel/workstation-dispatch-admission";
+import { workstationDispatchIdentity } from "../kernel/workstation-dispatch-identity";
 import { type BaseContext } from "../../orpc";
 import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { parseApprovedHomeDelegationResumeScope } from "@tedix/db/queries/kernel-home-delegation-resume-dispatch";
