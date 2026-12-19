@@ -175,7 +175,7 @@ class SerialClient extends pg.Client {
  */
 export async function createPostgresSessionStore(
 	url: string,
-	onQuery?: (query: string) => void,
+	onQuery?: (query: string, params: unknown[]) => void,
 ): Promise<{
 	db: DbClient;
 	engine: PostgresTestEngine;
@@ -239,7 +239,7 @@ export async function createPostgresSessionStore(
 
 /** A fresh copy of the migrated core schema on the test server. */
 export async function createMigratedPostgres(
-	onQuery?: (query: string) => void,
+	onQuery?: (query: string, params: unknown[]) => void,
 ) {
 	const server = testPostgresUrl();
 	const database = await createIsolatedDatabase(

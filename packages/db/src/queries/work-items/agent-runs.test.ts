@@ -1,8 +1,10 @@
 import { eq } from "drizzle-orm";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vite-plus/test";
-import { configureLogStore, createDbClient } from "../../client";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { configureLogStore } from "../../client";
+import { coreTable, postgresClientView } from "../../core-store/client";
 import { createDbQueryClient } from "../../query-client";
+import type { workItems as pgWorkItems } from "../../schema-pg/core";
 import { workAdmissions } from "../../schema/work-factory";
 import {
 	workAttemptMessages,
@@ -11,8 +13,8 @@ import {
 import { workAttempts } from "../../schema/work-attempts";
 import { workItems } from "../../schema/work-items";
 import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { schemaDdl } from "../../test/schema-ddl";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import { AGENT_RUN_SOURCE } from "./agent-run-sources";
 import {
 	agentRunSupervisionState,
@@ -24,19 +26,17 @@ import { listAgentRuns } from "./agent-runs";
 const now = "2026-10-10T12:00:00.000Z";
 const later = "2026-10-10T12:30:00.000Z";
 const earlier = "2026-10-10T11:00:00.000Z";
-const databases: DatabaseSync[] = [];
-afterEach(() => {
-	for (const db of databases.splice(0)) db.close();
-});
-
 async function fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	databases.push(sqlite);
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
 	// Seed admissions and Attempt history directly; admission is outside this suite.
-	sqlite.exec(`DROP TRIGGER work_attempt_admission_insert_guard;
-		DROP TRIGGER work_admission_insert_guard;
-		DROP TRIGGER work_admission_scope_insert_guard;`);
-	const db = createDbClient(createD1Facade(sqlite));
+	await engine.exec(`
+		INSERT INTO organizations(id,name,slug) VALUES
+			('org','Example','example'),('elsewhere','Other','other'),('idle','Idle','idle');
+		ALTER TABLE work_attempts DISABLE TRIGGER work_attempt_admission_insert_guard;
+		ALTER TABLE work_admissions DISABLE TRIGGER work_admission_insert_guard;
+		ALTER TABLE work_admissions DISABLE TRIGGER work_admission_scope_insert_guard;
+	`);
 	const run = (
 		id: string,
 		createdAt: string,
@@ -74,8 +74,16 @@ async function fixture() {
 			executorId: "tedi-a",
 		}),
 		run("old", "2026-08-01T00:00:00.000Z"),
-	])
-		await db.insert(workItems).values(row);
+	]) {
+		const source = row.metadata?.source;
+		const copiedRow = {
+			...row,
+			// Match copied core rows: D1 generates this index key and core-copy
+			// carries it into the ordinary Postgres column.
+			metadataSource: typeof source === "string" ? source : null,
+		} satisfies typeof pgWorkItems.$inferInsert;
+		await db.insert(coreTable(db, workItems)).values(copiedRow);
+	}
 	const attempt = (
 		id: string,
 		workItemId: string,
@@ -117,7 +125,7 @@ async function fixture() {
 			orgId: "elsewhere",
 		}),
 	])
-		await db.insert(workAttempts).values(row);
+		await db.insert(coreTable(db, workAttempts)).values(row);
 	const step = (attemptId: string, workItemId: string, seq: number) => ({
 		id: `${attemptId}-${seq}`,
 		orgId: "org",
@@ -129,7 +137,7 @@ async function fixture() {
 		text: `step ${seq}`,
 	});
 	await db
-		.insert(workAttemptSteps)
+		.insert(coreTable(db, workAttemptSteps))
 		.values([
 			step("a-running", "running", 1),
 			step("a-running", "running", 2),
@@ -152,7 +160,7 @@ async function fixture() {
 		appliedAt,
 	});
 	await db
-		.insert(workAttemptMessages)
+		.insert(coreTable(db, workAttemptMessages))
 		.values([
 			message("m-applied", "follow_up", earlier),
 			message("m-waiting", "follow_up", null),
@@ -182,19 +190,19 @@ async function fixture() {
 		createdAt,
 	});
 	await db
-		.insert(workAdmissions)
+		.insert(coreTable(db, workAdmissions))
 		.values(admission("adm-1", "2026-10-10T10:00:30.000Z", null));
 	await db
-		.insert(workAdmissions)
+		.insert(coreTable(db, workAdmissions))
 		.values(
 			admission("adm-2", "2026-10-10T10:00:40.000Z", "evaluation_required"),
 		);
-	return db;
+	return { db, engine };
 }
 
 describe("listAgentRuns", () => {
 	it("lists one tedi's runs in its own organization with their real state", async () => {
-		const db = await fixture();
+		const { db } = await fixture();
 		const runs = await listAgentRuns(db, {
 			orgId: "org",
 			stewardTediId: "tedi-a",
@@ -232,13 +240,13 @@ describe("listAgentRuns", () => {
 	});
 
 	it("shows the latest archived step only for the selected settled Attempt", async () => {
-		const db = await fixture();
+		const { db } = await fixture();
 		const archive = new DatabaseSync(":memory:");
-		databases.push(archive);
+		onTestFinished(() => archive.close());
 		archive.exec("PRAGMA foreign_keys=OFF");
 		archive.exec(schemaDdl(workAttemptSteps));
 		const binding = createD1Facade(archive);
-		configureLogStore(db, { LOGS_DB_1: binding });
+		configureLogStore(db, { LOGS_DB_1: binding }, [], postgresClientView(db));
 		const logs = createDbQueryClient(binding);
 		await logs.insert(workAttemptSteps).values([
 			{
@@ -287,7 +295,7 @@ describe("listAgentRuns", () => {
 	});
 
 	it("filters by state and never crosses a tedi or an organization", async () => {
-		const db = await fixture();
+		const { db } = await fixture();
 		const ids = async (params: Parameters<typeof listAgentRuns>[1]) =>
 			(await listAgentRuns(db, { ...params, at: now })).map(
 				(run) => run.workItem.id,
@@ -318,11 +326,9 @@ describe("listAgentRuns", () => {
 
 describe("supervision of agent runs", () => {
 	it("finds active tedis with an accepted run they started, in any organization", async () => {
-		const db = await fixture();
-		const sqlite = databases.at(-1)!;
-		sqlite.exec(
-			`INSERT INTO organizations(id,name,slug) VALUES('org','Example','example'),('elsewhere','Other','other'),('idle','Idle','idle');
-				INSERT INTO tedis(id,organization_id,name,slug,status,runtime_overrides) VALUES
+		const { db, engine } = await fixture();
+		await engine.exec(
+			`INSERT INTO tedis(id,organization_id,name,slug,status,runtime_overrides) VALUES
 					('tedi-a','org','A','a','active','{"agentRunSupervision":{"enabled":false}}'),
 					('tedi-b','org','B','b','paused',NULL),
 					('tedi-c','idle','C','c','active',NULL);`,
@@ -348,15 +354,16 @@ describe("supervision of agent runs", () => {
 				runtimeOverrides: { agentRunSupervision: { enabled: false } },
 			},
 		]);
+		const table = coreTable(db, workItems);
 		await db
-			.update(workItems)
+			.update(table)
 			.set({ disposition: "completed" })
-			.where(eq(workItems.orgId, "org"));
+			.where(eq(table.orgId, "org"));
 		expect(await supervisors()).toEqual([]);
 	});
 
 	it("counts a round once when two ticks record it", async () => {
-		const db = await fixture();
+		const { db } = await fixture();
 		const state = { rounds: 1, lastRoundAt: now, seen: "running:a:2:0:-" };
 		const record = () =>
 			recordAgentRunSupervisionRound(db, {

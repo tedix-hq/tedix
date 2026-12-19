@@ -23,6 +23,7 @@
 		"db/audit-provider-capabilities.ts",
 		"db/audit-provider-capabilities.test.ts",
 		"db/d1-size-report.ts",
+		"db/inventory-test-stores.ts",
 		"db/history-export.ts",
 		"db/history-export.test.ts",
 		"db/archive-lake.ts",

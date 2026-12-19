@@ -1,10 +1,7 @@
-import { readMigrationFiles } from "drizzle-orm/migrator";
-import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
-import { createD1Facade } from "../../test/d1-facade";
-import { createPGliteFacade } from "../../test/pglite-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { coreTable } from "../../core-store/client";
+import { workAttempts } from "../../schema/work-attempts";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	buildWorkAttemptSettlementMetadata,
 	workAttemptCallerMetadata,
@@ -32,108 +29,92 @@ const attemptScope = {
 };
 
 /** One running Attempt admitted for the fixture Work under the real guards. */
-function fixture({ metadata = {}, expiresAt = LEASE } = {}) {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	sqlite.exec(`
+async function fixture({ metadata = {}, expiresAt = LEASE } = {}) {
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
+	await engine.exec(`
+		INSERT INTO organizations (id,name,slug) VALUES ('org','Example','example');
 		INSERT INTO tedis (id,organization_id,name,slug,status) VALUES ('worker','org','Worker','worker','active');
 		INSERT INTO work_items (id,org_id,title,disposition,created_at,admission_spec_revision)
 		VALUES ('${IDS.workItemId}','org','Fixture','accepted','${NOW}','spec');
 		INSERT INTO work_admissions (id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
 		VALUES ('${IDS.admissionId}','org','${IDS.workItemId}',1,'spec','tedi','worker','admitted','${NOW}','${expiresAt}','${NOW}');
 	`);
-	sqlite
-		.prepare(`INSERT INTO work_attempts
-			(id,admission_id,work_item_id,org_id,executor_type,executor_id,runtime_state,
-			 attempt_number,started_at,heartbeat_at,expires_at,metadata)
-		VALUES ('${IDS.attemptId}','${IDS.admissionId}','${IDS.workItemId}','org','tedi','worker','running',1,'${NOW}','${NOW}',?,?)`)
-		.run(expiresAt, JSON.stringify({ caller: "kept", ...metadata }));
-	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite)) };
-}
-
-function attemptHistory() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
-	// These read tests seed settled history without creating admissions.
-	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
-	return sqlite;
+	await db.insert(coreTable(db, workAttempts)).values({
+		id: IDS.attemptId,
+		admissionId: IDS.admissionId,
+		workItemId: IDS.workItemId,
+		orgId: "org",
+		executorType: "tedi",
+		executorId: "worker",
+		runtimeState: "running",
+		attemptNumber: 1,
+		startedAt: NOW,
+		heartbeatAt: NOW,
+		expiresAt,
+		metadata: { caller: "kept", ...metadata },
+	});
+	return { db, engine };
 }
 
 describe("latest Work Attempt summaries", () => {
-	it.each(["d1", "postgres"])(
-		"pairs matching landed commits with a cited verification report on %s",
-		async (store) => {
-			const pg = store === "postgres" ? await createPGliteFacade() : null;
-			const sqlite = pg ? null : attemptHistory();
-			const db = pg?.db ?? createDbQueryClient(createD1Facade(sqlite!));
-			const exec = async (statement: string) => {
-				if (pg) await pg.engine.exec(statement);
-				else sqlite!.exec(statement);
-			};
-			const evidence = (id: string, orgId: string, uri: string) =>
-				`INSERT INTO work_evidence (id,org_id,work_item_id,attempt_id,claim_key,kind,disposition,uri,submitted_by_type,submitted_by_id,submitted_at)
+	it("pairs matching landed commits with a cited verification report", async () => {
+		const { db, engine, close } = await createMigratedPostgres();
+		onTestFinished(close);
+		// Seed settled history without replaying its admission.
+		await engine.exec("SET session_replication_role = replica");
+		const evidence = (id: string, orgId: string, uri: string) =>
+			`INSERT INTO work_evidence (id,org_id,work_item_id,attempt_id,claim_key,kind,disposition,uri,submitted_by_type,submitted_by_id,submitted_at)
 				VALUES ('${id}','${orgId}','${IDS.workItemId}','verified','verification','test_report','pending','${uri}','tedi','worker','${NOW}');`;
-			try {
-				if (pg) {
-					for (const migration of readMigrationFiles({
-						migrationsFolder: fileURLToPath(
-							new URL("../../../drizzle-pg", import.meta.url),
-						),
-					}))
-						for (const ddl of migration.sql) await pg.engine.exec(ddl);
-					await pg.engine.exec("SET session_replication_role = replica");
-				}
-				const commit = "a".repeat(40);
-				const landedAt = "2026-10-01T02:00:00.000Z";
-				const verifiedAt = "2026-10-01T03:00:00.000Z";
-				await exec(`
+		const commit = "a".repeat(40);
+		const landedAt = "2026-10-01T02:00:00.000Z";
+		const verifiedAt = "2026-10-01T03:00:00.000Z";
+		await engine.exec(`
 			INSERT INTO work_attempts
 				(id,work_item_id,org_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at,metadata)
 			VALUES
 				('other-sha','${IDS.workItemId}','org','tedi','worker','finished','landed_unverified',2,'${NOW}','${NOW}','${NOW}','{"settlement":{"mode":"commit","commitShas":["${"b".repeat(40)}"]}}'),
 				('landed','${IDS.workItemId}','org','tedi','worker','finished','landed_unverified',3,'${landedAt}','${landedAt}','${landedAt}','{"dispatchVersion":7,"settlement":{"mode":"commit","commitShas":["${commit}"]},"laneResult":{"unverified":"Measure production scan counts"}}');
 		`);
-				const latest = async () =>
-					(
-						await listLatestWorkAttemptSummaries(db, {
-							orgId: "org",
-							workItemIds: [IDS.workItemId],
-							includeDelivery: true,
-							includeFirstStart: true,
-							includeCommitProof: true,
-							includeAttemptNumber: true,
-						})
-					).get(IDS.workItemId);
-				expect(await latest()).toEqual({
-					attemptId: "landed",
-					attemptNumber: 3,
-					runtimeState: "finished",
-					outcome: "landed_unverified",
-					finishedAt: landedAt,
-					workItemVersion: 7,
-					firstAttemptStartedAt: NOW,
-					commitProof: { shas: [commit], repository: null },
-					delivery: {
-						landedAt,
-						verifiedAt: null,
-						remaining: "Measure production scan counts",
-					},
-				});
-				await exec(`
+		const latest = async () =>
+			(
+				await listLatestWorkAttemptSummaries(db, {
+					orgId: "org",
+					workItemIds: [IDS.workItemId],
+					includeDelivery: true,
+					includeFirstStart: true,
+					includeCommitProof: true,
+					includeAttemptNumber: true,
+				})
+			).get(IDS.workItemId);
+		expect(await latest()).toEqual({
+			attemptId: "landed",
+			attemptNumber: 3,
+			runtimeState: "finished",
+			outcome: "landed_unverified",
+			finishedAt: landedAt,
+			workItemVersion: 7,
+			firstAttemptStartedAt: NOW,
+			commitProof: { shas: [commit], repository: null },
+			delivery: {
+				landedAt,
+				verifiedAt: null,
+				remaining: "Measure production scan counts",
+			},
+		});
+		await engine.exec(`
 			INSERT INTO work_attempts
 				(id,work_item_id,org_id,executor_type,executor_id,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at,metadata)
 			VALUES ('verified','${IDS.workItemId}','org','tedi','worker','finished','succeeded',4,'${verifiedAt}','${verifiedAt}','${verifiedAt}','{"settlement":{"mode":"existing_commits","commitShas":["${commit}"]},"repositoryLifecycle":{"merge":{"repository":"example/repo"}},"laneResult":{"evidenceRefs":["proof"]}}');
 			${evidence("foreign-proof", "other", "proof")}
 		`);
-				expect((await latest())?.delivery?.verifiedAt).toBeNull();
-				await exec(evidence("proof", "org", "https://example.com/proof"));
-				expect(await latest()).toMatchObject({
-					commitProof: { shas: [commit], repository: "example/repo" },
-					delivery: { landedAt, verifiedAt, remaining: null },
-				});
-			} finally {
-				if (pg) await pg.close();
-			}
-		},
-	);
+		expect((await latest())?.delivery?.verifiedAt).toBeNull();
+		await engine.exec(evidence("proof", "org", "https://example.com/proof"));
+		expect(await latest()).toMatchObject({
+			commitProof: { shas: [commit], repository: "example/repo" },
+			delivery: { landedAt, verifiedAt, remaining: null },
+		});
+	});
 });
 
 const repository = {
@@ -173,7 +154,7 @@ describe("server-reserved repository candidate", () => {
 	const params = { ...attemptScope, descriptor };
 
 	it("freezes selection once under executor and repository fences", async () => {
-		const { db } = fixture({
+		const { db } = await fixture({
 			metadata: { repository },
 			expiresAt: "2099-01-01T00:00:00.000Z",
 		});
@@ -209,7 +190,7 @@ describe("server-reserved repository candidate", () => {
 		).rejects.toThrow("already initialized");
 	});
 	it("rejects an elapsed lease even with matching repository provenance", async () => {
-		const { db } = fixture({ metadata: { repository } });
+		const { db } = await fixture({ metadata: { repository } });
 		await expect(
 			recordWorkAttemptRepositoryCandidate(db, params),
 		).rejects.toThrow("stale");
@@ -220,13 +201,13 @@ describe("recordWorkAttemptRepository", () => {
 	const params = { ...attemptScope, repository, recordedAt: NOW };
 
 	it("merges provenance under the live Attempt fence", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		const attempt = await recordWorkAttemptRepository(db, params);
 		expect(attempt.metadata).toMatchObject({ caller: "kept", repository });
 	});
 
 	it("rejects mismatched provenance and elapsed leases", async () => {
-		const { db } = fixture();
+		const { db } = await fixture();
 		await expect(
 			recordWorkAttemptRepository(db, {
 				...params,
@@ -347,7 +328,7 @@ describe("server-reserved candidate publication CAS", () => {
 	const prepareParams = { ...attemptScope, at: NOW, record: publicationRecord };
 
 	async function reservePublication() {
-		const fixtureDb = fixture({
+		const fixtureDb = await fixture({
 			metadata: { repository, repositoryCandidate: descriptor },
 		});
 		expect(
@@ -360,11 +341,11 @@ describe("server-reserved candidate publication CAS", () => {
 	}
 
 	it("reserves an immutable preparation and allows one attempted marker despite heartbeat version changes", async () => {
-		const { db, sqlite } = await reservePublication();
+		const { db, engine } = await reservePublication();
 		expect(
 			await recordWorkAttemptRepositoryCandidatePublication(db, prepareParams),
 		).toBeNull();
-		sqlite.exec("UPDATE work_attempts SET version=version+1");
+		await engine.exec("UPDATE work_attempts SET version=version+1");
 		expect(
 			await claimWorkAttemptRepositoryCandidatePublication(db, claimParams),
 		).not.toBeNull();
@@ -375,16 +356,16 @@ describe("server-reserved candidate publication CAS", () => {
 	it.each(["peer", "short lease", "cancelled work", "revoked admission"])(
 		"refuses %s before the POST claim",
 		async (kind) => {
-			const { db, sqlite } = await reservePublication();
+			const { db, engine } = await reservePublication();
 			const params = { ...claimParams };
 			if (kind === "peer") params.executor = { type: "tedi", id: "peer" };
 			if (kind === "short lease") params.at = "2026-10-01T00:59:00.000Z";
 			if (kind === "cancelled work")
-				sqlite.exec("UPDATE work_items SET disposition='cancelled'");
+				await engine.exec("UPDATE work_items SET disposition='cancelled'");
 			if (kind === "revoked admission")
 				// Admissions are immutable; simulate a revoked receipt in place.
-				sqlite.exec(
-					"DROP TRIGGER work_admission_immutable_update; UPDATE work_admissions SET decision='rejected', rejection_key='revoked', rejection_code='revoked', rejection_reason='Revoked'",
+				await engine.exec(
+					"ALTER TABLE work_admissions DISABLE TRIGGER work_admission_immutable_update; UPDATE work_admissions SET decision='rejected', rejection_key='revoked', rejection_code='revoked', rejection_reason='Revoked'",
 				);
 			expect(
 				await claimWorkAttemptRepositoryCandidatePublication(db, params),
@@ -394,38 +375,29 @@ describe("server-reserved candidate publication CAS", () => {
 });
 
 describe("latest Attempt seek plan", () => {
-	it("seeks one latest id per requested Work and fetches only those primary keys across chunks", async () => {
-		const sqlite = attemptHistory();
-		const insert = sqlite.prepare(`INSERT INTO work_attempts
-			(id, admission_id, work_item_id, org_id, executor_type, executor_id, runtime_state,
-			attempt_number, started_at, heartbeat_at, finished_at, outcome)
-			VALUES (?, ?, ?, ?, 'tedi', 'worker', 'finished', ?, ?, '2026-11-18', '2026-11-18', 'succeeded')`);
+	it("seeks one latest id per requested Work and fetches only those primary keys in one query", async () => {
 		const ids = Array.from({ length: 55 }, (_, i) => `work-${i}`);
-		for (const orgId of ["org", "other"])
-			for (const workId of [...ids, "unrequested"])
-				for (let i = 0; i < 100; i++) {
-					const id = `${orgId}-${workId}-${String(i).padStart(3, "0")}`;
-					insert.run(
-						id,
-						id,
-						workId,
-						orgId,
-						i + 1,
-						i < 98 ? "2026-11-17" : "2026-11-18",
-					);
-				}
-		sqlite.exec("ANALYZE");
-		const queries: string[] = [];
-		const db = createDbQueryClient(
-			createD1Facade({
-				prepare(query) {
-					queries.push(query);
-					return sqlite.prepare(query);
-				},
-				exec(query) {
-					sqlite.exec(query);
-				},
-			}),
+		const queries: { sql: string; params: unknown[] }[] = [];
+		const { db, engine, close } = await createMigratedPostgres((sql, params) =>
+			queries.push({ sql, params }),
+		);
+		onTestFinished(close);
+		await engine.exec("SET session_replication_role = replica");
+		await engine.query(
+			`INSERT INTO work_attempts
+				(id, admission_id, work_item_id, org_id, executor_type, executor_id, runtime_state,
+				 attempt_number, started_at, heartbeat_at, finished_at, outcome)
+			SELECT id, id, work_id, org_id, 'tedi', 'worker', 'finished',
+				i + 1, CASE WHEN i < 98 THEN '2026-11-17' ELSE '2026-11-18' END,
+				'2026-11-18', '2026-11-18', 'succeeded'
+			FROM unnest($1::text[]) AS work_id
+			CROSS JOIN (VALUES ('org'), ('other')) AS organizations(org_id)
+			CROSS JOIN generate_series(0, 99) AS i
+			CROSS JOIN LATERAL (SELECT org_id || '-' || work_id || '-' || lpad(i::text, 3, '0') AS id) AS attempt`,
+			[[...ids, "unrequested"]],
+		);
+		await engine.exec(
+			"SET session_replication_role = origin; ANALYZE work_attempts",
 		);
 		const result = await listLatestWorkAttemptSummaries(db, {
 			orgId: "org",
@@ -434,21 +406,19 @@ describe("latest Attempt seek plan", () => {
 		expect(result.size).toBe(ids.length);
 		for (const id of ids)
 			expect(result.get(id)?.attemptId).toBe(`org-${id}-099`);
-		expect(queries.length).toBeLessThanOrEqual(2);
-		for (const query of queries) {
-			const plan = sqlite
-				.prepare(`EXPLAIN QUERY PLAN ${query}`)
-				.all(...Array((query.match(/\?/g) ?? []).length).fill(null))
-				.map((row) => String(row.detail))
-				.join(" | ");
-			expect(plan).toContain(
-				"SEARCH work_attempts USING INDEX sqlite_autoindex_work_attempts_1 (id=?)",
-			);
-			expect(plan).toContain(
-				"SEARCH work_attempts USING COVERING INDEX idx_work_attempt_org_item_started (org_id=? AND work_item_id=?)",
-			);
-			expect(plan).not.toContain("SCAN work_attempts");
-			expect(plan).not.toContain("TEMP B-TREE");
-		}
+		expect(queries).toHaveLength(1);
+		const { sql, params } = queries[0]!;
+		const { rows } = await engine.query<{ "QUERY PLAN": string }>(
+			`EXPLAIN ${sql}`,
+			params,
+		);
+		const plan = rows.map((row) => row["QUERY PLAN"]).join("\n");
+		expect(plan).toMatch(
+			/(?:Index Scan using|Bitmap Index Scan on) work_attempts_pkey\b/,
+		);
+		expect(plan).toMatch(
+			/Index (?:Only )?Scan using idx_work_attempt_org_item_started/,
+		);
+		expect(plan).not.toMatch(/Seq Scan on work_attempts|\bSort\b/);
 	});
 });

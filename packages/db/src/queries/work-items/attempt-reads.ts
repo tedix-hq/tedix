@@ -120,6 +120,7 @@ export async function listLatestWorkAttemptSummaries(
 		? deliverySummaryColumns(db)
 		: undefined;
 	const ids = [...new Set(params.workItemIds)];
+	const postgres = coreStore(db) === "postgres";
 	const workAttempts = coreTable(db, d1WorkAttempts);
 	const settlementPath = ["settlement"];
 	const firstAttempt = alias(workAttempts, "first_attempt");
@@ -137,7 +138,7 @@ export async function listLatestWorkAttemptSummaries(
 				.limit(1)
 		: undefined;
 	// Postgres binds the whole ID set in one pass; D1 keeps 50 per VALUES list.
-	const chunk = coreStore(db) === "postgres" ? Math.max(ids.length, 1) : 50;
+	const chunk = postgres ? Math.max(ids.length, 1) : 50;
 	for (let offset = 0; offset < ids.length; offset += chunk) {
 		// Start from the requested IDs so the outer read cannot scan Attempt history.
 		const requested = db
@@ -160,6 +161,9 @@ export async function listLatestWorkAttemptSummaries(
 			)
 			.orderBy(desc(workAttempts.startedAt), desc(workAttempts.id))
 			.limit(1);
+		const latestIds = db
+			.select({ id: sql<string>`(${latestId})` })
+			.from(requested);
 		const rows = await db
 			.select({
 				workItemId: workAttempts.workItemId,
@@ -202,18 +206,19 @@ export async function listLatestWorkAttemptSummaries(
 						}
 					: {}),
 				workItemVersion: sql<number | null>`${
-					coreStore(db) === "postgres"
+					postgres
 						? sql`CASE WHEN jsonb_typeof(${workAttempts.metadata} #> '{dispatchVersion}') = 'number' THEN (${workAttempts.metadata} #>> '{dispatchVersion}')::int END`
 						: sql`json_extract(${workAttempts.metadata}, '$.dispatchVersion')`
 				}`,
 			})
 			.from(workAttempts)
 			.where(
-				// bound-params: VALUES is chunked to 50 IDs; org and LIMIT add at most three binds.
-				inArray(
-					workAttempts.id,
-					db.select({ id: sql<string>`(${latestId})` }).from(requested),
-				),
+				// Materialize the bounded ID set on Postgres: a semi-join can
+				// hash against a sequential scan of the whole Attempt table.
+				postgres
+					? sql`${workAttempts.id} = ANY(ARRAY(${latestIds}))`
+					: // bound-params: VALUES is chunked to 50 IDs; org and LIMIT add at most three binds.
+						inArray(workAttempts.id, latestIds),
 			);
 		for (const {
 			workItemId,

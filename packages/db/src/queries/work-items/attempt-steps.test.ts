@@ -1,7 +1,6 @@
-import { describe, expect, it } from "vite-plus/test";
-import { createDbQueryClient } from "../../query-client";
-import { createD1Facade } from "../../test/d1-facade";
-import { createMigratedSqlite } from "../../test/migrated-sqlite";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { coreTable } from "../../core-store/client";
+import { createMigratedPostgres } from "../../test/test-postgres";
 import {
 	workAttemptMessages,
 	workAttemptSteps,
@@ -37,13 +36,15 @@ const step = (seq: number, text = `step ${seq}`) => ({
 	text,
 });
 async function fixture() {
-	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	const { db, engine, close } = await createMigratedPostgres();
+	onTestFinished(close);
 	// Seed and end Attempts directly; admission and settlement are outside this suite.
-	sqlite.exec(
-		"DROP TRIGGER work_attempt_admission_insert_guard; DROP TRIGGER work_attempt_admission_update_guard",
-	);
-	const db = createDbQueryClient(createD1Facade(sqlite));
-	await db.insert(workItems).values({
+	await engine.exec(`
+		ALTER TABLE work_attempts DISABLE TRIGGER work_attempt_admission_insert_guard;
+		ALTER TABLE work_attempts DISABLE TRIGGER work_attempt_admission_update_guard;
+		INSERT INTO organizations(id, name, slug) VALUES ('org', 'Example', 'example');
+	`);
+	await db.insert(coreTable(db, workItems)).values({
 		id: "work",
 		orgId: "org",
 		title: "Run log fixture",
@@ -51,7 +52,7 @@ async function fixture() {
 		admissionSpecRevision: "test",
 		createdAt: start,
 	});
-	await db.insert(workAttempts).values({
+	await db.insert(coreTable(db, workAttempts)).values({
 		id: "attempt",
 		orgId: "org",
 		workItemId: "work",
@@ -66,7 +67,7 @@ async function fixture() {
 		heartbeatAt: start,
 		expiresAt: expiry,
 	});
-	return { db, sqlite };
+	return { db, engine };
 }
 
 describe("run steps and steering messages", () => {
@@ -97,8 +98,8 @@ describe("run steps and steering messages", () => {
 	});
 
 	it("hands a follow-up sent before the first Attempt to the runner that starts the run", async () => {
-		const { db, sqlite } = await fixture();
-		sqlite.exec("DELETE FROM work_attempts");
+		const { db, engine } = await fixture();
+		await engine.exec("DELETE FROM work_attempts");
 		const waiting = await queueWorkItemFollowUp(db, {
 			orgId: "org",
 			workItemId: "work",
@@ -114,7 +115,7 @@ describe("run steps and steering messages", () => {
 			messages: [{ id: waiting!.id }],
 		});
 
-		await db.insert(workAttempts).values({
+		await db.insert(coreTable(db, workAttempts)).values({
 			id: "attempt",
 			orgId: "org",
 			workItemId: "work",
@@ -144,7 +145,7 @@ describe("run steps and steering messages", () => {
 	});
 
 	it("replays only an exact message ID retry for the named Attempt", async () => {
-		const { db, sqlite } = await fixture();
+		const { db, engine } = await fixture();
 		const input = {
 			orgId: runner.orgId,
 			workItemId: runner.workItemId,
@@ -174,10 +175,10 @@ describe("run steps and steering messages", () => {
 				sendWorkAttemptMessage(db, { ...input, ...change }),
 			).resolves.toBeNull();
 		}
-		sqlite.exec(
+		await engine.exec(
 			`UPDATE work_attempts SET runtime_state='finished', outcome='succeeded', finished_at='${during}'`,
 		);
-		await db.insert(workAttempts).values({
+		await db.insert(coreTable(db, workAttempts)).values({
 			id: "successor",
 			orgId: runner.orgId,
 			workItemId: runner.workItemId,
@@ -199,11 +200,13 @@ describe("run steps and steering messages", () => {
 		await expect(
 			sendWorkAttemptMessage(db, { ...input, at: during }),
 		).resolves.toEqual(original);
-		expect(await db.select().from(workAttemptMessages)).toEqual([original]);
+		expect(await db.select().from(coreTable(db, workAttemptMessages))).toEqual([
+			original,
+		]);
 	});
 
 	it("records exact-Attempt receipts monotonically after settlement", async () => {
-		const { db, sqlite } = await fixture();
+		const { db, engine } = await fixture();
 		const scope = {
 			orgId: runner.orgId,
 			workItemId: runner.workItemId,
@@ -220,7 +223,7 @@ describe("run steps and steering messages", () => {
 			});
 		const delivered = await send("delivered-first");
 		const applied = await send("applied-first");
-		await db.insert(workAttemptMessages).values({
+		await db.insert(coreTable(db, workAttemptMessages)).values({
 			...delivered!,
 			id: "other-attempt-message",
 			attemptId: "another-attempt",
@@ -231,7 +234,7 @@ describe("run steps and steering messages", () => {
 			appliedIds: [],
 			at: during,
 		});
-		sqlite.exec(
+		await engine.exec(
 			`UPDATE work_attempts SET runtime_state='finished', outcome='succeeded', finished_at='${during}'`,
 		);
 		const receipt = {
@@ -245,7 +248,7 @@ describe("run steps and steering messages", () => {
 			...receipt,
 			at: "2026-10-01T00:06:00.000Z",
 		});
-		const rows = await db.select().from(workAttemptMessages);
+		const rows = await db.select().from(coreTable(db, workAttemptMessages));
 		expect(rows).toEqual(
 			expect.arrayContaining([
 				expect.objectContaining({
@@ -350,7 +353,7 @@ describe("run steps and steering messages", () => {
 	});
 
 	it("carries unapplied messages to the same session's next Attempt after an interruption", async () => {
-		const { db, sqlite } = await fixture();
+		const { db, engine } = await fixture();
 		const send = (body: string, at: string) =>
 			sendWorkAttemptMessage(db, {
 				orgId: "org",
@@ -373,7 +376,7 @@ describe("run steps and steering messages", () => {
 			at: "2026-10-01T00:00:20.000Z",
 		});
 		const successor = (id: string, session: string, attemptNumber: number) =>
-			db.insert(workAttempts).values({
+			db.insert(coreTable(db, workAttempts)).values({
 				id,
 				orgId: "org",
 				workItemId: "work",
@@ -389,12 +392,12 @@ describe("run steps and steering messages", () => {
 			});
 		const resumed = { ...runner, attemptId: "resumed" };
 		const end = (id: string, outcome: string) =>
-			sqlite.exec(
+			engine.exec(
 				`UPDATE work_attempts SET runtime_state='${outcome === "expired" ? "expired" : "finished"}', outcome='${outcome}', finished_at='${during}' WHERE id='${id}'`,
 			);
 
 		// A run that ended on its own verdict hands nothing on.
-		end("attempt", "cancelled");
+		await end("attempt", "cancelled");
 		await successor("resumed", "codex:session", 2);
 		await expect(
 			appendWorkAttemptSteps(db, { ...resumed, steps: [] }),
@@ -406,10 +409,10 @@ describe("run steps and steering messages", () => {
 		});
 
 		// An interrupted run does, to the same agent session only.
-		sqlite.exec(
+		await engine.exec(
 			"UPDATE work_attempts SET outcome='expired' WHERE id='attempt'",
 		);
-		end("resumed", "failed");
+		await end("resumed", "failed");
 		await successor("other", "codex:other-session", 3);
 		await expect(
 			appendWorkAttemptSteps(db, {
@@ -424,7 +427,7 @@ describe("run steps and steering messages", () => {
 			pending: [],
 			inspections: [],
 		});
-		end("other", "failed");
+		await end("other", "failed");
 		await successor("again", "codex:session", 4);
 		const again = { ...runner, attemptId: "again" };
 		const carried = await appendWorkAttemptSteps(db, { ...again, steps: [] });
@@ -446,7 +449,7 @@ describe("run steps and steering messages", () => {
 			inspections: [],
 		});
 		expect(
-			(await db.select().from(workAttemptMessages)).filter(
+			(await db.select().from(coreTable(db, workAttemptMessages))).filter(
 				(message) => message.appliedAt === null,
 			),
 		).toEqual([]);
@@ -455,7 +458,7 @@ describe("run steps and steering messages", () => {
 	it.each(["superseded", "wrong session"])(
 		"refuses a report from a stale or foreign Attempt: %s",
 		async (scenario) => {
-			const { db, sqlite } = await fixture();
+			const { db, engine } = await fixture();
 			await sendWorkAttemptMessage(db, {
 				orgId: "org",
 				workItemId: "work",
@@ -468,8 +471,8 @@ describe("run steps and steering messages", () => {
 			if (scenario === "wrong session")
 				caller = { ...runner, sessionId: "other" };
 			if (scenario === "superseded") {
-				sqlite.exec("DROP INDEX uniq_work_attempt_active");
-				await db.insert(workAttempts).values({
+				await engine.exec("DROP INDEX uniq_work_attempt_active");
+				await db.insert(coreTable(db, workAttempts)).values({
 					id: "successor",
 					orgId: "org",
 					workItemId: "work",
@@ -487,16 +490,18 @@ describe("run steps and steering messages", () => {
 			await expect(
 				appendWorkAttemptSteps(db, { ...caller, steps: [step(0)] }),
 			).rejects.toMatchObject({ code: "STALE_ATTEMPT" });
-			expect(await db.select().from(workAttemptSteps)).toEqual([]);
+			expect(await db.select().from(coreTable(db, workAttemptSteps))).toEqual(
+				[],
+			);
 			// The refused caller must not have collected the waiting stop.
-			expect(await db.select().from(workAttemptMessages)).toMatchObject([
-				{ deliveredAt: null },
-			]);
+			expect(
+				await db.select().from(coreTable(db, workAttemptMessages)),
+			).toMatchObject([{ deliveredAt: null }]);
 		},
 	);
 
 	it("lists the newest Attempt by default and says whether it is live", async () => {
-		const { db, sqlite } = await fixture();
+		const { db, engine } = await fixture();
 		await appendWorkAttemptSteps(db, { ...runner, steps: [step(0, "first")] });
 		const read = (attemptId?: string, at = during) =>
 			listWorkAttemptSteps(db, {
@@ -512,7 +517,7 @@ describe("run steps and steering messages", () => {
 		await expect(read(undefined, expiry)).resolves.toMatchObject({
 			live: false,
 		});
-		sqlite.exec(
+		await engine.exec(
 			`UPDATE work_attempts SET runtime_state='finished', outcome='succeeded', finished_at='${during}'`,
 		);
 		await expect(read()).resolves.toMatchObject({ live: false });
@@ -526,7 +531,7 @@ describe("run steps and steering messages", () => {
 				at: during,
 			}),
 		).resolves.toBeNull();
-		await db.insert(workAttempts).values({
+		await db.insert(coreTable(db, workAttempts)).values({
 			id: "second",
 			orgId: "org",
 			workItemId: "work",
@@ -612,7 +617,7 @@ describe("run steps and steering messages", () => {
 	});
 
 	it("treats a replaced or expired Attempt as no longer current and live", async () => {
-		const { db, sqlite } = await fixture();
+		const { db, engine } = await fixture();
 		await expect(
 			isWorkAttemptCurrentAndLive(db, {
 				orgId: "org",
@@ -631,10 +636,10 @@ describe("run steps and steering messages", () => {
 			}),
 		).resolves.toBe(false);
 
-		sqlite.exec(
+		await engine.exec(
 			`UPDATE work_attempts SET runtime_state='expired', outcome='expired', finished_at='${during}' WHERE id='attempt'`,
 		);
-		await db.insert(workAttempts).values({
+		await db.insert(coreTable(db, workAttempts)).values({
 			id: "replacement",
 			orgId: "org",
 			workItemId: "work",
