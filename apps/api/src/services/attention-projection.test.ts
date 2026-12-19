@@ -174,6 +174,40 @@ it.each([true, false])(
 	},
 );
 
+it("loads cards from other apps when a card-source manifest is malformed", async () => {
+	installReviewSources([]);
+	mocks.sourceApps.mockResolvedValue([
+		{
+			gadget: { id: "malformed", workspaceId },
+			revision: { id: "malformed-revision", manifest: "{" },
+		},
+		{
+			gadget: { id: "valid", workspaceId },
+			revision: {
+				manifest: JSON.stringify({
+					entry: CARD_REVIEW_ENTRY,
+					config: { version: 1, sources: [source] },
+				}),
+			},
+		},
+	]);
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	try {
+		const deck = await loadDeckProjection(context, { limit: 100 });
+		expect(deck.cards.map((card) => card.id)).toEqual([
+			`factory:${outputId}:0`,
+		]);
+		expect(warn).toHaveBeenCalledWith({
+			event: "card_source_manifest_invalid_json",
+			gadgetId: "malformed",
+			revisionId: "malformed-revision",
+			exception: { type: "SyntaxError" },
+		});
+	} finally {
+		warn.mockRestore();
+	}
+});
+
 it("does not read discovered sources from workspaces hidden from this viewer", async () => {
 	installReviewSources([{ ...source, workspaceId: projectId }]);
 	const deck = await loadDeckProjection(context, { limit: 100 });

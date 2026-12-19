@@ -55,6 +55,7 @@ import {
 	listOsWorkApps,
 } from "@tedix/db/queries/os-workspaces/work-apps";
 import { mapGadgetRevision } from "../rpc/routers/workspace-mappers";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 
 export type ViewInput = z.infer<typeof AttentionViewInputSchema>;
 
@@ -84,7 +85,19 @@ export async function workAppInventory(context: BaseContext) {
 		// Card review apps need no Work navigation to contribute their sources.
 		reviewSources: sourceApps.flatMap(({ gadget, revision }) => {
 			if (!visible.has(gadget.workspaceId)) return [];
-			const binding = factorySourcesFromManifest(JSON.parse(revision.manifest));
+			let manifest: unknown;
+			try {
+				manifest = JSON.parse(revision.manifest);
+			} catch (error) {
+				console.warn({
+					event: "card_source_manifest_invalid_json",
+					gadgetId: gadget.id,
+					revisionId: revision.id,
+					exception: safeExceptionTopology(error),
+				});
+				return [];
+			}
+			const binding = factorySourcesFromManifest(manifest);
 			return binding?.path === "sources" ? binding.sources : [];
 		}),
 	};
