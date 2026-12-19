@@ -10,6 +10,7 @@ import {
 	listBillingAccountsForMeterSettlement,
 	settleOrgBillingMeters,
 } from "@tedix/db/queries/billing/meters";
+import { safeExceptionTopology } from "../lib/safe-log-metadata";
 
 export async function settleMeterAllowances(
 	db: DbClient,
@@ -33,7 +34,7 @@ export async function settleMeterAllowances(
 				component: "api.meter-settlement",
 				event: "org_meter_settlement_failed",
 				organizationId,
-				error: error instanceof Error ? error.name : "unknown",
+				exception: safeExceptionTopology(error),
 			});
 		}
 	}
