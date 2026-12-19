@@ -14,7 +14,7 @@ import {
 import type {
 	AppendTediMemoryVersionParams,
 	TediMemoryDocumentParams,
-} from "@tedix/db/queries/tedi-memory";
+} from "@tedix/db/queries/tedi-memory/documents";
 import type { TediMemoryStore } from "@tedix/db/queries/tedi-memory-store";
 import {
 	appendChangeRecord,

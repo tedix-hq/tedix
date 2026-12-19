@@ -18,7 +18,7 @@ import {
 import {
 	getTediMemoryStoreRoute,
 	TEDI_MEMORY_MOVING_MESSAGE,
-} from "./tedi-memory";
+} from "./tedi-memory/routes";
 import { TediMemoryAdapter } from "./tedi-memory-adapter";
 import {
 	abortTediMemoryImport,

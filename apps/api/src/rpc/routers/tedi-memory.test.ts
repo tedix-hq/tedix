@@ -11,7 +11,7 @@ import {
 	TEDI_MEMORY_SCOPE,
 } from "@tedix/api-contract/schemas/tedi-memory";
 import { createDbClient } from "@tedix/db/client";
-import { listTediMemoryDocumentPage } from "@tedix/db/queries/tedi-memory";
+import { listTediMemoryDocumentPage } from "@tedix/db/queries/tedi-memory/transfer";
 import {
 	executeOwnedTediMemory,
 	executeTediMemoryMove,

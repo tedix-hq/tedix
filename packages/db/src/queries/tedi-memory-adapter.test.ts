@@ -10,7 +10,7 @@ import {
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import { TediMemoryAdapter } from "./tedi-memory-adapter";
-import { appendTediMemoryDocumentVersion } from "./tedi-memory";
+import { appendTediMemoryDocumentVersion } from "./tedi-memory/documents";
 import { sharedTediMemoryStore } from "./tedi-memory-store";
 
 const databases: DatabaseSync[] = [];

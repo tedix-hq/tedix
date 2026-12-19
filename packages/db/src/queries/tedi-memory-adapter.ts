@@ -13,7 +13,7 @@ import type {
 	MemoryWriteInput,
 } from "@tedix/agent-governance/types";
 import type { TediMemoryDocumentRow } from "../schema/tedi-memory";
-import type { AppendTediMemoryVersionParams } from "./tedi-memory";
+import type { AppendTediMemoryVersionParams } from "./tedi-memory/documents";
 import type { TediMemoryStore } from "./tedi-memory-store";
 
 export class TediMemoryRevisionError extends Error {

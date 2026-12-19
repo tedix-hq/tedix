@@ -15,14 +15,16 @@ import type {
 	TediMemoryStorePlane,
 } from "../schema/tedi-memory";
 import {
+	moveTediMemoryStoreRoute,
+	readTediMemoryStoreRoute,
+	type TediMemoryStoreRoute,
+} from "./tedi-memory/routes";
+import {
 	clearTediMemoryForRestore,
 	insertTediMemoryRowsForRestore,
 	listExistingTediIds,
 	listTediMemoryDocumentPage,
-	moveTediMemoryStoreRoute,
-	readTediMemoryStoreRoute,
-	type TediMemoryStoreRoute,
-} from "./tedi-memory";
+} from "./tedi-memory/transfer";
 import {
 	TEDI_MEMORY_MOVE_PAGE,
 	type TediMemoryOwnerState,

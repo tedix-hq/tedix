@@ -12,7 +12,7 @@ import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import {
 	type TediMemoryBundleRow,
 	TEDI_CORE_MEMORY_NAME,
-} from "@tedix/db/queries/tedi-memory";
+} from "@tedix/db/queries/tedi-memory/documents";
 import { getTediBySlug } from "@tedix/db/queries/tedi-reads";
 import { assertOsWorkspaceVisible } from "../../../services/os-workspace-visibility";
 import { memoryTextRefusal } from "../../../services/tedi-memory";

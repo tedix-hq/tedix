@@ -12,10 +12,12 @@ import {
 	appendTediMemoryDocumentVersion,
 	getCurrentTediMemoryDocument,
 	listCurrentTediMemoryNotes,
-	listTediMemoryDocumentVersions,
+} from "./tedi-memory/documents";
+import { listTediMemoryDocumentVersions } from "./tedi-memory/history";
+import {
 	moveTediMemoryStoreRoute,
 	TEDI_MEMORY_MOVING_MESSAGE,
-} from "./tedi-memory";
+} from "./tedi-memory/routes";
 
 let close: (() => void | Promise<void>) | undefined;
 afterEach(async () => {

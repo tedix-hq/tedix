@@ -10,7 +10,7 @@ import { listTediRuntimeEventsForRouter } from "@tedix/db/queries/tedi-runtime-e
 import {
 	countReflectionTedis,
 	listReflectionTedis,
-} from "@tedix/db/queries/tedi-memory";
+} from "@tedix/db/queries/tedi-memory/reflection";
 import type { TediHostEnv } from "../lib/platform-hosts";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import {

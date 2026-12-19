@@ -7,7 +7,7 @@
 import { implement } from "@orpc/server";
 import { tediMemoryContract } from "@tedix/api-contract/contracts/tedi-memory";
 import { TEDI_MEMORY_SCOPE } from "@tedix/api-contract/schemas/tedi-memory";
-import { TEDI_CORE_MEMORY_NAME } from "@tedix/db/queries/tedi-memory";
+import { TEDI_CORE_MEMORY_NAME } from "@tedix/db/queries/tedi-memory/documents";
 import { exportMemoryBundle } from "@tedix/agent-governance/memory-transfer";
 import {
 	getTediByIdForOrganization,

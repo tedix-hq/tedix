@@ -5,8 +5,10 @@
  */
 
 import type { MemoryOwnerAccess } from "@tedix/db/tenant-store/memory-owner";
-import { getTediMemoryStoreRoute } from "@tedix/db/queries/tedi-memory";
-import { TEDI_MEMORY_MOVING_MESSAGE } from "@tedix/db/queries/tedi-memory";
+import {
+	getTediMemoryStoreRoute,
+	TEDI_MEMORY_MOVING_MESSAGE,
+} from "@tedix/db/queries/tedi-memory/routes";
 import {
 	isTediMemoryWrite,
 	sharedTediMemoryStore,

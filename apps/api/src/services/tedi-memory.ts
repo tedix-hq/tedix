@@ -19,7 +19,7 @@ import {
 } from "@tedix/api-contract/schemas/tedi-memory";
 import { storeTediMemoryRevision } from "./tedi-memory-binding";
 import { scrubText } from "@tedix/context-core/trace-safety";
-import { TEDI_CORE_MEMORY_NAME } from "@tedix/db/queries/tedi-memory";
+import { TEDI_CORE_MEMORY_NAME } from "@tedix/db/queries/tedi-memory/documents";
 import type { TediMemoryStore } from "@tedix/db/queries/tedi-memory-store";
 import type {
 	TediMemoryAuthorType,

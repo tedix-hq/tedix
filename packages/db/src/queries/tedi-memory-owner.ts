@@ -19,8 +19,8 @@ import {
 	deleteTediMemoryDocumentsForOrganization,
 	insertTediMemoryDocumentRows,
 	listTediMemoryDocumentPage,
-	TEDI_MEMORY_MOVING_MESSAGE,
-} from "./tedi-memory";
+} from "./tedi-memory/transfer";
+import { TEDI_MEMORY_MOVING_MESSAGE } from "./tedi-memory/routes";
 import {
 	executeTediMemoryQuery,
 	isTediMemoryWrite,

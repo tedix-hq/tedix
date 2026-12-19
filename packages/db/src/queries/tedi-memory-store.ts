@@ -18,17 +18,19 @@ import type { TenantStore } from "../tenant-store/store";
 import {
 	appendTediMemoryDocumentVersion,
 	getCurrentTediMemoryDocument,
-	getTediMemoryDocumentVersion,
 	getTediMemoryRevisionRow,
 	insertTediMemoryBundle,
 	listCurrentTediMemoryNotes,
-	listTediMemoryDocumentHistory,
-	listTediMemoryDocumentKeys,
-	listTediMemoryDocumentVersions,
 	saveTediMemoryRevisionReview,
 	type AppendTediMemoryVersionParams,
 	type TediMemoryBundleRow,
-} from "./tedi-memory";
+} from "./tedi-memory/documents";
+import {
+	getTediMemoryDocumentVersion,
+	listTediMemoryDocumentHistory,
+	listTediMemoryDocumentKeys,
+	listTediMemoryDocumentVersions,
+} from "./tedi-memory/history";
 
 export interface TediMemoryStoreScope {
 	organizationId: string;
