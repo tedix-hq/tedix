@@ -72,12 +72,23 @@ it("reviews, discards and accepts a single-app update without changing other app
 	const preview = await os.collaboration.previewBlueprintAppUpdate(scope);
 	expect(preview).toMatchObject({ status: "ready", conflicts: [] });
 	if (preview.status !== "ready") throw new Error("Expected an update");
-	const result = await os.collaboration.createBlueprintAppUpdate({
+	const updateInput = {
 		...scope,
 		releaseId: preview.releaseId,
 		appRevisionId: preview.appRevisionId,
-		mode: "merge",
-	});
+		mode: "merge" as const,
+	};
+	await expect(
+		os.collaboration.createBlueprintAppUpdate({
+			...updateInput,
+			resolution: app("const label = '\uD83D';\n"),
+		}),
+	).rejects.toMatchObject({ code: "BAD_REQUEST" });
+	expect(
+		(await os.collaboration.list({ workspaceId: workspace.id })).items,
+	).toHaveLength(0);
+
+	const result = await os.collaboration.createBlueprintAppUpdate(updateInput);
 	expect(result).toMatchObject({
 		status: "created",
 		proposal: {
@@ -102,12 +113,7 @@ it("reviews, discards and accepts a single-app update without changing other app
 		revisionId: notes.revision.id,
 		files: installed.files,
 	});
-	const next = await os.collaboration.createBlueprintAppUpdate({
-		...scope,
-		releaseId: preview.releaseId,
-		appRevisionId: preview.appRevisionId,
-		mode: "merge",
-	});
+	const next = await os.collaboration.createBlueprintAppUpdate(updateInput);
 	if (next.status !== "created") throw new Error("Expected a draft");
 	const decision = {
 		proposalId: next.proposal.id,

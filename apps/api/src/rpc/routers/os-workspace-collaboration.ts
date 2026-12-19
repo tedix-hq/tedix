@@ -468,6 +468,7 @@ const previewBlueprintAppUpdate =
 const createBlueprintAppUpdate =
 	authorOs.collaboration.createBlueprintAppUpdate.handler(
 		async ({ context, input }) => {
+			requireSavableText(input);
 			const update = await resolveBlueprintAppUpdate(context, input);
 			if (
 				!update ||
