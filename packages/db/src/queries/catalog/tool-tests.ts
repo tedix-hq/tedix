@@ -474,15 +474,23 @@ export async function getToolTestStats(db: Database): Promise<ToolTestStats> {
 }
 
 /**
- * Get tool tests for an entire app (all tools)
+ * Get one page of tool tests for an app, optionally for one tool, with the
+ * total number of matching tests.
  */
 export async function getToolTestsForApp(
 	db: Database,
 	catalogAppId: string,
-	options: GetToolTestsOptions = {},
-): Promise<CatalogToolTest[]> {
+	options: GetToolTestsOptions & { toolName?: string } = {},
+): Promise<{ tests: CatalogToolTest[]; total: number }> {
 	const { appCatalogToolTests } = catalogTables(db);
-	const { limit = 100, offset = 0, testType, successOnly, days } = options;
+	const {
+		limit = 100,
+		offset = 0,
+		testType,
+		successOnly,
+		days,
+		toolName,
+	} = options;
 
 	const conditions = [eq(appCatalogToolTests.catalogAppId, catalogAppId)];
 
@@ -494,18 +502,31 @@ export async function getToolTestsForApp(
 		conditions.push(eq(appCatalogToolTests.success, true));
 	}
 
+	if (toolName) {
+		conditions.push(eq(appCatalogToolTests.toolName, toolName));
+	}
+
 	if (days) {
 		const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 		conditions.push(gte(appCatalogToolTests.testedAt, cutoff.toISOString()));
 	}
 
-	return db
-		.select()
-		.from(appCatalogToolTests)
-		.where(and(...conditions))
-		.orderBy(desc(appCatalogToolTests.testedAt))
-		.limit(limit)
-		.offset(offset);
+	const where = and(...conditions);
+	const [tests, totalRows] = await Promise.all([
+		db
+			.select()
+			.from(appCatalogToolTests)
+			.where(where)
+			.orderBy(desc(appCatalogToolTests.testedAt))
+			.limit(limit)
+			.offset(offset),
+		db.select({ value: count() }).from(appCatalogToolTests).where(where),
+	]);
+
+	return {
+		tests,
+		total: totalRows[0]?.value ?? 0,
+	};
 }
 
 /**

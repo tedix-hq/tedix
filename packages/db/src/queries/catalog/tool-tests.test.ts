@@ -8,7 +8,11 @@ import {
 } from "../../schema/catalog-mcp";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
-import { getToolsNeedingTest, insertToolTest } from "./tool-tests";
+import {
+	getToolsNeedingTest,
+	getToolTestsForApp,
+	insertToolTest,
+} from "./tool-tests";
 
 const STAMP = "2026-08-01T00:00:00.000Z";
 
@@ -115,4 +119,35 @@ it("stores a bounded JSON preview only for oversized tool output", async () => {
 		_originalLength: JSON.stringify(large).length,
 		_preview: JSON.stringify(large).slice(0, 10_000),
 	});
+});
+
+it("pages one app's tests for one tool past 1000 rows with a real total", async () => {
+	const db = realDb();
+	await seed(db);
+	const rows = Array.from({ length: 1010 }, (_, index) => ({
+		id: `test-${index}`,
+		catalogAppId: "target-app",
+		toolName: index % 202 === 0 ? "other_tool" : "target_tool",
+		testedAt: new Date(Date.parse(STAMP) + index * 1000).toISOString(),
+		testType: "programmatic" as const,
+		inputSource: "manual" as const,
+		success: true,
+	}));
+	for (let start = 0; start < rows.length; start += 14) {
+		await db.insert(appCatalogToolTests).values(rows.slice(start, start + 14));
+	}
+
+	const page = await getToolTestsForApp(db, "target-app", {
+		toolName: "target_tool",
+		limit: 50,
+		offset: 1000,
+	});
+	expect(page.total).toBe(1005);
+	expect(page.tests.map((test) => test.id)).toEqual([
+		"test-5",
+		"test-4",
+		"test-3",
+		"test-2",
+		"test-1",
+	]);
 });

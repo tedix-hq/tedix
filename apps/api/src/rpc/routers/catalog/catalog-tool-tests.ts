@@ -28,11 +28,6 @@ export const getToolTestStatsCatalog = fleetCatalogOs.getToolTestStats
  * Get tool test history with filtering
  * GET /catalog/tool-tests
  */
-
-/**
- * Get tool test history with filtering
- * GET /catalog/tool-tests
- */
 export const getToolTestsCatalog = fleetCatalogOs.getToolTests
 	.use(AUTHZ.appsRead)
 	.handler(async ({ input, context }) => {
@@ -46,34 +41,21 @@ export const getToolTestsCatalog = fleetCatalogOs.getToolTests
 			offset = 0,
 		} = input;
 
-		// If catalogAppId provided, get tests for that app
-		// If toolName also provided, filter by tool name
-		let tests: Awaited<ReturnType<typeof getToolTestsForApp>> = [];
-		let total = 0;
-		if (catalogAppId) {
-			const allTests = await getToolTestsForApp(db, catalogAppId, {
-				testType,
-				successOnly,
-				limit: 1000, // Get more for total count
-			});
-
-			// Filter by toolName if provided
-			const filteredTests = toolName
-				? allTests.filter((t) => t.toolName === toolName)
-				: allTests;
-			total = filteredTests.length;
-			tests = filteredTests.slice(offset, offset + limit);
-		} else {
-			const latest = await getLatestToolTests(db, {
-				testType,
-				successOnly,
-				toolName,
-				limit,
-				offset,
-			});
-			tests = latest.tests;
-			total = latest.total;
-		}
+		const { tests, total } = catalogAppId
+			? await getToolTestsForApp(db, catalogAppId, {
+					testType,
+					successOnly,
+					toolName,
+					limit,
+					offset,
+				})
+			: await getLatestToolTests(db, {
+					testType,
+					successOnly,
+					toolName,
+					limit,
+					offset,
+				});
 		return {
 			tests: tests.map((test) => ({
 				id: test.id,
