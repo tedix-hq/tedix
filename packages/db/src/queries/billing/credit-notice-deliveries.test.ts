@@ -1,4 +1,4 @@
-import { interactionDeckRoute } from "@tedix/api-contract/utils/deck-projection";
+import { interactionDeckRoute } from "@tedix/api-contract/utils/deck-routing";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../../client";

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import { type RunnerProvider } from "@tedix/api-contract/schemas/runner-providers";
-import { interactionDeckRoute } from "@tedix/api-contract/utils/deck-projection";
+import { interactionDeckRoute } from "@tedix/api-contract/utils/deck-routing";
 import { OWN_KEY_ATTEMPT_GATEWAY_ID } from "@tedix/db/queries/billing/provider-key-spend";
 import { appendRunnerPolicyRevision } from "@tedix/db/queries/runner-policy";
 import {

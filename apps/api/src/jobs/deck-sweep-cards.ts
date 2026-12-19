@@ -4,12 +4,12 @@ import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-
 import { agentDecisionReviewIds } from "@tedix/api-contract/utils/agent-decision-journal";
 import { credentialCard } from "@tedix/api-contract/utils/card-secrets";
 import { deckAsk, deckAskKind } from "@tedix/api-contract/utils/deck-ask";
+import { projectDeckCards } from "@tedix/api-contract/utils/deck-projection";
 import type { SweepCard } from "@tedix/api-contract/utils/deck-pipeline";
 import {
 	deckInteractionKind,
 	interactionDeckRoute,
-	projectDeckCards,
-} from "@tedix/api-contract/utils/deck-projection";
+} from "@tedix/api-contract/utils/deck-routing";
 import { laneHoldDecision } from "@tedix/api-contract/utils/lane-hold-decision";
 import type { DbClient } from "@tedix/db/client";
 import { listAgentDecisionsWithOutcome } from "@tedix/db/queries/agent-decisions";

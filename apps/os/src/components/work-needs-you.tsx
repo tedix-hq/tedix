@@ -1,6 +1,6 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { DecisionDeckConfigSchema } from "@tedix/api-contract/schemas/os-decision-deck";
-import { deckInteractionKind } from "@tedix/api-contract/utils/deck-projection";
+import { deckInteractionKind } from "@tedix/api-contract/utils/deck-routing";
 import { lazy, type ReactNode, Suspense, useMemo, useState } from "react";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Link } from "@/components/kumo/link";

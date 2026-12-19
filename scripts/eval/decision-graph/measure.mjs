@@ -6,16 +6,14 @@ import { humanReservedActionClasses } from "@tedix/api-contract/utils/delegation
 import { credentialCard } from "@tedix/api-contract/utils/card-secrets";
 import { deckAskKind } from "@tedix/api-contract/utils/deck-ask";
 import { deckSourceKey } from "@tedix/api-contract/utils/deck-keys";
+import { projectDeckCards } from "@tedix/api-contract/utils/deck-projection";
+import { deckInteractionKind } from "@tedix/api-contract/utils/deck-routing";
 import { planTextBaseline as planDeckSweep } from "./text-baseline";
 import { productionComparison } from "./production.mjs";
 import {
 	compareDeckOrders,
 	ruleRankDeck,
 } from "@tedix/api-contract/utils/deck-rule-rank";
-import {
-	deckInteractionKind,
-	projectDeckCards,
-} from "@tedix/api-contract/utils/deck-projection";
 
 export const RULES = ["already_decided", "duplicate", "stale"];
 const hash = (text) => createHash("sha256").update(text).digest("hex");

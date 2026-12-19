@@ -6,7 +6,7 @@ import {
 	rankDeckCard,
 	compareDecisionFreshness,
 	deckCardPriorityInput,
-} from "@tedix/api-contract/utils/deck-projection";
+} from "@tedix/api-contract/utils/deck-card-ranking";
 import { isCriticalDeckCard } from "@tedix/api-contract/utils/deck-curator";
 import { deckPriority } from "@tedix/api-contract/utils/deck-priority";
 import { factoryCardDeadline } from "@tedix/api-contract/utils/card-schedule";

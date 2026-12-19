@@ -15,10 +15,8 @@ import {
 } from "@/lib/query-options/work-operations";
 import { osQuery } from "@/lib/os-query-options";
 import { pendingApprovalsQueryOptions } from "@/lib/query-options/approvals";
-import {
-	projectDeckCards,
-	type DeckRoutingReceipt,
-} from "@tedix/api-contract/utils/deck-projection";
+import { projectDeckCards } from "@tedix/api-contract/utils/deck-projection";
+import type { DeckRoutingReceipt } from "@tedix/api-contract/utils/deck-routing";
 import { useFactoryCardCount } from "@/lib/use-factory-card-count";
 import { useDeckRoutingAudit } from "@/lib/use-deck-routing-audit";
 import { subscribeDecisionSourceRefresh } from "@/lib/decision-source-refresh";

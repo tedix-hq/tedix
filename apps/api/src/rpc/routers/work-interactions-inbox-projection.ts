@@ -6,7 +6,7 @@ import {
 	WorkInteractionInboxRowSchema,
 } from "@tedix/api-contract/schemas/work-interaction-queries";
 import { WORK_PROPOSAL_SCHEMA } from "@tedix/api-contract/schemas/work-proposals";
-import { deckInteractionKind } from "@tedix/api-contract/utils/deck-projection";
+import { deckInteractionKind } from "@tedix/api-contract/utils/deck-routing";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { laneRunnerAsker } from "@tedix/api-contract/utils/lane-runner-asker";
 import { CAPTURE_HEALTH_SCHEMA } from "@tedix/db/queries/work-items/capture-health";

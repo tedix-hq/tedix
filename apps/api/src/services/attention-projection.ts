@@ -7,13 +7,15 @@ import type * as z from "zod";
 import { AttentionViewInputSchema } from "@tedix/api-contract/schemas/attention";
 import { DecisionDeckConfigSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import {
-	projectDeckCards,
-	annotateDeckAsk,
+	applyDeckPriority,
 	rankDeckCard,
 	sortByDecisionFreshness,
-	applyDeckPriority,
-	type DeckRoutingReceipt,
+} from "@tedix/api-contract/utils/deck-card-ranking";
+import {
+	annotateDeckAsk,
+	projectDeckCards,
 } from "@tedix/api-contract/utils/deck-projection";
+import type { DeckRoutingReceipt } from "@tedix/api-contract/utils/deck-routing";
 import {
 	cardIsDue,
 	factoryCardDeadline,

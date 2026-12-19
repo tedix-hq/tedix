@@ -2,7 +2,7 @@ import { DeckPipelineConfigSchema } from "@tedix/api-contract/schemas/deck-pipel
 import { DecisionContextSchema } from "@tedix/api-contract/schemas/decision-graph";
 import { classifyDeckAsk } from "@tedix/api-contract/utils/deck-qualification";
 import { planDeckSweep } from "@tedix/api-contract/utils/deck-pipeline";
-import { compareDecisionFreshness } from "@tedix/api-contract/utils/deck-projection";
+import { compareDecisionFreshness } from "@tedix/api-contract/utils/deck-card-ranking";
 import { deckAsk } from "@tedix/api-contract/utils/deck-ask";
 import { compareDeckOrders } from "@tedix/api-contract/utils/deck-rule-rank";
 import { planTextBaseline, TEXT_BASELINE_SHA } from "./text-baseline";
