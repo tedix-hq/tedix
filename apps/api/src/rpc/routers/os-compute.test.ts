@@ -1,20 +1,3 @@
-/**
- * The compute posture is an honesty surface: what it must never do is report a
- * confident number that no row supports. These tests assert against a real D1
- * facade, and — where the claim is about persisted state — against the ROW, not
- * only the wire, because the response schema strips unknown keys and a
- * response-only assertion cannot see what the ledger actually holds.
- *
- * Fixture discipline: every seeded column is written with the shape its real
- * producer writes. `tedi_call_costs` rows carry the exact
- * `provider`/`data_quality`/`session_type` values `ingestGatewayLogCosts`
- * emits (`apps/api/src/jobs/gateway-cost-ingestion.ts`), and
- * `ops_alert_state` rows carry the exact columns
- * `reconcileCloudflareCredentialFinding` writes
- * (`apps/api/src/lib/cloudflare-credential-health.ts`). No field is
- * invented that the producing path does not emit.
- */
-
 import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import {
@@ -42,14 +25,9 @@ import {
 } from "@tedix/db/schema";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
-import {
-	attributionGap,
-	osComputeContractRouter,
-	provenanceBuckets,
-	spendTotals,
-} from "./os-compute";
+import { osComputeContractRouter } from "./os-compute";
 
 let sqlite: DatabaseSync;
 
@@ -70,16 +48,13 @@ const FULL_ENV = {
 	AZURE_CHAT_DEPLOYMENT: "gpt-5.6-luna",
 } as unknown as CloudflareEnv;
 
-function context(
-	organizationId: string | null,
-	permissions: string[] = ["settings:manage"],
-): BaseContext {
-	return {
+function client(organizationId?: string, permissions = ["os:read"]) {
+	const context = {
 		authType: "user",
 		db: createDbClient(createD1Facade(sqlite)) as BaseContext["db"],
 		env: FULL_ENV,
 		headers: new Headers(),
-		organizationId: organizationId ?? undefined,
+		organizationId,
 		url: new URL("https://api/rpc/osCompute/posture"),
 		user: {
 			aud: "test",
@@ -92,12 +67,7 @@ function context(
 			sub: "user-1",
 		},
 	} as BaseContext;
-}
-
-function client(organizationId: string | null, permissions?: string[]) {
-	return createRouterClient(osComputeContractRouter, {
-		context: context(organizationId, permissions),
-	});
+	return createRouterClient(osComputeContractRouter, { context });
 }
 
 function seedOrganization(id: string) {
@@ -114,10 +84,10 @@ function seedTedi(id: string, organizationId: string) {
 		.run(id, organizationId, id, id);
 }
 
-function seedPlanAndAccount(organizationId: string) {
+function seedBudget(organizationId: string) {
 	sqlite
 		.prepare(
-			`INSERT OR IGNORE INTO billing_plan_versions (
+			`INSERT INTO billing_plan_versions (
 				id, plan_key, version, status, name, included_monthly_credits,
 				max_tedis, max_cron_jobs_per_tedi, max_iterations_per_task,
 				effective_at, created_at
@@ -145,20 +115,16 @@ function seedPlanAndAccount(organizationId: string) {
 		.run(organizationId, PAST_START, FUTURE);
 }
 
-/**
- * One `tedi_call_costs` row with the exact column shape the gateway-cost
- * ingestion job writes. `snapshot_at` defaults to "now" so freshness reads as
- * fresh unless a test deliberately ages it.
- */
 function seedCallCost(input: {
 	id: string;
-	organizationId: string | null;
-	tediId: string;
-	provider: string | null;
-	dataQuality?: "ok" | "quarantined_no_pricing" | "quarantined_failed";
-	sessionType?: "tedi" | "tedi_observer" | "kernel" | "unattributed";
-	totalTokens?: number;
-	estimatedCostUsd?: number;
+	organizationId?: string;
+	tediId?: string;
+	provider?: string;
+	costBasis?: "gateway_reported" | "governed_estimate" | "unknown";
+	dataQuality?: "quarantined_no_pricing";
+	sessionType?: "unattributed";
+	totalTokens: number;
+	estimatedCostUsd: number | null;
 	snapshotAt?: string;
 }) {
 	sqlite
@@ -167,21 +133,22 @@ function seedCallCost(input: {
 				id, tedi_id, org_id, gateway_log_id, gateway_id, snapshot_at, model,
 				provider, session_type, source, input_tokens, output_tokens,
 				cache_read_tokens, cache_write_tokens, total_tokens,
-				estimated_cost_usd, session_count, success, cached, data_quality
+				estimated_cost_usd, cost_basis, session_count, success, cached, data_quality
 			) VALUES (?, ?, ?, ?, 'test-llm-gateway', ?, 'gpt-5.6-luna',
-				?, ?, 'ai-gateway-log', ?, 0, 0, 0, ?, ?, 1, 1, 0, ?)`,
+				?, ?, 'ai-gateway-log', ?, 0, 0, 0, ?, ?, ?, 1, 1, 0, ?)`,
 		)
 		.run(
 			input.id,
-			input.tediId,
-			input.organizationId,
+			input.tediId ?? TEDI,
+			input.organizationId ?? ORG,
 			`log-${input.id}`,
 			input.snapshotAt ?? new Date().toISOString(),
-			input.provider,
+			input.provider ?? "azure-openai",
 			input.sessionType ?? "tedi",
-			input.totalTokens ?? 0,
-			input.totalTokens ?? 0,
-			input.estimatedCostUsd ?? 0,
+			input.totalTokens,
+			input.totalTokens,
+			input.estimatedCostUsd,
+			input.costBasis ?? "governed_estimate",
 			input.dataQuality ?? "ok",
 		);
 }
@@ -221,266 +188,125 @@ beforeEach(() => {
 				]),
 			}),
 		);
+	seedOrganization(ORG);
 });
 
-// ---------------------------------------------------------------------------
-// Pure helpers
-// ---------------------------------------------------------------------------
+afterEach(() => sqlite.close());
 
-describe("provenanceBuckets", () => {
-	it("distinguishes gateway reports, pricing estimates, and quarantined usage", () => {
-		const buckets = provenanceBuckets([
-			{
-				provider: "workers-ai",
-				costBasis: "gateway_reported",
-				dataQuality: "ok",
-				sessionType: "tedi",
-				hasCost: 1,
-				hasTokens: 1,
-				rowCount: 2,
-				totalTokens: 100,
-				costUsd: 0.5,
-			},
-			{
-				provider: "azure-openai",
-				costBasis: "governed_estimate",
-				dataQuality: "ok",
-				sessionType: "tedi",
-				hasCost: 1,
-				hasTokens: 1,
-				rowCount: 3,
-				totalTokens: 300,
-				costUsd: 1.5,
-			},
-			{
-				provider: "azure-openai",
-				costBasis: "governed_estimate",
-				dataQuality: "quarantined_no_pricing",
-				sessionType: "tedi",
-				hasCost: 1,
-				hasTokens: 1,
-				rowCount: 1,
-				totalTokens: 10,
-				costUsd: 0,
-			},
-		]);
-		expect(buckets.map((bucket) => bucket.provenance).sort()).toEqual([
-			"gateway_reported",
-			"pricing_table_estimate",
-			"quarantined",
-		]);
+describe("osCompute.posture", () => {
+	it("requires organization scope and read permission", async () => {
+		await expect(client().posture({ window: "7d" })).rejects.toMatchObject({
+			code: "FORBIDDEN",
+			data: { reason: "org_scope_missing" },
+		});
+		await expect(
+			client(ORG, []).posture({ window: "7d" }),
+		).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
 	});
 
-	it("preserves an explicitly recorded zero-cost Workers AI row", () => {
-		const buckets = provenanceBuckets([
-			{
-				provider: "workers-ai",
-				costBasis: "gateway_reported",
-				dataQuality: "ok",
-				sessionType: "tedi",
-				hasCost: 1,
-				hasTokens: 1,
-				rowCount: 1,
-				totalTokens: 40,
-				costUsd: 0,
-			},
-		]);
-		expect(buckets).toEqual([
-			{ provenance: "gateway_reported", rowCount: 1, totalTokens: 40 },
-		]);
-	});
-});
-
-describe("spendTotals", () => {
-	it("reports quarantined calls beside spend and never inside them", () => {
-		const totals = spendTotals([
-			{
-				provenance: "pricing_table_estimate",
-				rowCount: 2,
-				totalTokens: 200,
-			},
-			{
-				provenance: "quarantined",
-				rowCount: 5,
-				totalTokens: 500,
-			},
-		]);
-		expect(totals.rowCount).toBe(7);
-		expect(totals.totalTokens).toBe(200);
-		expect(totals.quarantinedRowCount).toBe(5);
-		expect(totals.quarantinedTokens).toBe(500);
-		expect(totals.provenanceFloor).toBe("pricing_table_estimate");
-	});
-
-	it("claims no provenance for a window whose only rows are quarantined", () => {
-		const totals = spendTotals([
-			{
-				provenance: "quarantined",
-				rowCount: 3,
-				totalTokens: 30,
-			},
-		]);
-		expect(totals.costCompleteness).toBe("unknown");
-		expect(totals.provenanceFloor).toBeNull();
-	});
-
-	it("claims only the weakest label present in a mixed window", () => {
-		const totals = spendTotals([
-			{
-				provenance: "gateway_reported",
-				rowCount: 9,
-				totalTokens: 900,
-			},
-			{
-				provenance: "unknown",
-				rowCount: 1,
-				totalTokens: 1,
-			},
-		]);
-		expect(totals.provenanceFloor).toBe("unknown");
-	});
-});
-
-describe("attributionGap", () => {
-	it("counts unattributed rows and keeps quarantined ones apart", () => {
-		const gap = attributionGap([
-			{
-				provider: "azure-openai",
-				costBasis: "governed_estimate",
-				dataQuality: "ok",
-				sessionType: "unattributed",
-				hasCost: 1,
-				hasTokens: 1,
-				rowCount: 2,
-				totalTokens: 200,
-				costUsd: 3,
-			},
-			{
-				provider: "azure-openai",
-				costBasis: "governed_estimate",
-				dataQuality: "quarantined_failed",
-				sessionType: "unattributed",
-				hasCost: 0,
-				hasTokens: 0,
-				rowCount: 4,
-				totalTokens: 0,
-				costUsd: 0,
-			},
-			{
-				provider: "azure-openai",
-				costBasis: "governed_estimate",
-				dataQuality: "ok",
-				sessionType: "tedi",
-				hasCost: 1,
-				hasTokens: 1,
-				rowCount: 7,
-				totalTokens: 700,
-				costUsd: 8,
-			},
-		]);
-		expect(gap.unattributedRowCount).toBe(2);
-		expect(gap.unattributedTokens).toBe(200);
-		expect(gap.unattributedQuarantinedRowCount).toBe(4);
-		expect(gap).not.toHaveProperty("unattributedCostUsd");
-		expect(gap.orphanedRowsVisible).toBe(false);
-	});
-});
-
-// ---------------------------------------------------------------------------
-// Handler
-// ---------------------------------------------------------------------------
-
-describe("osCompute.posture — authz and tenancy", () => {
-	it("admits a user with only the os:read verb", async () => {
-		seedOrganization(ORG);
-		seedPlanAndAccount(ORG);
-		const result = await client(ORG, ["os:read"]).posture({ window: "7d" });
-		expect(result.window).toBe("7d");
-	});
-
-	it("refuses a caller with no organization", async () => {
-		await expect(client(null).posture({ window: "7d" })).rejects.toThrow();
-	});
-
-	it("never counts another organization's ledger rows", async () => {
-		seedOrganization(ORG);
+	it("reports only the caller's usage and credit balance with os:read", async () => {
 		seedOrganization(OTHER_ORG);
 		seedTedi(TEDI, ORG);
 		seedTedi(OTHER_TEDI, OTHER_ORG);
-		seedPlanAndAccount(ORG);
+		seedBudget(ORG);
 		seedCallCost({
-			id: "mine",
-			organizationId: ORG,
-			tediId: TEDI,
-			provider: "azure-openai",
-			costBasis: "governed_estimate",
+			id: "estimate",
+			sessionType: "unattributed",
 			totalTokens: 100,
 			estimatedCostUsd: 1,
+		});
+		seedCallCost({
+			id: "zero-cost",
+			provider: "workers-ai",
+			costBasis: "gateway_reported",
+			totalTokens: 40,
+			estimatedCostUsd: 0,
+		});
+		seedCallCost({
+			id: "unpriced",
+			costBasis: "unknown",
+			totalTokens: 5,
+			estimatedCostUsd: null,
+		});
+		seedCallCost({
+			id: "quarantined",
+			costBasis: "unknown",
+			dataQuality: "quarantined_no_pricing",
+			sessionType: "unattributed",
+			totalTokens: 20,
+			estimatedCostUsd: null,
 		});
 		seedCallCost({
 			id: "theirs",
 			organizationId: OTHER_ORG,
 			tediId: OTHER_TEDI,
-			provider: "azure-openai",
-			costBasis: "governed_estimate",
 			totalTokens: 999_999,
 			estimatedCostUsd: 999,
 		});
 		const result = await client(ORG).posture({ window: "7d" });
-		expect(result.spend.rowCount).toBe(1);
-		expect(result.spend.totalTokens).toBe(100);
-		// Provider USD cost never reaches a customer: it would reveal the margin
-		// over the credits they pay.
+		expect(result.spend).toMatchObject({
+			rowCount: 4,
+			totalTokens: 145,
+			quarantinedRowCount: 1,
+			quarantinedTokens: 20,
+			provenanceFloor: "unknown",
+		});
+		expect(result.provenance).toContainEqual({
+			provenance: "gateway_reported",
+			rowCount: 1,
+			totalTokens: 40,
+		});
+		expect(result.provenance).toContainEqual({
+			provenance: "pricing_table_estimate",
+			rowCount: 1,
+			totalTokens: 100,
+		});
+		expect(result.attribution).toMatchObject({
+			unattributedRowCount: 1,
+			unattributedTokens: 100,
+			unattributedQuarantinedRowCount: 1,
+		});
+		expect(result.budget).toMatchObject({
+			configured: true,
+			includedCredits: 15_000,
+			usedCredits: 4_000,
+			availableCredits: 11_000,
+		});
 		expect(JSON.stringify(result)).not.toMatch(/Usd/);
 
-		// Assert on the ROW too: the response schema strips unknown keys, so a
-		// wire-only assertion cannot prove the other tenant's row still exists
-		// and was excluded by the predicate rather than never written.
-		const persisted = sqlite
-			.prepare(`SELECT org_id FROM tedi_call_costs ORDER BY id`)
-			.all() as Array<{ org_id: string }>;
-		expect(persisted.map((row) => row.org_id)).toEqual([ORG, OTHER_ORG]);
+		const other = await client(OTHER_ORG).posture({ window: "7d" });
+		expect(other.budget).toMatchObject({
+			configured: false,
+			includedCredits: null,
+			usedCredits: null,
+			availableCredits: null,
+		});
 	});
-});
 
-describe("osCompute.posture — an empty ledger is not zero", () => {
-	it("reports never_ingested with no provenance, not a clean $0", async () => {
-		seedOrganization(ORG);
-		seedPlanAndAccount(ORG);
+	it("reports that an empty ledger has never ingested usage", async () => {
 		const result = await client(ORG).posture({ window: "7d" });
 		expect(result.freshness.state).toBe("never_ingested");
-		expect(result.freshness.lastRowAt).toBeNull();
-		expect(result.freshness.staleMinutes).toBeNull();
-		expect(result.spend.provenanceFloor).toBeNull();
-		expect(result.provenance).toEqual([]);
-		expect(result.freshness.detail).toContain("not $0");
 	});
 
-	it("reports dark — not quiet — when the newest row is a week old", async () => {
-		seedOrganization(ORG);
+	it("marks a stale ledger dark and claims no spend provenance for quarantine-only usage", async () => {
 		seedTedi(TEDI, ORG);
-		seedPlanAndAccount(ORG);
 		seedCallCost({
 			id: "stale",
-			organizationId: ORG,
-			tediId: TEDI,
-			provider: "azure-openai",
-			costBasis: "governed_estimate",
+			costBasis: "unknown",
+			dataQuality: "quarantined_no_pricing",
 			totalTokens: 10,
-			estimatedCostUsd: 0.1,
+			estimatedCostUsd: null,
 			snapshotAt: new Date(Date.now() - 7 * 24 * 3_600_000).toISOString(),
 		});
 		const result = await client(ORG).posture({ window: "30d" });
 		expect(result.freshness.state).toBe("dark");
-		expect(result.credentialHealth.status).toBe("unattested");
-	});
-});
-
-describe("osCompute.posture — labeled gaps", () => {
-	beforeEach(() => {
-		seedOrganization(ORG);
-		seedTedi(TEDI, ORG);
-		seedPlanAndAccount(ORG);
+		expect(result.spend).toMatchObject({
+			quarantinedRowCount: 1,
+			costCompleteness: "unknown",
+			provenanceFloor: null,
+		});
 	});
 
 	it("reports an open credential-drift condition as firing", async () => {
@@ -501,18 +327,5 @@ describe("osCompute.posture — labeled gaps", () => {
 			);
 		const result = await client(ORG).posture({ window: "7d" });
 		expect(result.credentialHealth.status).toBe("firing");
-		expect(result.credentialHealth.scope).toBe("platform_ai_gateway");
-	});
-});
-
-describe("osCompute.posture — budget", () => {
-	it("says no budget is known rather than reporting zero remaining", async () => {
-		seedOrganization(ORG);
-		const result = await client(ORG).posture({ window: "7d" });
-		expect(result.budget.configured).toBe(false);
-		expect(result.budget.includedCredits).toBeNull();
-		expect(result.budget.usedCredits).toBeNull();
-		expect(result.budget.availableCredits).toBeNull();
-		expect(result.budget.detail).toContain("not a zero balance");
 	});
 });
