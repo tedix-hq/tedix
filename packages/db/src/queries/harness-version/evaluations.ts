@@ -1,11 +1,11 @@
-import type {
-	HarnessEvalResult,
-	HarnessEvalRun,
-	HarnessEvalSummary,
-	HarnessSubjectEvalResult,
-	HarnessSubjectEvalRun,
-} from "@tedix/api-contract/schemas/harness-version";
-import { DEFAULT_EVAL_LANE } from "@tedix/api-contract/schemas/harness-version";
+import {
+	DEFAULT_EVAL_LANE,
+	type HarnessEvalResult,
+	type HarnessEvalRun,
+	type HarnessEvalSummary,
+	type HarnessSubjectEvalResult,
+	type HarnessSubjectEvalRun,
+} from "@tedix/api-contract/schemas/harness-eval";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import { and, desc, eq, getColumns, isNull, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";

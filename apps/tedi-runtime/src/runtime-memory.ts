@@ -1,4 +1,4 @@
-import type { TraceBundleOutcome } from "@tedix/api-contract/schemas/harness-version";
+import type { TraceBundleOutcome } from "@tedix/api-contract/schemas/harness-trace-bundle";
 import type { CompiledDirective } from "@tedix/context-core/compiler";
 import type {
 	RetrievableSkill,

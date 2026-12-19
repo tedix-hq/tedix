@@ -2,7 +2,7 @@ import {
 	type JsonValue,
 	JsonValueSchema,
 } from "@tedix/api-contract/schemas/common";
-import type { HarnessEvalRun } from "@tedix/api-contract/schemas/harness-version";
+import type { HarnessEvalRun } from "@tedix/api-contract/schemas/harness-eval";
 import { getEvalSummaryForVersion } from "@tedix/db/queries/harness-version/evaluations";
 import {
 	promoteHarnessVersion,

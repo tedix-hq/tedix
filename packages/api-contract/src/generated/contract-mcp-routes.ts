@@ -2824,6 +2824,21 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		scope: "mcp:apps.write",
 	},
 	"routingMode/set": { scope: "mcp:apps.write" },
+	"skills/archive": { tool: "archive_skill", kind: "write" },
+	"skills/restore": { tool: "restore_skill", kind: "write" },
+	"skills/archiveMany": { tool: "archive_skills", kind: "write" },
+	"skills/listSummariesByApps": { scope: "mcp:skills.read" },
+	"skills/moveToTedi": {
+		tool: "move_skill_to_tedi",
+		kind: "write",
+		scope: "mcp:skills.admin",
+	},
+	"skills/portfolioBalance": {
+		tool: "get_skill_portfolio_balance",
+		kind: "read",
+	},
+	"skills/inspectDraftReadMark": { scope: "mcp:skills.write" },
+	"skills/sweepDraftTtl": { scope: "mcp:skills.write" },
 	"skills/listWorkspaceDraftProposals": {
 		kind: "read",
 		endpointScope: "mcp:apps.read",
@@ -2848,14 +2863,7 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "write",
 		endpointScope: "mcp:skills.write",
 	},
-	"skills/archive": { tool: "archive_skill", kind: "write" },
-	"skills/restore": { tool: "restore_skill", kind: "write" },
-	"skills/archiveMany": { tool: "archive_skills", kind: "write" },
 	"skills/mineCandidates": { tool: "mine_skill_candidates", kind: "write" },
-	"skills/portfolioBalance": {
-		tool: "get_skill_portfolio_balance",
-		kind: "read",
-	},
 	"skills/proposeWorkflowImprovement": {
 		tool: "propose_skill_workflow_improvement",
 		kind: "write",
@@ -2868,14 +2876,6 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		tool: "activate_skill_workflow_improvement",
 		kind: "write",
 	},
-	"skills/moveToTedi": {
-		tool: "move_skill_to_tedi",
-		kind: "write",
-		scope: "mcp:skills.admin",
-	},
-	"skills/listSummariesByApps": { scope: "mcp:skills.read" },
-	"skills/inspectDraftReadMark": { scope: "mcp:skills.write" },
-	"skills/sweepDraftTtl": { scope: "mcp:skills.write" },
 	"skills/usage": { tool: "track_skill_usage", renameFrom: "usage_skills" },
 	"skills/runWorkflow": {
 		tool: "run_skill_workflow",
@@ -3534,6 +3534,17 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		renameFrom: "start_work_item_attempt",
 		nameScopes: { start_work_attempt: "mcp:work" },
 	},
+	"workItems/settleAttempt": {
+		tool: "settle_work_attempt",
+		kind: "write",
+		renameFrom: "settle_work_item_attempt",
+		nameScopes: { settle_work_attempt: "mcp:work" },
+	},
+	"workItems/listAttempts": {
+		tool: "list_work_item_attempts",
+		kind: "read",
+		nameScopes: { list_work_item_attempts: "mcp:work" },
+	},
 	"workItems/heartbeatAttempt": {
 		tool: "heartbeat_work_attempt",
 		kind: "write",
@@ -3554,6 +3565,8 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		tool: "issue_work_attempt_provider_credential",
 		kind: "write",
 	},
+	"workItems/openAttemptWorkstationPreview": { scope: "mcp:work.read" },
+	"workItems/revokeAttemptWorkstationPreview": { scope: "mcp:work.write" },
 	"workItems/appendAttemptSteps": {
 		tool: "append_work_attempt_steps",
 		kind: "write",
@@ -3585,17 +3598,6 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "write",
 		scope: "mcp:work.write",
 	},
-	"workItems/settleAttempt": {
-		tool: "settle_work_attempt",
-		kind: "write",
-		renameFrom: "settle_work_item_attempt",
-		nameScopes: { settle_work_attempt: "mcp:work" },
-	},
-	"workItems/listAttempts": {
-		tool: "list_work_item_attempts",
-		kind: "read",
-		nameScopes: { list_work_item_attempts: "mcp:work" },
-	},
 	"workItems/reviewAttemptRepository": { scope: "mcp:work.read" },
 	"workItems/inspectAttemptRepository": { scope: "mcp:work.read" },
 	"workItems/probeAttemptChanges": { scope: "mcp:work.read" },
@@ -3604,8 +3606,6 @@ const ROUTES: Record<string, McpRouteMeta> = {
 		kind: "write",
 		scope: "mcp:work.write",
 	},
-	"workItems/openAttemptWorkstationPreview": { scope: "mcp:work.read" },
-	"workItems/revokeAttemptWorkstationPreview": { scope: "mcp:work.write" },
 	"workItems/initializeRepositoryCandidate": {
 		tool: "initialize_repository_candidate",
 		kind: "write",

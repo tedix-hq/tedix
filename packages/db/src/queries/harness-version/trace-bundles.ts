@@ -1,7 +1,7 @@
 import type {
 	HarnessSubjectTraceBundle,
 	TraceBundle,
-} from "@tedix/api-contract/schemas/harness-version";
+} from "@tedix/api-contract/schemas/harness-trace-bundle";
 import { and, desc, eq, getColumns, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";

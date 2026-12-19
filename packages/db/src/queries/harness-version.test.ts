@@ -2,13 +2,13 @@ import {
 	type HarnessEvalRunReport,
 	summarizeHarnessEvalTrials,
 } from "@tedix/api-contract/schemas/harness-eval-report";
-import type {
-	HarnessEvalResult,
-	HarnessEvalRun,
-	HarnessSubjectEvalRun,
-	TraceBundle,
-} from "@tedix/api-contract/schemas/harness-version";
-import { DEFAULT_EVAL_LANE } from "@tedix/api-contract/schemas/harness-version";
+import {
+	DEFAULT_EVAL_LANE,
+	type HarnessEvalResult,
+	type HarnessEvalRun,
+	type HarnessSubjectEvalRun,
+} from "@tedix/api-contract/schemas/harness-eval";
+import type { TraceBundle } from "@tedix/api-contract/schemas/harness-trace-bundle";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";

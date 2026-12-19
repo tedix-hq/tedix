@@ -1,4 +1,4 @@
-import type { HarnessSubjectKind } from "@tedix/api-contract/schemas/harness-version";
+import type { HarnessSubjectKind } from "@tedix/api-contract/schemas/harness-subject";
 import { serializeException } from "@tedix/worker-kit/logger";
 import { and, desc, eq, gte } from "drizzle-orm";
 import type { DbClient } from "../../client";

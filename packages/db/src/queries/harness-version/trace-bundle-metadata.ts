@@ -5,7 +5,7 @@ import {
 import {
 	type TraceBundleWorkstation,
 	TraceBundleWorkstationSchema,
-} from "@tedix/api-contract/schemas/harness-version";
+} from "@tedix/api-contract/schemas/harness-trace-bundle";
 import {
 	type JsonObject,
 	optionalJsonObject,

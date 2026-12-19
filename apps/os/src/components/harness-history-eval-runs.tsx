@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type {
 	HarnessEvalResult,
 	HarnessEvalRun,
-} from "@tedix/api-contract/schemas/harness-version";
+} from "@tedix/api-contract/schemas/harness-eval";
 import { useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";

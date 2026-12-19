@@ -1,7 +1,7 @@
 import type {
 	MoveTraceBundleBodiesInput,
 	MoveTraceBundleBodiesOutput,
-} from "@tedix/api-contract/schemas/harness-version";
+} from "@tedix/api-contract/schemas/harness-trace-bundle";
 import {
 	listOrganizationOsGadgetCodeBlobs,
 	osGadgetCodeSha256,

@@ -1,9 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import type {
-	HarnessPromotionStatus,
-	HarnessVersion,
-	TraceBundleOutcome,
-} from "@tedix/api-contract/schemas/harness-version";
+import type { HarnessPromotionStatus } from "@tedix/api-contract/schemas/harness-promotion";
+import type { TraceBundleOutcome } from "@tedix/api-contract/schemas/harness-trace-bundle";
+import type { HarnessVersion } from "@tedix/api-contract/schemas/harness-version";
 import { useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";

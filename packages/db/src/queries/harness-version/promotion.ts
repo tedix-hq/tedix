@@ -1,8 +1,8 @@
-import type {
-	HarnessPromotionStatus,
-	PromotionDecision,
-} from "@tedix/api-contract/schemas/harness-version";
-import { decidePromotion } from "@tedix/api-contract/schemas/harness-version";
+import {
+	decidePromotion,
+	type HarnessPromotionStatus,
+	type PromotionDecision,
+} from "@tedix/api-contract/schemas/harness-promotion";
 import { eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { harnessVersions } from "../../schema/harness-versions";

@@ -6,9 +6,9 @@ import type { RecordArtifactInput } from "@tedix/api-contract/schemas/cognitive-
 import type {
 	HarnessEvalResult,
 	HarnessEvalRun,
-	HarnessVersion,
-	TraceBundle,
-} from "@tedix/api-contract/schemas/harness-version";
+} from "@tedix/api-contract/schemas/harness-eval";
+import type { TraceBundle } from "@tedix/api-contract/schemas/harness-trace-bundle";
+import type { HarnessVersion } from "@tedix/api-contract/schemas/harness-version";
 import type { PlatformClientRequest } from "./platform-client";
 
 export type StopRuntimeRunResult =

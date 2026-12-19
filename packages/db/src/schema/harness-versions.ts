@@ -10,9 +10,9 @@
  * - `trace_bundles` — one row per work episode (one `runId`). References
  *   canonical rows by id (event/rationale/artifact ids) — duplicates nothing.
  *
- * The api-contract `HarnessVersion` / `TraceBundle` zod schemas
- * (`@tedix/api-contract/schemas/harness-version`) are the canonical shapes;
- * these tables persist them. Created through the versioned D1 migration ledger.
+ * These tables persist the canonical shapes from
+ * `@tedix/api-contract/schemas/harness-version` and
+ * `@tedix/api-contract/schemas/harness-trace-bundle`.
  */
 
 import type { JsonValue } from "@tedix/api-contract/schemas/common";

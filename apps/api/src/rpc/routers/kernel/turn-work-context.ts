@@ -9,10 +9,8 @@ import type { KernelTraceBundleEvidence } from "./kernel-trace-bundle-writer";
 import type { TediMessageAttachment } from "@tedix/api-contract/schemas/cognitive-runtime";
 import type { TediRunStatus } from "@tedix/api-contract/schemas/cognitive-runtime-enums";
 import type { ExecutionRequirement } from "@tedix/api-contract/schemas/execution-evidence";
-import type {
-	HarnessSubjectTraceBundle,
-	HarnessSubjectVersion,
-} from "@tedix/api-contract/schemas/harness-version";
+import type { HarnessSubjectTraceBundle } from "@tedix/api-contract/schemas/harness-trace-bundle";
+import type { HarnessSubjectVersion } from "@tedix/api-contract/schemas/harness-version";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import type {
 	HomePlan,

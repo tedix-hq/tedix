@@ -1,7 +1,5 @@
-import type {
-	HarnessPromotionStatus,
-	HarnessVersion,
-} from "@tedix/api-contract/schemas/harness-version";
+import type { HarnessPromotionStatus } from "@tedix/api-contract/schemas/harness-promotion";
+import type { HarnessVersion } from "@tedix/api-contract/schemas/harness-version";
 import { and, desc, eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";

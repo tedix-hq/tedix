@@ -18,17 +18,21 @@ import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
 import {
-	EvalGateDecisionSchema,
 	HarnessEvalResultSchema,
 	HarnessEvalRunSchema,
 	HarnessEvalSummarySchema,
+} from "../schemas/harness-eval";
+import {
+	EvalGateDecisionSchema,
+	PromotionDecisionSchema,
+} from "../schemas/harness-promotion";
+import {
 	HarnessSubjectTraceBundleSchema,
-	HarnessVersionSchema,
 	MoveTraceBundleBodiesInputSchema,
 	MoveTraceBundleBodiesOutputSchema,
-	PromotionDecisionSchema,
 	TraceBundleSchema,
-} from "../schemas/harness-version";
+} from "../schemas/harness-trace-bundle";
+import { HarnessVersionSchema } from "../schemas/harness-version";
 import {
 	DEFAULT_KERNEL_TRACE_LIMIT,
 	MAX_SIZED_KERNEL_TRACES,

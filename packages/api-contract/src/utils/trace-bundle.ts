@@ -1,13 +1,13 @@
 import type { BodyExecutionResult } from "../schemas/body-certification";
+import type { HarnessSubjectKind } from "../schemas/harness-subject";
 import {
-	type HarnessSubjectKind,
 	type HarnessSubjectTraceBundle,
 	HarnessSubjectTraceBundleSchema,
 	type TraceBundle,
 	type TraceBundleOutcome,
 	TraceBundleSchema,
 	type TraceBundleWorkstation,
-} from "../schemas/harness-version";
+} from "../schemas/harness-trace-bundle";
 
 export function traceBundleMetadata(input: {
 	bodyExecutionResult: BodyExecutionResult;

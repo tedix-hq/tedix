@@ -12,10 +12,8 @@
 
 import { implement } from "@orpc/server";
 import { harnessContract } from "@tedix/api-contract/contracts/harness";
-import {
-	evalGateForCertification,
-	type HarnessVersion,
-} from "@tedix/api-contract/schemas/harness-version";
+import { evalGateForCertification } from "@tedix/api-contract/schemas/harness-promotion";
+import type { HarnessVersion } from "@tedix/api-contract/schemas/harness-version";
 import {
 	canViewKernelTraces,
 	DEFAULT_KERNEL_TRACE_LIMIT,

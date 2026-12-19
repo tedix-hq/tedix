@@ -3,14 +3,18 @@ import {
 	JsonValueSchema,
 } from "@tedix/api-contract/schemas/common";
 import { HarnessEvalRunReportSchema } from "@tedix/api-contract/schemas/harness-eval-report";
+import type {
+	HarnessEvalResult,
+	HarnessEvalRun,
+} from "@tedix/api-contract/schemas/harness-eval";
 import {
-	type HarnessEvalResult,
-	type HarnessEvalRun,
 	type HarnessSubjectTraceBundle,
-	type HarnessSubjectVersion,
-	type HarnessVersion,
 	type TraceBundle,
 	TraceBundleWorkstationSchema,
+} from "@tedix/api-contract/schemas/harness-trace-bundle";
+import type {
+	HarnessSubjectVersion,
+	HarnessVersion,
 } from "@tedix/api-contract/schemas/harness-version";
 import {
 	listEvalResults as listEvalResultRows,

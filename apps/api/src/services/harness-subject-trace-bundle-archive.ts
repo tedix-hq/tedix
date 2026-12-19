@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import type {
 	MoveTraceBundleBodiesInput,
 	MoveTraceBundleBodiesOutput,
-} from "@tedix/api-contract/schemas/harness-version";
+} from "@tedix/api-contract/schemas/harness-trace-bundle";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 import {
 	clearHarnessSubjectTraceBundleArchive,

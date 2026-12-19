@@ -16,7 +16,7 @@ import {
 	modelCatalogConfig,
 	modelCatalogEntry,
 } from "@tedix/api-contract/test/model-catalog";
-import type { HarnessSubjectTraceBundle } from "@tedix/api-contract/schemas/harness-version";
+import type { HarnessSubjectTraceBundle } from "@tedix/api-contract/schemas/harness-trace-bundle";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runs";
 import type { KernelRuntimeEvent } from "@tedix/api-contract/schemas/kernel-runtime";
 import { PLATFORM_DEFAULT_MODEL_REF } from "@tedix/api-contract/schemas/model-catalog";
