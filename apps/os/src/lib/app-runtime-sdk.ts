@@ -1,10 +1,10 @@
 import kitSource from "../../../../plugins/tedix/skills/tedix-build-app/assets/ui-kit.js?raw";
+import { TEDIX_GADGET_UI_MODULE_SOURCE } from "./app-runtime-gadget-ui";
+import { TEDIX_REACT_MODULE_SOURCE } from "./app-runtime-react-module";
 import {
-	TEDIX_GADGET_UI_MODULE_SOURCE,
 	TEDIX_JSX_RUNTIME_MODULE_SOURCE,
 	TEDIX_REACT_DOM_CLIENT_MODULE_SOURCE,
-	TEDIX_REACT_MODULE_SOURCE,
-} from "./app-runtime-react-sdk";
+} from "./app-runtime-react-shims";
 
 /**
  * Zero-network ES module sources injected into the gadget sandbox `<script type="importmap">`.
