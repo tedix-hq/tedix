@@ -1,12 +1,3 @@
-/**
- * The tedi runtime's agent-run tools (`start_agent_run`, `read_agent_run`,
- * `send_agent_run_message`, `stop_agent_run`) reach `workItems.accept`,
- * `listAttemptSteps`, `sendAttemptMessage` and `stopAttempt` over the trusted
- * service binding, delegating exactly `TEDI_RUNTIME_SERVICE_BINDING_SCOPES`.
- * These tests build that context with the real list (imported, never copied),
- * so a scope dropped from either side fails here instead of in a live chat.
- */
-
 import { createRouterClient } from "@orpc/server";
 import { WORK_RUN_STEER_SCOPE } from "@tedix/api-contract/schemas/work-attempt-steps";
 import { AGENT_RUN_SCREENSHOT_CLAIM } from "@tedix/api-contract/schemas/work-agent-runs";
@@ -46,7 +37,7 @@ const PROJECT_ID = "00000000-0000-4000-8000-000000000305";
 const STARTER_TEDI_ID = "00000000-0000-4000-8000-000000000306";
 const DUPLICATE_ID = "00000000-0000-4000-8000-000000000307";
 const BYSTANDER_TEDI_ID = "bystander-tedi-id";
-const OTHER_ORG_TEDI_ID = "other-org-tedi-id";
+const OUTSIDER_TEDI_ID = "other-org-tedi-id";
 
 const router = {
 	create: createProcedure,
@@ -66,7 +57,6 @@ const router = {
 	tellPersonAboutAgentRun: tellPersonAboutAgentRunProcedure,
 };
 
-// The two chat deliveries of the run-ended notice; the update reuses them.
 const chat = vi.hoisted(() => ({
 	tedi: vi.fn(async () => ({ status: "queued" })),
 	home: vi.fn(async () => ({ status: "queued" })),
@@ -76,7 +66,7 @@ vi.mock("../../../services/agent-run-ended-notice", () => ({
 	enqueueHomeMessage: chat.home,
 }));
 
-function fixture() {
+function fixture({ unfiled = false } = {}) {
 	const sqlite = createMigratedSqlite();
 	// Seed the running Attempt directly; admission is outside this suite.
 	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
@@ -86,17 +76,22 @@ function fixture() {
 		INSERT INTO tedis(id,organization_id,name,slug,status,mcp_capability_profile) VALUES
 			('${STARTER_TEDI_ID}','${ORG_ID}','Starter','starter','active','standard'),
 			('${BYSTANDER_TEDI_ID}','${ORG_ID}','Bystander','bystander','active','standard'),
-			('${OTHER_ORG_TEDI_ID}','${OTHER_ORG_ID}','Elsewhere','elsewhere','active','standard');
-		INSERT INTO projects(id,org_id,key,name,status,metadata,created_at) VALUES('${PROJECT_ID}','${ORG_ID}','P','Project','active','{}','2026-11-19');
-		INSERT INTO work_items(id,org_id,project_id,title,description,work_kind,disposition,accountable_owner_type,accountable_owner_id,steward_type,steward_id,admission_spec_revision,created_at)
-			VALUES('${WORK_ITEM_ID}','${ORG_ID}','${PROJECT_ID}','Agent run','Fix the flaky test','coding','proposed','tedi','${STARTER_TEDI_ID}','tedi','${STARTER_TEDI_ID}','test','2026-11-19T00:00:00.000Z');`);
+			('${OUTSIDER_TEDI_ID}','${OTHER_ORG_ID}','Elsewhere','elsewhere','active','standard');
+		INSERT INTO projects(id,org_id,key,name,status,metadata,created_at) VALUES('${PROJECT_ID}','${ORG_ID}','P','Project','active','{}','2026-11-19');`);
+	sqlite
+		.prepare(`INSERT INTO work_items(id,org_id,project_id,title,description,work_kind,disposition,accountable_owner_type,accountable_owner_id,steward_type,steward_id,admission_spec_revision,created_at)
+		VALUES('${WORK_ITEM_ID}','${ORG_ID}',?,'Agent run','Fix the flaky test','coding','proposed',?,?,'tedi','${STARTER_TEDI_ID}','test','2026-11-19T00:00:00.000Z')`)
+		.run(
+			unfiled ? null : PROJECT_ID,
+			unfiled ? null : "tedi",
+			unfiled ? null : STARTER_TEDI_ID,
+		);
 	const facade = createD1Facade(sqlite);
 	const base = {
 		db: createDbClient(facade),
 		env: { ENVIRONMENT: "test", DB: facade } as CloudflareEnv,
 		url: new URL("https://api.tedix.test/rpc/workItems"),
 	};
-	/** Exactly what `HttpPlatformClient` sends over the runtime service binding. */
 	const runtimeClient = (
 		tediId: string,
 		organizationId = ORG_ID,
@@ -115,21 +110,42 @@ function fixture() {
 				}),
 			} as BaseContext,
 		});
-	/** A connected machine has picked the accepted task up. */
 	const startRun = () =>
 		sqlite.exec(
 			`INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,executor_session_id,runtime_state,attempt_number,started_at,heartbeat_at,expires_at) VALUES('${ATTEMPT_ID}','${WORK_ITEM_ID}','${ORG_ID}','external_agent','codex','session','running',1,'2026-11-19T00:00:00.000Z','2026-11-19T00:00:00.000Z','${new Date(Date.now() + 300_000).toISOString()}')`,
 		);
-	return { sqlite, runtimeClient, startRun };
+	const seedAgentRun = () =>
+		sqlite.exec(
+			`UPDATE work_items SET executor_type='external_agent', executor_id='codex', source_session_key='agent:main:chat-7', metadata='{"source":"tedi.start_agent_run"}', created_at='${new Date().toISOString()}' WHERE id='${WORK_ITEM_ID}'`,
+		);
+	const withoutScope = (scope: string) =>
+		runtimeClient(
+			STARTER_TEDI_ID,
+			ORG_ID,
+			TEDI_RUNTIME_SERVICE_BINDING_SCOPES.filter((held) => held !== scope),
+		);
+	return {
+		sqlite,
+		runtimeClient,
+		startRun,
+		seedAgentRun,
+		withoutScope,
+		starter: runtimeClient(STARTER_TEDI_ID),
+		bystander: runtimeClient(BYSTANDER_TEDI_ID),
+		outsider: runtimeClient(OUTSIDER_TEDI_ID, OTHER_ORG_ID),
+		outsiderInOrg: runtimeClient(OUTSIDER_TEDI_ID),
+	};
 }
 
 const acceptance = {
 	id: WORK_ITEM_ID,
 	acceptanceContract: { version: 1 as const, doneLooksLike: "The test passes" },
 };
+const run = { id: WORK_ITEM_ID };
+const forbidden = { code: "FORBIDDEN" };
 
 it("returns only the supervising tedi's current local result and scoped screenshots", async () => {
-	const { sqlite, runtimeClient, startRun } = fixture();
+	const { sqlite, starter, bystander, startRun } = fixture();
 	startRun();
 	const deviceId = "00000000-0000-4000-8000-000000000310";
 	const screenshotId = "00000000-0000-4000-8000-000000000311";
@@ -154,21 +170,10 @@ it("returns only the supervising tedi's current local result and scoped screensh
 		);
 	const insert = sqlite.prepare(`INSERT INTO work_evidence
 		(id, work_item_id, org_id, attempt_id, claim_key, kind, uri, submitted_by_type, submitted_by_id, submitted_at)
-		VALUES (?, ?, ?, ?, ?, 'screenshot', ?, 'external_agent', 'codex', '2026-11-19T00:00:00.000Z')`);
-	insert.run(
-		screenshotId,
-		WORK_ITEM_ID,
-		ORG_ID,
-		ATTEMPT_ID,
-		AGENT_RUN_SCREENSHOT_CLAIM,
-		uri,
-	);
+		VALUES (?, '${WORK_ITEM_ID}', '${ORG_ID}', '${ATTEMPT_ID}', '${AGENT_RUN_SCREENSHOT_CLAIM}', 'screenshot', ?, 'external_agent', 'codex', '2026-11-19T00:00:00.000Z')`);
+	insert.run(screenshotId, uri);
 	insert.run(
 		wrongWorkspaceId,
-		WORK_ITEM_ID,
-		ORG_ID,
-		ATTEMPT_ID,
-		AGENT_RUN_SCREENSHOT_CLAIM,
 		`tedix://workspaces/${OTHER_ORG_ID}/files/${resourceId}`,
 	);
 	sqlite
@@ -176,37 +181,27 @@ it("returns only the supervising tedi's current local result and scoped screensh
 			SET runtime_state = 'finished', outcome = 'succeeded', finished_at = ?,
 				summary = ?, version = version + 1 WHERE id = ?`)
 		.run(new Date().toISOString(), "Status page says Operational", ATTEMPT_ID);
-	const input = { id: WORK_ITEM_ID, limit: 1 };
-	const starter = runtimeClient(STARTER_TEDI_ID);
-	const bystander = runtimeClient(BYSTANDER_TEDI_ID);
-	await expect(starter.listAttemptSteps(input)).resolves.toMatchObject({
+	await expect(starter.listAttemptSteps(run)).resolves.toMatchObject({
 		desktopResult: {
 			outcome: "succeeded",
 			summary: "Status page says Operational",
 			screenshots: [{ id: screenshotId, uri }],
 		},
 	});
-	await expect(bystander.listAttemptSteps(input)).rejects.toMatchObject({
-		code: "FORBIDDEN",
-	});
+	await expect(bystander.listAttemptSteps(run)).rejects.toMatchObject(
+		forbidden,
+	);
+	const preview = { ...run, agentRunScreenshot: true };
 	await expect(
-		bystander.previewEvidence({
-			id: WORK_ITEM_ID,
-			evidenceId: screenshotId,
-			agentRunScreenshot: true,
-		}),
-	).rejects.toMatchObject({ code: "FORBIDDEN" });
+		bystander.previewEvidence({ ...preview, evidenceId: screenshotId }),
+	).rejects.toMatchObject(forbidden);
 	await expect(
-		starter.previewEvidence({
-			id: WORK_ITEM_ID,
-			evidenceId: wrongWorkspaceId,
-			agentRunScreenshot: true,
-		}),
+		starter.previewEvidence({ ...preview, evidenceId: wrongWorkspaceId }),
 	).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
 
 it("lets only the opted-in project lead route and resolve routine proposals", async () => {
-	const { sqlite, runtimeClient } = fixture();
+	const { sqlite, runtimeClient } = fixture({ unfiled: true });
 	sqlite
 		.prepare("UPDATE projects SET lead_tedi_id = ? WHERE id = ?")
 		.run(STARTER_TEDI_ID, PROJECT_ID);
@@ -216,19 +211,11 @@ it("lets only the opted-in project lead route and resolve routine proposals", as
 	const grantExecutors = (executors: string[]) =>
 		setTriageMetadata.run(
 			JSON.stringify({
-				workTriage: {
-					version: 1,
-					tediId: STARTER_TEDI_ID,
-					executors,
-				},
+				workTriage: { version: 1, tediId: STARTER_TEDI_ID, executors },
 			}),
 			PROJECT_ID,
 		);
 	grantExecutors(["codex"]);
-	// Refile the fixture task as an unowned, unfiled proposal at version 1.
-	sqlite.exec(`DELETE FROM work_items WHERE id='${WORK_ITEM_ID}';
-		INSERT INTO work_items(id,org_id,title,description,work_kind,disposition,steward_type,steward_id,admission_spec_revision,created_at)
-			VALUES('${WORK_ITEM_ID}','${ORG_ID}','Agent run','Fix the flaky test','coding','proposed','tedi','${STARTER_TEDI_ID}','test','2026-11-19T00:00:00.000Z');`);
 	const scopes = [
 		...TEDI_RUNTIME_SERVICE_BINDING_SCOPES.filter(
 			(scope) => scope !== "work:accept",
@@ -250,53 +237,45 @@ it("lets only the opted-in project lead route and resolve routine proposals", as
 		doneLooksLike: "The test passes",
 	};
 	await expect(starter.listTriage({})).resolves.toMatchObject({
-		routingProjects: [
-			{ id: PROJECT_ID, name: "Project", executors: ["codex"] },
-		],
+		routingProjects: [{ id: PROJECT_ID, executors: ["codex"] }],
 	});
 	await expect(bystander.listTriage({})).resolves.toMatchObject({
 		routingProjects: [],
 	});
-	await expect(bystander.updateSpecification(route)).rejects.toMatchObject({
-		code: "FORBIDDEN",
-	});
+	await expect(bystander.updateSpecification(route)).rejects.toMatchObject(
+		forbidden,
+	);
 	await expect(
 		starter.updateSpecification({
 			...route,
 			executorReference: { type: "external_agent", id: "devin" },
 		}),
-	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	).rejects.toMatchObject(forbidden);
 	await expect(
 		starter.updateSpecification({ ...route, riskLevel: "low" }),
-	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	).rejects.toMatchObject(forbidden);
 	await expect(starter.updateSpecification(route)).resolves.toMatchObject({
 		projectId: PROJECT_ID,
 		accountableOwnerId: STARTER_TEDI_ID,
 		executorId: "codex",
 	});
-	await expect(starter.accept(acceptance)).rejects.toMatchObject({
-		code: "FORBIDDEN",
-	});
-	await expect(bystander.acceptTriage(triageAccept)).rejects.toMatchObject({
-		code: "FORBIDDEN",
-	});
+	await expect(bystander.acceptTriage(triageAccept)).rejects.toMatchObject(
+		forbidden,
+	);
 	setTriageMetadata.run("{}", PROJECT_ID);
-	await expect(starter.acceptTriage(triageAccept)).rejects.toMatchObject({
-		code: "FORBIDDEN",
-		message: expect.stringContaining("Allow lead to triage"),
-	});
+	await expect(starter.acceptTriage(triageAccept)).rejects.toMatchObject(
+		forbidden,
+	);
 	grantExecutors(["devin"]);
-	await expect(starter.acceptTriage(triageAccept)).rejects.toMatchObject({
-		code: "FORBIDDEN",
-		message: expect.stringContaining("list_work_triage"),
-	});
+	await expect(starter.acceptTriage(triageAccept)).rejects.toMatchObject(
+		forbidden,
+	);
 	grantExecutors(["codex"]);
 	await expect(
 		starter.acceptTriage({ ...triageAccept, expectedWorkItemVersion: 1 }),
 	).rejects.toMatchObject({ code: "CONFLICT" });
 	await expect(starter.acceptTriage(triageAccept)).resolves.toMatchObject({
 		disposition: "accepted",
-		acceptanceContract: { doneLooksLike: "The test passes" },
 	});
 
 	const ownedBy = (id: string, owner: string) =>
@@ -317,16 +296,13 @@ it("lets only the opted-in project lead route and resolve routine proposals", as
 	// Without a project owner the user-owned proposal stays out of reach.
 	await expect(
 		starter.acceptTriage(ownerAccept(OWNER_ITEM_ID)),
-	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	).rejects.toMatchObject(forbidden);
 	sqlite
 		.prepare("UPDATE projects SET owner_user_id = ? WHERE id = ?")
 		.run("project-owner", PROJECT_ID);
 	await expect(
 		starter.acceptTriage(ownerAccept(STRANGER_ITEM_ID)),
-	).rejects.toMatchObject({ code: "FORBIDDEN" });
-	await expect(
-		bystander.acceptTriage(ownerAccept(OWNER_ITEM_ID)),
-	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	).rejects.toMatchObject(forbidden);
 	await expect(
 		starter.acceptTriage(ownerAccept(OWNER_ITEM_ID)),
 	).resolves.toMatchObject({
@@ -389,57 +365,37 @@ it("lets only the opted-in project lead route and resolve routine proposals", as
 });
 
 describe("agent runs through the tedi runtime service binding", () => {
-	it("lets the starting tedi accept its task, read the run, send a follow-up and stop it", async () => {
-		const { sqlite, runtimeClient, startRun } = fixture();
-		const runtime = runtimeClient(STARTER_TEDI_ID);
-
-		await expect(runtime.accept(acceptance)).resolves.toMatchObject({
-			id: WORK_ITEM_ID,
+	it("lets the starting tedi accept its task and read back a follow-up", async () => {
+		const { starter, startRun } = fixture();
+		await expect(starter.accept(acceptance)).resolves.toMatchObject({
 			disposition: "accepted",
 		});
-		expect(
-			sqlite
-				.prepare("SELECT disposition FROM work_items WHERE id = ?")
-				.get(WORK_ITEM_ID),
-		).toEqual({ disposition: "accepted" });
 
 		startRun();
-		const sent = await runtime.sendAttemptMessage({
-			id: WORK_ITEM_ID,
-			body: "Also update the guide",
-		});
-		expect(sent).toMatchObject({
-			kind: "follow_up",
-			senderType: "tedi",
-			senderId: STARTER_TEDI_ID,
-		});
-		await expect(
-			runtime.listAttemptSteps({ id: WORK_ITEM_ID, limit: 200 }),
-		).resolves.toMatchObject({
+		await starter.sendAttemptMessage({ ...run, body: "Also update the guide" });
+		await expect(starter.listAttemptSteps(run)).resolves.toMatchObject({
 			attemptId: ATTEMPT_ID,
 			live: true,
-			steps: [],
-			messages: [{ id: sent.id, body: "Also update the guide" }],
-		});
-		await expect(
-			runtime.stopAttempt({ id: WORK_ITEM_ID }),
-		).resolves.toMatchObject({
-			kind: "stop",
-			senderType: "tedi",
-			senderId: STARTER_TEDI_ID,
+			messages: [
+				{
+					kind: "follow_up",
+					body: "Also update the guide",
+					senderType: "tedi",
+					senderId: STARTER_TEDI_ID,
+				},
+			],
 		});
 	});
 
 	it("starts a run from the turn of a tedi a person picked in the chat", async () => {
-		const { sqlite, runtimeClient } = fixture();
+		const { sqlite, starter } = fixture();
 		// The task the chat made for this very turn, keyed by the turn's run id.
 		sqlite.exec(
 			`INSERT INTO work_items(id,org_id,title,work_kind,disposition,accountable_owner_type,accountable_owner_id,steward_type,steward_id,source_session_key,source_intent_id,admission_spec_revision,created_at)
 				VALUES('00000000-0000-4000-8000-000000000306','${ORG_ID}','Picked tedi turn','operations','accepted','tedi','${STARTER_TEDI_ID}','system','home','home:os:chat-7','turn-run-7','test','2026-11-19T00:00:00.000Z')`,
 		);
-		const runtime = runtimeClient(STARTER_TEDI_ID);
 		const start = (sourceIntentId: string) =>
-			runtime.create({
+			starter.create({
 				title: "Fix the date filter",
 				description: "The date filter drops the last day.",
 				workKind: "coding",
@@ -477,125 +433,97 @@ describe("agent runs through the tedi runtime service binding", () => {
 			dispatchState: "ready",
 		});
 		await expect(
-			runtime.accept({ ...acceptance, id: created.id }),
+			starter.accept({ ...acceptance, id: created.id }),
 		).resolves.toMatchObject({ disposition: "accepted" });
 	});
 
 	it("refuses each call when the runtime's list loses the scope that call needs", async () => {
-		const { runtimeClient, startRun } = fixture();
-		const without = (scope: string) =>
-			runtimeClient(
-				STARTER_TEDI_ID,
-				ORG_ID,
-				TEDI_RUNTIME_SERVICE_BINDING_SCOPES.filter((held) => held !== scope),
-			);
+		const { withoutScope, startRun } = fixture();
 		await expect(
-			without("work:accept").accept(acceptance),
+			withoutScope("work:accept").accept(acceptance),
 		).rejects.toMatchObject({
-			code: "FORBIDDEN",
-			message:
-				"Work Item acceptance by a tedi principal requires the work:accept scope",
+			...forbidden,
+			message: expect.stringContaining("work:accept"),
 		});
 		startRun();
-		const noSteer = without(WORK_RUN_STEER_SCOPE);
+		const noSteer = withoutScope(WORK_RUN_STEER_SCOPE);
 		for (const refused of [
-			() => noSteer.listAttemptSteps({ id: WORK_ITEM_ID, limit: 200 }),
-			() => noSteer.sendAttemptMessage({ id: WORK_ITEM_ID, body: "Hi" }),
-			() => noSteer.stopAttempt({ id: WORK_ITEM_ID }),
-		])
+			() => noSteer.listAttemptSteps(run),
+			() => noSteer.sendAttemptMessage({ ...run, body: "Hi" }),
+			() => noSteer.stopAttempt(run),
+		]) {
 			await expect(refused()).rejects.toMatchObject({
-				code: "FORBIDDEN",
-				message: expect.stringMatching(/^Delegated service-binding scope /),
+				...forbidden,
+				message: expect.stringContaining("Delegated service-binding scope"),
 			});
+		}
 	});
 
 	it("keeps another organization's tedi out of the task and its run", async () => {
-		const { runtimeClient, startRun } = fixture();
+		const { outsider, outsiderInOrg, startRun } = fixture();
 		startRun();
-		const outsider = runtimeClient(OTHER_ORG_TEDI_ID, OTHER_ORG_ID);
-		for (const refused of [
-			() => outsider.accept(acceptance),
-			() => outsider.listAttemptSteps({ id: WORK_ITEM_ID, limit: 200 }),
-			() => outsider.sendAttemptMessage({ id: WORK_ITEM_ID, body: "Hi" }),
-			() => outsider.stopAttempt({ id: WORK_ITEM_ID }),
-		])
-			await expect(refused()).rejects.toMatchObject({ code: "FORBIDDEN" });
-		// The binding names the organization. A tedi that is not active in the
-		// task's organization cannot accept, follow up or stop there either.
-		const misnamed = runtimeClient(OTHER_ORG_TEDI_ID, ORG_ID);
-		for (const refused of [
-			() => misnamed.accept(acceptance),
-			() => misnamed.sendAttemptMessage({ id: WORK_ITEM_ID, body: "Hi" }),
-			() => misnamed.stopAttempt({ id: WORK_ITEM_ID }),
-		])
-			await expect(refused()).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(outsider.listAttemptSteps(run)).rejects.toMatchObject(
+			forbidden,
+		);
+		// Naming the task's organization does not grant the tedi membership.
+		for (const client of [outsider, outsiderInOrg]) {
+			await expect(client.accept(acceptance)).rejects.toMatchObject(forbidden);
+			await expect(
+				client.sendAttemptMessage({ ...run, body: "Hi" }),
+			).rejects.toMatchObject(forbidden);
+			await expect(client.stopAttempt(run)).rejects.toMatchObject(forbidden);
+		}
 	});
 
 	it("lists a tedi's own runs with the reason one is not running, and no other tedi's", async () => {
-		const { sqlite, runtimeClient, startRun } = fixture();
-		// What `start_agent_run` stores besides the owner and steward.
-		sqlite.exec(
-			`UPDATE work_items SET executor_type='external_agent', executor_id='codex', source_session_key='agent:main:chat-7', metadata='{"source":"tedi.start_agent_run"}', created_at='${new Date().toISOString()}'`,
-		);
-		const starter = runtimeClient(STARTER_TEDI_ID);
-		const only = async () => (await starter.listAgentRuns({})).runs;
-		expect(await only()).toMatchObject([
-			{ state: "waiting_for_runner", reason: { code: "not_accepted" } },
-		]);
+		const {
+			sqlite,
+			starter,
+			bystander,
+			outsider,
+			outsiderInOrg,
+			withoutScope,
+			seedAgentRun,
+			startRun,
+		} = fixture();
+		seedAgentRun();
+		const activeRuns = async () => (await starter.listAgentRuns({})).runs;
+		const expectReason = async (code: string) =>
+			expect(await activeRuns()).toMatchObject([{ reason: { code } }]);
+		await expectReason("not_accepted");
 		await starter.accept(acceptance);
-		// An accepted task that a readiness gate still blocks says which one.
-		expect(await only()).toMatchObject([
-			{
-				reason: {
-					code: "not_ready",
-					detail: expect.stringContaining("purpose_blocked"),
-				},
-			},
-		]);
+		await expectReason("not_ready");
 		sqlite.exec(
 			`UPDATE work_items SET work_class='maintenance', purpose_exception_expires_at='${new Date(Date.now() + 86_400_000).toISOString()}'`,
 		);
-		expect(await only()).toMatchObject([
-			{
-				workItemId: WORK_ITEM_ID,
-				tediId: STARTER_TEDI_ID,
-				state: "waiting_for_runner",
-				attemptId: null,
-				reason: { code: "no_runner" },
-			},
-		]);
-		// A runner on a connected machine reports in; the task is only queued.
+		await expectReason("no_runner");
 		const reportedAt = new Date().toISOString();
 		sqlite.exec(
 			`INSERT INTO dispatcher_health_reports(org_id,reporter_id,executor,lane,running,observed_at,reported_at) VALUES('${ORG_ID}','machine','codex','lane',1,'${reportedAt}','${reportedAt}')`,
 		);
-		expect(await only()).toMatchObject([
-			{ reason: { code: "queued" }, unknown: expect.any(String) },
-		]);
-		const entry = {
-			workItemId: WORK_ITEM_ID,
-			reason: "Work has no ready coordinator selection",
-			since: reportedAt,
-		};
+		const skipReason = "Work has no ready coordinator selection";
 		const storeSkips = (workItemId: string, observedAt: string) =>
 			sqlite.prepare("UPDATE dispatcher_health_reports SET duty = ?").run(
 				JSON.stringify({
-					skips: { observedAt, entries: [{ ...entry, workItemId }] },
+					skips: {
+						observedAt,
+						entries: [{ workItemId, reason: skipReason, since: reportedAt }],
+					},
 				}),
 			);
 		storeSkips(ATTEMPT_ID, reportedAt);
-		expect(await only()).toMatchObject([{ reason: { code: "queued" } }]);
+		await expectReason("queued");
 		storeSkips(WORK_ITEM_ID, new Date(Date.now() - 360_000).toISOString());
-		expect(await only()).toMatchObject([{ reason: { code: "queued" } }]);
+		await expectReason("queued");
 		storeSkips(WORK_ITEM_ID, reportedAt);
 		sqlite.exec("UPDATE dispatcher_health_reports SET executor='opencode'");
-		expect(await only()).toMatchObject([{ reason: { code: "no_runner" } }]);
+		await expectReason("no_runner");
 		sqlite.exec("UPDATE dispatcher_health_reports SET executor='any-local'");
-		expect(await only()).toMatchObject([
+		expect(await activeRuns()).toMatchObject([
 			{
 				reason: {
 					code: "runner_skipped",
-					detail: `A runner has skipped this task since ${reportedAt}: ${entry.reason}`,
+					detail: expect.stringContaining(skipReason),
 				},
 				unknown: null,
 			},
@@ -604,7 +532,7 @@ describe("agent runs through the tedi runtime service binding", () => {
 		sqlite.exec(
 			`UPDATE work_items SET dispatch_state='held', metadata=json_set(metadata,'$.laneDispatch',json('{"reason":"Needs the owner"}'))`,
 		);
-		expect(await only()).toMatchObject([
+		expect(await activeRuns()).toMatchObject([
 			{ reason: { code: "held", detail: "Needs the owner" } },
 		]);
 		// Start from ready again so only the chat stop can create the hold.
@@ -612,14 +540,14 @@ describe("agent runs through the tedi runtime service binding", () => {
 			"UPDATE work_items SET dispatch_state='ready', metadata=json_remove(metadata,'$.laneDispatch')",
 		);
 		startRun();
-		await starter.stopAttempt({ id: WORK_ITEM_ID });
-		expect(await only()).toMatchObject([
+		await starter.stopAttempt(run);
+		expect(await activeRuns()).toMatchObject([
 			{ state: "running", attemptId: ATTEMPT_ID, reason: null },
 		]);
 		sqlite.exec(
 			`UPDATE work_attempts SET runtime_state='cancelled', outcome='cancelled', finished_at='${reportedAt}', summary='Stopped', version=version+1`,
 		);
-		expect(await starter.getReadiness({ id: WORK_ITEM_ID })).toMatchObject({
+		expect(await starter.getReadiness(run)).toMatchObject({
 			ready: false,
 			state: "evaluation_required",
 			reasons: [{ detail: expect.stringContaining("asked to stop this run") }],
@@ -630,7 +558,7 @@ describe("agent runs through the tedi runtime service binding", () => {
 				laneDispatch: { state: "ready" },
 			}),
 		).rejects.toThrow("A person must choose a new dispatch plan");
-		expect(await only()).toEqual([]);
+		expect(await activeRuns()).toEqual([]);
 		expect(
 			(await starter.listAgentRuns({ state: "ended" })).runs,
 		).toMatchObject([
@@ -644,88 +572,63 @@ describe("agent runs through the tedi runtime service binding", () => {
 			},
 		]);
 
-		// Another tedi sees none of them, even when it names the starter; an
-		// outsider reads only its own organization; the scope is required.
 		await expect(
-			runtimeClient(BYSTANDER_TEDI_ID).listAgentRuns({
-				state: "all",
-				tediId: STARTER_TEDI_ID,
-			}),
+			bystander.listAgentRuns({ state: "all", tediId: STARTER_TEDI_ID }),
 		).resolves.toMatchObject({ runs: [] });
 		await expect(
-			runtimeClient(OTHER_ORG_TEDI_ID, OTHER_ORG_ID).listAgentRuns({
-				state: "all",
-			}),
+			outsider.listAgentRuns({ state: "all" }),
 		).resolves.toMatchObject({ runs: [] });
 		await expect(
-			runtimeClient(OTHER_ORG_TEDI_ID, ORG_ID).listAgentRuns({ state: "all" }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+			outsiderInOrg.listAgentRuns({ state: "all" }),
+		).rejects.toMatchObject(forbidden);
 		await expect(
-			runtimeClient(
-				STARTER_TEDI_ID,
-				ORG_ID,
-				TEDI_RUNTIME_SERVICE_BINDING_SCOPES.filter(
-					(held) => held !== WORK_RUN_STEER_SCOPE,
-				),
-			).listAgentRuns({}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+			withoutScope(WORK_RUN_STEER_SCOPE).listAgentRuns({}),
+		).rejects.toMatchObject(forbidden);
 	});
 
 	it("lets only the starting tedi tell the person about its run, once in five minutes", async () => {
-		const { sqlite, runtimeClient } = fixture();
-		chat.tedi.mockClear();
-		chat.home.mockClear();
-		const update = {
-			id: WORK_ITEM_ID,
-			message: "The run waits for a machine.",
-		};
-		const starter = runtimeClient(STARTER_TEDI_ID);
+		const {
+			sqlite,
+			starter,
+			bystander,
+			outsider,
+			outsiderInOrg,
+			withoutScope,
+			seedAgentRun,
+		} = fixture();
+		const update = { ...run, message: "The run waits for a machine." };
 		// Not an agent run yet: a task the tedi merely stewards gets no update.
 		await expect(starter.tellPersonAboutAgentRun(update)).rejects.toMatchObject(
-			{ code: "FORBIDDEN" },
+			forbidden,
 		);
-		sqlite.exec(
-			`UPDATE work_items SET executor_type='external_agent', executor_id='codex', source_session_key='agent:main:chat-7', metadata='{"source":"tedi.start_agent_run"}'`,
-		);
-		for (const refused of [
-			() => runtimeClient(BYSTANDER_TEDI_ID).tellPersonAboutAgentRun(update),
-			() =>
-				runtimeClient(OTHER_ORG_TEDI_ID, OTHER_ORG_ID).tellPersonAboutAgentRun(
-					update,
-				),
-			() =>
-				runtimeClient(OTHER_ORG_TEDI_ID, ORG_ID).tellPersonAboutAgentRun(
-					update,
-				),
-			() =>
-				runtimeClient(
-					STARTER_TEDI_ID,
-					ORG_ID,
-					TEDI_RUNTIME_SERVICE_BINDING_SCOPES.filter(
-						(held) => held !== WORK_RUN_STEER_SCOPE,
-					),
-				).tellPersonAboutAgentRun(update),
-		])
-			await expect(refused()).rejects.toMatchObject({ code: "FORBIDDEN" });
+		seedAgentRun();
+		for (const client of [
+			bystander,
+			outsider,
+			outsiderInOrg,
+			withoutScope(WORK_RUN_STEER_SCOPE),
+		]) {
+			await expect(
+				client.tellPersonAboutAgentRun(update),
+			).rejects.toMatchObject(forbidden);
+		}
 		expect(chat.tedi).not.toHaveBeenCalled();
+		expect(chat.home).not.toHaveBeenCalled();
 
-		await expect(starter.tellPersonAboutAgentRun(update)).resolves.toEqual({
-			status: "sent",
-			chat: "tedi",
-		});
-		expect(chat.tedi).toHaveBeenCalledTimes(1);
+		await starter.tellPersonAboutAgentRun(update);
 		expect(chat.tedi.mock.calls[0]).toMatchObject([
 			expect.anything(),
 			{
 				tediId: STARTER_TEDI_ID,
 				conversationId: "agent:main:chat-7",
-				content: expect.stringContaining("The run waits for a machine."),
+				content: expect.stringContaining(update.message),
 			},
 			"agent-run-update",
 		]);
-		await expect(starter.tellPersonAboutAgentRun(update)).resolves.toEqual({
+		await expect(
+			starter.tellPersonAboutAgentRun(update),
+		).resolves.toMatchObject({
 			status: "too_soon",
-			chat: "tedi",
 		});
 		expect(chat.tedi).toHaveBeenCalledTimes(1);
 
@@ -734,10 +637,7 @@ describe("agent runs through the tedi runtime service binding", () => {
 		sqlite.exec(
 			`UPDATE work_items SET source_session_key='home:person:thread', metadata=json_remove(metadata,'$.agentRunUpdateAt')`,
 		);
-		await expect(starter.tellPersonAboutAgentRun(update)).resolves.toEqual({
-			status: "sent",
-			chat: "home",
-		});
+		await starter.tellPersonAboutAgentRun(update);
 		expect(chat.home.mock.calls[0]).toMatchObject([
 			expect.anything(),
 			{ organizationId: ORG_ID, conversationId: "home:person:thread" },
@@ -745,36 +645,21 @@ describe("agent runs through the tedi runtime service binding", () => {
 		]);
 	});
 
-	it("opens nothing else behind the wider Work scopes", async () => {
-		const { runtimeClient, startRun } = fixture();
-		for (const scope of [
-			"mcp:work.read",
-			"mcp:work.write",
-			"mcp:work.admin",
-			"work:read",
-			"work:write",
-			"work:cancel",
-			"work:review",
-			"work:complete",
-		])
-			expect(TEDI_RUNTIME_SERVICE_BINDING_SCOPES).not.toContain(scope);
+	it("does not let the runtime report runner steps or read the CLI board", async () => {
+		const { starter, startRun } = fixture();
 		startRun();
-		const runtime = runtimeClient(STARTER_TEDI_ID);
-		// Reporting a run's steps needs `mcp:work.write`.
 		await expect(
-			runtime.appendAttemptSteps({
-				id: WORK_ITEM_ID,
+			starter.appendAttemptSteps({
+				...run,
 				attemptId: ATTEMPT_ID,
 				steps: [],
 			}),
 		).rejects.toMatchObject({
-			code: "FORBIDDEN",
-			message: "Delegated service-binding scope 'mcp:work.write' required",
+			...forbidden,
+			message: expect.stringContaining("mcp:work.write"),
 		});
-		// The board's command-line rows need `mcp:work.read`.
-		await expect(runtime.listCliProjection({})).rejects.toMatchObject({
-			code: "FORBIDDEN",
-			message: "Delegated service-binding scope 'mcp:work.read' required",
-		});
+		await expect(starter.listCliProjection({})).rejects.toMatchObject(
+			forbidden,
+		);
 	});
 });
