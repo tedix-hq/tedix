@@ -1,5 +1,4 @@
-import { OS_COPY } from "@/shared/os-copy";
-import { Alarm, Play } from "@phosphor-icons/react";
+import { Alarm } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { SkillSchedule } from "@tedix/api-contract/schemas/skill-run-schemas";
 import type {
@@ -8,12 +7,8 @@ import type {
 } from "@tedix/api-contract/contracts/workflows";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { useMemo, useState } from "react";
-import { RunStatusChip } from "@/components/activity-runs";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadError } from "@/components/kumo/alert";
-import { Button } from "@/components/kumo/button";
-import { IconFrame } from "@/components/kumo/icon-frame";
-import { CopyableId } from "@/components/kumo/page-shell";
 import {
 	Empty,
 	EmptyDescription,
@@ -23,13 +18,12 @@ import {
 } from "@/components/kumo/empty";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { SectionEyebrow } from "@/components/section-eyebrow";
-import { SkillChip } from "@/components/skill-chip";
 import {
 	SkillScheduleDialog,
 	scheduleUpdateConfirmation,
 	useUpdateSkillSchedule,
 } from "@/components/skill-schedule-controls";
-import { Text } from "@/components/kumo/text";
+import { TriggerRow } from "@/components/trigger-row";
 import { Pagination } from "@/components/kumo/pagination";
 import { osApi } from "@/lib/api";
 import { osQueryKeys } from "@/lib/os-query-options";
@@ -39,130 +33,11 @@ import {
 	workflowDefinitionsQueryOptions,
 } from "@/lib/query-options/skills";
 import { errorMessage, orpcErrorCode } from "@/lib/orpc-error";
-import { absoluteTime, relativeTime } from "@/lib/time";
-import { useOsFormattingPreferences, osTimeZone } from "@/lib/format";
+import { osTimeZone } from "@/lib/format";
 import { useTediNames } from "@/lib/use-tedi-names";
 import { SKILLS_PAGE_SIZE, type SkillsSearch } from "@/lib/skills-search";
 
 const TRIGGER_DEFINITION_LOOKUP_LIMIT = 200;
-
-// Shared with the sibling catalog/workflow sections on the Skills surface —
-// identical query keys mean React Query dedupes the reads across sections.
-
-// ---------------------------------------------------------------------------
-// Pure helpers (exported for tests)
-// ---------------------------------------------------------------------------
-
-const DAY_NAMES = OS_COPY.weekdays;
-
-const DAY_ALIASES: Record<string, number> = {
-	sun: 0,
-	mon: 1,
-	tue: 2,
-	wed: 3,
-	thu: 4,
-	fri: 5,
-	sat: 6,
-};
-
-function parseDayToken(token: string): number | null {
-	if (/^\d+$/.test(token)) {
-		const value = Number(token);
-		// Both 0 and 7 mean Sunday in cron.
-		return value <= 7 ? value % 7 : null;
-	}
-	const alias = DAY_ALIASES[token.slice(0, 3).toLowerCase()];
-	return alias === undefined ? null : alias;
-}
-
-function dayName(day: number): string {
-	return DAY_NAMES[day] ?? "?";
-}
-
-/** "9 AM", "6:30 PM", "12 AM" — the OS 12-hour dialect without :00 noise. */
-function timeOfDay(hour: number, minute: number): string {
-	const suffix = hour < 12 ? "AM" : "PM";
-	const displayHour = hour % 12 === 0 ? 12 : hour % 12;
-	return minute === 0
-		? `${displayHour} ${suffix}`
-		: `${displayHour}:${String(minute).padStart(2, "0")} ${suffix}`;
-}
-
-function dowPhrase(dow: string): string | null {
-	const range = /^([^,\-\s]+)-([^,\-\s]+)$/.exec(dow);
-	if (range?.[1] !== undefined && range[2] !== undefined) {
-		const from = parseDayToken(range[1]);
-		const to = parseDayToken(range[2]);
-		if (from === null || to === null) return null;
-		if (from === 1 && to === 5) return "weekdays";
-		return `${dayName(from)} through ${dayName(to)}`;
-	}
-	if (dow.includes(",")) {
-		const days: number[] = [];
-		for (const token of dow.split(",")) {
-			const day = parseDayToken(token);
-			if (day === null) return null;
-			days.push(day);
-		}
-		const unique = new Set(days);
-		if (unique.size === 2 && unique.has(0) && unique.has(6)) return "weekends";
-		return `on ${days.map(dayName).join(", ")}`;
-	}
-	const day = parseDayToken(dow);
-	return day === null ? null : `weekly on ${dayName(day)}`;
-}
-
-/**
- * Human-readable cadence for the common 5-field cron shapes; anything the
- * translator does not fully understand renders as the raw expression — an
- * honest fallback beats a wrong paraphrase.
- */
-export function cronToHuman(cron: string): string {
-	const fields = cron.trim().split(/\s+/);
-	if (fields.length !== 5) return cron;
-	const [minute, hour, dayOfMonth, month, dayOfWeek] = fields as [
-		string,
-		string,
-		string,
-		string,
-		string,
-	];
-	// Month restrictions are rare enough that paraphrasing risks lying.
-	if (month !== "*") return cron;
-
-	const minuteStep = /^\*\/(\d+)$/.exec(minute)?.[1];
-	const hourStep = /^\*\/(\d+)$/.exec(hour)?.[1];
-	const fixedMinute = /^\d+$/.test(minute) ? Number(minute) : null;
-	const fixedHour = /^\d+$/.test(hour) ? Number(hour) : null;
-	if (fixedMinute !== null && fixedMinute > 59) return cron;
-	if (fixedHour !== null && fixedHour > 23) return cron;
-
-	if (dayOfMonth === "*" && dayOfWeek === "*") {
-		if (minute === "*" && hour === "*") return "every minute";
-		if (minuteStep && hour === "*") return `every ${minuteStep} minutes`;
-		if (fixedMinute !== null && hour === "*") {
-			return `hourly at :${String(fixedMinute).padStart(2, "0")}`;
-		}
-		if (fixedMinute === 0 && hourStep) return `every ${hourStep} hours`;
-		if (fixedMinute !== null && fixedHour !== null) {
-			return `daily at ${timeOfDay(fixedHour, fixedMinute)}`;
-		}
-		return cron;
-	}
-
-	if (fixedMinute === null || fixedHour === null) return cron;
-	const at = timeOfDay(fixedHour, fixedMinute);
-	if (dayOfMonth === "*") {
-		const phrase = dowPhrase(dayOfWeek);
-		return phrase === null ? cron : `${phrase} at ${at}`;
-	}
-	if (dayOfWeek === "*" && /^\d+$/.test(dayOfMonth)) {
-		return `monthly on day ${Number(dayOfMonth)} at ${at}`;
-	}
-	// Combined day-of-month + day-of-week semantics are OR in cron — too
-	// subtle to paraphrase.
-	return cron;
-}
 
 /** Dynamic-skill definitions keyed by their owning skill id. */
 function dynamicDefinitionsBySkillId(
@@ -184,162 +59,6 @@ function sortTriggers(schedules: readonly SkillSchedule[]): SkillSchedule[] {
 	});
 }
 
-// ---------------------------------------------------------------------------
-// Pure presentational subcomponents (exported for tests)
-// ---------------------------------------------------------------------------
-
-function TriggerRow({
-	schedule,
-	definition,
-	health,
-	tediNames = {},
-	runPending = false,
-	onRunNow,
-	controlPending = false,
-	onToggle,
-	onEdit,
-	notice,
-}: {
-	schedule: SkillSchedule;
-	/** undefined = the workflow catalog has no dynamic definition for this skill. */
-	definition?: WorkflowDefinition;
-	/** undefined = the health read has not resolved; render no last-run chip. */
-	health?: WorkflowDefinitionHealth;
-	tediNames?: Record<string, string>;
-	runPending?: boolean;
-	onRunNow?: () => void;
-	/** True while this schedule's on/off write is in flight. */
-	controlPending?: boolean;
-	onToggle?: () => void;
-	/** Opens the change-time dialog for this schedule. */
-	onEdit?: () => void;
-	/** Plain-English result of the last schedule write on this row. */
-	notice?: string;
-}) {
-	useOsFormattingPreferences();
-	const title =
-		definition?.title ||
-		(definition?.kind === "dynamic_skill" && definition.skillSlug);
-	const owner = tediNames[schedule.tediId] ?? "a tedi";
-	const latestRun = health?.latestRun ?? null;
-	const hasFutureRun = Date.parse(schedule.nextFireAt) > Date.now();
-	const timeZone =
-		osTimeZone() ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-	const nextRun = `${absoluteTime(schedule.nextFireAt)} (${timeZone})`;
-	return (
-		<li className="flex min-h-14 min-w-0 flex-wrap items-start gap-3 rounded-lg px-3 py-2.5">
-			<IconFrame aria-hidden>
-				<Alarm size={18} />
-			</IconFrame>
-			<span
-				data-testid="trigger-row-text"
-				className="grid min-w-0 flex-[1_1_14rem] gap-1"
-			>
-				<span className="flex flex-wrap items-center gap-1.5">
-					<SkillChip tone={schedule.enabled ? "active" : "neutral"}>
-						{schedule.enabled ? "On" : "Off"}
-					</SkillChip>
-					{latestRun ? <RunStatusChip status={latestRun.status} /> : null}
-					{schedule.enabled && schedule.lastError != null ? (
-						<SkillChip tone="warn">Last fire failed</SkillChip>
-					) : null}
-					{schedule.enabled && schedule.lastBudgetBlockedAt != null ? (
-						<SkillChip tone="warn">Budget blocked</SkillChip>
-					) : null}
-				</span>
-				<Text
-					as="strong"
-					role="body"
-					weight="medium"
-					className="break-words tracking-[-0.2px] sm:truncate"
-				>
-					{title || "Skill name not listed"}
-				</Text>
-				{!title ? (
-					<span>
-						<CopyableId value={schedule.skillId} label="skill ID" />
-					</span>
-				) : null}
-				<Text
-					as="span"
-					role="label"
-					tone="secondary"
-					className="tracking-[-0.1px]"
-				>
-					{cronToHuman(schedule.cron)}
-					{" (UTC) · "}
-					{!schedule.enabled ? (
-						"Paused · not scheduled"
-					) : hasFutureRun ? (
-						<>
-							{"next run "}
-							<time dateTime={schedule.nextFireAt} title={nextRun}>
-								{nextRun}
-							</time>
-						</>
-					) : (
-						"Next run unavailable"
-					)}
-					{" · "}
-					{owner}
-					{schedule.lastFireAt ? (
-						<>
-							{" · last fired "}
-							<time
-								dateTime={schedule.lastFireAt}
-								title={absoluteTime(schedule.lastFireAt)}
-							>
-								{relativeTime(schedule.lastFireAt)}
-							</time>
-						</>
-					) : null}
-				</Text>
-			</span>
-			<span
-				data-testid="trigger-row-actions"
-				className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto sm:shrink-0 sm:justify-end sm:self-center"
-			>
-				<Button
-					size="sm"
-					variant="outline"
-					disabled={controlPending}
-					onClick={() => onEdit?.()}
-				>
-					Change time
-				</Button>
-				<Button
-					size="sm"
-					variant="outline"
-					disabled={controlPending}
-					onClick={() => onToggle?.()}
-				>
-					{schedule.enabled ? "Turn off" : "Turn on"}
-				</Button>
-				<Button
-					size="sm"
-					variant="outline"
-					icon={<Play size={14} />}
-					disabled={runPending}
-					onClick={() => onRunNow?.()}
-				>
-					Run now
-				</Button>
-			</span>
-			{notice ? (
-				<Text
-					as="span"
-					role="label"
-					tone="secondary"
-					className="m-0 w-full tracking-[-0.1px]"
-					aria-live="polite"
-				>
-					{notice}
-				</Text>
-			) : null}
-		</li>
-	);
-}
-
 function TriggersEmpty() {
 	return (
 		<Empty appearance="quiet">
@@ -356,10 +75,6 @@ function TriggersEmpty() {
 		</Empty>
 	);
 }
-
-// ---------------------------------------------------------------------------
-// Panel
-// ---------------------------------------------------------------------------
 
 type RunNowInput = {
 	skillId: string;

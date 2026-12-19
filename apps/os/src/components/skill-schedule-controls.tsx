@@ -30,7 +30,7 @@ import {
 	scheduleLocalTime,
 } from "@/lib/skill-schedule-words";
 import { absoluteTime } from "@/lib/time";
-import { cronToHuman } from "@/components/triggers-panel";
+import { cronToHuman } from "@/components/trigger-cron-format";
 
 export type SkillScheduleUpdateResult = {
 	skillId: string;
