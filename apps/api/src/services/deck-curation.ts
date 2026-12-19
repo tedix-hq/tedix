@@ -57,13 +57,15 @@ export function criticalDeckRequest(request: Request) {
 	);
 }
 
-export async function curationInbox(context: BaseContext, scope: Scope) {
-	const { orgId } = await deckCurationAccess(context, scope);
+export async function curationInbox(
+	context: Pick<BaseContext, "db">,
+	{ orgId, recipientId }: { orgId: string; recipientId: string },
+) {
 	const observedAt = new Date().toISOString();
 	const rows = await listWorkInteractionInbox(context.db, {
 		orgId,
 		targetType: "user",
-		targetId: scope.recipientId,
+		targetId: recipientId,
 		states: ["open"],
 		limit: 200,
 		observedAt,
@@ -89,26 +91,6 @@ export async function curationInbox(context: BaseContext, scope: Scope) {
 		complete: !rows.hasMore,
 		observedAt,
 	};
-}
-
-async function append(
-	context: BaseContext,
-	scope: Scope,
-	request: Request,
-	expectedRevision: number,
-	body: string,
-	state: z.infer<typeof DeckCurationStateSchema>,
-) {
-	const { orgId, actor } = await deckCurationAccess(context, scope);
-	return appendCuration(context, {
-		orgId,
-		actor,
-		request,
-		expectedRevision,
-		body,
-		state,
-		skipRevisedSince: scope.skipRevisedSince,
-	});
 }
 
 /** Appends one immutable revision carrying the curation state; cancelling never answers the card. */
@@ -343,8 +325,14 @@ export async function curateDeckCard(
 }
 
 export async function rankCurationInbox(context: BaseContext, scope: Scope) {
-	const { orgId, grant, policy } = await deckCurationAccess(context, scope);
-	const inbox = await curationInbox(context, scope);
+	const { orgId, actor, grant, policy } = await deckCurationAccess(
+		context,
+		scope,
+	);
+	const inbox = await curationInbox(context, {
+		orgId,
+		recipientId: scope.recipientId,
+	});
 	if (!inbox.complete)
 		throw createError(ErrorCodes.CONFLICT, "Curation inbox is incomplete");
 	const config = DeckCuratorRankerConfigSchema.parse(
@@ -448,14 +436,15 @@ export async function rankCurationInbox(context: BaseContext, scope: Scope) {
 				model: config.model,
 				exampleIds: signal.exampleIds,
 			});
-			await append(
-				context,
-				scope,
+			await appendCuration(context, {
+				orgId,
+				actor,
 				request,
-				Number(request.metadata.cardRevision ?? 0),
-				cardOriginalBody(request),
+				expectedRevision: Number(request.metadata.cardRevision ?? 0),
+				body: cardOriginalBody(request),
 				state,
-			);
+				skipRevisedSince: scope.skipRevisedSince,
+			});
 		}
 	}
 	return { signals, reservedMicros };

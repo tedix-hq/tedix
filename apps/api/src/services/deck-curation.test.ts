@@ -1,9 +1,15 @@
+import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import { expect, it } from "vite-plus/test";
+import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../rpc/orpc";
-import { curateDeckCard, curationInbox } from "./deck-curation";
+import { attentionContractRouter } from "../rpc/routers/attention";
+import * as curationAccess from "./deck-curation-access";
+import { curateDeckCard, rankCurationInbox } from "./deck-curation";
+import * as copyModel from "./decision-card-copy-model";
+
+afterEach(() => vi.restoreAllMocks());
 
 const org = "11111111-1111-4111-8111-111111111111";
 const work = "22222222-2222-4222-8222-222222222222";
@@ -95,7 +101,8 @@ const input = {
 const successor = "55555555-5555-4555-8555-555555555555";
 it("enforces the active recipient and gadget grant, and withholds decision actions", async () => {
 	const { sqlite, context } = fixture();
-	const inbox = await curationInbox(context, scope);
+	const client = createRouterClient(attentionContractRouter, { context });
+	const inbox = await client.curationInbox(scope);
 	expect(inbox.complete).toBe(true);
 	expect(inbox.items).toHaveLength(1);
 	expect(inbox.items[0]).toMatchObject({
@@ -117,10 +124,58 @@ it("enforces the active recipient and gadget grant, and withholds decision actio
 		}),
 	).rejects.toMatchObject({ code: "FORBIDDEN" });
 	sqlite.prepare("UPDATE organizations SET metadata='{}' WHERE id=?").run(org);
+	await expect(client.curationInbox(scope)).rejects.toMatchObject({
+		code: "FORBIDDEN",
+	});
 	await expect(
 		curateDeckCard(context, { ...input, body: "Short story." }),
 	).rejects.toMatchObject({ code: "FORBIDDEN" });
 });
+
+it("resolves curation access once across multiple labeled cards", async () => {
+	const { sqlite, context } = fixture();
+	sqlite
+		.prepare(
+			`INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at)
+			 SELECT ?,org_id,work_item_id,kind,'Review this outline?',prompt,creator_type,creator_id,target_type,target_id,created_at
+			 FROM work_interactions WHERE id=?`,
+		)
+		.run(successor, card);
+	sqlite.prepare("UPDATE organizations SET metadata=? WHERE id=?").run(
+		JSON.stringify({
+			decisionLearning: {
+				deckCuratorRanker: { enabled: true },
+				deckCurators: [
+					{
+						...scope,
+						tediId: agent,
+						enabled: true,
+						examples: Array.from({ length: 8 }, (_, i) => ({
+							id: `example-${i}`,
+							cardId: `past-card-${i}`,
+							title: `Past draft ${i}`,
+							summary: "A past draft",
+							label: "NOISE",
+							evidenceRef: `https://example.test/past/${i}`,
+							decidedAt: "2026-10-18T00:00:00.000Z",
+						})),
+					},
+				],
+			},
+		}),
+		org,
+	);
+	const access = vi.spyOn(curationAccess, "deckCurationAccess");
+	vi.spyOn(copyModel, "runDecisionCardCopyModel").mockResolvedValue(
+		'{"label":"NOISE"}',
+	);
+
+	const { signals } = await rankCurationInbox(context, scope);
+
+	expect(signals.map((signal) => signal.label)).toEqual(["NOISE", "NOISE"]);
+	expect(access).toHaveBeenCalledTimes(1);
+});
+
 it("refuses critical supersession and long stories", async () => {
 	const { context } = fixture({ protectedEffects: ["money"] });
 	await expect(

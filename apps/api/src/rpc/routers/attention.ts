@@ -265,7 +265,10 @@ export const attentionContractRouter = os.router({
 	),
 	curationInbox: read.curationInbox.handler(async ({ input, context }) => {
 		const { curationInbox } = await import("../../services/deck-curation");
-		return curationInbox(context, input);
+		const { deckCurationAccess } =
+			await import("../../services/deck-curation-access");
+		const { orgId } = await deckCurationAccess(context, input);
+		return curationInbox(context, { orgId, recipientId: input.recipientId });
 	}),
 	curateDeckCard: write.curateDeckCard.handler(async ({ input, context }) => {
 		const { curateDeckCard } = await import("../../services/deck-curation");
