@@ -91,6 +91,27 @@ describe("Neo4j projection writer", () => {
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
+	it("collapses batched edges with the same endpoints to the last one", async () => {
+		const fetchMock = vi.fn(async () => response(["written"], [[1]]));
+		vi.stubGlobal("fetch", fetchMock);
+		const { writer } = createNeo4jGraphClient({
+			uri: "neo4j+s://example.neo4j.io",
+			user: "neo4j",
+			password: "secret",
+		});
+		const first = { ...edge("edge-1", "related_to"), projectionEpoch: "e1" };
+		const second = { ...first, id: "edge-2" };
+
+		await writer.upsertEdges?.([first, second]);
+
+		const bodies = requestBodies(fetchMock);
+		expect(bodies).toHaveLength(2);
+		for (const body of bodies) {
+			const rows = body.parameters.edges as Array<{ id: string }>;
+			expect(rows.map((row) => row.id)).toEqual(["edge-2"]);
+		}
+	});
+
 	it("tenant-scopes edge deletion and rejects arbitrary relationship labels", async () => {
 		const fetchMock = vi.fn(async () => response());
 		vi.stubGlobal("fetch", fetchMock);

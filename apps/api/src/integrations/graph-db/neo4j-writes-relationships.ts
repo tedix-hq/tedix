@@ -97,16 +97,27 @@ export function createNeo4jRelationshipWrites(
 					"Neo4j verified edge batches require a stable projectionEpoch",
 				);
 			}
-			const byType = new Map<string, GraphSyncEdge[]>();
+			// One outbox page can carry several upserts of the same relationship
+			// (an update, or a delete and re-create under a new id). MERGE folds
+			// them into one relationship, so keep only the last edge per endpoint
+			// pair; otherwise verification can never reach the group size.
+			const byType = new Map<string, Map<string, GraphSyncEdge>>();
 			for (const edge of edges) {
 				const relType = factRelationshipType(edge.relationType);
-				const group = byType.get(relType) ?? [];
-				group.push(edge);
+				const group = byType.get(relType) ?? new Map<string, GraphSyncEdge>();
+				const key = JSON.stringify([
+					edge.orgId,
+					edge.sourceFactId,
+					edge.targetFactId,
+				]);
+				group.delete(key);
+				group.set(key, edge);
 				byType.set(relType, group);
 			}
 			// Cypher cannot parameterize relationship labels. The allowlisted
 			// relation groups bound a page to at most eight HTTP calls.
-			for (const [relType, group] of byType) {
+			for (const [relType, groupByEndpoints] of byType) {
+				const group = [...groupByEndpoints.values()];
 				const projectedEdges = group.map(graphEdgeParams);
 				await runQuery(
 					http,
