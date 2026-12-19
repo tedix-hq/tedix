@@ -393,7 +393,10 @@ describe("verified native artifact completion", () => {
 				});
 			await refuse(settle({ ...proof, revision: 2 }));
 			await refuse(settle({ ...proof, evidenceUri: "artifact://unrelated" }));
-			await refuse(settle(proof, { ...context, organizationId: "other-org" }));
+			await refuse(
+				settle(proof, { ...context, organizationId: "other-org" }),
+				"NOT_FOUND",
+			);
 			await expect(
 				settle(proof, { ...context, externalAgentSessionId: "other-session" }),
 			).rejects.toThrow();

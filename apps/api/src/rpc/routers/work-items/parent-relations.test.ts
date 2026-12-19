@@ -77,7 +77,7 @@ it("refuses cyclic, cross-org and cancelled parents without changing Work; stewa
 		code: "BAD_REQUEST",
 	});
 	await expect(setParent(foreign)).rejects.toMatchObject({
-		code: "FORBIDDEN",
+		code: "NOT_FOUND",
 	});
 	sqlite
 		.prepare(
@@ -130,7 +130,7 @@ it("refuses cross-org relation removal and unrelated members; either endpoint st
 			"INSERT INTO work_item_relations(id,org_id,from_work_item_id,to_work_item_id,relation_type,created_at) VALUES('relation','org',?,?,'blocks','2026-11-26')",
 		)
 		.run(id, parent);
-	await expect(remove(foreign)).rejects.toMatchObject({ code: "FORBIDDEN" });
+	await expect(remove(foreign)).rejects.toMatchObject({ code: "NOT_FOUND" });
 	sqlite.exec("UPDATE organization_members SET role='member'");
 	await expect(remove(parent)).rejects.toMatchObject({ code: "FORBIDDEN" });
 	expect(sqlite.prepare("SELECT count(*) AS n FROM work_events").get()?.n).toBe(

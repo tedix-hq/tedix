@@ -316,7 +316,7 @@ describe("Work Item router canonical specification reads and writes", () => {
 		seed({ id: second, orgId: OTHER_ORG_ID });
 		const c = client();
 		await expect(c.getById({ id: second })).rejects.toMatchObject({
-			code: "FORBIDDEN",
+			code: "NOT_FOUND",
 		});
 		expect((await c.getById({ id: "ABCDEF01" })).workItem.id).toBe(first);
 		await expect(c.getById({ id: "ffffffff" })).rejects.toMatchObject({
@@ -335,7 +335,7 @@ describe("Work Item router canonical specification reads and writes", () => {
 			);
 	});
 
-	it("gives an Attempt ID hint only for the caller's organization", async () => {
+	it("answers foreign Work and Attempt ids exactly like unknown ids", async () => {
 		const ownAttempt = "a1000000-0000-4000-8000-000000000001";
 		const foreignAttempt = "a1000000-0000-4000-8000-000000000002";
 		const unknown = "a1000000-0000-4000-8000-000000000003";
@@ -356,6 +356,7 @@ describe("Work Item router canonical specification reads and writes", () => {
 				`That id is an Attempt of Work Item ${ITEM}; pass the Work Item id`,
 			],
 			[foreignAttempt, "Work Item not found"],
+			[PARENT, "Work Item not found"],
 			[unknown, "Work Item not found"],
 		];
 		for (const [id, message] of cases) {
@@ -978,7 +979,7 @@ describe("Work Item router collaboration ledgers", () => {
 
 		seed({ id: ITEM, orgId: OTHER_ORG_ID });
 		await expect(c.listComments({ id: ITEM })).rejects.toMatchObject({
-			code: "FORBIDDEN",
+			code: "NOT_FOUND",
 		});
 	});
 
@@ -1398,7 +1399,7 @@ describe("bounded CLI projections", () => {
 		seed({ id, orgId: "00000000-0000-4000-8000-000000000099" });
 		await expect(
 			projectionClient().getCheckpointProjection({ id }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		await expect(
 			projectionClient(["mcp:messaging.read"]).listCliProjection({
 				view: "board",

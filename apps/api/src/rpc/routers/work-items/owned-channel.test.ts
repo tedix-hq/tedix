@@ -165,7 +165,7 @@ describe("owned-channel authorization", () => {
 			orgId: "other",
 			metadata: { marketingCampaign: { key: "campaign" } },
 		});
-		await expect(authorize()).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(authorize()).rejects.toMatchObject({ code: "NOT_FOUND" });
 	});
 	it("rejects missing and mismatched campaign scope", async () => {
 		input.campaignKey = "other";

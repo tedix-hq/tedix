@@ -617,20 +617,20 @@ describe("run log and steering", () => {
 		const outsider = person("outsider-subject", otherOrg);
 		await expect(
 			call(listAttemptStepsProcedure, outsider, { id: work, limit: 200 }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		await expect(
 			call(sendAttemptMessageProcedure, outsider, { id: work, body: "Hi" }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		await expect(
 			call(stopAttemptProcedure, outsider, { id: work }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		await expect(
 			call(appendAttemptStepsProcedure, outsider, {
 				id: work,
 				attemptId: attempt,
 				steps: [],
 			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 	});
 });
 

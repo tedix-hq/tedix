@@ -182,7 +182,7 @@ describe("OS repository inspection proxy", () => {
 			orgId: "other-org",
 		});
 		await expect(inspectAttemptRepository(args())).rejects.toMatchObject({
-			code: "FORBIDDEN",
+			code: "NOT_FOUND",
 		});
 		expect(mocks.recorded).not.toHaveBeenCalled();
 		expect(mocks.fetch).not.toHaveBeenCalled();

@@ -462,16 +462,19 @@ describe("agent runs through the tedi runtime service binding", () => {
 	it("keeps another organization's tedi out of the task and its run", async () => {
 		const { outsider, outsiderInOrg, startRun } = fixture();
 		startRun();
-		await expect(outsider.listAttemptSteps(run)).rejects.toMatchObject(
-			forbidden,
-		);
+		await expect(outsider.listAttemptSteps(run)).rejects.toMatchObject({
+			code: "NOT_FOUND",
+		});
 		// Naming the task's organization does not grant the tedi membership.
-		for (const client of [outsider, outsiderInOrg]) {
-			await expect(client.accept(acceptance)).rejects.toMatchObject(forbidden);
+		for (const [client, refusal] of [
+			[outsider, { code: "NOT_FOUND" }],
+			[outsiderInOrg, forbidden],
+		] as const) {
+			await expect(client.accept(acceptance)).rejects.toMatchObject(refusal);
 			await expect(
 				client.sendAttemptMessage({ ...run, body: "Hi" }),
-			).rejects.toMatchObject(forbidden);
-			await expect(client.stopAttempt(run)).rejects.toMatchObject(forbidden);
+			).rejects.toMatchObject(refusal);
+			await expect(client.stopAttempt(run)).rejects.toMatchObject(refusal);
 		}
 	});
 
@@ -602,9 +605,11 @@ describe("agent runs through the tedi runtime service binding", () => {
 			forbidden,
 		);
 		seedAgentRun();
+		await expect(
+			outsider.tellPersonAboutAgentRun(update),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		for (const client of [
 			bystander,
-			outsider,
 			outsiderInOrg,
 			withoutScope(WORK_RUN_STEER_SCOPE),
 		]) {

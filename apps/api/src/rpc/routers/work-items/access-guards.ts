@@ -34,29 +34,20 @@ export async function resolveWorkItemId(context: BaseContext, id: string) {
 }
 
 export async function assertWorkItemAccess(context: BaseContext, id: string) {
+	const orgId = requireOrgId(context);
 	const workItem = await getWorkItemById(context.db, id);
-	if (!workItem) {
-		const orgId = context.organizationId;
-		const workItemId = orgId
-			? await getWorkItemIdForAttempt(context.db, { orgId, attemptId: id })
-			: undefined;
-		throw createError(
-			ErrorCodes.NOT_FOUND,
-			workItemId
-				? `That id is an Attempt of Work Item ${workItemId}; pass the Work Item id`
-				: "Work Item not found",
-		);
-	}
-	const callerOrgId = requireOrgId(context);
-	// Names only the CALLER's organization so an agent on the wrong
-	// `--organization` can correct itself. The item's org, title or any other
-	// field must never appear: that would confirm another tenant's data exists.
-	if (workItem.orgId !== callerOrgId)
-		throw createError(
-			ErrorCodes.FORBIDDEN,
-			`Access denied to this Work Item: it is not in organization ${callerOrgId}; select the owning organization (tedix --organization <org>) or check the id`,
-		);
-	return workItem;
+	if (workItem?.orgId === orgId) return workItem;
+	// An id in another organization gets exactly the answer of an id that
+	// exists nowhere, so the reply never confirms another tenant's item.
+	const workItemId = workItem
+		? undefined
+		: await getWorkItemIdForAttempt(context.db, { orgId, attemptId: id });
+	throw createError(
+		ErrorCodes.NOT_FOUND,
+		workItemId
+			? `That id is an Attempt of Work Item ${workItemId}; pass the Work Item id`
+			: "Work Item not found",
+	);
 }
 
 export async function requireOwnerAdminWorkItemAuthor(

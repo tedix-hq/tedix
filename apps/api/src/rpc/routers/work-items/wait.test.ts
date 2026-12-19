@@ -228,7 +228,7 @@ it("refuses missing read scope, another organization and another task's cursor",
 	context.apiKey!.scopes = ["mcp:work.read"];
 	await expect(
 		client().wait({ id: foreignWorkId, timeoutMs: 0 }),
-	).rejects.toMatchObject({ code: "FORBIDDEN" });
+	).rejects.toMatchObject({ code: "NOT_FOUND" });
 	await expect(
 		client().wait({
 			id,
