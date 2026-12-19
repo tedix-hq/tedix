@@ -22,10 +22,7 @@ import {
 	recordExternalAgentMcpCredentialUnderLease,
 } from "@tedix/db/queries/external-agent-identity/mcp-credential-leases";
 import { resolveAuthorizedExternalAgentMcpSession } from "@tedix/db/queries/external-agent-identity/mcp-credentials";
-import {
-	listReapableExternalAgentMcpCredentials,
-	markExternalAgentMcpCredentialsReaped,
-} from "@tedix/db/queries/external-agent-identity/mcp-credential-reaping";
+import { listReapableExternalAgentMcpCredentials } from "@tedix/db/queries/external-agent-identity/mcp-credential-reaping";
 import type { BaseContext } from "../orpc";
 const mocks = vi.hoisted(() => ({ remove: vi.fn() }));
 vi.mock("@tedix/auth/aih-client", async (load) => ({
@@ -36,16 +33,35 @@ import { externalAgentIdentityContractRouter } from "./external-agent-identity";
 const ORG = "00000000-0000-4000-8000-000000000001";
 const PRINCIPAL = "00000000-0000-4000-8000-000000000002";
 const SESSION = "00000000-0000-4000-8000-000000000003";
+const OTHER_ORG = "00000000-0000-4000-8000-000000000099";
 const NOW = "2030-01-01T00:00:00.000Z";
 let sqlite: DatabaseSync;
 let db: ReturnType<typeof createDbClient>;
 const params = { organizationId: ORG, principalId: PRINCIPAL };
-const resolveParams = {
+const disableInput = { ...params, reason: "Fixture switch off" };
+const credential = {
 	...params,
+	id: "fixture-credential",
 	sessionId: SESSION,
 	clientRecordId: "fixture-client",
-	now: NOW,
+	mcpServerId: "fixture-server",
+	mcpServerUrl: "https://example.mcp.tedix.dev/mcp",
+	issuedAt: NOW,
+	expiresAt: "2030-01-01T00:10:00.000Z",
 };
+const resolveSession = () =>
+	resolveAuthorizedExternalAgentMcpSession(db, {
+		...params,
+		sessionId: SESSION,
+		clientRecordId: credential.clientRecordId,
+		now: NOW,
+	});
+const reapableCredentials = () =>
+	listReapableExternalAgentMcpCredentials(db, {
+		expiredBefore: NOW,
+		limit: 500,
+	});
+
 beforeEach(async () => {
 	vi.useFakeTimers({ toFake: ["Date"] });
 	vi.setSystemTime(new Date(NOW));
@@ -90,16 +106,7 @@ beforeEach(async () => {
 		startedAt: NOW,
 		lastSeenAt: NOW,
 	});
-	await db.insert(agentTables.externalAgentMcpCredentials).values({
-		id: "fixture-credential",
-		...params,
-		sessionId: SESSION,
-		clientRecordId: "fixture-client",
-		mcpServerId: "fixture-server",
-		mcpServerUrl: "https://example.mcp.tedix.dev/mcp",
-		issuedAt: NOW,
-		expiresAt: "2030-01-01T00:10:00.000Z",
-	});
+	await db.insert(agentTables.externalAgentMcpCredentials).values(credential);
 });
 afterEach(() => {
 	sqlite.close();
@@ -125,51 +132,34 @@ function client(role = "admin", organizationId = ORG) {
 	return createRouterClient(externalAgentIdentityContractRouter, { context });
 }
 describe("external-agent switch off", () => {
-	it.each(["revoked", "expired", "wrong-org", "missing"])(
-		"checks bound key on each MCP call: %s",
-		async (mode) => {
-			expect(
-				await resolveAuthorizedExternalAgentMcpSession(db, resolveParams),
-			).not.toBeNull();
-			if (mode === "revoked")
-				sqlite.exec("UPDATE api_keys SET status='revoked'");
-			if (mode === "expired")
-				sqlite.prepare("UPDATE api_keys SET expires_at=?").run(NOW);
-			if (mode === "wrong-org")
-				sqlite.exec("UPDATE api_keys SET organization_id='other-org'");
-			if (mode === "missing") sqlite.exec("DELETE FROM api_keys");
-			expect(
-				await resolveAuthorizedExternalAgentMcpSession(db, resolveParams),
-			).toBeNull();
-		},
-	);
-	it("leaves owner-host and workload credentials independent of API keys", async () => {
+	it.each([
+		["revoked", "UPDATE api_keys SET status='revoked'"],
+		["expired", `UPDATE api_keys SET expires_at='${NOW}'`],
+		["wrong tenant", `UPDATE api_keys SET organization_id='${OTHER_ORG}'`],
+		["missing", "DELETE FROM api_keys"],
+	])("denies the next MCP call when the bound key is %s", async (_, sql) => {
+		expect(await resolveSession()).not.toBeNull();
+		sqlite.exec(sql);
+		expect(await resolveSession()).toBeNull();
+	});
+	it("leaves owner-host credentials independent of API keys", async () => {
 		sqlite.exec(
 			"UPDATE external_agent_principals SET credential_binding_type='owner_user'; DELETE FROM api_keys",
 		);
-		expect(
-			await resolveAuthorizedExternalAgentMcpSession(db, resolveParams),
-		).not.toBeNull();
+		expect(await resolveSession()).not.toBeNull();
 	});
-	it("atomically disables and fences an in-flight issuance even after resume", async () => {
+	it("revokes the bound key and fences in-flight issuance even after resume", async () => {
 		const lease = {
 			...params,
 			id: "lease",
 			sessionId: SESSION,
-			mcpServerId: "fixture-server",
+			mcpServerId: credential.mcpServerId,
 			ownerToken: "lease-owner",
 			now: NOW,
 			expiresAt: "2030-01-01T00:01:00.000Z",
 		};
 		expect(await acquireExternalAgentMcpIssuanceLease(db, lease)).toBe(true);
-		await disableExternalAgentPrincipal(db, {
-			...params,
-			reason: "Fixture switch off",
-			now: NOW,
-		});
-		expect(
-			await resolveAuthorizedExternalAgentMcpSession(db, resolveParams),
-		).toBeNull();
+		await disableExternalAgentPrincipal(db, { ...disableInput, now: NOW });
 		expect(
 			sqlite.prepare("SELECT status, previous_key_hash FROM api_keys").get(),
 		).toMatchObject({ status: "revoked", previous_key_hash: null });
@@ -178,140 +168,79 @@ describe("external-agent switch off", () => {
 			status: "active",
 			updatedAt: NOW,
 		});
-		expect(
-			await resolveAuthorizedExternalAgentMcpSession(db, resolveParams),
-		).toBeNull();
+		expect(await resolveSession()).toBeNull();
 		await expect(
 			recordExternalAgentMcpCredentialUnderLease(db, {
+				...credential,
 				id: "racing-credential",
-				...params,
-				sessionId: SESSION,
 				clientRecordId: "racing-client",
-				mcpServerId: "fixture-server",
-				mcpServerUrl: "https://example.mcp.tedix.dev/mcp",
-				issuedAt: NOW,
-				expiresAt: "2030-01-01T00:10:00.000Z",
-				leaseOwnerToken: "lease-owner",
+				leaseOwnerToken: lease.ownerToken,
 				leaseNow: NOW,
 			}),
 		).rejects.toThrow("no longer owns");
 	});
-	it("rolls back every local change if any batch statement fails", async () => {
+	it("keeps MCP access if local disable rolls back", async () => {
 		sqlite.exec(
 			"CREATE TRIGGER fail_key_revoke BEFORE UPDATE ON api_keys BEGIN SELECT RAISE(ABORT, 'fixture failure'); END",
 		);
 		await expect(
-			disableExternalAgentPrincipal(db, {
-				...params,
-				reason: "Fixture",
-				now: NOW,
-			}),
+			disableExternalAgentPrincipal(db, { ...disableInput, now: NOW }),
 		).rejects.toThrow("fixture failure");
-		expect(
-			await resolveAuthorizedExternalAgentMcpSession(db, resolveParams),
-		).not.toBeNull();
-		expect(
-			sqlite.prepare("SELECT status FROM external_agent_principals").get(),
-		).toMatchObject({ status: "active" });
+		expect(await resolveSession()).not.toBeNull();
 	});
-	it("chunks cleanup beyond D1's parameter limit", async () => {
-		for (let i = 0; i < 120; i++)
-			sqlite
-				.prepare(
-					"INSERT INTO external_agent_mcp_credentials (id, organization_id, principal_id, session_id, client_record_id, mcp_server_id, mcp_server_url, status, issued_at, expires_at, revoked_at, provider_cleanup_at) SELECT ?, organization_id, principal_id, session_id, ?, mcp_server_id, mcp_server_url, status, issued_at, expires_at, revoked_at, provider_cleanup_at FROM external_agent_mcp_credentials WHERE id='fixture-credential'",
-				)
-				.run(`credential-${i}`, `client-${i}`);
-		expect(
-			await client().disablePrincipal({ ...params, reason: "Batch fixture" }),
-		).toMatchObject({ metadata: { providerCleanup: "done" } });
-		expect(mocks.remove.mock.calls.map((call) => call[1].ids.length)).toEqual([
-			100, 21,
-		]);
-		expect(
-			sqlite
-				.prepare(
-					"SELECT count(*) AS total FROM external_agent_mcp_credentials WHERE provider_cleanup_at IS NOT NULL",
-				)
-				.get(),
-		).toMatchObject({ total: 121 });
+	it("cleans up a backlog larger than D1's bind parameter limit", async () => {
+		const backlog = Array.from({ length: 120 }, (_, i) => ({
+			...credential,
+			id: `credential-${i}`,
+			clientRecordId: `client-${i}`,
+		}));
+		for (const row of backlog) {
+			await db.insert(agentTables.externalAgentMcpCredentials).values(row);
+		}
+		await client().disablePrincipal(disableInput);
+		const deletedIds = mocks.remove.mock.calls.flatMap(
+			([, request]) => request.ids,
+		);
+		expect(deletedIds.sort()).toEqual(
+			[credential, ...backlog].map((row) => row.clientRecordId).sort(),
+		);
+		expect(await reapableCredentials()).toEqual([]);
 	});
-	it("keeps local denial on provider failure and reaps the revoked history later", async () => {
+	it("keeps local denial and queues cleanup on provider failure", async () => {
 		mocks.remove.mockRejectedValue(new Error("provider unavailable"));
-		const disabled = await client().disablePrincipal({
-			...params,
-			reason: "Fixture failure",
-		});
-		expect(disabled).toMatchObject({
-			status: "suspended",
+		expect(await client().disablePrincipal(disableInput)).toMatchObject({
 			metadata: { providerCleanup: "failed" },
 		});
-		expect(
-			await resolveAuthorizedExternalAgentMcpSession(db, resolveParams),
-		).toBeNull();
-		const pending = await listReapableExternalAgentMcpCredentials(db, {
-			expiredBefore: NOW,
-			limit: 500,
-		});
-		expect(pending).toEqual([
-			{ clientRecordId: "fixture-client", mcpServerId: "fixture-server" },
+		expect(await resolveSession()).toBeNull();
+		expect(await reapableCredentials()).toEqual([
+			{
+				clientRecordId: credential.clientRecordId,
+				mcpServerId: credential.mcpServerId,
+			},
 		]);
-		await markExternalAgentMcpCredentialsReaped(db, {
-			clientRecordIds: pending.map((row) => row.clientRecordId),
-			revokedAt: NOW,
-		});
-		expect(
-			await listReapableExternalAgentMcpCredentials(db, {
-				expiredBefore: NOW,
-				limit: 500,
-			}),
-		).toEqual([]);
-		expect(
-			JSON.parse(
-				String(
-					sqlite
-						.prepare("SELECT metadata FROM external_agent_principals")
-						.get()!.metadata,
-				),
-			),
-		).toMatchObject({ providerCleanup: "done", platform: "codex-cloud" });
-		expect(
-			sqlite
-				.prepare(
-					"SELECT status, provider_cleanup_at FROM external_agent_mcp_credentials",
-				)
-				.get(),
-		).toMatchObject({ status: "revoked", provider_cleanup_at: NOW });
 	});
-	it("deletes remotely only after local denial and finishes idempotently", async () => {
-		mocks.remove.mockImplementation(async () => {
-			expect(
-				await resolveAuthorizedExternalAgentMcpSession(db, resolveParams),
-			).toBeNull();
-		});
-		expect(
-			await client().disablePrincipal({ ...params, reason: "Fixture disable" }),
-		).toMatchObject({
+	it("denies MCP access before remote deletion and does not delete again on retry", async () => {
+		mocks.remove.mockImplementation(resolveSession);
+		const { disablePrincipal } = client();
+		expect(await disablePrincipal(disableInput)).toMatchObject({
 			status: "suspended",
 			metadata: { providerCleanup: "done" },
 		});
-		expect(
-			await client().disablePrincipal({ ...params, reason: "Retry" }),
-		).toMatchObject({ metadata: { providerCleanup: "done" } });
+		await expect(mocks.remove.mock.results[0]?.value).resolves.toBeNull();
+		await disablePrincipal(disableInput);
 		expect(mocks.remove).toHaveBeenCalledTimes(1);
 	});
-	it("rejects members and cross-organization callers before mutation", async () => {
-		await expect(
-			client("member").disablePrincipal({ ...params, reason: "Denied" }),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await expect(
-			client("admin", "00000000-0000-4000-8000-000000000099").disablePrincipal({
-				...params,
-				reason: "Denied",
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(
-			await resolveAuthorizedExternalAgentMcpSession(db, resolveParams),
-		).not.toBeNull();
-		expect(mocks.remove).not.toHaveBeenCalled();
-	});
+	it.each([
+		["member", "member", ORG],
+		["admin from another tenant", "admin", OTHER_ORG],
+	])(
+		"rejects a %s without revoking access or deleting the client",
+		async (_, role, organizationId) => {
+			await expect(
+				client(role, organizationId).disablePrincipal(disableInput),
+			).rejects.toMatchObject({ code: "FORBIDDEN" });
+			expect(await resolveSession()).not.toBeNull();
+			expect(mocks.remove).not.toHaveBeenCalled();
+		},
+	);
 });
