@@ -158,7 +158,10 @@ describe("staged connect tickets", () => {
 				{ ticket: "raw-ticket" },
 				{ context: context() },
 			),
-		).rejects.toThrow(/took too long/);
+		).rejects.toMatchObject({
+			code: "PRECONDITION_FAILED",
+			message: expect.stringMatching(/took too long/),
+		});
 		mocks.byHash.mockResolvedValue(undefined);
 		await expect(
 			call(
@@ -272,6 +275,25 @@ describe("staged connect tickets", () => {
 			),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(mocks.redeem).not.toHaveBeenCalled();
+		expect(mocks.tenant).not.toHaveBeenCalled();
+	});
+
+	it("reports a missing organization tenant as a setup precondition", async () => {
+		const ticket = staged({ scope: "tenant", connectionInstanceId: slot });
+		mocks.byHash.mockResolvedValue(ticket);
+		mocks.redeem.mockResolvedValue({ ...ticket, status: "redeemed" });
+		mocks.instance.mockResolvedValue({ id: slot, tokenIds: [] });
+		mocks.organization.mockResolvedValue({ descopeTenantId: null });
+		await expect(
+			call(
+				redeemConnectTicket,
+				{ ticket: "raw-ticket" },
+				{ context: context("user-1", ["apps:read", "integrations:manage"]) },
+			),
+		).rejects.toMatchObject({
+			code: "PRECONDITION_FAILED",
+			message: "Organization connection target unavailable",
+		});
 		expect(mocks.tenant).not.toHaveBeenCalled();
 	});
 	it.each([

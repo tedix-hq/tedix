@@ -105,7 +105,7 @@ export const redeemConnectTicket = authedOs.redeemConnectTicket
 			);
 		if (staged.expiresAt <= now)
 			throw createError(
-				ErrorCodes.FORBIDDEN,
+				ErrorCodes.PRECONDITION_FAILED,
 				"This connection took too long; start it again",
 			);
 		const owner = connectOwner(context, staged.scope);
@@ -151,7 +151,7 @@ export const redeemConnectTicket = authedOs.redeemConnectTicket
 			);
 			if (!organization?.descopeTenantId)
 				throw createError(
-					ErrorCodes.NOT_FOUND,
+					ErrorCodes.PRECONDITION_FAILED,
 					"Organization connection target unavailable",
 				);
 			token = await fetchNamedTenantConnectionToken(context.env, {
