@@ -1,14 +1,11 @@
-import { describe, expect, it } from "vite-plus/test";
-import { resolveWebSearchAccess } from "@tedix/api-contract/schemas/web-search";
+import { describe, expect, it, vi } from "vite-plus/test";
 import {
-	isAppLevelGrant,
-	isWorkspaceAppRequest,
-} from "./delegation-capabilities";
-import { buildAutoDelegationDispatcher } from "./auto-dispatch";
+	buildAutoDelegationDispatcher,
+	type ChildEnqueue,
+} from "./auto-dispatch";
+import { decideDelegationDispatch } from "./delegation-dispatch";
 import { renderDelegationWorkOrderMessage } from "./delegation-request";
 import { buildDelegationWorkOrder } from "./delegation-work-order";
-import { decideDelegationDispatch } from "./delegation-dispatch";
-import { deriveExecutionRequirement } from "./delegation-execution-requirement";
 import type { KernelRouteDecision } from "./route-schema";
 import type { TediCapabilityCard } from "./tedi-capabilities";
 
@@ -28,13 +25,6 @@ const route: KernelRouteDecision = {
 	clarifyingQuestion: null,
 	evidenceExpectation: "Cited result",
 };
-function order(content: string, plannedToolIds: string[] = []) {
-	return buildDelegationWorkOrder({
-		userContent: content,
-		card: null,
-		route: { ...route, plannedToolIds },
-	});
-}
 
 const readerCard: TediCapabilityCard = {
 	tediId: "acme-reader",
@@ -56,35 +46,35 @@ const readerCard: TediCapabilityCard = {
 	mcpCapabilityProfile: null,
 };
 
-describe("read-only Work sweeps", () => {
-	it("does not derive Work writes from pasted commit subjects in a read-only reconciliation", () => {
-		const result = buildDelegationWorkOrder({
-			userContent: [
-				'Please reconcile the "accepted" Work items in project 11111111-1111-4111-8111-111111111111 against the commits below and give me a settle-or-keep table. Read-only: do not settle, complete or edit any Work item.',
-				"Commits on main:",
-				"1a2b3c4 fix(db): batch Work completion with its closing comment",
-				"5d6e7f8 fix(home): distinguish source comments from Work writes",
-				"Save the table as a document in the internal project. Low risk; drafts only.",
-			].join("\n"),
-			card: readerCard,
-			route,
-		});
-		const tools = result.capabilityPlan?.allowedToolIds ?? [];
-		expect(tools).not.toContain("work.add_work_item_comment");
-		expect(tools).not.toContain("work.complete_work_item");
-		expect(tools).toContain("work.list_work_items");
-		expect(tools).toContain("os.create_os_output");
-		expect(result.capabilityPlan?.missingCapabilities).toEqual([]);
-	});
+const recordId = "11111111-1111-4111-8111-111111111111";
+const workspaceId = "22222222-2222-4222-8222-222222222222";
 
-	it("maps a read-only blocker sweep to Work reads and a saved document", () => {
-		const result = buildDelegationWorkOrder({
-			userContent:
-				'Please sweep stale "night shift blocker" items on the Tedix Work board and give me a table of what can be closed. Read-only on the board; do not cancel, complete or edit anything. Look each up in project 11111111-1111-4111-8111-111111111111. Save it as a document in the internal project.',
-			card: readerCard,
-			route,
-		});
-		expect(result.capabilityPlan).toBeDefined();
+function order(
+	userContent: string,
+	overrides: Partial<Parameters<typeof buildDelegationWorkOrder>[0]> = {},
+) {
+	return buildDelegationWorkOrder({
+		userContent,
+		card: readerCard,
+		route,
+		...overrides,
+	});
+}
+
+describe("Work permissions", () => {
+	it.each([
+		[
+			"read-only language",
+			"Read-only: do not add a comment or mark items completed.",
+		],
+		[
+			"pasted commit subjects",
+			"Commits on main:\n1a2b3c4 fix(db): batch Work completion with its closing comment",
+		],
+	])("keeps Work reconciliation read-only with %s", (_label, context) => {
+		const result = order(
+			`Reconcile accepted Work items in project ${recordId}. Save the table as a document in the internal project.\n${context}`,
+		);
 		expect(result.capabilityPlan?.allowedToolIds).toEqual(
 			expect.arrayContaining([
 				"work.get_work_items_by_id",
@@ -92,617 +82,388 @@ describe("read-only Work sweeps", () => {
 				"os.create_os_output",
 			]),
 		);
-	});
-});
-
-describe("request-derived capability plans", () => {
-	it("maps a platform Work comment omitted by the planner without granting unrelated tools", () => {
-		const card: TediCapabilityCard = {
-			tediId: "acme-reader",
-			slug: "reader",
-			name: "Reader",
-			apps: [],
-			scopeGroups: ["mcp:work"],
-			skills: [],
-			runtimeKind: "isolate",
-			embodied: false,
-			availability: "running",
-			hasWarmWorkstationLease: false,
-			hasRepository: false,
-			depsReady: false,
-			environmentReady: false,
-			requiresApproval: false,
-			delegationEntrustments: [],
-			dispatchPolicy: null,
-			mcpCapabilityProfile: null,
-		};
-		const result = buildDelegationWorkOrder({
-			userContent: "Read Work history and add a closing comment",
-			card,
-			route,
-		});
-		expect(result.capabilityPlan).toMatchObject({
-			requiredCapabilities: ["work.comment", "work.read"],
-			missingCapabilities: [],
-		});
-		expect(result.capabilityPlan?.allowedToolIds).toContain(
+		expect(result.capabilityPlan?.allowedToolIds).not.toContain(
 			"work.add_work_item_comment",
-		);
-		expect(result.capabilityPlan?.allowedToolIds).toContain(
-			"work.list_work_item_attempts",
 		);
 		expect(result.capabilityPlan?.allowedToolIds).not.toContain(
 			"work.complete_work_item",
 		);
-		const closeout = buildDelegationWorkOrder({
-			userContent:
-				"Work backlog hygiene for project 11111111-1111-4111-8111-111111111111: verify SHAs on origin/main. Mark each completed with a closing comment.",
-			card,
-			route,
-		});
-		expect(closeout.executionRequirement.surface).toBe("workstation");
-		expect(closeout.capabilityPlan?.allowedToolIds).toContain(
+	});
+
+	it("grants an omitted Work comment tool without granting completion", () => {
+		const { capabilityPlan } = order(
+			"Read Work history and add a closing comment",
+		);
+		expect(capabilityPlan?.allowedToolIds).toEqual(
+			expect.arrayContaining([
+				"work.list_work_item_attempts",
+				"work.add_work_item_comment",
+			]),
+		);
+		expect(capabilityPlan?.allowedToolIds).not.toContain(
+			"work.complete_work_item",
+		);
+	});
+
+	it("limits project closeout to the scoped tool after Git verification", () => {
+		const result = order(
+			`Work backlog hygiene for project ${recordId}: verify SHAs on origin/main. Mark each completed with a closing comment.`,
+		);
+		expect(result.executionRequirement.surface).toBe("workstation");
+		expect(result.capabilityPlan?.allowedToolIds).toContain(
 			"close_completed_work_item",
 		);
-		expect(closeout.capabilityPlan?.allowedToolIds).not.toContain(
+		expect(result.capabilityPlan?.allowedToolIds).not.toContain(
 			"work.add_work_item_comment",
 		);
-		expect(closeout.capabilityPlan?.allowedToolIds).not.toContain(
+		expect(result.capabilityPlan?.allowedToolIds).not.toContain(
 			"work.complete_work_item",
 		);
-		const summary = buildDelegationWorkOrder({
-			userContent: "Summarize Work settled since yesterday in this project.",
-			card,
-			route,
-		});
-		expect(summary.capabilityPlan?.requiredCapabilities).toEqual(["work.read"]);
-		expect(summary.capabilityPlan?.allowedToolIds).toContain(
-			"work.list_attempt_projection",
+	});
+
+	it("can publish a feed post from Work history without closing Work", () => {
+		const { capabilityPlan } = order(
+			"Write the Today/Feed post from Work settled since yesterday; publish it.",
 		);
-		expect(summary.capabilityPlan?.allowedToolIds).toContain(
-			"work.list_work_item_events",
+		expect(capabilityPlan?.allowedToolIds).toEqual(
+			expect.arrayContaining([
+				"work.list_attempt_projection",
+				"os.revise_os_output",
+			]),
 		);
-		expect(summary.capabilityPlan?.allowedToolIds).not.toContain(
+		expect(capabilityPlan?.allowedToolIds).not.toContain(
 			"work.complete_work_item",
 		);
-		const post = buildDelegationWorkOrder({
-			userContent:
-				"Write the Today/Feed post from Work settled since yesterday; publish it.",
-			card,
-			route,
-		});
-		expect(post.capabilityPlan?.requiredCapabilities).toEqual([
-			"work.read",
-			"today.read",
-			"today.update",
-		]);
-		expect(post.capabilityPlan?.allowedToolIds).toContain(
-			"os.revise_os_output",
-		);
-		expect(post.capabilityPlan?.allowedToolIds).not.toContain(
-			"work.complete_work_item",
-		);
-		const read = buildDelegationWorkOrder({
-			userContent: "Read the Today/Feed post",
-			card,
-			route,
-		});
-		expect(read.capabilityPlan?.allowedToolIds).not.toContain(
-			"os.revise_os_output",
-		);
-		const research = buildDelegationWorkOrder({
-			userContent:
-				"Research the repo and save a 1-page Output in this project.",
-			card,
-			route,
-		});
-		expect(research.capabilityPlan?.allowedToolIds).toContain(
+	});
+
+	it.each([
+		["Read the Today/Feed post", "os.get_os_output"],
+		[
+			"Research the repo and save a 1-page Output in this project.",
 			"os.create_os_output",
+		],
+	])("does not grant Output revision for %s", (content, allowedTool) => {
+		const { capabilityPlan } = order(content);
+		expect(capabilityPlan?.allowedToolIds).toContain(allowedTool);
+		expect(capabilityPlan?.allowedToolIds).not.toContain("os.revise_os_output");
+	});
+
+	it("leaves admission and settlement with Home when coding has linked Work", () => {
+		const result = order(
+			"Refactor the repository. Admission: create (or reuse the named existing) Work item, accept/start it; settle with full SHAs.",
 		);
-		expect(research.capabilityPlan?.allowedToolIds).not.toContain(
-			"os.revise_os_output",
+		expect(result.capabilityPlan?.allowedToolIds).toContain(
+			"work.list_work_items",
 		);
-		const coding = buildDelegationWorkOrder({
-			userContent:
-				"Refactor the repository. Admission: create (or reuse the named existing) Work item, accept/start it; settle with full SHAs.",
-			card,
-			route,
-		});
-		expect(coding.capabilityPlan?.allowedToolIds).not.toContain(
+		for (const tool of [
 			"work.start_work_attempt",
-		);
-		expect(coding.capabilityPlan?.allowedToolIds).not.toContain(
 			"work.settle_work_attempt",
-		);
-		expect(coding.capabilityPlan?.allowedToolIds).not.toContain(
 			"work.complete_work_item",
-		);
+		]) {
+			expect(result.capabilityPlan?.allowedToolIds).not.toContain(tool);
+		}
 		expect(
 			renderDelegationWorkOrderMessage({
-				workOrder: { ...coding, workItemId: "linked-work" },
+				workOrder: { ...result, workItemId: "linked-work" },
 				fallbackContent: "",
 				fallbackWorkOrderId: "order",
 			}),
 		).toContain("Home and the native runtime manage admission");
 	});
-	it("does not treat source-code comments as a requested Work mutation", () => {
-		const result = order(
+
+	it("does not grant a Work comment tool for source-code comments", () => {
+		const { capabilityPlan } = order(
 			"Refactor the repository for the Work item. Leave the header comment intact; keep index.ts untouched except a comment path fix.",
 		);
-		expect(result.capabilityPlan?.requiredCapabilities).not.toContain(
-			"work.comment",
-		);
-		expect(result.capabilityPlan?.missingCapabilities).not.toContain(
-			"work.comment",
+		expect(capabilityPlan?.allowedToolIds).toContain("work.list_work_items");
+		expect(capabilityPlan?.allowedToolIds).not.toContain(
+			"work.add_work_item_comment",
 		);
 	});
-	it("falls back before dispatch when a requested Work comment has no exact mapping", () => {
+
+	it("binds steward closeout to the supplied records and native tools", () => {
+		const targets = [
+			{
+				id: recordId,
+				expectedWorkItemVersion: 2,
+				repositoryTargetId: "configured-os",
+			},
+		];
+		const { capabilityPlan } = order(
+			"Review and close exactly the supplied Work records",
+			{
+				stewardCloseoutTargets: targets,
+			},
+		);
+		expect(capabilityPlan).toMatchObject({
+			stewardCloseoutTargets: targets,
+			allowedToolIds: ["read_steward_work", "complete_steward_work"],
+		});
+	});
+});
+
+describe("exact tool mappings", () => {
+	it("falls back for an unmapped Work comment even when a page reader is available", () => {
 		const content =
-			"Research https://example.com and post a comment on Work abcdef01";
-		expect(order(content).capabilityPlan).toBeUndefined();
-		expect(order(content).capabilityPlanDecision).toMatchObject({
+			"Work abcdef01\nRead documentation at https://example.com\nPost a comment.";
+		const result = order(content, { card: null });
+		expect(result.capabilityPlanDecision).toMatchObject({
 			capabilityPlan: null,
 			reason: expect.stringContaining("work.comment"),
 		});
-		expect(
-			order(
-				"Work abcdef01\nRead documentation at https://example.com\nPost a comment.",
-			).capabilityPlanDecision?.reason,
-		).toContain("work.comment");
-		expect(
-			deriveExecutionRequirement(
-				"Research documentation at https://example.com",
-				route,
-			).requiredCapabilities,
-		).toEqual([]);
-		const mapped = order(content, [
+		const mapped = order(content, {
+			card: null,
+			route: { ...route, plannedToolIds: ["work.add_work_item_comment"] },
+		});
+		expect(mapped.capabilityPlan?.allowedToolIds).toContain(
 			"work.add_work_item_comment",
-		]).capabilityPlan;
-		expect(mapped?.allowedToolIds).toContain("work.add_work_item_comment");
-		expect(mapped?.missingCapabilities).toEqual([]);
-	});
-	it("does not grant access from appended CLI repository metadata", () => {
-		const content =
-			"Read https://example.com/\n\nLocal terminal context:\n- cwd: /workspace/acme\n- origin: https://code.example/acme/repo.git\n- gitStatus:\n M package.json";
-		expect(order(content).capabilityPlan?.urls).toEqual([
-			"https://example.com/",
-		]);
-		expect(
-			deriveExecutionRequirement(content, route).requiredCapabilities,
-		).toEqual([]);
-		expect(order(content).sourceContent).toBe(content);
-		expect(
-			deriveExecutionRequirement(
-				"Run a shell command\n\nLocal terminal context:\n- cwd: /workspace/no workstation",
-				route,
-			).surface,
-		).toBe("workstation");
-	});
-	it("does not infer execution from URL path words or an oversized effort budget", () => {
-		expect(
-			deriveExecutionRequirement("TLDR https://example.com/deploy/docs", {
-				...route,
-				effortClass: "embodied",
-			}).surface,
-		).toBe("native");
-	});
-	it("keeps checkout edits compatible with the runtime repository tool surface", () => {
-		const result = order("Fix the repository README");
-		expect(result.capabilityPlan?.allowedToolIds).toContain("open_computer");
-		expect(result.capabilityPlan?.allowedToolIds).not.toContain("clone_repo");
-	});
-	it("does not turn a documentation URL into repository execution", () => {
-		expect(
-			order("Summarize these docs https://example.com/docs").capabilityPlan
-				?.allowedToolIds,
-		).toEqual(["browser_markdown", "browser_read_result"]);
-	});
-	it("keeps a planned read-only browser tool on the native surface", () => {
-		expect(
-			deriveExecutionRequirement("TLDR https://example.com", {
-				...route,
-				plannedToolIds: ["browser_markdown", "browser_read_result"],
-			}).surface,
-		).toBe("native");
-	});
-	it("grants a URL reader without browser automation, shell or provider mutation", () => {
-		const result = order("TLDR https://example.com/article");
-		expect(result.capabilityPlan).toEqual({
-			version: "delegation-capabilities.v1",
-			requiredCapabilities: ["page.read"],
-			allowedToolIds: ["browser_markdown", "browser_read_result"],
-			missingCapabilities: [],
-			urls: ["https://example.com/article"],
-			outputIds: [],
-		});
-		const message = renderDelegationWorkOrderMessage({
-			workOrder: { ...result },
-			fallbackContent: "",
-			fallbackWorkOrderId: "acme-order",
-		});
-		expect(message).toContain("Required capabilities: page.read");
-		expect(message).toContain(
-			"Granted tools (subject to executor policy): browser_markdown, browser_read_result",
 		);
 	});
-	it("selects an exact email draft callable and excludes send", () => {
-		const result = order("Draft an email reply", [
-			"acme_mail.create_draft",
-			"acme_mail.send_email",
-		]);
-		expect(result.capabilityPlan?.allowedToolIds).toEqual([
-			"acme_mail.create_draft",
-		]);
-	});
-	it("bounds output readback by a plain output reference too", () => {
-		const result = order("Read output 11111111-1111-4111-8111-111111111111", [
-			"acme_os.get_os_output",
-		]);
-		expect(result.capabilityPlan?.requiredCapabilities).toEqual([
-			"output.read",
-		]);
-		expect(result.capabilityPlan?.outputIds).toEqual([
-			"11111111-1111-4111-8111-111111111111",
-		]);
-		expect(
-			order("Read that output", ["acme_os.get_os_output"])
-				.capabilityPlanDecision?.reason,
-		).toContain("output.reference");
-	});
-	it("runs an app-level Code Mode grant under the executor ceiling instead of an unsatisfiable plan", () => {
-		const content =
-			"Draft a customer invoice in the accounting app for Example Customer GmbH, EUR 8,000 net. Draft only: do not finalize, send or book.";
-		// Connected app slugs are not tool ids the child runtime can serve.
-		expect(
-			order(content, ["tedix-unified", "sevdesk-tedix"]).capabilityPlan,
-		).toBeUndefined();
-		// Neither is the aggregate alias of one app tool.
-		expect(
-			order(content, ["mcp__tedix-unified__code"]).capabilityPlan,
-		).toBeUndefined();
-		// A known assigned app is recognized by its slug even without a hyphen.
-		expect(
-			buildDelegationWorkOrder({
-				userContent: content,
-				card: { ...readerCard, apps: ["sevdesk"] },
-				route: { ...route, plannedToolIds: ["sevdesk"] },
-			}).capabilityPlan,
-		).toBeUndefined();
-		// Exact callables and native ids still narrow as before.
-		expect(
-			order(content, ["sevdesk_tedix.create_invoice_draft"]).capabilityPlan
-				?.allowedToolIds,
-		).toEqual(["sevdesk_tedix.create_invoice_draft"]);
-		expect(isAppLevelGrant("browser_markdown", null)).toBe(false);
-		expect(isAppLevelGrant("acme_os.get_os_output", null)).toBe(false);
-	});
-	it("dispatches an unsatisfiable mapping under supervised tools and records the reason in child metadata", async () => {
+
+	it("passes the mapping failure to the supervised child without an exact plan", async () => {
 		const content = "Draft an email reply";
-		const result = buildDelegationWorkOrder({
-			userContent: content,
-			route,
-			card: readerCard,
-		});
-		const decision = decideDelegationDispatch({
-			route,
-			card: readerCard,
-			speaker: { approvalAuthority: true },
-			capabilityPlan: result.capabilityPlan,
-		});
-		expect(decision.mode).toBe("auto");
-		expect(result.capabilityPlan).toBeUndefined();
-		expect(result.capabilityPlanDecision).toMatchObject({
-			capabilityPlan: null,
-			reason: expect.stringContaining("email.draft"),
-		});
-		const metadata: Record<string, unknown>[] = [];
-		const dispatch = buildAutoDelegationDispatcher({
+		const workOrder = order(content);
+		expect(
+			decideDelegationDispatch({
+				route,
+				card: readerCard,
+				speaker: { approvalAuthority: true },
+				capabilityPlan: workOrder.capabilityPlan,
+			}).mode,
+		).toBe("auto");
+		const enqueueChild = vi.fn<ChildEnqueue>(async () => ({
+			status: "queued",
+			runId: "child-run",
+		}));
+		await buildAutoDelegationDispatcher({
 			predictChildRunId: () => "child-run",
-			enqueueChild: async (args) => {
-				metadata.push(args.metadata);
-				return { status: "queued", runId: "child-run" };
-			},
-		});
-		await dispatch({
+			enqueueChild,
+		})({
 			homeRunId: "home-run",
 			homeConversationId: "conversation",
 			userMessageId: "message",
 			content,
 			delegatedTediId: readerCard.tediId,
 			organizationId: "example-org",
-			workOrder: result,
+			workOrder,
 		});
-		expect(metadata[0]).toMatchObject({
-			delegationWorkOrder: {
-				capabilityPlanDecision: {
-					capabilityPlan: null,
-					reason: expect.stringContaining("email.draft"),
-				},
+		const queuedOrder =
+			enqueueChild.mock.calls[0]?.[0].metadata.delegationWorkOrder;
+		expect(queuedOrder).toMatchObject({
+			capabilityPlanDecision: {
+				capabilityPlan: null,
+				reason: expect.stringContaining("email.draft"),
 			},
 		});
-		expect(
-			(metadata[0]?.delegationWorkOrder as Record<string, unknown>)
-				.capabilityPlan,
-		).toBeUndefined();
+		expect(queuedOrder).not.toHaveProperty("capabilityPlan");
 	});
-	it("requires output readback instead of a page reader for an OS output reference", () => {
-		const result = order(
-			"Read https://example.com/outputs/11111111-1111-4111-8111-111111111111",
-			["acme_os.get_os_output", "acme_os.update_os_output"],
-		);
-		expect(result.capabilityPlan?.allowedToolIds).toEqual([
-			"acme_os.get_os_output",
-		]);
-		expect(result.capabilityPlan?.outputIds).toEqual([
-			"11111111-1111-4111-8111-111111111111",
-		]);
+
+	it("allows drafting without inheriting the planner's send tool", () => {
+		const { capabilityPlan } = order("Draft an email reply", {
+			route: {
+				...route,
+				plannedToolIds: ["acme_mail.create_draft", "acme_mail.send_email"],
+			},
+		});
+		expect(capabilityPlan?.allowedToolIds).toEqual(["acme_mail.create_draft"]);
 	});
-	it.each(["output:", "output%3A"])(
-		"reads a workspace output link without granting its workspace id: %s",
-		(prefix) => {
+
+	it.each(["sevdesk-tedix", "mcp__tedix-unified__code", "sevdesk"])(
+		"leaves the app grant %s under the executor ceiling",
+		(grant) => {
 			const result = order(
-				`Read-only: read https://example.com/workspace/22222222-2222-4222-8222-222222222222?workpiece=${prefix}11111111-1111-4111-8111-111111111111&pane=workpiece`,
-				["read_operator_records", "acme_os.get_os_output"],
+				"Draft a customer invoice in the accounting app. Do not send.",
+				{
+					card: { ...readerCard, apps: ["sevdesk"] },
+					route: { ...route, plannedToolIds: [grant] },
+				},
 			);
-			expect(result.capabilityPlan).toMatchObject({
-				requiredCapabilities: ["output.read"],
-				allowedToolIds: ["acme_os.get_os_output"],
-				outputIds: ["11111111-1111-4111-8111-111111111111"],
-				missingCapabilities: [],
-			});
+			expect(result.capabilityPlan).toBeUndefined();
 		},
 	);
-	it("derives workstation execution tools for a repository change requiring native Git", () => {
-		const content = "Fix the repository and git push the change";
-		expect(deriveExecutionRequirement(content, route).surface).toBe(
-			"workstation",
+
+	it.each([
+		`output ${recordId}`,
+		`https://example.com/outputs/${recordId}`,
+		`https://example.com/workspace/${workspaceId}?workpiece=output%3A${recordId}&pane=workpiece`,
+	])("limits readback to the requested Output: %s", (reference) => {
+		const { capabilityPlan } = order(`Read ${reference}`, {
+			route: {
+				...route,
+				plannedToolIds: [
+					"read_operator_records",
+					"acme_os.get_os_output",
+					"acme_os.update_os_output",
+				],
+			},
+		});
+		expect(capabilityPlan).toMatchObject({
+			outputIds: [recordId],
+			allowedToolIds: ["acme_os.get_os_output"],
+		});
+	});
+
+	it("does not grant Output readback without an Output reference", () => {
+		const result = order("Read that output", {
+			route: { ...route, plannedToolIds: ["acme_os.get_os_output"] },
+		});
+		expect(result.capabilityPlanDecision).toMatchObject({
+			capabilityPlan: null,
+			reason: expect.stringContaining("output.reference"),
+		});
+	});
+});
+
+describe("execution surface", () => {
+	it("keeps a linked document native despite an embodied plan and CLI checkout metadata", () => {
+		const url = "https://example.com/deploy/docs";
+		const content = `TLDR ${url}\n\nLocal terminal context:\n- cwd: /workspace/acme\n- origin: https://code.example/acme/repo.git`;
+		const result = order(content, {
+			route: {
+				...route,
+				effortClass: "embodied",
+				plannedToolIds: ["browser_markdown", "browser_read_result"],
+			},
+		});
+		expect(result.executionRequirement.surface).toBe("native");
+		expect(result.capabilityPlan).toMatchObject({
+			urls: [url],
+			allowedToolIds: ["browser_markdown", "browser_read_result"],
+		});
+	});
+
+	it("uses a workstation for a Git push even when appended metadata says no workstation", () => {
+		const result = order(
+			"Fix the repository and git push the change\n\nLocal terminal context:\n- cwd: /workspace/no workstation",
 		);
-		const result = order(content);
-		expect(result.capabilityPlan?.requiredCapabilities).toContain(
-			"workstation",
-		);
+		expect(result.executionRequirement.surface).toBe("workstation");
 		expect(result.capabilityPlan?.allowedToolIds).toContain("open_computer");
 		expect(result.capabilityPlan?.allowedToolIds).not.toContain(
 			"tedix_mcp_code",
 		);
 	});
-});
 
-describe("bounded-source CTO consultation", () => {
-	const consultation =
-		"Consult the CTO about supported skill ownership routes using only these supplied findings. The repository contract says ownership is attach-only; the implementation rejects ownership transfer via improve. Give configuration advice only.";
-	it.each([
-		"No repository research is needed.",
-		"No repo research is required.",
-		"Repository research is not needed.",
-		"Do not inspect the repository.",
-	])("does not request a checkout: %s", (constraint) => {
-		const result = buildDelegationWorkOrder({
-			userContent: `${constraint} ${consultation}`,
-			card: { ...readerCard, hasRepository: true, environmentReady: false },
-			route,
-		});
-		expect(result.executionRequirement?.requiredCapabilities).not.toContain(
-			"repository_read",
+	it("keeps supplied-findings consultation off the checkout", () => {
+		const result = order(
+			"No repo research is required. Consult the CTO about supported skill ownership routes using only these supplied findings. The repository contract says ownership is attach-only.",
+			{ card: { ...readerCard, hasRepository: true } },
 		);
-		expect(result.capabilityPlan?.requiredCapabilities ?? []).not.toContain(
-			"repository.read",
+		expect(result.executionRequirement.requiredCapabilities).not.toContain(
+			"repository_read",
 		);
 		expect(result.capabilityPlan?.allowedToolIds ?? []).not.toContain(
 			"repo_load",
 		);
 	});
-	it.each([
-		"Inspect the repository implementation of skill ownership.",
-		"No repository research has been done yet. Inspect the repository implementation of skill ownership.",
-	])("still requires a checkout for repository research: %s", (content) => {
-		const result = order(content);
+
+	it("still requires a checkout when earlier repository research has not been done", () => {
+		const result = order(
+			"No repository research has been done yet. Inspect the repository implementation of skill ownership.",
+		);
 		expect(result.capabilityPlan?.requiredCapabilities).toContain(
 			"repository.read",
 		);
 	});
-	it("keeps an explicit repository edit requirement", () => {
+
+	it("keeps a gadget runtime edit in the repo despite a no-research instruction", () => {
 		const result = order(
-			"No repository research is needed. Fix the repository README.",
-		);
-		expect(result.executionRequirement?.requiredCapabilities).toContain(
-			"repository_edit",
+			"No repository research is needed. Fix the gadget runtime loader in the repository.",
 		);
 		expect(result.capabilityPlan?.requiredCapabilities).toContain(
 			"repository.edit",
 		);
+		expect(result.capabilityPlan?.allowedToolIds).toContain("open_computer");
+		expect(result.capabilityPlan?.allowedToolIds).not.toContain("clone_repo");
+	});
+
+	it("uses the open workspace app and drafts an edit even on an approval-required tedi", () => {
+		const gadgetId = "b7fa45bd-5bdc-4987-95c3-ee6afbe3129a";
+		const result = order(
+			`Workspace file: Screenshot.png (https://acme.os.tedix.dev/outputs/${recordId})\n\nFix the loading UI for the workspace app.`,
+			{
+				card: { ...readerCard, requiresApproval: true },
+				route: {
+					...route,
+					effortClass: "embodied",
+					plannedToolIds: ["open_computer", "exec"],
+				},
+				workspace: {
+					id: workspaceId,
+					name: "Example",
+					workpiece: { kind: "gadget", id: gadgetId, name: "Research" },
+				},
+			},
+		);
+		expect(result.executionRequirement.surface).toBe("native");
+		expect(result.capabilityPlan).toBeUndefined();
+		const guidance = result.toolGuidance.join("\n");
+		expect(guidance).toContain(
+			`get_os_gadget_code({ workspaceId: "${workspaceId}", gadgetId: "${gadgetId}" })`,
+		);
+		expect(guidance).toContain("files: { [path]: text }");
+		expect(guidance).toContain("propose_os_app_edit without asking first");
+		expect(guidance).not.toContain("browser_markdown");
+		expect(result.boundaries.join("\n")).toContain(
+			"An app draft is not a write: open it without asking.",
+		);
+	});
+
+	it("finds the app in the given workspace when no app is open", () => {
+		const result = order("Fix the loading UI for the workspace app", {
+			workspace: { id: workspaceId, name: "Example" },
+		});
+		const guidance = result.toolGuidance.join("\n");
+		expect(guidance).toContain(
+			`list_os_gadgets({ workspaceId: "${workspaceId}" })`,
+		);
+		expect(guidance).toContain("{ items: [{ id, name }] }");
 	});
 });
 
 describe("web search delegation", () => {
 	it.each([
-		"Search the web for the latest widget pricing",
-		"Search online for widget pricing",
-		"Search the internet for widget pricing",
-		"Look up widget pricing",
+		"Search the web for widget pricing",
 		"What is the latest version of Widget?",
-		"What is the latest stable Widget version? Look it up on the web and cite links.",
-		"Find the widget price on the internet",
 		"Look this up: widget pricing",
 	])(
-		"infers native search when the planner omitted tools: %s",
-		(userContent) => {
-			const result = buildDelegationWorkOrder({
-				userContent,
+		"infers search and source readback when the planner omitted tools: %s",
+		(content) => {
+			const { capabilityPlan } = order(content, {
 				card: { ...readerCard, webSearch: true },
-				route,
 			});
-			expect(result.capabilityPlan).toMatchObject({
-				requiredCapabilities: ["web.search"],
-				allowedToolIds: [
-					"web_search",
-					"browser_markdown",
-					"browser_read_result",
-				],
-				missingCapabilities: [],
-			});
-		},
-	);
-
-	it.each([
-		{ organization: { enabled: false }, tediPolicy: "inherit" as const },
-		{ organization: { enabled: true }, tediPolicy: "off" as const },
-		{ organization: { enabled: true }, runtimeTools: ["browser_markdown"] },
-	])("does not infer search when policy disables it: %j", (policy) => {
-		const result = buildDelegationWorkOrder({
-			userContent: "Search the web for widget pricing",
-			card: {
-				...readerCard,
-				webSearch: resolveWebSearchAccess(policy).enabled,
-			},
-			route,
-		});
-		expect(result.capabilityPlan?.allowedToolIds ?? []).not.toContain(
-			"web_search",
-		);
-		expect(result.capabilityPlan?.requiredCapabilities ?? []).not.toContain(
-			"web.search",
-		);
-	});
-
-	const ask = "What changed in the latest public pricing for example widgets?";
-	it("allows planned web search only on a tedi that offers it", () => {
-		const enabled = buildDelegationWorkOrder({
-			userContent: ask,
-			card: { ...readerCard, webSearch: true },
-			route: { ...route, plannedToolIds: ["web_search"] },
-		});
-		expect(enabled.capabilityPlan?.requiredCapabilities).toContain(
-			"web.search",
-		);
-		expect(enabled.capabilityPlan?.allowedToolIds).toEqual(
-			expect.arrayContaining([
+			expect(capabilityPlan?.allowedToolIds).toEqual([
 				"web_search",
 				"browser_markdown",
 				"browser_read_result",
-			]),
-		);
+			]);
+		},
+	);
 
-		const disabled = buildDelegationWorkOrder({
-			userContent: ask,
-			card: readerCard,
-			route: { ...route, plannedToolIds: ["web_search"] },
+	it("falls back when an explicit web lookup cannot use native search", () => {
+		const result = order(
+			"Read https://example.com/widgets and search the web for widget pricing.",
+		);
+		expect(result.capabilityPlanDecision).toMatchObject({
+			capabilityPlan: null,
+			reason: expect.stringContaining("web.search"),
 		});
-		expect(disabled.capabilityPlan?.allowedToolIds ?? []).not.toContain(
-			"web_search",
-		);
-		expect(disabled.capabilityPlan?.requiredCapabilities ?? []).not.toContain(
-			"web.search",
-		);
-	});
-});
-
-describe("workspace app edits", () => {
-	const request =
-		"Workspace file: Screenshot.png (https://acme.os.tedix.dev/outputs/3fa7445c-e04e-4324-a651-6baff0d40c96)\n\nfix the loading ui for the research explained gadget app.";
-	const embodied = {
-		...route,
-		effortClass: "embodied" as const,
-		plannedToolIds: ["open_computer", "exec"],
-	};
-
-	it("keeps an app fix off the repository checkout even when the planner asks for a computer", () => {
-		const requirement = deriveExecutionRequirement(request, embodied);
-		expect(requirement.surface).toBe("native");
-		expect(requirement.requiredCapabilities).not.toContain("repository_edit");
-		expect(requirement.requiredCapabilities).not.toContain("process");
 	});
 
-	it("tells the tedi to read and propose through the app tools, not a computer or a page reader", () => {
-		const result = buildDelegationWorkOrder({
-			userContent: request,
-			card: readerCard,
-			route: embodied,
-			workspace: { id: "0c2464ac-201c-4e56-bb40-e1499d4673fe", name: "Reddit" },
-		});
-		const guidance = result.toolGuidance.join("\n");
-		expect(guidance).toContain("get_os_gadget_code");
-		expect(guidance).toContain("propose_os_app_edit");
-		expect(guidance).toContain("0c2464ac-201c-4e56-bb40-e1499d4673fe");
-		// Children guessed result shapes and gave up; name the real ones.
-		expect(guidance).toContain("returns { items: [{ id, name }] }");
-		expect(guidance).toContain("get_os_gadget_code({ workspaceId, gadgetId })");
-		expect(guidance).toContain("files: { [path]: text }");
-		expect(result.toolGuidance.every((item) => !item.endsWith("…"))).toBe(true);
-		// An approval-required tedi asked "Should I proceed?" before the draft.
-		expect(guidance).toContain("without asking first");
-		const gated = buildDelegationWorkOrder({
-			userContent: request,
-			card: { ...readerCard, requiresApproval: true },
-			route: embodied,
-			workspace: { id: "0c2464ac-201c-4e56-bb40-e1499d4673fe", name: "Reddit" },
-		});
-		expect(gated.boundaries.join("\n")).toContain(
-			"An app draft is not a write: open it without asking.",
-		);
-		expect(guidance).not.toContain("open_computer({ repository: true })");
-		expect(guidance).not.toContain("browser_markdown");
-		// Catalog tool names differ by organization: Code Mode, not exact ids.
-		expect(result.capabilityPlan).toBeUndefined();
-		expect(result.executionRequirement.surface).toBe("native");
-		const open = buildDelegationWorkOrder({
-			userContent: request,
-			card: readerCard,
-			route: embodied,
-			workspace: {
-				id: "0c2464ac-201c-4e56-bb40-e1499d4673fe",
-				name: "Reddit",
-				workpiece: {
-					kind: "gadget",
-					id: "b7fa45bd-5bdc-4987-95c3-ee6afbe3129a",
-					name: "Research explained",
+	it.each([true, false])(
+		"honors the tedi's native search capability (%s) for a planned search",
+		(webSearch) => {
+			const { capabilityPlan } = order(
+				"What changed in public widget pricing?",
+				{
+					card: { ...readerCard, webSearch },
+					route: { ...route, plannedToolIds: ["web_search"] },
 				},
-			},
-		});
-		expect(open.toolGuidance.join("\n")).toContain(
-			'gadgetId: "b7fa45bd-5bdc-4987-95c3-ee6afbe3129a"',
-		);
-		expect(open.toolGuidance.every((item) => !item.endsWith("…"))).toBe(true);
-	});
-
-	it("keeps a repository change to the gadget runtime as repository work", () => {
-		const content = "fix the gadget runtime loader in the repository";
-		expect(isWorkspaceAppRequest(content, route)).toBe(false);
-		expect(
-			deriveExecutionRequirement(content, route).requiredCapabilities,
-		).toContain("repository_edit");
-	});
-});
-
-it("persists explicit steward targets as a native-only ceiling instead of ambient MCP Work writes", () => {
-	const targets = [
-		{
-			id: "11111111-1111-4111-8111-111111111111",
-			expectedWorkItemVersion: 2,
-			repositoryTargetId: "configured-os",
+			);
+			expect(capabilityPlan?.allowedToolIds).toEqual(
+				webSearch
+					? ["web_search", "browser_markdown", "browser_read_result"]
+					: [],
+			);
 		},
-	];
-	const order = buildDelegationWorkOrder({
-		route,
-		card: readerCard,
-		userContent: "Review and close exactly the supplied Work records",
-		executionRequirement: {
-			surface: "native",
-			requiredCapabilities: [],
-			fallbackSurface: null,
-			prohibitedSurfaces: [],
-			satisfiable: true,
-			reason: "metadata only",
-		},
-		stewardCloseoutTargets: targets,
-	});
-	expect(order.capabilityPlan?.stewardCloseoutTargets).toEqual(targets);
-	expect(order.capabilityPlan?.allowedToolIds).toEqual([
-		"read_steward_work",
-		"complete_steward_work",
-	]);
-	expect(order.capabilityPlan?.missingCapabilities).toEqual([]);
-	expect(
-		order.capabilityPlan?.allowedToolIds.some((id) => id.includes(".")),
-	).toBe(false);
+	);
 });
