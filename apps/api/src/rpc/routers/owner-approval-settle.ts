@@ -7,7 +7,7 @@ import { getMemberByUserId } from "@tedix/db/queries/member-reads";
 import { getScopedWorkItem } from "@tedix/db/queries/work-items/factory-state";
 import { canonicalDigest, canonicalJson } from "../../lib/blueprint-digest";
 import { runtimeApprovalDelegate } from "../../services/delegated-runtime-approval";
-import { mayDecideWorkspaceConnection } from "../../services/os-app-connection";
+import { mayDecideWorkspaceConnection } from "../../services/os-app-connection-guards";
 import { createError, ErrorCodes } from "../orpc";
 import { decidePendingEnrollmentOnRetry } from "./owner-approval-enrollment";
 import type {

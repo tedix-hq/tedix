@@ -23,11 +23,11 @@ import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { findWorkspaceConnectionTool } from "@tedix/db/queries/tools/discovery";
 import { createContext } from "../rpc/context";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
+import { callWorkspaceResourceConnection } from "./os-app-connection";
 import {
-	callWorkspaceResourceConnection,
 	mayDecideWorkspaceConnection,
 	WorkspaceConnectionNotConnected,
-} from "./os-app-connection";
+} from "./os-app-connection-guards";
 import { workspaceDocumentRuntime } from "./workspace-document-owner";
 
 export async function requireWorkspaceConnectionReader(
