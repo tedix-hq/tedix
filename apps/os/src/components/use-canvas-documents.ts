@@ -240,9 +240,12 @@ export function useCanvasDocuments({
 				gadgets.isPending ||
 				resources.isPending ||
 				outputLibrary.isPending),
-		error: outputs.isError,
-		onRetry: () => void outputs.refetch(),
-		retrying: outputs.isFetching,
+		error: outputs.isError || gadgets.isError,
+		onRetry: () => {
+			if (outputs.isError) void outputs.refetch();
+			if (gadgets.isError) void gadgets.refetch();
+		},
+		retrying: outputs.isFetching || gadgets.isFetching,
 		selectedDoc: selectedDoc?.type === "repository" ? null : selectedDoc,
 	};
 	const openOutputsPanelItem = (doc: CanvasDocSelection) => {
