@@ -59,7 +59,7 @@ function participantIdForSeat(
 /**
  * Append participant seats to an existing lease bundle in memory (idempotent on
  * tediId — an existing participant for the same tedi is left untouched, not
- * duplicated). Pure: callers persist the returned bundle via
+ * duplicated; a left or removed one is set back to active). Pure: callers persist the returned bundle via
  * `upsertWorkstationLeaseBundle`. Returns the merged bundle plus the list of
  * tediIds that were newly added (empty when every seat was already present).
  */
@@ -78,7 +78,21 @@ export function appendParticipantsToLeaseBundle(
 	let nextIndex = participants.length;
 
 	for (const seat of seats) {
-		if (!seat.tediId || existingByTedi.has(seat.tediId)) continue;
+		if (!seat.tediId) continue;
+		const existing = existingByTedi.get(seat.tediId);
+		if (existing) {
+			if (existing.status !== "left" && existing.status !== "removed") continue;
+			const rejoined: WorkstationParticipantRow = {
+				...existing,
+				status: "active",
+				joinedAt: now,
+				leftAt: null,
+			};
+			participants[participants.indexOf(existing)] = rejoined;
+			existingByTedi.set(seat.tediId, rejoined);
+			added.push(seat.tediId);
+			continue;
+		}
 		const participant: WorkstationParticipantRow = {
 			id: participantIdForSeat(lease.id, seat),
 			leaseId: lease.id,
@@ -248,7 +262,8 @@ export async function joinWorkstationLease(
 	}
 	const leadTediId =
 		existing.workstationLease.participants.find(
-			(participant) => participant.role === "lead",
+			(participant) =>
+				participant.role === "lead" && participant.status === "active",
 		)?.tediId ?? null;
 	if (
 		!options.joinContext?.joinedByTediId ||

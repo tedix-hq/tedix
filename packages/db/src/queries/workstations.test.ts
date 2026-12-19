@@ -410,6 +410,60 @@ describe("appendParticipantsToLeaseBundle", () => {
 		expect(bundle.workstationLease.participants[0]?.role).toBe("lead");
 	});
 
+	it("sets a left or removed participant back to active on rejoin", () => {
+		const lead = leadParticipant();
+		const left = {
+			...lead,
+			id: "p-left",
+			tediId: "tedi-left",
+			role: "collaborator" as const,
+			status: "left" as const,
+			leftAt: "2026-06-14T12:30:00.000Z",
+		};
+		const removed = {
+			...left,
+			id: "p-removed",
+			tediId: "tedi-removed",
+			status: "removed" as const,
+		};
+		const { bundle, added } = appendParticipantsToLeaseBundle(
+			leaseBundle([lead, left, removed]),
+			[{ tediId: "tedi-left" }, { tediId: "tedi-removed" }],
+			{ now: "2026-06-14T13:00:00.000Z" },
+		);
+
+		expect(added).toEqual(["tedi-left", "tedi-removed"]);
+		expect(bundle.workstationLease.participants).toHaveLength(3);
+		for (const participant of bundle.workstationLease.participants.slice(1)) {
+			expect(participant).toMatchObject({
+				status: "active",
+				leftAt: null,
+				joinedAt: "2026-06-14T13:00:00.000Z",
+			});
+		}
+	});
+
+	it("rejects a join from a lead that left or was removed", async () => {
+		const { db } = fkFixture();
+		const original = leaseBundle([
+			{
+				...leadParticipant(),
+				status: "removed",
+				leftAt: "2026-06-14T12:30:00.000Z",
+			},
+		]);
+		await upsertWorkstationLeaseBundle(db, original);
+
+		await expect(
+			joinWorkstationLease(
+				db,
+				original.workstationLease.id,
+				[{ tediId: "new-participant" }],
+				{ joinContext: { joinedByTediId: "tedi-cto" } },
+			),
+		).resolves.toMatchObject({ ok: false, reason: "not_lease_lead" });
+	});
+
 	it("returns the original bundle unchanged when every seat is already present", () => {
 		const original = leaseBundle([leadParticipant()]);
 		const { bundle, added } = appendParticipantsToLeaseBundle(original, [
