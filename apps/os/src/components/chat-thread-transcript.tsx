@@ -44,14 +44,14 @@ import { HomeChildRunsPanel } from "@/components/home-child-runs-panel";
 import type { useChatAgentRuns } from "@/lib/use-chat-agent-runs";
 import { plainRuntimeLabel } from "@/lib/delegation-activity";
 import type { useTediNames } from "@/lib/use-tedi-names";
+import { JumpToLatestControl } from "@/components/chat-jump-to-latest-control";
+import { ChatMessageBubble } from "@/components/chat-message-bubble";
 import {
-	ChatMessageBubble,
-	ChatMessageWidgets,
 	ChatStarterPrompts,
-	JumpToLatestControl,
 	ProvisionalUserBubble,
 	RunningIndicator,
 } from "@/components/chat-message-parts";
+import { ChatMessageWidgets } from "@/components/chat-message-widgets";
 import {
 	ChatErrorLine,
 	chatErrorCategory,

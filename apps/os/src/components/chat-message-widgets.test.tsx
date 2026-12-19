@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
-import { StructuredReadResult } from "./chat-message-parts";
+import { StructuredReadResult } from "./chat-structured-read-result";
 
 /**
  * Direct-read results are MCP tool output rendered inside the transcript, in
