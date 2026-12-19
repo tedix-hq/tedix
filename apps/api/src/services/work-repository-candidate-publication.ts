@@ -1,348 +1,29 @@
 import {
-	RepositoryCandidateDescriptorSchema,
-	RepositoryCandidatePublicationRecordSchema,
-	RepositoryCandidatePublicationFailureSchema,
 	RepositoryCandidatePreparationSchema,
-	type RepositoryCandidatePreparation,
-	type RepositoryCandidatePublicationRecord,
+	RepositoryCandidatePublicationFailureSchema,
 	type RepositoryCandidatePublicationObservation,
-	type RepositoryCandidateState,
 } from "@tedix/api-contract/schemas/repository-candidate";
 import {
-	WorkAttemptRepositorySchema,
-	type WorkAttemptRepository,
-} from "@tedix/api-contract/schemas/work-attempts";
+	verifiedRepository,
+	within,
+	type CandidatePublicationIO,
+} from "./work-repository-candidate-publication-io";
 import {
-	repositoryCandidateContentDigest,
-	repositoryCandidateContentError,
-} from "@tedix/api-contract/utils/repository-candidate";
-import type { WorkAttempt } from "@tedix/db/schema/work-attempts";
-import type { WorkItem } from "@tedix/db/schema/work-items";
+	observeRepositoryCandidatePublication,
+	persistObservation,
+	reconcileRepositoryCandidatePublication,
+} from "./work-repository-candidate-publication-observation";
 import {
-	liveRepositoryCandidateScope,
-	recordedRepositoryCandidate,
-	RepositoryCandidateError,
-} from "./work-repository-draft";
-import { workAttemptRepositoryDescriptionPrefix } from "./work-artifacts-repository";
-import type {
-	buildCandidateCommit,
-	sendCandidateCommit,
-} from "./repository-candidate-git";
-
-type Scope = {
-	work: WorkItem;
-	attempt: WorkAttempt;
-	fence?: {
-		executor: { type: "external_agent" | "tedi"; id: string };
-		sessionId?: string;
-		externalSessionKey?: string;
-	};
-};
-export interface CandidatePublicationIO {
-	artifacts: Pick<Artifacts, "get"> | undefined;
-	waitUntil?: (promise: Promise<unknown>) => void;
-	authority: () => Promise<Scope>;
-	readCandidate: (scope: Scope) => Promise<RepositoryCandidateState>;
-	reserve: (
-		scope: Scope,
-		record: RepositoryCandidatePublicationRecord,
-	) => Promise<RepositoryCandidatePublicationRecord | null>;
-	claim: (
-		scope: Scope,
-		digest: string,
-	) => Promise<RepositoryCandidatePublicationRecord | null>;
-	observe: (
-		preparation: RepositoryCandidatePreparation,
-		observation: RepositoryCandidatePublicationObservation,
-	) => Promise<unknown>;
-	priorEffect: (
-		preparation: RepositoryCandidatePreparation,
-	) => Promise<"acknowledged" | "observed" | null>;
-	build: typeof buildCandidateCommit;
-	send: typeof sendCandidateCommit;
-}
-export type CandidatePublicationSelection = {
-	expectedBaseRevision: string;
-	expectedPosition: { generation: number; revision: number };
-	expectedContentDigest: string;
-};
-
-function requireThat(value: unknown, message: string): asserts value {
-	if (!value) throw new RepositoryCandidateError(message);
-}
-async function hash(value: unknown) {
-	const bytes = new Uint8Array(
-		await crypto.subtle.digest(
-			"SHA-256",
-			new TextEncoder().encode(JSON.stringify(value)),
-		),
-	);
-	return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-async function within<T>(run: () => Promise<T>, at: number): Promise<T> {
-	requireThat(Date.now() < at, "Candidate publication deadline elapsed");
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	try {
-		return await Promise.race([
-			run(),
-			new Promise<never>((_, reject) => {
-				timer = setTimeout(
-					() =>
-						reject(
-							new RepositoryCandidateError(
-								"Candidate publication deadline elapsed",
-							),
-						),
-					Math.max(1, at - Date.now()),
-				);
-			}),
-		]);
-	} finally {
-		if (timer) clearTimeout(timer);
-	}
-}
-function positionEqual(
-	a: { generation: number; revision: number },
-	b: { generation: number; revision: number },
-) {
-	return a.generation === b.generation && a.revision === b.revision;
-}
-export function repositoryCandidatePublicationRecord(
-	attempt: WorkAttempt,
-): RepositoryCandidatePublicationRecord | null {
-	const value = attempt.metadata.repositoryCandidatePublication;
-	if (value === undefined) return null;
-	const parsed = RepositoryCandidatePublicationRecordSchema.safeParse(value);
-	requireThat(parsed.success, "Recorded publication preparation is invalid");
-	return parsed.data;
-}
-
-export async function validateRepositoryCandidatePreparation(
-	p: RepositoryCandidatePreparation,
-	scope: Scope,
-) {
-	const parsed = WorkAttemptRepositorySchema.safeParse(
-		scope.attempt.metadata.repository,
-	);
-	const descriptor = RepositoryCandidateDescriptorSchema.safeParse(
-		scope.attempt.metadata.repositoryCandidate,
-	);
-	requireThat(
-		parsed.success && descriptor.success,
-		"Recorded publication provenance is unavailable",
-	);
-	const r = parsed.data,
-		d = p.descriptor;
-	requireThat(
-		r.status === "ready" &&
-			r.repositoryId === d.repositoryId &&
-			r.repositoryName === d.repositoryName &&
-			r.baseRevision === p.repositoryBaseRevision &&
-			r.attemptId === scope.attempt.id &&
-			r.workItemId === scope.work.id &&
-			r.admissionId === scope.attempt.admissionId &&
-			d.organizationId === scope.work.orgId &&
-			scope.attempt.orgId === scope.work.orgId &&
-			scope.attempt.workItemId === scope.work.id &&
-			d.workItemId === scope.work.id &&
-			d.attemptId === scope.attempt.id &&
-			d.admissionId === scope.attempt.admissionId &&
-			JSON.stringify(descriptor.data) === JSON.stringify(d) &&
-			p.remote === r.remote &&
-			p.targetRef === `refs/heads/${r.defaultBranch}`,
-		"Recorded publication has different repository or Attempt provenance",
-	);
-	const { preparationDigest, ...payload } = p;
-	requireThat(
-		(await hash(payload)) === preparationDigest,
-		"Recorded publication preparation digest is invalid",
-	);
-	return r;
-}
-function assertLive(scope: Scope) {
-	liveRepositoryCandidateScope(scope.work, scope.attempt);
-	requireThat(
-		Date.parse(scope.attempt.expiresAt ?? "") - Date.now() >= 90_000,
-		"Candidate publication requires at least 90 seconds of remaining lease",
-	);
-	return recordedRepositoryCandidate(scope.work, scope.attempt);
-}
-function assertSelection(
-	p: RepositoryCandidatePreparation,
-	input: CandidatePublicationSelection,
-) {
-	requireThat(
-		p.descriptor.baseRevision === input.expectedBaseRevision &&
-			p.contentDigest === input.expectedContentDigest &&
-			positionEqual(p.position, input.expectedPosition),
-		"Sealed candidate selection does not match the prepared publication",
-	);
-}
-async function verifiedRepository(
-	artifacts: CandidatePublicationIO["artifacts"],
-	r: WorkAttemptRepository,
-	at: number,
-) {
-	requireThat(artifacts, "Cloudflare Artifacts binding is unavailable");
-	const repo = await within(() => artifacts.get(r.repositoryName), at);
-	try {
-		const info = await within(() => repo.info(), at);
-		const prefix = workAttemptRepositoryDescriptionPrefix(r);
-		const description =
-			r.mode === "fork"
-				? `${prefix};source:${r.sourceRepositoryName};ref:${encodeURIComponent(r.sourceRef!)};base:${r.baseRevision}`
-				: prefix;
-		const url = new URL(info.remote);
-		requireThat(
-			info.id === r.repositoryId &&
-				info.name === r.repositoryName &&
-				info.description === description &&
-				info.remote === r.remote &&
-				info.defaultBranch === r.defaultBranch &&
-				url.protocol === "https:" &&
-				!url.username &&
-				!url.password &&
-				!url.search &&
-				!url.hash &&
-				/^[A-Za-z0-9_./-]+$/.test(info.defaultBranch) &&
-				!info.defaultBranch
-					.split("/")
-					.some((v) => !v || v === "." || v === ".."),
-			"Repository identity, remote or recorded branch changed",
-		);
-		return { repo, info };
-	} catch (error) {
-		repo[Symbol.dispose]();
-		throw error;
-	}
-}
-async function observed(
-	repo: ArtifactsRepo,
-	p: RepositoryCandidatePreparation,
-	prior: "acknowledged" | "observed" | null,
-	effect: RepositoryCandidatePublicationObservation["effect"],
-	cleanup: RepositoryCandidatePublicationObservation["cleanup"],
-	at: number,
-): Promise<RepositoryCandidatePublicationObservation> {
-	let headRevision: string | null = null,
-		objectPresent: boolean | null = null;
-	try {
-		const [head] = await within(
-			() =>
-				repo.log({ ref: p.targetRef.slice("refs/heads/".length), limit: 1 }),
-			at,
-		);
-		if (head && /^[a-f0-9]{40}$/.test(head.hash)) headRevision = head.hash;
-	} catch {
-		/* Missing readback cannot establish publication. */
-	}
-	try {
-		const object = await within(() => repo.readCommit(p.commitRevision), at);
-		objectPresent =
-			!!object &&
-			object.hash === p.commitRevision &&
-			object.treeHash === p.treeRevision &&
-			(p.unchanged ||
-				(object.parents.length === 1 &&
-					object.parents[0] === p.descriptor.baseRevision)) &&
-			(p.unchanged ||
-				(object.message === p.recipe.message.replace(/\n$/, "") &&
-					object.author.name === p.recipe.author.name &&
-					object.author.email === p.recipe.author.email &&
-					object.authoredAt === p.recipe.author.timestamp &&
-					object.committer.name === p.recipe.committer.name &&
-					object.committer.email === p.recipe.committer.email &&
-					object.committedAt === p.recipe.committer.timestamp));
-	} catch {
-		/* Object availability alone never establishes a ref update. */
-	}
-	const actual = p.unchanged
-		? "unchanged"
-		: effect === "acknowledged" || prior === "acknowledged"
-			? "acknowledged"
-			: prior === "observed" ||
-				  (headRevision === p.commitRevision && objectPresent)
-				? "observed"
-				: effect;
-	return {
-		effect: actual,
-		headRevision,
-		objectPresent,
-		superseded:
-			(actual === "acknowledged" || actual === "observed") &&
-			headRevision !== null &&
-			headRevision !== p.commitRevision,
-		cleanup,
-		observedAt: new Date().toISOString(),
-	};
-}
-
-async function persistObservation(
-	io: Pick<CandidatePublicationIO, "observe">,
-	p: RepositoryCandidatePreparation,
-	o: RepositoryCandidatePublicationObservation,
-	at: number,
-) {
-	try {
-		await within(() => io.observe(p, o), at);
-		return true;
-	} catch {
-		return false;
-	}
-}
-
-/** Historical reconciliation reads the provider and appends facts; it never mints or sends Git. */
-export async function reconcileRepositoryCandidatePublication(
-	io: Pick<CandidatePublicationIO, "artifacts" | "priorEffect" | "observe">,
-	scope: Scope,
-	finalAt = Date.now() + 30_000,
-) {
-	const at = finalAt - 5_000,
-		record = repositoryCandidatePublicationRecord(scope.attempt);
-	requireThat(record, "This Attempt has no prepared repository publication");
-	const repository = await validateRepositoryCandidatePreparation(
-		record.preparation,
-		scope,
-	);
-	let prior: "acknowledged" | "observed" | null = null;
-	try {
-		prior = await within(() => io.priorEffect(record.preparation), at);
-	} catch {
-		/* Provider facts can still be observed without the prior evidence read. */
-	}
-	let observation: RepositoryCandidatePublicationObservation = {
-		effect: prior ?? (record.attemptedAt ? "unknown" : "prepared"),
-		headRevision: null,
-		objectPresent: null,
-		superseded: false,
-		cleanup: "not_minted",
-		observedAt: new Date().toISOString(),
-	};
-	try {
-		const { repo } = await verifiedRepository(io.artifacts, repository, at);
-		try {
-			observation = await observed(
-				repo,
-				record.preparation,
-				prior,
-				observation.effect,
-				"not_minted",
-				at,
-			);
-		} finally {
-			repo[Symbol.dispose]();
-		}
-	} catch (error) {
-		if (error instanceof RepositoryCandidateError) throw error;
-	}
-	const evidenceRecorded = await persistObservation(
-		io,
-		record.preparation,
-		observation,
-		finalAt,
-	);
-	return { record, observation, evidenceRecorded };
-}
+	assertLive,
+	assertSelection,
+	repositoryCandidatePreparationDigest,
+	repositoryCandidatePublicationRecord,
+	requireThat,
+	validateRepositoryCandidatePreparation,
+	validateSealedCandidate,
+	type CandidatePublicationSelection,
+} from "./work-repository-candidate-publication-validation";
+import { liveRepositoryCandidateScope } from "./work-repository-draft";
 
 export async function applyRepositoryCandidatePublication(
 	io: CandidatePublicationIO,
@@ -360,23 +41,7 @@ export async function applyRepositoryCandidatePublication(
 			return reconcileRepositoryCandidatePublication(io, first, finalAt);
 	}
 	const state = await within(() => io.readCandidate(first), at);
-	requireThat(
-		state.sealed &&
-			state.seal &&
-			positionEqual(state.seal.position, input.expectedPosition) &&
-			positionEqual(state.snapshot.position, input.expectedPosition) &&
-			state.seal.contentDigest === input.expectedContentDigest &&
-			state.contentDigest === input.expectedContentDigest &&
-			descriptor.baseRevision === input.expectedBaseRevision &&
-			state.snapshot.canonical.revisionId === descriptor.baseRevision &&
-			!repositoryCandidateContentError(
-				state.snapshot.files,
-				descriptor.files.map((f) => f.path),
-			) &&
-			(await repositoryCandidateContentDigest(state.snapshot.files)) ===
-				input.expectedContentDigest,
-		"Candidate seal, content, position or base changed",
-	);
+	await validateSealedCandidate(state, descriptor, input);
 	const repository = liveRepositoryCandidateScope(first.work, first.attempt);
 	const { repo, info } = await verifiedRepository(io.artifacts, repository, at);
 	let cleanup: RepositoryCandidatePublicationObservation["cleanup"] =
@@ -454,7 +119,7 @@ export async function applyRepositoryCandidatePublication(
 			};
 			const preparation = RepositoryCandidatePreparationSchema.parse({
 				...payload,
-				preparationDigest: await hash(payload),
+				preparationDigest: await repositoryCandidatePreparationDigest(payload),
 			});
 			const current = await within(io.authority, at);
 			requireThat(
@@ -599,7 +264,7 @@ export async function applyRepositoryCandidatePublication(
 		} catch {
 			/* Preserve a known send result even when the evidence read is unavailable. */
 		}
-		const observation = await observed(
+		const observation = await observeRepositoryCandidatePublication(
 			repo,
 			record.preparation,
 			prior,

@@ -7,12 +7,10 @@ import {
 	recordRepositoryCandidatePublicationObservation,
 	getRepositoryCandidatePublicationEffect,
 } from "@tedix/db/queries/work-items/evidence";
-import {
-	applyRepositoryCandidatePublication,
-	reconcileRepositoryCandidatePublication,
-	repositoryCandidatePublicationRecord,
-	type CandidatePublicationIO,
-} from "../../../services/work-repository-candidate-publication";
+import { applyRepositoryCandidatePublication } from "../../../services/work-repository-candidate-publication";
+import type { CandidatePublicationIO } from "../../../services/work-repository-candidate-publication-io";
+import { reconcileRepositoryCandidatePublication } from "../../../services/work-repository-candidate-publication-observation";
+import { repositoryCandidatePublicationRecord } from "../../../services/work-repository-candidate-publication-validation";
 import { recordedRepositoryCandidate } from "../../../services/work-repository-draft";
 import {
 	candidateAccess,

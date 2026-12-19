@@ -8,11 +8,9 @@ import type {
 import type { WorkAttempt } from "@tedix/db/schema/work-attempts";
 import type { WorkItem } from "@tedix/db/schema/work-items";
 import { repositoryCandidateDescriptor } from "./work-repository-draft";
-import {
-	applyRepositoryCandidatePublication,
-	reconcileRepositoryCandidatePublication,
-	type CandidatePublicationIO,
-} from "./work-repository-candidate-publication";
+import { applyRepositoryCandidatePublication } from "./work-repository-candidate-publication";
+import type { CandidatePublicationIO } from "./work-repository-candidate-publication-io";
+import { reconcileRepositoryCandidatePublication } from "./work-repository-candidate-publication-observation";
 
 const A = "a".repeat(40),
 	B = "b".repeat(40),

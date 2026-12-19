@@ -31,15 +31,14 @@ vi.mock("@tedix/db/queries/work-items/attempt-repository", () => ({
 vi.mock("../../../services/work-repository-candidate-access", () => ({
 	assertRepositoryCandidateAdmission: mocks.admission,
 }));
+vi.mock("../../../services/work-repository-candidate-publication", () => ({
+	applyRepositoryCandidatePublication: async (io: {
+		authority: () => Promise<unknown>;
+	}) => io.authority(),
+}));
 vi.mock(
-	"../../../services/work-repository-candidate-publication",
-	async (original) => ({
-		...(await original<Record<string, unknown>>()),
-		applyRepositoryCandidatePublication: async (io: {
-			authority: () => Promise<unknown>;
-		}) => io.authority(),
-		reconcileRepositoryCandidatePublication: mocks.reconcile,
-	}),
+	"../../../services/work-repository-candidate-publication-observation",
+	() => ({ reconcileRepositoryCandidatePublication: mocks.reconcile }),
 );
 import {
 	applyRepositoryCandidate,
