@@ -10,6 +10,7 @@ import type { McpServerConfig } from "./types";
 import { createAgentElicitationResolver } from "./elicitation-resolver";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { createStatelessTransport } from "./stateless-transport";
+import { modernRequestHeaders } from "./stateless-headers";
 import type { TaskSubscription } from "./connections";
 import { guardedMcpFetch, isManagedMcpHostname } from "./managed-fetch";
 import {
@@ -25,8 +26,7 @@ export function createTaskClient(
 		meta: Record<string, unknown>;
 	},
 ) {
-	const { rawMcpPost, resolveStatelessRequestContext, modernRequestHeaders } =
-		transport;
+	const { rawMcpPost, resolveStatelessRequestContext } = transport;
 	/** Read a persisted MCP Task without replaying the originating tool call. */
 	async function getTask(
 		serverId: string,

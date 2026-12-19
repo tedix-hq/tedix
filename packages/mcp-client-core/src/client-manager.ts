@@ -20,10 +20,9 @@ import type {
 	McpToolInfo,
 } from "./types";
 import { createAgentElicitationResolver } from "./elicitation-resolver";
-import {
-	createStatelessTransport,
-	isHeaderMismatchError,
-} from "./stateless-transport";
+import { createStatelessTransport } from "./stateless-transport";
+import { isHeaderMismatchError } from "./stateless-headers";
+import type { DiscoveryCacheEvent } from "./stateless-discovery";
 import { createTaskClient } from "./tasks";
 import { mapToolsListResult } from "./list-mappers";
 import { isAuthRecoveryError, isTransportRecoveryError } from "./recovery";
@@ -120,14 +119,7 @@ export interface McpManagerOptions {
 	optionalSnapshotListTimeoutMs?: number;
 }
 
-export interface McpDiscoveryCacheEvent {
-	outcome: "hit" | "miss";
-	endpoint: string;
-	modern: boolean;
-	ttlMs: number;
-	/** Stable SHA-256 of the discovery result, never of request headers. */
-	digest?: string;
-}
+export type McpDiscoveryCacheEvent = DiscoveryCacheEvent;
 
 export class McpClientManager {
 	rawMcpPost(

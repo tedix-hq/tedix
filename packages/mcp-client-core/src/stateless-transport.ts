@@ -3,13 +3,7 @@ import {
 	CLIENT_INFO_META_KEY,
 	PROTOCOL_VERSION_META_KEY,
 } from "@modelcontextprotocol/client";
-import {
-	MCP_METHOD_HEADER,
-	MCP_MODERN_PROTOCOL_VERSION,
-	MCP_NAME_HEADER,
-	MCP_PROTOCOL_VERSION_HEADER,
-	mcpRequestTargetName,
-} from "@tedix/mcp-shared/protocol";
+import { MCP_MODERN_PROTOCOL_VERSION } from "@tedix/mcp-shared/protocol";
 import { collectBoundedMcpList } from "@tedix/mcp-shared/bounded-list";
 import type { McpServerConfig } from "./types";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -19,60 +13,30 @@ import {
 	statelessClientCapabilities,
 } from "./client-capabilities";
 import type {
-	McpManagerOptions,
-	McpDiscoveryCacheEvent,
-} from "./client-manager";
-import type {
-	DiscoveryNegotiation,
 	StatelessRequestContext,
 	McpListKey,
 	McpListSnapshots,
 } from "./connections";
-import {
-	discoveryEndpoint,
-	discoveryDigest,
-	requestHeadersIdentity,
-	normalizeDeclaredExtensions,
-	DISCOVERY_NEGOTIATION_TTL_MS,
-	MAX_DISCOVERY_NEGOTIATION_TTL_MS,
-	TRANSIENT_DISCOVERY_NEGOTIATION_TTL_MS,
-} from "./discovery-cache";
 import {
 	mapToolsListResult,
 	mapResourcesListResult,
 	mapResourceTemplatesListResult,
 	mapPromptsListResult,
 } from "./list-mappers";
+import {
+	createStatelessRequestContextResolver,
+	type DiscoveryCacheEvent,
+} from "./stateless-discovery";
+import { modernRequestHeaders } from "./stateless-headers";
+import { readMcpResponse } from "./stateless-response";
 
-class McpJsonRpcError extends Error {
-	readonly code: number;
-	readonly data?: unknown;
-	readonly status: number;
-
-	constructor(
-		method: string,
-		status: number,
-		error: { code: number; message?: string; data?: unknown },
-	) {
-		super(
-			`MCP ${method} error (${error.code}): ${error.message ?? "Unknown JSON-RPC error"}`,
-		);
-		this.name = "McpJsonRpcError";
-		this.code = error.code;
-		this.data = error.data;
-		this.status = status;
-	}
-}
-
-export function isHeaderMismatchError(error: unknown): boolean {
-	return error instanceof McpJsonRpcError && error.code === -32020;
-}
+const MAX_SYNC_INPUT_ROUNDS = 8;
 
 export function createStatelessTransport(
-	options: Pick<
-		McpManagerOptions,
-		"onDiscoveryCacheEvent" | "optionalSnapshotListTimeoutMs"
-	>,
+	options: {
+		onDiscoveryCacheEvent?: (event: DiscoveryCacheEvent) => void;
+		optionalSnapshotListTimeoutMs?: number;
+	},
 	resolveRequestHeaders: (
 		config: McpServerConfig,
 	) => Promise<Record<string, string>>,
@@ -82,191 +46,10 @@ export function createStatelessTransport(
 	},
 ) {
 	const { onDiscoveryCacheEvent, optionalSnapshotListTimeoutMs } = options;
-	const discoveryNegotiations = new Map<string, DiscoveryNegotiation>();
-	const discoveryNegotiationInFlight = new Map<
-		string,
-		Promise<DiscoveryNegotiation>
-	>();
-	const MAX_SYNC_INPUT_ROUNDS = 8;
-	function emitDiscoveryCacheEvent(
-		config: McpServerConfig,
-		outcome: McpDiscoveryCacheEvent["outcome"],
-		negotiation: DiscoveryNegotiation,
-	): void {
-		try {
-			onDiscoveryCacheEvent?.({
-				outcome,
-				endpoint: discoveryEndpoint(config.url),
-				modern: negotiation.modern,
-				ttlMs: negotiation.ttlMs,
-				...(negotiation.digest ? { digest: negotiation.digest } : {}),
-			});
-		} catch {
-			// Observability must never break protocol negotiation.
-		}
-	}
-
-	/**
-	 * Detect whether this URL + resolved credential/header identity advertises
-	 * the 2026-07-28 revision. The verdict and its extension metadata share one
-	 * bounded cache entry. Transient failures get only a short negative TTL.
-	 */
-	async function negotiateModernProtocol(
-		config: McpServerConfig,
-		headers: Record<string, string>,
-	): Promise<DiscoveryNegotiation> {
-		const identity = await requestHeadersIdentity(headers);
-		const cacheKey = `${config.url}\n${identity}`;
-		const now = Date.now();
-		const cached = discoveryNegotiations.get(cacheKey);
-		if (cached && now < cached.expiresAt) {
-			emitDiscoveryCacheEvent(config, "hit", cached);
-			return cached;
-		}
-		if (cached) discoveryNegotiations.delete(cacheKey);
-
-		const inFlight = discoveryNegotiationInFlight.get(cacheKey);
-		if (inFlight) return inFlight;
-
-		const probe = (async (): Promise<DiscoveryNegotiation> => {
-			let modern = false;
-			let completions = false;
-			let extensions: Record<string, Record<string, unknown>> = {};
-			let ttl = TRANSIENT_DISCOVERY_NEGOTIATION_TTL_MS;
-			let digest: string | undefined;
-			try {
-				const res = await guardedMcpFetch(config.url, {
-					method: "POST",
-					headers: {
-						...headers,
-						"Accept-Encoding": "identity",
-						"Content-Type": "application/json",
-						Accept: "application/json, text/event-stream",
-						[MCP_PROTOCOL_VERSION_HEADER]: MCP_MODERN_PROTOCOL_VERSION,
-						[MCP_METHOD_HEADER]: "server/discover",
-					},
-					body: JSON.stringify({
-						jsonrpc: "2.0",
-						id: crypto.randomUUID(),
-						method: "server/discover",
-						params: {
-							_meta: {
-								[PROTOCOL_VERSION_META_KEY]: MCP_MODERN_PROTOCOL_VERSION,
-								[CLIENT_INFO_META_KEY]: MODERN_CLIENT_INFO,
-								[CLIENT_CAPABILITIES_META_KEY]:
-									statelessClientCapabilities(config),
-							},
-						},
-					}),
-				});
-				if (res.ok) {
-					ttl = DISCOVERY_NEGOTIATION_TTL_MS;
-					const payload = parseMcpResponsePayload(
-						await res.text(),
-						"server/discover",
-					);
-					const result = payload.result as
-						| {
-								supportedVersions?: unknown;
-								capabilities?: unknown;
-								ttlMs?: unknown;
-								cacheScope?: unknown;
-						  }
-						| undefined;
-					if (result) digest = await discoveryDigest(result);
-					if (
-						result?.cacheScope === "private" &&
-						typeof result.ttlMs === "number" &&
-						Number.isInteger(result.ttlMs) &&
-						result.ttlMs >= 0
-					) {
-						ttl = Math.min(result.ttlMs, MAX_DISCOVERY_NEGOTIATION_TTL_MS);
-					}
-					const versions = result?.supportedVersions;
-					modern =
-						Array.isArray(versions) &&
-						versions.includes(MCP_MODERN_PROTOCOL_VERSION);
-					const capabilities = isRecord(result?.capabilities)
-						? result.capabilities
-						: undefined;
-					completions = Boolean(capabilities?.completions);
-					extensions = normalizeDeclaredExtensions(capabilities?.extensions);
-				} else if (
-					res.status !== 408 &&
-					res.status !== 425 &&
-					res.status !== 429 &&
-					res.status < 500
-				) {
-					// A stable unsupported/auth response is a bounded legacy verdict.
-					ttl = DISCOVERY_NEGOTIATION_TTL_MS;
-				}
-			} catch (error) {
-				// Never collapse SSRF/URL containment into a protocol-version error.
-				if (
-					error instanceof Error &&
-					/(Blocked host|Invalid URL|Private|loopback|link-local)/i.test(
-						error.message,
-					)
-				) {
-					throw error;
-				}
-				// Transient discovery failures are cached only briefly.
-			}
-			const verdict = {
-				modern,
-				completions,
-				extensions,
-				ttlMs: ttl,
-				...(digest ? { digest } : {}),
-				expiresAt: Date.now() + ttl,
-			};
-			discoveryNegotiations.set(cacheKey, verdict);
-			emitDiscoveryCacheEvent(config, "miss", verdict);
-			return verdict;
-		})();
-		discoveryNegotiationInFlight.set(cacheKey, probe);
-		try {
-			return await probe;
-		} finally {
-			discoveryNegotiationInFlight.delete(cacheKey);
-		}
-	}
-
-	async function resolveStatelessRequestContext(
-		config: McpServerConfig,
-	): Promise<StatelessRequestContext> {
-		const headers = await resolveRequestHeaders(config);
-		const negotiation = await negotiateModernProtocol(config, headers);
-		if (!negotiation.modern) {
-			throw new Error(
-				`Unsupported MCP server at ${config.url}: server/discover must advertise ${MCP_MODERN_PROTOCOL_VERSION}`,
-			);
-		}
-		return {
-			headers,
-			negotiation,
-		};
-	}
-
-	/**
-	 * Build the 2026-07-28 request-bound headers + `_meta`. `Mcp-Method` and
-	 * `Mcp-Name` are always added (legacy servers ignore unknown headers);
-	 * `MCP-Protocol-Version` is only declared when the server negotiated modern,
-	 * so a strict modern server enforces the full contract while legacy/external
-	 * servers are unaffected.
-	 */
-	function modernRequestHeaders(
-		method: string,
-		params: Record<string, unknown> | undefined,
-		modern: boolean,
-	): Record<string, string> {
-		const headers: Record<string, string> = { [MCP_METHOD_HEADER]: method };
-		const target = mcpRequestTargetName(method, params);
-		if (target) headers[MCP_NAME_HEADER] = target;
-		if (modern)
-			headers[MCP_PROTOCOL_VERSION_HEADER] = MCP_MODERN_PROTOCOL_VERSION;
-		return headers;
-	}
+	const resolveStatelessRequestContext = createStatelessRequestContextResolver(
+		resolveRequestHeaders,
+		onDiscoveryCacheEvent,
+	);
 
 	async function rawMcpPost(
 		config: McpServerConfig,
@@ -379,68 +162,7 @@ export function createStatelessTransport(
 				params: outboundParams,
 			}),
 		});
-		const text = await res.text();
-		let payload: { result?: unknown; error?: unknown };
-		try {
-			payload = parseMcpResponsePayload(text, method);
-		} catch (error) {
-			if (!res.ok) {
-				throw new Error(
-					`Stateless MCP ${method} failed (${res.status}): ${text.slice(0, 500)}`,
-					{ cause: error },
-				);
-			}
-			throw error;
-		}
-		if (isRecord(payload.error) && typeof payload.error.code === "number") {
-			throw new McpJsonRpcError(method, res.status, {
-				code: payload.error.code,
-				message:
-					typeof payload.error.message === "string"
-						? payload.error.message
-						: undefined,
-				data: payload.error.data,
-			});
-		}
-		if (payload.error) {
-			throw new Error(`MCP ${method} error: ${JSON.stringify(payload.error)}`);
-		}
-		if (!res.ok) {
-			throw new Error(
-				`Stateless MCP ${method} failed (${res.status}): ${text.slice(0, 500)}`,
-			);
-		}
-		return payload.result;
-	}
-
-	function parseMcpResponsePayload(
-		text: string,
-		method: string,
-	): { result?: unknown; error?: unknown } {
-		const trimmed = text.trim();
-		if (!trimmed) {
-			throw new Error(`MCP ${method} returned an empty response`);
-		}
-		if (trimmed.startsWith("{")) {
-			return JSON.parse(trimmed) as { result?: unknown; error?: unknown };
-		}
-
-		for (const event of trimmed.split(/\r?\n\r?\n/).reverse()) {
-			const data = event
-				.split(/\r?\n/)
-				.filter((line) => line.startsWith("data:"))
-				.map((line) => line.slice(5).trimStart())
-				.join("\n")
-				.trim();
-			if (!data || data === "[DONE]") continue;
-			if (data.startsWith("{")) {
-				return JSON.parse(data) as { result?: unknown; error?: unknown };
-			}
-		}
-
-		throw new Error(
-			`MCP ${method} returned unsupported response content: ${trimmed.slice(0, 120)}`,
-		);
+		return readMcpResponse(res, method);
 	}
 
 	async function rawMcpListAll(
@@ -582,6 +304,5 @@ export function createStatelessTransport(
 		rawMcpListAll,
 		loadStatelessSnapshot,
 		resolveStatelessRequestContext,
-		modernRequestHeaders,
 	};
 }
