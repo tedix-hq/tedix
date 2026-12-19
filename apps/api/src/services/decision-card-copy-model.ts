@@ -105,8 +105,15 @@ export async function runDecisionCardCopyModel(
 					? { providerOptions: { workersAi: { reasoningEffort: "low" } } }
 					: {}),
 			});
+		const startedAt = Date.now();
 		let rewritten = await generate(false);
-		if (!rewritten.text) rewritten = await generate(true);
+		// The retry writes up to twice as many tokens; without twice the first
+		// call's time left it can only time out, so report the empty answer.
+		if (
+			!rewritten.text &&
+			deadline - Date.now() >= 2 * (Date.now() - startedAt)
+		)
+			rewritten = await generate(true);
 		if (!rewritten.text) {
 			options.onFailure?.("model_response_empty");
 			return null;

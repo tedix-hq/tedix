@@ -156,6 +156,36 @@ it("accepts a first draft that uses banned infrastructure words", async () => {
 	expect(mocks.model).toHaveBeenCalledTimes(1);
 });
 
+// Production faces still failed on "ran" and copied operation names.
+it("accepts a first draft with other run forms and operation names", async () => {
+	mocks.model.mockResolvedValue(
+		JSON.stringify({
+			...copy,
+			context: "The nightly import ran out of space on 2026-12-20.",
+			body: "The gmail_send step would send the summary again.",
+			actionLabels: { approve: "Re-run it" },
+		}),
+	);
+	const onFailure = vi.fn();
+	const result = await generateDecisionCard(
+		{ db: {}, env: {} } as never,
+		{
+			...request,
+			prompt: "The nightly import ran out of space on 2026-12-20.",
+		},
+		onFailure,
+		{ compactPrompt: true },
+	);
+	expect(onFailure).not.toHaveBeenCalled();
+	expect(result).toMatchObject({
+		context: "The nightly import had no more space on Dec 20, 2026.",
+		body: "The gmail send step would send the summary again.",
+	});
+	expect(JSON.parse(mocks.model.mock.calls[0]![1]).prompt).toBe(
+		"The nightly import had no more space on 2026-12-20.",
+	);
+});
+
 it("fits distinct story sentences and a long body on the first answer", async () => {
 	const draft = {
 		title: "Book the annual planning room?",

@@ -77,7 +77,7 @@ function compactDecision(decision: unknown, plain: (text: string) => string) {
 			? plain(leadingSentences(value, COMPACT_DECISION_TEXT_CHARS))
 			: undefined;
 	return {
-		kind: record.kind,
+		kind: typeof record.kind === "string" ? plain(record.kind) : record.kind,
 		proposal: short(record.proposal),
 		whyNow: short(record.whyNow),
 		recommendation: short(record.recommendation),
@@ -86,7 +86,6 @@ function compactDecision(decision: unknown, plain: (text: string) => string) {
 		expiresAt: record.expiresAt,
 		options: Array.isArray(record.options)
 			? record.options.map((option: Record<string, unknown> | null) => ({
-					id: option?.id,
 					label:
 						typeof option?.label === "string"
 							? plain(option.label)
@@ -331,12 +330,15 @@ export function buildDecisionCardContext(
 	const subjectText = compact ? plain(request.subject) : request.subject;
 	const promptDecision = compact ? compactDecision(decision, plain) : decision;
 	const source = JSON.stringify({
-		preferences: writingContext(
-			preferences,
-			compact ? COMPACT_WRITING_CONTEXT_CHARS : MAX_WRITING_CONTEXT_CHARS,
-		),
+		preferences: compact
+			? plain(writingContext(preferences, COMPACT_WRITING_CONTEXT_CHARS))
+			: writingContext(preferences),
 		...(readerPreferences.writingStyle
-			? { readerWritingStyle: readerPreferences.writingStyle }
+			? {
+					readerWritingStyle: compact
+						? plain(readerPreferences.writingStyle)
+						: readerPreferences.writingStyle,
+				}
 			: {}),
 		...(readerLanguage ? { readerLanguage } : {}),
 		...(subject
@@ -364,7 +366,7 @@ export function buildDecisionCardContext(
 			: {
 					subject: subjectText,
 					prompt,
-					kind: request.kind,
+					kind: compact ? plain(request.kind) : request.kind,
 					whyReader:
 						compact && typeof request.metadata.reason === "string"
 							? plain(

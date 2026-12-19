@@ -138,6 +138,12 @@ const PLAIN_TERMS: Record<string, string> = {
 	"memory port": "reuse of memory features",
 	"private-ops": "private operations",
 	"recovery-evidence": "recovery proof",
+	"workers fetch": "web request",
+	"dry runs": "tests",
+	"dry run": "test",
+	"dry-run": "test",
+	"long-running": "ongoing",
+	"re-run": "redo",
 };
 const PLAIN_TERM_PATTERN = new RegExp(
 	`\\b(?:${Object.keys(PLAIN_TERMS)
@@ -153,6 +159,32 @@ const RUN_NOUN =
 const RUN_VERB =
 	/(^|\b(?:to|can|will|should|would|could|must|may|then|and|please|we|you|they|agents?)\s+)(run)\b/gi;
 const RUNNING_STATE = /\b(is|are|was|were|still|stays|remains)\s+(running)\b/gi;
+// Any other form of "run" fails the banned-word check, so it takes the
+// closest everyday word: a verb before an object, otherwise a noun or state.
+const BEFORE_OBJECT = String.raw`(?=\s+(?:a|an|the|this|that|these|those|each|every|its|their|your|our|my|it|them|all)\b)`;
+const OTHER_RUN_FORMS: [RegExp, string][] = [
+	[/\bran out of\b/gi, "had no more"],
+	[new RegExp(String.raw`\bran\b${BEFORE_OBJECT}`, "gi"), "did"],
+	[/\bran\b/gi, "finished"],
+	[new RegExp(String.raw`\brunning\b${BEFORE_OBJECT}`, "gi"), "doing"],
+	[/\brunning\b/gi, "working"],
+	[new RegExp(String.raw`\bruns\b${BEFORE_OBJECT}`, "gi"), "does"],
+	[/\bruns\b/gi, "tasks"],
+	[new RegExp(String.raw`\brun\b${BEFORE_OBJECT}`, "gi"), "do"],
+	[/\brun\b/gi, "task"],
+];
+// The writer copies operation names such as "gmail_send", which fail the
+// technical-text check. Raw IDs keep their underscores so that check still
+// rejects them.
+const SNAKE_CASE = /\b[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+\b/g;
+
+export function readableIdentifiers(line: string) {
+	return line.replace(SNAKE_CASE, (token) =>
+		/\d/.test(token) || /^(?:org|work|attempt|session)_/i.test(token)
+			? token
+			: token.replace(/_/g, " "),
+	);
+}
 
 /** A replacement starts with a capital only where a sentence starts. */
 function withCase(
@@ -168,8 +200,9 @@ function withCase(
 }
 
 export function plainFaceLine(line: string, english: boolean) {
-	if (!english) return line;
-	return line
+	const readable = readableIdentifiers(line);
+	if (!english) return readable;
+	const plain = readable
 		.replace(PLAIN_TERM_PATTERN, (word, offset: number, text: string) =>
 			withCase(word, PLAIN_TERMS[word.toLowerCase()]!, offset, text),
 		)
@@ -187,6 +220,13 @@ export function plainFaceLine(line: string, english: boolean) {
 			RUNNING_STATE,
 			(_match, before: string) => `${before} in progress`,
 		);
+	return OTHER_RUN_FORMS.reduce(
+		(text, [pattern, word]) =>
+			text.replace(pattern, (match) =>
+				/^[A-Z]/.test(match) ? word[0]!.toUpperCase() + word.slice(1) : word,
+			),
+		plain,
+	);
 }
 
 // Shorten stock phrasing without cutting a sentence, name, amount, or qualification.

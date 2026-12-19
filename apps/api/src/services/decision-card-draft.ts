@@ -66,6 +66,18 @@ export function validateDecisionCardDraft(
 				draft[field] = compactFaceLine(plainFaceLine(line, english), english);
 			}
 		}
+		if (
+			draft.actionLabels &&
+			typeof draft.actionLabels === "object" &&
+			!Array.isArray(draft.actionLabels)
+		) {
+			draft.actionLabels = Object.fromEntries(
+				Object.entries(draft.actionLabels).map(([id, label]) => [
+					id,
+					typeof label === "string" ? plainFaceLine(label, english) : label,
+				]),
+			);
+		}
 		// A click only records the step. Validate the real consequence, never the model's guess.
 		if (nextStep) draft.body = NEXT_STEP_BODY[nextStep];
 		for (const field of [
