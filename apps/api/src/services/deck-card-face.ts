@@ -33,7 +33,7 @@ import { readDraftPreferences } from "./decision-learning";
 type ReaderPreferences = Awaited<ReturnType<typeof cardReaderPreferences>>;
 
 const RETRY_DELAYS = [60000, 300000, 1800000] as const;
-const FACE_WRITER_REVISION = 5;
+const FACE_WRITER_REVISION = 6;
 
 /** Per-person display projection in the existing personalization store, guarded against duplicate model work. */
 export async function prepareDeckCardFace(

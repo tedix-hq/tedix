@@ -127,7 +127,33 @@ it("bounds a long compact source and reads a draft wrapped in prose", async () =
 	const [, source, { system }] = mocks.model.mock.calls[0]!;
 	expect(source.length).toBeLessThan(2500);
 	expect(system.length).toBeLessThan(3000);
-	expect(JSON.parse(source).plainWords).toEqual({ session: "conversation" });
+	// The writer copies source words, so the source already uses everyday ones.
+	expect(JSON.parse(source).prompt).toMatch(/^The test conversation needs/);
+	expect(JSON.parse(source).plainWords).toBeUndefined();
+});
+
+// Production decision cards ended on banned_words after their repair too.
+it("accepts a first draft that uses banned infrastructure words", async () => {
+	mocks.model.mockResolvedValue(
+		JSON.stringify({
+			...copy,
+			context: "The MCP gateway credentials expire on 2026-12-20.",
+			body: "The lane would start the next run with new credentials.",
+		}),
+	);
+	const onFailure = vi.fn();
+	const result = await generateDecisionCard(
+		{ db: {}, env: {} } as never,
+		{ ...request, prompt: "The gateway credentials expire on 2026-12-20." },
+		onFailure,
+		{ compactPrompt: true },
+	);
+	expect(onFailure).not.toHaveBeenCalled();
+	expect(result).toMatchObject({
+		context: "The tool hub access keys expire on Dec 20, 2026.",
+		body: "The agent would start the next task with new access keys.",
+	});
+	expect(mocks.model).toHaveBeenCalledTimes(1);
 });
 
 it("fits distinct story sentences and a long body on the first answer", async () => {

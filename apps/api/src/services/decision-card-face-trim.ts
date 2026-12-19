@@ -73,36 +73,120 @@ export function* faceWordingCandidates(
 	}
 }
 
+// Banned nouns with a single everyday equivalent in decision copy. Longer
+// phrases come first so "MCP gateway" is not read as "MCP" plus "gateway".
+const PLAIN_TERMS: Record<string, string> = {
+	"work items": "tasks",
+	"work item": "task",
+	workflows: "processes",
+	workflow: "process",
+	canonical: "official",
+	revisions: "versions",
+	revision: "version",
+	sessions: "conversations",
+	session: "conversation",
+	"an attempt": "a try",
+	attempts: "tries",
+	attempt: "try",
+	specifications: "plans",
+	specification: "plan",
+	optimization: "improvement",
+	telemetry: "activity records",
+	"api keys": "access keys",
+	"api key": "access key",
+	credentials: "access keys",
+	credential: "access key",
+	endpoints: "web addresses",
+	endpoint: "web address",
+	"mcp gateway": "tool hub",
+	"mcp servers": "tool servers",
+	"mcp server": "tool server",
+	"mcp tools": "tools",
+	"mcp tool": "tool",
+	mcp: "tool",
+	gateways: "tool hubs",
+	gateway: "tool hub",
+	"d1 database": "database",
+	d1: "database",
+	orpc: "service",
+	oauth: "sign-in",
+	schemas: "data formats",
+	schema: "data format",
+	markdown: "formatted text",
+	lanes: "agents",
+	lane: "agent",
+	executors: "agents",
+	executor: "agent",
+	gates: "checks",
+	protocols: "rules",
+	protocol: "set of rules",
+	governance: "company control",
+	governed: "company-controlled",
+	orchestration: "coordination",
+	admissions: "permissions to start",
+	admission: "permission to start",
+	kernel: "shared service",
+	"digital workers": "AI helpers",
+	"ai workers": "AI helpers",
+	"confidence layers": "how sure the AI helpers are",
+	"confidence layer": "how sure the AI helpers are",
+	"compose grants": "permissions to draft messages",
+	"compose grant": "permission to draft messages",
+	"learn stream": "learning work",
+	"agent-board": "board for AI helpers",
+	"memory-port": "reuse of memory features",
+	"memory port": "reuse of memory features",
+	"private-ops": "private operations",
+	"recovery-evidence": "recovery proof",
+};
+const PLAIN_TERM_PATTERN = new RegExp(
+	`\\b(?:${Object.keys(PLAIN_TERMS)
+		.map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+		.join("|")})\\b`,
+	"gi",
+);
+// "Run" is a noun after a determiner or number and a verb after a modal; the
+// rest stays for the writer, because "ran" and "running" have no single
+// everyday word.
+const RUN_NOUN =
+	/\b(a|an|the|this|that|these|those|each|every|one|its|their|your|our|my|last|next|first|latest|failed|new|same|\d+)\s+(runs?)\b/gi;
+const RUN_VERB =
+	/(^|\b(?:to|can|will|should|would|could|must|may|then|and|please|we|you|they|agents?)\s+)(run)\b/gi;
+const RUNNING_STATE = /\b(is|are|was|were|still|stays|remains)\s+(running)\b/gi;
+
+/** A replacement starts with a capital only where a sentence starts. */
+function withCase(
+	original: string,
+	plain: string,
+	offset: number,
+	line: string,
+) {
+	return /^[A-Z]/.test(original) &&
+		/(?:^|[.!?:]\s+)$/.test(line.slice(0, offset))
+		? plain[0]!.toUpperCase() + plain.slice(1)
+		: plain;
+}
+
 export function plainFaceLine(line: string, english: boolean) {
 	if (!english) return line;
-	// These nouns have a single everyday equivalent in decision copy.
-	const terms: Record<string, string> = {
-		workflow: "process",
-		workflows: "processes",
-		"work item": "task",
-		"work items": "tasks",
-		canonical: "official",
-		revision: "version",
-		revisions: "versions",
-		session: "conversation",
-		sessions: "conversations",
-		attempt: "try",
-		attempts: "tries",
-		"an attempt": "a try",
-		specification: "plan",
-		specifications: "plans",
-		optimization: "improvement",
-		telemetry: "activity records",
-	};
-	return line.replace(
-		/\b(?:workflows?|work items?|canonical|revisions?|sessions?|an attempt|attempts?|specifications?|optimization|telemetry)\b/gi,
-		(word) => {
-			const plain = terms[word.toLowerCase()]!;
-			return /^[A-Z]/.test(word)
-				? plain[0]!.toUpperCase() + plain.slice(1)
-				: plain;
-		},
-	);
+	return line
+		.replace(PLAIN_TERM_PATTERN, (word, offset: number, text: string) =>
+			withCase(word, PLAIN_TERMS[word.toLowerCase()]!, offset, text),
+		)
+		.replace(
+			RUN_NOUN,
+			(_match, before: string, run: string) =>
+				`${before} ${run.length > 3 ? "tasks" : "task"}`,
+		)
+		.replace(
+			RUN_VERB,
+			(_match, before: string, run: string) =>
+				`${before}${/^[A-Z]/.test(run) ? "Start" : "start"}`,
+		)
+		.replace(
+			RUNNING_STATE,
+			(_match, before: string) => `${before} in progress`,
+		);
 }
 
 // Shorten stock phrasing without cutting a sentence, name, amount, or qualification.

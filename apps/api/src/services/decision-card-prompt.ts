@@ -4,6 +4,7 @@ import {
 	COMPACT_FACE_SYSTEM,
 	FACE_WORD_TARGET,
 	FACE_WORDING,
+	plainFaceLine,
 } from "./decision-card-face-trim";
 import type { cardReaderPreferences } from "./decision-card-reader-preferences";
 import {
@@ -67,13 +68,13 @@ const COMPACT_DECISION_TEXT_CHARS = 200;
  * characters, which pushed first drafts past the model's time budget;
  * Details still shows all of it.
  */
-function compactDecision(decision: unknown) {
+function compactDecision(decision: unknown, plain: (text: string) => string) {
 	if (!decision || typeof decision !== "object" || Array.isArray(decision))
 		return decision;
 	const record = decision as Record<string, unknown>;
 	const short = (value: unknown) =>
 		typeof value === "string"
-			? leadingSentences(value, COMPACT_DECISION_TEXT_CHARS)
+			? plain(leadingSentences(value, COMPACT_DECISION_TEXT_CHARS))
 			: undefined;
 	return {
 		kind: record.kind,
@@ -86,7 +87,10 @@ function compactDecision(decision: unknown) {
 		options: Array.isArray(record.options)
 			? record.options.map((option: Record<string, unknown> | null) => ({
 					id: option?.id,
-					label: option?.label,
+					label:
+						typeof option?.label === "string"
+							? plain(option.label)
+							: option?.label,
 					intent: option?.intent,
 					consequence: short(option?.consequence),
 					cost: short(option?.cost),
@@ -318,10 +322,14 @@ export function buildDecisionCardContext(
 	const faceDecision = filing ? undefined : decision;
 	// Filing reviews keep the full prompt; they never use the compact prompt.
 	const compact = compactPrompt && !filing;
+	// Writers copy the source's words, and banned words then fail the first
+	// draft. The compact source already uses the everyday words the face needs.
+	const plain = (text: string) => plainFaceLine(text, english);
 	const prompt = compact
-		? leadingSentences(request.prompt, COMPACT_PROMPT_CHARS)
+		? plain(leadingSentences(request.prompt, COMPACT_PROMPT_CHARS))
 		: request.prompt;
-	const promptDecision = compact ? compactDecision(decision) : decision;
+	const subjectText = compact ? plain(request.subject) : request.subject;
+	const promptDecision = compact ? compactDecision(decision, plain) : decision;
 	const source = JSON.stringify({
 		preferences: writingContext(
 			preferences,
@@ -354,14 +362,16 @@ export function buildDecisionCardContext(
 					},
 				}
 			: {
-					subject: request.subject,
+					subject: subjectText,
 					prompt,
 					kind: request.kind,
 					whyReader:
 						compact && typeof request.metadata.reason === "string"
-							? leadingSentences(
-									request.metadata.reason,
-									COMPACT_DECISION_TEXT_CHARS,
+							? plain(
+									leadingSentences(
+										request.metadata.reason,
+										COMPACT_DECISION_TEXT_CHARS,
+									),
 								)
 							: request.metadata.reason,
 					decision: promptDecision,
@@ -373,7 +383,7 @@ export function buildDecisionCardContext(
 					...(compact
 						? {
 								plainWords: plainWordsFor(
-									JSON.stringify([request.subject, prompt, promptDecision]),
+									JSON.stringify([subjectText, prompt, promptDecision]),
 								),
 							}
 						: {}),
