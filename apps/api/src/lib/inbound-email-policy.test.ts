@@ -104,14 +104,14 @@ describe("inbound email ingress decision", () => {
 				senderTrust: "untrusted",
 				spamScore: 1,
 				policy,
-				recentUntrustedCount: INBOUND_EMAIL_POLICY.untrustedRateLimit,
+				recentUntrustedCount: INBOUND_EMAIL_POLICY.untrustedRateLimit - 1,
 			}),
 		).toBe("deliver");
 		expect(
 			decideIngress({
 				senderTrust: "untrusted",
 				policy,
-				recentUntrustedCount: INBOUND_EMAIL_POLICY.untrustedRateLimit + 1,
+				recentUntrustedCount: INBOUND_EMAIL_POLICY.untrustedRateLimit,
 			}),
 		).toBe("quarantine");
 		expect(

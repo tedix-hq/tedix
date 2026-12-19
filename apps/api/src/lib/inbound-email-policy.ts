@@ -105,7 +105,7 @@ export function decideIngress(input: {
 	senderTrust: EmailSenderTrust;
 	spamScore?: number | null;
 	policy: InboundRoutingPolicy;
-	/** Untrusted inbound messages to this tedi inside the rate window. */
+	/** Earlier untrusted inbound messages to this tedi inside the rate window, excluding this one. */
 	recentUntrustedCount: number;
 }): EmailIngressDecision {
 	if (
@@ -116,7 +116,7 @@ export function decideIngress(input: {
 	}
 	if (input.senderTrust === "trusted") return "deliver";
 	if (input.policy.untrustedSenders === "quarantine") return "quarantine";
-	if (input.recentUntrustedCount > INBOUND_EMAIL_POLICY.untrustedRateLimit) {
+	if (input.recentUntrustedCount >= INBOUND_EMAIL_POLICY.untrustedRateLimit) {
 		return "quarantine";
 	}
 	return "deliver";
