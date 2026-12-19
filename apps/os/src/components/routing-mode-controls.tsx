@@ -47,9 +47,17 @@ export function ModeSection({
 	onChange: (input: SetRoutingModeInput) => void;
 }) {
 	const { mode, economySuccessFloor } = data.organization;
-	const [floor, setFloor] = useState(
-		String(Math.round(economySuccessFloor * 100)),
-	);
+	const savedFloor = String(Math.round(economySuccessFloor * 100));
+	const [floor, setFloor] = useState(savedFloor);
+	const [seededFloor, setSeededFloor] = useState(savedFloor);
+	const [submittedFloor, setSubmittedFloor] = useState<string | null>(null);
+	// Follow the saved value (a normalised save, another owner's edit or a
+	// refetch) unless the input holds an edit that has not been submitted.
+	if (savedFloor !== seededFloor) {
+		setSeededFloor(savedFloor);
+		setSubmittedFloor(null);
+		if (floor === seededFloor || floor === submittedFloor) setFloor(savedFloor);
+	}
 	const floorValue = Number(floor) / 100;
 	const floorValid =
 		Number.isFinite(floorValue) && floorValue >= 0.5 && floorValue <= 0.99;
@@ -88,12 +96,13 @@ export function ModeSection({
 							className="flex flex-wrap items-end gap-2"
 							onSubmit={(event) => {
 								event.preventDefault();
-								if (floorValid && !busy)
-									onChange({
-										scope: "organization",
-										mode,
-										economySuccessFloor: floorValue,
-									});
+								if (!floorValid || busy) return;
+								setSubmittedFloor(floor);
+								onChange({
+									scope: "organization",
+									mode,
+									economySuccessFloor: floorValue,
+								});
 							}}
 						>
 							<label className="flex flex-col gap-1">
