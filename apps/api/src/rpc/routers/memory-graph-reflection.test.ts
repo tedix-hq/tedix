@@ -58,20 +58,23 @@ const context = {
 		exp: 2,
 		iat: 1,
 		iss: "test",
-		permissions: ["tedis:read"],
+		permissions: ["tedis:read", "tedis:update"],
 		roles: [],
 		sub: "user",
 	},
 } as BaseContext;
-async function reflect(input: {
-	scope?: "recent" | "full" | "domain";
-	domain?: string;
-	tediId?: string;
-}) {
+async function reflect(
+	input: {
+		scope?: "recent" | "full" | "domain";
+		domain?: string;
+		tediId?: string;
+	},
+	caller: BaseContext = context,
+) {
 	const { memoryGraphContractRouter } = await import("./memory-graph");
-	return createRouterClient(memoryGraphContractRouter, { context }).reflect(
-		input,
-	);
+	return createRouterClient(memoryGraphContractRouter, {
+		context: caller,
+	}).reflect(input);
 }
 describe("interactive reflection scope", () => {
 	beforeAll(async () => {
@@ -128,6 +131,20 @@ describe("interactive reflection scope", () => {
 			"domain",
 		);
 		expect(result.factsReviewed).toBe(2);
+	});
+	it("rejects read-only callers before any fact or edge change", async () => {
+		const readOnly = {
+			...context,
+			user: { ...context.user, permissions: ["tedis:read"] },
+		} as BaseContext;
+		await expect(
+			reflect({ scope: "domain", domain: "code" }, readOnly),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(mocks.getOrCreateDomain).not.toHaveBeenCalled();
+		expect(mocks.decayConfidence).not.toHaveBeenCalled();
+		expect(mocks.archiveLowConfidence).not.toHaveBeenCalled();
+		expect(mocks.createEdge).not.toHaveBeenCalled();
+		expect(mocks.recalculateExpertise).not.toHaveBeenCalled();
 	});
 	it("rejects a missing domain before reads or writes", async () => {
 		await expect(reflect({ scope: "domain" })).rejects.toThrow(

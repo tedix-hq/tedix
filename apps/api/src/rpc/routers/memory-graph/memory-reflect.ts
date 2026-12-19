@@ -20,7 +20,7 @@ import { withOrg } from "../../org-scope";
 import { authed } from "./policy-operations";
 
 export const reflect = authed.reflect
-	.use(AUTHZ.tedisRead)
+	.use(AUTHZ.tedisWrite)
 	.use(withOrg)
 	.handler(async ({ input, context }) => {
 		const orgId = context.organizationId;
