@@ -1,10 +1,8 @@
 import type { AgentReplyDeliveryGatePolicy } from "@tedix/api-contract/schemas/agent-reply-delivery-gate";
 import { describe, expect, it, vi } from "vite-plus/test";
-import {
-	evaluateReplyDraftGate,
-	guardReplyDraft,
-	scoreReplyDraftGate,
-} from "./reply-draft-gate";
+import { evaluateReplyDraftGate } from "./reply-draft-gate";
+import { scoreReplyDraftGate } from "./reply-draft-gate-score";
+import { guardReplyDraft } from "./reply-draft-risk";
 
 const GATE: AgentReplyDeliveryGatePolicy = {
 	model: "@cf/cloudflare/clef-flash",
