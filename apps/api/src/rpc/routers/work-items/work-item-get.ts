@@ -2,7 +2,7 @@ import { verifiedWorkItemCommentAuthor } from "../work-items-principal";
 import {
 	assertNativeStewardCloseout,
 	normalizeNativeStewardCloseoutInput,
-} from "./delegated-closeout";
+} from "./native-steward-closeout-validation";
 import { WorkCaseSchema } from "@tedix/api-contract/schemas/work-cases";
 import { WORK_ITEM_COMMENT_PAGE_SIZE } from "@tedix/api-contract/schemas/work-item-comments";
 import { type WorkItemRelationEdge } from "@tedix/api-contract/schemas/work-item-graph";

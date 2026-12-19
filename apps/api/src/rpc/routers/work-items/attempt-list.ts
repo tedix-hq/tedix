@@ -6,7 +6,7 @@ import {
 import {
 	normalizeNativeStewardCloseoutInput,
 	assertNativeStewardCloseout,
-} from "./delegated-closeout";
+} from "./native-steward-closeout-validation";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { presentedAttemptRuntimeState } from "@tedix/db/queries/work-items/attempt-pause";
 import { assertWorkItemAccess, resolveWorkItemId } from "./access-guards";

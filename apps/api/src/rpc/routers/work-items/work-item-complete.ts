@@ -1,8 +1,6 @@
 import { verifiedImplementationCloseout } from "./implementation-closeout";
-import {
-	normalizeNativeStewardCloseoutInput,
-	prepareNativeStewardCloseout,
-} from "./delegated-closeout";
+import { normalizeNativeStewardCloseoutInput } from "./native-steward-closeout-validation";
+import { prepareNativeStewardCloseout } from "./native-steward-closeout";
 import { recordObservedLearningInteraction } from "../../../services/learning-interaction-recorder";
 import { completeWorkItem } from "@tedix/db/queries/work-items/work-item-complete";
 import { completeLandedWork } from "@tedix/db/queries/work-items/production-verification-closeout";

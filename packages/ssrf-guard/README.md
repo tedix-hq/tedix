@@ -19,7 +19,7 @@ It is imported directly by these non-test source files, grouped by package:
   `src/rpc/routers/catalog/source-import.ts`,
   `src/rpc/routers/catalog/tenant-mcp-binding.ts`,
   `src/rpc/routers/connections/url-and-scopes.ts`,
-  `src/rpc/routers/work-items/delegated-closeout.ts`,
+  `src/rpc/routers/work-items/native-steward-closeout.ts`,
   `src/services/aeo-agent-readiness.ts`, `src/services/cms-generation.ts`,
   `src/services/connection-access-check.ts`,
   `src/services/provider-events/mcp-events-upstream.ts`,

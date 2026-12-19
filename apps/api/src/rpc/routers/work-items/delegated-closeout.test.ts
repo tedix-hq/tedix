@@ -70,11 +70,9 @@ vi.mock("@tedix/db/queries/work-items/delegation-autonomy", () => ({
 vi.mock("@tedix/db/queries/control-plane/definitions", () => ({
 	getPolicyPackById: mocks.linkedPolicy,
 }));
-import {
-	closeoutDelegatedWork,
-	assertNativeStewardCloseout,
-	prepareNativeStewardCloseout,
-} from "./delegated-closeout";
+import { closeoutDelegatedWork } from "./delegated-closeout";
+import { assertNativeStewardCloseout } from "./native-steward-closeout-validation";
+import { prepareNativeStewardCloseout } from "./native-steward-closeout";
 
 const project = "11111111-1111-4111-8111-111111111111";
 const sha = "a".repeat(40);
