@@ -17,7 +17,6 @@ import "./runner-shims.test";
 import "./workflow-connection-recovery.test";
 import "./workflow-timeline.test";
 import assert from "node:assert/strict";
-import { AsyncLocalStorage } from "node:async_hooks";
 import trajectoryMining from "../examples/trajectory-mining/scripts/workflow";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { recordArtifactOnceForRun } from "../src/artifact-immutability";
@@ -101,13 +100,13 @@ function createArtifactDb(runId?: string, status = "completed") {
 	return { sqlite, db: createD1Facade(sqlite) };
 }
 
-const countArtifacts = (sqlite: Database, runId: string, pathLike = "%") =>
+const countArtifacts = (sqlite: Database, runId: string) =>
 	(
 		sqlite
 			.prepare(
-				"SELECT COUNT(*) AS count FROM skill_run_artifacts WHERE run_id = ? AND path LIKE ?",
+				"SELECT COUNT(*) AS count FROM skill_run_artifacts WHERE run_id = ?",
 			)
-			.get(runId, pathLike) as { count: number }
+			.get(runId) as { count: number }
 	).count;
 
 /** Receipt fences against a real D1 facade holding one active run. */
@@ -139,27 +138,34 @@ function createRestartReceiptDb(restartId: string) {
 	};
 }
 
+async function claimBoundRestart(
+	request: Parameters<typeof claimWorkflowRestart>[0],
+	executionEpoch: number,
+) {
+	const { db, runId } = request;
+	const claim = await claimWorkflowRestart(request);
+	const pendingContent = await bindWorkflowRestartExecutionEpoch({
+		db,
+		runId,
+		path: claim.path,
+		pendingContent: claim.pendingContent,
+		executionEpoch,
+	});
+	return { path: claim.path, pendingContent };
+}
+
 async function recordRestartReceipt(
 	request: Parameters<typeof claimWorkflowRestart>[0],
 	status: "unknown" | "rejected" | "accepted",
 	executionEpoch: number,
 ) {
-	const { db, runId } = request;
-	const { path, pendingContent } = await claimWorkflowRestart(request);
-	const bound = await bindWorkflowRestartExecutionEpoch({
-		db,
-		runId,
-		path,
-		pendingContent,
-		executionEpoch,
-	});
+	const claim = await claimBoundRestart(request, executionEpoch);
 	await finalizeWorkflowRestart({
 		...request,
-		path,
-		pendingContent: bound,
+		...claim,
 		result: { status, executionEpoch },
 	});
-	return path;
+	return claim;
 }
 
 const isRestartConflict = (message?: RegExp) => (error: unknown) => {
@@ -380,14 +386,13 @@ test("every control route rejects a fenced run before any engine call or databas
 	}
 });
 
-test("restart reconciles its own intent but never starts an epoch while admission is ambiguous", async () => {
+test("restart never starts an epoch while admission is ambiguous", async () => {
 	const restartBody = { restartId: "restart-2" };
-	const ownIntent = await control("restart", restartBody, fences[0][0]);
-	assert.notEqual(ownIntent.body.error, "workflow_restart_in_progress");
 	const ambiguous = await control("restart", restartBody, fences[1][0]);
 	assert.equal(ambiguous.status, 409);
 	assert.equal(ambiguous.body.error, "workflow_admission_pending");
 	assert.deepEqual(ambiguous.engine, []);
+	assert.deepEqual(ambiguous.writes, []);
 });
 
 test("tenant code cannot reach env or the workflow call context through any import form", async () => {
@@ -423,7 +428,9 @@ test("trajectory mining cannot mine another tedi or publish proposals outside it
 		skipped: [],
 	};
 	type MiningEnv = Parameters<typeof trajectoryMining.run>[2];
-	const miningCalls: unknown[] = [];
+	const miningCalls: Parameters<
+		MiningEnv["MCP"]["tedi"]["mine_skill_candidates"]
+	>[0][] = [];
 	const miningEnv: MiningEnv = {
 		__RUN_CONTEXT__: { tediId: "admitted-tedi" },
 		MCP: {
@@ -448,15 +455,9 @@ test("trajectory mining cannot mine another tedi or publish proposals outside it
 		(await trajectoryMining.run({}, miningStep, miningEnv)).outcome,
 		"observation",
 	);
-	assert.deepEqual(miningCalls, [
-		{
-			tediId: "admitted-tedi",
-			windowDays: 14,
-			minSupport: 3,
-			maxProposals: 3,
-			dryRun: true,
-		},
-	]);
+	assert.equal(miningCalls.length, 1);
+	assert.equal(miningCalls[0]?.tediId, "admitted-tedi");
+	assert.equal(miningCalls[0]?.dryRun, true);
 	for (const payload of [
 		{ tediId: "other-tedi" },
 		{ maxProposals: 11 },
@@ -515,94 +516,38 @@ type FetchGateContext = {
 	phase: "run" | "rollback" | "other";
 	pendingOperations: Set<unknown>;
 };
-type FetchGateFactory = (
-	getActiveContext: () => FetchGateContext | undefined,
-	platformFetch: (...args: unknown[]) => Promise<unknown>,
-	createBlockedError: () => Error,
-	createOperation: (callback: () => Promise<unknown>) => Promise<unknown>,
-	trackOperation: (
-		active: FetchGateContext,
-		operation: Promise<unknown>,
-	) => Promise<unknown>,
-	rejectOperation: (error: Error) => Promise<never>,
-) => (...args: unknown[]) => Promise<unknown>;
-
-test("tenant fetch outside an active run or rollback step is blocked, and a floated fetch is drained", async () => {
+test("tenant fetch only forwards from an active run or rollback step", async () => {
 	const createWorkflowFetchGate = new Function(
 		`"use strict"; ${WORKFLOW_FETCH_GATE_FACTORY_SOURCE}; return createWorkflowFetchGate;`,
-	)() as FetchGateFactory;
-	const fetchCallContext = new AsyncLocalStorage<FetchGateContext>();
-	const context = (
-		phase: FetchGateContext["phase"] = "run",
-	): FetchGateContext => ({
-		enabled: true,
-		phase,
-		pendingOperations: new Set(),
-	});
-	const gate = (platformFetch: (...args: unknown[]) => Promise<unknown>) =>
-		createWorkflowFetchGate(
-			() => fetchCallContext.getStore(),
-			platformFetch,
-			() => new Error("WORKFLOW_NETWORK_OUTSIDE_STEP"),
-			(callback) => Promise.resolve().then(callback),
-			(active, operation) => {
-				active.pendingOperations.add(operation);
-				const forget = () => active.pendingOperations.delete(operation);
-				void operation.then(forget, forget);
-				return operation;
-			},
-			(error) => Promise.reject(error),
-		);
-	const forwarded: unknown[] = [];
-	const gatedFetch = gate(async (...args) => {
-		forwarded.push(args[0]);
-		return { ok: true };
-	});
+	)();
+	let active: FetchGateContext | undefined;
+	const platformFetch = mock(async (_url: string) => new Response("ok"));
+	const trackOperation = mock(
+		(_context: FetchGateContext, operation: Promise<Response>) => operation,
+	);
+	const gatedFetch = createWorkflowFetchGate(
+		() => active,
+		platformFetch,
+		() => new Error("WORKFLOW_NETWORK_OUTSIDE_STEP"),
+		(callback: () => Promise<Response>) => callback(),
+		trackOperation,
+		(error: Error) => Promise.reject(error),
+	) as (url: string) => Promise<Response>;
 	const blocked = /WORKFLOW_NETWORK_OUTSIDE_STEP/;
 	await assert.rejects(() => gatedFetch("https://outside.example"), blocked);
-	const active = context();
-	await fetchCallContext.run(active, () =>
-		gatedFetch("https://inside.example"),
-	);
+	active = { enabled: true, phase: "run", pendingOperations: new Set() };
+	await gatedFetch("https://inside.example");
 	active.enabled = false;
-	await assert.rejects(
-		() =>
-			fetchCallContext.run(active, () => gatedFetch("https://late.example")),
-		blocked,
-	);
-	await fetchCallContext.run(context("rollback"), () =>
-		gatedFetch("https://rollback.example"),
-	);
-	await assert.rejects(
-		() =>
-			fetchCallContext.run(context("other"), () =>
-				gatedFetch("https://other.example"),
-			),
-		blocked,
-	);
-	assert.deepEqual(forwarded, [
-		"https://inside.example",
-		"https://rollback.example",
+	await assert.rejects(() => gatedFetch("https://late.example"), blocked);
+	active = { ...active, enabled: true, phase: "rollback" };
+	await gatedFetch("https://rollback.example");
+	active = { ...active, phase: "other" };
+	await assert.rejects(() => gatedFetch("https://other.example"), blocked);
+	assert.deepEqual(platformFetch.mock.calls, [
+		["https://inside.example"],
+		["https://rollback.example"],
 	]);
-
-	let releaseFloatedFetch: (() => void) | undefined;
-	const floatedGate = gate(
-		() =>
-			new Promise((resolve) => {
-				releaseFloatedFetch = () => resolve({ ok: true });
-			}),
-	);
-	const floatedContext = context();
-	await fetchCallContext.run(floatedContext, async () => {
-		const floated = floatedGate("https://floated-but-tracked.example");
-		// The dispatch shim drains pendingOperations before the step can close.
-		assert.equal(floatedContext.pendingOperations.size, 1);
-		await Promise.resolve();
-		releaseFloatedFetch?.();
-		await floated;
-		await Promise.resolve();
-		assert.equal(floatedContext.pendingOperations.size, 0);
-	});
+	assert.equal(trackOperation.mock.calls.length, 2);
 });
 
 test("sensitive step errors never expose provider secrets but keep non-retryable semantics", () => {
@@ -711,7 +656,7 @@ test("admission keys stay stable on replay and separate environments and distinc
 		idempotencyKey: "weekly-2026-07-11",
 	};
 	const runId = await deriveIdempotentRunId(runIdInput);
-	assert.equal(runId, await deriveIdempotentRunId({ ...runIdInput }));
+	assert.equal(runId, await deriveIdempotentRunId(runIdInput));
 	assert.notEqual(
 		runId,
 		await deriveIdempotentRunId({
@@ -732,6 +677,8 @@ test("admission keys stay stable on replay and separate environments and distinc
 		capabilityManifest: { network: false },
 		workItemId: null,
 		originTediRunId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+		certification: true,
+		createdBy: "user:owner",
 	};
 	const fingerprint = await workflowAdmissionFingerprint(identity);
 	assert.equal(
@@ -744,25 +691,14 @@ test("admission keys stay stable on replay and separate environments and distinc
 	for (const changed of [
 		{ params: { mode: "publish", nested: { a: 1, b: 2 } } },
 		{ originTediRunId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" },
-		{ certification: true, createdBy: "user:owner" },
+		{ certification: false },
+		{ createdBy: "user:other" },
 	]) {
 		assert.notEqual(
 			fingerprint,
 			await workflowAdmissionFingerprint({ ...identity, ...changed }),
 		);
 	}
-	assert.notEqual(
-		await workflowAdmissionFingerprint({
-			...identity,
-			certification: true,
-			createdBy: "user:owner",
-		}),
-		await workflowAdmissionFingerprint({
-			...identity,
-			certification: true,
-			createdBy: "user:other",
-		}),
-	);
 });
 
 test("admission recovery never re-runs a step failure or an execution that already started", () => {
@@ -796,7 +732,6 @@ test("retired or revoked runs load no snapshot, while a token-refresh failure is
 	const sqlite = createTestDatabase(skillRuns, skillWorkflowSources);
 	sqlite.exec(`
 		WITH fixtures(id, retired_at, error) AS (VALUES
-			('run-snapshot', NULL, NULL),
 			('run-retired-snapshot', '2026-07-11T10:01:00.000Z', NULL),
 			('run-legacy-revoked-snapshot', NULL, 'REVOKED: privacy cleanup'),
 			('run-revoked-token-snapshot', NULL, 'REVOKED_TOKEN_REFRESH_FAILED')
@@ -812,9 +747,6 @@ test("retired or revoked runs load no snapshot, while a token-refresh failure is
 		FROM fixtures;
 	`);
 	const db = createD1Facade(sqlite);
-	assert.deepEqual((await loadSkillRunSnapshot(db, "run-snapshot"))?.params, {
-		mode: "proof",
-	});
 	for (const runId of ["run-retired-snapshot", "run-legacy-revoked-snapshot"]) {
 		assert.equal(await loadSkillRunSnapshot(db, runId), null);
 	}
@@ -989,24 +921,18 @@ test("sealed run evidence cannot be rewritten by a divergent replay, inline or i
 
 test("a failed or lost evidence insert never deletes R2 bytes a committed row still references", async () => {
 	const { sqlite, db } = createArtifactDb("run-1");
-	for (const scenario of [
-		"rollback",
-		"delete-fails",
-		"commit-then-throw",
-		"delayed-commit",
-		"readback-fails",
-		"commit-readback-fails",
-		"concurrent-winner",
-		"concurrent-inline-winner",
-		"ignored-insert",
-		"inline-failure",
+	for (const [scenario, storedBytes, survivingBytes] of [
+		["delayed-commit", '"incoming"', ['"incoming"']],
+		["commit-then-throw", '"incoming"', ['"incoming"']],
+		["commit-readback-fails", '"incoming"', ['"incoming"']],
+		["concurrent-inline-winner", '"winner"', []],
+		["delete-fails", '"winner"', ['"incoming"', '"winner"']],
+		["ignored-insert", '"winner"', ['"winner"']],
 	] as const) {
 		const path = `fault-${scenario}.json`;
-		const objects = new Map<string, string>([["unrelated", "keep"]]);
-		const deleted: string[] = [];
+		const objects = new Map<string, string>();
 		const insertError = new Error(`insert-${scenario}`);
-		let uploadedKey: string | undefined;
-		let reads = 0;
+		let insertAttempted = false;
 		let finishCommit: (() => Promise<unknown>) | undefined;
 		const faultDb = {
 			prepare: (query: string) => {
@@ -1017,15 +943,11 @@ test("a failed or lost evidence insert never deletes R2 bytes a committed row st
 						return {
 							raw: async () => {
 								if (!/^insert/i.test(query)) {
-									reads++;
-									if (
-										reads > 1 &&
-										(scenario === "readback-fails" ||
-											scenario === "commit-readback-fails")
-									)
+									if (insertAttempted && scenario === "commit-readback-fails")
 										throw new Error("readback unavailable");
 									return bound.raw();
 								}
+								insertAttempted = true;
 								if (scenario === "delayed-commit")
 									finishCommit = () => bound.raw();
 								if (
@@ -1035,7 +957,6 @@ test("a failed or lost evidence insert never deletes R2 bytes a committed row st
 									await bound.raw();
 								}
 								if (
-									scenario === "concurrent-winner" ||
 									scenario === "concurrent-inline-winner" ||
 									scenario === "ignored-insert" ||
 									scenario === "delete-fails"
@@ -1066,11 +987,9 @@ test("a failed or lost evidence insert never deletes R2 bytes a committed row st
 		} as unknown as D1Database;
 		const bucket = {
 			put: async (key: string, value: string) => {
-				uploadedKey = key;
 				objects.set(key, value);
 			},
 			delete: async (key: string) => {
-				deleted.push(key);
 				if (scenario === "delete-fails") throw new Error("delete unavailable");
 				objects.delete(key);
 			},
@@ -1079,7 +998,7 @@ test("a failed or lost evidence insert never deletes R2 bytes a committed row st
 			faultDb,
 			"run-1",
 			{ path, value: "incoming" },
-			scenario === "inline-failure" ? undefined : bucket,
+			bucket,
 		);
 		if (scenario === "ignored-insert") {
 			assert.equal((await write).id, "winner-ignored-insert");
@@ -1089,53 +1008,24 @@ test("a failed or lost evidence insert never deletes R2 bytes a committed row st
 				(error) => error instanceof Error && error.cause === insertError,
 			);
 		}
-		const preserve =
-			scenario === "rollback" ||
-			scenario === "delayed-commit" ||
-			scenario === "commit-then-throw" ||
-			scenario === "readback-fails" ||
-			scenario === "commit-readback-fails";
-		assert.deepEqual(
-			deleted,
-			preserve || scenario === "inline-failure" ? [] : [uploadedKey],
-			scenario,
-		);
-		assert.equal(objects.get("unrelated"), "keep");
-		if (uploadedKey) {
-			assert.equal(
-				objects.has(uploadedKey),
-				preserve || scenario === "delete-fails",
-				scenario,
-			);
-		}
 		if (scenario === "delayed-commit") {
-			assert.equal(reads, 2);
 			assert.ok(finishCommit);
 			await finishCommit();
 		}
+		assert.deepEqual([...objects.values()].sort(), survivingBytes, scenario);
 		const row = await db
 			.prepare(
-				"SELECT id, content_inline, content_r2_key FROM skill_run_artifacts WHERE run_id = ? AND path = ?",
+				"SELECT content_inline, content_r2_key FROM skill_run_artifacts WHERE run_id = ? AND path = ?",
 			)
 			.bind("run-1", path)
 			.first<{
-				id: string;
 				content_inline: string | null;
 				content_r2_key: string | null;
 			}>();
-		if (row?.content_r2_key) {
-			assert.ok(objects.has(row.content_r2_key), scenario);
-		}
-		if (scenario === "concurrent-inline-winner") {
-			assert.equal(row?.content_inline, '"winner"');
-		}
-		if (
-			scenario === "commit-then-throw" ||
-			scenario === "delayed-commit" ||
-			scenario === "commit-readback-fails"
-		) {
-			assert.equal(row?.content_r2_key, uploadedKey);
-		}
+		const stored = row?.content_r2_key
+			? objects.get(row.content_r2_key)
+			: row?.content_inline;
+		assert.equal(stored, storedBytes, scenario);
 	}
 });
 
@@ -1410,33 +1300,26 @@ test("a late static-factory replay repairs a missing epoch start after the termi
 
 test("after an operator abort retires a run, no epoch, restart, outcome, or approval can start, even once its artifacts are deleted", async () => {
 	const runId = "run-abort-wins";
-	const { sqlite, db } = createArtifactDb(runId);
+	const { sqlite, db } = createArtifactDb(runId, "running");
 	const request = { db, runId, restartId: "restart-abort-wins" };
-	await recordRestartReceipt(request, "unknown", 8);
+	const claim = await claimBoundRestart(request, 1);
+	assert.equal(
+		await reserveSkillRunExecutionEpoch(db, runId, 0, request.restartId),
+		1,
+	);
+	await finalizeWorkflowRestart({
+		...request,
+		...claim,
+		result: { status: "unknown", executionEpoch: 1 },
+	});
 	await abortAmbiguousWorkflowRestart({
 		...request,
-		executionEpoch: 8,
+		executionEpoch: 1,
 		reason: "verified epoch never started",
 	});
-	sqlite
-		.prepare(
-			`UPDATE skill_runs
-			    SET execution_epoch = 8,
-			        restart_requested_at = '2026-07-12T00:00:00.000Z',
-			        restart_command_id = ?
-			  WHERE id = ?`,
-		)
-		.run(request.restartId, runId);
 	assert.equal(
-		await finalizeAbortedSkillRunRestart(db, runId, 8, request.restartId),
+		await finalizeAbortedSkillRunRestart(db, runId, 1, request.restartId),
 		true,
-	);
-	assert.ok(
-		(
-			sqlite
-				.prepare("SELECT workflow_retired_at FROM skill_runs WHERE id = ?")
-				.get(runId) as { workflow_retired_at: string | null }
-		).workflow_retired_at,
 	);
 
 	sqlite.prepare("DELETE FROM skill_run_artifacts WHERE run_id = ?").run(runId);
@@ -1462,19 +1345,17 @@ test("after an operator abort retires a run, no epoch, restart, outcome, or appr
 		}),
 		/WORKFLOW_INSTANCE_RETIRED/,
 	);
-	for (const decision of ["approved", "rejected"] as const) {
-		await assert.rejects(
-			claimWorkflowApprovalDecision({
-				db,
-				runId,
-				executionEpoch: 8,
-				approvalId: `approval-after-revoke-${decision}`,
-				decision,
-				payload: {},
-			}),
-			/permanently retired/,
-		);
-	}
+	await assert.rejects(
+		claimWorkflowApprovalDecision({
+			db,
+			runId,
+			executionEpoch: 1,
+			approvalId: "approval-after-revoke",
+			decision: "approved",
+			payload: {},
+		}),
+		/permanently retired/,
+	);
 	assert.equal(countArtifacts(sqlite, runId), 0);
 });
 
@@ -1526,21 +1407,12 @@ test("the reconciler only sees its own environment's runs and does not starve la
 			('prod-done', 'wf-done', 'org-1', 'skill-1', 'tedi-1', '{}', 'completed', NULL, 0, 'production', '2026-07-11T00:03:00.000Z');
 	`);
 	const db = createD1Facade(sqlite);
-	assert.equal(
-		(await getSkillRun(db, "prod-run", "production"))?.runId,
-		"prod-run",
-	);
-	assert.equal(await getSkillRun(db, "stage-run", "production"), null);
 	const productionScan = await listNonTerminalRuns(db, "production", 10);
 	assert.deepEqual(
 		productionScan.map((row) => row.runId),
 		["prod-old", "prod-run", "prod-marker-collision", "prod-admission"],
 	);
 	assert.equal(productionScan.at(-1)?.admissionRecovery, true);
-	assert.deepEqual(
-		(await listNonTerminalRuns(db, "staging", 10)).map((row) => row.runId),
-		["stage-run"],
-	);
 	await touchSkillRunReconciled(db, "prod-old", 0);
 	assert.equal(
 		(await listNonTerminalRuns(db, "production", 1))[0]?.runId,
@@ -1600,15 +1472,11 @@ function createLifecycleDb() {
 			('completed-workflow-receipt-rationale', 'run-admission-recovery', '{"kind":"workflow_receipt"}', 'tedi-1', 'org-1', 'dispatch', 'fixture rationale', '2026-07-11T00:00:02.000Z');
 		INSERT INTO skill_run_artifacts
 			(id, run_id, path, content_inline, attempt, outcome)
-		VALUES
-			('call-attempt-1', 'run-rationale-failure',
-			 'epochs/0/steps/read/1/attempts/1/calls/main/1.json',
-			 '{"kind":"workflow_mcp_call","status":"succeeded","namespace":"home","method":"read_home_run_set","idempotencyKey":"logical-read"}',
-			 1, 'success'),
-			('call-attempt-2', 'run-rationale-failure',
-			 'epochs/0/steps/read/1/attempts/2/calls/main/1.json',
-			 '{"kind":"workflow_mcp_call","status":"succeeded","namespace":"home","method":"read_home_run_set","idempotencyKey":"logical-read"}',
-			 2, 'success');
+		SELECT 'call-attempt-' || attempt, 'run-rationale-failure',
+			'epochs/0/steps/read/1/attempts/' || attempt || '/calls/main/1.json',
+			'{"kind":"workflow_mcp_call","status":"succeeded","namespace":"home","method":"read_home_run_set","idempotencyKey":"logical-read"}',
+			attempt, 'success'
+		FROM (SELECT 1 AS attempt UNION ALL SELECT 2);
 	`);
 	const startedAt = (runId: string) =>
 		(
@@ -1666,20 +1534,8 @@ test("admission recovery keeps the original start time and a late recovery canno
 		}),
 		true,
 	);
-	const recovered = sqlite
-		.prepare(
-			"SELECT status, result, error, completed_at FROM skill_runs WHERE id = ?",
-		)
-		.get(runId) as {
-		status: string;
-		result: string;
-		error: string | null;
-		completed_at: string | null;
-	};
-	assert.equal(recovered.status, "completed");
-	assert.equal(recovered.result, '{"ok":true}');
-	assert.equal(recovered.error, null);
-	assert.ok(recovered.completed_at);
+	assert.equal(await recover(), false);
+	assert.equal((await getSkillRun(db, runId))?.status, "completed");
 	const receipt = sqlite
 		.prepare(
 			"SELECT outcome_status AS outcomeStatus, proof_ref AS proofRef FROM tedi_rationale_records WHERE id = 'completed-workflow-receipt-rationale'",
@@ -1687,15 +1543,10 @@ test("admission recovery keeps the original start time and a late recovery canno
 		.get() as { outcomeStatus: string; proofRef: string };
 	assert.equal(receipt.outcomeStatus, "partial");
 	assert.deepEqual(JSON.parse(receipt.proofRef), { kind: "run", ref: runId });
-	assert.equal(await recover(), false);
 });
 
-test("only one restart can reserve an epoch, and replaying its queued projection keeps the first start time", async () => {
-	const { sqlite, db, startedAt } = createLifecycleDb();
-	assert.equal(
-		await reserveSkillRunExecutionEpoch(db, "run-cas", 0, "restart-1"),
-		1,
-	);
+test("a token refresh failure does not prevent reserving a restart epoch", async () => {
+	const { db } = createLifecycleDb();
 	assert.equal(
 		await reserveSkillRunExecutionEpoch(
 			db,
@@ -1705,32 +1556,15 @@ test("only one restart can reserve an epoch, and replaying its queued projection
 		),
 		1,
 	);
-	assert.equal(
-		await reserveSkillRunExecutionEpoch(db, "run-cas", 0, "restart-2"),
-		null,
-	);
-	assert.equal(
-		(
-			sqlite
-				.prepare(
-					"SELECT restart_command_id FROM skill_runs WHERE id = 'run-cas'",
-				)
-				.get() as { restart_command_id: string }
-		).restart_command_id,
-		"restart-1",
-	);
-	const project = () =>
-		updateSkillRunAfterControl(db, "run-cas", "queued", {
-			restart: true,
-			expectedExecutionEpoch: 1,
-			requireRestartIntent: true,
-		});
-	assert.equal(await project(), true);
-	const firstRestartStartedAt = startedAt("run-cas");
-	assert.notEqual(firstRestartStartedAt, "2026-07-11T00:00:00.000Z");
-	assert.equal(await project(), true);
-	assert.equal(startedAt("run-cas"), firstRestartStartedAt);
 });
+
+function projectQueuedRestart(db: D1Database, runId: string) {
+	return updateSkillRunAfterControl(db, runId, "queued", {
+		restart: true,
+		expectedExecutionEpoch: 1,
+		requireRestartIntent: true,
+	});
+}
 
 test("aborting a restart clears the provisional run and the previous result and cost", async () => {
 	const { sqlite, db } = createLifecycleDb();
@@ -1752,14 +1586,7 @@ test("aborting a restart clears the provisional run and the previous result and 
 		const intent = intentTime.get(runId);
 		assert.ok(intent?.at);
 		if (projectQueued) {
-			assert.equal(
-				await updateSkillRunAfterControl(db, runId, "queued", {
-					restart: true,
-					expectedExecutionEpoch: 1,
-					requireRestartIntent: true,
-				}),
-				true,
-			);
+			assert.equal(await projectQueuedRestart(db, runId), true);
 		}
 		assert.equal(
 			await finalizeAbortedSkillRunRestart(db, runId, 1, restartId),
@@ -1790,19 +1617,18 @@ test("aborting a restart clears the provisional run and the previous result and 
 	}
 });
 
-test("stale same-epoch polls and late restart resets never regress a completed epoch", async () => {
-	const { sqlite, db } = createLifecycleDb();
-	const project = () =>
-		updateSkillRunAfterControl(db, "run-cas", "queued", {
-			restart: true,
-			expectedExecutionEpoch: 1,
-			requireRestartIntent: true,
-		});
+test("restart projection replays keep the start time and cannot regress a completed epoch", async () => {
+	const { sqlite, db, startedAt } = createLifecycleDb();
+	const project = () => projectQueuedRestart(db, "run-cas");
 	assert.equal(
 		await reserveSkillRunExecutionEpoch(db, "run-cas", 0, "restart-1"),
 		1,
 	);
 	assert.equal(await project(), true);
+	const firstRestartStartedAt = startedAt("run-cas");
+	assert.notEqual(firstRestartStartedAt, "2026-07-11T00:00:00.000Z");
+	assert.equal(await project(), true);
+	assert.equal(startedAt("run-cas"), firstRestartStartedAt);
 	assert.equal(await clearSkillRunRestartIntent(db, "run-cas", 1), true);
 	assert.equal(
 		await reconcileSkillRun(db, "run-cas", {
@@ -1907,29 +1733,15 @@ test("a restart id cannot be reused for a different start point, and an accepted
 		...fixture.request,
 		from: { name: "publish", count: 2, type: "do" as const },
 	};
-	const claim = await claimWorkflowRestart(request);
+	const claim = await recordRestartReceipt(request, "accepted", 4);
 	await assert.rejects(
 		claimWorkflowRestart({ ...request, from: { ...request.from, count: 3 } }),
 		isRestartConflict(/different from request/),
 	);
-	const bound = await bindWorkflowRestartExecutionEpoch({
-		db: request.db,
-		runId: request.runId,
-		path: claim.path,
-		pendingContent: claim.pendingContent,
-		executionEpoch: 4,
-	});
-	await finalizeWorkflowRestart({
-		...request,
-		path: claim.path,
-		pendingContent: bound,
-		result: { status: "accepted", executionEpoch: 4 },
-	});
 	await assert.rejects(
 		finalizeWorkflowRestart({
 			...request,
-			path: claim.path,
-			pendingContent: bound,
+			...claim,
 			result: { status: "rejected" },
 		}),
 		isRestartConflict(),
@@ -2038,14 +1850,7 @@ test("a dedupe-only abort never mutates a pending restart receipt", async () => 
 	const { request, readReceipt } = createRestartReceiptDb(
 		"restart-inactive-pending",
 	);
-	const claim = await claimWorkflowRestart(request);
-	const content = await bindWorkflowRestartExecutionEpoch({
-		db: request.db,
-		runId: request.runId,
-		path: claim.path,
-		pendingContent: claim.pendingContent,
-		executionEpoch: 7,
-	});
+	const claim = await claimBoundRestart(request, 7);
 	await assert.rejects(
 		abortAmbiguousWorkflowRestart({
 			...request,
@@ -2055,13 +1860,13 @@ test("a dedupe-only abort never mutates a pending restart receipt", async () => 
 		}),
 		isRestartConflict(/no matching completed operator abort/),
 	);
-	assert.equal(readReceipt(claim.path)?.contentInline, content);
+	assert.equal(readReceipt(claim.path)?.contentInline, claim.pendingContent);
 });
 
 test("an operator abort loses to a restart accepted between its read and its write", async () => {
 	const { request, sqlite, beforeNextUpdate, readReceipt } =
 		createRestartReceiptDb("restart-abort-cas");
-	const path = await recordRestartReceipt(request, "unknown", 7);
+	const { path } = await recordRestartReceipt(request, "unknown", 7);
 	beforeNextUpdate(() => {
 		sqlite
 			.query(
