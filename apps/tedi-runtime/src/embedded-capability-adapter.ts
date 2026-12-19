@@ -409,10 +409,19 @@ export function createEmbeddedCapabilityAdapter(
 			const organizationLabel = claims.hostOrganizationLabel?.trim() || "Tedi";
 			const workspaceName = `${organizationLabel} Operations`;
 			const briefTitle = `${organizationLabel} attention brief`;
-			const listed = await callRpc<{
-				items: Array<{ id: string; name: string; status: string }>;
-			}>("osWorkspaces/workspaces/list", { status: "active", limit: 100 }, api);
-			let workspace = listed.items.find((item) => item.name === workspaceName);
+			type Workspace = { id: string; name: string; status: string };
+			let workspace: Workspace | undefined;
+			// Search narrows to substring matches; page so "X Operations 2" and
+			// similar names cannot push the exact match off the first page.
+			for (let offset = 0; !workspace; offset += 200) {
+				const page = await callRpc<{ items: Workspace[]; truncated: boolean }>(
+					"osWorkspaces/workspaces/list",
+					{ status: "active", search: workspaceName, limit: 200, offset },
+					api,
+				);
+				workspace = page.items.find((item) => item.name === workspaceName);
+				if (!page.truncated) break;
+			}
 			if (!workspace) {
 				workspace = (
 					await callRpc<{
