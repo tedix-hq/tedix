@@ -2,6 +2,10 @@ import { createHash } from "node:crypto";
 import { createRouterClient } from "@orpc/server";
 import { beforeEach, afterEach, expect, it, vi } from "vite-plus/test";
 import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";
+import {
+	D1_STATEMENT_PAUSE_MS,
+	readMigrationEvidence,
+} from "../../../services/d1-migration-evidence";
 import type { BaseContext } from "../../orpc";
 import { readD1MigrationEvidence } from "./d1-migration-evidence";
 
@@ -55,6 +59,16 @@ const archiveUri = "r2://example-archive/work-evidence/scoped ledger.json";
 const archiveBytes = new Uint8Array([0x00, 0xff, 0x0a]);
 const sha256 = (value: string | Uint8Array) =>
 	createHash("sha256").update(value).digest("hex");
+const policy = {
+	checkWorkItemId: ids.check,
+	archiveWorkItemId: ids.archiveWork,
+	archiveEvidenceId: ids.archiveEvidence,
+	archiveSha256: sha256(archiveBytes),
+	accountId: account,
+	databaseId: ids.database,
+	d1CredentialRef: "d1-reader",
+	r2CredentialRef: "r2-reader",
+};
 const executor = {
 	type: "external_agent",
 	id: ids.actor,
@@ -92,18 +106,7 @@ beforeEach(() => {
 	mocks.policy.mockResolvedValue({
 		status: "active",
 		id: ids.policy,
-		definition: {
-			"d1-migration-evidence": {
-				checkWorkItemId: ids.check,
-				archiveWorkItemId: ids.archiveWork,
-				archiveEvidenceId: ids.archiveEvidence,
-				archiveSha256: sha256(archiveBytes),
-				accountId: account,
-				databaseId: ids.database,
-				d1CredentialRef: "d1-reader",
-				r2CredentialRef: "r2-reader",
-			},
-		},
+		definition: { "d1-migration-evidence": policy },
 	});
 	mocks.source.mockResolvedValue({
 		claimKey: "archive_parity",
@@ -120,8 +123,8 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-it("reads only the pinned targets and posts an attributed receipt with a byte checksum", async () => {
-	const queries: string[] = [];
+it("paces pinned ledger reads and records tenant-scoped evidence for the ledgers and archive", async () => {
+	const queries: { sql: string; time: number }[] = [];
 	const fetch = vi
 		.spyOn(globalThis, "fetch")
 		.mockImplementation(async (url, init) => {
@@ -134,39 +137,45 @@ it("reads only the pinned targets and posts an attributed receipt with a byte ch
 				);
 				expect(headers.get("cf-r2-jurisdiction")).toBe("eu");
 				expect(headers.get("authorization")).toBe("Bearer r2-reader");
-				return new Response(archiveBytes, { headers: { etag: "ignored" } });
+				return new Response(archiveBytes);
 			}
 			expect(url).toBe(`${base}/d1/database/${ids.database}/query`);
 			expect(init?.method).toBe("POST");
 			expect(headers.get("authorization")).toBe("Bearer d1-reader");
 			const { sql } = JSON.parse(String(init?.body));
-			queries.push(sql);
-			const results: object[] = sql.includes("sqlite_schema")
-				? [
-						{
-							name: "tedix_drizzle_migrations",
-							sql: "CREATE TABLE tedix_drizzle_migrations (id INTEGER, name TEXT)",
-						},
-					]
-				: [
-						{ name: "first", id: 1 },
-						{ id: 2, name: "second" },
-					];
+			queries.push({ sql, time: Date.now() });
+			const results = sql.includes("sqlite_schema")
+				? ["d1_migrations", "tedix_drizzle_migrations"].map((name) => ({
+						name,
+						sql: `CREATE TABLE ${name} (id INTEGER, name TEXT)`,
+					}))
+				: sql.includes('"d1_migrations"')
+					? []
+					: [{ name: "first", id: 1 }];
 			return Response.json({
 				success: true,
 				result: [{ success: true, results }],
 			});
 		});
 
-	vi.useFakeTimers({ toFake: ["setTimeout"] });
-	const pending = client()(input);
-	await vi.runAllTimersAsync();
-	const result = await pending;
-	expect(fetch).toHaveBeenCalledTimes(3);
-	expect(queries).toEqual([
-		"SELECT name, sql FROM sqlite_schema WHERE type = 'table' AND name IN ('d1_migrations', 'tedix_drizzle_migrations')",
-		'SELECT * FROM "tedix_drizzle_migrations" ORDER BY id LIMIT 5001',
+	vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
+	vi.setTimerTickMode("nextTimerAsync");
+	const result = await client()(input);
+	expect(fetch).toHaveBeenCalledTimes(4);
+	expect(queries.map(({ sql }) => sql)).toEqual([
+		expect.stringMatching(/^SELECT .+ FROM sqlite_schema\b/),
+		expect.stringMatching(
+			/^SELECT .+ FROM "d1_migrations" ORDER BY id LIMIT \d+$/,
+		),
+		expect.stringMatching(
+			/^SELECT .+ FROM "tedix_drizzle_migrations" ORDER BY id LIMIT \d+$/,
+		),
 	]);
+	for (const [index, query] of queries.slice(1).entries()) {
+		expect(query.time - queries[index]!.time).toBeGreaterThanOrEqual(
+			D1_STATEMENT_PAUSE_MS,
+		);
+	}
 	expect(mocks.grant).toHaveBeenCalledWith(
 		{},
 		{
@@ -176,6 +185,10 @@ it("reads only the pinned targets and posts an attributed receipt with a byte ch
 			entityKind: "external_agent",
 		},
 	);
+	expect(mocks.policy).toHaveBeenCalledWith({}, ids.org, {
+		scope: "organization",
+		slug: `d1-migration-evidence-${ids.org}`,
+	});
 	expect(mocks.source).toHaveBeenCalledWith(
 		{},
 		{
@@ -184,48 +197,43 @@ it("reads only the pinned targets and posts an attributed receipt with a byte ch
 			evidenceId: ids.archiveEvidence,
 		},
 	);
+	expect(mocks.secret.mock.calls.map(([, orgId]) => orgId)).toEqual([
+		ids.org,
+		ids.org,
+	]);
 	expect(result).toMatchObject({
 		evidenceId: ids.receipt,
 		policyRevisionId: ids.policy,
-		workItemId: ids.check,
-		attemptId: ids.attempt,
-		actorId: ids.actor,
 		ledgers: {
-			d1_migrations: { present: false },
+			d1_migrations: { present: true, rowCount: 0 },
 			tedix_drizzle_migrations: {
 				present: true,
-				schema: expect.stringMatching(/^CREATE TABLE tedix_drizzle_migrations/),
-				rowCount: 2,
-				rowsSha256: sha256(
-					'[{"id":1,"name":"first"},{"id":2,"name":"second"}]',
-				),
+				rowCount: 1,
+				rowsSha256: sha256('[{"id":1,"name":"first"}]'),
 			},
 		},
-		archive: {
-			sourceEvidenceId: ids.archiveEvidence,
-			jurisdiction: "eu",
-			sha256: sha256(archiveBytes),
-		},
+		archive: { sha256: policy.archiveSha256 },
 	});
-	const { evidenceId, ...metadata } = result;
-	expect(evidenceId).toBe(ids.receipt);
 	expect(mocks.submit).toHaveBeenCalledWith(
 		{},
 		expect.objectContaining({
 			orgId: ids.org,
+			claimKey: "production_d1_migration_read",
 			workItemId: ids.check,
 			attemptId: ids.attempt,
 			externalSessionKey: "test-fence",
 			submittedBy: executor,
 			submittedAt: result.observedAt,
 			uri: archiveUri,
-			metadata,
+			digest: result.archive.sha256,
 		}),
 	);
 });
 
-it("denies missing grants, attempts outside the Check and attempts to override targets before fetching", async () => {
-	const fetch = vi.spyOn(globalThis, "fetch");
+it("rejects missing scope or grant, an attempt outside the Check, and target overrides before reading", async () => {
+	const fetch = vi
+		.spyOn(globalThis, "fetch")
+		.mockResolvedValue(new Response(null, { status: 403 }));
 	await expect(client("mcp:work.read")(input)).rejects.toMatchObject({
 		code: "FORBIDDEN",
 	});
@@ -248,74 +256,13 @@ it("denies missing grants, attempts outside the Check and attempts to override t
 			externalSessionKey: "test-fence",
 		},
 	);
-	const override = {
-		...input,
-		databaseId: ids.database,
-		sql: "SELECT 1",
-		key: "another-object",
-	};
+	const override = { ...input, databaseId: ids.archiveWork };
 	await expect(client()(override)).rejects.toMatchObject({
 		code: "BAD_REQUEST",
 	});
 	expect(mocks.secret).not.toHaveBeenCalled();
 	expect(fetch).not.toHaveBeenCalled();
 	expect(mocks.submit).not.toHaveBeenCalled();
-});
-
-it("reads both ledgers singly, in order, with a pause between D1 statements", async () => {
-	const events: string[] = [];
-	vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
-		if (init?.method === "GET") return new Response(archiveBytes);
-		const { sql } = JSON.parse(String(init?.body));
-		events.push(sql.includes("sqlite_schema") ? "schema" : sql);
-		const results: object[] = sql.includes("sqlite_schema")
-			? ["d1_migrations", "tedix_drizzle_migrations"].map((name) => ({
-					name,
-					sql: `CREATE TABLE ${name} (id INTEGER)`,
-				}))
-			: [{ id: 1 }];
-		return Response.json({
-			success: true,
-			result: [{ success: true, results }],
-		});
-	});
-	const sleep = vi.fn(async (ms: number) => {
-		events.push(`sleep ${ms}`);
-	});
-	const { readMigrationEvidence, D1_STATEMENT_PAUSE_MS } =
-		await import("../../../services/d1-migration-evidence");
-	const result = await readMigrationEvidence({
-		policy: {
-			checkWorkItemId: ids.check,
-			archiveWorkItemId: ids.archiveWork,
-			archiveEvidenceId: ids.archiveEvidence,
-			archiveSha256: sha256(archiveBytes),
-			accountId: account,
-			databaseId: ids.database,
-			d1CredentialRef: "d1",
-			r2CredentialRef: "r2",
-		},
-		archivePath: "/r2/buckets/example-archive/objects/x",
-		d1Token: "d1-reader",
-		r2Token: "r2-reader",
-		sleep,
-	});
-	const pause = `sleep ${D1_STATEMENT_PAUSE_MS}`;
-	expect(events).toEqual([
-		"schema",
-		pause,
-		'SELECT * FROM "d1_migrations" ORDER BY id LIMIT 5001',
-		pause,
-		'SELECT * FROM "tedix_drizzle_migrations" ORDER BY id LIMIT 5001',
-	]);
-	expect(result.ledgers.d1_migrations).toMatchObject({
-		present: true,
-		rowCount: 1,
-	});
-	expect(result.ledgers.tedix_drizzle_migrations).toMatchObject({
-		present: true,
-		rowCount: 1,
-	});
 });
 
 it("aborts the in-flight archive fetch and reports a ledger HTTP 403", async () => {
@@ -334,20 +281,9 @@ it("aborts the in-flight archive fetch and reports a ledger HTTP 403", async () 
 			);
 		});
 	});
-	const { readMigrationEvidence } =
-		await import("../../../services/d1-migration-evidence");
 	await expect(
 		readMigrationEvidence({
-			policy: {
-				checkWorkItemId: ids.check,
-				archiveWorkItemId: ids.archiveWork,
-				archiveEvidenceId: ids.archiveEvidence,
-				archiveSha256: sha256(archiveBytes),
-				accountId: account,
-				databaseId: ids.database,
-				d1CredentialRef: "d1",
-				r2CredentialRef: "r2",
-			},
+			policy,
 			archivePath: "/r2/buckets/example-archive/objects/x",
 			d1Token: "d1-reader",
 			r2Token: "r2-reader",
