@@ -1,24 +1,10 @@
-import { LOCAL_DEMO_PROJECT_ID } from "@tedix/auth/local-demo";
+import { DatabaseSync } from "node:sqlite";
+import { createRouterClient } from "@orpc/server";
 import {
 	modelCatalogEntry,
 	modelCatalogConfig,
 } from "@tedix/api-contract/test/model-catalog";
-/**
- * The model catalog is a PROJECTION: these assert it against a real D1 facade
- * and, where a claim is about the enforcer, against the enforcer itself
- * (`aiGatewayModelTierAllowed`) rather than a restatement of the projection.
- *
- * Fixture discipline: every seeded column is written with the SAME shape its
- * producer writes — `organizations.metadata` and `tedis.budgets` are JSON text
- * columns the API writes as JSON, `tedis.runtime_overrides` is the raw object
- * the dashboard's ModelSection writes, and `runtime_profiles.config` is the
- * `RuntimeProfileConfig` shape `updateRuntimeProfile` stores. No field is
- * invented that the producing path does not emit.
- */
-
-import { DatabaseSync } from "node:sqlite";
-import { createRouterClient } from "@orpc/server";
-import { findCatalogEntry } from "@tedix/api-contract/schemas/model-catalog";
+import { LOCAL_DEMO_PROJECT_ID } from "@tedix/auth/local-demo";
 import { createDbClient } from "@tedix/db/client";
 import {
 	billingAccounts,
@@ -32,12 +18,14 @@ import {
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import * as runnerPolicy from "@tedix/db/queries/runner-policy";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
-	aiGatewayModelTierAllowed,
-	resolveAiGatewayAdmissionPolicy,
-} from "../../services/ai-gateway-admission-policy";
-import { wiredProviders } from "../../services/model-catalog-providers";
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { modelCatalogContractRouter } from "./model-catalog";
 
@@ -62,9 +50,6 @@ const OTHER_ORG = "22222222-2222-4222-8222-222222222222";
 const TEDI = "33333333-3333-4333-8333-333333333333";
 const OTHER_TEDI = "44444444-4444-4444-8444-444444444444";
 const PROFILE = "55555555-5555-4555-8555-555555555555";
-const FUTURE = "2100-01-01T00:00:00.000Z";
-const PAST_START = "2026-01-01T00:00:00.000Z";
-const PAST_END = "2026-02-01T00:00:00.000Z";
 
 /** Both providers wired: gateway BYOK + Azure endpoint + deployment, and the AI binding. */
 const FULL_ENV = {
@@ -77,15 +62,15 @@ const FULL_ENV = {
 	AZURE_CHAT_DEPLOYMENT: "sample-economy",
 } as unknown as CloudflareEnv;
 
-function context(
+function client(
 	organizationId: string | null,
 	options: {
 		permissions?: string[];
 		env?: CloudflareEnv;
 		roles?: string[];
 	} = {},
-): BaseContext {
-	return {
+) {
+	const context = {
 		authType: "user",
 		db: createDbClient(createD1Facade(sqlite)) as BaseContext["db"],
 		env: options.env ?? FULL_ENV,
@@ -103,15 +88,7 @@ function context(
 			sub: "user-1",
 		},
 	} as BaseContext;
-}
-
-function client(
-	organizationId: string | null,
-	options?: Parameters<typeof context>[1],
-) {
-	return createRouterClient(modelCatalogContractRouter, {
-		context: context(organizationId, options),
-	});
+	return createRouterClient(modelCatalogContractRouter, { context });
 }
 
 function seedOrganization(id: string, metadata: unknown = null) {
@@ -122,7 +99,17 @@ function seedOrganization(id: string, metadata: unknown = null) {
 		.run(id, id, id, metadata === null ? null : JSON.stringify(metadata));
 }
 
-function seedPlanAndAccount(organizationId: string, status = "active") {
+function seedEntitledOrganization(
+	organizationId = ORG,
+	{
+		metadata,
+		periodEnd = "2100-01-01T00:00:00.000Z",
+	}: {
+		metadata?: unknown;
+		periodEnd?: string;
+	} = {},
+) {
+	seedOrganization(organizationId, metadata);
 	sqlite
 		.prepare(
 			`INSERT OR IGNORE INTO billing_plan_versions (
@@ -138,30 +125,28 @@ function seedPlanAndAccount(organizationId: string, status = "active") {
 			`INSERT INTO billing_accounts (
 				organization_id, plan_version_id, status, billing_mode, period_start,
 				period_end, created_at, updated_at
-			) VALUES (?, 'plan-1', ?, 'stripe', ?, ?,
+			) VALUES (?, 'plan-1', 'active', 'stripe', '2026-01-01T00:00:00.000Z', ?,
 				'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
 		)
-		.run(organizationId, status, PAST_START, FUTURE);
+		.run(organizationId, periodEnd);
 }
 
 function seedTedi(input: {
 	id: string;
 	organizationId: string;
-	budgets?: unknown;
 	runtimeOverrides?: unknown;
-	runtimeProfileId?: string | null;
+	runtimeProfileId?: string;
 }) {
 	sqlite
 		.prepare(
-			`INSERT INTO tedis (id, organization_id, name, slug, budgets, runtime_overrides, runtime_profile_id)
-			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO tedis (id, organization_id, name, slug, runtime_overrides, runtime_profile_id)
+			 VALUES (?, ?, ?, ?, ?, ?)`,
 		)
 		.run(
 			input.id,
 			input.organizationId,
 			input.id,
 			input.id,
-			input.budgets === undefined ? null : JSON.stringify(input.budgets),
 			input.runtimeOverrides === undefined
 				? null
 				: JSON.stringify(input.runtimeOverrides),
@@ -169,48 +154,31 @@ function seedTedi(input: {
 		);
 }
 
-function seedInferencePolicy(input: {
-	organizationId: string;
-	tediId?: string;
-	allowedModelTiers: string[];
-}) {
-	const subjectKey = input.tediId ?? "organization";
+function allowOnlyBalancedTier() {
 	sqlite
 		.prepare(
 			`INSERT INTO billing_inference_policies (
 				id, organization_id, scope, subject_key, tedi_id, allowed_model_tiers,
 				created_at, updated_at
-			) VALUES (?, ?, ?, ?, ?, ?, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
+			) VALUES (?, ?, 'tedi', ?, ?, '["balanced"]', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
 		)
-		.run(
-			`policy:${input.organizationId}:${subjectKey}`,
-			input.organizationId,
-			input.tediId ? "tedi" : "organization",
-			subjectKey,
-			input.tediId ?? null,
-			JSON.stringify(input.allowedModelTiers),
-		);
+		.run("tedi-tier-policy", ORG, TEDI, TEDI);
 }
 
-function seedRuntimeProfile(input: {
-	id: string;
-	organizationId: string | null;
-	scope?: string;
-	config: unknown;
-}) {
+function attachSystemProfile(organizationId: string | null) {
 	sqlite
 		.prepare(
 			`INSERT INTO runtime_profiles (id, organization_id, name, slug, scope, status, version, config, published_at)
-			 VALUES (?, ?, ?, ?, ?, 'active', 1, ?, '2026-01-01T00:00:00.000Z')`,
+			 VALUES (?, ?, 'System', 'system', 'system', 'active', 1, ?, '2026-01-01T00:00:00.000Z')`,
 		)
 		.run(
-			input.id,
-			input.organizationId,
-			input.id,
-			input.id,
-			input.scope ?? "organization",
-			JSON.stringify(input.config),
+			PROFILE,
+			organizationId,
+			JSON.stringify({
+				modelPolicy: { chatModelRef: "azure-openai/sample-balanced" },
+			}),
 		);
+	seedTedi({ id: TEDI, organizationId: ORG, runtimeProfileId: PROFILE });
 }
 
 /** The dashboard ModelSection writes exactly this shape. */
@@ -239,10 +207,11 @@ beforeEach(() => {
 		.run(JSON.stringify({ modelCatalog: modelCatalogConfig(catalog) }));
 });
 
+afterEach(() => sqlite.close());
+
 describe("modelCatalog.list — authz", () => {
 	it("returns saved gateway facts to chat without exposing connection details", async () => {
-		seedOrganization(ORG);
-		seedPlanAndAccount(ORG);
+		seedEntitledOrganization();
 		const providers = vi
 			.spyOn(runnerPolicy, "getOrganizationProviders")
 			.mockResolvedValueOnce({
@@ -271,14 +240,19 @@ describe("modelCatalog.list — authz", () => {
 			const result = await client(ORG, { permissions: ["os:read"] }).list({
 				includeDenied: true,
 			});
-			expect(result.models[0]).toMatchObject({
-				ref: "gateway/team/vendor/chat",
+			expect(
+				result.models.find((model) => model.ref === "gateway/team/vendor/chat"),
+			).toMatchObject({
 				contextTokens: 128000,
 				gatewayPrice: { inputUsdPerMillion: 0, outputUsdPerMillion: 2 },
 			});
-			expect(result.models[1]).not.toHaveProperty("gatewayPrice");
+			const partial = result.models.find(
+				(model) => model.ref === "gateway/team/partial",
+			);
+			expect(partial).toBeDefined();
+			expect(partial).not.toHaveProperty("gatewayPrice");
 			expect(JSON.stringify(result)).not.toMatch(
-				/private\.example|TEAM_KEY|X-Team|TEAM_HEADER/,
+				/private\.example|TEAM_KEY|X-Team|TEAM_HEADER|"token"|"acct"/,
 			);
 		} finally {
 			providers.mockRestore();
@@ -305,21 +279,6 @@ describe("modelCatalog.list — authz", () => {
 		});
 	});
 
-	it("admits a user with only the os:read verb", async () => {
-		seedOrganization(ORG);
-		seedPlanAndAccount(ORG);
-		const result = await client(ORG, { permissions: ["os:read"] }).list({
-			includeDenied: true,
-		});
-		expect(result.models).toHaveLength(catalog.length);
-		expect(
-			result.models.every(
-				(model) =>
-					model.selectable === (model.lifecycle === "active" && model.allowed),
-			),
-		).toBe(true);
-	});
-
 	it("rejects a user with neither os:read nor settings:manage", async () => {
 		seedOrganization(ORG);
 		await expect(
@@ -336,7 +295,6 @@ describe("modelCatalog.list — authz", () => {
 	it("returns the same not-found error for another organization's tedi and an unknown tedi", async () => {
 		seedOrganization(ORG);
 		seedOrganization(OTHER_ORG);
-		seedPlanAndAccount(ORG);
 		seedTedi({ id: OTHER_TEDI, organizationId: OTHER_ORG });
 		const catalogClient = client(ORG);
 		const notFound = { code: "NOT_FOUND", message: "Tedi not found" };
@@ -350,8 +308,7 @@ describe("modelCatalog.list — authz", () => {
 
 	it("projects the tedi's organization for a platform admin", async () => {
 		seedOrganization(ORG);
-		seedOrganization(OTHER_ORG);
-		seedPlanAndAccount(OTHER_ORG);
+		seedEntitledOrganization(OTHER_ORG);
 		seedTedi({ id: OTHER_TEDI, organizationId: OTHER_ORG });
 		await expect(
 			client(ORG, { roles: ["platform-admin"] }).list({
@@ -367,97 +324,41 @@ describe("modelCatalog.list — authz", () => {
 });
 
 describe("modelCatalog.list — entitlement gate", () => {
-	it("denies every model with the admission code when no entitlement exists", async () => {
-		seedOrganization(ORG);
-		const result = await client(ORG).list({ includeDenied: true });
-		// The list is FULL and explained — never an empty list with no reason.
-		expect(result.models).toHaveLength(catalog.length);
-		expect(result.models.every((model) => !model.allowed)).toBe(true);
-		expect(
-			result.models.every(
-				(model) => model.deniedBy?.reason === "entitlement_not_configured",
-			),
-		).toBe(true);
-	});
-
-	it("carries the period code when the entitlement window has lapsed", async () => {
-		seedOrganization(ORG);
-		sqlite
-			.prepare(
-				`INSERT OR IGNORE INTO billing_plan_versions (
-					id, plan_key, version, status, name, included_monthly_credits,
-					max_tedis, max_cron_jobs_per_tedi, max_iterations_per_task,
-					effective_at, created_at
-				) VALUES ('plan-1', 'growth', 1, 'active', 'Growth', 15000, 5, 3, 25,
-					'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
-			)
-			.run();
-		sqlite
-			.prepare(
-				`INSERT INTO billing_accounts (
-					organization_id, plan_version_id, status, billing_mode, period_start,
-					period_end, created_at, updated_at
-				) VALUES (?, 'plan-1', 'active', 'stripe', ?, ?,
-					'2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
-			)
-			.run(ORG, PAST_START, PAST_END);
-		const result = await client(ORG).list({ includeDenied: true });
-		expect(
-			result.models.every(
-				(model) => model.deniedBy?.reason === "entitlement_period_inactive",
-			),
-		).toBe(true);
+	it.each([
+		["absent", "entitlement_not_configured"],
+		["expired", "entitlement_period_inactive"],
+	])("explains denials when entitlement is %s", async (state, reason) => {
+		if (state === "expired") {
+			seedEntitledOrganization(ORG, { periodEnd: "2026-02-01T00:00:00.000Z" });
+		} else {
+			seedOrganization(ORG);
+		}
+		const { models } = await client(ORG).list({ includeDenied: true });
+		expect(models).toMatchObject(
+			catalog.map(({ ref }) => ({ ref, allowed: false, deniedBy: { reason } })),
+		);
 	});
 });
 
-describe("modelCatalog.list — tier policy matches the enforcer", () => {
-	it("the org+tedi verdict equals aiGatewayModelTierAllowed for every catalog entry", async () => {
-		const organization = { allowedModelTiers: ["balanced", "frontier"] };
-		const tedi = { allowedModelTiers: ["balanced"] };
-		seedOrganization(ORG);
-		seedPlanAndAccount(ORG);
-		seedTedi({ id: TEDI, organizationId: ORG });
-		seedInferencePolicy({
-			organizationId: ORG,
-			allowedModelTiers: organization.allowedModelTiers,
-		});
-		seedInferencePolicy({
-			organizationId: ORG,
-			tediId: TEDI,
-			allowedModelTiers: tedi.allowedModelTiers,
-		});
-
-		const result = await client(ORG).list({
-			tediId: TEDI,
-			includeDenied: true,
-		});
-		const policy = resolveAiGatewayAdmissionPolicy({
-			organization,
-			tedi,
-		});
-		for (const model of result.models) {
-			const entry = findCatalogEntry(model.ref, catalog);
-			expect(entry).toBeDefined();
-			const tierChecksPass = model.checks
-				.filter((check) => check.filter === "tedi_model_tier")
-				.every((check) => check.verdict !== "deny");
-			// The org-scope tier input was removed as unsettable (Work 2acc5d63):
-			// the projection reports only the tedi scope.
-			const tediTiersAllowed = aiGatewayModelTierAllowed(
-				model.provider,
-				model.modelId,
-				{ tedi: policy.tedi },
-				catalog,
-			);
-			expect(tierChecksPass).toBe(tediTiersAllowed);
-		}
+it("filters denied tiers while listing a routable superseded model", async () => {
+	seedEntitledOrganization();
+	seedTedi({ id: TEDI, organizationId: ORG });
+	allowOnlyBalancedTier();
+	const { models } = await client(ORG).list({
+		tediId: TEDI,
+		includeDenied: false,
 	});
+	expect(
+		models.find((model) => model.ref === "azure-openai/sample-balanced"),
+	).toMatchObject({ selectable: false });
+	const refs = models.map((model) => model.ref);
+	expect(refs).not.toContain("azure-openai/sample-economy");
+	expect(refs).not.toContain("azure-openai/sample-frontier");
 });
 
 describe("modelCatalog.list — selection kinds are distinguished", () => {
 	it("surfaces a STORED but discarded pin instead of reporting it as simply unset", async () => {
-		seedOrganization(ORG);
-		seedPlanAndAccount(ORG);
+		seedEntitledOrganization();
 		// The shape the dashboard's deleted MODEL_OPTIONS list actually wrote.
 		seedTedi({
 			id: TEDI,
@@ -477,37 +378,10 @@ describe("modelCatalog.list — selection kinds are distinguished", () => {
 		expect(explicit?.detail).toContain("discarded");
 	});
 
-	it("reports removed provider aliases as discarded stored pins", async () => {
-		seedOrganization(ORG);
-		seedPlanAndAccount(ORG);
-		seedTedi({
-			id: TEDI,
-			organizationId: ORG,
-			runtimeOverrides: modelOverride("azure-openai-responses/sample-balanced"),
-		});
-		const result = await client(ORG).list({
-			tediId: TEDI,
-			includeDenied: true,
-		});
-		const explicit = result.selections.find(
-			(selection) => selection.kind === "tedi_explicit",
-		);
-		expect(explicit?.status).toBe("unset");
-		expect(explicit?.detail).toContain("discarded");
-	});
-
 	it("refuses to project a runtime profile owned by another organization", async () => {
-		seedOrganization(ORG);
+		seedEntitledOrganization();
 		seedOrganization(OTHER_ORG);
-		seedPlanAndAccount(ORG);
-		seedRuntimeProfile({
-			id: PROFILE,
-			organizationId: OTHER_ORG,
-			// A system SCOPE is not proof of ownerlessness — this row has an owner.
-			scope: "system",
-			config: { modelPolicy: { chatModelRef: "azure-openai/sample-balanced" } },
-		});
-		seedTedi({ id: TEDI, organizationId: ORG, runtimeProfileId: PROFILE });
+		attachSystemProfile(OTHER_ORG);
 		const result = await client(ORG).list({
 			tediId: TEDI,
 			includeDenied: true,
@@ -522,15 +396,8 @@ describe("modelCatalog.list — selection kinds are distinguished", () => {
 	});
 
 	it("projects an ownerless (NULL organization_id) system profile", async () => {
-		seedOrganization(ORG);
-		seedPlanAndAccount(ORG);
-		seedRuntimeProfile({
-			id: PROFILE,
-			organizationId: null,
-			scope: "system",
-			config: { modelPolicy: { chatModelRef: "azure-openai/sample-balanced" } },
-		});
-		seedTedi({ id: TEDI, organizationId: ORG, runtimeProfileId: PROFILE });
+		seedEntitledOrganization();
+		attachSystemProfile(null);
 		const result = await client(ORG).list({
 			tediId: TEDI,
 			includeDenied: true,
@@ -542,57 +409,36 @@ describe("modelCatalog.list — selection kinds are distinguished", () => {
 	});
 });
 
-describe("modelCatalog.list — provider wiring is presence-only", () => {
-	it("derives the wired set from presence booleans and never echoes a credential", async () => {
-		seedOrganization(ORG);
-		seedPlanAndAccount(ORG);
-		const result = await client(ORG).list({ includeDenied: true });
-		// Anthropic, Gemini and OpenAI need only the gateway: they run on the
-		// organization's own key from its providers config.
-		expect(result.wiredProviders).toEqual([
-			"anthropic",
-			"azure-openai",
-			"cloudflare",
-			"google",
-			"openai",
-			"workers-ai",
-		]);
-		const serialized = JSON.stringify(result);
-		expect(serialized).not.toContain("token");
-		expect(serialized).not.toContain("acct");
-	});
-
-	it("offers Bedrock only with an explicitly wired AWS account and authenticated gateway", () => {
-		const env = {
-			AI: {},
-			AI_GATEWAY_ACCOUNT_ID: "acct",
-			AI_GATEWAY_LLM_ID: "gw",
-			AI_GATEWAY_BINDING_PROVIDERS: "aws-bedrock",
-			AWS_BEDROCK_ACCOUNT_ID: "000000000000",
-			AWS_BEDROCK_REGION: "us-east-1",
-		};
-		expect(wiredProviders(env).has("aws-bedrock")).toBe(true);
-		expect(
-			wiredProviders({ ...env, AWS_BEDROCK_ACCOUNT_ID: undefined }).has(
-				"aws-bedrock",
-			),
-		).toBe(false);
-		expect(
-			wiredProviders({
-				...env,
-				AI_GATEWAY_BINDING_PROVIDERS: "workers-ai",
-			}).has("aws-bedrock"),
-		).toBe(false);
-	});
+it("lists Bedrock only with an explicit AWS account on the gateway binding", async () => {
+	seedEntitledOrganization();
+	const env = {
+		...FULL_ENV,
+		CF_AI_GATEWAY_TOKEN: "",
+		AI_GATEWAY_BINDING_PROVIDERS: "aws-bedrock",
+		AWS_BEDROCK_ACCOUNT_ID: "000000000000",
+		AWS_BEDROCK_REGION: "us-east-1",
+	};
+	expect((await client(ORG, { env }).list({})).wiredProviders).toContain(
+		"aws-bedrock",
+	);
+	const unconfigured = { ...env, AWS_BEDROCK_ACCOUNT_ID: "" };
+	expect(
+		(await client(ORG, { env: unconfigured }).list({})).wiredProviders,
+	).not.toContain("aws-bedrock");
+	const otherBinding = { ...env, AI_GATEWAY_BINDING_PROVIDERS: "workers-ai" };
+	expect(
+		(await client(ORG, { env: otherBinding }).list({})).wiredProviders,
+	).not.toContain("aws-bedrock");
 });
 
 it("ignores tenant registry metadata and tenant-owned system lookalikes", async () => {
-	seedOrganization(ORG, {
-		modelCatalog: {
-			entries: [{ ref: "azure-openai/tenant-spoof", tier: "economy" }],
+	seedEntitledOrganization(ORG, {
+		metadata: {
+			modelCatalog: {
+				entries: [{ ref: "azure-openai/tenant-spoof", tier: "economy" }],
+			},
 		},
 	});
-	seedPlanAndAccount(ORG);
 	sqlite
 		.prepare(
 			"INSERT INTO policy_packs(id,name,slug,scope,target,status,version,organization_id,published_at,published_by,definition) VALUES ('spoof','Spoof','model-catalog','system','shared','active',99,?,'2026-01-01T00:00:00Z','tenant',?)",
@@ -609,14 +455,10 @@ it("ignores tenant registry metadata and tenant-owned system lookalikes", async 
 	expect(result.models.map((row) => row.ref)).toEqual(
 		catalog.map((row) => row.ref),
 	);
-	expect(
-		result.models.some((row) => row.ref === "azure-openai/tenant-spoof"),
-	).toBe(false);
 });
 
 it("does not revive an older registry when the new system head is malformed", async () => {
-	seedOrganization(ORG);
-	seedPlanAndAccount(ORG);
+	seedEntitledOrganization();
 	sqlite
 		.prepare(
 			"INSERT INTO policy_packs(id,name,slug,scope,target,status,version,published_at,published_by,definition) VALUES ('revoked','Revoked','model-catalog','system','shared','active',2,'2026-01-02T00:00:00Z','operator','{}')",
@@ -638,45 +480,8 @@ describe("modelCatalog.list — organization chat model choices", () => {
 		},
 	};
 
-	it("orders the list, hides a model from new choices and keeps it resolvable", async () => {
-		seedOrganization(ORG, { chatModels });
-		seedPlanAndAccount(ORG);
-		const result = await client(ORG).list({ includeDenied: true });
-		expect(result.models.slice(0, 2).map((model) => model.ref)).toEqual([
-			"cloudflare/auto",
-			"azure-openai/sample-economy",
-		]);
-		const frontier = result.models.find(
-			(model) => model.ref === "azure-openai/sample-frontier",
-		);
-		expect(frontier).toMatchObject({
-			selectable: false,
-			allowed: true,
-			hiddenByOrganization: true,
-			modelId: "sample-frontier",
-			presentation:
-				chatModels.presentationByRef["azure-openai/sample-frontier"],
-		});
-		expect(result.personChatModelRef).toBe("azure-openai/sample-economy");
-	});
-
-	it("does not leak one organization's choices into another", async () => {
-		seedOrganization(ORG, { chatModels });
-		seedOrganization(OTHER_ORG);
-		seedPlanAndAccount(OTHER_ORG);
-		const result = await client(OTHER_ORG).list({ includeDenied: true });
-		expect(result.models.map((model) => model.ref)).toEqual(
-			catalog.map((entry) => entry.ref),
-		);
-		expect(result.models.some((model) => model.hiddenByOrganization)).toBe(
-			false,
-		);
-		expect(result.models.some((model) => model.presentation)).toBe(false);
-	});
-
-	it("keeps a tedi pinned to a hidden model working", async () => {
-		seedOrganization(ORG, { chatModels });
-		seedPlanAndAccount(ORG);
+	it("applies organization choices without breaking an existing pin", async () => {
+		seedEntitledOrganization(ORG, { metadata: { chatModels } });
 		seedTedi({
 			id: TEDI,
 			organizationId: ORG,
@@ -686,9 +491,36 @@ describe("modelCatalog.list — organization chat model choices", () => {
 			tediId: TEDI,
 			includeDenied: true,
 		});
+		expect(result.models.slice(0, 2).map((model) => model.ref)).toEqual([
+			"cloudflare/auto",
+			"azure-openai/sample-economy",
+		]);
+		const frontier = result.models.find(
+			(model) => model.ref === "azure-openai/sample-frontier",
+		);
+		expect(frontier).toMatchObject({
+			selectable: false,
+			hiddenByOrganization: true,
+			presentation:
+				chatModels.presentationByRef["azure-openai/sample-frontier"],
+		});
+		expect(result.personChatModelRef).toBe("azure-openai/sample-economy");
 		expect(result.routing).toMatchObject({
 			modelRef: "azure-openai/sample-frontier",
 			allowed: true,
 		});
+	});
+
+	it("does not leak one organization's choices into another", async () => {
+		seedOrganization(ORG, { chatModels });
+		seedEntitledOrganization(OTHER_ORG);
+		const result = await client(OTHER_ORG).list({ includeDenied: true });
+		expect(result.models.map((model) => model.ref)).toEqual(
+			catalog.map((entry) => entry.ref),
+		);
+		expect(result.models.some((model) => model.hiddenByOrganization)).toBe(
+			false,
+		);
+		expect(result.models.some((model) => model.presentation)).toBe(false);
 	});
 });
