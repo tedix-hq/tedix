@@ -1,6 +1,6 @@
 /** Credit admission for stored code tools and metered gateway Worker loads. */
 
-import { BillingSettlementModeSchema } from "@tedix/api-contract/schemas/runtime-entitlements";
+import { BillingSettlementModeSchema } from "@tedix/api-contract/schemas/billing-settlement-mode";
 import { CODE_RUN_CREDITS } from "@tedix/api-contract/utils/credit-pricing";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 

@@ -1,9 +1,7 @@
 import * as z from "zod";
+import { BillingSettlementModeSchema } from "./billing-settlement-mode";
 import { OrganizationFeaturesSchema } from "./organization-features";
-import {
-	BillingSettlementModeSchema,
-	RuntimeEntitlementSchema,
-} from "./runtime-entitlements";
+import { RuntimeEntitlementSchema } from "./runtime-entitlement-grants";
 
 export const AssignInternalPlanInputSchema = z.object({
 	organizationId: z.uuid(),

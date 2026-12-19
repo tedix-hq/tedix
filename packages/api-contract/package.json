@@ -616,6 +616,8 @@
 		"./schemas/rationale-records": "./src/schemas/rationale-records.ts",
 		"./schemas/repo-commit-write": "./src/schemas/repo-commit-write.ts",
 		"./schemas/runtime-submissions": "./src/schemas/runtime-submissions.ts",
+		"./schemas/billing-settlement-mode": "./src/schemas/billing-settlement-mode.ts",
+		"./schemas/runtime-entitlement-grants": "./src/schemas/runtime-entitlement-grants.ts",
 		"./schemas/runtime-entitlements": "./src/schemas/runtime-entitlements.ts",
 		"./schemas/retrieval-admission": "./src/schemas/retrieval-admission.ts",
 		"./schemas/retrieval-models": "./src/schemas/retrieval-models.ts",

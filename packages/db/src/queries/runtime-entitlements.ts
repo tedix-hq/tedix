@@ -1,4 +1,4 @@
-import type { RuntimeEntitlementGrant } from "@tedix/api-contract/schemas/runtime-entitlements";
+import type { RuntimeEntitlementGrant } from "@tedix/api-contract/schemas/runtime-entitlement-grants";
 import { eq, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
 import { coreTable } from "../core-store/client";

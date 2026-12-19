@@ -4,17 +4,19 @@ import "../utils/mcp-route-meta";
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import { baseErrors } from "../errors";
+import { BillingSettlementModeSchema } from "../schemas/billing-settlement-mode";
+import {
+	RuntimeEntitlementSchema,
+	RuntimeEntitlementStatusSchema,
+} from "../schemas/runtime-entitlement-grants";
 import {
 	AuthorizeRuntimeInferenceInputSchema,
 	AuthorizeRuntimeInferenceResponseSchema,
-	BillingSettlementModeSchema,
 	CheckTurnCreditsInputSchema,
 	CheckTurnCreditsResponseSchema,
 	RecordGatewayUsageInputSchema,
 	RecordGatewayUsageResponseSchema,
 	RecordProviderKeyUsageInputSchema,
-	RuntimeEntitlementSchema,
-	RuntimeEntitlementStatusSchema,
 } from "../schemas/runtime-entitlements";
 import { AiGatewayAdmissionPolicySchema } from "@tedix/api-contract/schemas/tedi-config";
 

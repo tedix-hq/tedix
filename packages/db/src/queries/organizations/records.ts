@@ -1,7 +1,5 @@
-import type {
-	BillingSettlementMode,
-	RuntimeEntitlementGrant,
-} from "@tedix/api-contract/schemas/runtime-entitlements";
+import type { BillingSettlementMode } from "@tedix/api-contract/schemas/billing-settlement-mode";
+import type { RuntimeEntitlementGrant } from "@tedix/api-contract/schemas/runtime-entitlement-grants";
 import { and, count, desc, eq, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";

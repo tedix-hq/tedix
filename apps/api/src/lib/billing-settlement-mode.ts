@@ -1,7 +1,5 @@
-import {
-	type BillingSettlementMode,
-	type RuntimeEntitlementGrant,
-} from "@tedix/api-contract/schemas/runtime-entitlements";
+import type { BillingSettlementMode } from "@tedix/api-contract/schemas/billing-settlement-mode";
+import type { RuntimeEntitlementGrant } from "@tedix/api-contract/schemas/runtime-entitlement-grants";
 
 export interface BillingSettlementBindings {
 	TEDIX_BILLING_SETTLEMENT_MODE?: string;

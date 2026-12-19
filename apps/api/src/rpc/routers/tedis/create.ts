@@ -5,7 +5,7 @@ import { getManagementClient } from "@tedix/auth/client";
 import { createTediIdentity } from "@tedix/auth/tedi-identity";
 import { descopeIssuer } from "@tedix/auth/external-identity";
 import { isPlatformPrincipal } from "@tedix/auth/types";
-import type { RuntimeEntitlement } from "@tedix/api-contract/schemas/runtime-entitlements";
+import type { RuntimeEntitlement } from "@tedix/api-contract/schemas/runtime-entitlement-grants";
 import {
 	getRuntimeEntitlement,
 	runtimeEntitlementIsActive,

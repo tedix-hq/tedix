@@ -18,9 +18,9 @@ import {
 	gatewayProviderOfRef,
 	type ProviderExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
+import { BillingSettlementModeSchema } from "@tedix/api-contract/schemas/billing-settlement-mode";
 import {
 	AuthorizeRuntimeInferenceResponseSchema,
-	BillingSettlementModeSchema,
 	type AuthorizeRuntimeInferenceResponse,
 } from "@tedix/api-contract/schemas/runtime-entitlements";
 import { callRpc, serviceBindingFetch } from "@tedix/api-client/internal";

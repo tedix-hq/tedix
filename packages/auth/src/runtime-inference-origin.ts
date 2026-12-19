@@ -1,15 +1,13 @@
 /** Purpose-bound runtime application assertions. These do not attest a provider or independently observe a DO. */
 import * as z from "zod";
+import { BillingSettlementModeSchema } from "@tedix/api-contract/schemas/billing-settlement-mode";
 import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
 import { ProviderExecutionIdentitySchema } from "@tedix/api-contract/schemas/provider-execution";
 import {
 	ProviderExecutionOriginSchema,
 	type ProviderExecutionOrigin,
 } from "@tedix/api-contract/schemas/provider-execution-origin";
-import {
-	BillingSettlementModeSchema,
-	RuntimeEntitlementUsageSourceSchema,
-} from "@tedix/api-contract/schemas/runtime-entitlements";
+import { RuntimeEntitlementUsageSourceSchema } from "@tedix/api-contract/schemas/runtime-entitlements";
 import {
 	deriveHkdfHmacKey,
 	hmacSha256,
