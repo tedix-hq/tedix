@@ -1,15 +1,11 @@
-// Route registration for /workstation. Handlers live beside this file by
-// group (lease.ts, files-exec.ts, process.ts) and are imported directly.
+// Route registration for /workstation.
 import { Hono } from "hono";
 import type { AppEnv } from "../../../types";
 import { inspectRepositoryRoute } from "../workstation-inspection";
-import {
-	provisionWorkstation,
-	wakeWorkstation,
-	readWorkstationStatus,
-	joinWorkstation,
-	releaseWorkstation,
-} from "./lease";
+import { provisionWorkstation } from "./provision";
+import { wakeWorkstation } from "./wake";
+import { readWorkstationStatus, releaseWorkstation } from "./lease";
+import { joinWorkstation } from "./join";
 import { writeWorkstationFiles, execWorkstationCommand } from "./files-exec";
 import {
 	startWorkstationProcess,

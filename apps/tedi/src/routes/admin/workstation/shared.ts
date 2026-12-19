@@ -33,6 +33,7 @@ import {
 	WORKSTATION_PATHS,
 	WORKSTATION_EGRESS_GUARD_MARKER,
 	WORKSTATION_EGRESS_GUARD_BOOT_TIMEOUT_MS,
+	WORKSTATION_LEASE_NOT_FOUND,
 } from "./constants";
 import type {
 	WorkstationPreparation,
@@ -75,6 +76,10 @@ export function workstationErrorStatus(
 	if (status === 404) return 404;
 	if (status === 503) return 503;
 	return 400;
+}
+
+export function workstationLeaseNotFound(c: Context<AppEnv>) {
+	return c.json({ ok: false, error: WORKSTATION_LEASE_NOT_FOUND }, 404);
 }
 
 export async function execInRuntimeBody(
