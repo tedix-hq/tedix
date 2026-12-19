@@ -1,7 +1,7 @@
 import { hashArguments } from "@tedix/agent-governance/hash";
 import type { TenantDataPort } from "./data-port-tenant";
 import type { ActorKind, WorkspaceScope } from "./env";
-import type { StagedChanges, StagedRow } from "./staged-changes";
+import type { StagedChanges, StagedRow } from "./staged-change-store";
 import type { ApprovalRow } from "./workspace-chat-rows";
 
 export interface WorkspaceStagedReadyHost {
