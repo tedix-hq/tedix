@@ -100,36 +100,34 @@ function fixture() {
 		CREATE UNIQUE INDEX idx_muscle_memory_tedi_name ON tedi_muscle_memory (tedi_id, name);
 	`);
 
-	const insertSkill = (row: {
-		id: string;
-		organizationId?: string;
-		tediId?: string | null;
-		proposedByTediId?: string | null;
-		lifecycleState?: string;
-		revisionReasoning?: string | null;
-	}) => {
+	const insertSkill = (
+		row: {
+			organizationId?: string;
+			tediId?: string | null;
+			proposedByTediId?: string | null;
+		} = {},
+	) => {
 		sqlite
 			.prepare(
 				`INSERT INTO skill_entries (
 					id, organization_id, tedi_id, proposed_by_tedi_id, title, slug,
-					content, lifecycle_state, revision_reasoning
-				) VALUES (?, ?, ?, ?, 'Deploy reconciler', ?, '# Skill', ?, ?)`,
+					content, lifecycle_state
+				) VALUES ('skill-1', ?, ?, ?, 'Deploy reconciler', 'slug-skill-1', '# Skill', 'proven')`,
 			)
 			.run(
-				row.id,
 				row.organizationId ?? "org-1",
 				row.tediId === undefined ? "tedi-author" : row.tediId,
 				row.proposedByTediId === undefined
 					? "tedi-author"
 					: row.proposedByTediId,
-				`slug-${row.id}`,
-				row.lifecycleState ?? "proven",
-				row.revisionReasoning ?? null,
 			);
 	};
 
 	let eventSeq = 0;
-	const insertSuccesses = (skillId: string, count: number, orgId = "org-1") => {
+	const insertEvents = (
+		count: number,
+		{ orgId = "org-1", outcome = "success" } = {},
+	) => {
 		for (let i = 0; i < count; i += 1) {
 			eventSeq += 1;
 			sqlite
@@ -137,62 +135,36 @@ function fixture() {
 					`INSERT INTO skill_usage_events (
 						id, organization_id, tedi_id, skill_id, run_id, execution_epoch,
 						source, outcome, created_at
-					) VALUES (?, ?, 'tedi-author', ?, ?, 0, 'workflow_run', 'success', ?)`,
+					) VALUES (?, ?, 'tedi-author', 'skill-1', ?, 0, 'workflow_run', ?, ?)`,
 				)
 				.run(
 					`event-${eventSeq}`,
 					orgId,
-					skillId,
 					`run-${eventSeq}`,
+					outcome,
 					`2026-07-10T00:00:${String(eventSeq).padStart(2, "0")}.000Z`,
 				);
 		}
 	};
-	const insertFailure = (skillId: string, orgId = "org-1") => {
-		eventSeq += 1;
-		sqlite
-			.prepare(
-				`INSERT INTO skill_usage_events (
-					id, organization_id, tedi_id, skill_id, run_id, execution_epoch,
-					source, outcome, created_at
-				) VALUES (?, ?, 'tedi-author', ?, ?, 0, 'workflow_run', 'failure', ?)`,
-			)
-			.run(
-				`event-${eventSeq}`,
-				orgId,
-				skillId,
-				`run-${eventSeq}`,
-				`2026-07-10T00:00:${String(eventSeq).padStart(2, "0")}.000Z`,
-			);
-	};
 
-	const insertMuscle = (row: {
-		id: string;
-		organizationId?: string;
-		sourceSkillId?: string | null;
-	}) => {
+	const insertMuscle = (organizationId = "org-1") => {
 		sqlite
 			.prepare(
 				`INSERT INTO tedi_muscle_memory (
 					id, tedi_id, organization_id, kind, name, origin, source_skill_id
-				) VALUES (?, 'tedi-author', ?, 'action_template', ?, 'from_skill', ?)`,
+				) VALUES ('m-1', 'tedi-author', ?, 'action_template', 'muscle-m-1', 'from_skill', 'skill-1')`,
 			)
-			.run(
-				row.id,
-				row.organizationId ?? "org-1",
-				`muscle-${row.id}`,
-				row.sourceSkillId ?? null,
-			);
+			.run(organizationId);
 	};
 
-	const skillRow = (id: string) =>
+	const skillRow = () =>
 		sqlite
 			.prepare(
 				`SELECT lifecycle_state as lifecycleState, pace_layer as paceLayer,
 					revision_reasoning as revisionReasoning
-				 FROM skill_entries WHERE id = ?`,
+				 FROM skill_entries WHERE id = 'skill-1'`,
 			)
-			.get(id) as {
+			.get() as {
 			lifecycleState: string;
 			paceLayer: string | null;
 			revisionReasoning: string | null;
@@ -201,174 +173,130 @@ function fixture() {
 	const muscleRows = () =>
 		sqlite
 			.prepare(
-				`SELECT id, organization_id as organizationId, origin,
-					source_skill_id as sourceSkillId, usage_count as usageCount,
-					success_count as successCount, failure_count as failureCount
+				`SELECT usage_count as usageCount, success_count as successCount,
+					failure_count as failureCount
 				 FROM tedi_muscle_memory`,
 			)
 			.all() as Array<{
-			id: string;
-			organizationId: string;
-			origin: string;
-			sourceSkillId: string | null;
 			usageCount: number;
 			successCount: number;
 			failureCount: number;
 		}>;
 
+	const db = createDbClient(createD1Facade(sqlite));
+	const crystallize = (
+		authority: CrystallizeParams["authority"] = { kind: "operator" },
+		revisionReasoning?: string,
+	) =>
+		crystallizeMuscleFromSkill(db, {
+			tediId: "tedi-owner",
+			organizationId: "org-1",
+			skillId: "skill-1",
+			kind: "action_template",
+			name: "deploy-reconciler",
+			authority,
+			revisionReasoning,
+		});
+
 	return {
 		sqlite,
-		db: createDbClient(createD1Facade(sqlite)),
+		db,
+		crystallize,
 		insertSkill,
-		insertSuccesses,
-		insertFailure,
+		insertEvents,
 		insertMuscle,
 		skillRow,
 		muscleRows,
 	};
 }
 
-const CRYSTALLIZE_BASE = {
-	tediId: "tedi-owner",
-	organizationId: "org-1",
-	skillId: "skill-1",
-	kind: "action_template" as const,
-	name: "deploy-reconciler",
-};
+type CrystallizeParams = Parameters<typeof crystallizeMuscleFromSkill>[1];
+
+const rejectsWith = (promise: Promise<unknown>, rule: string) =>
+	expect(promise).rejects.toMatchObject({ details: { rule } });
 
 describe("crystallizeMuscleFromSkill (A1 two-layer gate)", () => {
 	it("rejects a foreign-org source skill and writes nothing", async () => {
-		const { db, insertSkill, insertSuccesses, skillRow, muscleRows } =
-			fixture();
-		insertSkill({ id: "skill-1", organizationId: "org-2" });
-		insertSuccesses("skill-1", 5, "org-2");
-		await expect(
-			crystallizeMuscleFromSkill(db, {
-				...CRYSTALLIZE_BASE,
-				authority: { kind: "operator" },
-			}),
-		).rejects.toMatchObject({
-			details: { rule: "crystallize_out_of_scope" },
-		});
-		expect(muscleRows()).toHaveLength(0);
-		expect(skillRow("skill-1").lifecycleState).toBe("proven");
+		const f = fixture();
+		f.insertSkill({ organizationId: "org-2" });
+		f.insertEvents(5, { orgId: "org-2" });
+		await rejectsWith(f.crystallize(), "crystallize_out_of_scope");
+		expect(f.muscleRows()).toHaveLength(0);
+		expect(f.skillRow().lifecycleState).toBe("proven");
 	});
 
 	it("rejects below the proven muscle bar — even for an operator", async () => {
-		const { db, insertSkill, insertSuccesses, muscleRows } = fixture();
-		insertSkill({ id: "skill-1" });
-		insertSuccesses("skill-1", 4);
-		await expect(
-			crystallizeMuscleFromSkill(db, {
-				...CRYSTALLIZE_BASE,
-				authority: { kind: "operator" },
-			}),
-		).rejects.toMatchObject({
-			details: { rule: "crystallize_requires_proven_evidence" },
-		});
-		expect(muscleRows()).toHaveLength(0);
+		const f = fixture();
+		f.insertSkill();
+		f.insertEvents(4);
+		await rejectsWith(f.crystallize(), "crystallize_requires_proven_evidence");
+		expect(f.muscleRows()).toHaveLength(0);
 	});
 
 	it("counts only THIS org's ledger evidence toward the bar", async () => {
-		const { db, insertSkill, insertSuccesses } = fixture();
-		insertSkill({ id: "skill-1" });
-		// 5 successes exist, but under a different org id — they cannot prove
-		// this org's skill.
-		insertSuccesses("skill-1", 5, "org-2");
-		await expect(
-			crystallizeMuscleFromSkill(db, {
-				...CRYSTALLIZE_BASE,
-				authority: { kind: "operator" },
-			}),
-		).rejects.toMatchObject({
-			details: { rule: "crystallize_requires_proven_evidence" },
-		});
+		const f = fixture();
+		f.insertSkill();
+		f.insertEvents(5, { orgId: "org-2" });
+		await rejectsWith(f.crystallize(), "crystallize_requires_proven_evidence");
 	});
 
 	it("rejects while an unrecovered failure sits in the recent window", async () => {
-		const { db, insertSkill, insertSuccesses, insertFailure } = fixture();
-		insertSkill({ id: "skill-1" });
-		insertSuccesses("skill-1", 5);
-		insertFailure("skill-1");
-		await expect(
-			crystallizeMuscleFromSkill(db, {
-				...CRYSTALLIZE_BASE,
-				authority: { kind: "operator" },
-			}),
-		).rejects.toMatchObject({
-			details: { rule: "crystallize_requires_recovery" },
-		});
+		const f = fixture();
+		f.insertSkill();
+		f.insertEvents(5);
+		f.insertEvents(1, { outcome: "failure" });
+		await rejectsWith(f.crystallize(), "crystallize_requires_recovery");
 	});
 
 	it("rejects the authoring tedi as crystallization authority", async () => {
-		const { db, insertSkill, insertSuccesses, muscleRows } = fixture();
-		insertSkill({ id: "skill-1", proposedByTediId: "tedi-author" });
-		insertSuccesses("skill-1", 5);
-		await expect(
-			crystallizeMuscleFromSkill(db, {
-				...CRYSTALLIZE_BASE,
-				authority: { kind: "tedi", tediId: "tedi-author" },
-			}),
-		).rejects.toMatchObject({
-			details: { rule: "proposer_cannot_self_approve" },
-		});
-		expect(muscleRows()).toHaveLength(0);
+		const f = fixture();
+		f.insertSkill();
+		f.insertEvents(5);
+		await rejectsWith(
+			f.crystallize({ kind: "tedi", tediId: "tedi-author" }),
+			"proposer_cannot_self_approve",
+		);
+		expect(f.muscleRows()).toHaveLength(0);
 	});
 
 	it("rejects a tedi authority on an authorless skill (fails closed)", async () => {
-		const { db, insertSkill, insertSuccesses } = fixture();
-		insertSkill({ id: "skill-1", tediId: null, proposedByTediId: null });
-		insertSuccesses("skill-1", 5);
-		await expect(
-			crystallizeMuscleFromSkill(db, {
-				...CRYSTALLIZE_BASE,
-				authority: { kind: "tedi", tediId: "tedi-reviewer" },
-			}),
-		).rejects.toMatchObject({
-			details: { rule: "tedi_force_requires_recorded_author" },
-		});
+		const f = fixture();
+		f.insertSkill({ tediId: null, proposedByTediId: null });
+		f.insertEvents(5);
+		await rejectsWith(
+			f.crystallize({ kind: "tedi", tediId: "tedi-reviewer" }),
+			"tedi_force_requires_recorded_author",
+		);
 	});
 
 	it("a NON-author tedi with proven evidence crystallizes (the ceiling carve-out)", async () => {
-		const { db, insertSkill, insertSuccesses, skillRow, muscleRows } =
-			fixture();
-		insertSkill({ id: "skill-1", proposedByTediId: "tedi-author" });
-		insertSuccesses("skill-1", 5);
-		const entry = await crystallizeMuscleFromSkill(db, {
-			...CRYSTALLIZE_BASE,
-			authority: { kind: "tedi", tediId: "tedi-reviewer" },
-			revisionReasoning:
-				"Premortem (Klein 2007): failure modes — 1) upstream schema drift 2) credential expiry. Rollback: delete the muscle entry.",
+		const f = fixture();
+		f.insertSkill();
+		f.insertEvents(5);
+		const entry = await f.crystallize(
+			{ kind: "tedi", tediId: "tedi-reviewer" },
+			"Premortem: upstream schema drift.",
+		);
+		expect(entry).toMatchObject({
+			sourceSkillId: "skill-1",
+			origin: "from_skill",
 		});
-		expect(entry.sourceSkillId).toBe("skill-1");
-		expect(entry.origin).toBe("from_skill");
-		const skill = skillRow("skill-1");
-		expect(skill.lifecycleState).toBe("crystallized");
-		expect(skill.paceLayer).toBe("record");
-		expect(skill.revisionReasoning).toContain("Premortem (Klein 2007)");
-		expect(muscleRows()).toHaveLength(1);
-	});
-
-	it("an operator with proven evidence crystallizes", async () => {
-		const { db, insertSkill, insertSuccesses, skillRow } = fixture();
-		insertSkill({ id: "skill-1" });
-		insertSuccesses("skill-1", 5);
-		await crystallizeMuscleFromSkill(db, {
-			...CRYSTALLIZE_BASE,
-			authority: { kind: "operator" },
+		expect(f.skillRow()).toEqual({
+			lifecycleState: "crystallized",
+			paceLayer: "record",
+			revisionReasoning: "Premortem: upstream schema drift.",
 		});
-		expect(skillRow("skill-1").lifecycleState).toBe("crystallized");
+		expect(f.muscleRows()).toHaveLength(1);
 	});
 });
 
 describe("recordMuscleUsage / getMuscleMemoryById org scoping (A3)", () => {
 	it("a foreign-org id is a no-op: returns undefined, counters untouched", async () => {
 		const { db, insertMuscle, muscleRows } = fixture();
-		insertMuscle({ id: "m-1", organizationId: "org-2" });
-		const updated = await recordMuscleUsage(db, "m-1", true, "org-1");
-		expect(updated).toBeUndefined();
-		const [row] = muscleRows();
-		expect(row).toMatchObject({
+		insertMuscle("org-2");
+		expect(await recordMuscleUsage(db, "m-1", true, "org-1")).toBeUndefined();
+		expect(await getMuscleMemoryById(db, "m-1", "org-1")).toBeUndefined();
+		expect(muscleRows()[0]).toEqual({
 			usageCount: 0,
 			successCount: 0,
 			failureCount: 0,
@@ -377,48 +305,34 @@ describe("recordMuscleUsage / getMuscleMemoryById org scoping (A3)", () => {
 
 	it("the owning org increments counters and gets the row back", async () => {
 		const { db, insertMuscle, muscleRows } = fixture();
-		insertMuscle({ id: "m-1", sourceSkillId: "skill-1" });
+		insertMuscle();
 		const updated = await recordMuscleUsage(db, "m-1", true, "org-1");
 		expect(updated?.sourceSkillId).toBe("skill-1");
-		expect(muscleRows()[0]).toMatchObject({
+		expect((await getMuscleMemoryById(db, "m-1", "org-1"))?.id).toBe("m-1");
+		expect(muscleRows()[0]).toEqual({
 			usageCount: 1,
 			successCount: 1,
 			failureCount: 0,
 		});
 	});
-
-	it("getMuscleMemoryById is org-scoped", async () => {
-		const { db, insertMuscle } = fixture();
-		insertMuscle({ id: "m-1", organizationId: "org-2" });
-		expect(await getMuscleMemoryById(db, "m-1", "org-1")).toBeUndefined();
-		expect((await getMuscleMemoryById(db, "m-1", "org-2"))?.id).toBe("m-1");
-	});
 });
 
 describe("record-layer certification gate", () => {
-	it("rejects before creating muscle memory, then accepts a certified revision", async () => {
-		const { db, sqlite, insertSkill, insertSuccesses, muscleRows, skillRow } =
-			fixture();
-		insertSkill({ id: "skill-1" });
-		insertSuccesses("skill-1", 5);
-		sqlite.exec(
+	it("operator is rejected before creating muscle memory, then accepted on a certified revision", async () => {
+		const f = fixture();
+		f.insertSkill();
+		f.insertEvents(5);
+		f.sqlite.exec(
 			`UPDATE policy_packs SET definition = '{"paceLayerPolicy":{"record":{"evalRequired":true}}}'`,
 		);
-		const crystallize = () =>
-			crystallizeMuscleFromSkill(db, {
-				...CRYSTALLIZE_BASE,
-				authority: { kind: "operator" },
-			});
-		await expect(crystallize()).rejects.toMatchObject({
-			details: { rule: "pace_layer_requires_eval" },
-		});
-		expect(muscleRows()).toHaveLength(0);
-		expect(skillRow("skill-1").lifecycleState).toBe("proven");
-		sqlite.exec(
+		await rejectsWith(f.crystallize(), "pace_layer_requires_eval");
+		expect(f.muscleRows()).toHaveLength(0);
+		expect(f.skillRow().lifecycleState).toBe("proven");
+		f.sqlite.exec(
 			`INSERT INTO skill_runs VALUES ('eval', 'org-1', 'skill-1', 1, 'completed', '{"certification":{"passed":true}}')`,
 		);
-		await crystallize();
-		expect(muscleRows()).toHaveLength(1);
-		expect(skillRow("skill-1").lifecycleState).toBe("crystallized");
+		await f.crystallize();
+		expect(f.muscleRows()).toHaveLength(1);
+		expect(f.skillRow().lifecycleState).toBe("crystallized");
 	});
 });
