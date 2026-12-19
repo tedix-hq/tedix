@@ -24,6 +24,12 @@ export function toMachineToolGrant(
 ): MachineToolGrant {
 	return {
 		grantId: row.id,
+		...(row.assignmentId && row.profileRevision
+			? {
+					assignmentId: row.assignmentId,
+					profileRevision: row.profileRevision,
+				}
+			: {}),
 		machine: row.machineName,
 		tediId: row.granteeId,
 		tool: row.tool,
@@ -66,8 +72,8 @@ export async function machineGrantApproval(
 	const owner = await machineOwner(deps, params.orgId, params.machineName);
 	if (!owner) return undefined;
 	const owned = grants.filter((grant) => grant.grantedBy === owner.id);
-	const cover = (input: MachineToolInput) =>
-		owned.find((grant) => machineGrantCovers(grant, params.tool, input));
+	const cover = (input: MachineToolInput, candidates = owned) =>
+		candidates.find((grant) => machineGrantCovers(grant, params.tool, input));
 	const single = cover(params.input);
 	const parts =
 		single ||
@@ -75,9 +81,20 @@ export async function machineGrantApproval(
 		typeof params.input.command !== "string"
 			? undefined
 			: machineGrantCommandParts(params.input.command);
+	// A separate grant could change the working folder in mid-command. A
+	// folder-scoped profile only covers a chain made entirely of its checks.
+	const scopedChecks = owned.filter(
+		(grant) => grant.assignmentId && grant.folder !== null,
+	);
+	const candidates =
+		parts &&
+		scopedChecks.length &&
+		!parts.every((command) => cover({ ...params.input, command }, scopedChecks))
+			? owned.filter((grant) => !grant.assignmentId || grant.folder === null)
+			: owned;
 	const used = single
 		? [single]
-		: parts?.map((command) => cover({ ...params.input, command }));
+		: parts?.map((command) => cover({ ...params.input, command }, candidates));
 	if (
 		!used?.every((grant): grant is MachineToolGrantRow => grant !== undefined)
 	)

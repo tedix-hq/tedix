@@ -11,6 +11,7 @@
  */
 
 import * as z from "zod";
+import profileCatalog from "../assets/machine-permission-profiles.v1.json";
 import {
 	isMachineCommandControl,
 	isMachineWriteTool,
@@ -35,6 +36,38 @@ export const MACHINE_GRANT_DEFAULT_MINUTES = 120;
 export const MACHINE_GRANT_MAX_MINUTES = 30 * 24 * 60;
 /** The most commands one request may grant. */
 export const MACHINE_GRANT_MAX_COMMANDS = 20;
+
+// Profiles contain exact checks or folder-bound edits, never a shell prefix.
+export const machinePermissionProfiles = z
+	.array(
+		z
+			.object({
+				revision: z.string().min(1),
+				name: z.string().min(1),
+				requiresFolder: z.boolean(),
+				rules: z
+					.array(
+						z.discriminatedUnion("tool", [
+							z.object({
+								tool: z.literal("run_command"),
+								command: z.string().regex(/^[a-zA-Z0-9 -]+$/),
+							}),
+							z.object({
+								tool: z.enum(["write_file", "edit_file"]),
+								command: z.null(),
+							}),
+						]),
+					)
+					.min(1)
+					.max(MACHINE_GRANT_MAX_COMMANDS),
+			})
+			.refine(
+				(profile) =>
+					profile.requiresFolder ||
+					profile.rules.every((rule) => rule.tool === "run_command"),
+			),
+	)
+	.parse(profileCatalog);
 
 /** `git status` runs only that; `git status:*` also takes arguments after it. */
 const MACHINE_GRANT_PREFIX_SUFFIX = ":*";
@@ -137,6 +170,8 @@ export function machineGrantCovers(
 
 export const MachineToolGrantSchema = z.object({
 	grantId: z.uuid(),
+	assignmentId: z.uuid().optional(),
+	profileRevision: z.string().optional(),
 	machine: MachineNameSchema,
 	tediId: z.string().min(1),
 	tool: MachineGrantToolSchema,
@@ -174,7 +209,13 @@ export const CreateMachineToolGrantInputSchema = z
 			"The machine's name, as `list_machines` returns it",
 		),
 		tediId: z.string().min(1).max(200),
-		tool: MachineGrantToolSchema.describe(
+		profileRevision: z.string().min(1).max(100).optional(),
+		selectedRules: z
+			.array(z.string().min(1).max(500))
+			.min(1)
+			.max(MACHINE_GRANT_MAX_COMMANDS)
+			.optional(),
+		tool: MachineGrantToolSchema.optional().describe(
 			"One machine tool, or write_tools for every tool that changes files or runs commands",
 		),
 		command: MachineGrantCommandSchema.optional().describe(
@@ -203,6 +244,15 @@ export const CreateMachineToolGrantInputSchema = z
 	})
 	.refine(
 		(input) =>
+			input.profileRevision === undefined
+				? input.tool !== undefined && input.selectedRules === undefined
+				: input.tool === undefined &&
+					input.commands === undefined &&
+					input.command === undefined,
+		{ message: "Choose either a profile revision or an individual tool" },
+	)
+	.refine(
+		(input) =>
 			(input.command === undefined && input.commands === undefined) ||
 			input.tool === "run_command",
 		{
@@ -225,4 +275,5 @@ export const CreateMachineToolGrantsResultSchema = z.object({
 
 export const RevokeMachineToolGrantInputSchema = z.strictObject({
 	grantId: z.uuid(),
+	entireAssignment: z.boolean().optional(),
 });

@@ -149,6 +149,8 @@ export const machineToolGrants = sqliteTable(
 		granteeId: text("grantee_id").notNull(),
 		tool: text("tool", { enum: MACHINE_GRANT_TOOL_VALUES }).notNull(),
 		command: text("command"),
+		assignmentId: text("assignment_id"),
+		profileRevision: text("profile_revision"),
 		folder: text("folder"),
 		/** The machine owner's user id when the grant was made. */
 		grantedBy: text("granted_by").notNull(),

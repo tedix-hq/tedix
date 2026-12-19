@@ -119,18 +119,26 @@ export async function getMachineToolGrant(
 /** Revoke a grant once; a second revoke leaves the first one's time. */
 export async function revokeMachineToolGrant(
 	db: DbQueryClient,
-	params: { orgId: string; id: string; revokedBy: string; at: string },
-): Promise<MachineToolGrantRow | undefined> {
+	params: {
+		orgId: string;
+		id: string;
+		assignmentId?: string;
+		revokedBy: string;
+		at: string;
+	},
+): Promise<MachineToolGrantRow[]> {
 	const grants = coreTable(db, schemaMachineToolGrants);
-	await db
+	return db
 		.update(grants)
 		.set({ revokedAt: params.at, revokedBy: params.revokedBy })
 		.where(
 			and(
 				eq(grants.orgId, params.orgId),
-				eq(grants.id, params.id),
+				params.assignmentId
+					? eq(grants.assignmentId, params.assignmentId)
+					: eq(grants.id, params.id),
 				isNull(grants.revokedAt),
 			),
-		);
-	return getMachineToolGrant(db, params);
+		)
+		.returning();
 }

@@ -6088,6 +6088,8 @@ export const machineToolGrants = pgTable(
 		granteeId: text("grantee_id").notNull(),
 		tool: text("tool").notNull(),
 		command: text("command"),
+		assignmentId: text("assignment_id"),
+		profileRevision: text("profile_revision"),
 		folder: text("folder"),
 		grantedBy: text("granted_by").notNull(),
 		createdAt: text("created_at").notNull(),

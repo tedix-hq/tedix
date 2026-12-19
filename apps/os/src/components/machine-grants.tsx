@@ -3,6 +3,7 @@ import {
 	MACHINE_GRANT_DEFAULT_MINUTES,
 	MACHINE_GRANT_MAX_MINUTES,
 	MACHINE_GRANT_WRITE_TOOLS,
+	machinePermissionProfiles,
 	type MachineGrantTool,
 	type MachineToolGrant,
 } from "@tedix/api-contract/schemas/machine-grants";
@@ -10,6 +11,8 @@ import { useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { Checkbox } from "@/components/kumo/checkbox";
+import { Input } from "@/components/kumo/input";
 import { KumoSelect } from "@/components/kumo/select";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
@@ -42,14 +45,25 @@ const DURATIONS = [
 function GrantRow({
 	grant,
 	tediName,
+	members,
 }: {
 	grant: MachineToolGrant;
 	tediName: string;
+	members?: MachineToolGrant[];
 }) {
+	const label = members
+		? (machinePermissionProfiles.find(
+				(profile) => profile.revision === grant.profileRevision,
+			)?.name ?? grant.profileRevision)
+		: grant.rule;
 	const queryClient = useQueryClient();
 	const [confirming, setConfirming] = useState(false);
 	const revoke = useMutation({
-		mutationFn: () => osApi.machines.revokeGrant({ grantId: grant.grantId }),
+		mutationFn: () =>
+			osApi.machines.revokeGrant({
+				grantId: grant.grantId,
+				entireAssignment: !!members,
+			}),
 		onSuccess: () => setConfirming(false),
 		onSettled: () =>
 			queryClient.invalidateQueries({
@@ -58,10 +72,24 @@ function GrantRow({
 	});
 	return (
 		<li className="flex min-w-0 items-start gap-2 border-b border-kumo-hairline px-4 py-2.5 last:border-b-0">
-			<span className="grid min-w-0 flex-1 gap-0.5">
+			<div className="grid min-w-0 flex-1 gap-0.5">
 				<span className="break-words font-mono text-kumo-default type-tedix-control">
-					{grant.rule}
+					{label}
 				</span>
+				{members && (
+					<details>
+						<summary>Review or remove permissions</summary>
+						<ul>
+							{members.map((member) => (
+								<GrantRow
+									key={member.grantId}
+									grant={member}
+									tediName={tediName}
+								/>
+							))}
+						</ul>
+					</details>
+				)}
 				<Text as="span" role="label" tone="secondary">
 					{tediName} on {grant.machine} · ends{" "}
 					<time
@@ -71,11 +99,11 @@ function GrantRow({
 						{relativeTime(grant.expiresAt)}
 					</time>
 				</Text>
-			</span>
+			</div>
 			<Button
 				size="sm"
 				variant="secondary"
-				aria-label={`Revoke ${grant.rule} for ${tediName} on ${grant.machine}`}
+				aria-label={`Revoke ${label} for ${tediName} on ${grant.machine}`}
 				onClick={() => {
 					revoke.reset();
 					setConfirming(true);
@@ -86,8 +114,8 @@ function GrantRow({
 			<ConfirmDialog
 				open={confirming}
 				onOpenChange={setConfirming}
-				title={`Revoke ${grant.rule}?`}
-				description={`${tediName} will no longer be able to use ${grant.rule} on ${grant.machine} without asking.`}
+				title={`Revoke ${label}?`}
+				description={`Remove ${members ? "this profile assignment" : "this permission"} for ${tediName} on ${grant.machine}. Other grants stay active.`}
 				confirmLabel="Revoke"
 				pendingLabel="Revoking…"
 				retryLabel="Try again"
@@ -111,9 +139,20 @@ function NewGrantForm({
 }) {
 	const queryClient = useQueryClient();
 	const tedis = useActiveTedis();
-	const [machineChoice, setMachineChoice] = useState(machine ?? "");
-	const [tediChoice, setTediChoice] = useState(tediId ?? "");
+	const [machineChoice, setMachineChoice] = useState("");
+	const [tediChoice, setTediChoice] = useState("");
 	const [tool, setTool] = useState<MachineGrantTool>("run_command");
+	const [revision, setRevision] = useState(
+		machinePermissionProfiles[0]!.revision,
+	);
+	const profile = machinePermissionProfiles.find(
+		(entry) => entry.revision === revision,
+	);
+	const [excluded, setExcluded] = useState<string[]>([]);
+	const [folder, setFolder] = useState("");
+	const selectedRules = profile?.rules
+		.map((rule) => rule.command ?? rule.tool)
+		.filter((rule) => !excluded.includes(rule));
 	const [command, setCommand] = useState("");
 	const [minutes, setMinutes] = useState(String(MACHINE_GRANT_DEFAULT_MINUTES));
 	const commands = command
@@ -123,10 +162,20 @@ function NewGrantForm({
 	const create = useMutation({
 		mutationFn: () =>
 			osApi.machines.createGrant({
-				machine: machineChoice,
-				tediId: tediChoice,
-				tool,
-				...(tool === "run_command" && commands.length > 0 ? { commands } : {}),
+				machine: machine ?? machineChoice,
+				tediId: tediId ?? tediChoice,
+				...(profile
+					? {
+							profileRevision: profile.revision,
+							selectedRules,
+							...(folder.trim() ? { folder: folder.trim() } : {}),
+						}
+					: {
+							tool,
+							...(tool === "run_command" && commands.length > 0
+								? { commands }
+								: {}),
+						}),
 				durationMinutes: Number(minutes),
 			}),
 		onSuccess: () => setCommand(""),
@@ -162,12 +211,31 @@ function NewGrantForm({
 						onValueChange={(next) => setTediChoice(next ?? "")}
 					/>
 				) : null}
-				<KumoSelect<MachineGrantTool>
-					label="Tool"
-					items={GRANT_TOOLS}
-					value={tool}
-					onValueChange={(next) => setTool(next ?? "run_command")}
+				<KumoSelect<string>
+					label="Permission profile"
+					value={revision}
+					items={[
+						...machinePermissionProfiles.map((entry) => ({
+							value: entry.revision,
+							label: entry.name,
+						})),
+						{ value: "individual", label: "Individual tool" },
+					]}
+					onValueChange={(value) => {
+						if (value) {
+							setRevision(value);
+							setExcluded([]);
+						}
+					}}
 				/>
+				{!profile && (
+					<KumoSelect<MachineGrantTool>
+						label="Tool"
+						items={GRANT_TOOLS}
+						value={tool}
+						onValueChange={(next) => setTool(next ?? "run_command")}
+					/>
+				)}
 				<KumoSelect<string>
 					label="For"
 					items={DURATIONS}
@@ -177,19 +245,52 @@ function NewGrantForm({
 					}
 				/>
 			</div>
-			{tool === "run_command" ? (
-				<Textarea
-					aria-label="Commands, one per line"
-					placeholder={"git status:*\ngh:*"}
-					value={command}
-					onChange={(event) => setCommand(event.target.value)}
-				/>
+			{profile && (
+				<>
+					{profile.rules.map((rule) => {
+						const key = rule.command ?? rule.tool;
+						return (
+							<Checkbox
+								key={key}
+								label={key}
+								checked={!excluded.includes(key)}
+								onCheckedChange={(checked) =>
+									setExcluded((current) =>
+										checked
+											? current.filter((value) => value !== key)
+											: [...current, key],
+									)
+								}
+							/>
+						);
+					})}
+					<Input
+						label={
+							profile.requiresFolder
+								? "Approved folder name"
+								: "Approved folder name (optional)"
+						}
+						value={folder}
+						onChange={(event) => setFolder(event.target.value)}
+						required={profile.requiresFolder}
+					/>
+				</>
+			)}
+			{!profile && tool === "run_command" ? (
+				<>
+					<Textarea
+						aria-label="Commands, one per line"
+						placeholder={"git status:*\ngh:*"}
+						value={command}
+						onChange={(event) => setCommand(event.target.value)}
+					/>
+					<Text as="span" role="label" tone="secondary">
+						One command per line. `git status` allows only that command; `git
+						status:*` also allows arguments after it. Leave it empty to allow
+						any command.
+					</Text>
+				</>
 			) : null}
-			<Text as="span" role="label" tone="secondary">
-				One command per line. `git status` allows only that command; `git
-				status:*` also allows arguments after it. Leave it empty to allow any
-				command.
-			</Text>
 			{create.error ? (
 				<Text as="span" role="label" tone="error">
 					{errorMessage(create.error)}
@@ -200,7 +301,12 @@ function NewGrantForm({
 					size="sm"
 					type="submit"
 					loading={create.isPending}
-					disabled={!machineChoice || !tediChoice}
+					disabled={
+						!(machine ?? machineChoice) ||
+						!(tediId ?? tediChoice) ||
+						(profile !== undefined && !selectedRules?.length) ||
+						(profile?.requiresFolder && !folder.trim())
+					}
 				>
 					Grant
 				</Button>
@@ -240,9 +346,9 @@ export function MachineGrantsPanel({
 					Machine grants
 				</Text>
 				<Text as="span" role="label" tone="secondary">
-					Let a tedi use one tool on your computer for a while, without a chat
-					with you or an approval each time. Only the computer's owner can
-					grant; you can revoke a grant at any time.
+					Choose a tedi and the checks or tools it can use on your computer.
+					Only the computer’s owner can grant access. Each grant ends
+					automatically or you can revoke it early.
 				</Text>
 			</div>
 			{grants.isPending ? (
@@ -262,13 +368,23 @@ export function MachineGrantsPanel({
 				</Text>
 			) : (
 				<ul className="grid">
-					{grants.data.grants.map((grant) => (
-						<GrantRow
-							key={grant.grantId}
-							grant={grant}
-							tediName={names[grant.tediId] ?? "A tedi"}
-						/>
-					))}
+					{Array.from(
+						Map.groupBy(
+							grants.data.grants,
+							(grant) => grant.assignmentId ?? grant.grantId,
+						),
+						([id, members]) => {
+							const grant = members[0]!;
+							return (
+								<GrantRow
+									key={id}
+									grant={grant}
+									members={grant.assignmentId ? members : undefined}
+									tediName={names[grant.tediId] ?? "A tedi"}
+								/>
+							);
+						},
+					)}
 				</ul>
 			)}
 			<NewGrantForm

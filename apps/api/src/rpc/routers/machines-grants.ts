@@ -1,4 +1,5 @@
 import { MACHINE_TOOL_CALL_LIST_MAX_RANGE_MS } from "@tedix/api-contract/schemas/machine-constants";
+import { machinePermissionProfiles } from "@tedix/api-contract/schemas/machine-grants";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import {
 	createMachineToolGrants,
@@ -149,16 +150,48 @@ export const createGrantProcedure = machinesOs.createGrant
 		const expiresAt = new Date(
 			createdAt.getTime() + input.durationMinutes * 60_000,
 		).toISOString();
-		const commands = input.commands ?? [input.command ?? null];
+		const profile = machinePermissionProfiles.find(
+			(entry) => entry.revision === input.profileRevision,
+		);
+		if (input.profileRevision && !profile)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Unknown machine permission profile",
+			);
+		if (profile?.requiresFolder && !input.folder)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Choose an approved folder for this profile",
+			);
+		const selected = input.selectedRules && new Set(input.selectedRules);
+		const profileRules = profile?.rules.filter(
+			(rule) => !selected || selected.has(rule.command ?? rule.tool),
+		);
+		if (selected && profileRules?.length !== selected.size)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Choose only permissions from this profile revision",
+			);
+		const rules =
+			profileRules ??
+			[...new Set(input.commands ?? [input.command ?? null])].map(
+				(command) => ({
+					tool: input.tool!,
+					command,
+				}),
+			);
+		const assignmentId = profile ? crypto.randomUUID() : null;
 		const rows = await createMachineToolGrants(
 			context.db,
-			[...new Set(commands)].map((command) => ({
+			rules.map(({ tool, command }) => ({
 				id: crypto.randomUUID(),
 				orgId,
 				machineName: machine.machineName,
 				granteeType: "tedi" as const,
 				granteeId: tedi.id,
-				tool: input.tool,
+				assignmentId,
+				profileRevision: profile?.revision ?? null,
+				tool,
 				command,
 				folder: input.folder ?? null,
 				grantedBy: person.id,
@@ -180,6 +213,9 @@ export const createGrantProcedure = machinesOs.createGrant
 					tediId: grant.tediId,
 					rule: grant.rule,
 					expiresAt: grant.expiresAt,
+					...(profile
+						? { profileRevision: profile.revision, assignmentId }
+						: {}),
 				},
 			});
 		return { grants };
@@ -217,15 +253,21 @@ export const revokeGrantProcedure = machinesOs.revokeGrant
 		)
 			throw createError(ErrorCodes.NOT_FOUND, "Machine grant not found");
 		const at = new Date().toISOString();
-		const row = await revokeMachineToolGrant(context.db, {
+		if (input.entireAssignment && !existing.assignmentId)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"This grant has no profile assignment",
+			);
+		const revoked = await revokeMachineToolGrant(context.db, {
 			orgId,
 			id: existing.id,
+			...(input.entireAssignment && existing.assignmentId
+				? { assignmentId: existing.assignmentId }
+				: {}),
 			revokedBy: actor.id,
 			at,
 		});
-		if (!row)
-			throw createError(ErrorCodes.NOT_FOUND, "Machine grant not found");
-		if (row.revokedAt === at && row.revokedBy === actor.id)
+		for (const row of revoked)
 			await insertAuditEvent(context.db, {
 				organizationId: orgId,
 				actorId: actor.id,
@@ -233,7 +275,22 @@ export const revokeGrantProcedure = machinesOs.revokeGrant
 				action: "machine_grant.revoked",
 				resourceType: "machine_tool_grant",
 				resourceId: row.id,
-				metadata: { machine: row.machineName, tediId: row.granteeId },
+				metadata: {
+					machine: row.machineName,
+					tediId: row.granteeId,
+					...(row.assignmentId
+						? {
+								assignmentId: row.assignmentId,
+								profileRevision: row.profileRevision,
+								entireAssignment: !!input.entireAssignment,
+							}
+						: {}),
+				},
 			});
-		return toMachineToolGrant(row, at);
+		const grant =
+			revoked.find((row) => row.id === existing.id) ??
+			(await getMachineToolGrant(context.db, { orgId, id: existing.id }));
+		if (!grant)
+			throw createError(ErrorCodes.NOT_FOUND, "Machine grant not found");
+		return toMachineToolGrant(grant, at);
 	});

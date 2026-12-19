@@ -1,0 +1,73 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "92d6cc6c-97c7-49ea-ba6f-fb175c95ac6e",
+	"prevIds": ["3844ae08-a16a-4def-8576-252ac03d7c0c"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"machine_tool_grants",
+				"assignment_id"
+			],
+			"writes": [
+				"s|col|public.machine_tool_grants.assignment_id",
+				"n|col|public.machine_tool_grants.assignment_id",
+				"e|col|public.machine_tool_grants.assignment_id"
+			],
+			"reads": ["n|tbl|public.machine_tool_grants", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"machine_tool_grants",
+				"profile_revision"
+			],
+			"writes": [
+				"s|col|public.machine_tool_grants.profile_revision",
+				"n|col|public.machine_tool_grants.profile_revision",
+				"e|col|public.machine_tool_grants.profile_revision"
+			],
+			"reads": ["n|tbl|public.machine_tool_grants", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "machine_tool_grants",
+				"name": "assignment_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "machine_tool_grants",
+				"name": "profile_revision",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

@@ -2572,6 +2572,10 @@
 		{
 			"name": "20261218204357_memory-policy-revisions/migration.sql",
 			"sha256": "e6992aa18a14348c6ec70b5a3d05fdfeaf36a88e09bec06936fe06d91990d899"
+		},
+		{
+			"name": "20261219172048_machine_permission_profiles/migration.sql",
+			"sha256": "311bee3eb73acd9ad37fb2a0efcbb2b1679865e87b5907ea462040fde17d6ddd"
 		}
 	]
 }

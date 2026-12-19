@@ -2267,6 +2267,8 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"grantee_id": "value",
 			"tool": "value",
 			"command": "value",
+			"assignment_id": "value",
+			"profile_revision": "value",
 			"folder": "value",
 			"granted_by": "value",
 			"created_at": "value",

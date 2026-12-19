@@ -247,31 +247,20 @@ runs on your Mac and you do not want an approval card for each check.
 
 1. Open **Machine grants** in the Desktop app's This Mac settings (Advanced) or
    on the tedi's page in Tedix OS.
-2. Choose the machine and the tedi, set **Tool** to **Run a command**, and
-   choose how long the grant lasts, up to 30 days.
-3. Enter the exact commands, one per line, as the tedi runs them, for example:
+2. Choose the machine, the tedi and **Routine inspection**. The profile
+   covers four exact commands: `pwd`, `git status --short`, `git rev-parse HEAD`
+   and `tedix -w connect work --help`. Uncheck any the tedi doesn't need.
+3. Choose how long access lasts, up to 30 days. To limit checks to one
+   approved folder, enter its name. Select **Grant**.
+4. Open **Review or remove permissions** to remove one check. Select
+   **Revoke** beside the profile name to remove the whole assignment.
+   Permissions you granted separately keep their own expiry.
 
-   ```text
-   cd:*
-   pwd
-   git status --short
-   git rev-parse HEAD
-   tedix -w connect work --help
-   ```
-
-   `cd:*` lets the tedi move to each new run folder; on its own it runs
-   nothing. Leave out environment settings such as `TEDIX_AGENT_SESSION=…`:
-   a grant never covers a command that starts with one, and `--help` does not
-   need them.
-
-4. Select **Grant**. Each line becomes its own grant that you can revoke apart.
-
-To test it, ask the tedi to run
-`cd <run folder> && pwd && git status --short && git rev-parse HEAD` on the
-Mac. It should run without a card. Then ask for
-`pwd && git status --short | head`: that should wait for your approval, because
-`| head` is not granted. Revoke `pwd` and repeat the first check: it should
-wait for approval as well.
+For example, `pwd && git status --short` can run when both checks are
+selected. The profile does not cover `git push` or a command piped to another
+program. To let a tedi edit files instead, choose **Folder development** and
+name a folder already approved on the Mac. That profile grants file tools
+only; it does not grant a command shell.
 
 ## Related
 

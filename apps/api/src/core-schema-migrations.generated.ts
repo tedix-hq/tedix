@@ -153,4 +153,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261219025315_runner-relay-byte-order",
 	"20261219050405_work-attempt-settlement-facts",
 	"20261219115805_identity-routing-cache-expiry-pg",
+	"20261219172038_machine_permission_profiles",
 ];

@@ -1,0 +1,22 @@
+[
+	{
+		"revision": "routine-inspection.v1",
+		"name": "Routine inspection",
+		"requiresFolder": false,
+		"rules": [
+			{ "tool": "run_command", "command": "pwd" },
+			{ "tool": "run_command", "command": "git status --short" },
+			{ "tool": "run_command", "command": "git rev-parse HEAD" },
+			{ "tool": "run_command", "command": "tedix -w connect work --help" }
+		]
+	},
+	{
+		"revision": "folder-development.v1",
+		"name": "Folder development",
+		"requiresFolder": true,
+		"rules": [
+			{ "tool": "write_file", "command": null },
+			{ "tool": "edit_file", "command": null }
+		]
+	}
+]

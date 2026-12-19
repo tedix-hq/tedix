@@ -682,16 +682,41 @@ describe("machines", () => {
 
 		// A combined check runs in any run folder when a grant covers each of
 		// its commands; any other part leaves the whole command to review.
-		const routine = await owner.machines.createGrant({
+		const directory = await owner.machines.createGrant({
 			...week,
-			commands: [
-				"cd:*",
-				"pwd",
-				"git status --short",
-				"git rev-parse HEAD",
-				"tedix -w connect work --help",
-			],
+			command: "cd:*",
 		});
+		const profile = {
+			machine: target.machine,
+			tediId: target.tediId,
+			profileRevision: "routine-inspection.v1",
+		};
+		const routine = await owner.machines.createGrant(profile);
+		expect(
+			new Set(routine.grants.map((grant) => grant.assignmentId)).size,
+		).toBe(1);
+		expect(routine.grants[0]?.assignmentId).toBeTruthy();
+		expect(
+			f.sqlite
+				.prepare(`SELECT json_type(metadata) AS kind,
+			json_extract(metadata, '$.assignmentId') AS assignment
+			FROM audit_events WHERE resource_id = ? AND action = 'machine_grant.created'`)
+				.get(routine.grants[0]!.grantId),
+		).toMatchObject({
+			kind: "object",
+			assignment: routine.grants[0]!.assignmentId,
+		});
+		await refuses(
+			owner.machines.createGrant({ ...profile, selectedRules: ["git push"] }),
+			"BAD_REQUEST",
+		);
+		await refuses(
+			owner.machines.createGrant({
+				...profile,
+				profileRevision: "folder-development.v1",
+			}),
+			"BAD_REQUEST",
+		);
 		const check =
 			"cd ~/.tedix/dispatchers/lane-a/repo && pwd; git status --short && git rev-parse HEAD\ntedix -w connect work --help";
 		const combined = await run(check);
@@ -699,7 +724,7 @@ describe("machines", () => {
 			f.records().find((row) => row.source.traceId === combined.callId)
 				?.approval?.policy,
 		).toEqual({
-			ruleId: `machine_grant:${routine.grants.map((g) => g.grantId).join(",")}`,
+			ruleId: `machine_grant:${[...directory.grants, ...routine.grants].map((g) => g.grantId).join(",")}`,
 		});
 		for (const command of [
 			"pwd && git push",
@@ -717,8 +742,23 @@ describe("machines", () => {
 		expect(
 			(await chat("pwd && git status --short | head")).approvalRequestId,
 		).toBeDefined();
-		await owner.machines.revokeGrant({ grantId: routine.grants[1]!.grantId });
+		const independent = await owner.machines.createGrant({
+			...profile,
+			selectedRules: ["git status --short"],
+		});
+		expect(independent.grants[0]?.assignmentId).not.toBe(
+			routine.grants[0]?.assignmentId,
+		);
+		await owner.machines.revokeGrant({ grantId: routine.grants[0]!.grantId });
 		await refuses(run(check));
+		await run("git rev-parse HEAD");
+		await owner.machines.revokeGrant({
+			grantId: routine.grants[0]!.grantId,
+			entireAssignment: true,
+		});
+		await refuses(run("git rev-parse HEAD"));
+		await run("git status --short");
+		await run("cd repo");
 
 		// Approving a card for its grant lets later commands in that chat skip
 		// the card, but not another chat's or another tedi's.
@@ -733,6 +773,45 @@ describe("machines", () => {
 		expect(
 			(await chat("pwd", "home-chat", "tedi-2")).approvalRequestId,
 		).toBeDefined();
+	});
+
+	it("keeps development edits and inspection checks inside the assigned folder", async () => {
+		const f = await reportingFixture(["write_file", "run_command"]);
+		const target = { machine: "Studio", tediId: "tedi-1", folder: "project" };
+		const owner = f.runner.machines;
+		await owner.createGrant({
+			...target,
+			profileRevision: "folder-development.v1",
+		});
+		await owner.createGrant({
+			...target,
+			profileRevision: "routine-inspection.v1",
+		});
+		await owner.createGrant({
+			machine: "Studio",
+			tediId: "tedi-1",
+			tool: "run_command",
+			command: "cd:*",
+		});
+		const request = f.runtime("tedi-1", without(MACHINES_WRITE_SCOPE)).machines
+			.requestToolCall;
+		const write = (folder: string) =>
+			request({
+				machine: "Studio",
+				tool: "write_file",
+				input: { folder, path: "notes.txt", content: "draft" },
+			});
+		const check = (command: string, folder: string) =>
+			request({
+				machine: "Studio",
+				tool: "run_command",
+				input: { command, folder },
+			});
+		await write("project");
+		await refuses(write("other"));
+		await check("pwd && git status --short", "project");
+		await refuses(check("pwd", "other"));
+		await refuses(check("cd elsewhere && pwd", "project"));
 	});
 
 	it("lets a verified MCP runner list and revoke grants only on its enrolled Mac", async () => {
