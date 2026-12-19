@@ -1,3 +1,4 @@
+import { withMcpServiceDeadline } from "../lib/mcp-service-deadline";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import type {
 	TediAppAssignment,
@@ -147,17 +148,28 @@ export async function syncTediAihClientForAssignment(params: {
 			(result.status === "created" || result.status === "updated") &&
 			params.env.MCP_SERVICE
 		) {
+			const service = params.env.MCP_SERVICE;
+			const mcpServerId = result.mcpServerId;
 			try {
-				await params.env.MCP_SERVICE.fetch(
-					new Request("https://internal/__internal/invalidate-scope-cache", {
-						method: "POST",
-						headers: {
-							"Content-Type": "application/json",
-							"X-Service-Binding": "true",
-						},
-						body: JSON.stringify({ mcpServerId: result.mcpServerId }),
-					}),
-				);
+				await withMcpServiceDeadline(async (signal) => {
+					const response = await service.fetch(
+						new Request("https://internal/__internal/invalidate-scope-cache", {
+							method: "POST",
+							headers: {
+								"Content-Type": "application/json",
+								"X-Service-Binding": "true",
+							},
+							body: JSON.stringify({ mcpServerId }),
+							signal,
+						}),
+					);
+					await response.body?.cancel();
+					if (!response.ok) {
+						throw new Error(
+							`Scope cache invalidation failed: ${response.status}`,
+						);
+					}
+				});
 			} catch (err) {
 				console.error(
 					"[syncTediAihClientForAssignment] scope cache invalidation failed (non-fatal)",
