@@ -77,10 +77,7 @@ import {
 	OutboundReviewConfigSchema,
 } from "@tedix/api-contract/schemas/os-outbound-review";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
-import { Card, CardContent } from "@/components/kumo/card";
-import { Button } from "@/components/kumo/button";
 import { Page } from "@/components/kumo/page";
-import { Text } from "@/components/kumo/text";
 import { cardReviewConfigFromManifest } from "@tedix/api-contract/utils/card-review-manifest";
 import { type ComponentProps, lazy, Suspense } from "react";
 import { AppLoading } from "@/components/app-loading";
@@ -90,9 +87,10 @@ import {
 	KERNEL_TRACES_ENTRY,
 	KernelTracesConfigSchema,
 } from "@tedix/api-contract/schemas/os-kernel-traces";
-
-export const SKILL_LOW_QUALITY_ENTRY = "tedix:app/skill-low-quality";
-export const SKILL_WORKSHOP_ENTRY = "tedix:app/skill-workshop";
+import {
+	SKILL_LOW_QUALITY_ENTRY,
+	SKILL_WORKSHOP_ENTRY,
+} from "@/components/skill-diagnostic-app-entries";
 
 const SkillWorkshop = lazy(() =>
 	import("./skill-workshop").then((m) => ({ default: m.SkillWorkshop })),
@@ -636,44 +634,5 @@ function InstalledApp({
 				Open Edit to change the entry and settings in manifest.json.
 			</AlertDescription>
 		</Alert>
-	);
-}
-
-export function WorkspaceAppRunsInfo({
-	manifest,
-	onShowResources,
-}: {
-	manifest: OsGadgetManifest;
-	onShowResources?: () => void;
-}) {
-	const attention = manifest.entry.trim() === "tedix:app/attention";
-	const cards = cardReviewConfigFromManifest(manifest).kind !== "none";
-	const sessions = [OFFICE_ENTRY, AGENTS_ENTRY].includes(manifest.entry.trim());
-	return (
-		<Card size="sm">
-			<CardContent className="grid gap-3">
-				<Text as="h3" weight="medium">
-					{sessions
-						? "Activity comes from your sessions"
-						: attention
-							? "Activity comes from your workspace"
-							: cards
-								? "Cards come from scheduled skills"
-								: "Activity comes from linked Work"}
-				</Text>
-				<Text>
-					{sessions
-						? "Open App to see live activity, replies and delegation results."
-						: attention
-							? "Open App to see local sessions and cloud work in this workspace, with their latest progress."
-							: cards
-								? "Card review opens saved card sheets. To check when new cards were produced, open Files and choose See runs on a scheduled skill."
-								: "Open App to see activity. Each item keeps its history with its originating Work."}
-				</Text>
-				<Button variant="outline" onClick={onShowResources}>
-					Open Files
-				</Button>
-			</CardContent>
-		</Card>
 	);
 }

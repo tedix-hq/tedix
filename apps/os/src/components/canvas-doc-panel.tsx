@@ -1,7 +1,5 @@
-import {
-	WorkspaceAppRenderer,
-	WorkspaceAppRunsInfo,
-} from "@/components/workspace-app-renderer";
+import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
+import { WorkspaceAppRunsInfo } from "@/components/workspace-app-runs-info";
 import { createPortal } from "react-dom";
 import { gadgetExecutionToolResult } from "@/components/canvas-gadget-execution-result";
 import { CanvasGadgetExecutions } from "@/components/canvas-gadget-executions";

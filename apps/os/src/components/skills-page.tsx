@@ -43,10 +43,8 @@ import {
 } from "@/components/skills-page-labels";
 import { useSkillsWebMcpTools } from "@/components/skills-webmcp-tools";
 import { TriggersPanel } from "@/components/triggers-panel";
-import {
-	SKILL_LOW_QUALITY_ENTRY,
-	WorkspaceAppRenderer,
-} from "@/components/workspace-app-renderer";
+import { SKILL_LOW_QUALITY_ENTRY } from "@/components/skill-diagnostic-app-entries";
+import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
 import { osApi } from "@/lib/api";
 import { formatCount, useOsFormattingPreferences } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
