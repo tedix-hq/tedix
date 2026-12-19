@@ -104,13 +104,17 @@ export function WorkHomeQueueSections() {
 		stuck.set(row.id, {
 			id: row.id,
 			title: row.title,
-			reason: row.signals
-				.map((signal) =>
-					signal === "dispatch_held"
-						? `The runner stopped: ${row.dispatchHoldReason}`
-						: recoveryReason[signal],
-				)
-				.join(" · "),
+			reason:
+				row.signals
+					.map((signal) =>
+						signal === "dispatch_held"
+							? row.dispatchHoldReason?.trim()
+								? `The runner stopped: ${row.dispatchHoldReason.trim()}`
+								: "The runner stopped"
+							: recoveryReason[signal],
+					)
+					.filter((reason): reason is string => Boolean(reason))
+					.join(" · ") || "Needs attention",
 		});
 	}
 	const stuckFailed = readiness.isError || recovery.isError;
