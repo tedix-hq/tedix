@@ -3,6 +3,7 @@ import type { ApprovalRequest } from "@tedix/api-contract/contracts/tedi-approva
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+import { approvalRulesQueryOptions } from "@/lib/query-options/approvals";
 import { collapseIdenticalItems } from "./approval-inbox-filters";
 import { runtimeApprovalItem } from "./approval-inbox-items";
 import { ApprovalNotifications } from "./approval-notifications";
@@ -18,6 +19,7 @@ vi.mock("./approval-inbox", () => ({
 		expired: [],
 		tediNames: {},
 		count: items.length,
+		canDecide: true,
 		isPending: () => false,
 		decide,
 	}),
@@ -96,6 +98,60 @@ it("keeps independently filed MCP approvals separate even for the same inputs", 
 	const [item] = items;
 	const another = { ...item!, key: "another-approval" };
 	expect(collapseIdenticalItems([item!, another])).toEqual([[item], [another]]);
+});
+
+it("offers renewal for an expired saved approval in the Auto tab", async () => {
+	const host = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(host);
+	const client = new QueryClient({
+		defaultOptions: { queries: { enabled: false } },
+	});
+	client.setQueryData(approvalRulesQueryOptions().queryKey, {
+		items: [
+			{
+				id: "saved-approval",
+				organizationId: "org",
+				actionKind: "report.refresh",
+				subject: "runtime",
+				riskLevel: null,
+				authorityKey: null,
+				approverType: null,
+				approverId: null,
+				toolSlug: null,
+				verb: null,
+				decision: "approve",
+				enabled: true,
+				createdByKind: "user",
+				createdById: "approver",
+				createdAt: "2026-01-01T10:00:00Z",
+				disabledAt: null,
+				expiresAt: "2026-01-02T10:00:00Z",
+				lastUsedAt: null,
+			},
+		],
+	});
+	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<TooltipProvider>
+						<WorkApprovalsPage view="auto" />
+					</TooltipProvider>
+				</QueryClientProvider>,
+			);
+		});
+		const row = host.querySelector('ul[aria-label="Saved rules"] li');
+		expect(row?.textContent).toContain("Expired: matching requests");
+		expect(
+			row?.querySelector('[role="group"][aria-label="Renew rule"] button'),
+		).not.toBeNull();
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+		vi.unstubAllGlobals();
+	}
 });
 
 it.each([
