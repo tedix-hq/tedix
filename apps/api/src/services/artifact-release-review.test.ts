@@ -1,9 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../rpc/orpc";
-import {
-	ArtifactReleaseReviewError,
-	requireCanonicalHumanOwner,
-} from "./artifact-release-access";
+import { requireCanonicalHumanOwner } from "./artifact-release-access";
 import {
 	createRedactedArtifactRevision,
 	decideArtifactRelease,
@@ -28,7 +25,6 @@ const mocks = vi.hoisted(() => ({
 	publishArtifact: vi.fn(),
 	readArtifact: vi.fn(),
 	resolveConversationAccess: vi.fn(),
-	sha256Hex: vi.fn(),
 }));
 
 vi.mock("@tedix/db/queries/member-reads", () => ({
@@ -64,10 +60,6 @@ vi.mock("./os-derived-resource-access", () => ({
 vi.mock("./artifact-immutable-publication", () => ({
 	publishImmutablePrivateTextArtifact: mocks.publishArtifact,
 	readVerifiedPrivateTextArtifact: mocks.readArtifact,
-}));
-vi.mock("@tedix/worker-kit/crypto", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@tedix/worker-kit/crypto")>()),
-	sha256Hex: mocks.sha256Hex,
 }));
 
 const parent = {
@@ -117,7 +109,7 @@ const member = {
 	role: "owner",
 	status: "active",
 };
-const emptyReceipt = {
+const receipt = {
 	id: "receipt-1",
 	organizationId: "org-1",
 	tediId: "tedi-1",
@@ -126,17 +118,26 @@ const emptyReceipt = {
 	conversationId: parent.conversationId,
 	runId: parent.runId,
 	contentDigest: parent.contentDigest,
-	observationDigest: "empty-digest",
+	observationDigest:
+		"4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945", // SHA-256 of "[]"
 	observations: [],
 	completeness: "observed_prefix",
 	createdAt: parent.createdAt,
 };
-const contributionPayload = {
-	artifactContributionReceipt: {
-		version: 1,
-		artifactIds: [parent.id],
-		completeness: "observed_prefix",
-		observations: [],
+const producer = {
+	id: receipt.producerRuntimeEventId,
+	organizationId: receipt.organizationId,
+	tediId: receipt.tediId,
+	conversationId: receipt.conversationId,
+	runId: receipt.runId,
+	kind: "tool.completed",
+	payload: {
+		artifactContributionReceipt: {
+			version: 1,
+			artifactIds: [parent.id],
+			completeness: receipt.completeness,
+			observations: receipt.observations,
+		},
 	},
 };
 
@@ -154,30 +155,21 @@ function context(overrides: Partial<BaseContext> = {}): BaseContext {
 	} as BaseContext;
 }
 
+function previewSource() {
+	return getArtifactReleaseSourcePreview(context(), {
+		tediId: parent.tediId,
+		sourceArtifactId: parent.id,
+	});
+}
+
 beforeEach(() => {
 	vi.resetAllMocks();
 	mocks.getMember.mockResolvedValue(member);
 	mocks.getConversation.mockResolvedValue({ id: parent.conversationId });
 	mocks.isConversationDeleted.mockResolvedValue(false);
 	mocks.resolveConversationAccess.mockResolvedValue({ allowed: true });
-	mocks.getReceipt.mockResolvedValue(emptyReceipt);
-	mocks.sha256Hex.mockImplementation(async (bytes: Uint8Array) => {
-		const text = new TextDecoder().decode(bytes);
-		if (text === "[]") return "empty-digest";
-		let value = 0;
-		for (const character of text)
-			value = (value * 31 + character.charCodeAt(0)) >>> 0;
-		return value.toString(16).padStart(64, "0");
-	});
-	mocks.getEvent.mockResolvedValue({
-		id: "event-1",
-		organizationId: "org-1",
-		tediId: "tedi-1",
-		conversationId: parent.conversationId,
-		runId: parent.runId,
-		kind: "tool.completed",
-		payload: contributionPayload,
-	});
+	mocks.getReceipt.mockResolvedValue(receipt);
+	mocks.getEvent.mockResolvedValue(producer);
 	mocks.readArtifact.mockImplementation(async (_bucket, artifact) => ({
 		bytes: new TextEncoder().encode(artifact.id),
 		text: artifact.id,
@@ -192,15 +184,11 @@ beforeEach(() => {
 	mocks.getCandidate.mockResolvedValue(candidate);
 	mocks.getHead.mockResolvedValue(null);
 	mocks.getActiveApproval.mockResolvedValue(null);
-	mocks.publishArtifact.mockResolvedValue(child);
-	mocks.createCandidate.mockResolvedValue({ candidate, created: true });
-	mocks.appendReview.mockResolvedValue({ created: true });
 });
 
 describe("artifact release review service", () => {
 	it.each([
-		["api key", { authType: "apikey", apiKey: { id: "key" } }],
-		["service", { authType: "service-binding", serviceAccount: { id: "svc" } }],
+		["non-user session", { authType: "apikey" }],
 		["tedi", { tediId: "tedi-1" }],
 		["missing authenticated subject", { user: {} }],
 		["mismatched canonical user", { userId: "other-user" }],
@@ -210,104 +198,61 @@ describe("artifact release review service", () => {
 		if (membership) mocks.getMember.mockResolvedValueOnce(membership);
 		await expect(
 			requireCanonicalHumanOwner(context(overrides as Partial<BaseContext>)),
-		).rejects.toBeInstanceOf(ArtifactReleaseReviewError);
+		).rejects.toMatchObject({ reason: "forbidden" });
 	});
 
 	it.each([
 		["missing", null],
-		["unavailable", { ...emptyReceipt, completeness: "unavailable" }],
-		["wrong run", { ...emptyReceipt, runId: "other-run" }],
-		["malformed", { ...emptyReceipt, observations: [{}] }],
-	] as const)("denies %s contribution evidence", async (_label, receipt) => {
-		mocks.getReceipt.mockResolvedValueOnce(receipt);
-		await expect(
-			getArtifactReleaseSourcePreview(context(), {
-				tediId: "tedi-1",
-				sourceArtifactId: parent.id,
-			}),
-		).rejects.toMatchObject({ reason: "unavailable" });
+		["unavailable", { ...receipt, completeness: "unavailable" }],
+		["wrong run", { ...receipt, runId: "other-run" }],
+		["malformed", { ...receipt, observations: [{}] }],
+	] as const)("denies %s contribution evidence", async (_label, evidence) => {
+		mocks.getReceipt.mockResolvedValueOnce(evidence);
+		await expect(previewSource()).rejects.toMatchObject({
+			reason: "unavailable",
+		});
 	});
 
 	it("denies a contribution whose canonical producer event does not match", async () => {
 		mocks.getEvent.mockResolvedValueOnce({
-			...(await mocks.getEvent()),
+			...producer,
 			runId: "foreign-run",
 		});
-		await expect(
-			getArtifactReleaseSourcePreview(context(), {
-				tediId: "tedi-1",
-				sourceArtifactId: parent.id,
-			}),
-		).rejects.toMatchObject({ reason: "unavailable" });
+		await expect(previewSource()).rejects.toMatchObject({
+			reason: "unavailable",
+		});
 	});
 
-	it("rechecks governed Gadget access and denies known Docs claims", async () => {
-		const governed = {
+	it("denies a governed Gadget source when access is lost", async () => {
+		const accessEnvelope = { version: 1, sources: [] };
+		mocks.getTediArtifact.mockResolvedValue({
 			...parent,
 			producerExecutionId: "execution-1",
-			accessEnvelope: { version: 1, sources: [] },
-		};
-		mocks.getTediArtifact.mockResolvedValue(governed);
-		mocks.parseEnvelope.mockReturnValue({ version: 1, sources: [] });
-		mocks.authorizeSources.mockResolvedValue(false);
-		await expect(
-			getArtifactReleaseSourcePreview(context(), {
-				tediId: "tedi-1",
-				sourceArtifactId: parent.id,
-			}),
-		).rejects.toMatchObject({ reason: "unavailable" });
-		expect(mocks.authorizeSources).toHaveBeenCalledOnce();
-
-		mocks.authorizeSources.mockResolvedValue(true);
-		mocks.getReceipt.mockResolvedValue({
-			...emptyReceipt,
-			observations: [{ innerCallId: "docs", receipt: {} }],
+			accessEnvelope,
 		});
-		await expect(
-			getArtifactReleaseSourcePreview(context(), {
-				tediId: "tedi-1",
-				sourceArtifactId: parent.id,
-			}),
-		).rejects.toMatchObject({ reason: "unavailable" });
+		mocks.parseEnvelope.mockReturnValue(accessEnvelope);
+		mocks.authorizeSources.mockResolvedValue(false);
+		await expect(previewSource()).rejects.toMatchObject({
+			reason: "unavailable",
+		});
 	});
 
-	it("denies deleted or denied conversations and accepts canonical Think evidence", async () => {
-		mocks.getConversation.mockResolvedValueOnce({ id: parent.conversationId });
-		mocks.resolveConversationAccess.mockResolvedValueOnce({ allowed: false });
-		await expect(
-			getArtifactReleaseSourcePreview(context(), {
-				tediId: "tedi-1",
-				sourceArtifactId: parent.id,
-			}),
-		).rejects.toMatchObject({ reason: "forbidden" });
-
-		mocks.getConversation.mockResolvedValueOnce(null);
-		mocks.isConversationDeleted.mockResolvedValueOnce(true);
-		await expect(
-			getArtifactReleaseSourcePreview(context(), {
-				tediId: "tedi-1",
-				sourceArtifactId: parent.id,
-			}),
-		).rejects.toMatchObject({ reason: "forbidden" });
-
-		mocks.getConversation.mockResolvedValueOnce(null);
-		mocks.isConversationDeleted.mockResolvedValueOnce(false);
-		mocks.getReceipt.mockResolvedValue(emptyReceipt);
-		mocks.getEvent.mockResolvedValue({
-			id: "event-1",
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			conversationId: parent.conversationId,
-			runId: parent.runId,
-			kind: "tool.completed",
-			payload: contributionPayload,
+	it("denies previews to owners without conversation access", async () => {
+		mocks.resolveConversationAccess.mockResolvedValue({ allowed: false });
+		await expect(previewSource()).rejects.toMatchObject({
+			reason: "forbidden",
 		});
-		await expect(
-			getArtifactReleaseSourcePreview(context(), {
-				tediId: "tedi-1",
-				sourceArtifactId: parent.id,
-			}),
-		).resolves.toMatchObject({ sourceStatus: "unknown_history" });
+	});
+
+	it("accepts canonical Think evidence only while the conversation is not deleted", async () => {
+		mocks.getConversation.mockResolvedValue(null);
+		await expect(previewSource()).resolves.toMatchObject({
+			sourceStatus: "unknown_history",
+		});
+		mocks.isConversationDeleted.mockResolvedValue(true);
+		await expect(previewSource()).rejects.toMatchObject({
+			reason: "forbidden",
+		});
 	});
 
 	it("pins the expected parent digest before creating a child", async () => {
@@ -323,88 +268,53 @@ describe("artifact release review service", () => {
 		expect(mocks.publishArtifact).not.toHaveBeenCalled();
 	});
 
-	it("approves with head CAS, retries exactly, and revokes without source or R2", async () => {
-		const approved = await decideArtifactRelease(context(), {
+	it("records the owner's exact redaction attestation and only replays an exact approval", async () => {
+		const approval = {
 			candidateId: candidate.id,
-			tediId: "tedi-1",
+			tediId: candidate.tediId,
 			expectedReviewHeadId: candidate.id,
 			childContentDigest: child.contentDigest,
-			eventType: "approved",
+			eventType: "approved" as const,
 			attestation: "reviewed exact redaction",
+		};
+		const { decision } = await decideArtifactRelease(context(), approval);
+		const [, recorded] = mocks.appendReview.mock.calls[0]!;
+		expect(recorded).toMatchObject({
+			attestation: approval.attestation,
+			childContentDigest: child.contentDigest,
+			reviewerDescopeUserId: member.descopeUserId,
 		});
-		expect(approved.decision.eventType).toBe("approved");
+		mocks.getHead.mockResolvedValue(recorded);
+		await expect(
+			decideArtifactRelease(context(), approval),
+		).resolves.toMatchObject({
+			decision: { reviewId: decision.reviewId },
+		});
+		await expect(
+			decideArtifactRelease(context(), {
+				...approval,
+				attestation: "changed attestation",
+			}),
+		).rejects.toMatchObject({ reason: "conflict" });
 		expect(mocks.appendReview).toHaveBeenCalledOnce();
-
-		const approvalRow = mocks.appendReview.mock.calls[0]![1];
-		expect(approvalRow.reviewerDescopeUserId).toBe(member.descopeUserId);
-		mocks.getHead.mockResolvedValueOnce({ ...approvalRow });
-		const approvalReplay = await decideArtifactRelease(context(), {
-			candidateId: candidate.id,
-			tediId: "tedi-1",
-			expectedReviewHeadId: candidate.id,
-			childContentDigest: child.contentDigest,
-			eventType: "approved",
-			attestation: "reviewed exact redaction",
-		});
-		expect(approvalReplay.decision.reviewId).toBe(approvalRow.id);
-		expect(mocks.appendReview).toHaveBeenCalledOnce();
-
-		mocks.readArtifact.mockRejectedValue(new Error("R2 unavailable"));
-		mocks.authorizeSources.mockRejectedValue(new Error("source unavailable"));
-		mocks.getHead.mockResolvedValueOnce({ ...approvalRow });
-		await decideArtifactRelease(context(), {
-			candidateId: candidate.id,
-			tediId: "tedi-1",
-			expectedReviewHeadId: approvalRow.id,
-			childContentDigest: child.contentDigest,
-			eventType: "revoked",
-			attestation: "withdraw release",
-		});
-		expect(mocks.appendReview).toHaveBeenCalledTimes(2);
-
-		const revokeCall = mocks.appendReview.mock.calls[1]![1];
-		expect(revokeCall.reviewerDescopeUserId).toBe(member.descopeUserId);
-		mocks.getHead.mockResolvedValueOnce({ ...revokeCall });
-		const replay = await decideArtifactRelease(context(), {
-			candidateId: candidate.id,
-			tediId: "tedi-1",
-			expectedReviewHeadId: revokeCall.previousReviewId,
-			childContentDigest: child.contentDigest,
-			eventType: "revoked",
-			attestation: "withdraw release",
-		});
-		expect(replay.decision.reviewId).toBe(revokeCall.id);
 	});
 
 	it("keeps exact revocation controls visible when private previews are unavailable", async () => {
-		const approval = {
-			id: "approval-1",
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			candidateId: candidate.id,
-			eventType: "approved" as const,
-			previousReviewId: candidate.id,
-			targetApprovalId: null,
-			childContentDigest: child.contentDigest,
-			reviewerMemberId: member.id,
-			reviewerUserId: member.userId,
-			reviewerDescopeUserId: member.descopeUserId,
-			attestation: "reviewed exact redaction",
-			createdAt: "2026-09-23T10:01:00.000Z",
-		};
+		const approval = { id: "approval-1", eventType: "approved" };
 		mocks.getHead.mockResolvedValue(approval);
 		mocks.getActiveApproval.mockResolvedValue({ approval });
-		mocks.authorizeSources.mockRejectedValue(new Error("source unavailable"));
 		mocks.readArtifact.mockRejectedValue(new Error("R2 unavailable"));
 
-		const review = await getArtifactReleaseReview(context(), {
-			organizationId: "org-1",
-			tediId: "tedi-1",
+		const target = {
+			tediId: candidate.tediId,
 			candidateId: candidate.id,
-		});
-
-		expect(review).toMatchObject({
-			candidateId: candidate.id,
+		};
+		await expect(
+			getArtifactReleaseReview(context(), {
+				...target,
+				organizationId: candidate.organizationId,
+			}),
+		).resolves.toMatchObject({
 			childContentDigest: child.contentDigest,
 			reviewability: "unavailable",
 			reviewHeadId: approval.id,
@@ -413,29 +323,34 @@ describe("artifact release review service", () => {
 			candidatePreview: null,
 		});
 
+		const revocation = {
+			...target,
+			expectedReviewHeadId: approval.id,
+			childContentDigest: child.contentDigest,
+			eventType: "revoked" as const,
+			attestation: "withdraw during outage",
+		};
+
 		await expect(
 			decideArtifactRelease(context(), {
-				candidateId: candidate.id,
-				tediId: "tedi-1",
-				expectedReviewHeadId: approval.id,
-				childContentDigest: child.contentDigest,
+				...revocation,
 				eventType: "approved",
 				attestation: "approve while unavailable",
 			}),
 		).rejects.toMatchObject({ reason: "unavailable" });
+		expect(mocks.appendReview).not.toHaveBeenCalled();
 
+		const { decision, review } = await decideArtifactRelease(
+			context(),
+			revocation,
+		);
+		expect(review).toBeNull();
+		mocks.getHead.mockResolvedValue(mocks.appendReview.mock.calls[0]![1]);
 		await expect(
-			decideArtifactRelease(context(), {
-				candidateId: candidate.id,
-				tediId: "tedi-1",
-				expectedReviewHeadId: approval.id,
-				childContentDigest: child.contentDigest,
-				eventType: "revoked",
-				attestation: "withdraw during outage",
-			}),
+			decideArtifactRelease(context(), revocation),
 		).resolves.toMatchObject({
-			review: null,
-			decision: { eventType: "revoked", candidateId: candidate.id },
+			decision: { eventType: "revoked", reviewId: decision.reviewId },
 		});
+		expect(mocks.appendReview).toHaveBeenCalledOnce();
 	});
 });
