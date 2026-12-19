@@ -1,0 +1,423 @@
+import { afterEach, beforeEach, expect, mock, spyOn, test, vi } from "bun:test";
+import { EventEmitter } from "node:events";
+import type { MessageBoxOptions } from "electron";
+import type { RunOptions, RunResult } from "./shell";
+
+const savedPage = "https://example.os.tedix.dev/work/items/test-job";
+const noop = () => {};
+class Contents extends EventEmitter {
+	crashed = false;
+	destroyed = false;
+	isCrashed = () => this.crashed;
+	isDestroyed = () => this.destroyed;
+	loadURL = mock(async (_url: string) => {});
+	loadFile = mock(async (_path: string) => {});
+	focus = noop;
+	getUserAgent = () => "test";
+	setUserAgent = noop;
+	setWindowOpenHandler = noop;
+}
+
+class View {
+	webContents = new Contents();
+	setBackgroundColor = noop;
+	setBounds = noop;
+	setVisible = noop;
+}
+
+let window: TestWindow;
+class TestWindow extends EventEmitter {
+	visible = true;
+	minimized = false;
+	destroyed = false;
+	isVisible = () => this.visible;
+	isMinimized = () => this.minimized;
+	isDestroyed = () => this.destroyed;
+	getContentBounds = () => ({ width: 900, height: 600 });
+	views: View[] = [];
+	contentView = { addChildView: (view: View) => this.views.push(view) };
+	constructor() {
+		super();
+		window = this;
+	}
+}
+
+const prompts: {
+	options: MessageBoxOptions;
+	answer: (response: { response: number }) => void;
+}[] = [];
+const openExternal = mock(async (_url: string) => {});
+const writeText = mock((_text: string) => {});
+const relaunch = mock(noop);
+const quit = mock(noop);
+const startRunners = mock(noop);
+const stopRunners = mock(noop);
+const restartRunners = mock(noop);
+const restartSupervisor = mock(noop);
+const run =
+	mock<
+		(command: string, args: string[], opts?: RunOptions) => Promise<RunResult>
+	>();
+const log = mock((_line: string) => {});
+const windowState = { quitting: false };
+mock.module("electron", () => ({
+	BrowserWindow: TestWindow,
+	WebContentsView: View,
+	app: { getVersion: () => "1.0", relaunch, quit },
+	clipboard: { writeText },
+	shell: { openExternal },
+	dialog: {
+		showMessageBox: (_window: TestWindow, options: MessageBoxOptions) => {
+			const result = Promise.withResolvers<{ response: number }>();
+			options.signal?.addEventListener(
+				"abort",
+				() => {
+					result.resolve({ response: options.cancelId! });
+				},
+				{ once: true },
+			);
+			prompts.push({ options, answer: result.resolve });
+			return result.promise;
+		},
+	},
+}));
+mock.module("./desktop-window-state", () => ({
+	windowState,
+	osOrigin: () => "https://os.tedix.dev",
+}));
+mock.module("./window-bounds", () => ({
+	savedBounds: () => undefined,
+	defaultBounds: () => ({}),
+	saveBounds: noop,
+}));
+mock.module("./setup-login-recovery", () => ({
+	loginRecoveryState: () => ({}),
+}));
+mock.module("./setup-runtime", () => ({
+	settings: () => ({}),
+	saveSettings: noop,
+}));
+mock.module("./setup-state", () => ({
+	setupState: () => ({ report: "test diagnostics" }),
+}));
+mock.module("./update", () => ({ readyVersion: () => "2.0" }));
+mock.module("./log", () => ({ log }));
+mock.module("./runners", () => ({ startRunners, stopRunners, restartRunners }));
+mock.module("./cli", () => ({ restartSupervisor }));
+mock.module("./shell", () => ({ run }));
+
+const { createMainWindow } = await import("./desktop-main-window");
+const { runFolderTasks } = await import("./local-tasks");
+const applyUpdate = mock(async () => {});
+const findSidebar = mock(async () => {});
+const watchSidebar = mock(async () => {});
+
+beforeEach(() => {
+	vi.useFakeTimers({ now: 1 });
+	prompts.length = 0;
+	windowState.quitting = false;
+	for (const spy of [
+		openExternal,
+		writeText,
+		applyUpdate,
+		relaunch,
+		quit,
+		startRunners,
+		stopRunners,
+		restartRunners,
+		restartSupervisor,
+		findSidebar,
+		watchSidebar,
+		log,
+	]) {
+		spy.mockClear();
+	}
+	run.mockReset();
+});
+
+afterEach(() => {
+	window?.emit("closed");
+	vi.clearAllTimers();
+	vi.useRealTimers();
+});
+
+function openWindow() {
+	createMainWindow({
+		root: import.meta.dir,
+		localPage: {},
+		cloudWaits: () => true,
+		updateDock: noop,
+		clearTrayCount: noop,
+		readAppSignIn: async () => {},
+		taskPageOpened: noop,
+		openSetupChecklist: noop,
+		navigation: { configureWindowOpen: noop, configureOsNavigation: noop },
+		restartOverlay: {
+			showRestarting: async () => {},
+			hideRestarting: noop,
+			view: undefined,
+			pageBack: Promise.resolve(),
+		},
+		updates: {
+			checkOnFocus: noop,
+			applyUpdate,
+			setUpdateButton: noop,
+			updateView: () => ({
+				kind: "ready",
+				text: "Ready",
+				label: "Ready",
+				place: "corner",
+				dark: false,
+			}),
+			noteEntry: noop,
+			overlay: { sidebarSpot: null, sidebarMoving: false, width: 0, height: 0 },
+			findSidebar,
+			watchSidebar,
+			restoreSidebarRoom: noop,
+			setPageDark: noop,
+			publishUpdate: noop,
+		},
+	});
+	const [os, ...otherViews] = window.views;
+	const contents = os!.webContents;
+	contents.emit("did-navigate-in-page", {}, savedPage + "?filter=test", true);
+	return { contents, otherViews };
+}
+
+async function choose(label: string) {
+	const prompt = prompts.at(-1)!;
+	expect(prompt.options.buttons).toContain(label);
+	prompt.answer({ response: prompt.options.buttons!.indexOf(label) });
+	await Promise.resolve();
+}
+
+test("a persistent OS hang offers one Retry, then stops at the browser and diagnostics choices", async () => {
+	const { contents, otherViews } = openWindow();
+	window.minimized = true;
+	contents.emit("unresponsive");
+	vi.advanceTimersByTime(10_000);
+	expect(prompts).toHaveLength(0);
+	window.minimized = false;
+	window.emit("restore");
+	expect(prompts).toHaveLength(1);
+	expect(contents.loadURL).not.toHaveBeenCalled();
+	const load = Promise.withResolvers<void>();
+	contents.loadURL.mockReturnValueOnce(load.promise);
+	await choose("Retry");
+	expect(contents.loadURL.mock.calls).toEqual([[savedPage]]);
+
+	contents.emit("unresponsive");
+	contents.emit("did-fail-load", {}, -2, savedPage, true);
+	vi.advanceTimersByTime(10_000);
+	expect(prompts).toHaveLength(2);
+	expect(prompts[1]!.options.buttons).toEqual([
+		"Open in browser",
+		"Copy diagnostics",
+		"Cancel",
+	]);
+	vi.advanceTimersByTime(60_000);
+	await choose("Copy diagnostics");
+	expect(writeText.mock.calls).toEqual([["test diagnostics"]]);
+	expect(prompts[2]!.options.buttons).not.toContain("Retry");
+	await choose("Open in browser");
+	expect(openExternal.mock.calls).toEqual([[savedPage]]);
+	window.emit("show");
+	await choose("Cancel");
+	window.emit("restore");
+	contents.emit("unresponsive");
+	vi.advanceTimersByTime(60_000);
+	expect(prompts).toHaveLength(4);
+	expect(contents.loadURL).toHaveBeenCalledTimes(1);
+	expect(applyUpdate).not.toHaveBeenCalled();
+	for (const view of otherViews)
+		expect(view.webContents.loadURL).not.toHaveBeenCalled();
+	load.reject(new Error("load interrupted"));
+});
+
+test("a transient OS hang cancels its timer and a late Retry answer is ignored", async () => {
+	const { contents, otherViews } = openWindow();
+	for (const view of otherViews) view.webContents.emit("unresponsive");
+	window.emit("show");
+	contents.emit("unresponsive");
+	findSidebar.mockClear();
+	vi.advanceTimersByTime(9_999);
+	expect(findSidebar).not.toHaveBeenCalled();
+	contents.emit("responsive");
+	vi.advanceTimersByTime(10_001);
+	expect(findSidebar).toHaveBeenCalled();
+	expect(prompts).toHaveLength(0);
+
+	contents.emit("unresponsive");
+	vi.advanceTimersByTime(10_000);
+	const dialog = prompts[0]!;
+	dialog.answer({ response: 0 });
+	contents.emit("responsive");
+	await Promise.resolve();
+	expect(dialog.options.signal?.aborted).toBe(true);
+	expect(contents.loadURL).not.toHaveBeenCalled();
+});
+
+test("renderer exit cancels hang recovery and keeps crash retries at 500, 1000 and 2000 ms", async () => {
+	const { contents } = openWindow();
+	contents.emit("unresponsive");
+	vi.advanceTimersByTime(10_000);
+	const dialog = prompts[0]!;
+	dialog.answer({ response: 0 });
+	contents.crashed = true;
+	contents.emit("render-process-gone", {}, { reason: "crashed" });
+	contents.emit("render-process-gone", {}, { reason: "crashed" });
+	await Promise.resolve();
+	expect(dialog.options.signal?.aborted).toBe(true);
+
+	for (const [index, delay] of [500, 1_000, 2_000].entries()) {
+		vi.advanceTimersByTime(delay - 1);
+		expect(contents.loadURL).toHaveBeenCalledTimes(index);
+		vi.advanceTimersByTime(1);
+		expect(contents.loadURL.mock.calls[index]).toEqual([savedPage]);
+		contents.emit("render-process-gone", {}, { reason: "crashed" });
+	}
+	vi.advanceTimersByTime(20_000);
+	expect(contents.loadURL).toHaveBeenCalledTimes(3);
+	expect(prompts).toHaveLength(2);
+	expect(prompts[1]!.options.buttons).toContain("Install 2.0");
+	await choose("Cancel");
+});
+
+test.each(["close", "destroy", "clean exit", "quit"])(
+	"%s stops pending hang recovery",
+	(action) => {
+		const { contents } = openWindow();
+		contents.emit("unresponsive");
+		switch (action) {
+			case "close":
+				window.destroyed = true;
+				window.emit("closed");
+				break;
+			case "destroy":
+				contents.destroyed = true;
+				contents.emit("destroyed");
+				break;
+			case "clean exit":
+				contents.emit("render-process-gone", {}, { reason: "clean-exit" });
+				break;
+			case "quit":
+				windowState.quitting = true;
+				break;
+		}
+		vi.advanceTimersByTime(20_000);
+		expect(prompts).toHaveLength(0);
+		expect(contents.loadURL).not.toHaveBeenCalled();
+	},
+);
+
+test("the same folder job and Attempt heartbeat and finish once after OS view recovery", async () => {
+	const { contents } = openWindow();
+	const job = { id: "test-job", attemptId: "test-attempt" };
+	const calls: { path: string; input: unknown }[] = [];
+	const execution = Promise.withResolvers<RunOptions>();
+	const result = Promise.withResolvers<RunResult>();
+	const heartbeat = Promise.withResolvers<unknown>();
+	const settlement = Promise.withResolvers<unknown>();
+	const cancelled = mock(noop);
+	run.mockImplementation(async (_command, _args, options) => {
+		options?.signal?.addEventListener("abort", cancelled, { once: true });
+		execution.resolve(options!);
+		return result.promise;
+	});
+	const respond = async (
+		url: Parameters<typeof fetch>[0],
+		init?: RequestInit,
+	) => {
+		const path = String(url).replace("http://localhost:8790/rpc/", "");
+		const input: unknown = JSON.parse(String(init?.body)).json;
+		calls.push({ path, input });
+		switch (path) {
+			case "workItems/list":
+				return Response.json({
+					json: {
+						data: [
+							{
+								id: job.id,
+								title: "Test",
+								executorType: "external_agent",
+								executorId: "claude-code",
+								dispatchState: "ready",
+							},
+						],
+					},
+				});
+			case "externalAgentIdentity/openOwnerHostSession":
+				return Response.json({ json: { session: { id: "test-session" } } });
+			case "workItems/startAttempt":
+				return Response.json({ json: { attempt: { id: job.attemptId } } });
+			case "workItems/heartbeatAttempt":
+				heartbeat.resolve(input);
+				return Response.json({ json: {} });
+			case "workItems/settleAttempt":
+				settlement.resolve(input);
+				return Response.json({ json: {} });
+			default:
+				throw new Error("Unexpected request " + path);
+		}
+	};
+	const fetchMock = spyOn(globalThis, "fetch").mockImplementation(
+		Object.assign(respond, { preconnect: fetch.preconnect }),
+	);
+	const controller = new AbortController();
+	try {
+		runFolderTasks(
+			import.meta.dir,
+			{ workspaceId: "w", projectId: "p", appId: "a" },
+			[{ executor: "claude-code", label: "Test", command: "test-agent" }],
+			controller.signal,
+		);
+		const executionOptions = await execution.promise;
+		contents.emit("unresponsive");
+		vi.advanceTimersByTime(10_000);
+		const load = Promise.withResolvers<void>();
+		contents.loadURL.mockReturnValueOnce(load.promise);
+		await choose("Retry");
+		contents.emit("responsive");
+		load.resolve();
+		expect(contents.loadURL.mock.calls).toEqual([[savedPage]]);
+		vi.advanceTimersByTime(50_000);
+		expect(await heartbeat.promise).toEqual(job);
+		expect(prompts).toHaveLength(1);
+		expect(executionOptions.signal?.aborted).toBe(false);
+		expect(cancelled).not.toHaveBeenCalled();
+		result.resolve({
+			ok: true,
+			output: JSON.stringify({ result: "Finished once" }),
+		});
+		expect(await settlement.promise).toEqual({
+			...job,
+			outcome: "succeeded",
+			summary: "Finished once",
+		});
+		expect(
+			calls.filter(({ path }) => path === "workItems/startAttempt"),
+		).toEqual([{ path: "workItems/startAttempt", input: { id: job.id } }]);
+		for (const path of [
+			"externalAgentIdentity/openOwnerHostSession",
+			"workItems/settleAttempt",
+		]) {
+			expect(calls.filter((call) => call.path === path)).toHaveLength(1);
+		}
+		expect(run).toHaveBeenCalledTimes(1);
+		for (const spy of [
+			relaunch,
+			quit,
+			applyUpdate,
+			startRunners,
+			stopRunners,
+			restartRunners,
+			restartSupervisor,
+		]) {
+			expect(spy).not.toHaveBeenCalled();
+		}
+	} finally {
+		controller.abort();
+		result.resolve({ ok: true, output: "Test ended" });
+		fetchMock.mockRestore();
+	}
+});

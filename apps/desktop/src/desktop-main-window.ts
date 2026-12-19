@@ -21,6 +21,9 @@ import { setupState } from "./setup-state";
 import { readyVersion } from "./update";
 import { defaultBounds, saveBounds, savedBounds } from "./window-bounds";
 
+const HANG_GRACE_MS = 10_000;
+const HANG_RETRY_INTERVAL_MS = 60_000;
+
 export type MainWindowUpdates = Pick<
 	ReturnType<typeof createDesktopUpdates>,
 	| "checkOnFocus"
@@ -219,48 +222,118 @@ export function createMainWindow({
 	windowState.layoutMain = layout;
 	layout();
 	window.on("resize", layout);
+	const contents = view.webContents;
 	let sidebarTimer: ReturnType<typeof setInterval> | undefined;
-	let recovery: ReturnType<typeof setTimeout> | undefined;
+	let crashTimer: ReturnType<typeof setTimeout> | undefined;
 	const crashes: number[] = [];
 	let lastPage: string | undefined;
 	const fallbackPage = () => lastPage ?? `${osOrigin()}/chat`;
 	let recoveryReason: string | undefined;
+	type Hang = {
+		timer?: ReturnType<typeof setTimeout>;
+		showChoices?: boolean;
+		dialog?: AbortController;
+	};
+	let hang: Hang | undefined;
+	let retryingHang = false;
+	let nextHangRetry = 0;
+	const canRecover = () =>
+		!windowState.quitting && !window.isDestroyed() && !contents.isDestroyed();
+	const isVisible = () => window.isVisible() && !window.isMinimized();
+	const clearHang = () => {
+		clearTimeout(hang?.timer);
+		const active = hang;
+		hang = undefined;
+		active?.dialog?.abort();
+	};
+	const waitForResponse = (active: Hang) => {
+		active.showChoices = false;
+		active.timer = setTimeout(() => {
+			active.timer = undefined;
+			if (!canRecover() || contents.isCrashed()) return;
+			active.showChoices = true;
+			void showRecovery();
+		}, HANG_GRACE_MS);
+	};
 	let showingRecovery = false;
 	const showRecovery = async () => {
-		if (showingRecovery || !window.isVisible() || window.isMinimized()) return;
+		if (showingRecovery || !canRecover() || !isVisible()) return;
 		showingRecovery = true;
 		try {
-			while (recoveryReason && !windowState.quitting && !window.isDestroyed()) {
+			while (canRecover()) {
+				const active = hang?.showChoices ? hang : undefined;
+				if (!active && (hang || !recoveryReason)) return;
+				if (active && !isVisible()) return;
+				const canRetry =
+					!active || (!retryingHang && Date.now() >= nextHangRetry);
 				const version = readyVersion();
-				const buttons = ["Retry", "Open in browser", "Copy diagnostics"];
-				if (version && updates.updateView().kind === "ready")
-					buttons.push(`Install ${version}`);
+				const install =
+					!active && version && updates.updateView().kind === "ready"
+						? `Install ${version}`
+						: undefined;
+				const buttons = [
+					...(canRetry ? ["Retry"] : []),
+					"Open in browser",
+					"Copy diagnostics",
+				];
+				if (install) buttons.push(install);
 				buttons.push("Cancel");
+				const controller = active && new AbortController();
+				if (active) active.dialog = controller;
 				const { response } = await dialog.showMessageBox(window, {
 					type: "info",
-					message: "Couldn’t open Tedix",
-					detail: recoveryReason,
+					message: active ? "Tedix isn’t responding" : "Couldn’t open Tedix",
+					detail: active
+						? canRetry
+							? "Retry to reload the Tedix page."
+							: "You can open the Tedix page in your browser."
+						: recoveryReason,
 					buttons,
 					cancelId: buttons.length - 1,
+					signal: controller?.signal,
 				});
-				if (!recoveryReason || windowState.quitting || window.isDestroyed())
-					return;
-				if (response === 2) {
+				if (!canRecover()) return;
+				if (controller?.signal.aborted) continue;
+				if (active) {
+					active.dialog = undefined;
+					if (!isVisible() || contents.isCrashed()) return;
+				} else {
+					if (hang) continue;
+					if (!recoveryReason) return;
+				}
+				const choice = buttons[response];
+				if (choice === "Copy diagnostics") {
 					clipboard.writeText(setupState().report.slice(0, 20_000));
 					continue;
 				}
-				if (response === 0) {
+				if (choice === "Retry" && active) {
+					recoveryReason = undefined;
+					nextHangRetry = Date.now() + HANG_RETRY_INTERVAL_MS;
+					retryingHang = true;
+					waitForResponse(active);
+					void contents.loadURL(fallbackPage()).then(
+						() => {
+							retryingHang = false;
+							if (hang === active) clearHang();
+						},
+						() => {
+							retryingHang = false;
+						},
+					);
+				} else if (choice === "Retry") {
 					crashes.length = 0;
 					recoveryReason = undefined;
-					void view.webContents.loadURL(fallbackPage()).catch(() => {});
-				} else if (response === 1) {
+					void contents.loadURL(fallbackPage()).catch(() => {});
+				} else if (choice === "Open in browser") {
 					void shell.openExternal(fallbackPage()).catch(() => {});
 				} else if (
-					response === 3 &&
-					buttons.length === 5 &&
+					install &&
+					choice === install &&
 					readyVersion() === version
 				) {
 					void updates.applyUpdate();
+				} else if (active) {
+					active.showChoices = false;
 				}
 				return;
 			}
@@ -273,7 +346,13 @@ export function createMainWindow({
 	view.webContents.on(
 		"did-fail-load",
 		(_event, code, _description, url, main) => {
-			if (!main || code === -3 || windowState.quitting || !isOsPage(url))
+			if (
+				hang ||
+				!main ||
+				code === -3 ||
+				windowState.quitting ||
+				!isOsPage(url)
+			)
 				return;
 			lastPage ??= recoveryPage(url);
 			recoveryReason = `The Tedix page couldn’t load (error ${code}). Check your connection and try again.`;
@@ -281,7 +360,7 @@ export function createMainWindow({
 		},
 	);
 	const refreshSidebar = () => {
-		if (view.webContents.isDestroyed() || view.webContents.isCrashed()) return;
+		if (hang || contents.isDestroyed() || contents.isCrashed()) return;
 		void findSidebar();
 		void watchSidebar();
 	};
@@ -298,18 +377,38 @@ export function createMainWindow({
 	window.on("restore", resumeSidebar);
 	window.on("hide", pauseSidebar);
 	window.on("minimize", pauseSidebar);
-	window.once("closed", () => {
+	const clearCrashTimer = () => {
+		clearTimeout(crashTimer);
+		crashTimer = undefined;
+	};
+	const stopRecovery = () => {
 		pauseSidebar();
-		clearTimeout(recovery);
+		clearHang();
+		clearCrashTimer();
+	};
+	window.once("closed", stopRecovery);
+	contents.once("destroyed", stopRecovery);
+	contents.on("unresponsive", () => {
+		if (hang || !canRecover() || contents.isCrashed()) return;
+		log("OS page became unresponsive");
+		hang = {};
+		waitForResponse(hang);
+	});
+	contents.on("responsive", () => {
+		if (hang) log("OS page responded again");
+		clearHang();
 	});
 	// Reload only the OS page. A renderer failure must not restart runners.
-	view.webContents.on("render-process-gone", (_event, { reason }) => {
-		clearTimeout(recovery);
+	contents.on("render-process-gone", (_event, { reason }) => {
+		clearHang();
 		if (
-			windowState.quitting ||
+			!canRecover() ||
 			!["crashed", "oom", "killed", "abnormal-exit"].includes(reason)
-		)
+		) {
+			clearCrashTimer();
 			return;
+		}
+		if (crashTimer) return;
 		const now = Date.now();
 		while (crashes.length && now - crashes[0]! >= 60_000) crashes.shift();
 		log(`OS renderer ended (${reason})`);
@@ -320,16 +419,10 @@ export function createMainWindow({
 			return;
 		}
 		crashes.push(now);
-		recovery = setTimeout(
+		crashTimer = setTimeout(
 			() => {
-				const contents = view.webContents;
-				if (
-					windowState.quitting ||
-					window.isDestroyed() ||
-					contents.isDestroyed() ||
-					!contents.isCrashed()
-				)
-					return;
+				crashTimer = undefined;
+				if (!canRecover() || !contents.isCrashed()) return;
 				void contents.loadURL(fallbackPage()).catch(() => {});
 			},
 			500 * 2 ** (crashes.length - 1),
@@ -366,7 +459,7 @@ export function createMainWindow({
 	// Page addresses without anything after `?` or `#`, to trace a sign-in.
 	view.webContents.on("did-navigate", (_event, url, status) => {
 		clearTrayCount();
-		if (status >= 400 && isOsPage(url)) {
+		if (status >= 400 && !hang && isOsPage(url)) {
 			lastPage ??= recoveryPage(url);
 			recoveryReason = `Tedix couldn’t load the page (HTTP ${status}). Try again in a moment.`;
 			void showRecovery();
