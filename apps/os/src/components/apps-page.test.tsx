@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { AppListItem } from "@tedix/api-contract/schemas/app";
 import type { UserConnection } from "@tedix/api-contract/schemas/connections";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -9,6 +10,7 @@ import {
 	userConnectionsQueryOptions,
 } from "@/lib/query-options/connections";
 import { AppsPage } from "./apps-page";
+import { appMcpHost, filterInstalledApps } from "./apps-page-model";
 
 vi.mock("@/hooks/use-installed-apps", () => ({
 	useInstalledApps: () => ({
@@ -28,6 +30,40 @@ vi.mock("@/lib/connections-permissions", async (importOriginal) => ({
 	useCanManageConnections: () => false,
 	useCanManagePersonalOauthConnections: () => true,
 }));
+
+it.each([
+	["example.os.tedix.tech", "calendar.mcp.tedix.tech"],
+	["example.os.tedix.dev", "calendar.mcp.tedix.dev"],
+	["localhost", "calendar.mcp.tedix.dev"],
+])(
+	"uses the MCP address for %s in app details and search",
+	(hostname, address) => {
+		const app: AppListItem = {
+			id: "8cdf6652-0ab1-47be-8c45-6e3b7c700d31",
+			name: "Calendar",
+			slug: "calendar",
+			domain: null,
+			description: null,
+			logoUrl: null,
+			visibility: null,
+			discoveryStatus: null,
+			customMcpDomain: null,
+			appStoreStatus: null,
+			createdAt: null,
+			updatedAt: null,
+		};
+		vi.stubGlobal("window", { location: { hostname } });
+		try {
+			expect(appMcpHost(app)).toBe(address);
+			expect(filterInstalledApps([app], address)).toEqual([app]);
+			expect(appMcpHost({ ...app, customMcpDomain: "mcp.example.com" })).toBe(
+				"mcp.example.com",
+			);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	},
+);
 
 it("shows an inline error and re-enables Reconnect when OAuth rejects", async () => {
 	const oauth = Promise.withResolvers<void>();

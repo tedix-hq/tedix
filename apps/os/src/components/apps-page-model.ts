@@ -8,6 +8,7 @@ import type {
 	UserConnection,
 } from "@tedix/api-contract/schemas/connections";
 import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connection-inventory";
+import { resolveOsPlatformDomain } from "@/shared/os-tenant";
 
 export type ChipTone = "neutral" | "active" | "blocked" | "done" | "warn";
 
@@ -48,12 +49,13 @@ export function badgeTone(badge: EligibilityBadge): ChipTone {
 	return badge === "ready" ? "done" : "warn";
 }
 
-/**
- * No contract field carries the MCP URL on list rows; the platform convention
- * is `{slug}.mcp.tedix.dev`, with customMcpDomain overriding when set.
- */
 export function appMcpHost(app: AppListItem): string {
-	return app.customMcpDomain ?? `${app.slug}.mcp.tedix.dev`;
+	const hostname =
+		typeof window === "undefined" ? "" : window.location.hostname;
+	return (
+		app.customMcpDomain ??
+		`${app.slug}.mcp.${resolveOsPlatformDomain(hostname)}`
+	);
 }
 
 export function filterInstalledApps(
