@@ -233,7 +233,9 @@ export async function archiveLowConfidence(
 
 /**
  * Bi-temporal invalidation: mark a fact as no longer valid without deleting it.
- * Sets validTo = now, preserving history for provenance queries.
+ * Sets validTo = now, preserving history for provenance queries. A fact that
+ * is missing or already invalid keeps its first validTo, records no change,
+ * and spends no change budget.
  */
 export async function invalidateFact(
 	db: DbClient,
@@ -244,14 +246,21 @@ export async function invalidateFact(
 ): Promise<void> {
 	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const { organizationId } = normalizeTenantScope(tenantScope);
-	if (
-		recordChange?.reserve &&
-		(await recordChange.reserve(organizationId, 1)) === 0
-	) {
-		return;
+	const stillValid = and(
+		eq(memoryFacts.organizationId, organizationId),
+		eq(memoryFacts.id, factId),
+		isNull(memoryFacts.validTo),
+	);
+	if (recordChange?.reserve) {
+		const [eligible] = await db
+			.select({ id: memoryFacts.id })
+			.from(memoryFacts)
+			.where(stillValid);
+		if (!eligible) return;
+		if ((await recordChange.reserve(organizationId, 1)) === 0) return;
 	}
 	const now = new Date().toISOString();
-	const mutation = db
+	const [fact] = await db
 		.update(memoryFacts)
 		.set({
 			validTo: now,
@@ -260,26 +269,11 @@ export async function invalidateFact(
 				? jsonWrite(db, memoryFacts.metadata, ["invalidationReason"], reason)
 				: undefined,
 		})
-		.where(
-			and(
-				eq(memoryFacts.organizationId, organizationId),
-				eq(memoryFacts.id, factId),
-			),
-		);
-	const changed = recordChange
-		? await mutation.returning()
-		: (await mutation, []);
-	const [fact] = await db
-		.select({ orgId: memoryFacts.organizationId })
-		.from(memoryFacts)
-		.where(
-			and(
-				eq(memoryFacts.organizationId, organizationId),
-				eq(memoryFacts.id, factId),
-			),
-		);
-	if (fact) await refreshConsolidatedForFact(db, tenantScope, factId);
-	for (const row of changed) await recordChange?.(row);
+		.where(stillValid)
+		.returning();
+	if (!fact) return;
+	await refreshConsolidatedForFact(db, tenantScope, factId);
+	await recordChange?.(fact);
 }
 
 /** Promote retrieved probation facts unless the evidence check rejected them. */

@@ -182,7 +182,22 @@ for (const store of ["d1", "postgres"] as const)
 					observationIds,
 				);
 
-			await invalidateFact(db, scope, "source-a", "withdrawn");
+			let reserved = 0;
+			const recorded: string[] = [];
+			const recordChange = Object.assign(
+				async (fact: { id: string }) => void recorded.push(fact.id),
+				{ reserve: async (_org: string, n: number) => ((reserved += n), n) },
+			);
+			await invalidateFact(db, scope, "source-a", "withdrawn", recordChange);
+			const firstValidTo = (await factOf(scope, "source-a"))?.validTo;
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			await invalidateFact(db, scope, "source-a", "again", recordChange);
+			await invalidateFact(db, scope, "missing", "gone", recordChange);
+			expect({ reserved, recorded }).toEqual({
+				reserved: 1,
+				recorded: ["source-a"],
+			});
+			expect((await factOf(scope, "source-a"))?.validTo).toBe(firstValidTo);
 			expect(
 				(
 					await listMemoryObservations(db, scope, { includeHistory: true })
