@@ -1,7 +1,7 @@
-import { OrganizationMetadataSchema } from "@tedix/api-contract/schemas/organization-metadata";
+import { TediWidgetExperienceSchema } from "@tedix/api-contract/schemas/tedi-widget-experience";
 import { type TediWidgetConfig } from "@/lib/tedi-widget-config";
 
-export const schema = OrganizationMetadataSchema.shape.tediWidget.unwrap();
+export const schema = TediWidgetExperienceSchema;
 export const same = (a: unknown, b: unknown) =>
 	JSON.stringify(a) === JSON.stringify(b);
 

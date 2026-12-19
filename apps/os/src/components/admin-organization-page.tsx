@@ -19,7 +19,7 @@ import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
  */
 
 import { useQuery } from "@tanstack/react-query";
-import type { OrganizationFeatures } from "@tedix/api-contract/schemas/organization-metadata";
+import type { OrganizationFeatures } from "@tedix/api-contract/schemas/organization-features";
 import { lazy, Suspense } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";

@@ -3,7 +3,7 @@
  * (`organizations.getFeatures`).
  */
 
-import type { OrganizationFeatures } from "@tedix/api-contract/schemas/organization-metadata";
+import type { OrganizationFeatures } from "@tedix/api-contract/schemas/organization-features";
 import {
 	AppWindow,
 	ChartBar,

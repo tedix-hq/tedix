@@ -1,4 +1,4 @@
-import { ProviderOnboardingSchema } from "../schemas/organization-metadata";
+import { ProviderOnboardingSchema } from "../schemas/provider-onboarding";
 import {
 	EmbeddedWidgetAccessPolicySchema,
 	EmbeddedWidgetAccessConfigurationSchema,

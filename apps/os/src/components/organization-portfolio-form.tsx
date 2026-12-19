@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
 	PortfolioBucketsSchema,
 	type PortfolioBucket,
-} from "@tedix/api-contract/schemas/organization-metadata";
+} from "@tedix/api-contract/schemas/organization-portfolio";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";

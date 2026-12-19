@@ -47,11 +47,11 @@ import {
 	ApiKeyStatusSchema,
 	CreateApiKeyInputSchema,
 } from "../schemas/organization-api-keys";
+import { OrganizationFeaturesSchema } from "../schemas/organization-features";
 import {
-	OrganizationFeaturesSchema,
 	SsoSetupSuiteSettingsSchema,
 	SsoStatusSchema,
-} from "../schemas/organization-metadata";
+} from "../schemas/organization-sso";
 import { organizationMcpGrantProcedures } from "@tedix/api-contract/contracts/organizations-mcp-grants";
 import { organizationOnboardingProcedures } from "@tedix/api-contract/contracts/organizations-onboarding";
 import { organizationMembershipProcedures } from "@tedix/api-contract/contracts/organizations-membership";

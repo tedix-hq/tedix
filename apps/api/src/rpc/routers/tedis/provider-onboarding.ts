@@ -1,4 +1,4 @@
-import { ProviderOnboardingSchema } from "@tedix/api-contract/schemas/organization-metadata";
+import { ProviderOnboardingSchema } from "@tedix/api-contract/schemas/provider-onboarding";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
 import { setProviderOnboardingConfiguration } from "@tedix/db/queries/organizations/provider-settings";
 import { auditActor, emitAuditEvent } from "../../audit-helpers";

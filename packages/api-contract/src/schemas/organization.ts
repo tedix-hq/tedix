@@ -5,10 +5,8 @@
 
 import * as z from "zod";
 import { OrganizationPermissionSchema } from "./user-settings";
-import {
-	OrganizationFeaturesSchema,
-	OrganizationMetadataSchema,
-} from "./organization-metadata";
+import { OrganizationFeaturesSchema } from "./organization-features";
+import { OrganizationMetadataSchema } from "./organization-metadata";
 
 // =============================================================================
 // ENUMS
