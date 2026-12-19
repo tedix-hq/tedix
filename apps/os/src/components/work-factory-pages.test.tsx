@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vite-plus/test";
-import { EvidenceReference } from "./work-item-ledgers";
+import { EvidenceReference } from "./work-evidence-reference";
 import { WorkItemStatusSummary } from "./work-item-status";
 
 it("explains the executor wait alongside the required capabilities and authorities", () => {

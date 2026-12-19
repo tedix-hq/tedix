@@ -24,7 +24,7 @@ import { WorkActorAvatar } from "./work-actor-avatar";
 import { commentEditedAt, WorkItemCommentBody } from "./work-item-comment-body";
 import { WorkItemCommentComposer } from "./work-item-comment-composer";
 import { WorkItemDescription } from "./work-item-description";
-import { WorkHistory } from "./work-item-ledgers";
+import { WorkHistory } from "./work-item-history";
 import type { PrincipalNames } from "./work-item-status";
 import { PageControls, type useCursorPaging } from "./work-operations-shared";
 

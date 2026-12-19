@@ -5,8 +5,8 @@ import * as z from "zod";
 import type { WorkFactoryCursor } from "@/lib/query-options/work";
 import { WorkRoutingHistory } from "./routing-history";
 import { WorkItemRoutingMode } from "./work-item-attempts";
-import { WorkRunsLedger } from "./work-item-ledgers";
 import { WorkItemRunSection } from "./work-item-run-section";
+import { WorkRunsLedger } from "./work-item-runs-ledger";
 import type { PrincipalNames } from "./work-item-status";
 import { PageControls, type useCursorPaging } from "./work-operations-shared";
 
