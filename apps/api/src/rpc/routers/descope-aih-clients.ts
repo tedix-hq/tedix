@@ -1,3 +1,4 @@
+import { ORPCError } from "@orpc/server";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import type { AihEnv } from "@tedix/auth/aih-config";
 import {
@@ -107,6 +108,27 @@ function extractApprovedScopeNames(
 	return sortedUnique(names);
 }
 
+/**
+ * Run a Descope helper call and report its plain-Error failure as
+ * BAD_GATEWAY with the Descope message. ORPCErrors pass through unchanged.
+ */
+async function descopeGateway<T>(
+	action: string,
+	run: () => Promise<T>,
+): Promise<T> {
+	try {
+		return await run();
+	} catch (error) {
+		if (error instanceof ORPCError) throw error;
+		throw createError(
+			ErrorCodes.BAD_GATEWAY,
+			error instanceof Error
+				? `${action} failed: ${error.message}`
+				: `${action} failed`,
+		);
+	}
+}
+
 function slugifyTag(value: string): string {
 	return value
 		.toLowerCase()
@@ -119,13 +141,8 @@ export const createMcpClientProcedure = authedOs.createMcpClient
 	.handler(async ({ input, context }) => {
 		assertAihManagementAccess(context);
 		const aihEnv = requireAihEnv(context.env);
-		// Delegate to the canonical helper, which handles the request (including
-		// retry/base-url policy) and the nested-client response shape. Rethrow as
-		// createError to preserve this procedure's error envelope (the helper
-		// throws plain Error).
-		let client: Awaited<ReturnType<typeof createDescopeMcpServerClient>>;
-		try {
-			client = await createDescopeMcpServerClient(aihEnv, {
+		const client = await descopeGateway("AIH client create", () =>
+			createDescopeMcpServerClient(aihEnv, {
 				name: input.name,
 				mcpServerId: input.mcpServerId,
 				scopes: input.scopes,
@@ -133,15 +150,8 @@ export const createMcpClientProcedure = authedOs.createMcpClient
 				approvedCallbackUrls: input.approvedCallbackUrls,
 				logo: input.logo,
 				forceAddAllAuthorizationInfo: input.forceAddAllAuthorizationInfo,
-			});
-		} catch (error) {
-			throw createError(
-				ErrorCodes.BAD_GATEWAY,
-				error instanceof Error
-					? `AIH client create failed: ${error.message}`
-					: "AIH client create failed",
-			);
-		}
+			}),
+		);
 		// Create returns credentials only. Record the supplied scopes and tags;
 		// null means the provider chose the value.
 		await recordClientChange(
@@ -181,17 +191,21 @@ export const updateMcpClientProcedure = authedOs.updateMcpClient
 	.handler(async ({ input, context }) => {
 		assertAihManagementAccess(context);
 		const aihEnv = requireAihEnv(context.env);
-		const previous = await loadClientBeforeChange(aihEnv, input);
+		const previous = await descopeGateway("AIH client read", () =>
+			loadClientBeforeChange(aihEnv, input),
+		);
 		forgetMcpServerClients(input.mcpServerId, input.id);
-		const client = await updateDescopeMcpServerClient(aihEnv, {
-			id: input.id,
-			mcpServerId: input.mcpServerId,
-			name: input.name,
-			scopes: input.scopes,
-			tags: input.tags,
-			approvedCallbackUrls: input.approvedCallbackUrls,
-			logo: input.logo,
-		});
+		const client = await descopeGateway("AIH client update", () =>
+			updateDescopeMcpServerClient(aihEnv, {
+				id: input.id,
+				mcpServerId: input.mcpServerId,
+				name: input.name,
+				scopes: input.scopes,
+				tags: input.tags,
+				approvedCallbackUrls: input.approvedCallbackUrls,
+				logo: input.logo,
+			}),
+		);
 		await recordClientChange(
 			context,
 			"updated",
@@ -213,12 +227,16 @@ export const deleteMcpClientProcedure = authedOs.deleteMcpClient
 	.handler(async ({ input, context }) => {
 		assertAihManagementAccess(context);
 		const aihEnv = requireAihEnv(context.env);
-		const previous = await loadClientBeforeChange(aihEnv, input);
+		const previous = await descopeGateway("AIH client read", () =>
+			loadClientBeforeChange(aihEnv, input),
+		);
 		forgetMcpServerClients(input.mcpServerId, input.id);
-		await deleteDescopeMcpServerClient(aihEnv, {
-			id: input.id,
-			mcpServerId: input.mcpServerId,
-		});
+		await descopeGateway("AIH client delete", () =>
+			deleteDescopeMcpServerClient(aihEnv, {
+				id: input.id,
+				mcpServerId: input.mcpServerId,
+			}),
+		);
 		await recordClientChange(
 			context,
 			"deleted",
@@ -236,10 +254,15 @@ export const repairDevtoolDcrClientsProcedure = authedOs.repairDevtoolDcrClients
 		assertAihManagementAccess(context);
 		const aihEnv = requireAihEnv(context.env);
 		const dryRun = input.dryRun ?? true;
-		const server = await loadDescopeMcpServer(aihEnv, input.mcpServerId);
-		const clients = await searchDescopeMcpServerClients(aihEnv, {
-			mcpServerId: input.mcpServerId,
-		});
+		const repair = "AIH devtool client repair";
+		const server = await descopeGateway(repair, () =>
+			loadDescopeMcpServer(aihEnv, input.mcpServerId),
+		);
+		const clients = await descopeGateway(repair, () =>
+			searchDescopeMcpServerClients(aihEnv, {
+				mcpServerId: input.mcpServerId,
+			}),
+		);
 		const names = new Set(
 			(input.clientNames ?? ["Codex", "Claude Code", "MCPJam"]).map((name) =>
 				name.toLowerCase(),
@@ -311,10 +334,12 @@ export const repairDevtoolDcrClientsProcedure = authedOs.repairDevtoolDcrClients
 			};
 
 			if (shouldPrune && !dryRun) {
-				await deleteDescopeMcpServerClient(aihEnv, {
-					id: client.id,
-					mcpServerId: input.mcpServerId,
-				});
+				await descopeGateway(repair, () =>
+					deleteDescopeMcpServerClient(aihEnv, {
+						id: client.id,
+						mcpServerId: input.mcpServerId,
+					}),
+				);
 				await recordClientChange(
 					context,
 					"pruned",
@@ -327,17 +352,19 @@ export const repairDevtoolDcrClientsProcedure = authedOs.repairDevtoolDcrClients
 			} else if (shouldPrune) {
 				pruned++;
 			} else if (needsUpdate && !dryRun) {
-				const repaired = await updateDescopeMcpServerClient(aihEnv, {
-					id: client.id,
-					mcpServerId: input.mcpServerId,
-					name: client.name ?? "Devtool",
-					scopes: desiredScopes,
-					tags: desiredTags,
-					approvedCallbackUrls: Array.isArray(client.approvedCallbackUrls)
-						? (client.approvedCallbackUrls as string[])
-						: undefined,
-					logo: typeof client.logo === "string" ? client.logo : undefined,
-				});
+				const repaired = await descopeGateway(repair, () =>
+					updateDescopeMcpServerClient(aihEnv, {
+						id: client.id,
+						mcpServerId: input.mcpServerId,
+						name: client.name ?? "Devtool",
+						scopes: desiredScopes,
+						tags: desiredTags,
+						approvedCallbackUrls: Array.isArray(client.approvedCallbackUrls)
+							? (client.approvedCallbackUrls as string[])
+							: undefined,
+						logo: typeof client.logo === "string" ? client.logo : undefined,
+					}),
+				);
 				await recordClientChange(
 					context,
 					"repaired",
@@ -381,18 +408,22 @@ export const exchangeClientCredentialsProcedure =
 		.handler(async ({ input, context }) => {
 			assertAihManagementAccess(context);
 			const aihEnv = requireAihEnv(context.env);
-			const server = await loadDescopeMcpServer(aihEnv, input.mcpServerId);
+			const exchange = "AIH client credentials exchange";
+			const server = await descopeGateway(exchange, () =>
+				loadDescopeMcpServer(aihEnv, input.mcpServerId),
+			);
 			const resource = server.audienceWhitelist?.[0];
 			if (!resource) {
 				throw baseErrorConstructors.BAD_GATEWAY({
 					message: "AIH MCP server is missing its Resource audience",
 				});
 			}
-			const result = await exchangeAihClientCredentials(
-				{ DESCOPE_PROJECT_ID: aihEnv.DESCOPE_PROJECT_ID },
-				resource,
-				input.clientId,
-				input.clientSecret,
+			return descopeGateway(exchange, () =>
+				exchangeAihClientCredentials(
+					{ DESCOPE_PROJECT_ID: aihEnv.DESCOPE_PROJECT_ID },
+					resource,
+					input.clientId,
+					input.clientSecret,
+				),
 			);
-			return result;
 		});

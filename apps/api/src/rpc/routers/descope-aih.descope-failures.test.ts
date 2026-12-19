@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
 	searchDescopeMcpServerClients: vi.fn(),
 	updateDescopeMcpServerClient: vi.fn(),
 	loadDescopeMcpServer: vi.fn(),
+	exchangeAihClientCredentials: vi.fn(),
 	getAppBySlug: vi.fn(),
 }));
 
@@ -36,6 +37,11 @@ vi.mock("@tedix/auth/aih-client", async (importOriginal) => ({
 vi.mock("@tedix/auth/aih-mcp-server", async (importOriginal) => ({
 	...(await importOriginal<Record<string, unknown>>()),
 	loadDescopeMcpServer: mocks.loadDescopeMcpServer,
+}));
+
+vi.mock("@tedix/auth/aih-token", async (importOriginal) => ({
+	...(await importOriginal<Record<string, unknown>>()),
+	exchangeAihClientCredentials: mocks.exchangeAihClientCredentials,
 }));
 
 vi.mock("@tedix/db/queries/apps", async (importOriginal) => ({
@@ -96,6 +102,43 @@ describe("Descope helper failures surface as gateway errors", () => {
 		);
 		expect(error.code).toBe("BAD_GATEWAY");
 		expect(error.message).toBe("AIH client create failed: Descope 500");
+		expect(await auditRows()).toEqual([]);
+	});
+
+	it("client update, delete, repair and token exchange report BAD_GATEWAY", async () => {
+		const descope500 = new Error("Descope 500");
+		mocks.searchDescopeMcpServerClients.mockResolvedValue([]);
+		mocks.updateDescopeMcpServerClient.mockRejectedValue(descope500);
+		mocks.deleteDescopeMcpServerClient.mockRejectedValue(descope500);
+		mocks.loadDescopeMcpServer.mockRejectedValue(descope500);
+		const client = makeClient();
+		const outcomes = [
+			await rejection(
+				client.updateMcpClient({ id: "C1", mcpServerId: "RS1", name: "c" }),
+			),
+			await rejection(client.deleteMcpClient({ id: "C1", mcpServerId: "RS1" })),
+			await rejection(client.repairDevtoolDcrClients({ mcpServerId: "RS1" })),
+		];
+
+		mocks.loadDescopeMcpServer.mockResolvedValue({
+			id: "RS1",
+			name: "server",
+			audienceWhitelist: ["https://mcp.tedix.test"],
+		});
+		mocks.exchangeAihClientCredentials.mockRejectedValue(descope500);
+		const exchange = { mcpServerId: "RS1", clientId: "C1", clientSecret: "s" };
+		outcomes.push(await rejection(client.exchangeClientCredentials(exchange)));
+
+		mocks.loadDescopeMcpServer.mockResolvedValue({ id: "RS1", name: "s" });
+		outcomes.push(await rejection(client.exchangeClientCredentials(exchange)));
+
+		expect(outcomes.map((e) => `${e.code}: ${e.message}`)).toEqual([
+			"BAD_GATEWAY: AIH client update failed: Descope 500",
+			"BAD_GATEWAY: AIH client delete failed: Descope 500",
+			"BAD_GATEWAY: AIH devtool client repair failed: Descope 500",
+			"BAD_GATEWAY: AIH client credentials exchange failed: Descope 500",
+			"BAD_GATEWAY: AIH MCP server is missing its Resource audience",
+		]);
 		expect(await auditRows()).toEqual([]);
 	});
 
