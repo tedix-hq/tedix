@@ -1,4 +1,5 @@
 import type { DbQueryClient } from "@tedix/db/query-client";
+import { REQUEST_FILING_POLICY } from "@tedix/api-contract/schemas/request-filing-policy";
 import type { AgentSessionRequestOwner } from "@tedix/db/queries/agent-session-requests";
 import {
 	emptyAutoCreatedProjects,
@@ -10,7 +11,6 @@ import {
 } from "@tedix/db/queries/request-filings/events";
 import { countUnfiledRequests } from "@tedix/db/queries/request-filings/unfiled";
 import { automaticFilingEnabled } from "./request-filing-settings";
-import { AUTO_FILING_THRESHOLD } from "./request-auto-filing";
 
 export async function readFilingReview(
 	db: DbQueryClient,
@@ -55,7 +55,8 @@ export async function readFilingReview(
 			at: event.occurredAt,
 			review:
 				by === "auto" &&
-				(confidence === null || confidence < AUTO_FILING_THRESHOLD),
+				(confidence === null ||
+					confidence < REQUEST_FILING_POLICY.autoApplyConfidence),
 		};
 	});
 	return {

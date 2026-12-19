@@ -5,7 +5,7 @@ import { executeJevJudgment } from "./jev-judgment";
 import {
 	RequestFilingRefusal,
 	RequestFilingUnavailable,
-} from "./request-auto-filing";
+} from "./request-filing-errors";
 
 // Jev emits a probability for every option. Short answer keys let it score the
 // full menu without generating a UUID for each probability.

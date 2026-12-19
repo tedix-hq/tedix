@@ -13,19 +13,17 @@ import {
 import { listRequestFilings } from "@tedix/db/queries/request-filings/events";
 import { recordRequestFiling } from "@tedix/db/queries/request-filings/record";
 import { nextRequestFilingRetryAt } from "@tedix/db/queries/request-filings/unfiled";
+import { REQUEST_FILING_POLICY } from "@tedix/api-contract/schemas/request-filing-policy";
 import type { LedgerModel } from "./agent-session-ledger-model";
-import {
-	AUTO_FILING_THRESHOLD,
-	autoFileRequests,
-	RequestFilingUnavailable,
-} from "./request-auto-filing";
+import { autoFileRequests } from "./request-auto-filing";
+import { RequestFilingUnavailable } from "./request-filing-errors";
 
 const owner = { organizationId: "org-example", userId: "user-ada" };
 const now = "2026-10-10T10:00:00.000Z";
 const session = { harness: "codex", sessionKey: "session-example" } as const;
 const choice = {
 	projectId: "project-docs",
-	confidence: AUTO_FILING_THRESHOLD,
+	confidence: REQUEST_FILING_POLICY.autoApplyConfidence,
 	actionable: true,
 };
 
@@ -94,7 +92,7 @@ describe("automatic filing", () => {
 		const { db, model, run } = await fixture();
 		model.chooseProject.mockResolvedValue({
 			...choice,
-			confidence: AUTO_FILING_THRESHOLD - 0.01,
+			confidence: REQUEST_FILING_POLICY.autoApplyConfidence - 0.01,
 		});
 		await run();
 
