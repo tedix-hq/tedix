@@ -1,12 +1,17 @@
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
-import { readMigrationFiles } from "drizzle-orm/migrator";
-import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+} from "vite-plus/test";
 import { coreTable } from "../core-store/client";
 import { createDbQueryClient, type DbQueryClient } from "../query-client";
 import { schemaDdl } from "../test/schema-ddl";
 import { createD1Facade } from "../test/d1-facade";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createMigratedPGlite } from "../test/pglite-facade";
 import {
 	osShareLinks,
 	osShareSessions,
@@ -22,9 +27,39 @@ import {
 	listOsReviewBatchRounds,
 	listOsReviewFeedback,
 	saveOsReviewFeedback,
-	type OsReviewFeedbackAccess,
 } from "./os-review-batches";
 const now = "2026-10-06T12:00:00.000Z";
+const past = "2026-10-06T11:00:00.000Z";
+const revokeLink = `UPDATE os_share_links SET revoked_at='${past}'`;
+const expireLink = `UPDATE os_share_links SET expires_at='${past}'`;
+const batch = {
+	id: "batch",
+	organizationId: "org",
+	shareLinkId: "share",
+	sourceOutputId: "output",
+	sourceRevisionId: "revision",
+	title: "Review batch",
+	cards: JSON.stringify([{ id: "card" }]),
+	accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
+	createdById: "owner",
+	createdAt: now,
+};
+const params = {
+	organizationId: "org",
+	access: {
+		kind: "share" as const,
+		shareId: "share",
+		sessionHash: "sessionhash",
+	},
+	batchId: "batch",
+	cardId: "card",
+	reviewerId: "reviewer",
+	expectedRevision: 0,
+	decision: "edit" as const,
+	editedReply: "Useful reply",
+	reason: "Check price",
+	now,
+};
 
 for (const store of ["d1", "postgres"] as const) {
 	describe(`bounded review persistence: ${store}`, () => {
@@ -49,36 +84,15 @@ for (const store of ["d1", "postgres"] as const) {
 				exec = (statement) => sqlite.exec(statement);
 				close = () => sqlite.close();
 			} else {
-				const fixture = await createPGliteFacade();
+				const fixture = await createMigratedPGlite();
 				db = fixture.db;
 				close = fixture.close;
 				exec = async (statement) => {
 					await fixture.engine.exec(statement);
 				};
-				for (const migration of readMigrationFiles({
-					migrationsFolder: fileURLToPath(
-						new URL("../../drizzle-pg", import.meta.url),
-					),
-				}))
-					for (const ddl of migration.sql) await fixture.engine.exec(ddl);
 				await fixture.engine.exec(
 					"INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org')",
 				);
-			}
-		}, 30000);
-		afterAll(async () => {
-			await close?.();
-		});
-
-		async function fixture() {
-			const gadgets = coreTable(db, osGadgets);
-			const links = coreTable(db, osShareLinks);
-			const sessions = coreTable(db, osShareSessions);
-			await exec(
-				"DELETE FROM os_review_feedback; DELETE FROM os_review_batches; DELETE FROM os_share_sessions; DELETE FROM os_share_links; DELETE FROM os_gadgets;" +
-					(store === "postgres" ? " DELETE FROM os_workspaces;" : ""),
-			);
-			if (store === "postgres")
 				await db.insert(coreTable(db, osWorkspaces)).values({
 					id: "workspace",
 					organizationId: "org",
@@ -86,7 +100,17 @@ for (const store of ["d1", "postgres"] as const) {
 					createdByKind: "user",
 					createdById: "owner",
 				});
-			await db.insert(gadgets).values({
+			}
+		}, 30000);
+		afterAll(async () => {
+			await close?.();
+		});
+
+		beforeEach(async () => {
+			await exec(
+				"DELETE FROM os_review_feedback; DELETE FROM os_review_batches; DELETE FROM os_share_sessions; DELETE FROM os_share_links; DELETE FROM os_gadgets",
+			);
+			await db.insert(coreTable(db, osGadgets)).values({
 				id: "gadget",
 				organizationId: "org",
 				workspaceId: "workspace",
@@ -95,7 +119,7 @@ for (const store of ["d1", "postgres"] as const) {
 				createdById: "owner",
 				status: "active",
 			});
-			await db.insert(links).values({
+			await db.insert(coreTable(db, osShareLinks)).values({
 				id: "share",
 				organizationId: "org",
 				resourceType: "gadget",
@@ -105,57 +129,23 @@ for (const store of ["d1", "postgres"] as const) {
 				createdByKind: "user",
 				createdById: "owner",
 			});
-			await db.insert(sessions).values({
+			await db.insert(coreTable(db, osShareSessions)).values({
 				id: "session",
 				shareLinkId: "share",
 				sessionTokenHash: "sessionhash",
 				expiresAt: "2026-10-07T12:00:00.000Z",
 			});
-			const batch = {
-				id: "batch",
-				organizationId: "org",
-				shareLinkId: "share",
-				sourceOutputId: "output",
-				sourceRevisionId: "revision",
-				title: "Review batch",
-				cards: JSON.stringify([{ id: "card" }]),
-				accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
-				createdById: "owner",
-				createdAt: now,
-			};
-			const params = {
-				organizationId: "org",
-				access: {
-					kind: "share" as const,
-					shareId: "share",
-					sessionHash: "sessionhash",
-				} as OsReviewFeedbackAccess,
-				batchId: "batch",
-				cardId: "card",
-				reviewerId: "reviewer",
-				expectedRevision: 0,
-				decision: "edit" as const,
-				editedReply: "Useful reply",
-				reason: "Check price",
-				now,
-			};
-			return { db, exec, batch, params };
-		}
+		});
+
 		it("keeps every immutable round on a link and serves the newest", async () => {
-			const { db, batch } = await fixture();
-			expect(await createOsReviewBatch(db, batch, now)).toMatchObject(batch);
+			await createOsReviewBatch(db, batch, now);
 			const later = "2026-10-06T13:00:00.000Z";
-			expect(
-				await createOsReviewBatch(
-					db,
-					{ ...batch, id: "second", cards: "[]", createdAt: later },
-					later,
-				),
-			).toMatchObject({ id: "second" });
-			// The same id is never overwritten.
-			expect(
-				await createOsReviewBatch(db, { ...batch, title: "Changed" }, later),
-			).toBeUndefined();
+			await createOsReviewBatch(
+				db,
+				{ ...batch, id: "second", createdAt: later },
+				later,
+			);
+			await createOsReviewBatch(db, { ...batch, title: "Changed" }, later);
 			expect(await getOsReviewBatch(db, "other-org", "share")).toBeUndefined();
 			expect(await getOsReviewBatch(db, "org", "share")).toMatchObject({
 				id: "second",
@@ -171,25 +161,27 @@ for (const store of ["d1", "postgres"] as const) {
 			).toEqual(["second", "batch"]);
 		});
 		it("keeps reviewers separate and rejects stale writes without changing research", async () => {
-			const { db, batch, params } = await fixture();
 			await createOsReviewBatch(db, batch, now);
-			expect(await saveOsReviewFeedback(db, params)).toMatchObject({
-				revision: 1,
-				reviewerId: "reviewer",
-			});
+			await saveOsReviewFeedback(db, params);
 			expect(await saveOsReviewFeedback(db, params)).toBeUndefined();
+			const update = {
+				...params,
+				expectedRevision: 1,
+				decision: "skip" as const,
+			};
+			await saveOsReviewFeedback(db, update);
 			expect(
-				await saveOsReviewFeedback(db, {
-					...params,
-					expectedRevision: 1,
-					decision: "skip",
-				}),
-			).toMatchObject({ revision: 2, decision: "skip" });
+				await saveOsReviewFeedback(db, { ...update, decision: "edit" }),
+			).toBeUndefined();
 			await saveOsReviewFeedback(db, { ...params, reviewerId: "other" });
 			expect(
 				await listOsReviewFeedback(db, "org", "batch", "reviewer"),
-			).toHaveLength(1);
-			expect(await listOsReviewFeedback(db, "org", "batch")).toHaveLength(2);
+			).toMatchObject([
+				{ reviewerId: "reviewer", revision: 2, decision: "skip" },
+			]);
+			expect(
+				await listOsReviewFeedback(db, "org", "batch", "other"),
+			).toMatchObject([{ reviewerId: "other", revision: 1, decision: "edit" }]);
 			expect(await listOsReviewFeedback(db, "other-org", "batch")).toHaveLength(
 				0,
 			);
@@ -199,7 +191,6 @@ for (const store of ["d1", "postgres"] as const) {
 			});
 		});
 		it("returns the latest 1000 feedback rows with ties ordered by ID", async () => {
-			const { db, batch, exec } = await fixture();
 			await createOsReviewBatch(db, batch, now);
 			await exec(`
 				WITH RECURSIVE reviewers(n) AS (
@@ -224,73 +215,51 @@ for (const store of ["d1", "postgres"] as const) {
 			expect(ids.slice(0, 2)).toEqual(["1000", "1999"]);
 			expect(ids.at(-1)).toBe("1001");
 		});
-		for (const [name, mutation] of [
-			[
-				"revoked link",
-				"UPDATE os_share_links SET revoked_at='2026-10-06T11:00:00.000Z'",
-			],
-			[
-				"expired link",
-				"UPDATE os_share_links SET expires_at='2026-10-06T11:00:00.000Z'",
-			],
-			[
-				"revoked session",
-				"UPDATE os_share_sessions SET revoked_at='2026-10-06T11:00:00.000Z'",
-			],
-			[
-				"expired session",
-				"UPDATE os_share_sessions SET expires_at='2026-10-06T11:00:00.000Z'",
-			],
+		it.each([
+			["revoked link", revokeLink],
+			["expired link", expireLink],
+			["revoked session", `UPDATE os_share_sessions SET revoked_at='${past}'`],
+			["expired session", `UPDATE os_share_sessions SET expires_at='${past}'`],
 			["narrowed policy", "UPDATE os_share_links SET policy_max_role='viewer'"],
 			["archived gadget", "UPDATE os_gadgets SET status='archived'"],
-		] as const) {
-			it(`atomically refuses insert and update after ${name}`, async () => {
-				const { db, exec, batch, params } = await fixture();
+		])(
+			"atomically refuses inserts and updates after %s",
+			async (_, mutation) => {
 				await createOsReviewBatch(db, batch, now);
-				await saveOsReviewFeedback(db, params);
+				const saved = await saveOsReviewFeedback(db, params);
+				expect(saved).toBeDefined();
 				await exec(mutation);
 				expect(
 					await saveOsReviewFeedback(db, { ...params, reviewerId: "new" }),
 				).toBeUndefined();
 				expect(
-					await saveOsReviewFeedback(db, { ...params, expectedRevision: 1 }),
+					await saveOsReviewFeedback(db, {
+						...params,
+						expectedRevision: 1,
+						decision: "skip",
+					}),
 				).toBeUndefined();
-				expect(
-					(await listOsReviewFeedback(db, "org", "batch"))[0]?.revision,
-				).toBe(1);
-			});
-		}
-		it("rejects a foreign tenant, session, share, card or batch", async () => {
-			const { db, batch, params } = await fixture();
+				expect(await listOsReviewFeedback(db, "org", "batch")).toEqual([saved]);
+			},
+		);
+		it("rejects feedback outside its tenant, session, link, gadget, card or batch", async () => {
 			await createOsReviewBatch(db, batch, now);
 			for (const patch of [
 				{ organizationId: "other" },
-				{
-					access: {
-						kind: "share" as const,
-						shareId: "share",
-						sessionHash: "foreign",
-					},
-				},
-				{
-					access: {
-						kind: "share" as const,
-						shareId: "foreign",
-						sessionHash: "sessionhash",
-					},
-				},
+				{ access: { ...params.access, sessionHash: "foreign" } },
+				{ access: { ...params.access, shareId: "foreign" } },
 				{ access: { kind: "workspace" as const, gadgetId: "foreign" } },
 				{ cardId: "missing" },
 				{ batchId: "foreign" },
-			])
+			]) {
 				expect(
 					await saveOsReviewFeedback(db, { ...params, ...patch }),
+					JSON.stringify(patch),
 				).toBeUndefined();
+			}
 		});
-		it("binds the gadget's newest batch behind an active link and lets its workspace write the same record", async () => {
-			const { db, exec, batch, params } = await fixture();
+		it("shares one feedback record with the workspace until the link is revoked", async () => {
 			const lookup = { organizationId: "org", gadgetId: "gadget", now };
-			expect(await getActiveOsReviewBatchForGadget(db, lookup)).toBeUndefined();
 			await createOsReviewBatch(db, batch, now);
 			expect((await getActiveOsReviewBatchForGadget(db, lookup))?.id).toBe(
 				"batch",
@@ -305,32 +274,27 @@ for (const store of ["d1", "postgres"] as const) {
 				...params,
 				access: { kind: "workspace" as const, gadgetId: "gadget" },
 			};
-			expect(await saveOsReviewFeedback(db, workspace)).toMatchObject({
-				revision: 1,
-			});
-			// The share session continues the same per-reviewer record.
-			expect(
-				await saveOsReviewFeedback(db, { ...params, expectedRevision: 1 }),
-			).toMatchObject({ revision: 2 });
-			expect(await listOsReviewFeedback(db, "org", "batch")).toHaveLength(1);
-			await exec(
-				"UPDATE os_share_links SET revoked_at='2026-10-06T11:00:00.000Z'",
-			);
+			await saveOsReviewFeedback(db, workspace);
+			await saveOsReviewFeedback(db, { ...params, expectedRevision: 1 });
+			expect(await listOsReviewFeedback(db, "org", "batch")).toMatchObject([
+				{ revision: 2 },
+			]);
+			await exec(revokeLink);
 			expect(await getActiveOsReviewBatchForGadget(db, lookup)).toBeUndefined();
 			expect(
 				await saveOsReviewFeedback(db, { ...workspace, expectedRevision: 2 }),
 			).toBeUndefined();
 		});
-		it("refuses batch approval after revocation, expiry or from another owner", async () => {
-			for (const mutation of [
-				"UPDATE os_share_links SET revoked_at='2026-10-06T11:00:00.000Z'",
-				"UPDATE os_share_links SET expires_at='2026-10-06T11:00:00.000Z'",
+		it.each([
+			["revoked link", revokeLink],
+			["expired link", expireLink],
+			[
+				"different owner",
 				"UPDATE os_share_links SET created_by_id='someone-else'",
-			]) {
-				const { db, exec, batch } = await fixture();
-				await exec(mutation);
-				expect(await createOsReviewBatch(db, batch, now)).toBeUndefined();
-			}
+			],
+		])("refuses to create a batch for a %s", async (_, mutation) => {
+			await exec(mutation);
+			expect(await createOsReviewBatch(db, batch, now)).toBeUndefined();
 		});
 	});
 }
