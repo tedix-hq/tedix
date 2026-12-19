@@ -248,7 +248,8 @@ anything is retired.
 | `tedi_email_events`                   | `created_at`       |    90 | all                  | deterministic event id; message `set null` |
 
 Readers that must merge LOGS_DB before any source delete:
-`skill-failure-signals.ts`, `catalog/maintenance.ts`, `knowledge-market.ts`,
+`skill-failure-signals.ts`, `catalog/maintenance.ts`,
+`knowledge-market/skill-usage.ts`, `knowledge-market/inventory.ts`,
 `flywheel/compounding-signals.ts`, `flywheel/pulse.ts`,
 `skill-retrieval-utility.ts`, `strategy-map.ts` and `skill-draft-sweep.ts` for
 usage; `artifact-policy/releases.ts` for contribution receipts;

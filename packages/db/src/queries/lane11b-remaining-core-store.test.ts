@@ -4,6 +4,7 @@ import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient, type DbClient } from "../client";
 import { coreTable } from "../core-store/client";
+import { skillEntries, skillUsageEvents } from "../schema/cognitive";
 import { dispatcherHealthReports } from "../schema/dispatcher-health";
 import { memoryEdges, memoryFacts } from "../schema/memory-graph";
 import { organizations } from "../schema/organizations";
@@ -67,7 +68,7 @@ import {
 import { getPublishedModelCatalog } from "./model-catalog";
 import { getInstallationTrustPolicy } from "./installation-trust";
 import { workEvents } from "../schema/work-items";
-import { getKnowledgeMarketReport } from "./knowledge-market";
+import { getKnowledgeMarketReport } from "./knowledge-market/report";
 import { getOrgGraphHealth } from "./org-graph-health";
 
 const at = "2026-11-27T00:00:00.000Z";
@@ -703,7 +704,75 @@ for (const store of ["d1", "postgres"] as const) {
 			).toEqual([]);
 		});
 
+		it("reads skill flows, repute, and inventory in the knowledge market", async () => {
+			await db.insert(coreTable(db, tedis)).values({
+				id: "skill-consumer",
+				organizationId: "org",
+				name: "Skill Consumer",
+				slug: "skill-consumer",
+			});
+			const skill = { organizationId: "org", content: "# Skill" };
+			await db.insert(coreTable(db, skillEntries)).values([
+				{ ...skill, id: "owned", title: "Owned", tediId: "tedi" },
+				{ ...skill, id: "shared-used", title: "Used commons skill" },
+				{ ...skill, id: "shared-unused", title: "Unused commons skill" },
+				{
+					...skill,
+					id: "shared-archived",
+					title: "Archived commons skill",
+					lifecycleState: "archived",
+				},
+			]);
+			const usage = {
+				organizationId: "org",
+				source: "direct",
+				outcome: "success",
+				createdAt: new Date().toISOString(),
+			} as const;
+			await db.insert(coreTable(db, skillUsageEvents)).values([
+				{
+					...usage,
+					id: "peer-usage",
+					runId: "peer-run",
+					skillId: "owned",
+					tediId: "skill-consumer",
+				},
+				{
+					...usage,
+					id: "commons-usage",
+					runId: "commons-run",
+					skillId: "shared-used",
+				},
+			]);
+
+			const report = await getKnowledgeMarketReport(db, { orgId: "org" });
+			expect(report.orgRollup).toMatchObject({
+				totalSkillExecutions: 2,
+				tediActorExecutions: 1,
+				commons: { totalSkills: 2, usedSkills: 1, deadSkills: 1 },
+				pairFlows: [{ ownerTediId: "tedi", userTediId: "skill-consumer" }],
+			});
+			expect(
+				report.tedis.find(({ tediId }) => tediId === "tedi"),
+			).toMatchObject({
+				ownedSkills: 1,
+				repute: {
+					skillsUsedByOthers: 1,
+					executionsByOthers: 1,
+					distinctConsumers: 1,
+				},
+			});
+		});
+
 		it("reads rationale JSON citations in the knowledge market", async () => {
+			const factId = "knowledge-market-cited-fact";
+			await db.insert(coreTable(db, memoryFacts)).values({
+				id: factId,
+				organizationId: "org",
+				tediId: "tedi",
+				content: "Knowledge market fact",
+				factType: "technical",
+			});
 			await db.insert(coreTable(db, tedis)).values({
 				id: "consumer",
 				organizationId: "org",
@@ -716,7 +785,7 @@ for (const store of ["d1", "postgres"] as const) {
 				tediId: "consumer",
 				action: "review",
 				rationale: "uses fact",
-				evidence: { factIds: ["fact"] },
+				evidence: { factIds: [factId] },
 				createdAt: new Date().toISOString(),
 			});
 			const report = await getKnowledgeMarketReport(db, { orgId: "org" });

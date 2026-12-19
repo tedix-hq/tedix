@@ -29,32 +29,27 @@
  * is reported as a payload caveat instead of silently biasing the counts.
  */
 
+import type { DbQueryClient } from "../../query-client";
 import {
-	and,
-	desc,
-	eq,
-	exists,
-	gte,
-	inArray,
-	isNotNull,
-	isNull,
-	ne,
-	sql,
-} from "drizzle-orm";
-import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
-import { alias as pgAlias } from "drizzle-orm/pg-core";
-import { coreStore } from "../core-store/dialect";
-import { coreTable } from "../core-store/client";
-import type { DbClient } from "../client";
+	type FactCitationLink,
+	KNOWLEDGE_MARKET_FACT_DECISION_CAP,
+	KNOWLEDGE_MARKET_FACT_ID_CAP,
+	readFactCitingDecisions,
+	resolveFactCitations,
+} from "./fact-citations";
 import {
-	skillEntries as schemaSkillEntries,
-	skillUsageEvents as schemaSkillUsageEvents,
-} from "../schema/cognitive";
-import { memoryFacts as schemaMemoryFacts } from "../schema/memory-graph";
-import { tediRationaleRecords as schemaTediRationaleRecords } from "../schema/rationale-records";
-import { chunkForBoundParams } from "../utils/batch";
-import { extractFactIdsFromFlywheelEvidence } from "./flywheel/evidence-fact-ids";
-import { evidenceReferencesFactsSql } from "./flywheel/evidence-references-facts";
+	type CommonsInventoryRow,
+	readCommonsInventory,
+	readSkillOwnership,
+	type SkillOwnershipRow,
+} from "./inventory";
+import {
+	KNOWLEDGE_MARKET_FLOW_GROUP_CAP,
+	readSkillFlows,
+	readSkillRepute,
+	type SkillFlowRow,
+	type SkillReputeRow,
+} from "./skill-usage";
 
 // ============================================================================
 // Constants — thresholds are part of the published method, not tunables
@@ -76,70 +71,6 @@ const RECIPROCITY_ONE_WAY_BALANCE = 0.8;
 
 /** Minimum directional pair executions for a pair-level one-way flag. */
 export const PAIR_ONE_WAY_MIN_FLOW = 3;
-
-/** Cap on (user, owner) flow groups read per report. */
-const KNOWLEDGE_MARKET_FLOW_GROUP_CAP = 500;
-
-/** Cap on fact-citing decisions scanned for fact-level repute. */
-const KNOWLEDGE_MARKET_FACT_DECISION_CAP = 500;
-
-/** Cap on distinct cited fact ids resolved to producers. */
-const KNOWLEDGE_MARKET_FACT_ID_CAP = 1000;
-
-/**
- * Fact ids per producer-resolution query. D1 allows AT MOST 100 bound
- * parameters per query (developers.cloudflare.com/d1/platform/limits) and the
- * lookup binds `organizationId` too, so the id list must stay well below 100.
- * The original chunk of 100 (= 101 bound params with the org id) made every
- * live call 500 on orgs with ≥100 distinct cited facts in-window; 50 matches
- * the live-proven fact-lifecycle sweep chunk (`SWEEP_UPDATE_CHUNK`).
- */
-const KNOWLEDGE_MARKET_FACT_ID_CHUNK = 50;
-
-/** Cap on roster/repute group rows (org tedi fleet bound). */
-const KNOWLEDGE_MARKET_TEDI_GROUP_CAP = 200;
-
-// ============================================================================
-// Raw row types (query results / synthetic test fixtures)
-// ============================================================================
-
-/** One (consumer, owner) execution-flow group from skill_usage_events. */
-interface SkillFlowRow {
-	/** Executing tedi; null = direct human/org-level usage report. */
-	userTediId: string | null;
-	/** Owning tedi of the executed skill; null = commons (org-scoped skill). */
-	ownerTediId: string | null;
-	executions: number;
-	distinctSkills: number;
-}
-
-/** Per-owner cross-use aggregate (consumer ≠ owner, both non-null). */
-export interface SkillReputeRow {
-	ownerTediId: string;
-	/** Distinct owned skills executed by at least one OTHER tedi. */
-	skillsUsedByOthers: number;
-	executionsByOthers: number;
-	distinctConsumers: number;
-}
-
-export interface CommonsInventoryRow {
-	totalCommonsSkills: number;
-	/** NULL when the org has zero commons skills (D1 sum() over an empty set). */
-	usedCommonsSkills: number | null;
-}
-
-export interface SkillOwnershipRow {
-	tediId: string;
-	ownedSkills: number;
-}
-
-/** One resolved fact citation: a decision by `citingTediId` cited `factId`. */
-export interface FactCitationLink {
-	citingTediId: string;
-	/** memory_facts.tedi_id of the cited fact; null = org/commons-scoped fact. */
-	producerTediId: string | null;
-	factId: string;
-}
 
 // ============================================================================
 // Report types
@@ -234,50 +165,6 @@ function toCount(value: unknown): number {
 /** Normalize a nullable id column: only a non-empty string is an id. */
 function toIdOrNull(value: unknown): string | null {
 	return typeof value === "string" && value.length > 0 ? value : null;
-}
-
-/**
- * `extractFactIdsFromFlywheelEvidence`, hardened for production evidence
- * shapes: one hostile `evidence` value (non-JSON text, double-encoded JSON,
- * unexpected object graphs) must never take the whole report down.
- */
-function safeExtractFactIds(evidence: unknown): string[] {
-	try {
-		const ids = extractFactIdsFromFlywheelEvidence(evidence);
-		return Array.isArray(ids)
-			? ids.filter(
-					(id): id is string => typeof id === "string" && id.length > 0,
-				)
-			: [];
-	} catch {
-		return [];
-	}
-}
-
-/**
- * Resolve raw fact-citing decision rows into citation links using a
- * factId → producer map. Facts that do not resolve (deleted, other org,
- * heuristic false positives) are dropped, never guessed.
- */
-function deriveFactCitationLinks(
-	decisions: Array<{ tediId: string; evidence: unknown }>,
-	factProducers: Map<string, string | null>,
-): FactCitationLink[] {
-	const links: FactCitationLink[] = [];
-	for (const decision of decisions) {
-		const citingTediId = toIdOrNull(decision.tediId);
-		if (!citingTediId) continue;
-		const factIds = safeExtractFactIds(decision.evidence);
-		for (const factId of factIds) {
-			if (!factProducers.has(factId)) continue;
-			links.push({
-				citingTediId,
-				producerTediId: factProducers.get(factId) ?? null,
-				factId,
-			});
-		}
-	}
-	return links;
 }
 
 function reciprocityFlag(
@@ -563,18 +450,11 @@ function buildKnowledgeMarketReport(input: {
 // ============================================================================
 
 export async function getKnowledgeMarketReport(
-	db: DbClient,
+	db: DbQueryClient,
 	access: { orgId: string },
 	options: { windowDays?: number } = {},
 ): Promise<KnowledgeMarketReport> {
-	const skillEntries = coreTable(db, schemaSkillEntries);
-	const skillUsageEvents = coreTable(db, schemaSkillUsageEvents);
-	const memoryFacts = coreTable(db, schemaMemoryFacts);
-	const tediRationaleRecords = coreTable(db, schemaTediRationaleRecords);
-	const alias =
-		coreStore(db) === "postgres"
-			? (pgAlias as unknown as typeof sqliteAlias)
-			: sqliteAlias;
+	const { orgId } = access;
 	const windowDays = Math.min(
 		Math.max(options.windowDays ?? KNOWLEDGE_MARKET_DEFAULT_WINDOW_DAYS, 1),
 		90,
@@ -583,151 +463,21 @@ export async function getKnowledgeMarketReport(
 		Date.now() - windowDays * 24 * 60 * 60 * 1000,
 	).toISOString();
 
-	const usage = alias(skillUsageEvents, "usage");
-	const skills = alias(skillEntries, "skills");
-	const windowedUsage = and(
-		eq(usage.organizationId, access.orgId),
-		gte(usage.createdAt, since),
+	const [flows, repute, commons, ownership, factDecisions] = await Promise.all([
+		readSkillFlows(db, orgId, since),
+		readSkillRepute(db, orgId, since),
+		readCommonsInventory(db, orgId, since),
+		readSkillOwnership(db, orgId),
+		readFactCitingDecisions(db, orgId, since),
+	]);
+	const { factCitations, factIdsTruncated } = await resolveFactCitations(
+		db,
+		orgId,
+		factDecisions,
 	);
-	const unarchivedSkill = sql`coalesce(${skills.lifecycleState}, 'draft') <> 'archived'`;
-	const [flows, repute, commonsRows, ownership, factDecisions] =
-		await Promise.all([
-			db
-				.select({
-					userTediId: sql<string | null>`${usage.tediId}`.as("userTediId"),
-					ownerTediId: sql<string | null>`${skills.tediId}`.as("ownerTediId"),
-					executions: sql<number>`count(*)`.as("executions"),
-					distinctSkills: sql<number>`count(DISTINCT ${usage.skillId})`.as(
-						"distinctSkills",
-					),
-				})
-				.from(usage)
-				.innerJoin(skills, eq(skills.id, usage.skillId))
-				.where(windowedUsage)
-				.groupBy(usage.tediId, skills.tediId)
-				.limit(KNOWLEDGE_MARKET_FLOW_GROUP_CAP),
-			db
-				.select({
-					ownerTediId: sql<string>`${skills.tediId}`.as("ownerTediId"),
-					skillsUsedByOthers: sql<number>`count(DISTINCT ${usage.skillId})`.as(
-						"skillsUsedByOthers",
-					),
-					executionsByOthers: sql<number>`count(*)`.as("executionsByOthers"),
-					distinctConsumers: sql<number>`count(DISTINCT ${usage.tediId})`.as(
-						"distinctConsumers",
-					),
-				})
-				.from(usage)
-				.innerJoin(skills, eq(skills.id, usage.skillId))
-				.where(
-					and(
-						windowedUsage,
-						isNotNull(usage.tediId),
-						isNotNull(skills.tediId),
-						ne(usage.tediId, skills.tediId),
-					),
-				)
-				.groupBy(skills.tediId)
-				.limit(KNOWLEDGE_MARKET_TEDI_GROUP_CAP),
-			db
-				.select({
-					totalCommonsSkills: sql<number>`count(*)`.as("totalCommonsSkills"),
-					usedCommonsSkills: sql<number | null>`sum(CASE WHEN ${exists(
-						db
-							.select({ one: sql`1` })
-							.from(usage)
-							.where(and(eq(usage.skillId, skills.id), windowedUsage)),
-					)} THEN 1 ELSE 0 END)`.as("usedCommonsSkills"),
-				})
-				.from(skills)
-				.where(
-					and(
-						eq(skills.organizationId, access.orgId),
-						isNull(skills.tediId),
-						isNull(skills.appId),
-						unarchivedSkill,
-					),
-				),
-			db
-				.select({
-					tediId: sql<string>`${skills.tediId}`.as("tediId"),
-					ownedSkills: sql<number>`count(*)`.as("ownedSkills"),
-				})
-				.from(skills)
-				.where(
-					and(
-						eq(skills.organizationId, access.orgId),
-						isNotNull(skills.tediId),
-						unarchivedSkill,
-					),
-				)
-				.groupBy(skills.tediId)
-				.limit(KNOWLEDGE_MARKET_TEDI_GROUP_CAP),
-			db
-				.select({
-					tediId: tediRationaleRecords.tediId,
-					// Raw JSON text; safeExtractFactIds tolerates hostile shapes.
-					evidence: sql<unknown>`${tediRationaleRecords.evidence}`.as(
-						"evidence",
-					),
-				})
-				.from(tediRationaleRecords)
-				.where(
-					and(
-						eq(tediRationaleRecords.orgId, access.orgId),
-						gte(tediRationaleRecords.createdAt, since),
-						coreStore(db) === "postgres"
-							? sql`CAST(${tediRationaleRecords.evidence} AS text) ~* '"(factIds?|fact_ids?|memoryFactIds?|memory_fact_ids?|retrievedFactIds?|retrieved_fact_ids?|retrievedFacts|retrieved_facts|usedFactIds|used_fact_ids|ignoredFactIds|ignored_fact_ids|notUsedFactIds|not_used_fact_ids|failedFactIds|failed_fact_ids)"'`
-							: evidenceReferencesFactsSql(db),
-					),
-				)
-				.orderBy(desc(tediRationaleRecords.createdAt))
-				.limit(KNOWLEDGE_MARKET_FACT_DECISION_CAP),
-		]);
-
-	// Resolve cited fact ids to their scope tedi (producer proxy), capped and
-	// chunked BELOW D1's 100-bound-parameters-per-query limit (each lookup
-	// binds the org id on top of the id list).
-	const citedFactIds = new Set<string>();
-	for (const decision of factDecisions) {
-		for (const factId of safeExtractFactIds(decision.evidence)) {
-			citedFactIds.add(factId);
-		}
-	}
-	const factIdsTruncated = citedFactIds.size > KNOWLEDGE_MARKET_FACT_ID_CAP;
-	const boundedFactIds = [...citedFactIds].slice(
-		0,
-		KNOWLEDGE_MARKET_FACT_ID_CAP,
-	);
-	const factProducers = new Map<string, string | null>();
-	for (const factIdChunk of chunkForBoundParams(
-		boundedFactIds,
-		KNOWLEDGE_MARKET_FACT_ID_CHUNK,
-	)) {
-		const rows = await db
-			.select({ id: memoryFacts.id, tediId: memoryFacts.tediId })
-			.from(memoryFacts)
-			.where(
-				and(
-					eq(memoryFacts.organizationId, access.orgId),
-					inArray(memoryFacts.id, factIdChunk),
-				),
-			);
-		for (const row of rows) {
-			if (typeof row.id !== "string") continue;
-			factProducers.set(row.id, row.tediId ?? null);
-		}
-	}
-
-	// sum() over an empty set is NULL in D1 — the builder's toCount() ingestion
-	// normalizes both aggregates (and every other raw count) to 0.
-	const commons = commonsRows[0] ?? {
-		totalCommonsSkills: 0,
-		usedCommonsSkills: 0,
-	};
 
 	return buildKnowledgeMarketReport({
-		orgId: access.orgId,
+		orgId,
 		windowDays,
 		since,
 		generatedAt: new Date().toISOString(),
@@ -735,7 +485,7 @@ export async function getKnowledgeMarketReport(
 		repute,
 		commons,
 		ownership,
-		factCitations: deriveFactCitationLinks(factDecisions, factProducers),
+		factCitations,
 		truncation: {
 			flows: flows.length >= KNOWLEDGE_MARKET_FLOW_GROUP_CAP,
 			factDecisions: factDecisions.length >= KNOWLEDGE_MARKET_FACT_DECISION_CAP,

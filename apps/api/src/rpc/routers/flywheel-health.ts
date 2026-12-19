@@ -33,7 +33,7 @@ import { getTaskTypeLearningCurves } from "@tedix/db/queries/flywheel/learning-c
 import { getLearningReplayValidation } from "@tedix/db/queries/flywheel/learning-replay";
 import { getBrainProducerQuality } from "@tedix/db/queries/flywheel/producer-quality";
 import { getFlywheelPulse } from "@tedix/db/queries/flywheel/pulse";
-import { getKnowledgeMarketReport } from "@tedix/db/queries/knowledge-market";
+import { getKnowledgeMarketReport } from "@tedix/db/queries/knowledge-market/report";
 import { getReferenceClassEstimate } from "@tedix/db/queries/reference-class";
 import { getStrategyMapValidation } from "@tedix/db/queries/strategy-map";
 import { getTedisByOrganization } from "@tedix/db/queries/tedi-roster";

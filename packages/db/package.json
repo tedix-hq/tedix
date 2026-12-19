@@ -745,7 +745,7 @@
 		"./queries/flywheel/learning-replay": "./src/queries/flywheel/learning-replay.ts",
 		"./queries/flywheel/producer-quality": "./src/queries/flywheel/producer-quality.ts",
 		"./queries/flywheel/pulse": "./src/queries/flywheel/pulse.ts",
-		"./queries/knowledge-market": "./src/queries/knowledge-market.ts",
+		"./queries/knowledge-market/report": "./src/queries/knowledge-market/report.ts",
 		"./queries/reference-class": "./src/queries/reference-class.ts",
 		"./queries/strategy-map": "./src/queries/strategy-map.ts",
 		"./schema/work-due": "./src/schema/work-due.ts",
