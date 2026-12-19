@@ -71,6 +71,7 @@ vi.mock(import("./calendar-resource-picker"), async (importOriginal) => ({
 	),
 }));
 
+import { AddResourceDialog } from "./add-resource-dialog";
 import { WorkspaceResourcesPanel } from "./workspace-resources-panel";
 
 (
@@ -82,6 +83,69 @@ function button(container: ParentNode, label: string) {
 		(button) => button.textContent === label,
 	);
 }
+
+it("shows why a personal connection without an account ID cannot attach a resource", async () => {
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const client = new QueryClient();
+
+	try {
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<AddResourceDialog
+						workspaceId="workspace-1"
+						open
+						setOpen={vi.fn()}
+						connections={[
+							{ appId: "notion", providerName: "Notion", tokenScope: "user" },
+						]}
+						connectionsLoaded
+						refresh={vi.fn()}
+					/>
+				</QueryClientProvider>,
+			);
+		});
+		const dialog = document.querySelector('[role="dialog"]')!;
+		for (const [placeholder, label] of [
+			["Choose a connected app", "Notion · Your account"],
+			["Choose a resource type", "Document"],
+		] as const) {
+			await act(async () => button(dialog, placeholder)!.click());
+			const option = [
+				...document.querySelectorAll<HTMLElement>('[role="option"]'),
+			].find((option) => option.textContent === label)!;
+			await act(async () => option.click());
+		}
+		await act(async () => {
+			for (const [placeholder, value] of [
+				["ID from the app", "document-1"],
+				["e.g. Research account", "Quarterly notes"],
+			] as const) {
+				const input = dialog.querySelector(
+					`input[placeholder="${placeholder}"]`,
+				)!;
+				Object.getOwnPropertyDescriptor(
+					HTMLInputElement.prototype,
+					"value",
+				)!.set!.call(input, value);
+				input.dispatchEvent(new Event("input", { bubbles: true }));
+			}
+		});
+		await act(async () => button(dialog, "Attach resource")!.click());
+		await vi.waitFor(() =>
+			expect(dialog.querySelector('[role="alert"]')?.textContent).toContain(
+				"Check Connections first.",
+			),
+		);
+		expect(createResource).not.toHaveBeenCalled();
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+	}
+});
 
 it("asks before removing and shows a stale-resource error without removing the row", async () => {
 	const resource = {

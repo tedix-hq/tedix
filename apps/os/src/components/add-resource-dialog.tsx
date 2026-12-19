@@ -30,6 +30,7 @@ import { Alert } from "@/components/kumo/alert";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import type { ResourceConnection } from "./resource-list";
 
 const resourceReferenceSchema = z
@@ -380,7 +381,10 @@ export function AddResourceDialog({
 					{create.isError ? (
 						<Alert
 							variant="destructive"
-							description="The resource could not be attached."
+							description={errorMessage(
+								create.error,
+								"The resource could not be attached.",
+							)}
 						/>
 					) : null}
 					<DialogFooter>
