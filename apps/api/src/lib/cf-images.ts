@@ -64,16 +64,26 @@ async function withDeadline<T>(
 }
 
 async function readCfJson<T>(res: Response, action: string): Promise<T> {
-	const body = (await res.json()) as CfApiResponse<T>;
-	if (!res.ok || !body.success) {
-		const detail = body.errors
-			?.map((e) => `${e.code}: ${e.message}`)
-			.join("; ");
+	// Read the text first so a body-read timeout still reaches withDeadline;
+	// only a non-JSON body (an HTML 502 page, an empty reply) is tolerated.
+	const text = await res.text();
+	let parsed: unknown = null;
+	try {
+		parsed = JSON.parse(text);
+	} catch {}
+	const body =
+		parsed && typeof parsed === "object"
+			? (parsed as Partial<CfApiResponse<T>>)
+			: null;
+	if (!res.ok || !body?.success) {
+		const detail = Array.isArray(body?.errors)
+			? body.errors.map((e) => `${e.code}: ${e.message}`).join("; ")
+			: "";
 		throw new Error(
 			`Cloudflare Images ${action} failed: ${detail || res.status}`,
 		);
 	}
-	return body.result;
+	return body.result as T;
 }
 
 /**

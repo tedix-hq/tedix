@@ -110,4 +110,14 @@ describe("Images API requests", () => {
 			expect(timeouts).toHaveLength(1);
 		},
 	);
+
+	it.each([
+		["an HTML 502 page", "<html><body>Bad Gateway</body></html>", 502],
+		["a JSON null 503", "null", 503],
+	])("get image reports the status for %s", async (_label, body, status) => {
+		vi.stubGlobal("fetch", async () => new Response(body, { status }));
+		await expect(getCfImage(env, IMAGE_ID)).rejects.toThrow(
+			`Cloudflare Images get image failed: ${status}`,
+		);
+	});
 });
