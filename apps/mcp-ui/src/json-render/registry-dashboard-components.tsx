@@ -6,10 +6,7 @@ import {
 import { Separator } from "@tedix/widget-ui/separator";
 import type { tedixCatalog } from "./catalog";
 import { BarListComponent, type BarListItem } from "./components/BarList";
-import {
-	DataTableComponent,
-	type DataTableColumn,
-} from "./components/DataTable";
+import { DataTableComponent } from "./components/DataTable";
 import {
 	KeyValuePanelComponent,
 	type KeyValueItem,
@@ -22,6 +19,7 @@ import {
 	StatusTimelineComponent,
 	type StatusTimelineItem,
 } from "./components/StatusTimeline";
+import type { DataTableColumn } from "./components/data-table-columns";
 import { emitWidgetEvent } from "./emit-widget-event";
 
 export const dashboardRenderers = {

@@ -43,6 +43,53 @@ vi.mock("../lib/widget-host-hooks", () => ({
 }));
 import { TedixRenderer } from "./TedixRenderer";
 
+it("sorts nested numbers before paginating and formats the visible cell", async () => {
+	const node = document.createElement("div");
+	const root = createRoot(node);
+	const actEnvironment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+	const previousActEnvironment = actEnvironment.IS_REACT_ACT_ENVIRONMENT;
+	actEnvironment.IS_REACT_ACT_ENVIRONMENT = true;
+	const visibleCell = () => node.querySelector("tbody td")?.textContent;
+
+	try {
+		await act(async () =>
+			root.render(
+				<TedixRenderer
+					spec={{
+						root: "table",
+						elements: {
+							table: {
+								type: "DataTable",
+								props: {
+									columns: [
+										{
+											accessorKey: "order.total",
+											header: { label: "Total" },
+											format: "currency",
+										},
+									],
+									data: [{ order: { total: 10 } }, { order: { total: 2 } }],
+									pageSize: 1,
+								},
+							},
+						},
+					}}
+				/>,
+			),
+		);
+		const header = node.querySelector("th")!;
+		expect(header.textContent).toBe("Total");
+		expect(visibleCell()).toBe("$10.00");
+		await act(async () => header.click());
+		expect(visibleCell()).toBe("$2.00");
+		await act(async () => header.click());
+		expect(visibleCell()).toBe("$10.00");
+	} finally {
+		await act(async () => root.unmount());
+		actEnvironment.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment;
+	}
+});
+
 it("omits an invalid ContentCard date and formats a valid one", () => {
 	const renderCard = (date: string) => {
 		const node = document.createElement("div");
