@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vite-plus/test";
-import { SOURCE_TYPE_LABELS, SourceRow } from "./app-content-page";
+import { SourceRow } from "./app-content-source-row";
+import { SOURCE_TYPE_LABELS } from "./app-content-source-types";
 
 it("labels each content source row with the same name the add form offers", () => {
 	const queryClient = new QueryClient();
