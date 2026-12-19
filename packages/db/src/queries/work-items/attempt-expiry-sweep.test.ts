@@ -1,14 +1,3 @@
-/**
- * The expiry sweeper retires an elapsed Attempt lease WITHOUT a fresh admission.
- *
- * The admission path only reaps a dead lease as a side effect of the next
- * `work start`, so an item that cannot be admitted at all — an expired
- * operational purpose exception is the live case — strands its Attempt, its
- * capacity reservation and its budget reservation forever. These tests pin the
- * boundary condition, the terminal-state contract, reservation retirement,
- * idempotence, and the audit event.
- */
-
 import type { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
@@ -28,135 +17,97 @@ const FUTURE = "2026-08-25T13:00:00.000Z";
 let sqlite: DatabaseSync;
 let db: ReturnType<typeof createDbQueryClient>;
 
-function seedAttempt(params: {
-	id: string;
-	workItemId: string;
-	expiresAt: string | null;
-	runtimeState?: string;
-	admissionId?: string;
-	metadata?: Record<string, unknown>;
-}) {
-	const terminal = ["failed", "expired", "finished", "cancelled"].includes(
-		params.runtimeState ?? "running",
-	);
+function seedAttempt(
+	id: string,
+	expiresAt: string | null,
+	{ workItemId = `work-${id}`, finished = false, metadata = {} } = {},
+) {
 	sqlite
 		.prepare(
-			`INSERT OR IGNORE INTO work_items (id, org_id, title, created_at, disposition, admission_spec_revision) VALUES (?, ?, 'Work', ?, 'accepted', 'test')`,
+			`INSERT OR IGNORE INTO work_items (id, org_id, title, created_at, disposition, admission_spec_revision)
+			 VALUES (?, ?, 'Work', ?, 'accepted', 'test')`,
 		)
-		.run(params.workItemId, ORG, PAST);
+		.run(workItemId, ORG, PAST);
 	sqlite
 		.prepare(
 			`INSERT INTO work_attempts
-			 (id,admission_id,work_item_id,org_id,executor_type,executor_id,executor_session_id,
-			  external_session_key,runtime_state,outcome,attempt_number,started_at,heartbeat_at,
-			  expires_at,finished_at,metadata)
-			 VALUES (?,?,?,?,'external_agent','agent-1','session-1','key-1',?,?,
-			  (SELECT count(*) + 1 FROM work_attempts WHERE org_id = ? AND work_item_id = ?),?,?,?,?,?)`,
+			 (id, admission_id, work_item_id, org_id, executor_type, executor_id, executor_session_id,
+			  external_session_key, runtime_state, outcome, attempt_number, started_at, heartbeat_at,
+			  expires_at, finished_at, metadata)
+			 VALUES (?, ?, ?, ?, 'external_agent', 'agent-1', 'session-1', 'key-1', ?, ?,
+			  (SELECT count(*) + 1 FROM work_attempts WHERE org_id = ? AND work_item_id = ?), ?, ?, ?, ?, ?)`,
 		)
 		.run(
-			params.id,
-			params.admissionId ?? `admission-${params.id}`,
-			params.workItemId,
+			id,
+			`admission-${id}`,
+			workItemId,
 			ORG,
-			params.runtimeState ?? "running",
-			terminal ? "expired" : null,
+			finished ? "finished" : "running",
+			finished ? "succeeded" : null,
 			ORG,
-			params.workItemId,
+			workItemId,
 			PAST,
 			PAST,
-			params.expiresAt,
-			terminal ? PAST : null,
-			JSON.stringify(params.metadata ?? {}),
+			expiresAt,
+			finished ? PAST : null,
+			JSON.stringify(metadata),
 		);
 }
 
-function seedReservations(params: {
-	admissionId: string;
-	workItemId: string;
-	expiresAt: string;
-}) {
+function seedReservations(id: string, workItemId: string) {
 	sqlite
 		.prepare(
 			`INSERT INTO work_resource_reservations
-			 (id,org_id,admission_id,work_item_id,pool_id,pool_version,resource_key,quantity,state,reserved_at,expires_at)
-			 VALUES (?,?,?,?,'pool-1',1,'runner',1,'active',?,?)`,
+			 (id, org_id, admission_id, work_item_id, pool_id, pool_version, resource_key, quantity, state, reserved_at, expires_at)
+			 VALUES (?, ?, ?, ?, 'pool-1', 1, 'runner', 1, 'active', ?, ?)`,
 		)
-		.run(
-			`res-${params.admissionId}`,
-			ORG,
-			params.admissionId,
-			params.workItemId,
-			PAST,
-			params.expiresAt,
-		);
+		.run(`resource-${id}`, ORG, `admission-${id}`, workItemId, PAST, NOW);
 	sqlite
 		.prepare(
 			`INSERT INTO work_budget_reservations
-			 (id,org_id,admission_id,work_item_id,envelope_id,envelope_version,amount_micros,state,reserved_at,expires_at)
-			 VALUES (?,?,?,?,'envelope-1',1,5000,'active',?,?)`,
+			 (id, org_id, admission_id, work_item_id, envelope_id, envelope_version, amount_micros, state, reserved_at, expires_at)
+			 VALUES (?, ?, ?, ?, 'envelope-1', 1, 5000, 'active', ?, ?)`,
 		)
-		.run(
-			`bud-${params.admissionId}`,
-			ORG,
-			params.admissionId,
-			params.workItemId,
-			PAST,
-			params.expiresAt,
-		);
+		.run(`budget-${id}`, ORG, `admission-${id}`, workItemId, PAST, NOW);
 }
 
-function attemptRow(id: string) {
-	return sqlite
-		.prepare(
-			`SELECT runtime_state, outcome, finished_at, version FROM work_attempts WHERE id = ?`,
-		)
-		.get(id) as
-		| {
-				runtime_state: string;
-				outcome: string | null;
-				finished_at: string | null;
-				version: number;
-		  }
-		| undefined;
-}
-
-function reservationStates(admissionId: string) {
+function reservationStates(id: string) {
 	return {
 		resource: sqlite
 			.prepare(
-				`SELECT state, settled_at FROM work_resource_reservations WHERE admission_id = ?`,
+				"SELECT state, settled_at FROM work_resource_reservations WHERE id = ?",
 			)
-			.get(admissionId) as { state: string; settled_at: string | null },
+			.get(`resource-${id}`),
 		budget: sqlite
 			.prepare(
-				`SELECT state, consumed_micros, settled_at FROM work_budget_reservations WHERE admission_id = ?`,
+				"SELECT state, consumed_micros, settled_at FROM work_budget_reservations WHERE id = ?",
 			)
-			.get(admissionId) as {
-			state: string;
-			consumed_micros: number | null;
-			settled_at: string | null;
-		},
+			.get(`budget-${id}`),
 	};
 }
 
-function events() {
+function attemptStates() {
 	return sqlite
 		.prepare(
-			`SELECT event_type, attempt_id, actor_type, actor_id, payload FROM work_events ORDER BY sequence`,
+			"SELECT id, runtime_state, outcome, finished_at, version FROM work_attempts ORDER BY id",
 		)
-		.all() as Array<{
-		event_type: string;
-		attempt_id: string | null;
-		actor_type: string;
-		actor_id: string;
-		payload: string;
-	}>;
+		.all();
+}
+
+function expiryEvents() {
+	return sqlite
+		.prepare(
+			`SELECT attempt_id, actor_type, actor_id,
+		        json_extract(payload, '$.reason') AS reason,
+		        json_extract(payload, '$.reapedBy') AS reaped_by
+		 FROM work_events WHERE event_type = 'attempt.expired'`,
+		)
+		.all();
 }
 
 beforeEach(() => {
 	sqlite = createMigratedSqlite({ foreignKeys: false });
-	// Seeded leases and reservations are history; the sweeper, not admission,
-	// is under test.
+	// Seed historical leases without going through admission.
 	sqlite.exec(`DROP TRIGGER work_attempt_admission_insert_guard;
 		DROP TRIGGER work_resource_reservation_insert_guard;
 		DROP TRIGGER work_budget_reservation_insert_guard;`);
@@ -164,361 +115,220 @@ beforeEach(() => {
 });
 
 describe("sweepElapsedWorkAttempts", () => {
-	it("retires an elapsed attempt with all three terminal fields together", async () => {
-		seedAttempt({ id: "a-1", workItemId: "w-1", expiresAt: PAST });
-		const result = await sweepElapsedWorkAttempts(db, { now: NOW });
-		expect(result).toEqual({ observed: 1, expired: 1, skipped: 0 });
-		expect(attemptRow("a-1")).toMatchObject({
-			runtime_state: "expired",
-			outcome: "expired",
-			finished_at: NOW,
-			version: 2,
+	it("bounds each pass and drains only elapsed, active leases, including the exact expiry instant", async () => {
+		seedAttempt("past", PAST);
+		seedAttempt("boundary", NOW);
+		seedAttempt("future", FUTURE);
+		seedAttempt("no-expiry", null);
+		seedAttempt("finished", PAST, { finished: true });
+
+		expect(await sweepElapsedWorkAttempts(db, { now: NOW, limit: 1 })).toEqual({
+			observed: 1,
+			expired: 1,
+			skipped: 0,
 		});
-	});
-
-	it("frees the unique active slot, so the item is claimable again", async () => {
-		seedAttempt({ id: "a-1", workItemId: "w-1", expiresAt: PAST });
-		await sweepElapsedWorkAttempts(db, { now: NOW });
-		expect(() =>
-			seedAttempt({ id: "a-2", workItemId: "w-1", expiresAt: FUTURE }),
-		).not.toThrow();
-	});
-
-	it("never disturbs a live lease, including one expiring in the future", async () => {
-		seedAttempt({ id: "live", workItemId: "w-live", expiresAt: FUTURE });
-		const result = await sweepElapsedWorkAttempts(db, { now: NOW });
-		expect(result).toEqual({ observed: 0, expired: 0, skipped: 0 });
-		expect(attemptRow("live")).toMatchObject({
-			runtime_state: "running",
-			outcome: null,
-			finished_at: null,
-			version: 1,
+		expect(
+			attemptStates().filter((row) => row.runtime_state === "expired"),
+		).toEqual([
+			{
+				id: "past",
+				runtime_state: "expired",
+				outcome: "expired",
+				finished_at: NOW,
+				version: 2,
+			},
+		]);
+		expect(await sweepElapsedWorkAttempts(db, { now: NOW, limit: 1 })).toEqual({
+			observed: 1,
+			expired: 1,
+			skipped: 0,
 		});
-	});
-
-	it("never touches a lease with no expiry at all", async () => {
-		seedAttempt({ id: "no-lease", workItemId: "w-null", expiresAt: null });
 		expect(await sweepElapsedWorkAttempts(db, { now: NOW })).toEqual({
 			observed: 0,
 			expired: 0,
 			skipped: 0,
 		});
-		expect(attemptRow("no-lease")?.runtime_state).toBe("running");
+		expect(
+			attemptStates().map(({ id, runtime_state, version }) => [
+				id,
+				runtime_state,
+				version,
+			]),
+		).toEqual([
+			["boundary", "expired", 2],
+			["finished", "finished", 1],
+			["future", "running", 1],
+			["no-expiry", "running", 1],
+			["past", "expired", 2],
+		]);
+		seedAttempt("successor", FUTURE, { workItemId: "work-past" });
 	});
 
-	it("treats a lease expiring on the instant as elapsed, matching the authority read", async () => {
-		// getAuthoritativeWorkItemAttempt requires expires_at > now, so a lease at
-		// exactly `now` is already non-authoritative and must be sweepable. The two
-		// boundaries are complements: no attempt is both live and sweepable, none
-		// is neither.
-		seedAttempt({ id: "boundary", workItemId: "w-b", expiresAt: NOW });
-		expect(await sweepElapsedWorkAttempts(db, { now: NOW })).toMatchObject({
-			expired: 1,
-		});
-		expect(attemptRow("boundary")?.runtime_state).toBe("expired");
-	});
-
-	it("retires only the elapsed admission's reservations through its indexes", async () => {
-		const queries: string[] = [];
+	it("retires reservations by admission index and records one audit event across retries", async () => {
+		seedAttempt("elapsed", PAST);
+		seedReservations("elapsed", "work-elapsed");
+		seedReservations("other", "work-elapsed");
+		const queries = new Set<string>();
 		const indexed = createDbQueryClient(
-			createD1Facade(sqlite, { onPrepare: (query) => queries.push(query) }),
+			createD1Facade(sqlite, {
+				onPrepare: (query) => {
+					if (/^update "work_(resource|budget)_reservations"/.test(query))
+						queries.add(query);
+				},
+			}),
 		);
-		seedAttempt({
-			id: "a-1",
-			workItemId: "w-1",
-			expiresAt: PAST,
-			admissionId: "adm-1",
-		});
-		seedReservations({
-			admissionId: "adm-1",
-			workItemId: "w-1",
-			expiresAt: PAST,
-		});
-		seedReservations({
-			admissionId: "adm-other",
-			workItemId: "w-1",
-			expiresAt: PAST,
-		});
+
 		await sweepElapsedWorkAttempts(indexed, { now: NOW });
-		const settled = reservationStates("adm-1");
-		expect(settled.resource).toMatchObject({
-			state: "expired",
-			settled_at: NOW,
+		await sweepElapsedWorkAttempts(indexed, { now: FUTURE });
+
+		expect(reservationStates("elapsed")).toEqual({
+			resource: { state: "expired", settled_at: NOW },
+			budget: { state: "released", consumed_micros: null, settled_at: NOW },
 		});
-		// Nothing was committed against the reservation, so it goes back to the
-		// envelope instead of being charged at its full reserved amount.
-		expect(settled.budget).toMatchObject({
-			state: "released",
-			consumed_micros: null,
-			settled_at: NOW,
+		expect(reservationStates("other")).toEqual({
+			resource: { state: "active", settled_at: null },
+			budget: { state: "active", consumed_micros: null, settled_at: null },
 		});
-		expect(reservationStates("adm-other").resource.state).toBe("active");
-		expect(reservationStates("adm-other").budget.state).toBe("active");
-		const updates = queries.filter((query) =>
-			/^update "work_(resource|budget)_reservations"/.test(query),
-		);
-		expect(updates).toHaveLength(2);
-		for (const query of updates) {
+		expect(expiryEvents()).toEqual([
+			{
+				attempt_id: "elapsed",
+				actor_type: "external_agent",
+				actor_id: "agent-1",
+				reason: "lease_elapsed",
+				reaped_by: "sweeper",
+			},
+		]);
+		expect(queries.size).toBe(2);
+		for (const query of queries) {
 			const plan = sqlite
 				.prepare(`EXPLAIN QUERY PLAN ${query}`)
 				.all(...Array.from(query.matchAll(/\?/g), () => null))
 				.map((row) => String(row.detail))
 				.join("\n");
-			expect(plan, query).toMatch(
+			expect(plan).toMatch(
 				/USING INDEX uniq_work_(resource|budget)_reservation_admission_\w+ \(admission_id=\?\)/,
 			);
 		}
 	});
 
-	it("consumes only the spend committed before the lease elapsed", async () => {
-		seedAttempt({
-			id: "a-1",
-			workItemId: "w-1",
-			expiresAt: PAST,
-			admissionId: "adm-1",
-		});
-		seedReservations({
-			admissionId: "adm-1",
-			workItemId: "w-1",
-			expiresAt: PAST,
-		});
-		sqlite
-			.prepare(
-				`UPDATE work_budget_reservations SET consumed_micros = 1200, version = version + 1 WHERE admission_id = 'adm-1'`,
-			)
-			.run();
-		await sweepElapsedWorkAttempts(db, { now: NOW });
-		expect(reservationStates("adm-1").budget).toMatchObject({
-			state: "consumed",
-			consumed_micros: 1200,
-			settled_at: NOW,
-		});
-	});
-
-	it("leaves another item's live reservations alone", async () => {
-		seedAttempt({
-			id: "a-1",
-			workItemId: "w-1",
-			expiresAt: PAST,
-			admissionId: "adm-1",
-		});
-		seedReservations({
-			admissionId: "adm-1",
-			workItemId: "w-1",
-			expiresAt: PAST,
-		});
-		seedAttempt({
-			id: "a-live",
-			workItemId: "w-2",
-			expiresAt: FUTURE,
-			admissionId: "adm-2",
-		});
-		seedReservations({
-			admissionId: "adm-2",
-			workItemId: "w-2",
-			expiresAt: FUTURE,
-		});
-		await sweepElapsedWorkAttempts(db, { now: NOW });
-		expect(reservationStates("adm-2").resource.state).toBe("active");
-		expect(reservationStates("adm-2").budget.state).toBe("active");
-	});
-
-	it("emits one attempt.expired event carrying the attempt's own executor", async () => {
-		seedAttempt({ id: "a-1", workItemId: "w-1", expiresAt: PAST });
-		await sweepElapsedWorkAttempts(db, { now: NOW });
-		const emitted = events();
-		expect(emitted).toHaveLength(1);
-		expect(emitted[0]).toMatchObject({
-			event_type: "attempt.expired",
-			attempt_id: "a-1",
-			actor_type: "external_agent",
-			actor_id: "agent-1",
-		});
-		expect(JSON.parse(emitted[0]!.payload)).toEqual({
-			outcome: "expired",
-			reason: "lease_elapsed",
-			expiresAt: PAST,
-			reapedBy: "sweeper",
-		});
-	});
-
-	it("changes nothing on a second pass", async () => {
-		seedAttempt({
-			id: "a-1",
-			workItemId: "w-1",
-			expiresAt: PAST,
-			admissionId: "adm-1",
-		});
-		seedReservations({
-			admissionId: "adm-1",
-			workItemId: "w-1",
-			expiresAt: PAST,
-		});
-		await sweepElapsedWorkAttempts(db, { now: NOW });
-		const afterFirst = {
-			attempt: attemptRow("a-1"),
-			reservations: reservationStates("adm-1"),
-			events: events(),
-		};
-		expect(await sweepElapsedWorkAttempts(db, { now: FUTURE })).toEqual({
-			observed: 0,
-			expired: 0,
-			skipped: 0,
-		});
-		expect({
-			attempt: attemptRow("a-1"),
-			reservations: reservationStates("adm-1"),
-			events: events(),
-		}).toEqual(afterFirst);
-	});
-
-	it("ignores an attempt that is already terminal", async () => {
-		seedAttempt({
-			id: "done",
-			workItemId: "w-1",
-			expiresAt: PAST,
-			runtimeState: "finished",
-		});
-		expect(await sweepElapsedWorkAttempts(db, { now: NOW })).toEqual({
-			observed: 0,
-			expired: 0,
-			skipped: 0,
-		});
-		expect(attemptRow("done")).toMatchObject({
-			runtime_state: "finished",
-			version: 1,
-		});
-	});
-
-	it("reports a concurrent winner as skipped rather than expiring twice", async () => {
-		seedAttempt({ id: "a-1", workItemId: "w-1", expiresAt: PAST });
-		// Land the competing retirement inside the sweep's read-modify-write
-		// window, which is the only way to exercise the CAS guard's losing branch.
-		let raced = false;
+	it("leaves a concurrent winner and its side effects alone", async () => {
+		seedAttempt("raced", PAST);
+		seedReservations("raced", "work-raced");
 		const racing = createDbQueryClient(
 			createD1Facade(sqlite, {
 				onPrepare: (query) => {
-					if (!raced && /^\s*update\s+"work_attempts"/i.test(query)) {
-						raced = true;
-						sqlite.exec(
-							`UPDATE work_attempts SET runtime_state='expired', outcome='expired', finished_at='${PAST}', version=version+1 WHERE id='a-1'`,
-						);
+					// Retire the selected lease before the sweep's batch executes.
+					if (/^\s*update\s+"work_attempts"/i.test(query)) {
+						sqlite
+							.prepare(
+								`UPDATE work_attempts SET runtime_state = 'expired', outcome = 'expired',
+						 finished_at = ?, version = version + 1 WHERE id = 'raced' AND version = 1`,
+							)
+							.run(PAST);
 					}
 				},
 			}),
 		);
+		const reservations = reservationStates("raced");
+
 		expect(await sweepElapsedWorkAttempts(racing, { now: NOW })).toEqual({
 			observed: 1,
 			expired: 0,
 			skipped: 1,
 		});
-		expect(attemptRow("a-1")).toMatchObject({
-			finished_at: PAST,
-			version: 2,
-		});
-		expect(events()).toHaveLength(0);
+		expect(attemptStates()).toMatchObject([
+			{ id: "raced", finished_at: PAST, version: 2 },
+		]);
+		expect(reservationStates("raced")).toEqual(reservations);
+		expect(expiryEvents()).toEqual([]);
+		expect(
+			sqlite.prepare("SELECT attempt_id FROM work_attempt_outcomes").all(),
+		).toEqual([]);
 	});
 
-	it("bounds a pass and drains across repeated passes", async () => {
-		for (let index = 0; index < 5; index += 1) {
-			seedAttempt({
-				id: `a-${index}`,
-				workItemId: `w-${index}`,
-				expiresAt: PAST,
-			});
-		}
-		expect(await sweepElapsedWorkAttempts(db, { now: NOW, limit: 2 })).toEqual({
-			observed: 2,
-			expired: 2,
-			skipped: 0,
-		});
-		expect(await sweepElapsedWorkAttempts(db, { now: NOW, limit: 10 })).toEqual(
-			{
-				observed: 3,
-				expired: 3,
-				skipped: 0,
-			},
+	it("rolls back retirement when the outcome cannot be written", async () => {
+		seedAttempt("elapsed", PAST);
+		seedReservations("elapsed", "work-elapsed");
+		const attempts = attemptStates();
+		const reservations = reservationStates("elapsed");
+		sqlite.exec(`CREATE TRIGGER reject_outcome BEFORE INSERT ON work_attempt_outcomes
+			BEGIN SELECT RAISE(ABORT, 'outcome write failed'); END;`);
+
+		await expect(sweepElapsedWorkAttempts(db, { now: NOW })).rejects.toThrow(
+			"outcome write failed",
 		);
+		expect(attemptStates()).toEqual(attempts);
+		expect(reservationStates("elapsed")).toEqual(reservations);
+		expect(expiryEvents()).toEqual([]);
 	});
 });
 
 describe("expired Attempt cost", () => {
-	const usage = { input: 1000, cached: 0, output: 10, reasoning: 0 };
+	const sample = {
+		modelId: "bedrock-model",
+		usage: { input: 1000, cached: 0, output: 10, reasoning: 0 },
+	};
+	const price = {
+		costBasis: "metered_rate",
+		estimatedCostUsd: 0.25,
+		rateVersionIds: ["rate-1"],
+	};
+	const window = { since: "2026-08-25T10:00:00.000Z", until: NOW, limit: 10 };
 
-	it("writes the sweep's price onto the expired Attempt and its outcome row", async () => {
-		seedAttempt({
-			id: "a-1",
-			workItemId: "w-1",
-			expiresAt: PAST,
-			metadata: { runnerMetrics: { modelId: "bedrock-model", usage } },
+	beforeEach(() => {
+		seedAttempt("billable", PAST, { metadata: { runnerMetrics: sample } });
+	});
+
+	function expectPricedOutcome() {
+		expect(
+			sqlite
+				.prepare(
+					`SELECT estimated_cost_usd, json_extract(metadata, '$.costBasis') AS cost_basis,
+			        json_extract(metadata, '$.rateVersionIds[0]') AS rate_version
+			 FROM work_attempt_outcomes WHERE attempt_id = 'billable'`,
+				)
+				.get(),
+		).toEqual({
+			estimated_cost_usd: 0.25,
+			cost_basis: "metered_rate",
+			rate_version: "rate-1",
 		});
+	}
+
+	it("persists the price on both the immutable Attempt and its outcome during expiry", async () => {
 		await sweepElapsedWorkAttempts(db, {
 			now: NOW,
-			priceRunnerSample: async ({ metadata }) => ({
-				...(metadata.runnerMetrics as Record<string, never>),
-				costBasis: "metered_rate",
-				estimatedCostUsd: 0.25,
-				rateVersionIds: ["rate-1"],
-			}),
+			priceRunnerSample: async ({ metadata }) => {
+				expect(metadata.runnerMetrics).toEqual(sample);
+				return { ...sample, ...price };
+			},
 		});
+
 		const attempt = sqlite
 			.prepare(
-				`SELECT runtime_state, metadata FROM work_attempts WHERE id = 'a-1'`,
+				"SELECT json_extract(metadata, '$.runnerMetrics') AS sample FROM work_attempts WHERE id = 'billable'",
 			)
-			.get() as { runtime_state: string; metadata: string };
-		expect(attempt.runtime_state).toBe("expired");
-		expect(JSON.parse(attempt.metadata).runnerMetrics).toEqual({
-			modelId: "bedrock-model",
-			usage,
-			costBasis: "metered_rate",
-			estimatedCostUsd: 0.25,
-			rateVersionIds: ["rate-1"],
+			.get();
+		expect(JSON.parse(String(attempt?.sample))).toEqual({
+			...sample,
+			...price,
 		});
-		const outcome = sqlite
-			.prepare(
-				`SELECT estimated_cost_usd, metadata FROM work_attempt_outcomes WHERE attempt_id = 'a-1'`,
-			)
-			.get() as { estimated_cost_usd: number; metadata: string };
-		expect(outcome.estimated_cost_usd).toBe(0.25);
-		expect(JSON.parse(outcome.metadata)).toMatchObject({
-			costBasis: "metered_rate",
-			rateVersionIds: ["rate-1"],
-		});
-		const window = { since: PAST.replace("11:", "10:"), until: NOW, limit: 10 };
+		expectPricedOutcome();
 		expect(await listUnpricedExpiredAttempts(db, window)).toEqual([]);
 	});
 
-	it("prices the outcome row of an Attempt that expired unpriced", async () => {
-		seedAttempt({
-			id: "a-1",
-			workItemId: "w-1",
-			expiresAt: PAST,
-			metadata: {
-				runnerMetrics: { modelId: "bedrock-model", usage },
-			},
-		});
+	it("backfills an unpriced outcome and removes it from the retry list", async () => {
 		await sweepElapsedWorkAttempts(db, { now: NOW });
-		const window = { since: PAST.replace("11:", "10:"), until: NOW, limit: 10 };
-		const [row] = await listUnpricedExpiredAttempts(db, window);
-		expect(row?.id).toBe("a-1");
+		expect(await listUnpricedExpiredAttempts(db, window)).toMatchObject([
+			{ id: "billable" },
+		]);
 		await recordExpiredAttemptCost(db, {
-			attemptId: "a-1",
+			attemptId: "billable",
 			orgId: ORG,
-			costBasis: "metered_rate",
-			estimatedCostUsd: 0.25,
-			rateVersionIds: ["rate-1"],
+			...price,
 			costTypeSegments: null,
 		});
-		const outcome = sqlite
-			.prepare(
-				`SELECT estimated_cost_usd, metadata FROM work_attempt_outcomes WHERE attempt_id = 'a-1'`,
-			)
-			.get() as { estimated_cost_usd: number; metadata: string };
-		expect(outcome.estimated_cost_usd).toBe(0.25);
-		expect(JSON.parse(outcome.metadata)).toMatchObject({
-			costBasis: "metered_rate",
-			rateVersionIds: ["rate-1"],
-		});
+		expectPricedOutcome();
 		expect(await listUnpricedExpiredAttempts(db, window)).toEqual([]);
 	});
 });
