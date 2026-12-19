@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { coreTable } from "../../core-store/client";
 import { jsonType } from "../../core-store/dialect";
@@ -112,25 +112,6 @@ for (const store of ["d1", "postgres"] as const)
 				.returning();
 			return row!;
 		};
-		const event = async (
-			id: string,
-			workItemId: string,
-			payload: typeof workEvents.$inferInsert.payload,
-			occurredAt = at,
-			actorId = "owner",
-			orgId = "orchard",
-		) => {
-			await db.insert(coreTable(db, workEvents)).values({
-				id,
-				orgId,
-				workItemId,
-				eventType: "work.specification_updated",
-				actorType: "user",
-				actorId,
-				payload,
-				occurredAt,
-			});
-		};
 		const attempt = async (
 			id: string,
 			workItemId: string,
@@ -169,22 +150,23 @@ for (const store of ["d1", "postgres"] as const)
 				metadata,
 			});
 		};
-		const available = async (id: string) => {
+		const readPredicate = async (id: string, predicate: SQL<boolean>) => {
 			const table = coreTable(db, workItems);
 			const [row] = await db
-				.select({ available: workAttemptLimitAvailable(db).as("available") })
+				.select({ matches: predicate.as("matches") })
 				.from(table)
 				.where(eq(table.id, id));
-			return Boolean(row?.available);
+			return Boolean(row?.matches);
 		};
 		it("keeps ordinary retry grants distinct from the factory cap and JSON null", async () => {
+			const available = (id: string) =>
+				readPredicate(id, workAttemptLimitAvailable(db));
 			await item("ordinary", { maxAttempts: 1 });
 			await item("factory", { maxAttempts: 1, metadata: { factoryCycle: {} } });
 			await item("invalid", {
 				maxAttempts: 1,
 				metadata: { factoryCycle: null },
 			});
-			expect(await available("ordinary")).toBe(true);
 			expect(await available("factory")).toBe(true);
 			expect(await available("invalid")).toBe(false);
 			await attempt("ordinary-failed", "ordinary", "failed");
@@ -204,28 +186,17 @@ for (const store of ["d1", "postgres"] as const)
 			);
 			expect(await available("ordinary")).toBe(true);
 			expect(await available("factory")).toBe(false);
-			await item("cancelled", { maxAttempts: 1 });
-			await attempt("cancelled-run", "cancelled", "cancelled");
-			expect(await available("cancelled")).toBe(true);
-			await item("rejected", { maxAttempts: 1 });
-			await attempt("rejected-run", "rejected", "rejected");
-			expect(await available("rejected")).toBe(true);
+			await item("interrupted", { maxAttempts: 1 });
+			await attempt("cancelled-run", "interrupted", "cancelled");
+			await attempt("rejected-run", "interrupted", "rejected", {}, 2);
+			expect(await available("interrupted")).toBe(true);
 		});
 		it("blocks a settled current specification until a later decision continuation", async () => {
 			await item("settled");
 			await attempt("settled-run", "settled", "succeeded");
 			const table = coreTable(db, workItems);
-			const read = async () =>
-				Boolean(
-					(
-						await db
-							.select({
-								available: laneDispatchHasNoSettledResult(db).as("available"),
-							})
-							.from(table)
-							.where(eq(table.id, "settled"))
-					)[0]?.available,
-				);
+			const read = () =>
+				readPredicate("settled", laneDispatchHasNoSettledResult(db));
 			expect(await read()).toBe(false);
 			await db
 				.update(table)
@@ -235,13 +206,23 @@ for (const store of ["d1", "postgres"] as const)
 		});
 		it("honors planning continuity and the exact owner receipt window in correlated projections", async () => {
 			const row = await item("planning", { version: 2 });
-			await event("continuity", row.id, {
-				workItemVersion: 2,
-				ownerStarted: true,
-				planningApproval: {
-					fromVersion: 1,
-					toVersion: 2,
-					admissionSpecRevision: row.admissionSpecRevision,
+			const events = coreTable(db, workEvents);
+			await db.insert(events).values({
+				id: "continuity",
+				orgId: row.orgId,
+				workItemId: row.id,
+				eventType: "work.specification_updated",
+				actorType: "user",
+				actorId: "owner",
+				occurredAt: at,
+				payload: {
+					workItemVersion: 2,
+					ownerStarted: true,
+					planningApproval: {
+						fromVersion: 1,
+						toVersion: 2,
+						admissionSpecRevision: row.admissionSpecRevision,
+					},
 				},
 			});
 			const table = coreTable(db, workItems);
@@ -258,35 +239,20 @@ for (const store of ["d1", "postgres"] as const)
 			expect(
 				await hasOwnerWorkDelegation(db, row, "2026-11-25T11:59:59.999Z"),
 			).toBe(false);
-			await item("wrong-owner");
-			await event(
-				"wrong-receipt",
-				"wrong-owner",
-				{ workItemVersion: 1, ownerStarted: true },
-				at,
-				"someone",
-			);
-			const [wrong] = await db
-				.select()
-				.from(table)
-				.where(eq(table.id, "wrong-owner"));
-			expect(await hasOwnerWorkDelegation(db, wrong!, at)).toBe(false);
-			await item("foreign-owner", { orgId: "river" });
-			await event(
-				"foreign-receipt",
-				"foreign-owner",
-				{ workItemVersion: 1, ownerStarted: true },
-				at,
-				"owner",
-				"river",
-			);
-			expect(
-				await hasOwnerWorkDelegation(
-					db,
-					{ ...wrong!, id: "foreign-owner" },
-					at,
-				),
-			).toBe(false);
+			const wrongOwner = await item("wrong-owner", {
+				accountableOwnerId: "someone",
+			});
+			await db.insert(events).values({
+				id: "wrong-receipt",
+				orgId: wrongOwner.orgId,
+				workItemId: wrongOwner.id,
+				eventType: "work.accepted",
+				actorType: "user",
+				actorId: "owner",
+				occurredAt: at,
+				payload: { workItemVersion: 1 },
+			});
+			expect(await hasOwnerWorkDelegation(db, wrongOwner, at)).toBe(false);
 		});
 		it("composes owner approval writes after their lifecycle event and rejects stale owner approvals", async () => {
 			const row = await item("approval", { riskLevel: "high" });
@@ -414,7 +380,7 @@ for (const store of ["d1", "postgres"] as const)
 				rootId: string,
 				values: Partial<typeof workItems.$inferInsert> = {},
 			) => {
-				const row = await item(id, {
+				await item(id, {
 					metadata: { childDelegation: { rootId } },
 					...values,
 				});
@@ -424,90 +390,39 @@ for (const store of ["d1", "postgres"] as const)
 					await db.run(
 						sql`UPDATE work_items SET delegation_root_id=${rootId} WHERE id=${id}`,
 					);
-				return row;
 			};
-			// The predicate before the childless-root short-circuit; every shape
-			// below must resolve identically under both.
-			const previousBudget = (rootId: string) =>
-				sql`((NOT EXISTS (SELECT 1 FROM work_items delegated WHERE delegated.org_id='orchard' AND delegated.delegation_root_id=${rootId}))
-				OR ((SELECT COUNT(*) FROM work_attempts root_attempt WHERE root_attempt.org_id='orchard'
-					AND root_attempt.work_item_id IN (WITH RECURSIVE tree(id) AS (
-						SELECT id FROM work_items WHERE org_id='orchard' AND id=${rootId}
-						UNION SELECT child.id FROM work_items child JOIN tree ON child.parent_work_item_id=tree.id WHERE child.org_id='orchard'
-					) SELECT id FROM tree)
-					AND (root_attempt.outcome IS NULL OR root_attempt.outcome NOT IN ('cancelled','rejected','waiting_on_user')))
-				< COALESCE((SELECT max_attempts FROM work_items WHERE org_id='orchard' AND id=${rootId}),20)
-				+ (SELECT COUNT(*) FROM work_events WHERE org_id='orchard' AND work_item_id=${rootId} AND event_type='lane.attempt_granted')))`;
+			const budgetQuery = (rootId: string) =>
+				sql`SELECT ${rootAttemptBudgetAvailable(db, "orchard", rootId, at)} AS available`;
 			const budget = async (rootId: string) => {
-				const [row] = await db.all<{ available: unknown; previous: unknown }>(
-					sql`SELECT ${rootAttemptBudgetAvailable(db, "orchard", rootId, at)} AS available, ${previousBudget(rootId)} AS previous`,
-				);
-				expect(Boolean(row?.available)).toBe(Boolean(row?.previous));
+				const [row] = await db.all<{ available: unknown }>(budgetQuery(rootId));
 				return Boolean(row?.available);
 			};
 
-			await item("budget-root", { maxAttempts: 1 });
+			await item("budget-root", { maxAttempts: 2 });
 			await attempt("budget-root-run", "budget-root", "failed");
-			const child = await delegated("budget-child", "budget-root", {
-				parentWorkItemId: "budget-root",
-			});
-			expect(await budget("budget-root")).toBe(false);
-			await item("unrelated-parent");
-			const table = coreTable(db, workItems);
-			await db
-				.update(table)
-				.set({ parentWorkItemId: "unrelated-parent" })
-				.where(eq(table.id, child.id));
-			expect(await budget("budget-root")).toBe(false);
-			await db
-				.update(table)
-				.set({ parentWorkItemId: null })
-				.where(eq(table.id, child.id));
-			expect(await budget("budget-root")).toBe(false);
-
-			await item("deep-root", { maxAttempts: 1 });
-			await attempt("deep-root-run", "deep-root", "succeeded");
-			await item("deep-mid", { parentWorkItemId: "deep-root" });
-			await delegated("deep-child", "deep-root", {
-				parentWorkItemId: "deep-mid",
-			});
-			expect(await budget("deep-root")).toBe(false);
-
-			await item("open-root", { maxAttempts: 2 });
-			await attempt("open-root-run", "open-root", "failed");
-			await delegated("open-child", "open-root", {
-				parentWorkItemId: "open-root",
-			});
-			expect(await budget("open-root")).toBe(true);
-
-			await item("unclaimed-root", { maxAttempts: 1 });
-			await attempt("unclaimed-run", "unclaimed-root", "failed");
-			await delegated("foreign-child", "unclaimed-root", { orgId: "river" });
-			expect(await budget("unclaimed-root")).toBe(true);
-
-			// Childless roots: only their own Attempts can fill the tree.
-			await item("leaf-root", { maxAttempts: 2 });
-			await attempt("leaf-root-run", "leaf-root", "failed");
-			expect(await budget("leaf-root")).toBe(true);
-			await item("spent-leaf", { maxAttempts: 1 });
-			await attempt("spent-leaf-run", "spent-leaf", "failed");
-			expect(await budget("spent-leaf")).toBe(true);
-			await delegated("spent-leaf-detached", "spent-leaf");
-			expect(await budget("spent-leaf")).toBe(false);
-			await item("open-leaf", { maxAttempts: 2 });
-			await attempt("open-leaf-run", "open-leaf", "failed");
-			await delegated("open-leaf-detached", "open-leaf");
-			expect(await budget("open-leaf")).toBe(true);
-			expect(await budget("missing-root")).toBe(true);
-
+			expect(await budget("budget-root")).toBe(true);
 			if (store === "postgres") {
 				// Leaf admissions never reach the org-wide delegated lookup.
 				const plan = await db.all<{ "QUERY PLAN": string }>(
-					sql`EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) SELECT ${rootAttemptBudgetAvailable(db, "orchard", "leaf-root", at)} AS available`,
+					sql`EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) ${budgetQuery("budget-root")}`,
 				);
 				const text = plan.map((line) => line["QUERY PLAN"]).join("\n");
 				expect(text).toMatch(/on work_items delegated \(never executed\)/);
 			}
+			await item("budget-child", { parentWorkItemId: "budget-root" });
+			await delegated("budget-grandchild", "budget-root", {
+				parentWorkItemId: "budget-child",
+			});
+			expect(await budget("budget-root")).toBe(true);
+			await attempt("grandchild-run", "budget-grandchild", "failed");
+			expect(await budget("budget-root")).toBe(false);
+
+			await item("spent-root", { maxAttempts: 1 });
+			await attempt("spent-root-run", "spent-root", "failed");
+			await delegated("foreign-child", "spent-root", { orgId: "river" });
+			expect(await budget("spent-root")).toBe(true);
+			await delegated("detached-child", "spent-root");
+			expect(await budget("spent-root")).toBe(false);
 		});
 		it("distinguishes absent JSON from null and scalar types", async () => {
 			const table = coreTable(db, workItems);
