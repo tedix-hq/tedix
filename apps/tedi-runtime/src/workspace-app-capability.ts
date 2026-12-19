@@ -8,7 +8,7 @@ import {
 	serviceBindingFetch,
 } from "@tedix/api-client/internal";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
-import type { WorkspaceAppHostEnv } from "./workspace-app-host-do";
+import type { WorkspaceAppHostEnv } from "./workspace-app-host-env";
 import { readWorkspaceAppOutput } from "./workspace-app-output-read";
 
 type CapabilityProps = Awaited<ReturnType<typeof verifyWorkspaceAppSession>> & {
