@@ -1,54 +1,17 @@
-import {
-	conversationMarkdownFilename,
-	conversationToMarkdown,
-	downloadMarkdownFile,
-} from "@/lib/conversation-markdown";
 import { ChatMoveDialog } from "./chat-move-dialog";
-import {
-	ChatActionsMenu,
-	ChatDetails,
-	ChatDetailsButton,
-	ChatFindButton,
-	ChatSidebarToggle,
-	type StartSideChat,
-} from "./chat-reading-controls";
+import { ChatDetails, type StartSideChat } from "./chat-reading-controls";
 import { WorkspaceChatDetails } from "./workspace-chat-details";
 import { isLocalChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "@/components/kumo/dropdown-menu";
-import { WithTooltip } from "@/components/kumo/tooltip";
 import type { WorkspaceUnreadAnchor } from "@tedix/api-contract/schemas/workspace-unread";
-import { LoadingArea } from "@/components/loading-area";
 import { ConversationUsageRing } from "@/components/chat-usage-line";
 import "./workspace-chat.css";
-import {
-	ArrowLeft,
-	DotsThree,
-	Trash,
-	WarningCircle,
-} from "@phosphor-icons/react";
-import {
-	type ReactNode,
-	lazy,
-	Suspense,
-	useCallback,
-	useEffect,
-	useLayoutEffect,
-	useRef,
-	useState,
-} from "react";
-import { createPortal } from "react-dom";
+import { WarningCircle } from "@phosphor-icons/react";
+import { type ReactNode, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
-import { UnreadBadge } from "@/components/unread-badge";
 import { ApprovalTray } from "@/components/workspace-chat-approval-tray";
 import { WorkspaceChatDropZone } from "@/components/workspace-chat-attach";
-import { WorkspaceChatBrief } from "./workspace-chat-brief";
 import { toast } from "@/components/kumo/toast";
 import { useTediNames } from "@/lib/use-tedi-names";
 import type { createWorkspaceChatClient } from "@/lib/workspace-chat-client";
@@ -56,22 +19,18 @@ import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
 import {
 	ConversationList,
 	type ConversationNotifications,
-	ConversationTitle,
 } from "@/components/workspace-chat-conversations";
 import { VIEW_ONLY_CHAT_REASON } from "@/lib/workspace-view-only";
 import { WORKSPACE_AGENT } from "./composer-toolbar";
 import { Composer } from "./workspace-chat-composer";
-import { ConnectionChip, WorkspaceModelPicker } from "./workspace-chat-meta";
+import { WorkspaceChatHeader } from "./workspace-chat-header";
+import { WorkspaceModelPicker } from "./workspace-chat-meta";
 import { Thread, type Starter } from "./workspace-chat-thread";
 import type { CaughtUpChat } from "./use-workspace-chat-scroll";
 import { useWorkspaceConversation } from "./use-workspace-conversation";
 import { useWorkspaceConversationModel } from "./use-workspace-conversation-model";
 import { useWorkspaceChatSend } from "./use-workspace-chat-send";
-
-const StagedPreview = lazy(async () => ({
-	default: (await import("@/components/workspace-chat-staged-preview"))
-		.WorkspaceChatStagedPreview,
-}));
+import { useWorkspaceChatPreview } from "./use-workspace-chat-preview";
 
 export type WorkspaceChatProps = {
 	workspaceId: string;
@@ -215,55 +174,16 @@ export function WorkspaceChat({
 		onOpenList,
 		onActivity,
 	});
-	const [previewSelection, setPreviewSelection] = useState<{
-		workspaceId: string;
-		conversationId: string | null;
-		approvalId: string;
-	} | null>(null);
-	const previewTrigger = useRef<HTMLElement | null>(null);
-	const closePreview = useCallback(() => {
-		setPreviewSelection(null);
-		const trigger = previewTrigger.current;
-		previewTrigger.current = null;
-		if (trigger)
-			requestAnimationFrame(() => trigger.focus({ preventScroll: true }));
-	}, []);
-	const previewApproval =
-		!viewOnly &&
-		!listOpen &&
-		previewSelection?.workspaceId === workspaceId &&
-		previewSelection.conversationId === state.conversationId
-			? state.turns
-					.flatMap((turn) => turn.approvals)
-					.find(
-						(approval) =>
-							approval.approvalId === previewSelection.approvalId &&
-							approval.decision === null,
-					)
-			: undefined;
-	const previewOpen = Boolean(previewApproval && client);
-	useLayoutEffect(() => {
-		if (!previewOpen || !stagedPreviewTarget) return;
-		onStagedPreviewChange?.(closePreview);
-		return () => onStagedPreviewChange?.(null);
-	}, [closePreview, onStagedPreviewChange, previewOpen, stagedPreviewTarget]);
-	useEffect(() => {
-		if (!previewOpen) closePreview();
-	}, [closePreview, previewOpen]);
-	const stagedPreview =
-		previewApproval && client ? (
-			<Suspense
-				fallback={<LoadingArea label="Loading staged output preview" />}
-			>
-				<StagedPreview
-					key={previewApproval.approvalId}
-					approval={previewApproval}
-					client={client}
-					ready={connection.phase === "open" && !catchingUp}
-					onClose={closePreview}
-				/>
-			</Suspense>
-		) : null;
+	const { onPreview, preview } = useWorkspaceChatPreview({
+		workspaceId,
+		conversationId: state.conversationId,
+		turns: state.turns,
+		client,
+		enabled: !viewOnly && !listOpen,
+		ready: connection.phase === "open" && !catchingUp,
+		target: stagedPreviewTarget,
+		onPreviewChange: onStagedPreviewChange,
+	});
 	// Starter prompts replace the draft. Typing in the timeline appends to it.
 	const fillComposer = useRef<
 		((text: string, append?: boolean) => boolean) | null
@@ -320,6 +240,20 @@ export function WorkspaceChat({
 		</p>
 	) : null;
 	const [movingChat, setMovingChat] = useState(false);
+	const composerProps = {
+		client,
+		draftConversationId: conversationId ?? state.conversationId,
+		state,
+		modelControl,
+		workspaceId,
+		onBrowseResources,
+		pinnedTediId: pinnedTediId ?? (embedded ? WORKSPACE_AGENT : null),
+		slot: composerSlot,
+		newDraftScope,
+		isolateNewDraftFiles,
+		placeholder,
+		label: composerLabel,
+	};
 	if (listOpen) {
 		return (
 			<WorkspaceChatDropZone
@@ -341,18 +275,7 @@ export function WorkspaceChat({
 				{viewOnlyNote}
 				<Composer
 					key="composer"
-					client={client}
-					draftConversationId={conversationId ?? state.conversationId}
-					state={state}
-					modelControl={modelControl}
-					workspaceId={workspaceId}
-					onBrowseResources={onBrowseResources}
-					pinnedTediId={pinnedTediId ?? (embedded ? WORKSPACE_AGENT : null)}
-					slot={composerSlot}
-					newDraftScope={newDraftScope}
-					isolateNewDraftFiles={isolateNewDraftFiles}
-					placeholder={placeholder}
-					label={composerLabel}
+					{...composerProps}
 					onSend={sendNewConversation}
 					disabledReason={viewOnly ? VIEW_ONLY_CHAT_REASON : chatOff}
 					autoFocus={autoFocusComposer}
@@ -368,186 +291,38 @@ export function WorkspaceChat({
 			className="workspace-chat relative"
 			data-testid="workspace-chat"
 		>
-			{stagedPreview &&
-				(stagedPreviewTarget ? (
-					createPortal(stagedPreview, stagedPreviewTarget)
-				) : (
-					<div className="workspace-chat-preview-overlay absolute inset-0 z-10">
-						{stagedPreview}
-					</div>
-				))}
+			{preview}
 			{hideHeader ? null : (
-				<div
-					className={
-						embedded
-							? "workspace-chat-header chat-compact-header"
-							: "workspace-chat-header"
+				<WorkspaceChatHeader
+					workspaceId={workspaceId}
+					conversationId={conversationId}
+					embedded={embedded}
+					title={title}
+					currentConversation={currentConversation}
+					unreadElsewhere={unreadElsewhere}
+					state={state}
+					client={client}
+					connection={connection}
+					catchingUp={catchingUp}
+					canWrite={!viewOnly && state.approvalMode?.mode !== "read_only"}
+					ask={
+						connected &&
+						!catchingUp &&
+						!viewOnly &&
+						!chatOff &&
+						!running &&
+						!state.pendingSend &&
+						!isLocalChatModelId(sentModelId ?? shownModelId)
+							? send
+							: undefined
 					}
-					data-embedded={embedded || undefined}
-				>
-					{embedded ? (
-						<>
-							<ChatSidebarToggle onClick={onOpenList} />
-							<span className="chat-header-context">Workspace /</span>
-						</>
-					) : (
-						<Button
-							aria-label="All conversations"
-							onClick={onOpenList}
-							size="icon-sm"
-							variant="ghost"
-						>
-							<ArrowLeft aria-hidden />
-						</Button>
-					)}
-					<UnreadBadge
-						count={unreadElsewhere}
-						label="unread in other conversations"
-					/>
-					<ConversationTitle
-						key={conversationId ?? "new"}
-						fallback={conversationId ? "Conversation" : "New conversation"}
-						onRename={
-							conversationId && changeConversation
-								? (next) =>
-										changeConversation({
-											type: "rename_conversation",
-											conversationId,
-											title: next,
-										})
-								: null
-						}
-						title={title}
-					/>
-					<ConnectionChip client={client} connection={connection} />
-					<WorkspaceChatBrief
-						key={JSON.stringify([workspaceId, conversationId])}
-						workspaceId={workspaceId}
-						state={state}
-						conversationId={conversationId}
-						select={onSelectConversation}
-						onFreshChat={onFreshChat ?? (() => onSelectConversation(null))}
-						freshChatDisabled={Boolean(onFreshChat) && catchingUp}
-						ask={
-							connected &&
-							!catchingUp &&
-							!viewOnly &&
-							!chatOff &&
-							!running &&
-							!state.pendingSend &&
-							!isLocalChatModelId(sentModelId ?? shownModelId)
-								? send
-								: undefined
-						}
-						canWrite={!viewOnly && state.approvalMode?.mode !== "read_only"}
-					/>
-					{embedded ? (
-						<>
-							{conversationId ? <ChatFindButton /> : null}
-							{conversationId ? <ChatDetailsButton /> : null}
-							<ChatActionsMenu>
-								{conversationId && !catchingUp && state.turns.length ? (
-									<DropdownMenuItem
-										onClick={() => {
-											const name = title ?? "Conversation";
-											const messages = state.turns.flatMap((turn) => [
-												{
-													id: turn.turnId,
-													role: "user" as const,
-													content: turn.text,
-													createdAt: turn.startedAt,
-												},
-												...(turn.added ?? []).map((message) => ({
-													id: message.messageId,
-													role: "user" as const,
-													content: message.text,
-													createdAt: message.at,
-												})),
-												...(turn.reply
-													? [
-															{
-																id: `${turn.turnId}:reply`,
-																role: "assistant" as const,
-																content: turn.reply,
-																createdAt: turn.finishedAt ?? turn.startedAt,
-															},
-														]
-													: []),
-											]);
-											downloadMarkdownFile(
-												conversationMarkdownFilename(name),
-												conversationToMarkdown(
-													name,
-													messages,
-													state.hasEarlier
-														? "Earlier messages were not loaded and are not included."
-														: undefined,
-												),
-											);
-										}}
-									>
-										Download loaded messages as Markdown
-									</DropdownMenuItem>
-								) : null}
-								{conversationId && changeConversation ? (
-									<DropdownMenuItem
-										variant="destructive"
-										onClick={() => setConfirmingDelete(true)}
-									>
-										<Trash aria-hidden />
-										Delete conversation
-									</DropdownMenuItem>
-								) : null}
-							</ChatActionsMenu>
-						</>
-					) : conversationId && changeConversation ? (
-						<DropdownMenu>
-							<DropdownMenuTrigger
-								render={
-									<Button
-										aria-label="Conversation actions"
-										size="icon-sm"
-										variant="ghost"
-									>
-										<DotsThree aria-hidden />
-									</Button>
-								}
-							/>
-							<DropdownMenuContent>
-								<DropdownMenuItem onClick={() => setMovingChat(true)}>
-									Move to…
-								</DropdownMenuItem>
-								{currentConversation ? (
-									<DropdownMenuItem
-										onClick={() =>
-											changeConversation({
-												type: "archive_conversation",
-												conversationId,
-												archived: !currentConversation.archivedAt,
-											})
-										}
-									>
-										{currentConversation.archivedAt
-											? "Restore conversation"
-											: "Archive conversation"}
-									</DropdownMenuItem>
-								) : null}
-							</DropdownMenuContent>
-						</DropdownMenu>
-					) : null}
-					{!embedded && conversationId && changeConversation ? (
-						<WithTooltip label="Delete conversation">
-							<Button
-								aria-label="Delete conversation"
-								onClick={() => setConfirmingDelete(true)}
-								size="icon-sm"
-								variant="ghost"
-							>
-								<Trash aria-hidden />
-							</Button>
-						</WithTooltip>
-					) : null}
-				</div>
+					changeConversation={changeConversation}
+					onOpenList={onOpenList}
+					onSelectConversation={onSelectConversation}
+					onFreshChat={onFreshChat}
+					onMove={() => setMovingChat(true)}
+					onDelete={() => setConfirmingDelete(true)}
+				/>
 			)}
 			{embedded && conversationId ? (
 				<ChatDetails>
@@ -634,21 +409,7 @@ export function WorkspaceChat({
 				catchingUp={catchingUp && conversationId !== null}
 				hasEarlier={state.hasEarlier}
 				onLoadEarlier={() => client?.loadEarlier()}
-				onPreview={
-					!viewOnly && client?.readStaged && state.conversationId
-						? (approvalId) => {
-								previewTrigger.current =
-									document.activeElement instanceof HTMLElement
-										? document.activeElement
-										: null;
-								setPreviewSelection({
-									workspaceId,
-									conversationId: state.conversationId,
-									approvalId,
-								});
-							}
-						: undefined
-				}
+				onPreview={onPreview}
 				onDecide={(approvalId, decision, options) => {
 					if (!viewOnly) client?.decideApproval(approvalId, decision, options);
 				}}
@@ -734,18 +495,7 @@ export function WorkspaceChat({
 			{viewOnlyNote}
 			<Composer
 				key="composer"
-				client={client}
-				draftConversationId={conversationId ?? state.conversationId}
-				state={state}
-				modelControl={modelControl}
-				workspaceId={workspaceId}
-				onBrowseResources={onBrowseResources}
-				pinnedTediId={pinnedTediId ?? (embedded ? WORKSPACE_AGENT : null)}
-				slot={composerSlot}
-				newDraftScope={newDraftScope}
-				isolateNewDraftFiles={isolateNewDraftFiles}
-				placeholder={placeholder}
-				label={composerLabel}
+				{...composerProps}
 				onSend={(text, attachments, tediId, files, focus, backgroundTask) => {
 					const editing = editingTurnId.current;
 					const lastTurn = state.turns.at(-1)?.turnId;
