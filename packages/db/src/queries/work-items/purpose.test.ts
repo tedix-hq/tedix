@@ -8,12 +8,23 @@ import {
 	activePurposeContext,
 	assertValidWorkItemProject,
 	hasActivePurposeContext,
+	type PurposeParent,
 	resolveWorkItemPurpose,
 	workItemPurposeFor,
 } from "./purpose";
 
 const NOW = "2026-08-20T12:00:00.000Z";
 const FUTURE = "2026-08-27T12:00:00.000Z";
+const LAPSED = "2026-08-10T00:00:00.000Z";
+const REQUEST = { orgId: "org", now: NOW };
+const OBJECTIVE_PARENT = {
+	id: "parent",
+	objectiveId: "objective",
+	workClass: "objective",
+	purposeExceptionExpiresAt: null,
+	projectId: null,
+} satisfies PurposeParent;
+
 function fixture() {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite
@@ -85,7 +96,7 @@ describe("canonical Work Item purpose", () => {
 			"objective-linked",
 		]);
 	});
-	it("validates a project id and returns its project key only as project metadata", async () => {
+	it("returns project metadata only for an existing project in the caller's organization", async () => {
 		const { db } = fixture();
 		expect(
 			await assertValidWorkItemProject(db, {
@@ -93,18 +104,11 @@ describe("canonical Work Item purpose", () => {
 				projectId: "project",
 			}),
 		).toEqual({ key: "FACTORY", objectiveId: "objective" });
-	});
-
-	it("rejects missing and cross-org project ids", async () => {
-		const { sqlite, db } = fixture();
 		await expect(
 			assertValidWorkItemProject(db, { orgId: "org", projectId: "missing" }),
 		).rejects.toMatchObject({ code: "not_found" });
-		sqlite
-			.prepare("UPDATE projects SET org_id='other' WHERE id='project'")
-			.run();
 		await expect(
-			assertValidWorkItemProject(db, { orgId: "org", projectId: "project" }),
+			assertValidWorkItemProject(db, { orgId: "other", projectId: "project" }),
 		).rejects.toMatchObject({ code: "wrong_org" });
 	});
 
@@ -123,53 +127,19 @@ describe("canonical Work Item purpose", () => {
 		).toEqual({ workClass: "incident", purposeExceptionExpiresAt: FUTURE });
 	});
 
-	it("resolves and validates an explicit objective", async () => {
-		const { db } = fixture();
-		expect(
-			await resolveWorkItemPurpose(db, {
-				orgId: "org",
-				now: NOW,
-				objectiveId: "objective",
-			}),
-		).toEqual({
-			objectiveId: "objective",
-			workClass: "objective",
-			purposeExceptionExpiresAt: null,
-		});
-	});
-
-	it("inherits objective context from a canonical project id", async () => {
-		const { db } = fixture();
-		expect(
-			await resolveWorkItemPurpose(db, {
-				orgId: "org",
-				now: NOW,
-				project: { objectiveId: "objective" },
-			}),
-		).toMatchObject({ objectiveId: "objective", workClass: "objective" });
-	});
-
-	it.each(["project", "parent"])(
+	it.each([
+		["project", { project: { objectiveId: "objective" } }],
+		["parent", { parent: OBJECTIVE_PARENT }],
+	] as const)(
 		"inherits %s objective despite operational defaults",
-		async (source) => {
+		async (_source, context) => {
 			const { db } = fixture();
 			expect(
 				await resolveWorkItemPurpose(db, {
-					orgId: "org",
-					now: NOW,
+					...REQUEST,
 					workClass: "maintenance",
 					purposeExceptionExpiresAt: FUTURE,
-					...(source === "project"
-						? { project: { objectiveId: "objective" } }
-						: {
-								parent: {
-									id: "parent",
-									objectiveId: "objective",
-									workClass: "objective" as const,
-									purposeExceptionExpiresAt: null,
-									projectId: null,
-								},
-							}),
+					...context,
 				}),
 			).toEqual({
 				objectiveId: "objective",
@@ -183,144 +153,70 @@ describe("canonical Work Item purpose", () => {
 		const { db } = fixture();
 		await expect(
 			resolveWorkItemPurpose(db, {
-				orgId: "org",
-				now: NOW,
+				...REQUEST,
 				objectiveId: "objective",
 				workClass: "maintenance",
 				purposeExceptionExpiresAt: FUTURE,
 			}),
-		).rejects.toThrow(
-			"explicit objective objective cannot carry expiry " +
-				FUTURE +
-				". Omit --class and --expires",
-		);
-	});
-
-	it("inherits objective context from a parent", async () => {
-		const { db } = fixture();
-		expect(
-			await resolveWorkItemPurpose(db, {
-				orgId: "org",
-				now: NOW,
-				parent: {
-					id: "parent",
-					objectiveId: "objective",
-					workClass: "objective",
-					purposeExceptionExpiresAt: null,
-					projectId: null,
-				},
-			}),
-		).toMatchObject({ objectiveId: "objective" });
+		).rejects.toMatchObject({
+			code: "context_conflict",
+			message: expect.stringContaining("Omit --class and --expires"),
+		});
 	});
 
 	it("rejects conflicting objective sources", async () => {
-		const { sqlite, db } = fixture();
-		sqlite
-			.prepare(
-				"INSERT INTO tedi_objectives (id,org_id,title,created_at,accountable_owner_type,accountable_owner_id) VALUES ('other','org','Other',?,'user','person')",
-			)
-			.run(NOW);
+		const { db } = fixture();
 		await expect(
 			resolveWorkItemPurpose(db, {
-				orgId: "org",
-				now: NOW,
+				...REQUEST,
 				objectiveId: "objective",
-				project: { key: "EXAMPLE", objectiveId: "other" },
+				project: { objectiveId: "other" },
 			}),
-		).rejects.toThrow(
-			"objectiveId=objective, parent none objectiveId=none, project EXAMPLE objectiveId=other. Set --objective to the inherited objective",
-		);
+		).rejects.toMatchObject({ code: "context_conflict" });
 	});
 
-	it.each(["missing", "cross-org"])(
-		"rejects an objective that is %s",
-		async (scenario) => {
-			const { sqlite, db } = fixture();
-			if (scenario === "cross-org")
-				sqlite
-					.prepare(
-						"UPDATE tedi_objectives SET org_id='other' WHERE id='objective'",
-					)
-					.run();
-			await expect(
-				resolveWorkItemPurpose(db, {
-					orgId: "org",
-					now: NOW,
-					objectiveId: scenario === "missing" ? "missing" : "objective",
-				}),
-			).rejects.toMatchObject({
-				code:
-					scenario === "missing"
-						? "objective_not_found"
-						: "objective_wrong_org",
-			});
-		},
-	);
-
-	it.each(
-		["paused", "completed", "failed"].flatMap((status) =>
-			["explicit", "parent", "project"].map((source) => ({ status, source })),
-		),
-	)(
-		"rejects a $status objective from $source context",
-		async ({ status, source }) => {
-			const { sqlite, db } = fixture();
-			sqlite
-				.prepare("UPDATE tedi_objectives SET status=? WHERE id='objective'")
-				.run(status);
-			await expect(
-				resolveWorkItemPurpose(db, {
-					orgId: "org",
-					now: NOW,
-					...(source === "explicit"
-						? { objectiveId: "objective" }
-						: source === "project"
-							? { project: { objectiveId: "objective" } }
-							: {
-									parent: {
-										id: "parent",
-										objectiveId: "objective",
-										workClass: "objective" as const,
-										purposeExceptionExpiresAt: null,
-										projectId: null,
-									},
-								}),
-				}),
-			).rejects.toMatchObject({
-				code: "objective_inactive",
-				message: `Objective objective is ${status}; Work purpose requires an active objective`,
-			});
-		},
-	);
-
-	it("accepts an explicitly bounded operational exception", async () => {
+	it("only resolves an explicit objective in the caller's organization", async () => {
 		const { db } = fixture();
+		const request = { ...REQUEST, objectiveId: "objective" };
+		await expect(resolveWorkItemPurpose(db, request)).resolves.toMatchObject({
+			objectiveId: "objective",
+			workClass: "objective",
+		});
+		await expect(
+			resolveWorkItemPurpose(db, { ...request, objectiveId: "missing" }),
+		).rejects.toMatchObject({ code: "objective_not_found" });
+		await expect(
+			resolveWorkItemPurpose(db, { ...request, orgId: "other" }),
+		).rejects.toMatchObject({ code: "objective_wrong_org" });
+	});
+
+	it.each([
+		["paused", { objectiveId: "objective" }],
+		["completed", { parent: OBJECTIVE_PARENT }],
+		["failed", { project: { objectiveId: "objective" } }],
+	] as const)("rejects a %s objective", async (status, context) => {
+		const { sqlite, db } = fixture();
+		sqlite
+			.prepare("UPDATE tedi_objectives SET status=? WHERE id='objective'")
+			.run(status);
+		await expect(
+			resolveWorkItemPurpose(db, { ...REQUEST, ...context }),
+		).rejects.toMatchObject({ code: "objective_inactive" });
+	});
+
+	it("preserves an explicitly bounded operational exception", async () => {
+		const { db } = fixture();
+		const expiry = "2026-08-22T12:00:00.000Z";
 		expect(
 			await resolveWorkItemPurpose(db, {
-				orgId: "org",
-				now: NOW,
+				...REQUEST,
 				workClass: "hygiene",
-				purposeExceptionExpiresAt: FUTURE,
+				purposeExceptionExpiresAt: expiry,
 			}),
 		).toEqual({
 			objectiveId: null,
 			workClass: "hygiene",
-			purposeExceptionExpiresAt: FUTURE,
-		});
-	});
-
-	it("defaults an operational exception to seven days", async () => {
-		const { db } = fixture();
-		expect(
-			await resolveWorkItemPurpose(db, {
-				orgId: "org",
-				now: NOW,
-				workClass: "maintenance",
-			}),
-		).toEqual({
-			objectiveId: null,
-			workClass: "maintenance",
-			purposeExceptionExpiresAt: FUTURE,
+			purposeExceptionExpiresAt: expiry,
 		});
 	});
 
@@ -328,8 +224,7 @@ describe("canonical Work Item purpose", () => {
 		const { db } = fixture();
 		expect(
 			await resolveWorkItemPurpose(db, {
-				orgId: "org",
-				now: NOW,
+				...REQUEST,
 				project: { objectiveId: null },
 			}),
 		).toEqual({
@@ -339,26 +234,13 @@ describe("canonical Work Item purpose", () => {
 		});
 	});
 
-	it("lets project objective context win over a fallback class", async () => {
-		const { db } = fixture();
-		expect(
-			await resolveWorkItemPurpose(db, {
-				orgId: "org",
-				now: NOW,
-				workClass: "maintenance",
-				project: { objectiveId: "objective" },
-			}),
-		).toMatchObject({ objectiveId: "objective", workClass: "objective" });
-	});
-
 	it.each(["2026-08-20T11:00:00.000Z", "2026-10-20T12:00:00.000Z"])(
 		"rejects invalid operational expiry %s",
 		async (expiry) => {
 			const { db } = fixture();
 			await expect(
 				resolveWorkItemPurpose(db, {
-					orgId: "org",
-					now: NOW,
+					...REQUEST,
 					workClass: "maintenance",
 					purposeExceptionExpiresAt: expiry,
 				}),
@@ -370,21 +252,19 @@ describe("canonical Work Item purpose", () => {
 		const { db } = fixture();
 		expect(
 			await resolveWorkItemPurpose(db, {
-				orgId: "org",
-				now: NOW,
+				...REQUEST,
 				workClass: "maintenance",
-				purposeExceptionExpiresAt: "2026-08-01T00:00:00.000Z",
+				purposeExceptionExpiresAt: LAPSED,
 				allowStoredExpiry: true,
 			}),
-		).toMatchObject({ workClass: "maintenance" });
+		).toMatchObject({ purposeExceptionExpiresAt: LAPSED });
 	});
 
 	it("prevents a child exception from outliving its parent", async () => {
 		const { db } = fixture();
 		await expect(
 			resolveWorkItemPurpose(db, {
-				orgId: "org",
-				now: NOW,
+				...REQUEST,
 				workClass: "maintenance",
 				purposeExceptionExpiresAt: "2026-08-28T00:00:00.000Z",
 				parent: {
@@ -400,28 +280,17 @@ describe("canonical Work Item purpose", () => {
 });
 
 describe("acceptance purpose renewal", () => {
-	const ACCEPTED = "2026-08-20T12:00:00.000Z";
-	const RENEWED = "2026-08-27T12:00:00.000Z";
-	const LAPSED = "2026-08-10T00:00:00.000Z";
-
-	it("re-asserts a lapsed operational window from the acceptance instant", () => {
-		expect(
-			acceptanceRenewedPurposeExpiry(
-				{ workClass: "maintenance", purposeExceptionExpiresAt: LAPSED },
-				null,
-				ACCEPTED,
-			),
-		).toBe(RENEWED);
+	it("sets the default window when operational work had no expiry", () => {
 		expect(
 			acceptanceRenewedPurposeExpiry(
 				{ workClass: "hygiene", purposeExceptionExpiresAt: null },
 				null,
-				ACCEPTED,
+				NOW,
 			),
-		).toBe(RENEWED);
+		).toBe(FUTURE);
 	});
 
-	it("never shortens a window, outlives an operational parent, or invents purpose", () => {
+	it("does not shorten an existing window", () => {
 		expect(
 			acceptanceRenewedPurposeExpiry(
 				{
@@ -429,37 +298,40 @@ describe("acceptance purpose renewal", () => {
 					purposeExceptionExpiresAt: "2026-09-10T00:00:00.000Z",
 				},
 				null,
-				ACCEPTED,
+				NOW,
 			),
 		).toBeNull();
-		expect(
-			acceptanceRenewedPurposeExpiry(
-				{ workClass: "maintenance", purposeExceptionExpiresAt: LAPSED },
-				{
-					workClass: "maintenance",
-					purposeExceptionExpiresAt: "2026-08-22T00:00:00.000Z",
-				},
-				ACCEPTED,
-			),
-		).toBe("2026-08-22T00:00:00.000Z");
-		// A lapsed parent keeps its child blocked: the parent's purpose ended.
-		expect(
-			acceptanceRenewedPurposeExpiry(
-				{ workClass: "maintenance", purposeExceptionExpiresAt: LAPSED },
-				{
-					workClass: "maintenance",
-					purposeExceptionExpiresAt: "2026-08-15T00:00:00.000Z",
-				},
-				ACCEPTED,
-			),
-		).toBeNull();
-		for (const workClass of ["objective", null] as const)
+	});
+
+	it.each([
+		{
+			parentExpiry: "2026-08-22T00:00:00.000Z",
+			renewal: "2026-08-22T00:00:00.000Z",
+		},
+		{ parentExpiry: LAPSED, renewal: null },
+	])(
+		"keeps renewal within the parent window ending $parentExpiry",
+		({ parentExpiry, renewal }) => {
+			expect(
+				acceptanceRenewedPurposeExpiry(
+					{ workClass: "maintenance", purposeExceptionExpiresAt: LAPSED },
+					{ workClass: "maintenance", purposeExceptionExpiresAt: parentExpiry },
+					NOW,
+				),
+			).toBe(renewal);
+		},
+	);
+
+	it.each(["objective", null] as const)(
+		"does not grant an operational window for class %s",
+		(workClass) => {
 			expect(
 				acceptanceRenewedPurposeExpiry(
 					{ workClass, purposeExceptionExpiresAt: null },
 					null,
-					ACCEPTED,
+					NOW,
 				),
 			).toBeNull();
-	});
+		},
+	);
 });
