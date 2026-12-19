@@ -21,9 +21,11 @@ import {
 	extractEmailRecipient,
 	extractEmailRecipients,
 	normaliseEmail,
-	parseInboundEmail,
 	parseRawPart,
 	parseReferences,
+} from "./email-ingress-headers";
+import {
+	parseInboundEmail,
 	type ParsedEmailAttachment,
 	type ParsedInboundEmail,
 } from "./email-ingress-mime";

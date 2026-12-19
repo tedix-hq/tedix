@@ -5,8 +5,8 @@ import {
 	decodeMimeHeader,
 	extractEmailRecipient,
 	extractEmailRecipients,
-	parseInboundEmail,
-} from "../src/email-ingress-mime";
+} from "../src/email-ingress-headers";
+import { parseInboundEmail } from "../src/email-ingress-mime";
 
 describe("email header parsing", () => {
 	it("decodes RFC 2047 encoded subjects", () => {
