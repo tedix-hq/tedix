@@ -9,7 +9,7 @@ import {
 import type {
 	FacetWorkflowTurnInput,
 	FacetWorkflowTurnResult,
-} from "./delegated-work-lease";
+} from "./chat-turn-input";
 import type { FacetTurnUsage } from "./step-telemetry";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";

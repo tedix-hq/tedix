@@ -21,10 +21,10 @@ import type {
 	PiStepReceipt,
 	PiStepReservation,
 } from "./pi-provider-accounting";
-import {
-	type FacetWorkflowTurnInput,
-	type FacetWorkflowTurnResult,
-} from "./delegated-work-lease";
+import type {
+	FacetWorkflowTurnInput,
+	FacetWorkflowTurnResult,
+} from "./chat-turn-input";
 import { type WorkflowDispatchContext } from "./workflow-start-watchdog";
 
 /** Turn admission, accounting, and workflow callbacks on the parent Durable Object. */

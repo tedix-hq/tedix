@@ -2,7 +2,7 @@ import { coreDb } from "@tedix/db/core-store/scope";
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 import type { ComputerWorkspaceScope } from "./computer-workspace-scope";
-import { delegatedWorkLeaseKey } from "./delegated-work-lease";
+import { delegatedWorkLeaseKey } from "./delegated-work-lease-keys";
 import type { McpFacetTurnInput } from "./facet-mcp-turn-input";
 import {
 	REPOSITORY_FEEDBACK_WAIT_MS,

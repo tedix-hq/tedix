@@ -14,7 +14,7 @@ import {
 	type ComputerAcquisition,
 } from "./computer-acquisition";
 import type { ComputerEnvironment } from "./computer-environment-types";
-import { delegatedWorkLeaseKey } from "./delegated-work-lease";
+import { delegatedWorkLeaseKey } from "./delegated-work-lease-keys";
 
 function fixture() {
 	const rows = new Map<string, unknown>();

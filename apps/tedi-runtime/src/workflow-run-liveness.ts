@@ -1,5 +1,5 @@
 import type { PlatformClient } from "./brain/platform-client";
-import type { FacetWorkflowTurnInput } from "./delegated-work-lease";
+import type { FacetWorkflowTurnInput } from "./chat-turn-input";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { isEphemeralSessionKey } from "@tedix/api-contract/utils/runtime-identity";
 import { withTimeout } from "./with-timeout";

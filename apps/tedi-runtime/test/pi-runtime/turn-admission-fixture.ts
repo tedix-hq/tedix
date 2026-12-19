@@ -13,7 +13,7 @@ import { KeyedFacetTurnGate } from "../../src/facet-turn-gate";
 import type {
 	FacetWorkflowTurnInput,
 	FacetWorkflowTurnResult,
-} from "../../src/delegated-work-lease";
+} from "../../src/chat-turn-input";
 import {
 	runtimeFacetTurns,
 	type RuntimeFacetTurnsHost,

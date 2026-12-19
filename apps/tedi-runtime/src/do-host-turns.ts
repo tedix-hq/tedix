@@ -9,7 +9,11 @@ import { runtimeWorkflowImages } from "./runtime-workflow-images";
 import { RuntimeAdmissionDO } from "./runtime-admission-do";
 import { WorkflowImageCleanup } from "./workflow-image-cleanup";
 import { type WorkflowImageRef } from "./workflow-image-handoff";
-import type { ChatTurnParams } from "./chat-turn-input";
+import type {
+	ChatTurnParams,
+	FacetWorkflowTurnInput,
+	FacetWorkflowTurnResult,
+} from "./chat-turn-input";
 import {
 	type MaintenanceEffectResult,
 	type ParentMaintenanceTask,
@@ -25,10 +29,6 @@ import {
 	type ComputerContinuationReadDeps,
 	type ComputerWorkflowSegmentResult,
 } from "./computer-workflow-continuation";
-import {
-	type FacetWorkflowTurnInput,
-	type FacetWorkflowTurnResult,
-} from "./delegated-work-lease";
 import { type StepTelemetryPayload } from "./step-telemetry";
 
 /**

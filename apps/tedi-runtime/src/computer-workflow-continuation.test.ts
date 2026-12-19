@@ -20,10 +20,8 @@ import {
 	collectComputerExecutionWake,
 	type ComputerExecutionWakeRecord,
 } from "./computer-execution-wake";
-import {
-	delegatedWorkLeaseKey,
-	type FacetWorkflowTurnInput,
-} from "./delegated-work-lease";
+import type { FacetWorkflowTurnInput } from "./chat-turn-input";
+import { delegatedWorkLeaseKey } from "./delegated-work-lease-keys";
 import { facetWorkflowComputer } from "./facet-workflow-computer";
 import type { ComputerEnvironment } from "./computer-environment-types";
 

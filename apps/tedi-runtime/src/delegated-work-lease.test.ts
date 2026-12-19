@@ -1,19 +1,23 @@
 import { RpcCallError } from "@tedix/api-client/internal";
 import assert from "node:assert/strict";
-import { WORKFLOW_TERMINAL_RECONCILE_MAX_POLLS } from "./workflow-terminal-reconciliation";
+import {
+	reconcileWorkflowOnce,
+	WORKFLOW_TERMINAL_RECONCILE_MAX_POLLS,
+} from "./workflow-terminal-reconciliation";
 import { hasPendingComputerExecutions } from "./computer-workflow-continuation";
+import {
+	type DelegatedWorkLeaseDeps,
+	withDelegatedWorkLease,
+} from "./delegated-work-lease";
+import { delegatedWorkLeaseTerminalKey } from "./delegated-work-lease-keys";
 import {
 	DELEGATED_WORK_LEASE_RENEWAL_DEADLINE_MS,
 	DELEGATED_WORK_LEASE_RENEWAL_INTERVAL_SECONDS,
-	type DelegatedWorkLeaseDeps,
 	type DelegatedWorkLeaseRenewal,
 	renewDelegatedWorkLease,
 	observeDelegatedWorkLeaseWorkflow,
 	validateDelegatedWorkLeaseWorkflow,
-	reconcileWorkflowOnce,
-	delegatedWorkLeaseTerminalKey,
-	withDelegatedWorkLease,
-} from "./delegated-work-lease";
+} from "./delegated-work-lease-renewal";
 
 type LeaseClient = NonNullable<
 	Awaited<ReturnType<DelegatedWorkLeaseDeps["getClient"]>>

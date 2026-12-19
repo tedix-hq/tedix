@@ -2,10 +2,7 @@ import { deriveIdempotencyKey } from "@tedix/tedi-session/session-turns";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { cronSuppressionReason } from "./cron-budget-control";
 import { summarizeCronTurnTransitions } from "./cron-execution-stamps";
-import {
-	delegatedWorkLeaseTerminalKey,
-	reconcileWorkflowOnce,
-} from "./delegated-work-lease";
+import { delegatedWorkLeaseTerminalKey } from "./delegated-work-lease-keys";
 import {
 	isDurableObjectTurnResetError,
 	isTransientWorkflowRedriveError,
@@ -22,6 +19,7 @@ import { workflowRunIsTerminal } from "./workflow-run-liveness";
 import type { WorkflowDispatchContext } from "./workflow-start-watchdog";
 import {
 	decideWorkflowTerminalReconciliation,
+	reconcileWorkflowOnce,
 	turnFailureNoticeText,
 	WORKFLOW_TERMINAL_MAX_REDRIVES,
 	WORKFLOW_TERMINAL_RECONCILE_DELAY_SECONDS,

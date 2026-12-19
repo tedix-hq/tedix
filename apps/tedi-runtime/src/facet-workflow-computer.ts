@@ -5,11 +5,11 @@ import {
 	observeComputerWorkflowProgress,
 } from "./computer-workflow-continuation";
 import { computerWorkspaceScope } from "./computer-workspace-scope";
-import {
-	type FacetWorkflowTurnInput,
-	type FacetWorkflowTurnResult,
-	withDelegatedWorkLease,
-} from "./delegated-work-lease";
+import type {
+	FacetWorkflowTurnInput,
+	FacetWorkflowTurnResult,
+} from "./chat-turn-input";
+import { withDelegatedWorkLease } from "./delegated-work-lease";
 import { unknownRecord } from "./facet-turn-context";
 import type { RuntimeFacetTurnsHost } from "./runtime-facet-turns";
 

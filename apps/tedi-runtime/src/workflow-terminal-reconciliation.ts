@@ -7,6 +7,24 @@ import { isDurableObjectTurnResetError } from "./durable-object-recovery";
 export const WORKFLOW_TERMINAL_RECONCILE_DELAY_SECONDS = 30;
 export const WORKFLOW_TERMINAL_RECONCILE_MAX_POLLS = 20;
 
+/** Concurrent watchdog and lease observations share one native reconciliation. */
+export async function reconcileWorkflowOnce(
+	pending: Map<string, Promise<boolean>>,
+	workflowInstanceId: string,
+	reconcile: () => Promise<boolean>,
+): Promise<boolean> {
+	const existing = pending.get(workflowInstanceId);
+	if (existing) return existing;
+	const operation = reconcile();
+	pending.set(workflowInstanceId, operation);
+	try {
+		return await operation;
+	} finally {
+		if (pending.get(workflowInstanceId) === operation)
+			pending.delete(workflowInstanceId);
+	}
+}
+
 /**
  * Delay before poll `attempt`. Polls start every 30 s, then slow to 60 s and
  * 120 s, so the 20 polls watch a turn for about 29 minutes. Healthy turns can

@@ -2,7 +2,7 @@ import { durableObjectIdFromName } from "@tedix/worker-kit/durable-objects";
 import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { buildTediConversationId } from "@tedix/api-contract/utils/runtime-identity";
 import { DEFAULT_SESSION_KEY } from "@tedix/tedi-session/session-harness";
-import type { ChatTurnParams } from "./chat-turn-input";
+import type { ChatTurnParams, FacetWorkflowTurnInput } from "./chat-turn-input";
 import {
 	isDuplicateWorkflowInstanceError,
 	WorkflowDispatchError,
@@ -12,7 +12,6 @@ import {
 	isMissingWorkflowInstanceError,
 	readNativeWorkflowStatus,
 } from "./workflow-status";
-import { type FacetWorkflowTurnInput } from "./delegated-work-lease";
 import { buildRunId } from "./ledger-turn-identity";
 import {
 	maintenanceCompletionReceiptHash,

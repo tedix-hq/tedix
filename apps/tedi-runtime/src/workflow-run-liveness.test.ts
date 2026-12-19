@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { TediRuntimeEvent } from "@tedix/api-contract/schemas/cognitive-runtime";
 import { HttpPlatformClient } from "./brain/platform-client";
-import type { FacetWorkflowTurnInput } from "./delegated-work-lease";
+import type { FacetWorkflowTurnInput } from "./chat-turn-input";
 import { memoryStorage, tediDo } from "../test/tedi-do";
 import {
 	workflowRunIsTerminal,

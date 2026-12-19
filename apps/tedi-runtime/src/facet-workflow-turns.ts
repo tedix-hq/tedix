@@ -16,7 +16,7 @@ import { isDurableObjectTurnResetError } from "./durable-object-recovery";
 import type {
 	FacetWorkflowTurnInput,
 	FacetWorkflowTurnResult,
-} from "./delegated-work-lease";
+} from "./chat-turn-input";
 import type { FacetBudgetStopReason } from "./facet-turn-stop";
 import {
 	commitmentWakeMaxSteps,

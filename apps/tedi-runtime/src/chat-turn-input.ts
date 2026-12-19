@@ -8,8 +8,9 @@ import type { RepositoryMode } from "./runtime-tool-guidance";
 import type { ExecutionSurface } from "@tedix/api-contract/schemas/execution-evidence";
 import type { DelegationAuthorityMode } from "./delegation-authority";
 import type { TrustedInstructionOrigin } from "./inference-guardrails";
-import type { FacetWorkflowTurnInput } from "./delegated-work-lease";
 import type { CallerTrustTier } from "@tedix/mcp-shared/auth/caller-trust";
+import type { TediSessionModelIdentity } from "@tedix/tedi-session/session-harness";
+import type { OperatorConsentAttestation } from "./operator-consent";
 
 /**
  * Caller-supplied payload for a single chat turn. The turn context (system
@@ -117,6 +118,25 @@ export interface ChatTurnParams {
 	 * deltas so clients can correlate. Required for a stable runId.
 	 */
 	clientRequestId: string;
+}
+
+export type FacetWorkflowTurnInput = Omit<ChatTurnParams, "clientRequestId"> & {
+	clientRequestId?: string;
+	/** Actual native instance ID supplied by ChatTurnWorkflow, never reconstructed. */
+	workflowInstanceId?: string;
+	operatorConsent?: OperatorConsentAttestation;
+	/** Native command continuation within the same admitted run; zero is initial. */
+	computerContinuation?: number;
+};
+
+export interface FacetWorkflowTurnResult {
+	text: string;
+	stopReason: string;
+	toolCalls: Array<{ name: string; ok: boolean }>;
+	modelIdentity?: TediSessionModelIdentity;
+	pendingComputerExecutions?: string[];
+	/** Overload is nonterminal; ChatTurnWorkflow sleeps outside the turn step. */
+	retryAfterSeconds?: number;
 }
 
 /** One payload projection for inference, native observation, and continuation. */

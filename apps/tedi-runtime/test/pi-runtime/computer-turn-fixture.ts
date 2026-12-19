@@ -30,13 +30,13 @@ import {
 	ComputerWorkflowContinuation,
 	retainComputerForNativeExecutions,
 } from "../../src/computer-workflow-continuation";
+import type { DelegatedWorkLeaseDeps } from "../../src/delegated-work-lease";
+import { delegatedWorkLeaseRenewalKey } from "../../src/delegated-work-lease-keys";
 import {
-	delegatedWorkLeaseRenewalKey,
 	renewDelegatedWorkLease,
 	scheduleDelegatedWorkLeaseRenewal,
-	type DelegatedWorkLeaseDeps,
 	type DelegatedWorkLeaseRenewal,
-} from "../../src/delegated-work-lease";
+} from "../../src/delegated-work-lease-renewal";
 
 interface Env extends Cloudflare.Env {
 	TEDI_COMPUTER_WORKSPACE: DurableObjectNamespace<TediComputerWorkspaceDO>;

@@ -4,7 +4,11 @@ import {
 	billingPolicyDeniedWorkflowResult,
 	readTurnCredits,
 } from "./billing-reservation-client";
-import type { ChatTurnParams } from "./chat-turn-input";
+import type {
+	ChatTurnParams,
+	FacetWorkflowTurnInput,
+	FacetWorkflowTurnResult,
+} from "./chat-turn-input";
 import {
 	ComputerWorkflowContinuation,
 	hasPendingComputerExecutions,
@@ -17,11 +21,7 @@ import {
 	liftInactiveEntitlementPause,
 	recordBudgetPause,
 } from "./cron-budget-control";
-import {
-	type FacetWorkflowTurnInput,
-	type FacetWorkflowTurnResult,
-	withDelegatedWorkLease,
-} from "./delegated-work-lease";
+import { withDelegatedWorkLease } from "./delegated-work-lease";
 import {
 	type FacetBudgetStopOrigin,
 	isBillingBudgetStop,

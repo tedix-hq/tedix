@@ -17,7 +17,7 @@ import type { ArtifactsPushReceipt } from "./artifacts-git";
 import type { DoSqlRunner } from "./brain-bridge-do";
 import type { BrainDigest } from "./brain/brain-digest";
 import type { HttpPlatformClient } from "./brain/platform-client";
-import type { ChatTurnParams } from "./chat-turn-input";
+import type { ChatTurnParams, FacetWorkflowTurnInput } from "./chat-turn-input";
 import type {
 	ComputerCodeBinding,
 	ComputerCodeRouting,
@@ -29,7 +29,6 @@ import type {
 } from "./computer-workspace-scope";
 import type { CronToolInput } from "./cron-tool-input";
 import type { DoCrystallizationStateStore } from "./crystallization-store-do";
-import type { FacetWorkflowTurnInput } from "./delegated-work-lease";
 import type { RecoverableCodemodeRuntimeHandle } from "./durable-codemode-recovery";
 import type { AgentMcpRuntime } from "./mcp-client-runtime";
 import type { PiTelegram } from "./pi-telegram";

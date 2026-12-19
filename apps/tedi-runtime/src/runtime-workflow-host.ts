@@ -2,7 +2,7 @@ import type { SessionHarness } from "@tedix/tedi-session/session-harness";
 import type { Agent, Schedule, ScheduleOptions } from "agents";
 import type { RecentTurn } from "./bridge-turn-input";
 import type { HttpPlatformClient } from "./brain/platform-client";
-import type { ChatTurnParams } from "./chat-turn-input";
+import type { ChatTurnParams, FacetWorkflowTurnInput } from "./chat-turn-input";
 import type {
 	ComputerCodeBinding,
 	ComputerCodeRouting,
@@ -12,7 +12,6 @@ import type {
 	ComputerWorkspaceScope,
 	ScopedComputerWorkspace,
 } from "./computer-workspace-scope";
-import type { FacetWorkflowTurnInput } from "./delegated-work-lease";
 import type { RecoverableCodemodeRuntimeHandle } from "./durable-codemode-recovery";
 import type { MirrorFailedTurnOpts } from "./ledger-mirror";
 import type { RuntimeAdmissionDO } from "./runtime-admission-do";

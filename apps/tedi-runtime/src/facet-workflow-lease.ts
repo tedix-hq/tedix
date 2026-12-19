@@ -4,7 +4,7 @@ import {
 	renewDelegatedWorkLease,
 	scheduleDelegatedWorkLeaseRenewal,
 	validateDelegatedWorkLeaseWorkflow,
-} from "./delegated-work-lease";
+} from "./delegated-work-lease-renewal";
 import type { RuntimeFacetTurnsHost } from "./runtime-facet-turns";
 
 export const facetWorkflowLease = {

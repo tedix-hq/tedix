@@ -13,10 +13,10 @@ import { ChatTurnWorkflow } from "../../src/chat-turn-workflow";
 import {
 	buildFacetWorkflowTurnInput,
 	type ChatTurnParams,
+	type FacetWorkflowTurnInput,
 } from "../../src/chat-turn-input";
 import type { AgentTediDO } from "../../src/do";
 import { memoryStorage, tediDo } from "../tedi-do";
-import type { FacetWorkflowTurnInput } from "../../src/delegated-work-lease";
 
 export interface CallbackFixtureOptions {
 	agentName?: string;

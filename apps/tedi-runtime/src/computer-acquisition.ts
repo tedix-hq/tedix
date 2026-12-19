@@ -3,7 +3,7 @@ import type {
 	AcquisitionWorkAuthority,
 	ComputerEnvironment,
 } from "./computer-environment-types";
-import { delegatedWorkLeaseKey } from "./delegated-work-lease";
+import { delegatedWorkLeaseKey } from "./delegated-work-lease-keys";
 
 export interface AcquisitionStore {
 	get<T>(key: string): Promise<T | undefined>;
