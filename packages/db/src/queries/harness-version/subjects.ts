@@ -4,9 +4,9 @@ import { and, desc, eq, gte } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {
 	type HarnessSubjectVersionRow,
-	harnessSubjectEvalResults,
 	harnessSubjectVersions,
 } from "../../schema/harness-versions";
+import { harnessSubjectEvalResults } from "../../schema/harness-evaluations";
 import { effectiveKernelEvalRows } from "./effective-kernel-evals";
 import { optionalJsonObject, safeJsonObject } from "./persistence-json";
 import { harnessComponentsEqual, nextHarnessVersionString } from "./versions";

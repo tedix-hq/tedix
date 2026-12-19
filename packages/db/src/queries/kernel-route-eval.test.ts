@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { kernelRuntimeEvents } from "../schema/runtime-event-ledgers";
 import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
-import { harnessSubjectEvalResults } from "../schema/harness-versions";
+import { harnessSubjectEvalResults } from "../schema/harness-evaluations";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import {

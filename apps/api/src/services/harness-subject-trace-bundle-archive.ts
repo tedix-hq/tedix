@@ -12,7 +12,7 @@ import {
 } from "@tedix/db/queries/harness-version/trace-bundle-archive";
 import type { TraceBundleBodyPlane } from "@tedix/db/queries/harness-version/trace-bundles";
 import type { DbQueryClient } from "@tedix/db/query-client";
-import type { HarnessSubjectTraceBundleRow } from "@tedix/db/schema/harness-versions";
+import type { HarnessSubjectTraceBundleRow } from "@tedix/db/schema/harness-trace-bundles";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { createError, ErrorCodes } from "../rpc/orpc";
 import { organizationStorageWrite } from "./organization-storage-write";

@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { competencyObservations } from "../../schema/competency-observations";
 import { entrustableActivities } from "../../schema/earned-delegation-roles";
-import { harnessEvalRuns } from "../../schema/harness-versions";
+import { harnessEvalRuns } from "../../schema/harness-evaluations";
 import { workItems } from "../../schema/work-items";
 import { attestCompetencyObservation } from "./attestations";
 import { EarnedDelegationError } from "./authority-policy";

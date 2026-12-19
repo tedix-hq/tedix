@@ -33,10 +33,14 @@ import {
 import type {
 	HarnessEvalResultRow,
 	HarnessEvalRunRow,
+} from "@tedix/db/schema/harness-evaluations";
+import type {
 	HarnessSubjectTraceBundleRow,
+	TraceBundleRow,
+} from "@tedix/db/schema/harness-trace-bundles";
+import type {
 	HarnessSubjectVersionRow,
 	HarnessVersionRow,
-	TraceBundleRow,
 } from "@tedix/db/schema/harness-versions";
 import { readHarnessEvalResultBody } from "./harness-eval-archive";
 import { readHarnessSubjectTraceBundleBody } from "./harness-subject-trace-bundle-archive";

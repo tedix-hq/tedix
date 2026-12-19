@@ -3,7 +3,7 @@ import type { DbClient } from "../../client";
 import { competencyObservations } from "../../schema/competency-observations";
 import { delegationValueClaims } from "../../schema/delegation-value-claims";
 import { entrustableActivities } from "../../schema/earned-delegation-roles";
-import { harnessEvalRuns } from "../../schema/harness-versions";
+import { harnessEvalRuns } from "../../schema/harness-evaluations";
 import { workAttempts } from "../../schema/work-attempts";
 import { workItems } from "../../schema/work-items";
 import {

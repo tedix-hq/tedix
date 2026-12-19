@@ -15,7 +15,7 @@ import {
 	kernelConversationCapabilities,
 	kernelConversationSessionPolicies,
 } from "@tedix/db/schema";
-import { harnessSubjectTraceBundles } from "@tedix/db/schema/harness-versions";
+import { harnessSubjectTraceBundles } from "@tedix/db/schema/harness-trace-bundles";
 import { osShareLinks } from "@tedix/db/schema/os-shares";
 import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
 import { osOutputs } from "@tedix/db/tenant-store/outputs-schema";

@@ -18,7 +18,7 @@ import { kernelRuntimeRuns } from "../schema/kernel-runtime-runs";
 import { kernelToolResults } from "../schema/kernel-tool-results";
 import { kernelConversationArtifactPins } from "../schema/conversation-artifact-pins";
 import { kernelConversationCapabilities } from "../schema/conversation-capabilities";
-import { harnessSubjectTraceBundles } from "../schema/harness-versions";
+import { harnessSubjectTraceBundles } from "../schema/harness-trace-bundles";
 import { runtimeSubmissions } from "../schema/runtime-submissions";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";

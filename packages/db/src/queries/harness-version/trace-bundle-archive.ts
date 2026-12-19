@@ -16,7 +16,7 @@ import {
 	harnessSubjectTraceBundles,
 	type TraceBundleRow,
 	traceBundles,
-} from "../../schema/harness-versions";
+} from "../../schema/harness-trace-bundles";
 
 type TraceBundleArchiveScope = {
 	organizationId: string;

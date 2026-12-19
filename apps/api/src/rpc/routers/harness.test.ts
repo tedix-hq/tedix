@@ -14,10 +14,12 @@ import {
 import {
 	harnessEvalResults,
 	harnessEvalRuns,
+} from "@tedix/db/schema/harness-evaluations";
+import {
 	harnessSubjectTraceBundles,
-	harnessVersions,
 	traceBundles,
-} from "@tedix/db/schema/harness-versions";
+} from "@tedix/db/schema/harness-trace-bundles";
+import { harnessVersions } from "@tedix/db/schema/harness-versions";
 import { organizations } from "@tedix/db/schema/organizations";
 import { osGadgetCode, osGadgetCodeBlobs } from "@tedix/db/schema/os-gadgets";
 import { tedis } from "@tedix/db/schema/tedis";

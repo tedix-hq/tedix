@@ -23,10 +23,12 @@ import {
 	harnessEvalResults,
 	harnessEvalRuns,
 	harnessSubjectEvalRuns,
+} from "../schema/harness-evaluations";
+import {
 	harnessSubjectVersions,
 	harnessVersions,
-	traceBundles,
 } from "../schema/harness-versions";
+import { traceBundles } from "../schema/harness-trace-bundles";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import {

@@ -18,8 +18,8 @@ import { tediCronExecutions } from "../../schema/cron-executions";
 import {
 	harnessEvalResults,
 	harnessEvalRuns,
-	traceBundles,
-} from "../../schema/harness-versions";
+} from "../../schema/harness-evaluations";
+import { traceBundles } from "../../schema/harness-trace-bundles";
 import { learningInteractionEvents } from "../../schema/learning-feedback";
 import { runtimeSubmissions } from "../../schema/runtime-submissions";
 import { getAffectedRows } from "../../utils/d1-result";

@@ -5,8 +5,8 @@ import { kernelRuntimeRuns } from "@tedix/db/schema/kernel-runtime-runs";
 import {
 	harnessSubjectEvalResults,
 	harnessSubjectEvalRuns,
-	harnessSubjectVersions,
-} from "@tedix/db/schema/harness-versions";
+} from "@tedix/db/schema/harness-evaluations";
+import { harnessSubjectVersions } from "@tedix/db/schema/harness-versions";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";

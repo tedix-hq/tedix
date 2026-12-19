@@ -4,7 +4,7 @@ import {
 	publishEvalResultArchive,
 } from "@tedix/db/queries/harness-version/evaluations";
 import type { DbQueryClient } from "@tedix/db/query-client";
-import type { HarnessEvalResultRow } from "@tedix/db/schema/harness-versions";
+import type { HarnessEvalResultRow } from "@tedix/db/schema/harness-evaluations";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { createError, ErrorCodes } from "../rpc/orpc";
 import { organizationStorageWrite } from "./organization-storage-write";

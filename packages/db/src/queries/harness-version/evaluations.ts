@@ -16,10 +16,10 @@ import {
 	type HarnessEvalRunRow,
 	harnessEvalResults,
 	harnessEvalRuns,
-	harnessVersions,
 	harnessSubjectEvalResults,
 	harnessSubjectEvalRuns,
-} from "../../schema/harness-versions";
+} from "../../schema/harness-evaluations";
+import { harnessVersions } from "../../schema/harness-versions";
 import { tedis } from "../../schema/tedis";
 import { optionalJsonObject } from "./persistence-json";
 

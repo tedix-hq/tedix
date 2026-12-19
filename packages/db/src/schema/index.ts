@@ -186,26 +186,10 @@ export * from "./competency-observations";
 export * from "./delegation-value-claims";
 export * from "./earned-delegation-authority";
 export * from "./earned-delegation-roles";
-// Harness versioning + trace bundles + eval ledger (harness-evolution substrate)
-export type {
-	HarnessEvalResultRow,
-	HarnessEvalRunRow,
-	HarnessSubjectEvalResultRow,
-	HarnessSubjectEvalRunRow,
-	HarnessSubjectTraceBundleRow,
-	HarnessSubjectVersionRow,
-	HarnessVersionRow,
-	NewHarnessEvalResultRow,
-	NewHarnessEvalRunRow,
-	NewHarnessSubjectEvalResultRow,
-	NewHarnessSubjectEvalRunRow,
-	NewHarnessSubjectTraceBundleRow,
-	NewHarnessSubjectVersionRow,
-	NewHarnessVersionRow,
-	NewTraceBundleRow,
-	TraceBundleRow,
-} from "./harness-versions";
+export * from "./harness-enums";
+export * from "./harness-evaluations";
 export * from "./harness-versions";
+export * from "./harness-trace-bundles";
 // MCP tool-approval grants (isolated MCP-gateway grant layer — NOT the kernel
 // write-proposal approval system; see schema file header for the boundary).
 export * from "./mcp-consent";

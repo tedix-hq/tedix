@@ -22,7 +22,7 @@ import {
 	kernelRuntimeRuns,
 	kernelRuntimeRunStoredColumns,
 } from "../schema/kernel-runtime-runs";
-import { harnessSubjectEvalResults } from "../schema/harness-versions";
+import { harnessSubjectEvalResults } from "../schema/harness-evaluations";
 import { chunkForBoundParams } from "../utils/batch";
 /**
  * D1 stores JSON as text, and one malformed row would fail the whole query

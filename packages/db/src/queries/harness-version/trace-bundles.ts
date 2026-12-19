@@ -9,10 +9,10 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	type HarnessSubjectTraceBundleRow,
 	harnessSubjectTraceBundles,
-	harnessVersions,
 	type TraceBundleRow,
 	traceBundles,
-} from "../../schema/harness-versions";
+} from "../../schema/harness-trace-bundles";
+import { harnessVersions } from "../../schema/harness-versions";
 import { tedis } from "../../schema/tedis";
 import { safeJsonObject } from "./persistence-json";
 import type { HarnessSubjectRef } from "./subjects";

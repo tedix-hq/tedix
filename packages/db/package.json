@@ -840,6 +840,8 @@
 		"./schema/runtime-event-ledgers": "./src/schema/runtime-event-ledgers.ts",
 		"./schema/tedi-artifacts": "./src/schema/tedi-artifacts.ts",
 		"./schema/runtime-submissions": "./src/schema/runtime-submissions.ts",
+		"./schema/harness-evaluations": "./src/schema/harness-evaluations.ts",
+		"./schema/harness-trace-bundles": "./src/schema/harness-trace-bundles.ts",
 		"./schema/harness-versions": "./src/schema/harness-versions.ts",
 		"./queries/flywheel/cron-darkness": "./src/queries/flywheel/cron-darkness.ts",
 		"./queries/flywheel/cron-executions": "./src/queries/flywheel/cron-executions.ts",
