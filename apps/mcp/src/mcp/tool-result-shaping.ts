@@ -35,6 +35,7 @@ import {
 import { normalizeOpenApiStructuredContent } from "./utils/openapi-output";
 import {
 	validateStructuredContentAgainstOutputSchema,
+	withoutUndeclaredContractFields,
 	withoutUndeclaredUpstreamFields,
 } from "./utils/schema";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
@@ -109,50 +110,28 @@ export async function shapeToolResult(input: {
 	const themeSource = sanitizeToolResult(result, ctx, personalDataRedacted);
 	// Mask before building the enrichment input; the final response is masked again.
 	if (personalDataRedacted) result.data = maskResultValue(result.data, true);
-	// An in-flight call may still hold the closed schema from before the API
-	// added task features. Reply in the shape this call advertised, without
-	// replaying the routing decision or relaxing validation of its other fields.
+	// The stored schema of a first-party RPC tool is resynced after the API
+	// deploys, so a call can hold a closed schema from before an additive
+	// field (Smart routing's nested creditPool.runwayHours, for one). Reply in
+	// the shape this call advertised; declared fields are still validated.
 	if (
-		toolConfig.endpoint === "agentTurnTriage/chooseTool" &&
 		toolConfig.transport === "rpc" &&
 		result.status < 400 &&
-		tool.schemaSource === "orpc" &&
-		tool.outputSchema?.additionalProperties === false &&
-		tool.outputSchema.properties &&
-		!Object.hasOwn(tool.outputSchema.properties, "features") &&
-		isRecord(result.data) &&
-		Object.hasOwn(result.data, "features")
+		tool.schemaSource === "orpc"
 	) {
-		const { features: _features, ...advertisedResult } = result.data;
-		result.data = advertisedResult;
-	}
-	// The single-item CLI projection added an optional checkoutRepository.
-	// Calls holding the preceding closed row schema still need their rows.
-	if (
-		toolConfig.endpoint === "workItems/listAttemptCliProjection" &&
-		toolConfig.transport === "rpc" &&
-		result.status < 400 &&
-		tool.schemaSource === "orpc" &&
-		isRecord(result.data) &&
-		Array.isArray(result.data.data)
-	) {
-		const dataSchema = tool.outputSchema?.properties?.data;
-		const rowSchema = isRecord(dataSchema) ? dataSchema.items : undefined;
-		if (
-			isRecord(rowSchema) &&
-			rowSchema.additionalProperties === false &&
-			isRecord(rowSchema.properties) &&
-			!Object.hasOwn(rowSchema.properties, "checkoutRepository")
-		) {
-			result.data = {
-				...result.data,
-				data: result.data.data.map((row: unknown) => {
-					if (!isRecord(row) || !Object.hasOwn(row, "checkoutRepository"))
-						return row;
-					const { checkoutRepository: _checkoutRepository, ...rest } = row;
-					return rest;
-				}),
-			};
+		const projected = withoutUndeclaredContractFields(
+			tool.outputSchema,
+			result.data,
+		);
+		if (projected.dropped.length > 0) {
+			result.data = projected.value;
+			log.warn("RPC result has fields its stored schema lacks", {
+				event: "tool_execution.output_schema_drift",
+				appId: agent.appId,
+				toolName: tool.toolId,
+				traceId: agent.traceId,
+				droppedFields: projected.dropped.slice(0, 20),
+			});
 		}
 	}
 	let structuredContent: unknown = handler.buildStructuredContent(

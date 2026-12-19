@@ -306,8 +306,28 @@ describe("Work tool handler errors", () => {
 	});
 
 	it.each([false, true])(
-		"returns a routing decision in the advertised shape (features declared: %s)",
-		async (featuresDeclared) => {
+		"returns a routing decision in the advertised shape (schema current: %s)",
+		async (schemaCurrent) => {
+			const creditPool = {
+				id: "pool-1",
+				name: "Startup credits",
+				asOf: null,
+				expiresAt: "2027-01-01T00:00:00.000Z",
+				originalUsd: 100,
+				remainingUsd: null,
+				windowSpentUsd: null,
+				windowElapsed: null,
+				constraint: "missing balance",
+			};
+			const choice = {
+				key: "codex/gpt",
+				tool: "codex",
+				model: "gpt",
+				effort: null,
+				attempts: 0,
+				expectedCostUsd: null,
+				measured: false,
+			};
 			const decision = {
 				status: "ok",
 				executor: "codex",
@@ -316,31 +336,53 @@ describe("Work tool handler errors", () => {
 				model: "tedix/measured-v1",
 				latencyMs: 10,
 				reason: "Prior results",
+				scoring: {
+					chosen: "codex/gpt",
+					fallback: null,
+					summary: "Only route",
+					choices: [{ ...choice, creditPool }],
+				},
 			};
 			const features = {
 				difficulty: null,
 				area: "mcp-gateway",
 				size: "medium",
 			};
-			const agent = makeAgent({ status: 200, data: { ...decision, features } });
+			const returned = {
+				...decision,
+				features,
+				scoring: {
+					...decision.scoring,
+					choices: [
+						{ ...choice, creditPool: { ...creditPool, runwayHours: 6 } },
+					],
+				},
+			};
+			const agent = makeAgent({ status: 200, data: returned });
+			// A schema stored before the API added features and runwayHours.
+			const outputSchema = zodToStructuredOutputJsonSchema(
+				ChooseWorkToolResultSchema.omit({ features: true }),
+			) as Record<string, any>;
+			const storedPool =
+				outputSchema.properties.scoring.properties.choices.items.properties
+					.creditPool;
+			delete storedPool.properties.runwayHours;
 			const tool: AppTool = {
 				...makeTool(),
 				toolId: "tedix__choose_work_tool",
 				config: { transport: "rpc", endpoint: "agentTurnTriage/chooseTool" },
 				schemaSource: "orpc",
-				outputSchema: zodToStructuredOutputJsonSchema(
-					featuresDeclared
-						? ChooseWorkToolResultSchema
-						: ChooseWorkToolResultSchema.omit({ features: true }),
-				),
+				outputSchema: schemaCurrent
+					? zodToStructuredOutputJsonSchema(ChooseWorkToolResultSchema)
+					: outputSchema,
 			};
 
 			const result = await executeTool(agent, tool, {}, options);
 
-			expect(result.structuredContent).toMatchObject(decision);
-			if (featuresDeclared)
-				expect(result.structuredContent).toHaveProperty("features", features);
-			else expect(result.structuredContent).not.toHaveProperty("features");
+			expect(result.isError).toBeFalsy();
+			expect(result.structuredContent).toEqual(
+				schemaCurrent ? returned : decision,
+			);
 			expect(agent.toolHandler.execute).toHaveBeenCalledTimes(1);
 		},
 	);

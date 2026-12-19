@@ -461,6 +461,91 @@ export function withoutUndeclaredUpstreamFields(
 }
 
 /**
+ * A first-party oRPC tool's stored output schema is generated from the API
+ * contract, and every nested `z.object` becomes a closed JSON object. When the
+ * API deploys an additive field before the stored schema is resynced, drop the
+ * fields the advertised schema does not declare, at any depth, so the caller
+ * gets the shape it was advertised. Declared fields are left for validation.
+ * Returns the JSON pointers of dropped fields.
+ */
+export function withoutUndeclaredContractFields(
+	jsonSchema: ToolJsonSchema | null | undefined,
+	value: unknown,
+): { value: unknown; dropped: string[] } {
+	const dropped: string[] = [];
+	const defs = isRecord(jsonSchema?.$defs) ? jsonSchema.$defs : {};
+	// zod emits local `#/$defs/<name>` refs for shared and recursive schemas.
+	const resolve = (schema: unknown, depth = 0): unknown => {
+		if (!isRecord(schema) || typeof schema.$ref !== "string" || depth > 8)
+			return schema;
+		const name = /^#\/\$defs\/([^/~]+)$/.exec(schema.$ref)?.[1];
+		return resolve(name === undefined ? undefined : defs[name], depth + 1);
+	};
+	const project = (
+		rawSchema: unknown,
+		node: unknown,
+		path: string,
+	): unknown => {
+		const schema = resolve(rawSchema);
+		if (!isRecord(schema)) return node;
+		for (const keyword of ["anyOf", "oneOf"] as const) {
+			const alternatives = schema[keyword];
+			if (!Array.isArray(alternatives)) continue;
+			// Follow the one alternative of the node's shape (a nullable object
+			// is anyOf [object, null]); leave ambiguous unions untouched.
+			const kind = Array.isArray(node)
+				? "array"
+				: isRecord(node)
+					? "object"
+					: undefined;
+			if (!kind) return node;
+			const candidates = alternatives.filter((alternative) => {
+				const resolved = resolve(alternative);
+				return (
+					isRecord(resolved) &&
+					(resolved.type === kind ||
+						(kind === "object" && isRecord(resolved.properties)) ||
+						(kind === "array" && resolved.items !== undefined))
+				);
+			});
+			return candidates.length === 1
+				? project(candidates[0], node, path)
+				: node;
+		}
+		if (Array.isArray(node))
+			return schema.items !== undefined
+				? node.map((item, index) =>
+						project(schema.items, item, `${path}/${index}`),
+					)
+				: node;
+		if (!isRecord(node)) return node;
+		const properties = isRecord(schema.properties) ? schema.properties : {};
+		const closed =
+			schema.additionalProperties === false &&
+			schema.patternProperties === undefined;
+		const additional = isRecord(schema.additionalProperties)
+			? schema.additionalProperties
+			: undefined;
+		const projected: Record<string, unknown> = {};
+		for (const [key, child] of Object.entries(node)) {
+			const childPath = `${path}/${key.replace(/~/g, "~0").replace(/\//g, "~1")}`;
+			if (Object.hasOwn(properties, key))
+				projected[key] = project(properties[key], child, childPath);
+			else if (closed) dropped.push(childPath);
+			else
+				projected[key] = additional
+					? project(additional, child, childPath)
+					: child;
+		}
+		return projected;
+	};
+	const projected = project(jsonSchema, value, "#");
+	return dropped.length > 0
+		? { value: projected, dropped }
+		: { value, dropped };
+}
+
+/**
  * Validate the full gateway result against the stored outputSchema.
  * Runs for every output schema, including non-object roots that never reach
  * SDK registration.
