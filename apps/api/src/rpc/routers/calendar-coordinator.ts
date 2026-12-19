@@ -8,6 +8,13 @@ import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { withAuth } from "../orpc-forwarded-identity";
 import { requireOrgId } from "../org-scope";
+import { assertCalendarLedgerAllowsEdit } from "./calendar-coordinator-mirrors";
+import {
+	applyCalendarPlan,
+	compensateCalendarPlan,
+	previewCalendarCompensation,
+	recoverCalendarPlan,
+} from "./calendar-coordinator-plans";
 import { requireWorkspace } from "./workspace-guards";
 const authed = implement(calendarCoordinatorContract)
 	.$context<BaseContext>()
@@ -100,45 +107,16 @@ export const calendarCoordinatorContractRouter = {
 					"Calendar configuration owner or workspace cannot change",
 				);
 			const scope = { organizationId, configurationId: input.id };
-			const pending = await ledger.listCalendarCoordinatorMutations(db, scope);
-			if (pending.some((m) => m.state === "intent" || m.state === "uncertain"))
-				throw createError(
-					ErrorCodes.CONFLICT,
-					"Recover uncertain provider writes before editing the configuration",
-				);
-			const routeIdentity = (
-				calendars: Array<{
-					key: string;
-					providerId: string;
-					connectionScope: string;
-					connectionInstanceId: string;
-					calendarId: string;
-					workspaceResourceId: string;
-				}>,
-			) =>
-				JSON.stringify(
-					calendars.map((r) => [
-						r.key,
-						r.providerId,
-						r.connectionScope,
-						r.connectionInstanceId,
-						r.calendarId,
-						r.workspaceResourceId,
-					]),
-				);
-			if (
-				routeIdentity(prior.configuration.calendars) !==
-					routeIdentity(configuration.calendars) &&
-				(await ledger.listCalendarCoordinatorMirrors(db, scope)).length
-			)
-				throw createError(
-					ErrorCodes.CONFLICT,
-					"Compensate owned blockers before rebinding calendar accounts or removing routes",
-				);
+			await assertCalendarLedgerAllowsEdit(
+				db,
+				scope,
+				prior.configuration.calendars,
+				configuration.calendars,
+			);
 			if (
 				!(await ledger.updateCalendarCoordinator(
 					db,
-					{ organizationId, configurationId: input.id },
+					scope,
 					input.expectedRevision,
 					{ mode: "preview", configuration: JSON.stringify(configuration) },
 				))
@@ -298,246 +276,12 @@ export const calendarCoordinatorContractRouter = {
 			);
 		return previewCalendarConfig(context, configuration, row.ownershipSeed);
 	}),
-	apply: run.apply.handler(async ({ context, input }) => {
-		const {
-			loadCalendarConfig,
-			resolveCalendarRoutes,
-			createCalendarApplyStore,
-		} = await import("../../services/calendar-coordinator/state");
-		const { applyPlan } =
-			await import("../../services/calendar-coordinator/apply");
-		const { configuration, db } = await loadCalendarConfig(
-			context,
-			requireOrgId(context),
-			input.id,
-		);
-		if (configuration.revision !== input.expectedRevision)
-			throw createError(
-				ErrorCodes.CONFLICT,
-				"Calendar configuration revision changed",
-			);
-		const row = await ledger.getCalendarCoordinatorPlan(
-			db,
-			{
-				organizationId: configuration.organizationId,
-				configurationId: input.id,
-			},
-			input.planId,
-		);
-		if (!row)
-			throw createError(ErrorCodes.NOT_FOUND, "Calendar preview not found");
-		const plan = JSON.parse(
-			row.plan,
-		) as import("../../services/calendar-coordinator/types").Plan;
-		const adapters = await resolveCalendarRoutes(context, configuration, true);
-		const lease = await createCalendarApplyStore(context, configuration, plan);
-		try {
-			const receipt = await applyPlan(
-				configuration,
-				plan,
-				adapters,
-				lease.store,
-			);
-			await lease.release(receipt);
-			return receipt;
-		} catch (error) {
-			await lease.release({
-				planId: plan.id,
-				outcome: "conflict",
-				mutations: [],
-			});
-			throw error;
-		}
-	}),
+	apply: run.apply.handler(applyCalendarPlan),
 	previewCompensation: run.previewCompensation.handler(
-		async ({ context, input }) => {
-			const { calendarOwnerUser } =
-				await import("../../services/calendar-coordinator/credentials");
-			const { loadCalendarConfig, resolveCalendarRoutes } =
-				await import("../../services/calendar-coordinator/state");
-			const { previewCompensation } =
-				await import("../../services/calendar-coordinator/apply");
-			const { configuration, db } = await loadCalendarConfig(
-				context,
-				requireOrgId(context),
-				input.id,
-			);
-			if (configuration.ownerUserId !== calendarOwnerUser(context))
-				throw createError(
-					ErrorCodes.FORBIDDEN,
-					"Owner and exact configuration revision required",
-				);
-			if (configuration.revision !== input.expectedRevision)
-				throw createError(
-					ErrorCodes.CONFLICT,
-					"Owner and exact configuration revision required",
-				);
-			const scope = {
-				organizationId: configuration.organizationId,
-				configurationId: configuration.id,
-			};
-			const original = await ledger.getCalendarCoordinatorPlan(
-				db,
-				scope,
-				input.planId,
-			);
-			if (!original)
-				throw createError(
-					ErrorCodes.NOT_FOUND,
-					"Original calendar plan not found",
-				);
-			const mutations = (
-				await ledger.listCalendarCoordinatorMutations(db, scope)
-			).map((r) => JSON.parse(r.mutation));
-			const plan = await previewCompensation(
-				configuration,
-				JSON.parse(original.plan),
-				mutations,
-				input.actionIds,
-				await resolveCalendarRoutes(context, configuration, true),
-			);
-			await ledger.saveCalendarCoordinatorPlan(db, {
-				id: plan.id,
-				organizationId: configuration.organizationId,
-				configurationId: configuration.id,
-				configurationRevision: configuration.revision,
-				plan: JSON.stringify(plan),
-				createdAt: plan.createdAt,
-			});
-			return plan;
-		},
+		previewCalendarCompensation,
 	),
-	compensate: run.compensate.handler(async ({ context, input }) => {
-		const { calendarOwnerUser } =
-			await import("../../services/calendar-coordinator/credentials");
-		const {
-			loadCalendarConfig,
-			resolveCalendarRoutes,
-			createCalendarApplyStore,
-			disableCalendarMonitoring,
-		} = await import("../../services/calendar-coordinator/state");
-		const { applyCompensation } =
-			await import("../../services/calendar-coordinator/apply");
-		const { configuration, db } = await loadCalendarConfig(
-			context,
-			requireOrgId(context),
-			input.id,
-		);
-		if (configuration.ownerUserId !== calendarOwnerUser(context))
-			throw createError(
-				ErrorCodes.FORBIDDEN,
-				"Owner and exact configuration revision required",
-			);
-		if (configuration.revision !== input.expectedRevision)
-			throw createError(
-				ErrorCodes.CONFLICT,
-				"Owner and exact configuration revision required",
-			);
-		const row = await ledger.getCalendarCoordinatorPlan(
-			db,
-			{
-				organizationId: configuration.organizationId,
-				configurationId: input.id,
-			},
-			input.planId,
-		);
-		if (!row)
-			throw createError(ErrorCodes.NOT_FOUND, "Compensation preview not found");
-		const plan = JSON.parse(row.plan);
-		const adapters = await resolveCalendarRoutes(context, configuration, true);
-		if (plan.purpose !== "compensate")
-			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				"Compensation requires its reviewed immutable preview",
-			);
-		await disableCalendarMonitoring(context, configuration);
-		const lease = await createCalendarApplyStore(context, configuration, plan);
-		let receipt: Awaited<ReturnType<typeof applyCompensation>>;
-		try {
-			receipt = await applyCompensation(
-				configuration,
-				plan,
-				adapters,
-				lease.store,
-			);
-			await lease.release(receipt);
-		} catch (error) {
-			await lease.release({
-				planId: plan.id,
-				outcome: "conflict",
-				mutations: [],
-			});
-			throw error;
-		}
-		const reset = await ledger.disableCalendarCoordinator(
-			db,
-			{
-				organizationId: configuration.organizationId,
-				configurationId: configuration.id,
-			},
-			configuration.revision,
-			JSON.stringify({
-				...configuration,
-				mode: "preview",
-				actions: [],
-				revision: configuration.revision + 1,
-			}),
-		);
-		if (!reset)
-			throw createError(
-				ErrorCodes.CONFLICT,
-				"Calendar configuration revision changed before it could be reset",
-			);
-		return receipt;
-	}),
-	recover: run.recover.handler(async ({ context, input }) => {
-		const {
-			loadCalendarConfig,
-			resolveCalendarRoutes,
-			createCalendarApplyStore,
-		} = await import("../../services/calendar-coordinator/state");
-		const { recoverPlan } =
-			await import("../../services/calendar-coordinator/apply");
-		const { configuration, db } = await loadCalendarConfig(
-			context,
-			requireOrgId(context),
-			input.id,
-		);
-		if (configuration.revision !== input.expectedRevision)
-			throw createError(
-				ErrorCodes.CONFLICT,
-				"Calendar configuration revision changed",
-			);
-		const row = await ledger.getCalendarCoordinatorPlan(
-			db,
-			{
-				organizationId: configuration.organizationId,
-				configurationId: input.id,
-			},
-			input.planId,
-		);
-		if (!row)
-			throw createError(ErrorCodes.NOT_FOUND, "Recovery plan not found");
-		const plan = JSON.parse(row.plan);
-		const lease = await createCalendarApplyStore(context, configuration, plan);
-		try {
-			const receipt = await recoverPlan(
-				configuration,
-				plan,
-				await resolveCalendarRoutes(context, configuration, true),
-				lease.store,
-			);
-			await lease.release(receipt);
-			return receipt;
-		} catch (error) {
-			await lease.release({
-				planId: plan.id,
-				outcome: "conflict",
-				mutations: [],
-			});
-			throw error;
-		}
-	}),
+	compensate: run.compensate.handler(compensateCalendarPlan),
+	recover: run.recover.handler(recoverCalendarPlan),
 	reconcileSubscription: run.reconcileSubscription.handler(
 		async ({ context, input }) => {
 			const { reconcileCalendarSubscription } =
