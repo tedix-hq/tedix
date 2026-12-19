@@ -1,4 +1,4 @@
-import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connections";
+import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connection-inventory";
 import { type ReactNode, useRef, useState } from "react";
 import { AccountActions, PrimaryAction } from "@/components/account-actions";
 import { AccountDetails } from "@/components/account-details";

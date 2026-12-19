@@ -8,7 +8,7 @@ import type {
 	ConnectionInventory,
 	ConnectionInventoryInput,
 	ConnectionInventoryRow,
-} from "@tedix/api-contract/schemas/connections";
+} from "@tedix/api-contract/schemas/connection-inventory";
 import { createError, ErrorCodes, type BaseContext } from "../../orpc";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import {

@@ -1,4 +1,4 @@
-import type { ConnectionConsumerGrants } from "@tedix/api-contract/schemas/connections";
+import type { ConnectionConsumerGrants } from "@tedix/api-contract/schemas/connection-credentials";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { LoadError, Alert, AlertDescription } from "@/components/kumo/alert";

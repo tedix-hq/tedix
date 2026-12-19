@@ -5,7 +5,7 @@ import {
 	recordConnectionProviderRegistration,
 } from "@tedix/db/queries/connection-providers";
 import { requireOrgId } from "../../org-scope";
-import { type ConnectionProviderDcrExceptionRecord } from "@tedix/api-contract/schemas/connections";
+import { type ConnectionProviderDcrExceptionRecord } from "@tedix/api-contract/schemas/connection-provider-config";
 import { type DiscoveredMcpProvider } from "./provider-create-discover";
 
 export async function recordProviderOwnership(

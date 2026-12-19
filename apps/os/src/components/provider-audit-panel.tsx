@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import type { AuditConnectionProviderSettingsOutput } from "@tedix/api-contract/schemas/connections";
+import type { AuditConnectionProviderSettingsOutput } from "@tedix/api-contract/schemas/connection-provider-audit";
 import {
 	Alert,
 	AlertDescription,

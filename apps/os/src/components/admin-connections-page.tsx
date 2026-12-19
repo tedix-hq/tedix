@@ -20,10 +20,8 @@ import { OS_COPY } from "@/shared/os-copy";
  * shared with the Apps page panel, so the two surfaces cannot drift.
  */
 
-import type {
-	ConnectionProvider,
-	ConnectionInventoryRow,
-} from "@tedix/api-contract/schemas/connections";
+import type { ConnectionProvider } from "@tedix/api-contract/schemas/connections";
+import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connection-inventory";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Info, Plugs } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";

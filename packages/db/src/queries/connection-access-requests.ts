@@ -2,7 +2,7 @@ import { and, asc, eq, isNull, sql, type SQL } from "drizzle-orm";
 import {
 	ConnectionAccessRequestSchema,
 	type ConnectionAccessRequest,
-} from "@tedix/api-contract/schemas/connections";
+} from "@tedix/api-contract/schemas/connection-credentials";
 import { coreTable } from "../core-store/client";
 import {
 	booleanValue,

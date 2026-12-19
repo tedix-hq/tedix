@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import type { SelectedConnectionCredential } from "@tedix/api-contract/schemas/connections";
+import type { SelectedConnectionCredential } from "@tedix/api-contract/schemas/connection-credentials";
 import { ConnectionTokenLookupError } from "@tedix/auth/connection-token-errors";
 import {
 	fetchConnectionTokenByScopes,

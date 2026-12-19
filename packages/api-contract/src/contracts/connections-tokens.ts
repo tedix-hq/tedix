@@ -7,9 +7,11 @@ import {
 	SelectedConnectionCredentialSchema,
 	StoredApiKeySchema,
 	StoredCredentialFieldsSchema,
+} from "../schemas/connection-credentials";
+import {
 	PoppyConnectionTokenInputSchema,
 	PoppyConnectionTokenOutputSchema,
-} from "../schemas/connections";
+} from "../schemas/poppy-connection-token";
 import {
 	ResolveToolGatewaySecretInputSchema,
 	ResolveToolGatewaySecretResponseSchema,

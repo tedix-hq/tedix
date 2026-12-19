@@ -1,5 +1,5 @@
 import { formatDateTime } from "@/lib/time";
-import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connections";
+import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connection-inventory";
 import { useId, useState, type ReactNode } from "react";
 import { AccountAppSelection } from "@/components/account-app-selection";
 import { MoreDetails } from "@/components/account-advanced-details";

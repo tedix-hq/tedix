@@ -1,6 +1,6 @@
 import { getAppByIdForOrganization } from "@tedix/db/queries/app-records";
 import { McpConfigSchema } from "@tedix/api-contract/schemas/app-mcp-config";
-import { PoppyProviderToolConfigSchema } from "@tedix/api-contract/schemas/connections";
+import { PoppyProviderToolConfigSchema } from "@tedix/api-contract/schemas/poppy-connection-token";
 import { getToolByAppAndToolIdForOrganization } from "@tedix/db/queries/tools/app-tools";
 import {
 	getOrganizationById,

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vite-plus/test";
 import { buildConnectionsWebMcpTools } from "./connections-webmcp-tools";
-import type { ConnectionInventory } from "@tedix/api-contract/schemas/connections";
+import type { ConnectionInventory } from "@tedix/api-contract/schemas/connection-inventory";
 const inventory: ConnectionInventory = {
 	organizationId: "org",
 	scope: "organization",

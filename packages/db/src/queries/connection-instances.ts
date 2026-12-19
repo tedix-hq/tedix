@@ -1,7 +1,7 @@
 import {
 	ConnectionAllowedResourcesSchema,
 	type ConnectionAllowedResources,
-} from "@tedix/api-contract/schemas/connections";
+} from "@tedix/api-contract/schemas/connection-credentials";
 import { organizations } from "../schema/organizations";
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";

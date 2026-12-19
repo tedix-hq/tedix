@@ -6,7 +6,7 @@
 import type {
 	ConnectionAllowedResources,
 	ConnectionConsumerGrants,
-} from "@tedix/api-contract/schemas/connections";
+} from "@tedix/api-contract/schemas/connection-credentials";
 import type { RunSteeringMessage } from "@tedix/api-contract/schemas/kernel-run-control";
 import type { AppRuntimeFiles } from "@tedix/api-contract/schemas/os-app-runtime";
 import { fid, ORG_ID, T0 } from "./core";

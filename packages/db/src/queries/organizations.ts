@@ -17,7 +17,7 @@ export const projectOrganizationWidgetQuota = organizationWidgetQuota;
 import {
 	ConnectionConsumerGrantsSchema,
 	type ConnectionConsumerGrants,
-} from "@tedix/api-contract/schemas/connections";
+} from "@tedix/api-contract/schemas/connection-credentials";
 /**
  * Organization Query Helpers
  * Database queries for organization management

@@ -11,7 +11,7 @@ import {
 	workReadFields,
 	workReadProjection,
 } from "./work-read-detail";
-import type { SelectedConnectionCredential } from "@tedix/api-contract/schemas/connections";
+import type { SelectedConnectionCredential } from "@tedix/api-contract/schemas/connection-credentials";
 import { hasNoFundsRestriction } from "./no-funds-policy";
 import { sanitizeToolName } from "@cloudflare/codemode";
 import { resolveMcpToolNamespace } from "@tedix/mcp-shared/auth/tool-scopes";

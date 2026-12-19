@@ -2,7 +2,7 @@ import { z } from "zod";
 import type {
 	SaveExportToDriveInput,
 	SaveExportToDriveOutputSchema,
-} from "@tedix/api-contract/schemas/connections";
+} from "@tedix/api-contract/schemas/drive-export-save";
 import { OS_OUTPUT_CONTENT_MAX_BYTES } from "@tedix/api-contract/utils/os-output-limits";
 import { fetchNamedConnection } from "../rpc/routers/connections/connection-candidates";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";

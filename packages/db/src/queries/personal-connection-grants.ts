@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import {
 	ConnectionConsumerGrantsSchema,
 	type ConnectionConsumerGrants,
-} from "@tedix/api-contract/schemas/connections";
+} from "@tedix/api-contract/schemas/connection-credentials";
 import type { DbQueryClient } from "../query-client";
 import { users as schemaUsers } from "../schema/users";
 import { coreTable } from "../core-store/client";

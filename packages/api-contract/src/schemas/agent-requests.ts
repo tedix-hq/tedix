@@ -2,7 +2,7 @@ import * as z from "zod";
 import {
 	ConnectionAllowedResourcesSchema,
 	ConnectionConsumerGrantsSchema,
-} from "./connections";
+} from "./connection-credentials";
 
 export const DataSensitivitySchema = z.enum([
 	"public",

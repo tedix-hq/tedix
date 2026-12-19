@@ -8,12 +8,18 @@ import {
 } from "../schemas/connection-account-access";
 import {
 	ConnectionAccessCheckSchema,
-	ConnectionAllowedResourcesSchema,
-	ConnectionConsumerGrantsSchema,
 	ConnectionInventoryInputSchema,
 	ConnectionInventorySchema,
+} from "../schemas/connection-inventory";
+import {
+	ConnectionAllowedResourcesSchema,
+	ConnectionConsumerGrantsSchema,
+} from "../schemas/connection-credentials";
+import {
 	SaveExportToDriveInputSchema,
 	SaveExportToDriveOutputSchema,
+} from "../schemas/drive-export-save";
+import {
 	UncheckedConnectionSchema,
 	UserConnectionSchema,
 } from "../schemas/connections";

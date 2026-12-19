@@ -10,7 +10,7 @@
 import type {
 	ConnectionAllowedResources,
 	ConnectionConsumerGrants,
-} from "@tedix/api-contract/schemas/connections";
+} from "@tedix/api-contract/schemas/connection-credentials";
 import { sql } from "drizzle-orm";
 import type { DecisionLearningConfig } from "@tedix/api-contract/schemas/decision-learning";
 import type { OutboundPolicy } from "@tedix/api-contract/schemas/outbound";

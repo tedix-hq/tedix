@@ -22,7 +22,7 @@
  */
 
 import { fileURLToPath } from "node:url";
-import { ConnectionAllowedResourcesSchema } from "@tedix/api-contract/schemas/connections";
+import { ConnectionAllowedResourcesSchema } from "@tedix/api-contract/schemas/connection-credentials";
 import {
 	consentScopeProfile,
 	personalAccountCapabilityProfile,

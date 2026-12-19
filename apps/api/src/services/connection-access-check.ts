@@ -1,4 +1,4 @@
-import type { ConnectionAccessCheck } from "@tedix/api-contract/schemas/connections";
+import type { ConnectionAccessCheck } from "@tedix/api-contract/schemas/connection-inventory";
 import { resourceCapabilityProfile } from "@tedix/api-contract/utils/provider-capability-profiles";
 import type { OrganizationMetadata } from "@tedix/db/schema/organizations";
 import { listConnectionInstances } from "@tedix/db/queries/connection-instances";

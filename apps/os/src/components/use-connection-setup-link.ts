@@ -1,8 +1,6 @@
 import { useEffect, useRef } from "react";
-import type {
-	ConnectionInventoryRow,
-	ConnectionProvider,
-} from "@tedix/api-contract/schemas/connections";
+import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connection-inventory";
+import type { ConnectionProvider } from "@tedix/api-contract/schemas/connections";
 import type { PendingConnect } from "@/components/connections-pending-connect-dialog";
 import type { AdminConnectionsSearch } from "@/lib/admin-connections-search";
 

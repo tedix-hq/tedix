@@ -1,8 +1,6 @@
 import { buildConnectionSetupUrl } from "@tedix/api-contract/utils/connection-capabilities";
-import type {
-	SelectedConnectionCredential,
-	ConnectionCapability,
-} from "@tedix/api-contract/schemas/connections";
+import type { SelectedConnectionCredential } from "@tedix/api-contract/schemas/connection-credentials";
+import type { ConnectionCapability } from "@tedix/api-contract/schemas/connections";
 import { type ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import {
 	type ConnectionRecovery,

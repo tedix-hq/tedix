@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { ConnectionAllowedResourcesSchema } from "../schemas/connections";
+import { ConnectionAllowedResourcesSchema } from "../schemas/connection-credentials";
 import { resourceCapabilityProfile } from "./provider-capability-profiles";
 
 const resourceTool = z.object({

@@ -3,7 +3,7 @@ import type {
 	EligibilityResult,
 } from "@tedix/api-contract/schemas/app-gating";
 import type { AppListItem } from "@tedix/api-contract/schemas/app";
-import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connections";
+import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connection-inventory";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import {

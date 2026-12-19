@@ -2,7 +2,7 @@ import { useQueries } from "@tanstack/react-query";
 import type {
 	DriveSaveProvider,
 	SaveExportToDriveInput,
-} from "@tedix/api-contract/schemas/connections";
+} from "@tedix/api-contract/schemas/drive-export-save";
 import { Link } from "@/components/kumo/link";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";

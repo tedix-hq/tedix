@@ -2,7 +2,7 @@ import {
 	DOCS_TOOL_SCOPES,
 	type DocsToolName,
 } from "@tedix/api-contract/contracts/docs-tool-scopes";
-import type { SelectedConnectionCredential } from "@tedix/api-contract/schemas/connections";
+import type { SelectedConnectionCredential } from "@tedix/api-contract/schemas/connection-credentials";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import {
 	isPlatformTrustedCaller,

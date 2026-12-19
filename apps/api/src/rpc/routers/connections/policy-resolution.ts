@@ -1,7 +1,7 @@
 import { implement } from "@orpc/server";
 import { connectionsContract } from "@tedix/api-contract/contracts/connections";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import type { SelectedConnectionCredential } from "@tedix/api-contract/schemas/connections";
+import type { SelectedConnectionCredential } from "@tedix/api-contract/schemas/connection-credentials";
 import { outboundAppExists } from "@tedix/auth/connection-providers";
 import {
 	IssuerPinDriftError,

@@ -11,7 +11,7 @@
  */
 
 import type { AgentRequestProposal } from "@tedix/api-contract/schemas/agent-requests";
-import type { ConnectionProviderDcrExceptionRecord } from "@tedix/api-contract/schemas/connections";
+import type { ConnectionProviderDcrExceptionRecord } from "@tedix/api-contract/schemas/connection-provider-config";
 import type {
 	ConnectionCredentialProfile,
 	ConnectionProviderCategory,

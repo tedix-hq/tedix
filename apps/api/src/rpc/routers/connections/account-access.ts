@@ -2,7 +2,7 @@ import type { OrganizationAccountAccessRow } from "@tedix/api-contract/schemas/c
 import {
 	ConnectionConsumerGrantsSchema,
 	type ConnectionConsumerGrants,
-} from "@tedix/api-contract/schemas/connections";
+} from "@tedix/api-contract/schemas/connection-credentials";
 import { connectionAccountAuditKey } from "@tedix/api-contract/utils/connection-account-audit";
 import {
 	listMemberAccountSlots,

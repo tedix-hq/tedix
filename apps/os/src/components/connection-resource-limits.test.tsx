@@ -2,10 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
-import type {
-	ConnectionAllowedResources,
-	ConnectionInventoryRow,
-} from "@tedix/api-contract/schemas/connections";
+import type { ConnectionAllowedResources } from "@tedix/api-contract/schemas/connection-credentials";
+import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connection-inventory";
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn() }));
 vi.mock("@/lib/api", () => ({

@@ -2,7 +2,7 @@ import {
 	SelectedConnectionCredentialSchema,
 	ConnectionAllowedResourcesSchema,
 	type SelectedConnectionCredential,
-} from "@tedix/api-contract/schemas/connections";
+} from "@tedix/api-contract/schemas/connection-credentials";
 import { resourceCapabilityProfile } from "@tedix/api-contract/utils/provider-capability-profiles";
 import { fetchTenantConnectionToken } from "@tedix/auth/connections";
 import { isNamedConnectionExternalIdentifier } from "@tedix/auth/connection-token-errors";

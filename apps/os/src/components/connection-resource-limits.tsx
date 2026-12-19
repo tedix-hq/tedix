@@ -1,7 +1,5 @@
-import {
-	ConnectionAllowedResourcesSchema,
-	type ConnectionInventoryRow,
-} from "@tedix/api-contract/schemas/connections";
+import { ConnectionAllowedResourcesSchema } from "@tedix/api-contract/schemas/connection-credentials";
+import { type ConnectionInventoryRow } from "@tedix/api-contract/schemas/connection-inventory";
 import { useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/kumo/button";

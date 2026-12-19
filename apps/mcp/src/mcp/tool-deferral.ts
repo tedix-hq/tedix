@@ -1,4 +1,4 @@
-import type { SelectedConnectionCredential } from "@tedix/api-contract/schemas/connections";
+import type { SelectedConnectionCredential } from "@tedix/api-contract/schemas/connection-credentials";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import type { ToolExecutionContext } from "./handler-types";
 import type { resolveToolTrustLabel } from "@tedix/mcp-shared/content-sanitize";

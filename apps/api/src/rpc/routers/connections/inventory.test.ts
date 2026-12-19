@@ -1,5 +1,5 @@
 import { call } from "@orpc/server";
-import { ConnectionInventoryInputSchema } from "@tedix/api-contract/schemas/connections";
+import { ConnectionInventoryInputSchema } from "@tedix/api-contract/schemas/connection-inventory";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { LOCAL_DEMO_PROJECT_ID } from "@tedix/auth/local-demo";
 import { apiKeyContext, userContext } from "../../test-context";

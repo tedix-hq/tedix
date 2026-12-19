@@ -1,7 +1,5 @@
-import type {
-	ConnectionCapability,
-	ConnectionInventoryRow,
-} from "../schemas/connections";
+import type { ConnectionCapability } from "../schemas/connections";
+import type { ConnectionInventoryRow } from "../schemas/connection-inventory";
 
 export function buildConnectionSetupUrl(input: {
 	providerId: string;

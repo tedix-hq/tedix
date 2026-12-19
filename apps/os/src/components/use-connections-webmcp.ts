@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connections";
+import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connection-inventory";
 import { buildConnectionsWebMcpTools } from "@/components/connections-webmcp-tools";
 import { useWebMcpTools } from "@/lib/webmcp/use-webmcp-tools";
 

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { LaneCheckpointSchema } from "./lane-execution";
-import { SelectedConnectionCredentialSchema } from "./connections";
+import { SelectedConnectionCredentialSchema } from "./connection-credentials";
 
 export const KernelRequestStateSchema = z.enum([
 	"received",

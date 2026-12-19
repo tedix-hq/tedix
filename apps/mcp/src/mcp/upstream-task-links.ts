@@ -1,6 +1,6 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
-import type { SelectedConnectionCredential } from "@tedix/api-contract/schemas/connections";
+import type { SelectedConnectionCredential } from "@tedix/api-contract/schemas/connection-credentials";
 import { McpTaskError } from "@tedix/mcp-shared/tasks";
 import { contentFreeMcpException, createMcpLogger } from "../log";
 import type { CallerIdentity } from "./caller-identity";

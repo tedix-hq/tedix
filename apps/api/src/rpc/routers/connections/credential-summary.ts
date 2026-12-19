@@ -1,4 +1,4 @@
-import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connections";
+import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connection-inventory";
 import {
 	connectionRefreshState,
 	isMissingToken,

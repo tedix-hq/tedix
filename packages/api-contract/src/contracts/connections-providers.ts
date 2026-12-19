@@ -5,13 +5,15 @@ import * as z from "zod";
 import {
 	AuditConnectionProviderSettingsInputSchema,
 	AuditConnectionProviderSettingsOutputSchema,
+} from "../schemas/connection-provider-audit";
+import {
 	ConnectionProviderConfigSchema,
-	ConnectionProviderSchema,
 	CreateProviderFromMcpInputSchema,
 	CreateProviderFromMcpOutputSchema,
 	RecordProviderRegistrationInputSchema,
 	RecordProviderRegistrationOutputSchema,
-} from "../schemas/connections";
+} from "../schemas/connection-provider-config";
+import { ConnectionProviderSchema } from "../schemas/connections";
 import {
 	destructiveAuditReason,
 	StatelessDestructiveConfirmationShape,

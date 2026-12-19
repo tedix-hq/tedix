@@ -1,6 +1,6 @@
 import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import { type ConnectionCredentialProfile } from "@tedix/api-contract/schemas/connection-provider-templates";
-import { type CreateProviderFromMcpInput } from "@tedix/api-contract/schemas/connections";
+import { type CreateProviderFromMcpInput } from "@tedix/api-contract/schemas/connection-provider-config";
 import { ORPCError } from "@orpc/server";
 import { discoverMcpConnectionProvider } from "@tedix/auth/connection-discovery";
 import {

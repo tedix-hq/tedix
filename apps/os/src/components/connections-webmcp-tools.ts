@@ -3,7 +3,7 @@ import {
 	ConnectionInventorySchema,
 	type ConnectionInventory,
 	type ConnectionInventoryInput,
-} from "@tedix/api-contract/schemas/connections";
+} from "@tedix/api-contract/schemas/connection-inventory";
 import type {
 	WebMcpToolDef,
 	WebMcpToolExecuteOptions,

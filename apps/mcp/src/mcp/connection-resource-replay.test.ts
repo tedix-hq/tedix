@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { resolveConnectionResourceAccess } from "@tedix/api-contract/utils/connection-resource-policy";
-import type { ConnectionAllowedResources } from "@tedix/api-contract/schemas/connections";
+import type { ConnectionAllowedResources } from "@tedix/api-contract/schemas/connection-credentials";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { ToolHandler } from "./handler";
 import type { ToolExecutionContext } from "./handler-types";

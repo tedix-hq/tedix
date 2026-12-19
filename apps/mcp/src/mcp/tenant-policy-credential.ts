@@ -1,4 +1,4 @@
-import { SelectedConnectionCredentialSchema } from "@tedix/api-contract/schemas/connections";
+import { SelectedConnectionCredentialSchema } from "@tedix/api-contract/schemas/connection-credentials";
 
 /** Compare a service-resolved selection and an independently verified account revision. */
 export function matchesTenantPolicyCredential(

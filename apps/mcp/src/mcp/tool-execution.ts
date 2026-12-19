@@ -3,7 +3,7 @@ import { platformDomain } from "@tedix/worker-kit/platform-hosts";
 import { countToolCall } from "../tool-call-counts";
 import type { OwnerHostSession } from "./owner-host-session";
 import { isDiscoveryShardTool } from "../aggregate-discovery-shard-build";
-import type { SelectedConnectionCredential } from "@tedix/api-contract/schemas/connections";
+import type { SelectedConnectionCredential } from "@tedix/api-contract/schemas/connection-credentials";
 import { isToolDeniedForConnection } from "./no-funds-policy";
 import { CONNECT_PAYMENT_DENIED } from "./connect-payment-policy";
 import { resolveMultiOrgToolTarget } from "./multi-org-tool-target";

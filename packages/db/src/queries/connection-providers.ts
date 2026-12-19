@@ -12,7 +12,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import {
 	ConnectionAllowedResourcesSchema,
 	type ConnectionAllowedResources,
-} from "@tedix/api-contract/schemas/connections";
+} from "@tedix/api-contract/schemas/connection-credentials";
 import { coreTable } from "../core-store/client";
 import { anyIds, booleanValue } from "../core-store/dialect";
 import { organizations } from "../schema/organizations";

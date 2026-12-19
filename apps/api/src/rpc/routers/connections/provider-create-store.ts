@@ -2,7 +2,7 @@ import { type BaseContext, ErrorCodes, createError } from "../../orpc";
 import {
 	type ConnectionProviderDcrExceptionRecord,
 	type CreateProviderFromMcpInput,
-} from "@tedix/api-contract/schemas/connections";
+} from "@tedix/api-contract/schemas/connection-provider-config";
 import {
 	createConnectionProviderWithId,
 	upsertConnectionProviderWithId,

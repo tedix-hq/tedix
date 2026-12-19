@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { ConnectionConsumerGrantsSchema } from "./connections";
+import { ConnectionConsumerGrantsSchema } from "./connection-credentials";
 
 /** An account with no recorded use for this long counts as stale. */
 export const STALE_ACCOUNT_DAYS = 30;

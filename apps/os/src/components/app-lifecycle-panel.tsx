@@ -2,7 +2,7 @@ import { DotsThree } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { Link as RouterLink } from "@tanstack/react-router";
 import type { App } from "@tedix/api-contract/schemas/app";
-import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connections";
+import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connection-inventory";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { AppGatewayMembership } from "@/components/app-gateway-membership";

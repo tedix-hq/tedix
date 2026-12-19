@@ -7,8 +7,8 @@ import type { ListCatalogAppsInput } from "@tedix/api-contract/schemas/catalog-a
 import type {
 	ConnectionAllowedResources,
 	ConnectionConsumerGrants,
-	ConnectionInventoryInput,
-} from "@tedix/api-contract/schemas/connections";
+} from "@tedix/api-contract/schemas/connection-credentials";
+import type { ConnectionInventoryInput } from "@tedix/api-contract/schemas/connection-inventory";
 import {
 	APP_METADATA,
 	APP_TOOLS,

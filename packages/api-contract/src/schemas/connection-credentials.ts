@@ -1,0 +1,116 @@
+/**
+ * Connection credential identity, resource limits and consumer grants.
+ * Never holds a credential secret.
+ */
+
+import * as z from "zod";
+
+/** Identity of the vault selection, never the credential or its secret.
+ * An absent instance ID alone does not identify a stable external account.
+ * A default API-key reference additionally pins its server-derived revision. */
+export const SelectedConnectionCredentialSchema = z.discriminatedUnion(
+	"scope",
+	[
+		z
+			.object({
+				organizationId: z.string().min(1),
+				providerId: z.string().min(1),
+				scope: z.literal("tenant"),
+				connectionInstanceId: z.uuid().optional(),
+				accountRevisionDigest: z
+					.string()
+					.regex(/^[0-9a-f]{64}$/)
+					.optional(),
+			})
+			.strict(),
+		z
+			.object({
+				organizationId: z.string().min(1),
+				providerId: z.string().min(1),
+				scope: z.literal("user"),
+				userId: z.string().min(1),
+				connectionInstanceId: z.uuid().optional(),
+				accountRevisionDigest: z
+					.string()
+					.regex(/^[0-9a-f]{64}$/)
+					.optional(),
+			})
+			.strict(),
+	],
+);
+export type SelectedConnectionCredential = z.infer<
+	typeof SelectedConnectionCredentialSchema
+>;
+
+/** Null means whole account; an empty list denies all resources. */
+export const ConnectionAllowedResourcesSchema = z
+	.array(
+		z.discriminatedUnion("resourceType", [
+			z
+				.object({
+					resourceType: z.literal("notion_page"),
+					resourceId: z.uuid(),
+				})
+				.strict(),
+			z
+				.object({
+					resourceType: z.literal("github_repository"),
+					resourceId: z
+						.string()
+						.regex(/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,38})\/[a-zA-Z0-9_.-]{1,100}$/)
+						.refine((id) => ![".", ".."].includes(id.split("/")[1]!)),
+				})
+				.strict(),
+		]),
+	)
+	.max(100)
+	.refine(
+		(resources) =>
+			resources.every(
+				(resource) => resource.resourceType === resources[0]?.resourceType,
+			),
+		"Use one resource type per connection",
+	);
+export type ConnectionAllowedResources = z.infer<
+	typeof ConnectionAllowedResourcesSchema
+>;
+
+export const ConnectionConsumerGrantsSchema = z.discriminatedUnion("mode", [
+	z.object({ mode: z.literal("all") }),
+	z.object({
+		mode: z.literal("selected"),
+		tediIds: z.array(z.uuid()).max(100),
+		skills: z
+			.array(z.object({ id: z.uuid(), revision: z.number().int().positive() }))
+			.max(100),
+	}),
+]);
+
+export type ConnectionConsumerGrants = z.infer<
+	typeof ConnectionConsumerGrantsSchema
+>;
+
+export const ConnectionAccessRequestSchema = z.object({
+	organizationId: z.string().min(1),
+	providerId: z.string().min(1),
+	scope: z.enum(["tenant", "user"]),
+	ownerUserId: z.string().min(1),
+	connectionInstanceId: z.uuid().optional(),
+	tediId: z.uuid(),
+	skill: z
+		.object({ id: z.uuid(), revision: z.number().int().positive() })
+		.optional(),
+});
+export type ConnectionAccessRequest = z.infer<
+	typeof ConnectionAccessRequestSchema
+>;
+
+/** Opaque API key value stored in the token vault. */
+export const StoredApiKeySchema = z.string().min(1).max(8192);
+
+/** Provider-specific credential field values stored in the token vault. */
+export const StoredCredentialFieldsSchema = z
+	.record(z.string().min(1).max(100), z.string().max(8192))
+	.refine((fields) => Object.keys(fields).length <= 20, {
+		message: "At most 20 credential fields are allowed",
+	});

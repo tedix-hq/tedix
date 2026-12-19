@@ -1,4 +1,4 @@
-import { SelectedConnectionCredentialSchema } from "@tedix/api-contract/schemas/connections";
+import { SelectedConnectionCredentialSchema } from "@tedix/api-contract/schemas/connection-credentials";
 import { type ToolConfig } from "@tedix/api-contract/schemas/tool-adapter-config";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { getApiClient } from "../lib/api-client";

@@ -1,7 +1,5 @@
-import type {
-	ConnectionInventoryRow,
-	ConnectionProvider,
-} from "@tedix/api-contract/schemas/connections";
+import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connection-inventory";
+import type { ConnectionProvider } from "@tedix/api-contract/schemas/connections";
 import type { ReactNode } from "react";
 import type {
 	AccountGroup,

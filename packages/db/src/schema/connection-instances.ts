@@ -1,5 +1,5 @@
 import type { AgentRequestProposal } from "@tedix/api-contract/schemas/agent-requests";
-import type { ConnectionAllowedResources } from "@tedix/api-contract/schemas/connections";
+import type { ConnectionAllowedResources } from "@tedix/api-contract/schemas/connection-credentials";
 import { index, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 /** Non-secret account slots. Descope remains the credential store. */

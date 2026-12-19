@@ -3,7 +3,7 @@ import {
 	recordConnectionProviderRegistration,
 } from "@tedix/db/queries/connection-providers";
 import { requireDcrException } from "./provider-dcr";
-import type { ConnectionProviderDcrException } from "@tedix/api-contract/schemas/connections";
+import type { ConnectionProviderDcrException } from "@tedix/api-contract/schemas/connection-provider-config";
 import { AUTHZ } from "../../orpc-authorization";
 import { ErrorCodes, createError } from "../../orpc";
 import { type ConnectionCredentialProfile } from "@tedix/api-contract/schemas/connection-provider-templates";

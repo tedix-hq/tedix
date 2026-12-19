@@ -23,9 +23,11 @@ import {
 	type ConnectionCredentialFieldSchema,
 	ConnectionCredentialProfileSchema,
 	type ConnectionCredentialScopeGroupSchema,
+} from "./connections";
+import {
 	ConnectionProviderDcrExceptionSchema,
 	ConnectionProviderRegistrationProvenanceSchema,
-} from "./connections";
+} from "./connection-provider-config";
 
 export type ConnectionCredentialField = z.input<
 	typeof ConnectionCredentialFieldSchema

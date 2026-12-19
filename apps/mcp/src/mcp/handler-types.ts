@@ -1,5 +1,5 @@
 import type { AppCapabilities } from "@tedix/api-contract/schemas/app-mcp-config";
-import type { SelectedConnectionCredential } from "@tedix/api-contract/schemas/connections";
+import type { SelectedConnectionCredential } from "@tedix/api-contract/schemas/connection-credentials";
 import type {
 	CatalogueTransportCallback,
 	NativeProjectionTransportCallback,

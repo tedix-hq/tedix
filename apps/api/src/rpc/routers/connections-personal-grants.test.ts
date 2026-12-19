@@ -12,7 +12,7 @@ import {
 } from "@tedix/db/queries/personal-connection-grants";
 import { respondToWorkInteraction } from "@tedix/db/queries/work-items/interaction-responses";
 import { getSkillRun } from "@tedix/db/queries/skill-runs/reports";
-import type { ConnectionConsumerGrants } from "@tedix/api-contract/schemas/connections";
+import type { ConnectionConsumerGrants } from "@tedix/api-contract/schemas/connection-credentials";
 import { resolveCredentialChain } from "./connections/policy-resolution";
 import type { BaseContext } from "../orpc";
 

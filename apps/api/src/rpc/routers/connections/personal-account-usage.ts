@@ -1,4 +1,4 @@
-import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connections";
+import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connection-inventory";
 import { getUserOrganizationMemberships } from "@tedix/db/queries/member-memberships";
 import { listPersonalResourceDelegations } from "@tedix/db/queries/personal-resource-delegations";
 import { readPersonalConnectionPolicies } from "@tedix/db/queries/personal-connection-grants";

@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import type {
 	ConnectionProviderDcrException,
 	ConnectionProviderDcrExceptionRecord,
-} from "@tedix/api-contract/schemas/connections";
+} from "@tedix/api-contract/schemas/connection-provider-config";
 import { DESCOPE_DEFAULT_BASE_URL } from "@tedix/auth/types";
 import { ErrorCodes, createError } from "../../orpc";
 

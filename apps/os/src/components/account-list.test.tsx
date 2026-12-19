@@ -1,4 +1,4 @@
-import { ConnectionInventoryRowSchema } from "@tedix/api-contract/schemas/connections";
+import { ConnectionInventoryRowSchema } from "@tedix/api-contract/schemas/connection-inventory";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";

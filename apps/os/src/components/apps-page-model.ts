@@ -7,7 +7,7 @@ import type {
 	UncheckedConnection,
 	UserConnection,
 } from "@tedix/api-contract/schemas/connections";
-import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connections";
+import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connection-inventory";
 
 export type ChipTone = "neutral" | "active" | "blocked" | "done" | "warn";
 
