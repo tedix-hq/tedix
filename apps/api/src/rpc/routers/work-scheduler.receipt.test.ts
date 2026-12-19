@@ -1,5 +1,5 @@
 import { WorkSchedulerReadyQueueSchema } from "@tedix/api-contract/schemas/work-scheduler";
-import type { ReadyWorkCandidate } from "@tedix/db/queries/work-items/scheduler";
+import type { ReadyWorkCandidate } from "@tedix/db/queries/work-items/scheduler-readiness";
 import { describe, expect, it } from "vite-plus/test";
 import { mapReadyCandidate } from "./work-scheduler";
 

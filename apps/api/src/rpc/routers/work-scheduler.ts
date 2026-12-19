@@ -7,8 +7,8 @@ import {
 import {
 	listReadyWork,
 	listReadyWorkExecutionClusters,
-	type ReadyWorkCandidate,
 } from "@tedix/db/queries/work-items/scheduler";
+import type { ReadyWorkCandidate } from "@tedix/db/queries/work-items/scheduler-readiness";
 import { withOrg } from "../org-scope";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";

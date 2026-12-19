@@ -916,6 +916,7 @@
 		"./queries/work-items/admission-specifications": "./src/queries/work-items/admission-specifications.ts",
 		"./queries/work-items/fleet": "./src/queries/work-items/fleet.ts",
 		"./queries/work-items/scheduler": "./src/queries/work-items/scheduler.ts",
+		"./queries/work-items/scheduler-readiness": "./src/queries/work-items/scheduler-readiness.ts",
 		"./queries/work-items/dispatch-shadow": "./src/queries/work-items/dispatch-shadow.ts",
 		"./queries/work-items/organization-records": "./src/queries/work-items/organization-records.ts",
 		"./queries/work-graph-steward": "./src/queries/work-graph-steward.ts",

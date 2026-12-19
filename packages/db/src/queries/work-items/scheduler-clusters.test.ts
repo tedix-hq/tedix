@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { planExecutionClusters, type ReadyWorkCandidate } from "./scheduler";
+import { planExecutionClusters } from "./scheduler-clusters";
+import type { ReadyWorkCandidate } from "./scheduler-readiness";
 
 function candidate(
 	id: string,

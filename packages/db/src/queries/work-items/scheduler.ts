@@ -61,110 +61,15 @@ import {
 	workAttemptLimitAvailable,
 	workAttemptLimitReason,
 } from "./attempt-limit";
+import { planExecutionClusters } from "./scheduler-clusters";
+import {
+	compareReadyWork,
+	createReadyWorkScorer,
+	type ReadyWorkCandidate,
+} from "./scheduler-readiness";
 
-export interface ReadyWorkScoreFactors {
-	priority: number;
-	urgency: number;
-	aging: number;
-	downstream: number;
-	criticalPath: number;
-	risk: number;
-	cost: number;
-	verifierBackpressure: number;
-}
-export interface ReadyWorkCandidate {
-	workItem: WorkItem;
-	score: number;
-	factors: ReadyWorkScoreFactors;
-	readiness: { state: "ready"; reasons: [] };
-	graphTruncated: boolean;
-	resourceClaims: WorkExecutionResourceClaim[];
-}
-export interface WorkExecutionResourceClaim {
-	poolId: string;
-	resourceKey: string;
-	allocationMode: "exclusive" | "capacity";
-	quantity: number;
-	capacity: number;
-	reserved: number;
-}
-export interface WorkExecutionCluster {
-	index: number;
-	items: ReadyWorkCandidate[];
-	resourceKeys: string[];
-}
-const priorityScore = { urgent: 100, high: 70, normal: 40, low: 10 } as const;
-const riskPenalty = { low: 0, medium: 5, high: 15, critical: 30 } as const;
 const HARD_FACT_LIMIT = 5000;
 const CAPABILITY_FACT_LIMIT = 1000;
-
-const DAY_MS = 86_400_000;
-/** Urgency ceiling, reached exactly when a live deadline lands on `now`. */
-const URGENCY_PEAK = 50;
-/** Residual urgency a long-lapsed deadline keeps forever. */
-const URGENCY_LAPSED_FLOOR = 5;
-/** Days over which the lapsed-deadline surplus above the floor halves. */
-const URGENCY_LAPSED_HALF_LIFE_DAYS = 14;
-/** Aging-fairness ceiling; reached after 210 days of waiting. */
-const AGING_CEILING = 30;
-
-/**
- * Parse a stored scheduler instant. `due_date` and `deadline` are free text in
- * D1 and production carries values like `immediately`, `today`, or `Friday`.
- * An unparseable value is NOT a date, so it yields `null` — the caller must
- * treat that as "no deadline asserted", never as maximum urgency. The previous
- * code fed `Date.parse` straight into arithmetic, so those rows produced a
- * `NaN` score that both scrambled the sort and failed the `z.number().int()`
- * contract parse on the way out.
- */
-function parseSchedulerInstant(
-	value: string | null | undefined,
-): number | null {
-	if (!value) return null;
-	const parsed = Date.parse(value);
-	return Number.isFinite(parsed) ? parsed : null;
-}
-
-/** First parseable of the hard deadline then the preferred due date. */
-function resolveSchedulerDueAt(
-	item: Pick<WorkItem, "deadline" | "dueDate">,
-): number | null {
-	return (
-		parseSchedulerInstant(item.deadline) ?? parseSchedulerInstant(item.dueDate)
-	);
-}
-
-/**
- * Deadline pressure, bounded in both directions.
- *
- * A live deadline ramps from 0 (>=25 days out) to {@link URGENCY_PEAK} on the
- * due instant. Once the deadline lapses the surplus above
- * {@link URGENCY_LAPSED_FLOOR} decays with a
- * {@link URGENCY_LAPSED_HALF_LIFE_DAYS}-day half life: a lapsed deadline is
- * stale evidence about priority, not a permanent claim on rank. The curve is
- * continuous at the due instant, and a long-dead deadline still scores above
- * the 0 of work that asserted no deadline at all, so nothing is hidden — it
- * simply stops outranking live work.
- */
-function computeUrgencyScore(dueAtMs: number | null, nowMs: number): number {
-	if (dueAtMs === null || !Number.isFinite(nowMs)) return 0;
-	const daysUntilDue = (dueAtMs - nowMs) / DAY_MS;
-	if (daysUntilDue >= 0) return Math.max(0, URGENCY_PEAK - daysUntilDue * 2);
-	return (
-		URGENCY_LAPSED_FLOOR +
-		(URGENCY_PEAK - URGENCY_LAPSED_FLOOR) *
-			2 ** (daysUntilDue / URGENCY_LAPSED_HALF_LIFE_DAYS)
-	);
-}
-
-/** Bounded anti-starvation credit for how long work has waited. */
-function computeAgingScore(createdAtMs: number | null, nowMs: number): number {
-	if (createdAtMs === null || !Number.isFinite(nowMs)) return 0;
-	return Math.min(
-		AGING_CEILING,
-		Math.max(0, (nowMs - createdAtMs) / DAY_MS) / 7,
-	);
-}
 
 function boundSchedulerFactChunks<T>(
 	chunks: readonly (readonly T[])[],
@@ -178,50 +83,6 @@ function boundSchedulerFactChunks<T>(
 		rows: globallyBounded.slice(0, cap),
 		truncated: chunkTruncated || globallyBounded.length > cap,
 	};
-}
-
-/**
- * Pack ranked, admission-eligible work into sequential execution waves.
- * Items inside one wave are mutually compatible against the observed remaining
- * pool capacity. Waves are advisory: every start still re-runs admission.
- */
-export function planExecutionClusters(
-	candidates: readonly ReadyWorkCandidate[],
-	maxParallelism: number,
-): WorkExecutionCluster[] {
-	const boundedParallelism = Math.max(1, Math.min(maxParallelism, 50));
-	const clusters: Array<WorkExecutionCluster & { usage: Map<string, number> }> =
-		[];
-	for (const candidate of candidates) {
-		let selected = clusters.find((cluster) => {
-			if (cluster.items.length >= boundedParallelism) return false;
-			return candidate.resourceClaims.every((claim) => {
-				const used = cluster.usage.get(claim.poolId) ?? 0;
-				if (claim.allocationMode === "exclusive") return used === 0;
-				return claim.reserved + used + claim.quantity <= claim.capacity;
-			});
-		});
-		if (!selected) {
-			selected = {
-				index: clusters.length + 1,
-				items: [],
-				resourceKeys: [],
-				usage: new Map(),
-			};
-			clusters.push(selected);
-		}
-		selected.items.push(candidate);
-		for (const claim of candidate.resourceClaims) {
-			selected.usage.set(
-				claim.poolId,
-				(selected.usage.get(claim.poolId) ?? 0) + claim.quantity,
-			);
-			if (!selected.resourceKeys.includes(claim.resourceKey))
-				selected.resourceKeys.push(claim.resourceKey);
-		}
-		selected.resourceKeys.sort();
-	}
-	return clusters.map(({ usage: _usage, ...cluster }) => cluster);
 }
 
 export async function listReadyWork(
@@ -631,42 +492,12 @@ export async function listReadyWork(
 		...(budgetFactsTruncated ? (["budgets"] as const) : []),
 		...(caseFactsTruncated ? (["cases"] as const) : []),
 	];
-	const edgeTruncated = graphEdges.length > edgeLimit;
-	const edges = graphEdges.slice(0, edgeLimit),
-		walkLimit = Math.max(candidateLimit * 2, 1);
-	const downstream = (root: string) => {
-		const seen = new Set<string>(),
-			queue = [root];
-		while (queue.length && seen.size < walkLimit) {
-			const n = queue.shift()!;
-			for (const e of edges)
-				if (e.from === n && !seen.has(e.to)) {
-					seen.add(e.to);
-					queue.push(e.to);
-				}
-		}
-		return { count: seen.size, truncated: queue.length > 0 };
-	};
-	const criticalPath = (root: string) => {
-		let max = 0,
-			truncated = false;
-		const queue: [string, number, Set<string>][] = [[root, 0, new Set([root])]];
-		let visited = 0;
-		while (queue.length && visited < walkLimit) {
-			const [n, d, path] = queue.shift()!;
-			visited++;
-			max = Math.max(max, d);
-			for (const e of edges)
-				if (e.from === n && !path.has(e.to)) {
-					const next = new Set(path);
-					next.add(e.to);
-					queue.push([e.to, d + 1, next]);
-				}
-		}
-		if (queue.length) truncated = true;
-		return { length: max, truncated };
-	};
-	const nowMs = Date.parse(p.now);
+	const { edgeTruncated, scoreReadyWork } = createReadyWorkScorer(
+		graphEdges,
+		edgeLimit,
+		candidateLimit,
+		p.now,
+	);
 	const ready: ReadyWorkCandidate[] = [];
 	for (const item of candidates) {
 		if (
@@ -750,36 +581,12 @@ export async function listReadyWork(
 			reject("cost_blocked");
 			continue;
 		}
-		const urgency = computeUrgencyScore(resolveSchedulerDueAt(item), nowMs);
-		const aging = computeAgingScore(
-			parseSchedulerInstant(item.createdAt),
-			nowMs,
-		);
-		const down = downstream(item.id),
-			critical = criticalPath(item.id);
-		const cost = Math.min(30, actualCostMicros / 1_000_000);
-		const verifier =
+		const pendingEvidenceCount =
 			pendingEvidence.find((x) => x.workItemId === item.id)?.count ?? 0;
-		const factors = {
-			priority: priorityScore[item.priority],
-			urgency,
-			aging,
-			downstream: Math.min(50, down.count * 2),
-			criticalPath: Math.min(40, critical.length * 5),
-			risk: -riskPenalty[item.riskLevel],
-			cost: -cost,
-			verifierBackpressure: -Math.min(40, verifier * 10),
-		};
-		// Every factor is bounded and finite by construction; assert it so a future
-		// unparsed input can never reach the contract as a NaN score again.
-		const summed = Object.values(factors).reduce((a, b) => a + b, 0);
-		const score = Number.isFinite(summed) ? summed : 0;
 		ready.push({
 			workItem: item,
-			score,
-			factors,
+			...scoreReadyWork(item, actualCostMicros, pendingEvidenceCount),
 			readiness: { state: "ready", reasons: [] },
-			graphTruncated: edgeTruncated || down.truncated || critical.truncated,
 			resourceClaims: itemReqs.map((requirement) => ({
 				poolId: requirement.poolId!,
 				resourceKey: requirement.resourceKey,
@@ -790,12 +597,7 @@ export async function listReadyWork(
 			})),
 		});
 	}
-	ready.sort(
-		(a, b) =>
-			priorityScore[b.workItem.priority] - priorityScore[a.workItem.priority] ||
-			b.score - a.score ||
-			a.workItem.id.localeCompare(b.workItem.id),
-	);
+	ready.sort(compareReadyWork);
 	const start =
 		p.cursor === undefined
 			? 0

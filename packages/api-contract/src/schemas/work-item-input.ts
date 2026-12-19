@@ -21,7 +21,7 @@ import { JsonValueSchema } from "./common";
  *
  * `dueDate`/`deadline` were plain `z.string().max(100)`, and the scheduler ranks
  * urgency with `Date.parse(item.deadline ?? item.dueDate)`
- * (`packages/db/src/queries/work-items/scheduler.ts`). Prose therefore scored
+ * (now in `packages/db/src/queries/work-items/scheduler-readiness.ts`). Prose therefore scored
  * `NaN`, which scrambled the ranking comparator and failed
  * `WorkSchedulerReadyQueueSchema`'s `z.number().int()`, 500-ing the whole
  * ready-queue response as soon as such a row reached the returned page.
