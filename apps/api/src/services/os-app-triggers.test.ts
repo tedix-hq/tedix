@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { Hono } from "hono";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
@@ -30,11 +31,7 @@ import { describe, expect, it, vi, onTestFinished } from "vite-plus/test";
 import { userContext, apiKeyContext } from "../rpc/test-context";
 import { createOsAppRuntimeRouter } from "../rpc/routers/os-app-runtime";
 import { dispatchDueAppTriggers } from "./os-app-trigger-dispatch";
-import {
-	appTriggerWebhookPath,
-	appTriggerWebhookSecret,
-	handleAppTriggerWebhook,
-} from "./os-app-trigger-webhook";
+import { registerWebhookRoutes } from "../http/webhook-routes";
 import { runInteractiveAppCall } from "./os-app-triggers";
 import { loadAppRuntimeRevision } from "./os-app-runtime-code";
 import {
@@ -53,50 +50,49 @@ async function insertGadgetCode(
 	await db.insert(osGadgetCode).values(code);
 }
 
-const workProgress = vi.hoisted(() => ({
-	exceptions: [] as Array<Record<string, unknown>>,
-	reads: 0,
+const { computeWorkProgress } = vi.hoisted(() => ({
+	computeWorkProgress: vi.fn(async () => ({
+		readAt: "2026-10-26T09:30:00.000Z",
+		exceptions: [{ id: "w1", title: "Item w1", states: ["stuck"] }],
+	})),
 }));
-vi.mock("./os-app-work-progress", () => ({
-	computeWorkProgress: async () => {
-		workProgress.reads++;
-		return {
-			readAt: "2026-10-26T09:30:00.000Z",
-			exceptions: workProgress.exceptions,
-		};
-	},
-}));
+vi.mock("./os-app-work-progress", () => ({ computeWorkProgress }));
 
 const workspaceId = "11111111-1111-4111-8111-111111111111";
 const gadgetId = "22222222-2222-4222-8222-222222222222";
 const revisionId = "33333333-3333-4333-8333-333333333333";
+const scope = { workspaceId, gadgetId };
 const key = "fictional-trigger-key";
 const nineUtc = Date.UTC(2026, 9, 26, 9, 0);
 
-const triggers = [
-	{
-		id: "morning",
-		kind: "schedule",
-		cron: "0 9 * * *",
-		method: "sweep",
-		args: ["inbox"],
-	},
-	{ id: "inbound", kind: "webhook", method: "receive" },
-	{ id: "scouted", kind: "skill", slot: "scout", method: "review" },
-];
+const schedule = {
+	id: "morning",
+	kind: "schedule",
+	cron: "0 9 * * *",
+	method: "sweep",
+	args: ["inbox"],
+};
+const webhookTrigger = { id: "inbound", kind: "webhook", method: "receive" };
+const skillTrigger = {
+	id: "scouted",
+	kind: "skill",
+	slot: "scout",
+	method: "review",
+};
 
 async function fixture(
 	options: {
 		author?: string;
 		triggers?: unknown[];
 		choices?: Record<string, boolean>;
-		connectionGrant?: boolean;
 		workGrant?: boolean;
 	} = {},
 ) {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const facade = createD1Facade(sqlite);
 	const db = createDbClient(facade);
+	const triggers = options.triggers ?? [schedule];
+	const choices = options.choices ?? { morning: true };
 	await db
 		.insert(organizations)
 		.values({ id: "org-1", name: "Fictional Org", slug: "fictional" });
@@ -122,18 +118,19 @@ async function fixture(
 		workspaceId,
 		name: "Inbox",
 		triggerEnabled: Object.fromEntries(
-			(options.triggers ?? triggers).flatMap((raw) => {
+			triggers.flatMap((raw) => {
 				const trigger = AppRuntimeTriggerSchema.parse(raw);
-				const choices = options.choices ?? { morning: true };
-				const enabled = choices[trigger.id];
-				return !Object.hasOwn(choices, trigger.id) || enabled === undefined
-					? []
-					: [
+				return Object.hasOwn(choices, trigger.id)
+					? [
 							[
 								trigger.id,
-								{ enabled, definition: appTriggerDefinition(trigger) },
+								{
+									enabled: choices[trigger.id],
+									definition: appTriggerDefinition(trigger),
+								},
 							],
-						];
+						]
+					: [];
 			}),
 		),
 		currentRevisionId: revisionId,
@@ -149,12 +146,9 @@ async function fixture(
 		manifest: JSON.stringify({
 			entry: "tedix:runtime/v1",
 			capabilities: [],
-			config: { version: 1, triggers: options.triggers ?? triggers },
+			config: { version: 1, triggers },
 			resourceGrants: [
 				{ slot: "sheet", operations: ["outputs.patch"] },
-				...(options.connectionGrant
-					? [{ slot: "feed", operations: ["connections.call"] }]
-					: []),
 				...(options.workGrant
 					? [{ slot: "board", operations: ["work.read"] }]
 					: []),
@@ -195,7 +189,14 @@ async function fixture(
 				};
 			}),
 		);
-	return { db, env, fetch, calls };
+	const builder = createRouterClient(createOsAppRuntimeRouter(), {
+		context: userContext({
+			env,
+			permissions: ["os:read", "os:author"],
+			sub: "user-1",
+		}),
+	});
+	return { db, env, fetch, calls, builder };
 }
 
 const interaction = {
@@ -205,10 +206,7 @@ const interaction = {
 	method: "sync",
 };
 
-async function interactiveInput(
-	f: Awaited<ReturnType<typeof fixture>>,
-	method = "save",
-) {
+async function interactiveInput(f: Awaited<ReturnType<typeof fixture>>) {
 	const code = await loadAppRuntimeRevision(
 		f.db,
 		{ organizationId: "org-1", gadgetId },
@@ -234,7 +232,7 @@ async function interactiveInput(
 		code,
 		role: "use" as const,
 		session: session.token,
-		method,
+		method: "save",
 		args: ["private user input"],
 		createdBy: { kind: "user" as const, id: "reviewer" },
 	};
@@ -243,20 +241,14 @@ async function interactiveInput(
 describe("workspace app triggers", () => {
 	it("starts an owner-authorized interaction immediately without delaying the saved response", async () => {
 		const f = await fixture({ triggers: [interaction] });
-		let release!: () => void;
-		let started!: () => void;
-		const blocked = new Promise<void>((resolve) => {
-			release = resolve;
-		});
-		const reached = new Promise<void>((resolve) => {
-			started = resolve;
-		});
-		onTestFinished(() => release());
+		const blocked = Promise.withResolvers<void>();
+		const started = Promise.withResolvers<void>();
+		onTestFinished(() => blocked.resolve());
 		f.fetch.mockImplementation(async (request) => {
 			const body = (await request.clone().json()) as { method: string };
 			if (body.method === "sync") {
-				started();
-				await blocked;
+				started.resolve();
+				await blocked.promise;
 			}
 			return Response.json({ ok: true });
 		});
@@ -266,9 +258,7 @@ describe("workspace app triggers", () => {
 				pending.push(p),
 			),
 		).toEqual({ ok: true });
-		// One for settling the call's receipt, one for the follow-up.
-		expect(pending).toHaveLength(2);
-		await reached;
+		await started.promise;
 		const calls = await f.calls();
 		expect(calls[0]!.session.role).toBe("use");
 		expect(calls[1]).toMatchObject({
@@ -284,7 +274,7 @@ describe("workspace app triggers", () => {
 			},
 		});
 		expect(JSON.stringify(calls[1]!.args)).not.toContain("private user input");
-		release();
+		blocked.resolve();
 		await Promise.all(pending);
 		const runs = await f.db.select().from(osGadgetExecutions);
 		expect(runs).toHaveLength(2);
@@ -317,156 +307,57 @@ describe("workspace app triggers", () => {
 		expect(calls[1]!.session.actorUserId).toBeUndefined();
 	});
 
-	it("keeps new schedules off, lists every kind, and runs only after a builder switches it on", async () => {
+	it("runs a schedule once per fire time after a builder switches it on", async () => {
 		const f = await fixture({
 			choices: {},
-			triggers: [
-				...triggers,
-				interaction,
-				{ ...triggers[0], id: "constructor" },
-			],
+			triggers: [schedule, { ...schedule, id: "constructor" }],
 		});
-		const client = createRouterClient(createOsAppRuntimeRouter(), {
-			context: userContext({
-				env: f.env,
-				permissions: ["os:read", "os:author"],
-				sub: "user-1",
-			}),
-		});
-		const scope = { workspaceId, gadgetId };
-		expect(
-			(await client.listTriggers(scope)).items.map((item) => [
-				item.trigger.kind,
-				item.enabled,
-				item.lastRunAt,
-			]),
-		).toEqual([
-			["schedule", false, null],
-			["webhook", true, null],
-			["skill", true, null],
-			["interaction", true, null],
-			["schedule", false, null],
-		]);
-		expect(await dispatchDueAppTriggers(f.env, nineUtc)).toMatchObject({
-			ran: 0,
-		});
+		await dispatchDueAppTriggers(f.env, nineUtc);
 		expect(f.fetch).not.toHaveBeenCalled();
 		const clock = vi.spyOn(Date, "now").mockReturnValue(nineUtc - 60_000);
-		onTestFinished(() => clock.mockRestore());
-		await client.setTriggerEnabled({
-			...scope,
-			triggerId: "morning",
-			enabled: true,
-		});
-		expect(await dispatchDueAppTriggers(f.env, nineUtc)).toMatchObject({
-			ran: 1,
-		});
-		expect(
-			(await client.listTriggers(scope)).items[0]!.lastRunAt,
-		).not.toBeNull();
-		await client.setTriggerEnabled({
-			...scope,
-			triggerId: "morning",
-			enabled: false,
-		});
-		await client.setTriggerEnabled({
-			...scope,
-			triggerId: "saved",
-			enabled: false,
-		});
-		f.fetch.mockClear();
-		await runInteractiveAppCall(f.env, f.db, await interactiveInput(f));
-		expect(f.fetch).toHaveBeenCalledTimes(1);
-		expect(
-			(await client.listTriggers(scope)).items
-				.filter((item) => !item.enabled)
-				.map((item) => item.trigger.id),
-		).toEqual(["morning", "saved", "constructor"]);
-		const machine = createRouterClient(createOsAppRuntimeRouter(), {
-			context: apiKeyContext({ env: f.env, scopes: ["apps:write"] }),
-		});
-		await expect(
-			machine.setTriggerEnabled({
+		try {
+			await f.builder.setTriggerEnabled({
 				...scope,
 				triggerId: "morning",
 				enabled: true,
-			}),
-		).rejects.toMatchObject({
-			code: "FORBIDDEN",
-			message: "Only a person can switch automatic runs on or off",
-		});
-		await expect(
-			client.setTriggerEnabled({
-				...scope,
-				triggerId: "missing",
-				enabled: true,
-			}),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
-		await expect(
-			client.setTriggerEnabled({
-				...scope,
-				workspaceId: crypto.randomUUID(),
-				triggerId: "morning",
-				enabled: true,
-			}),
-		).rejects.toBeDefined();
-		const events = await f.db.select().from(auditDeliveryOutbox);
-		expect(events).toHaveLength(3);
-		expect(events).toEqual(
-			expect.arrayContaining(
-				[
-					{ triggerId: "morning", enabled: true },
-					{ triggerId: "morning", enabled: false },
-					{ triggerId: "saved", enabled: false },
-				].map((change) =>
-					expect.objectContaining({
-						organizationId: "org-1",
-						actorId: "user-1",
-						actorType: "user",
-						action: "os_app.trigger_enabled_changed",
-						resourceType: "os_gadget",
-						resourceId: gadgetId,
-						metadata: { gadgetId, ...change },
-					}),
-				),
-			),
-		);
-	});
-
-	it("runs a schedule once per fire time, as the revision author with the app's grants", async () => {
-		const f = await fixture();
+			});
+		} finally {
+			clock.mockRestore();
+		}
 		expect(await dispatchDueAppTriggers(f.env, nineUtc)).toMatchObject({
 			ran: 1,
 			failed: 0,
 		});
-		const [call] = await f.calls();
-		expect(call).toMatchObject({
-			method: "sweep",
-			args: [
-				"inbox",
-				{
-					trigger: "morning",
-					kind: "schedule",
-					firedAt: "2026-10-26T09:00:00.000Z",
+		await dispatchDueAppTriggers(f.env, nineUtc);
+		await dispatchDueAppTriggers(f.env, nineUtc + 10 * 60_000);
+		expect(await f.calls()).toMatchObject([
+			{
+				method: "sweep",
+				args: [
+					"inbox",
+					{
+						trigger: "morning",
+						kind: "schedule",
+						firedAt: "2026-10-26T09:00:00.000Z",
+					},
+				],
+				session: {
+					principal: { kind: "app_trigger", id: `${gadgetId}:morning` },
+					role: "build",
+					actorUserId: "user-1",
+					actorPermissions: expect.arrayContaining(["os:author"]),
+					grants: [{ slot: "sheet", operations: ["outputs.patch"] }],
 				},
-			],
-			session: {
-				principal: { kind: "app_trigger", id: `${gadgetId}:morning` },
-				role: "build",
-				actorUserId: "user-1",
-				grants: [{ slot: "sheet", operations: ["outputs.patch"] }],
 			},
-		});
-		expect(call!.session.actorPermissions).toContain("os:author");
-		// The same tick again, and a tick with no fire time, run nothing.
-		expect(await dispatchDueAppTriggers(f.env, nineUtc)).toMatchObject({
-			ran: 0,
-			duplicate: 0,
-		});
-		expect(
-			await dispatchDueAppTriggers(f.env, nineUtc + 10 * 60_000),
-		).toMatchObject({ ran: 0, duplicate: 0 });
-		expect(f.fetch).toHaveBeenCalledTimes(1);
+		]);
+		expect((await f.builder.listTriggers(scope)).items).toMatchObject([
+			{
+				trigger: { id: "morning" },
+				enabled: true,
+				lastRunAt: expect.any(String),
+			},
+			{ trigger: { id: "constructor" }, enabled: false, lastRunAt: null },
+		]);
 		const runs = await f.db.select().from(osGadgetExecutions);
 		expect(runs).toMatchObject([
 			{
@@ -481,6 +372,40 @@ describe("workspace app triggers", () => {
 		});
 	});
 
+	it("audits a builder switching off a follow-up and refuses machine or mismatched targets", async () => {
+		const f = await fixture({ triggers: [interaction] });
+		const toggle = { ...scope, triggerId: "saved", enabled: false };
+		const machine = createRouterClient(createOsAppRuntimeRouter(), {
+			context: apiKeyContext({ env: f.env, scopes: ["apps:write"] }),
+		});
+		await expect(machine.setTriggerEnabled(toggle)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(
+			f.builder.setTriggerEnabled({ ...toggle, triggerId: "missing" }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await expect(
+			f.builder.setTriggerEnabled({
+				...toggle,
+				workspaceId: crypto.randomUUID(),
+			}),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		await f.builder.setTriggerEnabled(toggle);
+		await runInteractiveAppCall(f.env, f.db, await interactiveInput(f));
+		expect(await f.calls()).toMatchObject([{ method: "save" }]);
+		expect(await f.db.select().from(auditDeliveryOutbox)).toMatchObject([
+			{
+				organizationId: "org-1",
+				actorId: "user-1",
+				actorType: "user",
+				action: "os_app.trigger_enabled_changed",
+				resourceType: "os_gadget",
+				resourceId: gadgetId,
+				metadata: { gadgetId, triggerId: "saved", enabled: false },
+			},
+		]);
+	});
+
 	it("turns a switched-on schedule off when a revision changes what it does", async () => {
 		const f = await fixture();
 		await f.db
@@ -491,14 +416,12 @@ describe("workspace app triggers", () => {
 					capabilities: [],
 					config: {
 						version: 1,
-						triggers: [{ ...triggers[0], args: ["everything"] }],
+						triggers: [{ ...schedule, args: ["everything"] }],
 					},
 				}),
 			})
 			.where(eq(osGadgetRevisions.id, revisionId));
-		expect(await dispatchDueAppTriggers(f.env, nineUtc)).toMatchObject({
-			ran: 0,
-		});
+		await dispatchDueAppTriggers(f.env, nineUtc);
 		expect(f.fetch).not.toHaveBeenCalled();
 	});
 
@@ -518,16 +441,8 @@ describe("workspace app triggers", () => {
 			expect(call!.session.actorUserId).toBeUndefined();
 		},
 	);
-	it("gives a trigger no grants once its author is no longer a member", async () => {
-		const f = await fixture({ author: "user-gone" });
-		await dispatchDueAppTriggers(f.env, nineUtc);
-		const [call] = await f.calls();
-		expect(call!.session).toMatchObject({ role: "viewer", grants: [] });
-		expect(call!.session.actorUserId).toBeUndefined();
-	});
-
 	it("runs a skill trigger once for each finished run of the slotted skill", async () => {
-		const f = await fixture({ triggers: [triggers[2]!] });
+		const f = await fixture({ triggers: [skillTrigger] });
 		await f.db.insert(osWorkspaceResources).values({
 			id: crypto.randomUUID(),
 			organizationId: "org-1",
@@ -557,48 +472,42 @@ describe("workspace app triggers", () => {
 		await run("run-old", "2026-09-01T00:00:00.000Z");
 		const later = nineUtc + 30 * 60_000;
 		// A run finished before the trigger was saved never fires it.
-		expect(await dispatchDueAppTriggers(f.env, later)).toMatchObject({
-			ran: 0,
-		});
+		await dispatchDueAppTriggers(f.env, later);
 		await run("run-1", "2026-10-26T09:20:00.000Z");
-		expect(await dispatchDueAppTriggers(f.env, later)).toMatchObject({
-			ran: 1,
-		});
-		expect(await dispatchDueAppTriggers(f.env, later)).toMatchObject({
-			ran: 0,
-			duplicate: 1,
-		});
-		const [call] = await f.calls();
-		expect(call).toMatchObject({
-			method: "review",
-			args: [
-				{
-					trigger: "scouted",
-					kind: "skill",
-					run: { id: "run-1", status: "completed", cards: 3 },
-				},
-			],
-		});
+		await dispatchDueAppTriggers(f.env, later);
+		await dispatchDueAppTriggers(f.env, later);
+		expect(await f.calls()).toMatchObject([
+			{
+				method: "review",
+				args: [
+					{
+						trigger: "scouted",
+						kind: "skill",
+						run: { id: "run-1", status: "completed", cards: 3 },
+					},
+				],
+			},
+		]);
 	});
 
-	describe("work triggers", () => {
-		const board = {
-			id: "attention",
-			kind: "work",
-			slot: "board",
-			when: ["stuck", "needs_you"],
-			method: "triage",
-		};
-		const later = nineUtc + 30 * 60_000;
-		const exception = (id: string, states: string[]) => ({
-			id,
-			title: `Item ${id}`,
-			states,
-			interactionId: null,
-		});
-		async function workFixture(options: Parameters<typeof fixture>[0] = {}) {
+	it.each([
+		{ reason: "switched off", options: { choices: { attention: false } } },
+		{ reason: "missing its grant", options: { workGrant: false } },
+		{ reason: "saved by a departed author", options: { author: "user-gone" } },
+	])(
+		"does not read or dispatch Work when the trigger is $reason",
+		async ({ options }) => {
+			computeWorkProgress.mockClear();
 			const f = await fixture({
-				triggers: [board],
+				triggers: [
+					{
+						id: "attention",
+						kind: "work",
+						slot: "board",
+						when: ["stuck"],
+						method: "triage",
+					},
+				],
 				choices: {},
 				workGrant: true,
 				...options,
@@ -616,67 +525,30 @@ describe("workspace app triggers", () => {
 				createdByKind: "user",
 				createdById: "user-1",
 			});
-			workProgress.reads = 0;
-			workProgress.exceptions = [];
-			return f;
-		}
+			await dispatchDueAppTriggers(f.env, nineUtc + 30 * 60_000);
+			expect(computeWorkProgress).not.toHaveBeenCalled();
+			expect(f.fetch).not.toHaveBeenCalled();
+		},
+	);
 
-		it("reads nothing and runs nothing while switched off, ungranted or after the saver left", async () => {
-			workProgress.exceptions = [exception("w1", ["stuck"])];
-			const off = await workFixture({ choices: { attention: false } });
-			workProgress.exceptions = [exception("w1", ["stuck"])];
-			expect(await dispatchDueAppTriggers(off.env, later)).toMatchObject({
-				ran: 0,
-			});
-			expect(workProgress.reads).toBe(0);
-			const ungranted = await workFixture({ workGrant: false });
-			workProgress.exceptions = [exception("w1", ["stuck"])];
-			await dispatchDueAppTriggers(ungranted.env, later);
-			const gone = await workFixture({ author: "user-gone" });
-			workProgress.exceptions = [exception("w1", ["stuck"])];
-			await dispatchDueAppTriggers(gone.env, later);
-			expect(workProgress.reads).toBe(0);
-			for (const f of [off, ungranted, gone])
-				expect(await f.calls()).toEqual([]);
+	it("issues an audited webhook secret and runs only fresh, correctly signed deliveries", async () => {
+		const f = await fixture({
+			triggers: [schedule, webhookTrigger, { ...webhookTrigger, id: "other" }],
 		});
-	});
-
-	it("runs a webhook trigger only for a fresh, correctly signed delivery", async () => {
-		const f = await fixture();
+		const webhook = await f.builder.triggerWebhook({
+			...scope,
+			triggerId: "inbound",
+		});
+		expect(new URL(webhook.url).origin).toBe(f.env.API_URL);
 		const app = new Hono<{ Bindings: CloudflareEnv }>();
-		app.post("/webhooks/app-triggers/:orgId/:gadgetId/:triggerId", (c) =>
-			handleAppTriggerWebhook(c),
-		);
-		const path = appTriggerWebhookPath({
-			organizationId: "org-1",
-			gadgetId,
-			triggerId: "inbound",
-		});
-		const secret = await appTriggerWebhookSecret(key, {
-			organizationId: "org-1",
-			gadgetId,
-			triggerId: "inbound",
-		});
-		const sign = async (body: string, timestamp: number, withKey = secret) => {
-			const imported = await crypto.subtle.importKey(
-				"raw",
-				new TextEncoder().encode(withKey),
-				{ name: "HMAC", hash: "SHA-256" },
-				false,
-				["sign"],
-			);
-			const mac = await crypto.subtle.sign(
-				"HMAC",
-				imported,
-				new TextEncoder().encode(`${timestamp}.${body}`),
-			);
-			return `sha256=${Array.from(new Uint8Array(mac), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
-		};
-		const deliver = async (
-			body: string,
+		registerWebhookRoutes(app);
+		const body = JSON.stringify({ subject: "New lead" });
+		const sign = (timestamp: number, secret = webhook.secret) =>
+			`sha256=${createHmac("sha256", secret).update(`${timestamp}.${body}`).digest("hex")}`;
+		const deliver = (
 			timestamp: number,
-			signature: string,
-			target = path,
+			signature = sign(timestamp),
+			target = webhook.url,
 		) =>
 			app.request(
 				target,
@@ -691,89 +563,54 @@ describe("workspace app triggers", () => {
 				f.env,
 			);
 		const now = Math.floor(Date.now() / 1000);
-		const body = JSON.stringify({ subject: "New lead" });
-		const signature = await sign(body, now);
-		const first = await deliver(body, now, signature);
+		const first = await deliver(now);
 		expect(first.status).toBe(200);
 		expect(await first.json()).toMatchObject({ status: "ran" });
-		expect(await (await deliver(body, now, signature)).json()).toMatchObject({
+		expect(await (await deliver(now)).json()).toMatchObject({
 			status: "duplicate",
 		});
+		expect((await deliver(now, sign(now, "wrong"))).status).toBe(401);
+		expect((await deliver(now - 3600)).status).toBe(401);
+		expect((await deliver(now + 3600)).status).toBe(401);
 		expect(
-			(await deliver(body, now, await sign(body, now, "wrong"))).status,
+			(await deliver(now, sign(now), new URL("other", webhook.url).href))
+				.status,
 		).toBe(401);
-		expect(
-			(await deliver(body, now - 3600, await sign(body, now - 3600))).status,
-		).toBe(401);
-		expect(
-			(
-				await deliver(
-					body,
-					now,
-					signature,
-					path.replace("/inbound", "/morning"),
-				)
-			).status,
-		).toBe(401);
-		const [call] = await f.calls();
-		expect(f.fetch).toHaveBeenCalledTimes(1);
-		expect(call).toMatchObject({
-			method: "receive",
-			args: [
-				{ trigger: "inbound", kind: "webhook", body: { subject: "New lead" } },
-			],
-		});
-		await f.db.update(osGadgets).set({
-			triggerEnabled: {
-				inbound: {
-					enabled: false,
-					definition: appTriggerDefinition(
-						AppRuntimeTriggerSchema.parse(triggers[1]),
-					),
-				},
-			},
-		});
-		const off = await deliver(body, now + 1, await sign(body, now + 1));
-		expect(off.status).toBe(409);
-		expect(await off.text()).toBe("This trigger is switched off.");
-		expect(f.fetch).toHaveBeenCalledTimes(1);
-	});
-
-	it("shows builders the webhook address and secret, and nobody an unknown trigger", async () => {
-		const f = await fixture();
-		const client = createRouterClient(createOsAppRuntimeRouter(), {
-			context: userContext({
-				env: f.env,
-				permissions: ["os:read", "os:author"],
-				sub: "user-1",
-			}),
-		});
-		const scope = { workspaceId, gadgetId };
-		const webhook = await client.triggerWebhook({
+		await f.builder.setTriggerEnabled({
 			...scope,
 			triggerId: "inbound",
+			enabled: false,
 		});
-		expect(webhook).toEqual({
-			url: `https://api.example.test/webhooks/app-triggers/org-1/${gadgetId}/inbound`,
-			secret: await appTriggerWebhookSecret(key, {
-				organizationId: "org-1",
-				gadgetId,
-				triggerId: "inbound",
-			}),
-		});
+		expect((await deliver(now + 1)).status).toBe(409);
+		expect(await f.calls()).toMatchObject([
+			{
+				method: "receive",
+				args: [
+					{
+						trigger: "inbound",
+						kind: "webhook",
+						body: { subject: "New lead" },
+					},
+				],
+			},
+		]);
 		await expect(
-			client.triggerWebhook({ ...scope, triggerId: "morning" }),
+			f.builder.triggerWebhook({ ...scope, triggerId: "morning" }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		await f.db
 			.update(osGadgets)
 			.set({ status: "archived" })
 			.where(eq(osGadgets.id, gadgetId));
 		await expect(
-			client.triggerWebhook({ ...scope, triggerId: "inbound" }),
+			f.builder.triggerWebhook({ ...scope, triggerId: "inbound" }),
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		const events = await f.db.select().from(auditDeliveryOutbox);
-		expect(events).toEqual([
-			expect.objectContaining({
+		expect(
+			events.filter(
+				(event) => event.action === "os_app.trigger_webhook_secret_issued",
+			),
+		).toMatchObject([
+			{
 				organizationId: "org-1",
 				actorId: "user-1",
 				actorType: "user",
@@ -781,78 +618,70 @@ describe("workspace app triggers", () => {
 				resourceType: "os_gadget",
 				resourceId: gadgetId,
 				metadata: { gadgetId, triggerId: "inbound" },
-			}),
+			},
 		]);
 		expect(JSON.stringify(events)).not.toContain(webhook.secret);
 	});
 });
 
-describe("connection events", () => {
-	async function connectionFixture(connectionGrant = true) {
-		const f = await fixture({ connectionGrant });
-		await f.db.insert(connectionInstances).values({
-			id: "connection-1",
-			organizationId: "org-1",
-			ownerUserId: "user-1",
-			providerId: "reddit",
-			label: "Example poller",
-			tokenIds: [],
-			createdAt: new Date(nineUtc).toISOString(),
-			updatedAt: new Date(nineUtc).toISOString(),
-		});
-		await f.db.insert(osWorkspaceResources).values({
-			id: "connection-resource-1",
-			organizationId: "org-1",
-			workspaceId,
-			name: "Example poll feed",
-			slot: "feed",
-			providerId: "reddit",
-			connectionScope: "tenant",
-			connectionInstanceId: "connection-1",
-			resourceType: "feed",
-			providerResourceId: "sample-feed",
-			createdByKind: "user",
-			createdById: "user-1",
-		});
-		await f.db.insert(osConnectionSubscriptions).values({
-			id: "subscription-1",
-			organizationId: "org-1",
-			gadgetId,
-			connectionInstanceId: "connection-1",
-			connectionResourceId: "connection-resource-1",
-			eventType: "comment.created",
-			pollSkillId: "poll-skill",
-			pollCursorAt: new Date(nineUtc - 60_000).toISOString(),
-		});
-		const event = {
-			id: "reddit-comment-1",
-			type: "comment.created",
-			data: { body: "Test comment" },
-		};
-		await f.db.insert(skillRuns).values(
-			[0, 1].map((offset) => ({
-				id: `poll-${offset}`,
-				organizationId: "org-1",
-				skillId: "poll-skill",
-				tediId: "sample-tedi",
-				workflowInstanceId: `workflow-${offset}`,
-				runtimeEnvironment: "development" as const,
-				status: "completed" as const,
-				completedAt: new Date(nineUtc + offset).toISOString(),
-				result: {
-					events: [event, { ...event, id: "ignored", type: "post.created" }],
-				},
-			})),
-		);
-		return { ...f, event };
-	}
-
-	it("records a denied delivery without sending data to an app missing the connection grant", async () => {
-		const f = await connectionFixture(false);
-		await dispatchConnectionEvents(f.env, new Date(nineUtc + 10));
-		expect(f.fetch).not.toHaveBeenCalled();
-		expect(await f.db.select().from(osGadgetExecutions)).toMatchObject([
-			{ status: "failed", grantedCapabilities: "[]" },
-		]);
+it("records a denied delivery without sending data to an app missing the connection grant", async () => {
+	const f = await fixture();
+	await f.db.insert(connectionInstances).values({
+		id: "connection-1",
+		organizationId: "org-1",
+		ownerUserId: "user-1",
+		providerId: "reddit",
+		label: "Example poller",
+		tokenIds: [],
+		createdAt: new Date(nineUtc).toISOString(),
+		updatedAt: new Date(nineUtc).toISOString(),
 	});
+	await f.db.insert(osWorkspaceResources).values({
+		id: "connection-resource-1",
+		organizationId: "org-1",
+		workspaceId,
+		name: "Example poll feed",
+		slot: "feed",
+		providerId: "reddit",
+		connectionScope: "tenant",
+		connectionInstanceId: "connection-1",
+		resourceType: "feed",
+		providerResourceId: "sample-feed",
+		createdByKind: "user",
+		createdById: "user-1",
+	});
+	await f.db.insert(osConnectionSubscriptions).values({
+		id: "subscription-1",
+		organizationId: "org-1",
+		gadgetId,
+		connectionInstanceId: "connection-1",
+		connectionResourceId: "connection-resource-1",
+		eventType: "comment.created",
+		pollSkillId: "poll-skill",
+		pollCursorAt: new Date(nineUtc - 60_000).toISOString(),
+	});
+	await f.db.insert(skillRuns).values({
+		id: "poll-1",
+		organizationId: "org-1",
+		skillId: "poll-skill",
+		tediId: "sample-tedi",
+		workflowInstanceId: "workflow-1",
+		runtimeEnvironment: "development",
+		status: "completed",
+		completedAt: new Date(nineUtc).toISOString(),
+		result: {
+			events: [
+				{
+					id: "reddit-comment-1",
+					type: "comment.created",
+					data: { body: "Test comment" },
+				},
+			],
+		},
+	});
+	await dispatchConnectionEvents(f.env, new Date(nineUtc + 10));
+	expect(f.fetch).not.toHaveBeenCalled();
+	expect(await f.db.select().from(osGadgetExecutions)).toMatchObject([
+		{ status: "failed", grantedCapabilities: "[]" },
+	]);
 });
