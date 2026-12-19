@@ -21,6 +21,7 @@ import { Text } from "@/components/kumo/text";
 import { Button } from "@/components/kumo/button";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import { relativeTime } from "@/lib/time";
 import { decisionText } from "@/shared/os-copy-decisions";
@@ -51,7 +52,10 @@ export function DeckReminders({
 		},
 		onSettled: () =>
 			client.invalidateQueries({ queryKey: osQuery.workInteractions.key() }),
-		onError: () => toast.error(decisionText("Could not close all reminders.")),
+		onError: (error) =>
+			toast.error(
+				errorMessage(error, decisionText("Could not close all reminders.")),
+			),
 	});
 	const count = reminders.length;
 	const action = decisionText("Close all reminders");

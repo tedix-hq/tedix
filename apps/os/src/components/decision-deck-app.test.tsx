@@ -529,6 +529,24 @@ it("closes automatic reminders only after confirmation and refreshes the Inbox",
 	expect(host.textContent).toContain(`Live request ${decision.request.id}`);
 });
 
+it("shows the server's reason when closing reminders fails", async () => {
+	const reminder = linkedRow(
+		"11111111-1111-4111-8111-111111111111",
+		"First follow-up",
+	);
+	reminder.request.metadata.source = "commitment_followup";
+	const reason = "You do not have permission to close these reminders.";
+	writes.dismissReminders.mockRejectedValueOnce(new Error(reason));
+	await mount({ rows: [reminder] });
+
+	await click("Close all reminders");
+	await click(
+		"Close all reminders",
+		document.querySelector('[role="alertdialog"]')!,
+	);
+	await vi.waitFor(() => expect(toast.error).toHaveBeenCalledWith(reason));
+});
+
 it("uses the organization's card layout until the person saves their own", async () => {
 	const decision = linkedRow(
 		"11111111-1111-4111-8111-111111111111",
