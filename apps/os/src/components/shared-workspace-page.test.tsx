@@ -44,7 +44,9 @@ async function renderPage() {
 	});
 	await act(() =>
 		vi.waitFor(() =>
-			expect(container.textContent).not.toContain("Opening workspace"),
+			expect(
+				container.querySelector('[aria-label="Opening workspace"]'),
+			).toBeNull(),
 		),
 	);
 	return container;

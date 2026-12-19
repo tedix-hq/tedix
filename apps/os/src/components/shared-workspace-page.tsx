@@ -19,6 +19,7 @@ import {
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
+import { LoadingArea } from "@/components/loading-area";
 import { Text } from "@/components/kumo/text";
 import { WidgetFrame } from "@/components/widget-frame";
 import { ROLE_LABEL } from "@/components/workspace-share-text";
@@ -388,10 +389,8 @@ export function SharedWorkspacePage({ workspaceId }: { workspaceId: string }) {
 
 	if (state.status === "loading") {
 		return (
-			<main className="grid min-h-dvh place-items-center p-4" aria-busy>
-				<Text role="body" tone="secondary">
-					Opening workspace…
-				</Text>
+			<main className="grid min-h-dvh place-items-center p-4">
+				<LoadingArea label="Opening workspace" />
 			</main>
 		);
 	}
