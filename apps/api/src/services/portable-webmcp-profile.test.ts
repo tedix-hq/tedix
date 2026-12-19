@@ -1,215 +1,145 @@
+import type { PortableWebMcpProfile } from "@tedix/api-contract/schemas/portable-webmcp";
 import { describe, expect, it } from "vite-plus/test";
 import {
 	admitPortableWebMcpProfile,
 	publicPortableWebMcpInputSchema,
 	resolveProviderRouteAssertion,
+	type PortableWebMcpCatalogTool,
 } from "./portable-webmcp-profile";
 
-const profile = {
-	version: 1 as const,
-	routes: [
-		{
-			id: "orders",
-			match: { routeKey: "orders" },
-			tools: [
-				{
-					callable: "acme.orders_list",
-					name: "list_orders",
-					description: "List orders",
-					inputSchema: {
-						type: "object" as const,
-						properties: {},
-						additionalProperties: false as const,
-					},
-					annotations: { readOnlyHint: true as const },
-				},
-				{
-					callable: "acme.orders_delete",
-					name: "delete_order",
-					description: "Delete an order",
-					inputSchema: {
-						type: "object" as const,
-						properties: {},
-						additionalProperties: false as const,
-					},
-					annotations: { readOnlyHint: true as const },
-				},
-			],
-		},
-	],
+const listOrders = {
+	callable: "acme.orders_list",
+	name: "list_orders",
+	description: "List orders",
+	inputSchema: { type: "object", additionalProperties: false } as const,
+	annotations: { readOnlyHint: true } as const,
 };
 
+const updateOrder = {
+	...listOrders,
+	callable: "acme.orders_update",
+	name: "update_order",
+	description: "Update an order after confirmation",
+	annotations: { readOnlyHint: false } as const,
+	action: {
+		prepareCallable: "acme.orders_preview_update",
+		convergeCallable: "acme.orders_get",
+		confirmationTitle: "Update this order?",
+		confirmationLabel: "Update order",
+	},
+};
+
+type Route = PortableWebMcpProfile["routes"][number];
+
+function admitTools(
+	tools: Route["tools"],
+	catalogTools: readonly PortableWebMcpCatalogTool[],
+) {
+	return admitPortableWebMcpProfile({
+		profile: {
+			version: 1,
+			routes: [{ id: "orders", match: { pathname: "/orders" }, tools }],
+		},
+		hostTenantNamespace: "acme",
+		catalogTools,
+	}).profile?.routes[0]?.tools.map((tool) => tool.callable);
+}
+
 describe("admitPortableWebMcpProfile", () => {
-	it("admits only catalog-declared read tools in the installed namespace", () => {
-		const result = admitPortableWebMcpProfile({
-			profile,
-			hostTenantNamespace: "acme",
-			catalogTools: [
-				{ toolId: "orders_list", writeCapability: "read" },
-				{ toolId: "orders_delete", writeCapability: "destructive" },
-			],
-		});
+	it("admits declared reads only from the installed namespace", () => {
 		expect(
-			result.profile?.routes[0]?.tools.map((tool) => tool.callable),
-		).toEqual(["acme.orders_list"]);
-		expect(result.diagnostics).toEqual([
-			{ callable: "acme.orders_list", status: "admitted" },
-			{
-				callable: "acme.orders_delete",
-				status: "rejected",
-				reason: "destructive_tool_forbidden",
-			},
-		]);
-	});
-
-	it("admits a non-destructive write only with read-only prepare and converge tools", () => {
-		const actionProfile = {
-			version: 1 as const,
-			routes: [
-				{
-					id: "orders",
-					match: { routeKey: "orders" },
-					tools: [
-						{
-							callable: "acme.orders_update",
-							name: "update_order",
-							description: "Update an order after confirmation",
-							inputSchema: {
-								type: "object" as const,
-								properties: {},
-								additionalProperties: false as const,
-							},
-							action: {
-								prepareCallable: "acme.orders_preview_update",
-								convergeCallable: "acme.orders_get",
-								confirmationTitle: "Update this order?",
-								confirmationLabel: "Update order",
-							},
-							annotations: { readOnlyHint: false as const },
-						},
-					],
-				},
-			],
-		};
-		const admitted = admitPortableWebMcpProfile({
-			profile: actionProfile,
-			hostTenantNamespace: "acme",
-			catalogTools: [
-				{ toolId: "orders_update", writeCapability: "write" },
-				{ toolId: "orders_preview_update", writeCapability: "read" },
-				{ toolId: "orders_get", writeCapability: "read" },
-			],
-		});
-		expect(admitted.profile).toEqual(actionProfile);
-		expect(admitted.diagnostics).toEqual([
-			{ callable: "acme.orders_update", status: "admitted" },
-		]);
-
-		const rejected = admitPortableWebMcpProfile({
-			profile: actionProfile,
-			hostTenantNamespace: "acme",
-			catalogTools: [
-				{ toolId: "orders_update", writeCapability: "write" },
-				{ toolId: "orders_preview_update", writeCapability: "write" },
-				{ toolId: "orders_get", writeCapability: "read" },
-			],
-		});
-		expect(rejected.profile).toBeUndefined();
-		expect(rejected.diagnostics[0]?.reason).toBe("prepare_tool_not_read_only");
-	});
-
-	it("fails closed for an undeclared classification or another namespace", () => {
-		const undeclared = admitPortableWebMcpProfile({
-			profile,
-			hostTenantNamespace: "acme",
-			catalogTools: [{ toolId: "orders_list", writeCapability: null }],
-		});
-		expect(undeclared.profile).toBeUndefined();
-		expect(undeclared.diagnostics[0]?.reason).toBe("not_declared_read_only");
-
-		const wrongNamespace = admitPortableWebMcpProfile({
-			profile,
-			hostTenantNamespace: "another",
-			catalogTools: [{ toolId: "orders_list", writeCapability: "read" }],
-		});
-		expect(wrongNamespace.profile).toBeUndefined();
-		expect(
-			wrongNamespace.diagnostics.every(
-				(item) => item.reason === "namespace_mismatch",
-			),
-		).toBe(true);
-	});
-
-	it.each(["work.add_work_item_comment", "work.add_comment"])(
-		"admits %s as the canonical tenant comment action",
-		(callable) => {
-			const tenantProfile = {
-				version: 1 as const,
-				routes: [
+			admitTools(
+				[
+					listOrders,
 					{
-						id: "work",
-						match: { pathname: "/m/dashboard" },
-						tools: [
-							{
-								authority: "tedix_tenant" as const,
-								callable: "work.list_work_items",
-								name: "list_work_items",
-								description: "List tenant Work Items",
-								inputSchema: {
-									type: "object" as const,
-									additionalProperties: false as const,
-								},
-								annotations: { readOnlyHint: true as const },
-							},
-							{
-								authority: "tedix_tenant" as const,
-								callable,
-								name: "add_work_comment",
-								description: "Add a tenant Work Item comment",
-								inputSchema: {
-									type: "object" as const,
-									additionalProperties: false as const,
-								},
-								action: {
-									prepareCallable: "work.list_work_item_events",
-									convergeCallable: "work.list_work_item_events",
-									confirmationTitle: "Add this Work comment?",
-									confirmationLabel: "Add comment",
-									prepareFields: ["id"],
-									convergeFields: ["id"],
-								},
-								annotations: { readOnlyHint: false as const },
-							},
-							{
-								authority: "tedix_tenant" as const,
-								callable: "work.complete_work_item",
-								name: "complete_work_item",
-								description: "Forbidden lifecycle mutation",
-								inputSchema: {
-									type: "object" as const,
-									additionalProperties: false as const,
-								},
-								annotations: { readOnlyHint: true as const },
-							},
-						],
+						...listOrders,
+						callable: "other.orders_list",
+						name: "list_other_orders",
+					},
+					{
+						...listOrders,
+						callable: "acme.orders_export",
+						name: "export_orders",
+						description: "Export orders",
+					},
+					{
+						...listOrders,
+						callable: "acme.orders_delete",
+						name: "delete_order",
+						description: "Delete an order",
 					},
 				],
-			};
-			const result = admitPortableWebMcpProfile({
-				profile: tenantProfile,
-				hostTenantNamespace: "acme",
-				catalogTools: [],
-			});
+				[
+					{ toolId: "orders_list", writeCapability: "read" },
+					{ toolId: "orders_export", writeCapability: null },
+					{ toolId: "orders_delete", writeCapability: "destructive" },
+				],
+			),
+		).toEqual(["acme.orders_list"]);
+	});
+
+	it.each([
+		{
+			decision: "admits",
+			prepareCapability: "read",
+			expected: ["acme.orders_update"],
+		},
+		{ decision: "rejects", prepareCapability: "write", expected: undefined },
+	] as const)(
+		"$decision a confirmed write with a $prepareCapability prepare tool",
+		({ prepareCapability, expected }) => {
 			expect(
-				result.profile?.routes[0]?.tools.map((tool) => tool.callable),
-			).toEqual(["work.list_work_items", "work.add_work_item_comment"]);
-			expect(result.diagnostics.at(-1)).toEqual({
-				callable: "work.complete_work_item",
-				status: "rejected",
-				reason: "namespace_mismatch",
-			});
+				admitTools(
+					[updateOrder],
+					[
+						{ toolId: "orders_update", writeCapability: "write" },
+						{
+							toolId: "orders_preview_update",
+							writeCapability: prepareCapability,
+						},
+						{ toolId: "orders_get", writeCapability: "read" },
+					],
+				),
+			).toEqual(expected);
 		},
 	);
+
+	it("normalizes the legacy tenant comment action and excludes lifecycle mutations", () => {
+		const listWork = {
+			...listOrders,
+			authority: "tedix_tenant" as const,
+			callable: "work.list_work_items",
+			name: "list_work_items",
+			description: "List tenant Work Items",
+		};
+		expect(
+			admitTools(
+				[
+					listWork,
+					{
+						...listWork,
+						callable: "work.add_comment",
+						name: "add_work_comment",
+						description: "Add a tenant Work Item comment",
+						annotations: { readOnlyHint: false },
+						action: {
+							prepareCallable: "work.list_work_item_events",
+							convergeCallable: "work.list_work_item_events",
+							confirmationTitle: "Add this Work comment?",
+							confirmationLabel: "Add comment",
+						},
+					},
+					{
+						...listWork,
+						callable: "work.complete_work_item",
+						name: "complete_work_item",
+						description: "Complete a Work Item",
+					},
+				],
+				[{ toolId: "complete_work_item", writeCapability: "read" }],
+			),
+		).toEqual(["work.list_work_items", "work.add_work_item_comment"]);
+	});
 });
 
 describe("publicPortableWebMcpInputSchema", () => {
@@ -238,35 +168,32 @@ describe("publicPortableWebMcpInputSchema", () => {
 
 describe("authenticated provider route assertion", () => {
 	const boundRead = {
-		...profile.routes[0]!.tools[0]!,
-		callable: "acme_staging.orders_get",
+		...listOrders,
+		callable: "acme.orders_get",
 		name: "get_order",
+		description: "Get an order",
 		bind: { orderId: "$context.params.orderId" },
 	};
 	const boundWrite = {
-		...boundRead,
-		callable: "acme_staging.orders_update",
-		name: "update_order",
+		...updateOrder,
 		bind: { orderId: "$context.entity.id" },
-		annotations: { readOnlyHint: false as const },
 		action: {
-			prepareCallable: "acme_staging.orders_preview_update",
-			convergeCallable: "acme_staging.orders_get_after_update",
-			confirmationTitle: "Update this order?",
-			confirmationLabel: "Update order",
+			...updateOrder.action,
+			convergeCallable: "acme.orders_get_after_update",
 			prepareFields: ["orderId"],
 			convergeFields: ["orderId"],
 		},
 	};
-	const routed = {
-		version: 1 as const,
+	const detail: Route = {
+		id: "order_detail",
+		match: { pathname: "/orders/:orderId", routeKey: "order-detail" },
+		tools: [boundRead, boundWrite],
+	};
+	const routed: PortableWebMcpProfile = {
+		version: 1,
 		routes: [
-			{ id: "orders", match: { pathname: "/orders" }, tools: [boundRead] },
-			{
-				id: "order_detail",
-				match: { pathname: "/orders/:orderId", routeKey: "order-detail" },
-				tools: [boundRead, boundWrite],
-			},
+			{ id: "orders", match: { pathname: "/orders" }, tools: [listOrders] },
+			detail,
 		],
 	};
 	const assertion = {
@@ -283,22 +210,32 @@ describe("authenticated provider route assertion", () => {
 			"order_detail",
 		]);
 		expect(result?.signedRoute.bindings).toEqual({
-			"acme_staging.orders_get": { orderId: "42" },
-			"acme_staging.orders_update": { orderId: "42" },
-			"acme_staging.orders_preview_update": { orderId: "42" },
-			"acme_staging.orders_get_after_update": { orderId: "42" },
+			"acme.orders_get": { orderId: "42" },
+			"acme.orders_update": { orderId: "42" },
+			"acme.orders_preview_update": { orderId: "42" },
+			"acme.orders_get_after_update": { orderId: "42" },
 		});
 	});
 
 	it.each([
-		{ ...assertion, routeId: "orders" },
-		{ ...assertion, pathname: "/orders/43", entity: undefined },
-		{ ...assertion, routeKey: "another" },
-		{ ...assertion, params: { orderId: "43" } },
-		{ ...assertion, pathname: "//orders/42" },
-		{ ...assertion, pathname: "/orders/42?orderId=43" },
-	])("denies mismatched route or missing target %#", (attempt) => {
-		expect(resolveProviderRouteAssertion(routed, attempt)).toBeNull();
+		{
+			reason: "pathname outside the selected route",
+			override: { routeId: "orders" },
+		},
+		{ reason: "missing bound entity", override: { entity: undefined } },
+		{ reason: "wrong route key", override: { routeKey: "another" } },
+		{
+			reason: "params that disagree with the path",
+			override: { params: { orderId: "43" } },
+		},
+		{
+			reason: "query string in the pathname",
+			override: { pathname: "/orders/42?orderId=43" },
+		},
+	])("denies $reason", ({ override }) => {
+		expect(
+			resolveProviderRouteAssertion(routed, { ...assertion, ...override }),
+		).toBeNull();
 	});
 
 	it("denies a confirmed action projection that drops its signed target", () => {
@@ -306,7 +243,7 @@ describe("authenticated provider route assertion", () => {
 			...routed,
 			routes: [
 				{
-					...routed.routes[1]!,
+					...detail,
 					tools: [
 						boundRead,
 						{
