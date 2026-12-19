@@ -4,6 +4,7 @@ import type { FaceFactGap } from "./decision-card-face-facts";
 import {
 	absoluteFaceDates,
 	COMPACT_FACE_SYSTEM,
+	DISTINCT_FACE_FACTS,
 	FACE_WORD_TARGET,
 	FACE_WORDING,
 	plainFaceLine,
@@ -204,10 +205,7 @@ export function copyRepairFeedback(
 	const wordLimit =
 		copySpec.faceWordLimit - (record.context ? copySpec.faceChromeWords : 0);
 	if (failures.includes("overlap"))
-		instructions = [
-			...instructions,
-			"Name the choice in title, the effect in body and a different reason in recommendation. Avoid repeating the same nouns and verbs.",
-		];
+		instructions = [...instructions, DISTINCT_FACE_FACTS];
 	if (failures.includes("banned_words"))
 		instructions = [
 			...instructions,

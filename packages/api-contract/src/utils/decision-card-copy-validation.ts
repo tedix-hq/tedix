@@ -59,6 +59,9 @@ function cardCopyOverlap(copy: CardCopy) {
 	return fields.some((left, i) =>
 		fields.slice(i + 1).some((right) => {
 			const shared = [...left].filter((word) => right.has(word)).length;
+			// Two shared words can just name the subject ("Atlas plan"). Keep
+			// checking short restatements that repeat an entire field's words.
+			if (shared <= 2 && shared < Math.min(left.size, right.size)) return false;
 			return (
 				left.size + right.size > 0 &&
 				(2 * shared) / (left.size + right.size) >= copySpec.overlapThreshold
