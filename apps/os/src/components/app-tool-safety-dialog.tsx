@@ -1,4 +1,3 @@
-import { errorMessage } from "@/lib/orpc-error";
 /**
  * "Edit safety" on one Tools tab row: state what the tool does so Tedix can
  * decide when a person has to approve a call.
@@ -22,15 +21,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ShieldCheck } from "@phosphor-icons/react";
 import type { AppTool } from "@tedix/api-contract/schemas/app-tools";
-import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import {
-	parseToolPolicyMetadata,
-	TEDIX_TOOL_POLICY_META_KEY,
-	ToolActionTypeSchema,
-	type ToolBlastRadius,
-	type ToolOperationalRiskTier,
-	type ToolWriteCapability,
-} from "@tedix/api-contract/schemas/tool-policy-metadata";
+import type { ToolWriteCapability } from "@tedix/api-contract/schemas/tool-policy-metadata";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
@@ -49,173 +40,20 @@ import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { APPS_MANAGE_DENIED_REASON } from "@/lib/app-permissions";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
-
-// ---------------------------------------------------------------------------
-// Choices
-// ---------------------------------------------------------------------------
-
-export const WRITE_CAPABILITY_CHOICES: ReadonlyArray<{
-	value: ToolWriteCapability;
-	label: string;
-	description: string;
-}> = [
-	{
-		value: "read",
-		label: "Only reads",
-		description: "It looks things up and changes nothing.",
-	},
-	{
-		value: "write",
-		label: "Changes things",
-		description:
-			"It creates or updates something, such as posting a comment or editing a record.",
-	},
-	{
-		value: "destructive",
-		label: "Deletes or can't be undone",
-		description:
-			"It deletes data or makes a change that cannot be reversed. A person approves every call.",
-	},
-];
-
-/**
- * How far one call reaches. Each value pairs a risk tier with a reach the
- * server accepts for it (`ToolPolicyMetadataSchema`).
- */
-export const IMPACT_CHOICES: ReadonlyArray<{
-	value: `${ToolOperationalRiskTier}:${ToolBlastRadius}`;
-	label: string;
-	description: string;
-	/** Allowed for a destructive tool (a bounded write is refused). */
-	destructive: boolean;
-}> = [
-	{
-		value: "bounded_write:single_resource",
-		label: "A small change to one item",
-		description: "For example, adding a comment or updating one record.",
-		destructive: false,
-	},
-	{
-		value: "bounded_write:tenant",
-		label: "Small changes across this organization",
-		description:
-			"For example, tagging several records. Each change is easy to check or undo.",
-		destructive: false,
-	},
-	{
-		value: "high_impact_write:tenant",
-		label: "A big change in this organization",
-		description:
-			"Hard to undo, or it runs code, spends money or changes who can see something. A person approves every call.",
-		destructive: true,
-	},
-	{
-		value: "high_impact_write:multi_tenant",
-		label: "A big change beyond this organization",
-		description:
-			"Hard to undo, and it can affect other organizations too. A person approves every call.",
-		destructive: true,
-	},
-	{
-		value: "external_side_effect:external_system",
-		label: "An action outside Tedix",
-		description:
-			"It sends a message or file, posts in public, or moves money through another service. A person approves every call.",
-		destructive: true,
-	},
-];
-
-export type ImpactValue = (typeof IMPACT_CHOICES)[number]["value"];
-
-export function impactFor(
-	writeCapability: ToolWriteCapability | null,
-	impact: ImpactValue | null,
-): ImpactValue | null {
-	if (writeCapability !== "destructive" || impact === null) return impact;
-	return IMPACT_CHOICES.find((choice) => choice.value === impact)?.destructive
-		? impact
-		: null;
-}
-
-/** The tier and reach stored on the tool, when they form a valid write pair. */
-function storedImpact(tool: AppTool): ImpactValue | null {
-	const policy = parseToolPolicyMetadata(tool.meta);
-	if (!policy?.riskTier || !policy.blastRadius) return null;
-	const value = `${policy.riskTier}:${policy.blastRadius}`;
-	return IMPACT_CHOICES.some((choice) => choice.value === value)
-		? (value as ImpactValue)
-		: null;
-}
-
-export interface SafetyDraft {
-	writeCapability: ToolWriteCapability | null;
-	impact: ImpactValue | null;
-	actionType: string;
-	sensitiveData: boolean;
-	publicEgress: boolean;
-}
-
-function draftFromTool(tool: AppTool): SafetyDraft {
-	const writeCapability = tool.writeCapability ?? null;
-	return {
-		writeCapability,
-		impact: impactFor(writeCapability, storedImpact(tool)),
-		actionType: tool.actionType ?? "",
-		sensitiveData: tool.sensitiveData === true,
-		publicEgress: tool.publicEgress === true,
-	};
-}
-
-/** Why the draft cannot be saved yet, or null when it can. */
-export function draftProblem(draft: SafetyDraft): string | null {
-	if (!draft.writeCapability) return "Choose what the tool does.";
-	if (draft.writeCapability !== "read" && !draft.impact)
-		return "Choose how far one call can reach.";
-	const actionType = draft.actionType.trim();
-	if (actionType && !ToolActionTypeSchema.safeParse(actionType).success)
-		return "Write the action type in lowercase words joined by underscores, for example comment_on_issue.";
-	return null;
-}
-
-/**
- * The PATCH body for a complete draft. The class and tier always travel
- * together: the server refuses a write class without a tier, and a save that
- * states both is what marks the row declared. Other `_meta` keys and other
- * policy fields are kept; `declared` is left for the server to decide.
- */
-export function safetyUpdateInput(
-	tool: Pick<AppTool, "meta">,
-	draft: SafetyDraft,
-) {
-	const writeCapability = draft.writeCapability ?? "read";
-	const [riskTier, blastRadius] =
-		writeCapability === "read" || !draft.impact
-			? (["read", "none"] as const)
-			: (draft.impact.split(":") as [ToolOperationalRiskTier, ToolBlastRadius]);
-	const meta: Record<string, JsonValue> = { ...(tool.meta ?? {}) };
-	const rawPolicy = meta[TEDIX_TOOL_POLICY_META_KEY];
-	const {
-		declared: _declared,
-		writeCapability: _wire,
-		...policy
-	} = rawPolicy && typeof rawPolicy === "object" && !Array.isArray(rawPolicy)
-		? rawPolicy
-		: {};
-	meta[TEDIX_TOOL_POLICY_META_KEY] = { ...policy, riskTier, blastRadius };
-	const actionType = draft.actionType.trim();
-	return {
-		writeCapability,
-		meta,
-		actionType: actionType || null,
-		sensitiveData: draft.sensitiveData,
-		publicEgress: draft.publicEgress,
-	};
-}
-
-// ---------------------------------------------------------------------------
-// Dialog
-// ---------------------------------------------------------------------------
+import {
+	draftFromTool,
+	draftProblem,
+	safetyUpdateInput,
+	type SafetyDraft,
+} from "./app-tool-safety-draft";
+import {
+	IMPACT_CHOICES,
+	impactFor,
+	WRITE_CAPABILITY_CHOICES,
+	type ImpactValue,
+} from "./app-tool-safety-impact";
 
 export function ToolSafetyDialog({
 	tool,

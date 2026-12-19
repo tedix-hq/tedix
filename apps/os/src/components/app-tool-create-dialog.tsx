@@ -30,13 +30,15 @@ import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
 import {
 	draftProblem,
+	safetyUpdateInput,
+	type SafetyDraft,
+} from "./app-tool-safety-draft";
+import {
 	IMPACT_CHOICES,
 	impactFor,
-	safetyUpdateInput,
 	WRITE_CAPABILITY_CHOICES,
 	type ImpactValue,
-	type SafetyDraft,
-} from "./app-tool-safety-dialog";
+} from "./app-tool-safety-impact";
 
 type PreflightResult = Awaited<ReturnType<typeof osApi.appTools.preflight>>;
 
