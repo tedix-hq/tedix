@@ -56,8 +56,8 @@ CSS variables rather than assume a background. App branding reaches
 
 ## Tedix OS Host
 
-`WidgetAppFrame` (`apps/os/src/components/widget-frame.tsx`) renders resources
-with the ext-apps v2 `AppBridge`:
+`WidgetFrame` (`apps/os/src/components/widget-frame.tsx`) loads resources and
+mounts them in `WidgetAppFrame` with the ext-apps v2 `AppBridge`. The OS host:
 
 - prefers `ui://widgets/mcp-app/...` over Apps SDK templates, including inside
   nested Code Mode envelopes;

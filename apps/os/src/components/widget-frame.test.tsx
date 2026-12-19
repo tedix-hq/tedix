@@ -57,12 +57,10 @@ vi.mock("./widget-app-frame", () => ({
 	},
 }));
 
-import {
-	embedWidgetToolData,
-	extractWidgetResource,
-	WidgetFrame,
-} from "./widget-frame";
+import { WidgetFrame } from "./widget-frame";
 import { readWidgetProxyResponse } from "./widget-proxy-response";
+import { extractWidgetResource } from "./widget-resource";
+import { embedWidgetToolData } from "./widget-tool-data";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
