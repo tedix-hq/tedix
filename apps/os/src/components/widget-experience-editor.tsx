@@ -1,5 +1,9 @@
 import { useEffect, useId, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	useInfiniteQuery,
+	useMutation,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { type Organization } from "@tedix/api-contract/schemas/organization";
 import {
 	LoadError,
@@ -27,10 +31,11 @@ import {
 import { ExperienceContentSections } from "@/components/widget-experience-content-section";
 import { ExperienceQuotaSection } from "@/components/widget-experience-quota-section";
 import { WidgetTediSelection } from "@/components/widget-tedi-selection";
+import { useLoadRemainingPages } from "@/hooks/use-load-remaining-pages";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
-import { osQuery } from "@/lib/os-query-options";
 import { organizationDetailQueryOptions } from "@/lib/query-options/admin";
+import { tediRosterPagesQueryOptions } from "@/lib/query-options/tedis";
 import {
 	resolveTediWidgetConfig,
 	type TediWidgetConfig,
@@ -45,9 +50,8 @@ export function ExperienceEditor({
 }) {
 	const client = useQueryClient();
 	const ids = useId();
-	const tedis = useQuery(
-		osQuery.tedis.list.queryOptions({ input: { limit: 100, offset: 0 } }),
-	);
+	const tedis = useInfiniteQuery(tediRosterPagesQueryOptions(100));
+	useLoadRemainingPages(tedis);
 	const [base, setBase] = useState(config);
 	const [draft, setDraft] = useState(config);
 	const [starters, setStarters] = useState(starterText(config));
@@ -173,15 +177,20 @@ export function ExperienceEditor({
 							title="Could not load tedis."
 							error={tedis.error}
 							onRetry={() => {
-								void tedis.refetch();
+								if (tedis.isFetchNextPageError) void tedis.fetchNextPage();
+								else void tedis.refetch();
 							}}
 							retrying={tedis.isFetching}
 						/>
+					) : tedis.isPending || tedis.hasNextPage ? (
+						<p role="status" className="text-kumo-subtle type-tedix-body">
+							Loading tedis…
+						</p>
 					) : (
 						<WidgetTediSelection
 							disabled={pending}
 							value={draft.tediSelection}
-							tedis={(tedis.data?.data ?? [])
+							tedis={(tedis.data?.pages.flatMap((page) => page.data) ?? [])
 								.filter((tedi) => tedi.status === "active" && !tedi.retiredAt)
 								.map((tedi) => ({
 									id: tedi.id,

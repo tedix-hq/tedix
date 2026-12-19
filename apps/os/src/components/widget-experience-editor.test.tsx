@@ -7,24 +7,14 @@ import {
 	defaultTediWidgetConfig,
 	resolveTediWidgetConfig,
 } from "@/lib/tedi-widget-config";
-const api = vi.hoisted(() => ({ get: vi.fn(), update: vi.fn() }));
-vi.mock("@/lib/api", () => ({ osApi: { organizations: api } }));
-vi.mock("@/lib/os-query-options", () => ({
-	osQuery: {
-		tedis: {
-			list: {
-				queryOptions: () => ({
-					queryKey: ["test-tedis"],
-					queryFn: async () => ({ data: [] }),
-				}),
-			},
-		},
-	},
+const api = vi.hoisted(() => ({
+	get: vi.fn(),
+	update: vi.fn(),
+	list: vi.fn(),
 }));
-vi.mock("@/lib/query-options/admin", () => ({
-	organizationDetailQueryOptions: (id: string) => ({
-		queryKey: ["organization", id],
-	}),
+vi.mock("@/lib/api", () => ({
+	osApi: { organizations: api, tedis: { list: api.list } },
+	createOsInspectionApi: vi.fn(),
 }));
 import { ExperienceEditor } from "./widget-experience-editor";
 import { mergeExperienceDraft } from "./widget-experience-draft";
@@ -43,7 +33,21 @@ const organization = {
 	name: "Acme",
 	metadata: { tediWidget: base },
 } as Organization;
-async function mount(config = base) {
+async function mount(
+	config = base,
+	roster: Array<{ id: string; name: string; status: string }> = [],
+) {
+	api.list.mockImplementation(
+		async ({ limit, offset }: { limit: number; offset: number }) => ({
+			data: roster.slice(offset, offset + limit),
+			pagination: {
+				limit,
+				offset,
+				total: roster.length,
+				hasMore: offset + limit < roster.length,
+			},
+		}),
+	);
 	const client = new QueryClient({
 		defaultOptions: { mutations: { retry: false } },
 	});
@@ -91,6 +95,25 @@ async function waitForRender(predicate: () => boolean) {
 	}
 	expect(predicate()).toBe(true);
 }
+
+it("can select an active tedi beyond the first roster page", async () => {
+	const roster = Array.from({ length: 102 }, (_, index) => ({
+		id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+		name: `Tedi ${index + 1}`,
+		status: index === 101 ? "idle" : "active",
+	}));
+	const { host, button } = await mount(base, roster);
+	await waitForRender(() => host.textContent?.includes("Tedi 101") === true);
+	expect(host.textContent).not.toContain("Tedi 102");
+	const label = Array.from(host.querySelectorAll("label")).find(
+		(element) => element.textContent === "Tedi 101",
+	)!;
+	await act(async () => label.querySelector("input")!.click());
+	expect(
+		label.querySelector('[role="checkbox"]')?.getAttribute("aria-checked"),
+	).toBe("true");
+	expect(button("Publish changes").disabled).toBe(false);
+});
 
 it("preserves drafts across refresh and failed publish, then reports saved state", async () => {
 	const { host, render, change, button } = await mount();
