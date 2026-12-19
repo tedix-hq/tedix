@@ -1,6 +1,6 @@
 import type { MemorySourceEvidence } from "@tedix/api-contract/schemas/memory-graph";
 import type { JevAnswer, JevQuestion } from "@tedix/workers-ai/jev";
-import type { JevJudgmentInput } from "./jev-judgment";
+import type { JevJudgmentInput } from "./jev-judgment-source";
 import type { MemoryJudgmentRoute } from "./jev-memory-policy";
 
 /** Time allowed for billing admission and the wallet hold before the model call. */

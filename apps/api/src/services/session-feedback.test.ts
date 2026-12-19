@@ -14,8 +14,7 @@ vi.mock("@tedix/db/queries/memory-graph/session-feedback", () => ({
 vi.mock("./jev-memory-policy", () => ({
 	resolveMemoryJudgmentRoute: vi.fn(async () => ({ mode: "enforce" })),
 }));
-vi.mock("./jev-judgment", async (original) => ({
-	...(await original<typeof import("./jev-judgment")>()),
+vi.mock("./jev-judgment", () => ({
 	executeJevJudgment: vi.fn(),
 }));
 import {

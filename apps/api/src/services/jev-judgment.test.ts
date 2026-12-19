@@ -12,11 +12,9 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
-import {
-	executeJevJudgment,
-	JevMissingRateError,
-	resetJevTimeoutCooldowns,
-} from "./jev-judgment";
+import { executeJevJudgment } from "./jev-judgment";
+import { JevMissingRateError } from "./jev-judgment-errors";
+import { resetJevTimeoutCooldowns } from "./jev-timeout-cooldowns";
 import type { KernelExecutionAttempt } from "../rpc/routers/kernel/gateway-attribution";
 const mocks = vi.hoisted(() => ({
 	org: vi.fn(),

@@ -1,4 +1,5 @@
 import { it, expect, vi, beforeEach } from "vite-plus/test";
+import { JevUsagePersistenceError } from "../../../services/jev-judgment-errors";
 const mocks = vi.hoisted(() => ({
 	tedi: vi.fn(),
 	skills: vi.fn(),
@@ -10,9 +11,6 @@ vi.mock("@tedix/db/queries/tedi-reads", () => ({
 }));
 vi.mock("@tedix/db/queries/cognitive/skill-crud", () => ({
 	listRankableSkillEntries: mocks.skills,
-}));
-vi.mock("../../../services/jev-judgment", () => ({
-	JevUsagePersistenceError: class extends Error {},
 }));
 vi.mock("../kernel/jev-context-ranking", () => ({
 	createJevContextRanker: mocks.factory,
@@ -90,8 +88,6 @@ it("uses canonical summaries and carries runtime identity into the shared billin
 });
 
 it("returns known paid usage when the canonical receipt write fails", async () => {
-	const { JevUsagePersistenceError } =
-		await import("../../../services/jev-judgment");
 	mocks.factory.mockImplementation((_db, _env, ctx) => async () => {
 		ctx.executionAttempts.push({
 			identity: { provider: "typesafe", requestModel: "jev-1.13.0" },

@@ -48,7 +48,7 @@ import { episodeTraceId } from "../episode-trace";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { insertRuntimeEvent } from "./cognitive-runtime/events-policy";
 import { adviseSkillAdjacency } from "../../services/jev-skill-adjacency";
-import { JevUsagePersistenceError } from "../../services/jev-judgment";
+import { JevUsagePersistenceError } from "../../services/jev-judgment-errors";
 import { renderFactoryLaneSkill } from "../../services/skill-factory-lane-template";
 import type { FactoryLaneTemplateParams } from "@tedix/api-contract/schemas/factory-lane-template";
 import {

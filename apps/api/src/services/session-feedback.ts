@@ -11,7 +11,7 @@ import {
 	type LessonComparisonRow,
 } from "@tedix/db/queries/memory-graph/learning-feed-lessons";
 import { insertSessionFeedbackLesson } from "@tedix/db/queries/memory-graph/session-feedback";
-import { JevMissingRateError } from "./jev-judgment";
+import { JevMissingRateError } from "./jev-judgment-errors";
 import { observedLearningEventId } from "./learning-interaction-recorder";
 import { holdLessonsForCorrection } from "./lesson-evidence";
 import type { LessonNoveltyModel } from "./request-ledger-lessons";

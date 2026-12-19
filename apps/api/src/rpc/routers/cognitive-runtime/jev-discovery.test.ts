@@ -7,7 +7,6 @@ vi.mock("@tedix/db/queries/organizations/records", () => ({
 }));
 vi.mock("../../../services/jev-judgment", () => ({
 	executeJevJudgment: mocks.judge,
-	JevUsagePersistenceError: class extends Error {},
 }));
 
 const candidates = [

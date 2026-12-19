@@ -10,10 +10,8 @@ import {
 	type JevAnswer,
 	type JevQuestion,
 } from "@tedix/workers-ai/jev";
-import {
-	executeJevJudgment,
-	JevUsagePersistenceError,
-} from "../../../services/jev-judgment";
+import { executeJevJudgment } from "../../../services/jev-judgment";
+import { JevUsagePersistenceError } from "../../../services/jev-judgment-errors";
 import type { KernelExecutionAttempt } from "../kernel/gateway-attribution";
 import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 import { serviceAuthed } from "./events-policy";
