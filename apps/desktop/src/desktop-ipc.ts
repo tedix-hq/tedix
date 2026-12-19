@@ -269,7 +269,10 @@ export function registerDesktopIpc({
 		if (name === "setup-window") return openSetup();
 		if (name === "check-updates") return updates.checkForUpdates(true, true);
 		if (name === "apply-update") return updates.applyUpdate();
-		if (name === "local-workspace") return openLocalTedix([], backToSetup);
+		if (name === "local-workspace") {
+			closeSettings();
+			return openLocalTedix([], backToSetup);
+		}
 		if (name === "check-local-models") {
 			await scanLocalModels(true);
 			return void refresh();
@@ -309,7 +312,7 @@ export function registerDesktopIpc({
 		if (name === "local-model") return openLocalModelChat();
 		if (name === "open-logs") return void shell.openPath(configDir());
 		if (name === "open-runners") return void openOsPage("/computers");
-		if (name === "close-settings") return closeSettings();
+		if (name === "close-settings") return closeSettings(true);
 		if (name === "open-routing") {
 			const file = setupState().routing?.file;
 			if (file) return void shell.openPath(file);

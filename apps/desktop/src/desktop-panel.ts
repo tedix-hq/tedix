@@ -158,6 +158,7 @@ export function createDesktopPanel({
 				update: { kind: update.kind, text: update.text },
 				appearance: settings().appearance ?? "system",
 				localWorkspace,
+				localFolder: settings().localFolder,
 				localClaude: connection
 					? {
 							connection,
@@ -176,6 +177,7 @@ export function createDesktopPanel({
 		const current = await state();
 		for (const contents of [
 			windowState.settingsView?.webContents,
+			windowState.localSettings?.webContents,
 			windowState.setupWindow?.webContents,
 			windowState.loginBanner?.webContents,
 		])

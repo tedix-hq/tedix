@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta
+			http-equiv="Content-Security-Policy"
+			content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+		/>
+		<title>Settings</title>
+		<link rel="stylesheet" href="out/ui.css" />
+		<style>
+			/*
+			 * Settings that work without Tedix Cloud: a searchable sidebar on the
+			 * left, the open section on the right with a short label on the left
+			 * of each row and its control aligned on the right.
+			 */
+			body {
+				display: grid;
+				grid-template-columns: 208px 1fr;
+				overflow: hidden;
+			}
+			/* Over the sidebar only: the header drags itself around its buttons. */
+			.drag {
+				position: fixed;
+				inset: 0 auto auto 0;
+				width: 208px;
+				height: 40px;
+				-webkit-app-region: drag;
+			}
+			nav {
+				background: var(--rail);
+				border-right: 1px solid var(--border);
+				padding: 48px 10px 12px;
+				display: flex;
+				flex-direction: column;
+				gap: 2px;
+			}
+			nav input.search {
+				width: 100%;
+				margin-bottom: 10px;
+				-webkit-app-region: no-drag;
+			}
+			nav button {
+				font: inherit;
+				text-align: left;
+				border: 0;
+				border-radius: 7px;
+				padding: 6px 10px;
+				background: none;
+				color: var(--foreground);
+			}
+			nav button:hover {
+				background: var(--hover);
+			}
+			nav button[aria-current="page"] {
+				background: var(--selected);
+				font-weight: 550;
+			}
+			main {
+				overflow-y: auto;
+				padding: 18px 28px 28px;
+				display: grid;
+				align-content: start;
+				gap: 16px;
+			}
+			header {
+				display: flex;
+				align-items: center;
+				gap: 12px;
+				min-height: 26px;
+				-webkit-app-region: drag;
+			}
+			header .crumb {
+				flex: 1;
+				color: var(--muted-foreground);
+			}
+			header .crumb b {
+				color: var(--foreground);
+				font-weight: 550;
+			}
+			header button {
+				-webkit-app-region: no-drag;
+			}
+			h2 {
+				margin: 8px 0 0;
+				font-size: 12px;
+				font-weight: 550;
+				color: var(--muted-foreground);
+			}
+			.rows {
+				border: 1px solid var(--border);
+				border-radius: var(--radius);
+				background: var(--card);
+			}
+			.setting {
+				display: grid;
+				grid-template-columns: 1fr auto;
+				align-items: center;
+				gap: 16px;
+				min-height: 52px;
+				padding: 8px 14px;
+			}
+			.setting + .setting {
+				border-top: 1px solid var(--border);
+			}
+			.setting .title {
+				font-weight: 500;
+			}
+			.setting small {
+				display: block;
+			}
+			.setting .control {
+				display: flex;
+				gap: 8px;
+				justify-content: flex-end;
+				align-items: center;
+			}
+			select {
+				font: inherit;
+				font-size: 13px;
+				height: 26px;
+				padding: 0 6px;
+				border-radius: 7px;
+				border: 1px solid var(--border);
+				background: var(--card);
+				color: var(--foreground);
+			}
+			input.toggle {
+				appearance: none;
+				width: 40px;
+				height: 24px;
+				border-radius: 12px;
+				background: var(--input);
+				position: relative;
+				margin: 0;
+				transition: background 180ms var(--ease);
+			}
+			input.toggle::after {
+				content: "";
+				position: absolute;
+				top: 2px;
+				left: 2px;
+				width: 20px;
+				height: 20px;
+				border-radius: 50%;
+				background: #fff;
+				box-shadow: 0 1px 3px rgb(0 0 0 / 25%);
+				transition: transform 200ms var(--ease);
+			}
+			input.toggle:checked {
+				background: var(--primary);
+			}
+			input.toggle:checked::after {
+				transform: translateX(16px);
+			}
+			input.toggle:disabled,
+			select:disabled {
+				opacity: 0.5;
+			}
+			details > summary {
+				padding: 10px 14px;
+				font-weight: 500;
+				list-style-position: inside;
+			}
+			details[open] > summary {
+				border-bottom: 1px solid var(--border);
+			}
+			.empty {
+				color: var(--muted-foreground);
+			}
+		</style>
+	</head>
+	<body>
+		<div class="drag"></div>
+		<nav id="nav"></nav>
+		<main id="main"></main>
+		<script src="out/local-settings.js"></script>
+	</body>
+</html>

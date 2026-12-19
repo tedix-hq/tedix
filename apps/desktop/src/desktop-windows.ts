@@ -137,9 +137,11 @@ export function createDesktopWindows({
 			windowState.localChosen
 		)
 			return;
-		const shown = [windowState.mainWindow, windowState.setupWindow].some(
-			(window) => window && !window.isDestroyed() && window.isVisible(),
-		);
+		const shown = [
+			windowState.mainWindow,
+			windowState.setupWindow,
+			windowState.localSettings,
+		].some((window) => window && !window.isDestroyed() && window.isVisible());
 		if (!shown) app.dock?.hide();
 	}
 
@@ -155,10 +157,21 @@ export function createDesktopWindows({
 	 * same page the web shows, plus its This Mac and Agents sections, which
 	 * appear only here where the app's bridge exists. Cmd+, opens it, and so
 	 * does Settings… in the menu bar icon's menu; Escape or a link to another
-	 * Tedix page goes back to it.
+	 * Tedix page goes back to it. Before sign-in, on this Mac, and from the
+	 * setup or another app window, the page would need Tedix Cloud or hide the
+	 * screen in front: the app's own Settings window opens instead.
 	 */
 	function openSettings(section?: "this-mac" | "coding-tools"): void {
-		if (!windowState.mainWindow || windowState.mainWindow.isDestroyed()) return;
+		const main = windowState.mainWindow;
+		const focused = BrowserWindow.getFocusedWindow();
+		if (
+			!main ||
+			main.isDestroyed() ||
+			getAppSignIn().state !== "in" ||
+			windowState.localChosen ||
+			(focused && focused !== main)
+		)
+			return openLocalSettings(section);
 		showMain();
 		let view = windowState.settingsView;
 		if (!view) {
@@ -186,7 +199,7 @@ export function createDesktopWindows({
 					if (settings().host !== page.host) saveSettings({ host: page.host });
 				void readAppSignIn();
 			});
-			windowState.mainWindow.contentView.addChildView(view, 1);
+			main.contentView.addChildView(view, 1);
 		}
 		const path = section ? `/account/settings/${section}` : "/account/settings";
 		void view.webContents.loadURL(osPageUrl(path));
@@ -198,7 +211,61 @@ export function createDesktopWindows({
 		void readAppSignIn();
 	}
 
-	function closeSettings(): void {
+	/**
+	 * The app's own Settings window. It needs no account. Escape, Close or
+	 * the window's close button bring back the window that was in front;
+	 * opening another window from it does not.
+	 */
+	let returnTo: BrowserWindow | undefined;
+	function openLocalSettings(section?: "this-mac" | "coding-tools"): void {
+		const page =
+			section === "coding-tools" ? "account" : (section ?? "general");
+		const open = windowState.localSettings;
+		const focused = BrowserWindow.getFocusedWindow();
+		if (focused !== open) returnTo = focused ?? undefined;
+		if (open && !open.isDestroyed()) {
+			if (section)
+				void open.loadFile(join(root, "settings.html"), { hash: page });
+			open.show();
+			open.focus();
+			return;
+		}
+		const window = new BrowserWindow({
+			width: 760,
+			height: 540,
+			minWidth: 620,
+			minHeight: 420,
+			title: "Settings",
+			minimizable: false,
+			fullscreenable: false,
+			titleBarStyle: "hiddenInset",
+			backgroundColor: windowColour(),
+			webPreferences: localPage,
+		});
+		windowState.localSettings = window;
+		window.setMenuBarVisibility(false);
+		window.webContents.on("will-navigate", (event) => event.preventDefault());
+		window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+		window.on("closed", () => {
+			if (windowState.localSettings === window)
+				windowState.localSettings = undefined;
+			const back = returnTo;
+			returnTo = undefined;
+			if (windowState.quitting) return;
+			if (back && !back.isDestroyed() && back.isVisible()) back.focus();
+			updateDock();
+		});
+		void app.dock?.show();
+		void window.loadFile(join(root, "settings.html"), { hash: page });
+		void refresh();
+		void readAppSignIn();
+	}
+
+	/** `back`: the person dismissed Settings, so the prior window returns. */
+	function closeSettings(back = false): void {
+		const local = windowState.localSettings;
+		if (!back) returnTo = undefined;
+		if (local && !local.isDestroyed()) local.close();
 		if (!windowState.settingsView?.getVisible()) return;
 		windowState.settingsView.setVisible(false);
 		windowState.layoutMain();

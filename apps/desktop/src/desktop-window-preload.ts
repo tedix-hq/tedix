@@ -16,7 +16,7 @@ export function localPagePreferences(root: string): WebPreferences {
 	};
 }
 
-/** Resolves IPC from Settings or Set up this Mac to its owning window. */
+/** Resolves IPC from either Settings or Set up this Mac to its owning window. */
 export function fromLocalPage(event: IpcMainInvokeEvent): BrowserWindow {
 	if (
 		windowState.settingsView &&
@@ -24,6 +24,9 @@ export function fromLocalPage(event: IpcMainInvokeEvent): BrowserWindow {
 		windowState.mainWindow
 	)
 		return windowState.mainWindow;
+	const local = windowState.localSettings;
+	if (local && !local.isDestroyed() && event.sender === local.webContents)
+		return local;
 	const window = windowState.setupWindow;
 	if (!window || window.isDestroyed() || event.sender !== window.webContents)
 		throw new Error("Not allowed");

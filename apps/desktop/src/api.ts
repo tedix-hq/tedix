@@ -49,6 +49,8 @@ export interface PanelState {
 		update: Pick<UpdateView, "kind" | "text">;
 		appearance: Appearance;
 		localWorkspace: boolean;
+		/** The folder Tedix on this Mac works on, once one was chosen. */
+		localFolder?: string;
 		localClaude?: {
 			connection: LocalClaudeConnection;
 			working?: string;

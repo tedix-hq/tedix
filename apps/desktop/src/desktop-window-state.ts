@@ -14,6 +14,8 @@ export const windowState: {
 	os?: WebContentsView;
 	loginBanner?: WebContentsView;
 	settingsView?: WebContentsView;
+	/** Settings without Tedix Cloud: before sign-in, in setup and on this Mac. */
+	localSettings?: BrowserWindow;
 	setupWindow?: BrowserWindow;
 	/** The person chose Try it on this Mac in the first-run setup. */
 	localChosen: boolean;

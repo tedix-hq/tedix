@@ -46,6 +46,14 @@ commands. The shared shell CLI and background runners are managed by Tedix.
   The app menu is short too: About, **Check for Updates…**, **Settings…**
   (`Cmd+,`), Hide and Quit; **File → New Chat** is `Cmd+N`. Opened at login, Tedix
   starts in the menu bar without a window.
+- **Change settings before you sign in.** Signed in, **Settings…** opens the
+  Tedix Settings page in the Tedix window. Before sign-in, during setup, in
+  Tedix on this Mac, or after its start failed, it opens a small Settings
+  window instead: appearance, Open at login and task notifications under
+  General, your folder and models under Tedix on this Mac, the pages that
+  need an account under Account, and diagnostics folded under Advanced.
+  Search finds any of them. Escape or **Close** returns to the window you
+  were using.
 - **See and pause machine tools.** On a Mac that serves machine tools, the
   menu bar menu has **Pause Machine Tools** (or **Resume Machine Tools**) and
   a line for machine writes waiting for your approval. **Settings → This
