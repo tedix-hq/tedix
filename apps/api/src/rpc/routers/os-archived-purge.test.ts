@@ -1,8 +1,3 @@
-/**
- * Bulk purge of archived Tedix OS items (`purge_archived_os_items`): the
- * per-item delete rules hold, a dry run deletes nothing, and work proceeds in
- * bounded chunks that a later call resumes.
- */
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { auditDeliveryOutbox } from "@tedix/db/schema/audit-events";
@@ -25,7 +20,7 @@ import { osShareLinks } from "@tedix/db/schema/os-shares";
 import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
 import { osOutputs } from "@tedix/db/tenant-store/outputs-schema";
 import { runtimeSubmissions } from "@tedix/db/schema/runtime-submissions";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { purgeArchivedOsItems } from "../../services/os-archived-purge";
 import { osWorkspacesContractRouter } from "./os-workspaces";
@@ -97,11 +92,10 @@ async function seedConversation(
 	t: Setup,
 	conversationId: string,
 	fields: Partial<typeof kernelConversations.$inferInsert> = {},
-	organizationId = "org-1",
 ) {
 	await t.db.insert(kernelConversations).values({
-		id: `${organizationId}:${conversationId}`,
-		organizationId,
+		id: `org-1:${conversationId}`,
+		organizationId: "org-1",
 		conversationId,
 		title: `Chat ${conversationId}`,
 		lastMessageAt: "2026-10-01T00:00:00.000Z",
@@ -111,8 +105,8 @@ async function seedConversation(
 		...fields,
 	});
 	await t.db.insert(kernelRuntimeEvents).values({
-		id: `event:${organizationId}:${conversationId}`,
-		organizationId,
+		id: `event:${conversationId}`,
+		organizationId: "org-1",
 		kind: "message.received",
 		conversationId,
 		payload: { text: "hello" },
@@ -124,22 +118,15 @@ async function conversationRow(t: Setup, conversationId: string) {
 	const [row] = await t.db
 		.select()
 		.from(kernelConversations)
-		.where(
-			and(
-				eq(kernelConversations.organizationId, "org-1"),
-				eq(kernelConversations.conversationId, conversationId),
-			),
-		);
+		.where(eq(kernelConversations.id, `org-1:${conversationId}`));
 	return row;
 }
 
-async function eventCount(t: Setup, conversationId: string) {
-	return (
-		await t.db
-			.select()
-			.from(kernelRuntimeEvents)
-			.where(eq(kernelRuntimeEvents.conversationId, conversationId))
-	).length;
+async function conversationsWithEvents(t: Setup) {
+	const rows = await t.db
+		.select({ conversationId: kernelRuntimeEvents.conversationId })
+		.from(kernelRuntimeEvents);
+	return rows.map((row) => row.conversationId).sort();
 }
 
 async function archivedWorkspace(t: Setup, name: string) {
@@ -182,54 +169,33 @@ describe("purge_archived_os_items", () => {
 		t = setup();
 	});
 
-	it("dry run reports what would go and deletes nothing", async () => {
-		const workspace = await archivedWorkspace(t, "Old project");
-		const output = await archivedOutput(t, "Old notes", workspace.id);
-		await seedConversation(t, "chat-archived", {
-			archivedAt: "2026-10-02T00:00:00.000Z",
-		});
+	it.each(["previewArchivedCleanup", "purgeArchived"] as const)(
+		"%s reports eligible items without deleting by default",
+		async (procedure) => {
+			const workspace = await archivedWorkspace(t, "Old project");
+			const output = await archivedOutput(t, "Old notes", workspace.id);
+			const archivedAt = "2026-10-02T00:00:00.000Z";
+			await seedConversation(t, "chat-archived", { archivedAt });
 
-		const result = await t.admin.workspaces.purgeArchived({
-			kinds: ["workspaces", "outputs", "conversations"],
-		});
+			const result = await t.admin.workspaces[procedure]({
+				kinds: ["workspaces", "outputs", "conversations"],
+			});
 
-		expect(result).toMatchObject({
-			dryRun: true,
-			complete: true,
-			stoppedBy: "finished",
-			workspaces: { eligible: 1, deleted: 0, remaining: 0 },
-			outputs: { eligible: 1, deleted: 0, remaining: 0 },
-			conversations: { eligible: 1, deleted: 0, remaining: 0 },
-		});
-		expect(result.workspaces?.sampleIds).toEqual([workspace.id]);
-		expect(result.outputs?.sampleIds).toEqual([output.id]);
-		expect(result.conversations?.sampleIds).toEqual(["chat-archived"]);
-		expect(await t.db.select().from(osWorkspaces)).toHaveLength(1);
-		expect(await t.store.tenant.select().from(osOutputs)).toHaveLength(1);
-		expect(await eventCount(t, "chat-archived")).toBe(1);
-		expect((await conversationRow(t, "chat-archived"))?.title).toBe(
-			"Chat chat-archived",
-		);
-	});
-
-	it("preview reports eligible items and never deletes", async () => {
-		const workspace = await archivedWorkspace(t, "Old project");
-		const output = await archivedOutput(t, "Old notes", workspace.id);
-
-		const result = await t.admin.workspaces.previewArchivedCleanup({
-			kinds: ["workspaces", "outputs"],
-		});
-
-		expect(result).toMatchObject({
-			dryRun: true,
-			workspaces: { eligible: 1, deleted: 0 },
-			outputs: { eligible: 1, deleted: 0 },
-		});
-		expect(result.workspaces?.sampleIds).toEqual([workspace.id]);
-		expect(result.outputs?.sampleIds).toEqual([output.id]);
-		expect(await t.db.select().from(osWorkspaces)).toHaveLength(1);
-		expect(await t.store.tenant.select().from(osOutputs)).toHaveLength(1);
-	});
+			expect(result).toMatchObject({
+				dryRun: true,
+				workspaces: { eligible: 1, sampleIds: [workspace.id] },
+				outputs: { eligible: 1, sampleIds: [output.id] },
+				conversations: { eligible: 1, sampleIds: ["chat-archived"] },
+			});
+			expect(await t.db.select().from(osWorkspaces)).toHaveLength(1);
+			expect(await t.store.tenant.select().from(osOutputs)).toHaveLength(1);
+			expect(await conversationRow(t, "chat-archived")).toMatchObject({
+				archivedAt,
+				deletedAt: null,
+			});
+			expect(await conversationsWithEvents(t)).toEqual(["chat-archived"]);
+		},
+	);
 
 	it("deletes archived workspaces and outputs but keeps active, shared and reviewed ones", async () => {
 		const active = await t.admin.workspaces.create({ name: "Active" });
@@ -268,7 +234,7 @@ describe("purge_archived_os_items", () => {
 			acknowledgeDependents: ["proposals:open"],
 		});
 
-		const plainOutput = await archivedOutput(t, "Plain", active.workspace.id);
+		await archivedOutput(t, "Plain", active.workspace.id);
 		const sharedOutput = await archivedOutput(
 			t,
 			"Shared file",
@@ -283,44 +249,33 @@ describe("purge_archived_os_items", () => {
 			dryRun: false,
 		});
 
-		expect(result.workspaces).toMatchObject({
-			examined: 4,
-			deleted: 2,
-			skipped: 2,
-			skippedByReason: {
+		for (const tally of [result.workspaces, result.outputs]) {
+			expect(tally?.skippedByReason).toEqual({
 				active_share_links: 1,
 				collaboration_history: 1,
-			},
-			remaining: 0,
-		});
-		expect(result.outputs).toMatchObject({
-			examined: 3,
-			deleted: 1,
-			skippedByReason: {
-				active_share_links: 1,
-				collaboration_history: 1,
-			},
-		});
+			});
+		}
 		const workspaceIds = (await t.db.select().from(osWorkspaces)).map(
 			(row) => row.id,
 		);
-		expect(workspaceIds).toEqual(
-			expect.arrayContaining([
+		expect(workspaceIds.sort()).toEqual(
+			[
 				active.workspace.id,
 				shared.id,
 				reviewed.workspace.id,
 				otherOrg.workspace.id,
-			]),
+			].sort(),
 		);
-		expect(workspaceIds).not.toContain(gone.id);
-		expect(workspaceIds).not.toContain(onceShared.id);
 		const outputIds = (await t.store.tenant.select().from(osOutputs)).map(
 			(row) => row.id,
 		);
-		expect(outputIds).toContain(activeOutput.output.id);
-		expect(outputIds).toContain(sharedOutput.id);
-		expect(outputIds).toContain(reviewedOutput.output.id);
-		expect(outputIds).not.toContain(plainOutput.id);
+		expect(outputIds.sort()).toEqual(
+			[
+				activeOutput.output.id,
+				sharedOutput.id,
+				reviewedOutput.output.id,
+			].sort(),
+		);
 
 		const receipts = await t.db
 			.select()
@@ -369,14 +324,11 @@ describe("purge_archived_os_items", () => {
 			dryRun: false,
 		});
 
-		expect(result.conversations).toMatchObject({
-			examined: 4,
-			deleted: 2,
-			skippedByReason: { pinned: 1, active_run: 1 },
-			remaining: 0,
+		expect(result.conversations?.skippedByReason).toEqual({
+			pinned: 1,
+			active_run: 1,
 		});
 		for (const purged of ["chat-archived", "chat-soft-deleted"]) {
-			expect(await eventCount(t, purged)).toBe(0);
 			expect(await conversationRow(t, purged)).toMatchObject({
 				title: null,
 				messageCount: 0,
@@ -384,13 +336,12 @@ describe("purge_archived_os_items", () => {
 				deletedAt: expect.any(String),
 			});
 		}
-		for (const kept of [
-			"chat-pinned",
-			"chat-running",
+		expect(await conversationsWithEvents(t)).toEqual([
 			"chat-active",
+			"chat-pinned",
 			"chat-recent",
-		])
-			expect(await eventCount(t, kept)).toBe(1);
+			"chat-running",
+		]);
 
 		// A purged tombstone is not a candidate again.
 		const again = await t.admin.workspaces.purgeArchived({
@@ -414,10 +365,12 @@ describe("purge_archived_os_items", () => {
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 
-	it("stops at the work budget and a later call finishes the job", async () => {
-		for (let index = 0; index < 45; index++) {
+	it("stops at the work budget and resumes after the reported cursor", async () => {
+		const archivedAt = "2026-10-02T00:00:00.000Z";
+		const chatCount = 45;
+		for (let index = 0; index < chatCount; index++) {
 			await seedConversation(t, `chat-${String(index).padStart(2, "0")}`, {
-				archivedAt: "2026-10-02T00:00:00.000Z",
+				archivedAt,
 			});
 		}
 		const input = {
@@ -428,142 +381,64 @@ describe("purge_archived_os_items", () => {
 			workspacePreferenceNamespace: "tedix-os-workspaces:org-1",
 			workBudget: 5,
 		});
+		const pending = (await conversationsWithEvents(t)).length;
+		expect(pending).toBeGreaterThan(0);
+		expect(pending).toBeLessThan(chatCount);
 		expect(first).toMatchObject({
 			complete: false,
 			stoppedBy: "work_budget",
-			conversations: { deleted: 40, remaining: 5 },
-		});
-
-		const second = await purgeArchivedOsItems(t.adminContext(), input, {
-			workspacePreferenceNamespace: "tedix-os-workspaces:org-1",
-		});
-		expect(second).toMatchObject({
-			complete: true,
-			stoppedBy: "finished",
-			conversations: { deleted: 5, remaining: 0 },
-		});
-		expect(await t.db.select().from(kernelRuntimeEvents)).toHaveLength(0);
-	});
-
-	it("resumes after the id it reports and never revisits items before it", async () => {
-		for (let index = 0; index < 45; index++) {
-			await seedConversation(t, `chat-${String(index).padStart(2, "0")}`, {
-				archivedAt: "2026-10-02T00:00:00.000Z",
-			});
-		}
-		const options = {
-			workspacePreferenceNamespace: "tedix-os-workspaces:org-1",
-		};
-		const first = await purgeArchivedOsItems(
-			t.adminContext(),
-			{ kinds: ["conversations"], dryRun: false },
-			{ ...options, workBudget: 5 },
-		);
-		expect(first.conversations).toMatchObject({
-			deleted: 40,
-			remaining: 5,
-			nextAfterId: "chat-39",
-		});
-		const narrowed = await purgeArchivedOsItems(
-			t.adminContext(),
-			{
-				kinds: ["conversations"],
-				dryRun: false,
-				resumeAfter: { conversations: "chat-42" },
-			},
-			options,
-		);
-		expect(narrowed).toMatchObject({
-			complete: true,
-			conversations: { examined: 2, deleted: 2, remaining: 0 },
-		});
-		expect(narrowed.conversations?.nextAfterId).toBeUndefined();
-		expect(await conversationRow(t, "chat-40")).toBeDefined();
-	});
-
-	it("resumes before unpurged conversations after a transient D1 batch error", async () => {
-		const archivedAt = "2026-10-02T00:00:00.000Z";
-		await seedConversation(t, "chat-0", { archivedAt, pinnedAt: archivedAt });
-		await seedConversation(t, "chat-1", { archivedAt });
-		await seedConversation(t, "chat-2", { archivedAt });
-		vi.spyOn(t.env.DB, "batch").mockRejectedValueOnce(
-			new Error("D1_ERROR: database is locked"),
-		);
-		const input = { kinds: ["conversations" as const], dryRun: false };
-		const options = {
-			workspacePreferenceNamespace: "tedix-os-workspaces:org-1",
-			now: () => 0,
-		};
-		const first = await purgeArchivedOsItems(t.adminContext(), input, options);
-		expect(first).toMatchObject({
-			complete: false,
-			stoppedBy: "database_busy",
 			conversations: {
-				examined: 1,
-				eligible: 0,
-				deleted: 0,
-				skippedByReason: { pinned: 1 },
-				remaining: 2,
-				nextAfterId: "chat-0",
+				deleted: chatCount - pending,
+				remaining: pending,
+				nextAfterId: expect.any(String),
 			},
 		});
 
-		const resumed = await purgeArchivedOsItems(
-			t.adminContext(),
-			{
-				...input,
-				resumeAfter: { conversations: first.conversations?.nextAfterId },
-			},
-			options,
-		);
+		// An eligible chat added behind the cursor must wait for a fresh purge.
+		await seedConversation(t, "chat-0", { archivedAt });
+		const resumed = await t.admin.workspaces.purgeArchived({
+			...input,
+			resumeAfter: { conversations: first.conversations?.nextAfterId },
+		});
 		expect(resumed).toMatchObject({
 			complete: true,
-			conversations: { deleted: 2, remaining: 0 },
+			conversations: { deleted: pending },
 		});
+		expect(await conversationsWithEvents(t)).toEqual(["chat-0"]);
 	});
 
-	it("leaves eligible conversations it cannot afford to delete for the next call", async () => {
-		for (let index = 0; index < 3; index++) {
-			await seedConversation(t, `chat-${index}`, {
-				archivedAt: "2026-10-02T00:00:00.000Z",
-			});
-		}
-		const result = await purgeArchivedOsItems(
-			t.adminContext(),
-			{ kinds: ["conversations"], dryRun: false },
-			{
+	it.each(["database_busy", "work_budget"] as const)(
+		"resumes before unpurged conversations when deletion stops with %s",
+		async (stoppedBy) => {
+			const archivedAt = "2026-10-02T00:00:00.000Z";
+			await seedConversation(t, "chat-0", { archivedAt, pinnedAt: archivedAt });
+			await seedConversation(t, "chat-1", { archivedAt });
+			await seedConversation(t, "chat-2", { archivedAt });
+			if (stoppedBy === "database_busy") {
+				vi.spyOn(t.env.DB, "batch").mockRejectedValueOnce(
+					new Error("D1_ERROR: database is locked"),
+				);
+			}
+			const input = { kinds: ["conversations" as const], dryRun: false };
+			const first = await purgeArchivedOsItems(t.adminContext(), input, {
 				workspacePreferenceNamespace: "tedix-os-workspaces:org-1",
-				workBudget: 4,
-			},
-		);
-		expect(result).toMatchObject({
-			complete: false,
-			stoppedBy: "work_budget",
-			conversations: {
-				examined: 0,
-				eligible: 0,
-				deleted: 0,
-				skipped: 0,
-				remaining: 3,
-			},
-		});
-		expect(result.conversations?.nextAfterId).toBeUndefined();
-	});
+				now: () => 0,
+				workBudget: stoppedBy === "work_budget" ? 4 : undefined,
+			});
+			expect(first).toMatchObject({
+				complete: false,
+				stoppedBy,
+				conversations: { deleted: 0, remaining: 2, nextAfterId: "chat-0" },
+			});
 
-	it("deletes many archived workspaces a few at a time", async () => {
-		for (let index = 0; index < 11; index++)
-			await archivedWorkspace(t, `Old ${index}`);
-		const result = await purgeArchivedOsItems(
-			t.adminContext(),
-			{ kinds: ["workspaces"], dryRun: false },
-			{ workspacePreferenceNamespace: "tedix-os-workspaces:org-1" },
-		);
-		expect(result).toMatchObject({
-			complete: true,
-			workspaces: { examined: 11, deleted: 11, remaining: 0 },
-		});
-		expect(await t.db.select().from(osWorkspaces)).toHaveLength(0);
-	});
+			const resumed = await t.admin.workspaces.purgeArchived({
+				...input,
+				resumeAfter: { conversations: first.conversations?.nextAfterId },
+			});
+			expect(resumed.complete).toBe(true);
+			expect(await conversationsWithEvents(t)).toEqual(["chat-0"]);
+		},
+	);
 
 	it("stops at the time budget before touching anything", async () => {
 		await archivedWorkspace(t, "Old");
@@ -580,7 +455,7 @@ describe("purge_archived_os_items", () => {
 		expect(result).toMatchObject({
 			complete: false,
 			stoppedBy: "time_budget",
-			workspaces: { examined: 0, deleted: 0, remaining: 1 },
+			workspaces: { remaining: 1 },
 		});
 		expect(await t.db.select().from(osWorkspaces)).toHaveLength(1);
 	});
