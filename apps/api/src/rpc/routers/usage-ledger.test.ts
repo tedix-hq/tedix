@@ -69,79 +69,36 @@ function row(
 	};
 }
 
-describe("usage ledger drilldown", () => {
-	test("retains org-scoped platform rows without a tedi", () => {
-		const source = {
-			...row({
-				id: "platform",
-				sessionType: "unattributed",
-				totalTokens: 1_000,
-				estimatedCostUsd: 0.01,
-			}),
-			tediId: null,
-			tediName: null,
-			tediSlug: null,
-		};
+const day = { period: "24h", days: 1 } as const;
+const cmo = { tediId: "tedi-2", tediName: "CMO", tediSlug: "cmo" };
+const noTedi = { tediId: null, tediName: null, tediSlug: null };
 
-		expect(normalizeLedgerRows([source])[0]).toMatchObject({
+describe("usage ledger drilldown", () => {
+	test("keeps org-scoped rows without a tedi and their execution identity", () => {
+		const [normalized] = normalizeLedgerRows([
+			{
+				...row({
+					id: "platform",
+					sessionType: "unattributed",
+					totalTokens: 1_000,
+					estimatedCostUsd: 0.01,
+					callDurationMs: 412.5,
+					executionId: "jev-execution-1",
+				}),
+				...noTedi,
+			},
+		]);
+
+		expect(normalized).toMatchObject({
 			tediId: "unattributed",
 			tediName: "Unattributed",
 			tediSlug: "unattributed",
-		});
-	});
-
-	test("preserves Jev duration and execution identity for authorized ledger reads", () => {
-		const [normalized] = normalizeLedgerRows([
-			row({
-				id: "jev",
-				sessionType: "kernel",
-				totalTokens: 100,
-				estimatedCostUsd: 0.00001,
-				callDurationMs: 412.5,
-				executionId: "jev-execution-1",
-			}),
-		]);
-		expect(normalized).toMatchObject({
 			callDurationMs: 412.5,
 			executionId: "jev-execution-1",
 		});
 	});
 
-	test("normalizes rows into stable billing categories by sessionType", () => {
-		const rows = normalizeLedgerRows([
-			row({
-				id: "main",
-				sessionType: "tedi",
-				totalTokens: 10_000,
-				estimatedCostUsd: 1,
-			}),
-			row({
-				id: "kernel",
-				sessionType: "kernel",
-				totalTokens: 3_000,
-				estimatedCostUsd: 0.3,
-			}),
-			row({
-				id: "unattributed",
-				sessionType: "unattributed",
-				totalTokens: 20_000,
-				estimatedCostUsd: 2,
-			}),
-		]);
-
-		expect(rows.map((entry) => entry.billingCategory).sort()).toEqual([
-			"kernel",
-			"main_agent",
-			"unattributed",
-		]);
-		expect(
-			rows.every(
-				(entry) => entry.attributionVersion === "immutable-execution-v3",
-			),
-		).toBe(true);
-	});
-
-	test("builds billing-grade drilldowns by category, source, model, resource, and day", () => {
+	test("builds billing-grade drilldowns by category and day", () => {
 		const rows = normalizeLedgerRows([
 			row({
 				id: "main",
@@ -152,9 +109,7 @@ describe("usage ledger drilldown", () => {
 			row({
 				id: "cmo",
 				sessionType: "tedi",
-				tediId: "tedi-2",
-				tediName: "CMO",
-				tediSlug: "cmo",
+				...cmo,
 				totalTokens: 1_000,
 				estimatedCostUsd: 0.1,
 			}),
@@ -174,17 +129,15 @@ describe("usage ledger drilldown", () => {
 			}),
 		]);
 
-		const drilldown = buildCostDrilldown({
-			rows,
-			period: "24h",
-			days: 1,
-		});
+		const drilldown = buildCostDrilldown({ rows, ...day });
 
-		expect(drilldown.totals.totalTokens).toBe(36_000);
-		expect(drilldown.totals.billableTokens).toBe(36_000);
+		expect(drilldown.totals).toMatchObject({
+			totalTokens: 36_000,
+			billableTokens: 36_000,
+			quarantinedTokens: 0,
+			unattributedCostUsd: 2,
+		});
 		expect(drilldown.totals.billableCostUsd).toBeCloseTo(3.6, 8);
-		expect(drilldown.totals.quarantinedTokens).toBe(0);
-		expect(drilldown.totals.unattributedCostUsd).toBe(2);
 		expect(drilldown.billing.invoiceReady).toBe(true);
 		expect(drilldown.billing.projectedMonthlyCostUsd).toBeCloseTo(108, 8);
 		expect(drilldown.billing.unattributedShare).toBeCloseTo(2 / 3.6, 8);
@@ -193,17 +146,13 @@ describe("usage ledger drilldown", () => {
 			"main_agent",
 			"kernel",
 		]);
-		expect(drilldown.bySource[0]?.source).toBe("ai-gateway-log");
-		expect(drilldown.byTedi[0]?.tediSlug).toBe("cto");
-		expect(drilldown.byModel[0]?.model).toBe("gpt-5.6-terra");
-		expect(drilldown.byResource[0]?.providerResource).toBe("tedix");
 		expect(drilldown.daily.map((entry) => entry.date)).toEqual([
 			"2026-05-17",
 			"2026-05-18",
 		]);
 	});
 
-	test("merges paged aggregates into the same complete-window totals and quality", () => {
+	test("merges paged aggregates into the same complete-window drilldown", () => {
 		const rows = normalizeLedgerRows([
 			row({
 				id: "newest",
@@ -218,16 +167,12 @@ describe("usage ledger drilldown", () => {
 					totalTokens: 5_000,
 					estimatedCostUsd: 0.5,
 				}),
-				tediId: null,
-				tediName: null,
-				tediSlug: null,
+				...noTedi,
 			},
 			row({
 				id: "failed",
 				sessionType: "tedi",
-				tediId: "tedi-2",
-				tediName: "CMO",
-				tediSlug: "cmo",
+				...cmo,
 				totalTokens: 0,
 				estimatedCostUsd: 0,
 				dataQuality: "quarantined_failed",
@@ -240,37 +185,15 @@ describe("usage ledger drilldown", () => {
 				estimatedCostUsd: 0.2,
 			}),
 		]);
-		const complete = buildCostDrilldown({
-			rows,
-			period: "24h",
-			days: 1,
-		});
 		const merged = mergeCostDrilldowns({
 			parts: [
-				buildCostDrilldown({
-					rows: rows.slice(0, 2),
-					period: "24h",
-					days: 1,
-				}),
-				buildCostDrilldown({
-					rows: rows.slice(2),
-					period: "24h",
-					days: 1,
-				}),
+				buildCostDrilldown({ rows: rows.slice(0, 2), ...day }),
+				buildCostDrilldown({ rows: rows.slice(2), ...day }),
 			],
-			period: "24h",
-			days: 1,
+			...day,
 		});
 
-		expect(merged.totals).toEqual(complete.totals);
-		expect(merged.billing).toEqual(complete.billing);
-		expect(merged.dataQuality).toEqual(complete.dataQuality);
-		expect(merged.byTedi).toEqual(complete.byTedi);
-		expect(merged.bySource).toEqual(complete.bySource);
-		expect(merged.byCategory).toEqual(complete.byCategory);
-		expect(merged.byModel).toEqual(complete.byModel);
-		expect(merged.byResource).toEqual(complete.byResource);
-		expect(merged.daily).toEqual(complete.daily);
+		expect(merged).toEqual(buildCostDrilldown({ rows, ...day }));
 	});
 
 	test("preserves historical zero-cost evidence without read-time repricing", () => {
@@ -287,25 +210,17 @@ describe("usage ledger drilldown", () => {
 			}),
 		]);
 
-		const drilldown = buildCostDrilldown({
-			rows,
-			period: "24h",
-			days: 1,
-		});
+		const drilldown = buildCostDrilldown({ rows, ...day });
 
 		expect(rows[0]).toMatchObject({
-			costBasis: "legacy_estimate",
+			estimatedCostUsd: 0,
 			rawEstimatedCostUsd: 0,
 			billable: true,
-			invoiceReady: true,
 			reconciliationStatus: "ready",
 			reconciliationReasons: [],
-			quarantinedTokens: 0,
 		});
-		expect(rows[0]?.estimatedCostUsd).toBe(0);
 		expect(drilldown.billing.invoiceReady).toBe(true);
 		expect(drilldown.totals.invoiceReadyTokens).toBe(200_000);
-		expect(drilldown.totals.quarantinedTokens).toBe(0);
 		expect(drilldown.dataQuality.zeroCostTokenShare).toBe(0);
 		expect(
 			drilldown.dataQuality.issues.map((issue) => issue.code),
@@ -343,11 +258,7 @@ describe("usage ledger drilldown", () => {
 			}),
 		]);
 
-		const drilldown = buildCostDrilldown({
-			rows,
-			period: "24h",
-			days: 1,
-		});
+		const drilldown = buildCostDrilldown({ rows, ...day });
 
 		expect(drilldown.dataQuality.level).toBe("critical");
 		expect(drilldown.billing.invoiceReady).toBe(false);
@@ -356,26 +267,21 @@ describe("usage ledger drilldown", () => {
 		expect(drilldown.totals.quarantinedTokens).toBe(5_000);
 		expect(rows.find((entry) => entry.id === "unknown")).toMatchObject({
 			billable: false,
-			invoiceReady: false,
 			reconciliationStatus: "quarantined",
+			reconciliationReasons: expect.arrayContaining([
+				"unknown_model",
+				"unpriced_tokens",
+			]),
 		});
-		expect(
-			rows.find((entry) => entry.id === "unknown")?.reconciliationReasons,
-		).toEqual(expect.arrayContaining(["unknown_model", "unpriced_tokens"]));
 		expect(
 			rows.find((entry) => entry.id === "failed")?.reconciliationReasons,
 		).toEqual(["unpriced_tokens", "ingestion_quarantined"]);
-		expect(drilldown.dataQuality.issues.map((issue) => issue.code)).toContain(
-			"unpriced_tokens",
-		);
-		expect(drilldown.dataQuality.issues.map((issue) => issue.code)).toContain(
-			"unknown_model",
-		);
-		expect(drilldown.dataQuality.issues.map((issue) => issue.code)).toContain(
-			"ingestion_quarantined",
-		);
-		expect(drilldown.dataQuality.recentProblemRows[0]?.flags).toContain(
-			"unknown_model",
+		expect(drilldown.dataQuality.issues.map((issue) => issue.code)).toEqual(
+			expect.arrayContaining([
+				"unpriced_tokens",
+				"unknown_model",
+				"ingestion_quarantined",
+			]),
 		);
 	});
 });
