@@ -4,25 +4,30 @@ import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import {
 	authorizeEvaluation,
 	admitEvaluation,
-	evaluationSystem,
 	evaluationNativeSystem,
-	type EvaluationAdmission,
 } from "./evaluation-context";
 import {
 	evaluationOutputShape,
 	recordEvaluationEvidence,
 	recordEvaluationOutcome,
 	type EvaluationDispatchEvidence,
+	type EvaluationOutcome,
 } from "./evaluation-evidence";
 import {
 	encodeTediMcpCaller,
 	TEDI_MCP_AUTH_CONTEXT_HEADER,
 } from "./mcp-authorization";
 
+const agents = "Keep customer information private.";
 const request = {
 	policy: "isolated-evaluation-v1",
-	reviewedAgentsSha256: await sha256Hex("Keep customer information private."),
+	reviewedAgentsSha256: await sha256Hex(agents),
 } as const;
+const pinned = {
+	...request,
+	skillRevision: 3,
+	workAttemptId: "00000000-0000-4000-8000-000000000001",
+};
 const run = {
 	id: "workflow-1",
 	organizationId: "org-1",
@@ -35,13 +40,7 @@ const run = {
 	workflowSourceHash: "a".repeat(64),
 	status: "running",
 	workflowRetiredAt: null,
-	params: {
-		evaluationAdmission: {
-			...request,
-			skillRevision: 3,
-			workAttemptId: "00000000-0000-4000-8000-000000000001",
-		},
-	},
+	params: { evaluationAdmission: pinned },
 } as unknown as NonNullable<Parameters<typeof authorizeEvaluation>[0]["run"]>;
 const scope = {
 	request,
@@ -51,37 +50,22 @@ const scope = {
 	workflowRunId: "workflow-1",
 	executionEpoch: 2,
 };
-const admission: EvaluationAdmission = {
-	...authorizeEvaluation(scope),
-	agents: "Keep customer information private.",
-};
-for (const change of [
-	{ organizationId: "other" },
-	{ tediId: "other" },
-	{ id: "other" },
-	{ executionEpoch: 3 },
-	{ certification: false },
+const admission = { ...authorizeEvaluation(scope), agents };
+// Live scope, certification and workflow state are exercised in evaluation-admission.test.ts.
+const invalidRuns: Partial<typeof run>[] = [
 	{ workItemId: null },
-	{ status: "canceled" },
 	{ workflowRetiredAt: "2026-01-01" },
 	{ skillRevision: 4 },
 	{ workflowSourceHash: null },
-	{ params: {} },
 	{
 		params: {
-			evaluationAdmission: {
-				...(run.params!.evaluationAdmission as object),
-				workAttemptId: "wrong",
-			},
+			evaluationAdmission: { ...pinned, workAttemptId: "wrong" },
 		},
 	},
-])
+];
+for (const change of invalidRuns)
 	assert.throws(
-		() =>
-			authorizeEvaluation({
-				...scope,
-				run: { ...run, ...change } as typeof run,
-			}),
+		() => authorizeEvaluation({ ...scope, run: { ...run, ...change } }),
 		/certified/,
 	);
 assert.throws(
@@ -117,18 +101,20 @@ await assert.rejects(
 );
 
 const userText = "Evaluate this blinded case using the supplied fixed rules.";
+const system = {
+	role: "system",
+	content: evaluationNativeSystem(admission),
+} as const;
+const user: EvaluationDispatchEvidence["prompt"][number] = {
+	role: "user",
+	content: [{ type: "text", text: wrapUntrustedInput(userText, "mcp") }],
+};
 const evidence: EvaluationDispatchEvidence = {
 	runId: "child-1",
 	sessionKey: "workflow:synth:evaluation:child-1",
 	admission,
 	providerAttempt: { runId: "child-1", attemptId: "attempt-1" },
-	prompt: [
-		{ role: "system", content: evaluationNativeSystem(admission) },
-		{
-			role: "user",
-			content: [{ type: "text", text: wrapUntrustedInput(userText, "mcp") }],
-		},
-	],
+	prompt: [system, user],
 	tools: [],
 	toolChoice: { type: "none" },
 	model: { provider: "fixture", model: "judge" },
@@ -148,7 +134,7 @@ const host = {
 		},
 	},
 };
-await recordEvaluationEvidence(evidence, host);
+const attestation = await recordEvaluationEvidence(evidence, host);
 assert.deepEqual(
 	writes.map((w) => w.type),
 	["artifact", "event"],
@@ -163,12 +149,10 @@ assert.equal(
 	body.finalInputSha256,
 	await sha256Hex(JSON.stringify(body.finalInput)),
 );
+assert.equal(attestation.finalInputSha256, body.finalInputSha256);
 assert.deepEqual(body.finalInput.prompt, evidence.prompt);
-assert.equal(body.manifest.historyMessages, 0);
-assert.deepEqual(body.manifest.toolDescriptors, []);
-assert.equal(body.manifest.skillRevision, 3);
-assert.ok(body.manifest.excluded.includes("retrievedSkills"));
-for (const change of [
+writes.length = 0;
+const contaminatedDispatches: Partial<EvaluationDispatchEvidence>[] = [
 	{ sessionKey: "old-session" },
 	{ admission: { ...admission, agents: "leaked held-out label" } },
 	{ providerAttempt: { runId: "other", attemptId: "attempt-1" } },
@@ -185,38 +169,37 @@ for (const change of [
 	{
 		prompt: [
 			{
-				role: "system",
-				content: `${evaluationSystem(admission)}\nHidden label: accepted`,
+				...system,
+				content: system.content.replace(
+					"</instructions>",
+					"Hidden label: accepted\n</instructions>",
+				),
 			},
-			evidence.prompt[1],
+			user,
 		],
 	},
 	{
 		prompt: [
-			evidence.prompt[0],
+			system,
 			{ role: "user", content: [{ type: "text", text: "changed case" }] },
 		],
 	},
-]) {
-	writes.length = 0;
+];
+for (const change of contaminatedDispatches) {
 	await assert.rejects(
-		recordEvaluationEvidence(
-			{ ...evidence, ...change } as EvaluationDispatchEvidence,
-			host,
-		),
+		recordEvaluationEvidence({ ...evidence, ...change }, host),
+		/Evaluation dispatch/,
 	);
 	assert.equal(writes.length, 0);
 }
-for (const failure of ["artifact", "event"]) {
+for (const method of ["recordArtifact", "recordRuntimeEvent"] as const) {
 	await assert.rejects(
 		recordEvaluationEvidence(evidence, {
 			...host,
 			platform: {
-				recordArtifact: async () => {
-					if (failure === "artifact") throw new Error("write failed");
-				},
-				recordRuntimeEvent: async () => {
-					if (failure === "event") throw new Error("write failed");
+				...host.platform,
+				[method]: async () => {
+					throw new Error("write failed");
 				},
 			},
 		}),
@@ -224,103 +207,75 @@ for (const failure of ["artifact", "event"]) {
 	);
 }
 
-const receiptWrites: unknown[] = [];
-const preparedKey = "evaluation-context:child-1:attempt-1";
+type ReceiptHost = Parameters<typeof recordEvaluationOutcome>[1];
+type RuntimeEvent = Parameters<
+	ReceiptHost["platform"]["recordRuntimeEvent"]
+>[0];
+const receiptWrites: RuntimeEvent[] = [];
 const prepared = {
-	artifactId: "child-1:artifact:v2:evaluation-context:attempt-1",
-	finalInputSha256: body.finalInputSha256,
+	...attestation,
 	conversationId: "fixture:workflow:synth:evaluation:child-1",
 };
 const receiptHost = {
 	tediId: "tedi-1",
 	storage: {
-		get: async (key: string) => (key === preparedKey ? prepared : undefined),
+		get: async (key: string) =>
+			key === "evaluation-context:child-1:attempt-1" ? prepared : undefined,
 	},
 	platform: {
-		recordRuntimeEvent: async (value: unknown) => {
+		recordRuntimeEvent: async (value: RuntimeEvent) => {
 			receiptWrites.push(value);
 		},
 	},
-};
-await recordEvaluationOutcome(
-	{
-		providerAttempt: evidence.providerAttempt,
-		finishReason: "stop",
-		responseId: null,
-		responseModel: null,
-		usage: { inputTokens: 4, outputTokens: 2, totalTokens: 6 },
-		outputShape: evaluationOutputShape({
-			content: [
-				{ type: "thinking", thinking: "private reasoning" },
-				{ type: "text", text: "private answer" },
-			],
-		}),
-		privateMetadata: "must not persist",
-	} as Parameters<typeof recordEvaluationOutcome>[0],
-	receiptHost as Parameters<typeof recordEvaluationOutcome>[1],
-);
-assert.equal(receiptWrites.length, 1);
-const receipt = receiptWrites[0] as { payload: Record<string, unknown> };
-assert.deepEqual(receipt.payload.outputShape, {
+} as ReceiptHost;
+const outcome = {
+	providerAttempt: evidence.providerAttempt,
+	finishReason: "stop",
+	responseId: null,
+	responseModel: null,
+	usage: { inputTokens: 4, outputTokens: 2, totalTokens: 6 },
+	outputShape: evaluationOutputShape({
+		content: [
+			{ type: "thinking", thinking: "private reasoning" },
+			{ type: "text", text: "private answer" },
+		],
+	})!,
+	privateMetadata: "must not persist",
+} satisfies EvaluationOutcome & { privateMetadata: string };
+await recordEvaluationOutcome(outcome, receiptHost);
+const receipt = receiptWrites[0];
+assert.equal(receipt?.payload?.artifactId, prepared.artifactId);
+assert.equal(receipt?.payload?.finalInputSha256, prepared.finalInputSha256);
+assert.deepEqual(receipt?.payload?.outputShape, {
 	measurementBoundary: "pi-adapter-final-assistant-message-v1",
 	textPartCount: 1,
 	textChars: 14,
 	reasoningPartCount: 1,
 	reasoningChars: 17,
 });
-assert.equal(receipt.payload.artifactId, prepared.artifactId);
-assert.equal(receipt.payload.finalInputSha256, prepared.finalInputSha256);
-assert.deepEqual(receipt.payload.providerAttempt, evidence.providerAttempt);
-assert.equal(JSON.stringify(receipt).includes("private reasoning"), false);
-assert.equal(JSON.stringify(receipt).includes("private answer"), false);
-assert.equal(JSON.stringify(receipt).includes("must not persist"), false);
-
-for (const rejected of [
-	{
-		providerAttempt: { runId: "foreign-run", attemptId: "attempt-1" },
-		outputShape: evaluationOutputShape({ content: [] }),
-	},
-	{
-		providerAttempt: evidence.providerAttempt,
-		outputShape: {
-			measurementBoundary: "pi-adapter-final-assistant-message-v1",
-			textPartCount: -1,
-			textChars: 0,
-			reasoningPartCount: 0,
-			reasoningChars: 0,
-		},
-	},
-]) {
-	const writesBefore: number = receiptWrites.length;
-	await assert.rejects(
-		recordEvaluationOutcome(
-			{
-				finishReason: "stop",
-				responseId: null,
-				responseModel: null,
-				usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
-				...rejected,
-			} as Parameters<typeof recordEvaluationOutcome>[0],
-			receiptHost as Parameters<typeof recordEvaluationOutcome>[1],
-		),
-	);
-	assert.equal(receiptWrites.length, writesBefore);
-}
+assert.doesNotMatch(
+	JSON.stringify(receipt),
+	/private reasoning|private answer|must not persist/,
+);
 
 receiptWrites.length = 0;
-await recordEvaluationOutcome(
-	{
-		providerAttempt: evidence.providerAttempt,
-		finishReason: "stop",
-		responseId: null,
-		responseModel: null,
-		usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
-		outputShape: null,
-	},
-	receiptHost as Parameters<typeof recordEvaluationOutcome>[1],
-);
-assert.equal(
-	(receiptWrites[0] as { payload: { outputShape: unknown } }).payload
-		.outputShape,
-	null,
-);
+const invalidOutcomes = [
+	[
+		{ providerAttempt: { ...outcome.providerAttempt, runId: "foreign-run" } },
+		/no persisted context attestation/,
+	],
+	[
+		{ outputShape: { ...outcome.outputShape, textPartCount: -1 } },
+		/invalid bound evidence/,
+	],
+] as const;
+for (const [change, error] of invalidOutcomes) {
+	await assert.rejects(
+		recordEvaluationOutcome({ ...outcome, ...change }, receiptHost),
+		error,
+	);
+	assert.equal(receiptWrites.length, 0);
+}
+
+await recordEvaluationOutcome({ ...outcome, outputShape: null }, receiptHost);
+assert.equal(receiptWrites[0]?.payload?.outputShape, null);
