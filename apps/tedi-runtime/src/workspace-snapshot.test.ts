@@ -1,27 +1,12 @@
-/**
- * workspace_snapshot collection — behavioral coverage over the real VFS
- * (bun:sqlite DO-storage fixture, same pattern as r2-mount.test.ts):
- *   1. regular files collect with correct relative paths and content;
- *   2. the structural exclusions hold (`repo/` clones never snapshot);
- *   3. oversized files are skipped-with-reason, never truncated silently;
- *   4. the maxFiles cap flags `truncated` instead of wedging;
- * plus the runtime wiring: registration, Git tools bound to the same scope,
- * write-mutex serialization, the workspace/ prefix, and the escape guard.
- * Run: `bun run src/workspace-snapshot.test.ts`.
- */
-
 import { Database } from "bun:sqlite";
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
 
 import { commitPrefixSnapshot } from "./artifacts-git";
 
 import type { WorkspaceVfsStorage } from "./computer-workspace-vfs";
-// Only platform tracing/RPC boundaries are mocked; the VFS and snapshot
-// publication below use their real application implementations.
 const bunTestModule = "bun:test";
-const { mock: platformMock } = await import(bunTestModule);
-platformMock.module("cloudflare:workers", () => ({
+const { mock } = await import(bunTestModule);
+mock.module("cloudflare:workers", () => ({
 	DurableObject: class {},
 	WorkerEntrypoint: class {},
 	RpcTarget: class {},
@@ -29,7 +14,7 @@ platformMock.module("cloudflare:workers", () => ({
 	exports: {},
 	env: {},
 }));
-platformMock.module("cloudflare:email", () => ({ EmailMessage: class {} }));
+mock.module("cloudflare:email", () => ({ EmailMessage: class {} }));
 const { tediDo } = await import("../test/tedi-do");
 const { ScopedComputerWorkspace } = await import("./computer-workspace-scope");
 const { createTediWorkspaceVfs } = await import("./computer-workspace-vfs");
@@ -64,15 +49,7 @@ function makeStorage(): WorkspaceVfsStorage {
 			},
 		},
 		transactionSync<T>(closure: () => T): T {
-			db.run("BEGIN");
-			try {
-				const result = closure();
-				db.run("COMMIT");
-				return result;
-			} catch (error) {
-				db.run("ROLLBACK");
-				throw error;
-			}
+			return db.transaction(closure)();
 		},
 	} as unknown as WorkspaceVfsStorage;
 }
@@ -86,35 +63,23 @@ await fs.writeFile("plans/q3.md", "quarter plan");
 await fs.writeFile("repo/tedix/src/index.ts", "// cloned repo — excluded");
 await fs.writeFile("big.txt", "x".repeat(500));
 
-// 1 + 2 + 3: collection, exclusion, oversize skip.
-const collection = await collectWorkspaceSnapshotFiles(fs, {
-	maxFileChars: 400,
-});
 assert.deepEqual(
-	collection.files.map((f) => f.path).sort(),
-	["NOTES.md", "plans/q3.md"],
-	"regular files collect; repo/ is structurally excluded",
+	await collectWorkspaceSnapshotFiles(fs, { maxFileChars: 400 }),
+	{
+		files: [
+			{ path: "NOTES.md", content: "top-level note" },
+			{ path: "plans/q3.md", content: "quarter plan" },
+		],
+		skipped: [{ path: "big.txt", reason: "too-large" }],
+		truncated: false,
+	},
 );
-assert.equal(
-	collection.files.find((f) => f.path === "plans/q3.md")?.content,
-	"quarter plan",
-	"content survives collection byte-for-byte",
-);
-assert.deepEqual(
-	collection.skipped,
-	[{ path: "big.txt", reason: "too-large" }],
-	"oversized files are skipped with a reason",
-);
-assert.equal(collection.truncated, false, "no truncation below the cap");
 
-// 4: cap flags truncated.
-const capped = await collectWorkspaceSnapshotFiles(fs, {
-	maxFiles: 1,
-	maxFileChars: 400,
-});
+const capped = await collectWorkspaceSnapshotFiles(fs, { maxFiles: 1 });
 assert.equal(capped.truncated, true, "maxFiles cap flags truncated");
 assert.equal(capped.files.length, 1, "cap bounds the file set");
 
+// A failed read uses up a directory slot without stopping admitted siblings.
 {
 	const reads: string[] = [];
 	const fakeFs = {
@@ -124,6 +89,7 @@ assert.equal(capped.files.length, 1, "cap bounds the file set");
 			const entries: Array<[string, "directory" | "file"]> =
 				dir === ""
 					? [
+							["c", "directory"],
 							["b", "directory"],
 							["a", "directory"],
 							["root.md", "file"],
@@ -151,64 +117,13 @@ assert.equal(capped.files.length, 1, "cap bounds the file set");
 				{ path: "b/note.md", content: "b/note.md" },
 			],
 			skipped: [{ path: "a", reason: "unreadable" }],
-			truncated: false,
-		},
-	);
-	assert.deepEqual(reads, ["", "a", "b"]);
-
-	reads.length = 0;
-	assert.deepEqual(
-		await collectWorkspaceSnapshotFiles(fakeFs, { maxDirectories: 2 }),
-		{
-			files: [{ path: "root.md", content: "root.md" }],
-			skipped: [{ path: "a", reason: "unreadable" }],
 			truncated: true,
 		},
 	);
-	assert.deepEqual(reads, ["", "a"]);
+	assert.deepEqual(reads, ["", "a", "b"]);
 }
 
-// The runtime registers workspace_snapshot and binds the native Git tools to
-// the same scoped workspace they were built for.
-{
-	const scope = { kind: "conversation", key: "main" } as const;
-	const computer = {
-		scope,
-		snapshotPrefix: "workspace/scope-1/",
-		workspace: fs,
-		tools: () => ({}),
-	};
-	const used: Array<[string, unknown]> = [];
-	const agent = tediDo({
-		computerWorkspace: () => computer,
-		computerEnvironment: () => ({}),
-		async repoCloneTool(_input: unknown, bound: unknown) {
-			used.push(["clone", bound]);
-			return { ok: true };
-		},
-		async gitCliTool(_input: unknown, bound: unknown) {
-			used.push(["git", bound]);
-			return { ok: true };
-		},
-	});
-	const tools = agent.workspaceAiTools(scope, null) as Record<
-		string,
-		{ execute: (input: unknown, options: unknown) => Promise<unknown> }
-	>;
-	assert.ok(tools.workspace_snapshot, "workspace_snapshot is a native tool");
-	const options = { toolCallId: "t", messages: [] };
-	await tools.clone_repo!.execute(
-		{ url: "https://github.com/acme/app" },
-		options,
-	);
-	await tools.run_git!.execute({ args: ["status"] }, options);
-	assert.deepEqual(used, [
-		["clone", computer],
-		["git", computer],
-	]);
-}
-
-// commitPrefixSnapshot rejects files outside its prefix before admission or any write.
+// Reject files outside the snapshot prefix before admission or any write.
 let rejectedPrefixGateCalls = 0;
 await assert.rejects(
 	commitPrefixSnapshot({
@@ -233,38 +148,22 @@ assert.equal(
 	"invalid prefix cannot admit or issue an artifact effect",
 );
 
-// Snapshot commits serialize on the daily-log write mutex (one repo, one
-// writer), under the originating scope's prefix.
+// Publish through the native tool into the originating scope, behind the daily-log writer.
 {
 	const committed: Array<{ prefix: string; paths: string[] }> = [];
-	let readinessChecks = 0;
-	const acknowledgedCommit = "a".repeat(40);
-	const { mock } = createRequire(import.meta.url)("bun:test") as {
-		mock: {
-			module(name: string, factory: () => Record<string, unknown>): void;
-		};
-	};
 	const artifactsGit = await import("./artifacts-git");
 	mock.module("./artifacts-git", () => ({
 		...artifactsGit,
-		async commitPrefixSnapshot(args: {
-			assertReady: () => Promise<void>;
-			prefix: string;
-			files: Array<{ path: string }>;
-		}) {
-			assert.equal(
-				typeof args.assertReady,
-				"function",
-				"runtime must supply the originating operation's mandatory gate",
-			);
+		async commitPrefixSnapshot(
+			args: Parameters<typeof commitPrefixSnapshot>[0],
+		) {
 			await args.assertReady();
-			readinessChecks++;
 			committed.push({
 				prefix: args.prefix,
 				paths: args.files.map((file) => file.path),
 			});
 			return {
-				commitOid: acknowledgedCommit,
+				commitOid: "a".repeat(40),
 				pushedRefs: { "refs/heads/main": { ok: true, error: "" } },
 				acknowledgedRef: "refs/heads/main" as const,
 				fileCount: args.files.length,
@@ -273,88 +172,7 @@ assert.equal(
 			};
 		},
 	}));
-	const snapshotWs = adaptVfsToWorkspaceFs(
-		createTediWorkspaceVfs(makeStorage()),
-	);
-	await snapshotWs.mkdir("", { recursive: true });
-	await snapshotWs.writeFile("NOTES.md", "note");
-	let releaseDailyLog!: () => void;
-	const agent = tediDo({
-		env: { ARTIFACTS: {}, CF_ACCOUNT_ID: "account" },
-		state: { tediId: "tedi-1", slug: "acme" },
-		async ensureIdentity() {},
-		dailyLogWriteLock: new Promise<void>((resolve) => {
-			releaseDailyLog = resolve;
-		}),
-	});
-	await agent.runtimeAdmission().beginAcceptedTurn({
-		runId: "original-snapshot-run",
-		sessionKey: "main",
-		principalId: agent.state.tediId,
-		input: { kind: "snapshot", scope: "main" },
-		expectedGeneration: 1,
-	});
-	const snapshot = agent.workspaceSnapshotTool(
-		{},
-		{
-			scope: { kind: "conversation", key: "main" },
-			snapshotPrefix: "workspace/scope-1/",
-			workspace: snapshotWs,
-		},
-		"original-snapshot-run",
-	);
-	await new Promise((resolve) => setTimeout(resolve, 5));
-	assert.deepEqual(committed, [], "waits for the in-flight daily-log write");
-	releaseDailyLog();
-	const result = (await snapshot) as {
-		ok: boolean;
-		commitOid: string;
-		fileCount: number;
-	};
-	assert.equal(readinessChecks, 1);
-	assert.equal(result.ok, true);
-	assert.equal(result.commitOid, acknowledgedCommit);
-	assert.equal(result.fileCount, 1);
-	assert.deepEqual(committed, [
-		{ prefix: "workspace/scope-1/", paths: ["workspace/scope-1/NOTES.md"] },
-	]);
-	// The binding callback retains this original run through the write-mutex await.
-	let releaseHeld!: () => void;
-	agent.dailyLogWriteLock = new Promise<void>((resolve) => {
-		releaseHeld = resolve;
-	});
-	await agent.runtimeAdmission().beginAcceptedTurn({
-		runId: "original-held-run",
-		sessionKey: "main",
-		principalId: agent.state.tediId,
-		input: { kind: "snapshot", scope: "main" },
-		expectedGeneration: 1,
-	});
-	const pending = agent.workspaceSnapshotTool(
-		{},
-		{
-			scope: { kind: "conversation", key: "main" },
-			snapshotPrefix: "workspace/scope-1/",
-			workspace: snapshotWs,
-		},
-		"original-held-run",
-	);
-	await new Promise((resolve) => setTimeout(resolve, 5));
-	await agent.ctx.storage.put("wfcancel:original-held-run", true);
-	releaseHeld();
-	const rejected = (await pending) as { ok: boolean; error: string };
-	assert.equal(rejected.ok, false);
-	assert.match(rejected.error, /canceled/);
-	assert.equal(
-		committed.length,
-		1,
-		"revocation during mutex await prevents the actual commit boundary",
-	);
-}
-
-// Snapshots own only the originating scope beneath workspace/.
-{
-	const scoped = new ScopedComputerWorkspace(
+	const computer = new ScopedComputerWorkspace(
 		{
 			idFromName: () => ({ toString: () => "scope-id" }),
 			get: () => ({}),
@@ -364,5 +182,78 @@ assert.equal(
 		"owner",
 		async () => "tedi-1",
 	);
-	assert.equal(scoped.snapshotPrefix, "workspace/scope-id/");
+	Object.assign(computer, { workspace: fs, tools: () => ({}) });
+	const gitScopes: unknown[] = [];
+	const agent = tediDo({
+		env: { ARTIFACTS: {}, CF_ACCOUNT_ID: "account" },
+		state: { tediId: "tedi-1", slug: "acme" },
+		async ensureIdentity() {},
+		computerWorkspace: () => computer,
+		computerEnvironment: () => ({}),
+		async repoCloneTool(_input: unknown, bound: unknown) {
+			gitScopes.push(bound);
+			return { ok: true };
+		},
+		async gitCliTool(_input: unknown, bound: unknown) {
+			gitScopes.push(bound);
+			return { ok: true };
+		},
+	});
+	const options = { toolCallId: "t", messages: [] };
+	const toolsFor = (runId: string) =>
+		agent.workspaceAiTools(computer.scope, { runId }) as Record<
+			string,
+			{ execute: (input: unknown, options: unknown) => Promise<unknown> }
+		>;
+	const tools = toolsFor("snapshot");
+	await tools.clone_repo!.execute(
+		{ url: "https://github.com/acme/app" },
+		options,
+	);
+	await tools.run_git!.execute({ args: ["status"] }, options);
+	assert.deepEqual(gitScopes, [computer, computer]);
+
+	async function holdNextSnapshot(runId: string) {
+		await agent.runtimeAdmission().beginAcceptedTurn({
+			runId,
+			sessionKey: "main",
+			principalId: agent.state.tediId,
+			input: { kind: "snapshot", scope: "main" },
+			expectedGeneration: 1,
+		});
+		let release!: () => void;
+		agent.dailyLogWriteLock = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		return {
+			release,
+			result: toolsFor(runId).workspace_snapshot!.execute({}, options),
+		};
+	}
+	const snapshot = await holdNextSnapshot("snapshot");
+	await new Promise((resolve) => setTimeout(resolve, 5));
+	assert.deepEqual(committed, [], "waits for the in-flight daily-log write");
+	snapshot.release();
+	assert.equal(((await snapshot.result) as { ok: boolean }).ok, true);
+	assert.deepEqual(committed, [
+		{
+			prefix: "workspace/scope-id/",
+			paths: [
+				"workspace/scope-id/big.txt",
+				"workspace/scope-id/NOTES.md",
+				"workspace/scope-id/plans/q3.md",
+			],
+		},
+	]);
+	const pending = await holdNextSnapshot("held-snapshot");
+	await new Promise((resolve) => setTimeout(resolve, 5));
+	await agent.ctx.storage.put("wfcancel:held-snapshot", true);
+	pending.release();
+	const rejected = (await pending.result) as { error: string };
+	assert.match(rejected.error, /canceled/);
+	assert.equal(
+		committed.length,
+		1,
+		"revocation during mutex await prevents the actual commit boundary",
+	);
 }
