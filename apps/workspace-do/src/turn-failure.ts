@@ -1,4 +1,4 @@
-import type { TurnErrorKind } from "./wire";
+import type { TurnErrorKind } from "./wire-events";
 
 const TURN_ERROR_TEXT: Record<TurnErrorKind, string> = {
 	interrupted: "The workspace restarted before this reply finished.",

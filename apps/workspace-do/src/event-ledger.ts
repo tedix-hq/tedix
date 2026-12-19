@@ -5,7 +5,7 @@
  */
 import type { OsWorkspaceEventKind } from "@tedix/db/queries/os-workspace-events";
 import type { WorkspaceStorage } from "./runtime";
-import type { UsageTotals, WireEvent, WireEventBody } from "./wire";
+import type { UsageTotals, WireEvent, WireEventBody } from "./wire-events";
 
 const CHANGE_HINT = "workspace.change_hint";
 const CHANGE_HINT_STREAM = "@workspace-change-hints";

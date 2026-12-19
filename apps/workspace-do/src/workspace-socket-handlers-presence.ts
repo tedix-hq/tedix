@@ -16,7 +16,8 @@ import {
 	workspaceSessionAllowed,
 } from "./session-access";
 import { workspaceLog } from "./log";
-import type { BrowserViewFrame, WireControlFrame, WireEvent } from "./wire";
+import type { BrowserViewFrame, WireControlFrame } from "./wire-control-frames";
+import type { WireEvent } from "./wire-events";
 import { control } from "./workspace-socket-frames";
 import type { WorkspaceSocketHost } from "./workspace-socket-host";
 

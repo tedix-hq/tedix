@@ -1,4 +1,4 @@
-import type { WireControlFrame } from "./wire";
+import type { WireControlFrame } from "./wire-control-frames";
 
 /** Client frame types a diagnostic line may name; anything else is "unknown". */
 export const FRAME_TYPES = new Set([

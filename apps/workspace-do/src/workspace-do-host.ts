@@ -40,7 +40,7 @@ import type { PersonService } from "./person";
 import type { RunnerTurnPort } from "./runner-model";
 import type { AddedMessage } from "./turn-loop";
 import type { FetchFn } from "./web";
-import type { WireEvent } from "./wire";
+import type { WireEvent } from "./wire-events";
 import type { WorkspaceUsage } from "./workspace-activity";
 import type { TurnRow } from "./workspace-chat-rows";
 import type { CreatedApp } from "./data-port";

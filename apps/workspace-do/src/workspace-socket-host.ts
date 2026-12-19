@@ -10,13 +10,12 @@ import type { WorkspaceEnv, WorkspaceScope } from "./env";
 import type { WorkspaceSession } from "./session-access";
 import type { WorkspaceLogFields } from "./log";
 import type { WorkspaceStorage } from "./runtime";
+import type { ClientFrame } from "./wire-client-frames";
 import type {
-	ClientFrame,
 	ConversationSummary,
 	WaitingApproval,
-	UsageTotals,
-	WireEvent,
-} from "./wire";
+} from "./wire-control-frames";
+import type { UsageTotals, WireEvent } from "./wire-events";
 import type { WorkspaceDoHost } from "./workspace-do-host";
 import type { WorkspaceModelChoice } from "./model-catalog";
 

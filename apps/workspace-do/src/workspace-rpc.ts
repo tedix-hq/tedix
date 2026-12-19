@@ -52,7 +52,8 @@ import type {
 	WorkspaceMemoryMode,
 } from "@tedix/api-contract/schemas/memory-revision";
 import type { AgentRunReport } from "./run-report";
-import type { ConversationSummary, WireEvent } from "./wire";
+import type { ConversationSummary } from "./wire-control-frames";
+import type { WireEvent } from "./wire-events";
 
 /** Position in both activity streams; each half only moves forward. */
 export interface MergedActivityCursor {

@@ -10,7 +10,7 @@ import {
 } from "./session-access";
 import { workspaceLog } from "./log";
 import { handleMcpRequest } from "./mcp";
-import type { ClientFrame } from "./wire";
+import type { ClientFrame } from "./wire-client-frames";
 import {
 	FRAME_TYPES,
 	busyFrameText,

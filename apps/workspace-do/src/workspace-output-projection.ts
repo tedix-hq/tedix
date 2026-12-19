@@ -14,7 +14,8 @@ import type { ActorKind, WorkspaceEnv, WorkspaceScope } from "./env";
 import type { WorkspaceSession } from "./session-access";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
 import type { WorkspaceStorage } from "./runtime";
-import type { ClientFrame, WireControlFrame } from "./wire";
+import type { ClientFrame } from "./wire-client-frames";
+import type { WireControlFrame } from "./wire-control-frames";
 
 /**
  * How long a save waits for its file to reach the workspace feed. A slow or

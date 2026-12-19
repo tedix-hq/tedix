@@ -10,7 +10,8 @@ import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace
 import type { TurnRequest, WorkspaceScope } from "./env";
 import type { AgentRunReport } from "./run-report";
 import type { AddedMessage } from "./turn-loop";
-import type { ConversationSummary, WireEvent } from "./wire";
+import type { ConversationSummary } from "./wire-control-frames";
+import type { WireEvent } from "./wire-events";
 import { WorkspaceDoApiBindings } from "./workspace-do-api-bindings";
 import type { WorkspaceServices } from "./workspace-do-wiring";
 import type { ApprovalResult } from "./workspace-rpc";

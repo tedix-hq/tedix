@@ -24,7 +24,7 @@ import { workspaceLog } from "./log";
 import { runEndedReportId } from "./run-report";
 import type { WorkspaceStorage } from "./runtime";
 import { workspaceSessionAccess } from "./session-access";
-import type { ClientFrame } from "./wire";
+import type { ClientFrame } from "./wire-client-frames";
 import type { TurnPolicy } from "./workspace-binding-call";
 import type { TurnRow } from "./workspace-chat-rows";
 import type { WorkspaceDoHost } from "./workspace-do-host";

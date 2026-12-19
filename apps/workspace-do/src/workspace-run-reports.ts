@@ -22,7 +22,7 @@ import {
 	runReportPrompt,
 } from "./run-report";
 import type { WorkspaceStorage } from "./runtime";
-import type { WireEventBody } from "./wire";
+import type { WireEventBody } from "./wire-events";
 import type { TurnRow } from "./workspace-chat-rows";
 import type { WorkspaceDoHost } from "./workspace-do-host";
 import {

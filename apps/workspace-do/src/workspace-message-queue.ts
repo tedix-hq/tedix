@@ -10,7 +10,8 @@ import type { WorkspaceSession } from "./session-access";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
 import type { WorkspaceStorage } from "./runtime";
 import type { AddedMessage } from "./turn-loop";
-import type { ClientFrame, WireEventBody } from "./wire";
+import type { ClientFrame } from "./wire-client-frames";
+import type { WireEventBody } from "./wire-events";
 import type { WorkspaceDoHost } from "./workspace-do-host";
 
 /** What a queued message needs to start a turn of its own. */

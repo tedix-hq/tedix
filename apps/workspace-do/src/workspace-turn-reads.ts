@@ -5,7 +5,7 @@ import type {
 import type { TurnRequest, WorkspaceScope } from "./env";
 import type { SqlEventLedger } from "./event-ledger";
 import type { WorkspaceStorage } from "./runtime";
-import type { WireEvent } from "./wire";
+import type { WireEvent } from "./wire-events";
 import { type TurnRow, respondingTediId } from "./workspace-chat-rows";
 import type { createWorkspaceConversations } from "./workspace-conversations";
 import type { createWorkspaceMessageQueue } from "./workspace-message-queue";

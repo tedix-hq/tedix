@@ -2,7 +2,7 @@ import { boundedEventText, type SqlEventLedger } from "./event-ledger";
 import type { WorkspaceStorage } from "./runtime";
 import type { TurnProgress, TurnResult } from "./turn-loop";
 import { stepFailure } from "./turn-failure";
-import type { TurnUsage, WireEventBody } from "./wire";
+import type { TurnUsage, WireEventBody } from "./wire-events";
 import type { TurnRow } from "./workspace-chat-rows";
 import type { LoopEvent } from "./workspace-turn-loop";
 

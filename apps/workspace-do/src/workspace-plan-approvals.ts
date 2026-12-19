@@ -5,7 +5,7 @@ import type { PendingApproval } from "./prompt";
 import type { WorkspaceStorage } from "./runtime";
 import type { StagedChanges } from "./staged-changes";
 import { stepLabel } from "./step-labels";
-import type { WaitingApproval } from "./wire";
+import type { WaitingApproval } from "./wire-control-frames";
 import {
 	approvalParties,
 	type ApprovalRow,

@@ -24,7 +24,7 @@ import type { SqlEventLedger } from "./event-ledger";
 import type { TurnRequest, WorkspaceEnv, WorkspaceScope } from "./env";
 import type { WorkspaceLogFields } from "./log";
 import type { WorkspaceStorage } from "./runtime";
-import type { WireControlFrame } from "./wire";
+import type { WireControlFrame } from "./wire-control-frames";
 import {
 	createWorkspaceGuestProfile,
 	type GuestProfile,

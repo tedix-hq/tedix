@@ -4,7 +4,7 @@ import { matchingChatSentence } from "@tedix/api-contract/utils/markdown-plain-t
 import { CommandRules } from "./command-rules";
 import type { WorkspaceScope } from "./env";
 import { assertWorkspaceGuestTedi } from "./session-access";
-import type { ClientFrame } from "./wire";
+import type { ClientFrame } from "./wire-client-frames";
 import { control } from "./workspace-socket-frames";
 import type {
 	WorkspaceSocketAttachment,

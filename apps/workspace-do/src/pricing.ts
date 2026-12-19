@@ -8,7 +8,7 @@ import { exceptionTopology } from "@tedix/worker-kit/exception-topology";
 import { azureDeploymentOf } from "./model-azure";
 import { type AzureGatewayEnv, configured } from "./model-support";
 import type { TurnResult } from "./turn-loop";
-import type { TurnUsage } from "./wire";
+import type { TurnUsage } from "./wire-events";
 
 /** The rate-table identity for a workspace model, matching `providerDeploymentScope`. */
 export function turnPricingIdentity(

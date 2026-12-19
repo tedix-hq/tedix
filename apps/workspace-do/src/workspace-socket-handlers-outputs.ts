@@ -1,4 +1,4 @@
-import type { ClientFrame } from "./wire";
+import type { ClientFrame } from "./wire-client-frames";
 import { control } from "./workspace-socket-frames";
 import type {
 	WorkspaceSocketAttachment,

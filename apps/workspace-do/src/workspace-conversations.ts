@@ -18,10 +18,9 @@ import {
 import { WEB_SCHEMA } from "./web";
 import type {
 	ConversationSummary,
-	UsageTotals,
 	WireControlFrame,
-	WireEvent,
-} from "./wire";
+} from "./wire-control-frames";
+import type { UsageTotals, WireEvent } from "./wire-events";
 import { type TurnRow, respondingTediId } from "./workspace-chat-rows";
 import type { TurnPlan } from "./workspace-plan-types";
 

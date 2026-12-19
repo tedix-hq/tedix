@@ -19,7 +19,7 @@ import type {
 	WorkspaceToolResultMessage,
 	WorkspaceUserMessage,
 } from "./attachments";
-import type { TurnUsage } from "./wire";
+import type { TurnUsage } from "./wire-events";
 import {
 	CONTINUE_AFTER_REVIEW_TOOL,
 	DESCRIBE_BINDING_TOOL,

@@ -1,24 +1,14 @@
-import type { WorkspaceCommandRule } from "@tedix/api-contract/schemas/workspace-machine";
+import type { ChatImportProvider } from "@tedix/api-contract/schemas/chat-import";
+import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
 import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
+import type { WorkspaceChatAttachment } from "@tedix/api-contract/schemas/workspace-files";
 import type {
 	ConversationWorkCard,
-	StartWorkspaceRun,
 	TrackWorkDraft,
 } from "@tedix/api-contract/schemas/workspace-work-chat";
-import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
-import type {
-	WorkspaceChatAttachment,
-	WorkspaceChatAttachmentInput,
-} from "@tedix/api-contract/schemas/workspace-files";
-/**
- * The frames the chat UI reads and writes. Names follow the proposal from the
- * chat UI item (cc93f558): one reducer builds both history and live view.
- */
+import type { AgentRunRef } from "./env";
 
-import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
-import type { OsOutputContent } from "@tedix/api-contract/schemas/os-output-content";
-import type { OutputDetail } from "./data-port";
-
+/** Sequenced chat events shared by ledger replay and the live view. */
 export type AuthorKind = "person" | "tedi";
 
 /** What the review card shows for one staged change. */
@@ -85,7 +75,7 @@ export type WireEventBody =
 	| {
 			type: "turn.started";
 			turnId: string;
-			importedFrom?: import("@tedix/api-contract/schemas/chat-import").ChatImportProvider;
+			importedFrom?: ChatImportProvider;
 			retryOfTurnId?: string;
 			continueOfTurnId?: string;
 			text: string;
@@ -106,7 +96,7 @@ export type WireEventBody =
 			 */
 			handedFrom?: { tediId: string | null };
 			/** The run this turn reports on; the run started it, not the person. */
-			runReport?: import("./env").AgentRunRef;
+			runReport?: AgentRunRef;
 			commandReport?: true;
 			requestedModelId?: string;
 			backgroundTask?: true;
@@ -385,238 +375,3 @@ export type TurnErrorKind =
 	| "model_busy"
 	| "timeout"
 	| "other";
-
-/** A person's approval mode in this workspace and the loosest they may pick. */
-export interface ApprovalModeState {
-	mode: ApprovalMode;
-	highest: ApprovalMode;
-}
-
-/** Frames without a seq: not in the ledger. */
-export type BrowserViewFrame = {
-	type: "browser.view";
-	conversationId: string;
-	turnId: string;
-	view:
-		| import("@tedix/api-contract/schemas/tedi-guest-turn").GuestBrowserView
-		| null;
-};
-
-export type WireControlFrame =
-	| BrowserViewFrame
-	| {
-			type: "staged.output";
-			approvalId: string;
-			requestId?: string;
-			preview: {
-				output: OutputDetail;
-				baseRevision: number | null;
-				baseContent: OsOutputContent | null;
-			} | null;
-	  }
-	| {
-			type: "hello";
-			cursor: number;
-			serverTime: string;
-			conversations: ConversationSummary[];
-			/** Archived conversations, each with `archivedAt`; not in `conversations`. */
-			archived?: ConversationSummary[];
-			/**
-			 * Every request in the workspace waiting for a person up to `cursor`,
-			 * oldest first, whichever conversation asked.
-			 */
-			waiting: WaitingApproval[];
-			models?: Array<{ id: string; label: string }>;
-			/** The whole workspace, archived conversations included, up to `cursor`. */
-			usage?: UsageTotals;
-			/** The person's approval mode in the subscribed conversation. */
-			approvalMode?: ApprovalModeState & { conversationId: string };
-			commandRules?: WorkspaceCommandRule[];
-			/**
-			 * The id this connection's turns are written under; a turn whose
-			 * `authorId` matches is the reader's own. Absent for anyone but a person.
-			 */
-			viewerId?: string;
-	  }
-	| ({
-			/** The answer to `set_approval_mode`, sent to the socket that set it. */
-			type: "approval_mode";
-			conversationId: string;
-	  } & ApprovalModeState)
-	| { type: "command_rules"; rules: WorkspaceCommandRule[] }
-	| {
-			/**
-			 * A conversation and everything in it is gone. Its events left the
-			 * ledger with it, so this is a control frame; every open chat gets it.
-			 */
-			type: "conversation.deleted";
-			conversationId: string;
-			/** The ledger position `usage` is counted up to. */
-			cursor: number;
-			/** The workspace's usage without the deleted conversation. */
-			usage?: UsageTotals;
-	  }
-	| { type: "caught_up"; cursor: number; conversationId: string | null }
-	| {
-			/**
-			 * The replay stopped at `cursor` with events still to come. The client
-			 * subscribes again from it, so no page outgrows the object's memory.
-			 */
-			type: "replay.more";
-			cursor: number;
-			conversationId: string | null;
-	  }
-	| {
-			type: "ledger.page";
-			conversationId: string;
-			events: WireEvent[];
-			hasMore: boolean;
-	  }
-	| {
-			type: "turn.accepted";
-			clientTurnId: string;
-			turnId: string;
-			conversationId: string;
-	  }
-	| {
-			/**
-			 * The answer to `decide_approval` and `decide_approvals`, sent to the
-			 * socket that decided: how far the run got and why it stopped.
-			 */
-			type: "approvals.decided";
-			runId?: string;
-			decision: "approve" | "deny";
-			/** How many requests the run was given. */
-			total: number;
-			/** How many of them this run decided itself and, on approve, applied. */
-			done: number;
-			/** How many someone else had decided first; those were left as they are. */
-			alreadyDecided: number;
-			/** Where the run stopped; every request after it still waits. */
-			stopped?: {
-				approvalId: string;
-				reason: "failed" | "decided_otherwise";
-				error?: string;
-			};
-	  }
-	| { type: "pong" }
-	| { type: "error"; code: string; message: string; clientTurnId?: string };
-
-type QueuedMessageChange = { messageId: string } & (
-	| { action: "edit" | "save_edit"; text: string }
-	| { action: "remove" | "send_next" | "begin_edit" | "cancel_edit" }
-);
-
-export type ClientFrame =
-	| { type: "subscribe"; conversationId: string | null; cursor: number | null }
-	| {
-			type: "send_turn";
-			clientTurnId: string;
-			retryOfTurnId?: string;
-			continueOfTurnId?: string;
-			conversationId: string | null;
-			text: string;
-			tediId?: string;
-			/** The person chose the workspace agent: no default tedi answers. */
-			answerer?: "agent";
-			modelId?: string;
-			attachments?: WorkspaceChatAttachmentInput[];
-			focus?: WorkspaceChatFocus;
-			backgroundTask?: StartWorkspaceRun;
-			/** The workspace app the person asked from. */
-			fromAppId?: string;
-	  }
-	| {
-			type: "decide_approval";
-			approvalId: string;
-			decision: "approve" | "deny";
-			note?: string;
-			/** Echoed in the `approvals.decided` answer. */
-			runId?: string;
-			/** Also approve what the same turn asks for of the same kind. */
-			likeThis?: true;
-			alwaysAllow?: true;
-	  }
-	| {
-			/**
-			 * Decide several approvals one at a time in the order given, from any
-			 * conversation; each conversation continues with one turn.
-			 */
-			type: "decide_approvals";
-			approvalIds: string[];
-			decision: "approve" | "deny";
-			/** Echoed in the `approvals.decided` answer. */
-			runId?: string;
-	  }
-	| {
-			type: "track_work";
-			conversationId: string;
-			offerId: string;
-			doneWhen: string;
-			/** The project the person picked on the offer card. */
-			projectId?: string;
-	  }
-	| { type: "cancel_turn"; turnId: string; replyThroughSeq?: number }
-	| (QueuedMessageChange & {
-			type: "change_queued_message";
-			conversationId: string;
-	  })
-	| { type: "rename_conversation"; conversationId: string; title: string }
-	| {
-			/** `archived: false` puts the conversation back in the list. */
-			type: "archive_conversation";
-			conversationId: string;
-			archived: boolean;
-	  }
-	| { type: "delete_conversation"; conversationId: string }
-	| {
-			type: "read_ledger";
-			conversationId: string;
-			before: number | null;
-			limit?: number;
-	  }
-	| { type: "set_approval_mode"; conversationId: string; mode: ApprovalMode }
-	| { type: "read_staged"; approvalId: string; requestId?: string }
-	| { type: "remove_command_rule"; ruleId: string }
-	| { type: "ping" };
-
-/** A request waiting for a person, as its `approval.requested` event told it. */
-export interface WaitingApproval {
-	requester?: { id: string; kind: AuthorKind };
-	actingTediId?: string;
-	approvalId: string;
-	conversationId: string;
-	turnId: string;
-	stepId: string;
-	title: string;
-	reason: string;
-	policy?: string;
-	input?: unknown;
-	target?: { id: string; title: string };
-	/** When it was asked for. */
-	at: string;
-}
-
-export interface ConversationSummary {
-	id: string;
-	title: string | null;
-	updatedAt: string;
-	lastTurnAt: string | null;
-	/** A turn in this conversation is still working. */
-	running?: boolean;
-	/** How many changes in this conversation wait for a decision. */
-	pendingApprovals?: number;
-	/** Set while the conversation is archived. */
-	archivedAt?: string;
-	pinnedAt?: string;
-	/** Absent until a reply in this conversation reports usage. */
-	usage?: UsageTotals;
-	/**
-	 * Set when the first message came from an agent rather than a person: a
-	 * tedi (`id` is the tedi) or a connected app's agent. It never changes, so
-	 * the conversation stays that agent's run when a person writes in it later.
-	 */
-	startedBy?: { kind: "tedi" | "agent"; id: string };
-	/** The conversation's recipient; null for the workspace agent. */
-	tediId: string | null;
-}

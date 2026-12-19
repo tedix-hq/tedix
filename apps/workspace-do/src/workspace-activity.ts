@@ -31,7 +31,7 @@ import type { WorkspaceEnv, WorkspaceScope } from "./env";
 import { workspaceLog } from "./log";
 import type { WorkspaceStorage } from "./runtime";
 import { stepLabel } from "./step-labels";
-import type { WireEvent } from "./wire";
+import type { WireEvent } from "./wire-events";
 
 /** A turn's status as the core's run rollups name it. */
 const CORE_RUN_STATUS: Record<TurnStatus, string> = {

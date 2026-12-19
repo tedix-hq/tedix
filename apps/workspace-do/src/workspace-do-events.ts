@@ -3,7 +3,7 @@ import { SqlEventLedger } from "./event-ledger";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
 import { conversationParticipants } from "./person-chats";
 import type { WorkspaceStorage } from "./runtime";
-import type { WireEvent } from "./wire";
+import type { WireEvent } from "./wire-events";
 
 interface EventDependencies {
 	ctx: DurableObjectState;

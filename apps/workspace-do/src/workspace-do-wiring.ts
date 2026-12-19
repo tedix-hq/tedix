@@ -40,7 +40,7 @@ import { SqlActivityRecords } from "./activity-records";
 import type { TurnRequest, WorkspaceEnv, WorkspaceScope } from "./env";
 import { workspaceLog, type WorkspaceLogFields } from "./log";
 import { COMPATIBILITY_DATE, createLoaderSandbox } from "./sandbox";
-import type { WaitingApproval, WireControlFrame } from "./wire";
+import type { WaitingApproval, WireControlFrame } from "./wire-control-frames";
 import { createWorkspaceSocket } from "./workspace-socket";
 import type { GuestProfile } from "./workspace-guest-profile";
 import { createWorkspaceTurnPolicy } from "./workspace-turn-policy";
