@@ -90,6 +90,8 @@ export async function writeOwnerLessons(
 	});
 	const keep = new Set<string>();
 	const newIdByKey = new Map<string, string>();
+	// Topics whose replacement was not written keep their old lesson.
+	const skippedTopics = new Set<string>();
 	const domain = await getOrCreateDomain(
 		db,
 		{ organizationId: input.orgId },
@@ -194,12 +196,16 @@ export async function writeOwnerLessons(
 			if (error instanceof FactChangeBudgetExceeded) return null;
 			throw error;
 		});
-		if (created === null) continue;
+		if (created === null) {
+			skippedTopics.add(lesson.topicKey);
+			continue;
+		}
 		newIdByKey.set(lesson.topicKey, id);
 		result.written++;
 	}
 	for (const old of replaceable) {
 		if (keep.has(old.id)) continue;
+		if (old.topicKey && skippedTopics.has(old.topicKey)) continue;
 		const successor = old.topicKey ? newIdByKey.get(old.topicKey) : undefined;
 		await invalidateFact(
 			db,
