@@ -102,3 +102,38 @@ it("pauses between event reads once the stream has closed while the run is still
 	expect(sleep).toHaveBeenCalledTimes(2);
 	expect(calls).toEqual(["events", "sleep", "run", "events", "sleep", "run"]);
 });
+
+it("rejects at once when the turn is cancelled during a pending event read", async () => {
+	const controller = new AbortController();
+	const readRun = vi.fn();
+	const readRunEvents = vi.fn(
+		(_input: unknown, options?: { signal?: AbortSignal }) =>
+			new Promise<never>((_, reject) =>
+				options?.signal?.addEventListener("abort", () =>
+					reject(options.signal?.reason),
+				),
+			),
+	);
+	const turn = runQuickChatHomeTurn(
+		{
+			enqueueMessage: async () =>
+				({
+					idempotencyKey: "key-1",
+					conversationId: "home:os:c-1",
+					status: "queued",
+					run: { id: "run-1", status: "running" } as HomeRun,
+				}) as EnqueueHomeMessageOutput,
+			readRun,
+			readRunEvents,
+			readMessages: vi.fn(),
+			randomUuid: () => "key-1",
+			sleep: vi.fn(),
+			now: () => 0,
+		},
+		{ conversationId: "c-1", text: "hi", signal: controller.signal },
+	);
+	await vi.waitFor(() => expect(readRunEvents).toHaveBeenCalled());
+	controller.abort(new Error("cancelled"));
+	await expect(turn).rejects.toThrow("cancelled");
+	expect(readRun).not.toHaveBeenCalled();
+});

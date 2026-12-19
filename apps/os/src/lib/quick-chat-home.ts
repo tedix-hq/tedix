@@ -25,7 +25,10 @@ export interface QuickChatHomeDeps {
 		input: EnqueueHomeMessageInput,
 		options: { signal?: AbortSignal },
 	): Promise<EnqueueHomeMessageOutput>;
-	readRun(input: { runId: string }): Promise<{ run: HomeRun }>;
+	readRun(
+		input: { runId: string },
+		options?: { signal?: AbortSignal },
+	): Promise<{ run: HomeRun }>;
 	readMessages(input: {
 		conversationId: string;
 		limit: number;
@@ -34,12 +37,15 @@ export interface QuickChatHomeDeps {
 	sleep(ms: number, signal?: AbortSignal): Promise<void>;
 	now(): number;
 	/** Run events by offset; with it, answers stream. */
-	readRunEvents?(input: {
-		runId: string;
-		offset: number;
-		waitMs: number;
-		limit: number;
-	}): Promise<RuntimeStreamReadOutput>;
+	readRunEvents?(
+		input: {
+			runId: string;
+			offset: number;
+			waitMs: number;
+			limit: number;
+		},
+		options?: { signal?: AbortSignal },
+	): Promise<RuntimeStreamReadOutput>;
 }
 
 export function homeConversationId(widgetConversationId: string): string {
@@ -217,12 +223,16 @@ async function followRun(
 			throw new Error("Home is still working. Open Chat to follow this turn.");
 		if (deps.readRunEvents) {
 			input.signal?.throwIfAborted();
-			const page = await deps.readRunEvents({
-				runId: run.id,
-				offset,
-				waitMs: EVENTS_WAIT_MS,
-				limit: 100,
-			});
+			const page = await deps.readRunEvents(
+				{
+					runId: run.id,
+					offset,
+					waitMs: EVENTS_WAIT_MS,
+					limit: 100,
+				},
+				{ signal: input.signal },
+			);
+			input.signal?.throwIfAborted();
 			for (const event of page.events)
 				if (event.kind === "message.delta" && event.delta)
 					input.onDelta?.(event.delta);
@@ -230,7 +240,8 @@ async function followRun(
 			if (page.events.length && !page.stream.closed) continue;
 			if (page.stream.closed) await deps.sleep(POLL_MS, input.signal);
 		} else await deps.sleep(POLL_MS, input.signal);
-		run = (await deps.readRun({ runId: run.id })).run;
+		input.signal?.throwIfAborted();
+		run = (await deps.readRun({ runId: run.id }, { signal: input.signal })).run;
 	}
 	if (run.status === "canceled")
 		throw new Error("This Home turn was cancelled.");
@@ -294,7 +305,10 @@ export async function resumeQuickChatHomeTurn(
 		onDelta?: (text: string) => void;
 	},
 ): Promise<{ text: string }> {
-	const { run } = await deps.readRun({ runId: input.runId });
+	const { run } = await deps.readRun(
+		{ runId: input.runId },
+		{ signal: input.signal },
+	);
 	return followRun(deps, {
 		conversationId: homeConversationId(input.conversationId),
 		run,

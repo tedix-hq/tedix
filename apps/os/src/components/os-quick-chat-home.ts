@@ -12,9 +12,11 @@ import {
 const quickChatHomeDeps: QuickChatHomeDeps = {
 	enqueueMessage: (input, options) =>
 		osChatMutationApi.kernelRuntime.enqueueMessage(input, options),
-	readRun: (input) => osChatReadApi.kernelRuntime.readRun(input),
+	readRun: (input, options) =>
+		osChatReadApi.kernelRuntime.readRun(input, options),
 	readMessages: (input) => osApi.kernelRuntime.readMessages(input),
-	readRunEvents: (input) => osChatReadApi.kernelRuntime.readRunEvents(input),
+	readRunEvents: (input, options) =>
+		osChatReadApi.kernelRuntime.readRunEvents(input, options),
 	randomUuid: () => crypto.randomUUID(),
 	sleep: abortableSleep,
 	now: () => Date.now(),
