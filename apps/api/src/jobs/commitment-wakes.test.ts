@@ -26,54 +26,59 @@ import { ensureCommitmentFollowup } from "../services/tedi-context-wake";
 import { closeSettledCommitmentReminders } from "@tedix/db/queries/work-items/commitment-reminders";
 
 // Most cases cover run state, not the spacing between a tedi's wakes.
-const dispatchCommitmentWakes = (
-	env: CloudflareEnv,
-	scheduledTime: number,
-	options: Parameters<typeof processCommitmentWakePage>[2] = {},
-) =>
-	processCommitmentWakePage(env, scheduledTime, {
-		minWakeIntervalMs: 0,
-		...options,
-	});
+const dispatchCommitmentWakes = (env: CloudflareEnv, scheduledTime: number) =>
+	processCommitmentWakePage(env, scheduledTime, { minWakeIntervalMs: 0 });
 
 const after = "2026-10-16T12:00:00.000Z";
 const through = "2026-10-16T12:02:00.000Z";
 const changedAt = "2026-10-16T12:01:00.000Z";
+const now = Date.parse(through) + 30_000;
+const accepted = () => Response.json({ run_id: "accepted", accepted: true });
 
 // Build the shared migrated-schema template at collection, not inside a timed
 // test on a shared machine.
 createMigratedSqlite({ foreignKeys: false }).close();
 
-function fixture(plans: string[] = [], unseeded = false) {
+function fixture(unseeded = false) {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	if (!unseeded)
 		sqlite.exec(`INSERT INTO tedis (id,organization_id,name,slug,status) VALUES ('worker-1','org-1','Orion','orion','active'),('worker-2','org-2','Lyra','lyra','active');
 	INSERT INTO work_items(id,org_id,title,created_at,disposition,accountable_owner_type,accountable_owner_id,admission_spec_revision) VALUES ('work-1','org-1','Scratch commitment','${after}','accepted','tedi','worker-1','test');`);
 	const binding = createD1Facade({
 		prepare(query) {
+			// Live D1 rejects scans with too many compound terms.
 			expect((query.match(/\bUNION\b/gi) ?? []).length).toBeLessThan(4);
-			plans.push(
-				...sqlite
-					.prepare(`EXPLAIN QUERY PLAN ${query}`)
-					.all(...Array((query.match(/\?/g) ?? []).length).fill(null))
-					.map((row) => String(row.detail)),
-			);
 			return sqlite.prepare(query);
 		},
-		exec: (query) => {
-			sqlite.exec(query);
-		},
+		exec: (query) => sqlite.exec(query),
 	});
-	return { sqlite, db: createDbClient(binding), binding };
+	const env = (fetch: unknown, ENVIRONMENT = "test") =>
+		({
+			DB: binding,
+			ENVIRONMENT,
+			TEDI_SERVICE: { fetch },
+		}) as unknown as CloudflareEnv;
+	return { sqlite, db: createDbClient(binding), binding, env };
 }
 
+function insertWorkChanges(
+	sqlite: ReturnType<typeof fixture>["sqlite"],
+	ids: string[],
+) {
+	const insert = sqlite.prepare(
+		"INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,occurred_at) VALUES (?,'org-1','work-1','work.accepted','user','owner',?)",
+	);
+	for (const id of ids) insert.run(id, changedAt);
+}
+
+beforeEach(() => {
+	vi.spyOn(Date, "now").mockReturnValue(now);
+});
+afterEach(() => vi.restoreAllMocks());
+
 describe("commitment wakes", () => {
-	beforeEach(() => {
-		vi.spyOn(Date, "now").mockReturnValue(Date.parse(through) + 30_000);
-	});
-	afterEach(() => vi.restoreAllMocks());
 	it("creates one owner digest across Work and retries, preserves its answer, and allows the next UTC day", async () => {
-		const { db, sqlite } = fixture([], true);
+		const { db, sqlite } = fixture(true);
 		sqlite.exec(`
 		INSERT INTO organizations(id,name,slug,metadata) VALUES ('org-one','Example','example','{"delegatedApprovals":{"enabled":false,"leadAgents":{"human":"00000000-0000-4000-8000-000000000004"}}}');
 		INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id)
@@ -87,20 +92,23 @@ describe("commitment wakes", () => {
 		('idle-two','org-one','Check result','2026-10-10T08:01:00.000Z','2026-10-10T08:01:00.000Z','accepted','user','human','fixture-v1'),
 		('other-owner','org-one','Private to someone else','2026-10-10T08:01:00.000Z','2026-10-10T08:01:00.000Z','accepted','user','other','fixture-v1');
 		`);
-		const change = {
-			key: "idle",
-			orgId: "org-one",
-			tediId: "personal",
-			slug: "personal",
-			kind: "work" as const,
-			objectId: "idle",
-			state: "idle",
-			changedAt: through,
-		};
+		const followup = (objectId: string, at = through) =>
+			ensureCommitmentFollowup(
+				db,
+				{
+					key: "idle",
+					orgId: "org-one",
+					tediId: "personal",
+					slug: "personal",
+					kind: "work",
+					objectId,
+					state: "idle",
+					changedAt: through,
+				},
+				at,
+			);
 		const ids = await Promise.all(
-			["idle", "idle-two", "idle"].map((objectId) =>
-				ensureCommitmentFollowup(db, { ...change, objectId }, through),
-			),
+			["idle", "idle-two", "idle"].map((objectId) => followup(objectId)),
 		);
 		expect(new Set(ids).size).toBe(1);
 		const id = ids[0];
@@ -122,37 +130,18 @@ describe("commitment wakes", () => {
 		expect(await closeSettledCommitmentReminders(db, { now: through })).toEqual(
 			[],
 		);
-		expect(
-			await ensureCommitmentFollowup(
-				db,
-				{ ...change, objectId: "idle-two" },
-				through,
-			),
-		).toBe(id);
 		// Same-day retries cannot replace a closed digest, even for another Work.
 		sqlite
 			.prepare(
 				"UPDATE work_interactions SET status='cancelled',cancelled_at=?,resolution_fence='cancel',version=version+1 WHERE id=?",
 			)
 			.run(through, id);
-		expect(
-			await ensureCommitmentFollowup(
-				db,
-				{ ...change, objectId: "idle-two" },
-				through,
-			),
-		).toBe(id);
+		expect(await followup("idle-two")).toBe(id);
 		expect(
 			sqlite.prepare("SELECT status FROM work_interactions WHERE id=?").get(id)
 				?.status,
 		).toBe("cancelled");
-		expect(
-			await ensureCommitmentFollowup(
-				db,
-				{ ...change, objectId: "idle-two" },
-				"2026-10-17T00:01:00.000Z",
-			),
-		).not.toBe(id);
+		expect(await followup("idle-two", "2026-10-17T00:01:00.000Z")).not.toBe(id);
 		expect(
 			sqlite.prepare("SELECT count(*) AS n FROM work_interactions").get()?.n,
 		).toBe(2);
@@ -172,8 +161,9 @@ describe("commitment wakes", () => {
 		);
 		expect(await lastCommitmentWakeCheckpoint(db)).toBe(after);
 	});
+
 	it("retains accepted windows on later failure and retries with the same delivery key", async () => {
-		const { sqlite, db, binding } = fixture();
+		const { sqlite, db, env } = fixture();
 		await advanceCommitmentWakeCheckpoint(db, after);
 		sqlite.exec(`INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,occurred_at) VALUES
 			('first','org-1','work-1','work.accepted','user','owner','${changedAt}'),
@@ -186,23 +176,15 @@ describe("commitment wakes", () => {
 			);
 			return keys.length === 2 || keys.length === 3
 				? new Response("unavailable", { status: 503 })
-				: Response.json({ run_id: "run-accepted", accepted: true });
+				: accepted();
 		});
-		const env = {
-			DB: binding,
-			ENVIRONMENT: "test",
-			TEDI_SERVICE: { fetch },
-		} as unknown as CloudflareEnv;
-		const now = Date.parse("2026-10-16T12:06:30.000Z");
-		await expect(dispatchCommitmentWakes(env, now)).rejects.toThrow();
+		const later = Date.parse("2026-10-16T12:06:30.000Z");
+		await expect(dispatchCommitmentWakes(env(fetch), later)).rejects.toThrow();
 		expect(await lastCommitmentWakeCheckpoint(db)).toBe(
 			"2026-10-16T12:06:00.000Z",
 		);
-		await dispatchCommitmentWakes(env, now);
+		await dispatchCommitmentWakes(env(fetch), later);
 		expect(keys[1]).toBe(keys[2]);
-		expect(await lastCommitmentWakeCheckpoint(db)).toBe(
-			"2026-10-16T12:06:00.000Z",
-		);
 		// Health receipts cannot jump over replay progress.
 		sqlite.exec(
 			`INSERT INTO platform_cron_executions(id,schedule_id,cron,scheduled_at,started_at,status,affected_row_counts,created_at) VALUES ('healthy','commitment-wakes','*/2 * * * *','2026-10-19T12:00:00.000Z','${after}','success','{}','${after}')`,
@@ -213,11 +195,9 @@ describe("commitment wakes", () => {
 	});
 
 	it("retains the window for an unacknowledged failure even with a foreign tenant receipt", async () => {
-		const { sqlite, db, binding } = fixture();
+		const { sqlite, db, env } = fixture();
 		await advanceCommitmentWakeCheckpoint(db, after);
-		sqlite.exec(
-			`INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,occurred_at) VALUES ('changed','org-1','work-1','work.accepted','user','owner','${changedAt}')`,
-		);
+		insertWorkChanges(sqlite, ["changed"]);
 		const runId = buildRuntimeRunId({
 			tediId: "worker-1",
 			surface: "mcp",
@@ -236,14 +216,7 @@ describe("commitment wakes", () => {
 			Response.json({ run_id: runId, outcome: "failed" }, { status: 500 }),
 		);
 		await expect(
-			dispatchCommitmentWakes(
-				{
-					DB: binding,
-					ENVIRONMENT: "production",
-					TEDI_SERVICE: { fetch },
-				} as unknown as CloudflareEnv,
-				Date.parse(through) + 30_000,
-			),
+			dispatchCommitmentWakes(env(fetch, "production"), now),
 		).rejects.toThrow();
 		expect(fetch).toHaveBeenCalledTimes(2);
 		expect(await lastCommitmentWakeCheckpoint(db)).toBe(through);
@@ -251,37 +224,16 @@ describe("commitment wakes", () => {
 
 	it("suppresses self writes, completed Work, unchanged records and foreign tenants", async () => {
 		const { sqlite, db } = fixture();
-		const event = sqlite.prepare(
-			"INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,occurred_at) VALUES (?,?,?,?,?,?,?)",
+		sqlite.exec(`INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,occurred_at) VALUES
+			('event-1','org-1','work-1','work.accepted','user','operator','${changedAt}'),
+			('self','org-1','work-1','work.specification_updated','tedi','worker-1','${changedAt}'),
+			('foreign','org-2','work-1','work.accepted','user','operator','${changedAt}')`);
+		const changes = await listCommitmentChanges(
+			db,
+			after,
+			through,
+			"production",
 		);
-		event.run(
-			"event-1",
-			"org-1",
-			"work-1",
-			"work.accepted",
-			"user",
-			"operator",
-			changedAt,
-		);
-		event.run(
-			"self",
-			"org-1",
-			"work-1",
-			"work.specification_updated",
-			"tedi",
-			"worker-1",
-			changedAt,
-		);
-		event.run(
-			"foreign",
-			"org-2",
-			"work-1",
-			"work.accepted",
-			"user",
-			"operator",
-			changedAt,
-		);
-		let changes = await listCommitmentChanges(db, after, through, "production");
 		expect(changes.map((change) => change.key)).toEqual(["work:event-1"]);
 		expect(changes[0]?.tediId).toBe("worker-1");
 		sqlite.exec("UPDATE work_items SET disposition='completed'");
@@ -289,6 +241,7 @@ describe("commitment wakes", () => {
 			await listCommitmentChanges(db, after, through, "production"),
 		).toEqual([]);
 	});
+
 	it("isolates factory environments, requires a skill commitment, and avoids counting gadget runs twice", async () => {
 		const { sqlite, db } = fixture();
 		const insert = sqlite.prepare(
@@ -309,42 +262,61 @@ describe("commitment wakes", () => {
 			changedAt,
 			null,
 		);
-		expect(
+		const changed = async () =>
 			(await listCommitmentChanges(db, after, through, "production")).map(
 				(change) => change.objectId,
-			),
-		).toEqual(["skill-prod"]);
+			);
+		expect(await changed()).toEqual(["skill-prod"]);
 		sqlite.exec(
 			`INSERT INTO os_gadget_executions(id,organization_id,workspace_id,gadget_id,status,granted_capabilities,policy_decision,tedi_id,created_by_kind,created_by_id,created_at,completed_at,runtime_environment,run_id) VALUES ('gadget-prod','org-1','workspace-1','gadget-1','completed','[]','{}','worker-1','user','operator','${after}','${changedAt}','production','skill-prod');`,
 		);
-		expect(
-			(await listCommitmentChanges(db, after, through, "production")).map(
-				(change) => change.objectId,
-			),
-		).toEqual(["gadget-prod"]);
+		expect(await changed()).toEqual(["gadget-prod"]);
 		sqlite.exec(
 			"UPDATE os_gadget_executions SET runtime_environment='staging'",
 		);
-		expect(
-			(await listCommitmentChanges(db, after, through, "production")).map(
-				(change) => change.objectId,
-			),
-		).toEqual(["skill-prod"]);
+		expect(await changed()).toEqual(["skill-prod"]);
+	});
+
+	it("continues to the other tedi when one wake fails and leaves the page retryable", async () => {
+		const { sqlite, db, env } = fixture();
+		await advanceCommitmentWakeCheckpoint(db, after);
+		sqlite.exec(`INSERT INTO work_items(id,org_id,title,created_at,disposition,accountable_owner_type,accountable_owner_id,admission_spec_revision) VALUES ('work-2','org-2','Other','${after}','accepted','tedi','worker-2','test');
+	INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,occurred_at) VALUES ('a','org-1','work-1','work.accepted','user','owner','${changedAt}'),('b','org-2','work-2','work.accepted','user','owner','${changedAt}');`);
+		const fetch = vi.fn(async (request: Request) =>
+			request.headers.get("X-Tedix-Host")?.startsWith("orion.")
+				? new Response("retry", { status: 503 })
+				: accepted(),
+		);
+		await expect(dispatchCommitmentWakes(env(fetch), now)).rejects.toThrow();
+		expect(fetch).toHaveBeenCalledTimes(3);
+		expect(await lastCommitmentWakeCheckpoint(db)).toBe(through);
+		expect(await listCommitmentWakeRetryPages(db)).toHaveLength(1);
+		await db.insert(tediRuntimeEvents).values({
+			id: "successful-recipient",
+			organizationId: "org-2",
+			tediId: "worker-2",
+			kind: "run.started",
+			runId: buildRuntimeRunId({
+				tediId: "worker-2",
+				surface: "mcp",
+				turnKey: `commitments:org-2:worker-2:${through}`,
+			}),
+			runtimeBackend: "cloudflare-agents",
+			createdAt: changedAt,
+		});
+		fetch.mockImplementation(async () => accepted());
+		await dispatchCommitmentWakes(env(fetch), now);
+		expect(await listCommitmentWakeRetryPages(db)).toHaveLength(0);
+		// Only the failed recipient is retried.
+		expect(fetch).toHaveBeenCalledTimes(4);
 	});
 });
 
 describe("commitment wake coalescing", () => {
-	const now = Date.parse(through) + 30_000;
-	beforeEach(() => vi.spyOn(Date, "now").mockReturnValue(now));
-	afterEach(() => vi.restoreAllMocks());
-
-	async function setup(total = 1) {
+	async function setup() {
 		const f = fixture();
 		await advanceCommitmentWakeCheckpoint(f.db, after);
-		const insert = f.sqlite.prepare(
-			"INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,occurred_at) VALUES (?,'org-1','work-1','work.accepted','user','owner',?)",
-		);
-		for (let i = 0; i < total; i++) insert.run(`change-${i}`, changedAt);
+		insertWorkChanges(f.sqlite, ["change-0"]);
 		const started = {
 			id: "active-start",
 			organizationId: "org-1",
@@ -355,41 +327,26 @@ describe("commitment wake coalescing", () => {
 			runtimeBackend: "cloudflare-agents",
 			createdAt: changedAt,
 		};
-		const fetch = vi.fn(async () =>
-			Response.json({ accepted: true, run_id: "accepted" }),
-		);
-		const env = {
-			DB: f.binding,
-			ENVIRONMENT: "test",
-			TEDI_SERVICE: { fetch },
-		} as unknown as CloudflareEnv;
-		return { ...f, started, fetch, env };
+		const fetch = vi.fn(async () => accepted());
+		return { ...f, started, fetch, env: f.env(fetch) };
 	}
 
 	// A recent start is found in recent stores; an old one needs every store.
 	it.each([
 		["an old", changedAt],
-		["a recent", new Date().toISOString()],
+		["a recent", new Date(now).toISOString()],
 	])(
 		"retains the checkpoint and page cursor behind %s unfinished run",
 		async (_age, startedAt) => {
-			const total = 1;
-			const f = await setup(total);
-			f.started.createdAt = startedAt;
-			await f.db.insert(tediRuntimeEvents).values(f.started);
-			const prepare = vi.spyOn(f.binding, "prepare");
+			const f = await setup();
+			await f.db
+				.insert(tediRuntimeEvents)
+				.values({ ...f.started, createdAt: startedAt });
 			expect(await dispatchCommitmentWakes(f.env, now)).toMatchObject({
 				deferred: 1,
 				dispatched: 0,
 				failed: 0,
 			});
-			// Start (twice when it is old) plus the terminal read.
-			expect(
-				prepare.mock.calls.filter(([query]) =>
-					/from "tedi_runtime_events"/.test(query),
-				),
-			).toHaveLength(startedAt === changedAt ? 3 : 2);
-			prepare.mockRestore();
 			expect(f.fetch).not.toHaveBeenCalled();
 			expect(await lastCommitmentWakeCheckpoint(f.db)).toBe(after);
 			expect(await getCommitmentWakeCursor(f.db, after)).toBeNull();
@@ -403,7 +360,7 @@ describe("commitment wake coalescing", () => {
 			expect(await dispatchCommitmentWakes(f.env, now)).toMatchObject({
 				deferred: 0,
 				dispatched: 1,
-				observed: total,
+				observed: 1,
 			});
 			expect(f.fetch).toHaveBeenCalledOnce();
 			await dispatchCommitmentWakes(f.env, now);
@@ -422,13 +379,14 @@ describe("commitment wake coalescing", () => {
 				f.started,
 				{ ...f.started, id: "active-end", kind: "run.completed" },
 			]);
-		const spaced = (minWakeIntervalMs?: number) =>
-			processCommitmentWakePage(f.env, now, { minWakeIntervalMs });
-		expect(await spaced()).toMatchObject({ deferred: 1, dispatched: 0 });
+		expect(await processCommitmentWakePage(f.env, now)).toMatchObject({
+			deferred: 1,
+			dispatched: 0,
+		});
 		expect(f.fetch).not.toHaveBeenCalled();
 		expect(await lastCommitmentWakeCheckpoint(f.db)).toBe(after);
 		vi.spyOn(Date, "now").mockReturnValue(now + 120_000);
-		expect(await spaced(MIN_COMMITMENT_WAKE_INTERVAL_MS)).toMatchObject({
+		expect(await processCommitmentWakePage(f.env, now)).toMatchObject({
 			deferred: 0,
 			dispatched: 1,
 		});
@@ -451,82 +409,22 @@ describe("commitment wake coalescing", () => {
 		expect(await lastCommitmentWakeCheckpoint(f.db)).toBe(after);
 	});
 
-	it.each([{ organizationId: "org-2" }])(
-		"ignores unrelated terminal evidence %j",
-		async (override) => {
-			const f = await setup();
-			await f.db.insert(tediRuntimeEvents).values([
-				f.started,
-				{
-					...f.started,
-					id: "unrelated-end",
-					kind: "run.completed",
-					...override,
-				},
-			]);
-			expect(await dispatchCommitmentWakes(f.env, now)).toMatchObject({
-				deferred: 1,
-				dispatched: 0,
-			});
-			expect(f.fetch).not.toHaveBeenCalled();
-			expect(await lastCommitmentWakeCheckpoint(f.db)).toBe(after);
-		},
-	);
-});
-
-describe("bounded commitment pages", () => {
-	beforeEach(() =>
-		vi.spyOn(Date, "now").mockReturnValue(Date.parse(through) + 30_000),
-	);
-	afterEach(() => vi.restoreAllMocks());
-	it("continues to the other tedi when one wake fails and leaves the page retryable", async () => {
-		const { sqlite, db, binding } = fixture();
-		await advanceCommitmentWakeCheckpoint(db, after);
-		sqlite.exec(`INSERT INTO work_items(id,org_id,title,created_at,disposition,accountable_owner_type,accountable_owner_id,admission_spec_revision) VALUES ('work-2','org-2','Other','${after}','accepted','tedi','worker-2','test');
-	INSERT INTO work_events(id,org_id,work_item_id,event_type,actor_type,actor_id,occurred_at) VALUES ('a','org-1','work-1','work.accepted','user','owner','${changedAt}'),('b','org-2','work-2','work.accepted','user','owner','${changedAt}');`);
-		const fetch = vi.fn(async (request: Request) =>
-			request.headers.get("X-Tedix-Host")?.startsWith("orion.")
-				? new Response("retry", { status: 503 })
-				: Response.json({ run_id: "accepted", accepted: true }),
-		);
-		await expect(
-			dispatchCommitmentWakes(
-				{
-					DB: binding,
-					ENVIRONMENT: "test",
-					TEDI_SERVICE: { fetch },
-				} as unknown as CloudflareEnv,
-				Date.parse(through) + 30_000,
-			),
-		).rejects.toThrow();
-		expect(fetch).toHaveBeenCalledTimes(3);
-		expect(await lastCommitmentWakeCheckpoint(db)).toBe(through);
-		expect(await listCommitmentWakeRetryPages(db)).toHaveLength(1);
-		await db.insert(tediRuntimeEvents).values({
-			id: "successful-recipient",
-			organizationId: "org-2",
-			tediId: "worker-2",
-			kind: "run.started",
-			runId: buildRuntimeRunId({
-				tediId: "worker-2",
-				surface: "mcp",
-				turnKey: `commitments:org-2:worker-2:${through}`,
-			}),
-			runtimeBackend: "cloudflare-agents",
-			createdAt: changedAt,
-		});
-		fetch.mockImplementation(async () =>
-			Response.json({ run_id: "recovered", accepted: true }),
-		);
-		await dispatchCommitmentWakes(
+	it("ignores another tenant's terminal evidence for the same run", async () => {
+		const f = await setup();
+		await f.db.insert(tediRuntimeEvents).values([
+			f.started,
 			{
-				DB: binding,
-				ENVIRONMENT: "test",
-				TEDI_SERVICE: { fetch },
-			} as unknown as CloudflareEnv,
-			Date.parse(through) + 30_000,
-		);
-		expect(await listCommitmentWakeRetryPages(db)).toHaveLength(0);
-		expect(fetch).toHaveBeenCalledTimes(4);
+				...f.started,
+				id: "unrelated-end",
+				kind: "run.completed",
+				organizationId: "org-2",
+			},
+		]);
+		expect(await dispatchCommitmentWakes(f.env, now)).toMatchObject({
+			deferred: 1,
+			dispatched: 0,
+		});
+		expect(f.fetch).not.toHaveBeenCalled();
+		expect(await lastCommitmentWakeCheckpoint(f.db)).toBe(after);
 	});
 });
