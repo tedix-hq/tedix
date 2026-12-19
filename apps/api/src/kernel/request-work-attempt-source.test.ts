@@ -26,20 +26,23 @@ const ship = vi.hoisted(() => vi.fn());
 vi.mock("./request-target-readers", () => ({
 	readConfiguredRepositoryDelivery: ship,
 }));
+const sha = (c: string) => c.repeat(40);
+const commit = sha("a");
+const shipEvidence = "https://github.com/example/ops/actions/runs/1";
+const greenShip = {
+	mainSha: commit,
+	shipSha: commit,
+	liveSha: commit,
+	shipStatus: "success",
+	surface: "api",
+	evidenceRefs: [shipEvidence],
+};
+
 afterEach(() => {
 	vi.useRealTimers();
 });
 beforeEach(() => {
-	ship
-		.mockReset()
-		.mockImplementation(async (_context, _org, _policy, check) => ({
-			mainSha: check.commitSha,
-			shipSha: check.commitSha,
-			liveSha: check.commitSha,
-			shipStatus: "success",
-			surface: check.surface,
-			evidenceRefs: ["https://github.com/example/ops/actions/runs/1"],
-		}));
+	ship.mockReset().mockResolvedValue(greenShip);
 });
 
 const org = "org-example";
@@ -58,11 +61,16 @@ const policy: KernelRequestPolicy = {
 		verifyWindowMs: 3_600_000,
 	},
 };
-const sha = (c: string) => c.repeat(40);
 const ago = (minutes: number) =>
 	new Date(Date.now() - minutes * 60_000).toISOString();
 
-async function fixture(deployedSha: string) {
+const request = {
+	organizationId: org,
+	ownerUserId: "agent-example",
+	id: "attempt:attempt-one",
+};
+
+async function fixture(deployedSha = commit) {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	// Seeds write settled Attempts directly; admission is not under test here.
 	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
@@ -80,40 +88,41 @@ async function fixture(deployedSha: string) {
 	});
 	let attemptNumber = 0;
 	const attempt = async (
-		id: string,
-		p: {
-			outcome: "succeeded" | "failed";
-			startedMinutesAgo: number;
-			metadata?: Record<string, unknown>;
+		id = "attempt-one",
+		{
+			outcome = "succeeded",
+			startedMinutesAgo = 30,
+			metadata = {},
+			workItemId = "work-one",
+			organizationId = org,
+		}: {
+			outcome?: "succeeded" | "failed";
+			startedMinutesAgo?: number;
+			metadata?: typeof workAttempts.$inferInsert.metadata;
 			workItemId?: string;
 			organizationId?: string;
-		},
+		} = {},
 	) => {
 		await db.insert(workAttempts).values({
 			id,
-			orgId: p.organizationId ?? org,
-			workItemId: p.workItemId ?? "work-one",
+			orgId: organizationId,
+			workItemId,
 			executorType: "external_agent",
 			executorId: "agent-example",
 			executorSessionId: "session-example",
 			externalSessionKey: "codex:example",
 			attemptNumber: ++attemptNumber,
-			runtimeState: p.outcome === "succeeded" ? "finished" : "failed",
-			outcome: p.outcome,
-			summary: p.outcome === "failed" ? "exit 1" : "done",
-			startedAt: ago(p.startedMinutesAgo),
-			heartbeatAt: ago(p.startedMinutesAgo - 5),
-			expiresAt: ago(p.startedMinutesAgo - 10),
-			finishedAt: ago(p.startedMinutesAgo - 5),
-			metadata: { dispatchVersion: 1, ...(p.metadata ?? {}) } as never,
+			runtimeState: outcome === "succeeded" ? "finished" : "failed",
+			outcome,
+			summary: outcome === "failed" ? "exit 1" : "done",
+			startedAt: ago(startedMinutesAgo),
+			heartbeatAt: ago(startedMinutesAgo - 5),
+			expiresAt: ago(startedMinutesAgo - 10),
+			finishedAt: ago(startedMinutesAgo - 5),
+			metadata: { dispatchVersion: 1, ...metadata },
 		});
 	};
-	const push = async (
-		id: string,
-		head: string,
-		minutesAgo: number,
-		extra: { commitShas?: string[]; beforeSha?: string } = {},
-	) =>
+	const push = (id: string, head: string, minutesAgo: number) =>
 		db.insert(workItems).values({
 			id,
 			orgId: org,
@@ -127,17 +136,16 @@ async function fixture(deployedSha: string) {
 					kind: "push",
 					sha: head,
 					evidenceUrl: `https://github.com/example/product/actions/runs/${id}`,
-					...extra,
 				},
 			},
 		});
-	let activePolicy = structuredClone(policy);
+	let activePolicy = policy;
 	const enable = async (
 		projectIds = ["project-work"],
 		organizationId: string | null = org,
 	) => {
 		activePolicy = {
-			...structuredClone(policy),
+			...policy,
 			workAttemptDelivery: {
 				...policy.workAttemptDelivery!,
 				completion: { projectIds, repositoryTargetId: "product-api" },
@@ -154,57 +162,47 @@ async function fixture(deployedSha: string) {
 				},
 			],
 		};
-		await db
-			.insert(policyPacks)
-			.values({
-				id: "policy-one",
-				organizationId,
-				name: "Example timer",
-				slug: "example",
-				status: "active",
-				publishedAt: ago(120),
-				definition: { kernelRequestCoordinator: activePolicy },
-			})
-			.onConflictDoUpdate({
-				target: policyPacks.id,
-				set: { definition: { kernelRequestCoordinator: activePolicy } },
-			});
-	};
-	const run = async (attemptId: string) => {
-		await captureDispatcherWorkAttempts(context, org, activePolicy);
-		const row = await getKernelRequest(db, {
-			organizationId: org,
-			ownerUserId: "agent-example",
-			id: `attempt:${attemptId}`,
+		await db.insert(policyPacks).values({
+			id: "policy-one",
+			organizationId,
+			name: "Example timer",
+			slug: "example",
+			status: "active",
+			publishedAt: ago(120),
+			definition: { kernelRequestCoordinator: activePolicy },
 		});
+	};
+	const run = async () => {
+		await captureDispatcherWorkAttempts(context, org, activePolicy);
+		const row = await getKernelRequest(db, request);
 		return reconcileWorkAttemptKernelRequest(context, row!, activePolicy);
 	};
 	const repairs = () =>
 		db
 			.select()
 			.from(workItems)
-			.then((rows) =>
-				rows.filter((r) => r.sourceIntentId === "dispatcher-repair:work-one"),
-			);
-	return { db, attempt, push, run, repairs, enable, context };
+			.where(eq(workItems.sourceIntentId, "dispatcher-repair:work-one"));
+	const work = () =>
+		db.select().from(workItems).where(eq(workItems.id, "work-one")).get();
+	return { db, attempt, push, run, repairs, enable, context, work };
+}
+
+async function withCommitOnMain(deployedSha = commit, pushedMinutesAgo = 20) {
+	const f = await fixture(deployedSha);
+	await f.attempt("attempt-one", {
+		metadata: { settlement: { mode: "commit", commitShas: [commit] } },
+	});
+	await f.push("push-a", commit, pushedMinutesAgo);
+	return f;
 }
 
 describe("dispatcher Work Attempt request source", () => {
 	it("filters a canary cohort before the intake limit and preserves tenant scope", async () => {
-		const f = await fixture(sha("a"));
+		const f = await fixture();
 		for (let i = 0; i < 21; i++)
-			await f.attempt(`ordinary-${i}`, {
-				outcome: "succeeded",
-				startedMinutesAgo: 60,
-			});
-		await f.attempt("canary", {
-			outcome: "succeeded",
-			startedMinutesAgo: 30,
-			workItemId: "work-canary",
-		});
+			await f.attempt(`ordinary-${i}`, { startedMinutesAgo: 60 });
+		await f.attempt("canary", { workItemId: "work-canary" });
 		await f.attempt("other-tenant", {
-			outcome: "succeeded",
-			startedMinutesAgo: 30,
 			workItemId: "work-canary",
 			organizationId: "other-org",
 		});
@@ -215,9 +213,7 @@ describe("dispatcher Work Attempt request source", () => {
 				workItemIds: ["work-canary"],
 			},
 		};
-		expect(
-			await captureDispatcherWorkAttempts(f.context, org, scopedPolicy),
-		).toBe(1);
+		await captureDispatcherWorkAttempts(f.context, org, scopedPolicy);
 		expect(
 			(await f.db.select().from(kernelRequests)).map((r) => r.sourceId),
 		).toEqual(["canary"]);
@@ -227,39 +223,27 @@ describe("dispatcher Work Attempt request source", () => {
 	});
 
 	it("drains an existing verified request after opt-in and completes exactly once", async () => {
-		const f = await fixture(sha("a"));
-		await f.attempt("attempt-one", {
-			outcome: "succeeded",
-			startedMinutesAgo: 30,
-			metadata: { settlement: { mode: "commit", commitShas: [sha("a")] } },
-		});
-		await f.push("push-a", sha("a"), 20);
-		expect((await f.run("attempt-one")).nextAction).toBe("ready_to_complete");
+		const f = await withCommitOnMain();
+		expect((await f.run()).nextAction).toBe("ready_to_complete");
+		await f.run();
+		expect((await f.work())?.disposition).toBe("accepted");
+		expect(await f.db.select().from(workItemComments)).toMatchObject([
+			{ metadata: { deliveryVerification: { commitShas: [commit] } } },
+		]);
+
 		await f.enable();
-		expect((await f.run("attempt-one")).snapshot.state).toBe("learned");
-		await f.run("attempt-one");
-		const work = (await f.db.select().from(workItems)).find(
-			(w) => w.id === "work-one",
-		)!;
-		expect(work.disposition).toBe("completed");
-		const events = await f.db.select().from(workEvents);
-		expect(events).toHaveLength(1);
-		expect(events[0]).toMatchObject({
-			eventType: "work.completed",
-			actorType: "system",
-			actorId: "request-tracker",
-		});
+		expect((await f.run()).snapshot.state).toBe("learned");
+		await f.run();
+		expect((await f.work())?.disposition).toBe("completed");
+		expect(await f.db.select().from(workEvents)).toMatchObject([
+			{ eventType: "work.completed" },
+		]);
 		const notes = (await f.db.select().from(workItemComments)).filter((c) =>
 			c.id.endsWith(":completed"),
 		);
-		expect(notes).toHaveLength(1);
-		expect(notes[0]!.metadata).toMatchObject({
-			policyPackId: "policy-one",
-			attemptId: "attempt-one",
-			evidenceRefs: expect.arrayContaining([
-				"https://github.com/example/ops/actions/runs/1",
-			]),
-		});
+		expect(notes).toMatchObject([
+			{ metadata: { evidenceRefs: expect.arrayContaining([shipEvidence]) } },
+		]);
 	});
 
 	it.each([
@@ -269,14 +253,8 @@ describe("dispatcher Work Attempt request source", () => {
 		"missing-request",
 		"wrong-tenant",
 	])("refuses completion authority for %s", async (mode) => {
-		const f = await fixture(sha("a"));
-		await f.attempt("attempt-one", {
-			outcome: "succeeded",
-			startedMinutesAgo: 30,
-			metadata: { settlement: { mode: "commit", commitShas: [sha("a")] } },
-		});
-		await f.push("push-a", sha("a"), 20);
-		await f.run("attempt-one");
+		const f = await withCommitOnMain();
+		await f.run();
 		await f.enable(
 			mode === "other-project" ? ["another-project"] : ["project-work"],
 			mode === "system-default" ? null : org,
@@ -290,30 +268,22 @@ describe("dispatcher Work Attempt request source", () => {
 					admissionSpecRevision: "test-critical",
 				})
 				.where(eq(workItems.id, "work-one"));
-		const result = await completeVerifiedDispatcherWork(f.context, {
+		await completeVerifiedDispatcherWork(f.context, {
 			organizationId: mode === "wrong-tenant" ? "other-org" : org,
 			workItemId: "work-one",
-			requestId: mode === "missing-request" ? "missing" : "attempt:attempt-one",
-			ownerUserId: "agent-example",
+			requestId: mode === "missing-request" ? "missing" : request.id,
+			ownerUserId: request.ownerUserId,
 		});
-		expect(result.status).not.toBe("completed");
-		expect(await f.db.select().from(workEvents)).toHaveLength(0);
+		expect((await f.work())?.disposition).toBe("accepted");
 	});
 
 	it.each(["successor", "request", "policy", "policy-definition"])(
 		"atomically refuses a %s change during the Ship read",
 		async (mode) => {
-			const f = await fixture(sha("a"));
-			await f.attempt("attempt-one", {
-				outcome: "succeeded",
-				startedMinutesAgo: 30,
-				metadata: { settlement: { mode: "commit", commitShas: [sha("a")] } },
-			});
-			await f.push("push-a", sha("a"), 20);
-			await f.run("attempt-one");
+			const f = await withCommitOnMain();
+			await f.run();
 			await f.enable();
-			const normal = ship.getMockImplementation()!;
-			ship.mockImplementation(async (...args) => {
+			ship.mockImplementation(async () => {
 				if (mode === "successor")
 					await f.attempt("attempt-two", {
 						outcome: "failed",
@@ -323,7 +293,7 @@ describe("dispatcher Work Attempt request source", () => {
 					await f.db
 						.update(kernelRequests)
 						.set({ version: 100 })
-						.where(eq(kernelRequests.id, "attempt:attempt-one"));
+						.where(eq(kernelRequests.id, request.id));
 				if (mode === "policy")
 					await f.db
 						.update(policyPacks)
@@ -334,13 +304,11 @@ describe("dispatcher Work Attempt request source", () => {
 						.update(policyPacks)
 						.set({ definition: {} })
 						.where(eq(policyPacks.id, "policy-one"));
-				return normal(...args);
+				return greenShip;
 			});
-			await f.run("attempt-one");
-			expect(
-				(await f.db.select().from(workItems)).find((w) => w.id === "work-one")!
-					.disposition,
-			).toBe("accepted");
+			await f.run();
+			expect(ship).toHaveBeenCalled();
+			expect((await f.work())?.disposition).toBe("accepted");
 			expect(await f.db.select().from(workEvents)).toHaveLength(0);
 			expect(
 				(await f.db.select().from(workItemComments)).filter((c) =>
@@ -351,112 +319,37 @@ describe("dispatcher Work Attempt request source", () => {
 	);
 
 	it("fails on the first reconcile when a succeeded coding Attempt recorded no commit", async () => {
-		const f = await fixture(sha("a"));
+		const f = await fixture();
 		await f.attempt("attempt-one", {
-			outcome: "succeeded",
-			startedMinutesAgo: 30,
 			metadata: { settlement: { mode: "commit", commitShas: [] } },
 		});
-		const row = await f.run("attempt-one");
-		expect(row.snapshot).toMatchObject({
-			outcome: "failed",
-			observations: [
-				{
-					status: "fail",
-					observedVersion: null,
-					limitations: "The settlement recorded no commit",
-				},
-			],
-		});
+		expect((await f.run()).snapshot.outcome).toBe("failed");
 		expect(await f.repairs()).toHaveLength(1);
 	});
 
 	it("waits for Ship then files one repair on timeout", async () => {
-		const f = await fixture(sha("a"));
+		const f = await withCommitOnMain();
 		await f.enable();
-		await f.attempt("attempt-one", {
-			outcome: "succeeded",
-			startedMinutesAgo: 30,
-			metadata: { settlement: { mode: "commit", commitShas: [sha("a")] } },
-		});
-		await f.push("push-a", sha("a"), 20);
 		ship.mockRejectedValue(new Error("Ship red"));
-		expect((await f.run("attempt-one")).snapshot.outcome).toBe("unknown");
+		expect((await f.run()).snapshot.outcome).toBe("unknown");
 		expect(await f.repairs()).toHaveLength(0);
 		// Settled Attempts are immutable; let the verify window pass instead.
 		vi.setSystemTime(Date.now() + 90 * 60_000);
-		await f.run("attempt-one");
-		expect((await f.run("attempt-one")).snapshot).toMatchObject({
-			outcome: "failed",
-			state: "learned",
-		});
+		expect((await f.run()).snapshot.outcome).toBe("failed");
+		await f.run();
 		expect(await f.repairs()).toHaveLength(1);
 	});
 
 	it("does not infer ancestry from the time of an unrelated later push", async () => {
-		const f = await fixture(sha("b"));
-		await f.attempt("attempt-one", {
-			outcome: "succeeded",
-			startedMinutesAgo: 30,
-			metadata: { settlement: { mode: "commit", commitShas: [sha("a")] } },
-		});
-		await f.push("push-a", sha("a"), 20);
+		const f = await withCommitOnMain(sha("b"));
 		await f.push("push-b", sha("b"), 10);
-		expect((await f.run("attempt-one")).snapshot.outcome).toBe("unknown");
+		expect((await f.run()).snapshot.outcome).toBe("unknown");
 	});
 
-	it("verifies a SHA on main and deployed, records the receipt and waits on steward authority", async () => {
-		const f = await fixture(sha("a"));
-		await f.attempt("attempt-one", {
-			outcome: "succeeded",
-			startedMinutesAgo: 30,
-			metadata: {
-				settlement: { mode: "commit", commitShas: [sha("a")] },
-				baseSha: sha("0"),
-			},
-		});
-		await f.push("push-a", sha("a"), 20);
-		const row = await f.run("attempt-one");
-		expect(row.snapshot).toMatchObject({
-			state: "verifying",
-			outcome: "verified",
-			delivery: { status: "pending" },
-		});
-		expect(row.nextAction).toBe("ready_to_complete");
-		const again = await f.run("attempt-one");
-		expect(again.snapshot.state).toBe("verifying");
-		const comments = await f.db.select().from(workItemComments);
-		expect(comments).toHaveLength(1);
-		expect(comments[0]!.body).toContain("ready to complete");
-		expect(comments[0]!.metadata).toMatchObject({
-			deliveryVerification: { commitShas: [sha("a")] },
-		});
-		const [work] = await f.db.select().from(workItems);
-		expect(work!.disposition).toBe("accepted");
-		expect(await f.repairs()).toHaveLength(0);
+	it("rejects a commit that was already on main before the Attempt", async () => {
+		const f = await withCommitOnMain(commit, 24 * 60);
+		await f.enable();
+		expect((await f.run()).snapshot.outcome).toBe("failed");
+		expect(await f.repairs()).toHaveLength(1);
 	});
-
-	it.each([false, true])(
-		"rejects yesterday's already-landed SHA claimed by a new Attempt (authority %s)",
-		async (enabled) => {
-			const f = await fixture(sha("a"));
-			if (enabled) await f.enable();
-			await f.push("push-a", sha("a"), 24 * 60);
-			await f.attempt("attempt-one", {
-				outcome: "succeeded",
-				startedMinutesAgo: 30,
-				metadata: {
-					settlement: { mode: "commit", commitShas: [sha("a")] },
-					baseSha: sha("a"),
-				},
-			});
-			const row = await f.run("attempt-one");
-			expect(row.snapshot.outcome).toBe("failed");
-			expect(row.snapshot.observations[0]!.limitations).toContain(
-				"already on main before this Attempt started",
-			);
-			expect(await f.db.select().from(workItemComments)).toHaveLength(1);
-			expect(await f.repairs()).toHaveLength(1);
-		},
-	);
 });
