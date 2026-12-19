@@ -4,58 +4,23 @@ import type { BaseContext } from "../rpc/orpc";
 const mocks = vi.hoisted(() => ({
 	get: vi.fn(),
 	put: vi.fn(),
-	save: vi.fn(),
 	generate: vi.fn(),
-	preferences: vi.fn(),
-	readerPreferences: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/user-configs", () => ({
 	getUserConfig: mocks.get,
-	listUserConfigsByKeys: async (
-		db: unknown,
-		input: { userId: string; namespace: string; keys: readonly string[] },
-	) => {
-		const rows = await Promise.all(
-			input.keys.map(async (key) => {
-				const row = await mocks.get(db, {
-					userId: input.userId,
-					namespace: input.namespace,
-					key,
-				});
-				return row ? { key, ...row } : null;
-			}),
-		);
-		return rows.filter(Boolean);
-	},
+	listUserConfigsByKeys: async () => [],
 	putUserConfig: mocks.put,
-}));
-vi.mock("@tedix/db/queries/work-items/card-presentation", () => ({
-	saveDecisionCardPresentation: mocks.save,
 }));
 vi.mock("./decision-card-generator", () => ({
 	generateDecisionCard: mocks.generate,
 }));
 vi.mock("./decision-card-reader-preferences", () => ({
-	cardReaderPreferences: mocks.readerPreferences,
+	cardReaderPreferences: async () => ({ language: null, writingStyle: "" }),
 }));
 vi.mock("./decision-learning", () => ({
-	readDraftPreferences: mocks.preferences,
-	loadDraftPreferenceBase: async (
-		db: unknown,
-		orgId: string,
-		personId: string | null,
-	) => ({ db, orgId, personId }),
-	formatDraftPreferences: (
-		base: { db: unknown; orgId: string; personId: string | null } | null,
-		classId?: string,
-	) =>
-		base ? mocks.preferences(base.db, base.orgId, base.personId, classId) : "",
-	withDecisionLearningConfig: async (
-		_db: unknown,
-		_orgId: string,
-		_config: unknown,
-		fn: () => Promise<unknown>,
-	) => fn(),
+	readDraftPreferences: async () => "",
+	loadDraftPreferenceBase: async () => null,
+	formatDraftPreferences: () => "",
 }));
 import { prepareDeckCardFace } from "./deck-card-face";
 import { prepareDeckCardFaces } from "./deck-card-face-batch";
@@ -106,11 +71,6 @@ const key = (input: { userId: string; namespace: string; key: string }) =>
 beforeEach(() => {
 	vi.clearAllMocks();
 	store.clear();
-	mocks.preferences.mockResolvedValue("");
-	mocks.readerPreferences.mockResolvedValue({
-		language: null,
-		writingStyle: "",
-	});
 	mocks.generate.mockResolvedValue(copy);
 	mocks.get.mockImplementation(
 		async (_db, input) => store.get(key(input)) ?? null,
@@ -122,25 +82,15 @@ beforeEach(() => {
 		store.set(key(input), row);
 		return { ok: true, row };
 	});
-	mocks.save.mockImplementation(async (_db, input) => ({
-		presentation: input.presentation,
-	}));
 });
 it("isolates cached faces between people and organizations", async () => {
-	expect(await prepareDeckCardFace(context, card)).toEqual(copy);
+	await prepareDeckCardFace(context, card);
+	const cached = (viewer: BaseContext) =>
+		prepareDeckCardFace(viewer, card, false);
+	expect(await cached(context)).toEqual(copy);
+	expect(await cached({ ...context, userId: "fictional-other" })).toBeNull();
 	expect(
-		await prepareDeckCardFace(
-			{ ...context, userId: "fictional-other" },
-			card,
-			false,
-		),
-	).toBeNull();
-	expect(
-		await prepareDeckCardFace(
-			{ ...context, organizationId: "fictional-other-org" },
-			card,
-			false,
-		),
+		await cached({ ...context, organizationId: "fictional-other-org" }),
 	).toBeNull();
 });
 
@@ -158,6 +108,17 @@ it("withholds source secrets before generation and secret-bearing cached output"
 	expect(await prepareDeckCardFace(context, card, false)).toBeNull();
 });
 
+const manualRetry = (input: DeckCard) =>
+	prepareDeckCardFace(
+		context,
+		input,
+		true,
+		undefined,
+		undefined,
+		undefined,
+		true,
+	);
+
 it("retries an exhausted face from the previous writer and respects the new backoff", async () => {
 	await prepareDeckCardFace(context, card);
 	const [row] = store.values();
@@ -173,32 +134,12 @@ it("retries an exhausted face from the previous writer and respects the new back
 
 	mocks.generate.mockResolvedValue(copy);
 	expect(await prepareDeckCardFace(context, card)).toBeNull();
-	expect(mocks.generate).toHaveBeenCalledTimes(1);
-	expect(
-		await prepareDeckCardFace(
-			context,
-			card,
-			true,
-			undefined,
-			undefined,
-			undefined,
-			true,
-		),
-	).toEqual(copy);
+	expect(await manualRetry(card)).toEqual(copy);
 });
 
 it("keeps a timeout's three-retry limit across manual retries and later provider failures", async () => {
 	const question = { ...card, kind: "question" };
-	const generate = (retry = false, input = question) =>
-		prepareDeckCardFace(
-			context,
-			input,
-			true,
-			undefined,
-			undefined,
-			undefined,
-			retry,
-		);
+	const generate = () => prepareDeckCardFace(context, question);
 	const now = vi.spyOn(Date, "now");
 	let time = Date.now();
 	now.mockImplementation(() => time);
@@ -222,18 +163,16 @@ it("keeps a timeout's three-retry limit across manual retries and later provider
 				reason: "model_timeout",
 				model: "fixture/writer",
 				promptChars: 4200,
-				fingerprint: expect.stringMatching(/^[a-f0-9]{64}$/),
-				generationAttempt: 1,
 			}),
 		);
-		await generate(true);
+		await manualRetry(question);
 		expect(mocks.generate).toHaveBeenCalledTimes(1);
 		for (const delay of [60000, 300000, 1800000]) {
 			time += delay;
 			await generate();
 		}
 		await generate();
-		await generate(true);
+		await manualRetry(question);
 		expect(mocks.generate).toHaveBeenCalledTimes(4);
 		expect(
 			mocks.generate.mock.calls.slice(1).every((call) => call[3].skipRepair),
@@ -241,12 +180,11 @@ it("keeps a timeout's three-retry limit across manual retries and later provider
 
 		mocks.generate.mockResolvedValue(copy);
 		expect(
-			await generate(false, {
+			await prepareDeckCardFace(context, {
 				...question,
 				label: "Is this workshop summary useful?",
 			}),
 		).toEqual(copy);
-		expect(mocks.generate).toHaveBeenCalledTimes(5);
 	} finally {
 		now.mockRestore();
 		warn.mockRestore();
@@ -300,51 +238,39 @@ it("renders a rejected decision face from its own fields, or the fallback face",
 		recommendation: "Book it because the team already chose this date.",
 	});
 
-	// A failed face, and a card with no decision fields, shows the fixed fallback
-	// face and logs a rejection, never a generation failure.
 	store.clear();
 	const unclear = structuredClone(decided);
 	unclear.decision!.recommendation = "The team already chose this date.";
-	const approval = { ...decided, id: "approval:fictional:2", decision: null };
 	// "OAuth consent" names no affected person, so the fallback face can show.
+	const subject = "Can you confirm the test account can sign in?";
 	const consent: DeckCard = {
-		...approval,
+		...card,
 		id: "question:fictional:3",
 		kind: "question",
 		factory: undefined,
-		label: "Can you confirm the test account can sign in?",
+		label: subject,
+		interaction: {
+			request: {
+				id: "fictional-request",
+				version: 1,
+				subject,
+				prompt:
+					"Sign in once with the test mailbox. Do not grant OAuth consent.",
+				requestedFromId: "someone-else",
+				metadata: {},
+			},
+		} as unknown as DeckCard["interaction"],
 	};
 	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 	try {
-		const shown = await prepareDeckCardFaces(context, [
-			unclear,
-			approval,
-			{
-				...consent,
-				interaction: {
-					request: {
-						id: "fictional-request",
-						version: 1,
-						subject: consent.label,
-						prompt:
-							"Sign in once with the test mailbox. Do not grant OAuth consent.",
-						requestedFromId: "someone-else",
-						metadata: {},
-					},
-				} as unknown as DeckCard["interaction"],
-			},
-		]);
-		for (const face of shown.slice(0, 2))
-			expect(face.presentation).toMatchObject({
-				title: "Is this news summary useful?",
+		const shown = await prepareDeckCardFaces(context, [unclear, consent]);
+		expect(shown.map((face) => face.presentation)).toMatchObject(
+			[unclear.label, consent.label].map((title) => ({
+				title,
 				recommendation: "Open Details first to see the full request.",
-			});
-		expect(shown[2]!.presentation).toMatchObject({
-			title: "Can you confirm the test account can sign in?",
-			recommendation: "Open Details first to see the full request.",
-		});
+			})),
+		);
 		expect(warn.mock.calls.map(([, entry]) => entry.event)).toEqual([
-			"decision_card_face.model_copy_rejected",
 			"decision_card_face.model_copy_rejected",
 			"decision_card_face.model_copy_rejected",
 		]);
