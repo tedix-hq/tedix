@@ -6,6 +6,31 @@ import {
 	summarizeMcpScanCompletion,
 } from "./mcp-scan-batches";
 import { runMcpScanBatchConcurrently } from "./mcp-scan-concurrency";
+import { clampMcpScanParams } from "./mcp-scan-params";
+
+describe("clampMcpScanParams", () => {
+	it("bounds oversized payloads below the step output and timeout limits", () => {
+		const ids = Array.from({ length: 500 }, (_, i) => `app_${i}`);
+		expect(
+			clampMcpScanParams({
+				limit: 10_000,
+				timeout: 600_000,
+				maxAgeHours: 0,
+				catalogAppIds: ids,
+				catalogAppSlugs: ids,
+			}),
+		).toEqual({
+			limit: 200,
+			timeout: 60_000,
+			maxAgeHours: 1,
+			catalogAppIds: ids.slice(0, 100),
+			catalogAppSlugs: ids.slice(0, 100),
+		});
+		expect(
+			clampMcpScanParams({ limit: Number.NaN, timeout: -5 }),
+		).toMatchObject({ limit: 25, timeout: 1_000, maxAgeHours: 24 });
+	});
+});
 
 describe("runMcpScanBatchConcurrently", () => {
 	it("waits for the remaining scan before reporting all failures", async () => {

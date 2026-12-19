@@ -42,20 +42,21 @@ import {
 	summarizeMcpScanCompletion,
 } from "./mcp-scan-batches";
 import { summarizeMcpScanThroughput } from "./mcp-scan-concurrency";
+import { clampMcpScanParams } from "./mcp-scan-params";
 import type { AppScanInfo } from "./mcp-scan-types";
 
 export interface McpScanWorkflowParams {
-	/** Max backlog apps (default: 25); the published provider cohort is additional. */
+	/** Max backlog apps (default: 25, 1-200); the published provider cohort is additional. */
 	limit?: number;
-	/** Max age in hours before re-scanning (default: 24) */
+	/** Max age in hours before re-scanning (default: 24, at least 1) */
 	maxAgeHours?: number;
 	/** Published provider cohort merged into the same scan selection. */
 	frequentProviderSlugs?: string[];
-	/** Timeout per scan in ms (default: 30000) */
+	/** Timeout per scan in ms (default: 30000, 1000-60000) */
 	timeout?: number;
-	/** Force rescan specific apps regardless of age */
+	/** Force rescan specific apps regardless of age (first 100) */
 	catalogAppIds?: string[];
-	/** Force rescan by catalog slug, e.g. Ship after it releases that app's server */
+	/** Force rescan by catalog slug, e.g. Ship after it releases that app's server (first 100) */
 	catalogAppSlugs?: string[];
 }
 
@@ -73,13 +74,8 @@ export class McpScanWorkflow extends WorkflowEntrypoint<
 	async run(event: WorkflowEvent<McpScanWorkflowParams>, step: WorkflowStep) {
 		step = withCoreStoreSteps(this.env, step);
 		const payload = event.payload ?? {};
-		const {
-			limit = 25,
-			maxAgeHours = 24,
-			timeout = 30000,
-			catalogAppIds,
-			catalogAppSlugs,
-		} = payload;
+		const { limit, maxAgeHours, timeout, catalogAppIds, catalogAppSlugs } =
+			clampMcpScanParams(payload);
 		const targets = [...(catalogAppIds ?? []), ...(catalogAppSlugs ?? [])];
 
 		console.log(
