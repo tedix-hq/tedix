@@ -115,6 +115,59 @@ const capped = await collectWorkspaceSnapshotFiles(fs, {
 assert.equal(capped.truncated, true, "maxFiles cap flags truncated");
 assert.equal(capped.files.length, 1, "cap bounds the file set");
 
+{
+	const reads: string[] = [];
+	const fakeFs = {
+		async readDir(dir = "") {
+			reads.push(dir);
+			if (dir === "a") throw new Error("directory unavailable");
+			const entries: Array<[string, "directory" | "file"]> =
+				dir === ""
+					? [
+							["b", "directory"],
+							["a", "directory"],
+							["root.md", "file"],
+						]
+					: [["note.md", "file"]];
+			return entries.map(([name, type]) => ({
+				path: dir ? `${dir}/${name}` : name,
+				name,
+				type,
+				mimeType: "text/plain",
+				size: 0,
+				createdAt: 0,
+				updatedAt: 0,
+			}));
+		},
+		async readFile(path: string) {
+			return path;
+		},
+	};
+	assert.deepEqual(
+		await collectWorkspaceSnapshotFiles(fakeFs, { maxDirectories: 3 }),
+		{
+			files: [
+				{ path: "root.md", content: "root.md" },
+				{ path: "b/note.md", content: "b/note.md" },
+			],
+			skipped: [{ path: "a", reason: "unreadable" }],
+			truncated: false,
+		},
+	);
+	assert.deepEqual(reads, ["", "a", "b"]);
+
+	reads.length = 0;
+	assert.deepEqual(
+		await collectWorkspaceSnapshotFiles(fakeFs, { maxDirectories: 2 }),
+		{
+			files: [{ path: "root.md", content: "root.md" }],
+			skipped: [{ path: "a", reason: "unreadable" }],
+			truncated: true,
+		},
+	);
+	assert.deepEqual(reads, ["", "a"]);
+}
+
 // The runtime registers workspace_snapshot and binds the native Git tools to
 // the same scoped workspace they were built for.
 {

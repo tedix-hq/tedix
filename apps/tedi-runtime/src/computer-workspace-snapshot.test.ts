@@ -191,8 +191,14 @@ brokenDirectory.workspace.readDir = async () => {
 	throw new Error("directory unavailable");
 };
 const before = commits.length;
-await assert.rejects(
-	publishComputerWorkspaceSnapshot({ computer: brokenDirectory, commit }),
-	/directory unavailable/,
+assert.deepEqual(
+	await publishComputerWorkspaceSnapshot({ computer: brokenDirectory, commit }),
+	{
+		ok: false,
+		error: "workspace_snapshot_incomplete",
+		skipped: [{ path: "", reason: "unreadable" }],
+		truncated: false,
+		scope: brokenDirectory.scope,
+	},
 );
 assert.equal(commits.length, before);
