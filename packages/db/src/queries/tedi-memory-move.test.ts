@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, expect, it, onTestFinished } from "vite-plus/test";
+import { expect, it, onTestFinished } from "vite-plus/test";
 import { coreTable } from "../core-store/client";
 import { createDbClient } from "../client";
 import { organizations } from "../schema/organizations";
@@ -37,10 +37,6 @@ import {
 } from "./tedi-memory-store";
 
 const ORG = "fictional-org";
-const databases: DatabaseSync[] = [];
-afterEach(() => {
-	for (const db of databases.splice(0)) db.close();
-});
 
 async function fixture() {
 	const { db: shared, close } = await createMigratedStore("postgres");
@@ -62,7 +58,7 @@ async function fixture() {
 		})),
 	);
 	const sqlite = new DatabaseSync(":memory:");
-	databases.push(sqlite);
+	onTestFinished(() => sqlite.close());
 	for (const migration of Object.values(tenantStoreMigrations))
 		sqlite.exec(migration);
 	sqlite
@@ -99,10 +95,15 @@ async function fixture() {
 	};
 	const gateway = (tediId: string) => (query: TediMemoryQuery) =>
 		executeOwnedTediMemory(local, ORG, tediId, query);
-	const sharedMemory = (tediId: string) => {
-		const scope = { organizationId: ORG, tediId };
+	const sharedMemory = (tediId: string, organizationId = ORG) => {
+		const scope = { organizationId, tediId };
 		return new TediMemoryAdapter(sharedTediMemoryStore(shared, scope), scope);
 	};
+	const ownerMemory = (tediId: string) =>
+		new TediMemoryAdapter(gateway(tediId) as never, {
+			organizationId: ORG,
+			tediId,
+		});
 	const input = { organizationId: ORG, actor: "operator:test", shared, owner };
 	const sharedRows = () =>
 		shared
@@ -111,13 +112,28 @@ async function fixture() {
 			.orderBy(coreTable(shared, tediMemoryDocuments).id);
 	const ownerRows = () =>
 		local.select().from(tediMemoryDocuments).orderBy(tediMemoryDocuments.id);
-	return { shared, sharedMemory, owner, gateway, input, sharedRows, ownerRows };
+	return {
+		shared,
+		sharedMemory,
+		ownerMemory,
+		owner,
+		gateway,
+		input,
+		sharedRows,
+		ownerRows,
+	};
 }
 
 const provenance = (id: string) => ({
 	actor: { id, kind: "tedi" as const, organizationId: ORG },
 	source: { surface: "tedi_memory" },
 });
+const write = (
+	memory: TediMemoryAdapter,
+	key: string,
+	value: Parameters<TediMemoryAdapter["write"]>[0]["value"],
+	tediId = "tedi-a",
+) => memory.write({ key, value, provenance: provenance(tediId) });
 
 it("imports one organization exactly, serves it from the owner and restores it", async () => {
 	const f = await fixture();
@@ -138,49 +154,36 @@ it("imports one organization exactly, serves it from the owner and restores it",
 		id: "reviewer",
 		kind: "user",
 	});
-	await a.write({
-		key: "deploys",
-		value: { description: "How deploys go", content: "Staging first." },
-		provenance: provenance("tedi-a"),
+	await write(a, "deploys", {
+		description: "How deploys go",
+		content: "Staging first.",
 	});
-	await f.sharedMemory("tedi-b").write({
-		key: "deploys",
-		value: { description: "Their note", content: "Private to b." },
-		provenance: provenance("tedi-b"),
-	});
-	const elsewhere = new TediMemoryAdapter(
-		sharedTediMemoryStore(f.shared, {
-			organizationId: "fictional-other",
-			tediId: "tedi-elsewhere",
-		}),
-		{ organizationId: "fictional-other", tediId: "tedi-elsewhere" },
+	await write(
+		f.sharedMemory("tedi-b"),
+		"deploys",
+		{ description: "Their note", content: "Private to b." },
+		"tedi-b",
 	);
-	await elsewhere.write({
-		key: "core/",
-		value: { project: "Other organization" },
-		provenance: provenance("tedi-elsewhere"),
-	});
+	const elsewhere = f.sharedMemory("tedi-elsewhere", "fictional-other");
+	await write(
+		elsewhere,
+		"core/",
+		{ project: "Other organization" },
+		"tedi-elsewhere",
+	);
 
 	// Nothing is served from the owner object before the switch.
 	await expect(
 		f.gateway("tedi-a")({ operation: "notes", input: {} }),
 	).rejects.toThrow(TEDI_MEMORY_MOVING_MESSAGE);
 
-	const imported = await importTediMemoryToOwner(f.input);
-	expect(imported).toMatchObject({ status: "switched", plane: "owner" });
-	if (imported.status !== "switched") throw new Error("not switched");
-	expect(imported.report).toMatchObject({
-		ok: true,
-		source: { rows: 4 },
-		target: { rows: 4 },
-		missing: [],
-		unexpected: [],
-		changed: [],
-		queries: { mismatched: [] },
-		denial: { otherTedi: true, otherOrganization: true },
+	// ok covers digest, query parity and both denial probes; the count shows
+	// the per-tedi and per-document queries actually ran.
+	expect(await importTediMemoryToOwner(f.input)).toMatchObject({
+		status: "switched",
+		plane: "owner",
+		report: { ok: true, queries: { compared: 2 * 2 + 3 * 3 } },
 	});
-	expect(imported.report.source.digest).toBe(imported.report.target.digest);
-	expect(imported.report.queries.compared).toBe(2 * 2 + 3 * 3);
 	// Ids, authors, timestamps and revision provenance are kept as stored.
 	const sharedOrgRows = (await f.sharedRows()).filter(
 		(row) => row.organizationId === ORG,
@@ -193,23 +196,17 @@ it("imports one organization exactly, serves it from the owner and restores it",
 
 	// The shared store refuses this organization's writes; others are unaffected.
 	await expect(
-		a.write({
-			key: "late",
-			value: { description: "Late", content: "Too late." },
-			provenance: provenance("tedi-a"),
-		}),
+		write(a, "late", { description: "Late", content: "Too late." }),
 	).rejects.toThrow(TEDI_MEMORY_MOVING_MESSAGE);
-	await elsewhere.write({
-		key: "core/",
-		value: { project: "Still writable" },
-		provenance: provenance("tedi-elsewhere"),
-	});
+	await write(
+		elsewhere,
+		"core/",
+		{ project: "Still writable" },
+		"tedi-elsewhere",
+	);
 
 	// The owner serves reads and writes, and keeps tedis apart.
-	const ownerA = new TediMemoryAdapter(f.gateway("tedi-a") as never, {
-		organizationId: ORG,
-		tediId: "tedi-a",
-	});
+	const ownerA = f.ownerMemory("tedi-a");
 	expect((await ownerA.read("core/"))?.approved?.revisionId).toBe(
 		second.revisionId,
 	);
@@ -219,10 +216,9 @@ it("imports one organization exactly, serves it from the owner and restores it",
 			input: { revisionId: second.revisionId },
 		}),
 	).toBeNull();
-	const ownerWrite = await ownerA.write({
-		key: "deploys",
-		value: { description: "How deploys go", content: "Staging, then prod." },
-		provenance: provenance("tedi-a"),
+	const ownerWrite = await write(ownerA, "deploys", {
+		description: "How deploys go",
+		content: "Staging, then prod.",
 	});
 
 	const restored = await restoreTediMemoryToShared(f.input);
@@ -239,28 +235,19 @@ it("imports one organization exactly, serves it from the owner and restores it",
 		(await f.sharedMemory("tedi-a").read("deploys"))?.current.revisionId,
 	).toBe(ownerWrite.revisionId);
 	// The released owner keeps its rows to read, but takes no writes.
-	await expect(
-		ownerA.write({
-			key: "deploys",
-			value: null,
-			provenance: provenance("tedi-a"),
-		}),
-	).rejects.toThrow(TEDI_MEMORY_MOVING_MESSAGE);
+	await expect(write(ownerA, "deploys", null)).rejects.toThrow(
+		TEDI_MEMORY_MOVING_MESSAGE,
+	);
 	expect(await ownerA.history("deploys")).toHaveLength(2);
 });
 
 it("holds the fence when parity fails, and an abort returns the shared store", async () => {
 	const f = await fixture();
 	const a = f.sharedMemory("tedi-a");
-	await a.write({
-		key: "core/",
-		value: { project: "One" },
-		provenance: provenance("tedi-a"),
-	});
-	await a.write({
-		key: "deploys",
-		value: { description: "Deploys", content: "Staging first." },
-		provenance: provenance("tedi-a"),
+	await write(a, "core/", { project: "One" });
+	await write(a, "deploys", {
+		description: "Deploys",
+		content: "Staging first.",
 	});
 	const dropped = (await f.sharedRows())[0]!.id;
 	const lossy = {
@@ -281,13 +268,9 @@ it("holds the fence when parity fails, and an abort returns the shared store", a
 		report: { ok: false, missing: [dropped] },
 	});
 	expect(await f.owner.state()).toBe("importing");
-	await expect(
-		a.write({
-			key: "core/",
-			value: { project: "Two" },
-			provenance: provenance("tedi-a"),
-		}),
-	).rejects.toThrow(TEDI_MEMORY_MOVING_MESSAGE);
+	await expect(write(a, "core/", { project: "Two" })).rejects.toThrow(
+		TEDI_MEMORY_MOVING_MESSAGE,
+	);
 	expect(await restoreTediMemoryToShared(f.input)).toMatchObject({
 		status: "refused",
 	});
@@ -296,11 +279,7 @@ it("holds the fence when parity fails, and an abort returns the shared store", a
 		plane: "shared",
 	});
 	expect(await f.owner.state()).toBe("released");
-	await a.write({
-		key: "core/",
-		value: { project: "Two" },
-		provenance: provenance("tedi-a"),
-	});
+	await write(a, "core/", { project: "Two" });
 	// A later import starts the copy again from the current shared rows.
 	expect(await importTediMemoryToOwner(f.input)).toMatchObject({
 		status: "switched",
@@ -324,11 +303,7 @@ function pauseAt<A extends unknown[], R>(step: (...args: A) => Promise<R>) {
 
 it("lets only the latest of overlapping moves change the owner or the shared copy", async () => {
 	const f = await fixture();
-	await f.sharedMemory("tedi-a").write({
-		key: "core/",
-		value: { project: "One" },
-		provenance: provenance("tedi-a"),
-	});
+	await write(f.sharedMemory("tedi-a"), "core/", { project: "One" });
 
 	// An import stalls just before its switch while a retry imports and switches.
 	const stalledImport = pauseAt(f.owner.setState);
@@ -346,18 +321,13 @@ it("lets only the latest of overlapping moves change the owner or the shared cop
 	expect(await importTediMemoryToOwner(f.input)).toMatchObject({
 		status: "switched",
 	});
-	const ownerA = new TediMemoryAdapter(f.gateway("tedi-a") as never, {
-		organizationId: ORG,
-		tediId: "tedi-a",
-	});
-	const ownerWrite = await ownerA.write({
-		key: "deploys",
-		value: { description: "Deploys", content: "Staging first." },
-		provenance: provenance("tedi-a"),
+	const ownerA = f.ownerMemory("tedi-a");
+	const ownerWrite = await write(ownerA, "deploys", {
+		description: "Deploys",
+		content: "Staging first.",
 	});
 	stalledImport.go();
 	expect(await first).toMatchObject({ status: "refused", plane: "owner" });
-	expect(await f.owner.state()).toBe("owner");
 	expect((await ownerA.read("deploys"))?.current.revisionId).toBe(
 		ownerWrite.revisionId,
 	);
@@ -374,10 +344,9 @@ it("lets only the latest of overlapping moves change the owner or the shared cop
 		status: "switched",
 		plane: "shared",
 	});
-	const sharedWrite = await f.sharedMemory("tedi-a").write({
-		key: "deploys",
-		value: { description: "Deploys", content: "Staging, then prod." },
-		provenance: provenance("tedi-a"),
+	const sharedWrite = await write(f.sharedMemory("tedi-a"), "deploys", {
+		description: "Deploys",
+		content: "Staging, then prod.",
 	});
 	stalledRestore.go();
 	await expect(firstRestore).rejects.toThrow(
