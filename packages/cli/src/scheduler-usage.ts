@@ -1,4 +1,7 @@
-import type { BudgetSnapshot, UsageWindow } from "./scheduler-pacing";
+import type { BudgetSnapshot, UsageWindow } from "./scheduler-budget";
+
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 
 export function parseBudgetSignal(
 	signal: unknown,
@@ -276,4 +279,48 @@ export function nearUsageLimit(snapshot: BudgetSnapshot | undefined): boolean {
 	return (snapshot?.windows ?? []).some(
 		(window) => window.usedPercent !== undefined && window.usedPercent >= 90,
 	);
+}
+
+/** Keep a rolling baseline even when probes are more frequent than an hour. */
+export function withPreviousUsage(
+	reading: BudgetSnapshot,
+	prior: BudgetSnapshot | undefined,
+): BudgetSnapshot {
+	if (
+		reading.source !== "native" ||
+		prior?.source !== "native" ||
+		prior.observedAt > reading.observedAt ||
+		prior.plan !== reading.plan
+	)
+		return reading;
+	const {
+		observedAt,
+		source,
+		windows,
+		remainingPercent,
+		remainingFromWindows,
+		resetAt,
+		plan,
+	} = prior;
+	const anchor = prior.usageAnchor ?? {
+		observedAt,
+		source,
+		windows,
+		remainingPercent,
+		remainingFromWindows,
+		resetAt,
+		plan,
+	};
+	const age = reading.observedAt - anchor.observedAt;
+	if (age < 6 * HOUR_MS)
+		return {
+			...reading,
+			previousUsage: age >= HOUR_MS ? anchor : prior.previousUsage,
+			usageAnchor: anchor,
+		};
+	return {
+		...reading,
+		previousUsage: age <= DAY_MS ? anchor : reading.previousUsage,
+		usageAnchor: undefined,
+	};
 }

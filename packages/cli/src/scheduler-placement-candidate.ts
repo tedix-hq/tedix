@@ -27,13 +27,17 @@ import {
 	allowanceForRouting,
 	describePace,
 	nearLimitFor,
-	startupCreditKey,
-	startupCreditPace,
-	type AttemptQuotaSample,
-	type BudgetSnapshot,
-	type ExecutorBudgets,
 	type WeeklyPace,
 } from "./scheduler-pacing";
+import {
+	startupCreditKey,
+	startupCreditPace,
+} from "./scheduler-startup-credits";
+import type {
+	AttemptQuotaSample,
+	BudgetSnapshot,
+	ExecutorBudgets,
+} from "./scheduler-budget";
 
 type RoutingRule = RoutingPolicy["rules"][number];
 type Route = RoutingRule["routes"][number];

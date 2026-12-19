@@ -13,7 +13,7 @@ import type {
 	RoutingPolicy,
 } from "./lane-routing";
 import type { NativeModelCatalog } from "./lane-route-pool";
-import type { ExecutorBudgets } from "./scheduler-pacing";
+import type { ExecutorBudgets } from "./scheduler-budget";
 import {
 	hostedAgentAdapters,
 	loadT3,

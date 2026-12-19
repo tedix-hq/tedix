@@ -1,108 +1,21 @@
-import type { RunnerPlanUsage } from "@tedix/api-contract/schemas/runner-plan-usage";
-import {
-	parseT3Model,
-	type LocalExecutor,
-	type RoutingPolicy,
-} from "@tedix/api-contract/schemas/runner-routing";
-import { t3ProviderKey } from "@tedix/api-contract/utils/routing-route";
-import { agentTraits } from "./agent-traits";
+import type { RoutingPolicy } from "@tedix/api-contract/schemas/runner-routing";
 import {
 	defaultPaceReservePercent,
 	defaultRoutingPolicy,
-} from "./lane-routing";
-import { statedReset } from "./lane-route-pool";
-
-/** One reported limit or balance, in the tool's own words. */
-export interface UsageWindow {
-	/** Plain name, e.g. "Weekly", "5-hour", "Credits". */
-	name: string;
-	/** Share of the limit used, 0-100. */
-	usedPercent?: number;
-	/** Share left, 0-100, when the tool reports remaining instead. */
-	remainingPercent?: number;
-	/** When the window resets, epoch ms. */
-	resetAt?: number;
-	/** Provider-reported window length, when available. */
-	durationMinutes?: number;
-	/** Extra plain detail, e.g. "79.85 left" or "9 of 10 sessions". */
-	detail?: string;
-}
-export interface BudgetSnapshot {
-	observedAt: number;
-	source: "native" | "error" | "unknown";
-	readingSource?: RunnerPlanUsage["source"];
-	nativePlanUsage?: RunnerPlanUsage;
-	remainingPercent?: number;
-	/** True for measured window totals, false for a status-only aggregate. */
-	remainingFromWindows?: boolean;
-	/** Reset of a status reading; null means it has no reset of its own. */
-	remainingResetAt?: number | null;
-	resetAt?: number;
-	estimatedCostUsd?: number;
-	credits?: { balance: number; total?: number; observedAt: number };
-	backoffUntil?: number;
-	backoffStartedAt?: number;
-	backoffKind?: "preparation" | "auth";
-	providerBackoffs?: Record<string, BudgetSnapshot>;
-	consecutiveLimits?: number;
-	/** The plan or credit source the tool reported, e.g. "pro" or "azure". */
-	plan?: string;
-	/** Each limit the tool itself reports, with its reset time. */
-	windows?: UsageWindow[];
-	previousUsage?: UsageSample;
-	usageAnchor?: UsageSample;
-	subscriptionUse?: WeeklySubscriptionUse;
-	/** Plain words on what the tool does or does not expose. */
-	note?: string;
-}
-export type ExecutorBudgets = Partial<Record<LocalExecutor, BudgetSnapshot>>;
+} from "./lane-routing-defaults";
+import type {
+	AttemptQuotaSample,
+	BudgetSnapshot,
+	UsageWindow,
+	WeeklySubscriptionUse,
+} from "./scheduler-budget";
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 const FIVE_HOURS_MS = 5 * 60 * 60 * 1000;
 const WEEK_MS = 7 * DAY_MS;
 
-export function startupCreditKey(executor: string, model: string | undefined) {
-	if (agentTraits(executor).hostedMultiProvider) {
-		try {
-			const route = parseT3Model(model);
-			return `${executor}/${t3ProviderKey(route.provider, route.model)}`;
-		} catch {
-			// Older receipts without a valid hosted model cannot identify a pool.
-			return undefined;
-		}
-	}
-	const separator = model?.indexOf("/") ?? -1;
-	return model && separator > 0
-		? `${executor}/${model.slice(0, separator)}`
-		: executor;
-}
-
-export function startupCreditPace(
-	credit: NonNullable<RoutingPolicy["startupCredits"]>[string],
-	dailySpendUsd: number | undefined,
-	now: number,
-) {
-	const expiresAt = Date.parse(credit.expiresAt);
-	const daysLeft = (expiresAt - now) / DAY_MS;
-	const targetDailyUsd = daysLeft > 0 ? credit.balanceUsd / daysLeft : 0;
-	return {
-		expiresAt,
-		exhausted: credit.balanceUsd === 0 || daysLeft <= 0,
-		dailySpendUsd,
-		targetDailyUsd,
-		ahead:
-			dailySpendUsd === undefined ? undefined : dailySpendUsd > targetDailyUsd,
-	};
-}
-
-export interface WeeklySubscriptionUse {
-	asOf: number;
-	interactivePercent: number;
-	runnerPercent: number;
-}
-
-export const subscriptionUseMaxAgeMs = 45 * 60_000;
+const subscriptionUseMaxAgeMs = 45 * 60_000;
 
 export function routingPolicyForOwner(
 	policy: RoutingPolicy,
@@ -153,67 +66,6 @@ export function nearLimitFor(policy: PacePolicy, id: string, executor = id) {
 		policy.nearLimitPercent ??
 		defaultRoutingPolicy.nearLimitPercent
 	);
-}
-
-type UsageSample = Pick<
-	BudgetSnapshot,
-	| "observedAt"
-	| "source"
-	| "windows"
-	| "remainingPercent"
-	| "remainingFromWindows"
-	| "resetAt"
-	| "plan"
->;
-
-/** Keep a rolling baseline even when probes are more frequent than an hour. */
-export function withPreviousUsage(
-	reading: BudgetSnapshot,
-	prior: BudgetSnapshot | undefined,
-): BudgetSnapshot {
-	if (
-		reading.source !== "native" ||
-		prior?.source !== "native" ||
-		prior.observedAt > reading.observedAt ||
-		prior.plan !== reading.plan
-	)
-		return reading;
-	const {
-		observedAt,
-		source,
-		windows,
-		remainingPercent,
-		remainingFromWindows,
-		resetAt,
-		plan,
-	} = prior;
-	const anchor = prior.usageAnchor ?? {
-		observedAt,
-		source,
-		windows,
-		remainingPercent,
-		remainingFromWindows,
-		resetAt,
-		plan,
-	};
-	const age = reading.observedAt - anchor.observedAt;
-	if (age < 6 * HOUR_MS)
-		return {
-			...reading,
-			previousUsage: age >= HOUR_MS ? anchor : prior.previousUsage,
-			usageAnchor: anchor,
-		};
-	return {
-		...reading,
-		previousUsage: age <= DAY_MS ? anchor : reading.previousUsage,
-		usageAnchor: undefined,
-	};
-}
-
-export interface AttemptQuotaSample {
-	window?: string;
-	resetAt?: number;
-	percent: number;
 }
 
 export function weeklyPace(
@@ -524,109 +376,4 @@ export function describePace(pace: WeeklyPace): string {
 		? `, past 7 days estimated: ${pace.subscriptionUse.interactivePercent}% interactive, ${pace.subscriptionUse.runnerPercent}% runner`
 		: "";
 	return `${pace.window} ${pace.usedPercent}% used, pace allows ${pace.allowedPercent}% by now, ${pace.reservePercent}% reserve, resets ${new Date(pace.resetAt).toISOString()}${burn}${forecast}${split}`;
-}
-
-/** An absolute UTC timestamp stays meaningful in retained logs and comments. */
-export function backoffEta(until: number): string {
-	return new Date(until).toISOString();
-}
-/** Wait until the soonest window reset the tool's last reading reported. */
-function nextWindowReset(
-	previous: BudgetSnapshot | undefined,
-	now: number,
-): number | undefined {
-	const resets = (previous?.windows ?? [])
-		.map((window) => window.resetAt)
-		.filter((at): at is number => at !== undefined && at > now);
-	return resets.length ? Math.min(...resets) - now : undefined;
-}
-export function executorBackoff(
-	message: string,
-	previous?: BudgetSnapshot,
-	now = Date.now(),
-	backoffKind?: "preparation" | "auth",
-	configuredLimit = false,
-): BudgetSnapshot | undefined {
-	if (
-		!backoffKind &&
-		!configuredLimit &&
-		!/\b429\b|\b529\b|overloaded|rate.?limit|usage limit|usageLimitExceeded|limit reached|hit your limit|quota exceeded|insufficient_quota|resource_exhausted|session limit|(?:weekly|monthly|daily) (?:usage )?(?:limit|quota)|capacity exhausted|purchase more credits|out of credits|credit balance is too low|quota\b[^\n]{0,40}\bexhausted|\bexhausted\b[^\n]{0,40}\bquota|usage quota|on-demand usage|auto-?reload|insufficient (?:balance|credits?|funds)/i.test(
-			message,
-		)
-	)
-		return;
-	const consecutiveLimits = (previous?.consecutiveLimits ?? 0) + 1;
-	const retry = message.match(/retry[- ]after[\s:=]+(\d+)/i);
-	const retryMs = retry ? Number(retry[1]) * 1000 : 0;
-	// The tool's own reset time wins over the doubling guess, so a long
-	// outage is not retried every hour, and the tool counts as back at once
-	// when that time passes.
-	const stated = statedReset(message, now);
-	const until = stated.at ?? Number.NaN;
-	const toolWait =
-		Number.isFinite(until) && until > now && until - now < 8 * 86_400_000
-			? until - now
-			: 0;
-	// One refusal alone must not idle a lane through a long window: when the
-	// message states no exact reset — only a bare clock time, or none — a
-	// first failure's wait ends at the soonest window reset the last reading
-	// reported, or about an hour when no reading names one.
-	// An exhausted quota stays exhausted until its stated reset, so a bare
-	// clock time counts in full there.
-	const exhausted =
-		/quota\b[^\n]{0,40}\bexhausted|\bexhausted\b[^\n]{0,40}\bquota|usage quota|(?:weekly|monthly|daily) (?:usage )?(?:limit|quota)|insufficient (?:balance|credits?|funds)/i.test(
-			message,
-		);
-	const singleWait =
-		consecutiveLimits === 1 &&
-		!stated.exact &&
-		!(exhausted && toolWait > 0) &&
-		!(retryMs > 0)
-			? Math.min(nextWindowReset(previous, now) ?? Infinity, 60 * 60_000)
-			: Number.POSITIVE_INFINITY;
-	const duration = Math.min(
-		Math.max(
-			Number.isFinite(new Date(now + retryMs).getTime()) ? retryMs : 0,
-			toolWait,
-			Math.min(60 * 60_000, 60_000 * 2 ** Math.min(consecutiveLimits - 1, 6)),
-		),
-		singleWait,
-	);
-	return {
-		...previous,
-		source: "error",
-		observedAt: now,
-		consecutiveLimits,
-		backoffKind,
-		backoffUntil: Math.max(previous?.backoffUntil ?? 0, now + duration),
-		backoffStartedAt: now,
-	};
-}
-
-/**
- * The tool stayed too slow to answer through its own retries. Pause the lane
- * briefly (1, 2, 4 … 15 min) instead of trying the next ready item against
- * the same slow tool; a later successful preparation clears the pause. A
- * pause already in place is kept: runs that were preparing together fail
- * together in one outage, and that outage lengthens the pause only once.
- */
-export function unavailableBackoff(
-	previous: BudgetSnapshot | undefined,
-	now = Date.now(),
-): BudgetSnapshot {
-	if ((previous?.backoffUntil ?? 0) > now) return previous!;
-	const consecutiveLimits = (previous?.consecutiveLimits ?? 0) + 1;
-	const duration = Math.min(
-		15 * 60_000,
-		60_000 * 2 ** Math.min(consecutiveLimits - 1, 4),
-	);
-	return {
-		...previous,
-		source: "error",
-		observedAt: now,
-		consecutiveLimits,
-		backoffKind: "preparation",
-		backoffUntil: Math.max(previous?.backoffUntil ?? 0, now + duration),
-		backoffStartedAt: now,
-	};
 }

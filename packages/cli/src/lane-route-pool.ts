@@ -308,53 +308,6 @@ export function withDiscoveredDirectRoutes(
 	};
 }
 
-export interface StatedReset {
-	/** The time the tool's own limit message names, if any. */
-	at: number | undefined;
-	/**
-	 * A date-bearing statement — a full date, epoch or ISO time — names an
-	 * exact reset. A bare clock time ("resets 9pm") guesses at the day, so
-	 * a single failure does not wait on it past the next window.
-	 */
-	exact: boolean;
-}
-
-/**
- * When a tool says it works again, read from its own limit message, as a
- * time. Codex: "try again at Nov 23rd, 2026 12:18 AM". Claude Code: "usage
- * limit reached|1732321080" or "resets 9pm" / "resets at 3:30 AM". Any tool:
- * "resets at <ISO time>". Clock times are this Mac's local time; a time
- * already past today means tomorrow.
- */
-export function statedReset(message: string, now = Date.now()): StatedReset {
-	const codex = message.match(
-		/try again (?:at|after) ([A-Z][a-z]{2,8} \d{1,2})(?:st|nd|rd|th)?,? (\d{4}),? (\d{1,2}:\d{2}(?: ?[AP]M)?)/,
-	);
-	if (codex) {
-		const at = Date.parse(`${codex[1]}, ${codex[2]} ${codex[3]}`);
-		if (Number.isFinite(at)) return { at, exact: true };
-	}
-	const epoch = message.match(/limit reached\|(\d{10})\b/i);
-	if (epoch) return { at: Number(epoch[1]) * 1000, exact: true };
-	const iso = message.match(
-		/\bresets?(?: at)? (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2}))/i,
-	);
-	if (iso && Number.isFinite(Date.parse(iso[1]!)))
-		return { at: Date.parse(iso[1]!), exact: true };
-	const clock = message.match(
-		/\bresets?(?: at)? (\d{1,2})(?::(\d{2}))? ?([ap])\.?m\b/i,
-	);
-	if (clock) {
-		const hour =
-			(Number(clock[1]) % 12) + (clock[3]!.toLowerCase() === "p" ? 12 : 0);
-		const at = new Date(now);
-		at.setHours(hour, Number(clock[2] ?? 0), 0, 0);
-		if (at.getTime() <= now) at.setDate(at.getDate() + 1);
-		return { at: at.getTime(), exact: false };
-	}
-	return { at: undefined, exact: false };
-}
-
 export const routingTiers = routingTierSchema.options;
 
 export function nextRoutingTier(tier: RoutingTier): RoutingTier {

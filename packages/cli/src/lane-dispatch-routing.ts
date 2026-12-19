@@ -8,7 +8,7 @@ import {
 	type RoutingPolicy,
 } from "./lane-routing";
 import type { ToolLoad } from "./lane-tool-load";
-import { backoffEta } from "./scheduler-pacing";
+import { backoffEta } from "./scheduler-backoff";
 
 // Whole percent, except within a point of the 35% Clef threshold, where a value
 // just under it would otherwise round up and read as meeting the threshold.

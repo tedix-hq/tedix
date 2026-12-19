@@ -9,7 +9,7 @@ import type { RunMaintenance } from "./lane-run-maintenance";
 import type { ServeOptions } from "./lane-serve-options";
 import type { RunnerDeps } from "./runner-deps";
 import type { RunnerLog } from "./runner-log";
-import type { ExecutorBudgets } from "./scheduler-pacing";
+import type { ExecutorBudgets } from "./scheduler-budget";
 
 export interface LaneRecoveryHost {
 	log: RunnerLog["log"];

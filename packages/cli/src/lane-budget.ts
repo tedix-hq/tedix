@@ -22,12 +22,8 @@ import {
 	type LocalExecutor,
 	type RoutingPolicy,
 } from "./lane-routing";
-import {
-	withPreviousUsage,
-	type BudgetSnapshot,
-	type ExecutorBudgets,
-} from "./scheduler-pacing";
-import { parseBudgetSignal } from "./scheduler-usage";
+import type { BudgetSnapshot, ExecutorBudgets } from "./scheduler-budget";
+import { parseBudgetSignal, withPreviousUsage } from "./scheduler-usage";
 
 function configDir(env: NodeJS.ProcessEnv): string {
 	return env.TEDIX_CONFIG_DIR || join(homedir(), ".tedix");

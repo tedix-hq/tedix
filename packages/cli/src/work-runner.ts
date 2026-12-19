@@ -18,7 +18,7 @@ import {
 	type LocalExecutor,
 	type ExecutorAvailability,
 } from "./lane-routing";
-import type { AttemptQuotaSample, ExecutorBudgets } from "./scheduler-pacing";
+import type { AttemptQuotaSample, ExecutorBudgets } from "./scheduler-budget";
 import {
 	cachedExecutorProbe,
 	probeExecutorVersion,

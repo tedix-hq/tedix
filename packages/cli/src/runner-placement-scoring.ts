@@ -19,7 +19,7 @@ import {
 	routeMenuChoice,
 	type PlacementOffer,
 } from "./runner-placement-routes";
-import type { ExecutorBudgets } from "./scheduler-pacing";
+import type { ExecutorBudgets } from "./scheduler-budget";
 
 type MenuRoute = NonNullable<ReturnType<typeof routeMenuChoice>>;
 type Candidate = {

@@ -24,12 +24,12 @@ import {
 	describeRoutingPolicy,
 	executorName,
 	policyExecutors,
-	defaultRoutingPolicy,
 	readRoutingPolicy,
 	type LocalExecutor,
 	type RoutingPolicy,
 } from "./lane-routing";
-import { type BudgetSnapshot, type ExecutorBudgets } from "./scheduler-pacing";
+import { defaultRoutingPolicy } from "./lane-routing-defaults";
+import type { BudgetSnapshot, ExecutorBudgets } from "./scheduler-budget";
 import { describeUsage, nearUsageLimit } from "./scheduler-usage";
 
 /**

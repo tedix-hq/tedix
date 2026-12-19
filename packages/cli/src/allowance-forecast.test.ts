@@ -12,13 +12,10 @@ import {
 	routeAllowance,
 	windowAppliesToModel,
 } from "./allowance-forecast";
-import {
-	type BudgetSnapshot,
-	routingPolicyForOwner,
-	startupCreditKey,
-	weeklyPace,
-} from "./scheduler-pacing";
-import { defaultRoutingPolicy } from "./lane-routing";
+import type { BudgetSnapshot } from "./scheduler-budget";
+import { routingPolicyForOwner, weeklyPace } from "./scheduler-pacing";
+import { startupCreditKey } from "./scheduler-startup-credits";
+import { defaultRoutingPolicy } from "./lane-routing-defaults";
 
 const HOUR = 3_600_000;
 const now = Date.parse("2026-12-17T00:00:00Z");

@@ -2,7 +2,11 @@ import * as z from "zod";
 import { readFileSync } from "node:fs";
 import type { T3Status } from "./t3";
 import type { ProviderRecent } from "./lane-tool-load";
-import type { BudgetSnapshot } from "./scheduler-pacing";
+import type { BudgetSnapshot } from "./scheduler-budget";
+import {
+	defaultPaceReservePercent,
+	defaultRoutingPolicy,
+} from "./lane-routing-defaults";
 import { agentTraits } from "./agent-traits";
 import { credentialExpired } from "./agent-failure";
 import type {
@@ -51,13 +55,6 @@ export function executorName(id: string, policy?: RoutingPolicy): string {
 	return (policy && configuredExecutor(policy, id)?.name) ?? id;
 }
 
-export const defaultRoutingPolicy: RoutingPolicy = {
-	version: 1,
-	nearLimitPercent: 10,
-	signalMaxAgeMs: 300_000,
-	rules: [{ name: "unconfigured", tags: [], sizes: [], risks: [], routes: [] }],
-	budgetFiles: {},
-};
 export function parseRoutingPolicy(raw: string): RoutingPolicy {
 	return routingPolicySchema.parse(JSON.parse(raw));
 }
@@ -181,13 +178,6 @@ export function describeRoutingPolicy(policy: RoutingPolicy): string[] {
 		);
 	return lines;
 }
-
-/** Weekly allowances kept in reserve unless the policy sets its own share. */
-export const defaultPaceReservePercent: Readonly<Record<string, number>> = {
-	codex: 15,
-	"claude-code": 15,
-	claudeAgent: 15,
-};
 
 /**
  * The note an OpenCode lane leaves when the provider rejects sign-in; the

@@ -15,7 +15,8 @@ import {
 	placementWorkLabels,
 	type PlacementOffer,
 } from "./runner-placement-routes";
-import { backoffEta, type ExecutorBudgets } from "./scheduler-pacing";
+import { backoffEta } from "./scheduler-backoff";
+import type { ExecutorBudgets } from "./scheduler-budget";
 import {
 	runnersForWork,
 	type readRunnerDuties,

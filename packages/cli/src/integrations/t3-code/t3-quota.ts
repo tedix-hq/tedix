@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { windowAppliesToModel } from "../../allowance-forecast";
 import { quotaSnapshot } from "../../native-plan-limits";
-import { withPreviousUsage, type BudgetSnapshot } from "../../scheduler-pacing";
+import { withPreviousUsage } from "../../scheduler-usage";
+import type { BudgetSnapshot } from "../../scheduler-budget";
 import type { T3Config, T3ThreadState } from "./t3-schemas";
 
 export const usageWindow = z.object({

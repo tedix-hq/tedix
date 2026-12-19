@@ -13,7 +13,8 @@ import { machineToolsIdentity } from "./machine-tools-identity";
 import type { RunnerDeps } from "./runner-deps";
 import type { RunnerLog } from "./runner-log";
 import type { RunnerOffers } from "./runner-offers";
-import { executorBackoff, type ExecutorBudgets } from "./scheduler-pacing";
+import { executorBackoff } from "./scheduler-backoff";
+import type { ExecutorBudgets } from "./scheduler-budget";
 
 export function readBudgets(directory: string): ExecutorBudgets {
 	const path = join(directory, "budgets.state");

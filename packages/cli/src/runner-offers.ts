@@ -30,9 +30,9 @@ import {
 	weeklyPace,
 	freshWeeklySubscriptionUse,
 	routingPolicyForOwner,
-	startupCreditKey,
-	type BudgetSnapshot,
 } from "./scheduler-pacing";
+import { startupCreditKey } from "./scheduler-startup-credits";
+import type { BudgetSnapshot } from "./scheduler-budget";
 import { probeTediLane } from "./lane-executor-probe";
 import { configuredLocalServers } from "./local-model-servers";
 import { machineToolsIdentity } from "./machine-tools-identity";

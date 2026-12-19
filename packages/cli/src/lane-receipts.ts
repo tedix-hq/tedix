@@ -18,7 +18,7 @@ import type { WorkAttemptSchema } from "@tedix/api-contract/schemas/work-attempt
 import type { NativeProviderActivity } from "@tedix/api-contract/schemas/dispatcher-health";
 import type { runnerPlanUsage } from "./lane-budget";
 import type { SubscriptionUsage } from "./lane-attempt-pricing";
-import type { BudgetSnapshot } from "./scheduler-pacing";
+import type { BudgetSnapshot } from "./scheduler-budget";
 import type { T3TurnReceipt } from "./t3";
 import type { AgentSessionSnapshot } from "./agent-adapter";
 import type { LaneAgentTurnResult } from "./lane-agent";

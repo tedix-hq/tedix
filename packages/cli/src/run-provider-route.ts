@@ -24,7 +24,8 @@ import {
 	LocalExecutorPreflightError,
 	type LocalExecutor,
 } from "./lane-routing";
-import { describePace, startupCreditKey } from "./scheduler-pacing";
+import { describePace } from "./scheduler-pacing";
+import { startupCreditKey } from "./scheduler-startup-credits";
 import { hostedAgentAdapters } from "./t3";
 import { hasUsageLimits } from "./lane-limits";
 import { isMissingAgentSession } from "./lease-renewer";

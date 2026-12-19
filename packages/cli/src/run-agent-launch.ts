@@ -15,7 +15,7 @@ import {
 } from "./lane-routing";
 import { laneAgentExecutable } from "./lane-agent";
 import { AgentUnavailable } from "./agent-unavailable";
-import { unavailableBackoff } from "./scheduler-pacing";
+import { unavailableBackoff } from "./scheduler-backoff";
 import { isDevinSessionBusy } from "./devin-lane-thread";
 import { RUN_HEARTBEAT_FILE } from "./supervise-runner-process";
 import type { LaneObservation } from "./lane-telemetry";

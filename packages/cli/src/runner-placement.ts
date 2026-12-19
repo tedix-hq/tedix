@@ -39,7 +39,7 @@ import { recordCreditUseWithHeadroom } from "./allowance-credit-use";
 import type { RunnerLog } from "./runner-log";
 import type { RunnerOffers } from "./runner-offers";
 import type { ToolLoad } from "./lane-tool-load";
-import type { ExecutorBudgets } from "./scheduler-pacing";
+import type { ExecutorBudgets } from "./scheduler-budget";
 import {
 	projectRunnerExecutors,
 	placementToolsUnavailable,

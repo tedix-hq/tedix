@@ -33,7 +33,8 @@ import {
 	type PlacementCandidate,
 	type PlacementWork,
 } from "./scheduler-placement-candidate";
-import { describePace, type ExecutorBudgets } from "./scheduler-pacing";
+import { describePace } from "./scheduler-pacing";
+import type { ExecutorBudgets } from "./scheduler-budget";
 
 export function routeLocalWork(
 	work: PlacementWork,

@@ -4,7 +4,8 @@ import { peerDispatcherIdentityApprovals } from "./dispatcher-health-source";
 import { observeUnavailableRunners } from "./lane-idle";
 import { policyExecutors } from "./lane-routing";
 import { errorMessageText } from "./lane-step-text";
-import { nearLimitFor, withPreviousUsage } from "./scheduler-pacing";
+import { nearLimitFor } from "./scheduler-pacing";
+import { withPreviousUsage } from "./scheduler-usage";
 import type { tickGatewayHost } from "./runner-tick";
 
 /**

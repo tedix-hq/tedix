@@ -26,8 +26,9 @@ import {
 import { creditUseWithHeadroom } from "./allowance-credit-use";
 import { planForecast } from "./allowance-forecast";
 import { runnerPlanUsage } from "./lane-budget";
-import { defaultRoutingPolicy, parseRoutingPolicy } from "./lane-routing";
-import type { ExecutorBudgets } from "./scheduler-pacing";
+import { parseRoutingPolicy } from "./lane-routing";
+import { defaultRoutingPolicy } from "./lane-routing-defaults";
+import type { ExecutorBudgets } from "./scheduler-budget";
 import {
 	readDutyStatuses,
 	type SupervisorDutyStatus,
