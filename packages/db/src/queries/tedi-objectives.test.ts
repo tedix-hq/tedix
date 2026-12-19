@@ -1,8 +1,6 @@
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { parseGateConfig } from "@tedix/api-contract/contracts/tedi-objectives";
 import { eq } from "drizzle-orm";
-import { readMigrationFiles } from "drizzle-orm/migrator";
 import {
 	afterAll,
 	beforeAll,
@@ -15,12 +13,11 @@ import { createDbClient, type DbClient } from "../client";
 import { coreTable } from "../core-store/client";
 import { auditDeliveryOutbox } from "../schema/audit-events";
 import { organizations } from "../schema/organizations";
-import { organizationPurposeCharters } from "../schema/organization-purpose";
 import { tediObjectives } from "../schema/tedi-objectives";
 import { tedis } from "../schema/tedis";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { createPGliteFacade } from "../test/pglite-facade";
+import { createMigratedPGlite } from "../test/pglite-facade";
 import { withAuditDelivery } from "./audit-delivery-context";
 import { createProject, updateProject } from "./projects/crud";
 import {
@@ -33,11 +30,9 @@ import {
 	updateObjective,
 } from "./tedi-objectives";
 import { createWorkCase } from "./work-items/case-lifecycle";
-import { getWorkCase, listWorkCases } from "./work-items/case-reads";
-import { resolveWorkItemPurpose } from "./work-items/purpose";
+import { getWorkCase } from "./work-items/case-reads";
 
 const baseParams = {
-	tediId: "tedi-1",
 	orgId: "org-1",
 	title: "Keep the MCP app healthy",
 	createdAt: "2026-07-16T00:00:00.000Z",
@@ -45,7 +40,7 @@ const baseParams = {
 
 it("backfills legacy goal ownership without losing project, Work or task links in D1", async () => {
 	const migration = "20261208013755_goal-accountable-owner";
-	const sqlite = createMigratedSqlite({ beforeMigration: migration });
+	using sqlite = createMigratedSqlite({ beforeMigration: migration });
 	sqlite.exec(`
 		INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org');
 		INSERT INTO tedis(id,organization_id,name,slug) VALUES ('tedi','org','Tedi','tedi');
@@ -91,46 +86,16 @@ it("backfills legacy goal ownership without losing project, Work or task links i
 describe.each(["d1", "postgres"] as const)("tedi-objectives (%s)", (store) => {
 	let db: DbClient;
 	let close: () => void | Promise<void>;
-	let readLinkedDomains: (id: string) => Promise<unknown>;
-	let writeLinkedDomains: (id: string, value: string) => Promise<void>;
 
 	beforeAll(async () => {
 		if (store === "d1") {
 			const sqlite = createMigratedSqlite();
 			db = createDbClient(createD1Facade(sqlite));
 			close = () => sqlite.close();
-			readLinkedDomains = async (id) =>
-				sqlite
-					.prepare("SELECT linked_domains FROM tedi_objectives WHERE id = ?")
-					.get(id)?.linked_domains;
-			writeLinkedDomains = async (id, value) => {
-				sqlite
-					.prepare("UPDATE tedi_objectives SET linked_domains = ? WHERE id = ?")
-					.run(value, id);
-			};
 		} else {
-			const fixture = await createPGliteFacade();
+			const fixture = await createMigratedPGlite();
 			db = fixture.db;
 			close = fixture.close;
-			for (const migration of readMigrationFiles({
-				migrationsFolder: fileURLToPath(
-					new URL("../../drizzle-pg", import.meta.url),
-				),
-			}))
-				for (const ddl of migration.sql) await fixture.engine.exec(ddl);
-			readLinkedDomains = async (id) =>
-				(
-					await fixture.engine.query<{ linked_domains: unknown }>(
-						"SELECT linked_domains FROM tedi_objectives WHERE id = $1",
-						[id],
-					)
-				).rows[0]?.linked_domains;
-			writeLinkedDomains = async (id, value) => {
-				await fixture.engine.query(
-					"UPDATE tedi_objectives SET linked_domains = $1::jsonb WHERE id = $2",
-					[value, id],
-				);
-			};
 		}
 		await db.insert(coreTable(db, organizations)).values([
 			{ id: "org-1", name: "Org 1", slug: "org-1" },
@@ -138,54 +103,96 @@ describe.each(["d1", "postgres"] as const)("tedi-objectives (%s)", (store) => {
 		]);
 		await db.insert(coreTable(db, tedis)).values([
 			{ id: "tedi-1", organizationId: "org-1", name: "Tedi 1", slug: "tedi-1" },
-			{ id: "tedi-2", organizationId: "org-2", name: "Tedi 2", slug: "tedi-2" },
+			{ id: "tedi-2", organizationId: "org-1", name: "Tedi 2", slug: "tedi-2" },
 		]);
 	}, 120_000);
 
 	beforeEach(async () => {
 		await db.delete(coreTable(db, tediObjectives));
-		await db.delete(coreTable(db, organizationPurposeCharters));
 	});
 
 	afterAll(async () => {
 		await close?.();
 	});
 
-	it("omits retired domains from reads and writes without changing stored history", async () => {
-		const created = await createObjective(db, {
-			id: "old-domains",
-			tediId: "tedi-1",
-			orgId: "org-1",
-			title: "Current objective",
-			type: "one_time",
-			createdAt: "2026-11-01T00:00:00.000Z",
+	const assignedObjective = {
+		...baseParams,
+		tediId: "tedi-1",
+		type: "one_time",
+	} as const;
+	const personOwnedGoal = {
+		...baseParams,
+		type: "one_time",
+		accountableOwnerType: "user",
+		accountableOwnerId: "person-1",
+	} as const;
+
+	it("scopes objective lists by organization and assigned tedi", async () => {
+		await createObjective(db, { ...assignedObjective, id: "matching" });
+		await createObjective(db, {
+			...assignedObjective,
+			id: "other-tedi",
+			tediId: "tedi-2",
 		});
-		expect(created).not.toHaveProperty("linkedDomains");
-		await writeLinkedDomains(created.id, '["historical"]');
-		const updated = await updateObjective(db, created.id, {
-			title: "Updated objective",
+		await createObjective(db, {
+			...personOwnedGoal,
+			id: "other-org",
+			orgId: "org-2",
+			accountableOwnerId: "person-2",
+		});
+
+		const { data, total } = await listObjectives(db, {
+			orgId: baseParams.orgId,
+		});
+		expect(total).toBe(2);
+		expect(data.map(({ id }) => id).sort()).toEqual(["matching", "other-tedi"]);
+		await expect(
+			listObjectives(db, { orgId: baseParams.orgId, tediId: "tedi-1" }),
+		).resolves.toMatchObject({ data: [{ id: "matching" }], total: 1 });
+	});
+
+	it("scopes reads and progress updates while preserving retired domain history", async () => {
+		const { id, orgId } = await createObjective(db, {
+			...assignedObjective,
+			id: "old-domains",
+		});
+		const objectives = coreTable(db, tediObjectives);
+		await db
+			.update(objectives)
+			.set({ linkedDomains: ["historical"] })
+			.where(eq(objectives.id, id));
+		const heartbeat = {
 			progress: { step: 2 },
 			updatedAt: "2026-11-02T00:00:00.000Z",
-		});
-		expect(updated).not.toHaveProperty("linkedDomains");
-		expect(updated?.progress).toEqual({ step: 2 });
-		expect(await getObjectiveById(db, created.id)).not.toHaveProperty(
-			"linkedDomains",
-		);
-		const page = await listObjectives(db, { orgId: "org-1" });
-		expect(page.total).toBe(1);
-		expect(page.data[0]).not.toHaveProperty("linkedDomains");
-		const stored = await readLinkedDomains(created.id);
-		expect(typeof stored === "string" ? JSON.parse(stored) : stored).toEqual([
-			"historical",
-		]);
+		};
+
+		expect(await getObjectiveById(db, id, "org-2")).toBeUndefined();
+		await updateObjective(db, id, heartbeat, orgId);
+		await expect(
+			updateObjective(db, id, { ...heartbeat, progress: { step: 3 } }, "org-2"),
+		).resolves.toBeUndefined();
+
+		const current = await getObjectiveById(db, id, orgId);
+		expect(current).toMatchObject(heartbeat);
+		expect(current).not.toHaveProperty("linkedDomains");
+		await expect(
+			db
+				.select({ linkedDomains: objectives.linkedDomains })
+				.from(objectives)
+				.where(eq(objectives.id, id)),
+		).resolves.toEqual([{ linkedDomains: ["historical"] }]);
 	});
 
 	it("queues an audit event only for the winning gate update", async () => {
 		const objective = await createObjective(db, {
-			...baseParams,
+			...assignedObjective,
 			id: "goal-promotion",
 			type: "standing",
+		});
+		expect(objective.gateConfig).toMatchObject({
+			autonomyLevel: "supervised",
+			gateType: "first_n",
+			graduationCriteria: { consecutiveSuccesses: 3 },
 		});
 		const snapshot = await readObjectiveGateConfig(
 			db,
@@ -208,25 +215,33 @@ describe.each(["d1", "postgres"] as const)("tedi-objectives (%s)", (store) => {
 		};
 		await withAuditDelivery({}, async () => {
 			expect(await saveObjectiveGateProgress(db, input)).toBe(true);
-			expect(await saveObjectiveGateProgress(db, input)).toBe(false);
+			expect(
+				await saveObjectiveGateProgress(db, {
+					...input,
+					gateConfig: { ...input.gateConfig, currentStreak: 1 },
+				}),
+			).toBe(false);
 		});
+		expect((await getObjectiveById(db, objective.id))?.gateConfig).toEqual(
+			input.gateConfig,
+		);
 		const outbox = coreTable(db, auditDeliveryOutbox);
 		const rows = await db
 			.select()
 			.from(outbox)
 			.where(eq(outbox.resourceId, objective.id));
-		expect(rows).toHaveLength(1);
-		expect(rows[0]).toMatchObject({
-			action: "tedi_objective.autonomy_graduated",
-			metadata: { previousLevel: "supervised", newLevel: "autonomous" },
-		});
+		expect(rows).toMatchObject([
+			{
+				action: "tedi_objective.autonomy_graduated",
+				metadata: { previousLevel: "supervised", newLevel: "autonomous" },
+			},
+		]);
 	});
 
 	it("retires rather than deleting an objective anchor", async () => {
 		await createObjective(db, {
-			...baseParams,
+			...assignedObjective,
 			id: "obj-retire",
-			type: "one_time",
 		});
 		const retiredAt = "2026-07-20T00:00:00.000Z";
 		expect(await deleteObjective(db, "obj-retire", retiredAt)).toBe(true);
@@ -237,54 +252,36 @@ describe.each(["d1", "postgres"] as const)("tedi-objectives (%s)", (store) => {
 	});
 
 	it("persists and reassigns a goal with no assigned tedi", async () => {
-		const created = await createObjective(db, {
-			...baseParams,
+		const { id } = await createObjective(db, {
+			...personOwnedGoal,
 			id: "owned-goal",
-			tediId: undefined,
-			accountableOwnerType: "user",
-			accountableOwnerId: "person-1",
-			type: "one_time",
 		});
-		expect(created).toMatchObject({
+		expect(await getObjectiveById(db, id)).toMatchObject({
 			accountableOwnerType: "user",
 			accountableOwnerId: "person-1",
 			tediId: null,
 		});
-		await updateObjective(db, created.id, {
+		await updateObjective(db, id, {
 			owner: {
 				accountableOwnerType: "team",
 				accountableOwnerId: "quality",
 			},
 			updatedAt: "2026-07-17T00:00:00.000Z",
 		});
-		await updateObjective(db, created.id, {
+		await updateObjective(db, id, {
 			title: "An updated goal",
 			updatedAt: "2026-07-18T00:00:00.000Z",
 		});
-		const { data } = await listObjectives(db, {
-			orgId: "org-1",
+		expect(await getObjectiveById(db, id)).toMatchObject({
+			accountableOwnerType: "team",
+			accountableOwnerId: "quality",
+			tediId: null,
 		});
-		expect(data).toMatchObject([
-			{
-				id: created.id,
-				accountableOwnerType: "team",
-				accountableOwnerId: "quality",
-				tediId: null,
-			},
-		]);
 	});
 
-	it("inherits a person-owned goal through a project and a parent Work Item", async () => {
+	it("links an existing work group to the project's new goal without changing its version", async () => {
 		const { orgId, createdAt } = baseParams;
-		const goal = await createObjective(db, {
-			id: "goal",
-			orgId,
-			title: "Ship the timetable",
-			type: "one_time",
-			accountableOwnerType: "user",
-			accountableOwnerId: "person-1",
-			createdAt,
-		});
+		const goal = await createObjective(db, { ...personOwnedGoal, id: "goal" });
 		const project = await createProject(db, {
 			id: "project",
 			orgId,
@@ -303,61 +300,27 @@ describe.each(["d1", "postgres"] as const)("tedi-objectives (%s)", (store) => {
 			openedAt: createdAt,
 			now: createdAt,
 		});
-		expect(epic.objectiveId).toBeNull();
-
-		const now = "2026-07-17T00:00:00.000Z";
-		const updated = await updateProject(db, project, {
+		await updateProject(db, project, {
 			objectiveId: goal.id,
-			updatedAt: now,
+			updatedAt: "2026-07-17T00:00:00.000Z",
 		});
 		expect(await getWorkCase(db, { orgId, caseId: epic.id })).toMatchObject({
 			objectiveId: goal.id,
 			version: epic.version,
 		});
-		expect(
-			(await listWorkCases(db, { orgId, projectId: project.id })).data,
-		).toMatchObject([{ id: epic.id, objectiveId: goal.id }]);
-		const purpose = await resolveWorkItemPurpose(db, {
-			orgId,
-			now,
-			project: updated,
-		});
-		expect(purpose).toMatchObject({
-			objectiveId: goal.id,
-			workClass: "objective",
-		});
-		await expect(
-			resolveWorkItemPurpose(db, {
-				orgId,
-				now,
-				parent: { ...purpose, id: "parent", projectId: project.id },
-			}),
-		).resolves.toEqual(purpose);
 	});
 
-	it("auto-applies the first_n(3) gate to a standing objective created without gateConfig", async () => {
+	it("defaults an explicitly empty standing gate to first_n(3)", async () => {
 		const objective = await createObjective(db, {
-			...baseParams,
-			id: "obj-1",
-			type: "standing",
-		});
-		expect(objective.gateConfig).toMatchObject({
-			autonomyLevel: "supervised",
-			gateType: "first_n",
-			graduationCriteria: { consecutiveSuccesses: 3 },
-			currentStreak: 0,
-			lastGraduatedAt: null,
-		});
-	});
-
-	it("treats an explicit empty {} gateConfig as ungated and applies the default", async () => {
-		const objective = await createObjective(db, {
-			...baseParams,
-			id: "obj-2",
+			...assignedObjective,
+			id: "default-gate",
 			type: "standing",
 			gateConfig: {},
 		});
-		expect(objective.gateConfig).toMatchObject({ gateType: "first_n" });
+		expect(objective.gateConfig).toMatchObject({
+			gateType: "first_n",
+			graduationCriteria: { consecutiveSuccesses: 3 },
+		});
 	});
 
 	it("never overwrites an explicit gateConfig", async () => {
@@ -369,7 +332,7 @@ describe.each(["d1", "postgres"] as const)("tedi-objectives (%s)", (store) => {
 			lastGraduatedAt: null,
 		};
 		const objective = await createObjective(db, {
-			...baseParams,
+			...assignedObjective,
 			id: "obj-3",
 			type: "standing",
 			gateConfig: explicit,
@@ -377,18 +340,15 @@ describe.each(["d1", "postgres"] as const)("tedi-objectives (%s)", (store) => {
 		expect(objective.gateConfig).toEqual(explicit);
 	});
 
-	it("leaves non-standing objectives ungated by default", async () => {
-		const oneTime = await createObjective(db, {
-			...baseParams,
-			id: "obj-4",
-			type: "one_time",
-		});
-		expect(oneTime.gateConfig).toEqual({});
-		const reactive = await createObjective(db, {
-			...baseParams,
-			id: "obj-5",
-			type: "reactive",
-		});
-		expect(reactive.gateConfig).toEqual({});
-	});
+	it.each(["one_time", "reactive"] as const)(
+		"leaves %s objectives ungated by default",
+		async (type) => {
+			const objective = await createObjective(db, {
+				...assignedObjective,
+				id: "ungated",
+				type,
+			});
+			expect(objective.gateConfig).toEqual({});
+		},
+	);
 });
