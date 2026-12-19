@@ -1265,3 +1265,110 @@ it("reads runner receipts on Postgres by each Attempt's exact receipt key", asyn
 		await pg.close();
 	}
 }, 60_000);
+
+it("reads the same runner usage from Postgres usage facts as from D1 metadata", async () => {
+	const { iso, at } = clock();
+	const runner = {
+		harness: "codex",
+		tool: "codex",
+		modelId: "gpt-test",
+		usage: { input: 900, output: 90, cached: 300 },
+	};
+	const routed = {
+		executor: "codex",
+		modelProvider: "openai",
+		model: "gpt-routed",
+		configuredModel: "gpt-configured",
+	};
+	// Every metadata path the report reads, beside a large unrelated document.
+	const metadata = {
+		metered: {
+			runnerMetrics: {
+				...runner,
+				costBasis: "metered_rate",
+				estimatedCostUsd: 0.42,
+			},
+			routing: routed,
+			runnerTelemetry: { provider: "openai", model: "gpt-telemetry" },
+			transcript: "x".repeat(20_000),
+		},
+		plan: {
+			runnerMetrics: {
+				harness: "claude-code",
+				tokensIn: 400,
+				tokensOut: 40,
+				cachedTokens: 100,
+				costBasis: "subscription_share",
+				subscription: weeklyReading(at, {
+					before: 10,
+					beforeAt: 0,
+					after: 12,
+					afterAt: 30,
+				}),
+				planUsageAtStart: { windows: [] },
+			},
+			runnerCostBasis: "subscription_share",
+			agentHarness: "claude-code",
+			runnerTelemetry: {
+				executor: "claude-code",
+				provider: "anthropic",
+				model: "claude-test",
+				finishedAt: iso(30),
+			},
+		},
+		noTurn: { agentTurnStarted: false, routing: routed },
+		unknown: {
+			runnerMetrics: { ...runner, costBasis: "unknown", costReason: "no_rate" },
+			routing: { ...routed, model: null },
+		},
+	};
+	const rows = Object.keys(metadata).map(
+		(id, index) =>
+			`('${id}', 'item', 'org', 'external_agent', 'agent', 'session-${id}', 'key-${id}', 'finished', 'succeeded', ${index + 1}, '${iso(index)}', '${iso(index)}', '${iso(30)}')`,
+	);
+	const insert = `INSERT INTO work_attempts (id, work_item_id, org_id, executor_type, executor_id, executor_session_id, external_session_key, runtime_state, outcome, attempt_number, started_at, heartbeat_at, finished_at) VALUES ${rows.join(", ")};`;
+	const updates = Object.entries(metadata)
+		.map(
+			([id, value]) =>
+				`UPDATE work_attempts SET metadata = '${JSON.stringify(value)}' WHERE id = '${id}';`,
+		)
+		.join("\n");
+	const read = (db: Db) =>
+		usage(db, { from: iso(0), to: iso(60), hourly: false });
+
+	const { sqlite, db: d1 } = fixture();
+	seed(sqlite, "item", { projectId: "alpha" });
+	sqlite.exec(`DROP TRIGGER work_attempt_admission_insert_guard;
+		DROP TRIGGER work_attempt_admission_update_guard;
+		${insert}
+		${updates}`);
+	const pg = await createMigratedPGlite();
+	try {
+		// The usage facts triggers still fire with the admission guards skipped.
+		await pg.engine
+			.exec(`ALTER TABLE work_attempts ENABLE ALWAYS TRIGGER work_attempts_usage_facts_insert;
+			ALTER TABLE work_attempts ENABLE ALWAYS TRIGGER work_attempts_usage_facts_update;
+			SET session_replication_role = replica;
+			INSERT INTO organizations (id, name, slug) VALUES ('org', 'Fixture', 'fixture');
+			INSERT INTO projects (id, org_id, key, name, created_at) VALUES ('alpha', 'org', 'ALPHA', 'Alpha', '${iso(0)}');
+			INSERT INTO work_items (id, org_id, title, project_id, created_at) VALUES ('item', 'org', 'Work', 'alpha', '${iso(0)}');
+			${insert}
+			${updates}
+			SET session_replication_role = origin;`);
+		const expected = await read(d1);
+		expect(expected.groups.length).toBeGreaterThan(2);
+		expect(expected.planMovement.length).toBeGreaterThan(0);
+		const facts = await pg.engine.query<{ attempt_id: string }>(
+			"SELECT attempt_id FROM work_attempt_usage_facts WHERE facts::text NOT LIKE '%xxxx%'",
+		);
+		expect(facts.rows).toHaveLength(4);
+		expect(await read(pg.db)).toEqual(expected);
+		// An Attempt without a facts row falls back to its metadata.
+		await pg.engine.exec(
+			"DELETE FROM work_attempt_usage_facts WHERE attempt_id = 'plan'",
+		);
+		expect(await read(pg.db)).toEqual(expected);
+	} finally {
+		await pg.close();
+	}
+}, 60_000);

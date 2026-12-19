@@ -14,6 +14,7 @@ import {
 	buildScorecardHomeRunsQuery,
 	buildScorecardSessionsQuery,
 } from "./work-items/agent-scorecard";
+import { buildRunnerUsageQueries } from "./work-items/runner-usage";
 import type { D1_RETENTION_TABLES } from "./d1-retention";
 
 /** A plan line, indented by its depth in the plan tree. */
@@ -112,6 +113,32 @@ export async function explainAgentScorecardReads(
 		plans.push({
 			name: statement.name,
 			plan: await explainReportQuery(db, statement.query),
+		});
+	return plans;
+}
+
+/** Plans of the 7-day runner usage report (Work 9cc6625e) for one organization. */
+export async function explainRunnerUsageReads(
+	db: DbQueryClient,
+	input: { orgId: string; now: Date },
+): Promise<Array<{ name: string; plan: string[] }>> {
+	const queries = buildRunnerUsageQueries(db, {
+		orgId: input.orgId,
+		from: new Date(input.now.getTime() - 7 * 86_400_000).toISOString(),
+		to: input.now.toISOString(),
+		hourly: false,
+	});
+	const names = [
+		"runner_usage_groups_7d",
+		"runner_usage_unpriced_7d",
+		"runner_usage_plan_runs_7d",
+		"runner_usage_projects_7d",
+	];
+	const plans: Array<{ name: string; plan: string[] }> = [];
+	for (const [index, query] of queries.entries())
+		plans.push({
+			name: names[index]!,
+			plan: await explainReportQuery(db, query),
 		});
 	return plans;
 }

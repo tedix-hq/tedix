@@ -22,6 +22,7 @@ import {
 } from "../../core-store/statement-budget";
 import type { DbQueryClient } from "../../query-client";
 import { projects as d1Projects } from "../../schema/projects";
+import { workAttemptUsageFacts } from "../../schema-pg/core";
 import { tediCallCosts as d1TediCallCosts } from "../../schema/tedis";
 import {
 	workAttemptOutcomes as d1WorkAttemptOutcomes,
@@ -31,27 +32,40 @@ import {
 import { OWN_KEY_ATTEMPT_GATEWAY_ID } from "../billing/provider-key-spend";
 import { allocateSubscriptionCosts } from "./subscription-costs";
 
-/** Settled runner usage grouped by UTC charge time for subscription costs and start time for other usage. */
-export async function readRunnerUsage(
+type RunnerUsageInput = {
+	orgId: string;
+	from: string;
+	to: string;
+	hourly: boolean;
+	/** Spend only needs the same usage groups, without project or unpriced details. */
+	groupsDeadline?: number;
+	/** Read only metered Bedrock groups of Attempts started in this UTC window, keeping the settlement cutoff. */
+	bedrockWindow?: { from: string; to: string };
+	attemptPricing?: RoutingPolicy["attemptPricing"];
+	unpricedBefore?: { startedAt: string; attemptId: string };
+};
+
+const unpricedPageSize = 50;
+
+/** The report's usage group, unpriced run, plan run and project statements. */
+export function buildRunnerUsageQueries(
 	db: DbQueryClient,
-	input: {
-		orgId: string;
-		from: string;
-		to: string;
-		hourly: boolean;
-		/** Spend only needs the same usage groups, without project or unpriced details. */
-		groupsDeadline?: number;
-		/** Read only metered Bedrock groups of Attempts started in this UTC window, keeping the settlement cutoff. */
-		bedrockWindow?: { from: string; to: string };
-		attemptPricing?: RoutingPolicy["attemptPricing"];
-		unpricedBefore?: { startedAt: string; attemptId: string };
-	},
+	input: Omit<RunnerUsageInput, "groupsDeadline" | "attemptPricing">,
 ) {
 	const attempts = coreTable(db, d1WorkAttempts);
 	const items = coreTable(db, d1WorkItems);
 	const projects = coreTable(db, d1Projects);
 	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
 	const calls = coreTable(db, d1TediCallCosts);
+	// Postgres reads each Attempt's report fields from its narrow facts row,
+	// not the ~13 KB metadata; a missing row falls back to the metadata. A new
+	// metadata path read below must also be copied by work_attempt_usage_facts()
+	// in a drizzle-pg migration, or Postgres reads it as missing.
+	const postgres = coreStore(db) === "postgres";
+	const factsOf = sql`${workAttemptUsageFacts.attemptId} = ${attempts.id}`;
+	const usageMetadata = postgres
+		? sql`coalesce(${workAttemptUsageFacts.facts}, work_attempt_usage_facts(${attempts.metadata}))`
+		: sql`${attempts.metadata}`;
 	const settledScope = and(
 		eq(attempts.orgId, input.orgId),
 		lt(attempts.startedAt, input.to),
@@ -97,8 +111,8 @@ export async function readRunnerUsage(
 	const attemptsWithReceipts = (
 		executorType: "tedi" | "external_agent",
 		match: SQL,
-	) =>
-		db
+	) => {
+		const query = db
 			.select({
 				id: attempts.id,
 				orgId: attempts.orgId,
@@ -107,7 +121,7 @@ export async function readRunnerUsage(
 				runId: attempts.runId,
 				outcome: attempts.outcome,
 				startedAt: attempts.startedAt,
-				metadata: attempts.metadata,
+				metadata: usageMetadata.as("metadata"),
 				receiptAttemptId: sql<string | null>`CASE WHEN COUNT(${calls.id}) > 0
 					THEN ${attempts.id} END`.as("receipt_attempt_id"),
 				receiptCostUsd: sql<
@@ -133,9 +147,16 @@ export async function readRunnerUsage(
 					THEN MIN(${calls.model}) END`.as("receipt_model"),
 			})
 			.from(attempts)
+			.$dynamic();
+		if (postgres) query.leftJoin(sql`${workAttemptUsageFacts}`, factsOf);
+		return query
 			.leftJoin(calls, and(filterOnly(calls.orgId, attempts.orgId), match))
 			.where(and(startedInReport, eq(attempts.executorType, executorType)))
-			.groupBy(attempts.id);
+			.groupBy(
+				attempts.id,
+				...(postgres ? [workAttemptUsageFacts.attemptId] : []),
+			);
+	};
 	// The executor types are disjoint. Separate joins let each use its receipt key.
 	const report = db.$with("runner_usage_attempts").as(
 		attemptsWithReceipts(
@@ -281,10 +302,74 @@ export async function readRunnerUsage(
 	const unpricedReason = sql<
 		string | null
 	>`CASE WHEN ${cost} IS NULL THEN ${missingCostReason} END`;
-	const plan = usageOf(attempts);
+	const plan = usageOf({ ...attempts, metadata: usageMetadata });
 	const before = input.unpricedBefore;
-	const unpricedPageSize = 50;
-	const [groupQuery, unpricedQuery, subscriptionQuery, projectQuery] = [
+	const planRunsQuery = () => {
+		const query = db
+			.select({
+				attemptId: attempts.id,
+				workItemId: attempts.workItemId,
+				startedAt: attempts.startedAt,
+				finishedAt: attempts.finishedAt,
+				turnFinishedAt: jsonRead(db, usageMetadata, [
+					"runnerTelemetry",
+					"finishedAt",
+				]).as("subscription_turn_finished"),
+				harness: plan.harness.as("subscription_harness"),
+				model: plan.recordedModel.as("subscription_model"),
+				provider: plan.provider.as("subscription_provider"),
+				input: sql<number | null>`${plan.runnerInput}`
+					.mapWith(Number)
+					.as("subscription_input"),
+				output: sql<number | null>`${plan.runnerOutput}`
+					.mapWith(Number)
+					.as("subscription_output"),
+				cached: sql<number | null>`${plan.cachedTokens}`
+					.mapWith(Number)
+					.as("subscription_cached"),
+				reading: jsonRead(
+					db,
+					usageMetadata,
+					["runnerMetrics", "subscription"],
+					"json",
+				).as("subscription_reading"),
+				launch: jsonRead(
+					db,
+					usageMetadata,
+					["runnerMetrics", "planUsageAtStart"],
+					"json",
+				).as("subscription_launch"),
+				settledCostUsd: sql<
+					number | null
+				>`CASE WHEN ${plan.basis} = 'subscription_share'
+					AND ${plan.numeric("estimatedCostUsd")} >= 0 THEN ${plan.numeric("estimatedCostUsd")} END`
+					.mapWith(Number)
+					.as("subscription_settled_cost"),
+				projectId: sql<string | null>`${items.projectId}`.as(
+					"subscription_project_id",
+				),
+				projectName: sql<string | null>`${projects.name}`.as(
+					"subscription_project_name",
+				),
+			})
+			.from(attempts)
+			.$dynamic();
+		if (postgres) query.leftJoin(sql`${workAttemptUsageFacts}`, factsOf);
+		return query
+			.leftJoin(items, plan.workOf)
+			.leftJoin(projects, projectOf)
+			.leftJoin(outcomes, plan.outcomeOf)
+			.where(
+				and(
+					settledScope,
+					plan.subscription,
+					noReportRelay,
+					sql`NOT coalesce(${plan.noTurn} AND ${plan.runnerInput} IS NULL AND ${plan.runnerOutput} IS NULL, false)`,
+					gte(attempts.finishedAt, quotaHistoryStart),
+				),
+			);
+	};
+	return [
 		db
 			.with(report)
 			.select({
@@ -361,66 +446,7 @@ export async function readRunnerUsage(
 			)
 			.orderBy(desc(report.startedAt), desc(report.id))
 			.limit(unpricedPageSize + 1),
-		db
-			.select({
-				attemptId: attempts.id,
-				workItemId: attempts.workItemId,
-				startedAt: attempts.startedAt,
-				finishedAt: attempts.finishedAt,
-				turnFinishedAt: jsonRead(db, attempts.metadata, [
-					"runnerTelemetry",
-					"finishedAt",
-				]).as("subscription_turn_finished"),
-				harness: plan.harness.as("subscription_harness"),
-				model: plan.recordedModel.as("subscription_model"),
-				provider: plan.provider.as("subscription_provider"),
-				input: sql<number | null>`${plan.runnerInput}`
-					.mapWith(Number)
-					.as("subscription_input"),
-				output: sql<number | null>`${plan.runnerOutput}`
-					.mapWith(Number)
-					.as("subscription_output"),
-				cached: sql<number | null>`${plan.cachedTokens}`
-					.mapWith(Number)
-					.as("subscription_cached"),
-				reading: jsonRead(
-					db,
-					attempts.metadata,
-					["runnerMetrics", "subscription"],
-					"json",
-				).as("subscription_reading"),
-				launch: jsonRead(
-					db,
-					attempts.metadata,
-					["runnerMetrics", "planUsageAtStart"],
-					"json",
-				).as("subscription_launch"),
-				settledCostUsd: sql<
-					number | null
-				>`CASE WHEN ${plan.basis} = 'subscription_share'
-					AND ${plan.numeric("estimatedCostUsd")} >= 0 THEN ${plan.numeric("estimatedCostUsd")} END`
-					.mapWith(Number)
-					.as("subscription_settled_cost"),
-				projectId: sql<string | null>`${items.projectId}`.as(
-					"subscription_project_id",
-				),
-				projectName: sql<string | null>`${projects.name}`.as(
-					"subscription_project_name",
-				),
-			})
-			.from(attempts)
-			.leftJoin(items, plan.workOf)
-			.leftJoin(projects, projectOf)
-			.leftJoin(outcomes, plan.outcomeOf)
-			.where(
-				and(
-					settledScope,
-					plan.subscription,
-					noReportRelay,
-					sql`NOT coalesce(${plan.noTurn} AND ${plan.runnerInput} IS NULL AND ${plan.runnerOutput} IS NULL, false)`,
-					gte(attempts.finishedAt, quotaHistoryStart),
-				),
-			),
+		planRunsQuery(),
 		// One row per project, so the read stays bounded by the org's projects.
 		db
 			.with(report)
@@ -445,6 +471,18 @@ export async function readRunnerUsage(
 			.where(or(other, sql`${confirmedNoTurn}`, useRelay))
 			.groupBy(sql.raw("project_usage_id"), sql.raw("project_usage_name")),
 	] as const;
+}
+
+/** Settled runner usage grouped by UTC charge time for subscription costs and start time for other usage. */
+export async function readRunnerUsage(
+	db: DbQueryClient,
+	input: RunnerUsageInput,
+) {
+	const [groupQuery, unpricedQuery, subscriptionQuery, projectQuery] =
+		buildRunnerUsageQueries(db, input);
+	const reportStart = Date.parse(input.from);
+	const bucketLength = input.hourly ? 13 : 10;
+	const before = input.unpricedBefore;
 	const deadline = input.groupsDeadline;
 	const remainingBudget = (expiresAt: number) => {
 		const ms = expiresAt - Date.now();

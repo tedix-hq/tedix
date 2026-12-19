@@ -1,0 +1,111 @@
+{
+	"type": "diff",
+	"version": "10",
+	"dialect": "postgres",
+	"id": "c7e778ad-cfaa-416b-8f1e-0aaaec2360c2",
+	"prevIds": ["8a1d00de-b86b-4fcc-986b-ef986fb1df8a"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": ["table", "public", "work_attempt_usage_facts"],
+			"writes": [
+				"s|tbl|public.work_attempt_usage_facts",
+				"n|tbl|public.work_attempt_usage_facts",
+				"e|tbl|public.work_attempt_usage_facts",
+				"n|rel|public.work_attempt_usage_facts",
+				"n|type|public.work_attempt_usage_facts",
+				"n|rel|public.work_attempt_usage_facts_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": ["table", "public", "work_attempt_usage_facts"],
+			"writes": [
+				"s|fk|public.work_attempt_usage_facts.work_attempt_usage_facts_attempt_id_work_attempts_id_fkey",
+				"n|fk|public.work_attempt_usage_facts.work_attempt_usage_facts_attempt_id_work_attempts_id_fkey",
+				"e|fk|public.work_attempt_usage_facts.work_attempt_usage_facts_attempt_id_work_attempts_id_fkey",
+				"n|con|public.work_attempt_usage_facts.work_attempt_usage_facts_attempt_id_work_attempts_id_fkey"
+			],
+			"reads": [
+				"n|tbl|public.work_attempt_usage_facts",
+				"n|sch|public",
+				"n|tbl|public.work_attempts",
+				"n|sch|public",
+				"n|col|public.work_attempt_usage_facts.attempt_id",
+				"n|col|public.work_attempts.id",
+				"e|uniqueness|public.work_attempts.id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "work_attempt_usage_facts",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_usage_facts",
+				"name": "attempt_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_usage_facts",
+				"name": "facts",
+				"type": "jsonb",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_usage_facts",
+				"name": "work_attempt_usage_facts_attempt_id_work_attempts_id_fkey",
+				"nameExplicit": false,
+				"columns": ["attempt_id"],
+				"schemaTo": "public",
+				"tableTo": "work_attempts",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "work_attempt_usage_facts",
+				"name": "work_attempt_usage_facts_pkey",
+				"columns": ["attempt_id"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		}
+	]
+}

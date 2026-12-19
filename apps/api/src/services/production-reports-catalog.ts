@@ -90,6 +90,15 @@ export const PRODUCTION_REPORTS: Readonly<
 		timeLimitMs: 15_000,
 		pages: false,
 	},
+	runner_usage_query_plan: {
+		title: "Runner usage query plans",
+		description:
+			"EXPLAIN (Postgres) or EXPLAIN QUERY PLAN (D1) of the four statements of the 7-day runner usage report (usage groups, unpriced runs, plan runs and projects) behind Usage and `tedix usage agents`, for the caller's organization. Plans the statements without running them.",
+		scope: "organization",
+		source: "core_store",
+		timeLimitMs: 15_000,
+		pages: false,
+	},
 	legacy_app_metadata_shapes: {
 		title: "Legacy app metadata shapes",
 		description:

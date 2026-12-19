@@ -7662,5 +7662,9 @@ export const CORE_COPY_SKIPPED: { table: string; reason: string }[] = [
 	{
 		"table": "upstream_drift_reports",
 		"reason": "non-core pg schema"
+	},
+	{
+		"table": "work_attempt_usage_facts",
+		"reason": "no matching D1 table"
 	}
 ];

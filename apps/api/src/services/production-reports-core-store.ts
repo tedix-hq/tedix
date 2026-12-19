@@ -3,7 +3,10 @@ import {
 	type ProductionReportRow,
 } from "@tedix/api-contract/schemas/production-reports";
 import { coreStore } from "@tedix/db/core-store/dialect";
-import { explainAgentScorecardReads } from "@tedix/db/queries/report-explain";
+import {
+	explainAgentScorecardReads,
+	explainRunnerUsageReads,
+} from "@tedix/db/queries/report-explain";
 import { readRetentionBacklogReport } from "@tedix/db/queries/retention-backlog-report";
 import { readLegacyAppMetadataReport } from "@tedix/db/queries/legacy-app-billing-reports";
 import {
@@ -58,11 +61,32 @@ export async function runRetentionBacklog(
 export async function runScorecardQueryPlan(
 	input: ProductionReportRunInput,
 ): Promise<ProductionReportRun> {
+	return planRows(
+		input,
+		await explainAgentScorecardReads(input.context.db, {
+			orgId: input.organizationId,
+			now: input.now,
+		}),
+	);
+}
+
+export async function runRunnerUsageQueryPlan(
+	input: ProductionReportRunInput,
+): Promise<ProductionReportRun> {
+	return planRows(
+		input,
+		await explainRunnerUsageReads(input.context.db, {
+			orgId: input.organizationId,
+			now: input.now,
+		}),
+	);
+}
+
+function planRows(
+	input: ProductionReportRunInput,
+	plans: Array<{ name: string; plan: string[] }>,
+): ProductionReportRun {
 	const db = input.context.db;
-	const plans = await explainAgentScorecardReads(db, {
-		orgId: input.organizationId,
-		now: input.now,
-	});
 	return {
 		// A report cell holds at most 200 lines of 500 characters; an id list
 		// in an index condition is longer.

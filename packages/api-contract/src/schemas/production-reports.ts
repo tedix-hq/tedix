@@ -14,6 +14,7 @@ export const PRODUCTION_REPORT_IDS = [
 	"legacy_ledger_timestamps",
 	"tedis_without_runtime_profile",
 	"agent_scorecard_query_plan",
+	"runner_usage_query_plan",
 	"legacy_app_metadata_shapes",
 	"legacy_skill_run_fallbacks",
 	"unreserved_token_calls",
