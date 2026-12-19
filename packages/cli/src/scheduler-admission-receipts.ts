@@ -35,8 +35,12 @@ export function readReceipt(path: string) {
 	} | null;
 	const terminal = ["settled", "failed", "deferred"].includes(row?.phase ?? "");
 	const liveProcess = !terminal && !!row?.pid && alive(row.pid);
-	const liveAttempt =
+	const unsettledAttempt =
 		!!row?.attemptId &&
 		["admitted", "running", "settling"].includes(row.phase ?? "");
-	return { row, liveProcess, liveAttempt };
+	// Legacy and native-session receipts can have no local child PID. A
+	// recorded PID that is gone, however, needs a live runner reservation.
+	const liveAttempt =
+		unsettledAttempt && (row?.pid === undefined || liveProcess);
+	return { row, liveProcess, liveAttempt, unsettledAttempt };
 }

@@ -237,7 +237,9 @@ export function machineAdmission(
 		const active = new Map<string, string | undefined>();
 		const sharedAccounts = new Map<string, string>();
 		for (const path of candidates) {
-			const { row, liveProcess, liveAttempt } = readReceipt(checkPath(path));
+			const { row, liveProcess, liveAttempt, unsettledAttempt } = readReceipt(
+				checkPath(path),
+			);
 			const executor = row?.routing?.executor ?? row?.session?.split(":")[0];
 			if (liveProcess || liveAttempt) active.set(path, executor);
 			if ((liveProcess || liveAttempt) && row?.sharedAccountSlot)
@@ -250,17 +252,24 @@ export function machineAdmission(
 				reservation.receiptSeen = true;
 			// A retry owns the slot before writing its first receipt. The old
 			// terminal receipt cannot release the new reservation.
+			// A live runner also keeps its slot while settling after its child exits.
 			if (
 				alive(reservation.pid) &&
 				!letGo.has(reservation.token) &&
 				(reservation.receiptSeen === false ||
 					row?.phase === "preparing" ||
 					liveProcess ||
-					liveAttempt)
+					unsettledAttempt)
 			) {
-				active.set(path, reservation.executor ?? active.get(path));
-				if (reservation.sharedAccountSlot)
-					sharedAccounts.set(path, reservation.sharedAccountSlot);
+				active.set(
+					path,
+					reservation.executor ??
+						(unsettledAttempt ? executor : active.get(path)),
+				);
+				const slot =
+					reservation.sharedAccountSlot ??
+					(unsettledAttempt ? row?.sharedAccountSlot : undefined);
+				if (slot) sharedAccounts.set(path, slot);
 			} else delete state.reservations[key];
 		}
 		state.receipts = [...active.keys()];

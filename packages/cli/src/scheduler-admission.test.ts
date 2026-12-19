@@ -1,7 +1,13 @@
 import { afterEach, expect, it } from "bun:test";
 import { fork } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beginFileLock } from "./local-file-lock";
@@ -28,6 +34,38 @@ function fixture(maxRuns = 2) {
 	};
 	return { directory, options, guard: machineAdmission(options) };
 }
+
+it("registers a test config root only in the isolated machine store", () => {
+	const { directory, options } = fixture();
+	const home = join(directory, "home");
+	const live = join(home, ".tedix", "machine-admission");
+	const liveState = join(live, "state.json");
+	const original = JSON.stringify({ roots: [], reservations: {} });
+	mkdirSync(live, { recursive: true });
+	writeFileSync(liveState, original);
+	const source = `
+import { machineAdmission } from ${JSON.stringify(new URL("./scheduler-admission.ts", import.meta.url).pathname)};
+const status = machineAdmission({ freeDiskBytes: () => 200_000_000_000, memory: () => ({ availableBytes: 32 * 1024 ** 3, pressure: "normal" }) }).status();
+if (status.holdReason) throw new Error(status.holdReason);
+`;
+	const child = Bun.spawnSync([process.execPath, "-e", source], {
+		env: {
+			...process.env,
+			HOME: home,
+			NODE_ENV: "production",
+			TEDIX_CONFIG_DIR: options.configRoot,
+			TEDIX_TEST_MACHINE_ADMISSION_DIR: directory,
+		},
+	});
+	expect(child.stderr.toString()).toBe("");
+	expect(child.exitCode).toBe(0);
+	expect(
+		JSON.parse(readFileSync(join(directory, "state.json"), "utf8")),
+	).toMatchObject({
+		roots: [options.configRoot],
+	});
+	expect(readFileSync(liveState, "utf8")).toBe(original);
+});
 
 it("holds new runs below the disk floor and admits them when space recovers", () => {
 	const { directory, options } = fixture();
@@ -135,6 +173,35 @@ it("counts a live legacy receipt and reclaims its slot when it settles", () => {
 		JSON.stringify({ phase: "settled", pid: process.pid }),
 	);
 	expect(guard.status()).toMatchObject({ count: 0, holdReason: null });
+});
+
+it("reclaims a dead child's slot after its runner releases it", () => {
+	const { options, guard } = fixture(1);
+	const lane = join(options.configRoot, "dispatchers", "lane");
+	mkdirSync(lane, { recursive: true });
+	const receipt = join(lane, "11111111-1111-4111-8111-111111111111-1.json");
+	const reservation = guard.reserve(receipt);
+	expect(reservation.token).toBeDefined();
+	// Larger than the supported systems' PID limit, but valid for kill(pid, 0).
+	writeFileSync(
+		receipt,
+		JSON.stringify({
+			phase: "settling",
+			attemptId: "unsettled",
+			pid: 2 ** 30,
+			machineReservation: reservation.token,
+		}),
+	);
+	expect(guard.status()).toMatchObject({
+		count: 1,
+		holdReason: expect.stringContaining("cap reached"),
+	});
+	reservation.release?.();
+	expect(guard.status()).toMatchObject({ count: 0, holdReason: null });
+	// A fresh store must also skip the same stale file during discovery.
+	expect(
+		machineAdmission({ ...options, directory: join(lane, "scan") }).status(),
+	).toMatchObject({ count: 0, holdReason: null });
 });
 
 it("atomically caps racing runner processes and reclaims crashed preparations", async () => {
