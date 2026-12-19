@@ -313,6 +313,19 @@ describe("portable Slides canvas", () => {
 			}),
 		);
 	});
+	it("leaves no stylesheet behind when the context has no slot", async () => {
+		const before = document.head.querySelectorAll("style").length;
+		const bridge = {
+			call: vi.fn(async () => ({
+				workspaceId: output.workspaceId,
+				settings: {},
+			})),
+		} as unknown as SlidesClientBridge;
+		await expect(
+			mountSlidesClient(document.createElement("div"), bridge),
+		).rejects.toThrow("Presentation slot is not configured");
+		expect(document.head.querySelectorAll("style").length).toBe(before);
+	});
 	it("shows a plain export failure when the bridge cannot reach the server", async () => {
 		const api = await mount();
 		api.call.mockRejectedValueOnce(new Error("Failed to fetch"));

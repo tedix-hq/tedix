@@ -74,10 +74,16 @@ export async function mountSlidesClient(
 	selbar.hidden = true;
 	selbar.addEventListener("pointerdown", (event) => event.stopPropagation());
 	selbar.addEventListener("dblclick", (event) => event.stopPropagation());
-	const context = await bridge.call<Context>("context");
-	const slot = context.settings?.slot;
-	if (!slot || !context.workspaceId)
-		throw new Error("Presentation slot is not configured");
+	let context: Context;
+	try {
+		context = await bridge.call<Context>("context");
+		if (!context.settings?.slot || !context.workspaceId)
+			throw new Error("Presentation slot is not configured");
+	} catch (error) {
+		style.remove();
+		throw error;
+	}
+	const slot = context.settings.slot;
 	// The frame has no network: linked images and images stored with the file
 	// are drawn from copies the host embeds. They are for display only and
 	// never enter the presentation.
@@ -410,21 +416,24 @@ export async function mountSlidesClient(
 		controls();
 	}
 
-	await load();
-	return {
-		save: () => flush(true),
-		destroy() {
-			state.destroyed = true;
-			zoom.dispose();
-			disconnectRail();
-			disconnectSync();
-			disposeMenus();
-			disposeKeyboard();
-			disposeImages();
-			measure.dispose();
-			present.dispose();
-			disconnectPointer();
-			style.remove();
-		},
+	const destroy = () => {
+		state.destroyed = true;
+		zoom.dispose();
+		disconnectRail();
+		disconnectSync();
+		disposeMenus();
+		disposeKeyboard();
+		disposeImages();
+		measure.dispose();
+		present.dispose();
+		disconnectPointer();
+		style.remove();
 	};
+	try {
+		await load();
+	} catch (error) {
+		destroy();
+		throw error;
+	}
+	return { save: () => flush(true), destroy };
 }
