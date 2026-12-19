@@ -23,7 +23,7 @@ import {
 	CLEANUP_RETRY_MS,
 	RUN_CHECKOUT_NAME,
 } from "./lane-worktree";
-import { staleFolder } from "./lane-worktree-cleanup";
+import { staleFolder } from "./lane-worktree-folder";
 import type { RunnerDeps } from "./runner-deps";
 import type { RunnerLog } from "./runner-log";
 

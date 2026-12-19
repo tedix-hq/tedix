@@ -1,23 +1,20 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import {
-	existsSync,
-	mkdtempSync,
-	readFileSync,
-	renameSync,
-	statSync,
-} from "node:fs";
+import { existsSync, renameSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import { checkoutSettlementTimedOut, runFolderSettled } from "./lane-run-guard";
 import { runDependencySeedJob } from "./lane-dependency-seed-job";
 import { tedixConfigDir } from "./lane-retention-config";
-import { gitOutput, gitSucceeds } from "./lane-git";
 import { withLaneWorktreeLock } from "./lane-git-locks";
 import { laneWorktreeInUse } from "./lane-processes";
 import { stopRunFolderProcesses } from "./lane-run-processes";
+import {
+	saveLostCheckout,
+	saveRegisteredCheckout,
+} from "./lane-worktree-eviction";
+import { lostGitDir, staleFolder } from "./lane-worktree-folder";
 import {
 	beingPrepared,
 	dispatcherLock,
@@ -25,127 +22,12 @@ import {
 	lockLaneWorktreeArgs,
 } from "./lane-worktree-registration";
 
-/** How long a folder Git cannot read is kept before eviction deletes it. */
-const STALE_CHECKOUT_MS = 60 * 60_000;
-
-export function staleFolder(path: string): boolean {
-	try {
-		return Date.now() - statSync(path).mtimeMs > STALE_CHECKOUT_MS;
-	} catch {
-		return false;
-	}
-}
-
-/** A checkout whose `.git` is missing or points at a removed registration. */
-function lostGitDir(destination: string): boolean {
-	try {
-		const pointer = readFileSync(join(destination, ".git"), "utf8");
-		const gitDir = pointer.match(/^gitdir: (.+)$/m)?.[1];
-		return !gitDir || !existsSync(gitDir);
-	} catch (error) {
-		return (error as NodeJS.ErrnoException).code === "ENOENT";
-	}
-}
-
-/** Where the work of an evicted checkout is saved in the source repository. */
-export function evictedLaneRef(destination: string): string {
-	return `refs/lane-evicted/${basename(dirname(destination))}/${basename(destination)}`;
-}
-
-export async function evictedLaneWork(
-	source: string,
-	destination: string,
-): Promise<string | undefined> {
-	const ref = evictedLaneRef(destination);
-	return (await gitSucceeds(source, [
-		"rev-parse",
-		"--verify",
-		"--quiet",
-		`${ref}^{commit}`,
-	]))
-		? ref
-		: undefined;
-}
-
-const EVICTION_IDENTITY = [
-	"-c",
-	"user.name=Tedix runner",
-	"-c",
-	"user.email=runner@tedix.invalid",
-	"-c",
-	"commit.gpgsign=false",
-];
-
-/**
- * Saves the files of a folder that lost its Git registration as one snapshot
- * commit on top of `origin/main`, under the same ref an evicted checkout uses.
- * A half-made checkout holds nothing but files `origin/main` already has, and
- * then no ref is written. False means the files could not be saved.
- */
-async function saveLostCheckout(
-	source: string,
-	destination: string,
-): Promise<boolean> {
-	const scratch = mkdtempSync(join(tmpdir(), "tedix-lane-evict-"));
-	try {
-		const gitDir = await gitOutput(source, ["rev-parse", "--absolute-git-dir"]);
-		const main = "refs/remotes/origin/main";
-		const git = async (args: string[]) =>
-			(
-				await promisify(execFile)(
-					"git",
-					[
-						...EVICTION_IDENTITY,
-						`--git-dir=${gitDir}`,
-						`--work-tree=${destination}`,
-						...args,
-					],
-					{
-						cwd: destination,
-						encoding: "utf8",
-						timeout: 5 * 60_000,
-						maxBuffer: 64 * 1024 * 1024,
-						env: { ...process.env, GIT_INDEX_FILE: join(scratch, "index") },
-					},
-				)
-			).stdout.trim();
-		await git(["read-tree", main]);
-		await git(["add", "--all"]);
-		// Missing files alone are a deletion in progress or a checkout that
-		// never finished: nothing a commit could bring back.
-		if (
-			!(await git([
-				"diff-index",
-				"--cached",
-				"--name-only",
-				"--diff-filter=d",
-				main,
-			]))
-		)
-			return true;
-		const commit = await git([
-			"commit-tree",
-			await git(["write-tree"]),
-			"-p",
-			main,
-			"-m",
-			"Evicted checkout snapshot",
-		]);
-		await git(["update-ref", evictedLaneRef(destination), commit]);
-		return true;
-	} catch {
-		return false;
-	} finally {
-		await rm(scratch, { recursive: true, force: true });
-	}
-}
-
 /**
  * Removes a lane worktree when nothing in it is still the only copy of the
  * work: every change is already a deletion or ignored build output, HEAD has
  * no commit missing from `origin/main`, and no live process uses it.
  *
- * With `evict`, a checkout untouched for `STALE_CHECKOUT_MS` that still holds
+ * With `evict`, a checkout untouched for an hour that still holds
  * work is removed too, after that work is saved in the source repository under
  * `refs/lane-evicted/<run>/<checkout>`: its commits, plus one snapshot commit
  * of its uncommitted files. Agents leave scratch files behind and a rebased
@@ -388,41 +270,14 @@ export async function cleanupLaneWorktree(
 			refused(`creating a restore point failed: ${(error as Error).message}`);
 			return false;
 		}
-		// Ignored files such as generated local config count as changes but
-		// `add` stages none of them; with nothing staged there is no commit to
-		// make, and `commit` failing on that had kept such checkouts forever.
-		if (
-			!emptied &&
-			(!(await run(destination, [
-				"add",
-				"--all",
-				"--",
-				".",
-				":(exclude,glob)**/node_modules/**",
-			])) ||
-				(!(await run(destination, ["diff", "--cached", "--quiet"])) &&
-					!(await run(destination, [
-						...EVICTION_IDENTITY,
-						"commit",
-						"--no-verify",
-						"--quiet",
-						"--message",
-						"Evicted checkout snapshot",
-					]))))
-		) {
-			refused("snapshot commit failed");
-			return false;
-		}
-		const saved = await run(destination, ["rev-parse", "HEAD"]);
-		if (
-			!saved ||
-			!(await run(source, [
-				"update-ref",
-				evictedLaneRef(destination),
-				saved.stdout.trim(),
-			]))
-		) {
-			refused("saving the work as a Git ref failed");
+		const saveFailure = await saveRegisteredCheckout(
+			source,
+			destination,
+			!emptied,
+			run,
+		);
+		if (saveFailure) {
+			refused(saveFailure);
 			return false;
 		}
 	}

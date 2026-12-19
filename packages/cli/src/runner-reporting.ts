@@ -8,7 +8,7 @@ import {
 	PROVIDER_PERMISSION_FAILURE_NOTE,
 	type LocalExecutor,
 } from "./lane-routing";
-import { evictedLaneRef } from "./lane-worktree-cleanup";
+import { evictedLaneRef } from "./lane-worktree-eviction";
 import { machineToolsIdentity } from "./machine-tools-identity";
 import type { RunnerDeps } from "./runner-deps";
 import type { RunnerLog } from "./runner-log";
