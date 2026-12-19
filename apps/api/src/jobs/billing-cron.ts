@@ -75,8 +75,7 @@ export async function runBillingAndGatewayCostTick(
 		);
 		// After gateway ingestion: the meter subtracts calls the gateway recorded.
 		try {
-			const { runBedrockUsageMeter, reconcileBedrockDailyCost } =
-				await import("./bedrock-usage-meter");
+			const { runBedrockUsageMeter } = await import("./bedrock-usage-meter");
 			const meter = await measurePhase("bedrock_usage_meter", () =>
 				runBedrockUsageMeter(db, env),
 			);
@@ -93,6 +92,8 @@ export async function runBillingAndGatewayCostTick(
 				now.getUTCHours() === 6 &&
 				now.getUTCMinutes() < 15
 			) {
+				const { reconcileBedrockDailyCost } =
+					await import("./bedrock-cost-reconciliation");
 				const reconciliation = await measurePhase(
 					"bedrock_cost_reconciliation",
 					() => reconcileBedrockDailyCost(db, env, { now }),

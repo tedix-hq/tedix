@@ -5,7 +5,8 @@ import type {
 	BedrockBucketUsage,
 	BedrockUsageReader,
 } from "../lib/aws-bedrock-usage";
-import { bedrockMeterLogId, runBedrockUsageMeter } from "./bedrock-usage-meter";
+import { bedrockMeterLogId } from "./bedrock-meter-calculations";
+import { runBedrockUsageMeter } from "./bedrock-usage-meter";
 
 const mocks = vi.hoisted(() => ({
 	cursor: vi.fn(),
@@ -28,10 +29,6 @@ vi.mock("@tedix/db/queries/billing/bedrock-usage", () => ({
 	bedrockMeterCoverageId: (org: string, account: string) =>
 		`aws-cloudwatch:${org}:${account}`,
 	listGatewayBedrockConverseUsage: mocks.gatewayUsage,
-	sumBedrockAccountLedgerCost: vi.fn(),
-}));
-vi.mock("@tedix/db/queries/billing/health", () => ({
-	recordBillingProviderReconciliation: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/control-plane/system-policy", () => ({
 	getActiveSystemPolicyDefinition: vi.fn(),

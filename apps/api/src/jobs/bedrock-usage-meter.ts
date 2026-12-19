@@ -1,6 +1,5 @@
 /**
- * Bedrock usage meter: CloudWatch → `tedi_call_costs`, and a daily Cost
- * Explorer check → `billing_provider_reconciliations`.
+ * Bedrock usage meter: CloudWatch → `tedi_call_costs`.
  *
  * Some Bedrock calls never pass through the AI Gateway, for example OpenCode
  * on a runner machine calling AWS directly. Gateway cost ingestion cannot see
@@ -33,9 +32,7 @@ import {
 	BEDROCK_METER_GATEWAY_ID,
 	bedrockMeterCoverageId,
 	listGatewayBedrockConverseUsage,
-	sumBedrockAccountLedgerCost,
 } from "@tedix/db/queries/billing/bedrock-usage";
-import { recordBillingProviderReconciliation } from "@tedix/db/queries/billing/health";
 import {
 	advanceGatewayLogIngestionCursor,
 	getGatewayLogIngestionCursor,
@@ -45,78 +42,32 @@ import {
 	insertCallCosts,
 } from "@tedix/db/queries/tedi-usage";
 import type { NewTediCallCost } from "@tedix/db/schema/tedi-usage";
-import type { FleetAuthorityEnv } from "../lib/fleet-authority";
-import {
-	createAwsBedrockUsageReader,
-	emptyBucketUsage,
-	type BedrockBucketUsage,
-	type BedrockUsageReader,
+import type {
+	BedrockBucketUsage,
+	BedrockUsageReader,
 } from "../lib/aws-bedrock-usage";
-import {
-	bedrockMeterCredentials,
-	loadBedrockUsageMeterPolicy,
-	type BedrockMeterCredentialsEnv,
-} from "../lib/bedrock-meter-config";
+import { loadBedrockUsageMeterPolicy } from "../lib/bedrock-meter-config";
 import { estimateModelsDevCost } from "../services/models-dev-catalog";
 import { createProviderUsagePricer } from "../services/provider-model-pricing";
+import {
+	aggregateGatewayUsage,
+	BEDROCK_METER_PERIOD_MS,
+	BEDROCK_METER_PERIOD_SECONDS,
+	bedrockMeterLogId,
+	bedrockUsageBucketKey,
+	floorToPeriod,
+	hasTokens,
+	subtractGatewayUsage,
+	toLedgerTokenUsage,
+} from "./bedrock-meter-calculations";
+import {
+	bedrockUsageReaderFromEnv,
+	type BedrockUsageMeterEnv,
+} from "./bedrock-meter-env";
 
-export interface BedrockUsageMeterEnv
-	extends FleetAuthorityEnv, BedrockMeterCredentialsEnv {
-	AI_GATEWAY_LLM_ID?: string;
-	/** Tedix's own Bedrock account; its rates price other accounts' calls. */
-	AWS_BEDROCK_ACCOUNT_ID?: string;
-}
-
-export const BEDROCK_METER_PERIOD_SECONDS = 900;
-const PERIOD_MS = BEDROCK_METER_PERIOD_SECONDS * 1000;
 const CLOUDWATCH_SETTLE_MS = 10 * 60 * 1000;
 const LOOKBACK_MS = 48 * 60 * 60 * 1000;
-const DAY_MS = 24 * 60 * 60 * 1000;
-export const BEDROCK_METER_SOURCE = "aws-cloudwatch:bedrock";
-
-function readerFromEnv(env: BedrockUsageMeterEnv): BedrockUsageReader | null {
-	const credentials = bedrockMeterCredentials(env);
-	return credentials ? createAwsBedrockUsageReader(credentials) : null;
-}
-
-function floorToPeriod(ms: number): number {
-	return Math.floor(ms / PERIOD_MS) * PERIOD_MS;
-}
-
-export function bedrockMeterLogId(input: {
-	accountId: string;
-	region: string;
-	modelId: string;
-	bucket: string;
-}) {
-	return `${BEDROCK_METER_GATEWAY_ID}:${input.accountId}:${input.region}:${input.modelId}:${input.bucket}`;
-}
-
-/** CloudWatch usage minus what the gateway already recorded, never below zero. */
-export function subtractGatewayUsage(
-	metered: BedrockBucketUsage,
-	gateway: BedrockBucketUsage | undefined,
-): BedrockBucketUsage {
-	if (!gateway) return metered;
-	const less = (a: number, b: number) => Math.max(0, a - b);
-	return {
-		inputTokens: less(metered.inputTokens, gateway.inputTokens),
-		outputTokens: less(metered.outputTokens, gateway.outputTokens),
-		cacheReadTokens: less(metered.cacheReadTokens, gateway.cacheReadTokens),
-		cacheWriteTokens: less(metered.cacheWriteTokens, gateway.cacheWriteTokens),
-		invocations: less(metered.invocations, gateway.invocations),
-	};
-}
-
-function hasTokens(usage: BedrockBucketUsage) {
-	return (
-		usage.inputTokens +
-			usage.outputTokens +
-			usage.cacheReadTokens +
-			usage.cacheWriteTokens >
-		0
-	);
-}
+const BEDROCK_METER_SOURCE = "aws-cloudwatch:bedrock";
 
 /** Record that every bucket of the account before the horizon is written. */
 async function recordMeterCoverage(
@@ -172,7 +123,7 @@ export async function runBedrockUsageMeter(
 			unpriced: 0,
 			failures: [],
 		};
-	const reader = options.reader ?? readerFromEnv(env);
+	const reader = options.reader ?? bedrockUsageReaderFromEnv(env);
 	if (!reader)
 		return {
 			status: "missing_credentials",
@@ -221,7 +172,11 @@ export async function runBedrockUsageMeter(
 				for (const [modelId, buckets] of usage) {
 					for (const [bucket, bucketUsage] of buckets) {
 						const startMs = Date.parse(bucket);
-						if (startMs < fromMs || startMs + PERIOD_MS > horizonMs) continue;
+						if (
+							startMs < fromMs ||
+							startMs + BEDROCK_METER_PERIOD_MS > horizonMs
+						)
+							continue;
 						if (!hasTokens(bucketUsage)) continue;
 						candidates.push({
 							modelId,
@@ -258,42 +213,20 @@ export async function runBedrockUsageMeter(
 					accountId: account.accountId,
 					region,
 					from: new Date(firstMs).toISOString(),
-					to: new Date(lastMs + PERIOD_MS).toISOString(),
+					to: new Date(lastMs + BEDROCK_METER_PERIOD_MS).toISOString(),
 				});
-				const gatewayUsage = new Map<string, BedrockBucketUsage>();
-				for (const row of gatewayRows) {
-					const bucketMs = floorToPeriod(Date.parse(row.snapshotAt));
-					if (!Number.isFinite(bucketMs)) continue;
-					const key = `${row.model}\n${new Date(bucketMs).toISOString()}`;
-					const total = gatewayUsage.get(key) ?? emptyBucketUsage();
-					// Ledger input includes cache reads and writes; CloudWatch's does not.
-					total.inputTokens += Math.max(
-						0,
-						row.inputTokens - row.cacheReadTokens - row.cacheWriteTokens,
-					);
-					total.outputTokens += row.outputTokens;
-					total.cacheReadTokens += row.cacheReadTokens;
-					total.cacheWriteTokens += row.cacheWriteTokens;
-					total.invocations += 1;
-					gatewayUsage.set(key, total);
-				}
+				const gatewayUsage = aggregateGatewayUsage(gatewayRows);
 
 				const rows: NewTediCallCost[] = [];
 				for (const candidate of pending) {
 					const metered = subtractGatewayUsage(
 						candidate.usage,
-						gatewayUsage.get(`${candidate.modelId}\n${candidate.bucket}`),
+						gatewayUsage.get(
+							bedrockUsageBucketKey(candidate.modelId, candidate.bucket),
+						),
 					);
 					if (!hasTokens(metered)) continue;
-					const tokenUsage = {
-						inputTokens:
-							metered.inputTokens +
-							metered.cacheReadTokens +
-							metered.cacheWriteTokens,
-						outputTokens: metered.outputTokens,
-						cacheReadTokens: metered.cacheReadTokens,
-						cacheWriteTokens: metered.cacheWriteTokens,
-					};
+					const tokenUsage = toLedgerTokenUsage(metered);
 					const identity = {
 						provider: "aws-bedrock",
 						modelId: candidate.modelId,
@@ -405,107 +338,4 @@ export async function runBedrockUsageMeter(
 		unpriced,
 		failures,
 	};
-}
-
-function utcDay(ms: number) {
-	return new Date(ms).toISOString().slice(0, 10);
-}
-
-export interface BedrockCostReconciliationResult {
-	status: "not_configured" | "missing_credentials" | "reconciled";
-	days: number;
-	failures: string[];
-}
-
-/**
- * Compare the ledger's Bedrock cost for each metered account with what AWS
- * billed it, per closed UTC day. Cost Explorer may still revise recent days,
- * so each run re-checks the last `days` days. Usage is compared before
- * credits: credits change who pays, not what the calls cost.
- */
-export async function reconcileBedrockDailyCost(
-	db: DbClient,
-	env: BedrockUsageMeterEnv,
-	options: {
-		now?: Date;
-		days?: number;
-		reader?: BedrockUsageReader;
-		policy?: BedrockUsageMeterPolicy | null;
-	} = {},
-): Promise<BedrockCostReconciliationResult> {
-	const policy =
-		options.policy === undefined
-			? await loadBedrockUsageMeterPolicy(db)
-			: options.policy;
-	if (!policy || policy.accounts.length === 0)
-		return { status: "not_configured", days: 0, failures: [] };
-	const reader = options.reader ?? readerFromEnv(env);
-	if (!reader) return { status: "missing_credentials", days: 0, failures: [] };
-
-	const now = options.now ?? new Date();
-	const todayMs = Date.UTC(
-		now.getUTCFullYear(),
-		now.getUTCMonth(),
-		now.getUTCDate(),
-	);
-	const startMs = todayMs - (options.days ?? 2) * DAY_MS;
-	const failures: string[] = [];
-	let days = 0;
-	// The credentials read their own account's bill; one account per key.
-	for (const account of policy.accounts) {
-		try {
-			const billed = await reader.readDailyServiceCost({
-				startDay: utcDay(startMs),
-				endDay: utcDay(todayMs),
-			});
-			for (const day of billed) {
-				const bedrockServices = Object.fromEntries(
-					Object.entries(day.services).filter(([service]) =>
-						/bedrock/i.test(service),
-					),
-				);
-				const providerCostMicros = Object.values(bedrockServices).reduce(
-					(sum, micros) => sum + Math.max(0, micros),
-					0,
-				);
-				const periodStart = `${day.day}T00:00:00.000Z`;
-				const periodEnd = new Date(
-					Date.parse(periodStart) + DAY_MS,
-				).toISOString();
-				const ledger = await sumBedrockAccountLedgerCost(db, {
-					accountId: account.accountId,
-					meteredOrganizationId: account.organizationId,
-					from: periodStart,
-					to: periodEnd,
-				});
-				await recordBillingProviderReconciliation(db, {
-					id: crypto.randomUUID(),
-					provider: "aws-bedrock",
-					providerResource: account.accountId,
-					periodStart,
-					periodEnd,
-					providerCostMicros,
-					ledgerCostMicrosOverride: ledger.costMicros,
-					usageRowCountOverride: ledger.rows,
-					evidenceRef: `aws-cost-explorer:${account.accountId}:${day.day}`,
-					reconciledBy: "job:bedrock-usage-meter",
-					metadata: {
-						source: "aws-cost-explorer",
-						estimated: day.estimated,
-						services: bedrockServices,
-						meteredCostMicros: ledger.meteredCostMicros,
-						gatewayCostMicros: ledger.gatewayCostMicros,
-						unpricedLedgerRows: ledger.unpricedRows,
-					},
-					now: now.toISOString(),
-				});
-				days++;
-			}
-		} catch (error) {
-			failures.push(
-				`${account.accountId}: ${error instanceof Error ? error.message : String(error)}`,
-			);
-		}
-	}
-	return { status: "reconciled", days, failures };
 }
