@@ -1,5 +1,9 @@
 import { CaretDown, CaretRight, UserPlus } from "@phosphor-icons/react";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import {
+	useQueries,
+	useQuery,
+	type UseQueryResult,
+} from "@tanstack/react-query";
 import { WORKSPACE_TEDI_RESOURCE } from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
@@ -212,6 +216,15 @@ export function WorkspaceAgentsPanel({
 				description="See what is running, what needs you, and what ran today."
 			/>
 			<div className="grid gap-2 p-4 md:p-6">
+				<AgentReadsError
+					title="Couldn't load all linked tedis"
+					queries={[resources, sharing]}
+				/>
+				<AgentReadsError
+					title="Couldn't load all scheduled skills"
+					queries={[schedules, ...skills]}
+				/>
+				<AgentReadsError title="Couldn't load all skill runs" queries={runs} />
 				{loading ? (
 					<WorkspacePaneSkeleton label="Loading workspace agents" />
 				) : empty ? (
@@ -260,17 +273,6 @@ export function WorkspaceAgentsPanel({
 						onRetry={() => void workspace.refetch()}
 					/>
 				)}
-				{resources.isError || sharing.isError ? (
-					<Text as="p" role="label" tone="secondary" className="m-0">
-						The tedis linked to this workspace could not be loaded.
-					</Text>
-				) : null}
-				{schedules.isError || skills.some((row) => row.isError) ? (
-					<Text as="p" role="label" tone="secondary" className="m-0">
-						Some skills or their owners could not be loaded, so their runs are
-						missing from this list.
-					</Text>
-				) : null}
 			</div>
 			{inviteOpen && canInvite && details ? (
 				<WorkspaceShareDialog
@@ -285,6 +287,30 @@ export function WorkspaceAgentsPanel({
 				/>
 			) : null}
 		</section>
+	);
+}
+
+function AgentReadsError({
+	title,
+	queries,
+}: {
+	title: string;
+	queries: readonly UseQueryResult<unknown, unknown>[];
+}) {
+	const failedReads = queries.filter((query) => query.isError);
+	if (failedReads.length === 0) return null;
+
+	return (
+		<LoadError
+			title={title}
+			error={failedReads[0]?.error}
+			retrying={failedReads.every((query) => query.isFetching)}
+			onRetry={() =>
+				Promise.all(
+					failedReads.map((query) => query.refetch({ cancelRefetch: false })),
+				)
+			}
+		/>
 	);
 }
 
@@ -396,7 +422,7 @@ function AgentRow({
 					{agent.runs.length === 0 ? (
 						<Text as="p" role="label" tone="secondary" className="m-0">
 							{countsUnknown
-								? "Try again in a moment."
+								? "Run details are unavailable."
 								: "Its runs show here once it has run."}
 						</Text>
 					) : (
