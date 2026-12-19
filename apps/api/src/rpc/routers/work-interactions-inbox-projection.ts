@@ -1,4 +1,5 @@
 import type { DeckSourceWorkFacts } from "@tedix/api-contract/schemas/deck-priority";
+import type { ServedObjective } from "@tedix/api-contract/schemas/organization-purpose";
 import { PersonalAgentContributionSchema } from "@tedix/api-contract/schemas/personal-agent-inbound";
 import {
 	ListWorkInteractionCliInboxResultSchema,
@@ -23,6 +24,7 @@ import {
 } from "@tedix/db/queries/work-items/interaction-inbox";
 import { listWorkItemTitlesByShortIds } from "@tedix/db/queries/work-items/work-item-short-ids";
 import type * as z from "zod";
+import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { requireOrgId } from "../org-scope";
 import type { BaseContext } from "../orpc";
 import {
@@ -248,16 +250,27 @@ export async function readInteractionInbox(
 		listDeckSourceObjectivesAndWorkFacts(context.db, orgId, workIds).catch(
 			async (error: unknown) => {
 				console.warn("inbox ranking facts unavailable", {
-					error: error instanceof Error ? error.name : "unknown",
+					exception: safeExceptionTopology(error),
 				});
-				return {
-					objectives: await listDeckSourceObjectives(
-						context.db,
-						orgId,
-						workIds,
-					),
-					facts: new Map<string, DeckSourceWorkFacts>(),
-				};
+				const facts = new Map<string, DeckSourceWorkFacts>();
+				try {
+					return {
+						objectives: await listDeckSourceObjectives(
+							context.db,
+							orgId,
+							workIds,
+						),
+						facts,
+					};
+				} catch (fallbackError) {
+					console.warn("inbox ranking objectives unavailable", {
+						exception: safeExceptionTopology(fallbackError),
+					});
+					return {
+						objectives: new Map<string, ServedObjective>(),
+						facts,
+					};
+				}
 			},
 		),
 	]);

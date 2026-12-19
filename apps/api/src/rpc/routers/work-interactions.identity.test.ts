@@ -13,6 +13,27 @@ import { getWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import { listWorkInteractionResponses } from "@tedix/db/queries/work-items/interaction-response-reads";
 import { respondToWorkInteraction } from "@tedix/db/queries/work-items/interaction-responses";
 
+const ranking = vi.hoisted(() => ({ fail: false }));
+vi.mock("@tedix/db/queries/work-items/deck-sweep", async (importOriginal) => {
+	const original =
+		await importOriginal<
+			typeof import("@tedix/db/queries/work-items/deck-sweep")
+		>();
+	const unavailable =
+		<A extends unknown[], R>(read: (...args: A) => Promise<R>) =>
+		(...args: A) =>
+			ranking.fail
+				? Promise.reject(new Error("D1_ERROR: ranking read failed"))
+				: read(...args);
+	return {
+		...original,
+		listDeckSourceObjectives: unavailable(original.listDeckSourceObjectives),
+		listDeckSourceObjectivesAndWorkFacts: unavailable(
+			original.listDeckSourceObjectivesAndWorkFacts,
+		),
+	};
+});
+
 const ORG_ID = "00000000-0000-4000-8000-000000000001";
 const OTHER_ORG_ID = "00000000-0000-4000-8000-000000000010";
 const WORK_ITEM_ID = "00000000-0000-4000-8000-000000000002";
@@ -832,6 +853,24 @@ describe("Work interaction canonical actor projections", () => {
 		expect(await owner.get({ requestId: overdue })).toMatchObject({
 			request: { id: overdue },
 		});
+	});
+
+	it("still lists inbox rows when both ranking reads fail", async () => {
+		const { sqlite, owner } = fixture();
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		ranking.fail = true;
+		onTestFinished(() => {
+			ranking.fail = false;
+			warn.mockRestore();
+		});
+		const id = crypto.randomUUID();
+		seedSystemQuestion(sqlite, { id });
+		const [row, ...rest] = (await owner.listInbox({})).data;
+		expect(rest).toEqual([]);
+		expect(row?.request.id).toBe(id);
+		expect(row).not.toHaveProperty("objective");
+		expect(row).not.toHaveProperty("sourceWork");
+		expect(warn).toHaveBeenCalledTimes(2);
 	});
 
 	it("keeps oversized legacy history in the audit and quietly skips requests without a recipient", async () => {
