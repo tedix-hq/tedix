@@ -617,6 +617,13 @@
 					"database_id": "00000000-0000-0000-0000-000000000003",
 					"remote": false,
 				},
+				{
+					// Previous logs writer, kept for reads after rotation.
+					"binding": "LOGS_DB_3",
+					"database_name": "public-installation-logs",
+					"database_id": "00000000-0000-0000-0000-000000000004",
+					"remote": false,
+				},
 			],
 			"artifacts": [
 				{
