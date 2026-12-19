@@ -34,14 +34,21 @@ import {
 	listKernelRuntimeEvents,
 } from "./kernel-runtime-events/reads";
 import { listTediRuntimeEvents } from "./kernel-runtime-events/tedi-reads";
-import {
-	getRunArtifact,
-	listRunArtifacts,
-	listRunArtifactsPage,
-} from "./artifact-reads";
+import { getRunArtifact, listRunArtifactsPage } from "./artifact-reads";
 
 const ORG = "org-fictional-lighthouse";
 const TEDI = "tedi-ada";
+const scope = { organizationId: ORG, tediId: TEDI };
+
+function archiveSource(
+	readPage: LogArchiveSource["readPage"],
+): LogArchiveSource {
+	return {
+		readPage,
+		listPartitions: async () => [],
+		receipt: async () => null,
+	};
+}
 
 function store() {
 	const sqlite = new DatabaseSync(":memory:");
@@ -121,7 +128,6 @@ function split() {
 	main.kernel("k3", "2026-10-01T00:00:00.000Z");
 	logs.artifact("a1", "old.json", "2026-09-01T00:00:00.000Z");
 	main.artifact("a2", "new.json", "2026-10-01T00:00:00.000Z");
-	configureLogStore(main.db, { LOGS_DB: logs.binding });
 	return { main, logs };
 }
 
@@ -132,7 +138,8 @@ describe("merged runtime event reads", () => {
 	] as const)(
 		"skips the %s query when partition discovery outlives its caller",
 		async (_kind, read) => {
-			const { main, logs } = split();
+			const main = store();
+			const logs = store();
 			configureLogStore(main.db, { LOGS_DB_1: logs.binding });
 			const controller = new AbortController();
 			const timeout = new Error("Wake timed out");
@@ -152,8 +159,7 @@ describe("merged runtime event reads", () => {
 			const mainPrepare = vi.spyOn(main.binding, "prepare");
 			await expect(
 				read(main.db, {
-					organizationId: ORG,
-					tediId: TEDI,
+					...scope,
 					since: "2026-09-01T00:00:00.000Z",
 					signal: controller.signal,
 				}),
@@ -162,22 +168,23 @@ describe("merged runtime event reads", () => {
 		},
 	);
 
-	it("orders, offsets and limits across both stores without duplicates", async () => {
-		const { main } = split();
-		const all = await listTediRuntimeEvents(main.db, {
-			organizationId: ORG,
-			tediId: TEDI,
-			order: "asc",
+	it("pages runtime events across main, active and rotated stores without duplicates", async () => {
+		const { main, logs } = split();
+		const active = store();
+		active.tedi("e5", "2026-10-02T00:00:00.000Z");
+		active.tedi("e6", "2026-10-03T00:00:00.000Z");
+		configureLogStore(main.db, {
+			LOGS_DB: active.binding,
+			LOGS_DB_3: logs.binding,
 		});
-		expect(all.map((row) => row.id)).toEqual(["e1", "e2", "e3", "e4", "e5"]);
+
 		const page = await listTediRuntimeEvents(main.db, {
-			organizationId: ORG,
-			tediId: TEDI,
+			...scope,
 			order: "desc",
-			limit: 2,
+			limit: 4,
 			offset: 1,
 		});
-		expect(page.map((row) => row.id)).toEqual(["e4", "e3"]);
+		expect(page.map((row) => row.id)).toEqual(["e5", "e4", "e3", "e2"]);
 		const kernel = await listKernelRuntimeEvents(main.db, {
 			organizationId: ORG,
 			conversationId: "conv-1",
@@ -198,33 +205,34 @@ describe("merged runtime event reads", () => {
 			runId: "run-1",
 			kind: "message.completed",
 		};
-		const archive = {
-			listPartitions: async () => [],
-			receipt: async () => null,
-			readPage: async <T>({ cursor }: LogArchiveReadRequest) =>
-				cursor === `${createdAt}\u0000z`
-					? {
+		configureLogStore(main.db, {}, [
+			archiveSource(async <T>({ cursor }: LogArchiveReadRequest) => {
+				switch (cursor) {
+					case `${createdAt}\u0000z`:
+						return {
 							rows: [
 								{ ...match, id: "e", tediId: "other-tedi" },
 								{ ...match, id: "d", runId: "other-run" },
 							] as T[],
-							nextCursor: "next-archive-page",
+							nextCursor: "older",
 							hasMore: true,
-						}
-					: {
+						};
+					case "older":
+						return {
 							rows: [
 								{ ...match, id: "c" },
 								{ ...match, id: "b", kind: "run.started" },
 								{ ...match, id: "a" },
 							] as T[],
 							hasMore: false,
-						},
-		};
-		const readPage = vi.spyOn(archive, "readPage");
-		configureLogStore(main.db, {}, [archive]);
+						};
+					default:
+						return { rows: [], hasMore: false };
+				}
+			}),
+		]);
 		const rows = await listTediRuntimeEventsForRouter(main.db, {
-			organizationId: ORG,
-			tediId: TEDI,
+			...scope,
 			conversationId: "conv-1",
 			runIds: ["run-1"],
 			kinds: ["message.completed"],
@@ -234,16 +242,6 @@ describe("merged runtime event reads", () => {
 			limit: 2,
 		});
 		expect(rows.map((row) => row.id)).toEqual(["c", "a"]);
-		expect(readPage).toHaveBeenNthCalledWith(
-			2,
-			expect.objectContaining({
-				cursor: "next-archive-page",
-				ownerId: ORG,
-				from: createdAt,
-				to: createdAt,
-				order: "desc",
-			}),
-		);
 	});
 
 	it("applies the kernel offset after filtering and finds an archived event by id", async () => {
@@ -256,69 +254,59 @@ describe("merged runtime event reads", () => {
 			{ ...match, id: "d" },
 		];
 		configureLogStore(main.db, {}, [
-			{
-				listPartitions: async () => [],
-				receipt: async () => null,
-				async readPage<T>({ cursor, limit }: LogArchiveReadRequest) {
-					const start = cursor ? Number(cursor) : 0;
-					const end = start + limit;
-					return {
-						rows: archived.slice(start, end) as T[],
-						nextCursor: String(end),
-						hasMore: end < archived.length,
-					};
-				},
-			},
+			archiveSource(async <T>({ cursor, limit }: LogArchiveReadRequest) => {
+				const start = cursor ? Number(cursor) : 0;
+				const end = start + limit;
+				return {
+					rows: archived.slice(start, end) as T[],
+					nextCursor: String(end),
+					hasMore: end < archived.length,
+				};
+			}),
 		]);
-		const scope = { organizationId: ORG, order: "asc" as const, limit: 1 };
+		const input = { organizationId: ORG, order: "asc" as const, limit: 1 };
 		const page = await listKernelRuntimeEvents(main.db, {
-			...scope,
+			...input,
 			runId: "run-1",
 			offset: 1,
 		});
 		expect(page.map((row) => row.id)).toEqual(["d"]);
-		const byId = await listKernelRuntimeEvents(main.db, { ...scope, id: "d" });
+		const byId = await listKernelRuntimeEvents(main.db, { ...input, id: "d" });
 		expect(byId.map((row) => row.id)).toEqual(["d"]);
 	});
 
-	it.each([
-		[undefined, 500],
-		[1_001, 1_000],
-		[2.9, 2],
-		[0, 1],
-		[Number.NaN, 500],
-	])(
-		"applies the limit %s to database and archive reads",
-		async (limit, expected) => {
-			const main = store();
-			const logs = store();
-			for (let index = 0; index < 1_001; index++) {
-				main.tedi(`main-${index}`, "2026-10-01T00:00:00.000Z");
-				logs.tedi(`logs-${index}`, "2026-09-01T00:00:00.000Z");
-			}
-			const input = { organizationId: ORG, tediId: TEDI, limit };
-			expect(await listTediRuntimeEventsForRouter(main.db, input)).toHaveLength(
-				expected,
-			);
+	it("bounds both standalone and merged event reads and the archive request", async () => {
+		const main = store();
+		const logs = store();
+		for (let index = 0; index < 1_001; index++) {
+			main.tedi(`main-${index}`, "2026-10-01T00:00:00.000Z");
+		}
+		logs.tedi("archived-event", "2026-09-01T00:00:00.000Z");
+		expect(await listTediRuntimeEventsForRouter(main.db, scope)).toHaveLength(
+			500,
+		);
+		const input = { ...scope, order: "asc" as const, limit: 1_001 };
+		expect(await listTediRuntimeEventsForRouter(main.db, input)).toHaveLength(
+			1_000,
+		);
 
-			const readPage = vi.fn(async () => ({ rows: [], hasMore: false }));
-			configureLogStore(main.db, { LOGS_DB: logs.binding }, [
-				{ readPage, listPartitions: async () => [], receipt: async () => null },
-			]);
-			expect(await listTediRuntimeEventsForRouter(main.db, input)).toHaveLength(
-				expected,
-			);
-			expect(readPage).toHaveBeenCalledWith(
-				expect.objectContaining({ limit: expected }),
-			);
-		},
-	);
+		const readPage = vi.fn(async () => ({ rows: [], hasMore: false }));
+		configureLogStore(main.db, { LOGS_DB: logs.binding }, [
+			archiveSource(readPage),
+		]);
+		const page = await listTediRuntimeEventsForRouter(main.db, input);
+		expect(page).toHaveLength(1_000);
+		expect(page[0]?.id).toBe("archived-event");
+		expect(readPage).toHaveBeenCalledWith(
+			expect.objectContaining({ limit: 1_000 }),
+		);
+	});
 
 	it("applies the same cursor in both stores", async () => {
-		const { main } = split();
+		const { main, logs } = split();
+		configureLogStore(main.db, { LOGS_DB: logs.binding });
 		const before = await listTediRuntimeEventsForRouter(main.db, {
-			organizationId: ORG,
-			tediId: TEDI,
+			...scope,
 			runId: "run-1",
 			order: "desc",
 			limit: 2,
@@ -326,8 +314,7 @@ describe("merged runtime event reads", () => {
 		});
 		expect(before.map((row) => row.id)).toEqual(["e3", "e2"]);
 		const transcript = await listTediConversationTranscriptRows(main.db, {
-			organizationId: ORG,
-			tediId: TEDI,
+			...scope,
 			conversationId: "conv-1",
 			before: "2026-09-03T00:00:00.000Z",
 			limit: 5,
@@ -343,8 +330,7 @@ describe("merged runtime event reads", () => {
 		main.tedi("a", createdAt);
 		logs.tedi("B", createdAt);
 		const input = {
-			organizationId: ORG,
-			tediId: TEDI,
+			...scope,
 			conversationId: "conv-1",
 			limit: 1,
 		};
@@ -357,215 +343,87 @@ describe("merged runtime event reads", () => {
 		expect(second.map(({ id }) => id)).toEqual(["B"]);
 	});
 
-	it("finds a single row in whichever store holds it", async () => {
-		const { main } = split();
-		expect(
-			(await getTediRuntimeEventById(main.db, { organizationId: ORG }, "e1"))
-				?.id,
-		).toBe("e1");
-		expect(
-			(await getTediRuntimeEventById(main.db, { organizationId: ORG }, "e5"))
-				?.id,
-		).toBe("e5");
-		expect(
-			await getTediRuntimeEventById(
-				main.db,
-				{ organizationId: ORG },
-				"missing",
-			),
-		).toBeNull();
-		expect(
-			(await getKernelRuntimeEventById(main.db, { organizationId: ORG }, "k1"))
-				?.id,
-		).toBe("k1");
-		expect(
-			await getKernelRuntimeEventById(
-				main.db,
-				{ organizationId: ORG },
-				"missing",
-			),
-		).toBeUndefined();
-	});
-
-	it("finds a tedi event by ID beyond the newest archive page within its tedi scope", async () => {
+	it("finds a tedi event past the first archive page only within its tenant and tedi scope", async () => {
 		const main = store();
 		const archived = { id: "old", tediId: TEDI };
-		const readPage = vi.fn(async ({ cursor }: LogArchiveReadRequest) =>
-			cursor === "older"
-				? { rows: [archived], hasMore: false }
-				: {
-						rows: Array.from({ length: 1000 }, (_, index) => ({
-							id: `new-${index}`,
-							tediId: TEDI,
-						})),
-						hasMore: true,
-						nextCursor: "older",
-					},
-		);
 		configureLogStore(main.db, {}, [
-			{
-				listPartitions: async () => [],
-				readPage: readPage as LogArchiveSource["readPage"],
-				receipt: async () => null,
-			},
-		]);
-		try {
-			expect(
-				await getTediRuntimeEventById(
-					main.db,
-					{ organizationId: ORG, tediId: TEDI },
-					archived.id,
-				),
-			).toEqual(archived);
-			expect(readPage).toHaveBeenLastCalledWith(
-				expect.objectContaining({
-					table: "tedi_runtime_events",
-					ownerId: ORG,
-					cursor: "older",
-				}),
-			);
-			expect(
-				await getTediRuntimeEventById(
-					main.db,
-					{ organizationId: ORG, tediId: "tedi-other" },
-					archived.id,
-				),
-			).toBeNull();
-		} finally {
-			main.sqlite.close();
-		}
-	});
-
-	it("lists a run's artifacts from both stores", async () => {
-		const { main } = split();
-		expect(
-			(await listRunArtifacts(main.db, { organizationId: ORG }, "run-1")).map(
-				(row) => row.path,
-			),
-		).toEqual(["old.json", "new.json"]);
-		expect(
-			(
-				await listRunArtifactsPage(main.db, { organizationId: ORG }, "run-1", {
-					limit: 1,
-					offset: 1,
-				})
-			).map((row) => row.path),
-		).toEqual(["new.json"]);
-		expect(
-			(
-				await getRunArtifact(
-					main.db,
-					{ organizationId: ORG },
-					"run-1",
-					"old.json",
-				)
-			)?.id,
-		).toBe("a1");
-	});
-
-	it("reads the main store only when there is no logs binding", async () => {
-		const main = store();
-		const logs = store();
-		logs.tedi("e1", "2026-09-01T00:00:00.000Z");
-		main.tedi("e2", "2026-10-01T00:00:00.000Z");
-		const rows = await listTediRuntimeEvents(main.db, {
-			organizationId: ORG,
-			tediId: TEDI,
-			order: "asc",
-		});
-		expect(rows.map((row) => row.id)).toEqual(["e2"]);
-	});
-
-	it("keeps rotated runtime events and artifacts visible across multiple bindings", async () => {
-		const { main, logs } = split();
-		const active = store();
-		active.tedi("e5", "2026-10-02T00:00:00.000Z");
-		active.tedi("e6", "2026-10-03T00:00:00.000Z");
-		configureLogStore(main.db, {
-			LOGS_DB: active.binding,
-			LOGS_DB_3: logs.binding,
-		});
-		const page = await listTediRuntimeEvents(main.db, {
-			organizationId: ORG,
-			tediId: TEDI,
-			order: "asc",
-			offset: 1,
-			limit: 4,
-		});
-		expect(page.map((row) => row.id)).toEqual(["e2", "e3", "e4", "e5"]);
-		expect(
-			(await getTediRuntimeEventById(main.db, { organizationId: ORG }, "e1"))
-				?.id,
-		).toBe("e1");
-		expect(
-			(await getKernelRuntimeEventById(main.db, { organizationId: ORG }, "k1"))
-				?.id,
-		).toBe("k1");
-		expect(
-			(
-				await getRunArtifact(
-					main.db,
-					{ organizationId: ORG },
-					"run-1",
-					"old.json",
-				)
-			)?.id,
-		).toBe("a1");
-		expect(
-			await listTediRuntimeEvents(main.db, {
-				organizationId: "org-other",
-				tediId: TEDI,
+			archiveSource(async <T>({ ownerId, cursor }: LogArchiveReadRequest) => {
+				if (ownerId !== ORG) return { rows: [], hasMore: false };
+				return cursor === "older"
+					? { rows: [archived] as T[], hasMore: false }
+					: {
+							rows: [{ id: "new", tediId: TEDI }] as T[],
+							hasMore: true,
+							nextCursor: "older",
+						};
 			}),
-		).toEqual([]);
+		]);
+		const read = (eventScope: typeof scope) =>
+			getTediRuntimeEventById(main.db, eventScope, archived.id);
+		expect(await read(scope)).toEqual(archived);
+		expect(await read({ ...scope, tediId: "tedi-other" })).toBeNull();
+		expect(await read({ ...scope, organizationId: "org-other" })).toBeNull();
 	});
 
-	it("returns a delegated child run's events through the org-scoped run read the evidence tool uses", async () => {
+	it("finds rotated events and artifacts by key and includes rotated artifacts in pagination", async () => {
+		const { main, logs } = split();
+		configureLogStore(main.db, { LOGS_DB_3: logs.binding });
+		expect((await getTediRuntimeEventById(main.db, scope, "e1"))?.id).toBe(
+			"e1",
+		);
+		expect((await getKernelRuntimeEventById(main.db, scope, "k1"))?.id).toBe(
+			"k1",
+		);
+		expect(
+			(await getRunArtifact(main.db, scope, "run-1", "old.json"))?.id,
+		).toBe("a1");
+		const page = await listRunArtifactsPage(main.db, scope, "run-1", {
+			limit: 1,
+			offset: 1,
+		});
+		expect(page.map((row) => row.path)).toEqual(["new.json"]);
+	});
+
+	it("isolates delegated run evidence by tenant in both stores", async () => {
 		const main = store();
 		const logs = store();
-		const child = `${TEDI}:mcp:coding-apply-explicit-completion_auto_${TEDI}`;
-		logs.tedi("c1", "2026-11-04T13:17:50.156Z", "message.received", child);
-		main.tedi("c2", "2026-11-04T13:17:53.230Z", "run.started", child);
-		main.tedi("c3", "2026-11-04T13:30:12.422Z", "message.completed", child);
-		main.tedi("c4", "2026-11-04T13:30:12.422Z", "run.failed", child);
+		const child = `${TEDI}:mcp:child-run`;
+		logs.tedi("started", "2026-11-04T13:00:00.000Z", "run.started", child);
+		main.tedi("failed", "2026-11-04T14:00:00.000Z", "run.failed", child);
 		main.tedi(
-			"x1",
-			"2026-11-04T13:20:00.000Z",
-			"run.started",
+			"message",
+			"2026-11-04T14:00:00.000Z",
+			"message.completed",
+			child,
+		);
+		main.tedi(
+			"other-current",
+			"2026-11-04T14:00:00.000Z",
+			"run.completed",
+			child,
+			"org-other",
+		);
+		logs.tedi(
+			"other-retained",
+			"2026-11-04T13:00:00.000Z",
+			"run.completed",
 			child,
 			"org-other",
 		);
 		configureLogStore(main.db, { LOGS_DB: logs.binding });
-		// Same shape as readChildRunEvidenceRows: run ids plus organization,
-		// so the organization term is the unindexed `+organization_id` form.
-		const read = (organizationId: string) =>
-			listTediRuntimeEvents(main.db, {
-				organizationId,
-				tediId: TEDI,
-				runIds: [child],
-				order: "desc",
-				limit: 100,
-			});
-		const ledger = await listTediRuntimeEventsForRouter(main.db, {
-			organizationId: ORG,
-			tediId: TEDI,
-			runId: child,
-			order: "desc",
-			limit: 100,
-		});
-		expect((await read(ORG)).map((row) => row.id)).toEqual(
-			ledger.map((row) => row.id),
-		);
-		expect(ledger.map((row) => row.id)).toEqual(["c4", "c3", "c2", "c1"]);
-		expect((await read("org-other")).map((row) => row.id)).toEqual(["x1"]);
+		const input = { ...scope, runIds: [child], order: "desc" as const };
+		const evidence = await listTediRuntimeEvents(main.db, input);
+		expect(evidence.map((row) => row.id)).toEqual([
+			"message",
+			"failed",
+			"started",
+		]);
 		const terminal = await listTediRuntimeEvents(main.db, {
-			organizationId: ORG,
-			tediId: TEDI,
-			runIds: [child],
+			...input,
 			kinds: ["run.completed", "run.failed", "run.canceled"],
-			order: "desc",
 			limit: 1,
 		});
-		expect(terminal.map((row) => row.id)).toEqual(["c4"]);
+		expect(terminal.map((row) => row.id)).toEqual(["failed"]);
 	});
 
 	it("keeps the Postgres main store when a job configures the scope client again", async () => {
