@@ -14,6 +14,7 @@ import {
 } from "@/lib/public-links-config";
 import { useNow } from "@/lib/use-now";
 import { Badge } from "./kumo/badge";
+import { LoadError } from "./kumo/alert";
 import { Button } from "./kumo/button";
 import { Empty } from "./kumo/empty";
 import { Link } from "./kumo/link";
@@ -93,6 +94,7 @@ export function HostAgentApp({ dailyGoal }: { dailyGoal: number }) {
 		activity,
 		landings,
 	];
+	const failedQueries = queries.filter((query) => query.isError);
 	const live = useHostAgentUpdates(() =>
 		Promise.all(
 			queries.map((query) => query.refetch({ cancelRefetch: false })),
@@ -166,10 +168,20 @@ export function HostAgentApp({ dailyGoal }: { dailyGoal: number }) {
 				</Badge>
 			}
 		>
-			{queries.some((query) => query.isError) && (
-				<Text as="p" tone="secondary" role="caption">
-					Some data could not be refreshed. Values may be out of date.
-				</Text>
+			{failedQueries.length > 0 && (
+				<LoadError
+					title="Some data could not be refreshed"
+					help="Values may be out of date."
+					error={failedQueries[0]?.error}
+					onRetry={() =>
+						Promise.all(
+							failedQueries.map((query) =>
+								query.refetch({ cancelRefetch: false }),
+							),
+						)
+					}
+					retrying={failedQueries.some((query) => query.isFetching)}
+				/>
 			)}
 			{health.isPending && (
 				<TableSection title="Machines" columns={[]} rows={[]} pending />

@@ -9,6 +9,26 @@ import { TooltipProvider } from "./kumo/tooltip";
 import { HostAgentApp } from "./host-agent-app";
 import { RunActivity, RunStatusBadge } from "./host-agent-sections";
 
+const healthRead = vi.hoisted(() => ({
+	queryFn: undefined as undefined | (() => Promise<unknown>),
+}));
+
+vi.mock("@/lib/query-options/work-operations", async (importOriginal) => {
+	const actual =
+		await importOriginal<
+			typeof import("@/lib/query-options/work-operations")
+		>();
+	return {
+		...actual,
+		dispatcherHealthQueryOptions: () => {
+			const options = actual.dispatcherHealthQueryOptions();
+			return healthRead.queryFn
+				? { ...options, queryFn: healthRead.queryFn }
+				: options;
+		},
+	};
+});
+
 vi.mock("@/lib/api", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/api")>()),
 	osSupervisorStream: async function* () {
@@ -261,5 +281,53 @@ it("folds a full run before filtering or paginating recent events", async () => 
 		await act(async () => root.unmount());
 		client.clear();
 		vi.useRealTimers();
+	}
+});
+
+it("retries only the failed machine read and clears the notice on success", async () => {
+	const healthOptions = dispatcherHealthQueryOptions();
+	const report = { reportedAt: new Date().toISOString(), data: [] };
+	const queryFn = vi
+		.fn()
+		.mockRejectedValueOnce(new Error("Health unavailable"))
+		.mockResolvedValue(report);
+	healthRead.queryFn = queryFn;
+	const client = new QueryClient({
+		defaultOptions: { queries: { enabled: false, retry: false } },
+	});
+	const container = document.createElement("div");
+	const root = createRoot(container);
+	try {
+		await expect(
+			client.fetchQuery({ queryKey: healthOptions.queryKey, queryFn }),
+		).rejects.toThrow("Health unavailable");
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<HostAgentApp dailyGoal={7} />
+				</QueryClientProvider>,
+			),
+		);
+		expect(container.textContent).toContain("Some data could not be refreshed");
+		expect(container.querySelector('[data-slot="empty"]')).toBeNull();
+		const retry = Array.from(container.querySelectorAll("button")).find(
+			(button) => button.textContent === "Retry",
+		);
+		expect(retry).toBeDefined();
+		await act(async () => {
+			retry?.click();
+			await vi.waitFor(() => expect(queryFn).toHaveBeenCalledTimes(2));
+		});
+		expect(queryFn).toHaveBeenCalledTimes(2);
+		await vi.waitFor(() =>
+			expect(container.textContent).not.toContain(
+				"Some data could not be refreshed",
+			),
+		);
+		expect(container.querySelector('[data-slot="empty"]')).not.toBeNull();
+	} finally {
+		healthRead.queryFn = undefined;
+		await act(async () => root.unmount());
+		client.clear();
 	}
 });
