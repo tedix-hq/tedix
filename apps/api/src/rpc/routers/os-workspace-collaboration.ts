@@ -192,8 +192,8 @@ const collaborationCreate = authorOs.collaboration.create.handler(
 		}
 		if (!baseRevision) {
 			throw createError(
-				ErrorCodes.BAD_REQUEST,
-				"A collaboration proposal requires an existing immutable base revision",
+				ErrorCodes.CONFLICT,
+				"The current revision is unavailable. Reload the app or output before proposing changes.",
 			);
 		}
 		const creator = resolveCreator(context);

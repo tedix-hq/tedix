@@ -7,6 +7,7 @@ import { auditDeliveryOutbox } from "@tedix/db/schema/audit-events";
 import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { osCollaborationProposals } from "@tedix/db/schema/os-collaboration-proposals";
+import { osGadgets } from "@tedix/db/schema/os-gadgets";
 import {
 	osOutputRevisions,
 	osOutputs,
@@ -2694,6 +2695,33 @@ describe("changed-only saves (outputs.patch and outputs.changes)", () => {
 });
 
 describe("app proposal stale acceptance", () => {
+	it("returns a conflict when the app's current revision is missing", async () => {
+		const c = clients();
+		const { workspace } = await c.org1.workspaces.create({ name: "Apps" });
+		const { gadget } = await c.org1.gadgets.create({
+			workspaceId: workspace.id,
+			name: "Cards",
+		});
+		await createDbClient(c.env.DB)
+			.update(osGadgets)
+			.set({ currentRevisionId: crypto.randomUUID() })
+			.where(eq(osGadgets.id, gadget.id));
+
+		await expect(
+			c.machineAgent.collaboration.create({
+				workspaceId: workspace.id,
+				documentType: "gadget",
+				documentId: gadget.id,
+				sourceKind: "agent_session",
+				sourceId: "codex:session-1",
+				content: { entry: "main.tsx", capabilities: [] },
+			}),
+		).rejects.toMatchObject({
+			code: "CONFLICT",
+			message: expect.stringMatching(/reload/i),
+		});
+	});
+
 	it.each([true, false])(
 		"overlapping=%s: refuses stale edits or rebases disjoint files",
 		async (overlap) => {
