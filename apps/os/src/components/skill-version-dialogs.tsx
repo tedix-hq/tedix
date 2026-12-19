@@ -37,7 +37,15 @@ function SourceBlock({ label, text }: { label: string; text: string | null }) {
 			<Text as="h3" weight="semibold" className="m-0">
 				{label}
 			</Text>
-			{text ? (
+			{text === null ? (
+				<Text role="label" tone="secondary" className="m-0">
+					Not kept for this version.
+				</Text>
+			) : text === "" ? (
+				<Text role="label" tone="secondary" className="m-0">
+					Empty file
+				</Text>
+			) : (
 				<Surface
 					tier="well"
 					// Scrollable text must be reachable by keyboard.
@@ -46,10 +54,6 @@ function SourceBlock({ label, text }: { label: string; text: string | null }) {
 				>
 					{text}
 				</Surface>
-			) : (
-				<Text role="label" tone="secondary" className="m-0">
-					Not kept for this version.
-				</Text>
 			)}
 		</section>
 	);
