@@ -12,7 +12,7 @@ import {
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import { getRequestOrganizationMembership } from "../org-membership";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
-import { listOsOutputs } from "../../services/workspace-output-storage";
+import { listOsOutputs } from "../../services/workspace-output-storage-reads";
 import { extractBearerToken } from "@tedix/worker-kit/request-auth";
 import { AUTHZ, withAuthorization } from "../orpc-authorization";
 import { withAuth } from "../orpc-forwarded-identity";

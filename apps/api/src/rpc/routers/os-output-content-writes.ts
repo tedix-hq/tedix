@@ -11,7 +11,7 @@ import {
 import {
 	getOsOutput,
 	listOsOutputRevisions,
-} from "../../services/workspace-output-storage";
+} from "../../services/workspace-output-storage-reads";
 import {
 	createOsOutput,
 	createOsOutputRevision,

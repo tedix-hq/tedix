@@ -25,7 +25,7 @@ import type {
 	OsOutputRow,
 } from "@tedix/db/tenant-store/outputs-schema";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
-import { getOsOutputRevision } from "./workspace-output-storage";
+import { getOsOutputRevision } from "./workspace-output-storage-reads";
 import {
 	authorizeDerivedOutputSources,
 	parseDerivedAccessEnvelope,

@@ -10,7 +10,7 @@ import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-run-reads";
 import { findKernelRunAssistantReply } from "@tedix/db/queries/kernel-runtime-events/reads";
 import { getWorkItemById } from "@tedix/db/queries/work-items/work-item-reads";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
-import { getOsOutput } from "../services/workspace-output-storage";
+import { getOsOutput } from "../services/workspace-output-storage-reads";
 import {
 	getOsWorkspace,
 	isOsWorkspaceVisibleTo,

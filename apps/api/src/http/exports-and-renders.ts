@@ -243,7 +243,7 @@ export function registerExportsAndRenders(
 		if (!orgId) return c.text("No organization context", 403);
 
 		const { getOsOutput } =
-			await import("../services/workspace-output-storage");
+			await import("../services/workspace-output-storage-reads");
 		const { getOsOutputRevisionByNumber } =
 			await import("../services/workspace-output-revisions");
 		const db = coreQueryDb(c.env);

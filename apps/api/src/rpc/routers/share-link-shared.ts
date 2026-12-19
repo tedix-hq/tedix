@@ -8,7 +8,7 @@ import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import type { OsShareLinkRow } from "@tedix/db/schema/os-shares";
 import { osShareUrl } from "../../lib/os-share-redemption";
-import { getOsOutput } from "../../services/workspace-output-storage";
+import { getOsOutput } from "../../services/workspace-output-storage-reads";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { AUTHZ, withAuthorization } from "../orpc-authorization";

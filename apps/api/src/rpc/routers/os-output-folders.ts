@@ -3,10 +3,10 @@ import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspace
 import { OS_OUTPUT_FOLDER_PATH_MAX_LENGTH } from "@tedix/api-contract/utils/os-output-limits";
 import {
 	deleteOsOutputFolder,
-	listOsOutputFolders,
 	renameOsOutputFolder,
 	updateOsOutput,
-} from "../../services/workspace-output-storage";
+} from "../../services/workspace-output-storage-writes";
+import { listOsOutputFolders } from "../../services/workspace-output-storage-reads";
 import { mapOsOutputRow } from "../../services/os-output-library";
 import { AUTHZ } from "../orpc-authorization";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";

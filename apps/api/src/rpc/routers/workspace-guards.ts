@@ -17,7 +17,7 @@ import {
 import {
 	getOsOutput,
 	getOsOutputInWorkspace,
-} from "../../services/workspace-output-storage";
+} from "../../services/workspace-output-storage-reads";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";
 import { queryDb } from "./workspace-request-context";

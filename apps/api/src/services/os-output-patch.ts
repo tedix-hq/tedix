@@ -43,7 +43,7 @@ import {
 import {
 	getOsOutputRevisionByNumber as readRevisionMetadata,
 	getOsOutput,
-} from "./workspace-output-storage";
+} from "./workspace-output-storage-reads";
 import { saveSheetCellPatch } from "./os-sheet-cell-patch";
 
 /** The access record of a file that carries no data from connected accounts. */

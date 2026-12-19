@@ -13,10 +13,8 @@ import {
 	deleteOsGadget,
 	getOsGadget,
 } from "@tedix/db/queries/os-workspaces/gadgets";
-import {
-	deleteOsOutput,
-	getOsOutput,
-} from "../../services/workspace-output-storage";
+import { getOsOutput } from "../../services/workspace-output-storage-reads";
+import { deleteOsOutput } from "../../services/workspace-output-storage-writes";
 import { listOsShareLinks } from "@tedix/db/queries/os-shares";
 
 import type { OsBlueprintRow } from "@tedix/db/schema/os-blueprints";

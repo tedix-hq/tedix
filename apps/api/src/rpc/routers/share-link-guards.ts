@@ -21,7 +21,7 @@ import {
 	resolveOsWorkspaceOwnerCandidate,
 } from "../../services/os-workspace-visibility";
 import { getOsOutputRevision } from "../../services/workspace-output-revisions";
-import { getOsOutput } from "../../services/workspace-output-storage";
+import { getOsOutput } from "../../services/workspace-output-storage-reads";
 import { getRequestOrganizationMembership } from "../org-membership";
 import { requireOrgId } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";

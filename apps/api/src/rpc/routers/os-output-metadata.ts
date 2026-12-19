@@ -4,9 +4,9 @@ import { osWorkspacesContract } from "@tedix/api-contract/contracts/os-workspace
 import {
 	type MoveOsOutputResult,
 	moveOsOutput,
-	listOsOutputRevisions,
 	updateOsOutput,
-} from "../../services/workspace-output-storage";
+} from "../../services/workspace-output-storage-writes";
+import { listOsOutputRevisions } from "../../services/workspace-output-storage-reads";
 import type { OsOutputRow } from "@tedix/db/tenant-store/outputs-schema";
 import { mapOsOutputRow } from "../../services/os-output-library";
 import {

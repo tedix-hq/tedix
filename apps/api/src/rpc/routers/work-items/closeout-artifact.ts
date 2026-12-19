@@ -79,7 +79,7 @@ export async function artifactCloseoutProblem(
 		)
 			return "The sheet revision does not match the accepted native sheet.";
 		const { getOsOutput } =
-			await import("../../../services/workspace-output-storage");
+			await import("../../../services/workspace-output-storage-reads");
 		const { readStoredOutputRevision } =
 			await import("../../../services/workspace-output-revisions");
 		const scope = {

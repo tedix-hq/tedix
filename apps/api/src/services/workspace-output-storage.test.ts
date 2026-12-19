@@ -49,7 +49,8 @@ vi.mock("cloudflare:workers", () => ({
 	env: config.env,
 	waitUntil: (work: Promise<unknown>) => config.background.push(work),
 }));
-import * as storage from "./workspace-output-storage";
+import * as reads from "./workspace-output-storage-reads";
+import * as storage from "./workspace-output-storage-writes";
 
 const databases: DatabaseSync[] = [];
 afterEach(async () => {
@@ -164,19 +165,19 @@ describe("workspace output storage authority", () => {
 		coreSql.exec("DROP TABLE workspace_output_index");
 		const params = { ...scope, outputId: output.id };
 		expect(
-			await storage.getOsOutputWithCurrentRevision(core, params),
+			await reads.getOsOutputWithCurrentRevision(core, params),
 		).toMatchObject({
 			output: { id: output.id },
 			revision: { id: revision.id },
 		});
 		expect(
-			await storage.getOsOutputWithCurrentRevision(core, {
+			await reads.getOsOutputWithCurrentRevision(core, {
 				...params,
 				organizationId: "other-org",
 			}),
 		).toBeUndefined();
 		expect(
-			await storage.getOsOutputWithCurrentRevision(core, {
+			await reads.getOsOutputWithCurrentRevision(core, {
 				...params,
 				workspaceId: "other-workspace",
 			}),
@@ -186,14 +187,14 @@ describe("workspace output storage authority", () => {
 			.set({ currentRevisionId: "missing" })
 			.where(eq(osOutputs.id, output.id));
 		expect(
-			await storage.getOsOutputWithCurrentRevision(core, params),
+			await reads.getOsOutputWithCurrentRevision(core, params),
 		).toBeUndefined();
 		await tenant
 			.update(osOutputs)
 			.set({ currentRevisionId: revision.id, status: "archived" })
 			.where(eq(osOutputs.id, output.id));
 		expect(
-			await storage.getOsOutputWithCurrentRevision(core, params),
+			await reads.getOsOutputWithCurrentRevision(core, params),
 		).toBeUndefined();
 	});
 
@@ -207,7 +208,7 @@ describe("workspace output storage authority", () => {
 		);
 		await publishOutputProjection(core, legacy.output, legacy.revision);
 		delete config.env.WORKSPACE_RUNTIME;
-		await expect(storage.getOsOutput(core, params)).rejects.toThrow(
+		await expect(reads.getOsOutput(core, params)).rejects.toThrow(
 			"Workspace output runtime is unavailable",
 		);
 	});
@@ -252,14 +253,14 @@ describe("workspace output storage authority", () => {
 		await storage.createOsOutput(core, scope, output, revision);
 		expect(await d1Outputs.getOsOutput(core, params)).toBeUndefined();
 		await storage.updateOsOutput(core, params, { title: "Object edit" });
-		expect(await storage.getOsOutput(core, params)).toMatchObject({
+		expect(await reads.getOsOutput(core, params)).toMatchObject({
 			title: "Object edit",
 		});
 		expect(
-			await storage.listOsOutputs(core, scope, { userIds: ["other-user"] }),
+			await reads.listOsOutputs(core, scope, { userIds: ["other-user"] }),
 		).toEqual([]);
 		expect(
-			(await storage.listOsOutputs(core, scope, viewer)).map((row) => row.id),
+			(await reads.listOsOutputs(core, scope, viewer)).map((row) => row.id),
 		).toEqual([output.id]);
 		const next = {
 			...revision,
@@ -283,12 +284,12 @@ describe("workspace output storage authority", () => {
 				contentSha256: "c".repeat(64),
 			}),
 		).toEqual({ ok: false, reason: "revision_conflict" });
-		expect(await storage.getOsOutput(core, params)).toMatchObject({
+		expect(await reads.getOsOutput(core, params)).toMatchObject({
 			currentRevisionId: next.id,
 		});
-		const history = await storage.listOsOutputRevisions(core, params);
+		const history = await reads.listOsOutputRevisions(core, params);
 		expect(history.map((row) => row.id)).toEqual([next.id, revision.id]);
-		const saved = await storage.getOsOutputRevision(core, {
+		const saved = await reads.getOsOutputRevision(core, {
 			organizationId: scope.organizationId,
 			revisionId: next.id,
 		});
@@ -310,7 +311,7 @@ describe("workspace output storage authority", () => {
 		);
 		await storage.createOsOutput(core, scope, output, revision);
 		expect(await storage.deleteOsOutput(core, params)).toBe(true);
-		expect(await storage.getOsOutput(core, params)).toBeUndefined();
+		expect(await reads.getOsOutput(core, params)).toBeUndefined();
 		expect(
 			await executeOutputQuery(tenant, scope, {
 				op: "get",
@@ -450,11 +451,11 @@ describe("object-first collaboration merge", () => {
 				},
 			}),
 		).toEqual({ ok: false, reason: "revision_conflict" });
-		expect(await storage.getOsOutput(core, params)).toMatchObject({
+		expect(await reads.getOsOutput(core, params)).toMatchObject({
 			currentRevisionId: later.id,
 		});
 		expect(
-			(await storage.listOsOutputRevisions(core, params)).map((row) => row.id),
+			(await reads.listOsOutputRevisions(core, params)).map((row) => row.id),
 		).toEqual([later.id, proposal.id, revision.id]);
 		expect(await d1Outputs.getOsOutput(core, params)).toBeUndefined();
 		expect(await core.select().from(osOutputRevisions)).toEqual([]);
@@ -480,7 +481,7 @@ describe("object-first collaboration merge", () => {
 			),
 		).toEqual({ ok: false, reason: "revision_conflict" });
 		expect(
-			(await storage.listOsOutputRevisions(f.core, f.params)).map(
+			(await reads.listOsOutputRevisions(f.core, f.params)).map(
 				(row) => row.id,
 			),
 		).toEqual([racing.id, f.revision.id]);

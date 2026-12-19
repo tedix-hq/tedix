@@ -5,7 +5,7 @@ import { resolveKernelConversationAccess } from "../../kernel/conversation-acces
 import {
 	listOsOutputRevisions,
 	listOsOutputs,
-} from "../../services/workspace-output-storage";
+} from "../../services/workspace-output-storage-reads";
 import {
 	getOsOutputRevision,
 	getOsOutputRevisionByNumber,

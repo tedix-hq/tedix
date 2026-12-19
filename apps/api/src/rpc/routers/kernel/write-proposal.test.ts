@@ -39,7 +39,7 @@ vi.mock("./open-work-requests", async (importOriginal) => ({
 	...(await importOriginal<typeof import("./open-work-requests")>()),
 	readOpenWorkRequests: mocks.readOpenWorkRequests,
 }));
-vi.mock("../../../services/workspace-output-storage", () => ({
+vi.mock("../../../services/workspace-output-storage-reads", () => ({
 	getOsOutput: mocks.getOsOutput,
 }));
 vi.mock("../../../services/workspace-output-revisions", () => ({

@@ -28,10 +28,8 @@ import type { OsOutputPatchSave } from "./os-output-patch";
 import { mapOsOutputRow } from "./os-output-library";
 import { readStoredOutputRevision } from "./workspace-output-revisions";
 import { storeOutputRevisionBody } from "./os-output-revision-body-store";
-import {
-	createOsOutputRevision,
-	getOsOutputRevisionByNumber,
-} from "./workspace-output-storage";
+import { getOsOutputRevisionByNumber } from "./workspace-output-storage-reads";
+import { createOsOutputRevision } from "./workspace-output-storage-writes";
 
 /** Return null for structural edits, which assemble the sheet before changing its layout. */
 function cellSelection(input: OsOutputPatchSave, manifest: SheetBlockManifest) {

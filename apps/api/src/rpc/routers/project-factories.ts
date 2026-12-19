@@ -20,7 +20,7 @@ import { listFactoryHealth } from "@tedix/db/queries/factories/health";
 import {
 	getOsOutput,
 	listOsOutputs,
-} from "../../services/workspace-output-storage";
+} from "../../services/workspace-output-storage-reads";
 import {
 	getOsWorkspace,
 	isOsWorkspaceVisibleTo,

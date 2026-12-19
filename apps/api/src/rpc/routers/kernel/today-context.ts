@@ -1,7 +1,7 @@
 import { workSourceManifest } from "@tedix/api-contract/assets/work-view-blueprint";
 import type { DbClient } from "@tedix/db/client";
 import { readWorkApps } from "../../../services/work-apps";
-import { getOsOutput } from "../../../services/workspace-output-storage";
+import { getOsOutput } from "../../../services/workspace-output-storage-reads";
 import { getOsOutputRevision } from "../../../services/workspace-output-revisions";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { ActivityFeedConfigSchema } from "@tedix/api-contract/schemas/os-activity-feed";

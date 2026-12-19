@@ -19,7 +19,8 @@ import {
 	storeRevisionBody,
 	type OutputStorageBucket,
 } from "./workspace-output-revision-bodies";
-import * as outputs from "./workspace-output-storage";
+import * as outputs from "./workspace-output-storage-reads";
+import * as writes from "./workspace-output-storage-writes";
 
 /** Stored bodies enter the one content shape before any read or edit path. */
 export async function readStoredOutputRevision(
@@ -178,9 +179,9 @@ export async function getActiveSheetByTitle(
 }
 
 export async function createOsOutput(
-	db: Parameters<typeof outputs.createOsOutput>[0],
-	output: Parameters<typeof outputs.createOsOutput>[2],
-	revision: Parameters<typeof outputs.createOsOutput>[3],
+	db: Parameters<typeof writes.createOsOutput>[0],
+	output: Parameters<typeof writes.createOsOutput>[2],
+	revision: Parameters<typeof writes.createOsOutput>[3],
 	bucket: OutputStorageBucket = env.R2_BUCKET,
 ) {
 	if (
@@ -192,7 +193,7 @@ export async function createOsOutput(
 		bucket,
 		revision,
 	);
-	const created = await outputs.createOsOutput(
+	const created = await writes.createOsOutput(
 		db,
 		{
 			organizationId: output.organizationId,
@@ -211,8 +212,8 @@ export async function createOsOutput(
 }
 
 export async function createOsOutputRevision(
-	db: Parameters<typeof outputs.createOsOutputRevision>[0],
-	params: Parameters<typeof outputs.createOsOutputRevision>[1],
+	db: Parameters<typeof writes.createOsOutputRevision>[0],
+	params: Parameters<typeof writes.createOsOutputRevision>[1],
 	bucket: OutputStorageBucket = env.R2_BUCKET,
 	previous?: OsOutputRevisionRow,
 	timing?: {
@@ -229,7 +230,7 @@ export async function createOsOutputRevision(
 	timing?.lap("storeBodyMs");
 	// The workspace publishes the save to its feed once, and decides itself
 	// whether it continues a burst of auto-saves.
-	const result = await outputs.createOsOutputRevision(
+	const result = await writes.createOsOutputRevision(
 		db,
 		{ ...params, ...body, content: INLINE_BODY_OFFLOADED },
 		excerptFromValue(parsedContent),
@@ -289,7 +290,7 @@ export async function mergeOsCollaborationProposal(
 			...params,
 			outputBody: { ...body, content: proposal.content },
 		},
-		outputs.commitCollaborationOutput,
+		writes.commitCollaborationOutput,
 	);
 	if (result.ok && "id" in result.revision) {
 		const output = await outputs.getOsOutput(db, {

@@ -13,7 +13,7 @@ import {
 	storeRevisionBody,
 	type OutputStorageBucket,
 } from "./workspace-output-revision-bodies";
-import * as outputs from "./workspace-output-storage";
+import * as outputs from "./workspace-output-storage-writes";
 import { confirmWorkspaceFileResource } from "./workspace-resource-storage";
 
 export async function confirmOsWorkspaceFile(

@@ -16,7 +16,7 @@ import {
 	type OsOutputRevision,
 	OsOutputContentSchema,
 } from "@tedix/api-contract/schemas/os-output-content";
-import { listOsOutputRevisions } from "../../services/workspace-output-storage";
+import { listOsOutputRevisions } from "../../services/workspace-output-storage-reads";
 import {
 	createOsOutputRevision,
 	getOsOutputRevision,

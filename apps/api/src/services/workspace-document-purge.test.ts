@@ -34,7 +34,7 @@ import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
 import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
 import { env as workerEnv } from "../../test/stubs/cloudflare-workers";
 import { createWorkspaceDocumentOwner } from "./workspace-document-owner";
-import { createOsOutput } from "./workspace-output-storage";
+import { createOsOutput } from "./workspace-output-storage-writes";
 import { deleteWorkspaceWithDocuments } from "./workspace-document-delete";
 import { deleteOrganizationWorkspaceDocuments } from "./deletion-inventory";
 import { purgeArchivedOsItems } from "./os-archived-purge";

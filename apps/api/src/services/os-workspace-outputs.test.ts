@@ -8,7 +8,7 @@ import {
 	osOutputs,
 	osOutputRevisions,
 } from "@tedix/db/tenant-store/outputs-schema";
-import { listOsOutputRevisions } from "./workspace-output-storage";
+import { listOsOutputRevisions } from "./workspace-output-storage-reads";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import {

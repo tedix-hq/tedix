@@ -19,8 +19,10 @@ import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import type { BaseContext } from "../rpc/orpc";
 
 const object = vi.hoisted(() => ({ get: vi.fn(), remove: vi.fn() }));
-vi.mock("./workspace-output-storage", () => ({
+vi.mock("./workspace-output-storage-reads", () => ({
 	getOsOutput: object.get,
+}));
+vi.mock("./workspace-output-storage-writes", () => ({
 	deleteOsOutput: object.remove,
 }));
 vi.mock("./os-workspace-visibility", () => ({

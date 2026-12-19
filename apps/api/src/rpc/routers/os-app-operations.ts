@@ -19,7 +19,7 @@ import {
 import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revisions";
 import { appRuntimePermission } from "@tedix/api-contract/utils/app-runtime";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
-import { getOsOutput } from "../../services/workspace-output-storage";
+import { getOsOutput } from "../../services/workspace-output-storage-reads";
 import { parseOutputContentWithImages } from "../../services/os-output-assets";
 import {
 	getOsOutputRevision,

@@ -34,7 +34,7 @@ const native = vi.hoisted(() => ({
 	gadget: vi.fn(),
 	code: vi.fn(),
 }));
-vi.mock("../../../services/workspace-output-storage", () => ({
+vi.mock("../../../services/workspace-output-storage-reads", () => ({
 	getOsOutput: native.output,
 	getOsOutputRevision: native.revision,
 }));

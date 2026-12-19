@@ -4,7 +4,7 @@ import { getOsCollaborationProposal } from "@tedix/db/queries/os-workspaces/coll
 import { getOsGadget } from "@tedix/db/queries/os-workspaces/gadgets";
 import { z } from "zod";
 import { readWorkspaceSessionRole } from "@tedix/db/queries/os-workspace-access/roles";
-import { getOsOutput } from "./workspace-output-storage";
+import { getOsOutput } from "./workspace-output-storage-reads";
 
 const inputSchema = z
 	.object({

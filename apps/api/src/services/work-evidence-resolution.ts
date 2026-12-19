@@ -4,7 +4,7 @@ import {
 	getArtifactRedactionCandidate,
 	getArtifactReleaseReviewHead,
 } from "@tedix/db/queries/artifact-policy/releases";
-import { getOsOutput } from "./workspace-output-storage";
+import { getOsOutput } from "./workspace-output-storage-reads";
 import {
 	getOsOutputRevision,
 	getOsOutputRevisionByNumber,

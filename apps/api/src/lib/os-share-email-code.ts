@@ -17,7 +17,7 @@ import { sendTransactionalEmail } from "./email";
 import { isActive, recipientMayOpen } from "./os-share-guest-access";
 import { openOsShareSession } from "./os-share-redemption";
 import { safeExceptionTopology } from "./safe-log-metadata";
-import { getOsOutput } from "../services/workspace-output-storage";
+import { getOsOutput } from "../services/workspace-output-storage-reads";
 
 type EmailEnv = Pick<
 	CloudflareEnv,

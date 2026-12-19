@@ -2,7 +2,7 @@ import type { DbClient } from "@tedix/db/client";
 import {
 	getOsOutput,
 	listOsOutputs,
-} from "../../../services/workspace-output-storage";
+} from "../../../services/workspace-output-storage-reads";
 import { getOsOutputRevision } from "../../../services/workspace-output-revisions";
 import {
 	getOsWorkspace,

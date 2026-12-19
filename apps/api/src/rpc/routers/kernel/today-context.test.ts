@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import type { DbClient } from "@tedix/db/client";
 import { readWorkApps } from "../../../services/work-apps";
-import { getOsOutput } from "../../../services/workspace-output-storage";
+import { getOsOutput } from "../../../services/workspace-output-storage-reads";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { getOsOutputRevision } from "../../../services/workspace-output-revisions";
 import { readSavedToday } from "./today-context";
@@ -9,7 +9,7 @@ import { readSavedToday } from "./today-context";
 vi.mock("../../../services/work-apps", () => ({
 	readWorkApps: vi.fn(),
 }));
-vi.mock("../../../services/workspace-output-storage", () => ({
+vi.mock("../../../services/workspace-output-storage-reads", () => ({
 	getOsOutput: vi.fn(),
 }));
 vi.mock("../../../services/workspace-output-revisions", () => ({

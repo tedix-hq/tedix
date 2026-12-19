@@ -6,7 +6,7 @@ import {
 } from "@tedix/api-contract/schemas/workspace-files";
 import { attachOutputEditor } from "../../services/os-output-editor";
 import { confirmOsWorkspaceFile } from "../../services/os-workspace-outputs";
-import { getOsOutput } from "../../services/workspace-output-storage";
+import { getOsOutput } from "../../services/workspace-output-storage-reads";
 import {
 	ensureResourceProjection,
 	getOsWorkspaceResource,

@@ -22,7 +22,7 @@ import { getOsGadgetRevision } from "@tedix/db/queries/os-workspaces/gadget-revi
 import {
 	getOsOutput,
 	getOsOutputRevision as getOutputRevisionMetadata,
-} from "../services/workspace-output-storage";
+} from "../services/workspace-output-storage-reads";
 import {
 	getOsOutputRevision,
 	readStoredOutputRevision,

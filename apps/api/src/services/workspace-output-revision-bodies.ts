@@ -13,7 +13,7 @@ import {
 	storeOutputRevisionBody,
 	type OutputBodyBucket,
 } from "./os-output-revision-body-store";
-import * as outputs from "./workspace-output-storage";
+import * as outputs from "./workspace-output-storage-reads";
 
 /** Persist this in the revision row after the body has been stored in R2. */
 export const INLINE_BODY_OFFLOADED = "";

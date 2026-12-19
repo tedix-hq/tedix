@@ -29,7 +29,7 @@ vi.mock("@tedix/db/queries/member-reads", () => ({
 vi.mock("./conversation-access", () => ({
 	resolveKernelConversationAccess: mocks.access,
 }));
-vi.mock("../services/workspace-output-storage", () => ({
+vi.mock("../services/workspace-output-storage-reads", () => ({
 	getOsOutput: mocks.output,
 }));
 vi.mock("@tedix/db/queries/os-workspaces/workspaces", async (original) => ({

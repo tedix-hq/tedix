@@ -13,7 +13,8 @@ import {
 	settleChunk,
 } from "./os-archived-purge-batch";
 import { assertOsWorkspaceChildVisible } from "./os-workspace-visibility";
-import { deleteOsOutput, getOsOutput } from "./workspace-output-storage";
+import { getOsOutput } from "./workspace-output-storage-reads";
+import { deleteOsOutput } from "./workspace-output-storage-writes";
 
 const OUTPUT_CONCURRENCY = 4;
 

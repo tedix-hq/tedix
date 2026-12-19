@@ -14,7 +14,7 @@ import type {
 } from "@tedix/db/tenant-store/outputs-schema";
 import { listWorkspaceOutputIndexRevisionAccess } from "@tedix/db/queries/workspace-feed/read";
 import { workspaceIdOfFeedScope } from "@tedix/api-contract/schemas/workspace-feed";
-import { getOsOutputRevision as getStoredOutputRevision } from "../../services/workspace-output-storage";
+import { getOsOutputRevision as getStoredOutputRevision } from "../../services/workspace-output-storage-reads";
 import { mapOsOutputRevisionRow } from "../../services/os-output-library";
 import { hydrateOutputRevision } from "../../services/os-output-revision-body-store";
 import type { OsOutputRevisionMetadataRow } from "@tedix/db/queries/durable-sqlite/os-output-revisions";

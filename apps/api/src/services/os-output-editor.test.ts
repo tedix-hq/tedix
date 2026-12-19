@@ -64,7 +64,7 @@ vi.mock("../rpc/routers/workspace-guards", async (original) => ({
 	requireWorkspace: reads.workspace,
 	requireOutput: reads.output,
 }));
-vi.mock("./workspace-output-storage", () => ({
+vi.mock("./workspace-output-storage-reads", () => ({
 	getOsOutputRevision: reads.revision,
 }));
 vi.mock("./workspace-resource-storage", async (original) => ({
