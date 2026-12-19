@@ -358,10 +358,10 @@ export async function prefetchCatalogRoute(
 	search: CatalogRouteSearch,
 ) {
 	const input = catalogListInput(search);
-	await Promise.allSettled([
-		queryClient.ensureQueryData(catalogListQueryOptions(input)),
-		queryClient.ensureQueryData(catalogCategoriesQueryOptions()),
-	]);
+	void queryClient.prefetchQuery(catalogCategoriesQueryOptions());
+	await queryClient
+		.ensureQueryData(catalogListQueryOptions(input))
+		.catch(() => undefined);
 }
 
 export async function prefetchCatalogDetailRoute(

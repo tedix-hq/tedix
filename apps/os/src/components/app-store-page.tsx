@@ -53,6 +53,7 @@ import {
 	SelectValue,
 } from "@/components/kumo/select";
 import { MetricGrid, MetricItem } from "@/components/kumo/metric-grid";
+import { Skeleton } from "@/components/kumo/skeleton";
 import { Text } from "@/components/kumo/text";
 import {
 	CATALOG_PAGE_SIZE,
@@ -71,6 +72,18 @@ type CatalogListData = Awaited<
 	ReturnType<typeof import("@/lib/api").osApi.catalog.list>
 >;
 type CatalogApp = CatalogListData["apps"][number];
+
+const catalogGridClass = "grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-3";
+
+export function CatalogGridSkeleton() {
+	return (
+		<div className={catalogGridClass} aria-hidden>
+			{Array.from({ length: 6 }, (_, index) => (
+				<Skeleton key={index} className="h-40 rounded-xl" />
+			))}
+		</div>
+	);
+}
 
 function AppCard({ app }: { app: CatalogApp }) {
 	return (
@@ -446,8 +459,10 @@ export function AppStorePage({
 						onRetry={refetch}
 						retrying={isFetching}
 					/>
+				) : isPending && !data ? (
+					<CatalogGridSkeleton />
 				) : apps.length ? (
-					<div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+					<div className={catalogGridClass}>
 						{apps.map((app) => (
 							<AppCard key={app.id} app={app} />
 						))}
