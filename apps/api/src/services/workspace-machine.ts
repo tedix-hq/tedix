@@ -33,16 +33,16 @@ import {
 	machineConnectionStub,
 	pushMachineToolCalls,
 } from "./machine-connections";
+import { toMachineToolCall } from "./machine-tool-call-model";
 import {
-	listOrganizationMachines,
 	queueMachineToolCall,
 	readMachineToolCallFor,
-	toMachineToolCall,
-} from "./machine-tool-calls";
+} from "./machine-tool-call-queue";
 import {
 	readQueuedMachineCall,
 	recoverQueuedMachineCommand,
 } from "./organization-machine";
+import { listOrganizationMachines } from "./organization-machine-list";
 
 const refused = (message: string): WorkspaceMachineResult => ({
 	status: "refused",

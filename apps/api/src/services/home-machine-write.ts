@@ -12,11 +12,9 @@ import { getTediByIdForOrganization } from "@tedix/db/queries/tedi-reads";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import { safeExceptionTopology } from "../lib/safe-log-metadata";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
-import {
-	queueMachineToolCall,
-	type MachineCallRequest,
-} from "./machine-tool-calls";
 import { machineOwner } from "./machine-owner";
+import type { MachineCallRequest } from "./machine-tool-call-model";
+import { queueMachineToolCall } from "./machine-tool-call-queue";
 import { readQueuedMachineCall } from "./organization-machine";
 import { sendPushToDevices, webPushKeys } from "./web-push";
 

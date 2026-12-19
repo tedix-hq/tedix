@@ -9,11 +9,11 @@ import { listMachineToolCallsInRange } from "@tedix/db/queries/machines/tool-cal
 import { reviewHomeMachineWrite } from "../../services/home-machine-write";
 import { readStoredMachineToolInput } from "../../services/machine-claim-round";
 import {
-	listOrganizationMachines,
 	queueMachineToolCall,
 	readMachineToolCallFor,
-} from "../../services/machine-tool-calls";
+} from "../../services/machine-tool-call-queue";
 import { organizationMachinePilot } from "../../services/organization-machine";
+import { listOrganizationMachines } from "../../services/organization-machine-list";
 import { isActiveOwnerOrAdmin } from "../org-membership";
 import { withOrg } from "../org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../orpc";

@@ -45,7 +45,7 @@ vi.mock("./data-residency", async (importOriginal) => ({
 vi.mock("./machine-connections", () => ({
 	pushMachineToolCalls: vi.fn(),
 }));
-vi.mock("./machine-tool-calls", () => ({
+vi.mock("./organization-machine-list", () => ({
 	listOrganizationMachines: async () => [
 		{ machineName: MACHINE, machineTools: ["run_chat_turn"], online: true },
 	],

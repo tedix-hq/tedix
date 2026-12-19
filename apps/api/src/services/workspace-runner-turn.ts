@@ -31,11 +31,11 @@ import {
 import { listDispatcherHealthReports } from "@tedix/db/queries/work-items/dispatcher-health-reports";
 import { authorizeRouteResidency, DataResidencyError } from "./data-residency";
 import { pushMachineToolCalls } from "./machine-connections";
-import { listOrganizationMachines } from "./machine-tool-calls";
 import {
 	createQueuedMachineCall,
 	readQueuedMachineCall,
 } from "./organization-machine";
+import { listOrganizationMachines } from "./organization-machine-list";
 
 const refused = (message: string): RunnerChatTurnResult => ({
 	status: "refused",

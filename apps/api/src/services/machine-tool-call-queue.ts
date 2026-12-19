@@ -2,8 +2,8 @@
  * Queueing and reading machine tool calls, for whoever has already been
  * identified as the requester: the HTTP route identifies a signed-in member
  * or a tedi sent by the tedi runtime; the workspace store's entrypoint
- * identifies the person who sent a chat turn. Every rule about the machine
- * and the tool lives here, so both paths apply the same ones.
+ * identifies the person who sent a chat turn. Both paths apply the same
+ * queueing and read-access rules.
  */
 
 import {
@@ -14,25 +14,12 @@ import {
 	needsMachineWriteApproval,
 	type HomeMachineWriteTool,
 } from "@tedix/api-contract/schemas/machine-tool-names";
-import { type Machine } from "@tedix/api-contract/schemas/machines";
-import {
-	type MachineToolCall,
-	type RequestMachineToolCallInputSchema,
-} from "@tedix/api-contract/schemas/machine-tool-calls";
 import { parseMachineToolInput } from "@tedix/api-contract/schemas/machine-tool-inputs";
 import { listActiveMachineToolGrantsFor } from "@tedix/db/queries/machine-grants";
-import {
-	findMachineDeviceForName,
-	listMachineDeviceNames,
-} from "@tedix/db/queries/machine-devices";
+import { findMachineDeviceForName } from "@tedix/db/queries/machine-devices";
 import { listMachines } from "@tedix/db/queries/machines/reports";
 import { getMachineWritesOff } from "@tedix/db/queries/runner-policy";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
-import type {
-	MachineDeviceRow,
-	MachineToolCallRow,
-} from "@tedix/db/schema/machines";
-import type * as z from "zod";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import {
 	type MachineToolRefusal,
@@ -40,8 +27,12 @@ import {
 	writeMachineToolQueuedRecord,
 	writeMachineToolRefusedRecord,
 } from "./machine-change-records";
-import { machineConnected, pushMachineToolCalls } from "./machine-connections";
+import { pushMachineToolCalls } from "./machine-connections";
 import { machineGrantApproval } from "./machine-grants";
+import {
+	toMachineToolCall,
+	type MachineCallRequest,
+} from "./machine-tool-call-model";
 import {
 	commandRecoveryWindow,
 	isRecoverableCommand,
@@ -60,77 +51,6 @@ type Deps = Pick<BaseContext, "db" | "env">;
 const RETRY_NEEDS_LINKED_DEVICE =
 	"To retry after reconnecting, link your own Mac to this organization with the same Tedix account you use in this chat. On that Mac, open Tedix Desktop → Settings → This Mac → Link this Mac. A computer can be online without being linked.";
 
-export function toMachineToolCall(row: MachineToolCallRow): MachineToolCall {
-	return {
-		callId: row.id,
-		machine: row.machineName,
-		tool: row.tool,
-		status: row.status,
-		...(row.result === null ? {} : { result: row.result }),
-		...(row.error === null ? {} : { error: row.error }),
-		createdAt: row.createdAt,
-		...(row.claimedAt === null
-			? {}
-			: {
-					queueWaitMs: Math.max(
-						0,
-						Date.parse(row.claimedAt) - Date.parse(row.createdAt),
-					),
-				}),
-		...(row.finishedAt === null ? {} : { finishedAt: row.finishedAt }),
-	};
-}
-
-/** The organization's machines; one with an open connection is online, whatever its last report. */
-export async function listOrganizationMachines(
-	deps: Deps,
-	orgId: string,
-): Promise<Machine[]> {
-	const [reported, writesOff, devices] = await Promise.all([
-		listMachines(deps.db, { orgId }),
-		getMachineWritesOff(deps.db, orgId),
-		listMachineDeviceNames(deps.db, { orgId }),
-	]);
-	const link = (row: MachineDeviceRow) => ({
-		deviceId: row.id,
-		linkedBy: { userId: row.linkedByUserId, name: row.linkedByName },
-		linkedAt: row.linkedAt,
-	});
-	// A revoked Mac is gone from the list even while its runner still reports.
-	const machines: Machine[] = reported.flatMap((machine) => {
-		const device = devices.get(machine.machineName.toLowerCase());
-		if (device?.revokedAt) return [];
-		return [device ? { ...machine, device: link(device) } : machine];
-	});
-	const listed = new Set(machines.map((m) => m.machineName.toLowerCase()));
-	for (const device of devices.values())
-		if (!device.revokedAt && !listed.has(device.nameKey))
-			machines.push({
-				machineName: device.name,
-				device: link(device),
-				executors: [],
-				lastSeenAt: device.lastSeenAt ?? device.linkedAt,
-				cliVersion: null,
-				machineTools: [],
-				online: false,
-			});
-	machines.sort((a, b) => a.machineName.localeCompare(b.machineName));
-	return Promise.all(
-		machines.map(async (machine) => ({
-			...machine,
-			machineTools: writesOff
-				? machine.machineTools.filter((tool) => !isMachineWriteTool(tool))
-				: machine.machineTools,
-			online:
-				machine.online ||
-				(await machineConnected(deps.env, {
-					orgId,
-					machineName: machine.machineName,
-				})),
-		})),
-	);
-}
-
 /**
  * Queue one call for a machine. Refused when a tedi asks for a write tool or
  * a read under the owner's home folder outside a chat with a signed-in person,
@@ -141,10 +61,6 @@ export async function listOrganizationMachines(
  * Every refusal is recorded in the change
  * ledger; a failed record write is logged and the original error still thrown.
  */
-export type MachineCallRequest = z.infer<
-	typeof RequestMachineToolCallInputSchema
->;
-
 export async function queueMachineToolCall(
 	deps: Deps,
 	params: {
