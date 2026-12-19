@@ -1,6 +1,10 @@
 import { readFileSync } from "node:fs";
 import { basename, dirname, relative } from "node:path";
-import { normalizeCodeResult, truncationErrorMessage } from "./code-result";
+import {
+	innerFailureMessage,
+	normalizeCodeResult,
+	truncationErrorMessage,
+} from "./code-result";
 import { cyan, dim, green } from "./format-colors";
 import type { SkillContext } from "./skill-context";
 import { requireUuid } from "./skill-gateway";
@@ -62,14 +66,18 @@ export async function editSkill(
 		return { id: saved?.id, slug: saved?.slug, revision: saved?.revision ?? saved?.version ?? null, files: Object.keys(saved?.files ?? {}) };
 	}`;
 	const normalized = normalizeCodeResult(await ctx.client.runCode(source));
+	if (normalized.failures)
+		throw new Error(innerFailureMessage(normalized.failures));
 	if (normalized.truncated) throw new Error(truncationErrorMessage(normalized));
 	const saved = normalized.value as Record<string, unknown> | undefined;
+	if (typeof saved?.id !== "string")
+		throw new Error("skill edit did not return a saved skill ID");
 	if (ctx.json) {
 		console.log(JSON.stringify(saved));
 		return 0;
 	}
 	console.log(
-		`${green("saved", ctx.color)} ${cyan(String(saved?.id ?? id), ctx.color)} ${String(saved?.slug ?? "")}${saved?.revision != null ? dim(` revision ${String(saved.revision)}`, ctx.color) : ""}`,
+		`${green("saved", ctx.color)} ${cyan(saved.id, ctx.color)} ${String(saved.slug ?? "")}${saved.revision != null ? dim(` revision ${String(saved.revision)}`, ctx.color) : ""}`,
 	);
 	return 0;
 }
