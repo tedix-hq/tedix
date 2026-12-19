@@ -1,4 +1,7 @@
-import { logAttemptMetadataShape } from "../../../lib/safe-log-metadata";
+import {
+	logAttemptMetadataShape,
+	safeExceptionTopology,
+} from "../../../lib/safe-log-metadata";
 import { estimateObservedWorkCost } from "@tedix/db/queries/work-items/work-cost-variance";
 import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempt-reads";
 import { recordWorkAttemptRepository } from "@tedix/db/queries/work-items/attempt-repository";
@@ -240,7 +243,7 @@ export const startAttemptProcedure = factoryOs.startAttempt.handler(
 							console.warn("Work start cleanup failed", {
 								workItemId: workItem.id,
 								admissionId: admission?.id,
-								error: result.reason,
+								exception: safeExceptionTopology(result.reason),
 							});
 					}
 				}

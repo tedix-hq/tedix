@@ -425,6 +425,7 @@ describe("startAttempt admission rejections", () => {
 			organizationResourceReserve: vi.fn().mockRejectedValue(reservationError),
 			organizationAttemptRelease: vi.fn().mockRejectedValue(new Error("down")),
 		};
+		using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
 		await expect(
 			start({
@@ -449,6 +450,11 @@ describe("startAttempt admission rejections", () => {
 			{},
 			{ orgId: workItem.orgId, admissionId, now: expect.any(String) },
 		);
+		expect(warn).toHaveBeenCalledWith("Work start cleanup failed", {
+			workItemId: workItem.id,
+			admissionId,
+			exception: { type: "Error" },
+		});
 	});
 
 	const reason = "Resource file:repo:a.ts lacks capacity";
