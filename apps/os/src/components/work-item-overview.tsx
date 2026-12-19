@@ -147,10 +147,7 @@ export function WorkItemOverview({
 				</PageSection>
 			) : null}
 			<WorkExecutorChoice item={item} />
-			<WorkItemSpecificationEditor
-				key={`${item.id}:${item.version}`}
-				item={item}
-			/>
+			<WorkItemSpecificationEditor key={item.id} item={item} />
 			<WorkItemRulesSection itemId={item.id} />
 			{detail.canRequestCheck ? (
 				<WorkRequestCheck key={`check:${item.id}`} itemId={item.id} />

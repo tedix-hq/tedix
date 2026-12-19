@@ -108,6 +108,14 @@ async function mount(value = item) {
 		description: host.querySelector("textarea")!,
 		priority: host.querySelector<HTMLButtonElement>('[role="combobox"]')!,
 		submit: host.querySelector<HTMLButtonElement>('button[type="submit"]')!,
+		rerender: (next: WorkItem) =>
+			act(async () => {
+				root.render(
+					<QueryClientProvider client={client}>
+						<WorkItemSpecificationEditor item={next} />
+					</QueryClientProvider>,
+				);
+			}),
 	};
 }
 
@@ -193,3 +201,38 @@ it.each(["Access denied", "Conflict: Work Item version changed"])(
 		);
 	},
 );
+
+it("keeps the loaded version when another edit refetches the Work, then loads the latest on request", async () => {
+	updateSpecification.mockRejectedValueOnce(
+		new Error("Conflict: Work Item version changed"),
+	);
+	const view = await mount();
+	await edit(view.title, "My stale title");
+	const newer = { ...item, title: "Their title", version: 38 };
+	await view.rerender(newer);
+	expect(view.title.value).toBe("My stale title");
+	expect(view.host.textContent).toContain(
+		"Someone changed this task after you opened the form.",
+	);
+	await submit(view.host);
+	expect(updateSpecification.mock.calls[0]![0].expectedWorkItemVersion).toBe(
+		37,
+	);
+	const loadLatest = [...view.host.querySelectorAll("button")].find(
+		(button) => button.textContent === "Load latest details",
+	)!;
+	await act(async () => loadLatest.click());
+	expect(view.title.value).toBe("Their title");
+	expect(view.host.textContent).not.toContain("Someone changed this task");
+	updateSpecification.mockResolvedValueOnce({ ...newer, version: 39 });
+	await submit(view.host);
+	expect(updateSpecification.mock.calls[1]![0]).toMatchObject({
+		title: "Their title",
+		expectedWorkItemVersion: 38,
+	});
+	await view.rerender({ ...newer, version: 39 });
+	expect(view.host.textContent).not.toContain("Someone changed this task");
+	expect(view.host.querySelector('[aria-live="polite"]')?.textContent).toBe(
+		"Task details saved.",
+	);
+});

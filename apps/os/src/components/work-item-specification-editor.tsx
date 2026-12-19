@@ -28,6 +28,10 @@ export function WorkItemSpecificationEditor({ item }: { item: WorkItem }) {
 	const [title, setTitle] = useState(item.title);
 	const [description, setDescription] = useState(item.description ?? "");
 	const [priority, setPriority] = useState(item.priority);
+	// The version the field values came from. Saves send it, not item.version,
+	// so a refetch after someone else's edit cannot make stale values pass the
+	// server's compare-and-swap.
+	const [baseVersion, setBaseVersion] = useState(item.version);
 	const client = useQueryClient();
 	const save = useMutation({
 		mutationFn: () =>
@@ -36,13 +40,23 @@ export function WorkItemSpecificationEditor({ item }: { item: WorkItem }) {
 				title: title.trim(),
 				description,
 				priority,
-				expectedWorkItemVersion: item.version,
+				expectedWorkItemVersion: baseVersion,
 			}),
-		onSuccess: () =>
-			client.invalidateQueries({
+		onSuccess: (updated) => {
+			setBaseVersion(updated.version);
+			return client.invalidateQueries({
 				queryKey: osQuery.workItems.key(),
-			}),
+			});
+		},
 	});
+	const changedElsewhere = item.version > baseVersion && !save.isPending;
+	const loadLatest = () => {
+		setTitle(item.title);
+		setDescription(item.description ?? "");
+		setPriority(item.priority);
+		setBaseVersion(item.version);
+		save.reset();
+	};
 	return (
 		<Collapsible>
 			<CollapsibleDefaultTrigger>Edit task details</CollapsibleDefaultTrigger>
@@ -107,6 +121,17 @@ export function WorkItemSpecificationEditor({ item }: { item: WorkItem }) {
 							))}
 						</SelectContent>
 					</Select>
+					{changedElsewhere ? (
+						<Alert variant="warning">
+							<AlertDescription>
+								Someone changed this task after you opened the form. Load the
+								latest details before saving; saving now will be rejected.
+							</AlertDescription>
+							<Button type="button" variant="secondary" onClick={loadLatest}>
+								Load latest details
+							</Button>
+						</Alert>
+					) : null}
 					{save.error ? (
 						<Alert variant="destructive">
 							<AlertDescription>
@@ -117,7 +142,7 @@ export function WorkItemSpecificationEditor({ item }: { item: WorkItem }) {
 							</AlertDescription>
 						</Alert>
 					) : null}
-					{save.isSuccess ? (
+					{save.isSuccess && !changedElsewhere ? (
 						<Text as="p" role="label" tone="secondary" aria-live="polite">
 							Task details saved.
 						</Text>
