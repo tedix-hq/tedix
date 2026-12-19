@@ -41,8 +41,8 @@ import {
 	type SkillListFilter,
 	executableSkillIds,
 } from "@/components/skills-page-labels";
-import { useSkillsWebMcpTools } from "@/components/skills-webmcp-tools";
 import { TriggersPanel } from "@/components/triggers-panel";
+import { useSkillsWebMcpTools } from "@/components/use-skills-webmcp";
 import { SKILL_LOW_QUALITY_ENTRY } from "@/components/skill-diagnostic-app-entries";
 import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
 import { osApi } from "@/lib/api";

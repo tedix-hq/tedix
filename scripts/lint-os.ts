@@ -13,7 +13,7 @@
  */
 
 /**
- * WEBMCP TOOLS: `apps/os/src/components/*-webmcp-tools.ts` modules must not
+ * WEBMCP TOOLS: component tool sets and their leaf modules must not
  * value-import app-bootstrap modules (`@/lib/api`, `@/router`, ...) at module scope
  * (use `import type` or `await import()` inside `execute`), and must not register
  * agent-invocable admission/approval tools (`accept_`, `decide_`, `approve_`,
@@ -356,8 +356,8 @@ export type WebMcpFinding = {
 };
 
 /**
- * The WebMCP tool modules under gate: every `*-webmcp-tools.ts` in
- * `apps/os/src/components` plus the registration hook. Absent paths are
+ * The WebMCP tool modules under gate: tool sets (`*-webmcp-tools.ts`) and
+ * their leaf modules (`*-webmcp-tools-*.ts`) plus the registration hook. Absent paths are
  * skipped — a mid-refactor tree (tools moving into `@tedix/webmcp-core`) must
  * not fail on files that no longer exist.
  */
@@ -365,7 +365,7 @@ export function toolModuleFiles(): string[] {
 	const files: string[] = [];
 	try {
 		for (const entry of readdirSync(OS_COMPONENTS)) {
-			if (entry.endsWith("-webmcp-tools.ts")) {
+			if (/-webmcp-tools(?:-[\w-]+)?\.ts$/.test(entry)) {
 				files.push(join(OS_COMPONENTS, entry));
 			}
 		}
