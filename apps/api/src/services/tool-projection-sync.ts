@@ -26,21 +26,24 @@ import {
 } from "./tool-schema-projection";
 
 /**
- * Message for a row write that failed. A transient D1 failure (D1 returned an
- * internal error, overload, or a lost connection) is rethrown instead of
- * reported, so the workflow's step retry replays the batch rather than landing
- * a report with `failed: N` that Ship refuses. Anything else is reported with
- * the database cause first: Drizzle's "Failed query: <sql>" wrapper otherwise
- * fills the bounded report message and hides the reason.
+ * Message for a row write that failed. Rethrow retryable D1 failures and
+ * Postgres transaction conflicts so the workflow can replay the batch.
+ * Report other failures with the database cause first: Drizzle's
+ * "Failed query: <sql>" wrapper can fill the report and hide the reason.
  */
 export function failedWriteMessage(error: unknown): string {
 	if (isTransientD1ReadError(error)) throw error;
 	const message = error instanceof Error ? error.message : String(error);
-	const cause =
-		error instanceof Error && error.cause instanceof Error
-			? error.cause.message
-			: null;
-	return cause ? `${cause} (${message})` : message;
+	const cause = error instanceof Error ? error.cause : undefined;
+	for (const candidate of [error, cause]) {
+		if (
+			candidate instanceof Error &&
+			"code" in candidate &&
+			(candidate.code === "40001" || candidate.code === "40P01")
+		)
+			throw error;
+	}
+	return cause instanceof Error ? `${cause.message} (${message})` : message;
 }
 
 export const TEDIX_ADMIN_APP_SLUG = "tedix";

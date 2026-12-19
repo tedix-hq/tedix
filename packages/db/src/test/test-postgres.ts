@@ -176,11 +176,7 @@ class SerialClient extends pg.Client {
 export async function createPostgresSessionStore(
 	url: string,
 	onQuery?: (query: string, params: unknown[]) => void,
-): Promise<{
-	db: DbClient;
-	engine: PostgresTestEngine;
-	close: () => Promise<void>;
-}> {
+) {
 	const client: pg.Client = new SerialClient({ connectionString: url });
 	client.on("error", () => undefined);
 	await client.connect();
@@ -200,6 +196,9 @@ export async function createPostgresSessionStore(
 			}));
 	};
 	const run: RunAtomicBatch = async (statements) => {
+		// Intercept before dispatch so an injected failure cannot leave a
+		// partial batch or an open transaction on this shared session.
+		for (const { sql, params } of statements) onQuery?.(sql, params);
 		if (statements.length === 1) return [await send(statements[0]!)];
 		// Queued in one tick: node-postgres sends them in order on this session.
 		const begin = client.query("BEGIN");
@@ -213,28 +212,28 @@ export async function createPostgresSessionStore(
 			.slice(1, -1)
 			.map((result) => (result as PromiseFulfilledResult<BatchResult>).value);
 	};
-	const db = adaptPostgresClient(
-		drizzle({
-			client,
-			relations: getPostgresRelations(),
-			logger: onQuery && { logQuery: onQuery },
-		}),
-		run,
-	);
+	const pg = drizzle({
+		client,
+		relations: getPostgresRelations(),
+		logger: onQuery && { logQuery: onQuery },
+	});
+	const db: DbClient = adaptPostgresClient(pg, run);
+	const engine: PostgresTestEngine = {
+		exec: async (sql) => {
+			await client.query(sql);
+		},
+		query: async <T>(sql: string, params?: unknown[]) => {
+			const result = await client.query(sql, params);
+			return {
+				rows: result.rows as T[],
+				affectedRows: result.rowCount ?? 0,
+			};
+		},
+	};
 	return {
 		db,
-		engine: {
-			exec: async (sql) => {
-				await client.query(sql);
-			},
-			query: async <T>(sql: string, params?: unknown[]) => {
-				const result = await client.query(sql, params);
-				return {
-					rows: result.rows as T[],
-					affectedRows: result.rowCount ?? 0,
-				};
-			},
-		},
+		pg,
+		engine,
 		close: () => client.end(),
 	};
 }

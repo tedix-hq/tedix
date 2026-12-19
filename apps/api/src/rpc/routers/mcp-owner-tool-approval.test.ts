@@ -1,11 +1,18 @@
 import { createRouterClient } from "@orpc/server";
 import { getApprovalRequestById } from "@tedix/db/queries/approval-reads";
 import { getOrganizationById } from "@tedix/db/queries/organizations/records";
-import { organizations } from "@tedix/db/schema/organizations";
+import {
+	auditEvents,
+	organizations,
+	tediApprovalRequests,
+	tedis,
+	workItems,
+} from "@tedix/db/schema-pg/core";
+import { and, asc, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { canonicalDigest } from "../../lib/blueprint-digest";
 import type { BaseContext } from "../orpc";
-import { createApiSqliteFixture } from "./__tests__/api-sqlite";
+import { createApiPostgresFixture } from "./__tests__/api-postgres";
 const mocks = vi.hoisted(() => ({
 	member: vi.fn(),
 	tedis: vi.fn(),
@@ -99,14 +106,14 @@ const input = {
 	target: { transport: "mcp", mcpToolName: "send", configHash: "original" },
 	args: { body: "Approved content" },
 };
-let fixture: ReturnType<typeof createApiSqliteFixture>;
-function client(authType = "service-binding") {
+let fixture: Awaited<ReturnType<typeof createApiPostgresFixture>>;
+function client(authType: BaseContext["authType"] = "service-binding") {
 	return createRouterClient(procedures, {
 		context: {
 			authType,
 			organizationId: "org-1",
 			db: fixture.db,
-			env: { ENVIRONMENT: "production" },
+			env: { ENVIRONMENT: "production" } as CloudflareEnv,
 			headers: new Headers(
 				authType === "service-binding" ? { "X-Service-Binding": "true" } : {},
 			),
@@ -116,54 +123,66 @@ function client(authType = "service-binding") {
 	});
 }
 /** Stored approval cards, oldest first. */
-function cardIds() {
-	return fixture.sqlite
-		.prepare("SELECT id FROM tedi_approval_requests ORDER BY rowid")
-		.all()
-		.map((row) => String(row.id));
+async function cardIds() {
+	const rows = await fixture.read(tediApprovalRequests, {
+		orderBy: [asc(tediApprovalRequests.sequence)],
+	});
+	return rows.map(({ id }) => id);
 }
 async function card(index = 0) {
-	const id = cardIds()[index];
+	const id = (await cardIds())[index];
 	const stored = id ? await getApprovalRequestById(fixture.db, id) : undefined;
 	if (!stored) throw new Error(`no approval card ${index}`);
 	return stored;
 }
-function auditFor(id: string) {
-	const row = fixture.sqlite
-		.prepare("SELECT * FROM audit_events WHERE resource_id = ?")
-		.get(id) as Record<string, unknown> | undefined;
-	return row && { ...row, metadata: JSON.parse(String(row.metadata)) };
+async function auditFor(
+	id: string | null | undefined,
+	action = "approval.requested",
+) {
+	if (!id) throw new Error("Missing approval ID for audit readback");
+	const [row] = await fixture.read(auditEvents, {
+		where: and(eq(auditEvents.resourceId, id), eq(auditEvents.action, action)),
+	});
+	return row;
 }
 /** Record a person's (or the platform's) decision on a stored card. */
-function decide(
-	id: string,
+async function decide(
+	id: string | undefined,
 	status: string,
 	resolvedBy: string | null,
-	payloadPatch: Record<string, unknown> = {},
 ) {
-	fixture.sqlite
-		.prepare(
-			"UPDATE tedi_approval_requests SET status = ?, resolved_by = ?, resolved_at = created_at, payload = json_patch(payload, ?) WHERE id = ?",
-		)
-		.run(status, resolvedBy, JSON.stringify(payloadPatch), id);
+	if (!id) throw new Error("Missing approval ID for decision");
+	await fixture.pg
+		.update(tediApprovalRequests)
+		.set({ status, resolvedBy, resolvedAt: tediApprovalRequests.createdAt })
+		.where(eq(tediApprovalRequests.id, id));
 }
 async function consumedAt(index = 0) {
 	return (await card(index)).payload.consumedAt;
 }
-function setOrganizationMetadata(
+async function setOrganizationMetadata(
 	metadata: NonNullable<typeof organizations.$inferInsert.metadata>,
 ) {
-	fixture.sqlite
-		.prepare("UPDATE organizations SET metadata = ? WHERE id = ?")
-		.run(JSON.stringify(metadata), input.organizationId);
+	await fixture.pg
+		.update(organizations)
+		.set({ metadata })
+		.where(eq(organizations.id, input.organizationId));
 }
-beforeEach(() => {
+beforeEach(async () => {
 	vi.clearAllMocks();
-	fixture = createApiSqliteFixture();
-	fixture.seed(organizations, [
+	fixture = await createApiPostgresFixture();
+	await fixture.seed(organizations, [
 		{ id: input.organizationId, name: "Example", slug: "example" },
 		{ id: "org-2", name: "Other", slug: "other" },
 		{ id: "target", name: "Target", slug: "target" },
+	]);
+	await fixture.seed(tedis, [
+		{
+			id: "anchor",
+			organizationId: input.organizationId,
+			name: "Anchor",
+			slug: "anchor",
+		},
 	]);
 	mocks.member.mockResolvedValue({ role: "owner", status: "active" });
 	mocks.tedis.mockResolvedValue({ id: "anchor" });
@@ -206,14 +225,14 @@ describe("exact fetch approvals", () => {
 		args: {},
 	};
 	async function seed() {
-		setOrganizationMetadata({ sensitiveDataEgressApproval: true });
+		await setOrganizationMetadata({ sensitiveDataEgressApproval: true });
 		mocks.latch.mockResolvedValue({
 			known: true,
 			active: true,
 			latch: { latchedAt: binding.latchedAt },
 		});
 		const result = await client().requestOwnerToolApproval(fetchInput);
-		decide(result.approvalRequestId, "approved", "owner-1");
+		await decide(result.approvalRequestId, "approved", "owner-1");
 		return { ...fetchInput, approvalRequestId: result.approvalRequestId };
 	}
 	it("stores the URL and retained lock in the existing audited approval card", async () => {
@@ -222,7 +241,9 @@ describe("exact fetch approvals", () => {
 		const stored = await card();
 		expect(stored.description).toContain("Fetch https://example.com/page once");
 		expect(stored.description).toContain("lock stays on");
-		expect(auditFor(stored.id)?.metadata.sensitiveDataEgress).toEqual(binding);
+		expect(await auditFor(stored.id)).toMatchObject({
+			metadata: { sensitiveDataEgress: binding },
+		});
 		expect(await client().requestOwnerToolApproval(retry)).toMatchObject({
 			approved: true,
 		});
@@ -232,7 +253,7 @@ describe("exact fetch approvals", () => {
 		"does not consume an approval after %s",
 		async (condition) => {
 			const retry = await seed();
-			if (condition === "disabled") setOrganizationMetadata({});
+			if (condition === "disabled") await setOrganizationMetadata({});
 			if (condition === "ended")
 				mocks.latch.mockResolvedValue({
 					known: true,
@@ -297,7 +318,7 @@ describe("owner skill starts", () => {
 		await expect(client().requestOwnerToolApproval(skillStart)).rejects.toThrow(
 			/Skill not found/,
 		);
-		expect(cardIds()).toEqual([]);
+		expect(await cardIds()).toEqual([]);
 	});
 });
 describe("owner gateway approvals", () => {
@@ -326,16 +347,16 @@ describe("owner gateway approvals", () => {
 			approvalRequestId: first.approvalRequestId,
 			status: "pending",
 		});
-		decide(first.approvalRequestId, "approved", "user:owner-1");
+		await decide(first.approvalRequestId, "approved", "user:owner-1");
 		expect(
 			await client().requestOwnerToolApproval({
 				...enrollment,
 				approvalRequestId: first.approvalRequestId,
 			}),
 		).toMatchObject({ approved: true });
-		expect(cardIds()).toHaveLength(1);
+		expect(await cardIds()).toHaveLength(1);
 		expect(await consumedAt()).toEqual(expect.any(String));
-		expect(cardIds()).toHaveLength(1);
+		expect(await cardIds()).toHaveLength(1);
 	});
 
 	const ownMachineEnrollment = {
@@ -461,7 +482,7 @@ describe("owner gateway approvals", () => {
 			resolvedBy: "policy",
 			payload: { consumedAt: expect.any(String) },
 		});
-		expect(cardIds()).toHaveLength(1);
+		expect(await cardIds()).toHaveLength(1);
 	});
 	it("creates an audited pending request in the existing OS queue", async () => {
 		const result = await client().requestOwnerToolApproval(input);
@@ -472,8 +493,8 @@ describe("owner gateway approvals", () => {
 			actionType: "mcp.tool_call",
 			payload: { initiatedByUserId: "owner-1", args: input.args },
 		});
-		expect(auditFor(result.approvalRequestId)).toMatchObject({
-			actor_id: "owner-1",
+		expect(await auditFor(result.approvalRequestId)).toMatchObject({
+			actorId: "owner-1",
 			action: "approval.requested",
 		});
 		expect(await consumedAt()).toBeUndefined();
@@ -498,7 +519,7 @@ describe("owner gateway approvals", () => {
 		await expect(client().requestOwnerToolApproval(input)).rejects.toThrow(
 			/owner or admin/,
 		);
-		expect(cardIds()).toEqual([]);
+		expect(await cardIds()).toEqual([]);
 	});
 	// Live 24 Oct 2026: withServiceAuth leaves context.organizationId unset, so
 	// every production request was refused as an organization mismatch.
@@ -507,7 +528,7 @@ describe("owner gateway approvals", () => {
 			context: {
 				authType: "service-binding",
 				db: fixture.db,
-				env: { ENVIRONMENT: "production" },
+				env: { ENVIRONMENT: "production" } as CloudflareEnv,
 				headers: new Headers({
 					"X-Service-Binding": "true",
 					"X-Tedix-Org-Id": orgHeader,
@@ -555,24 +576,24 @@ describe("owner gateway approvals", () => {
 				"target",
 				input.userId,
 			);
-			expect(cardIds()).toEqual([]);
+			expect(await cardIds()).toEqual([]);
 		},
 	);
 	it("refuses an approval for another organization than the header names", async () => {
 		await expect(
 			headerOnlyClient("org-2").requestOwnerToolApproval(input),
 		).rejects.toThrow(/does not match the gateway context/);
-		expect(cardIds()).toEqual([]);
+		expect(await cardIds()).toEqual([]);
 	});
 	it("requires a trusted service binding", async () => {
 		await expect(
 			client("user").requestOwnerToolApproval(input),
 		).rejects.toThrow();
-		expect(cardIds()).toEqual([]);
+		expect(await cardIds()).toEqual([]);
 	});
 	async function seed(status = "approved") {
 		const result = await client().requestOwnerToolApproval(input);
-		decide(
+		await decide(
 			result.approvalRequestId,
 			status,
 			status === "approved" ? "owner-1" : null,
@@ -748,7 +769,7 @@ describe("owner gateway approvals", () => {
 			},
 		};
 		const created = await client().requestOwnerToolApproval(bound);
-		decide(created.approvalRequestId, "approved", "owner-1");
+		await decide(created.approvalRequestId, "approved", "owner-1");
 		const retry = { ...bound, approvalRequestId: created.approvalRequestId };
 		mocks.policyRevisions.mockResolvedValue([
 			{ ...revision, revokedAt: "2026-01-01" },
@@ -790,7 +811,7 @@ describe("owner gateway approvals", () => {
 			target: { ...input.target, dispatchHash: "reviewed" },
 		};
 		const created = await client().requestOwnerToolApproval(call);
-		decide(created.approvalRequestId, "approved", "owner-1");
+		await decide(created.approvalRequestId, "approved", "owner-1");
 		const retry = {
 			...call,
 			appSlug: "example-unified",
@@ -843,9 +864,11 @@ describe("owner gateway approvals", () => {
 			resolution: "Starting runs run without approval (platform default)",
 			payload: { platformOperation: "runs", initiatedByTediId: "tedi-1" },
 		});
-		expect(auditFor(result.approvalRequestId)).toMatchObject({
+		expect(
+			await auditFor(result.approvalRequestId, "approval.approved"),
+		).toMatchObject({
 			action: "approval.approved",
-			actor_type: "tedi",
+			actorType: "tedi",
 			metadata: { resolvedBy: "policy" },
 		});
 	});
@@ -879,11 +902,19 @@ describe("agent exact native approvals", () => {
 		args: { items: [{ label: "Home", url: "/" }] },
 	};
 	function seedWork(version: number) {
-		fixture.sqlite
-			.prepare(
-				"INSERT INTO work_items(id,org_id,title,disposition,accountable_owner_type,accountable_owner_id,created_at,version,admission_spec_revision) VALUES(?,'org-1','Approval','accepted','user','owner-1','2026-11-21',?,'test')",
-			)
-			.run(workItemId, version);
+		return fixture.seed(workItems, [
+			{
+				id: workItemId,
+				orgId: input.organizationId,
+				title: "Approval",
+				disposition: "accepted",
+				accountableOwnerType: "user",
+				accountableOwnerId: "owner-1",
+				createdAt: "2026-11-21",
+				version,
+				admissionSpecRevision: "test",
+			},
+		]);
 	}
 	beforeEach(() => {
 		mocks.agent.mockResolvedValue({
@@ -924,16 +955,16 @@ describe("agent exact native approvals", () => {
 				args: call.args,
 				target: call.target,
 			});
-			expect(auditFor(first.approvalRequestId)).toMatchObject({
-				actor_type: "external_agent",
-				actor_id: requestingAgent.principalId,
+			expect(await auditFor(first.approvalRequestId)).toMatchObject({
+				actorType: "external_agent",
+				actorId: requestingAgent.principalId,
 			});
 			expect(await client().requestOwnerToolApproval(call)).toMatchObject({
 				approvalRequestId: first.approvalRequestId,
 				status: "pending",
 				approved: false,
 			});
-			expect(cardIds()).toHaveLength(1);
+			expect(await cardIds()).toHaveLength(1);
 			expect(await consumedAt()).toBeUndefined();
 		},
 	);
@@ -961,8 +992,8 @@ describe("agent exact native approvals", () => {
 		expect(await client().requestOwnerToolApproval(connected)).toMatchObject({
 			approvalRequestId: first.approvalRequestId,
 		});
-		expect(cardIds()).toHaveLength(1);
-		decide(first.approvalRequestId, "approved", "user:owner-1");
+		expect(await cardIds()).toHaveLength(1);
+		await decide(first.approvalRequestId, "approved", "user:owner-1");
 		const retry = { ...connected, approvalRequestId: first.approvalRequestId };
 		expect(await client().requestOwnerToolApproval(retry)).toMatchObject({
 			approved: false,
@@ -992,7 +1023,7 @@ describe("agent exact native approvals", () => {
 			).toMatchObject({ approved: false });
 		}
 		expect(await consumedAt()).toBeUndefined();
-		seedWork(5);
+		await seedWork(5);
 		// The read saw version 4, but an edit won before the atomic claim.
 		expect(
 			await client().requestOwnerToolApproval({
@@ -1000,7 +1031,10 @@ describe("agent exact native approvals", () => {
 				replayUserId: "owner-1",
 			}),
 		).toMatchObject({ approved: false });
-		fixture.sqlite.exec("UPDATE work_items SET version=4");
+		await fixture.pg
+			.update(workItems)
+			.set({ version: 4 })
+			.where(eq(workItems.id, workItemId));
 		expect(
 			await client().requestOwnerToolApproval({
 				...replay,
@@ -1034,7 +1068,7 @@ describe("agent exact native approvals", () => {
 				target: { transport: "mcp" },
 			}),
 		).rejects.toThrow(/live Work Attempt/);
-		expect(cardIds()).toEqual([]);
+		expect(await cardIds()).toEqual([]);
 	});
 	it.each([
 		"revoked",
@@ -1077,7 +1111,7 @@ describe("agent exact native approvals", () => {
 				...(mode === "external" ? { target: { transport: "external" } } : {}),
 			}),
 		).rejects.toThrow();
-		expect(cardIds()).toEqual([]);
+		expect(await cardIds()).toEqual([]);
 	});
 	it("returns the open card to a retry from a later Attempt or with other arguments", async () => {
 		const first = await client().requestOwnerToolApproval(call);
@@ -1117,7 +1151,7 @@ describe("agent exact native approvals", () => {
 			forEarlierCall: true,
 		});
 		expect((await card()).payload.args).toEqual(call.args);
-		expect(cardIds()).toHaveLength(1);
+		expect(await cardIds()).toHaveLength(1);
 	});
 });
 
@@ -1136,7 +1170,7 @@ describe("owner role delegation", () => {
 				status: "self_authorized",
 				approvedUserId: "owner-1",
 			});
-			expect(cardIds()).toEqual([]);
+			expect(await cardIds()).toEqual([]);
 		},
 	);
 	it("shows the required role before approval and grants only the active approver", async () => {
@@ -1148,7 +1182,7 @@ describe("owner role delegation", () => {
 		expect((await card()).description).toContain(
 			"Only an owner can run this tool",
 		);
-		decide(created.approvalRequestId, "approved", "user:approver-1");
+		await decide(created.approvalRequestId, "approved", "user:approver-1");
 		const retry = {
 			...ownerOnly,
 			approvalRequestId: created.approvalRequestId,
@@ -1181,5 +1215,5 @@ it("refuses an admin's direct call to an owner-only tool", async () => {
 			target: { ...input.target, requiredRole: "owner" },
 		}),
 	).rejects.toThrow("Only an owner can run this tool");
-	expect(cardIds()).toEqual([]);
+	expect(await cardIds()).toEqual([]);
 });

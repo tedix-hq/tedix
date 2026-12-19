@@ -1,7 +1,12 @@
-import { chatDispatchIdempotency } from "@tedix/db/schema/chat-dispatch-idempotency";
-import { tediRuntimeEvents } from "@tedix/db/schema/runtime-event-ledgers";
+import {
+	chatDispatchIdempotency,
+	organizations,
+	tediRuntimeEvents,
+	tedis,
+} from "@tedix/db/schema-pg/core";
+import { asc, inArray } from "drizzle-orm";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { createApiSqliteFixture } from "./__tests__/api-sqlite";
+import { createApiPostgresFixture } from "./__tests__/api-postgres";
 import {
 	findOrphanRuns,
 	getOrphanRunHealth,
@@ -51,7 +56,6 @@ function mapping(
 	organizationId = ORG,
 ): DispatchMapping {
 	return {
-		id: `mapping:${idempotencyKey}`,
 		tediId: TEDI,
 		organizationId,
 		conversationId: CONVERSATION,
@@ -61,29 +65,40 @@ function mapping(
 	};
 }
 
-function setup(
+async function setup(
 	initialEvents: RuntimeEvent[],
 	dispatchMappings: DispatchMapping[] = [],
 ) {
-	const fixture = createApiSqliteFixture();
-	const events = fixture.rows<RuntimeEvent>(tediRuntimeEvents, initialEvents);
-	fixture.seed(chatDispatchIdempotency, dispatchMappings);
+	const fixture = await createApiPostgresFixture();
+	await fixture.seed(
+		organizations,
+		[ORG, OTHER_ORG].map((id) => ({ id, name: id, slug: id })),
+	);
+	await fixture.seed(tedis, [
+		{ id: TEDI, organizationId: ORG, name: TEDI, slug: TEDI },
+	]);
+	await fixture.seed(tediRuntimeEvents, initialEvents);
+	await fixture.seed(chatDispatchIdempotency, dispatchMappings);
 	return {
 		db: fixture.db,
-		events,
+		recordEvent: (row: RuntimeEvent) => fixture.seed(tediRuntimeEvents, [row]),
 		settlements: () =>
-			events.filter(
-				(row) => row.kind === "run.completed" || row.kind === "run.failed",
-			),
+			fixture.read(tediRuntimeEvents, {
+				where: inArray(tediRuntimeEvents.kind, ["run.completed", "run.failed"]),
+				orderBy: [asc(tediRuntimeEvents.runId)],
+			}),
 	};
 }
 
 describe("orphan-run sweep", () => {
 	it("settles only the oldest orphan within the tick limit and leaves the rest for the next tick", async () => {
-		const { db, settlements } = setup([start("newer"), start("oldest", 18)]);
+		const { db, settlements } = await setup([
+			start("newer"),
+			start("oldest", 18),
+		]);
 
 		await sweepOrphanRuns(db, { ...OPTIONS, limit: 1 });
-		expect(settlements()).toMatchObject([
+		expect(await settlements()).toMatchObject([
 			{
 				runId: "oldest",
 				kind: "run.failed",
@@ -97,7 +112,7 @@ describe("orphan-run sweep", () => {
 	});
 
 	it("calls onSealed once per settled child and continues after a parent write fails", async () => {
-		const { db, settlements } = setup([
+		const { db, settlements } = await setup([
 			start("first-child", 17),
 			start("second-child"),
 		]);
@@ -107,7 +122,7 @@ describe("orphan-run sweep", () => {
 			.mockResolvedValue(true);
 
 		const result = await sweepOrphanRuns(db, { ...OPTIONS, onSealed });
-		expect(settlements().map((event) => event.runId)).toEqual([
+		expect((await settlements()).map((event) => event.runId)).toEqual([
 			"first-child",
 			"second-child",
 		]);
@@ -130,7 +145,7 @@ describe("orphan-run sweep", () => {
 	});
 
 	it("leaves runs with recent output, tool activity, heartbeats or retries alone", async () => {
-		const { db } = setup([
+		const { db } = await setup([
 			start("streaming"),
 			event("streaming", "message.delta", 2),
 			start("using-tools"),
@@ -145,7 +160,7 @@ describe("orphan-run sweep", () => {
 	});
 
 	it("does not select failed or canceled runs again", async () => {
-		const { db } = setup([
+		const { db } = await setup([
 			start("failed"),
 			event("failed", "run.failed", 10),
 			start("canceled"),
@@ -156,19 +171,19 @@ describe("orphan-run sweep", () => {
 	});
 
 	it("leaves a run parked until its approval is resolved", async () => {
-		const { db, events } = setup([
+		const { db, recordEvent } = await setup([
 			start("approval-run"),
 			event("approval-run", "approval.requested", 10),
 		]);
 
 		expect(await findOrphanRuns(db, OPTIONS)).toEqual([]);
-		events.push(event("approval-run", "approval.resolved", 9));
+		await recordEvent(event("approval-run", "approval.resolved", 9));
 		const result = await sweepOrphanRuns(db, OPTIONS);
 		expect(result.sweptRunIds).toEqual(["approval-run"]);
 	});
 
 	it("only settles an enqueue receipt if its mapped run has no evidence of progress or completion", async () => {
-		const { db } = setup(
+		const { db } = await setup(
 			[
 				start("completed-dispatch"),
 				event("completed-backend", "run.completed", 10),
@@ -188,7 +203,7 @@ describe("orphan-run sweep", () => {
 	});
 
 	it("recovers a successful reply but does not promote subprocess output or a failed reply", async () => {
-		const { db, settlements } = setup([
+		const { db, settlements } = await setup([
 			start("finished-reply", 19),
 			event("finished-reply", "message.completed", 10),
 			start("finished-subprocess", 18),
@@ -213,24 +228,24 @@ describe("orphan-run sweep", () => {
 		]);
 
 		await sweepOrphanRuns(db, OPTIONS);
-		const terminalEvents = settlements();
+		const terminalEvents = await settlements();
 		expect(terminalEvents).toMatchObject([
+			{ runId: "failed-reply", kind: "run.failed" },
 			{
 				runId: "finished-reply",
 				kind: "run.completed",
 				runtimeMetadata: { recoveredFrom: "terminal_lost" },
 			},
 			{ runId: "finished-subprocess", kind: "run.failed" },
-			{ runId: "failed-reply", kind: "run.failed" },
 			{ runId: "reply-with-error", kind: "run.failed" },
 		]);
-		expect(terminalEvents[0]?.payload).not.toHaveProperty("reason");
+		expect(terminalEvents[1]?.payload).not.toHaveProperty("reason");
 	});
 });
 
 describe("orphan-run health", () => {
 	it("reports exact counts without leaking foreign starts or using foreign events as evidence", async () => {
-		const { db } = setup([
+		const { db } = await setup([
 			start("local-run"),
 			start("foreign-run", 16, OTHER_ORG),
 			event("local-run", "run.completed", 10, { organizationId: OTHER_ORG }),
@@ -251,7 +266,7 @@ describe("orphan-run health", () => {
 	});
 
 	it("does not let a foreign approval resolution unpark a waiting run", async () => {
-		const { db } = setup([
+		const { db } = await setup([
 			start("approval-run"),
 			event("approval-run", "approval.requested", 10),
 			event("approval-run", "approval.resolved", 9, {
@@ -264,7 +279,7 @@ describe("orphan-run health", () => {
 	});
 
 	it("ignores foreign dispatch mappings and foreign evidence for local mappings", async () => {
-		const { db } = setup(
+		const { db } = await setup(
 			[
 				start("foreign-mapping", 17),
 				event("local-backend", "run.completed", 10),
@@ -287,7 +302,7 @@ describe("orphan-run health", () => {
 	});
 
 	it("reports lower bounds when more candidates exist than fit in the sample", async () => {
-		const { db } = setup([
+		const { db } = await setup([
 			start("oldest", 18),
 			event("oldest", "message.completed", 10),
 			start("second", 17),

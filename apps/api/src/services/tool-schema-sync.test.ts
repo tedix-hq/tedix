@@ -1,11 +1,12 @@
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
 import type { ToolSchemaSyncInput } from "@tedix/api-contract/contracts/tool-schema-sync";
 import * as toolJsonSchema from "@tedix/api-contract/utils/tool-json-schema";
-import { apps, appTools, type AppTool } from "@tedix/db/schema";
+import type { AppTool } from "@tedix/db/schema";
+import { apps, appTools, organizations } from "@tedix/db/schema-pg/core";
 import { isMcpToolVisibleToCaller } from "@tedix/mcp-shared/auth/tool-scopes";
 import { describe, expect, it, vi } from "vite-plus/test";
 import * as z from "zod";
-import { createApiSqliteFixture } from "../rpc/routers/__tests__/api-sqlite";
+import { createApiPostgresFixture } from "../rpc/routers/__tests__/api-postgres";
 import { pruneRetiredToolProjections } from "./tool-projection-sync";
 import { planToolSchemaSyncProjection } from "./tool-schema-sync-plan";
 import { runToolSchemaSync } from "./tool-schema-sync";
@@ -33,9 +34,13 @@ function rpcTool(
 	};
 }
 
-function makeFixture(rows: ReturnType<typeof rpcTool>[] = []) {
-	const { db, seed } = createApiSqliteFixture({ maxBoundParams: 100 });
-	seed(apps, [
+async function makeFixture(
+	rows: (typeof appTools.$inferInsert)[] = [],
+	options?: Parameters<typeof createApiPostgresFixture>[0],
+) {
+	const { db, seed } = await createApiPostgresFixture(options);
+	await seed(organizations, [{ id: "org-test", name: "Test", slug: "test" }]);
+	await seed(apps, [
 		{
 			id: TEST_ADMIN_APP_ID,
 			organizationId: "org-test",
@@ -43,38 +48,65 @@ function makeFixture(rows: ReturnType<typeof rpcTool>[] = []) {
 			slug: "tedix",
 		},
 	]);
-	seed(appTools, rows);
+	await seed(appTools, rows);
 	return {
 		db,
-		tools: () => db.query.appTools.findMany(),
+		tools: () => db.query.appTools.findMany({ orderBy: { id: "asc" } }),
 		sync: (options: ToolSchemaSyncInput = {}) =>
 			runToolSchemaSync(db, { apply: true, ...options }),
 	};
 }
 
 async function synchronizedTool() {
-	const fixture = makeFixture([rpcTool("get_tedis_status", "tedis/getStatus")]);
+	const fixture = await makeFixture([
+		rpcTool("get_tedis_status", "tedis/getStatus"),
+	]);
 	await fixture.sync();
 	const [row] = await fixture.tools();
 	return { ...row!, schemaSyncedAt: null };
 }
 
 describe("schema-only sync", () => {
-	it("rethrows a transient provenance write failure so the workflow can retry", async () => {
-		const fixture = makeFixture([await synchronizedTool()]);
-		vi.spyOn(fixture.db, "batch").mockRejectedValue(
-			new Error('Failed query: update "app_tools"', {
-				cause: new Error(
-					"D1_ERROR: internal error; reference = fictional [code: 7500]",
-				),
-			}),
-		);
-		await expect(fixture.sync()).rejects.toThrow("Failed query");
-	});
+	it.each([
+		[
+			"Postgres",
+			Object.assign(new Error("serialization failure"), { code: "40001" }),
+		],
+		[
+			"D1",
+			new Error("D1_ERROR: internal error; reference = fictional [code: 7500]"),
+		],
+	])(
+		"rethrows a transient %s provenance write failure so the workflow can retry",
+		async (_store, cause) => {
+			const failure = new Error('Failed query: update "app_tools"', { cause });
+			let injectFailure = true;
+			const fixture = await makeFixture([await synchronizedTool()], {
+				onQuery(query) {
+					if (
+						injectFailure &&
+						/^\s*update "app_tools" set "schema_synced_at"/i.test(query)
+					) {
+						injectFailure = false;
+						throw failure;
+					}
+				},
+			});
+			const before = await fixture.tools();
+			await expect(fixture.sync()).rejects.toBe(failure);
+			expect(await fixture.tools()).toEqual(before);
+			expect(await fixture.sync()).toMatchObject({ inSync: 1, failed: 0 });
+			expect(await fixture.tools()).toMatchObject([
+				{ schemaSyncedAt: expect.any(String) },
+			]);
+		},
+	);
 
 	it("does not certify provenance or write a partial projection when conversion fails", async () => {
 		const row = await synchronizedTool();
-		const fixture = makeFixture([{ ...row, inputSchema: { type: "object" } }]);
+		const fixture = await makeFixture([
+			{ ...row, inputSchema: { type: "object" } },
+		]);
 		const before = await fixture.tools();
 		const outputConverter = vi
 			.spyOn(toolJsonSchema, "zodToStructuredOutputJsonSchema")
@@ -110,7 +142,7 @@ describe("schema-only sync", () => {
 		const first = rpcTool("a_drifted", "tedis/getStatus");
 		const second = rpcTool("b_drifted", "tedis/getStatus");
 		const excluded = rpcTool("excluded", "missing/router");
-		const fixture = makeFixture([
+		const fixture = await makeFixture([
 			first,
 			second,
 			excluded,
@@ -152,7 +184,7 @@ describe("schema-only sync", () => {
 	])(
 		"applies the stale-tool pruning policy ($pruneStale)",
 		async ({ pruneStale, status, remaining }) => {
-			const fixture = makeFixture([
+			const fixture = await makeFixture([
 				rpcTool("stale", "tedis/probeRemovedRuntime"),
 				rpcTool("external", "tedis/probeRemovedRuntime", {
 					config: { transport: "external" },
@@ -168,7 +200,7 @@ describe("schema-only sync", () => {
 	);
 
 	it("injects the caller organization only for caller-scoped routes", async () => {
-		const fixture = makeFixture([
+		const fixture = await makeFixture([
 			rpcTool("list_members", "members/listMembers"),
 			rpcTool("cancel_organization", "organizations/cancel"),
 		]);
@@ -210,7 +242,7 @@ describe("tool projection", () => {
 			],
 		},
 	])("does not enable native transport for $name", async ({ rows }) => {
-		const fixture = makeFixture(rows);
+		const fixture = await makeFixture(rows);
 		await fixture.sync({
 			mode: "projection",
 			endpoints: ["organizations/get"],
@@ -221,8 +253,9 @@ describe("tool projection", () => {
 	});
 
 	it("fails closed when an explicit projection router resolves no contracts", async () => {
+		const fixture = await makeFixture();
 		await expect(
-			makeFixture().sync({
+			fixture.sync({
 				mode: "projection",
 				apply: false,
 				router: "missingRouter",
@@ -257,7 +290,7 @@ describe("tool projection", () => {
 	});
 
 	it("prunes retired RPC tools once and preserves active and external bindings", async () => {
-		const fixture = makeFixture([
+		const fixture = await makeFixture([
 			rpcTool("old_exchange_name", "tokenExchange/exchange"),
 			rpcTool("events_emit", "plugins/events/emit"),
 			rpcTool("track_widget_lifecycle", "analytics/trackWidgetLifecycle"),
@@ -383,7 +416,7 @@ describe("tool projection", () => {
 	])(
 		"rejects a collision on $toolId before writing",
 		async ({ endpoint, toolId, overrideBoth }) => {
-			const fixture = makeFixture();
+			const fixture = await makeFixture();
 			await expect(
 				fixture.sync({
 					mode: "projection",
@@ -404,7 +437,7 @@ describe("tool projection", () => {
 			blastRadius: "single_resource",
 		};
 		const reads = ["history", "resolve"];
-		const fixture = makeFixture(
+		const fixture = await makeFixture(
 			reads.map((read) =>
 				rpcTool(`legacy_${read}`, `routingMode/${read}`, {
 					annotations: { readOnlyHint: false },
@@ -457,7 +490,7 @@ describe("tool projection", () => {
 			"workInteractions/requestCardChanges",
 			{ writeCapability: "write", meta },
 		);
-		const fixture = makeFixture([read, write]);
+		const fixture = await makeFixture([read, write]);
 		const before = await fixture.tools();
 		const { items } = await fixture.sync({
 			mode: "projection",

@@ -2,6 +2,18 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite-plus";
 import { sharedTestConfig } from "../../scripts/vite/task-config";
 
+const postgresTests = [
+	"src/rpc/routers/cognitive-runtime.orphan-sweep.test.ts",
+	"src/rpc/routers/cognitive-runtime.test.ts",
+	"src/rpc/routers/mcp-owner-tool-approval.test.ts",
+	"src/services/tool-schema-sync.test.ts",
+];
+const excludes = [
+	"**/node_modules/**",
+	"**/dist/**",
+	"src/**/*.workerd.test.ts",
+];
+
 export default defineConfig({
 	resolve: {
 		alias: {
@@ -15,8 +27,21 @@ export default defineConfig({
 		},
 	},
 	test: {
-		// Real-runtime tests run from vitest.workerd.config.ts (`test:workerd`).
-		exclude: ["**/node_modules/**", "**/dist/**", "src/**/*.workerd.test.ts"],
+		projects: [
+			{
+				extends: true,
+				// Real-runtime tests run from vitest.workerd.config.ts.
+				test: { name: "node", exclude: [...excludes, ...postgresTests] },
+			},
+			{
+				extends: true,
+				test: {
+					name: "postgres",
+					include: postgresTests,
+					globalSetup: "../../packages/db/src/test/postgres-global-setup.ts",
+				},
+			},
+		],
 		// A package-local config REPLACES the root one rather than merging, so the
 		// shared bounds have to be spread back in or this suite silently drops to
 		// vitest's 5s default. See scripts/vite/task-config.ts.
