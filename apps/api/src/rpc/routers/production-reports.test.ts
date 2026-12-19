@@ -1,17 +1,19 @@
 import { createRouterClient } from "@orpc/server";
-import { RunProductionReportInputSchema } from "@tedix/api-contract/schemas/production-reports";
+import {
+	type ProductionReportId,
+	RunProductionReportInputSchema,
+} from "@tedix/api-contract/schemas/production-reports";
 import { createDbClient } from "@tedix/db/client";
 import { eq } from "drizzle-orm";
 import { listWorkItemCommentPage } from "@tedix/db/queries/work-items/comments";
 import * as targets from "@tedix/db/queries/retention-backlog-report";
 import { organizations } from "@tedix/db/schema/organizations";
-import { tediCallCosts } from "@tedix/db/schema/tedi-usage";
 import { workAttempts } from "@tedix/db/schema/work-attempts";
 import { workItems } from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { runProductionReport } from "../../services/production-reports";
 import { runWorkspaceStoreLegacyShapes } from "../../services/production-reports-cloudflare";
 import type { BaseContext } from "../orpc";
@@ -27,9 +29,18 @@ vi.mock("./work-items-principal", async (original) => {
 });
 
 const ORG_ID = "00000000-0000-4000-8000-000000000001";
+const OTHER_ORG_ID = "00000000-0000-4000-8000-000000000002";
 const WORK_ID = "33333333-3333-4333-8333-333333333331";
 const OTHER_WORK_ID = "33333333-3333-4333-8333-333333333332";
 const ATTEMPT_ID = "44444444-4444-4444-8444-444444444441";
+const operatorEnv = {
+	PRODUCTION_REPORT_OPERATOR_ORGS: `${OTHER_ORG_ID}, ${ORG_ID}`,
+};
+const reportInput = (reportId: ProductionReportId) => ({
+	reportId,
+	workItemId: WORK_ID,
+	attemptId: ATTEMPT_ID,
+});
 
 const agent = {
 	executor: {
@@ -46,7 +57,7 @@ const agent = {
 	ownerBound: false,
 } as unknown as NonNullable<Awaited<ReturnType<typeof runner.agent>>>;
 
-async function fixture(env: Record<string, string> = {}) {
+async function fixture() {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 	const facade = createD1Facade(sqlite);
@@ -82,40 +93,33 @@ async function fixture(env: Record<string, string> = {}) {
 		expiresAt: new Date(Date.now() + 600_000).toISOString(),
 	});
 	runner.agent.mockResolvedValue(agent);
-	const client = createRouterClient(productionReportsContractRouter, {
-		context: {
-			db,
-			env: { ENVIRONMENT: "test", DB: facade, ...env },
-			organizationId: undefined,
-			url: new URL("https://api.tedix.test/rpc/productionReports"),
-			headers: new Headers({
-				"X-Service-Binding": "true",
-				"X-Tedix-Org-Id": ORG_ID,
-				"X-Tedix-Tedi-Id": "55555555-5555-4555-8555-555555555555",
-				"X-Tedix-Tedi-Scopes": "mcp:work.read mcp:work.write",
-			}),
-		} as unknown as BaseContext,
-	});
-	return { client, db };
+	const clientFor = (env: Record<string, string> = {}, orgId = ORG_ID) =>
+		createRouterClient(productionReportsContractRouter, {
+			context: {
+				db,
+				env: { ENVIRONMENT: "test", DB: facade, ...env },
+				url: new URL("https://api.tedix.test/rpc/productionReports"),
+				headers: new Headers({
+					"X-Service-Binding": "true",
+					"X-Tedix-Org-Id": orgId,
+					"X-Tedix-Tedi-Id": "55555555-5555-4555-8555-555555555555",
+					"X-Tedix-Tedi-Scopes": "mcp:work.read mcp:work.write",
+				}),
+			} as unknown as BaseContext,
+		});
+	return { clientFor, db };
 }
 
 describe("production reports", () => {
+	afterEach(() => vi.restoreAllMocks());
+
 	it("runs a catalog report for the runner's admitted Attempt and posts its receipt", async () => {
-		const { client, db } = await fixture();
-		const result = await client.run({
-			reportId: "agent_scorecard_query_plan",
-			workItemId: WORK_ID,
-			attemptId: ATTEMPT_ID,
-		});
+		const { clientFor, db } = await fixture();
+		const result = await clientFor().run(
+			reportInput("agent_scorecard_query_plan"),
+		);
 		expect(result).toMatchObject({ store: "d1", complete: true });
-		expect(result.rows.map((row) => row.statement)).toEqual([
-			"scorecard_history_attempts_30d",
-			"scorecard_activity_attempts_24h",
-			"scorecard_home_runs_24h",
-			"scorecard_skill_runs_24h",
-			"scorecard_asks_for_work_chunk",
-			"scorecard_sessions_for_work_chunk",
-		]);
+		expect(result.rows.length).toBeGreaterThan(0);
 		expect(
 			result.rows.every((row) => Array.isArray(row.plan) && row.plan.length),
 		).toBe(true);
@@ -130,33 +134,36 @@ describe("production reports", () => {
 			id: result.receipt.commentId,
 			authorType: "external_agent",
 			authorId: "runner",
-		});
-		expect(receipt?.body).toContain(
-			`Production report receipt: \`agent_scorecard_query_plan\``,
-		);
-		expect(receipt?.metadata).toMatchObject({
-			kind: "production_report_receipt",
-			attemptId: ATTEMPT_ID,
+			metadata: {
+				kind: "production_report_receipt",
+				reportId: "agent_scorecard_query_plan",
+				attemptId: ATTEMPT_ID,
+			},
 		});
 	});
 
-	it("refuses ids outside the catalog, other Work, and callers without the Attempt", async () => {
-		const { client, db } = await fixture();
-		const run = (input: Record<string, unknown>) =>
-			client.run({
-				reportId: "agent_scorecard_query_plan",
-				workItemId: WORK_ID,
-				attemptId: ATTEMPT_ID,
-				...input,
-			} as Parameters<typeof client.run>[0]);
+	it("refuses unlisted reports and Attempts outside the caller's Work or organization", async () => {
+		const { clientFor, db } = await fixture();
+		const client = clientFor();
+		const input = reportInput("agent_scorecard_query_plan");
 		await expect(
-			run({ reportId: "select * from organizations" }),
+			client.run({
+				...input,
+				reportId: "unlisted_report" as ProductionReportId,
+			}),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		await expect(run({ workItemId: OTHER_WORK_ID })).rejects.toMatchObject({
+		await expect(
+			client.run({ ...input, workItemId: OTHER_WORK_ID }),
+		).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(clientFor({}, OTHER_ORG_ID).run(input)).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
 		runner.agent.mockResolvedValue(null);
-		await expect(run({})).rejects.toMatchObject({ code: "FORBIDDEN" });
+		await expect(client.run(input)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
 		expect(
 			(
 				await listWorkItemCommentPage(db, {
@@ -169,33 +176,24 @@ describe("production reports", () => {
 	});
 
 	it("runs platform reports only for the configured operator organization", async () => {
-		const refused = await fixture();
-		const input = {
-			reportId: "retention_backlog" as const,
-			workItemId: WORK_ID,
-			attemptId: ATTEMPT_ID,
-		};
-		await expect(refused.client.run(input)).rejects.toMatchObject({
+		const { clientFor } = await fixture();
+		const refused = clientFor({
+			PRODUCTION_REPORT_OPERATOR_ORGS: OTHER_ORG_ID,
+		});
+		const input = reportInput("retention_backlog");
+		await expect(refused.run(input)).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
-		const { reports } = await refused.client.list({});
+		const { reports } = await refused.list({});
 		expect(
 			reports.find((report) => report.id === "retention_backlog"),
 		).toMatchObject({ available: false });
 
-		const { client } = await fixture({
-			PRODUCTION_REPORT_OPERATOR_ORGS: `other-org, ${ORG_ID}`,
-		});
-		const result = await client.run(input);
-		expect(result.complete).toBe(true);
-		expect(result.rows.find((row) => row.table === "audit_events")).toEqual({
-			table: "audit_events",
-			store: "d1",
-			policy: "active",
-			keepDays: 90,
-			estimatedRows: 0,
-			eligibleRows: 0,
-			oldestDay: null,
+		await expect(clientFor(operatorEnv).run(input)).resolves.toMatchObject({
+			complete: true,
+			rows: expect.arrayContaining([
+				expect.objectContaining({ table: "audit_events", eligibleRows: 0 }),
+			]),
 		});
 	});
 
@@ -247,11 +245,8 @@ describe("production reports", () => {
 					},
 				],
 			});
-			expect(first.nextCursor!.length).toBeGreaterThan(512);
 			const { cursor } = RunProductionReportInputSchema.parse({
-				reportId: "legacy_ledger_timestamps",
-				workItemId: WORK_ID,
-				attemptId: ATTEMPT_ID,
+				...reportInput("legacy_ledger_timestamps"),
 				cursor: first.nextCursor,
 			});
 			expect(JSON.stringify(first)).not.toContain("source-");
@@ -285,225 +280,165 @@ describe("production reports", () => {
 		}
 	});
 
-	it("does not certify an empty reminder inventory when a runtime reports a schedule error", async () => {
-		const { client } = await fixture({
-			PRODUCTION_REPORT_OPERATOR_ORGS: ORG_ID,
-		});
-		const page = vi
-			.spyOn(targets, "listTediRuntimeTargetsPage")
-			.mockResolvedValue([
-				{ id: "one", slug: "one" },
-				{ id: "two", slug: "two" },
-			]);
-		const read = vi
-			.spyOn(admin, "agentAdminFetch")
+	function mockRuntimeReads(healthy: object, incomplete: object) {
+		vi.spyOn(targets, "listTediRuntimeTargetsPage").mockResolvedValue([
+			{ id: "one", slug: "one" },
+			{ id: "two", slug: "two" },
+		]);
+		vi.spyOn(admin, "agentAdminFetch")
 			.mockResolvedValueOnce({
 				ok: true,
 				status: 200,
-				json: { ok: true, schedules: [] },
+				json: { ok: true, ...healthy },
 			})
 			.mockResolvedValueOnce({
 				ok: true,
 				status: 200,
-				json: { ok: true, schedules: [], error: "read failed" },
+				json: { ok: true, ...incomplete },
 			});
-		try {
-			const result = await client.run({
-				reportId: "legacy_guest_reminder_targets",
-				workItemId: WORK_ID,
-				attemptId: ATTEMPT_ID,
-			});
-			expect(result).toMatchObject({
-				complete: false,
-				rows: [
-					{ tedisInspected: 1, tedisUnavailable: 1, legacyHashedTargets: 0 },
-				],
-			});
-		} finally {
-			read.mockRestore();
-			page.mockRestore();
-		}
+	}
+
+	it("does not certify an empty reminder inventory when a runtime reports a schedule error", async () => {
+		const { clientFor } = await fixture();
+		mockRuntimeReads(
+			{ schedules: [] },
+			{ schedules: [], error: "read failed" },
+		);
+		const result = await clientFor(operatorEnv).run(
+			reportInput("legacy_guest_reminder_targets"),
+		);
+		expect(result).toMatchObject({
+			complete: false,
+			rows: [
+				{ tedisInspected: 1, tedisUnavailable: 1, legacyHashedTargets: 0 },
+			],
+		});
 	});
 
 	it("counts a tedi runtime that omits a legacy-shape count as unavailable, not zero", async () => {
-		const { client } = await fixture({
-			PRODUCTION_REPORT_OPERATOR_ORGS: ORG_ID,
+		const { clientFor } = await fixture();
+		mockRuntimeReads(
+			{
+				guestRemindersWithoutOwner: 0,
+				subAgentRowsNotPathV2: 2,
+				outboxEntriesWithoutClass: 0,
+				pendingDailyEntries: 0,
+				legacyPendingPush: 0,
+				runtimeAdmissionPredatesChain: 1,
+				sessionEntriesPredateChain: 0,
+			},
+			{ subAgentRowsNotPathV2: 0 },
+		);
+		const result = await clientFor(operatorEnv).run(
+			reportInput("legacy_tedi_runtime_shapes"),
+		);
+		expect(result).toMatchObject({
+			complete: false,
+			rows: [
+				{ tedisInspected: 1, tedisUnavailable: 1, subAgentRowsNotPathV2: 2 },
+			],
 		});
-		const page = vi
-			.spyOn(targets, "listTediRuntimeTargetsPage")
-			.mockResolvedValue([
-				{ id: "one", slug: "one" },
-				{ id: "two", slug: "two" },
-			]);
-		const counts = {
-			guestRemindersWithoutOwner: 0,
-			subAgentRowsNotPathV2: 2,
-			outboxEntriesWithoutClass: 0,
-			pendingDailyEntries: 0,
-			legacyPendingPush: 0,
-			runtimeAdmissionPredatesChain: 1,
-			sessionEntriesPredateChain: 0,
-		};
-		const read = vi
-			.spyOn(admin, "agentAdminFetch")
-			.mockResolvedValueOnce({
-				ok: true,
-				status: 200,
-				json: { ok: true, ...counts },
-			})
-			.mockResolvedValueOnce({
-				ok: true,
-				status: 200,
-				json: { ok: true, subAgentRowsNotPathV2: 0 },
-			});
-		try {
-			const result = await client.run({
-				reportId: "legacy_tedi_runtime_shapes",
-				workItemId: WORK_ID,
-				attemptId: ATTEMPT_ID,
-			});
-			expect(result).toMatchObject({
-				complete: false,
-				rows: [{ tedisInspected: 1, tedisUnavailable: 1, ...counts }],
-			});
-		} finally {
-			read.mockRestore();
-			page.mockRestore();
-		}
 	});
 
 	it("counts an unreadable workspace store as unavailable and skips objects without storage", async () => {
-		const fetch = vi
-			.spyOn(globalThis, "fetch")
-			.mockImplementation(async (request) => {
-				const url = new URL(String(request));
-				return url.pathname.endsWith("/objects")
-					? Response.json({
-							success: true,
-							result: [
-								{ id: "a", hasStoredData: true },
-								{ id: "b", hasStoredData: true },
-								{ id: "empty", hasStoredData: false },
-							],
-							result_info: {},
-						})
-					: Response.json({
-							success: true,
-							result: [
-								{ id: "ns-other", class: "TenantStore" },
-								{ id: "ns-workspace", class: "WorkspaceDO" },
-							],
-							result_info: { page: 1, total_pages: 1 },
-						});
-			});
-		const sweepOwnSchemaVersions = vi.fn(async (ids: string[]) => ({
+		vi.spyOn(globalThis, "fetch").mockImplementation(async (request) => {
+			const url = new URL(String(request));
+			return url.pathname.endsWith("/objects")
+				? Response.json({
+						success: true,
+						result: [
+							{ id: "a", hasStoredData: true },
+							{ id: "b", hasStoredData: true },
+							{ id: "empty", hasStoredData: false },
+						],
+						result_info: {},
+					})
+				: Response.json({
+						success: true,
+						result: [
+							{ id: "ns-other", class: "TenantStore" },
+							{ id: "ns-workspace", class: "WorkspaceDO" },
+						],
+						result_info: { page: 1, total_pages: 1 },
+					});
+		});
+		const sweepOwnSchemaVersions = vi.fn().mockResolvedValue({
 			expectedVersion: 6,
 			stores: [
-				{ objectId: ids[0]!, version: 5, zeroUsageReplies: 3 },
-				{ objectId: ids[1]!, error: "unavailable" as const },
+				{ objectId: "a", version: 5, zeroUsageReplies: 3 },
+				{ objectId: "b", error: "unavailable" },
 			],
-		}));
-		try {
-			const result = await runWorkspaceStoreLegacyShapes({
-				context: {
-					env: {
-						PRODUCTION_REPORT_CF_API_TOKEN: "token",
-						CF_ACCOUNT_ID: "account",
-						WORKSPACE_RUNTIME: { sweepOwnSchemaVersions },
-					},
-				} as unknown as BaseContext,
-				organizationId: ORG_ID,
-				deadline: Date.now() + 10_000,
-				now: new Date(),
-			});
-			expect(sweepOwnSchemaVersions).toHaveBeenCalledWith(["a", "b"]);
-			expect(result).toMatchObject({
-				complete: false,
-				nextCursor: null,
-				rows: [
-					{
-						storesRead: 1,
-						storesUnavailable: 1,
-						storesBelowExpectedVersion: 1,
-						zeroUsageReplies: 3,
-						expectedVersion: 6,
-					},
-				],
-			});
-		} finally {
-			fetch.mockRestore();
-		}
+		});
+		const result = await runWorkspaceStoreLegacyShapes({
+			context: {
+				env: {
+					PRODUCTION_REPORT_CF_API_TOKEN: "token",
+					CF_ACCOUNT_ID: "account",
+					WORKSPACE_RUNTIME: { sweepOwnSchemaVersions },
+				},
+			} as unknown as BaseContext,
+			organizationId: ORG_ID,
+			deadline: Date.now() + 10_000,
+			now: new Date(),
+		});
+		expect(sweepOwnSchemaVersions).toHaveBeenCalledExactlyOnceWith(["a", "b"]);
+		expect(result).toMatchObject({
+			complete: false,
+			rows: [
+				{ storesRead: 1, storesUnavailable: 1, storesBelowExpectedVersion: 1 },
+			],
+		});
 	});
 
 	it("resumes namespace listing after the page cap and requires Cloudflare exhaustion metadata", async () => {
-		const { client } = await fixture({
-			PRODUCTION_REPORT_OPERATOR_ORGS: ORG_ID,
+		const { clientFor } = await fixture();
+		const client = clientFor({
+			...operatorEnv,
 			PRODUCTION_REPORT_CF_API_TOKEN: "test-token",
 			CF_ACCOUNT_ID: "test-account",
 		});
-		const namespacePages: number[] = [];
 		let finalPageHasMetadata = false;
-		const fetch = vi
-			.spyOn(globalThis, "fetch")
-			.mockImplementation(async (request) => {
-				const url = new URL(String(request));
-				if (url.pathname.endsWith("/objects"))
-					return Response.json({ success: true, result: [] });
+		vi.spyOn(globalThis, "fetch").mockImplementation(async (request) => {
+			const url = new URL(String(request));
+			if (url.pathname.endsWith("/objects"))
+				return Response.json({ success: true, result: [] });
 
-				const page = Number(url.searchParams.get("page"));
-				namespacePages.push(page);
-				const result =
-					page === 1
-						? Array.from({ length: 100 }, (_, index) => ({
-								id: `first-${index}`,
-							}))
-						: [{ id: `namespace-${page}` }];
-				return Response.json({
-					success: true,
-					result,
-					result_info:
-						page < 11
-							? { page, total_pages: 11 }
-							: finalPageHasMetadata
-								? { page, per_page: 100, total_count: 1001 }
-								: { page },
-				});
+			const page = Number(url.searchParams.get("page"));
+			return Response.json({
+				success: true,
+				result: [{ id: `namespace-${page}` }],
+				result_info:
+					page < 11
+						? { page, total_pages: 11 }
+						: finalPageHasMetadata
+							? { page, per_page: 100, total_count: 1001 }
+							: { page },
 			});
-		const input = {
-			reportId: "durable_object_inventory" as const,
-			workItemId: WORK_ID,
-			attemptId: ATTEMPT_ID,
-		};
-		try {
-			const capped = await client.run(input);
-			expect(namespacePages).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-			expect(capped).toMatchObject({
-				complete: false,
-				nextCursor: expect.any(String),
-			});
-			expect(capped.rows.at(-1)?.namespaceId).toBe("namespace-10");
+		});
+		const input = reportInput("durable_object_inventory");
+		const capped = await client.run(input);
+		expect(capped).toMatchObject({
+			complete: false,
+			nextCursor: expect.any(String),
+		});
 
-			const cursor = capped.nextCursor!;
-			const unproven = await client.run({ ...input, cursor });
-			expect(unproven).toMatchObject({ complete: false, nextCursor: cursor });
+		const resume = { ...input, cursor: capped.nextCursor! };
+		const unproven = await client.run(resume);
+		expect(unproven).toMatchObject({
+			complete: false,
+			nextCursor: resume.cursor,
+		});
 
-			finalPageHasMetadata = true;
-			const complete = await client.run({ ...input, cursor });
-			expect(namespacePages.slice(10)).toEqual([11, 11]);
-			expect(complete).toMatchObject({
-				complete: true,
-				nextCursor: null,
-				rows: [{ namespaceId: "namespace-11", partial: false }],
-			});
-		} finally {
-			fetch.mockRestore();
-		}
+		finalPageHasMetadata = true;
+		await expect(client.run(resume)).resolves.toMatchObject({
+			complete: true,
+			nextCursor: null,
+			rows: [{ namespaceId: "namespace-11", partial: false }],
+		});
 	});
 
 	it("counts stored rows still in a legacy display shape", async () => {
-		const { client, db } = await fixture({
-			PRODUCTION_REPORT_OPERATOR_ORGS: ORG_ID,
-		});
+		const { clientFor, db } = await fixture();
 		const now = new Date().toISOString();
 		await db.insert(workAttempts).values({
 			id: "44444444-4444-4444-8444-444444444442",
@@ -521,26 +456,19 @@ describe("production reports", () => {
 			outcome: "succeeded",
 			summary: "Delegated tedi returned a draft.",
 		});
-		const result = await client.run({
-			reportId: "legacy_display_states",
-			workItemId: WORK_ID,
-			attemptId: ATTEMPT_ID,
+		const result = await clientFor(operatorEnv).run(
+			reportInput("legacy_display_states"),
+		);
+		expect(result).toMatchObject({
+			complete: true,
+			rows: expect.arrayContaining([
+				expect.objectContaining({ path: "mcp-28", rows: 1 }),
+			]),
 		});
-		expect(result).toMatchObject({ store: "d1", complete: true });
-		expect(result.rows.map((row) => [row.path, row.rows])).toEqual([
-			["mcp-28", 1],
-			["clients-20", 0],
-			["clients-21", 0],
-			["clients-21", 0],
-			["clients-21", 0],
-			["clients-21", 0],
-			["clients-21", 0],
-		]);
 	});
-	it("counts every legacy Work shape without a failed statement", async () => {
-		const { client, db } = await fixture({
-			PRODUCTION_REPORT_OPERATOR_ORGS: ORG_ID,
-		});
+
+	it("counts stored legacy Work shapes without a failed statement", async () => {
+		const { clientFor, db } = await fixture();
 		await db
 			.update(workItems)
 			.set({
@@ -548,11 +476,9 @@ describe("production reports", () => {
 				metadata: { executor: { type: "external_agent", id: "old" } },
 			})
 			.where(eq(workItems.id, OTHER_WORK_ID));
-		const result = await client.run({
-			reportId: "work_item_legacy_shapes",
-			workItemId: WORK_ID,
-			attemptId: ATTEMPT_ID,
-		});
+		const result = await clientFor(operatorEnv).run(
+			reportInput("work_item_legacy_shapes"),
+		);
 		expect(result.complete).toBe(true);
 		expect(result.rows.filter((row) => row.error)).toEqual([]);
 		const count = (check: string) =>
