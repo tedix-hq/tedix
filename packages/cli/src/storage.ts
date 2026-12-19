@@ -17,35 +17,40 @@ export const storageUsage = `Show what Tedix uses on disk, or reclaim it now
   tedix storage --full       Walk everything and count shared APFS extents once (slow)
   tedix storage clean        Run compaction, expiry and log rotation now
   tedix storage clean --dry-run   Report what clean would reclaim, change nothing
+  tedix storage clean --cache-only   Clean dependency caches and verified backup dependencies only
 
 Disk use counts allocated blocks. By default regenerable folders
 (node_modules, dist, build, …) are counted but not walked, APFS clones count
 once per copy, and measuring stops after 40 s. --full walks everything with
 no time limit and counts shared APFS extents once.
-Clean reports what it freed as the change in free disk; --dry-run estimates
-it from private blocks and hardlinks. Clean stops starting new work after
-6 minutes and leaves the rest to the next pass. --json prints the same data
+Clean reports the observed change in filesystem-available bytes; --dry-run
+estimates it from private blocks and hardlinks. Shared extents and concurrent
+disk activity can make the actual change differ. Clean stops starting new work
+after 6 minutes and leaves the rest to the next pass. --json prints the same data
 as JSON.
 
 Automatic cleanup runs at supervisor start, hourly and at settlement deadlines;
 each pass stops starting new work after 20 minutes. While a pass runs, the
 supervisor log gets a progress line every 10 minutes. Regenerable folders
-(node_modules, dist, build, …) leave a settled run's worktree an hour after it
-settles; a settled run folder expires after 3 days, or after 7 idle days
-for a deferred run whose Attempt ended. Unpushed commits are kept as a restore point for 90 days (including the saved refs/lane-evicted work in the source repository); logs
-rotate at 10 MiB keeping 10 backups. Archives without a settlement time
-expire after 14 days. A live Attempt or a live process keeps its folder.
-When free disk falls within 50 GB of the 50 GB runner floor, settled run
-folders expire early, oldest first and before anything else, until that
-headroom is back; this includes checkouts kept for a retry, whose retry
-restores the saved work. Unpushed work is kept as a restore point the same way.
-Passes then repeat every 10 minutes. A pass that cannot reach the headroom
+(node_modules, dist, build, …) can be removed from quiet, clean worktrees
+after an hour. Ordinary runs and caches expire after 14 days; archived run
+diagnostics after 7 days. Unique restore points, dirty worktrees, active
+processes and live Attempts are protected. Logs rotate at 10 MiB with 10 backups.
+
+Below the low free-space watermark (100 GB by default), cleanup works toward
+the high watermark (125 GiB by default). It removes cache entries and verified
+backup dependencies first, then eligible settled checkouts oldest first.
+A bounded preflight can remove one cache entry; the supervisor repeats
+pressured passes every 10 minutes. A pass that cannot reach the target
 logs what the run folders it kept hold, by reason (live, protected,
 no settled receipt, error, not reached), with the largest of them; a pass
 that frees nothing and finds the same folders logs nothing new.
 
 Thresholds: ~/.tedix/retention.json — compactAfterHours, expireAfterDays,
-idleDays, restoreKeepDays, logMaxMB, logKeepFiles, archiveDays.`;
+idleDays, restoreKeepDays (landed Git refs only), logMaxMB, logKeepFiles,
+archiveDays, freeDiskLowGiB, freeDiskHighGiB, dependencySpareBudgetGiB
+(default 20 GiB across all keys, at most two spares per key), maxItemsPerPass
+(default 64).`;
 
 function formatBytes(bytes: number): string {
 	if (bytes < 1024) return `${bytes} B`;
@@ -134,9 +139,16 @@ function reportLines(report: RetentionReport): string[] {
 		`kept ${report.restorePoints} restore point${report.restorePoints === 1 ? "" : "s"} for unpushed work`,
 		`rotated ${report.rotatedFiles} log${report.rotatedFiles === 1 ? "" : "s"} (${formatBytes(report.rotatedBytes)} freed)`,
 		`deleted ${report.archivesDeleted} archive${report.archivesDeleted === 1 ? "" : "s"} older than the window (${formatBytes(report.archivesBytes)})`,
-		`pruned ${report.restorePointsPruned} expired restore point${report.restorePointsPruned === 1 ? "" : "s"}`,
-		`pruned ${report.evictedRefsPruned} expired evicted-work ref${report.evictedRefsPruned === 1 ? "" : "s"}`,
+		`compacted ${report.restoreDependenciesCompacted} verified dependency folders in restore points (${formatBytes(report.restorePointsBytes)})`,
+		`pruned ${report.dependencyCachePruned} dependency cache entries (${formatBytes(report.dependencyCacheBytes)})`,
+		`pruned ${report.evictedRefsPruned} old evicted-work refs already on origin/main`,
+		`filesystem available: ${formatBytes(report.freeBefore)} -> ${formatBytes(report.freeAfter)}`,
 	];
+	if (report.unverifiedBackupDependencies)
+		lines.push(
+			`kept ${report.unverifiedBackupDependencies} backup dependency folders that could not be verified`,
+		);
+	if (report.skipped) lines.push(`skipped: ${report.skipped}`);
 	if (report.pressure) {
 		lines.push(pressureLine(report.pressure));
 		const held = heldLine(report.pressure);
@@ -157,7 +169,8 @@ function reclaimedBytes(report: RetentionReport): number {
 		report.expiredBytes +
 		report.rotatedBytes +
 		report.archivesBytes +
-		report.restorePointsBytes
+		report.restorePointsBytes +
+		report.dependencyCacheBytes
 	);
 }
 
@@ -165,16 +178,26 @@ export async function cleanStorage(
 	env: NodeJS.ProcessEnv,
 	configDir: string,
 	dryRun = false,
+	cacheOnly = false,
 ) {
 	const report = await runRetention({
 		env,
 		configDir,
 		apply: !dryRun,
+		mode: cacheOnly ? "cache-only" : undefined,
 		deadline: Date.now() + CLEAN_BUDGET_MS,
 	});
 	if (!dryRun)
 		supervisorLog(env, `storage: tedix storage clean ${summaryLine(report)}`);
-	return { ...report, dryRun, reclaimedBytes: reclaimedBytes(report) };
+	const freeDeltaBytes = report.freeAfter - report.freeBefore;
+	return {
+		...report,
+		dryRun,
+		freeDeltaBytes,
+		reclaimedBytes: dryRun
+			? reclaimedBytes(report)
+			: Math.max(0, freeDeltaBytes),
+	};
 }
 
 export async function readStorage(
@@ -224,7 +247,12 @@ export async function runStorageCommand(args: string[]): Promise<number> {
 	const env = { ...process.env };
 	const configDir = tedixConfigDir(env);
 	if (clean) {
-		const report = await cleanStorage(env, configDir, dryRun);
+		const report = await cleanStorage(
+			env,
+			configDir,
+			dryRun,
+			args.includes("--cache-only"),
+		);
 		if (json) {
 			console.log(JSON.stringify(report, null, 2));
 		} else {
@@ -271,7 +299,7 @@ export async function runStorageCommand(args: string[]): Promise<number> {
 }
 
 function summaryLine(report: RetentionReport): string {
-	return `reclaimed ${formatBytes(reclaimedBytes(report))}; ${report.compactedDirs} compacted, ${report.expiredRuns} expired, ${report.rotatedFiles} logs rotated${report.evictedRefsPruned ? `, ${report.evictedRefsPruned} evicted refs pruned` : ""}${report.deferred ? `; ${report.deferred} left for the next pass` : ""}${report.errors.length ? `; ${report.errors.length} errors` : ""}`;
+	return `free ${formatBytes(report.freeBefore)} -> ${formatBytes(report.freeAfter)}; ${report.compactedDirs} run folders compacted, ${report.restoreDependenciesCompacted} backup dependency folders compacted, ${report.dependencyCachePruned} cache entries pruned, ${report.expiredRuns} runs expired, ${report.rotatedFiles} logs rotated${report.evictedRefsPruned ? `, ${report.evictedRefsPruned} evicted refs pruned` : ""}${report.deferred ? `; ${report.deferred} left for the next pass` : ""}${report.errors.length ? `; ${report.errors.length} errors` : ""}`;
 }
 
 /** `tedix storage clean` stops starting new work after this long. */
@@ -294,6 +322,7 @@ interface PassLog {
 async function runRetentionQuietly(
 	env: NodeJS.ProcessEnv,
 	last: PassLog = {},
+	continuePressure = false,
 ): Promise<boolean> {
 	const started = Date.now();
 	let step = "starting";
@@ -308,6 +337,7 @@ async function runRetentionQuietly(
 	try {
 		const report = await runRetention({
 			env,
+			continuePressure,
 			deadline: started + PASS_BUDGET_MS,
 			progress: (next) => {
 				step = next;
@@ -316,14 +346,17 @@ async function runRetentionQuietly(
 			measureHeld: (pressure) =>
 				pressure.expiredRuns > 0 || pressureKey(pressure) !== last.pressure,
 		});
-		const freed = reclaimedBytes(report) > 0 || report.expiredRuns > 0;
+		if (report.skipped) return continuePressure || (await diskShort(env));
+		const freed =
+			report.freeAfter > report.freeBefore || report.expiredRuns > 0;
 		const summary = summaryLine(report);
 		if (
 			(report.compactedDirs ||
 				report.expiredRuns ||
 				report.rotatedFiles ||
 				report.archivesDeleted ||
-				report.restorePointsPruned ||
+				report.restoreDependenciesCompacted ||
+				report.dependencyCachePruned ||
 				report.evictedRefsPruned ||
 				report.deferred ||
 				report.errors.length) &&
@@ -387,7 +420,7 @@ export function startRetention(
 		running = true;
 		lastStart = Date.now();
 		try {
-			pressured = await runRetentionQuietly(env, logged);
+			pressured = await runRetentionQuietly(env, logged, pressured);
 		} finally {
 			running = false;
 			schedule();

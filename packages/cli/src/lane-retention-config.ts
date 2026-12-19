@@ -14,6 +14,9 @@ export const REGENERABLE_DIRECTORIES: ReadonlySet<string> = new Set([
 	"target",
 ]);
 
+const DAY = 24 * 60 * 60_000;
+const GIB = 1024 ** 3;
+
 export interface RetentionConfig {
 	/** Settled run worktrees lose regenerable folders after this long quiet. */
 	compactAfterMs: number;
@@ -21,7 +24,7 @@ export interface RetentionConfig {
 	expireAfterMs: number;
 	/** A deferred run whose Attempt ended is removed after this long idle. */
 	idleMs: number;
-	/** Restore points under `~/.tedix/restore-points` are kept this long. */
+	/** Minimum age to prune an evicted ref proven reachable from origin/main. */
 	restoreKeepMs: number;
 	/** Log files rotate past this size. */
 	logMaxBytes: number;
@@ -29,16 +32,24 @@ export interface RetentionConfig {
 	logKeepFiles: number;
 	/** Archived run folders are deleted after this long. */
 	archiveMaxAgeMs: number;
+	freeDiskLowBytes: number;
+	freeDiskHighBytes: number;
+	dependencySpareBudgetBytes: number;
+	maxItemsPerPass: number;
 }
 
 export const RETENTION_DEFAULTS: RetentionConfig = {
 	compactAfterMs: 60 * 60_000,
-	expireAfterMs: 3 * 24 * 60 * 60_000,
-	idleMs: 7 * 24 * 60 * 60_000,
-	restoreKeepMs: 90 * 24 * 60 * 60_000,
+	expireAfterMs: 14 * DAY,
+	idleMs: 14 * DAY,
+	restoreKeepMs: 14 * DAY,
 	logMaxBytes: 10 * 1024 * 1024,
 	logKeepFiles: 10,
-	archiveMaxAgeMs: 14 * 24 * 60 * 60_000,
+	archiveMaxAgeMs: 7 * DAY,
+	freeDiskLowBytes: 100_000_000_000,
+	freeDiskHighBytes: 125 * GIB,
+	dependencySpareBudgetBytes: 20 * GIB,
+	maxItemsPerPass: 64,
 };
 
 const CONFIG_FILE = "retention.json";
@@ -87,5 +98,27 @@ export function readRetentionConfig(
 	const keep = file.logKeepFiles;
 	if (typeof keep === "number" && Number.isInteger(keep) && keep >= 1)
 		config.logKeepFiles = keep;
+	const low =
+		(positive("freeDiskLowGiB") ?? config.freeDiskLowBytes / GIB) * GIB;
+	const high =
+		(positive("freeDiskHighGiB") ?? config.freeDiskHighBytes / GIB) * GIB;
+	if (
+		Number.isSafeInteger(Math.floor(high)) &&
+		low <= high &&
+		low >= 50_000_000_000
+	) {
+		config.freeDiskLowBytes = low;
+		config.freeDiskHighBytes = high;
+	}
+	const spareBudget = file.dependencySpareBudgetGiB;
+	if (
+		typeof spareBudget === "number" &&
+		spareBudget >= 0 &&
+		Number.isSafeInteger(Math.floor(spareBudget * GIB))
+	)
+		config.dependencySpareBudgetBytes = spareBudget * GIB;
+	const maxItems = positive("maxItemsPerPass");
+	if (maxItems !== undefined && Number.isSafeInteger(maxItems))
+		config.maxItemsPerPass = maxItems;
 	return config;
 }

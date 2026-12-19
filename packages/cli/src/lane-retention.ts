@@ -1,5 +1,7 @@
+import { existsSync, lstatSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { pruneDependencySeeds } from "./lane-dependency-seed";
+import { beginFileLock } from "./local-file-lock";
+import { pruneDependencyCache } from "./lane-dependency-retention";
 import { readRetentionConfig, tedixConfigDir } from "./lane-retention-config";
 import { retentionDisk, statfsFreeBytes } from "./lane-retention-disk";
 import { readRetentionLiveness } from "./lane-retention-liveness";
@@ -28,6 +30,8 @@ export async function runRetention({
 	configDir = tedixConfigDir(env),
 	now = Date.now(),
 	apply = true,
+	mode,
+	continuePressure = false,
 	inUseCheckout,
 	freeDiskBytes = statfsFreeBytes,
 	deadline = Number.POSITIVE_INFINITY,
@@ -35,6 +39,9 @@ export async function runRetention({
 	measureHeld = () => true,
 }: RetentionOptions = {}): Promise<RetentionReport> {
 	const config = readRetentionConfig(env, configDir);
+	const disk = retentionDisk(configDir, apply, freeDiskBytes, deadline);
+	const freeBefore = disk.freeNow();
+	const pressureMarker = join(configDir, "storage-pressure");
 	const report: RetentionReport = {
 		compactedDirs: 0,
 		compactedBytes: 0,
@@ -45,82 +52,184 @@ export async function runRetention({
 		rotatedBytes: 0,
 		archivesDeleted: 0,
 		archivesBytes: 0,
-		restorePointsPruned: 0,
+		restoreDependenciesCompacted: 0,
+		unverifiedBackupDependencies: 0,
 		restorePointsBytes: 0,
+		dependencyCachePruned: 0,
+		dependencyCacheBytes: 0,
 		evictedRefsPruned: 0,
+		freeBefore,
+		freeAfter: freeBefore,
 		deferred: 0,
 		protectedRuns: [],
 		errors: [],
 	};
-	const reportEntryError = (name: string, error: unknown) => {
-		const message = error instanceof Error ? error.message : String(error);
-		report.errors.push(`${name}: ${message.slice(0, 200)}`);
-	};
-	const outOfTime = () => {
-		if (Date.now() < deadline) return false;
-		report.deferred++;
-		return true;
-	};
-	const dispatchersDir = join(configDir, "dispatchers");
-	const runners = runDirectories(dispatchersDir).map((name) =>
-		join(dispatchersDir, name),
-	);
-	const liveness = await readRetentionLiveness(
-		runners,
-		{ ...env, TEDIX_CONFIG_DIR: configDir },
-		readers,
-	);
-
-	const disk = retentionDisk(configDir, apply, freeDiskBytes, deadline);
-	const pruner = createRetentionPruner({
-		apply,
-		configDir,
-		now,
-		deadline,
-		disk,
-		report,
-		endedTime: liveness.endedTime,
-		inUseCheckout,
-	});
-	const countRotations = (rotations: Rotation[]) => {
-		for (const rotation of rotations) {
-			if (!rotation.rotated) continue;
-			report.rotatedFiles++;
-			report.rotatedBytes += rotation.freed;
+	const lock = apply
+		? beginFileLock(join(configDir, "storage-gc-lock"))
+		: undefined;
+	try {
+		if (lock && !lock.ready()) {
+			report.skipped = "another cleanup is running";
+			return report;
 		}
-	};
-	const rotateTurnLogs = (runDir: string, dirs: string[]) => {
-		for (const child of dirs) {
-			if (!RUN_CHECKOUT.test(child) && child !== ".compact-trash")
-				countRotations(
-					rotateLogs(join(runDir, child), LANE_LOG, config, apply),
-				);
+		if (apply && mode === "preflight") {
+			const marker = join(configDir, "storage-preflight");
+			const stamp = lstatSync(marker, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+			if (now - stamp < 10 * 60_000) {
+				report.skipped = "preflight cooldown";
+				return report;
+			}
+			writeFileSync(marker, "", { mode: 0o600 });
 		}
-	};
-	await sweepRunFolders({
-		runners,
-		liveness,
-		config,
-		now,
-		apply,
-		disk,
-		pruner,
-		report,
-		outOfTime,
-		progress,
-		measureHeld,
-		rotateTurnLogs,
-		reportEntryError,
-	});
+		await collect();
+		if (apply && disk.freeNow() >= config.freeDiskHighBytes)
+			rmSync(pressureMarker, { force: true });
+		return report;
+	} finally {
+		lock?.release();
+		report.freeAfter = disk.freeNow();
+		if (report.pressure) report.pressure.freeAfter = pressureFree();
+	}
 
-	progress("rotating logs");
-	countRotations(rotateLogs(configDir, SERVICE_LOG, config, apply));
-	pruneDependencySeeds(configDir, now, config.expireAfterMs, apply);
-	await pruner.pruneRestorePoints(
-		config.restoreKeepMs,
-		outOfTime,
-		progress,
-		reportEntryError,
-	);
-	return report;
+	function pressureFree() {
+		return apply
+			? disk.freeNow()
+			: freeBefore +
+					report.dependencyCacheBytes +
+					report.restorePointsBytes +
+					report.compactedBytes +
+					report.expiredBytes +
+					report.archivesBytes +
+					report.rotatedBytes;
+	}
+
+	async function collect() {
+		if (
+			freeBefore <
+			(continuePressure || existsSync(pressureMarker)
+				? config.freeDiskHighBytes
+				: config.freeDiskLowBytes)
+		) {
+			if (apply && !existsSync(pressureMarker))
+				writeFileSync(pressureMarker, "", { mode: 0o600, flag: "wx" });
+			report.pressure = {
+				freeBefore,
+				freeAfter: freeBefore,
+				target: config.freeDiskHighBytes,
+				expiredRuns: 0,
+				expiredBytes: 0,
+			};
+		}
+		const reportEntryError = (name: string, error: unknown) => {
+			const message = error instanceof Error ? error.message : String(error);
+			report.errors.push(`${name}: ${message.slice(0, 200)}`);
+		};
+		const outOfTime = () => {
+			if (Date.now() < deadline) return false;
+			report.deferred++;
+			return true;
+		};
+		let remaining = mode === "preflight" ? 1 : config.maxItemsPerPass;
+		const takeItem = () => {
+			if (outOfTime()) return false;
+			if (remaining > 0) {
+				remaining--;
+				return true;
+			}
+			report.deferred++;
+			return false;
+		};
+		const cachePass = async (
+			phase: Parameters<typeof pruneDependencyCache>[0]["phase"],
+		) => {
+			try {
+				progress("pruning dependency caches");
+				await pruneDependencyCache({
+					configDir,
+					config,
+					apply,
+					now,
+					deadline,
+					disk,
+					report,
+					takeItem,
+					phase,
+					needsSpace: () =>
+						!!report.pressure && pressureFree() < report.pressure.target,
+				});
+			} catch (error) {
+				reportEntryError("dependency cache", error);
+			}
+		};
+		await cachePass(mode === "preflight" ? "preflight" : "caches");
+		if (mode === "preflight") return;
+
+		const dispatchersDir = join(configDir, "dispatchers");
+		const runners =
+			mode === "cache-only"
+				? []
+				: runDirectories(dispatchersDir).map((name) =>
+						join(dispatchersDir, name),
+					);
+		const liveness = await readRetentionLiveness(
+			runners,
+			{ ...env, TEDIX_CONFIG_DIR: configDir },
+			readers,
+		);
+
+		const pruner = createRetentionPruner({
+			apply,
+			configDir,
+			now,
+			deadline,
+			disk,
+			report,
+			endedTime: liveness.endedTime,
+			inUseCheckout,
+			takeItem,
+		});
+		await pruner.compactRestorePoints(progress, reportEntryError);
+		if (report.pressure && pressureFree() < report.pressure.target)
+			await cachePass("pressure-seeds");
+		if (mode === "cache-only") return;
+		const countRotations = (rotations: Rotation[]) => {
+			for (const rotation of rotations) {
+				if (!rotation.rotated) continue;
+				report.rotatedFiles++;
+				report.rotatedBytes += rotation.freed;
+			}
+		};
+		const rotateTurnLogs = (runDir: string, dirs: string[]) => {
+			for (const child of dirs) {
+				if (!RUN_CHECKOUT.test(child) && child !== ".compact-trash")
+					countRotations(
+						rotateLogs(join(runDir, child), LANE_LOG, config, apply),
+					);
+			}
+		};
+		await sweepRunFolders({
+			runners,
+			liveness,
+			config,
+			now,
+			deadline,
+			apply,
+			disk,
+			pruner,
+			report,
+			outOfTime,
+			takeItem,
+			pressureFree,
+			progress,
+			measureHeld,
+			rotateTurnLogs,
+			reportEntryError,
+		});
+
+		if (!outOfTime()) {
+			progress("rotating logs");
+			countRotations(rotateLogs(configDir, SERVICE_LOG, config, apply));
+		}
+		await pruner.pruneLandedRefs(config.restoreKeepMs, outOfTime, progress);
+	}
 }

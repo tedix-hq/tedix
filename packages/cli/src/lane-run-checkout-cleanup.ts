@@ -2,6 +2,8 @@ import { existsSync, mkdirSync, readdirSync, renameSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { alive } from "./lane-processes";
+import { readRetentionConfig } from "./lane-retention-config";
+import { pathInUse } from "./lane-retention-runs";
 import type { Receipt } from "./lane-receipts";
 import {
 	awaitsRetry,
@@ -136,6 +138,10 @@ export class RunCheckoutCleanup {
 	) {
 		let kept = false;
 		for (const name of readdirSync(run)) {
+			if (/^repo\.orphan-(?!removed-\d+$)/.test(name)) {
+				kept = true;
+				continue;
+			}
 			if (!RUN_CHECKOUT_NAME.test(name) && !name.startsWith("repo")) continue;
 			// A dispatch that began after this run looked orphaned provisions
 			// its checkout here; keep the directory for it.
@@ -268,16 +274,11 @@ export class RunCheckoutCleanup {
 		for (const name of readdirSync(run)) {
 			if (this.hasActiveRun(itemId)) return;
 			const recovery = join(run, name);
-			if (!name.startsWith("repo.orphan-") || !staleFolder(recovery)) continue;
+			if (!/^repo\.orphan-removed-\d+$/.test(name) || !staleFolder(recovery))
+				continue;
 			// Only this suffix comes from an interrupted removal of a checkout
 			// whose unique work was already saved.
-			if (
-				!runFolderSettled(run) &&
-				!(
-					/^repo\.orphan-removed-\d+$/.test(name) &&
-					checkoutSettlementTimedOut(recovery)
-				)
-			)
+			if (!runFolderSettled(run) && !checkoutSettlementTimedOut(recovery))
 				continue;
 			await rm(recovery, { recursive: true, force: true });
 			this.log("recovery-removed", itemId, recovery);
@@ -286,6 +287,8 @@ export class RunCheckoutCleanup {
 	/** Deletes the oldest archived run folders beyond `ARCHIVED_RUNS_KEPT`. */
 	async trimArchive() {
 		const archive = join(this.directory, "archive");
+		const cutoff =
+			Date.now() - readRetentionConfig(process.env).archiveMaxAgeMs;
 		// An archived name ends with the time it was archived.
 		const oldestFirst = runDirectories(archive)
 			.map((name) => ({
@@ -298,14 +301,21 @@ export class RunCheckoutCleanup {
 			Math.max(0, oldestFirst.length - ARCHIVED_RUNS_KEPT),
 		);
 		let pruned = 0;
-		for (const { name } of excess) {
+		for (const { name, at } of excess) {
 			if (this.runs.stopping()) return;
+			if (at <= 0 || at > cutoff) continue;
 			const runName = name.slice(0, name.lastIndexOf("-"));
 			const lock = tryRunFolderLock(this.directory, runName.slice(0, 36));
 			if (!lock) continue;
 			try {
 				if (runRecordOpen(join(this.directory, "runs", runName))) continue;
-				await rm(join(archive, name), { recursive: true, force: true });
+				const path = join(archive, name);
+				if (
+					readdirSync(path).some((child) => /^(?:repo|task|lane-)/.test(child))
+				)
+					continue;
+				if (await pathInUse(path)) continue;
+				await rm(path, { recursive: true, force: true });
 				pruned++;
 			} finally {
 				lock.release();

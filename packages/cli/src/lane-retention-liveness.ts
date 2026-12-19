@@ -130,6 +130,7 @@ export async function readRetentionLiveness(
 			const readAttempt = explicitRead ?? enrolledReads.get(basename(runner));
 			let endedAt: number | undefined;
 			if (
+				!receipt.attemptId &&
 				threads &&
 				receipt.session?.startsWith("t3:") &&
 				!threadIds.has(normalizeT3ThreadId(receipt.session))
@@ -173,9 +174,5 @@ export async function readRetentionLiveness(
 	return {
 		endedTime,
 		busy,
-		canIgnoreCwd: (runDir: string, receipt?: RunReceipt) =>
-			!!receipt?.session?.startsWith("t3:") &&
-			threads !== undefined &&
-			!busy(runDir, receipt),
 	};
 }

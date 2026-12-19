@@ -157,7 +157,10 @@ export class StorageBlocks {
 	private readonly links = new Map<string, { total: number; seen: number }>();
 	private readonly shared = new Map<number, Map<number, bigint>>();
 
-	constructor(private readonly reclaiming = false) {}
+	constructor(
+		private readonly reclaiming = false,
+		private readonly allocatedOnly = false,
+	) {}
 
 	bytes(path: string, stat: Stats): number {
 		const allocated = stat.blocks * 512;
@@ -173,7 +176,7 @@ export class StorageBlocks {
 			if (links && ++links.seen !== (this.reclaiming ? links.total : 1))
 				return 0;
 		}
-		if (!stat.isFile()) return allocated;
+		if (this.allocatedOnly || !stat.isFile()) return allocated;
 		const exclusive = Math.min(privateBytes(path) ?? allocated, allocated);
 		// APFS can have references outside the measured tree, including
 		// partially rewritten clones with a different clone ID. Only claim

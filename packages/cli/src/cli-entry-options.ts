@@ -46,6 +46,7 @@ export function localCommandArgs(argv: string[]): string[] {
 			!positionalOnly &&
 			(argv[commandIndex] === "host-agent" ||
 				argv[commandIndex] === "supervise" ||
+				argv[commandIndex] === "storage" ||
 				(argv[commandIndex] === "setup" && contextAction[1] === "agents") ||
 				appliesWorkspace) &&
 			(arg === "--organization" || arg.startsWith("--organization="))

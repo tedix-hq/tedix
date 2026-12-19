@@ -10,6 +10,7 @@ const HELD_MEASURE_MS = 120_000;
 export async function measureHeldFolders(
 	kept: { runDir: string; folder: HeldRunFolder }[],
 	pressureKept: ReadonlyMap<string, { runsDir: string; name: string }>,
+	deadline: number,
 ) {
 	const started = Date.now();
 	const byRunsDir = new Map<string, Set<string>>();
@@ -32,9 +33,12 @@ export async function measureHeldFolders(
 	};
 	const floor = await walk(
 		REGENERABLE_DIRECTORIES,
-		started + HELD_MEASURE_MS / 4,
+		Math.min(deadline, started + HELD_MEASURE_MS / 4),
 	);
-	const full = await walk(new Set(), started + HELD_MEASURE_MS);
+	const full = await walk(
+		new Set(),
+		Math.min(deadline, started + HELD_MEASURE_MS),
+	);
 	let partial = false;
 	for (const { runDir, folder } of kept) {
 		const base = floor.get(runDir);

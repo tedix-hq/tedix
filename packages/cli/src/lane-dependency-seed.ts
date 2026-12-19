@@ -12,6 +12,18 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { dlopen, FFIType, ptr } from "bun:ffi";
+import {
+	dependencyCacheEntries,
+	dependencySeedsDir,
+	recordSpareSize,
+	spareAllocatedBytes,
+	SPARE_NAME,
+	SPARES_PER_SEED,
+	tryDependencyCacheLock,
+} from "./lane-dependency-retention";
+import { readRetentionConfig } from "./lane-retention-config";
+import { statfsFreeBytes } from "./lane-retention-disk";
+import { diskUsage, StorageBlocks } from "./storage-blocks";
 
 /**
  * Fresh run worktrees start from a copy-on-write clone of the dependency
@@ -47,17 +59,12 @@ const CLONE_NOFOLLOW = 0x0001;
 const LOCK_STALE_MS = 15 * 60_000;
 const LOCKFILES = ["bun.lock", "bun.lockb"];
 const SKIP = new Set([".git", "node_modules", ".compact-trash", ".worktrees"]);
-const SEED_NAME = /^[a-f0-9]{32}$/;
-const SPARE_NAME = /^[a-f0-9]{32}\.spare-[a-f0-9-]{36}$/;
 /**
  * Projects installed on demand by the check that needs them, never when a run
  * checkout is provisioned. A change outside `apps/cms` has no use for the
  * CMS templates' dependencies, about 1 GB each.
  */
 const ON_DEMAND_ROOT = /^apps\/cms\/templates(?:\/|$)/;
-/** Spares kept per lockfile; a checkout past this many is deleted instead. */
-const SPARES_PER_SEED = 8;
-
 function sparesOf(seeds: string, key: string): string[] {
 	try {
 		return readdirSync(seeds).filter(
@@ -108,16 +115,23 @@ function clone(source: string, target: string): boolean {
 	);
 }
 
-export function dependencySeedsDir(configDir: string): string {
-	return join(configDir, "dependency-seeds");
-}
-
 interface InstallRoot {
 	/** Folder holding the lockfile, relative to the checkout ("" for root). */
 	rel: string;
 	key: string;
 	/** `node_modules` folders this lockfile installs, relative to `rel`. */
 	folders: string[];
+}
+
+export function dependencySeedKey(
+	relativeRoot: string,
+	lockfile: string,
+): string {
+	return createHash("sha256")
+		.update(`${process.platform}-${process.arch}\0${relativeRoot}\0`)
+		.update(readFileSync(lockfile))
+		.digest("hex")
+		.slice(0, 32);
 }
 
 /**
@@ -133,11 +147,7 @@ function installRoots(repo: string): InstallRoot[] {
 		if (!lock) return;
 		let key: string;
 		try {
-			key = createHash("sha256")
-				.update(`${process.platform}-${process.arch}\0${rel}\0`)
-				.update(readFileSync(join(dir, lock)))
-				.digest("hex")
-				.slice(0, 32);
+			key = dependencySeedKey(rel, join(dir, lock));
 		} catch {
 			return;
 		}
@@ -181,6 +191,16 @@ export function restoreDependencySeeds(
 	configDir: string,
 ): number {
 	if (!darwin) return 0;
+	const lock = tryDependencyCacheLock(configDir);
+	if (!lock) return 0;
+	try {
+		return restoreSeeds(repo, configDir);
+	} finally {
+		lock.release();
+	}
+}
+
+function restoreSeeds(repo: string, configDir: string): number {
 	const seeds = dependencySeedsDir(configDir);
 	let restored = 0;
 	for (const root of installRoots(repo)) {
@@ -242,7 +262,26 @@ export function saveDependencySeeds(
 	nestedOnly = false,
 ): number {
 	if (!darwin) return 0;
+	const lock = tryDependencyCacheLock(configDir);
+	if (!lock) return 0;
+	try {
+		return saveSeeds(repo, configDir, nestedOnly);
+	} finally {
+		lock.release();
+	}
+}
+
+function saveSeeds(
+	repo: string,
+	configDir: string,
+	nestedOnly: boolean,
+): number {
 	const seeds = dependencySeedsDir(configDir);
+	if (
+		statfsFreeBytes(configDir) <
+		readRetentionConfig(process.env, configDir).freeDiskLowBytes
+	)
+		return 0;
 	let saved = 0;
 	for (const root of installRoots(repo)) {
 		if (nestedOnly && !root.rel) continue;
@@ -295,7 +334,24 @@ export function recycleDependencyFolders(
 	configDir: string,
 ): number {
 	if (!darwin) return 0;
+	const lock = tryDependencyCacheLock(configDir);
+	if (!lock) return 0;
+	try {
+		return recycleFolders(repo, configDir);
+	} finally {
+		lock.release();
+	}
+}
+
+function recycleFolders(repo: string, configDir: string): number {
 	const seeds = dependencySeedsDir(configDir);
+	const config = readRetentionConfig(process.env, configDir);
+	if (statfsFreeBytes(configDir) < config.freeDiskLowBytes) return 0;
+	let remaining = config.dependencySpareBudgetBytes;
+	for (const entry of dependencyCacheEntries(configDir)) {
+		if (entry.key) remaining -= spareAllocatedBytes(entry.path) ?? Infinity;
+	}
+	if (remaining <= 0) return 0;
 	let recycled = 0;
 	for (const root of installRoots(repo)) {
 		if (
@@ -305,16 +361,27 @@ export function recycleDependencyFolders(
 		)
 			continue;
 		const dir = root.rel ? join(repo, root.rel) : repo;
+		const blocks = new StorageBlocks(false, true);
+		const bytes =
+			4096 +
+			root.folders.reduce(
+				(total, rel) =>
+					total + diskUsage(join(dir, rel), blocks, undefined, true).bytes,
+				0,
+			);
+		if (bytes > remaining) continue;
 		const spare = join(seeds, `${root.key}.spare-${randomUUID()}`);
 		// Built under a name restorers ignore, then published with one rename.
-		const staging = `${spare}.staging`;
+		const staging = `${spare}.staging-${process.pid}`;
 		try {
 			for (const rel of root.folders) {
 				const target = join(staging, rel);
 				mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
 				renameSync(join(dir, rel), target);
 			}
+			recordSpareSize(staging, bytes);
 			renameSync(staging, spare);
+			remaining -= bytes;
 			recycled++;
 		} catch {
 			// Never publish a half-moved spare; what moved would have been
@@ -323,37 +390,4 @@ export function recycleDependencyFolders(
 		}
 	}
 	return recycled;
-}
-
-/** Removes seeds and spares no worktree has used for `maxAgeMs`. */
-export function pruneDependencySeeds(
-	configDir: string,
-	now: number,
-	maxAgeMs: number,
-	apply = true,
-): string[] {
-	const seeds = dependencySeedsDir(configDir);
-	let names: string[];
-	try {
-		names = readdirSync(seeds);
-	} catch {
-		return [];
-	}
-	const expired: string[] = [];
-	for (const name of names) {
-		const path = join(seeds, name);
-		try {
-			const age = now - statSync(path).mtimeMs;
-			const kept =
-				SEED_NAME.test(name) || SPARE_NAME.test(name)
-					? maxAgeMs
-					: LOCK_STALE_MS;
-			if (age < kept) continue;
-		} catch {
-			continue;
-		}
-		expired.push(path);
-		if (apply) rmSync(path, { recursive: true, force: true });
-	}
-	return expired;
 }

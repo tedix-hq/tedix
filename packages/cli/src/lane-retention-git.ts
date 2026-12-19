@@ -47,7 +47,8 @@ function gitWithInput(
 
 /**
  * Deletes the `refs/lane-evicted/*` restore points of one source repository
- * whose snapshot commit is older than `keepMs`, in one batched `update-ref`
+ * whose snapshot commit is older than `keepMs` and reachable from
+ * origin/main, in one batched `update-ref`
  * that names each ref's expected value. Returns how many refs it deleted, or
  * would delete when `apply` is false. A ref that is not a commit is kept.
  */
@@ -59,6 +60,7 @@ export async function pruneEvictedRefs(
 ): Promise<number> {
 	const listed = await git(source, [
 		"for-each-ref",
+		"--merged=refs/remotes/origin/main",
 		"--format=%(objectname) %(committerdate:unix) %(refname)",
 		"refs/lane-evicted/",
 	]);

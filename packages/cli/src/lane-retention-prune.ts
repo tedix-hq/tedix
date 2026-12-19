@@ -1,21 +1,28 @@
 import {
 	existsSync,
 	lstatSync,
+	mkdirSync,
 	readdirSync,
 	realpathSync,
 	renameSync,
 } from "node:fs";
 import { rm } from "node:fs/promises";
-import { basename, join, resolve } from "node:path";
-import { runDependencySeedJob } from "./lane-dependency-seed-job";
+import { basename, dirname, join, resolve, sep } from "node:path";
+import { tryDependencyCacheLock } from "./lane-dependency-retention";
 import type { RetentionDisk } from "./lane-retention-disk";
+import {
+	noEmbeddedGit,
+	regenerableDirs,
+	scanDirectories,
+	selfContainedCheckout,
+} from "./lane-retention-generated";
+import { matchesDependencySeed } from "./lane-retention-legacy-deps";
 import { git, pruneEvictedRefs } from "./lane-retention-git";
 import type {
 	RetentionOptions,
 	RetentionReport,
 } from "./lane-retention-report";
 import {
-	compactRegenerableDirs,
 	createRestorePoint,
 	removeExpiredCheckout,
 	restorePointsDir,
@@ -25,6 +32,7 @@ import {
 import {
 	type EndedReceiptTime,
 	pathInUse,
+	runDirectories,
 	runnerSources,
 	RUN_CHECKOUT,
 } from "./lane-retention-runs";
@@ -39,6 +47,7 @@ interface PruningOptions {
 	report: RetentionReport;
 	endedTime: EndedReceiptTime;
 	inUseCheckout: RetentionOptions["inUseCheckout"];
+	takeItem: () => boolean;
 }
 
 export function createRetentionPruner({
@@ -50,6 +59,7 @@ export function createRetentionPruner({
 	report,
 	endedTime,
 	inUseCheckout,
+	takeItem,
 }: PruningOptions) {
 	const sources = new Set(
 		runnerSources(configDir).map((repo) => resolve(repo)),
@@ -58,7 +68,7 @@ export function createRetentionPruner({
 	async function compactRun(runDir: string, dirs: string[]) {
 		const plannedCompaction = new Set<string>();
 		const trash = join(runDir, ".compact-trash");
-		if (existsSync(trash)) {
+		if (existsSync(trash) && takeItem()) {
 			report.compactedBytes += await disk.reclaim(trash, () =>
 				rm(trash, { recursive: true, force: true }),
 			);
@@ -68,34 +78,35 @@ export function createRetentionPruner({
 			const checkout = join(runDir, child);
 			if (!RUN_CHECKOUT.test(child) || !existsSync(join(checkout, ".git")))
 				continue;
-			// Keep what check scripts installed (nested projects such as
-			// CMS templates) so the next run clones it instead, then move
-			// the dependency folders aside rather than delete each file.
-			if (apply)
-				try {
-					await runDependencySeedJob("save-nested", checkout, configDir);
-					await runDependencySeedJob("recycle", checkout, configDir);
-				} catch {}
-			const result = await compactRegenerableDirs(
-				checkout,
-				runDir,
-				apply,
-				disk.blocks,
-				plannedCompaction,
-				disk.freeNow,
-				deadline,
-			);
-			report.compactedDirs += result.dirs;
-			report.compactedBytes += result.bytes;
+			if (await dirtyCheckout(checkout)) continue;
+			for await (const path of regenerableDirs(checkout, deadline)) {
+				if (!takeItem()) return plannedCompaction;
+				report.compactedBytes += await disk.reclaim(path, () =>
+					rm(path, { recursive: true, force: true }),
+				);
+				report.compactedDirs++;
+				if (!apply) plannedCompaction.add(path);
+			}
 		}
 		return plannedCompaction;
+	}
+
+	async function dirtyCheckout(path: string) {
+		const status = await git(path, [
+			"status",
+			"--porcelain",
+			"-z",
+			"--untracked-files=normal",
+			"--ignore-submodules=none",
+		]);
+		return !status.ok || status.stdout.length > 0;
 	}
 
 	/**
 	 * Saves a restore point for what each checkout holds uniquely, then
 	 * removes the run folder. Returns the bytes freed, or why it was kept.
-	 * Under pressure a checkout kept for a retry goes too; the retry restores
-	 * the saved work. An abandoned run can expire even if a process sits in it.
+	 * Under pressure a clean checkout kept for a retry can be evicted after
+	 * saving its commits. A dirty checkout or running process keeps the run.
 	 */
 	async function expireRun(
 		runsDir: string,
@@ -104,7 +115,7 @@ export function createRetentionPruner({
 		dirs: string[],
 		plannedCompaction: Set<string>,
 		pressure = false,
-		abandoned = false,
+		keepDiagnostics = false,
 	): Promise<number | { kept: string }> {
 		const unconfirmed = { kept: "run is not settled or is retained for retry" };
 		const settled = () => {
@@ -123,9 +134,12 @@ export function createRetentionPruner({
 				const source = await worktreeSource(checkout);
 				if (!source || !(await git(checkout, ["rev-parse", "HEAD"])).ok)
 					throw new Error(`Cannot read Git worktree ${child}`);
+				if (await dirtyCheckout(checkout)) {
+					const kept = `${child}: holds uncommitted files or Git status failed`;
+					report.protectedRuns.push(`${name}: ${kept}`);
+					return { kept };
+				}
 				sources.add(source);
-				if (apply && (await createRestorePoint(checkout, name, configDir)))
-					report.restorePoints++;
 				checkouts.push({ path: checkout, source });
 			} else if (readdirSync(checkout).length) {
 				skip.add(checkout);
@@ -133,9 +147,23 @@ export function createRetentionPruner({
 			}
 		}
 		const before = apply ? disk.freeNow() : 0;
-		const estimate = apply ? 0 : await disk.measure(runDir, skip);
+		let estimate = 0;
+		if (!apply) {
+			if (keepDiagnostics) {
+				for (const { path } of checkouts)
+					estimate += await disk.measure(path, skip);
+			} else estimate = await disk.measure(runDir, skip);
+		}
 		if (apply) {
 			for (const { path, source } of checkouts) {
+				if (
+					!settled() ||
+					(await pathInUse(runDir)) ||
+					(await dirtyCheckout(path))
+				)
+					return { kept: `${basename(path)}: run changed or is in use` };
+				if (await createRestorePoint(path, name, configDir))
+					report.restorePoints++;
 				let kept = `${basename(path)}: the checkout must be kept`;
 				if (
 					!(await removeExpiredCheckout(
@@ -145,7 +173,7 @@ export function createRetentionPruner({
 							kept = `${basename(path)}: ${reason}`;
 							report.protectedRuns.push(`${name}: ${kept}`);
 						},
-						abandoned && !inUseCheckout ? () => false : inUseCheckout,
+						inUseCheckout ?? (() => pathInUse(runDir)),
 						pressure,
 						endedTime,
 					))
@@ -158,9 +186,15 @@ export function createRetentionPruner({
 				report.restorePoints++;
 			}
 			if (!settled()) return unconfirmed;
-			const expired = join(runsDir, `${name}.expired-${now}`);
-			renameSync(runDir, expired);
-			await rm(expired, { recursive: true, force: true });
+			if (keepDiagnostics) {
+				const archive = join(dirname(runsDir), "archive");
+				mkdirSync(archive, { recursive: true, mode: 0o700 });
+				renameSync(runDir, join(archive, `${name}-${now}`));
+			} else {
+				const expired = join(runsDir, `${name}.expired-${now}`);
+				renameSync(runDir, expired);
+				await rm(expired, { recursive: true, force: true });
+			}
 		}
 		const bytes = apply ? disk.freedSince(before) : estimate;
 		report.expiredRuns++;
@@ -173,6 +207,8 @@ export function createRetentionPruner({
 		runDir: string,
 		originalRun: string,
 	) {
+		if (runRecordOpen(originalRun) || (await pathInUse(runDir))) return;
+		if (readdirSync(runDir).some((child) => RUN_CHECKOUT.test(child))) return;
 		let protectedReason: string | undefined;
 		let removed = false;
 		const bytes = await disk.reclaim(runDir, async () => {
@@ -200,30 +236,83 @@ export function createRetentionPruner({
 		report.expiredBytes += bytes;
 	}
 
-	async function pruneRestorePoints(
-		keepMs: number,
-		outOfTime: () => boolean,
+	async function compactRestorePoints(
 		progress: (step: string) => void,
 		reportEntryError: (name: string, error: unknown) => void,
 	) {
 		const pointsDir = restorePointsDir(configDir);
-		if (existsSync(pointsDir)) {
-			for (const name of readdirSync(pointsDir)) {
-				try {
-					const path = join(pointsDir, name);
-					const stat = lstatSync(path);
-					if (now - stat.mtimeMs < keepMs) continue;
-					if (outOfTime()) continue;
-					progress(`restore point ${name}`);
-					report.restorePointsBytes += await disk.reclaim(path, () =>
-						rm(path, { recursive: true, force: true }),
+		if (!lstatSync(pointsDir, { throwIfNoEntry: false })?.isDirectory()) return;
+		const points = runDirectories(pointsDir)
+			.filter(
+				(name) =>
+					/^(?:[a-f0-9-]{36})(?:-\d+)?-/.test(name) && !name.includes(".tmp-"),
+			)
+			.map((name) => ({
+				name,
+				path: join(pointsDir, name),
+				mtime:
+					lstatSync(join(pointsDir, name), { throwIfNoEntry: false })
+						?.mtimeMs ?? now,
+			}))
+			.sort((a, b) => a.mtime - b.mtime || a.name.localeCompare(b.name));
+		for (const { name, path } of points) {
+			if (Date.now() >= deadline) return;
+			try {
+				progress(`checking restore point ${name}`);
+				let checkedUse = false;
+				const compact = async (generated: string) => {
+					if (!checkedUse) {
+						if (await pathInUse(path)) return false;
+						checkedUse = true;
+					}
+					if (!takeItem()) return false;
+					report.restorePointsBytes += await disk.reclaim(generated, () =>
+						rm(generated, { recursive: true, force: true }),
 					);
-					report.restorePointsPruned++;
-				} catch (error) {
-					reportEntryError(name, error);
+					report.restoreDependenciesCompacted++;
+					return true;
+				};
+				const gitRoots = new Set<string>();
+				for (const repo of scanDirectories(path, deadline)) {
+					if (lstatSync(join(repo, ".git"), { throwIfNoEntry: false })) {
+						gitRoots.add(repo);
+						if (!selfContainedCheckout(repo)) continue;
+						for await (const generated of regenerableDirs(repo, deadline, true))
+							if (!(await compact(generated))) break;
+					} else if (
+						basename(repo) === "node_modules" &&
+						![...gitRoots].some((root) => repo.startsWith(root + sep))
+					) {
+						const lock = apply ? tryDependencyCacheLock(configDir) : undefined;
+						try {
+							if (
+								(!apply || lock) &&
+								(await matchesDependencySeed(
+									path,
+									repo,
+									configDir,
+									deadline,
+								)) &&
+								(await noEmbeddedGit(repo, deadline, true))
+							) {
+								if (!(await compact(repo))) break;
+							} else report.unverifiedBackupDependencies++;
+						} finally {
+							lock?.release();
+						}
+					}
 				}
+			} catch (error) {
+				reportEntryError(name, error);
 			}
 		}
+	}
+
+	async function pruneLandedRefs(
+		keepMs: number,
+		outOfTime: () => boolean,
+		progress: (step: string) => void,
+	) {
 		const repos = new Set<string>();
 		for (const source of sources) {
 			try {
@@ -242,7 +331,13 @@ export function createRetentionPruner({
 		}
 	}
 
-	return { compactRun, expireRun, pruneExpiredFolder, pruneRestorePoints };
+	return {
+		compactRun,
+		expireRun,
+		pruneExpiredFolder,
+		compactRestorePoints,
+		pruneLandedRefs,
+	};
 }
 
 export type RetentionPruner = ReturnType<typeof createRetentionPruner>;

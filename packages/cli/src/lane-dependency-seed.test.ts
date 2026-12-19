@@ -10,9 +10,9 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, expect, test } from "bun:test";
+import { dependencySeedsDir } from "./lane-dependency-retention";
+import { runRetention } from "./lane-retention";
 import {
-	dependencySeedsDir,
-	pruneDependencySeeds,
 	recycleDependencyFolders,
 	restoreDependencySeeds,
 	saveDependencySeeds,
@@ -36,7 +36,7 @@ function checkout(name: string, installed: boolean): string {
 
 test.skipIf(process.platform !== "darwin")(
 	"a removed checkout's dependencies move into the next checkout instead of being deleted",
-	() => {
+	async () => {
 		const config = join(root, "config");
 		const first = checkout("first", true);
 		expect(saveDependencySeeds(first, config)).toBe(1);
@@ -48,7 +48,16 @@ test.skipIf(process.platform !== "darwin")(
 
 		// A spare outlives the 15-minute lock window and is kept like a seed.
 		const later = Date.now() + 60 * 60_000;
-		expect(pruneDependencySeeds(config, later, 24 * 60 * 60_000)).toEqual([]);
+		expect(
+			(
+				await runRetention({
+					configDir: config,
+					now: later,
+					mode: "cache-only",
+					freeDiskBytes: () => Infinity,
+				})
+			).dependencyCachePruned,
+		).toBe(0);
 
 		const next = checkout("next", false);
 		expect(restoreDependencySeeds(next, config)).toBe(1);

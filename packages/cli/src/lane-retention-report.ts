@@ -31,11 +31,17 @@ export interface RetentionReport {
 	rotatedBytes: number;
 	archivesDeleted: number;
 	archivesBytes: number;
-	restorePointsPruned: number;
+	restoreDependenciesCompacted: number;
+	unverifiedBackupDependencies: number;
 	restorePointsBytes: number;
-	/** `refs/lane-evicted` restore points older than `restoreKeepMs`. */
+	dependencyCachePruned: number;
+	dependencyCacheBytes: number;
+	/** Old `refs/lane-evicted` already reachable from origin/main. */
 	evictedRefsPruned: number;
-	/** Set when free disk was below the admission floor plus headroom. */
+	freeBefore: number;
+	freeAfter: number;
+	skipped?: "another cleanup is running" | "preflight cooldown";
+	/** Set when free disk falls below the low watermark, until the high watermark is met. */
 	pressure?: {
 		freeBefore: number;
 		freeAfter: number;
@@ -63,6 +69,8 @@ export interface RetentionOptions {
 	now?: number;
 	/** False plans only: nothing is moved or deleted. */
 	apply?: boolean;
+	mode?: "cache-only" | "preflight";
+	continuePressure?: boolean;
 	/** Per-checkout liveness probe; defaults to the dispatcher's own. */
 	inUseCheckout?: (destination: string) => boolean | Promise<boolean>;
 	/** Free bytes on the disk holding `path`; defaults to statfs. */

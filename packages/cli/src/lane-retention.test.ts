@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
 import {
+	cpSync,
 	existsSync,
 	lstatSync,
 	mkdirSync,
@@ -23,6 +24,13 @@ import { readLaneReceipts } from "./lane-receipt-io";
 import { RunMaintenance } from "./lane-run-maintenance";
 import { tryRunFolderLock } from "./lane-run-guard";
 import { runStorageCommand } from "./storage";
+import {
+	dependencySeedsDir,
+	recordSpareSize,
+	tryDependencyCacheLock,
+} from "./lane-dependency-retention";
+import { preflightRunnerStorage } from "./runner-storage-preflight";
+import { dependencySeedKey } from "./lane-dependency-seed";
 
 /**
  * MUST spawn git with {@link detachedGitEnv}: the pre-push hook runs suites
@@ -100,6 +108,153 @@ function envOf(f: { configDir: string }): NodeJS.ProcessEnv {
 
 const ampleDisk = () => Number.MAX_SAFE_INTEGER;
 const lowDisk = () => 0;
+const GIB = 1024 ** 3;
+
+function spare(configDir: string, key: string, id: number, age: number) {
+	const path = join(
+		dependencySeedsDir(configDir),
+		`${key.repeat(32)}.spare-${String(id).padStart(36, "0")}`,
+	);
+	mkdirSync(path, { recursive: true });
+	recordSpareSize(path, GIB);
+	const old = new Date(Date.now() - age);
+	utimesSync(path, old, old);
+	return path;
+}
+
+test("previews and enforces the spare limits globally without touching claimed jobs", async () => {
+	const configDir = configFixture();
+	writeFileSync(
+		join(configDir, "retention.json"),
+		JSON.stringify({ dependencySpareBudgetGiB: 2 }),
+	);
+	const oldest = spare(configDir, "a", 1, 5 * HOUR);
+	const excess = spare(configDir, "a", 2, 4 * HOUR);
+	const keep = spare(configDir, "a", 3, 3 * HOUR);
+	const otherKey = spare(configDir, "b", 4, 2 * HOUR);
+	const claimed = `${oldest}.claimed-${process.pid}`;
+	mkdirSync(claimed);
+	utimesSync(claimed, new Date(1), new Date(1));
+	const options = {
+		configDir,
+		mode: "cache-only" as const,
+		freeDiskBytes: ampleDisk,
+	};
+	expect(
+		(await runRetention({ ...options, apply: false })).dependencyCachePruned,
+	).toBe(2);
+	expect(existsSync(oldest)).toBe(true);
+
+	const lock = tryDependencyCacheLock(configDir)!;
+	try {
+		expect((await runRetention(options)).dependencyCachePruned).toBe(0);
+		expect(existsSync(excess)).toBe(true);
+	} finally {
+		lock.release();
+	}
+	const actual = await runRetention(options);
+	expect(actual.dependencyCachePruned).toBe(2);
+	expect(actual.dependencyCacheBytes).toBe(0); // Allocated bytes are not free-space gains.
+	expect([oldest, excess, keep, otherKey, claimed].map(existsSync)).toEqual([
+		false,
+		false,
+		true,
+		true,
+		true,
+	]);
+});
+
+test("preflight is bounded and hourly cleanup follows observed free space to the high watermark", async () => {
+	const f = fixture({ worktree: false });
+	writeFileSync(
+		join(f.configDir, "retention.json"),
+		JSON.stringify({ freeDiskLowGiB: 60, freeDiskHighGiB: 80 }),
+	);
+	const oldest = spare(f.configDir, "a", 1, 4 * HOUR);
+	const second = spare(f.configDir, "b", 2, 3 * HOUR);
+	const third = spare(f.configDir, "c", 3, 2 * HOUR);
+	const last = spare(f.configDir, "d", 4, HOUR);
+	const free = () =>
+		(55 +
+			(existsSync(oldest) ? 0 : 10) +
+			(existsSync(second) ? 0 : 15) +
+			(existsSync(third) ? 0 : 5)) *
+		GIB;
+	const preflight = await preflightRunnerStorage(
+		f.dispatcherDir,
+		envOf(f),
+		free,
+	);
+	expect(preflight).toMatchObject({
+		dependencyCachePruned: 1,
+		freeBefore: 55 * GIB,
+		freeAfter: 65 * GIB,
+	});
+	expect(existsSync(second)).toBe(true);
+	expect(
+		await preflightRunnerStorage(f.dispatcherDir, envOf(f), free),
+	).toBeUndefined();
+	const continued = await runRetention({
+		configDir: f.configDir,
+		freeDiskBytes: free,
+		mode: "cache-only",
+	});
+	expect(continued.pressure).toMatchObject({
+		target: 80 * GIB,
+		freeBefore: 65 * GIB,
+		freeAfter: 80 * GIB,
+	});
+	expect([oldest, second, third, last].map(existsSync)).toEqual([
+		false,
+		false,
+		true,
+		true,
+	]);
+});
+
+test.skipIf(process.platform !== "darwin")(
+	"legacy backups without Git metadata are compacted only if they match the identified seed",
+	async () => {
+		const configDir = configFixture();
+		const points = join(configDir, "restore-points");
+		const makeBackup = (name: string) => {
+			const path = join(points, name);
+			mkdirSync(join(path, "node_modules"), { recursive: true });
+			writeFileSync(join(path, "package.json"), "{}");
+			writeFileSync(join(path, "bun.lock"), "same lock\n");
+			return path;
+		};
+		const matching = makeBackup(`${RUN}-repo`);
+		const changed = makeBackup(`${RUN}-repo-2`);
+		const lockfile = join(matching, "bun.lock");
+		writeFileSync(join(matching, "node_modules", "module.js"), "same");
+		writeFileSync(join(changed, "node_modules", "module.js"), "edit");
+		const key = dependencySeedKey("", lockfile);
+		const seed = join(dependencySeedsDir(configDir), key);
+		mkdirSync(seed, { recursive: true });
+		cpSync(join(matching, "node_modules"), join(seed, "node_modules"), {
+			recursive: true,
+			preserveTimestamps: true,
+		});
+		// Make content, not the differing mtimes, the decisive test.
+		const stamp = new Date(Date.now() - DAY);
+		for (const base of [matching, changed, seed]) {
+			utimesSync(join(base, "node_modules", "module.js"), stamp, stamp);
+			utimesSync(join(base, "node_modules"), stamp, stamp);
+		}
+		const report = await runRetention({
+			configDir,
+			mode: "cache-only",
+			freeDiskBytes: ampleDisk,
+		});
+		expect(report.restoreDependenciesCompacted).toBe(1);
+		expect(report.unverifiedBackupDependencies).toBe(1);
+		expect(existsSync(join(matching, "node_modules"))).toBe(false);
+		expect(
+			readFileSync(join(changed, "node_modules", "module.js"), "utf8"),
+		).toBe("edit");
+	},
+);
 
 test("capServiceLogs rotates an oversized desktop supervisor log", () => {
 	const configDir = configFixture();
@@ -119,7 +274,7 @@ test("capServiceLogs rotates an oversized desktop supervisor log", () => {
 });
 
 describe("runRetention evicted refs", () => {
-	test("deletes refs/lane-evicted older than the keep time and counts them", async () => {
+	test("prunes only old evicted refs already reachable from origin/main", async () => {
 		const f = fixture();
 		writeFileSync(
 			join(f.configDir, "supervisor-runners.json"),
@@ -136,8 +291,11 @@ describe("runRetention evicted refs", () => {
 				},
 			}).trim();
 		const old = commitAt(100);
+		const unique = commitAt(99);
 		const young = commitAt(10);
+		git(f.source, ["update-ref", "refs/remotes/origin/main", old]);
 		git(f.source, ["update-ref", "refs/lane-evicted/old/repo", old]);
+		git(f.source, ["update-ref", "refs/lane-evicted/unique/repo", unique]);
 		git(f.source, ["update-ref", "refs/lane-evicted/young/repo", young]);
 		const refs = () =>
 			git(f.source, [
@@ -149,11 +307,13 @@ describe("runRetention evicted refs", () => {
 		const dry = await runRetention({ env: envOf(f), apply: false });
 		expect(dry.evictedRefsPruned).toBe(1);
 		expect(refs()).toBe(
-			"refs/lane-evicted/old/repo\nrefs/lane-evicted/young/repo",
+			"refs/lane-evicted/old/repo\nrefs/lane-evicted/unique/repo\nrefs/lane-evicted/young/repo",
 		);
 
 		await runRetention({ env: envOf(f) });
-		expect(refs()).toBe("refs/lane-evicted/young/repo");
+		expect(refs()).toBe(
+			"refs/lane-evicted/unique/repo\nrefs/lane-evicted/young/repo",
+		);
 	});
 });
 
@@ -236,7 +396,7 @@ describe("runRetention expiry", () => {
 		);
 	});
 
-	test("reports failed removals and continues pruning and rotating logs", async () => {
+	test("reports failed archive removals, preserves unknown restore files and rotates logs", async () => {
 		const f = fixture({ worktree: false });
 		const { archive } = f;
 		const badArchive = "66666666-7777-4888-8999-000000000000-1-1";
@@ -272,12 +432,9 @@ describe("runRetention expiry", () => {
 		try {
 			const report = await runRetention({ env: envOf(f) });
 
-			expect(report.errors).toEqual([
-				`${badArchive}: permission denied`,
-				`${badPoint}: permission denied`,
-			]);
+			expect(report.errors).toEqual([`${badArchive}: permission denied`]);
 			expect(existsSync(`${log}.1`)).toBe(true);
-			expect(existsSync(join(points, goodPoint))).toBe(false);
+			expect(existsSync(join(points, goodPoint))).toBe(true);
 		} finally {
 			remove.mockRestore();
 		}
@@ -299,7 +456,7 @@ describe("runRetention expiry", () => {
 				retentionSettledAt: now,
 				repo: join(f.runsDir, ITEM, "repo"),
 			});
-		const sweep = () => runRetention({ env: envOf(f), now: now + 4 * DAY });
+		const sweep = () => runRetention({ env: envOf(f), now: now + 8 * DAY });
 		settle("failed");
 		await sweep();
 		expect(existsSync(archived)).toBe(true);
@@ -459,7 +616,7 @@ describe("runRetention expiry", () => {
 		const { repo } = f;
 		const report = await runRetention({
 			env: envOf(f),
-			now: Date.now() + 4 * DAY,
+			now: Date.now() + 15 * DAY,
 			inUseCheckout: () => {
 				writeFileSync(
 					join(f.dispatcherDir, `${ITEM}-2.json`),
@@ -480,18 +637,16 @@ describe("runRetention expiry", () => {
 		git(repo, ["commit", "--allow-empty", "-m", "Unpushed work"]);
 		const head = git(repo, ["rev-parse", "HEAD"]);
 		const points = join(f.configDir, "restore-points");
-		mkdirSync(join(points, `${RUN}-repo.bundle`), { recursive: true });
+		writeFileSync(points, "restore store unavailable");
 		const old = new Date(Date.now() - 2 * HOUR);
 		utimesSync(repo, old, old);
 		const report = await runRetention({
 			env: envOf(f),
-			now: Date.now() + 4 * DAY,
+			now: Date.now() + 15 * DAY,
 			freeDiskBytes: ampleDisk,
 			inUseCheckout: async () => false,
 		});
-		expect(report.errors.join("\n")).toContain(
-			"Cannot write the required Git bundle",
-		);
+		expect(report.errors.join("\n")).toContain("EEXIST");
 		const removed = await cleanupLaneWorktree(
 			f.source,
 			repo,
@@ -505,7 +660,7 @@ describe("runRetention expiry", () => {
 		expect(existsSync(join(points, `${RUN}-repo.json`))).toBe(false);
 	});
 
-	test("storage clean expires a run and keeps its untracked nested Git checkout", async () => {
+	test("keeps a dirty worktree and copies a nested checkout without reproducible dependencies", async () => {
 		const f = fixture();
 		const { runDir, repo } = f;
 		const nestedPath = join(".ops-work", "build");
@@ -529,10 +684,16 @@ describe("runRetention expiry", () => {
 		git(nested, ["add", "-u"]);
 		writeFileSync(join(nested, "dist", "work.txt"), "unstaged");
 		writeFileSync(join(nested, "notes.txt"), "untracked");
+		writeFileSync(join(nested, "package.json"), "{}");
+		writeFileSync(join(nested, "bun.lock"), "lock");
+		mkdirSync(join(nested, "node_modules"));
+		writeFileSync(join(nested, "node_modules", "dependency"), "generated");
+		mkdirSync(join(repo, "build"));
+		writeFileSync(join(repo, "build", "unique.txt"), "not ignored");
 
 		f.writeReceipt({
 			phase: "settled",
-			retentionSettledAt: Date.now() - 4 * DAY,
+			retentionSettledAt: Date.now() - 15 * DAY,
 		});
 		const old = new Date(Date.now() - 2 * HOUR);
 		utimesSync(repo, old, old);
@@ -547,7 +708,8 @@ describe("runRetention expiry", () => {
 			if (config === undefined) delete process.env.TEDIX_CONFIG_DIR;
 			else process.env.TEDIX_CONFIG_DIR = config;
 		}
-		expect(existsSync(runDir)).toBe(false);
+		expect(existsSync(runDir)).toBe(true);
+		await createRestorePoint(repo, RUN, f.configDir);
 		const restored = join(
 			f.configDir,
 			"restore-points",
@@ -560,9 +722,32 @@ describe("runRetention expiry", () => {
 			"unstaged",
 		);
 		expect(readFileSync(join(restored, "notes.txt"), "utf8")).toBe("untracked");
+		expect(existsSync(join(restored, "node_modules"))).toBe(false);
+		expect(
+			readFileSync(join(restored, "..", "..", "build", "unique.txt"), "utf8"),
+		).toBe("not ignored");
+
+		// Older versions copied ignored dependencies into nested checkout backups.
+		const legacy = join(restored, "node_modules");
+		mkdirSync(legacy);
+		writeFileSync(join(legacy, "old-dependency"), "generated");
+		const dry = await runRetention({
+			env: envOf(f),
+			mode: "cache-only",
+			apply: false,
+		});
+		expect(dry.restoreDependenciesCompacted).toBe(1);
+		expect(existsSync(legacy)).toBe(true);
+		const applied = await runRetention({ env: envOf(f), mode: "cache-only" });
+		expect(applied.restoreDependenciesCompacted).toBe(1);
+		expect(existsSync(legacy)).toBe(false);
+		expect(git(restored, ["show", ":dist/work.txt"])).toBe("staged");
+		expect(readFileSync(join(restored, "dist", "work.txt"), "utf8")).toBe(
+			"unstaged",
+		);
 	});
 
-	test("a settled run expires after 3 days and keeps unpushed work as a restore point", async () => {
+	test("a settled run expires after 14 days and keeps unique restore points past the window", async () => {
 		const f = fixture();
 		const { runDir, repo } = f;
 		writeFileSync(join(repo, "unpushed.txt"), "keep me");
@@ -575,7 +760,7 @@ describe("runRetention expiry", () => {
 		utimesSync(repo, old, old);
 		await runRetention({
 			env: envOf(f),
-			now: Date.now() + 4 * DAY,
+			now: Date.now() + 15 * DAY,
 			freeDiskBytes: ampleDisk,
 			// The sandboxed test host cannot spawn `ps`; the kernel cwd probe
 			// in pathInUse still guards the run folder itself.
@@ -593,7 +778,7 @@ describe("runRetention expiry", () => {
 			"task data",
 		);
 		await runRetention({ env: envOf(f), now: Date.now() + 95 * DAY });
-		expect(readdirSync(points)).toEqual([]);
+		expect(readdirSync(points)).toHaveLength(3);
 	});
 });
 
@@ -710,6 +895,28 @@ describe("runRetention stale live receipts", () => {
 		expect(existsSync(join(f.deps, "x"))).toBe(true);
 	});
 
+	test("a missing host thread cannot override a live Attempt lease", async () => {
+		const f = quietRun(
+			{ phase: "running", session: SESSION, attemptId: ATTEMPT },
+			20 * DAY,
+		);
+		await runRetention({
+			env: envOf(f),
+			freeDiskBytes: lowDisk,
+			readers: {
+				...missingThread,
+				attempt: async () => ({
+					id: ATTEMPT,
+					runtimeState: "running",
+					outcome: null,
+					finishedAt: null,
+					expiresAt: new Date(Date.now() + HOUR).toISOString(),
+				}),
+			},
+		});
+		expect(existsSync(join(f.deps, "x"))).toBe(true);
+	});
+
 	test("an archived thread alone does not prove that its Attempt ended", async () => {
 		const f = quietRun({ phase: "running", session: SESSION }, 10 * DAY);
 		await runRetention({
@@ -725,7 +932,7 @@ describe("runRetention stale live receipts", () => {
 		expect(existsSync(join(f.deps, "x"))).toBe(true);
 	});
 
-	test("a process left in a run settled for days does not hold it under disk pressure", async () => {
+	test("a live process keeps a settled run even past its retention window", async () => {
 		const f = fixture();
 		const { runDir, repo } = f;
 		age(runDir, 2 * DAY);
@@ -748,7 +955,7 @@ describe("runRetention stale live receipts", () => {
 			expect(existsSync(runDir)).toBe(true);
 			held(Date.now() - 2 * DAY);
 			await sweep();
-			expect(existsSync(runDir)).toBe(false);
+			expect(existsSync(runDir)).toBe(true);
 		} finally {
 			thread.kill();
 		}

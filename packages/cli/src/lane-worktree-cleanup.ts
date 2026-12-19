@@ -176,6 +176,7 @@ export async function cleanupLaneWorktree(
 	preserve?: () => Promise<unknown>,
 	stopped?: (summary: string) => void,
 	endedTime?: Parameters<typeof runFolderSettled>[2],
+	cleanOnly = false,
 ): Promise<boolean> {
 	let failure = "";
 	const terminal = evict === "terminal" || evict === "completed";
@@ -279,6 +280,14 @@ export async function cleanupLaneWorktree(
 		90_000,
 	);
 	const head = await run(destination, ["rev-parse", "HEAD"]);
+	if (
+		cleanOnly &&
+		(!status ||
+			status.stdout.split("\0").some((line) => line && !line.startsWith("!! ")))
+	) {
+		refused("holds uncommitted files or Git status failed");
+		return false;
+	}
 	if (!status || !head) {
 		if (
 			!evict ||
@@ -441,6 +450,11 @@ export async function cleanupLaneWorktree(
 				tedixConfigDir(process.env),
 			);
 		} catch {}
+		if (cleanOnly && (!canRemove() || (await stillInUse()))) {
+			if (lock !== undefined)
+				await run(source, lockLaneWorktreeArgs(destination));
+			return false;
+		}
 		// Deleting a checkout file by file takes minutes, and a runner restart in
 		// that time left a half-deleted checkout that Git could no longer read.
 		// One rename takes it out of the checkout path at once; a folder left by

@@ -157,7 +157,7 @@ export const WORK_COMMANDS: readonly TopLevelCommandSpec[] = [
 	},
 	{
 		name: "storage",
-		argHint: "[clean] [--dry-run]",
+		argHint: "[clean [--dry-run] [--cache-only]]",
 		surface: "local",
 		summary: "Show what Tedix uses on disk, or reclaim it now",
 		mutability: "mixed",

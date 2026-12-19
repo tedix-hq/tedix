@@ -22,6 +22,7 @@ import {
 	stopRetainedT3,
 } from "./runner-availability";
 import { holdForLogin, resumeIdentityApprovals } from "./runner-login";
+import { preflightRunnerStorage } from "./runner-storage-preflight";
 
 export async function runDispatchPass(runner: WorkRunner) {
 	if (runner.admissionClosed) return;
@@ -203,6 +204,17 @@ async function runTick(
 	await runner.leases.bridgeLeftLeases();
 	if (await holdForLogin(runner)) return;
 	if (!(await readGatewayState(tickGatewayHost(runner)))) return;
+	const storage = await preflightRunnerStorage(
+		runner.directory,
+		runner.ownerEnv,
+		runner.deps.freeDiskBytes,
+	);
+	if (storage && !storage.skipped)
+		runner.log(
+			"storage-preflight",
+			undefined,
+			`${storage.dependencyCachePruned} cache entries pruned; available bytes ${storage.freeBefore} -> ${storage.freeAfter}${storage.errors.length ? `; ${storage.errors.join("; ")}` : ""}`,
+		);
 	const { retained, blockers, diskHold } = await takeOverRetainedRuns(
 		tickTakeoverHost(runner),
 	);

@@ -1,26 +1,23 @@
 import { existsSync, statfsSync } from "node:fs";
 import { join } from "node:path";
-import { tedixConfigDir } from "./lane-retention-config";
+import { readRetentionConfig, tedixConfigDir } from "./lane-retention-config";
 import { diskUsageYielding, StorageBlocks } from "./storage-blocks";
 
 /** Leave space for dozens of new checkouts and macOS's own working space. */
 export const MIN_FREE_DISK_BYTES = 50_000_000_000;
-/** Expire settled runs until free disk reaches this target. */
-export const RETENTION_FREE_DISK_TARGET = MIN_FREE_DISK_BYTES + 50_000_000_000;
-
 export function statfsFreeBytes(path: string): number {
 	const stats = statfsSync(path);
 	return Number(stats.bavail) * Number(stats.bsize);
 }
 
-/** True when free disk is within the pressure headroom of the runner floor. */
+/** True when available space has crossed the low watermark. */
 export async function diskShort(env: NodeJS.ProcessEnv): Promise<boolean> {
 	const configDir = tedixConfigDir(env);
 	const dispatchers = join(configDir, "dispatchers");
 	try {
 		return (
 			statfsFreeBytes(existsSync(dispatchers) ? dispatchers : configDir) <
-			RETENTION_FREE_DISK_TARGET
+			readRetentionConfig(env, configDir).freeDiskLowBytes
 		);
 	} catch {
 		return false;
@@ -48,7 +45,7 @@ export function retentionDisk(
 		await remove();
 		return freedSince(before);
 	};
-	return { blocks, freeNow, measure, freedSince, reclaim };
+	return { freeNow, measure, freedSince, reclaim };
 }
 
 export type RetentionDisk = ReturnType<typeof retentionDisk>;

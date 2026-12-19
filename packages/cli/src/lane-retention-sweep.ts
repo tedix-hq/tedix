@@ -1,11 +1,8 @@
-import { statSync } from "node:fs";
+import { readdirSync, statSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import type { RetentionConfig } from "./lane-retention-config";
-import {
-	type RetentionDisk,
-	RETENTION_FREE_DISK_TARGET,
-} from "./lane-retention-disk";
+import type { RetentionDisk } from "./lane-retention-disk";
 import { measureHeldFolders } from "./lane-retention-held";
 import type { readRetentionLiveness } from "./lane-retention-liveness";
 import type { RetentionPruner } from "./lane-retention-prune";
@@ -22,6 +19,7 @@ import {
 	planRunner,
 	pressureSettledTime,
 	runDirectories,
+	RUN_CHECKOUT,
 	settledTime,
 	type RunReceipt,
 } from "./lane-retention-runs";
@@ -37,11 +35,14 @@ interface SweepOptions {
 	liveness: Awaited<ReturnType<typeof readRetentionLiveness>>;
 	config: RetentionConfig;
 	now: number;
+	deadline: number;
 	apply: boolean;
 	disk: RetentionDisk;
 	pruner: RetentionPruner;
 	report: RetentionReport;
 	outOfTime: () => boolean;
+	takeItem: () => boolean;
+	pressureFree: () => number;
 	progress: (step: string) => void;
 	measureHeld: (pressure: NonNullable<RetentionReport["pressure"]>) => boolean;
 	rotateTurnLogs: (runDir: string, dirs: string[]) => void;
@@ -50,14 +51,17 @@ interface SweepOptions {
 
 export async function sweepRunFolders({
 	runners,
-	liveness: { busy, canIgnoreCwd, endedTime },
+	liveness: { busy, endedTime },
 	config,
 	now,
+	deadline,
 	apply,
-	disk: { freeNow, reclaim },
+	disk: { reclaim },
 	pruner: { compactRun, expireRun, pruneExpiredFolder },
 	report,
 	outOfTime,
+	takeItem,
+	pressureFree,
 	progress,
 	measureHeld,
 	rotateTurnLogs,
@@ -68,22 +72,7 @@ export async function sweepRunFolders({
 		name: string;
 		runDir: string;
 		settledAt: number;
-		receipt?: RunReceipt;
 	}[] = [];
-	/**
-	 * A thread or shell whose working directory is still in an ended run's
-	 * folder holds it for a day under disk pressure, no longer: its Work is
-	 * saved first, like any expired run's.
-	 */
-	const abandonedAfterMs = 24 * 60 * 60_000;
-	const abandoned = (
-		runDir: string,
-		receipt: RunReceipt | undefined,
-		ended: number,
-	) =>
-		now - ended >= abandonedAfterMs &&
-		canIgnoreCwd(runDir, receipt) &&
-		now - newestActivity(runDir) >= config.compactAfterMs;
 	/** Run folders the pressure pass keeps, by path, and why. */
 	const pressureKept = new Map<
 		string,
@@ -127,7 +116,6 @@ export async function sweepRunFolders({
 					name,
 					runDir,
 					settledAt,
-					receipt,
 				});
 			else
 				keep(
@@ -147,35 +135,15 @@ export async function sweepRunFolders({
 	 * uncommitted work is saved first, exactly as for a run past its deadline.
 	 */
 	const relieveDiskPressure = async () => {
-		const target = RETENTION_FREE_DISK_TARGET;
-		const planned = () =>
-			apply
-				? 0
-				: report.compactedBytes + report.expiredBytes + report.archivesBytes;
-		const free = () => freeNow() + planned();
-		const freeBefore = free();
-		if (freeBefore >= target) return;
-		const pressure: NonNullable<RetentionReport["pressure"]> = {
-			freeBefore,
-			freeAfter: freeBefore,
-			target,
-			expiredRuns: 0,
-			expiredBytes: 0,
-		};
-		report.pressure = pressure;
+		const pressure = report.pressure;
+		if (!pressure || pressureFree() >= pressure.target) return;
 		pressureCandidates.sort((a, b) => a.settledAt - b.settledAt);
-		for (const {
-			runsDir,
-			name,
-			runDir,
-			settledAt,
-			receipt,
-		} of pressureCandidates) {
-			if (pressure.freeAfter >= target) break;
+		for (const { runsDir, name, runDir, settledAt } of pressureCandidates) {
+			if (pressureFree() >= pressure.target) break;
 			let lock;
 			const keep = (reason: HeldReason, detail: string) =>
 				pressureKept.set(runDir, { runsDir, name, reason, detail });
-			if (outOfTime()) {
+			if (!takeItem()) {
 				keep("deferred", "time budget reached");
 				continue;
 			}
@@ -188,8 +156,7 @@ export async function sweepRunFolders({
 					keep("protected", "another process holds its run lock");
 					continue;
 				}
-				const ignoreCwd = abandoned(runDir, receipt, settledAt);
-				if (!ignoreCwd && (await pathInUse(runDir))) {
+				if (await pathInUse(runDir)) {
 					report.protectedRuns.push(`${name}: a process still uses it`);
 					keep("protected", "a process still uses it");
 					continue;
@@ -201,7 +168,7 @@ export async function sweepRunFolders({
 					runDirectories(runDir),
 					new Set(),
 					true,
-					ignoreCwd,
+					now - settledAt < config.archiveMaxAgeMs,
 				);
 				if (typeof bytes !== "number") {
 					keep("protected", bytes.kept);
@@ -217,9 +184,9 @@ export async function sweepRunFolders({
 			} finally {
 				lock?.release();
 			}
-			pressure.freeAfter = free();
 		}
-		if (pressure.freeAfter >= target) return;
+		pressure.freeAfter = pressureFree();
+		if (pressure.freeAfter >= pressure.target) return;
 		const kept = [...pressureKept].map(
 			([runDir, { runsDir, name, reason, detail }]) => ({
 				runDir,
@@ -235,7 +202,7 @@ export async function sweepRunFolders({
 		pressure.held = kept.map(({ folder }) => folder);
 		if (!measureHeld(pressure)) return;
 		progress("measuring what disk pressure could not expire");
-		const partial = await measureHeldFolders(kept, pressureKept);
+		const partial = await measureHeldFolders(kept, pressureKept, deadline);
 		pressure.held.sort((a, b) => b.bytes - a.bytes);
 		pressure.heldPartial = partial;
 	};
@@ -254,6 +221,7 @@ export async function sweepRunFolders({
 			progress(`run folder ${name}`);
 			try {
 				if (EXPIRED_SUFFIX.test(name)) {
+					if (!takeItem()) continue;
 					const originalName = name.replace(EXPIRED_SUFFIX, "");
 					const originalRun = join(plan.runsDir, originalName);
 					if (
@@ -285,10 +253,7 @@ export async function sweepRunFolders({
 					)
 						continue;
 					if (!runFolderSettled(runDir, false, endedTime)) continue;
-					if (
-						!(endedAt !== undefined && abandoned(runDir, receipt, endedAt)) &&
-						(await pathInUse(runDir))
-					) {
+					if (await pathInUse(runDir)) {
 						report.protectedRuns.push(`${name}: a process still uses it`);
 						continue;
 					}
@@ -298,7 +263,14 @@ export async function sweepRunFolders({
 					? await compactRun(runDir, dirs)
 					: new Set<string>();
 				if (expire) {
-					await expireRun(plan.runsDir, name, runDir, dirs, plannedCompaction);
+					if (takeItem())
+						await expireRun(
+							plan.runsDir,
+							name,
+							runDir,
+							dirs,
+							plannedCompaction,
+						);
 					continue;
 				}
 				rotateTurnLogs(runDir, dirs);
@@ -319,22 +291,26 @@ export async function sweepRunFolders({
 				const receipt = plan.receipts.get(runName);
 				const settledAt = settledTime(receipt);
 				const expiresAt =
-					settledAt === undefined
-						? (stamp > 0 ? stamp : statSync(path).mtimeMs) +
-							config.archiveMaxAgeMs
-						: settledAt + config.expireAfterMs;
+					(settledAt ?? (stamp > 0 ? stamp : statSync(path).mtimeMs)) +
+					config.archiveMaxAgeMs;
 				if (now < expiresAt) {
 					rotateTurnLogs(path, runDirectories(path));
 					continue;
 				}
-				if (outOfTime()) continue;
+				if (!takeItem()) continue;
 				progress(`archive ${name}`);
 				if (apply) {
 					lock = tryRunFolderLock(dispatcherDir, runName.slice(0, 36));
 					if (!lock) continue;
 				}
 				const runDir = join(plan.runsDir, runName);
-				if (apply && runRecordOpen(runDir)) continue;
+				if (
+					runRecordOpen(runDir) ||
+					busy(path, receipt) ||
+					plan.liveNames.has(runName) ||
+					readdirSync(path).some((child) => RUN_CHECKOUT.test(child))
+				)
+					continue;
 				if (await pathInUse(path)) continue;
 				if (apply && runRecordOpen(runDir)) continue;
 				report.archivesBytes += await reclaim(path, () =>
