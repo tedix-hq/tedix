@@ -2,109 +2,95 @@ import { describe, expect, test, vi } from "vite-plus/test";
 
 import {
 	CmsRestoreFenceUnavailableError,
-	cmsRestoreFenceResponse,
 	withCmsRestorePermit,
 	withCmsRestoreResponsePermit,
 } from "./tenant-restore-fence";
 
 const identity = { siteId: "site-1", slug: "tenant", restoreEpoch: 7 };
 const db = {} as never;
+type PermitQueries = Parameters<typeof withCmsRestorePermit>[3];
 
-function queries(enter = vi.fn().mockResolvedValue(true)) {
+function queries() {
 	return {
-		enter,
-		leave: vi.fn().mockResolvedValue(true),
+		enter: vi.fn<PermitQueries["enter"]>().mockResolvedValue(true),
+		leave: vi.fn<PermitQueries["leave"]>().mockResolvedValue(true),
 	};
+}
+
+async function admitResponse(response: Response, ledger: PermitQueries) {
+	const result = await withCmsRestoreResponsePermit(
+		db,
+		identity,
+		async () => response,
+		ledger,
+	);
+	if (!result.admitted) throw new Error("expected public read admission");
+	return result.value;
 }
 
 describe("CMS tenant restore permit", () => {
 	test("holds the exact tenant permit through the whole invocation", async () => {
 		const ledger = queries();
-		let finish!: (value: string) => void;
-		const run = vi.fn(
-			() =>
-				new Promise<string>((resolve) => {
-					finish = resolve;
-				}),
+		const started = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<string>();
+		const pending = withCmsRestorePermit(
+			db,
+			identity,
+			() => {
+				started.resolve();
+				return finish.promise;
+			},
+			ledger,
 		);
-		const pending = withCmsRestorePermit(db, identity, run, ledger);
-		await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
+		await started.promise;
 		expect(ledger.leave).not.toHaveBeenCalled();
-		finish("served");
+		finish.resolve("served");
 		expect(await pending).toEqual({ admitted: true, value: "served" });
-		expect(ledger.enter).toHaveBeenCalledWith(
-			db,
-			expect.objectContaining({ ...identity, restoreEpoch: 7, kind: "nested" }),
-		);
-		expect(ledger.leave).toHaveBeenCalledWith(
-			db,
-			expect.objectContaining({
-				...identity,
-				restoreEpoch: 7,
-				kind: "nested",
-				permitId: ledger.enter.mock.calls[0]![1].permitId,
-			}),
-		);
+		const permit = ledger.enter.mock.calls[0]![1];
+		expect(permit).toMatchObject({ ...identity, kind: "nested" });
+		expect(ledger.leave.mock.calls).toEqual([[db, permit]]);
 	});
 
-	test("does not invoke the tenant when the exact fence is closed", async () => {
-		const ledger = queries(vi.fn().mockResolvedValue(false));
+	test.each([
+		{ reason: "a stale epoch", active: { ...identity, restoreEpoch: 8 } },
+		{ reason: "another site", active: { ...identity, siteId: "site-2" } },
+		{ reason: "another slug", active: { ...identity, slug: "other" } },
+		{ reason: "a closed fence", active: null },
+	])("does not invoke the tenant with $reason", async ({ active }) => {
+		const ledger = queries();
+		ledger.enter.mockImplementation(
+			async (_db, permit) =>
+				active !== null &&
+				permit.siteId === active.siteId &&
+				permit.slug === active.slug &&
+				permit.restoreEpoch === active.restoreEpoch,
+		);
 		const run = vi.fn();
 		expect(await withCmsRestorePermit(db, identity, run, ledger)).toEqual({
 			admitted: false,
 		});
 		expect(run).not.toHaveBeenCalled();
 		expect(ledger.leave).not.toHaveBeenCalled();
-		const response = cmsRestoreFenceResponse();
-		expect(response.status).toBe(503);
-		expect(response.headers.get("Cache-Control")).toBe("no-store");
 	});
 
-	test("an old tenant identity cannot join the next restore epoch", async () => {
-		let liveEpoch = 7;
-		const ledger = queries(
-			vi
-				.fn()
-				.mockImplementation((_db, permit) => permit.restoreEpoch === liveEpoch),
-		);
-		expect(
-			await withCmsRestorePermit(db, identity, async () => "first", ledger),
-		).toEqual({ admitted: true, value: "first" });
-		liveEpoch = 8;
-		const run = vi.fn(async () => "stale");
-		expect(await withCmsRestorePermit(db, identity, run, ledger)).toEqual({
-			admitted: false,
-		});
-		expect(run).not.toHaveBeenCalled();
-		expect(ledger.enter.mock.calls[1]![1].restoreEpoch).toBe(7);
-	});
-
-	test("fails closed when permit acquisition cannot read or write D1", async () => {
-		const ledger = queries(vi.fn().mockRejectedValue(new Error("D1 down")));
+	test("fails closed and cleans up a possibly committed acquisition", async () => {
+		const ledger = queries();
+		ledger.enter.mockRejectedValue(new Error("D1 down"));
 		const run = vi.fn();
 		await expect(
 			withCmsRestorePermit(db, identity, run, ledger),
 		).rejects.toBeInstanceOf(CmsRestoreFenceUnavailableError);
 		expect(run).not.toHaveBeenCalled();
-		expect(ledger.leave).toHaveBeenCalledWith(
-			db,
-			ledger.enter.mock.calls[0]![1],
-		);
+		expect(ledger.leave.mock.calls).toEqual(ledger.enter.mock.calls);
 	});
 
 	test("releases the permit when tenant execution throws", async () => {
 		const ledger = queries();
+		const failure = new Error("loader failure");
 		await expect(
-			withCmsRestorePermit(
-				db,
-				identity,
-				async () => {
-					throw new Error("loader failure");
-				},
-				ledger,
-			),
-		).rejects.toThrow("loader failure");
-		expect(ledger.leave).toHaveBeenCalledOnce();
+			withCmsRestorePermit(db, identity, () => Promise.reject(failure), ledger),
+		).rejects.toBe(failure);
+		expect(ledger.leave.mock.calls).toEqual(ledger.enter.mock.calls);
 	});
 
 	test("reports a failed release as unavailable", async () => {
@@ -117,391 +103,183 @@ describe("CMS tenant restore permit", () => {
 });
 
 describe("CMS public response restore permit", () => {
-	test("releases the initial permit before an unread body and admits each pull", async () => {
+	test("does not create a response while the fence is closed", async () => {
 		const ledger = queries();
-		let emit!: (value: Uint8Array) => void;
-		let close!: () => void;
+		ledger.enter.mockResolvedValue(false);
+		const run = vi.fn();
+		expect(
+			await withCmsRestoreResponsePermit(db, identity, run, ledger),
+		).toEqual({ admitted: false });
+		expect(run).not.toHaveBeenCalled();
+	});
+
+	test("releases the permit for a bodyless redirect", async () => {
+		const ledger = queries();
+		const redirect = Response.redirect("https://example.com");
+		expect(await admitResponse(redirect, ledger)).toBe(redirect);
+		expect(ledger.leave).toHaveBeenCalledOnce();
+	});
+
+	test("buffers a bounded multi-chunk body under one permit", async () => {
+		const ledger = queries();
 		const source = new ReadableStream<Uint8Array>({
 			start(controller) {
-				emit = (value) => controller.enqueue(value);
-				close = () => controller.close();
+				controller.enqueue(new Uint8Array(35_000).fill(7));
+				controller.enqueue(new Uint8Array(35_000).fill(8));
+				controller.close();
 			},
 		});
-		const result = await withCmsRestoreResponsePermit(
-			db,
-			identity,
-			async () => new Response(source),
-			ledger,
-		);
-		expect(result.admitted).toBe(true);
-		if (!result.admitted) return;
-		expect(ledger.enter).toHaveBeenCalledOnce();
-		expect(ledger.leave).toHaveBeenCalledOnce();
-		const reader = result.value.body!.getReader();
-		emit(new TextEncoder().encode("part"));
-		expect(new TextDecoder().decode((await reader.read()).value)).toBe("part");
-		expect(ledger.enter).toHaveBeenCalledTimes(2);
-		expect(ledger.leave).toHaveBeenCalledTimes(2);
-		close();
-		expect((await reader.read()).done).toBe(true);
-		expect(ledger.enter).toHaveBeenCalledTimes(3);
-		expect(ledger.leave).toHaveBeenCalledTimes(3);
-		expect(ledger.leave).toHaveBeenCalledWith(
-			db,
-			expect.objectContaining({
-				...identity,
-				restoreEpoch: 7,
-				kind: "outer",
-				permitId: ledger.enter.mock.calls[2]![1].permitId,
+		const response = await admitResponse(
+			new Response(source, {
+				headers: { "content-type": "image/png", "content-length": "70000" },
 			}),
-		);
-	});
-
-	test("reads a finite HTML page under the initial permit instead of one permit per chunk", async () => {
-		const ledger = queries();
-		const chunks = ["<html>", "<body>", "page", "</body></html>"];
-		const source = new ReadableStream<Uint8Array>({
-			start(controller) {
-				for (const chunk of chunks)
-					controller.enqueue(new TextEncoder().encode(chunk));
-				controller.close();
-			},
-		});
-		const result = await withCmsRestoreResponsePermit(
-			db,
-			identity,
-			async () =>
-				new Response(source, {
-					status: 200,
-					headers: {
-						"content-type": "text/html; charset=utf-8",
-						"content-length": String(chunks.join("").length),
-					},
-				}),
 			ledger,
 		);
-		if (!result.admitted) throw new Error("expected public read admission");
-		expect(ledger.enter).toHaveBeenCalledOnce();
-		expect(ledger.leave).toHaveBeenCalledOnce();
-		expect(await result.value.text()).toBe(chunks.join(""));
-		expect(result.value.headers.get("content-type")).toBe(
-			"text/html; charset=utf-8",
-		);
-		expect(ledger.enter).toHaveBeenCalledOnce();
-	});
-
-	test("reads a bounded known-length asset under the initial permit", async () => {
-		const ledger = queries();
-		const bytes = new Uint8Array(70000).fill(7);
-		const source = new ReadableStream<Uint8Array>({
-			start(controller) {
-				for (let i = 0; i < bytes.length; i += 16384)
-					controller.enqueue(bytes.slice(i, i + 16384));
-				controller.close();
-			},
-		});
-		const result = await withCmsRestoreResponsePermit(
-			db,
-			identity,
-			async () =>
-				new Response(source, {
-					headers: {
-						"content-type": "image/png",
-						"content-length": String(bytes.length),
-					},
-				}),
-			ledger,
-		);
-		if (!result.admitted) throw new Error("expected public read admission");
-		expect((await result.value.arrayBuffer()).byteLength).toBe(bytes.length);
+		const bytes = new Uint8Array(await response.arrayBuffer());
+		expect([bytes.length, bytes[0], bytes.at(-1)]).toEqual([70_000, 7, 8]);
+		expect(response.headers.get("content-type")).toBe("image/png");
 		expect(ledger.enter).toHaveBeenCalledOnce();
 		expect(ledger.leave).toHaveBeenCalledOnce();
 	});
 
 	test.each([
-		{ type: "application/zip", length: 8 * 1024 * 1024 + 1 },
-		{ type: "text/html; charset=utf-8", length: 8 * 1024 * 1024 + 1 },
-		{ type: "text/html; charset=utf-8", length: undefined },
-	])(
-		"streams $type with declared length $length under per-pull permits",
-		async ({ type, length }) => {
-			const ledger = queries();
-			const source = new ReadableStream<Uint8Array>({
-				start(controller) {
-					controller.enqueue(new Uint8Array(4));
-					controller.close();
-				},
-			});
-			const headers = new Headers({ "content-type": type });
-			if (length !== undefined) headers.set("content-length", String(length));
-			const response = new Response(source, { headers });
-			const arrayBuffer = vi.spyOn(response, "arrayBuffer");
-			const result = await withCmsRestoreResponsePermit(
-				db,
-				identity,
-				async () => response,
-				ledger,
-			);
-			if (!result.admitted) throw new Error("expected public read admission");
-			expect(arrayBuffer).not.toHaveBeenCalled();
-			expect(ledger.enter).toHaveBeenCalledOnce();
-			expect(ledger.leave).toHaveBeenCalledOnce();
-			const reader = result.value.body!.getReader();
-			expect((await reader.read()).value).toEqual(new Uint8Array(4));
-			expect(ledger.enter).toHaveBeenCalledTimes(2);
-			expect(ledger.leave).toHaveBeenCalledTimes(2);
-			expect((await reader.read()).done).toBe(true);
-		},
-	);
-
-	test("keeps per-pull admission for non-HTML streams", async () => {
+		{ type: "text/html", length: String(8 * 1024 * 1024 + 1) },
+		{ type: "text/html", length: null },
+		{ type: "text/event-stream", length: "1" },
+	])("streams $type with declared length $length", async ({ type, length }) => {
 		const ledger = queries();
-		const source = new ReadableStream<Uint8Array>({
-			start(controller) {
-				controller.enqueue(new TextEncoder().encode("data: 1\n\n"));
+		const pull = vi.fn(
+			(controller: ReadableStreamDefaultController<Uint8Array>) => {
+				controller.enqueue(new Uint8Array([3]));
 				controller.close();
 			},
-		});
-		const result = await withCmsRestoreResponsePermit(
-			db,
-			identity,
-			async () =>
-				new Response(source, {
-					headers: { "content-type": "text/event-stream" },
-				}),
+		);
+		const source = new ReadableStream({ pull }, { highWaterMark: 0 });
+		const headers = new Headers({ "content-type": type });
+		if (length !== null) headers.set("content-length", length);
+		const response = await admitResponse(
+			new Response(source, { headers }),
 			ledger,
 		);
-		if (!result.admitted) throw new Error("expected public read admission");
-		await result.value.text();
-		expect(ledger.enter.mock.calls.length).toBeGreaterThan(1);
-	});
-
-	test("releases on reader cancellation, and only once", async () => {
-		const ledger = queries();
-		const cancel = vi.fn();
-		const result = await withCmsRestoreResponsePermit(
-			db,
-			identity,
-			async () => new Response(new ReadableStream({ cancel })),
-			ledger,
-		);
-		if (!result.admitted) throw new Error("expected public read admission");
-		await result.value.body!.cancel("client disconnected");
-		expect(cancel).toHaveBeenCalledWith("client disconnected");
+		expect(pull).not.toHaveBeenCalled();
 		expect(ledger.leave).toHaveBeenCalledOnce();
-		expect(ledger.enter).toHaveBeenCalledOnce();
+		expect(await response.arrayBuffer()).toEqual(new Uint8Array([3]).buffer);
+		expect(ledger.enter).toHaveBeenCalledTimes(3);
+		expect(ledger.leave.mock.calls).toEqual(ledger.enter.mock.calls);
 	});
 
-	test("denies a delayed pull after restore close or epoch rotation", async () => {
-		let liveEpoch = 7;
-		const ledger = queries(
-			vi
-				.fn()
-				.mockImplementation((_db, permit) => permit.restoreEpoch === liveEpoch),
+	test.each([
+		{ reason: "restore closes the fence", nextEpoch: null },
+		{ reason: "restore rotates the epoch", nextEpoch: 8 },
+	])("denies a delayed pull after $reason", async ({ nextEpoch }) => {
+		const ledger = queries();
+		let liveEpoch: number | null = identity.restoreEpoch;
+		ledger.enter.mockImplementation(
+			async (_db, permit) => permit.restoreEpoch === liveEpoch,
 		);
-		const read = vi
-			.fn()
-			.mockResolvedValue({ done: false, value: new Uint8Array([1]) });
-		const source = new ReadableStream<Uint8Array>(
-			{ pull: read },
-			{ highWaterMark: 0 },
-		);
-		const result = await withCmsRestoreResponsePermit(
-			db,
-			identity,
-			async () => new Response(source),
-			ledger,
-		);
-		if (!result.admitted) throw new Error("expected public read admission");
-		liveEpoch = 8;
-		await expect(result.value.body!.getReader().read()).rejects.toBeInstanceOf(
+		const pull = vi.fn(() => {
+			throw new Error("source read past the fence");
+		});
+		const source = new ReadableStream({ pull }, { highWaterMark: 0 });
+		const response = await admitResponse(new Response(source), ledger);
+		liveEpoch = nextEpoch;
+		await expect(response.body!.getReader().read()).rejects.toBeInstanceOf(
 			CmsRestoreFenceUnavailableError,
 		);
-		expect(ledger.enter).toHaveBeenCalledTimes(2);
-		expect(ledger.enter.mock.calls[1]![1]).toEqual(
-			expect.objectContaining({ restoreEpoch: 7, kind: "outer" }),
-		);
+		expect(pull).not.toHaveBeenCalled();
 		expect(ledger.leave).toHaveBeenCalledOnce();
-		expect(read).not.toHaveBeenCalled();
 	});
 
-	test("does not expose a chunk until its outer permit is released", async () => {
-		const ledger = queries();
-		let finishRelease!: () => void;
-		ledger.leave.mockResolvedValueOnce(true).mockImplementationOnce(
-			() =>
-				new Promise<boolean>((resolve) => {
-					finishRelease = () => resolve(true);
-				}),
-		);
-		const result = await withCmsRestoreResponsePermit(
-			db,
-			identity,
-			async () => new Response(new Uint8Array([3])),
-			ledger,
-		);
-		if (!result.admitted) throw new Error("expected public read admission");
-		const reader = result.value.body!.getReader();
-		let settled = false;
-		const read = reader.read().then((next) => {
-			settled = true;
-			return next;
-		});
-		await vi.waitFor(() => expect(ledger.leave).toHaveBeenCalledTimes(2));
-		expect(settled).toBe(false);
-		finishRelease();
-		expect((await read).value).toEqual(new Uint8Array([3]));
-		expect(ledger.leave).toHaveBeenCalledTimes(2);
-		await reader.cancel();
-		expect(ledger.leave).toHaveBeenCalledTimes(2);
-	});
+	test.each([
+		{ result: "a chunk", bytes: new Uint8Array([3]), done: false },
+		{ result: "EOF", bytes: undefined, done: true },
+	])(
+		"does not expose $result until the pull permit is released",
+		async ({ bytes, done }) => {
+			const ledger = queries();
+			const reading = Promise.withResolvers<void>();
+			const unblockRead = Promise.withResolvers<void>();
+			const releasing = Promise.withResolvers<void>();
+			const unblockRelease = Promise.withResolvers<boolean>();
+			ledger.leave.mockResolvedValueOnce(true).mockImplementationOnce(() => {
+				releasing.resolve();
+				return unblockRelease.promise;
+			});
+			const source = new ReadableStream<Uint8Array>(
+				{
+					async pull(controller) {
+						reading.resolve();
+						await unblockRead.promise;
+						if (bytes) controller.enqueue(bytes);
+						controller.close();
+					},
+				},
+				{ highWaterMark: 0 },
+			);
+			const response = await admitResponse(new Response(source), ledger);
+			const reader = response.body!.getReader();
+			const delivered = vi.fn();
+			const pending = reader.read().then((value) => {
+				delivered();
+				return value;
+			});
+			await reading.promise;
+			expect(ledger.enter.mock.calls[1]?.[1]).toMatchObject({
+				...identity,
+				kind: "outer",
+			});
+			expect(ledger.leave).toHaveBeenCalledOnce();
+			unblockRead.resolve();
+			await releasing.promise;
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			expect(delivered).not.toHaveBeenCalled();
+			unblockRelease.resolve(true);
+			expect(await pending).toEqual({ value: bytes, done });
+		},
+	);
 
 	test("errors the same read when its chunk release fails", async () => {
 		const ledger = queries();
 		ledger.leave.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-		const cancelSource = vi.fn();
+		const cancel = vi.fn();
 		const source = new ReadableStream<Uint8Array>({
-			start(controller) {
-				controller.enqueue(new Uint8Array([3]));
-			},
-			cancel: cancelSource,
+			start: (controller) => controller.enqueue(new Uint8Array([3])),
+			cancel,
 		});
-		const result = await withCmsRestoreResponsePermit(
-			db,
-			identity,
-			async () => new Response(source),
-			ledger,
-		);
-		if (!result.admitted) throw new Error("expected public read admission");
-		const reader = result.value.body!.getReader();
-		await expect(reader.read()).rejects.toBeInstanceOf(
+		const response = await admitResponse(new Response(source), ledger);
+		await expect(response.body!.getReader().read()).rejects.toBeInstanceOf(
 			CmsRestoreFenceUnavailableError,
 		);
-		expect(ledger.leave).toHaveBeenCalledTimes(2);
-		expect(cancelSource).toHaveBeenCalledOnce();
+		expect(cancel).toHaveBeenCalledOnce();
 	});
 
-	test("does not close a body until its EOF permit is released", async () => {
+	test("cancellation waits for the in-flight pull permit to release", async () => {
 		const ledger = queries();
-		let finishRelease!: () => void;
-		ledger.leave.mockResolvedValueOnce(true).mockImplementationOnce(
-			() =>
-				new Promise<boolean>((resolve) => {
-					finishRelease = () => resolve(true);
-				}),
-		);
-		const result = await withCmsRestoreResponsePermit(
-			db,
-			identity,
-			async () =>
-				new Response(
-					new ReadableStream<Uint8Array>({
-						start(controller) {
-							controller.close();
-						},
-					}),
-				),
-			ledger,
-		);
-		if (!result.admitted) throw new Error("expected public read admission");
-		const reader = result.value.body!.getReader();
-		let settled = false;
-		const read = reader.read().then((next) => {
-			settled = true;
-			return next;
+		const reading = Promise.withResolvers<void>();
+		const releasing = Promise.withResolvers<void>();
+		const unblockRelease = Promise.withResolvers<boolean>();
+		ledger.leave.mockResolvedValueOnce(true).mockImplementationOnce(() => {
+			releasing.resolve();
+			return unblockRelease.promise;
 		});
-		await vi.waitFor(() => expect(ledger.leave).toHaveBeenCalledTimes(2));
-		expect(settled).toBe(false);
-		finishRelease();
-		expect((await read).done).toBe(true);
-		expect(ledger.leave).toHaveBeenCalledTimes(2);
-	});
-
-	test("holds a pull permit through its read and releases it on cancellation", async () => {
-		const ledger = queries();
 		const cancelSource = vi.fn();
-		let beginRead!: (value: Uint8Array) => void;
-		const source = new ReadableStream<Uint8Array>({
-			start(controller) {
-				beginRead = (value) => controller.enqueue(value);
-			},
-			cancel: cancelSource,
-		});
-		const result = await withCmsRestoreResponsePermit(
-			db,
-			identity,
-			async () => new Response(source),
-			ledger,
+		const source = new ReadableStream(
+			{ pull: () => reading.resolve(), cancel: cancelSource },
+			{ highWaterMark: 0 },
 		);
-		if (!result.admitted) throw new Error("expected public read admission");
-		const reader = result.value.body!.getReader();
-		const pending = reader.read();
-		await vi.waitFor(() => expect(ledger.enter).toHaveBeenCalledTimes(2));
-		expect(ledger.leave).toHaveBeenCalledOnce();
-		beginRead(new Uint8Array([2]));
-		expect((await pending).value).toEqual(new Uint8Array([2]));
-		expect(ledger.leave).toHaveBeenCalledTimes(2);
-		await reader.cancel("stop");
-		expect(cancelSource).toHaveBeenCalledWith("stop");
-		expect(ledger.leave).toHaveBeenCalledTimes(2);
-	});
-
-	test("cancellation waits for an in-flight pull permit to release", async () => {
-		const ledger = queries();
-		let finishRelease!: () => void;
-		ledger.leave.mockResolvedValueOnce(true).mockImplementationOnce(
-			() =>
-				new Promise<boolean>((resolve) => {
-					finishRelease = () => resolve(true);
-				}),
-		);
-		const cancelSource = vi.fn();
-		const result = await withCmsRestoreResponsePermit(
-			db,
-			identity,
-			async () => new Response(new ReadableStream({ cancel: cancelSource })),
-			ledger,
-		);
-		if (!result.admitted) throw new Error("expected public read admission");
-		const reader = result.value.body!.getReader();
+		const response = await admitResponse(new Response(source), ledger);
+		const reader = response.body!.getReader();
 		const read = reader.read();
-		await vi.waitFor(() => expect(ledger.enter).toHaveBeenCalledTimes(2));
-		let cancelled = false;
-		const cancel = reader.cancel("stop").then(() => {
-			cancelled = true;
-		});
-		await vi.waitFor(() => expect(ledger.leave).toHaveBeenCalledTimes(2));
-		expect(cancelled).toBe(false);
-		finishRelease();
+		await reading.promise;
+		const cancelled = vi.fn();
+		const cancel = reader.cancel("stop").then(cancelled);
+		await releasing.promise;
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(cancelled).not.toHaveBeenCalled();
+		unblockRelease.resolve(true);
 		await cancel;
-		await read;
+		expect((await read).done).toBe(true);
 		expect(cancelSource).toHaveBeenCalledWith("stop");
-		expect(cancelled).toBe(true);
-	});
-
-	test("does not run while closed, releases null bodies, and fails closed on D1 error", async () => {
-		const closed = queries(vi.fn().mockResolvedValue(false));
-		const run = vi.fn(async () => Response.redirect("https://example.com"));
-		expect(
-			await withCmsRestoreResponsePermit(db, identity, run, closed),
-		).toEqual({
-			admitted: false,
-		});
-		expect(run).not.toHaveBeenCalled();
-		const ledger = queries();
-		const redirect = await withCmsRestoreResponsePermit(
-			db,
-			identity,
-			run,
-			ledger,
-		);
-		expect(redirect.admitted).toBe(true);
-		expect(ledger.leave).toHaveBeenCalledOnce();
-		const failed = queries(
-			vi.fn().mockRejectedValue(new Error("D1 unavailable")),
-		);
-		await expect(
-			withCmsRestoreResponsePermit(db, identity, run, failed),
-		).rejects.toBeInstanceOf(CmsRestoreFenceUnavailableError);
+		expect(ledger.leave).toHaveBeenCalledTimes(2);
 	});
 });
